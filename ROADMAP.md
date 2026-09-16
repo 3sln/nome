@@ -316,12 +316,18 @@ else is written against.
     big-endian, and the four languages disagree about byte signedness — Java's
     `byte` is signed, so `b[i] & 0xFF` there and not elsewhere. The port is
     where that disappears.
-  - [ ] **P1.3b** — `cmap` format 4: codepoint → glyph id, in kin.
+  - [x] **P1.3b** — `cmap` format 4: codepoint → glyph id, in kin. nome
+    `08b1758`. All four read a real 397K font and answer A=36, V=57, f=73,
+    i=76 — which is what `hb-shape` says, so the claim is not merely that the
+    four agree with each other.
   - [ ] **P1.3c** — `GSUB`, one lookup type, enough for `liga`.
   - [ ] **P1.3d** — `GPOS`, pair positioning, enough for kerning.
   - [ ] **P1.3e** — measured against `hb-shape` for correctness and benchmarked
     against the not-worse rule.
-  - [ ] **A font has to be chosen and committed.** `hb-shape` 14.3.1 is on the
+  - [x] **A font is chosen and committed**: `test/fonts/LiberationSansBold.ttf`,
+    SIL OFL. Real GPOS kerning (`AV` 1479 unkerned, 1327 kerned) for P1.3d, and
+    **no `fi` ligature** — so P1.3c needs another font or another feature.
+    Original note: `hb-shape` 14.3.1 is on the
     box and is the oracle. The system fonts are proprietary and cannot be
     committed; an OFL font (Noto, DejaVu) can. TESTING.md already requires the
     corpus to bundle its fonts, for the same reason.
@@ -567,6 +573,7 @@ not reopen it by accident.
 | D14 | The display list is the backend contract | A second page backend becomes a writer rather than a project, and a flattening pass becomes a display-list transform |
 | D15 | **Go follows Rust for errors**: `^:throws` → `(T, error)`, with `?`'s expansion generated | Go has no exceptions either, so Rust's model already fits; only the postfix operator is missing. `panic`/`recover` was rejected as un-idiomatic and slower, and a uniform `(T, error)` on every function as worse than hand-written |
 | D16 | Tags carry `:zero` for `:go` as ordinary practice; kin.lang's Go arm fails by name when one is absent | `return zero, err` must name a value, and it cannot be derived — named types zero differently from their spelling. A tag without one is *incomplete*, not merely unannotated: it cannot be a fallible return. Named results plus a naked `return` were rejected — see SPEC §3.2 |
+| D32 | `emit` runs `gofmt -w` on the Go output | gofmt spaces a binary operator by the DEPTH of the expression holding it, and reproducing go/printer's heuristic in a generator is a formatter's job. Deterministic and idempotent, so the committed output is still a pure function of the sources — and the not-worse rule gets stronger: the output IS what gofmt would have written |
 | D30 | **D19 is reversed**: Go's `let` emits `var n T = e` when the source declared a tag | Untyped constants. `var used int32 = 0` is legal because `0` converts; `used := 0` pins it to `int`. The original argument — "no implicit conversion, so a mismatch fails either way" — ignored that, and `examples/go` could not catch it because it spells `I32` as `int` |
 | D31 | An example whose types agree with the language's defaults cannot test a rule about declared types | D30 survived two commits because `I32` was `int` in the only project generating Go. The first project whose `I32` is `int32` found it immediately |
 | D29 | Host payloads carry `:template` and, for Go only, `:import` | kin never reads either — the shape is nome's invention, which is what lets Go need a header line the other three do not without kin learning what an import is |
