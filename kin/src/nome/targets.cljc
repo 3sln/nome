@@ -8,6 +8,9 @@
   answer and not the language's. So what this file adds is exactly that: a
   place, and a path within it."
   (:require [clojure.string :as str]
+            [kin]
+            [kin.host]
+            [kin.lang :as lang]
             [kin.target :as target]
             [kin.vfs :as vfs]))
 
@@ -22,8 +25,41 @@
 ;; a file kin owns and a file a person owns are never in the same directory
 ;; and never in doubt.
 
+;; -------------------------------------------------------------- host linkage
+;;
+;; A HOST FUNCTION DECLARES ITS OWN LINKAGE, beside the code it describes:
+;;
+;;     // @kin:link:ns: nome.port
+;;     // @kin:link:form:utf8-len: {:template "nome.Port.utf8Len({0})" :arity 1}
+;;     public static int utf8Len(String s) { ... }
+;;
+;; kin reads the marker and stops. That the payload names a template and an
+;; arity is nome's invention, not kin's -- kin does not know what `:template`
+;; means, does not validate it and does not count it. What kin does with the
+;; answer is compare the targets against EACH OTHER: a form three of them
+;; declare and the fourth does not is the failure this exists to catch, and it
+;; is the one a hand-written table hides until something calls it.
+
+(defn- linker
+  "Turn one annotation's payload into a form, for `target`.
+
+  `:import` IS GO'S ALONE. Rust reaches a sibling module by path and Java and
+  C# take a fully qualified name, so for those three the template is the whole
+  answer. Go must name the package in a header, so its payload carries one and
+  the link fn registers it with `need!` -- the same mechanism a form uses to
+  ask for `strconv`, and the reason it works without kin knowing what an
+  import is."
+  [target]
+  (fn [data _vfs _path]
+    (let [call (lang/call {target (:template data)})]
+      {:arity (:arity data)
+       :link-fn (if-let [imp (:import data)]
+                  (fn [ctx form] (lang/need! ctx imp) (call ctx form))
+                  call)})))
+
 (def targets
   {:rust (assoc target/rust
+                :link (linker :rust)
                 :vfs (vfs/disk-vfs "gen/rust")
                 ;; `nome.layout.flex` -> `nome/layout/flex.rs`, which is where
                 ;; Rust insists a module lives. The parent needs `pub mod
@@ -33,6 +69,7 @@
                 :path (fn [ns-name] (str (str/join "/" (segments ns-name)) ".rs")))
 
    :go (assoc target/go
+              :link (linker :go)
               :vfs (vfs/disk-vfs "gen/go")
               ;; A GO PACKAGE IS A DIRECTORY, and its files may be named
               ;; anything -- so the last segment is both the directory and
@@ -42,6 +79,7 @@
                            (last-seg ns-name) ".go")))
 
    :java (assoc target/java
+                :link (linker :java)
                 :vfs (vfs/disk-vfs "gen/java")
                 ;; The package path, which is where Java insists a class
                 ;; lives: `nome.layout.flex` -> `nome/layout/Flex.java`.
@@ -50,7 +88,32 @@
                              (pascal (last-seg ns-name)) ".java")))
 
    :csharp (assoc target/csharp
+                  :link (linker :csharp)
                   :vfs (vfs/disk-vfs "gen/csharp")
                   :path (fn [ns-name]
                           (str (str/join "/" (mapv pascal (butlast (segments ns-name)))) "/"
                                (pascal (last-seg ns-name)) ".cs")))})
+
+
+(def scans
+  "The host trees, scanned and interpreted.
+
+  Read through a vfs like everything else -- kin performs no I/O of its own,
+  ever -- and one scan per target, because each language's tree declares its
+  own half and `check-agreement` compares them."
+  (delay
+    (kin.host/interpret
+     targets
+     ;; ONE DIRECTORY EACH, not a tree. `kin.vfs/disk-vfs` lists one level and
+     ;; says so -- "a recursive listing is a thing to add when something needs
+     ;; it rather than a thing to guess at" -- so a scan is rooted where the
+     ;; files are. That holds while each language has one port file and will
+     ;; not once `host/rust` has a module per port; see ROADMAP.
+     [(kin.host/scan {:vfs (vfs/disk-vfs "host/rust/src") :match "*.rs"
+                      :target :rust :comment "//"})
+      (kin.host/scan {:vfs (vfs/disk-vfs "host/go/port") :match "*.go"
+                      :target :go :comment "//"})
+      (kin.host/scan {:vfs (vfs/disk-vfs "host/java/nome") :match "*.java"
+                      :target :java :comment "//"})
+      (kin.host/scan {:vfs (vfs/disk-vfs "host/csharp/Nome") :match "*.cs"
+                      :target :csharp :comment "//"})])))

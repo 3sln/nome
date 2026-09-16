@@ -10,6 +10,7 @@
 ;; shape vocabulary has to get right.
 (ns nome.hello
   (:require [nome.lang :refer [I32]]
+            [nome.port :refer [utf8-len]]
             [kin.lang :refer [defn return let set while comment != rem]]))
 
 (defn ^:pub ^I32 gcd [^I32 a ^I32 b]
@@ -31,3 +32,14 @@
         (set x y)
         (set y t)))
     (return x)))
+
+;; A HOST PORT, reached by name. `nome.port` is not a hand-written vocabulary
+;; -- it is what `kin.host` built by scanning four host trees for
+;; `@kin:link:` markers, one per language, each declaring how ITS half is
+;; called. The source says `(utf8-len ...)` and never learns which.
+;;
+;; `hello` is a two-byte word in ASCII and `héllo` is six bytes in UTF-8, so
+;; an implementation counting CHARACTERS rather than BYTES gives 5 and the
+;; check goes red. That is the point of choosing a word with an accent in it.
+(defn ^:pub ^I32 label-bytes []
+  (return (utf8-len "héllo")))

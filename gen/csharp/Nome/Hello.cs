@@ -15,4 +15,7 @@ public static class Hello {
         }
         return x;
     }
+    public static int LabelBytes() {
+        return nome.Port.Utf8Len("héllo");
+    }
 }

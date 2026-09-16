@@ -3,6 +3,10 @@
 
 package hello
 
+import (
+	"nome/port"
+)
+
 func Gcd(a int32, b int32) int32 {
 	// Euclid's algorithm, by repeated remainder.
 	x := a
@@ -13,4 +17,7 @@ func Gcd(a int32, b int32) int32 {
 		y = t
 	}
 	return x
+}
+func LabelBytes() int32 {
+	return port.Utf8Len("héllo")
 }

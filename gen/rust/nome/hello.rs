@@ -12,3 +12,6 @@ pub fn gcd(a: i32, b: i32) -> i32 {
     }
     return x;
 }
+pub fn label_bytes() -> i32 {
+    return crate::port::utf8_len("héllo");
+}

@@ -15,7 +15,7 @@
 set -e
 cd "$(dirname "$0")/../.."
 
-expected="6 21"
+expected="6 21 6"
 work=$(mktemp -d "${TMPDIR:-/tmp}/nome-check.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
@@ -35,9 +35,13 @@ refused() {                     # refused <target> <compiler output>
 # --- Rust -------------------------------------------------------------------
 mkdir -p "$work/rust"
 cp gen/rust/nome/hello.rs "$work/rust/hello.rs"
+cp host/rust/src/port.rs "$work/rust/port.rs"
 cat > "$work/rust/main.rs" <<'MAIN'
 mod hello;
-fn main() { println!("{} {}", hello::gcd(12, 18), hello::gcd(42, 63)); }
+mod port;
+fn main() {
+    println!("{} {} {}", hello::gcd(12, 18), hello::gcd(42, 63), hello::label_bytes());
+}
 MAIN
 if out=$(cd "$work/rust" && rustc -O -o prog main.rs 2>&1 && ./prog); then
   report "rust   " "$out"
@@ -48,6 +52,8 @@ fi
 # --- Go ---------------------------------------------------------------------
 mkdir -p "$work/go/hello"
 cp gen/go/nome/hello/hello.go "$work/go/hello/hello.go"
+mkdir -p "$work/go/port"
+cp host/go/port/port.go "$work/go/port/port.go"
 cat > "$work/go/go.mod" <<'MOD'
 module nome
 
@@ -61,7 +67,7 @@ import (
 	"nome/hello"
 )
 
-func main() { fmt.Println(hello.Gcd(12, 18), hello.Gcd(42, 63)) }
+func main() { fmt.Println(hello.Gcd(12, 18), hello.Gcd(42, 63), hello.LabelBytes()) }
 MAIN
 # gofmt is the tightest check available on the Go side and it is free: it
 # rewrites anything it dislikes, so silence means the file is already what Go
@@ -78,15 +84,16 @@ JDK="${NOME_JDK:-/opt/homebrew/opt/openjdk}"
 [ -x "$JDK/bin/javac" ] || JDK=$(/usr/libexec/java_home 2>/dev/null || true)
 if [ -x "$JDK/bin/javac" ]; then
   mkdir -p "$work/java/nome"
-  cp gen/java/nome/Hello.java "$work/java/nome/"
+  cp gen/java/nome/Hello.java host/java/nome/Port.java "$work/java/nome/"
   cat > "$work/java/Main.java" <<'MAIN'
 public class Main {
     public static void main(String[] a) {
-        System.out.println(nome.Hello.gcd(12, 18) + " " + nome.Hello.gcd(42, 63));
+        System.out.println(nome.Hello.gcd(12, 18) + " " + nome.Hello.gcd(42, 63)
+                           + " " + nome.Hello.labelBytes());
     }
 }
 MAIN
-  if out=$(cd "$work/java" && "$JDK/bin/javac" -d . nome/Hello.java Main.java 2>&1 \
+  if out=$(cd "$work/java" && "$JDK/bin/javac" -d . nome/Hello.java nome/Port.java Main.java 2>&1 \
              && "$JDK/bin/java" Main 2>&1); then
     report "java   " "$out"
   else
@@ -99,9 +106,10 @@ fi
 # --- C# ---------------------------------------------------------------------
 if command -v dotnet > /dev/null 2>&1; then
   mkdir -p "$work/cs"
-  cp gen/csharp/Nome/Hello.cs "$work/cs/"
+  cp gen/csharp/Nome/Hello.cs host/csharp/Nome/Port.cs "$work/cs/"
   cat > "$work/cs/Program.cs" <<'MAIN'
-System.Console.WriteLine(nome.Hello.Gcd(12, 18) + " " + nome.Hello.Gcd(42, 63));
+System.Console.WriteLine(nome.Hello.Gcd(12, 18) + " " + nome.Hello.Gcd(42, 63)
+                         + " " + nome.Hello.LabelBytes());
 MAIN
   cat > "$work/cs/cs.csproj" <<'PROJ'
 <Project Sdk="Microsoft.NET.Sdk">

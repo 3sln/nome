@@ -26,4 +26,10 @@
                            ;; re-emits everything and compares needs the
                            ;; project to be able to say what `everything` is.
                            :sources {:vfs (vfs/disk-vfs "kin")
-                                     :match "*.kin"}})))
+                                     :match "*.kin"}
+                           ;; THE HOST TREES, scanned. What comes out is an
+                           ;; ordinary vocabulary -- a source requires
+                           ;; `nome.port` by name, the require scope resolves
+                           ;; through it, and nothing downstream can tell an
+                           ;; annotation was involved.
+                           :host @targets/scans})))

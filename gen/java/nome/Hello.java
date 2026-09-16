@@ -15,4 +15,7 @@ public final class Hello {
         }
         return x;
     }
+    public static int labelBytes() {
+        return nome.Port.utf8Len("héllo");
+    }
 }
