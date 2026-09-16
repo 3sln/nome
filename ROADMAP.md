@@ -472,7 +472,17 @@ live with it.
 > namespaces, and Go could not spell that. It can now, and `nome.gsub` calling
 > `nome.cmap` is the proof.
 
-- [ ] **P2.6 — HTML tokenizer**, to the WHATWG spec.
+- [~] **P2.6 — HTML tokenizer**, to the WHATWG spec. Scoped, because eighty
+  states is not one item:
+  - [x] **P2.6a** — the structural core: text, start and end tags, all four
+    attribute forms, self-closing. Tokens are `kind start span` triples into a
+    sink — offsets, not strings, because kin cannot allocate and a zero-copy
+    tokenizer is what a fast one is anyway. `test/ir/tokens.ir` is in the
+    identity gate.
+  - [ ] **P2.6b** — character references (named, decimal, hex).
+  - [ ] **P2.6c** — comments, doctype, CDATA.
+  - [ ] **P2.6d** — RAWTEXT, RCDATA and the script states.
+  - [ ] **P2.6e** — html5lib-tests as a conformance corpus.
 - [ ] **P2.7 — HTML tree construction**, including error recovery. The recovery
   rules *are* the compatibility story.
 - [ ] **P2.8 — Declarative shadow roots**, `<template shadowrootmode>`, slot
