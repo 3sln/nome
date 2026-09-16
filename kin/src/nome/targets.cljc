@@ -19,6 +19,12 @@
 
 (defn- pascal [s] (str/join (mapv str/capitalize (str/split (str s) #"-"))))
 
+(def go-module
+  "The module path in `gen/go/go.mod`. A Go import is absolute from the module
+  root, so this is the one thing about Go's layout that kin cannot derive from
+  a namespace -- and it is configuration, which is why it is here."
+  "nome")
+
 ;; WHERE THE GENERATED CODE GOES, and it is computed rather than listed: give
 ;; a namespace and each target answers a file, with no table anywhere. The
 ;; subtree is parallel to the hand-written one -- `gen/` beside `host/` -- so
@@ -71,14 +77,37 @@
 
    :go (assoc target/go
               :link (linker :go)
+              ;; WHAT A NAMESPACE COMPILES TO IN GO, and it is the whole of
+              ;; P0.4c. Go needs TWO spellings where the other three need one:
+              ;; a header wants an import PATH absolute from the module root,
+              ;; a reference wants the PACKAGE NAME alone.
+              ;;
+              ;; kin already has room for both and I had not looked. A unit is
+              ;; a MAP: `unit-import` reads `:qualified` for the header, and
+              ;; `default-cross-unit` reads `unit-label` -- the `:name` -- and
+              ;; writes `name.Thing`, which is exactly Go's spelling. So there
+              ;; is no kin change here and never needed to be one; the target
+              ;; describes its own language, as `:reserved` and `:local-name`
+              ;; already do.
+              :unit (fn [ns-name]
+                      (let [segs (segments ns-name)]
+                        {:ns ns-name
+                         :name (last segs)
+                         :qualified (str/join "/" (cons go-module (rest segs)))}))
               :data-emitters {'kin.lang/flat-array lang/flat-array}
               :vfs (vfs/disk-vfs "gen/go")
               ;; A GO PACKAGE IS A DIRECTORY, and its files may be named
               ;; anything -- so the last segment is both the directory and
               ;; the file, which is the convention every Go module follows.
+              ;;
+              ;; THE FIRST SEGMENT IS DROPPED, because it is the module and a
+              ;; module does not repeat itself: `nome.hello` lives at
+              ;; `hello/hello.go` and is imported as `nome/hello`, not
+              ;; `nome/nome/hello`.
               :path (fn [ns-name]
-                      (str (str/join "/" (segments ns-name)) "/"
-                           (last-seg ns-name) ".go")))
+                      (let [segs (segments ns-name)]
+                        (str (str/join "/" (rest segs)) "/"
+                             (last segs) ".go"))))
 
    :java (assoc target/java
                 :link (linker :java)

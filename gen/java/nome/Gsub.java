@@ -3,6 +3,7 @@
 
 package nome;
 
+
 public final class Gsub {
     public static int u32(byte[] b, int i) {
         return (nome.Port.blobU16(b, i) * 65536) + nome.Port.blobU16(b, i + 2);
@@ -105,5 +106,13 @@ public final class Gsub {
             return 0;
         }
         return ligatePair(b, sub, g1, g2);
+    }
+    public static int ligatureFor(byte[] b, int tag, int cp1, int cp2) {
+        // Two codepoints to a ligature glyph, or 0 -- the whole path.
+        int gsub = Cmap.tableOf(b, 1196643650);
+        if (gsub < 0) {
+            return 0;
+        }
+        return ligate(b, gsub, tag, Cmap.glyphFor(b, cp1), Cmap.glyphFor(b, cp2));
     }
 }

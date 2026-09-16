@@ -3,6 +3,7 @@
 
 namespace nome;
 
+
 public static class Gsub {
     internal static int U32(byte[] b, int i) {
         return (nome.Port.BlobU16(b, i) * 65536) + nome.Port.BlobU16(b, i + 2);
@@ -105,5 +106,13 @@ public static class Gsub {
             return 0;
         }
         return LigatePair(b, sub, g1, g2);
+    }
+    public static int LigatureFor(byte[] b, int tag, int cp1, int cp2) {
+        // Two codepoints to a ligature glyph, or 0 -- the whole path.
+        int gsub = Cmap.TableOf(b, 1196643650);
+        if (gsub < 0) {
+            return 0;
+        }
+        return Ligate(b, gsub, tag, Cmap.GlyphFor(b, cp1), Cmap.GlyphFor(b, cp2));
     }
 }

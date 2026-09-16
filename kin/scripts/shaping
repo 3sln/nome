@@ -28,8 +28,8 @@ trap 'rm -rf "$work"' EXIT
 for src in kin/*.kin; do ./kin/scripts/emit "$src" > /dev/null; done
 
 mkdir -p "$work/cmap" "$work/gpos" "$work/port"
-cp gen/go/nome/cmap/cmap.go "$work/cmap/"
-cp gen/go/nome/gpos/gpos.go "$work/gpos/"
+cp gen/go/cmap/cmap.go "$work/cmap/"
+cp gen/go/gpos/gpos.go "$work/gpos/"
 cp host/go/port/port.go "$work/port/"
 cat > "$work/go.mod" <<'MOD'
 module nome

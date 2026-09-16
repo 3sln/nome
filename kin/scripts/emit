@@ -1,23 +1,27 @@
 #!/usr/bin/env bb
-;; Write a source's modules into gen/.   kin/scripts/emit kin/hello.kin
+;; Write EVERY source's modules into gen/.   kin/scripts/emit
+;;
+;; ALL OF THEM, ALWAYS, and not one named on the command line. A namespace
+;; that references another is resolved against what that other EXPORTS, and a
+;; generated namespace's exports only exist once it has been analysed -- so
+;; `emit-all!` walks the dependency DAG and emits in order. Emitting one file
+;; alone cannot see a sibling's exports and reports `no vocabulary nome.cmap`,
+;; which is true and unhelpful.
+;;
+;; It is also ATOMIC over the whole batch: every source and every target, or
+;; nothing. A partial tree is a state nobody designed and no gate describes.
 ;;
 ;; AND THEN LET GOFMT FORMAT THE GO, which is a decision rather than a
 ;; convenience. `gofmt` spaces a binary operator by the DEPTH of the
-;; expression it sits in -- `f(b, i+2)` at an argument and `a + b` at the top
-;; level of the same file -- and reproducing go/printer's heuristic inside a
-;; code generator is a job for a formatter, not for a vocabulary. kin emits
-;; Go that is correct and close; gofmt makes it canonical.
-;;
-;; It is safe to do here because gofmt is DETERMINISTIC and idempotent, so the
-;; committed output is still a pure function of the sources and the drift gate
-;; still means what it says. And it makes the not-worse rule stronger rather
-;; than weaker: the output is not merely acceptable to gofmt, it is what gofmt
-;; would have written.
+;; expression it sits in, and reproducing go/printer's heuristic inside a code
+;; generator is a job for a formatter, not for a vocabulary. kin emits Go that
+;; is correct and close; gofmt makes it canonical. Safe because gofmt is
+;; deterministic and idempotent, so the committed output is still a pure
+;; function of the sources and the drift gate still means what it says.
 (require '[kin.project :as kp] '[nome.project :as p]
          '[babashka.process :refer [shell]])
-(let [[path] *command-line-args*
-      results (kp/emit! @p/project (slurp path) path)]
-  (doseq [r results]
+(let [{:keys [order emitted]} (kp/emit-all! @p/project)]
+  (doseq [label order
+          r (get emitted label)]
     (println (format "  %-7s %s" (name (:target r)) (or (:path r) "(nowhere)"))))
-  (when (some (fn [r] (and (= :go (:target r)) (:path r))) results)
-    (shell {:continue true :out :string :err :string} "gofmt" "-w" "gen/go")))
+  (shell {:continue true :out :string :err :string} "gofmt" "-w" "gen/go"))

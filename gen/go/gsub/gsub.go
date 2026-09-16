@@ -4,6 +4,7 @@
 package gsub
 
 import (
+	"nome/cmap"
 	"nome/port"
 )
 
@@ -113,4 +114,13 @@ func Ligate(b []byte, gsub int32, tag int32, g1 int32, g2 int32) int32 {
 		return 0
 	}
 	return LigatePair(b, sub, g1, g2)
+}
+
+func LigatureFor(b []byte, tag int32, cp1 int32, cp2 int32) int32 {
+	// Two codepoints to a ligature glyph, or 0 -- the whole path.
+	var gsub int32 = cmap.TableOf(b, 1196643650)
+	if gsub < 0 {
+		return 0
+	}
+	return Ligate(b, gsub, tag, cmap.GlyphFor(b, cp1), cmap.GlyphFor(b, cp2))
 }

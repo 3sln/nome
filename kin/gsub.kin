@@ -16,6 +16,7 @@
 ;; is smaller and a parser that handles one works until it meets the other.
 (ns nome.gsub
   (:require [nome.lang :refer [I32 Blob]]
+            [nome.cmap :refer [table-of glyph-for]]
             [nome.port :refer [blob-u16]]
             [kin.lang :refer [defn return let set while if comment do
                               + - * < > <= >= == != quot]]))
@@ -104,3 +105,20 @@
       (if (< sub 0)
         (return 0))
       (return (ligate-pair b sub g1 g2)))))
+
+;; THE FIRST CROSS-NAMESPACE CALL IN THE PROJECT, and it is here because
+;; shaping is where it first became unavoidable: a GSUB lookup is reached by
+;; glyph, and a glyph comes from `cmap`. Until Go had a unit model the check's
+;; `main` composed the two by hand in four languages.
+;;
+;; Nothing in this file says how a reference leaves a namespace. Rust writes
+;; `crate::nome::cmap::glyph_for`, Java `nome.Cmap.glyphFor`, C#
+;; `nome.Cmap.GlyphFor` and Go `cmap.GlyphFor` with an `import "nome/cmap"` at
+;; the top -- and the four disagree about both halves, which is the whole
+;; reason a unit is a map rather than a string.
+(defn ^:pub ^I32 ligature-for [^Blob b ^I32 tag ^I32 cp1 ^I32 cp2]
+  (comment "Two codepoints to a ligature glyph, or 0 -- the whole path.")
+  (let [^I32 gsub (table-of b 1196643650)]
+    (if (< gsub 0)
+      (return 0))
+    (return (ligate b gsub tag (glyph-for b cp1) (glyph-for b cp2)))))
