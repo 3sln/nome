@@ -1,0 +1,128 @@
+#!/bin/sh
+# Does nome's shaping agree with HarfBuzz, across a range rather than a sample?
+#
+#     kin/scripts/shaping
+#
+# `check` proves the four targets agree with each other and with three
+# hand-picked answers. Three answers is a spot check: it says the code is not
+# obviously broken, not that it is right. This asks HarfBuzz the same questions
+# in bulk and requires every answer to match.
+#
+# TWO QUESTIONS, because the two tables fail differently:
+#
+#   1. every printable ASCII codepoint through `cmap` -- a parser that mishandles
+#      one segment of a format 4 table gets a RUN of characters wrong, which a
+#      three-character sample walks straight past;
+#   2. a set of kerning pairs through `GPOS` -- where the failure is silence:
+#      a lookup missed reports zero, which is exactly what a font with no pair
+#      reports, so only comparing against a shaper that found it says anything.
+set -e
+cd "$(dirname "$0")/../.."
+
+font="$PWD/test/fonts/LiberationSansBold.ttf"
+command -v hb-shape > /dev/null || { echo "  SKIP hb-shape not on PATH"; exit 0; }
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/nome-shaping.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+
+for src in kin/*.kin; do ./kin/scripts/emit "$src" > /dev/null; done
+
+mkdir -p "$work/cmap" "$work/gpos" "$work/port"
+cp gen/go/nome/cmap/cmap.go "$work/cmap/"
+cp gen/go/nome/gpos/gpos.go "$work/gpos/"
+cp host/go/port/port.go "$work/port/"
+cat > "$work/go.mod" <<'MOD'
+module nome
+
+go 1.21
+MOD
+cat > "$work/main.go" <<'MAIN'
+package main
+
+import (
+	"fmt"
+	"nome/cmap"
+	"nome/gpos"
+	"os"
+	"strconv"
+	"strings"
+)
+
+func main() {
+	b, _ := os.ReadFile(os.Args[1])
+	if os.Args[2] == "glyphs" {
+		for cp := 0x20; cp <= 0x7E; cp++ {
+			fmt.Printf("%d %d\n", cp, cmap.GlyphFor(b, int32(cp)))
+		}
+		return
+	}
+	g := cmap.TableOf(b, 0x47504F53)
+	for _, pair := range strings.Split(os.Args[3], ",") {
+		r := []rune(pair)
+		a, _ := strconv.Atoi(strconv.Itoa(int(r[0])))
+		c, _ := strconv.Atoi(strconv.Itoa(int(r[1])))
+		fmt.Printf("%s %d\n", pair,
+			gpos.Kern(b, g, 0x6B65726E, cmap.GlyphFor(b, int32(a)), cmap.GlyphFor(b, int32(c))))
+	}
+}
+MAIN
+
+# --- 1. every printable ASCII codepoint ------------------------------------
+(cd "$work" && go run . "$font" glyphs) | sort -n > "$work/ours.txt"
+
+# hb-shape one character at a time, because a single string would let
+# ligatures and reordering change the mapping and this is asking about `cmap`
+# alone.
+: > "$work/theirs.txt"
+cp=32
+while [ "$cp" -le 126 ]; do
+  ch=$(printf "$(printf '\\%03o' "$cp")")
+  gid=$(hb-shape --no-glyph-names --font-file="$font" \
+        --features=-liga,-dlig,-ccmp,-kern -- "$ch" 2>/dev/null \
+        | tr -d '[]' | cut -d= -f1)
+  echo "$cp $gid" >> "$work/theirs.txt"
+  cp=$((cp + 1))
+done
+sort -n "$work/theirs.txt" -o "$work/theirs.txt"
+
+if diff -q "$work/ours.txt" "$work/theirs.txt" > /dev/null; then
+  echo "  ok   95 codepoints through cmap agree with HarfBuzz"
+else
+  echo "  FAIL cmap disagrees with HarfBuzz:"
+  diff "$work/ours.txt" "$work/theirs.txt" | head -10 | sed 's/^/    /'
+  exit 1
+fi
+
+# --- 2. kerning pairs -------------------------------------------------------
+# PAIRS SPANNING EIGHT DISTINCT KERN VALUES, chosen from the font's own
+# PairPos rather than from intuition about which letters kern. The first list
+# here was 24 plausible-looking pairs and 23 of them kerned by exactly -152 --
+# a check that ran 24 times and exercised one number. These cover -37, -41,
+# -76, -113, -152, -188, -227 and -264, which is every value the font uses
+# more than fifty times.
+pairs="AT,AV,LT,LV,11,AW,FA,LW,Aw,RV,RW,TO,Av,Ay,Ly,RY,F.,T.,T:,T;,AY,LY,V.,YA,P.,W-"
+(cd "$work" && go run . "$font" kern "$pairs") > "$work/kern-ours.txt"
+
+fails=0
+checked=0
+for pair in $(echo "$pairs" | tr ',' ' '); do
+  on=$(hb-shape --no-glyph-names --font-file="$font" --features=+kern -- "$pair" 2>/dev/null \
+       | tr -d '[]' | cut -d'|' -f1 | sed 's/.*+//')
+  off=$(hb-shape --no-glyph-names --font-file="$font" --features=-kern -- "$pair" 2>/dev/null \
+        | tr -d '[]' | cut -d'|' -f1 | sed 's/.*+//')
+  want=$((on - off))
+  # AWK WITH AN EXACT FIELD COMPARE, not `grep "^$pair "`. The pair list
+  # contains `F.` and `T.`, and grep read the `.` as a wildcard -- so `^F. `
+  # matched the line for `FA` and `^T. ` matched `TO`. The check then reported
+  # two confident disagreements with HarfBuzz that were entirely its own doing,
+  # and the implementation it accused was correct.
+  got=$(awk -v p="$pair" '$1 == p { print $2 }' "$work/kern-ours.txt")
+  checked=$((checked + 1))
+  if [ "$want" != "$got" ]; then
+    echo "  FAIL $pair: HarfBuzz says $want, nome says $got"
+    fails=$((fails + 1))
+  fi
+done
+[ "$fails" -eq 0 ] || exit 1
+echo "  ok   $checked kerning pairs through GPOS agree with HarfBuzz"
+echo "  ok   nome shapes what HarfBuzz shapes"
