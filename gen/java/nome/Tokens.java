@@ -521,6 +521,111 @@ public final class Tokens {
         }
         return be + 1;
     }
+    public static final int[] SPECIAL_TABLE = {
+        116, 105, 116, 108, 101, 0, 0, 0, 0, 0, 5, 1,
+        116, 101, 120, 116, 97, 114, 101, 97, 0, 0, 8, 1,
+        115, 116, 121, 108, 101, 0, 0, 0, 0, 0, 5, 2,
+        120, 109, 112, 0, 0, 0, 0, 0, 0, 0, 3, 2,
+        105, 102, 114, 97, 109, 101, 0, 0, 0, 0, 6, 2,
+        110, 111, 101, 109, 98, 101, 100, 0, 0, 0, 7, 2,
+        110, 111, 102, 114, 97, 109, 101, 115, 0, 0, 8, 2,
+        115, 99, 114, 105, 112, 116, 0, 0, 0, 0, 6, 3,
+        112, 108, 97, 105, 110, 116, 101, 120, 116, 0, 9, 4
+    };
+    public static int specialRows() {
+        return 9;
+    }
+    public static int specialMode(byte[] b, int from, int span) {
+        // The content model a tag name opens, or 0 for the data state.
+        int r = 0;
+        while (r < specialRows()) {
+            if (SPECIAL_TABLE[r * 12 + 10] == span) {
+                int k = 0;
+                int ok = 1;
+                while (k < span) {
+                    if (upper(nome.Port.blobU8(b, from + k)) != upper(SPECIAL_TABLE[r * 12 + k])) {
+                        ok = 0;
+                    }
+                    k += 1;
+                }
+                if (ok == 1) {
+                    return SPECIAL_TABLE[r * 12 + 11];
+                }
+            }
+            r += 1;
+        }
+        return 0;
+    }
+    public static int closeTagAt(byte[] b, int i, int n, int nameFrom, int span) {
+        // Is `</name` at `i`, ignoring case? The name is the OPEN tag's,
+        // read back out of the input -- there is nowhere to have kept it.
+        if ((i + (span + 2)) > n) {
+            return 0;
+        }
+        if (nome.Port.blobU8(b, i) != chLt()) {
+            return 0;
+        }
+        if (nome.Port.blobU8(b, i + 1) != chSlash()) {
+            return 0;
+        }
+        int k = 0;
+        while (k < span) {
+            if (upper(nome.Port.blobU8(b, (i + 2) + k)) != upper(nome.Port.blobU8(b, nameFrom + k))) {
+                return 0;
+            }
+            k += 1;
+        }
+        return 1;
+    }
+    public static int rawContent(StringBuilder s, byte[] b, int from, int n, int nameFrom, int span, int mode) {
+        // Everything up to the matching end tag, as text -- with references
+        // decoded only in RCDATA, which is the whole difference between a
+        // `<title>` and a `<style>`.
+        int i = from;
+        int run = from;
+        int stop = 0;
+        while (stop == 0) {
+            if (i >= n) {
+                stop = 1;
+            } else if (closeTagAt(b, i, n, nameFrom, span) == 1) {
+                stop = 1;
+            } else if (mode == 4) {
+                i += 1;
+            } else if (mode == 1) {
+                if (nome.Port.blobU8(b, i) == chAmp()) {
+                    int rs = i + 1;
+                    int num = numericEnd(b, rs, n);
+                    int row = entityRow(b, rs, n);
+                    if (num != rs) {
+                        if (i > run) {
+                            emit3(s, tkText(), run, i - run);
+                        }
+                        emit3(s, tkCharref(), numericValue(b, rs, n), 0);
+                        i = num;
+                        run = num;
+                    } else if (row >= 0) {
+                        int after = (rs + ENTITY_TABLE[row * 8 + 6]) + 1;
+                        if (i > run) {
+                            emit3(s, tkText(), run, i - run);
+                        }
+                        emit3(s, tkCharref(), ENTITY_TABLE[row * 8 + 7], 0);
+                        i = after;
+                        run = after;
+                    } else {
+                        i += 1;
+                    }
+                } else {
+                    i += 1;
+                }
+            } else {
+                i += 1;
+            }
+        }
+        if (i > run) {
+            emit3(s, tkText(), run, i - run);
+        }
+        return i;
+    }
     public static void tokenize(StringBuilder s, byte[] b) {
         // The data state and the tag states, over a whole input.
         int n = nome.Port.blobLen(b);
@@ -574,6 +679,10 @@ public final class Tokens {
                         int e = nameEnd(b, after, n);
                         emit3(s, tkStartTag(), after, e - after);
                         i = attributes(s, b, e, n);
+                        int mode = specialMode(b, after, e - after);
+                        if (mode > 0) {
+                            i = rawContent(s, b, i, n, after, e - after, mode);
+                        }
                         textFrom = i;
                     } else {
                         i += 1;

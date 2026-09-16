@@ -572,6 +572,116 @@ func MarkupDecl(s *strings.Builder, b []byte, from int32, n int32) int32 {
 	return be + 1
 }
 
+var SpecialTable [108]int32 = [108]int32{
+	116, 105, 116, 108, 101, 0, 0, 0, 0, 0, 5, 1,
+	116, 101, 120, 116, 97, 114, 101, 97, 0, 0, 8, 1,
+	115, 116, 121, 108, 101, 0, 0, 0, 0, 0, 5, 2,
+	120, 109, 112, 0, 0, 0, 0, 0, 0, 0, 3, 2,
+	105, 102, 114, 97, 109, 101, 0, 0, 0, 0, 6, 2,
+	110, 111, 101, 109, 98, 101, 100, 0, 0, 0, 7, 2,
+	110, 111, 102, 114, 97, 109, 101, 115, 0, 0, 8, 2,
+	115, 99, 114, 105, 112, 116, 0, 0, 0, 0, 6, 3,
+	112, 108, 97, 105, 110, 116, 101, 120, 116, 0, 9, 4,
+}
+
+func specialRows() int32 {
+	return 9
+}
+
+func SpecialMode(b []byte, from int32, span int32) int32 {
+	// The content model a tag name opens, or 0 for the data state.
+	var r int32 = 0
+	for r < specialRows() {
+		if SpecialTable[r*12+10] == span {
+			var k int32 = 0
+			var ok int32 = 1
+			for k < span {
+				if Upper(port.BlobU8(b, from+k)) != Upper(SpecialTable[r*12+k]) {
+					ok = 0
+				}
+				k += 1
+			}
+			if ok == 1 {
+				return SpecialTable[r*12+11]
+			}
+		}
+		r += 1
+	}
+	return 0
+}
+
+func CloseTagAt(b []byte, i int32, n int32, nameFrom int32, span int32) int32 {
+	// Is `</name` at `i`, ignoring case? The name is the OPEN tag's,
+	// read back out of the input -- there is nowhere to have kept it.
+	if (i + (span + 2)) > n {
+		return 0
+	}
+	if port.BlobU8(b, i) != chLt() {
+		return 0
+	}
+	if port.BlobU8(b, i+1) != chSlash() {
+		return 0
+	}
+	var k int32 = 0
+	for k < span {
+		if Upper(port.BlobU8(b, (i+2)+k)) != Upper(port.BlobU8(b, nameFrom+k)) {
+			return 0
+		}
+		k += 1
+	}
+	return 1
+}
+
+func RawContent(s *strings.Builder, b []byte, from int32, n int32, nameFrom int32, span int32, mode int32) int32 {
+	// Everything up to the matching end tag, as text -- with references
+	// decoded only in RCDATA, which is the whole difference between a
+	// `<title>` and a `<style>`.
+	var i int32 = from
+	var run int32 = from
+	var stop int32 = 0
+	for stop == 0 {
+		if i >= n {
+			stop = 1
+		} else if CloseTagAt(b, i, n, nameFrom, span) == 1 {
+			stop = 1
+		} else if mode == 4 {
+			i += 1
+		} else if mode == 1 {
+			if port.BlobU8(b, i) == chAmp() {
+				var rs int32 = i + 1
+				var num int32 = NumericEnd(b, rs, n)
+				var row int32 = EntityRow(b, rs, n)
+				if num != rs {
+					if i > run {
+						emit3(s, tkText(), run, i-run)
+					}
+					emit3(s, tkCharref(), NumericValue(b, rs, n), 0)
+					i = num
+					run = num
+				} else if row >= 0 {
+					var after int32 = (rs + EntityTable[row*8+6]) + 1
+					if i > run {
+						emit3(s, tkText(), run, i-run)
+					}
+					emit3(s, tkCharref(), EntityTable[row*8+7], 0)
+					i = after
+					run = after
+				} else {
+					i += 1
+				}
+			} else {
+				i += 1
+			}
+		} else {
+			i += 1
+		}
+	}
+	if i > run {
+		emit3(s, tkText(), run, i-run)
+	}
+	return i
+}
+
 func Tokenize(s *strings.Builder, b []byte) {
 	// The data state and the tag states, over a whole input.
 	var n int32 = port.BlobLen(b)
@@ -625,6 +735,10 @@ func Tokenize(s *strings.Builder, b []byte) {
 					var e int32 = NameEnd(b, after, n)
 					emit3(s, tkStartTag(), after, e-after)
 					i = Attributes(s, b, e, n)
+					var mode int32 = SpecialMode(b, after, e-after)
+					if mode > 0 {
+						i = RawContent(s, b, i, n, after, e-after, mode)
+					}
 					textFrom = i
 				} else {
 					i += 1

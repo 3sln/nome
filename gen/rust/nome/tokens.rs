@@ -518,6 +518,111 @@ pub fn markup_decl(mut s: &mut String, b: &[u8], from: i32, n: i32) -> i32 {
     }
     return be + 1;
 }
+pub static SPECIAL_TABLE: [i32; 108] = [
+    116, 105, 116, 108, 101, 0, 0, 0, 0, 0, 5, 1,
+    116, 101, 120, 116, 97, 114, 101, 97, 0, 0, 8, 1,
+    115, 116, 121, 108, 101, 0, 0, 0, 0, 0, 5, 2,
+    120, 109, 112, 0, 0, 0, 0, 0, 0, 0, 3, 2,
+    105, 102, 114, 97, 109, 101, 0, 0, 0, 0, 6, 2,
+    110, 111, 101, 109, 98, 101, 100, 0, 0, 0, 7, 2,
+    110, 111, 102, 114, 97, 109, 101, 115, 0, 0, 8, 2,
+    115, 99, 114, 105, 112, 116, 0, 0, 0, 0, 6, 3,
+    112, 108, 97, 105, 110, 116, 101, 120, 116, 0, 9, 4
+];
+pub(crate) fn special_rows() -> i32 {
+    return 9;
+}
+pub fn special_mode(b: &[u8], from: i32, span: i32) -> i32 {
+    // The content model a tag name opens, or 0 for the data state.
+    let mut r: i32 = 0;
+    while r < special_rows() {
+        if SPECIAL_TABLE[(r * 12 + 10) as usize] == span {
+            let mut k: i32 = 0;
+            let mut ok: i32 = 1;
+            while k < span {
+                if upper(crate::port::blob_u8(b, from + k)) != upper(SPECIAL_TABLE[(r * 12 + k) as usize]) {
+                    ok = 0;
+                }
+                k += 1;
+            }
+            if ok == 1 {
+                return SPECIAL_TABLE[(r * 12 + 11) as usize];
+            }
+        }
+        r += 1;
+    }
+    return 0;
+}
+pub fn close_tag_at(b: &[u8], i: i32, n: i32, name_from: i32, span: i32) -> i32 {
+    // Is `</name` at `i`, ignoring case? The name is the OPEN tag's,
+    // read back out of the input -- there is nowhere to have kept it.
+    if (i + (span + 2)) > n {
+        return 0;
+    }
+    if crate::port::blob_u8(b, i) != ch_lt() {
+        return 0;
+    }
+    if crate::port::blob_u8(b, i + 1) != ch_slash() {
+        return 0;
+    }
+    let mut k: i32 = 0;
+    while k < span {
+        if upper(crate::port::blob_u8(b, (i + 2) + k)) != upper(crate::port::blob_u8(b, name_from + k)) {
+            return 0;
+        }
+        k += 1;
+    }
+    return 1;
+}
+pub fn raw_content(mut s: &mut String, b: &[u8], from: i32, n: i32, name_from: i32, span: i32, mode: i32) -> i32 {
+    // Everything up to the matching end tag, as text -- with references
+    // decoded only in RCDATA, which is the whole difference between a
+    // `<title>` and a `<style>`.
+    let mut i: i32 = from;
+    let mut run: i32 = from;
+    let mut stop: i32 = 0;
+    while stop == 0 {
+        if i >= n {
+            stop = 1;
+        } else if close_tag_at(b, i, n, name_from, span) == 1 {
+            stop = 1;
+        } else if mode == 4 {
+            i += 1;
+        } else if mode == 1 {
+            if crate::port::blob_u8(b, i) == ch_amp() {
+                let rs: i32 = i + 1;
+                let num: i32 = numeric_end(b, rs, n);
+                let row: i32 = entity_row(b, rs, n);
+                if num != rs {
+                    if i > run {
+                        emit3(s, tk_text(), run, i - run);
+                    }
+                    emit3(s, tk_charref(), numeric_value(b, rs, n), 0);
+                    i = num;
+                    run = num;
+                } else if row >= 0 {
+                    let after: i32 = (rs + ENTITY_TABLE[(row * 8 + 6) as usize]) + 1;
+                    if i > run {
+                        emit3(s, tk_text(), run, i - run);
+                    }
+                    emit3(s, tk_charref(), ENTITY_TABLE[(row * 8 + 7) as usize], 0);
+                    i = after;
+                    run = after;
+                } else {
+                    i += 1;
+                }
+            } else {
+                i += 1;
+            }
+        } else {
+            i += 1;
+        }
+    }
+    if i > run {
+        emit3(s, tk_text(), run, i - run);
+    }
+    return i;
+}
 pub fn tokenize(mut s: &mut String, b: &[u8]) {
     // The data state and the tag states, over a whole input.
     let n: i32 = crate::port::blob_len(b);
@@ -571,6 +676,10 @@ pub fn tokenize(mut s: &mut String, b: &[u8]) {
                     let e: i32 = name_end(b, after, n);
                     emit3(s, tk_start_tag(), after, e - after);
                     i = attributes(s, b, e, n);
+                    let mode: i32 = special_mode(b, after, e - after);
+                    if mode > 0 {
+                        i = raw_content(s, b, i, n, after, e - after, mode);
+                    }
                     text_from = i;
                 } else {
                     i += 1;
