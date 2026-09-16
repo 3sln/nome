@@ -9,15 +9,16 @@ import (
 
 func Gcd(a int32, b int32) int32 {
 	// Euclid's algorithm, by repeated remainder.
-	x := a
-	y := b
+	var x int32 = a
+	var y int32 = b
 	for y != 0 {
-		t := x % y
+		var t int32 = x % y
 		x = y
 		y = t
 	}
 	return x
 }
+
 func LabelBytes() int32 {
 	return port.Utf8Len("héllo")
 }

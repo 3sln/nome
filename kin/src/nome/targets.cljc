@@ -60,6 +60,7 @@
 (def targets
   {:rust (assoc target/rust
                 :link (linker :rust)
+                :data-emitters {'kin.lang/flat-array lang/flat-array}
                 :vfs (vfs/disk-vfs "gen/rust")
                 ;; `nome.layout.flex` -> `nome/layout/flex.rs`, which is where
                 ;; Rust insists a module lives. The parent needs `pub mod
@@ -70,6 +71,7 @@
 
    :go (assoc target/go
               :link (linker :go)
+              :data-emitters {'kin.lang/flat-array lang/flat-array}
               :vfs (vfs/disk-vfs "gen/go")
               ;; A GO PACKAGE IS A DIRECTORY, and its files may be named
               ;; anything -- so the last segment is both the directory and
@@ -80,6 +82,7 @@
 
    :java (assoc target/java
                 :link (linker :java)
+                :data-emitters {'kin.lang/flat-array lang/flat-array}
                 :vfs (vfs/disk-vfs "gen/java")
                 ;; The package path, which is where Java insists a class
                 ;; lives: `nome.layout.flex` -> `nome/layout/Flex.java`.
@@ -89,6 +92,7 @@
 
    :csharp (assoc target/csharp
                   :link (linker :csharp)
+                  :data-emitters {'kin.lang/flat-array lang/flat-array}
                   :vfs (vfs/disk-vfs "gen/csharp")
                   :path (fn [ns-name]
                           (str (str/join "/" (mapv pascal (butlast (segments ns-name)))) "/"

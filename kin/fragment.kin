@@ -1,0 +1,79 @@
+;; SPIKE P1.1: fragmentation with backtracking, on block layout alone.
+;;
+;; The question this exists to answer is not "does pagination work" -- it is
+;; whether the BACKTRACKING SHAPE is expressible in kin at all, because every
+;; later layout algorithm inherits it. `break-inside: avoid`, orphans and
+;; widows are all constraints you discover AFTER taking a break: you fill a
+;; page, reach the bottom, and learn the break you took is illegal. A forward
+;; pass cannot do that, so the engine tracks EARLY BREAK CANDIDATES as it
+;; goes and retreats to the best legal one when the natural break is refused.
+;; Chromium does this; the naive alternative is exponential.
+;;
+;; The model is deliberately the smallest thing with the property. Boxes are
+;; atomic and have a height, and a box may say KEEP WITH NEXT -- so a break
+;; after it is illegal and the run has to be pushed whole. That is
+;; `break-after: avoid` and it is the same discovery-after-the-fact that
+;; orphans and widows are.
+;;
+;; The answer is a CHECKSUM of the break positions rather than a page list,
+;; because kin.lang has no arrays and a spike should not invent one. Every
+;; break contributes `page * (index + 1)`, so two different paginations
+;; cannot collide by accident -- and one integer is exactly what four
+;; languages can be compared on.
+(ns nome.fragment
+  (:require [nome.lang :refer [I32]]
+            [kin.lang :refer [defn return let set while if comment
+                              defdata do + - * < <= >= == != quot]]))
+
+;; Eight boxes: height, then KEEP-WITH-NEXT. Boxes 1 and 4 keep, so a break
+;; after either is refused and the layout has to retreat past it.
+(defdata ^:pub boxes
+  :emitter kin.lang/flat-array
+  :stride 2
+  :data [30 0
+         40 1
+         50 0
+         20 0
+         60 1
+         30 0
+         40 0
+         25 0]
+  :accessors {^I32 box-count [^I32 ignored]
+              ^I32 box-at [^I32 ignored ^I32 i ^I32 f]})
+
+(defn ^:pub ^I32 paginate [^I32 page-height]
+  (comment "Lay atomic boxes into pages, retreating when a break is refused.")
+  (comment "Answers a checksum of the break positions: sum of page*(i+1).")
+  (let [^I32 n (box-count 0)
+        ^:mut ^I32 i 0
+        ^:mut ^I32 page 0
+        ^:mut ^I32 used 0
+        ^:mut ^I32 last-ok -1
+        ^:mut ^I32 acc 0]
+    (while (< i n)
+      (let [^I32 h (box-at 0 i 0)
+            ^I32 keep (box-at 0 i 1)]
+        (if (<= (+ used h) page-height)
+          ;; IT FITS. Take it, and remember this as a legal break point when
+          ;; the box does not insist on keeping the next one with it.
+          (do (set used (+ used h))
+              (if (== keep 0)
+                (set last-ok i))
+              (set i (+ i 1)))
+          ;; IT DOES NOT FIT, so a break is forced here -- and this is the
+          ;; whole spike. If a legal break was seen earlier on this page,
+          ;; RETREAT to it: everything after it is undone and laid out again
+          ;; on the next page. If none was, the run is unbreakable and
+          ;; overflows rather than looping forever, which is what a
+          ;; monolithic box does in every engine.
+          (do (if (>= last-ok 0)
+                (do (set acc (+ acc (* (+ page 1) (+ last-ok 1))))
+                    (set i (+ last-ok 1)))
+                (do (set acc (+ acc (* (+ page 1) i)))
+                    (set i (+ i 1))))
+              (set page (+ page 1))
+              (set used 0)
+              (set last-ok -1)))))
+    (comment "The last page closes at the end of the content.")
+    (set acc (+ acc (* (+ page 1) (+ n 1))))
+    (return acc)))
