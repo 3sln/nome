@@ -29,4 +29,9 @@ public static class Port {
     public static int BlobI16(byte[] b, int i) {
         return (short) BlobU16(b, i);
     }
+
+    // @kin:link:form:sink-i32: {:template "nome.Port.SinkI32({0}, {1})" :arity 2}
+    public static void SinkI32(System.Text.StringBuilder s, int v) {
+        s.Append(v).Append(' ');
+    }
 }

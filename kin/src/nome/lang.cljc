@@ -75,6 +75,30 @@
    :types {:rust "&[u8]" :go "[]byte" :java "byte[]" :csharp "byte[]"}
    :zero {:go "nil"}})
 
+(def Sink
+  "Where the box model IR is WRITTEN, opaque to kin.
+
+  THE IR IS A STREAM, NOT A STRUCTURE, and that is forced rather than
+  preferred. `kin.lang` cannot allocate -- it has no arrays, no collections
+  and no constructor form -- so a layout engine written in it cannot BUILD a
+  tree and hand it back. What it can do is emit one, in order, through a sink
+  the host supplies.
+
+  That turns out to be what SPEC 9.1 wants anyway. The cross-target identity
+  gate compares SERIALIZED IR, so a format whose bytes are produced directly
+  by the layout code is the thing being compared, with no structure in
+  between for four languages to disagree about.
+
+  EVERYTHING IN THE STREAM IS AN INTEGER, which keeps the hosts trivial: each
+  one appends a decimal and a space, and the FORMAT lives entirely in the
+  order kin emits. A host that formatted records would be four hand-written
+  implementations that have to agree byte for byte, which is the risk this
+  design exists to remove."
+  {:name 'Sink
+   :types {:rust "&mut String" :go "*port.Sink"
+           :java "StringBuilder" :csharp "System.Text.StringBuilder"}
+   :zero {:go "nil"}})
+
 (def LayoutUnit
   "1/64 of a CSS pixel, as a 32-bit integer. SPEC 7.
 
@@ -93,7 +117,7 @@
   {:namespace 'nome.lang
    :targets #{:rust :go :java :csharp}
    :tags {'I32 I32 'U32 U32 'I64 I64 'F64 F64
-          'Bool Bool 'Str Str 'Blob Blob 'LayoutUnit LayoutUnit}
+          'Bool Bool 'Str Str 'Blob Blob 'Sink Sink 'LayoutUnit LayoutUnit}
    :names {}
    :forms {}
    ;; AN UNANNOTATED INTEGER LITERAL IS AN `I32`. Said here rather than

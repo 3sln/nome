@@ -1,0 +1,82 @@
+;; SPIKE P1.4: the box model IR, and the gate that compares it.
+;;
+;; SPEC 2.2 calls the IR "a fragment tree of absolutely positioned, absolutely
+;; sized boxes", and SPEC 9.1 says the cross-target identity gate compares it
+;; SERIALIZED. Those two together decide the representation, and the decision
+;; is not a preference:
+;;
+;;   * `kin.lang` cannot allocate. No arrays, no collections, no constructor
+;;     form. So layout written in it cannot BUILD a tree and hand it back.
+;;   * What it can do is EMIT one, in order, through a sink the host owns.
+;;   * And a serialized stream is exactly what the gate compares anyway, so
+;;     there is no structure in the middle for four languages to disagree
+;;     about.
+;;
+;; THE STREAM IS ALL INTEGERS and its format is the ORDER of the calls below,
+;; which means every host owes one function -- append a decimal and a space.
+;; Four hand-written formatters that had to agree byte for byte would be the
+;; risk this removes.
+;;
+;; A FRAGMENT IS FOUR NUMBERS: page, index, y within the page, height. That is
+;; a box model in miniature -- absolutely positioned, absolutely sized, and
+;; nothing left to resolve -- and it comes out of the P1.1 pagination rather
+;; than being made up, so the gate is comparing a real layout.
+(ns nome.ir
+  (:require [nome.lang :refer [I32 Sink]]
+            [nome.port :refer [sink-i32]]
+            [kin.lang :refer [defn return let set while if comment do
+                              defdata + - * < <= >= == != quot]]))
+
+(defdata ^:pub items
+  :emitter kin.lang/flat-array
+  :stride 2
+  :data [30 0
+         40 1
+         50 0
+         20 0
+         60 1
+         30 0
+         40 0
+         25 0]
+  :accessors {^I32 item-count [^I32 ignored]
+              ^I32 item-at [^I32 ignored ^I32 i ^I32 f]})
+
+(defn ^I32 ir-version [] (return 1))
+
+(defn ^:pub emit-layout [^:mut ^Sink s ^I32 page-height]
+  (comment "The IR: a version, a page height, then four numbers per fragment.")
+  (comment "page, index, y within the page, height.")
+  (sink-i32 s (ir-version))
+  (sink-i32 s page-height)
+  (let [^I32 n (item-count 0)
+        ^:mut ^I32 i 0
+        ^:mut ^I32 page 0
+        ^:mut ^I32 used 0
+        ^:mut ^I32 last-ok -1]
+    (while (< i n)
+      (let [^I32 h (item-at 0 i 0)
+            ^I32 keep (item-at 0 i 1)]
+        (if (<= (+ used h) page-height)
+          ;; IT FITS, so it is a fragment and its position is known now.
+          ;; Emitting here rather than collecting is the whole point: there is
+          ;; nowhere to collect into.
+          (do (sink-i32 s page)
+              (sink-i32 s i)
+              (sink-i32 s used)
+              (sink-i32 s h)
+              (set used (+ used h))
+              (if (== keep 0)
+                (set last-ok i))
+              (set i (+ i 1)))
+          ;; IT DOES NOT FIT. Retreat to the last legal break, exactly as
+          ;; P1.1 does -- and note that everything already emitted for the
+          ;; retreated range is now WRONG. A stream cannot take it back, so
+          ;; the reader must treat a later fragment for the same index as
+          ;; replacing an earlier one. That is a property of the format and
+          ;; it is written down here because nothing else would say it.
+          (do (if (>= last-ok 0)
+                (set i (+ last-ok 1))
+                (set i (+ i 1)))
+              (set page (+ page 1))
+              (set used 0)
+              (set last-ok -1)))))))

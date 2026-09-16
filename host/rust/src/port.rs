@@ -43,3 +43,15 @@ pub fn blob_u16(b: &[u8], i: i32) -> i32 {
 pub fn blob_i16(b: &[u8], i: i32) -> i32 {
     (blob_u16(b, i) as i16) as i32
 }
+
+// ------------------------------------------------------------------ the Sink
+//
+// ONE FUNCTION, deliberately. The IR's format is the ORDER kin emits in, not
+// anything decided here -- so all a host owes is a decimal and a separator,
+// and four hosts cannot drift from each other about that.
+
+// @kin:link:form:sink-i32: {:template "crate::port::sink_i32({0}, {1})" :arity 2}
+pub fn sink_i32(s: &mut String, v: i32) {
+    s.push_str(&v.to_string());
+    s.push(' ');
+}

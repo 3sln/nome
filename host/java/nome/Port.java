@@ -35,4 +35,9 @@ public final class Port {
     public static int blobI16(byte[] b, int i) {
         return (short) blobU16(b, i);
     }
+
+    // @kin:link:form:sink-i32: {:template "nome.Port.sinkI32({0}, {1})" :arity 2}
+    public static void sinkI32(StringBuilder s, int v) {
+        s.append(v).append(' ');
+    }
 }
