@@ -90,6 +90,17 @@ compile, run, and agree.
       longjmps per target, sidestepping the zero. Matches flint's shape, and
       costs Go a `panic` where the language wants a return.
 
+    **A fourth possibility appeared while starting Phase 2, and it may dissolve
+    the question.** A PORT can originate an error, because a port is host code:
+    `resource-get` marked `^:throws` returns `(Blob, error)` in Go and
+    `Result<Blob, String>` in Rust, and the HOST builds the failure. kin then
+    only ever PROPAGATES one, which it already does. If every failure in nome
+    originates at a port — a resource that will not load, a font that will not
+    parse, a limit exceeded — then `fail` is never needed and none of the three
+    options above has to be chosen. Worth testing against a case where kin
+    itself must originate a failure with no port involved; none has appeared
+    yet.
+
     Rust's arm needs care whichever is picked: `Err(msg.to_string())` is right
     for a literal and wrong for a `String` already in hand, which is why flint's
     template takes `&{2}`.
@@ -403,7 +414,8 @@ Rust host layer first; Go host layer lands mid-phase and the identity gate goes
 live with it.
 
 ### Ports
-- [ ] **P2.1 — `Blob`.** Immutable bytes and slices.
+- [x] **P2.1 — `Blob`.** Done in P1.3a (nome `3c79e57`): the tag, big-endian
+  readers in four languages, and the Java signedness trap demonstrated.
 - [ ] **P2.2 — `Resource`, scheme-dispatched** (SPEC §5.3). Registry, `file:` and
   `data:` by default, network opt-in, unregistered scheme a named error, base-URL
   resolution, per-run cache, deny distinct from absent.
@@ -414,6 +426,18 @@ live with it.
   named error.
 
 ### Parsing
+
+> **P0.4c BLOCKS THIS SECTION, and did not block anything before it.** The
+> ports below are reached through `nome.port`, a HOST vocabulary, and host
+> linkage carries its own `:import` — so Go gets its header line without any
+> unit model. A parser does not work that way: `nome.html.tree` will call
+> `nome.html.tokens`, and a generated Go package calling another generated Go
+> package is exactly the case `unit-import` cannot answer, because Go needs an
+> import path from the module root for the header and a bare package name for
+> the reference. P1.3c produced the first instance (`nome.gsub` wanting
+> `nome.cmap`) and the check's `main` composed them by hand to get past it.
+> That will not scale to a parser.
+
 - [ ] **P2.6 — HTML tokenizer**, to the WHATWG spec.
 - [ ] **P2.7 — HTML tree construction**, including error recovery. The recovery
   rules *are* the compatibility story.
