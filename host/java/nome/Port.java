@@ -83,4 +83,42 @@ public final class Port {
         z = (z ^ (z >>> 27)) * -7723592293110705685L;
         return (int) (z >>> 31) & 0x7FFFFFFF;
     }
+
+    // @kin:link:form:limit-of: {:template "nome.Port.limitOf({0})" :arity 1}
+    public static int limitOf(int kind) {
+        String name = limitName(kind);
+        String v = System.getenv("NOME_LIMIT_" + name);
+        if (v != null) { try { return Integer.parseInt(v); } catch (NumberFormatException e) {} }
+        return limitDefault(kind);
+    }
+
+    // @kin:link:form:limit-breach: {:template "nome.Port.limitBreach({0}, {1})" :arity 2}
+    public static int limitBreach(int kind, int actual) {
+        String name = limitName(kind);
+        throw new RuntimeException(
+            "the " + name.toLowerCase().replace('_', ' ') + " limit is " + limitOf(kind)
+            + " and this document reached " + actual + ". Raise it with NOME_LIMIT_"
+            + name + ", or find out why the document needs that much -- a limit is"
+            + " a bound on nome, not a statement about the document.");
+    }
+
+    private static String limitName(int kind) {
+        switch (kind) {
+            case 0: return "ROUNDS";
+            case 1: return "DEPTH";
+            case 2: return "NODES";
+            case 3: return "BYTES";
+            default: return "UNKNOWN";
+        }
+    }
+
+    private static int limitDefault(int kind) {
+        switch (kind) {
+            case 0: return 8;
+            case 1: return 64;
+            case 2: return 1000000;
+            case 3: return 67108864;
+            default: return 0;
+        }
+    }
 }

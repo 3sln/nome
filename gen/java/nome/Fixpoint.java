@@ -20,8 +20,12 @@ public final class Fixpoint {
     public static int targetBox() {
         return 6;
     }
+    public static int limitRounds() {
+        return 0;
+    }
     public static int maxRounds() {
-        return 8;
+        // From the CONFIGURED limit, not a constant in this file.
+        return nome.Port.limitOf(limitRounds());
     }
     public static int heightOf(int i, int extra) {
         // A box's height, with the reference box carrying the extra.
@@ -94,8 +98,7 @@ public final class Fixpoint {
             } else {
                 extra = nextExtra;
                 if (round >= maxRounds()) {
-                    done = 1;
-                    answer = 0 - round;
+                    answer = nome.Port.limitBreach(limitRounds(), round);
                 }
             }
         }

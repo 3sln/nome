@@ -144,3 +144,46 @@ fn mix(seed: i64, i: i32) -> i32 {
     z = (z ^ ((z as u64) >> 27) as i64).wrapping_mul(-7723592293110705685);
     (((z as u64) >> 31) as i32) & 0x7FFFFFFF
 }
+
+// ---------------------------------------------------------------- the Limits
+//
+// EVERY BOUND IS CONFIGURABLE AND EVERY BREACH IS NAMED (SPEC 5.5). The point
+// is not the bound -- it is that hitting one produces a sentence saying which
+// limit, what the bound was and what was reached, instead of a truncated
+// document that looks finished.
+//
+// A BREACH NEVER RETURNS, which is what lets kin write
+// `(if (> n (limit-of K)) (limit-breach K n))` and carry on afterwards
+// without the vocabulary needing a way to construct a failure. The port
+// originates it, as the resource resolver does.
+
+// @kin:link:form:limit-of: {:template "crate::port::limit_of({0})" :arity 1}
+pub fn limit_of(kind: i32) -> i32 {
+    let (name, default) = limit_spec(kind);
+    match std::env::var(format!("NOME_LIMIT_{}", name)) {
+        Ok(v) => v.parse().unwrap_or(default),
+        Err(_) => default,
+    }
+}
+
+// @kin:link:form:limit-breach: {:template "crate::port::limit_breach({0}, {1})" :arity 2}
+pub fn limit_breach(kind: i32, actual: i32) -> i32 {
+    let (name, _) = limit_spec(kind);
+    panic!(
+        "the {} limit is {} and this document reached {}. Raise it with \
+         NOME_LIMIT_{}, or find out why the document needs that much -- a \
+         limit is a bound on nome, not a statement about the document.",
+        name.to_lowercase().replace('_', " "),
+        limit_of(kind), actual, name
+    )
+}
+
+fn limit_spec(kind: i32) -> (&'static str, i32) {
+    match kind {
+        0 => ("ROUNDS", 8),
+        1 => ("DEPTH", 64),
+        2 => ("NODES", 1000000),
+        3 => ("BYTES", 67108864),
+        _ => ("UNKNOWN", 0),
+    }
+}

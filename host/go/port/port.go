@@ -99,3 +99,39 @@ func mix(seed int64, i int32) int32 {
 	z = (z ^ int64(uint64(z)>>27)) * -7723592293110705685
 	return int32(uint64(z)>>31) & 0x7FFFFFFF
 }
+
+// @kin:link:form:limit-of: {:template "port.LimitOf({0})" :import "nome/port" :arity 1}
+func LimitOf(kind int32) int32 {
+	name, def := limitSpec(kind)
+	if v, ok := os.LookupEnv("NOME_LIMIT_" + name); ok {
+		n, err := strconv.Atoi(v)
+		if err == nil {
+			return int32(n)
+		}
+	}
+	return def
+}
+
+// @kin:link:form:limit-breach: {:template "port.LimitBreach({0}, {1})" :import "nome/port" :arity 2}
+func LimitBreach(kind int32, actual int32) int32 {
+	name, _ := limitSpec(kind)
+	panic(fmt.Sprintf(
+		"the %s limit is %d and this document reached %d. Raise it with "+
+			"NOME_LIMIT_%s, or find out why the document needs that much -- a "+
+			"limit is a bound on nome, not a statement about the document.",
+		strings.ToLower(strings.ReplaceAll(name, "_", " ")), LimitOf(kind), actual, name))
+}
+
+func limitSpec(kind int32) (string, int32) {
+	switch kind {
+	case 0:
+		return "ROUNDS", 8
+	case 1:
+		return "DEPTH", 64
+	case 2:
+		return "NODES", 1000000
+	case 3:
+		return "BYTES", 67108864
+	}
+	return "UNKNOWN", 0
+}

@@ -80,4 +80,42 @@ public static class Port {
             return (int)((ulong) z >> 31) & 0x7FFFFFFF;
         }
     }
+
+    // @kin:link:form:limit-of: {:template "nome.Port.LimitOf({0})" :arity 1}
+    public static int LimitOf(int kind) {
+        string name = LimitName(kind);
+        string v = System.Environment.GetEnvironmentVariable("NOME_LIMIT_" + name);
+        if (v != null && int.TryParse(v, out int n)) return n;
+        return LimitDefault(kind);
+    }
+
+    // @kin:link:form:limit-breach: {:template "nome.Port.LimitBreach({0}, {1})" :arity 2}
+    public static int LimitBreach(int kind, int actual) {
+        string name = LimitName(kind);
+        throw new System.Exception(
+            "the " + name.ToLower().Replace('_', ' ') + " limit is " + LimitOf(kind)
+            + " and this document reached " + actual + ". Raise it with NOME_LIMIT_"
+            + name + ", or find out why the document needs that much -- a limit is"
+            + " a bound on nome, not a statement about the document.");
+    }
+
+    private static string LimitName(int kind) {
+        switch (kind) {
+            case 0: return "ROUNDS";
+            case 1: return "DEPTH";
+            case 2: return "NODES";
+            case 3: return "BYTES";
+            default: return "UNKNOWN";
+        }
+    }
+
+    private static int LimitDefault(int kind) {
+        switch (kind) {
+            case 0: return 8;
+            case 1: return 64;
+            case 2: return 1000000;
+            case 3: return 67108864;
+            default: return 0;
+        }
+    }
 }

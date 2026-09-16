@@ -16,8 +16,8 @@
 ;;
 ;; TWO OF THE THREE THINGS SPEC 2.2 REQUIRES are here: the iteration order is
 ;; specified (one forward pass per round, rounds in order), and the cap is a
-;; NAMED ANSWER rather than a silent stop -- a negated round count says `this
-;; never converged`, which a caller can tell from `it converged in 8`.
+;; NAMED ERROR rather than a silent stop -- `limit-breach` says which limit,
+;; what the bound was and what was reached, and does not return.
 ;;
 ;; THE THIRD, an oscillation tie-break, HAS NOTHING TO TEST HERE, and that is
 ;; a finding rather than an omission. This model cannot oscillate: the extra
@@ -30,6 +30,7 @@
 ;; question, not a settled one. See ROADMAP.
 (ns nome.fixpoint
   (:require [nome.lang :refer [I32]]
+            [nome.port :refer [limit-of limit-breach]]
             [kin.lang :refer [defn return let set while if comment do
                               defdata + - * < <= >= == != quot]]))
 
@@ -51,7 +52,11 @@
 
 (defn ^I32 ref-box [] (return 3))
 (defn ^I32 target-box [] (return 6))
-(defn ^I32 max-rounds [] (return 8))
+(defn ^I32 limit-rounds [] (return 0))
+
+(defn ^I32 max-rounds []
+  (comment "From the CONFIGURED limit, not a constant in this file.")
+  (return (limit-of (limit-rounds))))
 
 (defn ^:pub ^I32 height-of [^I32 i ^I32 extra]
   (comment "A box's height, with the reference box carrying the extra.")
@@ -112,11 +117,15 @@
               (do (set done 1)
                   (set answer round))
               ;; NOT SETTLED. Take the new size and go round again -- unless
-              ;; the cap is reached, which is an ANSWER and not a silent stop:
-              ;; a negative round count says `this never converged`, and the
-              ;; caller can tell that from `it converged in 8`.
+              ;; the cap is reached, which SPEC 2.2 requires be a NAMED ERROR
+              ;; and not a silent stop at a half-converged document.
+              ;;
+              ;; It used to answer a negated round count, which was honest and
+              ;; not enough: a caller had to know that -8 meant `never
+              ;; converged` and every caller had to check. `limit-breach` does
+              ;; not return, so the check is one line here and nothing
+              ;; downstream can forget it.
               (do (set extra next-extra)
                   (if (>= round (max-rounds))
-                    (do (set done 1)
-                        (set answer (- 0 round))))))))) 
+                    (set answer (limit-breach (limit-rounds) round)))))))) 
     (return answer)))

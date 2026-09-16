@@ -17,8 +17,12 @@ pub(crate) fn ref_box() -> i32 {
 pub(crate) fn target_box() -> i32 {
     return 6;
 }
+pub(crate) fn limit_rounds() -> i32 {
+    return 0;
+}
 pub(crate) fn max_rounds() -> i32 {
-    return 8;
+    // From the CONFIGURED limit, not a constant in this file.
+    return crate::port::limit_of(limit_rounds());
 }
 pub fn height_of(i: i32, extra: i32) -> i32 {
     // A box's height, with the reference box carrying the extra.
@@ -91,8 +95,7 @@ pub fn settle(page_height: i32) -> i32 {
         } else {
             extra = next_extra;
             if round >= max_rounds() {
-                done = 1;
-                answer = 0 - round;
+                answer = crate::port::limit_breach(limit_rounds(), round);
             }
         }
     }
