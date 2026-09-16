@@ -479,7 +479,17 @@ live with it.
     sink — offsets, not strings, because kin cannot allocate and a zero-copy
     tokenizer is what a fast one is anyway. `test/ir/tokens.ir` is in the
     identity gate.
-  - [ ] **P2.6b** — character references (named, decimal, hex).
+  - [~] **P2.6b** — character references. Decimal, hex and named all work, and
+    a reference emits `kind=charref, codepoint, 0` — the one token carrying a
+    VALUE rather than an offset, because `&amp;` is five bytes standing for one
+    character and there is nothing to point at. A text run is split by every
+    reference in it.
+    - [ ] **The named table has six entries; the real one has ~2200.** The
+      encoding is what was proven — fixed stride, padded name bytes, length,
+      codepoint — so swapping the full WHATWG list in is a change to the DATA
+      and the stride (33, for `CounterClockwiseContourIntegral`), not to the
+      code. Also missing: the legacy no-semicolon forms, which are a separate
+      list in the spec.
   - [ ] **P2.6c** — comments, doctype, CDATA.
   - [ ] **P2.6d** — RAWTEXT, RCDATA and the script states.
   - [ ] **P2.6e** — html5lib-tests as a conformance corpus.
@@ -717,6 +727,7 @@ would rather kin stayed still).
 | [ ] | D17 | **The Go shape vocabulary lives in kin, not nome** | Every kin consumer gets it, and it earns flint's gate and kin's suite as test consumers instead of nome's alone. Only project-specific vocabulary stays here |
 
 ---
+| [ ] | D42 | A probe that decides whether to emit must not itself emit | `a&amp;b` came out `charref, "a", "b"`: deciding whether to flush the pending text requires knowing whether this is a reference, and finding that out had already emitted one. The parse functions are pure and the caller emits |
 | [ ] | D40 | Go's unit is `{:name <package> :qualified <import path>}` on the target, not a kin change | kin already carries both: `unit-import` reads `:qualified` for a header, `default-cross-unit` reads `:name` for a reference. The target describes its own language, as `:reserved` and `:local-name` do |
 | [ ] | D41 | `emit` always emits every source, never one | A namespace resolves a reference against what another EXPORTS, and a generated namespace's exports exist only once it is analysed. `emit-all!` walks the DAG and is atomic over the batch |
 | [ ] | D39 | `entropy-u32` takes an index; it is not a generator | State in a port is state kin would have to thread through every caller. An index makes the value a pure function of a position, which is what makes the pinned case reproducible rather than merely repeatable |
