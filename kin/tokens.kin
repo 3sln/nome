@@ -19,7 +19,7 @@
   (:require [nome.lang :refer [I32 Blob Sink]]
             [nome.port :refer [blob-len blob-u8 sink-i32]]
             [kin.lang :refer [defn return let set while if comment do
-                              + - * < > <= >= == != quot]]))
+                              defdata + - * < > <= >= == != quot]]))
 
 (defn ^I32 tk-text [] (return 0))
 (defn ^I32 tk-start-tag [] (return 1))
@@ -27,6 +27,22 @@
 (defn ^I32 tk-attr-name [] (return 3))
 (defn ^I32 tk-attr-value [] (return 4))
 (defn ^I32 tk-self-closing [] (return 5))
+
+;; A CHARACTER REFERENCE CARRIES A VALUE, NOT AN OFFSET, and it is the one
+;; token that must. Every other token points into the input -- `start` and
+;; `span` -- because a tokenizer that hands out slices rather than copies is
+;; what a fast one is. `&amp;` is five bytes standing for one character, so
+;; there is nothing in the input to point AT.
+;;
+;; The stream is integers, so a codepoint is simply the second field and the
+;; third is 0. A text run is therefore split by every reference in it, which
+;; is what a consumer has to expect anyway -- the alternative is decoding into
+;; a buffer, and there is nothing to allocate one with.
+(defn ^I32 tk-charref [] (return 6))
+
+(defn ^I32 ch-amp [] (return 38))       ; &
+(defn ^I32 ch-hash [] (return 35))      ; #
+(defn ^I32 ch-semi [] (return 59))      ; ;
 
 (defn ^I32 ch-lt [] (return 60))        ; <
 (defn ^I32 ch-gt [] (return 62))        ; >
@@ -43,6 +59,17 @@
   (if (== c 12) (return 1))
   (if (== c 13) (return 1))
   (return 0))
+
+(defn ^:pub ^I32 is-digit [^I32 c]
+  (if (>= c 48) (if (<= c 57) (return 1)))
+  (return 0))
+
+(defn ^:pub ^I32 hex-value [^I32 c]
+  (comment "The value of a hex digit, or -1.")
+  (if (>= c 48) (if (<= c 57) (return (- c 48))))
+  (if (>= c 97) (if (<= c 102) (return (+ (- c 97) 10))))
+  (if (>= c 65) (if (<= c 70) (return (+ (- c 65) 10))))
+  (return -1))
 
 (defn ^:pub ^I32 is-alpha [^I32 c]
   (if (>= c 65) (if (<= c 90) (return 1)))
@@ -151,12 +178,155 @@
                           (set i (value-after s b e n)))))))))))
     (return i)))
 
+;; ------------------------------------------------------------ the entities
+;;
+;; SIX NAMES, AND THE REAL TABLE HAS ABOUT 2200. The encoding is what matters
+;; here rather than the coverage: fixed stride, the name's bytes padded with
+;; zero, then its length, then the codepoint -- so a lookup is arithmetic and
+;; the table is data a `defdata` can carry. Swapping the full WHATWG list in
+;; is a change to the DATA and the stride, not to the code below.
+;;
+;; The longest named reference is `CounterClockwiseContourIntegral`, so a full
+;; table wants stride 33. Six short ones fit in eight.
+(defdata ^:pub entity-table
+  :emitter kin.lang/flat-array
+  :stride 8
+  :data [97 109 112 0 0 0 3 38       ; amp  -> &
+         108 116 0 0 0 0 2 60        ; lt   -> <
+         103 116 0 0 0 0 2 62        ; gt   -> >
+         113 117 111 116 0 0 4 34    ; quot -> "
+         97 112 111 115 0 0 4 39     ; apos -> '
+         110 98 115 112 0 0 4 160]   ; nbsp -> no-break space
+  :accessors {^I32 entity-count [^I32 ignored]
+              ^I32 entity-at [^I32 ignored ^I32 i ^I32 f]})
+
+(defn ^I32 entity-rows [] (return 6))
+
+(defn ^:pub ^I32 entity-row [^Blob b ^I32 from ^I32 n]
+  (comment "The ROW of a named reference starting at `from`, or -1.")
+  (comment "A row rather than a codepoint because the caller needs BOTH the")
+  (comment "value and how many bytes it consumed, and packing two numbers")
+  (comment "into one return is a thing the reader has to un-pack forever.")
+  (comment "Requires the trailing `;` -- the legacy no-semicolon forms are a")
+  (comment "separate list in the spec and belong with the full table.")
+  (let [^:mut ^I32 r 0
+        ^:mut ^I32 found -1]
+    (while (< r (entity-rows))
+      (do (let [^I32 span (entity-at 0 r 6)
+                ^:mut ^I32 k 0
+                ^:mut ^I32 ok 1]
+            (if (> (+ (+ from span) 1) n)
+              (set ok 0))
+            (while (< k span)
+              (do (if (== ok 1)
+                    (if (!= (blob-u8 b (+ from k)) (entity-at 0 r k))
+                      (set ok 0)))
+                  (set k (+ k 1))))
+            (if (== ok 1)
+              (if (!= (blob-u8 b (+ from span)) (ch-semi))
+                (set ok 0)))
+            (if (== ok 1)
+              (if (== found -1)
+                (set found r))))
+          (set r (+ r 1))))
+    (return found)))
+
+(defn ^:pub ^I32 numeric-end [^Blob b ^I32 from ^I32 n]
+  (comment "Where `&#123;` or `&#x7B;` ends, or `from` if it is not one.")
+  (comment "PURE, and that is the point. The first version parsed and emitted")
+  (comment "in one pass, so the reference reached the sink before the text run")
+  (comment "it interrupted -- `a&amp;b` came out charref, `a`, `b`. A probe")
+  (comment "that emits cannot be used to decide whether to emit something")
+  (comment "else first.")
+  (let [^:mut ^I32 i from
+        ^:mut ^I32 digits 0
+        ^:mut ^I32 hex 0
+        ^:mut ^I32 stop 0]
+    (if (>= i n) (return from))
+    (if (!= (blob-u8 b i) (ch-hash)) (return from))
+    (set i (+ i 1))
+    (if (< i n)
+      (let [^I32 c (blob-u8 b i)]
+        (if (== c 120) (do (set hex 1) (set i (+ i 1))))
+        (if (== c 88) (do (set hex 1) (set i (+ i 1))))))
+    (while (== stop 0)
+      (if (>= i n)
+        (set stop 1)
+        (let [^I32 c (blob-u8 b i)]
+          (if (== hex 1)
+            (if (< (hex-value c) 0)
+              (set stop 1)
+              (do (set digits (+ digits 1))
+                  (set i (+ i 1))))
+            (if (== (is-digit c) 0)
+              (set stop 1)
+              (do (set digits (+ digits 1))
+                  (set i (+ i 1))))))))
+    (if (== digits 0) (return from))
+    (if (>= i n) (return from))
+    (if (!= (blob-u8 b i) (ch-semi)) (return from))
+    (return (+ i 1))))
+
+(defn ^:pub ^I32 numeric-value [^Blob b ^I32 from ^I32 n]
+  (comment "The codepoint of a numeric reference at `from`, or -1.")
+  (let [^:mut ^I32 i from
+        ^:mut ^I32 value 0
+        ^:mut ^I32 digits 0
+        ^:mut ^I32 hex 0
+        ^:mut ^I32 stop 0]
+    (if (== (numeric-end b from n) from) (return -1))
+    (set i (+ i 1))
+    (if (< i n)
+      (let [^I32 c (blob-u8 b i)]
+        (if (== c 120) (do (set hex 1) (set i (+ i 1))))
+        (if (== c 88) (do (set hex 1) (set i (+ i 1))))))
+    (while (== stop 0)
+      (if (>= i n)
+        (set stop 1)
+        (let [^I32 c (blob-u8 b i)]
+          (if (== hex 1)
+            (let [^I32 v (hex-value c)]
+              (if (< v 0)
+                (set stop 1)
+                (do (set value (+ (* value 16) v))
+                    (set digits (+ digits 1))
+                    (set i (+ i 1)))))
+            (if (== (is-digit c) 0)
+              (set stop 1)
+              (do (set value (+ (* value 10) (- c 48)))
+                  (set digits (+ digits 1))
+                  (set i (+ i 1))))))))
+    (return value)))
+
 (defn ^:pub tokenize [^:mut ^Sink s ^Blob b]
   (comment "The data state and the tag states, over a whole input.")
   (let [^I32 n (blob-len b)
         ^:mut ^I32 i 0
         ^:mut ^I32 text-from 0]
     (while (< i n)
+      (if (== (blob-u8 b i) (ch-amp))
+        ;; A REFERENCE SPLITS THE TEXT RUN, because it carries a value and
+        ;; every other token carries an offset. Emit what came before, emit
+        ;; the reference, and start a new run after it.
+        (let [^I32 rs (+ i 1)
+              ^I32 num (numeric-end b rs n)
+              ^I32 row (entity-row b rs n)]
+          (if (!= num rs)
+            (do (if (> i text-from)
+                  (emit3 s (tk-text) text-from (- i text-from)))
+                (emit3 s (tk-charref) (numeric-value b rs n) 0)
+                (set i num)
+                (set text-from num))
+            (if (>= row 0)
+              (let [^I32 after (+ (+ rs (entity-at 0 row 6)) 1)]
+                (if (> i text-from)
+                  (emit3 s (tk-text) text-from (- i text-from)))
+                (emit3 s (tk-charref) (entity-at 0 row 7) 0)
+                (set i after)
+                (set text-from after))
+              ;; NOT A REFERENCE, so the `&` is text and the run continues
+              ;; through it. `R&D` is one run, not three.
+              (set i (+ i 1)))))
       (if (!= (blob-u8 b i) (ch-lt))
         (set i (+ i 1))
         (do (if (> i text-from)
@@ -184,6 +354,6 @@
                       ;; A `<` THAT BEGINS NO TAG IS TEXT, which is why this
                       ;; does not rewind: the character stays in the run that
                       ;; started at `text-from`.
-                      (set i (+ i 1))))))))))
+                      (set i (+ i 1)))))))))))
     (if (> n text-from)
       (emit3 s (tk-text) text-from (- n text-from)))))

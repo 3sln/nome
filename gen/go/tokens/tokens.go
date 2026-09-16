@@ -32,6 +32,22 @@ func tkSelfClosing() int32 {
 	return 5
 }
 
+func tkCharref() int32 {
+	return 6
+}
+
+func chAmp() int32 {
+	return 38
+}
+
+func chHash() int32 {
+	return 35
+}
+
+func chSemi() int32 {
+	return 59
+}
+
 func chLt() int32 {
 	return 60
 }
@@ -74,6 +90,35 @@ func IsSpace(c int32) int32 {
 		return 1
 	}
 	return 0
+}
+
+func IsDigit(c int32) int32 {
+	if c >= 48 {
+		if c <= 57 {
+			return 1
+		}
+	}
+	return 0
+}
+
+func HexValue(c int32) int32 {
+	// The value of a hex digit, or -1.
+	if c >= 48 {
+		if c <= 57 {
+			return c - 48
+		}
+	}
+	if c >= 97 {
+		if c <= 102 {
+			return (c - 97) + 10
+		}
+	}
+	if c >= 65 {
+		if c <= 70 {
+			return (c - 65) + 10
+		}
+	}
+	return -1
 }
 
 func IsAlpha(c int32) int32 {
@@ -218,13 +263,196 @@ func Attributes(s *strings.Builder, b []byte, from int32, n int32) int32 {
 	return i
 }
 
+var EntityTable [48]int32 = [48]int32{
+	97, 109, 112, 0, 0, 0, 3, 38,
+	108, 116, 0, 0, 0, 0, 2, 60,
+	103, 116, 0, 0, 0, 0, 2, 62,
+	113, 117, 111, 116, 0, 0, 4, 34,
+	97, 112, 111, 115, 0, 0, 4, 39,
+	110, 98, 115, 112, 0, 0, 4, 160,
+}
+
+func entityRows() int32 {
+	return 6
+}
+
+func EntityRow(b []byte, from int32, n int32) int32 {
+	// The ROW of a named reference starting at `from`, or -1.
+	// A row rather than a codepoint because the caller needs BOTH the
+	// value and how many bytes it consumed, and packing two numbers
+	// into one return is a thing the reader has to un-pack forever.
+	// Requires the trailing `;` -- the legacy no-semicolon forms are a
+	// separate list in the spec and belong with the full table.
+	var r int32 = 0
+	var found int32 = -1
+	for r < entityRows() {
+		var span int32 = EntityTable[r*8+6]
+		var k int32 = 0
+		var ok int32 = 1
+		if ((from + span) + 1) > n {
+			ok = 0
+		}
+		for k < span {
+			if ok == 1 {
+				if port.BlobU8(b, from+k) != EntityTable[r*8+k] {
+					ok = 0
+				}
+			}
+			k += 1
+		}
+		if ok == 1 {
+			if port.BlobU8(b, from+span) != chSemi() {
+				ok = 0
+			}
+		}
+		if ok == 1 {
+			if found == -1 {
+				found = r
+			}
+		}
+		r += 1
+	}
+	return found
+}
+
+func NumericEnd(b []byte, from int32, n int32) int32 {
+	// Where `&#123;` or `&#x7B;` ends, or `from` if it is not one.
+	// PURE, and that is the point. The first version parsed and emitted
+	// in one pass, so the reference reached the sink before the text run
+	// it interrupted -- `a&amp;b` came out charref, `a`, `b`. A probe
+	// that emits cannot be used to decide whether to emit something
+	// else first.
+	var i int32 = from
+	var digits int32 = 0
+	var hex int32 = 0
+	var stop int32 = 0
+	if i >= n {
+		return from
+	}
+	if port.BlobU8(b, i) != chHash() {
+		return from
+	}
+	i += 1
+	if i < n {
+		var c int32 = port.BlobU8(b, i)
+		if c == 120 {
+			hex = 1
+			i += 1
+		}
+		if c == 88 {
+			hex = 1
+			i += 1
+		}
+	}
+	for stop == 0 {
+		if i >= n {
+			stop = 1
+		} else {
+			var c int32 = port.BlobU8(b, i)
+			if hex == 1 {
+				if HexValue(c) < 0 {
+					stop = 1
+				} else {
+					digits += 1
+					i += 1
+				}
+			} else if IsDigit(c) == 0 {
+				stop = 1
+			} else {
+				digits += 1
+				i += 1
+			}
+		}
+	}
+	if digits == 0 {
+		return from
+	}
+	if i >= n {
+		return from
+	}
+	if port.BlobU8(b, i) != chSemi() {
+		return from
+	}
+	return i + 1
+}
+
+func NumericValue(b []byte, from int32, n int32) int32 {
+	// The codepoint of a numeric reference at `from`, or -1.
+	var i int32 = from
+	var value int32 = 0
+	var digits int32 = 0
+	var hex int32 = 0
+	var stop int32 = 0
+	if NumericEnd(b, from, n) == from {
+		return -1
+	}
+	i += 1
+	if i < n {
+		var c int32 = port.BlobU8(b, i)
+		if c == 120 {
+			hex = 1
+			i += 1
+		}
+		if c == 88 {
+			hex = 1
+			i += 1
+		}
+	}
+	for stop == 0 {
+		if i >= n {
+			stop = 1
+		} else {
+			var c int32 = port.BlobU8(b, i)
+			if hex == 1 {
+				var v int32 = HexValue(c)
+				if v < 0 {
+					stop = 1
+				} else {
+					value = (value * 16) + v
+					digits += 1
+					i += 1
+				}
+			} else if IsDigit(c) == 0 {
+				stop = 1
+			} else {
+				value = (value * 10) + (c - 48)
+				digits += 1
+				i += 1
+			}
+		}
+	}
+	return value
+}
+
 func Tokenize(s *strings.Builder, b []byte) {
 	// The data state and the tag states, over a whole input.
 	var n int32 = port.BlobLen(b)
 	var i int32 = 0
 	var textFrom int32 = 0
 	for i < n {
-		if port.BlobU8(b, i) != chLt() {
+		if port.BlobU8(b, i) == chAmp() {
+			var rs int32 = i + 1
+			var num int32 = NumericEnd(b, rs, n)
+			var row int32 = EntityRow(b, rs, n)
+			if num != rs {
+				if i > textFrom {
+					emit3(s, tkText(), textFrom, i-textFrom)
+				}
+				emit3(s, tkCharref(), NumericValue(b, rs, n), 0)
+				i = num
+				textFrom = num
+			} else if row >= 0 {
+				var after int32 = (rs + EntityTable[row*8+6]) + 1
+				if i > textFrom {
+					emit3(s, tkText(), textFrom, i-textFrom)
+				}
+				emit3(s, tkCharref(), EntityTable[row*8+7], 0)
+				i = after
+				textFrom = after
+			} else {
+				i += 1
+			}
+		} else if port.BlobU8(b, i) != chLt() {
 			i += 1
 		} else {
 			if i > textFrom {

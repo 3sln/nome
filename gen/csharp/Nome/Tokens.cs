@@ -22,6 +22,18 @@ public static class Tokens {
     internal static int TkSelfClosing() {
         return 5;
     }
+    internal static int TkCharref() {
+        return 6;
+    }
+    internal static int ChAmp() {
+        return 38;
+    }
+    internal static int ChHash() {
+        return 35;
+    }
+    internal static int ChSemi() {
+        return 59;
+    }
     internal static int ChLt() {
         return 60;
     }
@@ -58,6 +70,33 @@ public static class Tokens {
             return 1;
         }
         return 0;
+    }
+    public static int IsDigit(int c) {
+        if (c >= 48) {
+            if (c <= 57) {
+                return 1;
+            }
+        }
+        return 0;
+    }
+    public static int HexValue(int c) {
+        // The value of a hex digit, or -1.
+        if (c >= 48) {
+            if (c <= 57) {
+                return c - 48;
+            }
+        }
+        if (c >= 97) {
+            if (c <= 102) {
+                return (c - 97) + 10;
+            }
+        }
+        if (c >= 65) {
+            if (c <= 70) {
+                return (c - 65) + 10;
+            }
+        }
+        return -1;
     }
     public static int IsAlpha(int c) {
         if (c >= 65) {
@@ -193,13 +232,191 @@ public static class Tokens {
         }
         return i;
     }
+    public static readonly int[] EntityTable = new int[] {
+        97, 109, 112, 0, 0, 0, 3, 38,
+        108, 116, 0, 0, 0, 0, 2, 60,
+        103, 116, 0, 0, 0, 0, 2, 62,
+        113, 117, 111, 116, 0, 0, 4, 34,
+        97, 112, 111, 115, 0, 0, 4, 39,
+        110, 98, 115, 112, 0, 0, 4, 160
+    };
+    internal static int EntityRows() {
+        return 6;
+    }
+    public static int EntityRow(byte[] b, int from, int n) {
+        // The ROW of a named reference starting at `from`, or -1.
+        // A row rather than a codepoint because the caller needs BOTH the
+        // value and how many bytes it consumed, and packing two numbers
+        // into one return is a thing the reader has to un-pack forever.
+        // Requires the trailing `;` -- the legacy no-semicolon forms are a
+        // separate list in the spec and belong with the full table.
+        int r = 0;
+        int found = -1;
+        while (r < EntityRows()) {
+            int span = EntityTable[r * 8 + 6];
+            int k = 0;
+            int ok = 1;
+            if (((from + span) + 1) > n) {
+                ok = 0;
+            }
+            while (k < span) {
+                if (ok == 1) {
+                    if (nome.Port.BlobU8(b, from + k) != EntityTable[r * 8 + k]) {
+                        ok = 0;
+                    }
+                }
+                k += 1;
+            }
+            if (ok == 1) {
+                if (nome.Port.BlobU8(b, from + span) != ChSemi()) {
+                    ok = 0;
+                }
+            }
+            if (ok == 1) {
+                if (found == -1) {
+                    found = r;
+                }
+            }
+            r += 1;
+        }
+        return found;
+    }
+    public static int NumericEnd(byte[] b, int from, int n) {
+        // Where `&#123;` or `&#x7B;` ends, or `from` if it is not one.
+        // PURE, and that is the point. The first version parsed and emitted
+        // in one pass, so the reference reached the sink before the text run
+        // it interrupted -- `a&amp;b` came out charref, `a`, `b`. A probe
+        // that emits cannot be used to decide whether to emit something
+        // else first.
+        int i = from;
+        int digits = 0;
+        int hex = 0;
+        int stop = 0;
+        if (i >= n) {
+            return from;
+        }
+        if (nome.Port.BlobU8(b, i) != ChHash()) {
+            return from;
+        }
+        i += 1;
+        if (i < n) {
+            int c = nome.Port.BlobU8(b, i);
+            if (c == 120) {
+                hex = 1;
+                i += 1;
+            }
+            if (c == 88) {
+                hex = 1;
+                i += 1;
+            }
+        }
+        while (stop == 0) {
+            if (i >= n) {
+                stop = 1;
+            } else {
+                int c = nome.Port.BlobU8(b, i);
+                if (hex == 1) {
+                    if (HexValue(c) < 0) {
+                        stop = 1;
+                    } else {
+                        digits += 1;
+                        i += 1;
+                    }
+                } else if (IsDigit(c) == 0) {
+                    stop = 1;
+                } else {
+                    digits += 1;
+                    i += 1;
+                }
+            }
+        }
+        if (digits == 0) {
+            return from;
+        }
+        if (i >= n) {
+            return from;
+        }
+        if (nome.Port.BlobU8(b, i) != ChSemi()) {
+            return from;
+        }
+        return i + 1;
+    }
+    public static int NumericValue(byte[] b, int from, int n) {
+        // The codepoint of a numeric reference at `from`, or -1.
+        int i = from;
+        int value = 0;
+        int digits = 0;
+        int hex = 0;
+        int stop = 0;
+        if (NumericEnd(b, from, n) == from) {
+            return -1;
+        }
+        i += 1;
+        if (i < n) {
+            int c = nome.Port.BlobU8(b, i);
+            if (c == 120) {
+                hex = 1;
+                i += 1;
+            }
+            if (c == 88) {
+                hex = 1;
+                i += 1;
+            }
+        }
+        while (stop == 0) {
+            if (i >= n) {
+                stop = 1;
+            } else {
+                int c = nome.Port.BlobU8(b, i);
+                if (hex == 1) {
+                    int v = HexValue(c);
+                    if (v < 0) {
+                        stop = 1;
+                    } else {
+                        value = (value * 16) + v;
+                        digits += 1;
+                        i += 1;
+                    }
+                } else if (IsDigit(c) == 0) {
+                    stop = 1;
+                } else {
+                    value = (value * 10) + (c - 48);
+                    digits += 1;
+                    i += 1;
+                }
+            }
+        }
+        return value;
+    }
     public static void Tokenize(System.Text.StringBuilder s, byte[] b) {
         // The data state and the tag states, over a whole input.
         int n = nome.Port.BlobLen(b);
         int i = 0;
         int textFrom = 0;
         while (i < n) {
-            if (nome.Port.BlobU8(b, i) != ChLt()) {
+            if (nome.Port.BlobU8(b, i) == ChAmp()) {
+                int rs = i + 1;
+                int num = NumericEnd(b, rs, n);
+                int row = EntityRow(b, rs, n);
+                if (num != rs) {
+                    if (i > textFrom) {
+                        Emit3(s, TkText(), textFrom, i - textFrom);
+                    }
+                    Emit3(s, TkCharref(), NumericValue(b, rs, n), 0);
+                    i = num;
+                    textFrom = num;
+                } else if (row >= 0) {
+                    int after = (rs + EntityTable[row * 8 + 6]) + 1;
+                    if (i > textFrom) {
+                        Emit3(s, TkText(), textFrom, i - textFrom);
+                    }
+                    Emit3(s, TkCharref(), EntityTable[row * 8 + 7], 0);
+                    i = after;
+                    textFrom = after;
+                } else {
+                    i += 1;
+                }
+            } else if (nome.Port.BlobU8(b, i) != ChLt()) {
                 i += 1;
             } else {
                 if (i > textFrom) {

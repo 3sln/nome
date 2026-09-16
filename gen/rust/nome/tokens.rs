@@ -19,6 +19,18 @@ pub(crate) fn tk_attr_value() -> i32 {
 pub(crate) fn tk_self_closing() -> i32 {
     return 5;
 }
+pub(crate) fn tk_charref() -> i32 {
+    return 6;
+}
+pub(crate) fn ch_amp() -> i32 {
+    return 38;
+}
+pub(crate) fn ch_hash() -> i32 {
+    return 35;
+}
+pub(crate) fn ch_semi() -> i32 {
+    return 59;
+}
 pub(crate) fn ch_lt() -> i32 {
     return 60;
 }
@@ -55,6 +67,33 @@ pub fn is_space(c: i32) -> i32 {
         return 1;
     }
     return 0;
+}
+pub fn is_digit(c: i32) -> i32 {
+    if c >= 48 {
+        if c <= 57 {
+            return 1;
+        }
+    }
+    return 0;
+}
+pub fn hex_value(c: i32) -> i32 {
+    // The value of a hex digit, or -1.
+    if c >= 48 {
+        if c <= 57 {
+            return c - 48;
+        }
+    }
+    if c >= 97 {
+        if c <= 102 {
+            return (c - 97) + 10;
+        }
+    }
+    if c >= 65 {
+        if c <= 70 {
+            return (c - 65) + 10;
+        }
+    }
+    return -1;
 }
 pub fn is_alpha(c: i32) -> i32 {
     if c >= 65 {
@@ -190,13 +229,191 @@ pub fn attributes(mut s: &mut String, b: &[u8], from: i32, n: i32) -> i32 {
     }
     return i;
 }
+pub static ENTITY_TABLE: [i32; 48] = [
+    97, 109, 112, 0, 0, 0, 3, 38,
+    108, 116, 0, 0, 0, 0, 2, 60,
+    103, 116, 0, 0, 0, 0, 2, 62,
+    113, 117, 111, 116, 0, 0, 4, 34,
+    97, 112, 111, 115, 0, 0, 4, 39,
+    110, 98, 115, 112, 0, 0, 4, 160
+];
+pub(crate) fn entity_rows() -> i32 {
+    return 6;
+}
+pub fn entity_row(b: &[u8], from: i32, n: i32) -> i32 {
+    // The ROW of a named reference starting at `from`, or -1.
+    // A row rather than a codepoint because the caller needs BOTH the
+    // value and how many bytes it consumed, and packing two numbers
+    // into one return is a thing the reader has to un-pack forever.
+    // Requires the trailing `;` -- the legacy no-semicolon forms are a
+    // separate list in the spec and belong with the full table.
+    let mut r: i32 = 0;
+    let mut found: i32 = -1;
+    while r < entity_rows() {
+        let span: i32 = ENTITY_TABLE[(r * 8 + 6) as usize];
+        let mut k: i32 = 0;
+        let mut ok: i32 = 1;
+        if ((from + span) + 1) > n {
+            ok = 0;
+        }
+        while k < span {
+            if ok == 1 {
+                if crate::port::blob_u8(b, from + k) != ENTITY_TABLE[(r * 8 + k) as usize] {
+                    ok = 0;
+                }
+            }
+            k += 1;
+        }
+        if ok == 1 {
+            if crate::port::blob_u8(b, from + span) != ch_semi() {
+                ok = 0;
+            }
+        }
+        if ok == 1 {
+            if found == -1 {
+                found = r;
+            }
+        }
+        r += 1;
+    }
+    return found;
+}
+pub fn numeric_end(b: &[u8], from: i32, n: i32) -> i32 {
+    // Where `&#123;` or `&#x7B;` ends, or `from` if it is not one.
+    // PURE, and that is the point. The first version parsed and emitted
+    // in one pass, so the reference reached the sink before the text run
+    // it interrupted -- `a&amp;b` came out charref, `a`, `b`. A probe
+    // that emits cannot be used to decide whether to emit something
+    // else first.
+    let mut i: i32 = from;
+    let mut digits: i32 = 0;
+    let mut hex: i32 = 0;
+    let mut stop: i32 = 0;
+    if i >= n {
+        return from;
+    }
+    if crate::port::blob_u8(b, i) != ch_hash() {
+        return from;
+    }
+    i += 1;
+    if i < n {
+        let c: i32 = crate::port::blob_u8(b, i);
+        if c == 120 {
+            hex = 1;
+            i += 1;
+        }
+        if c == 88 {
+            hex = 1;
+            i += 1;
+        }
+    }
+    while stop == 0 {
+        if i >= n {
+            stop = 1;
+        } else {
+            let c: i32 = crate::port::blob_u8(b, i);
+            if hex == 1 {
+                if hex_value(c) < 0 {
+                    stop = 1;
+                } else {
+                    digits += 1;
+                    i += 1;
+                }
+            } else if is_digit(c) == 0 {
+                stop = 1;
+            } else {
+                digits += 1;
+                i += 1;
+            }
+        }
+    }
+    if digits == 0 {
+        return from;
+    }
+    if i >= n {
+        return from;
+    }
+    if crate::port::blob_u8(b, i) != ch_semi() {
+        return from;
+    }
+    return i + 1;
+}
+pub fn numeric_value(b: &[u8], from: i32, n: i32) -> i32 {
+    // The codepoint of a numeric reference at `from`, or -1.
+    let mut i: i32 = from;
+    let mut value: i32 = 0;
+    let mut digits: i32 = 0;
+    let mut hex: i32 = 0;
+    let mut stop: i32 = 0;
+    if numeric_end(b, from, n) == from {
+        return -1;
+    }
+    i += 1;
+    if i < n {
+        let c: i32 = crate::port::blob_u8(b, i);
+        if c == 120 {
+            hex = 1;
+            i += 1;
+        }
+        if c == 88 {
+            hex = 1;
+            i += 1;
+        }
+    }
+    while stop == 0 {
+        if i >= n {
+            stop = 1;
+        } else {
+            let c: i32 = crate::port::blob_u8(b, i);
+            if hex == 1 {
+                let v: i32 = hex_value(c);
+                if v < 0 {
+                    stop = 1;
+                } else {
+                    value = (value * 16) + v;
+                    digits += 1;
+                    i += 1;
+                }
+            } else if is_digit(c) == 0 {
+                stop = 1;
+            } else {
+                value = (value * 10) + (c - 48);
+                digits += 1;
+                i += 1;
+            }
+        }
+    }
+    return value;
+}
 pub fn tokenize(mut s: &mut String, b: &[u8]) {
     // The data state and the tag states, over a whole input.
     let n: i32 = crate::port::blob_len(b);
     let mut i: i32 = 0;
     let mut text_from: i32 = 0;
     while i < n {
-        if crate::port::blob_u8(b, i) != ch_lt() {
+        if crate::port::blob_u8(b, i) == ch_amp() {
+            let rs: i32 = i + 1;
+            let num: i32 = numeric_end(b, rs, n);
+            let row: i32 = entity_row(b, rs, n);
+            if num != rs {
+                if i > text_from {
+                    emit3(s, tk_text(), text_from, i - text_from);
+                }
+                emit3(s, tk_charref(), numeric_value(b, rs, n), 0);
+                i = num;
+                text_from = num;
+            } else if row >= 0 {
+                let after: i32 = (rs + ENTITY_TABLE[(row * 8 + 6) as usize]) + 1;
+                if i > text_from {
+                    emit3(s, tk_text(), text_from, i - text_from);
+                }
+                emit3(s, tk_charref(), ENTITY_TABLE[(row * 8 + 7) as usize], 0);
+                i = after;
+                text_from = after;
+            } else {
+                i += 1;
+            }
+        } else if crate::port::blob_u8(b, i) != ch_lt() {
             i += 1;
         } else {
             if i > text_from {
