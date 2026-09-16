@@ -1,0 +1,1224 @@
+# nome — SPECIFICATION
+
+An HTML/CSS document engine that produces PDFs, written once and compiled into
+four languages. No browser, no JavaScript engine, no headless anything.
+
+Status: **specification**. Nothing is implemented. `ROADMAP.md` is the live
+tracker; this file is the thing the roadmap is derived from, and it changes
+only when a decision changes.
+
+---
+
+## 1. What nome is
+
+A **library**, in Rust, Go, Java and C#, that turns a document plus a medium
+into a paginated file. There is no `nome` executable in the deliverable; a CLI
+is a thing a consumer writes over the library, and the test harnesses in this
+repo are exactly that.
+
+The four implementations are not ports maintained in parallel. **One source
+generates all four**, through `kin` (`../kin`), and the generated code is
+checked in and reviewed like any other code. Where a language genuinely
+differs, it differs in a small, named, hand-written layer — never by letting
+the four drift.
+
+Distribution beyond the four:
+
+| Consumer | How |
+| --- | --- |
+| JavaScript / TypeScript | Rust → WASM |
+| C, C++ | Rust, `extern "C"` |
+| Babashka / Clojure | a pod over Rust |
+
+Those three are **bindings, not targets**. They add no kin arm and no
+vocabulary; they wrap a build of the Rust library. A bug fixed in kin reaches
+them for free.
+
+### 1.1 What nome is not
+
+* Not a browser. No script execution, of any kind, ever. This is a capability
+  boundary, not a deferral — see §4.
+* Not a renderer of live documents. The document is read once; nothing mutates
+  it afterwards.
+* Not a layout engine with its own opinions. Where the CSS specifications and
+  Chromium disagree, **Chromium wins**, and the divergence is recorded as a
+  test with a comment saying which spec text it contradicts.
+
+### 1.2 The goal, stated so it can be measured
+
+Parity with Chromium's print path, for the subset of the platform that does not
+require script. "Parity" means: for a corpus of real documents, nome's output
+and Chromium's `Page.printToPDF` output agree within a stated perceptual
+threshold, page for page. The corpus, the threshold and the exceptions are
+artefacts this project maintains, not aspirations — see §9.
+
+---
+
+## 2. The layers
+
+Four stages. Each has a **serializable value** as its output, which is what
+makes the boundaries real: every stage can be tested alone, cached, diffed
+across the four languages, and diffed across versions of nome.
+
+    source bytes
+        │
+        ├─ 0. EXPANSION ────────► expanded HTML (still just HTML)
+        │
+        ├─ 1. DOCUMENT ─────────► Document      (DOM + stylesheets + cascade)
+        │
+        ├─ 2. PROJECTION ───────► Projection    (the static box model IR)
+        │
+        └─ 3. EMISSION ─────────► PDF bytes
+
+The stage names are the layer names, and the value each produces carries the
+same name. "A Projection" is a noun in this codebase.
+
+### 2.0 Stage 0 — Expansion (custom elements, without script)
+
+Custom elements are resolved **before parsing finishes mattering** and without
+a scripting engine, by a preprocessing pass that rewrites the document into
+one containing only declarative shadow roots.
+
+An **expander** is supplied by the embedder against a tag name. It receives the
+element's attributes and its light-DOM children, and answers HTML. nome
+installs that HTML as
+`<template shadowrootmode="open">…</template>` inside the element, then walks
+the result looking for further custom elements, and repeats.
+
+    <x-card title="Hi"><p>body</p></x-card>
+
+    ──expand──►
+
+    <x-card title="Hi">
+      <template shadowrootmode="open">
+        <div class="card"><h2>Hi</h2><slot></slot></div>
+      </template>
+      <p>body</p>
+    </x-card>
+
+Four properties this shape buys, each load-bearing:
+
+1. **The output is ordinary HTML.** It can be written to disk, inspected,
+   diffed, cached and fed back in. A bug in expansion is a bug you can look at.
+2. **Shadow DOM is the real thing, not a simulation.** Slotting, `:host`,
+   `::slotted()`, `::part()`, inheritance across the boundary and scoped
+   styles all behave as they do in a browser, because the structure is the same
+   structure. Declarative shadow roots in the *input* are supported by the same
+   code path — an embedder that wants no expanders at all still gets Shadow DOM.
+3. **Expansion is a fixpoint, and it terminates.** Iteration proceeds until no
+   unexpanded custom element remains, bounded by a depth limit and a total
+   expansion budget, both configurable, both reported as an error rather than
+   a truncation when hit.
+4. **It is pure**, in the sense that matters: an expander is a function of what
+   it reads — its attributes, its children, and whatever it asks the expansion
+   context for (§2.0.2). It performs no I/O of its own; anything it needs comes
+   through the context (§5.3, §2.0.3) so that caching and determinism hold. It is
+   *not* a function of its element alone, and §2.0.2 is what that costs. It need
+   not be *replayable* — §2.0.3 resumes it rather than re-running it.
+
+**An expander's answer has three independent parts**, each optional:
+
+    { shadow:   markup or absent    — what to attach as a shadow root
+      children: markup or absent    — a replacement for the light children
+      state:    opaque text or absent — recorded for other elements to read }
+
+`shadow` distinguishes three outcomes, and **declining is not the same as
+rendering nothing**:
+
+| `shadow` is | Shadow root | The element renders |
+| --- | --- | --- |
+| markup | that markup | the markup |
+| the empty string | an empty one | **nothing** — no `<slot>` to project into |
+| **absent** | none attached | its light children, unchanged |
+
+The third row is why it is an option rather than a string. An expander that
+inspects its attributes and decides this instance needs no shadow DOM says so by
+answering nothing, and the element is left as it was — while still being
+recorded as expanded, so a second pass does not ask again. Forcing that case
+through `<slot></slot>` would work and would be a lie: the element would carry a
+shadow root it never wanted, and `:host` rules would start applying to it.
+
+`children` is what makes an expander able to **normalise its own content** —
+rewriting a loose authored form into a canonical one. It is also the only
+mutation an expander can perform outside itself, and §2.0.2 turns on that fact.
+
+`state` is **opaque to nome**, which escapes it, stores it in the expansion
+annotation, and hands it back on request. nome never parses it, never validates
+it and has no view on its format — the expander that wrote it and the expander
+that reads it are both the embedder's, and they agree without nome's help. This
+is the same line kin draws around a tag.
+
+**Open:** whether an expander may answer a *built subtree* rather than markup
+text, to skip a parse. Markup-only is specified now because it keeps property
+(1); the alternative is recorded in `ROADMAP.md`.
+
+#### 2.0.2 The expansion context, and contextual custom elements
+
+A `<x-tab>` needs to know what its enclosing `<x-tabs>` decided. A `<x-figref>`
+needs the number the `<x-figure>` it points at was given. These are **contextual
+custom elements**, they are most of what makes a component vocabulary useful,
+and they cannot be served by an expander that sees only its own element.
+
+So an expander is handed a **context**, and the context can reach the rest of
+the document:
+
+    ctx.attr(name)              this element's attributes
+    ctx.children()              its light children
+    ctx.ancestors()             enclosing elements, nearest first
+    ctx.closest(selector)       the nearest matching ancestor
+    ctx.query(selector)         matching elements, in DOCUMENT ORDER
+    ctx.state(node, k)          a node's recorded state, expanding it if needed
+    ctx.expand(node, k)         force a node's expansion
+    ctx.live()                  am I still in the tree?
+    ctx.resource(url, k)        resolve a URL (§5.3)
+    ctx.acquire(key, opts, k)   obtain something from the provider
+    ctx.release(thing)          give it back early
+
+The ones taking a `k` may need to wait, so they are continuation-passing and
+§2.0.3 says why. In the Rust, Go, Java and C# bindings `k` is invoked inline and
+they read as ordinary calls.
+
+**`acquire` / `release` is dependency injection for expanders**, and it is what
+lets a component expand itself from something it could not otherwise reach — a
+data source, a configuration value, a template store, a translation catalogue, a
+pricing service. The **`Provider`** is the embedder's:
+
+    { acquire(key, options) → thing
+      release(thing)        → void }
+
+Called `Provider` rather than anything narrower because what it hands back is
+not always a service — configuration and static data are the obvious cases — and
+not `ResourceProvider`, because `Resource` already means URL resolution two
+lines above (§5.3), and two adjacent things called resource would be a reading
+hazard rather than a naming quibble.
+
+`key` is a string, `options` and the returned thing are **opaque to nome**,
+which carries them and never looks inside — the same line drawn around recorded
+state and around a kin tag.
+
+Two rules make the lifecycle safe rather than a leak waiting to happen:
+
+* **Every acquisition is released, in reverse order, when the run ends** —
+  including when it ends in an error. An expander that forgets does not leak, and
+  one that wants to release early may, with a second release being a no-op
+  rather than an error.
+* **Reproducibility across runs is the embedder's**, exactly as for custom URL
+  schemes (§5.3 rule 6). nome guarantees identical output for identical inputs;
+  whether a data source answers the same thing twice is not something it can
+  promise, and saying so is better than implying otherwise.
+
+**Expansion is therefore demand-driven, not a top-down sweep.** Reaching an
+unexpanded element and needing its state forces it, depth-first, wherever it sits
+in the document. That is the capability, and the next four subsections are what
+it costs.
+
+##### Order, so that the result is a function of the document
+
+The base traversal is **document order, depth-first, pre-order**; `ctx.query`
+answers in document order; a forced expansion runs to completion before its
+requester resumes. Nothing about the result may depend on which element happened
+to be visited first, and specifying the order is how that is guaranteed rather
+than hoped for — §7 depends on it.
+
+##### Cycles are an error, named
+
+`ctx.expand(X)` while X's own expansion is already on the stack is a **cycle**,
+and it is refused with an error naming every element on the path. It is not
+broken arbitrarily, and X does not quietly answer "absent": either of those makes
+the output depend on which element the traversal reached first, which is the one
+thing §7 cannot allow.
+
+##### Disconnection, and why the hazard is bounded
+
+An expander may replace its own light children, and that is the only mutation
+any expander can make outside itself. It follows — and this is worth stating as
+a bound rather than a warning — that **a requester can be disconnected only by
+expanding one of its own ancestors.** Nothing else can orphan it.
+
+That case is real and is exactly the contextual one: `<x-tab>` asks its
+`<x-tabs>` ancestor to expand, and `<x-tabs>` rewrites its children into a
+normalised form that does not include this `<x-tab>`.
+
+So `ctx.expand`'s continuation is handed a result, not a value:
+
+    ctx.expand(node, k)   →   k(ctx', { outcome, state, live })
+
+      outcome:  expanded | already-expanded | no-expander | not-custom
+      state:    the callee's recorded state, if any
+      live:     WHETHER THE CALLER IS STILL IN THE TREE
+
+`live: false` means: stop. Anything you compute now is discarded. And that is
+not a courtesy but a rule, stated so the behaviour is defined rather than
+emergent — **an answer returned by a disconnected expander is discarded, in
+full.** `ctx.live()` lets an expander check at any point rather than only after a
+call.
+
+Discarding rather than applying is the only coherent choice: the element the
+answer describes is no longer in the document, so applying it would write into a
+tree nothing can reach, and silently keeping it would make the output depend on
+the traversal order that orphaned it.
+
+##### What this does to the fixpoint
+
+§2.0's fixpoint survives, with re-entrancy inside each step: walk in document
+order, expand each unexpanded custom element that has a registered expander —
+which may recursively force others — and repeat until no unexpanded custom
+element remains, since an expansion can introduce new ones. The depth and budget
+limits cover the recursive case too, and a cycle is caught by the rule above
+rather than by exhausting the budget.
+
+An expansion that is waiting on a continuation (§2.0.3) is **in progress, not
+finished**: it does not count as expanded, it still holds its place in the cycle
+check, and the fixpoint is not reached while any continuation is outstanding.
+
+#### 2.0.3 Asynchrony, by continuation
+
+`acquire` fetches from a data source. `ctx.resource` reads a file. Both are
+asynchronous in every language an embedder is likely to use — and the kin core
+is **pure and synchronous** (§6), because four languages' async models do not
+port and never will.
+
+On Rust, Go, Java and C# this is not a problem: the host blocks on its own future
+and the core never knows. **In WASM it is**, because JavaScript cannot block on a
+promise, and the JS binding is one nome committed to (§1).
+
+**So a context operation that may not answer immediately is
+continuation-passing.** An expander that needs something asks for it and hands
+over the rest of itself:
+
+    ctx.resource(url, k)          k is invoked with a NEW context
+    ctx.acquire(key, options, k)  that has the answer in it
+    ctx.state(node, k)
+    ctx.expand(node, k)
+
+The context is a **value, and an immutable one**. A continuation is not resumed
+with a mutated context; it is called with an extended one. So "what this expander
+has learned" is a thing you can point at rather than an accumulation in a bag.
+
+Three consequences, and the first is why this shape rather than the obvious one:
+
+* **Nothing is re-run.** The alternative — suspend, discard, and run the pass
+  again once the host has answered — is simpler in the core and throws away every
+  expansion that had already completed. It also forces every expander to be
+  *replayable*, which is a much stronger demand than being a function of what it
+  reads. Continuations ask for neither.
+* **A host that can block never sees a continuation.** Its SDK invokes `k`
+  inline, immediately, and an expander written against the Rust, Go, Java or C#
+  binding reads as ordinary straight-line code. Only WASM pays, and JavaScript
+  has `async`/`await`, so it reads as straight-line code there too. The
+  continuation is the *portable core interface*, not the ergonomics.
+* **The core holds no closures.** A continuation is host code; kin stores an
+  opaque handle and calls back out through the port, exactly as it does for
+  recorded state and for whatever the `Provider` hands back. Nothing here asks
+  kin to grow a feature.
+
+**Resumption order is specified**: outstanding continuations resume in the
+document order of the elements that requested them, so two runs that resolve at
+different speeds still produce the same document. Several things needed at once
+are requested as a set and resumed once, so a slow data source is not serialised
+behind a slow file.
+
+##### Where asynchrony stops
+
+**Async exists in stages 0 and 1 only.** Stage 1 closes with a **resolve phase**
+that fetches everything the document references — every image, every font, every
+`@import` — and **stages 2 and 3 are fully synchronous.**
+
+This is not tidiness, it is what makes the design possible. Continuation-passing
+works where the *host* holds the stack; layout is a deep recursion inside
+kin-generated code, and putting that engine into continuation-passing style is
+not something to attempt in four generated languages. Fixing the boundary here
+means the bulk of nome — layout, fragmentation, paint, the PDF writer — never
+suspends, and that the `Task` fork/join of §6 never has to compose with
+asynchrony.
+
+It is also achievable rather than aspirational: after cascade, every URL the
+document references is known, so the resolve phase has a finite set to fetch and
+can fetch it concurrently. A resource discovered *after* that point — which
+should not happen, and would mean the resolve phase has a gap — is a named error
+rather than a silent synchronous fetch.
+
+#### 2.0.1 Two annotations, both comments
+
+Expansion records what it did **in the document**, so that expanded HTML is a
+self-describing artefact rather than one that only means something to the
+engine that produced it. Two facts have to survive, and they are different in
+kind:
+
+| Fact | Scope | Annotation | Answers |
+| --- | --- | --- | --- |
+| which tag names are defined | document | `<!--nome:registry …-->` | `:defined` |
+| this element has been expanded | element | `<!--nome:expanded-->` | idempotence |
+
+Conflating them is a real hole rather than a tidiness question: a tag name can
+be registered while a particular instance was never expanded, so a document
+annotated only with the registry can be expanded twice, and an expander that is
+not itself idempotent then produces different output on the second pass.
+
+**Comments, not elements or attributes, for one reason: metadata describing a
+document must not be able to change it.** A `<meta>` is an element — matchable
+(`meta[name^="nome"]`), styleable, and counted by `:nth-child()` within
+`<head>`. A `nome-expanded` attribute is matchable too, and leaks a hook into
+author CSS. A comment is inert to the selector engine by construction: it is
+not an element, not slottable, produces no box, and is explicitly ignored by
+`:empty`. The cost is a scan of the comment stream, done once.
+
+`nome:`-prefixed comments are **reserved**. nome does not defend against a
+document that forges one — the worst a forged `nome:expanded` achieves is to
+suppress expansion of its own element, and there is no script and so no
+privilege to escalate (§4).
+
+##### The registry comment
+
+    <!--nome:registry x-card@v3 x-tabs x-icon@2024-11-->
+
+Emitted as the first node of the document, before `<html>`. **Defined means: a
+known HTML, SVG or MathML element, or a tag name this list holds.** Absence is
+therefore meaningful — a dash-containing tag that is not listed is *undefined*,
+and `x-card:not(:defined) { visibility: hidden }` matches it, which is the
+whole point of that idiom.
+
+The list is document-global because the fact is: in a browser `:defined` reads
+the window's registry, not anything about an element. On reading, the list is
+**unioned with whatever the reading engine has registered**, so a second pass
+carrying new expanders can still expand what the first could not. Two registry
+comments in one document is an error naming both, rather than a silent
+first-wins.
+
+**`@token` is the optional version token from registration**, and it is what
+makes a stale expansion detectable. nome cannot compute it: an expander is a
+function it holds, and may be a closure, a service, or an external
+pre-processor that ran before nome was involved at all. So the embedder
+supplies it, opaquely, and nome only ever compares it for equality — it is
+never parsed, ordered or interpreted. `x-tabs` above was registered without
+one.
+
+It sits here rather than on each element because one expander expands every
+instance of its tag in a pass, so the token is uniform per tag; repeating it
+per element would be bulk with no extra information, and a document may hold
+thousands of custom elements.
+
+**The staleness rule is one sentence: the token recorded must equal the token
+registered, or the element is re-expanded — and *no token* is itself a token
+value.** So adding a token to an expander that previously had none correctly
+invalidates earlier expansions, and there is no third state to reason about.
+Where nothing is registered for a tag there is nothing to compare against, so
+the element is skipped and the document is trusted; that is the one case where
+a stale expansion can survive, and it is the case where nome has no way to
+refresh it anyway.
+
+##### The expansion comment
+
+    <x-card title="Hi">
+      <!--nome:expanded {"figure":3}-->
+      <template shadowrootmode="open">…</template>
+      <p>body</p>
+    </x-card>
+
+The first child of the host element, carrying the **recorded state** from
+§2.0.2 when the expander answered one. That is what makes contextual expansion
+survive serialization: a document read back has the same answers to
+`ctx.state(node)` as it did when it was written, without re-running a single
+expander.
+
+The state is opaque text and nome escapes rather than interprets it. An HTML
+comment may not contain `--`, so: the payload is written **verbatim when it
+legally can be**, and otherwise base64url-encoded behind a `b64:` marker. The
+choice is forced by the payload, never free, so two runs agree — readable in the
+common case, correct in all of them. **An element bearing it is never expanded
+again**, and that is the whole of the idempotence rule — shadow-root presence
+has nothing to do with it, which is what lets an expander decline (§2.0) and
+what keeps the annotation honest when one declines.
+
+So the three cases are decided by the annotation alone:
+
+* **annotated, and the registry token matches** — skip. Already done,
+  whatever it did.
+* **annotated, and the registry token differs** — stale. Re-expand, replacing
+  what is there.
+* **not annotated, expander registered** — run it. Its answer *replaces* any
+  shadow root already present, because the expander is the authority on what
+  this element's shadow should be. An author-supplied declarative shadow root
+  here is either pre-rendered output from an earlier run, which a deterministic
+  expander reproduces exactly, or a root for an element nothing has registered,
+  which the next case leaves alone.
+* **not annotated, nothing registered** — untouched. An author's declarative
+  shadow root survives, and the element is undefined.
+
+That last point is worth stating plainly: **a declarative shadow root does not
+define an element.** It is structure, not registration, and a browser agrees.
+
+The registration API therefore takes the token alongside the expander:
+
+    config.expander("x-card", expander)          ; no token, never stale
+    config.expander("x-card", expander, "v3")    ; token, staleness detected
+
+### 2.1 Stage 1 — Document
+
+Input: expanded HTML, plus stylesheets. Output: a `Document`.
+
+* **HTML parsing** to the WHATWG specification, tree construction and error
+  recovery included. Real documents are not well-formed, and the recovery rules
+  *are* the compatibility story — an engine that only parses valid HTML is an
+  engine that fails on the corpus.
+* **CSS parsing** to Syntax Level 3: tokenizer, at-rules, selectors, declaration
+  blocks, and a value parser per property grammar.
+* **The DOM is immutable and arena-allocated.** Nodes are indices into typed
+  arenas, not pointers. This is what lets four languages hold the same shape
+  without four memory models arguing, and it makes a `Document` trivially
+  serializable.
+* **Cascade**: origin and importance ordering, specificity, document order,
+  `@media` / `@supports` / `@container` evaluation, custom properties and
+  substitution, inheritance, and computed-value resolution.
+
+A `Document` holds computed values. It does *not* know the page size, because
+it does not yet know the medium.
+
+**And it carries its resources, resolved.** A `Document` is the DOM, the
+stylesheets, the computed values **and a resource table** — and the table holds
+**parsed objects, not blobs**, keyed by resolved URL:
+
+    url → Font    a PARSED face: tables, cmap, metrics, shaping data
+        | Image   intrinsic size, resolution, colour model, encoded bytes
+        | Blob    anything else, bytes and content type
+
+Bytes alone would be a false economy. Parsing a font — `sfnt` tables, `cmap`,
+`GSUB`/`GPOS` — is among the more expensive things nome does, and projecting one
+`Document` onto two media, or re-emitting after a change of medium, would redo
+all of it. The table exists so that work happens **once per document, not once
+per projection**.
+
+This is what §2.0.3's resolve phase produces, and it is why stages 2 and 3 can be
+synchronous. It is not a cache sitting beside the document — it is **part of the
+value**, because a `Document` with fetching or parsing still to do would drag
+asynchrony into layout, which is the one thing the staging exists to prevent.
+
+##### What survives serialization, and what is re-derived
+
+A resolved object is not uniformly portable, and the line is the one §5 already
+draws:
+
+* **`Font` is portable.** Font parsing is ported into kin (§5.1), so a parsed
+  face is an ordinary immutable data structure in the arena. It serializes with
+  the document and is read back without touching `FontSource` — which is what
+  makes a serialized `Document` render identically on a machine that does not
+  have the font installed.
+* **A decoded image surface is not.** Image decoding is a host port (§5.2), so a
+  surface is host-native. What serializes is the **encoded bytes and the
+  intrinsic metadata** — which is all layout needs, and usually all emission
+  needs too, since JPEG and JPEG 2000 pass through unre-encoded (§2.3). A surface
+  is re-derived on the rare path that wants pixels.
+
+The rule generalises and is worth stating once: **what kin owns travels with the
+document; what a host port owns is re-derived from what does.** Any resolved
+object has to say which of its parts is which.
+
+Because these objects are immutable, an engine may back the table with a
+content-addressed cache so that two `Document`s referencing the same font share
+one parsed face. That is an implementation freedom rather than a requirement,
+and immutability is what makes it safe.
+
+Three things follow, and the third pays for it:
+
+* **A `Document` is self-contained and offline.** `project(doc, medium)` opens
+  nothing, reads nothing, and can fail for no I/O reason. The property a
+  single-file web archive has, for the same reason.
+* **Serializing a `Document` means serializing parsed resources**, not just
+  markup. Stage 0's artefact is ordinary HTML text (§2.0); stage 1's is a bundle
+  carrying parsed faces and encoded images. Different kinds of thing, so
+  different formats.
+* **The cross-target identity gate gets much cleaner** (§9.1). Ship one
+  serialized `Document` to all four targets and compare the IR and the PDF. No
+  four resolvers have to agree, no filesystem or network takes part, and a
+  difference can only be a difference in nome.
+
+##### The font set closure
+
+Fonts are where this nearly fails, and it is worth naming because a naive design
+finds out halfway through layout. Font **fallback** happens during itemization,
+in stage 2, when a character turns out not to be covered by any face its
+`font-family` list selected — which looks exactly like a font lookup in the
+middle of synchronous layout.
+
+It is not, because the input is finite and already known. After cascade, every
+character in the document and the computed `font-family` list applying to it are
+both determined. So the resolve phase computes the **closure**: every face any
+character in this document could need, fallback included, resolved up front and
+parked in the resource table.
+
+**A face has two origins, and both are in the closure.**
+
+* **`@font-face src: url(…)` resolves through `Resource`** (§5.3), like every
+  other URL in the document — which means a webfont may use **any registered
+  scheme**. `src: url(org://fonts/acme-sans.woff2)` works because fonts are not a
+  special case in resolution; they go through the same registry as images and
+  stylesheets. `data:` URLs, which is how fonts are most often embedded, work for
+  the same reason.
+* **`local()` and unmatched families resolve through `FontSource`** — system
+  enumeration and matching.
+
+A `src` descriptor is a **list with fallbacks**, so the closure walks it in
+order, sending each `url()` to `Resource` and each `local()` to `FontSource`, and
+takes the first that answers with a face it can parse. `format()` and `tech()`
+hints prune the list before anything is fetched, which is what stops nome
+downloading a font it cannot use.
+
+Webfont containers are unwrapped here too. **WOFF** is zlib-compressed and
+**WOFF2** is Brotli-compressed with a reversible transform applied to `glyf` and
+`loca`. Decompression is a host port (§5.2); reversing the transform is pure
+table manipulation and is ported into kin, like the rest of font parsing.
+
+Stage 2 then resolves fallback by lookup in a set it already holds — already
+parsed, because the table holds faces rather than bytes. A face wanted after the
+resolve phase means the closure has a gap — a named error, rather than a
+synchronous fetch smuggled into layout.
+
+### 2.2 Stage 2 — Projection
+
+The document **projected onto a medium**. The medium carries page geometry,
+resolution, colour space and the available font set. The same `Document`
+projected onto two media is two `Projection`s, and neither is privileged.
+
+This stage owns:
+
+* **Box tree construction** — outer/inner display, anonymous box generation,
+  `display: contents`, run of text into inline boxes.
+
+  **`display: contents` is not optional here, and it is not a minor case.** A
+  custom element is a real element with a real box, and the UA default for an
+  unknown element is `display: inline` — so a wrapper component, or a control-flow
+  component like an `<x-if>` or an `<x-for>`, would otherwise interpose a box
+  between a flex or grid container and the items it is meant to lay out, and
+  break the layout it was supposed to be invisible to. `display: contents` is
+  what makes a component transparent, which is what makes a component *vocabulary*
+  (§2.0) usable at all. It is a first-class requirement of this design rather
+  than a CSS feature we happen to support. `ALGORITHMS.md` §2.1 has the
+  implementation notes.
+* **Text** — segmentation, bidi resolution (UAX #9), line breaking (UAX #14),
+  script and font itemization, shaping (GSUB/GPOS), and line layout.
+* **Layout** — block and inline flow, floats, absolute and fixed positioning,
+  flexbox, grid, tables, multi-column. The model is LayoutNG's: a pure
+  `layout(node, constraint-space, break-token) → fragment`, whose immutability
+  is what makes the IR, the determinism and the fork/join decomposition of §6
+  the same fact rather than three. `ALGORITHMS.md` §0.
+* **Fragmentation** — the part a browser treats as an afterthought and a
+  document engine cannot: page breaks, `break-before` / `-after` / `-inside`,
+  orphans and widows, repeated table headers, `@page` and its margin boxes,
+  running headers and footers, and what `position: fixed` means when there are
+  N pages. `break-inside: avoid`, orphans and widows are **backtracking**
+  constraints — a break can be discovered illegal only after it is taken — so
+  fragmentation is not a forward pass and needs early-break candidates.
+* **Sheeting** — page boxes imposed onto sheets: duplex, N-up, crop and
+  registration marks, bleed and trim. A page and a sheet are different nouns.
+  Chromium has no equivalent.
+
+Output is the **box model IR**: a fragment tree of absolutely positioned,
+absolutely sized boxes, with resolved colours, resolved fonts, resolved glyph
+runs and no unresolved references. It is *static* — every question a painter
+could ask has already been answered.
+
+**Projection is a loop, not a pass.** `target-counter()` and page references
+cannot be resolved before layout — a page number is only known once pagination
+is — but the rendered text of a reference changes the width of the line holding
+it, which can change line breaking, which can change pagination, which can
+change the page number. The same feedback exists for `string-set` running
+headers and for any counter whose value depends on pagination. So projection
+iterates until page assignments stop changing.
+
+That has three consequences which are requirements, not notes:
+
+* the iteration order is **specified**, because determinism (§7) depends on it;
+* the iteration cap is configurable and **hitting it is a named error**, never a
+  silent stop at a half-converged document;
+* an oscillation that never converges has a **documented tie-break**, so two
+  targets cannot settle differently.
+
+`ALGORITHMS.md` §3 has the reasoning.
+
+The IR is the single most important artefact in this project, because it is the
+**cross-language equality gate**: the same document, projected on four
+languages, must produce byte-identical serialized IR. §7 is about what that
+costs.
+
+### 2.3 Stage 3 — Emission
+
+`Projection` → bytes. PDF first; the stage is defined so that other backends
+are additions rather than rewrites.
+
+* **Paint order** per CSS stacking rules: stacking contexts, `z-index`,
+  floats, inlines, the lot.
+* **PDF writer**: object graph, cross-reference table, content streams, page
+  tree, resource dictionaries.
+* **Fonts**: embedding and subsetting, `CIDFontType2` / `CIDFontType0`, `ToUnicode`
+  for extractable text.
+* **Images**: JPEG and JPEG 2000 pass through as `DCTDecode` / `JPXDecode`
+  **without re-encoding**; everything else is decoded and re-encoded as
+  `FlateDecode`. A re-encoded JPEG is both slower and worse-looking, and a
+  document engine that does it will be noticed.
+* **Colour**: device and ICC-based spaces, transparency groups, blend modes,
+  soft masks.
+* **Structure**: link annotations from `<a href>`, outlines from headings,
+  tagged PDF from the box tree's semantics.
+* **Conformance profiles**: PDF/A-{1,2,3}, PDF/UA. These constrain what the
+  writer may emit and are selected on the medium, not patched on afterwards.
+
+##### The display list is the backend contract
+
+Paint-order resolution produces a **display list** — an ordered sequence of
+drawing commands with everything resolved — and that, not the fragment tree, is
+what a format writer consumes. It is called out as an artefact rather than left
+implicit inside the PDF writer because it is what makes a second backend cheap:
+
+    Projection ─paint─► display list ─► PDF
+                                     └► raster
+                                     └► SVG
+                                     └► XPS …
+
+Backends after PDF: **raster** (needed early, for reftests — §9), then **SVG**,
+and **XPS** if a consumer ever wants it. All three are page-shaped and
+absolutely positioned, which is what the display list already is, so each is a
+writer rather than a project.
+
+A transform that a backend needs — flattening something a weaker imaging model
+cannot express — is a **display-list-to-display-list pass**, not something
+tangled into a writer. That keeps writers thin and makes such a pass testable on
+its own.
+
+**Slides come for free as pages.** Set `@page` to a 16:9 box and every page is a
+slide, with paged media already supplying per-slide geometry, backgrounds, and
+`:first`/named pages for title-versus-body. Any page backend then emits slides
+without knowing it is doing so.
+
+An **editable** slide or document format — PPTX, DOCX, ODF — is a different
+thing and is not in scope here. See `ROADMAP.md`'s parking lot for why it is not
+nearly free: such a format re-lays-out text with its own line breaker, so the
+pagination nome computed is discarded on open.
+
+---
+
+## 3. Targets
+
+Rust, Go, Java, C#. Rust is the **reference target**: it is the one the
+bindings are built from, the one benchmarks are stated against, and the one a
+disagreement is adjudicated by.
+
+Every stage of every target is generated from one kin source tree, except the
+hand-written layer described in §5.
+
+### 3.1 kin, and the shape vocabulary
+
+nome is a fresh kin project and uses kin as it was meant to be used. Concretely:
+
+* Sources are `.kin`, one namespace per file, one generated module per
+  namespace per target, generated code committed.
+* **The Go arms of the shape forms live in kin, not here.** `kin.lang` is the
+  vocabulary that ships in the box, and a language it can speak benefits every
+  consumer — as well as earning flint's gate and kin's own suite as test
+  consumers, rather than only nome's. They land first as a second map under
+  `:namespace 'kin.lang` (which is what namespace grouping is for, and lets them
+  arrive form by form with a precise error for what is missing), and fold into
+  `kin.lang` itself once complete.
+* **What stays here is what is nome's**: its tags, its layout forms, its host
+  linkage. The test is whether another kin project would want it.
+* nome's own vocabularies — layout tags, port linkage, its operators — declare
+  all four targets and are checked at load.
+* Host linkage is declared **at the host function**, with `@kin:link:` markers,
+  never in a table that can drift. `kin.host/check-agreement` then catches the
+  case where three targets implement a port and the fourth's annotation was
+  never written.
+* A build gate re-emits everything and compares, because generated code is
+  committed and committed generated code goes stale silently.
+
+### 3.2 Go's error model: Rust's shape, with `?` written out
+
+kin.lang's `^:throws` turns a Rust return into `Result<T, String>` and appends
+`?` at call sites, while Java and C# ignore the mark and throw. **Go follows
+Rust**, because Go has no exceptions either — the only thing it lacks is Rust's
+postfix `?`, so nome generates what `?` would have expanded to.
+
+The source does not change. `^:throws` already exists and already means *this
+can fail*; Go simply spends more text saying it. That is the ordinary shape of a
+divergence here: one target needs a word, so the source states the fact and each
+target pays what it must.
+
+| | `^:throws` returning `T` | returning nothing |
+| --- | --- | --- |
+| Rust | `Result<T, String>`, `?` at the call | `Result<(), String>` |
+| Go | `(T, error)`, expanded at the call | `error` |
+| Java, C# | `T`, mark ignored | `void` |
+
+**In statement position the expansion is direct:**
+
+    t, err := f(a)
+    if err != nil { return zero, err }
+
+**In expression position it hoists**, through `kin/before!`, which kin documents
+as existing for exactly this. `(+ (f a) (g b))` becomes
+
+    t0, err0 := f(a)
+    if err0 != nil { return 0, err0 }
+    t1, err1 := g(b)
+    if err1 != nil { return 0, err1 }
+    ... t0 + t1 ...
+
+Three things this needs, each small:
+
+* **`:zero` on the tag, for `:go`.** `return zero, err` has to name a value, and
+  only Go needs one — Rust's `?` propagates without naming anything and an
+  exception unwinds. So the tag carries it, beside `:types`:
+
+      (def I32 {:name  'I32
+                :types {:rust "u32" :go "int" :java "int" :csharp "int"}
+                :zero  {:go "0"}})
+
+  This is the tag mechanism used as intended: kin never looks inside a tag, and a
+  form reads whatever the vocabulary put there. It **cannot be derived** —
+  guessing from the spelling breaks on the first named type, where `type Length
+  int` zeroes to `0` and `type Rect struct{…}` zeroes to `Rect{}` and the name
+  says nothing about which.
+
+  **A tag ought to carry one as a matter of course**, because a tag without one
+  is not merely unannotated, it is *incomplete*: it cannot be the return type of
+  a fallible function in Go. Supplying `:zero` is part of defining a tag, as
+  supplying `:types` is. `check-vocabulary` guarantees only `:types`, so the
+  backstop is that kin.lang's Go arm **fails by name** when it needs a zero and
+  finds none — never an empty string in the output.
+* **Deterministic temporary names**, from a per-function counter in document
+  order, under a reserved prefix so they cannot collide with a source's own
+  locals. Determinism (§7) requires the numbering be a function of the source,
+  not of traversal accidents.
+* **An error constructor.** Rust's is `Err(s.to_string())`; Go's is
+  `errors.New(s)` with the import registered through the same anchor mechanism
+  `examples/go` uses for `strconv`; Java and C# throw.
+
+#### Two places where naive hoisting is wrong
+
+Both were found by flint's original spike, so they are known rather than
+predicted.
+
+* **Short-circuit operators.** `(and (f a) (g b))` — Go's `&&` short-circuits, so
+  hoisting `g b` above the expression evaluates it unconditionally. That is a
+  semantic change and can be a crash. The hoist must go inside a conditional, or
+  the form must refuse.
+* **Loop conditions.** `(while (f x) ...)` — the test runs every iteration, so
+  hoisting above the loop is simply wrong. It has to be **rewritten into the
+  body**: `for { t, err := f(x); if err != nil {…}; if !t { break }; … }`. The
+  spike's own words: a loop test that needs hoisting has to be rewritten into the
+  loop body rather than merely relocated.
+
+#### Rejected
+
+* **`panic`/`recover`.** Would make Go behave like Java and C# with no call-site
+  change at all. Rejected because it is not how Go is written, it is slow, it
+  does not compose with anything else in Go's ecosystem, and it would generate
+  code no Go programmer would write — which is the rule in §10.
+* **Named return values plus a naked `return`.** Go zero-initialises a named
+  result, so `return` alone propagates the zero and no tag would need `:zero`.
+  Rejected on two counts: `return 0, err` is what a person writes, and naked
+  returns are discouraged in exactly the long functions generated code produces;
+  and a named result assigned before a later failure would be returned *beside*
+  the error rather than a zero — probably unreachable, and "probably unreachable"
+  is not a thing this project builds on.
+* **Every function returning `(T, error)`**, whether or not it can fail. Uniform
+  and simpler to generate, and it burdens every call site in the language with an
+  error that cannot occur. Worse than hand-written, so no.
+
+---
+
+## 4. No script, stated as a boundary
+
+nome does not execute author-supplied code. There is no JavaScript engine, no
+expression evaluator, no `eval` seam anywhere in the pipeline.
+
+This is worth stating as a *property* rather than a missing feature, because it
+is most of nome's security story: a nome process fed a hostile document has no
+code-execution surface to attack. What it has is a parser, a layout engine and
+a writer, all operating on data. Resource limits (§5.5) cover the rest.
+
+An embedder's expanders (§2.0) are the embedder's own compiled code, called by
+nome. They are not author-supplied and are not a scripting environment.
+
+---
+
+## 5. The line between shared and host
+
+The rule: **kin code never names a library type.**
+
+Where a target's ecosystem already has a good answer — image codecs,
+compression, system font enumeration, threads — nome does not port it. It wraps
+it in an in-project abstraction, gives that abstraction a kin tag, and lets each
+target implement it over whatever it likes. `Image` is a nome type in all four
+languages; `image` the Rust crate, `ImageSharp`, `javax.imageio` and
+`golang.org/x/image` appear only inside the hand-written layer and are invisible
+to every kin source.
+
+### 5.1 Ported into kin (pure logic, four identical implementations)
+
+Font file parsing (`sfnt`, `glyf`, `CFF`, `CFF2`, `GSUB`, `GPOS`, `cmap`,
+`kern`, variable-font axes), shaping, Unicode property tables, segmentation,
+bidi, line breaking, all of CSS parsing and cascade, all of layout, the whole
+box model IR, paint-order resolution, and the PDF object model and writer.
+
+Text shaping is on this list deliberately and it is the expensive choice. The
+alternative — each target shaping with its own library — means the same document
+paginates differently in Go and in Java, which destroys the one property nome
+exists to have. Shaping is pure integer and byte logic over font tables; it
+ports.
+
+### 5.2 Host ports (hand-written per target, kin-tagged, linkage annotated)
+
+| Port | Answers | Why not ported |
+| --- | --- | --- |
+| `Blob` | immutable bytes, slices of them | every language's byte buffer differs |
+| `Resource` | URL → `Blob`, dispatched by scheme (§5.3) | I/O, and the policy is the embedder's |
+| `Image` | encoded bytes → intrinsic size, colour model, decoded surface | four mature codec stacks already exist |
+| `FontSource` | system font enumeration and matching → font file `Blob` | fontconfig / DirectWrite / CoreText are the platform |
+| `Compression` | inflate/deflate, and Brotli decode for WOFF2 | zlib and brotli are everywhere and are not worth beating |
+| `Task` | fork / join (§6) | four unrelated concurrency models |
+| `Clock`, `Entropy` | time and randomness, injectable | determinism (§7) demands they be fakeable |
+| `Provider` | `acquire(key, options)` / `release(thing)` for expanders (§2.0.2) | config, data sources and the like are the embedder's entirely |
+
+Note what is **not** in the table: shaping, layout, and anything that decides
+where a glyph goes.
+
+`Image` is deliberately thin. Layout needs only intrinsic dimensions and an
+aspect ratio; emission usually needs the *original encoded bytes*. Full decoding
+is required only for re-encoding, colour conversion or resampling, so the port
+exposes size separately from pixels and the common path never decodes at all.
+
+### 5.3 Resource resolution is scheme-dispatched
+
+Every URL in a document reaches the same place: `src`, `href`, `url()` in CSS,
+`@import`, **`@font-face src`**, and `ctx.resource()` in an expander. Fonts are
+emphasised because they are the one people expect to be special and it is not:
+a webfont at `org://fonts/acme-sans.woff2` resolves through the same registry as
+an image, so any scheme an embedder registers works for fonts too (§2.1).
+
+What resolves a URL is chosen **by scheme**, from a registry on the config:
+
+    config.resolver("file", …)
+    config.resolver("org", …)        ; org://my-company-thing
+    config.resolver("https", …)
+
+This is the point of the design rather than a detail. A document engine is
+almost always embedded in something that already knows where its content lives
+— a CMS, an asset pipeline, a content-addressed store, a database — and
+`org://my-company-thing` resolving through the embedder's own code is how a
+document references that content without nome knowing anything about it.
+
+Six rules, each a decision:
+
+1. **An unregistered scheme is a named error**, never a silently skipped
+   resource. A missing image that reports nothing is the failure mode every
+   document pipeline has and nobody wants.
+2. **Network schemes are opt-in.** No resolver for `http` or `https` is
+   registered by default, in any target. Fetching by default makes a document a
+   request forgery and makes rendering non-reproducible; an embedder that wants
+   it says so.
+3. **Relative URLs resolve against a base** — the config's base URL, overridden
+   by `<base href>`. Resolution follows the URL standard, so a relative reference
+   inside an `org://` document stays inside that scheme.
+4. **Results are cached by resolved URL for the run.** The same URL asked twice
+   answers the same bytes, which serves determinism (§7) and performance at once.
+5. **A resolver may deny**, and denial is distinct from absence: "this exists and
+   you may not have it" and "there is nothing here" are different errors and a
+   policy hook that conflates them cannot be audited.
+6. **Reproducibility across runs is the embedder's** for custom schemes. nome
+   guarantees that identical inputs give identical output (§7); whether
+   `org://thing` is the same bytes tomorrow is not something nome can promise,
+   and it says so rather than implying otherwise.
+
+Resolution is also where the resource limits of §5.5 are enforced, because it is
+the one place every byte enters.
+
+### 5.4 The `Task` port
+
+See §6.
+
+### 5.5 Limits
+
+Every port is bounded, and every bound is configurable and reported as a named
+error rather than a hang: total resource bytes, per-resource bytes, expansion
+depth and count, document node count, layout iteration count, page count, and
+wall-clock budget per stage.
+
+---
+
+## 6. Concurrency
+
+The kin-generated core is **pure and single-threaded**. It never spawns
+anything. Where work is parallelizable, nome expresses it through the `Task`
+port, and each target's hand-written layer implements that port with its own
+primitives — `rayon`, `errgroup`, `StructuredTaskScope`, the TPL, and a serial
+runner for WASM.
+
+The port is **structured fork/join**, not a general dependency-graph scheduler:
+submit work within a scope, join it before the scope closes, and let the caller's
+own structure express dependencies. Layout's parallelism is tree-shaped, so a
+DAG scheduler would be machinery built and then only ever used as fork/join.
+Tasks that depend on other tasks' results are sequenced by the code that
+submits them.
+
+Three rules make this safe to generate into four memory models:
+
+1. A task is a **pure function** of immutable inputs to owned output.
+2. No task reads another task's data. Results are returned, never shared.
+3. Results are merged **in submission order**, not completion order.
+
+Rule 3 is what makes the output deterministic regardless of scheduling, and it
+gives the gate: `--serial` and `--parallel` must produce byte-identical PDFs.
+
+**The serial runner is written first and is the correctness reference.** A
+parallel runner is added for a target only when a benchmark shows a win on a
+real document, and the win is recorded in `ROADMAP.md` with the number.
+
+Candidate units, to be confirmed by measurement and not before: per-page
+emission, intrinsic sizing of independent formatting contexts, image decoding,
+font parsing and subsetting.
+
+---
+
+## 7. Determinism
+
+**The same input produces byte-identical output, on every target, on every
+run.** This is the project's central invariant, not a nicety, because it is
+simultaneously the cross-language conformance gate, the caching story, the
+regression-diff story and the reproducible-build story.
+
+What it costs:
+
+* **Layout arithmetic is fixed-point, not floating-point.** Geometry is carried
+  in 1/64 of a CSS pixel as a 32-bit integer, as Chromium's `LayoutUnit` does.
+  Four languages agree exactly on integer arithmetic; they do **not** agree on
+  floating point, because libm differs, FMA contraction differs, and rounding
+  of transcendentals is not specified anywhere the four agree. Where floats are
+  unavoidable — transforms, gradient interpolation, colour conversion — the
+  evaluation order and rounding are specified explicitly and tested across
+  targets.
+* **No iteration over an unordered collection** whose order can reach the
+  output. Where a map must be iterated, it is sorted first, by a key defined in
+  the spec.
+* **Time and randomness are injected.** PDF `/CreationDate` and `/ID` come from
+  the `Clock` and `Entropy` ports, which a test replaces with constants.
+* **No address-dependent behaviour**: no pointer identity, no hash of an
+  address, no allocation-order dependence.
+
+---
+
+## 8. Public API
+
+Small, and the same shape in all four languages, allowing for spelling.
+
+    Engine(config)                       an engine, holding the ports
+      .expand(source)        → Document  stage 0 + 1
+      .project(doc, medium)  → Projection
+      .emit(projection)      → bytes
+      .render(source, medium) → bytes    the three, composed
+
+`Document`, `Projection` and the medium are values. Every intermediate can be
+serialized and read back, which is what makes the staged API worth exposing at
+all rather than hiding behind `render`.
+
+Ports are supplied on the config, with a default set per language. An embedder
+that wants a sandboxed resource loader, a fixed clock, or its own font source
+replaces one and keeps the rest.
+
+Custom element expanders are registered on the config too, each with an
+optional opaque version token (§2.0.1):
+
+    config.expander("x-card", expander)          ; never reported stale
+    config.expander("x-card", expander, "v3")    ; staleness detected
+
+An engine is a value and its registry does not change after construction —
+which is what lets the registry comment describe a whole run, and what keeps
+expansion a pure function of (source, config).
+
+---
+
+## 9. Conformance and testing
+
+Five gates, each answering a different question.
+
+1. **Cross-target identity** — the same document, on Rust, Go, Java and C#,
+   produces byte-identical IR and byte-identical PDF. This is nome's analogue
+   of flint's cross-runtime conformance suite, and it is the gate that makes
+   "one source, four languages" a claim rather than a hope.
+
+   The corpus is **serialized `Document`s, not HTML** (§2.1). A `Document`
+   already holds its resources, so the gate takes no filesystem, no network and
+   no four-way agreement between resolvers — which means a difference it reports
+   is a difference in nome, and never in its surroundings. Resolvers are covered
+   separately, by their own tests.
+2. **Web Platform Tests** — the CSS suites, run against a raster backend as
+   reftests. This is why a raster backend is needed early and is not a
+   nice-to-have: WPT's comparison model is rendered output, and no amount of IR
+   assertion substitutes for it.
+3. **Chromium differential** — a corpus of real documents rendered by both
+   Chromium's `printToPDF` and nome, compared perceptually page by page.
+   Chromium is used **offline, to generate expectations that are checked in**;
+   it is never a runtime dependency. Every accepted divergence is a test with a
+   comment saying why.
+4. **Determinism** — serial vs parallel, and run vs run, byte-identical.
+5. **kin drift** — re-emit every source and compare against what is committed.
+
+Property testing sits under (1): generate documents, assert the four agree.
+A disagreement found this way is worth more than a fixed test, because the
+failure mode this project must avoid is four implementations that are subtly
+different in ways nobody wrote a test for.
+
+---
+
+## 10. Performance
+
+The stated aim is to be **faster than Chromium's print path and much lighter**,
+with no browser process, no GPU and no IPC.
+
+Two rules, both inherited from kin and both meaning what they say:
+
+* **Generated code may not be worse than the hand-written code it replaces**,
+  judged by measurement. If a generated Go function measures materially worse
+  than a hand-written one, it stays hand-written and the reason is recorded.
+* **Measure a generated function as a library, never as a binary.** A `main`
+  calling it once on constants lets the compiler specialise against that call
+  site, and the answer is then about the benchmark rather than the code.
+
+Benchmarks are stated against Rust, on named documents, checked into the repo.
+
+---
+
+## 11. Repository layout
+
+    kin/            .kin sources, one namespace per file
+    kin/src/        nome's vocabularies and target descriptions
+    kin/scripts/    gen, emit, destinations, verify — a dozen lines each
+    gen/rust/       generated, committed
+    gen/go/
+    gen/java/
+    gen/csharp/
+    host/rust/      the hand-written layer: ports, bindings, build
+    host/go/
+    host/java/
+    host/csharp/
+    bindings/wasm/  JS/TS over the Rust build
+    bindings/c/     C and C++ headers over the Rust build
+    bindings/pod/   babashka pod over the Rust build
+    test/corpus/    documents, with checked-in expectations
+    test/wpt/       the vendored subset, with a manifest saying which and why
+
+---
+
+## 12. Extensions, and the policy on non-standard features
+
+The paged-media engines that came before nome — Prince, Antenna House,
+PDFreactor, WeasyPrint, Vivliostyle — shipped features documents need years
+before the working groups specified them. Much of what they invented has since
+become standards-track; some has not. nome takes from them deliberately, under a
+policy, because the failure mode is well documented: **Prince shipped
+`bookmark-level` as an extension, css-content-3 later took the name, and Prince
+now supports both.** That is the collision to design against.
+
+Every feature lands in exactly one of three buckets.
+
+### 12.1 Standards-track — unprefixed, no flag
+
+A working-group draft defines it, so nome implements **the spec's name and the
+spec's semantics**, on by default, even where only Prince ships it today.
+
+| Feature | Spec |
+| --- | --- |
+| running elements — `position: running()`, `content: element()` | css-gcpm-3 |
+| named strings — `string-set`, `string()` | css-gcpm-3 |
+| footnotes — `float: footnote`, `@footnote`, `::footnote-call`, `::footnote-marker`, `footnote-display`, `footnote-policy` | css-gcpm-3 |
+| page selection — `:nth()`, page groups | css-gcpm-3 |
+| leaders — `leader()` | css-content-3 |
+| cross-references — `target-counter()`, `target-text()` | css-content-3 |
+| bookmarks — `bookmark-level`, `bookmark-label`, `bookmark-state` | css-content-3 |
+| page floats — `float: block-start`/`block-end`/`snap-block()`, `float-reference`, `float-defer` | css-page-floats-3 |
+| `@page`, margin boxes, named pages, `marks`, `bleed` | css-page-3 |
+| `hyphenate-character`, `hyphenate-limit-chars`, `hyphenate-limit-lines` | css-text-4 |
+| `image-resolution` | css-images-4 |
+
+Note that leaders, cross-references and bookmarks live in **css-content-3**, not
+in gcpm-3 — gcpm-3 says so explicitly. Getting that wrong would mean
+implementing three features against the wrong text.
+
+### 12.2 No specification, but needed — prefixed AND flagged
+
+Implemented under a `-nome-` prefix, and only when the `extensions` flag is set
+on the config. **Both**, because they solve different problems: the prefix
+prevents a name collision with a standard that does not exist yet, and the flag
+lets a document be validated as standards-pure. A flag alone would leave nome
+squatting a name a working group may want.
+
+Candidates, each a real gap rather than a nicety:
+
+* **PDF viewer preferences** — `@-nome-pdf` carrying page layout, page mode,
+  display-doc-title, duplex. Prince's `@prince-pdf`. No CSS spec will ever cover
+  these; they are PDF catalog entries.
+* **Tagged-PDF role mapping** — mapping custom element names to PDF structure
+  types. Prince's `-prince-pdf-role-map`. Required for accessible output from
+  documents built on custom elements (§2.0), and nothing standard expresses it.
+* **Binding-relative insets** — margins relative to the *binding* edge rather
+  than the writing direction. Prince's `inset-inside` / `inset-outside`. CSS
+  logical properties are writing-mode relative, which is a different axis;
+  recto/verso is not expressible today.
+* **Column-scoped footnotes** — footnotes at the foot of a column rather than
+  the page. Prince's `prince-column-footnote`.
+* **Page-float refinement** — the parts of Prince's page-float family that
+  css-page-floats-3 does not cover (placement policy, tail handling).
+* **Named flows** — routing content to arbitrary regions. Prince's `flow()`.
+  css-regions is moribund, so this cannot be called standards-track, but the
+  capability is genuinely wanted.
+
+### 12.3 Refused
+
+**JavaScript embedded in the output PDF** — Prince's `-prince-pdf-script` and
+`-prince-pdf-event-scripts`. nome will not emit it.
+
+The reasoning is §4. nome's security story is that a hostile document reaches a
+parser, a layout engine and a writer, and finds no code-execution surface. A
+feature that lets a document ship executable content *in the deliverable* makes
+nome a vector for exactly what §4 claims it is not — and the fact that nome
+never executes it is not a defence, because the reader will. An embedder that
+truly needs it can post-process the PDF, where the decision is visible and
+theirs.
+
+Also refused: executing script in the *input* document, in any form. Prince
+does; nome does not, and §4 is the whole reason.
+
+### 12.4 When a standard lands
+
+For anything shipped under §12.2:
+
+1. the **unprefixed name becomes authoritative** and gets the spec's semantics;
+2. the prefixed name becomes an alias, with the divergence recorded;
+3. where the spec and our extension disagree, the *spec* semantics attach to the
+   unprefixed name. They are never retro-fitted onto the prefix, because a
+   document written against the prefix was written against what the prefix meant.
+
+---
+
+## 13. Open questions
+
+Carried into `ROADMAP.md` rather than guessed at here.
+
+1. ~~**Go's error model**~~ — **decided**, §3.2: Go follows Rust, and `?`'s
+   expansion is generated. The remaining work is hoisting's two hazards, which
+   are engineering rather than open questions.
+1b. **Whether an expander may replace a node other than itself.** §2.0.2 bounds
+   disconnection to "an ancestor rewrote its children" precisely because it
+   cannot. Widening that would make the bound unprovable, so it needs a case
+   before it is considered.
+2. **Expander output shape** (§2.0) — markup only, or a built subtree.
+3. **Fragmentation and flex/grid together.** The specs are thin on how a flex
+   container fragments across pages and browsers disagree with each other.
+   Needs a written decision per case, against Chromium's actual behaviour.
+4. **Variable fonts in PDF.** Instancing at subset time is the likely answer;
+   it needs to be confirmed against real readers.
+5. **Error construction for `^:throws`** — see ROADMAP P0.2e. Whether
+   `kin.lang` grows a `fail` form (and takes a `:throw-expression` from the
+   target), or nome supplies one over an exposed zero, or failure never returns.
+6. **How much of `@container` is reachable** without script, and whether
+   container queries interact with fragmentation in a way that can loop.
+7. **Whether `Projection` should be the caching unit** — it is the expensive
+   stage and the one whose inputs are easiest to hash.

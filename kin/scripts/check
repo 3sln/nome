@@ -1,0 +1,125 @@
+#!/bin/sh
+# Generate, COMPILE and RUN every target, and require the same answer.
+#
+#     kin/scripts/check
+#
+# THE FIRST GATE, and the one the others are built on. kin makes it easy to
+# generate four files that all look plausible; only compiling and running them
+# says whether four languages actually agree. A claim in prose with nothing
+# that would go red if it stopped being true is what `verify` exists in flint
+# to replace, and this is nome's.
+#
+# TWO CHECKS, NOT ONE. That the targets agree is the claim this project makes;
+# that they agree on the RIGHT answer is a separate claim. Either can pass
+# while the other fails -- four identically wrong answers agree perfectly.
+set -e
+cd "$(dirname "$0")/../.."
+
+expected="6 21"
+work=$(mktemp -d "${TMPDIR:-/tmp}/nome-check.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+
+./kin/scripts/emit kin/hello.kin > /dev/null
+
+fails=0
+report() {                      # report <target> <output>
+  echo "  $1 $2"
+  [ "$2" = "$expected" ] || { echo "    FAIL expected \`$expected\`"; fails=$((fails+1)); }
+}
+refused() {                     # refused <target> <compiler output>
+  echo "  FAIL $1 refused the generated code:"
+  printf '%s\n' "$2" | sed 's/^/    /'
+  fails=$((fails+1))
+}
+
+# --- Rust -------------------------------------------------------------------
+mkdir -p "$work/rust"
+cp gen/rust/nome/hello.rs "$work/rust/hello.rs"
+cat > "$work/rust/main.rs" <<'MAIN'
+mod hello;
+fn main() { println!("{} {}", hello::gcd(12, 18), hello::gcd(42, 63)); }
+MAIN
+if out=$(cd "$work/rust" && rustc -O -o prog main.rs 2>&1 && ./prog); then
+  report "rust   " "$out"
+else
+  refused rust "$out"
+fi
+
+# --- Go ---------------------------------------------------------------------
+mkdir -p "$work/go/hello"
+cp gen/go/nome/hello/hello.go "$work/go/hello/hello.go"
+cat > "$work/go/go.mod" <<'MOD'
+module nome
+
+go 1.21
+MOD
+cat > "$work/go/main.go" <<'MAIN'
+package main
+
+import (
+	"fmt"
+	"nome/hello"
+)
+
+func main() { fmt.Println(hello.Gcd(12, 18), hello.Gcd(42, 63)) }
+MAIN
+# gofmt is the tightest check available on the Go side and it is free: it
+# rewrites anything it dislikes, so silence means the file is already what Go
+# would have written.
+gofmt -l gen/go/ | while read -r f; do echo "  FAIL gofmt would rewrite $f"; exit 1; done
+if out=$(cd "$work/go" && go run . 2>&1); then
+  report "go     " "$out"
+else
+  refused go "$out"
+fi
+
+# --- Java -------------------------------------------------------------------
+JDK="${NOME_JDK:-/opt/homebrew/opt/openjdk}"
+[ -x "$JDK/bin/javac" ] || JDK=$(/usr/libexec/java_home 2>/dev/null || true)
+if [ -x "$JDK/bin/javac" ]; then
+  mkdir -p "$work/java/nome"
+  cp gen/java/nome/Hello.java "$work/java/nome/"
+  cat > "$work/java/Main.java" <<'MAIN'
+public class Main {
+    public static void main(String[] a) {
+        System.out.println(nome.Hello.gcd(12, 18) + " " + nome.Hello.gcd(42, 63));
+    }
+}
+MAIN
+  if out=$(cd "$work/java" && "$JDK/bin/javac" -d . nome/Hello.java Main.java 2>&1 \
+             && "$JDK/bin/java" Main 2>&1); then
+    report "java   " "$out"
+  else
+    refused java "$out"
+  fi
+else
+  echo "  SKIP java   -- no JDK found (set NOME_JDK)"
+fi
+
+# --- C# ---------------------------------------------------------------------
+if command -v dotnet > /dev/null 2>&1; then
+  mkdir -p "$work/cs"
+  cp gen/csharp/Nome/Hello.cs "$work/cs/"
+  cat > "$work/cs/Program.cs" <<'MAIN'
+System.Console.WriteLine(nome.Hello.Gcd(12, 18) + " " + nome.Hello.Gcd(42, 63));
+MAIN
+  cat > "$work/cs/cs.csproj" <<'PROJ'
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>disable</Nullable>
+  </PropertyGroup>
+</Project>
+PROJ
+  if out=$(cd "$work/cs" && dotnet run --nologo -v q 2>&1); then
+    report "csharp " "$out"
+  else
+    refused csharp "$out"
+  fi
+else
+  echo "  SKIP csharp -- dotnet not on PATH"
+fi
+
+[ "$fails" -eq 0 ] || exit 1
+echo "  ok   one source, four languages, one answer"

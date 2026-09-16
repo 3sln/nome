@@ -1,0 +1,579 @@
+# nome — ROADMAP
+
+The live tracker. `SPEC.md` says what nome is and changes only when a decision
+changes; this file says what is being built, in what order, and why that order.
+Steps, ideas and decisions get added here as work happens.
+
+**Status keys:** `[ ]` not started · `[~]` in progress · `[x]` done ·
+`[!]` blocked · `[?]` open question, must be answered before the item starts.
+
+---
+
+## The ordering principle
+
+**Every target exists from day one; every *host layer* does not.**
+
+kin makes a fourth target nearly free once the vocabularies speak it — the cost
+is the vocabulary arms, paid once. What is *not* free is the hand-written host
+layer per language: ports, build, bindings. So the core generates into Rust, Go,
+Java and C# from the first commit, and the host layers arrive in order: Rust,
+then Go, then Java and C#.
+
+The reason Go comes second rather than last is that it is the **proof the kin
+arrangement works at all**. Rust alone proves nothing about portability; Java and
+C# are close enough to each other that a third of the same family would not
+either. Go is the different one — different error model, different generics
+story, no exceptions — so if the design survives Go it survives.
+
+And the corollary, which decides Phase 1: **the cross-target identity gate must
+exist before the second host layer does.** Adding a target after four stages are
+written is how a project finds out in month six that shaping does not port.
+
+---
+
+## Phase 0 — Foundations
+
+No layout. The goal is one trivial `.kin` source becoming four modules that
+compile, run, and agree.
+
+- [x] **P0.1 — kin namespace-grouped vocabularies.** Several maps share a
+  `:namespace`; resolution walks the group for one that speaks the current
+  target. **Landed** in kin at `2f4812c`..`a42628d`. `bb test` 252 assertions,
+  flint `check-kin` byte-identical across 94 sources, and `examples/go` now takes
+  its Java shape forms from `kin.lang` while contributing only Go arms — which is
+  exactly the shape P0.3 needs.
+> **Ordering correction (found while starting work).** P0.3 comes *before* P0.2:
+> `^:throws` changes `defn`'s signature and every call site, so a Go `defn`,
+> `return` and call have to exist before they can be given `(T, error)`. P0.2 is
+> written first below because it was decided first, which is not the same thing.
+
+- [ ] **P0.2 — The Go error model.** **Decided** (SPEC §3.2): Go follows Rust —
+  *Depends on P0.3a.*
+  `^:throws` gives `(T, error)`, and what Rust's `?` expands to is generated.
+  No source change; `^:throws` already means what is needed. Sub-tasks:
+  - [x] **P0.2a** — `(T, error)` / `error` signatures for `^:throws`. kin `fb7ad95`.
+  - [x] **P0.2b** — statement-position expansion. kin `fb7ad95` + `b8e1d61`.
+  - [x] **P0.2c** — expression-position hoisting through `kin/before!`, with
+    per-function temp numbering. kin `b8e1d61`. `(+ (f a) (g b))` hoists both
+    calls in order and the expression becomes `t1 + t2`.
+  - [x] **P0.2d** — `:zero` on the tag, for `:go`. kin `fb7ad95`, and it refuses
+    by name when absent. Demanded only of functions that can FAIL — the first
+    version asked every function with a return type, which refused tags that
+    never needed the data. A tag belongs to the project,
+    so kin.lang's Go arm *reads* it and cannot supply it — so it must **fail by
+    name when a tag lacks one**, never emit nothing (the silent-empty-string
+    class kin keeps removing). nome supplies `:zero` on every tag it defines, as
+    ordinary practice: a tag without one cannot be the return of a fallible
+    function, which makes it incomplete rather than merely unannotated.
+  - [?] **P0.2e** — error construction. **Misplaced, and the replacement needs a
+    decision.** `kin.lang` constructs no error for ANY target: `^:throws` gives
+    Rust `Result<T,String>` and Go `(T, error)`, and `return` fills the success
+    slot, but nothing anywhere builds a failure. flint originates one through
+    its own vocabulary — `'throw-str (core/call {:rust "{0}.throw_str({1}, &{2})"
+    …})`, a host function the subject declares.
+
+    So the obvious move is "nome supplies `fail` in P0.5". **That does not work
+    as stated**: Go's `fail` must emit `return <zero>, errors.New(msg)`, and the
+    zero is `:go-zero`, which `go-defn` scopes as a kin.lang INTERNAL. A nome
+    form reading it would couple to an undocumented key.
+
+    Three ways out, none obviously right, so not guessed:
+    - **kin.lang provides `fail`**, with the throw expression coming from the
+      TARGET descriptor where kin cannot know it — as `:forward-declaration` and
+      `:data-emitters` already do. Rust and Go get defaults, since `^:throws`
+      determines both; Java and C# must say, because kin choosing an exception
+      class is kin inventing a project's API. Cleanest, and it widens kin.
+    - **kin.lang exposes the zero** (a documented accessor) and nome supplies
+      `fail`. Smaller change to kin, but publishes a key that only exists for
+      one target.
+    - **nome's `fail` never returns** — it calls a host function that panics or
+      longjmps per target, sidestepping the zero. Matches flint's shape, and
+      costs Go a `panic` where the language wants a return.
+
+    Rust's arm needs care whichever is picked: `Err(msg.to_string())` is right
+    for a literal and wrong for a `String` already in hand, which is why flint's
+    template takes `&{2}`.
+  - [~] **P0.2f** — **short-circuit operators**. REFUSES for now (kin
+    `b8e1d61`), verified wrong first: `(and (> a 0) (ok? a))` hoisted the call
+    above the `if`, so an operand `&&` would have skipped ran unconditionally.
+    - [ ] Still to do: hoist INSIDE the conditional instead of refusing.
+  - [~] **P0.2g** — **loop conditions**. REFUSES for now (kin `b8e1d61`),
+    verified wrong first: `(while (ok? a) ...)` hoisted the test above the loop,
+    so it ran once and `for t1 {` span forever on a stale answer.
+    - [ ] Still to do: rewrite into the loop body. `while-form`'s own docstring
+      already reasons about exactly this shape for another case.
+  - [x] **P0.2h** — kin `test/gothrows.clj`, 14 assertions, wired into `bb test`
+    (now 265 over twelve files). Each guard broken deliberately and seen red:
+    removing the `and`/`or` entries → 1 failure, defeating `:go-no-hoist`
+    → 2 failures, both restoring to green.
+- [x] **P0.3 — `kin.lang` speaks Go. *In kin, not here.*** The shape forms'
+  Go arms — `defn`, `let`, `if`, `case`, `for`, `while`, `return`, `set`, the
+  operators, `comment`/`doc`, `break`/`continue` — belong in kin, where every
+  consumer gets them and where flint's gate and kin's own suite test them. nome
+  keeps only what is nome's: its tags, its layout forms, its host linkage (P0.5).
+  - [x] **P0.3a** — land the Go arms **as a second map** under
+    `:namespace 'kin.lang`, using the grouping mechanism from P0.1. This is
+    scaffolding with a defined end: it lets arms land form by form, and a form
+    with no Go arm yet gives `group-miss` naming the symbol and the target,
+    rather than a `case` falling through at render.
+
+    **The second map lives inside `lang.cljc`**, with `kin.lang/vocabulary`
+    answering a vector of two — not in a namespace of its own. Found while
+    starting: `declared-call`, `qualifier`, `ty-of`, `home-unit` and `cons*` are
+    **private** to that file, and a Go `defn` needs `declared-call` to register a
+    call emitter carrying the cross-unit import logic. A separate namespace would
+    have to either reimplement that (the duplication this whole change deletes)
+    or force kin to widen its public API for an internal need. Neither is worth
+    it, and the incremental benefit survives intact: `:targets` stays split, so a
+    form with no Go arm still gives `group-miss`.
+
+    It also makes P0.3b nearly free — folding in becomes merging two maps in one
+    file rather than moving code between namespaces.
+
+    **First tranche landed** (kin `7dcfa1d`): `defn`, `let`, `local`, `return`,
+    `set`, `if`, `while`, `forever`, `break`, `continue`, plus `comment`, `doc`,
+    `do` and every operator reusing the base map's own functions, since those do
+    not branch on target. 30 forms. `bb test` 252, flint `check-kin` 95 sources
+    byte-identical, `examples/go` prints `6 21` on both with its generated Go
+    unchanged to the byte — and the example shed its own Go arms entirely,
+    dropping to three tags and one form.
+    **Second tranche landed** (kin `20f1c0f`): `case` (Go's `switch` — no
+    parens, comma labels, no fallthrough), `for`, and `declarefn`/`declaretag`/
+    `declarename`, which needed **no arm at all** because `declaring` asks the
+    target whether it hoists. Also `base-compound` gained `:go`, so
+    `(set acc (+ acc i))` emits `acc += i` rather than `acc = acc + i` — the
+    not-worse rule, in the first loop anyone generates. 35 forms.
+    - [x] **Test debt paid** (kin `b3fa146`). `examples/go/kin/loops.kin` is a
+      second source exercising exactly the two forms that diverge most, and
+      `./check` now compiles and RUNS both languages, requiring `6 21 10 200`
+      from each. Confirmed able to fail: Go's loop bound `<` → `<=` gives
+      `6 21 15 200` and the check reports both the disagreement and the wrong
+      answer before exiting non-zero.
+    **Third tranche landed** (kin `acab7b8`): `defconst`. Go pascalises a
+    constant like C# rather than screaming it like Rust and Java — Effective Go
+    and `golint` both say `MixedCaps` — and `^:pub` picks the first letter,
+    since Go spells visibility in the name. `const-spellings` gained `:go`, the
+    same shape of gap as `base-compound`. 36 forms. The example now declares a
+    constant **and references it**, compiled and run in both languages.
+    **Fourth tranche landed** (kin `d303099`): `defstruct` (`type Pt struct`,
+    fields through the same namer `.` reads them with) and `.`, which needed no
+    arm at all. 38 forms.
+    **COMPLETE** (kin `b5845de`). `defdata` was the last one, and like the
+    others it was mostly target-independent — one line, how a target spells a
+    module-level binding — so Go got an arm in that `case` and the Go map holds
+    the base function. `flat-array` and `data-name` learned Go the same way.
+
+    **39 forms in each map, nothing missing.** Thirteen Go entries are the base
+    map's own functions rather than copies: every operator, `.`, `comment`,
+    `doc`, `do`, the three `declare*`, and `defdata`.
+
+    A defect in the gate was found and fixed on the way: `examples/go/check`
+    was **failing silently** — under `set -e` a failing `go run` aborted at the
+    command substitution, capturing the compiler's message and discarding it, so
+    a broken generator exited 1 having printed nothing. It now reports what the
+    compiler said, and `javac`/`java` are wrapped the same way.
+  - [—] **P0.3b — CANCELLED, and the premise was wrong.** The plan was to fold
+    the two maps into one declaring `#{:rust :go :java :csharp}`, on the grounds
+    that "a consumer should not have to configure Go separately". **They don't.**
+    `load-vocabulary` splices a vector, so a project lists `kin.lang` once and
+    gets both maps — verified: `examples/go` names it once in `:vocabularies`
+    and generates Go. There is no configuration burden to remove.
+
+    And folding has a real cost. Dropping `while` from the Go map today gives
+
+        kin.lang/while is declared for csharp java rust and not for :go.
+        2 maps declare kin.lang and none of the ones holding `while` speaks :go.
+
+    Folded, the same gap is `No matching clause: :go` from a `case` in the
+    middle of a render, naming nothing. So the split stays: it costs nothing and
+    it buys the error. The "scaffolding with a defined end" framing was right
+    about the mechanism and wrong about this being scaffolding — it is the
+    shape, not a stage on the way to one.
+  - [ ] **P0.3c** — the `^:throws` Go expansion (P0.2) lands here too, so the
+    hoisting hazards get kin's test discipline rather than nome's alone.
+- [~] **P0.4 — Target descriptors.** Four maps: `:local-name`, `:fn-name`,
+  `:reserved`, `:indent-unit`, `:vfs`, `:path`, `:emit`, `:unit`, `:hoists?`.
+
+  **Three of the four already ship.** `kin.target` has `rust`, `java`, `csharp`
+  — reserved words, namers, and a `module-emitter` per language — and omits
+  `:vfs`/`:path`, which are the project's. nome takes them as-is.
+
+  **Go does not, and belongs in kin** for D17's reason: reserved words, namers
+  and file shape are language facts every consumer needs. Scoped as:
+  - [x] **P0.4a** — `kin.target/go`, kin `3c0a32f`. `go-reserved` carries the
+    keywords AND the predeclared identifiers, since a generated `func Len`
+    shadowing the builtin is what the not-worse rule refuses. No raw-identifier
+    escape exists in Go, so a collision is refused by name, as Java's is.
+  - [x] **P0.4b** — done in `3c0a32f`. `go-namer` takes `locals?`: a local or
+    parameter is never exported and is always lower camel; only a top-level name
+    asks about `^:pub`. Verified — `^:pub sum-to` → `SumTo`, `helper` → `helper`.
+    Superseded note: `:fn-name` must read `^:pub` off the symbol's metadata,
+    because Go spells visibility in the NAME. kin's namers take `(ctx sym)` and
+    `sym` carries its metadata, so this needs no kin change — but kin's three
+    shipped namers ignore it, so Go's is the first that must not.
+  - [ ] **P0.4c** — **the unit model, and it is where Go differs from all
+    three.** `unit-import` answers `:qualified`, which serves both the header
+    and the reference in Rust (`crate::a::b`, `use crate::a::b::*`) and Java
+    (`a.B`, `import static a.B.*`). **Go needs two different strings**: the
+    header wants an import PATH absolute from the module root
+    (`example.com/mod/a/b`), the reference wants the PACKAGE NAME alone (`b.Foo`).
+    And the module root is project configuration kin cannot know.
+
+    So either `module-unit` grows a `:go` arm carrying both spellings and the
+    Go file emitter reads a `:module` off the target, or Go supplies its own
+    `:unit` entirely. Not guessed — it changes a public kin function that three
+    working targets depend on.
+  - [x] **P0.4d** — `go-file`, kin `3c0a32f`. `gofmt -l` silent and `go build`
+    clean on a generated two-function module. Original note: banner, `package <last
+    segment>`, the import block against an anchor, then the body. No wrapper,
+    so it is nearer `rust-file` than `java-file` — but Rust's wraps methods in
+    `impl` runs and Go's would use receivers on each `func`, which `go-defn`
+    already emits.
+- [ ] **P0.5 — `nome.lang` vocabulary.** nome's own four-target forms and its
+  tags: `I32`, `U32`, `F64`, `LayoutUnit`, `Blob`, `Str`.
+- [ ] **P0.6 — Scripts.** `gen`, `emit`, `destinations`, `verify`, `check` — a
+  dozen lines each over the kin library, per kin's "no executable" rule.
+- [ ] **P0.7 — The four-language hello.** One arithmetic source → four modules
+  that compile and print the same answer. The first real gate.
+- [ ] **P0.8 — Drift gate.** Re-emit everything, compare against what is
+  committed, fail on difference. Generated code is checked in, so it goes stale
+  silently without this.
+- [ ] **P0.9 — Host linkage skeleton.** `@kin:link:` markers in each host tree,
+  `check-agreement` wired into the gate.
+
+---
+
+## Phase 1 — Spikes
+
+Five questions whose wrong answers are expensive later. Each is a prototype that
+answers one, and each may be thrown away. **Nothing in Phase 2 starts until
+these are answered**, because four of the five change interfaces that everything
+else is written against.
+
+- [ ] **P1.1 — Fragmentation with backtracking**, on block layout alone.
+  `break-inside: avoid`, orphans and widows are discovered *after* a break is
+  taken, so this is not a forward pass. Prototype the early-break-candidate
+  mechanism and confirm it is expressible in kin. **Highest risk in the
+  project**; every later algorithm inherits its shape.
+- [ ] **P1.2 — The multi-pass fixpoint.** `target-counter()` forces layout to
+  iterate (SPEC §2.2). Prototype with a page counter: cheap, and it settles the
+  `project()` signature before ten subsystems are written against it.
+- [ ] **P1.3 — Shaping in kin.** One script, GSUB + GPOS, against real font
+  tables. Measured for correctness against HarfBuzz and for speed against the
+  "not worse than hand-written" rule. **The largest bet in SPEC §5.1** and the
+  worst to reverse — if it fails, per-target shaping means per-target pagination
+  and the project's central claim goes with it.
+- [ ] **P1.4 — Fragment tree + serialization + identity harness.** The IR, its
+  wire format, and the harness that runs one input through N targets and diffs.
+  Nothing is verifiable across languages until this exists, so it gates Phase 2's
+  Go work.
+- [ ] **P1.5 — Grid track sizing**, as a pure function with no layout around it.
+  Self-contained, testable in isolation, and the best early measure of whether
+  the kin vocabulary can express a real algorithm.
+
+**Exit criteria:** P1.1 and P1.3 answered yes, or the design changes before
+Phase 2 rather than during Phase 4.
+
+---
+
+## Phase 2 — Stage 0 and Stage 1 (Document)
+
+Rust host layer first; Go host layer lands mid-phase and the identity gate goes
+live with it.
+
+### Ports
+- [ ] **P2.1 — `Blob`.** Immutable bytes and slices.
+- [ ] **P2.2 — `Resource`, scheme-dispatched** (SPEC §5.3). Registry, `file:` and
+  `data:` by default, network opt-in, unregistered scheme a named error, base-URL
+  resolution, per-run cache, deny distinct from absent.
+- [ ] **P2.3 — `Provider`.** `acquire(key, options)` / `release(thing)`, release
+  in reverse order at end of run including on error.
+- [ ] **P2.4 — `Clock`, `Entropy`.** Injectable; constants in tests.
+- [ ] **P2.5 — Limits** (SPEC §5.5). Every bound configurable, every breach a
+  named error.
+
+### Parsing
+- [ ] **P2.6 — HTML tokenizer**, to the WHATWG spec.
+- [ ] **P2.7 — HTML tree construction**, including error recovery. The recovery
+  rules *are* the compatibility story.
+- [ ] **P2.8 — Declarative shadow roots**, `<template shadowrootmode>`, slot
+  assignment.
+- [ ] **P2.9 — CSS tokenizer and parser**, Syntax L3.
+- [ ] **P2.10 — Selector parsing** and matching, including shadow-crossing
+  selectors (`:host`, `::slotted`, `::part`).
+- [ ] **P2.11 — Value parsing** per property grammar.
+
+### Expansion (stage 0)
+- [ ] **P2.12 — Expander registration** with optional version token.
+- [ ] **P2.13 — The expansion context**: `attr`, `children`, `ancestors`,
+  `closest`, `query`, `live`.
+- [ ] **P2.14 — Continuations** (SPEC §2.0.3). `state`, `expand`, `resource`,
+  `acquire` are continuation-passing; blocking hosts invoke `k` inline.
+- [ ] **P2.15 — Annotations.** `<!--nome:registry-->` and `<!--nome:expanded-->`,
+  the `--` escaping rule, state round-trip, staleness by token.
+- [ ] **P2.16 — The fixpoint**: document order, forced expansion, cycle detection
+  naming the path, disconnection results, depth and budget limits.
+
+### Cascade and resolve
+- [ ] **P2.17 — Cascade**: origin, importance, specificity, order, inheritance,
+  computed values.
+- [ ] **P2.18 — Custom properties** and substitution.
+- [ ] **P2.19 — `@media`, `@supports`, `@container`.**
+- [ ] **P2.20 — The resolve phase.** Every referenced URL fetched; every image's
+  intrinsic metadata; **the font set closure** (SPEC §2.1) so stage 2 never needs
+  a font it does not hold.
+- [ ] **P2.21 — Font parsing in kin.** `sfnt`, `cmap`, `glyf`, `CFF`, metrics.
+  Produces the portable `Font` the resource table carries.
+- [ ] **P2.21a — `@font-face` and webfont loading.** `src` descriptor lists with
+  fallback, `format()`/`tech()` pruning before fetch, `local()` to `FontSource`
+  and `url()` to `Resource` — so a webfont may use **any registered scheme**
+  (`org://fonts/acme.woff2`) and `data:` URLs work by the same path.
+- [ ] **P2.21b — WOFF and WOFF2 unwrapping.** zlib and Brotli decompression
+  through the `Compression` port; the WOFF2 `glyf`/`loca` transform reversed in
+  kin, like the rest of font parsing.
+- [ ] **P2.21c — `@font-face` descriptors** that affect matching:
+  `unicode-range`, `font-weight`/`style`/`stretch` ranges, `font-display`
+  (degenerate here — there is no progressive paint), and variable-font axes.
+- [ ] **P2.22 — `Document` serialization.** The bundle: DOM, stylesheets,
+  computed values, parsed faces, encoded images. What kin owns travels; what a
+  host port owns is re-derived.
+- [ ] **P2.23 — Go host layer.** Ports 2.1–2.5 in Go.
+- [ ] **P2.24 — Identity gate live.** Rust and Go produce byte-identical
+  `Document`s from the same input.
+
+---
+
+## Phase 3 — Projection: text, block, fragmentation
+
+The core of the engine, and the part that must be right before anything visual
+is worth looking at.
+
+- [ ] **P3.1 — Box tree construction.** Outer/inner display, anonymous boxes,
+  **`display: contents`** including the flex/grid passthrough, the
+  unusual-elements list, and the rule that the box tree loses it while the
+  structure tree does not.
+- [ ] **P3.2 — Logical/physical geometry** and writing modes. Done now, or
+  retrofitted into everything later.
+- [ ] **P3.3 — Fixed-point `LayoutUnit`** — 1/64 px, `i32`. The determinism
+  foundation.
+- [ ] **P3.4 — Constraint space and fragment**, per LayoutNG's model.
+- [ ] **P3.5 — Block layout** and margin collapsing, with the margin strut and
+  late BFC-offset resolution.
+- [ ] **P3.6 — Text segmentation** (UAX #29) and Unicode tables in kin.
+- [ ] **P3.7 — Bidi** (UAX #9).
+- [ ] **P3.8 — Script itemization** (UAX #24) and font fallback from the closure.
+- [ ] **P3.9 — Shaping** (from P1.3), with paragraph-level caching.
+- [ ] **P3.10 — Line breaking** (UAX #14) plus CSS tailoring.
+- [ ] **P3.11 — Line layout**: baselines, `vertical-align`, atomic inlines,
+  `text-align` including justification.
+- [ ] **P3.12 — Hyphenation.** Liang patterns. Not optional for narrow columns.
+- [ ] **P3.13 — Floats and exclusion space.**
+- [ ] **P3.14 — Fragmentation** (from P1.1): break classes, forced breaks,
+  `avoid`, orphans and widows, monolithic content, break propagation.
+- [ ] **P3.15 — `@page`**, page selectors, named pages, the 16 margin boxes and
+  their sizing algorithm.
+- [ ] **P3.16 — `position: fixed`** as per-page content.
+- [ ] **P3.17 — Counters**, `@counter-style`, page counters.
+- [ ] **P3.18 — The projection fixpoint** (from P1.2) with specified iteration
+  order, a cap that errors, and a documented tie-break.
+
+---
+
+## Phase 4 — Projection: the other formatting contexts
+
+- [ ] **P4.1 — Flexbox**, including `min-*: auto` automatic minimum size.
+- [ ] **P4.2 — Grid placement**, sparse and dense.
+- [ ] **P4.3 — Grid track sizing** (from P1.5).
+- [ ] **P4.4 — Subgrid.**
+- [ ] **P4.5 — Tables**: fixed and auto layout, spanning cells.
+- [ ] **P4.6 — `border-collapse`** conflict resolution.
+- [ ] **P4.7 — Repeating table headers and footers** across pages.
+- [ ] **P4.8 — Multi-column**, with iterative balancing.
+- [ ] **P4.9 — Nested fragmentation contexts** — columns inside pages.
+- [ ] **P4.10 — Page floats** (css-page-floats-3). Interacts with P3.14
+  directly, which is why it is not later.
+- [ ] **P4.11 — Flex and grid fragmentation.** Under-specified; browsers
+  disagree. Every case a written decision against observed Chromium behaviour.
+  **Largest unknown in the project** (SPEC §13.3).
+
+---
+
+## Phase 5 — Emission
+
+- [ ] **P5.1 — Paint order.** Stacking contexts, `z-index`, CSS 2.1 Appendix E.
+- [ ] **P5.2 — Raster backend.** *Early on purpose*: WPT's comparison model is
+  rendered output, so without this the CSS suites cannot run at all, and the
+  Chromium parity harness has nothing to compare.
+- [ ] **P5.3 — PDF object model and writer.**
+- [ ] **P5.4 — `Compression` port** and PDF stream compression. Shared with
+  P2.21b, which needs inflate and Brotli for webfonts.
+- [ ] **P5.5 — Font embedding and subsetting**, `CIDFontType2`/`0`, `ToUnicode`.
+- [ ] **P5.6 — Images.** JPEG and JPEG 2000 pass through unre-encoded; everything
+  else decoded and re-encoded.
+- [ ] **P5.7 — Colour**: device and ICC spaces, transparency groups, blend modes.
+- [ ] **P5.8 — Backgrounds, borders, shadows, gradients**, `border-radius`
+  clipping, `object-fit`.
+- [ ] **P5.9 — Transforms**, 2D and flattened 3D.
+- [ ] **P5.10 — Filters, `clip-path`, masks.**
+- [ ] **P5.11 — Link annotations** from `<a href>`.
+- [ ] **P5.12 — Outlines** from `bookmark-*`.
+- [ ] **P5.13 — Tagged PDF** from the structure tree.
+- [ ] **P5.14 — Display list** as an explicit artefact between paint and the
+  writers (SPEC §2.3). Do this *before* the PDF writer hardens around it, not
+  after.
+- [ ] **P5.15 — SVG backend.** One SVG per page over the display list.
+- [ ] **P5.16 — Slides as pages.** `@page` at 16:9, verified end to end: no new
+  backend, just a corpus test proving the claim.
+
+---
+
+## Phase 6 — What print adds
+
+The part where borrowing from Chromium stops helping, because Chromium does not
+have it.
+
+- [ ] **P6.1 — Running elements**: `position: running()`, `content: element()`.
+- [ ] **P6.2 — `string-set` / `string()`.**
+- [ ] **P6.3 — Footnotes**: `float: footnote`, `@footnote`, `::footnote-call`,
+  `::footnote-marker`, `footnote-display`, `footnote-policy`. They change
+  available page height, so they feed back into P3.14.
+- [ ] **P6.4 — Cross-references**: `target-counter()`, `target-text()`. Drives
+  P3.18.
+- [ ] **P6.5 — Leaders**: `leader()`.
+- [ ] **P6.6 — Sheeting**: imposition, duplex, N-up, crop and registration marks,
+  bleed and trim, and the PDF boxes that express them.
+- [ ] **P6.7 — Conformance profiles**: PDF/A-1,2,3 and PDF/UA.
+- [ ] **P6.8 — `-nome-` extensions** behind the `extensions` flag (SPEC §12.2):
+  `@-nome-pdf` viewer preferences, tagged-PDF role mapping, binding-relative
+  insets, column-scoped footnotes, `caption-page`, `hyphenate-patterns`.
+
+---
+
+## Phase 7 — The remaining host layers
+
+- [ ] **P7.1 — Java host layer** and bindings.
+- [ ] **P7.2 — C# host layer** and bindings.
+- [ ] **P7.3 — Identity gate across all four.**
+- [ ] **P7.4 — WASM build** and the JS/TS SDK, including the continuation path
+  (SPEC §2.0.3), which is the only binding that exercises it.
+- [ ] **P7.5 — C and C++ SDKs** over the Rust build.
+- [ ] **P7.6 — Babashka pod** over the Rust build.
+
+---
+
+## Phase 8 — Conformance, performance, parallelism
+
+- [ ] **P8.1 — The acceptance harness.** See `TESTING.md`.
+- [ ] **P8.2 — WPT subset**, vendored with a manifest saying which suites and why.
+- [ ] **P8.3 — Chromium differential**, expectations generated offline and
+  committed.
+- [ ] **P8.4 — Determinism gates**: serial vs parallel, run vs run.
+- [ ] **P8.5 — Property testing** — generate documents, assert the four agree.
+- [ ] **P8.6 — Benchmarks**, stated against Rust, on named committed documents.
+- [ ] **P8.7 — `Task` port and parallel runners.** Serial runner first as the
+  correctness reference; a parallel runner per target only where a benchmark
+  shows a win, with the number recorded here.
+
+---
+
+## Decisions log
+
+Append-only. Each entry says what was decided and why, so a later reader does
+not reopen it by accident.
+
+| # | Decision | Why |
+| --- | --- | --- |
+| D1 | Targets are Rust, Go, Java, C#; JS/C/C++/babashka are bindings over the Rust build | A binding costs nothing per feature; a target costs a vocabulary arm |
+| D2 | Rust is the reference target | It is what the bindings are built from, and the benchmark baseline |
+| D3 | Hybrid shared/host line; kin code never names a library type | Identical layout across languages, without porting codecs |
+| D4 | Fixed-point `LayoutUnit`, 1/64 px | Four languages do not agree on floating point |
+| D5 | `Task` is structured fork/join, not a DAG scheduler | Layout's parallelism is tree-shaped |
+| D6 | Expansion records two comment annotations, registry and per-element | A global registry fact and a per-element fact are different in kind |
+| D7 | Expanders answer an option; declining ≠ rendering nothing | Shadow roots are optional for custom elements |
+| D8 | Asynchrony by continuation, not suspend-and-replay | Nothing is re-run, and expanders need not be replayable |
+| D9 | Async stops at the end of stage 1 | CPS works where the host holds the stack; layout does not |
+| D10 | `Document` carries parsed resources, not blobs | Parse once per document, not once per projection |
+| D11 | Extensions are prefixed *and* flagged | The prefix stops name squatting; the flag allows a purity check |
+| D12 | PDF-embedded JavaScript is refused | It contradicts §4's no-code-execution claim |
+| D13 | **No PostScript backend** | Transparency flattening is a real algorithm, not a fallback; PS loses tags, outlines and links entirely; and `pdftops` already exists for the few consumers that want it |
+| D14 | The display list is the backend contract | A second page backend becomes a writer rather than a project, and a flattening pass becomes a display-list transform |
+| D15 | **Go follows Rust for errors**: `^:throws` → `(T, error)`, with `?`'s expansion generated | Go has no exceptions either, so Rust's model already fits; only the postfix operator is missing. `panic`/`recover` was rejected as un-idiomatic and slower, and a uniform `(T, error)` on every function as worse than hand-written |
+| D16 | Tags carry `:zero` for `:go` as ordinary practice; kin.lang's Go arm fails by name when one is absent | `return zero, err` must name a value, and it cannot be derived — named types zero differently from their spelling. A tag without one is *incomplete*, not merely unannotated: it cannot be a fallible return. Named results plus a naked `return` were rejected — see SPEC §3.2 |
+| D25 | kin's generated code puts no blank line between top-level functions, and Go follows | Checked rather than assumed: flint's generated Rust does the same, and both `gofmt` and `rustfmt` accept it. Making Go the one target that differs would be a worse inconsistency than the missing line |
+| D24 | A hoist that would change WHAT RUNS is refused by name, not emitted | Verified wrong first in both cases. A named error beats output that compiles and means something else — and refusing now does not foreclose the rewrite later |
+| D23 | **The two maps stay separate; P0.3b is cancelled** | Its premise was false — `load-vocabulary` splices a vector, so a consumer lists `kin.lang` once and needs no extra config. And the split buys a named error (`declared for csharp java rust and not for :go`) that a folded `case` would replace with `No matching clause` mid-render |
+| D22 | Where a form differs from the other three by one line, Go gets an arm in the existing `case` and the Go map holds the base function | A second copy of forty lines is two things to keep in step. The split exists to report missing COVERAGE, not to force code apart — which is why 13 of 39 Go entries are the base map's own functions |
+| D21 | Go constants are `MixedCaps`, and `^:pub` picks the first letter | Effective Go and `golint` both reject `SCREAMING_SNAKE`, so emitting it verbatim would be a name no Go programmer writes — the not-worse rule. Go has no visibility keyword, so the name carries it |
+| D20 | Compound assignment fixed in the shared `base-compound`, not behind a Go branch | Adding a `:go` key cannot change what the other three emit, so the shared table is the honest place; a Go-only branch would imply a disagreement that does not exist |
+| D19 | Go's `let` is always `n := e`, never `var n T = e` | Go has no implicit conversion, so a tag disagreeing with the initialiser fails to compile under either spelling — the annotation protects against nothing and only adds noise. Found by the generated file changing, not by any compiler |
+| D18 | The Go map lives *inside* `lang.cljc`, as a second map in a vector, not in its own namespace | `declared-call` and four other helpers a Go `defn` needs are private to that file; a separate namespace means duplicating them or widening kin's API for an internal need |
+| D17 | **The Go shape vocabulary lives in kin, not nome** | Every kin consumer gets it, and it earns flint's gate and kin's suite as test consumers instead of nome's alone. Only project-specific vocabulary stays here |
+
+---
+
+## The flint gate is not always available
+
+flint is worked on concurrently, so `./bin/check-kin` is red for flint's own
+reasons at times and cannot adjudicate a kin change then. Observed 2026-09-16:
+`sched does not agree across targets` and `rust produced no output`, both
+present with kin's changes stashed, while `sched.kin` and `mapconj.kin` were
+being edited in that tree.
+
+**Compare failure SETS, not exit codes**, when that happens: capture
+`grep FAIL` before and after, and require them identical. Six failures cleared
+between two runs on one occasion — by work in flint, not by anything in kin —
+which an exit code would have reported as an improvement.
+
+---
+
+## Found in kin, not ours to fix here
+
+Recorded so they are not rediscovered. Neither blocks nome; both would be kin
+issues if nome ever needs them.
+
+* **A `defstruct` tag cannot be used as an annotation.** `kin/tag` resolves a
+  `^tag` through the file's REQUIRE SCOPE only, so the tag `defstruct` registers
+  with `define-tag!` while generating is unreachable as `^span` on a parameter:
+  `(defn ^I32 span-width [^span p] ...)` emits `func SpanWidth(p ) int` and
+  `spanWidth( p)` — an empty type, silently. Affects all four targets and
+  predates the Go work. Found kin `d303099`.
+* **`defstruct` has no constructor form**, so a struct can be declared but not
+  built by `kin.lang` alone.
+* **`:default-tag nil` emits an untyped local.** An unannotated `let` whose
+  initialiser has no tag emits `  t = x % y;` — no type, no error. Found by the
+  kin agent during P0.1 and left alone because the fix is in `lang.cljc`.
+
+---
+
+## Parking lot
+
+Ideas raised and deliberately not scheduled. Kept so they are not re-derived.
+
+* **Knuth–Plass line breaking** as an opt-in mode. Visibly better paragraphs than
+  greedy first-fit, but it *disagrees with Chromium*, so it cannot be the default
+  under a parity goal.
+* **Expander answers a built subtree** rather than markup, to skip a parse
+  (SPEC §13.2).
+* **A generic/template specialisation system for kin** — flint gathered the
+  guiding cases in `doc/kin-specialisation-cases.md`. nome will have the same
+  shape of duplication eventually.
+* **`Projection` as the caching unit** (SPEC §13.6).
+* **Masonry** (css-grid-3). Out of scope, said explicitly.
+* **PDF form fields** from form controls.
+* **XPS backend.** Page-shaped and absolutely positioned, so a writer over the
+  display list. Unscheduled because no consumer has asked.
+* **PPTX, and editable formats generally** (DOCX, ODF). *Not* nearly free, and
+  the reason is specific: the geometry maps well — a `<p:spTree>` of absolutely
+  positioned shapes in EMUs is close to our fragment tree — but **the consuming
+  application re-lays-out the text** with its own line breaker and its own fonts,
+  so every line break nome computed is discarded on open. Three ways out, none
+  free: one text box per line (exact, uneditable in practice), paragraphs that
+  reflow (editable, wrong), or glyphs as outlines (exact, and no text, search or
+  accessibility). A second problem sits behind that one: a deck of loose
+  positioned shapes is valid OOXML but is not a *real* deck — masters, layouts
+  and placeholders need a mapping from HTML **semantics**, which is a different
+  project from consuming a box tree. Revisit only with a named consumer and an
+  explicit answer to the text question.
+* **Speaker notes, transitions, slide animations.** No HTML/CSS source exists for
+  them in this model; they would arrive through custom elements or data
+  attributes, which is an extension rather than a backend.

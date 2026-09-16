@@ -1,0 +1,10 @@
+# Build output. The GENERATED code in gen/ is committed on purpose -- see
+# SPEC 3.1: a runtime build must not need babashka, so the generator is run
+# by hand and its output is reviewed like any other code. What is ignored
+# here is what a compiler produces, not what kin does.
+target/
+*.class
+bin/
+obj/
+/test/corpus/**/actual/
+.DS_Store

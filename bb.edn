@@ -1,0 +1,19 @@
+;; nome is a LIBRARY in four languages, generated from one source tree.
+;;
+;; kin is on the PATH rather than in `:deps`, deliberately. The `:deps` form
+;; below is what a Clojure consumer wants and is what `deps.edn` carries --
+;; but resolving it needs a JVM, and nothing else in this project's generation
+;; path does. A generator that cannot run without first installing a Java is a
+;; generator that breaks the build, which is the same argument that has the
+;; generated code committed in the first place.
+;;
+;;     {:paths ["kin/src"]
+;;      :deps {io.github.3sln/kin {:local/root "../kin"}}}
+{:paths ["kin/src" "../kin/src"]
+ :tasks
+ {gen   {:doc "Print what a source generates.   bb gen kin/hello.kin"
+         :task (apply shell "kin/scripts/gen" *command-line-args*)}
+  emit  {:doc "Write a source's modules.        bb emit kin/hello.kin"
+         :task (apply shell "kin/scripts/emit" *command-line-args*)}
+  check {:doc "Generate, compile and run every target; require one answer."
+         :task (shell "kin/scripts/check")}}}

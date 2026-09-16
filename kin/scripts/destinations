@@ -1,0 +1,5 @@
+#!/usr/bin/env bb
+;; Every [target path] this project would write. The drift gate's input.
+(require '[kin.project :as kp] '[nome.project :as p])
+(doseq [[t path] (sort (kp/destinations @p/project))]
+  (println (format "  %-7s %s" (name t) path)))
