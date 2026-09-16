@@ -314,7 +314,10 @@ else is written against.
   Original note: `target-counter()` forces layout to
   iterate (SPEC §2.2). Prototype with a page counter: cheap, and it settles the
   `project()` signature before ten subsystems are written against it.
-- [~] **P1.3 — Shaping in kin.** Scoped into five, because it is the largest
+- [~] **P1.3 — Shaping in kin.** Four of five done; only the benchmark half of
+  P1.3e is open. **The portability question is ANSWERED YES**: `cmap` format 4,
+  GSUB LigatureSubst and GPOS PairPos all parse in kin, in four languages, and
+  agree with HarfBuzz. Scoped into five, because it is the largest
   spike and "does shaping port" is not one question:
   - [x] **P1.3a** — the `Blob` port and big-endian readers. nome `3c79e57`.
     All four answer 99577; removing Java's `& 0xFF` gives 99065, short by
@@ -343,8 +346,18 @@ else is written against.
     `kern` lookups disagree about exactly that (`0x0005` and `0x0004`), so a
     hardcoded offset reads the right number from one and a placement from the
     other.
-  - [ ] **P1.3e** — measured against `hb-shape` for correctness and benchmarked
-    against the not-worse rule.
+  - [~] **P1.3e** — **correctness done** (`kin/scripts/shaping`, nome `c57cc7f`):
+    95 codepoints through `cmap` and 26 kerning pairs through `GPOS`, every
+    answer matching HarfBuzz. Pairs chosen from the font's own PairPos spanning
+    eight distinct kern values — the first list was 24 plausible pairs of which
+    23 kerned by the same number.
+    - [ ] **The benchmark half is NOT done**, and needs a decision first. kin's
+      rule is "generated code may not be worse than **the hand-written code it
+      replaces**" — and there is no hand-written shaper here to replace. So
+      either a hand-written Rust comparator is written for one function purely
+      to have a baseline, or the rule is restated for greenfield code (against
+      HarfBuzz as an order-of-magnitude sanity check, which measures a
+      different thing). Not guessed.
   - [x] **A font is chosen and committed**: `test/fonts/LiberationSansBold.ttf`,
     SIL OFL. Real GPOS kerning (`AV` 1479 unkerned, 1327 kerned) for P1.3d, and
     **no `fi` ligature** — so P1.3c needs another font or another feature.
