@@ -459,8 +459,17 @@ live with it.
   >> 16` shifts a small index out, so `entropy(0)` and `entropy(1)` were equal
   and all four agreed on a checksum of 0. Four languages agreeing on a wrong
   answer is what the checksum is for.
-- [ ] **P2.5 — Limits** (SPEC §5.5). Every bound configurable, every breach a
-  named error.
+- [~] **P2.5 — Limits** (SPEC §5.5). Every bound configurable, every breach a
+  named error. Port landed in four languages with four kinds (rounds, depth,
+  nodes, bytes), each overridable by `NOME_LIMIT_*`, and **`limit-breach` does
+  not return** — so kin writes the test in one line and nothing downstream can
+  forget it. The fixpoint cap now uses it, replacing P1.2's negated-round-count
+  sentinel, which required every caller to know that -8 meant `never
+  converged`. Demonstrated by setting `NOME_LIMIT_ROUNDS=1`: all four breach
+  with the same sentence.
+  - [ ] **Still to do**: wire the remaining bounds to real counters — expansion
+    depth and count, document node count, page count, resource bytes, and the
+    wall-clock budget per stage. Nothing counts anything yet.
 
 ### Parsing
 
