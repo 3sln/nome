@@ -25,6 +25,15 @@ public static class Tokens {
     internal static int TkCharref() {
         return 6;
     }
+    internal static int TkComment() {
+        return 7;
+    }
+    internal static int TkDoctype() {
+        return 8;
+    }
+    internal static int TkCdata() {
+        return 9;
+    }
     internal static int ChAmp() {
         return 38;
     }
@@ -33,6 +42,18 @@ public static class Tokens {
     }
     internal static int ChSemi() {
         return 59;
+    }
+    internal static int ChBang() {
+        return 33;
+    }
+    internal static int ChDash() {
+        return 45;
+    }
+    internal static int ChLbrack() {
+        return 91;
+    }
+    internal static int ChRbrack() {
+        return 93;
     }
     internal static int ChLt() {
         return 60;
@@ -388,6 +409,118 @@ public static class Tokens {
         }
         return value;
     }
+    public static int Upper(int c) {
+        if (c >= 97) {
+            if (c <= 122) {
+                return c - 32;
+            }
+        }
+        return c;
+    }
+    public static int ScanTo(byte[] b, int from, int n, int c) {
+        // The index of the next `c` at or after `from`, or `n`.
+        int j = from;
+        while (j < n) {
+            if (nome.Port.BlobU8(b, j) == c) {
+                return j;
+            }
+            j += 1;
+        }
+        return n;
+    }
+    public static int ScanClose(byte[] b, int from, int n, int a, int c) {
+        // The index of `a a c` -- `-->` or `]]>` -- at or after `from`.
+        int j = from;
+        while (j < n) {
+            if ((j + 2) < n) {
+                if (nome.Port.BlobU8(b, j) == a) {
+                    if (nome.Port.BlobU8(b, j + 1) == a) {
+                        if (nome.Port.BlobU8(b, j + 2) == c) {
+                            return j;
+                        }
+                    }
+                }
+            }
+            j += 1;
+        }
+        return n;
+    }
+    public static readonly int[] KeywordTable = new int[] {
+        68, 79, 67, 84, 89, 80, 69, 7,
+        91, 67, 68, 65, 84, 65, 91, 7
+    };
+    internal static int KwDoctype() {
+        return 0;
+    }
+    internal static int KwCdata() {
+        return 1;
+    }
+    public static int WordAt(byte[] b, int from, int n, int r) {
+        // Does keyword row `r` sit at `from`, ignoring case?
+        // Its own table and not the entity one: `DOCTYPE` and an entity
+        // name are different data that happen to be shaped alike, and one
+        // table serving both is a coupling that breaks the day either grows.
+        int span = KeywordTable[r * 8 + 7];
+        int k = 0;
+        if ((from + span) > n) {
+            return 0;
+        }
+        while (k < span) {
+            if (Upper(nome.Port.BlobU8(b, from + k)) != Upper(KeywordTable[r * 8 + k])) {
+                return 0;
+            }
+            k += 1;
+        }
+        return 1;
+    }
+    public static int MarkupDecl(System.Text.StringBuilder s, byte[] b, int from, int n) {
+        // `<!` already seen. A comment, a doctype, CDATA, or a bogus
+        // comment -- which is what the spec calls everything else, and it
+        // is a real token rather than an error: `<!foo>` appears in the
+        // wild and a parser that refused it would refuse the web.
+        // 
+        // THE FOUR END POSITIONS HAVE FOUR NAMES, which C# alone requires:
+        // CS0136 refuses a local that shadows one in an enclosing scope,
+        // and Rust, Go and Java all allow it. Four `e`s in sibling branches
+        // compiled in three languages and not the fourth.
+        if ((from + 1) < n) {
+            if (nome.Port.BlobU8(b, from) == ChDash()) {
+                if (nome.Port.BlobU8(b, from + 1) == ChDash()) {
+                    int start = from + 2;
+                    int ce = ScanClose(b, start, n, ChDash(), ChGt());
+                    Emit3(s, TkComment(), start, ce - start);
+                    if (ce >= n) {
+                        return n;
+                    }
+                    return ce + 3;
+                }
+            }
+        }
+        if (WordAt(b, from, n, KwDoctype()) == 1) {
+            int start = from + 7;
+            int de = ScanTo(b, start, n, ChGt());
+            Emit3(s, TkDoctype(), start, de - start);
+            if (de >= n) {
+                return n;
+            }
+            return de + 1;
+        }
+        if (WordAt(b, from, n, KwCdata()) == 1) {
+            int start = from + 7;
+            int xe = ScanClose(b, start, n, ChRbrack(), ChGt());
+            Emit3(s, TkCdata(), start, xe - start);
+            if (xe >= n) {
+                return n;
+            }
+            return xe + 3;
+        }
+        int be = ScanTo(b, from, n, ChGt());
+        Emit3(s, TkComment(), from, be - from);
+        if (be >= n) {
+            return n;
+        }
+        return be + 1;
+    }
     public static void Tokenize(System.Text.StringBuilder s, byte[] b) {
         // The data state and the tag states, over a whole input.
         int n = nome.Port.BlobLen(b);
@@ -428,7 +561,10 @@ public static class Tokens {
                     textFrom = n;
                 } else {
                     int c = nome.Port.BlobU8(b, after);
-                    if (c == ChSlash()) {
+                    if (c == ChBang()) {
+                        i = MarkupDecl(s, b, after + 1, n);
+                        textFrom = i;
+                    } else if (c == ChSlash()) {
                         int ns = after + 1;
                         int e = NameEnd(b, ns, n);
                         Emit3(s, TkEndTag(), ns, e - ns);

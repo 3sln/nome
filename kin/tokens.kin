@@ -39,10 +39,17 @@
 ;; is what a consumer has to expect anyway -- the alternative is decoding into
 ;; a buffer, and there is nothing to allocate one with.
 (defn ^I32 tk-charref [] (return 6))
+(defn ^I32 tk-comment [] (return 7))
+(defn ^I32 tk-doctype [] (return 8))
+(defn ^I32 tk-cdata [] (return 9))
 
 (defn ^I32 ch-amp [] (return 38))       ; &
 (defn ^I32 ch-hash [] (return 35))      ; #
 (defn ^I32 ch-semi [] (return 59))      ; ;
+(defn ^I32 ch-bang [] (return 33))      ; !
+(defn ^I32 ch-dash [] (return 45))      ; -
+(defn ^I32 ch-lbrack [] (return 91))    ; [
+(defn ^I32 ch-rbrack [] (return 93))    ; ]
 
 (defn ^I32 ch-lt [] (return 60))        ; <
 (defn ^I32 ch-gt [] (return 62))        ; >
@@ -298,6 +305,97 @@
                   (set i (+ i 1))))))))
     (return value)))
 
+(defn ^:pub ^I32 upper [^I32 c]
+  (if (>= c 97) (if (<= c 122) (return (- c 32))))
+  (return c))
+
+(defn ^:pub ^I32 scan-to [^Blob b ^I32 from ^I32 n ^I32 c]
+  (comment "The index of the next `c` at or after `from`, or `n`.")
+  (let [^:mut ^I32 j from]
+    (while (< j n)
+      (do (if (== (blob-u8 b j) c)
+            (return j))
+          (set j (+ j 1))))
+    (return n)))
+
+(defn ^:pub ^I32 scan-close [^Blob b ^I32 from ^I32 n ^I32 a ^I32 c]
+  (comment "The index of `a a c` -- `-->` or `]]>` -- at or after `from`.")
+  (let [^:mut ^I32 j from]
+    (while (< j n)
+      (do (if (< (+ j 2) n)
+            (if (== (blob-u8 b j) a)
+              (if (== (blob-u8 b (+ j 1)) a)
+                (if (== (blob-u8 b (+ j 2)) c)
+                  (return j)))))
+          (set j (+ j 1))))
+    (return n)))
+
+(defdata ^:pub keyword-table
+  :emitter kin.lang/flat-array
+  :stride 8
+  :data [68 79 67 84 89 80 69 7     ; DOCTYPE
+         91 67 68 65 84 65 91 7]    ; [CDATA[
+  :accessors {^I32 keyword-count [^I32 ignored]
+              ^I32 keyword-at [^I32 ignored ^I32 i ^I32 f]})
+
+(defn ^I32 kw-doctype [] (return 0))
+(defn ^I32 kw-cdata [] (return 1))
+
+(defn ^:pub ^I32 word-at [^Blob b ^I32 from ^I32 n ^I32 r]
+  (comment "Does keyword row `r` sit at `from`, ignoring case?")
+  (comment "Its own table and not the entity one: `DOCTYPE` and an entity")
+  (comment "name are different data that happen to be shaped alike, and one")
+  (comment "table serving both is a coupling that breaks the day either grows.")
+  (let [^I32 span (keyword-at 0 r 7)
+        ^:mut ^I32 k 0]
+    (if (> (+ from span) n)
+      (return 0))
+    (while (< k span)
+      (do (if (!= (upper (blob-u8 b (+ from k))) (upper (keyword-at 0 r k)))
+            (return 0))
+          (set k (+ k 1))))
+    (return 1)))
+
+(defn ^:pub ^I32 markup-decl [^:mut ^Sink s ^Blob b ^I32 from ^I32 n]
+  (comment "`<!` already seen. A comment, a doctype, CDATA, or a bogus")
+  (comment "comment -- which is what the spec calls everything else, and it")
+  (comment "is a real token rather than an error: `<!foo>` appears in the")
+  (comment "wild and a parser that refused it would refuse the web.")
+  (comment "")
+  (comment "THE FOUR END POSITIONS HAVE FOUR NAMES, which C# alone requires:")
+  (comment "CS0136 refuses a local that shadows one in an enclosing scope,")
+  (comment "and Rust, Go and Java all allow it. Four `e`s in sibling branches")
+  (comment "compiled in three languages and not the fourth.")
+  (if (< (+ from 1) n)
+    (if (== (blob-u8 b from) (ch-dash))
+      (if (== (blob-u8 b (+ from 1)) (ch-dash))
+        (let [^I32 start (+ from 2)
+              ^I32 ce (scan-close b start n (ch-dash) (ch-gt))]
+          (emit3 s (tk-comment) start (- ce start))
+          (if (>= ce n)
+            (return n))
+          (return (+ ce 3))))))
+  (if (== (word-at b from n (kw-doctype)) 1)
+    (let [^I32 start (+ from 7)
+          ^I32 de (scan-to b start n (ch-gt))]
+      (emit3 s (tk-doctype) start (- de start))
+      (if (>= de n)
+        (return n))
+      (return (+ de 1))))
+  (if (== (word-at b from n (kw-cdata)) 1)
+    (let [^I32 start (+ from 7)
+          ^I32 xe (scan-close b start n (ch-rbrack) (ch-gt))]
+      (emit3 s (tk-cdata) start (- xe start))
+      (if (>= xe n)
+        (return n))
+      (return (+ xe 3))))
+  ;; A BOGUS COMMENT: everything to the next `>`, as a comment.
+  (let [^I32 be (scan-to b from n (ch-gt))]
+    (emit3 s (tk-comment) from (- be from))
+    (if (>= be n)
+      (return n))
+    (return (+ be 1))))
+
 (defn ^:pub tokenize [^:mut ^Sink s ^Blob b]
   (comment "The data state and the tag states, over a whole input.")
   (let [^I32 n (blob-len b)
@@ -336,6 +434,10 @@
                 (do (set i n)
                     (set text-from n))
                 (let [^I32 c (blob-u8 b after)]
+                  (if (== c (ch-bang))
+                    ;; A MARKUP DECLARATION. Text before it still closes.
+                    (do (set i (markup-decl s b (+ after 1) n))
+                        (set text-from i))
                   (if (== c (ch-slash))
                     ;; AN END TAG. `</` then a name, and everything up to the
                     ;; `>` is skipped -- an end tag takes no attributes, and
@@ -354,6 +456,6 @@
                       ;; A `<` THAT BEGINS NO TAG IS TEXT, which is why this
                       ;; does not rewind: the character stays in the run that
                       ;; started at `text-from`.
-                      (set i (+ i 1)))))))))))
+                      (set i (+ i 1))))))))))))
     (if (> n text-from)
       (emit3 s (tk-text) text-from (- n text-from)))))

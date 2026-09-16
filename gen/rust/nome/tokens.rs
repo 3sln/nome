@@ -22,6 +22,15 @@ pub(crate) fn tk_self_closing() -> i32 {
 pub(crate) fn tk_charref() -> i32 {
     return 6;
 }
+pub(crate) fn tk_comment() -> i32 {
+    return 7;
+}
+pub(crate) fn tk_doctype() -> i32 {
+    return 8;
+}
+pub(crate) fn tk_cdata() -> i32 {
+    return 9;
+}
 pub(crate) fn ch_amp() -> i32 {
     return 38;
 }
@@ -30,6 +39,18 @@ pub(crate) fn ch_hash() -> i32 {
 }
 pub(crate) fn ch_semi() -> i32 {
     return 59;
+}
+pub(crate) fn ch_bang() -> i32 {
+    return 33;
+}
+pub(crate) fn ch_dash() -> i32 {
+    return 45;
+}
+pub(crate) fn ch_lbrack() -> i32 {
+    return 91;
+}
+pub(crate) fn ch_rbrack() -> i32 {
+    return 93;
 }
 pub(crate) fn ch_lt() -> i32 {
     return 60;
@@ -385,6 +406,118 @@ pub fn numeric_value(b: &[u8], from: i32, n: i32) -> i32 {
     }
     return value;
 }
+pub fn upper(c: i32) -> i32 {
+    if c >= 97 {
+        if c <= 122 {
+            return c - 32;
+        }
+    }
+    return c;
+}
+pub fn scan_to(b: &[u8], from: i32, n: i32, c: i32) -> i32 {
+    // The index of the next `c` at or after `from`, or `n`.
+    let mut j: i32 = from;
+    while j < n {
+        if crate::port::blob_u8(b, j) == c {
+            return j;
+        }
+        j += 1;
+    }
+    return n;
+}
+pub fn scan_close(b: &[u8], from: i32, n: i32, a: i32, c: i32) -> i32 {
+    // The index of `a a c` -- `-->` or `]]>` -- at or after `from`.
+    let mut j: i32 = from;
+    while j < n {
+        if (j + 2) < n {
+            if crate::port::blob_u8(b, j) == a {
+                if crate::port::blob_u8(b, j + 1) == a {
+                    if crate::port::blob_u8(b, j + 2) == c {
+                        return j;
+                    }
+                }
+            }
+        }
+        j += 1;
+    }
+    return n;
+}
+pub static KEYWORD_TABLE: [i32; 16] = [
+    68, 79, 67, 84, 89, 80, 69, 7,
+    91, 67, 68, 65, 84, 65, 91, 7
+];
+pub(crate) fn kw_doctype() -> i32 {
+    return 0;
+}
+pub(crate) fn kw_cdata() -> i32 {
+    return 1;
+}
+pub fn word_at(b: &[u8], from: i32, n: i32, r: i32) -> i32 {
+    // Does keyword row `r` sit at `from`, ignoring case?
+    // Its own table and not the entity one: `DOCTYPE` and an entity
+    // name are different data that happen to be shaped alike, and one
+    // table serving both is a coupling that breaks the day either grows.
+    let span: i32 = KEYWORD_TABLE[(r * 8 + 7) as usize];
+    let mut k: i32 = 0;
+    if (from + span) > n {
+        return 0;
+    }
+    while k < span {
+        if upper(crate::port::blob_u8(b, from + k)) != upper(KEYWORD_TABLE[(r * 8 + k) as usize]) {
+            return 0;
+        }
+        k += 1;
+    }
+    return 1;
+}
+pub fn markup_decl(mut s: &mut String, b: &[u8], from: i32, n: i32) -> i32 {
+    // `<!` already seen. A comment, a doctype, CDATA, or a bogus
+    // comment -- which is what the spec calls everything else, and it
+    // is a real token rather than an error: `<!foo>` appears in the
+    // wild and a parser that refused it would refuse the web.
+    // 
+    // THE FOUR END POSITIONS HAVE FOUR NAMES, which C# alone requires:
+    // CS0136 refuses a local that shadows one in an enclosing scope,
+    // and Rust, Go and Java all allow it. Four `e`s in sibling branches
+    // compiled in three languages and not the fourth.
+    if (from + 1) < n {
+        if crate::port::blob_u8(b, from) == ch_dash() {
+            if crate::port::blob_u8(b, from + 1) == ch_dash() {
+                let start: i32 = from + 2;
+                let ce: i32 = scan_close(b, start, n, ch_dash(), ch_gt());
+                emit3(s, tk_comment(), start, ce - start);
+                if ce >= n {
+                    return n;
+                }
+                return ce + 3;
+            }
+        }
+    }
+    if word_at(b, from, n, kw_doctype()) == 1 {
+        let start: i32 = from + 7;
+        let de: i32 = scan_to(b, start, n, ch_gt());
+        emit3(s, tk_doctype(), start, de - start);
+        if de >= n {
+            return n;
+        }
+        return de + 1;
+    }
+    if word_at(b, from, n, kw_cdata()) == 1 {
+        let start: i32 = from + 7;
+        let xe: i32 = scan_close(b, start, n, ch_rbrack(), ch_gt());
+        emit3(s, tk_cdata(), start, xe - start);
+        if xe >= n {
+            return n;
+        }
+        return xe + 3;
+    }
+    let be: i32 = scan_to(b, from, n, ch_gt());
+    emit3(s, tk_comment(), from, be - from);
+    if be >= n {
+        return n;
+    }
+    return be + 1;
+}
 pub fn tokenize(mut s: &mut String, b: &[u8]) {
     // The data state and the tag states, over a whole input.
     let n: i32 = crate::port::blob_len(b);
@@ -425,7 +558,10 @@ pub fn tokenize(mut s: &mut String, b: &[u8]) {
                 text_from = n;
             } else {
                 let c: i32 = crate::port::blob_u8(b, after);
-                if c == ch_slash() {
+                if c == ch_bang() {
+                    i = markup_decl(s, b, after + 1, n);
+                    text_from = i;
+                } else if c == ch_slash() {
                     let ns: i32 = after + 1;
                     let e: i32 = name_end(b, ns, n);
                     emit3(s, tk_end_tag(), ns, e - ns);
