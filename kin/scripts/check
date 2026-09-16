@@ -15,7 +15,7 @@
 set -e
 cd "$(dirname "$0")/../.."
 
-expected="6 21 6 88"
+expected="6 21 6 88 2"
 work=$(mktemp -d "${TMPDIR:-/tmp}/nome-check.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
@@ -36,14 +36,15 @@ refused() {                     # refused <target> <compiler output>
 mkdir -p "$work/rust"
 cp gen/rust/nome/hello.rs "$work/rust/hello.rs"
 cp host/rust/src/port.rs "$work/rust/port.rs"
-cp gen/rust/nome/fragment.rs "$work/rust/fragment.rs"
+cp gen/rust/nome/fragment.rs gen/rust/nome/fixpoint.rs "$work/rust/"
 cat > "$work/rust/main.rs" <<'MAIN'
+mod fixpoint;
 mod fragment;
 mod hello;
 mod port;
 fn main() {
-    println!("{} {} {} {}", hello::gcd(12, 18), hello::gcd(42, 63),
-             hello::label_bytes(), fragment::paginate(100));
+    println!("{} {} {} {} {}", hello::gcd(12, 18), hello::gcd(42, 63),
+             hello::label_bytes(), fragment::paginate(100), fixpoint::settle(100));
 }
 MAIN
 # COMPILE AND RUN ARE CAPTURED SEPARATELY. Folding rustc's stderr into the
@@ -63,6 +64,8 @@ mkdir -p "$work/go/port"
 cp host/go/port/port.go "$work/go/port/port.go"
 mkdir -p "$work/go/fragment"
 cp gen/go/nome/fragment/fragment.go "$work/go/fragment/fragment.go"
+mkdir -p "$work/go/fixpoint"
+cp gen/go/nome/fixpoint/fixpoint.go "$work/go/fixpoint/fixpoint.go"
 cat > "$work/go/go.mod" <<'MOD'
 module nome
 
@@ -73,13 +76,14 @@ package main
 
 import (
 	"fmt"
+	"nome/fixpoint"
 	"nome/fragment"
 	"nome/hello"
 )
 
 func main() {
 	fmt.Println(hello.Gcd(12, 18), hello.Gcd(42, 63), hello.LabelBytes(),
-		fragment.Paginate(100))
+		fragment.Paginate(100), fixpoint.Settle(100))
 }
 MAIN
 # gofmt is the tightest check available on the Go side and it is free: it
@@ -97,17 +101,18 @@ JDK="${NOME_JDK:-/opt/homebrew/opt/openjdk}"
 [ -x "$JDK/bin/javac" ] || JDK=$(/usr/libexec/java_home 2>/dev/null || true)
 if [ -x "$JDK/bin/javac" ]; then
   mkdir -p "$work/java/nome"
-  cp gen/java/nome/Hello.java gen/java/nome/Fragment.java host/java/nome/Port.java "$work/java/nome/"
+  cp gen/java/nome/Hello.java gen/java/nome/Fragment.java gen/java/nome/Fixpoint.java host/java/nome/Port.java "$work/java/nome/"
   cat > "$work/java/Main.java" <<'MAIN'
 public class Main {
     public static void main(String[] a) {
         System.out.println(nome.Hello.gcd(12, 18) + " " + nome.Hello.gcd(42, 63)
                            + " " + nome.Hello.labelBytes()
-                           + " " + nome.Fragment.paginate(100));
+                           + " " + nome.Fragment.paginate(100)
+                           + " " + nome.Fixpoint.settle(100));
     }
 }
 MAIN
-  if out=$(cd "$work/java" && "$JDK/bin/javac" -d . nome/Hello.java nome/Fragment.java nome/Port.java Main.java 2>&1 \
+  if out=$(cd "$work/java" && "$JDK/bin/javac" -d . nome/Hello.java nome/Fragment.java nome/Fixpoint.java nome/Port.java Main.java 2>&1 \
              && "$JDK/bin/java" Main 2>&1); then
     report "java   " "$out"
   else
@@ -120,11 +125,12 @@ fi
 # --- C# ---------------------------------------------------------------------
 if command -v dotnet > /dev/null 2>&1; then
   mkdir -p "$work/cs"
-  cp gen/csharp/Nome/Hello.cs gen/csharp/Nome/Fragment.cs host/csharp/Nome/Port.cs "$work/cs/"
+  cp gen/csharp/Nome/Hello.cs gen/csharp/Nome/Fragment.cs gen/csharp/Nome/Fixpoint.cs host/csharp/Nome/Port.cs "$work/cs/"
   cat > "$work/cs/Program.cs" <<'MAIN'
 System.Console.WriteLine(nome.Hello.Gcd(12, 18) + " " + nome.Hello.Gcd(42, 63)
                          + " " + nome.Hello.LabelBytes()
-                         + " " + nome.Fragment.Paginate(100));
+                         + " " + nome.Fragment.Paginate(100)
+                         + " " + nome.Fixpoint.Settle(100));
 MAIN
   cat > "$work/cs/cs.csproj" <<'PROJ'
 <Project Sdk="Microsoft.NET.Sdk">

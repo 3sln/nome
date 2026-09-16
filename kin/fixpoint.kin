@@ -1,0 +1,122 @@
+;; SPIKE P1.2: projection is a loop, not a pass.
+;;
+;; `target-counter()` cannot be resolved before layout -- a page number is
+;; only known once pagination is -- but the rendered text of a reference
+;; changes the width of the line holding it, which can change line breaking,
+;; which can change pagination, which can change the page number. SPEC 2.2
+;; says projection therefore iterates to a fixpoint. This is the smallest
+;; thing that has that feedback, and it exists to settle the SIGNATURE before
+;; subsystems are written against it.
+;;
+;; The model: one box holds a cross-reference. Its height carries an EXTRA
+;; that stands for the reference's rendered size -- one row while the target
+;; sits on a single-digit page, two once it reaches page 10. That is the real
+;; mechanism in miniature: `see page 9` and `see page 10` are different
+;; widths, and the difference can move the thing being pointed at.
+;;
+;; TWO OF THE THREE THINGS SPEC 2.2 REQUIRES are here: the iteration order is
+;; specified (one forward pass per round, rounds in order), and the cap is a
+;; NAMED ANSWER rather than a silent stop -- a negated round count says `this
+;; never converged`, which a caller can tell from `it converged in 8`.
+;;
+;; THE THIRD, an oscillation tie-break, HAS NOTHING TO TEST HERE, and that is
+;; a finding rather than an omission. This model cannot oscillate: the extra
+;; is monotone in the page number and the page number is monotone in the
+;; extra, so the loop can only grow and must stop. Searched page heights 40
+;; to 199 and every one settles in one or two rounds. So the cap is a safety
+;; net for a shape this spike does not contain, and whether the real engine
+;; can oscillate -- footnotes and running headers are the suspects, since a
+;; growing header REMOVES a line rather than adding one -- is an open
+;; question, not a settled one. See ROADMAP.
+(ns nome.fixpoint
+  (:require [nome.lang :refer [I32]]
+            [kin.lang :refer [defn return let set while if comment do
+                              defdata + - * < <= >= == != quot]]))
+
+;; The same eight boxes as the fragmentation spike, and two indices: the box
+;; that HOLDS the reference, and the box it points AT.
+(defdata ^:pub pages
+  :emitter kin.lang/flat-array
+  :stride 2
+  :data [30 0
+         40 1
+         50 0
+         20 0
+         60 1
+         30 0
+         40 0
+         25 0]
+  :accessors {^I32 page-count [^I32 ignored]
+              ^I32 page-at [^I32 ignored ^I32 i ^I32 f]})
+
+(defn ^I32 ref-box [] (return 3))
+(defn ^I32 target-box [] (return 6))
+(defn ^I32 max-rounds [] (return 8))
+
+(defn ^:pub ^I32 height-of [^I32 i ^I32 extra]
+  (comment "A box's height, with the reference box carrying the extra.")
+  (if (== i (ref-box))
+    (return (+ (page-at 0 i 0) extra)))
+  (return (page-at 0 i 0)))
+
+(defn ^:pub ^I32 page-of [^I32 page-height ^I32 extra ^I32 which]
+  (comment "Which page `which` lands on, laying out with this extra.")
+  (let [^I32 n (page-count 0)
+        ^:mut ^I32 i 0
+        ^:mut ^I32 page 0
+        ^:mut ^I32 used 0
+        ^:mut ^I32 last-ok -1
+        ^:mut ^I32 answer -1]
+    (while (< i n)
+      (let [^I32 h (height-of i extra)
+            ^I32 keep (page-at 0 i 1)]
+        (if (<= (+ used h) page-height)
+          (do (set used (+ used h))
+              (if (== i which)
+                (set answer page))
+              (if (== keep 0)
+                (set last-ok i))
+              (set i (+ i 1)))
+          (do (if (>= last-ok 0)
+                (set i (+ last-ok 1))
+                (set i (+ i 1)))
+              (set page (+ page 1))
+              (set used 0)
+              (set last-ok -1)))))
+    (return answer)))
+
+(defn ^I32 grow-at [] (return 4))
+
+(defn ^:pub ^I32 extra-for [^I32 page]
+  (comment "The reference grows once its target's page number crosses a")
+  (comment "threshold. In a real document that threshold is 10, where `see")
+  (comment "page 9` becomes `see page 10` and the text gets wider; eight")
+  (comment "boxes never reach page 10, so the threshold here is 4 and the")
+  (comment "mechanism is identical -- a page number changing a rendered size.")
+  (if (>= (+ page 1) (grow-at))
+    (return 2))
+  (return 1))
+
+(defn ^:pub ^I32 settle [^I32 page-height]
+  (comment "Rounds until the page assignment stops changing.")
+  (comment "Answers the round count, or the negated cap if it never settles.")
+  (let [^:mut ^I32 extra 1
+        ^:mut ^I32 round 0
+        ^:mut ^I32 done 0
+        ^:mut ^I32 answer 0]
+    (while (== done 0)
+      (do (set round (+ round 1))
+          (let [^I32 p (page-of page-height extra (target-box))
+                ^I32 next-extra (extra-for p)]
+            (if (== next-extra extra)
+              (do (set done 1)
+                  (set answer round))
+              ;; NOT SETTLED. Take the new size and go round again -- unless
+              ;; the cap is reached, which is an ANSWER and not a silent stop:
+              ;; a negative round count says `this never converged`, and the
+              ;; caller can tell that from `it converged in 8`.
+              (do (set extra next-extra)
+                  (if (>= round (max-rounds))
+                    (do (set done 1)
+                        (set answer (- 0 round))))))))) 
+    (return answer)))
