@@ -223,6 +223,12 @@ compile, run, and agree.
     Go file emitter reads a `:module` off the target, or Go supplies its own
     `:unit` entirely. Not guessed — it changes a public kin function that three
     working targets depend on.
+
+    **The concrete case now exists** (P1.3c): `nome.gsub` wants to call
+    `nome.cmap`, which is the first genuine cross-namespace Go reference in the
+    project. The check's `main` composes them by hand meanwhile, so the spike
+    was not blocked — but a shaping module that cannot call a cmap module is
+    not a shaping module.
   - [x] **P0.4d** — `go-file`, kin `3c0a32f`. `gofmt -l` silent and `go build`
     clean on a generated two-function module. Original note: banner, `package <last
     segment>`, the import block against an anchor, then the body. No wrapper,
@@ -320,7 +326,12 @@ else is written against.
     `08b1758`. All four read a real 397K font and answer A=36, V=57, f=73,
     i=76 — which is what `hb-shape` says, so the claim is not merely that the
     four agree with each other.
-  - [ ] **P1.3c** — `GSUB`, one lookup type, enough for `liga`.
+  - [x] **P1.3c** — `GSUB` LigatureSubst (type 4). nome `1e6b075`. All four
+    answer 2296, matching `hb-shape --features=+dlig`. **Not `liga`**: the font
+    has none, and exactly one `dlig` ligature, which is Hebrew — U+05D0 +
+    U+05DC → U+FB4F. A spike needing LigatureSubst does not care which pair.
+    Both coverage formats implemented, because a font picks whichever is
+    smaller.
   - [ ] **P1.3d** — `GPOS`, pair positioning, enough for kerning.
   - [ ] **P1.3e** — measured against `hb-shape` for correctness and benchmarked
     against the not-worse rule.
