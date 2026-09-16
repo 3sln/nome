@@ -40,4 +40,25 @@ public final class Port {
     public static void sinkI32(StringBuilder s, int v) {
         s.append(v).append(' ');
     }
+
+    // @kin:link:form:resource-get: {:template "nome.Port.resourceGet({0})" :arity 1}
+    public static byte[] resourceGet(String url) {
+        if (url.startsWith("file:")) {
+            String path = url.substring(5);
+            try {
+                return java.nio.file.Files.readAllBytes(java.nio.file.Path.of(path));
+            } catch (java.io.IOException e) {
+                throw new RuntimeException("file: " + path + ": " + e.getMessage());
+            }
+        }
+        if (url.startsWith("test:")) {
+            return url.substring(5).getBytes(StandardCharsets.UTF_8);
+        }
+        int colon = url.indexOf(':');
+        String scheme = colon < 0 ? "" : url.substring(0, colon);
+        throw new RuntimeException(
+            "no resolver is registered for the `" + scheme + ":` scheme in `" + url
+            + "` -- register one, or correct the URL. A scheme nome does not know"
+            + " is an error rather than an empty resource.");
+    }
 }

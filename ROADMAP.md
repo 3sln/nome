@@ -416,9 +416,29 @@ live with it.
 ### Ports
 - [x] **P2.1 — `Blob`.** Done in P1.3a (nome `3c79e57`): the tag, big-endian
   readers in four languages, and the Java signedness trap demonstrated.
-- [ ] **P2.2 — `Resource`, scheme-dispatched** (SPEC §5.3). Registry, `file:` and
-  `data:` by default, network opt-in, unregistered scheme a named error, base-URL
-  resolution, per-run cache, deny distinct from absent.
+- [~] **P2.2 — `Resource`, scheme-dispatched** (SPEC §5.3). Port landed in four
+  languages: `file:` and a `test:` scheme, an **unregistered scheme refused by
+  name** rather than answering an empty blob, and no network scheme registered.
+  - [x] **The port is reached from the HOST side, not from kin**, and that is a
+    correction. The first version had a kin source calling `resource-get` and
+    returning the bytes — which Rust refused, because `Blob` is `&[u8]`
+    (borrowed, right for a parameter) and a resolver must return an owned
+    `Vec<u8>`. SPEC §2.1 already settles it: the **resolve phase is host-side**
+    and the `Document` carries the resources, so kin code RECEIVES blobs and
+    never fetches one. Ownership made a design error visible that reading had
+    not.
+  - [ ] **Still to do**: a real registry (config-driven rather than a fixed
+    dispatch), `data:`, base-URL resolution, the per-run cache, and deny
+    distinct from absent.
+  - [ ] **Blocked on P0.2e**: the ports currently fail by UNWINDING — a panic in
+    Rust and Go, an exception in Java and C#. Java and C# would do that anyway;
+    it is wrong for the other two, and the reason is precise: `^:throws`
+    generates propagation for a call to a kin `defn`, because `defn` registers
+    a call emitter that knows the function can fail. **A host-linked form
+    registers a template, and a template has nowhere to say so** — so
+    `port.ResourceGet(url)` came out assigned to one variable while the Go
+    function returned two. That is the missing piece the "ports originate
+    errors" answer needs.
 - [ ] **P2.3 — `Provider`.** `acquire(key, options)` / `release(thing)`, release
   in reverse order at end of run including on error.
 - [ ] **P2.4 — `Clock`, `Entropy`.** Injectable; constants in tests.
@@ -673,6 +693,7 @@ would rather kin stayed still).
 | [ ] | D17 | **The Go shape vocabulary lives in kin, not nome** | Every kin consumer gets it, and it earns flint's gate and kin's suite as test consumers instead of nome's alone. Only project-specific vocabulary stays here |
 
 ---
+| [ ] | D37 | Resources are resolved HOST-side; kin receives blobs and never fetches one | Rust made it visible: `Blob` is `&[u8]`, right for a parameter, and a resolver must return an owned `Vec<u8>`. SPEC §2.1 already said the resolve phase is host-side and the `Document` carries resources |
 | [ ] | D36 | flint's gate is not run while flint's own session is active | `check-kin` emits into that tree before comparing, so two runs are two writers. Corroboration is not worth corrupting somebody else's working tree |
 | [ ] | D35 | A tag may carry `:needs` beside `:types`, and `type-of` is the one place a resolved tag becomes text | The place a type becomes text is the place that knows an import is needed. My first fix aliased the type into an already-imported package — a workaround in the consumer for a gap in the mechanism. Six sites read `[:types (t ctx)]` directly and now all go through `type-of`, so a tag added tomorrow is asked at every site rather than the ones somebody remembered |
 | [ ] | D33 | Go's emitter puts a blank line between top-level forms | `gofmt` inserts one between a multi-line `var` and a `func` and rewrites the file otherwise. Narrows D25 rather than reversing it |

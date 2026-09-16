@@ -55,3 +55,42 @@ pub fn sink_i32(s: &mut String, v: i32) {
     s.push_str(&v.to_string());
     s.push(' ');
 }
+
+// -------------------------------------------------------------- the Resource
+//
+// SCHEME-DISPATCHED, per SPEC 5.3. Every URL in a document reaches here --
+// `src`, `href`, `url()`, `@import`, `@font-face src` -- and what resolves it
+// is chosen by scheme.
+//
+// THE PORT ORIGINATES THE ERROR, and for now it does so by UNWINDING -- a
+// panic here, an exception in Java and C#, an error value in Go. That is not
+// where this should end up: Go and Rust both want a returned failure, and
+// `^:throws` already generates the propagation for a kin `defn`. What is
+// missing is a way for a HOST-LINKED form to say it can fail, so kin hoists
+// and checks a port call as it does a kin one. See ROADMAP P0.2e.
+//
+// An unregistered scheme is a NAMED failure and not an empty blob either way:
+// a missing resource that reports nothing is the failure mode every document
+// pipeline has and nobody wants.
+//
+// NO NETWORK SCHEME IS REGISTERED. Fetching by default makes a document a
+// request forgery and makes rendering non-reproducible; an embedder that wants
+// it says so.
+
+// @kin:link:form:resource-get: {:template "crate::port::resource_get({0})" :arity 1}
+pub fn resource_get(url: &str) -> Vec<u8> {
+    if let Some(path) = url.strip_prefix("file:") {
+        return std::fs::read(path)
+            .unwrap_or_else(|e| panic!("file: {}: {}", path, e));
+    }
+    if let Some(body) = url.strip_prefix("test:") {
+        return body.as_bytes().to_vec();
+    }
+    let scheme = url.split(':').next().unwrap_or("");
+    panic!(
+        "no resolver is registered for the `{}:` scheme in `{}` -- register one, \
+         or correct the URL. A scheme nome does not know is an error rather than \
+         an empty resource.",
+        scheme, url
+    )
+}

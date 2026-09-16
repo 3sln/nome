@@ -5,6 +5,8 @@
 package port
 
 import (
+	"fmt"
+	"os"
 	"strconv"
 	"strings"
 )
@@ -43,4 +45,28 @@ func BlobI16(b []byte, i int32) int32 {
 func SinkI32(s *strings.Builder, v int32) {
 	s.WriteString(strconv.Itoa(int(v)))
 	s.WriteByte(' ')
+}
+
+// @kin:link:form:resource-get: {:template "port.ResourceGet({0})" :import "nome/port" :arity 1}
+// PANICS RATHER THAN RETURNING AN ERROR, which is not where this should end
+// up -- see the note in the Rust half and ROADMAP P0.2e. Go wants a returned
+// failure and kin already generates the propagation for a `^:throws` kin
+// function; what is missing is a way for a HOST-LINKED form to say it can
+// fail.
+func ResourceGet(url string) []byte {
+	if path, ok := strings.CutPrefix(url, "file:"); ok {
+		b, err := os.ReadFile(path)
+		if err != nil {
+			panic(fmt.Sprintf("file: %s: %v", path, err))
+		}
+		return b
+	}
+	if body, ok := strings.CutPrefix(url, "test:"); ok {
+		return []byte(body)
+	}
+	scheme, _, _ := strings.Cut(url, ":")
+	panic(fmt.Sprintf(
+		"no resolver is registered for the `%s:` scheme in `%s` -- register one, "+
+			"or correct the URL. A scheme nome does not know is an error rather "+
+			"than an empty resource.", scheme, url))
 }

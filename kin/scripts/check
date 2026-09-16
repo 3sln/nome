@@ -15,7 +15,7 @@
 set -e
 cd "$(dirname "$0")/../.."
 
-expected="6 21 6 88 2 99577 749 2296 -152"
+expected="6 21 6 88 2 99577 749 2296 -152 5"
 work=$(mktemp -d "${TMPDIR:-/tmp}/nome-check.XXXXXX")
 # THE FONT IS AN ARGUMENT, not a path each language guesses at. Every target
 # runs from its own directory under $work, so a relative path would mean four
@@ -77,7 +77,7 @@ mod hello;
 mod port;
 fn main() {
     let font = std::fs::read(std::env::args().nth(1).unwrap()).unwrap();
-    println!("{} {} {} {} {} {} {} {} {}", hello::gcd(12, 18), hello::gcd(42, 63),
+    println!("{} {} {} {} {} {} {} {} {} {}", hello::gcd(12, 18), hello::gcd(42, 63),
              hello::label_bytes(), fragment::paginate(100), fixpoint::settle(100),
              bytes::probe(&[0x00, 0x01, 0x80, 0xFF, 0x12, 0x34, 0xFF, 0xFE]),
              cmap::probe(&font),
@@ -85,7 +85,8 @@ fn main() {
                           cmap::glyph_for(&font, 0x05D0),
                           cmap::glyph_for(&font, 0x05DC)),
              gpos::kern(&font, cmap::table_of(&font, 0x47504F53), 0x6B65726E,
-                        cmap::glyph_for(&font, 65), cmap::glyph_for(&font, 86)));
+                        cmap::glyph_for(&font, 65), cmap::glyph_for(&font, 86)),
+             port::resource_get("test:hello").len());
     let mut sink = String::new();
     ir::emit_layout(&mut sink, 100);
     println!("{}", sink.trim_end());
@@ -142,6 +143,7 @@ import (
 	"nome/cmap"
 	"nome/gpos"
 	"nome/ir"
+	"nome/port"
 	"nome/tracks"
 	"nome/gsub"
 	"nome/fixpoint"
@@ -158,7 +160,8 @@ func main() {
 		gsub.Ligate(font, cmap.TableOf(font, 0x47535542), 0x646C6967,
 			cmap.GlyphFor(font, 0x05D0), cmap.GlyphFor(font, 0x05DC)),
 		gpos.Kern(font, cmap.TableOf(font, 0x47504F53), 0x6B65726E,
-			cmap.GlyphFor(font, 65), cmap.GlyphFor(font, 86)))
+			cmap.GlyphFor(font, 65), cmap.GlyphFor(font, 86)),
+		len(port.ResourceGet("test:hello")))
 	var sink strings.Builder
 	ir.EmitLayout(&sink, 100)
 	fmt.Println(strings.TrimRight(sink.String(), " "))
@@ -202,7 +205,8 @@ public class Main {
                            + " " + nome.Gpos.kern(font,
                                  nome.Cmap.tableOf(font, 0x47504F53), 0x6B65726E,
                                  nome.Cmap.glyphFor(font, 65),
-                                 nome.Cmap.glyphFor(font, 86)));
+                                 nome.Cmap.glyphFor(font, 86))
+                           + " " + nome.Port.resourceGet("test:hello").length);
         StringBuilder sink = new StringBuilder();
         nome.Ir.emitLayout(sink, 100);
         System.out.println(sink.toString().stripTrailing());
@@ -242,7 +246,8 @@ System.Console.WriteLine(nome.Hello.Gcd(12, 18) + " " + nome.Hello.Gcd(42, 63)
                          + " " + nome.Gpos.Kern(font,
                                nome.Cmap.TableOf(font, 0x47504F53), 0x6B65726E,
                                nome.Cmap.GlyphFor(font, 65),
-                               nome.Cmap.GlyphFor(font, 86)));
+                               nome.Cmap.GlyphFor(font, 86))
+                         + " " + nome.Port.ResourceGet("test:hello").Length);
 var sink = new System.Text.StringBuilder();
 nome.Ir.EmitLayout(sink, 100);
 System.Console.WriteLine(sink.ToString().TrimEnd());

@@ -34,4 +34,25 @@ public static class Port {
     public static void SinkI32(System.Text.StringBuilder s, int v) {
         s.Append(v).Append(' ');
     }
+
+    // @kin:link:form:resource-get: {:template "nome.Port.ResourceGet({0})" :arity 1}
+    public static byte[] ResourceGet(string url) {
+        if (url.StartsWith("file:")) {
+            string path = url.Substring(5);
+            try {
+                return System.IO.File.ReadAllBytes(path);
+            } catch (System.IO.IOException e) {
+                throw new System.Exception("file: " + path + ": " + e.Message);
+            }
+        }
+        if (url.StartsWith("test:")) {
+            return System.Text.Encoding.UTF8.GetBytes(url.Substring(5));
+        }
+        int colon = url.IndexOf(':');
+        string scheme = colon < 0 ? "" : url.Substring(0, colon);
+        throw new System.Exception(
+            "no resolver is registered for the `" + scheme + ":` scheme in `" + url
+            + "` -- register one, or correct the URL. A scheme nome does not know"
+            + " is an error rather than an empty resource.");
+    }
 }
