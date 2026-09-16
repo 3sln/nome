@@ -13,3 +13,23 @@ package port
 func Utf8Len(s string) int32 {
 	return int32(len(s))
 }
+
+// @kin:link:form:blob-len: {:template "port.BlobLen({0})" :import "nome/port" :arity 1}
+func BlobLen(b []byte) int32 {
+	return int32(len(b))
+}
+
+// @kin:link:form:blob-u8: {:template "port.BlobU8({0}, {1})" :import "nome/port" :arity 2}
+func BlobU8(b []byte, i int32) int32 {
+	return int32(b[i])
+}
+
+// @kin:link:form:blob-u16: {:template "port.BlobU16({0}, {1})" :import "nome/port" :arity 2}
+func BlobU16(b []byte, i int32) int32 {
+	return int32(b[i])<<8 | int32(b[i+1])
+}
+
+// @kin:link:form:blob-i16: {:template "port.BlobI16({0}, {1})" :import "nome/port" :arity 2}
+func BlobI16(b []byte, i int32) int32 {
+	return int32(int16(BlobU16(b, i)))
+}

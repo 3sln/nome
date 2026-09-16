@@ -15,7 +15,7 @@
 set -e
 cd "$(dirname "$0")/../.."
 
-expected="6 21 6 88 2"
+expected="6 21 6 88 2 99577"
 work=$(mktemp -d "${TMPDIR:-/tmp}/nome-check.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
@@ -36,15 +36,17 @@ refused() {                     # refused <target> <compiler output>
 mkdir -p "$work/rust"
 cp gen/rust/nome/hello.rs "$work/rust/hello.rs"
 cp host/rust/src/port.rs "$work/rust/port.rs"
-cp gen/rust/nome/fragment.rs gen/rust/nome/fixpoint.rs "$work/rust/"
+cp gen/rust/nome/fragment.rs gen/rust/nome/fixpoint.rs gen/rust/nome/bytes.rs "$work/rust/"
 cat > "$work/rust/main.rs" <<'MAIN'
+mod bytes;
 mod fixpoint;
 mod fragment;
 mod hello;
 mod port;
 fn main() {
-    println!("{} {} {} {} {}", hello::gcd(12, 18), hello::gcd(42, 63),
-             hello::label_bytes(), fragment::paginate(100), fixpoint::settle(100));
+    println!("{} {} {} {} {} {}", hello::gcd(12, 18), hello::gcd(42, 63),
+             hello::label_bytes(), fragment::paginate(100), fixpoint::settle(100),
+             bytes::probe(&[0x00, 0x01, 0x80, 0xFF, 0x12, 0x34, 0xFF, 0xFE]));
 }
 MAIN
 # COMPILE AND RUN ARE CAPTURED SEPARATELY. Folding rustc's stderr into the
@@ -66,6 +68,8 @@ mkdir -p "$work/go/fragment"
 cp gen/go/nome/fragment/fragment.go "$work/go/fragment/fragment.go"
 mkdir -p "$work/go/fixpoint"
 cp gen/go/nome/fixpoint/fixpoint.go "$work/go/fixpoint/fixpoint.go"
+mkdir -p "$work/go/bytes"
+cp gen/go/nome/bytes/bytes.go "$work/go/bytes/bytes.go"
 cat > "$work/go/go.mod" <<'MOD'
 module nome
 
@@ -76,6 +80,7 @@ package main
 
 import (
 	"fmt"
+	"nome/bytes"
 	"nome/fixpoint"
 	"nome/fragment"
 	"nome/hello"
@@ -83,7 +88,8 @@ import (
 
 func main() {
 	fmt.Println(hello.Gcd(12, 18), hello.Gcd(42, 63), hello.LabelBytes(),
-		fragment.Paginate(100), fixpoint.Settle(100))
+		fragment.Paginate(100), fixpoint.Settle(100),
+		bytes.Probe([]byte{0x00, 0x01, 0x80, 0xFF, 0x12, 0x34, 0xFF, 0xFE}))
 }
 MAIN
 # gofmt is the tightest check available on the Go side and it is free: it
@@ -101,18 +107,21 @@ JDK="${NOME_JDK:-/opt/homebrew/opt/openjdk}"
 [ -x "$JDK/bin/javac" ] || JDK=$(/usr/libexec/java_home 2>/dev/null || true)
 if [ -x "$JDK/bin/javac" ]; then
   mkdir -p "$work/java/nome"
-  cp gen/java/nome/Hello.java gen/java/nome/Fragment.java gen/java/nome/Fixpoint.java host/java/nome/Port.java "$work/java/nome/"
+  cp gen/java/nome/Hello.java gen/java/nome/Fragment.java gen/java/nome/Fixpoint.java gen/java/nome/Bytes.java host/java/nome/Port.java "$work/java/nome/"
   cat > "$work/java/Main.java" <<'MAIN'
 public class Main {
     public static void main(String[] a) {
         System.out.println(nome.Hello.gcd(12, 18) + " " + nome.Hello.gcd(42, 63)
                            + " " + nome.Hello.labelBytes()
                            + " " + nome.Fragment.paginate(100)
-                           + " " + nome.Fixpoint.settle(100));
+                           + " " + nome.Fixpoint.settle(100)
+                           + " " + nome.Bytes.probe(new byte[] {
+                                 (byte) 0x00, (byte) 0x01, (byte) 0x80, (byte) 0xFF,
+                                 (byte) 0x12, (byte) 0x34, (byte) 0xFF, (byte) 0xFE }));
     }
 }
 MAIN
-  if out=$(cd "$work/java" && "$JDK/bin/javac" -d . nome/Hello.java nome/Fragment.java nome/Fixpoint.java nome/Port.java Main.java 2>&1 \
+  if out=$(cd "$work/java" && "$JDK/bin/javac" -d . nome/Hello.java nome/Fragment.java nome/Fixpoint.java nome/Bytes.java nome/Port.java Main.java 2>&1 \
              && "$JDK/bin/java" Main 2>&1); then
     report "java   " "$out"
   else
@@ -125,12 +134,14 @@ fi
 # --- C# ---------------------------------------------------------------------
 if command -v dotnet > /dev/null 2>&1; then
   mkdir -p "$work/cs"
-  cp gen/csharp/Nome/Hello.cs gen/csharp/Nome/Fragment.cs gen/csharp/Nome/Fixpoint.cs host/csharp/Nome/Port.cs "$work/cs/"
+  cp gen/csharp/Nome/Hello.cs gen/csharp/Nome/Fragment.cs gen/csharp/Nome/Fixpoint.cs gen/csharp/Nome/Bytes.cs host/csharp/Nome/Port.cs "$work/cs/"
   cat > "$work/cs/Program.cs" <<'MAIN'
 System.Console.WriteLine(nome.Hello.Gcd(12, 18) + " " + nome.Hello.Gcd(42, 63)
                          + " " + nome.Hello.LabelBytes()
                          + " " + nome.Fragment.Paginate(100)
-                         + " " + nome.Fixpoint.Settle(100));
+                         + " " + nome.Fixpoint.Settle(100)
+                         + " " + nome.Bytes.Probe(new byte[] {
+                               0x00, 0x01, 0x80, 0xFF, 0x12, 0x34, 0xFF, 0xFE }));
 MAIN
   cat > "$work/cs/cs.csproj" <<'PROJ'
 <Project Sdk="Microsoft.NET.Sdk">

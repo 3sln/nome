@@ -12,3 +12,34 @@
 pub fn utf8_len(s: &str) -> i32 {
     s.len() as i32
 }
+
+// ---------------------------------------------------------------- the Blob
+//
+// EVERY SFNT TABLE IS BIG-ENDIAN, and has been since 1991. So the readers
+// name the order rather than taking the machine's: `u16` here always means
+// "two bytes, most significant first", on every target, whatever the host
+// CPU does.
+
+// @kin:link:form:blob-len: {:template "crate::port::blob_len({0})" :arity 1}
+pub fn blob_len(b: &[u8]) -> i32 {
+    b.len() as i32
+}
+
+// @kin:link:form:blob-u8: {:template "crate::port::blob_u8({0}, {1})" :arity 2}
+pub fn blob_u8(b: &[u8], i: i32) -> i32 {
+    b[i as usize] as i32
+}
+
+// @kin:link:form:blob-u16: {:template "crate::port::blob_u16({0}, {1})" :arity 2}
+pub fn blob_u16(b: &[u8], i: i32) -> i32 {
+    let i = i as usize;
+    ((b[i] as i32) << 8) | (b[i + 1] as i32)
+}
+
+// @kin:link:form:blob-i16: {:template "crate::port::blob_i16({0}, {1})" :arity 2}
+//
+// SIGNED, because a GPOS delta is. Sign-extending is the one place the
+// readers differ from each other rather than from the machine.
+pub fn blob_i16(b: &[u8], i: i32) -> i32 {
+    (blob_u16(b, i) as i16) as i32
+}

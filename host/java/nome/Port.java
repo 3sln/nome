@@ -11,4 +11,28 @@ public final class Port {
     public static int utf8Len(String s) {
         return s.getBytes(StandardCharsets.UTF_8).length;
     }
+
+    // @kin:link:form:blob-len: {:template "nome.Port.blobLen({0})" :arity 1}
+    public static int blobLen(byte[] b) {
+        return b.length;
+    }
+
+    // @kin:link:form:blob-u8: {:template "nome.Port.blobU8({0}, {1})" :arity 2}
+    //
+    // `& 0xFF` IS JAVA'S ALONE. Its `byte` is signed, so `b[i]` is -1 where
+    // every other target reads 255 -- and a kin source that had to know that
+    // would be a kin source that knew which language it was.
+    public static int blobU8(byte[] b, int i) {
+        return b[i] & 0xFF;
+    }
+
+    // @kin:link:form:blob-u16: {:template "nome.Port.blobU16({0}, {1})" :arity 2}
+    public static int blobU16(byte[] b, int i) {
+        return ((b[i] & 0xFF) << 8) | (b[i + 1] & 0xFF);
+    }
+
+    // @kin:link:form:blob-i16: {:template "nome.Port.blobI16({0}, {1})" :arity 2}
+    public static int blobI16(byte[] b, int i) {
+        return (short) blobU16(b, i);
+    }
 }

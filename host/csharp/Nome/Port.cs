@@ -9,4 +9,24 @@ public static class Port {
     public static int Utf8Len(string s) {
         return System.Text.Encoding.UTF8.GetByteCount(s);
     }
+
+    // @kin:link:form:blob-len: {:template "nome.Port.BlobLen({0})" :arity 1}
+    public static int BlobLen(byte[] b) {
+        return b.Length;
+    }
+
+    // @kin:link:form:blob-u8: {:template "nome.Port.BlobU8({0}, {1})" :arity 2}
+    public static int BlobU8(byte[] b, int i) {
+        return b[i];
+    }
+
+    // @kin:link:form:blob-u16: {:template "nome.Port.BlobU16({0}, {1})" :arity 2}
+    public static int BlobU16(byte[] b, int i) {
+        return (b[i] << 8) | b[i + 1];
+    }
+
+    // @kin:link:form:blob-i16: {:template "nome.Port.BlobI16({0}, {1})" :arity 2}
+    public static int BlobI16(byte[] b, int i) {
+        return (short) BlobU16(b, i);
+    }
 }

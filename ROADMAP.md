@@ -308,7 +308,23 @@ else is written against.
   Original note: `target-counter()` forces layout to
   iterate (SPEC §2.2). Prototype with a page counter: cheap, and it settles the
   `project()` signature before ten subsystems are written against it.
-- [ ] **P1.3 — Shaping in kin.** One script, GSUB + GPOS, against real font
+- [~] **P1.3 — Shaping in kin.** Scoped into five, because it is the largest
+  spike and "does shaping port" is not one question:
+  - [ ] **P1.3a** — the `Blob` port and big-endian readers. Every sfnt table is
+    big-endian, and the four languages disagree about byte signedness — Java's
+    `byte` is signed, so `b[i] & 0xFF` there and not elsewhere. The port is
+    where that disappears.
+  - [ ] **P1.3b** — `cmap` format 4: codepoint → glyph id, in kin.
+  - [ ] **P1.3c** — `GSUB`, one lookup type, enough for `liga`.
+  - [ ] **P1.3d** — `GPOS`, pair positioning, enough for kerning.
+  - [ ] **P1.3e** — measured against `hb-shape` for correctness and benchmarked
+    against the not-worse rule.
+  - [ ] **A font has to be chosen and committed.** `hb-shape` 14.3.1 is on the
+    box and is the oracle. The system fonts are proprietary and cannot be
+    committed; an OFL font (Noto, DejaVu) can. TESTING.md already requires the
+    corpus to bundle its fonts, for the same reason.
+
+  Original note: One script, GSUB + GPOS, against real font
   tables. Measured for correctness against HarfBuzz and for speed against the
   "not worse than hand-written" rule. **The largest bet in SPEC §5.1** and the
   worst to reverse — if it fails, per-target shaping means per-target pagination

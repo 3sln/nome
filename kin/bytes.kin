@@ -1,0 +1,27 @@
+;; SPIKE P1.3a: reading big-endian bytes, identically in four languages.
+;;
+;; Every sfnt table is big-endian and has been since 1991, so a font parser
+;; is almost entirely `u16 at offset` -- and that is the one thing the four
+;; targets cannot be trusted to agree about on their own. Java's `byte` is
+;; SIGNED: `b[i]` is -1 where the other three read 255. A kin source that had
+;; to know that would be a source that knew which language it was.
+;;
+;; So the port hides it, and this proves the hiding works before any table
+;; parsing is written on top.
+(ns nome.bytes
+  (:require [nome.lang :refer [I32 Blob]]
+            [nome.port :refer [blob-len blob-u8 blob-u16 blob-i16]]
+            [kin.lang :refer [defn return let comment + * -]]))
+
+(defn ^:pub ^I32 probe [^Blob b]
+  (comment "A checksum of four reads, chosen to catch the ways they differ.")
+  (let [^I32 n (blob-len b)
+        ;; 0xFF: 255 everywhere, or -1 in Java if the mask were forgotten.
+        ^I32 high (blob-u8 b 3)
+        ;; 0x80FF: the high bit set in the FIRST byte, which is where a
+        ;; shift-and-or gets sign extension wrong if it uses a signed byte.
+        ^I32 word (blob-u16 b 2)
+        ;; 0xFFFE read as SIGNED is -2, which is what a GPOS delta needs.
+        ^I32 delta (blob-i16 b 6)]
+    (return (+ (+ (* n 1) (* high 2))
+               (+ (* word 3) (* delta 5))))))

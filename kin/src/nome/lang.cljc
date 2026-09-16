@@ -62,6 +62,19 @@
    :types {:rust "String" :go "string" :java "String" :csharp "string"}
    :zero {:go "\"\""}})
 
+(def Blob
+  "An immutable run of bytes, OPAQUE to kin.
+
+  Each language spells it as whatever it already has -- a Rust slice, a Go
+  slice, a Java or C# array -- and nothing in a kin source ever indexes one
+  directly. Reads go through `nome.port`, which is where the four languages'
+  disagreement about a byte disappears: Java's `byte` is SIGNED, so reading
+  one there needs `& 0xFF` and reading one anywhere else does not. A source
+  that knew that would be a source that knew which language it was."
+  {:name 'Blob
+   :types {:rust "&[u8]" :go "[]byte" :java "byte[]" :csharp "byte[]"}
+   :zero {:go "nil"}})
+
 (def LayoutUnit
   "1/64 of a CSS pixel, as a 32-bit integer. SPEC 7.
 
@@ -80,7 +93,7 @@
   {:namespace 'nome.lang
    :targets #{:rust :go :java :csharp}
    :tags {'I32 I32 'U32 U32 'I64 I64 'F64 F64
-          'Bool Bool 'Str Str 'LayoutUnit LayoutUnit}
+          'Bool Bool 'Str Str 'Blob Blob 'LayoutUnit LayoutUnit}
    :names {}
    :forms {}
    ;; AN UNANNOTATED INTEGER LITERAL IS AN `I32`. Said here rather than
