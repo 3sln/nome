@@ -191,7 +191,7 @@ compile, run, and agree.
     shape, not a stage on the way to one.
   - [ ] **P0.3c** — the `^:throws` Go expansion (P0.2) lands here too, so the
     hoisting hazards get kin's test discipline rather than nome's alone.
-- [~] **P0.4 — Target descriptors.** Four maps: `:local-name`, `:fn-name`,
+- [x] **P0.4 — Target descriptors.** Four maps: `:local-name`, `:fn-name`,
   `:reserved`, `:indent-unit`, `:vfs`, `:path`, `:emit`, `:unit`, `:hoists?`.
 
   **Three of the four already ship.** `kin.target` has `rust`, `java`, `csharp`
@@ -229,17 +229,49 @@ compile, run, and agree.
     so it is nearer `rust-file` than `java-file` — but Rust's wraps methods in
     `impl` runs and Go's would use receivers on each `func`, which `go-defn`
     already emits.
-- [ ] **P0.5 — `nome.lang` vocabulary.** nome's own four-target forms and its
-  tags: `I32`, `U32`, `F64`, `LayoutUnit`, `Blob`, `Str`.
-- [ ] **P0.6 — Scripts.** `gen`, `emit`, `destinations`, `verify`, `check` — a
-  dozen lines each over the kin library, per kin's "no executable" rule.
-- [ ] **P0.7 — The four-language hello.** One arithmetic source → four modules
-  that compile and print the same answer. The first real gate.
-- [ ] **P0.8 — Drift gate.** Re-emit everything, compare against what is
-  committed, fail on difference. Generated code is checked in, so it goes stale
-  silently without this.
-- [ ] **P0.9 — Host linkage skeleton.** `@kin:link:` markers in each host tree,
-  `check-agreement` wired into the gate.
+- [x] **P0.5 — `nome.lang` vocabulary.** `f2f5e45`. Seven tags — `I32`, `U32`,
+  `I64`, `F64`, `Bool`, `Str`, `LayoutUnit` — each with a type for all four
+  targets and a `:zero` for Go. Every integer names its WIDTH where the
+  language allows one: `int` is platform-sized in Go and 32 bits in Java, so a
+  tag spelling both `int` would mean two different things. No forms yet.
+- [x] **P0.6 — Scripts.** `f2f5e45`. `gen`, `emit`, `destinations`, `check`.
+- [x] **P0.7 — The four-language hello.** `f2f5e45`. `kin/hello.kin` → a Rust
+  module, a Go package, a Java class and a C# class, all printing `6 21`.
+  `kin/scripts/check` makes TWO checks: that they agree, and that they are
+  right. Breaking the final `return` gives `0 0` from all four — perfect
+  agreement on something wrong, which is why it is two checks.
+- [x] **P0.8 — Drift gate.** `kin/scripts/drift`, nome `8b25aef`. Four
+  questions, each confirmed able to fail: a hand edit, a stale commit, an
+  emitted-but-unadded file, and a claimed destination that is not committed.
+  Uses git as the comparison, which flint's equivalent cannot — `gen/` is kin's
+  outright, so there is nothing to snapshot and restore.
+
+  **Two false greens found while building it**, both the failure this project
+  keeps naming:
+  - it re-emitted *before* diffing, so it could not see a hand edit — emitting
+    overwrites one. The gate reported `ok` having silently discarded the edit.
+    Now it hashes first, then emits, then asks two questions of two diffs.
+  - checks 2 and 3 compared `destinations` against git, and `destinations` was
+    erroring to stderr because the project had no `:sources` vfs — so both
+    passed by comparing nothing against nothing. It now counts the list first
+    and refuses an empty one.
+- [x] **P0.9 — Host linkage skeleton.** nome `915a24e`. One port, `utf8-len`,
+  annotated in all four host trees; `kin/scripts/hosts` runs `disagreements`
+  and `usage-problems`. Both halves confirmed able to fail — deleting the C#
+  annotation names the three that declare it and the one that does not, with
+  file and line; calling with two arguments reports `:expected 1 :actual 2`.
+  All four targets answer `6 21 6`.
+
+  **`:import` is Go's alone**, and it is why a payload must be opaque to kin.
+  Rust reaches a sibling module by path, Java and C# take a fully qualified
+  name; Go must name the package in a header, so its payload carries one and
+  the link fn registers it with `need!`. That also **sidesteps P0.4c for
+  linkage**: an import a form ASKS for needs no `:unit`.
+  - [ ] **A recursive vfs will be needed.** `kin.vfs/disk-vfs` lists one
+    directory level, deliberately ("a recursive listing is a thing to add when
+    something needs it"). Each scan is therefore rooted where its files are,
+    which holds while a language has one port file and will not once
+    `host/rust` has a module per port. A kin item when it bites.
 
 ---
 
@@ -250,7 +282,22 @@ answers one, and each may be thrown away. **Nothing in Phase 2 starts until
 these are answered**, because four of the five change interfaces that everything
 else is written against.
 
-- [ ] **P1.1 — Fragmentation with backtracking**, on block layout alone.
+- [x] **P1.1 — Fragmentation with backtracking**, on block layout alone.
+  **ANSWERS YES** — nome `e5bf028`. `kin/fragment.kin`: atomic boxes, some
+  saying keep-with-next, laid into pages with retreat to the last legal break.
+  All four targets answer **88**, and so does an independent Python
+  implementation of the same algorithm — two claims, checked separately.
+  The shape ported without kin growing a feature: integers, a `while`, an `if`
+  and a `defdata` table.
+
+  **It found four bugs no existing test could have**, all in Go and all
+  invisible until something compiled the output: a missing trailing comma in a
+  wrapped array literal (a syntax error); `go-let` emitting `:=` for a declared
+  tag, so `^I32` over a literal became `int` rather than `int32`; `gofmt`
+  wanting a blank line between a multi-line `var` and a `func`, and tight
+  binding inside an index; and `array-literal` hardcoding four spaces where
+  the target indents with tabs. Fixed in kin `534f32d` and `02c0827`.
+  Original note:
   `break-inside: avoid`, orphans and widows are discovered *after* a break is
   taken, so this is not a forward pass. Prototype the early-break-candidate
   mechanism and confirm it is expressible in kin. **Highest risk in the
@@ -499,6 +546,12 @@ not reopen it by accident.
 | D14 | The display list is the backend contract | A second page backend becomes a writer rather than a project, and a flattening pass becomes a display-list transform |
 | D15 | **Go follows Rust for errors**: `^:throws` → `(T, error)`, with `?`'s expansion generated | Go has no exceptions either, so Rust's model already fits; only the postfix operator is missing. `panic`/`recover` was rejected as un-idiomatic and slower, and a uniform `(T, error)` on every function as worse than hand-written |
 | D16 | Tags carry `:zero` for `:go` as ordinary practice; kin.lang's Go arm fails by name when one is absent | `return zero, err` must name a value, and it cannot be derived — named types zero differently from their spelling. A tag without one is *incomplete*, not merely unannotated: it cannot be a fallible return. Named results plus a naked `return` were rejected — see SPEC §3.2 |
+| D30 | **D19 is reversed**: Go's `let` emits `var n T = e` when the source declared a tag | Untyped constants. `var used int32 = 0` is legal because `0` converts; `used := 0` pins it to `int`. The original argument — "no implicit conversion, so a mismatch fails either way" — ignored that, and `examples/go` could not catch it because it spells `I32` as `int` |
+| D31 | An example whose types agree with the language's defaults cannot test a rule about declared types | D30 survived two commits because `I32` was `int` in the only project generating Go. The first project whose `I32` is `int32` found it immediately |
+| D29 | Host payloads carry `:template` and, for Go only, `:import` | kin never reads either — the shape is nome's invention, which is what lets Go need a header line the other three do not without kin learning what an import is |
+| D27 | A gate must hash before it regenerates | Regenerating overwrites the hand edit the gate exists to find. Found by breaking it: the gate reported `ok` and discarded the edit |
+| D28 | A gate whose input is empty fails rather than passes | Two of the drift checks passed by comparing nothing against nothing when their input command errored to stderr. "It said ok" and "it checked something" are different claims |
+| D26 | nome is a git repository, and `gen/` is committed | The roadmap's own workflow commits by explicit path, and P0.8's drift gate compares generated output against what is committed. A runtime build must not need babashka (SPEC 3.1) |
 | D25 | kin's generated code puts no blank line between top-level functions, and Go follows | Checked rather than assumed: flint's generated Rust does the same, and both `gofmt` and `rustfmt` accept it. Making Go the one target that differs would be a worse inconsistency than the missing line |
 | D24 | A hoist that would change WHAT RUNS is refused by name, not emitted | Verified wrong first in both cases. A named error beats output that compiles and means something else — and refusing now does not foreclose the rewrite later |
 | D23 | **The two maps stay separate; P0.3b is cancelled** | Its premise was false — `load-vocabulary` splices a vector, so a consumer lists `kin.lang` once and needs no extra config. And the split buys a named error (`declared for csharp java rust and not for :go`) that a folded `case` would replace with `No matching clause` mid-render |
@@ -539,9 +592,14 @@ issues if nome ever needs them.
   predates the Go work. Found kin `d303099`.
 * **`defstruct` has no constructor form**, so a struct can be declared but not
   built by `kin.lang` alone.
-* **`:default-tag nil` emits an untyped local.** An unannotated `let` whose
-  initialiser has no tag emits `  t = x % y;` — no type, no error. Found by the
-  kin agent during P0.1 and left alone because the fix is in `lang.cljc`.
+* **`:default-tag nil` emits an untyped local, and it bit nome immediately.**
+  An unannotated `let` whose initialiser has no tag emits `  t = x % y;` in
+  Java and `let t:  = x % y;` in Rust — no type, no error at generate time.
+  `kin.lang`'s operators do not tag their product, so *any* `(let [t (rem x y)]
+  …)` hits it: it was the first thing the four-language hello ran into. Both
+  outputs fail to compile, which is the only good part. Worked around with
+  `^I32` in `hello.kin`; the fix is either `op-form` propagating a tag or an
+  untyped local being refused by name.
 
 ---
 
