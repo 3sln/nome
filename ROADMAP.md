@@ -449,9 +449,16 @@ live with it.
   whose type differs per key, and a kin tag has one type per target with no
   generics and no casts. That it does not need to be one is the reason that
   never became a problem.
-- [~] **P2.4 — `Clock`, `Entropy`.** Injectable; constants in tests. These ARE
-  kin ports, unlike the two above: emission writes `/CreationDate` and `/ID`
-  into the PDF, and emission is kin code.
+- [x] **P2.4 — `Clock`, `Entropy`.** nome `da5397b`. Injectable, pinned in the
+  gate, and the injection confirmed load-bearing. These ARE kin ports, unlike
+  the two above: emission writes `/CreationDate` and `/ID`, and emission is kin
+  code. `entropy-u32` takes an INDEX rather than being a generator — state in a
+  port is state kin would thread through every caller.
+
+  The first mixing function was useless and the gate said so: `(seed * K + i)
+  >> 16` shifts a small index out, so `entropy(0)` and `entropy(1)` were equal
+  and all four agreed on a checksum of 0. Four languages agreeing on a wrong
+  answer is what the checksum is for.
 - [ ] **P2.5 — Limits** (SPEC §5.5). Every bound configurable, every breach a
   named error.
 
@@ -703,6 +710,7 @@ would rather kin stayed still).
 | [ ] | D17 | **The Go shape vocabulary lives in kin, not nome** | Every kin consumer gets it, and it earns flint's gate and kin's suite as test consumers instead of nome's alone. Only project-specific vocabulary stays here |
 
 ---
+| [ ] | D39 | `entropy-u32` takes an index; it is not a generator | State in a port is state kin would have to thread through every caller. An index makes the value a pure function of a position, which is what makes the pinned case reproducible rather than merely repeatable |
 | [ ] | D38 | The `Provider` and the rest of the expansion context are host-side API, not kin ports | Only an expander calls them, and an expander is the embedder's compiled code. It could not have been a kin port regardless: `acquire` answers an opaque thing whose type differs per key, and a kin tag has one type per target with no generics |
 | [ ] | D37 | Resources are resolved HOST-side; kin receives blobs and never fetches one | Rust made it visible: `Blob` is `&[u8]`, right for a parameter, and a resolver must return an owned `Vec<u8>`. SPEC §2.1 already said the resolve phase is host-side and the `Document` carries resources |
 | [ ] | D36 | flint's gate is not run while flint's own session is active | `check-kin` emits into that tree before comparing, so two runs are two writers. Corroboration is not worth corrupting somebody else's working tree |
