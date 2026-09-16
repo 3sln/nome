@@ -1,0 +1,114 @@
+;; SPIKE P1.3b: `cmap` format 4, in kin. Codepoint to glyph id.
+;;
+;; The first real sfnt table, and the shape every other one has: a directory
+;; of tables found by four-byte tag, a subtable chosen by platform, and then
+;; parallel arrays addressed by offset arithmetic. If this ports, the rest is
+;; more of the same -- GSUB and GPOS are larger but they are not different.
+;;
+;; Format 4 is a segmented mapping. Four parallel arrays of `segCount`
+;; entries -- end, start, delta, rangeOffset -- and a lookup walks them for
+;; the first segment whose `end` is not below the codepoint. The last segment
+;; always ends at 0xFFFF, so a search always terminates; a font where it does
+;; not is malformed and this answers 0, which IS the .notdef glyph and the
+;; right answer for a character the font does not have.
+;;
+;; `idRangeOffset` is the part that reads like a mistake and is not: when it
+;; is non-zero it is a BYTE OFFSET FROM ITS OWN ADDRESS into the glyph array,
+;; which is how a 1990s format expressed a pointer without having one. So the
+;; address of the entry has to be kept, not just its value.
+(ns nome.cmap
+  (:require [nome.lang :refer [I32 Blob]]
+            [nome.port :refer [blob-u8 blob-u16 blob-i16]]
+            [kin.lang :refer [defn return let set while if comment do
+                              + - * < > <= >= == != quot bit-and]]))
+
+(defn ^I32 u32 [^Blob b ^I32 i]
+  (comment "Two big-endian words. Every tag and offset in a font is one.")
+  (return (+ (* (blob-u16 b i) 65536) (blob-u16 b (+ i 2)))))
+
+(defn ^:pub ^I32 table-offset [^Blob b ^I32 tag]
+  (comment "Where a table lives, by its four-byte tag, or -1.")
+  (let [^I32 n (blob-u16 b 4)
+        ^:mut ^I32 i 0
+        ^:mut ^I32 found -1]
+    (while (< i n)
+      (do (let [^I32 rec (+ 12 (* i 16))]
+            (if (== (u32 b rec) tag)
+              (set found (u32 b (+ rec 8)))))
+          (set i (+ i 1))))
+    (return found)))
+
+(defn ^:pub ^I32 unicode-subtable [^Blob b ^I32 cmap-off]
+  (comment "The best Unicode subtable: (3,1) if present, else (3,0), else (0,*).")
+  (let [^I32 n (blob-u16 b (+ cmap-off 2))
+        ^:mut ^I32 i 0
+        ^:mut ^I32 best -1
+        ^:mut ^I32 rank -1]
+    (while (< i n)
+      (do (let [^I32 rec (+ (+ cmap-off 4) (* i 8))
+                ^I32 plat (blob-u16 b rec)
+                ^I32 enc (blob-u16 b (+ rec 2))
+                ^I32 off (u32 b (+ rec 4))
+                ^:mut ^I32 r -1]
+            (if (== plat 3)
+              (do (if (== enc 1) (set r 3))
+                  (if (== enc 10) (set r 4))
+                  (if (== enc 0) (set r 2))))
+            (if (== plat 0) (set r 1))
+            (if (> r rank)
+              (do (set rank r)
+                  (set best (+ cmap-off off)))))
+          (set i (+ i 1))))
+    (return best)))
+
+(defn ^:pub ^I32 glyph-in-format4 [^Blob b ^I32 sub ^I32 cp]
+  (comment "Codepoint to glyph id, through a format 4 subtable.")
+  (let [^I32 seg-x2 (blob-u16 b (+ sub 6))
+        ^I32 ends (+ sub 14)
+        ^I32 starts (+ (+ ends seg-x2) 2)
+        ^I32 deltas (+ starts seg-x2)
+        ^I32 ranges (+ deltas seg-x2)
+        ^I32 n (quot seg-x2 2)
+        ^:mut ^I32 i 0
+        ^:mut ^I32 gid 0
+        ^:mut ^I32 done 0]
+    (while (== done 0)
+      (if (>= i n)
+        (set done 1)
+        (let [^I32 e (blob-u16 b (+ ends (* i 2)))]
+          (if (>= e cp)
+            ;; THE FIRST SEGMENT THAT REACHES THE CODEPOINT is the one, and
+            ;; there is no later one to try: the arrays are sorted and the
+            ;; last segment ends at 0xFFFF. So this is where the walk stops
+            ;; whether or not the character is actually in the range.
+            (do (set done 1)
+                (let [^I32 s (blob-u16 b (+ starts (* i 2)))]
+                  (if (<= s cp)
+                    (let [^I32 delta (blob-i16 b (+ deltas (* i 2)))
+                          ^I32 ro-at (+ ranges (* i 2))
+                          ^I32 ro (blob-u16 b ro-at)]
+                      (if (== ro 0)
+                        (set gid (bit-and (+ cp delta) 65535))
+                        ;; A BYTE OFFSET FROM ITS OWN ADDRESS, which is why
+                        ;; `ro-at` is kept. A zero read here means the font
+                        ;; says `no glyph` for this character even though the
+                        ;; segment covers it, and 0 is .notdef, so it stands.
+                        (let [^I32 g (blob-u16 b (+ (+ ro-at ro)
+                                                    (* (- cp s) 2)))]
+                          (if (!= g 0)
+                            (set gid (bit-and (+ g delta) 65535))))))))) 
+            (set i (+ i 1))))))
+    (return gid)))
+
+(defn ^:pub ^I32 glyph-for [^Blob b ^I32 cp]
+  (comment "The whole path: directory, subtable, lookup.")
+  (let [^I32 cmap (table-offset b 1668112752)]
+    (if (< cmap 0) (return 0))
+    (let [^I32 sub (unicode-subtable b cmap)]
+      (if (< sub 0) (return 0))
+      (return (glyph-in-format4 b sub cp)))))
+
+(defn ^:pub ^I32 probe [^Blob b]
+  (comment "A=36 V=57 f=73 i=76 in LiberationSansBold, per hb-shape.")
+  (return (+ (+ (* (glyph-for b 65) 1) (* (glyph-for b 86) 2))
+             (+ (* (glyph-for b 102) 3) (* (glyph-for b 105) 5)))))
