@@ -302,7 +302,10 @@ else is written against.
   taken, so this is not a forward pass. Prototype the early-break-candidate
   mechanism and confirm it is expressible in kin. **Highest risk in the
   project**; every later algorithm inherits its shape.
-- [ ] **P1.2 — The multi-pass fixpoint.** `target-counter()` forces layout to
+- [x] **P1.2 — The multi-pass fixpoint.** **ANSWERS YES** — nome `77c15e8`.
+  All four targets settle in 2 rounds, matching an independent implementation.
+  The cap is a named answer (a negated round count), proved by lowering it.
+  Original note: `target-counter()` forces layout to
   iterate (SPEC §2.2). Prototype with a page counter: cheap, and it settles the
   `project()` signature before ten subsystems are written against it.
 - [ ] **P1.3 — Shaping in kin.** One script, GSUB + GPOS, against real font

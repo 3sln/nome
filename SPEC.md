@@ -1215,10 +1215,19 @@ Carried into `ROADMAP.md` rather than guessed at here.
    Needs a written decision per case, against Chromium's actual behaviour.
 4. **Variable fonts in PDF.** Instancing at subset time is the likely answer;
    it needs to be confirmed against real readers.
-5. **Error construction for `^:throws`** — see ROADMAP P0.2e. Whether
+5. **Can projection actually oscillate?** P1.2's model **cannot**: the
+   reference's extra is monotone in the page number and the page number is
+   monotone in the extra, so the loop can only grow and must stop — every page
+   height from 40 to 199 settles in one or two rounds. SPEC §2.2 requires an
+   oscillation tie-break, and there is currently nothing to test it against.
+   The suspects for a genuinely non-monotone step are **footnotes** and
+   **running headers**, because a growing header REMOVES a line from the page
+   rather than adding one. Until one is demonstrated, the cap is a safety net
+   for a shape nome has not shown it contains.
+6. **Error construction for `^:throws`** — see ROADMAP P0.2e. Whether
    `kin.lang` grows a `fail` form (and takes a `:throw-expression` from the
    target), or nome supplies one over an exposed zero, or failure never returns.
-6. **How much of `@container` is reachable** without script, and whether
+7. **How much of `@container` is reachable** without script, and whether
    container queries interact with fragmentation in a way that can loop.
-7. **Whether `Projection` should be the caching unit** — it is the expensive
+8. **Whether `Projection` should be the caching unit** — it is the expensive
    stage and the one whose inputs are easiest to hash.
