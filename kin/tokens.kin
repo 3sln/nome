@@ -1,0 +1,189 @@
+;; P2.6a: the HTML tokenizer's structural core.
+;;
+;; The WHATWG tokenizer is about eighty states and this is the handful that
+;; carry a document's shape: text, a start tag, an end tag, attributes with
+;; quoted, single-quoted, unquoted and valueless forms, and self-closing.
+;; Character references, comments, doctype and the RAWTEXT family are more
+;; states rather than a different design -- see the roadmap.
+;;
+;; TOKENS ARE EMITTED AS OFFSETS, NOT STRINGS, and that is the same decision
+;; the IR made for the same reason: `kin.lang` cannot allocate, so nothing
+;; here can build a token and hand it back. What it can do is emit one --
+;; `kind`, `start`, `len` -- into a sink, three integers at a time, pointing
+;; into the input that is still sitting there.
+;;
+;; That is not a concession. A tokenizer that hands out slices of its input
+;; rather than copies is what a fast one does anyway, and the format being a
+;; stream of integers is what lets four languages be compared on it.
+(ns nome.tokens
+  (:require [nome.lang :refer [I32 Blob Sink]]
+            [nome.port :refer [blob-len blob-u8 sink-i32]]
+            [kin.lang :refer [defn return let set while if comment do
+                              + - * < > <= >= == != quot]]))
+
+(defn ^I32 tk-text [] (return 0))
+(defn ^I32 tk-start-tag [] (return 1))
+(defn ^I32 tk-end-tag [] (return 2))
+(defn ^I32 tk-attr-name [] (return 3))
+(defn ^I32 tk-attr-value [] (return 4))
+(defn ^I32 tk-self-closing [] (return 5))
+
+(defn ^I32 ch-lt [] (return 60))        ; <
+(defn ^I32 ch-gt [] (return 62))        ; >
+(defn ^I32 ch-slash [] (return 47))     ; /
+(defn ^I32 ch-eq [] (return 61))        ; =
+(defn ^I32 ch-dq [] (return 34))        ; "
+(defn ^I32 ch-sq [] (return 39))        ; '
+
+(defn ^:pub ^I32 is-space [^I32 c]
+  (comment "Tab, LF, FF, CR and space -- the WHATWG whitespace set.")
+  (if (== c 32) (return 1))
+  (if (== c 9) (return 1))
+  (if (== c 10) (return 1))
+  (if (== c 12) (return 1))
+  (if (== c 13) (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 is-alpha [^I32 c]
+  (if (>= c 65) (if (<= c 90) (return 1)))
+  (if (>= c 97) (if (<= c 122) (return 1)))
+  (return 0))
+
+(defn ^:pub ^I32 name-end [^Blob b ^I32 i ^I32 n]
+  (comment "Where a tag or attribute name stops: space, /, =, > or the end.")
+  (let [^:mut ^I32 j i]
+    (while (< j n)
+      (let [^I32 c (blob-u8 b j)]
+        (if (== (is-space c) 1) (return j))
+        (if (== c (ch-slash)) (return j))
+        (if (== c (ch-gt)) (return j))
+        (if (== c (ch-eq)) (return j))
+        (set j (+ j 1))))
+    (return j)))
+
+(defn ^:pub ^I32 skip-space [^Blob b ^I32 i ^I32 n]
+  (let [^:mut ^I32 j i]
+    (while (< j n)
+      (do (if (== (is-space (blob-u8 b j)) 0)
+            (return j))
+          (set j (+ j 1))))
+    (return j)))
+
+(defn ^I32 emit3 [^:mut ^Sink s ^I32 kind ^I32 start ^I32 span]
+  (sink-i32 s kind)
+  (sink-i32 s start)
+  (sink-i32 s span)
+  (return 0))
+
+(defn ^:pub ^I32 quoted [^:mut ^Sink s ^Blob b ^I32 from ^I32 n ^I32 q]
+  (comment "A quoted value, to the closing quote or to the end of input.")
+  (let [^:mut ^I32 j from]
+    (while (< j n)
+      (do (if (== (blob-u8 b j) q)
+            (do (emit3 s (tk-attr-value) from (- j from))
+                (return (+ j 1))))
+          (set j (+ j 1))))
+    (emit3 s (tk-attr-value) from (- n from))
+    (return n)))
+
+(defn ^:pub ^I32 unquoted [^:mut ^Sink s ^Blob b ^I32 from ^I32 n]
+  (comment "An unquoted value, to whitespace or to the tag's `>`.")
+  (let [^:mut ^I32 j from]
+    (while (< j n)
+      (let [^I32 c (blob-u8 b j)]
+        (if (== (is-space c) 1)
+          (do (emit3 s (tk-attr-value) from (- j from))
+              (return j)))
+        (if (== c (ch-gt))
+          (do (emit3 s (tk-attr-value) from (- j from))
+              (return j)))
+        (set j (+ j 1))))
+    (emit3 s (tk-attr-value) from (- n from))
+    (return n)))
+
+(defn ^:pub ^I32 value-after [^:mut ^Sink s ^Blob b ^I32 i ^I32 n]
+  (comment "An `= value` if one is there, and where it ends. Otherwise `i`.")
+  (comment "Split out because attributes have four forms and nesting them")
+  (comment "inside the attribute loop ran to fifteen levels and one closer.")
+  (let [^I32 j (skip-space b i n)]
+    (if (>= j n)
+      (return j))
+    (if (!= (blob-u8 b j) (ch-eq))
+      ;; NO `=`, SO NO VALUE -- and `j` rather than `i` is deliberate only
+      ;; when a value follows. A valueless attribute must not swallow the
+      ;; whitespace after it, or `<p a b>` loses `b`.
+      (return i))
+    (let [^I32 k (skip-space b (+ j 1) n)]
+      (if (>= k n)
+        (return k))
+      (let [^I32 q (blob-u8 b k)]
+        (if (== q (ch-dq))
+          (return (quoted s b (+ k 1) n (ch-dq))))
+        (if (== q (ch-sq))
+          (return (quoted s b (+ k 1) n (ch-sq))))
+        (return (unquoted s b k n))))))
+
+(defn ^:pub ^I32 attributes [^:mut ^Sink s ^Blob b ^I32 from ^I32 n]
+  (comment "Every attribute of a tag, then the position after its `>`.")
+  (let [^:mut ^I32 i from
+        ^:mut ^I32 done 0]
+    (while (== done 0)
+      (do (set i (skip-space b i n))
+          (if (>= i n)
+            (set done 1)
+            (let [^I32 c (blob-u8 b i)]
+              (if (== c (ch-gt))
+                (do (set i (+ i 1))
+                    (set done 1))
+                (if (== c (ch-slash))
+                  ;; `/>` -- and a `/` not followed by `>` is a stray the
+                  ;; spec says to ignore. Consuming it either way is what
+                  ;; keeps the loop from stalling on one.
+                  (do (emit3 s (tk-self-closing) i 0)
+                      (set i (+ i 1)))
+                  (let [^I32 e (name-end b i n)]
+                    (if (== e i)
+                      ;; Nothing matched and nothing consumed: step over the
+                      ;; byte rather than spin. A tokenizer that can stall on
+                      ;; malformed input is worse than one that mis-parses it.
+                      (set i (+ i 1))
+                      (do (emit3 s (tk-attr-name) i (- e i))
+                          (set i (value-after s b e n)))))))))))
+    (return i)))
+
+(defn ^:pub tokenize [^:mut ^Sink s ^Blob b]
+  (comment "The data state and the tag states, over a whole input.")
+  (let [^I32 n (blob-len b)
+        ^:mut ^I32 i 0
+        ^:mut ^I32 text-from 0]
+    (while (< i n)
+      (if (!= (blob-u8 b i) (ch-lt))
+        (set i (+ i 1))
+        (do (if (> i text-from)
+              (emit3 s (tk-text) text-from (- i text-from)))
+            (let [^I32 after (+ i 1)]
+              (if (>= after n)
+                (do (set i n)
+                    (set text-from n))
+                (let [^I32 c (blob-u8 b after)]
+                  (if (== c (ch-slash))
+                    ;; AN END TAG. `</` then a name, and everything up to the
+                    ;; `>` is skipped -- an end tag takes no attributes, and
+                    ;; the spec says to drop any that appear rather than
+                    ;; refuse the document.
+                    (let [^I32 ns (+ after 1)
+                          ^I32 e (name-end b ns n)]
+                      (emit3 s (tk-end-tag) ns (- e ns))
+                      (set i (attributes s b e n))
+                      (set text-from i))
+                    (if (== (is-alpha c) 1)
+                      (let [^I32 e (name-end b after n)]
+                        (emit3 s (tk-start-tag) after (- e after))
+                        (set i (attributes s b e n))
+                        (set text-from i))
+                      ;; A `<` THAT BEGINS NO TAG IS TEXT, which is why this
+                      ;; does not rewind: the character stays in the run that
+                      ;; started at `text-from`.
+                      (set i (+ i 1))))))))))
+    (if (> n text-from)
+      (emit3 s (tk-text) text-from (- n text-from)))))
