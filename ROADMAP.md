@@ -490,7 +490,9 @@ live with it.
       and the stride (33, for `CounterClockwiseContourIntegral`), not to the
       code. Also missing: the legacy no-semicolon forms, which are a separate
       list in the spec.
-  - [ ] **P2.6c** — comments, doctype, CDATA.
+  - [x] **P2.6c** — comments, doctype, CDATA, and the bogus comment — which is
+    a real token rather than an error, because `<!foo>` appears in the wild and
+    a parser refusing it would refuse the web.
   - [ ] **P2.6d** — RAWTEXT, RCDATA and the script states.
   - [ ] **P2.6e** — html5lib-tests as a conformance corpus.
 - [ ] **P2.7 — HTML tree construction**, including error recovery. The recovery
@@ -772,6 +774,12 @@ issues if nome ever needs them.
   `(defn ^I32 span-width [^span p] ...)` emits `func SpanWidth(p ) int` and
   `spanWidth( p)` — an empty type, silently. Affects all four targets and
   predates the Go work. Found kin `d303099`.
+* **C# forbids a local that shadows one in an enclosing scope** (CS0136), where
+  Rust, Go and Java allow it. Four `e`s in sibling branches compiled in three
+  languages and not the fourth. Both C# constraints found so far are about
+  NAMES and both are invisible until something compiles — which suggests kin
+  could check them, since it knows every name it emits and the scope it emits
+  it into. Found nome P2.6c.
 * **C# forbids a member named like its enclosing type**, and kin does not
   notice. A `defdata` called `tracks` in namespace `nome.tracks` gives
   `error CS0542` while Rust, Go and Java accept it. kin knows both the
