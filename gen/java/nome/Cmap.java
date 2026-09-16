@@ -107,6 +107,10 @@ public final class Cmap {
         }
         return glyphInFormat4(b, sub, cp);
     }
+    public static int tableOf(byte[] b, int tag) {
+        // Public, so the GSUB spike finds its table the same way.
+        return tableOffset(b, tag);
+    }
     public static int probe(byte[] b) {
         // A=36 V=57 f=73 i=76 in LiberationSansBold, per hb-shape.
         return ((glyphFor(b, 65) * 1) + (glyphFor(b, 86) * 2)) + ((glyphFor(b, 102) * 3) + (glyphFor(b, 105) * 5));

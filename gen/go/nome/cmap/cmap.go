@@ -115,6 +115,11 @@ func GlyphFor(b []byte, cp int32) int32 {
 	return GlyphInFormat4(b, sub, cp)
 }
 
+func TableOf(b []byte, tag int32) int32 {
+	// Public, so the GSUB spike finds its table the same way.
+	return TableOffset(b, tag)
+}
+
 func Probe(b []byte) int32 {
 	// A=36 V=57 f=73 i=76 in LiberationSansBold, per hb-shape.
 	return ((GlyphFor(b, 65) * 1) + (GlyphFor(b, 86) * 2)) + ((GlyphFor(b, 102) * 3) + (GlyphFor(b, 105) * 5))

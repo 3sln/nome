@@ -104,6 +104,10 @@ pub fn glyph_for(b: &[u8], cp: i32) -> i32 {
     }
     return glyph_in_format4(b, sub, cp);
 }
+pub fn table_of(b: &[u8], tag: i32) -> i32 {
+    // Public, so the GSUB spike finds its table the same way.
+    return table_offset(b, tag);
+}
 pub fn probe(b: &[u8]) -> i32 {
     // A=36 V=57 f=73 i=76 in LiberationSansBold, per hb-shape.
     return ((glyph_for(b, 65) * 1) + (glyph_for(b, 86) * 2)) + ((glyph_for(b, 102) * 3) + (glyph_for(b, 105) * 5));

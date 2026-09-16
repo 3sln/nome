@@ -1,0 +1,106 @@
+;; SPIKE P1.3c: GSUB LigatureSubst, in kin.
+;;
+;; One lookup type -- 4, the ligature one -- reached the way a shaper reaches
+;; it: find the table, find the feature by its four-byte tag, take its lookup,
+;; walk the coverage to an index, then walk that glyph's ligature set looking
+;; for one whose components match what follows.
+;;
+;; THE LIGATURE HERE IS HEBREW, and that is the font's doing rather than a
+;; choice. LiberationSansBold has exactly one `dlig` ligature -- U+05D0 ALEF
+;; plus U+05DC LAMED becoming U+FB4F, glyphs 1280 + 1292 -> 2296 -- and no
+;; `liga` at all, so `fi` stays two glyphs however it is asked. A spike that
+;; insisted on `fi` would have needed a different font; a spike that only
+;; needs LigatureSubst does not care which pair it is.
+;;
+;; COVERAGE HAS TWO FORMATS and both are here, because a font picks whichever
+;; is smaller and a parser that handles one works until it meets the other.
+(ns nome.gsub
+  (:require [nome.lang :refer [I32 Blob]]
+            [nome.port :refer [blob-u16]]
+            [kin.lang :refer [defn return let set while if comment do
+                              + - * < > <= >= == != quot]]))
+
+(defn ^I32 u32 [^Blob b ^I32 i]
+  (return (+ (* (blob-u16 b i) 65536) (blob-u16 b (+ i 2)))))
+
+(defn ^:pub ^I32 feature-first-lookup [^Blob b ^I32 gsub ^I32 tag]
+  (comment "The first lookup index of the feature with this tag, or -1.")
+  (let [^I32 fl (+ gsub (blob-u16 b (+ gsub 6)))
+        ^I32 n (blob-u16 b fl)
+        ^:mut ^I32 i 0
+        ^:mut ^I32 found -1]
+    (while (< i n)
+      (do (let [^I32 rec (+ (+ fl 2) (* i 6))]
+            (if (== (u32 b rec) tag)
+              (let [^I32 ft (+ fl (blob-u16 b (+ rec 4)))]
+                (if (> (blob-u16 b (+ ft 2)) 0)
+                  (set found (blob-u16 b (+ ft 4)))))))
+          (set i (+ i 1))))
+    (return found)))
+
+(defn ^:pub ^I32 lookup-subtable [^Blob b ^I32 gsub ^I32 idx ^I32 want-type]
+  (comment "Subtable 0 of lookup `idx`, if it is the type asked for, else -1.")
+  (let [^I32 ll (+ gsub (blob-u16 b (+ gsub 8)))
+        ^I32 lk (+ ll (blob-u16 b (+ (+ ll 2) (* idx 2))))]
+    (if (!= (blob-u16 b lk) want-type)
+      (return -1))
+    (if (== (blob-u16 b (+ lk 4)) 0)
+      (return -1))
+    (return (+ lk (blob-u16 b (+ lk 6))))))
+
+(defn ^:pub ^I32 coverage-index [^Blob b ^I32 cov ^I32 g]
+  (comment "Where `g` sits in a coverage table, or -1. Both formats.")
+  (let [^I32 fmt (blob-u16 b cov)
+        ^I32 n (blob-u16 b (+ cov 2))
+        ^:mut ^I32 i 0
+        ^:mut ^I32 found -1]
+    (if (== fmt 1)
+      (while (< i n)
+        (do (if (== (blob-u16 b (+ (+ cov 4) (* i 2))) g)
+              (set found i))
+            (set i (+ i 1)))))
+    (if (== fmt 2)
+      (while (< i n)
+        (do (let [^I32 rec (+ (+ cov 4) (* i 6))
+                  ^I32 s (blob-u16 b rec)
+                  ^I32 e (blob-u16 b (+ rec 2))]
+              (if (<= s g)
+                (if (<= g e)
+                  (set found (+ (blob-u16 b (+ rec 4)) (- g s))))))
+            (set i (+ i 1)))))
+    (return found)))
+
+(defn ^:pub ^I32 ligate-pair [^Blob b ^I32 sub ^I32 g1 ^I32 g2]
+  (comment "A two-component ligature of g1+g2 through a LigatureSubst, or 0.")
+  (if (!= (blob-u16 b sub) 1)
+    (return 0))
+  (let [^I32 cov (+ sub (blob-u16 b (+ sub 2)))
+        ^I32 ci (coverage-index b cov g1)]
+    (if (< ci 0)
+      (return 0))
+    (if (>= ci (blob-u16 b (+ sub 4)))
+      (return 0))
+    (let [^I32 ls (+ sub (blob-u16 b (+ (+ sub 6) (* ci 2))))
+          ^I32 n (blob-u16 b ls)
+          ^:mut ^I32 i 0
+          ^:mut ^I32 got 0]
+      (while (< i n)
+        (do (let [^I32 lig (+ ls (blob-u16 b (+ (+ ls 2) (* i 2))))]
+              ;; `compCount` COUNTS THE FIRST GLYPH, which is not in the
+              ;; component array -- it is the one coverage matched. So a pair
+              ;; is compCount 2 with a single component listed.
+              (if (== (blob-u16 b (+ lig 2)) 2)
+                (if (== (blob-u16 b (+ lig 4)) g2)
+                  (set got (blob-u16 b lig)))))
+            (set i (+ i 1))))
+      (return got))))
+
+(defn ^:pub ^I32 ligate [^Blob b ^I32 gsub ^I32 tag ^I32 g1 ^I32 g2]
+  (comment "The whole path: feature by tag, its lookup, the substitution.")
+  (let [^I32 idx (feature-first-lookup b gsub tag)]
+    (if (< idx 0)
+      (return 0))
+    (let [^I32 sub (lookup-subtable b gsub idx 4)]
+      (if (< sub 0)
+        (return 0))
+      (return (ligate-pair b sub g1 g2)))))

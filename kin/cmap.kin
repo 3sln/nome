@@ -108,6 +108,10 @@
       (if (< sub 0) (return 0))
       (return (glyph-in-format4 b sub cp)))))
 
+(defn ^:pub ^I32 table-of [^Blob b ^I32 tag]
+  (comment "Public, so the GSUB spike finds its table the same way.")
+  (return (table-offset b tag)))
+
 (defn ^:pub ^I32 probe [^Blob b]
   (comment "A=36 V=57 f=73 i=76 in LiberationSansBold, per hb-shape.")
   (return (+ (+ (* (glyph-for b 65) 1) (* (glyph-for b 86) 2))
