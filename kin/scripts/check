@@ -128,7 +128,6 @@ import (
 	"nome/cmap"
 	"nome/gpos"
 	"nome/ir"
-	"nome/port"
 	"nome/gsub"
 	"nome/fixpoint"
 	"nome/fragment"
@@ -145,7 +144,7 @@ func main() {
 			cmap.GlyphFor(font, 0x05D0), cmap.GlyphFor(font, 0x05DC)),
 		gpos.Kern(font, cmap.TableOf(font, 0x47504F53), 0x6B65726E,
 			cmap.GlyphFor(font, 65), cmap.GlyphFor(font, 86)))
-	var sink port.Sink
+	var sink strings.Builder
 	ir.EmitLayout(&sink, 100)
 	fmt.Println(strings.TrimRight(sink.String(), " "))
 }

@@ -95,8 +95,14 @@
   implementations that have to agree byte for byte, which is the risk this
   design exists to remove."
   {:name 'Sink
-   :types {:rust "&mut String" :go "*port.Sink"
+   :types {:rust "&mut String" :go "*strings.Builder"
            :java "StringBuilder" :csharp "System.Text.StringBuilder"}
+   ;; THE TYPE SAYS WHAT IT NEEDS. Only Go does: `StringBuilder` needs no
+   ;; import in Java, C# takes it fully qualified, and `String` is in Rust's
+   ;; prelude. `kin.lang/type-of` asks every tag this wherever a type becomes
+   ;; text, so a parameter, a return, a local and a struct field all register
+   ;; it without any of them knowing which language is reading.
+   :needs {:go "strings"}
    :zero {:go "nil"}})
 
 (def LayoutUnit

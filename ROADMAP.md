@@ -644,6 +644,7 @@ would rather kin stayed still).
 | [ ] | D17 | **The Go shape vocabulary lives in kin, not nome** | Every kin consumer gets it, and it earns flint's gate and kin's suite as test consumers instead of nome's alone. Only project-specific vocabulary stays here |
 
 ---
+| [ ] | D35 | A tag may carry `:needs` beside `:types`, and `type-of` is the one place a resolved tag becomes text | The place a type becomes text is the place that knows an import is needed. My first fix aliased the type into an already-imported package — a workaround in the consumer for a gap in the mechanism. Six sites read `[:types (t ctx)]` directly and now all go through `type-of`, so a tag added tomorrow is asked at every site rather than the ones somebody remembered |
 | [ ] | D33 | Go's emitter puts a blank line between top-level forms | `gofmt` inserts one between a multi-line `var` and a `func` and rewrites the file otherwise. Narrows D25 rather than reversing it |
 | [ ] | D34 | flint's gate is compared as a failure SET, not an exit code | That tree is worked on concurrently, so its own failures come and go; six cleared between two runs once, which an exit code would have reported as an improvement from kin |
 
@@ -675,12 +676,6 @@ issues if nome ever needs them.
   predates the Go work. Found kin `d303099`.
 * **`defstruct` has no constructor form**, so a struct can be declared but not
   built by `kin.lang` alone.
-* **A tag whose TYPE needs an import has no way to say so.** `need!` is
-  call-driven — a form asks while rendering — but a type in a signature is
-  rendered only by `defn` and asks for nothing. Go's `*strings.Builder`
-  parameter gave `undefined: strings`. Worked around by aliasing the type in
-  the port package, which a call already imports; the general case is open.
-  Found nome `81f3432`.
 * **`:default-tag nil` emits an untyped local, and it bit nome immediately.**
   An unannotated `let` whose initialiser has no tag emits `  t = x % y;` in
   Java and `let t:  = x % y;` in Rust — no type, no error at generate time.

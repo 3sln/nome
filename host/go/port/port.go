@@ -9,17 +9,6 @@ import (
 	"strings"
 )
 
-// Sink IS ALIASED HERE so that the generated code's signatures need only the
-// import a CALL already brings in.
-//
-// kin's `need!` is call-driven: a form asks for what it needs while
-// rendering, and the target's `:emit` writes the header. A TYPE in a
-// signature asks for nothing -- nothing renders it but `defn` -- so
-// `*strings.Builder` in a parameter list gave `undefined: strings`. Naming
-// the type in the package the calls already import sidesteps that, and
-// costs one line.
-type Sink = strings.Builder
-
 // @kin:link:form:utf8-len: {:template "port.Utf8Len({0})" :import "nome/port" :arity 1}
 //
 // `:import` IS GO'S ALONE, and it is why the payload is opaque to kin. Rust

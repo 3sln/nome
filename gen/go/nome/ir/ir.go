@@ -5,6 +5,7 @@ package ir
 
 import (
 	"nome/port"
+	"strings"
 )
 
 var Items [16]int32 = [16]int32{
@@ -22,7 +23,7 @@ func irVersion() int32 {
 	return 1
 }
 
-func EmitLayout(s *port.Sink, pageHeight int32) {
+func EmitLayout(s *strings.Builder, pageHeight int32) {
 	// The IR: a version, a page height, then four numbers per fragment.
 	// page, index, y within the page, height.
 	port.SinkI32(s, irVersion())
