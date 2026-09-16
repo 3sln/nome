@@ -371,7 +371,15 @@ else is written against.
   "not worse than hand-written" rule. **The largest bet in SPEC §5.1** and the
   worst to reverse — if it fails, per-target shaping means per-target pagination
   and the project's central claim goes with it.
-- [ ] **P1.4 — Fragment tree + serialization + identity harness.** The IR, its
+- [x] **P1.4 — Fragment tree + serialization + identity harness.** nome
+  `81f3432`. **The IR is a STREAM, not a structure**, and two constraints
+  decided that between them: `kin.lang` cannot allocate, so layout written in
+  it cannot build a tree and hand it back; and SPEC 9.1's gate compares
+  serialized IR anyway, so there is nothing in the middle for four languages to
+  disagree about. Every host owes one function — append a decimal and a space
+  — and the format is the ORDER of the emitting calls.
+  `test/ir/layout-100.ir` is committed; all four reproduce it; changing one
+  digit turns the gate red. Original note: The IR, its
   wire format, and the harness that runs one input through N targets and diffs.
   Nothing is verifiable across languages until this exists, so it gates Phase 2's
   Go work.
@@ -667,6 +675,12 @@ issues if nome ever needs them.
   predates the Go work. Found kin `d303099`.
 * **`defstruct` has no constructor form**, so a struct can be declared but not
   built by `kin.lang` alone.
+* **A tag whose TYPE needs an import has no way to say so.** `need!` is
+  call-driven — a form asks while rendering — but a type in a signature is
+  rendered only by `defn` and asks for nothing. Go's `*strings.Builder`
+  parameter gave `undefined: strings`. Worked around by aliasing the type in
+  the port package, which a call already imports; the general case is open.
+  Found nome `81f3432`.
 * **`:default-tag nil` emits an untyped local, and it bit nome immediately.**
   An unannotated `let` whose initialiser has no tag emits `  t = x % y;` in
   Java and `let t:  = x % y;` in Rust — no type, no error at generate time.
