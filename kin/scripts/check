@@ -33,15 +33,23 @@ fails=0
 # structure: there is nothing in the middle for four languages to disagree
 # about.
 ir_want=$(cat test/ir/layout-100.ir)
+tracks_want=$(cat test/ir/tracks-600.ir)
 report() {                      # report <target> <output>
   answer=$(printf '%s\n' "$2" | sed -n 1p)
   ir=$(printf '%s\n' "$2" | sed -n 2p | sed 's/ *$//')
+  tr=$(printf '%s\n' "$2" | sed -n 3p | sed 's/ *$//')
   echo "  $1 $answer"
   [ "$answer" = "$expected" ] || { echo "    FAIL expected \`$expected\`"; fails=$((fails+1)); }
   if [ "$ir" != "$ir_want" ]; then
     echo "    FAIL the IR differs from test/ir/layout-100.ir"
     echo "      want $ir_want"
     echo "      got  $ir"
+    fails=$((fails+1))
+  fi
+  if [ "$tr" != "$tracks_want" ]; then
+    echo "    FAIL the track sizes differ from test/ir/tracks-600.ir"
+    echo "      want $tracks_want"
+    echo "      got  $tr"
     fails=$((fails+1))
   fi
 }
@@ -55,7 +63,7 @@ refused() {                     # refused <target> <compiler output>
 mkdir -p "$work/rust"
 cp gen/rust/nome/hello.rs "$work/rust/hello.rs"
 cp host/rust/src/port.rs "$work/rust/port.rs"
-cp gen/rust/nome/fragment.rs gen/rust/nome/fixpoint.rs gen/rust/nome/bytes.rs gen/rust/nome/cmap.rs gen/rust/nome/gsub.rs gen/rust/nome/gpos.rs gen/rust/nome/ir.rs "$work/rust/"
+cp gen/rust/nome/fragment.rs gen/rust/nome/fixpoint.rs gen/rust/nome/bytes.rs gen/rust/nome/cmap.rs gen/rust/nome/gsub.rs gen/rust/nome/gpos.rs gen/rust/nome/ir.rs gen/rust/nome/tracks.rs "$work/rust/"
 cat > "$work/rust/main.rs" <<'MAIN'
 mod bytes;
 mod cmap;
@@ -64,6 +72,7 @@ mod fragment;
 mod gpos;
 mod gsub;
 mod ir;
+mod tracks;
 mod hello;
 mod port;
 fn main() {
@@ -80,6 +89,9 @@ fn main() {
     let mut sink = String::new();
     ir::emit_layout(&mut sink, 100);
     println!("{}", sink.trim_end());
+    let mut ts = String::new();
+    tracks::emit_tracks(&mut ts, 600);
+    println!("{}", ts.trim_end());
 }
 MAIN
 # COMPILE AND RUN ARE CAPTURED SEPARATELY. Folding rustc's stderr into the
@@ -111,6 +123,8 @@ mkdir -p "$work/go/gpos"
 cp gen/go/nome/gpos/gpos.go "$work/go/gpos/gpos.go"
 mkdir -p "$work/go/ir"
 cp gen/go/nome/ir/ir.go "$work/go/ir/ir.go"
+mkdir -p "$work/go/tracks"
+cp gen/go/nome/tracks/tracks.go "$work/go/tracks/tracks.go"
 cat > "$work/go/go.mod" <<'MOD'
 module nome
 
@@ -128,6 +142,7 @@ import (
 	"nome/cmap"
 	"nome/gpos"
 	"nome/ir"
+	"nome/tracks"
 	"nome/gsub"
 	"nome/fixpoint"
 	"nome/fragment"
@@ -147,6 +162,9 @@ func main() {
 	var sink strings.Builder
 	ir.EmitLayout(&sink, 100)
 	fmt.Println(strings.TrimRight(sink.String(), " "))
+	var ts strings.Builder
+	tracks.EmitTracks(&ts, 600)
+	fmt.Println(strings.TrimRight(ts.String(), " "))
 }
 MAIN
 # gofmt is the tightest check available on the Go side and it is free: it
@@ -164,7 +182,7 @@ JDK="${NOME_JDK:-/opt/homebrew/opt/openjdk}"
 [ -x "$JDK/bin/javac" ] || JDK=$(/usr/libexec/java_home 2>/dev/null || true)
 if [ -x "$JDK/bin/javac" ]; then
   mkdir -p "$work/java/nome"
-  cp gen/java/nome/Hello.java gen/java/nome/Fragment.java gen/java/nome/Fixpoint.java gen/java/nome/Bytes.java gen/java/nome/Cmap.java gen/java/nome/Gsub.java gen/java/nome/Gpos.java gen/java/nome/Ir.java host/java/nome/Port.java "$work/java/nome/"
+  cp gen/java/nome/Hello.java gen/java/nome/Fragment.java gen/java/nome/Fixpoint.java gen/java/nome/Bytes.java gen/java/nome/Cmap.java gen/java/nome/Gsub.java gen/java/nome/Gpos.java gen/java/nome/Ir.java gen/java/nome/Tracks.java host/java/nome/Port.java "$work/java/nome/"
   cat > "$work/java/Main.java" <<'MAIN'
 public class Main {
     public static void main(String[] a) throws Exception {
@@ -188,10 +206,13 @@ public class Main {
         StringBuilder sink = new StringBuilder();
         nome.Ir.emitLayout(sink, 100);
         System.out.println(sink.toString().stripTrailing());
+        StringBuilder ts = new StringBuilder();
+        nome.Tracks.emitTracks(ts, 600);
+        System.out.println(ts.toString().stripTrailing());
     }
 }
 MAIN
-  if out=$(cd "$work/java" && "$JDK/bin/javac" -d . nome/Hello.java nome/Fragment.java nome/Fixpoint.java nome/Bytes.java nome/Cmap.java nome/Gsub.java nome/Gpos.java nome/Ir.java nome/Port.java Main.java 2>&1 \
+  if out=$(cd "$work/java" && "$JDK/bin/javac" -d . nome/Hello.java nome/Fragment.java nome/Fixpoint.java nome/Bytes.java nome/Cmap.java nome/Gsub.java nome/Gpos.java nome/Ir.java nome/Tracks.java nome/Port.java Main.java 2>&1 \
              && "$JDK/bin/java" Main "$font" 2>&1); then
     report "java   " "$out"
   else
@@ -204,7 +225,7 @@ fi
 # --- C# ---------------------------------------------------------------------
 if command -v dotnet > /dev/null 2>&1; then
   mkdir -p "$work/cs"
-  cp gen/csharp/Nome/Hello.cs gen/csharp/Nome/Fragment.cs gen/csharp/Nome/Fixpoint.cs gen/csharp/Nome/Bytes.cs gen/csharp/Nome/Cmap.cs gen/csharp/Nome/Gsub.cs gen/csharp/Nome/Gpos.cs gen/csharp/Nome/Ir.cs host/csharp/Nome/Port.cs "$work/cs/"
+  cp gen/csharp/Nome/Hello.cs gen/csharp/Nome/Fragment.cs gen/csharp/Nome/Fixpoint.cs gen/csharp/Nome/Bytes.cs gen/csharp/Nome/Cmap.cs gen/csharp/Nome/Gsub.cs gen/csharp/Nome/Gpos.cs gen/csharp/Nome/Ir.cs gen/csharp/Nome/Tracks.cs host/csharp/Nome/Port.cs "$work/cs/"
   cat > "$work/cs/Program.cs" <<'MAIN'
 byte[] font = System.IO.File.ReadAllBytes(args[0]);
 System.Console.WriteLine(nome.Hello.Gcd(12, 18) + " " + nome.Hello.Gcd(42, 63)
@@ -225,6 +246,9 @@ System.Console.WriteLine(nome.Hello.Gcd(12, 18) + " " + nome.Hello.Gcd(42, 63)
 var sink = new System.Text.StringBuilder();
 nome.Ir.EmitLayout(sink, 100);
 System.Console.WriteLine(sink.ToString().TrimEnd());
+var ts = new System.Text.StringBuilder();
+nome.Tracks.EmitTracks(ts, 600);
+System.Console.WriteLine(ts.ToString().TrimEnd());
 MAIN
   cat > "$work/cs/cs.csproj" <<'PROJ'
 <Project Sdk="Microsoft.NET.Sdk">

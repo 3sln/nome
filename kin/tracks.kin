@@ -1,0 +1,180 @@
+;; SPIKE P1.5: grid track sizing, as a pure function.
+;;
+;; The largest single algorithm in the engine (css-grid-1 section 11), and the
+;; question here is not whether grid works -- it is whether the kin vocabulary
+;; can express a real algorithm rather than a walk over bytes. `cmap`, `GSUB`
+;; and `GPOS` are offset arithmetic; this has a fixed-point loop over a set of
+;; tracks with three interacting size functions, which is a different shape.
+;;
+;; WHAT IS HERE, and it is a slice rather than the whole:
+;;
+;;   * three track kinds -- a fixed length, `auto`, and `Nfr`;
+;;   * base sizes seeded from the kind, `auto` taking its content contribution;
+;;   * MAXIMISE: distribute free space equally to `auto` tracks, which is
+;;     step 3 of the spec's algorithm;
+;;   * EXPAND FLEXIBLE TRACKS: `find the size of an fr`, which is the part
+;;     that is a loop rather than a formula -- a track whose flex share comes
+;;     out BELOW its base size is frozen at its base and taken out of the
+;;     calculation, and the remaining tracks are re-divided. That re-entry is
+;;     the whole reason the spec has a sub-algorithm here.
+;;
+;; WHAT IS NOT: spanning items, min/max functions, `minmax()`, percentages,
+;; intrinsic contributions from items spanning several tracks. Those are more
+;; of the same and none of them changes the shape.
+;;
+;; The answer is the resolved size of each track, emitted into the IR sink --
+;; so the identity gate covers it for free.
+(ns nome.tracks
+  (:require [nome.lang :refer [I32 Sink]]
+            [nome.port :refer [sink-i32]]
+            [kin.lang :refer [defn return let set while if comment do
+                              defdata + - * < > <= >= == != quot]]))
+
+;; kind: 0 = fixed, 1 = auto, 2 = flexible.  arg: the length, or the flex
+;; factor, or the content contribution for an `auto`.
+;; NAMED `track-list` AND NOT `tracks`, which is C#'s doing. This namespace
+;; is `nome.tracks`, so its C# class is `Tracks` -- and C# alone forbids a
+;; member with the same name as its enclosing type:
+;;
+;;     error CS0542: 'Tracks': member names cannot be the same as their
+;;     enclosing type
+;;
+;; Rust, Go and Java all accept it. Nothing in kin notices, so the source
+;; carries the constraint; see ROADMAP's kin findings.
+(defdata ^:pub track-list
+  :emitter kin.lang/flat-array
+  :stride 2
+  :data [0 100      ; 100px
+         1 30       ; auto, content wants 30
+         2 1        ; 1fr
+         2 3        ; 3fr
+         1 50]      ; auto, content wants 50
+  :accessors {^I32 track-count [^I32 ignored]
+              ^I32 track-at [^I32 ignored ^I32 i ^I32 f]})
+
+(defn ^I32 kind-fixed [] (return 0))
+(defn ^I32 kind-auto [] (return 1))
+(defn ^I32 kind-flex [] (return 2))
+
+(defn ^:pub ^I32 base-size [^I32 i]
+  (comment "A track's base size before any free space is distributed.")
+  (let [^I32 k (track-at 0 i 0)]
+    (if (== k (kind-flex))
+      (return 0))
+    (return (track-at 0 i 1))))
+
+(defn ^:pub ^I32 used-by-bases [^I32 n]
+  (let [^:mut ^I32 i 0
+        ^:mut ^I32 sum 0]
+    (while (< i n)
+      (do (set sum (+ sum (base-size i)))
+          (set i (+ i 1))))
+    (return sum)))
+
+(defn ^:pub ^I32 bit-of [^I32 mask ^I32 i]
+  (comment "Bit `i` of a mask, without a shift operator in the vocabulary.")
+  (let [^:mut ^I32 v mask
+        ^:mut ^I32 j 0]
+    (while (< j i)
+      (do (set v (quot v 2))
+          (set j (+ j 1))))
+    (return (- v (* (quot v 2) 2)))))
+
+(defn ^:pub ^I32 set-bit [^I32 mask ^I32 i]
+  (let [^:mut ^I32 p 1
+        ^:mut ^I32 j 0]
+    (while (< j i)
+      (do (set p (* p 2))
+          (set j (+ j 1))))
+    (if (== (bit-of mask i) 1)
+      (return mask))
+    (return (+ mask p))))
+
+(defn ^:pub ^I32 flex-sum [^I32 n ^I32 frozen-mask]
+  (comment "Total flex factor of the tracks still in the calculation.")
+  (let [^:mut ^I32 i 0
+        ^:mut ^I32 sum 0]
+    (while (< i n)
+      (do (if (== (track-at 0 i 0) (kind-flex))
+            (if (== (bit-of frozen-mask i) 0)
+              (set sum (+ sum (track-at 0 i 1)))))
+          (set i (+ i 1))))
+    (return sum)))
+
+
+
+(defn ^:pub ^I32 fr-size [^I32 n ^I32 space]
+  (comment "FIND THE SIZE OF AN FR, and it is a loop rather than a formula.")
+  (comment "A flexible track whose share falls below its base is frozen at")
+  (comment "its base and leaves the calculation; the rest are re-divided.")
+  (let [^:mut ^I32 frozen 0
+        ^:mut ^I32 left space
+        ^:mut ^I32 done 0
+        ^:mut ^I32 answer 0
+        ^:mut ^I32 rounds 0]
+    (while (== done 0)
+      (do (set rounds (+ rounds 1))
+          (let [^I32 total (flex-sum n frozen)]
+            (if (<= total 0)
+              (do (set done 1)
+                  (set answer 0))
+              (let [^I32 share (quot left total)
+                    ^:mut ^I32 i 0
+                    ^:mut ^I32 froze 0]
+                ;; A track whose flex share does not reach its base size is
+                ;; frozen. Checking every track each round is what makes this
+                ;; a fixpoint rather than one division.
+                (while (< i n)
+                  (do (if (== (track-at 0 i 0) (kind-flex))
+                        (if (== (bit-of frozen i) 0)
+                          (if (< (* share (track-at 0 i 1)) (base-size i))
+                            (do (set frozen (set-bit frozen i))
+                                (set left (- left (base-size i)))
+                                (set froze 1)))))
+                      (set i (+ i 1))))
+                (if (== froze 0)
+                  (do (set done 1)
+                      (set answer share))))))
+          (if (> rounds 16)
+            (do (set done 1)
+                (set answer 0)))))
+    (return answer)))
+
+(defn ^:pub ^I32 auto-count [^I32 n]
+  (let [^:mut ^I32 i 0
+        ^:mut ^I32 c 0]
+    (while (< i n)
+      (do (if (== (track-at 0 i 0) (kind-auto))
+            (set c (+ c 1)))
+          (set i (+ i 1))))
+    (if (== c 0)
+      (return 1))
+    (return c)))
+
+(defn ^:pub ^I32 track-size [^I32 i ^I32 n ^I32 avail]
+  (comment "The resolved size of one track.")
+  (let [^I32 k (track-at 0 i 0)
+        ^I32 bases (used-by-bases n)
+        ^I32 free (- avail bases)]
+    (if (== k (kind-flex))
+      (do (if (<= free 0)
+            (return 0))
+          (return (* (fr-size n free) (track-at 0 i 1)))))
+    ;; MAXIMISE: an `auto` track shares whatever the flexible tracks leave.
+    ;; With any flexible track present they take it all, which is what `fr`
+    ;; means.
+    (if (== k (kind-auto))
+      (do (if (> (flex-sum n 0) 0)
+            (return (base-size i)))
+          (return (+ (base-size i) (quot free (auto-count n))))))
+    (return (base-size i))))
+
+
+(defn ^:pub emit-tracks [^:mut ^Sink s ^I32 avail]
+  (comment "Every track's resolved size, into the IR.")
+  (let [^I32 n (track-count 0)
+        ^:mut ^I32 i 0]
+    (sink-i32 s avail)
+    (while (< i n)
+      (do (sink-i32 s (track-size i n avail))
+          (set i (+ i 1))))))
