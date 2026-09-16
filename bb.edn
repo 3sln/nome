@@ -16,4 +16,6 @@
   emit  {:doc "Write a source's modules.        bb emit kin/hello.kin"
          :task (apply shell "kin/scripts/emit" *command-line-args*)}
   check {:doc "Generate, compile and run every target; require one answer."
-         :task (shell "kin/scripts/check")}}}
+         :task (shell "kin/scripts/check")}
+  drift {:doc "Is the committed generated code what the sources say?"
+         :task (shell "kin/scripts/drift")}}}

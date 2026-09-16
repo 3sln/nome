@@ -11,9 +11,19 @@
   `kin.lang` gets Rust, Java and C# from the first and Go from the second
   without its `ns` form saying anything about either."
   (:require [kin.project :as kp]
+            [kin.vfs :as vfs]
             [nome.targets :as targets]))
 
 (def project
   (delay (kp/load-project {:vocabularies '[nome.lang kin.lang]
                            :targets targets/targets
-                           :target-order [:rust :go :java :csharp]})))
+                           :target-order [:rust :go :java :csharp]
+                           ;; `:sources` IS WHAT MAKES THE DRIFT GATE POSSIBLE.
+                           ;; `kp/destinations` answers every `[target path]`
+                           ;; the project would write, and that list is not
+                           ;; knowable any other way once a destination is a
+                           ;; function rather than a table -- so a gate that
+                           ;; re-emits everything and compares needs the
+                           ;; project to be able to say what `everything` is.
+                           :sources {:vfs (vfs/disk-vfs "kin")
+                                     :match "*.kin"}})))
