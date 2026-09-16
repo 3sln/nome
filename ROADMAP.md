@@ -493,7 +493,13 @@ live with it.
   - [x] **P2.6c** — comments, doctype, CDATA, and the bogus comment — which is
     a real token rather than an error, because `<!foo>` appears in the wild and
     a parser refusing it would refuse the web.
-  - [ ] **P2.6d** — RAWTEXT, RCDATA and the script states.
+  - [~] **P2.6d** — RAWTEXT, RCDATA, PLAINTEXT and script-as-RAWTEXT. Nine
+    elements, four modes; `<` is text inside `<style>` and `<script>` while
+    `&amp;` still decodes inside `<title>`.
+    - [ ] **The script escape states are not written.** `<!--` inside
+      `<script>` opens a run the spec spends four more states on, during which
+      `</script>` does NOT close the element. Script currently behaves as plain
+      RAWTEXT, which is right for every script without a comment in it.
   - [ ] **P2.6e** — html5lib-tests as a conformance corpus.
 - [ ] **P2.7 — HTML tree construction**, including error recovery. The recovery
   rules *are* the compatibility story.
@@ -729,6 +735,7 @@ would rather kin stayed still).
 | [ ] | D17 | **The Go shape vocabulary lives in kin, not nome** | Every kin consumer gets it, and it earns flint's gate and kin's suite as test consumers instead of nome's alone. Only project-specific vocabulary stays here |
 
 ---
+| [ ] | D43 | A row index carries no memory of which table it came from | The RCDATA branch read a named entity's length out of `special-at` rather than `entity-at`. Different strides, so it would have taken the wrong bytes silently. Caught by reading rather than by a gate — the kind of mistake that argues for distinct accessors per table rather than a bare integer |
 | [ ] | D42 | A probe that decides whether to emit must not itself emit | `a&amp;b` came out `charref, "a", "b"`: deciding whether to flush the pending text requires knowing whether this is a reference, and finding that out had already emitted one. The parse functions are pure and the caller emits |
 | [ ] | D40 | Go's unit is `{:name <package> :qualified <import path>}` on the target, not a kin change | kin already carries both: `unit-import` reads `:qualified` for a header, `default-cross-unit` reads `:name` for a reference. The target describes its own language, as `:reserved` and `:local-name` do |
 | [ ] | D41 | `emit` always emits every source, never one | A namespace resolves a reference against what another EXPORTS, and a generated namespace's exports exist only once it is analysed. `emit-all!` walks the DAG and is atomic over the batch |
