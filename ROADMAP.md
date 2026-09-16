@@ -644,6 +644,7 @@ would rather kin stayed still).
 | [ ] | D17 | **The Go shape vocabulary lives in kin, not nome** | Every kin consumer gets it, and it earns flint's gate and kin's suite as test consumers instead of nome's alone. Only project-specific vocabulary stays here |
 
 ---
+| [ ] | D36 | flint's gate is not run while flint's own session is active | `check-kin` emits into that tree before comparing, so two runs are two writers. Corroboration is not worth corrupting somebody else's working tree |
 | [ ] | D35 | A tag may carry `:needs` beside `:types`, and `type-of` is the one place a resolved tag becomes text | The place a type becomes text is the place that knows an import is needed. My first fix aliased the type into an already-imported package — a workaround in the consumer for a gap in the mechanism. Six sites read `[:types (t ctx)]` directly and now all go through `type-of`, so a tag added tomorrow is asked at every site rather than the ones somebody remembered |
 | [ ] | D33 | Go's emitter puts a blank line between top-level forms | `gofmt` inserts one between a multi-line `var` and a `func` and rewrites the file otherwise. Narrows D25 rather than reversing it |
 | [ ] | D34 | flint's gate is compared as a failure SET, not an exit code | That tree is worked on concurrently, so its own failures come and go; six cleared between two runs once, which an exit code would have reported as an improvement from kin |
@@ -660,6 +661,14 @@ being edited in that tree.
 `grep FAIL` before and after, and require them identical. Six failures cleared
 between two runs on one occasion — by work in flint, not by anything in kin —
 which an exit code would have reported as an improvement.
+
+**AND DO NOT RUN IT WHILE FLINT'S OWN SESSION IS WORKING.** `check-kin` EMITS
+into that tree before comparing, so two runs at once are two writers. Observed
+2026-09-16: five `check-kin` processes at once, one of them flint's own session
+waiting on its result, the rest mine. kin's suite (278 assertions) and
+`examples/go` already gate a kin change; flint's gate is corroboration, and
+corroboration is not worth corrupting somebody else's working tree for.
+Check `pgrep -f check-kin` first.
 
 ---
 
