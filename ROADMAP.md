@@ -310,7 +310,9 @@ else is written against.
   `project()` signature before ten subsystems are written against it.
 - [~] **P1.3 — Shaping in kin.** Scoped into five, because it is the largest
   spike and "does shaping port" is not one question:
-  - [ ] **P1.3a** — the `Blob` port and big-endian readers. Every sfnt table is
+  - [x] **P1.3a** — the `Blob` port and big-endian readers. nome `3c79e57`.
+    All four answer 99577; removing Java's `& 0xFF` gives 99065, short by
+    exactly the `0xFF` term read as -1 and doubled. Original note: Every sfnt table is
     big-endian, and the four languages disagree about byte signedness — Java's
     `byte` is signed, so `b[i] & 0xFF` there and not elsewhere. The port is
     where that disappears.
