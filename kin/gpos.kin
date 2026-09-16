@@ -1,0 +1,116 @@
+;; SPIKE P1.3d: GPOS PairPos, in kin. Kerning.
+;;
+;; A FEATURE HAS MANY LOOKUPS AND THE PAIR MAY BE IN ANY OF THEM. P1.3c took
+;; the first lookup of a feature and that was enough for a font with one; this
+;; font's `kern` has two, and the pair this spike is after -- A before V -- is
+;; in the SECOND. A parser that stopped at the first would find nothing and
+;; report `no kerning`, which is indistinguishable from a font that does not
+;; kern. So the walk is over every lookup the feature names.
+;;
+;; `valueFormat` IS A BITMASK SAYING WHICH FIELDS ARE PRESENT, and the fields
+;; appear in bit order. So a record's size is two bytes per set bit, and where
+;; `XAdvance` sits depends on how many lower bits are set -- this font's two
+;; `kern` lookups disagree about exactly that, one carrying XPlacement and
+;; XAdvance (0x0005) and the other XAdvance alone (0x0004). Hardcoding an
+;; offset would read the right number from one lookup and a placement from
+;; the other.
+(ns nome.gpos
+  (:require [nome.lang :refer [I32 Blob]]
+            [nome.port :refer [blob-u16 blob-i16]]
+            [kin.lang :refer [defn return let set while if comment do
+                              + - * < > <= >= == != quot bit-and]]))
+
+(defn ^I32 u32 [^Blob b ^I32 i]
+  (return (+ (* (blob-u16 b i) 65536) (blob-u16 b (+ i 2)))))
+
+(defn ^:pub ^I32 value-size [^I32 vf]
+  (comment "Two bytes per set bit. The fields appear in bit order.")
+  (let [^:mut ^I32 v vf
+        ^:mut ^I32 n 0]
+    (while (> v 0)
+      (do (set n (+ n (bit-and v 1)))
+          (set v (quot v 2))))
+    (return (* n 2))))
+
+(defn ^:pub ^I32 xadvance-at [^I32 vf]
+  (comment "Where XAdvance sits in a value, or -1 when it is absent.")
+  (if (== (bit-and vf 4) 0)
+    (return -1))
+  (return (* 2 (+ (bit-and vf 1) (bit-and (quot vf 2) 1)))))
+
+(defn ^:pub ^I32 coverage-index [^Blob b ^I32 cov ^I32 g]
+  (let [^I32 fmt (blob-u16 b cov)
+        ^I32 n (blob-u16 b (+ cov 2))
+        ^:mut ^I32 i 0
+        ^:mut ^I32 found -1]
+    (if (== fmt 1)
+      (while (< i n)
+        (do (if (== (blob-u16 b (+ (+ cov 4) (* i 2))) g)
+              (set found i))
+            (set i (+ i 1)))))
+    (if (== fmt 2)
+      (while (< i n)
+        (do (let [^I32 rec (+ (+ cov 4) (* i 6))
+                  ^I32 s (blob-u16 b rec)
+                  ^I32 e (blob-u16 b (+ rec 2))]
+              (if (<= s g)
+                (if (<= g e)
+                  (set found (+ (blob-u16 b (+ rec 4)) (- g s))))))
+            (set i (+ i 1)))))
+    (return found)))
+
+(defn ^:pub ^I32 pair-in-subtable [^Blob b ^I32 st ^I32 g1 ^I32 g2]
+  (comment "The XAdvance applied to g1 when g2 follows, through PairPos 1.")
+  (if (!= (blob-u16 b st) 1)
+    (return 0))
+  (let [^I32 vf1 (blob-u16 b (+ st 4))
+        ^I32 vf2 (blob-u16 b (+ st 6))
+        ^I32 xa (xadvance-at vf1)]
+    (if (< xa 0)
+      (return 0))
+    (let [^I32 cov (+ st (blob-u16 b (+ st 2)))
+          ^I32 ci (coverage-index b cov g1)]
+      (if (< ci 0)
+        (return 0))
+      (if (>= ci (blob-u16 b (+ st 8)))
+        (return 0))
+      (let [^I32 ps (+ st (blob-u16 b (+ (+ st 10) (* ci 2))))
+            ^I32 n (blob-u16 b ps)
+            ^I32 rec (+ 2 (+ (value-size vf1) (value-size vf2)))
+            ^:mut ^I32 i 0
+            ^:mut ^I32 got 0]
+        (while (< i n)
+          (do (let [^I32 r (+ (+ ps 2) (* i rec))]
+                (if (== (blob-u16 b r) g2)
+                  (set got (blob-i16 b (+ (+ r 2) xa)))))
+              (set i (+ i 1))))
+        (return got)))))
+
+(defn ^:pub ^I32 kern [^Blob b ^I32 gpos ^I32 tag ^I32 g1 ^I32 g2]
+  (comment "Every lookup the feature names, every subtable of each.")
+  (let [^I32 fl (+ gpos (blob-u16 b (+ gpos 6)))
+        ^I32 ll (+ gpos (blob-u16 b (+ gpos 8)))
+        ^I32 fc (blob-u16 b fl)
+        ^:mut ^I32 f 0
+        ^:mut ^I32 total 0]
+    (while (< f fc)
+      (do (let [^I32 frec (+ (+ fl 2) (* f 6))]
+            (if (== (u32 b frec) tag)
+              (let [^I32 ft (+ fl (blob-u16 b (+ frec 4)))
+                    ^I32 lc (blob-u16 b (+ ft 2))
+                    ^:mut ^I32 j 0]
+                (while (< j lc)
+                  (do (let [^I32 li (blob-u16 b (+ (+ ft 4) (* j 2)))
+                            ^I32 lk (+ ll (blob-u16 b (+ (+ ll 2) (* li 2))))]
+                        (if (== (blob-u16 b lk) 2)
+                          (let [^I32 sc (blob-u16 b (+ lk 4))
+                                ^:mut ^I32 s 0]
+                            (while (< s sc)
+                              (do (let [^I32 st (+ lk (blob-u16 b (+ (+ lk 6) (* s 2))))
+                                        ^I32 v (pair-in-subtable b st g1 g2)]
+                                    (if (!= v 0)
+                                      (set total (+ total v))))
+                                  (set s (+ s 1)))))))
+                      (set j (+ j 1)))))))
+          (set f (+ f 1))))
+    (return total)))

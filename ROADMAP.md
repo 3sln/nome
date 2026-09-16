@@ -332,7 +332,17 @@ else is written against.
     U+05DC → U+FB4F. A spike needing LigatureSubst does not care which pair.
     Both coverage formats implemented, because a font picks whichever is
     smaller.
-  - [ ] **P1.3d** — `GPOS`, pair positioning, enough for kerning.
+  - [x] **P1.3d** — `GPOS` PairPos (type 2). nome commit below. All four answer
+    **-152** for `A` before `V`, which is `hb-shape`'s 1479 unkerned minus 1327
+    kerned. Two things the font taught rather than the spec: a feature has
+    **many lookups and the pair may be in any of them** — this font's `kern`
+    has two and `AV` is in the second, so a parser stopping at the first
+    reports `no kerning`, indistinguishable from a font that does not kern; and
+    `valueFormat` is a bitmask whose fields appear in bit order, so where
+    `XAdvance` sits depends on how many lower bits are set. This font's two
+    `kern` lookups disagree about exactly that (`0x0005` and `0x0004`), so a
+    hardcoded offset reads the right number from one and a placement from the
+    other.
   - [ ] **P1.3e** — measured against `hb-shape` for correctness and benchmarked
     against the not-worse rule.
   - [x] **A font is chosen and committed**: `test/fonts/LiberationSansBold.ttf`,
@@ -566,42 +576,55 @@ have it.
 Append-only. Each entry says what was decided and why, so a later reader does
 not reopen it by accident.
 
-| # | Decision | Why |
-| --- | --- | --- |
-| D1 | Targets are Rust, Go, Java, C#; JS/C/C++/babashka are bindings over the Rust build | A binding costs nothing per feature; a target costs a vocabulary arm |
-| D2 | Rust is the reference target | It is what the bindings are built from, and the benchmark baseline |
-| D3 | Hybrid shared/host line; kin code never names a library type | Identical layout across languages, without porting codecs |
-| D4 | Fixed-point `LayoutUnit`, 1/64 px | Four languages do not agree on floating point |
-| D5 | `Task` is structured fork/join, not a DAG scheduler | Layout's parallelism is tree-shaped |
-| D6 | Expansion records two comment annotations, registry and per-element | A global registry fact and a per-element fact are different in kind |
-| D7 | Expanders answer an option; declining ≠ rendering nothing | Shadow roots are optional for custom elements |
-| D8 | Asynchrony by continuation, not suspend-and-replay | Nothing is re-run, and expanders need not be replayable |
-| D9 | Async stops at the end of stage 1 | CPS works where the host holds the stack; layout does not |
-| D10 | `Document` carries parsed resources, not blobs | Parse once per document, not once per projection |
-| D11 | Extensions are prefixed *and* flagged | The prefix stops name squatting; the flag allows a purity check |
-| D12 | PDF-embedded JavaScript is refused | It contradicts §4's no-code-execution claim |
-| D13 | **No PostScript backend** | Transparency flattening is a real algorithm, not a fallback; PS loses tags, outlines and links entirely; and `pdftops` already exists for the few consumers that want it |
-| D14 | The display list is the backend contract | A second page backend becomes a writer rather than a project, and a flattening pass becomes a display-list transform |
-| D15 | **Go follows Rust for errors**: `^:throws` → `(T, error)`, with `?`'s expansion generated | Go has no exceptions either, so Rust's model already fits; only the postfix operator is missing. `panic`/`recover` was rejected as un-idiomatic and slower, and a uniform `(T, error)` on every function as worse than hand-written |
-| D16 | Tags carry `:zero` for `:go` as ordinary practice; kin.lang's Go arm fails by name when one is absent | `return zero, err` must name a value, and it cannot be derived — named types zero differently from their spelling. A tag without one is *incomplete*, not merely unannotated: it cannot be a fallible return. Named results plus a naked `return` were rejected — see SPEC §3.2 |
-| D32 | `emit` runs `gofmt -w` on the Go output | gofmt spaces a binary operator by the DEPTH of the expression holding it, and reproducing go/printer's heuristic in a generator is a formatter's job. Deterministic and idempotent, so the committed output is still a pure function of the sources — and the not-worse rule gets stronger: the output IS what gofmt would have written |
-| D30 | **D19 is reversed**: Go's `let` emits `var n T = e` when the source declared a tag | Untyped constants. `var used int32 = 0` is legal because `0` converts; `used := 0` pins it to `int`. The original argument — "no implicit conversion, so a mismatch fails either way" — ignored that, and `examples/go` could not catch it because it spells `I32` as `int` |
-| D31 | An example whose types agree with the language's defaults cannot test a rule about declared types | D30 survived two commits because `I32` was `int` in the only project generating Go. The first project whose `I32` is `int32` found it immediately |
-| D29 | Host payloads carry `:template` and, for Go only, `:import` | kin never reads either — the shape is nome's invention, which is what lets Go need a header line the other three do not without kin learning what an import is |
-| D27 | A gate must hash before it regenerates | Regenerating overwrites the hand edit the gate exists to find. Found by breaking it: the gate reported `ok` and discarded the edit |
-| D28 | A gate whose input is empty fails rather than passes | Two of the drift checks passed by comparing nothing against nothing when their input command errored to stderr. "It said ok" and "it checked something" are different claims |
-| D26 | nome is a git repository, and `gen/` is committed | The roadmap's own workflow commits by explicit path, and P0.8's drift gate compares generated output against what is committed. A runtime build must not need babashka (SPEC 3.1) |
-| D25 | kin's generated code puts no blank line between top-level functions, and Go follows | Checked rather than assumed: flint's generated Rust does the same, and both `gofmt` and `rustfmt` accept it. Making Go the one target that differs would be a worse inconsistency than the missing line |
-| D24 | A hoist that would change WHAT RUNS is refused by name, not emitted | Verified wrong first in both cases. A named error beats output that compiles and means something else — and refusing now does not foreclose the rewrite later |
-| D23 | **The two maps stay separate; P0.3b is cancelled** | Its premise was false — `load-vocabulary` splices a vector, so a consumer lists `kin.lang` once and needs no extra config. And the split buys a named error (`declared for csharp java rust and not for :go`) that a folded `case` would replace with `No matching clause` mid-render |
-| D22 | Where a form differs from the other three by one line, Go gets an arm in the existing `case` and the Go map holds the base function | A second copy of forty lines is two things to keep in step. The split exists to report missing COVERAGE, not to force code apart — which is why 13 of 39 Go entries are the base map's own functions |
-| D21 | Go constants are `MixedCaps`, and `^:pub` picks the first letter | Effective Go and `golint` both reject `SCREAMING_SNAKE`, so emitting it verbatim would be a name no Go programmer writes — the not-worse rule. Go has no visibility keyword, so the name carries it |
-| D20 | Compound assignment fixed in the shared `base-compound`, not behind a Go branch | Adding a `:go` key cannot change what the other three emit, so the shared table is the honest place; a Go-only branch would imply a disagreement that does not exist |
-| D19 | Go's `let` is always `n := e`, never `var n T = e` | Go has no implicit conversion, so a tag disagreeing with the initialiser fails to compile under either spelling — the annotation protects against nothing and only adds noise. Found by the generated file changing, not by any compiler |
-| D18 | The Go map lives *inside* `lang.cljc`, as a second map in a vector, not in its own namespace | `declared-call` and four other helpers a Go `defn` needs are private to that file; a separate namespace means duplicating them or widening kin's API for an internal need |
-| D17 | **The Go shape vocabulary lives in kin, not nome** | Every kin consumer gets it, and it earns flint's gate and kin's suite as test consumers instead of nome's alone. Only project-specific vocabulary stays here |
+**Every one of these was taken autonomously, and the SIGNED column is the
+project owner's.** An unticked box is not a complaint -- it is a decision that
+has not been read yet. Rejecting one means striking it through with a line
+saying what replaces it, so the reasoning survives the reversal.
+
+The three most expensive to reverse, if you read nothing else: **D4**
+(fixed-point layout arithmetic, which every geometry type depends on), **D3**
+(the shared/host line, which decides whether shaping ports at all), and
+**D17** (nome's work changes kin, a SHARED library -- untick this one if you
+would rather kin stayed still).
+
+| Signed | # | Decision | Why |
+| --- | --- | --- | --- |
+| [ ] | D1 | Targets are Rust, Go, Java, C#; JS/C/C++/babashka are bindings over the Rust build | A binding costs nothing per feature; a target costs a vocabulary arm |
+| [ ] | D2 | Rust is the reference target | It is what the bindings are built from, and the benchmark baseline |
+| [ ] | D3 | Hybrid shared/host line; kin code never names a library type | Identical layout across languages, without porting codecs |
+| [ ] | D4 | Fixed-point `LayoutUnit`, 1/64 px | Four languages do not agree on floating point |
+| [ ] | D5 | `Task` is structured fork/join, not a DAG scheduler | Layout's parallelism is tree-shaped |
+| [ ] | D6 | Expansion records two comment annotations, registry and per-element | A global registry fact and a per-element fact are different in kind |
+| [ ] | D7 | Expanders answer an option; declining ≠ rendering nothing | Shadow roots are optional for custom elements |
+| [ ] | D8 | Asynchrony by continuation, not suspend-and-replay | Nothing is re-run, and expanders need not be replayable |
+| [ ] | D9 | Async stops at the end of stage 1 | CPS works where the host holds the stack; layout does not |
+| [ ] | D10 | `Document` carries parsed resources, not blobs | Parse once per document, not once per projection |
+| [ ] | D11 | Extensions are prefixed *and* flagged | The prefix stops name squatting; the flag allows a purity check |
+| [ ] | D12 | PDF-embedded JavaScript is refused | It contradicts §4's no-code-execution claim |
+| [ ] | D13 | **No PostScript backend** | Transparency flattening is a real algorithm, not a fallback; PS loses tags, outlines and links entirely; and `pdftops` already exists for the few consumers that want it |
+| [ ] | D14 | The display list is the backend contract | A second page backend becomes a writer rather than a project, and a flattening pass becomes a display-list transform |
+| [ ] | D15 | **Go follows Rust for errors**: `^:throws` → `(T, error)`, with `?`'s expansion generated | Go has no exceptions either, so Rust's model already fits; only the postfix operator is missing. `panic`/`recover` was rejected as un-idiomatic and slower, and a uniform `(T, error)` on every function as worse than hand-written |
+| [ ] | D16 | Tags carry `:zero` for `:go` as ordinary practice; kin.lang's Go arm fails by name when one is absent | `return zero, err` must name a value, and it cannot be derived — named types zero differently from their spelling. A tag without one is *incomplete*, not merely unannotated: it cannot be a fallible return. Named results plus a naked `return` were rejected — see SPEC §3.2 |
+| [ ] | D32 | `emit` runs `gofmt -w` on the Go output | gofmt spaces a binary operator by the DEPTH of the expression holding it, and reproducing go/printer's heuristic in a generator is a formatter's job. Deterministic and idempotent, so the committed output is still a pure function of the sources — and the not-worse rule gets stronger: the output IS what gofmt would have written |
+| [ ] | D30 | **D19 is reversed**: Go's `let` emits `var n T = e` when the source declared a tag | Untyped constants. `var used int32 = 0` is legal because `0` converts; `used := 0` pins it to `int`. The original argument — "no implicit conversion, so a mismatch fails either way" — ignored that, and `examples/go` could not catch it because it spells `I32` as `int` |
+| [ ] | D31 | An example whose types agree with the language's defaults cannot test a rule about declared types | D30 survived two commits because `I32` was `int` in the only project generating Go. The first project whose `I32` is `int32` found it immediately |
+| [ ] | D29 | Host payloads carry `:template` and, for Go only, `:import` | kin never reads either — the shape is nome's invention, which is what lets Go need a header line the other three do not without kin learning what an import is |
+| [ ] | D27 | A gate must hash before it regenerates | Regenerating overwrites the hand edit the gate exists to find. Found by breaking it: the gate reported `ok` and discarded the edit |
+| [ ] | D28 | A gate whose input is empty fails rather than passes | Two of the drift checks passed by comparing nothing against nothing when their input command errored to stderr. "It said ok" and "it checked something" are different claims |
+| [ ] | D26 | nome is a git repository, and `gen/` is committed | The roadmap's own workflow commits by explicit path, and P0.8's drift gate compares generated output against what is committed. A runtime build must not need babashka (SPEC 3.1) |
+| [ ] | D25 | kin's generated code puts no blank line between top-level functions, and Go follows | Checked rather than assumed: flint's generated Rust does the same, and both `gofmt` and `rustfmt` accept it. Making Go the one target that differs would be a worse inconsistency than the missing line |
+| [ ] | D24 | A hoist that would change WHAT RUNS is refused by name, not emitted | Verified wrong first in both cases. A named error beats output that compiles and means something else — and refusing now does not foreclose the rewrite later |
+| [ ] | D23 | **The two maps stay separate; P0.3b is cancelled** | Its premise was false — `load-vocabulary` splices a vector, so a consumer lists `kin.lang` once and needs no extra config. And the split buys a named error (`declared for csharp java rust and not for :go`) that a folded `case` would replace with `No matching clause` mid-render |
+| [ ] | D22 | Where a form differs from the other three by one line, Go gets an arm in the existing `case` and the Go map holds the base function | A second copy of forty lines is two things to keep in step. The split exists to report missing COVERAGE, not to force code apart — which is why 13 of 39 Go entries are the base map's own functions |
+| [ ] | D21 | Go constants are `MixedCaps`, and `^:pub` picks the first letter | Effective Go and `golint` both reject `SCREAMING_SNAKE`, so emitting it verbatim would be a name no Go programmer writes — the not-worse rule. Go has no visibility keyword, so the name carries it |
+| [ ] | D20 | Compound assignment fixed in the shared `base-compound`, not behind a Go branch | Adding a `:go` key cannot change what the other three emit, so the shared table is the honest place; a Go-only branch would imply a disagreement that does not exist |
+| [ ] | D19 | Go's `let` is always `n := e`, never `var n T = e` | Go has no implicit conversion, so a tag disagreeing with the initialiser fails to compile under either spelling — the annotation protects against nothing and only adds noise. Found by the generated file changing, not by any compiler |
+| [ ] | D18 | The Go map lives *inside* `lang.cljc`, as a second map in a vector, not in its own namespace | `declared-call` and four other helpers a Go `defn` needs are private to that file; a separate namespace means duplicating them or widening kin's API for an internal need |
+| [ ] | D17 | **The Go shape vocabulary lives in kin, not nome** | Every kin consumer gets it, and it earns flint's gate and kin's suite as test consumers instead of nome's alone. Only project-specific vocabulary stays here |
 
 ---
+| [ ] | D33 | Go's emitter puts a blank line between top-level forms | `gofmt` inserts one between a multi-line `var` and a `func` and rewrites the file otherwise. Narrows D25 rather than reversing it |
+| [ ] | D34 | flint's gate is compared as a failure SET, not an exit code | That tree is worked on concurrently, so its own failures come and go; six cleared between two runs once, which an exit code would have reported as an improvement from kin |
 
 ## The flint gate is not always available
 

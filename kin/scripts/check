@@ -15,7 +15,7 @@
 set -e
 cd "$(dirname "$0")/../.."
 
-expected="6 21 6 88 2 99577 749 2296"
+expected="6 21 6 88 2 99577 749 2296 -152"
 work=$(mktemp -d "${TMPDIR:-/tmp}/nome-check.XXXXXX")
 # THE FONT IS AN ARGUMENT, not a path each language guesses at. Every target
 # runs from its own directory under $work, so a relative path would mean four
@@ -40,24 +40,27 @@ refused() {                     # refused <target> <compiler output>
 mkdir -p "$work/rust"
 cp gen/rust/nome/hello.rs "$work/rust/hello.rs"
 cp host/rust/src/port.rs "$work/rust/port.rs"
-cp gen/rust/nome/fragment.rs gen/rust/nome/fixpoint.rs gen/rust/nome/bytes.rs gen/rust/nome/cmap.rs gen/rust/nome/gsub.rs "$work/rust/"
+cp gen/rust/nome/fragment.rs gen/rust/nome/fixpoint.rs gen/rust/nome/bytes.rs gen/rust/nome/cmap.rs gen/rust/nome/gsub.rs gen/rust/nome/gpos.rs "$work/rust/"
 cat > "$work/rust/main.rs" <<'MAIN'
 mod bytes;
 mod cmap;
 mod fixpoint;
 mod fragment;
+mod gpos;
 mod gsub;
 mod hello;
 mod port;
 fn main() {
     let font = std::fs::read(std::env::args().nth(1).unwrap()).unwrap();
-    println!("{} {} {} {} {} {} {} {}", hello::gcd(12, 18), hello::gcd(42, 63),
+    println!("{} {} {} {} {} {} {} {} {}", hello::gcd(12, 18), hello::gcd(42, 63),
              hello::label_bytes(), fragment::paginate(100), fixpoint::settle(100),
              bytes::probe(&[0x00, 0x01, 0x80, 0xFF, 0x12, 0x34, 0xFF, 0xFE]),
              cmap::probe(&font),
              gsub::ligate(&font, cmap::table_of(&font, 0x47535542), 0x646C6967,
                           cmap::glyph_for(&font, 0x05D0),
-                          cmap::glyph_for(&font, 0x05DC)));
+                          cmap::glyph_for(&font, 0x05DC)),
+             gpos::kern(&font, cmap::table_of(&font, 0x47504F53), 0x6B65726E,
+                        cmap::glyph_for(&font, 65), cmap::glyph_for(&font, 86)));
 }
 MAIN
 # COMPILE AND RUN ARE CAPTURED SEPARATELY. Folding rustc's stderr into the
@@ -85,6 +88,8 @@ mkdir -p "$work/go/cmap"
 cp gen/go/nome/cmap/cmap.go "$work/go/cmap/cmap.go"
 mkdir -p "$work/go/gsub"
 cp gen/go/nome/gsub/gsub.go "$work/go/gsub/gsub.go"
+mkdir -p "$work/go/gpos"
+cp gen/go/nome/gpos/gpos.go "$work/go/gpos/gpos.go"
 cat > "$work/go/go.mod" <<'MOD'
 module nome
 
@@ -98,6 +103,7 @@ import (
 	"os"
 	"nome/bytes"
 	"nome/cmap"
+	"nome/gpos"
 	"nome/gsub"
 	"nome/fixpoint"
 	"nome/fragment"
@@ -111,7 +117,9 @@ func main() {
 		bytes.Probe([]byte{0x00, 0x01, 0x80, 0xFF, 0x12, 0x34, 0xFF, 0xFE}),
 		cmap.Probe(font),
 		gsub.Ligate(font, cmap.TableOf(font, 0x47535542), 0x646C6967,
-			cmap.GlyphFor(font, 0x05D0), cmap.GlyphFor(font, 0x05DC)))
+			cmap.GlyphFor(font, 0x05D0), cmap.GlyphFor(font, 0x05DC)),
+		gpos.Kern(font, cmap.TableOf(font, 0x47504F53), 0x6B65726E,
+			cmap.GlyphFor(font, 65), cmap.GlyphFor(font, 86)))
 }
 MAIN
 # gofmt is the tightest check available on the Go side and it is free: it
@@ -129,7 +137,7 @@ JDK="${NOME_JDK:-/opt/homebrew/opt/openjdk}"
 [ -x "$JDK/bin/javac" ] || JDK=$(/usr/libexec/java_home 2>/dev/null || true)
 if [ -x "$JDK/bin/javac" ]; then
   mkdir -p "$work/java/nome"
-  cp gen/java/nome/Hello.java gen/java/nome/Fragment.java gen/java/nome/Fixpoint.java gen/java/nome/Bytes.java gen/java/nome/Cmap.java gen/java/nome/Gsub.java host/java/nome/Port.java "$work/java/nome/"
+  cp gen/java/nome/Hello.java gen/java/nome/Fragment.java gen/java/nome/Fixpoint.java gen/java/nome/Bytes.java gen/java/nome/Cmap.java gen/java/nome/Gsub.java gen/java/nome/Gpos.java host/java/nome/Port.java "$work/java/nome/"
   cat > "$work/java/Main.java" <<'MAIN'
 public class Main {
     public static void main(String[] a) throws Exception {
@@ -145,11 +153,15 @@ public class Main {
                            + " " + nome.Gsub.ligate(font,
                                  nome.Cmap.tableOf(font, 0x47535542), 0x646C6967,
                                  nome.Cmap.glyphFor(font, 0x05D0),
-                                 nome.Cmap.glyphFor(font, 0x05DC)));
+                                 nome.Cmap.glyphFor(font, 0x05DC))
+                           + " " + nome.Gpos.kern(font,
+                                 nome.Cmap.tableOf(font, 0x47504F53), 0x6B65726E,
+                                 nome.Cmap.glyphFor(font, 65),
+                                 nome.Cmap.glyphFor(font, 86)));
     }
 }
 MAIN
-  if out=$(cd "$work/java" && "$JDK/bin/javac" -d . nome/Hello.java nome/Fragment.java nome/Fixpoint.java nome/Bytes.java nome/Cmap.java nome/Gsub.java nome/Port.java Main.java 2>&1 \
+  if out=$(cd "$work/java" && "$JDK/bin/javac" -d . nome/Hello.java nome/Fragment.java nome/Fixpoint.java nome/Bytes.java nome/Cmap.java nome/Gsub.java nome/Gpos.java nome/Port.java Main.java 2>&1 \
              && "$JDK/bin/java" Main "$font" 2>&1); then
     report "java   " "$out"
   else
@@ -162,7 +174,7 @@ fi
 # --- C# ---------------------------------------------------------------------
 if command -v dotnet > /dev/null 2>&1; then
   mkdir -p "$work/cs"
-  cp gen/csharp/Nome/Hello.cs gen/csharp/Nome/Fragment.cs gen/csharp/Nome/Fixpoint.cs gen/csharp/Nome/Bytes.cs gen/csharp/Nome/Cmap.cs gen/csharp/Nome/Gsub.cs host/csharp/Nome/Port.cs "$work/cs/"
+  cp gen/csharp/Nome/Hello.cs gen/csharp/Nome/Fragment.cs gen/csharp/Nome/Fixpoint.cs gen/csharp/Nome/Bytes.cs gen/csharp/Nome/Cmap.cs gen/csharp/Nome/Gsub.cs gen/csharp/Nome/Gpos.cs host/csharp/Nome/Port.cs "$work/cs/"
   cat > "$work/cs/Program.cs" <<'MAIN'
 byte[] font = System.IO.File.ReadAllBytes(args[0]);
 System.Console.WriteLine(nome.Hello.Gcd(12, 18) + " " + nome.Hello.Gcd(42, 63)
@@ -175,7 +187,11 @@ System.Console.WriteLine(nome.Hello.Gcd(12, 18) + " " + nome.Hello.Gcd(42, 63)
                          + " " + nome.Gsub.Ligate(font,
                                nome.Cmap.TableOf(font, 0x47535542), 0x646C6967,
                                nome.Cmap.GlyphFor(font, 0x05D0),
-                               nome.Cmap.GlyphFor(font, 0x05DC)));
+                               nome.Cmap.GlyphFor(font, 0x05DC))
+                         + " " + nome.Gpos.Kern(font,
+                               nome.Cmap.TableOf(font, 0x47504F53), 0x6B65726E,
+                               nome.Cmap.GlyphFor(font, 65),
+                               nome.Cmap.GlyphFor(font, 86)));
 MAIN
   cat > "$work/cs/cs.csproj" <<'PROJ'
 <Project Sdk="Microsoft.NET.Sdk">
