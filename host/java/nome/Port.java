@@ -61,4 +61,26 @@ public final class Port {
             + "` -- register one, or correct the URL. A scheme nome does not know"
             + " is an error rather than an empty resource.");
     }
+
+    // @kin:link:form:clock-seconds: {:template "nome.Port.clockSeconds()" :arity 0}
+    public static long clockSeconds() {
+        String v = System.getenv("NOME_FIXED_TIME");
+        if (v != null) return Long.parseLong(v);
+        return System.currentTimeMillis() / 1000L;
+    }
+
+    // @kin:link:form:entropy-u32: {:template "nome.Port.entropyU32({0})" :arity 1}
+    public static int entropyU32(int i) {
+        String v = System.getenv("NOME_FIXED_ENTROPY");
+        long seed = v != null ? Long.parseLong(v) : System.nanoTime() % 1000000000L;
+        return mix(seed, i);
+    }
+
+    // See the Rust half: the index is mixed BEFORE any shift.
+    private static int mix(long seed, int i) {
+        long z = seed + i * -7046029254386353131L;
+        z = (z ^ (z >>> 30)) * -4658895280553007687L;
+        z = (z ^ (z >>> 27)) * -7723592293110705685L;
+        return (int) (z >>> 31) & 0x7FFFFFFF;
+    }
 }

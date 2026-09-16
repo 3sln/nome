@@ -439,9 +439,19 @@ live with it.
     `port.ResourceGet(url)` came out assigned to one variable while the Go
     function returned two. That is the missing piece the "ports originate
     errors" answer needs.
-- [ ] **P2.3 — `Provider`.** `acquire(key, options)` / `release(thing)`, release
-  in reverse order at end of run including on error.
-- [ ] **P2.4 — `Clock`, `Entropy`.** Injectable; constants in tests.
+- [—] **P2.3 — `Provider`. NOT A KIN PORT**, which follows from who calls it.
+  `acquire` is reached only through `ctx` by an **expander**, and SPEC §2.0
+  says an expander is supplied by the embedder — host code. kin never calls it.
+  So it belongs to the embedder-facing API alongside the rest of the expansion
+  context, not to `nome.port`, and it is not blocked on anything here.
+
+  It could not have been a kin port anyway: `acquire` answers an OPAQUE thing
+  whose type differs per key, and a kin tag has one type per target with no
+  generics and no casts. That it does not need to be one is the reason that
+  never became a problem.
+- [~] **P2.4 — `Clock`, `Entropy`.** Injectable; constants in tests. These ARE
+  kin ports, unlike the two above: emission writes `/CreationDate` and `/ID`
+  into the PDF, and emission is kin code.
 - [ ] **P2.5 — Limits** (SPEC §5.5). Every bound configurable, every breach a
   named error.
 
@@ -693,6 +703,7 @@ would rather kin stayed still).
 | [ ] | D17 | **The Go shape vocabulary lives in kin, not nome** | Every kin consumer gets it, and it earns flint's gate and kin's suite as test consumers instead of nome's alone. Only project-specific vocabulary stays here |
 
 ---
+| [ ] | D38 | The `Provider` and the rest of the expansion context are host-side API, not kin ports | Only an expander calls them, and an expander is the embedder's compiled code. It could not have been a kin port regardless: `acquire` answers an opaque thing whose type differs per key, and a kin tag has one type per target with no generics |
 | [ ] | D37 | Resources are resolved HOST-side; kin receives blobs and never fetches one | Rust made it visible: `Blob` is `&[u8]`, right for a parameter, and a resolver must return an owned `Vec<u8>`. SPEC §2.1 already said the resolve phase is host-side and the `Document` carries resources |
 | [ ] | D36 | flint's gate is not run while flint's own session is active | `check-kin` emits into that tree before comparing, so two runs are two writers. Corroboration is not worth corrupting somebody else's working tree |
 | [ ] | D35 | A tag may carry `:needs` beside `:types`, and `type-of` is the one place a resolved tag becomes text | The place a type becomes text is the place that knows an import is needed. My first fix aliased the type into an already-imported package — a workaround in the consumer for a gap in the mechanism. Six sites read `[:types (t ctx)]` directly and now all go through `type-of`, so a tag added tomorrow is asked at every site rather than the ones somebody remembered |

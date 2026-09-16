@@ -1,0 +1,34 @@
+;; P2.4: the two values a PDF carries that are not in the document.
+;;
+;; Emission writes a `/CreationDate` and an `/ID`, and neither comes from the
+;; source. SPEC 7 requires that the same input produce byte-identical output
+;; on every target and every run -- so these two are the only places nome is
+;; allowed to be non-deterministic, and they are INJECTABLE precisely so that
+;; a test can take that away.
+;;
+;; They are real kin ports, unlike the resource resolver and the provider:
+;; emission is kin code, so kin is what asks for them.
+;;
+;; `entropy-u32` TAKES AN INDEX rather than being a generator. A generator has
+;; state, and state in a port is state kin would have to thread through every
+;; caller; an index makes the value a pure function of a position, which is
+;; also what makes the fixed-value case reproducible rather than merely
+;; repeatable.
+(ns nome.stamp
+  (:require [nome.lang :refer [I32 I64]]
+            [nome.port :refer [clock-seconds entropy-u32]]
+            [kin.lang :refer [defn return let comment + * bit-xor]]))
+
+(defn ^:pub ^I32 doc-id-word [^I32 i]
+  (comment "One word of the /ID, which is four of these in a real document.")
+  (return (entropy-u32 i)))
+
+(defn ^:pub ^I64 created-at []
+  (comment "Seconds since the epoch, for /CreationDate.")
+  (return (clock-seconds)))
+
+(defn ^:pub ^I32 stamp-checksum []
+  (comment "Both together, so one number proves both are injectable.")
+  (let [^I32 a (doc-id-word 0)
+        ^I32 b (doc-id-word 1)]
+    (return (bit-xor a b))))

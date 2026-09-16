@@ -94,3 +94,53 @@ pub fn resource_get(url: &str) -> Vec<u8> {
         scheme, url
     )
 }
+
+// -------------------------------------------------- the Clock and the Entropy
+//
+// INJECTABLE BECAUSE DETERMINISM DEMANDS IT (SPEC 7). A PDF carries a
+// `/CreationDate` and an `/ID`, and both are written by emission, which is kin
+// code -- so unlike the resource resolver these really are ports kin calls.
+//
+// A test replaces them with constants. Here that is an environment variable
+// rather than a config object, because the four harnesses are four `main`s and
+// an env var is the one channel all of them already have; a real embedding
+// passes an implementation.
+
+// @kin:link:form:clock-seconds: {:template "crate::port::clock_seconds()" :arity 0}
+pub fn clock_seconds() -> i64 {
+    match std::env::var("NOME_FIXED_TIME") {
+        Ok(v) => v.parse().unwrap_or(0),
+        Err(_) => std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0),
+    }
+}
+
+// @kin:link:form:entropy-u32: {:template "crate::port::entropy_u32({0})" :arity 1}
+//
+// TAKES AN INDEX, so a document needing several values gets a SEQUENCE rather
+// than calling a generator whose state kin would have to carry. With the
+// variable set it is a pure function of the index, which is what makes a
+// byte-identical PDF possible at all.
+pub fn entropy_u32(i: i32) -> i32 {
+    let seed: i64 = match std::env::var("NOME_FIXED_ENTROPY") {
+        Ok(v) => v.parse().unwrap_or(0),
+        Err(_) => std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.subsec_nanos() as i64)
+            .unwrap_or(0),
+    };
+    mix(seed, i)
+}
+
+// A SPLITMIX STEP, and the index is mixed BEFORE any shift. The first version
+// computed `(seed * K + i) >> 16`, which shifts a small index straight out --
+// so `entropy_u32(0)` and `entropy_u32(1)` were equal and an `/ID` built from
+// them would have been four copies of one word.
+fn mix(seed: i64, i: i32) -> i32 {
+    let mut z = seed.wrapping_add((i as i64).wrapping_mul(-7046029254386353131));
+    z = (z ^ ((z as u64) >> 30) as i64).wrapping_mul(-4658895280553007687);
+    z = (z ^ ((z as u64) >> 27) as i64).wrapping_mul(-7723592293110705685);
+    (((z as u64) >> 31) as i32) & 0x7FFFFFFF
+}

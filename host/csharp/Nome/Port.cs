@@ -55,4 +55,29 @@ public static class Port {
             + "` -- register one, or correct the URL. A scheme nome does not know"
             + " is an error rather than an empty resource.");
     }
+
+    // @kin:link:form:clock-seconds: {:template "nome.Port.ClockSeconds()" :arity 0}
+    public static long ClockSeconds() {
+        string v = System.Environment.GetEnvironmentVariable("NOME_FIXED_TIME");
+        if (v != null) return long.Parse(v);
+        return System.DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+    }
+
+    // @kin:link:form:entropy-u32: {:template "nome.Port.EntropyU32({0})" :arity 1}
+    public static int EntropyU32(int i) {
+        string v = System.Environment.GetEnvironmentVariable("NOME_FIXED_ENTROPY");
+        long seed = v != null ? long.Parse(v)
+                              : System.DateTime.UtcNow.Ticks % 1000000000L;
+        return Mix(seed, i);
+    }
+
+    // See the Rust half: the index is mixed BEFORE any shift.
+    private static int Mix(long seed, int i) {
+        unchecked {
+            long z = seed + i * -7046029254386353131L;
+            z = (z ^ (long)((ulong) z >> 30)) * -4658895280553007687L;
+            z = (z ^ (long)((ulong) z >> 27)) * -7723592293110705685L;
+            return (int)((ulong) z >> 31) & 0x7FFFFFFF;
+        }
+    }
 }

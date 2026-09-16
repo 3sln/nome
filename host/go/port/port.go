@@ -9,6 +9,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // @kin:link:form:utf8-len: {:template "port.Utf8Len({0})" :import "nome/port" :arity 1}
@@ -69,4 +70,32 @@ func ResourceGet(url string) []byte {
 		"no resolver is registered for the `%s:` scheme in `%s` -- register one, "+
 			"or correct the URL. A scheme nome does not know is an error rather "+
 			"than an empty resource.", scheme, url))
+}
+
+// @kin:link:form:clock-seconds: {:template "port.ClockSeconds()" :import "nome/port" :arity 0}
+func ClockSeconds() int64 {
+	if v, ok := os.LookupEnv("NOME_FIXED_TIME"); ok {
+		n, _ := strconv.ParseInt(v, 10, 64)
+		return n
+	}
+	return time.Now().Unix()
+}
+
+// @kin:link:form:entropy-u32: {:template "port.EntropyU32({0})" :import "nome/port" :arity 1}
+func EntropyU32(i int32) int32 {
+	var seed int64
+	if v, ok := os.LookupEnv("NOME_FIXED_ENTROPY"); ok {
+		seed, _ = strconv.ParseInt(v, 10, 64)
+	} else {
+		seed = int64(time.Now().Nanosecond())
+	}
+	return mix(seed, i)
+}
+
+// See the Rust half: the index is mixed BEFORE any shift.
+func mix(seed int64, i int32) int32 {
+	z := seed + int64(i)*-7046029254386353131
+	z = (z ^ int64(uint64(z)>>30)) * -4658895280553007687
+	z = (z ^ int64(uint64(z)>>27)) * -7723592293110705685
+	return int32(uint64(z)>>31) & 0x7FFFFFFF
 }
