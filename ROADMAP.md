@@ -222,24 +222,19 @@ compile, run, and agree.
     because Go spells visibility in the NAME. kin's namers take `(ctx sym)` and
     `sym` carries its metadata, so this needs no kin change — but kin's three
     shipped namers ignore it, so Go's is the first that must not.
-  - [ ] **P0.4c** — **the unit model, and it is where Go differs from all
-    three.** `unit-import` answers `:qualified`, which serves both the header
-    and the reference in Rust (`crate::a::b`, `use crate::a::b::*`) and Java
-    (`a.B`, `import static a.B.*`). **Go needs two different strings**: the
-    header wants an import PATH absolute from the module root
-    (`example.com/mod/a/b`), the reference wants the PACKAGE NAME alone (`b.Foo`).
-    And the module root is project configuration kin cannot know.
+  - [x] **P0.4c** — the unit model. **SOLVED, and kin needed no change**
+    (nome `31016ab`). The question was real — `unit-import` answers one string
+    and Go needs two — but a unit is already a MAP: `unit-import` reads
+    `:qualified` for the header and `default-cross-unit` reads `unit-label`,
+    the `:name`, writing `name.Thing`, which is Go's spelling exactly. The whole
+    of it is a `:unit` function on the Go target. **I called this blocked for
+    three iterations without reading `qualifier`.**
 
-    So either `module-unit` grows a `:go` arm carrying both spellings and the
-    Go file emitter reads a `:module` off the target, or Go supplies its own
-    `:unit` entirely. Not guessed — it changes a public kin function that three
-    working targets depend on.
+    `nome.gsub` now calls `nome.cmap`. Two things it broke, both layout: `emit`
+    emitted one source at a time and so could not see a sibling's exports (it
+    calls `emit-all!` now, which walks the DAG); and the Rust harness copied
+    files flat when kin puts them at `gen/rust/nome/<name>.rs`.
 
-    **The concrete case now exists** (P1.3c): `nome.gsub` wants to call
-    `nome.cmap`, which is the first genuine cross-namespace Go reference in the
-    project. The check's `main` composes them by hand meanwhile, so the spike
-    was not blocked — but a shaping module that cannot call a cmap module is
-    not a shaping module.
   - [x] **P0.4d** — `go-file`, kin `3c0a32f`. `gofmt -l` silent and `go build`
     clean on a generated two-function module. Original note: banner, `package <last
     segment>`, the import block against an anchor, then the body. No wrapper,
@@ -473,16 +468,9 @@ live with it.
 
 ### Parsing
 
-> **P0.4c BLOCKS THIS SECTION, and did not block anything before it.** The
-> ports below are reached through `nome.port`, a HOST vocabulary, and host
-> linkage carries its own `:import` — so Go gets its header line without any
-> unit model. A parser does not work that way: `nome.html.tree` will call
-> `nome.html.tokens`, and a generated Go package calling another generated Go
-> package is exactly the case `unit-import` cannot answer, because Go needs an
-> import path from the module root for the header and a bare package name for
-> the reference. P1.3c produced the first instance (`nome.gsub` wanting
-> `nome.cmap`) and the check's `main` composed them by hand to get past it.
-> That will not scale to a parser.
+> **UNBLOCKED.** This section waited on P0.4c — a parser is namespaces calling
+> namespaces, and Go could not spell that. It can now, and `nome.gsub` calling
+> `nome.cmap` is the proof.
 
 - [ ] **P2.6 — HTML tokenizer**, to the WHATWG spec.
 - [ ] **P2.7 — HTML tree construction**, including error recovery. The recovery
@@ -719,6 +707,8 @@ would rather kin stayed still).
 | [ ] | D17 | **The Go shape vocabulary lives in kin, not nome** | Every kin consumer gets it, and it earns flint's gate and kin's suite as test consumers instead of nome's alone. Only project-specific vocabulary stays here |
 
 ---
+| [ ] | D40 | Go's unit is `{:name <package> :qualified <import path>}` on the target, not a kin change | kin already carries both: `unit-import` reads `:qualified` for a header, `default-cross-unit` reads `:name` for a reference. The target describes its own language, as `:reserved` and `:local-name` do |
+| [ ] | D41 | `emit` always emits every source, never one | A namespace resolves a reference against what another EXPORTS, and a generated namespace's exports exist only once it is analysed. `emit-all!` walks the DAG and is atomic over the batch |
 | [ ] | D39 | `entropy-u32` takes an index; it is not a generator | State in a port is state kin would have to thread through every caller. An index makes the value a pure function of a position, which is what makes the pinned case reproducible rather than merely repeatable |
 | [ ] | D38 | The `Provider` and the rest of the expansion context are host-side API, not kin ports | Only an expander calls them, and an expander is the embedder's compiled code. It could not have been a kin port regardless: `acquire` answers an opaque thing whose type differs per key, and a kin tag has one type per target with no generics |
 | [ ] | D37 | Resources are resolved HOST-side; kin receives blobs and never fetches one | Rust made it visible: `Blob` is `&[u8]`, right for a parameter, and a resolver must return an owned `Vec<u8>`. SPEC §2.1 already said the resolve phase is host-side and the `Document` carries resources |
