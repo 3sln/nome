@@ -383,7 +383,12 @@ else is written against.
   wire format, and the harness that runs one input through N targets and diffs.
   Nothing is verifiable across languages until this exists, so it gates Phase 2's
   Go work.
-- [ ] **P1.5 — Grid track sizing**, as a pure function with no layout around it.
+- [x] **P1.5 — Grid track sizing**, as a pure function with no layout around it.
+  **ANSWERS YES** — nome commit below. All four resolve `100px auto 1fr 3fr auto`
+  in 600 to `100 30 105 315 50`, summing to exactly 600, matching an independent
+  implementation. Includes `find the size of an fr`, the sub-algorithm that is a
+  LOOP rather than a formula — a flexible track whose share falls below its base
+  freezes there and the rest are re-divided. Original note:
   Self-contained, testable in isolation, and the best early measure of whether
   the kin vocabulary can express a real algorithm.
 
@@ -683,6 +688,11 @@ issues if nome ever needs them.
   `(defn ^I32 span-width [^span p] ...)` emits `func SpanWidth(p ) int` and
   `spanWidth( p)` — an empty type, silently. Affects all four targets and
   predates the Go work. Found kin `d303099`.
+* **C# forbids a member named like its enclosing type**, and kin does not
+  notice. A `defdata` called `tracks` in namespace `nome.tracks` gives
+  `error CS0542` while Rust, Go and Java accept it. kin knows both the
+  definition's spelling and the unit's name at generate time, so this is a
+  named refusal waiting to be written. Found nome P1.5.
 * **`defstruct` has no constructor form**, so a struct can be declared but not
   built by `kin.lang` alone.
 * **`:default-tag nil` emits an untyped local, and it bit nome immediately.**
