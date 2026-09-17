@@ -40,6 +40,9 @@
 (declarefn no-space)
 (declarefn comma-at)
 (declarefn chan-kind)
+(declarefn hue-degrees)
+(declarefn chan-math)
+(declarefn wrap-to)
 (declarefn chan-value)
 (declarefn to-chan)
 (declarefn both-or-neither)
@@ -111,6 +114,13 @@
 (declarefn small-quot)
 (declarefn mul-div)
 (declarefn clamp-px)
+(declarefn is-angle)
+(declarefn unit-is4)
+(declarefn rad-deg)
+(declarefn angle-of)
+(declarefn signed-mul-div)
+(declarefn clamp-to)
+(declarefn clamp-deg)
 (declarefn clamp-sort)
 (declarefn unit-len)
 (declarefn unit-cp)
@@ -393,6 +403,33 @@
 (defn ^:pub ^I32 lk-vmin [] (return 20))
 (defn ^:pub ^I32 lk-vmax [] (return 21))
 
+;; ---- the angle kinds -------------------------------------------------------
+;;
+;; CANONICALLY DEGREES AT `one`, which is the scale `angle-degrees` already
+;; answers a bare hue at -- so a hue read off a token and a hue computed by a
+;; `calc()` are the same number in the same unit, and the consumer needs no
+;; conversion and no second scale to get wrong.
+;;
+;; What that costs is RANGE. A turn at `one` times 360 leaves a little under
+;; six turns before an i32 runs out, so the conversions clamp their input
+;; before multiplying and the result is clamped to `deg-limit`. Every angle a
+;; hue can want is inside that, because a hue wraps; a rotation beyond three
+;; turns would be flattened, and is named in the roadmap rather than silently
+;; assumed not to happen.
+(defn ^:pub ^I32 lk-deg [] (return 22))
+(defn ^:pub ^I32 lk-grad [] (return 23))
+(defn ^:pub ^I32 lk-rad [] (return 24))
+(defn ^:pub ^I32 lk-turn [] (return 25))
+
+(defn ^:pub ^I32 deg-limit [] (return 1200000000))
+
+(defn ^:pub ^I32 is-angle [^I32 kind]
+  (if (== kind (lk-deg)) (return 1))
+  (if (== kind (lk-grad)) (return 1))
+  (if (== kind (lk-rad)) (return 1))
+  (if (== kind (lk-turn)) (return 1))
+  (return 0))
+
 (defn ^:pub ^I32 px-one [] (return 64))
 
 (defn ^:pub ^I32 px-limit [] (return 1200000000))
@@ -421,6 +458,56 @@
   (if (< v (- 0 (px-limit))) (return (- 0 (px-limit))))
   (if (> v (px-limit)) (return (px-limit)))
   (return v))
+
+(defn ^I32 clamp-deg [^I32 v]
+  (if (< v (- 0 (deg-limit))) (return (- 0 (deg-limit))))
+  (if (> v (deg-limit)) (return (deg-limit)))
+  (return v))
+
+(defn ^I32 clamp-to [^I32 v ^I32 bound]
+  (if (< v (- 0 bound)) (return (- 0 bound)))
+  (if (> v bound) (return bound))
+  (return v))
+
+(defn ^I32 signed-mul-div [^I32 v ^I32 b ^I32 d]
+  (comment "`mul-div` with a sign, which it cannot have: its split on the")
+  (comment "divisor is a statement about magnitudes.")
+  (if (< v 0)
+    (return (- 0 (mul-div (- 0 v) b d))))
+  (return (mul-div v b d)))
+
+(defn ^:pub ^I32 angle-of [^I32 kind ^I32 v]
+  (comment "One angle literal in DEGREES AT `one`, clamped.")
+  (comment "")
+  (comment "EACH UNIT CLAMPS ITS INPUT BEFORE MULTIPLYING, and the bounds")
+  (comment "differ because the multipliers do: a turn is 360 degrees so six")
+  (comment "turns is all an i32 holds, and a radian is 180/pi so twelve of")
+  (comment "them is. `deg` needs no input bound at all, and `grad` needs")
+  (comment "none either because nine tenths is a shrink.")
+  (comment "")
+  (comment "IT DOES NOT WRAP, which is the difference from `angle-degrees`:")
+  (comment "`calc(2turn + 50deg)` is 770 degrees and a hue wraps it at the")
+  (comment "end, so wrapping here would turn two additions into a wrong")
+  (comment "answer rather than a large one.")
+  (if (== kind (lk-deg))
+    (return (clamp-deg v)))
+  (if (== kind (lk-grad))
+    (return (clamp-deg (signed-mul-div v 9 10))))
+  (if (== kind (lk-turn))
+    (return (clamp-deg (* (clamp-to v 5900000) 360))))
+  ;; radians, the one conversion that is not a ratio of small integers
+  (let [^I32 c (clamp-to v 11900000)]
+    (if (< c 0)
+      (return (- 0 (rad-deg (- 0 c)))))
+    (return (rad-deg c))))
+
+(defn ^I32 rad-deg [^I32 v]
+  (comment "A NONNEGATIVE angle in radians at `one`, in degrees at `one`.")
+  (comment "The same long division `angle-degrees` does, and for the same")
+  (comment "reason: 180/pi has to be recovered a digit at a time.")
+  (let [^I32 num (* v 180)]
+    (return (clamp-deg (+ (* (quot num 3141593) (one))
+                          (scaled-quot (rem num 3141593) 3141593))))))
 
 (defn ^:pub ^I32 length-px [^Blob b ^I32 at ^I32 span ^I32 rnum ^I32 rden]
   (comment "A CSS number in 1/64 of a pixel, given how many pixels its unit")
@@ -592,7 +679,26 @@
     (if (== (unit-is3 b at end 99 97 112) 1) (return (lk-cap)))
     (if (== (unit-is3 b at end 105 99 -1) 1) (return (lk-ic)))
     (if (== (unit-is3 b at end 108 104 -1) 1) (return (lk-lh)))
+    ;; THE ANGLE UNITS, two of which are four code points -- `grad` and
+    ;; `turn` -- which is why there is a four-wide comparison beside the
+    ;; three-wide one and not instead of it.
+    (if (== (unit-is3 b at end 100 101 103) 1) (return (lk-deg)))
+    (if (== (unit-is3 b at end 114 97 100) 1) (return (lk-rad)))
+    (if (== (unit-is4 b at end 103 114 97 100) 1) (return (lk-grad)))
+    (if (== (unit-is4 b at end 116 117 114 110) 1) (return (lk-turn)))
     (return (lk-none))))
+
+(defn ^I32 unit-is4 [^Blob b ^I32 at ^I32 end ^I32 a ^I32 c ^I32 d ^I32 e]
+  (comment "A unit against four code points. `grad` and `turn` are the only")
+  (comment "two that need it, and neither reduces: `grad` is not `r`-prefixed")
+  (comment "`ad` and `turn` is not a viewport unit.")
+  (if (!= (unit-len b at end) 4)
+    (return 0))
+  (if (!= (unit-cp b at end 0) a) (return 0))
+  (if (!= (unit-cp b at end 1) c) (return 0))
+  (if (!= (unit-cp b at end 2) d) (return 0))
+  (if (!= (unit-cp b at end 3) e) (return 0))
+  (return 1))
 
 (defn ^:pub ^I32 resolve-viewport [^I32 kind ^I32 v ^I32 vw ^I32 vh
                                    ^I32 vertical]
@@ -836,6 +942,9 @@
 ;; the way it always did, so nothing that had a basis behaves differently;
 ;; what changes is only what happens when there is none.
 (defn ^:pub ^I32 ev-percent [] (return 3))
+;; AN ANGLE, in degrees at `one`. It needs no context, so unlike a percentage
+;; it is never anything else -- `10deg` is ten degrees wherever it is written.
+(defn ^:pub ^I32 ev-angle [] (return 4))
 
 ;; ---- the context a relative unit needs ------------------------------------
 ;;
@@ -945,6 +1054,11 @@
     ;; ALWAYS, NOW. With a basis it becomes a length; without one it stays a
     ;; percentage, which is a sort. `eval-math` is what tells the two apart,
     ;; because only it knows which it pushed.
+    (return 1))
+  ;; AN ANGLE NEEDS NOTHING FROM THE CONTEXT, so it is resolvable in a
+  ;; context that holds nothing -- which is the context a colour is parsed
+  ;; with when it is parsed on its own.
+  (if (== (is-angle kind) 1)
     (return 1))
   (return 1))
 
@@ -1391,8 +1505,9 @@
   (comment "clamping one at the pixel limit would be applying a bound from")
   (comment "the wrong dimension.")
   (if (== sort (ev-length))
-    (return (clamp-px v))
-  )
+    (return (clamp-px v)))
+  (if (== sort (ev-angle))
+    (return (clamp-deg v)))
   (return v))
 
 (defn ^I32 eval-over [^:mut ^Cells stack]
@@ -1420,10 +1535,7 @@
     (pop-cells stack 4)
     (if (!= ta tb)
       (return 0))
-    (if (== ta (ev-length))
-      (do (push-entry stack ta (clamp-px (+ va (* sign vb))))
-          (return 1)))
-    (push-entry stack ta (+ va (* sign vb)))
+    (push-entry stack ta (clamp-sort ta (+ va (* sign vb))))
     (return 1)))
 
 (defn ^I32 eval-pick [^:mut ^Cells stack ^I32 argc ^I32 biggest]
@@ -1489,8 +1601,10 @@
                           (push-entry stack (ev-percent) v)
                           (push-entry stack (ev-length)
                                       (resolve-dim ctx kind v)))
-                        (push-entry stack (ev-length)
-                                    (resolve-dim ctx kind v))))))
+                        (if (== (is-angle kind) 1)
+                          (push-entry stack (ev-angle) (angle-of kind v))
+                          (push-entry stack (ev-length)
+                                      (resolve-dim ctx kind v)))))))
               (set j (+ j 3)))
           (do (if (< (cells-len stack) 2)
                 (return (ev-invalid)))
@@ -1579,6 +1693,21 @@
     (while (< i (ctx-size))
       (do (set acc (+ (* acc 31) (cells-at ctx i)))
           (set i (+ i 1))))
+    ;; THE FOUR ANGLE CONVERSIONS, at their spec identities and at a sign.
+    ;; No vendored row puts `grad`, `rad` or `turn` inside a `calc()`, so
+    ;; this is the only thing standing over them -- it pins four languages
+    ;; to one answer, and the answers themselves were checked once by hand
+    ;; against `400grad = 360deg`, `1turn = 360deg` and `pi rad = 180deg`.
+    ;; See the roadmap.
+    (set acc (+ (* acc 31) (angle-of (lk-deg) (* 360 (one)))))
+    (set acc (+ (* acc 31) (angle-of (lk-deg) (- 0 (* 90 (one))))))
+    (set acc (+ (* acc 31) (angle-of (lk-grad) (* 400 (one)))))
+    (set acc (+ (* acc 31) (angle-of (lk-grad) (- 0 (* 200 (one))))))
+    (set acc (+ (* acc 31) (angle-of (lk-turn) (one))))
+    (set acc (+ (* acc 31) (angle-of (lk-turn) (- 0 (* 2 (one))))))
+    (set acc (+ (* acc 31) (angle-of (lk-rad) 3141593)))
+    (set acc (+ (* acc 31) (angle-of (lk-rad) -3141593)))
+    (set acc (+ (* acc 31) (angle-of (lk-turn) 99999999)))
     (cells-set ctx (cx-basis) 12800)
     (cells-set ctx (cx-basis-ok) 1)
     (let [^I32 sort (abs-length prog ops stack ctx b toks 0 (cells-len toks))]
@@ -2289,19 +2418,19 @@
     (return (name-eq4 b at (+ at (cells-at toks (+ j 5))) size a c d e))))
 
 (defn ^:pub ^I32 angle-degrees [^Blob b ^Cells toks ^I32 j]
-  (comment "An angle in degrees at `one`, wrapped into a full turn, or the")
-  (comment "sentinel -1 -- which a wrapped angle can never be, since it is in")
-  (comment "`[0, 360)`.")
+  (comment "A HUE LITERAL in degrees at `one`, wrapped into a full turn, or")
+  (comment "the sentinel -1 -- which a wrapped angle can never be, since it")
+  (comment "is in `[0, 360)`. `hue-degrees` is the door that also takes a")
+  (comment "math function.")
   (comment "")
   (comment "WRAPPING COMES FIRST, BEFORE ANY UNIT CONVERSION, because")
   (comment "`400grad * 9 / 10` overflows an i32 and `0grad` does not. Every")
   (comment "conversion below is applied to a value already inside one turn.")
   (comment "")
-  (comment "A MATH FUNCTION IS NOT A HUE YET. `calc(50deg + 10deg)` has a")
-  (comment "type nome does not have -- there is no angle in the math layer,")
-  (comment "only a number and a length -- so a hue is read straight off its")
-  (comment "token. It is the same gap the roadmap's angle value type names,")
-  (comment "and it is why this function takes no arenas.")
+  (comment "A MATH FUNCTION IS NOT HANDLED HERE, and that is why this")
+  (comment "function still takes no arenas: it reads ONE TOKEN. What handles")
+  (comment "one is `hue-degrees`, which evaluates it and wraps the answer,")
+  (comment "and which is what every caller now goes through.")
   (let [^I32 k (cells-at toks j)]
     (if (== k (ct-number))
       (return (wrap-to (number-value b (cells-at toks (+ j 1))
@@ -2322,6 +2451,32 @@
           (return (+ (* (quot num 3141593) (one))
                      (scaled-quot (rem num 3141593) 3141593)))))
       (return -1))))
+
+(defn ^:pub ^I32 hue-degrees [^:mut ^Cells mprog ^:mut ^Cells mops
+                             ^:mut ^Cells mstack ^Cells mctx ^Blob b
+                             ^Cells toks ^I32 j ^I32 n]
+  (comment "A hue in degrees at `one`, wrapped into a full turn, or -1 --")
+  (comment "from a token OR from a math function.")
+  (comment "")
+  (comment "A MATH FUNCTION MAY ANSWER AN ANGLE OR A NUMBER, and CSS Color 4")
+  (comment "takes either: `hsl(calc(50deg + 10deg) …)` and")
+  (comment "`hsl(calc(50 + 10) …)` are the same colour, because a bare hue")
+  (comment "number IS degrees. So both sorts are accepted and neither is")
+  (comment "converted -- an angle is already in degrees at `one`, and a")
+  (comment "number at `one` is the same scale by the same reading.")
+  (comment "")
+  (comment "THE WRAP IS HERE AND NOT IN `angle-of`, which is the division")
+  (comment "of labour: the math layer must not wrap, because")
+  (comment "`calc(2turn + 50deg)` needs both terms whole, and a hue must,")
+  (comment "because a hue is an angle modulo a turn.")
+  (if (== (cells-at toks j) (ct-function))
+    (let [^I32 sort (chan-math mprog mops mstack mctx b toks j n)]
+      (if (== sort (ev-angle))
+        (return (wrap-to (math-value mstack) 360000000)))
+      (if (== sort (ev-number))
+        (return (wrap-to (math-value mstack) 360000000)))
+      (return -1)))
+  (return (angle-degrees b toks j)))
 
 (defn ^I32 hue-channel [^I32 m1 ^I32 m2 ^I32 h]
   (comment "Color 3's `HUE-TO-RGB`, with the hue in degrees at `one` rather")
@@ -2350,7 +2505,7 @@
   (let [^I32 a1 (no-space toks i n)]
     (if (>= a1 n)
       (return (ck-none)))
-    (let [^I32 hue (angle-degrees b toks a1)]
+    (let [^I32 hue (hue-degrees mprog mops mstack mctx b toks a1 n)]
       (if (< hue 0)
         (return (ck-none)))
       (let [^I32 e1 (comp-end toks a1 n)
@@ -2439,7 +2594,7 @@
   (let [^I32 a1 (no-space toks i n)]
     (if (>= a1 n)
       (return (ck-none)))
-    (let [^I32 hue (angle-degrees b toks a1)]
+    (let [^I32 hue (hue-degrees mprog mops mstack mctx b toks a1 n)]
       (if (< hue 0)
         (return (ck-none)))
       ;; A COMMA HERE IS NOT A SEPARATOR, it is a token `hwb()` has no rule

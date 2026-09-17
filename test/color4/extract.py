@@ -183,25 +183,53 @@ CONTAINER = re.compile(r"\b\d*\.?\d+cq[whibm]\b")
 # TWO THINGS THE MATH LAYER CANNOT SAY, and both are properties of the input
 # rather than of whether it happens to pass.
 #
-# `nome.cssvalues`'s math layer has a number, a length and a percentage. A
-# `calc()` whose result is an ANGLE still has no sort to be, so a math
-# function carrying one is refused rather than guessed at.
-#
-# A percentage used to be here too. It became a sort of its own -- with a
-# basis it still resolves to a length, and without one it stays a percentage
-# -- which is what a colour channel needs, since a channel's basis is its own
-# range and is not a length.
-MATH_TYPE = re.compile(r"(?:calc|min|max|clamp|round|mod|rem|abs|sign)\("
-                       r"[^;]*?\d(?:deg|grad|rad|turn)\b")
+# NOTHING IS DEFERRED FOR A MATH FUNCTION'S TYPE ANY MORE. The math layer had
+# a number and a length; it now has a percentage and an angle too, which is
+# what these rows were waiting on. A percentage with a basis still resolves to
+# a length, so nothing that had one changed; without a basis it stays a
+# percentage, which is what a colour channel needs, since a channel's basis is
+# its own range and is not a length.
 
-# And `angle-degrees` reads a hue straight off its token, so a math function
-# in the hue position is unreachable however simple its type -- the same gap
-# from the other side. `hsl()` and `hwb()` also take their components as bare
-# numbers only in Color 4, which this build deliberately does not do yet, and
-# the two land on the same rows.
-POLAR_MATH = re.compile(r"\b(?:hsla?|hwb)\([^;]*"
-                        r"(?:calc|min|max|clamp|round|mod|rem|abs|sign)\(")
+# `hsl()` and `hwb()` take their SATURATION and LIGHTNESS (and `hwb()` its
+# whiteness and blackness) as bare numbers only in Color 4, which this build
+# deliberately does not do yet -- `hsl(0, 0, 0)` being invalid is what part of
+# the Color 3 corpus checks.
+#
+# A math function in the HUE position is no longer a reason to defer:
+# `hue-degrees` evaluates one and takes an angle or a number.
+#
+# THE COMPONENTS ARE SCANNED, NOT MATCHED. Two regex attempts got this wrong
+# in opposite directions -- one matched any numeral anywhere inside an `hsl()`
+# and swallowed 2791 rows, the next counted parens to a fixed depth and missed
+# `calc(50 + (sign(1em - 10px) * 10))`, which is three deep. Balanced
+# delimiters are not a regular language; a counter is four lines.
 OTHER_SPACE = re.compile(r"\b(?:color|lab|lch|oklab|oklch|color-mix)\(")
+
+
+def polar_numbers(v):
+    m = re.search(r"\b(?:hsla?|hwb)\(", v)
+    if not m:
+        return False
+    parts, depth, cur = [], 0, ""
+    for ch in v[m.end():]:
+        if ch in "([":
+            depth += 1
+        elif ch in ")]":
+            if depth == 0:
+                break
+            depth -= 1
+        if depth == 0 and (ch in ",/" or ch.isspace()):
+            if cur.strip():
+                parts.append(cur.strip())
+            cur = ""
+            continue
+        cur += ch
+    if cur.strip():
+        parts.append(cur.strip())
+    # The second and third components are saturation and lightness. Bare
+    # means no `%`, and a numeral rather than a keyword like `none`.
+    return (len(parts) >= 3
+            and all(re.fullmatch(r"[\d.]+", x) for x in parts[1:3]))
 
 
 def main():
@@ -223,12 +251,9 @@ def main():
             joined = got + " " + " ".join(want)
             if CONTAINER.search(got):
                 defer("a container unit, which needs P2.19")
-            elif MATH_TYPE.search(got):
-                defer("an angle in a math function -- the math layer has "
-                      "no angle sort")
-            elif POLAR_MATH.search(got):
-                defer("a math function where an hsl or hwb component goes, "
-                      "which wants an angle type and Color 4 components")
+            elif polar_numbers(got):
+                defer("a bare number where an hsl or hwb component goes, "
+                      "which is a Color 4 relaxation")
             elif got.lower().lstrip("/*").strip().startswith("currentcolor"):
                 defer("`currentcolor`, whose answer is the inherited colour")
             elif "var(" in got:

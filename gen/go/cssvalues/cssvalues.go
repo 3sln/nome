@@ -385,6 +385,42 @@ func LkVmax() int32 {
 	return 21
 }
 
+func LkDeg() int32 {
+	return 22
+}
+
+func LkGrad() int32 {
+	return 23
+}
+
+func LkRad() int32 {
+	return 24
+}
+
+func LkTurn() int32 {
+	return 25
+}
+
+func DegLimit() int32 {
+	return 1200000000
+}
+
+func IsAngle(kind int32) int32 {
+	if kind == LkDeg() {
+		return 1
+	}
+	if kind == LkGrad() {
+		return 1
+	}
+	if kind == LkRad() {
+		return 1
+	}
+	if kind == LkTurn() {
+		return 1
+	}
+	return 0
+}
+
 func PxOne() int32 {
 	return 64
 }
@@ -421,6 +457,72 @@ func clampPx(v int32) int32 {
 		return PxLimit()
 	}
 	return v
+}
+
+func clampDeg(v int32) int32 {
+	if v < (0 - DegLimit()) {
+		return 0 - DegLimit()
+	}
+	if v > DegLimit() {
+		return DegLimit()
+	}
+	return v
+}
+
+func clampTo(v int32, bound int32) int32 {
+	if v < (0 - bound) {
+		return 0 - bound
+	}
+	if v > bound {
+		return bound
+	}
+	return v
+}
+
+func signedMulDiv(v int32, b int32, d int32) int32 {
+	// `mul-div` with a sign, which it cannot have: its split on the
+	// divisor is a statement about magnitudes.
+	if v < 0 {
+		return 0 - mulDiv(0-v, b, d)
+	}
+	return mulDiv(v, b, d)
+}
+
+func AngleOf(kind int32, v int32) int32 {
+	// One angle literal in DEGREES AT `one`, clamped.
+	//
+	// EACH UNIT CLAMPS ITS INPUT BEFORE MULTIPLYING, and the bounds
+	// differ because the multipliers do: a turn is 360 degrees so six
+	// turns is all an i32 holds, and a radian is 180/pi so twelve of
+	// them is. `deg` needs no input bound at all, and `grad` needs
+	// none either because nine tenths is a shrink.
+	//
+	// IT DOES NOT WRAP, which is the difference from `angle-degrees`:
+	// `calc(2turn + 50deg)` is 770 degrees and a hue wraps it at the
+	// end, so wrapping here would turn two additions into a wrong
+	// answer rather than a large one.
+	if kind == LkDeg() {
+		return clampDeg(v)
+	}
+	if kind == LkGrad() {
+		return clampDeg(signedMulDiv(v, 9, 10))
+	}
+	if kind == LkTurn() {
+		return clampDeg(clampTo(v, 5900000) * 360)
+	}
+	var c int32 = clampTo(v, 11900000)
+	if c < 0 {
+		return 0 - radDeg(0-c)
+	}
+	return radDeg(c)
+}
+
+func radDeg(v int32) int32 {
+	// A NONNEGATIVE angle in radians at `one`, in degrees at `one`.
+	// The same long division `angle-degrees` does, and for the same
+	// reason: 180/pi has to be recovered a digit at a time.
+	var num int32 = v * 180
+	return clampDeg(((num / 3141593) * One()) + scaledQuot(num%3141593, 3141593))
 }
 
 func LengthPx(b []byte, at int32, span int32, rnum int32, rden int32) int32 {
@@ -685,7 +787,41 @@ func UnitKind(b []byte, at int32, end int32) int32 {
 	if unitIs3(b, at, end, 108, 104, -1) == 1 {
 		return LkLh()
 	}
+	if unitIs3(b, at, end, 100, 101, 103) == 1 {
+		return LkDeg()
+	}
+	if unitIs3(b, at, end, 114, 97, 100) == 1 {
+		return LkRad()
+	}
+	if unitIs4(b, at, end, 103, 114, 97, 100) == 1 {
+		return LkGrad()
+	}
+	if unitIs4(b, at, end, 116, 117, 114, 110) == 1 {
+		return LkTurn()
+	}
 	return LkNone()
+}
+
+func unitIs4(b []byte, at int32, end int32, a int32, c int32, d int32, e int32) int32 {
+	// A unit against four code points. `grad` and `turn` are the only
+	// two that need it, and neither reduces: `grad` is not `r`-prefixed
+	// `ad` and `turn` is not a viewport unit.
+	if unitLen(b, at, end) != 4 {
+		return 0
+	}
+	if unitCp(b, at, end, 0) != a {
+		return 0
+	}
+	if unitCp(b, at, end, 1) != c {
+		return 0
+	}
+	if unitCp(b, at, end, 2) != d {
+		return 0
+	}
+	if unitCp(b, at, end, 3) != e {
+		return 0
+	}
+	return 1
 }
 
 func ResolveViewport(kind int32, v int32, vw int32, vh int32, vertical int32) int32 {
@@ -1029,6 +1165,10 @@ func EvPercent() int32 {
 	return 3
 }
 
+func EvAngle() int32 {
+	return 4
+}
+
 func CxFontSize() int32 {
 	return 0
 }
@@ -1216,6 +1356,9 @@ func DimResolvable(ctx *port.Cells, kind int32) int32 {
 		return 0
 	}
 	if kind == LkPercent() {
+		return 1
+	}
+	if IsAngle(kind) == 1 {
 		return 1
 	}
 	return 1
@@ -1888,6 +2031,9 @@ func clampSort(sort int32, v int32) int32 {
 	if sort == EvLength() {
 		return clampPx(v)
 	}
+	if sort == EvAngle() {
+		return clampDeg(v)
+	}
 	return v
 }
 
@@ -1920,11 +2066,7 @@ func evalSum(stack *port.Cells, sign int32) int32 {
 	if ta != tb {
 		return 0
 	}
-	if ta == EvLength() {
-		pushEntry(stack, ta, clampPx(va+(sign*vb)))
-		return 1
-	}
-	pushEntry(stack, ta, va+(sign*vb))
+	pushEntry(stack, ta, clampSort(ta, va+(sign*vb)))
 	return 1
 }
 
@@ -2010,6 +2152,8 @@ func EvalMath(stack *port.Cells, prog *port.Cells, ctx *port.Cells) int32 {
 					} else {
 						pushEntry(stack, EvLength(), ResolveDim(ctx, kind, v))
 					}
+				} else if IsAngle(kind) == 1 {
+					pushEntry(stack, EvAngle(), AngleOf(kind, v))
 				} else {
 					pushEntry(stack, EvLength(), ResolveDim(ctx, kind, v))
 				}
@@ -2151,6 +2295,15 @@ func CtxProbe(ctx *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Ce
 		acc = (acc * 31) + port.CellsAt(ctx, i)
 		i += 1
 	}
+	acc = (acc * 31) + AngleOf(LkDeg(), 360*One())
+	acc = (acc * 31) + AngleOf(LkDeg(), 0-(90*One()))
+	acc = (acc * 31) + AngleOf(LkGrad(), 400*One())
+	acc = (acc * 31) + AngleOf(LkGrad(), 0-(200*One()))
+	acc = (acc * 31) + AngleOf(LkTurn(), One())
+	acc = (acc * 31) + AngleOf(LkTurn(), 0-(2*One()))
+	acc = (acc * 31) + AngleOf(LkRad(), 3141593)
+	acc = (acc * 31) + AngleOf(LkRad(), -3141593)
+	acc = (acc * 31) + AngleOf(LkTurn(), 99999999)
 	port.CellsSet(ctx, CxBasis(), 12800)
 	port.CellsSet(ctx, CxBasisOk(), 1)
 	var sort int32 = AbsLength(prog, ops, stack, ctx, b, toks, 0, port.CellsLen(toks))
@@ -3044,19 +3197,19 @@ func unitIs(b []byte, toks *port.Cells, j int32, size int32, a int32, c int32, d
 }
 
 func AngleDegrees(b []byte, toks *port.Cells, j int32) int32 {
-	// An angle in degrees at `one`, wrapped into a full turn, or the
-	// sentinel -1 -- which a wrapped angle can never be, since it is in
-	// `[0, 360)`.
+	// A HUE LITERAL in degrees at `one`, wrapped into a full turn, or
+	// the sentinel -1 -- which a wrapped angle can never be, since it
+	// is in `[0, 360)`. `hue-degrees` is the door that also takes a
+	// math function.
 	//
 	// WRAPPING COMES FIRST, BEFORE ANY UNIT CONVERSION, because
 	// `400grad * 9 / 10` overflows an i32 and `0grad` does not. Every
 	// conversion below is applied to a value already inside one turn.
 	//
-	// A MATH FUNCTION IS NOT A HUE YET. `calc(50deg + 10deg)` has a
-	// type nome does not have -- there is no angle in the math layer,
-	// only a number and a length -- so a hue is read straight off its
-	// token. It is the same gap the roadmap's angle value type names,
-	// and it is why this function takes no arenas.
+	// A MATH FUNCTION IS NOT HANDLED HERE, and that is why this
+	// function still takes no arenas: it reads ONE TOKEN. What handles
+	// one is `hue-degrees`, which evaluates it and wraps the answer,
+	// and which is what every caller now goes through.
 	var k int32 = port.CellsAt(toks, j)
 	if k == csstokens.CtNumber() {
 		return wrapTo(NumberValue(b, port.CellsAt(toks, j+1), port.CellsAt(toks, j+2)), 360000000)
@@ -3079,6 +3232,34 @@ func AngleDegrees(b []byte, toks *port.Cells, j int32) int32 {
 		return ((num / 3141593) * One()) + scaledQuot(num%3141593, 3141593)
 	}
 	return -1
+}
+
+func HueDegrees(mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *port.Cells, b []byte, toks *port.Cells, j int32, n int32) int32 {
+	// A hue in degrees at `one`, wrapped into a full turn, or -1 --
+	// from a token OR from a math function.
+	//
+	// A MATH FUNCTION MAY ANSWER AN ANGLE OR A NUMBER, and CSS Color 4
+	// takes either: `hsl(calc(50deg + 10deg) …)` and
+	// `hsl(calc(50 + 10) …)` are the same colour, because a bare hue
+	// number IS degrees. So both sorts are accepted and neither is
+	// converted -- an angle is already in degrees at `one`, and a
+	// number at `one` is the same scale by the same reading.
+	//
+	// THE WRAP IS HERE AND NOT IN `angle-of`, which is the division
+	// of labour: the math layer must not wrap, because
+	// `calc(2turn + 50deg)` needs both terms whole, and a hue must,
+	// because a hue is an angle modulo a turn.
+	if port.CellsAt(toks, j) == csstokens.CtFunction() {
+		var sort int32 = chanMath(mprog, mops, mstack, mctx, b, toks, j, n)
+		if sort == EvAngle() {
+			return wrapTo(MathValue(mstack), 360000000)
+		}
+		if sort == EvNumber() {
+			return wrapTo(MathValue(mstack), 360000000)
+		}
+		return -1
+	}
+	return AngleDegrees(b, toks, j)
 }
 
 func hueChannel(m1 int32, m2 int32, h int32) int32 {
@@ -3110,7 +3291,7 @@ func HslFunction(out *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *p
 	if a1 >= n {
 		return CkNone()
 	}
-	var hue int32 = AngleDegrees(b, toks, a1)
+	var hue int32 = HueDegrees(mprog, mops, mstack, mctx, b, toks, a1, n)
 	if hue < 0 {
 		return CkNone()
 	}
@@ -3188,7 +3369,7 @@ func HwbFunction(out *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *p
 	if a1 >= n {
 		return CkNone()
 	}
-	var hue int32 = AngleDegrees(b, toks, a1)
+	var hue int32 = HueDegrees(mprog, mops, mstack, mctx, b, toks, a1, n)
 	if hue < 0 {
 		return CkNone()
 	}

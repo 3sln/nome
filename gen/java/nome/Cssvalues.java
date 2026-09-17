@@ -343,6 +343,36 @@ public final class Cssvalues {
     public static int lkVmax() {
         return 21;
     }
+    public static int lkDeg() {
+        return 22;
+    }
+    public static int lkGrad() {
+        return 23;
+    }
+    public static int lkRad() {
+        return 24;
+    }
+    public static int lkTurn() {
+        return 25;
+    }
+    public static int degLimit() {
+        return 1200000000;
+    }
+    public static int isAngle(int kind) {
+        if (kind == lkDeg()) {
+            return 1;
+        }
+        if (kind == lkGrad()) {
+            return 1;
+        }
+        if (kind == lkRad()) {
+            return 1;
+        }
+        if (kind == lkTurn()) {
+            return 1;
+        }
+        return 0;
+    }
     public static int pxOne() {
         return 64;
     }
@@ -375,6 +405,67 @@ public final class Cssvalues {
             return pxLimit();
         }
         return v;
+    }
+    public static int clampDeg(int v) {
+        if (v < (0 - degLimit())) {
+            return 0 - degLimit();
+        }
+        if (v > degLimit()) {
+            return degLimit();
+        }
+        return v;
+    }
+    public static int clampTo(int v, int bound) {
+        if (v < (0 - bound)) {
+            return 0 - bound;
+        }
+        if (v > bound) {
+            return bound;
+        }
+        return v;
+    }
+    public static int signedMulDiv(int v, int b, int d) {
+        // `mul-div` with a sign, which it cannot have: its split on the
+        // divisor is a statement about magnitudes.
+        if (v < 0) {
+            return 0 - mulDiv(0 - v, b, d);
+        }
+        return mulDiv(v, b, d);
+    }
+    public static int angleOf(int kind, int v) {
+        // One angle literal in DEGREES AT `one`, clamped.
+        // 
+        // EACH UNIT CLAMPS ITS INPUT BEFORE MULTIPLYING, and the bounds
+        // differ because the multipliers do: a turn is 360 degrees so six
+        // turns is all an i32 holds, and a radian is 180/pi so twelve of
+        // them is. `deg` needs no input bound at all, and `grad` needs
+        // none either because nine tenths is a shrink.
+        // 
+        // IT DOES NOT WRAP, which is the difference from `angle-degrees`:
+        // `calc(2turn + 50deg)` is 770 degrees and a hue wraps it at the
+        // end, so wrapping here would turn two additions into a wrong
+        // answer rather than a large one.
+        if (kind == lkDeg()) {
+            return clampDeg(v);
+        }
+        if (kind == lkGrad()) {
+            return clampDeg(signedMulDiv(v, 9, 10));
+        }
+        if (kind == lkTurn()) {
+            return clampDeg(clampTo(v, 5900000) * 360);
+        }
+        int c = clampTo(v, 11900000);
+        if (c < 0) {
+            return 0 - radDeg(0 - c);
+        }
+        return radDeg(c);
+    }
+    public static int radDeg(int v) {
+        // A NONNEGATIVE angle in radians at `one`, in degrees at `one`.
+        // The same long division `angle-degrees` does, and for the same
+        // reason: 180/pi has to be recovered a digit at a time.
+        int num = v * 180;
+        return clampDeg(((num / 3141593) * one()) + scaledQuot(num % 3141593, 3141593));
     }
     public static int lengthPx(byte[] b, int at, int span, int rnum, int rden) {
         // A CSS number in 1/64 of a pixel, given how many pixels its unit
@@ -631,7 +722,40 @@ public final class Cssvalues {
         if (unitIs3(b, at, end, 108, 104, -1) == 1) {
             return lkLh();
         }
+        if (unitIs3(b, at, end, 100, 101, 103) == 1) {
+            return lkDeg();
+        }
+        if (unitIs3(b, at, end, 114, 97, 100) == 1) {
+            return lkRad();
+        }
+        if (unitIs4(b, at, end, 103, 114, 97, 100) == 1) {
+            return lkGrad();
+        }
+        if (unitIs4(b, at, end, 116, 117, 114, 110) == 1) {
+            return lkTurn();
+        }
         return lkNone();
+    }
+    public static int unitIs4(byte[] b, int at, int end, int a, int c, int d, int e) {
+        // A unit against four code points. `grad` and `turn` are the only
+        // two that need it, and neither reduces: `grad` is not `r`-prefixed
+        // `ad` and `turn` is not a viewport unit.
+        if (unitLen(b, at, end) != 4) {
+            return 0;
+        }
+        if (unitCp(b, at, end, 0) != a) {
+            return 0;
+        }
+        if (unitCp(b, at, end, 1) != c) {
+            return 0;
+        }
+        if (unitCp(b, at, end, 2) != d) {
+            return 0;
+        }
+        if (unitCp(b, at, end, 3) != e) {
+            return 0;
+        }
+        return 1;
     }
     public static int resolveViewport(int kind, int v, int vw, int vh, int vertical) {
         // A viewport-relative length in 1/64 of a pixel, given the page
@@ -941,6 +1065,9 @@ public final class Cssvalues {
     public static int evPercent() {
         return 3;
     }
+    public static int evAngle() {
+        return 4;
+    }
     public static int cxFontSize() {
         return 0;
     }
@@ -1106,6 +1233,9 @@ public final class Cssvalues {
             return 0;
         }
         if (kind == lkPercent()) {
+            return 1;
+        }
+        if (isAngle(kind) == 1) {
             return 1;
         }
         return 1;
@@ -1743,6 +1873,9 @@ public final class Cssvalues {
         if (sort == evLength()) {
             return clampPx(v);
         }
+        if (sort == evAngle()) {
+            return clampDeg(v);
+        }
         return v;
     }
     public static int evalOver(nome.Port.Cells stack) {
@@ -1773,11 +1906,7 @@ public final class Cssvalues {
         if (ta != tb) {
             return 0;
         }
-        if (ta == evLength()) {
-            pushEntry(stack, ta, clampPx(va + (sign * vb)));
-            return 1;
-        }
-        pushEntry(stack, ta, va + (sign * vb));
+        pushEntry(stack, ta, clampSort(ta, va + (sign * vb)));
         return 1;
     }
     public static int evalPick(nome.Port.Cells stack, int argc, int biggest) {
@@ -1860,6 +1989,8 @@ public final class Cssvalues {
                         } else {
                             pushEntry(stack, evLength(), resolveDim(ctx, kind, v));
                         }
+                    } else if (isAngle(kind) == 1) {
+                        pushEntry(stack, evAngle(), angleOf(kind, v));
                     } else {
                         pushEntry(stack, evLength(), resolveDim(ctx, kind, v));
                     }
@@ -1998,6 +2129,15 @@ public final class Cssvalues {
             acc = (acc * 31) + nome.Port.cellsAt(ctx, i);
             i += 1;
         }
+        acc = (acc * 31) + angleOf(lkDeg(), 360 * one());
+        acc = (acc * 31) + angleOf(lkDeg(), 0 - (90 * one()));
+        acc = (acc * 31) + angleOf(lkGrad(), 400 * one());
+        acc = (acc * 31) + angleOf(lkGrad(), 0 - (200 * one()));
+        acc = (acc * 31) + angleOf(lkTurn(), one());
+        acc = (acc * 31) + angleOf(lkTurn(), 0 - (2 * one()));
+        acc = (acc * 31) + angleOf(lkRad(), 3141593);
+        acc = (acc * 31) + angleOf(lkRad(), -3141593);
+        acc = (acc * 31) + angleOf(lkTurn(), 99999999);
         nome.Port.cellsSet(ctx, cxBasis(), 12800);
         nome.Port.cellsSet(ctx, cxBasisOk(), 1);
         int sort = absLength(prog, ops, stack, ctx, b, toks, 0, nome.Port.cellsLen(toks));
@@ -2848,19 +2988,19 @@ public final class Cssvalues {
         return nameEq4(b, at, at + nome.Port.cellsAt(toks, j + 5), size, a, c, d, e);
     }
     public static int angleDegrees(byte[] b, nome.Port.Cells toks, int j) {
-        // An angle in degrees at `one`, wrapped into a full turn, or the
-        // sentinel -1 -- which a wrapped angle can never be, since it is in
-        // `[0, 360)`.
+        // A HUE LITERAL in degrees at `one`, wrapped into a full turn, or
+        // the sentinel -1 -- which a wrapped angle can never be, since it
+        // is in `[0, 360)`. `hue-degrees` is the door that also takes a
+        // math function.
         // 
         // WRAPPING COMES FIRST, BEFORE ANY UNIT CONVERSION, because
         // `400grad * 9 / 10` overflows an i32 and `0grad` does not. Every
         // conversion below is applied to a value already inside one turn.
         // 
-        // A MATH FUNCTION IS NOT A HUE YET. `calc(50deg + 10deg)` has a
-        // type nome does not have -- there is no angle in the math layer,
-        // only a number and a length -- so a hue is read straight off its
-        // token. It is the same gap the roadmap's angle value type names,
-        // and it is why this function takes no arenas.
+        // A MATH FUNCTION IS NOT HANDLED HERE, and that is why this
+        // function still takes no arenas: it reads ONE TOKEN. What handles
+        // one is `hue-degrees`, which evaluates it and wraps the answer,
+        // and which is what every caller now goes through.
         int k = nome.Port.cellsAt(toks, j);
         if (k == Csstokens.ctNumber()) {
             return wrapTo(numberValue(b, nome.Port.cellsAt(toks, j + 1), nome.Port.cellsAt(toks, j + 2)), 360000000);
@@ -2883,6 +3023,33 @@ public final class Cssvalues {
             return ((num / 3141593) * one()) + scaledQuot(num % 3141593, 3141593);
         }
         return -1;
+    }
+    public static int hueDegrees(nome.Port.Cells mprog, nome.Port.Cells mops, nome.Port.Cells mstack, nome.Port.Cells mctx, byte[] b, nome.Port.Cells toks, int j, int n) {
+        // A hue in degrees at `one`, wrapped into a full turn, or -1 --
+        // from a token OR from a math function.
+        // 
+        // A MATH FUNCTION MAY ANSWER AN ANGLE OR A NUMBER, and CSS Color 4
+        // takes either: `hsl(calc(50deg + 10deg) …)` and
+        // `hsl(calc(50 + 10) …)` are the same colour, because a bare hue
+        // number IS degrees. So both sorts are accepted and neither is
+        // converted -- an angle is already in degrees at `one`, and a
+        // number at `one` is the same scale by the same reading.
+        // 
+        // THE WRAP IS HERE AND NOT IN `angle-of`, which is the division
+        // of labour: the math layer must not wrap, because
+        // `calc(2turn + 50deg)` needs both terms whole, and a hue must,
+        // because a hue is an angle modulo a turn.
+        if (nome.Port.cellsAt(toks, j) == Csstokens.ctFunction()) {
+            int sort = chanMath(mprog, mops, mstack, mctx, b, toks, j, n);
+            if (sort == evAngle()) {
+                return wrapTo(mathValue(mstack), 360000000);
+            }
+            if (sort == evNumber()) {
+                return wrapTo(mathValue(mstack), 360000000);
+            }
+            return -1;
+        }
+        return angleDegrees(b, toks, j);
     }
     public static int hueChannel(int m1, int m2, int h) {
         // Color 3's `HUE-TO-RGB`, with the hue in degrees at `one` rather
@@ -2912,7 +3079,7 @@ public final class Cssvalues {
         if (a1 >= n) {
             return ckNone();
         }
-        int hue = angleDegrees(b, toks, a1);
+        int hue = hueDegrees(mprog, mops, mstack, mctx, b, toks, a1, n);
         if (hue < 0) {
             return ckNone();
         }
@@ -2986,7 +3153,7 @@ public final class Cssvalues {
         if (a1 >= n) {
             return ckNone();
         }
-        int hue = angleDegrees(b, toks, a1);
+        int hue = hueDegrees(mprog, mops, mstack, mctx, b, toks, a1, n);
         if (hue < 0) {
             return ckNone();
         }

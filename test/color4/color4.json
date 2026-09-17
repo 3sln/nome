@@ -22381,6 +22381,78 @@
 ]
 },
 {
+"in": "hsl(calc(50deg + (sign(1em - 10px) * 10deg)), 100%, 37.5%, 50%)",
+"want": [
+"rgba(191, 191, 0, 0.5)"
+]
+},
+{
+"in": "hsla(calc(50deg + (sign(1em - 10px) * 10deg)), 100%, 37.5%, 50%)",
+"want": [
+"rgba(191, 191, 0, 0.5)"
+]
+},
+{
+"in": "hsl(calc(50 + (sign(1em - 10px) * 10)), 100%, 37.5%, 50%)",
+"want": [
+"rgba(191, 191, 0, 0.5)"
+]
+},
+{
+"in": "hsla(calc(50 + (sign(1em - 10px) * 10)), 100%, 37.5%, 50%)",
+"want": [
+"rgba(191, 191, 0, 0.5)"
+]
+},
+{
+"in": "hsl(60deg, 100%, 37.5%, calc(50% + (sign(1em - 10px) * 10%)))",
+"want": [
+"rgba(191, 191, 0, 0.6)"
+]
+},
+{
+"in": "hsla(60deg, 100%, 37.5%, calc(50% + (sign(1em - 10px) * 10%)))",
+"want": [
+"rgba(191, 191, 0, 0.6)"
+]
+},
+{
+"in": "hsl(60, 100%, 37.5%, calc(50% + (sign(1em - 10px) * 10%)))",
+"want": [
+"rgba(191, 191, 0, 0.6)"
+]
+},
+{
+"in": "hsla(60, 100%, 37.5%, calc(50% + (sign(1em - 10px) * 10%)))",
+"want": [
+"rgba(191, 191, 0, 0.6)"
+]
+},
+{
+"in": "hsl(calc(50deg + (sign(1em - 10px) * 10deg)) 100% 37.5% / 50%)",
+"want": [
+"rgba(191, 191, 0, 0.5)"
+]
+},
+{
+"in": "hsla(calc(50deg + (sign(1em - 10px) * 10deg)) 100% 37.5% / 50%)",
+"want": [
+"rgba(191, 191, 0, 0.5)"
+]
+},
+{
+"in": "hsl(60deg 100% 37.5% / calc(50% + (sign(1em - 10px) * 10%)))",
+"want": [
+"rgba(191, 191, 0, 0.6)"
+]
+},
+{
+"in": "hsla(60deg 100% 37.5% / calc(50% + (sign(1em - 10px) * 10%)))",
+"want": [
+"rgba(191, 191, 0, 0.6)"
+]
+},
+{
 "in": "hwb(120 30% 50%)",
 "want": [
 "rgb(77, 128, 77)"
@@ -22720,6 +22792,18 @@
 "in": "hwb(90 50% 50% / 1)",
 "want": [
 "rgb(128, 128, 128)"
+]
+},
+{
+"in": "hwb(calc(110deg + (sign(1em - 10px) * 10deg)) 30% 50% / 50%)",
+"want": [
+"rgba(77, 128, 77, 0.5)"
+]
+},
+{
+"in": "hwb(120deg 30% 50% / calc(50% + (sign(1em - 10px) * 10%)))",
+"want": [
+"rgba(77, 128, 77, 0.6)"
 ]
 },
 {
@@ -25066,8 +25150,7 @@
 ],
 "deferred": {
 "`none`, the missing component -- its own stage": 32,
-"an angle in a math function -- the math layer has no angle sort": 5,
-"a math function where an hsl or hwb component goes, which wants an angle type and Color 4 components": 15,
+"a bare number where an hsl or hwb component goes, which is a Color 4 relaxation": 6,
 "a container unit, which needs P2.19": 6,
 "`currentcolor`, whose answer is the inherited colour": 3,
 "`var()`, which needs P2.18": 2

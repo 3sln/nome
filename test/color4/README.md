@@ -50,17 +50,25 @@ sees is a corpus chosen to agree with the implementation.
   sixteen back off the expectations is what says it is the right number:
   `hsl(calc(50deg + (sign(1em - 10px) * 10deg)), …)` is hue 60, so the sign
   is `+1`, so `1em` is more than `10px`.
-* **An angle inside a math function.** A `calc()` whose result is an angle
-  has no sort to be: the math layer has a number, a length and a percentage,
-  and no angle. Refused rather than guessed at, and a property of the input
-  rather than of whether the row happens to pass.
+* **A bare number where an `hsl()` or `hwb()` component goes**, which is a
+  Color 4 relaxation this build does not take: `hsl(0, 0, 0)` being invalid
+  is part of what the Color 3 corpus checks. Six rows.
 
-  A percentage used to be deferred here too, for a real reason — it resolved
-  against a *length* basis, which is right for `width` and wrong for a colour
-  channel, whose percentage is a fraction of its own range. It is now a sort
-  of its own: with a basis it still resolves to a length, and without one it
-  stays a percentage through the arithmetic and the channel converts it. That
-  un-deferred nine more rows.
+  **Nothing is deferred for a math function's type any more.** It used to be
+  two categories — an angle and a percentage — and both were real: the math
+  layer had a number and a length, so a `calc()` returning an angle had no
+  sort to be, and a percentage inside one resolved against a *length* basis,
+  which is right for `width` and wrong for a channel whose percentage is a
+  fraction of its own range. Both are sorts now. With a basis a percentage
+  still resolves to a length, so nothing that had one changed. 32 rows in
+  total came back.
+
+  The deferral predicate for the remaining six is **scanned, not matched**,
+  and two regex attempts got it wrong in opposite directions first: one
+  matched any numeral anywhere inside an `hsl()` and swallowed 2791 rows, the
+  next counted parens to a fixed depth and missed
+  `calc(50 + (sign(1em - 10px) * 10))`, which is three deep. Balanced
+  delimiters are not a regular language; a counter is four lines.
 * **A math function where an `hsl()` or `hwb()` component goes**, which is
   the same gap from the other side: `angle-degrees` reads a hue straight off
   its token, so even `hsl(calc(50 + 10), …)` is unreachable. These rows also

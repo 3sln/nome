@@ -1500,19 +1500,35 @@ live with it.
     stack two cells wide and keeps the argument count counting arguments.
     Gate: `bb lengths` — 340 of 340 over five vendored WPT files.
   - [~] **New sorts in the math layer.** It had two, `ev-number` and
-    `ev-length`, and a CSS value is not always one of those.
+    `ev-length`, and a CSS value is not always one of those. Adding two
+    brought 32 vendored colour rows back — `bb color` 5185 → 5217 — and left
+    no deferral category about a math function's type.
     - [x] **`ev-percent`**, a percentage that stayed one because there was no
       basis to resolve it against. With a basis it resolves to a length
       exactly as before, so the basis is what chooses between the two sorts
       and nothing else changed. 9 more vendored rows. See D212.
-    - [ ] **`ev-angle`**, which 20 vendored rows want. It needs four new
-      dimension kinds in `unit-kind` (`deg`, `grad`, `rad`, `turn`), a
-      canonical scale chosen so that `turn` does not overflow an i32 —
-      millidegrees rather than degrees at `one`, since a turn at `one` times
-      360 leaves only a few turns of headroom — and `angle-degrees` taking
-      the math arenas, which it deliberately does not. `hsl()` and `hwb()`
-      rows also want Color 4's bare-number components, and the two land on
-      the same rows: `bb color` counts 15 of them together and 5 angle-only.
+    - [x] **`ev-angle`**, in DEGREES AT `one` — the scale `angle-degrees`
+      already answers a bare hue at, so a hue off a token and a hue out of a
+      `calc()` are the same number in the same unit. Four new dimension
+      kinds, a `unit-is4` because `grad` and `turn` are four code points, and
+      `hue-degrees` beside `angle-degrees`: the math layer must NOT wrap,
+      because `calc(2turn + 50deg)` needs both terms whole, and a hue must,
+      because a hue is an angle modulo a turn. See D213.
+      - [x] The conversions were **verified once by hand** against
+        `400grad = 360deg`, `1turn = 360deg`, `pi rad = 180deg` and their
+        negatives — eleven rows, all exact. (`1.570796rad` answers
+        `89.999971deg`, which is right: six decimals of pi/2 is not pi/2,
+        and the expectation was what was wrong.) **No vendored row puts
+        `grad`, `rad` or `turn` inside a `calc()`**, and both colour corpora
+        are vendored, so the identity probe is what stands over them —
+        four languages, one answer — and this entry is the record of the
+        value check. A non-vendored value corpus would be the place for it.
+      - [ ] **A large rotation.** The range is about ±1200 degrees: a turn
+        at `one` times 360 is most of an i32, so `turn` clamps its input at
+        5.9 and `rad` at 11.9. Every hue is inside that because a hue wraps;
+        a transform beyond three turns would be flattened, and P5's
+        transforms are where that has to be paid for rather than assumed
+        away.
     - [ ] **A percentage MIXED with a length**, which CSS allows
       (`<length-percentage>`) and resolves at used-value time by carrying a
       length and a percentage side by side. nome refuses the mixture, which
@@ -2468,6 +2484,7 @@ would rather kin stayed still).
 | [ ] | D210 | A BARE colour value has no context and one reached through the CASCADE has one, and the bare-value door is what empties the context | `parse-color` used to zero the math context with a comment saying a colour has no font and no containing block. That is true of a colour value on its own and false of one the cascade found on an element -- and the WPT computed-value tests are built on the difference: 38 rows put `sign(1em - 10px)` inside a channel precisely to make a colour depend on a font size. So the zeroing moved to `parse-color`, the whole-list door, and `parse-color-range` takes a token range and whatever context the caller holds. The range is what a declaration is, for the reason D208 gives. The 16px the colour gate supplies is not a convenience either: it is READ BACK OFF THE EXPECTATIONS -- a hue of 60 from `calc(50deg + sign(1em - 10px) * 10deg)` says the sign is +1, so `1em` exceeds `10px` |
 | [ ] | D211 | The LEGACY comma syntax of `rgb()` requires its three components to agree about number or percentage and THE MODERN SPACE SYNTAX DOES NOT | Color 4's grammar is `[<number> | <percentage> | none]{3}`, one choice per component, so `rgb(0% 0 0%)` is a colour and `rgb(0%, 0, 0%)` is not. nome required agreement in both, under a comment that said the spec requires it -- which is true of the comma form and was applied to the space form as well, so a correct reading of half the rule was generalised to the whole of it. A vendored row asking for `rgb(0% 0 0% / …)` is what found it, and the commas are where the distinction already lived: `sep1` says which form it is. Mutation testing pins it from both sides -- requiring agreement everywhere loses that row, requiring it nowhere loses four |
 | [ ] | D212 | A PERCENTAGE IS A SORT IN THE MATH LAYER, not a length waiting for a basis | `eval-math` resolved a percentage against `cx-basis` and refused it when there was none, which is right for `width: calc(50% + 10px)` and wrong for `rgb(calc(50% + 10%), 0, 0)`: a colour channel HAS a basis -- its own range -- and that basis is not a LENGTH, so telling the math layer about it through `cx-basis` would be telling it something false. So a percentage with no basis now stays a percentage, and its consumer converts it. The basis is what chooses between the two sorts and nothing else, so every caller that had one behaves exactly as before -- which is what let the change land without moving `bb lengths`, `bb values` or `bb absolute`. Two scales meet at `chan-value`: the math layer carries a percentage as a FRACTION, because that is what multiplying by a basis wants, and a channel wants it PER CENT, so the hundred is applied there -- in the layer whose scale has no arithmetic reason to be what it is |
+| [ ] | D213 | An angle in the math layer is DEGREES AT `one`, the math layer does NOT WRAP, and the hue is what wraps | The scale is the one `angle-degrees` already answers a bare hue at, so a hue read off a token and a hue computed by a `calc()` are the same number in the same unit -- no conversion at the consumer and no second scale to get wrong. Millidegrees would have bought range and cost that. What the choice does cost IS range: a turn at `one` times 360 is most of an i32, so `turn` clamps its input at 5.9 and `rad` at 11.9, and the result clamps at 1200 degrees. Every hue is inside that because a hue wraps. AND THE WRAP IS THE DIVISION OF LABOUR: `angle-of` must not wrap, because `calc(2turn + 50deg)` needs both terms whole and wrapping mid-sum turns two additions into a wrong answer rather than a large one; `hue-degrees` must, because a hue is an angle modulo a turn. So `angle-degrees` keeps wrapping FIRST for a bare token, where it is exact for any magnitude, and the calc path clamps instead -- two behaviours for two situations rather than one compromise for both |
 | [ ] | D126 | The flattened tree answers a node's CHILDREN, not its successor | A flattened `next sibling` would have to know how the node was reached -- as a slot's assignment or as a plain child -- and there is nowhere to keep that. Children at a time needs no memory of the walk, and it is the shape layout wants: a box tree is built from a node's children |
 | [ ] | D125 | A slot's assignment is stored ONE WAY and derived the other | `slotof[n]` is the slot a node went to; a slot's list is the host's children whose `slotof` is that slot, in tree order. Storing the list as well would be storing the same fact twice, and two copies of a fact are a chance for them to disagree -- which is the bug an arena is supposed to make impossible |
 | [ ] | D124 | A pipeline's exit status is the gate, and reading its tail is not | The identity gate had been failing on the Rust arm for a commit, because `check … \| tail -3` shows three of four targets and the pipeline's status is `tail`'s. The rule is to read what the gate RETURNS; a gate whose output is skimmed is a gate that has been turned off |

@@ -342,6 +342,36 @@ pub fn lk_vmin() -> i32 {
 pub fn lk_vmax() -> i32 {
     return 21;
 }
+pub fn lk_deg() -> i32 {
+    return 22;
+}
+pub fn lk_grad() -> i32 {
+    return 23;
+}
+pub fn lk_rad() -> i32 {
+    return 24;
+}
+pub fn lk_turn() -> i32 {
+    return 25;
+}
+pub fn deg_limit() -> i32 {
+    return 1200000000;
+}
+pub fn is_angle(kind: i32) -> i32 {
+    if kind == lk_deg() {
+        return 1;
+    }
+    if kind == lk_grad() {
+        return 1;
+    }
+    if kind == lk_rad() {
+        return 1;
+    }
+    if kind == lk_turn() {
+        return 1;
+    }
+    return 0;
+}
 pub fn px_one() -> i32 {
     return 64;
 }
@@ -374,6 +404,67 @@ pub(crate) fn clamp_px(v: i32) -> i32 {
         return px_limit();
     }
     return v;
+}
+pub(crate) fn clamp_deg(v: i32) -> i32 {
+    if v < (0 - deg_limit()) {
+        return 0 - deg_limit();
+    }
+    if v > deg_limit() {
+        return deg_limit();
+    }
+    return v;
+}
+pub(crate) fn clamp_to(v: i32, bound: i32) -> i32 {
+    if v < (0 - bound) {
+        return 0 - bound;
+    }
+    if v > bound {
+        return bound;
+    }
+    return v;
+}
+pub(crate) fn signed_mul_div(v: i32, b: i32, d: i32) -> i32 {
+    // `mul-div` with a sign, which it cannot have: its split on the
+    // divisor is a statement about magnitudes.
+    if v < 0 {
+        return 0 - mul_div(0 - v, b, d);
+    }
+    return mul_div(v, b, d);
+}
+pub fn angle_of(kind: i32, v: i32) -> i32 {
+    // One angle literal in DEGREES AT `one`, clamped.
+    // 
+    // EACH UNIT CLAMPS ITS INPUT BEFORE MULTIPLYING, and the bounds
+    // differ because the multipliers do: a turn is 360 degrees so six
+    // turns is all an i32 holds, and a radian is 180/pi so twelve of
+    // them is. `deg` needs no input bound at all, and `grad` needs
+    // none either because nine tenths is a shrink.
+    // 
+    // IT DOES NOT WRAP, which is the difference from `angle-degrees`:
+    // `calc(2turn + 50deg)` is 770 degrees and a hue wraps it at the
+    // end, so wrapping here would turn two additions into a wrong
+    // answer rather than a large one.
+    if kind == lk_deg() {
+        return clamp_deg(v);
+    }
+    if kind == lk_grad() {
+        return clamp_deg(signed_mul_div(v, 9, 10));
+    }
+    if kind == lk_turn() {
+        return clamp_deg(clamp_to(v, 5900000) * 360);
+    }
+    let c: i32 = clamp_to(v, 11900000);
+    if c < 0 {
+        return 0 - rad_deg(0 - c);
+    }
+    return rad_deg(c);
+}
+pub(crate) fn rad_deg(v: i32) -> i32 {
+    // A NONNEGATIVE angle in radians at `one`, in degrees at `one`.
+    // The same long division `angle-degrees` does, and for the same
+    // reason: 180/pi has to be recovered a digit at a time.
+    let num: i32 = v * 180;
+    return clamp_deg(((num / 3141593) * one()) + scaled_quot(num % 3141593, 3141593));
 }
 pub fn length_px(b: &[u8], at: i32, span: i32, rnum: i32, rden: i32) -> i32 {
     // A CSS number in 1/64 of a pixel, given how many pixels its unit
@@ -630,7 +721,40 @@ pub fn unit_kind(b: &[u8], at: i32, end: i32) -> i32 {
     if unit_is3(b, at, end, 108, 104, -1) == 1 {
         return lk_lh();
     }
+    if unit_is3(b, at, end, 100, 101, 103) == 1 {
+        return lk_deg();
+    }
+    if unit_is3(b, at, end, 114, 97, 100) == 1 {
+        return lk_rad();
+    }
+    if unit_is4(b, at, end, 103, 114, 97, 100) == 1 {
+        return lk_grad();
+    }
+    if unit_is4(b, at, end, 116, 117, 114, 110) == 1 {
+        return lk_turn();
+    }
     return lk_none();
+}
+pub(crate) fn unit_is4(b: &[u8], at: i32, end: i32, a: i32, c: i32, d: i32, e: i32) -> i32 {
+    // A unit against four code points. `grad` and `turn` are the only
+    // two that need it, and neither reduces: `grad` is not `r`-prefixed
+    // `ad` and `turn` is not a viewport unit.
+    if unit_len(b, at, end) != 4 {
+        return 0;
+    }
+    if unit_cp(b, at, end, 0) != a {
+        return 0;
+    }
+    if unit_cp(b, at, end, 1) != c {
+        return 0;
+    }
+    if unit_cp(b, at, end, 2) != d {
+        return 0;
+    }
+    if unit_cp(b, at, end, 3) != e {
+        return 0;
+    }
+    return 1;
 }
 pub fn resolve_viewport(kind: i32, v: i32, vw: i32, vh: i32, vertical: i32) -> i32 {
     // A viewport-relative length in 1/64 of a pixel, given the page
@@ -940,6 +1064,9 @@ pub fn ev_length() -> i32 {
 pub fn ev_percent() -> i32 {
     return 3;
 }
+pub fn ev_angle() -> i32 {
+    return 4;
+}
 pub fn cx_font_size() -> i32 {
     return 0;
 }
@@ -1105,6 +1232,9 @@ pub fn dim_resolvable(ctx: &mut crate::port::Cells, kind: i32) -> i32 {
         return 0;
     }
     if kind == lk_percent() {
+        return 1;
+    }
+    if is_angle(kind) == 1 {
         return 1;
     }
     return 1;
@@ -1742,6 +1872,9 @@ pub(crate) fn clamp_sort(sort: i32, v: i32) -> i32 {
     if sort == ev_length() {
         return clamp_px(v);
     }
+    if sort == ev_angle() {
+        return clamp_deg(v);
+    }
     return v;
 }
 pub(crate) fn eval_over(mut stack: &mut crate::port::Cells) -> i32 {
@@ -1772,11 +1905,7 @@ pub(crate) fn eval_sum(mut stack: &mut crate::port::Cells, sign: i32) -> i32 {
     if ta != tb {
         return 0;
     }
-    if ta == ev_length() {
-        push_entry(stack, ta, clamp_px(va + (sign * vb)));
-        return 1;
-    }
-    push_entry(stack, ta, va + (sign * vb));
+    push_entry(stack, ta, clamp_sort(ta, va + (sign * vb)));
     return 1;
 }
 pub(crate) fn eval_pick(mut stack: &mut crate::port::Cells, argc: i32, biggest: i32) -> i32 {
@@ -1859,6 +1988,8 @@ pub fn eval_math(mut stack: &mut crate::port::Cells, prog: &mut crate::port::Cel
                     } else {
                         push_entry(stack, ev_length(), resolve_dim(ctx, kind, v));
                     }
+                } else if is_angle(kind) == 1 {
+                    push_entry(stack, ev_angle(), angle_of(kind, v));
                 } else {
                     push_entry(stack, ev_length(), resolve_dim(ctx, kind, v));
                 }
@@ -1997,6 +2128,15 @@ pub fn ctx_probe(mut ctx: &mut crate::port::Cells, mut prog: &mut crate::port::C
         acc = (acc * 31) + crate::port::cells_at(ctx, i);
         i += 1;
     }
+    acc = (acc * 31) + angle_of(lk_deg(), 360 * one());
+    acc = (acc * 31) + angle_of(lk_deg(), 0 - (90 * one()));
+    acc = (acc * 31) + angle_of(lk_grad(), 400 * one());
+    acc = (acc * 31) + angle_of(lk_grad(), 0 - (200 * one()));
+    acc = (acc * 31) + angle_of(lk_turn(), one());
+    acc = (acc * 31) + angle_of(lk_turn(), 0 - (2 * one()));
+    acc = (acc * 31) + angle_of(lk_rad(), 3141593);
+    acc = (acc * 31) + angle_of(lk_rad(), -3141593);
+    acc = (acc * 31) + angle_of(lk_turn(), 99999999);
     crate::port::cells_set(ctx, cx_basis(), 12800);
     crate::port::cells_set(ctx, cx_basis_ok(), 1);
     let sort: i32 = abs_length(prog, ops, stack, ctx, b, toks, 0, crate::port::cells_len(toks));
@@ -2847,19 +2987,19 @@ pub(crate) fn unit_is(b: &[u8], toks: &mut crate::port::Cells, j: i32, size: i32
     return name_eq4(b, at, at + crate::port::cells_at(toks, j + 5), size, a, c, d, e);
 }
 pub fn angle_degrees(b: &[u8], toks: &mut crate::port::Cells, j: i32) -> i32 {
-    // An angle in degrees at `one`, wrapped into a full turn, or the
-    // sentinel -1 -- which a wrapped angle can never be, since it is in
-    // `[0, 360)`.
+    // A HUE LITERAL in degrees at `one`, wrapped into a full turn, or
+    // the sentinel -1 -- which a wrapped angle can never be, since it
+    // is in `[0, 360)`. `hue-degrees` is the door that also takes a
+    // math function.
     // 
     // WRAPPING COMES FIRST, BEFORE ANY UNIT CONVERSION, because
     // `400grad * 9 / 10` overflows an i32 and `0grad` does not. Every
     // conversion below is applied to a value already inside one turn.
     // 
-    // A MATH FUNCTION IS NOT A HUE YET. `calc(50deg + 10deg)` has a
-    // type nome does not have -- there is no angle in the math layer,
-    // only a number and a length -- so a hue is read straight off its
-    // token. It is the same gap the roadmap's angle value type names,
-    // and it is why this function takes no arenas.
+    // A MATH FUNCTION IS NOT HANDLED HERE, and that is why this
+    // function still takes no arenas: it reads ONE TOKEN. What handles
+    // one is `hue-degrees`, which evaluates it and wraps the answer,
+    // and which is what every caller now goes through.
     let k: i32 = crate::port::cells_at(toks, j);
     if k == ct_number() {
         return wrap_to(number_value(b, crate::port::cells_at(toks, j + 1), crate::port::cells_at(toks, j + 2)), 360000000);
@@ -2882,6 +3022,33 @@ pub fn angle_degrees(b: &[u8], toks: &mut crate::port::Cells, j: i32) -> i32 {
         return ((num / 3141593) * one()) + scaled_quot(num % 3141593, 3141593);
     }
     return -1;
+}
+pub fn hue_degrees(mut mprog: &mut crate::port::Cells, mut mops: &mut crate::port::Cells, mut mstack: &mut crate::port::Cells, mctx: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, j: i32, n: i32) -> i32 {
+    // A hue in degrees at `one`, wrapped into a full turn, or -1 --
+    // from a token OR from a math function.
+    // 
+    // A MATH FUNCTION MAY ANSWER AN ANGLE OR A NUMBER, and CSS Color 4
+    // takes either: `hsl(calc(50deg + 10deg) …)` and
+    // `hsl(calc(50 + 10) …)` are the same colour, because a bare hue
+    // number IS degrees. So both sorts are accepted and neither is
+    // converted -- an angle is already in degrees at `one`, and a
+    // number at `one` is the same scale by the same reading.
+    // 
+    // THE WRAP IS HERE AND NOT IN `angle-of`, which is the division
+    // of labour: the math layer must not wrap, because
+    // `calc(2turn + 50deg)` needs both terms whole, and a hue must,
+    // because a hue is an angle modulo a turn.
+    if crate::port::cells_at(toks, j) == ct_function() {
+        let sort: i32 = chan_math(mprog, mops, mstack, mctx, b, toks, j, n);
+        if sort == ev_angle() {
+            return wrap_to(math_value(mstack), 360000000);
+        }
+        if sort == ev_number() {
+            return wrap_to(math_value(mstack), 360000000);
+        }
+        return -1;
+    }
+    return angle_degrees(b, toks, j);
 }
 pub(crate) fn hue_channel(m1: i32, m2: i32, h: i32) -> i32 {
     // Color 3's `HUE-TO-RGB`, with the hue in degrees at `one` rather
@@ -2911,7 +3078,7 @@ pub fn hsl_function(mut out: &mut crate::port::Cells, mut mprog: &mut crate::por
     if a1 >= n {
         return ck_none();
     }
-    let hue: i32 = angle_degrees(b, toks, a1);
+    let hue: i32 = hue_degrees(mprog, mops, mstack, mctx, b, toks, a1, n);
     if hue < 0 {
         return ck_none();
     }
@@ -2985,7 +3152,7 @@ pub fn hwb_function(mut out: &mut crate::port::Cells, mut mprog: &mut crate::por
     if a1 >= n {
         return ck_none();
     }
-    let hue: i32 = angle_degrees(b, toks, a1);
+    let hue: i32 = hue_degrees(mprog, mops, mstack, mctx, b, toks, a1, n);
     if hue < 0 {
         return ck_none();
     }
