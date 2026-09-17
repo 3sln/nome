@@ -853,6 +853,46 @@ func lastTemplate(nodes *port.Cells, stack *port.Cells) int32 {
 	return -1
 }
 
+func contextIs(nodes *port.Cells, st *port.Cells, tag int32) int32 {
+	// Is the FRAGMENT CONTEXT ELEMENT this HTML tag? `-1` for a whole
+	// document, which is never any of them.
+	//
+	// The spec asks this directly -- "if the parser's fragment context
+	// element is a select element (fragment case)" -- rather than
+	// through the stack, because the context element is NOT on the
+	// stack and a scope walk would miss it.
+	var ctx int32 = Stg(st, StContext())
+	if ctx < 0 {
+		return 0
+	}
+	if dom.NodeAt(nodes, ctx, dom.NfTag()) != tag {
+		return 0
+	}
+	if dom.NodeAt(nodes, ctx, dom.NfNs()) != dom.NsHtml() {
+		return 0
+	}
+	return 1
+}
+
+func templateContents(nodes *port.Cells, stack *port.Cells, st *port.Cells) int32 {
+	// "An HTML parser IS PARSING TEMPLATE CONTENTS if there is a
+	// `template` element on the stack of open elements, or the parser's
+	// FRAGMENT CONTEXT ELEMENT is a `template` element."
+	//
+	// The second half is not decoration. `innerHTML` on a template
+	// parses with no template anywhere on the stack, and the form
+	// element pointer has to be ignored there too -- which is the whole
+	// difference between `<form><form>` in a document, where the second
+	// is dropped, and the same markup set on a template, where it is
+	// not. The spec says "parsing template contents" and never "has a
+	// template on the stack" in these three places, and the wording is
+	// the rule.
+	if lastTemplate(nodes, stack) >= 0 {
+		return 1
+	}
+	return contextIs(nodes, st, tags.TagTemplate())
+}
+
 func FosterInto(nodes *port.Cells, stack *port.Cells) int32 {
 	// FOSTER PARENTING: where a node goes when it would otherwise land
 	// inside a table but is not allowed to.
@@ -1757,6 +1797,9 @@ func spanIs(b []byte, at int32, span int32, want int32, a int32, c int32, d int3
 	}
 	if dom.LowerCp(port.BlobU8(b, at+4)) != f {
 		return 0
+	}
+	if want < 6 {
+		return 1
 	}
 	if dom.LowerCp(port.BlobU8(b, at+5)) != g {
 		return 0
@@ -3019,21 +3062,6 @@ func lastOf(nodes *port.Cells, stack *port.Cells, tag int32) int32 {
 	return -1
 }
 
-func closesSelect(tag int32) int32 {
-	// The three start tags that close an open `<select>` instead of
-	// going inside it.
-	if tag == tags.TagInput() {
-		return 1
-	}
-	if tag == tags.TagKeygen() {
-		return 1
-	}
-	if tag == tags.TagTextarea() {
-		return 1
-	}
-	return 0
-}
-
 func voidsFrameset(tag int32) int32 {
 	// The void elements that rule a `<frameset>` out. The spec names
 	// six, and the others -- `param`, `source`, `track`, `col`, and
@@ -3215,6 +3243,9 @@ func bodyStart(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells,
 	if tag == tags.TagFrame() {
 		return 0
 	}
+	if tag == tags.TagCol() {
+		return 0
+	}
 	if tag == tags.TagBase() {
 		return headVoid(b, nodes, attrs, text, stack, st, afe, toks)
 	}
@@ -3259,11 +3290,11 @@ func bodyStart(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells,
 		Sts(st, StMode(), MInFrameset())
 		return 0
 	}
-	if closesSelect(tag) == 1 {
+	if tag == tags.TagInput() {
+		if contextIs(nodes, st, tags.TagSelect()) == 1 {
+			return 0
+		}
 		if InScope(nodes, stack, tags.TagSelect(), ScDefault()) == 1 {
-			if lastOf(nodes, stack, tags.TagSelect()) < 0 {
-				return 0
-			}
 			PopThrough(nodes, stack, tags.TagSelect())
 			ResetMode(nodes, stack, st)
 			return 1
@@ -3387,6 +3418,9 @@ func bodyStart(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells,
 		return 0
 	}
 	if tag == tags.TagSelect() {
+		if contextIs(nodes, st, tags.TagSelect()) == 1 {
+			return 0
+		}
 		if InScope(nodes, stack, tags.TagSelect(), ScDefault()) == 1 {
 			PopThrough(nodes, stack, tags.TagSelect())
 			return 0
@@ -3410,13 +3444,13 @@ func bodyStart(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells,
 	}
 	if tag == tags.TagForm() {
 		if Stg(st, StForm()) >= 0 {
-			if lastTemplate(nodes, stack) < 0 {
+			if templateContents(nodes, stack, st) == 0 {
 				return 0
 			}
 		}
 		closePIfOpen(nodes, stack)
 		var el int32 = InsertElement(b, nodes, attrs, text, stack, toks, st)
-		if lastTemplate(nodes, stack) < 0 {
+		if templateContents(nodes, stack, st) == 0 {
 			Sts(st, StForm(), el)
 		}
 		return 0
@@ -3433,13 +3467,7 @@ func bodyStart(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells,
 	if tag == tags.TagCaption() {
 		return 0
 	}
-	if tag == tags.TagCol() {
-		return 0
-	}
 	if tag == tags.TagColgroup() {
-		return 0
-	}
-	if tag == tags.TagFrame() {
 		return 0
 	}
 	if isSection(tag) == 1 {
@@ -3519,7 +3547,7 @@ func bodyEnd(nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port
 		return 0
 	}
 	if tag == tags.TagForm() {
-		if lastTemplate(nodes, stack) >= 0 {
+		if templateContents(nodes, stack, st) == 1 {
 			if InScope(nodes, stack, tags.TagForm(), ScDefault()) == 1 {
 				ImpliedEndTags(nodes, stack, -1)
 				PopThrough(nodes, stack, tags.TagForm())
@@ -3924,14 +3952,15 @@ func modeInTable(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cell
 			}
 		}
 		if tag == tags.TagForm() {
-			if lastTemplate(nodes, stack) >= 0 {
-				return 0
-			}
 			if Stg(st, StForm()) >= 0 {
-				return 0
+				if templateContents(nodes, stack, st) == 0 {
+					return 0
+				}
 			}
 			var el int32 = InsertElement(b, nodes, attrs, text, stack, toks, st)
-			Sts(st, StForm(), el)
+			if templateContents(nodes, stack, st) == 0 {
+				Sts(st, StForm(), el)
+			}
 			PopNode(stack)
 			return 0
 		}
@@ -4206,8 +4235,7 @@ func modeInColumnGroup(b []byte, nodes *port.Cells, attrs *port.Cells, text *por
 		return 0
 	}
 	if k == tText() {
-		if wsOnly(b, Stg(st, StA()), Stg(st, StB())) == 1 {
-			InsertChars(b, nodes, text, stack, st)
+		if emitLeadingWs(b, nodes, text, stack, st) == 0 {
 			return 0
 		}
 	}

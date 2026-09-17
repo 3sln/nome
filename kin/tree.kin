@@ -590,6 +590,40 @@
         (set i (- i 1))))
     (return -1)))
 
+(defn ^I32 context-is [^Cells nodes ^Cells st ^I32 tag]
+  (comment "Is the FRAGMENT CONTEXT ELEMENT this HTML tag? `-1` for a whole")
+  (comment "document, which is never any of them.")
+  (comment "")
+  (comment "The spec asks this directly -- \"if the parser's fragment context")
+  (comment "element is a select element (fragment case)\" -- rather than")
+  (comment "through the stack, because the context element is NOT on the")
+  (comment "stack and a scope walk would miss it.")
+  (let [^I32 ctx (stg st (st-context))]
+    (if (< ctx 0)
+      (return 0))
+    (if (!= (node-at nodes ctx (nf-tag)) tag)
+      (return 0))
+    (if (!= (node-at nodes ctx (nf-ns)) (ns-html))
+      (return 0))
+    (return 1)))
+
+(defn ^I32 template-contents [^Cells nodes ^Cells stack ^Cells st]
+  (comment "\"An HTML parser IS PARSING TEMPLATE CONTENTS if there is a")
+  (comment "`template` element on the stack of open elements, or the parser's")
+  (comment "FRAGMENT CONTEXT ELEMENT is a `template` element.\"")
+  (comment "")
+  (comment "The second half is not decoration. `innerHTML` on a template")
+  (comment "parses with no template anywhere on the stack, and the form")
+  (comment "element pointer has to be ignored there too -- which is the whole")
+  (comment "difference between `<form><form>` in a document, where the second")
+  (comment "is dropped, and the same markup set on a template, where it is")
+  (comment "not. The spec says \"parsing template contents\" and never \"has a")
+  (comment "template on the stack\" in these three places, and the wording is")
+  (comment "the rule.")
+  (if (>= (last-template nodes stack) 0)
+    (return 1))
+  (return (context-is nodes st (tag-template))))
+
 (defn ^:pub ^I32 foster-into [^Cells nodes ^Cells stack]
   (comment "FOSTER PARENTING: where a node goes when it would otherwise land")
   (comment "inside a table but is not allowed to.")
@@ -1384,6 +1418,13 @@
     (return 1))
   (if (!= (lower-cp (blob-u8 b (+ at 4))) f)
     (return 0))
+  ;; A FIVE-BYTE WANT STOPS HERE. Without this the sixth byte is read past
+  ;; the end of the run and compared to the -1 padding, which never matches
+  ;; -- so `color` was the one name in the table that could not be found, and
+  ;; `<svg><font color=red>` stayed inside the `<svg>` instead of breaking
+  ;; out of it. Every other caller asks for four bytes or six.
+  (if (< want 6)
+    (return 1))
   (if (!= (lower-cp (blob-u8 b (+ at 5))) g)
     (return 0))
   (return 1))
@@ -2355,14 +2396,6 @@
           (set i (- i 1))))
     (return -1)))
 
-(defn ^I32 closes-select [^I32 tag]
-  (comment "The three start tags that close an open `<select>` instead of")
-  (comment "going inside it.")
-  (if (== tag (tag-input)) (return 1))
-  (if (== tag (tag-keygen)) (return 1))
-  (if (== tag (tag-textarea)) (return 1))
-  (return 0))
-
 (defn ^I32 voids-frameset [^I32 tag]
   (comment "The void elements that rule a `<frameset>` out. The spec names")
   (comment "six, and the others -- `param`, `source`, `track`, `col`, and")
@@ -2499,9 +2532,13 @@
         (return 0)))
   (if (== tag (tag-head))
     (return 0))
-  ;; `<frame>` OUTSIDE A FRAMESET IS NOTHING. It is a void element, so this
-  ;; has to come before the void branch or it would be inserted.
+  ;; `<frame>` OUTSIDE A FRAMESET IS NOTHING, and neither is `<col>` outside
+  ;; a table. Both are VOID ELEMENTS, so both have to come before the void
+  ;; branch or they would be inserted -- the rest of the dropped table parts
+  ;; are not void and are left below with their own comment.
   (if (== tag (tag-frame))
+    (return 0))
+  (if (== tag (tag-col))
     (return 0))
   ;; The head elements are handled by `in head` wherever they turn up.
   (if (== tag (tag-base)) (return (head-void b nodes attrs text stack st afe toks)))
@@ -2531,22 +2568,25 @@
       (insert-element b nodes attrs text stack toks st)
       (sts st (st-mode) (m-in-frameset))
       (return 0)))
-  ;; `<input>`, `<keygen>` AND `<textarea>` CLOSE AN OPEN `<select>`. The
-  ;; rule outlived the `in select` mode it used to live in: a form control
-  ;; inside a select is a document that lost track of its own `</select>`, and
-  ;; the parser puts it beside the select rather than in it.
-  (if (== (closes-select tag) 1)
-    (if (== (in-scope nodes stack (tag-select) (sc-default)) 1)
-      ;; A SELECT THAT IS ONLY THE FRAGMENT CONTEXT HAS NOTHING TO CLOSE, and
-      ;; the token is dropped rather than inserted -- `innerHTML` on a
-      ;; `<select>` given `<input><option>` keeps the option and not the
-      ;; input. `in-scope` sees the context and `last-of` does not, which is
-      ;; exactly the difference being asked about.
-      (do (if (< (last-of nodes stack (tag-select)) 0)
-            (return 0))
-          (pop-through nodes stack (tag-select))
-          (reset-mode nodes stack st)
-          (return 1))))
+  ;; `<input>` CLOSES AN OPEN `<select>`: a form control inside a select is a
+  ;; document that lost track of its own `</select>`, and the parser puts it
+  ;; beside the select rather than in it.
+  ;;
+  ;; AND IT IS THE ONLY START TAG THAT STILL DOES. `keygen` and `textarea`
+  ;; did, in the `in select` mode the spec removed, and the rule did not
+  ;; survive the move -- the `in body` entry names `input` alone.
+  (if (== tag (tag-input))
+    (do ;; A SELECT THAT IS ONLY THE FRAGMENT CONTEXT HAS NOTHING TO CLOSE,
+        ;; and the spec drops the token rather than inserting it: `innerHTML`
+        ;; on a `<select>` given `<input><option>` keeps the option and not
+        ;; the input. It asks about the CONTEXT ELEMENT and not about scope,
+        ;; because the context element is not on the stack.
+        (if (== (context-is nodes st (tag-select)) 1)
+          (return 0))
+        (if (== (in-scope nodes stack (tag-select) (sc-default)) 1)
+          (do (pop-through nodes stack (tag-select))
+              (reset-mode nodes stack st)
+              (return 1)))))
   ;; It comes before the `textarea` branch and before the void one, or
   ;; `<input>` and `<textarea>` are inserted before anybody asks.
   (if (== tag (tag-textarea))
@@ -2681,7 +2721,12 @@
   ;; of modes has neither -- so a `<select>` takes ordinary content and only
   ;; these few tags behave specially around it.
   (if (== tag (tag-select))
-    (do (if (== (in-scope nodes stack (tag-select) (sc-default)) 1)
+    (do ;; THE FRAGMENT CASE FIRST: with a `<select>` for a context element
+        ;; there is nothing on the stack to close, so a second `<select>` is
+        ;; dropped rather than opened.
+        (if (== (context-is nodes st (tag-select)) 1)
+          (return 0))
+        (if (== (in-scope nodes stack (tag-select) (sc-default)) 1)
           ;; A `<select>` INSIDE a `<select>` is the close tag the document
           ;; did not write, and nothing else -- it closes the open one and
           ;; opens nothing. The one thing the removed modes did that the
@@ -2708,11 +2753,11 @@
   ;; a template is a document of its own and its form is not this one's.
   (if (== tag (tag-form))
     (do (if (>= (stg st (st-form)) 0)
-          (if (< (last-template nodes stack) 0)
+          (if (== (template-contents nodes stack st) 0)
             (return 0)))
         (close-p-if-open nodes stack)
         (let [^I32 el (insert-element b nodes attrs text stack toks st)]
-          (if (< (last-template nodes stack) 0)
+          (if (== (template-contents nodes stack st) 0)
             (sts st (st-form) el)))
         (return 0)))
   (if (== tag (tag-table))
@@ -2725,9 +2770,7 @@
   ;; THE TABLE PARTS ARE DROPPED OUTSIDE A TABLE. A `<td>` with no table is
   ;; not an error the parser recovers into something -- it is nothing.
   (if (== tag (tag-caption)) (return 0))
-  (if (== tag (tag-col)) (return 0))
   (if (== tag (tag-colgroup)) (return 0))
-  (if (== tag (tag-frame)) (return 0))
   (if (== (is-section tag) 1) (return 0))
   (if (== (is-cell tag) 1) (return 0))
   (if (== tag (tag-tr)) (return 0))
@@ -2803,7 +2846,7 @@
         (sts st (st-frameset-ok) 0)
         (return 0)))
   (if (== tag (tag-form))
-    (do (if (>= (last-template nodes stack) 0)
+    (do (if (== (template-contents nodes stack st) 1)
           (do (if (== (in-scope nodes stack (tag-form) (sc-default)) 1)
                 (do (implied-end-tags nodes stack -1)
                     (pop-through nodes stack (tag-form))))
@@ -3180,12 +3223,12 @@
           ;; nothing is inside it -- the one element the table modes keep
           ;; besides a caption, a column group and a section.
           (if (== tag (tag-form))
-            (do (if (>= (last-template nodes stack) 0)
-                  (return 0))
-                (if (>= (stg st (st-form)) 0)
-                  (return 0))
+            (do (if (>= (stg st (st-form)) 0)
+                  (if (== (template-contents nodes stack st) 0)
+                    (return 0)))
                 (let [^I32 el (insert-element b nodes attrs text stack toks st)]
-                  (sts st (st-form) el))
+                  (if (== (template-contents nodes stack st) 0)
+                    (sts st (st-form) el)))
                 (pop-node stack)
                 (return 0)))))
     (if (== k (t-end))
@@ -3369,10 +3412,13 @@
           (return 0)))
     (if (== k (t-doctype))
       (return 0))
+    ;; SPLIT AT THE FIRST NON-WHITESPACE CHARACTER. A column group takes the
+    ;; whitespace and nothing else, so `<colgroup> foo</colgroup>` keeps the
+    ;; space inside the group and fosters `foo` out in front of the table --
+    ;; taking the run whole put the space outside with it. See `ws-len`.
     (if (== k (t-text))
-      (if (== (ws-only b (stg st (st-a)) (stg st (st-b))) 1)
-        (do (insert-chars b nodes text stack st)
-            (return 0))))
+      (if (== (emit-leading-ws b nodes text stack st) 0)
+        (return 0)))
     (if (== k (t-start))
       (do (if (== tag (tag-html))
             (return (mode-in-body b nodes attrs text stack st afe toks)))

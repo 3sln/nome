@@ -746,6 +746,44 @@ public static class Tree {
         }
         return -1;
     }
+    internal static int ContextIs(nome.Port.Cells nodes, nome.Port.Cells st, int tag) {
+        // Is the FRAGMENT CONTEXT ELEMENT this HTML tag? `-1` for a whole
+        // document, which is never any of them.
+        // 
+        // The spec asks this directly -- "if the parser's fragment context
+        // element is a select element (fragment case)" -- rather than
+        // through the stack, because the context element is NOT on the
+        // stack and a scope walk would miss it.
+        int ctx = Stg(st, StContext());
+        if (ctx < 0) {
+            return 0;
+        }
+        if (Dom.NodeAt(nodes, ctx, Dom.NfTag()) != tag) {
+            return 0;
+        }
+        if (Dom.NodeAt(nodes, ctx, Dom.NfNs()) != Dom.NsHtml()) {
+            return 0;
+        }
+        return 1;
+    }
+    internal static int TemplateContents(nome.Port.Cells nodes, nome.Port.Cells stack, nome.Port.Cells st) {
+        // "An HTML parser IS PARSING TEMPLATE CONTENTS if there is a
+        // `template` element on the stack of open elements, or the parser's
+        // FRAGMENT CONTEXT ELEMENT is a `template` element."
+        // 
+        // The second half is not decoration. `innerHTML` on a template
+        // parses with no template anywhere on the stack, and the form
+        // element pointer has to be ignored there too -- which is the whole
+        // difference between `<form><form>` in a document, where the second
+        // is dropped, and the same markup set on a template, where it is
+        // not. The spec says "parsing template contents" and never "has a
+        // template on the stack" in these three places, and the wording is
+        // the rule.
+        if (LastTemplate(nodes, stack) >= 0) {
+            return 1;
+        }
+        return ContextIs(nodes, st, Tags.TagTemplate());
+    }
     public static int FosterInto(nome.Port.Cells nodes, nome.Port.Cells stack) {
         // FOSTER PARENTING: where a node goes when it would otherwise land
         // inside a table but is not allowed to.
@@ -1604,6 +1642,9 @@ public static class Tree {
         }
         if (Dom.LowerCp(nome.Port.BlobU8(b, at + 4)) != f) {
             return 0;
+        }
+        if (want < 6) {
+            return 1;
         }
         if (Dom.LowerCp(nome.Port.BlobU8(b, at + 5)) != g) {
             return 0;
@@ -2813,20 +2854,6 @@ public static class Tree {
         }
         return -1;
     }
-    internal static int ClosesSelect(int tag) {
-        // The three start tags that close an open `<select>` instead of
-        // going inside it.
-        if (tag == Tags.TagInput()) {
-            return 1;
-        }
-        if (tag == Tags.TagKeygen()) {
-            return 1;
-        }
-        if (tag == Tags.TagTextarea()) {
-            return 1;
-        }
-        return 0;
-    }
     internal static int VoidsFrameset(int tag) {
         // The void elements that rule a `<frameset>` out. The spec names
         // six, and the others -- `param`, `source`, `track`, `col`, and
@@ -2997,6 +3024,9 @@ public static class Tree {
         if (tag == Tags.TagFrame()) {
             return 0;
         }
+        if (tag == Tags.TagCol()) {
+            return 0;
+        }
         if (tag == Tags.TagBase()) {
             return HeadVoid(b, nodes, attrs, text, stack, st, afe, toks);
         }
@@ -3041,11 +3071,11 @@ public static class Tree {
             Sts(st, StMode(), MInFrameset());
             return 0;
         }
-        if (ClosesSelect(tag) == 1) {
+        if (tag == Tags.TagInput()) {
+            if (ContextIs(nodes, st, Tags.TagSelect()) == 1) {
+                return 0;
+            }
             if (InScope(nodes, stack, Tags.TagSelect(), ScDefault()) == 1) {
-                if (LastOf(nodes, stack, Tags.TagSelect()) < 0) {
-                    return 0;
-                }
                 PopThrough(nodes, stack, Tags.TagSelect());
                 ResetMode(nodes, stack, st);
                 return 1;
@@ -3169,6 +3199,9 @@ public static class Tree {
             return 0;
         }
         if (tag == Tags.TagSelect()) {
+            if (ContextIs(nodes, st, Tags.TagSelect()) == 1) {
+                return 0;
+            }
             if (InScope(nodes, stack, Tags.TagSelect(), ScDefault()) == 1) {
                 PopThrough(nodes, stack, Tags.TagSelect());
                 return 0;
@@ -3192,13 +3225,13 @@ public static class Tree {
         }
         if (tag == Tags.TagForm()) {
             if (Stg(st, StForm()) >= 0) {
-                if (LastTemplate(nodes, stack) < 0) {
+                if (TemplateContents(nodes, stack, st) == 0) {
                     return 0;
                 }
             }
             ClosePIfOpen(nodes, stack);
             int el = InsertElement(b, nodes, attrs, text, stack, toks, st);
-            if (LastTemplate(nodes, stack) < 0) {
+            if (TemplateContents(nodes, stack, st) == 0) {
                 Sts(st, StForm(), el);
             }
             return 0;
@@ -3215,13 +3248,7 @@ public static class Tree {
         if (tag == Tags.TagCaption()) {
             return 0;
         }
-        if (tag == Tags.TagCol()) {
-            return 0;
-        }
         if (tag == Tags.TagColgroup()) {
-            return 0;
-        }
-        if (tag == Tags.TagFrame()) {
             return 0;
         }
         if (IsSection(tag) == 1) {
@@ -3300,7 +3327,7 @@ public static class Tree {
             return 0;
         }
         if (tag == Tags.TagForm()) {
-            if (LastTemplate(nodes, stack) >= 0) {
+            if (TemplateContents(nodes, stack, st) == 1) {
                 if (InScope(nodes, stack, Tags.TagForm(), ScDefault()) == 1) {
                     ImpliedEndTags(nodes, stack, -1);
                     PopThrough(nodes, stack, Tags.TagForm());
@@ -3691,14 +3718,15 @@ public static class Tree {
                 }
             }
             if (tag == Tags.TagForm()) {
-                if (LastTemplate(nodes, stack) >= 0) {
-                    return 0;
-                }
                 if (Stg(st, StForm()) >= 0) {
-                    return 0;
+                    if (TemplateContents(nodes, stack, st) == 0) {
+                        return 0;
+                    }
                 }
                 int el = InsertElement(b, nodes, attrs, text, stack, toks, st);
-                Sts(st, StForm(), el);
+                if (TemplateContents(nodes, stack, st) == 0) {
+                    Sts(st, StForm(), el);
+                }
                 PopNode(stack);
                 return 0;
             }
@@ -3967,8 +3995,7 @@ public static class Tree {
             return 0;
         }
         if (k == TText()) {
-            if (WsOnly(b, Stg(st, StA()), Stg(st, StB())) == 1) {
-                InsertChars(b, nodes, text, stack, st);
+            if (EmitLeadingWs(b, nodes, text, stack, st) == 0) {
                 return 0;
             }
         }

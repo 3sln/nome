@@ -746,6 +746,44 @@ public final class Tree {
         }
         return -1;
     }
+    public static int contextIs(nome.Port.Cells nodes, nome.Port.Cells st, int tag) {
+        // Is the FRAGMENT CONTEXT ELEMENT this HTML tag? `-1` for a whole
+        // document, which is never any of them.
+        // 
+        // The spec asks this directly -- "if the parser's fragment context
+        // element is a select element (fragment case)" -- rather than
+        // through the stack, because the context element is NOT on the
+        // stack and a scope walk would miss it.
+        int ctx = stg(st, stContext());
+        if (ctx < 0) {
+            return 0;
+        }
+        if (Dom.nodeAt(nodes, ctx, Dom.nfTag()) != tag) {
+            return 0;
+        }
+        if (Dom.nodeAt(nodes, ctx, Dom.nfNs()) != Dom.nsHtml()) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int templateContents(nome.Port.Cells nodes, nome.Port.Cells stack, nome.Port.Cells st) {
+        // "An HTML parser IS PARSING TEMPLATE CONTENTS if there is a
+        // `template` element on the stack of open elements, or the parser's
+        // FRAGMENT CONTEXT ELEMENT is a `template` element."
+        // 
+        // The second half is not decoration. `innerHTML` on a template
+        // parses with no template anywhere on the stack, and the form
+        // element pointer has to be ignored there too -- which is the whole
+        // difference between `<form><form>` in a document, where the second
+        // is dropped, and the same markup set on a template, where it is
+        // not. The spec says "parsing template contents" and never "has a
+        // template on the stack" in these three places, and the wording is
+        // the rule.
+        if (lastTemplate(nodes, stack) >= 0) {
+            return 1;
+        }
+        return contextIs(nodes, st, Tags.tagTemplate());
+    }
     public static int fosterInto(nome.Port.Cells nodes, nome.Port.Cells stack) {
         // FOSTER PARENTING: where a node goes when it would otherwise land
         // inside a table but is not allowed to.
@@ -1604,6 +1642,9 @@ public final class Tree {
         }
         if (Dom.lowerCp(nome.Port.blobU8(b, at + 4)) != f) {
             return 0;
+        }
+        if (want < 6) {
+            return 1;
         }
         if (Dom.lowerCp(nome.Port.blobU8(b, at + 5)) != g) {
             return 0;
@@ -2813,20 +2854,6 @@ public final class Tree {
         }
         return -1;
     }
-    public static int closesSelect(int tag) {
-        // The three start tags that close an open `<select>` instead of
-        // going inside it.
-        if (tag == Tags.tagInput()) {
-            return 1;
-        }
-        if (tag == Tags.tagKeygen()) {
-            return 1;
-        }
-        if (tag == Tags.tagTextarea()) {
-            return 1;
-        }
-        return 0;
-    }
     public static int voidsFrameset(int tag) {
         // The void elements that rule a `<frameset>` out. The spec names
         // six, and the others -- `param`, `source`, `track`, `col`, and
@@ -2997,6 +3024,9 @@ public final class Tree {
         if (tag == Tags.tagFrame()) {
             return 0;
         }
+        if (tag == Tags.tagCol()) {
+            return 0;
+        }
         if (tag == Tags.tagBase()) {
             return headVoid(b, nodes, attrs, text, stack, st, afe, toks);
         }
@@ -3041,11 +3071,11 @@ public final class Tree {
             sts(st, stMode(), mInFrameset());
             return 0;
         }
-        if (closesSelect(tag) == 1) {
+        if (tag == Tags.tagInput()) {
+            if (contextIs(nodes, st, Tags.tagSelect()) == 1) {
+                return 0;
+            }
             if (inScope(nodes, stack, Tags.tagSelect(), scDefault()) == 1) {
-                if (lastOf(nodes, stack, Tags.tagSelect()) < 0) {
-                    return 0;
-                }
                 popThrough(nodes, stack, Tags.tagSelect());
                 resetMode(nodes, stack, st);
                 return 1;
@@ -3169,6 +3199,9 @@ public final class Tree {
             return 0;
         }
         if (tag == Tags.tagSelect()) {
+            if (contextIs(nodes, st, Tags.tagSelect()) == 1) {
+                return 0;
+            }
             if (inScope(nodes, stack, Tags.tagSelect(), scDefault()) == 1) {
                 popThrough(nodes, stack, Tags.tagSelect());
                 return 0;
@@ -3192,13 +3225,13 @@ public final class Tree {
         }
         if (tag == Tags.tagForm()) {
             if (stg(st, stForm()) >= 0) {
-                if (lastTemplate(nodes, stack) < 0) {
+                if (templateContents(nodes, stack, st) == 0) {
                     return 0;
                 }
             }
             closePIfOpen(nodes, stack);
             int el = insertElement(b, nodes, attrs, text, stack, toks, st);
-            if (lastTemplate(nodes, stack) < 0) {
+            if (templateContents(nodes, stack, st) == 0) {
                 sts(st, stForm(), el);
             }
             return 0;
@@ -3215,13 +3248,7 @@ public final class Tree {
         if (tag == Tags.tagCaption()) {
             return 0;
         }
-        if (tag == Tags.tagCol()) {
-            return 0;
-        }
         if (tag == Tags.tagColgroup()) {
-            return 0;
-        }
-        if (tag == Tags.tagFrame()) {
             return 0;
         }
         if (isSection(tag) == 1) {
@@ -3300,7 +3327,7 @@ public final class Tree {
             return 0;
         }
         if (tag == Tags.tagForm()) {
-            if (lastTemplate(nodes, stack) >= 0) {
+            if (templateContents(nodes, stack, st) == 1) {
                 if (inScope(nodes, stack, Tags.tagForm(), scDefault()) == 1) {
                     impliedEndTags(nodes, stack, -1);
                     popThrough(nodes, stack, Tags.tagForm());
@@ -3691,14 +3718,15 @@ public final class Tree {
                 }
             }
             if (tag == Tags.tagForm()) {
-                if (lastTemplate(nodes, stack) >= 0) {
-                    return 0;
-                }
                 if (stg(st, stForm()) >= 0) {
-                    return 0;
+                    if (templateContents(nodes, stack, st) == 0) {
+                        return 0;
+                    }
                 }
                 int el = insertElement(b, nodes, attrs, text, stack, toks, st);
-                sts(st, stForm(), el);
+                if (templateContents(nodes, stack, st) == 0) {
+                    sts(st, stForm(), el);
+                }
                 popNode(stack);
                 return 0;
             }
@@ -3967,8 +3995,7 @@ public final class Tree {
             return 0;
         }
         if (k == tText()) {
-            if (wsOnly(b, stg(st, stA()), stg(st, stB())) == 1) {
-                insertChars(b, nodes, text, stack, st);
+            if (emitLeadingWs(b, nodes, text, stack, st) == 0) {
                 return 0;
             }
         }

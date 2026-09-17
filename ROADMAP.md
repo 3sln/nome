@@ -779,7 +779,7 @@ live with it.
   - [x] **P2.7c** — every insertion mode the spec now has. That is **21**,
     not 23: "in select" and "in select in table" were REMOVED, and the current
     enumerated list in the spec has neither. Their rules live in `in body`.
-    **1930 of 1960 WPT tree-construction tests pass (98.5%)**, fragments
+    **1940 of 1960 WPT tree-construction tests pass (99.0%)**, fragments
     included; `bb treeconf`. A further 14 are `#script-on`, which asks what a
     parser does when it runs script — not applicable rather than failing, by
     SPEC §4.
@@ -1046,6 +1046,23 @@ live with it.
       with. See D166.
     - [x] **An empty character token makes no text node.** `<svg><![CDATA[]]>`
       is the token that carries one. See D167.
+    - [x] **The form and select rules ask about the FRAGMENT CONTEXT**, not
+      only about the stack. `parsing template contents` is "a template on
+      the stack **or** the fragment context element is a template", and
+      `<input>`/`<select>` have a "fragment context element is a select"
+      case of their own. See D168 and D169.
+    - [x] **`span-is` read a sixth byte for a five-byte name**, comparing it
+      to the -1 padding, so `color` was the one name in the table that could
+      never be found — and `<svg><font color=red>` stayed inside the `<svg>`
+      instead of breaking out of it. Every other caller asks for four bytes
+      or six, which is why it went unseen.
+    - [x] **A column group splits its text run** at the first non-whitespace
+      character, the way `after head` does: `<colgroup> foo</colgroup>`
+      keeps the space inside the group and fosters `foo` out.
+    - [x] **A stray `<col>` in body is dropped**, which needed the check
+      moved above the void branch — `col` is a void element, so the generic
+      branch was inserting it before the drop list was ever reached. The
+      same comment already stood over `<frame>`.
   - [ ] **P2.7f** — html5lib's `tree-construction` corpus as a gate, on the
     same terms P2.6e settled: vendored verbatim, and a gate only once green.
 - [~] **P2.8 — Declarative shadow roots**, `<template shadowrootmode>`.
@@ -1838,6 +1855,8 @@ would rather kin stayed still).
 | [ ] | D165 | The adoption agency's bookmark is a MARKER BETWEEN TWO ENTRIES, not an index into a fixed list, so removing an entry below it shifts it down — and `insert-at` clamps a position past the end besides | The spec describes the bookmark positionally and nome stores it as an index, which is only the same thing while the list does not change length. The inner loop removes an entry after three rounds, and `<a><b><big><em><strong><div>X</a>` then inserted one past the end and panicked. The clamp in `Cells` is a GUARD and not a rule: the bookmark is always inside the list when the algorithm is right, and a parser that gets a malformed document wrong is bad where one that crashes on it is worse |
 | [ ] | D166 | A `<html>` START TAG IS AN ATTRIBUTE MERGE FROM EVERY INSERTION MODE, and each mode that sees one hands it to `in body` rather than answering itself | The spec writes "process the token using the rules for the in body insertion mode" in mode after mode, and that is not a convenience — the merge has to consult the template stack and the root element, which only `in body` knows. Five modes were dropping it, and `before head` was not even dropping it: it fell through to `anything else` and implied a `head` |
 | [ ] | D167 | A RUN OF NO CHARACTERS IS NO NODE, guarded in `insert-run` rather than at the caller | An empty `<![CDATA[]]>` is the only token that carries an empty run today, and both halves are right about it: the tokenizer saw a CDATA section and says so, and the tree has nothing to show for it, because a text node holding no text is not a thing the DOM has. Put at the insertion primitive so no future token can make one either |
+| [ ] | D168 | "Parsing template contents" and "the fragment context element is a select" are questions about the FRAGMENT CONTEXT, not about the stack, and nome asks them with `context-is` rather than with a scope walk | The context element is deliberately not on the stack of open elements, so every walk misses it — and the spec's wording in these five rules ("the parser is parsing template contents", "if the parser's fragment context element is a select element (fragment case)") is the rule and not a paraphrase of one. It is the whole difference between `<form><form>` in a document, where the second is dropped, and the same markup set on a template, where it is not |
+| [ ] | D169 | `<input>` is the ONLY start tag that still closes an open `<select>`; `<keygen>` and `<textarea>` no longer do | They did, in the `in select` insertion mode the spec removed. When those rules moved into `in body` the `input` entry kept the select clause and the other two did not, and nome had carried all three across. Following the spec as written rather than the mode it came from |
 | [ ] | D126 | The flattened tree answers a node's CHILDREN, not its successor | A flattened `next sibling` would have to know how the node was reached -- as a slot's assignment or as a plain child -- and there is nowhere to keep that. Children at a time needs no memory of the walk, and it is the shape layout wants: a box tree is built from a node's children |
 | [ ] | D125 | A slot's assignment is stored ONE WAY and derived the other | `slotof[n]` is the slot a node went to; a slot's list is the host's children whose `slotof` is that slot, in tree order. Storing the list as well would be storing the same fact twice, and two copies of a fact are a chance for them to disagree -- which is the bug an arena is supposed to make impossible |
 | [ ] | D124 | A pipeline's exit status is the gate, and reading its tail is not | The identity gate had been failing on the Rust arm for a commit, because `check … \| tail -3` shows three of four targets and the pipeline's status is `tail`'s. The rule is to read what the gate RETURNS; a gate whose output is skimmed is a gate that has been turned off |

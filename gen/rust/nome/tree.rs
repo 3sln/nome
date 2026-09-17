@@ -747,6 +747,44 @@ pub(crate) fn last_template(nodes: &mut crate::port::Cells, stack: &mut crate::p
     }
     return -1;
 }
+pub(crate) fn context_is(nodes: &mut crate::port::Cells, st: &mut crate::port::Cells, tag: i32) -> i32 {
+    // Is the FRAGMENT CONTEXT ELEMENT this HTML tag? `-1` for a whole
+    // document, which is never any of them.
+    // 
+    // The spec asks this directly -- "if the parser's fragment context
+    // element is a select element (fragment case)" -- rather than
+    // through the stack, because the context element is NOT on the
+    // stack and a scope walk would miss it.
+    let ctx: i32 = stg(st, st_context());
+    if ctx < 0 {
+        return 0;
+    }
+    if node_at(nodes, ctx, nf_tag()) != tag {
+        return 0;
+    }
+    if node_at(nodes, ctx, nf_ns()) != ns_html() {
+        return 0;
+    }
+    return 1;
+}
+pub(crate) fn template_contents(nodes: &mut crate::port::Cells, stack: &mut crate::port::Cells, st: &mut crate::port::Cells) -> i32 {
+    // "An HTML parser IS PARSING TEMPLATE CONTENTS if there is a
+    // `template` element on the stack of open elements, or the parser's
+    // FRAGMENT CONTEXT ELEMENT is a `template` element."
+    // 
+    // The second half is not decoration. `innerHTML` on a template
+    // parses with no template anywhere on the stack, and the form
+    // element pointer has to be ignored there too -- which is the whole
+    // difference between `<form><form>` in a document, where the second
+    // is dropped, and the same markup set on a template, where it is
+    // not. The spec says "parsing template contents" and never "has a
+    // template on the stack" in these three places, and the wording is
+    // the rule.
+    if last_template(nodes, stack) >= 0 {
+        return 1;
+    }
+    return context_is(nodes, st, tag_template());
+}
 pub fn foster_into(nodes: &mut crate::port::Cells, stack: &mut crate::port::Cells) -> i32 {
     // FOSTER PARENTING: where a node goes when it would otherwise land
     // inside a table but is not allowed to.
@@ -1605,6 +1643,9 @@ pub(crate) fn span_is(b: &[u8], at: i32, span: i32, want: i32, a: i32, c: i32, d
     }
     if lower_cp(crate::port::blob_u8(b, at + 4)) != f {
         return 0;
+    }
+    if want < 6 {
+        return 1;
     }
     if lower_cp(crate::port::blob_u8(b, at + 5)) != g {
         return 0;
@@ -2814,20 +2855,6 @@ pub(crate) fn last_of(nodes: &mut crate::port::Cells, stack: &mut crate::port::C
     }
     return -1;
 }
-pub(crate) fn closes_select(tag: i32) -> i32 {
-    // The three start tags that close an open `<select>` instead of
-    // going inside it.
-    if tag == tag_input() {
-        return 1;
-    }
-    if tag == tag_keygen() {
-        return 1;
-    }
-    if tag == tag_textarea() {
-        return 1;
-    }
-    return 0;
-}
 pub(crate) fn voids_frameset(tag: i32) -> i32 {
     // The void elements that rule a `<frameset>` out. The spec names
     // six, and the others -- `param`, `source`, `track`, `col`, and
@@ -2998,6 +3025,9 @@ pub(crate) fn body_start(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs
     if tag == tag_frame() {
         return 0;
     }
+    if tag == tag_col() {
+        return 0;
+    }
     if tag == tag_base() {
         return head_void(b, nodes, attrs, text, stack, st, afe, toks);
     }
@@ -3042,11 +3072,11 @@ pub(crate) fn body_start(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs
         sts(st, st_mode(), m_in_frameset());
         return 0;
     }
-    if closes_select(tag) == 1 {
+    if tag == tag_input() {
+        if context_is(nodes, st, tag_select()) == 1 {
+            return 0;
+        }
         if in_scope(nodes, stack, tag_select(), sc_default()) == 1 {
-            if last_of(nodes, stack, tag_select()) < 0 {
-                return 0;
-            }
             pop_through(nodes, stack, tag_select());
             reset_mode(nodes, stack, st);
             return 1;
@@ -3170,6 +3200,9 @@ pub(crate) fn body_start(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs
         return 0;
     }
     if tag == tag_select() {
+        if context_is(nodes, st, tag_select()) == 1 {
+            return 0;
+        }
         if in_scope(nodes, stack, tag_select(), sc_default()) == 1 {
             pop_through(nodes, stack, tag_select());
             return 0;
@@ -3193,13 +3226,13 @@ pub(crate) fn body_start(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs
     }
     if tag == tag_form() {
         if stg(st, st_form()) >= 0 {
-            if last_template(nodes, stack) < 0 {
+            if template_contents(nodes, stack, st) == 0 {
                 return 0;
             }
         }
         close_p_if_open(nodes, stack);
         let el: i32 = insert_element(b, nodes, attrs, text, stack, toks, st);
-        if last_template(nodes, stack) < 0 {
+        if template_contents(nodes, stack, st) == 0 {
             sts(st, st_form(), el);
         }
         return 0;
@@ -3216,13 +3249,7 @@ pub(crate) fn body_start(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs
     if tag == tag_caption() {
         return 0;
     }
-    if tag == tag_col() {
-        return 0;
-    }
     if tag == tag_colgroup() {
-        return 0;
-    }
-    if tag == tag_frame() {
         return 0;
     }
     if is_section(tag) == 1 {
@@ -3301,7 +3328,7 @@ pub(crate) fn body_end(mut nodes: &mut crate::port::Cells, mut attrs: &mut crate
         return 0;
     }
     if tag == tag_form() {
-        if last_template(nodes, stack) >= 0 {
+        if template_contents(nodes, stack, st) == 1 {
             if in_scope(nodes, stack, tag_form(), sc_default()) == 1 {
                 implied_end_tags(nodes, stack, -1);
                 pop_through(nodes, stack, tag_form());
@@ -3692,14 +3719,15 @@ pub(crate) fn mode_in_table(b: &[u8], mut nodes: &mut crate::port::Cells, mut at
             }
         }
         if tag == tag_form() {
-            if last_template(nodes, stack) >= 0 {
-                return 0;
-            }
             if stg(st, st_form()) >= 0 {
-                return 0;
+                if template_contents(nodes, stack, st) == 0 {
+                    return 0;
+                }
             }
             let el: i32 = insert_element(b, nodes, attrs, text, stack, toks, st);
-            sts(st, st_form(), el);
+            if template_contents(nodes, stack, st) == 0 {
+                sts(st, st_form(), el);
+            }
             pop_node(stack);
             return 0;
         }
@@ -3968,8 +3996,7 @@ pub(crate) fn mode_in_column_group(b: &[u8], mut nodes: &mut crate::port::Cells,
         return 0;
     }
     if k == t_text() {
-        if ws_only(b, stg(st, st_a()), stg(st, st_b())) == 1 {
-            insert_chars(b, nodes, text, stack, st);
+        if emit_leading_ws(b, nodes, text, stack, st) == 0 {
             return 0;
         }
     }
