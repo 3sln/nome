@@ -938,6 +938,9 @@ public final class Cssvalues {
     public static int evLength() {
         return 2;
     }
+    public static int evPercent() {
+        return 3;
+    }
     public static int cxFontSize() {
         return 0;
     }
@@ -1103,7 +1106,7 @@ public final class Cssvalues {
             return 0;
         }
         if (kind == lkPercent()) {
-            return nome.Port.cellsAt(ctx, cxBasisOk());
+            return 1;
         }
         return 1;
     }
@@ -1721,14 +1724,26 @@ public final class Cssvalues {
                 pushEntry(stack, evNumber(), mulOneSigned(va, vb));
                 return 1;
             }
-            pushEntry(stack, evLength(), clampPx(mulOneSigned(vb, va)));
+            pushEntry(stack, tb, clampSort(tb, mulOneSigned(vb, va)));
             return 1;
         }
         if (tb == evNumber()) {
-            pushEntry(stack, evLength(), clampPx(mulOneSigned(va, vb)));
+            pushEntry(stack, ta, clampSort(ta, mulOneSigned(va, vb)));
             return 1;
         }
         return 0;
+    }
+    public static int clampSort(int sort, int v) {
+        // A length is clamped to the pixel range and nothing else is.
+        // 
+        // A PERCENTAGE HAS NO PIXEL RANGE TO BE CLAMPED INTO -- it is not
+        // a length until something says what it is a percentage of -- so
+        // clamping one at the pixel limit would be applying a bound from
+        // the wrong dimension.
+        if (sort == evLength()) {
+            return clampPx(v);
+        }
+        return v;
     }
     public static int evalOver(nome.Port.Cells stack) {
         // Division. The RIGHT side must be a number, and zero is not one:
@@ -1839,7 +1854,15 @@ public final class Cssvalues {
                     if (dimResolvable(ctx, kind) == 0) {
                         return evInvalid();
                     }
-                    pushEntry(stack, evLength(), resolveDim(ctx, kind, v));
+                    if (kind == lkPercent()) {
+                        if (nome.Port.cellsAt(ctx, cxBasisOk()) == 0) {
+                            pushEntry(stack, evPercent(), v);
+                        } else {
+                            pushEntry(stack, evLength(), resolveDim(ctx, kind, v));
+                        }
+                    } else {
+                        pushEntry(stack, evLength(), resolveDim(ctx, kind, v));
+                    }
                 }
                 j += 3;
             } else {
@@ -2383,13 +2406,16 @@ public final class Cssvalues {
     public static int chanKind(nome.Port.Cells mprog, nome.Port.Cells mops, nome.Port.Cells mstack, nome.Port.Cells mctx, byte[] b, nome.Port.Cells toks, int j, int n) {
         // 0 for a number, 1 for a percentage, -1 for neither.
         // 
-        // A MATH FUNCTION COUNTS AS A NUMBER, and only as a number. The
-        // math layer has two sorts, number and length, and a percentage
-        // inside a `calc()` resolves against a BASIS -- a colour channel's
-        // basis is its own range, which nothing has told the math layer
-        // about. So `rgb(calc(50%), 0%, 0%)` is refused rather than
-        // guessed at, and the roadmap says so; the corpus reaches none of
-        // them.
+        // A MATH FUNCTION IS WHICHEVER OF THE TWO ITS SORT SAYS. The math
+        // layer's context here carries no basis -- a colour channel's
+        // basis is its own range and is not a length -- so a percentage
+        // inside the `calc()` comes back as `ev-percent` rather than
+        // resolved, and that is exactly the answer this function wants.
+        // 
+        // It used to take a number and only a number, and refuse
+        // `rgb(calc(50%), 0%, 0%)`. What made that necessary was the math
+        // layer having no percentage sort; what makes it unnecessary is
+        // giving it one, and 23 vendored rows were waiting on it.
         // 
         // IT IS EVALUATED TWICE, once here for its sort and once in
         // `chan-value` for its value. kin has no tuple, and leaving the
@@ -2406,15 +2432,34 @@ public final class Cssvalues {
         if (k != Csstokens.ctFunction()) {
             return -1;
         }
-        if (chanMath(mprog, mops, mstack, mctx, b, toks, j, n) != evNumber()) {
-            return -1;
+        int sort = chanMath(mprog, mops, mstack, mctx, b, toks, j, n);
+        if (sort == evNumber()) {
+            return 0;
         }
-        return 0;
+        if (sort == evPercent()) {
+            return 1;
+        }
+        return -1;
     }
     public static int chanValue(nome.Port.Cells mprog, nome.Port.Cells mops, nome.Port.Cells mstack, nome.Port.Cells mctx, byte[] b, nome.Port.Cells toks, int j, int n) {
+        // The component's number, on the SCALE ITS KIND IS WRITTEN AT: a
+        // number at `one`, and a percentage at `one` PER PERCENT, so
+        // `50%` is fifty million and not half a million.
+        // 
+        // THE MATH LAYER USES THE OTHER SCALE for a percentage -- it
+        // carries a fraction, because that is what multiplying by a basis
+        // wants -- so a percentage out of a `calc()` is multiplied by a
+        // hundred here. That is the one place the two scales meet, and it
+        // is here rather than in the math layer because the math layer's
+        // scale is the one that has an arithmetic reason for being what it
+        // is.
         int k = nome.Port.cellsAt(toks, j);
         if (k == Csstokens.ctFunction()) {
-            if (chanMath(mprog, mops, mstack, mctx, b, toks, j, n) != evNumber()) {
+            int sort = chanMath(mprog, mops, mstack, mctx, b, toks, j, n);
+            if (sort == evPercent()) {
+                return mathValue(mstack) * 100;
+            }
+            if (sort != evNumber()) {
                 return 0;
             }
             return mathValue(mstack);

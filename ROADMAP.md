@@ -1499,17 +1499,25 @@ live with it.
     `sign()`. The strategy rides in the opcode, which keeps the operator
     stack two cells wide and keeps the argument count counting arguments.
     Gate: `bb lengths` — 340 of 340 over five vendored WPT files.
-  - [ ] **An angle value type in the MATH LAYER, and a percentage one.** No
-    longer "nothing consumes one yet" — P2.17 gave it a consumer and the
-    colour corpus now names both. `eval-math` has exactly two sorts,
-    `ev-number` and `ev-length`: a `calc()` whose result is an angle has no
-    sort to be, and a percentage inside one resolves against a LENGTH basis,
-    which is right for `width` and wrong for a colour channel, whose
-    percentage is a fraction of its own range. **29 vendored WPT rows are
-    waiting on the two of them** — `bb color` names them in two deferral
-    categories — and a hue read through a math function needs the angle sort
-    plus `angle-degrees` taking the arenas, which it does not, deliberately.
-    Widening the sorts is one piece of work and it unblocks all of them.
+  - [~] **New sorts in the math layer.** It had two, `ev-number` and
+    `ev-length`, and a CSS value is not always one of those.
+    - [x] **`ev-percent`**, a percentage that stayed one because there was no
+      basis to resolve it against. With a basis it resolves to a length
+      exactly as before, so the basis is what chooses between the two sorts
+      and nothing else changed. 9 more vendored rows. See D212.
+    - [ ] **`ev-angle`**, which 20 vendored rows want. It needs four new
+      dimension kinds in `unit-kind` (`deg`, `grad`, `rad`, `turn`), a
+      canonical scale chosen so that `turn` does not overflow an i32 —
+      millidegrees rather than degrees at `one`, since a turn at `one` times
+      360 leaves only a few turns of headroom — and `angle-degrees` taking
+      the math arenas, which it deliberately does not. `hsl()` and `hwb()`
+      rows also want Color 4's bare-number components, and the two land on
+      the same rows: `bb color` counts 15 of them together and 5 angle-only.
+    - [ ] **A percentage MIXED with a length**, which CSS allows
+      (`<length-percentage>`) and resolves at used-value time by carrying a
+      length and a percentage side by side. nome refuses the mixture, which
+      is a narrowing rather than a wrong answer, and P2.20's stage boundary
+      is where it would be paid for.
   - [ ] `sqrt()`, `pow()`, `hypot()`, `exp()`, `log()` and the trigonometric
     functions. Not integer work: SPEC §7 has to say what their evaluation
     order and rounding are, across four languages, before any is written.
@@ -2459,6 +2467,7 @@ would rather kin stayed still).
 | [ ] | D209 | A declaration is computed in the context of THE ELEMENT IT WAS WRITTEN ON, not the element asking -- a design error the corpus caught before it shipped | Inheritance passes the COMPUTED value, so with `#a { font-size: 10px; letter-spacing: 1em }` an inheriting child whose font size is 20px has letter-spacing 10px: the `1em` was resolved where it was written. The obvious implementation resolves the winning declaration in the ASKING element's context and answers 20px, and every other row in the corpus passes against it. The fix needed nothing remembered -- the style arena row already names the element the declaration was found on, so the context is looked up by that. It is the kind of error that would have surfaced as a layout bug three phases later, and what found it was writing the row for the case that distinguishes them |
 | [ ] | D210 | A BARE colour value has no context and one reached through the CASCADE has one, and the bare-value door is what empties the context | `parse-color` used to zero the math context with a comment saying a colour has no font and no containing block. That is true of a colour value on its own and false of one the cascade found on an element -- and the WPT computed-value tests are built on the difference: 38 rows put `sign(1em - 10px)` inside a channel precisely to make a colour depend on a font size. So the zeroing moved to `parse-color`, the whole-list door, and `parse-color-range` takes a token range and whatever context the caller holds. The range is what a declaration is, for the reason D208 gives. The 16px the colour gate supplies is not a convenience either: it is READ BACK OFF THE EXPECTATIONS -- a hue of 60 from `calc(50deg + sign(1em - 10px) * 10deg)` says the sign is +1, so `1em` exceeds `10px` |
 | [ ] | D211 | The LEGACY comma syntax of `rgb()` requires its three components to agree about number or percentage and THE MODERN SPACE SYNTAX DOES NOT | Color 4's grammar is `[<number> | <percentage> | none]{3}`, one choice per component, so `rgb(0% 0 0%)` is a colour and `rgb(0%, 0, 0%)` is not. nome required agreement in both, under a comment that said the spec requires it -- which is true of the comma form and was applied to the space form as well, so a correct reading of half the rule was generalised to the whole of it. A vendored row asking for `rgb(0% 0 0% / …)` is what found it, and the commas are where the distinction already lived: `sep1` says which form it is. Mutation testing pins it from both sides -- requiring agreement everywhere loses that row, requiring it nowhere loses four |
+| [ ] | D212 | A PERCENTAGE IS A SORT IN THE MATH LAYER, not a length waiting for a basis | `eval-math` resolved a percentage against `cx-basis` and refused it when there was none, which is right for `width: calc(50% + 10px)` and wrong for `rgb(calc(50% + 10%), 0, 0)`: a colour channel HAS a basis -- its own range -- and that basis is not a LENGTH, so telling the math layer about it through `cx-basis` would be telling it something false. So a percentage with no basis now stays a percentage, and its consumer converts it. The basis is what chooses between the two sorts and nothing else, so every caller that had one behaves exactly as before -- which is what let the change land without moving `bb lengths`, `bb values` or `bb absolute`. Two scales meet at `chan-value`: the math layer carries a percentage as a FRACTION, because that is what multiplying by a basis wants, and a channel wants it PER CENT, so the hundred is applied there -- in the layer whose scale has no arithmetic reason to be what it is |
 | [ ] | D126 | The flattened tree answers a node's CHILDREN, not its successor | A flattened `next sibling` would have to know how the node was reached -- as a slot's assignment or as a plain child -- and there is nowhere to keep that. Children at a time needs no memory of the walk, and it is the shape layout wants: a box tree is built from a node's children |
 | [ ] | D125 | A slot's assignment is stored ONE WAY and derived the other | `slotof[n]` is the slot a node went to; a slot's list is the host's children whose `slotof` is that slot, in tree order. Storing the list as well would be storing the same fact twice, and two copies of a fact are a chance for them to disagree -- which is the bug an arena is supposed to make impossible |
 | [ ] | D124 | A pipeline's exit status is the gate, and reading its tail is not | The identity gate had been failing on the Rust arm for a commit, because `check … \| tail -3` shows three of four targets and the pipeline's status is `tail`'s. The rule is to read what the gate RETURNS; a gate whose output is skimmed is a gate that has been turned off |

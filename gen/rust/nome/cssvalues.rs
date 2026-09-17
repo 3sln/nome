@@ -937,6 +937,9 @@ pub fn ev_number() -> i32 {
 pub fn ev_length() -> i32 {
     return 2;
 }
+pub fn ev_percent() -> i32 {
+    return 3;
+}
 pub fn cx_font_size() -> i32 {
     return 0;
 }
@@ -1102,7 +1105,7 @@ pub fn dim_resolvable(ctx: &mut crate::port::Cells, kind: i32) -> i32 {
         return 0;
     }
     if kind == lk_percent() {
-        return crate::port::cells_at(ctx, cx_basis_ok());
+        return 1;
     }
     return 1;
 }
@@ -1720,14 +1723,26 @@ pub(crate) fn eval_times(mut stack: &mut crate::port::Cells) -> i32 {
             push_entry(stack, ev_number(), mul_one_signed(va, vb));
             return 1;
         }
-        push_entry(stack, ev_length(), clamp_px(mul_one_signed(vb, va)));
+        push_entry(stack, tb, clamp_sort(tb, mul_one_signed(vb, va)));
         return 1;
     }
     if tb == ev_number() {
-        push_entry(stack, ev_length(), clamp_px(mul_one_signed(va, vb)));
+        push_entry(stack, ta, clamp_sort(ta, mul_one_signed(va, vb)));
         return 1;
     }
     return 0;
+}
+pub(crate) fn clamp_sort(sort: i32, v: i32) -> i32 {
+    // A length is clamped to the pixel range and nothing else is.
+    // 
+    // A PERCENTAGE HAS NO PIXEL RANGE TO BE CLAMPED INTO -- it is not
+    // a length until something says what it is a percentage of -- so
+    // clamping one at the pixel limit would be applying a bound from
+    // the wrong dimension.
+    if sort == ev_length() {
+        return clamp_px(v);
+    }
+    return v;
 }
 pub(crate) fn eval_over(mut stack: &mut crate::port::Cells) -> i32 {
     // Division. The RIGHT side must be a number, and zero is not one:
@@ -1838,7 +1853,15 @@ pub fn eval_math(mut stack: &mut crate::port::Cells, prog: &mut crate::port::Cel
                 if dim_resolvable(ctx, kind) == 0 {
                     return ev_invalid();
                 }
-                push_entry(stack, ev_length(), resolve_dim(ctx, kind, v));
+                if kind == lk_percent() {
+                    if crate::port::cells_at(ctx, cx_basis_ok()) == 0 {
+                        push_entry(stack, ev_percent(), v);
+                    } else {
+                        push_entry(stack, ev_length(), resolve_dim(ctx, kind, v));
+                    }
+                } else {
+                    push_entry(stack, ev_length(), resolve_dim(ctx, kind, v));
+                }
             }
             j += 3;
         } else {
@@ -2382,13 +2405,16 @@ pub(crate) fn chan_math(mut mprog: &mut crate::port::Cells, mut mops: &mut crate
 pub(crate) fn chan_kind(mut mprog: &mut crate::port::Cells, mut mops: &mut crate::port::Cells, mut mstack: &mut crate::port::Cells, mctx: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, j: i32, n: i32) -> i32 {
     // 0 for a number, 1 for a percentage, -1 for neither.
     // 
-    // A MATH FUNCTION COUNTS AS A NUMBER, and only as a number. The
-    // math layer has two sorts, number and length, and a percentage
-    // inside a `calc()` resolves against a BASIS -- a colour channel's
-    // basis is its own range, which nothing has told the math layer
-    // about. So `rgb(calc(50%), 0%, 0%)` is refused rather than
-    // guessed at, and the roadmap says so; the corpus reaches none of
-    // them.
+    // A MATH FUNCTION IS WHICHEVER OF THE TWO ITS SORT SAYS. The math
+    // layer's context here carries no basis -- a colour channel's
+    // basis is its own range and is not a length -- so a percentage
+    // inside the `calc()` comes back as `ev-percent` rather than
+    // resolved, and that is exactly the answer this function wants.
+    // 
+    // It used to take a number and only a number, and refuse
+    // `rgb(calc(50%), 0%, 0%)`. What made that necessary was the math
+    // layer having no percentage sort; what makes it unnecessary is
+    // giving it one, and 23 vendored rows were waiting on it.
     // 
     // IT IS EVALUATED TWICE, once here for its sort and once in
     // `chan-value` for its value. kin has no tuple, and leaving the
@@ -2405,15 +2431,34 @@ pub(crate) fn chan_kind(mut mprog: &mut crate::port::Cells, mut mops: &mut crate
     if k != ct_function() {
         return -1;
     }
-    if chan_math(mprog, mops, mstack, mctx, b, toks, j, n) != ev_number() {
-        return -1;
+    let sort: i32 = chan_math(mprog, mops, mstack, mctx, b, toks, j, n);
+    if sort == ev_number() {
+        return 0;
     }
-    return 0;
+    if sort == ev_percent() {
+        return 1;
+    }
+    return -1;
 }
 pub(crate) fn chan_value(mut mprog: &mut crate::port::Cells, mut mops: &mut crate::port::Cells, mut mstack: &mut crate::port::Cells, mctx: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, j: i32, n: i32) -> i32 {
+    // The component's number, on the SCALE ITS KIND IS WRITTEN AT: a
+    // number at `one`, and a percentage at `one` PER PERCENT, so
+    // `50%` is fifty million and not half a million.
+    // 
+    // THE MATH LAYER USES THE OTHER SCALE for a percentage -- it
+    // carries a fraction, because that is what multiplying by a basis
+    // wants -- so a percentage out of a `calc()` is multiplied by a
+    // hundred here. That is the one place the two scales meet, and it
+    // is here rather than in the math layer because the math layer's
+    // scale is the one that has an arithmetic reason for being what it
+    // is.
     let k: i32 = crate::port::cells_at(toks, j);
     if k == ct_function() {
-        if chan_math(mprog, mops, mstack, mctx, b, toks, j, n) != ev_number() {
+        let sort: i32 = chan_math(mprog, mops, mstack, mctx, b, toks, j, n);
+        if sort == ev_percent() {
+            return math_value(mstack) * 100;
+        }
+        if sort != ev_number() {
             return 0;
         }
         return math_value(mstack);

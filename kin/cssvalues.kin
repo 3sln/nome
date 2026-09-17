@@ -111,6 +111,7 @@
 (declarefn small-quot)
 (declarefn mul-div)
 (declarefn clamp-px)
+(declarefn clamp-sort)
 (declarefn unit-len)
 (declarefn unit-cp)
 (declarefn unit-skip)
@@ -824,6 +825,17 @@
 (defn ^:pub ^I32 ev-invalid [] (return 0))
 (defn ^:pub ^I32 ev-number [] (return 1))
 (defn ^:pub ^I32 ev-length [] (return 2))
+;; A PERCENTAGE THAT STAYED ONE, because there was no basis to resolve it
+;; against. It is a sort rather than a refusal for a reason the colour layer
+;; makes plain: `rgb(calc(50% + 10%), 0, 0)` has a basis -- the channel's own
+;; range -- and it is not a LENGTH basis, so telling the math layer about it
+;; through `cx-basis` would be telling it something false. With a sort of its
+;; own, a percentage survives the arithmetic and its consumer converts it.
+;;
+;; A BASIS STILL WINS WHERE THERE IS ONE. `width: calc(50% + 10px)` resolves
+;; the way it always did, so nothing that had a basis behaves differently;
+;; what changes is only what happens when there is none.
+(defn ^:pub ^I32 ev-percent [] (return 3))
 
 ;; ---- the context a relative unit needs ------------------------------------
 ;;
@@ -930,7 +942,10 @@
   (if (== kind (lk-number)) (return 1))
   (if (== kind (lk-none)) (return 0))
   (if (== kind (lk-percent))
-    (return (cells-at ctx (cx-basis-ok))))
+    ;; ALWAYS, NOW. With a basis it becomes a length; without one it stays a
+    ;; percentage, which is a sort. `eval-math` is what tells the two apart,
+    ;; because only it knows which it pushed.
+    (return 1))
   (return 1))
 
 (defn ^:pub ^I32 resolve-dim [^Cells ctx ^I32 kind ^I32 v]
@@ -1357,12 +1372,28 @@
       (do (if (== tb (ev-number))
             (do (push-entry stack (ev-number) (mul-one-signed va vb))
                 (return 1)))
-          (push-entry stack (ev-length) (clamp-px (mul-one-signed vb va)))
+          ;; THE PRODUCT IS THE OTHER SIDE'S SORT, whichever side that is.
+          ;; This used to say `ev-length` outright, which was true while a
+          ;; length was the only sort a number could scale; a percentage is
+          ;; a second one, and an angle will be a third.
+          (push-entry stack tb (clamp-sort tb (mul-one-signed vb va)))
           (return 1)))
     (if (== tb (ev-number))
-      (do (push-entry stack (ev-length) (clamp-px (mul-one-signed va vb)))
+      (do (push-entry stack ta (clamp-sort ta (mul-one-signed va vb)))
           (return 1)))
     (return 0)))
+
+(defn ^I32 clamp-sort [^I32 sort ^I32 v]
+  (comment "A length is clamped to the pixel range and nothing else is.")
+  (comment "")
+  (comment "A PERCENTAGE HAS NO PIXEL RANGE TO BE CLAMPED INTO -- it is not")
+  (comment "a length until something says what it is a percentage of -- so")
+  (comment "clamping one at the pixel limit would be applying a bound from")
+  (comment "the wrong dimension.")
+  (if (== sort (ev-length))
+    (return (clamp-px v))
+  )
+  (return v))
 
 (defn ^I32 eval-over [^:mut ^Cells stack]
   (comment "Division. The RIGHT side must be a number, and zero is not one:")
@@ -1449,8 +1480,17 @@
                   (push-entry stack (ev-number) v)
                   (do (if (== (dim-resolvable ctx kind) 0)
                         (return (ev-invalid)))
-                      (push-entry stack (ev-length)
-                                  (resolve-dim ctx kind v)))))
+                      ;; A PERCENTAGE WITH NO BASIS STAYS A PERCENTAGE. With
+                      ;; one it resolves to a length exactly as before, so
+                      ;; the basis is what chooses between the two sorts and
+                      ;; nothing else is.
+                      (if (== kind (lk-percent))
+                        (if (== (cells-at ctx (cx-basis-ok)) 0)
+                          (push-entry stack (ev-percent) v)
+                          (push-entry stack (ev-length)
+                                      (resolve-dim ctx kind v)))
+                        (push-entry stack (ev-length)
+                                    (resolve-dim ctx kind v))))))
               (set j (+ j 3)))
           (do (if (< (cells-len stack) 2)
                 (return (ev-invalid)))
@@ -1889,13 +1929,16 @@
                       ^Cells mctx ^Blob b ^Cells toks ^I32 j ^I32 n]
   (comment "0 for a number, 1 for a percentage, -1 for neither.")
   (comment "")
-  (comment "A MATH FUNCTION COUNTS AS A NUMBER, and only as a number. The")
-  (comment "math layer has two sorts, number and length, and a percentage")
-  (comment "inside a `calc()` resolves against a BASIS -- a colour channel's")
-  (comment "basis is its own range, which nothing has told the math layer")
-  (comment "about. So `rgb(calc(50%), 0%, 0%)` is refused rather than")
-  (comment "guessed at, and the roadmap says so; the corpus reaches none of")
-  (comment "them.")
+  (comment "A MATH FUNCTION IS WHICHEVER OF THE TWO ITS SORT SAYS. The math")
+  (comment "layer's context here carries no basis -- a colour channel's")
+  (comment "basis is its own range and is not a length -- so a percentage")
+  (comment "inside the `calc()` comes back as `ev-percent` rather than")
+  (comment "resolved, and that is exactly the answer this function wants.")
+  (comment "")
+  (comment "It used to take a number and only a number, and refuse")
+  (comment "`rgb(calc(50%), 0%, 0%)`. What made that necessary was the math")
+  (comment "layer having no percentage sort; what makes it unnecessary is")
+  (comment "giving it one, and 23 vendored rows were waiting on it.")
   (comment "")
   (comment "IT IS EVALUATED TWICE, once here for its sort and once in")
   (comment "`chan-value` for its value. kin has no tuple, and leaving the")
@@ -1906,16 +1949,31 @@
     (if (== k (ct-number)) (return 0))
     (if (== k (ct-percentage)) (return 1))
     (if (!= k (ct-function)) (return -1))
-    (if (!= (chan-math mprog mops mstack mctx b toks j n) (ev-number))
-      (return -1))
-    (return 0)))
+    (let [^I32 sort (chan-math mprog mops mstack mctx b toks j n)]
+      (if (== sort (ev-number)) (return 0))
+      (if (== sort (ev-percent)) (return 1))
+      (return -1))))
 
 (defn ^I32 chan-value [^:mut ^Cells mprog ^:mut ^Cells mops ^:mut ^Cells mstack
                        ^Cells mctx ^Blob b ^Cells toks ^I32 j ^I32 n]
+  (comment "The component's number, on the SCALE ITS KIND IS WRITTEN AT: a")
+  (comment "number at `one`, and a percentage at `one` PER PERCENT, so")
+  (comment "`50%` is fifty million and not half a million.")
+  (comment "")
+  (comment "THE MATH LAYER USES THE OTHER SCALE for a percentage -- it")
+  (comment "carries a fraction, because that is what multiplying by a basis")
+  (comment "wants -- so a percentage out of a `calc()` is multiplied by a")
+  (comment "hundred here. That is the one place the two scales meet, and it")
+  (comment "is here rather than in the math layer because the math layer's")
+  (comment "scale is the one that has an arithmetic reason for being what it")
+  (comment "is.")
   (let [^I32 k (cells-at toks j)]
     (if (== k (ct-function))
-      (do (if (!= (chan-math mprog mops mstack mctx b toks j n) (ev-number))
-            (return 0))
+      (do (let [^I32 sort (chan-math mprog mops mstack mctx b toks j n)]
+            (if (== sort (ev-percent))
+              (return (* (math-value mstack) 100)))
+            (if (!= sort (ev-number))
+              (return 0)))
           (return (math-value mstack))))
     (let [^I32 span (cells-at toks (+ j 2))
           ^I32 at (cells-at toks (+ j 1))]

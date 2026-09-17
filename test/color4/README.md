@@ -50,13 +50,17 @@ sees is a corpus chosen to agree with the implementation.
   sixteen back off the expectations is what says it is the right number:
   `hsl(calc(50deg + (sign(1em - 10px) * 10deg)), …)` is hue 60, so the sign
   is `+1`, so `1em` is more than `10px`.
-* **An angle or a percentage inside a math function.** nome's math layer has
-  exactly two sorts, a number and a length. A `calc()` whose result is an
-  angle has no sort to be, and a percentage inside one resolves against a
-  *length* basis — which is right for `width` and wrong for a colour channel,
-  whose percentage is a fraction of its own range. Both are refused rather
-  than guessed at, and both are properties of the input rather than of
-  whether the row happens to pass.
+* **An angle inside a math function.** A `calc()` whose result is an angle
+  has no sort to be: the math layer has a number, a length and a percentage,
+  and no angle. Refused rather than guessed at, and a property of the input
+  rather than of whether the row happens to pass.
+
+  A percentage used to be deferred here too, for a real reason — it resolved
+  against a *length* basis, which is right for `width` and wrong for a colour
+  channel, whose percentage is a fraction of its own range. It is now a sort
+  of its own: with a basis it still resolves to a length, and without one it
+  stays a percentage through the arithmetic and the channel converts it. That
+  un-deferred nine more rows.
 * **A math function where an `hsl()` or `hwb()` component goes**, which is
   the same gap from the other side: `angle-degrees` reads a hue straight off
   its token, so even `hsl(calc(50 + 10), …)` is unreachable. These rows also

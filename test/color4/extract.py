@@ -183,14 +183,16 @@ CONTAINER = re.compile(r"\b\d*\.?\d+cq[whibm]\b")
 # TWO THINGS THE MATH LAYER CANNOT SAY, and both are properties of the input
 # rather than of whether it happens to pass.
 #
-# `nome.cssvalues`'s math layer has exactly two sorts, `ev-number` and
-# `ev-length`. A `calc()` whose result is an ANGLE has no sort to be, and a
-# PERCENTAGE inside one becomes a length against a basis -- which is right for
-# `width` and wrong for a colour channel, whose percentage is a fraction of
-# its own range. So a math function carrying either is refused rather than
-# guessed at.
+# `nome.cssvalues`'s math layer has a number, a length and a percentage. A
+# `calc()` whose result is an ANGLE still has no sort to be, so a math
+# function carrying one is refused rather than guessed at.
+#
+# A percentage used to be here too. It became a sort of its own -- with a
+# basis it still resolves to a length, and without one it stays a percentage
+# -- which is what a colour channel needs, since a channel's basis is its own
+# range and is not a length.
 MATH_TYPE = re.compile(r"(?:calc|min|max|clamp|round|mod|rem|abs|sign)\("
-                       r"[^;]*?(?:\d(?:deg|grad|rad|turn)\b|\d%)")
+                       r"[^;]*?\d(?:deg|grad|rad|turn)\b")
 
 # And `angle-degrees` reads a hue straight off its token, so a math function
 # in the hue position is unreachable however simple its type -- the same gap
@@ -222,8 +224,8 @@ def main():
             if CONTAINER.search(got):
                 defer("a container unit, which needs P2.19")
             elif MATH_TYPE.search(got):
-                defer("an angle or a percentage in a math function -- the "
-                      "math layer has a number and a length")
+                defer("an angle in a math function -- the math layer has "
+                      "no angle sort")
             elif POLAR_MATH.search(got):
                 defer("a math function where an hsl or hwb component goes, "
                       "which wants an angle type and Color 4 components")

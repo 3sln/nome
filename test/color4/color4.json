@@ -24890,6 +24890,18 @@
 ]
 },
 {
+"in": "rgb(calc(50% + (sign(1em - 10px) * 10%)), 0%, 0%, 50%)",
+"want": [
+"rgba(153, 0, 0, 0.5)"
+]
+},
+{
+"in": "rgba(calc(50% + (sign(1em - 10px) * 10%)), 0%, 0%, 50%)",
+"want": [
+"rgba(153, 0, 0, 0.5)"
+]
+},
+{
 "in": "rgb(calc(50 + (sign(1em - 10px) * 10)), 0, 0, 0.5)",
 "want": [
 "rgba(60, 0, 0, 0.5)"
@@ -24899,6 +24911,18 @@
 "in": "rgba(calc(50 + (sign(1em - 10px) * 10)), 0, 0, 0.5)",
 "want": [
 "rgba(60, 0, 0, 0.5)"
+]
+},
+{
+"in": "rgb(0%, 0%, 0%, calc(50% + (sign(1em - 10px) * 10%)))",
+"want": [
+"rgba(0, 0, 0, 0.6)"
+]
+},
+{
+"in": "rgba(0%, 0%, 0%, calc(50% + (sign(1em - 10px) * 10%)))",
+"want": [
+"rgba(0, 0, 0, 0.6)"
 ]
 },
 {
@@ -24914,6 +24938,18 @@
 ]
 },
 {
+"in": "rgb(calc(50% + (sign(1em - 10px) * 10%)) 0% 0% / 50%)",
+"want": [
+"rgba(153, 0, 0, 0.5)"
+]
+},
+{
+"in": "rgba(calc(50% + (sign(1em - 10px) * 10%)) 0% 0% / 50%)",
+"want": [
+"rgba(153, 0, 0, 0.5)"
+]
+},
+{
 "in": "rgb(calc(50 + (sign(1em - 10px) * 10)) 0 0 / 0.5)",
 "want": [
 "rgba(60, 0, 0, 0.5)"
@@ -24926,6 +24962,18 @@
 ]
 },
 {
+"in": "rgb(0% 0% 0% / calc(50% + (sign(1em - 10px) * 10%)))",
+"want": [
+"rgba(0, 0, 0, 0.6)"
+]
+},
+{
+"in": "rgba(0% 0% 0% / calc(50% + (sign(1em - 10px) * 10%)))",
+"want": [
+"rgba(0, 0, 0, 0.6)"
+]
+},
+{
 "in": "rgb(0 0 0 / calc(0.75 + (sign(1em - 10px) * 0.1)))",
 "want": [
 "rgba(0, 0, 0, 0.85)"
@@ -24935,6 +24983,12 @@
 "in": "rgba(0 0 0 / calc(0.75 + (sign(1em - 10px) * 0.1)))",
 "want": [
 "rgba(0, 0, 0, 0.85)"
+]
+},
+{
+"in": "rgba(calc(50% + (sign(1em - 10px) * 10%)) 0 0% / 0.5)",
+"want": [
+"rgba(153, 0, 0, 0.5)"
 ]
 },
 {
@@ -25012,8 +25066,8 @@
 ],
 "deferred": {
 "`none`, the missing component -- its own stage": 32,
-"an angle or a percentage in a math function -- the math layer has a number and a length": 23,
-"a math function where an hsl or hwb component goes, which wants an angle type and Color 4 components": 6,
+"an angle in a math function -- the math layer has no angle sort": 5,
+"a math function where an hsl or hwb component goes, which wants an angle type and Color 4 components": 15,
 "a container unit, which needs P2.19": 6,
 "`currentcolor`, whose answer is the inherited colour": 3,
 "`var()`, which needs P2.18": 2
