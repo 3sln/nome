@@ -6,10 +6,13 @@
 ;; optional VERSION TOKEN, because an expansion recorded under a different
 ;; token is stale and has to be run again.
 ;;
-;; THE EXPANDER ITSELF IS NOT HERE. It is host code -- a closure, a service, or
-;; a pre-processor that ran before nome was involved -- and kin holds no
-;; closures (SPEC 2.0.3). The host keeps its own table from name to expander
-;; and this one answers the two questions the core can ask.
+;; THE EXPANDER ITSELF IS NOT HERE, and that is a choice rather than a limit.
+;; A kin tag names a HOST TYPE per target -- `Cells` is one -- so an `Expander`
+;; tag over a Go `func` or a Rust `Box<dyn Fn>` would work. What nome does
+;; instead is name the embedder's thing BY A KEY and reach it through the port,
+;; the way a resource is named by its URL: the host owns the table, and the
+;; core never holds a lifetime (SPEC 2.0.3). So this file holds the NAME and
+;; the TOKEN, which are the two questions the core can ask.
 ;;
 ;; NO TOKEN IS ITSELF A TOKEN VALUE, which SPEC 2.0.1 states as one sentence
 ;; and which this file carries as a length of -1 rather than an empty run.

@@ -329,10 +329,25 @@ Three consequences, and the first is why this shape rather than the obvious one:
   binding reads as ordinary straight-line code. Only WASM pays, and JavaScript
   has `async`/`await`, so it reads as straight-line code there too. The
   continuation is the *portable core interface*, not the ergonomics.
-* **The core holds no closures.** A continuation is host code; kin stores an
-  opaque handle and calls back out through the port, exactly as it does for
-  recorded state and for whatever the `Provider` hands back. Nothing here asks
-  kin to grow a feature.
+* **The core holds no closures, and that is a choice rather than a limit.**
+  Neither kin nor `nome.lang` forbids one. A tag names a HOST TYPE per target —
+  `Cells` is `*port.Cells` in Go and `&mut crate::port::Cells` in Rust — and
+  `@kin:link:form:` annotations in the host source make that type's operations
+  kin forms. An `Expander` tag over a Go `func`, a Rust `Box<dyn Fn>`, a Java
+  interface and a C# delegate is the same mechanism, and it would work: the
+  type lives in the target and the algorithm stays in kin.
+
+  What nome does instead is name the embedder's thing **by a key** and reach it
+  through the port — a resource by its URL, an expander by its tag name, the
+  host owning the table in both cases. One pattern rather than two, and the
+  core never holds a LIFETIME. Lifetime is the whole subject of `acquire` and
+  `release` above, and it is the thing four targets disagree about most: a
+  calling convention is a template, and who may keep a reference to what, for
+  how long, is not.
+
+  So a continuation is host code: kin stores an opaque handle and calls back
+  out through the port, exactly as it does for recorded state and for whatever
+  the `Provider` hands back.
 
 **Resumption order is specified**: outstanding continuations resume in the
 document order of the elements that requested them, so two runs that resolve at

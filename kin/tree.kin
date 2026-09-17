@@ -4273,7 +4273,9 @@
   (comment "One pass over an `optgroup`'s options. `want` 0 asks for the LAST")
   (comment "one carrying `selected`, and 1 for the FIRST that is not")
   (comment "disabled -- the two halves of the selectedness setting algorithm,")
-  (comment "asked separately because kin has no closure to carry both.")
+  (comment "asked separately because there is no product type here to carry")
+  (comment "both back, and a second pass over an optgroup is cheaper than an")
+  (comment "out parameter nobody would read twice.")
   (let [^:mut ^I32 g (first-child nodes group)
         ^:mut ^I32 found -1]
     (while (>= g 0)

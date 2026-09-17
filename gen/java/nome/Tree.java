@@ -4907,7 +4907,9 @@ public final class Tree {
         // One pass over an `optgroup`'s options. `want` 0 asks for the LAST
         // one carrying `selected`, and 1 for the FIRST that is not
         // disabled -- the two halves of the selectedness setting algorithm,
-        // asked separately because kin has no closure to carry both.
+        // asked separately because there is no product type here to carry
+        // both back, and a second pass over an optgroup is cheaper than an
+        // out parameter nobody would read twice.
         int g = Dom.firstChild(nodes, group);
         int found = -1;
         while (g >= 0) {
