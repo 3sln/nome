@@ -1933,8 +1933,43 @@ live with it.
     expander, token?)` — the host half, which is P2.23's host layer.
 
 ### Cascade and resolve
-- [ ] **P2.17 — Cascade**: origin, importance, specificity, order, inheritance,
-  computed values.
+- [~] **P2.17 — Cascade**: origin, importance, specificity, order, inheritance,
+  computed values. `kin/cascade.kin`, `bb cascade`, `test/cascade/` — 24 of 24.
+  - [x] **A candidate arena, and one forward pass rather than a sort.** Every
+    applying declaration is appended as a five-cell row
+    `(prop, sheet, decl, rank, spec)` and `cc-winner` walks it once. A sort
+    would need a comparator over rows kin cannot swap without a scratch cell
+    per row, and the winner is all anything wants — nothing in nome asks for
+    second place. See D192.
+  - [x] **The first four steps of §6.1 pack into one integer**, `cc-rank`:
+    origin-and-importance, then the encapsulation context, then the inline
+    `style` bit. Specificity stays a separate cell because it is 30 bits of
+    its own. **Importance reverses the origin order and the context order
+    both**, which is one flip written once. See D193.
+  - [x] **Specificity is the MATCHING selector list member's**, not the
+    rule's highest. See D194.
+  - [x] **Order of appearance is the row index**, which holds because the
+    caller adds sheets in the document's order and a sheet's declarations are
+    already in written order. A tie on everything else therefore goes to the
+    later row, and that is the only place the tie rule lives. See D196.
+  - [x] **An invalid declaration is not a candidate**, because validity is
+    decided by a pass over the parsed sheet before anything is cascaded
+    (D175). The harness prunes with `values/check-sheet` before collecting,
+    and the corpus has the case that says so. See D195.
+  - [ ] **`@layer`**, which is step 5 and sits between specificity and order.
+    Nothing parses `@layer` yet. The rank has no room reserved for it, so
+    this widens `cc-rank` rather than extending it — and the widening has to
+    keep importance reversing layer order the way it reverses origin order.
+  - [ ] **The inline `style` attribute as a candidate source.** `cc-rank`
+    carries the bit and `cc-collect` always passes 0, because nothing yet
+    parses a `style` attribute into declarations. Wants the declaration
+    parser pointed at an attribute value rather than a sheet.
+  - [ ] **Inheritance and the computed value**, which is the step after this
+    one: the cascade names a winning declaration and turning that into a
+    value is what P2.18's custom properties need underneath them. Includes
+    `inherit` / `initial` / `unset` / `revert`.
+  - [ ] **Transitions and animations as origins.** Named here so the rank's
+    origin field is known to be short, not because nome runs either.
 - [ ] **P2.18 — Custom properties** and substitution.
 - [ ] **P2.19 — `@media`, `@supports`, `@container`.**
 - [ ] **P2.20 — The resolve phase.** Every referenced URL fetched; every image's
@@ -2261,6 +2296,11 @@ would rather kin stayed still).
 | [ ] | D189 | `build` and `build-fragment` EMPTY their scratch arenas rather than requiring them to arrive empty | An entry point whose contract is "hand me something you have not used" is a trap, and it sprang the moment expansion parsed two fragments in a row with one set of scratch: the second parse began with the first one's stack of open elements still on it, and answered `<slot></slot>` with a whole `<head>` and `<body>` wrapped around it. `state-init` now empties `st` too, because a second init that only pushed a second header would leave `tms-count` measuring the first one. The arenas that OUTLIVE a parse — nodes, attrs, text — are deliberately not cleared, because a caller parsing a second fragment into the same tree means to keep the first |
 | [ ] | D190 | There is NO EXPANDER PORT: the host owns the expansion loop and kin owns the order, as a state machine the host steps | The call that would have needed a port goes the other way. An expander's answer is HTML, the parser reads a `Blob`, and `nome.lang` has no way to build one from an arena — so the host passes the three parts in to `xd-apply` rather than kin fetching them out. That also puts the stack where SPEC §2.0.3 wants it: a host that can block never sees a continuation because it holds the stack itself. What the host cannot be trusted with is the ORDER, since SPEC §7 depends on it and four loops would be four chances to get it wrong — so `xd-next` / `xd-force` / `xd-apply` is a state machine rather than a pair of helpers, and the host cannot expand out of turn, skip the cycle check or forget to count, because none of those is its to do |
 | [ ] | D191 | The set of expansions that may be prepared at once is named BY THE DRIVER, not chosen by the host: every element waiting that has no waiting ancestor | SPEC §2.0.3 promises that a slow data source is not serialised behind a slow file, and with one element at a time that promise is empty — a host that cannot block awaits once per element. So the driver hands out a set. The condition is what makes it safe: an element whose ancestor is waiting is excluded because the ancestor goes first, so no two members are related, and an expander can only replace its own children — expanding one member therefore cannot disconnect another. Letting the host pick the set would have made that property its problem, and it is exactly the property SPEC §7 rests on here |
+| [ ] | D192 | The cascade is a CANDIDATE ARENA and one forward pass, not a sort | Every declaration that applies to the element is appended as a five-cell row and `cc-winner` walks the rows once, keeping the best. A sort is what §6.1 describes and what a language with a comparator would write, but kin has no allocation and no swap: sorting rows in place needs a scratch row, and sorting indices needs a second arena the size of the first. The forward pass needs neither, and it answers the only question anything asks — nothing in nome wants second place, and a declaration that lost is a declaration that does not exist. The cost is that the arena holds every candidate rather than one per property, which is bounded by the sheets and so is already bounded by SPEC §5.5 |
+| [ ] | D193 | The first four steps of §6.1 pack into ONE INTEGER, and importance reverses both the origins and the contexts | `cc-rank` is `(precedence * 2048) + (context term * 2) + style bit`, with specificity kept as its own cell because it is 30 bits wide. Packing is what makes the forward pass a pair of integer comparisons instead of a four-way cascade of branches, and four-way branches are where an ordering gets lost. The flip is the part worth naming: §6.1 orders the origins UA → user → author for normal declarations and author → user → UA for important ones, and it orders encapsulation contexts outer-first normally and inner-first for important. Those are the same rule said twice, so `cc-precedence` and `if-flip` each write it once and no comparison anywhere else has to know about importance |
+| [ ] | D194 | Specificity is the MATCHING selector list member's, not the rule's highest | A rule is a list of selectors and §6.1 is about the selector that matched, so `#other, p { color: red }` applies to a `<p>` with the specificity of `p`. `best-spec` therefore walks the rule's list, runs the matcher on each member, and takes the highest specificity among those that MATCH — not the highest in the list. The corpus asks it from both sides, because an implementation that takes the whole rule's highest and one that takes the first member's each get exactly one of those two rows wrong |
+| [ ] | D195 | An invalid declaration is not a candidate at all, rather than a candidate that loses | D175 settled that validity is a pass over the parsed sheet; this is what that buys. The cascade never asks whether a declaration is valid, because by the time it sees the sheet the invalid rows are gone — which matters because an invalid declaration is often the LATER one, and a cascade that had to reject it would be re-deciding validity at every candidate. The corpus's `an invalid declaration never applies` case is the one that fails if the pruning is skipped, so the harness pruning before collecting is part of the test rather than a convenience |
+| [ ] | D196 | Order of appearance is the ROW INDEX, and the tie goes to the later row | §6.1 step 6 needs a document order over declarations, and the arena already has one: the caller adds sheets in the document's order, a sheet's declarations are in written order, so a candidate's index IS its order of appearance. Nothing has to be recorded for it. The consequence is that the tie rule lives in exactly one place — `cc-beats` answering yes when rank and specificity are equal — and mutation testing confirmed it: the forward walk only ever asks with the later candidate on the left, so a comparison that answered no on a tie is the single change that turns `the last of two identical wins` red and nothing else |
 | [ ] | D126 | The flattened tree answers a node's CHILDREN, not its successor | A flattened `next sibling` would have to know how the node was reached -- as a slot's assignment or as a plain child -- and there is nowhere to keep that. Children at a time needs no memory of the walk, and it is the shape layout wants: a box tree is built from a node's children |
 | [ ] | D125 | A slot's assignment is stored ONE WAY and derived the other | `slotof[n]` is the slot a node went to; a slot's list is the host's children whose `slotof` is that slot, in tree order. Storing the list as well would be storing the same fact twice, and two copies of a fact are a chance for them to disagree -- which is the bug an arena is supposed to make impossible |
 | [ ] | D124 | A pipeline's exit status is the gate, and reading its tail is not | The identity gate had been failing on the Rust arm for a commit, because `check … \| tail -3` shows three of four targets and the pipeline's status is `tail`'s. The rule is to read what the gate RETURNS; a gate whose output is skimmed is a gate that has been turned off |
@@ -2397,6 +2437,13 @@ issues if nome ever needs them.
   `error CS0542` while Rust, Go and Java accept it. kin knows both the
   definition's spelling and the unit's name at generate time, so this is a
   named refusal waiting to be written. Found nome P1.5.
+* **A kin parameter name can collide with an imported package name in Go**,
+  and the failure is a type error somewhere else in the function. A parameter
+  called `sheet` in `nome.cascade` emits `func CcCollect(sheet *port.Cells, …)`
+  in a file that also imports `nome/sheet`, so every `sheet.DeclAt` inside
+  becomes a field access on a `*port.Cells`. kin knows the unit's requires and
+  every parameter it emits, so this is checkable by name. Worked around by
+  spelling the parameter `which`. Found nome P2.17.
 * **`defstruct` has no constructor form**, so a struct can be declared but not
   built by `kin.lang` alone.
 * **`:default-tag nil` emits an untyped local, and it bit nome immediately.**

@@ -29,6 +29,8 @@
            :task (shell "kin/scripts/shaping")}
   bench {:doc "Does going through kin cost anything? SPEC 10's third rule."
          :task (shell "kin/scripts/bench")}
+  cascade {:doc "Does nome cascade the way CSS Cascading 4 sorts?"
+           :task (apply shell "kin/scripts/cascade" (concat *command-line-args* ["" ""]))}
   annot {:doc "Does nome write and read the expansion annotations?"
          :task (apply shell "kin/scripts/annot" (concat *command-line-args* ["" ""]))}
   treeconf {:doc "How much of the WPT tree-construction corpus builds?"

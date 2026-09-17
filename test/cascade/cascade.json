@@ -1,0 +1,386 @@
+{
+ "note": "nome's own corpus. See README.md.",
+ "cases": [
+  {
+   "name": "one rule",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\" style=\"color: teal\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { color: red }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "color": "red"
+   }
+  },
+  {
+   "name": "nothing matches",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\" style=\"color: teal\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "span { color: red }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "color": ""
+   }
+  },
+  {
+   "name": "specificity beats order",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\" style=\"color: teal\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { color: red } .a { color: blue }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "color": "blue"
+   }
+  },
+  {
+   "name": "specificity beats order the other way round",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\" style=\"color: teal\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": ".a { color: blue } p { color: red }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "color": "blue"
+   }
+  },
+  {
+   "name": "order breaks a specificity tie",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\" style=\"color: teal\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": ".a { color: red } .b { color: blue }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "color": "blue"
+   }
+  },
+  {
+   "name": "the last of two identical wins",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\" style=\"color: teal\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { color: red } p { color: blue }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "color": "blue"
+   }
+  },
+  {
+   "name": "later in the same block wins",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\" style=\"color: teal\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { color: red; color: blue }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "color": "blue"
+   }
+  },
+  {
+   "name": "important beats specificity",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\" style=\"color: teal\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "#p { color: red } p { color: blue !important }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "color": "blue"
+   }
+  },
+  {
+   "name": "author beats user",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\" style=\"color: teal\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { color: red }",
+     "origin": "user",
+     "ctx": 0
+    },
+    {
+     "css": "p { color: blue }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "color": "blue"
+   }
+  },
+  {
+   "name": "author beats user whatever the order",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\" style=\"color: teal\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { color: blue }",
+     "origin": "author",
+     "ctx": 0
+    },
+    {
+     "css": "p { color: red }",
+     "origin": "user",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "color": "blue"
+   }
+  },
+  {
+   "name": "important user beats important author",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\" style=\"color: teal\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { color: blue !important }",
+     "origin": "user",
+     "ctx": 0
+    },
+    {
+     "css": "p { color: red !important }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "color": "blue"
+   }
+  },
+  {
+   "name": "important ua beats important author",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\" style=\"color: teal\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { color: blue !important }",
+     "origin": "ua",
+     "ctx": 0
+    },
+    {
+     "css": "p { color: red !important }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "color": "blue"
+   }
+  },
+  {
+   "name": "normal author beats normal ua",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\" style=\"color: teal\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { color: red }",
+     "origin": "ua",
+     "ctx": 0
+    },
+    {
+     "css": "p { color: blue }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "color": "blue"
+   }
+  },
+  {
+   "name": "important author beats normal author however specific",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\" style=\"color: teal\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "#p { color: red } p { color: blue !important }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "color": "blue"
+   }
+  },
+  {
+   "name": "a normal outer context wins",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\" style=\"color: teal\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { color: red }",
+     "origin": "author",
+     "ctx": 1
+    },
+    {
+     "css": "p { color: blue }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "color": "blue"
+   }
+  },
+  {
+   "name": "an important inner context wins",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\" style=\"color: teal\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { color: blue !important }",
+     "origin": "author",
+     "ctx": 1
+    },
+    {
+     "css": "p { color: red !important }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "color": "blue"
+   }
+  },
+  {
+   "name": "a selector list takes the matching member's specificity",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\" style=\"color: teal\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "span, #p { color: blue } .a { color: red }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "color": "blue"
+   }
+  },
+  {
+   "name": "and not the other member's",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\" style=\"color: teal\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "#nope, p { color: red } .a { color: blue }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "color": "blue"
+   }
+  },
+  {
+   "name": "two properties at once",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\" style=\"color: teal\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { color: red } .a { margin-top: 1px } p { margin-top: 2px }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "color": "red",
+    "margin-top": "1px"
+   }
+  },
+  {
+   "name": "an invalid declaration never applies",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\" style=\"color: teal\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { color: red } p { color: not-a-colour }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "color": "red"
+   }
+  },
+  {
+   "name": "a declaration for an unknown property never applies",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\" style=\"color: teal\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { color: red } p { colour: blue }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "color": "red"
+   }
+  },
+  {
+   "name": "a descendant selector reaches it",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\" style=\"color: teal\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "#outer p { color: blue } p { color: red }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "color": "blue"
+   }
+  },
+  {
+   "name": "a selector for the wrong element does not",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\" style=\"color: teal\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "#p { color: blue }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "outer",
+   "want": {
+    "color": ""
+   }
+  }
+ ]
+}

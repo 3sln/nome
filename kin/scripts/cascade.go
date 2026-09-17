@@ -1,0 +1,225 @@
+package main
+
+// Does nome cascade the way CSS Cascading 4 §6.1 sorts?
+//
+// A case is a document, a list of stylesheets each with an ORIGIN and an
+// encapsulation CONTEXT, one element, and what each named property should end
+// up as. The harness collects the candidates sheet by sheet -- in the order
+// the case lists them, because that is what makes the row index the order of
+// appearance -- and then asks for the winner.
+//
+// WHAT IT PRINTS IS THE WINNING DECLARATION'S VALUE, read back out of the
+// sheet it came from. A winner reported as a row index would be a test of
+// this harness's bookkeeping; a value is a test of the cascade.
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+
+	"nome/cascade"
+	"nome/csstokens"
+	"nome/dom"
+	"nome/port"
+	"nome/propname"
+	"nome/sheet"
+	"nome/slots"
+	"nome/tree"
+	"nome/values"
+)
+
+type corpus struct {
+	Cases []struct {
+		Name   string `json:"name"`
+		HTML   string `json:"html"`
+		Sheets []struct {
+			CSS    string `json:"css"`
+			Origin string `json:"origin"`
+			Ctx    int32  `json:"ctx"`
+		} `json:"sheets"`
+		On   string            `json:"on"`
+		Want map[string]string `json:"want"`
+	} `json:"cases"`
+}
+
+// built is one stylesheet, kept because a winner names the sheet it came from
+// and the harness has to be able to look there.
+type built struct {
+	src   []byte
+	rules *port.Cells
+	decls *port.Cells
+	sels  *port.Cells
+	toks  *port.Cells
+}
+
+func originOf(name string) int32 {
+	switch name {
+	case "ua":
+		return cascade.OrUa()
+	case "user":
+		return cascade.OrUser()
+	}
+	return cascade.OrAuthor()
+}
+
+// value is the declaration's value, as it was written: from the first token of
+// the range to the end of the last, trimmed.
+func (b built) value(d int32) string {
+	from := sheet.DeclAt(b.decls, d, sheet.DfValue())
+	to := sheet.DeclAt(b.decls, d, sheet.DfValueEnd())
+	if from >= to {
+		return ""
+	}
+	start := port.CellsAt(b.toks, from+1)
+	var end int32 = start
+	for i := from; i < to; i += 3 {
+		if port.CellsAt(b.toks, i) >= 25 {
+			continue
+		}
+		e := port.CellsAt(b.toks, i+1) + port.CellsAt(b.toks, i+2)
+		if e > end {
+			end = e
+		}
+	}
+	return strings.TrimSpace(string(b.src[start:end]))
+}
+
+func main() {
+	dir, filter, verbose := os.Args[1], os.Args[2], os.Args[3]
+	raw, err := os.ReadFile(filepath.Join(dir, "cascade.json"))
+	if err != nil {
+		fmt.Println("  SKIP cascade.json missing")
+		return
+	}
+	var c corpus
+	if json.Unmarshal(raw, &c) != nil {
+		fmt.Println("  SKIP cascade.json unreadable")
+		return
+	}
+	pass, fail := 0, 0
+	for _, cs := range c.Cases {
+		if filter != "" && !strings.Contains(cs.Name, filter) {
+			continue
+		}
+		hb := []byte(cs.HTML)
+		nodes, attrs, text := port.NewCells(), port.NewCells(), port.NewCells()
+		slotof := port.NewCells()
+		root := tree.Build(hb, nodes, attrs, text, port.NewCells(),
+			port.NewCells(), port.NewCells(), port.NewCells())
+		slots.Assign(slotof, nodes, attrs, text)
+		el := byId(nodes, attrs, text, root, cs.On)
+		if el < 0 {
+			fail++
+			fmt.Printf("    %s: no #%s\n", cs.Name, cs.On)
+			continue
+		}
+		docEl := docElement(nodes, root)
+
+		var sheets []built
+		cand := port.NewCells()
+		reg := port.NewCells()
+		for i, s := range cs.Sheets {
+			sb := []byte(s.CSS)
+			b := built{sb, port.NewCells(), port.NewCells(), port.NewCells(),
+				port.NewCells()}
+			csstokens.CssTokenize(b.toks, sb)
+			sheet.Build(b.rules, b.decls, b.sels, port.NewCells(),
+				port.NewCells(), port.NewCells(), sb, b.toks)
+			// PRUNED BEFORE IT IS CASCADED. A declaration whose value its
+			// property cannot take was dropped at parse time (D175), and a
+			// cascade that saw one would let it win -- which is what the
+			// `an invalid declaration never applies` case is for.
+			values.CheckSheet(port.NewCells(), port.NewCells(), port.NewCells(),
+				port.NewCells(), port.NewCells(), port.NewCells(),
+				port.NewCells(), port.NewCells(), port.NewCells(),
+				b.rules, b.decls, sb, b.toks)
+			sheets = append(sheets, b)
+			cascade.CcCollect(cand, b.rules, b.decls, b.sels, nodes, attrs,
+				text, sb, b.toks, port.NewCells(), el, docEl, slotof, reg, -1,
+				int32(i), originOf(s.Origin), s.Ctx)
+		}
+
+		var names []string
+		for k := range cs.Want {
+			names = append(names, k)
+		}
+		sort.Strings(names)
+		for _, name := range names {
+			nb := []byte(name)
+			row := propname.PropertyRow(nb, 0, int32(len(nb)))
+			got := ""
+			if w := cascade.CcWinner(cand, row); w >= 0 {
+				which := cascade.CandAt(cand, w, cascade.CfSheet())
+				got = sheets[which].value(cascade.CandAt(cand, w, cascade.CfDecl()))
+			}
+			if got == cs.Want[name] {
+				pass++
+				continue
+			}
+			fail++
+			if verbose == "-v" {
+				fmt.Printf("    %s: %s\n      want %q\n      got  %q\n",
+					cs.Name, name, cs.Want[name], got)
+			}
+		}
+	}
+	total := pass + fail
+	fmt.Printf("  cascade: %d of %d (%.1f%%)\n", pass, total,
+		100*float64(pass)/float64(total))
+	if fail > 0 {
+		os.Exit(1)
+	}
+}
+
+func docElement(nodes *port.Cells, root int32) int32 {
+	for c := dom.FirstChild(nodes, root); c >= 0; c = dom.NodeAt(nodes, c, dom.NfNext()) {
+		if dom.NodeAt(nodes, c, dom.NfKind()) == dom.NkElement() {
+			return c
+		}
+	}
+	return root
+}
+
+func str(c *port.Cells, at, span int32) string {
+	var sb strings.Builder
+	for i := at; i < at+span; i++ {
+		sb.WriteRune(rune(port.CellsAt(c, i)))
+	}
+	return sb.String()
+}
+
+func byId(nodes, attrs, text *port.Cells, root int32, want string) int32 {
+	found := int32(-1)
+	var walk func(int32)
+	walk = func(n int32) {
+		if found >= 0 {
+			return
+		}
+		if dom.NodeAt(nodes, n, dom.NfKind()) == dom.NkElement() {
+			for a := dom.NodeAt(nodes, n, dom.NfAttrs()); a >= 0; a = dom.AttrAt(attrs, a, dom.AfNext()) {
+				if str(text, dom.AttrAt(attrs, a, dom.AfName()),
+					dom.AttrAt(attrs, a, dom.AfNameSpan())) != "id" {
+					continue
+				}
+				if str(text, dom.AttrAt(attrs, a, dom.AfValue()),
+					dom.AttrAt(attrs, a, dom.AfValueSpan())) == want {
+					found = n
+					return
+				}
+			}
+		}
+		if sh := dom.NodeAt(nodes, n, dom.NfShadow()); sh >= 0 {
+			for c := dom.FirstChild(nodes, sh); c >= 0; c = dom.NodeAt(nodes, c, dom.NfNext()) {
+				walk(c)
+			}
+		}
+		for c := dom.FirstChild(nodes, n); c >= 0; c = dom.NodeAt(nodes, c, dom.NfNext()) {
+			walk(c)
+		}
+	}
+	walk(root)
+	return found
+}
