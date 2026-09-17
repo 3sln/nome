@@ -1,0 +1,168 @@
+package main
+
+// How much of css-parsing-tests' colour corpus does nome answer?
+//
+// The corpus is a flat array of input/expected pairs. `expected` is null for
+// "not a colour" and otherwise a CSS serialisation -- `rgb(r, g, b)` when the
+// colour is opaque and `rgba(r, g, b, a)` when it is not. nome answers a kind
+// and four integers, so the harness serialises them and compares strings,
+// which is the only normalisation here and is stated rather than assumed.
+
+import (
+	"encoding/json"
+	"fmt"
+	"nome/cssvalues"
+	"nome/csstokens"
+	"nome/port"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+)
+
+// answer runs one input through the tokenizer and the value layer.
+func answer(src string) string {
+	b := []byte(src)
+	toks := port.NewCells()
+	csstokens.CssTokenize(toks, b)
+	out := port.NewCells()
+	switch cssvalues.ParseColor(out, b, toks) {
+	case cssvalues.CkCurrent():
+		return "currentcolor"
+	case cssvalues.CkRgba():
+		r := port.CellsAt(out, 0)
+		g := port.CellsAt(out, 1)
+		bl := port.CellsAt(out, 2)
+		a := port.CellsAt(out, 3)
+		if a == cssvalues.AlphaOne() {
+			return fmt.Sprintf("rgb(%d, %d, %d)", r, g, bl)
+		}
+		return fmt.Sprintf("rgba(%d, %d, %d, %s)", r, g, bl, alpha(a))
+	}
+	return ""
+}
+
+// alpha spells a fixed-point alpha the way the corpus spells it: shortest
+// decimal, no trailing zeros, `0` rather than `0.00000`.
+func alpha(a int32) string {
+	s := fmt.Sprintf("%d.%05d", a/cssvalues.AlphaOne(), a%cssvalues.AlphaOne())
+	s = strings.TrimRight(s, "0")
+	return strings.TrimSuffix(s, ".")
+}
+
+// exclusions reads the inputs this harness does not score, with a reason.
+func exclusions(path string) map[string]bool {
+	out := map[string]bool{}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return out
+	}
+	for _, line := range strings.Split(string(raw), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		var in string
+		if json.Unmarshal([]byte(line), &in) == nil {
+			out[in] = true
+		}
+	}
+	return out
+}
+
+func main() {
+	dir, filter, verbose := os.Args[1], os.Args[2], os.Args[3]
+	if strings.HasPrefix(filter, "=") {
+		in := filter[1:]
+		fmt.Printf("  %q -> %q\n", in, answer(in))
+		return
+	}
+	skip := exclusions(filepath.Join(dir, "exclusions.txt"))
+	pass, fail, excluded := 0, 0, 0
+	buckets := map[string]int{}
+	shown := 0
+	for _, name := range []string{"color3.json", "color3_keywords.json"} {
+		raw, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			fmt.Printf("  SKIP %s missing\n", name)
+			continue
+		}
+		var rows []interface{}
+		if json.Unmarshal(raw, &rows) != nil {
+			fmt.Printf("  SKIP %s unreadable\n", name)
+			continue
+		}
+		for i := 0; i+1 < len(rows); i += 2 {
+			in, _ := rows[i].(string)
+			if filter != "" && !strings.Contains(in, filter) {
+				continue
+			}
+			if skip[in] {
+				excluded++
+				continue
+			}
+			want := ""
+			if s, ok := rows[i+1].(string); ok {
+				want = s
+			}
+			got := answer(in)
+			if got == want {
+				pass++
+				continue
+			}
+			fail++
+			buckets[bucket(want, got)]++
+			if verbose == "-v" && shown < 12 {
+				shown++
+				fmt.Printf("    %-32q want %-24q got %q\n", in, want, got)
+			}
+		}
+	}
+	total := pass + fail
+	fmt.Printf("  colour: %d of %d (%.1f%%)\n", pass, total,
+		100*float64(pass)/float64(total))
+	if excluded > 0 {
+		fmt.Printf("    %d excluded, see exclusions.txt -- each names a reason\n",
+			excluded)
+	}
+	type kv struct {
+		k string
+		v int
+	}
+	var rs []kv
+	for k, v := range buckets {
+		rs = append(rs, kv{k, v})
+	}
+	sort.Slice(rs, func(i, j int) bool { return rs[i].v > rs[j].v })
+	for _, r := range rs {
+		fmt.Printf("    %-26s %d\n", r.k, r.v)
+	}
+	if fail > 0 {
+		os.Exit(1)
+	}
+}
+
+// bucket names the SHAPE of a failure, so that a hundred of them read as
+// three problems rather than a hundred.
+func bucket(want, got string) string {
+	switch {
+	case want == "" && got != "":
+		return "accepted-a-non-colour"
+	case want != "" && got == "":
+		return "refused-a-colour"
+	case head(want) != head(got):
+		return "wrong-kind"
+	}
+	if !strconv.CanBackquote(want) {
+		return "wrong-value"
+	}
+	return "wrong-value"
+}
+
+func head(s string) string {
+	if i := strings.IndexByte(s, '('); i >= 0 {
+		return s[:i]
+	}
+	return s
+}

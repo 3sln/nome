@@ -1,0 +1,791 @@
+;; P2.11: CSS values -- numbers first, then colour.
+;;
+;; EVERY NUMBER IS FIXED POINT, and SPEC 7 is the reason: four languages do not
+;; agree on floats, because libm differs, FMA contraction differs, and the
+;; rounding of transcendentals is specified nowhere the four agree. They agree
+;; exactly on integer arithmetic, and the cross-target identity gate measures
+;; that agreement.
+;;
+;; So `0.25` is read as 250000 at a scale of a million, and an alpha of a
+;; quarter is 25000 at a scale of a hundred thousand. Nothing here ever holds
+;; a float, which is why `12.5%` of 255 comes out 32 in all four.
+(ns nome.cssvalues
+  (:require [nome.lang :refer [I32 Blob Cells]]
+            [nome.port :refer [blob-u8 cells-len cells-at cells-push]]
+            [nome.colornames :refer [color-byte color-at color-count]]
+            [nome.csstokens :refer [name-cp name-next
+                                    ct-ident ct-function ct-hash ct-number
+                                    ct-percentage ct-delim ct-whitespace
+                                    ct-comma ct-rparen ct-comment
+                                    ct-dimension ct-unit ct-lparen]]
+            [kin.lang :refer [defn declarefn return let set while if comment
+                              do + - * < > <= >= == != quot rem]]))
+
+(declarefn skip-to-dot)
+(declarefn exponent-of)
+(declarefn read-exponent)
+(declarefn lower-e)
+(declarefn scale-by)
+(declarefn fold)
+(declarefn push-rgba)
+(declarefn clamp255)
+(declarefn round-div)
+(declarefn hexval)
+(declarefn hex1)
+(declarefn hex2)
+(declarefn hex-ok)
+(declarefn usable-at)
+(declarefn no-space)
+(declarefn comma-at)
+(declarefn chan-kind)
+(declarefn chan-value)
+(declarefn to-chan)
+(declarefn both-or-neither)
+(declarefn next-channel)
+(declarefn tail-alpha)
+(declarefn alpha-at)
+(declarefn fn-name-is)
+(declarefn fn-name-is-ident)
+(declarefn current-byte)
+(declarefn matching-paren)
+(declarefn hsl-function)
+(declarefn mul-one)
+(declarefn hue-channel)
+(declarefn angle-degrees)
+(declarefn wrap-to)
+(declarefn unit-is)
+(declarefn clamp-one)
+(declarefn hsl-m2)
+(declarefn hsl-chan)
+(declarefn name-eq4)
+(declarefn scaled-quot)
+
+;; -------------------------------------------------------------- the scale
+(defn ^:pub ^I32 one [] (return 1000000))
+(defn ^:pub ^I32 alpha-one [] (return 100000))
+
+(defn ^I32 digit-of [^I32 c]
+  (if (>= c 48) (if (<= c 57) (return (- c 48))))
+  (return -1))
+
+(defn ^:pub ^I32 number-value [^Blob b ^I32 at ^I32 span]
+  (comment "A CSS number as a fixed-point value at `one`, rounded half away")
+  (comment "from zero. Integer arithmetic throughout.")
+  (comment "")
+  (comment "THE FRACTION IS ACCUMULATED AT SCALE, not divided afterwards: a")
+  (comment "digit at place `p` adds `d * one / 10^p`, so `0.1` is exactly")
+  (comment "100000 rather than whatever a division would leave. There is no")
+  (comment "float anywhere in the path from source text to value.")
+  (let [^I32 end (+ at span)
+        ^:mut ^I32 i at
+        ^:mut ^I32 sign 1
+        ^:mut ^I32 whole 0
+        ^:mut ^I32 frac 0
+        ^:mut ^I32 place (quot (one) 10)
+        ^:mut ^I32 expo 0]
+    (if (< i end)
+      (do (if (== (blob-u8 b i) 43)
+            (set i (+ i 1)))
+          (if (< i end)
+            (if (== (blob-u8 b i) 45)
+              (do (set sign -1)
+                  (set i (+ i 1)))))))
+    (while (< i end)
+      (let [^I32 d (digit-of (blob-u8 b i))]
+        (if (< d 0)
+          (set i end)
+          (do ;; CLAMPED, because a number wider than an i32 is not a colour
+              ;; channel or a length -- it is a document trying to overflow
+              ;; one, and the spec's own limit is "the implementation's".
+              (if (< whole 2000)
+                (set whole (+ (* whole 10) d)))
+              (set i (+ i 1))))))
+    ;; The fraction.
+    (set i (skip-to-dot b at end))
+    (if (< i end)
+      (do (set i (+ i 1))
+          (while (< i end)
+            (let [^I32 d (digit-of (blob-u8 b i))]
+              (if (< d 0)
+                (set i end)
+                (do (set frac (+ frac (* d place)))
+                    (set place (quot place 10))
+                    (set i (+ i 1))))))))
+    ;; AND CLAMPED AGAIN AFTER, because the guard above only stops the
+    ;; accumulation once it is already past 2000 -- `19999` gets through it,
+    ;; and `19999 * one` is not an i32.
+    (if (> whole 2000)
+      (set whole 2000))
+    (set expo (exponent-of b at end))
+    (return (* sign (scale-by (+ (* whole (one)) frac) expo)))))
+
+(defn ^I32 skip-to-dot [^Blob b ^I32 at ^I32 end]
+  (let [^:mut ^I32 i at]
+    (while (< i end)
+      (do (if (== (blob-u8 b i) 46)
+            (return i))
+          (set i (+ i 1))))
+    (return end)))
+
+(defn ^I32 exponent-of [^Blob b ^I32 at ^I32 end]
+  (comment "The `e` exponent, or zero. Clamped hard: `1e30` is not a value a")
+  (comment "stylesheet means, and a shift past the scale is a saturation")
+  (comment "rather than a wrap.")
+  (let [^:mut ^I32 i at]
+    (while (< i end)
+      (do (let [^I32 c (blob-u8 b i)]
+            (if (== (lower-e c) 1)
+              (return (read-exponent b (+ i 1) end))))
+          (set i (+ i 1))))
+    (return 0)))
+
+(defn ^I32 lower-e [^I32 c]
+  (if (== c 101) (return 1))
+  (if (== c 69) (return 1))
+  (return 0))
+
+(defn ^I32 read-exponent [^Blob b ^I32 i ^I32 end]
+  (let [^:mut ^I32 j i
+        ^:mut ^I32 sign 1
+        ^:mut ^I32 v 0]
+    (if (< j end)
+      (do (if (== (blob-u8 b j) 43)
+            (set j (+ j 1)))
+          (if (< j end)
+            (if (== (blob-u8 b j) 45)
+              (do (set sign -1)
+                  (set j (+ j 1)))))))
+    (while (< j end)
+      (let [^I32 d (digit-of (blob-u8 b j))]
+        (if (< d 0)
+          (set j end)
+          (do (if (< v 100)
+                (set v (+ (* v 10) d)))
+              (set j (+ j 1))))))
+    (return (* sign v))))
+
+(defn ^I32 scale-by [^I32 v ^I32 expo]
+  (comment "Ten to the `expo`, applied to a fixed-point value and saturating")
+  (comment "rather than wrapping.")
+  (let [^:mut ^I32 x v
+        ^:mut ^I32 e expo]
+    (while (> e 0)
+      (do (if (> x 200000000)
+            (set x 200000000)
+            (set x (* x 10)))
+          (set e (- e 1))))
+    (while (< e 0)
+      (do (set x (quot x 10))
+          (set e (+ e 1))))
+    (return x)))
+
+;; ================================================================ colour
+;;
+;; A colour is four integers: r, g, b in 0..255 and alpha at `alpha-one`.
+;; `currentcolor` is not one of those -- it is a reference to the inherited
+;; value -- so it gets a kind of its own rather than a sentinel triple.
+
+(defn ^:pub ^I32 ck-none [] (return 0))
+(defn ^:pub ^I32 ck-rgba [] (return 1))
+(defn ^:pub ^I32 ck-current [] (return 2))
+
+(defn ^I32 clamp255 [^I32 v]
+  (if (< v 0) (return 0))
+  (if (> v 255) (return 255))
+  (return v))
+
+(defn ^I32 round-div [^I32 v ^I32 d]
+  (comment "`v / d`, rounded half away from zero, in integers. `12.5%` of 255")
+  (comment "is 31.875 and must come out 32 in every language.")
+  (if (< v 0)
+    (return (- 0 (quot (+ (- 0 v) (quot d 2)) d))))
+  (return (quot (+ v (quot d 2)) d)))
+
+(defn ^:pub ^I32 channel-from-number [^I32 v]
+  (comment "An rgb() channel written as a number: already 0..255, rounded.")
+  (return (clamp255 (round-div v (one)))))
+
+(defn ^:pub ^I32 channel-from-percent [^I32 v]
+  (comment "And as a percentage: `100%` is 255, and the rounding is the same")
+  (comment "half-away-from-zero everywhere.")
+  (comment "")
+  (comment "THE DIVISION IS IN TWO STEPS TO STAY INSIDE AN I32: `100%` is")
+  (comment "`100 * one`, and multiplying that by 255 before dividing would")
+  (comment "not fit. Dividing by 100 first leaves a percentage as a plain")
+  (comment "fraction at `one`, and the rest is the number path.")
+  (comment "")
+  (comment "AND CLAMPED BEFORE THE MULTIPLY, not after: `1400%` is a legal")
+  (comment "thing to write and `14 * one * 255` is not an i32. Clamping the")
+  (comment "fraction first makes the overflow unreachable rather than")
+  (comment "unlikely.")
+  (return (clamp255 (round-div (* (clamp-one (round-div v 100)) 255) (one)))))
+
+(defn ^:pub ^I32 alpha-from-number [^I32 v]
+  (comment "`one` over `alpha-one` is ten, and dividing by it directly is")
+  (comment "what fits: `v * alpha-one` overflows an i32 above 0.02.")
+  (let [^I32 a (round-div v (quot (one) (alpha-one)))]
+    (if (< a 0) (return 0))
+    (if (> a (alpha-one)) (return (alpha-one)))
+    (return a)))
+
+(defn ^:pub ^I32 alpha-from-percent [^I32 v]
+  (comment "Likewise: a percentage at `one` is a thousand times an alpha.")
+  (let [^I32 a (round-div v (* 100 (quot (one) (alpha-one))))]
+    (if (< a 0) (return 0))
+    (if (> a (alpha-one)) (return (alpha-one)))
+    (return a)))
+
+;; ---------------------------------------------------------- the keywords
+
+(defn ^I32 name-cmp [^Blob b ^I32 at ^I32 end ^I32 row]
+  (comment "The lowercased name at `at` against colour row `row`.")
+  (comment "")
+  (comment "DECODED AS IT GOES, never materialised: `b\\6C ack` is `black`")
+  (comment "and a raw byte comparison would say it is not. This is the same")
+  (comment "decision the selector matcher made for the same reason, and it")
+  (comment "uses the tokenizer's own `name-cp`/`name-next` so that what")
+  (comment "counts as an escape is decided in exactly one place.")
+  (comment "")
+  (comment "A non-ASCII code point compares above every byte in the table,")
+  (comment "which keeps the ordering total and so keeps the binary search")
+  (comment "honest.")
+  (let [^I32 off (color-at 0 row 0)
+        ^I32 want (color-at 0 row 1)
+        ^:mut ^I32 j at
+        ^:mut ^I32 k 0]
+    (while (< j end)
+      (do (if (>= k want)
+            (return 1))
+          (let [^I32 a (fold (name-cp b j end))
+                ^I32 c (color-byte 0 (+ off k))]
+            (if (< a c) (return -1))
+            (if (> a c) (return 1)))
+          (set j (name-next b j end))
+          (set k (+ k 1))))
+    (if (< k want)
+      (return -1))
+    (return 0)))
+
+(defn ^I32 fold [^I32 c]
+  (if (>= c 65)
+    (if (<= c 90)
+      (return (+ c 32))))
+  (return c))
+
+(defn ^:pub ^I32 color-keyword [^Blob b ^I32 at ^I32 end]
+  (comment "The row for a named colour, or -1. A binary search, because the")
+  (comment "table is generated sorted and there are four hundred of them.")
+  (let [^:mut ^I32 lo 0
+        ^:mut ^I32 hi (color-count 0)]
+    (while (< lo hi)
+      (let [^I32 mid (+ lo (quot (- hi lo) 2))
+            ^I32 c (name-cmp b at end mid)]
+        (if (== c 0)
+          (return mid))
+        (if (< c 0)
+          (set hi mid)
+          (set lo (+ mid 1)))))
+    (return -1)))
+
+;; --------------------------------------------------------------- the hex
+
+(defn ^I32 hexval [^I32 c]
+  (if (>= c 48) (if (<= c 57) (return (- c 48))))
+  (if (>= c 97) (if (<= c 102) (return (+ (- c 97) 10))))
+  (if (>= c 65) (if (<= c 70) (return (+ (- c 65) 10))))
+  (return -1))
+
+(defn ^I32 hex-ok [^Blob b ^I32 at ^I32 span]
+  (let [^:mut ^I32 k 0]
+    (while (< k span)
+      (do (if (< (hexval (blob-u8 b (+ at k))) 0)
+            (return 0))
+          (set k (+ k 1))))
+    (return 1)))
+
+(defn ^I32 hex2 [^Blob b ^I32 at ^I32 k]
+  (return (+ (* (hexval (blob-u8 b (+ at (* k 2)))) 16)
+             (hexval (blob-u8 b (+ at (+ (* k 2) 1)))))))
+
+(defn ^I32 hex1 [^Blob b ^I32 at ^I32 k]
+  (comment "A short hex digit is DOUBLED, not shifted: `#abc` is `#aabbcc`,")
+  (comment "so `a` is 0xaa and not 0xa0.")
+  (let [^I32 v (hexval (blob-u8 b (+ at k)))]
+    (return (+ (* v 16) v))))
+
+(defn ^:pub ^I32 hex-color [^:mut ^Cells out ^Blob b ^I32 at ^I32 span]
+  (comment "`#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`. Any other length is not")
+  (comment "a colour, which is why `#0000ff0` is nothing rather than a")
+  (comment "truncation.")
+  (if (== (hex-ok b at span) 0)
+    (return (ck-none)))
+  (if (== span 3)
+    (return (push-rgba out (hex1 b at 0) (hex1 b at 1) (hex1 b at 2)
+                       (alpha-one))))
+  (if (== span 4)
+    (return (push-rgba out (hex1 b at 0) (hex1 b at 1) (hex1 b at 2)
+                       (round-div (* (hex1 b at 3) (alpha-one)) 255))))
+  (if (== span 6)
+    (return (push-rgba out (hex2 b at 0) (hex2 b at 1) (hex2 b at 2)
+                       (alpha-one))))
+  (if (== span 8)
+    (return (push-rgba out (hex2 b at 0) (hex2 b at 1) (hex2 b at 2)
+                       (round-div (* (hex2 b at 3) (alpha-one)) 255))))
+  (return (ck-none)))
+
+(defn ^I32 push-rgba [^:mut ^Cells out ^I32 r ^I32 g ^I32 bl ^I32 a]
+  (cells-push out r)
+  (cells-push out g)
+  (cells-push out bl)
+  (cells-push out a)
+  (return (ck-rgba)))
+
+;; ------------------------------------------------------- rgb() and hsl()
+
+(defn ^I32 usable-at [^Cells toks ^I32 i ^I32 n]
+  (let [^:mut ^I32 j i]
+    (while (< j n)
+      (do (let [^I32 k (cells-at toks j)]
+            (if (!= k (ct-comment))
+              (if (< k 25)
+                (return j))))
+          (set j (+ j 3))))
+    (return n)))
+
+(defn ^I32 no-space [^Cells toks ^I32 i ^I32 n]
+  (let [^:mut ^I32 j (usable-at toks i n)]
+    (while (< j n)
+      (do (if (!= (cells-at toks j) (ct-whitespace))
+            (return j))
+          (set j (usable-at toks (+ j 3) n)))) 
+    (return n)))
+
+(defn ^I32 comma-at [^Cells toks ^I32 i ^I32 n]
+  (comment "Past a comma, or -1. The LEGACY syntax uses them and the modern")
+  (comment "one uses spaces; `rgb(1 2 3)` and `rgb(1, 2, 3)` are both valid")
+  (comment "and `rgb(1, 2 3)` is not -- so which one it is has to be decided")
+  (comment "once and held to.")
+  (let [^I32 j (no-space toks i n)]
+    (if (>= j n)
+      (return -1))
+    (if (!= (cells-at toks j) (ct-comma))
+      (return -1))
+    (return (+ j 3))))
+
+(defn ^I32 chan-kind [^Cells toks ^I32 j]
+  (comment "0 for a number, 1 for a percentage, -1 for neither.")
+  (let [^I32 k (cells-at toks j)]
+    (if (== k (ct-number)) (return 0))
+    (if (== k (ct-percentage)) (return 1))
+    (return -1)))
+
+(defn ^I32 chan-value [^Blob b ^Cells toks ^I32 j]
+  (let [^I32 span (cells-at toks (+ j 2))
+        ^I32 at (cells-at toks (+ j 1))]
+    (if (== (cells-at toks j) (ct-percentage))
+      (return (number-value b at (- span 1))))
+    (return (number-value b at span))))
+
+(defn ^:pub ^I32 rgb-function [^:mut ^Cells out ^Blob b ^Cells toks ^I32 i
+                               ^I32 n ^I32 legacy]
+  (comment "`rgb(…)` and `rgba(…)`, in both syntaxes. Answers the kind.")
+  (comment "")
+  (comment "ALL THREE CHANNELS MUST AGREE about number or percentage, which")
+  (comment "the spec requires for the legacy syntax and which `rgb(0, 0%,")
+  (comment "0)` violates -- a mixture is not a colour.")
+  (let [^I32 a1 (no-space toks i n)]
+    (if (>= a1 n)
+      (return (ck-none)))
+    (let [^I32 kind (chan-kind toks a1)]
+      (if (< kind 0)
+        (return (ck-none)))
+      (let [^I32 c1 (chan-value b toks a1)
+            ^I32 sep1 (comma-at toks (+ a1 3) n)
+            ^I32 a2 (next-channel toks (+ a1 3) n sep1 legacy)]
+        (if (< a2 0)
+          (return (ck-none)))
+        (if (!= (chan-kind toks a2) kind)
+          (return (ck-none)))
+        (let [^I32 c2 (chan-value b toks a2)
+              ^I32 sep2 (comma-at toks (+ a2 3) n)
+              ^I32 a3 (next-channel toks (+ a2 3) n sep2 legacy)]
+          (if (< a3 0)
+            (return (ck-none)))
+          (if (!= (chan-kind toks a3) kind)
+            (return (ck-none)))
+          ;; THE TWO SYNTAXES MAY NOT BE MIXED: either both separators were
+          ;; commas or neither was.
+          (if (!= (both-or-neither sep1 sep2) 1)
+            (return (ck-none)))
+          (let [^I32 c3 (chan-value b toks a3)
+                ^I32 alpha (tail-alpha b toks (+ a3 3) n sep1)]
+            (if (< alpha 0)
+              (return (ck-none)))
+            (return (push-rgba out (to-chan c1 kind) (to-chan c2 kind)
+                               (to-chan c3 kind) alpha))))))))
+
+(defn ^I32 to-chan [^I32 v ^I32 kind]
+  (if (== kind 1)
+    (return (channel-from-percent v)))
+  (return (channel-from-number v)))
+
+(defn ^I32 both-or-neither [^I32 a ^I32 c]
+  (if (< a 0)
+    (do (if (< c 0) (return 1))
+        (return 0)))
+  (if (< c 0) (return 0))
+  (return 1))
+
+(defn ^I32 next-channel [^Cells toks ^I32 after ^I32 n ^I32 sep ^I32 legacy]
+  (comment "Where the next channel begins: past a comma if there was one,")
+  (comment "past whitespace otherwise.")
+  (if (>= sep 0)
+    (let [^I32 past (no-space toks sep n)]
+      (if (>= past n)
+        (return -1))
+      (return past)))
+  (let [^I32 j (no-space toks after n)]
+    (if (>= j n)
+      (return -1))
+    (return j)))
+
+(defn ^I32 tail-alpha [^Blob b ^Cells toks ^I32 after ^I32 n ^I32 sep1]
+  (comment "The alpha, or `alpha-one` when there is none. -1 for a tail that")
+  (comment "is not one: a fourth channel needs a `,` in the legacy syntax and")
+  (comment "a `/` in the modern one, and anything else in the parentheses")
+  (comment "means the whole function is not a colour.")
+  (let [^I32 j (no-space toks after n)]
+    (if (>= j n)
+      (return (alpha-one)))
+    (if (>= sep1 0)
+      (do (if (!= (cells-at toks j) (ct-comma))
+            (return -1))
+          (return (alpha-at b toks (+ j 3) n))))
+    (if (!= (cells-at toks j) (ct-delim))
+      (return -1))
+    (if (!= (cells-at toks (+ j 2)) 1)
+      (return -1))
+    (if (!= (blob-u8 b (cells-at toks (+ j 1))) 47)
+      (return -1))
+    (return (alpha-at b toks (+ j 3) n))))
+
+(defn ^I32 alpha-at [^Blob b ^Cells toks ^I32 i ^I32 n]
+  (let [^I32 j (no-space toks i n)]
+    (if (>= j n)
+      (return -1))
+    (let [^I32 kind (chan-kind toks j)]
+      (if (< kind 0)
+        (return -1))
+      (if (!= (no-space toks (+ j 3) n) n)
+        (return -1))
+      (if (== kind 1)
+        (return (alpha-from-percent (chan-value b toks j))))
+      (return (alpha-from-number (chan-value b toks j))))))
+
+;; ------------------------------------------------------------ the entry
+
+(defn ^I32 name-eq4 [^Blob b ^I32 at ^I32 end ^I32 want ^I32 a ^I32 c
+                     ^I32 d ^I32 e]
+  (comment "A decoded name of up to four code points, lowercased. Decoded")
+  (comment "for the same reason `name-cmp` is: `rgb` may be written `\\72 gb`.")
+  (let [^:mut ^I32 j at
+        ^:mut ^I32 k 0]
+    (while (< j end)
+      (do (if (>= k want)
+            (return 0))
+          (let [^I32 cp (fold (name-cp b j end))]
+            (if (== k 0) (if (!= cp a) (return 0)))
+            (if (== k 1) (if (!= cp c) (return 0)))
+            (if (== k 2) (if (!= cp d) (return 0)))
+            (if (== k 3) (if (!= cp e) (return 0))))
+          (set j (name-next b j end))
+          (set k (+ k 1))))
+    (if (!= k want)
+      (return 0))
+    (return 1)))
+
+(defn ^I32 fn-name-is [^Blob b ^Cells toks ^I32 i ^I32 want ^I32 a ^I32 c
+                       ^I32 d ^I32 e]
+  (comment "A function token's NAME, which is its span less the trailing")
+  (comment "`(`.")
+  (let [^I32 at (cells-at toks (+ i 1))]
+    (return (name-eq4 b at (- (+ at (cells-at toks (+ i 2))) 1)
+                      want a c d e))))
+
+(defn ^I32 matching-paren [^Cells toks ^I32 i ^I32 n]
+  (comment "The `)` that closes the function token at `i`, or -1.")
+  (comment "")
+  (comment "A FUNCTION TOKEN IS AN OPENING PAREN in the tokenizer's output --")
+  (comment "`rgb(` is one token -- so the depth starts at one and `calc(` on")
+  (comment "the way through raises it again. Without this, a colour function")
+  (comment "would read its own `)` as a channel and refuse every colour.")
+  (let [^:mut ^I32 j (+ i 3)
+        ^:mut ^I32 depth 1]
+    (while (< j n)
+      (do (let [^I32 k (cells-at toks j)]
+            (if (== k (ct-function)) (set depth (+ depth 1)))
+            (if (== k (ct-lparen)) (set depth (+ depth 1)))
+            (if (== k (ct-rparen))
+              (do (set depth (- depth 1))
+                  (if (== depth 0)
+                    (return j)))))
+          (set j (+ j 3))))
+    (return -1)))
+
+(defn ^:pub ^I32 parse-color [^:mut ^Cells out ^Blob b ^Cells toks]
+  (comment "A whole colour value. Answers the kind and, for an rgba, pushes")
+  (comment "`r g b a` -- alpha at `alpha-one`.")
+  (comment "")
+  (comment "`currentcolor` IS NOT A COLOUR, it is a reference to the")
+  (comment "inherited one, so it gets a kind rather than a sentinel triple.")
+  (comment "A print engine still has to resolve it, just not here.")
+  (let [^I32 n (cells-len toks)
+        ^I32 i (no-space toks 0 n)]
+    (if (>= i n)
+      (return (ck-none)))
+    (let [^I32 k (cells-at toks i)]
+      (if (== k (ct-ident))
+        (do (if (!= (no-space toks (+ i 3) n) n)
+              (return (ck-none)))
+            (if (== (fn-name-is-ident b toks i) 1)
+              (return (ck-current)))
+            (let [^I32 row (color-keyword b (cells-at toks (+ i 1))
+                                          (+ (cells-at toks (+ i 1))
+                                             (cells-at toks (+ i 2))))]
+              (if (< row 0)
+                (return (ck-none)))
+              (return (push-rgba out (color-at 0 row 2) (color-at 0 row 3)
+                                 (color-at 0 row 4) (color-at 0 row 5))))))
+      (if (== k (ct-hash))
+        (do (if (!= (no-space toks (+ i 3) n) n)
+              (return (ck-none)))
+            (return (hex-color out b (+ (cells-at toks (+ i 1)) 1)
+                               (- (cells-at toks (+ i 2)) 1)))))
+      (if (== k (ct-function))
+        (do (let [^I32 shut (matching-paren toks i n)]
+              (if (< shut 0)
+                (return (ck-none)))
+              ;; A COLOUR IS THE WHOLE VALUE. `rgb(0,0,0) red` is two
+              ;; components and neither of them is what was asked for.
+              (if (!= (no-space toks (+ shut 3) n) n)
+                (return (ck-none)))
+              (if (== (fn-name-is b toks i 3 114 103 98 -1) 1)
+                (return (rgb-function out b toks (+ i 3) shut 0)))
+              (if (== (fn-name-is b toks i 4 114 103 98 97) 1)
+                (return (rgb-function out b toks (+ i 3) shut 0)))
+              (if (== (fn-name-is b toks i 3 104 115 108 -1) 1)
+                (return (hsl-function out b toks (+ i 3) shut)))
+              (if (== (fn-name-is b toks i 4 104 115 108 97) 1)
+                (return (hsl-function out b toks (+ i 3) shut)))
+              (return (ck-none)))))
+      (return (ck-none)))))
+
+(defn ^I32 fn-name-is-ident [^Blob b ^Cells toks ^I32 i]
+  (comment "`currentcolor`, which is twelve code points and so is spelled")
+  (comment "out rather than compared through the four-byte helper.")
+  (let [^I32 at (cells-at toks (+ i 1))
+        ^I32 end (+ at (cells-at toks (+ i 2)))
+        ^:mut ^I32 j at
+        ^:mut ^I32 k 0]
+    (while (< j end)
+      (do (if (>= k 12)
+            (return 0))
+          (if (!= (fold (name-cp b j end)) (current-byte k))
+            (return 0))
+          (set j (name-next b j end))
+          (set k (+ k 1))))
+    (if (!= k 12)
+      (return 0))
+    (return 1)))
+
+(defn ^I32 current-byte [^I32 k]
+  (if (== k 0) (return 99))
+  (if (== k 1) (return 117))
+  (if (== k 2) (return 114))
+  (if (== k 3) (return 114))
+  (if (== k 4) (return 101))
+  (if (== k 5) (return 110))
+  (if (== k 6) (return 116))
+  (if (== k 7) (return 99))
+  (if (== k 8) (return 111))
+  (if (== k 9) (return 108))
+  (if (== k 10) (return 111))
+  (return 114))
+
+;; ------------------------------------------------------------------ hsl()
+;;
+;; CSS Color 3 gives HSL→RGB as arithmetic on reals. Doing it in i32 needs two
+;; things: a multiply that does not overflow, and an angle that is normalised
+;; BEFORE it is scaled rather than after.
+
+(defn ^I32 mul-one [^I32 a ^I32 b]
+  (comment "`a * b / one`, rounded, without a 64-bit intermediate.")
+  (comment "")
+  (comment "SPLIT THE LEFT OPERAND AT A THOUSAND: `a = q*1000 + r`, so")
+  (comment "`a*b/one` is `q*b/1000 + r*b/one`. Both `q*b` and `r*b` fit an")
+  (comment "i32 for the operands this file produces -- a and b are fractions")
+  (comment "at `one`, never more than about two -- and the remainder of the")
+  (comment "first division is carried into the second rather than dropped, so")
+  (comment "the answer is the exact quotient rounded once at the end.")
+  (let [^I32 q (quot a 1000)
+        ^I32 r (rem a 1000)
+        ^I32 x (* q b)
+        ^I32 y (* r b)]
+    (return (+ (quot x 1000)
+               (round-div (+ (* (rem x 1000) 1000) y) (one))))))
+
+(defn ^I32 scaled-quot [^I32 n ^I32 d]
+  (comment "`n / d` at `one`, for `0 <= n < d`, exact and rounded.")
+  (comment "")
+  (comment "LONG DIVISION IN BASE A HUNDRED, three digits of it, because")
+  (comment "`n * one` does not fit an i32 and `n / d * one` throws the")
+  (comment "fraction away -- and the fraction is the whole point. Radians")
+  (comment "are the only caller so far: 180/pi is not a ratio of small")
+  (comment "integers, so a degree has to be recovered a digit at a time.")
+  (let [^:mut ^I32 r n
+        ^:mut ^I32 acc 0
+        ^:mut ^I32 k 0]
+    (while (< k 3)
+      (do (set r (* r 100))
+          (set acc (+ (* acc 100) (quot r d)))
+          (set r (rem r d))
+          (set k (+ k 1))))
+    (if (>= (* 2 r) d)
+      (set acc (+ acc 1)))
+    (return acc)))
+
+(defn ^I32 clamp-one [^I32 v]
+  (if (< v 0) (return 0))
+  (if (> v (one)) (return (one)))
+  (return v))
+
+(defn ^I32 wrap-to [^I32 v ^I32 period]
+  (comment "`v` into `[0, period)`. `%` truncates toward zero in all four")
+  (comment "languages, so a negative needs one addition and never two.")
+  (let [^:mut ^I32 w (rem v period)]
+    (if (< w 0)
+      (set w (+ w period)))
+    (return w)))
+
+(defn ^I32 unit-is [^Blob b ^Cells toks ^I32 j ^I32 size ^I32 a ^I32 c
+                    ^I32 d ^I32 e]
+  (comment "A dimension's unit token, which follows the dimension.")
+  (if (>= (+ j 3) (cells-len toks))
+    (return 0))
+  (if (!= (cells-at toks (+ j 3)) (ct-unit))
+    (return 0))
+  (let [^I32 at (cells-at toks (+ j 4))]
+    (return (name-eq4 b at (+ at (cells-at toks (+ j 5))) size a c d e))))
+
+(defn ^:pub ^I32 angle-degrees [^Blob b ^Cells toks ^I32 j]
+  (comment "An angle in degrees at `one`, wrapped into a full turn, or the")
+  (comment "sentinel -1 -- which a wrapped angle can never be, since it is in")
+  (comment "`[0, 360)`.")
+  (comment "")
+  (comment "WRAPPING COMES FIRST, BEFORE ANY UNIT CONVERSION, because")
+  (comment "`400grad * 9 / 10` overflows an i32 and `0grad` does not. Every")
+  (comment "conversion below is applied to a value already inside one turn.")
+  (let [^I32 k (cells-at toks j)]
+    (if (== k (ct-number))
+      (return (wrap-to (chan-value b toks j) 360000000)))
+    (if (!= k (ct-dimension))
+      (return -1))
+    (let [^I32 v (number-value b (cells-at toks (+ j 1))
+                               (cells-at toks (+ j 2)))]
+      (if (== (unit-is b toks j 3 100 101 103 -1) 1)
+        (return (wrap-to v 360000000)))
+      (if (== (unit-is b toks j 4 116 117 114 110) 1)
+        (return (* (wrap-to v (one)) 360)))
+      (if (== (unit-is b toks j 4 103 114 97 100) 1)
+        (return (* (round-div (wrap-to v 400000000) 10) 9)))
+      (if (== (unit-is b toks j 3 114 97 100 -1) 1)
+        (let [^I32 num (* (wrap-to v 6283185) 180)]
+          (return (+ (* (quot num 3141593) (one))
+                     (scaled-quot (rem num 3141593) 3141593)))))
+      (return -1))))
+
+(defn ^I32 hue-channel [^I32 m1 ^I32 m2 ^I32 h]
+  (comment "Color 3's `HUE-TO-RGB`, with the hue in degrees at `one` rather")
+  (comment "than in turns: `h*6 < 1` becomes `h < 60deg`, and the fraction")
+  (comment "`h*6` becomes `h/60`, which is the same number without ever")
+  (comment "holding a value larger than a turn.")
+  (let [^I32 hh (wrap-to h 360000000)]
+    (if (< hh 60000000)
+      (return (+ m1 (mul-one (- m2 m1) (quot hh 60)))))
+    (if (< hh 180000000)
+      (return m2))
+    (if (< hh 240000000)
+      (return (+ m1 (mul-one (- m2 m1) (quot (- 240000000 hh) 60)))))
+    (return m1)))
+
+(defn ^:pub ^I32 hsl-function [^:mut ^Cells out ^Blob b ^Cells toks ^I32 i
+                               ^I32 n]
+  (comment "`hsl(…)` and `hsla(…)`, in both syntaxes.")
+  (comment "")
+  (comment "SATURATION AND LIGHTNESS MUST BE PERCENTAGES. Color 4 also")
+  (comment "accepts bare numbers for them; Color 3 does not, and `hsl(0, 0,")
+  (comment "0)` being invalid is what the corpus here checks. Widening this")
+  (comment "is a Color 4 change and belongs with the rest of Color 4.")
+  (let [^I32 a1 (no-space toks i n)]
+    (if (>= a1 n)
+      (return (ck-none)))
+    (let [^I32 hue (angle-degrees b toks a1)]
+      (if (< hue 0)
+        (return (ck-none)))
+      (let [^I32 sep1 (comma-at toks (+ a1 3) n)
+            ^I32 a2 (next-channel toks (+ a1 3) n sep1 0)]
+        (if (< a2 0)
+          (return (ck-none)))
+        (if (!= (chan-kind toks a2) 1)
+          (return (ck-none)))
+        (let [^I32 sat (clamp-one (round-div (chan-value b toks a2) 100))
+              ^I32 sep2 (comma-at toks (+ a2 3) n)
+              ^I32 a3 (next-channel toks (+ a2 3) n sep2 0)]
+          (if (< a3 0)
+            (return (ck-none)))
+          (if (!= (chan-kind toks a3) 1)
+            (return (ck-none)))
+          (if (!= (both-or-neither sep1 sep2) 1)
+            (return (ck-none)))
+          (let [^I32 light (clamp-one (round-div (chan-value b toks a3) 100))
+                ^I32 alpha (tail-alpha b toks (+ a3 3) n sep1)]
+            (if (< alpha 0)
+              (return (ck-none)))
+            (let [^I32 m2 (hsl-m2 light sat)
+                  ^I32 m1 (- (* 2 light) m2)]
+              (return (push-rgba out
+                                 (hsl-chan m1 m2 (+ hue 120000000))
+                                 (hsl-chan m1 m2 hue)
+                                 (hsl-chan m1 m2 (- hue 120000000))
+                                 alpha)))))))))
+
+(defn ^I32 hsl-m2 [^I32 light ^I32 sat]
+  (comment "`l <= 0.5 ? l * (s + 1) : l + s - l * s`.")
+  (if (<= light (quot (one) 2))
+    (return (mul-one light (+ sat (one)))))
+  (return (- (+ light sat) (mul-one light sat))))
+
+(defn ^I32 hsl-chan [^I32 m1 ^I32 m2 ^I32 h]
+  (comment "A channel is a fraction of one, and `channel-from-number` wants")
+  (comment "a number of 255ths, so the scale changes here and only here.")
+  (return (clamp255 (round-div (* (hue-channel m1 m2 h) 255) (one)))))
+
+;; ------------------------------------------------------------- the probe
+
+(defn ^:pub ^I32 probe [^:mut ^Cells out ^Blob b ^Cells toks]
+  (comment "One number for the identity gate: the kind and all four channels")
+  (comment "of whatever colour the caller's source is.")
+  (comment "")
+  (comment "The gate feeds it `hsla(2.0943951024rad, 75%, 50%, 0.8)`, which")
+  (comment "is chosen to walk the whole path -- an angle in radians through")
+  (comment "`scaled-quot`, percentages through `mul-one`, and an alpha -- so")
+  (comment "that a target whose integer division rounds differently is")
+  (comment "caught by one line of output rather than by a corpus run the")
+  (comment "other three targets cannot do.")
+  (let [^I32 k (parse-color out b toks)]
+    (if (!= k (ck-rgba))
+      (return k))
+    (return (+ (* (+ (* (+ (* (+ (* k 31) (cells-at out 0)) 31)
+                           (cells-at out 1)) 31)
+                     (cells-at out 2)) 31)
+               (cells-at out 3)))))

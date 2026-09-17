@@ -736,7 +736,19 @@ live with it.
   - [ ] Namespaced elements in a selector (`*|div`, `|div`) match nothing
     yet — the corpus's cases for them are built by script, so there is no
     oracle here. They want the `nf-ns` field the arena already has.
-- [ ] **P2.11 — Value parsing** per property grammar.
+- [~] **P2.11 — Value parsing** per property grammar.
+  - [x] Numbers as fixed point. `number-value` reads a CSS number at a scale of
+    a million, accumulating the fraction *at scale* so `0.1` is exactly 100000,
+    and clamping the whole part so no document can overflow an i32.
+  - [x] Colour. `kin/cssvalues.kin` answers a kind and four channels for every
+    Color 3 colour: the 421 named ones (table generated from the corpus into
+    `kin/colornames.kin`), `currentcolor`, `transparent`, `#rgb`/`#rgba`/
+    `#rrggbb`/`#rrggbbaa`, `rgb()`/`rgba()` and `hsl()`/`hsla()` in both the
+    comma and the space syntax, with `deg`/`grad`/`rad`/`turn` hues.
+    Gate: `bb color` — 1034 of 1034, no exclusions. In the identity gate.
+  - [ ] Lengths and the rest of the property grammars. `hsl()` still refuses
+    the Color 4 spellings (bare numbers for saturation and lightness, `none`);
+    widening it is a Color 4 change and belongs with the rest of Color 4.
 
 ### Expansion (stage 0)
 - [ ] **P2.12 — Expander registration** with optional version token.
@@ -1002,6 +1014,9 @@ would rather kin stayed still).
 | [ ] | D42 | A probe that decides whether to emit must not itself emit | `a&amp;b` came out `charref, "a", "b"`: deciding whether to flush the pending text requires knowing whether this is a reference, and finding that out had already emitted one. The parse functions are pure and the caller emits |
 | [ ] | D40 | Go's unit is `{:name <package> :qualified <import path>}` on the target, not a kin change | kin already carries both: `unit-import` reads `:qualified` for a header, `default-cross-unit` reads `:name` for a reference. The target describes its own language, as `:reserved` and `:local-name` do |
 | [ ] | D41 | `emit` always emits every source, never one | A namespace resolves a reference against what another EXPORTS, and a generated namespace's exports exist only once it is analysed. `emit-all!` walks the DAG and is atomic over the batch |
+| [ ] | D92 | A colour is a KIND and four integers, and `currentcolor` is one of the kinds rather than a sentinel triple | It is a reference to the inherited value, not a colour, so a triple that stood for it would be a triple the cascade has to know is special. A kind makes the caller handle it, which is what the caller has to do anyway |
+| [ ] | D91 | The named-colour table is GENERATED FROM THE CORPUS, not typed alongside the implementation | Same argument the entity table makes: a list written by the same hand that writes the matcher is a list that agrees with it. `kin/scripts/colornames.py` reads `color3_keywords.json`, which is the file the gate then scores against |
+| [ ] | D90 | Every arithmetic step states which operand could overflow an i32, because three of the first four did | `v * alpha-one` overflows above 0.02; `14 * one * 255` is what `1400%` costs; `rad` needed a base-100 long division because `n * one` does not fit. All four targets are i32 here by SPEC 7, so "it fits in practice" is not available -- the clamp goes before the multiply, not after |
 | [ ] | D89 | A parser reached only through its callers is a parser tested only where they go | An+B was 100% through the selector corpus and 66% against its own. The six failures were all shapes a selector never writes -- a bare `3.1`, a spaced `+ n` -- and each was a real defect. Expose the entry point; run the corpus that exists |
 | [ ] | D88 | A pseudo-class that cannot be true in print answers NEVER, and that is a fact rather than a gap | `:hover`, `:focus`, `:active`, `:target` and `:visited`: there is no pointer, no focus ring and no history in a PDF. SPEC 4 makes the boundary explicit and this is where it has a shape. `:link` is a real question and is answered |
 | [ ] | D87 | Matching is RIGHT TO LEFT, over compound boundaries scanned once into a `Cells` | `div p` asks "is this a `p`?" first and looks for an ancestor only if it is; left to right would make every `div` search its subtree. The program is emitted left to right, and a variable-width stream cannot be read backwards without knowing where the instructions start |
