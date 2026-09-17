@@ -64,6 +64,10 @@ func OpSub() int32 {
 	return 13
 }
 
+func OpLang() int32 {
+	return 14
+}
+
 func AtExists() int32 {
 	return 0
 }
@@ -186,6 +190,34 @@ func PsChecked() int32 {
 
 func PsHost() int32 {
 	return 24
+}
+
+func PsLang() int32 {
+	return 25
+}
+
+func PsBefore() int32 {
+	return 26
+}
+
+func PsAfter() int32 {
+	return 27
+}
+
+func PsFirstLine() int32 {
+	return 28
+}
+
+func PsFirstLetter() int32 {
+	return 29
+}
+
+func PsSlotted() int32 {
+	return 30
+}
+
+func PsPart() int32 {
+	return 31
 }
 
 func SelInvalid() int32 {
@@ -363,10 +395,40 @@ func closeAt(toks *port.Cells, flagged int32, flag int32, n int32) int32 {
 	return k
 }
 
+func attrNameAt(b []byte, toks *port.Cells, i int32, n int32) int32 {
+	// Past an attribute's namespace prefix, if it has one.
+	//
+	// `[*|title]` is any namespace and `[|title]` is none; both are
+	// valid. `[ns|title]` names a PREFIX, and a selector API has no
+	// declared prefixes -- so it is invalid, which the corpus checks
+	// with `ns|div` in its invalid list.
+	if i >= n {
+		return -1
+	}
+	if delimIs(b, toks, i, 124) == 1 {
+		return nospace(toks, i+3, n)
+	}
+	if delimIs(b, toks, i, 42) == 1 {
+		var bar int32 = nospace(toks, i+3, n)
+		if bar >= n {
+			return -1
+		}
+		if delimIs(b, toks, bar, 124) == 0 {
+			return -1
+		}
+		return nospace(toks, bar+3, n)
+	}
+	return i
+}
+
 func Attribute(out *port.Cells, b []byte, toks *port.Cells, i int32, n int32) int32 {
 	// `[name]`, `[name op value]`, with an optional `i`/`s` flag.
 	// Answers where it ends, or -1 for a selector to throw away.
-	var nameAt int32 = nospace(toks, i, n)
+	var from int32 = nospace(toks, i, n)
+	var nameAt int32 = attrNameAt(b, toks, from, n)
+	if nameAt < 0 {
+		return -1
+	}
 	if nameAt >= n {
 		return -1
 	}
@@ -593,6 +655,34 @@ func PseudoCode(b []byte, toks *port.Cells, i int32) int32 {
 	if nameIs(b, toks, i, 4, 104, 111, 115, 116, -1, -1, -1, -1) == 1 {
 		return PsHost()
 	}
+	if nameIs(b, toks, i, 4, 108, 97, 110, 103, -1, -1, -1, -1) == 1 {
+		return PsLang()
+	}
+	return 0
+}
+
+func elementCode(b []byte, toks *port.Cells, i int32) int32 {
+	// A pseudo-ELEMENT at `i`, or 0. The four CSS2 ones may be written
+	// with one colon or two; everything else needs two, and anything
+	// unknown is refused either way.
+	if nameIs(b, toks, i, 6, 98, 101, 102, 111, 114, 101, -1, -1) == 1 {
+		return PsBefore()
+	}
+	if nameIs(b, toks, i, 5, 97, 102, 116, 101, 114, -1, -1, -1) == 1 {
+		return PsAfter()
+	}
+	if nameIs(b, toks, i, 10, 102, 105, 114, 115, 116, 45, 108, 105) == 1 {
+		return PsFirstLine()
+	}
+	if nameIs(b, toks, i, 12, 102, 105, 114, 115, 116, 45, 108, 101) == 1 {
+		return PsFirstLetter()
+	}
+	if nameIs(b, toks, i, 7, 115, 108, 111, 116, 116, 101, 100, -1) == 1 {
+		return PsSlotted()
+	}
+	if nameIs(b, toks, i, 4, 112, 97, 114, 116, -1, -1, -1, -1) == 1 {
+		return PsPart()
+	}
 	return 0
 }
 
@@ -650,6 +740,37 @@ func balancedEnd(toks *port.Cells, i int32, n int32) int32 {
 	return -1
 }
 
+func pastBar(b []byte, toks *port.Cells, i int32, n int32) int32 {
+	if i >= n {
+		return i
+	}
+	if delimIs(b, toks, i, 124) == 0 {
+		return i
+	}
+	return usable(toks, i+3, n)
+}
+
+func pastStarBar(b []byte, toks *port.Cells, i int32, n int32) int32 {
+	// Past a `|*` following a `*`, if there is one.
+	if i >= n {
+		return i
+	}
+	if delimIs(b, toks, i, 124) == 0 {
+		return i
+	}
+	var star int32 = usable(toks, i+3, n)
+	if star >= n {
+		return i
+	}
+	if delimIs(b, toks, star, 42) == 1 {
+		return usable(toks, star+3, n)
+	}
+	if port.CellsAt(toks, star) == csstokens.CtIdent() {
+		return usable(toks, star+3, n)
+	}
+	return i
+}
+
 func Compound(out *port.Cells, b []byte, toks *port.Cells, i int32, n int32, depth int32) int32 {
 	// One compound selector -- `div#a.b[c]:hover` -- with no
 	// combinators. Answers where it ends, or -1 to throw the selector
@@ -658,7 +779,8 @@ func Compound(out *port.Cells, b []byte, toks *port.Cells, i int32, n int32, dep
 	// A COMPOUND MUST HAVE AT LEAST ONE PART. That is what makes `div,`
 	// and `>*` invalid: the grammar has somewhere for a compound and
 	// there is not one.
-	var j int32 = usable(toks, i, n)
+	var head int32 = usable(toks, i, n)
+	var j int32 = pastBar(b, toks, head, n)
 	var parts int32 = 0
 	var more int32 = 1
 	for more == 1 {
@@ -704,7 +826,8 @@ func Compound(out *port.Cells, b []byte, toks *port.Cells, i int32, n int32, dep
 				}
 				port.CellsPush(out, OpUniversal())
 				parts += 1
-				j = usable(toks, j+3, n)
+				var nx int32 = usable(toks, j+3, n)
+				j = pastStarBar(b, toks, nx, n)
 			} else if k == csstokens.CtColon() {
 				var at int32 = usable(toks, j+3, n)
 				var e int32 = Pseudo(out, b, toks, at, n, depth)
@@ -724,6 +847,16 @@ func Compound(out *port.Cells, b []byte, toks *port.Cells, i int32, n int32, dep
 	return j
 }
 
+func pseudoCodeOrElement(b []byte, toks *port.Cells, i int32) int32 {
+	// One colon may introduce either, because CSS2's four elements are
+	// still spelled `:before` in the wild and the spec keeps both.
+	var c int32 = PseudoCode(b, toks, i)
+	if c > 0 {
+		return c
+	}
+	return elementCode(b, toks, i)
+}
+
 func Pseudo(out *port.Cells, b []byte, toks *port.Cells, i int32, n int32, depth int32) int32 {
 	// What follows a `:`. A second `:` makes it a pseudo-ELEMENT, and
 	// nome knows none that select -- so it is refused rather than
@@ -733,10 +866,34 @@ func Pseudo(out *port.Cells, b []byte, toks *port.Cells, i int32, n int32, depth
 	}
 	var k int32 = port.CellsAt(toks, i)
 	if k == csstokens.CtColon() {
-		return -1
+		var nm int32 = usable(toks, i+3, n)
+		if nm >= n {
+			return -1
+		}
+		if port.CellsAt(toks, nm) == csstokens.CtFunction() {
+			var fc int32 = elementCode(b, toks, nm)
+			if fc == 0 {
+				return -1
+			}
+			var fshut int32 = balancedEnd(toks, nm+3, n)
+			if fshut < 0 {
+				return slottedArg(out, b, toks, nm+3, n, fc, depth)
+			}
+			return slottedArg(out, b, toks, nm+3, fshut, fc, depth)
+		}
+		if port.CellsAt(toks, nm) != csstokens.CtIdent() {
+			return -1
+		}
+		var ec int32 = elementCode(b, toks, nm)
+		if ec == 0 {
+			return -1
+		}
+		port.CellsPush(out, OpPseudo())
+		port.CellsPush(out, ec)
+		return nm + 3
 	}
 	if k == csstokens.CtIdent() {
-		var code int32 = PseudoCode(b, toks, i)
+		var code int32 = pseudoCodeOrElement(b, toks, i)
 		if code == 0 {
 			return -1
 		}
@@ -767,7 +924,50 @@ func Pseudo(out *port.Cells, b []byte, toks *port.Cells, i int32, n int32, depth
 	if takesSelector(fcode) == 1 {
 		return subArg(out, b, toks, i+3, shut, fcode, depth)
 	}
+	if fcode == PsLang() {
+		return langArg(out, toks, i+3, shut)
+	}
 	return -1
+}
+
+func slottedArg(out *port.Cells, b []byte, toks *port.Cells, i int32, shut int32, code int32, depth int32) int32 {
+	// `::slotted(x)` and `::part(n)`: a compound selector inline, the
+	// same shape `:not(…)` takes.
+	if depth >= 16 {
+		return -1
+	}
+	port.CellsPush(out, OpSub())
+	port.CellsPush(out, code)
+	var slot int32 = port.CellsLen(out)
+	port.CellsPush(out, 0)
+	var e int32 = SelectorList(out, b, toks, i, shut, depth+1)
+	if e < 0 {
+		return -1
+	}
+	port.CellsSet(out, slot, port.CellsLen(out)-(slot+1))
+	if shut >= port.CellsLen(toks) {
+		return shut
+	}
+	return shut + 3
+}
+
+func langArg(out *port.Cells, toks *port.Cells, i int32, shut int32) int32 {
+	// `:lang(en)`. One identifier, and the match is a prefix test on the
+	// element's language -- which is why the token is kept rather than
+	// a code: there is no closed set of language tags.
+	var at int32 = nospace(toks, i, shut)
+	if at >= shut {
+		return -1
+	}
+	if port.CellsAt(toks, at) != csstokens.CtIdent() {
+		return -1
+	}
+	if nospace(toks, at+3, shut) != shut {
+		return -1
+	}
+	port.CellsPush(out, OpLang())
+	port.CellsPush(out, at)
+	return shut + 3
 }
 
 func subArg(out *port.Cells, b []byte, toks *port.Cells, i int32, shut int32, code int32, depth int32) int32 {
@@ -809,6 +1009,40 @@ func identStep(b []byte, toks *port.Cells, i int32) int32 {
 		return -1
 	}
 	return 0
+}
+
+func unitNdash(b []byte, toks *port.Cells, i int32) int32 {
+	// If a dimension's unit is `n-` and then digits, those digits.
+	// Zero otherwise. `4n-1` has unit `n-1`, and the 1 is the B.
+	var u int32 = i + 3
+	if port.CellsAt(toks, u) != 27 {
+		return 0
+	}
+	var span int32 = port.CellsAt(toks, u+2)
+	var at int32 = port.CellsAt(toks, u+1)
+	if span < 3 {
+		return 0
+	}
+	if lower(port.BlobU8(b, at)) != 110 {
+		return 0
+	}
+	if port.BlobU8(b, at+1) != 45 {
+		return 0
+	}
+	var v int32 = 0
+	var k int32 = 2
+	for k < span {
+		var c int32 = port.BlobU8(b, at+k)
+		if c < 48 {
+			return 0
+		}
+		if c > 57 {
+			return 0
+		}
+		v = (v * 10) + (c - 48)
+		k += 1
+	}
+	return v
 }
 
 func unitIsN(b []byte, toks *port.Cells, i int32) int32 {
@@ -870,6 +1104,13 @@ func nthArg(out *port.Cells, b []byte, toks *port.Cells, i int32, shut int32, co
 		return emitNth(out, code, 0, digitsValue(b, port.CellsAt(toks, firstAt+1), port.CellsAt(toks, firstAt+2)), shut)
 	}
 	if k == csstokens.CtDimension() {
+		var nd int32 = unitNdash(b, toks, firstAt)
+		if nd > 0 {
+			if nospace(toks, firstAt+3, shut) != shut {
+				return -1
+			}
+			return emitNth(out, code, digitsValue(b, port.CellsAt(toks, firstAt+1), port.CellsAt(toks, firstAt+2)), 0-nd, shut)
+		}
 		if unitIsN(b, toks, firstAt) == 0 {
 			return -1
 		}
@@ -938,6 +1179,8 @@ func Complex(out *port.Cells, b []byte, toks *port.Cells, i int32, n int32, dept
 					return -1
 				}
 				j = e
+			} else if port.CellsAt(toks, after) == csstokens.CtComma() {
+				more = 0
 			} else if hadSpace(toks, spaced, after) == 0 {
 				more = 0
 			} else {

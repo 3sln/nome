@@ -32,6 +32,15 @@
 (declarefn nth-arg)
 (declarefn sub-arg)
 (declarefn compound)
+(declarefn lang-arg)
+(declarefn unit-ndash)
+(declarefn attr-name-at)
+(declarefn element-code)
+(declarefn pseudo-code-or-element)
+(declarefn past-star-bar)
+(declarefn past-bar)
+(declarefn slotted-arg)
+(declarefn balanced-end)
 
 ;; ------------------------------------------------------------- the opcodes
 ;;
@@ -55,6 +64,8 @@
 ;; A functional pseudo whose argument is a selector list of its own: the
 ;; operand is the length of the nested program, which follows inline.
 (defn ^:pub ^I32 op-sub [] (return 13))         ; pseudo code, length
+;; `:lang(en)` -- a pseudo whose argument is one identifier, not a selector.
+(defn ^:pub ^I32 op-lang [] (return 14))        ; name-token
 
 ;; ------------------------------------------------------- attribute matching
 (defn ^:pub ^I32 at-exists [] (return 0))       ; [a]
@@ -93,6 +104,21 @@
 (defn ^:pub ^I32 ps-disabled [] (return 22))
 (defn ^:pub ^I32 ps-checked [] (return 23))
 (defn ^:pub ^I32 ps-host [] (return 24))
+(defn ^:pub ^I32 ps-lang [] (return 25))
+;; THE PSEUDO-ELEMENTS, which parse and select no element. `::before` and
+;; `::after` matter to nome -- they generate content, and a print engine needs
+;; that for running headers -- but they are not element selectors, so a
+;; selector that ends in one matches nothing. Parsing them is not the same as
+;; ignoring them: `::example` must still be refused.
+(defn ^:pub ^I32 ps-before [] (return 26))
+(defn ^:pub ^I32 ps-after [] (return 27))
+(defn ^:pub ^I32 ps-first-line [] (return 28))
+(defn ^:pub ^I32 ps-first-letter [] (return 29))
+;; THE SHADOW-CROSSING PSEUDOS, which P2.8 made reachable. `::slotted(x)`
+;; selects a node assigned to a slot; `::part(n)` an element the shadow tree
+;; exported. Both parse now and match once slot assignment lands.
+(defn ^:pub ^I32 ps-slotted [] (return 30))
+(defn ^:pub ^I32 ps-part [] (return 31))
 
 ;; An invalid selector is not an error value, it is a REFUSAL: the whole
 ;; selector is discarded, because CSS says an unparsable selector invalidates
@@ -218,10 +244,35 @@
         (return -1))
       (return k))))
 
+(defn ^I32 attr-name-at [^Blob b ^Cells toks ^I32 i ^I32 n]
+  (comment "Past an attribute's namespace prefix, if it has one.")
+  (comment "")
+  (comment "`[*|title]` is any namespace and `[|title]` is none; both are")
+  (comment "valid. `[ns|title]` names a PREFIX, and a selector API has no")
+  (comment "declared prefixes -- so it is invalid, which the corpus checks")
+  (comment "with `ns|div` in its invalid list.")
+  (if (>= i n)
+    (return -1))
+  (if (== (delim-is b toks i 124) 1)
+    (return (nospace toks (+ i 3) n)))
+  (if (== (delim-is b toks i 42) 1)
+    (do (let [^I32 bar (nospace toks (+ i 3) n)]
+          (if (>= bar n)
+            (return -1))
+          (if (== (delim-is b toks bar 124) 0)
+            (return -1))
+          (return (nospace toks (+ bar 3) n)))))
+  (return i))
+
 (defn ^:pub ^I32 attribute [^:mut ^Cells out ^Blob b ^Cells toks ^I32 i ^I32 n]
   (comment "`[name]`, `[name op value]`, with an optional `i`/`s` flag.")
   (comment "Answers where it ends, or -1 for a selector to throw away.")
-  (let [^I32 name-at (nospace toks i n)]
+  ;; Each read bound before the call that also takes `toks`: Rust refuses
+  ;; the nesting, which is the check the other three do not make.
+  (let [^I32 from (nospace toks i n)
+        ^I32 name-at (attr-name-at b toks from n)]
+    (if (< name-at 0)
+      (return -1))
     (if (>= name-at n)
       (return -1))
     (if (!= (cells-at toks name-at) (ct-ident))
@@ -346,7 +397,20 @@
     (if (== (name-is b toks i 8 100 105 115 97 98 108 101 100) 1) (return (ps-disabled)))
     (if (== (name-is b toks i 7 99 104 101 99 107 101 100 -1) 1) (return (ps-checked)))
     (if (== (name-is b toks i 4 104 111 115 116 -1 -1 -1 -1) 1) (return (ps-host)))
+    (if (== (name-is b toks i 4 108 97 110 103 -1 -1 -1 -1) 1) (return (ps-lang)))
     (return 0)))
+
+(defn ^I32 element-code [^Blob b ^Cells toks ^I32 i]
+  (comment "A pseudo-ELEMENT at `i`, or 0. The four CSS2 ones may be written")
+  (comment "with one colon or two; everything else needs two, and anything")
+  (comment "unknown is refused either way.")
+  (if (== (name-is b toks i 6 98 101 102 111 114 101 -1 -1) 1) (return (ps-before)))
+  (if (== (name-is b toks i 5 97 102 116 101 114 -1 -1 -1) 1) (return (ps-after)))
+  (if (== (name-is b toks i 10 102 105 114 115 116 45 108 105) 1) (return (ps-first-line)))
+  (if (== (name-is b toks i 12 102 105 114 115 116 45 108 101) 1) (return (ps-first-letter)))
+  (if (== (name-is b toks i 7 115 108 111 116 116 101 100 -1) 1) (return (ps-slotted)))
+  (if (== (name-is b toks i 4 112 97 114 116 -1 -1 -1 -1) 1) (return (ps-part)))
+  (return 0))
 
 (defn ^I32 takes-selector [^I32 code]
   (if (== code (ps-not)) (return 1))
@@ -380,6 +444,28 @@
           (set j (+ j 3))))
     (return -1)))
 
+(defn ^I32 past-bar [^Blob b ^Cells toks ^I32 i ^I32 n]
+  (if (>= i n)
+    (return i))
+  (if (== (delim-is b toks i 124) 0)
+    (return i))
+  (return (usable toks (+ i 3) n)))
+
+(defn ^I32 past-star-bar [^Blob b ^Cells toks ^I32 i ^I32 n]
+  (comment "Past a `|*` following a `*`, if there is one.")
+  (if (>= i n)
+    (return i))
+  (if (== (delim-is b toks i 124) 0)
+    (return i))
+  (let [^I32 star (usable toks (+ i 3) n)]
+    (if (>= star n)
+      (return i))
+    (if (== (delim-is b toks star 42) 1)
+      (return (usable toks (+ star 3) n)))
+    (if (== (cells-at toks star) (ct-ident))
+      (return (usable toks (+ star 3) n)))
+    (return i)))
+
 (defn ^:pub ^I32 compound [^:mut ^Cells out ^Blob b ^Cells toks ^I32 i ^I32 n
                            ^I32 depth]
   (comment "One compound selector -- `div#a.b[c]:hover` -- with no")
@@ -389,7 +475,10 @@
   (comment "A COMPOUND MUST HAVE AT LEAST ONE PART. That is what makes `div,`")
   (comment "and `>*` invalid: the grammar has somewhere for a compound and")
   (comment "there is not one.")
-  (let [^:mut ^I32 j (usable toks i n)
+  ;; A LEADING `|` MEANS "no namespace", and is consumed before anything
+  ;; else: `|div` is a type selector and `|*` a universal.
+  (let [^I32 head (usable toks i n)
+        ^:mut ^I32 j (past-bar b toks head n)
         ^:mut ^I32 parts 0
         ^:mut ^I32 more 1]
     (while (== more 1)
@@ -433,7 +522,12 @@
                           (return -1))
                         (cells-push out (op-universal))
                         (set parts (+ parts 1))
-                        (set j (usable toks (+ j 3) n)))
+                        ;; `*|*` is a universal in any namespace. The prefix
+                        ;; is consumed and nothing else changes -- nome has
+                        ;; one namespace per element and no prefixes to
+                        ;; declare, so "any" and "the one" coincide.
+                        (let [^I32 nx (usable toks (+ j 3) n)]
+                          (set j (past-star-bar b toks nx n))))
                     (if (== k (ct-colon))
                       ;; Bound first: a read of `toks` inside a call that also
                       ;; takes it is the one thing Rust refuses.
@@ -448,6 +542,14 @@
       (return -1))
     (return j)))
 
+(defn ^I32 pseudo-code-or-element [^Blob b ^Cells toks ^I32 i]
+  (comment "One colon may introduce either, because CSS2's four elements are")
+  (comment "still spelled `:before` in the wild and the spec keeps both.")
+  (let [^I32 c (pseudo-code b toks i)]
+    (if (> c 0)
+      (return c))
+    (return (element-code b toks i))))
+
 (defn ^:pub ^I32 pseudo [^:mut ^Cells out ^Blob b ^Cells toks ^I32 i ^I32 n
                          ^I32 depth]
   (comment "What follows a `:`. A second `:` makes it a pseudo-ELEMENT, and")
@@ -457,9 +559,31 @@
     (return -1))
   (let [^I32 k (cells-at toks i)]
     (if (== k (ct-colon))
-      (return -1))
+      ;; A second colon: a pseudo-element, and only the ones nome knows.
+      (let [^I32 nm (usable toks (+ i 3) n)]
+        (if (>= nm n)
+          (return -1))
+        ;; `::slotted(…)` and `::part(…)` are FUNCTIONAL pseudo-elements.
+        (if (== (cells-at toks nm) (ct-function))
+          (let [^I32 fc (element-code b toks nm)]
+            (if (== fc 0)
+              (return -1))
+            (let [^I32 fshut (balanced-end toks (+ nm 3) n)]
+              (if (< fshut 0)
+                ;; An unclosed `(` closes at end of input, so the argument
+                ;; runs to there -- `::slotted(foo` is valid.
+                (return (slotted-arg out b toks (+ nm 3) n fc depth)))
+              (return (slotted-arg out b toks (+ nm 3) fshut fc depth)))))
+        (if (!= (cells-at toks nm) (ct-ident))
+          (return -1))
+        (let [^I32 ec (element-code b toks nm)]
+          (if (== ec 0)
+            (return -1))
+          (cells-push out (op-pseudo))
+          (cells-push out ec)
+          (return (+ nm 3)))))
     (if (== k (ct-ident))
-      (let [^I32 code (pseudo-code b toks i)]
+      (let [^I32 code (pseudo-code-or-element b toks i)]
         (if (== code 0)
           (return -1))
         (if (== (takes-nth code) 1)
@@ -483,7 +607,42 @@
           (return (nth-arg out b toks (+ i 3) shut fcode)))
         (if (== (takes-selector fcode) 1)
           (return (sub-arg out b toks (+ i 3) shut fcode depth)))
+        (if (== fcode (ps-lang))
+          (return (lang-arg out toks (+ i 3) shut)))
         (return -1)))))
+
+(defn ^I32 slotted-arg [^:mut ^Cells out ^Blob b ^Cells toks ^I32 i ^I32 shut
+                        ^I32 code ^I32 depth]
+  (comment "`::slotted(x)` and `::part(n)`: a compound selector inline, the")
+  (comment "same shape `:not(…)` takes.")
+  (if (>= depth 16)
+    (return -1))
+  (cells-push out (op-sub))
+  (cells-push out code)
+  (let [^I32 slot (cells-len out)]
+    (cells-push out 0)
+    (let [^I32 e (selector-list out b toks i shut (+ depth 1))]
+      (if (< e 0)
+        (return -1))
+      (cells-set out slot (- (cells-len out) (+ slot 1)))
+      (if (>= shut (cells-len toks))
+        (return shut))
+      (return (+ shut 3)))))
+
+(defn ^I32 lang-arg [^:mut ^Cells out ^Cells toks ^I32 i ^I32 shut]
+  (comment "`:lang(en)`. One identifier, and the match is a prefix test on the")
+  (comment "element's language -- which is why the token is kept rather than")
+  (comment "a code: there is no closed set of language tags.")
+  (let [^I32 at (nospace toks i shut)]
+    (if (>= at shut)
+      (return -1))
+    (if (!= (cells-at toks at) (ct-ident))
+      (return -1))
+    (if (!= (nospace toks (+ at 3) shut) shut)
+      (return -1))
+    (cells-push out (op-lang))
+    (cells-push out at)
+    (return (+ shut 3))))
 
 (defn ^I32 sub-arg [^:mut ^Cells out ^Blob b ^Cells toks ^I32 i ^I32 shut
                     ^I32 code ^I32 depth]
@@ -527,6 +686,32 @@
   (if (== (name-is b toks i 2 45 110 -1 -1 -1 -1 -1 -1) 1)
     (return -1))
   (return 0))
+
+(defn ^I32 unit-ndash [^Blob b ^Cells toks ^I32 i]
+  (comment "If a dimension's unit is `n-` and then digits, those digits.")
+  (comment "Zero otherwise. `4n-1` has unit `n-1`, and the 1 is the B.")
+  (let [^I32 u (+ i 3)]
+    (if (!= (cells-at toks u) 27)
+      (return 0))
+    (let [^I32 span (cells-at toks (+ u 2))
+          ^I32 at (cells-at toks (+ u 1))]
+      (if (< span 3)
+        (return 0))
+      (if (!= (lower (blob-u8 b at)) 110)
+        (return 0))
+      (if (!= (blob-u8 b (+ at 1)) 45)
+        (return 0))
+      (let [^:mut ^I32 v 0
+            ^:mut ^I32 k 2]
+        (while (< k span)
+          (do (let [^I32 c (blob-u8 b (+ at k))]
+                (if (< c 48)
+                  (return 0))
+                (if (> c 57)
+                  (return 0))
+                (set v (+ (* v 10) (- c 48))))
+              (set k (+ k 1))))
+        (return v)))))
 
 (defn ^I32 unit-is-n [^Blob b ^Cells toks ^I32 i]
   (comment "Is a dimension's unit exactly `n`? The unit token follows the")
@@ -581,7 +766,20 @@
                               shut))))
       ;; `2n`, `2n+1`, `-2n+1`: a dimension whose unit is `n`.
       (if (== k (ct-dimension))
-        (do (if (== (unit-is-n b toks first-at) 0)
+        (do ;; `4n-1` IS ONE TOKEN, and the tokenizer is right: `n-1` is a
+            ;; valid unit, because a name may hold digits and hyphens. So
+            ;; the An+B grammar has a production for it -- the spec calls it
+            ;; an ndashdigit-dimension -- and the B is read out of the unit.
+            (let [^I32 nd (unit-ndash b toks first-at)]
+              (if (> nd 0)
+                (do (if (!= (nospace toks (+ first-at 3) shut) shut)
+                      (return -1))
+                    (return (emit-nth out code
+                                      (digits-value b
+                                        (cells-at toks (+ first-at 1))
+                                        (cells-at toks (+ first-at 2)))
+                                      (- 0 nd) shut)))))
+            (if (== (unit-is-n b toks first-at) 0)
               (return -1))
             (return (emit-nth out code
                               (digits-value b (cells-at toks (+ first-at 1))
@@ -642,13 +840,19 @@
                   (set j e)))
               ;; No combinator: a descendant, but only if whitespace
               ;; separated them. `div.a` is one compound; `div .a` is two.
+              ;; WHITESPACE BEFORE A COMMA IS NOT A COMBINATOR. `a b , c`
+              ;; is two selectors, and reading the space before the comma as
+              ;; a descendant combinator makes the comma a compound it is
+              ;; not.
+              (if (== (cells-at toks after) (ct-comma))
+                (set more 0)
               (if (== (had-space toks spaced after) 0)
                 (set more 0)
                 (do (cells-push out (op-descendant))
                     (let [^I32 e (compound out b toks after n depth)]
                       (if (< e 0)
                         (return -1))
-                      (set j e)))))))))
+                      (set j e))))))))))
     (return j)))
 
 (defn ^:pub ^I32 selector-list [^:mut ^Cells out ^Blob b ^Cells toks ^I32 i

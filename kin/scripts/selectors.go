@@ -95,6 +95,9 @@ func main() {
 	total := pass + fail
 	fmt.Printf("  selectors, PARSING ONLY: %d of %d (%.1f%%)\n", pass, total,
 		100*float64(pass)/float64(total))
+	if fail > 0 {
+		defer os.Exit(1)
+	}
 	fmt.Println("    matching is not implemented yet, so a valid selector")
 	fmt.Println("    scores on whether it parses -- not on what it matches")
 	type kv struct {

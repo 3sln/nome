@@ -47,6 +47,9 @@ public static class Selectors {
     public static int OpSub() {
         return 13;
     }
+    public static int OpLang() {
+        return 14;
+    }
     public static int AtExists() {
         return 0;
     }
@@ -139,6 +142,27 @@ public static class Selectors {
     }
     public static int PsHost() {
         return 24;
+    }
+    public static int PsLang() {
+        return 25;
+    }
+    public static int PsBefore() {
+        return 26;
+    }
+    public static int PsAfter() {
+        return 27;
+    }
+    public static int PsFirstLine() {
+        return 28;
+    }
+    public static int PsFirstLetter() {
+        return 29;
+    }
+    public static int PsSlotted() {
+        return 30;
+    }
+    public static int PsPart() {
+        return 31;
     }
     public static int SelInvalid() {
         return -1;
@@ -301,10 +325,39 @@ public static class Selectors {
         }
         return k;
     }
+    internal static int AttrNameAt(byte[] b, nome.Port.Cells toks, int i, int n) {
+        // Past an attribute's namespace prefix, if it has one.
+        // 
+        // `[*|title]` is any namespace and `[|title]` is none; both are
+        // valid. `[ns|title]` names a PREFIX, and a selector API has no
+        // declared prefixes -- so it is invalid, which the corpus checks
+        // with `ns|div` in its invalid list.
+        if (i >= n) {
+            return -1;
+        }
+        if (DelimIs(b, toks, i, 124) == 1) {
+            return Nospace(toks, i + 3, n);
+        }
+        if (DelimIs(b, toks, i, 42) == 1) {
+            int bar = Nospace(toks, i + 3, n);
+            if (bar >= n) {
+                return -1;
+            }
+            if (DelimIs(b, toks, bar, 124) == 0) {
+                return -1;
+            }
+            return Nospace(toks, bar + 3, n);
+        }
+        return i;
+    }
     public static int Attribute(nome.Port.Cells @out, byte[] b, nome.Port.Cells toks, int i, int n) {
         // `[name]`, `[name op value]`, with an optional `i`/`s` flag.
         // Answers where it ends, or -1 for a selector to throw away.
-        int nameAt = Nospace(toks, i, n);
+        int from = Nospace(toks, i, n);
+        int nameAt = AttrNameAt(b, toks, from, n);
+        if (nameAt < 0) {
+            return -1;
+        }
         if (nameAt >= n) {
             return -1;
         }
@@ -527,6 +580,33 @@ public static class Selectors {
         if (NameIs(b, toks, i, 4, 104, 111, 115, 116, -1, -1, -1, -1) == 1) {
             return PsHost();
         }
+        if (NameIs(b, toks, i, 4, 108, 97, 110, 103, -1, -1, -1, -1) == 1) {
+            return PsLang();
+        }
+        return 0;
+    }
+    internal static int ElementCode(byte[] b, nome.Port.Cells toks, int i) {
+        // A pseudo-ELEMENT at `i`, or 0. The four CSS2 ones may be written
+        // with one colon or two; everything else needs two, and anything
+        // unknown is refused either way.
+        if (NameIs(b, toks, i, 6, 98, 101, 102, 111, 114, 101, -1, -1) == 1) {
+            return PsBefore();
+        }
+        if (NameIs(b, toks, i, 5, 97, 102, 116, 101, 114, -1, -1, -1) == 1) {
+            return PsAfter();
+        }
+        if (NameIs(b, toks, i, 10, 102, 105, 114, 115, 116, 45, 108, 105) == 1) {
+            return PsFirstLine();
+        }
+        if (NameIs(b, toks, i, 12, 102, 105, 114, 115, 116, 45, 108, 101) == 1) {
+            return PsFirstLetter();
+        }
+        if (NameIs(b, toks, i, 7, 115, 108, 111, 116, 116, 101, 100, -1) == 1) {
+            return PsSlotted();
+        }
+        if (NameIs(b, toks, i, 4, 112, 97, 114, 116, -1, -1, -1, -1) == 1) {
+            return PsPart();
+        }
         return 0;
     }
     internal static int TakesSelector(int code) {
@@ -580,6 +660,35 @@ public static class Selectors {
         }
         return -1;
     }
+    internal static int PastBar(byte[] b, nome.Port.Cells toks, int i, int n) {
+        if (i >= n) {
+            return i;
+        }
+        if (DelimIs(b, toks, i, 124) == 0) {
+            return i;
+        }
+        return Usable(toks, i + 3, n);
+    }
+    internal static int PastStarBar(byte[] b, nome.Port.Cells toks, int i, int n) {
+        // Past a `|*` following a `*`, if there is one.
+        if (i >= n) {
+            return i;
+        }
+        if (DelimIs(b, toks, i, 124) == 0) {
+            return i;
+        }
+        int star = Usable(toks, i + 3, n);
+        if (star >= n) {
+            return i;
+        }
+        if (DelimIs(b, toks, star, 42) == 1) {
+            return Usable(toks, star + 3, n);
+        }
+        if (nome.Port.CellsAt(toks, star) == Csstokens.CtIdent()) {
+            return Usable(toks, star + 3, n);
+        }
+        return i;
+    }
     public static int Compound(nome.Port.Cells @out, byte[] b, nome.Port.Cells toks, int i, int n, int depth) {
         // One compound selector -- `div#a.b[c]:hover` -- with no
         // combinators. Answers where it ends, or -1 to throw the selector
@@ -588,7 +697,8 @@ public static class Selectors {
         // A COMPOUND MUST HAVE AT LEAST ONE PART. That is what makes `div,`
         // and `>*` invalid: the grammar has somewhere for a compound and
         // there is not one.
-        int j = Usable(toks, i, n);
+        int head = Usable(toks, i, n);
+        int j = PastBar(b, toks, head, n);
         int parts = 0;
         int more = 1;
         while (more == 1) {
@@ -634,7 +744,8 @@ public static class Selectors {
                     }
                     nome.Port.CellsPush(@out, OpUniversal());
                     parts += 1;
-                    j = Usable(toks, j + 3, n);
+                    int nx = Usable(toks, j + 3, n);
+                    j = PastStarBar(b, toks, nx, n);
                 } else if (k == Csstokens.CtColon()) {
                     int at = Usable(toks, j + 3, n);
                     int e = Pseudo(@out, b, toks, at, n, depth);
@@ -653,6 +764,15 @@ public static class Selectors {
         }
         return j;
     }
+    internal static int PseudoCodeOrElement(byte[] b, nome.Port.Cells toks, int i) {
+        // One colon may introduce either, because CSS2's four elements are
+        // still spelled `:before` in the wild and the spec keeps both.
+        int c = PseudoCode(b, toks, i);
+        if (c > 0) {
+            return c;
+        }
+        return ElementCode(b, toks, i);
+    }
     public static int Pseudo(nome.Port.Cells @out, byte[] b, nome.Port.Cells toks, int i, int n, int depth) {
         // What follows a `:`. A second `:` makes it a pseudo-ELEMENT, and
         // nome knows none that select -- so it is refused rather than
@@ -662,10 +782,34 @@ public static class Selectors {
         }
         int k = nome.Port.CellsAt(toks, i);
         if (k == Csstokens.CtColon()) {
-            return -1;
+            int nm = Usable(toks, i + 3, n);
+            if (nm >= n) {
+                return -1;
+            }
+            if (nome.Port.CellsAt(toks, nm) == Csstokens.CtFunction()) {
+                int fc = ElementCode(b, toks, nm);
+                if (fc == 0) {
+                    return -1;
+                }
+                int fshut = BalancedEnd(toks, nm + 3, n);
+                if (fshut < 0) {
+                    return SlottedArg(@out, b, toks, nm + 3, n, fc, depth);
+                }
+                return SlottedArg(@out, b, toks, nm + 3, fshut, fc, depth);
+            }
+            if (nome.Port.CellsAt(toks, nm) != Csstokens.CtIdent()) {
+                return -1;
+            }
+            int ec = ElementCode(b, toks, nm);
+            if (ec == 0) {
+                return -1;
+            }
+            nome.Port.CellsPush(@out, OpPseudo());
+            nome.Port.CellsPush(@out, ec);
+            return nm + 3;
         }
         if (k == Csstokens.CtIdent()) {
-            int code = PseudoCode(b, toks, i);
+            int code = PseudoCodeOrElement(b, toks, i);
             if (code == 0) {
                 return -1;
             }
@@ -696,7 +840,48 @@ public static class Selectors {
         if (TakesSelector(fcode) == 1) {
             return SubArg(@out, b, toks, i + 3, shut, fcode, depth);
         }
+        if (fcode == PsLang()) {
+            return LangArg(@out, toks, i + 3, shut);
+        }
         return -1;
+    }
+    internal static int SlottedArg(nome.Port.Cells @out, byte[] b, nome.Port.Cells toks, int i, int shut, int code, int depth) {
+        // `::slotted(x)` and `::part(n)`: a compound selector inline, the
+        // same shape `:not(…)` takes.
+        if (depth >= 16) {
+            return -1;
+        }
+        nome.Port.CellsPush(@out, OpSub());
+        nome.Port.CellsPush(@out, code);
+        int slot = nome.Port.CellsLen(@out);
+        nome.Port.CellsPush(@out, 0);
+        int e = SelectorList(@out, b, toks, i, shut, depth + 1);
+        if (e < 0) {
+            return -1;
+        }
+        nome.Port.CellsSet(@out, slot, nome.Port.CellsLen(@out) - (slot + 1));
+        if (shut >= nome.Port.CellsLen(toks)) {
+            return shut;
+        }
+        return shut + 3;
+    }
+    internal static int LangArg(nome.Port.Cells @out, nome.Port.Cells toks, int i, int shut) {
+        // `:lang(en)`. One identifier, and the match is a prefix test on the
+        // element's language -- which is why the token is kept rather than
+        // a code: there is no closed set of language tags.
+        int at = Nospace(toks, i, shut);
+        if (at >= shut) {
+            return -1;
+        }
+        if (nome.Port.CellsAt(toks, at) != Csstokens.CtIdent()) {
+            return -1;
+        }
+        if (Nospace(toks, at + 3, shut) != shut) {
+            return -1;
+        }
+        nome.Port.CellsPush(@out, OpLang());
+        nome.Port.CellsPush(@out, at);
+        return shut + 3;
     }
     internal static int SubArg(nome.Port.Cells @out, byte[] b, nome.Port.Cells toks, int i, int shut, int code, int depth) {
         // A functional pseudo whose argument is a selector list. The
@@ -735,6 +920,39 @@ public static class Selectors {
             return -1;
         }
         return 0;
+    }
+    internal static int UnitNdash(byte[] b, nome.Port.Cells toks, int i) {
+        // If a dimension's unit is `n-` and then digits, those digits.
+        // Zero otherwise. `4n-1` has unit `n-1`, and the 1 is the B.
+        int u = i + 3;
+        if (nome.Port.CellsAt(toks, u) != 27) {
+            return 0;
+        }
+        int span = nome.Port.CellsAt(toks, u + 2);
+        int at = nome.Port.CellsAt(toks, u + 1);
+        if (span < 3) {
+            return 0;
+        }
+        if (Lower(nome.Port.BlobU8(b, at)) != 110) {
+            return 0;
+        }
+        if (nome.Port.BlobU8(b, at + 1) != 45) {
+            return 0;
+        }
+        int v = 0;
+        int k = 2;
+        while (k < span) {
+            int c = nome.Port.BlobU8(b, at + k);
+            if (c < 48) {
+                return 0;
+            }
+            if (c > 57) {
+                return 0;
+            }
+            v = (v * 10) + (c - 48);
+            k += 1;
+        }
+        return v;
     }
     internal static int UnitIsN(byte[] b, nome.Port.Cells toks, int i) {
         // Is a dimension's unit exactly `n`? The unit token follows the
@@ -793,6 +1011,13 @@ public static class Selectors {
             return EmitNth(@out, code, 0, DigitsValue(b, nome.Port.CellsAt(toks, firstAt + 1), nome.Port.CellsAt(toks, firstAt + 2)), shut);
         }
         if (k == Csstokens.CtDimension()) {
+            int nd = UnitNdash(b, toks, firstAt);
+            if (nd > 0) {
+                if (Nospace(toks, firstAt + 3, shut) != shut) {
+                    return -1;
+                }
+                return EmitNth(@out, code, DigitsValue(b, nome.Port.CellsAt(toks, firstAt + 1), nome.Port.CellsAt(toks, firstAt + 2)), 0 - nd, shut);
+            }
             if (UnitIsN(b, toks, firstAt) == 0) {
                 return -1;
             }
@@ -858,6 +1083,8 @@ public static class Selectors {
                         return -1;
                     }
                     j = e;
+                } else if (nome.Port.CellsAt(toks, after) == Csstokens.CtComma()) {
+                    more = 0;
                 } else if (HadSpace(toks, spaced, after) == 0) {
                     more = 0;
                 } else {

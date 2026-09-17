@@ -683,8 +683,8 @@ live with it.
   - [ ] A stylesheet the rest of the pipeline can hold: rules into an arena,
     which is what P2.17's cascade will walk repeatedly.
 - [~] **P2.10 — Selector parsing** and matching.
-  - [~] **The parser. 214 of 241 parse correctly (88.8%)**, and **all 34 of
-    the corpus's invalid selectors are refused**; `bb selectors`, and in the
+  - [x] **The parser. 241 of 241**, and a gate — every valid selector parses
+    and every invalid one is refused; `bb selectors`, and in the
     identity gate (`-1728246378`). Corpus is WPT's `dom/nodes/selectors.js`,
     evaluated once by `extract.mjs` and committed as JSON — a gate that needed
     `node` to run would break on a machine without it.
@@ -700,14 +700,23 @@ live with it.
     recursive — a compound holds `:not(…)`, whose argument is a selector list,
     whose compounds hold `:not(…)` — and depth is bounded because the grammar
     bounds it nowhere.
-    - [ ] The last 27 parse failures: namespace prefixes (`*|attr`, `ns|div`),
-      `:lang()`, and a few escape-in-name cases.
+    Four shapes closed it, and two were the tokenizer being right rather
+    than a gap: `4n-1` is ONE dimension token whose unit is `n-1`, because a
+    name may hold digits and hyphens — the An+B grammar has a production for
+    exactly that. And an unclosed `[` or `(` is valid, since CSS Syntax closes
+    an open block at end of input.
+
+    The others: namespace prefixes (`*|a`, `|a`, and `ns|a` refused because a
+    selector API has no declared prefixes), `:lang()`, the pseudo-elements —
+    which **parse and select nothing**, since `::before` generates content a
+    print engine needs but is not an element selector — and whitespace before
+    a comma, which is not a descendant combinator.
   - [ ] **Matching.** The corpus gives the matched `id`s for all 207 valid
     selectors against a fixed document, so the oracle is already here — the
     harness says on every run that it is scoring PARSING only, which is a
     weaker claim than the corpus supports.
-  - [ ] Shadow-crossing selectors: `:host`, `::slotted`, `::part`. The
-    declarative shadow root work (P2.8) made them reachable.
+  - [~] Shadow-crossing selectors: `:host`, `::slotted(…)` and `::part(…)`
+    parse. They match once slot assignment lands.
 - [ ] **P2.11 — Value parsing** per property grammar.
 
 ### Expansion (stage 0)

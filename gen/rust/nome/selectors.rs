@@ -45,6 +45,9 @@ pub fn op_or() -> i32 {
 pub fn op_sub() -> i32 {
     return 13;
 }
+pub fn op_lang() -> i32 {
+    return 14;
+}
 pub fn at_exists() -> i32 {
     return 0;
 }
@@ -137,6 +140,27 @@ pub fn ps_checked() -> i32 {
 }
 pub fn ps_host() -> i32 {
     return 24;
+}
+pub fn ps_lang() -> i32 {
+    return 25;
+}
+pub fn ps_before() -> i32 {
+    return 26;
+}
+pub fn ps_after() -> i32 {
+    return 27;
+}
+pub fn ps_first_line() -> i32 {
+    return 28;
+}
+pub fn ps_first_letter() -> i32 {
+    return 29;
+}
+pub fn ps_slotted() -> i32 {
+    return 30;
+}
+pub fn ps_part() -> i32 {
+    return 31;
 }
 pub fn sel_invalid() -> i32 {
     return -1;
@@ -299,10 +323,39 @@ pub(crate) fn close_at(toks: &mut crate::port::Cells, flagged: i32, flag: i32, n
     }
     return k;
 }
+pub(crate) fn attr_name_at(b: &[u8], toks: &mut crate::port::Cells, i: i32, n: i32) -> i32 {
+    // Past an attribute's namespace prefix, if it has one.
+    // 
+    // `[*|title]` is any namespace and `[|title]` is none; both are
+    // valid. `[ns|title]` names a PREFIX, and a selector API has no
+    // declared prefixes -- so it is invalid, which the corpus checks
+    // with `ns|div` in its invalid list.
+    if i >= n {
+        return -1;
+    }
+    if delim_is(b, toks, i, 124) == 1 {
+        return nospace(toks, i + 3, n);
+    }
+    if delim_is(b, toks, i, 42) == 1 {
+        let bar: i32 = nospace(toks, i + 3, n);
+        if bar >= n {
+            return -1;
+        }
+        if delim_is(b, toks, bar, 124) == 0 {
+            return -1;
+        }
+        return nospace(toks, bar + 3, n);
+    }
+    return i;
+}
 pub fn attribute(mut out: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, i: i32, n: i32) -> i32 {
     // `[name]`, `[name op value]`, with an optional `i`/`s` flag.
     // Answers where it ends, or -1 for a selector to throw away.
-    let name_at: i32 = nospace(toks, i, n);
+    let from: i32 = nospace(toks, i, n);
+    let name_at: i32 = attr_name_at(b, toks, from, n);
+    if name_at < 0 {
+        return -1;
+    }
     if name_at >= n {
         return -1;
     }
@@ -525,6 +578,33 @@ pub fn pseudo_code(b: &[u8], toks: &mut crate::port::Cells, i: i32) -> i32 {
     if name_is(b, toks, i, 4, 104, 111, 115, 116, -1, -1, -1, -1) == 1 {
         return ps_host();
     }
+    if name_is(b, toks, i, 4, 108, 97, 110, 103, -1, -1, -1, -1) == 1 {
+        return ps_lang();
+    }
+    return 0;
+}
+pub(crate) fn element_code(b: &[u8], toks: &mut crate::port::Cells, i: i32) -> i32 {
+    // A pseudo-ELEMENT at `i`, or 0. The four CSS2 ones may be written
+    // with one colon or two; everything else needs two, and anything
+    // unknown is refused either way.
+    if name_is(b, toks, i, 6, 98, 101, 102, 111, 114, 101, -1, -1) == 1 {
+        return ps_before();
+    }
+    if name_is(b, toks, i, 5, 97, 102, 116, 101, 114, -1, -1, -1) == 1 {
+        return ps_after();
+    }
+    if name_is(b, toks, i, 10, 102, 105, 114, 115, 116, 45, 108, 105) == 1 {
+        return ps_first_line();
+    }
+    if name_is(b, toks, i, 12, 102, 105, 114, 115, 116, 45, 108, 101) == 1 {
+        return ps_first_letter();
+    }
+    if name_is(b, toks, i, 7, 115, 108, 111, 116, 116, 101, 100, -1) == 1 {
+        return ps_slotted();
+    }
+    if name_is(b, toks, i, 4, 112, 97, 114, 116, -1, -1, -1, -1) == 1 {
+        return ps_part();
+    }
     return 0;
 }
 pub(crate) fn takes_selector(code: i32) -> i32 {
@@ -578,6 +658,35 @@ pub(crate) fn balanced_end(toks: &mut crate::port::Cells, i: i32, n: i32) -> i32
     }
     return -1;
 }
+pub(crate) fn past_bar(b: &[u8], toks: &mut crate::port::Cells, i: i32, n: i32) -> i32 {
+    if i >= n {
+        return i;
+    }
+    if delim_is(b, toks, i, 124) == 0 {
+        return i;
+    }
+    return usable(toks, i + 3, n);
+}
+pub(crate) fn past_star_bar(b: &[u8], toks: &mut crate::port::Cells, i: i32, n: i32) -> i32 {
+    // Past a `|*` following a `*`, if there is one.
+    if i >= n {
+        return i;
+    }
+    if delim_is(b, toks, i, 124) == 0 {
+        return i;
+    }
+    let star: i32 = usable(toks, i + 3, n);
+    if star >= n {
+        return i;
+    }
+    if delim_is(b, toks, star, 42) == 1 {
+        return usable(toks, star + 3, n);
+    }
+    if crate::port::cells_at(toks, star) == ct_ident() {
+        return usable(toks, star + 3, n);
+    }
+    return i;
+}
 pub fn compound(mut out: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, i: i32, n: i32, depth: i32) -> i32 {
     // One compound selector -- `div#a.b[c]:hover` -- with no
     // combinators. Answers where it ends, or -1 to throw the selector
@@ -586,7 +695,8 @@ pub fn compound(mut out: &mut crate::port::Cells, b: &[u8], toks: &mut crate::po
     // A COMPOUND MUST HAVE AT LEAST ONE PART. That is what makes `div,`
     // and `>*` invalid: the grammar has somewhere for a compound and
     // there is not one.
-    let mut j: i32 = usable(toks, i, n);
+    let head: i32 = usable(toks, i, n);
+    let mut j: i32 = past_bar(b, toks, head, n);
     let mut parts: i32 = 0;
     let mut more: i32 = 1;
     while more == 1 {
@@ -632,7 +742,8 @@ pub fn compound(mut out: &mut crate::port::Cells, b: &[u8], toks: &mut crate::po
                 }
                 crate::port::cells_push(out, op_universal());
                 parts += 1;
-                j = usable(toks, j + 3, n);
+                let nx: i32 = usable(toks, j + 3, n);
+                j = past_star_bar(b, toks, nx, n);
             } else if k == ct_colon() {
                 let at: i32 = usable(toks, j + 3, n);
                 let e: i32 = pseudo(out, b, toks, at, n, depth);
@@ -651,6 +762,15 @@ pub fn compound(mut out: &mut crate::port::Cells, b: &[u8], toks: &mut crate::po
     }
     return j;
 }
+pub(crate) fn pseudo_code_or_element(b: &[u8], toks: &mut crate::port::Cells, i: i32) -> i32 {
+    // One colon may introduce either, because CSS2's four elements are
+    // still spelled `:before` in the wild and the spec keeps both.
+    let c: i32 = pseudo_code(b, toks, i);
+    if c > 0 {
+        return c;
+    }
+    return element_code(b, toks, i);
+}
 pub fn pseudo(mut out: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, i: i32, n: i32, depth: i32) -> i32 {
     // What follows a `:`. A second `:` makes it a pseudo-ELEMENT, and
     // nome knows none that select -- so it is refused rather than
@@ -660,10 +780,34 @@ pub fn pseudo(mut out: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port
     }
     let k: i32 = crate::port::cells_at(toks, i);
     if k == ct_colon() {
-        return -1;
+        let nm: i32 = usable(toks, i + 3, n);
+        if nm >= n {
+            return -1;
+        }
+        if crate::port::cells_at(toks, nm) == ct_function() {
+            let fc: i32 = element_code(b, toks, nm);
+            if fc == 0 {
+                return -1;
+            }
+            let fshut: i32 = balanced_end(toks, nm + 3, n);
+            if fshut < 0 {
+                return slotted_arg(out, b, toks, nm + 3, n, fc, depth);
+            }
+            return slotted_arg(out, b, toks, nm + 3, fshut, fc, depth);
+        }
+        if crate::port::cells_at(toks, nm) != ct_ident() {
+            return -1;
+        }
+        let ec: i32 = element_code(b, toks, nm);
+        if ec == 0 {
+            return -1;
+        }
+        crate::port::cells_push(out, op_pseudo());
+        crate::port::cells_push(out, ec);
+        return nm + 3;
     }
     if k == ct_ident() {
-        let code: i32 = pseudo_code(b, toks, i);
+        let code: i32 = pseudo_code_or_element(b, toks, i);
         if code == 0 {
             return -1;
         }
@@ -694,7 +838,48 @@ pub fn pseudo(mut out: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port
     if takes_selector(fcode) == 1 {
         return sub_arg(out, b, toks, i + 3, shut, fcode, depth);
     }
+    if fcode == ps_lang() {
+        return lang_arg(out, toks, i + 3, shut);
+    }
     return -1;
+}
+pub(crate) fn slotted_arg(mut out: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, i: i32, shut: i32, code: i32, depth: i32) -> i32 {
+    // `::slotted(x)` and `::part(n)`: a compound selector inline, the
+    // same shape `:not(…)` takes.
+    if depth >= 16 {
+        return -1;
+    }
+    crate::port::cells_push(out, op_sub());
+    crate::port::cells_push(out, code);
+    let slot: i32 = crate::port::cells_len(out);
+    crate::port::cells_push(out, 0);
+    let e: i32 = selector_list(out, b, toks, i, shut, depth + 1);
+    if e < 0 {
+        return -1;
+    }
+    crate::port::cells_set(out, slot, crate::port::cells_len(out) - (slot + 1));
+    if shut >= crate::port::cells_len(toks) {
+        return shut;
+    }
+    return shut + 3;
+}
+pub(crate) fn lang_arg(mut out: &mut crate::port::Cells, toks: &mut crate::port::Cells, i: i32, shut: i32) -> i32 {
+    // `:lang(en)`. One identifier, and the match is a prefix test on the
+    // element's language -- which is why the token is kept rather than
+    // a code: there is no closed set of language tags.
+    let at: i32 = nospace(toks, i, shut);
+    if at >= shut {
+        return -1;
+    }
+    if crate::port::cells_at(toks, at) != ct_ident() {
+        return -1;
+    }
+    if nospace(toks, at + 3, shut) != shut {
+        return -1;
+    }
+    crate::port::cells_push(out, op_lang());
+    crate::port::cells_push(out, at);
+    return shut + 3;
 }
 pub(crate) fn sub_arg(mut out: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, i: i32, shut: i32, code: i32, depth: i32) -> i32 {
     // A functional pseudo whose argument is a selector list. The
@@ -733,6 +918,39 @@ pub(crate) fn ident_step(b: &[u8], toks: &mut crate::port::Cells, i: i32) -> i32
         return -1;
     }
     return 0;
+}
+pub(crate) fn unit_ndash(b: &[u8], toks: &mut crate::port::Cells, i: i32) -> i32 {
+    // If a dimension's unit is `n-` and then digits, those digits.
+    // Zero otherwise. `4n-1` has unit `n-1`, and the 1 is the B.
+    let u: i32 = i + 3;
+    if crate::port::cells_at(toks, u) != 27 {
+        return 0;
+    }
+    let span: i32 = crate::port::cells_at(toks, u + 2);
+    let at: i32 = crate::port::cells_at(toks, u + 1);
+    if span < 3 {
+        return 0;
+    }
+    if lower(crate::port::blob_u8(b, at)) != 110 {
+        return 0;
+    }
+    if crate::port::blob_u8(b, at + 1) != 45 {
+        return 0;
+    }
+    let mut v: i32 = 0;
+    let mut k: i32 = 2;
+    while k < span {
+        let c: i32 = crate::port::blob_u8(b, at + k);
+        if c < 48 {
+            return 0;
+        }
+        if c > 57 {
+            return 0;
+        }
+        v = (v * 10) + (c - 48);
+        k += 1;
+    }
+    return v;
 }
 pub(crate) fn unit_is_n(b: &[u8], toks: &mut crate::port::Cells, i: i32) -> i32 {
     // Is a dimension's unit exactly `n`? The unit token follows the
@@ -791,6 +1009,13 @@ pub(crate) fn nth_arg(mut out: &mut crate::port::Cells, b: &[u8], toks: &mut cra
         return emit_nth(out, code, 0, digits_value(b, crate::port::cells_at(toks, first_at + 1), crate::port::cells_at(toks, first_at + 2)), shut);
     }
     if k == ct_dimension() {
+        let nd: i32 = unit_ndash(b, toks, first_at);
+        if nd > 0 {
+            if nospace(toks, first_at + 3, shut) != shut {
+                return -1;
+            }
+            return emit_nth(out, code, digits_value(b, crate::port::cells_at(toks, first_at + 1), crate::port::cells_at(toks, first_at + 2)), 0 - nd, shut);
+        }
         if unit_is_n(b, toks, first_at) == 0 {
             return -1;
         }
@@ -856,6 +1081,8 @@ pub fn complex(mut out: &mut crate::port::Cells, b: &[u8], toks: &mut crate::por
                     return -1;
                 }
                 j = e;
+            } else if crate::port::cells_at(toks, after) == ct_comma() {
+                more = 0;
             } else if had_space(toks, spaced, after) == 0 {
                 more = 0;
             } else {
