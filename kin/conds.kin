@@ -1,0 +1,138 @@
+;; P2.19: which rules an at-rule's condition lets through.
+;;
+;; `@media (min-width: 40em) { p { color: red } }` contributes that `p` rule to
+;; the cascade only when the condition holds. Until now the cascade collected
+;; every style rule it could reach, so a rule inside `@media print` applied to
+;; a screen -- which is a wrong answer rather than a missing feature, and the
+;; gates said so.
+;;
+;; A MARK, NOT A PRUNE. The obvious implementation unlinks a false at-rule's
+;; subtree from the rule tree, and then nothing downstream needs telling. It is
+;; wrong for one reason: SPEC 5.3 rule 7 caches the PARSED sheet, and a medium
+;; is not a property of a sheet -- the same parsed stylesheet is asked about a
+;; page and a screen. Pruning would bake one answer into the shared arena. So
+;; this writes one cell per rule and the cascade reads it.
+;;
+;; `@container` IS NOT EVALUATED, and its contents keep applying. A container
+;; query asks about an element's container, which needs layout -- phase 5 --
+;; so there is nothing to ask yet. Answering `false` would be the other
+;; choice and it is worse: it would silently drop content that belongs on the
+;; page, where leaving it in shows too much rather than too little. The
+;; roadmap names it.
+(ns nome.conds
+  (:require [nome.lang :refer [I32 Blob Cells]]
+            [nome.port :refer [cells-len cells-at cells-push cells-set
+                               cells-drop]]
+            [nome.sheet :refer [rule-count rule-at rf-kind rf-next rf-parent
+                                rf-first-kid rf-name rf-prelude rf-prelude-end
+                                rk-at at-is-media at-is-supports]]
+            [nome.media :refer [parse-media matches]]
+            [nome.supports :refer [supports-condition]]
+            [kin.lang :refer [defn declarefn return let set while if comment do
+                              + - * < > <= >= == != quot]]))
+
+(declarefn next-in-tree)
+(declarefn condition-holds)
+
+(defn ^:pub ^I32 cd-mark [^:mut ^Cells applies ^Cells rules ^Blob b
+                          ^Cells toks ^:mut ^Cells prog ^:mut ^Cells levels
+                          ^:mut ^Cells tmp ^:mut ^Cells stack ^Cells mctx
+                          ^Cells vctx ^:mut ^Cells ev ^:mut ^Cells pstack
+                          ^:mut ^Cells work ^:mut ^Cells accs
+                          ^:mut ^Cells vals ^:mut ^Cells flags
+                          ^:mut ^Cells mprog ^:mut ^Cells mops
+                          ^:mut ^Cells mstack ^:mut ^Cells vmctx
+                          ^:mut ^Cells sels]
+  (comment "One cell per rule: 1 if every conditional at-rule above it holds,")
+  (comment "0 if any does not. Answers how many rules were marked.")
+  (comment "")
+  (comment "IN DOCUMENT ORDER, so a parent is always marked before its")
+  (comment "children and a child can read its parent's answer -- which is")
+  (comment "what makes `a false ancestor loses everything under it` one")
+  (comment "comparison rather than a walk up the tree per rule.")
+  (comment "")
+  (comment "A CONDITION THAT DOES NOT PARSE IS FALSE. For `@media` that")
+  (comment "needs nothing here -- `parse-media` already turns an unparsable")
+  (comment "query into `not all`, which is why mutating the check below")
+  (comment "changes no answer; it guards the different case of a prelude")
+  (comment "with no query in it at all. For `@supports` it does need saying:")
+  (comment "`supports-condition` answers -1 for a malformed one, CSS")
+  (comment "Conditional makes that rule INVALID rather than false, and an")
+  (comment "invalid rule contributes nothing -- which is the same mark.")
+  (let [^I32 n (rule-count rules)
+        ^:mut ^I32 i 0]
+    (cells-drop applies 0)
+    (while (< i n)
+      (do (cells-push applies 1)
+          (set i (+ i 1))))
+    (if (<= n 0)
+      (return 0))
+    (let [^:mut ^I32 r (rule-at rules 0 (rf-first-kid))]
+      (while (>= r 0)
+        (do (let [^I32 parent (rule-at rules r (rf-parent))
+                  ^:mut ^I32 ok 1]
+              (if (> parent 0)
+                (set ok (cells-at applies parent)))
+              (if (== ok 1)
+                (if (== (rule-at rules r (rf-kind)) (rk-at))
+                  (set ok (condition-holds rules b toks prog levels tmp stack
+                                           mctx vctx ev pstack work accs vals
+                                           flags mprog mops mstack vmctx sels
+                                           r))))
+              (cells-set applies r ok))
+            (set r (next-in-tree rules r)))))
+    (return n)))
+
+(defn ^I32 condition-holds [^Cells rules ^Blob b ^Cells toks
+                            ^:mut ^Cells prog ^:mut ^Cells levels
+                            ^:mut ^Cells tmp ^:mut ^Cells stack ^Cells mctx
+                            ^Cells vctx ^:mut ^Cells ev ^:mut ^Cells pstack
+                            ^:mut ^Cells work ^:mut ^Cells accs
+                            ^:mut ^Cells vals ^:mut ^Cells flags
+                            ^:mut ^Cells mprog ^:mut ^Cells mops
+                            ^:mut ^Cells mstack ^:mut ^Cells vmctx
+                            ^:mut ^Cells sels ^I32 r]
+  (comment "Does this at-rule's condition hold? 1 for one that does and for")
+  (comment "every at-rule that has no condition -- `@font-face` and")
+  (comment "`@layer` are not conditional and their contents always apply.")
+  (let [^I32 name (rule-at rules r (rf-name))
+        ^I32 from (rule-at rules r (rf-prelude))
+        ^I32 to (rule-at rules r (rf-prelude-end))]
+    (if (== (at-is-media b toks name) 1)
+      (do (cells-drop prog 0)
+          (if (== (parse-media prog levels tmp b toks from to) 0)
+            (return 0))
+          (return (matches stack prog mctx vctx))))
+    (if (== (at-is-supports b toks name) 1)
+      (do (let [^I32 got (supports-condition levels ev pstack work accs vals
+                                             flags mprog mops mstack vmctx
+                                             sels b toks from to)]
+            (if (< got 0)
+              (return 0))
+            (return got))))
+    (return 1)))
+
+(defn ^I32 next-in-tree [^Cells rules ^I32 r]
+  (comment "Document order, the same walk the cascade uses. See D198.")
+  (let [^I32 kid (rule-at rules r (rf-first-kid))]
+    (if (>= kid 0)
+      (return kid))
+    (let [^:mut ^I32 up r]
+      (while (>= up 0)
+        (do (let [^I32 nx (rule-at rules up (rf-next))]
+              (if (>= nx 0)
+                (return nx))
+              (set up (rule-at rules up (rf-parent)))))))
+    (return -1)))
+
+(defn ^:pub ^I32 cd-applies [^Cells applies ^I32 r]
+  (comment "Does this rule apply? A rule past the end of the mark applies,")
+  (comment "which is what a caller that did no marking at all gets -- so")
+  (comment "passing an empty arena means `everything applies` rather than")
+  (comment "`nothing does`. The safe direction: an engine that forgot to")
+  (comment "mark shows too much rather than too little.")
+  (if (< r 0)
+    (return 1))
+  (if (>= r (cells-len applies))
+    (return 1))
+  (return (cells-at applies r)))

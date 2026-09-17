@@ -349,6 +349,14 @@ public final class Sheet {
         }
         return 1;
     }
+    public static int atIsMedia(byte[] b, nome.Port.Cells toks, int i) {
+        // Is the at-keyword at token `i` `@media`?
+        return atNameIs(b, toks, i, 5, 0);
+    }
+    public static int atIsSupports(byte[] b, nome.Port.Cells toks, int i) {
+        // And `@supports`.
+        return atNameIs(b, toks, i, 8, 1);
+    }
     public static int atIsLayer(byte[] b, nome.Port.Cells toks, int i) {
         // Is the at-keyword at token `i` `@layer`? Exported because the
         // cascade has to ask -- `nome.layers` needs the five-letter word

@@ -2171,7 +2171,31 @@ live with it.
     substituted text and does not re-validate it.
   - [ ] **The substitution joined to `bb absolute`**, so that
     `width: var(--a)` computes to a number rather than to text.
-- [ ] **P2.19 — `@media`, `@supports`, `@container`.**
+- [~] **P2.19 — `@media`, `@supports`, `@container`.** `kin/conds.kin`,
+  covered by `bb cascade` — 70 of 70. The walk D198 built is what made it
+  expressible: a false condition drops a SUBTREE, which a walk over arena
+  indices had no way to say. See D216.
+  - [x] **`@media`**, through `media/parse-media` and `media/matches`, which
+    `bb media` already stood over — what was missing was only the wiring.
+  - [x] **`@supports`**, through `supports/supports-condition`. A malformed
+    condition makes the rule INVALID rather than false (CSS Conditional),
+    and an invalid rule contributes nothing, which is the same mark.
+  - [x] **A false ancestor loses everything under it**, which the
+    document-order walk makes one comparison rather than a walk up the tree
+    per rule.
+  - [x] **A MARK, NOT A PRUNE.** Unlinking a false at-rule's subtree would
+    need nothing downstream told and is wrong for one reason: SPEC §5.3 rule
+    7 caches the PARSED sheet, and a medium is not a property of a sheet —
+    the same parsed stylesheet is asked about a page and a screen.
+  - [ ] **`@container`**, whose condition is NOT evaluated and whose
+    contents keep applying. A container query asks about an element's
+    container, which needs layout — phase 5. Answering `false` is the other
+    choice and it is worse: it would silently drop content that belongs on
+    the page, where leaving it in shows too much rather than too little.
+    Six vendored colour rows also wait on container UNITS.
+  - [ ] **The medium is the harness's**, hard-coded to a screen at the
+    corpus's viewport. Where a real one comes from is P2.20's config and
+    P2.23's host layer.
 - [ ] **P2.20 — The resolve phase.** Every referenced URL fetched; every image's
   intrinsic metadata; **the font set closure** (SPEC §2.1) so stage 2 never needs
   a font it does not hold. The registry it fetches through is P2.2's.
@@ -2520,6 +2544,7 @@ would rather kin stayed still).
 | [ ] | D213 | An angle in the math layer is DEGREES AT `one`, the math layer does NOT WRAP, and the hue is what wraps | The scale is the one `angle-degrees` already answers a bare hue at, so a hue read off a token and a hue computed by a `calc()` are the same number in the same unit -- no conversion at the consumer and no second scale to get wrong. Millidegrees would have bought range and cost that. What the choice does cost IS range: a turn at `one` times 360 is most of an i32, so `turn` clamps its input at 5.9 and `rad` at 11.9, and the result clamps at 1200 degrees. Every hue is inside that because a hue wraps. AND THE WRAP IS THE DIVISION OF LABOUR: `angle-of` must not wrap, because `calc(2turn + 50deg)` needs both terms whole and wrapping mid-sum turns two additions into a wrong answer rather than a large one; `hue-degrees` must, because a hue is an angle modulo a turn. So `angle-degrees` keeps wrapping FIRST for a bare token, where it is exact for any magnitude, and the calc path clamps instead -- two behaviours for two situations rather than one compromise for both |
 | [ ] | D214 | A custom property's cascade key is NEGATIVE, `-2 - index`, so that every existing test of a property key keeps meaning what it meant | A custom property has to cascade by name -- `propname/property-row` answers -1 for any name with no row, so `--a` and `--b` would share one key and fight over one winner. Numbering them ABOVE the table would have been the obvious choice and would have broken every `< 0` in the engine into a bug: `shorthand/one-decl` refuses to expand a negative property and `values/decl-keeps` refuses to grammar check one, and both are right about a custom property for the same reason they are right about an unknown one. Numbering them below -1 keeps `>= 0` meaning a property the table knows and `-1` meaning a name CSS has not got, and neither file had to be told anything. What it does cost is that `propname/inherits` must not be asked -- kin does not bounds check an arena read -- so `computed/inherited` answers for a custom property first, which is also where the rule that every custom property inherits belongs |
 | [ ] | D215 | `var()` SUBSTITUTION IS TEXT SURGERY AND IT IS THE HOST'S; kin says which `var()`, what it names, and where its fallback is | A `var()` in one sheet may name a custom property declared in another, so the replacement tokens come from a different `Blob` -- and a token record is a byte offset into ONE blob, so a spliced stream would have to carry a blob tag on every token. `nome.lang` cannot build a blob from an arena either (D190). So the split is D190's and D208's: kin owns the analysis and the ORDER, the host owns the splice and re-tokenizes. THE DEPTH IS BOUNDED BY THE HOST because `--a: var(--b)` with `--b: var(--a)` is legal CSS to write and an engine that followed it would not stop -- CSS Variables calls that invalid at computed-value time, which is a third answer beside valid and dropped |
+| [ ] | D216 | An at-rule condition MARKS its subtree rather than pruning it, because SPEC §5.3 rule 7 caches the PARSED sheet and a medium is not a property of a sheet | Unlinking a false at-rule's subtree from the rule tree is the obvious implementation and needs nothing downstream told. It bakes one medium's answer into an arena that rule 7 says is shared -- the same parsed stylesheet is asked about a page and a screen, and a print engine renders both. So `cd-mark` writes one cell per rule and `cc-collect` reads it, which costs a cell per rule per medium and keeps the sheet a sheet. THE MARK PROPAGATES DOWN IN ONE COMPARISON because the walk is in document order: a parent is always marked before its children, so a child reads its parent's answer instead of walking up. And `@container` is deliberately NOT evaluated -- its condition needs layout, and answering `false` would silently drop content that belongs on the page, where leaving it in shows too much rather than too little. An unmarked rule applies, so a caller that passes an empty arena gets everything, which is the same direction |
 | [ ] | D126 | The flattened tree answers a node's CHILDREN, not its successor | A flattened `next sibling` would have to know how the node was reached -- as a slot's assignment or as a plain child -- and there is nowhere to keep that. Children at a time needs no memory of the walk, and it is the shape layout wants: a box tree is built from a node's children |
 | [ ] | D125 | A slot's assignment is stored ONE WAY and derived the other | `slotof[n]` is the slot a node went to; a slot's list is the host's children whose `slotof` is that slot, in tree order. Storing the list as well would be storing the same fact twice, and two copies of a fact are a chance for them to disagree -- which is the bug an arena is supposed to make impossible |
 | [ ] | D124 | A pipeline's exit status is the gate, and reading its tail is not | The identity gate had been failing on the Rust arm for a commit, because `check … \| tail -3` shows three of four targets and the pipeline's status is `tail`'s. The rule is to read what the gate RETURNS; a gate whose output is skimmed is a gate that has been turned off |

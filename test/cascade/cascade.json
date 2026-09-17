@@ -14,7 +14,9 @@
    "on": "p",
    "want": {
     "color": "red"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "nothing matches",
@@ -29,7 +31,9 @@
    "on": "p",
    "want": {
     "color": ""
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "specificity beats order",
@@ -44,7 +48,9 @@
    "on": "p",
    "want": {
     "color": "blue"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "specificity beats order the other way round",
@@ -59,7 +65,9 @@
    "on": "p",
    "want": {
     "color": "blue"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "order breaks a specificity tie",
@@ -74,7 +82,9 @@
    "on": "p",
    "want": {
     "color": "blue"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "the last of two identical wins",
@@ -89,7 +99,9 @@
    "on": "p",
    "want": {
     "color": "blue"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "later in the same block wins",
@@ -104,7 +116,9 @@
    "on": "p",
    "want": {
     "color": "blue"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "important beats specificity",
@@ -119,7 +133,9 @@
    "on": "p",
    "want": {
     "color": "blue"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "author beats user",
@@ -139,7 +155,9 @@
    "on": "p",
    "want": {
     "color": "blue"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "author beats user whatever the order",
@@ -159,7 +177,9 @@
    "on": "p",
    "want": {
     "color": "blue"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "important user beats important author",
@@ -179,7 +199,9 @@
    "on": "p",
    "want": {
     "color": "blue"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "important ua beats important author",
@@ -199,7 +221,9 @@
    "on": "p",
    "want": {
     "color": "blue"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "normal author beats normal ua",
@@ -219,7 +243,9 @@
    "on": "p",
    "want": {
     "color": "blue"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "important author beats normal author however specific",
@@ -234,7 +260,9 @@
    "on": "p",
    "want": {
     "color": "blue"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "a normal outer context wins",
@@ -254,7 +282,9 @@
    "on": "p",
    "want": {
     "color": "blue"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "an important inner context wins",
@@ -274,7 +304,9 @@
    "on": "p",
    "want": {
     "color": "blue"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "a selector list takes the matching member's specificity",
@@ -289,7 +321,9 @@
    "on": "p",
    "want": {
     "color": "blue"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "and not the other member's",
@@ -304,7 +338,9 @@
    "on": "p",
    "want": {
     "color": "blue"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "two properties at once",
@@ -320,7 +356,9 @@
    "want": {
     "color": "red",
     "margin-top": "1px"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "an invalid declaration never applies",
@@ -335,7 +373,9 @@
    "on": "p",
    "want": {
     "color": "red"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "a declaration for an unknown property never applies",
@@ -350,7 +390,9 @@
    "on": "p",
    "want": {
     "color": "red"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "a descendant selector reaches it",
@@ -365,7 +407,9 @@
    "on": "p",
    "want": {
     "color": "blue"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "a selector for the wrong element does not",
@@ -380,7 +424,9 @@
    "on": "outer",
    "want": {
     "color": ""
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "an inline style beats an id",
@@ -395,7 +441,9 @@
    "on": "p",
    "want": {
     "color": "teal"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "an inline style loses to an important author rule",
@@ -410,7 +458,9 @@
    "on": "p",
    "want": {
     "color": "blue"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "an important inline style beats an important author rule",
@@ -425,7 +475,9 @@
    "on": "p",
    "want": {
     "color": "teal"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "an important inline style loses to an important user rule",
@@ -440,7 +492,9 @@
    "on": "p",
    "want": {
     "color": "blue"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "an inline style beats a normal user rule",
@@ -455,7 +509,9 @@
    "on": "p",
    "want": {
     "color": "teal"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "an inline style loses to an important rule from an inner context",
@@ -470,7 +526,9 @@
    "on": "p",
    "want": {
     "color": "blue"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "later in the style attribute wins",
@@ -479,7 +537,9 @@
    "on": "p",
    "want": {
     "color": "blue"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "an invalid inline declaration never applies",
@@ -494,7 +554,9 @@
    "on": "p",
    "want": {
     "color": "blue"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "a brace in a style attribute is a bad declaration",
@@ -503,7 +565,9 @@
    "on": "p",
    "want": {
     "color": "teal"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "an element with no style attribute has no inline candidate",
@@ -518,7 +582,9 @@
    "on": "p",
    "want": {
     "color": "blue"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "an inline style on another element does not reach this one",
@@ -533,7 +599,9 @@
    "on": "outer",
    "want": {
     "color": "blue"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "a rule inside a media block is where it is written",
@@ -548,7 +616,9 @@
    "on": "p",
    "want": {
     "color": "blue"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "and a later media block is later",
@@ -563,7 +633,9 @@
    "on": "p",
    "want": {
     "color": "red"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "two blocks deep is still where it is written",
@@ -578,7 +650,9 @@
    "on": "p",
    "want": {
     "color": "blue"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "and a rule after a block is after everything in it",
@@ -593,7 +667,9 @@
    "on": "p",
    "want": {
     "color": "red"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "an unlayered rule beats a layer however late the layer is",
@@ -608,7 +684,9 @@
    "on": "p",
    "want": {
     "color": "blue"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "a later layer beats an earlier one",
@@ -623,7 +701,9 @@
    "on": "p",
    "want": {
     "color": "blue"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "and the order is the layer's, not the block's",
@@ -638,7 +718,9 @@
    "on": "p",
    "want": {
     "color": "blue"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "importance reverses the layers",
@@ -653,7 +735,9 @@
    "on": "p",
    "want": {
     "color": "red"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "an important layered rule beats an important unlayered one",
@@ -668,7 +752,9 @@
    "on": "p",
    "want": {
     "color": "red"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "a layer beats specificity",
@@ -683,7 +769,9 @@
    "on": "p",
    "want": {
     "color": "blue"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "a nested layer sorts before its parent",
@@ -698,7 +786,9 @@
    "on": "p",
    "want": {
     "color": "red"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "and before a sibling of its parent declared later",
@@ -713,7 +803,9 @@
    "on": "p",
    "want": {
     "color": "blue"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "a dotted name is the same layer as a nested block",
@@ -728,7 +820,9 @@
    "on": "p",
    "want": {
     "color": "blue"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "a layer declared twice keeps its first position",
@@ -743,7 +837,9 @@
    "on": "p",
    "want": {
     "color": "blue"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "an anonymous layer is its own layer",
@@ -758,7 +854,9 @@
    "on": "p",
    "want": {
     "color": "red"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "and an anonymous layer is never merged with a named one",
@@ -773,7 +871,9 @@
    "on": "p",
    "want": {
     "color": "teal"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "a layer inside a media block is still a layer",
@@ -788,7 +888,9 @@
    "on": "p",
    "want": {
     "color": "blue"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "the statement form fixes the order",
@@ -803,7 +905,9 @@
    "on": "p",
    "want": {
     "color": "red"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "an inline style beats a layer",
@@ -818,7 +922,9 @@
    "on": "p",
    "want": {
     "color": "teal"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "the origin outranks the layer",
@@ -838,7 +944,9 @@
    "on": "p",
    "want": {
     "color": "blue"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "a layer name is case sensitive",
@@ -853,7 +961,9 @@
    "on": "p",
    "want": {
     "color": "blue"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "two sheets in one origin share a layer",
@@ -871,6 +981,229 @@
     }
    ],
    "on": "p",
+   "want": {
+    "color": "red"
+   },
+   "vw": 51200,
+   "vh": 38400
+  },
+  {
+   "name": "a false media condition contributes nothing",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { color: blue } @media print { p { color: red } }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "vw": 51200,
+   "vh": 38400,
+   "want": {
+    "color": "blue"
+   }
+  },
+  {
+   "name": "and a true one contributes",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { color: blue } @media screen { p { color: red } }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "vw": 51200,
+   "vh": 38400,
+   "want": {
+    "color": "red"
+   }
+  },
+  {
+   "name": "a width query against the viewport",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { color: blue } @media (min-width: 400px) { p { color: red } }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "vw": 51200,
+   "vh": 38400,
+   "want": {
+    "color": "red"
+   }
+  },
+  {
+   "name": "and the same query when it does not hold",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { color: blue } @media (min-width: 4000px) { p { color: red } }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "vw": 51200,
+   "vh": 38400,
+   "want": {
+    "color": "blue"
+   }
+  },
+  {
+   "name": "a false ancestor loses everything under it",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { color: blue } @media print { @media screen { p { color: red } } }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "vw": 51200,
+   "vh": 38400,
+   "want": {
+    "color": "blue"
+   }
+  },
+  {
+   "name": "and a true ancestor keeps a true child",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { color: blue } @media screen { @media (min-width: 400px) { p { color: red } } }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "vw": 51200,
+   "vh": 38400,
+   "want": {
+    "color": "red"
+   }
+  },
+  {
+   "name": "a media query that does not parse is not all",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { color: blue } @media (min-width: ) { p { color: red } }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "vw": 51200,
+   "vh": 38400,
+   "want": {
+    "color": "blue"
+   }
+  },
+  {
+   "name": "a supports condition that holds",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { color: blue } @supports (color: red) { p { color: red } }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "vw": 51200,
+   "vh": 38400,
+   "want": {
+    "color": "red"
+   }
+  },
+  {
+   "name": "and one that does not",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { color: blue } @supports (color: nonsense) { p { color: red } }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "vw": 51200,
+   "vh": 38400,
+   "want": {
+    "color": "blue"
+   }
+  },
+  {
+   "name": "a supports condition on an unknown property",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { color: blue } @supports (nope: 1) { p { color: red } }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "vw": 51200,
+   "vh": 38400,
+   "want": {
+    "color": "blue"
+   }
+  },
+  {
+   "name": "not inverts a supports condition",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { color: blue } @supports not (nope: 1) { p { color: red } }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "vw": 51200,
+   "vh": 38400,
+   "want": {
+    "color": "red"
+   }
+  },
+  {
+   "name": "a layer inside a false media block declares nothing that applies",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "@layer a, b; @layer b { p { color: blue } } @media print { @layer a { p { color: red } } }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "vw": 51200,
+   "vh": 38400,
+   "want": {
+    "color": "blue"
+   }
+  },
+  {
+   "name": "an at-rule with no condition is not conditional",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "@layer x { p { color: red } }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "vw": 51200,
+   "vh": 38400,
    "want": {
     "color": "red"
    }

@@ -399,6 +399,16 @@ func atNameIs(b []byte, toks *port.Cells, i int32, size int32, which int32) int3
 	return 1
 }
 
+func AtIsMedia(b []byte, toks *port.Cells, i int32) int32 {
+	// Is the at-keyword at token `i` `@media`?
+	return atNameIs(b, toks, i, 5, 0)
+}
+
+func AtIsSupports(b []byte, toks *port.Cells, i int32) int32 {
+	// And `@supports`.
+	return atNameIs(b, toks, i, 8, 1)
+}
+
 func AtIsLayer(b []byte, toks *port.Cells, i int32) int32 {
 	// Is the at-keyword at token `i` `@layer`? Exported because the
 	// cascade has to ask -- `nome.layers` needs the five-letter word

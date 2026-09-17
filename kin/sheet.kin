@@ -283,6 +283,14 @@
       (return 0))
     (return 1)))
 
+(defn ^:pub ^I32 at-is-media [^Blob b ^Cells toks ^I32 i]
+  (comment "Is the at-keyword at token `i` `@media`?")
+  (return (at-name-is b toks i 5 0)))
+
+(defn ^:pub ^I32 at-is-supports [^Blob b ^Cells toks ^I32 i]
+  (comment "And `@supports`.")
+  (return (at-name-is b toks i 8 1)))
+
 (defn ^:pub ^I32 at-is-layer [^Blob b ^Cells toks ^I32 i]
   (comment "Is the at-keyword at token `i` `@layer`? Exported because the")
   (comment "cascade has to ask -- `nome.layers` needs the five-letter word")

@@ -150,7 +150,7 @@ public static class Cascade {
         nome.Port.CellsPush(cand, origin);
         return row;
     }
-    public static int CcCollect(nome.Port.Cells cand, nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells sels, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] b, nome.Port.Cells toks, nome.Port.Cells bounds, nome.Port.Cells owner, nome.Port.Cells ord, int el, int root, nome.Port.Cells slotof, nome.Port.Cells reg, int scope, int which, int origin, int ctx) {
+    public static int CcCollect(nome.Port.Cells cand, nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells sels, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] b, nome.Port.Cells toks, nome.Port.Cells bounds, nome.Port.Cells owner, nome.Port.Cells ord, nome.Port.Cells applies, int el, int root, nome.Port.Cells slotof, nome.Port.Cells reg, int scope, int which, int origin, int ctx) {
         // Every declaration of this sheet that applies to `el`, appended as
         // candidates. Answers how many were added.
         // 
@@ -170,9 +170,11 @@ public static class Cascade {
         // in -- `nome.layers` fills it, per sheet, and `ord` turns a layer
         // into the slot the cascade sorts by, per ORIGIN.
         // 
-        // It is also the walk an `@media` CONDITION will need: a false
-        // condition prunes a SUBTREE, which a walk over arena indices has
-        // no way to express. See the roadmap, P2.19.
+        // AND IT IS THE WALK AN AT-RULE CONDITION NEEDED. `applies` is
+        // `nome.conds`'s answer, one cell per rule, and a rule whose
+        // condition failed -- or whose ANCESTOR'S did -- is 0 and
+        // contributes nothing. A walk over arena indices could not have
+        // said that, because a subtree is not a range of indices.
         // 
         // THE SPECIFICITY IS THE MATCHING SELECTOR'S, not the rule's. A
         // rule's prelude is a LIST, and `a, #b` matching an `<a>` is
@@ -186,16 +188,18 @@ public static class Cascade {
         }
         int r = Sheet.RuleAt(rules, 0, Sheet.RfFirstKid());
         while (r >= 0) {
-            if (Sheet.RuleAt(rules, r, Sheet.RfKind()) == Sheet.RkStyle()) {
-                int spec = BestSpec(rules, decls, sels, nodes, attrs, text, b, toks, bounds, r, el, root, slotof, reg, scope);
-                if (spec >= 0) {
-                    int d = Sheet.RuleAt(rules, r, Sheet.RfFirstDecl());
-                    while (d >= 0) {
-                        int prop = Sheet.DeclAt(decls, d, Sheet.DfProp());
-                        int imp = Sheet.DeclAt(decls, d, Sheet.DfImportant());
-                        CcAdd(cand, prop, which, d, CcRank(origin, imp, ctx, 0, Layers.LySlot(ord, nome.Port.CellsAt(owner, r))), spec, origin);
-                        added += 1;
-                        d = Sheet.DeclAt(decls, d, Sheet.DfNext());
+            if (Conds.CdApplies(applies, r) == 1) {
+                if (Sheet.RuleAt(rules, r, Sheet.RfKind()) == Sheet.RkStyle()) {
+                    int spec = BestSpec(rules, decls, sels, nodes, attrs, text, b, toks, bounds, r, el, root, slotof, reg, scope);
+                    if (spec >= 0) {
+                        int d = Sheet.RuleAt(rules, r, Sheet.RfFirstDecl());
+                        while (d >= 0) {
+                            int prop = Sheet.DeclAt(decls, d, Sheet.DfProp());
+                            int imp = Sheet.DeclAt(decls, d, Sheet.DfImportant());
+                            CcAdd(cand, prop, which, d, CcRank(origin, imp, ctx, 0, Layers.LySlot(ord, nome.Port.CellsAt(owner, r))), spec, origin);
+                            added += 1;
+                            d = Sheet.DeclAt(decls, d, Sheet.DfNext());
+                        }
                     }
                 }
             }

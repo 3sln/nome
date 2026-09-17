@@ -13,7 +13,9 @@
    "on": "c",
    "want": {
     "color": "red"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "through an element that declares nothing",
@@ -28,7 +30,9 @@
    "on": "c",
    "want": {
     "color": "red"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "a non-inherited property with no declaration is initial",
@@ -43,7 +47,9 @@
    "on": "c",
    "want": {
     "display": "inline"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "and an inherited property with no declaration anywhere is initial",
@@ -58,7 +64,9 @@
    "on": "c",
    "want": {
     "color": "canvastext"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "a declaration on the element is the specified value",
@@ -73,7 +81,9 @@
    "on": "c",
    "want": {
     "color": "blue"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "and the cascade decides which declaration that is",
@@ -88,7 +98,9 @@
    "on": "c",
    "want": {
     "color": "blue"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "inherit takes the parent's",
@@ -103,7 +115,9 @@
    "on": "c",
    "want": {
     "color": "teal"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "inherit works for a property that does not inherit",
@@ -118,7 +132,9 @@
    "on": "c",
    "want": {
     "display": "flex"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "inherit on the root element is initial",
@@ -133,7 +149,9 @@
    "on": "a",
    "want": {
     "color": "canvastext"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "inherit chains",
@@ -148,7 +166,9 @@
    "on": "c",
    "want": {
     "color": "red"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "initial is the initial value",
@@ -163,7 +183,9 @@
    "on": "c",
    "want": {
     "color": "canvastext"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "and initial stops inheritance for the children below it",
@@ -178,7 +200,9 @@
    "on": "c",
    "want": {
     "color": "canvastext"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "unset on an inherited property is inherit",
@@ -193,7 +217,9 @@
    "on": "c",
    "want": {
     "color": "red"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "unset on a non-inherited property is initial",
@@ -208,7 +234,9 @@
    "on": "c",
    "want": {
     "display": "inline"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "revert rolls back to the previous origin",
@@ -228,7 +256,9 @@
    "on": "c",
    "want": {
     "color": "red"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "revert skips the origin it was written in",
@@ -248,7 +278,9 @@
    "on": "c",
    "want": {
     "color": "red"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "revert past two origins",
@@ -268,7 +300,9 @@
    "on": "c",
    "want": {
     "color": "red"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "revert with nothing below it inherits",
@@ -288,7 +322,9 @@
    "on": "c",
    "want": {
     "color": "red"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "revert with nothing below it and nothing to inherit is initial",
@@ -303,7 +339,9 @@
    "on": "c",
    "want": {
     "color": "canvastext"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "revert in the ua origin has nothing below it",
@@ -323,7 +361,9 @@
    "on": "c",
    "want": {
     "color": "red"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "revert to a declaration that is itself inherit",
@@ -343,7 +383,9 @@
    "on": "c",
    "want": {
     "color": "red"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "revert-layer is not resolved here",
@@ -358,7 +400,9 @@
    "on": "c",
    "want": {
     "color": "?unresolved"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "a wide keyword loses the cascade like any other declaration",
@@ -373,7 +417,9 @@
    "on": "c",
    "want": {
     "color": "red"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "and wins it like any other declaration",
@@ -388,7 +434,9 @@
    "on": "c",
    "want": {
     "color": "canvastext"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "two properties at once",
@@ -404,7 +452,9 @@
    "want": {
     "color": "red",
     "display": "inline"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "inherit is not a value the grammar has to know",
@@ -419,7 +469,9 @@
    "on": "c",
    "want": {
     "width": "3px"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "inherit takes the parent's value, not the nearest ancestor's",
@@ -434,7 +486,9 @@
    "on": "c",
    "want": {
     "width": "auto"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "one value goes to all four sides",
@@ -452,7 +506,9 @@
     "margin-right": "1px",
     "margin-bottom": "1px",
     "margin-left": "1px"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "two values are block then inline",
@@ -470,7 +526,9 @@
     "margin-right": "2px",
     "margin-bottom": "1px",
     "margin-left": "2px"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "three values put the third on the bottom",
@@ -488,7 +546,9 @@
     "margin-right": "2px",
     "margin-bottom": "3px",
     "margin-left": "2px"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "four values are top right bottom left",
@@ -506,7 +566,9 @@
     "margin-right": "2px",
     "margin-bottom": "3px",
     "margin-left": "4px"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "a longhand after a shorthand wins",
@@ -522,7 +584,9 @@
    "want": {
     "margin-top": "9px",
     "margin-left": "1px"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "and a shorthand after a longhand wins",
@@ -538,7 +602,9 @@
    "want": {
     "margin-top": "1px",
     "margin-left": "1px"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "a shorthand in an earlier rule loses to a longhand in a later one",
@@ -554,7 +620,9 @@
    "want": {
     "margin-bottom": "9px",
     "margin-top": "1px"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "a pair shorthand gives one value to both",
@@ -570,7 +638,9 @@
    "want": {
     "row-gap": "1px",
     "column-gap": "1px"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "and two values one each",
@@ -586,7 +656,9 @@
    "want": {
     "row-gap": "1px",
     "column-gap": "2px"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "a pair whose syntax names its longhands",
@@ -602,7 +674,9 @@
    "want": {
     "align-items": "start",
     "justify-items": "end"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "inset is a box shorthand over four differently named longhands",
@@ -620,7 +694,9 @@
     "right": "2px",
     "bottom": "3px",
     "left": "4px"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "a wide keyword on a shorthand reaches every longhand",
@@ -636,7 +712,9 @@
    "want": {
     "margin-left": "5px",
     "margin-top": "0"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "a shorthand is not itself a declaration any more",
@@ -651,7 +729,9 @@
    "on": "c",
    "want": {
     "margin": ""
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "an important shorthand makes important longhands",
@@ -666,7 +746,9 @@
    "on": "c",
    "want": {
     "margin-top": "1px"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "a shorthand with no generic shape is left alone",
@@ -681,7 +763,9 @@
    "on": "c",
    "want": {
     "border-top-width": "medium"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "a shorthand inside a media block expands where it is written",
@@ -697,7 +781,9 @@
    "want": {
     "margin-top": "9px",
     "margin-left": "1px"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "a nested shorthand expands the whole way",
@@ -713,7 +799,9 @@
    "want": {
     "padding-top": "1px",
     "padding-left": "2px"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "a custom property cascades by name",
@@ -729,7 +817,9 @@
    "want": {
     "--a": "1px",
     "--b": "2px"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "and two names do not share a winner",
@@ -745,7 +835,9 @@
    "want": {
     "--a": "1px",
     "--b": "9px"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "a custom property name is case sensitive",
@@ -761,7 +853,9 @@
    "want": {
     "--a": "1px",
     "--A": "2px"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "a custom property inherits",
@@ -776,7 +870,9 @@
    "on": "c",
    "want": {
     "--a": "1px"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "the later declaration of one name wins",
@@ -791,7 +887,9 @@
    "on": "c",
    "want": {
     "--a": "2px"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "and the cascade decides it like any other property",
@@ -806,7 +904,9 @@
    "on": "c",
    "want": {
     "--a": "9px"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "a custom property keeps a value no property would take",
@@ -821,7 +921,9 @@
    "on": "c",
    "want": {
     "--a": "1px solid nonsense"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "a name nothing declared has no key",
@@ -836,7 +938,9 @@
    "on": "c",
    "want": {
     "--zz": "?unknown property"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "var reads a custom property",
@@ -851,7 +955,9 @@
    "on": "c",
    "want": {
     "width": "3px"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "var reads an inherited one",
@@ -866,7 +972,9 @@
    "on": "c",
    "want": {
     "width": "3px"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "var inside a custom property",
@@ -881,7 +989,9 @@
    "on": "c",
    "want": {
     "width": "3px"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "var with a missing property takes the fallback",
@@ -896,7 +1006,9 @@
    "on": "c",
    "want": {
     "width": "5px"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "var with a present property ignores the fallback",
@@ -911,7 +1023,9 @@
    "on": "c",
    "want": {
     "width": "3px"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "a fallback is everything after the first comma",
@@ -926,7 +1040,9 @@
    "on": "c",
    "want": {
     "width": "1px, 2px"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "a fallback may itself be a var",
@@ -941,7 +1057,9 @@
    "on": "c",
    "want": {
     "width": "7px"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "var with no property and no fallback is invalid at computed-value time",
@@ -956,7 +1074,9 @@
    "on": "c",
    "want": {
     "width": "?invalid at computed-value time"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "two vars in one value",
@@ -971,7 +1091,9 @@
    "on": "c",
    "want": {
     "margin-top": "1px"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "a var in the middle of a value",
@@ -986,7 +1108,9 @@
    "on": "c",
    "want": {
     "width": "calc(2px + 1px)"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "a cycle is invalid at computed-value time",
@@ -1001,7 +1125,9 @@
    "on": "c",
    "want": {
     "width": "?invalid at computed-value time"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "a self reference is a cycle too",
@@ -1016,7 +1142,9 @@
    "on": "c",
    "want": {
     "width": "?invalid at computed-value time"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "var is case insensitive but the name is not",
@@ -1031,7 +1159,9 @@
    "on": "c",
    "want": {
     "width": "3px"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   },
   {
    "name": "a var naming a differently cased property is missing",
@@ -1046,7 +1176,9 @@
    "on": "c",
    "want": {
     "width": "9px"
-   }
+   },
+   "vw": 51200,
+   "vh": 38400
   }
  ]
 }

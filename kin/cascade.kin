@@ -30,6 +30,7 @@
                                 rf-first-kid rf-sel rf-sel-len
                                 rf-first-decl rk-style decl-at df-next
                                 df-important df-prop build-style]]
+            [nome.conds :refer [cd-applies]]
             [nome.layers :refer [ly-unlayered ly-slot]]
             [nome.selectors :refer [match-complex selector-at selector-count
                                     specificity]]
@@ -181,7 +182,7 @@
 (defn ^:pub ^I32 cc-collect
   [^:mut ^Cells cand ^Cells rules ^Cells decls ^Cells sels ^Cells nodes
    ^Cells attrs ^Cells text ^Blob b ^Cells toks ^:mut ^Cells bounds
-   ^Cells owner ^Cells ord
+   ^Cells owner ^Cells ord ^Cells applies
    ^I32 el ^I32 root ^Cells slotof ^Cells reg ^I32 scope ^I32 which
    ^I32 origin ^I32 ctx]
   (comment "Every declaration of this sheet that applies to `el`, appended as")
@@ -203,9 +204,11 @@
   (comment "in -- `nome.layers` fills it, per sheet, and `ord` turns a layer")
   (comment "into the slot the cascade sorts by, per ORIGIN.")
   (comment "")
-  (comment "It is also the walk an `@media` CONDITION will need: a false")
-  (comment "condition prunes a SUBTREE, which a walk over arena indices has")
-  (comment "no way to express. See the roadmap, P2.19.")
+  (comment "AND IT IS THE WALK AN AT-RULE CONDITION NEEDED. `applies` is")
+  (comment "`nome.conds`'s answer, one cell per rule, and a rule whose")
+  (comment "condition failed -- or whose ANCESTOR'S did -- is 0 and")
+  (comment "contributes nothing. A walk over arena indices could not have")
+  (comment "said that, because a subtree is not a range of indices.")
   (comment "")
   (comment "THE SPECIFICITY IS THE MATCHING SELECTOR'S, not the rule's. A")
   (comment "rule's prelude is a LIST, and `a, #b` matching an `<a>` is")
@@ -218,7 +221,8 @@
       (return 0))
     (let [^:mut ^I32 r (rule-at rules 0 (rf-first-kid))]
       (while (>= r 0)
-        (do (if (== (rule-at rules r (rf-kind)) (rk-style))
+        (do (if (== (cd-applies applies r) 1)
+              (if (== (rule-at rules r (rf-kind)) (rk-style))
               (let [^I32 spec (best-spec rules decls sels nodes attrs text b
                                          toks bounds r el root slotof reg
                                          scope)]
@@ -233,7 +237,7 @@
                                                       (cells-at owner r)))
                                     spec origin)
                             (set added (+ added 1)))
-                          (set d (decl-at decls d (df-next)))))))))
+                          (set d (decl-at decls d (df-next))))))))))
             (set r (next-in-tree rules r)))))
     (return added)))
 

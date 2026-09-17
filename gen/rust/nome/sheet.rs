@@ -350,6 +350,14 @@ pub(crate) fn at_name_is(b: &[u8], toks: &mut crate::port::Cells, i: i32, size: 
     }
     return 1;
 }
+pub fn at_is_media(b: &[u8], toks: &mut crate::port::Cells, i: i32) -> i32 {
+    // Is the at-keyword at token `i` `@media`?
+    return at_name_is(b, toks, i, 5, 0);
+}
+pub fn at_is_supports(b: &[u8], toks: &mut crate::port::Cells, i: i32) -> i32 {
+    // And `@supports`.
+    return at_name_is(b, toks, i, 8, 1);
+}
 pub fn at_is_layer(b: &[u8], toks: &mut crate::port::Cells, i: i32) -> i32 {
     // Is the at-keyword at token `i` `@layer`? Exported because the
     // cascade has to ask -- `nome.layers` needs the five-letter word

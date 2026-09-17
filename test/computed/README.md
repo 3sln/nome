@@ -240,5 +240,5 @@ answer a question that reaches sideways.
   a declaration whose substitution produces something the property cannot
   take is invalid at computed-value time. Here the substituted text is
   printed, not re-validated.
-- **`@media` conditions**, which the cascade does not evaluate yet, so a rule
-  inside `@media print` is collected as if it applied.
+- **`@container`**, whose condition is not evaluated — `@media` and
+  `@supports` now are. See `test/cascade/README.md`.

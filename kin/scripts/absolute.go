@@ -30,8 +30,10 @@ import (
 	"nome/computed"
 	"nome/csstokens"
 	"nome/cssvalues"
+	"nome/conds"
 	"nome/dom"
 	"nome/layers"
+	"nome/media"
 	"nome/port"
 	"nome/propname"
 	"nome/sheet"
@@ -87,6 +89,8 @@ type built struct {
 	sels  *port.Cells
 	toks  *port.Cells
 	owner *port.Cells
+	// WHICH RULES THE CONDITIONS LET THROUGH, one cell per rule.
+	applies *port.Cells
 }
 
 func originOf(name string) int32 {
@@ -197,7 +201,7 @@ func main() {
 		for _, s := range cs.Sheets {
 			sb := []byte(s.CSS)
 			b := built{sb, port.NewCells(), port.NewCells(), port.NewCells(),
-				port.NewCells(), port.NewCells()}
+				port.NewCells(), port.NewCells(), port.NewCells()}
 			csstokens.CssTokenize(b.toks, sb)
 			sheet.Build(b.rules, b.decls, b.sels, port.NewCells(),
 				port.NewCells(), port.NewCells(), sb, b.toks)
@@ -211,6 +215,7 @@ func main() {
 			// invalid `margin` is dropped rather than spread over four
 			// longhands.
 			shorthand.ShExpand(b.rules, b.decls, port.NewCells(), b.toks)
+			b.applies = mark(b, cs.Vw, cs.Vh)
 			o := originOf(s.Origin)
 			if lys[o] == nil {
 				lys[o], lyText[o], ords[o] = port.NewCells(), port.NewCells(),
@@ -248,7 +253,7 @@ func main() {
 				b := sheets[i]
 				cascade.CcCollect(cand, b.rules, b.decls, b.sels, nodes, attrs,
 					text, b.src, b.toks, port.NewCells(), b.owner,
-					ords[originOf(s.Origin)], e, docEl, slotof, reg, -1,
+					ords[originOf(s.Origin)], b.applies, e, docEl, slotof, reg, -1,
 					int32(i), originOf(s.Origin), s.Ctx)
 			}
 			for _, row := range collect {
@@ -375,6 +380,53 @@ func add(style *port.Cells, sheets []built, el, row, origin, overall,
 	decl := cascade.CandAt(cand, w, cascade.CfDecl())
 	computed.SvAdd(style, el, row, origin, overall, which, decl,
 		sheets[which].wide(decl))
+}
+
+
+// THE MEDIUM AND THE LENGTH CONTEXT a condition is asked against. A print
+// engine's medium is fixed for a render, which is why `nome.conds` MARKS
+// rather than prunes: the same parsed sheet is asked about a page and a
+// screen, and SPEC 5.3 rule 7 caches the parsed form.
+func medium(vw, vh int32) *port.Cells {
+	c := port.NewCells()
+	for i := int32(0); i < media.MediaSize(); i++ {
+		port.CellsPush(c, 0)
+	}
+	set := func(name string, a, b int32) {
+		nb := []byte(name)
+		r := media.FeatureRow(nb, 0, int32(len(nb)))
+		if r >= 0 {
+			port.CellsSet(c, r*media.McStride(), a)
+			port.CellsSet(c, r*media.McStride()+1, b)
+		}
+	}
+	set("width", vw, 0)
+	set("height", vh, 0)
+	set("device-width", vw, 0)
+	set("device-height", vh, 0)
+	port.CellsSet(c, media.MediaTypeSlot(), media.McScreen())
+	return c
+}
+
+// lengthContext is what a relative length in a condition resolves against:
+// the INITIAL font size, because a condition is asked before there is an
+// element to take one from.
+func lengthContext() *port.Cells {
+	c := port.NewCells()
+	cssvalues.CtxFill(c, 16*64, 16*64, 0, 0, 0, 0, 0, 0, 0)
+	return c
+}
+
+// mark is `nome.conds` with its dozen scratch arenas supplied.
+func mark(b built, vw, vh int32) *port.Cells {
+	applies := port.NewCells()
+	conds.CdMark(applies, b.rules, b.src, b.toks,
+		port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(),
+		medium(vw, vh), lengthContext(),
+		port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(),
+		port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(),
+		port.NewCells(), port.NewCells(), port.NewCells())
+	return applies
 }
 
 func docElement(nodes *port.Cells, root int32) int32 {

@@ -4,6 +4,7 @@
 package cascade
 
 import (
+	"nome/conds"
 	"nome/layers"
 	"nome/port"
 	"nome/selectors"
@@ -173,7 +174,7 @@ func CcAdd(cand *port.Cells, prop int32, which int32, decl int32, rank int32, sp
 	return row
 }
 
-func CcCollect(cand *port.Cells, rules *port.Cells, decls *port.Cells, sels *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte, toks *port.Cells, bounds *port.Cells, owner *port.Cells, ord *port.Cells, el int32, root int32, slotof *port.Cells, reg *port.Cells, scope int32, which int32, origin int32, ctx int32) int32 {
+func CcCollect(cand *port.Cells, rules *port.Cells, decls *port.Cells, sels *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte, toks *port.Cells, bounds *port.Cells, owner *port.Cells, ord *port.Cells, applies *port.Cells, el int32, root int32, slotof *port.Cells, reg *port.Cells, scope int32, which int32, origin int32, ctx int32) int32 {
 	// Every declaration of this sheet that applies to `el`, appended as
 	// candidates. Answers how many were added.
 	//
@@ -193,9 +194,11 @@ func CcCollect(cand *port.Cells, rules *port.Cells, decls *port.Cells, sels *por
 	// in -- `nome.layers` fills it, per sheet, and `ord` turns a layer
 	// into the slot the cascade sorts by, per ORIGIN.
 	//
-	// It is also the walk an `@media` CONDITION will need: a false
-	// condition prunes a SUBTREE, which a walk over arena indices has
-	// no way to express. See the roadmap, P2.19.
+	// AND IT IS THE WALK AN AT-RULE CONDITION NEEDED. `applies` is
+	// `nome.conds`'s answer, one cell per rule, and a rule whose
+	// condition failed -- or whose ANCESTOR'S did -- is 0 and
+	// contributes nothing. A walk over arena indices could not have
+	// said that, because a subtree is not a range of indices.
 	//
 	// THE SPECIFICITY IS THE MATCHING SELECTOR'S, not the rule's. A
 	// rule's prelude is a LIST, and `a, #b` matching an `<a>` is
@@ -209,16 +212,18 @@ func CcCollect(cand *port.Cells, rules *port.Cells, decls *port.Cells, sels *por
 	}
 	var r int32 = sheet.RuleAt(rules, 0, sheet.RfFirstKid())
 	for r >= 0 {
-		if sheet.RuleAt(rules, r, sheet.RfKind()) == sheet.RkStyle() {
-			var spec int32 = bestSpec(rules, decls, sels, nodes, attrs, text, b, toks, bounds, r, el, root, slotof, reg, scope)
-			if spec >= 0 {
-				var d int32 = sheet.RuleAt(rules, r, sheet.RfFirstDecl())
-				for d >= 0 {
-					var prop int32 = sheet.DeclAt(decls, d, sheet.DfProp())
-					var imp int32 = sheet.DeclAt(decls, d, sheet.DfImportant())
-					CcAdd(cand, prop, which, d, CcRank(origin, imp, ctx, 0, layers.LySlot(ord, port.CellsAt(owner, r))), spec, origin)
-					added += 1
-					d = sheet.DeclAt(decls, d, sheet.DfNext())
+		if conds.CdApplies(applies, r) == 1 {
+			if sheet.RuleAt(rules, r, sheet.RfKind()) == sheet.RkStyle() {
+				var spec int32 = bestSpec(rules, decls, sels, nodes, attrs, text, b, toks, bounds, r, el, root, slotof, reg, scope)
+				if spec >= 0 {
+					var d int32 = sheet.RuleAt(rules, r, sheet.RfFirstDecl())
+					for d >= 0 {
+						var prop int32 = sheet.DeclAt(decls, d, sheet.DfProp())
+						var imp int32 = sheet.DeclAt(decls, d, sheet.DfImportant())
+						CcAdd(cand, prop, which, d, CcRank(origin, imp, ctx, 0, layers.LySlot(ord, port.CellsAt(owner, r))), spec, origin)
+						added += 1
+						d = sheet.DeclAt(decls, d, sheet.DfNext())
+					}
 				}
 			}
 		}

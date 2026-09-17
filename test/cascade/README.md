@@ -20,7 +20,7 @@ should end up as.
   "on": "t", "want": { "color": "blue" } }
 ```
 
-`bb cascade` exits non-zero on any failure. 57 cases, 57 assertions.
+`bb cascade` exits non-zero on any failure. 69 cases, 70 assertions.
 
 **What it prints is the winning declaration's value**, read back out of the
 sheet the winner names. A winner reported as a row index would be a test of the
@@ -99,6 +99,45 @@ assertions red at once, all correctly: an inline declaration beats a normal
 author rule, which is what almost every case was about. It was removed from
 the twenty-three original cases rather than worked around, and the inline
 question is asked by the eleven rows that are about it.
+
+## At-rule conditions
+
+`@media (min-width: 40em) { p { color: red } }` contributes that `p` rule only
+when the condition holds. Until this landed the cascade collected every style
+rule it could reach, so a rule inside `@media print` applied to a screen — a
+wrong answer rather than a missing feature, and this file said so.
+
+| case | what it says |
+| --- | --- |
+| `a false media condition contributes nothing` | and `and a true one contributes` |
+| `a width query against the viewport` | and `…when it does not hold` |
+| `a false ancestor loses everything under it` | the mark propagates down |
+| `and a true ancestor keeps a true child` | and only when it should |
+| `a media query that does not parse is not all` | Media Queries 4's own wording |
+| `a supports condition that holds` | and `and one that does not` |
+| `a supports condition on an unknown property` | which is false, not an error |
+| `not inverts a supports condition` | the operator |
+| `a layer inside a false media block declares nothing that applies` | conditions and layers compose |
+| `an at-rule with no condition is not conditional` | `@layer` and `@font-face` always let their contents through |
+
+**A mark, not a prune.** Unlinking a false at-rule's subtree would need nothing
+downstream told, and is wrong for one reason: SPEC §5.3 rule 7 caches the
+*parsed* sheet, and a medium is not a property of a sheet — the same parsed
+stylesheet is asked about a page and a screen. Pruning would bake one answer
+into a shared arena.
+
+Two mutations, each killing several rows: ignoring the mark loses six, and
+dropping the ancestor propagation loses five. A third — removing the check on
+`parse-media`'s answer — kills nothing, and that is worth recording rather than
+dressing up: `parse-media` already turns an unparsable query into `not all` by
+itself, so the check guards a different case and `bb media` is what stands over
+the one the row exercises.
+
+`an at-rule with no condition is not conditional` was written first as
+`p { color: blue } @layer x { p { color: red } }` and expected `red`. That was
+testing the *layer* rule, not the condition one — D201 says unlayered beats
+layered, so `blue` was right. The row now has no unlayered rule to compete
+with.
 
 ## What is not a candidate
 
@@ -199,11 +238,11 @@ nothing else, which is how it was checked.
 - **`inherit`, `initial`, `unset` and `revert`**, which are the step *after*
   this one: the cascade names a winning declaration, and turning that into a
   value is P2.18's.
-- **An at-rule's condition.** The walk collects every style rule it reaches,
-  so a rule inside `@media print` is collected as if the condition were true.
-  `nome.media` and `nome.supports` can already answer the condition; wiring
-  them in is P2.19's, and the tree walk is what makes it expressible — a false
-  condition prunes a **subtree**, which the index walk had no way to say.
+- **`@container`**, whose condition is not evaluated and whose contents keep
+  applying. A container query asks about an element's container, which needs
+  layout — phase 5 — so there is nothing to ask yet. Answering `false` is the
+  other choice and it is worse: it would silently drop content that belongs
+  on the page.
 - **A declaration written after a nested rule.** CSS Nesting keeps source
   order between a parent's declarations and its nested rules, and the arena
   does not: a rule's declarations are one list, so `p { color: red; & { color:
