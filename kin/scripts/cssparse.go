@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"nome/cssparse"
 	"nome/csstokens"
+	"nome/selectors"
 	"nome/port"
 	"os"
 	"path/filepath"
@@ -458,6 +459,21 @@ func norm(v []any) []any {
 	return v
 }
 
+// anb answers `[A, B]` or nil, which is how the corpus spells an An+B value.
+func anb(src string) any {
+	b := []byte(src)
+	t := port.NewCells()
+	csstokens.CssTokenize(t, b)
+	out := port.NewCells()
+	if selectors.ParseAnB(out, b, t) == 0 {
+		return nil
+	}
+	if len(out.V) < 4 {
+		return nil
+	}
+	return []any{out.V[2], out.V[3]}
+}
+
 func main() {
 	dir, filter, verbose := os.Args[1], os.Args[2], os.Args[3]
 	files, _ := filepath.Glob(filepath.Join(dir, "*.json"))
@@ -468,7 +484,8 @@ func main() {
 	shown := 0
 	for _, fn := range files {
 		base := strings.TrimSuffix(filepath.Base(fn), ".json")
-		if base != "component_value_list" && base != "declaration_list" && base != "rule_list" {
+		if base != "component_value_list" && base != "declaration_list" &&
+			base != "rule_list" && base != "An+B" {
 			continue // the rest are one-value entry points and colours (P2.11)
 		}
 		if filter != "" && !strings.Contains(base, filter) {
@@ -490,6 +507,24 @@ func main() {
 				continue
 			}
 			d := parse(src)
+			if base == "An+B" {
+				g, _ := json.Marshal(anb(src))
+				var wantAny any
+				json.Unmarshal(flat[i+1], &wantAny)
+				w, _ := json.Marshal(wantAny)
+				if string(g) == string(w) {
+					pass++
+				} else {
+					fail++
+					buckets[base]++
+					if verbose == "-v" && shown < 6 {
+						shown++
+						fmt.Printf("    %s: %q\n      want %s\n      got  %s\n",
+							base, src, w, g)
+					}
+				}
+				continue
+			}
 			var got []any
 			switch base {
 			case "component_value_list":

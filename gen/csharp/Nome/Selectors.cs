@@ -921,6 +921,38 @@ public static class Selectors {
         }
         return 0;
     }
+    internal static int DashedNdash(byte[] b, nome.Port.Cells toks, int i) {
+        // `-n-1` -- a leading `-`, then `n-` and digits. One identifier,
+        // because a name may hold both. Answers the digits, or 0.
+        int span = nome.Port.CellsAt(toks, i + 2);
+        int at = nome.Port.CellsAt(toks, i + 1);
+        if (span < 4) {
+            return 0;
+        }
+        if (nome.Port.BlobU8(b, at) != 45) {
+            return 0;
+        }
+        if (Lower(nome.Port.BlobU8(b, at + 1)) != 110) {
+            return 0;
+        }
+        if (nome.Port.BlobU8(b, at + 2) != 45) {
+            return 0;
+        }
+        int v = 0;
+        int k = 3;
+        while (k < span) {
+            int c = nome.Port.BlobU8(b, at + k);
+            if (c < 48) {
+                return 0;
+            }
+            if (c > 57) {
+                return 0;
+            }
+            v = (v * 10) + (c - 48);
+            k += 1;
+        }
+        return v;
+    }
     internal static int DimNumberSpan(nome.Port.Cells toks, int i) {
         // A dimension's NUMERIC part, which is the token's span less its
         // unit's. `4n-1` spans four characters and its number is one --
@@ -932,13 +964,11 @@ public static class Selectors {
         }
         return nome.Port.CellsAt(toks, i + 2) - nome.Port.CellsAt(toks, u + 2);
     }
-    internal static int UnitNdash(byte[] b, nome.Port.Cells toks, int i) {
-        // If a dimension's unit is `n-` and then digits, those digits.
-        // Zero otherwise. `4n-1` has unit `n-1`, and the 1 is the B.
-        int u = i + 3;
-        if (nome.Port.CellsAt(toks, u) != 27) {
-            return 0;
-        }
+    internal static int NameNdash(byte[] b, nome.Port.Cells toks, int u) {
+        // If the name at `u` is `n-` and then digits, those digits; zero
+        // otherwise. Shared by a dimension's unit (`4n-1`) and a bare
+        // identifier (`-n-1`), which the tokenizer spells differently and
+        // the grammar treats the same.
         int span = nome.Port.CellsAt(toks, u + 2);
         int at = nome.Port.CellsAt(toks, u + 1);
         if (span < 3) {
@@ -965,6 +995,14 @@ public static class Selectors {
         }
         return v;
     }
+    internal static int UnitNdash(byte[] b, nome.Port.Cells toks, int i) {
+        // The same, for a dimension's unit token.
+        int u = i + 3;
+        if (nome.Port.CellsAt(toks, u) != 27) {
+            return 0;
+        }
+        return NameNdash(b, toks, u);
+    }
     internal static int UnitIsN(byte[] b, nome.Port.Cells toks, int i) {
         // Is a dimension's unit exactly `n`? The unit token follows the
         // dimension, which is how the tokenizer carries it.
@@ -984,14 +1022,145 @@ public static class Selectors {
         }
         return 0;
     }
-    internal static int TrailingB(byte[] b, nome.Port.Cells toks, int i, int shut) {
-        // The `+3` or `- 3` after an `n`. Zero when there is none.
-        int j = Nospace(toks, i, shut);
-        if (j >= shut) {
+    internal static int NameIsNdash(byte[] b, nome.Port.Cells toks, int u, int lead) {
+        // Is the name at `u` exactly `n-`, or `-n-` when `lead`? That is
+        // the spec's ndash-dimension, and `3n- 1` is how it is written --
+        // the tokenizer folds the hyphen into the unit, so the B that
+        // follows is SIGNLESS and negative.
+        int span = nome.Port.CellsAt(toks, u + 2);
+        int at = nome.Port.CellsAt(toks, u + 1);
+        if (lead == 0) {
+            if (span != 2) {
+                return 0;
+            }
+            if (Lower(nome.Port.BlobU8(b, at)) != 110) {
+                return 0;
+            }
+            if (nome.Port.BlobU8(b, at + 1) != 45) {
+                return 0;
+            }
+            return 1;
+        }
+        if (span != 3) {
             return 0;
         }
+        if (nome.Port.BlobU8(b, at) != 45) {
+            return 0;
+        }
+        if (Lower(nome.Port.BlobU8(b, at + 1)) != 110) {
+            return 0;
+        }
+        if (nome.Port.BlobU8(b, at + 2) != 45) {
+            return 0;
+        }
+        return 1;
+    }
+    internal static int FinishNegated(nome.Port.Cells @out, byte[] b, nome.Port.Cells toks, int i, int shut, int code, int a) {
+        // After an `n-`: a signless integer, negated. Nothing else.
+        int j = Nospace(toks, i, shut);
+        if (j >= shut) {
+            return -1;
+        }
+        if (nome.Port.CellsAt(toks, j) != Csstokens.CtNumber()) {
+            return -1;
+        }
+        if (IsIntegerTok(toks, j, shut) == 0) {
+            return -1;
+        }
+        if (SignedNumber(b, toks, j) == 1) {
+            return -1;
+        }
+        if (Nospace(toks, j + 3, shut) != shut) {
+            return -1;
+        }
+        return EmitNth(@out, code, a, 0 - DigitsValue(b, nome.Port.CellsAt(toks, j + 1), nome.Port.CellsAt(toks, j + 2)), shut);
+    }
+    internal static int SignedNumber(byte[] b, nome.Port.Cells toks, int j) {
+        // Does this number token carry its own sign? `+1` does and `1` does
+        // not, and the An+B grammar cares: after an `n` the B must be
+        // SIGNED if it is one token and UNSIGNED if the sign is its own.
+        int c = nome.Port.BlobU8(b, nome.Port.CellsAt(toks, j + 1));
+        if (c == 43) {
+            return 1;
+        }
+        if (c == 45) {
+            return 1;
+        }
+        return 0;
+    }
+    internal static int FinishAnb(nome.Port.Cells @out, byte[] b, nome.Port.Cells toks, int i, int shut, int code, int a) {
+        // The tail after an `n`: nothing, a SIGNED integer, or a sign of
+        // its own and an UNSIGNED one. `3n+1` and `3n + 1` are both An+B;
+        // `3n 1` and `3n foo` are not, and the old reader accepted the
+        // second by ignoring whatever it did not recognise.
+        int j = Nospace(toks, i, shut);
+        if (j >= shut) {
+            return EmitNth(@out, code, a, 0, shut);
+        }
         if (nome.Port.CellsAt(toks, j) == Csstokens.CtNumber()) {
-            return DigitsValue(b, nome.Port.CellsAt(toks, j + 1), nome.Port.CellsAt(toks, j + 2));
+            if (IsIntegerTok(toks, j, shut) == 0) {
+                return -1;
+            }
+            if (SignedNumber(b, toks, j) == 0) {
+                return -1;
+            }
+            if (Nospace(toks, j + 3, shut) != shut) {
+                return -1;
+            }
+            return EmitNth(@out, code, a, DigitsValue(b, nome.Port.CellsAt(toks, j + 1), nome.Port.CellsAt(toks, j + 2)), shut);
+        }
+        int sg = SignOf(b, toks, j);
+        if (sg == 0) {
+            return -1;
+        }
+        int nj = Nospace(toks, j + 3, shut);
+        if (nj >= shut) {
+            return -1;
+        }
+        if (nome.Port.CellsAt(toks, nj) != Csstokens.CtNumber()) {
+            return -1;
+        }
+        if (IsIntegerTok(toks, nj, shut) == 0) {
+            return -1;
+        }
+        if (SignedNumber(b, toks, nj) == 1) {
+            return -1;
+        }
+        if (Nospace(toks, nj + 3, shut) != shut) {
+            return -1;
+        }
+        return EmitNth(@out, code, a, sg * DigitsValue(b, nome.Port.CellsAt(toks, nj + 1), nome.Port.CellsAt(toks, nj + 2)), shut);
+    }
+    internal static int IsIntegerTok(nome.Port.Cells toks, int i, int shut) {
+        // AN+B TAKES INTEGERS ONLY: `3.1` is not a valid An+B and neither
+        // is `3.1n`. The tokenizer already knows -- it emits an integer
+        // flag token beside a number whose type is integer -- so this asks
+        // that rather than re-reading the digits.
+        // 
+        // The flags follow the token, and for a DIMENSION the unit comes
+        // first -- so this scans the run of them rather than looking at a
+        // fixed offset.
+        int f = i + 3;
+        while (f < shut) {
+            int k = nome.Port.CellsAt(toks, f);
+            if (k == 26) {
+                return 1;
+            }
+            if (k < 25) {
+                return 0;
+            }
+            f += 3;
+        }
+        return 0;
+    }
+    internal static int SignOf(byte[] b, nome.Port.Cells toks, int i) {
+        // A leading `+` or `-` delim, as `+n` and `-n+1` are written. The
+        // tokenizer gives a delim and an ident, not one token.
+        if (DelimIs(b, toks, i, 43) == 1) {
+            return 1;
+        }
+        if (DelimIs(b, toks, i, 45) == 1) {
+            return -1;
         }
         return 0;
     }
@@ -999,6 +1168,31 @@ public static class Selectors {
         // An An+B argument. Answers past the `)`, or -1.
         int firstAt = Nospace(toks, i, shut);
         if (firstAt >= shut) {
+            return -1;
+        }
+        int sg = SignOf(b, toks, firstAt);
+        if (sg != 0) {
+            int nm = Usable(toks, firstAt + 3, shut);
+            if (nm >= shut) {
+                return -1;
+            }
+            if (nome.Port.CellsAt(toks, nm) != Csstokens.CtIdent()) {
+                return -1;
+            }
+            int step = IdentStep(b, toks, nm);
+            if (step != 0) {
+                return FinishAnb(@out, b, toks, nm + 3, shut, code, sg);
+            }
+            int nd = NameNdash(b, toks, nm);
+            if (nd > 0) {
+                if (Nospace(toks, nm + 3, shut) != shut) {
+                    return -1;
+                }
+                return EmitNth(@out, code, sg, 0 - nd, shut);
+            }
+            if (NameIsNdash(b, toks, nm, 0) == 1) {
+                return FinishNegated(@out, b, toks, nm + 3, shut, code, sg);
+            }
             return -1;
         }
         int k = nome.Port.CellsAt(toks, firstAt);
@@ -1009,19 +1203,45 @@ public static class Selectors {
             if (NameIs(b, toks, firstAt, 4, 101, 118, 101, 110, -1, -1, -1, -1) == 1) {
                 return EmitNth(@out, code, 2, 0, shut);
             }
+            int nd = NameNdash(b, toks, firstAt);
+            if (nd > 0) {
+                if (Nospace(toks, firstAt + 3, shut) != shut) {
+                    return -1;
+                }
+                return EmitNth(@out, code, 1, 0 - nd, shut);
+            }
+            int dd = DashedNdash(b, toks, firstAt);
+            if (dd > 0) {
+                if (Nospace(toks, firstAt + 3, shut) != shut) {
+                    return -1;
+                }
+                return EmitNth(@out, code, -1, 0 - dd, shut);
+            }
+            if (NameIsNdash(b, toks, firstAt, 0) == 1) {
+                return FinishNegated(@out, b, toks, firstAt + 3, shut, code, 1);
+            }
+            if (NameIsNdash(b, toks, firstAt, 1) == 1) {
+                return FinishNegated(@out, b, toks, firstAt + 3, shut, code, -1);
+            }
             int a = IdentStep(b, toks, firstAt);
             if (a == 0) {
                 return -1;
             }
-            return EmitNth(@out, code, a, TrailingB(b, toks, firstAt + 3, shut), shut);
+            return FinishAnb(@out, b, toks, firstAt + 3, shut, code, a);
         }
         if (k == Csstokens.CtNumber()) {
+            if (IsIntegerTok(toks, firstAt, shut) == 0) {
+                return -1;
+            }
             if (Nospace(toks, firstAt + 3, shut) != shut) {
                 return -1;
             }
             return EmitNth(@out, code, 0, DigitsValue(b, nome.Port.CellsAt(toks, firstAt + 1), nome.Port.CellsAt(toks, firstAt + 2)), shut);
         }
         if (k == Csstokens.CtDimension()) {
+            if (IsIntegerTok(toks, firstAt, shut) == 0) {
+                return -1;
+            }
             int nd = UnitNdash(b, toks, firstAt);
             if (nd > 0) {
                 if (Nospace(toks, firstAt + 3, shut) != shut) {
@@ -1030,9 +1250,14 @@ public static class Selectors {
                 return EmitNth(@out, code, DigitsValue(b, nome.Port.CellsAt(toks, firstAt + 1), DimNumberSpan(toks, firstAt)), 0 - nd, shut);
             }
             if (UnitIsN(b, toks, firstAt) == 0) {
+                int na = DigitsValue(b, nome.Port.CellsAt(toks, firstAt + 1), DimNumberSpan(toks, firstAt));
+                if (NameIsNdash(b, toks, firstAt + 3, 0) == 1) {
+                    return FinishNegated(@out, b, toks, firstAt + 3, shut, code, na);
+                }
                 return -1;
             }
-            return EmitNth(@out, code, DigitsValue(b, nome.Port.CellsAt(toks, firstAt + 1), DimNumberSpan(toks, firstAt)), TrailingB(b, toks, firstAt + 3, shut), shut);
+            int av = DigitsValue(b, nome.Port.CellsAt(toks, firstAt + 1), DimNumberSpan(toks, firstAt));
+            return FinishAnb(@out, b, toks, firstAt + 3, shut, code, av);
         }
         return -1;
     }
@@ -2016,6 +2241,21 @@ public static class Selectors {
             c = Dom.NodeAt(nodes, c, Dom.NfNext());
         }
         return 0;
+    }
+    public static int ParseAnB(nome.Port.Cells @out, byte[] b, nome.Port.Cells toks) {
+        // A bare An+B value, as `:nth-child()` takes and as the An+B
+        // corpus tests it. Answers 1 and leaves `[op-nth code a b]` in
+        // `out`, or 0 for a value that is not one.
+        // 
+        // The same code the pseudo parser uses, reached from outside so it
+        // can be tested against a corpus of its own rather than only
+        // through the selectors that embed it.
+        int n = nome.Port.CellsLen(toks);
+        int e = NthArg(@out, b, toks, 0, n, PsNthChild());
+        if (e < 0) {
+            return 0;
+        }
+        return 1;
     }
     public static int Matches(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] b, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells bounds, int el, int root) {
         // Does this element match the compiled selector? The entry point.

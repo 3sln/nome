@@ -1013,6 +1013,39 @@ func identStep(b []byte, toks *port.Cells, i int32) int32 {
 	return 0
 }
 
+func dashedNdash(b []byte, toks *port.Cells, i int32) int32 {
+	// `-n-1` -- a leading `-`, then `n-` and digits. One identifier,
+	// because a name may hold both. Answers the digits, or 0.
+	var span int32 = port.CellsAt(toks, i+2)
+	var at int32 = port.CellsAt(toks, i+1)
+	if span < 4 {
+		return 0
+	}
+	if port.BlobU8(b, at) != 45 {
+		return 0
+	}
+	if lower(port.BlobU8(b, at+1)) != 110 {
+		return 0
+	}
+	if port.BlobU8(b, at+2) != 45 {
+		return 0
+	}
+	var v int32 = 0
+	var k int32 = 3
+	for k < span {
+		var c int32 = port.BlobU8(b, at+k)
+		if c < 48 {
+			return 0
+		}
+		if c > 57 {
+			return 0
+		}
+		v = (v * 10) + (c - 48)
+		k += 1
+	}
+	return v
+}
+
 func dimNumberSpan(toks *port.Cells, i int32) int32 {
 	// A dimension's NUMERIC part, which is the token's span less its
 	// unit's. `4n-1` spans four characters and its number is one --
@@ -1025,13 +1058,11 @@ func dimNumberSpan(toks *port.Cells, i int32) int32 {
 	return port.CellsAt(toks, i+2) - port.CellsAt(toks, u+2)
 }
 
-func unitNdash(b []byte, toks *port.Cells, i int32) int32 {
-	// If a dimension's unit is `n-` and then digits, those digits.
-	// Zero otherwise. `4n-1` has unit `n-1`, and the 1 is the B.
-	var u int32 = i + 3
-	if port.CellsAt(toks, u) != 27 {
-		return 0
-	}
+func nameNdash(b []byte, toks *port.Cells, u int32) int32 {
+	// If the name at `u` is `n-` and then digits, those digits; zero
+	// otherwise. Shared by a dimension's unit (`4n-1`) and a bare
+	// identifier (`-n-1`), which the tokenizer spells differently and
+	// the grammar treats the same.
 	var span int32 = port.CellsAt(toks, u+2)
 	var at int32 = port.CellsAt(toks, u+1)
 	if span < 3 {
@@ -1059,6 +1090,15 @@ func unitNdash(b []byte, toks *port.Cells, i int32) int32 {
 	return v
 }
 
+func unitNdash(b []byte, toks *port.Cells, i int32) int32 {
+	// The same, for a dimension's unit token.
+	var u int32 = i + 3
+	if port.CellsAt(toks, u) != 27 {
+		return 0
+	}
+	return nameNdash(b, toks, u)
+}
+
 func unitIsN(b []byte, toks *port.Cells, i int32) int32 {
 	// Is a dimension's unit exactly `n`? The unit token follows the
 	// dimension, which is how the tokenizer carries it.
@@ -1079,14 +1119,150 @@ func unitIsN(b []byte, toks *port.Cells, i int32) int32 {
 	return 0
 }
 
-func trailingB(b []byte, toks *port.Cells, i int32, shut int32) int32 {
-	// The `+3` or `- 3` after an `n`. Zero when there is none.
-	var j int32 = nospace(toks, i, shut)
-	if j >= shut {
+func nameIsNdash(b []byte, toks *port.Cells, u int32, lead int32) int32 {
+	// Is the name at `u` exactly `n-`, or `-n-` when `lead`? That is
+	// the spec's ndash-dimension, and `3n- 1` is how it is written --
+	// the tokenizer folds the hyphen into the unit, so the B that
+	// follows is SIGNLESS and negative.
+	var span int32 = port.CellsAt(toks, u+2)
+	var at int32 = port.CellsAt(toks, u+1)
+	if lead == 0 {
+		if span != 2 {
+			return 0
+		}
+		if lower(port.BlobU8(b, at)) != 110 {
+			return 0
+		}
+		if port.BlobU8(b, at+1) != 45 {
+			return 0
+		}
+		return 1
+	}
+	if span != 3 {
 		return 0
 	}
+	if port.BlobU8(b, at) != 45 {
+		return 0
+	}
+	if lower(port.BlobU8(b, at+1)) != 110 {
+		return 0
+	}
+	if port.BlobU8(b, at+2) != 45 {
+		return 0
+	}
+	return 1
+}
+
+func finishNegated(out *port.Cells, b []byte, toks *port.Cells, i int32, shut int32, code int32, a int32) int32 {
+	// After an `n-`: a signless integer, negated. Nothing else.
+	var j int32 = nospace(toks, i, shut)
+	if j >= shut {
+		return -1
+	}
+	if port.CellsAt(toks, j) != csstokens.CtNumber() {
+		return -1
+	}
+	if isIntegerTok(toks, j, shut) == 0 {
+		return -1
+	}
+	if signedNumber(b, toks, j) == 1 {
+		return -1
+	}
+	if nospace(toks, j+3, shut) != shut {
+		return -1
+	}
+	return emitNth(out, code, a, 0-digitsValue(b, port.CellsAt(toks, j+1), port.CellsAt(toks, j+2)), shut)
+}
+
+func signedNumber(b []byte, toks *port.Cells, j int32) int32 {
+	// Does this number token carry its own sign? `+1` does and `1` does
+	// not, and the An+B grammar cares: after an `n` the B must be
+	// SIGNED if it is one token and UNSIGNED if the sign is its own.
+	var c int32 = port.BlobU8(b, port.CellsAt(toks, j+1))
+	if c == 43 {
+		return 1
+	}
+	if c == 45 {
+		return 1
+	}
+	return 0
+}
+
+func finishAnb(out *port.Cells, b []byte, toks *port.Cells, i int32, shut int32, code int32, a int32) int32 {
+	// The tail after an `n`: nothing, a SIGNED integer, or a sign of
+	// its own and an UNSIGNED one. `3n+1` and `3n + 1` are both An+B;
+	// `3n 1` and `3n foo` are not, and the old reader accepted the
+	// second by ignoring whatever it did not recognise.
+	var j int32 = nospace(toks, i, shut)
+	if j >= shut {
+		return emitNth(out, code, a, 0, shut)
+	}
 	if port.CellsAt(toks, j) == csstokens.CtNumber() {
-		return digitsValue(b, port.CellsAt(toks, j+1), port.CellsAt(toks, j+2))
+		if isIntegerTok(toks, j, shut) == 0 {
+			return -1
+		}
+		if signedNumber(b, toks, j) == 0 {
+			return -1
+		}
+		if nospace(toks, j+3, shut) != shut {
+			return -1
+		}
+		return emitNth(out, code, a, digitsValue(b, port.CellsAt(toks, j+1), port.CellsAt(toks, j+2)), shut)
+	}
+	var sg int32 = signOf(b, toks, j)
+	if sg == 0 {
+		return -1
+	}
+	var nj int32 = nospace(toks, j+3, shut)
+	if nj >= shut {
+		return -1
+	}
+	if port.CellsAt(toks, nj) != csstokens.CtNumber() {
+		return -1
+	}
+	if isIntegerTok(toks, nj, shut) == 0 {
+		return -1
+	}
+	if signedNumber(b, toks, nj) == 1 {
+		return -1
+	}
+	if nospace(toks, nj+3, shut) != shut {
+		return -1
+	}
+	return emitNth(out, code, a, sg*digitsValue(b, port.CellsAt(toks, nj+1), port.CellsAt(toks, nj+2)), shut)
+}
+
+func isIntegerTok(toks *port.Cells, i int32, shut int32) int32 {
+	// AN+B TAKES INTEGERS ONLY: `3.1` is not a valid An+B and neither
+	// is `3.1n`. The tokenizer already knows -- it emits an integer
+	// flag token beside a number whose type is integer -- so this asks
+	// that rather than re-reading the digits.
+	//
+	// The flags follow the token, and for a DIMENSION the unit comes
+	// first -- so this scans the run of them rather than looking at a
+	// fixed offset.
+	var f int32 = i + 3
+	for f < shut {
+		var k int32 = port.CellsAt(toks, f)
+		if k == 26 {
+			return 1
+		}
+		if k < 25 {
+			return 0
+		}
+		f += 3
+	}
+	return 0
+}
+
+func signOf(b []byte, toks *port.Cells, i int32) int32 {
+	// A leading `+` or `-` delim, as `+n` and `-n+1` are written. The
+	// tokenizer gives a delim and an ident, not one token.
+	if delimIs(b, toks, i, 43) == 1 {
+		return 1
+	}
+	if delimIs(b, toks, i, 45) == 1 {
+		return -1
 	}
 	return 0
 }
@@ -1097,6 +1273,31 @@ func nthArg(out *port.Cells, b []byte, toks *port.Cells, i int32, shut int32, co
 	if firstAt >= shut {
 		return -1
 	}
+	var sg int32 = signOf(b, toks, firstAt)
+	if sg != 0 {
+		var nm int32 = usable(toks, firstAt+3, shut)
+		if nm >= shut {
+			return -1
+		}
+		if port.CellsAt(toks, nm) != csstokens.CtIdent() {
+			return -1
+		}
+		var step int32 = identStep(b, toks, nm)
+		if step != 0 {
+			return finishAnb(out, b, toks, nm+3, shut, code, sg)
+		}
+		var nd int32 = nameNdash(b, toks, nm)
+		if nd > 0 {
+			if nospace(toks, nm+3, shut) != shut {
+				return -1
+			}
+			return emitNth(out, code, sg, 0-nd, shut)
+		}
+		if nameIsNdash(b, toks, nm, 0) == 1 {
+			return finishNegated(out, b, toks, nm+3, shut, code, sg)
+		}
+		return -1
+	}
 	var k int32 = port.CellsAt(toks, firstAt)
 	if k == csstokens.CtIdent() {
 		if nameIs(b, toks, firstAt, 3, 111, 100, 100, -1, -1, -1, -1, -1) == 1 {
@@ -1105,19 +1306,45 @@ func nthArg(out *port.Cells, b []byte, toks *port.Cells, i int32, shut int32, co
 		if nameIs(b, toks, firstAt, 4, 101, 118, 101, 110, -1, -1, -1, -1) == 1 {
 			return emitNth(out, code, 2, 0, shut)
 		}
+		var nd int32 = nameNdash(b, toks, firstAt)
+		if nd > 0 {
+			if nospace(toks, firstAt+3, shut) != shut {
+				return -1
+			}
+			return emitNth(out, code, 1, 0-nd, shut)
+		}
+		var dd int32 = dashedNdash(b, toks, firstAt)
+		if dd > 0 {
+			if nospace(toks, firstAt+3, shut) != shut {
+				return -1
+			}
+			return emitNth(out, code, -1, 0-dd, shut)
+		}
+		if nameIsNdash(b, toks, firstAt, 0) == 1 {
+			return finishNegated(out, b, toks, firstAt+3, shut, code, 1)
+		}
+		if nameIsNdash(b, toks, firstAt, 1) == 1 {
+			return finishNegated(out, b, toks, firstAt+3, shut, code, -1)
+		}
 		var a int32 = identStep(b, toks, firstAt)
 		if a == 0 {
 			return -1
 		}
-		return emitNth(out, code, a, trailingB(b, toks, firstAt+3, shut), shut)
+		return finishAnb(out, b, toks, firstAt+3, shut, code, a)
 	}
 	if k == csstokens.CtNumber() {
+		if isIntegerTok(toks, firstAt, shut) == 0 {
+			return -1
+		}
 		if nospace(toks, firstAt+3, shut) != shut {
 			return -1
 		}
 		return emitNth(out, code, 0, digitsValue(b, port.CellsAt(toks, firstAt+1), port.CellsAt(toks, firstAt+2)), shut)
 	}
 	if k == csstokens.CtDimension() {
+		if isIntegerTok(toks, firstAt, shut) == 0 {
+			return -1
+		}
 		var nd int32 = unitNdash(b, toks, firstAt)
 		if nd > 0 {
 			if nospace(toks, firstAt+3, shut) != shut {
@@ -1126,9 +1353,14 @@ func nthArg(out *port.Cells, b []byte, toks *port.Cells, i int32, shut int32, co
 			return emitNth(out, code, digitsValue(b, port.CellsAt(toks, firstAt+1), dimNumberSpan(toks, firstAt)), 0-nd, shut)
 		}
 		if unitIsN(b, toks, firstAt) == 0 {
+			var na int32 = digitsValue(b, port.CellsAt(toks, firstAt+1), dimNumberSpan(toks, firstAt))
+			if nameIsNdash(b, toks, firstAt+3, 0) == 1 {
+				return finishNegated(out, b, toks, firstAt+3, shut, code, na)
+			}
 			return -1
 		}
-		return emitNth(out, code, digitsValue(b, port.CellsAt(toks, firstAt+1), dimNumberSpan(toks, firstAt)), trailingB(b, toks, firstAt+3, shut), shut)
+		var av int32 = digitsValue(b, port.CellsAt(toks, firstAt+1), dimNumberSpan(toks, firstAt))
+		return finishAnb(out, b, toks, firstAt+3, shut, code, av)
 	}
 	return -1
 }
@@ -2162,6 +2394,22 @@ func hasMatches(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte
 		c = dom.NodeAt(nodes, c, dom.NfNext())
 	}
 	return 0
+}
+
+func ParseAnB(out *port.Cells, b []byte, toks *port.Cells) int32 {
+	// A bare An+B value, as `:nth-child()` takes and as the An+B
+	// corpus tests it. Answers 1 and leaves `[op-nth code a b]` in
+	// `out`, or 0 for a value that is not one.
+	//
+	// The same code the pseudo parser uses, reached from outside so it
+	// can be tested against a corpus of its own rather than only
+	// through the selectors that embed it.
+	var n int32 = port.CellsLen(toks)
+	var e int32 = nthArg(out, b, toks, 0, n, PsNthChild())
+	if e < 0 {
+		return 0
+	}
+	return 1
 }
 
 func Matches(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte, toks *port.Cells, prog *port.Cells, bounds *port.Cells, el int32, root int32) int32 {

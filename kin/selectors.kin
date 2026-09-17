@@ -44,6 +44,16 @@
 (declarefn lang-arg)
 (declarefn unit-ndash)
 (declarefn dim-number-span)
+(declarefn is-integer-tok)
+(declarefn sign-of)
+(declarefn name-ndash)
+(declarefn dashed-ndash)
+(declarefn signed-number)
+(declarefn finish-anb)
+(declarefn name-is-ndash)
+(declarefn finish-negated)
+(declarefn emit-nth)
+(declarefn digits-value)
 (declarefn attr-name-at)
 (declarefn element-code)
 (declarefn pseudo-code-or-element)
@@ -727,6 +737,31 @@
     (return -1))
   (return 0))
 
+(defn ^I32 dashed-ndash [^Blob b ^Cells toks ^I32 i]
+  (comment "`-n-1` -- a leading `-`, then `n-` and digits. One identifier,")
+  (comment "because a name may hold both. Answers the digits, or 0.")
+  (let [^I32 span (cells-at toks (+ i 2))
+        ^I32 at (cells-at toks (+ i 1))]
+    (if (< span 4)
+      (return 0))
+    (if (!= (blob-u8 b at) 45)
+      (return 0))
+    (if (!= (lower (blob-u8 b (+ at 1))) 110)
+      (return 0))
+    (if (!= (blob-u8 b (+ at 2)) 45)
+      (return 0))
+    (let [^:mut ^I32 v 0
+          ^:mut ^I32 k 3]
+      (while (< k span)
+        (do (let [^I32 c (blob-u8 b (+ at k))]
+              (if (< c 48)
+                (return 0))
+              (if (> c 57)
+                (return 0))
+              (set v (+ (* v 10) (- c 48))))
+            (set k (+ k 1))))
+      (return v))))
+
 (defn ^I32 dim-number-span [^Cells toks ^I32 i]
   (comment "A dimension's NUMERIC part, which is the token's span less its")
   (comment "unit's. `4n-1` spans four characters and its number is one --")
@@ -737,31 +772,37 @@
       (return (cells-at toks (+ i 2))))
     (return (- (cells-at toks (+ i 2)) (cells-at toks (+ u 2))))))
 
+(defn ^I32 name-ndash [^Blob b ^Cells toks ^I32 u]
+  (comment "If the name at `u` is `n-` and then digits, those digits; zero")
+  (comment "otherwise. Shared by a dimension's unit (`4n-1`) and a bare")
+  (comment "identifier (`-n-1`), which the tokenizer spells differently and")
+  (comment "the grammar treats the same.")
+  (let [^I32 span (cells-at toks (+ u 2))
+        ^I32 at (cells-at toks (+ u 1))]
+    (if (< span 3)
+      (return 0))
+    (if (!= (lower (blob-u8 b at)) 110)
+      (return 0))
+    (if (!= (blob-u8 b (+ at 1)) 45)
+      (return 0))
+    (let [^:mut ^I32 v 0
+          ^:mut ^I32 k 2]
+      (while (< k span)
+        (do (let [^I32 c (blob-u8 b (+ at k))]
+              (if (< c 48)
+                (return 0))
+              (if (> c 57)
+                (return 0))
+              (set v (+ (* v 10) (- c 48))))
+            (set k (+ k 1))))
+      (return v))))
+
 (defn ^I32 unit-ndash [^Blob b ^Cells toks ^I32 i]
-  (comment "If a dimension's unit is `n-` and then digits, those digits.")
-  (comment "Zero otherwise. `4n-1` has unit `n-1`, and the 1 is the B.")
+  (comment "The same, for a dimension's unit token.")
   (let [^I32 u (+ i 3)]
     (if (!= (cells-at toks u) 27)
       (return 0))
-    (let [^I32 span (cells-at toks (+ u 2))
-          ^I32 at (cells-at toks (+ u 1))]
-      (if (< span 3)
-        (return 0))
-      (if (!= (lower (blob-u8 b at)) 110)
-        (return 0))
-      (if (!= (blob-u8 b (+ at 1)) 45)
-        (return 0))
-      (let [^:mut ^I32 v 0
-            ^:mut ^I32 k 2]
-        (while (< k span)
-          (do (let [^I32 c (blob-u8 b (+ at k))]
-                (if (< c 48)
-                  (return 0))
-                (if (> c 57)
-                  (return 0))
-                (set v (+ (* v 10) (- c 48))))
-              (set k (+ k 1))))
-        (return v)))))
+    (return (name-ndash b toks u))))
 
 (defn ^I32 unit-is-n [^Blob b ^Cells toks ^I32 i]
   (comment "Is a dimension's unit exactly `n`? The unit token follows the")
@@ -776,15 +817,118 @@
       (if (== c 78) (return 1))
       (return 0))))
 
-(defn ^I32 trailing-b [^Blob b ^Cells toks ^I32 i ^I32 shut]
-  (comment "The `+3` or `- 3` after an `n`. Zero when there is none.")
+(defn ^I32 name-is-ndash [^Blob b ^Cells toks ^I32 u ^I32 lead]
+  (comment "Is the name at `u` exactly `n-`, or `-n-` when `lead`? That is")
+  (comment "the spec's ndash-dimension, and `3n- 1` is how it is written --")
+  (comment "the tokenizer folds the hyphen into the unit, so the B that")
+  (comment "follows is SIGNLESS and negative.")
+  (let [^I32 span (cells-at toks (+ u 2))
+        ^I32 at (cells-at toks (+ u 1))]
+    (if (== lead 0)
+      (do (if (!= span 2) (return 0))
+          (if (!= (lower (blob-u8 b at)) 110) (return 0))
+          (if (!= (blob-u8 b (+ at 1)) 45) (return 0))
+          (return 1)))
+    (if (!= span 3) (return 0))
+    (if (!= (blob-u8 b at) 45) (return 0))
+    (if (!= (lower (blob-u8 b (+ at 1))) 110) (return 0))
+    (if (!= (blob-u8 b (+ at 2)) 45) (return 0))
+    (return 1)))
+
+(defn ^I32 finish-negated [^:mut ^Cells out ^Blob b ^Cells toks ^I32 i
+                           ^I32 shut ^I32 code ^I32 a]
+  (comment "After an `n-`: a signless integer, negated. Nothing else.")
   (let [^I32 j (nospace toks i shut)]
     (if (>= j shut)
-      (return 0))
-    (if (== (cells-at toks j) (ct-number))
-      (return (digits-value b (cells-at toks (+ j 1))
-                            (cells-at toks (+ j 2)))))
+      (return -1))
+    (if (!= (cells-at toks j) (ct-number))
+      (return -1))
+    (if (== (is-integer-tok toks j shut) 0)
+      (return -1))
+    (if (== (signed-number b toks j) 1)
+      (return -1))
+    (if (!= (nospace toks (+ j 3) shut) shut)
+      (return -1))
+    (return (emit-nth out code a
+                      (- 0 (digits-value b (cells-at toks (+ j 1))
+                                         (cells-at toks (+ j 2))))
+                      shut))))
+
+(defn ^I32 signed-number [^Blob b ^Cells toks ^I32 j]
+  (comment "Does this number token carry its own sign? `+1` does and `1` does")
+  (comment "not, and the An+B grammar cares: after an `n` the B must be")
+  (comment "SIGNED if it is one token and UNSIGNED if the sign is its own.")
+  (let [^I32 c (blob-u8 b (cells-at toks (+ j 1)))]
+    (if (== c 43) (return 1))
+    (if (== c 45) (return 1))
     (return 0)))
+
+(defn ^I32 finish-anb [^:mut ^Cells out ^Blob b ^Cells toks ^I32 i ^I32 shut
+                       ^I32 code ^I32 a]
+  (comment "The tail after an `n`: nothing, a SIGNED integer, or a sign of")
+  (comment "its own and an UNSIGNED one. `3n+1` and `3n + 1` are both An+B;")
+  (comment "`3n 1` and `3n foo` are not, and the old reader accepted the")
+  (comment "second by ignoring whatever it did not recognise.")
+  (let [^I32 j (nospace toks i shut)]
+    (if (>= j shut)
+      (return (emit-nth out code a 0 shut)))
+    (if (== (cells-at toks j) (ct-number))
+      (do (if (== (is-integer-tok toks j shut) 0)
+            (return -1))
+          (if (== (signed-number b toks j) 0)
+            (return -1))
+          (if (!= (nospace toks (+ j 3) shut) shut)
+            (return -1))
+          (return (emit-nth out code a
+                            (digits-value b (cells-at toks (+ j 1))
+                                          (cells-at toks (+ j 2)))
+                            shut))))
+    (let [^I32 sg (sign-of b toks j)]
+      (if (== sg 0)
+        (return -1))
+      (let [^I32 nj (nospace toks (+ j 3) shut)]
+        (if (>= nj shut)
+          (return -1))
+        (if (!= (cells-at toks nj) (ct-number))
+          (return -1))
+        (if (== (is-integer-tok toks nj shut) 0)
+          (return -1))
+        (if (== (signed-number b toks nj) 1)
+          (return -1))
+        (if (!= (nospace toks (+ nj 3) shut) shut)
+          (return -1))
+        (return (emit-nth out code a
+                          (* sg (digits-value b (cells-at toks (+ nj 1))
+                                              (cells-at toks (+ nj 2))))
+                          shut))))))
+
+(defn ^I32 is-integer-tok [^Cells toks ^I32 i ^I32 shut]
+  (comment "AN+B TAKES INTEGERS ONLY: `3.1` is not a valid An+B and neither")
+  (comment "is `3.1n`. The tokenizer already knows -- it emits an integer")
+  (comment "flag token beside a number whose type is integer -- so this asks")
+  (comment "that rather than re-reading the digits.")
+  (comment "")
+  (comment "The flags follow the token, and for a DIMENSION the unit comes")
+  (comment "first -- so this scans the run of them rather than looking at a")
+  (comment "fixed offset.")
+  (let [^:mut ^I32 f (+ i 3)]
+    (while (< f shut)
+      (do (let [^I32 k (cells-at toks f)]
+            (if (== k 26)
+              (return 1))
+            (if (< k 25)
+              (return 0)))
+          (set f (+ f 3))))
+    (return 0)))
+
+(defn ^I32 sign-of [^Blob b ^Cells toks ^I32 i]
+  (comment "A leading `+` or `-` delim, as `+n` and `-n+1` are written. The")
+  (comment "tokenizer gives a delim and an ident, not one token.")
+  (if (== (delim-is b toks i 43) 1)
+    (return 1))
+  (if (== (delim-is b toks i 45) 1)
+    (return -1))
+  (return 0))
 
 (defn ^I32 nth-arg [^:mut ^Cells out ^Blob b ^Cells toks ^I32 i ^I32 shut
                     ^I32 code]
@@ -792,6 +936,30 @@
   (let [^I32 first-at (nospace toks i shut)]
     (if (>= first-at shut)
       (return -1))
+    ;; A SIGN OF ITS OWN, before an `n`: `+n` is two tokens and `+2n` is
+    ;; one, because the tokenizer folds a sign into a number and cannot
+    ;; fold one into an identifier.
+    (let [^I32 sg (sign-of b toks first-at)]
+      (if (!= sg 0)
+        ;; ADJACENT, not merely next: `+n` is an An+B and `+ n` is not.
+        ;; The spec spells the production `'+'? <ndash-dimension>` with no
+        ;; whitespace allowed, and the corpus checks both.
+        (let [^I32 nm (usable toks (+ first-at 3) shut)]
+          (if (>= nm shut)
+            (return -1))
+          (if (!= (cells-at toks nm) (ct-ident))
+            (return -1))
+          (let [^I32 step (ident-step b toks nm)]
+            (if (!= step 0)
+              (return (finish-anb out b toks (+ nm 3) shut code sg)))
+            (let [^I32 nd (name-ndash b toks nm)]
+              (if (> nd 0)
+                (do (if (!= (nospace toks (+ nm 3) shut) shut)
+                      (return -1))
+                    (return (emit-nth out code sg (- 0 nd) shut)))))
+            (if (== (name-is-ndash b toks nm 0) 1)
+              (return (finish-negated out b toks (+ nm 3) shut code sg)))
+            (return -1)))))
     (let [^I32 k (cells-at toks first-at)]
       ;; `odd` and `even`.
       (if (== k (ct-ident))
@@ -799,16 +967,32 @@
               (return (emit-nth out code 2 1 shut)))
             (if (== (name-is b toks first-at 4 101 118 101 110 -1 -1 -1 -1) 1)
               (return (emit-nth out code 2 0 shut)))
-            ;; `n`, `-n`, `n+3`, `-n+3`: an ident whose text is `n` or `-n`.
+            ;; `n`, `-n`, `n+3`, `-n+3`, and the one-token forms `n-1` and
+            ;; `-n-1`, which are identifiers because a name may hold a
+            ;; hyphen and digits.
+            (let [^I32 nd (name-ndash b toks first-at)]
+              (if (> nd 0)
+                (do (if (!= (nospace toks (+ first-at 3) shut) shut)
+                      (return -1))
+                    (return (emit-nth out code 1 (- 0 nd) shut)))))
+            (let [^I32 dd (dashed-ndash b toks first-at)]
+              (if (> dd 0)
+                (do (if (!= (nospace toks (+ first-at 3) shut) shut)
+                      (return -1))
+                    (return (emit-nth out code -1 (- 0 dd) shut)))))
+            (if (== (name-is-ndash b toks first-at 0) 1)
+              (return (finish-negated out b toks (+ first-at 3) shut code 1)))
+            (if (== (name-is-ndash b toks first-at 1) 1)
+              (return (finish-negated out b toks (+ first-at 3) shut code -1)))
             (let [^I32 a (ident-step b toks first-at)]
               (if (== a 0)
                 (return -1))
-              (return (emit-nth out code a
-                                (trailing-b b toks (+ first-at 3) shut)
-                                shut)))))
+              (return (finish-anb out b toks (+ first-at 3) shut code a)))))
       ;; A plain integer: `:nth-child(3)`.
       (if (== k (ct-number))
-        (do (if (!= (nospace toks (+ first-at 3) shut) shut)
+        (do (if (== (is-integer-tok toks first-at shut) 0)
+              (return -1))
+            (if (!= (nospace toks (+ first-at 3) shut) shut)
               (return -1))
             (return (emit-nth out code 0
                               (digits-value b (cells-at toks (+ first-at 1))
@@ -816,7 +1000,9 @@
                               shut))))
       ;; `2n`, `2n+1`, `-2n+1`: a dimension whose unit is `n`.
       (if (== k (ct-dimension))
-        (do ;; `4n-1` IS ONE TOKEN, and the tokenizer is right: `n-1` is a
+        (do (if (== (is-integer-tok toks first-at shut) 0)
+              (return -1))
+            ;; `4n-1` IS ONE TOKEN, and the tokenizer is right: `n-1` is a
             ;; valid unit, because a name may hold digits and hyphens. So
             ;; the An+B grammar has a production for it -- the spec calls it
             ;; an ndashdigit-dimension -- and the B is read out of the unit.
@@ -830,12 +1016,17 @@
                                         (dim-number-span toks first-at))
                                       (- 0 nd) shut)))))
             (if (== (unit-is-n b toks first-at) 0)
-              (return -1))
-            (return (emit-nth out code
-                              (digits-value b (cells-at toks (+ first-at 1))
-                                            (dim-number-span toks first-at))
-                              (trailing-b b toks (+ first-at 3) shut)
-                              shut))))
+              ;; Bound before the call that also takes `toks`: Rust refuses
+              ;; the nesting.
+              (let [^I32 na (digits-value b (cells-at toks (+ first-at 1))
+                                          (dim-number-span toks first-at))]
+                (if (== (name-is-ndash b toks (+ first-at 3) 0) 1)
+                  (return (finish-negated out b toks (+ first-at 3) shut code
+                                          na)))
+                (return -1)))
+            (let [^I32 av (digits-value b (cells-at toks (+ first-at 1))
+                                        (dim-number-span toks first-at))]
+              (return (finish-anb out b toks (+ first-at 3) shut code av)))))
       (return -1))))
 
 ;; ====================================================== complex selectors
@@ -1682,6 +1873,20 @@
                   (return 1))))
           (set c (node-at nodes c (nf-next)))))
     (return 0)))
+
+(defn ^:pub ^I32 parse-an-b [^:mut ^Cells out ^Blob b ^Cells toks]
+  (comment "A bare An+B value, as `:nth-child()` takes and as the An+B")
+  (comment "corpus tests it. Answers 1 and leaves `[op-nth code a b]` in")
+  (comment "`out`, or 0 for a value that is not one.")
+  (comment "")
+  (comment "The same code the pseudo parser uses, reached from outside so it")
+  (comment "can be tested against a corpus of its own rather than only")
+  (comment "through the selectors that embed it.")
+  (let [^I32 n (cells-len toks)
+        ^I32 e (nth-arg out b toks 0 n (ps-nth-child))]
+    (if (< e 0)
+      (return 0))
+    (return 1)))
 
 (defn ^:pub ^I32 matches [^Cells nodes ^Cells attrs ^Cells text ^Blob b
                           ^Cells toks ^Cells prog ^:mut ^Cells bounds

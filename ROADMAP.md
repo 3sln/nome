@@ -679,6 +679,13 @@ live with it.
     draft and are not tokens now; `@charset` is the encoding layer's, not the
     parser's; an unmatched closer is a **preserved token** and `cssparser`
     calls it an error; and two are its handling of the C1 range.
+  - [x] **An+B, 128 of 128** — the corpus tests it on its own, and it found
+    six things the selector corpus never exercised. An+B takes **integers
+    only** (`3.1n` is not one); a sign must be **adjacent** (`+n` is An+B,
+    `+ n` is not); and the tokenizer folds hyphens into the unit three
+    different ways — `3n-1` has unit `n-1`, `3n- 1` has unit `n-`, and the
+    signless integer after the second is negated. All three are productions
+    the spec names, and all three read as bugs until you look.
   - [ ] `@media`/`@supports` condition grammar, and the `one_*` entry points.
   - [ ] A stylesheet the rest of the pipeline can hold: rules into an arena,
     which is what P2.17's cascade will walk repeatedly.
@@ -995,6 +1002,7 @@ would rather kin stayed still).
 | [ ] | D42 | A probe that decides whether to emit must not itself emit | `a&amp;b` came out `charref, "a", "b"`: deciding whether to flush the pending text requires knowing whether this is a reference, and finding that out had already emitted one. The parse functions are pure and the caller emits |
 | [ ] | D40 | Go's unit is `{:name <package> :qualified <import path>}` on the target, not a kin change | kin already carries both: `unit-import` reads `:qualified` for a header, `default-cross-unit` reads `:name` for a reference. The target describes its own language, as `:reserved` and `:local-name` do |
 | [ ] | D41 | `emit` always emits every source, never one | A namespace resolves a reference against what another EXPORTS, and a generated namespace's exports exist only once it is analysed. `emit-all!` walks the DAG and is atomic over the batch |
+| [ ] | D89 | A parser reached only through its callers is a parser tested only where they go | An+B was 100% through the selector corpus and 66% against its own. The six failures were all shapes a selector never writes -- a bare `3.1`, a spaced `+ n` -- and each was a real defect. Expose the entry point; run the corpus that exists |
 | [ ] | D88 | A pseudo-class that cannot be true in print answers NEVER, and that is a fact rather than a gap | `:hover`, `:focus`, `:active`, `:target` and `:visited`: there is no pointer, no focus ring and no history in a PDF. SPEC 4 makes the boundary explicit and this is where it has a shape. `:link` is a real question and is answered |
 | [ ] | D87 | Matching is RIGHT TO LEFT, over compound boundaries scanned once into a `Cells` | `div p` asks "is this a `p`?" first and looks for an ancestor only if it is; left to right would make every `div` search its subtree. The program is emitted left to right, and a variable-width stream cannot be read backwards without knowing where the instructions start |
 | [ ] | D86 | A selector is COMPILED to a flat run of integers, and a functional pseudo's argument is inline after its length | The cascade runs a selector once per element per rule, so `[lang\|="en"]` is resolved to an operator code and two token ranges once rather than a million times. Inline rather than by pointer so the matcher walks one run |

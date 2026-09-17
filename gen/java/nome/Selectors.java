@@ -921,6 +921,38 @@ public final class Selectors {
         }
         return 0;
     }
+    public static int dashedNdash(byte[] b, nome.Port.Cells toks, int i) {
+        // `-n-1` -- a leading `-`, then `n-` and digits. One identifier,
+        // because a name may hold both. Answers the digits, or 0.
+        int span = nome.Port.cellsAt(toks, i + 2);
+        int at = nome.Port.cellsAt(toks, i + 1);
+        if (span < 4) {
+            return 0;
+        }
+        if (nome.Port.blobU8(b, at) != 45) {
+            return 0;
+        }
+        if (lower(nome.Port.blobU8(b, at + 1)) != 110) {
+            return 0;
+        }
+        if (nome.Port.blobU8(b, at + 2) != 45) {
+            return 0;
+        }
+        int v = 0;
+        int k = 3;
+        while (k < span) {
+            int c = nome.Port.blobU8(b, at + k);
+            if (c < 48) {
+                return 0;
+            }
+            if (c > 57) {
+                return 0;
+            }
+            v = (v * 10) + (c - 48);
+            k += 1;
+        }
+        return v;
+    }
     public static int dimNumberSpan(nome.Port.Cells toks, int i) {
         // A dimension's NUMERIC part, which is the token's span less its
         // unit's. `4n-1` spans four characters and its number is one --
@@ -932,13 +964,11 @@ public final class Selectors {
         }
         return nome.Port.cellsAt(toks, i + 2) - nome.Port.cellsAt(toks, u + 2);
     }
-    public static int unitNdash(byte[] b, nome.Port.Cells toks, int i) {
-        // If a dimension's unit is `n-` and then digits, those digits.
-        // Zero otherwise. `4n-1` has unit `n-1`, and the 1 is the B.
-        int u = i + 3;
-        if (nome.Port.cellsAt(toks, u) != 27) {
-            return 0;
-        }
+    public static int nameNdash(byte[] b, nome.Port.Cells toks, int u) {
+        // If the name at `u` is `n-` and then digits, those digits; zero
+        // otherwise. Shared by a dimension's unit (`4n-1`) and a bare
+        // identifier (`-n-1`), which the tokenizer spells differently and
+        // the grammar treats the same.
         int span = nome.Port.cellsAt(toks, u + 2);
         int at = nome.Port.cellsAt(toks, u + 1);
         if (span < 3) {
@@ -965,6 +995,14 @@ public final class Selectors {
         }
         return v;
     }
+    public static int unitNdash(byte[] b, nome.Port.Cells toks, int i) {
+        // The same, for a dimension's unit token.
+        int u = i + 3;
+        if (nome.Port.cellsAt(toks, u) != 27) {
+            return 0;
+        }
+        return nameNdash(b, toks, u);
+    }
     public static int unitIsN(byte[] b, nome.Port.Cells toks, int i) {
         // Is a dimension's unit exactly `n`? The unit token follows the
         // dimension, which is how the tokenizer carries it.
@@ -984,14 +1022,145 @@ public final class Selectors {
         }
         return 0;
     }
-    public static int trailingB(byte[] b, nome.Port.Cells toks, int i, int shut) {
-        // The `+3` or `- 3` after an `n`. Zero when there is none.
-        int j = nospace(toks, i, shut);
-        if (j >= shut) {
+    public static int nameIsNdash(byte[] b, nome.Port.Cells toks, int u, int lead) {
+        // Is the name at `u` exactly `n-`, or `-n-` when `lead`? That is
+        // the spec's ndash-dimension, and `3n- 1` is how it is written --
+        // the tokenizer folds the hyphen into the unit, so the B that
+        // follows is SIGNLESS and negative.
+        int span = nome.Port.cellsAt(toks, u + 2);
+        int at = nome.Port.cellsAt(toks, u + 1);
+        if (lead == 0) {
+            if (span != 2) {
+                return 0;
+            }
+            if (lower(nome.Port.blobU8(b, at)) != 110) {
+                return 0;
+            }
+            if (nome.Port.blobU8(b, at + 1) != 45) {
+                return 0;
+            }
+            return 1;
+        }
+        if (span != 3) {
             return 0;
         }
+        if (nome.Port.blobU8(b, at) != 45) {
+            return 0;
+        }
+        if (lower(nome.Port.blobU8(b, at + 1)) != 110) {
+            return 0;
+        }
+        if (nome.Port.blobU8(b, at + 2) != 45) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int finishNegated(nome.Port.Cells out, byte[] b, nome.Port.Cells toks, int i, int shut, int code, int a) {
+        // After an `n-`: a signless integer, negated. Nothing else.
+        int j = nospace(toks, i, shut);
+        if (j >= shut) {
+            return -1;
+        }
+        if (nome.Port.cellsAt(toks, j) != Csstokens.ctNumber()) {
+            return -1;
+        }
+        if (isIntegerTok(toks, j, shut) == 0) {
+            return -1;
+        }
+        if (signedNumber(b, toks, j) == 1) {
+            return -1;
+        }
+        if (nospace(toks, j + 3, shut) != shut) {
+            return -1;
+        }
+        return emitNth(out, code, a, 0 - digitsValue(b, nome.Port.cellsAt(toks, j + 1), nome.Port.cellsAt(toks, j + 2)), shut);
+    }
+    public static int signedNumber(byte[] b, nome.Port.Cells toks, int j) {
+        // Does this number token carry its own sign? `+1` does and `1` does
+        // not, and the An+B grammar cares: after an `n` the B must be
+        // SIGNED if it is one token and UNSIGNED if the sign is its own.
+        int c = nome.Port.blobU8(b, nome.Port.cellsAt(toks, j + 1));
+        if (c == 43) {
+            return 1;
+        }
+        if (c == 45) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int finishAnb(nome.Port.Cells out, byte[] b, nome.Port.Cells toks, int i, int shut, int code, int a) {
+        // The tail after an `n`: nothing, a SIGNED integer, or a sign of
+        // its own and an UNSIGNED one. `3n+1` and `3n + 1` are both An+B;
+        // `3n 1` and `3n foo` are not, and the old reader accepted the
+        // second by ignoring whatever it did not recognise.
+        int j = nospace(toks, i, shut);
+        if (j >= shut) {
+            return emitNth(out, code, a, 0, shut);
+        }
         if (nome.Port.cellsAt(toks, j) == Csstokens.ctNumber()) {
-            return digitsValue(b, nome.Port.cellsAt(toks, j + 1), nome.Port.cellsAt(toks, j + 2));
+            if (isIntegerTok(toks, j, shut) == 0) {
+                return -1;
+            }
+            if (signedNumber(b, toks, j) == 0) {
+                return -1;
+            }
+            if (nospace(toks, j + 3, shut) != shut) {
+                return -1;
+            }
+            return emitNth(out, code, a, digitsValue(b, nome.Port.cellsAt(toks, j + 1), nome.Port.cellsAt(toks, j + 2)), shut);
+        }
+        int sg = signOf(b, toks, j);
+        if (sg == 0) {
+            return -1;
+        }
+        int nj = nospace(toks, j + 3, shut);
+        if (nj >= shut) {
+            return -1;
+        }
+        if (nome.Port.cellsAt(toks, nj) != Csstokens.ctNumber()) {
+            return -1;
+        }
+        if (isIntegerTok(toks, nj, shut) == 0) {
+            return -1;
+        }
+        if (signedNumber(b, toks, nj) == 1) {
+            return -1;
+        }
+        if (nospace(toks, nj + 3, shut) != shut) {
+            return -1;
+        }
+        return emitNth(out, code, a, sg * digitsValue(b, nome.Port.cellsAt(toks, nj + 1), nome.Port.cellsAt(toks, nj + 2)), shut);
+    }
+    public static int isIntegerTok(nome.Port.Cells toks, int i, int shut) {
+        // AN+B TAKES INTEGERS ONLY: `3.1` is not a valid An+B and neither
+        // is `3.1n`. The tokenizer already knows -- it emits an integer
+        // flag token beside a number whose type is integer -- so this asks
+        // that rather than re-reading the digits.
+        // 
+        // The flags follow the token, and for a DIMENSION the unit comes
+        // first -- so this scans the run of them rather than looking at a
+        // fixed offset.
+        int f = i + 3;
+        while (f < shut) {
+            int k = nome.Port.cellsAt(toks, f);
+            if (k == 26) {
+                return 1;
+            }
+            if (k < 25) {
+                return 0;
+            }
+            f += 3;
+        }
+        return 0;
+    }
+    public static int signOf(byte[] b, nome.Port.Cells toks, int i) {
+        // A leading `+` or `-` delim, as `+n` and `-n+1` are written. The
+        // tokenizer gives a delim and an ident, not one token.
+        if (delimIs(b, toks, i, 43) == 1) {
+            return 1;
+        }
+        if (delimIs(b, toks, i, 45) == 1) {
+            return -1;
         }
         return 0;
     }
@@ -999,6 +1168,31 @@ public final class Selectors {
         // An An+B argument. Answers past the `)`, or -1.
         int firstAt = nospace(toks, i, shut);
         if (firstAt >= shut) {
+            return -1;
+        }
+        int sg = signOf(b, toks, firstAt);
+        if (sg != 0) {
+            int nm = usable(toks, firstAt + 3, shut);
+            if (nm >= shut) {
+                return -1;
+            }
+            if (nome.Port.cellsAt(toks, nm) != Csstokens.ctIdent()) {
+                return -1;
+            }
+            int step = identStep(b, toks, nm);
+            if (step != 0) {
+                return finishAnb(out, b, toks, nm + 3, shut, code, sg);
+            }
+            int nd = nameNdash(b, toks, nm);
+            if (nd > 0) {
+                if (nospace(toks, nm + 3, shut) != shut) {
+                    return -1;
+                }
+                return emitNth(out, code, sg, 0 - nd, shut);
+            }
+            if (nameIsNdash(b, toks, nm, 0) == 1) {
+                return finishNegated(out, b, toks, nm + 3, shut, code, sg);
+            }
             return -1;
         }
         int k = nome.Port.cellsAt(toks, firstAt);
@@ -1009,19 +1203,45 @@ public final class Selectors {
             if (nameIs(b, toks, firstAt, 4, 101, 118, 101, 110, -1, -1, -1, -1) == 1) {
                 return emitNth(out, code, 2, 0, shut);
             }
+            int nd = nameNdash(b, toks, firstAt);
+            if (nd > 0) {
+                if (nospace(toks, firstAt + 3, shut) != shut) {
+                    return -1;
+                }
+                return emitNth(out, code, 1, 0 - nd, shut);
+            }
+            int dd = dashedNdash(b, toks, firstAt);
+            if (dd > 0) {
+                if (nospace(toks, firstAt + 3, shut) != shut) {
+                    return -1;
+                }
+                return emitNth(out, code, -1, 0 - dd, shut);
+            }
+            if (nameIsNdash(b, toks, firstAt, 0) == 1) {
+                return finishNegated(out, b, toks, firstAt + 3, shut, code, 1);
+            }
+            if (nameIsNdash(b, toks, firstAt, 1) == 1) {
+                return finishNegated(out, b, toks, firstAt + 3, shut, code, -1);
+            }
             int a = identStep(b, toks, firstAt);
             if (a == 0) {
                 return -1;
             }
-            return emitNth(out, code, a, trailingB(b, toks, firstAt + 3, shut), shut);
+            return finishAnb(out, b, toks, firstAt + 3, shut, code, a);
         }
         if (k == Csstokens.ctNumber()) {
+            if (isIntegerTok(toks, firstAt, shut) == 0) {
+                return -1;
+            }
             if (nospace(toks, firstAt + 3, shut) != shut) {
                 return -1;
             }
             return emitNth(out, code, 0, digitsValue(b, nome.Port.cellsAt(toks, firstAt + 1), nome.Port.cellsAt(toks, firstAt + 2)), shut);
         }
         if (k == Csstokens.ctDimension()) {
+            if (isIntegerTok(toks, firstAt, shut) == 0) {
+                return -1;
+            }
             int nd = unitNdash(b, toks, firstAt);
             if (nd > 0) {
                 if (nospace(toks, firstAt + 3, shut) != shut) {
@@ -1030,9 +1250,14 @@ public final class Selectors {
                 return emitNth(out, code, digitsValue(b, nome.Port.cellsAt(toks, firstAt + 1), dimNumberSpan(toks, firstAt)), 0 - nd, shut);
             }
             if (unitIsN(b, toks, firstAt) == 0) {
+                int na = digitsValue(b, nome.Port.cellsAt(toks, firstAt + 1), dimNumberSpan(toks, firstAt));
+                if (nameIsNdash(b, toks, firstAt + 3, 0) == 1) {
+                    return finishNegated(out, b, toks, firstAt + 3, shut, code, na);
+                }
                 return -1;
             }
-            return emitNth(out, code, digitsValue(b, nome.Port.cellsAt(toks, firstAt + 1), dimNumberSpan(toks, firstAt)), trailingB(b, toks, firstAt + 3, shut), shut);
+            int av = digitsValue(b, nome.Port.cellsAt(toks, firstAt + 1), dimNumberSpan(toks, firstAt));
+            return finishAnb(out, b, toks, firstAt + 3, shut, code, av);
         }
         return -1;
     }
@@ -2016,6 +2241,21 @@ public final class Selectors {
             c = Dom.nodeAt(nodes, c, Dom.nfNext());
         }
         return 0;
+    }
+    public static int parseAnB(nome.Port.Cells out, byte[] b, nome.Port.Cells toks) {
+        // A bare An+B value, as `:nth-child()` takes and as the An+B
+        // corpus tests it. Answers 1 and leaves `[op-nth code a b]` in
+        // `out`, or 0 for a value that is not one.
+        // 
+        // The same code the pseudo parser uses, reached from outside so it
+        // can be tested against a corpus of its own rather than only
+        // through the selectors that embed it.
+        int n = nome.Port.cellsLen(toks);
+        int e = nthArg(out, b, toks, 0, n, psNthChild());
+        if (e < 0) {
+            return 0;
+        }
+        return 1;
     }
     public static int matches(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] b, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells bounds, int el, int root) {
         // Does this element match the compiled selector? The entry point.

@@ -921,6 +921,38 @@ pub(crate) fn ident_step(b: &[u8], toks: &mut crate::port::Cells, i: i32) -> i32
     }
     return 0;
 }
+pub(crate) fn dashed_ndash(b: &[u8], toks: &mut crate::port::Cells, i: i32) -> i32 {
+    // `-n-1` -- a leading `-`, then `n-` and digits. One identifier,
+    // because a name may hold both. Answers the digits, or 0.
+    let span: i32 = crate::port::cells_at(toks, i + 2);
+    let at: i32 = crate::port::cells_at(toks, i + 1);
+    if span < 4 {
+        return 0;
+    }
+    if crate::port::blob_u8(b, at) != 45 {
+        return 0;
+    }
+    if lower(crate::port::blob_u8(b, at + 1)) != 110 {
+        return 0;
+    }
+    if crate::port::blob_u8(b, at + 2) != 45 {
+        return 0;
+    }
+    let mut v: i32 = 0;
+    let mut k: i32 = 3;
+    while k < span {
+        let c: i32 = crate::port::blob_u8(b, at + k);
+        if c < 48 {
+            return 0;
+        }
+        if c > 57 {
+            return 0;
+        }
+        v = (v * 10) + (c - 48);
+        k += 1;
+    }
+    return v;
+}
 pub(crate) fn dim_number_span(toks: &mut crate::port::Cells, i: i32) -> i32 {
     // A dimension's NUMERIC part, which is the token's span less its
     // unit's. `4n-1` spans four characters and its number is one --
@@ -932,13 +964,11 @@ pub(crate) fn dim_number_span(toks: &mut crate::port::Cells, i: i32) -> i32 {
     }
     return crate::port::cells_at(toks, i + 2) - crate::port::cells_at(toks, u + 2);
 }
-pub(crate) fn unit_ndash(b: &[u8], toks: &mut crate::port::Cells, i: i32) -> i32 {
-    // If a dimension's unit is `n-` and then digits, those digits.
-    // Zero otherwise. `4n-1` has unit `n-1`, and the 1 is the B.
-    let u: i32 = i + 3;
-    if crate::port::cells_at(toks, u) != 27 {
-        return 0;
-    }
+pub(crate) fn name_ndash(b: &[u8], toks: &mut crate::port::Cells, u: i32) -> i32 {
+    // If the name at `u` is `n-` and then digits, those digits; zero
+    // otherwise. Shared by a dimension's unit (`4n-1`) and a bare
+    // identifier (`-n-1`), which the tokenizer spells differently and
+    // the grammar treats the same.
     let span: i32 = crate::port::cells_at(toks, u + 2);
     let at: i32 = crate::port::cells_at(toks, u + 1);
     if span < 3 {
@@ -965,6 +995,14 @@ pub(crate) fn unit_ndash(b: &[u8], toks: &mut crate::port::Cells, i: i32) -> i32
     }
     return v;
 }
+pub(crate) fn unit_ndash(b: &[u8], toks: &mut crate::port::Cells, i: i32) -> i32 {
+    // The same, for a dimension's unit token.
+    let u: i32 = i + 3;
+    if crate::port::cells_at(toks, u) != 27 {
+        return 0;
+    }
+    return name_ndash(b, toks, u);
+}
 pub(crate) fn unit_is_n(b: &[u8], toks: &mut crate::port::Cells, i: i32) -> i32 {
     // Is a dimension's unit exactly `n`? The unit token follows the
     // dimension, which is how the tokenizer carries it.
@@ -984,14 +1022,145 @@ pub(crate) fn unit_is_n(b: &[u8], toks: &mut crate::port::Cells, i: i32) -> i32 
     }
     return 0;
 }
-pub(crate) fn trailing_b(b: &[u8], toks: &mut crate::port::Cells, i: i32, shut: i32) -> i32 {
-    // The `+3` or `- 3` after an `n`. Zero when there is none.
-    let j: i32 = nospace(toks, i, shut);
-    if j >= shut {
+pub(crate) fn name_is_ndash(b: &[u8], toks: &mut crate::port::Cells, u: i32, lead: i32) -> i32 {
+    // Is the name at `u` exactly `n-`, or `-n-` when `lead`? That is
+    // the spec's ndash-dimension, and `3n- 1` is how it is written --
+    // the tokenizer folds the hyphen into the unit, so the B that
+    // follows is SIGNLESS and negative.
+    let span: i32 = crate::port::cells_at(toks, u + 2);
+    let at: i32 = crate::port::cells_at(toks, u + 1);
+    if lead == 0 {
+        if span != 2 {
+            return 0;
+        }
+        if lower(crate::port::blob_u8(b, at)) != 110 {
+            return 0;
+        }
+        if crate::port::blob_u8(b, at + 1) != 45 {
+            return 0;
+        }
+        return 1;
+    }
+    if span != 3 {
         return 0;
     }
+    if crate::port::blob_u8(b, at) != 45 {
+        return 0;
+    }
+    if lower(crate::port::blob_u8(b, at + 1)) != 110 {
+        return 0;
+    }
+    if crate::port::blob_u8(b, at + 2) != 45 {
+        return 0;
+    }
+    return 1;
+}
+pub(crate) fn finish_negated(mut out: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, i: i32, shut: i32, code: i32, a: i32) -> i32 {
+    // After an `n-`: a signless integer, negated. Nothing else.
+    let j: i32 = nospace(toks, i, shut);
+    if j >= shut {
+        return -1;
+    }
+    if crate::port::cells_at(toks, j) != ct_number() {
+        return -1;
+    }
+    if is_integer_tok(toks, j, shut) == 0 {
+        return -1;
+    }
+    if signed_number(b, toks, j) == 1 {
+        return -1;
+    }
+    if nospace(toks, j + 3, shut) != shut {
+        return -1;
+    }
+    return emit_nth(out, code, a, 0 - digits_value(b, crate::port::cells_at(toks, j + 1), crate::port::cells_at(toks, j + 2)), shut);
+}
+pub(crate) fn signed_number(b: &[u8], toks: &mut crate::port::Cells, j: i32) -> i32 {
+    // Does this number token carry its own sign? `+1` does and `1` does
+    // not, and the An+B grammar cares: after an `n` the B must be
+    // SIGNED if it is one token and UNSIGNED if the sign is its own.
+    let c: i32 = crate::port::blob_u8(b, crate::port::cells_at(toks, j + 1));
+    if c == 43 {
+        return 1;
+    }
+    if c == 45 {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn finish_anb(mut out: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, i: i32, shut: i32, code: i32, a: i32) -> i32 {
+    // The tail after an `n`: nothing, a SIGNED integer, or a sign of
+    // its own and an UNSIGNED one. `3n+1` and `3n + 1` are both An+B;
+    // `3n 1` and `3n foo` are not, and the old reader accepted the
+    // second by ignoring whatever it did not recognise.
+    let j: i32 = nospace(toks, i, shut);
+    if j >= shut {
+        return emit_nth(out, code, a, 0, shut);
+    }
     if crate::port::cells_at(toks, j) == ct_number() {
-        return digits_value(b, crate::port::cells_at(toks, j + 1), crate::port::cells_at(toks, j + 2));
+        if is_integer_tok(toks, j, shut) == 0 {
+            return -1;
+        }
+        if signed_number(b, toks, j) == 0 {
+            return -1;
+        }
+        if nospace(toks, j + 3, shut) != shut {
+            return -1;
+        }
+        return emit_nth(out, code, a, digits_value(b, crate::port::cells_at(toks, j + 1), crate::port::cells_at(toks, j + 2)), shut);
+    }
+    let sg: i32 = sign_of(b, toks, j);
+    if sg == 0 {
+        return -1;
+    }
+    let nj: i32 = nospace(toks, j + 3, shut);
+    if nj >= shut {
+        return -1;
+    }
+    if crate::port::cells_at(toks, nj) != ct_number() {
+        return -1;
+    }
+    if is_integer_tok(toks, nj, shut) == 0 {
+        return -1;
+    }
+    if signed_number(b, toks, nj) == 1 {
+        return -1;
+    }
+    if nospace(toks, nj + 3, shut) != shut {
+        return -1;
+    }
+    return emit_nth(out, code, a, sg * digits_value(b, crate::port::cells_at(toks, nj + 1), crate::port::cells_at(toks, nj + 2)), shut);
+}
+pub(crate) fn is_integer_tok(toks: &mut crate::port::Cells, i: i32, shut: i32) -> i32 {
+    // AN+B TAKES INTEGERS ONLY: `3.1` is not a valid An+B and neither
+    // is `3.1n`. The tokenizer already knows -- it emits an integer
+    // flag token beside a number whose type is integer -- so this asks
+    // that rather than re-reading the digits.
+    // 
+    // The flags follow the token, and for a DIMENSION the unit comes
+    // first -- so this scans the run of them rather than looking at a
+    // fixed offset.
+    let mut f: i32 = i + 3;
+    while f < shut {
+        let k: i32 = crate::port::cells_at(toks, f);
+        if k == 26 {
+            return 1;
+        }
+        if k < 25 {
+            return 0;
+        }
+        f += 3;
+    }
+    return 0;
+}
+pub(crate) fn sign_of(b: &[u8], toks: &mut crate::port::Cells, i: i32) -> i32 {
+    // A leading `+` or `-` delim, as `+n` and `-n+1` are written. The
+    // tokenizer gives a delim and an ident, not one token.
+    if delim_is(b, toks, i, 43) == 1 {
+        return 1;
+    }
+    if delim_is(b, toks, i, 45) == 1 {
+        return -1;
     }
     return 0;
 }
@@ -999,6 +1168,31 @@ pub(crate) fn nth_arg(mut out: &mut crate::port::Cells, b: &[u8], toks: &mut cra
     // An An+B argument. Answers past the `)`, or -1.
     let first_at: i32 = nospace(toks, i, shut);
     if first_at >= shut {
+        return -1;
+    }
+    let sg: i32 = sign_of(b, toks, first_at);
+    if sg != 0 {
+        let nm: i32 = usable(toks, first_at + 3, shut);
+        if nm >= shut {
+            return -1;
+        }
+        if crate::port::cells_at(toks, nm) != ct_ident() {
+            return -1;
+        }
+        let step: i32 = ident_step(b, toks, nm);
+        if step != 0 {
+            return finish_anb(out, b, toks, nm + 3, shut, code, sg);
+        }
+        let nd: i32 = name_ndash(b, toks, nm);
+        if nd > 0 {
+            if nospace(toks, nm + 3, shut) != shut {
+                return -1;
+            }
+            return emit_nth(out, code, sg, 0 - nd, shut);
+        }
+        if name_is_ndash(b, toks, nm, 0) == 1 {
+            return finish_negated(out, b, toks, nm + 3, shut, code, sg);
+        }
         return -1;
     }
     let k: i32 = crate::port::cells_at(toks, first_at);
@@ -1009,19 +1203,45 @@ pub(crate) fn nth_arg(mut out: &mut crate::port::Cells, b: &[u8], toks: &mut cra
         if name_is(b, toks, first_at, 4, 101, 118, 101, 110, -1, -1, -1, -1) == 1 {
             return emit_nth(out, code, 2, 0, shut);
         }
+        let nd: i32 = name_ndash(b, toks, first_at);
+        if nd > 0 {
+            if nospace(toks, first_at + 3, shut) != shut {
+                return -1;
+            }
+            return emit_nth(out, code, 1, 0 - nd, shut);
+        }
+        let dd: i32 = dashed_ndash(b, toks, first_at);
+        if dd > 0 {
+            if nospace(toks, first_at + 3, shut) != shut {
+                return -1;
+            }
+            return emit_nth(out, code, -1, 0 - dd, shut);
+        }
+        if name_is_ndash(b, toks, first_at, 0) == 1 {
+            return finish_negated(out, b, toks, first_at + 3, shut, code, 1);
+        }
+        if name_is_ndash(b, toks, first_at, 1) == 1 {
+            return finish_negated(out, b, toks, first_at + 3, shut, code, -1);
+        }
         let a: i32 = ident_step(b, toks, first_at);
         if a == 0 {
             return -1;
         }
-        return emit_nth(out, code, a, trailing_b(b, toks, first_at + 3, shut), shut);
+        return finish_anb(out, b, toks, first_at + 3, shut, code, a);
     }
     if k == ct_number() {
+        if is_integer_tok(toks, first_at, shut) == 0 {
+            return -1;
+        }
         if nospace(toks, first_at + 3, shut) != shut {
             return -1;
         }
         return emit_nth(out, code, 0, digits_value(b, crate::port::cells_at(toks, first_at + 1), crate::port::cells_at(toks, first_at + 2)), shut);
     }
     if k == ct_dimension() {
+        if is_integer_tok(toks, first_at, shut) == 0 {
+            return -1;
+        }
         let nd: i32 = unit_ndash(b, toks, first_at);
         if nd > 0 {
             if nospace(toks, first_at + 3, shut) != shut {
@@ -1030,9 +1250,14 @@ pub(crate) fn nth_arg(mut out: &mut crate::port::Cells, b: &[u8], toks: &mut cra
             return emit_nth(out, code, digits_value(b, crate::port::cells_at(toks, first_at + 1), dim_number_span(toks, first_at)), 0 - nd, shut);
         }
         if unit_is_n(b, toks, first_at) == 0 {
+            let na: i32 = digits_value(b, crate::port::cells_at(toks, first_at + 1), dim_number_span(toks, first_at));
+            if name_is_ndash(b, toks, first_at + 3, 0) == 1 {
+                return finish_negated(out, b, toks, first_at + 3, shut, code, na);
+            }
             return -1;
         }
-        return emit_nth(out, code, digits_value(b, crate::port::cells_at(toks, first_at + 1), dim_number_span(toks, first_at)), trailing_b(b, toks, first_at + 3, shut), shut);
+        let av: i32 = digits_value(b, crate::port::cells_at(toks, first_at + 1), dim_number_span(toks, first_at));
+        return finish_anb(out, b, toks, first_at + 3, shut, code, av);
     }
     return -1;
 }
@@ -2016,6 +2241,21 @@ pub(crate) fn has_matches(nodes: &mut crate::port::Cells, attrs: &mut crate::por
         c = node_at(nodes, c, nf_next());
     }
     return 0;
+}
+pub fn parse_an_b(mut out: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells) -> i32 {
+    // A bare An+B value, as `:nth-child()` takes and as the An+B
+    // corpus tests it. Answers 1 and leaves `[op-nth code a b]` in
+    // `out`, or 0 for a value that is not one.
+    // 
+    // The same code the pseudo parser uses, reached from outside so it
+    // can be tested against a corpus of its own rather than only
+    // through the selectors that embed it.
+    let n: i32 = crate::port::cells_len(toks);
+    let e: i32 = nth_arg(out, b, toks, 0, n, ps_nth_child());
+    if e < 0 {
+        return 0;
+    }
+    return 1;
 }
 pub fn matches(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, prog: &mut crate::port::Cells, mut bounds: &mut crate::port::Cells, el: i32, root: i32) -> i32 {
     // Does this element match the compiled selector? The entry point.
