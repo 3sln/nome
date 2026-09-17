@@ -682,8 +682,32 @@ live with it.
   - [ ] `@media`/`@supports` condition grammar, and the `one_*` entry points.
   - [ ] A stylesheet the rest of the pipeline can hold: rules into an arena,
     which is what P2.17's cascade will walk repeatedly.
-- [ ] **P2.10 — Selector parsing** and matching, including shadow-crossing
-  selectors (`:host`, `::slotted`, `::part`).
+- [~] **P2.10 — Selector parsing** and matching.
+  - [~] **The parser. 214 of 241 parse correctly (88.8%)**, and **all 34 of
+    the corpus's invalid selectors are refused**; `bb selectors`, and in the
+    identity gate (`-1728246378`). Corpus is WPT's `dom/nodes/selectors.js`,
+    evaluated once by `extract.mjs` and committed as JSON — a gate that needed
+    `node` to run would break on a machine without it.
+
+    A selector is **compiled**, not interpreted: the cascade runs it once per
+    element per rule, so resolving `[lang|="en"]` into an operator code and
+    two token ranges happens at parse time and not a million times at match
+    time. The compiled form is a flat run of integers, and a functional
+    pseudo's argument is written INLINE after its length, so the matcher walks
+    one run and never follows a pointer.
+
+    `declarefn` earns its keep here: the parser is genuinely mutually
+    recursive — a compound holds `:not(…)`, whose argument is a selector list,
+    whose compounds hold `:not(…)` — and depth is bounded because the grammar
+    bounds it nowhere.
+    - [ ] The last 27 parse failures: namespace prefixes (`*|attr`, `ns|div`),
+      `:lang()`, and a few escape-in-name cases.
+  - [ ] **Matching.** The corpus gives the matched `id`s for all 207 valid
+    selectors against a fixed document, so the oracle is already here — the
+    harness says on every run that it is scoring PARSING only, which is a
+    weaker claim than the corpus supports.
+  - [ ] Shadow-crossing selectors: `:host`, `::slotted`, `::part`. The
+    declarative shadow root work (P2.8) made them reachable.
 - [ ] **P2.11 — Value parsing** per property grammar.
 
 ### Expansion (stage 0)
@@ -950,6 +974,7 @@ would rather kin stayed still).
 | [ ] | D42 | A probe that decides whether to emit must not itself emit | `a&amp;b` came out `charref, "a", "b"`: deciding whether to flush the pending text requires knowing whether this is a reference, and finding that out had already emitted one. The parse functions are pure and the caller emits |
 | [ ] | D40 | Go's unit is `{:name <package> :qualified <import path>}` on the target, not a kin change | kin already carries both: `unit-import` reads `:qualified` for a header, `default-cross-unit` reads `:name` for a reference. The target describes its own language, as `:reserved` and `:local-name` do |
 | [ ] | D41 | `emit` always emits every source, never one | A namespace resolves a reference against what another EXPORTS, and a generated namespace's exports exist only once it is analysed. `emit-all!` walks the DAG and is atomic over the batch |
+| [ ] | D86 | A selector is COMPILED to a flat run of integers, and a functional pseudo's argument is inline after its length | The cascade runs a selector once per element per rule, so `[lang\|="en"]` is resolved to an operator code and two token ranges once rather than a million times. Inline rather than by pointer so the matcher walks one run |
 | [ ] | D85 | A corpus may be excluded from where it PREDATES the spec or encodes the reference implementation's choices -- never from where it is inconvenient | Eight entries in `test/css-parse/exclusions.txt`, each naming which. The `~=` family were tokens in 2013 and are not now; an unmatched closer is a preserved token and `cssparser` calls it an error. Same rule as the html5lib exclusions, and the count prints on every run |
 | [ ] | D84 | A parse event refers to a token BY INDEX and never copies it | A selector parser wants the token range of a prelude; a value parser wants the range of a declaration's value. Neither wants a copy, so a rule is described as positions in the token stream that is still sitting there -- the same decision the tokenizer made about the input |
 | [ ] | D83 | `consume a component value` uses an explicit `Cells` of expected closers, not recursion | A recursive descent over `((((…` a million deep overflows the stack in every language kin targets, and CSS Syntax bounds nesting nowhere -- so the depth has to live where a document cannot exhaust it. My first attempt hand-rolled three slots, which is shallower than `@media (min-width: calc(1px + 2px))` |

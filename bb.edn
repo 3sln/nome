@@ -25,6 +25,8 @@
            :task (shell "kin/scripts/shaping")}
   treeconf {:doc "How much of the WPT tree-construction corpus builds?"
             :task (apply shell "kin/scripts/treeconf" (concat *command-line-args* ["" ""]))}
+  selectors {:doc "How much of WPT's selectors corpus parses?"
+             :task (apply shell "kin/scripts/selectors" (concat *command-line-args* ["" ""]))}
   cssparse {:doc "How much of the CSS parsing corpus passes?"
             :task (apply shell "kin/scripts/cssparse" (concat *command-line-args* ["" ""]))}
   csstokens {:doc "How much of the CSS tokenizer corpus passes?"

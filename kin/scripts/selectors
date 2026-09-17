@@ -1,0 +1,27 @@
+#!/bin/sh
+# How much of WPT's selectors corpus does nome parse and match?
+#
+#     kin/scripts/selectors            everything
+#     kin/scripts/selectors nth        only cases whose name contains that
+#     kin/scripts/selectors nth -v     and the first few failures
+#
+# NOT A GATE YET, on the terms P2.6e settled. The number is here to not fall.
+set -e
+cd "$(dirname "$0")/../.."
+repo=$(pwd)
+
+command -v go > /dev/null || { echo "  SKIP go not on PATH"; exit 0; }
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/nome-sel.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+
+./kin/scripts/emit > /dev/null
+for m in csstokens selectors dom tree tags tokens entities cells; do
+  mkdir -p "$work/$m"
+  cp "gen/go/$m/$m.go" "$work/$m/"
+done
+mkdir -p "$work/port"
+cp host/go/port/port.go "$work/port/"
+printf 'module nome\n\ngo 1.21\n' > "$work/go.mod"
+cp kin/scripts/selectors.go "$work/main.go"
+cd "$work" && go run . "$repo/test/selectors" "$1" "$2"
