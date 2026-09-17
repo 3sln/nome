@@ -584,16 +584,20 @@ func RefRun(s *port.Cells, b []byte, from int32, to int32, kind int32, inAttr in
 	//
 	// `in-attr` is the one place the reference rules differ, and it is
 	// a legacy one: see `entity-legacy`. `nul` is whether a NUL becomes
-	// U+FFFD, which is true everywhere but the data state -- see
-	// `raw-run`, whose job this is when there are no references.
+	// U+FFFD, which is true everywhere but the data state.
+	//
+	// A NUL ALWAYS GETS A TOKEN OF ITS OWN, even in the data state where
+	// it keeps its value. It has to: the tree builder IGNORES a NUL
+	// character and cannot ignore part of a span, so `\0filler` has to
+	// arrive as two tokens rather than one.
 	var i int32 = from
 	var run int32 = from
 	for i < to {
-		if (port.BlobU8(b, i) + (nul * 256)) == 256 {
+		if port.BlobU8(b, i) == 0 {
 			if i > run {
 				emit3(s, kind, run, i-run)
 			}
-			emit3(s, tkCharref(), 65533, 0)
+			emit3(s, tkCharref(), nul*65533, 0)
 			i += 1
 			run = i
 		} else if port.BlobU8(b, i) != chAmp() {

@@ -529,16 +529,20 @@ pub fn ref_run(mut s: &mut crate::port::Cells, b: &[u8], from: i32, to: i32, kin
     // 
     // `in-attr` is the one place the reference rules differ, and it is
     // a legacy one: see `entity-legacy`. `nul` is whether a NUL becomes
-    // U+FFFD, which is true everywhere but the data state -- see
-    // `raw-run`, whose job this is when there are no references.
+    // U+FFFD, which is true everywhere but the data state.
+    // 
+    // A NUL ALWAYS GETS A TOKEN OF ITS OWN, even in the data state where
+    // it keeps its value. It has to: the tree builder IGNORES a NUL
+    // character and cannot ignore part of a span, so `\0filler` has to
+    // arrive as two tokens rather than one.
     let mut i: i32 = from;
     let mut run: i32 = from;
     while i < to {
-        if (crate::port::blob_u8(b, i) + (nul * 256)) == 256 {
+        if crate::port::blob_u8(b, i) == 0 {
             if i > run {
                 emit3(s, kind, run, i - run);
             }
-            emit3(s, tk_charref(), 65533, 0);
+            emit3(s, tk_charref(), nul * 65533, 0);
             i += 1;
             run = i;
         } else if crate::port::blob_u8(b, i) != ch_amp() {

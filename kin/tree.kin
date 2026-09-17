@@ -20,7 +20,8 @@
             [nome.port :refer [blob-u8 cells-len cells-at cells-set cells-push
                                cells-drop]]
             [nome.dom :refer [nk-document nk-element nk-text nk-comment
-                              nk-doctype nk-fragment nk-pi nf-data
+                              nk-doctype nk-fragment nk-pi nf-public
+                              nf-public-span nf-system nf-system-span nf-data
                               nf-data-span ns-mathml ns-svg nf-kind nf-start nf-span nf-parent
                               nf-first nf-last nf-next nf-prev nf-attrs
                               nf-attrs-last nf-ns nf-tag ns-html
@@ -88,10 +89,19 @@
 ;; those come to the same thing; in a FRAGMENT parse with an SVG context they
 ;; do not, and asking again loops forever.
 (defn ^:pub ^I32 st-force-html [] (return 19))
+;; A doctype's identifiers and its force-quirks flag, which arrive as tokens
+;; of their own after the doctype -- see `nome.tokens`. Quirks mode is decided
+;; by comparing the identifiers against a list of legacy doctypes, so the tree
+;; has to keep them rather than the tokenizer.
+(defn ^:pub ^I32 st-public [] (return 20))
+(defn ^:pub ^I32 st-public-span [] (return 21))
+(defn ^:pub ^I32 st-system [] (return 22))
+(defn ^:pub ^I32 st-system-span [] (return 23))
+(defn ^:pub ^I32 st-quirks [] (return 24))
 ;; FOSTER PARENTING: whether an insertion goes where the current node is or
 ;; beside the table it would otherwise land inside. See `insert-parent`.
 (defn ^:pub ^I32 st-foster [] (return 14))
-(defn ^:pub ^I32 state-size [] (return 20))
+(defn ^:pub ^I32 state-size [] (return 25))
 
 (defn ^:pub ^I32 stg [^Cells st ^I32 f] (return (cells-at st f)))
 
@@ -186,6 +196,10 @@
     (return 1))
   (return 0))
 (defn ^I32 t-eof [] (return -1))
+(defn ^I32 t-nothing [] (return -2))
+(defn ^I32 t-doctype-public [] (return 10))
+(defn ^I32 t-doctype-system [] (return 11))
+(defn ^I32 t-quirks [] (return 12))
 
 ;; ---------------------------------------------------------- the open stack
 
@@ -1070,6 +1084,23 @@
   (sts st (st-mode) mode)
   (return 1))
 
+(defn ^I32 doctype-fields [^Blob b ^:mut ^Cells nodes ^:mut ^Cells text
+                           ^Cells st ^I32 dn]
+  (comment "The public and system identifiers onto the doctype node, in the")
+  (comment "four cells a node with no children and no attributes has spare.")
+  (if (> (stg st (st-public-span)) -1)
+    (let [^I32 at (text-span text b (stg st (st-public))
+                             (stg st (st-public-span)) 0)]
+      (node-put nodes dn (nf-public) at)
+      (node-put nodes dn (nf-public-span) (text-len text at))))
+  (if (> (stg st (st-system-span)) -1)
+    (let [^I32 at (text-span text b (stg st (st-system))
+                             (stg st (st-system-span)) 0)]
+      (node-put nodes dn (nf-system) at)
+      (node-put nodes dn (nf-system-span) (text-len text at))))
+  (node-put nodes dn (nf-ns) (stg st (st-quirks)))
+  (return 0))
+
 (defn ^I32 mode-initial [^Blob b ^:mut ^Cells nodes ^:mut ^Cells attrs
                          ^:mut ^Cells text ^:mut ^Cells stack ^:mut ^Cells st ^:mut ^Cells afe ^Cells toks]
   (let [^I32 k (stg st (st-kind))]
@@ -1083,9 +1114,12 @@
       (if (== (ws-only b (stg st (st-a)) (stg st (st-b))) 1)
         (return 0)))
     (if (== k (t-doctype))
-      (let [^I32 at (text-span text b (stg st (st-a)) (stg st (st-b)) 0)
+      ;; THE NAME IS LOWERCASED. `<!dOctYpE HtMl>` is a `html` doctype, and
+      ;; quirks mode is decided by comparing it -- against lowercase.
+      (let [^I32 at (text-span text b (stg st (st-a)) (stg st (st-b)) 1)
             ^I32 dn (new-node nodes (nk-doctype) at (text-len text at))
             ^I32 doc (stg st (st-doc))]
+        (doctype-fields b nodes text st dn)
         (append-child nodes doc dn)
         (sts st (st-mode) (m-before-html))
         (return 0)))
@@ -2294,6 +2328,8 @@
             (return (leave-select nodes stack st)))
           (if (== tag (tag-script))
             (return (head-raw-text b nodes attrs text stack st afe toks)))
+          (if (== tag (tag-template))
+            (return (open-template b nodes attrs text stack st afe toks)))
           ;; SVG AND MATHML ARE ALLOWED IN A `<select>`, which is recent and
           ;; is what the WPT corpus expects. Everything else is DROPPED --
           ;; not fostered, not nested, gone.
@@ -2317,6 +2353,9 @@
                 (return 0)))
           (if (== tag (tag-select))
             (do (leave-select nodes stack st)
+                (return 0)))
+          (if (== tag (tag-template))
+            (do (close-template nodes stack st afe)
                 (return 0)))
           (return 0)))
     (return 0)))
@@ -2660,6 +2699,29 @@
     (reset-mode nodes stack st)
     (return root)))
 
+(defn ^I32 doctype-extras [^Cells toks ^:mut ^Cells st ^I32 from ^I32 n]
+  (comment "The public identifier, system identifier and force-quirks flag")
+  (comment "that follow a doctype token. Answers where they stop.")
+  (let [^:mut ^I32 j from
+        ^:mut ^I32 more 1]
+    (while (== more 1)
+      (if (>= (+ j 2) n)
+        (set more 0)
+        (let [^I32 k (cells-at toks j)]
+          (if (== k (t-doctype-public))
+            (do (sts st (st-public) (cells-at toks (+ j 1)))
+                (sts st (st-public-span) (cells-at toks (+ j 2)))
+                (set j (+ j 3)))
+            (if (== k (t-doctype-system))
+              (do (sts st (st-system) (cells-at toks (+ j 1)))
+                  (sts st (st-system-span) (cells-at toks (+ j 2)))
+                  (set j (+ j 3)))
+              (if (== k (t-quirks))
+                (do (sts st (st-quirks) 1)
+                    (set j (+ j 3)))
+                (set more 0)))))))
+    (return j)))
+
 (defn ^:pub ^I32 run-tokens [^Blob b ^:mut ^Cells nodes ^:mut ^Cells attrs
                             ^:mut ^Cells text ^:mut ^Cells stack
                             ^:mut ^Cells st ^:mut ^Cells afe ^Cells toks]
@@ -2669,7 +2731,14 @@
   (let [^I32 n (cells-len toks)
         ^:mut ^I32 i 0]
     (while (< i n)
-      (let [^I32 k (cells-at toks i)]
+      (let [^:mut ^I32 k (cells-at toks i)]
+        ;; A NUL CHARACTER IS IGNORED, everywhere it can still be one. The
+        ;; tokenizer has already turned it into U+FFFD wherever the spec says
+        ;; to, so a zero reaching here is one of the places that says to drop
+        ;; it -- and dropping it in the driver beats saying so in every mode.
+        (if (== k (t-charref))
+          (if (== (cells-at toks (+ i 1)) 0)
+            (set k (t-nothing))))
         (sts st (st-kind) k)
         (sts st (st-a) (cells-at toks (+ i 1)))
         (sts st (st-b) (cells-at toks (+ i 2)))
@@ -2679,6 +2748,13 @@
         (sts st (st-self) 0)
         (sts st (st-data) 0)
         (sts st (st-data-span) 0)
+        (sts st (st-public) 0)
+        (sts st (st-public-span) -1)
+        (sts st (st-system) 0)
+        (sts st (st-system-span) -1)
+        (sts st (st-quirks) 0)
+        (if (== k (t-doctype))
+          (doctype-extras toks st (+ i 3) n))
         (if (== k (t-pi))
           (if (< (+ i 5) n)
             (if (== (cells-at toks (+ i 3)) (t-pi-data))
@@ -2704,8 +2780,11 @@
                   (set i (+ i 6)))
               (if (== k (t-pi-data))
                 (set i (+ i 3))
-                (do (run-token b nodes attrs text stack st afe toks)
-                    (set i (+ i 3)))))))))
+                (if (== k (t-doctype))
+                  (do (run-token b nodes attrs text stack st afe toks)
+                      (set i (doctype-extras toks st (+ i 3) n)))
+                  (do (run-token b nodes attrs text stack st afe toks)
+                      (set i (+ i 3))))))))))
     ;; AND THEN THE END OF FILE, which is a token like any other and is what
     ;; opens the `html` and `body` of a document that has neither.
     (sts st (st-kind) (t-eof))

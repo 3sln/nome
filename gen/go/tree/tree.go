@@ -86,12 +86,32 @@ func StForceHtml() int32 {
 	return 19
 }
 
+func StPublic() int32 {
+	return 20
+}
+
+func StPublicSpan() int32 {
+	return 21
+}
+
+func StSystem() int32 {
+	return 22
+}
+
+func StSystemSpan() int32 {
+	return 23
+}
+
+func StQuirks() int32 {
+	return 24
+}
+
 func StFoster() int32 {
 	return 14
 }
 
 func StateSize() int32 {
-	return 20
+	return 25
 }
 
 func Stg(st *port.Cells, f int32) int32 {
@@ -293,6 +313,22 @@ func commentLike(k int32) int32 {
 
 func tEof() int32 {
 	return -1
+}
+
+func tNothing() int32 {
+	return -2
+}
+
+func tDoctypePublic() int32 {
+	return 10
+}
+
+func tDoctypeSystem() int32 {
+	return 11
+}
+
+func tQuirks() int32 {
+	return 12
 }
 
 func SynthName(text *port.Cells, tag int32) int32 {
@@ -1375,6 +1411,23 @@ func templateTo(st *port.Cells, mode int32) int32 {
 	return 1
 }
 
+func doctypeFields(b []byte, nodes *port.Cells, text *port.Cells, st *port.Cells, dn int32) int32 {
+	// The public and system identifiers onto the doctype node, in the
+	// four cells a node with no children and no attributes has spare.
+	if Stg(st, StPublicSpan()) > -1 {
+		var at int32 = dom.TextSpan(text, b, Stg(st, StPublic()), Stg(st, StPublicSpan()), 0)
+		dom.NodePut(nodes, dn, dom.NfPublic(), at)
+		dom.NodePut(nodes, dn, dom.NfPublicSpan(), dom.TextLen(text, at))
+	}
+	if Stg(st, StSystemSpan()) > -1 {
+		var at int32 = dom.TextSpan(text, b, Stg(st, StSystem()), Stg(st, StSystemSpan()), 0)
+		dom.NodePut(nodes, dn, dom.NfSystem(), at)
+		dom.NodePut(nodes, dn, dom.NfSystemSpan(), dom.TextLen(text, at))
+	}
+	dom.NodePut(nodes, dn, dom.NfNs(), Stg(st, StQuirks()))
+	return 0
+}
+
 func modeInitial(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, afe *port.Cells, toks *port.Cells) int32 {
 	var k int32 = Stg(st, StKind())
 	if commentLike(k) == 1 {
@@ -1388,9 +1441,10 @@ func modeInitial(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cell
 		}
 	}
 	if k == tDoctype() {
-		var at int32 = dom.TextSpan(text, b, Stg(st, StA()), Stg(st, StB()), 0)
+		var at int32 = dom.TextSpan(text, b, Stg(st, StA()), Stg(st, StB()), 1)
 		var dn int32 = dom.NewNode(nodes, dom.NkDoctype(), at, dom.TextLen(text, at))
 		var doc int32 = Stg(st, StDoc())
+		doctypeFields(b, nodes, text, st, dn)
 		dom.AppendChild(nodes, doc, dn)
 		Sts(st, StMode(), MBeforeHtml())
 		return 0
@@ -2949,6 +3003,9 @@ func modeInSelect(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cel
 		if tag == tags.TagScript() {
 			return headRawText(b, nodes, attrs, text, stack, st, afe, toks)
 		}
+		if tag == tags.TagTemplate() {
+			return openTemplate(b, nodes, attrs, text, stack, st, afe, toks)
+		}
 		if tag == tags.TagSvg() {
 			insertForeign(b, nodes, attrs, text, stack, toks, st, dom.NsSvg())
 			if Stg(st, StSelf()) == 1 {
@@ -2976,6 +3033,10 @@ func modeInSelect(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cel
 		}
 		if tag == tags.TagSelect() {
 			leaveSelect(nodes, stack, st)
+			return 0
+		}
+		if tag == tags.TagTemplate() {
+			closeTemplate(nodes, stack, st, afe)
 			return 0
 		}
 		return 0
@@ -3436,6 +3497,35 @@ func FragmentRoot(b []byte, nodes *port.Cells, text *port.Cells, stack *port.Cel
 	return root
 }
 
+func doctypeExtras(toks *port.Cells, st *port.Cells, from int32, n int32) int32 {
+	// The public identifier, system identifier and force-quirks flag
+	// that follow a doctype token. Answers where they stop.
+	var j int32 = from
+	var more int32 = 1
+	for more == 1 {
+		if (j + 2) >= n {
+			more = 0
+		} else {
+			var k int32 = port.CellsAt(toks, j)
+			if k == tDoctypePublic() {
+				Sts(st, StPublic(), port.CellsAt(toks, j+1))
+				Sts(st, StPublicSpan(), port.CellsAt(toks, j+2))
+				j += 3
+			} else if k == tDoctypeSystem() {
+				Sts(st, StSystem(), port.CellsAt(toks, j+1))
+				Sts(st, StSystemSpan(), port.CellsAt(toks, j+2))
+				j += 3
+			} else if k == tQuirks() {
+				Sts(st, StQuirks(), 1)
+				j += 3
+			} else {
+				more = 0
+			}
+		}
+	}
+	return j
+}
+
 func RunTokens(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, afe *port.Cells, toks *port.Cells) int32 {
 	// The token loop. Shared by a document parse and a fragment one --
 	// they differ in the SETUP and in nothing else, which is the whole
@@ -3444,6 +3534,11 @@ func RunTokens(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells,
 	var i int32 = 0
 	for i < n {
 		var k int32 = port.CellsAt(toks, i)
+		if k == tCharref() {
+			if port.CellsAt(toks, i+1) == 0 {
+				k = tNothing()
+			}
+		}
 		Sts(st, StKind(), k)
 		Sts(st, StA(), port.CellsAt(toks, i+1))
 		Sts(st, StB(), port.CellsAt(toks, i+2))
@@ -3453,6 +3548,14 @@ func RunTokens(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells,
 		Sts(st, StSelf(), 0)
 		Sts(st, StData(), 0)
 		Sts(st, StDataSpan(), 0)
+		Sts(st, StPublic(), 0)
+		Sts(st, StPublicSpan(), -1)
+		Sts(st, StSystem(), 0)
+		Sts(st, StSystemSpan(), -1)
+		Sts(st, StQuirks(), 0)
+		if k == tDoctype() {
+			doctypeExtras(toks, st, i+3, n)
+		}
 		if k == tPi() {
 			if (i + 5) < n {
 				if port.CellsAt(toks, i+3) == tPiData() {
@@ -3479,6 +3582,9 @@ func RunTokens(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells,
 			i += 6
 		} else if k == tPiData() {
 			i += 3
+		} else if k == tDoctype() {
+			runToken(b, nodes, attrs, text, stack, st, afe, toks)
+			i = doctypeExtras(toks, st, i+3, n)
 		} else {
 			runToken(b, nodes, attrs, text, stack, st, afe, toks)
 			i += 3

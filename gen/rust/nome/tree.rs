@@ -62,11 +62,26 @@ pub fn st_context_ns() -> i32 {
 pub fn st_force_html() -> i32 {
     return 19;
 }
+pub fn st_public() -> i32 {
+    return 20;
+}
+pub fn st_public_span() -> i32 {
+    return 21;
+}
+pub fn st_system() -> i32 {
+    return 22;
+}
+pub fn st_system_span() -> i32 {
+    return 23;
+}
+pub fn st_quirks() -> i32 {
+    return 24;
+}
 pub fn st_foster() -> i32 {
     return 14;
 }
 pub fn state_size() -> i32 {
-    return 20;
+    return 25;
 }
 pub fn stg(st: &mut crate::port::Cells, f: i32) -> i32 {
     return crate::port::cells_at(st, f);
@@ -225,6 +240,18 @@ pub(crate) fn comment_like(k: i32) -> i32 {
 }
 pub(crate) fn t_eof() -> i32 {
     return -1;
+}
+pub(crate) fn t_nothing() -> i32 {
+    return -2;
+}
+pub(crate) fn t_doctype_public() -> i32 {
+    return 10;
+}
+pub(crate) fn t_doctype_system() -> i32 {
+    return 11;
+}
+pub(crate) fn t_quirks() -> i32 {
+    return 12;
 }
 pub fn synth_name(mut text: &mut crate::port::Cells, tag: i32) -> i32 {
     // A tag's own name, pushed into the text arena. For an element the
@@ -1243,6 +1270,22 @@ pub(crate) fn template_to(mut st: &mut crate::port::Cells, mode: i32) -> i32 {
     sts(st, st_mode(), mode);
     return 1;
 }
+pub(crate) fn doctype_fields(b: &[u8], mut nodes: &mut crate::port::Cells, mut text: &mut crate::port::Cells, st: &mut crate::port::Cells, dn: i32) -> i32 {
+    // The public and system identifiers onto the doctype node, in the
+    // four cells a node with no children and no attributes has spare.
+    if stg(st, st_public_span()) > -1 {
+        let at: i32 = text_span(text, b, stg(st, st_public()), stg(st, st_public_span()), 0);
+        node_put(nodes, dn, nf_public(), at);
+        node_put(nodes, dn, nf_public_span(), text_len(text, at));
+    }
+    if stg(st, st_system_span()) > -1 {
+        let at: i32 = text_span(text, b, stg(st, st_system()), stg(st, st_system_span()), 0);
+        node_put(nodes, dn, nf_system(), at);
+        node_put(nodes, dn, nf_system_span(), text_len(text, at));
+    }
+    node_put(nodes, dn, nf_ns(), stg(st, st_quirks()));
+    return 0;
+}
 pub(crate) fn mode_initial(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut st: &mut crate::port::Cells, mut afe: &mut crate::port::Cells, toks: &mut crate::port::Cells) -> i32 {
     let k: i32 = stg(st, st_kind());
     if comment_like(k) == 1 {
@@ -1256,9 +1299,10 @@ pub(crate) fn mode_initial(b: &[u8], mut nodes: &mut crate::port::Cells, mut att
         }
     }
     if k == t_doctype() {
-        let at: i32 = text_span(text, b, stg(st, st_a()), stg(st, st_b()), 0);
+        let at: i32 = text_span(text, b, stg(st, st_a()), stg(st, st_b()), 1);
         let dn: i32 = new_node(nodes, nk_doctype(), at, text_len(text, at));
         let doc: i32 = stg(st, st_doc());
+        doctype_fields(b, nodes, text, st, dn);
         append_child(nodes, doc, dn);
         sts(st, st_mode(), m_before_html());
         return 0;
@@ -2768,6 +2812,9 @@ pub(crate) fn mode_in_select(b: &[u8], mut nodes: &mut crate::port::Cells, mut a
         if tag == tag_script() {
             return head_raw_text(b, nodes, attrs, text, stack, st, afe, toks);
         }
+        if tag == tag_template() {
+            return open_template(b, nodes, attrs, text, stack, st, afe, toks);
+        }
         if tag == tag_svg() {
             insert_foreign(b, nodes, attrs, text, stack, toks, st, ns_svg());
             if stg(st, st_self()) == 1 {
@@ -2795,6 +2842,10 @@ pub(crate) fn mode_in_select(b: &[u8], mut nodes: &mut crate::port::Cells, mut a
         }
         if tag == tag_select() {
             leave_select(nodes, stack, st);
+            return 0;
+        }
+        if tag == tag_template() {
+            close_template(nodes, stack, st, afe);
             return 0;
         }
         return 0;
@@ -3242,6 +3293,34 @@ pub fn fragment_root(b: &[u8], mut nodes: &mut crate::port::Cells, mut text: &mu
     reset_mode(nodes, stack, st);
     return root;
 }
+pub(crate) fn doctype_extras(toks: &mut crate::port::Cells, mut st: &mut crate::port::Cells, from: i32, n: i32) -> i32 {
+    // The public identifier, system identifier and force-quirks flag
+    // that follow a doctype token. Answers where they stop.
+    let mut j: i32 = from;
+    let mut more: i32 = 1;
+    while more == 1 {
+        if (j + 2) >= n {
+            more = 0;
+        } else {
+            let k: i32 = crate::port::cells_at(toks, j);
+            if k == t_doctype_public() {
+                sts(st, st_public(), crate::port::cells_at(toks, j + 1));
+                sts(st, st_public_span(), crate::port::cells_at(toks, j + 2));
+                j += 3;
+            } else if k == t_doctype_system() {
+                sts(st, st_system(), crate::port::cells_at(toks, j + 1));
+                sts(st, st_system_span(), crate::port::cells_at(toks, j + 2));
+                j += 3;
+            } else if k == t_quirks() {
+                sts(st, st_quirks(), 1);
+                j += 3;
+            } else {
+                more = 0;
+            }
+        }
+    }
+    return j;
+}
 pub fn run_tokens(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut st: &mut crate::port::Cells, mut afe: &mut crate::port::Cells, toks: &mut crate::port::Cells) -> i32 {
     // The token loop. Shared by a document parse and a fragment one --
     // they differ in the SETUP and in nothing else, which is the whole
@@ -3249,7 +3328,12 @@ pub fn run_tokens(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs: &mut 
     let n: i32 = crate::port::cells_len(toks);
     let mut i: i32 = 0;
     while i < n {
-        let k: i32 = crate::port::cells_at(toks, i);
+        let mut k: i32 = crate::port::cells_at(toks, i);
+        if k == t_charref() {
+            if crate::port::cells_at(toks, i + 1) == 0 {
+                k = t_nothing();
+            }
+        }
         sts(st, st_kind(), k);
         sts(st, st_a(), crate::port::cells_at(toks, i + 1));
         sts(st, st_b(), crate::port::cells_at(toks, i + 2));
@@ -3259,6 +3343,14 @@ pub fn run_tokens(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs: &mut 
         sts(st, st_self(), 0);
         sts(st, st_data(), 0);
         sts(st, st_data_span(), 0);
+        sts(st, st_public(), 0);
+        sts(st, st_public_span(), -1);
+        sts(st, st_system(), 0);
+        sts(st, st_system_span(), -1);
+        sts(st, st_quirks(), 0);
+        if k == t_doctype() {
+            doctype_extras(toks, st, i + 3, n);
+        }
         if k == t_pi() {
             if (i + 5) < n {
                 if crate::port::cells_at(toks, i + 3) == t_pi_data() {
@@ -3285,6 +3377,9 @@ pub fn run_tokens(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs: &mut 
             i += 6;
         } else if k == t_pi_data() {
             i += 3;
+        } else if k == t_doctype() {
+            run_token(b, nodes, attrs, text, stack, st, afe, toks);
+            i = doctype_extras(toks, st, i + 3, n);
         } else {
             run_token(b, nodes, attrs, text, stack, st, afe, toks);
             i += 3;

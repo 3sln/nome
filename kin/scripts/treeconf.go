@@ -90,6 +90,9 @@ func parseIn(src string, ctx string) doc {
 }
 
 func (d doc) str(at, span int32) string {
+	if span <= 0 {
+		return ""
+	}
 	var sb strings.Builder
 	for i := at; i < at+span; i++ {
 		sb.WriteRune(rune(port.CellsAt(d.text, i)))
@@ -141,7 +144,13 @@ func (d doc) self(n, depth int32, out *strings.Builder) {
 	case dom.NkComment():
 		fmt.Fprintf(out, "%s<!-- %s -->\n", pad, name)
 	case dom.NkDoctype():
-		fmt.Fprintf(out, "%s<!DOCTYPE %s>\n", pad, name)
+		pub := d.str(d.field(n, dom.NfPublic()), d.field(n, dom.NfPublicSpan()))
+		sys := d.str(d.field(n, dom.NfSystem()), d.field(n, dom.NfSystemSpan()))
+		if d.field(n, dom.NfPublicSpan()) >= 0 || d.field(n, dom.NfSystemSpan()) >= 0 {
+			fmt.Fprintf(out, "%s<!DOCTYPE %s \"%s\" \"%s\">\n", pad, name, pub, sys)
+		} else {
+			fmt.Fprintf(out, "%s<!DOCTYPE %s>\n", pad, name)
+		}
 	case dom.NkPi():
 		fmt.Fprintf(out, "%s<?%s %s?>\n", pad, name,
 			d.str(d.field(n, dom.NfData()), d.field(n, dom.NfDataSpan())))

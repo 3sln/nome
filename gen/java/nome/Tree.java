@@ -62,11 +62,26 @@ public final class Tree {
     public static int stForceHtml() {
         return 19;
     }
+    public static int stPublic() {
+        return 20;
+    }
+    public static int stPublicSpan() {
+        return 21;
+    }
+    public static int stSystem() {
+        return 22;
+    }
+    public static int stSystemSpan() {
+        return 23;
+    }
+    public static int stQuirks() {
+        return 24;
+    }
     public static int stFoster() {
         return 14;
     }
     public static int stateSize() {
-        return 20;
+        return 25;
     }
     public static int stg(nome.Port.Cells st, int f) {
         return nome.Port.cellsAt(st, f);
@@ -225,6 +240,18 @@ public final class Tree {
     }
     public static int tEof() {
         return -1;
+    }
+    public static int tNothing() {
+        return -2;
+    }
+    public static int tDoctypePublic() {
+        return 10;
+    }
+    public static int tDoctypeSystem() {
+        return 11;
+    }
+    public static int tQuirks() {
+        return 12;
     }
     public static int synthName(nome.Port.Cells text, int tag) {
         // A tag's own name, pushed into the text arena. For an element the
@@ -1243,6 +1270,22 @@ public final class Tree {
         sts(st, stMode(), mode);
         return 1;
     }
+    public static int doctypeFields(byte[] b, nome.Port.Cells nodes, nome.Port.Cells text, nome.Port.Cells st, int dn) {
+        // The public and system identifiers onto the doctype node, in the
+        // four cells a node with no children and no attributes has spare.
+        if (stg(st, stPublicSpan()) > -1) {
+            int at = Dom.textSpan(text, b, stg(st, stPublic()), stg(st, stPublicSpan()), 0);
+            Dom.nodePut(nodes, dn, Dom.nfPublic(), at);
+            Dom.nodePut(nodes, dn, Dom.nfPublicSpan(), Dom.textLen(text, at));
+        }
+        if (stg(st, stSystemSpan()) > -1) {
+            int at = Dom.textSpan(text, b, stg(st, stSystem()), stg(st, stSystemSpan()), 0);
+            Dom.nodePut(nodes, dn, Dom.nfSystem(), at);
+            Dom.nodePut(nodes, dn, Dom.nfSystemSpan(), Dom.textLen(text, at));
+        }
+        Dom.nodePut(nodes, dn, Dom.nfNs(), stg(st, stQuirks()));
+        return 0;
+    }
     public static int modeInitial(byte[] b, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells st, nome.Port.Cells afe, nome.Port.Cells toks) {
         int k = stg(st, stKind());
         if (commentLike(k) == 1) {
@@ -1256,9 +1299,10 @@ public final class Tree {
             }
         }
         if (k == tDoctype()) {
-            int at = Dom.textSpan(text, b, stg(st, stA()), stg(st, stB()), 0);
+            int at = Dom.textSpan(text, b, stg(st, stA()), stg(st, stB()), 1);
             int dn = Dom.newNode(nodes, Dom.nkDoctype(), at, Dom.textLen(text, at));
             int doc = stg(st, stDoc());
+            doctypeFields(b, nodes, text, st, dn);
             Dom.appendChild(nodes, doc, dn);
             sts(st, stMode(), mBeforeHtml());
             return 0;
@@ -2768,6 +2812,9 @@ public final class Tree {
             if (tag == Tags.tagScript()) {
                 return headRawText(b, nodes, attrs, text, stack, st, afe, toks);
             }
+            if (tag == Tags.tagTemplate()) {
+                return openTemplate(b, nodes, attrs, text, stack, st, afe, toks);
+            }
             if (tag == Tags.tagSvg()) {
                 insertForeign(b, nodes, attrs, text, stack, toks, st, Dom.nsSvg());
                 if (stg(st, stSelf()) == 1) {
@@ -2795,6 +2842,10 @@ public final class Tree {
             }
             if (tag == Tags.tagSelect()) {
                 leaveSelect(nodes, stack, st);
+                return 0;
+            }
+            if (tag == Tags.tagTemplate()) {
+                closeTemplate(nodes, stack, st, afe);
                 return 0;
             }
             return 0;
@@ -3242,6 +3293,34 @@ public final class Tree {
         resetMode(nodes, stack, st);
         return root;
     }
+    public static int doctypeExtras(nome.Port.Cells toks, nome.Port.Cells st, int from, int n) {
+        // The public identifier, system identifier and force-quirks flag
+        // that follow a doctype token. Answers where they stop.
+        int j = from;
+        int more = 1;
+        while (more == 1) {
+            if ((j + 2) >= n) {
+                more = 0;
+            } else {
+                int k = nome.Port.cellsAt(toks, j);
+                if (k == tDoctypePublic()) {
+                    sts(st, stPublic(), nome.Port.cellsAt(toks, j + 1));
+                    sts(st, stPublicSpan(), nome.Port.cellsAt(toks, j + 2));
+                    j += 3;
+                } else if (k == tDoctypeSystem()) {
+                    sts(st, stSystem(), nome.Port.cellsAt(toks, j + 1));
+                    sts(st, stSystemSpan(), nome.Port.cellsAt(toks, j + 2));
+                    j += 3;
+                } else if (k == tQuirks()) {
+                    sts(st, stQuirks(), 1);
+                    j += 3;
+                } else {
+                    more = 0;
+                }
+            }
+        }
+        return j;
+    }
     public static int runTokens(byte[] b, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells st, nome.Port.Cells afe, nome.Port.Cells toks) {
         // The token loop. Shared by a document parse and a fragment one --
         // they differ in the SETUP and in nothing else, which is the whole
@@ -3250,6 +3329,11 @@ public final class Tree {
         int i = 0;
         while (i < n) {
             int k = nome.Port.cellsAt(toks, i);
+            if (k == tCharref()) {
+                if (nome.Port.cellsAt(toks, i + 1) == 0) {
+                    k = tNothing();
+                }
+            }
             sts(st, stKind(), k);
             sts(st, stA(), nome.Port.cellsAt(toks, i + 1));
             sts(st, stB(), nome.Port.cellsAt(toks, i + 2));
@@ -3259,6 +3343,14 @@ public final class Tree {
             sts(st, stSelf(), 0);
             sts(st, stData(), 0);
             sts(st, stDataSpan(), 0);
+            sts(st, stPublic(), 0);
+            sts(st, stPublicSpan(), -1);
+            sts(st, stSystem(), 0);
+            sts(st, stSystemSpan(), -1);
+            sts(st, stQuirks(), 0);
+            if (k == tDoctype()) {
+                doctypeExtras(toks, st, i + 3, n);
+            }
             if (k == tPi()) {
                 if ((i + 5) < n) {
                     if (nome.Port.cellsAt(toks, i + 3) == tPiData()) {
@@ -3285,6 +3377,9 @@ public final class Tree {
                 i += 6;
             } else if (k == tPiData()) {
                 i += 3;
+            } else if (k == tDoctype()) {
+                runToken(b, nodes, attrs, text, stack, st, afe, toks);
+                i = doctypeExtras(toks, st, i + 3, n);
             } else {
                 runToken(b, nodes, attrs, text, stack, st, afe, toks);
                 i += 3;

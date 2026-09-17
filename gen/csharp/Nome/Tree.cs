@@ -62,11 +62,26 @@ public static class Tree {
     public static int StForceHtml() {
         return 19;
     }
+    public static int StPublic() {
+        return 20;
+    }
+    public static int StPublicSpan() {
+        return 21;
+    }
+    public static int StSystem() {
+        return 22;
+    }
+    public static int StSystemSpan() {
+        return 23;
+    }
+    public static int StQuirks() {
+        return 24;
+    }
     public static int StFoster() {
         return 14;
     }
     public static int StateSize() {
-        return 20;
+        return 25;
     }
     public static int Stg(nome.Port.Cells st, int f) {
         return nome.Port.CellsAt(st, f);
@@ -225,6 +240,18 @@ public static class Tree {
     }
     internal static int TEof() {
         return -1;
+    }
+    internal static int TNothing() {
+        return -2;
+    }
+    internal static int TDoctypePublic() {
+        return 10;
+    }
+    internal static int TDoctypeSystem() {
+        return 11;
+    }
+    internal static int TQuirks() {
+        return 12;
     }
     public static int SynthName(nome.Port.Cells text, int tag) {
         // A tag's own name, pushed into the text arena. For an element the
@@ -1243,6 +1270,22 @@ public static class Tree {
         Sts(st, StMode(), mode);
         return 1;
     }
+    internal static int DoctypeFields(byte[] b, nome.Port.Cells nodes, nome.Port.Cells text, nome.Port.Cells st, int dn) {
+        // The public and system identifiers onto the doctype node, in the
+        // four cells a node with no children and no attributes has spare.
+        if (Stg(st, StPublicSpan()) > -1) {
+            int at = Dom.TextSpan(text, b, Stg(st, StPublic()), Stg(st, StPublicSpan()), 0);
+            Dom.NodePut(nodes, dn, Dom.NfPublic(), at);
+            Dom.NodePut(nodes, dn, Dom.NfPublicSpan(), Dom.TextLen(text, at));
+        }
+        if (Stg(st, StSystemSpan()) > -1) {
+            int at = Dom.TextSpan(text, b, Stg(st, StSystem()), Stg(st, StSystemSpan()), 0);
+            Dom.NodePut(nodes, dn, Dom.NfSystem(), at);
+            Dom.NodePut(nodes, dn, Dom.NfSystemSpan(), Dom.TextLen(text, at));
+        }
+        Dom.NodePut(nodes, dn, Dom.NfNs(), Stg(st, StQuirks()));
+        return 0;
+    }
     internal static int ModeInitial(byte[] b, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells st, nome.Port.Cells afe, nome.Port.Cells toks) {
         int k = Stg(st, StKind());
         if (CommentLike(k) == 1) {
@@ -1256,9 +1299,10 @@ public static class Tree {
             }
         }
         if (k == TDoctype()) {
-            int at = Dom.TextSpan(text, b, Stg(st, StA()), Stg(st, StB()), 0);
+            int at = Dom.TextSpan(text, b, Stg(st, StA()), Stg(st, StB()), 1);
             int dn = Dom.NewNode(nodes, Dom.NkDoctype(), at, Dom.TextLen(text, at));
             int doc = Stg(st, StDoc());
+            DoctypeFields(b, nodes, text, st, dn);
             Dom.AppendChild(nodes, doc, dn);
             Sts(st, StMode(), MBeforeHtml());
             return 0;
@@ -2768,6 +2812,9 @@ public static class Tree {
             if (tag == Tags.TagScript()) {
                 return HeadRawText(b, nodes, attrs, text, stack, st, afe, toks);
             }
+            if (tag == Tags.TagTemplate()) {
+                return OpenTemplate(b, nodes, attrs, text, stack, st, afe, toks);
+            }
             if (tag == Tags.TagSvg()) {
                 InsertForeign(b, nodes, attrs, text, stack, toks, st, Dom.NsSvg());
                 if (Stg(st, StSelf()) == 1) {
@@ -2795,6 +2842,10 @@ public static class Tree {
             }
             if (tag == Tags.TagSelect()) {
                 LeaveSelect(nodes, stack, st);
+                return 0;
+            }
+            if (tag == Tags.TagTemplate()) {
+                CloseTemplate(nodes, stack, st, afe);
                 return 0;
             }
             return 0;
@@ -3242,6 +3293,34 @@ public static class Tree {
         ResetMode(nodes, stack, st);
         return root;
     }
+    internal static int DoctypeExtras(nome.Port.Cells toks, nome.Port.Cells st, int from, int n) {
+        // The public identifier, system identifier and force-quirks flag
+        // that follow a doctype token. Answers where they stop.
+        int j = from;
+        int more = 1;
+        while (more == 1) {
+            if ((j + 2) >= n) {
+                more = 0;
+            } else {
+                int k = nome.Port.CellsAt(toks, j);
+                if (k == TDoctypePublic()) {
+                    Sts(st, StPublic(), nome.Port.CellsAt(toks, j + 1));
+                    Sts(st, StPublicSpan(), nome.Port.CellsAt(toks, j + 2));
+                    j += 3;
+                } else if (k == TDoctypeSystem()) {
+                    Sts(st, StSystem(), nome.Port.CellsAt(toks, j + 1));
+                    Sts(st, StSystemSpan(), nome.Port.CellsAt(toks, j + 2));
+                    j += 3;
+                } else if (k == TQuirks()) {
+                    Sts(st, StQuirks(), 1);
+                    j += 3;
+                } else {
+                    more = 0;
+                }
+            }
+        }
+        return j;
+    }
     public static int RunTokens(byte[] b, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells st, nome.Port.Cells afe, nome.Port.Cells toks) {
         // The token loop. Shared by a document parse and a fragment one --
         // they differ in the SETUP and in nothing else, which is the whole
@@ -3250,6 +3329,11 @@ public static class Tree {
         int i = 0;
         while (i < n) {
             int k = nome.Port.CellsAt(toks, i);
+            if (k == TCharref()) {
+                if (nome.Port.CellsAt(toks, i + 1) == 0) {
+                    k = TNothing();
+                }
+            }
             Sts(st, StKind(), k);
             Sts(st, StA(), nome.Port.CellsAt(toks, i + 1));
             Sts(st, StB(), nome.Port.CellsAt(toks, i + 2));
@@ -3259,6 +3343,14 @@ public static class Tree {
             Sts(st, StSelf(), 0);
             Sts(st, StData(), 0);
             Sts(st, StDataSpan(), 0);
+            Sts(st, StPublic(), 0);
+            Sts(st, StPublicSpan(), -1);
+            Sts(st, StSystem(), 0);
+            Sts(st, StSystemSpan(), -1);
+            Sts(st, StQuirks(), 0);
+            if (k == TDoctype()) {
+                DoctypeExtras(toks, st, i + 3, n);
+            }
             if (k == TPi()) {
                 if ((i + 5) < n) {
                     if (nome.Port.CellsAt(toks, i + 3) == TPiData()) {
@@ -3285,6 +3377,9 @@ public static class Tree {
                 i += 6;
             } else if (k == TPiData()) {
                 i += 3;
+            } else if (k == TDoctype()) {
+                RunToken(b, nodes, attrs, text, stack, st, afe, toks);
+                i = DoctypeExtras(toks, st, i + 3, n);
             } else {
                 RunToken(b, nodes, attrs, text, stack, st, afe, toks);
                 i += 3;

@@ -531,16 +531,20 @@ public static class Tokens {
         // 
         // `in-attr` is the one place the reference rules differ, and it is
         // a legacy one: see `entity-legacy`. `nul` is whether a NUL becomes
-        // U+FFFD, which is true everywhere but the data state -- see
-        // `raw-run`, whose job this is when there are no references.
+        // U+FFFD, which is true everywhere but the data state.
+        // 
+        // A NUL ALWAYS GETS A TOKEN OF ITS OWN, even in the data state where
+        // it keeps its value. It has to: the tree builder IGNORES a NUL
+        // character and cannot ignore part of a span, so `\0filler` has to
+        // arrive as two tokens rather than one.
         int i = from;
         int run = from;
         while (i < to) {
-            if ((nome.Port.BlobU8(b, i) + (nul * 256)) == 256) {
+            if (nome.Port.BlobU8(b, i) == 0) {
                 if (i > run) {
                     Emit3(s, kind, run, i - run);
                 }
-                Emit3(s, TkCharref(), 65533, 0);
+                Emit3(s, TkCharref(), nul * 65533, 0);
                 i += 1;
                 run = i;
             } else if (nome.Port.BlobU8(b, i) != ChAmp()) {
