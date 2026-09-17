@@ -2720,6 +2720,21 @@ pub(crate) fn mode_foreign(b: &[u8], mut nodes: &mut crate::port::Cells, mut att
     }
     return 0;
 }
+pub(crate) fn last_of(nodes: &mut crate::port::Cells, stack: &mut crate::port::Cells, tag: i32) -> i32 {
+    // The innermost HTML element of this name on the stack, or -1.
+    // Unlike `in-scope` it does NOT see a fragment's context element,
+    // which is the point: it answers what is really open.
+    let mut i: i32 = crate::port::cells_len(stack) - 1;
+    while i >= 0 {
+        if node_at(nodes, crate::port::cells_at(stack, i), nf_tag()) == tag {
+            if node_at(nodes, crate::port::cells_at(stack, i), nf_ns()) == ns_html() {
+                return crate::port::cells_at(stack, i);
+            }
+        }
+        i -= 1;
+    }
+    return -1;
+}
 pub(crate) fn closes_select(tag: i32) -> i32 {
     // The three start tags that close an open `<select>` instead of
     // going inside it.
@@ -2931,6 +2946,9 @@ pub(crate) fn body_start(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs
     }
     if closes_select(tag) == 1 {
         if in_scope(nodes, stack, tag_select(), sc_default()) == 1 {
+            if last_of(nodes, stack, tag_select()) < 0 {
+                return 0;
+            }
             pop_through(nodes, stack, tag_select());
             reset_mode(nodes, stack, st);
             return 1;
@@ -2945,7 +2963,7 @@ pub(crate) fn body_start(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs
     }
     if tag == tag_image() {
         sts(st, st_tag(), tag_img());
-        insert_element(b, nodes, attrs, text, stack, toks, st);
+        insert_renamed(b, nodes, attrs, text, stack, toks, st, tag_img());
         pop_node(stack);
         sts(st, st_frameset_ok(), 0);
         return 0;
@@ -3000,6 +3018,15 @@ pub(crate) fn body_start(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs
         let open_a: i32 = afe_find(nodes, afe, tag_a());
         if open_a >= 0 {
             adoption_agency(nodes, attrs, text, stack, afe, st, tag_a());
+            let still: i32 = afe_find(nodes, afe, tag_a());
+            if still >= 0 {
+                let el: i32 = crate::port::cells_at(afe, still);
+                remove_at(afe, still);
+                let at: i32 = index_of(stack, el);
+                if at >= 0 {
+                    remove_at(stack, at);
+                }
+            }
         }
         reconstruct_afe(nodes, attrs, text, stack, afe, st);
         return open_formatting(b, nodes, attrs, text, stack, st, afe, toks);
@@ -3347,6 +3374,21 @@ pub(crate) fn synth_void(mut nodes: &mut crate::port::Cells, mut text: &mut crat
     }
     return el;
 }
+pub(crate) fn insert_renamed(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, toks: &mut crate::port::Cells, st: &mut crate::port::Cells, tag: i32) -> i32 {
+    // Insert an element whose NAME comes from the tag rather than from
+    // the token, with the token's attributes. `<image>` is the only one
+    // the spec renames.
+    let at: i32 = synth_name(text, tag);
+    let el: i32 = new_element(nodes, at, tag_name_len(tag), tag, ns_html());
+    let parent: i32 = insert_parent(nodes, stack, st);
+    let mark: i32 = insert_mark(nodes, stack, st);
+    if parent >= 0 {
+        insert_before(nodes, parent, el, mark);
+    }
+    add_attrs(b, nodes, attrs, text, toks, el, stg(st, st_attrs()), stg(st, st_attrs_end()));
+    crate::port::cells_push(stack, el);
+    return el;
+}
 pub(crate) fn synth_element(mut nodes: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, tag: i32) -> i32 {
     // An element the TABLE STRUCTURE implies and the document never
     // wrote: the `tbody` around a bare `<tr>`, the `tr` around a bare
@@ -3489,6 +3531,7 @@ pub(crate) fn mode_in_table(b: &[u8], mut nodes: &mut crate::port::Cells, mut at
             clear_to(nodes, stack, 0);
             insert_element(b, nodes, attrs, text, stack, toks, st);
             sts(st, st_mode(), m_in_caption());
+            afe_marker_push(afe);
             return 0;
         }
         if tag == tag_colgroup() {
@@ -3856,6 +3899,9 @@ pub(crate) fn mode_in_column_group(b: &[u8], mut nodes: &mut crate::port::Cells,
         if tag == tag_col() {
             return 0;
         }
+    }
+    if k == t_eof() {
+        return mode_in_body(b, nodes, attrs, text, stack, st, afe, toks);
     }
     if current_tag(nodes, stack) != tag_colgroup() {
         return 0;

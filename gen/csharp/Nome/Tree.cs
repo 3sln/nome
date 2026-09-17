@@ -2719,6 +2719,21 @@ public static class Tree {
         }
         return 0;
     }
+    internal static int LastOf(nome.Port.Cells nodes, nome.Port.Cells stack, int tag) {
+        // The innermost HTML element of this name on the stack, or -1.
+        // Unlike `in-scope` it does NOT see a fragment's context element,
+        // which is the point: it answers what is really open.
+        int i = nome.Port.CellsLen(stack) - 1;
+        while (i >= 0) {
+            if (Dom.NodeAt(nodes, nome.Port.CellsAt(stack, i), Dom.NfTag()) == tag) {
+                if (Dom.NodeAt(nodes, nome.Port.CellsAt(stack, i), Dom.NfNs()) == Dom.NsHtml()) {
+                    return nome.Port.CellsAt(stack, i);
+                }
+            }
+            i -= 1;
+        }
+        return -1;
+    }
     internal static int ClosesSelect(int tag) {
         // The three start tags that close an open `<select>` instead of
         // going inside it.
@@ -2930,6 +2945,9 @@ public static class Tree {
         }
         if (ClosesSelect(tag) == 1) {
             if (InScope(nodes, stack, Tags.TagSelect(), ScDefault()) == 1) {
+                if (LastOf(nodes, stack, Tags.TagSelect()) < 0) {
+                    return 0;
+                }
                 PopThrough(nodes, stack, Tags.TagSelect());
                 ResetMode(nodes, stack, st);
                 return 1;
@@ -2944,7 +2962,7 @@ public static class Tree {
         }
         if (tag == Tags.TagImage()) {
             Sts(st, StTag(), Tags.TagImg());
-            InsertElement(b, nodes, attrs, text, stack, toks, st);
+            InsertRenamed(b, nodes, attrs, text, stack, toks, st, Tags.TagImg());
             PopNode(stack);
             Sts(st, StFramesetOk(), 0);
             return 0;
@@ -2999,6 +3017,15 @@ public static class Tree {
             int openA = AfeFind(nodes, afe, Tags.TagA());
             if (openA >= 0) {
                 AdoptionAgency(nodes, attrs, text, stack, afe, st, Tags.TagA());
+                int still = AfeFind(nodes, afe, Tags.TagA());
+                if (still >= 0) {
+                    int el = nome.Port.CellsAt(afe, still);
+                    Cells.RemoveAt(afe, still);
+                    int at = Cells.IndexOf(stack, el);
+                    if (at >= 0) {
+                        Cells.RemoveAt(stack, at);
+                    }
+                }
             }
             ReconstructAfe(nodes, attrs, text, stack, afe, st);
             return OpenFormatting(b, nodes, attrs, text, stack, st, afe, toks);
@@ -3346,6 +3373,21 @@ public static class Tree {
         }
         return el;
     }
+    internal static int InsertRenamed(byte[] b, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells toks, nome.Port.Cells st, int tag) {
+        // Insert an element whose NAME comes from the tag rather than from
+        // the token, with the token's attributes. `<image>` is the only one
+        // the spec renames.
+        int at = SynthName(text, tag);
+        int el = Dom.NewElement(nodes, at, Tags.TagNameLen(tag), tag, Dom.NsHtml());
+        int parent = InsertParent(nodes, stack, st);
+        int mark = InsertMark(nodes, stack, st);
+        if (parent >= 0) {
+            Dom.InsertBefore(nodes, parent, el, mark);
+        }
+        AddAttrs(b, nodes, attrs, text, toks, el, Stg(st, StAttrs()), Stg(st, StAttrsEnd()));
+        nome.Port.CellsPush(stack, el);
+        return el;
+    }
     internal static int SynthElement(nome.Port.Cells nodes, nome.Port.Cells text, nome.Port.Cells stack, int tag) {
         // An element the TABLE STRUCTURE implies and the document never
         // wrote: the `tbody` around a bare `<tr>`, the `tr` around a bare
@@ -3488,6 +3530,7 @@ public static class Tree {
                 ClearTo(nodes, stack, 0);
                 InsertElement(b, nodes, attrs, text, stack, toks, st);
                 Sts(st, StMode(), MInCaption());
+                AfeMarkerPush(afe);
                 return 0;
             }
             if (tag == Tags.TagColgroup()) {
@@ -3855,6 +3898,9 @@ public static class Tree {
             if (tag == Tags.TagCol()) {
                 return 0;
             }
+        }
+        if (k == TEof()) {
+            return ModeInBody(b, nodes, attrs, text, stack, st, afe, toks);
         }
         if (CurrentTag(nodes, stack) != Tags.TagColgroup()) {
             return 0;

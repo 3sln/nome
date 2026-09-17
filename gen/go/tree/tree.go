@@ -2923,6 +2923,22 @@ func modeForeign(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cell
 	return 0
 }
 
+func lastOf(nodes *port.Cells, stack *port.Cells, tag int32) int32 {
+	// The innermost HTML element of this name on the stack, or -1.
+	// Unlike `in-scope` it does NOT see a fragment's context element,
+	// which is the point: it answers what is really open.
+	var i int32 = port.CellsLen(stack) - 1
+	for i >= 0 {
+		if dom.NodeAt(nodes, port.CellsAt(stack, i), dom.NfTag()) == tag {
+			if dom.NodeAt(nodes, port.CellsAt(stack, i), dom.NfNs()) == dom.NsHtml() {
+				return port.CellsAt(stack, i)
+			}
+		}
+		i -= 1
+	}
+	return -1
+}
+
 func closesSelect(tag int32) int32 {
 	// The three start tags that close an open `<select>` instead of
 	// going inside it.
@@ -3145,6 +3161,9 @@ func bodyStart(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells,
 	}
 	if closesSelect(tag) == 1 {
 		if InScope(nodes, stack, tags.TagSelect(), ScDefault()) == 1 {
+			if lastOf(nodes, stack, tags.TagSelect()) < 0 {
+				return 0
+			}
 			PopThrough(nodes, stack, tags.TagSelect())
 			ResetMode(nodes, stack, st)
 			return 1
@@ -3159,7 +3178,7 @@ func bodyStart(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells,
 	}
 	if tag == tags.TagImage() {
 		Sts(st, StTag(), tags.TagImg())
-		InsertElement(b, nodes, attrs, text, stack, toks, st)
+		insertRenamed(b, nodes, attrs, text, stack, toks, st, tags.TagImg())
 		PopNode(stack)
 		Sts(st, StFramesetOk(), 0)
 		return 0
@@ -3214,6 +3233,15 @@ func bodyStart(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells,
 		var openA int32 = AfeFind(nodes, afe, tags.TagA())
 		if openA >= 0 {
 			AdoptionAgency(nodes, attrs, text, stack, afe, st, tags.TagA())
+			var still int32 = AfeFind(nodes, afe, tags.TagA())
+			if still >= 0 {
+				var el int32 = port.CellsAt(afe, still)
+				cells.RemoveAt(afe, still)
+				var at int32 = cells.IndexOf(stack, el)
+				if at >= 0 {
+					cells.RemoveAt(stack, at)
+				}
+			}
 		}
 		ReconstructAfe(nodes, attrs, text, stack, afe, st)
 		return openFormatting(b, nodes, attrs, text, stack, st, afe, toks)
@@ -3567,6 +3595,22 @@ func synthVoid(nodes *port.Cells, text *port.Cells, stack *port.Cells, tag int32
 	return el
 }
 
+func insertRenamed(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, toks *port.Cells, st *port.Cells, tag int32) int32 {
+	// Insert an element whose NAME comes from the tag rather than from
+	// the token, with the token's attributes. `<image>` is the only one
+	// the spec renames.
+	var at int32 = SynthName(text, tag)
+	var el int32 = dom.NewElement(nodes, at, tags.TagNameLen(tag), tag, dom.NsHtml())
+	var parent int32 = InsertParent(nodes, stack, st)
+	var mark int32 = InsertMark(nodes, stack, st)
+	if parent >= 0 {
+		dom.InsertBefore(nodes, parent, el, mark)
+	}
+	AddAttrs(b, nodes, attrs, text, toks, el, Stg(st, StAttrs()), Stg(st, StAttrsEnd()))
+	port.CellsPush(stack, el)
+	return el
+}
+
 func synthElement(nodes *port.Cells, text *port.Cells, stack *port.Cells, tag int32) int32 {
 	// An element the TABLE STRUCTURE implies and the document never
 	// wrote: the `tbody` around a bare `<tr>`, the `tr` around a bare
@@ -3717,6 +3761,7 @@ func modeInTable(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cell
 			clearTo(nodes, stack, 0)
 			InsertElement(b, nodes, attrs, text, stack, toks, st)
 			Sts(st, StMode(), MInCaption())
+			AfeMarkerPush(afe)
 			return 0
 		}
 		if tag == tags.TagColgroup() {
@@ -4090,6 +4135,9 @@ func modeInColumnGroup(b []byte, nodes *port.Cells, attrs *port.Cells, text *por
 		if tag == tags.TagCol() {
 			return 0
 		}
+	}
+	if k == tEof() {
+		return modeInBody(b, nodes, attrs, text, stack, st, afe, toks)
 	}
 	if CurrentTag(nodes, stack) != tags.TagColgroup() {
 		return 0

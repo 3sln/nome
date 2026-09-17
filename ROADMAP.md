@@ -779,7 +779,7 @@ live with it.
   - [x] **P2.7c** — every insertion mode the spec now has. That is **21**,
     not 23: "in select" and "in select in table" were REMOVED, and the current
     enumerated list in the spec has neither. Their rules live in `in body`.
-    **1905 of 1960 WPT tree-construction tests pass (97.2%)**, fragments
+    **1913 of 1960 WPT tree-construction tests pass (97.6%)**, fragments
     included; `bb treeconf`. A further 14 are `#script-on`, which asks what a
     parser does when it runs script — not applicable rather than failing, by
     SPEC §4.
@@ -823,10 +823,28 @@ live with it.
       target", and the template step is the last one in that algorithm —
       `<template><i><menu>Foo</i>` put the rebuilt `menu` on the template
       element, beside its content rather than in it.
-  - [x] **Twenty-nine systematic bugs, found by reading the biggest failing
-    bucket rather than the first failing test.** Together they were worth 134
-    tests, and almost none was in the mode it showed up in. Six more, after
-    the twenty-three below:
+  - [x] **Thirty-four systematic bugs, found by reading the biggest failing
+    bucket rather than the first failing test.** Together they were worth 142
+    tests, and almost none was in the mode it showed up in. Five more, after
+    the twenty-nine below:
+    - **`<a>` REMOVES THE OPEN `<a>` EVEN WHEN THE ADOPTION AGENCY COULD NOT.**
+      The spec says "if the adoption agency algorithm didn't already remove
+      it", and the algorithm returns having done nothing when the formatting
+      element is on the stack but not in SCOPE. `<a><table><a>` is exactly
+      that, because a table stops a default-scope walk — and without the
+      removal the first `<a>` stayed open and everything after the table
+      nested inside it. Four of `tests1`'s seven.
+    - **`<image>` is renamed to `img`, name and all.** nome carries a tag id
+      beside the source span, so changing the id alone left an element still
+      called `image`.
+    - **A caption pushes a marker** onto the formatting list, as a cell does.
+    - **An EOF in `in column group` is `in body`'s**, which is where the
+      template rule lives.
+    - **A `<select>` that is only the fragment CONTEXT has nothing to close**,
+      and the token is dropped rather than inserted: `innerHTML` on a
+      `<select>` given `<input><option>` keeps the option and not the input.
+      `in-scope` sees the context and the stack does not, which is exactly the
+      difference being asked about.
     - **NEWLINE NORMALISATION.** The spec does it to the INPUT STREAM before
       anything looks at it: a CR becomes an LF and an LF after a CR is
       dropped. A `Blob` is read-only, so it happens in `text-span`, which
@@ -1780,6 +1798,7 @@ would rather kin stayed still).
 | [ ] | D160 | "Has an element in scope" is NAMESPACE-AWARE, and the foreign scoping elements are the integration points | The spec's lists name elements, not tag names: an HTML `<title>` stops nothing and an SVG one stops everything. The generator's scope list held both until the SVG corpus asked for `<svg><tr><td><title><tr>`, where the SVG `title` is an integration point and the `tr` inside it has no HTML `td` in table scope — so it is ignored rather than closing a cell |
 | [ ] | D161 | Newline normalisation happens in `text-span`, not in the tokenizer | The spec normalises the input STREAM before tokenizing, and a `Blob` is read-only — but every character that reaches the tree comes through one function, so doing it there is the same answer. The `<pre>` newline rule then has to read a CR as a newline itself, and `\r\n` as one newline of two bytes |
 | [ ] | D162 | A character run is SPLIT where the mode changes and FILTERED where it does not | Around the head the first non-whitespace character switches the mode, so the run is cut at it. In the frameset modes nothing changes, so every whitespace character is kept and every other dropped — `<frameset> te st` holds two spaces. Both come from the same mismatch: the spec reads characters one at a time and nome hands over runs |
+| [ ] | D163 | The `<a>` start tag removes the open `<a>` from the list and the stack even when the adoption agency did nothing | The spec says "if the adoption agency algorithm didn't already remove it", and the algorithm returns having done nothing when the formatting element is on the stack but NOT IN SCOPE. `<a><table><a>` is that case — a table stops a default-scope walk — and without the removal everything after the table nests inside the first `<a>` |
 | [ ] | D126 | The flattened tree answers a node's CHILDREN, not its successor | A flattened `next sibling` would have to know how the node was reached -- as a slot's assignment or as a plain child -- and there is nowhere to keep that. Children at a time needs no memory of the walk, and it is the shape layout wants: a box tree is built from a node's children |
 | [ ] | D125 | A slot's assignment is stored ONE WAY and derived the other | `slotof[n]` is the slot a node went to; a slot's list is the host's children whose `slotof` is that slot, in tree order. Storing the list as well would be storing the same fact twice, and two copies of a fact are a chance for them to disagree -- which is the bug an arena is supposed to make impossible |
 | [ ] | D124 | A pipeline's exit status is the gate, and reading its tail is not | The identity gate had been failing on the Rust arm for a commit, because `check … \| tail -3` shows three of four targets and the pipeline's status is `tail`'s. The rule is to read what the gate RETURNS; a gate whose output is skimmed is a gate that has been turned off |

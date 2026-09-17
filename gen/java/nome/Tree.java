@@ -2719,6 +2719,21 @@ public final class Tree {
         }
         return 0;
     }
+    public static int lastOf(nome.Port.Cells nodes, nome.Port.Cells stack, int tag) {
+        // The innermost HTML element of this name on the stack, or -1.
+        // Unlike `in-scope` it does NOT see a fragment's context element,
+        // which is the point: it answers what is really open.
+        int i = nome.Port.cellsLen(stack) - 1;
+        while (i >= 0) {
+            if (Dom.nodeAt(nodes, nome.Port.cellsAt(stack, i), Dom.nfTag()) == tag) {
+                if (Dom.nodeAt(nodes, nome.Port.cellsAt(stack, i), Dom.nfNs()) == Dom.nsHtml()) {
+                    return nome.Port.cellsAt(stack, i);
+                }
+            }
+            i -= 1;
+        }
+        return -1;
+    }
     public static int closesSelect(int tag) {
         // The three start tags that close an open `<select>` instead of
         // going inside it.
@@ -2930,6 +2945,9 @@ public final class Tree {
         }
         if (closesSelect(tag) == 1) {
             if (inScope(nodes, stack, Tags.tagSelect(), scDefault()) == 1) {
+                if (lastOf(nodes, stack, Tags.tagSelect()) < 0) {
+                    return 0;
+                }
                 popThrough(nodes, stack, Tags.tagSelect());
                 resetMode(nodes, stack, st);
                 return 1;
@@ -2944,7 +2962,7 @@ public final class Tree {
         }
         if (tag == Tags.tagImage()) {
             sts(st, stTag(), Tags.tagImg());
-            insertElement(b, nodes, attrs, text, stack, toks, st);
+            insertRenamed(b, nodes, attrs, text, stack, toks, st, Tags.tagImg());
             popNode(stack);
             sts(st, stFramesetOk(), 0);
             return 0;
@@ -2999,6 +3017,15 @@ public final class Tree {
             int openA = afeFind(nodes, afe, Tags.tagA());
             if (openA >= 0) {
                 adoptionAgency(nodes, attrs, text, stack, afe, st, Tags.tagA());
+                int still = afeFind(nodes, afe, Tags.tagA());
+                if (still >= 0) {
+                    int el = nome.Port.cellsAt(afe, still);
+                    Cells.removeAt(afe, still);
+                    int at = Cells.indexOf(stack, el);
+                    if (at >= 0) {
+                        Cells.removeAt(stack, at);
+                    }
+                }
             }
             reconstructAfe(nodes, attrs, text, stack, afe, st);
             return openFormatting(b, nodes, attrs, text, stack, st, afe, toks);
@@ -3346,6 +3373,21 @@ public final class Tree {
         }
         return el;
     }
+    public static int insertRenamed(byte[] b, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells toks, nome.Port.Cells st, int tag) {
+        // Insert an element whose NAME comes from the tag rather than from
+        // the token, with the token's attributes. `<image>` is the only one
+        // the spec renames.
+        int at = synthName(text, tag);
+        int el = Dom.newElement(nodes, at, Tags.tagNameLen(tag), tag, Dom.nsHtml());
+        int parent = insertParent(nodes, stack, st);
+        int mark = insertMark(nodes, stack, st);
+        if (parent >= 0) {
+            Dom.insertBefore(nodes, parent, el, mark);
+        }
+        addAttrs(b, nodes, attrs, text, toks, el, stg(st, stAttrs()), stg(st, stAttrsEnd()));
+        nome.Port.cellsPush(stack, el);
+        return el;
+    }
     public static int synthElement(nome.Port.Cells nodes, nome.Port.Cells text, nome.Port.Cells stack, int tag) {
         // An element the TABLE STRUCTURE implies and the document never
         // wrote: the `tbody` around a bare `<tr>`, the `tr` around a bare
@@ -3488,6 +3530,7 @@ public final class Tree {
                 clearTo(nodes, stack, 0);
                 insertElement(b, nodes, attrs, text, stack, toks, st);
                 sts(st, stMode(), mInCaption());
+                afeMarkerPush(afe);
                 return 0;
             }
             if (tag == Tags.tagColgroup()) {
@@ -3855,6 +3898,9 @@ public final class Tree {
             if (tag == Tags.tagCol()) {
                 return 0;
             }
+        }
+        if (k == tEof()) {
+            return modeInBody(b, nodes, attrs, text, stack, st, afe, toks);
         }
         if (currentTag(nodes, stack) != Tags.tagColgroup()) {
             return 0;

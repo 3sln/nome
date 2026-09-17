@@ -1533,6 +1533,7 @@
 
 (declarefn is-html-name)
 (declarefn mode-in-body)
+(declarefn insert-renamed)
 (declarefn synth-void)
 
 (defn ^I32 mode-initial [^Blob b ^:mut ^Cells nodes ^:mut ^Cells attrs
@@ -2271,6 +2272,18 @@
     (return 0)))
 
 
+(defn ^I32 last-of [^Cells nodes ^Cells stack ^I32 tag]
+  (comment "The innermost HTML element of this name on the stack, or -1.")
+  (comment "Unlike `in-scope` it does NOT see a fragment's context element,")
+  (comment "which is the point: it answers what is really open.")
+  (let [^:mut ^I32 i (- (cells-len stack) 1)]
+    (while (>= i 0)
+      (do (if (== (node-at nodes (cells-at stack i) (nf-tag)) tag)
+            (if (== (node-at nodes (cells-at stack i) (nf-ns)) (ns-html))
+              (return (cells-at stack i))))
+          (set i (- i 1))))
+    (return -1)))
+
 (defn ^I32 closes-select [^I32 tag]
   (comment "The three start tags that close an open `<select>` instead of")
   (comment "going inside it.")
@@ -2439,7 +2452,14 @@
   ;; the parser puts it beside the select rather than in it.
   (if (== (closes-select tag) 1)
     (if (== (in-scope nodes stack (tag-select) (sc-default)) 1)
-      (do (pop-through nodes stack (tag-select))
+      ;; A SELECT THAT IS ONLY THE FRAGMENT CONTEXT HAS NOTHING TO CLOSE, and
+      ;; the token is dropped rather than inserted -- `innerHTML` on a
+      ;; `<select>` given `<input><option>` keeps the option and not the
+      ;; input. `in-scope` sees the context and `last-of` does not, which is
+      ;; exactly the difference being asked about.
+      (do (if (< (last-of nodes stack (tag-select)) 0)
+            (return 0))
+          (pop-through nodes stack (tag-select))
           (reset-mode nodes stack st)
           (return 1))))
   ;; It comes before the `textarea` branch and before the void one, or
@@ -2453,7 +2473,11 @@
   ;; `<image>` IS A TYPO THE SPEC KEEPS, and spells `img`.
   (if (== tag (tag-image))
     (do (sts st (st-tag) (tag-img))
-        (insert-element b nodes attrs text stack toks st)
+        ;; AND THE NAME COMES FROM THE TAG, not from the token. The spec
+        ;; changes the token's tag NAME to `img` and reprocesses; nome carries
+        ;; a tag id beside the source span, so changing the id alone left an
+        ;; element still called `image`.
+        (insert-renamed b nodes attrs text stack toks st (tag-img))
         (pop-node stack)
         (sts st (st-frameset-ok) 0)
         (return 0)))
@@ -2511,7 +2535,22 @@
   (if (== tag (tag-a))
     (do (let [^I32 open-a (afe-find nodes afe (tag-a))]
           (if (>= open-a 0)
-            (adoption-agency nodes attrs text stack afe st (tag-a))))
+            (do (adoption-agency nodes attrs text stack afe st (tag-a))
+                ;; AND THEN REMOVE IT ANYWAY, which the spec says in those
+                ;; words: "if the adoption agency algorithm didn't already
+                ;; remove it". The algorithm RETURNS HAVING DONE NOTHING when
+                ;; the formatting element is on the stack but not in scope --
+                ;; `<a><table><a>` is exactly that, because a table stops a
+                ;; default-scope walk -- and without this the first `<a>`
+                ;; stayed open, so everything after the table was nested
+                ;; inside it.
+                (let [^I32 still (afe-find nodes afe (tag-a))]
+                  (if (>= still 0)
+                    (let [^I32 el (cells-at afe still)]
+                      (remove-at afe still)
+                      (let [^I32 at (index-of stack el)]
+                        (if (>= at 0)
+                          (remove-at stack at)))))))))
         (reconstruct-afe nodes attrs text stack afe st)
         (return (open-formatting b nodes attrs text stack st afe toks))))
   (if (== tag (tag-nobr))
@@ -2831,6 +2870,23 @@
       (append-child nodes parent el))
     (return el)))
 
+(defn ^I32 insert-renamed [^Blob b ^:mut ^Cells nodes ^:mut ^Cells attrs
+                           ^:mut ^Cells text ^:mut ^Cells stack ^Cells toks
+                           ^Cells st ^I32 tag]
+  (comment "Insert an element whose NAME comes from the tag rather than from")
+  (comment "the token, with the token's attributes. `<image>` is the only one")
+  (comment "the spec renames.")
+  (let [^I32 at (synth-name text tag)
+        ^I32 el (new-element nodes at (tag-name-len tag) tag (ns-html))
+        ^I32 parent (insert-parent nodes stack st)
+        ^I32 mark (insert-mark nodes stack st)]
+    (if (>= parent 0)
+      (insert-before nodes parent el mark))
+    (add-attrs b nodes attrs text toks el (stg st (st-attrs))
+               (stg st (st-attrs-end)))
+    (cells-push stack el)
+    (return el)))
+
 (defn ^I32 synth-element [^:mut ^Cells nodes ^:mut ^Cells text
                           ^:mut ^Cells stack ^I32 tag]
   (comment "An element the TABLE STRUCTURE implies and the document never")
@@ -2977,6 +3033,9 @@
             (do (clear-to nodes stack 0)
                 (insert-element b nodes attrs text stack toks st)
                 (sts st (st-mode) (m-in-caption))
+                ;; A MARKER, as a cell pushes one: formatting must not leak
+                ;; into a caption either.
+                (afe-marker-push afe)
                 (return 0)))
           (if (== tag (tag-colgroup))
             (do (clear-to nodes stack 0)
@@ -3242,6 +3301,12 @@
                 (return 0)))
           (if (== tag (tag-col))
             (return 0))))
+    ;; AN EOF IS `in body`'s, which the spec says for this mode in those
+    ;; words -- and it matters because that is where the template rule lives:
+    ;; `<template><template><col>` has to pop both templates and grow a
+    ;; `<body>` rather than stop with the column group still open.
+    (if (== k (t-eof))
+      (return (mode-in-body b nodes attrs text stack st afe toks)))
     (if (!= (current-tag nodes stack) (tag-colgroup))
       (return 0))
     (pop-node stack)
