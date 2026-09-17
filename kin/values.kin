@@ -29,7 +29,8 @@
             [nome.grammar :refer [gram-at gram-name-byte gram-entry gram-term
                                   gram-range prop-grammar-at]]
             [nome.cssvalues :refer [one number-value unit-kind lk-none
-                                    parse-math-range eval-math ctx-size
+                                    parse-math-range eval-math math-value ctx-size
+                                    cx-basis
                                     ev-number ev-length cx-basis-ok]]
             [kin.lang :refer [defn declarefn return let set while if comment
                               do + - * < > <= >= == != quot rem]]))
@@ -51,7 +52,14 @@
 (declarefn func-name-is)
 (declarefn wide-keyword)
 (declarefn has-var)
+(declarefn inner-end)
+(declarefn comma-pair-at)
+(declarefn match-pair)
+(declarefn pair-comma-at)
+(declarefn revert-layer-byte)
+(declarefn reserved-word)
 (declarefn math-kind-of)
+(declarefn math-accepts)
 (declarefn math-type)
 (declarefn range-ok)
 (declarefn head-ok)
@@ -123,14 +131,15 @@
 (defn ^I32 tm-dashed-ident [] (return 14))
 (defn ^I32 tm-hex-color [] (return 15))
 (defn ^I32 tm-zero [] (return 16))
-(defn ^I32 tm-any-value [] (return 17))
-(defn ^I32 tm-declaration-value [] (return 18))
-(defn ^I32 tm-ident-token [] (return 19))
-(defn ^I32 tm-function-token [] (return 20))
-(defn ^I32 tm-hash-token [] (return 21))
-(defn ^I32 tm-string-token [] (return 22))
-(defn ^I32 tm-number-token [] (return 23))
-(defn ^I32 tm-dimension-token [] (return 24))
+(defn ^I32 tm-length-percentage [] (return 17))
+(defn ^I32 tm-any-value [] (return 18))
+(defn ^I32 tm-declaration-value [] (return 19))
+(defn ^I32 tm-ident-token [] (return 20))
+(defn ^I32 tm-function-token [] (return 21))
+(defn ^I32 tm-hash-token [] (return 22))
+(defn ^I32 tm-string-token [] (return 23))
+(defn ^I32 tm-number-token [] (return 24))
+(defn ^I32 tm-dimension-token [] (return 25))
 
 ;; The answers.
 (defn ^:pub ^I32 vr-invalid [] (return 0))
@@ -326,10 +335,17 @@
   (comment "grammar mentions -- so they are checked before the grammar runs")
   (comment "and excluded from `<custom-ident>`, which is the one place they")
   (comment "would otherwise slip through.")
+  (comment "")
+  (comment "`default` IS NOT ONE OF THEM. It is reserved for future use and")
+  (comment "excluded from `<custom-ident>`, which is a different list and")
+  (comment "the reason there are two: with `default` among the wide")
+  (comment "keywords, `page: default` was valid for every property rather")
+  (comment "than refused by one.")
   (if (== which 0) (return (inherit-byte k)))
   (if (== which 1) (return (initial-byte k)))
   (if (== which 2) (return (unset-byte k)))
   (if (== which 3) (return (revert-byte k)))
+  (if (== which 4) (return (revert-layer-byte k)))
   (return (default-byte k)))
 
 (defn ^I32 cssw-len [^I32 which]
@@ -337,7 +353,22 @@
   (if (== which 1) (return 7))
   (if (== which 2) (return 5))
   (if (== which 3) (return 6))
+  (if (== which 4) (return 12))
   (return 7))
+
+(defn ^I32 revert-layer-byte [^I32 k]
+  (if (== k 0) (return 114))
+  (if (== k 1) (return 101))
+  (if (== k 2) (return 118))
+  (if (== k 3) (return 101))
+  (if (== k 4) (return 114))
+  (if (== k 5) (return 116))
+  (if (== k 6) (return 45))
+  (if (== k 7) (return 108))
+  (if (== k 8) (return 97))
+  (if (== k 9) (return 121))
+  (if (== k 10) (return 101))
+  (return 114))
 
 (defn ^I32 inherit-byte [^I32 k]
   (if (== k 0) (return 105))
@@ -396,18 +427,24 @@
       (return 0))
     (return 1)))
 
-(defn ^:pub ^I32 wide-keyword [^Blob b ^Cells toks ^I32 t]
-  (comment "Is the token at `t` a CSS-wide keyword?")
+(defn ^I32 reserved-word [^Blob b ^Cells toks ^I32 t ^I32 count]
+  (comment "One of the first `count` reserved words. Five of them are the")
+  (comment "CSS-wide keywords; the sixth is `default`, which only")
+  (comment "`<custom-ident>` excludes.")
   (if (!= (cells-at toks t) (ct-ident))
     (return 0))
   (let [^I32 at (cells-at toks (+ t 1))
         ^I32 end (+ at (cells-at toks (+ t 2)))
         ^:mut ^I32 w 0]
-    (while (< w 5)
+    (while (< w count)
       (do (if (== (spelled-is b at end w) 1)
             (return 1))
           (set w (+ w 1)))))
   (return 0))
+
+(defn ^:pub ^I32 wide-keyword [^Blob b ^Cells toks ^I32 t]
+  (comment "Is the token at `t` a CSS-wide keyword?")
+  (return (reserved-word b toks t 5)))
 
 (defn ^I32 name-is [^Blob b ^Cells toks ^I32 t ^I32 off ^I32 size]
   (comment "A token's name against a span of the grammar's name blob,")
@@ -489,7 +526,7 @@
       (do (if (== k (ct-ident)) (return 1)) (return 0)))
     (if (== code (tm-custom-ident))
       (do (if (!= k (ct-ident)) (return 0))
-          (if (== (wide-keyword b toks t) 1) (return 0))
+          (if (== (reserved-word b toks t 6) 1) (return 0))
           (return 1)))
     (if (== code (tm-dashed-ident))
       (do (if (!= k (ct-ident)) (return 0))
@@ -508,6 +545,14 @@
                                  (cells-at toks (+ t 2))) 0)
             (return 1))
           (return 0)))
+    (if (== code (tm-length-percentage))
+      (do (if (== k (ct-percentage)) (return 1))
+          (if (== k (ct-number))
+            (do (if (== (number-value b (cells-at toks (+ t 1))
+                                      (cells-at toks (+ t 2))) 0)
+                  (return 1))
+                (return 0)))
+          (return (is-dimension-unit b toks t 0))))
     (if (== code (tm-length))
       (do (if (== k (ct-number))
             (do (if (== (number-value b (cells-at toks (+ t 1))
@@ -606,9 +651,10 @@
       ;; is asked what it produces and the terminal is checked against that
       ;; rather than against the tokens.
       (if (== (cells-at toks t) (ct-function))
-        (do (if (== (math-type b toks t e mprog mops mstack mctx) (math-kind-of code))
-              (if (!= (math-kind-of code) 0)
-                (return 1)))
+        (do (if (== (math-accepts (math-kind-of code)
+                                  (math-type b toks t e mprog mops mstack mctx))
+                    1)
+              (return 1))
             (if (!= (+ t 3) e)
               (return 0))
             (return (term-ok code b toks t))))
@@ -628,8 +674,9 @@
   (if (== code (tm-number)) (return 1))
   (if (== code (tm-integer)) (return 1))
   (if (== code (tm-number-token)) (return 1))
+  (if (== code (tm-percentage)) (return 3))
+  (if (== code (tm-length-percentage)) (return 5))
   (if (== code (tm-length)) (return 2))
-  (if (== code (tm-percentage)) (return 2))
   (if (== code (tm-angle)) (return 2))
   (if (== code (tm-time)) (return 2))
   (if (== code (tm-resolution)) (return 2))
@@ -638,24 +685,53 @@
   (if (== code (tm-dimension)) (return 2))
   (return 0))
 
+(defn ^I32 math-accepts [^I32 want ^I32 got]
+  (comment "Does a terminal that wants math kind `want` take one of kind")
+  (comment "`got`? A length-percentage takes any of the three length kinds;")
+  (comment "everything else takes its own.")
+  (if (== want 0) (return 0))
+  (if (== got 0) (return 0))
+  (if (== want 5)
+    (do (if (== got 1) (return 0))
+        (return 1)))
+  (if (== want got) (return 1))
+  (return 0))
+
 (defn ^I32 math-type [^Blob b ^Cells toks ^I32 t ^I32 e ^:mut ^Cells mprog
                       ^:mut ^Cells mops ^:mut ^Cells mstack ^Cells mctx]
   (comment "1 if the component value is a math function producing a number,")
-  (comment "2 if a length, 0 otherwise. The value layer answers it; nothing")
-  (comment "here has to know what `clamp` means.")
+  (comment "2 if a length, 3 if a length that NEEDS A PERCENTAGE BASIS, 0")
+  (comment "otherwise. The value layer answers it; nothing here has to know")
+  (comment "what `clamp` means.")
   (comment "")
-  (comment "A PERCENTAGE IS RESOLVABLE HERE so that `calc(20% + 10px)` has a")
-  (comment "type at all -- what it resolves against is the cascade's, and")
-  (comment "the only question being asked is which type it is.")
+  (comment "THE THIRD ANSWER IS WHAT TELLS `<length>` FROM `<percentage>`.")
+  (comment "`calc(40% + 50px)` is a length and `tab-size` takes a length and")
+  (comment "the declaration is still invalid, because what `tab-size` takes")
+  (comment "is a length that resolves without one. Asking twice -- once with")
+  (comment "no basis and once with -- is how a matcher with no type algebra")
+  (comment "tells the two apart.")
   (cells-drop mprog 0)
   (cells-drop mops 0)
   (cells-drop mstack 0)
   (if (!= (parse-math-range mprog mops b toks t e) 1)
     (return 0))
-  (let [^I32 sort (eval-math mstack mprog mctx)]
-    (if (== sort (ev-number)) (return 1))
-    (if (== sort (ev-length)) (return 2))
-    (return 0)))
+  (cells-set mctx (cx-basis-ok) 0)
+  (let [^I32 plain (eval-math mstack mprog mctx)]
+    (if (== plain (ev-number)) (return 1))
+    (if (== plain (ev-length)) (return 2))
+    ;; IT NEEDS A BASIS. Whether it is a PERCENTAGE or a mix of one and a
+    ;; length shows in what it comes to against a basis of zero: a pure
+    ;; percentage of nothing is nothing, and `calc(1% + 1px)` is a pixel.
+    (cells-drop mstack 0)
+    (cells-set mctx (cx-basis-ok) 1)
+    (cells-set mctx (cx-basis) 0)
+    (let [^I32 empty (eval-math mstack mprog mctx)]
+      (if (!= empty (ev-length))
+        (return 0))
+      (let [^I32 at-zero (math-value mstack)]
+        (if (== at-zero 0)
+          (return 3))
+        (return 4)))))
 
 (defn ^I32 range-ok [^I32 code ^Blob b ^Cells toks ^I32 t ^I32 r]
   (comment "`<length [0,\u221e]>` and the five other bounds the data uses. The")
@@ -789,7 +865,28 @@
             ^:mut ^I32 k 0]
         (while (< k kids)
           (do (let [^I32 kid (gram-at 0 (+ (+ node 2) k))]
-                (set cur (match-node work accs cur vals n b toks kid flags mprog mops mstack mctx rng)))
+                ;; A COMMA BESIDE AN OMITTED OPTIONAL IS OMITTED TOO, which
+                ;; is CSS Values' own rule and is why `rgb(0, 0, 255)` is a
+                ;; colour: its grammar is `rgb( <number>#{3} , <alpha-value>?
+                ;; )` and the comma is written outside the optional. So the
+                ;; pair is matched as `[ , X ]?` rather than as two things.
+                (if (== (comma-pair-at kid node k kids) 1)
+                  (do (set cur (match-pair work accs cur vals n b toks kid
+                                           (gram-at 0 (+ (+ node 2) (+ k 1)))
+                                           flags mprog mops mstack mctx rng 0))
+                      (set k (+ k 1)))
+                  ;; And the other way round: `<hint>? ,` is `[ <hint> , ]?`.
+                  ;; A gradient's stop list is written that way, so without
+                  ;; it `linear-gradient(90deg, red 0%, blue 100%)` wanted
+                  ;; two commas between its stops.
+                  (if (== (pair-comma-at kid node k kids) 1)
+                    (do (set cur (match-pair work accs cur vals n b toks
+                                             (gram-at 0 (+ (+ node 2) (+ k 1)))
+                                             kid flags mprog mops mstack mctx
+                                             rng 1))
+                        (set k (+ k 1)))
+                    (set cur (match-node work accs cur vals n b toks kid flags
+                                         mprog mops mstack mctx rng)))))
               (set k (+ k 1))))
         (return cur)))
     (if (== op (op-alt))
@@ -911,7 +1008,8 @@
                     ^I32 e (value-end vals p)]
                 (if (== (head-ok b toks t node named) 1)
                   (let [^I32 nb (quot (cells-len vals) 2)
-                        ^I32 inner (values-of vals toks (+ t 3) (- e 3))]
+                        ^I32 stop (inner-end toks e)
+                        ^I32 inner (values-of vals toks (+ t 3) stop)]
                     (cells-push work nb)
                     (let [^I32 reach (match-node work accs 1 vals (+ nb inner)
                                                  b toks child flags mprog mops
@@ -1127,3 +1225,108 @@
   (let [^I32 row (property-row nm 0 nlen)]
     (return (check-value work accs vals flags mprog mops mstack mctx b toks 0
                          (cells-len toks) row))))
+
+(defn ^I32 comma-pair-at [^I32 kid ^I32 node ^I32 k ^I32 kids]
+  (comment "Is this child a `,` with an optional right after it?")
+  (if (>= (+ k 1) kids)
+    (return 0))
+  (if (!= (gram-at 0 kid) (op-punct))
+    (return 0))
+  (if (!= (gram-at 0 (+ kid 2)) 1)
+    (return 0))
+  (if (!= (gram-name-byte 0 (gram-at 0 (+ kid 1))) 44)
+    (return 0))
+  (let [^I32 next (gram-at 0 (+ (+ node 2) (+ k 1)))]
+    (if (!= (gram-at 0 next) (op-rep))
+      (return 0))
+    (if (!= (gram-at 0 (+ next 2)) 0)
+      (return 0))
+    ;; NOT WHEN THE OPTIONAL IS ITSELF A LIST. `, <alpha-value>?` is a comma
+    ;; beside an omitted clause and the comma goes with it; `, [ … ]#?` is a
+    ;; comma that INTRODUCES a list, and taking it along made
+    ;; `linear-gradient(red)` -- one colour stop -- a gradient.
+    (if (== (gram-at 0 (gram-at 0 (+ next 1))) (op-rep))
+      (return 0))
+    (return 1)))
+
+(defn ^I32 pair-comma-at [^I32 kid ^I32 node ^I32 k ^I32 kids]
+  (comment "Is this child an optional with a `,` right after it?")
+  (if (>= (+ k 1) kids)
+    (return 0))
+  (if (!= (gram-at 0 kid) (op-rep))
+    (return 0))
+  (if (!= (gram-at 0 (+ kid 2)) 0)
+    (return 0))
+  (let [^I32 next (gram-at 0 (+ (+ node 2) (+ k 1)))]
+    (if (!= (gram-at 0 next) (op-punct))
+      (return 0))
+    (if (!= (gram-at 0 (+ next 2)) 1)
+      (return 0))
+    (if (!= (gram-name-byte 0 (gram-at 0 (+ next 1))) 44)
+      (return 0))
+    (return 1)))
+
+(defn ^I32 match-pair [^:mut ^Cells work ^:mut ^Cells accs ^I32 count
+                       ^:mut ^Cells vals ^I32 n ^Blob b ^Cells toks
+                       ^I32 comma ^I32 opt ^:mut ^Cells flags
+                       ^:mut ^Cells mprog ^:mut ^Cells mops
+                       ^:mut ^Cells mstack ^Cells mctx ^I32 rng ^I32 flip]
+  (comment "`, X?` read as `[ , X ]?`: either both or neither. `flip` says")
+  (comment "the optional comes first -- `X? ,` -- which is the same rule")
+  (comment "written the other way round.")
+  (comment "")
+  (comment "THE `AT LEAST ONCE` HALF MATCHES THE OPTIONAL'S CHILD, not the")
+  (comment "optional. The first version matched the optional and subtracted")
+  (comment "the positions it started from, which needed those positions")
+  (comment "kept somewhere -- and the somewhere was above the answer being")
+  (comment "built, so finishing the call threw the answer away with the")
+  (comment "scratch. Matching the child is the same thing said without a")
+  (comment "subtraction: a child cannot match nothing.")
+  (let [^I32 base (- (cells-len work) count)
+        ^I32 ab (cells-len accs)
+        ^I32 child (gram-at 0 (+ opt 1))
+        ^I32 hi (gram-at 0 (+ opt 3))
+        ^:mut ^I32 i 0]
+    (while (< i count)
+      (do (add-unique accs ab (cells-at work (+ base i)))
+          (set i (+ i 1))))
+    (copy-from work base count)
+    (let [^:mut ^I32 cur count]
+      (if (== flip 1)
+        (do (set cur (match-node work accs cur vals n b toks child flags
+                                 mprog mops mstack mctx rng))
+            (if (!= hi 1)
+              (set cur (match-node work accs cur vals n b toks opt flags
+                                   mprog mops mstack mctx rng)))
+            (set cur (match-node work accs cur vals n b toks comma flags
+                                 mprog mops mstack mctx rng)))
+        (do (set cur (match-node work accs cur vals n b toks comma flags
+                                 mprog mops mstack mctx rng))
+            (set cur (match-node work accs cur vals n b toks child flags
+                                 mprog mops mstack mctx rng))
+            (if (!= hi 1)
+              (set cur (match-node work accs cur vals n b toks opt flags
+                                   mprog mops mstack mctx rng)))))
+      (let [^I32 from (- (cells-len work) cur)]
+        (set i 0)
+        (while (< i cur)
+          (do (add-unique accs ab (cells-at work (+ from i)))
+              (set i (+ i 1))))
+        (cells-drop work (+ base count))))
+    (let [^I32 got (emit-set work base count accs ab)]
+      (cells-drop accs ab)
+      (return got))))
+
+(defn ^I32 inner-end [^Cells toks ^I32 e]
+  (comment "Where a block's contents stop: before its closer, or at the end")
+  (comment "of the input when it has none.")
+  (comment "")
+  (comment "END OF INPUT CLOSES A BLOCK and leaves no token to step back")
+  (comment "over, so subtracting one unconditionally ate a real token --")
+  (comment "`ornaments(one historical-forms` became `ornaments(one` and")
+  (comment "matched.")
+  (if (< e 3)
+    (return e))
+  (if (== (closes (cells-at toks (- e 3))) 1)
+    (return (- e 3)))
+  (return e))

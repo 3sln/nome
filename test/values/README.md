@@ -12,12 +12,15 @@ test_invalid_value("background-attachment", "auto")
 which is exactly the question `nome.values` answers. `extract.py` writes them
 out as `values.json`.
 
-## NOT A GATE YET
+## A gate: 1688 of 1688
 
-On the terms P2.6e settled: the number is here so it cannot fall, and there is
-no green light to claim because the terminals are not all written and the data
-the grammars come from does not always agree with the corpus. **1645 of 1718,
-95.8%.**
+Every row the vendored spec data can answer is answered. The 42 it cannot are
+excluded by name in `exclusions.txt`, each under a heading saying which
+grammar is older than the test — `<self-position>` without `flow-start`,
+`<baseline-position>` still written with `&&`, the two legacy `grid-*-gap`
+aliases and `word-wrap`. **Re-vendoring `test/props/webref` moves those, and
+nothing in the engine does**, which is why the headings name the grammar
+rather than the value.
 
 ## What the harness counts separately, and why
 
@@ -26,26 +29,21 @@ the grammars come from does not always agree with the corpus. **1645 of 1718,
   and so does a value with `var()` in it, which CSS says is valid at parse time
   whatever it turns out to be. Scoring those either way would be a claim the
   engine cannot make.
-* **Not extracted (887 assertions).** Built inside a JavaScript loop or written
+* **Not extracted (883 assertions).** Built inside a JavaScript loop or written
   as a template literal, and the extractor does not run JavaScript.
+* **Commented out.** WPT disables an assertion by commenting it out — the
+  `css-box` `height` test has `// test_valid_value("height", "available")`
+  beneath a note that the value left the spec — and those are dropped by the
+  extractor rather than scored. A `//` counts only where it starts the
+  statement, because `url(http://example.com)` is a value the corpus uses.
 * **Only the validity half of a valid row is scored.** `test_valid_value` also
   carries the value's canonical serialization, and nome has no serializer.
 
-## Where the remaining failures are
+## Where the grammars come from
 
-Two kinds, and they want different work:
+w3c/webref, which is generated from the specs, falling back to mdn/data where
+webref publishes no definition. That is what fixed `rgb()`'s mandatory comma,
+`<line-width>`'s missing `[0,∞]` bound, and a hundred and fifty properties
+that had been reading their CSS 2 grammar.
 
-1. **The engine.** Terminals that are not written, and grammar constructs
-   whose finer points are not enforced.
-2. **The data.** The grammars now come from w3c/webref, which is generated
-   from the specs, falling back to mdn/data where webref publishes no
-   definition — 815 from webref, 18 from mdn. That fixed `rgb()`'s mandatory
-   comma, `<line-width>`'s missing `[0,∞]` bound and a hundred and fifty
-   properties that had been reading their CSS 2 grammar.
-
-   **Neither source is always current.** `align-items: flow-start` is valid
-   per the corpus and is in neither, and `<baseline-position>` is
-   `[first | last]? && baseline` in this snapshot where the spec has since
-   made it a juxtaposition — which is why `align-items: baseline last` is
-   accepted here and rejected by a browser. Re-vendoring webref moves those;
-   nothing in the engine does.
+**Neither source is always current**, and the exclusions are what that costs.

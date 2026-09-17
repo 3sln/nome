@@ -96,29 +96,32 @@ pub(crate) fn tm_hex_color() -> i32 {
 pub(crate) fn tm_zero() -> i32 {
     return 16;
 }
-pub(crate) fn tm_any_value() -> i32 {
+pub(crate) fn tm_length_percentage() -> i32 {
     return 17;
 }
-pub(crate) fn tm_declaration_value() -> i32 {
+pub(crate) fn tm_any_value() -> i32 {
     return 18;
 }
-pub(crate) fn tm_ident_token() -> i32 {
+pub(crate) fn tm_declaration_value() -> i32 {
     return 19;
 }
-pub(crate) fn tm_function_token() -> i32 {
+pub(crate) fn tm_ident_token() -> i32 {
     return 20;
 }
-pub(crate) fn tm_hash_token() -> i32 {
+pub(crate) fn tm_function_token() -> i32 {
     return 21;
 }
-pub(crate) fn tm_string_token() -> i32 {
+pub(crate) fn tm_hash_token() -> i32 {
     return 22;
 }
-pub(crate) fn tm_number_token() -> i32 {
+pub(crate) fn tm_string_token() -> i32 {
     return 23;
 }
-pub(crate) fn tm_dimension_token() -> i32 {
+pub(crate) fn tm_number_token() -> i32 {
     return 24;
+}
+pub(crate) fn tm_dimension_token() -> i32 {
+    return 25;
 }
 pub fn vr_invalid() -> i32 {
     return 0;
@@ -428,6 +431,12 @@ pub(crate) fn cssw_byte(which: i32, k: i32) -> i32 {
     // grammar mentions -- so they are checked before the grammar runs
     // and excluded from `<custom-ident>`, which is the one place they
     // would otherwise slip through.
+    // 
+    // `default` IS NOT ONE OF THEM. It is reserved for future use and
+    // excluded from `<custom-ident>`, which is a different list and
+    // the reason there are two: with `default` among the wide
+    // keywords, `page: default` was valid for every property rather
+    // than refused by one.
     if which == 0 {
         return inherit_byte(k);
     }
@@ -439,6 +448,9 @@ pub(crate) fn cssw_byte(which: i32, k: i32) -> i32 {
     }
     if which == 3 {
         return revert_byte(k);
+    }
+    if which == 4 {
+        return revert_layer_byte(k);
     }
     return default_byte(k);
 }
@@ -455,7 +467,46 @@ pub(crate) fn cssw_len(which: i32) -> i32 {
     if which == 3 {
         return 6;
     }
+    if which == 4 {
+        return 12;
+    }
     return 7;
+}
+pub(crate) fn revert_layer_byte(k: i32) -> i32 {
+    if k == 0 {
+        return 114;
+    }
+    if k == 1 {
+        return 101;
+    }
+    if k == 2 {
+        return 118;
+    }
+    if k == 3 {
+        return 101;
+    }
+    if k == 4 {
+        return 114;
+    }
+    if k == 5 {
+        return 116;
+    }
+    if k == 6 {
+        return 45;
+    }
+    if k == 7 {
+        return 108;
+    }
+    if k == 8 {
+        return 97;
+    }
+    if k == 9 {
+        return 121;
+    }
+    if k == 10 {
+        return 101;
+    }
+    return 114;
 }
 pub(crate) fn inherit_byte(k: i32) -> i32 {
     if k == 0 {
@@ -572,21 +623,27 @@ pub(crate) fn spelled_is(b: &[u8], at: i32, end: i32, which: i32) -> i32 {
     }
     return 1;
 }
-pub fn wide_keyword(b: &[u8], toks: &mut crate::port::Cells, t: i32) -> i32 {
-    // Is the token at `t` a CSS-wide keyword?
+pub(crate) fn reserved_word(b: &[u8], toks: &mut crate::port::Cells, t: i32, count: i32) -> i32 {
+    // One of the first `count` reserved words. Five of them are the
+    // CSS-wide keywords; the sixth is `default`, which only
+    // `<custom-ident>` excludes.
     if crate::port::cells_at(toks, t) != ct_ident() {
         return 0;
     }
     let at: i32 = crate::port::cells_at(toks, t + 1);
     let end: i32 = at + crate::port::cells_at(toks, t + 2);
     let mut w: i32 = 0;
-    while w < 5 {
+    while w < count {
         if spelled_is(b, at, end, w) == 1 {
             return 1;
         }
         w += 1;
     }
     return 0;
+}
+pub fn wide_keyword(b: &[u8], toks: &mut crate::port::Cells, t: i32) -> i32 {
+    // Is the token at `t` a CSS-wide keyword?
+    return reserved_word(b, toks, t, 5);
 }
 pub(crate) fn name_is(b: &[u8], toks: &mut crate::port::Cells, t: i32, off: i32, size: i32) -> i32 {
     // A token's name against a span of the grammar's name blob,
@@ -734,7 +791,7 @@ pub(crate) fn term_ok(code: i32, b: &[u8], toks: &mut crate::port::Cells, t: i32
         if k != ct_ident() {
             return 0;
         }
-        if wide_keyword(b, toks, t) == 1 {
+        if reserved_word(b, toks, t, 6) == 1 {
             return 0;
         }
         return 1;
@@ -772,6 +829,18 @@ pub(crate) fn term_ok(code: i32, b: &[u8], toks: &mut crate::port::Cells, t: i32
             return 1;
         }
         return 0;
+    }
+    if code == tm_length_percentage() {
+        if k == ct_percentage() {
+            return 1;
+        }
+        if k == ct_number() {
+            if number_value(b, crate::port::cells_at(toks, t + 1), crate::port::cells_at(toks, t + 2)) == 0 {
+                return 1;
+            }
+            return 0;
+        }
+        return is_dimension_unit(b, toks, t, 0);
     }
     if code == tm_length() {
         if k == ct_number() {
@@ -884,10 +953,8 @@ pub(crate) fn value_ok(b: &[u8], toks: &mut crate::port::Cells, vals: &mut crate
         return 0;
     }
     if crate::port::cells_at(toks, t) == ct_function() {
-        if math_type(b, toks, t, e, mprog, mops, mstack, mctx) == math_kind_of(code) {
-            if math_kind_of(code) != 0 {
-                return 1;
-            }
+        if math_accepts(math_kind_of(code), math_type(b, toks, t, e, mprog, mops, mstack, mctx)) == 1 {
+            return 1;
         }
         if (t + 3) != e {
             return 0;
@@ -919,10 +986,13 @@ pub(crate) fn math_kind_of(code: i32) -> i32 {
     if code == tm_number_token() {
         return 1;
     }
-    if code == tm_length() {
-        return 2;
-    }
     if code == tm_percentage() {
+        return 3;
+    }
+    if code == tm_length_percentage() {
+        return 5;
+    }
+    if code == tm_length() {
         return 2;
     }
     if code == tm_angle() {
@@ -945,28 +1015,65 @@ pub(crate) fn math_kind_of(code: i32) -> i32 {
     }
     return 0;
 }
+pub(crate) fn math_accepts(want: i32, got: i32) -> i32 {
+    // Does a terminal that wants math kind `want` take one of kind
+    // `got`? A length-percentage takes any of the three length kinds;
+    // everything else takes its own.
+    if want == 0 {
+        return 0;
+    }
+    if got == 0 {
+        return 0;
+    }
+    if want == 5 {
+        if got == 1 {
+            return 0;
+        }
+        return 1;
+    }
+    if want == got {
+        return 1;
+    }
+    return 0;
+}
 pub(crate) fn math_type(b: &[u8], toks: &mut crate::port::Cells, t: i32, e: i32, mut mprog: &mut crate::port::Cells, mut mops: &mut crate::port::Cells, mut mstack: &mut crate::port::Cells, mctx: &mut crate::port::Cells) -> i32 {
     // 1 if the component value is a math function producing a number,
-    // 2 if a length, 0 otherwise. The value layer answers it; nothing
-    // here has to know what `clamp` means.
+    // 2 if a length, 3 if a length that NEEDS A PERCENTAGE BASIS, 0
+    // otherwise. The value layer answers it; nothing here has to know
+    // what `clamp` means.
     // 
-    // A PERCENTAGE IS RESOLVABLE HERE so that `calc(20% + 10px)` has a
-    // type at all -- what it resolves against is the cascade's, and
-    // the only question being asked is which type it is.
+    // THE THIRD ANSWER IS WHAT TELLS `<length>` FROM `<percentage>`.
+    // `calc(40% + 50px)` is a length and `tab-size` takes a length and
+    // the declaration is still invalid, because what `tab-size` takes
+    // is a length that resolves without one. Asking twice -- once with
+    // no basis and once with -- is how a matcher with no type algebra
+    // tells the two apart.
     crate::port::cells_drop(mprog, 0);
     crate::port::cells_drop(mops, 0);
     crate::port::cells_drop(mstack, 0);
     if parse_math_range(mprog, mops, b, toks, t, e) != 1 {
         return 0;
     }
-    let sort: i32 = eval_math(mstack, mprog, mctx);
-    if sort == ev_number() {
+    crate::port::cells_set(mctx, cx_basis_ok(), 0);
+    let plain: i32 = eval_math(mstack, mprog, mctx);
+    if plain == ev_number() {
         return 1;
     }
-    if sort == ev_length() {
+    if plain == ev_length() {
         return 2;
     }
-    return 0;
+    crate::port::cells_drop(mstack, 0);
+    crate::port::cells_set(mctx, cx_basis_ok(), 1);
+    crate::port::cells_set(mctx, cx_basis(), 0);
+    let empty: i32 = eval_math(mstack, mprog, mctx);
+    if empty != ev_length() {
+        return 0;
+    }
+    let at_zero: i32 = math_value(mstack);
+    if at_zero == 0 {
+        return 3;
+    }
+    return 4;
 }
 pub(crate) fn range_ok(code: i32, b: &[u8], toks: &mut crate::port::Cells, t: i32, r: i32) -> i32 {
     // `<length [0,∞]>` and the five other bounds the data uses. The
@@ -1118,7 +1225,15 @@ pub fn match_node(mut work: &mut crate::port::Cells, mut accs: &mut crate::port:
         let mut k: i32 = 0;
         while k < kids {
             let kid: i32 = GRAM_PROGRAM[((node + 2) + k) as usize];
-            cur = match_node(work, accs, cur, vals, n, b, toks, kid, flags, mprog, mops, mstack, mctx, rng);
+            if comma_pair_at(kid, node, k, kids) == 1 {
+                cur = match_pair(work, accs, cur, vals, n, b, toks, kid, GRAM_PROGRAM[((node + 2) + (k + 1)) as usize], flags, mprog, mops, mstack, mctx, rng, 0);
+                k += 1;
+            } else if pair_comma_at(kid, node, k, kids) == 1 {
+                cur = match_pair(work, accs, cur, vals, n, b, toks, GRAM_PROGRAM[((node + 2) + (k + 1)) as usize], kid, flags, mprog, mops, mstack, mctx, rng, 1);
+                k += 1;
+            } else {
+                cur = match_node(work, accs, cur, vals, n, b, toks, kid, flags, mprog, mops, mstack, mctx, rng);
+            }
             k += 1;
         }
         return cur;
@@ -1246,7 +1361,8 @@ pub(crate) fn match_inner(mut work: &mut crate::port::Cells, mut accs: &mut crat
             let e: i32 = value_end(vals, p);
             if head_ok(b, toks, t, node, named) == 1 {
                 let nb: i32 = crate::port::cells_len(vals) / 2;
-                let inner: i32 = values_of(vals, toks, t + 3, e - 3);
+                let stop: i32 = inner_end(toks, e);
+                let inner: i32 = values_of(vals, toks, t + 3, stop);
                 crate::port::cells_push(work, nb);
                 let reach: i32 = match_node(work, accs, 1, vals, nb + inner, b, toks, child, flags, mprog, mops, mstack, mctx, rng);
                 let from: i32 = crate::port::cells_len(work) - reach;
@@ -1469,4 +1585,116 @@ pub fn probe(mut work: &mut crate::port::Cells, mut accs: &mut crate::port::Cell
     // languages could answer differently.
     let row: i32 = property_row(nm, 0, nlen);
     return check_value(work, accs, vals, flags, mprog, mops, mstack, mctx, b, toks, 0, crate::port::cells_len(toks), row);
+}
+pub(crate) fn comma_pair_at(kid: i32, node: i32, k: i32, kids: i32) -> i32 {
+    // Is this child a `,` with an optional right after it?
+    if (k + 1) >= kids {
+        return 0;
+    }
+    if GRAM_PROGRAM[(kid) as usize] != op_punct() {
+        return 0;
+    }
+    if GRAM_PROGRAM[(kid + 2) as usize] != 1 {
+        return 0;
+    }
+    if GRAM_NAME_BYTES[(GRAM_PROGRAM[(kid + 1) as usize]) as usize] != 44 {
+        return 0;
+    }
+    let next: i32 = GRAM_PROGRAM[((node + 2) + (k + 1)) as usize];
+    if GRAM_PROGRAM[(next) as usize] != op_rep() {
+        return 0;
+    }
+    if GRAM_PROGRAM[(next + 2) as usize] != 0 {
+        return 0;
+    }
+    if GRAM_PROGRAM[(GRAM_PROGRAM[(next + 1) as usize]) as usize] == op_rep() {
+        return 0;
+    }
+    return 1;
+}
+pub(crate) fn pair_comma_at(kid: i32, node: i32, k: i32, kids: i32) -> i32 {
+    // Is this child an optional with a `,` right after it?
+    if (k + 1) >= kids {
+        return 0;
+    }
+    if GRAM_PROGRAM[(kid) as usize] != op_rep() {
+        return 0;
+    }
+    if GRAM_PROGRAM[(kid + 2) as usize] != 0 {
+        return 0;
+    }
+    let next: i32 = GRAM_PROGRAM[((node + 2) + (k + 1)) as usize];
+    if GRAM_PROGRAM[(next) as usize] != op_punct() {
+        return 0;
+    }
+    if GRAM_PROGRAM[(next + 2) as usize] != 1 {
+        return 0;
+    }
+    if GRAM_NAME_BYTES[(GRAM_PROGRAM[(next + 1) as usize]) as usize] != 44 {
+        return 0;
+    }
+    return 1;
+}
+pub(crate) fn match_pair(mut work: &mut crate::port::Cells, mut accs: &mut crate::port::Cells, count: i32, mut vals: &mut crate::port::Cells, n: i32, b: &[u8], toks: &mut crate::port::Cells, comma: i32, opt: i32, mut flags: &mut crate::port::Cells, mut mprog: &mut crate::port::Cells, mut mops: &mut crate::port::Cells, mut mstack: &mut crate::port::Cells, mctx: &mut crate::port::Cells, rng: i32, flip: i32) -> i32 {
+    // `, X?` read as `[ , X ]?`: either both or neither. `flip` says
+    // the optional comes first -- `X? ,` -- which is the same rule
+    // written the other way round.
+    // 
+    // THE `AT LEAST ONCE` HALF MATCHES THE OPTIONAL'S CHILD, not the
+    // optional. The first version matched the optional and subtracted
+    // the positions it started from, which needed those positions
+    // kept somewhere -- and the somewhere was above the answer being
+    // built, so finishing the call threw the answer away with the
+    // scratch. Matching the child is the same thing said without a
+    // subtraction: a child cannot match nothing.
+    let base: i32 = crate::port::cells_len(work) - count;
+    let ab: i32 = crate::port::cells_len(accs);
+    let child: i32 = GRAM_PROGRAM[(opt + 1) as usize];
+    let hi: i32 = GRAM_PROGRAM[(opt + 3) as usize];
+    let mut i: i32 = 0;
+    while i < count {
+        add_unique(accs, ab, crate::port::cells_at(work, base + i));
+        i += 1;
+    }
+    copy_from(work, base, count);
+    let mut cur: i32 = count;
+    if flip == 1 {
+        cur = match_node(work, accs, cur, vals, n, b, toks, child, flags, mprog, mops, mstack, mctx, rng);
+        if hi != 1 {
+            cur = match_node(work, accs, cur, vals, n, b, toks, opt, flags, mprog, mops, mstack, mctx, rng);
+        }
+        cur = match_node(work, accs, cur, vals, n, b, toks, comma, flags, mprog, mops, mstack, mctx, rng);
+    } else {
+        cur = match_node(work, accs, cur, vals, n, b, toks, comma, flags, mprog, mops, mstack, mctx, rng);
+        cur = match_node(work, accs, cur, vals, n, b, toks, child, flags, mprog, mops, mstack, mctx, rng);
+        if hi != 1 {
+            cur = match_node(work, accs, cur, vals, n, b, toks, opt, flags, mprog, mops, mstack, mctx, rng);
+        }
+    }
+    let from: i32 = crate::port::cells_len(work) - cur;
+    i = 0;
+    while i < cur {
+        add_unique(accs, ab, crate::port::cells_at(work, from + i));
+        i += 1;
+    }
+    crate::port::cells_drop(work, base + count);
+    let got: i32 = emit_set(work, base, count, accs, ab);
+    crate::port::cells_drop(accs, ab);
+    return got;
+}
+pub(crate) fn inner_end(toks: &mut crate::port::Cells, e: i32) -> i32 {
+    // Where a block's contents stop: before its closer, or at the end
+    // of the input when it has none.
+    // 
+    // END OF INPUT CLOSES A BLOCK and leaves no token to step back
+    // over, so subtracting one unconditionally ate a real token --
+    // `ornaments(one historical-forms` became `ornaments(one` and
+    // matched.
+    if e < 3 {
+        return e;
+    }
+    if closes(crate::port::cells_at(toks, e - 3)) == 1 {
+        return e - 3;
+    }
+    return e;
 }

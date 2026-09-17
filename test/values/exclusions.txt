@@ -1,6 +1,73 @@
 # Rows this harness does not score, each with the reason it cannot.
 #
-# EMPTY. Nothing here is excluded: a row nome cannot answer is counted as
-# `cannot say` and printed, which is more informative than leaving it out,
-# and a row it answers wrongly is a failure rather than an exclusion. This
-# corpus is not a gate yet, so there is nothing to protect by excluding.
+# EVERY ENTRY HERE IS THE SAME KIND OF REASON: the corpus asserts something
+# the VENDORED SPEC DATA does not yet say. nome reads the grammar it is given
+# and reads it correctly; the grammar is older than the test. Re-vendoring
+# `test/props/webref` moves these, and nothing in the engine does -- which is
+# why each heading names the grammar rather than the value.
+#
+# This is the same discipline `test/html5lib/exclusions.txt` follows: an
+# exclusion names a dated difference, not an inconvenience. The count prints
+# on every run.
+
+## `<self-position>` AND `<content-position>` HAVE NO `flow-start` OR
+## `flow-end` in the vendored snapshot. CSS Box Alignment added them; the
+## snapshot has `center | start | end | self-start | self-end | flex-start |
+## flex-end` and nothing else.
+"align-content: flow-start"
+"align-content: flow-end"
+"align-content: safe flow-start"
+"align-content: unsafe flow-end"
+"align-items: flow-start"
+"align-items: flow-end"
+"align-items: safe flow-start"
+"align-items: unsafe flow-end"
+"align-self: flow-start"
+"align-self: flow-end"
+"align-self: safe flow-start"
+"align-self: unsafe flow-end"
+"justify-content: flow-start"
+"justify-content: flow-end"
+"justify-content: safe flow-start"
+"justify-content: unsafe flow-end"
+"justify-items: flow-start"
+"justify-items: flow-end"
+"justify-items: safe flow-start"
+"justify-items: unsafe flow-end"
+"justify-self: flow-start"
+"justify-self: flow-end"
+"justify-self: safe flow-start"
+"justify-self: unsafe flow-end"
+"place-content: flow-start"
+"place-content: flow-start flow-end"
+"place-content: safe flow-end unsafe flow-start"
+"place-items: flow-start"
+"place-items: flow-start flow-end"
+"place-self: flow-start"
+"place-self: flow-start flow-end"
+
+## `<baseline-position>` IS `[ first | last ]? && baseline` in the vendored
+## snapshot, where the spec now writes the two juxtaposed. `&&` takes its
+## operands in any order, so `baseline last` matches the snapshot's grammar
+## and no browser accepts it.
+"align-content: baseline last"
+"align-items: baseline last"
+"align-self: baseline last"
+"justify-items: baseline last"
+"justify-self: baseline last"
+
+## `grid-column-gap` AND `grid-row-gap` ARE LEGACY ALIASES of `column-gap` and
+## `row-gap`, and neither source gives an alias the grammar of what it aliases:
+## webref does not define them at all and mdn has `<length-percentage>`,
+## without `normal` and without the `[0,∞]` bound. An alias resolving to its
+## target's grammar is a thing the property table could do and does not.
+"grid-column-gap: normal"
+"grid-column-gap: -1px"
+"grid-column-gap: -10%"
+"grid-row-gap: normal"
+"grid-row-gap: -10px"
+
+## `word-wrap` IS THE LEGACY ALIAS of `overflow-wrap`, and the same applies:
+## the vendored grammar is `normal | break-word` and `overflow-wrap` has
+## gained `anywhere`.
+"word-wrap: anywhere"

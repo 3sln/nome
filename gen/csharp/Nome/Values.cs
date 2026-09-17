@@ -95,29 +95,32 @@ public static class Values {
     internal static int TmZero() {
         return 16;
     }
-    internal static int TmAnyValue() {
+    internal static int TmLengthPercentage() {
         return 17;
     }
-    internal static int TmDeclarationValue() {
+    internal static int TmAnyValue() {
         return 18;
     }
-    internal static int TmIdentToken() {
+    internal static int TmDeclarationValue() {
         return 19;
     }
-    internal static int TmFunctionToken() {
+    internal static int TmIdentToken() {
         return 20;
     }
-    internal static int TmHashToken() {
+    internal static int TmFunctionToken() {
         return 21;
     }
-    internal static int TmStringToken() {
+    internal static int TmHashToken() {
         return 22;
     }
-    internal static int TmNumberToken() {
+    internal static int TmStringToken() {
         return 23;
     }
-    internal static int TmDimensionToken() {
+    internal static int TmNumberToken() {
         return 24;
+    }
+    internal static int TmDimensionToken() {
+        return 25;
     }
     public static int VrInvalid() {
         return 0;
@@ -427,6 +430,12 @@ public static class Values {
         // grammar mentions -- so they are checked before the grammar runs
         // and excluded from `<custom-ident>`, which is the one place they
         // would otherwise slip through.
+        // 
+        // `default` IS NOT ONE OF THEM. It is reserved for future use and
+        // excluded from `<custom-ident>`, which is a different list and
+        // the reason there are two: with `default` among the wide
+        // keywords, `page: default` was valid for every property rather
+        // than refused by one.
         if (which == 0) {
             return InheritByte(k);
         }
@@ -438,6 +447,9 @@ public static class Values {
         }
         if (which == 3) {
             return RevertByte(k);
+        }
+        if (which == 4) {
+            return RevertLayerByte(k);
         }
         return DefaultByte(k);
     }
@@ -454,7 +466,46 @@ public static class Values {
         if (which == 3) {
             return 6;
         }
+        if (which == 4) {
+            return 12;
+        }
         return 7;
+    }
+    internal static int RevertLayerByte(int k) {
+        if (k == 0) {
+            return 114;
+        }
+        if (k == 1) {
+            return 101;
+        }
+        if (k == 2) {
+            return 118;
+        }
+        if (k == 3) {
+            return 101;
+        }
+        if (k == 4) {
+            return 114;
+        }
+        if (k == 5) {
+            return 116;
+        }
+        if (k == 6) {
+            return 45;
+        }
+        if (k == 7) {
+            return 108;
+        }
+        if (k == 8) {
+            return 97;
+        }
+        if (k == 9) {
+            return 121;
+        }
+        if (k == 10) {
+            return 101;
+        }
+        return 114;
     }
     internal static int InheritByte(int k) {
         if (k == 0) {
@@ -571,21 +622,27 @@ public static class Values {
         }
         return 1;
     }
-    public static int WideKeyword(byte[] b, nome.Port.Cells toks, int t) {
-        // Is the token at `t` a CSS-wide keyword?
+    internal static int ReservedWord(byte[] b, nome.Port.Cells toks, int t, int count) {
+        // One of the first `count` reserved words. Five of them are the
+        // CSS-wide keywords; the sixth is `default`, which only
+        // `<custom-ident>` excludes.
         if (nome.Port.CellsAt(toks, t) != Csstokens.CtIdent()) {
             return 0;
         }
         int at = nome.Port.CellsAt(toks, t + 1);
         int end = at + nome.Port.CellsAt(toks, t + 2);
         int w = 0;
-        while (w < 5) {
+        while (w < count) {
             if (SpelledIs(b, at, end, w) == 1) {
                 return 1;
             }
             w += 1;
         }
         return 0;
+    }
+    public static int WideKeyword(byte[] b, nome.Port.Cells toks, int t) {
+        // Is the token at `t` a CSS-wide keyword?
+        return ReservedWord(b, toks, t, 5);
     }
     internal static int NameIs(byte[] b, nome.Port.Cells toks, int t, int off, int size) {
         // A token's name against a span of the grammar's name blob,
@@ -733,7 +790,7 @@ public static class Values {
             if (k != Csstokens.CtIdent()) {
                 return 0;
             }
-            if (WideKeyword(b, toks, t) == 1) {
+            if (ReservedWord(b, toks, t, 6) == 1) {
                 return 0;
             }
             return 1;
@@ -771,6 +828,18 @@ public static class Values {
                 return 1;
             }
             return 0;
+        }
+        if (code == TmLengthPercentage()) {
+            if (k == Csstokens.CtPercentage()) {
+                return 1;
+            }
+            if (k == Csstokens.CtNumber()) {
+                if (Cssvalues.NumberValue(b, nome.Port.CellsAt(toks, t + 1), nome.Port.CellsAt(toks, t + 2)) == 0) {
+                    return 1;
+                }
+                return 0;
+            }
+            return IsDimensionUnit(b, toks, t, 0);
         }
         if (code == TmLength()) {
             if (k == Csstokens.CtNumber()) {
@@ -883,10 +952,8 @@ public static class Values {
             return 0;
         }
         if (nome.Port.CellsAt(toks, t) == Csstokens.CtFunction()) {
-            if (MathType(b, toks, t, e, mprog, mops, mstack, mctx) == MathKindOf(code)) {
-                if (MathKindOf(code) != 0) {
-                    return 1;
-                }
+            if (MathAccepts(MathKindOf(code), MathType(b, toks, t, e, mprog, mops, mstack, mctx)) == 1) {
+                return 1;
             }
             if ((t + 3) != e) {
                 return 0;
@@ -918,10 +985,13 @@ public static class Values {
         if (code == TmNumberToken()) {
             return 1;
         }
-        if (code == TmLength()) {
-            return 2;
-        }
         if (code == TmPercentage()) {
+            return 3;
+        }
+        if (code == TmLengthPercentage()) {
+            return 5;
+        }
+        if (code == TmLength()) {
             return 2;
         }
         if (code == TmAngle()) {
@@ -944,28 +1014,65 @@ public static class Values {
         }
         return 0;
     }
+    internal static int MathAccepts(int want, int got) {
+        // Does a terminal that wants math kind `want` take one of kind
+        // `got`? A length-percentage takes any of the three length kinds;
+        // everything else takes its own.
+        if (want == 0) {
+            return 0;
+        }
+        if (got == 0) {
+            return 0;
+        }
+        if (want == 5) {
+            if (got == 1) {
+                return 0;
+            }
+            return 1;
+        }
+        if (want == got) {
+            return 1;
+        }
+        return 0;
+    }
     internal static int MathType(byte[] b, nome.Port.Cells toks, int t, int e, nome.Port.Cells mprog, nome.Port.Cells mops, nome.Port.Cells mstack, nome.Port.Cells mctx) {
         // 1 if the component value is a math function producing a number,
-        // 2 if a length, 0 otherwise. The value layer answers it; nothing
-        // here has to know what `clamp` means.
+        // 2 if a length, 3 if a length that NEEDS A PERCENTAGE BASIS, 0
+        // otherwise. The value layer answers it; nothing here has to know
+        // what `clamp` means.
         // 
-        // A PERCENTAGE IS RESOLVABLE HERE so that `calc(20% + 10px)` has a
-        // type at all -- what it resolves against is the cascade's, and
-        // the only question being asked is which type it is.
+        // THE THIRD ANSWER IS WHAT TELLS `<length>` FROM `<percentage>`.
+        // `calc(40% + 50px)` is a length and `tab-size` takes a length and
+        // the declaration is still invalid, because what `tab-size` takes
+        // is a length that resolves without one. Asking twice -- once with
+        // no basis and once with -- is how a matcher with no type algebra
+        // tells the two apart.
         nome.Port.CellsDrop(mprog, 0);
         nome.Port.CellsDrop(mops, 0);
         nome.Port.CellsDrop(mstack, 0);
         if (Cssvalues.ParseMathRange(mprog, mops, b, toks, t, e) != 1) {
             return 0;
         }
-        int sort = Cssvalues.EvalMath(mstack, mprog, mctx);
-        if (sort == Cssvalues.EvNumber()) {
+        nome.Port.CellsSet(mctx, Cssvalues.CxBasisOk(), 0);
+        int plain = Cssvalues.EvalMath(mstack, mprog, mctx);
+        if (plain == Cssvalues.EvNumber()) {
             return 1;
         }
-        if (sort == Cssvalues.EvLength()) {
+        if (plain == Cssvalues.EvLength()) {
             return 2;
         }
-        return 0;
+        nome.Port.CellsDrop(mstack, 0);
+        nome.Port.CellsSet(mctx, Cssvalues.CxBasisOk(), 1);
+        nome.Port.CellsSet(mctx, Cssvalues.CxBasis(), 0);
+        int empty = Cssvalues.EvalMath(mstack, mprog, mctx);
+        if (empty != Cssvalues.EvLength()) {
+            return 0;
+        }
+        int atZero = Cssvalues.MathValue(mstack);
+        if (atZero == 0) {
+            return 3;
+        }
+        return 4;
     }
     internal static int RangeOk(int code, byte[] b, nome.Port.Cells toks, int t, int r) {
         // `<length [0,∞]>` and the five other bounds the data uses. The
@@ -1117,7 +1224,15 @@ public static class Values {
             int k = 0;
             while (k < kids) {
                 int kid = Grammar.GramProgram[(node + 2) + k];
-                cur = MatchNode(work, accs, cur, vals, n, b, toks, kid, flags, mprog, mops, mstack, mctx, rng);
+                if (CommaPairAt(kid, node, k, kids) == 1) {
+                    cur = MatchPair(work, accs, cur, vals, n, b, toks, kid, Grammar.GramProgram[(node + 2) + (k + 1)], flags, mprog, mops, mstack, mctx, rng, 0);
+                    k += 1;
+                } else if (PairCommaAt(kid, node, k, kids) == 1) {
+                    cur = MatchPair(work, accs, cur, vals, n, b, toks, Grammar.GramProgram[(node + 2) + (k + 1)], kid, flags, mprog, mops, mstack, mctx, rng, 1);
+                    k += 1;
+                } else {
+                    cur = MatchNode(work, accs, cur, vals, n, b, toks, kid, flags, mprog, mops, mstack, mctx, rng);
+                }
                 k += 1;
             }
             return cur;
@@ -1245,7 +1360,8 @@ public static class Values {
                 int e = ValueEnd(vals, p);
                 if (HeadOk(b, toks, t, node, named) == 1) {
                     int nb = nome.Port.CellsLen(vals) / 2;
-                    int inner = ValuesOf(vals, toks, t + 3, e - 3);
+                    int stop = InnerEnd(toks, e);
+                    int inner = ValuesOf(vals, toks, t + 3, stop);
                     nome.Port.CellsPush(work, nb);
                     int reach = MatchNode(work, accs, 1, vals, nb + inner, b, toks, child, flags, mprog, mops, mstack, mctx, rng);
                     int from = nome.Port.CellsLen(work) - reach;
@@ -1468,5 +1584,117 @@ public static class Values {
         // languages could answer differently.
         int row = Propname.PropertyRow(nm, 0, nlen);
         return CheckValue(work, accs, vals, flags, mprog, mops, mstack, mctx, b, toks, 0, nome.Port.CellsLen(toks), row);
+    }
+    internal static int CommaPairAt(int kid, int node, int k, int kids) {
+        // Is this child a `,` with an optional right after it?
+        if ((k + 1) >= kids) {
+            return 0;
+        }
+        if (Grammar.GramProgram[kid] != OpPunct()) {
+            return 0;
+        }
+        if (Grammar.GramProgram[kid + 2] != 1) {
+            return 0;
+        }
+        if (Grammar.GramNameBytes[Grammar.GramProgram[kid + 1]] != 44) {
+            return 0;
+        }
+        int next = Grammar.GramProgram[(node + 2) + (k + 1)];
+        if (Grammar.GramProgram[next] != OpRep()) {
+            return 0;
+        }
+        if (Grammar.GramProgram[next + 2] != 0) {
+            return 0;
+        }
+        if (Grammar.GramProgram[Grammar.GramProgram[next + 1]] == OpRep()) {
+            return 0;
+        }
+        return 1;
+    }
+    internal static int PairCommaAt(int kid, int node, int k, int kids) {
+        // Is this child an optional with a `,` right after it?
+        if ((k + 1) >= kids) {
+            return 0;
+        }
+        if (Grammar.GramProgram[kid] != OpRep()) {
+            return 0;
+        }
+        if (Grammar.GramProgram[kid + 2] != 0) {
+            return 0;
+        }
+        int next = Grammar.GramProgram[(node + 2) + (k + 1)];
+        if (Grammar.GramProgram[next] != OpPunct()) {
+            return 0;
+        }
+        if (Grammar.GramProgram[next + 2] != 1) {
+            return 0;
+        }
+        if (Grammar.GramNameBytes[Grammar.GramProgram[next + 1]] != 44) {
+            return 0;
+        }
+        return 1;
+    }
+    internal static int MatchPair(nome.Port.Cells work, nome.Port.Cells accs, int count, nome.Port.Cells vals, int n, byte[] b, nome.Port.Cells toks, int comma, int opt, nome.Port.Cells flags, nome.Port.Cells mprog, nome.Port.Cells mops, nome.Port.Cells mstack, nome.Port.Cells mctx, int rng, int flip) {
+        // `, X?` read as `[ , X ]?`: either both or neither. `flip` says
+        // the optional comes first -- `X? ,` -- which is the same rule
+        // written the other way round.
+        // 
+        // THE `AT LEAST ONCE` HALF MATCHES THE OPTIONAL'S CHILD, not the
+        // optional. The first version matched the optional and subtracted
+        // the positions it started from, which needed those positions
+        // kept somewhere -- and the somewhere was above the answer being
+        // built, so finishing the call threw the answer away with the
+        // scratch. Matching the child is the same thing said without a
+        // subtraction: a child cannot match nothing.
+        int @base = nome.Port.CellsLen(work) - count;
+        int ab = nome.Port.CellsLen(accs);
+        int child = Grammar.GramProgram[opt + 1];
+        int hi = Grammar.GramProgram[opt + 3];
+        int i = 0;
+        while (i < count) {
+            AddUnique(accs, ab, nome.Port.CellsAt(work, @base + i));
+            i += 1;
+        }
+        CopyFrom(work, @base, count);
+        int cur = count;
+        if (flip == 1) {
+            cur = MatchNode(work, accs, cur, vals, n, b, toks, child, flags, mprog, mops, mstack, mctx, rng);
+            if (hi != 1) {
+                cur = MatchNode(work, accs, cur, vals, n, b, toks, opt, flags, mprog, mops, mstack, mctx, rng);
+            }
+            cur = MatchNode(work, accs, cur, vals, n, b, toks, comma, flags, mprog, mops, mstack, mctx, rng);
+        } else {
+            cur = MatchNode(work, accs, cur, vals, n, b, toks, comma, flags, mprog, mops, mstack, mctx, rng);
+            cur = MatchNode(work, accs, cur, vals, n, b, toks, child, flags, mprog, mops, mstack, mctx, rng);
+            if (hi != 1) {
+                cur = MatchNode(work, accs, cur, vals, n, b, toks, opt, flags, mprog, mops, mstack, mctx, rng);
+            }
+        }
+        int from = nome.Port.CellsLen(work) - cur;
+        i = 0;
+        while (i < cur) {
+            AddUnique(accs, ab, nome.Port.CellsAt(work, from + i));
+            i += 1;
+        }
+        nome.Port.CellsDrop(work, @base + count);
+        int got = EmitSet(work, @base, count, accs, ab);
+        nome.Port.CellsDrop(accs, ab);
+        return got;
+    }
+    internal static int InnerEnd(nome.Port.Cells toks, int e) {
+        // Where a block's contents stop: before its closer, or at the end
+        // of the input when it has none.
+        // 
+        // END OF INPUT CLOSES A BLOCK and leaves no token to step back
+        // over, so subtracting one unconditionally ate a real token --
+        // `ornaments(one historical-forms` became `ornaments(one` and
+        // matched.
+        if (e < 3) {
+            return e;
+        }
+        if (Closes(nome.Port.CellsAt(toks, e - 3)) == 1) {
+            return e - 3;
+        }
+        return e;
     }
 }

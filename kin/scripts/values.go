@@ -169,4 +169,7 @@ func main() {
 		}
 		fmt.Printf("    %-30s %d\n", r.k, r.v)
 	}
+	if fail > 0 {
+		os.Exit(1)
+	}
 }

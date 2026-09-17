@@ -278,7 +278,8 @@ OPS = {"word": 1, "punct": 2, "term": 3, "ref": 4, "seq": 5, "alt": 6,
 CHECKED = [
     "length", "number", "percentage", "integer", "angle", "time", "resolution",
     "frequency", "flex", "dimension", "string", "url", "ident", "custom-ident",
-    "dashed-ident", "hex-color", "zero", "any-value", "declaration-value",
+    "dashed-ident", "hex-color", "zero", "length-percentage",
+    "any-value", "declaration-value",
     "ident-token", "function-token", "hash-token", "string-token",
     "number-token", "dimension-token",
 ]
@@ -490,6 +491,13 @@ class Emitter:
                     return self.node("ref", self.entry("prop", pn), r)
                 return self.node("term", self.term(pn), r)
             name = m.group(2)
+            # A PRIMITIVE IS ALWAYS A TERMINAL, whatever a data file says it
+            # is. mdn defines `<integer>` as `<number-token>`, which accepts
+            # `1.2`; `nome.values` decides an integer by the tokenizer's own
+            # integer flag. Letting the data override that would replace a
+            # decision the engine makes correctly with one it does not.
+            if name in CHECKED:
+                return self.node("term", self.term(name), r)
             if name in self.wvals or name in self.syntaxes:
                 return self.node("ref", self.entry("syntax", name), r)
             return self.node("term", self.term(name), r)

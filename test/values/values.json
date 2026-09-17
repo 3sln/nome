@@ -5083,30 +5083,6 @@
    "file": "css-box--float-valid.html"
   },
   {
-   "valid": true,
-   "property": "float",
-   "value": "top",
-   "file": "css-box--float-valid.html"
-  },
-  {
-   "valid": true,
-   "property": "float",
-   "value": "bottom",
-   "file": "css-box--float-valid.html"
-  },
-  {
-   "valid": true,
-   "property": "float",
-   "value": "start",
-   "file": "css-box--float-valid.html"
-  },
-  {
-   "valid": true,
-   "property": "float",
-   "value": "end",
-   "file": "css-box--float-valid.html"
-  },
-  {
    "valid": false,
    "property": "height",
    "value": "none",
@@ -5206,18 +5182,6 @@
    "valid": true,
    "property": "height",
    "value": "fit-content",
-   "file": "css-box--height-valid.html"
-  },
-  {
-   "valid": true,
-   "property": "height",
-   "value": "available",
-   "file": "css-box--height-valid.html"
-  },
-  {
-   "valid": true,
-   "property": "height",
-   "value": "complex",
    "file": "css-box--height-valid.html"
   },
   {
@@ -5467,24 +5431,6 @@
    "file": "css-box--max-height-valid.html"
   },
   {
-   "valid": true,
-   "property": "max-height",
-   "value": "available",
-   "file": "css-box--max-height-valid.html"
-  },
-  {
-   "valid": true,
-   "property": "max-height",
-   "value": "10px border-box",
-   "file": "css-box--max-height-valid.html"
-  },
-  {
-   "valid": true,
-   "property": "max-height",
-   "value": "content-box 20%",
-   "file": "css-box--max-height-valid.html"
-  },
-  {
    "valid": false,
    "property": "max-width",
    "value": "complex",
@@ -5599,24 +5545,6 @@
    "file": "css-box--max-width-valid.html"
   },
   {
-   "valid": true,
-   "property": "max-width",
-   "value": "available",
-   "file": "css-box--max-width-valid.html"
-  },
-  {
-   "valid": true,
-   "property": "max-width",
-   "value": "10px border-box",
-   "file": "css-box--max-width-valid.html"
-  },
-  {
-   "valid": true,
-   "property": "max-width",
-   "value": "content-box 20%",
-   "file": "css-box--max-width-valid.html"
-  },
-  {
    "valid": false,
    "property": "overflow",
    "value": "none",
@@ -5698,48 +5626,6 @@
    "valid": true,
    "property": "overflow-y",
    "value": "auto",
-   "file": "css-box--overflow-valid.html"
-  },
-  {
-   "valid": true,
-   "property": "overflow",
-   "value": "no-display",
-   "file": "css-box--overflow-valid.html"
-  },
-  {
-   "valid": true,
-   "property": "overflow",
-   "value": "no-content",
-   "file": "css-box--overflow-valid.html"
-  },
-  {
-   "valid": true,
-   "property": "overflow",
-   "value": "visible hidden",
-   "file": "css-box--overflow-valid.html"
-  },
-  {
-   "valid": true,
-   "property": "overflow",
-   "value": "auto scroll",
-   "file": "css-box--overflow-valid.html"
-  },
-  {
-   "valid": true,
-   "property": "overflow",
-   "value": "no-display no-content",
-   "file": "css-box--overflow-valid.html"
-  },
-  {
-   "valid": true,
-   "property": "overflow-y",
-   "value": "no-display",
-   "file": "css-box--overflow-valid.html"
-  },
-  {
-   "valid": true,
-   "property": "overflow-y",
-   "value": "no-content",
    "file": "css-box--overflow-valid.html"
   },
   {
@@ -6016,12 +5902,6 @@
    "valid": true,
    "property": "width",
    "value": "fit-content",
-   "file": "css-box--width-valid.html"
-  },
-  {
-   "valid": true,
-   "property": "width",
-   "value": "available",
    "file": "css-box--width-valid.html"
   },
   {
@@ -11359,5 +11239,5 @@
    "file": "css-writing-modes--writing-mode-valid.html"
   }
  ],
- "notExtracted": 887
+ "notExtracted": 883
 }

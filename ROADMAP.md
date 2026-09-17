@@ -883,8 +883,7 @@ live with it.
       travels down from the reference that carries it to the number three
       nodes deeper.
 
-      Corpus: `bb values` — 294 WPT parsing files. **Not a gate yet**, on
-      P2.6e's terms: the number is here so it cannot fall.
+      Corpus: `bb values` — 294 WPT parsing files.
     - [x] **The grammars come from w3c/webref**, which is generated from the
       specs, falling back to mdn/data where webref publishes no definition —
       815 from webref, 18 from mdn. mdn keeps the two jobs webref cannot do:
@@ -898,11 +897,33 @@ live with it.
       is `mix-blend-mode`'s `color`, so `<color>` was defined as the word
       `color` and every colour in the corpus became invalid.
 
-      `bb values`: **1645 of 1718 (95.8%)**, 175 answered `cannot say`.
-    - [ ] Drive `bb values` to green. What is left is the engine's — the seven
-      unchecked terminals, and grammar details not enforced — plus a handful
-      where the corpus is ahead of BOTH published sources. See
-      `test/values/README.md`.
+    - [x] **`bb values` is green: 1688 of 1688**, with 143 rows answered
+      `cannot say` and 42 excluded. Six defects between the engine and the
+      corpus reader, each of which had been quietly wrong:
+      - **The omittable comma.** CSS Values says a comma beside an omitted
+        optional is omitted too, which is why `rgb(0, 0, 255)` is a colour:
+        its grammar writes the comma outside the optional alpha. Both
+        directions — `, X?` and `X? ,` — and not before a `#?` list, which
+        would have made `linear-gradient(red)` a gradient.
+      - **A primitive is always a terminal**, whatever a data file says: mdn
+        defines `<integer>` as `<number-token>`, which accepts `1.2`.
+      - **`default` is not a CSS-wide keyword.** It is reserved and excluded
+        from `<custom-ident>`, which is a different list — with it among the
+        wide keywords, `page: default` was valid for every property.
+        `revert-layer` was missing from that list and is one.
+      - **A math function's type is three answers, not two.** `calc(40% +
+        50px)` is a length and `tab-size` takes a length and the declaration
+        is still invalid, because what it takes is a length that resolves
+        without a basis.
+      - **End of input closes a block and leaves no closer to step over**, so
+        `ornaments(one historical-forms` was reading as `ornaments(one`.
+      - **The corpus comments assertions out**, and the extractor was scoring
+        them — `// test_valid_value("height", "available")` beneath a note
+        that the value left the spec.
+
+      The 42 exclusions are all one kind: the vendored spec data is older than
+      the test. Re-vendoring `test/props/webref` moves them and nothing in the
+      engine does, which is why each heading names the grammar.
     - [ ] Declaration validity, which is what the two above are for — and
       with it `@supports`, the last of P2.9.
   - [ ] Color 4's wider `hsl()` (bare numbers for saturation and lightness,
@@ -1172,6 +1193,9 @@ would rather kin stayed still).
 | [ ] | D42 | A probe that decides whether to emit must not itself emit | `a&amp;b` came out `charref, "a", "b"`: deciding whether to flush the pending text requires knowing whether this is a reference, and finding that out had already emitted one. The parse functions are pure and the caller emits |
 | [ ] | D40 | Go's unit is `{:name <package> :qualified <import path>}` on the target, not a kin change | kin already carries both: `unit-import` reads `:qualified` for a header, `default-cross-unit` reads `:name` for a reference. The target describes its own language, as `:reserved` and `:local-name` do |
 | [ ] | D41 | `emit` always emits every source, never one | A namespace resolves a reference against what another EXPORTS, and a generated namespace's exports exist only once it is analysed. `emit-all!` walks the DAG and is atomic over the batch |
+| [ ] | D120 | A gate's exclusions may all be one reason, and then the heading is the reason | All 42 are the vendored spec data being older than the test -- `<self-position>` without `flow-start`, `<baseline-position>` still written with `&&`. Re-vendoring moves them and nothing in the engine does, so each heading names the GRAMMAR rather than the value, and the file says which side is behind |
+| [ ] | D119 | A comma beside an omitted optional is omitted too, and not before a list | CSS Values' own rule, and what makes `rgb(0, 0, 255)` a colour: the grammar writes the comma outside the optional alpha. Applying it before a `#?` list as well made `linear-gradient(red)` -- one colour stop -- a gradient, so the rule stops where a comma stops introducing a clause and starts introducing a list |
+| [ ] | D118 | A primitive is a terminal whatever a data file says it is | mdn defines `<integer>` as `<number-token>`, which accepts `1.2`. The engine decides an integer by the tokenizer's own flag, and letting published data override that replaces a decision made correctly with one that is not. The compiler now refuses the substitution rather than taking it |
 | [ ] | D117 | Only a `type` or a `function` entry in webref is a grammar | It also lists every KEYWORD a property accepts, as an entry whose type is "value" -- and `mix-blend-mode` accepts one called `color`. Taking that as the definition of `<color>` made every colour in the corpus invalid, which is the loudest a wrong merge has been and was still a merge that ran clean |
 | [ ] | D116 | webref publishes CSS 2 as well, and first-one-wins gave a hundred and fifty properties their 1998 grammar | `display` came out `inline \| block \| … \| inherit` rather than `[ <display-outside> \|\| <display-inside> ] \| …`. The modules supersede the snapshot, so the snapshot is skipped by name -- a merge across specs needs to know which spec is not one |
 | [ ] | D115 | A math function stands wherever its TYPE does, and the math layer is what says which type | `calc(2em + 3ex)` is a length and no grammar says so -- the spec says a math function is accepted wherever the type it produces is. Asking the evaluator what it produces is one rule; teaching every numeric terminal to recognise `calc`, `min`, `max`, `clamp`, `round`, `mod`, `rem`, `abs` and `sign` would have been nine |

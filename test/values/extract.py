@@ -26,9 +26,38 @@ CALL = re.compile(r"\btest_(valid|invalid)_value\(")
 QUOTED = re.compile(
     r"""\btest_(valid|invalid)_value\(\s*"((?:[^"\\]|\\.)*)"\s*,\s*"((?:[^"\\]|\\.)*)"\s*[,)]""")
 
+def live_lines(text):
+    """The file's lines with the COMMENTED-OUT ones dropped.
+
+    WPT disables an assertion by commenting it out -- `css-box`'s `height`
+    test has `// test_valid_value("height", "available")` beneath a note that
+    the value was removed from the spec -- and scoring those would be scoring
+    what the corpus deliberately does not claim. A `//` is only a comment
+    where it starts the statement, because `url(http://example.com)` is a
+    value the corpus does use.
+    """
+    out, block = [], False
+    for line in text.split("\n"):
+        if block:
+            if "*/" in line:
+                block = False
+                line = line.split("*/", 1)[1]
+            else:
+                continue
+        if "/*" in line and "*/" not in line:
+            block = True
+            line = line.split("/*", 1)[0]
+        stripped = line.lstrip()
+        if stripped.startswith("//"):
+            continue
+        out.append(line)
+    return out
+
+
 rows, seen, got = [], 0, 0
 for f in sorted((here / "wpt").glob("*.html")):
-    text = f.read_text(errors="replace")
+    lines = live_lines(f.read_text(errors="replace"))
+    text = "\n".join(lines)
     seen += len(CALL.findall(text))
     for m in QUOTED.finditer(text):
         value = json.loads('"' + m.group(3) + '"')

@@ -131,36 +131,40 @@ func tmZero() int32 {
 	return 16
 }
 
-func tmAnyValue() int32 {
+func tmLengthPercentage() int32 {
 	return 17
 }
 
-func tmDeclarationValue() int32 {
+func tmAnyValue() int32 {
 	return 18
 }
 
-func tmIdentToken() int32 {
+func tmDeclarationValue() int32 {
 	return 19
 }
 
-func tmFunctionToken() int32 {
+func tmIdentToken() int32 {
 	return 20
 }
 
-func tmHashToken() int32 {
+func tmFunctionToken() int32 {
 	return 21
 }
 
-func tmStringToken() int32 {
+func tmHashToken() int32 {
 	return 22
 }
 
-func tmNumberToken() int32 {
+func tmStringToken() int32 {
 	return 23
 }
 
-func tmDimensionToken() int32 {
+func tmNumberToken() int32 {
 	return 24
+}
+
+func tmDimensionToken() int32 {
+	return 25
 }
 
 func VrInvalid() int32 {
@@ -488,6 +492,12 @@ func csswByte(which int32, k int32) int32 {
 	// grammar mentions -- so they are checked before the grammar runs
 	// and excluded from `<custom-ident>`, which is the one place they
 	// would otherwise slip through.
+	//
+	// `default` IS NOT ONE OF THEM. It is reserved for future use and
+	// excluded from `<custom-ident>`, which is a different list and
+	// the reason there are two: with `default` among the wide
+	// keywords, `page: default` was valid for every property rather
+	// than refused by one.
 	if which == 0 {
 		return inheritByte(k)
 	}
@@ -499,6 +509,9 @@ func csswByte(which int32, k int32) int32 {
 	}
 	if which == 3 {
 		return revertByte(k)
+	}
+	if which == 4 {
+		return revertLayerByte(k)
 	}
 	return defaultByte(k)
 }
@@ -516,7 +529,47 @@ func csswLen(which int32) int32 {
 	if which == 3 {
 		return 6
 	}
+	if which == 4 {
+		return 12
+	}
 	return 7
+}
+
+func revertLayerByte(k int32) int32 {
+	if k == 0 {
+		return 114
+	}
+	if k == 1 {
+		return 101
+	}
+	if k == 2 {
+		return 118
+	}
+	if k == 3 {
+		return 101
+	}
+	if k == 4 {
+		return 114
+	}
+	if k == 5 {
+		return 116
+	}
+	if k == 6 {
+		return 45
+	}
+	if k == 7 {
+		return 108
+	}
+	if k == 8 {
+		return 97
+	}
+	if k == 9 {
+		return 121
+	}
+	if k == 10 {
+		return 101
+	}
+	return 114
 }
 
 func inheritByte(k int32) int32 {
@@ -640,21 +693,28 @@ func spelledIs(b []byte, at int32, end int32, which int32) int32 {
 	return 1
 }
 
-func WideKeyword(b []byte, toks *port.Cells, t int32) int32 {
-	// Is the token at `t` a CSS-wide keyword?
+func reservedWord(b []byte, toks *port.Cells, t int32, count int32) int32 {
+	// One of the first `count` reserved words. Five of them are the
+	// CSS-wide keywords; the sixth is `default`, which only
+	// `<custom-ident>` excludes.
 	if port.CellsAt(toks, t) != csstokens.CtIdent() {
 		return 0
 	}
 	var at int32 = port.CellsAt(toks, t+1)
 	var end int32 = at + port.CellsAt(toks, t+2)
 	var w int32 = 0
-	for w < 5 {
+	for w < count {
 		if spelledIs(b, at, end, w) == 1 {
 			return 1
 		}
 		w += 1
 	}
 	return 0
+}
+
+func WideKeyword(b []byte, toks *port.Cells, t int32) int32 {
+	// Is the token at `t` a CSS-wide keyword?
+	return reservedWord(b, toks, t, 5)
 }
 
 func nameIs(b []byte, toks *port.Cells, t int32, off int32, size int32) int32 {
@@ -805,7 +865,7 @@ func termOk(code int32, b []byte, toks *port.Cells, t int32) int32 {
 		if k != csstokens.CtIdent() {
 			return 0
 		}
-		if WideKeyword(b, toks, t) == 1 {
+		if reservedWord(b, toks, t, 6) == 1 {
 			return 0
 		}
 		return 1
@@ -843,6 +903,18 @@ func termOk(code int32, b []byte, toks *port.Cells, t int32) int32 {
 			return 1
 		}
 		return 0
+	}
+	if code == tmLengthPercentage() {
+		if k == csstokens.CtPercentage() {
+			return 1
+		}
+		if k == csstokens.CtNumber() {
+			if cssvalues.NumberValue(b, port.CellsAt(toks, t+1), port.CellsAt(toks, t+2)) == 0 {
+				return 1
+			}
+			return 0
+		}
+		return isDimensionUnit(b, toks, t, 0)
 	}
 	if code == tmLength() {
 		if k == csstokens.CtNumber() {
@@ -960,10 +1032,8 @@ func valueOk(b []byte, toks *port.Cells, vals *port.Cells, p int32, node int32, 
 		return 0
 	}
 	if port.CellsAt(toks, t) == csstokens.CtFunction() {
-		if mathType(b, toks, t, e, mprog, mops, mstack, mctx) == mathKindOf(code) {
-			if mathKindOf(code) != 0 {
-				return 1
-			}
+		if mathAccepts(mathKindOf(code), mathType(b, toks, t, e, mprog, mops, mstack, mctx)) == 1 {
+			return 1
 		}
 		if (t + 3) != e {
 			return 0
@@ -996,10 +1066,13 @@ func mathKindOf(code int32) int32 {
 	if code == tmNumberToken() {
 		return 1
 	}
-	if code == tmLength() {
-		return 2
-	}
 	if code == tmPercentage() {
+		return 3
+	}
+	if code == tmLengthPercentage() {
+		return 5
+	}
+	if code == tmLength() {
 		return 2
 	}
 	if code == tmAngle() {
@@ -1023,28 +1096,66 @@ func mathKindOf(code int32) int32 {
 	return 0
 }
 
+func mathAccepts(want int32, got int32) int32 {
+	// Does a terminal that wants math kind `want` take one of kind
+	// `got`? A length-percentage takes any of the three length kinds;
+	// everything else takes its own.
+	if want == 0 {
+		return 0
+	}
+	if got == 0 {
+		return 0
+	}
+	if want == 5 {
+		if got == 1 {
+			return 0
+		}
+		return 1
+	}
+	if want == got {
+		return 1
+	}
+	return 0
+}
+
 func mathType(b []byte, toks *port.Cells, t int32, e int32, mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *port.Cells) int32 {
 	// 1 if the component value is a math function producing a number,
-	// 2 if a length, 0 otherwise. The value layer answers it; nothing
-	// here has to know what `clamp` means.
+	// 2 if a length, 3 if a length that NEEDS A PERCENTAGE BASIS, 0
+	// otherwise. The value layer answers it; nothing here has to know
+	// what `clamp` means.
 	//
-	// A PERCENTAGE IS RESOLVABLE HERE so that `calc(20% + 10px)` has a
-	// type at all -- what it resolves against is the cascade's, and
-	// the only question being asked is which type it is.
+	// THE THIRD ANSWER IS WHAT TELLS `<length>` FROM `<percentage>`.
+	// `calc(40% + 50px)` is a length and `tab-size` takes a length and
+	// the declaration is still invalid, because what `tab-size` takes
+	// is a length that resolves without one. Asking twice -- once with
+	// no basis and once with -- is how a matcher with no type algebra
+	// tells the two apart.
 	port.CellsDrop(mprog, 0)
 	port.CellsDrop(mops, 0)
 	port.CellsDrop(mstack, 0)
 	if cssvalues.ParseMathRange(mprog, mops, b, toks, t, e) != 1 {
 		return 0
 	}
-	var sort int32 = cssvalues.EvalMath(mstack, mprog, mctx)
-	if sort == cssvalues.EvNumber() {
+	port.CellsSet(mctx, cssvalues.CxBasisOk(), 0)
+	var plain int32 = cssvalues.EvalMath(mstack, mprog, mctx)
+	if plain == cssvalues.EvNumber() {
 		return 1
 	}
-	if sort == cssvalues.EvLength() {
+	if plain == cssvalues.EvLength() {
 		return 2
 	}
-	return 0
+	port.CellsDrop(mstack, 0)
+	port.CellsSet(mctx, cssvalues.CxBasisOk(), 1)
+	port.CellsSet(mctx, cssvalues.CxBasis(), 0)
+	var empty int32 = cssvalues.EvalMath(mstack, mprog, mctx)
+	if empty != cssvalues.EvLength() {
+		return 0
+	}
+	var atZero int32 = cssvalues.MathValue(mstack)
+	if atZero == 0 {
+		return 3
+	}
+	return 4
 }
 
 func rangeOk(code int32, b []byte, toks *port.Cells, t int32, r int32) int32 {
@@ -1202,7 +1313,15 @@ func MatchNode(work *port.Cells, accs *port.Cells, count int32, vals *port.Cells
 		var k int32 = 0
 		for k < kids {
 			var kid int32 = grammar.GramProgram[(node+2)+k]
-			cur = MatchNode(work, accs, cur, vals, n, b, toks, kid, flags, mprog, mops, mstack, mctx, rng)
+			if commaPairAt(kid, node, k, kids) == 1 {
+				cur = matchPair(work, accs, cur, vals, n, b, toks, kid, grammar.GramProgram[(node+2)+(k+1)], flags, mprog, mops, mstack, mctx, rng, 0)
+				k += 1
+			} else if pairCommaAt(kid, node, k, kids) == 1 {
+				cur = matchPair(work, accs, cur, vals, n, b, toks, grammar.GramProgram[(node+2)+(k+1)], kid, flags, mprog, mops, mstack, mctx, rng, 1)
+				k += 1
+			} else {
+				cur = MatchNode(work, accs, cur, vals, n, b, toks, kid, flags, mprog, mops, mstack, mctx, rng)
+			}
 			k += 1
 		}
 		return cur
@@ -1334,7 +1453,8 @@ func matchInner(work *port.Cells, accs *port.Cells, count int32, vals *port.Cell
 			var e int32 = valueEnd(vals, p)
 			if headOk(b, toks, t, node, named) == 1 {
 				var nb int32 = port.CellsLen(vals) / 2
-				var inner int32 = ValuesOf(vals, toks, t+3, e-3)
+				var stop int32 = innerEnd(toks, e)
+				var inner int32 = ValuesOf(vals, toks, t+3, stop)
 				port.CellsPush(work, nb)
 				var reach int32 = MatchNode(work, accs, 1, vals, nb+inner, b, toks, child, flags, mprog, mops, mstack, mctx, rng)
 				var from int32 = port.CellsLen(work) - reach
@@ -1567,4 +1687,120 @@ func Probe(work *port.Cells, accs *port.Cells, vals *port.Cells, flags *port.Cel
 	// languages could answer differently.
 	var row int32 = propname.PropertyRow(nm, 0, nlen)
 	return CheckValue(work, accs, vals, flags, mprog, mops, mstack, mctx, b, toks, 0, port.CellsLen(toks), row)
+}
+
+func commaPairAt(kid int32, node int32, k int32, kids int32) int32 {
+	// Is this child a `,` with an optional right after it?
+	if (k + 1) >= kids {
+		return 0
+	}
+	if grammar.GramProgram[kid] != opPunct() {
+		return 0
+	}
+	if grammar.GramProgram[kid+2] != 1 {
+		return 0
+	}
+	if grammar.GramNameBytes[grammar.GramProgram[kid+1]] != 44 {
+		return 0
+	}
+	var next int32 = grammar.GramProgram[(node+2)+(k+1)]
+	if grammar.GramProgram[next] != opRep() {
+		return 0
+	}
+	if grammar.GramProgram[next+2] != 0 {
+		return 0
+	}
+	if grammar.GramProgram[grammar.GramProgram[next+1]] == opRep() {
+		return 0
+	}
+	return 1
+}
+
+func pairCommaAt(kid int32, node int32, k int32, kids int32) int32 {
+	// Is this child an optional with a `,` right after it?
+	if (k + 1) >= kids {
+		return 0
+	}
+	if grammar.GramProgram[kid] != opRep() {
+		return 0
+	}
+	if grammar.GramProgram[kid+2] != 0 {
+		return 0
+	}
+	var next int32 = grammar.GramProgram[(node+2)+(k+1)]
+	if grammar.GramProgram[next] != opPunct() {
+		return 0
+	}
+	if grammar.GramProgram[next+2] != 1 {
+		return 0
+	}
+	if grammar.GramNameBytes[grammar.GramProgram[next+1]] != 44 {
+		return 0
+	}
+	return 1
+}
+
+func matchPair(work *port.Cells, accs *port.Cells, count int32, vals *port.Cells, n int32, b []byte, toks *port.Cells, comma int32, opt int32, flags *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *port.Cells, rng int32, flip int32) int32 {
+	// `, X?` read as `[ , X ]?`: either both or neither. `flip` says
+	// the optional comes first -- `X? ,` -- which is the same rule
+	// written the other way round.
+	//
+	// THE `AT LEAST ONCE` HALF MATCHES THE OPTIONAL'S CHILD, not the
+	// optional. The first version matched the optional and subtracted
+	// the positions it started from, which needed those positions
+	// kept somewhere -- and the somewhere was above the answer being
+	// built, so finishing the call threw the answer away with the
+	// scratch. Matching the child is the same thing said without a
+	// subtraction: a child cannot match nothing.
+	var base int32 = port.CellsLen(work) - count
+	var ab int32 = port.CellsLen(accs)
+	var child int32 = grammar.GramProgram[opt+1]
+	var hi int32 = grammar.GramProgram[opt+3]
+	var i int32 = 0
+	for i < count {
+		addUnique(accs, ab, port.CellsAt(work, base+i))
+		i += 1
+	}
+	copyFrom(work, base, count)
+	var cur int32 = count
+	if flip == 1 {
+		cur = MatchNode(work, accs, cur, vals, n, b, toks, child, flags, mprog, mops, mstack, mctx, rng)
+		if hi != 1 {
+			cur = MatchNode(work, accs, cur, vals, n, b, toks, opt, flags, mprog, mops, mstack, mctx, rng)
+		}
+		cur = MatchNode(work, accs, cur, vals, n, b, toks, comma, flags, mprog, mops, mstack, mctx, rng)
+	} else {
+		cur = MatchNode(work, accs, cur, vals, n, b, toks, comma, flags, mprog, mops, mstack, mctx, rng)
+		cur = MatchNode(work, accs, cur, vals, n, b, toks, child, flags, mprog, mops, mstack, mctx, rng)
+		if hi != 1 {
+			cur = MatchNode(work, accs, cur, vals, n, b, toks, opt, flags, mprog, mops, mstack, mctx, rng)
+		}
+	}
+	var from int32 = port.CellsLen(work) - cur
+	i = 0
+	for i < cur {
+		addUnique(accs, ab, port.CellsAt(work, from+i))
+		i += 1
+	}
+	port.CellsDrop(work, base+count)
+	var got int32 = emitSet(work, base, count, accs, ab)
+	port.CellsDrop(accs, ab)
+	return got
+}
+
+func innerEnd(toks *port.Cells, e int32) int32 {
+	// Where a block's contents stop: before its closer, or at the end
+	// of the input when it has none.
+	//
+	// END OF INPUT CLOSES A BLOCK and leaves no token to step back
+	// over, so subtracting one unconditionally ate a real token --
+	// `ornaments(one historical-forms` became `ornaments(one` and
+	// matched.
+	if e < 3 {
+		return e
+	}
+	if closes(port.CellsAt(toks, e-3)) == 1 {
+		return e - 3
+	}
+	return e
 }

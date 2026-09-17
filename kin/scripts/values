@@ -6,8 +6,9 @@
 #     kin/scripts/values background -v       and the first few failures
 #     kin/scripts/values '=color: red'       one declaration, and the answer
 #
-# NOT A GATE YET, on the terms P2.6e settled: the number is here so it cannot
-# fall. The terminals are not all written and neither is the cascade's half.
+# A GATE. Every row the vendored spec data can answer is answered; the ones
+# it cannot are excluded by name, each under a heading saying which grammar is
+# older than the test.
 #
 # NOT A GATE YET, on the terms P2.6e settled. The number is here to not fall.
 set -e
