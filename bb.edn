@@ -29,6 +29,8 @@
            :task (shell "kin/scripts/shaping")}
   bench {:doc "Does going through kin cost anything? SPEC 10's third rule."
          :task (shell "kin/scripts/bench")}
+  absolute {:doc "Does nome compute a length from HTML and CSS to a pixel?"
+            :task (apply shell "kin/scripts/absolute" (concat *command-line-args* ["" ""]))}
   computed {:doc "Does nome resolve a specified value the way CSS Cascade 5 does?"
             :task (apply shell "kin/scripts/computed" (concat *command-line-args* ["" ""]))}
   cascade {:doc "Does nome cascade the way CSS Cascading 4 sorts?"

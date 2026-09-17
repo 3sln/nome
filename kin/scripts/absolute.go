@@ -1,0 +1,433 @@
+package main
+
+// Does nome compute a length all the way from HTML and CSS to a pixel?
+//
+// A case is a document, stylesheets, a viewport, one element, and what each
+// named property should COMPUTE TO -- in pixels, printed to three decimal
+// places because the engine's unit is 1/64 of one.
+//
+// THE FONT SIZE COMES FIRST AND IT COMES TOP-DOWN. `font-size: 2em` is twice
+// the PARENT's computed font size and `font-size: 150%` is one and a half
+// times it, so an element's own size is not knowable until its ancestors' are.
+// That loop is the host's, for the reason D190 gives about the expansion loop:
+// kin owns what to do with one declaration's tokens, and cannot hold a
+// collection of sheets to walk between. So this walks the document in order,
+// asks kin for each element's font size against its parent's, and keeps the
+// answers in a map.
+//
+// WHICH IS WHY `em` MEANS SOMETHING HERE. Every other gate hands the length
+// context a font size it made up.
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+
+	"nome/cascade"
+	"nome/computed"
+	"nome/csstokens"
+	"nome/cssvalues"
+	"nome/dom"
+	"nome/layers"
+	"nome/port"
+	"nome/propname"
+	"nome/sheet"
+	"nome/shorthand"
+	"nome/slots"
+	"nome/tree"
+	"nome/values"
+)
+
+type corpus struct {
+	Cases []struct {
+		Name   string `json:"name"`
+		HTML   string `json:"html"`
+		Sheets []struct {
+			CSS    string `json:"css"`
+			Origin string `json:"origin"`
+			Ctx    int32  `json:"ctx"`
+		} `json:"sheets"`
+		On    string            `json:"on"`
+		Vw    int32             `json:"vw"`
+		Vh    int32             `json:"vh"`
+		Basis int32             `json:"basis"`
+		Want  map[string]string `json:"want"`
+	} `json:"cases"`
+}
+
+// px prints 1/64 of a pixel as pixels, to three places -- enough to tell
+// 1/64 (0.016) from 1/32 (0.031) and so enough to catch a rounding that went
+// the wrong way, without printing a resolution the engine does not have.
+func px(v int32) string {
+	neg := ""
+	if v < 0 {
+		neg, v = "-", -v
+	}
+	whole := v / 64
+	frac := int64(v%64) * 1000 / 64
+	return fmt.Sprintf("%s%d.%03dpx", neg, whole, frac)
+}
+
+// num prints a bare number, whose unit is a millionth (`cssvalues/one`).
+func num(v int32) string {
+	neg := ""
+	if v < 0 {
+		neg, v = "-", -v
+	}
+	return fmt.Sprintf("%s%d.%06d", neg, v/1000000, v%1000000)
+}
+
+type built struct {
+	src   []byte
+	rules *port.Cells
+	decls *port.Cells
+	sels  *port.Cells
+	toks  *port.Cells
+	owner *port.Cells
+}
+
+func originOf(name string) int32 {
+	switch name {
+	case "ua":
+		return cascade.OrUa()
+	case "user":
+		return cascade.OrUser()
+	}
+	return cascade.OrAuthor()
+}
+
+// value is the declaration's value as it was written, from the first token of
+// the range to the end of the last, trimmed.
+func (b built) value(d int32) string {
+	from := sheet.DeclAt(b.decls, d, sheet.DfValue())
+	to := sheet.DeclAt(b.decls, d, sheet.DfValueEnd())
+	if from >= to {
+		return ""
+	}
+	start := port.CellsAt(b.toks, from+1)
+	var end int32 = start
+	for i := from; i < to; i += 3 {
+		if port.CellsAt(b.toks, i) >= 25 {
+			continue
+		}
+		e := port.CellsAt(b.toks, i+1) + port.CellsAt(b.toks, i+2)
+		if e > end {
+			end = e
+		}
+	}
+	return strings.TrimSpace(string(b.src[start:end]))
+}
+
+// wide is which CSS-wide keyword the declaration's value is, or -1. Decoded
+// here, once, because `nome.computed` stores it rather than re-reading bytes.
+func (b built) wide(d int32) int32 {
+	from := sheet.DeclAt(b.decls, d, sheet.DfValue())
+	to := sheet.DeclAt(b.decls, d, sheet.DfValueEnd())
+	if from >= to {
+		return -1
+	}
+	// The first non-whitespace, non-comment token, and only if it is the only
+	// one -- `inherit red` is not a wide keyword, it is invalid.
+	var first int32 = -1
+	count := 0
+	for i := from; i < to; i += 3 {
+		k := port.CellsAt(b.toks, i)
+		if k == csstokens.CtWhitespace() || k == csstokens.CtComment() {
+			continue
+		}
+		if first < 0 {
+			first = i
+		}
+		count++
+	}
+	if first < 0 || count != 1 {
+		return -1
+	}
+	return values.WhichWide(b.src, b.toks, first)
+}
+
+// initialOf is the property's initial value, as the property table spells it.
+func initialOf(row int32) string {
+	at, span := propname.InitialAt(row), propname.InitialLen(row)
+	var sb strings.Builder
+	for i := at; i < at+span; i++ {
+		sb.WriteByte(byte(propname.InitialChar(i)))
+	}
+	return sb.String()
+}
+
+func main() {
+	dir, filter, verbose := os.Args[1], os.Args[2], os.Args[3]
+	raw, err := os.ReadFile(filepath.Join(dir, "absolute.json"))
+	if err != nil {
+		fmt.Println("  SKIP absolute.json missing")
+		return
+	}
+	var c corpus
+	if json.Unmarshal(raw, &c) != nil {
+		fmt.Println("  SKIP absolute.json unreadable")
+		return
+	}
+	pass, fail := 0, 0
+	for _, cs := range c.Cases {
+		if filter != "" && !strings.Contains(cs.Name, filter) {
+			continue
+		}
+		hb := []byte(cs.HTML)
+		nodes, attrs, text := port.NewCells(), port.NewCells(), port.NewCells()
+		slotof := port.NewCells()
+		root := tree.Build(hb, nodes, attrs, text, port.NewCells(),
+			port.NewCells(), port.NewCells(), port.NewCells())
+		slots.Assign(slotof, nodes, attrs, text)
+		el := byID(nodes, attrs, text, root, cs.On)
+		if el < 0 {
+			fail++
+			fmt.Printf("    %s: no #%s\n", cs.Name, cs.On)
+			continue
+		}
+		docEl := docElement(nodes, root)
+
+		var sheets []built
+		lys := map[int32]*port.Cells{}
+		lyText := map[int32]*port.Cells{}
+		ords := map[int32]*port.Cells{}
+		for _, s := range cs.Sheets {
+			sb := []byte(s.CSS)
+			b := built{sb, port.NewCells(), port.NewCells(), port.NewCells(),
+				port.NewCells(), port.NewCells()}
+			csstokens.CssTokenize(b.toks, sb)
+			sheet.Build(b.rules, b.decls, b.sels, port.NewCells(),
+				port.NewCells(), port.NewCells(), sb, b.toks)
+			values.CheckSheet(port.NewCells(), port.NewCells(), port.NewCells(),
+				port.NewCells(), port.NewCells(), port.NewCells(),
+				port.NewCells(), port.NewCells(), port.NewCells(),
+				b.rules, b.decls, sb, b.toks)
+			// AND THEN THE SHORTHANDS, because a shorthand has no cascaded
+			// value of its own -- it is turned into its longhands before
+			// anything is collected. After the validity pass, so that an
+			// invalid `margin` is dropped rather than spread over four
+			// longhands.
+			shorthand.ShExpand(b.rules, b.decls, port.NewCells(), b.toks)
+			o := originOf(s.Origin)
+			if lys[o] == nil {
+				lys[o], lyText[o], ords[o] = port.NewCells(), port.NewCells(),
+					port.NewCells()
+			}
+			layers.LyScan(lys[o], lyText[o], b.owner, b.rules, sb, b.toks)
+			sheets = append(sheets, b)
+		}
+		for o, ly := range lys {
+			layers.LyOrder(ly, ords[o])
+		}
+
+		var names []string
+		for k := range cs.Want {
+			names = append(names, k)
+		}
+		sort.Strings(names)
+		var rows []int32
+		for _, name := range names {
+			nb := []byte(name)
+			rows = append(rows, propname.PropertyRow(nb, 0, int32(len(nb))))
+		}
+		// `font-size` IS ALWAYS COLLECTED, whether the case asks about it or
+		// not, because every `em` in every other property depends on it. It
+		// is not added to `names`, so it is collected and not printed.
+		fsRow := propname.PropertyRow([]byte("font-size"), 0, 9)
+		collect := append(append([]int32{}, rows...), fsRow)
+
+		// EVERY ELEMENT, because inheritance reads across them.
+		style := port.NewCells()
+		reg := port.NewCells()
+		for _, e := range elements(nodes, root) {
+			cand := port.NewCells()
+			for i, s := range cs.Sheets {
+				b := sheets[i]
+				cascade.CcCollect(cand, b.rules, b.decls, b.sels, nodes, attrs,
+					text, b.src, b.toks, port.NewCells(), b.owner,
+					ords[originOf(s.Origin)], e, docEl, slotof, reg, -1,
+					int32(i), originOf(s.Origin), s.Ctx)
+			}
+			for _, row := range collect {
+				if row < 0 {
+					continue
+				}
+				// The cascade's winner, and then each origin's own winner --
+				// the second kind exists only so `revert` can roll back.
+				if w := cascade.CcWinner(cand, row); w >= 0 {
+					add(style, sheets, e, row,
+						cascade.CandAt(cand, w, cascade.CfOrigin()), 1, w, cand)
+				}
+				for o := int32(0); o <= cascade.OrAuthor(); o++ {
+					if w := cascade.CcWinnerIn(cand, row, o); w >= 0 {
+						add(style, sheets, e, row, o, 0, w, cand)
+					}
+				}
+			}
+		}
+
+		// FONT SIZE FIRST, top-down, because `em` and `%` on `font-size`
+		// are against the PARENT's computed size.
+		fontOf := map[int32]int32{}
+		rootPx := int32(16 * 64)
+		for _, e := range elements(nodes, root) {
+			parent := dom.NodeAt(nodes, e, dom.NfParent())
+			base, ok := fontOf[parent]
+			if !ok {
+				base = rootPx
+			}
+			fontOf[e] = base
+			r := computed.CvSpecified(style, nodes, e, fsRow)
+			if r < 0 {
+				// No declaration: `font-size` inherits, so the parent's
+				// answer stands -- which `cv-specified` would have said
+				// too, and this is the same statement said once.
+				continue
+			}
+			b := sheets[computed.SvAt(style, r, computed.VfSheet())]
+			d := computed.SvAt(style, r, computed.VfDecl())
+			// THE CONTEXT IS THE PARENT'S, which is what makes `2em` twice
+			// the parent's size rather than twice its own. The percentage
+			// basis is the parent's size too, which is what CSS Fonts says
+			// a percentage on `font-size` is against.
+			ctx := port.NewCells()
+			cssvalues.CtxFill(ctx, base, rootPx, 0, 0, 0, 0, cs.Vw, cs.Vh, 0)
+			port.CellsSet(ctx, cssvalues.CxBasis(), base)
+			port.CellsSet(ctx, cssvalues.CxBasisOk(), 1)
+			stack := port.NewCells()
+			if cssvalues.AbsLength(port.NewCells(), port.NewCells(), stack,
+				ctx, b.src, b.toks,
+				sheet.DeclAt(b.decls, d, sheet.DfValue()),
+				sheet.DeclAt(b.decls, d, sheet.DfValueEnd())) ==
+				cssvalues.EvLength() {
+				fontOf[e] = cssvalues.MathValue(stack)
+			}
+		}
+
+		// A CONTEXT PER ELEMENT, because a declaration is computed in the
+		// context of THE ELEMENT IT WAS WRITTEN ON and not of the element
+		// asking. Inheritance passes the COMPUTED value: with
+		// `#a { font-size: 10px; letter-spacing: 1em }` on an ancestor of a
+		// `#c` whose font-size is 20px, `#c`'s letter-spacing is 10px --
+		// `1em` was resolved where it was written. The style row names that
+		// element, so nothing has to be remembered to get this right; it
+		// only has to be asked.
+		ctxOf := func(e int32) *port.Cells {
+			c := port.NewCells()
+			cssvalues.CtxFill(c, fontOf[e], rootPx, 0, 0, 0, 0,
+				cs.Vw, cs.Vh, 0)
+			if cs.Basis != 0 {
+				port.CellsSet(c, cssvalues.CxBasis(), cs.Basis)
+				port.CellsSet(c, cssvalues.CxBasisOk(), 1)
+			}
+			return c
+		}
+
+		for k, name := range names {
+			row := rows[k]
+			got := "?unknown property"
+			if row >= 0 {
+				got = "?no length"
+				r := computed.CvSpecified(style, nodes, el, row)
+				if r == computed.CvInitial() {
+					got = "?initial"
+				} else if r >= 0 {
+					b := sheets[computed.SvAt(style, r, computed.VfSheet())]
+					d := computed.SvAt(style, r, computed.VfDecl())
+					ctx := ctxOf(computed.SvAt(style, r, computed.VfEl()))
+					stack := port.NewCells()
+					switch cssvalues.AbsLength(port.NewCells(),
+						port.NewCells(), stack, ctx, b.src, b.toks,
+						sheet.DeclAt(b.decls, d, sheet.DfValue()),
+						sheet.DeclAt(b.decls, d, sheet.DfValueEnd())) {
+					case cssvalues.EvLength():
+						got = px(cssvalues.MathValue(stack))
+					case cssvalues.EvNumber():
+						got = num(cssvalues.MathValue(stack))
+					}
+				}
+			}
+			if got == cs.Want[name] {
+				pass++
+				continue
+			}
+			fail++
+			if verbose == "-v" {
+				fmt.Printf("    %s: %s\n      want %q\n      got  %q\n",
+					cs.Name, name, cs.Want[name], got)
+			}
+		}
+	}
+	total := pass + fail
+	fmt.Printf("  absolute: %d of %d (%.1f%%)\n", pass, total,
+		100*float64(pass)/float64(total))
+	if fail > 0 {
+		os.Exit(1)
+	}
+}
+
+func add(style *port.Cells, sheets []built, el, row, origin, overall,
+	w int32, cand *port.Cells) {
+	which := cascade.CandAt(cand, w, cascade.CfSheet())
+	decl := cascade.CandAt(cand, w, cascade.CfDecl())
+	computed.SvAdd(style, el, row, origin, overall, which, decl,
+		sheets[which].wide(decl))
+}
+
+func docElement(nodes *port.Cells, root int32) int32 {
+	for c := dom.FirstChild(nodes, root); c >= 0; c = dom.NodeAt(nodes, c, dom.NfNext()) {
+		if dom.NodeAt(nodes, c, dom.NfKind()) == dom.NkElement() {
+			return c
+		}
+	}
+	return root
+}
+
+// elements is every element of the document, shadow trees included, in
+// document order -- which is the order a real engine would cascade them in.
+func elements(nodes *port.Cells, root int32) []int32 {
+	var out []int32
+	var walk func(int32)
+	walk = func(n int32) {
+		if dom.NodeAt(nodes, n, dom.NfKind()) == dom.NkElement() {
+			out = append(out, n)
+		}
+		if sh := dom.NodeAt(nodes, n, dom.NfShadow()); sh >= 0 {
+			for c := dom.FirstChild(nodes, sh); c >= 0; c = dom.NodeAt(nodes, c, dom.NfNext()) {
+				walk(c)
+			}
+		}
+		for c := dom.FirstChild(nodes, n); c >= 0; c = dom.NodeAt(nodes, c, dom.NfNext()) {
+			walk(c)
+		}
+	}
+	walk(root)
+	return out
+}
+
+func str(c *port.Cells, at, span int32) string {
+	var sb strings.Builder
+	for i := at; i < at+span; i++ {
+		sb.WriteRune(rune(port.CellsAt(c, i)))
+	}
+	return sb.String()
+}
+
+func byID(nodes, attrs, text *port.Cells, root int32, want string) int32 {
+	for _, e := range elements(nodes, root) {
+		for a := dom.NodeAt(nodes, e, dom.NfAttrs()); a >= 0; a = dom.AttrAt(attrs, a, dom.AfNext()) {
+			if str(text, dom.AttrAt(attrs, a, dom.AfName()),
+				dom.AttrAt(attrs, a, dom.AfNameSpan())) != "id" {
+				continue
+			}
+			if str(text, dom.AttrAt(attrs, a, dom.AfValue()),
+				dom.AttrAt(attrs, a, dom.AfValueSpan())) == want {
+				return e
+			}
+		}
+	}
+	return -1
+}

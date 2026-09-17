@@ -1935,7 +1935,8 @@ live with it.
 ### Cascade and resolve
 - [~] **P2.17 — Cascade**: origin, importance, specificity, order, inheritance,
   computed values. `kin/cascade.kin`, `kin/layers.kin`, `kin/computed.kin`,
-  `kin/shorthand.kin`, `bb cascade` — 57 of 57, `bb computed` — 69 of 69.
+  `kin/shorthand.kin`, `bb cascade` — 57 of 57, `bb computed` — 69 of 69,
+  `bb absolute` — 33 of 33.
   - [x] **A candidate arena, and one forward pass rather than a sort.** Every
     applying declaration is appended as a five-cell row
     `(prop, sheet, decl, rank, spec)` and `cc-winner` walks it once. A sort
@@ -2032,9 +2033,36 @@ live with it.
       carries the winner per ORIGIN, so answering it needs the winner per
       layer. Said out loud rather than approximated as `unset`; the corpus
       has the row.
-    - [ ] **The COMPUTED value**: a length resolved to pixels, a relative
-      colour made absolute, a keyword in its used form. Needs the value
-      layer, and is what P2.18's custom properties sit on top of.
+    - [~] **The COMPUTED value.** `bb absolute`, `test/absolute/` — 33 of
+      33, and **the first gate that goes end to end**: a document and
+      stylesheets in, a number of pixels out. See D208, D209.
+      - [x] **`cssvalues/ctx-fill`**, which derives the three font-relative
+        units CSS Values 4 gives a stated fallback for — `ex` and `ch` are
+        half an em, `ic` is one em — and takes `cap` and `lh` as parameters,
+        because the spec's fallback for `cap` is the font's ASCENT and `lh`
+        is a cascade answer. A caller with neither passes zero and gets a
+        visibly wrong answer rather than an invisibly guessed one.
+      - [x] **`cssvalues/abs-length`**, one declaration's value against a
+        context. It takes a TOKEN RANGE rather than a declaration index,
+        because the cascade's winner names a sheet and kin cannot hold a
+        collection of sheets — the same split D190 made for the expansion
+        loop.
+      - [x] **A declaration is computed WHERE IT WAS WRITTEN**, not where it
+        is asked about — a design error the corpus caught. See D209.
+      - [x] The font-size chain, top-down, for lengths and percentages.
+      - [ ] **`font-size` KEYWORDS**: `medium`, `larger`, `smaller`,
+        `xx-small` through `xxx-large`. They scale against a table in CSS
+        Fonts, which is not in any data file nome vendors, so it wants
+        either a source to generate from or an explicit decision to type it.
+        Until then `font-size: large` answers no length.
+      - [ ] **Keyword and colour computed values.** `display: block`
+        computes to `block`; a colour already parses to an absolute form in
+        `cssvalues` and is not joined up. This step only does lengths and
+        numbers.
+      - [ ] **A percentage that STAYS a percentage.** A computed
+        `width: 50%` is `50%` in CSS; resolving it is the USED value's job.
+        `bb absolute` resolves one when a basis is supplied, which is the
+        right number at the wrong stage — the stage boundary is P2.20's.
     - [~] **Shorthand expansion.** `kin/shorthand.kin`, run after the
       validity pass and before anything is collected: a shorthand has no
       cascaded value of its own, so `margin: 1px 2px` becomes four
@@ -2406,6 +2434,8 @@ would rather kin stayed still).
 | [ ] | D205 | The ORDER of a shorthand's longhands is DERIVED FROM A STATED RULE, because mdn records which longhands a shorthand has and not in what order it assigns to them | The generator's own header credited mdn with recording the expansion, and it records half of it: `margin` comes back bottom, left, right, top -- ALPHABETICAL -- and `inset` comes back top, bottom, left, right, which is neither alphabetical nor the value order. A cascade that walked that array would put `margin: 1px 2px`'s second value on the left. So `properties.py` derives the order and emits the list in VALUE order for the shapes it recognises, from two rules it states and asserts: a BOX is `{1,4}` over four longhands whose names each carry exactly one of top/right/bottom/left, ordered TRBL, which CSS Box uses uniformly; a PAIR is either a syntax that NAMES its two longhands and so states their order, or `{1,2}` over two longhands differing in one word that is `start` in one and `end` in the other. 8 and 25 properties. Everything else is shape 0 and is not expanded, because the order would be a guess -- and reading mdn's array directly turns 13 assertions red, which is what says the rule is load-bearing rather than tidy |
 | [ ] | D206 | A shorthand's longhands are spliced in WHERE THE SHORTHAND WAS, and the shorthand is unlinked | Order of appearance is the row index (D196), so `margin: 1px; margin-top: 9px` and `margin-top: 9px; margin: 1px` answer differently -- and appending the four longhands to the end of the rule makes the first of those wrong. `sheet/insert-decl` therefore splices into the declaration list while the RECORD still goes to the end of the arena, which is the difference between an arena and an array, and `drop-decl` unlinks the shorthand the way `prune` drops a declaration: the record stays and stops being reachable. Their order among THEMSELVES is not observable -- they are different properties, so no cascade comparison ever puts two of them against each other -- which mutation testing established and the comment now says, having first claimed the opposite |
 | [ ] | D207 | Two harnesses had the property row's WIDTH TYPED INTO THEM, and adding a field is what found it | `kin/scripts/tables` divided the cell count by 7 and `kin/scripts/props.go` did the same in three places. Taking the row to 8 made the first report 565 rows against 495 -- a failure with the right cause and entirely the wrong number -- and made the second walk 565 rows of a 495-row table and panic. Both now derive the width: the gate reads the `:stride` declared next to the data, and the harness uses the last field's index plus one, which `nome.propname` declares. A number that exists in two places is a number that will eventually exist in two versions, and a GATE holding the second copy is the worst place for it -- it was reporting a real disagreement between two tables that did agree |
+| [ ] | D208 | The FONT-SIZE CHAIN is the host's loop, and `abs-length` takes a TOKEN RANGE rather than a declaration | `font-size: 2em` is twice the PARENT's computed size, so an element's own size is not knowable until its ancestors' are -- and the cascade's winner names a SHEET, which kin has no way to index into because each sheet is its own set of arenas. So the split is D190's again: the host walks the document in order and knows which sheet a winner came from, kin knows what to do with the tokens. `ctx-fill` is the other half of the same boundary -- the three fallbacks CSS Values 4 states (`ex` and `ch` at half an em, `ic` at one em) are derived once in kin so that four hosts cannot derive them four ways, and `cap` and `lh` stay parameters because the spec's fallback for one is a font metric and the other is a cascade answer |
+| [ ] | D209 | A declaration is computed in the context of THE ELEMENT IT WAS WRITTEN ON, not the element asking -- a design error the corpus caught before it shipped | Inheritance passes the COMPUTED value, so with `#a { font-size: 10px; letter-spacing: 1em }` an inheriting child whose font size is 20px has letter-spacing 10px: the `1em` was resolved where it was written. The obvious implementation resolves the winning declaration in the ASKING element's context and answers 20px, and every other row in the corpus passes against it. The fix needed nothing remembered -- the style arena row already names the element the declaration was found on, so the context is looked up by that. It is the kind of error that would have surfaced as a layout bug three phases later, and what found it was writing the row for the case that distinguishes them |
 | [ ] | D126 | The flattened tree answers a node's CHILDREN, not its successor | A flattened `next sibling` would have to know how the node was reached -- as a slot's assignment or as a plain child -- and there is nowhere to keep that. Children at a time needs no memory of the walk, and it is the shape layout wants: a box tree is built from a node's children |
 | [ ] | D125 | A slot's assignment is stored ONE WAY and derived the other | `slotof[n]` is the slot a node went to; a slot's list is the host's children whose `slotof` is that slot, in tree order. Storing the list as well would be storing the same fact twice, and two copies of a fact are a chance for them to disagree -- which is the bug an arena is supposed to make impossible |
 | [ ] | D124 | A pipeline's exit status is the gate, and reading its tail is not | The identity gate had been failing on the Rust arm for a commit, because `check … \| tail -3` shows three of four targets and the pipeline's status is `tail`'s. The rule is to read what the gate RETURNS; a gate whose output is skimmed is a gate that has been turned off |

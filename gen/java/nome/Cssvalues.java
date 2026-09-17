@@ -992,6 +992,45 @@ public final class Cssvalues {
     public static int ctxSize() {
         return 17;
     }
+    public static int ctxFill(nome.Port.Cells ctx, int font, int root, int capx, int rcapx, int lh, int rlh, int vw, int vh, int vertical) {
+        // The context, from the metrics a caller can actually have.
+        // 
+        // THREE OF THE UNITS HAVE A FALLBACK CSS VALUES 4 STATES, and it
+        // states them because a font may not be there to ask: `ex` is half
+        // an em when the x-height cannot be determined, `ch` is half an em
+        // when the advance of `0` cannot be, and `ic` is one em when the
+        // advance of the water ideograph cannot be. Those three are
+        // DERIVED here, so every caller derives them the same way.
+        // 
+        // `cap` AND `lh` ARE NOT DERIVED, and that is the difference: the
+        // spec's fallback for `cap` is the font's ASCENT, which is a font
+        // metric and not a ratio, and `lh` is the computed `line-height`,
+        // which is a cascade answer. Both are parameters, and a caller
+        // with neither passes zero and gets a visibly wrong answer rather
+        // than an invisibly guessed one.
+        nome.Port.cellsDrop(ctx, 0);
+        int i = 0;
+        while (i < ctxSize()) {
+            nome.Port.cellsPush(ctx, 0);
+            i += 1;
+        }
+        nome.Port.cellsSet(ctx, cxFontSize(), font);
+        nome.Port.cellsSet(ctx, cxRootFontSize(), root);
+        nome.Port.cellsSet(ctx, cxEx(), font / 2);
+        nome.Port.cellsSet(ctx, cxRex(), root / 2);
+        nome.Port.cellsSet(ctx, cxCh(), font / 2);
+        nome.Port.cellsSet(ctx, cxRch(), root / 2);
+        nome.Port.cellsSet(ctx, cxCap(), capx);
+        nome.Port.cellsSet(ctx, cxRcap(), rcapx);
+        nome.Port.cellsSet(ctx, cxIc(), font);
+        nome.Port.cellsSet(ctx, cxRic(), root);
+        nome.Port.cellsSet(ctx, cxLh(), lh);
+        nome.Port.cellsSet(ctx, cxRlh(), rlh);
+        nome.Port.cellsSet(ctx, cxVw(), vw);
+        nome.Port.cellsSet(ctx, cxVh(), vh);
+        nome.Port.cellsSet(ctx, cxVertical(), vertical);
+        return 0;
+    }
     public static int mulOneSigned(int a, int b) {
         // `mul-one` with signs, which the unsigned one cannot have: its
         // base-thousand split is a statement about digits and a negative
@@ -1889,9 +1928,57 @@ public final class Cssvalues {
         }
         return nome.Port.cellsAt(stack, 0);
     }
+    public static int absLength(nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, byte[] b, nome.Port.Cells toks, int from, int to) {
+        // One declaration's value made ABSOLUTE against a context.
+        // Answers the sort -- `ev-length`, `ev-number` or `ev-invalid` --
+        // and on success `math-value` reads the answer, in 1/64 of a pixel
+        // for a length.
+        // 
+        // A TOKEN RANGE RATHER THAN A DECLARATION, because a declaration
+        // index means nothing without the sheet it belongs to and kin has
+        // no way to hold a collection of sheets -- the same reason D190
+        // gives for the expansion loop being the host's. The host knows
+        // which sheet the cascade's winner named; kin knows what to do
+        // with the tokens.
+        // 
+        // A PLAIN DIMENSION AND A `calc()` GO THROUGH THE SAME DOOR, which
+        // is `parse-math-range`'s doing: `10px` compiles to one literal.
+        // So there is no branch here for the easy case, and therefore no
+        // second place for the easy case to be got wrong.
+        nome.Port.cellsDrop(prog, 0);
+        nome.Port.cellsDrop(ops, 0);
+        nome.Port.cellsDrop(stack, 0);
+        if (from >= to) {
+            return evInvalid();
+        }
+        if (parseMathRange(prog, ops, b, toks, from, to) != 1) {
+            return evInvalid();
+        }
+        return evalMath(stack, prog, ctx);
+    }
     public static int mathValue(nome.Port.Cells stack) {
         // The answer a successful `eval-math` left behind.
         return nome.Port.cellsAt(stack, 1);
+    }
+    public static int ctxProbe(nome.Port.Cells ctx, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, byte[] b, nome.Port.Cells toks) {
+        // Through the identity gate: a context built from one font size,
+        // then a value made absolute against it.
+        // 
+        // EVERY CELL OF THE CONTEXT IS MIXED IN, because three of them are
+        // derived here and the rest are copied, and a target that derived
+        // one differently would otherwise only show up in whichever unit
+        // the input happened to use.
+        ctxFill(ctx, 1280, 1024, 700, 560, 1920, 1536, 51200, 38400, 0);
+        int acc = 23;
+        int i = 0;
+        while (i < ctxSize()) {
+            acc = (acc * 31) + nome.Port.cellsAt(ctx, i);
+            i += 1;
+        }
+        nome.Port.cellsSet(ctx, cxBasis(), 12800);
+        nome.Port.cellsSet(ctx, cxBasisOk(), 1);
+        int sort = absLength(prog, ops, stack, ctx, b, toks, 0, nome.Port.cellsLen(toks));
+        return (acc * 31) + ((sort * 7) + mathValue(stack));
     }
     public static int mathProbe(nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, byte[] b, nome.Port.Cells toks) {
         // The third number for the identity gate. The gate feeds it one

@@ -850,6 +850,46 @@
 (defn ^:pub ^I32 cx-basis-ok [] (return 16))
 (defn ^:pub ^I32 ctx-size [] (return 17))
 
+(defn ^:pub ^I32 ctx-fill [^:mut ^Cells ctx ^I32 font ^I32 root ^I32 capx
+                          ^I32 rcapx ^I32 lh ^I32 rlh ^I32 vw ^I32 vh
+                          ^I32 vertical]
+  (comment "The context, from the metrics a caller can actually have.")
+  (comment "")
+  (comment "THREE OF THE UNITS HAVE A FALLBACK CSS VALUES 4 STATES, and it")
+  (comment "states them because a font may not be there to ask: `ex` is half")
+  (comment "an em when the x-height cannot be determined, `ch` is half an em")
+  (comment "when the advance of `0` cannot be, and `ic` is one em when the")
+  (comment "advance of the water ideograph cannot be. Those three are")
+  (comment "DERIVED here, so every caller derives them the same way.")
+  (comment "")
+  (comment "`cap` AND `lh` ARE NOT DERIVED, and that is the difference: the")
+  (comment "spec's fallback for `cap` is the font's ASCENT, which is a font")
+  (comment "metric and not a ratio, and `lh` is the computed `line-height`,")
+  (comment "which is a cascade answer. Both are parameters, and a caller")
+  (comment "with neither passes zero and gets a visibly wrong answer rather")
+  (comment "than an invisibly guessed one.")
+  (cells-drop ctx 0)
+  (let [^:mut ^I32 i 0]
+    (while (< i (ctx-size))
+      (do (cells-push ctx 0)
+          (set i (+ i 1)))))
+  (cells-set ctx (cx-font-size) font)
+  (cells-set ctx (cx-root-font-size) root)
+  (cells-set ctx (cx-ex) (quot font 2))
+  (cells-set ctx (cx-rex) (quot root 2))
+  (cells-set ctx (cx-ch) (quot font 2))
+  (cells-set ctx (cx-rch) (quot root 2))
+  (cells-set ctx (cx-cap) capx)
+  (cells-set ctx (cx-rcap) rcapx)
+  (cells-set ctx (cx-ic) font)
+  (cells-set ctx (cx-ric) root)
+  (cells-set ctx (cx-lh) lh)
+  (cells-set ctx (cx-rlh) rlh)
+  (cells-set ctx (cx-vw) vw)
+  (cells-set ctx (cx-vh) vh)
+  (cells-set ctx (cx-vertical) vertical)
+  (return 0))
+
 (defn ^I32 mul-one-signed [^I32 a ^I32 b]
   (comment "`mul-one` with signs, which the unsigned one cannot have: its")
   (comment "base-thousand split is a statement about digits and a negative")
@@ -1450,9 +1490,58 @@
       (return (ev-invalid)))
     (return (cells-at stack 0))))
 
+(defn ^:pub ^I32 abs-length [^:mut ^Cells prog ^:mut ^Cells ops
+                            ^:mut ^Cells stack ^Cells ctx ^Blob b
+                            ^Cells toks ^I32 from ^I32 to]
+  (comment "One declaration's value made ABSOLUTE against a context.")
+  (comment "Answers the sort -- `ev-length`, `ev-number` or `ev-invalid` --")
+  (comment "and on success `math-value` reads the answer, in 1/64 of a pixel")
+  (comment "for a length.")
+  (comment "")
+  (comment "A TOKEN RANGE RATHER THAN A DECLARATION, because a declaration")
+  (comment "index means nothing without the sheet it belongs to and kin has")
+  (comment "no way to hold a collection of sheets -- the same reason D190")
+  (comment "gives for the expansion loop being the host's. The host knows")
+  (comment "which sheet the cascade's winner named; kin knows what to do")
+  (comment "with the tokens.")
+  (comment "")
+  (comment "A PLAIN DIMENSION AND A `calc()` GO THROUGH THE SAME DOOR, which")
+  (comment "is `parse-math-range`'s doing: `10px` compiles to one literal.")
+  (comment "So there is no branch here for the easy case, and therefore no")
+  (comment "second place for the easy case to be got wrong.")
+  (cells-drop prog 0)
+  (cells-drop ops 0)
+  (cells-drop stack 0)
+  (if (>= from to)
+    (return (ev-invalid)))
+  (if (!= (parse-math-range prog ops b toks from to) 1)
+    (return (ev-invalid)))
+  (return (eval-math stack prog ctx)))
+
 (defn ^:pub ^I32 math-value [^Cells stack]
   (comment "The answer a successful `eval-math` left behind.")
   (return (cells-at stack 1)))
+
+(defn ^:pub ^I32 ctx-probe [^:mut ^Cells ctx ^:mut ^Cells prog
+                           ^:mut ^Cells ops ^:mut ^Cells stack ^Blob b
+                           ^Cells toks]
+  (comment "Through the identity gate: a context built from one font size,")
+  (comment "then a value made absolute against it.")
+  (comment "")
+  (comment "EVERY CELL OF THE CONTEXT IS MIXED IN, because three of them are")
+  (comment "derived here and the rest are copied, and a target that derived")
+  (comment "one differently would otherwise only show up in whichever unit")
+  (comment "the input happened to use.")
+  (ctx-fill ctx 1280 1024 700 560 1920 1536 51200 38400 0)
+  (let [^:mut ^I32 acc 23
+        ^:mut ^I32 i 0]
+    (while (< i (ctx-size))
+      (do (set acc (+ (* acc 31) (cells-at ctx i)))
+          (set i (+ i 1))))
+    (cells-set ctx (cx-basis) 12800)
+    (cells-set ctx (cx-basis-ok) 1)
+    (let [^I32 sort (abs-length prog ops stack ctx b toks 0 (cells-len toks))]
+      (return (+ (* acc 31) (+ (* sort 7) (math-value stack)))))))
 
 (defn ^:pub ^I32 math-probe [^:mut ^Cells prog ^:mut ^Cells ops
                              ^:mut ^Cells stack ^:mut ^Cells ctx ^Blob b

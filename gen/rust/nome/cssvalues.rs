@@ -991,6 +991,45 @@ pub fn cx_basis_ok() -> i32 {
 pub fn ctx_size() -> i32 {
     return 17;
 }
+pub fn ctx_fill(mut ctx: &mut crate::port::Cells, font: i32, root: i32, capx: i32, rcapx: i32, lh: i32, rlh: i32, vw: i32, vh: i32, vertical: i32) -> i32 {
+    // The context, from the metrics a caller can actually have.
+    // 
+    // THREE OF THE UNITS HAVE A FALLBACK CSS VALUES 4 STATES, and it
+    // states them because a font may not be there to ask: `ex` is half
+    // an em when the x-height cannot be determined, `ch` is half an em
+    // when the advance of `0` cannot be, and `ic` is one em when the
+    // advance of the water ideograph cannot be. Those three are
+    // DERIVED here, so every caller derives them the same way.
+    // 
+    // `cap` AND `lh` ARE NOT DERIVED, and that is the difference: the
+    // spec's fallback for `cap` is the font's ASCENT, which is a font
+    // metric and not a ratio, and `lh` is the computed `line-height`,
+    // which is a cascade answer. Both are parameters, and a caller
+    // with neither passes zero and gets a visibly wrong answer rather
+    // than an invisibly guessed one.
+    crate::port::cells_drop(ctx, 0);
+    let mut i: i32 = 0;
+    while i < ctx_size() {
+        crate::port::cells_push(ctx, 0);
+        i += 1;
+    }
+    crate::port::cells_set(ctx, cx_font_size(), font);
+    crate::port::cells_set(ctx, cx_root_font_size(), root);
+    crate::port::cells_set(ctx, cx_ex(), font / 2);
+    crate::port::cells_set(ctx, cx_rex(), root / 2);
+    crate::port::cells_set(ctx, cx_ch(), font / 2);
+    crate::port::cells_set(ctx, cx_rch(), root / 2);
+    crate::port::cells_set(ctx, cx_cap(), capx);
+    crate::port::cells_set(ctx, cx_rcap(), rcapx);
+    crate::port::cells_set(ctx, cx_ic(), font);
+    crate::port::cells_set(ctx, cx_ric(), root);
+    crate::port::cells_set(ctx, cx_lh(), lh);
+    crate::port::cells_set(ctx, cx_rlh(), rlh);
+    crate::port::cells_set(ctx, cx_vw(), vw);
+    crate::port::cells_set(ctx, cx_vh(), vh);
+    crate::port::cells_set(ctx, cx_vertical(), vertical);
+    return 0;
+}
 pub(crate) fn mul_one_signed(a: i32, b: i32) -> i32 {
     // `mul-one` with signs, which the unsigned one cannot have: its
     // base-thousand split is a statement about digits and a negative
@@ -1888,9 +1927,57 @@ pub fn eval_math(mut stack: &mut crate::port::Cells, prog: &mut crate::port::Cel
     }
     return crate::port::cells_at(stack, 0);
 }
+pub fn abs_length(mut prog: &mut crate::port::Cells, mut ops: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, ctx: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, from: i32, to: i32) -> i32 {
+    // One declaration's value made ABSOLUTE against a context.
+    // Answers the sort -- `ev-length`, `ev-number` or `ev-invalid` --
+    // and on success `math-value` reads the answer, in 1/64 of a pixel
+    // for a length.
+    // 
+    // A TOKEN RANGE RATHER THAN A DECLARATION, because a declaration
+    // index means nothing without the sheet it belongs to and kin has
+    // no way to hold a collection of sheets -- the same reason D190
+    // gives for the expansion loop being the host's. The host knows
+    // which sheet the cascade's winner named; kin knows what to do
+    // with the tokens.
+    // 
+    // A PLAIN DIMENSION AND A `calc()` GO THROUGH THE SAME DOOR, which
+    // is `parse-math-range`'s doing: `10px` compiles to one literal.
+    // So there is no branch here for the easy case, and therefore no
+    // second place for the easy case to be got wrong.
+    crate::port::cells_drop(prog, 0);
+    crate::port::cells_drop(ops, 0);
+    crate::port::cells_drop(stack, 0);
+    if from >= to {
+        return ev_invalid();
+    }
+    if parse_math_range(prog, ops, b, toks, from, to) != 1 {
+        return ev_invalid();
+    }
+    return eval_math(stack, prog, ctx);
+}
 pub fn math_value(stack: &mut crate::port::Cells) -> i32 {
     // The answer a successful `eval-math` left behind.
     return crate::port::cells_at(stack, 1);
+}
+pub fn ctx_probe(mut ctx: &mut crate::port::Cells, mut prog: &mut crate::port::Cells, mut ops: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells) -> i32 {
+    // Through the identity gate: a context built from one font size,
+    // then a value made absolute against it.
+    // 
+    // EVERY CELL OF THE CONTEXT IS MIXED IN, because three of them are
+    // derived here and the rest are copied, and a target that derived
+    // one differently would otherwise only show up in whichever unit
+    // the input happened to use.
+    ctx_fill(ctx, 1280, 1024, 700, 560, 1920, 1536, 51200, 38400, 0);
+    let mut acc: i32 = 23;
+    let mut i: i32 = 0;
+    while i < ctx_size() {
+        acc = (acc * 31) + crate::port::cells_at(ctx, i);
+        i += 1;
+    }
+    crate::port::cells_set(ctx, cx_basis(), 12800);
+    crate::port::cells_set(ctx, cx_basis_ok(), 1);
+    let sort: i32 = abs_length(prog, ops, stack, ctx, b, toks, 0, crate::port::cells_len(toks));
+    return (acc * 31) + ((sort * 7) + math_value(stack));
 }
 pub fn math_probe(mut prog: &mut crate::port::Cells, mut ops: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut ctx: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells) -> i32 {
     // The third number for the identity gate. The gate feeds it one

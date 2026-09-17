@@ -15,7 +15,7 @@
 set -e
 cd "$(dirname "$0")/../.."
 
-expected="6 21 6 88 2 99577 749 2296 -152 5 1700000000 586868382 315 952767 328805632 1624994248 -301233445 2172128 3422823 1018947 2880 67276608 -287844332 120108 -1960967737 333301 -215244400 -1635964844 1781385445 1909969964 901848528 -1896003696 265110570 425140819 -1120952211 1 1 37629 2320"
+expected="6 21 6 88 2 99577 749 2296 -152 5 1700000000 586868382 315 952767 328805632 1624994248 -301233445 2172128 3422823 1018947 2880 67276608 -287844332 120108 -1960967737 333301 -215244400 -1635964844 1781385445 1909969964 901848528 -1896003696 -1755021863 265110570 425140819 -1120952211 1 1 37629 2320"
 work=$(mktemp -d "${TMPDIR:-/tmp}/nome-check.XXXXXX")
 # THE FONT IS AN ARGUMENT, not a path each language guesses at. Every target
 # runs from its own directory under $work, so a relative path would mean four
@@ -168,6 +168,7 @@ const XREG: &[u8] = b"x-cardv9";
 const SLOTS: &[u8] = b"<div><template shadowrootmode=open><slot name=a></slot><slot></slot></template><b slot=a>A</b>t</div>";
 const VPROP: &[u8] = b"margin";
 const SUP: &[u8] = b"(color: red) and (not (foobar)) and selector(div > .c)";
+const ABS: &[u8] = b"calc(3em + 50% - 1vw)";
 const VAL: &[u8] = b"calc(2em + 3ex) 10%";
 const MQ: &[u8] = b"print and (min-width: 20em) and ((orientation) or (aspect-ratio: 59/80))";
 // A RELATIVE URL WITH SOMETHING TO SAY: a dot segment, a double-dot past what
@@ -203,7 +204,7 @@ fn main() {
         tree::build(SLOTS, &mut sn, &mut sa, &mut stx, &mut k1, &mut k2,
                     &mut k3, &mut k4);
     }
-    println!("{} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {}",
+    println!("{} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {}",
              hello::gcd(12, 18), hello::gcd(42, 63),
              hello::label_bytes(), fragment::paginate(100), fixpoint::settle(100),
              bytes::probe(&[0x00, 0x01, 0x80, 0xFF, 0x12, 0x34, 0xFF, 0xFE]),
@@ -293,6 +294,14 @@ fn main() {
              computed::probe(&mut port::Cells::new(), &mut port::Cells::new()),
              shorthand::probe(1, 3, 2),
              propname::shape_probe(),
+             {
+                 let mut at = port::Cells::new();
+                 csstokens::css_tokenize(&mut at, ABS);
+                 cssvalues::ctx_probe(&mut port::Cells::new(),
+                                      &mut port::Cells::new(),
+                                      &mut port::Cells::new(),
+                                      &mut port::Cells::new(), ABS, &mut at)
+             },
              {
                  let (mut xn, mut xa, mut xt) =
                      (port::Cells::new(), port::Cells::new(), port::Cells::new());
@@ -538,6 +547,15 @@ import (
 	"nome/hello"
 )
 
+const absSrc = "calc(3em + 50% - 1vw)"
+
+func absProbe() int32 {
+	at := port.NewCells()
+	csstokens.CssTokenize(at, []byte(absSrc))
+	return cssvalues.CtxProbe(port.NewCells(), port.NewCells(),
+		port.NewCells(), port.NewCells(), []byte(absSrc), at)
+}
+
 const layerSrc = "@layer a, b; @layer a.c { p{color:red} } @layer { q{color:red} } @layer A { @layer c { r{color:red} } } s{color:red} @media all { @layer b { t{color:red} } }"
 
 func layerProbe() int32 {
@@ -770,6 +788,7 @@ func main() {
 		computed.Probe(port.NewCells(), port.NewCells()),
 		shorthand.Probe(1, 3, 2),
 		propname.ShapeProbe(),
+		absProbe(),
 		walkProbe(),
 		slotProbe(),
 		flatProbe(),
@@ -811,6 +830,17 @@ if [ -x "$JDK/bin/javac" ]; then
   cp gen/java/nome/Flat.java gen/java/nome/Slots.java gen/java/nome/Supports.java gen/java/nome/Grammar.java gen/java/nome/Values.java gen/java/nome/Props.java gen/java/nome/Propname.java gen/java/nome/Media.java gen/java/nome/Mediafeatures.java gen/java/nome/Cssparse.java gen/java/nome/Sheet.java gen/java/nome/Cssvalues.java gen/java/nome/Colornames.java gen/java/nome/Annot.java gen/java/nome/Cascade.java gen/java/nome/Layers.java gen/java/nome/Computed.java gen/java/nome/Shorthand.java gen/java/nome/Expand.java gen/java/nome/Registry.java gen/java/nome/Selectors.java gen/java/nome/Csstokens.java gen/java/nome/Tags.java gen/java/nome/Tree.java gen/java/nome/Dom.java gen/java/nome/Cells.java gen/java/nome/Entities.java gen/java/nome/Hello.java gen/java/nome/Fragment.java gen/java/nome/Fixpoint.java gen/java/nome/Bytes.java gen/java/nome/Limits.java gen/java/nome/Cmap.java gen/java/nome/Url.java gen/java/nome/Base64.java gen/java/nome/Mime.java gen/java/nome/Dataurl.java gen/java/nome/Gsub.java gen/java/nome/Gpos.java gen/java/nome/Ir.java gen/java/nome/Tracks.java gen/java/nome/Stamp.java gen/java/nome/Tokens.java host/java/nome/Port.java "$work/java/nome/"
   cat > "$work/java/Main.java" <<'MAIN'
 public class Main {
+    static final String ABS = "calc(3em + 50% - 1vw)";
+
+    static int absProbe() {
+        byte[] ab = ABS.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        nome.Port.Cells at = nome.Port.newCells();
+        nome.Csstokens.cssTokenize(at, ab);
+        return nome.Cssvalues.ctxProbe(nome.Port.newCells(),
+            nome.Port.newCells(), nome.Port.newCells(),
+            nome.Port.newCells(), ab, at);
+    }
+
     static final String LAYER = "@layer a, b; @layer a.c { p{color:red} } @layer { q{color:red} } @layer A { @layer c { r{color:red} } } s{color:red} @media all { @layer b { t{color:red} } }";
 
     static int layerProbe() {
@@ -1066,6 +1096,7 @@ public class Main {
                                  nome.Port.newCells())
                            + " " + nome.Shorthand.probe(1, 3, 2)
                            + " " + nome.Propname.shapeProbe()
+                           + " " + absProbe()
                            + " " + walkProbe()
                            + " " + slotProbe()
                            + " " + flatProbe()
@@ -1163,6 +1194,7 @@ System.Console.WriteLine(nome.Hello.Gcd(12, 18) + " " + nome.Hello.Gcd(42, 63)
                                nome.Port.NewCells())
                          + " " + nome.Shorthand.Probe(1, 3, 2)
                          + " " + nome.Propname.ShapeProbe()
+                         + " " + AbsProbe()
                          + " " + WalkProbe()
                          + " " + SlotProbe()
                          + " " + FlatProbe()
@@ -1301,6 +1333,13 @@ static int ColorProbe2() {
     return nome.Cssvalues.Probe(nome.Port.NewCells(), nome.Port.NewCells(),
         nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
         cb, ct);
+}
+static int AbsProbe() {
+    var ab = System.Text.Encoding.UTF8.GetBytes("calc(3em + 50% - 1vw)");
+    var at = nome.Port.NewCells();
+    nome.Csstokens.CssTokenize(at, ab);
+    return nome.Cssvalues.CtxProbe(nome.Port.NewCells(), nome.Port.NewCells(),
+        nome.Port.NewCells(), nome.Port.NewCells(), ab, at);
 }
 static int LayerProbe() {
     var zb = System.Text.Encoding.UTF8.GetBytes("@layer a, b; @layer a.c { p{color:red} } @layer { q{color:red} } @layer A { @layer c { r{color:red} } } s{color:red} @media all { @layer b { t{color:red} } }");
