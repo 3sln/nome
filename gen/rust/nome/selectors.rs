@@ -1372,13 +1372,22 @@ pub fn selector_list(mut out: &mut crate::port::Cells, b: &[u8], toks: &mut crat
     return n;
 }
 pub fn parse_selector(mut out: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells) -> i32 {
-    // A whole selector, as `querySelectorAll` takes one. Answers the
-    // length of the compiled program, or -1 for a selector that must
-    // be REFUSED -- CSS makes an unparsable selector invalidate its
-    // rule rather than match nothing, and a DOM API throw.
-    let n: i32 = crate::port::cells_len(toks);
+    // A whole selector, as `querySelectorAll` takes one.
+    return parse_selector_range(out, b, toks, 0, crate::port::cells_len(toks));
+}
+pub fn parse_selector_range(mut out: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, from: i32, n: i32) -> i32 {
+    // A selector written as a TOKEN RANGE, which is what a style
+    // rule's prelude is: the tokens are the stylesheet's and the
+    // selector is a window onto them. Answers the length of the
+    // compiled program, or -1 for a selector that must be REFUSED --
+    // CSS makes an unparsable selector invalidate its rule rather than
+    // match nothing, and a DOM API throw.
+    // 
+    // APPENDED WHEREVER `out` ALREADY ENDS, so one arena holds every
+    // selector in a stylesheet back to back and a rule is an offset
+    // and a length into it.
     let mark: i32 = crate::port::cells_len(out);
-    let e: i32 = selector_list(out, b, toks, 0, n, 0);
+    let e: i32 = selector_list(out, b, toks, from, n, 0);
     if e < 0 {
         crate::port::cells_drop(out, mark);
         return sel_invalid();
@@ -2260,4 +2269,168 @@ pub fn parse_an_b(mut out: &mut crate::port::Cells, b: &[u8], toks: &mut crate::
 pub fn matches(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, prog: &mut crate::port::Cells, mut bounds: &mut crate::port::Cells, el: i32, root: i32) -> i32 {
     // Does this element match the compiled selector? The entry point.
     return match_list(nodes, attrs, text, b, toks, prog, bounds, 0, crate::port::cells_len(prog), el, root);
+}
+pub fn spec_pack(a: i32, c: i32, d: i32) -> i32 {
+    // SATURATING AT A THOUSAND AND TWENTY-THREE of each, which is a
+    // bound no author reaches and a bound a generated stylesheet
+    // could -- so it saturates rather than carrying into the field
+    // above, where one extra class would outrank an id.
+    return ((spec_cap(a) * 1048576) + (spec_cap(c) * 1024)) + spec_cap(d);
+}
+pub(crate) fn spec_cap(v: i32) -> i32 {
+    if v > 1023 {
+        return 1023;
+    }
+    return v;
+}
+pub fn selector_at(prog: &mut crate::port::Cells, base: i32, k: i32) -> i32 {
+    // Where the `k`th complex selector of the list at `base` begins,
+    // or -1. `base` is where that list starts in the arena, which is
+    // zero for a selector compiled on its own and a rule's offset for
+    // one compiled into a stylesheet.
+    let mut i: i32 = base;
+    let mut seen: i32 = 0;
+    let n: i32 = crate::port::cells_len(prog);
+    if k == 0 {
+        return base;
+    }
+    while i < n {
+        let op: i32 = crate::port::cells_at(prog, i);
+        if op == op_end() {
+            return -1;
+        }
+        if op == op_or() {
+            seen += 1;
+            if seen == k {
+                return i + 1;
+            }
+        }
+        i += op_width(prog, i);
+    }
+    return -1;
+}
+pub fn selector_count(prog: &mut crate::port::Cells, base: i32) -> i32 {
+    let mut i: i32 = base;
+    let mut count: i32 = 1;
+    let n: i32 = crate::port::cells_len(prog);
+    while i < n {
+        let op: i32 = crate::port::cells_at(prog, i);
+        if op == op_end() {
+            return count;
+        }
+        if op == op_or() {
+            count += 1;
+        }
+        i += op_width(prog, i);
+    }
+    return count;
+}
+pub fn specificity(prog: &mut crate::port::Cells, at: i32) -> i32 {
+    // The packed specificity of the complex selector at `at`.
+    let mut i: i32 = at;
+    let mut ids: i32 = 0;
+    let mut classes: i32 = 0;
+    let mut types: i32 = 0;
+    let mut more: i32 = 1;
+    while more == 1 {
+        let op: i32 = crate::port::cells_at(prog, i);
+        if op == op_end() {
+            more = 0;
+        } else if op == op_or() {
+            more = 0;
+        } else {
+            if op == op_id() {
+                ids += 1;
+            }
+            if op == op_class() {
+                classes += 1;
+            }
+            if op == op_attr() {
+                classes += 1;
+            }
+            if op == op_lang() {
+                classes += 1;
+            }
+            if op == op_nth() {
+                classes += 1;
+            }
+            if op == op_type() {
+                types += 1;
+            }
+            if op == op_pseudo() {
+                if is_element_pseudo(crate::port::cells_at(prog, i + 1)) == 1 {
+                    types += 1;
+                } else {
+                    classes += 1;
+                }
+            }
+            if op == op_sub() {
+                ids += sub_ids(prog, i);
+                classes += sub_classes(prog, i);
+                types += sub_types(prog, i);
+            }
+            i += op_width(prog, i);
+        }
+    }
+    return spec_pack(ids, classes, types);
+}
+pub(crate) fn is_element_pseudo(code: i32) -> i32 {
+    // A pseudo-ELEMENT counts as a type, a pseudo-CLASS as a class.
+    if code >= ps_before() {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn sub_best(prog: &mut crate::port::Cells, i: i32) -> i32 {
+    // The most specific member of a functional pseudo's argument, as
+    // a packed triple -- which is what `:is()`, `:not()` and `:has()`
+    // all take. `:where()` takes NOTHING, which is the whole point of
+    // it, so it answers zero.
+    let code: i32 = crate::port::cells_at(prog, i + 1);
+    let from: i32 = i + 3;
+    let stop: i32 = from + crate::port::cells_at(prog, i + 2);
+    if code == ps_where() {
+        return 0;
+    }
+    let mut j: i32 = from;
+    let mut best: i32 = 0;
+    while j < stop {
+        let s: i32 = specificity(prog, j);
+        if s > best {
+            best = s;
+        }
+        j = past_one(prog, j, stop);
+    }
+    if code == ps_slotted() {
+        return best + spec_pack(0, 0, 1);
+    }
+    if code == ps_part() {
+        return best + spec_pack(0, 0, 1);
+    }
+    return best;
+}
+pub(crate) fn past_one(prog: &mut crate::port::Cells, at: i32, stop: i32) -> i32 {
+    // Past one complex selector of a sub-list, to the next member or
+    // to the end.
+    let mut i: i32 = at;
+    while i < stop {
+        let op: i32 = crate::port::cells_at(prog, i);
+        if op == op_end() {
+            return stop;
+        }
+        if op == op_or() {
+            return i + 1;
+        }
+        i += op_width(prog, i);
+    }
+    return stop;
+}
+pub(crate) fn sub_ids(prog: &mut crate::port::Cells, i: i32) -> i32 {
+    return sub_best(prog, i) / 1048576;
+}
+pub(crate) fn sub_classes(prog: &mut crate::port::Cells, i: i32) -> i32 {
+    return (sub_best(prog, i) / 1024) % 1024;
+}
+pub(crate) fn sub_types(prog: &mut crate::port::Cells, i: i32) -> i32 {
+    return sub_best(prog, i) % 1024;
 }

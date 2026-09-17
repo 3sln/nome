@@ -1,0 +1,517 @@
+;; P2.9d: a stylesheet the rest of the pipeline can hold.
+;;
+;; The CSS parser answers an event stream, which is the right shape for a
+;; corpus and the wrong shape for a cascade: P2.17 walks the rules once per
+;; element, so it wants an ARENA it can index into, not a stream it has to
+;; replay. This builds one.
+;;
+;; THREE ARENAS AND A WORKLIST. Rules and declarations are fixed-stride
+;; records; compiled selectors are appended back to back into a third, with
+;; each rule holding an offset and a length into it. Nothing is copied that
+;; the token stream already holds: a declaration is a NAME TOKEN and a TOKEN
+;; RANGE, which is what the value layer wants anyway.
+;;
+;; THE NESTING IS A WORKLIST, NOT RECURSION. CSS Syntax hands back a rule
+;; whose body is raw component values and leaves it to the consumer to decide
+;; what they are -- `@media` holds rules, `@font-face` holds declarations, and
+;; a style rule holds declarations and, since CSS Nesting, more style rules.
+;; So each body becomes a job, and the jobs are worked through in order. The
+;; depth a document nests to is the document's to choose; the stack is not
+;; (D83).
+(ns nome.sheet
+  (:require [nome.lang :refer [I32 Blob Cells Sink]]
+            [nome.port :refer [blob-u8 cells-len cells-at cells-push cells-set
+                               sink-i32]]
+            [nome.csstokens :refer [ct-ident ct-lbrace ct-rbrace ct-lbracket
+                                    ct-rbracket ct-lparen ct-rparen
+                                    ct-function ct-semicolon ct-colon
+                                    ct-whitespace ct-comment name-cp
+                                    name-next]]
+            [nome.cssparse :refer [pe-token pe-close pe-block pe-function
+                                   pe-at-rule pe-qualified pe-declaration
+                                   pe-prelude pe-body pe-error pe-important
+                                   pe-no-body rule-list declaration-list
+                                   next-real]]
+            [nome.selectors :refer [parse-selector-range selector-count
+                                    selector-at specificity]]
+            [kin.lang :refer [defn declarefn return let set while if comment
+                              do + - * < > <= >= == != quot]]))
+
+(declarefn opens)
+(declarefn closes)
+(declarefn skip-group)
+(declarefn new-rule)
+(declarefn body-mode)
+(declarefn at-name-is)
+(declarefn at-word)
+(declarefn media-byte)
+(declarefn supports-byte)
+(declarefn layer-byte)
+(declarefn container-byte)
+(declarefn scope-byte)
+(declarefn fold)
+(declarefn rule-set)
+(declarefn decl-set)
+(declarefn rule-count)
+(declarefn decl-count)
+(declarefn block-end)
+(declarefn add-kid)
+(declarefn add-decl)
+(declarefn read-at-rule)
+(declarefn read-qualified)
+(declarefn read-declaration)
+(declarefn push-job)
+(declarefn job-top)
+(declarefn important-at)
+(declarefn stop-at)
+(declarefn walk)
+(declarefn dump-spec)
+
+;; ------------------------------------------------------------ the records
+
+(defn ^:pub ^I32 rule-stride [] (return 12))
+(defn ^:pub ^I32 rf-kind [] (return 0))
+(defn ^:pub ^I32 rf-parent [] (return 1))
+(defn ^:pub ^I32 rf-next [] (return 2))
+(defn ^:pub ^I32 rf-first-kid [] (return 3))
+(defn ^:pub ^I32 rf-last-kid [] (return 4))
+(defn ^:pub ^I32 rf-first-decl [] (return 5))
+(defn ^:pub ^I32 rf-last-decl [] (return 6))
+(defn ^:pub ^I32 rf-prelude [] (return 7))
+(defn ^:pub ^I32 rf-prelude-end [] (return 8))
+(defn ^:pub ^I32 rf-name [] (return 9))
+(defn ^:pub ^I32 rf-sel [] (return 10))
+(defn ^:pub ^I32 rf-sel-len [] (return 11))
+
+(defn ^:pub ^I32 rk-sheet [] (return 0))
+(defn ^:pub ^I32 rk-style [] (return 1))
+(defn ^:pub ^I32 rk-at [] (return 2))
+
+(defn ^:pub ^I32 decl-stride [] (return 6))
+(defn ^:pub ^I32 df-next [] (return 0))
+(defn ^:pub ^I32 df-name [] (return 1))
+(defn ^:pub ^I32 df-value [] (return 2))
+(defn ^:pub ^I32 df-value-end [] (return 3))
+(defn ^:pub ^I32 df-important [] (return 4))
+(defn ^:pub ^I32 df-owner [] (return 5))
+
+(defn ^:pub ^I32 rule-at [^Cells rules ^I32 r ^I32 field]
+  (return (cells-at rules (+ (* r (rule-stride)) field))))
+
+(defn ^I32 rule-set [^:mut ^Cells rules ^I32 r ^I32 field ^I32 v]
+  (cells-set rules (+ (* r (rule-stride)) field) v)
+  (return 0))
+
+(defn ^:pub ^I32 decl-at [^Cells decls ^I32 d ^I32 field]
+  (return (cells-at decls (+ (* d (decl-stride)) field))))
+
+(defn ^I32 decl-set [^:mut ^Cells decls ^I32 d ^I32 field ^I32 v]
+  (cells-set decls (+ (* d (decl-stride)) field) v)
+  (return 0))
+
+(defn ^:pub ^I32 rule-count [^Cells rules]
+  (return (quot (cells-len rules) (rule-stride))))
+
+(defn ^:pub ^I32 decl-count [^Cells decls]
+  (return (quot (cells-len decls) (decl-stride))))
+
+;; ------------------------------------------------------- walking tokens
+
+(defn ^I32 opens [^I32 k]
+  (if (== k (ct-lbrace)) (return 1))
+  (if (== k (ct-lbracket)) (return 1))
+  (if (== k (ct-lparen)) (return 1))
+  (if (== k (ct-function)) (return 1))
+  (return 0))
+
+(defn ^I32 closes [^I32 k]
+  (if (== k (ct-rbrace)) (return 1))
+  (if (== k (ct-rbracket)) (return 1))
+  (if (== k (ct-rparen)) (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 block-end [^Cells toks ^I32 at ^I32 n]
+  (comment "The closer that matches the opener at `at`, or `n`.")
+  (comment "")
+  (comment "END OF INPUT CLOSES EVERYTHING, which is CSS Syntax's rule and")
+  (comment "is why `a{b{c` is a stylesheet rather than an error.")
+  (let [^:mut ^I32 j (+ at 3)
+        ^:mut ^I32 depth 1]
+    (while (< j n)
+      (do (let [^I32 k (cells-at toks j)]
+            (if (== (opens k) 1)
+              (set depth (+ depth 1))
+              (if (== (closes k) 1)
+                (do (set depth (- depth 1))
+                    (if (== depth 0)
+                      (return j))))))
+          (set j (+ j 3))))
+    (return n)))
+
+(defn ^:pub ^I32 stop-at [^Cells toks ^I32 from ^I32 to ^I32 want]
+  (comment "The first `want` token at the OUTERMOST level of a range, or")
+  (comment "`to`. A `;` inside `f(a;b)` ends nothing.")
+  (let [^:mut ^I32 j from
+        ^:mut ^I32 depth 0]
+    (while (< j to)
+      (do (let [^I32 k (cells-at toks j)]
+            (if (== depth 0)
+              (if (== k want)
+                (return j)))
+            (if (== (opens k) 1)
+              (set depth (+ depth 1))
+              (if (== (closes k) 1)
+                (if (> depth 0)
+                  (set depth (- depth 1))))))
+          (set j (+ j 3))))
+    (return to)))
+
+;; ---------------------------------------------------------- at-rule names
+
+(defn ^I32 at-word [^I32 which ^I32 k]
+  (comment "The at-rules whose bodies hold RULES. Everything else with a")
+  (comment "body holds declarations, which is the safer default: a body read")
+  (comment "as declarations and containing a rule loses the rule, and a body")
+  (comment "read as rules and containing declarations loses all of them.")
+  (if (== which 0) (return (media-byte k)))
+  (if (== which 1) (return (supports-byte k)))
+  (if (== which 2) (return (layer-byte k)))
+  (if (== which 3) (return (container-byte k)))
+  (return (scope-byte k)))
+
+(defn ^I32 media-byte [^I32 k]
+  (if (== k 0) (return 109))
+  (if (== k 1) (return 101))
+  (if (== k 2) (return 100))
+  (if (== k 3) (return 105))
+  (return 97))
+
+(defn ^I32 supports-byte [^I32 k]
+  (if (== k 0) (return 115))
+  (if (== k 1) (return 117))
+  (if (== k 2) (return 112))
+  (if (== k 3) (return 112))
+  (if (== k 4) (return 111))
+  (if (== k 5) (return 114))
+  (if (== k 6) (return 116))
+  (return 115))
+
+(defn ^I32 layer-byte [^I32 k]
+  (if (== k 0) (return 108))
+  (if (== k 1) (return 97))
+  (if (== k 2) (return 121))
+  (if (== k 3) (return 101))
+  (return 114))
+
+(defn ^I32 container-byte [^I32 k]
+  (if (== k 0) (return 99))
+  (if (== k 1) (return 111))
+  (if (== k 2) (return 110))
+  (if (== k 3) (return 116))
+  (if (== k 4) (return 97))
+  (if (== k 5) (return 105))
+  (if (== k 6) (return 110))
+  (if (== k 7) (return 101))
+  (return 114))
+
+(defn ^I32 scope-byte [^I32 k]
+  (if (== k 0) (return 115))
+  (if (== k 1) (return 99))
+  (if (== k 2) (return 111))
+  (if (== k 3) (return 112))
+  (return 101))
+
+(defn ^I32 fold [^I32 c]
+  (if (>= c 65)
+    (if (<= c 90)
+      (return (+ c 32))))
+  (return c))
+
+(defn ^I32 at-name-is [^Blob b ^Cells toks ^I32 i ^I32 size ^I32 which]
+  (comment "An at-keyword's name -- its span less the `@` -- against one of")
+  (comment "the spelled-out words, decoded, because `@\\6D edia` is `@media`.")
+  (let [^I32 at (+ (cells-at toks (+ i 1)) 1)
+        ^I32 end (+ (cells-at toks (+ i 1)) (cells-at toks (+ i 2)))
+        ^:mut ^I32 j at
+        ^:mut ^I32 k 0]
+    (while (< j end)
+      (do (if (>= k size)
+            (return 0))
+          (if (!= (fold (name-cp b j end)) (at-word which k))
+            (return 0))
+          (set j (name-next b j end))
+          (set k (+ k 1))))
+    (if (!= k size)
+      (return 0))
+    (return 1)))
+
+(defn ^I32 body-mode [^Blob b ^Cells toks ^I32 i]
+  (comment "0 for a body of rules, 1 for a body of declarations.")
+  (if (== (at-name-is b toks i 5 0) 1) (return 0))
+  (if (== (at-name-is b toks i 8 1) 1) (return 0))
+  (if (== (at-name-is b toks i 5 2) 1) (return 0))
+  (if (== (at-name-is b toks i 9 3) 1) (return 0))
+  (if (== (at-name-is b toks i 5 4) 1) (return 0))
+  (return 1))
+
+;; ---------------------------------------------------------- building
+
+(defn ^I32 new-rule [^:mut ^Cells rules ^I32 kind ^I32 parent]
+  (let [^I32 r (rule-count rules)]
+    (cells-push rules kind)
+    (cells-push rules parent)
+    (cells-push rules -1)
+    (cells-push rules -1)
+    (cells-push rules -1)
+    (cells-push rules -1)
+    (cells-push rules -1)
+    (cells-push rules -1)
+    (cells-push rules -1)
+    (cells-push rules -1)
+    (cells-push rules -1)
+    (cells-push rules 0)
+    (if (>= parent 0)
+      (add-kid rules parent r))
+    (return r)))
+
+(defn ^I32 add-kid [^:mut ^Cells rules ^I32 parent ^I32 r]
+  (comment "Appended in DOCUMENT ORDER, which the cascade needs as its last")
+  (comment "tiebreak, so the list is singly linked with a tail pointer")
+  (comment "rather than built backwards and reversed.")
+  (let [^I32 last (rule-at rules parent (rf-last-kid))]
+    (if (< last 0)
+      (rule-set rules parent (rf-first-kid) r)
+      (rule-set rules last (rf-next) r))
+    (rule-set rules parent (rf-last-kid) r)
+    (return 0)))
+
+(defn ^I32 add-decl [^:mut ^Cells rules ^:mut ^Cells decls ^I32 owner
+                     ^I32 name ^I32 from ^I32 to ^I32 important]
+  (let [^I32 d (decl-count decls)]
+    (cells-push decls -1)
+    (cells-push decls name)
+    (cells-push decls from)
+    (cells-push decls to)
+    (cells-push decls important)
+    (cells-push decls owner)
+    (let [^I32 last (rule-at rules owner (rf-last-decl))]
+      (if (< last 0)
+        (rule-set rules owner (rf-first-decl) d)
+        (decl-set decls last (df-next) d))
+      (rule-set rules owner (rf-last-decl) d))
+    (return d)))
+
+(defn ^I32 job-top [^I32 mode]
+  (if (== mode 2) (return 1))
+  (return 0))
+
+(defn ^I32 push-job [^:mut ^Cells jobs ^I32 from ^I32 to ^I32 owner ^I32 mode]
+  (cells-push jobs from)
+  (cells-push jobs to)
+  (cells-push jobs owner)
+  (cells-push jobs mode)
+  (return 0))
+
+(defn ^I32 important-at [^Cells ev ^I32 i ^I32 end]
+  (comment "The `!` token of a declaration's `!important`, or -1. It is the")
+  (comment "event right before the declaration's close.")
+  (let [^:mut ^I32 j i]
+    (while (< j end)
+      (do (let [^I32 k (cells-at ev j)]
+            (if (== k (pe-close))
+              (return -1))
+            (if (== k (pe-important))
+              (return (cells-at ev (+ j 1))))
+            (if (== k (pe-block))
+              (set j (skip-group ev (+ j 2) end))
+              (if (== k (pe-function))
+                (set j (skip-group ev (+ j 2) end))
+                (set j (+ j 2))))))) 
+    (return -1)))
+
+(defn ^I32 skip-group [^Cells ev ^I32 i ^I32 end]
+  (comment "Past the `pe-close` that ends the group opened before `i`.")
+  (let [^:mut ^I32 j i
+        ^:mut ^I32 depth 1]
+    (while (< j end)
+      (do (let [^I32 k (cells-at ev j)]
+            (if (== k (pe-close))
+              (do (set depth (- depth 1))
+                  (if (== depth 0)
+                    (return (+ j 2))))
+              (if (== k (pe-block))
+                (set depth (+ depth 1))
+                (if (== k (pe-function))
+                  (set depth (+ depth 1))
+                  (if (== k (pe-at-rule))
+                    (set depth (+ depth 1))
+                    (if (== k (pe-qualified))
+                      (set depth (+ depth 1))
+                      (if (== k (pe-declaration))
+                        (set depth (+ depth 1))
+                        (if (== k (pe-prelude))
+                          (set depth (+ depth 1))
+                          (if (== k (pe-body))
+                            (set depth (+ depth 1)))))))))))
+          (set j (+ j 2))))
+    (return end)))
+
+;; ------------------------------------------------------------- the walk
+
+(defn ^I32 read-at-rule [^:mut ^Cells rules ^:mut ^Cells jobs ^Cells ev
+                         ^Cells toks ^I32 j ^I32 to ^I32 parent ^Blob b
+                         ^I32 n]
+  (comment "`@media (x) { … }` or `@import url(x);`. The at-keyword's name")
+  (comment "decides whether the body holds rules or declarations, which CSS")
+  (comment "Syntax deliberately does not know.")
+  (let [^I32 name (cells-at ev (+ j 1))
+        ^I32 r (new-rule rules (rk-at) parent)]
+    (rule-set rules r (rf-name) name)
+    (let [^I32 pre (cells-at ev (+ j 3))
+          ^I32 after (skip-group ev (+ j 4) to)]
+      (rule-set rules r (rf-prelude) pre)
+      (if (>= after to)
+        (do (rule-set rules r (rf-prelude-end) n)
+            (return to)))
+      (if (!= (cells-at ev after) (pe-body))
+        (do (rule-set rules r (rf-prelude-end)
+                      (stop-at toks pre n (ct-semicolon)))
+            (return (+ after 4))))
+      (let [^I32 open (cells-at ev (+ after 1))
+            ^I32 shut (block-end toks open n)]
+        (rule-set rules r (rf-prelude-end) open)
+        (push-job jobs (+ open 3) shut r (body-mode b toks name))
+        (return (+ (skip-group ev (+ after 2) to) 2))))))
+
+(defn ^I32 read-qualified [^:mut ^Cells rules ^:mut ^Cells sels
+                           ^:mut ^Cells jobs ^Cells ev ^Cells toks ^I32 j
+                           ^I32 to ^I32 parent ^Blob b ^I32 n]
+  (comment "A style rule. Its prelude is compiled as a selector HERE rather")
+  (comment "than when the cascade first wants it, because the cascade wants")
+  (comment "it once per element and the compile is once per rule.")
+  (let [^I32 r (new-rule rules (rk-style) parent)
+        ^I32 pre (cells-at ev (+ j 3))
+        ^I32 after (skip-group ev (+ j 4) to)]
+    (rule-set rules r (rf-prelude) pre)
+    (if (>= after to)
+      (return to))
+    (if (!= (cells-at ev after) (pe-body))
+      (return (+ after 2)))
+    (let [^I32 open (cells-at ev (+ after 1))
+          ^I32 shut (block-end toks open n)]
+      (rule-set rules r (rf-prelude-end) open)
+      ;; AN UNPARSABLE SELECTOR LEAVES THE RULE WITH NO PROGRAM, which is not
+      ;; the same as an empty one: CSS says the whole rule is discarded, and a
+      ;; rule whose `rf-sel` is -1 is one the cascade skips. Keeping it in the
+      ;; arena rather than dropping it means the document order of everything
+      ;; after it does not shift.
+      (let [^I32 mark (cells-len sels)
+            ^I32 size (parse-selector-range sels b toks pre open)]
+        (if (>= size 0)
+          (do (rule-set rules r (rf-sel) mark)
+              (rule-set rules r (rf-sel-len) size))))
+      (push-job jobs (+ open 3) shut r 1)
+      (return (+ (skip-group ev (+ after 2) to) 2)))))
+
+(defn ^I32 read-declaration [^:mut ^Cells rules ^:mut ^Cells decls ^Cells ev
+                             ^Cells toks ^I32 j ^I32 to ^I32 owner ^I32 stop]
+  (comment "`name: value` or `name: value !important`. The value is a TOKEN")
+  (comment "RANGE and not a copy -- which is the same decision the parser")
+  (comment "made about a prelude, and it is what lets the value layer read")
+  (comment "the declaration without anybody materialising it.")
+  (let [^I32 name (cells-at ev (+ j 1))
+        ^I32 colon (next-real toks (+ name 3) stop)]
+    (if (>= colon stop)
+      (return (skip-group ev (+ j 2) to)))
+    (let [^I32 from (+ colon 3)
+          ^I32 bang (important-at ev (+ j 2) to)
+          ^:mut ^I32 end (stop-at toks from stop (ct-semicolon))]
+      (if (>= bang 0)
+        (set end bang))
+      (let [^I32 d (add-decl rules decls owner name from end 0)]
+        (if (>= bang 0)
+          (decl-set decls d (df-important) 1)))
+      (return (skip-group ev (+ j 2) to)))))
+
+(defn ^I32 walk [^:mut ^Cells rules ^:mut ^Cells decls ^:mut ^Cells sels
+                 ^:mut ^Cells jobs ^Cells ev ^Cells toks ^I32 from ^I32 to
+                 ^I32 owner ^Blob b ^I32 n ^I32 stop]
+  (let [^:mut ^I32 j from]
+    (while (< j to)
+      (let [^I32 k (cells-at ev j)]
+        (if (== k (pe-at-rule))
+          (set j (read-at-rule rules jobs ev toks j to owner b n))
+          (if (== k (pe-qualified))
+            (set j (read-qualified rules sels jobs ev toks j to owner b n))
+            (if (== k (pe-declaration))
+              (set j (read-declaration rules decls ev toks j to owner stop))
+              (set j (+ j 2)))))))
+    (return 0)))
+
+(defn ^:pub ^I32 build [^:mut ^Cells rules ^:mut ^Cells decls
+                        ^:mut ^Cells sels ^:mut ^Cells jobs ^:mut ^Cells ev
+                        ^:mut ^Cells stack ^Blob b ^Cells toks]
+  (comment "A whole stylesheet into the arenas. Answers the root rule, which")
+  (comment "is 0 and is the only rule with no parent.")
+  (comment "")
+  (comment "THE JOBS ARE WORKED THROUGH IN ORDER AND THE LIST GROWS AS THEY")
+  (comment "RUN, which is what makes this a loop rather than a recursion:")
+  (comment "a body found in job three becomes job nine, and nothing about")
+  (comment "how deeply a document nests reaches a call stack.")
+  (let [^I32 n (cells-len toks)
+        ^I32 root (new-rule rules (rk-sheet) -1)]
+    (push-job jobs 0 n root 2)
+    (let [^:mut ^I32 j 0]
+      (while (< j (cells-len jobs))
+        (let [^I32 from (cells-at jobs j)
+              ^I32 to (cells-at jobs (+ j 1))
+              ^I32 owner (cells-at jobs (+ j 2))
+              ^I32 mode (cells-at jobs (+ j 3))
+              ^I32 mark (cells-len ev)]
+          ;; THE TOP LEVEL IS NOT AN AT-RULE'S BODY: CDO and CDC are
+          ;; discarded in a stylesheet and are ordinary tokens inside a
+          ;; block, so the job says which it is.
+          (if (== mode 1)
+            (declaration-list ev stack toks from to)
+            (rule-list ev stack toks from to (job-top mode)))
+          (walk rules decls sels jobs ev toks mark (cells-len ev) owner b n to)
+          (set j (+ j 4)))))
+    (return root)))
+
+;; --------------------------------------------------------------- a dump
+;;
+;; SPEC 9 compares a SERIALIZATION, so the arena has one. This is the same
+;; door `cells/dump` is: the arena is where a stylesheet lives and this is
+;; where it is written down, and what the identity gate compares is the
+;; writing down.
+
+(defn ^:pub dump [^:mut ^Sink s ^Cells rules ^Cells decls ^Cells sels]
+  (comment "Every rule, then every declaration, then the specificity of")
+  (comment "every selector in every style rule -- which is the one thing the")
+  (comment "arena holds that is computed rather than recorded, so it is the")
+  (comment "one thing four languages could compute differently.")
+  (let [^I32 rn (rule-count rules)
+        ^:mut ^I32 i 0]
+    (sink-i32 s rn)
+    (while (< i (cells-len rules))
+      (do (sink-i32 s (cells-at rules i))
+          (set i (+ i 1))))
+    (sink-i32 s (decl-count decls))
+    (set i 0)
+    (while (< i (cells-len decls))
+      (do (sink-i32 s (cells-at decls i))
+          (set i (+ i 1))))
+    (set i 0)
+    (while (< i rn)
+      (do (if (>= (rule-at rules i (rf-sel)) 0)
+            (dump-spec s sels (rule-at rules i (rf-sel))))
+          (set i (+ i 1))))))
+
+(defn dump-spec [^:mut ^Sink s ^Cells sels ^I32 at]
+  (let [^I32 count (selector-count sels at)
+        ^:mut ^I32 k 0]
+    (sink-i32 s count)
+    (while (< k count)
+      (do (let [^I32 one (selector-at sels at k)]
+            (sink-i32 s (specificity sels one)))
+          (set k (+ k 1))))))

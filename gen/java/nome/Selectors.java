@@ -1372,13 +1372,22 @@ public final class Selectors {
         return n;
     }
     public static int parseSelector(nome.Port.Cells out, byte[] b, nome.Port.Cells toks) {
-        // A whole selector, as `querySelectorAll` takes one. Answers the
-        // length of the compiled program, or -1 for a selector that must
-        // be REFUSED -- CSS makes an unparsable selector invalidate its
-        // rule rather than match nothing, and a DOM API throw.
-        int n = nome.Port.cellsLen(toks);
+        // A whole selector, as `querySelectorAll` takes one.
+        return parseSelectorRange(out, b, toks, 0, nome.Port.cellsLen(toks));
+    }
+    public static int parseSelectorRange(nome.Port.Cells out, byte[] b, nome.Port.Cells toks, int from, int n) {
+        // A selector written as a TOKEN RANGE, which is what a style
+        // rule's prelude is: the tokens are the stylesheet's and the
+        // selector is a window onto them. Answers the length of the
+        // compiled program, or -1 for a selector that must be REFUSED --
+        // CSS makes an unparsable selector invalidate its rule rather than
+        // match nothing, and a DOM API throw.
+        // 
+        // APPENDED WHEREVER `out` ALREADY ENDS, so one arena holds every
+        // selector in a stylesheet back to back and a rule is an offset
+        // and a length into it.
         int mark = nome.Port.cellsLen(out);
-        int e = selectorList(out, b, toks, 0, n, 0);
+        int e = selectorList(out, b, toks, from, n, 0);
         if (e < 0) {
             nome.Port.cellsDrop(out, mark);
             return selInvalid();
@@ -2260,5 +2269,169 @@ public final class Selectors {
     public static int matches(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] b, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells bounds, int el, int root) {
         // Does this element match the compiled selector? The entry point.
         return matchList(nodes, attrs, text, b, toks, prog, bounds, 0, nome.Port.cellsLen(prog), el, root);
+    }
+    public static int specPack(int a, int c, int d) {
+        // SATURATING AT A THOUSAND AND TWENTY-THREE of each, which is a
+        // bound no author reaches and a bound a generated stylesheet
+        // could -- so it saturates rather than carrying into the field
+        // above, where one extra class would outrank an id.
+        return ((specCap(a) * 1048576) + (specCap(c) * 1024)) + specCap(d);
+    }
+    public static int specCap(int v) {
+        if (v > 1023) {
+            return 1023;
+        }
+        return v;
+    }
+    public static int selectorAt(nome.Port.Cells prog, int base, int k) {
+        // Where the `k`th complex selector of the list at `base` begins,
+        // or -1. `base` is where that list starts in the arena, which is
+        // zero for a selector compiled on its own and a rule's offset for
+        // one compiled into a stylesheet.
+        int i = base;
+        int seen = 0;
+        int n = nome.Port.cellsLen(prog);
+        if (k == 0) {
+            return base;
+        }
+        while (i < n) {
+            int op = nome.Port.cellsAt(prog, i);
+            if (op == opEnd()) {
+                return -1;
+            }
+            if (op == opOr()) {
+                seen += 1;
+                if (seen == k) {
+                    return i + 1;
+                }
+            }
+            i += opWidth(prog, i);
+        }
+        return -1;
+    }
+    public static int selectorCount(nome.Port.Cells prog, int base) {
+        int i = base;
+        int count = 1;
+        int n = nome.Port.cellsLen(prog);
+        while (i < n) {
+            int op = nome.Port.cellsAt(prog, i);
+            if (op == opEnd()) {
+                return count;
+            }
+            if (op == opOr()) {
+                count += 1;
+            }
+            i += opWidth(prog, i);
+        }
+        return count;
+    }
+    public static int specificity(nome.Port.Cells prog, int at) {
+        // The packed specificity of the complex selector at `at`.
+        int i = at;
+        int ids = 0;
+        int classes = 0;
+        int types = 0;
+        int more = 1;
+        while (more == 1) {
+            int op = nome.Port.cellsAt(prog, i);
+            if (op == opEnd()) {
+                more = 0;
+            } else if (op == opOr()) {
+                more = 0;
+            } else {
+                if (op == opId()) {
+                    ids += 1;
+                }
+                if (op == opClass()) {
+                    classes += 1;
+                }
+                if (op == opAttr()) {
+                    classes += 1;
+                }
+                if (op == opLang()) {
+                    classes += 1;
+                }
+                if (op == opNth()) {
+                    classes += 1;
+                }
+                if (op == opType()) {
+                    types += 1;
+                }
+                if (op == opPseudo()) {
+                    if (isElementPseudo(nome.Port.cellsAt(prog, i + 1)) == 1) {
+                        types += 1;
+                    } else {
+                        classes += 1;
+                    }
+                }
+                if (op == opSub()) {
+                    ids += subIds(prog, i);
+                    classes += subClasses(prog, i);
+                    types += subTypes(prog, i);
+                }
+                i += opWidth(prog, i);
+            }
+        }
+        return specPack(ids, classes, types);
+    }
+    public static int isElementPseudo(int code) {
+        // A pseudo-ELEMENT counts as a type, a pseudo-CLASS as a class.
+        if (code >= psBefore()) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int subBest(nome.Port.Cells prog, int i) {
+        // The most specific member of a functional pseudo's argument, as
+        // a packed triple -- which is what `:is()`, `:not()` and `:has()`
+        // all take. `:where()` takes NOTHING, which is the whole point of
+        // it, so it answers zero.
+        int code = nome.Port.cellsAt(prog, i + 1);
+        int from = i + 3;
+        int stop = from + nome.Port.cellsAt(prog, i + 2);
+        if (code == psWhere()) {
+            return 0;
+        }
+        int j = from;
+        int best = 0;
+        while (j < stop) {
+            int s = specificity(prog, j);
+            if (s > best) {
+                best = s;
+            }
+            j = pastOne(prog, j, stop);
+        }
+        if (code == psSlotted()) {
+            return best + specPack(0, 0, 1);
+        }
+        if (code == psPart()) {
+            return best + specPack(0, 0, 1);
+        }
+        return best;
+    }
+    public static int pastOne(nome.Port.Cells prog, int at, int stop) {
+        // Past one complex selector of a sub-list, to the next member or
+        // to the end.
+        int i = at;
+        while (i < stop) {
+            int op = nome.Port.cellsAt(prog, i);
+            if (op == opEnd()) {
+                return stop;
+            }
+            if (op == opOr()) {
+                return i + 1;
+            }
+            i += opWidth(prog, i);
+        }
+        return stop;
+    }
+    public static int subIds(nome.Port.Cells prog, int i) {
+        return subBest(prog, i) / 1048576;
+    }
+    public static int subClasses(nome.Port.Cells prog, int i) {
+        return (subBest(prog, i) / 1024) % 1024;
+    }
+    public static int subTypes(nome.Port.Cells prog, int i) {
+        return subBest(prog, i) % 1024;
     }
 }

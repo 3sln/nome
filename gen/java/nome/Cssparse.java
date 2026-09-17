@@ -128,7 +128,7 @@ public final class Cssparse {
                 nome.Port.cellsDrop(stack, nome.Port.cellsLen(stack) - 1);
                 j = nextReal(toks, j + 3, n);
             } else if (opensBlock(k) == 1) {
-                emit2(out, peBlock(), k);
+                emit2(out, peBlock(), j);
                 nome.Port.cellsPush(stack, mirror(k));
                 j = nextReal(toks, j + 3, n);
             } else if (k == Csstokens.ctFunction()) {
@@ -227,7 +227,8 @@ public final class Cssparse {
         int e = valuesTo(out, stack, toks, colon + 3, n, stop);
         int bang = lastTwoImportant(out, mark + 2, toks);
         if (bang >= 0) {
-            emit2(out, peImportant(), bang);
+            int bt = nome.Port.cellsAt(out, bang + 1);
+            emit2(out, peImportant(), bt);
         }
         emit2(out, peClose(), 0);
         return e;
@@ -253,7 +254,7 @@ public final class Cssparse {
                 nome.Port.cellsDrop(stack, nome.Port.cellsLen(stack) - 1);
                 j = nextReal(toks, j + 3, n);
             } else if (opensBlock(k) == 1) {
-                emit2(out, peBlock(), k);
+                emit2(out, peBlock(), j);
                 nome.Port.cellsPush(stack, mirror(k));
                 j = nextReal(toks, j + 3, n);
             } else if (k == Csstokens.ctFunction()) {
@@ -278,7 +279,7 @@ public final class Cssparse {
         // outermost level -- `@media (x) { }` and `@import url(x);` are the
         // same rule read to different terminators.
         emit2(out, peAtRule(), i);
-        emit2(out, pePrelude(), 0);
+        emit2(out, pePrelude(), i + 3);
         int e = valuesToEither(out, stack, toks, i + 3, n);
         emit2(out, peClose(), 0);
         if (e >= n) {
@@ -291,7 +292,7 @@ public final class Cssparse {
             emit2(out, peClose(), 0);
             return e + 3;
         }
-        emit2(out, peBody(), Csstokens.ctLbrace());
+        emit2(out, peBody(), e);
         int b = valuesTo(out, stack, toks, e + 3, n, Csstokens.ctRbrace());
         emit2(out, peClose(), 0);
         emit2(out, peClose(), 0);
@@ -338,8 +339,8 @@ public final class Cssparse {
         // dropped -- which is why `div > p` alone contributes nothing to a
         // stylesheet while `@foo` alone is a rule.
         int mark = nome.Port.cellsLen(out);
-        emit2(out, peQualified(), 0);
-        emit2(out, pePrelude(), 0);
+        emit2(out, peQualified(), i);
+        emit2(out, pePrelude(), i);
         int e = preludeTo(out, stack, toks, i, n, nested);
         emit2(out, peClose(), 0);
         if (ranOut(toks, e, n) == 1) {
@@ -347,7 +348,7 @@ public final class Cssparse {
             emit2(out, peError(), 0);
             return pastStop(toks, e, n);
         }
-        emit2(out, peBody(), Csstokens.ctLbrace());
+        emit2(out, peBody(), e);
         int b = valuesTo(out, stack, toks, e + 3, n, Csstokens.ctRbrace());
         emit2(out, peClose(), 0);
         emit2(out, peClose(), 0);
@@ -399,8 +400,8 @@ public final class Cssparse {
     public static int ruleAt(nome.Port.Cells out, nome.Port.Cells stack, nome.Port.Cells toks, int j, int n) {
         // One rule, at-rule or qualified, and where the next one starts.
         if (nome.Port.cellsAt(toks, j) == Csstokens.ctAtKeyword()) {
-            int e = atRule(out, stack, toks, j, n);
-            return skipSpace(toks, e, n);
+            int atEnd = atRule(out, stack, toks, j, n);
+            return skipSpace(toks, atEnd, n);
         }
         int e = qualifiedRule(out, stack, toks, j, n, 0);
         return skipSpace(toks, e, n);

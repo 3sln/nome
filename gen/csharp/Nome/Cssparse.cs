@@ -128,7 +128,7 @@ public static class Cssparse {
                 nome.Port.CellsDrop(stack, nome.Port.CellsLen(stack) - 1);
                 j = NextReal(toks, j + 3, n);
             } else if (OpensBlock(k) == 1) {
-                Emit2(@out, PeBlock(), k);
+                Emit2(@out, PeBlock(), j);
                 nome.Port.CellsPush(stack, Mirror(k));
                 j = NextReal(toks, j + 3, n);
             } else if (k == Csstokens.CtFunction()) {
@@ -227,7 +227,8 @@ public static class Cssparse {
         int e = ValuesTo(@out, stack, toks, colon + 3, n, stop);
         int bang = LastTwoImportant(@out, mark + 2, toks);
         if (bang >= 0) {
-            Emit2(@out, PeImportant(), bang);
+            int bt = nome.Port.CellsAt(@out, bang + 1);
+            Emit2(@out, PeImportant(), bt);
         }
         Emit2(@out, PeClose(), 0);
         return e;
@@ -253,7 +254,7 @@ public static class Cssparse {
                 nome.Port.CellsDrop(stack, nome.Port.CellsLen(stack) - 1);
                 j = NextReal(toks, j + 3, n);
             } else if (OpensBlock(k) == 1) {
-                Emit2(@out, PeBlock(), k);
+                Emit2(@out, PeBlock(), j);
                 nome.Port.CellsPush(stack, Mirror(k));
                 j = NextReal(toks, j + 3, n);
             } else if (k == Csstokens.CtFunction()) {
@@ -278,7 +279,7 @@ public static class Cssparse {
         // outermost level -- `@media (x) { }` and `@import url(x);` are the
         // same rule read to different terminators.
         Emit2(@out, PeAtRule(), i);
-        Emit2(@out, PePrelude(), 0);
+        Emit2(@out, PePrelude(), i + 3);
         int e = ValuesToEither(@out, stack, toks, i + 3, n);
         Emit2(@out, PeClose(), 0);
         if (e >= n) {
@@ -291,7 +292,7 @@ public static class Cssparse {
             Emit2(@out, PeClose(), 0);
             return e + 3;
         }
-        Emit2(@out, PeBody(), Csstokens.CtLbrace());
+        Emit2(@out, PeBody(), e);
         int b = ValuesTo(@out, stack, toks, e + 3, n, Csstokens.CtRbrace());
         Emit2(@out, PeClose(), 0);
         Emit2(@out, PeClose(), 0);
@@ -338,8 +339,8 @@ public static class Cssparse {
         // dropped -- which is why `div > p` alone contributes nothing to a
         // stylesheet while `@foo` alone is a rule.
         int mark = nome.Port.CellsLen(@out);
-        Emit2(@out, PeQualified(), 0);
-        Emit2(@out, PePrelude(), 0);
+        Emit2(@out, PeQualified(), i);
+        Emit2(@out, PePrelude(), i);
         int e = PreludeTo(@out, stack, toks, i, n, nested);
         Emit2(@out, PeClose(), 0);
         if (RanOut(toks, e, n) == 1) {
@@ -347,7 +348,7 @@ public static class Cssparse {
             Emit2(@out, PeError(), 0);
             return PastStop(toks, e, n);
         }
-        Emit2(@out, PeBody(), Csstokens.CtLbrace());
+        Emit2(@out, PeBody(), e);
         int b = ValuesTo(@out, stack, toks, e + 3, n, Csstokens.CtRbrace());
         Emit2(@out, PeClose(), 0);
         Emit2(@out, PeClose(), 0);
@@ -399,8 +400,8 @@ public static class Cssparse {
     internal static int RuleAt(nome.Port.Cells @out, nome.Port.Cells stack, nome.Port.Cells toks, int j, int n) {
         // One rule, at-rule or qualified, and where the next one starts.
         if (nome.Port.CellsAt(toks, j) == Csstokens.CtAtKeyword()) {
-            int e = AtRule(@out, stack, toks, j, n);
-            return SkipSpace(toks, e, n);
+            int atEnd = AtRule(@out, stack, toks, j, n);
+            return SkipSpace(toks, atEnd, n);
         }
         int e = QualifiedRule(@out, stack, toks, j, n, 0);
         return SkipSpace(toks, e, n);

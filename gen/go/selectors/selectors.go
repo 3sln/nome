@@ -1480,13 +1480,23 @@ func SelectorList(out *port.Cells, b []byte, toks *port.Cells, i int32, n int32,
 }
 
 func ParseSelector(out *port.Cells, b []byte, toks *port.Cells) int32 {
-	// A whole selector, as `querySelectorAll` takes one. Answers the
-	// length of the compiled program, or -1 for a selector that must
-	// be REFUSED -- CSS makes an unparsable selector invalidate its
-	// rule rather than match nothing, and a DOM API throw.
-	var n int32 = port.CellsLen(toks)
+	// A whole selector, as `querySelectorAll` takes one.
+	return ParseSelectorRange(out, b, toks, 0, port.CellsLen(toks))
+}
+
+func ParseSelectorRange(out *port.Cells, b []byte, toks *port.Cells, from int32, n int32) int32 {
+	// A selector written as a TOKEN RANGE, which is what a style
+	// rule's prelude is: the tokens are the stylesheet's and the
+	// selector is a window onto them. Answers the length of the
+	// compiled program, or -1 for a selector that must be REFUSED --
+	// CSS makes an unparsable selector invalidate its rule rather than
+	// match nothing, and a DOM API throw.
+	//
+	// APPENDED WHEREVER `out` ALREADY ENDS, so one arena holds every
+	// selector in a stylesheet back to back and a rule is an offset
+	// and a length into it.
 	var mark int32 = port.CellsLen(out)
-	var e int32 = SelectorList(out, b, toks, 0, n, 0)
+	var e int32 = SelectorList(out, b, toks, from, n, 0)
 	if e < 0 {
 		port.CellsDrop(out, mark)
 		return SelInvalid()
@@ -2415,4 +2425,179 @@ func ParseAnB(out *port.Cells, b []byte, toks *port.Cells) int32 {
 func Matches(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte, toks *port.Cells, prog *port.Cells, bounds *port.Cells, el int32, root int32) int32 {
 	// Does this element match the compiled selector? The entry point.
 	return MatchList(nodes, attrs, text, b, toks, prog, bounds, 0, port.CellsLen(prog), el, root)
+}
+
+func SpecPack(a int32, c int32, d int32) int32 {
+	// SATURATING AT A THOUSAND AND TWENTY-THREE of each, which is a
+	// bound no author reaches and a bound a generated stylesheet
+	// could -- so it saturates rather than carrying into the field
+	// above, where one extra class would outrank an id.
+	return ((specCap(a) * 1048576) + (specCap(c) * 1024)) + specCap(d)
+}
+
+func specCap(v int32) int32 {
+	if v > 1023 {
+		return 1023
+	}
+	return v
+}
+
+func SelectorAt(prog *port.Cells, base int32, k int32) int32 {
+	// Where the `k`th complex selector of the list at `base` begins,
+	// or -1. `base` is where that list starts in the arena, which is
+	// zero for a selector compiled on its own and a rule's offset for
+	// one compiled into a stylesheet.
+	var i int32 = base
+	var seen int32 = 0
+	var n int32 = port.CellsLen(prog)
+	if k == 0 {
+		return base
+	}
+	for i < n {
+		var op int32 = port.CellsAt(prog, i)
+		if op == OpEnd() {
+			return -1
+		}
+		if op == OpOr() {
+			seen += 1
+			if seen == k {
+				return i + 1
+			}
+		}
+		i += opWidth(prog, i)
+	}
+	return -1
+}
+
+func SelectorCount(prog *port.Cells, base int32) int32 {
+	var i int32 = base
+	var count int32 = 1
+	var n int32 = port.CellsLen(prog)
+	for i < n {
+		var op int32 = port.CellsAt(prog, i)
+		if op == OpEnd() {
+			return count
+		}
+		if op == OpOr() {
+			count += 1
+		}
+		i += opWidth(prog, i)
+	}
+	return count
+}
+
+func Specificity(prog *port.Cells, at int32) int32 {
+	// The packed specificity of the complex selector at `at`.
+	var i int32 = at
+	var ids int32 = 0
+	var classes int32 = 0
+	var types int32 = 0
+	var more int32 = 1
+	for more == 1 {
+		var op int32 = port.CellsAt(prog, i)
+		if op == OpEnd() {
+			more = 0
+		} else if op == OpOr() {
+			more = 0
+		} else {
+			if op == OpId() {
+				ids += 1
+			}
+			if op == OpClass() {
+				classes += 1
+			}
+			if op == OpAttr() {
+				classes += 1
+			}
+			if op == OpLang() {
+				classes += 1
+			}
+			if op == OpNth() {
+				classes += 1
+			}
+			if op == OpType() {
+				types += 1
+			}
+			if op == OpPseudo() {
+				if isElementPseudo(port.CellsAt(prog, i+1)) == 1 {
+					types += 1
+				} else {
+					classes += 1
+				}
+			}
+			if op == OpSub() {
+				ids += subIds(prog, i)
+				classes += subClasses(prog, i)
+				types += subTypes(prog, i)
+			}
+			i += opWidth(prog, i)
+		}
+	}
+	return SpecPack(ids, classes, types)
+}
+
+func isElementPseudo(code int32) int32 {
+	// A pseudo-ELEMENT counts as a type, a pseudo-CLASS as a class.
+	if code >= PsBefore() {
+		return 1
+	}
+	return 0
+}
+
+func subBest(prog *port.Cells, i int32) int32 {
+	// The most specific member of a functional pseudo's argument, as
+	// a packed triple -- which is what `:is()`, `:not()` and `:has()`
+	// all take. `:where()` takes NOTHING, which is the whole point of
+	// it, so it answers zero.
+	var code int32 = port.CellsAt(prog, i+1)
+	var from int32 = i + 3
+	var stop int32 = from + port.CellsAt(prog, i+2)
+	if code == PsWhere() {
+		return 0
+	}
+	var j int32 = from
+	var best int32 = 0
+	for j < stop {
+		var s int32 = Specificity(prog, j)
+		if s > best {
+			best = s
+		}
+		j = pastOne(prog, j, stop)
+	}
+	if code == PsSlotted() {
+		return best + SpecPack(0, 0, 1)
+	}
+	if code == PsPart() {
+		return best + SpecPack(0, 0, 1)
+	}
+	return best
+}
+
+func pastOne(prog *port.Cells, at int32, stop int32) int32 {
+	// Past one complex selector of a sub-list, to the next member or
+	// to the end.
+	var i int32 = at
+	for i < stop {
+		var op int32 = port.CellsAt(prog, i)
+		if op == OpEnd() {
+			return stop
+		}
+		if op == OpOr() {
+			return i + 1
+		}
+		i += opWidth(prog, i)
+	}
+	return stop
+}
+
+func subIds(prog *port.Cells, i int32) int32 {
+	return subBest(prog, i) / 1048576
+}
+
+func subClasses(prog *port.Cells, i int32) int32 {
+	return (subBest(prog, i) / 1024) % 1024
+}
+
+func subTypes(prog *port.Cells, i int32) int32 {
+	return subBest(prog, i) % 1024
 }

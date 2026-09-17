@@ -151,7 +151,7 @@ func ValuesTo(out *port.Cells, stack *port.Cells, toks *port.Cells, i int32, n i
 			port.CellsDrop(stack, port.CellsLen(stack)-1)
 			j = NextReal(toks, j+3, n)
 		} else if opensBlock(k) == 1 {
-			emit2(out, PeBlock(), k)
+			emit2(out, PeBlock(), j)
 			port.CellsPush(stack, mirror(k))
 			j = NextReal(toks, j+3, n)
 		} else if k == csstokens.CtFunction() {
@@ -253,7 +253,8 @@ func Declaration(out *port.Cells, stack *port.Cells, toks *port.Cells, i int32, 
 	var e int32 = ValuesTo(out, stack, toks, colon+3, n, stop)
 	var bang int32 = lastTwoImportant(out, mark+2, toks)
 	if bang >= 0 {
-		emit2(out, PeImportant(), bang)
+		var bt int32 = port.CellsAt(out, bang+1)
+		emit2(out, PeImportant(), bt)
 	}
 	emit2(out, PeClose(), 0)
 	return e
@@ -280,7 +281,7 @@ func valuesToEither(out *port.Cells, stack *port.Cells, toks *port.Cells, i int3
 			port.CellsDrop(stack, port.CellsLen(stack)-1)
 			j = NextReal(toks, j+3, n)
 		} else if opensBlock(k) == 1 {
-			emit2(out, PeBlock(), k)
+			emit2(out, PeBlock(), j)
 			port.CellsPush(stack, mirror(k))
 			j = NextReal(toks, j+3, n)
 		} else if k == csstokens.CtFunction() {
@@ -306,7 +307,7 @@ func AtRule(out *port.Cells, stack *port.Cells, toks *port.Cells, i int32, n int
 	// outermost level -- `@media (x) { }` and `@import url(x);` are the
 	// same rule read to different terminators.
 	emit2(out, PeAtRule(), i)
-	emit2(out, PePrelude(), 0)
+	emit2(out, PePrelude(), i+3)
 	var e int32 = valuesToEither(out, stack, toks, i+3, n)
 	emit2(out, PeClose(), 0)
 	if e >= n {
@@ -319,7 +320,7 @@ func AtRule(out *port.Cells, stack *port.Cells, toks *port.Cells, i int32, n int
 		emit2(out, PeClose(), 0)
 		return e + 3
 	}
-	emit2(out, PeBody(), csstokens.CtLbrace())
+	emit2(out, PeBody(), e)
 	var b int32 = ValuesTo(out, stack, toks, e+3, n, csstokens.CtRbrace())
 	emit2(out, PeClose(), 0)
 	emit2(out, PeClose(), 0)
@@ -370,8 +371,8 @@ func QualifiedRule(out *port.Cells, stack *port.Cells, toks *port.Cells, i int32
 	// dropped -- which is why `div > p` alone contributes nothing to a
 	// stylesheet while `@foo` alone is a rule.
 	var mark int32 = port.CellsLen(out)
-	emit2(out, PeQualified(), 0)
-	emit2(out, PePrelude(), 0)
+	emit2(out, PeQualified(), i)
+	emit2(out, PePrelude(), i)
 	var e int32 = preludeTo(out, stack, toks, i, n, nested)
 	emit2(out, PeClose(), 0)
 	if ranOut(toks, e, n) == 1 {
@@ -379,7 +380,7 @@ func QualifiedRule(out *port.Cells, stack *port.Cells, toks *port.Cells, i int32
 		emit2(out, PeError(), 0)
 		return pastStop(toks, e, n)
 	}
-	emit2(out, PeBody(), csstokens.CtLbrace())
+	emit2(out, PeBody(), e)
 	var b int32 = ValuesTo(out, stack, toks, e+3, n, csstokens.CtRbrace())
 	emit2(out, PeClose(), 0)
 	emit2(out, PeClose(), 0)
@@ -435,8 +436,8 @@ func DeclarationList(out *port.Cells, stack *port.Cells, toks *port.Cells, i int
 func ruleAt(out *port.Cells, stack *port.Cells, toks *port.Cells, j int32, n int32) int32 {
 	// One rule, at-rule or qualified, and where the next one starts.
 	if port.CellsAt(toks, j) == csstokens.CtAtKeyword() {
-		var e int32 = AtRule(out, stack, toks, j, n)
-		return skipSpace(toks, e, n)
+		var atEnd int32 = AtRule(out, stack, toks, j, n)
+		return skipSpace(toks, atEnd, n)
 	}
 	var e int32 = QualifiedRule(out, stack, toks, j, n, 0)
 	return skipSpace(toks, e, n)

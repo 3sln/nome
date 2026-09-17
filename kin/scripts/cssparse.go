@@ -278,7 +278,7 @@ func (d doc) rebuild(i int, stop int) ([]any, int) {
 		case 2: // simple block
 			kids, ni := d.rebuild(i, stop)
 			i = ni
-			name := map[int32]string{18: "[]", 20: "()", 22: "{}"}[aux]
+			name := map[int32]string{18: "[]", 20: "()", 22: "{}"}[d.kindAt(aux)]
 			out = append(out, append([]any{name}, kids...))
 		case 3: // function
 			kids, ni := d.rebuild(i, stop)
@@ -311,6 +311,12 @@ func (d doc) rebuild(i int, stop int) ([]any, int) {
 		}
 	}
 	return out, i
+}
+
+// kindAt answers the kind of the token an event points at. Every event's aux
+// is a token index -- including the two that used to carry a kind instead.
+func (d doc) kindAt(t int32) int32 {
+	return d.toks[t]
 }
 
 // expect reads one bracketed group (a prelude or a body) that the stream says
@@ -362,7 +368,7 @@ func (d doc) declValue(i int) (declared, int) {
 		case 2:
 			kids, ni := d.rebuild(i, 0)
 			i = ni
-			name := map[int32]string{18: "[]", 20: "()", 22: "{}"}[aux]
+			name := map[int32]string{18: "[]", 20: "()", 22: "{}"}[d.kindAt(aux)]
 			out = append(out, append([]any{name}, kids...))
 		case 3:
 			kids, ni := d.rebuild(i, 0)

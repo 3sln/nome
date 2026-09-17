@@ -687,8 +687,30 @@ live with it.
     signless integer after the second is negated. All three are productions
     the spec names, and all three read as bugs until you look.
   - [ ] `@media`/`@supports` condition grammar, and the `one_*` entry points.
-  - [ ] A stylesheet the rest of the pipeline can hold: rules into an arena,
-    which is what P2.17's cascade will walk repeatedly.
+  - [x] **A stylesheet the rest of the pipeline can hold.** `kin/sheet.kin`:
+    three arenas — fixed-stride rule records, fixed-stride declaration
+    records, and one selector program arena every style rule points into with
+    an offset and a length. Nothing is copied that the token stream already
+    holds: a declaration is a name token and a token range.
+
+    **The nesting is a worklist, not recursion.** CSS Syntax hands back a rule
+    whose body is raw component values and leaves the consumer to decide what
+    they are — `@media` holds rules, `@font-face` holds declarations, and a
+    style rule holds declarations and, since CSS Nesting, more style rules.
+    Each body becomes a job and the jobs are worked through in order, so how
+    deeply a document nests never reaches a call stack (D83 again).
+
+    **Specificity lives with the selector**, not with the rule: a list has
+    none, only its members do, so `selector-at` walks the list and
+    `specificity` answers one member. Packed ten bits at a time, saturating,
+    so the cascade compares with `<`.
+
+    Gate: the arena is dumped and compared against `test/ir/sheet.ir` in all
+    four languages. That is a REGRESSION gate, not a conformance one — it
+    proves the four agree and that the shape has not moved, and it proves
+    nothing about whether the shape is right. The conformance evidence for
+    this arrives with the cascade, which is the first thing that can be
+    scored against a browser's answer.
 - [~] **P2.10 — Selector parsing** and matching.
   - [x] **The parser. 241 of 241**, and a gate — every valid selector parses
     and every invalid one is refused; `bb selectors`, and in the
@@ -1039,6 +1061,9 @@ would rather kin stayed still).
 | [ ] | D42 | A probe that decides whether to emit must not itself emit | `a&amp;b` came out `charref, "a", "b"`: deciding whether to flush the pending text requires knowing whether this is a reference, and finding that out had already emitted one. The parse functions are pure and the caller emits |
 | [ ] | D40 | Go's unit is `{:name <package> :qualified <import path>}` on the target, not a kin change | kin already carries both: `unit-import` reads `:qualified` for a header, `default-cross-unit` reads `:name` for a reference. The target describes its own language, as `:reserved` and `:local-name` do |
 | [ ] | D41 | `emit` always emits every source, never one | A namespace resolves a reference against what another EXPORTS, and a generated namespace's exports exist only once it is analysed. `emit-all!` walks the DAG and is atomic over the batch |
+| [ ] | D104 | Every parse event's aux is a TOKEN INDEX, and for a while four of them were not | `pe-block` and `pe-body` carried the opener's kind, `pe-prelude` and `pe-qualified` carried nothing, and `pe-important` carried an index into the event stream. An index yields the kind and the kind does not yield the index -- and a consumer that wants to re-read a block, compile a prelude or find where a value ends needs all three |
+| [ ] | D103 | Specificity belongs to a selector, not to a rule | `a, #b` has two of them, and which one applies is which one matched. So the arena stores the rule's program offset and the cascade asks `specificity` about the member that matched. Packed ten bits at a time and saturating, because one extra class must never outrank an id |
+| [ ] | D102 | The stylesheet arena's gate is a REGRESSION gate and says so | Four languages agreeing on a dump proves they agree and that the shape has not moved; it proves nothing about whether the shape is right. The conformance evidence arrives with the cascade, which is the first thing that can be scored against a browser's answer -- and claiming otherwise would be the kind of green light this project exists to avoid |
 | [ ] | D101 | A row that is right to within one 64th of a pixel passes, and the count of them prints | `round(10cm,6cm) == 12cm` asks whether two spellings of one physical length agree. A float engine says yes exactly; nome rounds each literal to the layout unit first, so they can land a 64th apart. That is SPEC 7's documented cost, not a defect -- and it is also how a defect would start, so the number is on every run and two is what it should be |
 | [ ] | D100 | There is no infinity and no NaN: an infinite result saturates and a NaN one invalidates the declaration | CSS Values 4 gives both a meaning and a 32-bit integer has neither. The alternative is a float in the middle of every length, which costs the identity gate. SPEC 7 states the divergence and `test/css-lengths/exclusions.txt` names the nineteen conformance rows it costs |
 | [ ] | D99 | A bare `0` is a NUMBER here, and the property grammar is what may also take it as a length | The first version answered `lk-px`, on the grounds that `margin: 0` means zero pixels -- which is true and is still the wrong place to decide it, because `mod(0, 2)` is a number modulo a number and a layer that had already called the zero a length made it a type error. What `0` IS depends on where it is written |

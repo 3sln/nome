@@ -44,11 +44,13 @@ fails=0
 ir_want=$(cat test/ir/layout-100.ir)
 tracks_want=$(cat test/ir/tracks-600.ir)
 tokens_want=$(cat test/ir/tokens.ir)
+sheet_want=$(cat test/ir/sheet.ir)
 report() {                      # report <target> <output>
   answer=$(printf '%s\n' "$2" | sed -n 1p)
   ir=$(printf '%s\n' "$2" | sed -n 2p | sed 's/ *$//')
   tr=$(printf '%s\n' "$2" | sed -n 3p | sed 's/ *$//')
   tk=$(printf '%s\n' "$2" | sed -n 4p | sed 's/ *$//')
+  sh=$(printf '%s\n' "$2" | sed -n 5p | sed 's/ *$//')
   echo "  $1 $answer"
   [ "$answer" = "$expected" ] || { echo "    FAIL expected \`$expected\`"; fails=$((fails+1)); }
   if [ "$ir" != "$ir_want" ]; then
@@ -67,6 +69,12 @@ report() {                      # report <target> <output>
     echo "    FAIL the token stream differs from test/ir/tokens.ir"
     echo "      want $tokens_want"
     echo "      got  $tk"
+    fails=$((fails+1))
+  fi
+  if [ "$sh" != "$sheet_want" ]; then
+    echo "    FAIL the stylesheet arena differs from test/ir/sheet.ir"
+    echo "      want $sheet_want"
+    echo "      got  $sh"
     fails=$((fails+1))
   fi
 }
@@ -90,6 +98,8 @@ cp host/rust/src/port.rs "$work/rust/port.rs"
   echo "pub mod cells;"
   echo "pub mod csstokens;"
   echo "pub mod cssvalues;"
+  echo "pub mod sheet;"
+  echo "pub mod cssparse;"
   echo "pub mod colornames;"
   echo "pub mod selectors;"
   echo "pub mod cmap;"
@@ -113,9 +123,10 @@ const SEL: &[u8] = b"a.b#c[d|=\"e\" i] > p:nth-child(2n+1), :not(.x) ~ q";
 const CSS: &[u8] = b"a.b#c{--x:1e5 10px 50% url(u) \"s\" @m /*c*/ !}";
 const COLOR: &[u8] = b"hsla(2.0943951024rad, 75%, 50%, 0.8)";
 const LEN: &[u8] = b"2.54cm";
+const SHEET: &[u8] = b"@import url(a.css);#x .y, a > b{color:red;margin:0 !important}@media print{p{font-size:12pt;.k{color:blue}}}@font-face{font-family:F;src:url(f.woff)}";
 const MATH: &[u8] = b"calc(round(up, mod(-18px, 7px), 3px) + abs(sign(-3)) * clamp(1em, 2.54cm / 3 + 10%, 90px))";
 const PARSE: &[u8] = b"<!DOCTYPE html><p id=a>x<b>y</p>z<li>1<li>2<br>&amp;<!--c-->";
-use nome::{bytes, cells, cmap, csstokens, cssvalues, dom, selectors, tree, fixpoint, fragment, gsub, hello, ir, stamp, tokens, tracks};
+use nome::{bytes, cells, cmap, csstokens, cssvalues, dom, selectors, sheet, tree, fixpoint, fragment, gsub, hello, ir, stamp, tokens, tracks};
 fn main() {
     let font = std::fs::read(std::env::args().nth(1).unwrap()).unwrap();
     let mut cs = port::Cells::new();
@@ -175,6 +186,19 @@ fn main() {
     let mut tk = String::new();
     cells::dump(&mut tk, &mut tkc);
     println!("{}", tk.trim_end());
+    let mut sh = String::new();
+    {
+        let mut st = port::Cells::new();
+        csstokens::css_tokenize(&mut st, SHEET);
+        let (mut rules, mut decls, mut sels) =
+            (port::Cells::new(), port::Cells::new(), port::Cells::new());
+        let (mut jobs, mut ev, mut stk) =
+            (port::Cells::new(), port::Cells::new(), port::Cells::new());
+        sheet::build(&mut rules, &mut decls, &mut sels, &mut jobs, &mut ev,
+                     &mut stk, SHEET, &mut st);
+        sheet::dump(&mut sh, &mut rules, &mut decls, &mut sels);
+    }
+    println!("{}", sh.trim_end());
 }
 fn gpos_kern(font: &[u8]) -> i32 {
     use nome::{cmap, gpos};
@@ -219,6 +243,10 @@ mkdir -p "$work/go/selectors"
 cp gen/go/selectors/selectors.go "$work/go/selectors/selectors.go"
 mkdir -p "$work/go/csstokens"
 cp gen/go/csstokens/csstokens.go "$work/go/csstokens/csstokens.go"
+mkdir -p "$work/go/cssparse"
+cp gen/go/cssparse/cssparse.go "$work/go/cssparse/cssparse.go"
+mkdir -p "$work/go/sheet"
+cp gen/go/sheet/sheet.go "$work/go/sheet/sheet.go"
 mkdir -p "$work/go/cssvalues"
 cp gen/go/cssvalues/cssvalues.go "$work/go/cssvalues/cssvalues.go"
 mkdir -p "$work/go/colornames"
@@ -251,6 +279,7 @@ import (
 	"nome/cssvalues"
 	"nome/dom"
 	"nome/selectors"
+	"nome/sheet"
 	"nome/tree"
 	"nome/gpos"
 	"nome/ir"
@@ -275,6 +304,17 @@ func selProbe() int32 {
 const cssSrc = "a.b#c{--x:1e5 10px 50% url(u) \"s\" @m /*c*/ !}"
 
 const colorSrc = "hsla(2.0943951024rad, 75%, 50%, 0.8)"
+
+const sheetSrc = `@import url(a.css);#x .y, a > b{color:red;margin:0 !important}@media print{p{font-size:12pt;.k{color:blue}}}@font-face{font-family:F;src:url(f.woff)}`
+
+func sheetDump(sh *strings.Builder) {
+	st := port.NewCells()
+	csstokens.CssTokenize(st, []byte(sheetSrc))
+	rules, decls, sels := port.NewCells(), port.NewCells(), port.NewCells()
+	jobs, ev, stk := port.NewCells(), port.NewCells(), port.NewCells()
+	sheet.Build(rules, decls, sels, jobs, ev, stk, []byte(sheetSrc), st)
+	sheet.Dump(sh, rules, decls, sels)
+}
 
 const lenSrc = "2.54cm"
 
@@ -339,6 +379,9 @@ func main() {
 	var tk strings.Builder
 	cells.Dump(&tk, tkc)
 	fmt.Println(strings.TrimRight(tk.String(), " "))
+	var sh strings.Builder
+	sheetDump(&sh)
+	fmt.Println(strings.TrimRight(sh.String(), " "))
 }
 MAIN
 # gofmt is the tightest check available on the Go side and it is free: it
@@ -356,7 +399,7 @@ JDK="${NOME_JDK:-/opt/homebrew/opt/openjdk}"
 [ -x "$JDK/bin/javac" ] || JDK=$(/usr/libexec/java_home 2>/dev/null || true)
 if [ -x "$JDK/bin/javac" ]; then
   mkdir -p "$work/java/nome"
-  cp gen/java/nome/Cssvalues.java gen/java/nome/Colornames.java gen/java/nome/Selectors.java gen/java/nome/Csstokens.java gen/java/nome/Tags.java gen/java/nome/Tree.java gen/java/nome/Dom.java gen/java/nome/Cells.java gen/java/nome/Entities.java gen/java/nome/Hello.java gen/java/nome/Fragment.java gen/java/nome/Fixpoint.java gen/java/nome/Bytes.java gen/java/nome/Cmap.java gen/java/nome/Gsub.java gen/java/nome/Gpos.java gen/java/nome/Ir.java gen/java/nome/Tracks.java gen/java/nome/Stamp.java gen/java/nome/Tokens.java host/java/nome/Port.java "$work/java/nome/"
+  cp gen/java/nome/Cssparse.java gen/java/nome/Sheet.java gen/java/nome/Cssvalues.java gen/java/nome/Colornames.java gen/java/nome/Selectors.java gen/java/nome/Csstokens.java gen/java/nome/Tags.java gen/java/nome/Tree.java gen/java/nome/Dom.java gen/java/nome/Cells.java gen/java/nome/Entities.java gen/java/nome/Hello.java gen/java/nome/Fragment.java gen/java/nome/Fixpoint.java gen/java/nome/Bytes.java gen/java/nome/Cmap.java gen/java/nome/Gsub.java gen/java/nome/Gpos.java gen/java/nome/Ir.java gen/java/nome/Tracks.java gen/java/nome/Stamp.java gen/java/nome/Tokens.java host/java/nome/Port.java "$work/java/nome/"
   cat > "$work/java/Main.java" <<'MAIN'
 public class Main {
     static final String SEL = "a.b#c[d|=\"e\" i] > p:nth-child(2n+1), :not(.x) ~ q";
@@ -381,6 +424,8 @@ public class Main {
         nome.Csstokens.cssTokenize(ct, cb);
         return nome.Cssvalues.probe(nome.Port.newCells(), cb, ct);
     }
+
+    static final String SHEET = "@import url(a.css);#x .y, a > b{color:red;margin:0 !important}@media print{p{font-size:12pt;.k{color:blue}}}@font-face{font-family:F;src:url(f.woff)}";
 
     static final String LEN = "2.54cm";
 
@@ -453,10 +498,21 @@ public class Main {
         StringBuilder tk = new StringBuilder();
         nome.Cells.dump(tk, tkc);
         System.out.println(tk.toString().stripTrailing());
+        StringBuilder sh = new StringBuilder();
+        byte[] sb2 = SHEET.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        nome.Port.Cells st2 = nome.Port.newCells();
+        nome.Csstokens.cssTokenize(st2, sb2);
+        nome.Port.Cells rules = nome.Port.newCells();
+        nome.Port.Cells dcls = nome.Port.newCells();
+        nome.Port.Cells sels = nome.Port.newCells();
+        nome.Sheet.build(rules, dcls, sels, nome.Port.newCells(),
+            nome.Port.newCells(), nome.Port.newCells(), sb2, st2);
+        nome.Sheet.dump(sh, rules, dcls, sels);
+        System.out.println(sh.toString().stripTrailing());
     }
 }
 MAIN
-  if out=$(cd "$work/java" && "$JDK/bin/javac" -d . nome/Cssvalues.java nome/Colornames.java nome/Selectors.java nome/Csstokens.java nome/Tags.java nome/Tree.java nome/Dom.java nome/Cells.java nome/Entities.java nome/Hello.java nome/Fragment.java nome/Fixpoint.java nome/Bytes.java nome/Cmap.java nome/Gsub.java nome/Gpos.java nome/Ir.java nome/Tracks.java nome/Stamp.java nome/Tokens.java nome/Port.java Main.java 2>&1 \
+  if out=$(cd "$work/java" && "$JDK/bin/javac" -d . nome/Cssparse.java nome/Sheet.java nome/Cssvalues.java nome/Colornames.java nome/Selectors.java nome/Csstokens.java nome/Tags.java nome/Tree.java nome/Dom.java nome/Cells.java nome/Entities.java nome/Hello.java nome/Fragment.java nome/Fixpoint.java nome/Bytes.java nome/Cmap.java nome/Gsub.java nome/Gpos.java nome/Ir.java nome/Tracks.java nome/Stamp.java nome/Tokens.java nome/Port.java Main.java 2>&1 \
              && "$JDK/bin/java" Main "$font" 2>&1); then
     report "java   " "$out"
   else
@@ -469,8 +525,9 @@ fi
 # --- C# ---------------------------------------------------------------------
 if command -v dotnet > /dev/null 2>&1; then
   mkdir -p "$work/cs"
-  cp gen/csharp/Nome/Cssvalues.cs gen/csharp/Nome/Colornames.cs gen/csharp/Nome/Selectors.cs gen/csharp/Nome/Csstokens.cs gen/csharp/Nome/Tags.cs gen/csharp/Nome/Tree.cs gen/csharp/Nome/Dom.cs gen/csharp/Nome/Cells.cs gen/csharp/Nome/Entities.cs gen/csharp/Nome/Hello.cs gen/csharp/Nome/Fragment.cs gen/csharp/Nome/Fixpoint.cs gen/csharp/Nome/Bytes.cs gen/csharp/Nome/Cmap.cs gen/csharp/Nome/Gsub.cs gen/csharp/Nome/Gpos.cs gen/csharp/Nome/Ir.cs gen/csharp/Nome/Tracks.cs gen/csharp/Nome/Stamp.cs gen/csharp/Nome/Tokens.cs host/csharp/Nome/Port.cs "$work/cs/"
+  cp gen/csharp/Nome/Cssparse.cs gen/csharp/Nome/Sheet.cs gen/csharp/Nome/Cssvalues.cs gen/csharp/Nome/Colornames.cs gen/csharp/Nome/Selectors.cs gen/csharp/Nome/Csstokens.cs gen/csharp/Nome/Tags.cs gen/csharp/Nome/Tree.cs gen/csharp/Nome/Dom.cs gen/csharp/Nome/Cells.cs gen/csharp/Nome/Entities.cs gen/csharp/Nome/Hello.cs gen/csharp/Nome/Fragment.cs gen/csharp/Nome/Fixpoint.cs gen/csharp/Nome/Bytes.cs gen/csharp/Nome/Cmap.cs gen/csharp/Nome/Gsub.cs gen/csharp/Nome/Gpos.cs gen/csharp/Nome/Ir.cs gen/csharp/Nome/Tracks.cs gen/csharp/Nome/Stamp.cs gen/csharp/Nome/Tokens.cs host/csharp/Nome/Port.cs "$work/cs/"
   cat > "$work/cs/Program.cs" <<'MAIN'
+const string SheetSrc = "@import url(a.css);#x .y, a > b{color:red;margin:0 !important}@media print{p{font-size:12pt;.k{color:blue}}}@font-face{font-family:F;src:url(f.woff)}";
 byte[] font = System.IO.File.ReadAllBytes(args[0]);
 System.Console.WriteLine(nome.Hello.Gcd(12, 18) + " " + nome.Hello.Gcd(42, 63)
                          + " " + nome.Hello.LabelBytes()
@@ -548,6 +605,19 @@ nome.Tokens.Tokenize(tkc, System.Text.Encoding.UTF8.GetBytes("<!DOCTYPE html><ti
 var tk = new System.Text.StringBuilder();
 nome.Cells.Dump(tk, tkc);
 System.Console.WriteLine(tk.ToString().TrimEnd());
+var sh = new System.Text.StringBuilder();
+{
+    byte[] sb2 = System.Text.Encoding.UTF8.GetBytes(SheetSrc);
+    var st2 = nome.Port.NewCells();
+    nome.Csstokens.CssTokenize(st2, sb2);
+    var rules = nome.Port.NewCells();
+    var dcls = nome.Port.NewCells();
+    var sels = nome.Port.NewCells();
+    nome.Sheet.Build(rules, dcls, sels, nome.Port.NewCells(),
+        nome.Port.NewCells(), nome.Port.NewCells(), sb2, st2);
+    nome.Sheet.Dump(sh, rules, dcls, sels);
+}
+System.Console.WriteLine(sh.ToString().TrimEnd());
 MAIN
   cat > "$work/cs/cs.csproj" <<'PROJ'
 <Project Sdk="Microsoft.NET.Sdk">

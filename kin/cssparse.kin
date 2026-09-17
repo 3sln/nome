@@ -27,6 +27,14 @@
 (defn ^:pub ^I32 pe-token [] (return 0))
 (defn ^:pub ^I32 pe-close [] (return 1))
 (defn ^:pub ^I32 pe-block [] (return 2))
+;; EVERY EVENT'S AUX IS A TOKEN INDEX, and for a while four of them were not:
+;; `pe-block` and `pe-body` carried the opener's KIND, which is derivable from
+;; the index and the index is not derivable from the kind, and `pe-prelude`
+;; and `pe-qualified` carried nothing at all. A consumer that wants to re-read
+;; a block's contents -- which is what `@media` needs, since Syntax
+;; deliberately does not know whether a body holds rules or declarations --
+;; needs to know where the block starts, and one that wants to compile a
+;; prelude as a selector needs to know where the prelude starts.
 (defn ^:pub ^I32 pe-function [] (return 3))
 (defn ^:pub ^I32 pe-at-rule [] (return 4))
 (defn ^:pub ^I32 pe-qualified [] (return 5))
@@ -126,7 +134,7 @@
               (cells-drop stack (- (cells-len stack) 1))
               (set j (next-real toks (+ j 3) n)))
           (if (== (opens-block k) 1)
-            (do (emit2 out (pe-block) k)
+            (do (emit2 out (pe-block) j)
                 (cells-push stack (mirror k))
                 (set j (next-real toks (+ j 3) n)))
             (if (== k (ct-function))
@@ -215,8 +223,13 @@
         (emit2 out (pe-declaration) name-at)
         (let [^I32 e (values-to out stack toks (+ colon 3) n stop)
               ^I32 bang (last-two-important out (+ mark 2) toks)]
+          ;; THE TOKEN, NOT THE EVENT. `last-two-important` answers where
+          ;; in the event stream the `!` was found, because that is where it
+          ;; was looking; what a consumer wants is the token, which is also
+          ;; where the value ends.
           (if (>= bang 0)
-            (emit2 out (pe-important) bang))
+            (let [^I32 bt (cells-at out (+ bang 1))]
+              (emit2 out (pe-important) bt)))
           (emit2 out (pe-close) 0)
           (return e))))))
 
@@ -239,7 +252,7 @@
               (cells-drop stack (- (cells-len stack) 1))
               (set j (next-real toks (+ j 3) n)))
           (if (== (opens-block k) 1)
-            (do (emit2 out (pe-block) k)
+            (do (emit2 out (pe-block) j)
                 (cells-push stack (mirror k))
                 (set j (next-real toks (+ j 3) n)))
             (if (== k (ct-function))
@@ -261,7 +274,7 @@
   (comment "outermost level -- `@media (x) { }` and `@import url(x);` are the")
   (comment "same rule read to different terminators.")
   (emit2 out (pe-at-rule) i)
-  (emit2 out (pe-prelude) 0)
+  (emit2 out (pe-prelude) (+ i 3))
   (let [^I32 e (values-to-either out stack toks (+ i 3) n)]
     (emit2 out (pe-close) 0)
     (if (>= e n)
@@ -275,7 +288,7 @@
     ;; A `{` -- the body, read as component values. WHOSE CONTENTS THEY ARE
     ;; is the caller's business: `@media` holds rules and `@font-face` holds
     ;; declarations, and CSS Syntax deliberately does not know which.
-    (emit2 out (pe-body) (ct-lbrace))
+    (emit2 out (pe-body) e)
     (let [^I32 b (values-to out stack toks (+ e 3) n (ct-rbrace))]
       (emit2 out (pe-close) 0)
       (emit2 out (pe-close) 0)
@@ -318,8 +331,8 @@
   (comment "dropped -- which is why `div > p` alone contributes nothing to a")
   (comment "stylesheet while `@foo` alone is a rule.")
   (let [^I32 mark (cells-len out)]
-    (emit2 out (pe-qualified) 0)
-    (emit2 out (pe-prelude) 0)
+    (emit2 out (pe-qualified) i)
+    (emit2 out (pe-prelude) i)
     (let [^I32 e (prelude-to out stack toks i n nested)]
       (emit2 out (pe-close) 0)
       (if (== (ran-out toks e n) 1)
@@ -329,7 +342,7 @@
         (do (cells-drop out mark)
             (emit2 out (pe-error) 0)
             (return (past-stop toks e n))))
-      (emit2 out (pe-body) (ct-lbrace))
+      (emit2 out (pe-body) e)
       (let [^I32 b (values-to out stack toks (+ e 3) n (ct-rbrace))]
         (emit2 out (pe-close) 0)
         (emit2 out (pe-close) 0)
@@ -383,8 +396,8 @@
                     ^I32 j ^I32 n]
   (comment "One rule, at-rule or qualified, and where the next one starts.")
   (if (== (cells-at toks j) (ct-at-keyword))
-    (let [^I32 e (at-rule out stack toks j n)]
-      (return (skip-space toks e n))))
+    (let [^I32 at-end (at-rule out stack toks j n)]
+      (return (skip-space toks at-end n))))
   (let [^I32 e (qualified-rule out stack toks j n 0)]
     (return (skip-space toks e n))))
 

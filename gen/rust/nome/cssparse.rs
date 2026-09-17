@@ -126,7 +126,7 @@ pub fn values_to(mut out: &mut crate::port::Cells, mut stack: &mut crate::port::
             crate::port::cells_drop(stack, crate::port::cells_len(stack) - 1);
             j = next_real(toks, j + 3, n);
         } else if opens_block(k) == 1 {
-            emit2(out, pe_block(), k);
+            emit2(out, pe_block(), j);
             crate::port::cells_push(stack, mirror(k));
             j = next_real(toks, j + 3, n);
         } else if k == ct_function() {
@@ -225,7 +225,8 @@ pub fn declaration(mut out: &mut crate::port::Cells, mut stack: &mut crate::port
     let e: i32 = values_to(out, stack, toks, colon + 3, n, stop);
     let bang: i32 = last_two_important(out, mark + 2, toks);
     if bang >= 0 {
-        emit2(out, pe_important(), bang);
+        let bt: i32 = crate::port::cells_at(out, bang + 1);
+        emit2(out, pe_important(), bt);
     }
     emit2(out, pe_close(), 0);
     return e;
@@ -251,7 +252,7 @@ pub(crate) fn values_to_either(mut out: &mut crate::port::Cells, mut stack: &mut
             crate::port::cells_drop(stack, crate::port::cells_len(stack) - 1);
             j = next_real(toks, j + 3, n);
         } else if opens_block(k) == 1 {
-            emit2(out, pe_block(), k);
+            emit2(out, pe_block(), j);
             crate::port::cells_push(stack, mirror(k));
             j = next_real(toks, j + 3, n);
         } else if k == ct_function() {
@@ -276,7 +277,7 @@ pub fn at_rule(mut out: &mut crate::port::Cells, mut stack: &mut crate::port::Ce
     // outermost level -- `@media (x) { }` and `@import url(x);` are the
     // same rule read to different terminators.
     emit2(out, pe_at_rule(), i);
-    emit2(out, pe_prelude(), 0);
+    emit2(out, pe_prelude(), i + 3);
     let e: i32 = values_to_either(out, stack, toks, i + 3, n);
     emit2(out, pe_close(), 0);
     if e >= n {
@@ -289,7 +290,7 @@ pub fn at_rule(mut out: &mut crate::port::Cells, mut stack: &mut crate::port::Ce
         emit2(out, pe_close(), 0);
         return e + 3;
     }
-    emit2(out, pe_body(), ct_lbrace());
+    emit2(out, pe_body(), e);
     let b: i32 = values_to(out, stack, toks, e + 3, n, ct_rbrace());
     emit2(out, pe_close(), 0);
     emit2(out, pe_close(), 0);
@@ -336,8 +337,8 @@ pub fn qualified_rule(mut out: &mut crate::port::Cells, mut stack: &mut crate::p
     // dropped -- which is why `div > p` alone contributes nothing to a
     // stylesheet while `@foo` alone is a rule.
     let mark: i32 = crate::port::cells_len(out);
-    emit2(out, pe_qualified(), 0);
-    emit2(out, pe_prelude(), 0);
+    emit2(out, pe_qualified(), i);
+    emit2(out, pe_prelude(), i);
     let e: i32 = prelude_to(out, stack, toks, i, n, nested);
     emit2(out, pe_close(), 0);
     if ran_out(toks, e, n) == 1 {
@@ -345,7 +346,7 @@ pub fn qualified_rule(mut out: &mut crate::port::Cells, mut stack: &mut crate::p
         emit2(out, pe_error(), 0);
         return past_stop(toks, e, n);
     }
-    emit2(out, pe_body(), ct_lbrace());
+    emit2(out, pe_body(), e);
     let b: i32 = values_to(out, stack, toks, e + 3, n, ct_rbrace());
     emit2(out, pe_close(), 0);
     emit2(out, pe_close(), 0);
@@ -397,8 +398,8 @@ pub fn declaration_list(mut out: &mut crate::port::Cells, mut stack: &mut crate:
 pub(crate) fn rule_at(mut out: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, toks: &mut crate::port::Cells, j: i32, n: i32) -> i32 {
     // One rule, at-rule or qualified, and where the next one starts.
     if crate::port::cells_at(toks, j) == ct_at_keyword() {
-        let e: i32 = at_rule(out, stack, toks, j, n);
-        return skip_space(toks, e, n);
+        let at_end: i32 = at_rule(out, stack, toks, j, n);
+        return skip_space(toks, at_end, n);
     }
     let e: i32 = qualified_rule(out, stack, toks, j, n, 0);
     return skip_space(toks, e, n);
