@@ -47,7 +47,10 @@ compile, run, and agree.
 > `return` and call have to exist before they can be given `(T, error)`. P0.2 is
 > written first below because it was decided first, which is not the same thing.
 
-- [ ] **P0.2 — The Go error model.** **Decided** (SPEC §3.2): Go follows Rust —
+- [~] **P0.2 — The Go error model.** **Decided** (SPEC §3.2): Go follows Rust —
+  Every sub-task done but **P0.2e**, which is a question rather than work: no
+  case has yet appeared where kin itself must ORIGINATE a failure with no port
+  involved, and until one does the three options below need not be chosen.
   *Depends on P0.3a.*
   `^:throws` gives `(T, error)`, and what Rust's `?` expands to is generated.
   No source change; `^:throws` already means what is needed. Sub-tasks:
@@ -104,19 +107,64 @@ compile, run, and agree.
     Rust's arm needs care whichever is picked: `Err(msg.to_string())` is right
     for a literal and wrong for a `String` already in hand, which is why flint's
     template takes `&{2}`.
-  - [~] **P0.2f** — **short-circuit operators**. REFUSES for now (kin
-    `b8e1d61`), verified wrong first: `(and (> a 0) (ok? a))` hoisted the call
-    above the `if`, so an operand `&&` would have skipped ran unconditionally.
-    - [ ] Still to do: hoist INSIDE the conditional instead of refusing.
-  - [~] **P0.2g** — **loop conditions**. REFUSES for now (kin `b8e1d61`),
-    verified wrong first: `(while (ok? a) ...)` hoisted the test above the loop,
+  - [x] **P0.2f** — **short-circuit operators**. kin `2669305`. Refused by
+    name for a while (kin `b8e1d61`), verified wrong first: `(and (> a 0)
+    (ok? a))` hoisted the call above the `if`, so an operand `&&` would have
+    skipped ran unconditionally.
+
+    A hoisting operand is a GUARDED ASSIGNMENT now. The expression's value is
+    a boolean temporary and every later operand that hoists gets an `if` of
+    its own, so it runs exactly when `&&` would have run it:
+
+        b1 := (a > 0)
+        if b1 {
+            t1, e1 := F(a)
+            if e1 != nil { return 0, e1 }
+            b1 = t1
+        }
+
+    `or` is the same statement with the sense flipped. The first operand
+    always runs, so it hoists normally; a run of later operands that hoist
+    nothing still rides along with `&&`.
+  - [x] **P0.2g** — **loop conditions**. kin `2669305`. Same history: refused
+    (kin `b8e1d61`) after `(while (ok? a) …)` hoisted the test above the loop,
     so it ran once and `for t1 {` span forever on a stale answer.
-    - [ ] Still to do: rewrite into the loop body. `while-form`'s own docstring
-      already reasons about exactly this shape for another case.
-  - [x] **P0.2h** — kin `test/gothrows.clj`, 14 assertions, wired into `bb test`
-    (now 265 over twelve files). Each guard broken deliberately and seen red:
-    removing the `and`/`or` entries → 1 failure, defeating `:go-no-hoist`
-    → 2 failures, both restoring to green.
+
+    The test moves INSIDE an unconditional loop and breaks:
+
+        for {
+            t1, e1 := F(a)
+            if e1 != nil { return 0, e1 }
+            if !(t1) { break }
+            …
+        }
+
+    and `continue` still re-runs it, because the test is the top of the body.
+  - [x] **What made both possible.** `go-invoke` did not change — the form
+    that makes a position CONDITIONAL is the form that knows where its
+    condition belongs, and a call has no business knowing it is in one. Each
+    of the two arms hands its sub-expression a PRIVATE anchor and asks
+    afterwards whether anything landed in it; when nothing did, the old path
+    runs and the output is byte-identical. nome re-emits unchanged, which
+    `bb drift` checks over all four targets.
+
+    `kin/anchor-text` is new for it: an anchor was write-only, and reading one
+    is how a caller asks "did anything hoist?" instead of guessing.
+
+    Two temporary counters per function now, `t`/`e` and `b`, because the
+    boolean is allocated after its operands render — one counter would print
+    `b2` beside the only `t1` in the function, which reads as a bug.
+  - [x] **P0.2h** — kin `test/gothrows.clj`, 24 assertions, wired into `bb test`
+    (now 295 over thirteen files). Each guard broken deliberately and seen red.
+    First for the refusals: removing the `and`/`or` entries → 1 failure,
+    defeating `:go-no-hoist` → 2. Then again for what replaced them (kin
+    `2669305`): forcing the loop arm to keep its old shape → 3 failures,
+    forcing the short-circuit arm to → 5, both restoring to green.
+
+    And the Go was **compiled**, which a string assertion cannot do: nine
+    functions covering `and`, `or`, three operands, a loop test, a loop test
+    that is itself a short-circuit, and one with a `return` in the body,
+    through `go vet`, `go build` and `gofmt -l`, all clean.
 - [x] **P0.3 — `kin.lang` speaks Go. *In kin, not here.*** The shape forms'
   Go arms — `defn`, `let`, `if`, `case`, `for`, `while`, `return`, `set`, the
   operators, `comment`/`doc`, `break`/`continue` — belong in kin, where every
@@ -1356,6 +1404,7 @@ would rather kin stayed still).
 | [ ] | D131 | `::part()` resolves `exportparts` by walking OUT through the host chain carrying a set of names, a level at a time in a scratch `Cells` | A part belongs to the tree it is written in, and a host renames it on the way out; the set is needed because one mapping may rename a part twice and an element may carry several. The host is not in doubt even so — the chain is fixed by where the element stands, so exactly one host stands in the rule's own tree, which is what the rest of the compound describes |
 | [ ] | D132 | A compound holds at most one pseudo-element, only a user-action pseudo-class may follow it, and no combinator may follow the compound | Selectors 4, and nome accepted `::before::after`, `::before.x` and `a::before b` until `::part(a)::part(b)` made it look. `::slotted(x)::before` and `::part(x)::before` are the exceptions, because those two name an element in another tree and `::before` is that element's generated content |
 | [ ] | D133 | `:hover`, `:focus` and `:active` get a code of their own, `ps-user-action`, though they answer the same as `:visited` and `:target` | They are as untrue in print as the others, which is why they shared a code — but they are the only pseudo-classes a pseudo-element may be followed by, and a rule cannot be written about a set the code cannot name |
+| [ ] | D134 | Where a Go hoist would change what runs, the CONDITIONAL form moves it rather than the call refusing | `go-invoke` cannot know it is inside a short-circuit operand or a loop test, and the form that made the position conditional can. Each hands its sub-expression a private anchor and places what lands in it where the operand actually runs; when nothing lands, the old path runs and the output is byte-identical (kin `2669305`, and nome re-emits unchanged) |
 | [ ] | D126 | The flattened tree answers a node's CHILDREN, not its successor | A flattened `next sibling` would have to know how the node was reached -- as a slot's assignment or as a plain child -- and there is nowhere to keep that. Children at a time needs no memory of the walk, and it is the shape layout wants: a box tree is built from a node's children |
 | [ ] | D125 | A slot's assignment is stored ONE WAY and derived the other | `slotof[n]` is the slot a node went to; a slot's list is the host's children whose `slotof` is that slot, in tree order. Storing the list as well would be storing the same fact twice, and two copies of a fact are a chance for them to disagree -- which is the bug an arena is supposed to make impossible |
 | [ ] | D124 | A pipeline's exit status is the gate, and reading its tail is not | The identity gate had been failing on the Rust arm for a commit, because `check … \| tail -3` shows three of four targets and the pipeline's status is `tail`'s. The rule is to read what the gate RETURNS; a gate whose output is skimmed is a gate that has been turned off |
