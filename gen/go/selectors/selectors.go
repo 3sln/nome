@@ -7,6 +7,7 @@ import (
 	"nome/csstokens"
 	"nome/dom"
 	"nome/port"
+	"nome/slots"
 	"nome/tags"
 )
 
@@ -1617,10 +1618,15 @@ func isCombinator(op int32) int32 {
 	return 0
 }
 
-func ScanCompounds(bounds *port.Cells, prog *port.Cells, at int32) int32 {
+func ScanCompounds(bounds *port.Cells, prog *port.Cells, at int32, stop int32) int32 {
 	// The compound boundaries of the complex selector starting at `at`,
 	// as pairs: the combinator that precedes each compound, and where
 	// the compound's instructions begin. Answers how many there are.
+	//
+	// `stop` IS NOT OPTIONAL, because a NESTED program has no `op-end`
+	// of its own -- `:not(a)` writes its argument inline and the cell
+	// after it belongs to the enclosing compound. Walking to `op-end`
+	// from inside one reads the outer selector as part of the inner.
 	var i int32 = at
 	var count int32 = 0
 	var more int32 = 1
@@ -1628,18 +1634,22 @@ func ScanCompounds(bounds *port.Cells, prog *port.Cells, at int32) int32 {
 	port.CellsPush(bounds, at)
 	count = 1
 	for more == 1 {
-		var op int32 = port.CellsAt(prog, i)
-		if op == OpEnd() {
+		if i >= stop {
 			more = 0
-		} else if op == OpOr() {
-			more = 0
-		} else if isCombinator(op) == 1 {
-			port.CellsPush(bounds, op)
-			port.CellsPush(bounds, i+1)
-			count += 1
-			i += 1
 		} else {
-			i += opWidth(prog, i)
+			var op int32 = port.CellsAt(prog, i)
+			if op == OpEnd() {
+				more = 0
+			} else if op == OpOr() {
+				more = 0
+			} else if isCombinator(op) == 1 {
+				port.CellsPush(bounds, op)
+				port.CellsPush(bounds, i+1)
+				count += 1
+				i += 1
+			} else {
+				i += opWidth(prog, i)
+			}
 		}
 	}
 	return count
@@ -2194,26 +2204,100 @@ func enabledIsh(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32
 	return dis
 }
 
-func MatchCompound(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte, toks *port.Cells, prog *port.Cells, bounds *port.Cells, at int32, el int32, root int32, slotof *port.Cells, scope int32) int32 {
-	// Every simple selector of one compound, against one element.
+func SlottedAt(prog *port.Cells, at int32, stop int32) int32 {
+	// Where a compound's `::slotted()` instruction is, or -1.
 	var i int32 = at
 	var more int32 = 1
 	for more == 1 {
-		var op int32 = port.CellsAt(prog, i)
-		if op == OpEnd() {
-			more = 0
-		} else if op == OpOr() {
-			more = 0
-		} else if isCombinator(op) == 1 {
+		if i >= stop {
 			more = 0
 		} else {
-			if simpleMatches(nodes, attrs, text, b, toks, prog, bounds, i, el, root, slotof, scope) == 0 {
-				return 0
+			var op int32 = port.CellsAt(prog, i)
+			if op == OpEnd() {
+				more = 0
+			} else if op == OpOr() {
+				more = 0
+			} else if isCombinator(op) == 1 {
+				more = 0
+			} else {
+				if op == OpSub() {
+					if port.CellsAt(prog, i+1) == PsSlotted() {
+						return i
+					}
+				}
+				i += opWidth(prog, i)
 			}
-			i += opWidth(prog, i)
+		}
+	}
+	return -1
+}
+
+func ChainAnchor(prog *port.Cells, at int32, stop int32, slotof *port.Cells, el int32) int32 {
+	// Which element the compounds to the LEFT are about: the slot when
+	// this compound has a `::slotted()`, and the element otherwise.
+	if SlottedAt(prog, at, stop) < 0 {
+		return el
+	}
+	return slots.SlotOf(slotof, el)
+}
+
+func MatchCompound(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte, toks *port.Cells, prog *port.Cells, bounds *port.Cells, at int32, stop int32, el int32, root int32, slotof *port.Cells, scope int32) int32 {
+	// Every simple selector of one compound. Against one element,
+	// unless the compound has a `::slotted()` -- then the rest of it
+	// is about the slot and only the argument is about the element.
+	var sl int32 = SlottedAt(prog, at, stop)
+	var subject int32 = el
+	if sl >= 0 {
+		if scope < 0 {
+			return 0
+		}
+		subject = slots.SlotOf(slotof, el)
+		if subject < 0 {
+			return 0
+		}
+		if inShadow(nodes, subject, scope) == 0 {
+			return 0
+		}
+		if MatchList(nodes, attrs, text, b, toks, prog, bounds, sl+3, (sl+3)+port.CellsAt(prog, sl+2), el, root, slotof, scope) == 0 {
+			return 0
+		}
+	}
+	var i int32 = at
+	var more int32 = 1
+	for more == 1 {
+		if i >= stop {
+			more = 0
+		} else {
+			var op int32 = port.CellsAt(prog, i)
+			if op == OpEnd() {
+				more = 0
+			} else if op == OpOr() {
+				more = 0
+			} else if isCombinator(op) == 1 {
+				more = 0
+			} else {
+				if i != sl {
+					if simpleMatches(nodes, attrs, text, b, toks, prog, bounds, i, subject, root, slotof, scope) == 0 {
+						return 0
+					}
+				}
+				i += opWidth(prog, i)
+			}
 		}
 	}
 	return 1
+}
+
+func inShadow(nodes *port.Cells, n int32, shadow int32) int32 {
+	// Is `n` inside that shadow tree?
+	var at int32 = n
+	for at >= 0 {
+		if at == shadow {
+			return 1
+		}
+		at = dom.NodeAt(nodes, at, dom.NfParent())
+	}
+	return 0
 }
 
 func nsAllows(nodes *port.Cells, el int32, nsq int32) int32 {
@@ -2339,7 +2423,7 @@ func langMatches(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byt
 	return 0
 }
 
-func matchFrom(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte, toks *port.Cells, prog *port.Cells, bounds *port.Cells, base int32, k int32, el int32, root int32, slotof *port.Cells, scope int32) int32 {
+func matchFrom(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte, toks *port.Cells, prog *port.Cells, bounds *port.Cells, base int32, k int32, stop int32, el int32, root int32, slotof *port.Cells, scope int32) int32 {
 	// Compound `k` against `el`, and everything to its LEFT against
 	// whatever the combinator allows.
 	//
@@ -2349,44 +2433,45 @@ func matchFrom(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte,
 	// selector matching, and it is why the walk is a recursion rather
 	// than a loop.
 	var start int32 = port.CellsAt(bounds, base+((k*2)+1))
-	if MatchCompound(nodes, attrs, text, b, toks, prog, bounds, start, el, root, slotof, scope) == 0 {
+	if MatchCompound(nodes, attrs, text, b, toks, prog, bounds, start, stop, el, root, slotof, scope) == 0 {
 		return 0
 	}
 	if k == 0 {
 		return 1
 	}
+	var anchor int32 = ChainAnchor(prog, port.CellsAt(bounds, base+((k*2)+1)), stop, slotof, el)
 	var comb int32 = port.CellsAt(bounds, base+(k*2))
 	if comb == OpChild() {
-		var p int32 = dom.NodeAt(nodes, el, dom.NfParent())
+		var p int32 = dom.NodeAt(nodes, anchor, dom.NfParent())
 		if p < 0 {
 			return 0
 		}
 		if dom.NodeAt(nodes, p, dom.NfKind()) != dom.NkElement() {
 			return 0
 		}
-		return matchFrom(nodes, attrs, text, b, toks, prog, bounds, base, k-1, p, root, slotof, scope)
+		return matchFrom(nodes, attrs, text, b, toks, prog, bounds, base, k-1, stop, p, root, slotof, scope)
 	}
 	if comb == OpNext() {
-		var s int32 = prevElement(nodes, el)
+		var s int32 = prevElement(nodes, anchor)
 		if s < 0 {
 			return 0
 		}
-		return matchFrom(nodes, attrs, text, b, toks, prog, bounds, base, k-1, s, root, slotof, scope)
+		return matchFrom(nodes, attrs, text, b, toks, prog, bounds, base, k-1, stop, s, root, slotof, scope)
 	}
 	if comb == OpLater() {
-		var s int32 = prevElement(nodes, el)
+		var s int32 = prevElement(nodes, anchor)
 		for s >= 0 {
-			if matchFrom(nodes, attrs, text, b, toks, prog, bounds, base, k-1, s, root, slotof, scope) == 1 {
+			if matchFrom(nodes, attrs, text, b, toks, prog, bounds, base, k-1, stop, s, root, slotof, scope) == 1 {
 				return 1
 			}
 			s = prevElement(nodes, s)
 		}
 		return 0
 	}
-	var anc int32 = dom.NodeAt(nodes, el, dom.NfParent())
+	var anc int32 = dom.NodeAt(nodes, anchor, dom.NfParent())
 	for anc >= 0 {
 		if dom.NodeAt(nodes, anc, dom.NfKind()) == dom.NkElement() {
-			if matchFrom(nodes, attrs, text, b, toks, prog, bounds, base, k-1, anc, root, slotof, scope) == 1 {
+			if matchFrom(nodes, attrs, text, b, toks, prog, bounds, base, k-1, stop, anc, root, slotof, scope) == 1 {
 				return 1
 			}
 		}
@@ -2395,10 +2480,10 @@ func matchFrom(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte,
 	return 0
 }
 
-func MatchComplex(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte, toks *port.Cells, prog *port.Cells, bounds *port.Cells, at int32, el int32, root int32, slotof *port.Cells, scope int32) int32 {
+func MatchComplex(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte, toks *port.Cells, prog *port.Cells, bounds *port.Cells, at int32, stop int32, el int32, root int32, slotof *port.Cells, scope int32) int32 {
 	var base int32 = port.CellsLen(bounds)
-	var count int32 = ScanCompounds(bounds, prog, at)
-	var r int32 = matchFrom(nodes, attrs, text, b, toks, prog, bounds, base, count-1, el, root, slotof, scope)
+	var count int32 = ScanCompounds(bounds, prog, at, stop)
+	var r int32 = matchFrom(nodes, attrs, text, b, toks, prog, bounds, base, count-1, stop, el, root, slotof, scope)
 	port.CellsDrop(bounds, base)
 	return r
 }
@@ -2408,7 +2493,7 @@ func MatchList(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte,
 	var i int32 = at
 	var more int32 = 1
 	for more == 1 {
-		if MatchComplex(nodes, attrs, text, b, toks, prog, bounds, i, el, root, slotof, scope) == 1 {
+		if MatchComplex(nodes, attrs, text, b, toks, prog, bounds, i, stop, el, root, slotof, scope) == 1 {
 			return 1
 		}
 		var nxt int32 = nextAlternative(prog, i, stop)
@@ -2455,6 +2540,12 @@ func subMatches(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte
 			return 0
 		}
 		return MatchList(nodes, attrs, text, b, toks, prog, bounds, from, stop, el, root, slotof, scope)
+	}
+	if code == PsSlotted() {
+		return 0
+	}
+	if code == PsPart() {
+		return 0
 	}
 	var r int32 = MatchList(nodes, attrs, text, b, toks, prog, bounds, from, stop, el, root, slotof, scope)
 	if code == PsNot() {

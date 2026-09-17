@@ -24,8 +24,8 @@ its result is the artefact.
     bb selectors nth -v      # and the first few failures
     bb selectors =div\\>p     # compile one selector and print its result
 
-**227 of 227, and a gate.** Two filters and one exclusions file, all three
-stated on every run:
+**260 of 260, and a gate**, 33 of them nome's own (below). Two filters and
+one exclusions file, all three stated on every run:
 
   - **`testType` is a bitmask.** `0x01` is a `querySelectorAll` row, whose
     `expect` is the complete match list. `0x10` is a `matches()` row, whose
@@ -41,27 +41,48 @@ stated on every run:
     attribute — plus `:target`, which names the URL fragment and a parse has
     no URL. Each entry says which.
 
-## `shadow.json` — transcribed, not vendored
+## nome's own fixtures — transcribed, not vendored
+
+Two files, `shadow.json` and `nested.json`. Both have the same shape — one
+document, then rows of selector, scope and expected ids — and the harness
+counts them separately from the vendored rows and says so on every run. That
+is weaker evidence than a vendored corpus and is meant to read as such.
+
+### `shadow.json`
 
 WPT's shadow selector tests build their trees with `attachShadow` and
 `createElementNS` from script, and nome does not run script, so there is
-nothing to vendor. These fixtures are **transcribed**: one declarative shadow
-document and a list of selector/scope/expected-ids rows, cited to
-[Selectors 4 §3.3, `:host`](https://drafts.csswg.org/selectors-4/#host-selector).
-
-That is weaker evidence than a vendored corpus and is marked as such in the
-harness output, which says how many of the passing rows are these.
+nothing to vendor. One declarative shadow document, cited to
+[Selectors 4 §3.3, `:host`](https://drafts.csswg.org/selectors-4/#host-selector)
+and [§3.4, `::slotted()`](https://drafts.csswg.org/selectors-4/#slotted-pseudo).
 
 A row's `scope` names the element whose **shadow root** the selector is scoped
 to — the shadow tree a rule came from. `:host` is true only from inside, which
-is why a row with no scope expects nothing.
+is why a row with no scope expects nothing, and the same goes for
+`::slotted()`.
 
-## What is not here
+`::slotted()` is a pseudo-**element**, so the compound carrying it describes
+two elements at once: in `slot[name=a]::slotted(b)` the `slot[name=a]` is about
+the *slot* and the `b` is about the node assigned to it. Three rows pin the
+three consequences — the rest of the compound tests the slot
+(`slot[name=a]::slotted(*)`), the argument tests the element
+(`::slotted(b)`), and the combinator chain continues from the slot
+(`section > slot::slotted(*)` matches, `div > slot::slotted(*)` does not).
 
-`::slotted()` has no fixtures because it is not implemented, and the reason is
-written where the code would go: it is a pseudo-**element**, so in
-`slot[name=a]::slotted(b)` the compound's other parts describe the *slot* while
-the element selected is the node assigned to it. Every other selector in this
-matcher tests one element against one compound. Answering it as though the
-argument applied to the element — which a first version did — is a different
-selector that happens to agree on the simplest case.
+`::part(foo)` has one row expecting nothing, because it parses and is not
+implemented: its argument is a list of *names* that the parser stores as a
+selector list, so matching it as a selector would make it select `<foo>`
+elements.
+
+### `nested.json`
+
+A functional pseudo writes its argument INLINE after a length, so the cell
+after the argument belongs to the enclosing compound and a nested match has to
+be told where to stop. Walking to `op-end` instead made a nested match read
+the *outer* selector as part of the inner one.
+
+WPT's corpus cannot see this: its cases put the functional pseudo last in its
+compound and last in its complex selector, where there is nothing after it to
+read. These eight rows put something after it, and each was checked to fail
+against the unbounded walk before being committed — a regression fixture that
+passes both ways is not one.

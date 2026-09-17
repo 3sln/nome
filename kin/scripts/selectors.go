@@ -66,9 +66,10 @@ func (d doc) idOf(n int32) string {
 	return ""
 }
 
-// shadowCorpus is nome's own, transcribed rather than vendored -- WPT's
-// shadow selector tests build their trees with script. See README.md.
-type shadowCorpus struct {
+// ownCorpus is nome's own, transcribed rather than vendored -- WPT's shadow
+// selector tests build their trees with script, and the nesting cases below
+// are about a program shape rather than a selector. See README.md.
+type ownCorpus struct {
 	Document string `json:"document"`
 	Rows     []struct {
 		Selector string   `json:"selector"`
@@ -248,7 +249,7 @@ func main() {
 		return
 	}
 	skip := exclusions(filepath.Join(dir, "exclusions.txt"))
-	pass, fail, excluded, shadowRows := 0, 0, 0, 0
+	pass, fail, excluded, ownRows := 0, 0, 0, 0
 	buckets := map[string]int{}
 	shown := 0
 	note := func(kind, name, sel, want, got string) {
@@ -315,9 +316,16 @@ func main() {
 		note("wrong-matches", t.Name, t.Selector,
 			"["+strings.Join(want, ",")+"]", "["+strings.Join(got, ",")+"]")
 	}
-	// The shadow fixtures, which are nome's own and say so.
-	if raw, err := os.ReadFile(filepath.Join(dir, "shadow.json")); err == nil {
-		var sc shadowCorpus
+	// nome's OWN fixtures, which say so. `shadow.json` is the shadow tree,
+	// `nested.json` is the selectors whose argument is written inline --
+	// neither is reachable from a corpus that builds its tree with script or
+	// asks its questions through `querySelectorAll`.
+	for _, own := range []string{"shadow.json", "nested.json"} {
+		raw, err := os.ReadFile(filepath.Join(dir, own))
+		if err != nil {
+			continue
+		}
+		var sc ownCorpus
 		if json.Unmarshal(raw, &sc) == nil {
 			sd := build(sc.Document)
 			for _, r := range sc.Rows {
@@ -337,7 +345,7 @@ func main() {
 				}
 				got, ok := sd.queryScoped(r.Selector, scope)
 				if !ok {
-					note("shadow-refused", what, r.Selector, "parsed", "refused")
+					note("own-refused", what, r.Selector, "parsed", "refused")
 					continue
 				}
 				want := r.Expect
@@ -349,10 +357,10 @@ func main() {
 				}
 				if strings.Join(got, ",") == strings.Join(want, ",") {
 					pass++
-					shadowRows++
+					ownRows++
 					continue
 				}
-				note("shadow-wrong", what, r.Selector,
+				note("own-wrong", what, r.Selector,
 					"["+strings.Join(want, ",")+"]", "["+strings.Join(got, ",")+"]")
 			}
 		}
@@ -360,9 +368,9 @@ func main() {
 	total := pass + fail
 	fmt.Printf("  selectors: %d of %d (%.1f%%)\n", pass, total,
 		100*float64(pass)/float64(total))
-	if shadowRows > 0 {
-		fmt.Printf("    %d of those are nome's own shadow fixtures -- transcribed, see README.md\n",
-			shadowRows)
+	if ownRows > 0 {
+		fmt.Printf("    %d of those are nome's own fixtures -- transcribed, see README.md\n",
+			ownRows)
 	}
 	if skipped > 0 {
 		fmt.Printf("    %d rows are for another context or another API\n", skipped)

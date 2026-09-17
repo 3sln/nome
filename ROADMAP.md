@@ -655,8 +655,10 @@ live with it.
     The `.dat` format gains a `#flat` section — an extra assertion on the
     same parse. Three more fixtures: a slot inside an element, fallback
     content shown, and fallback content hidden by an assignment.
-  - [ ] `<slot>` matching in a SELECTOR, which is P2.8's other half and
-    belongs with the cascade rather than the parser.
+  - [x] `<slot>` matching in a SELECTOR, which is P2.8's other half and
+    belongs with the cascade rather than the parser — done under P2.10's
+    shadow-crossing entry, since it is the matcher that had to learn to carry
+    the slot map.
   - [ ] `shadowrootcustomelementregistry`, which needs the registry (P2.12).
 - [x] **P2.9 — CSS tokenizer and parser**, Syntax L3.
   - [x] **The tokenizer. 185 of 185**, and a gate; `bb csstokens`, and in the
@@ -840,8 +842,9 @@ live with it.
     which **parse and select nothing**, since `::before` generates content a
     print engine needs but is not an element selector — and whitespace before
     a comma, which is not a descendant combinator.
-  - [x] **Matching. 227 of 227**, and a gate. Nine rows are for another
-    context or another API and five are excluded with a reason.
+  - [x] **Matching. 260 of 260**, and a gate. Nine rows are for another
+    context or another API and five are excluded with a reason; 33 of the
+    total are nome's own fixtures, which the harness says out loud.
 
     RIGHT TO LEFT, which is the whole reason a browser can style a large
     document: `div p` asks "is this a `p`?" first and looks for a `div`
@@ -864,15 +867,49 @@ live with it.
       Nine transcribed fixtures in `test/selectors/shadow.json`, cited to
       Selectors 4 — weaker evidence than the vendored corpus and marked as
       such in the harness output.
-    - [ ] `::slotted(…)` is a pseudo-ELEMENT: in `slot[name=a]::slotted(b)`
-      the compound's other parts describe the SLOT while the element selected
-      is the node assigned to it, so a compound carrying one has to be
-      matched against two elements at once. Everything else in the matcher
-      tests one element against one compound. A first version answered it as
-      though the argument applied to the element, which is a different
-      selector that happens to agree on the simplest case — it was taken out
-      rather than shipped.
+    - [x] **`::slotted(…)` matches.** It is a pseudo-ELEMENT, so the
+      compound carrying it describes TWO elements: in `slot[name=a]::slotted(b)`
+      the `slot[name=a]` is about the slot and the `b` is about the node
+      assigned to it, and the element selected is the assigned node.
+      Everything else in the matcher tests one element against one compound.
+
+      Three things follow, and each is a fixture. The compound's other simple
+      selectors are matched against the SLOT. The argument is matched against
+      the element. And **the combinator chain continues from the slot** —
+      `section > slot::slotted(b)` asks for a slot in a `section`, not for an
+      assigned node in one — which is `chain-anchor`, the one place in the
+      matcher where the element the chain walks from is not the element the
+      compound just matched.
+
+      Two refusals as well, both the spec's: `::slotted()` from a
+      document-level rule matches nothing, since a rule outside a shadow tree
+      has no slots to speak of, and a rule in one shadow tree says nothing
+      about another's.
     - [ ] `::part(…)` wants `part` and `exportparts`, which nothing reads yet.
+      It PARSES, and until the attribute is read it selects nothing — which
+      needed saying in code, because the parser stores its argument as a
+      selector list (it has the same shape as `:not()`'s) and matching that as
+      a selector would have made `::part(foo)` select `<foo>` elements. Wrong
+      everywhere beats right by accident; a fixture pins it at nothing.
+  - [x] **A nested program has no `op-end` of its own.** `:not(a)` writes its
+    argument INLINE after a length, so the cell after the argument belongs to
+    the enclosing compound — and the matcher walked to `op-end`, which meant a
+    nested match read the OUTER selector as part of the inner one.
+    `:not(p) > b` matched `b` inside a `p`; `:is(p) > b` and `:has(b) > p`
+    matched nothing at all.
+
+    Found while adding `::slotted()`, because `::slotted()` is the first thing
+    that makes the over-read change an answer rather than cancel out: for
+    `:not(x)` the extra instruction usually makes the inner match fail and the
+    negation flips it back to true, which is the right answer for the wrong
+    reason. `stop` is threaded through `match-complex`, `scan-compounds`,
+    `match-from` and `match-compound` now.
+
+    **The WPT corpus could not see it.** `dom/nodes/selectors.js` asks about
+    documents through `querySelectorAll`, and its cases put the functional
+    pseudo last in its compound and last in its complex selector, where there
+    is nothing after it to read. Eight fixtures in `test/selectors/nested.json`
+    — nome's own, and each verified to fail against the unbounded walk.
   - [x] **Namespace prefixes.** `*|div` is a TYPE selector, and the first
     version read the `*` as a universal and then ate the `|div` — so `*|div`
     matched every element rather than every `div`. The prefix rides in the
@@ -1278,6 +1315,9 @@ would rather kin stayed still).
 | [ ] | D40 | Go's unit is `{:name <package> :qualified <import path>}` on the target, not a kin change | kin already carries both: `unit-import` reads `:qualified` for a header, `default-cross-unit` reads `:name` for a reference. The target describes its own language, as `:reserved` and `:local-name` do |
 | [ ] | D41 | `emit` always emits every source, never one | A namespace resolves a reference against what another EXPORTS, and a generated namespace's exports exist only once it is analysed. `emit-all!` walks the DAG and is atomic over the batch |
 | [ ] | D127 | `::slotted()` was implemented, found to be a different selector, and taken out | It is a pseudo-ELEMENT: the compound's other parts describe the SLOT and the element selected is the node assigned to it, so one compound has to be matched against two elements. The version that applied the argument to the element agreed on `::slotted(b)` and would have disagreed on `slot[name=a]::slotted(b)`, which is the shape anybody would actually write |
+| [ ] | D128 | `::slotted()` is matched by taking it OUT of the compound: the rest of the compound tests the slot, the argument tests the element, and the combinator chain continues from the slot | It is a pseudo-element, so one compound describes two elements — D127 is why the obvious reading is a different selector. `chain-anchor` is the only place where the element the chain walks from is not the element the compound just matched, and `section > slot::slotted(b)` is the case that proves it must be |
+| [ ] | D129 | A nested selector program is walked to an explicit `stop`, never to `op-end` | `:not(a)` writes its argument inline after a length, so the cell after it belongs to the ENCLOSING compound; walking to `op-end` read the outer selector as part of the inner one. `:not(p) > b` matched a `b` inside a `p` and `:has(b) > p` matched nothing. It survived because `:not` usually flips a wrong `false` back to a right `true`, and because WPT's corpus puts the functional pseudo last, where there is nothing after it to read |
+| [ ] | D130 | `::part()` parses and selects NOTHING until `part`/`exportparts` are read | Its argument is a list of NAMES that the parser stores as a selector list because the shapes agree; matching it as a selector makes `::part(foo)` select `<foo>` elements. Wrong everywhere is better than right by accident — the fixture pins it at nothing so it cannot drift into looking implemented |
 | [ ] | D126 | The flattened tree answers a node's CHILDREN, not its successor | A flattened `next sibling` would have to know how the node was reached -- as a slot's assignment or as a plain child -- and there is nowhere to keep that. Children at a time needs no memory of the walk, and it is the shape layout wants: a box tree is built from a node's children |
 | [ ] | D125 | A slot's assignment is stored ONE WAY and derived the other | `slotof[n]` is the slot a node went to; a slot's list is the host's children whose `slotof` is that slot, in tree order. Storing the list as well would be storing the same fact twice, and two copies of a fact are a chance for them to disagree -- which is the bug an arena is supposed to make impossible |
 | [ ] | D124 | A pipeline's exit status is the gate, and reading its tail is not | The identity gate had been failing on the Rust arm for a commit, because `check … \| tail -3` shows three of four targets and the pipeline's status is `tail`'s. The rule is to read what the gate RETURNS; a gate whose output is skimmed is a gate that has been turned off |

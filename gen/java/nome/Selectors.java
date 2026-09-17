@@ -1499,10 +1499,15 @@ public final class Selectors {
         }
         return 0;
     }
-    public static int scanCompounds(nome.Port.Cells bounds, nome.Port.Cells prog, int at) {
+    public static int scanCompounds(nome.Port.Cells bounds, nome.Port.Cells prog, int at, int stop) {
         // The compound boundaries of the complex selector starting at `at`,
         // as pairs: the combinator that precedes each compound, and where
         // the compound's instructions begin. Answers how many there are.
+        // 
+        // `stop` IS NOT OPTIONAL, because a NESTED program has no `op-end`
+        // of its own -- `:not(a)` writes its argument inline and the cell
+        // after it belongs to the enclosing compound. Walking to `op-end`
+        // from inside one reads the outer selector as part of the inner.
         int i = at;
         int count = 0;
         int more = 1;
@@ -1510,18 +1515,22 @@ public final class Selectors {
         nome.Port.cellsPush(bounds, at);
         count = 1;
         while (more == 1) {
-            int op = nome.Port.cellsAt(prog, i);
-            if (op == opEnd()) {
+            if (i >= stop) {
                 more = 0;
-            } else if (op == opOr()) {
-                more = 0;
-            } else if (isCombinator(op) == 1) {
-                nome.Port.cellsPush(bounds, op);
-                nome.Port.cellsPush(bounds, i + 1);
-                count += 1;
-                i += 1;
             } else {
-                i += opWidth(prog, i);
+                int op = nome.Port.cellsAt(prog, i);
+                if (op == opEnd()) {
+                    more = 0;
+                } else if (op == opOr()) {
+                    more = 0;
+                } else if (isCombinator(op) == 1) {
+                    nome.Port.cellsPush(bounds, op);
+                    nome.Port.cellsPush(bounds, i + 1);
+                    count += 1;
+                    i += 1;
+                } else {
+                    i += opWidth(prog, i);
+                }
             }
         }
         return count;
@@ -2046,26 +2055,97 @@ public final class Selectors {
         }
         return dis;
     }
-    public static int matchCompound(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] b, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells bounds, int at, int el, int root, nome.Port.Cells slotof, int scope) {
-        // Every simple selector of one compound, against one element.
+    public static int slottedAt(nome.Port.Cells prog, int at, int stop) {
+        // Where a compound's `::slotted()` instruction is, or -1.
         int i = at;
         int more = 1;
         while (more == 1) {
-            int op = nome.Port.cellsAt(prog, i);
-            if (op == opEnd()) {
-                more = 0;
-            } else if (op == opOr()) {
-                more = 0;
-            } else if (isCombinator(op) == 1) {
+            if (i >= stop) {
                 more = 0;
             } else {
-                if (simpleMatches(nodes, attrs, text, b, toks, prog, bounds, i, el, root, slotof, scope) == 0) {
-                    return 0;
+                int op = nome.Port.cellsAt(prog, i);
+                if (op == opEnd()) {
+                    more = 0;
+                } else if (op == opOr()) {
+                    more = 0;
+                } else if (isCombinator(op) == 1) {
+                    more = 0;
+                } else {
+                    if (op == opSub()) {
+                        if (nome.Port.cellsAt(prog, i + 1) == psSlotted()) {
+                            return i;
+                        }
+                    }
+                    i += opWidth(prog, i);
                 }
-                i += opWidth(prog, i);
+            }
+        }
+        return -1;
+    }
+    public static int chainAnchor(nome.Port.Cells prog, int at, int stop, nome.Port.Cells slotof, int el) {
+        // Which element the compounds to the LEFT are about: the slot when
+        // this compound has a `::slotted()`, and the element otherwise.
+        if (slottedAt(prog, at, stop) < 0) {
+            return el;
+        }
+        return Slots.slotOf(slotof, el);
+    }
+    public static int matchCompound(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] b, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells bounds, int at, int stop, int el, int root, nome.Port.Cells slotof, int scope) {
+        // Every simple selector of one compound. Against one element,
+        // unless the compound has a `::slotted()` -- then the rest of it
+        // is about the slot and only the argument is about the element.
+        int sl = slottedAt(prog, at, stop);
+        int subject = el;
+        if (sl >= 0) {
+            if (scope < 0) {
+                return 0;
+            }
+            subject = Slots.slotOf(slotof, el);
+            if (subject < 0) {
+                return 0;
+            }
+            if (inShadow(nodes, subject, scope) == 0) {
+                return 0;
+            }
+            if (matchList(nodes, attrs, text, b, toks, prog, bounds, sl + 3, (sl + 3) + nome.Port.cellsAt(prog, sl + 2), el, root, slotof, scope) == 0) {
+                return 0;
+            }
+        }
+        int i = at;
+        int more = 1;
+        while (more == 1) {
+            if (i >= stop) {
+                more = 0;
+            } else {
+                int op = nome.Port.cellsAt(prog, i);
+                if (op == opEnd()) {
+                    more = 0;
+                } else if (op == opOr()) {
+                    more = 0;
+                } else if (isCombinator(op) == 1) {
+                    more = 0;
+                } else {
+                    if (i != sl) {
+                        if (simpleMatches(nodes, attrs, text, b, toks, prog, bounds, i, subject, root, slotof, scope) == 0) {
+                            return 0;
+                        }
+                    }
+                    i += opWidth(prog, i);
+                }
             }
         }
         return 1;
+    }
+    public static int inShadow(nome.Port.Cells nodes, int n, int shadow) {
+        // Is `n` inside that shadow tree?
+        int at = n;
+        while (at >= 0) {
+            if (at == shadow) {
+                return 1;
+            }
+            at = Dom.nodeAt(nodes, at, Dom.nfParent());
+        }
+        return 0;
     }
     public static int nsAllows(nome.Port.Cells nodes, int el, int nsq) {
         // Does the element's namespace satisfy the selector's prefix?
@@ -2184,7 +2264,7 @@ public final class Selectors {
         }
         return 0;
     }
-    public static int matchFrom(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] b, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells bounds, int base, int k, int el, int root, nome.Port.Cells slotof, int scope) {
+    public static int matchFrom(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] b, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells bounds, int base, int k, int stop, int el, int root, nome.Port.Cells slotof, int scope) {
         // Compound `k` against `el`, and everything to its LEFT against
         // whatever the combinator allows.
         // 
@@ -2194,44 +2274,45 @@ public final class Selectors {
         // selector matching, and it is why the walk is a recursion rather
         // than a loop.
         int start = nome.Port.cellsAt(bounds, base + ((k * 2) + 1));
-        if (matchCompound(nodes, attrs, text, b, toks, prog, bounds, start, el, root, slotof, scope) == 0) {
+        if (matchCompound(nodes, attrs, text, b, toks, prog, bounds, start, stop, el, root, slotof, scope) == 0) {
             return 0;
         }
         if (k == 0) {
             return 1;
         }
+        int anchor = chainAnchor(prog, nome.Port.cellsAt(bounds, base + ((k * 2) + 1)), stop, slotof, el);
         int comb = nome.Port.cellsAt(bounds, base + (k * 2));
         if (comb == opChild()) {
-            int p = Dom.nodeAt(nodes, el, Dom.nfParent());
+            int p = Dom.nodeAt(nodes, anchor, Dom.nfParent());
             if (p < 0) {
                 return 0;
             }
             if (Dom.nodeAt(nodes, p, Dom.nfKind()) != Dom.nkElement()) {
                 return 0;
             }
-            return matchFrom(nodes, attrs, text, b, toks, prog, bounds, base, k - 1, p, root, slotof, scope);
+            return matchFrom(nodes, attrs, text, b, toks, prog, bounds, base, k - 1, stop, p, root, slotof, scope);
         }
         if (comb == opNext()) {
-            int s = prevElement(nodes, el);
+            int s = prevElement(nodes, anchor);
             if (s < 0) {
                 return 0;
             }
-            return matchFrom(nodes, attrs, text, b, toks, prog, bounds, base, k - 1, s, root, slotof, scope);
+            return matchFrom(nodes, attrs, text, b, toks, prog, bounds, base, k - 1, stop, s, root, slotof, scope);
         }
         if (comb == opLater()) {
-            int s = prevElement(nodes, el);
+            int s = prevElement(nodes, anchor);
             while (s >= 0) {
-                if (matchFrom(nodes, attrs, text, b, toks, prog, bounds, base, k - 1, s, root, slotof, scope) == 1) {
+                if (matchFrom(nodes, attrs, text, b, toks, prog, bounds, base, k - 1, stop, s, root, slotof, scope) == 1) {
                     return 1;
                 }
                 s = prevElement(nodes, s);
             }
             return 0;
         }
-        int anc = Dom.nodeAt(nodes, el, Dom.nfParent());
+        int anc = Dom.nodeAt(nodes, anchor, Dom.nfParent());
         while (anc >= 0) {
             if (Dom.nodeAt(nodes, anc, Dom.nfKind()) == Dom.nkElement()) {
-                if (matchFrom(nodes, attrs, text, b, toks, prog, bounds, base, k - 1, anc, root, slotof, scope) == 1) {
+                if (matchFrom(nodes, attrs, text, b, toks, prog, bounds, base, k - 1, stop, anc, root, slotof, scope) == 1) {
                     return 1;
                 }
             }
@@ -2239,10 +2320,10 @@ public final class Selectors {
         }
         return 0;
     }
-    public static int matchComplex(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] b, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells bounds, int at, int el, int root, nome.Port.Cells slotof, int scope) {
+    public static int matchComplex(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] b, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells bounds, int at, int stop, int el, int root, nome.Port.Cells slotof, int scope) {
         int base = nome.Port.cellsLen(bounds);
-        int count = scanCompounds(bounds, prog, at);
-        int r = matchFrom(nodes, attrs, text, b, toks, prog, bounds, base, count - 1, el, root, slotof, scope);
+        int count = scanCompounds(bounds, prog, at, stop);
+        int r = matchFrom(nodes, attrs, text, b, toks, prog, bounds, base, count - 1, stop, el, root, slotof, scope);
         nome.Port.cellsDrop(bounds, base);
         return r;
     }
@@ -2251,7 +2332,7 @@ public final class Selectors {
         int i = at;
         int more = 1;
         while (more == 1) {
-            if (matchComplex(nodes, attrs, text, b, toks, prog, bounds, i, el, root, slotof, scope) == 1) {
+            if (matchComplex(nodes, attrs, text, b, toks, prog, bounds, i, stop, el, root, slotof, scope) == 1) {
                 return 1;
             }
             int nxt = nextAlternative(prog, i, stop);
@@ -2296,6 +2377,12 @@ public final class Selectors {
                 return 0;
             }
             return matchList(nodes, attrs, text, b, toks, prog, bounds, from, stop, el, root, slotof, scope);
+        }
+        if (code == psSlotted()) {
+            return 0;
+        }
+        if (code == psPart()) {
+            return 0;
         }
         int r = matchList(nodes, attrs, text, b, toks, prog, bounds, from, stop, el, root, slotof, scope);
         if (code == psNot()) {

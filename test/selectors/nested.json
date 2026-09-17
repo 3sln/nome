@@ -1,0 +1,14 @@
+{
+ "note": "Transcribed, not vendored. See README.md -- the nesting cases.",
+ "document": "<section id=wrap><p id=p1>one</p><b id=b1>two</b><p id=p2><b id=b2>three</b></p></section>",
+ "rows": [
+  {"selector": ":not(p) > b", "scope": "", "expect": ["b1"]},
+  {"selector": ":not(b) b", "scope": "", "expect": ["b1", "b2"]},
+  {"selector": ":is(p) > b", "scope": "", "expect": ["b2"]},
+  {"selector": ":not(p):not(b)", "scope": "", "expect": ["wrap"]},
+  {"selector": "section :not(p) + p", "scope": "", "expect": ["p2"]},
+  {"selector": ":where(section) > :not(b)", "scope": "", "expect": ["p1", "p2"]},
+  {"selector": ":not(:is(p)) b", "scope": "", "expect": ["b1", "b2"]},
+  {"selector": ":has(b) > p", "scope": "", "expect": ["p1", "p2"]}
+ ]
+}

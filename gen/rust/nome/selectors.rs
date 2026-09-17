@@ -3,6 +3,7 @@
 
 use crate::nome::csstokens::*;
 use crate::nome::dom::*;
+use crate::nome::slots::*;
 use crate::nome::tags::*;
 
 pub fn op_end() -> i32 {
@@ -1499,10 +1500,15 @@ pub(crate) fn is_combinator(op: i32) -> i32 {
     }
     return 0;
 }
-pub fn scan_compounds(mut bounds: &mut crate::port::Cells, prog: &mut crate::port::Cells, at: i32) -> i32 {
+pub fn scan_compounds(mut bounds: &mut crate::port::Cells, prog: &mut crate::port::Cells, at: i32, stop: i32) -> i32 {
     // The compound boundaries of the complex selector starting at `at`,
     // as pairs: the combinator that precedes each compound, and where
     // the compound's instructions begin. Answers how many there are.
+    // 
+    // `stop` IS NOT OPTIONAL, because a NESTED program has no `op-end`
+    // of its own -- `:not(a)` writes its argument inline and the cell
+    // after it belongs to the enclosing compound. Walking to `op-end`
+    // from inside one reads the outer selector as part of the inner.
     let mut i: i32 = at;
     let mut count: i32 = 0;
     let mut more: i32 = 1;
@@ -1510,18 +1516,22 @@ pub fn scan_compounds(mut bounds: &mut crate::port::Cells, prog: &mut crate::por
     crate::port::cells_push(bounds, at);
     count = 1;
     while more == 1 {
-        let op: i32 = crate::port::cells_at(prog, i);
-        if op == op_end() {
+        if i >= stop {
             more = 0;
-        } else if op == op_or() {
-            more = 0;
-        } else if is_combinator(op) == 1 {
-            crate::port::cells_push(bounds, op);
-            crate::port::cells_push(bounds, i + 1);
-            count += 1;
-            i += 1;
         } else {
-            i += op_width(prog, i);
+            let op: i32 = crate::port::cells_at(prog, i);
+            if op == op_end() {
+                more = 0;
+            } else if op == op_or() {
+                more = 0;
+            } else if is_combinator(op) == 1 {
+                crate::port::cells_push(bounds, op);
+                crate::port::cells_push(bounds, i + 1);
+                count += 1;
+                i += 1;
+            } else {
+                i += op_width(prog, i);
+            }
         }
     }
     return count;
@@ -2046,26 +2056,97 @@ pub(crate) fn enabled_ish(nodes: &mut crate::port::Cells, attrs: &mut crate::por
     }
     return dis;
 }
-pub fn match_compound(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, prog: &mut crate::port::Cells, mut bounds: &mut crate::port::Cells, at: i32, el: i32, root: i32, slotof: &mut crate::port::Cells, scope: i32) -> i32 {
-    // Every simple selector of one compound, against one element.
+pub fn slotted_at(prog: &mut crate::port::Cells, at: i32, stop: i32) -> i32 {
+    // Where a compound's `::slotted()` instruction is, or -1.
     let mut i: i32 = at;
     let mut more: i32 = 1;
     while more == 1 {
-        let op: i32 = crate::port::cells_at(prog, i);
-        if op == op_end() {
-            more = 0;
-        } else if op == op_or() {
-            more = 0;
-        } else if is_combinator(op) == 1 {
+        if i >= stop {
             more = 0;
         } else {
-            if simple_matches(nodes, attrs, text, b, toks, prog, bounds, i, el, root, slotof, scope) == 0 {
-                return 0;
+            let op: i32 = crate::port::cells_at(prog, i);
+            if op == op_end() {
+                more = 0;
+            } else if op == op_or() {
+                more = 0;
+            } else if is_combinator(op) == 1 {
+                more = 0;
+            } else {
+                if op == op_sub() {
+                    if crate::port::cells_at(prog, i + 1) == ps_slotted() {
+                        return i;
+                    }
+                }
+                i += op_width(prog, i);
             }
-            i += op_width(prog, i);
+        }
+    }
+    return -1;
+}
+pub fn chain_anchor(prog: &mut crate::port::Cells, at: i32, stop: i32, slotof: &mut crate::port::Cells, el: i32) -> i32 {
+    // Which element the compounds to the LEFT are about: the slot when
+    // this compound has a `::slotted()`, and the element otherwise.
+    if slotted_at(prog, at, stop) < 0 {
+        return el;
+    }
+    return slot_of(slotof, el);
+}
+pub fn match_compound(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, prog: &mut crate::port::Cells, mut bounds: &mut crate::port::Cells, at: i32, stop: i32, el: i32, root: i32, slotof: &mut crate::port::Cells, scope: i32) -> i32 {
+    // Every simple selector of one compound. Against one element,
+    // unless the compound has a `::slotted()` -- then the rest of it
+    // is about the slot and only the argument is about the element.
+    let sl: i32 = slotted_at(prog, at, stop);
+    let mut subject: i32 = el;
+    if sl >= 0 {
+        if scope < 0 {
+            return 0;
+        }
+        subject = slot_of(slotof, el);
+        if subject < 0 {
+            return 0;
+        }
+        if in_shadow(nodes, subject, scope) == 0 {
+            return 0;
+        }
+        if match_list(nodes, attrs, text, b, toks, prog, bounds, sl + 3, (sl + 3) + crate::port::cells_at(prog, sl + 2), el, root, slotof, scope) == 0 {
+            return 0;
+        }
+    }
+    let mut i: i32 = at;
+    let mut more: i32 = 1;
+    while more == 1 {
+        if i >= stop {
+            more = 0;
+        } else {
+            let op: i32 = crate::port::cells_at(prog, i);
+            if op == op_end() {
+                more = 0;
+            } else if op == op_or() {
+                more = 0;
+            } else if is_combinator(op) == 1 {
+                more = 0;
+            } else {
+                if i != sl {
+                    if simple_matches(nodes, attrs, text, b, toks, prog, bounds, i, subject, root, slotof, scope) == 0 {
+                        return 0;
+                    }
+                }
+                i += op_width(prog, i);
+            }
         }
     }
     return 1;
+}
+pub(crate) fn in_shadow(nodes: &mut crate::port::Cells, n: i32, shadow: i32) -> i32 {
+    // Is `n` inside that shadow tree?
+    let mut at: i32 = n;
+    while at >= 0 {
+        if at == shadow {
+            return 1;
+        }
+        at = node_at(nodes, at, nf_parent());
+    }
+    return 0;
 }
 pub(crate) fn ns_allows(nodes: &mut crate::port::Cells, el: i32, nsq: i32) -> i32 {
     // Does the element's namespace satisfy the selector's prefix?
@@ -2184,7 +2265,7 @@ pub(crate) fn lang_matches(nodes: &mut crate::port::Cells, attrs: &mut crate::po
     }
     return 0;
 }
-pub(crate) fn match_from(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, prog: &mut crate::port::Cells, bounds: &mut crate::port::Cells, base: i32, k: i32, el: i32, root: i32, slotof: &mut crate::port::Cells, scope: i32) -> i32 {
+pub(crate) fn match_from(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, prog: &mut crate::port::Cells, bounds: &mut crate::port::Cells, base: i32, k: i32, stop: i32, el: i32, root: i32, slotof: &mut crate::port::Cells, scope: i32) -> i32 {
     // Compound `k` against `el`, and everything to its LEFT against
     // whatever the combinator allows.
     // 
@@ -2194,44 +2275,45 @@ pub(crate) fn match_from(nodes: &mut crate::port::Cells, attrs: &mut crate::port
     // selector matching, and it is why the walk is a recursion rather
     // than a loop.
     let start: i32 = crate::port::cells_at(bounds, base + ((k * 2) + 1));
-    if match_compound(nodes, attrs, text, b, toks, prog, bounds, start, el, root, slotof, scope) == 0 {
+    if match_compound(nodes, attrs, text, b, toks, prog, bounds, start, stop, el, root, slotof, scope) == 0 {
         return 0;
     }
     if k == 0 {
         return 1;
     }
+    let anchor: i32 = chain_anchor(prog, crate::port::cells_at(bounds, base + ((k * 2) + 1)), stop, slotof, el);
     let comb: i32 = crate::port::cells_at(bounds, base + (k * 2));
     if comb == op_child() {
-        let p: i32 = node_at(nodes, el, nf_parent());
+        let p: i32 = node_at(nodes, anchor, nf_parent());
         if p < 0 {
             return 0;
         }
         if node_at(nodes, p, nf_kind()) != nk_element() {
             return 0;
         }
-        return match_from(nodes, attrs, text, b, toks, prog, bounds, base, k - 1, p, root, slotof, scope);
+        return match_from(nodes, attrs, text, b, toks, prog, bounds, base, k - 1, stop, p, root, slotof, scope);
     }
     if comb == op_next() {
-        let s: i32 = prev_element(nodes, el);
+        let s: i32 = prev_element(nodes, anchor);
         if s < 0 {
             return 0;
         }
-        return match_from(nodes, attrs, text, b, toks, prog, bounds, base, k - 1, s, root, slotof, scope);
+        return match_from(nodes, attrs, text, b, toks, prog, bounds, base, k - 1, stop, s, root, slotof, scope);
     }
     if comb == op_later() {
-        let mut s: i32 = prev_element(nodes, el);
+        let mut s: i32 = prev_element(nodes, anchor);
         while s >= 0 {
-            if match_from(nodes, attrs, text, b, toks, prog, bounds, base, k - 1, s, root, slotof, scope) == 1 {
+            if match_from(nodes, attrs, text, b, toks, prog, bounds, base, k - 1, stop, s, root, slotof, scope) == 1 {
                 return 1;
             }
             s = prev_element(nodes, s);
         }
         return 0;
     }
-    let mut anc: i32 = node_at(nodes, el, nf_parent());
+    let mut anc: i32 = node_at(nodes, anchor, nf_parent());
     while anc >= 0 {
         if node_at(nodes, anc, nf_kind()) == nk_element() {
-            if match_from(nodes, attrs, text, b, toks, prog, bounds, base, k - 1, anc, root, slotof, scope) == 1 {
+            if match_from(nodes, attrs, text, b, toks, prog, bounds, base, k - 1, stop, anc, root, slotof, scope) == 1 {
                 return 1;
             }
         }
@@ -2239,10 +2321,10 @@ pub(crate) fn match_from(nodes: &mut crate::port::Cells, attrs: &mut crate::port
     }
     return 0;
 }
-pub fn match_complex(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, prog: &mut crate::port::Cells, mut bounds: &mut crate::port::Cells, at: i32, el: i32, root: i32, slotof: &mut crate::port::Cells, scope: i32) -> i32 {
+pub fn match_complex(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, prog: &mut crate::port::Cells, mut bounds: &mut crate::port::Cells, at: i32, stop: i32, el: i32, root: i32, slotof: &mut crate::port::Cells, scope: i32) -> i32 {
     let base: i32 = crate::port::cells_len(bounds);
-    let count: i32 = scan_compounds(bounds, prog, at);
-    let r: i32 = match_from(nodes, attrs, text, b, toks, prog, bounds, base, count - 1, el, root, slotof, scope);
+    let count: i32 = scan_compounds(bounds, prog, at, stop);
+    let r: i32 = match_from(nodes, attrs, text, b, toks, prog, bounds, base, count - 1, stop, el, root, slotof, scope);
     crate::port::cells_drop(bounds, base);
     return r;
 }
@@ -2251,7 +2333,7 @@ pub fn match_list(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells
     let mut i: i32 = at;
     let mut more: i32 = 1;
     while more == 1 {
-        if match_complex(nodes, attrs, text, b, toks, prog, bounds, i, el, root, slotof, scope) == 1 {
+        if match_complex(nodes, attrs, text, b, toks, prog, bounds, i, stop, el, root, slotof, scope) == 1 {
             return 1;
         }
         let nxt: i32 = next_alternative(prog, i, stop);
@@ -2296,6 +2378,12 @@ pub(crate) fn sub_matches(nodes: &mut crate::port::Cells, attrs: &mut crate::por
             return 0;
         }
         return match_list(nodes, attrs, text, b, toks, prog, bounds, from, stop, el, root, slotof, scope);
+    }
+    if code == ps_slotted() {
+        return 0;
+    }
+    if code == ps_part() {
+        return 0;
     }
     let r: i32 = match_list(nodes, attrs, text, b, toks, prog, bounds, from, stop, el, root, slotof, scope);
     if code == ps_not() {

@@ -19,6 +19,7 @@
                               nf-tag nf-ns ns-html node-at attr-at af-name
                               af-name-span af-value af-value-span af-next
                               first-child]]
+            [nome.slots :refer [slot-of]]
             [nome.tags :refer [tag-a tag-area tag-button tag-input tag-select
                                tag-textarea tag-optgroup tag-option
                                tag-fieldset]]
@@ -1246,10 +1247,16 @@
   (if (== op (op-later)) (return 1))
   (return 0))
 
-(defn ^:pub ^I32 scan-compounds [^:mut ^Cells bounds ^Cells prog ^I32 at]
+(defn ^:pub ^I32 scan-compounds [^:mut ^Cells bounds ^Cells prog ^I32 at
+                                 ^I32 stop]
   (comment "The compound boundaries of the complex selector starting at `at`,")
   (comment "as pairs: the combinator that precedes each compound, and where")
   (comment "the compound's instructions begin. Answers how many there are.")
+  (comment "")
+  (comment "`stop` IS NOT OPTIONAL, because a NESTED program has no `op-end`")
+  (comment "of its own -- `:not(a)` writes its argument inline and the cell")
+  (comment "after it belongs to the enclosing compound. Walking to `op-end`")
+  (comment "from inside one reads the outer selector as part of the inner.")
   (let [^:mut ^I32 i at
         ^:mut ^I32 count 0
         ^:mut ^I32 more 1]
@@ -1257,6 +1264,8 @@
     (cells-push bounds at)
     (set count 1)
     (while (== more 1)
+      (if (>= i stop)
+        (set more 0)
       (let [^I32 op (cells-at prog i)]
         (if (== op (op-end))
           (set more 0)
@@ -1267,7 +1276,7 @@
                   (cells-push bounds (+ i 1))
                   (set count (+ count 1))
                   (set i (+ i 1)))
-              (set i (+ i (op-width prog i))))))))
+              (set i (+ i (op-width prog i)))))))))
     (return count)))
 
 ;; ------------------------------------------------- comparing text to a token
@@ -1532,6 +1541,9 @@
 (declarefn next-alternative)
 (declarefn has-matches)
 (declarefn match-from)
+(declarefn in-shadow)
+(declarefn slotted-at)
+(declarefn chain-anchor)
 (declarefn match-list)
 
 (defn ^I32 pseudo-matches [^Cells nodes ^Cells attrs ^Cells text ^Blob b
@@ -1681,14 +1693,26 @@
           (return 0)))
     (return dis)))
 
-(defn ^:pub ^I32 match-compound [^Cells nodes ^Cells attrs ^Cells text
-                                 ^Blob b ^Cells toks ^Cells prog
-                                 ^:mut ^Cells bounds ^I32 at
-                                 ^I32 el ^I32 root ^Cells slotof ^I32 scope]
-  (comment "Every simple selector of one compound, against one element.")
+;; ---------------------------------------------------------- `::slotted()`
+;;
+;; A COMPOUND WITH `::slotted()` IN IT DESCRIBES TWO ELEMENTS. In
+;; `slot[name=a]::slotted(b)` the `slot[name=a]` describes the SLOT and the
+;; `b` describes the node assigned to it, and the element the selector
+;; SELECTS is the assigned node. Every other compound here is one element's
+;; business, so this is the one place the matcher has to hold two.
+;;
+;; And what stands to the left of such a compound describes the slot's
+;; ancestors, not the assigned node's -- `div > slot::slotted(b)` asks for a
+;; slot in a `div`. So the chain continues from the slot, which is what
+;; `chain-anchor` answers.
+
+(defn ^:pub ^I32 slotted-at [^Cells prog ^I32 at ^I32 stop]
+  (comment "Where a compound's `::slotted()` instruction is, or -1.")
   (let [^:mut ^I32 i at
         ^:mut ^I32 more 1]
     (while (== more 1)
+      (if (>= i stop)
+        (set more 0)
       (let [^I32 op (cells-at prog i)]
         (if (== op (op-end))
           (set more 0)
@@ -1696,11 +1720,73 @@
             (set more 0)
             (if (== (is-combinator op) 1)
               (set more 0)
-              (do (if (== (simple-matches nodes attrs text b toks prog bounds
-                                          i el root slotof scope) 0)
-                    (return 0))
-                  (set i (+ i (op-width prog i)))))))))
-    (return 1)))
+              (do (if (== op (op-sub))
+                    (if (== (cells-at prog (+ i 1)) (ps-slotted))
+                      (return i)))
+                  (set i (+ i (op-width prog i))))))))))
+    (return -1)))
+
+(defn ^:pub ^I32 chain-anchor [^Cells prog ^I32 at ^I32 stop ^Cells slotof
+                               ^I32 el]
+  (comment "Which element the compounds to the LEFT are about: the slot when")
+  (comment "this compound has a `::slotted()`, and the element otherwise.")
+  (if (< (slotted-at prog at stop) 0)
+    (return el))
+  (return (slot-of slotof el)))
+
+(defn ^:pub ^I32 match-compound [^Cells nodes ^Cells attrs ^Cells text
+                                 ^Blob b ^Cells toks ^Cells prog
+                                 ^:mut ^Cells bounds ^I32 at ^I32 stop
+                                 ^I32 el ^I32 root ^Cells slotof ^I32 scope]
+  (comment "Every simple selector of one compound. Against one element,")
+  (comment "unless the compound has a `::slotted()` -- then the rest of it")
+  (comment "is about the slot and only the argument is about the element.")
+  (let [^I32 sl (slotted-at prog at stop)
+        ^:mut ^I32 subject el]
+    (if (>= sl 0)
+      (do ;; ONLY FROM INSIDE A SHADOW TREE. A document stylesheet has no
+          ;; slots to speak of, so `::slotted()` from one matches nothing.
+          (if (< scope 0)
+            (return 0))
+          (set subject (slot-of slotof el))
+          (if (< subject 0)
+            (return 0))
+          ;; And only the slots of THAT tree -- a rule in one shadow root
+          ;; says nothing about another's.
+          (if (== (in-shadow nodes subject scope) 0)
+            (return 0))
+          (if (== (match-list nodes attrs text b toks prog bounds (+ sl 3)
+                              (+ (+ sl 3) (cells-at prog (+ sl 2)))
+                              el root slotof scope) 0)
+            (return 0))))
+    (let [^:mut ^I32 i at
+          ^:mut ^I32 more 1]
+      (while (== more 1)
+        (if (>= i stop)
+          (set more 0)
+        (let [^I32 op (cells-at prog i)]
+          (if (== op (op-end))
+            (set more 0)
+            (if (== op (op-or))
+              (set more 0)
+              (if (== (is-combinator op) 1)
+                (set more 0)
+                (do (if (!= i sl)
+                      (if (== (simple-matches nodes attrs text b toks prog
+                                              bounds i subject root slotof
+                                              scope) 0)
+                        (return 0)))
+                    (set i (+ i (op-width prog i))))))))))
+      (return 1))))
+
+(defn ^I32 in-shadow [^Cells nodes ^I32 n ^I32 shadow]
+  (comment "Is `n` inside that shadow tree?")
+  (let [^:mut ^I32 at n]
+    (while (>= at 0)
+      (do (if (== at shadow)
+            (return 1))
+          (set at (node-at nodes at (nf-parent)))))
+    (return 0)))
 
 (defn ^I32 ns-allows [^Cells nodes ^I32 el ^I32 nsq]
   (comment "Does the element's namespace satisfy the selector's prefix?")
@@ -1824,7 +1910,8 @@
 
 (defn ^I32 match-from [^Cells nodes ^Cells attrs ^Cells text ^Blob b
                        ^Cells toks ^Cells prog ^Cells bounds ^I32 base
-                       ^I32 k ^I32 el ^I32 root ^Cells slotof ^I32 scope]
+                       ^I32 k ^I32 stop ^I32 el ^I32 root ^Cells slotof
+                       ^I32 scope]
   (comment "Compound `k` against `el`, and everything to its LEFT against")
   (comment "whatever the combinator allows.")
   (comment "")
@@ -1834,51 +1921,57 @@
   (comment "selector matching, and it is why the walk is a recursion rather")
   (comment "than a loop.")
   (let [^I32 start (cells-at bounds (+ base (+ (* k 2) 1)))]
-    (if (== (match-compound nodes attrs text b toks prog bounds start el root slotof scope) 0)
+    (if (== (match-compound nodes attrs text b toks prog bounds start stop el root slotof scope) 0)
       (return 0)))
   (if (== k 0)
     (return 1))
-  (let [^I32 comb (cells-at bounds (+ base (* k 2)))]
+  ;; WHAT THE CHAIN CONTINUES FROM is the slot when this compound had a
+  ;; `::slotted()`: `div > slot::slotted(b)` asks for a slot in a `div`, not
+  ;; for an assigned node in one.
+  (let [^I32 anchor (chain-anchor prog (cells-at bounds (+ base (+ (* k 2) 1)))
+                                 stop slotof el)
+        ^I32 comb (cells-at bounds (+ base (* k 2)))]
     (if (== comb (op-child))
-      (let [^I32 p (node-at nodes el (nf-parent))]
+      (let [^I32 p (node-at nodes anchor (nf-parent))]
         (if (< p 0)
           (return 0))
         (if (!= (node-at nodes p (nf-kind)) (nk-element))
           (return 0))
         (return (match-from nodes attrs text b toks prog bounds base
-                            (- k 1) p root slotof scope))))
+                            (- k 1) stop p root slotof scope))))
     (if (== comb (op-next))
-      (let [^I32 s (prev-element nodes el)]
+      (let [^I32 s (prev-element nodes anchor)]
         (if (< s 0)
           (return 0))
         (return (match-from nodes attrs text b toks prog bounds base
-                            (- k 1) s root slotof scope))))
+                            (- k 1) stop s root slotof scope))))
     (if (== comb (op-later))
-      (let [^:mut ^I32 s (prev-element nodes el)]
+      (let [^:mut ^I32 s (prev-element nodes anchor)]
         (while (>= s 0)
           (do (if (== (match-from nodes attrs text b toks prog bounds base
-                                  (- k 1) s root slotof scope) 1)
+                                  (- k 1) stop s root slotof scope) 1)
                 (return 1))
               (set s (prev-element nodes s))))
         (return 0)))
     ;; Descendant. A distinct name from the `child` branch above, which C#
     ;; refuses to shadow though the other three allow it.
-    (let [^:mut ^I32 anc (node-at nodes el (nf-parent))]
+    (let [^:mut ^I32 anc (node-at nodes anchor (nf-parent))]
       (while (>= anc 0)
         (do (if (== (node-at nodes anc (nf-kind)) (nk-element))
               (if (== (match-from nodes attrs text b toks prog bounds base
-                                  (- k 1) anc root slotof scope) 1)
+                                  (- k 1) stop anc root slotof scope) 1)
                 (return 1)))
             (set anc (node-at nodes anc (nf-parent)))))
       (return 0))))
 
 (defn ^:pub ^I32 match-complex [^Cells nodes ^Cells attrs ^Cells text ^Blob b
                                 ^Cells toks ^Cells prog ^:mut ^Cells bounds
-                                ^I32 at ^I32 el ^I32 root ^Cells slotof ^I32 scope]
+                                ^I32 at ^I32 stop ^I32 el ^I32 root
+                                ^Cells slotof ^I32 scope]
   (let [^I32 base (cells-len bounds)
-        ^I32 count (scan-compounds bounds prog at)
+        ^I32 count (scan-compounds bounds prog at stop)
         ^I32 r (match-from nodes attrs text b toks prog bounds base
-                           (- count 1) el root slotof scope)]
+                           (- count 1) stop el root slotof scope)]
     (cells-drop bounds base)
     (return r)))
 
@@ -1889,7 +1982,7 @@
   (let [^:mut ^I32 i at
         ^:mut ^I32 more 1]
     (while (== more 1)
-      (do (if (== (match-complex nodes attrs text b toks prog bounds i el root slotof scope) 1)
+      (do (if (== (match-complex nodes attrs text b toks prog bounds i stop el root slotof scope) 1)
             (return 1))
           ;; Past this complex selector to the next `op-or`.
           (let [^I32 nxt (next-alternative prog i stop)]
@@ -1935,15 +2028,22 @@
           (if (!= el (node-at nodes scope (nf-parent))) (return 0))
           (return (match-list nodes attrs text b toks prog bounds from stop
                               el root slotof scope))))
-    ;; `::slotted(x)` IS NOT DONE, and the reason is worth writing down
-    ;; rather than leaving as a gap. It is a pseudo-ELEMENT: in
-    ;; `slot[name=a]::slotted(b)` the compound's other parts describe the
-    ;; SLOT and the element selected is the node assigned to it, so a
-    ;; compound carrying one has to be matched against two elements at once.
-    ;; Everything else in this matcher tests one element against one
-    ;; compound. Answering it as though the argument applied to the element
-    ;; -- which is what a first version did -- is a different selector that
-    ;; happens to agree on the simplest case.
+    ;; `::slotted(x)` IS NOT ANSWERED HERE. It is a pseudo-ELEMENT, and the
+    ;; compound carrying it describes two elements at once, so `match-compound`
+    ;; takes it out of the compound before any of this runs and asks the two
+    ;; questions separately. Reaching this line means a SECOND `::slotted()`
+    ;; in one compound, which selects nothing.
+    (if (== code (ps-slotted))
+      (return 0))
+    ;; `::part(n)` IS NOT DONE. A part is named by the element's own `part`
+    ;; attribute and forwarded by `exportparts`, so the argument is a list of
+    ;; NAMES and not a selector at all -- the parser stores it as one because
+    ;; it has the same shape. Matching it as a selector would make
+    ;; `::part(foo)` select `<foo>` elements, which is a different selector
+    ;; that is wrong everywhere rather than right by accident, so it selects
+    ;; nothing until the attribute is read. See the parking lot.
+    (if (== code (ps-part))
+      (return 0))
     (let [^I32 r (match-list nodes attrs text b toks prog bounds from stop
                              el root slotof scope)]
       (if (== code (ps-not))

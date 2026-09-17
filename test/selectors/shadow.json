@@ -1,6 +1,6 @@
 {
  "note": "Transcribed, not vendored. See README.md.",
- "document": "<div id=host><template shadowrootmode=open><p id=inner>i</p><slot id=s1 name=a></slot><slot id=s2></slot></template><b id=lightA slot=a>A</b><i id=lightB>B</i></div>",
+ "document": "<div id=host><template shadowrootmode=open><p id=inner>i</p><section id=wrap><slot id=s1 name=a></slot><slot id=s2></slot></section></template><b id=lightA slot=a>A</b><i id=lightB>B</i></div>",
  "rows": [
   {"selector": ":host", "scope": "host", "expect": ["host"]},
   {"selector": ":host", "scope": "", "expect": []},
@@ -10,6 +10,26 @@
   {"selector": ":host(*)", "scope": "", "expect": []},
   {"selector": "p", "scope": "host", "expect": ["inner"]},
   {"selector": "slot", "scope": "host", "expect": ["s1", "s2"]},
-  {"selector": "b", "scope": "host", "expect": ["lightA"]}
+  {"selector": "b", "scope": "host", "expect": ["lightA"]},
+
+  {"selector": "::slotted(*)", "scope": "host", "expect": ["lightA", "lightB"]},
+  {"selector": "::slotted(b)", "scope": "host", "expect": ["lightA"]},
+  {"selector": "::slotted(#lightB)", "scope": "host", "expect": ["lightB"]},
+  {"selector": "::slotted(*)", "scope": "", "expect": []},
+  {"selector": "p::slotted(*)", "scope": "host", "expect": []},
+
+  {"selector": "slot[name=a]::slotted(*)", "scope": "host", "expect": ["lightA"]},
+  {"selector": "slot[name=a]::slotted(b)", "scope": "host", "expect": ["lightA"]},
+  {"selector": "slot[name=a]::slotted(i)", "scope": "host", "expect": []},
+  {"selector": "slot:not([name])::slotted(*)", "scope": "host", "expect": ["lightB"]},
+  {"selector": "#s1::slotted(*)", "scope": "host", "expect": ["lightA"]},
+
+  {"selector": "section > slot::slotted(*)", "scope": "host", "expect": ["lightA", "lightB"]},
+  {"selector": "section > ::slotted(b)", "scope": "host", "expect": ["lightA"]},
+  {"selector": "div > slot::slotted(*)", "scope": "host", "expect": []},
+  {"selector": "div ::slotted(*)", "scope": "host", "expect": ["lightA", "lightB"]},
+  {"selector": "#wrap ::slotted(*)", "scope": "host", "expect": ["lightA", "lightB"]},
+
+  {"selector": "::part(foo)", "scope": "host", "expect": []}
  ]
 }
