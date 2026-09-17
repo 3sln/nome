@@ -8,6 +8,7 @@ import (
 	"nome/dom"
 	"nome/port"
 	"nome/tags"
+	"nome/tokens"
 )
 
 func StMode() int32 {
@@ -106,12 +107,16 @@ func StQuirks() int32 {
 	return 24
 }
 
+func StSkipLf() int32 {
+	return 25
+}
+
 func StFoster() int32 {
 	return 14
 }
 
 func StateSize() int32 {
-	return 25
+	return 26
 }
 
 func Stg(st *port.Cells, f int32) int32 {
@@ -3613,14 +3618,14 @@ func eatsNewline(tag int32) int32 {
 	return 0
 }
 
-func RunTokens(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, afe *port.Cells, toks *port.Cells) int32 {
-	// The token loop. Shared by a document parse and a fragment one --
-	// they differ in the SETUP and in nothing else, which is the whole
-	// reason the fragment algorithm is short.
-	var n int32 = port.CellsLen(toks)
-	var i int32 = 0
-	var skipLf int32 = 0
-	for i < n {
+func RunRange(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, afe *port.Cells, toks *port.Cells, from int32, to int32) int32 {
+	// The tokens in [from, to) through the tree machine. A RANGE rather
+	// than the whole stream, because the tokenizer now runs a step at a
+	// time and the parser has to see what each step produced before the
+	// next one is asked for -- the tree is what decides the next step's
+	// content model.
+	var i int32 = from
+	for i < to {
 		var k int32 = port.CellsAt(toks, i)
 		if k == tCharref() {
 			if port.CellsAt(toks, i+1) == 0 {
@@ -3635,8 +3640,8 @@ func RunTokens(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells,
 		Sts(st, StSelf(), 0)
 		Sts(st, StData(), 0)
 		Sts(st, StDataSpan(), 0)
-		if skipLf == 1 {
-			skipLf = 0
+		if Stg(st, StSkipLf()) == 1 {
+			Sts(st, StSkipLf(), 0)
 			if k == tText() {
 				if port.CellsAt(toks, i+2) > 0 {
 					if port.BlobU8(b, port.CellsAt(toks, i+1)) == 10 {
@@ -3656,10 +3661,10 @@ func RunTokens(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells,
 		Sts(st, StSystemSpan(), -1)
 		Sts(st, StQuirks(), 0)
 		if k == tDoctype() {
-			doctypeExtras(toks, st, i+3, n)
+			doctypeExtras(toks, st, i+3, to)
 		}
 		if k == tPi() {
-			if (i + 5) < n {
+			if (i + 5) < to {
 				if port.CellsAt(toks, i+3) == tPiData() {
 					Sts(st, StData(), port.CellsAt(toks, i+4))
 					Sts(st, StDataSpan(), port.CellsAt(toks, i+5))
@@ -3667,15 +3672,16 @@ func RunTokens(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells,
 			}
 		}
 		if k == tStart() {
-			var e int32 = tagEnd(toks, i+3, n)
+			var e int32 = tagEnd(toks, i+3, to)
 			Sts(st, StTag(), tags.TagIdBlob(b, port.CellsAt(toks, i+1), port.CellsAt(toks, i+2)))
 			Sts(st, StAttrsEnd(), e)
 			Sts(st, StSelf(), selfClosed(toks, i+3, e))
 			runToken(b, nodes, attrs, text, stack, st, afe, toks)
-			skipLf = eatsNewline(Stg(st, StTag()))
+			var eats int32 = eatsNewline(Stg(st, StTag()))
+			Sts(st, StSkipLf(), eats)
 			i = e
 		} else if k == tEnd() {
-			var e int32 = tagEnd(toks, i+3, n)
+			var e int32 = tagEnd(toks, i+3, to)
 			Sts(st, StTag(), tags.TagIdBlob(b, port.CellsAt(toks, i+1), port.CellsAt(toks, i+2)))
 			Sts(st, StAttrsEnd(), i+3)
 			runToken(b, nodes, attrs, text, stack, st, afe, toks)
@@ -3687,37 +3693,90 @@ func RunTokens(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells,
 			i += 3
 		} else if k == tDoctype() {
 			runToken(b, nodes, attrs, text, stack, st, afe, toks)
-			i = doctypeExtras(toks, st, i+3, n)
+			i = doctypeExtras(toks, st, i+3, to)
 		} else {
 			runToken(b, nodes, attrs, text, stack, st, afe, toks)
 			i += 3
 		}
 	}
-	Sts(st, StKind(), tEof())
-	Sts(st, StA(), 0)
-	Sts(st, StB(), 0)
-	Sts(st, StTag(), -1)
-	Sts(st, StAttrs(), 0)
-	Sts(st, StAttrsEnd(), 0)
-	runToken(b, nodes, attrs, text, stack, st, afe, toks)
+	return 0
+}
+
+func contentMode(nodes *port.Cells, stack *port.Cells, b []byte, from int32, span int32) int32 {
+	// Does the element just inserted open a raw-text content model?
+	//
+	// THIS IS THE QUESTION THE TOKENIZER CANNOT ANSWER. `<title>` opens
+	// RCDATA in HTML and opens nothing at all inside an `<svg>`, where
+	// it is an SVG title holding ordinary markup. The difference is the
+	// namespace of the element that was just put on the stack, which
+	// only the tree knows.
+	var cur int32 = Current(stack)
+	if cur < 0 {
+		return 0
+	}
+	if dom.NodeAt(nodes, cur, dom.NfNs()) != dom.NsHtml() {
+		return 0
+	}
+	return tokens.SpecialMode(b, from, span)
+}
+
+func Feed(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, afe *port.Cells, toks *port.Cells, from int32) int32 {
+	// TOKENIZE AND PARSE TOGETHER, a step at a time.
+	//
+	// The two used to be separate passes, and they cannot be: after a
+	// start tag the next step's content model depends on what the tree
+	// did with it, so the parser has to see each step before the next
+	// is asked for. That is the spec's arrangement -- a tokenizer
+	// changes state because tree construction told it to.
+	var n int32 = port.BlobLen(b)
+	var i int32 = from
+	for i < n {
+		var mark int32 = port.CellsLen(toks)
+		var stepped int32 = tokens.DataStep(toks, b, i, n)
+		var nameAt int32 = tokens.LastStartTag(toks, mark)
+		i = stepped
+		RunRange(b, nodes, attrs, text, stack, st, afe, toks, mark, port.CellsLen(toks))
+		if nameAt >= 0 {
+			var nameFrom int32 = port.CellsAt(toks, nameAt)
+			var nameSpan int32 = port.CellsAt(toks, nameAt+1)
+			var mode int32 = contentMode(nodes, stack, b, nameFrom, nameSpan)
+			if mode > 0 {
+				var rawMark int32 = port.CellsLen(toks)
+				i = tokens.RawContent(toks, b, i, n, b, nameFrom, nameSpan, mode)
+				RunRange(b, nodes, attrs, text, stack, st, afe, toks, rawMark, port.CellsLen(toks))
+			}
+		}
+	}
+	var eofMark int32 = port.CellsLen(toks)
+	port.CellsPush(toks, tEof())
+	port.CellsPush(toks, 0)
+	port.CellsPush(toks, 0)
+	RunRange(b, nodes, attrs, text, stack, st, afe, toks, eofMark, port.CellsLen(toks))
 	return 0
 }
 
 func Build(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, afe *port.Cells, toks *port.Cells) int32 {
-	// A token stream into a document. Answers the Document node, which
-	// is always node 0 because it is made first.
+	// A document. `toks` comes in EMPTY and is filled as parsing goes --
+	// the two are one pass now, not two.
 	StateInit(st)
 	var doc int32 = dom.NewNode(nodes, dom.NkDocument(), 0, 0)
 	Sts(st, StDoc(), doc)
-	RunTokens(b, nodes, attrs, text, stack, st, afe, toks)
+	Feed(b, nodes, attrs, text, stack, st, afe, toks, 0)
 	return doc
 }
 
-func BuildFragment(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, afe *port.Cells, toks *port.Cells, ctxTag int32, ctxNs int32) int32 {
+func BuildFragment(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, afe *port.Cells, toks *port.Cells, ctxTag int32, ctxNs int32, ctxMode int32, ctxName []byte) int32 {
 	// A token stream into a fragment, parsed AS IF inside `ctx-tag`.
 	// Answers the root element; the fragment is its children.
 	var root int32 = FragmentRoot(b, nodes, text, stack, st, ctxTag, ctxNs)
-	RunTokens(b, nodes, attrs, text, stack, st, afe, toks)
+	var n int32 = port.BlobLen(b)
+	var start int32 = 0
+	if ctxMode > 0 {
+		var mark int32 = port.CellsLen(toks)
+		start = tokens.RawContent(toks, b, 0, n, ctxName, 0, port.BlobLen(ctxName), ctxMode)
+		RunRange(b, nodes, attrs, text, stack, st, afe, toks, mark, port.CellsLen(toks))
+	}
+	Feed(b, nodes, attrs, text, stack, st, afe, toks, start)
 	return root
 }
 

@@ -77,11 +77,14 @@ public static class Tree {
     public static int StQuirks() {
         return 24;
     }
+    public static int StSkipLf() {
+        return 25;
+    }
     public static int StFoster() {
         return 14;
     }
     public static int StateSize() {
-        return 25;
+        return 26;
     }
     public static int Stg(nome.Port.Cells st, int f) {
         return nome.Port.CellsAt(st, f);
@@ -3403,14 +3406,14 @@ public static class Tree {
         }
         return 0;
     }
-    public static int RunTokens(byte[] b, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells st, nome.Port.Cells afe, nome.Port.Cells toks) {
-        // The token loop. Shared by a document parse and a fragment one --
-        // they differ in the SETUP and in nothing else, which is the whole
-        // reason the fragment algorithm is short.
-        int n = nome.Port.CellsLen(toks);
-        int i = 0;
-        int skipLf = 0;
-        while (i < n) {
+    public static int RunRange(byte[] b, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells st, nome.Port.Cells afe, nome.Port.Cells toks, int from, int to) {
+        // The tokens in [from, to) through the tree machine. A RANGE rather
+        // than the whole stream, because the tokenizer now runs a step at a
+        // time and the parser has to see what each step produced before the
+        // next one is asked for -- the tree is what decides the next step's
+        // content model.
+        int i = from;
+        while (i < to) {
             int k = nome.Port.CellsAt(toks, i);
             if (k == TCharref()) {
                 if (nome.Port.CellsAt(toks, i + 1) == 0) {
@@ -3425,8 +3428,8 @@ public static class Tree {
             Sts(st, StSelf(), 0);
             Sts(st, StData(), 0);
             Sts(st, StDataSpan(), 0);
-            if (skipLf == 1) {
-                skipLf = 0;
+            if (Stg(st, StSkipLf()) == 1) {
+                Sts(st, StSkipLf(), 0);
                 if (k == TText()) {
                     if (nome.Port.CellsAt(toks, i + 2) > 0) {
                         if (nome.Port.BlobU8(b, nome.Port.CellsAt(toks, i + 1)) == 10) {
@@ -3446,10 +3449,10 @@ public static class Tree {
             Sts(st, StSystemSpan(), -1);
             Sts(st, StQuirks(), 0);
             if (k == TDoctype()) {
-                DoctypeExtras(toks, st, i + 3, n);
+                DoctypeExtras(toks, st, i + 3, to);
             }
             if (k == TPi()) {
-                if ((i + 5) < n) {
+                if ((i + 5) < to) {
                     if (nome.Port.CellsAt(toks, i + 3) == TPiData()) {
                         Sts(st, StData(), nome.Port.CellsAt(toks, i + 4));
                         Sts(st, StDataSpan(), nome.Port.CellsAt(toks, i + 5));
@@ -3457,15 +3460,16 @@ public static class Tree {
                 }
             }
             if (k == TStart()) {
-                int e = TagEnd(toks, i + 3, n);
+                int e = TagEnd(toks, i + 3, to);
                 Sts(st, StTag(), Tags.TagIdBlob(b, nome.Port.CellsAt(toks, i + 1), nome.Port.CellsAt(toks, i + 2)));
                 Sts(st, StAttrsEnd(), e);
                 Sts(st, StSelf(), SelfClosed(toks, i + 3, e));
                 RunToken(b, nodes, attrs, text, stack, st, afe, toks);
-                skipLf = EatsNewline(Stg(st, StTag()));
+                int eats = EatsNewline(Stg(st, StTag()));
+                Sts(st, StSkipLf(), eats);
                 i = e;
             } else if (k == TEnd()) {
-                int e = TagEnd(toks, i + 3, n);
+                int e = TagEnd(toks, i + 3, to);
                 Sts(st, StTag(), Tags.TagIdBlob(b, nome.Port.CellsAt(toks, i + 1), nome.Port.CellsAt(toks, i + 2)));
                 Sts(st, StAttrsEnd(), i + 3);
                 RunToken(b, nodes, attrs, text, stack, st, afe, toks);
@@ -3477,35 +3481,86 @@ public static class Tree {
                 i += 3;
             } else if (k == TDoctype()) {
                 RunToken(b, nodes, attrs, text, stack, st, afe, toks);
-                i = DoctypeExtras(toks, st, i + 3, n);
+                i = DoctypeExtras(toks, st, i + 3, to);
             } else {
                 RunToken(b, nodes, attrs, text, stack, st, afe, toks);
                 i += 3;
             }
         }
-        Sts(st, StKind(), TEof());
-        Sts(st, StA(), 0);
-        Sts(st, StB(), 0);
-        Sts(st, StTag(), -1);
-        Sts(st, StAttrs(), 0);
-        Sts(st, StAttrsEnd(), 0);
-        RunToken(b, nodes, attrs, text, stack, st, afe, toks);
+        return 0;
+    }
+    internal static int ContentMode(nome.Port.Cells nodes, nome.Port.Cells stack, byte[] b, int from, int span) {
+        // Does the element just inserted open a raw-text content model?
+        // 
+        // THIS IS THE QUESTION THE TOKENIZER CANNOT ANSWER. `<title>` opens
+        // RCDATA in HTML and opens nothing at all inside an `<svg>`, where
+        // it is an SVG title holding ordinary markup. The difference is the
+        // namespace of the element that was just put on the stack, which
+        // only the tree knows.
+        int cur = Current(stack);
+        if (cur < 0) {
+            return 0;
+        }
+        if (Dom.NodeAt(nodes, cur, Dom.NfNs()) != Dom.NsHtml()) {
+            return 0;
+        }
+        return Tokens.SpecialMode(b, from, span);
+    }
+    public static int Feed(byte[] b, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells st, nome.Port.Cells afe, nome.Port.Cells toks, int from) {
+        // TOKENIZE AND PARSE TOGETHER, a step at a time.
+        // 
+        // The two used to be separate passes, and they cannot be: after a
+        // start tag the next step's content model depends on what the tree
+        // did with it, so the parser has to see each step before the next
+        // is asked for. That is the spec's arrangement -- a tokenizer
+        // changes state because tree construction told it to.
+        int n = nome.Port.BlobLen(b);
+        int i = from;
+        while (i < n) {
+            int mark = nome.Port.CellsLen(toks);
+            int stepped = Tokens.DataStep(toks, b, i, n);
+            int nameAt = Tokens.LastStartTag(toks, mark);
+            i = stepped;
+            RunRange(b, nodes, attrs, text, stack, st, afe, toks, mark, nome.Port.CellsLen(toks));
+            if (nameAt >= 0) {
+                int nameFrom = nome.Port.CellsAt(toks, nameAt);
+                int nameSpan = nome.Port.CellsAt(toks, nameAt + 1);
+                int mode = ContentMode(nodes, stack, b, nameFrom, nameSpan);
+                if (mode > 0) {
+                    int rawMark = nome.Port.CellsLen(toks);
+                    i = Tokens.RawContent(toks, b, i, n, b, nameFrom, nameSpan, mode);
+                    RunRange(b, nodes, attrs, text, stack, st, afe, toks, rawMark, nome.Port.CellsLen(toks));
+                }
+            }
+        }
+        int eofMark = nome.Port.CellsLen(toks);
+        nome.Port.CellsPush(toks, TEof());
+        nome.Port.CellsPush(toks, 0);
+        nome.Port.CellsPush(toks, 0);
+        RunRange(b, nodes, attrs, text, stack, st, afe, toks, eofMark, nome.Port.CellsLen(toks));
         return 0;
     }
     public static int Build(byte[] b, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells st, nome.Port.Cells afe, nome.Port.Cells toks) {
-        // A token stream into a document. Answers the Document node, which
-        // is always node 0 because it is made first.
+        // A document. `toks` comes in EMPTY and is filled as parsing goes --
+        // the two are one pass now, not two.
         StateInit(st);
         int doc = Dom.NewNode(nodes, Dom.NkDocument(), 0, 0);
         Sts(st, StDoc(), doc);
-        RunTokens(b, nodes, attrs, text, stack, st, afe, toks);
+        Feed(b, nodes, attrs, text, stack, st, afe, toks, 0);
         return doc;
     }
-    public static int BuildFragment(byte[] b, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells st, nome.Port.Cells afe, nome.Port.Cells toks, int ctxTag, int ctxNs) {
+    public static int BuildFragment(byte[] b, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells st, nome.Port.Cells afe, nome.Port.Cells toks, int ctxTag, int ctxNs, int ctxMode, byte[] ctxName) {
         // A token stream into a fragment, parsed AS IF inside `ctx-tag`.
         // Answers the root element; the fragment is its children.
         int root = FragmentRoot(b, nodes, text, stack, st, ctxTag, ctxNs);
-        RunTokens(b, nodes, attrs, text, stack, st, afe, toks);
+        int n = nome.Port.BlobLen(b);
+        int start = 0;
+        if (ctxMode > 0) {
+            int mark = nome.Port.CellsLen(toks);
+            start = Tokens.RawContent(toks, b, 0, n, ctxName, 0, nome.Port.BlobLen(ctxName), ctxMode);
+            RunRange(b, nodes, attrs, text, stack, st, afe, toks, mark, nome.Port.CellsLen(toks));
+        }
+        Feed(b, nodes, attrs, text, stack, st, afe, toks, start);
         return root;
     }
     public static int Checksum(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int root, int depth) {

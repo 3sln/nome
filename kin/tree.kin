@@ -17,7 +17,7 @@
 ;; token again in whatever mode was just set.
 (ns nome.tree
   (:require [nome.lang :refer [I32 Blob Cells]]
-            [nome.port :refer [blob-u8 cells-len cells-at cells-set cells-push
+            [nome.port :refer [blob-len blob-u8 cells-len cells-at cells-set cells-push
                                cells-drop]]
             [nome.dom :refer [nk-document nk-element nk-text nk-comment
                               nk-doctype nk-fragment nk-pi lower-cp nf-public
@@ -31,6 +31,8 @@
                               detach text-push text-span
                               text-len text-eq]]
             [nome.cells :refer [insert-at remove-at index-of]]
+            [nome.tokens :refer [data-step last-start-tag raw-content
+                                 special-mode tokenize-in]]
             [nome.tags :refer [tag-id-blob tag-has tag-name-len tag-name-at
                                flag-special flag-void flag-closes-p
                                flag-scope flag-implied
@@ -100,10 +102,12 @@
 (defn ^:pub ^I32 st-system [] (return 22))
 (defn ^:pub ^I32 st-system-span [] (return 23))
 (defn ^:pub ^I32 st-quirks [] (return 24))
+;; Set by a `<pre>`, `<listing>` or `<textarea>`, read by the next token.
+(defn ^:pub ^I32 st-skip-lf [] (return 25))
 ;; FOSTER PARENTING: whether an insertion goes where the current node is or
 ;; beside the table it would otherwise land inside. See `insert-parent`.
 (defn ^:pub ^I32 st-foster [] (return 14))
-(defn ^:pub ^I32 state-size [] (return 25))
+(defn ^:pub ^I32 state-size [] (return 26))
 
 (defn ^:pub ^I32 stg [^Cells st ^I32 f] (return (cells-at st f)))
 
@@ -2810,16 +2814,17 @@
   (if (== tag (tag-textarea)) (return 1))
   (return 0))
 
-(defn ^:pub ^I32 run-tokens [^Blob b ^:mut ^Cells nodes ^:mut ^Cells attrs
+(defn ^:pub ^I32 run-range [^Blob b ^:mut ^Cells nodes ^:mut ^Cells attrs
                             ^:mut ^Cells text ^:mut ^Cells stack
-                            ^:mut ^Cells st ^:mut ^Cells afe ^Cells toks]
-  (comment "The token loop. Shared by a document parse and a fragment one --")
-  (comment "they differ in the SETUP and in nothing else, which is the whole")
-  (comment "reason the fragment algorithm is short.")
-  (let [^I32 n (cells-len toks)
-        ^:mut ^I32 i 0
-        ^:mut ^I32 skip-lf 0]
-    (while (< i n)
+                            ^:mut ^Cells st ^:mut ^Cells afe ^Cells toks
+                            ^I32 from ^I32 to]
+  (comment "The tokens in [from, to) through the tree machine. A RANGE rather")
+  (comment "than the whole stream, because the tokenizer now runs a step at a")
+  (comment "time and the parser has to see what each step produced before the")
+  (comment "next one is asked for -- the tree is what decides the next step's")
+  (comment "content model.")
+  (let [^:mut ^I32 i from]
+    (while (< i to)
       (let [^:mut ^I32 k (cells-at toks i)]
         ;; A NUL CHARACTER IS IGNORED, everywhere it can still be one. The
         ;; tokenizer has already turned it into U+FFFD wherever the spec says
@@ -2840,8 +2845,8 @@
         ;; DROPPED -- an authoring convenience from 1995 that is still in the
         ;; spec, because `<pre>\n<code>` is how everyone writes it and the
         ;; blank first line would be real.
-        (if (== skip-lf 1)
-          (do (set skip-lf 0)
+        (if (== (stg st (st-skip-lf)) 1)
+          (do (sts st (st-skip-lf) 0)
               (if (== k (t-text))
                 (if (> (cells-at toks (+ i 2)) 0)
                   (if (== (blob-u8 b (cells-at toks (+ i 1))) 10)
@@ -2856,23 +2861,24 @@
         (sts st (st-system-span) -1)
         (sts st (st-quirks) 0)
         (if (== k (t-doctype))
-          (doctype-extras toks st (+ i 3) n))
+          (doctype-extras toks st (+ i 3) to))
         (if (== k (t-pi))
-          (if (< (+ i 5) n)
+          (if (< (+ i 5) to)
             (if (== (cells-at toks (+ i 3)) (t-pi-data))
               (do (sts st (st-data) (cells-at toks (+ i 4)))
                   (sts st (st-data-span) (cells-at toks (+ i 5)))))))
         (if (== k (t-start))
-          (let [^I32 e (tag-end toks (+ i 3) n)]
+          (let [^I32 e (tag-end toks (+ i 3) to)]
             (sts st (st-tag) (tag-id-blob b (cells-at toks (+ i 1))
                                           (cells-at toks (+ i 2))))
             (sts st (st-attrs-end) e)
             (sts st (st-self) (self-closed toks (+ i 3) e))
             (run-token b nodes attrs text stack st afe toks)
-            (set skip-lf (eats-newline (stg st (st-tag))))
+            (let [^I32 eats (eats-newline (stg st (st-tag)))]
+              (sts st (st-skip-lf) eats))
             (set i e))
           (if (== k (t-end))
-            (let [^I32 e (tag-end toks (+ i 3) n)]
+            (let [^I32 e (tag-end toks (+ i 3) to)]
               (sts st (st-tag) (tag-id-blob b (cells-at toks (+ i 1))
                                             (cells-at toks (+ i 2))))
               (sts st (st-attrs-end) (+ i 3))
@@ -2885,39 +2891,94 @@
                 (set i (+ i 3))
                 (if (== k (t-doctype))
                   (do (run-token b nodes attrs text stack st afe toks)
-                      (set i (doctype-extras toks st (+ i 3) n)))
+                      (set i (doctype-extras toks st (+ i 3) to)))
                   (do (run-token b nodes attrs text stack st afe toks)
                       (set i (+ i 3))))))))))
-    ;; AND THEN THE END OF FILE, which is a token like any other and is what
+    (return 0)))
+
+(defn ^I32 content-mode [^Cells nodes ^Cells stack ^Blob b ^I32 from ^I32 span]
+  (comment "Does the element just inserted open a raw-text content model?")
+  (comment "")
+  (comment "THIS IS THE QUESTION THE TOKENIZER CANNOT ANSWER. `<title>` opens")
+  (comment "RCDATA in HTML and opens nothing at all inside an `<svg>`, where")
+  (comment "it is an SVG title holding ordinary markup. The difference is the")
+  (comment "namespace of the element that was just put on the stack, which")
+  (comment "only the tree knows.")
+  (let [^I32 cur (current stack)]
+    (if (< cur 0)
+      (return 0))
+    (if (!= (node-at nodes cur (nf-ns)) (ns-html))
+      (return 0))
+    (return (special-mode b from span))))
+
+(defn ^:pub ^I32 feed [^Blob b ^:mut ^Cells nodes ^:mut ^Cells attrs
+                       ^:mut ^Cells text ^:mut ^Cells stack ^:mut ^Cells st
+                       ^:mut ^Cells afe ^:mut ^Cells toks ^I32 from]
+  (comment "TOKENIZE AND PARSE TOGETHER, a step at a time.")
+  (comment "")
+  (comment "The two used to be separate passes, and they cannot be: after a")
+  (comment "start tag the next step's content model depends on what the tree")
+  (comment "did with it, so the parser has to see each step before the next")
+  (comment "is asked for. That is the spec's arrangement -- a tokenizer")
+  (comment "changes state because tree construction told it to.")
+  (let [^I32 n (blob-len b)
+        ^:mut ^I32 i from]
+    (while (< i n)
+      (let [^I32 mark (cells-len toks)
+            ^I32 stepped (data-step toks b i n)
+            ^I32 name-at (last-start-tag toks mark)]
+        (set i stepped)
+        (run-range b nodes attrs text stack st afe toks mark (cells-len toks))
+        (if (>= name-at 0)
+          (let [^I32 name-from (cells-at toks name-at)
+                ^I32 name-span (cells-at toks (+ name-at 1))
+                ^I32 mode (content-mode nodes stack b name-from name-span)]
+            (if (> mode 0)
+              (let [^I32 raw-mark (cells-len toks)]
+                (set i (raw-content toks b i n b name-from name-span mode))
+                (run-range b nodes attrs text stack st afe toks raw-mark
+                           (cells-len toks))))))))
+    ;; AND THEN THE END OF FILE, a token like any other and the one that
     ;; opens the `html` and `body` of a document that has neither.
-    (sts st (st-kind) (t-eof))
-    (sts st (st-a) 0)
-    (sts st (st-b) 0)
-    (sts st (st-tag) -1)
-    (sts st (st-attrs) 0)
-    (sts st (st-attrs-end) 0)
-    (run-token b nodes attrs text stack st afe toks)
+    (let [^I32 eof-mark (cells-len toks)]
+      (cells-push toks (t-eof))
+      (cells-push toks 0)
+      (cells-push toks 0)
+      (run-range b nodes attrs text stack st afe toks eof-mark
+                 (cells-len toks)))
     (return 0)))
 
 (defn ^:pub ^I32 build [^Blob b ^:mut ^Cells nodes ^:mut ^Cells attrs
                         ^:mut ^Cells text ^:mut ^Cells stack ^:mut ^Cells st
-                        ^:mut ^Cells afe ^Cells toks]
-  (comment "A token stream into a document. Answers the Document node, which")
-  (comment "is always node 0 because it is made first.")
+                        ^:mut ^Cells afe ^:mut ^Cells toks]
+  (comment "A document. `toks` comes in EMPTY and is filled as parsing goes --")
+  (comment "the two are one pass now, not two.")
   (state-init st)
   (let [^I32 doc (new-node nodes (nk-document) 0 0)]
     (sts st (st-doc) doc)
-    (run-tokens b nodes attrs text stack st afe toks)
+    (feed b nodes attrs text stack st afe toks 0)
     (return doc)))
 
 (defn ^:pub ^I32 build-fragment [^Blob b ^:mut ^Cells nodes ^:mut ^Cells attrs
                                  ^:mut ^Cells text ^:mut ^Cells stack
-                                 ^:mut ^Cells st ^:mut ^Cells afe ^Cells toks
-                                 ^I32 ctx-tag ^I32 ctx-ns]
+                                 ^:mut ^Cells st ^:mut ^Cells afe
+                                 ^:mut ^Cells toks ^I32 ctx-tag ^I32 ctx-ns
+                                 ^I32 ctx-mode ^Blob ctx-name]
   (comment "A token stream into a fragment, parsed AS IF inside `ctx-tag`.")
   (comment "Answers the root element; the fragment is its children.")
-  (let [^I32 root (fragment-root b nodes text stack st ctx-tag ctx-ns)]
-    (run-tokens b nodes attrs text stack st afe toks)
+  (let [^I32 root (fragment-root b nodes text stack st ctx-tag ctx-ns)
+        ^I32 n (blob-len b)
+        ^:mut ^I32 start 0]
+    ;; A CONTEXT ELEMENT CAN PUT THE TOKENIZER IN A RAW STATE before a single
+    ;; character is read: `innerHTML` on a `<title>` reads RCDATA from the
+    ;; first byte, with no start tag anywhere to say so.
+    (if (> ctx-mode 0)
+      (let [^I32 mark (cells-len toks)]
+        (set start (raw-content toks b 0 n ctx-name 0 (blob-len ctx-name)
+                                ctx-mode))
+        (run-range b nodes attrs text stack st afe toks mark
+                   (cells-len toks))))
+    (feed b nodes attrs text stack st afe toks start)
     (return root)))
 
 (defn ^:pub ^I32 checksum [^Cells nodes ^Cells attrs ^Cells text ^I32 root

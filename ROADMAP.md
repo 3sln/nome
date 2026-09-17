@@ -528,7 +528,7 @@ live with it.
   - [x] **P2.7c** — every insertion mode the spec now has. That is **21**,
     not 23: "in select" and "in select in table" were REMOVED, and the current
     enumerated list in the spec has neither. Their rules live in `in body`.
-    **1737 of 1944 WPT tree-construction tests pass (89.4%)**, fragments
+    **1749 of 1944 WPT tree-construction tests pass (90.0%)**, fragments
     included; `bb treeconf`. The other 14 are `#script-on`, which asks what a
     parser does when it runs script — not applicable rather than failing, by
     SPEC §4.
@@ -594,14 +594,13 @@ live with it.
       which is what makes `innerHTML` on a `<td>` parse its content as a
       cell's. All 1958 tests now run; `foreign-fragment` 59/66,
       `tests_innerHTML_1` 72/80.
-    - [ ] **The tokenizer's content-model switching is wrong inside foreign
-      content**, and it is architectural rather than a bug. `special-mode`
-      picks RCDATA/RAWTEXT from the tag name alone, so `<svg><title>x</title>`
-      reads the `x` as raw text — but in the spec the tokenizer only ever
-      changes state because tree construction *told* it to, and no foreign
-      insertion mode ever does. Fixing it properly means the tree builder
-      DRIVING the tokenizer instead of consuming a stream produced up front.
-      See the parking lot; it is also what streaming would want.
+    - [x] **The tree builder now DRIVES the tokenizer.** `data-step` is one
+      step of the data state and does not switch the content model; `feed`
+      runs a step, parses what it produced, and only then asks the tree
+      whether that start tag opened raw text — which depends on the namespace
+      of the element just inserted, and so on the tree. `<svg><title>x</title>`
+      reads the `x` as markup now, as the spec has it: a tokenizer changes
+      state because tree construction told it to, never on its own.
   - [ ] **P2.7f** — html5lib's `tree-construction` corpus as a gate, on the
     same terms P2.6e settled: vendored verbatim, and a gate only once green.
 - [ ] **P2.8 — Declarative shadow roots**, `<template shadowrootmode>`, slot
@@ -875,6 +874,7 @@ would rather kin stayed still).
 | [ ] | D42 | A probe that decides whether to emit must not itself emit | `a&amp;b` came out `charref, "a", "b"`: deciding whether to flush the pending text requires knowing whether this is a reference, and finding that out had already emitted one. The parse functions are pure and the caller emits |
 | [ ] | D40 | Go's unit is `{:name <package> :qualified <import path>}` on the target, not a kin change | kin already carries both: `unit-import` reads `:qualified` for a header, `default-cross-unit` reads `:name` for a reference. The target describes its own language, as `:reserved` and `:local-name` do |
 | [ ] | D41 | `emit` always emits every source, never one | A namespace resolves a reference against what another EXPORTS, and a generated namespace's exports exist only once it is analysed. `emit-all!` walks the DAG and is atomic over the batch |
+| [ ] | D77 | The tree builder DRIVES the tokenizer: `feed` steps, parses, then asks the tree what content model comes next | Whether a `<title>` opens RCDATA depends on the namespace of the element just inserted, which only the tree knows -- so two passes could not be right, however convenient. The spec says the same thing: a tokenizer changes state because tree construction told it to |
 | [ ] | D76 | An end tag in a cell checks ITS OWN name for table scope, not the cell's | `<table><template><td></tr>` keeps the cell open: there is no `tr` in table scope for the `</tr>` to close, because the template fences it off, so the token is simply dropped. Checking `td` instead closed the cell and put everything after it in the wrong place |
 | [ ] | D75 | The "in select" and "in select in table" insertion modes are GONE, and `select` is no longer a special element | Verified against the spec's own enumerated list of insertion modes, which now has 21 and neither of those. Their rules moved into `in body`: a nested `<select>` is the close tag the document did not write, `<option>`/`<optgroup>`/`<hr>` close their own kind, and everything else is ordinary content. The provenance D75 previously owed is paid: whatwg/html#10557 proposed it but was CLOSED, so the PR number is not the citation -- the spec text is |
 | [ ] | D74 | The tags that close an open paragraph are their own list, not "special" | `<div>` closes a paragraph and `<noscript>` does not, though both are special. Reading the two as one list put every `<noscript>` after the paragraph it was written inside |
@@ -976,15 +976,12 @@ issues if nome ever needs them.
 
 ## Parking lot
 
-- **The tree builder should drive the tokenizer, not consume a stream produced
-  up front.** nome tokenizes the whole input, then parses. The spec has the
-  tokenizer change state only when tree construction tells it to — and the two
-  disagree exactly where a content-model element appears in foreign content:
-  `<svg><title>x</title>` reads `x` as raw text here and as markup in the spec,
-  because no foreign insertion mode ever asks for RCDATA. It also costs a
-  fragment parse the ability to start inside foreign content. The same change
-  is what streaming would want, and what would let the token `Cells` stop
-  holding a whole document at once (P8.8). Found 2026-09-16, P2.7e.
+- ~~**The tree builder should drive the tokenizer**~~ — **done**, P2.7e. What
+  it leaves behind is the half it was also wanted for: `feed` still appends
+  every token to one `Cells` that lives as long as the parse. Nothing reads
+  the old tokens any more, so the arena could be reset at each step and the
+  stream would stop holding a whole document at once. That is P8.8's question
+  and wants its benchmark first.
 
 Ideas raised and deliberately not scheduled. Kept so they are not re-derived.
 

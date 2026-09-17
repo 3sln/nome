@@ -16,7 +16,6 @@ import (
 	"nome/dom"
 	"nome/port"
 	"nome/tags"
-	"nome/tokens"
 	"nome/tree"
 	"os"
 	"path/filepath"
@@ -74,7 +73,8 @@ func parseIn(src string, ctx string) doc {
 	d := doc{port.NewCells(), port.NewCells(), port.NewCells(), 0}
 	stack, st, afe := port.NewCells(), port.NewCells(), port.NewCells()
 	if ctx == "" {
-		tokens.Tokenize(toks, b)
+		// One pass: Build tokenizes as it parses, because after a start tag
+		// the next step's content model depends on what the tree did with it.
 		d.root = tree.Build(b, d.nodes, d.attrs, d.text, stack, st, afe, toks)
 		return d
 	}
@@ -83,9 +83,8 @@ func parseIn(src string, ctx string) doc {
 	if _, after, ok := strings.Cut(ctx, " "); ok {
 		name = after
 	}
-	tokens.TokenizeIn(toks, b, modeFor(tag, space), []byte(name))
 	d.root = tree.BuildFragment(b, d.nodes, d.attrs, d.text, stack, st, afe,
-		toks, tag, space)
+		toks, tag, space, modeFor(tag, space), []byte(name))
 	return d
 }
 

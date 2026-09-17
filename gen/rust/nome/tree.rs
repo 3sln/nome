@@ -4,6 +4,7 @@
 use crate::nome::cells::*;
 use crate::nome::dom::*;
 use crate::nome::tags::*;
+use crate::nome::tokens::*;
 
 pub fn st_mode() -> i32 {
     return 0;
@@ -77,11 +78,14 @@ pub fn st_system_span() -> i32 {
 pub fn st_quirks() -> i32 {
     return 24;
 }
+pub fn st_skip_lf() -> i32 {
+    return 25;
+}
 pub fn st_foster() -> i32 {
     return 14;
 }
 pub fn state_size() -> i32 {
-    return 25;
+    return 26;
 }
 pub fn stg(st: &mut crate::port::Cells, f: i32) -> i32 {
     return crate::port::cells_at(st, f);
@@ -3403,14 +3407,14 @@ pub(crate) fn eats_newline(tag: i32) -> i32 {
     }
     return 0;
 }
-pub fn run_tokens(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut st: &mut crate::port::Cells, mut afe: &mut crate::port::Cells, toks: &mut crate::port::Cells) -> i32 {
-    // The token loop. Shared by a document parse and a fragment one --
-    // they differ in the SETUP and in nothing else, which is the whole
-    // reason the fragment algorithm is short.
-    let n: i32 = crate::port::cells_len(toks);
-    let mut i: i32 = 0;
-    let mut skip_lf: i32 = 0;
-    while i < n {
+pub fn run_range(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut st: &mut crate::port::Cells, mut afe: &mut crate::port::Cells, toks: &mut crate::port::Cells, from: i32, to: i32) -> i32 {
+    // The tokens in [from, to) through the tree machine. A RANGE rather
+    // than the whole stream, because the tokenizer now runs a step at a
+    // time and the parser has to see what each step produced before the
+    // next one is asked for -- the tree is what decides the next step's
+    // content model.
+    let mut i: i32 = from;
+    while i < to {
         let mut k: i32 = crate::port::cells_at(toks, i);
         if k == t_charref() {
             if crate::port::cells_at(toks, i + 1) == 0 {
@@ -3425,8 +3429,8 @@ pub fn run_tokens(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs: &mut 
         sts(st, st_self(), 0);
         sts(st, st_data(), 0);
         sts(st, st_data_span(), 0);
-        if skip_lf == 1 {
-            skip_lf = 0;
+        if stg(st, st_skip_lf()) == 1 {
+            sts(st, st_skip_lf(), 0);
             if k == t_text() {
                 if crate::port::cells_at(toks, i + 2) > 0 {
                     if crate::port::blob_u8(b, crate::port::cells_at(toks, i + 1)) == 10 {
@@ -3446,10 +3450,10 @@ pub fn run_tokens(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs: &mut 
         sts(st, st_system_span(), -1);
         sts(st, st_quirks(), 0);
         if k == t_doctype() {
-            doctype_extras(toks, st, i + 3, n);
+            doctype_extras(toks, st, i + 3, to);
         }
         if k == t_pi() {
-            if (i + 5) < n {
+            if (i + 5) < to {
                 if crate::port::cells_at(toks, i + 3) == t_pi_data() {
                     sts(st, st_data(), crate::port::cells_at(toks, i + 4));
                     sts(st, st_data_span(), crate::port::cells_at(toks, i + 5));
@@ -3457,15 +3461,16 @@ pub fn run_tokens(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs: &mut 
             }
         }
         if k == t_start() {
-            let e: i32 = tag_end(toks, i + 3, n);
+            let e: i32 = tag_end(toks, i + 3, to);
             sts(st, st_tag(), tag_id_blob(b, crate::port::cells_at(toks, i + 1), crate::port::cells_at(toks, i + 2)));
             sts(st, st_attrs_end(), e);
             sts(st, st_self(), self_closed(toks, i + 3, e));
             run_token(b, nodes, attrs, text, stack, st, afe, toks);
-            skip_lf = eats_newline(stg(st, st_tag()));
+            let eats: i32 = eats_newline(stg(st, st_tag()));
+            sts(st, st_skip_lf(), eats);
             i = e;
         } else if k == t_end() {
-            let e: i32 = tag_end(toks, i + 3, n);
+            let e: i32 = tag_end(toks, i + 3, to);
             sts(st, st_tag(), tag_id_blob(b, crate::port::cells_at(toks, i + 1), crate::port::cells_at(toks, i + 2)));
             sts(st, st_attrs_end(), i + 3);
             run_token(b, nodes, attrs, text, stack, st, afe, toks);
@@ -3477,35 +3482,86 @@ pub fn run_tokens(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs: &mut 
             i += 3;
         } else if k == t_doctype() {
             run_token(b, nodes, attrs, text, stack, st, afe, toks);
-            i = doctype_extras(toks, st, i + 3, n);
+            i = doctype_extras(toks, st, i + 3, to);
         } else {
             run_token(b, nodes, attrs, text, stack, st, afe, toks);
             i += 3;
         }
     }
-    sts(st, st_kind(), t_eof());
-    sts(st, st_a(), 0);
-    sts(st, st_b(), 0);
-    sts(st, st_tag(), -1);
-    sts(st, st_attrs(), 0);
-    sts(st, st_attrs_end(), 0);
-    run_token(b, nodes, attrs, text, stack, st, afe, toks);
     return 0;
 }
-pub fn build(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut st: &mut crate::port::Cells, mut afe: &mut crate::port::Cells, toks: &mut crate::port::Cells) -> i32 {
-    // A token stream into a document. Answers the Document node, which
-    // is always node 0 because it is made first.
+pub(crate) fn content_mode(nodes: &mut crate::port::Cells, stack: &mut crate::port::Cells, b: &[u8], from: i32, span: i32) -> i32 {
+    // Does the element just inserted open a raw-text content model?
+    // 
+    // THIS IS THE QUESTION THE TOKENIZER CANNOT ANSWER. `<title>` opens
+    // RCDATA in HTML and opens nothing at all inside an `<svg>`, where
+    // it is an SVG title holding ordinary markup. The difference is the
+    // namespace of the element that was just put on the stack, which
+    // only the tree knows.
+    let cur: i32 = current(stack);
+    if cur < 0 {
+        return 0;
+    }
+    if node_at(nodes, cur, nf_ns()) != ns_html() {
+        return 0;
+    }
+    return special_mode(b, from, span);
+}
+pub fn feed(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut st: &mut crate::port::Cells, mut afe: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, from: i32) -> i32 {
+    // TOKENIZE AND PARSE TOGETHER, a step at a time.
+    // 
+    // The two used to be separate passes, and they cannot be: after a
+    // start tag the next step's content model depends on what the tree
+    // did with it, so the parser has to see each step before the next
+    // is asked for. That is the spec's arrangement -- a tokenizer
+    // changes state because tree construction told it to.
+    let n: i32 = crate::port::blob_len(b);
+    let mut i: i32 = from;
+    while i < n {
+        let mark: i32 = crate::port::cells_len(toks);
+        let stepped: i32 = data_step(toks, b, i, n);
+        let name_at: i32 = last_start_tag(toks, mark);
+        i = stepped;
+        run_range(b, nodes, attrs, text, stack, st, afe, toks, mark, crate::port::cells_len(toks));
+        if name_at >= 0 {
+            let name_from: i32 = crate::port::cells_at(toks, name_at);
+            let name_span: i32 = crate::port::cells_at(toks, name_at + 1);
+            let mode: i32 = content_mode(nodes, stack, b, name_from, name_span);
+            if mode > 0 {
+                let raw_mark: i32 = crate::port::cells_len(toks);
+                i = raw_content(toks, b, i, n, b, name_from, name_span, mode);
+                run_range(b, nodes, attrs, text, stack, st, afe, toks, raw_mark, crate::port::cells_len(toks));
+            }
+        }
+    }
+    let eof_mark: i32 = crate::port::cells_len(toks);
+    crate::port::cells_push(toks, t_eof());
+    crate::port::cells_push(toks, 0);
+    crate::port::cells_push(toks, 0);
+    run_range(b, nodes, attrs, text, stack, st, afe, toks, eof_mark, crate::port::cells_len(toks));
+    return 0;
+}
+pub fn build(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut st: &mut crate::port::Cells, mut afe: &mut crate::port::Cells, mut toks: &mut crate::port::Cells) -> i32 {
+    // A document. `toks` comes in EMPTY and is filled as parsing goes --
+    // the two are one pass now, not two.
     state_init(st);
     let doc: i32 = new_node(nodes, nk_document(), 0, 0);
     sts(st, st_doc(), doc);
-    run_tokens(b, nodes, attrs, text, stack, st, afe, toks);
+    feed(b, nodes, attrs, text, stack, st, afe, toks, 0);
     return doc;
 }
-pub fn build_fragment(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut st: &mut crate::port::Cells, mut afe: &mut crate::port::Cells, toks: &mut crate::port::Cells, ctx_tag: i32, ctx_ns: i32) -> i32 {
+pub fn build_fragment(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut st: &mut crate::port::Cells, mut afe: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, ctx_tag: i32, ctx_ns: i32, ctx_mode: i32, ctx_name: &[u8]) -> i32 {
     // A token stream into a fragment, parsed AS IF inside `ctx-tag`.
     // Answers the root element; the fragment is its children.
     let root: i32 = fragment_root(b, nodes, text, stack, st, ctx_tag, ctx_ns);
-    run_tokens(b, nodes, attrs, text, stack, st, afe, toks);
+    let n: i32 = crate::port::blob_len(b);
+    let mut start: i32 = 0;
+    if ctx_mode > 0 {
+        let mark: i32 = crate::port::cells_len(toks);
+        start = raw_content(toks, b, 0, n, ctx_name, 0, crate::port::blob_len(ctx_name), ctx_mode);
+        run_range(b, nodes, attrs, text, stack, st, afe, toks, mark, crate::port::cells_len(toks));
+    }
+    feed(b, nodes, attrs, text, stack, st, afe, toks, start);
     return root;
 }
 pub fn checksum(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, root: i32, depth: i32) -> i32 {
