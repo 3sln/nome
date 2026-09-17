@@ -525,8 +525,22 @@ live with it.
     - [ ] Still to come: "the appropriate place for inserting a node", which
       is not always the current node — `<table>` foster parenting sends text
       to the table's parent instead.
-  - [ ] **P2.7c** — the insertion modes, initial through after-after-body, and
-    the "in body" rules that carry most of the recovery behaviour.
+  - [~] **P2.7c** — the insertion modes. Nine of twenty-three are written —
+    initial, before html, before head, in head, after head, in body, text,
+    after body, after after body — which is the whole of a document that has
+    no table, no `<select>`, no `<template>` and no misnested formatting.
+    **859 of 1753 WPT tree-construction tests pass (49.0%)**; `bb treeconf`.
+    Four languages build the same tree (`817087748`).
+    - [ ] `<table>` and its six modes, which is the largest remaining block —
+      and with it "the appropriate place for inserting a node", since foster
+      parenting is what makes it not simply the current node.
+    - [ ] `<select>`, `<template>`, the frameset modes, `in head noscript`.
+    - [ ] **An open question, not a gap**: `processing-instructions.dat`
+      expects `<?x>` to build a **ProcessingInstruction node**, and the
+      html5lib tokenizer suite we are gated on expects the same input to
+      tokenize as a **comment** — which nome passes. Both corpora are current
+      and maintained. 84 tests turn on it. Resolve against the WHATWG text
+      before changing either, and amend SPEC §2.1 with the answer.
   - [ ] **P2.7d** — the list of active formatting elements and the **adoption
     agency algorithm**. The one part of the spec that reshapes a tree already
     built, and the reason the arena holds indices rather than pointers.
@@ -708,6 +722,41 @@ have it.
 - [ ] **P8.4 — Determinism gates**: serial vs parallel, run vs run.
 - [ ] **P8.5 — Property testing** — generate documents, assert the four agree.
 - [ ] **P8.6 — Benchmarks**, stated against Rust, on named committed documents.
+- [~] **P8.8 — The memory model is an arena, and the question is how long each
+  one lives.** Raised 2026-09-16.
+
+  Half of this is already true rather than planned: `Cells` *is* a pool. Nothing
+  in the kin layer allocates per node — the DOM is three integer arrays, the
+  token stream is a fourth, and the IR is a stream into a sink. Four languages
+  agree on the same tree because they share one memory model, not because four
+  object graphs happened to agree, and **that is the strongest argument for the
+  approach: a pool is a model all four targets implement identically.** Go's
+  `append`, Java's `int[]` doubling, Rust's `Vec` and C#'s array growth are one
+  amortised allocation each, not one per node.
+
+  What is NOT settled is **lifetime**, and that is the real question:
+  - The `Document` arena must survive the whole projection — every iteration
+    reads it — so pooling it wins nothing. It is already one allocation.
+  - The **per-iteration** structures are the ones that should be reset: the
+    fragment tree, the constraint spaces, the layout scratch. `cells-drop` back
+    to a mark already *is* that reset, and costs nothing.
+  - For a 50 000-page document the failure mode is a pool that holds a whole
+    document's fragments because nothing told it the iteration ended. A reset
+    per projection iteration is the answer, and it needs SPEC §2.2's loop to
+    name where the boundary is.
+
+  **The hazard to design against**: an index handed out of a pool that is later
+  reset is a dangling pointer with extra steps, and integer indices make it
+  silent rather than a crash. Anything that outlives an iteration has to live
+  in the `Document` arena, and the two must not be the same `Cells`.
+
+  - [ ] Name the arena boundary in SPEC §2.2, where the projection loop is.
+  - [ ] Measure it (P8.6): peak RSS and allocation count for a 50 000-page
+    document, with and without a per-iteration reset. Argument does not settle
+    this; SPEC §10 says a benchmark does.
+  - [ ] Only then decide whether anything beyond `Cells` + `cells-drop` is
+    wanted. A `MemPool` abstraction invented before the number is an
+    abstraction invented before the problem.
 - [ ] **P8.7 — `Task` port and parallel runners.** Serial runner first as the
   correctness reference; a parallel runner per target only where a benchmark
   shows a win, with the number recorded here.
@@ -770,6 +819,9 @@ would rather kin stayed still).
 | [ ] | D42 | A probe that decides whether to emit must not itself emit | `a&amp;b` came out `charref, "a", "b"`: deciding whether to flush the pending text requires knowing whether this is a reference, and finding that out had already emitted one. The parse functions are pure and the caller emits |
 | [ ] | D40 | Go's unit is `{:name <package> :qualified <import path>}` on the target, not a kin change | kin already carries both: `unit-import` reads `:qualified` for a header, `default-cross-unit` reads `:name` for a reference. The target describes its own language, as `:reserved` and `:local-name` do |
 | [ ] | D41 | `emit` always emits every source, never one | A namespace resolves a reference against what another EXPORTS, and a generated namespace's exports exist only once it is analysed. `emit-all!` walks the DAG and is atomic over the batch |
+| [ ] | D57 | Element names are INTERNED at creation; every spec name test is an integer comparison | The algorithm asks "is the current node a `td`, `th` or `tr`" a hundred times over, and a parser comparing strings for each would spend its life in `memcmp`. A name outside the spec's closed lists gets -1 and behaves like a `<span>`, which is what the spec says an unknown element does |
+| [ ] | D56 | A tag name is looked up from the INPUT BYTES, not by pushing it into the text arena first | Most end tags create no element and a start tag can be ignored outright, so interning through the arena would fill it with names of elements that do not exist -- and worse, would break the merging of adjacent character data, which relies on two runs being CONTIGUOUS |
+| [ ] | D55 | Parser state lives in a fixed-size `Cells`, not in parameters | A dozen scalars -- the mode, the mode to return to, the head and form pointers, frameset-ok, and the token being processed -- threaded through twenty functions would be twenty signatures that change every time the spec mentions one more. It is the struct kin has no form for |
 | [ ] | D54 | `Cells` — a growable, readable, writable run of i32 — is the third host type, beside `Blob` and `Sink` | Tree construction indexes into its stack: "has an element in button scope" walks it and the adoption agency algorithm reaches into the middle. A blob is read-only and a sink is write-only, so neither can be it. One primitive serves the arena, the stack and the formatting list because all three are the same shape |
 | [ ] | D53 | `<![CDATA[` in the data state is a bogus comment; foreign content reaches the real thing through `tokenize-in` mode 5 | A CDATA section is only a CDATA section inside MathML or SVG, and whether we are there is a fact about the TREE. The tokenizer does not have it, so the tree builder says so — the same door `lastStartTag` comes through |
 | [ ] | D52 | A NUL outside the data state is emitted as a charref token carrying U+FFFD | It is a character with no bytes in the input to point at, which is exactly what the charref token already exists for. The alternative was telling every consumer which state each text run came out of |

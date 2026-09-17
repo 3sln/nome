@@ -49,8 +49,11 @@ pub fn nf_attrs_last() -> i32 {
 pub fn nf_ns() -> i32 {
     return 10;
 }
-pub fn node_stride() -> i32 {
+pub fn nf_tag() -> i32 {
     return 11;
+}
+pub fn node_stride() -> i32 {
+    return 12;
 }
 pub fn nf_public() -> i32 {
     return 4;
@@ -114,7 +117,17 @@ pub fn new_node(mut nodes: &mut crate::port::Cells, kind: i32, start: i32, span:
     crate::port::cells_push(nodes, -1);
     crate::port::cells_push(nodes, -1);
     crate::port::cells_push(nodes, ns_html());
+    crate::port::cells_push(nodes, -1);
     return at / node_stride();
+}
+pub fn new_element(mut nodes: &mut crate::port::Cells, start: i32, span: i32, tag: i32, space: i32) -> i32 {
+    // An element, with its name already interned and its namespace
+    // already decided -- both are facts the caller has and the arena
+    // does not.
+    let el: i32 = new_node(nodes, nk_element(), start, span);
+    node_put(nodes, el, nf_tag(), tag);
+    node_put(nodes, el, nf_ns(), space);
+    return el;
 }
 pub fn append_child(mut nodes: &mut crate::port::Cells, parent: i32, child: i32) -> i32 {
     let tail: i32 = node_at(nodes, parent, nf_last());

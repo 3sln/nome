@@ -49,7 +49,12 @@
 (defn ^:pub ^I32 nf-attrs [] (return 8))
 (defn ^:pub ^I32 nf-attrs-last [] (return 9))
 (defn ^:pub ^I32 nf-ns [] (return 10))
-(defn ^:pub ^I32 node-stride [] (return 11))
+;; THE INTERNED NAME, from `nome.tags`, or -1 for a custom element. The spec
+;; tests element names constantly and a parser that compared strings for each
+;; would spend its life in `memcmp`; resolving once at creation makes every
+;; one of those checks an integer comparison.
+(defn ^:pub ^I32 nf-tag [] (return 11))
+(defn ^:pub ^I32 node-stride [] (return 12))
 
 ;; The doctype's aliases for the four it does not use.
 (defn ^:pub ^I32 nf-public [] (return 4))
@@ -95,7 +100,18 @@
     (cells-push nodes -1)                ; first attribute
     (cells-push nodes -1)                ; last attribute
     (cells-push nodes (ns-html))
+    (cells-push nodes -1)                ; interned name
     (return (quot at (node-stride)))))
+
+(defn ^:pub ^I32 new-element [^:mut ^Cells nodes ^I32 start ^I32 span
+                              ^I32 tag ^I32 space]
+  (comment "An element, with its name already interned and its namespace")
+  (comment "already decided -- both are facts the caller has and the arena")
+  (comment "does not.")
+  (let [^I32 el (new-node nodes (nk-element) start span)]
+    (node-put nodes el (nf-tag) tag)
+    (node-put nodes el (nf-ns) space)
+    (return el)))
 
 ;; ------------------------------------------------------------- the linking
 ;;

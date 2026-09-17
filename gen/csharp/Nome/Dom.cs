@@ -52,8 +52,11 @@ public static class Dom {
     public static int NfNs() {
         return 10;
     }
-    public static int NodeStride() {
+    public static int NfTag() {
         return 11;
+    }
+    public static int NodeStride() {
+        return 12;
     }
     public static int NfPublic() {
         return 4;
@@ -117,7 +120,17 @@ public static class Dom {
         nome.Port.CellsPush(nodes, -1);
         nome.Port.CellsPush(nodes, -1);
         nome.Port.CellsPush(nodes, NsHtml());
+        nome.Port.CellsPush(nodes, -1);
         return at / NodeStride();
+    }
+    public static int NewElement(nome.Port.Cells nodes, int start, int span, int tag, int space) {
+        // An element, with its name already interned and its namespace
+        // already decided -- both are facts the caller has and the arena
+        // does not.
+        int el = NewNode(nodes, NkElement(), start, span);
+        NodePut(nodes, el, NfTag(), tag);
+        NodePut(nodes, el, NfNs(), space);
+        return el;
     }
     public static int AppendChild(nome.Port.Cells nodes, int parent, int child) {
         int tail = NodeAt(nodes, parent, NfLast());

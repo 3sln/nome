@@ -1,0 +1,34 @@
+#!/bin/sh
+# How much of the WPT html5lib tree-construction corpus does nome build?
+#
+#     kin/scripts/treeconf              everything
+#     kin/scripts/treeconf tests1       only files whose name contains that
+#     kin/scripts/treeconf tests1 -v    and the first few failures
+#
+# NOT A GATE YET, and deliberately so -- the same discipline P2.6e settled on.
+# Tables, foreign content and the adoption agency are not written, so a green
+# light is not available, and vendoring only the tests that pass would make it
+# green and measure nothing. What the number is for is NOT FALLING.
+set -e
+cd "$(dirname "$0")/../.."
+repo=$(pwd)
+
+command -v go > /dev/null || { echo "  SKIP go not on PATH"; exit 0; }
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/nome-tree.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+
+./kin/scripts/emit > /dev/null
+for m in tokens entities tree dom tags cells; do
+  mkdir -p "$work/$m"
+  cp "gen/go/$m/$m.go" "$work/$m/"
+done
+mkdir -p "$work/port"
+cp host/go/port/port.go "$work/port/"
+cat > "$work/go.mod" <<'MOD'
+module nome
+
+go 1.21
+MOD
+cp kin/scripts/treeconf.go "$work/main.go"
+cd "$work" && go run . "$repo/test/wpt-html" "$1" "$2"

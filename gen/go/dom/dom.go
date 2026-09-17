@@ -71,8 +71,12 @@ func NfNs() int32 {
 	return 10
 }
 
-func NodeStride() int32 {
+func NfTag() int32 {
 	return 11
+}
+
+func NodeStride() int32 {
+	return 12
 }
 
 func NfPublic() int32 {
@@ -153,7 +157,18 @@ func NewNode(nodes *port.Cells, kind int32, start int32, span int32) int32 {
 	port.CellsPush(nodes, -1)
 	port.CellsPush(nodes, -1)
 	port.CellsPush(nodes, NsHtml())
+	port.CellsPush(nodes, -1)
 	return at / NodeStride()
+}
+
+func NewElement(nodes *port.Cells, start int32, span int32, tag int32, space int32) int32 {
+	// An element, with its name already interned and its namespace
+	// already decided -- both are facts the caller has and the arena
+	// does not.
+	var el int32 = NewNode(nodes, NkElement(), start, span)
+	NodePut(nodes, el, NfTag(), tag)
+	NodePut(nodes, el, NfNs(), space)
+	return el
 }
 
 func AppendChild(nodes *port.Cells, parent int32, child int32) int32 {
