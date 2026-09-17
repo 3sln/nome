@@ -1582,46 +1582,89 @@ func RawContent(s *port.Cells, b []byte, from int32, n int32, tag []byte, nameFr
 	return i
 }
 
+func DataStep(s *port.Cells, b []byte, i int32, n int32) int32 {
+	// ONE STEP of the data state: the text up to the next `<`, and then
+	// whatever that `<` begins. Answers the position after it.
+	//
+	// IT DOES NOT SWITCH THE CONTENT MODEL. A `<title>` opens RCDATA
+	// and a `<style>` opens RAWTEXT, but only in HTML content -- inside
+	// an `<svg>` neither does, and whether we are there is a fact about
+	// the TREE. So the step emits the start tag and stops; the caller
+	// decides, and calls `raw-content` if it wants one.
+	//
+	// That is the spec's own arrangement: a tokenizer changes state
+	// because tree construction TOLD it to, never on its own.
+	var lt int32 = ScanTo(b, i, n, chLt())
+	var afterText int32 = RefRun(s, b, i, lt, tkText(), 0, 0)
+	if afterText >= n {
+		return n
+	}
+	var after int32 = afterText + 1
+	if after >= n {
+		emit3(s, tkText(), afterText, 1)
+		return n
+	}
+	var c int32 = port.BlobU8(b, after)
+	if c == chBang() {
+		return MarkupDecl(s, b, after+1, n)
+	}
+	if c == chSlash() {
+		var r int32 = EndTag(s, b, after, n)
+		if r < 0 {
+			emit3(s, tkText(), afterText, n-afterText)
+			return n
+		}
+		return r
+	}
+	if IsAlpha(c) == 1 {
+		var e int32 = TagNameEnd(b, after, n)
+		if TagCloses(b, e, n) == 0 {
+			return n
+		}
+		emit3(s, tkStartTag(), after, e-after)
+		return Attributes(s, b, e, n)
+	}
+	if c == chQuestion() {
+		return PiDecl(s, b, after, n)
+	}
+	emit3(s, tkText(), afterText, 1)
+	return after
+}
+
+func LastStartTag(s *port.Cells, mark int32) int32 {
+	// If the tokens emitted since `mark` end with a start tag and
+	// nothing but its attributes, where its NAME begins -- and -1
+	// otherwise. How a caller asks what the step just opened without
+	// re-reading the input.
+	var n int32 = port.CellsLen(s)
+	var i int32 = mark
+	for i < n {
+		if port.CellsAt(s, i) == tkStartTag() {
+			return i + 1
+		}
+		i += 3
+	}
+	return -1
+}
+
 func DataState(s *port.Cells, b []byte, from int32, n int32) int32 {
-	// The data state and the tag states, from `from` to the end.
+	// The data state to the end of the input, switching the content
+	// model the way a document with no foreign content would -- which
+	// is what `tokenize` means and what the tokenizer suite tests.
+	// A tree builder drives `data-step` itself instead, because it is
+	// the one that knows whether a `<title>` is an HTML one.
 	var i int32 = from
 	for i < n {
-		var lt int32 = ScanTo(b, i, n, chLt())
-		i = RefRun(s, b, i, lt, tkText(), 0, 0)
-		if i < n {
-			var after int32 = i + 1
-			if after >= n {
-				emit3(s, tkText(), i, 1)
-				i = n
-			} else {
-				var c int32 = port.BlobU8(b, after)
-				if c == chBang() {
-					i = MarkupDecl(s, b, after+1, n)
-				} else if c == chSlash() {
-					var r int32 = EndTag(s, b, after, n)
-					if r < 0 {
-						emit3(s, tkText(), i, n-i)
-						i = n
-					} else {
-						i = r
-					}
-				} else if IsAlpha(c) == 1 {
-					var e int32 = TagNameEnd(b, after, n)
-					if TagCloses(b, e, n) == 0 {
-						return n
-					}
-					emit3(s, tkStartTag(), after, e-after)
-					i = Attributes(s, b, e, n)
-					var mode int32 = SpecialMode(b, after, e-after)
-					if mode > 0 {
-						i = RawContent(s, b, i, n, b, after, e-after, mode)
-					}
-				} else if c == chQuestion() {
-					i = PiDecl(s, b, after, n)
-				} else {
-					emit3(s, tkText(), i, 1)
-					i = after
-				}
+		var mark int32 = port.CellsLen(s)
+		var nextI int32 = DataStep(s, b, i, n)
+		var nameAt int32 = LastStartTag(s, mark)
+		i = nextI
+		if nameAt >= 0 {
+			var fromB int32 = port.CellsAt(s, nameAt)
+			var span int32 = port.CellsAt(s, nameAt+1)
+			var mode int32 = SpecialMode(b, fromB, span)
+			if mode > 0 {
+				i = RawContent(s, b, i, n, b, fromB, span, mode)
 			}
 		}
 	}

@@ -1472,46 +1472,87 @@ pub fn raw_content(mut s: &mut crate::port::Cells, b: &[u8], from: i32, n: i32, 
     }
     return i;
 }
+pub fn data_step(mut s: &mut crate::port::Cells, b: &[u8], i: i32, n: i32) -> i32 {
+    // ONE STEP of the data state: the text up to the next `<`, and then
+    // whatever that `<` begins. Answers the position after it.
+    // 
+    // IT DOES NOT SWITCH THE CONTENT MODEL. A `<title>` opens RCDATA
+    // and a `<style>` opens RAWTEXT, but only in HTML content -- inside
+    // an `<svg>` neither does, and whether we are there is a fact about
+    // the TREE. So the step emits the start tag and stops; the caller
+    // decides, and calls `raw-content` if it wants one.
+    // 
+    // That is the spec's own arrangement: a tokenizer changes state
+    // because tree construction TOLD it to, never on its own.
+    let lt: i32 = scan_to(b, i, n, ch_lt());
+    let after_text: i32 = ref_run(s, b, i, lt, tk_text(), 0, 0);
+    if after_text >= n {
+        return n;
+    }
+    let after: i32 = after_text + 1;
+    if after >= n {
+        emit3(s, tk_text(), after_text, 1);
+        return n;
+    }
+    let c: i32 = crate::port::blob_u8(b, after);
+    if c == ch_bang() {
+        return markup_decl(s, b, after + 1, n);
+    }
+    if c == ch_slash() {
+        let r: i32 = end_tag(s, b, after, n);
+        if r < 0 {
+            emit3(s, tk_text(), after_text, n - after_text);
+            return n;
+        }
+        return r;
+    }
+    if is_alpha(c) == 1 {
+        let e: i32 = tag_name_end(b, after, n);
+        if tag_closes(b, e, n) == 0 {
+            return n;
+        }
+        emit3(s, tk_start_tag(), after, e - after);
+        return attributes(s, b, e, n);
+    }
+    if c == ch_question() {
+        return pi_decl(s, b, after, n);
+    }
+    emit3(s, tk_text(), after_text, 1);
+    return after;
+}
+pub fn last_start_tag(s: &mut crate::port::Cells, mark: i32) -> i32 {
+    // If the tokens emitted since `mark` end with a start tag and
+    // nothing but its attributes, where its NAME begins -- and -1
+    // otherwise. How a caller asks what the step just opened without
+    // re-reading the input.
+    let n: i32 = crate::port::cells_len(s);
+    let mut i: i32 = mark;
+    while i < n {
+        if crate::port::cells_at(s, i) == tk_start_tag() {
+            return i + 1;
+        }
+        i += 3;
+    }
+    return -1;
+}
 pub fn data_state(mut s: &mut crate::port::Cells, b: &[u8], from: i32, n: i32) -> i32 {
-    // The data state and the tag states, from `from` to the end.
+    // The data state to the end of the input, switching the content
+    // model the way a document with no foreign content would -- which
+    // is what `tokenize` means and what the tokenizer suite tests.
+    // A tree builder drives `data-step` itself instead, because it is
+    // the one that knows whether a `<title>` is an HTML one.
     let mut i: i32 = from;
     while i < n {
-        let lt: i32 = scan_to(b, i, n, ch_lt());
-        i = ref_run(s, b, i, lt, tk_text(), 0, 0);
-        if i < n {
-            let after: i32 = i + 1;
-            if after >= n {
-                emit3(s, tk_text(), i, 1);
-                i = n;
-            } else {
-                let c: i32 = crate::port::blob_u8(b, after);
-                if c == ch_bang() {
-                    i = markup_decl(s, b, after + 1, n);
-                } else if c == ch_slash() {
-                    let r: i32 = end_tag(s, b, after, n);
-                    if r < 0 {
-                        emit3(s, tk_text(), i, n - i);
-                        i = n;
-                    } else {
-                        i = r;
-                    }
-                } else if is_alpha(c) == 1 {
-                    let e: i32 = tag_name_end(b, after, n);
-                    if tag_closes(b, e, n) == 0 {
-                        return n;
-                    }
-                    emit3(s, tk_start_tag(), after, e - after);
-                    i = attributes(s, b, e, n);
-                    let mode: i32 = special_mode(b, after, e - after);
-                    if mode > 0 {
-                        i = raw_content(s, b, i, n, b, after, e - after, mode);
-                    }
-                } else if c == ch_question() {
-                    i = pi_decl(s, b, after, n);
-                } else {
-                    emit3(s, tk_text(), i, 1);
-                    i = after;
-                }
+        let mark: i32 = crate::port::cells_len(s);
+        let next_i: i32 = data_step(s, b, i, n);
+        let name_at: i32 = last_start_tag(s, mark);
+        i = next_i;
+        if name_at >= 0 {
+            let from_b: i32 = crate::port::cells_at(s, name_at);
+            let span: i32 = crate::port::cells_at(s, name_at + 1);
+            let mode: i32 = special_mode(b, from_b, span);
+            if mode > 0 {
+                i = raw_content(s, b, i, n, b, from_b, span, mode);
             }
         }
     }

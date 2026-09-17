@@ -17,7 +17,7 @@
 ;; stream of integers is what lets four languages be compared on it.
 (ns nome.tokens
   (:require [nome.lang :refer [I32 Blob Cells]]
-            [nome.port :refer [blob-len blob-u8 cells-push]]
+            [nome.port :refer [blob-len blob-u8 cells-push cells-len cells-at]]
             [nome.entities :refer [entity-count entity-at entity-byte]]
             [kin.lang :refer [defn return let set while if comment do
                               defdata + - * < > <= >= == != quot]]))
@@ -1267,56 +1267,82 @@
       (raw-run s b from i))
     (return i)))
 
+(defn ^:pub ^I32 data-step [^:mut ^Cells s ^Blob b ^I32 i ^I32 n]
+  (comment "ONE STEP of the data state: the text up to the next `<`, and then")
+  (comment "whatever that `<` begins. Answers the position after it.")
+  (comment "")
+  (comment "IT DOES NOT SWITCH THE CONTENT MODEL. A `<title>` opens RCDATA")
+  (comment "and a `<style>` opens RAWTEXT, but only in HTML content -- inside")
+  (comment "an `<svg>` neither does, and whether we are there is a fact about")
+  (comment "the TREE. So the step emits the start tag and stops; the caller")
+  (comment "decides, and calls `raw-content` if it wants one.")
+  (comment "")
+  (comment "That is the spec's own arrangement: a tokenizer changes state")
+  (comment "because tree construction TOLD it to, never on its own.")
+  (let [^I32 lt (scan-to b i n (ch-lt))
+        ^I32 after-text (ref-run s b i lt (tk-text) 0 0)]
+    (if (>= after-text n)
+      (return n))
+    (let [^I32 after (+ after-text 1)]
+      (if (>= after n)
+        ;; A `<` AT THE VERY END IS TEXT.
+        (do (emit3 s (tk-text) after-text 1)
+            (return n)))
+      (let [^I32 c (blob-u8 b after)]
+        (if (== c (ch-bang))
+          (return (markup-decl s b (+ after 1) n)))
+        (if (== c (ch-slash))
+          ;; AN END TAG, or one of the three things that look like one.
+          (let [^I32 r (end-tag s b after n)]
+            (if (< r 0)
+              (do (emit3 s (tk-text) after-text (- n after-text))
+                  (return n)))
+            (return r)))
+        (if (== (is-alpha c) 1)
+          (let [^I32 e (tag-name-end b after n)]
+            (if (== (tag-closes b e n) 0)
+              (return n))
+            (emit3 s (tk-start-tag) after (- e after))
+            (return (attributes s b e n))))
+        (if (== c (ch-question))
+          ;; `<?` IS A PROCESSING INSTRUCTION -- or is still a bogus comment,
+          ;; which `pi-decl` decides. WHATWG PR 12118, merged 2026-06-25.
+          (return (pi-decl s b after n)))
+        ;; A `<` THAT BEGINS NO TAG IS TEXT, on its own.
+        (emit3 s (tk-text) after-text 1)
+        (return after)))))
+
+(defn ^:pub ^I32 last-start-tag [^Cells s ^I32 mark]
+  (comment "If the tokens emitted since `mark` end with a start tag and")
+  (comment "nothing but its attributes, where its NAME begins -- and -1")
+  (comment "otherwise. How a caller asks what the step just opened without")
+  (comment "re-reading the input.")
+  (let [^I32 n (cells-len s)
+        ^:mut ^I32 i mark]
+    (while (< i n)
+      (do (if (== (cells-at s i) (tk-start-tag))
+            (return (+ i 1)))
+          (set i (+ i 3))))
+    (return -1)))
+
 (defn ^:pub ^I32 data-state [^:mut ^Cells s ^Blob b ^I32 from ^I32 n]
-  (comment "The data state and the tag states, from `from` to the end.")
+  (comment "The data state to the end of the input, switching the content")
+  (comment "model the way a document with no foreign content would -- which")
+  (comment "is what `tokenize` means and what the tokenizer suite tests.")
+  (comment "A tree builder drives `data-step` itself instead, because it is")
+  (comment "the one that knows whether a `<title>` is an HTML one.")
   (let [^:mut ^I32 i from]
     (while (< i n)
-      ;; THE TEXT UP TO THE NEXT `<`, references and all, in one call. The
-      ;; data state proper is only what happens AT a `<`.
-      (let [^I32 lt (scan-to b i n (ch-lt))]
-        (set i (ref-run s b i lt (tk-text) 0 0))
-        (if (< i n)
-          (let [^I32 after (+ i 1)]
-            (if (>= after n)
-              ;; A `<` AT THE VERY END IS TEXT.
-              (do (emit3 s (tk-text) i 1)
-                  (set i n))
-              (let [^I32 c (blob-u8 b after)]
-                (if (== c (ch-bang))
-                  ;; A MARKUP DECLARATION.
-                  (set i (markup-decl s b (+ after 1) n))
-                (if (== c (ch-slash))
-                  ;; AN END TAG, or one of the three things that look like
-                  ;; one. Attributes on it are scanned and dropped -- the
-                  ;; spec says to drop them rather than refuse the document.
-                  (let [^I32 r (end-tag s b after n)]
-                    (if (< r 0)
-                      (do (emit3 s (tk-text) i (- n i))
-                          (set i n))
-                      (set i r)))
-                  (if (== (is-alpha c) 1)
-                    (let [^I32 e (tag-name-end b after n)]
-                      (if (== (tag-closes b e n) 0)
-                        (return n))
-                      (emit3 s (tk-start-tag) after (- e after))
-                      (set i (attributes s b e n))
-                      ;; AND THEN THE CONTENT MODEL THIS TAG OPENS. A start
-                      ;; tag is not always followed by the data state, which
-                      ;; is the one place the tokenizer is not a pure
-                      ;; function of its input.
-                      (let [^I32 mode (special-mode b after (- e after))]
-                        (if (> mode 0)
-                          (set i (raw-content s b i n b after (- e after) mode)))))
-                    (if (== c (ch-question))
-                      ;; `<?` IS A PROCESSING INSTRUCTION -- or is still a
-                      ;; bogus comment, which `pi-decl` decides on the very
-                      ;; next character. WHATWG PR 12118, merged 2026-06-25.
-                      (set i (pi-decl s b after n))
-                      ;; A `<` THAT BEGINS NO TAG IS TEXT, on its own -- the
-                      ;; run after it starts fresh, which costs a token and
-                      ;; saves the state a consumer would need to rewind.
-                      (do (emit3 s (tk-text) i 1)
-                          (set i after))))))))))))
+      (let [^I32 mark (cells-len s)
+            ^I32 next-i (data-step s b i n)
+            ^I32 name-at (last-start-tag s mark)]
+        (set i next-i)
+        (if (>= name-at 0)
+          (let [^I32 from-b (cells-at s name-at)
+                ^I32 span (cells-at s (+ name-at 1))
+                ^I32 mode (special-mode b from-b span)]
+            (if (> mode 0)
+              (set i (raw-content s b i n b from-b span mode)))))))
     (return n)))
 
 (defn ^:pub tokenize [^:mut ^Cells s ^Blob b]

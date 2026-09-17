@@ -1474,46 +1474,87 @@ public static class Tokens {
         }
         return i;
     }
+    public static int DataStep(nome.Port.Cells s, byte[] b, int i, int n) {
+        // ONE STEP of the data state: the text up to the next `<`, and then
+        // whatever that `<` begins. Answers the position after it.
+        // 
+        // IT DOES NOT SWITCH THE CONTENT MODEL. A `<title>` opens RCDATA
+        // and a `<style>` opens RAWTEXT, but only in HTML content -- inside
+        // an `<svg>` neither does, and whether we are there is a fact about
+        // the TREE. So the step emits the start tag and stops; the caller
+        // decides, and calls `raw-content` if it wants one.
+        // 
+        // That is the spec's own arrangement: a tokenizer changes state
+        // because tree construction TOLD it to, never on its own.
+        int lt = ScanTo(b, i, n, ChLt());
+        int afterText = RefRun(s, b, i, lt, TkText(), 0, 0);
+        if (afterText >= n) {
+            return n;
+        }
+        int after = afterText + 1;
+        if (after >= n) {
+            Emit3(s, TkText(), afterText, 1);
+            return n;
+        }
+        int c = nome.Port.BlobU8(b, after);
+        if (c == ChBang()) {
+            return MarkupDecl(s, b, after + 1, n);
+        }
+        if (c == ChSlash()) {
+            int r = EndTag(s, b, after, n);
+            if (r < 0) {
+                Emit3(s, TkText(), afterText, n - afterText);
+                return n;
+            }
+            return r;
+        }
+        if (IsAlpha(c) == 1) {
+            int e = TagNameEnd(b, after, n);
+            if (TagCloses(b, e, n) == 0) {
+                return n;
+            }
+            Emit3(s, TkStartTag(), after, e - after);
+            return Attributes(s, b, e, n);
+        }
+        if (c == ChQuestion()) {
+            return PiDecl(s, b, after, n);
+        }
+        Emit3(s, TkText(), afterText, 1);
+        return after;
+    }
+    public static int LastStartTag(nome.Port.Cells s, int mark) {
+        // If the tokens emitted since `mark` end with a start tag and
+        // nothing but its attributes, where its NAME begins -- and -1
+        // otherwise. How a caller asks what the step just opened without
+        // re-reading the input.
+        int n = nome.Port.CellsLen(s);
+        int i = mark;
+        while (i < n) {
+            if (nome.Port.CellsAt(s, i) == TkStartTag()) {
+                return i + 1;
+            }
+            i += 3;
+        }
+        return -1;
+    }
     public static int DataState(nome.Port.Cells s, byte[] b, int from, int n) {
-        // The data state and the tag states, from `from` to the end.
+        // The data state to the end of the input, switching the content
+        // model the way a document with no foreign content would -- which
+        // is what `tokenize` means and what the tokenizer suite tests.
+        // A tree builder drives `data-step` itself instead, because it is
+        // the one that knows whether a `<title>` is an HTML one.
         int i = from;
         while (i < n) {
-            int lt = ScanTo(b, i, n, ChLt());
-            i = RefRun(s, b, i, lt, TkText(), 0, 0);
-            if (i < n) {
-                int after = i + 1;
-                if (after >= n) {
-                    Emit3(s, TkText(), i, 1);
-                    i = n;
-                } else {
-                    int c = nome.Port.BlobU8(b, after);
-                    if (c == ChBang()) {
-                        i = MarkupDecl(s, b, after + 1, n);
-                    } else if (c == ChSlash()) {
-                        int r = EndTag(s, b, after, n);
-                        if (r < 0) {
-                            Emit3(s, TkText(), i, n - i);
-                            i = n;
-                        } else {
-                            i = r;
-                        }
-                    } else if (IsAlpha(c) == 1) {
-                        int e = TagNameEnd(b, after, n);
-                        if (TagCloses(b, e, n) == 0) {
-                            return n;
-                        }
-                        Emit3(s, TkStartTag(), after, e - after);
-                        i = Attributes(s, b, e, n);
-                        int mode = SpecialMode(b, after, e - after);
-                        if (mode > 0) {
-                            i = RawContent(s, b, i, n, b, after, e - after, mode);
-                        }
-                    } else if (c == ChQuestion()) {
-                        i = PiDecl(s, b, after, n);
-                    } else {
-                        Emit3(s, TkText(), i, 1);
-                        i = after;
-                    }
+            int mark = nome.Port.CellsLen(s);
+            int nextI = DataStep(s, b, i, n);
+            int nameAt = LastStartTag(s, mark);
+            i = nextI;
+            if (nameAt >= 0) {
+                int fromB = nome.Port.CellsAt(s, nameAt);
+                int span = nome.Port.CellsAt(s, nameAt + 1);
+                int mode = SpecialMode(b, fromB, span);
+                if (mode > 0) {
+                    i = RawContent(s, b, i, n, b, fromB, span, mode);
                 }
             }
         }
