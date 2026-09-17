@@ -448,6 +448,21 @@ So the three cases are decided by the annotation alone:
 That last point is worth stating plainly: **a declarative shadow root does not
 define an element.** It is structure, not registration, and a browser agrees.
 
+##### Expansion output must be parsed with declarative shadow roots allowed
+
+"Allow declarative shadow roots" is a flag on a *parse*, not a property of the
+markup: a document parse has it set and `innerHTML` does not, which is why
+`innerHTML` leaves a `<template shadowrootmode>` as a template with its content
+in `.content` while the same markup in a document attaches a shadow root.
+`setHTMLUnsafe` is the DOM's opt-in.
+
+An expander answers HTML that is then parsed as a **fragment**, so nome must
+opt in on its behalf — otherwise every shadow root an expander writes would
+come back as an inert `<template>`, and §1's promise that Shadow DOM is the
+real thing here would be false for the one path that produces it. The host API
+therefore parses expansion output with the flag set, and says so where an
+embedder can see it.
+
 The registration API therefore takes the token alongside the expander:
 
     config.expander("x-card", expander)          ; no token, never stale

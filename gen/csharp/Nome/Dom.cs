@@ -25,6 +25,15 @@ public static class Dom {
     public static int NkPi() {
         return 6;
     }
+    public static int NkShadow() {
+        return 7;
+    }
+    public static int NfShadowMode() {
+        return 1;
+    }
+    public static int NfShadowFlags() {
+        return 2;
+    }
     public static int NfData() {
         return 4;
     }
@@ -67,8 +76,11 @@ public static class Dom {
     public static int NfTag() {
         return 11;
     }
-    public static int NodeStride() {
+    public static int NfShadow() {
         return 12;
+    }
+    public static int NodeStride() {
+        return 13;
     }
     public static int NfPublic() {
         return 4;
@@ -154,6 +166,7 @@ public static class Dom {
         nome.Port.CellsPush(nodes, -1);
         nome.Port.CellsPush(nodes, -1);
         nome.Port.CellsPush(nodes, NsHtml());
+        nome.Port.CellsPush(nodes, -1);
         nome.Port.CellsPush(nodes, -1);
         return at / NodeStride();
     }

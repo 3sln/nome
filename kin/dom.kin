@@ -38,6 +38,14 @@
 ;; PR 12118. Its TARGET is the name and its DATA lives in the two cells a
 ;; comment would use for children, which it has none of.
 (defn ^:pub ^I32 nk-pi [] (return 6))
+;; A SHADOW ROOT, which is a fragment that knows its mode. It hangs off its
+;; host by `nf-shadow` and is therefore not in the document -- the host's
+;; children and the shadow root's children are different trees, and that is
+;; the whole of Shadow DOM.
+(defn ^:pub ^I32 nk-shadow [] (return 7))
+;; A shadow root's own fields, in the cells a node with no name has spare.
+(defn ^:pub ^I32 nf-shadow-mode [] (return 1))
+(defn ^:pub ^I32 nf-shadow-flags [] (return 2))
 (defn ^:pub ^I32 nf-data [] (return 4))
 (defn ^:pub ^I32 nf-data-span [] (return 5))
 
@@ -64,7 +72,13 @@
 ;; would spend its life in `memcmp`; resolving once at creation makes every
 ;; one of those checks an integer comparison.
 (defn ^:pub ^I32 nf-tag [] (return 11))
-(defn ^:pub ^I32 node-stride [] (return 12))
+;; A SECOND EDGE OUT OF AN ELEMENT, and the only field that is not tree
+;; structure. On a `<template>` it is the template's CONTENTS; on a shadow
+;; host it is the shadow ROOT. Both are subtrees that hang off an element
+;; without being its children -- which is exactly what "not in the document"
+;; means, and why they cannot be reached through `first-child`.
+(defn ^:pub ^I32 nf-shadow [] (return 12))
+(defn ^:pub ^I32 node-stride [] (return 13))
 
 ;; The doctype's aliases for the four it does not use.
 (defn ^:pub ^I32 nf-public [] (return 4))
@@ -129,6 +143,7 @@
     (cells-push nodes -1)                ; last attribute
     (cells-push nodes (ns-html))
     (cells-push nodes -1)                ; interned name
+    (cells-push nodes -1)                ; contents / shadow root
     (return (quot at (node-stride)))))
 
 (defn ^:pub ^I32 new-element [^:mut ^Cells nodes ^I32 start ^I32 span

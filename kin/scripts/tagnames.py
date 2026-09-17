@@ -129,6 +129,19 @@ strike sub sup table tt u ul var
 MATHML_TEXT = set("mi mo mn ms mtext".split())
 HTML_POINT = set("foreignobject desc title annotation-xml".split())
 
+# THE ELEMENTS THAT MAY HOST A SHADOW ROOT, from DOM's attachShadow. Anything
+# else throws, and the HTML parser catches that and leaves an ordinary
+# `<template>` behind -- which is why `<template shadowrootmode>` at the top of
+# a document stays a template: its host would be the `<head>`.
+#
+# Custom elements may host one too, and are not a closed list: a name with a
+# hyphen in it is one, which `nome.tree` checks directly.
+SHADOW_HOST = set("""
+article aside blockquote body div footer h1 h2 h3 h4 h5 h6 header main nav p
+section span
+""".split())
+
+
 def flags(n):
     f = 0
     if n in SPECIAL: f |= 1
@@ -140,10 +153,12 @@ def flags(n):
     if n in MATHML_TEXT: f |= 64
     if n in HTML_POINT: f |= 128
     if n in CLOSES_P: f |= 256
+    if n in SHADOW_HOST: f |= 512
     return f
 
 for group in (SPECIAL, FORMATTING, SCOPE, VOID, IMPLIED, BREAKOUT,
-              MATHML_TEXT, HTML_POINT, CLOSES_P, set(SVG_CASE)):
+              MATHML_TEXT, HTML_POINT, CLOSES_P, SHADOW_HOST,
+              set(SVG_CASE)):
     missing = group - set(names)
     assert not missing, f"not in the name list: {sorted(missing)}"
 
@@ -182,6 +197,19 @@ zoomAndPan definitionURL
 """.split()
 ATTR_CASE.sort(key=str.lower)
 assert all(len(a) == len(a.lower()) for a in ATTR_CASE)
+
+# The declarative shadow root attributes. A literal comparison would be six
+# hand-written byte sequences in the parser; a table is six rows here.
+SHADOW_ATTRS = [
+    "shadowrootmode", "shadowrootdelegatesfocus", "shadowrootserializable",
+    "shadowrootclonable", "shadowrootslotassignment",
+    "shadowrootcustomelementregistry",
+]
+
+shblob, shrows = [], []
+for a in SHADOW_ATTRS:
+    shrows.append((len(shblob), len(a)))
+    shblob.extend(a.encode("ascii"))
 
 attrblob, attrrows = [], []
 for a in ATTR_CASE:
@@ -253,6 +281,7 @@ print(f''';; The element names tree construction names -- all {len(names)} of th
 (defn ^:pub ^I32 flag-mathml-text [] (return 64))
 (defn ^:pub ^I32 flag-html-point [] (return 128))
 (defn ^:pub ^I32 flag-closes-p [] (return 256))
+(defn ^:pub ^I32 flag-shadow-host [] (return 512))
 
 (defn ^:pub ^I32 tag-has [^I32 tag ^I32 flag]
   (comment "Is `tag` in the category `flag` names? A tag of -1 -- a custom")
@@ -388,6 +417,46 @@ print(f''';; The element names tree construction names -- all {len(names)} of th
   :data [{flat([x for r in attrrows for x in r], per=16)}]
   :accessors {{^I32 attr-case-count [^I32 ignored]
               ^I32 attr-case-at [^I32 ignored ^I32 i ^I32 f]}})
+
+(defdata ^:pub shadow-attr-bytes
+  :emitter kin.lang/flat-array
+  :data [{flat(shblob)}]
+  :accessors {{^I32 shadow-attr-byte-count [^I32 ignored]
+              ^I32 shadow-attr-raw [^I32 ignored ^I32 i]}})
+
+(defdata ^:pub shadow-attr-rows
+  :emitter kin.lang/flat-array
+  :stride 2
+  :data [{flat([x for r in shrows for x in r], per=16)}]
+  :accessors {{^I32 shadow-attr-count [^I32 ignored]
+              ^I32 shadow-attr-at [^I32 ignored ^I32 i ^I32 f]}})
+
+(defn ^:pub ^I32 sa-mode [] (return 0))
+(defn ^:pub ^I32 sa-delegates-focus [] (return 1))
+(defn ^:pub ^I32 sa-serializable [] (return 2))
+(defn ^:pub ^I32 sa-clonable [] (return 3))
+(defn ^:pub ^I32 sa-slot-assignment [] (return 4))
+(defn ^:pub ^I32 sa-registry [] (return 5))
+
+(defn ^:pub ^I32 shadow-attr-id [^Blob b ^I32 at ^I32 span]
+  (comment "Which of the six declarative shadow root attributes this name is,")
+  (comment "or -1. A linear scan over six rows, which is cheaper than the")
+  (comment "binary search it would take to justify sorting them.")
+  (let [^:mut ^I32 r 0]
+    (while (< r 6)
+      (do (if (== (shadow-attr-at 0 r 1) span)
+            (let [^I32 off (shadow-attr-at 0 r 0)
+                  ^:mut ^I32 k 0
+                  ^:mut ^I32 same 1]
+              (while (< k span)
+                (do (if (!= (ascii-lower (blob-u8 b (+ at k)))
+                            (shadow-attr-raw 0 (+ off k)))
+                      (set same 0))
+                    (set k (+ k 1))))
+              (if (== same 1)
+                (return r))))
+          (set r (+ r 1))))
+    (return -1)))
 
 (defn ^:pub ^I32 attr-case-byte [^I32 row ^I32 k]
   (return (attr-case-raw 0 (+ (attr-case-at 0 row 0) k))))

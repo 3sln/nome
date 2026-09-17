@@ -236,15 +236,15 @@ public final class Tags {
         998, 3
     };
     public static final int[] TAG_FLAG_BITS = {
-        2, 0, 257, 0, 0, 0, 0, 0, 0, 133, 5, 9, 257, 257, 0, 34,
-        9, 9, 9, 34, 289, 33, 41, 1, 0, 5, 289, 0, 34, 9, 1, 305,
-        133, 257, 256, 257, 289, 289, 305, 34, 41, 0, 0, 0, 0, 0, 0, 0,
+        2, 0, 257, 0, 0, 0, 0, 0, 0, 133, 5, 9, 769, 769, 0, 34,
+        9, 9, 9, 34, 801, 545, 41, 1, 0, 5, 289, 0, 34, 9, 1, 305,
+        133, 257, 256, 257, 801, 289, 305, 34, 41, 0, 0, 0, 0, 0, 0, 0,
         0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-        0, 0, 257, 257, 257, 2, 257, 133, 257, 9, 1, 0, 289, 289, 289, 289,
-        289, 289, 33, 257, 257, 297, 5, 34, 1, 0, 41, 9, 0, 9, 305, 0,
-        9, 289, 257, 0, 5, 0, 289, 41, 0, 69, 69, 69, 69, 69, 257, 34,
-        1, 1, 1, 5, 289, 16, 16, 0, 305, 9, 257, 289, 0, 16, 16, 16,
-        16, 32, 34, 1, 257, 257, 0, 34, 9, 32, 34, 34, 1, 32, 257, 32,
+        0, 0, 257, 257, 257, 2, 769, 133, 257, 9, 1, 0, 801, 801, 801, 801,
+        801, 801, 33, 769, 257, 297, 5, 34, 1, 0, 41, 9, 0, 9, 305, 0,
+        9, 289, 769, 0, 5, 0, 289, 41, 0, 69, 69, 69, 69, 69, 769, 34,
+        1, 1, 1, 5, 289, 16, 16, 0, 817, 9, 257, 289, 0, 16, 16, 16,
+        16, 32, 34, 1, 257, 769, 0, 34, 9, 544, 34, 34, 1, 32, 257, 32,
         0, 293, 1, 5, 5, 1, 0, 1, 5, 1, 133, 1, 9, 34, 34, 289,
         32, 0, 9, 257
     };
@@ -274,6 +274,9 @@ public final class Tags {
     }
     public static int flagClosesP() {
         return 256;
+    }
+    public static int flagShadowHost() {
+        return 512;
     }
     public static int tagHas(int tag, int flag) {
         // Is `tag` in the category `flag` names? A tag of -1 -- a custom
@@ -705,6 +708,67 @@ public final class Tags {
         673, 16,
         689, 10
     };
+    public static final int[] SHADOW_ATTR_BYTES = {
+        115, 104, 97, 100, 111, 119, 114, 111, 111, 116, 109, 111, 100, 101, 115, 104,
+        97, 100, 111, 119, 114, 111, 111, 116, 100, 101, 108, 101, 103, 97, 116, 101,
+        115, 102, 111, 99, 117, 115, 115, 104, 97, 100, 111, 119, 114, 111, 111, 116,
+        115, 101, 114, 105, 97, 108, 105, 122, 97, 98, 108, 101, 115, 104, 97, 100,
+        111, 119, 114, 111, 111, 116, 99, 108, 111, 110, 97, 98, 108, 101, 115, 104,
+        97, 100, 111, 119, 114, 111, 111, 116, 115, 108, 111, 116, 97, 115, 115, 105,
+        103, 110, 109, 101, 110, 116, 115, 104, 97, 100, 111, 119, 114, 111, 111, 116,
+        99, 117, 115, 116, 111, 109, 101, 108, 101, 109, 101, 110, 116, 114, 101, 103,
+        105, 115, 116, 114, 121
+    };
+    public static final int[] SHADOW_ATTR_ROWS = {
+        0, 14,
+        14, 24,
+        38, 22,
+        60, 18,
+        78, 24,
+        102, 31
+    };
+    public static int saMode() {
+        return 0;
+    }
+    public static int saDelegatesFocus() {
+        return 1;
+    }
+    public static int saSerializable() {
+        return 2;
+    }
+    public static int saClonable() {
+        return 3;
+    }
+    public static int saSlotAssignment() {
+        return 4;
+    }
+    public static int saRegistry() {
+        return 5;
+    }
+    public static int shadowAttrId(byte[] b, int at, int span) {
+        // Which of the six declarative shadow root attributes this name is,
+        // or -1. A linear scan over six rows, which is cheaper than the
+        // binary search it would take to justify sorting them.
+        int r = 0;
+        while (r < 6) {
+            if (SHADOW_ATTR_ROWS[r * 2 + 1] == span) {
+                int off = SHADOW_ATTR_ROWS[r * 2 + 0];
+                int k = 0;
+                int same = 1;
+                while (k < span) {
+                    if (asciiLower(nome.Port.blobU8(b, at + k)) != SHADOW_ATTR_BYTES[off + k]) {
+                        same = 0;
+                    }
+                    k += 1;
+                }
+                if (same == 1) {
+                    return r;
+                }
+            }
+            r += 1;
+        }
+        return -1;
+    }
     public static int attrCaseByte(int row, int k) {
         return ATTR_CASE_BYTES[ATTR_CASE_ROWS[row * 2 + 0] + k];
     }

@@ -81,11 +81,14 @@ pub fn st_quirks() -> i32 {
 pub fn st_skip_lf() -> i32 {
     return 25;
 }
+pub fn st_allow_shadow() -> i32 {
+    return 26;
+}
 pub fn st_foster() -> i32 {
     return 14;
 }
 pub fn state_size() -> i32 {
-    return 26;
+    return 27;
 }
 pub fn stg(st: &mut crate::port::Cells, f: i32) -> i32 {
     return crate::port::cells_at(st, f);
@@ -698,11 +701,8 @@ pub fn into_content(nodes: &mut crate::port::Cells, target: i32) -> i32 {
     if node_at(nodes, target, nf_tag()) != tag_template() {
         return target;
     }
-    let c: i32 = node_at(nodes, target, nf_first());
+    let c: i32 = node_at(nodes, target, nf_shadow());
     if c < 0 {
-        return target;
-    }
-    if node_at(nodes, c, nf_kind()) != nk_fragment() {
         return target;
     }
     return c;
@@ -758,7 +758,7 @@ pub fn insert_element(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs: &
     add_attrs(b, nodes, attrs, text, toks, el, stg(st, st_attrs()), stg(st, st_attrs_end()));
     if stg(st, st_tag()) == tag_template() {
         let frag: i32 = new_node(nodes, nk_fragment(), 0, 0);
-        append_child(nodes, el, frag);
+        node_put(nodes, el, nf_shadow(), frag);
     }
     crate::port::cells_push(stack, el);
     return el;
@@ -1306,7 +1306,209 @@ pub fn has_template(nodes: &mut crate::port::Cells, stack: &mut crate::port::Cel
     }
     return 0;
 }
+pub(crate) fn span_is(b: &[u8], at: i32, span: i32, want: i32, a: i32, c: i32, d: i32, e: i32, f: i32, g: i32) -> i32 {
+    // Is the run at `at` these bytes, ignoring case? Up to six of them,
+    // padded with -1 -- which is enough for `type` and `hidden` and is
+    // the only place the parser compares a literal it has no table for.
+    if span != want {
+        return 0;
+    }
+    if lower_cp(crate::port::blob_u8(b, at)) != a {
+        return 0;
+    }
+    if lower_cp(crate::port::blob_u8(b, at + 1)) != c {
+        return 0;
+    }
+    if lower_cp(crate::port::blob_u8(b, at + 2)) != d {
+        return 0;
+    }
+    if lower_cp(crate::port::blob_u8(b, at + 3)) != e {
+        return 0;
+    }
+    if want < 5 {
+        return 1;
+    }
+    if lower_cp(crate::port::blob_u8(b, at + 4)) != f {
+        return 0;
+    }
+    if lower_cp(crate::port::blob_u8(b, at + 5)) != g {
+        return 0;
+    }
+    return 1;
+}
+pub fn adjusted_current(nodes: &mut crate::port::Cells, stack: &mut crate::port::Cells, st: &mut crate::port::Cells) -> i32 {
+    // "The adjusted current node": the CONTEXT element when a fragment
+    // parse has nothing but its root on the stack, and the current node
+    // otherwise. The whole of what makes `innerHTML` on an SVG element
+    // parse its content as SVG.
+    if crate::port::cells_len(stack) == 1 {
+        let ctx: i32 = stg(st, st_context());
+        if ctx >= 0 {
+            return ctx;
+        }
+    }
+    return current(stack);
+}
+pub fn sr_open() -> i32 {
+    return 1;
+}
+pub fn sr_closed() -> i32 {
+    return 2;
+}
+pub fn sr_delegates_focus() -> i32 {
+    return 1;
+}
+pub fn sr_serializable() -> i32 {
+    return 2;
+}
+pub fn sr_clonable() -> i32 {
+    return 4;
+}
+pub fn sr_manual_slots() -> i32 {
+    return 8;
+}
+pub(crate) fn hyphenated(text: &mut crate::port::Cells, at: i32, span: i32) -> i32 {
+    // Does this name have a hyphen in it? That is what makes a CUSTOM
+    // ELEMENT name, and custom elements may host a shadow root -- so
+    // the host check cannot be a closed list alone.
+    let mut k: i32 = 0;
+    while k < span {
+        if crate::port::cells_at(text, at + k) == 45 {
+            return 1;
+        }
+        k += 1;
+    }
+    return 0;
+}
+pub(crate) fn can_host_shadow(nodes: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32) -> i32 {
+    // May this element have a shadow root attached?
+    // 
+    // DOM's `attachShadow` THROWS for anything else, and the HTML
+    // parser catches that and leaves an ordinary `<template>` behind.
+    // Which is why `<template shadowrootmode>` at the top of a document
+    // stays a template: its host would be the `<head>`.
+    if node_at(nodes, el, nf_ns()) != ns_html() {
+        return 0;
+    }
+    let tag: i32 = node_at(nodes, el, nf_tag());
+    if tag_has(tag, flag_shadow_host()) == 1 {
+        return 1;
+    }
+    if tag >= 0 {
+        return 0;
+    }
+    return hyphenated(text, node_at(nodes, el, nf_start()), node_at(nodes, el, nf_span()));
+}
+pub(crate) fn allows_shadow(nodes: &mut crate::port::Cells, text: &mut crate::port::Cells, stack: &mut crate::port::Cells, st: &mut crate::port::Cells) -> i32 {
+    // Three refusals, all the spec's. The parser has to ALLOW them at
+    // all -- a document parse does and `innerHTML` does not, which is
+    // WPT's "Non-fragment parsing needs no opt-in" and the tests beside
+    // it. Then a shadow root needs a host that is
+    // not the topmost element -- `<html>` cannot have one -- and it
+    // needs a host that does not already have one, since attaching a
+    // second throws and the spec catches that by inserting an ordinary
+    // template instead.
+    if stg(st, st_allow_shadow()) == 0 {
+        return 0;
+    }
+    if crate::port::cells_len(stack) <= 1 {
+        return 0;
+    }
+    let host: i32 = adjusted_current(nodes, stack, st);
+    if host < 0 {
+        return 0;
+    }
+    if node_at(nodes, host, nf_shadow()) >= 0 {
+        return 0;
+    }
+    return can_host_shadow(nodes, text, host);
+}
+pub(crate) fn shadow_flags(b: &[u8], toks: &mut crate::port::Cells, from: i32, to: i32) -> i32 {
+    // The four boolean-ish attributes, as one bitset.
+    let mut f: i32 = 0;
+    let mut i: i32 = from;
+    while i < to {
+        if crate::port::cells_at(toks, i) == t_attr() {
+            let id: i32 = shadow_attr_id(b, crate::port::cells_at(toks, i + 1), crate::port::cells_at(toks, i + 2));
+            if id == sa_delegates_focus() {
+                f |= sr_delegates_focus();
+            }
+            if id == sa_serializable() {
+                f |= sr_serializable();
+            }
+            if id == sa_clonable() {
+                f |= sr_clonable();
+            }
+        }
+        i += 3;
+    }
+    return f;
+}
+pub(crate) fn shadow_mode_of(b: &[u8], toks: &mut crate::port::Cells, from: i32, to: i32) -> i32 {
+    // The `shadowrootmode` attribute's value: open, closed, or 0 for
+    // absent or anything else. Anything else is absent -- the attribute
+    // is an enumerated one whose invalid value default is None, so a
+    // typo makes an ordinary template rather than a shadow root.
+    let mut i: i32 = from;
+    while i < to {
+        if crate::port::cells_at(toks, i) == t_attr() {
+            if shadow_attr_id(b, crate::port::cells_at(toks, i + 1), crate::port::cells_at(toks, i + 2)) == sa_mode() {
+                if (i + 5) < to {
+                    if crate::port::cells_at(toks, i + 3) == t_value() {
+                        if span_is(b, crate::port::cells_at(toks, i + 4), crate::port::cells_at(toks, i + 5), 4, 111, 112, 101, 110, -1, -1) == 1 {
+                            return sr_open();
+                        }
+                        if span_is(b, crate::port::cells_at(toks, i + 4), crate::port::cells_at(toks, i + 5), 6, 99, 108, 111, 115, 101, 100) == 1 {
+                            return sr_closed();
+                        }
+                        return 0;
+                    }
+                }
+            }
+        }
+        i += 3;
+    }
+    return 0;
+}
+pub(crate) fn declarative_shadow(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut st: &mut crate::port::Cells, toks: &mut crate::port::Cells, mode: i32) -> i32 {
+    // `<template shadowrootmode=open>` ATTACHES A SHADOW ROOT to the
+    // element the template was written inside, and the template's own
+    // contents become that root. SPEC 1: Shadow DOM is the real thing
+    // here, not a simulation, and this is the door it comes through --
+    // the only one, since nome runs no script.
+    // 
+    // THE TEMPLATE ELEMENT IS NOT INSERTED. The spec creates it "with
+    // HTML namespace and true" -- only onto the stack of open elements
+    // -- so it holds the insertion point while its content is read and
+    // leaves nothing behind in the document.
+    let host: i32 = adjusted_current(nodes, stack, st);
+    let ns: i32 = text_span(text, b, stg(st, st_a()), stg(st, st_b()), 1);
+    let el: i32 = new_element(nodes, ns, text_len(text, ns), stg(st, st_tag()), ns_html());
+    let root: i32 = new_node(nodes, nk_shadow(), 0, 0);
+    add_attrs(b, nodes, attrs, text, toks, el, stg(st, st_attrs()), stg(st, st_attrs_end()));
+    node_put(nodes, root, nf_shadow_mode(), mode);
+    node_put(nodes, root, nf_shadow_flags(), shadow_flags(b, toks, stg(st, st_attrs()), stg(st, st_attrs_end())));
+    node_put(nodes, host, nf_shadow(), root);
+    node_put(nodes, root, nf_parent(), host);
+    node_put(nodes, el, nf_shadow(), root);
+    crate::port::cells_push(stack, el);
+    return el;
+}
 pub(crate) fn open_template(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut st: &mut crate::port::Cells, mut afe: &mut crate::port::Cells, toks: &mut crate::port::Cells) -> i32 {
+    // A `<template>`, declarative shadow root or not. The marker, the
+    // frameset flag and the mode stack happen either way -- the spec
+    // does them BEFORE it looks at `shadowrootmode`.
+    let mode: i32 = shadow_mode_of(b, toks, stg(st, st_attrs()), stg(st, st_attrs_end()));
+    if mode > 0 {
+        if allows_shadow(nodes, text, stack, st) == 1 {
+            declarative_shadow(b, nodes, attrs, text, stack, st, toks, mode);
+            afe_marker_push(afe);
+            sts(st, st_frameset_ok(), 0);
+            sts(st, st_mode(), m_in_template());
+            tms_push(st, m_in_template());
+            return 0;
+        }
+    }
     insert_element(b, nodes, attrs, text, stack, toks, st);
     afe_marker_push(afe);
     sts(st, st_frameset_ok(), 0);
@@ -1710,19 +1912,6 @@ pub(crate) fn mathml_text_point(nodes: &mut crate::port::Cells, el: i32) -> i32 
         return 0;
     }
     return tag_has(node_at(nodes, el, nf_tag()), flag_mathml_text());
-}
-pub fn adjusted_current(nodes: &mut crate::port::Cells, stack: &mut crate::port::Cells, st: &mut crate::port::Cells) -> i32 {
-    // "The adjusted current node": the CONTEXT element when a fragment
-    // parse has nothing but its root on the stack, and the current node
-    // otherwise. The whole of what makes `innerHTML` on an SVG element
-    // parse its content as SVG.
-    if crate::port::cells_len(stack) == 1 {
-        let ctx: i32 = stg(st, st_context());
-        if ctx >= 0 {
-            return ctx;
-        }
-    }
-    return current(stack);
 }
 pub fn use_foreign(nodes: &mut crate::port::Cells, stack: &mut crate::port::Cells, st: &mut crate::port::Cells) -> i32 {
     // Do the foreign rules apply to the token in hand?
@@ -2530,36 +2719,6 @@ pub(crate) fn close_table_part(mut nodes: &mut crate::port::Cells, mut stack: &m
     clear_to(nodes, stack, kind);
     pop_node(stack);
     sts(st, st_mode(), mode);
-    return 1;
-}
-pub(crate) fn span_is(b: &[u8], at: i32, span: i32, want: i32, a: i32, c: i32, d: i32, e: i32, f: i32, g: i32) -> i32 {
-    // Is the run at `at` these bytes, ignoring case? Up to six of them,
-    // padded with -1 -- which is enough for `type` and `hidden` and is
-    // the only place the parser compares a literal it has no table for.
-    if span != want {
-        return 0;
-    }
-    if lower_cp(crate::port::blob_u8(b, at)) != a {
-        return 0;
-    }
-    if lower_cp(crate::port::blob_u8(b, at + 1)) != c {
-        return 0;
-    }
-    if lower_cp(crate::port::blob_u8(b, at + 2)) != d {
-        return 0;
-    }
-    if lower_cp(crate::port::blob_u8(b, at + 3)) != e {
-        return 0;
-    }
-    if want < 5 {
-        return 1;
-    }
-    if lower_cp(crate::port::blob_u8(b, at + 4)) != f {
-        return 0;
-    }
-    if lower_cp(crate::port::blob_u8(b, at + 5)) != g {
-        return 0;
-    }
     return 1;
 }
 pub(crate) fn hidden_input(b: &[u8], toks: &mut crate::port::Cells, from: i32, to: i32) -> i32 {
@@ -3551,15 +3710,17 @@ pub fn build(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs: &mut crate
     state_init(st);
     let doc: i32 = new_node(nodes, nk_document(), 0, 0);
     sts(st, st_doc(), doc);
+    sts(st, st_allow_shadow(), 1);
     feed(b, nodes, attrs, text, stack, st, afe, toks, 0);
     return doc;
 }
-pub fn build_fragment(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut st: &mut crate::port::Cells, mut afe: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, ctx_tag: i32, ctx_ns: i32, ctx_mode: i32, ctx_name: &[u8]) -> i32 {
+pub fn build_fragment(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut st: &mut crate::port::Cells, mut afe: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, ctx_tag: i32, ctx_ns: i32, ctx_mode: i32, ctx_name: &[u8], shadow_ok: i32) -> i32 {
     // A token stream into a fragment, parsed AS IF inside `ctx-tag`.
     // Answers the root element; the fragment is its children.
     let root: i32 = fragment_root(b, nodes, text, stack, st, ctx_tag, ctx_ns);
     let n: i32 = crate::port::blob_len(b);
     let mut start: i32 = 0;
+    sts(st, st_allow_shadow(), shadow_ok);
     if ctx_mode > 0 {
         let mark: i32 = crate::port::cells_len(toks);
         start = raw_content(toks, b, 0, n, ctx_name, 0, crate::port::blob_len(ctx_name), ctx_mode);

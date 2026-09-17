@@ -80,11 +80,14 @@ public final class Tree {
     public static int stSkipLf() {
         return 25;
     }
+    public static int stAllowShadow() {
+        return 26;
+    }
     public static int stFoster() {
         return 14;
     }
     public static int stateSize() {
-        return 26;
+        return 27;
     }
     public static int stg(nome.Port.Cells st, int f) {
         return nome.Port.cellsAt(st, f);
@@ -697,11 +700,8 @@ public final class Tree {
         if (Dom.nodeAt(nodes, target, Dom.nfTag()) != Tags.tagTemplate()) {
             return target;
         }
-        int c = Dom.nodeAt(nodes, target, Dom.nfFirst());
+        int c = Dom.nodeAt(nodes, target, Dom.nfShadow());
         if (c < 0) {
-            return target;
-        }
-        if (Dom.nodeAt(nodes, c, Dom.nfKind()) != Dom.nkFragment()) {
             return target;
         }
         return c;
@@ -757,7 +757,7 @@ public final class Tree {
         addAttrs(b, nodes, attrs, text, toks, el, stg(st, stAttrs()), stg(st, stAttrsEnd()));
         if (stg(st, stTag()) == Tags.tagTemplate()) {
             int frag = Dom.newNode(nodes, Dom.nkFragment(), 0, 0);
-            Dom.appendChild(nodes, el, frag);
+            Dom.nodePut(nodes, el, Dom.nfShadow(), frag);
         }
         nome.Port.cellsPush(stack, el);
         return el;
@@ -1305,7 +1305,209 @@ public final class Tree {
         }
         return 0;
     }
+    public static int spanIs(byte[] b, int at, int span, int want, int a, int c, int d, int e, int f, int g) {
+        // Is the run at `at` these bytes, ignoring case? Up to six of them,
+        // padded with -1 -- which is enough for `type` and `hidden` and is
+        // the only place the parser compares a literal it has no table for.
+        if (span != want) {
+            return 0;
+        }
+        if (Dom.lowerCp(nome.Port.blobU8(b, at)) != a) {
+            return 0;
+        }
+        if (Dom.lowerCp(nome.Port.blobU8(b, at + 1)) != c) {
+            return 0;
+        }
+        if (Dom.lowerCp(nome.Port.blobU8(b, at + 2)) != d) {
+            return 0;
+        }
+        if (Dom.lowerCp(nome.Port.blobU8(b, at + 3)) != e) {
+            return 0;
+        }
+        if (want < 5) {
+            return 1;
+        }
+        if (Dom.lowerCp(nome.Port.blobU8(b, at + 4)) != f) {
+            return 0;
+        }
+        if (Dom.lowerCp(nome.Port.blobU8(b, at + 5)) != g) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int adjustedCurrent(nome.Port.Cells nodes, nome.Port.Cells stack, nome.Port.Cells st) {
+        // "The adjusted current node": the CONTEXT element when a fragment
+        // parse has nothing but its root on the stack, and the current node
+        // otherwise. The whole of what makes `innerHTML` on an SVG element
+        // parse its content as SVG.
+        if (nome.Port.cellsLen(stack) == 1) {
+            int ctx = stg(st, stContext());
+            if (ctx >= 0) {
+                return ctx;
+            }
+        }
+        return current(stack);
+    }
+    public static int srOpen() {
+        return 1;
+    }
+    public static int srClosed() {
+        return 2;
+    }
+    public static int srDelegatesFocus() {
+        return 1;
+    }
+    public static int srSerializable() {
+        return 2;
+    }
+    public static int srClonable() {
+        return 4;
+    }
+    public static int srManualSlots() {
+        return 8;
+    }
+    public static int hyphenated(nome.Port.Cells text, int at, int span) {
+        // Does this name have a hyphen in it? That is what makes a CUSTOM
+        // ELEMENT name, and custom elements may host a shadow root -- so
+        // the host check cannot be a closed list alone.
+        int k = 0;
+        while (k < span) {
+            if (nome.Port.cellsAt(text, at + k) == 45) {
+                return 1;
+            }
+            k += 1;
+        }
+        return 0;
+    }
+    public static int canHostShadow(nome.Port.Cells nodes, nome.Port.Cells text, int el) {
+        // May this element have a shadow root attached?
+        // 
+        // DOM's `attachShadow` THROWS for anything else, and the HTML
+        // parser catches that and leaves an ordinary `<template>` behind.
+        // Which is why `<template shadowrootmode>` at the top of a document
+        // stays a template: its host would be the `<head>`.
+        if (Dom.nodeAt(nodes, el, Dom.nfNs()) != Dom.nsHtml()) {
+            return 0;
+        }
+        int tag = Dom.nodeAt(nodes, el, Dom.nfTag());
+        if (Tags.tagHas(tag, Tags.flagShadowHost()) == 1) {
+            return 1;
+        }
+        if (tag >= 0) {
+            return 0;
+        }
+        return hyphenated(text, Dom.nodeAt(nodes, el, Dom.nfStart()), Dom.nodeAt(nodes, el, Dom.nfSpan()));
+    }
+    public static int allowsShadow(nome.Port.Cells nodes, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells st) {
+        // Three refusals, all the spec's. The parser has to ALLOW them at
+        // all -- a document parse does and `innerHTML` does not, which is
+        // WPT's "Non-fragment parsing needs no opt-in" and the tests beside
+        // it. Then a shadow root needs a host that is
+        // not the topmost element -- `<html>` cannot have one -- and it
+        // needs a host that does not already have one, since attaching a
+        // second throws and the spec catches that by inserting an ordinary
+        // template instead.
+        if (stg(st, stAllowShadow()) == 0) {
+            return 0;
+        }
+        if (nome.Port.cellsLen(stack) <= 1) {
+            return 0;
+        }
+        int host = adjustedCurrent(nodes, stack, st);
+        if (host < 0) {
+            return 0;
+        }
+        if (Dom.nodeAt(nodes, host, Dom.nfShadow()) >= 0) {
+            return 0;
+        }
+        return canHostShadow(nodes, text, host);
+    }
+    public static int shadowFlags(byte[] b, nome.Port.Cells toks, int from, int to) {
+        // The four boolean-ish attributes, as one bitset.
+        int f = 0;
+        int i = from;
+        while (i < to) {
+            if (nome.Port.cellsAt(toks, i) == tAttr()) {
+                int id = Tags.shadowAttrId(b, nome.Port.cellsAt(toks, i + 1), nome.Port.cellsAt(toks, i + 2));
+                if (id == Tags.saDelegatesFocus()) {
+                    f |= srDelegatesFocus();
+                }
+                if (id == Tags.saSerializable()) {
+                    f |= srSerializable();
+                }
+                if (id == Tags.saClonable()) {
+                    f |= srClonable();
+                }
+            }
+            i += 3;
+        }
+        return f;
+    }
+    public static int shadowModeOf(byte[] b, nome.Port.Cells toks, int from, int to) {
+        // The `shadowrootmode` attribute's value: open, closed, or 0 for
+        // absent or anything else. Anything else is absent -- the attribute
+        // is an enumerated one whose invalid value default is None, so a
+        // typo makes an ordinary template rather than a shadow root.
+        int i = from;
+        while (i < to) {
+            if (nome.Port.cellsAt(toks, i) == tAttr()) {
+                if (Tags.shadowAttrId(b, nome.Port.cellsAt(toks, i + 1), nome.Port.cellsAt(toks, i + 2)) == Tags.saMode()) {
+                    if ((i + 5) < to) {
+                        if (nome.Port.cellsAt(toks, i + 3) == tValue()) {
+                            if (spanIs(b, nome.Port.cellsAt(toks, i + 4), nome.Port.cellsAt(toks, i + 5), 4, 111, 112, 101, 110, -1, -1) == 1) {
+                                return srOpen();
+                            }
+                            if (spanIs(b, nome.Port.cellsAt(toks, i + 4), nome.Port.cellsAt(toks, i + 5), 6, 99, 108, 111, 115, 101, 100) == 1) {
+                                return srClosed();
+                            }
+                            return 0;
+                        }
+                    }
+                }
+            }
+            i += 3;
+        }
+        return 0;
+    }
+    public static int declarativeShadow(byte[] b, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells st, nome.Port.Cells toks, int mode) {
+        // `<template shadowrootmode=open>` ATTACHES A SHADOW ROOT to the
+        // element the template was written inside, and the template's own
+        // contents become that root. SPEC 1: Shadow DOM is the real thing
+        // here, not a simulation, and this is the door it comes through --
+        // the only one, since nome runs no script.
+        // 
+        // THE TEMPLATE ELEMENT IS NOT INSERTED. The spec creates it "with
+        // HTML namespace and true" -- only onto the stack of open elements
+        // -- so it holds the insertion point while its content is read and
+        // leaves nothing behind in the document.
+        int host = adjustedCurrent(nodes, stack, st);
+        int ns = Dom.textSpan(text, b, stg(st, stA()), stg(st, stB()), 1);
+        int el = Dom.newElement(nodes, ns, Dom.textLen(text, ns), stg(st, stTag()), Dom.nsHtml());
+        int root = Dom.newNode(nodes, Dom.nkShadow(), 0, 0);
+        addAttrs(b, nodes, attrs, text, toks, el, stg(st, stAttrs()), stg(st, stAttrsEnd()));
+        Dom.nodePut(nodes, root, Dom.nfShadowMode(), mode);
+        Dom.nodePut(nodes, root, Dom.nfShadowFlags(), shadowFlags(b, toks, stg(st, stAttrs()), stg(st, stAttrsEnd())));
+        Dom.nodePut(nodes, host, Dom.nfShadow(), root);
+        Dom.nodePut(nodes, root, Dom.nfParent(), host);
+        Dom.nodePut(nodes, el, Dom.nfShadow(), root);
+        nome.Port.cellsPush(stack, el);
+        return el;
+    }
     public static int openTemplate(byte[] b, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells st, nome.Port.Cells afe, nome.Port.Cells toks) {
+        // A `<template>`, declarative shadow root or not. The marker, the
+        // frameset flag and the mode stack happen either way -- the spec
+        // does them BEFORE it looks at `shadowrootmode`.
+        int mode = shadowModeOf(b, toks, stg(st, stAttrs()), stg(st, stAttrsEnd()));
+        if (mode > 0) {
+            if (allowsShadow(nodes, text, stack, st) == 1) {
+                declarativeShadow(b, nodes, attrs, text, stack, st, toks, mode);
+                afeMarkerPush(afe);
+                sts(st, stFramesetOk(), 0);
+                sts(st, stMode(), mInTemplate());
+                tmsPush(st, mInTemplate());
+                return 0;
+            }
+        }
         insertElement(b, nodes, attrs, text, stack, toks, st);
         afeMarkerPush(afe);
         sts(st, stFramesetOk(), 0);
@@ -1709,19 +1911,6 @@ public final class Tree {
             return 0;
         }
         return Tags.tagHas(Dom.nodeAt(nodes, el, Dom.nfTag()), Tags.flagMathmlText());
-    }
-    public static int adjustedCurrent(nome.Port.Cells nodes, nome.Port.Cells stack, nome.Port.Cells st) {
-        // "The adjusted current node": the CONTEXT element when a fragment
-        // parse has nothing but its root on the stack, and the current node
-        // otherwise. The whole of what makes `innerHTML` on an SVG element
-        // parse its content as SVG.
-        if (nome.Port.cellsLen(stack) == 1) {
-            int ctx = stg(st, stContext());
-            if (ctx >= 0) {
-                return ctx;
-            }
-        }
-        return current(stack);
     }
     public static int useForeign(nome.Port.Cells nodes, nome.Port.Cells stack, nome.Port.Cells st) {
         // Do the foreign rules apply to the token in hand?
@@ -2529,36 +2718,6 @@ public final class Tree {
         clearTo(nodes, stack, kind);
         popNode(stack);
         sts(st, stMode(), mode);
-        return 1;
-    }
-    public static int spanIs(byte[] b, int at, int span, int want, int a, int c, int d, int e, int f, int g) {
-        // Is the run at `at` these bytes, ignoring case? Up to six of them,
-        // padded with -1 -- which is enough for `type` and `hidden` and is
-        // the only place the parser compares a literal it has no table for.
-        if (span != want) {
-            return 0;
-        }
-        if (Dom.lowerCp(nome.Port.blobU8(b, at)) != a) {
-            return 0;
-        }
-        if (Dom.lowerCp(nome.Port.blobU8(b, at + 1)) != c) {
-            return 0;
-        }
-        if (Dom.lowerCp(nome.Port.blobU8(b, at + 2)) != d) {
-            return 0;
-        }
-        if (Dom.lowerCp(nome.Port.blobU8(b, at + 3)) != e) {
-            return 0;
-        }
-        if (want < 5) {
-            return 1;
-        }
-        if (Dom.lowerCp(nome.Port.blobU8(b, at + 4)) != f) {
-            return 0;
-        }
-        if (Dom.lowerCp(nome.Port.blobU8(b, at + 5)) != g) {
-            return 0;
-        }
         return 1;
     }
     public static int hiddenInput(byte[] b, nome.Port.Cells toks, int from, int to) {
@@ -3550,15 +3709,17 @@ public final class Tree {
         stateInit(st);
         int doc = Dom.newNode(nodes, Dom.nkDocument(), 0, 0);
         sts(st, stDoc(), doc);
+        sts(st, stAllowShadow(), 1);
         feed(b, nodes, attrs, text, stack, st, afe, toks, 0);
         return doc;
     }
-    public static int buildFragment(byte[] b, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells st, nome.Port.Cells afe, nome.Port.Cells toks, int ctxTag, int ctxNs, int ctxMode, byte[] ctxName) {
+    public static int buildFragment(byte[] b, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells st, nome.Port.Cells afe, nome.Port.Cells toks, int ctxTag, int ctxNs, int ctxMode, byte[] ctxName, int shadowOk) {
         // A token stream into a fragment, parsed AS IF inside `ctx-tag`.
         // Answers the root element; the fragment is its children.
         int root = fragmentRoot(b, nodes, text, stack, st, ctxTag, ctxNs);
         int n = nome.Port.blobLen(b);
         int start = 0;
+        sts(st, stAllowShadow(), shadowOk);
         if (ctxMode > 0) {
             int mark = nome.Port.cellsLen(toks);
             start = Tokens.rawContent(toks, b, 0, n, ctxName, 0, nome.Port.blobLen(ctxName), ctxMode);

@@ -111,12 +111,16 @@ func StSkipLf() int32 {
 	return 25
 }
 
+func StAllowShadow() int32 {
+	return 26
+}
+
 func StFoster() int32 {
 	return 14
 }
 
 func StateSize() int32 {
-	return 26
+	return 27
 }
 
 func Stg(st *port.Cells, f int32) int32 {
@@ -802,11 +806,8 @@ func IntoContent(nodes *port.Cells, target int32) int32 {
 	if dom.NodeAt(nodes, target, dom.NfTag()) != tags.TagTemplate() {
 		return target
 	}
-	var c int32 = dom.NodeAt(nodes, target, dom.NfFirst())
+	var c int32 = dom.NodeAt(nodes, target, dom.NfShadow())
 	if c < 0 {
-		return target
-	}
-	if dom.NodeAt(nodes, c, dom.NfKind()) != dom.NkFragment() {
 		return target
 	}
 	return c
@@ -866,7 +867,7 @@ func InsertElement(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Ce
 	AddAttrs(b, nodes, attrs, text, toks, el, Stg(st, StAttrs()), Stg(st, StAttrsEnd()))
 	if Stg(st, StTag()) == tags.TagTemplate() {
 		var frag int32 = dom.NewNode(nodes, dom.NkFragment(), 0, 0)
-		dom.AppendChild(nodes, el, frag)
+		dom.NodePut(nodes, el, dom.NfShadow(), frag)
 	}
 	port.CellsPush(stack, el)
 	return el
@@ -1447,7 +1448,223 @@ func HasTemplate(nodes *port.Cells, stack *port.Cells) int32 {
 	return 0
 }
 
+func spanIs(b []byte, at int32, span int32, want int32, a int32, c int32, d int32, e int32, f int32, g int32) int32 {
+	// Is the run at `at` these bytes, ignoring case? Up to six of them,
+	// padded with -1 -- which is enough for `type` and `hidden` and is
+	// the only place the parser compares a literal it has no table for.
+	if span != want {
+		return 0
+	}
+	if dom.LowerCp(port.BlobU8(b, at)) != a {
+		return 0
+	}
+	if dom.LowerCp(port.BlobU8(b, at+1)) != c {
+		return 0
+	}
+	if dom.LowerCp(port.BlobU8(b, at+2)) != d {
+		return 0
+	}
+	if dom.LowerCp(port.BlobU8(b, at+3)) != e {
+		return 0
+	}
+	if want < 5 {
+		return 1
+	}
+	if dom.LowerCp(port.BlobU8(b, at+4)) != f {
+		return 0
+	}
+	if dom.LowerCp(port.BlobU8(b, at+5)) != g {
+		return 0
+	}
+	return 1
+}
+
+func AdjustedCurrent(nodes *port.Cells, stack *port.Cells, st *port.Cells) int32 {
+	// "The adjusted current node": the CONTEXT element when a fragment
+	// parse has nothing but its root on the stack, and the current node
+	// otherwise. The whole of what makes `innerHTML` on an SVG element
+	// parse its content as SVG.
+	if port.CellsLen(stack) == 1 {
+		var ctx int32 = Stg(st, StContext())
+		if ctx >= 0 {
+			return ctx
+		}
+	}
+	return Current(stack)
+}
+
+func SrOpen() int32 {
+	return 1
+}
+
+func SrClosed() int32 {
+	return 2
+}
+
+func SrDelegatesFocus() int32 {
+	return 1
+}
+
+func SrSerializable() int32 {
+	return 2
+}
+
+func SrClonable() int32 {
+	return 4
+}
+
+func SrManualSlots() int32 {
+	return 8
+}
+
+func hyphenated(text *port.Cells, at int32, span int32) int32 {
+	// Does this name have a hyphen in it? That is what makes a CUSTOM
+	// ELEMENT name, and custom elements may host a shadow root -- so
+	// the host check cannot be a closed list alone.
+	var k int32 = 0
+	for k < span {
+		if port.CellsAt(text, at+k) == 45 {
+			return 1
+		}
+		k += 1
+	}
+	return 0
+}
+
+func canHostShadow(nodes *port.Cells, text *port.Cells, el int32) int32 {
+	// May this element have a shadow root attached?
+	//
+	// DOM's `attachShadow` THROWS for anything else, and the HTML
+	// parser catches that and leaves an ordinary `<template>` behind.
+	// Which is why `<template shadowrootmode>` at the top of a document
+	// stays a template: its host would be the `<head>`.
+	if dom.NodeAt(nodes, el, dom.NfNs()) != dom.NsHtml() {
+		return 0
+	}
+	var tag int32 = dom.NodeAt(nodes, el, dom.NfTag())
+	if tags.TagHas(tag, tags.FlagShadowHost()) == 1 {
+		return 1
+	}
+	if tag >= 0 {
+		return 0
+	}
+	return hyphenated(text, dom.NodeAt(nodes, el, dom.NfStart()), dom.NodeAt(nodes, el, dom.NfSpan()))
+}
+
+func allowsShadow(nodes *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells) int32 {
+	// Three refusals, all the spec's. The parser has to ALLOW them at
+	// all -- a document parse does and `innerHTML` does not, which is
+	// WPT's "Non-fragment parsing needs no opt-in" and the tests beside
+	// it. Then a shadow root needs a host that is
+	// not the topmost element -- `<html>` cannot have one -- and it
+	// needs a host that does not already have one, since attaching a
+	// second throws and the spec catches that by inserting an ordinary
+	// template instead.
+	if Stg(st, StAllowShadow()) == 0 {
+		return 0
+	}
+	if port.CellsLen(stack) <= 1 {
+		return 0
+	}
+	var host int32 = AdjustedCurrent(nodes, stack, st)
+	if host < 0 {
+		return 0
+	}
+	if dom.NodeAt(nodes, host, dom.NfShadow()) >= 0 {
+		return 0
+	}
+	return canHostShadow(nodes, text, host)
+}
+
+func shadowFlags(b []byte, toks *port.Cells, from int32, to int32) int32 {
+	// The four boolean-ish attributes, as one bitset.
+	var f int32 = 0
+	var i int32 = from
+	for i < to {
+		if port.CellsAt(toks, i) == tAttr() {
+			var id int32 = tags.ShadowAttrId(b, port.CellsAt(toks, i+1), port.CellsAt(toks, i+2))
+			if id == tags.SaDelegatesFocus() {
+				f |= SrDelegatesFocus()
+			}
+			if id == tags.SaSerializable() {
+				f |= SrSerializable()
+			}
+			if id == tags.SaClonable() {
+				f |= SrClonable()
+			}
+		}
+		i += 3
+	}
+	return f
+}
+
+func shadowModeOf(b []byte, toks *port.Cells, from int32, to int32) int32 {
+	// The `shadowrootmode` attribute's value: open, closed, or 0 for
+	// absent or anything else. Anything else is absent -- the attribute
+	// is an enumerated one whose invalid value default is None, so a
+	// typo makes an ordinary template rather than a shadow root.
+	var i int32 = from
+	for i < to {
+		if port.CellsAt(toks, i) == tAttr() {
+			if tags.ShadowAttrId(b, port.CellsAt(toks, i+1), port.CellsAt(toks, i+2)) == tags.SaMode() {
+				if (i + 5) < to {
+					if port.CellsAt(toks, i+3) == tValue() {
+						if spanIs(b, port.CellsAt(toks, i+4), port.CellsAt(toks, i+5), 4, 111, 112, 101, 110, -1, -1) == 1 {
+							return SrOpen()
+						}
+						if spanIs(b, port.CellsAt(toks, i+4), port.CellsAt(toks, i+5), 6, 99, 108, 111, 115, 101, 100) == 1 {
+							return SrClosed()
+						}
+						return 0
+					}
+				}
+			}
+		}
+		i += 3
+	}
+	return 0
+}
+
+func declarativeShadow(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, toks *port.Cells, mode int32) int32 {
+	// `<template shadowrootmode=open>` ATTACHES A SHADOW ROOT to the
+	// element the template was written inside, and the template's own
+	// contents become that root. SPEC 1: Shadow DOM is the real thing
+	// here, not a simulation, and this is the door it comes through --
+	// the only one, since nome runs no script.
+	//
+	// THE TEMPLATE ELEMENT IS NOT INSERTED. The spec creates it "with
+	// HTML namespace and true" -- only onto the stack of open elements
+	// -- so it holds the insertion point while its content is read and
+	// leaves nothing behind in the document.
+	var host int32 = AdjustedCurrent(nodes, stack, st)
+	var ns int32 = dom.TextSpan(text, b, Stg(st, StA()), Stg(st, StB()), 1)
+	var el int32 = dom.NewElement(nodes, ns, dom.TextLen(text, ns), Stg(st, StTag()), dom.NsHtml())
+	var root int32 = dom.NewNode(nodes, dom.NkShadow(), 0, 0)
+	AddAttrs(b, nodes, attrs, text, toks, el, Stg(st, StAttrs()), Stg(st, StAttrsEnd()))
+	dom.NodePut(nodes, root, dom.NfShadowMode(), mode)
+	dom.NodePut(nodes, root, dom.NfShadowFlags(), shadowFlags(b, toks, Stg(st, StAttrs()), Stg(st, StAttrsEnd())))
+	dom.NodePut(nodes, host, dom.NfShadow(), root)
+	dom.NodePut(nodes, root, dom.NfParent(), host)
+	dom.NodePut(nodes, el, dom.NfShadow(), root)
+	port.CellsPush(stack, el)
+	return el
+}
+
 func openTemplate(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, afe *port.Cells, toks *port.Cells) int32 {
+	// A `<template>`, declarative shadow root or not. The marker, the
+	// frameset flag and the mode stack happen either way -- the spec
+	// does them BEFORE it looks at `shadowrootmode`.
+	var mode int32 = shadowModeOf(b, toks, Stg(st, StAttrs()), Stg(st, StAttrsEnd()))
+	if mode > 0 {
+		if allowsShadow(nodes, text, stack, st) == 1 {
+			declarativeShadow(b, nodes, attrs, text, stack, st, toks, mode)
+			AfeMarkerPush(afe)
+			Sts(st, StFramesetOk(), 0)
+			Sts(st, StMode(), MInTemplate())
+			TmsPush(st, MInTemplate())
+			return 0
+		}
+	}
 	InsertElement(b, nodes, attrs, text, stack, toks, st)
 	AfeMarkerPush(afe)
 	Sts(st, StFramesetOk(), 0)
@@ -1868,20 +2085,6 @@ func mathmlTextPoint(nodes *port.Cells, el int32) int32 {
 		return 0
 	}
 	return tags.TagHas(dom.NodeAt(nodes, el, dom.NfTag()), tags.FlagMathmlText())
-}
-
-func AdjustedCurrent(nodes *port.Cells, stack *port.Cells, st *port.Cells) int32 {
-	// "The adjusted current node": the CONTEXT element when a fragment
-	// parse has nothing but its root on the stack, and the current node
-	// otherwise. The whole of what makes `innerHTML` on an SVG element
-	// parse its content as SVG.
-	if port.CellsLen(stack) == 1 {
-		var ctx int32 = Stg(st, StContext())
-		if ctx >= 0 {
-			return ctx
-		}
-	}
-	return Current(stack)
 }
 
 func UseForeign(nodes *port.Cells, stack *port.Cells, st *port.Cells) int32 {
@@ -2718,37 +2921,6 @@ func closeTablePart(nodes *port.Cells, stack *port.Cells, st *port.Cells, tag in
 	clearTo(nodes, stack, kind)
 	PopNode(stack)
 	Sts(st, StMode(), mode)
-	return 1
-}
-
-func spanIs(b []byte, at int32, span int32, want int32, a int32, c int32, d int32, e int32, f int32, g int32) int32 {
-	// Is the run at `at` these bytes, ignoring case? Up to six of them,
-	// padded with -1 -- which is enough for `type` and `hidden` and is
-	// the only place the parser compares a literal it has no table for.
-	if span != want {
-		return 0
-	}
-	if dom.LowerCp(port.BlobU8(b, at)) != a {
-		return 0
-	}
-	if dom.LowerCp(port.BlobU8(b, at+1)) != c {
-		return 0
-	}
-	if dom.LowerCp(port.BlobU8(b, at+2)) != d {
-		return 0
-	}
-	if dom.LowerCp(port.BlobU8(b, at+3)) != e {
-		return 0
-	}
-	if want < 5 {
-		return 1
-	}
-	if dom.LowerCp(port.BlobU8(b, at+4)) != f {
-		return 0
-	}
-	if dom.LowerCp(port.BlobU8(b, at+5)) != g {
-		return 0
-	}
 	return 1
 }
 
@@ -3765,16 +3937,18 @@ func Build(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, sta
 	StateInit(st)
 	var doc int32 = dom.NewNode(nodes, dom.NkDocument(), 0, 0)
 	Sts(st, StDoc(), doc)
+	Sts(st, StAllowShadow(), 1)
 	Feed(b, nodes, attrs, text, stack, st, afe, toks, 0)
 	return doc
 }
 
-func BuildFragment(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, afe *port.Cells, toks *port.Cells, ctxTag int32, ctxNs int32, ctxMode int32, ctxName []byte) int32 {
+func BuildFragment(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, afe *port.Cells, toks *port.Cells, ctxTag int32, ctxNs int32, ctxMode int32, ctxName []byte, shadowOk int32) int32 {
 	// A token stream into a fragment, parsed AS IF inside `ctx-tag`.
 	// Answers the root element; the fragment is its children.
 	var root int32 = FragmentRoot(b, nodes, text, stack, st, ctxTag, ctxNs)
 	var n int32 = port.BlobLen(b)
 	var start int32 = 0
+	Sts(st, StAllowShadow(), shadowOk)
 	if ctxMode > 0 {
 		var mark int32 = port.CellsLen(toks)
 		start = tokens.RawContent(toks, b, 0, n, ctxName, 0, port.BlobLen(ctxName), ctxMode)

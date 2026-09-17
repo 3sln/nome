@@ -35,6 +35,18 @@ func NkPi() int32 {
 	return 6
 }
 
+func NkShadow() int32 {
+	return 7
+}
+
+func NfShadowMode() int32 {
+	return 1
+}
+
+func NfShadowFlags() int32 {
+	return 2
+}
+
 func NfData() int32 {
 	return 4
 }
@@ -91,8 +103,12 @@ func NfTag() int32 {
 	return 11
 }
 
-func NodeStride() int32 {
+func NfShadow() int32 {
 	return 12
+}
+
+func NodeStride() int32 {
+	return 13
 }
 
 func NfPublic() int32 {
@@ -196,6 +212,7 @@ func NewNode(nodes *port.Cells, kind int32, start int32, span int32) int32 {
 	port.CellsPush(nodes, -1)
 	port.CellsPush(nodes, -1)
 	port.CellsPush(nodes, NsHtml())
+	port.CellsPush(nodes, -1)
 	port.CellsPush(nodes, -1)
 	return at / NodeStride()
 }

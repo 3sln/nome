@@ -22,6 +22,15 @@ pub fn nk_fragment() -> i32 {
 pub fn nk_pi() -> i32 {
     return 6;
 }
+pub fn nk_shadow() -> i32 {
+    return 7;
+}
+pub fn nf_shadow_mode() -> i32 {
+    return 1;
+}
+pub fn nf_shadow_flags() -> i32 {
+    return 2;
+}
 pub fn nf_data() -> i32 {
     return 4;
 }
@@ -64,8 +73,11 @@ pub fn nf_ns() -> i32 {
 pub fn nf_tag() -> i32 {
     return 11;
 }
-pub fn node_stride() -> i32 {
+pub fn nf_shadow() -> i32 {
     return 12;
+}
+pub fn node_stride() -> i32 {
+    return 13;
 }
 pub fn nf_public() -> i32 {
     return 4;
@@ -151,6 +163,7 @@ pub fn new_node(mut nodes: &mut crate::port::Cells, kind: i32, start: i32, span:
     crate::port::cells_push(nodes, -1);
     crate::port::cells_push(nodes, -1);
     crate::port::cells_push(nodes, ns_html());
+    crate::port::cells_push(nodes, -1);
     crate::port::cells_push(nodes, -1);
     return at / node_stride();
 }

@@ -84,7 +84,7 @@ func parseIn(src string, ctx string) doc {
 		name = after
 	}
 	d.root = tree.BuildFragment(b, d.nodes, d.attrs, d.text, stack, st, afe,
-		toks, tag, space, modeFor(tag, space), []byte(name))
+		toks, tag, space, modeFor(tag, space), []byte(name), 0)
 	return d
 }
 
@@ -106,6 +106,12 @@ func (d doc) walk(n, depth int32, out *strings.Builder) {
 	next := depth
 	if d.field(n, dom.NfKind()) != dom.NkDocument() {
 		next++
+	}
+	// A template's contents hang off it by a second edge rather than being
+	// its children, so they are rendered explicitly -- a tree walk cannot
+	// reach them, which is the point.
+	if s := d.field(n, dom.NfShadow()); s >= 0 {
+		d.walk(s, next, out)
 	}
 	for c := dom.FirstChild(d.nodes, n); c >= 0; c = d.field(c, dom.NfNext()) {
 		d.walk(c, next, out)
@@ -156,6 +162,14 @@ func (d doc) self(n, depth int32, out *strings.Builder) {
 	case dom.NkFragment():
 		// A template's content prints as a bare `content` line.
 		fmt.Fprintf(out, "%scontent\n", pad)
+	case dom.NkShadow():
+		// nome's own notation: html5lib has none for a shadow root, so the
+		// mode is spelled out. See test/shadow/README.md.
+		mode := "open"
+		if d.field(n, dom.NfShadowMode()) == 2 {
+			mode = "closed"
+		}
+		fmt.Fprintf(out, "%sshadow %s\n", pad, mode)
 	}
 }
 
@@ -189,7 +203,11 @@ func cases(src string) []tcase {
 
 func main() {
 	dir, filter, verbose := os.Args[1], os.Args[2], os.Args[3]
-	files, _ := filepath.Glob(filepath.Join(dir, "*.dat"))
+	var files []string
+	for _, d := range strings.Split(dir, ":") {
+		more, _ := filepath.Glob(filepath.Join(d, "*.dat"))
+		files = append(files, more...)
+	}
 	sort.Strings(files)
 	pass, fail, skip := 0, 0, 0
 	worst := map[string]int{}

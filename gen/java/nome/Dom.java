@@ -25,6 +25,15 @@ public final class Dom {
     public static int nkPi() {
         return 6;
     }
+    public static int nkShadow() {
+        return 7;
+    }
+    public static int nfShadowMode() {
+        return 1;
+    }
+    public static int nfShadowFlags() {
+        return 2;
+    }
     public static int nfData() {
         return 4;
     }
@@ -67,8 +76,11 @@ public final class Dom {
     public static int nfTag() {
         return 11;
     }
-    public static int nodeStride() {
+    public static int nfShadow() {
         return 12;
+    }
+    public static int nodeStride() {
+        return 13;
     }
     public static int nfPublic() {
         return 4;
@@ -154,6 +166,7 @@ public final class Dom {
         nome.Port.cellsPush(nodes, -1);
         nome.Port.cellsPush(nodes, -1);
         nome.Port.cellsPush(nodes, nsHtml());
+        nome.Port.cellsPush(nodes, -1);
         nome.Port.cellsPush(nodes, -1);
         return at / nodeStride();
     }

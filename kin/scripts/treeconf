@@ -31,4 +31,4 @@ module nome
 go 1.21
 MOD
 cp kin/scripts/treeconf.go "$work/main.go"
-cd "$work" && go run . "$repo/test/wpt-html" "$1" "$2"
+cd "$work" && go run . "$repo/test/wpt-html:$repo/test/shadow" "$1" "$2"

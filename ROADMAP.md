@@ -603,8 +603,28 @@ live with it.
       state because tree construction told it to, never on its own.
   - [ ] **P2.7f** — html5lib's `tree-construction` corpus as a gate, on the
     same terms P2.6e settled: vendored verbatim, and a gate only once green.
-- [ ] **P2.8 — Declarative shadow roots**, `<template shadowrootmode>`, slot
-  assignment.
+- [~] **P2.8 — Declarative shadow roots**, `<template shadowrootmode>`.
+  - [x] The parser rule, from inside the spec's `in head` template rule rather
+    than beside it. A shadow root is a node kind that hangs off its HOST by
+    `nf-shadow` — a second edge out of an element, and the only field that is
+    not tree structure — so the host's children and the shadow root's children
+    are different trees, which is the whole of Shadow DOM. The template
+    element is created **onto the stack only** and leaves nothing in the
+    document.
+  - [x] Three refusals, all the spec's: the parse must allow them, the host
+    must not be the topmost element, and the host must not already have one.
+  - [x] **"Allow declarative shadow roots" is a flag on the PARSE.** A document
+    parse has it; `innerHTML` does not. Verified against WPT's
+    `declarative-shadow-dom-opt-in.html` — "Non-fragment parsing needs no
+    opt-in" — and SPEC §2.0 now says nome must opt in for expansion output,
+    since an expander's HTML is parsed as a fragment.
+  - [x] The valid-shadow-host list, because `attachShadow` throws for anything
+    else and the parser catches that and leaves an ordinary template. It is
+    what makes `<template shadowrootmode>` at the top of a document stay a
+    template: its host would be the `<head>`.
+  - [ ] Slot assignment and `<slot>` matching, which is P2.8's other half and
+    belongs with the cascade rather than the parser.
+  - [ ] `shadowrootcustomelementregistry`, which needs the registry (P2.12).
 - [ ] **P2.9 — CSS tokenizer and parser**, Syntax L3.
 - [ ] **P2.10 — Selector parsing** and matching, including shadow-crossing
   selectors (`:host`, `::slotted`, `::part`).
@@ -874,6 +894,8 @@ would rather kin stayed still).
 | [ ] | D42 | A probe that decides whether to emit must not itself emit | `a&amp;b` came out `charref, "a", "b"`: deciding whether to flush the pending text requires knowing whether this is a reference, and finding that out had already emitted one. The parse functions are pure and the caller emits |
 | [ ] | D40 | Go's unit is `{:name <package> :qualified <import path>}` on the target, not a kin change | kin already carries both: `unit-import` reads `:qualified` for a header, `default-cross-unit` reads `:name` for a reference. The target describes its own language, as `:reserved` and `:local-name` do |
 | [ ] | D41 | `emit` always emits every source, never one | A namespace resolves a reference against what another EXPORTS, and a generated namespace's exports exist only once it is analysed. `emit-all!` walks the DAG and is atomic over the batch |
+| [ ] | D80 | A shadow root and a template's contents hang off an element by `nf-shadow`, a second edge that is not tree structure | "Not in the document" is exactly "not reachable by a tree walk", so contents cannot be children. One cell per node buys both, and `first-child` stays the only way down |
+| [ ] | D79 | "Allow declarative shadow roots" is a flag on the PARSE, and nome sets it for expansion output | A document parse allows them and `innerHTML` does not -- WPT's opt-in test is explicit. An expander answers HTML parsed as a FRAGMENT, so without opting in every shadow root an expander writes would come back an inert `<template>`, and SPEC 1's promise would be false for the one path that produces it |
 | [ ] | D78 | Read the spec source when the corpus and reasoning disagree twice | `<template></template><p><frameset>` cost three rounds of guessing at `frameset-ok`. The answer was two rules, not one: a `<frameset>` needs the second stack element to BE a body (which is what rules one out inside a template), and the implied `<body>` in "after head" sets `frameset-ok` back to OK -- the only rule in the spec that ever does. `curl` on whatwg/html's `source` and a grep found both in one call |
 | [ ] | D77 | The tree builder DRIVES the tokenizer: `feed` steps, parses, then asks the tree what content model comes next | Whether a `<title>` opens RCDATA depends on the namespace of the element just inserted, which only the tree knows -- so two passes could not be right, however convenient. The spec says the same thing: a tokenizer changes state because tree construction told it to |
 | [ ] | D76 | An end tag in a cell checks ITS OWN name for table scope, not the cell's | `<table><template><td></tr>` keeps the cell open: there is no `tr` in table scope for the `</tr>` to close, because the template fences it off, so the token is simply dropped. Checking `td` instead closed the cell and put everything after it in the wrong place |

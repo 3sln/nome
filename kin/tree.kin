@@ -20,11 +20,13 @@
             [nome.port :refer [blob-len blob-u8 cells-len cells-at cells-set cells-push
                                cells-drop]]
             [nome.dom :refer [nk-document nk-element nk-text nk-comment
-                              nk-doctype nk-fragment nk-pi lower-cp nf-public
+                              nk-doctype nk-fragment nk-pi nk-shadow
+                              nf-shadow-mode nf-shadow-flags
+                              lower-cp nf-public
                               nf-public-span nf-system nf-system-span nf-data
                               nf-data-span ns-mathml ns-svg nf-kind nf-start nf-span nf-parent
                               nf-first nf-last nf-next nf-prev nf-attrs
-                              nf-attrs-last nf-ns nf-tag ns-html
+                              nf-attrs-last nf-ns nf-tag nf-shadow ns-html
                               node-at node-put new-node new-element
                               append-child insert-before add-attr attr-at af-name
                               af-name-span af-value af-value-span af-next
@@ -35,6 +37,7 @@
                                  special-mode tokenize-in]]
             [nome.tags :refer [tag-id-blob tag-has tag-name-len tag-name-at
                                flag-special flag-void flag-closes-p
+                               flag-shadow-host
                                flag-scope flag-implied
                                tag-body tag-br tag-dd tag-dt tag-head
                                tag-html tag-li tag-p tag-form tag-button
@@ -57,9 +60,12 @@
                                flag-formatting flag-breakout
                                flag-mathml-text flag-html-point
                                svg-case-len svg-case-byte-at
-                               attr-case-find attr-case-byte]]
+                               attr-case-find attr-case-byte
+                               shadow-attr-id sa-mode sa-delegates-focus
+                               sa-serializable sa-clonable
+                               sa-slot-assignment]]
             [kin.lang :refer [defn return let set while if comment do
-                              + - * < > <= >= == !=]]))
+                              bit-or + - * < > <= >= == !=]]))
 
 ;; ---------------------------------------------------------- the state cells
 (defn ^:pub ^I32 st-mode [] (return 0))
@@ -104,10 +110,16 @@
 (defn ^:pub ^I32 st-quirks [] (return 24))
 ;; Set by a `<pre>`, `<listing>` or `<textarea>`, read by the next token.
 (defn ^:pub ^I32 st-skip-lf [] (return 25))
+;; "ALLOW DECLARATIVE SHADOW ROOTS", a parser flag and not a document one.
+;; A document parse allows them and `innerHTML` does NOT -- there, a
+;; `<template shadowrootmode>` stays a template, attribute and all, with its
+;; content in `.content`. `setHTMLUnsafe` is the opt-in that turns it on, so
+;; the flag is an argument to a fragment parse rather than a constant.
+(defn ^:pub ^I32 st-allow-shadow [] (return 26))
 ;; FOSTER PARENTING: whether an insertion goes where the current node is or
 ;; beside the table it would otherwise land inside. See `insert-parent`.
 (defn ^:pub ^I32 st-foster [] (return 14))
-(defn ^:pub ^I32 state-size [] (return 26))
+(defn ^:pub ^I32 state-size [] (return 27))
 
 (defn ^:pub ^I32 stg [^Cells st ^I32 f] (return (cells-at st f)))
 
@@ -539,10 +551,8 @@
     (return target))
   (if (!= (node-at nodes target (nf-tag)) (tag-template))
     (return target))
-  (let [^I32 c (node-at nodes target (nf-first))]
+  (let [^I32 c (node-at nodes target (nf-shadow))]
     (if (< c 0)
-      (return target))
-    (if (!= (node-at nodes c (nf-kind)) (nk-fragment))
       (return target))
     (return c)))
 
@@ -595,8 +605,12 @@
     (add-attrs b nodes attrs text toks el (stg st (st-attrs))
                (stg st (st-attrs-end)))
     (if (== (stg st (st-tag)) (tag-template))
+      ;; A TEMPLATE'S CONTENTS ARE NOT ITS CHILDREN. They hang off the
+      ;; element by a second edge, which is what makes a template inert --
+      ;; nothing in it is in the document, so nothing in it is reachable by
+      ;; a tree walk, styled, laid out or matched by a selector.
       (let [^I32 frag (new-node nodes (nk-fragment) 0 0)]
-        (append-child nodes el frag)))
+        (node-put nodes el (nf-shadow) frag)))
     (cells-push stack el)
     (return el)))
 
@@ -1104,9 +1118,183 @@
           (set i (- i 1))))
     (return 0)))
 
+(defn ^I32 span-is [^Blob b ^I32 at ^I32 span ^I32 want ^I32 a ^I32 c
+                    ^I32 d ^I32 e ^I32 f ^I32 g]
+  (comment "Is the run at `at` these bytes, ignoring case? Up to six of them,")
+  (comment "padded with -1 -- which is enough for `type` and `hidden` and is")
+  (comment "the only place the parser compares a literal it has no table for.")
+  (if (!= span want)
+    (return 0))
+  (if (!= (lower-cp (blob-u8 b at)) a)
+    (return 0))
+  (if (!= (lower-cp (blob-u8 b (+ at 1))) c)
+    (return 0))
+  (if (!= (lower-cp (blob-u8 b (+ at 2))) d)
+    (return 0))
+  (if (!= (lower-cp (blob-u8 b (+ at 3))) e)
+    (return 0))
+  (if (< want 5)
+    (return 1))
+  (if (!= (lower-cp (blob-u8 b (+ at 4))) f)
+    (return 0))
+  (if (!= (lower-cp (blob-u8 b (+ at 5))) g)
+    (return 0))
+  (return 1))
+
+(defn ^:pub ^I32 adjusted-current [^Cells nodes ^Cells stack ^Cells st]
+  (comment "\"The adjusted current node\": the CONTEXT element when a fragment")
+  (comment "parse has nothing but its root on the stack, and the current node")
+  (comment "otherwise. The whole of what makes `innerHTML` on an SVG element")
+  (comment "parse its content as SVG.")
+  (if (== (cells-len stack) 1)
+    (let [^I32 ctx (stg st (st-context))]
+      (if (>= ctx 0)
+        (return ctx))))
+  (return (current stack)))
+
+(defn ^:pub ^I32 sr-open [] (return 1))
+(defn ^:pub ^I32 sr-closed [] (return 2))
+(defn ^:pub ^I32 sr-delegates-focus [] (return 1))
+(defn ^:pub ^I32 sr-serializable [] (return 2))
+(defn ^:pub ^I32 sr-clonable [] (return 4))
+(defn ^:pub ^I32 sr-manual-slots [] (return 8))
+
+(defn ^I32 hyphenated [^Cells text ^I32 at ^I32 span]
+  (comment "Does this name have a hyphen in it? That is what makes a CUSTOM")
+  (comment "ELEMENT name, and custom elements may host a shadow root -- so")
+  (comment "the host check cannot be a closed list alone.")
+  (let [^:mut ^I32 k 0]
+    (while (< k span)
+      (do (if (== (cells-at text (+ at k)) 45)
+            (return 1))
+          (set k (+ k 1))))
+    (return 0)))
+
+(defn ^I32 can-host-shadow [^Cells nodes ^Cells text ^I32 el]
+  (comment "May this element have a shadow root attached?")
+  (comment "")
+  (comment "DOM's `attachShadow` THROWS for anything else, and the HTML")
+  (comment "parser catches that and leaves an ordinary `<template>` behind.")
+  (comment "Which is why `<template shadowrootmode>` at the top of a document")
+  (comment "stays a template: its host would be the `<head>`.")
+  (if (!= (node-at nodes el (nf-ns)) (ns-html))
+    (return 0))
+  (let [^I32 tag (node-at nodes el (nf-tag))]
+    (if (== (tag-has tag (flag-shadow-host)) 1)
+      (return 1))
+    (if (>= tag 0)
+      (return 0))
+    (return (hyphenated text (node-at nodes el (nf-start))
+                        (node-at nodes el (nf-span))))))
+
+(defn ^I32 allows-shadow [^Cells nodes ^Cells text ^Cells stack ^Cells st]
+  (comment "Three refusals, all the spec's. The parser has to ALLOW them at")
+  (comment "all -- a document parse does and `innerHTML` does not, which is")
+  (comment "WPT's \"Non-fragment parsing needs no opt-in\" and the tests beside")
+  (comment "it. Then a shadow root needs a host that is")
+  (comment "not the topmost element -- `<html>` cannot have one -- and it")
+  (comment "needs a host that does not already have one, since attaching a")
+  (comment "second throws and the spec catches that by inserting an ordinary")
+  (comment "template instead.")
+  (if (== (stg st (st-allow-shadow)) 0)
+    (return 0))
+  (if (<= (cells-len stack) 1)
+    (return 0))
+  (let [^I32 host (adjusted-current nodes stack st)]
+    (if (< host 0)
+      (return 0))
+    (if (>= (node-at nodes host (nf-shadow)) 0)
+      (return 0))
+    (return (can-host-shadow nodes text host))))
+
+(defn ^I32 shadow-flags [^Blob b ^Cells toks ^I32 from ^I32 to]
+  (comment "The four boolean-ish attributes, as one bitset.")
+  (let [^:mut ^I32 f 0
+        ^:mut ^I32 i from]
+    (while (< i to)
+      (do (if (== (cells-at toks i) (t-attr))
+            (let [^I32 id (shadow-attr-id b (cells-at toks (+ i 1))
+                                          (cells-at toks (+ i 2)))]
+              (if (== id (sa-delegates-focus))
+                (set f (bit-or f (sr-delegates-focus))))
+              (if (== id (sa-serializable))
+                (set f (bit-or f (sr-serializable))))
+              (if (== id (sa-clonable))
+                (set f (bit-or f (sr-clonable))))))
+          (set i (+ i 3))))
+    (return f)))
+
+(defn ^I32 shadow-mode-of [^Blob b ^Cells toks ^I32 from ^I32 to]
+  (comment "The `shadowrootmode` attribute's value: open, closed, or 0 for")
+  (comment "absent or anything else. Anything else is absent -- the attribute")
+  (comment "is an enumerated one whose invalid value default is None, so a")
+  (comment "typo makes an ordinary template rather than a shadow root.")
+  (let [^:mut ^I32 i from]
+    (while (< i to)
+      (do (if (== (cells-at toks i) (t-attr))
+            (if (== (shadow-attr-id b (cells-at toks (+ i 1))
+                                    (cells-at toks (+ i 2))) (sa-mode))
+              (if (< (+ i 5) to)
+                (if (== (cells-at toks (+ i 3)) (t-value))
+                  (do (if (== (span-is b (cells-at toks (+ i 4))
+                                       (cells-at toks (+ i 5))
+                                       4 111 112 101 110 -1 -1) 1)
+                        (return (sr-open)))
+                      (if (== (span-is b (cells-at toks (+ i 4))
+                                       (cells-at toks (+ i 5))
+                                       6 99 108 111 115 101 100) 1)
+                        (return (sr-closed)))
+                      (return 0))))))
+          (set i (+ i 3))))
+    (return 0)))
+
+(defn ^I32 declarative-shadow [^Blob b ^:mut ^Cells nodes ^:mut ^Cells attrs
+                               ^:mut ^Cells text ^:mut ^Cells stack
+                               ^:mut ^Cells st ^Cells toks ^I32 mode]
+  (comment "`<template shadowrootmode=open>` ATTACHES A SHADOW ROOT to the")
+  (comment "element the template was written inside, and the template's own")
+  (comment "contents become that root. SPEC 1: Shadow DOM is the real thing")
+  (comment "here, not a simulation, and this is the door it comes through --")
+  (comment "the only one, since nome runs no script.")
+  (comment "")
+  (comment "THE TEMPLATE ELEMENT IS NOT INSERTED. The spec creates it \"with")
+  (comment "HTML namespace and true\" -- only onto the stack of open elements")
+  (comment "-- so it holds the insertion point while its content is read and")
+  (comment "leaves nothing behind in the document.")
+  (let [^I32 host (adjusted-current nodes stack st)
+        ^I32 ns (text-span text b (stg st (st-a)) (stg st (st-b)) 1)
+        ^I32 el (new-element nodes ns (text-len text ns) (stg st (st-tag))
+                             (ns-html))
+        ^I32 root (new-node nodes (nk-shadow) 0 0)]
+    (add-attrs b nodes attrs text toks el (stg st (st-attrs))
+               (stg st (st-attrs-end)))
+    (node-put nodes root (nf-shadow-mode) mode)
+    (node-put nodes root (nf-shadow-flags)
+              (shadow-flags b toks (stg st (st-attrs))
+                            (stg st (st-attrs-end))))
+    ;; The root hangs off the HOST, and the template's contents ARE the root.
+    (node-put nodes host (nf-shadow) root)
+    (node-put nodes root (nf-parent) host)
+    (node-put nodes el (nf-shadow) root)
+    (cells-push stack el)
+    (return el)))
+
 (defn ^I32 open-template [^Blob b ^:mut ^Cells nodes ^:mut ^Cells attrs
                           ^:mut ^Cells text ^:mut ^Cells stack ^:mut ^Cells st
                           ^:mut ^Cells afe ^Cells toks]
+  (comment "A `<template>`, declarative shadow root or not. The marker, the")
+  (comment "frameset flag and the mode stack happen either way -- the spec")
+  (comment "does them BEFORE it looks at `shadowrootmode`.")
+  (let [^I32 mode (shadow-mode-of b toks (stg st (st-attrs))
+                                  (stg st (st-attrs-end)))]
+    (if (> mode 0)
+      (if (== (allows-shadow nodes text stack st) 1)
+        (do (declarative-shadow b nodes attrs text stack st toks mode)
+            (afe-marker-push afe)
+            (sts st (st-frameset-ok) 0)
+            (sts st (st-mode) (m-in-template))
+            (tms-push st (m-in-template))
+            (return 0)))))
   (insert-element b nodes attrs text stack toks st)
   (afe-marker-push afe)
   ;; Verbatim from the spec's `in head` template rule, which I read rather
@@ -1463,17 +1651,6 @@
   (if (!= (node-at nodes el (nf-ns)) (ns-mathml))
     (return 0))
   (return (tag-has (node-at nodes el (nf-tag)) (flag-mathml-text))))
-
-(defn ^:pub ^I32 adjusted-current [^Cells nodes ^Cells stack ^Cells st]
-  (comment "\"The adjusted current node\": the CONTEXT element when a fragment")
-  (comment "parse has nothing but its root on the stack, and the current node")
-  (comment "otherwise. The whole of what makes `innerHTML` on an SVG element")
-  (comment "parse its content as SVG.")
-  (if (== (cells-len stack) 1)
-    (let [^I32 ctx (stg st (st-context))]
-      (if (>= ctx 0)
-        (return ctx))))
-  (return (current stack)))
 
 (defn ^:pub ^I32 use-foreign [^Cells nodes ^Cells stack ^Cells st]
   (comment "Do the foreign rules apply to the token in hand?")
@@ -2163,29 +2340,6 @@
   (clear-to nodes stack kind)
   (pop-node stack)
   (sts st (st-mode) mode)
-  (return 1))
-
-(defn ^I32 span-is [^Blob b ^I32 at ^I32 span ^I32 want ^I32 a ^I32 c
-                    ^I32 d ^I32 e ^I32 f ^I32 g]
-  (comment "Is the run at `at` these bytes, ignoring case? Up to six of them,")
-  (comment "padded with -1 -- which is enough for `type` and `hidden` and is")
-  (comment "the only place the parser compares a literal it has no table for.")
-  (if (!= span want)
-    (return 0))
-  (if (!= (lower-cp (blob-u8 b at)) a)
-    (return 0))
-  (if (!= (lower-cp (blob-u8 b (+ at 1))) c)
-    (return 0))
-  (if (!= (lower-cp (blob-u8 b (+ at 2))) d)
-    (return 0))
-  (if (!= (lower-cp (blob-u8 b (+ at 3))) e)
-    (return 0))
-  (if (< want 5)
-    (return 1))
-  (if (!= (lower-cp (blob-u8 b (+ at 4))) f)
-    (return 0))
-  (if (!= (lower-cp (blob-u8 b (+ at 5))) g)
-    (return 0))
   (return 1))
 
 (defn ^I32 hidden-input [^Blob b ^Cells toks ^I32 from ^I32 to]
@@ -2967,6 +3121,9 @@
   (state-init st)
   (let [^I32 doc (new-node nodes (nk-document) 0 0)]
     (sts st (st-doc) doc)
+    ;; A DOCUMENT PARSE ALLOWS DECLARATIVE SHADOW ROOTS. No opt-in: the
+    ;; markup is the opt-in.
+    (sts st (st-allow-shadow) 1)
     (feed b nodes attrs text stack st afe toks 0)
     (return doc)))
 
@@ -2974,12 +3131,16 @@
                                  ^:mut ^Cells text ^:mut ^Cells stack
                                  ^:mut ^Cells st ^:mut ^Cells afe
                                  ^:mut ^Cells toks ^I32 ctx-tag ^I32 ctx-ns
-                                 ^I32 ctx-mode ^Blob ctx-name]
+                                 ^I32 ctx-mode ^Blob ctx-name ^I32 shadow-ok]
   (comment "A token stream into a fragment, parsed AS IF inside `ctx-tag`.")
   (comment "Answers the root element; the fragment is its children.")
   (let [^I32 root (fragment-root b nodes text stack st ctx-tag ctx-ns)
         ^I32 n (blob-len b)
         ^:mut ^I32 start 0]
+    ;; AND A FRAGMENT PARSE DOES NOT, unless the caller says so. That is the
+    ;; difference between `innerHTML` and `setHTMLUnsafe`, and it is the one
+    ;; nome's own expansion has to opt into -- see SPEC 2.0.
+    (sts st (st-allow-shadow) shadow-ok)
     ;; A CONTEXT ELEMENT CAN PUT THE TOKENIZER IN A RAW STATE before a single
     ;; character is read: `innerHTML` on a `<title>` reads RCDATA from the
     ;; first byte, with no start tag anywhere to say so.

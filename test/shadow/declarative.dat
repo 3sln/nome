@@ -1,0 +1,88 @@
+#data
+<div class=host><template shadowrootmode=open><span class=content>Content</span></template></div>
+#errors
+#document
+| <html>
+|   <head>
+|   <body>
+|     <div>
+|       class="host"
+|       shadow open
+|         <span>
+|           class="content"
+|           "Content"
+
+#data
+<div><template shadowrootmode=closed>x</template></div>
+#errors
+#document
+| <html>
+|   <head>
+|   <body>
+|     <div>
+|       shadow closed
+|         "x"
+
+#data
+<div><template shadowrootmode=bogus>x</template></div>
+#errors
+#document
+| <html>
+|   <head>
+|   <body>
+|     <div>
+|       <template>
+|         shadowrootmode="bogus"
+|         content
+|           "x"
+
+#data
+<div><template>x</template></div>
+#errors
+#document
+| <html>
+|   <head>
+|   <body>
+|     <div>
+|       <template>
+|         content
+|           "x"
+
+#data
+<div><template shadowrootmode=open>a</template><template shadowrootmode=open>b</template></div>
+#errors
+#document
+| <html>
+|   <head>
+|   <body>
+|     <div>
+|       shadow open
+|         "a"
+|       <template>
+|         shadowrootmode="open"
+|         content
+|           "b"
+
+#data
+<template shadowrootmode=open>x</template>
+#errors
+#document
+| <html>
+|   <head>
+|     <template>
+|       shadowrootmode="open"
+|       content
+|         "x"
+|   <body>
+
+#data
+<div><template shadowrootmode=open>x</template></div>
+#errors
+#document-fragment
+div
+#document
+| <div>
+|   <template>
+|     shadowrootmode="open"
+|     content
+|       "x"
