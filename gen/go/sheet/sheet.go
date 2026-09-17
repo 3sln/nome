@@ -609,7 +609,7 @@ func Build(rules *port.Cells, decls *port.Cells, sels *port.Cells, jobs *port.Ce
 		var mode int32 = port.CellsAt(jobs, j+3)
 		var mark int32 = port.CellsLen(ev)
 		if mode == 1 {
-			cssparse.DeclarationList(ev, stack, toks, from, to)
+			cssparse.DeclarationList(ev, stack, toks, b, from, to)
 		} else {
 			cssparse.RuleList(ev, stack, toks, from, to, jobTop(mode))
 		}

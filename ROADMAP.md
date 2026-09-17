@@ -686,7 +686,23 @@ live with it.
     different ways — `3n-1` has unit `n-1`, `3n- 1` has unit `n-`, and the
     signless integer after the second is negated. All three are productions
     the spec names, and all three read as bugs until you look.
-  - [ ] `@media`/`@supports` condition grammar, and the `one_*` entry points.
+  - [x] **The `one_*` entry points. 234 of 234**, with 9 excluded. CSS
+    Syntax 5.3's singular entries — `parse a component value`, `parse a
+    declaration`, `parse a rule` — which the CSSOM needs (`setProperty` is
+    one, `insertRule` is another). What makes them different is not the
+    parsing but the REFUSAL: each consumes exactly one thing and then
+    requires the input to be over, so `4px 4px` is not a component value.
+
+    Their corpus found three defects in `!important` that the declaration-list
+    corpus never asked about: it was found INSIDE blocks, so
+    `foo: 9000 @bar{ !important` was important; the delim and the ident were
+    checked for being *a* delim and *an* ident and not for being `!` and
+    `important`; and the value was trimmed by the harness rather than by the
+    parser, which only worked when nothing lay between the two. All three are
+    fixed and the parser now truncates its own events at the `!`.
+  - [ ] `@media`/`@supports` condition grammar. `@supports` needs the property
+    grammar to answer "is this declaration supported", so it waits on P2.11;
+    `@media` does not and can land first.
   - [x] **A stylesheet the rest of the pipeline can hold.** `kin/sheet.kin`:
     three arenas — fixed-stride rule records, fixed-stride declaration
     records, and one selector program arena every style rule points into with
@@ -1061,6 +1077,8 @@ would rather kin stayed still).
 | [ ] | D42 | A probe that decides whether to emit must not itself emit | `a&amp;b` came out `charref, "a", "b"`: deciding whether to flush the pending text requires knowing whether this is a reference, and finding that out had already emitted one. The parse functions are pure and the caller emits |
 | [ ] | D40 | Go's unit is `{:name <package> :qualified <import path>}` on the target, not a kin change | kin already carries both: `unit-import` reads `:qualified` for a header, `default-cross-unit` reads `:name` for a reference. The target describes its own language, as `:reserved` and `:local-name` do |
 | [ ] | D41 | `emit` always emits every source, never one | A namespace resolves a reference against what another EXPORTS, and a generated namespace's exports exist only once it is analysed. `emit-all!` walks the DAG and is atomic over the batch |
+| [ ] | D106 | `!important` is `!` and `important` at the OUTERMOST level, and the parser is what takes it off the value | Three defects, all invisible to the declaration-list corpus and all found by the one-value one: it was matched inside blocks, it checked for *a* delim and *an* ident rather than for `!` and `important`, and the trimming was the harness's. Truncating the events at the `!` is also the only way `foo: 9000 ! /**/ IMPORTant` reaches the same value as `foo: 9000 !important` |
+| [ ] | D105 | The singular parse entries differ from the plural ones by their REFUSAL, not their parsing | `parse a component value` consumes one and then requires the input to be over; `4px 4px` is two and so is not one. Writing them as "consume one, then check" rather than as separate parsers is what keeps them agreeing with the plural three |
 | [ ] | D104 | Every parse event's aux is a TOKEN INDEX, and for a while four of them were not | `pe-block` and `pe-body` carried the opener's kind, `pe-prelude` and `pe-qualified` carried nothing, and `pe-important` carried an index into the event stream. An index yields the kind and the kind does not yield the index -- and a consumer that wants to re-read a block, compile a prelude or find where a value ends needs all three |
 | [ ] | D103 | Specificity belongs to a selector, not to a rule | `a, #b` has two of them, and which one applies is which one matched. So the arena stores the rule's program offset and the cascade asks `specificity` about the member that matched. Packed ten bits at a time and saturating, because one extra class must never outrank an id |
 | [ ] | D102 | The stylesheet arena's gate is a REGRESSION gate and says so | Four languages agreeing on a dump proves they agree and that the shape has not moved; it proves nothing about whether the shape is right. The conformance evidence arrives with the cascade, which is the first thing that can be scored against a browser's answer -- and claiming otherwise would be the kind of green light this project exists to avoid |

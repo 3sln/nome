@@ -39,6 +39,12 @@ pub fn pe_important() -> i32 {
 pub fn pe_no_body() -> i32 {
     return 11;
 }
+pub fn pe_empty() -> i32 {
+    return 12;
+}
+pub fn pe_extra() -> i32 {
+    return 13;
+}
 pub(crate) fn emit2(mut out: &mut crate::port::Cells, kind: i32, aux: i32) -> i32 {
     crate::port::cells_push(out, kind);
     crate::port::cells_push(out, aux);
@@ -144,24 +150,41 @@ pub fn values_to(mut out: &mut crate::port::Cells, mut stack: &mut crate::port::
     }
     return n;
 }
-pub(crate) fn last_two_important(out: &mut crate::port::Cells, from: i32, toks: &mut crate::port::Cells) -> i32 {
+pub(crate) fn last_two_important(out: &mut crate::port::Cells, from: i32, toks: &mut crate::port::Cells, b: &[u8]) -> i32 {
     // Does the value that was just emitted end in `! important`?
     // 
     // CHECKED ON THE WAY OUT rather than looked for on the way in,
     // because `!important` is not a token: it is a delim and an ident
     // that happen to be last, and only whitespace and comments may
     // come between them. Finding it needs the value already parsed.
+    // 
+    // AT THE OUTERMOST LEVEL ONLY. The first version scanned every
+    // token event it could see, so `foo: 9000 @bar{ !important` was
+    // important -- the `!` and the ident were the last two tokens, in
+    // a block that is part of the value. And it checked that the two
+    // were A delim and AN ident without checking WHICH, so any
+    // `x y` ending would have done. The one-value corpus found both;
+    // the declaration-list corpus never asked.
     let n: i32 = crate::port::cells_len(out);
     let mut i: i32 = from;
+    let mut depth: i32 = 0;
     let mut bang: i32 = -1;
     let mut word: i32 = -1;
     while i < n {
-        if crate::port::cells_at(out, i) == pe_token() {
-            let t: i32 = crate::port::cells_at(out, i + 1);
-            let k: i32 = crate::port::cells_at(toks, t);
-            if k != ct_whitespace() {
-                bang = word;
-                word = i;
+        let k: i32 = crate::port::cells_at(out, i);
+        if k == pe_block() {
+            depth += 1;
+        } else if k == pe_function() {
+            depth += 1;
+        } else if k == pe_close() {
+            depth -= 1;
+        } else if k == pe_token() {
+            if depth == 0 {
+                let t: i32 = crate::port::cells_at(out, i + 1);
+                if crate::port::cells_at(toks, t) != ct_whitespace() {
+                    bang = word;
+                    word = i;
+                }
             }
         }
         i += 2;
@@ -177,10 +200,78 @@ pub(crate) fn last_two_important(out: &mut crate::port::Cells, from: i32, toks: 
     if crate::port::cells_at(toks, bt) != ct_delim() {
         return -1;
     }
+    if crate::port::cells_at(toks, bt + 2) != 1 {
+        return -1;
+    }
+    if crate::port::blob_u8(b, crate::port::cells_at(toks, bt + 1)) != 33 {
+        return -1;
+    }
     if crate::port::cells_at(toks, wt) != ct_ident() {
         return -1;
     }
+    if is_important(b, toks, wt) != 1 {
+        return -1;
+    }
     return bang;
+}
+pub(crate) fn imp_byte(k: i32) -> i32 {
+    if k == 0 {
+        return 105;
+    }
+    if k == 1 {
+        return 109;
+    }
+    if k == 2 {
+        return 112;
+    }
+    if k == 3 {
+        return 111;
+    }
+    if k == 4 {
+        return 114;
+    }
+    if k == 5 {
+        return 116;
+    }
+    if k == 6 {
+        return 97;
+    }
+    if k == 7 {
+        return 110;
+    }
+    return 116;
+}
+pub(crate) fn lower_ascii(c: i32) -> i32 {
+    if c >= 65 {
+        if c <= 90 {
+            return c + 32;
+        }
+    }
+    return c;
+}
+pub(crate) fn is_important(b: &[u8], toks: &mut crate::port::Cells, t: i32) -> i32 {
+    // The ident is `important`, decoded and ASCII-case-folded -- and
+    // ASCII is the whole of it: `İmportant` is a dotted capital I
+    // and is not an `i`, which the corpus checks and which any fold
+    // wider than ASCII would get wrong.
+    let at: i32 = crate::port::cells_at(toks, t + 1);
+    let end: i32 = at + crate::port::cells_at(toks, t + 2);
+    let mut j: i32 = at;
+    let mut k: i32 = 0;
+    while j < end {
+        if k >= 9 {
+            return 0;
+        }
+        if lower_ascii(name_cp(b, j, end)) != imp_byte(k) {
+            return 0;
+        }
+        j = name_next(b, j, end);
+        k += 1;
+    }
+    if k != 9 {
+        return 0;
+    }
+    return 1;
 }
 pub(crate) fn bad_declaration(mut out: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, toks: &mut crate::port::Cells, i: i32, n: i32, stop: i32) -> i32 {
     // A declaration that is not one: report the error and SWALLOW
@@ -197,7 +288,7 @@ pub(crate) fn bad_declaration(mut out: &mut crate::port::Cells, mut stack: &mut 
     emit2(out, pe_error(), 0);
     return e;
 }
-pub fn declaration(mut out: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, toks: &mut crate::port::Cells, i: i32, n: i32, stop: i32) -> i32 {
+pub fn declaration(mut out: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, toks: &mut crate::port::Cells, b: &[u8], i: i32, n: i32, stop: i32) -> i32 {
     // One declaration, or an error. `i` is at the name; `stop` is the
     // token that ends it -- a `;` in a declaration list.
     // 
@@ -223,9 +314,10 @@ pub fn declaration(mut out: &mut crate::port::Cells, mut stack: &mut crate::port
     let mark: i32 = crate::port::cells_len(out);
     emit2(out, pe_declaration(), name_at);
     let e: i32 = values_to(out, stack, toks, colon + 3, n, stop);
-    let bang: i32 = last_two_important(out, mark + 2, toks);
+    let bang: i32 = last_two_important(out, mark + 2, toks, b);
     if bang >= 0 {
         let bt: i32 = crate::port::cells_at(out, bang + 1);
+        crate::port::cells_drop(out, bang);
         emit2(out, pe_important(), bt);
     }
     emit2(out, pe_close(), 0);
@@ -365,19 +457,19 @@ pub(crate) fn emitted_error(out: &mut crate::port::Cells, mark: i32) -> i32 {
     }
     return 0;
 }
-pub(crate) fn decl_or_rule(mut out: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, toks: &mut crate::port::Cells, j: i32, n: i32) -> i32 {
+pub(crate) fn decl_or_rule(mut out: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, toks: &mut crate::port::Cells, b: &[u8], j: i32, n: i32) -> i32 {
     // A declaration if it is one, a qualified rule otherwise. Both have
     // to be TRIED, because what distinguishes them -- a `:` before the
     // first `{` -- is not visible without parsing to one or the other.
     let mark: i32 = crate::port::cells_len(out);
-    let e: i32 = declaration(out, stack, toks, j, n, ct_semicolon());
+    let e: i32 = declaration(out, stack, toks, b, j, n, ct_semicolon());
     if emitted_error(out, mark) == 0 {
         return e;
     }
     crate::port::cells_drop(out, mark);
     return qualified_rule(out, stack, toks, j, n, 1);
 }
-pub fn declaration_list(mut out: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, toks: &mut crate::port::Cells, i: i32, n: i32) -> i32 {
+pub fn declaration_list(mut out: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, toks: &mut crate::port::Cells, b: &[u8], i: i32, n: i32) -> i32 {
     // A block's declarations. A `;` separates them, whitespace between
     // them is dropped, and an at-rule may appear among them.
     let mut j: i32 = skip_space(toks, i, n);
@@ -389,7 +481,7 @@ pub fn declaration_list(mut out: &mut crate::port::Cells, mut stack: &mut crate:
             let e: i32 = at_rule(out, stack, toks, j, n);
             j = skip_space(toks, e, n);
         } else {
-            let e: i32 = decl_or_rule(out, stack, toks, j, n);
+            let e: i32 = decl_or_rule(out, stack, toks, b, j, n);
             j = skip_space(toks, e, n);
         }
     }
@@ -432,4 +524,121 @@ pub fn rule_list(mut out: &mut crate::port::Cells, mut stack: &mut crate::port::
 }
 pub fn parse_stylesheet(mut out: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, toks: &mut crate::port::Cells) -> i32 {
     return rule_list(out, stack, toks, 0, crate::port::cells_len(toks), 1);
+}
+pub fn close_of(toks: &mut crate::port::Cells, at: i32, n: i32) -> i32 {
+    // The closer that matches the opener at `at`, or `n`. END OF INPUT
+    // CLOSES EVERYTHING, which is CSS Syntax's rule and is why
+    // `a{b{c` is a stylesheet rather than an error.
+    let mut j: i32 = at + 3;
+    let mut depth: i32 = 1;
+    while j < n {
+        let k: i32 = crate::port::cells_at(toks, j);
+        if opens_block(k) == 1 {
+            depth += 1;
+        } else if k == ct_function() {
+            depth += 1;
+        } else if is_closer(k) == 1 {
+            depth -= 1;
+            if depth == 0 {
+                return j;
+            }
+        }
+        j += 3;
+    }
+    return n;
+}
+pub(crate) fn is_closer(k: i32) -> i32 {
+    if k == ct_rbrace() {
+        return 1;
+    }
+    if k == ct_rbracket() {
+        return 1;
+    }
+    if k == ct_rparen() {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn one_value(mut out: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, toks: &mut crate::port::Cells, i: i32, n: i32) -> i32 {
+    // Exactly one component value, and where it ends. A block or a
+    // function is read to its own closer and no further, which is what
+    // the plural version cannot do: it reads to a terminator that
+    // belongs to whoever called it.
+    let k: i32 = crate::port::cells_at(toks, i);
+    if opens_block(k) == 1 {
+        let shut: i32 = close_of(toks, i, n);
+        emit2(out, pe_block(), i);
+        values_to(out, stack, toks, i + 3, shut, -1);
+        emit2(out, pe_close(), 0);
+        if shut >= n {
+            return n;
+        }
+        return shut + 3;
+    }
+    if k == ct_function() {
+        let shut: i32 = close_of(toks, i, n);
+        emit2(out, pe_function(), i);
+        values_to(out, stack, toks, i + 3, shut, -1);
+        emit2(out, pe_close(), 0);
+        if shut >= n {
+            return n;
+        }
+        return shut + 3;
+    }
+    emit2(out, pe_token(), i);
+    return i + 3;
+}
+pub fn one_component_value(mut out: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, toks: &mut crate::port::Cells) -> i32 {
+    let n: i32 = crate::port::cells_len(toks);
+    let i: i32 = skip_space(toks, 0, n);
+    if i >= n {
+        emit2(out, pe_empty(), 0);
+        return 0;
+    }
+    let e: i32 = one_value(out, stack, toks, i, n);
+    if skip_space(toks, e, n) < n {
+        crate::port::cells_drop(out, 0);
+        emit2(out, pe_extra(), 0);
+        return 0;
+    }
+    return 1;
+}
+pub fn one_declaration(mut out: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, toks: &mut crate::port::Cells, b: &[u8]) -> i32 {
+    // `parse a declaration`. The value runs to the END OF THE INPUT
+    // and not to a `;`, which is why `foo:;` is a declaration whose
+    // value is a semicolon rather than an empty one.
+    let n: i32 = crate::port::cells_len(toks);
+    let i: i32 = skip_space(toks, 0, n);
+    if i >= n {
+        emit2(out, pe_empty(), 0);
+        return 0;
+    }
+    declaration(out, stack, toks, b, i, n, -1);
+    if emitted_error(out, 0) == 1 {
+        return 0;
+    }
+    return 1;
+}
+pub fn one_rule(mut out: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, toks: &mut crate::port::Cells) -> i32 {
+    let n: i32 = crate::port::cells_len(toks);
+    let i: i32 = skip_space(toks, 0, n);
+    if i >= n {
+        emit2(out, pe_empty(), 0);
+        return 0;
+    }
+    let mut e: i32 = 0;
+    if crate::port::cells_at(toks, i) == ct_at_keyword() {
+        e = at_rule(out, stack, toks, i, n);
+    } else {
+        e = qualified_rule(out, stack, toks, i, n, 0);
+    }
+    if emitted_error(out, 0) == 1 {
+        return 0;
+    }
+    if skip_space(toks, e, n) < n {
+        crate::port::cells_drop(out, 0);
+        emit2(out, pe_extra(), 0);
+        return 0;
+    }
+    return 1;
 }

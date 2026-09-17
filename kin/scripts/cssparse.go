@@ -380,23 +380,11 @@ func (d doc) declValue(i int) (declared, int) {
 		}
 	}
 	if imp >= 0 {
-		// `! important` LEAVES THE VALUE, along with the whitespace before
-		// it. The parser reports that it was there; the value is what is
-		// left, which is what a cascade compares.
-		cut := len(out)
-		if cut > 0 {
-			if _, ok := out[cut-1].([]any); ok {
-				cut-- // the `important` ident
-			}
-		}
-		for cut > 0 {
-			if s, ok := out[cut-1].(string); ok && (s == " " || s == "!") {
-				cut--
-				continue
-			}
-			break
-		}
-		out = out[:cut]
+		// `! important` IS ALREADY OFF THE VALUE. The parser truncates its
+		// own events at the `!`, so there is nothing to cut back here --
+		// which is the only way to get `foo: 9000 ! /**/ IMPORTant /**/` to
+		// the same value as `foo: 9000 !important`, since what lies between
+		// the two is whitespace and comments in any amount.
 		return declared{norm(out), true}, i
 	}
 	return declared{norm(out), false}, i
@@ -491,8 +479,10 @@ func main() {
 	for _, fn := range files {
 		base := strings.TrimSuffix(filepath.Base(fn), ".json")
 		if base != "component_value_list" && base != "declaration_list" &&
-			base != "rule_list" && base != "An+B" {
-			continue // the rest are one-value entry points and colours (P2.11)
+			base != "rule_list" && base != "An+B" &&
+			base != "one_component_value" && base != "one_declaration" &&
+			base != "one_rule" {
+			continue // the rest are the colour corpora, which `bb color` scores
 		}
 		if filter != "" && !strings.Contains(base, filter) {
 			continue
@@ -513,6 +503,30 @@ func main() {
 				continue
 			}
 			d := parse(src)
+			if strings.HasPrefix(base, "one_") {
+				which := 0
+				if base == "one_declaration" {
+					which = 1
+				} else if base == "one_rule" {
+					which = 2
+				}
+				g, _ := json.Marshal(dropRepr(norm([]any{one(src, which)})))
+				var wantAny any
+				json.Unmarshal(flat[i+1], &wantAny)
+				w, _ := json.Marshal(dropRepr(norm([]any{wantAny})))
+				if string(g) == string(w) {
+					pass++
+				} else {
+					fail++
+					buckets[base]++
+					if verbose == "-v" && shown < 8 {
+						shown++
+						fmt.Printf("    %s: %q\n      want %s\n      got  %s\n",
+							base, src, w, g)
+					}
+				}
+				continue
+			}
 			if base == "An+B" {
 				g, _ := json.Marshal(anb(src))
 				var wantAny any
@@ -603,11 +617,44 @@ func (d doc) rules(src string) ([]any, int) {
 	return e.rebuild(0, 0)
 }
 
+// one runs a singular entry point. THE ERROR IS PART OF THE ANSWER here in a
+// way it is not for the plural ones: `parse a component value` has three ways
+// to fail and the corpus names which, so the events carry which.
+func one(src string, which int) any {
+	t := port.NewCells()
+	csstokens.CssTokenize(t, []byte(src))
+	out, stack := port.NewCells(), port.NewCells()
+	switch which {
+	case 0:
+		cssparse.OneComponentValue(out, stack, t)
+	case 1:
+		cssparse.OneDeclaration(out, stack, t, []byte(src))
+	default:
+		cssparse.OneRule(out, stack, t)
+	}
+	e := doc{src, t.V, out.V}
+	if len(out.V) >= 2 {
+		switch out.V[0] {
+		case 12:
+			return []any{"error", "empty"}
+		case 13:
+			return []any{"error", "extra-input"}
+		case 9:
+			return []any{"error", "invalid"}
+		}
+	}
+	got, _ := e.rebuild(0, 0)
+	if len(got) == 0 {
+		return []any{"error", "empty"}
+	}
+	return got[0]
+}
+
 func (d doc) declarations(src string) ([]any, int) {
 	t := port.NewCells()
 	csstokens.CssTokenize(t, []byte(src))
 	out, stack := port.NewCells(), port.NewCells()
-	cssparse.DeclarationList(out, stack, t, 0, int32(len(t.V)))
+	cssparse.DeclarationList(out, stack, t, []byte(src), 0, int32(len(t.V)))
 	e := doc{src, t.V, out.V}
 	return e.rebuild(0, 0)
 }

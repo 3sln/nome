@@ -550,7 +550,7 @@ public final class Sheet {
             int mode = nome.Port.cellsAt(jobs, j + 3);
             int mark = nome.Port.cellsLen(ev);
             if (mode == 1) {
-                Cssparse.declarationList(ev, stack, toks, from, to);
+                Cssparse.declarationList(ev, stack, toks, b, from, to);
             } else {
                 Cssparse.ruleList(ev, stack, toks, from, to, jobTop(mode));
             }

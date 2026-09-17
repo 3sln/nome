@@ -11,17 +11,25 @@
 ;; positions in the token stream that is still sitting there -- which is the
 ;; same decision the tokenizer made about the input.
 (ns nome.cssparse
-  (:require [nome.lang :refer [I32 Cells]]
-            [nome.port :refer [cells-len cells-at cells-push cells-drop]]
+  (:require [nome.lang :refer [I32 Blob Cells]]
+            [nome.port :refer [blob-u8 cells-len cells-at cells-push cells-drop]]
             [nome.csstokens :refer [ct-ident ct-function ct-at-keyword ct-hash
                                     ct-string ct-bad-string ct-url ct-bad-url
                                     ct-delim ct-number ct-percentage
                                     ct-dimension ct-whitespace ct-cdo ct-cdc
                                     ct-colon ct-semicolon ct-comma
                                     ct-lbracket ct-rbracket ct-lparen
-                                    ct-rparen ct-lbrace ct-rbrace ct-comment]]
-            [kin.lang :refer [defn return let set while if comment do
+                                    ct-rparen ct-lbrace ct-rbrace ct-comment
+                                    name-cp name-next]]
+            [kin.lang :refer [defn declarefn return let set while if comment do
                               + - * < > <= >= == != quot]]))
+
+(declarefn is-closer)
+(declarefn imp-byte)
+(declarefn is-important)
+(declarefn lower-ascii)
+(declarefn one-value)
+(declarefn close-of)
 
 ;; ----------------------------------------------------------- the events
 (defn ^:pub ^I32 pe-token [] (return 0))
@@ -44,6 +52,12 @@
 (defn ^:pub ^I32 pe-error [] (return 9))
 (defn ^:pub ^I32 pe-important [] (return 10))
 (defn ^:pub ^I32 pe-no-body [] (return 11))
+;; TWO MORE WAYS TO FAIL, and the one-value entry points are what need them.
+;; `parse a stylesheet` has one kind of failure -- a rule it drops -- and
+;; `parse a component value` has three: there was nothing, there was
+;; something and it was not one, and there was one and then more.
+(defn ^:pub ^I32 pe-empty [] (return 12))
+(defn ^:pub ^I32 pe-extra [] (return 13))
 
 (defn ^I32 emit2 [^:mut ^Cells out ^I32 kind ^I32 aux]
   (cells-push out kind)
@@ -152,24 +166,40 @@
 
 ;; ====================================================== the declarations
 
-(defn ^I32 last-two-important [^Cells out ^I32 from ^Cells toks]
+(defn ^I32 last-two-important [^Cells out ^I32 from ^Cells toks ^Blob b]
   (comment "Does the value that was just emitted end in `! important`?")
   (comment "")
   (comment "CHECKED ON THE WAY OUT rather than looked for on the way in,")
   (comment "because `!important` is not a token: it is a delim and an ident")
   (comment "that happen to be last, and only whitespace and comments may")
   (comment "come between them. Finding it needs the value already parsed.")
+  (comment "")
+  (comment "AT THE OUTERMOST LEVEL ONLY. The first version scanned every")
+  (comment "token event it could see, so `foo: 9000 @bar{ !important` was")
+  (comment "important -- the `!` and the ident were the last two tokens, in")
+  (comment "a block that is part of the value. And it checked that the two")
+  (comment "were A delim and AN ident without checking WHICH, so any")
+  (comment "`x y` ending would have done. The one-value corpus found both;")
+  (comment "the declaration-list corpus never asked.")
   (let [^I32 n (cells-len out)
         ^:mut ^I32 i from
+        ^:mut ^I32 depth 0
         ^:mut ^I32 bang -1
         ^:mut ^I32 word -1]
     (while (< i n)
-      (do (if (== (cells-at out i) (pe-token))
-            (let [^I32 t (cells-at out (+ i 1))
-                  ^I32 k (cells-at toks t)]
-              (if (!= k (ct-whitespace))
-                (do (set bang word)
-                    (set word i)))))
+      (do (let [^I32 k (cells-at out i)]
+            (if (== k (pe-block))
+              (set depth (+ depth 1))
+              (if (== k (pe-function))
+                (set depth (+ depth 1))
+                (if (== k (pe-close))
+                  (set depth (- depth 1))
+                  (if (== k (pe-token))
+                    (if (== depth 0)
+                      (let [^I32 t (cells-at out (+ i 1))]
+                        (if (!= (cells-at toks t) (ct-whitespace))
+                          (do (set bang word)
+                              (set word i))))))))))
           (set i (+ i 2))))
     (if (< bang 0)
       (return -1))
@@ -179,9 +209,52 @@
           ^I32 wt (cells-at out (+ word 1))]
       (if (!= (cells-at toks bt) (ct-delim))
         (return -1))
+      (if (!= (cells-at toks (+ bt 2)) 1)
+        (return -1))
+      (if (!= (blob-u8 b (cells-at toks (+ bt 1))) 33)
+        (return -1))
       (if (!= (cells-at toks wt) (ct-ident))
         (return -1))
+      (if (!= (is-important b toks wt) 1)
+        (return -1))
       (return bang))))
+
+(defn ^I32 imp-byte [^I32 k]
+  (if (== k 0) (return 105))
+  (if (== k 1) (return 109))
+  (if (== k 2) (return 112))
+  (if (== k 3) (return 111))
+  (if (== k 4) (return 114))
+  (if (== k 5) (return 116))
+  (if (== k 6) (return 97))
+  (if (== k 7) (return 110))
+  (return 116))
+
+(defn ^I32 lower-ascii [^I32 c]
+  (if (>= c 65)
+    (if (<= c 90)
+      (return (+ c 32))))
+  (return c))
+
+(defn ^I32 is-important [^Blob b ^Cells toks ^I32 t]
+  (comment "The ident is `important`, decoded and ASCII-case-folded -- and")
+  (comment "ASCII is the whole of it: `\u0130mportant` is a dotted capital I")
+  (comment "and is not an `i`, which the corpus checks and which any fold")
+  (comment "wider than ASCII would get wrong.")
+  (let [^I32 at (cells-at toks (+ t 1))
+        ^I32 end (+ at (cells-at toks (+ t 2)))
+        ^:mut ^I32 j at
+        ^:mut ^I32 k 0]
+    (while (< j end)
+      (do (if (>= k 9)
+            (return 0))
+          (if (!= (lower-ascii (name-cp b j end)) (imp-byte k))
+            (return 0))
+          (set j (name-next b j end))
+          (set k (+ k 1))))
+    (if (!= k 9)
+      (return 0))
+    (return 1)))
 
 (defn ^I32 bad-declaration [^:mut ^Cells out ^:mut ^Cells stack ^Cells toks
                             ^I32 i ^I32 n ^I32 stop]
@@ -200,7 +273,7 @@
     (return e)))
 
 (defn ^:pub ^I32 declaration [^:mut ^Cells out ^:mut ^Cells stack ^Cells toks
-                              ^I32 i ^I32 n ^I32 stop]
+                              ^Blob b ^I32 i ^I32 n ^I32 stop]
   (comment "One declaration, or an error. `i` is at the name; `stop` is the")
   (comment "token that ends it -- a `;` in a declaration list.")
   (comment "")
@@ -222,13 +295,18 @@
       (let [^I32 mark (cells-len out)]
         (emit2 out (pe-declaration) name-at)
         (let [^I32 e (values-to out stack toks (+ colon 3) n stop)
-              ^I32 bang (last-two-important out (+ mark 2) toks)]
+              ^I32 bang (last-two-important out (+ mark 2) toks b)]
           ;; THE TOKEN, NOT THE EVENT. `last-two-important` answers where
           ;; in the event stream the `!` was found, because that is where it
           ;; was looking; what a consumer wants is the token, which is also
           ;; where the value ends.
+          ;; THE VALUE STOPS AT THE `!`. Truncating the events there is
+          ;; what removes the `!`, the ident, and any comment between them
+          ;; -- and it keeps the whitespace BEFORE the `!`, which the
+          ;; corpus says is part of the value.
           (if (>= bang 0)
             (let [^I32 bt (cells-at out (+ bang 1))]
+              (cells-drop out bang)
               (emit2 out (pe-important) bt)))
           (emit2 out (pe-close) 0)
           (return e))))))
@@ -359,19 +437,19 @@
   (return 0))
 
 (defn ^I32 decl-or-rule [^:mut ^Cells out ^:mut ^Cells stack ^Cells toks
-                         ^I32 j ^I32 n]
+                         ^Blob b ^I32 j ^I32 n]
   (comment "A declaration if it is one, a qualified rule otherwise. Both have")
   (comment "to be TRIED, because what distinguishes them -- a `:` before the")
   (comment "first `{` -- is not visible without parsing to one or the other.")
   (let [^I32 mark (cells-len out)
-        ^I32 e (declaration out stack toks j n (ct-semicolon))]
+        ^I32 e (declaration out stack toks b j n (ct-semicolon))]
     (if (== (emitted-error out mark) 0)
       (return e))
     (cells-drop out mark)
     (return (qualified-rule out stack toks j n 1))))
 
 (defn ^:pub ^I32 declaration-list [^:mut ^Cells out ^:mut ^Cells stack
-                                   ^Cells toks ^I32 i ^I32 n]
+                                   ^Cells toks ^Blob b ^I32 i ^I32 n]
   (comment "A block's declarations. A `;` separates them, whitespace between")
   (comment "them is dropped, and an at-rule may appear among them.")
   (let [^:mut ^I32 j (skip-space toks i n)]
@@ -386,7 +464,7 @@
             ;; rules inside declaration blocks, so `consume a block's
             ;; contents` tries a declaration and falls back to a rule --
             ;; which is the same unwind `bad-declaration` does, one level up.
-            (let [^I32 e (decl-or-rule out stack toks j n)]
+            (let [^I32 e (decl-or-rule out stack toks b j n)]
               (set j (skip-space toks e n)))))))
     (return n)))
 
@@ -424,3 +502,113 @@
 (defn ^:pub ^I32 parse-stylesheet [^:mut ^Cells out ^:mut ^Cells stack
                                    ^Cells toks]
   (return (rule-list out stack toks 0 (cells-len toks) 1)))
+
+;; ==================================================== the one-value entries
+;;
+;; CSS Syntax 5.3 has five "parse a …" entry points and the ones above cover
+;; the plural three. These are the singular ones, and what makes them
+;; different is not the parsing -- it is the REFUSAL: each consumes exactly
+;; one thing and then requires the input to be over. `4px 4px` is two
+;; component values and so is not one, which is the whole distinction between
+;; `parse a component value` and `parse a list of component values`.
+;;
+;; The CSSOM needs them: `CSSStyleDeclaration.setProperty` is `parse a
+;; declaration`, and `CSSStyleSheet.insertRule` is `parse a rule`.
+
+(defn ^:pub ^I32 close-of [^Cells toks ^I32 at ^I32 n]
+  (comment "The closer that matches the opener at `at`, or `n`. END OF INPUT")
+  (comment "CLOSES EVERYTHING, which is CSS Syntax's rule and is why")
+  (comment "`a{b{c` is a stylesheet rather than an error.")
+  (let [^:mut ^I32 j (+ at 3)
+        ^:mut ^I32 depth 1]
+    (while (< j n)
+      (do (let [^I32 k (cells-at toks j)]
+            (if (== (opens-block k) 1)
+              (set depth (+ depth 1))
+              (if (== k (ct-function))
+                (set depth (+ depth 1))
+                (if (== (is-closer k) 1)
+                  (do (set depth (- depth 1))
+                      (if (== depth 0)
+                        (return j)))))))
+          (set j (+ j 3))))
+    (return n)))
+
+(defn ^I32 is-closer [^I32 k]
+  (if (== k (ct-rbrace)) (return 1))
+  (if (== k (ct-rbracket)) (return 1))
+  (if (== k (ct-rparen)) (return 1))
+  (return 0))
+
+(defn ^I32 one-value [^:mut ^Cells out ^:mut ^Cells stack ^Cells toks ^I32 i
+                      ^I32 n]
+  (comment "Exactly one component value, and where it ends. A block or a")
+  (comment "function is read to its own closer and no further, which is what")
+  (comment "the plural version cannot do: it reads to a terminator that")
+  (comment "belongs to whoever called it.")
+  (let [^I32 k (cells-at toks i)]
+    (if (== (opens-block k) 1)
+      (let [^I32 shut (close-of toks i n)]
+        (emit2 out (pe-block) i)
+        (values-to out stack toks (+ i 3) shut -1)
+        (emit2 out (pe-close) 0)
+        (if (>= shut n)
+          (return n))
+        (return (+ shut 3))))
+    (if (== k (ct-function))
+      (let [^I32 shut (close-of toks i n)]
+        (emit2 out (pe-function) i)
+        (values-to out stack toks (+ i 3) shut -1)
+        (emit2 out (pe-close) 0)
+        (if (>= shut n)
+          (return n))
+        (return (+ shut 3))))
+    (emit2 out (pe-token) i)
+    (return (+ i 3))))
+
+(defn ^:pub ^I32 one-component-value [^:mut ^Cells out ^:mut ^Cells stack
+                                      ^Cells toks]
+  (let [^I32 n (cells-len toks)
+        ^I32 i (skip-space toks 0 n)]
+    (if (>= i n)
+      (do (emit2 out (pe-empty) 0)
+          (return 0)))
+    (let [^I32 e (one-value out stack toks i n)]
+      (if (< (skip-space toks e n) n)
+        (do (cells-drop out 0)
+            (emit2 out (pe-extra) 0)
+            (return 0)))
+      (return 1))))
+
+(defn ^:pub ^I32 one-declaration [^:mut ^Cells out ^:mut ^Cells stack
+                                  ^Cells toks ^Blob b]
+  (comment "`parse a declaration`. The value runs to the END OF THE INPUT")
+  (comment "and not to a `;`, which is why `foo:;` is a declaration whose")
+  (comment "value is a semicolon rather than an empty one.")
+  (let [^I32 n (cells-len toks)
+        ^I32 i (skip-space toks 0 n)]
+    (if (>= i n)
+      (do (emit2 out (pe-empty) 0)
+          (return 0)))
+    (declaration out stack toks b i n -1)
+    (if (== (emitted-error out 0) 1)
+      (return 0))
+    (return 1)))
+
+(defn ^:pub ^I32 one-rule [^:mut ^Cells out ^:mut ^Cells stack ^Cells toks]
+  (let [^I32 n (cells-len toks)
+        ^I32 i (skip-space toks 0 n)]
+    (if (>= i n)
+      (do (emit2 out (pe-empty) 0)
+          (return 0)))
+    (let [^:mut ^I32 e 0]
+      (if (== (cells-at toks i) (ct-at-keyword))
+        (set e (at-rule out stack toks i n))
+        (set e (qualified-rule out stack toks i n 0)))
+      (if (== (emitted-error out 0) 1)
+        (return 0))
+      (if (< (skip-space toks e n) n)
+        (do (cells-drop out 0)
+            (emit2 out (pe-extra) 0)
+            (return 0)))
+      (return 1))))

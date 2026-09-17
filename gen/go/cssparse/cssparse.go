@@ -56,6 +56,14 @@ func PeNoBody() int32 {
 	return 11
 }
 
+func PeEmpty() int32 {
+	return 12
+}
+
+func PeExtra() int32 {
+	return 13
+}
+
 func emit2(out *port.Cells, kind int32, aux int32) int32 {
 	port.CellsPush(out, kind)
 	port.CellsPush(out, aux)
@@ -170,24 +178,41 @@ func ValuesTo(out *port.Cells, stack *port.Cells, toks *port.Cells, i int32, n i
 	return n
 }
 
-func lastTwoImportant(out *port.Cells, from int32, toks *port.Cells) int32 {
+func lastTwoImportant(out *port.Cells, from int32, toks *port.Cells, b []byte) int32 {
 	// Does the value that was just emitted end in `! important`?
 	//
 	// CHECKED ON THE WAY OUT rather than looked for on the way in,
 	// because `!important` is not a token: it is a delim and an ident
 	// that happen to be last, and only whitespace and comments may
 	// come between them. Finding it needs the value already parsed.
+	//
+	// AT THE OUTERMOST LEVEL ONLY. The first version scanned every
+	// token event it could see, so `foo: 9000 @bar{ !important` was
+	// important -- the `!` and the ident were the last two tokens, in
+	// a block that is part of the value. And it checked that the two
+	// were A delim and AN ident without checking WHICH, so any
+	// `x y` ending would have done. The one-value corpus found both;
+	// the declaration-list corpus never asked.
 	var n int32 = port.CellsLen(out)
 	var i int32 = from
+	var depth int32 = 0
 	var bang int32 = -1
 	var word int32 = -1
 	for i < n {
-		if port.CellsAt(out, i) == PeToken() {
-			var t int32 = port.CellsAt(out, i+1)
-			var k int32 = port.CellsAt(toks, t)
-			if k != csstokens.CtWhitespace() {
-				bang = word
-				word = i
+		var k int32 = port.CellsAt(out, i)
+		if k == PeBlock() {
+			depth += 1
+		} else if k == PeFunction() {
+			depth += 1
+		} else if k == PeClose() {
+			depth -= 1
+		} else if k == PeToken() {
+			if depth == 0 {
+				var t int32 = port.CellsAt(out, i+1)
+				if port.CellsAt(toks, t) != csstokens.CtWhitespace() {
+					bang = word
+					word = i
+				}
 			}
 		}
 		i += 2
@@ -203,10 +228,81 @@ func lastTwoImportant(out *port.Cells, from int32, toks *port.Cells) int32 {
 	if port.CellsAt(toks, bt) != csstokens.CtDelim() {
 		return -1
 	}
+	if port.CellsAt(toks, bt+2) != 1 {
+		return -1
+	}
+	if port.BlobU8(b, port.CellsAt(toks, bt+1)) != 33 {
+		return -1
+	}
 	if port.CellsAt(toks, wt) != csstokens.CtIdent() {
 		return -1
 	}
+	if isImportant(b, toks, wt) != 1 {
+		return -1
+	}
 	return bang
+}
+
+func impByte(k int32) int32 {
+	if k == 0 {
+		return 105
+	}
+	if k == 1 {
+		return 109
+	}
+	if k == 2 {
+		return 112
+	}
+	if k == 3 {
+		return 111
+	}
+	if k == 4 {
+		return 114
+	}
+	if k == 5 {
+		return 116
+	}
+	if k == 6 {
+		return 97
+	}
+	if k == 7 {
+		return 110
+	}
+	return 116
+}
+
+func lowerAscii(c int32) int32 {
+	if c >= 65 {
+		if c <= 90 {
+			return c + 32
+		}
+	}
+	return c
+}
+
+func isImportant(b []byte, toks *port.Cells, t int32) int32 {
+	// The ident is `important`, decoded and ASCII-case-folded -- and
+	// ASCII is the whole of it: `İmportant` is a dotted capital I
+	// and is not an `i`, which the corpus checks and which any fold
+	// wider than ASCII would get wrong.
+	var at int32 = port.CellsAt(toks, t+1)
+	var end int32 = at + port.CellsAt(toks, t+2)
+	var j int32 = at
+	var k int32 = 0
+	for j < end {
+		if k >= 9 {
+			return 0
+		}
+		if lowerAscii(csstokens.NameCp(b, j, end)) != impByte(k) {
+			return 0
+		}
+		j = csstokens.NameNext(b, j, end)
+		k += 1
+	}
+	if k != 9 {
+		return 0
+	}
+	return 1
 }
 
 func badDeclaration(out *port.Cells, stack *port.Cells, toks *port.Cells, i int32, n int32, stop int32) int32 {
@@ -225,7 +321,7 @@ func badDeclaration(out *port.Cells, stack *port.Cells, toks *port.Cells, i int3
 	return e
 }
 
-func Declaration(out *port.Cells, stack *port.Cells, toks *port.Cells, i int32, n int32, stop int32) int32 {
+func Declaration(out *port.Cells, stack *port.Cells, toks *port.Cells, b []byte, i int32, n int32, stop int32) int32 {
 	// One declaration, or an error. `i` is at the name; `stop` is the
 	// token that ends it -- a `;` in a declaration list.
 	//
@@ -251,9 +347,10 @@ func Declaration(out *port.Cells, stack *port.Cells, toks *port.Cells, i int32, 
 	var mark int32 = port.CellsLen(out)
 	emit2(out, PeDeclaration(), nameAt)
 	var e int32 = ValuesTo(out, stack, toks, colon+3, n, stop)
-	var bang int32 = lastTwoImportant(out, mark+2, toks)
+	var bang int32 = lastTwoImportant(out, mark+2, toks, b)
 	if bang >= 0 {
 		var bt int32 = port.CellsAt(out, bang+1)
+		port.CellsDrop(out, bang)
 		emit2(out, PeImportant(), bt)
 	}
 	emit2(out, PeClose(), 0)
@@ -401,12 +498,12 @@ func emittedError(out *port.Cells, mark int32) int32 {
 	return 0
 }
 
-func declOrRule(out *port.Cells, stack *port.Cells, toks *port.Cells, j int32, n int32) int32 {
+func declOrRule(out *port.Cells, stack *port.Cells, toks *port.Cells, b []byte, j int32, n int32) int32 {
 	// A declaration if it is one, a qualified rule otherwise. Both have
 	// to be TRIED, because what distinguishes them -- a `:` before the
 	// first `{` -- is not visible without parsing to one or the other.
 	var mark int32 = port.CellsLen(out)
-	var e int32 = Declaration(out, stack, toks, j, n, csstokens.CtSemicolon())
+	var e int32 = Declaration(out, stack, toks, b, j, n, csstokens.CtSemicolon())
 	if emittedError(out, mark) == 0 {
 		return e
 	}
@@ -414,7 +511,7 @@ func declOrRule(out *port.Cells, stack *port.Cells, toks *port.Cells, j int32, n
 	return QualifiedRule(out, stack, toks, j, n, 1)
 }
 
-func DeclarationList(out *port.Cells, stack *port.Cells, toks *port.Cells, i int32, n int32) int32 {
+func DeclarationList(out *port.Cells, stack *port.Cells, toks *port.Cells, b []byte, i int32, n int32) int32 {
 	// A block's declarations. A `;` separates them, whitespace between
 	// them is dropped, and an at-rule may appear among them.
 	var j int32 = skipSpace(toks, i, n)
@@ -426,7 +523,7 @@ func DeclarationList(out *port.Cells, stack *port.Cells, toks *port.Cells, i int
 			var e int32 = AtRule(out, stack, toks, j, n)
 			j = skipSpace(toks, e, n)
 		} else {
-			var e int32 = declOrRule(out, stack, toks, j, n)
+			var e int32 = declOrRule(out, stack, toks, b, j, n)
 			j = skipSpace(toks, e, n)
 		}
 	}
@@ -472,4 +569,127 @@ func RuleList(out *port.Cells, stack *port.Cells, toks *port.Cells, i int32, n i
 
 func ParseStylesheet(out *port.Cells, stack *port.Cells, toks *port.Cells) int32 {
 	return RuleList(out, stack, toks, 0, port.CellsLen(toks), 1)
+}
+
+func CloseOf(toks *port.Cells, at int32, n int32) int32 {
+	// The closer that matches the opener at `at`, or `n`. END OF INPUT
+	// CLOSES EVERYTHING, which is CSS Syntax's rule and is why
+	// `a{b{c` is a stylesheet rather than an error.
+	var j int32 = at + 3
+	var depth int32 = 1
+	for j < n {
+		var k int32 = port.CellsAt(toks, j)
+		if opensBlock(k) == 1 {
+			depth += 1
+		} else if k == csstokens.CtFunction() {
+			depth += 1
+		} else if isCloser(k) == 1 {
+			depth -= 1
+			if depth == 0 {
+				return j
+			}
+		}
+		j += 3
+	}
+	return n
+}
+
+func isCloser(k int32) int32 {
+	if k == csstokens.CtRbrace() {
+		return 1
+	}
+	if k == csstokens.CtRbracket() {
+		return 1
+	}
+	if k == csstokens.CtRparen() {
+		return 1
+	}
+	return 0
+}
+
+func oneValue(out *port.Cells, stack *port.Cells, toks *port.Cells, i int32, n int32) int32 {
+	// Exactly one component value, and where it ends. A block or a
+	// function is read to its own closer and no further, which is what
+	// the plural version cannot do: it reads to a terminator that
+	// belongs to whoever called it.
+	var k int32 = port.CellsAt(toks, i)
+	if opensBlock(k) == 1 {
+		var shut int32 = CloseOf(toks, i, n)
+		emit2(out, PeBlock(), i)
+		ValuesTo(out, stack, toks, i+3, shut, -1)
+		emit2(out, PeClose(), 0)
+		if shut >= n {
+			return n
+		}
+		return shut + 3
+	}
+	if k == csstokens.CtFunction() {
+		var shut int32 = CloseOf(toks, i, n)
+		emit2(out, PeFunction(), i)
+		ValuesTo(out, stack, toks, i+3, shut, -1)
+		emit2(out, PeClose(), 0)
+		if shut >= n {
+			return n
+		}
+		return shut + 3
+	}
+	emit2(out, PeToken(), i)
+	return i + 3
+}
+
+func OneComponentValue(out *port.Cells, stack *port.Cells, toks *port.Cells) int32 {
+	var n int32 = port.CellsLen(toks)
+	var i int32 = skipSpace(toks, 0, n)
+	if i >= n {
+		emit2(out, PeEmpty(), 0)
+		return 0
+	}
+	var e int32 = oneValue(out, stack, toks, i, n)
+	if skipSpace(toks, e, n) < n {
+		port.CellsDrop(out, 0)
+		emit2(out, PeExtra(), 0)
+		return 0
+	}
+	return 1
+}
+
+func OneDeclaration(out *port.Cells, stack *port.Cells, toks *port.Cells, b []byte) int32 {
+	// `parse a declaration`. The value runs to the END OF THE INPUT
+	// and not to a `;`, which is why `foo:;` is a declaration whose
+	// value is a semicolon rather than an empty one.
+	var n int32 = port.CellsLen(toks)
+	var i int32 = skipSpace(toks, 0, n)
+	if i >= n {
+		emit2(out, PeEmpty(), 0)
+		return 0
+	}
+	Declaration(out, stack, toks, b, i, n, -1)
+	if emittedError(out, 0) == 1 {
+		return 0
+	}
+	return 1
+}
+
+func OneRule(out *port.Cells, stack *port.Cells, toks *port.Cells) int32 {
+	var n int32 = port.CellsLen(toks)
+	var i int32 = skipSpace(toks, 0, n)
+	if i >= n {
+		emit2(out, PeEmpty(), 0)
+		return 0
+	}
+	var e int32 = 0
+	if port.CellsAt(toks, i) == csstokens.CtAtKeyword() {
+		e = AtRule(out, stack, toks, i, n)
+	} else {
+		e = QualifiedRule(out, stack, toks, i, n, 0)
+	}
+	if emittedError(out, 0) == 1 {
+		return 0
+	}
+	if skipSpace(toks, e, n) < n {
+		port.CellsDrop(out, 0)
+		emit2(out, PeExtra(), 0)
+		return 0
+	}
+	return 1
 }

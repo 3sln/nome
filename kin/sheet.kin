@@ -472,7 +472,7 @@
           ;; discarded in a stylesheet and are ordinary tokens inside a
           ;; block, so the job says which it is.
           (if (== mode 1)
-            (declaration-list ev stack toks from to)
+            (declaration-list ev stack toks b from to)
             (rule-list ev stack toks from to (job-top mode)))
           (walk rules decls sels jobs ev toks mark (cells-len ev) owner b n to)
           (set j (+ j 4)))))

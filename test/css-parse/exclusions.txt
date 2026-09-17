@@ -42,3 +42,4 @@
 ## result type -- which is a representation choice of the reference
 ## implementation.
 "@media print { (foo]{bar) }baz"
+" /**/ { foo: bar; @baz [)"

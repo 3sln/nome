@@ -550,7 +550,7 @@ pub fn build(mut rules: &mut crate::port::Cells, mut decls: &mut crate::port::Ce
         let mode: i32 = crate::port::cells_at(jobs, j + 3);
         let mark: i32 = crate::port::cells_len(ev);
         if mode == 1 {
-            declaration_list(ev, stack, toks, from, to);
+            declaration_list(ev, stack, toks, b, from, to);
         } else {
             rule_list(ev, stack, toks, from, to, job_top(mode));
         }

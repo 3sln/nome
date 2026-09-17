@@ -41,6 +41,12 @@ public final class Cssparse {
     public static int peNoBody() {
         return 11;
     }
+    public static int peEmpty() {
+        return 12;
+    }
+    public static int peExtra() {
+        return 13;
+    }
     public static int emit2(nome.Port.Cells out, int kind, int aux) {
         nome.Port.cellsPush(out, kind);
         nome.Port.cellsPush(out, aux);
@@ -146,24 +152,41 @@ public final class Cssparse {
         }
         return n;
     }
-    public static int lastTwoImportant(nome.Port.Cells out, int from, nome.Port.Cells toks) {
+    public static int lastTwoImportant(nome.Port.Cells out, int from, nome.Port.Cells toks, byte[] b) {
         // Does the value that was just emitted end in `! important`?
         // 
         // CHECKED ON THE WAY OUT rather than looked for on the way in,
         // because `!important` is not a token: it is a delim and an ident
         // that happen to be last, and only whitespace and comments may
         // come between them. Finding it needs the value already parsed.
+        // 
+        // AT THE OUTERMOST LEVEL ONLY. The first version scanned every
+        // token event it could see, so `foo: 9000 @bar{ !important` was
+        // important -- the `!` and the ident were the last two tokens, in
+        // a block that is part of the value. And it checked that the two
+        // were A delim and AN ident without checking WHICH, so any
+        // `x y` ending would have done. The one-value corpus found both;
+        // the declaration-list corpus never asked.
         int n = nome.Port.cellsLen(out);
         int i = from;
+        int depth = 0;
         int bang = -1;
         int word = -1;
         while (i < n) {
-            if (nome.Port.cellsAt(out, i) == peToken()) {
-                int t = nome.Port.cellsAt(out, i + 1);
-                int k = nome.Port.cellsAt(toks, t);
-                if (k != Csstokens.ctWhitespace()) {
-                    bang = word;
-                    word = i;
+            int k = nome.Port.cellsAt(out, i);
+            if (k == peBlock()) {
+                depth += 1;
+            } else if (k == peFunction()) {
+                depth += 1;
+            } else if (k == peClose()) {
+                depth -= 1;
+            } else if (k == peToken()) {
+                if (depth == 0) {
+                    int t = nome.Port.cellsAt(out, i + 1);
+                    if (nome.Port.cellsAt(toks, t) != Csstokens.ctWhitespace()) {
+                        bang = word;
+                        word = i;
+                    }
                 }
             }
             i += 2;
@@ -179,10 +202,78 @@ public final class Cssparse {
         if (nome.Port.cellsAt(toks, bt) != Csstokens.ctDelim()) {
             return -1;
         }
+        if (nome.Port.cellsAt(toks, bt + 2) != 1) {
+            return -1;
+        }
+        if (nome.Port.blobU8(b, nome.Port.cellsAt(toks, bt + 1)) != 33) {
+            return -1;
+        }
         if (nome.Port.cellsAt(toks, wt) != Csstokens.ctIdent()) {
             return -1;
         }
+        if (isImportant(b, toks, wt) != 1) {
+            return -1;
+        }
         return bang;
+    }
+    public static int impByte(int k) {
+        if (k == 0) {
+            return 105;
+        }
+        if (k == 1) {
+            return 109;
+        }
+        if (k == 2) {
+            return 112;
+        }
+        if (k == 3) {
+            return 111;
+        }
+        if (k == 4) {
+            return 114;
+        }
+        if (k == 5) {
+            return 116;
+        }
+        if (k == 6) {
+            return 97;
+        }
+        if (k == 7) {
+            return 110;
+        }
+        return 116;
+    }
+    public static int lowerAscii(int c) {
+        if (c >= 65) {
+            if (c <= 90) {
+                return c + 32;
+            }
+        }
+        return c;
+    }
+    public static int isImportant(byte[] b, nome.Port.Cells toks, int t) {
+        // The ident is `important`, decoded and ASCII-case-folded -- and
+        // ASCII is the whole of it: `İmportant` is a dotted capital I
+        // and is not an `i`, which the corpus checks and which any fold
+        // wider than ASCII would get wrong.
+        int at = nome.Port.cellsAt(toks, t + 1);
+        int end = at + nome.Port.cellsAt(toks, t + 2);
+        int j = at;
+        int k = 0;
+        while (j < end) {
+            if (k >= 9) {
+                return 0;
+            }
+            if (lowerAscii(Csstokens.nameCp(b, j, end)) != impByte(k)) {
+                return 0;
+            }
+            j = Csstokens.nameNext(b, j, end);
+            k += 1;
+        }
+        if (k != 9) {
+            return 0;
+        }
+        return 1;
     }
     public static int badDeclaration(nome.Port.Cells out, nome.Port.Cells stack, nome.Port.Cells toks, int i, int n, int stop) {
         // A declaration that is not one: report the error and SWALLOW
@@ -199,7 +290,7 @@ public final class Cssparse {
         emit2(out, peError(), 0);
         return e;
     }
-    public static int declaration(nome.Port.Cells out, nome.Port.Cells stack, nome.Port.Cells toks, int i, int n, int stop) {
+    public static int declaration(nome.Port.Cells out, nome.Port.Cells stack, nome.Port.Cells toks, byte[] b, int i, int n, int stop) {
         // One declaration, or an error. `i` is at the name; `stop` is the
         // token that ends it -- a `;` in a declaration list.
         // 
@@ -225,9 +316,10 @@ public final class Cssparse {
         int mark = nome.Port.cellsLen(out);
         emit2(out, peDeclaration(), nameAt);
         int e = valuesTo(out, stack, toks, colon + 3, n, stop);
-        int bang = lastTwoImportant(out, mark + 2, toks);
+        int bang = lastTwoImportant(out, mark + 2, toks, b);
         if (bang >= 0) {
             int bt = nome.Port.cellsAt(out, bang + 1);
+            nome.Port.cellsDrop(out, bang);
             emit2(out, peImportant(), bt);
         }
         emit2(out, peClose(), 0);
@@ -367,19 +459,19 @@ public final class Cssparse {
         }
         return 0;
     }
-    public static int declOrRule(nome.Port.Cells out, nome.Port.Cells stack, nome.Port.Cells toks, int j, int n) {
+    public static int declOrRule(nome.Port.Cells out, nome.Port.Cells stack, nome.Port.Cells toks, byte[] b, int j, int n) {
         // A declaration if it is one, a qualified rule otherwise. Both have
         // to be TRIED, because what distinguishes them -- a `:` before the
         // first `{` -- is not visible without parsing to one or the other.
         int mark = nome.Port.cellsLen(out);
-        int e = declaration(out, stack, toks, j, n, Csstokens.ctSemicolon());
+        int e = declaration(out, stack, toks, b, j, n, Csstokens.ctSemicolon());
         if (emittedError(out, mark) == 0) {
             return e;
         }
         nome.Port.cellsDrop(out, mark);
         return qualifiedRule(out, stack, toks, j, n, 1);
     }
-    public static int declarationList(nome.Port.Cells out, nome.Port.Cells stack, nome.Port.Cells toks, int i, int n) {
+    public static int declarationList(nome.Port.Cells out, nome.Port.Cells stack, nome.Port.Cells toks, byte[] b, int i, int n) {
         // A block's declarations. A `;` separates them, whitespace between
         // them is dropped, and an at-rule may appear among them.
         int j = skipSpace(toks, i, n);
@@ -391,7 +483,7 @@ public final class Cssparse {
                 int e = atRule(out, stack, toks, j, n);
                 j = skipSpace(toks, e, n);
             } else {
-                int e = declOrRule(out, stack, toks, j, n);
+                int e = declOrRule(out, stack, toks, b, j, n);
                 j = skipSpace(toks, e, n);
             }
         }
@@ -434,5 +526,122 @@ public final class Cssparse {
     }
     public static int parseStylesheet(nome.Port.Cells out, nome.Port.Cells stack, nome.Port.Cells toks) {
         return ruleList(out, stack, toks, 0, nome.Port.cellsLen(toks), 1);
+    }
+    public static int closeOf(nome.Port.Cells toks, int at, int n) {
+        // The closer that matches the opener at `at`, or `n`. END OF INPUT
+        // CLOSES EVERYTHING, which is CSS Syntax's rule and is why
+        // `a{b{c` is a stylesheet rather than an error.
+        int j = at + 3;
+        int depth = 1;
+        while (j < n) {
+            int k = nome.Port.cellsAt(toks, j);
+            if (opensBlock(k) == 1) {
+                depth += 1;
+            } else if (k == Csstokens.ctFunction()) {
+                depth += 1;
+            } else if (isCloser(k) == 1) {
+                depth -= 1;
+                if (depth == 0) {
+                    return j;
+                }
+            }
+            j += 3;
+        }
+        return n;
+    }
+    public static int isCloser(int k) {
+        if (k == Csstokens.ctRbrace()) {
+            return 1;
+        }
+        if (k == Csstokens.ctRbracket()) {
+            return 1;
+        }
+        if (k == Csstokens.ctRparen()) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int oneValue(nome.Port.Cells out, nome.Port.Cells stack, nome.Port.Cells toks, int i, int n) {
+        // Exactly one component value, and where it ends. A block or a
+        // function is read to its own closer and no further, which is what
+        // the plural version cannot do: it reads to a terminator that
+        // belongs to whoever called it.
+        int k = nome.Port.cellsAt(toks, i);
+        if (opensBlock(k) == 1) {
+            int shut = closeOf(toks, i, n);
+            emit2(out, peBlock(), i);
+            valuesTo(out, stack, toks, i + 3, shut, -1);
+            emit2(out, peClose(), 0);
+            if (shut >= n) {
+                return n;
+            }
+            return shut + 3;
+        }
+        if (k == Csstokens.ctFunction()) {
+            int shut = closeOf(toks, i, n);
+            emit2(out, peFunction(), i);
+            valuesTo(out, stack, toks, i + 3, shut, -1);
+            emit2(out, peClose(), 0);
+            if (shut >= n) {
+                return n;
+            }
+            return shut + 3;
+        }
+        emit2(out, peToken(), i);
+        return i + 3;
+    }
+    public static int oneComponentValue(nome.Port.Cells out, nome.Port.Cells stack, nome.Port.Cells toks) {
+        int n = nome.Port.cellsLen(toks);
+        int i = skipSpace(toks, 0, n);
+        if (i >= n) {
+            emit2(out, peEmpty(), 0);
+            return 0;
+        }
+        int e = oneValue(out, stack, toks, i, n);
+        if (skipSpace(toks, e, n) < n) {
+            nome.Port.cellsDrop(out, 0);
+            emit2(out, peExtra(), 0);
+            return 0;
+        }
+        return 1;
+    }
+    public static int oneDeclaration(nome.Port.Cells out, nome.Port.Cells stack, nome.Port.Cells toks, byte[] b) {
+        // `parse a declaration`. The value runs to the END OF THE INPUT
+        // and not to a `;`, which is why `foo:;` is a declaration whose
+        // value is a semicolon rather than an empty one.
+        int n = nome.Port.cellsLen(toks);
+        int i = skipSpace(toks, 0, n);
+        if (i >= n) {
+            emit2(out, peEmpty(), 0);
+            return 0;
+        }
+        declaration(out, stack, toks, b, i, n, -1);
+        if (emittedError(out, 0) == 1) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int oneRule(nome.Port.Cells out, nome.Port.Cells stack, nome.Port.Cells toks) {
+        int n = nome.Port.cellsLen(toks);
+        int i = skipSpace(toks, 0, n);
+        if (i >= n) {
+            emit2(out, peEmpty(), 0);
+            return 0;
+        }
+        int e = 0;
+        if (nome.Port.cellsAt(toks, i) == Csstokens.ctAtKeyword()) {
+            e = atRule(out, stack, toks, i, n);
+        } else {
+            e = qualifiedRule(out, stack, toks, i, n, 0);
+        }
+        if (emittedError(out, 0) == 1) {
+            return 0;
+        }
+        if (skipSpace(toks, e, n) < n) {
+            nome.Port.cellsDrop(out, 0);
+            emit2(out, peExtra(), 0);
+            return 0;
+        }
+        return 1;
     }
 }

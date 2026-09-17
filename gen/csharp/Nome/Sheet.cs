@@ -550,7 +550,7 @@ public static class Sheet {
             int mode = nome.Port.CellsAt(jobs, j + 3);
             int mark = nome.Port.CellsLen(ev);
             if (mode == 1) {
-                Cssparse.DeclarationList(ev, stack, toks, from, to);
+                Cssparse.DeclarationList(ev, stack, toks, b, from, to);
             } else {
                 Cssparse.RuleList(ev, stack, toks, from, to, JobTop(mode));
             }
