@@ -1,0 +1,426 @@
+;; P2.9f: `@supports`, and `CSS.supports()` with it.
+;;
+;; The condition grammar is the one `@media` has -- `not`, `and`, `or`, no
+;; mixing without parentheses, and a `<general-enclosed>` for anything
+;; unrecognised -- and the difference is what the leaves are and how many
+;; truth values there are.
+;;
+;; TWO VALUES HERE, NOT THREE. A media query's unknown feature is UNKNOWN, so
+;; that `not (unknown)` is unknown too and a stylesheet can ask whether a
+;; feature exists. `@supports` has no such need: CSS Conditional says a
+;; general-enclosed evaluates to FALSE, and `not (foobar)` is therefore true.
+;; It is the same shape of grammar answering a different question.
+;;
+;; AND IT IS EVALUATED AS IT PARSES, where a media query compiles to a
+;; program. A media query is asked once per projection; a support query has
+;; one answer for the life of the engine, so there is nothing to keep.
+(ns nome.supports
+  (:require [nome.lang :refer [I32 Blob Cells]]
+            [nome.port :refer [blob-u8 cells-len cells-at cells-push cells-set
+                               cells-drop]]
+            [nome.csstokens :refer [ct-ident ct-function ct-colon ct-comma
+                                    ct-whitespace ct-comment ct-lparen
+                                    ct-rparen ct-lbracket ct-rbracket
+                                    ct-lbrace ct-rbrace name-cp name-next]]
+            [nome.cssparse :refer [pe-declaration pe-important pe-close
+                                   pe-error declaration next-real]]
+            [nome.propname :refer [property-of]]
+            [nome.selectors :refer [parse-selector-range selector-count]]
+            [nome.values :refer [check-value vr-invalid]]
+            [kin.lang :refer [defn declarefn return let set while if comment
+                              do + - * < > <= >= == != quot rem]]))
+
+(declarefn opens)
+(declarefn closes)
+(declarefn block-end)
+(declarefn no-space)
+(declarefn usable-at)
+(declarefn fold)
+(declarefn is-word)
+(declarefn word-byte)
+(declarefn word-len)
+(declarefn not-byte)
+(declarefn and-byte)
+(declarefn or-byte)
+(declarefn selector-byte)
+(declarefn level-push)
+(declarefn level-get)
+(declarefn level-set)
+(declarefn value-done)
+(declarefn level-close)
+(declarefn inner-is-condition)
+(declarefn feature-value)
+(declarefn function-value)
+(declarefn decl-value)
+(declarefn dashed)
+(declarefn span-is)
+
+;; ---------------------------------------------------------------- reading
+
+(defn ^I32 opens [^I32 k]
+  (if (== k (ct-lbrace)) (return 1))
+  (if (== k (ct-lbracket)) (return 1))
+  (if (== k (ct-lparen)) (return 1))
+  (if (== k (ct-function)) (return 1))
+  (return 0))
+
+(defn ^I32 closes [^I32 k]
+  (if (== k (ct-rbrace)) (return 1))
+  (if (== k (ct-rbracket)) (return 1))
+  (if (== k (ct-rparen)) (return 1))
+  (return 0))
+
+(defn ^I32 block-end [^Cells toks ^I32 at ^I32 n]
+  (comment "The closer that matches the opener at `at`, or `n`.")
+  (let [^:mut ^I32 j (+ at 3)
+        ^:mut ^I32 depth 1]
+    (while (< j n)
+      (do (let [^I32 k (cells-at toks j)]
+            (if (== (opens k) 1)
+              (set depth (+ depth 1))
+              (if (== (closes k) 1)
+                (do (set depth (- depth 1))
+                    (if (== depth 0)
+                      (return j))))))
+          (set j (+ j 3))))
+    (return n)))
+
+(defn ^I32 usable-at [^Cells toks ^I32 i ^I32 n]
+  (let [^:mut ^I32 j i]
+    (while (< j n)
+      (do (let [^I32 k (cells-at toks j)]
+            (if (!= k (ct-comment))
+              (if (< k 25)
+                (return j))))
+          (set j (+ j 3))))
+    (return n)))
+
+(defn ^I32 no-space [^Cells toks ^I32 i ^I32 n]
+  (let [^:mut ^I32 j (usable-at toks i n)]
+    (while (< j n)
+      (do (if (!= (cells-at toks j) (ct-whitespace))
+            (return j))
+          (set j (usable-at toks (+ j 3) n))))
+    (return n)))
+
+(defn ^I32 fold [^I32 c]
+  (if (>= c 65)
+    (if (<= c 90)
+      (return (+ c 32))))
+  (return c))
+
+(defn ^I32 not-byte [^I32 k]
+  (if (== k 0) (return 110))
+  (if (== k 1) (return 111))
+  (return 116))
+
+(defn ^I32 and-byte [^I32 k]
+  (if (== k 0) (return 97))
+  (if (== k 1) (return 110))
+  (return 100))
+
+(defn ^I32 or-byte [^I32 k]
+  (if (== k 0) (return 111))
+  (return 114))
+
+(defn ^I32 selector-byte [^I32 k]
+  (if (== k 0) (return 115))
+  (if (== k 1) (return 101))
+  (if (== k 2) (return 108))
+  (if (== k 3) (return 101))
+  (if (== k 4) (return 99))
+  (if (== k 5) (return 116))
+  (if (== k 6) (return 111))
+  (return 114))
+
+(defn ^I32 word-byte [^I32 which ^I32 k]
+  (if (== which 0) (return (not-byte k)))
+  (if (== which 1) (return (and-byte k)))
+  (if (== which 2) (return (or-byte k)))
+  (return (selector-byte k)))
+
+(defn ^I32 word-len [^I32 which]
+  (if (== which 0) (return 3))
+  (if (== which 1) (return 3))
+  (if (== which 2) (return 2))
+  (return 8))
+
+(defn ^I32 span-is [^Blob b ^I32 at ^I32 end ^I32 which]
+  (let [^I32 size (word-len which)
+        ^:mut ^I32 j at
+        ^:mut ^I32 k 0]
+    (while (< j end)
+      (do (if (>= k size)
+            (return 0))
+          (if (!= (fold (name-cp b j end)) (word-byte which k))
+            (return 0))
+          (set j (name-next b j end))
+          (set k (+ k 1))))
+    (if (!= k size)
+      (return 0))
+    (return 1)))
+
+(defn ^I32 is-word [^Blob b ^Cells toks ^I32 i ^I32 which]
+  (comment "An ident token against one of the reserved words, decoded and")
+  (comment "ASCII-folded.")
+  (if (!= (cells-at toks i) (ct-ident))
+    (return 0))
+  (let [^I32 at (cells-at toks (+ i 1))]
+    (return (span-is b at (+ at (cells-at toks (+ i 2))) which))))
+
+;; ---------------------------------------------------------------- the leaves
+
+(defn ^I32 dashed [^Blob b ^Cells toks ^I32 t]
+  (comment "A custom property. `--foo: anything` IS SUPPORTED whatever the")
+  (comment "value says -- a custom property has no grammar to fail, which")
+  (comment "is the whole point of it.")
+  (if (!= (cells-at toks t) (ct-ident))
+    (return 0))
+  (if (< (cells-at toks (+ t 2)) 2)
+    (return 0))
+  (let [^I32 at (cells-at toks (+ t 1))]
+    (if (!= (blob-u8 b at) 45) (return 0))
+    (if (!= (blob-u8 b (+ at 1)) 45) (return 0))
+    (return 1)))
+
+(defn ^:pub ^I32 decl-value [^:mut ^Cells ev ^:mut ^Cells pstack
+                             ^:mut ^Cells work ^:mut ^Cells accs
+                             ^:mut ^Cells vals ^:mut ^Cells flags
+                             ^:mut ^Cells mprog ^:mut ^Cells mops
+                             ^:mut ^Cells mstack ^:mut ^Cells mctx ^Blob b
+                             ^Cells toks ^I32 from ^I32 to]
+  (comment "Is `name : value` a declaration this engine would keep?")
+  (comment "")
+  (comment "PARSED BY THE PARSER, not by looking for a colon. `!important`")
+  (comment "is allowed in a support query and is not part of the value, and")
+  (comment "the one place that knows where a value ends is the declaration")
+  (comment "parser -- which also refuses the shapes that are not")
+  (comment "declarations at all.")
+  (cells-drop ev 0)
+  (cells-drop pstack 0)
+  (declaration ev pstack toks b from to -1)
+  (if (== (cells-len ev) 0)
+    (return 0))
+  (if (== (cells-at ev 0) (pe-error))
+    (return 0))
+  (if (!= (cells-at ev 0) (pe-declaration))
+    (return 0))
+  (let [^I32 name (cells-at ev 1)]
+    (if (== (dashed b toks name) 1)
+      (return 1))
+    (let [^I32 row (property-of b toks name)]
+      (if (< row 0)
+        (return 0))
+      (let [^I32 colon (next-real toks (+ name 3) to)]
+        (if (>= colon to)
+          (return 0))
+        (if (!= (cells-at toks colon) (ct-colon))
+          (return 0))
+        (let [^:mut ^I32 end to
+              ^:mut ^I32 j 2]
+          ;; `!important` ends the value, and the parser says where.
+          (while (< j (cells-len ev))
+            (do (if (== (cells-at ev j) (pe-important))
+                  (set end (cells-at ev (+ j 1))))
+                (set j (+ j 2))))
+          (if (== (check-value work accs vals flags mprog mops mstack mctx b
+                               toks (+ colon 3) end row) (vr-invalid))
+            (return 0))
+          (return 1))))))
+
+(defn ^I32 function-value [^:mut ^Cells sels ^Blob b ^Cells toks ^I32 i
+                           ^I32 n]
+  (comment "A function in a support query: `selector( … )` asks whether the")
+  (comment "selector parses, and anything else is a general-enclosed and is")
+  (comment "false.")
+  (comment "")
+  (comment "ONE COMPLEX SELECTOR, NOT A LIST. `selector(div, div)` is not")
+  (comment "supported by any browser and the grammar says why: the argument")
+  (comment "is a `<complex-selector>` and a comma makes it two.")
+  (let [^I32 at (cells-at toks (+ i 1))
+        ^I32 end (- (+ at (cells-at toks (+ i 2))) 1)]
+    (if (!= (span-is b at end 3) 1)
+      (return 0))
+    (let [^I32 shut (block-end toks i n)
+          ^I32 mark (cells-len sels)
+          ^I32 size (parse-selector-range sels b toks (+ i 3) shut)]
+      (if (< size 0)
+        (return 0))
+      (if (!= (selector-count sels mark) 1)
+        (do (cells-drop sels mark)
+            (return 0)))
+      (cells-drop sels mark)
+      (return 1))))
+
+;; ------------------------------------------------------------ the condition
+
+(defn ^I32 lv-conn [] (return 0))
+(defn ^I32 lv-not [] (return 1))
+(defn ^I32 lv-count [] (return 2))
+(defn ^I32 lv-value [] (return 3))
+
+(defn ^I32 level-push [^:mut ^Cells levels]
+  (cells-push levels 0)
+  (cells-push levels 0)
+  (cells-push levels 0)
+  (cells-push levels 0)
+  (return 0))
+
+(defn ^I32 level-get [^Cells levels ^I32 field]
+  (return (cells-at levels (+ (- (cells-len levels) 4) field))))
+
+(defn ^I32 level-set [^:mut ^Cells levels ^I32 field ^I32 v]
+  (cells-set levels (+ (- (cells-len levels) 4) field) v)
+  (return 0))
+
+(defn ^I32 value-done [^:mut ^Cells levels ^I32 v]
+  (comment "An operand has landed. `and` and `or` are folded as they arrive,")
+  (comment "which is all a two-valued logic needs -- there is no program to")
+  (comment "keep and nothing to revisit.")
+  (let [^I32 count (level-get levels (lv-count))
+        ^I32 was (level-get levels (lv-value))]
+    (if (== count 0)
+      (level-set levels (lv-value) v)
+      (if (== (level-get levels (lv-conn)) 1)
+        (level-set levels (lv-value) (* was v))
+        (do (if (== (+ was v) 0)
+              (level-set levels (lv-value) 0)
+              (level-set levels (lv-value) 1)))))
+    (level-set levels (lv-count) (+ count 1))
+    (return 0)))
+
+(defn ^I32 level-close [^:mut ^Cells levels]
+  (comment "Pop a level and answer what it came to, negated if it began")
+  (comment "with `not`.")
+  (let [^:mut ^I32 v (level-get levels (lv-value))]
+    (if (== (level-get levels (lv-not)) 1)
+      (set v (- 1 v)))
+    (cells-drop levels (- (cells-len levels) 4))
+    (return v)))
+
+(defn ^I32 inner-is-condition [^Blob b ^Cells toks ^I32 from ^I32 to]
+  (comment "Is a parenthesised thing a nested CONDITION or a feature? A")
+  (comment "condition begins with a parenthesis, a function, or `not`.")
+  (let [^I32 i (no-space toks from to)]
+    (if (>= i to)
+      (return 0))
+    (if (== (cells-at toks i) (ct-lparen))
+      (return 1))
+    (if (== (cells-at toks i) (ct-function))
+      (return 1))
+    (if (== (is-word b toks i 0) 1)
+      (return 1))
+    (return 0)))
+
+(defn ^:pub ^I32 supports-condition [^:mut ^Cells levels ^:mut ^Cells ev
+                                     ^:mut ^Cells pstack ^:mut ^Cells work
+                                     ^:mut ^Cells accs ^:mut ^Cells vals
+                                     ^:mut ^Cells flags ^:mut ^Cells mprog
+                                     ^:mut ^Cells mops ^:mut ^Cells mstack
+                                     ^:mut ^Cells mctx ^:mut ^Cells sels
+                                     ^Blob b ^Cells toks ^I32 from ^I32 to]
+  (comment "A `<supports-condition>` over a token range. 1 or 0, or -1 for")
+  (comment "one that does not parse -- which invalidates the whole rule")
+  (comment "rather than making it false.")
+  (cells-drop levels 0)
+  (level-push levels)
+  (let [^:mut ^I32 i (no-space toks from to)
+        ^:mut ^I32 want 0]
+    (if (>= i to)
+      (return -1))
+    (while (< i to)
+      (let [^I32 k (cells-at toks i)]
+        (if (== want 0)
+          (do (if (== (is-word b toks i 0) 1)
+                (do (if (!= (level-get levels (lv-count)) 0) (return -1))
+                    (if (== (level-get levels (lv-not)) 1) (return -1))
+                    (level-set levels (lv-not) 1)
+                    (set i (no-space toks (+ i 3) to)))
+                (if (== k (ct-function))
+                  (do (value-done levels (function-value sels b toks i to))
+                      (let [^I32 past (+ (block-end toks i to) 3)]
+                        (set i (no-space toks past to)))
+                      (set want 1))
+                  (if (!= k (ct-lparen))
+                    (return -1)
+                    (let [^I32 shut (block-end toks i to)]
+                      (if (== (inner-is-condition b toks (+ i 3) shut) 1)
+                        (do (level-push levels)
+                            (set i (no-space toks (+ i 3) shut)))
+                        (do (value-done levels
+                                        (feature-value ev pstack work accs vals
+                                                       flags mprog mops mstack
+                                                       mctx b toks (+ i 3)
+                                                       shut))
+                            (set i (no-space toks (+ shut 3) to))
+                            (set want 1))))))))
+          (do (if (== k (ct-rparen))
+                (do (if (<= (cells-len levels) 4) (return -1))
+                    (value-done levels (level-close levels))
+                    (set i (no-space toks (+ i 3) to)))
+                (do (if (!= k (ct-ident))
+                      (return -1))
+                    (let [^:mut ^I32 conn 0]
+                      (if (== (is-word b toks i 1) 1) (set conn 1))
+                      (if (== (is-word b toks i 2) 1) (set conn 2))
+                      (if (== conn 0) (return -1))
+                      (if (== (level-get levels (lv-not)) 1) (return -1))
+                      (if (== (level-get levels (lv-conn)) 0)
+                        (level-set levels (lv-conn) conn)
+                        (if (!= (level-get levels (lv-conn)) conn)
+                          (return -1)))
+                      (set i (no-space toks (+ i 3) to))
+                      (set want 0)))))))) 
+    (if (!= want 1)
+      (return -1))
+    ;; END OF INPUT CLOSES WHAT IS OPEN, the same rule the tokenizer follows.
+    (while (> (cells-len levels) 4)
+      (do (value-done levels (level-close levels))))
+    (return (level-close levels))))
+
+(defn ^I32 feature-value [^:mut ^Cells ev ^:mut ^Cells pstack
+                          ^:mut ^Cells work ^:mut ^Cells accs
+                          ^:mut ^Cells vals ^:mut ^Cells flags
+                          ^:mut ^Cells mprog ^:mut ^Cells mops
+                          ^:mut ^Cells mstack ^:mut ^Cells mctx ^Blob b
+                          ^Cells toks ^I32 from ^I32 to]
+  (comment "What is between a pair of parentheses that is not a condition:")
+  (comment "a declaration, or a `<general-enclosed>` which is false.")
+  (return (decl-value ev pstack work accs vals flags mprog mops mstack mctx b
+                      toks from to)))
+
+;; ------------------------------------------------------------- the entries
+
+(defn ^:pub ^I32 supports-text [^:mut ^Cells levels ^:mut ^Cells ev
+                                ^:mut ^Cells pstack ^:mut ^Cells work
+                                ^:mut ^Cells accs ^:mut ^Cells vals
+                                ^:mut ^Cells flags ^:mut ^Cells mprog
+                                ^:mut ^Cells mops ^:mut ^Cells mstack
+                                ^:mut ^Cells mctx ^:mut ^Cells sels ^Blob b
+                                ^Cells toks]
+  (comment "`CSS.supports(conditionText)`: a DECLARATION FIRST, and a")
+  (comment "condition only if that fails. CSSOM says so in that order, and")
+  (comment "it is why `CSS.supports(\"color: red\")` -- which is not a")
+  (comment "condition, since a condition needs its parentheses -- is true.")
+  (let [^I32 n (cells-len toks)]
+    (if (== (decl-value ev pstack work accs vals flags mprog mops mstack mctx
+                        b toks 0 n) 1)
+      (return 1))
+    (let [^I32 v (supports-condition levels ev pstack work accs vals flags
+                                     mprog mops mstack mctx sels b toks 0 n)]
+      (if (< v 0)
+        (return 0))
+      (return v))))
+
+(defn ^:pub ^I32 probe [^:mut ^Cells levels ^:mut ^Cells ev
+                        ^:mut ^Cells pstack ^:mut ^Cells work
+                        ^:mut ^Cells accs ^:mut ^Cells vals
+                        ^:mut ^Cells flags ^:mut ^Cells mprog
+                        ^:mut ^Cells mops ^:mut ^Cells mstack
+                        ^:mut ^Cells mctx ^:mut ^Cells sels ^Blob b
+                        ^Cells toks]
+  (comment "Through the identity gate. The gate feeds it a condition that")
+  (comment "walks every leaf: a declaration, a selector, a general-enclosed")
+  (comment "and a negation, joined by both connectives.")
+  (return (supports-text levels ev pstack work accs vals flags mprog mops
+                         mstack mctx sels b toks)))

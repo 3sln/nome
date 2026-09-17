@@ -1,0 +1,25 @@
+# Rows this harness does not score, each with the reason it cannot.
+#
+# SAME RULE AS EVERY OTHER EXCLUSIONS FILE HERE: an entry names a capability
+# nome does not have yet. The count prints on every run.
+
+## `font-format()` AND `font-tech()` ASK THE FONT LAYER, and there is not one
+## yet -- P2.21. Which formats and which OpenType technologies an engine
+## supports is a fact about its font code, not about its condition grammar,
+## and nome's font code is `cmap`, `glyf`, `GPOS` and `GSUB` with no statement
+## anywhere about what it claims to support.
+##
+## SEVEN OF THESE NINE ROWS ALREADY PASS, and that is exactly why they are
+## excluded: they pass because nome reads an unknown function as a
+## general-enclosed and answers false, which is the right answer arrived at
+## by a rule that is not the one being tested. A gate that counted those
+## would be a gate reporting on something else.
+"font-format(opentype)"
+"font-format(xyzzy)"
+"font-format(opentype, truetype)"
+"font-format('opentype')"
+"font-tech(features-opentype)"
+"font-tech(feature-opentype)"
+"font-tech(foobar)"
+"font-tech(features-opentype, color-COLRv0)"
+"font-tech('features-opentype')"

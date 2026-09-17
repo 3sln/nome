@@ -15,7 +15,7 @@
 set -e
 cd "$(dirname "$0")/../.."
 
-expected="6 21 6 88 2 99577 749 2296 -152 5 1700000000 586868382 315 952767 328805632 1624994248 -1728246378 2172128 1018947 2880 67276608 -287844332 1"
+expected="6 21 6 88 2 99577 749 2296 -152 5 1700000000 586868382 315 952767 328805632 1624994248 -1728246378 2172128 1018947 2880 67276608 -287844332 1 1"
 work=$(mktemp -d "${TMPDIR:-/tmp}/nome-check.XXXXXX")
 # THE FONT IS AN ARGUMENT, not a path each language guesses at. Every target
 # runs from its own directory under $work, so a relative path would mean four
@@ -103,6 +103,7 @@ cp host/rust/src/port.rs "$work/rust/port.rs"
   echo "pub mod props;"
   echo "pub mod grammar;"
   echo "pub mod values;"
+  echo "pub mod supports;"
   echo "pub mod propname;"
   echo "pub mod mediafeatures;"
   echo "pub mod cssparse;"
@@ -131,12 +132,13 @@ const COLOR: &[u8] = b"hsla(2.0943951024rad, 75%, 50%, 0.8)";
 const LEN: &[u8] = b"2.54cm";
 const PROP: &[u8] = b"border";
 const VPROP: &[u8] = b"margin";
+const SUP: &[u8] = b"(color: red) and (not (foobar)) and selector(div > .c)";
 const VAL: &[u8] = b"calc(2em + 3ex) 10%";
 const MQ: &[u8] = b"print and (min-width: 20em) and ((orientation) or (aspect-ratio: 59/80))";
 const SHEET: &[u8] = b"@import url(a.css);#x .y, a > b{color:red;margin:0 !important}@media print{p{font-size:12pt;.k{color:blue}}}@font-face{font-family:F;src:url(f.woff)}";
 const MATH: &[u8] = b"calc(round(up, mod(-18px, 7px), 3px) + abs(sign(-3)) * clamp(1em, 2.54cm / 3 + 10%, 90px))";
 const PARSE: &[u8] = b"<!DOCTYPE html><p id=a>x<b>y</p>z<li>1<li>2<br>&amp;<!--c-->";
-use nome::{bytes, cells, cmap, csstokens, cssvalues, dom, media, propname, selectors, sheet, tree, values, fixpoint, fragment, gsub, hello, ir, stamp, tokens, tracks};
+use nome::{bytes, cells, cmap, csstokens, cssvalues, dom, media, propname, selectors, sheet, supports, tree, values, fixpoint, fragment, gsub, hello, ir, stamp, tokens, tracks};
 fn main() {
     let font = std::fs::read(std::env::args().nth(1).unwrap()).unwrap();
     let mut cs = port::Cells::new();
@@ -147,7 +149,7 @@ fn main() {
          port::Cells::new(), port::Cells::new(), port::Cells::new(),
          port::Cells::new());
     tokens::tokenize(&mut ttk, PARSE);
-    println!("{} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {}",
+    println!("{} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {}",
              hello::gcd(12, 18), hello::gcd(42, 63),
              hello::label_bytes(), fragment::paginate(100), fixpoint::settle(100),
              bytes::probe(&[0x00, 0x01, 0x80, 0xFF, 0x12, 0x34, 0xFF, 0xFE]),
@@ -203,6 +205,17 @@ fn main() {
                                &mut port::Cells::new(), &mut port::Cells::new(),
                                &mut port::Cells::new(), &mut port::Cells::new(),
                                VPROP, VPROP.len() as i32, VAL, &mut vt)
+             },
+             {
+                 let mut st2 = port::Cells::new();
+                 csstokens::css_tokenize(&mut st2, SUP);
+                 supports::probe(&mut port::Cells::new(), &mut port::Cells::new(),
+                                 &mut port::Cells::new(), &mut port::Cells::new(),
+                                 &mut port::Cells::new(), &mut port::Cells::new(),
+                                 &mut port::Cells::new(), &mut port::Cells::new(),
+                                 &mut port::Cells::new(), &mut port::Cells::new(),
+                                 &mut port::Cells::new(), &mut port::Cells::new(),
+                                 SUP, &mut st2)
              });
     let mut sink = String::new();
     ir::emit_layout(&mut sink, 100);
@@ -276,6 +289,8 @@ mkdir -p "$work/go/cssparse"
 cp gen/go/cssparse/cssparse.go "$work/go/cssparse/cssparse.go"
 mkdir -p "$work/go/grammar"
 cp gen/go/grammar/grammar.go "$work/go/grammar/grammar.go"
+mkdir -p "$work/go/supports"
+cp gen/go/supports/supports.go "$work/go/supports/supports.go"
 mkdir -p "$work/go/values"
 cp gen/go/values/values.go "$work/go/values/values.go"
 mkdir -p "$work/go/props"
@@ -324,6 +339,7 @@ import (
 	"nome/media"
 	"nome/propname"
 	"nome/values"
+	"nome/supports"
 	"nome/tree"
 	"nome/gpos"
 	"nome/ir"
@@ -366,6 +382,19 @@ func lengthProbe() int32 {
 	lt := port.NewCells()
 	csstokens.CssTokenize(lt, []byte(lenSrc))
 	return cssvalues.LengthProbe(port.NewCells(), []byte(lenSrc), lt)
+}
+
+const supSrc = `(color: red) and (not (foobar)) and selector(div > .c)`
+
+func supportsProbe() int32 {
+	st2 := port.NewCells()
+	csstokens.CssTokenize(st2, []byte(supSrc))
+	c := make([]*port.Cells, 12)
+	for i := range c {
+		c[i] = port.NewCells()
+	}
+	return supports.Probe(c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7],
+		c[8], c[9], c[10], c[11], []byte(supSrc), st2)
 }
 
 const valSrc = `calc(2em + 3ex) 10%`
@@ -433,7 +462,8 @@ func main() {
 		mathProbe(),
 		mqProbe(),
 		propname.Probe(port.NewCells(), []byte("border"), 0, 6),
-		valueProbe())
+		valueProbe(),
+		supportsProbe())
 	var sink strings.Builder
 	ir.EmitLayout(&sink, 100)
 	fmt.Println(strings.TrimRight(sink.String(), " "))
@@ -465,7 +495,7 @@ JDK="${NOME_JDK:-/opt/homebrew/opt/openjdk}"
 [ -x "$JDK/bin/javac" ] || JDK=$(/usr/libexec/java_home 2>/dev/null || true)
 if [ -x "$JDK/bin/javac" ]; then
   mkdir -p "$work/java/nome"
-  cp gen/java/nome/Grammar.java gen/java/nome/Values.java gen/java/nome/Props.java gen/java/nome/Propname.java gen/java/nome/Media.java gen/java/nome/Mediafeatures.java gen/java/nome/Cssparse.java gen/java/nome/Sheet.java gen/java/nome/Cssvalues.java gen/java/nome/Colornames.java gen/java/nome/Selectors.java gen/java/nome/Csstokens.java gen/java/nome/Tags.java gen/java/nome/Tree.java gen/java/nome/Dom.java gen/java/nome/Cells.java gen/java/nome/Entities.java gen/java/nome/Hello.java gen/java/nome/Fragment.java gen/java/nome/Fixpoint.java gen/java/nome/Bytes.java gen/java/nome/Cmap.java gen/java/nome/Gsub.java gen/java/nome/Gpos.java gen/java/nome/Ir.java gen/java/nome/Tracks.java gen/java/nome/Stamp.java gen/java/nome/Tokens.java host/java/nome/Port.java "$work/java/nome/"
+  cp gen/java/nome/Supports.java gen/java/nome/Grammar.java gen/java/nome/Values.java gen/java/nome/Props.java gen/java/nome/Propname.java gen/java/nome/Media.java gen/java/nome/Mediafeatures.java gen/java/nome/Cssparse.java gen/java/nome/Sheet.java gen/java/nome/Cssvalues.java gen/java/nome/Colornames.java gen/java/nome/Selectors.java gen/java/nome/Csstokens.java gen/java/nome/Tags.java gen/java/nome/Tree.java gen/java/nome/Dom.java gen/java/nome/Cells.java gen/java/nome/Entities.java gen/java/nome/Hello.java gen/java/nome/Fragment.java gen/java/nome/Fixpoint.java gen/java/nome/Bytes.java gen/java/nome/Cmap.java gen/java/nome/Gsub.java gen/java/nome/Gpos.java gen/java/nome/Ir.java gen/java/nome/Tracks.java gen/java/nome/Stamp.java gen/java/nome/Tokens.java host/java/nome/Port.java "$work/java/nome/"
   cat > "$work/java/Main.java" <<'MAIN'
 public class Main {
     static final String SEL = "a.b#c[d|=\"e\" i] > p:nth-child(2n+1), :not(.x) ~ q";
@@ -500,6 +530,19 @@ public class Main {
         nome.Port.Cells lt = nome.Port.newCells();
         nome.Csstokens.cssTokenize(lt, lb);
         return nome.Cssvalues.lengthProbe(nome.Port.newCells(), lb, lt);
+    }
+
+    static final String SUP = "(color: red) and (not (foobar)) and selector(div > .c)";
+
+    static int supportsProbe() {
+        byte[] sb3 = SUP.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        nome.Port.Cells st3 = nome.Port.newCells();
+        nome.Csstokens.cssTokenize(st3, sb3);
+        return nome.Supports.probe(nome.Port.newCells(), nome.Port.newCells(),
+            nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
+            nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
+            nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
+            nome.Port.newCells(), sb3, st3);
     }
 
     static final String VAL = "calc(2em + 3ex) 10%";
@@ -578,7 +621,8 @@ public class Main {
                            + " " + mqProbe()
                            + " " + nome.Propname.probe(nome.Port.newCells(),
                                  "border".getBytes(java.nio.charset.StandardCharsets.UTF_8), 0, 6)
-                           + " " + valueProbe());
+                           + " " + valueProbe()
+                           + " " + supportsProbe());
         StringBuilder sink = new StringBuilder();
         nome.Ir.emitLayout(sink, 100);
         System.out.println(sink.toString().stripTrailing());
@@ -605,7 +649,7 @@ public class Main {
     }
 }
 MAIN
-  if out=$(cd "$work/java" && "$JDK/bin/javac" -d . nome/Grammar.java nome/Values.java nome/Props.java nome/Propname.java nome/Media.java nome/Mediafeatures.java nome/Cssparse.java nome/Sheet.java nome/Cssvalues.java nome/Colornames.java nome/Selectors.java nome/Csstokens.java nome/Tags.java nome/Tree.java nome/Dom.java nome/Cells.java nome/Entities.java nome/Hello.java nome/Fragment.java nome/Fixpoint.java nome/Bytes.java nome/Cmap.java nome/Gsub.java nome/Gpos.java nome/Ir.java nome/Tracks.java nome/Stamp.java nome/Tokens.java nome/Port.java Main.java 2>&1 \
+  if out=$(cd "$work/java" && "$JDK/bin/javac" -d . nome/Supports.java nome/Grammar.java nome/Values.java nome/Props.java nome/Propname.java nome/Media.java nome/Mediafeatures.java nome/Cssparse.java nome/Sheet.java nome/Cssvalues.java nome/Colornames.java nome/Selectors.java nome/Csstokens.java nome/Tags.java nome/Tree.java nome/Dom.java nome/Cells.java nome/Entities.java nome/Hello.java nome/Fragment.java nome/Fixpoint.java nome/Bytes.java nome/Cmap.java nome/Gsub.java nome/Gpos.java nome/Ir.java nome/Tracks.java nome/Stamp.java nome/Tokens.java nome/Port.java Main.java 2>&1 \
              && "$JDK/bin/java" Main "$font" 2>&1); then
     report "java   " "$out"
   else
@@ -618,7 +662,7 @@ fi
 # --- C# ---------------------------------------------------------------------
 if command -v dotnet > /dev/null 2>&1; then
   mkdir -p "$work/cs"
-  cp gen/csharp/Nome/Grammar.cs gen/csharp/Nome/Values.cs gen/csharp/Nome/Props.cs gen/csharp/Nome/Propname.cs gen/csharp/Nome/Media.cs gen/csharp/Nome/Mediafeatures.cs gen/csharp/Nome/Cssparse.cs gen/csharp/Nome/Sheet.cs gen/csharp/Nome/Cssvalues.cs gen/csharp/Nome/Colornames.cs gen/csharp/Nome/Selectors.cs gen/csharp/Nome/Csstokens.cs gen/csharp/Nome/Tags.cs gen/csharp/Nome/Tree.cs gen/csharp/Nome/Dom.cs gen/csharp/Nome/Cells.cs gen/csharp/Nome/Entities.cs gen/csharp/Nome/Hello.cs gen/csharp/Nome/Fragment.cs gen/csharp/Nome/Fixpoint.cs gen/csharp/Nome/Bytes.cs gen/csharp/Nome/Cmap.cs gen/csharp/Nome/Gsub.cs gen/csharp/Nome/Gpos.cs gen/csharp/Nome/Ir.cs gen/csharp/Nome/Tracks.cs gen/csharp/Nome/Stamp.cs gen/csharp/Nome/Tokens.cs host/csharp/Nome/Port.cs "$work/cs/"
+  cp gen/csharp/Nome/Supports.cs gen/csharp/Nome/Grammar.cs gen/csharp/Nome/Values.cs gen/csharp/Nome/Props.cs gen/csharp/Nome/Propname.cs gen/csharp/Nome/Media.cs gen/csharp/Nome/Mediafeatures.cs gen/csharp/Nome/Cssparse.cs gen/csharp/Nome/Sheet.cs gen/csharp/Nome/Cssvalues.cs gen/csharp/Nome/Colornames.cs gen/csharp/Nome/Selectors.cs gen/csharp/Nome/Csstokens.cs gen/csharp/Nome/Tags.cs gen/csharp/Nome/Tree.cs gen/csharp/Nome/Dom.cs gen/csharp/Nome/Cells.cs gen/csharp/Nome/Entities.cs gen/csharp/Nome/Hello.cs gen/csharp/Nome/Fragment.cs gen/csharp/Nome/Fixpoint.cs gen/csharp/Nome/Bytes.cs gen/csharp/Nome/Cmap.cs gen/csharp/Nome/Gsub.cs gen/csharp/Nome/Gpos.cs gen/csharp/Nome/Ir.cs gen/csharp/Nome/Tracks.cs gen/csharp/Nome/Stamp.cs gen/csharp/Nome/Tokens.cs host/csharp/Nome/Port.cs "$work/cs/"
   cat > "$work/cs/Program.cs" <<'MAIN'
 const string SheetSrc = "@import url(a.css);#x .y, a > b{color:red;margin:0 !important}@media print{p{font-size:12pt;.k{color:blue}}}@font-face{font-family:F;src:url(f.woff)}";
 byte[] font = System.IO.File.ReadAllBytes(args[0]);
@@ -653,13 +697,24 @@ System.Console.WriteLine(nome.Hello.Gcd(12, 18) + " " + nome.Hello.Gcd(42, 63)
                          + " " + MqProbe()
                          + " " + nome.Propname.Probe(nome.Port.NewCells(),
                                System.Text.Encoding.UTF8.GetBytes("border"), 0, 6)
-                         + " " + ValueProbe());
+                         + " " + ValueProbe()
+                         + " " + SupportsProbe());
 var sink = new System.Text.StringBuilder();
 nome.Ir.EmitLayout(sink, 100);
 System.Console.WriteLine(sink.ToString().TrimEnd());
 var ts = new System.Text.StringBuilder();
 nome.Tracks.EmitTracks(ts, 600);
 System.Console.WriteLine(ts.ToString().TrimEnd());
+static int SupportsProbe() {
+    byte[] sb3 = System.Text.Encoding.UTF8.GetBytes("(color: red) and (not (foobar)) and selector(div > .c)");
+    var st3 = nome.Port.NewCells();
+    nome.Csstokens.CssTokenize(st3, sb3);
+    return nome.Supports.Probe(nome.Port.NewCells(), nome.Port.NewCells(),
+        nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
+        nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
+        nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
+        nome.Port.NewCells(), sb3, st3);
+}
 static int ValueProbe() {
     byte[] vb = System.Text.Encoding.UTF8.GetBytes("calc(2em + 3ex) 10%");
     var vt = nome.Port.NewCells();

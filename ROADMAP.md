@@ -625,7 +625,7 @@ live with it.
   - [ ] Slot assignment and `<slot>` matching, which is P2.8's other half and
     belongs with the cascade rather than the parser.
   - [ ] `shadowrootcustomelementregistry`, which needs the registry (P2.12).
-- [~] **P2.9 — CSS tokenizer and parser**, Syntax L3.
+- [x] **P2.9 — CSS tokenizer and parser**, Syntax L3.
   - [x] **The tokenizer. 185 of 185**, and a gate; `bb csstokens`, and in the
     identity gate (`1624994248`). Corpus vendored from
     [romainmenke/css-tokenizer-tests](https://github.com/romainmenke/css-tokenizer-tests),
@@ -729,8 +729,31 @@ live with it.
       general-enclosed, not one big general-enclosed.
     - **A medium may have no value for a feature**, which is not the same as
       zero: `scan` on a screen is a feature that exists and does not apply.
-  - [ ] `@supports`, which needs the property grammar to answer "is this
-    declaration supported" — so it waits on P2.11.
+  - [x] **`@supports`. 35 of 35**, and a gate; `bb supports`, and in the
+    identity gate. `kin/supports.kin` — the same condition grammar `@media`
+    has, answering a different question.
+
+    **Two truth values here, not three.** A media query's unknown feature is
+    UNKNOWN, so that `not (unknown)` is unknown too and a stylesheet can ask
+    whether a feature exists at all. CSS Conditional says a general-enclosed
+    evaluates to FALSE, so `not (foobar)` is true. Same shape, different
+    question.
+
+    **And it is evaluated as it parses**, where a media query compiles to a
+    program: a media query is asked once per projection and a support query
+    has one answer for the life of the engine.
+
+    The leaves: `( <declaration> )` runs the declaration through the parser
+    and then through P2.11's grammar matcher — by the parser, because
+    `!important` is allowed in a support query and is not part of the value,
+    and the declaration parser is the one place that knows where a value
+    ends. `selector( … )` asks the selector parser, and rejects a LIST:
+    `selector(div, div)` is not supported and the grammar says why.
+
+    Nine rows excluded, all `font-format()`/`font-tech()`, which ask the font
+    layer — P2.21. Seven of them already pass, which is why they are
+    excluded rather than counted: they pass by a rule that is not the one
+    being tested.
   - [x] **A stylesheet the rest of the pipeline can hold.** `kin/sheet.kin`:
     three arenas — fixed-stride rule records, fixed-stride declaration
     records, and one selector program arena every style rule points into with
@@ -1193,6 +1216,8 @@ would rather kin stayed still).
 | [ ] | D42 | A probe that decides whether to emit must not itself emit | `a&amp;b` came out `charref, "a", "b"`: deciding whether to flush the pending text requires knowing whether this is a reference, and finding that out had already emitted one. The parse functions are pure and the caller emits |
 | [ ] | D40 | Go's unit is `{:name <package> :qualified <import path>}` on the target, not a kin change | kin already carries both: `unit-import` reads `:qualified` for a header, `default-cross-unit` reads `:name` for a reference. The target describes its own language, as `:reserved` and `:local-name` do |
 | [ ] | D41 | `emit` always emits every source, never one | A namespace resolves a reference against what another EXPORTS, and a generated namespace's exports exist only once it is analysed. `emit-all!` walks the DAG and is atomic over the batch |
+| [ ] | D122 | A row that passes for the wrong reason is excluded, not counted | Seven of the nine `font-tech()` rows answer correctly because nome reads an unknown function as a general-enclosed, which is not the rule the corpus is testing. Counting them would make the gate report on something else, and would make the number move when the font layer lands for no reason anybody could name |
+| [ ] | D121 | `@supports` has two truth values where `@media` has three, and the difference is the question | Media Queries gives an unrecognised feature UNKNOWN so a stylesheet can ask whether it exists; CSS Conditional says a general-enclosed is FALSE, so `not (foobar)` is true. The same grammar shape, and collapsing them into one implementation would have meant getting one of the two answers wrong |
 | [ ] | D120 | A gate's exclusions may all be one reason, and then the heading is the reason | All 42 are the vendored spec data being older than the test -- `<self-position>` without `flow-start`, `<baseline-position>` still written with `&&`. Re-vendoring moves them and nothing in the engine does, so each heading names the GRAMMAR rather than the value, and the file says which side is behind |
 | [ ] | D119 | A comma beside an omitted optional is omitted too, and not before a list | CSS Values' own rule, and what makes `rgb(0, 0, 255)` a colour: the grammar writes the comma outside the optional alpha. Applying it before a `#?` list as well made `linear-gradient(red)` -- one colour stop -- a gradient, so the rule stops where a comma stops introducing a clause and starts introducing a list |
 | [ ] | D118 | A primitive is a terminal whatever a data file says it is | mdn defines `<integer>` as `<number-token>`, which accepts `1.2`. The engine decides an integer by the tokenizer's own flag, and letting published data override that replaces a decision made correctly with one that is not. The compiler now refuses the substitution rather than taking it |
