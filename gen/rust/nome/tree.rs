@@ -84,11 +84,14 @@ pub fn st_skip_lf() -> i32 {
 pub fn st_allow_shadow() -> i32 {
     return 26;
 }
+pub fn st_doc_quirks() -> i32 {
+    return 27;
+}
 pub fn st_foster() -> i32 {
     return 14;
 }
 pub fn state_size() -> i32 {
-    return 27;
+    return 28;
 }
 pub fn stg(st: &mut crate::port::Cells, f: i32) -> i32 {
     return crate::port::cells_at(st, f);
@@ -128,6 +131,7 @@ pub fn state_init(mut st: &mut crate::port::Cells) -> i32 {
     crate::port::cells_set(st, st_mode(), 0);
     crate::port::cells_set(st, st_frameset_ok(), 1);
     crate::port::cells_set(st, st_foster(), 0);
+    crate::port::cells_set(st, st_doc_quirks(), 0);
     crate::port::cells_set(st, st_force_html(), 0);
     crate::port::cells_set(st, st_context(), -1);
     return 0;
@@ -1627,10 +1631,36 @@ pub(crate) fn mode_initial(b: &[u8], mut nodes: &mut crate::port::Cells, mut att
         let doc: i32 = stg(st, st_doc());
         doctype_fields(b, nodes, text, st, dn);
         append_child(nodes, doc, dn);
+        if stg(st, st_quirks()) == 1 {
+            sts(st, st_doc_quirks(), 1);
+        }
+        let nlen: i32 = text_len(text, at);
+        if is_html_name(text, at, nlen) == 0 {
+            sts(st, st_doc_quirks(), 1);
+        }
         sts(st, st_mode(), m_before_html());
         return 0;
     }
+    sts(st, st_doc_quirks(), 1);
     return anything_else_to(st, m_before_html());
+}
+pub(crate) fn is_html_name(text: &mut crate::port::Cells, at: i32, span: i32) -> i32 {
+    if span != 4 {
+        return 0;
+    }
+    if crate::port::cells_at(text, at) != 104 {
+        return 0;
+    }
+    if crate::port::cells_at(text, at + 1) != 116 {
+        return 0;
+    }
+    if crate::port::cells_at(text, at + 2) != 109 {
+        return 0;
+    }
+    if crate::port::cells_at(text, at + 3) != 108 {
+        return 0;
+    }
+    return 1;
 }
 pub(crate) fn mode_before_html(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut st: &mut crate::port::Cells, mut afe: &mut crate::port::Cells, toks: &mut crate::port::Cells) -> i32 {
     let k: i32 = stg(st, st_kind());
@@ -2521,6 +2551,14 @@ pub(crate) fn body_start(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs
         sts(st, st_frameset_ok(), 0);
         return 0;
     }
+    if tag == tag_hr() {
+        pop_optgroup(nodes, stack);
+        close_p_if_open_for(tag, nodes, stack);
+        insert_element(b, nodes, attrs, text, stack, toks, st);
+        pop_node(stack);
+        sts(st, st_frameset_ok(), 0);
+        return 0;
+    }
     if tag_has(tag, flag_void()) == 1 {
         close_p_if_open_for(tag, nodes, stack);
         insert_element(b, nodes, attrs, text, stack, toks, st);
@@ -2622,16 +2660,23 @@ pub(crate) fn body_start(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs
         insert_element(b, nodes, attrs, text, stack, toks, st);
         return 0;
     }
-    if tag == tag_hr() {
-        pop_optgroup(nodes, stack);
-        close_p_if_open_for(tag, nodes, stack);
-        insert_element(b, nodes, attrs, text, stack, toks, st);
-        pop_node(stack);
-        sts(st, st_frameset_ok(), 0);
+    if tag == tag_form() {
+        if stg(st, st_form()) >= 0 {
+            if last_template(nodes, stack) < 0 {
+                return 0;
+            }
+        }
+        close_p_if_open(nodes, stack);
+        let el: i32 = insert_element(b, nodes, attrs, text, stack, toks, st);
+        if last_template(nodes, stack) < 0 {
+            sts(st, st_form(), el);
+        }
         return 0;
     }
     if tag == tag_table() {
-        close_p_if_open(nodes, stack);
+        if stg(st, st_doc_quirks()) == 0 {
+            close_p_if_open(nodes, stack);
+        }
         insert_element(b, nodes, attrs, text, stack, toks, st);
         sts(st, st_frameset_ok(), 0);
         sts(st, st_mode(), m_in_table());
@@ -2712,6 +2757,29 @@ pub(crate) fn body_end(mut nodes: &mut crate::port::Cells, mut attrs: &mut crate
         }
         return 0;
     }
+    if tag == tag_form() {
+        if last_template(nodes, stack) >= 0 {
+            if in_scope(nodes, stack, tag_form(), sc_default()) == 1 {
+                implied_end_tags(nodes, stack, -1);
+                pop_through(nodes, stack, tag_form());
+            }
+            return 0;
+        }
+        let node: i32 = stg(st, st_form());
+        sts(st, st_form(), -1);
+        if node < 0 {
+            return 0;
+        }
+        if index_of(stack, node) < 0 {
+            return 0;
+        }
+        implied_end_tags(nodes, stack, -1);
+        let at: i32 = index_of(stack, node);
+        if at >= 0 {
+            remove_at(stack, at);
+        }
+        return 0;
+    }
     if tag_has(tag, flag_formatting()) == 1 {
         adoption_agency(nodes, attrs, text, stack, afe, st, tag);
         return 0;
@@ -2766,6 +2834,11 @@ pub(crate) fn body_end(mut nodes: &mut crate::port::Cells, mut attrs: &mut crate
 pub(crate) fn mode_in_body(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut st: &mut crate::port::Cells, mut afe: &mut crate::port::Cells, toks: &mut crate::port::Cells) -> i32 {
     let k: i32 = stg(st, st_kind());
     let tag: i32 = stg(st, st_tag());
+    if k == t_eof() {
+        if tms_top(st) >= 0 {
+            return mode_in_template(b, nodes, attrs, text, stack, st, afe, toks);
+        }
+    }
     if k == t_doctype() {
         return 0;
     }
@@ -3048,6 +3121,18 @@ pub(crate) fn mode_in_table(b: &[u8], mut nodes: &mut crate::port::Cells, mut at
                 return 0;
             }
         }
+        if tag == tag_form() {
+            if last_template(nodes, stack) >= 0 {
+                return 0;
+            }
+            if stg(st, st_form()) >= 0 {
+                return 0;
+            }
+            let el: i32 = insert_element(b, nodes, attrs, text, stack, toks, st);
+            sts(st, st_form(), el);
+            pop_node(stack);
+            return 0;
+        }
     }
     if k == t_end() {
         if tag == tag_template() {
@@ -3088,7 +3173,7 @@ pub(crate) fn mode_in_table(b: &[u8], mut nodes: &mut crate::port::Cells, mut at
         }
     }
     if k == t_eof() {
-        return 0;
+        return mode_in_body(b, nodes, attrs, text, stack, st, afe, toks);
     }
     return in_table_else(b, nodes, attrs, text, stack, st, afe, toks);
 }

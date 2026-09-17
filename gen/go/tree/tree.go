@@ -115,12 +115,16 @@ func StAllowShadow() int32 {
 	return 26
 }
 
+func StDocQuirks() int32 {
+	return 27
+}
+
 func StFoster() int32 {
 	return 14
 }
 
 func StateSize() int32 {
-	return 27
+	return 28
 }
 
 func Stg(st *port.Cells, f int32) int32 {
@@ -167,6 +171,7 @@ func StateInit(st *port.Cells) int32 {
 	port.CellsSet(st, StMode(), 0)
 	port.CellsSet(st, StFramesetOk(), 1)
 	port.CellsSet(st, StFoster(), 0)
+	port.CellsSet(st, StDocQuirks(), 0)
 	port.CellsSet(st, StForceHtml(), 0)
 	port.CellsSet(st, StContext(), -1)
 	return 0
@@ -1790,10 +1795,37 @@ func modeInitial(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cell
 		var doc int32 = Stg(st, StDoc())
 		doctypeFields(b, nodes, text, st, dn)
 		dom.AppendChild(nodes, doc, dn)
+		if Stg(st, StQuirks()) == 1 {
+			Sts(st, StDocQuirks(), 1)
+		}
+		var nlen int32 = dom.TextLen(text, at)
+		if isHtmlName(text, at, nlen) == 0 {
+			Sts(st, StDocQuirks(), 1)
+		}
 		Sts(st, StMode(), MBeforeHtml())
 		return 0
 	}
+	Sts(st, StDocQuirks(), 1)
 	return anythingElseTo(st, MBeforeHtml())
+}
+
+func isHtmlName(text *port.Cells, at int32, span int32) int32 {
+	if span != 4 {
+		return 0
+	}
+	if port.CellsAt(text, at) != 104 {
+		return 0
+	}
+	if port.CellsAt(text, at+1) != 116 {
+		return 0
+	}
+	if port.CellsAt(text, at+2) != 109 {
+		return 0
+	}
+	if port.CellsAt(text, at+3) != 108 {
+		return 0
+	}
+	return 1
 }
 
 func modeBeforeHtml(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, afe *port.Cells, toks *port.Cells) int32 {
@@ -2720,6 +2752,14 @@ func bodyStart(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells,
 		Sts(st, StFramesetOk(), 0)
 		return 0
 	}
+	if tag == tags.TagHr() {
+		popOptgroup(nodes, stack)
+		closePIfOpenFor(tag, nodes, stack)
+		InsertElement(b, nodes, attrs, text, stack, toks, st)
+		PopNode(stack)
+		Sts(st, StFramesetOk(), 0)
+		return 0
+	}
 	if tags.TagHas(tag, tags.FlagVoid()) == 1 {
 		closePIfOpenFor(tag, nodes, stack)
 		InsertElement(b, nodes, attrs, text, stack, toks, st)
@@ -2821,16 +2861,23 @@ func bodyStart(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells,
 		InsertElement(b, nodes, attrs, text, stack, toks, st)
 		return 0
 	}
-	if tag == tags.TagHr() {
-		popOptgroup(nodes, stack)
-		closePIfOpenFor(tag, nodes, stack)
-		InsertElement(b, nodes, attrs, text, stack, toks, st)
-		PopNode(stack)
-		Sts(st, StFramesetOk(), 0)
+	if tag == tags.TagForm() {
+		if Stg(st, StForm()) >= 0 {
+			if lastTemplate(nodes, stack) < 0 {
+				return 0
+			}
+		}
+		closePIfOpen(nodes, stack)
+		var el int32 = InsertElement(b, nodes, attrs, text, stack, toks, st)
+		if lastTemplate(nodes, stack) < 0 {
+			Sts(st, StForm(), el)
+		}
 		return 0
 	}
 	if tag == tags.TagTable() {
-		closePIfOpen(nodes, stack)
+		if Stg(st, StDocQuirks()) == 0 {
+			closePIfOpen(nodes, stack)
+		}
 		InsertElement(b, nodes, attrs, text, stack, toks, st)
 		Sts(st, StFramesetOk(), 0)
 		Sts(st, StMode(), MInTable())
@@ -2912,6 +2959,29 @@ func bodyEnd(nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port
 		}
 		return 0
 	}
+	if tag == tags.TagForm() {
+		if lastTemplate(nodes, stack) >= 0 {
+			if InScope(nodes, stack, tags.TagForm(), ScDefault()) == 1 {
+				ImpliedEndTags(nodes, stack, -1)
+				PopThrough(nodes, stack, tags.TagForm())
+			}
+			return 0
+		}
+		var node int32 = Stg(st, StForm())
+		Sts(st, StForm(), -1)
+		if node < 0 {
+			return 0
+		}
+		if cells.IndexOf(stack, node) < 0 {
+			return 0
+		}
+		ImpliedEndTags(nodes, stack, -1)
+		var at int32 = cells.IndexOf(stack, node)
+		if at >= 0 {
+			cells.RemoveAt(stack, at)
+		}
+		return 0
+	}
 	if tags.TagHas(tag, tags.FlagFormatting()) == 1 {
 		AdoptionAgency(nodes, attrs, text, stack, afe, st, tag)
 		return 0
@@ -2967,6 +3037,11 @@ func bodyEnd(nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port
 func modeInBody(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, afe *port.Cells, toks *port.Cells) int32 {
 	var k int32 = Stg(st, StKind())
 	var tag int32 = Stg(st, StTag())
+	if k == tEof() {
+		if TmsTop(st) >= 0 {
+			return modeInTemplate(b, nodes, attrs, text, stack, st, afe, toks)
+		}
+	}
 	if k == tDoctype() {
 		return 0
 	}
@@ -3260,6 +3335,18 @@ func modeInTable(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cell
 				return 0
 			}
 		}
+		if tag == tags.TagForm() {
+			if lastTemplate(nodes, stack) >= 0 {
+				return 0
+			}
+			if Stg(st, StForm()) >= 0 {
+				return 0
+			}
+			var el int32 = InsertElement(b, nodes, attrs, text, stack, toks, st)
+			Sts(st, StForm(), el)
+			PopNode(stack)
+			return 0
+		}
 	}
 	if k == tEnd() {
 		if tag == tags.TagTemplate() {
@@ -3300,7 +3387,7 @@ func modeInTable(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cell
 		}
 	}
 	if k == tEof() {
-		return 0
+		return modeInBody(b, nodes, attrs, text, stack, st, afe, toks)
 	}
 	return inTableElse(b, nodes, attrs, text, stack, st, afe, toks)
 }

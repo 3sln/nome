@@ -64,7 +64,7 @@
                                shadow-attr-id sa-mode sa-delegates-focus
                                sa-serializable sa-clonable
                                sa-slot-assignment]]
-            [kin.lang :refer [defn return let set while if comment do
+            [kin.lang :refer [defn declarefn return let set while if comment do
                               bit-or + - * < > <= >= == !=]]))
 
 ;; ---------------------------------------------------------- the state cells
@@ -116,10 +116,16 @@
 ;; content in `.content`. `setHTMLUnsafe` is the opt-in that turns it on, so
 ;; the flag is an argument to a fragment parse rather than a constant.
 (defn ^:pub ^I32 st-allow-shadow [] (return 26))
+;; THE DOCUMENT'S QUIRKS MODE, which is not the token's. `st-quirks` is the
+;; force-quirks flag on the doctype token being processed and is reset for
+;; every token; this is the answer the doctype left behind, and tree
+;; construction asks it exactly once -- a `<table>` does NOT close an open
+;; `<p>` in quirks mode, which is why `<p><table></p>` nests.
+(defn ^:pub ^I32 st-doc-quirks [] (return 27))
 ;; FOSTER PARENTING: whether an insertion goes where the current node is or
 ;; beside the table it would otherwise land inside. See `insert-parent`.
 (defn ^:pub ^I32 st-foster [] (return 14))
-(defn ^:pub ^I32 state-size [] (return 27))
+(defn ^:pub ^I32 state-size [] (return 28))
 
 (defn ^:pub ^I32 stg [^Cells st ^I32 f] (return (cells-at st f)))
 
@@ -160,6 +166,7 @@
     (cells-set st (st-mode) 0)
     (cells-set st (st-frameset-ok) 1)
     (cells-set st (st-foster) 0)
+    (cells-set st (st-doc-quirks) 0)
     (cells-set st (st-force-html) 0)
     (cells-set st (st-context) -1)
     (return 0)))
@@ -1403,6 +1410,9 @@
   (node-put nodes dn (nf-ns) (stg st (st-quirks)))
   (return 0))
 
+(declarefn is-html-name)
+(declarefn mode-in-body)
+
 (defn ^I32 mode-initial [^Blob b ^:mut ^Cells nodes ^:mut ^Cells attrs
                          ^:mut ^Cells text ^:mut ^Cells stack ^:mut ^Cells st ^:mut ^Cells afe ^Cells toks]
   (let [^I32 k (stg st (st-kind))]
@@ -1423,9 +1433,33 @@
             ^I32 doc (stg st (st-doc))]
         (doctype-fields b nodes text st dn)
         (append-child nodes doc dn)
+        ;; QUIRKS MODE, as far as nome decides it: the force-quirks flag, or a
+        ;; doctype whose name is not `html`. The spec's other tests are a list
+        ;; of public identifiers from 1999 -- see the roadmap; nothing in the
+        ;; corpus reaches them and a table nobody checked would be worse than
+        ;; saying so.
+        (if (== (stg st (st-quirks)) 1)
+          (sts st (st-doc-quirks) 1))
+        ;; Bound first: Rust refuses a read of `text` inside a call that
+        ;; also takes it.
+        (let [^I32 nlen (text-len text at)]
+          (if (== (is-html-name text at nlen) 0)
+            (sts st (st-doc-quirks) 1)))
         (sts st (st-mode) (m-before-html))
         (return 0)))
+    ;; NO DOCTYPE AT ALL IS QUIRKS MODE, which is the case that shows: a
+    ;; `<table>` does not close an open `<p>` there, so `<p><table></p>` has
+    ;; the table INSIDE the paragraph.
+    (sts st (st-doc-quirks) 1)
     (return (anything-else-to st (m-before-html)))))
+
+(defn ^I32 is-html-name [^Cells text ^I32 at ^I32 span]
+  (if (!= span 4) (return 0))
+  (if (!= (cells-at text at) 104) (return 0))
+  (if (!= (cells-at text (+ at 1)) 116) (return 0))
+  (if (!= (cells-at text (+ at 2)) 109) (return 0))
+  (if (!= (cells-at text (+ at 3)) 108) (return 0))
+  (return 1))
 
 (defn ^I32 mode-before-html [^Blob b ^:mut ^Cells nodes ^:mut ^Cells attrs
                              ^:mut ^Cells text ^:mut ^Cells stack
@@ -2142,6 +2176,19 @@
         (pop-node stack)
         (sts st (st-frameset-ok) 0)
         (return 0)))
+  ;; `<hr>` IS A VOID ELEMENT WITH ONE EXTRA RULE, so it has to come before
+  ;; the void branch or it never gets it: it closes an open `option` and an
+  ;; open `optgroup` first, which is what puts `<select><option><hr>` with
+  ;; the `hr` BESIDE the option rather than inside it.
+  (if (== tag (tag-hr))
+    ;; `<hr>` closes an option AND an optgroup, then behaves as the void
+    ;; element it is everywhere else.
+    (do (pop-optgroup nodes stack)
+        (close-p-if-open-for tag nodes stack)
+        (insert-element b nodes attrs text stack toks st)
+        (pop-node stack)
+        (sts st (st-frameset-ok) 0)
+        (return 0)))
   (if (== (tag-has tag (flag-void)) 1)
     (do (close-p-if-open-for tag nodes stack)
         (insert-element b nodes attrs text stack toks st)
@@ -2236,17 +2283,22 @@
         (reconstruct-afe nodes attrs text stack afe st)
         (insert-element b nodes attrs text stack toks st)
         (return 0)))
-  (if (== tag (tag-hr))
-    ;; `<hr>` closes an option AND an optgroup, then behaves as the void
-    ;; element it is everywhere else.
-    (do (pop-optgroup nodes stack)
-        (close-p-if-open-for tag nodes stack)
-        (insert-element b nodes attrs text stack toks st)
-        (pop-node stack)
-        (sts st (st-frameset-ok) 0)
+  ;; THE FORM ELEMENT POINTER, which exists so a document can only have one
+  ;; form open at a time -- HTML has no nested forms and the parser is where
+  ;; that is enforced. A `<template>` on the stack suspends the rule, because
+  ;; a template is a document of its own and its form is not this one's.
+  (if (== tag (tag-form))
+    (do (if (>= (stg st (st-form)) 0)
+          (if (< (last-template nodes stack) 0)
+            (return 0)))
+        (close-p-if-open nodes stack)
+        (let [^I32 el (insert-element b nodes attrs text stack toks st)]
+          (if (< (last-template nodes stack) 0)
+            (sts st (st-form) el)))
         (return 0)))
   (if (== tag (tag-table))
-    (do (close-p-if-open nodes stack)
+    (do (if (== (stg st (st-doc-quirks)) 0)
+          (close-p-if-open nodes stack))
         (insert-element b nodes attrs text stack toks st)
         (sts st (st-frameset-ok) 0)
         (sts st (st-mode) (m-in-table))
@@ -2308,6 +2360,30 @@
     (do (if (== (in-scope nodes stack (tag-select) (sc-default)) 1)
           (pop-through nodes stack (tag-select)))
         (return 0)))
+  ;; `</form>` CLOSES WHAT THE POINTER NAMES, not what is on top. The form may
+  ;; have been left behind by a table -- `<table><form>` inserts and pops it
+  ;; in one step -- so there is nothing on the stack to pop and the pointer is
+  ;; the only record that a form was opened at all.
+  ;;
+  ;; With a `<template>` on the stack the pointer is not this document's, so
+  ;; the ordinary scope rules apply instead.
+  (if (== tag (tag-form))
+    (do (if (>= (last-template nodes stack) 0)
+          (do (if (== (in-scope nodes stack (tag-form) (sc-default)) 1)
+                (do (implied-end-tags nodes stack -1)
+                    (pop-through nodes stack (tag-form))))
+              (return 0)))
+        (let [^I32 node (stg st (st-form))]
+          (sts st (st-form) -1)
+          (if (< node 0)
+            (return 0))
+          (if (< (index-of stack node) 0)
+            (return 0))
+          (implied-end-tags nodes stack -1)
+          (let [^I32 at (index-of stack node)]
+            (if (>= at 0)
+              (remove-at stack at))))
+        (return 0)))
   (if (== (tag-has tag (flag-formatting)) 1)
     (do (adoption-agency nodes attrs text stack afe st tag)
         (return 0)))
@@ -2351,10 +2427,24 @@
   (any-other-end-tag nodes stack tag)
   (return 0))
 
+(declarefn mode-in-template)
+
 (defn ^I32 mode-in-body [^Blob b ^:mut ^Cells nodes ^:mut ^Cells attrs
                          ^:mut ^Cells text ^:mut ^Cells stack ^:mut ^Cells st ^:mut ^Cells afe ^Cells toks]
   (let [^I32 k (stg st (st-kind))
         ^I32 tag (stg st (st-tag))]
+    ;; AN EOF HERE WITH A TEMPLATE STILL OPEN BELONGS TO `in template`, which
+    ;; pops it and resets the mode -- so a document that ends inside a
+    ;; `<template>` still gets its `<body>`.
+    ;;
+    ;; It arrives here rather than in `in template` because the template's own
+    ;; mode is switched away the moment its first child is not a table part:
+    ;; `<template><div>` is in `in body` by the time the file runs out, and
+    ;; the only record that a template is open is the stack of template
+    ;; insertion modes.
+    (if (== k (t-eof))
+      (if (>= (tms-top st) 0)
+        (return (mode-in-template b nodes attrs text stack st afe toks))))
     (if (== k (t-doctype))
       (return 0))
     (if (== (comment-like k) 1)
@@ -2614,7 +2704,20 @@
                                   (stg st (st-attrs-end))) 1)
               (do (insert-element b nodes attrs text stack toks st)
                   (pop-node stack)
-                  (return 0))))))
+                  (return 0))))
+          ;; A `<form>` IN A TABLE IS NOT FOSTERED OUT. It is inserted where
+          ;; it stands and popped again immediately, so the table holds it and
+          ;; nothing is inside it -- the one element the table modes keep
+          ;; besides a caption, a column group and a section.
+          (if (== tag (tag-form))
+            (do (if (>= (last-template nodes stack) 0)
+                  (return 0))
+                (if (>= (stg st (st-form)) 0)
+                  (return 0))
+                (let [^I32 el (insert-element b nodes attrs text stack toks st)]
+                  (sts st (st-form) el))
+                (pop-node stack)
+                (return 0)))))
     (if (== k (t-end))
       (do (if (== tag (tag-template))
             (do (close-template nodes stack st afe)
@@ -2635,8 +2738,12 @@
           (if (== (is-section tag) 1) (return 0))
           (if (== (is-cell tag) 1) (return 0))
           (if (== tag (tag-tr)) (return 0))))
+    ;; AN EOF IN A TABLE IS `in body`'s, which the spec says in those words --
+    ;; and it matters because that is where the template rule lives: a
+    ;; document ending inside `<template><template><table>` still has to pop
+    ;; both templates and grow a `<body>`.
     (if (== k (t-eof))
-      (return 0))
+      (return (mode-in-body b nodes attrs text stack st afe toks)))
     (return (in-table-else b nodes attrs text stack st afe toks))))
 
 (defn ^I32 mode-in-table-body [^Blob b ^:mut ^Cells nodes ^:mut ^Cells attrs

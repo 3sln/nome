@@ -83,11 +83,14 @@ public static class Tree {
     public static int StAllowShadow() {
         return 26;
     }
+    public static int StDocQuirks() {
+        return 27;
+    }
     public static int StFoster() {
         return 14;
     }
     public static int StateSize() {
-        return 27;
+        return 28;
     }
     public static int Stg(nome.Port.Cells st, int f) {
         return nome.Port.CellsAt(st, f);
@@ -127,6 +130,7 @@ public static class Tree {
         nome.Port.CellsSet(st, StMode(), 0);
         nome.Port.CellsSet(st, StFramesetOk(), 1);
         nome.Port.CellsSet(st, StFoster(), 0);
+        nome.Port.CellsSet(st, StDocQuirks(), 0);
         nome.Port.CellsSet(st, StForceHtml(), 0);
         nome.Port.CellsSet(st, StContext(), -1);
         return 0;
@@ -1626,10 +1630,36 @@ public static class Tree {
             int doc = Stg(st, StDoc());
             DoctypeFields(b, nodes, text, st, dn);
             Dom.AppendChild(nodes, doc, dn);
+            if (Stg(st, StQuirks()) == 1) {
+                Sts(st, StDocQuirks(), 1);
+            }
+            int nlen = Dom.TextLen(text, at);
+            if (IsHtmlName(text, at, nlen) == 0) {
+                Sts(st, StDocQuirks(), 1);
+            }
             Sts(st, StMode(), MBeforeHtml());
             return 0;
         }
+        Sts(st, StDocQuirks(), 1);
         return AnythingElseTo(st, MBeforeHtml());
+    }
+    internal static int IsHtmlName(nome.Port.Cells text, int at, int span) {
+        if (span != 4) {
+            return 0;
+        }
+        if (nome.Port.CellsAt(text, at) != 104) {
+            return 0;
+        }
+        if (nome.Port.CellsAt(text, at + 1) != 116) {
+            return 0;
+        }
+        if (nome.Port.CellsAt(text, at + 2) != 109) {
+            return 0;
+        }
+        if (nome.Port.CellsAt(text, at + 3) != 108) {
+            return 0;
+        }
+        return 1;
     }
     internal static int ModeBeforeHtml(byte[] b, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells st, nome.Port.Cells afe, nome.Port.Cells toks) {
         int k = Stg(st, StKind());
@@ -2520,6 +2550,14 @@ public static class Tree {
             Sts(st, StFramesetOk(), 0);
             return 0;
         }
+        if (tag == Tags.TagHr()) {
+            PopOptgroup(nodes, stack);
+            ClosePIfOpenFor(tag, nodes, stack);
+            InsertElement(b, nodes, attrs, text, stack, toks, st);
+            PopNode(stack);
+            Sts(st, StFramesetOk(), 0);
+            return 0;
+        }
         if (Tags.TagHas(tag, Tags.FlagVoid()) == 1) {
             ClosePIfOpenFor(tag, nodes, stack);
             InsertElement(b, nodes, attrs, text, stack, toks, st);
@@ -2621,16 +2659,23 @@ public static class Tree {
             InsertElement(b, nodes, attrs, text, stack, toks, st);
             return 0;
         }
-        if (tag == Tags.TagHr()) {
-            PopOptgroup(nodes, stack);
-            ClosePIfOpenFor(tag, nodes, stack);
-            InsertElement(b, nodes, attrs, text, stack, toks, st);
-            PopNode(stack);
-            Sts(st, StFramesetOk(), 0);
+        if (tag == Tags.TagForm()) {
+            if (Stg(st, StForm()) >= 0) {
+                if (LastTemplate(nodes, stack) < 0) {
+                    return 0;
+                }
+            }
+            ClosePIfOpen(nodes, stack);
+            int el = InsertElement(b, nodes, attrs, text, stack, toks, st);
+            if (LastTemplate(nodes, stack) < 0) {
+                Sts(st, StForm(), el);
+            }
             return 0;
         }
         if (tag == Tags.TagTable()) {
-            ClosePIfOpen(nodes, stack);
+            if (Stg(st, StDocQuirks()) == 0) {
+                ClosePIfOpen(nodes, stack);
+            }
             InsertElement(b, nodes, attrs, text, stack, toks, st);
             Sts(st, StFramesetOk(), 0);
             Sts(st, StMode(), MInTable());
@@ -2711,6 +2756,29 @@ public static class Tree {
             }
             return 0;
         }
+        if (tag == Tags.TagForm()) {
+            if (LastTemplate(nodes, stack) >= 0) {
+                if (InScope(nodes, stack, Tags.TagForm(), ScDefault()) == 1) {
+                    ImpliedEndTags(nodes, stack, -1);
+                    PopThrough(nodes, stack, Tags.TagForm());
+                }
+                return 0;
+            }
+            int node = Stg(st, StForm());
+            Sts(st, StForm(), -1);
+            if (node < 0) {
+                return 0;
+            }
+            if (Cells.IndexOf(stack, node) < 0) {
+                return 0;
+            }
+            ImpliedEndTags(nodes, stack, -1);
+            int at = Cells.IndexOf(stack, node);
+            if (at >= 0) {
+                Cells.RemoveAt(stack, at);
+            }
+            return 0;
+        }
         if (Tags.TagHas(tag, Tags.FlagFormatting()) == 1) {
             AdoptionAgency(nodes, attrs, text, stack, afe, st, tag);
             return 0;
@@ -2765,6 +2833,11 @@ public static class Tree {
     internal static int ModeInBody(byte[] b, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells st, nome.Port.Cells afe, nome.Port.Cells toks) {
         int k = Stg(st, StKind());
         int tag = Stg(st, StTag());
+        if (k == TEof()) {
+            if (TmsTop(st) >= 0) {
+                return ModeInTemplate(b, nodes, attrs, text, stack, st, afe, toks);
+            }
+        }
         if (k == TDoctype()) {
             return 0;
         }
@@ -3047,6 +3120,18 @@ public static class Tree {
                     return 0;
                 }
             }
+            if (tag == Tags.TagForm()) {
+                if (LastTemplate(nodes, stack) >= 0) {
+                    return 0;
+                }
+                if (Stg(st, StForm()) >= 0) {
+                    return 0;
+                }
+                int el = InsertElement(b, nodes, attrs, text, stack, toks, st);
+                Sts(st, StForm(), el);
+                PopNode(stack);
+                return 0;
+            }
         }
         if (k == TEnd()) {
             if (tag == Tags.TagTemplate()) {
@@ -3087,7 +3172,7 @@ public static class Tree {
             }
         }
         if (k == TEof()) {
-            return 0;
+            return ModeInBody(b, nodes, attrs, text, stack, st, afe, toks);
         }
         return InTableElse(b, nodes, attrs, text, stack, st, afe, toks);
     }

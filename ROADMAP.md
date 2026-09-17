@@ -779,7 +779,7 @@ live with it.
   - [x] **P2.7c** — every insertion mode the spec now has. That is **21**,
     not 23: "in select" and "in select in table" were REMOVED, and the current
     enumerated list in the spec has neither. Their rules live in `in body`.
-    **1810 of 1960 WPT tree-construction tests pass (92.3%)**, fragments
+    **1843 of 1960 WPT tree-construction tests pass (94.0%)**, fragments
     included; `bb treeconf`. A further 14 are `#script-on`, which asks what a
     parser does when it runs script — not applicable rather than failing, by
     SPEC §4.
@@ -823,9 +823,37 @@ live with it.
       target", and the template step is the last one in that algorithm —
       `<template><i><menu>Foo</i>` put the rebuilt `menu` on the template
       element, beside its content rather than in it.
-  - [x] **Five systematic bugs, found by reading the biggest failing bucket
-    rather than the first failing test.** Together they were worth 39 tests,
-    and none of them was in the mode it showed up in:
+  - [x] **Twelve systematic bugs, found by reading the biggest failing bucket
+    rather than the first failing test.** Together they were worth 72 tests,
+    and almost none was in the mode it showed up in. Six more, after the five
+    below:
+    - **An EOF with a template still open belongs to `in template`**, which
+      pops it and resets the mode — so a document ending inside a `<template>`
+      still gets its `<body>`. It arrives in `in body` rather than in
+      `in template` because a template's own mode is switched away the moment
+      its first child is not a table part, and the stack of template insertion
+      modes is the only record that one is open. An EOF in a TABLE is
+      `in body`'s too, which the spec says in those words and which is what
+      makes `<template><template><table>` pop both.
+    - **`<hr>` is a void element with one extra rule**, so it has to come
+      before the void branch or it never gets it: it closes an open `option`
+      and an open `optgroup` first, which puts `<select><option><hr>` with the
+      `hr` beside the option rather than inside it.
+    - **A `<table>` does not close an open `<p>` in QUIRKS MODE**, so
+      `<p><table></p>` nests. The document's quirks mode is a new state cell
+      and is not the doctype token's force-quirks flag, which is reset per
+      token.
+    - **The form element pointer**, which exists so a document can have only
+      one form open at a time — HTML has no nested forms and the parser is
+      where that is enforced. A `<template>` on the stack suspends the rule,
+      because a template is a document of its own.
+    - **A `<form>` in a table is not fostered out.** It is inserted where it
+      stands and popped again immediately, so the table holds it and nothing
+      is inside it.
+    - **`</form>` closes what the POINTER names, not what is on top** — the
+      form may have been left behind by a table, where there is nothing on the
+      stack to pop and the pointer is the only record that one was opened.
+  - [x] **Five systematic bugs**, the first batch:
     - **Fostering escaped a template.** *The appropriate place for inserting
       a node* prefers the innermost TEMPLATE over the innermost table when the
       template is lower in the stack, and that step was missing — so
@@ -893,6 +921,11 @@ live with it.
       of the element just inserted, and so on the tree. `<svg><title>x</title>`
       reads the `x` as markup now, as the spec has it: a tokenizer changes
       state because tree construction told it to, never on its own.
+  - [ ] **Quirks mode from the doctype's IDENTIFIERS.** nome decides quirks
+    from the force-quirks flag and a name that is not `html`; the spec also
+    matches a list of public identifiers and two system ones, all from 1999.
+    Nothing in the corpus reaches them, so the list is unwritten rather than
+    written and unchecked.
   - [ ] **P2.7f** — html5lib's `tree-construction` corpus as a gate, on the
     same terms P2.6e settled: vendored verbatim, and a gate only once green.
 - [~] **P2.8 — Declarative shadow roots**, `<template shadowrootmode>`.
@@ -1673,6 +1706,8 @@ would rather kin stayed still).
 | [ ] | D153 | An attribute record carries a NAMESPACE (`af-ns`), and the stride is 6 | `xlink:href` on an SVG element is `href` in the XLink namespace: the name loses its prefix, so the two spellings are different lengths and the fact cannot live in the name. It also has to be separable for selectors — `[href]` must not match an `xlink:href` |
 | [ ] | D154 | *Adjust foreign attributes* is a fixed LIST of names, not a rule about prefixes | `xml:lang` becomes namespaced and `xml:baaah` stays a name with a colon in it. A rule about prefixes would have got the second one wrong, and the corpus asks about exactly that |
 | [ ] | D155 | A NUL is dropped in the DRIVER rather than in every mode — but after the token's kind is set, because foreign content REPLACES it where HTML ignores it | Twenty-one modes would each have to say the same thing, and `use-foreign` is the only thing that can tell the two rules apart. Deciding it before the kind was set meant the driver could not ask |
+| [ ] | D156 | The document's QUIRKS MODE is its own state cell, not the doctype token's force-quirks flag | The token's flag is reset for every token; the document's answer outlives the doctype and tree construction asks it later — a `<table>` does not close an open `<p>` in quirks mode, which is why `<p><table></p>` nests. nome decides it from the force-quirks flag and the doctype's name only; the spec's list of 1999 public identifiers is an open item and saying so beats a table nobody checked |
+| [ ] | D157 | The form element pointer is parser state, and `</form>` closes what it names rather than what is on top | HTML has no nested forms and the parser is where that is enforced. A `<table><form>` inserts the form and pops it in one step, so there is nothing on the stack to close and the pointer is the only record that one was opened. A `<template>` on the stack suspends the rule, because a template is a document of its own |
 | [ ] | D126 | The flattened tree answers a node's CHILDREN, not its successor | A flattened `next sibling` would have to know how the node was reached -- as a slot's assignment or as a plain child -- and there is nowhere to keep that. Children at a time needs no memory of the walk, and it is the shape layout wants: a box tree is built from a node's children |
 | [ ] | D125 | A slot's assignment is stored ONE WAY and derived the other | `slotof[n]` is the slot a node went to; a slot's list is the host's children whose `slotof` is that slot, in tree order. Storing the list as well would be storing the same fact twice, and two copies of a fact are a chance for them to disagree -- which is the bug an arena is supposed to make impossible |
 | [ ] | D124 | A pipeline's exit status is the gate, and reading its tail is not | The identity gate had been failing on the Rust arm for a commit, because `check … \| tail -3` shows three of four targets and the pipeline's status is `tail`'s. The rule is to read what the gate RETURNS; a gate whose output is skimmed is a gate that has been turned off |
