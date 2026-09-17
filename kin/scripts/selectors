@@ -16,7 +16,7 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/nome-sel.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
 ./kin/scripts/emit > /dev/null
-for m in csstokens expand selectors registry dom tree tags tokens entities cells slots limits; do
+for m in csstokens annot base64 expand selectors registry dom tree tags tokens entities cells slots limits; do
   mkdir -p "$work/$m"
   cp "gen/go/$m/$m.go" "$work/$m/"
 done
