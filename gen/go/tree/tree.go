@@ -404,6 +404,42 @@ func ScTable() int32 {
 	return 3
 }
 
+func specialEl(nodes *port.Cells, el int32) int32 {
+	// Is this element in the SPECIAL category? Namespace-qualified, as
+	// scope is and for the same reason: an HTML `<desc>` is an ordinary
+	// element and an SVG one is special, and `title` is special in both.
+	//
+	// Reading the flag alone made `<svg><em><desc></em>` reparent the
+	// `desc` out of the `em` -- the adoption agency took it for the
+	// furthest block, which only a special element can be.
+	var t int32 = dom.NodeAt(nodes, el, dom.NfTag())
+	var space int32 = dom.NodeAt(nodes, el, dom.NfNs())
+	if space == dom.NsHtml() {
+		return tags.TagHas(t, tags.FlagSpecial())
+	}
+	if space == dom.NsMathml() {
+		if tags.TagHas(t, tags.FlagMathmlText()) == 1 {
+			return 1
+		}
+		if t == tags.TagAnnotationXml() {
+			return 1
+		}
+		return 0
+	}
+	if space == dom.NsSvg() {
+		if t == tags.TagForeignobject() {
+			return 1
+		}
+		if t == tags.TagDesc() {
+			return 1
+		}
+		if t == tags.TagTitle() {
+			return 1
+		}
+	}
+	return 0
+}
+
 func scopeStops(t int32, space int32, kind int32) int32 {
 	// Does this element end a scope walk of this kind?
 	//
@@ -455,9 +491,21 @@ func scopeStops(t int32, space int32, kind int32) int32 {
 		if tags.TagHas(t, tags.FlagMathmlText()) == 1 {
 			return 1
 		}
+		if t == tags.TagAnnotationXml() {
+			return 1
+		}
+		return 0
 	}
-	if tags.TagHas(t, tags.FlagHtmlPoint()) == 1 {
-		return 1
+	if space == dom.NsSvg() {
+		if t == tags.TagForeignobject() {
+			return 1
+		}
+		if t == tags.TagDesc() {
+			return 1
+		}
+		if t == tags.TagTitle() {
+			return 1
+		}
 	}
 	return 0
 }
@@ -790,11 +838,15 @@ func lastTable(nodes *port.Cells, stack *port.Cells) int32 {
 }
 
 func lastTemplate(nodes *port.Cells, stack *port.Cells) int32 {
-	// The stack position of the innermost `template`, or -1.
+	// The stack position of the innermost HTML `template`, or -1. See
+	// `has-template` for why the namespace is asked.
 	var i int32 = port.CellsLen(stack) - 1
 	for i >= 0 {
-		if dom.NodeAt(nodes, port.CellsAt(stack, i), dom.NfTag()) == tags.TagTemplate() {
-			return i
+		var el int32 = port.CellsAt(stack, i)
+		if dom.NodeAt(nodes, el, dom.NfTag()) == tags.TagTemplate() {
+			if dom.NodeAt(nodes, el, dom.NfNs()) == dom.NsHtml() {
+				return i
+			}
 		}
 		i -= 1
 	}
@@ -1271,7 +1323,7 @@ func anyOtherEndTag(nodes *port.Cells, stack *port.Cells, tag int32) int32 {
 				ImpliedEndTags(nodes, stack, tag)
 				port.CellsDrop(stack, i)
 				more = 0
-			} else if tags.TagHas(t, tags.FlagSpecial()) == 1 {
+			} else if specialEl(nodes, node) == 1 {
 				more = 0
 			} else {
 				i -= 1
@@ -1465,7 +1517,7 @@ func furthestBlock(nodes *port.Cells, stack *port.Cells, from int32) int32 {
 	var n int32 = port.CellsLen(stack)
 	var i int32 = from + 1
 	for i < n {
-		if tags.TagHas(dom.NodeAt(nodes, port.CellsAt(stack, i), dom.NfTag()), tags.FlagSpecial()) == 1 {
+		if specialEl(nodes, port.CellsAt(stack, i)) == 1 {
 			return i
 		}
 		i += 1
@@ -1651,10 +1703,18 @@ func openFormatting(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.C
 }
 
 func HasTemplate(nodes *port.Cells, stack *port.Cells) int32 {
+	// AN HTML `template`, and `<svg><template>` is not one. Every rule
+	// that asks about templates -- where a fostered node goes, whether
+	// `<body>` merges its attributes, what an EOF pops -- means the
+	// HTML element, and an SVG element of the same name answered yes to
+	// all of them.
 	var i int32 = port.CellsLen(stack) - 1
 	for i >= 0 {
-		if dom.NodeAt(nodes, port.CellsAt(stack, i), dom.NfTag()) == tags.TagTemplate() {
-			return 1
+		var el int32 = port.CellsAt(stack, i)
+		if dom.NodeAt(nodes, el, dom.NfTag()) == tags.TagTemplate() {
+			if dom.NodeAt(nodes, el, dom.NfNs()) == dom.NsHtml() {
+				return 1
+			}
 		}
 		i -= 1
 	}
@@ -1891,7 +1951,10 @@ func closeTemplate(nodes *port.Cells, stack *port.Cells, st *port.Cells, afe *po
 		return 0
 	}
 	ImpliedEndTags(nodes, stack, -1)
-	PopThrough(nodes, stack, tags.TagTemplate())
+	var at int32 = lastTemplate(nodes, stack)
+	if at >= 0 {
+		port.CellsDrop(stack, at)
+	}
 	AfeClear(afe)
 	TmsPop(st)
 	ResetMode(nodes, stack, st)
@@ -3007,6 +3070,26 @@ func walksThrough(tag int32) int32 {
 	return 0
 }
 
+func listItemMatch(t int32, tag int32) int32 {
+	// `<dd>` AND `<dt>` CLOSE EACH OTHER, which the spec writes as two
+	// steps of one loop rather than one step per tag -- so `<dd><dt>`
+	// is two siblings and not a nest. `<li>` closes only `<li>`.
+	if t == tag {
+		return 1
+	}
+	if tag == tags.TagDd() {
+		if t == tags.TagDt() {
+			return 1
+		}
+	}
+	if tag == tags.TagDt() {
+		if t == tags.TagDd() {
+			return 1
+		}
+	}
+	return 0
+}
+
 func closeListItem(nodes *port.Cells, stack *port.Cells, tag int32) int32 {
 	// The `li`/`dd`/`dt` loop: walk down closing an open one, and stop
 	// at a special element -- EXCEPT `address`, `div` and `p`, which
@@ -3019,13 +3102,13 @@ func closeListItem(nodes *port.Cells, stack *port.Cells, tag int32) int32 {
 			more = 0
 		} else {
 			var t int32 = dom.NodeAt(nodes, port.CellsAt(stack, i), dom.NfTag())
-			if t == tag {
-				ImpliedEndTags(nodes, stack, tag)
-				PopThrough(nodes, stack, tag)
+			if listItemMatch(t, tag) == 1 {
+				ImpliedEndTags(nodes, stack, t)
+				PopThrough(nodes, stack, t)
 				more = 0
 			} else if walksThrough(t) == 1 {
 				i -= 1
-			} else if tags.TagHas(t, tags.FlagSpecial()) == 1 {
+			} else if specialEl(nodes, port.CellsAt(stack, i)) == 1 {
 				more = 0
 			} else {
 				i -= 1
@@ -3195,6 +3278,11 @@ func bodyStart(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells,
 		closePIfOpenFor(tag, nodes, stack)
 		InsertElement(b, nodes, attrs, text, stack, toks, st)
 		PopNode(stack)
+		if tag == tags.TagInput() {
+			if hiddenInput(b, toks, Stg(st, StAttrs()), Stg(st, StAttrsEnd())) == 0 {
+				Sts(st, StFramesetOk(), 0)
+			}
+		}
 		if voidsFrameset(tag) == 1 {
 			Sts(st, StFramesetOk(), 0)
 		}

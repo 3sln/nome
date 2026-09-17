@@ -315,6 +315,41 @@ public final class Tree {
     public static int scTable() {
         return 3;
     }
+    public static int specialEl(nome.Port.Cells nodes, int el) {
+        // Is this element in the SPECIAL category? Namespace-qualified, as
+        // scope is and for the same reason: an HTML `<desc>` is an ordinary
+        // element and an SVG one is special, and `title` is special in both.
+        // 
+        // Reading the flag alone made `<svg><em><desc></em>` reparent the
+        // `desc` out of the `em` -- the adoption agency took it for the
+        // furthest block, which only a special element can be.
+        int t = Dom.nodeAt(nodes, el, Dom.nfTag());
+        int space = Dom.nodeAt(nodes, el, Dom.nfNs());
+        if (space == Dom.nsHtml()) {
+            return Tags.tagHas(t, Tags.flagSpecial());
+        }
+        if (space == Dom.nsMathml()) {
+            if (Tags.tagHas(t, Tags.flagMathmlText()) == 1) {
+                return 1;
+            }
+            if (t == Tags.tagAnnotationXml()) {
+                return 1;
+            }
+            return 0;
+        }
+        if (space == Dom.nsSvg()) {
+            if (t == Tags.tagForeignobject()) {
+                return 1;
+            }
+            if (t == Tags.tagDesc()) {
+                return 1;
+            }
+            if (t == Tags.tagTitle()) {
+                return 1;
+            }
+        }
+        return 0;
+    }
     public static int scopeStops(int t, int space, int kind) {
         // Does this element end a scope walk of this kind?
         // 
@@ -366,9 +401,21 @@ public final class Tree {
             if (Tags.tagHas(t, Tags.flagMathmlText()) == 1) {
                 return 1;
             }
+            if (t == Tags.tagAnnotationXml()) {
+                return 1;
+            }
+            return 0;
         }
-        if (Tags.tagHas(t, Tags.flagHtmlPoint()) == 1) {
-            return 1;
+        if (space == Dom.nsSvg()) {
+            if (t == Tags.tagForeignobject()) {
+                return 1;
+            }
+            if (t == Tags.tagDesc()) {
+                return 1;
+            }
+            if (t == Tags.tagTitle()) {
+                return 1;
+            }
         }
         return 0;
     }
@@ -685,11 +732,15 @@ public final class Tree {
         return -1;
     }
     public static int lastTemplate(nome.Port.Cells nodes, nome.Port.Cells stack) {
-        // The stack position of the innermost `template`, or -1.
+        // The stack position of the innermost HTML `template`, or -1. See
+        // `has-template` for why the namespace is asked.
         int i = nome.Port.cellsLen(stack) - 1;
         while (i >= 0) {
-            if (Dom.nodeAt(nodes, nome.Port.cellsAt(stack, i), Dom.nfTag()) == Tags.tagTemplate()) {
-                return i;
+            int el = nome.Port.cellsAt(stack, i);
+            if (Dom.nodeAt(nodes, el, Dom.nfTag()) == Tags.tagTemplate()) {
+                if (Dom.nodeAt(nodes, el, Dom.nfNs()) == Dom.nsHtml()) {
+                    return i;
+                }
             }
             i -= 1;
         }
@@ -1140,7 +1191,7 @@ public final class Tree {
                     impliedEndTags(nodes, stack, tag);
                     nome.Port.cellsDrop(stack, i);
                     more = 0;
-                } else if (Tags.tagHas(t, Tags.flagSpecial()) == 1) {
+                } else if (specialEl(nodes, node) == 1) {
                     more = 0;
                 } else {
                     i -= 1;
@@ -1323,7 +1374,7 @@ public final class Tree {
         int n = nome.Port.cellsLen(stack);
         int i = from + 1;
         while (i < n) {
-            if (Tags.tagHas(Dom.nodeAt(nodes, nome.Port.cellsAt(stack, i), Dom.nfTag()), Tags.flagSpecial()) == 1) {
+            if (specialEl(nodes, nome.Port.cellsAt(stack, i)) == 1) {
                 return i;
             }
             i += 1;
@@ -1500,10 +1551,18 @@ public final class Tree {
         return 0;
     }
     public static int hasTemplate(nome.Port.Cells nodes, nome.Port.Cells stack) {
+        // AN HTML `template`, and `<svg><template>` is not one. Every rule
+        // that asks about templates -- where a fostered node goes, whether
+        // `<body>` merges its attributes, what an EOF pops -- means the
+        // HTML element, and an SVG element of the same name answered yes to
+        // all of them.
         int i = nome.Port.cellsLen(stack) - 1;
         while (i >= 0) {
-            if (Dom.nodeAt(nodes, nome.Port.cellsAt(stack, i), Dom.nfTag()) == Tags.tagTemplate()) {
-                return 1;
+            int el = nome.Port.cellsAt(stack, i);
+            if (Dom.nodeAt(nodes, el, Dom.nfTag()) == Tags.tagTemplate()) {
+                if (Dom.nodeAt(nodes, el, Dom.nfNs()) == Dom.nsHtml()) {
+                    return 1;
+                }
             }
             i -= 1;
         }
@@ -1724,7 +1783,10 @@ public final class Tree {
             return 0;
         }
         impliedEndTags(nodes, stack, -1);
-        popThrough(nodes, stack, Tags.tagTemplate());
+        int at = lastTemplate(nodes, stack);
+        if (at >= 0) {
+            nome.Port.cellsDrop(stack, at);
+        }
         afeClear(afe);
         tmsPop(st);
         resetMode(nodes, stack, st);
@@ -2798,6 +2860,25 @@ public final class Tree {
         }
         return 0;
     }
+    public static int listItemMatch(int t, int tag) {
+        // `<dd>` AND `<dt>` CLOSE EACH OTHER, which the spec writes as two
+        // steps of one loop rather than one step per tag -- so `<dd><dt>`
+        // is two siblings and not a nest. `<li>` closes only `<li>`.
+        if (t == tag) {
+            return 1;
+        }
+        if (tag == Tags.tagDd()) {
+            if (t == Tags.tagDt()) {
+                return 1;
+            }
+        }
+        if (tag == Tags.tagDt()) {
+            if (t == Tags.tagDd()) {
+                return 1;
+            }
+        }
+        return 0;
+    }
     public static int closeListItem(nome.Port.Cells nodes, nome.Port.Cells stack, int tag) {
         // The `li`/`dd`/`dt` loop: walk down closing an open one, and stop
         // at a special element -- EXCEPT `address`, `div` and `p`, which
@@ -2810,13 +2891,13 @@ public final class Tree {
                 more = 0;
             } else {
                 int t = Dom.nodeAt(nodes, nome.Port.cellsAt(stack, i), Dom.nfTag());
-                if (t == tag) {
-                    impliedEndTags(nodes, stack, tag);
-                    popThrough(nodes, stack, tag);
+                if (listItemMatch(t, tag) == 1) {
+                    impliedEndTags(nodes, stack, t);
+                    popThrough(nodes, stack, t);
                     more = 0;
                 } else if (walksThrough(t) == 1) {
                     i -= 1;
-                } else if (Tags.tagHas(t, Tags.flagSpecial()) == 1) {
+                } else if (specialEl(nodes, nome.Port.cellsAt(stack, i)) == 1) {
                     more = 0;
                 } else {
                     i -= 1;
@@ -2979,6 +3060,11 @@ public final class Tree {
             closePIfOpenFor(tag, nodes, stack);
             insertElement(b, nodes, attrs, text, stack, toks, st);
             popNode(stack);
+            if (tag == Tags.tagInput()) {
+                if (hiddenInput(b, toks, stg(st, stAttrs()), stg(st, stAttrsEnd())) == 0) {
+                    sts(st, stFramesetOk(), 0);
+                }
+            }
             if (voidsFrameset(tag) == 1) {
                 sts(st, stFramesetOk(), 0);
             }

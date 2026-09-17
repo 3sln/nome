@@ -273,6 +273,28 @@
 (defn ^:pub ^I32 sc-list [] (return 2))
 (defn ^:pub ^I32 sc-table [] (return 3))
 
+(defn ^I32 special-el [^Cells nodes ^I32 el]
+  (comment "Is this element in the SPECIAL category? Namespace-qualified, as")
+  (comment "scope is and for the same reason: an HTML `<desc>` is an ordinary")
+  (comment "element and an SVG one is special, and `title` is special in both.")
+  (comment "")
+  (comment "Reading the flag alone made `<svg><em><desc></em>` reparent the")
+  (comment "`desc` out of the `em` -- the adoption agency took it for the")
+  (comment "furthest block, which only a special element can be.")
+  (let [^I32 t (node-at nodes el (nf-tag))
+        ^I32 space (node-at nodes el (nf-ns))]
+    (if (== space (ns-html))
+      (return (tag-has t (flag-special))))
+    (if (== space (ns-mathml))
+      (do (if (== (tag-has t (flag-mathml-text)) 1) (return 1))
+          (if (== t (tag-annotation-xml)) (return 1))
+          (return 0)))
+    (if (== space (ns-svg))
+      (do (if (== t (tag-foreignobject)) (return 1))
+          (if (== t (tag-desc)) (return 1))
+          (if (== t (tag-title)) (return 1))))
+    (return 0)))
+
 (defn ^I32 scope-stops [^I32 t ^I32 space ^I32 kind]
   (comment "Does this element end a scope walk of this kind?")
   (comment "")
@@ -304,10 +326,19 @@
               (if (== t (tag-ul)) (return 1))))
         (return 0)))
   (if (== space (ns-mathml))
-    (if (== (tag-has t (flag-mathml-text)) 1)
-      (return 1)))
-  (if (== (tag-has t (flag-html-point)) 1)
-    (return 1))
+    (do (if (== (tag-has t (flag-mathml-text)) 1)
+          (return 1))
+        (if (== t (tag-annotation-xml))
+          (return 1))
+        (return 0)))
+  ;; AND THE SVG SET IS SVG'S. Reading `flag-html-point` without asking the
+  ;; namespace made an HTML `<desc>` or `<title>` a scoping element, which
+  ;; neither is -- the flag says which SVG elements are integration points and
+  ;; nothing about HTML.
+  (if (== space (ns-svg))
+    (do (if (== t (tag-foreignobject)) (return 1))
+        (if (== t (tag-desc)) (return 1))
+        (if (== t (tag-title)) (return 1))))
   (return 0))
 
 (defn ^:pub ^I32 in-scope [^Cells nodes ^Cells stack ^I32 tag ^I32 kind]
@@ -548,12 +579,15 @@
     (return -1)))
 
 (defn ^I32 last-template [^Cells nodes ^Cells stack]
-  (comment "The stack position of the innermost `template`, or -1.")
+  (comment "The stack position of the innermost HTML `template`, or -1. See")
+  (comment "`has-template` for why the namespace is asked.")
   (let [^:mut ^I32 i (- (cells-len stack) 1)]
     (while (>= i 0)
-      (do (if (== (node-at nodes (cells-at stack i) (nf-tag)) (tag-template))
-            (return i))
-          (set i (- i 1))))
+      (let [^I32 el (cells-at stack i)]
+        (if (== (node-at nodes el (nf-tag)) (tag-template))
+          (if (== (node-at nodes el (nf-ns)) (ns-html))
+            (return i)))
+        (set i (- i 1))))
     (return -1)))
 
 (defn ^:pub ^I32 foster-into [^Cells nodes ^Cells stack]
@@ -957,7 +991,7 @@
             (do (implied-end-tags nodes stack tag)
                 (cells-drop stack i)
                 (set more 0))
-            (if (== (tag-has t (flag-special)) 1)
+            (if (== (special-el nodes node) 1)
               (set more 0)
               (set i (- i 1)))))))
     (return 0)))
@@ -1138,8 +1172,7 @@
   (let [^I32 n (cells-len stack)
         ^:mut ^I32 i (+ from 1)]
     (while (< i n)
-      (do (if (== (tag-has (node-at nodes (cells-at stack i) (nf-tag))
-                           (flag-special)) 1)
+      (do (if (== (special-el nodes (cells-at stack i)) 1)
             (return i))
           (set i (+ i 1))))
     (return -1)))
@@ -1302,11 +1335,18 @@
     (return 0)))
 
 (defn ^:pub ^I32 has-template [^Cells nodes ^Cells stack]
+  (comment "AN HTML `template`, and `<svg><template>` is not one. Every rule")
+  (comment "that asks about templates -- where a fostered node goes, whether")
+  (comment "`<body>` merges its attributes, what an EOF pops -- means the")
+  (comment "HTML element, and an SVG element of the same name answered yes to")
+  (comment "all of them.")
   (let [^:mut ^I32 i (- (cells-len stack) 1)]
     (while (>= i 0)
-      (do (if (== (node-at nodes (cells-at stack i) (nf-tag)) (tag-template))
-            (return 1))
-          (set i (- i 1))))
+      (let [^I32 el (cells-at stack i)]
+        (if (== (node-at nodes el (nf-tag)) (tag-template))
+          (if (== (node-at nodes el (nf-ns)) (ns-html))
+            (return 1)))
+        (set i (- i 1))))
     (return 0)))
 
 (defn ^I32 span-is [^Blob b ^I32 at ^I32 span ^I32 want ^I32 a ^I32 c
@@ -1500,7 +1540,13 @@
   (if (== (has-template nodes stack) 0)
     (return 0))
   (implied-end-tags nodes stack -1)
-  (pop-through nodes stack (tag-template))
+  ;; THROUGH THE HTML TEMPLATE, not through the first element of that name.
+  ;; `<template><svg><template>` leaves an SVG `template` above the HTML one,
+  ;; and popping through that one left the real template open with its
+  ;; insertion mode already popped.
+  (let [^I32 at (last-template nodes stack)]
+    (if (>= at 0)
+      (cells-drop stack at)))
   (afe-clear afe)
   (tms-pop st)
   (reset-mode nodes stack st)
@@ -1533,6 +1579,7 @@
 
 (declarefn is-html-name)
 (declarefn mode-in-body)
+(declarefn hidden-input)
 (declarefn insert-renamed)
 (declarefn synth-void)
 
@@ -2318,6 +2365,20 @@
   (if (== tag (tag-p)) (return 1))
   (return 0))
 
+(defn ^I32 list-item-match [^I32 t ^I32 tag]
+  (comment "`<dd>` AND `<dt>` CLOSE EACH OTHER, which the spec writes as two")
+  (comment "steps of one loop rather than one step per tag -- so `<dd><dt>`")
+  (comment "is two siblings and not a nest. `<li>` closes only `<li>`.")
+  (if (== t tag)
+    (return 1))
+  (if (== tag (tag-dd))
+    (if (== t (tag-dt))
+      (return 1)))
+  (if (== tag (tag-dt))
+    (if (== t (tag-dd))
+      (return 1)))
+  (return 0))
+
 (defn ^I32 close-list-item [^:mut ^Cells nodes ^:mut ^Cells stack ^I32 tag]
   (comment "The `li`/`dd`/`dt` loop: walk down closing an open one, and stop")
   (comment "at a special element -- EXCEPT `address`, `div` and `p`, which")
@@ -2329,13 +2390,13 @@
       (if (< i 0)
         (set more 0)
         (let [^I32 t (node-at nodes (cells-at stack i) (nf-tag))]
-          (if (== t tag)
-            (do (implied-end-tags nodes stack tag)
-                (pop-through nodes stack tag)
+          (if (== (list-item-match t tag) 1)
+            (do (implied-end-tags nodes stack t)
+                (pop-through nodes stack t)
                 (set more 0))
             (if (== (walks-through t) 1)
               (set i (- i 1))
-              (if (== (tag-has t (flag-special)) 1)
+              (if (== (special-el nodes (cells-at stack i)) 1)
                 (set more 0)
                 (set i (- i 1))))))))
     (return 0)))
@@ -2503,6 +2564,14 @@
         ;; put something on the page. `<param>`, `<source>`, `<track>`,
         ;; `<col>` and the head's void elements do not, so
         ;; `<param><frameset>` is still a frameset document.
+        ;;
+        ;; `<input>` IS ON THE LIST UNLESS ITS TYPE IS HIDDEN, which is the
+        ;; same question the table modes ask of it and the same answer: a
+        ;; hidden input puts nothing on the page.
+        (if (== tag (tag-input))
+          (if (== (hidden-input b toks (stg st (st-attrs))
+                                (stg st (st-attrs-end))) 0)
+            (sts st (st-frameset-ok) 0)))
         (if (== (voids-frameset tag) 1)
           (sts st (st-frameset-ok) 0))
         (return 0)))

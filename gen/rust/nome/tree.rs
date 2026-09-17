@@ -316,6 +316,41 @@ pub fn sc_list() -> i32 {
 pub fn sc_table() -> i32 {
     return 3;
 }
+pub(crate) fn special_el(nodes: &mut crate::port::Cells, el: i32) -> i32 {
+    // Is this element in the SPECIAL category? Namespace-qualified, as
+    // scope is and for the same reason: an HTML `<desc>` is an ordinary
+    // element and an SVG one is special, and `title` is special in both.
+    // 
+    // Reading the flag alone made `<svg><em><desc></em>` reparent the
+    // `desc` out of the `em` -- the adoption agency took it for the
+    // furthest block, which only a special element can be.
+    let t: i32 = node_at(nodes, el, nf_tag());
+    let space: i32 = node_at(nodes, el, nf_ns());
+    if space == ns_html() {
+        return tag_has(t, flag_special());
+    }
+    if space == ns_mathml() {
+        if tag_has(t, flag_mathml_text()) == 1 {
+            return 1;
+        }
+        if t == tag_annotation_xml() {
+            return 1;
+        }
+        return 0;
+    }
+    if space == ns_svg() {
+        if t == tag_foreignobject() {
+            return 1;
+        }
+        if t == tag_desc() {
+            return 1;
+        }
+        if t == tag_title() {
+            return 1;
+        }
+    }
+    return 0;
+}
 pub(crate) fn scope_stops(t: i32, space: i32, kind: i32) -> i32 {
     // Does this element end a scope walk of this kind?
     // 
@@ -367,9 +402,21 @@ pub(crate) fn scope_stops(t: i32, space: i32, kind: i32) -> i32 {
         if tag_has(t, flag_mathml_text()) == 1 {
             return 1;
         }
+        if t == tag_annotation_xml() {
+            return 1;
+        }
+        return 0;
     }
-    if tag_has(t, flag_html_point()) == 1 {
-        return 1;
+    if space == ns_svg() {
+        if t == tag_foreignobject() {
+            return 1;
+        }
+        if t == tag_desc() {
+            return 1;
+        }
+        if t == tag_title() {
+            return 1;
+        }
     }
     return 0;
 }
@@ -686,11 +733,15 @@ pub(crate) fn last_table(nodes: &mut crate::port::Cells, stack: &mut crate::port
     return -1;
 }
 pub(crate) fn last_template(nodes: &mut crate::port::Cells, stack: &mut crate::port::Cells) -> i32 {
-    // The stack position of the innermost `template`, or -1.
+    // The stack position of the innermost HTML `template`, or -1. See
+    // `has-template` for why the namespace is asked.
     let mut i: i32 = crate::port::cells_len(stack) - 1;
     while i >= 0 {
-        if node_at(nodes, crate::port::cells_at(stack, i), nf_tag()) == tag_template() {
-            return i;
+        let el: i32 = crate::port::cells_at(stack, i);
+        if node_at(nodes, el, nf_tag()) == tag_template() {
+            if node_at(nodes, el, nf_ns()) == ns_html() {
+                return i;
+            }
         }
         i -= 1;
     }
@@ -1141,7 +1192,7 @@ pub(crate) fn any_other_end_tag(mut nodes: &mut crate::port::Cells, mut stack: &
                 implied_end_tags(nodes, stack, tag);
                 crate::port::cells_drop(stack, i);
                 more = 0;
-            } else if tag_has(t, flag_special()) == 1 {
+            } else if special_el(nodes, node) == 1 {
                 more = 0;
             } else {
                 i -= 1;
@@ -1324,7 +1375,7 @@ pub(crate) fn furthest_block(nodes: &mut crate::port::Cells, stack: &mut crate::
     let n: i32 = crate::port::cells_len(stack);
     let mut i: i32 = from + 1;
     while i < n {
-        if tag_has(node_at(nodes, crate::port::cells_at(stack, i), nf_tag()), flag_special()) == 1 {
+        if special_el(nodes, crate::port::cells_at(stack, i)) == 1 {
             return i;
         }
         i += 1;
@@ -1501,10 +1552,18 @@ pub(crate) fn open_formatting(b: &[u8], mut nodes: &mut crate::port::Cells, mut 
     return 0;
 }
 pub fn has_template(nodes: &mut crate::port::Cells, stack: &mut crate::port::Cells) -> i32 {
+    // AN HTML `template`, and `<svg><template>` is not one. Every rule
+    // that asks about templates -- where a fostered node goes, whether
+    // `<body>` merges its attributes, what an EOF pops -- means the
+    // HTML element, and an SVG element of the same name answered yes to
+    // all of them.
     let mut i: i32 = crate::port::cells_len(stack) - 1;
     while i >= 0 {
-        if node_at(nodes, crate::port::cells_at(stack, i), nf_tag()) == tag_template() {
-            return 1;
+        let el: i32 = crate::port::cells_at(stack, i);
+        if node_at(nodes, el, nf_tag()) == tag_template() {
+            if node_at(nodes, el, nf_ns()) == ns_html() {
+                return 1;
+            }
         }
         i -= 1;
     }
@@ -1725,7 +1784,10 @@ pub(crate) fn close_template(mut nodes: &mut crate::port::Cells, mut stack: &mut
         return 0;
     }
     implied_end_tags(nodes, stack, -1);
-    pop_through(nodes, stack, tag_template());
+    let at: i32 = last_template(nodes, stack);
+    if at >= 0 {
+        crate::port::cells_drop(stack, at);
+    }
     afe_clear(afe);
     tms_pop(st);
     reset_mode(nodes, stack, st);
@@ -2799,6 +2861,25 @@ pub(crate) fn walks_through(tag: i32) -> i32 {
     }
     return 0;
 }
+pub(crate) fn list_item_match(t: i32, tag: i32) -> i32 {
+    // `<dd>` AND `<dt>` CLOSE EACH OTHER, which the spec writes as two
+    // steps of one loop rather than one step per tag -- so `<dd><dt>`
+    // is two siblings and not a nest. `<li>` closes only `<li>`.
+    if t == tag {
+        return 1;
+    }
+    if tag == tag_dd() {
+        if t == tag_dt() {
+            return 1;
+        }
+    }
+    if tag == tag_dt() {
+        if t == tag_dd() {
+            return 1;
+        }
+    }
+    return 0;
+}
 pub(crate) fn close_list_item(mut nodes: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, tag: i32) -> i32 {
     // The `li`/`dd`/`dt` loop: walk down closing an open one, and stop
     // at a special element -- EXCEPT `address`, `div` and `p`, which
@@ -2811,13 +2892,13 @@ pub(crate) fn close_list_item(mut nodes: &mut crate::port::Cells, mut stack: &mu
             more = 0;
         } else {
             let t: i32 = node_at(nodes, crate::port::cells_at(stack, i), nf_tag());
-            if t == tag {
-                implied_end_tags(nodes, stack, tag);
-                pop_through(nodes, stack, tag);
+            if list_item_match(t, tag) == 1 {
+                implied_end_tags(nodes, stack, t);
+                pop_through(nodes, stack, t);
                 more = 0;
             } else if walks_through(t) == 1 {
                 i -= 1;
-            } else if tag_has(t, flag_special()) == 1 {
+            } else if special_el(nodes, crate::port::cells_at(stack, i)) == 1 {
                 more = 0;
             } else {
                 i -= 1;
@@ -2980,6 +3061,11 @@ pub(crate) fn body_start(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs
         close_p_if_open_for(tag, nodes, stack);
         insert_element(b, nodes, attrs, text, stack, toks, st);
         pop_node(stack);
+        if tag == tag_input() {
+            if hidden_input(b, toks, stg(st, st_attrs()), stg(st, st_attrs_end())) == 0 {
+                sts(st, st_frameset_ok(), 0);
+            }
+        }
         if voids_frameset(tag) == 1 {
             sts(st, st_frameset_ok(), 0);
         }

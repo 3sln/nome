@@ -315,6 +315,41 @@ public static class Tree {
     public static int ScTable() {
         return 3;
     }
+    internal static int SpecialEl(nome.Port.Cells nodes, int el) {
+        // Is this element in the SPECIAL category? Namespace-qualified, as
+        // scope is and for the same reason: an HTML `<desc>` is an ordinary
+        // element and an SVG one is special, and `title` is special in both.
+        // 
+        // Reading the flag alone made `<svg><em><desc></em>` reparent the
+        // `desc` out of the `em` -- the adoption agency took it for the
+        // furthest block, which only a special element can be.
+        int t = Dom.NodeAt(nodes, el, Dom.NfTag());
+        int space = Dom.NodeAt(nodes, el, Dom.NfNs());
+        if (space == Dom.NsHtml()) {
+            return Tags.TagHas(t, Tags.FlagSpecial());
+        }
+        if (space == Dom.NsMathml()) {
+            if (Tags.TagHas(t, Tags.FlagMathmlText()) == 1) {
+                return 1;
+            }
+            if (t == Tags.TagAnnotationXml()) {
+                return 1;
+            }
+            return 0;
+        }
+        if (space == Dom.NsSvg()) {
+            if (t == Tags.TagForeignobject()) {
+                return 1;
+            }
+            if (t == Tags.TagDesc()) {
+                return 1;
+            }
+            if (t == Tags.TagTitle()) {
+                return 1;
+            }
+        }
+        return 0;
+    }
     internal static int ScopeStops(int t, int space, int kind) {
         // Does this element end a scope walk of this kind?
         // 
@@ -366,9 +401,21 @@ public static class Tree {
             if (Tags.TagHas(t, Tags.FlagMathmlText()) == 1) {
                 return 1;
             }
+            if (t == Tags.TagAnnotationXml()) {
+                return 1;
+            }
+            return 0;
         }
-        if (Tags.TagHas(t, Tags.FlagHtmlPoint()) == 1) {
-            return 1;
+        if (space == Dom.NsSvg()) {
+            if (t == Tags.TagForeignobject()) {
+                return 1;
+            }
+            if (t == Tags.TagDesc()) {
+                return 1;
+            }
+            if (t == Tags.TagTitle()) {
+                return 1;
+            }
         }
         return 0;
     }
@@ -685,11 +732,15 @@ public static class Tree {
         return -1;
     }
     internal static int LastTemplate(nome.Port.Cells nodes, nome.Port.Cells stack) {
-        // The stack position of the innermost `template`, or -1.
+        // The stack position of the innermost HTML `template`, or -1. See
+        // `has-template` for why the namespace is asked.
         int i = nome.Port.CellsLen(stack) - 1;
         while (i >= 0) {
-            if (Dom.NodeAt(nodes, nome.Port.CellsAt(stack, i), Dom.NfTag()) == Tags.TagTemplate()) {
-                return i;
+            int el = nome.Port.CellsAt(stack, i);
+            if (Dom.NodeAt(nodes, el, Dom.NfTag()) == Tags.TagTemplate()) {
+                if (Dom.NodeAt(nodes, el, Dom.NfNs()) == Dom.NsHtml()) {
+                    return i;
+                }
             }
             i -= 1;
         }
@@ -1140,7 +1191,7 @@ public static class Tree {
                     ImpliedEndTags(nodes, stack, tag);
                     nome.Port.CellsDrop(stack, i);
                     more = 0;
-                } else if (Tags.TagHas(t, Tags.FlagSpecial()) == 1) {
+                } else if (SpecialEl(nodes, node) == 1) {
                     more = 0;
                 } else {
                     i -= 1;
@@ -1323,7 +1374,7 @@ public static class Tree {
         int n = nome.Port.CellsLen(stack);
         int i = from + 1;
         while (i < n) {
-            if (Tags.TagHas(Dom.NodeAt(nodes, nome.Port.CellsAt(stack, i), Dom.NfTag()), Tags.FlagSpecial()) == 1) {
+            if (SpecialEl(nodes, nome.Port.CellsAt(stack, i)) == 1) {
                 return i;
             }
             i += 1;
@@ -1500,10 +1551,18 @@ public static class Tree {
         return 0;
     }
     public static int HasTemplate(nome.Port.Cells nodes, nome.Port.Cells stack) {
+        // AN HTML `template`, and `<svg><template>` is not one. Every rule
+        // that asks about templates -- where a fostered node goes, whether
+        // `<body>` merges its attributes, what an EOF pops -- means the
+        // HTML element, and an SVG element of the same name answered yes to
+        // all of them.
         int i = nome.Port.CellsLen(stack) - 1;
         while (i >= 0) {
-            if (Dom.NodeAt(nodes, nome.Port.CellsAt(stack, i), Dom.NfTag()) == Tags.TagTemplate()) {
-                return 1;
+            int el = nome.Port.CellsAt(stack, i);
+            if (Dom.NodeAt(nodes, el, Dom.NfTag()) == Tags.TagTemplate()) {
+                if (Dom.NodeAt(nodes, el, Dom.NfNs()) == Dom.NsHtml()) {
+                    return 1;
+                }
             }
             i -= 1;
         }
@@ -1724,7 +1783,10 @@ public static class Tree {
             return 0;
         }
         ImpliedEndTags(nodes, stack, -1);
-        PopThrough(nodes, stack, Tags.TagTemplate());
+        int at = LastTemplate(nodes, stack);
+        if (at >= 0) {
+            nome.Port.CellsDrop(stack, at);
+        }
         AfeClear(afe);
         TmsPop(st);
         ResetMode(nodes, stack, st);
@@ -2798,6 +2860,25 @@ public static class Tree {
         }
         return 0;
     }
+    internal static int ListItemMatch(int t, int tag) {
+        // `<dd>` AND `<dt>` CLOSE EACH OTHER, which the spec writes as two
+        // steps of one loop rather than one step per tag -- so `<dd><dt>`
+        // is two siblings and not a nest. `<li>` closes only `<li>`.
+        if (t == tag) {
+            return 1;
+        }
+        if (tag == Tags.TagDd()) {
+            if (t == Tags.TagDt()) {
+                return 1;
+            }
+        }
+        if (tag == Tags.TagDt()) {
+            if (t == Tags.TagDd()) {
+                return 1;
+            }
+        }
+        return 0;
+    }
     internal static int CloseListItem(nome.Port.Cells nodes, nome.Port.Cells stack, int tag) {
         // The `li`/`dd`/`dt` loop: walk down closing an open one, and stop
         // at a special element -- EXCEPT `address`, `div` and `p`, which
@@ -2810,13 +2891,13 @@ public static class Tree {
                 more = 0;
             } else {
                 int t = Dom.NodeAt(nodes, nome.Port.CellsAt(stack, i), Dom.NfTag());
-                if (t == tag) {
-                    ImpliedEndTags(nodes, stack, tag);
-                    PopThrough(nodes, stack, tag);
+                if (ListItemMatch(t, tag) == 1) {
+                    ImpliedEndTags(nodes, stack, t);
+                    PopThrough(nodes, stack, t);
                     more = 0;
                 } else if (WalksThrough(t) == 1) {
                     i -= 1;
-                } else if (Tags.TagHas(t, Tags.FlagSpecial()) == 1) {
+                } else if (SpecialEl(nodes, nome.Port.CellsAt(stack, i)) == 1) {
                     more = 0;
                 } else {
                     i -= 1;
@@ -2979,6 +3060,11 @@ public static class Tree {
             ClosePIfOpenFor(tag, nodes, stack);
             InsertElement(b, nodes, attrs, text, stack, toks, st);
             PopNode(stack);
+            if (tag == Tags.TagInput()) {
+                if (HiddenInput(b, toks, Stg(st, StAttrs()), Stg(st, StAttrsEnd())) == 0) {
+                    Sts(st, StFramesetOk(), 0);
+                }
+            }
             if (VoidsFrameset(tag) == 1) {
                 Sts(st, StFramesetOk(), 0);
             }

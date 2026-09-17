@@ -779,7 +779,7 @@ live with it.
   - [x] **P2.7c** — every insertion mode the spec now has. That is **21**,
     not 23: "in select" and "in select in table" were REMOVED, and the current
     enumerated list in the spec has neither. Their rules live in `in body`.
-    **1913 of 1960 WPT tree-construction tests pass (97.6%)**, fragments
+    **1921 of 1960 WPT tree-construction tests pass (98.0%)**, fragments
     included; `bb treeconf`. A further 14 are `#script-on`, which asks what a
     parser does when it runs script — not applicable rather than failing, by
     SPEC §4.
@@ -823,10 +823,30 @@ live with it.
       target", and the template step is the last one in that algorithm —
       `<template><i><menu>Foo</i>` put the rebuilt `menu` on the template
       element, beside its content rather than in it.
-  - [x] **Thirty-four systematic bugs, found by reading the biggest failing
-    bucket rather than the first failing test.** Together they were worth 142
+  - [x] **Thirty-nine systematic bugs, found by reading the biggest failing
+    bucket rather than the first failing test.** Together they were worth 150
     tests, and almost none was in the mode it showed up in. Five more, after
-    the twenty-nine below:
+    the thirty-four below, and three of them are the same mistake in three
+    tables:
+    - **"SPECIAL" IS NAMESPACE-QUALIFIED**, like scope. An HTML `<desc>` is an
+      ordinary element and an SVG one is special, and `title` is special in
+      both — so `<svg><em><desc></em>` had the adoption agency take the `desc`
+      for the furthest block, which only a special element can be, and
+      reparent it out of the `em`.
+    - **And the SVG scoping set is SVG's.** Reading `flag-html-point` without
+      asking the namespace had made an HTML `<desc>` or `<title>` a scoping
+      element, which neither is.
+    - **A `<template>` on the stack means an HTML one.** Every rule that asks
+      about templates — where a fostered node goes, whether `<body>` merges
+      its attributes, what an EOF pops — means the HTML element, and an
+      `<svg><template>` answered yes to all of them. Popping "through a
+      template" had the same bug and left the real one open with its insertion
+      mode already gone.
+    - **`<dd>` and `<dt>` close each other**, which the spec writes as two
+      steps of one loop rather than one step per tag.
+    - **A non-hidden `<input>` rules out a frameset** — the same question the
+      table modes ask of it, and the same answer: a hidden input puts nothing
+      on the page.
     - **`<a>` REMOVES THE OPEN `<a>` EVEN WHEN THE ADOPTION AGENCY COULD NOT.**
       The spec says "if the adoption agency algorithm didn't already remove
       it", and the algorithm returns having done nothing when the formatting
@@ -1799,6 +1819,7 @@ would rather kin stayed still).
 | [ ] | D161 | Newline normalisation happens in `text-span`, not in the tokenizer | The spec normalises the input STREAM before tokenizing, and a `Blob` is read-only — but every character that reaches the tree comes through one function, so doing it there is the same answer. The `<pre>` newline rule then has to read a CR as a newline itself, and `\r\n` as one newline of two bytes |
 | [ ] | D162 | A character run is SPLIT where the mode changes and FILTERED where it does not | Around the head the first non-whitespace character switches the mode, so the run is cut at it. In the frameset modes nothing changes, so every whitespace character is kept and every other dropped — `<frameset> te st` holds two spaces. Both come from the same mismatch: the spec reads characters one at a time and nome hands over runs |
 | [ ] | D163 | The `<a>` start tag removes the open `<a>` from the list and the stack even when the adoption agency did nothing | The spec says "if the adoption agency algorithm didn't already remove it", and the algorithm returns having done nothing when the formatting element is on the stack but NOT IN SCOPE. `<a><table><a>` is that case — a table stops a default-scope walk — and without the removal everything after the table nests inside the first `<a>` |
+| [ ] | D164 | Every element CATEGORY the parser tests — special, scope, template — is namespace-qualified, and the generated tables hold the HTML half only | The spec's lists name elements, not tag names. The foreign halves are the integration points and are read off the flags that already name them. Three tables had the same bug and each showed up as a different symptom: a `desc` reparented out of an `em`, an HTML `<title>` stopping a scope walk, and an `<svg><template>` answering every question the HTML one should |
 | [ ] | D126 | The flattened tree answers a node's CHILDREN, not its successor | A flattened `next sibling` would have to know how the node was reached -- as a slot's assignment or as a plain child -- and there is nowhere to keep that. Children at a time needs no memory of the walk, and it is the shape layout wants: a box tree is built from a node's children |
 | [ ] | D125 | A slot's assignment is stored ONE WAY and derived the other | `slotof[n]` is the slot a node went to; a slot's list is the host's children whose `slotof` is that slot, in tree order. Storing the list as well would be storing the same fact twice, and two copies of a fact are a chance for them to disagree -- which is the bug an arena is supposed to make impossible |
 | [ ] | D124 | A pipeline's exit status is the gate, and reading its tail is not | The identity gate had been failing on the Rust arm for a commit, because `check … \| tail -3` shows three of four targets and the pipeline's status is `tail`'s. The rule is to read what the gate RETURNS; a gate whose output is skimmed is a gate that has been turned off |

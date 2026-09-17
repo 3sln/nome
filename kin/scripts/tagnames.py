@@ -72,6 +72,11 @@ assert len(names) == len(NAMES), "duplicate in the list"
 
 # The categories the algorithm tests. A name's flags are looked up by the same
 # id its name is, so every "is this special?" is one array read.
+# The "special" category, the HTML ones ONLY -- like `SCOPE`, and for the same
+# reason: the spec's list is namespace-qualified. An HTML `<desc>` is an
+# ordinary element and an SVG one is special, and `title` is special in both.
+# The MathML and SVG halves are read off `MATHML_TEXT` and `HTML_POINT` by
+# `special-el`.
 SPECIAL = set("""
 address applet area article aside base basefont bgsound blockquote body br
 button caption center col colgroup dd details dir div dl dt embed fieldset
@@ -80,7 +85,6 @@ hgroup hr html iframe img input keygen li link listing main marquee menu meta
 nav noembed noframes noscript object ol p param plaintext pre script search
 section source style summary table tbody td template textarea tfoot th
 thead title tr track ul wbr xmp
-mi mo mn ms mtext annotation-xml foreignobject desc
 """.split())
 
 FORMATTING = set("a b big code em font i nobr s small strike strong tt u".split())
