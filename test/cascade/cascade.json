@@ -594,6 +594,286 @@
    "want": {
     "color": "red"
    }
+  },
+  {
+   "name": "an unlayered rule beats a layer however late the layer is",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { color: blue } @layer a { p { color: red } }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "color": "blue"
+   }
+  },
+  {
+   "name": "a later layer beats an earlier one",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "@layer a, b; @layer a { p { color: red } } @layer b { p { color: blue } }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "color": "blue"
+   }
+  },
+  {
+   "name": "and the order is the layer's, not the block's",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "@layer a, b; @layer b { p { color: blue } } @layer a { p { color: red } }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "color": "blue"
+   }
+  },
+  {
+   "name": "importance reverses the layers",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "@layer a, b; @layer a { p { color: red !important } } @layer b { p { color: blue !important } }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "color": "red"
+   }
+  },
+  {
+   "name": "an important layered rule beats an important unlayered one",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "@layer a { p { color: red !important } } p { color: blue !important }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "color": "red"
+   }
+  },
+  {
+   "name": "a layer beats specificity",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "@layer a, b; @layer a { #p { color: red } } @layer b { p { color: blue } }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "color": "blue"
+   }
+  },
+  {
+   "name": "a nested layer sorts before its parent",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "@layer a; @layer b; @layer a.c { p { color: teal } } @layer a { p { color: red } }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "color": "red"
+   }
+  },
+  {
+   "name": "and before a sibling of its parent declared later",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "@layer a; @layer b; @layer b { p { color: blue } } @layer a.c { p { color: teal } }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "color": "blue"
+   }
+  },
+  {
+   "name": "a dotted name is the same layer as a nested block",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "@layer a.c { p { color: red } } @layer a { @layer c { p { color: blue } } }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "color": "blue"
+   }
+  },
+  {
+   "name": "a layer declared twice keeps its first position",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "@layer a { p { color: red } } @layer b { p { color: blue } } @layer a { p { color: teal } }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "color": "blue"
+   }
+  },
+  {
+   "name": "an anonymous layer is its own layer",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "@layer { p { color: red !important } } @layer { p { color: blue !important } }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "color": "red"
+   }
+  },
+  {
+   "name": "and an anonymous layer is never merged with a named one",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "@layer a { p { color: red } } @layer { p { color: teal } } @layer a { p { color: blue } }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "color": "teal"
+   }
+  },
+  {
+   "name": "a layer inside a media block is still a layer",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "@media all { @layer a { p { color: red } } } p { color: blue }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "color": "blue"
+   }
+  },
+  {
+   "name": "the statement form fixes the order",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "@layer b, a; @layer a { p { color: red } } @layer b { p { color: blue } }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "color": "red"
+   }
+  },
+  {
+   "name": "an inline style beats a layer",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\" style=\"color: teal\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "@layer a { #p { color: blue } }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "color": "teal"
+   }
+  },
+  {
+   "name": "the origin outranks the layer",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "@layer a { p { color: red } }",
+     "origin": "user",
+     "ctx": 0
+    },
+    {
+     "css": "p { color: blue }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "color": "blue"
+   }
+  },
+  {
+   "name": "a layer name is case sensitive",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "@layer A, a; @layer a { p { color: blue } } @layer A { p { color: red } }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "color": "blue"
+   }
+  },
+  {
+   "name": "two sheets in one origin share a layer",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "@layer a, b; @layer b { p { color: red } }",
+     "origin": "author",
+     "ctx": 0
+    },
+    {
+     "css": "@layer a { p { color: blue } }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "color": "red"
+   }
   }
  ]
 }

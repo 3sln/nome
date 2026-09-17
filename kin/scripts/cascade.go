@@ -23,6 +23,7 @@ import (
 	"nome/cascade"
 	"nome/csstokens"
 	"nome/dom"
+	"nome/layers"
 	"nome/port"
 	"nome/propname"
 	"nome/sheet"
@@ -53,6 +54,9 @@ type built struct {
 	decls *port.Cells
 	sels  *port.Cells
 	toks  *port.Cells
+	// WHICH LAYER EACH RULE IS IN, per sheet, because a rule index is per
+	// sheet. The registry the indices point into is per ORIGIN.
+	owner *port.Cells
 }
 
 func originOf(name string) int32 {
@@ -121,10 +125,18 @@ func main() {
 		var sheets []built
 		cand := port.NewCells()
 		reg := port.NewCells()
-		for i, s := range cs.Sheets {
+
+		// ONE LAYER REGISTRY PER ORIGIN, because two author sheets that both
+		// say `@layer a` mean the same layer. So every sheet is parsed and
+		// scanned first, and only then is anything collected: a layer's slot
+		// is not known until every sheet that might name it has been read.
+		lys := map[int32]*port.Cells{}
+		lyText := map[int32]*port.Cells{}
+		ords := map[int32]*port.Cells{}
+		for _, s := range cs.Sheets {
 			sb := []byte(s.CSS)
 			b := built{sb, port.NewCells(), port.NewCells(), port.NewCells(),
-				port.NewCells()}
+				port.NewCells(), port.NewCells()}
 			csstokens.CssTokenize(b.toks, sb)
 			sheet.Build(b.rules, b.decls, b.sels, port.NewCells(),
 				port.NewCells(), port.NewCells(), sb, b.toks)
@@ -136,10 +148,23 @@ func main() {
 				port.NewCells(), port.NewCells(), port.NewCells(),
 				port.NewCells(), port.NewCells(), port.NewCells(),
 				b.rules, b.decls, sb, b.toks)
+			o := originOf(s.Origin)
+			if lys[o] == nil {
+				lys[o], lyText[o], ords[o] = port.NewCells(), port.NewCells(),
+					port.NewCells()
+			}
+			layers.LyScan(lys[o], lyText[o], b.owner, b.rules, sb, b.toks)
 			sheets = append(sheets, b)
+		}
+		for o, ly := range lys {
+			layers.LyOrder(ly, ords[o])
+		}
+		for i, s := range cs.Sheets {
+			o := originOf(s.Origin)
+			b := sheets[i]
 			cascade.CcCollect(cand, b.rules, b.decls, b.sels, nodes, attrs,
-				text, sb, b.toks, port.NewCells(), el, docEl, slotof, reg, -1,
-				int32(i), originOf(s.Origin), s.Ctx)
+				text, b.src, b.toks, port.NewCells(), b.owner, ords[o], el,
+				docEl, slotof, reg, -1, int32(i), o, s.Ctx)
 		}
 
 		// THE `style` ATTRIBUTE IS COLLECTED LAST, which costs nothing and
@@ -151,7 +176,7 @@ func main() {
 		if v := attrOf(nodes, attrs, text, el, "style"); v != "" {
 			ab := []byte(v)
 			b := built{ab, port.NewCells(), port.NewCells(), port.NewCells(),
-				port.NewCells()}
+				port.NewCells(), port.NewCells()}
 			csstokens.CssTokenize(b.toks, ab)
 			at := sheet.BuildStyle(b.rules, b.decls, b.sels, port.NewCells(),
 				port.NewCells(), port.NewCells(), ab, b.toks)

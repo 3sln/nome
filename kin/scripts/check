@@ -15,7 +15,7 @@
 set -e
 cd "$(dirname "$0")/../.."
 
-expected="6 21 6 88 2 99577 749 2296 -152 5 1700000000 586868382 315 952767 328805632 1624994248 -301233445 2172128 3422823 1018947 2880 67276608 -287844332 120108 -1960967737 333301 -2043031339 -1498030004 265110570 425140819 -1120952211 1 1 37629 2320"
+expected="6 21 6 88 2 99577 749 2296 -152 5 1700000000 586868382 315 952767 328805632 1624994248 -301233445 2172128 3422823 1018947 2880 67276608 -287844332 120108 -1960967737 333301 -215244683 536565108 1781385445 265110570 425140819 -1120952211 1 1 37629 2320"
 work=$(mktemp -d "${TMPDIR:-/tmp}/nome-check.XXXXXX")
 # THE FONT IS AN ARGUMENT, not a path each language guesses at. Every target
 # runs from its own directory under $work, so a relative path would mean four
@@ -100,6 +100,7 @@ cp host/rust/src/port.rs "$work/rust/port.rs"
   echo "pub mod cssvalues;"
   echo "pub mod annot;"
   echo "pub mod cascade;"
+  echo "pub mod layers;"
   echo "pub mod expand;"
   echo "pub mod registry;"
   echo "pub mod sheet;"
@@ -137,6 +138,7 @@ cp host/rust/src/port.rs "$work/rust/port.rs"
 cat > "$work/rust/main.rs" <<'MAIN'
 mod nome;
 mod port;
+const LAYER: &[u8] = b"@layer a, b; @layer a.c { p{color:red} } @layer { q{color:red} } @layer A { @layer c { r{color:red} } } s{color:red} @media all { @layer b { t{color:red} } }";
 const STYLE: &[u8] = b"color: red; width: 3px !important; nope: 1; color: blue";
 const SEL: &[u8] = b"a.b#c[d|=\"e\" i] > p:nth-child(2n+1), :not(.x) ~ q, *|r, |s";
 const CSS: &[u8] = b"a.b#c{--x:1e5 10px 50% url(u) \"s\" @m /*c*/ !}";
@@ -177,7 +179,7 @@ const DATAURL: &[u8] = b"data:image/png ; CHARSET=x ;base64,iVBORw0KGgoAAAANSUhE
 const SHEET: &[u8] = b"@import url(a.css);#x .y, a > b{color:red;margin:0 !important;color:not-a-colour;frobnicate:1;--k:anything}@media print{p{font-size:12pt;.k{color:blue;width:red}}}@font-face{font-family:F;src:url(f.woff)}";
 const MATH: &[u8] = b"calc(round(up, mod(-18px, 7px), 3px) + abs(sign(-3)) * clamp(1em, 2.54cm / 3 + 10%, 90px))";
 const PARSE: &[u8] = b"<!DOCTYPE html><p id=a>x<b>y</p>z<li>1<li>2<br>&amp;<!--c-->";
-use nome::{annot, bytes, cascade, cells, cmap, url, dataurl, csstokens, cssvalues, dom, expand, flat, media, propname, registry, selectors, sheet, slots, supports, tree, values, fixpoint, fragment, gsub, hello, ir, stamp, tokens, tracks};
+use nome::{annot, bytes, cascade, cells, cmap, url, dataurl, csstokens, cssvalues, dom, expand, flat, layers, media, propname, registry, selectors, sheet, slots, supports, tree, values, fixpoint, fragment, gsub, hello, ir, stamp, tokens, tracks};
 fn main() {
     let font = std::fs::read(std::env::args().nth(1).unwrap()).unwrap();
     let mut cs = port::Cells::new();
@@ -199,7 +201,7 @@ fn main() {
         tree::build(SLOTS, &mut sn, &mut sa, &mut stx, &mut k1, &mut k2,
                     &mut k3, &mut k4);
     }
-    println!("{} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {}",
+    println!("{} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {}",
              hello::gcd(12, 18), hello::gcd(42, 63),
              hello::label_bytes(), fragment::paginate(100), fixpoint::settle(100),
              bytes::probe(&[0x00, 0x01, 0x80, 0xFF, 0x12, 0x34, 0xFF, 0xFE]),
@@ -271,6 +273,20 @@ fn main() {
                                       &mut port::Cells::new(),
                                       &mut port::Cells::new(),
                                       &mut port::Cells::new(), STYLE, &mut yt)
+             },
+             {
+                 let mut zt = port::Cells::new();
+                 csstokens::css_tokenize(&mut zt, LAYER);
+                 layers::probe(&mut port::Cells::new(),
+                               &mut port::Cells::new(),
+                               &mut port::Cells::new(),
+                               &mut port::Cells::new(),
+                               &mut port::Cells::new(),
+                               &mut port::Cells::new(),
+                               &mut port::Cells::new(),
+                               &mut port::Cells::new(),
+                               &mut port::Cells::new(),
+                               &mut port::Cells::new(), LAYER, &mut zt)
              },
              {
                  let (mut xn, mut xa, mut xt) =
@@ -440,6 +456,8 @@ mkdir -p "$work/go/media"
 cp gen/go/media/media.go "$work/go/media/media.go"
 mkdir -p "$work/go/mediafeatures"
 cp gen/go/mediafeatures/mediafeatures.go "$work/go/mediafeatures/mediafeatures.go"
+mkdir -p "$work/go/layers"
+cp gen/go/layers/layers.go "$work/go/layers/layers.go"
 mkdir -p "$work/go/cascade"
 cp gen/go/cascade/cascade.go "$work/go/cascade/cascade.go"
 mkdir -p "$work/go/annot"
@@ -486,6 +504,7 @@ import (
 	"nome/selectors"
 	"nome/annot"
 	"nome/cascade"
+	"nome/layers"
 	"nome/expand"
 	"nome/registry"
 	"nome/sheet"
@@ -507,6 +526,17 @@ import (
 	"nome/fragment"
 	"nome/hello"
 )
+
+const layerSrc = "@layer a, b; @layer a.c { p{color:red} } @layer { q{color:red} } @layer A { @layer c { r{color:red} } } s{color:red} @media all { @layer b { t{color:red} } }"
+
+func layerProbe() int32 {
+	zt := port.NewCells()
+	csstokens.CssTokenize(zt, []byte(layerSrc))
+	return layers.Probe(port.NewCells(), port.NewCells(), port.NewCells(),
+		port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(),
+		port.NewCells(), port.NewCells(), port.NewCells(),
+		[]byte(layerSrc), zt)
+}
 
 const styleSrc = "color: red; width: 3px !important; nope: 1; color: blue"
 
@@ -725,6 +755,7 @@ func main() {
 		annot.Probe(port.NewCells(), port.NewCells()),
 		cascade.Probe(port.NewCells()),
 		styleProbe(),
+		layerProbe(),
 		walkProbe(),
 		slotProbe(),
 		flatProbe(),
@@ -763,9 +794,21 @@ JDK="${NOME_JDK:-/opt/homebrew/opt/openjdk}"
 [ -x "$JDK/bin/javac" ] || JDK=$(/usr/libexec/java_home 2>/dev/null || true)
 if [ -x "$JDK/bin/javac" ]; then
   mkdir -p "$work/java/nome"
-  cp gen/java/nome/Flat.java gen/java/nome/Slots.java gen/java/nome/Supports.java gen/java/nome/Grammar.java gen/java/nome/Values.java gen/java/nome/Props.java gen/java/nome/Propname.java gen/java/nome/Media.java gen/java/nome/Mediafeatures.java gen/java/nome/Cssparse.java gen/java/nome/Sheet.java gen/java/nome/Cssvalues.java gen/java/nome/Colornames.java gen/java/nome/Annot.java gen/java/nome/Cascade.java gen/java/nome/Expand.java gen/java/nome/Registry.java gen/java/nome/Selectors.java gen/java/nome/Csstokens.java gen/java/nome/Tags.java gen/java/nome/Tree.java gen/java/nome/Dom.java gen/java/nome/Cells.java gen/java/nome/Entities.java gen/java/nome/Hello.java gen/java/nome/Fragment.java gen/java/nome/Fixpoint.java gen/java/nome/Bytes.java gen/java/nome/Limits.java gen/java/nome/Cmap.java gen/java/nome/Url.java gen/java/nome/Base64.java gen/java/nome/Mime.java gen/java/nome/Dataurl.java gen/java/nome/Gsub.java gen/java/nome/Gpos.java gen/java/nome/Ir.java gen/java/nome/Tracks.java gen/java/nome/Stamp.java gen/java/nome/Tokens.java host/java/nome/Port.java "$work/java/nome/"
+  cp gen/java/nome/Flat.java gen/java/nome/Slots.java gen/java/nome/Supports.java gen/java/nome/Grammar.java gen/java/nome/Values.java gen/java/nome/Props.java gen/java/nome/Propname.java gen/java/nome/Media.java gen/java/nome/Mediafeatures.java gen/java/nome/Cssparse.java gen/java/nome/Sheet.java gen/java/nome/Cssvalues.java gen/java/nome/Colornames.java gen/java/nome/Annot.java gen/java/nome/Cascade.java gen/java/nome/Layers.java gen/java/nome/Expand.java gen/java/nome/Registry.java gen/java/nome/Selectors.java gen/java/nome/Csstokens.java gen/java/nome/Tags.java gen/java/nome/Tree.java gen/java/nome/Dom.java gen/java/nome/Cells.java gen/java/nome/Entities.java gen/java/nome/Hello.java gen/java/nome/Fragment.java gen/java/nome/Fixpoint.java gen/java/nome/Bytes.java gen/java/nome/Limits.java gen/java/nome/Cmap.java gen/java/nome/Url.java gen/java/nome/Base64.java gen/java/nome/Mime.java gen/java/nome/Dataurl.java gen/java/nome/Gsub.java gen/java/nome/Gpos.java gen/java/nome/Ir.java gen/java/nome/Tracks.java gen/java/nome/Stamp.java gen/java/nome/Tokens.java host/java/nome/Port.java "$work/java/nome/"
   cat > "$work/java/Main.java" <<'MAIN'
 public class Main {
+    static final String LAYER = "@layer a, b; @layer a.c { p{color:red} } @layer { q{color:red} } @layer A { @layer c { r{color:red} } } s{color:red} @media all { @layer b { t{color:red} } }";
+
+    static int layerProbe() {
+        byte[] zb = LAYER.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        nome.Port.Cells zt = nome.Port.newCells();
+        nome.Csstokens.cssTokenize(zt, zb);
+        return nome.Layers.probe(nome.Port.newCells(), nome.Port.newCells(),
+            nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
+            nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
+            nome.Port.newCells(), nome.Port.newCells(), zb, zt);
+    }
+
     static final String STYLE = "color: red; width: 3px !important; nope: 1; color: blue";
 
     static int styleProbe() {
@@ -1004,6 +1047,7 @@ public class Main {
                                  nome.Port.newCells())
                            + " " + nome.Cascade.probe(nome.Port.newCells())
                            + " " + styleProbe()
+                           + " " + layerProbe()
                            + " " + walkProbe()
                            + " " + slotProbe()
                            + " " + flatProbe()
@@ -1041,7 +1085,7 @@ public class Main {
     }
 }
 MAIN
-  if out=$(cd "$work/java" && "$JDK/bin/javac" -d . nome/Flat.java nome/Slots.java nome/Supports.java nome/Grammar.java nome/Values.java nome/Props.java nome/Propname.java nome/Media.java nome/Mediafeatures.java nome/Cssparse.java nome/Sheet.java nome/Cssvalues.java nome/Colornames.java nome/Annot.java nome/Cascade.java nome/Expand.java nome/Registry.java nome/Selectors.java nome/Csstokens.java nome/Tags.java nome/Tree.java nome/Dom.java nome/Cells.java nome/Entities.java nome/Hello.java nome/Fragment.java nome/Fixpoint.java nome/Bytes.java nome/Limits.java nome/Cmap.java nome/Url.java nome/Base64.java nome/Mime.java nome/Dataurl.java nome/Gsub.java nome/Gpos.java nome/Ir.java nome/Tracks.java nome/Stamp.java nome/Tokens.java nome/Port.java Main.java 2>&1 \
+  if out=$(cd "$work/java" && "$JDK/bin/javac" -d . nome/Flat.java nome/Slots.java nome/Supports.java nome/Grammar.java nome/Values.java nome/Props.java nome/Propname.java nome/Media.java nome/Mediafeatures.java nome/Cssparse.java nome/Sheet.java nome/Cssvalues.java nome/Colornames.java nome/Annot.java nome/Cascade.java nome/Layers.java nome/Expand.java nome/Registry.java nome/Selectors.java nome/Csstokens.java nome/Tags.java nome/Tree.java nome/Dom.java nome/Cells.java nome/Entities.java nome/Hello.java nome/Fragment.java nome/Fixpoint.java nome/Bytes.java nome/Limits.java nome/Cmap.java nome/Url.java nome/Base64.java nome/Mime.java nome/Dataurl.java nome/Gsub.java nome/Gpos.java nome/Ir.java nome/Tracks.java nome/Stamp.java nome/Tokens.java nome/Port.java Main.java 2>&1 \
              && "$JDK/bin/java" Main "$font" 2>&1); then
     report "java   " "$out"
   else
@@ -1054,7 +1098,7 @@ fi
 # --- C# ---------------------------------------------------------------------
 if command -v dotnet > /dev/null 2>&1; then
   mkdir -p "$work/cs"
-  cp gen/csharp/Nome/Flat.cs gen/csharp/Nome/Slots.cs gen/csharp/Nome/Supports.cs gen/csharp/Nome/Grammar.cs gen/csharp/Nome/Values.cs gen/csharp/Nome/Props.cs gen/csharp/Nome/Propname.cs gen/csharp/Nome/Media.cs gen/csharp/Nome/Mediafeatures.cs gen/csharp/Nome/Cssparse.cs gen/csharp/Nome/Sheet.cs gen/csharp/Nome/Cssvalues.cs gen/csharp/Nome/Colornames.cs gen/csharp/Nome/Annot.cs gen/csharp/Nome/Cascade.cs gen/csharp/Nome/Expand.cs gen/csharp/Nome/Registry.cs gen/csharp/Nome/Selectors.cs gen/csharp/Nome/Csstokens.cs gen/csharp/Nome/Tags.cs gen/csharp/Nome/Tree.cs gen/csharp/Nome/Dom.cs gen/csharp/Nome/Cells.cs gen/csharp/Nome/Entities.cs gen/csharp/Nome/Hello.cs gen/csharp/Nome/Fragment.cs gen/csharp/Nome/Fixpoint.cs gen/csharp/Nome/Bytes.cs gen/csharp/Nome/Limits.cs gen/csharp/Nome/Cmap.cs gen/csharp/Nome/Url.cs gen/csharp/Nome/Base64.cs gen/csharp/Nome/Mime.cs gen/csharp/Nome/Dataurl.cs gen/csharp/Nome/Gsub.cs gen/csharp/Nome/Gpos.cs gen/csharp/Nome/Ir.cs gen/csharp/Nome/Tracks.cs gen/csharp/Nome/Stamp.cs gen/csharp/Nome/Tokens.cs host/csharp/Nome/Port.cs "$work/cs/"
+  cp gen/csharp/Nome/Flat.cs gen/csharp/Nome/Slots.cs gen/csharp/Nome/Supports.cs gen/csharp/Nome/Grammar.cs gen/csharp/Nome/Values.cs gen/csharp/Nome/Props.cs gen/csharp/Nome/Propname.cs gen/csharp/Nome/Media.cs gen/csharp/Nome/Mediafeatures.cs gen/csharp/Nome/Cssparse.cs gen/csharp/Nome/Sheet.cs gen/csharp/Nome/Cssvalues.cs gen/csharp/Nome/Colornames.cs gen/csharp/Nome/Annot.cs gen/csharp/Nome/Cascade.cs gen/csharp/Nome/Layers.cs gen/csharp/Nome/Expand.cs gen/csharp/Nome/Registry.cs gen/csharp/Nome/Selectors.cs gen/csharp/Nome/Csstokens.cs gen/csharp/Nome/Tags.cs gen/csharp/Nome/Tree.cs gen/csharp/Nome/Dom.cs gen/csharp/Nome/Cells.cs gen/csharp/Nome/Entities.cs gen/csharp/Nome/Hello.cs gen/csharp/Nome/Fragment.cs gen/csharp/Nome/Fixpoint.cs gen/csharp/Nome/Bytes.cs gen/csharp/Nome/Limits.cs gen/csharp/Nome/Cmap.cs gen/csharp/Nome/Url.cs gen/csharp/Nome/Base64.cs gen/csharp/Nome/Mime.cs gen/csharp/Nome/Dataurl.cs gen/csharp/Nome/Gsub.cs gen/csharp/Nome/Gpos.cs gen/csharp/Nome/Ir.cs gen/csharp/Nome/Tracks.cs gen/csharp/Nome/Stamp.cs gen/csharp/Nome/Tokens.cs host/csharp/Nome/Port.cs "$work/cs/"
   cat > "$work/cs/Program.cs" <<'MAIN'
 const string SheetSrc = "@import url(a.css);#x .y, a > b{color:red;margin:0 !important;color:not-a-colour;frobnicate:1;--k:anything}@media print{p{font-size:12pt;.k{color:blue;width:red}}}@font-face{font-family:F;src:url(f.woff)}";
 byte[] font = System.IO.File.ReadAllBytes(args[0]);
@@ -1096,6 +1140,7 @@ System.Console.WriteLine(nome.Hello.Gcd(12, 18) + " " + nome.Hello.Gcd(42, 63)
                                nome.Port.NewCells())
                          + " " + nome.Cascade.Probe(nome.Port.NewCells())
                          + " " + StyleProbe()
+                         + " " + LayerProbe()
                          + " " + WalkProbe()
                          + " " + SlotProbe()
                          + " " + FlatProbe()
@@ -1234,6 +1279,15 @@ static int ColorProbe2() {
     return nome.Cssvalues.Probe(nome.Port.NewCells(), nome.Port.NewCells(),
         nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
         cb, ct);
+}
+static int LayerProbe() {
+    var zb = System.Text.Encoding.UTF8.GetBytes("@layer a, b; @layer a.c { p{color:red} } @layer { q{color:red} } @layer A { @layer c { r{color:red} } } s{color:red} @media all { @layer b { t{color:red} } }");
+    var zt = nome.Port.NewCells();
+    nome.Csstokens.CssTokenize(zt, zb);
+    return nome.Layers.Probe(nome.Port.NewCells(), nome.Port.NewCells(),
+        nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
+        nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
+        nome.Port.NewCells(), nome.Port.NewCells(), zb, zt);
 }
 static int StyleProbe() {
     var yb = System.Text.Encoding.UTF8.GetBytes(

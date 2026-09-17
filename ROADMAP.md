@@ -1934,7 +1934,8 @@ live with it.
 
 ### Cascade and resolve
 - [~] **P2.17 — Cascade**: origin, importance, specificity, order, inheritance,
-  computed values. `kin/cascade.kin`, `bb cascade`, `test/cascade/` — 39 of 39.
+  computed values. `kin/cascade.kin`, `kin/layers.kin`, `bb cascade`,
+  `test/cascade/` — 57 of 57.
   - [x] **A candidate arena, and one forward pass rather than a sort.** Every
     applying declaration is appended as a five-cell row
     `(prop, sheet, decl, rank, spec)` and `cc-winner` walks it once. A sort
@@ -1964,10 +1965,36 @@ live with it.
     `cc-collect` now descends `rf-first-kid` / `rf-next` and climbs
     `rf-parent`, which needs no stack because the tree has parent pointers.
     See D198.
-  - [ ] **`@layer`**, which is step 5 and sits between specificity and order.
-    Nothing parses `@layer` yet. The rank has no room reserved for it, so
-    this widens `cc-rank` rather than extending it — and the widening has to
-    keep importance reversing layer order the way it reverses origin order.
+  - [x] **SPEC §2 amended: the cascade list names all six steps.** It read
+    "origin and importance ordering, specificity, document order", which
+    omitted the encapsulation context, element-attached styles and cascade
+    layers — three of §6.1's six steps, all three now implemented. The list
+    reads as exhaustive, so it was understating what nome does rather than
+    describing something else. The amendment also says, once, that
+    transitions and animations are ABSENT rather than unimplemented: they are
+    origins in §6.1 and §4 has no script, so no code path could produce such
+    a declaration.
+  - [x] **`@layer`**, step 5. `kin/layers.kin`: a registry of layer names,
+    per ORIGIN rather than per sheet, because two author sheets that both say
+    `@layer a` mean the same layer. §6.4.2's order is a POST-ORDER walk of
+    the name tree, which `ly-order` hands out as one slot per layer; the
+    unlayered slot is the top one, and `layer-term` reverses it with
+    importance the way `ctx-term` reverses the context — in the opposite
+    direction, for the same reason. See D199, D200, D201.
+    - [x] The statement form `@layer a, b;`, which is what lets a sheet fix
+      its layer order up front.
+    - [x] Dotted names and nested blocks as the same tree — `@layer a.c` and
+      `@layer a { @layer c }` are one layer.
+    - [x] Anonymous layers, `@layer { }`, which are never merged with
+      anything: a name length of -1 rather than an empty run. Finding the
+      bug behind this is what the `!important` in that fixture is for.
+    - [x] A layer name is a `<custom-ident>` and so case SENSITIVE, unlike
+      the at-keyword above it.
+    - [ ] **`@import … layer(name)`**, which declares a layer from the
+      importing sheet. Nothing follows an `@import` yet, so there is no
+      imported sheet to put in one — P2.20's.
+    - [ ] **`revert-layer`**, which is a value rather than an ordering and
+      belongs with `revert`, below.
   - [x] **The inline `style` attribute as a candidate source.**
     `sheet/build-style` parses an attribute value as a DECLARATION LIST into
     one selectorless rule, and `cc-inline` collects it with the style bit set
@@ -2319,6 +2346,9 @@ would rather kin stayed still).
 | [ ] | D196 | Order of appearance is the ROW INDEX, and the tie goes to the later row | §6.1 step 6 needs a document order over declarations, and the arena already has one: the caller adds sheets in the document's order, a sheet's declarations are in written order, so a candidate's index IS its order of appearance. Nothing has to be recorded for it. The consequence is that the tie rule lives in exactly one place — `cc-beats` answering yes when rank and specificity are equal — and mutation testing confirmed it: the forward walk only ever asks with the later candidate on the left, so a comparison that answered no on a tie is the single change that turns `the last of two identical wins` red and nothing else |
 | [ ] | D197 | An inline `style` attribute is parsed as a DECLARATION LIST into one selectorless rule, and collected through its own door with no specificity | CSS Style Attributes makes the attribute a declaration list, not a stylesheet, which `sheet/build` already has a mode for -- so `build-style` is `build` with a different job mode and a `rk-style` root, and a `{` in the attribute is a bad declaration rather than a rule. The root is left WITHOUT A SELECTOR deliberately: `cc-collect` skips a rule whose `rf-sel` is -1, so handing a parsed attribute to the wrong collector gathers nothing instead of gathering it at the wrong tier. And `cc-inline` is a separate function rather than a flag, because §6.1 step 3 is a TIER -- an inline declaration beats every author rule of the same importance however specific, so specificity is not zero by coincidence, it is never asked. The origin is always author: a UA sheet has no element to attach to |
 | [ ] | D198 | The cascade walks the rule TREE in document order, not the rule arena in index order | `sheet/build` is a worklist (D83), so a rule's ARENA INDEX is the order it was BUILT and not the order it was written: an at-rule's body becomes a later job, so `@media all { p { color: red } } p { color: blue }` numbers the red declaration second and an index walk gave it the later row. Order of appearance is D196's row index, so getting the walk wrong got the sixth step of §6.1 wrong -- silently, and for every stylesheet with an at-rule in it. The walk descends `rf-first-kid` and `rf-next` and climbs `rf-parent`, which costs no arena and has no depth limit to get wrong, because rule 0 has neither a parent nor a sibling and so stops the climb on its own. It is also the only walk that can express an at-rule CONDITION: a false `@media` prunes a subtree, which an index walk cannot say |
+| [ ] | D199 | A CASCADE LAYER BELONGS TO AN ORIGIN, not to the sheet that named it | Two author stylesheets that both say `@layer a` mean the same layer, so the registry has to outlive the sheet: `ly-scan` is called once per sheet and accumulates, `ly-order` once after all of them. That ordering is also why nothing can be collected until every sheet has been read -- a layer's slot is not known until the last sheet that might name it has been seen, which turns the harness's one loop into three. And it is why a layer name is COPIED into a text arena rather than kept as a token range: the sheet whose bytes held the name is not the sheet asking about it |
+| [ ] | D200 | §6.4.2's layer order is a POST-ORDER walk of the name tree, and it is computed rather than stored | "Sorted by the order in which they first are declared, with nested layers grouped within their parent layers before any unlayered styles of the parent" is exactly post-order: a layer's sublayers get slots before the layer does. Declaration order is NOT the answer and differs whenever a sublayer is declared after a sibling of its parent -- `@layer a; @layer b; @layer a.c { }` declares `c` last and sorts it FIRST. So a row's index is declaration order and `ly-order`'s slot is cascade order, and the two are kept as separate things rather than one field that means both. The walk needs no stack: a layer holds its parent, `first-child` and `next-sibling` are scans, and layers are few enough that the scan is worth more than the asymptotics |
+| [ ] | D201 | UNLAYERED IS THE TOP SLOT rather than a special case, so the importance flip handles it for free | A declaration outside every layer sorts after every layer, which is a fact about a number once unlayered is given the largest slot there is. Then `layer-term` reversing with importance -- later wins normally, earlier wins when important -- also makes an important unlayered declaration lose to every important layered one, with nothing written for it. The ceiling is a clamp and not a wrap: a document with more layers than slots has its last ones tie at the top and fall through to specificity, where a wrap would let one of them beat the author's own unlayered rule, which is a wrong answer rather than a coarse one. `layer-term` and `ctx-term` flip in OPPOSITE directions and that is not an inconsistency -- importance hands the decision to whoever is further from the element's own author, and "later" and "inner" point opposite ways along that |
 | [ ] | D126 | The flattened tree answers a node's CHILDREN, not its successor | A flattened `next sibling` would have to know how the node was reached -- as a slot's assignment or as a plain child -- and there is nowhere to keep that. Children at a time needs no memory of the walk, and it is the shape layout wants: a box tree is built from a node's children |
 | [ ] | D125 | A slot's assignment is stored ONE WAY and derived the other | `slotof[n]` is the slot a node went to; a slot's list is the host's children whose `slotof` is that slot, in tree order. Storing the list as well would be storing the same fact twice, and two copies of a fact are a chance for them to disagree -- which is the bug an arena is supposed to make impossible |
 | [ ] | D124 | A pipeline's exit status is the gate, and reading its tail is not | The identity gate had been failing on the Rust arm for a commit, because `check … \| tail -3` shows three of four targets and the pipeline's status is `tail`'s. The rule is to read what the gate RETURNS; a gate whose output is skimmed is a gate that has been turned off |

@@ -43,9 +43,9 @@ public final class Cascade {
     public static int ctxLimit() {
         return 1023;
     }
-    public static int ccRank(int origin, int important, int ctx, int style) {
-        // Origin, importance, encapsulation context and the `style`
-        // attribute, packed so that a bigger rank wins.
+    public static int ccRank(int origin, int important, int ctx, int style, int layer) {
+        // Origin, importance, encapsulation context, the `style` attribute
+        // and the layer, packed so that a bigger rank wins.
         // 
         // THE CONTEXT FLIPS WITH IMPORTANCE, and this is the rule Shadow
         // DOM turns on: for a NORMAL declaration the OUTER context wins, so
@@ -59,22 +59,56 @@ public final class Cascade {
         // which is the order the spec lists and not the order a reader
         // guesses: an inline style loses to an important rule from an
         // inner tree.
+        // 
+        // THE LAYER IS LESS SIGNIFICANT THAN EITHER, and it flips with
+        // importance too -- in the OPPOSITE DIRECTION to the context, and
+        // that is not an inconsistency. Normally the LATER layer wins and
+        // the OUTER context wins; when it is important, the EARLIER layer
+        // wins and the INNER context wins. Both are the same rule --
+        // importance hands the decision to whoever is further from the
+        // element's own author -- and 
+        // later
+        //  and 
+        // inner
+        //  point opposite
+        // ways along it.
         int depth = ctx;
+        int slot = layer;
         if (depth < 0) {
             depth = 0;
         }
         if (depth > ctxLimit()) {
             depth = ctxLimit();
         }
-        int term = ifFlip(important, depth);
-        return (ccPrecedence(origin, important) * 2048) + ((term * 2) + style);
+        if (slot < 0) {
+            slot = Layers.lyUnlayered();
+        }
+        if (slot > Layers.lyUnlayered()) {
+            slot = Layers.lyUnlayered();
+        }
+        int term = ctxTerm(important, depth);
+        int lay = layerTerm(important, slot);
+        return (((((ccPrecedence(origin, important) * 1024) + term) * 2) + style) * 1024) + lay;
     }
-    public static int ifFlip(int important, int depth) {
+    public static int ctxTerm(int important, int depth) {
         // Deeper wins when it is important, shallower when it is not.
         if (important == 1) {
             return depth;
         }
         return ctxLimit() - depth;
+    }
+    public static int layerTerm(int important, int slot) {
+        // Later wins when it is normal, earlier when it is important.
+        // 
+        // UNLAYERED IS THE TOP SLOT, so this is also the rule that a
+        // declaration outside every layer beats every layered one and an
+        // important declaration outside every layer loses to all of them.
+        // Nothing special-cases it: `ly-unlayered` is a number and the
+        // flip does the rest.
+        if (important == 1) {
+            return Layers.lyUnlayered() - slot;
+        }
+        return slot;
     }
     public static int candStride() {
         return 5;
@@ -112,7 +146,7 @@ public final class Cascade {
         nome.Port.cellsPush(cand, spec);
         return row;
     }
-    public static int ccCollect(nome.Port.Cells cand, nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells sels, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] b, nome.Port.Cells toks, nome.Port.Cells bounds, int el, int root, nome.Port.Cells slotof, nome.Port.Cells reg, int scope, int which, int origin, int ctx) {
+    public static int ccCollect(nome.Port.Cells cand, nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells sels, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] b, nome.Port.Cells toks, nome.Port.Cells bounds, nome.Port.Cells owner, nome.Port.Cells ord, int el, int root, nome.Port.Cells slotof, nome.Port.Cells reg, int scope, int which, int origin, int ctx) {
         // Every declaration of this sheet that applies to `el`, appended as
         // candidates. Answers how many were added.
         // 
@@ -127,6 +161,10 @@ public final class Cascade {
         // `rf-first-kid` and `rf-next` and climbs `rf-parent`, which is
         // document order by construction, and needs no stack of its own
         // because the tree has parent pointers.
+        // 
+        // `owner` IS INDEXED BY RULE and says which layer each rule is
+        // in -- `nome.layers` fills it, per sheet, and `ord` turns a layer
+        // into the slot the cascade sorts by, per ORIGIN.
         // 
         // It is also the walk an `@media` CONDITION will need: a false
         // condition prunes a SUBTREE, which a walk over arena indices has
@@ -151,7 +189,7 @@ public final class Cascade {
                     while (d >= 0) {
                         int prop = Sheet.declAt(decls, d, Sheet.dfProp());
                         int imp = Sheet.declAt(decls, d, Sheet.dfImportant());
-                        ccAdd(cand, prop, which, d, ccRank(origin, imp, ctx, 0), spec);
+                        ccAdd(cand, prop, which, d, ccRank(origin, imp, ctx, 0, Layers.lySlot(ord, nome.Port.cellsAt(owner, r))), spec);
                         added += 1;
                         d = Sheet.declAt(decls, d, Sheet.dfNext());
                     }
@@ -202,12 +240,17 @@ public final class Cascade {
         // still loses to an important user declaration, and
         // `style="color:red !important"` still loses to an important UA
         // one.
+        // 
+        // AND IT IS IN NO LAYER, which costs nothing to say because the
+        // style bit outranks the layer field anyway -- but saying it keeps
+        // the rank monotone, so a comparison never has to know which
+        // fields the other candidate filled in.
         int d = Sheet.ruleAt(rules, at, Sheet.rfFirstDecl());
         int added = 0;
         while (d >= 0) {
             int prop = Sheet.declAt(decls, d, Sheet.dfProp());
             int imp = Sheet.declAt(decls, d, Sheet.dfImportant());
-            ccAdd(cand, prop, which, d, ccRank(orAuthor(), imp, ctx, 1), 0);
+            ccAdd(cand, prop, which, d, ccRank(orAuthor(), imp, ctx, 1, Layers.lyUnlayered()), 0);
             added += 1;
             d = Sheet.declAt(decls, d, Sheet.dfNext());
         }
@@ -313,17 +356,21 @@ public final class Cascade {
         int acc = 5;
         int o = 0;
         while (o < 3) {
-            acc = (acc * 33) + ccRank(o, 0, 0, 0);
-            acc = (acc * 33) + ccRank(o, 1, 0, 0);
-            acc = (acc * 33) + ccRank(o, 0, 2, 0);
-            acc = (acc * 33) + ccRank(o, 1, 2, 0);
-            acc = (acc * 33) + ccRank(o, 0, 0, 1);
+            acc = (acc * 33) + ccRank(o, 0, 0, 0, Layers.lyUnlayered());
+            acc = (acc * 33) + ccRank(o, 1, 0, 0, Layers.lyUnlayered());
+            acc = (acc * 33) + ccRank(o, 0, 2, 0, Layers.lyUnlayered());
+            acc = (acc * 33) + ccRank(o, 1, 2, 0, Layers.lyUnlayered());
+            acc = (acc * 33) + ccRank(o, 0, 0, 1, Layers.lyUnlayered());
+            acc = (acc * 33) + ccRank(o, 0, 0, 0, 0);
+            acc = (acc * 33) + ccRank(o, 1, 0, 0, 0);
+            acc = (acc * 33) + ccRank(o, 0, 0, 0, 3);
+            acc = (acc * 33) + ccRank(o, 1, 0, 0, 3);
             o += 1;
         }
-        ccAdd(cand, 7, 0, 100, ccRank(orAuthor(), 1, 0, 0), 500);
-        ccAdd(cand, 7, 0, 101, ccRank(orAuthor(), 0, 0, 0), 500);
-        ccAdd(cand, 7, 1, 102, ccRank(orAuthor(), 0, 0, 0), 500);
-        ccAdd(cand, 9, 1, 103, ccRank(orUa(), 0, 0, 0), 1);
+        ccAdd(cand, 7, 0, 100, ccRank(orAuthor(), 1, 0, 0, Layers.lyUnlayered()), 500);
+        ccAdd(cand, 7, 0, 101, ccRank(orAuthor(), 0, 0, 0, Layers.lyUnlayered()), 500);
+        ccAdd(cand, 7, 1, 102, ccRank(orAuthor(), 0, 0, 0, Layers.lyUnlayered()), 500);
+        ccAdd(cand, 9, 1, 103, ccRank(orUa(), 0, 0, 0, Layers.lyUnlayered()), 1);
         return (acc * 33) + ((ccWinner(cand, 7) * 100) + ((ccWinner(cand, 9) * 10) + (ccWinner(cand, 11) + 2)));
     }
     public static int styleProbe(nome.Port.Cells cand, nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells sels, nome.Port.Cells jobs, nome.Port.Cells ev, nome.Port.Cells stack, byte[] b, nome.Port.Cells toks) {

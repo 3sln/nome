@@ -349,6 +349,12 @@ public static class Sheet {
         }
         return 1;
     }
+    public static int AtIsLayer(byte[] b, nome.Port.Cells toks, int i) {
+        // Is the at-keyword at token `i` `@layer`? Exported because the
+        // cascade has to ask -- `nome.layers` needs the five-letter word
+        // and nothing else in this file's table.
+        return AtNameIs(b, toks, i, 5, 2);
+    }
     internal static int BodyMode(byte[] b, nome.Port.Cells toks, int i) {
         // 0 for a body of rules, 1 for a body of declarations.
         if (AtNameIs(b, toks, i, 5, 0) == 1) {

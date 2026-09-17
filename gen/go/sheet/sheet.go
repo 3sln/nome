@@ -399,6 +399,13 @@ func atNameIs(b []byte, toks *port.Cells, i int32, size int32, which int32) int3
 	return 1
 }
 
+func AtIsLayer(b []byte, toks *port.Cells, i int32) int32 {
+	// Is the at-keyword at token `i` `@layer`? Exported because the
+	// cascade has to ask -- `nome.layers` needs the five-letter word
+	// and nothing else in this file's table.
+	return atNameIs(b, toks, i, 5, 2)
+}
+
 func bodyMode(b []byte, toks *port.Cells, i int32) int32 {
 	// 0 for a body of rules, 1 for a body of declarations.
 	if atNameIs(b, toks, i, 5, 0) == 1 {

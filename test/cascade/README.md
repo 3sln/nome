@@ -20,7 +20,7 @@ should end up as.
   "on": "t", "want": { "color": "blue" } }
 ```
 
-`bb cascade` exits non-zero on any failure. 38 cases, 39 assertions.
+`bb cascade` exits non-zero on any failure. 57 cases, 57 assertions.
 
 **What it prints is the winning declaration's value**, read back out of the
 sheet the winner names. A winner reported as a row index would be a test of the
@@ -39,6 +39,7 @@ that packing them did not lose an ordering.
 | importance outranks everything below it | `important author beats normal author however specific` |
 | encapsulation context | `a normal outer context wins`, `an important inner context wins` |
 | element-attached styles | `an inline style beats an id`, and the five rows below it |
+| layer | `a later layer beats an earlier one`, and the seventeen rows below it |
 | specificity | `specificity beats order`, and `…the other way round` |
 | order of appearance | `order breaks a specificity tie`, `the last of two identical wins`, `later in the same block wins` |
 
@@ -129,6 +130,56 @@ parent pointers. `and a later media block is later` and
 pass either way, and they are here so that a future change which fixes the
 first pair by inverting something is not silently accepted.
 
+## `@layer`
+
+Step 5, and the one step whose *order* has to be worked out rather than read
+off a declaration. A layer is a name, the names form a tree, and CSS Cascading
+5 §6.4.2 says how the tree flattens:
+
+> Cascade layers are sorted by the order in which they first are declared,
+> with nested layers grouped within their parent layers before any unlayered
+> styles of the parent.
+
+which is a **post-order** walk — a layer's sublayers come before the layer's
+own declarations, and the sheet's unlayered declarations come after every
+layer.
+
+| case | what it says |
+| --- | --- |
+| `an unlayered rule beats a layer however late the layer is` | unlayered is the top slot |
+| `an important layered rule beats an important unlayered one` | and importance reverses that, with nothing special-cased |
+| `a later layer beats an earlier one` | later wins, normally |
+| `importance reverses the layers` | earlier wins when it is important |
+| `and the order is the layer's, not the block's` | the slot comes from where the layer was **named**, not where the block sits |
+| `the statement form fixes the order` | which is what `@layer b, a;` is for |
+| `a layer declared twice keeps its first position` | "first are declared" |
+| `a layer beats specificity` | step 5 is above step 6 |
+| `an inline style beats a layer` | and below step 3 |
+| `the origin outranks the layer` | and below step 1 |
+| `a nested layer sorts before its parent` | the post-order, from the inside |
+| `and before a sibling of its parent declared later` | and the part of it a flat declaration order gets wrong |
+| `a dotted name is the same layer as a nested block` | `@layer a.c` and `@layer a { @layer c }` are one layer |
+| `an anonymous layer is its own layer` | `@layer { }` twice is two layers |
+| `and an anonymous layer is never merged with a named one` | which a name length of -1 is what says |
+| `a layer name is case sensitive` | a layer name is a `<custom-ident>`, unlike the at-keyword above it |
+| `a layer inside a media block is still a layer` | the scan is the document-order walk, not an arena walk |
+| `two sheets in one origin share a layer` | a layer belongs to an **origin**, not to the sheet that named it |
+
+**`an anonymous layer is its own layer` is written with `!important`**, and
+that is deliberate rather than decorative. Two anonymous layers that had been
+wrongly merged into one would still answer `blue` for two normal declarations,
+because a tie inside one layer goes to the later row — so the row would pass
+while saying nothing. Importance reverses the layer order, so the earlier of
+the two has to win, and only keeping them apart gets that right. Writing it
+the obvious way is what turned up the actual bug: `@layer { }` was answering
+*unlayered*, because the path reader returns -1 for an empty prelude and
+nothing had asked what a block should do with that.
+
+Six mutations were run against this section and each is killed by a named row:
+the importance flip removed, the post-order flattened to declaration order,
+interning made to never merge, the unlayered slot moved to the bottom, the
+name comparison made case-insensitive, and an unnamed block made unlayered.
+
 ## Ties
 
 `the last of two identical wins` is the tie rule, and it is the one mutation
@@ -139,9 +190,11 @@ nothing else, which is how it was checked.
 
 ## What it does not cover
 
-- **`@layer`**, which is step 5 and sits between specificity and order. Nothing
-  parses `@layer` yet; the rank has no room reserved for it and will need
-  widening rather than extending.
+- **`@import … layer(name)`**, which declares a layer from the importing
+  sheet. Nothing follows an `@import` yet, so there is no imported sheet to
+  put in one — P2.20's.
+- **`revert-layer`**, which is a value rather than an ordering and belongs
+  with `revert`.
 - **Transitions and animations**, which are origins in their own right.
 - **`inherit`, `initial`, `unset` and `revert`**, which are the step *after*
   this one: the cascade names a winning declaration, and turning that into a

@@ -283,6 +283,12 @@
       (return 0))
     (return 1)))
 
+(defn ^:pub ^I32 at-is-layer [^Blob b ^Cells toks ^I32 i]
+  (comment "Is the at-keyword at token `i` `@layer`? Exported because the")
+  (comment "cascade has to ask -- `nome.layers` needs the five-letter word")
+  (comment "and nothing else in this file's table.")
+  (return (at-name-is b toks i 5 2)))
+
 (defn ^I32 body-mode [^Blob b ^Cells toks ^I32 i]
   (comment "0 for a body of rules, 1 for a body of declarations.")
   (if (== (at-name-is b toks i 5 0) 1) (return 0))

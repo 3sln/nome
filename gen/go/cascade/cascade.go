@@ -4,6 +4,7 @@
 package cascade
 
 import (
+	"nome/layers"
 	"nome/port"
 	"nome/selectors"
 	"nome/sheet"
@@ -52,9 +53,9 @@ func ctxLimit() int32 {
 	return 1023
 }
 
-func CcRank(origin int32, important int32, ctx int32, style int32) int32 {
-	// Origin, importance, encapsulation context and the `style`
-	// attribute, packed so that a bigger rank wins.
+func CcRank(origin int32, important int32, ctx int32, style int32, layer int32) int32 {
+	// Origin, importance, encapsulation context, the `style` attribute
+	// and the layer, packed so that a bigger rank wins.
 	//
 	// THE CONTEXT FLIPS WITH IMPORTANCE, and this is the rule Shadow
 	// DOM turns on: for a NORMAL declaration the OUTER context wins, so
@@ -68,23 +69,58 @@ func CcRank(origin int32, important int32, ctx int32, style int32) int32 {
 	// which is the order the spec lists and not the order a reader
 	// guesses: an inline style loses to an important rule from an
 	// inner tree.
+	//
+	// THE LAYER IS LESS SIGNIFICANT THAN EITHER, and it flips with
+	// importance too -- in the OPPOSITE DIRECTION to the context, and
+	// that is not an inconsistency. Normally the LATER layer wins and
+	// the OUTER context wins; when it is important, the EARLIER layer
+	// wins and the INNER context wins. Both are the same rule --
+	// importance hands the decision to whoever is further from the
+	// element's own author -- and
+	// later
+	//  and
+	// inner
+	//  point opposite
+	// ways along it.
 	var depth int32 = ctx
+	var slot int32 = layer
 	if depth < 0 {
 		depth = 0
 	}
 	if depth > ctxLimit() {
 		depth = ctxLimit()
 	}
-	var term int32 = ifFlip(important, depth)
-	return (CcPrecedence(origin, important) * 2048) + ((term * 2) + style)
+	if slot < 0 {
+		slot = layers.LyUnlayered()
+	}
+	if slot > layers.LyUnlayered() {
+		slot = layers.LyUnlayered()
+	}
+	var term int32 = ctxTerm(important, depth)
+	var lay int32 = layerTerm(important, slot)
+	return (((((CcPrecedence(origin, important) * 1024) + term) * 2) + style) * 1024) + lay
 }
 
-func ifFlip(important int32, depth int32) int32 {
+func ctxTerm(important int32, depth int32) int32 {
 	// Deeper wins when it is important, shallower when it is not.
 	if important == 1 {
 		return depth
 	}
 	return ctxLimit() - depth
+}
+
+func layerTerm(important int32, slot int32) int32 {
+	// Later wins when it is normal, earlier when it is important.
+	//
+	// UNLAYERED IS THE TOP SLOT, so this is also the rule that a
+	// declaration outside every layer beats every layered one and an
+	// important declaration outside every layer loses to all of them.
+	// Nothing special-cases it: `ly-unlayered` is a number and the
+	// flip does the rest.
+	if important == 1 {
+		return layers.LyUnlayered() - slot
+	}
+	return slot
 }
 
 func CandStride() int32 {
@@ -132,7 +168,7 @@ func CcAdd(cand *port.Cells, prop int32, which int32, decl int32, rank int32, sp
 	return row
 }
 
-func CcCollect(cand *port.Cells, rules *port.Cells, decls *port.Cells, sels *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte, toks *port.Cells, bounds *port.Cells, el int32, root int32, slotof *port.Cells, reg *port.Cells, scope int32, which int32, origin int32, ctx int32) int32 {
+func CcCollect(cand *port.Cells, rules *port.Cells, decls *port.Cells, sels *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte, toks *port.Cells, bounds *port.Cells, owner *port.Cells, ord *port.Cells, el int32, root int32, slotof *port.Cells, reg *port.Cells, scope int32, which int32, origin int32, ctx int32) int32 {
 	// Every declaration of this sheet that applies to `el`, appended as
 	// candidates. Answers how many were added.
 	//
@@ -147,6 +183,10 @@ func CcCollect(cand *port.Cells, rules *port.Cells, decls *port.Cells, sels *por
 	// `rf-first-kid` and `rf-next` and climbs `rf-parent`, which is
 	// document order by construction, and needs no stack of its own
 	// because the tree has parent pointers.
+	//
+	// `owner` IS INDEXED BY RULE and says which layer each rule is
+	// in -- `nome.layers` fills it, per sheet, and `ord` turns a layer
+	// into the slot the cascade sorts by, per ORIGIN.
 	//
 	// It is also the walk an `@media` CONDITION will need: a false
 	// condition prunes a SUBTREE, which a walk over arena indices has
@@ -171,7 +211,7 @@ func CcCollect(cand *port.Cells, rules *port.Cells, decls *port.Cells, sels *por
 				for d >= 0 {
 					var prop int32 = sheet.DeclAt(decls, d, sheet.DfProp())
 					var imp int32 = sheet.DeclAt(decls, d, sheet.DfImportant())
-					CcAdd(cand, prop, which, d, CcRank(origin, imp, ctx, 0), spec)
+					CcAdd(cand, prop, which, d, CcRank(origin, imp, ctx, 0, layers.LySlot(ord, port.CellsAt(owner, r))), spec)
 					added += 1
 					d = sheet.DeclAt(decls, d, sheet.DfNext())
 				}
@@ -224,12 +264,17 @@ func CcInline(cand *port.Cells, rules *port.Cells, decls *port.Cells, at int32, 
 	// still loses to an important user declaration, and
 	// `style="color:red !important"` still loses to an important UA
 	// one.
+	//
+	// AND IT IS IN NO LAYER, which costs nothing to say because the
+	// style bit outranks the layer field anyway -- but saying it keeps
+	// the rank monotone, so a comparison never has to know which
+	// fields the other candidate filled in.
 	var d int32 = sheet.RuleAt(rules, at, sheet.RfFirstDecl())
 	var added int32 = 0
 	for d >= 0 {
 		var prop int32 = sheet.DeclAt(decls, d, sheet.DfProp())
 		var imp int32 = sheet.DeclAt(decls, d, sheet.DfImportant())
-		CcAdd(cand, prop, which, d, CcRank(OrAuthor(), imp, ctx, 1), 0)
+		CcAdd(cand, prop, which, d, CcRank(OrAuthor(), imp, ctx, 1, layers.LyUnlayered()), 0)
 		added += 1
 		d = sheet.DeclAt(decls, d, sheet.DfNext())
 	}
@@ -339,17 +384,21 @@ func Probe(cand *port.Cells) int32 {
 	var acc int32 = 5
 	var o int32 = 0
 	for o < 3 {
-		acc = (acc * 33) + CcRank(o, 0, 0, 0)
-		acc = (acc * 33) + CcRank(o, 1, 0, 0)
-		acc = (acc * 33) + CcRank(o, 0, 2, 0)
-		acc = (acc * 33) + CcRank(o, 1, 2, 0)
-		acc = (acc * 33) + CcRank(o, 0, 0, 1)
+		acc = (acc * 33) + CcRank(o, 0, 0, 0, layers.LyUnlayered())
+		acc = (acc * 33) + CcRank(o, 1, 0, 0, layers.LyUnlayered())
+		acc = (acc * 33) + CcRank(o, 0, 2, 0, layers.LyUnlayered())
+		acc = (acc * 33) + CcRank(o, 1, 2, 0, layers.LyUnlayered())
+		acc = (acc * 33) + CcRank(o, 0, 0, 1, layers.LyUnlayered())
+		acc = (acc * 33) + CcRank(o, 0, 0, 0, 0)
+		acc = (acc * 33) + CcRank(o, 1, 0, 0, 0)
+		acc = (acc * 33) + CcRank(o, 0, 0, 0, 3)
+		acc = (acc * 33) + CcRank(o, 1, 0, 0, 3)
 		o += 1
 	}
-	CcAdd(cand, 7, 0, 100, CcRank(OrAuthor(), 1, 0, 0), 500)
-	CcAdd(cand, 7, 0, 101, CcRank(OrAuthor(), 0, 0, 0), 500)
-	CcAdd(cand, 7, 1, 102, CcRank(OrAuthor(), 0, 0, 0), 500)
-	CcAdd(cand, 9, 1, 103, CcRank(OrUa(), 0, 0, 0), 1)
+	CcAdd(cand, 7, 0, 100, CcRank(OrAuthor(), 1, 0, 0, layers.LyUnlayered()), 500)
+	CcAdd(cand, 7, 0, 101, CcRank(OrAuthor(), 0, 0, 0, layers.LyUnlayered()), 500)
+	CcAdd(cand, 7, 1, 102, CcRank(OrAuthor(), 0, 0, 0, layers.LyUnlayered()), 500)
+	CcAdd(cand, 9, 1, 103, CcRank(OrUa(), 0, 0, 0, layers.LyUnlayered()), 1)
 	return (acc * 33) + ((CcWinner(cand, 7) * 100) + ((CcWinner(cand, 9) * 10) + (CcWinner(cand, 11) + 2)))
 }
 

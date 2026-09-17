@@ -1,0 +1,430 @@
+;; P2.17: `@layer`, which is step 5 of CSS Cascading 5 §6.1.
+;;
+;; A layer is a name, and the names form a TREE: `@layer a { @layer b { … } }`
+;; and `@layer a.b { … }` are the same layer, and a layer declared twice is the
+;; same layer both times. What the cascade needs out of that tree is ONE
+;; INTEGER PER LAYER, and §6.4.2 says which integer:
+;;
+;;     Cascade layers are sorted by the order in which they first are
+;;     declared, with nested layers grouped within their parent layers
+;;     before any unlayered styles of the parent.
+;;
+;; So the order is a POST-ORDER walk of the tree: a layer's sublayers come
+;; before the layer's own declarations, and the sheet's unlayered declarations
+;; come after every layer. Which is why `@layer a { } @layer b { } @layer a.c
+;; { }` orders `a.c`, then `a`, then `b` -- `c` is inside `a`, and `a` was
+;; named before `b`, so `c` sorts before `b` even though it was written after.
+;;
+;; A LAYER LIVES IN AN ORIGIN, NOT IN A SHEET. Two author stylesheets that
+;; both say `@layer a` mean the same layer, so the registry outlives the sheet
+;; that named it: `ly-scan` is called once per sheet and accumulates, and
+;; `ly-order` is called once, after all of them. That is also why a name has
+;; to be COPIED into a text arena rather than left as a token range -- the
+;; sheet whose bytes held it is not the sheet asking.
+;;
+;; UNLAYERED IS NOT A LAYER. It is a bigger number than any layer, which is
+;; what "after every layer" means, and it is reached by asking for it rather
+;; than by being row zero -- see `ly-unlayered`.
+(ns nome.layers
+  (:require [nome.lang :refer [I32 Blob Cells]]
+            [nome.port :refer [cells-len cells-at cells-push cells-set
+                               cells-drop]]
+            [nome.csstokens :refer [ct-ident ct-comma ct-lbrace
+                                    name-cp name-next]]
+            [nome.sheet :refer [rule-count rule-at rf-kind rf-next rf-parent
+                                rf-first-kid rf-name rf-prelude rf-prelude-end
+                                rk-at at-is-layer build]]
+            [kin.lang :refer [defn declarefn return let set while if comment do
+                              + - * < > <= >= == != quot]]))
+
+(declarefn ly-at)
+(declarefn ly-set)
+(declarefn ly-count)
+(declarefn first-child)
+(declarefn next-sibling)
+(declarefn deepest-first)
+(declarefn name-eq)
+(declarefn ly-add)
+(declarefn read-path)
+(declarefn has-block)
+(declarefn next-in-tree)
+
+;; ------------------------------------------------------------- the records
+;;
+;; One row per layer, in the order the names were first seen. A row's index is
+;; therefore DECLARATION ORDER, which is not the cascade's order -- the
+;; cascade's order is `ly-order`'s answer, and the two differ exactly when a
+;; sublayer is declared after a sibling of its parent.
+
+(defn ^:pub ^I32 ly-stride [] (return 3))
+(defn ^:pub ^I32 yf-name [] (return 0))
+;; THE LENGTH, in code points, or -1 for an ANONYMOUS layer. `@layer { … }`
+;; makes a layer that nothing can name again, so it cannot be found by a
+;; lookup and is never merged with another -- which a length of -1 says and an
+;; empty run would not, since `@layer "" { }` is not a thing an author can
+;; write but a zero-length run is a thing a bug can produce.
+(defn ^:pub ^I32 yf-name-len [] (return 1))
+(defn ^:pub ^I32 yf-parent [] (return 2))
+
+(defn ^:pub ^I32 ly-count [^Cells ly]
+  (return (quot (cells-len ly) (ly-stride))))
+
+(defn ^:pub ^I32 ly-at [^Cells ly ^I32 y ^I32 f]
+  (return (cells-at ly (+ (* y (ly-stride)) f))))
+
+(defn ^I32 ly-set [^:mut ^Cells ly ^I32 y ^I32 f ^I32 v]
+  (cells-set ly (+ (* y (ly-stride)) f) v)
+  (return 0))
+
+;; THE UNLAYERED SLOT, and the ceiling on how many layers can be ordered. A
+;; declaration outside every layer sorts after all of them, so it is given the
+;; largest slot there is; a document with more layers than that has them
+;; clamped together at the top rather than wrapping past the unlayered slot,
+;; because a wrap would make an author's layer beat their own unlayered rule.
+(defn ^:pub ^I32 ly-unlayered [] (return 1023))
+
+;; ------------------------------------------------------------- interning
+
+(defn ^I32 name-eq [^Cells text ^I32 at ^I32 span ^Blob b ^I32 from ^I32 to]
+  (comment "Does the stored run equal the ident in `b`? CODE POINT BY CODE")
+  (comment "POINT AND CASE SENSITIVELY, because a layer name is a")
+  (comment "<custom-ident> and `@layer A` is not `@layer a` -- unlike an")
+  (comment "at-keyword, which is.")
+  (comment "")
+  (comment "The blob side is decoded as it goes, so `@layer \\61 ` names the")
+  (comment "same layer `@layer a` does.")
+  (let [^:mut ^I32 j from
+        ^:mut ^I32 k 0]
+    (while (< j to)
+      (do (if (>= k span)
+            (return 0))
+          (if (!= (cells-at text (+ at k)) (name-cp b j to))
+            (return 0))
+          (set j (name-next b j to))
+          (set k (+ k 1))))
+    (if (!= k span)
+      (return 0))
+    (return 1)))
+
+(defn ^I32 ly-add [^:mut ^Cells ly ^:mut ^Cells text ^Blob b ^I32 from
+                   ^I32 to ^I32 parent]
+  (comment "A new layer, its name copied in. `from` >= `to` is anonymous.")
+  (let [^I32 y (ly-count ly)
+        ^I32 at (cells-len text)]
+    (if (>= from to)
+      (do (cells-push ly at)
+          (cells-push ly -1)
+          (cells-push ly parent)
+          (return y)))
+    (let [^:mut ^I32 j from
+          ^:mut ^I32 k 0]
+      (while (< j to)
+        (do (cells-push text (name-cp b j to))
+            (set j (name-next b j to))
+            (set k (+ k 1))))
+      (cells-push ly at)
+      (cells-push ly k)
+      (cells-push ly parent)
+      (return y))))
+
+(defn ^:pub ^I32 ly-find [^Cells ly ^Cells text ^Blob b ^I32 from ^I32 to
+                         ^I32 parent]
+  (comment "The child of `parent` with this name, or -1. An ANONYMOUS layer")
+  (comment "is never found: it has no name to be looked up by, which is the")
+  (comment "whole of what makes it anonymous.")
+  (if (>= from to)
+    (return -1))
+  (let [^I32 n (ly-count ly)
+        ^:mut ^I32 y 0]
+    (while (< y n)
+      (do (if (== (ly-at ly y (yf-parent)) parent)
+            (let [^I32 span (ly-at ly y (yf-name-len))]
+              (if (>= span 0)
+                (if (== (name-eq text (ly-at ly y (yf-name)) span b from to) 1)
+                  (return y)))))
+          (set y (+ y 1))))
+    (return -1)))
+
+(defn ^:pub ^I32 ly-intern [^:mut ^Cells ly ^:mut ^Cells text ^Blob b
+                            ^I32 from ^I32 to ^I32 parent]
+  (comment "The layer with this name under `parent`, declaring it if it is")
+  (comment "new. Answers its row.")
+  (comment "")
+  (comment "A LAYER DECLARED TWICE IS ONE LAYER AND KEEPS ITS FIRST")
+  (comment "POSITION, which is what \"the order in which they first are")
+  (comment "declared\" means and is the reason `@layer a; @layer b; @layer a {")
+  (comment "… }` puts the second `a` back at the front.")
+  (let [^I32 found (ly-find ly text b from to parent)]
+    (if (>= found 0)
+      (return found))
+    (return (ly-add ly text b from to parent))))
+
+;; -------------------------------------------------------------- the tree
+;;
+;; Children are not linked: a layer holds its parent and nothing else, so a
+;; child list is a scan. Layers are bounded and few -- SPEC 5.5 bounds the
+;; stylesheet that names them -- and a scan has no arena to size, which is
+;; worth more here than the asymptotics are.
+
+(defn ^I32 first-child [^Cells ly ^I32 parent]
+  (comment "The lowest-numbered child of `parent`, or -1. Lowest-numbered is")
+  (comment "first-declared, which is the order 6.4.2 sorts siblings by.")
+  (let [^I32 n (ly-count ly)
+        ^:mut ^I32 y 0]
+    (while (< y n)
+      (do (if (== (ly-at ly y (yf-parent)) parent)
+            (return y))
+          (set y (+ y 1))))
+    (return -1)))
+
+(defn ^I32 next-sibling [^Cells ly ^I32 y]
+  (comment "The next child of `y`'s parent after `y`, or -1.")
+  (let [^I32 n (ly-count ly)
+        ^I32 parent (ly-at ly y (yf-parent))
+        ^:mut ^I32 j (+ y 1)]
+    (while (< j n)
+      (do (if (== (ly-at ly j (yf-parent)) parent)
+            (return j))
+          (set j (+ j 1))))
+    (return -1)))
+
+(defn ^I32 deepest-first [^Cells ly ^I32 y]
+  (comment "Down `first-child` as far as it goes.")
+  (let [^:mut ^I32 at y
+        ^:mut ^I32 kid (first-child ly y)]
+    (while (>= kid 0)
+      (do (set at kid)
+          (set kid (first-child ly kid))))
+    (return at)))
+
+(defn ^:pub ^I32 ly-order [^Cells ly ^:mut ^Cells ord]
+  (comment "One slot per layer, in the order the cascade sorts them. Answers")
+  (comment "the slot UNLAYERED declarations would take if it fitted, which")
+  (comment "is the number of layers -- `ly-unlayered` is what the rank")
+  (comment "actually uses, and this answer is what says whether the clamp")
+  (comment "bit.")
+  (comment "")
+  (comment "A POST-ORDER WALK. `deepest-first` descends to the first leaf, a")
+  (comment "slot is handed out, and then it is the next sibling's subtree or")
+  (comment "the parent -- so a layer is numbered after everything inside it")
+  (comment "and before anything after it. There is no stack: the parent")
+  (comment "pointer is the way back up, and a sibling is a scan.")
+  (cells-drop ord 0)
+  (let [^I32 n (ly-count ly)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (cells-push ord -1)
+          (set i (+ i 1))))
+    (if (<= n 0)
+      (return 0))
+    (let [^I32 head (first-child ly -1)
+          ^:mut ^I32 at -1
+          ^:mut ^I32 slot 0]
+      (if (>= head 0)
+        (set at (deepest-first ly head)))
+      (while (>= at 0)
+        (do (cells-set ord at slot)
+            (set slot (+ slot 1))
+            (let [^I32 ns (next-sibling ly at)]
+              (if (>= ns 0)
+                (set at (deepest-first ly ns))
+                (set at (ly-at ly at (yf-parent)))))))
+      (return slot))))
+
+(defn ^:pub ^I32 ly-slot [^Cells ord ^I32 y]
+  (comment "The cascade's slot for a layer, or the unlayered slot for -1.")
+  (comment "")
+  (comment "CLAMPED AT THE CEILING RATHER THAN WRAPPED. A document with more")
+  (comment "layers than there are slots has its last ones share the highest")
+  (comment "layer slot, which makes them tie and fall through to")
+  (comment "specificity; wrapping would make one of them beat an unlayered")
+  (comment "rule, which is a wrong answer rather than a coarse one.")
+  (if (< y 0)
+    (return (ly-unlayered)))
+  (if (>= y (cells-len ord))
+    (return (ly-unlayered)))
+  (let [^I32 slot (cells-at ord y)]
+    (if (< slot 0)
+      (return (ly-unlayered)))
+    (if (>= slot (ly-unlayered))
+      (return (- (ly-unlayered) 1)))
+    (return slot)))
+
+;; ------------------------------------------------------------- scanning
+
+(defn ^I32 read-path [^:mut ^Cells ly ^:mut ^Cells text ^Blob b ^Cells toks
+                      ^I32 from ^I32 to ^I32 parent]
+  (comment "One dotted layer name -- `a.b.c` -- interned under `parent`,")
+  (comment "answering the DEEPEST layer. Stops at a comma or the end.")
+  (comment "")
+  (comment "A `.` IS A DELIM, not part of the ident: CSS tokenizes `a.b` as")
+  (comment "an ident, a delim and an ident, so the path is read by walking")
+  (comment "the tokens rather than by scanning the bytes for dots -- which")
+  (comment "also means `a . b` is the same path, as the grammar says.")
+  (let [^:mut ^I32 i from
+        ^:mut ^I32 at parent
+        ^:mut ^I32 any 0]
+    (while (< i to)
+      (do (let [^I32 k (cells-at toks i)]
+            (if (== k (ct-comma))
+              (set i to)
+              (do (if (== k (ct-ident))
+                    (do (let [^I32 s (cells-at toks (+ i 1))]
+                          (set at (ly-intern ly text b s
+                                             (+ s (cells-at toks (+ i 2)))
+                                             at)))
+                        (set any 1)))
+                  (set i (+ i 3)))))))
+    (if (== any 0)
+      (return -1))
+    (return at)))
+
+(defn ^:pub ^I32 ly-statement [^:mut ^Cells ly ^:mut ^Cells text ^Blob b
+                               ^Cells toks ^I32 from ^I32 to ^I32 parent]
+  (comment "`@layer a, b.c;` -- every name in the list, declared in order.")
+  (comment "Answers how many were named.")
+  (comment "")
+  (comment "THE STATEMENT FORM IS WHY LAYER ORDER CAN BE SET UP FRONT, and")
+  (comment "the reason it exists: one `@layer` line at the top of a sheet")
+  (comment "fixes the order of every layer in it, whatever order the blocks")
+  (comment "that fill them arrive in.")
+  (let [^:mut ^I32 i from
+        ^:mut ^I32 seen 0
+        ^:mut ^I32 start from]
+    (while (<= i to)
+      (do (let [^:mut ^I32 cut 0]
+            (if (>= i to)
+              (set cut 1)
+              (if (== (cells-at toks i) (ct-comma))
+                (set cut 1)))
+            (if (== cut 1)
+              (do (if (>= (read-path ly text b toks start i parent) 0)
+                    (set seen (+ seen 1)))
+                  (set start (+ i 3)))))
+          (set i (+ i 3))))
+    (return seen)))
+
+(defn ^:pub ^I32 ly-scan [^:mut ^Cells ly ^:mut ^Cells text
+                          ^:mut ^Cells owner ^Cells rules ^Blob b ^Cells toks]
+  (comment "Every `@layer` in one sheet, declared in document order, and")
+  (comment "every rule's enclosing layer written into `owner`. Answers how")
+  (comment "many rules were recorded.")
+  (comment "")
+  (comment "`owner` IS INDEXED BY RULE and holds -1 for a rule outside every")
+  (comment "layer. It is per sheet, because a rule index is; `ly` is per")
+  (comment "ORIGIN, because a layer name is.")
+  (comment "")
+  (comment "IN DOCUMENT ORDER, for the same reason the cascade is (D198): a")
+  (comment "layer's position is where it was first NAMED, and the arena")
+  (comment "numbers an at-rule's body after rules that come later in the")
+  (comment "source. Scanning the arena would order `@media all { @layer a {")
+  (comment "} } @layer b { }` backwards.")
+  (let [^I32 n (rule-count rules)
+        ^:mut ^I32 i 0]
+    (cells-drop owner 0)
+    (while (< i n)
+      (do (cells-push owner -1)
+          (set i (+ i 1))))
+    (if (<= n 0)
+      (return 0))
+    (let [^:mut ^I32 r (rule-at rules 0 (rf-first-kid))]
+      (while (>= r 0)
+        (do (let [^I32 parent (rule-at rules r (rf-parent))
+                  ^:mut ^I32 mine -1]
+              (if (>= parent 0)
+                (set mine (cells-at owner parent)))
+              (if (== (rule-at rules r (rf-kind)) (rk-at))
+                (if (== (at-is-layer b toks (rule-at rules r (rf-name))) 1)
+                  (let [^I32 pre (rule-at rules r (rf-prelude))
+                        ^I32 end (rule-at rules r (rf-prelude-end))]
+                    ;; A BLOCK NAMES ONE LAYER AND A STATEMENT NAMES A LIST,
+                    ;; and the two are told apart by whether the rule has
+                    ;; children -- `@layer a { }` is a block even when it is
+                    ;; empty, because `rf-prelude-end` points at its `{`
+                    ;; while a statement's points at its `;`.
+                    (if (== (has-block toks end) 1)
+                      ;; A BLOCK WITH NO NAME IS AN ANONYMOUS LAYER, and it
+                      ;; is a NEW one every time: `@layer { } @layer { }` is
+                      ;; two layers, because there is no name for the second
+                      ;; to be found under. `read-path` answers -1 for an
+                      ;; empty prelude rather than inventing one, so that
+                      ;; `ly-statement` -- where `@layer ;` is invalid and
+                      ;; declares nothing -- does not get an anonymous layer
+                      ;; out of a syntax error.
+                      (let [^I32 named (read-path ly text b toks pre end
+                                                  mine)]
+                        (if (>= named 0)
+                          (set mine named)
+                          (set mine (ly-add ly text b 0 0 mine))))
+                      (ly-statement ly text b toks pre end mine)))))
+              (cells-set owner r mine))
+            (set r (next-in-tree rules r)))))
+    (return n)))
+
+(defn ^I32 has-block [^Cells toks ^I32 end]
+  (comment "Did this at-rule have a `{`? `read-at-rule` sets")
+  (comment "`rf-prelude-end` to the BRACE for a block and to the SEMICOLON")
+  (comment "for a statement, so the token there is the whole answer.")
+  (comment "")
+  (comment "ASKED THIS WAY RATHER THAN BY THE CHILD LIST, because `@layer a")
+  (comment "{ }` is a block and has no children -- and an empty layer block")
+  (comment "still declares the layer, which is the difference between")
+  (comment "`@layer a { }` and nothing at all.")
+  (if (>= end (cells-len toks))
+    (return 0))
+  (if (== (cells-at toks end) (ct-lbrace))
+    (return 1))
+  (return 0))
+
+(defn ^I32 next-in-tree [^Cells rules ^I32 r]
+  (comment "Document order, the same walk the cascade uses. See D198.")
+  (let [^I32 kid (rule-at rules r (rf-first-kid))]
+    (if (>= kid 0)
+      (return kid))
+    (let [^:mut ^I32 up r]
+      (while (>= up 0)
+        (do (let [^I32 nx (rule-at rules up (rf-next))]
+              (if (>= nx 0)
+                (return nx))
+              (set up (rule-at rules up (rf-parent)))))))
+    (return -1)))
+
+;; ------------------------------------------------------------- the probe
+
+(defn ^:pub ^I32 probe [^:mut ^Cells ly ^:mut ^Cells text ^:mut ^Cells ord
+                        ^:mut ^Cells rules ^:mut ^Cells decls
+                        ^:mut ^Cells sels ^:mut ^Cells jobs ^:mut ^Cells ev
+                        ^:mut ^Cells stack ^:mut ^Cells owner
+                        ^Blob b ^Cells toks]
+  (comment "Through the identity gate: a stylesheet built, scanned, and")
+  (comment "ordered. Every layer's slot, parent and name length, and every")
+  (comment "rule's layer.")
+  (comment "")
+  (comment "THE SLOTS ARE THE ANSWER, not the rows, because the rows are")
+  (comment "declaration order and every language would agree on those. What")
+  (comment "the post-order walk decides is which slot each row gets.")
+  (comment "")
+  (comment "AND THE WHOLE SHEET GOES THROUGH `ly-scan`, so the probe moves")
+  (comment "if the block form stops being told from the statement form, if")
+  (comment "an unnamed block stops making an anonymous layer, or if a")
+  (comment "nested `@layer` stops being read under its parent -- none of")
+  (comment "which `ly-statement` alone can see.")
+  (cells-drop ly 0)
+  (cells-drop text 0)
+  (build rules decls sels jobs ev stack b toks)
+  (ly-scan ly text owner rules b toks)
+  (let [^I32 used (ly-order ly ord)
+        ^I32 n (ly-count ly)
+        ^I32 rn (cells-len owner)
+        ^:mut ^I32 acc 11
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (set acc (+ (* acc 31) (+ (ly-slot ord i) 1)))
+          (set acc (+ (* acc 7) (+ (ly-at ly i (yf-parent)) 2)))
+          (set acc (+ (* acc 5) (+ (ly-at ly i (yf-name-len)) 2)))
+          (set i (+ i 1))))
+    (set i 0)
+    (while (< i rn)
+      (do (set acc (+ (* acc 13) (+ (ly-slot ord (cells-at owner i)) 1)))
+          (set i (+ i 1))))
+    (return (+ (* acc 1024) (+ (* used 32) (+ (* n 4) rn))))))

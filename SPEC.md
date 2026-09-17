@@ -565,9 +565,15 @@ Input: expanded HTML, plus stylesheets. Output: a `Document`.
   arenas, not pointers. This is what lets four languages hold the same shape
   without four memory models arguing, and it makes a `Document` trivially
   serializable.
-* **Cascade**: origin and importance ordering, specificity, document order,
+* **Cascade**: all six steps of CSS Cascading 5 §6.1 — origin and importance,
+  encapsulation context, element-attached styles (the `style` attribute),
+  cascade layers, specificity, and order of appearance — plus
   `@media` / `@supports` / `@container` evaluation, custom properties and
   substitution, inheritance, and computed-value resolution.
+
+  Transitions and animations are origins in §6.1 and nome has neither, because
+  §4 has no script. They are **absent rather than unimplemented**: there is no
+  code path that could produce such a declaration.
 
 A `Document` holds computed values. It does *not* know the page size, because
 it does not yet know the medium.
