@@ -27,6 +27,10 @@ func NkDoctype() int32 {
 	return 4
 }
 
+func NkFragment() int32 {
+	return 5
+}
+
 func NfKind() int32 {
 	return 0
 }

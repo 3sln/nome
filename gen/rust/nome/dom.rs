@@ -16,6 +16,9 @@ pub fn nk_comment() -> i32 {
 pub fn nk_doctype() -> i32 {
     return 4;
 }
+pub fn nk_fragment() -> i32 {
+    return 5;
+}
 pub fn nf_kind() -> i32 {
     return 0;
 }

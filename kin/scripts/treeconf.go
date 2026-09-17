@@ -91,6 +91,9 @@ func (d doc) self(n, depth int32, out *strings.Builder) {
 		fmt.Fprintf(out, "%s<!-- %s -->\n", pad, name)
 	case dom.NkDoctype():
 		fmt.Fprintf(out, "%s<!DOCTYPE %s>\n", pad, name)
+	case dom.NkFragment():
+		// A template's content prints as a bare `content` line.
+		fmt.Fprintf(out, "%scontent\n", pad)
 	}
 }
 

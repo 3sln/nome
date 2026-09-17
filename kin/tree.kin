@@ -20,7 +20,7 @@
             [nome.port :refer [blob-u8 cells-len cells-at cells-set cells-push
                                cells-drop]]
             [nome.dom :refer [nk-document nk-element nk-text nk-comment
-                              nk-doctype ns-mathml ns-svg nf-kind nf-start nf-span nf-parent
+                              nk-doctype nk-fragment ns-mathml ns-svg nf-kind nf-start nf-span nf-parent
                               nf-first nf-last nf-next nf-prev nf-attrs
                               nf-attrs-last nf-ns nf-tag ns-html
                               node-at node-put new-node new-element
@@ -44,7 +44,7 @@
                                tag-caption tag-col tag-colgroup tag-tbody
                                tag-td tag-tfoot tag-th tag-thead tag-tr
                                tag-input tag-frame tag-select tag-option
-                               tag-optgroup tag-hr tag-keygen
+                               tag-optgroup tag-hr tag-keygen tag-noscript
                                tag-a tag-nobr tag-applet tag-marquee
                                tag-object tag-math tag-svg tag-font
                                tag-mglyph tag-malignmark tag-annotation-xml
@@ -79,6 +79,31 @@
 
 (defn ^:pub ^I32 stg [^Cells st ^I32 f] (return (cells-at st f)))
 
+;; ABOVE THE HEADER, THE STATE CELLS ARE A STACK. `<template>` needs a stack
+;; of insertion modes of its own -- one per open template, because a template
+;; inside a table returns to a different mode than one inside a body -- and it
+;; is parser state like everything else here, so it lives in the same cells
+;; rather than in a tenth parameter threaded through forty signatures.
+(defn ^:pub ^I32 tms-count [^Cells st]
+  (return (- (cells-len st) (state-size))))
+
+(defn ^:pub ^I32 tms-push [^:mut ^Cells st ^I32 mode]
+  (return (cells-push st mode)))
+
+(defn ^:pub ^I32 tms-pop [^:mut ^Cells st]
+  (let [^I32 n (cells-len st)]
+    (if (<= n (state-size))
+      (return -1))
+    (let [^I32 top (cells-at st (- n 1))]
+      (cells-drop st (- n 1))
+      (return top))))
+
+(defn ^:pub ^I32 tms-top [^Cells st]
+  (let [^I32 n (cells-len st)]
+    (if (<= n (state-size))
+      (return -1))
+    (return (cells-at st (- n 1)))))
+
 (defn ^:pub ^I32 sts [^:mut ^Cells st ^I32 f ^I32 v]
   (cells-set st f v)
   (return 0))
@@ -109,7 +134,12 @@
 (defn ^:pub ^I32 m-in-cell [] (return 14))
 (defn ^:pub ^I32 m-in-select [] (return 15))
 (defn ^:pub ^I32 m-in-select-in-table [] (return 16))
+(defn ^:pub ^I32 m-in-template [] (return 17))
 (defn ^:pub ^I32 m-after-body [] (return 18))
+(defn ^:pub ^I32 m-in-frameset [] (return 19))
+(defn ^:pub ^I32 m-after-frameset [] (return 20))
+(defn ^:pub ^I32 m-in-head-noscript [] (return 4))
+(defn ^:pub ^I32 m-after-after-frameset [] (return 22))
 (defn ^:pub ^I32 m-after-after-body [] (return 21))
 
 ;; ------------------------------------------------------------ token kinds
@@ -286,6 +316,103 @@
           (set i e))))
     (return 0)))
 
+(defn ^I32 is-cell [^I32 tag]
+  (if (== tag (tag-td)) (return 1))
+  (if (== tag (tag-th)) (return 1))
+  (return 0))
+
+(defn ^I32 is-section [^I32 tag]
+  (if (== tag (tag-tbody)) (return 1))
+  (if (== tag (tag-tfoot)) (return 1))
+  (if (== tag (tag-thead)) (return 1))
+  (return 0))
+
+(defn ^I32 starts-a-row [^I32 tag]
+  (comment "The start tags that end whatever table part is open.")
+  (if (== tag (tag-caption)) (return 1))
+  (if (== tag (tag-col)) (return 1))
+  (if (== tag (tag-colgroup)) (return 1))
+  (if (== (is-section tag) 1) (return 1))
+  (if (== tag (tag-tr)) (return 1))
+  (if (== (is-cell tag) 1) (return 1))
+  (return 0))
+
+(defn ^I32 holds-no-text [^I32 tag]
+  (comment "The table parts that foster their children out.")
+  (if (== tag (tag-table)) (return 1))
+  (if (== (is-section tag) 1) (return 1))
+  (if (== tag (tag-tr)) (return 1))
+  (return 0))
+
+(defn ^I32 clear-to [^:mut ^Cells nodes ^:mut ^Cells stack ^I32 kind]
+  (comment "\"Clear the stack back to a table / table body / table row")
+  (comment "context\": pop until the current node is one that can hold what")
+  (comment "is about to be inserted. `html` and `template` stop it too, so a")
+  (comment "malformed document cannot pop the stack empty.")
+  (let [^:mut ^I32 more 1]
+    (while (== more 1)
+      (let [^I32 t (current-tag nodes stack)]
+        (if (< t 0)
+          (set more 0)
+          (if (== t (tag-html))
+            (set more 0)
+            (if (== t (tag-template))
+              (set more 0)
+              (if (== kind 0)
+                (if (== t (tag-table))
+                  (set more 0)
+                  (pop-node stack))
+                (if (== kind 1)
+                  (if (== (is-section t) 1)
+                    (set more 0)
+                    (pop-node stack))
+                  (if (== t (tag-tr))
+                    (set more 0)
+                    (pop-node stack)))))))))
+    (return 0)))
+
+(defn ^:pub ^I32 reset-mode [^Cells nodes ^Cells stack ^:mut ^Cells st]
+  (comment "\"Reset the insertion mode appropriately\": read the mode back OFF")
+  (comment "the stack. Every path out of a table ends here, because where a")
+  (comment "`</table>` leaves the parser depends entirely on what it was")
+  (comment "nested in -- which the stack is the only record of.")
+  (let [^:mut ^I32 i (- (cells-len stack) 1)]
+    (while (>= i 0)
+      (let [^I32 t (node-at nodes (cells-at stack i) (nf-tag))]
+        (if (== (is-cell t) 1)
+          (do (sts st (st-mode) (m-in-cell)) (return 0)))
+        (if (== t (tag-tr))
+          (do (sts st (st-mode) (m-in-row)) (return 0)))
+        (if (== (is-section t) 1)
+          (do (sts st (st-mode) (m-in-table-body)) (return 0)))
+        (if (== t (tag-template))
+          (let [^I32 back (tms-top st)]
+            (if (>= back 0)
+              (do (sts st (st-mode) back) (return 0)))))
+        (if (== t (tag-caption))
+          (do (sts st (st-mode) (m-in-caption)) (return 0)))
+        (if (== t (tag-colgroup))
+          (do (sts st (st-mode) (m-in-column-group)) (return 0)))
+        (if (== t (tag-table))
+          (do (sts st (st-mode) (m-in-table)) (return 0)))
+        ;; A `head` that is not the bottom of the stack means the parser is
+        ;; still IN the head -- `<template></template>` in a head has to come
+        ;; back to `in head` so the head can close and a body be made.
+        (if (== t (tag-head))
+          (do (sts st (st-mode) (m-in-head)) (return 0)))
+        (if (== t (tag-body))
+          (do (sts st (st-mode) (m-in-body)) (return 0)))
+        (if (== t (tag-frameset))
+          (do (sts st (st-mode) (m-in-frameset)) (return 0)))
+        (if (== t (tag-html))
+          (do (if (< (stg st (st-head)) 0)
+                (sts st (st-mode) (m-before-head))
+                (sts st (st-mode) (m-after-head)))
+              (return 0)))
+        (set i (- i 1))))
+    (sts st (st-mode) (m-in-body))
+    (return 0)))
+
 (defn ^I32 last-table [^Cells nodes ^Cells stack]
   (comment "The stack position of the innermost `table`, or -1.")
   (let [^:mut ^I32 i (- (cells-len stack) 1)]
@@ -325,33 +452,21 @@
         (return t))
       (return -1))))
 
-(defn ^I32 is-cell [^I32 tag]
-  (if (== tag (tag-td)) (return 1))
-  (if (== tag (tag-th)) (return 1))
-  (return 0))
-
-(defn ^I32 is-section [^I32 tag]
-  (if (== tag (tag-tbody)) (return 1))
-  (if (== tag (tag-tfoot)) (return 1))
-  (if (== tag (tag-thead)) (return 1))
-  (return 0))
-
-(defn ^I32 starts-a-row [^I32 tag]
-  (comment "The start tags that end whatever table part is open.")
-  (if (== tag (tag-caption)) (return 1))
-  (if (== tag (tag-col)) (return 1))
-  (if (== tag (tag-colgroup)) (return 1))
-  (if (== (is-section tag) 1) (return 1))
-  (if (== tag (tag-tr)) (return 1))
-  (if (== (is-cell tag) 1) (return 1))
-  (return 0))
-
-(defn ^I32 holds-no-text [^I32 tag]
-  (comment "The table parts that foster their children out.")
-  (if (== tag (tag-table)) (return 1))
-  (if (== (is-section tag) 1) (return 1))
-  (if (== tag (tag-tr)) (return 1))
-  (return 0))
+(defn ^:pub ^I32 into-content [^Cells nodes ^I32 target]
+  (comment "A template's children go in its CONTENT fragment, never on the")
+  (comment "element. That is what makes a `<template>` inert: nothing inside")
+  (comment "one is in the document, so nothing in one is styled, laid out or")
+  (comment "matched by a selector until it is cloned somewhere that is.")
+  (if (< target 0)
+    (return target))
+  (if (!= (node-at nodes target (nf-tag)) (tag-template))
+    (return target))
+  (let [^I32 c (node-at nodes target (nf-first))]
+    (if (< c 0)
+      (return target))
+    (if (!= (node-at nodes c (nf-kind)) (nk-fragment))
+      (return target))
+    (return c)))
 
 (defn ^I32 fostering [^Cells nodes ^Cells stack ^Cells st]
   (comment "FOSTER PARENTING TAKES TWO CONDITIONS, not one. The flag says the")
@@ -373,12 +488,18 @@
   (comment "\"The appropriate place for inserting a node\" -- the current node")
   (comment "unless foster parenting says otherwise.")
   (if (== (fostering nodes stack st) 1)
-    (return (foster-into nodes stack)))
-  (return (current stack)))
+    (let [^I32 host (foster-into nodes stack)]
+      (return (into-content nodes host))))
+  (let [^I32 here (current stack)]
+    (return (into-content nodes here))))
 
 (defn ^:pub ^I32 insert-mark [^Cells nodes ^Cells stack ^Cells st]
   (if (== (fostering nodes stack st) 1)
-    (return (foster-mark nodes stack)))
+    ;; Into a template's content there is nothing to insert in front of:
+    ;; the fragment is fresh and its children are only ever appended.
+    (let [^I32 host (foster-into nodes stack)]
+      (if (!= (node-at nodes host (nf-tag)) (tag-template))
+        (return (foster-mark nodes stack)))))
   (return -1))
 
 (defn ^:pub ^I32 insert-element [^Blob b ^:mut ^Cells nodes ^:mut ^Cells attrs
@@ -395,6 +516,9 @@
       (insert-before nodes parent el mark))
     (add-attrs b nodes attrs text toks el (stg st (st-attrs))
                (stg st (st-attrs-end)))
+    (if (== (stg st (st-tag)) (tag-template))
+      (let [^I32 frag (new-node nodes (nk-fragment) 0 0)]
+        (append-child nodes el frag)))
     (cells-push stack el)
     (return el)))
 
@@ -482,431 +606,6 @@
   (comment "The shape half the modes end with: switch, and run it again.")
   (sts st (st-mode) mode)
   (return 1))
-
-(defn ^I32 mode-initial [^Blob b ^:mut ^Cells nodes ^:mut ^Cells attrs
-                         ^:mut ^Cells text ^:mut ^Cells stack ^:mut ^Cells st ^:mut ^Cells afe ^Cells toks]
-  (let [^I32 k (stg st (st-kind))]
-    (if (== k (t-comment))
-      (let [^I32 to (stg st (st-doc))]
-        (insert-comment b nodes text stack st to)
-        (return 0)))
-    (if (== k (t-text))
-      ;; LEADING WHITESPACE IS DROPPED, and only whitespace: anything else
-      ;; starts the document.
-      (if (== (ws-only b (stg st (st-a)) (stg st (st-b))) 1)
-        (return 0)))
-    (if (== k (t-doctype))
-      (let [^I32 at (text-span text b (stg st (st-a)) (stg st (st-b)) 0)
-            ^I32 dn (new-node nodes (nk-doctype) at (text-len text at))
-            ^I32 doc (stg st (st-doc))]
-        (append-child nodes doc dn)
-        (sts st (st-mode) (m-before-html))
-        (return 0)))
-    (return (anything-else-to st (m-before-html)))))
-
-(defn ^I32 mode-before-html [^Blob b ^:mut ^Cells nodes ^:mut ^Cells attrs
-                             ^:mut ^Cells text ^:mut ^Cells stack
-                             ^:mut ^Cells st ^:mut ^Cells afe ^Cells toks]
-  (let [^I32 k (stg st (st-kind))]
-    (if (== k (t-doctype))
-      (return 0))
-    (if (== k (t-comment))
-      (let [^I32 to (stg st (st-doc))]
-        (insert-comment b nodes text stack st to)
-        (return 0)))
-    (if (== k (t-text))
-      (if (== (ws-only b (stg st (st-a)) (stg st (st-b))) 1)
-        (return 0)))
-    (if (== k (t-start))
-      (if (== (stg st (st-tag)) (tag-html))
-        (let [^I32 made (insert-element b nodes attrs text stack toks st)
-              ^I32 doc (stg st (st-doc))]
-          (append-child nodes doc made)
-          (sts st (st-html) made)
-          (sts st (st-mode) (m-before-head))
-          (return 0))))
-    ;; ANYTHING ELSE MAKES AN `html` ELEMENT AND TRIES AGAIN. Every document
-    ;; has one whether it says so or not.
-    ;; C# REFUSES A LOCAL THAT SHADOWS ONE IN A SIBLING SCOPE -- CS0136 --
-    ;; where the other three allow it, so the fallback names differ from the
-    ;; ones the branch above uses.
-    (let [^I32 hn (synth-name text (tag-html))
-          ^I32 implied (new-element nodes hn (tag-name-len (tag-html)) (tag-html) (ns-html))
-          ^I32 root (stg st (st-doc))]
-      (append-child nodes root implied)
-      (cells-push stack implied)
-      (sts st (st-html) implied)
-      (return (anything-else-to st (m-before-head))))))
-
-(defn ^I32 mode-before-head [^Blob b ^:mut ^Cells nodes ^:mut ^Cells attrs
-                             ^:mut ^Cells text ^:mut ^Cells stack
-                             ^:mut ^Cells st ^:mut ^Cells afe ^Cells toks]
-  (let [^I32 k (stg st (st-kind))
-        ^I32 tag (stg st (st-tag))]
-    (if (== k (t-doctype))
-      (return 0))
-    (if (== k (t-comment))
-      (do (insert-comment b nodes text stack st -1)
-          (return 0)))
-    (if (== k (t-text))
-      (if (== (ws-only b (stg st (st-a)) (stg st (st-b))) 1)
-        (return 0)))
-    (if (== k (t-start))
-      (if (== tag (tag-head))
-        (let [^I32 made (insert-element b nodes attrs text stack toks st)]
-          (sts st (st-head) made)
-          (sts st (st-mode) (m-in-head))
-          (return 0))))
-    (if (== k (t-end))
-      (if (!= tag (tag-head))
-        (if (!= tag (tag-body))
-          (if (!= tag (tag-html))
-            (if (!= tag (tag-br))
-              ;; An end tag that is none of those four is a parse error and
-              ;; is simply dropped, rather than starting a `head`.
-              (return 0))))))
-    (let [^I32 hn (synth-name text (tag-head))
-          ^I32 implied (new-element nodes hn (tag-name-len (tag-head)) (tag-head) (ns-html))
-          ^I32 parent (current stack)]
-      (append-child nodes parent implied)
-      (cells-push stack implied)
-      (sts st (st-head) implied)
-      (return (anything-else-to st (m-in-head))))))
-
-(defn ^I32 head-raw-text [^Blob b ^:mut ^Cells nodes ^:mut ^Cells attrs
-                          ^:mut ^Cells text ^:mut ^Cells stack ^:mut ^Cells st
-                          ^:mut ^Cells afe ^Cells toks]
-  (comment "`<style>`, `<title>`, `<script>` and friends: insert, then read")
-  (comment "their content as text. The TOKENIZER has already decided what is")
-  (comment "raw and what is RCDATA -- see `special-mode` -- so all that is")
-  (comment "left here is where the text goes.")
-  (insert-element b nodes attrs text stack toks st)
-  (let [^I32 here (stg st (st-mode))]
-    (sts st (st-return) here))
-  (sts st (st-mode) (m-text))
-  (return 0))
-
-(defn ^I32 head-void [^Blob b ^:mut ^Cells nodes ^:mut ^Cells attrs
-                      ^:mut ^Cells text ^:mut ^Cells stack ^:mut ^Cells st ^:mut ^Cells afe ^Cells toks]
-  (insert-element b nodes attrs text stack toks st)
-  (pop-node stack)
-  (return 0))
-
-(defn ^I32 mode-in-head [^Blob b ^:mut ^Cells nodes ^:mut ^Cells attrs
-                         ^:mut ^Cells text ^:mut ^Cells stack ^:mut ^Cells st ^:mut ^Cells afe ^Cells toks]
-  (let [^I32 k (stg st (st-kind))
-        ^I32 tag (stg st (st-tag))]
-    (if (== k (t-doctype))
-      (return 0))
-    (if (== k (t-comment))
-      (do (insert-comment b nodes text stack st -1)
-          (return 0)))
-    (if (== k (t-text))
-      (if (== (ws-only b (stg st (st-a)) (stg st (st-b))) 1)
-        (do (insert-chars b nodes text stack st)
-            (return 0))))
-    (if (== k (t-start))
-      (do (if (== tag (tag-html))
-            (return 0))
-          (if (== tag (tag-base))
-            (return (head-void b nodes attrs text stack st afe toks)))
-          (if (== tag (tag-basefont))
-            (return (head-void b nodes attrs text stack st afe toks)))
-          (if (== tag (tag-bgsound))
-            (return (head-void b nodes attrs text stack st afe toks)))
-          (if (== tag (tag-link))
-            (return (head-void b nodes attrs text stack st afe toks)))
-          (if (== tag (tag-meta))
-            (return (head-void b nodes attrs text stack st afe toks)))
-          (if (== tag (tag-title))
-            (return (head-raw-text b nodes attrs text stack st afe toks)))
-          (if (== tag (tag-style))
-            (return (head-raw-text b nodes attrs text stack st afe toks)))
-          (if (== tag (tag-noframes))
-            (return (head-raw-text b nodes attrs text stack st afe toks)))
-          (if (== tag (tag-script))
-            (return (head-raw-text b nodes attrs text stack st afe toks)))
-          (if (== tag (tag-head))
-            (return 0))))
-    (if (== k (t-end))
-      (do (if (== tag (tag-head))
-            (do (pop-node stack)
-                (sts st (st-mode) (m-after-head))
-                (return 0)))
-          (if (!= tag (tag-body))
-            (if (!= tag (tag-html))
-              (if (!= tag (tag-br))
-                (return 0))))))
-    (pop-node stack)
-    (return (anything-else-to st (m-after-head)))))
-
-(defn ^I32 mode-after-head [^Blob b ^:mut ^Cells nodes ^:mut ^Cells attrs
-                            ^:mut ^Cells text ^:mut ^Cells stack
-                            ^:mut ^Cells st ^:mut ^Cells afe ^Cells toks]
-  (let [^I32 k (stg st (st-kind))
-        ^I32 tag (stg st (st-tag))]
-    (if (== k (t-doctype))
-      (return 0))
-    (if (== k (t-comment))
-      (do (insert-comment b nodes text stack st -1)
-          (return 0)))
-    (if (== k (t-text))
-      (if (== (ws-only b (stg st (st-a)) (stg st (st-b))) 1)
-        (do (insert-chars b nodes text stack st)
-            (return 0))))
-    (if (== k (t-start))
-      (do (if (== tag (tag-html))
-            (return 0))
-          (if (== tag (tag-body))
-            (do (insert-element b nodes attrs text stack toks st)
-                (sts st (st-frameset-ok) 0)
-                (sts st (st-mode) (m-in-body))
-                (return 0)))
-          (if (== tag (tag-head))
-            (return 0))))
-    (if (== k (t-end))
-      (if (!= tag (tag-body))
-        (if (!= tag (tag-html))
-          (if (!= tag (tag-br))
-            (return 0)))))
-    ;; ANYTHING ELSE MAKES A `body`, which is why a document that is nothing
-    ;; but text still has one.
-    (let [^I32 ns (synth-name text (tag-body))
-          ^I32 made (new-element nodes ns (tag-name-len (tag-body)) (tag-body) (ns-html))
-          ^I32 parent (current stack)]
-      (append-child nodes parent made)
-      (cells-push stack made)
-      (return (anything-else-to st (m-in-body)))))) 
-
-(defn ^I32 mode-text [^Blob b ^:mut ^Cells nodes ^:mut ^Cells attrs
-                      ^:mut ^Cells text ^:mut ^Cells stack ^:mut ^Cells st ^:mut ^Cells afe ^Cells toks]
-  (let [^I32 k (stg st (st-kind))]
-    (if (== k (t-text))
-      (do (insert-chars b nodes text stack st)
-          (return 0)))
-    (if (== k (t-charref))
-      (do (insert-chars b nodes text stack st)
-          (return 0)))
-    (if (== k (t-cdata))
-      (do (insert-chars b nodes text stack st)
-          (return 0)))
-    ;; Anything at all that is not character data ends it -- an end tag
-    ;; because it is the matching one, and EOF because the spec says so.
-    (pop-node stack)
-    (let [^I32 back (stg st (st-return))]
-      (sts st (st-mode) back))
-    (if (== k (t-end))
-      (return 0))
-    (return 1)))
-
-;; ------------------------------------------------------------- in body
-;;
-;; The mode a document spends its life in, and the one that carries most of
-;; the error recovery. What it mostly does is CLOSE THINGS THE AUTHOR DID NOT:
-;; `<p>` closes an open `p`, `<li>` closes an open `li`, and an end tag with
-;; no matching start is dropped rather than obeyed.
-
-(defn ^I32 close-p [^:mut ^Cells nodes ^:mut ^Cells stack]
-  (comment "\"Close a p element\" -- implied end tags except for `p`, then pop")
-  (comment "through it.")
-  (implied-end-tags nodes stack (tag-p))
-  (pop-through nodes stack (tag-p))
-  (return 0))
-
-(defn ^I32 close-p-if-open [^:mut ^Cells nodes ^:mut ^Cells stack]
-  (comment "\"If the stack has a p element in BUTTON scope, close it.\" Button")
-  (comment "scope and not the default one: a `<button>` fences a paragraph in,")
-  (comment "so `<button><p>x` and then `<p>y` makes two paragraphs.")
-  (if (== (in-scope nodes stack (tag-p) (sc-button)) 1)
-    (close-p nodes stack))
-  (return 0))
-
-(defn ^I32 is-heading [^I32 tag]
-  (if (== tag (tag-h1)) (return 1))
-  (if (== tag (tag-h2)) (return 1))
-  (if (== tag (tag-h3)) (return 1))
-  (if (== tag (tag-h4)) (return 1))
-  (if (== tag (tag-h5)) (return 1))
-  (if (== tag (tag-h6)) (return 1))
-  (return 0))
-
-;; ======================================================= foreign content
-;;
-;; SVG and MathML inside HTML, which is nearly a different parser: no implied
-;; end tags, no formatting list, no insertion modes -- one set of rules that
-;; applies until the tree gets back to an HTML element.
-;;
-;; TWO THINGS MAKE IT MORE THAN A MODE. It is chosen by looking at the CURRENT
-;; NODE rather than at a mode variable, so it turns on and off as the tree
-;; moves; and INTEGRATION POINTS put HTML back inside it -- an `<foreignObject>`
-;; in SVG, an `<mtext>` in MathML -- so the two nest arbitrarily deep.
-
-(defn ^I32 html-point [^Cells nodes ^I32 el]
-  (comment "Is this element a place where HTML resumes? `annotation-xml` is")
-  (comment "one only when its `encoding` says so, which is a check on an")
-  (comment "attribute VALUE and the only one in the dispatcher.")
-  (let [^I32 space (node-at nodes el (nf-ns))
-        ^I32 tag (node-at nodes el (nf-tag))]
-    (if (== space (ns-svg))
-      (do (if (== tag (tag-foreignobject)) (return 1))
-          (if (== tag (tag-desc)) (return 1))
-          (if (== tag (tag-title)) (return 1))
-          (return 0)))
-    (return 0)))
-
-(defn ^I32 mathml-text-point [^Cells nodes ^I32 el]
-  (if (!= (node-at nodes el (nf-ns)) (ns-mathml))
-    (return 0))
-  (return (tag-has (node-at nodes el (nf-tag)) (flag-mathml-text))))
-
-(defn ^:pub ^I32 use-foreign [^Cells nodes ^Cells stack ^Cells st]
-  (comment "Do the foreign rules apply to the token in hand?")
-  (let [^I32 cur (current stack)]
-    (if (< cur 0)
-      (return 0))
-    (if (== (node-at nodes cur (nf-ns)) (ns-html))
-      (return 0))
-    (let [^I32 k (stg st (st-kind))
-          ^I32 tag (stg st (st-tag))]
-      (if (== k (t-eof))
-        (return 0))
-      ;; A MathML text integration point hands MOST things back to HTML --
-      ;; everything but `<mglyph>` and `<malignmark>`, which belong to it.
-      (if (== (mathml-text-point nodes cur) 1)
-        (do (if (== k (t-text)) (return 0))
-            (if (== k (t-charref)) (return 0))
-            (if (== k (t-start))
-              (do (if (== tag (tag-mglyph)) (return 1))
-                  (if (== tag (tag-malignmark)) (return 1))
-                  (return 0)))))
-      (if (== (node-at nodes cur (nf-tag)) (tag-annotation-xml))
-        (if (== k (t-start))
-          (if (== tag (tag-svg))
-            (return 0))))
-      (if (== (html-point nodes cur) 1)
-        (do (if (== k (t-start)) (return 0))
-            (if (== k (t-text)) (return 0))
-            (if (== k (t-charref)) (return 0))))
-      (return 1))))
-
-(defn ^I32 foreign-name [^:mut ^Cells text ^I32 tag ^I32 space ^I32 fallback
-                         ^I32 span]
-  (comment "The name to give a foreign element: SVG's spelling where SVG has")
-  (comment "one of its own, and the token's otherwise.")
-  (if (!= space (ns-svg))
-    (return fallback))
-  (let [^I32 n (svg-case-len tag)]
-    (if (<= n 0)
-      (return fallback))
-    (let [^I32 at (cells-len text)
-          ^:mut ^I32 k 0]
-      (while (< k n)
-        (do (text-push text (svg-case-byte-at tag k))
-            (set k (+ k 1))))
-      (return at))))
-
-(defn ^I32 foreign-name-span [^I32 tag ^I32 space ^I32 fallback]
-  (if (!= space (ns-svg))
-    (return fallback))
-  (let [^I32 n (svg-case-len tag)]
-    (if (<= n 0)
-      (return fallback))
-    (return n)))
-
-(defn ^I32 insert-foreign [^Blob b ^:mut ^Cells nodes ^:mut ^Cells attrs
-                           ^:mut ^Cells text ^:mut ^Cells stack ^Cells toks
-                           ^Cells st ^I32 space]
-  (let [^I32 lower (text-span text b (stg st (st-a)) (stg st (st-b)) 1)
-        ^I32 lspan (text-len text lower)
-        ^I32 tag (stg st (st-tag))
-        ^I32 at (foreign-name text tag space lower lspan)
-        ^I32 span (foreign-name-span tag space lspan)
-        ^I32 el (new-element nodes at span tag space)
-        ^I32 parent (insert-parent nodes stack st)
-        ^I32 mark (insert-mark nodes stack st)]
-    (if (>= parent 0)
-      (insert-before nodes parent el mark))
-    (add-attrs b nodes attrs text toks el (stg st (st-attrs))
-               (stg st (st-attrs-end)))
-    (cells-push stack el)
-    (return el)))
-
-(defn ^I32 breaks-out [^Cells nodes ^Cells attrs ^Cells text ^I32 tag]
-  (comment "`<font>` breaks out only when it carries a presentational")
-  (comment "attribute, which is the spec's own oddity and not ours.")
-  (if (== (tag-has tag (flag-breakout)) 1)
-    (return 1))
-  (return 0))
-
-(defn ^I32 pop-to-html [^:mut ^Cells nodes ^:mut ^Cells stack]
-  (comment "Back out of foreign content until an HTML element or an")
-  (comment "integration point is current.")
-  (let [^:mut ^I32 more 1]
-    (while (== more 1)
-      (let [^I32 cur (current stack)]
-        (if (< cur 0)
-          (set more 0)
-          (if (== (node-at nodes cur (nf-ns)) (ns-html))
-            (set more 0)
-            (if (== (html-point nodes cur) 1)
-              (set more 0)
-              (if (== (mathml-text-point nodes cur) 1)
-                (set more 0)
-                (pop-node stack)))))))
-    (return 0)))
-
-(defn ^I32 foreign-end [^Cells nodes ^:mut ^Cells stack ^I32 tag]
-  (comment "An end tag in foreign content: walk down for a node of that name")
-  (comment "and pop to it. No implied end tags, no scope -- foreign content")
-  (comment "has neither.")
-  (let [^:mut ^I32 i (- (cells-len stack) 1)]
-    (while (>= i 0)
-      (do (if (== (node-at nodes (cells-at stack i) (nf-tag)) tag)
-            (do (cells-drop stack i)
-                (return 0)))
-          (if (== (node-at nodes (cells-at stack i) (nf-ns)) (ns-html))
-            (return 0))
-          (set i (- i 1))))
-    (return 0)))
-
-(defn ^I32 mode-foreign [^Blob b ^:mut ^Cells nodes ^:mut ^Cells attrs
-                         ^:mut ^Cells text ^:mut ^Cells stack ^:mut ^Cells st
-                         ^:mut ^Cells afe ^Cells toks]
-  (let [^I32 k (stg st (st-kind))
-        ^I32 tag (stg st (st-tag))]
-    (if (== k (t-comment))
-      (do (insert-comment b nodes text stack st -1)
-          (return 0)))
-    (if (== k (t-doctype))
-      (return 0))
-    (if (== k (t-text))
-      (do (if (== (ws-only b (stg st (st-a)) (stg st (st-b))) 0)
-            (sts st (st-frameset-ok) 0))
-          (insert-chars b nodes text stack st)
-          (return 0)))
-    (if (== k (t-charref))
-      (do (insert-chars b nodes text stack st)
-          (return 0)))
-    (if (== k (t-cdata))
-      (do (insert-chars b nodes text stack st)
-          (return 0)))
-    (if (== k (t-start))
-      (do (if (== (breaks-out nodes attrs text tag) 1)
-            ;; OUT OF FOREIGN CONTENT ENTIRELY, and then the token is run
-            ;; again where HTML can have it.
-            (do (pop-to-html nodes stack)
-                (return 1)))
-          (let [^I32 cur (current stack)
-                ^I32 space (node-at nodes cur (nf-ns))]
-            (insert-foreign b nodes attrs text stack toks st space)
-            (if (== (stg st (st-self)) 1)
-              (pop-node stack))
-            (return 0))))
-    (if (== k (t-end))
-      (do (foreign-end nodes stack tag)
-          (return 0)))
-    (return 0)))
-
 
 (defn ^I32 any-other-end-tag [^:mut ^Cells nodes ^:mut ^Cells stack ^I32 tag]
   (comment "\"Any other end tag\" in body, which is the generic rule and the")
@@ -1262,6 +961,486 @@
     (afe-push nodes attrs text afe made)
     (return 0)))
 
+(defn ^:pub ^I32 has-template [^Cells nodes ^Cells stack]
+  (let [^:mut ^I32 i (- (cells-len stack) 1)]
+    (while (>= i 0)
+      (do (if (== (node-at nodes (cells-at stack i) (nf-tag)) (tag-template))
+            (return 1))
+          (set i (- i 1))))
+    (return 0)))
+
+(defn ^I32 open-template [^Blob b ^:mut ^Cells nodes ^:mut ^Cells attrs
+                          ^:mut ^Cells text ^:mut ^Cells stack ^:mut ^Cells st
+                          ^:mut ^Cells afe ^Cells toks]
+  (insert-element b nodes attrs text stack toks st)
+  (afe-marker-push afe)
+  (sts st (st-frameset-ok) 0)
+  (sts st (st-mode) (m-in-template))
+  (tms-push st (m-in-template))
+  (return 0))
+
+(defn ^I32 close-template [^:mut ^Cells nodes ^:mut ^Cells stack
+                           ^:mut ^Cells st ^:mut ^Cells afe]
+  (if (== (has-template nodes stack) 0)
+    (return 0))
+  (implied-end-tags nodes stack -1)
+  (pop-through nodes stack (tag-template))
+  (afe-clear afe)
+  (tms-pop st)
+  (reset-mode nodes stack st)
+  (return 0))
+
+(defn ^I32 template-to [^:mut ^Cells st ^I32 mode]
+  (comment "Leave the template mode for one of the table modes, and REMEMBER")
+  (comment "which -- a `</template>` later has to come back to it.")
+  (tms-pop st)
+  (tms-push st mode)
+  (sts st (st-mode) mode)
+  (return 1))
+
+(defn ^I32 mode-initial [^Blob b ^:mut ^Cells nodes ^:mut ^Cells attrs
+                         ^:mut ^Cells text ^:mut ^Cells stack ^:mut ^Cells st ^:mut ^Cells afe ^Cells toks]
+  (let [^I32 k (stg st (st-kind))]
+    (if (== k (t-comment))
+      (let [^I32 to (stg st (st-doc))]
+        (insert-comment b nodes text stack st to)
+        (return 0)))
+    (if (== k (t-text))
+      ;; LEADING WHITESPACE IS DROPPED, and only whitespace: anything else
+      ;; starts the document.
+      (if (== (ws-only b (stg st (st-a)) (stg st (st-b))) 1)
+        (return 0)))
+    (if (== k (t-doctype))
+      (let [^I32 at (text-span text b (stg st (st-a)) (stg st (st-b)) 0)
+            ^I32 dn (new-node nodes (nk-doctype) at (text-len text at))
+            ^I32 doc (stg st (st-doc))]
+        (append-child nodes doc dn)
+        (sts st (st-mode) (m-before-html))
+        (return 0)))
+    (return (anything-else-to st (m-before-html)))))
+
+(defn ^I32 mode-before-html [^Blob b ^:mut ^Cells nodes ^:mut ^Cells attrs
+                             ^:mut ^Cells text ^:mut ^Cells stack
+                             ^:mut ^Cells st ^:mut ^Cells afe ^Cells toks]
+  (let [^I32 k (stg st (st-kind))]
+    (if (== k (t-doctype))
+      (return 0))
+    (if (== k (t-comment))
+      (let [^I32 to (stg st (st-doc))]
+        (insert-comment b nodes text stack st to)
+        (return 0)))
+    (if (== k (t-text))
+      (if (== (ws-only b (stg st (st-a)) (stg st (st-b))) 1)
+        (return 0)))
+    (if (== k (t-start))
+      (if (== (stg st (st-tag)) (tag-html))
+        (let [^I32 made (insert-element b nodes attrs text stack toks st)
+              ^I32 doc (stg st (st-doc))]
+          (append-child nodes doc made)
+          (sts st (st-html) made)
+          (sts st (st-mode) (m-before-head))
+          (return 0))))
+    ;; ANYTHING ELSE MAKES AN `html` ELEMENT AND TRIES AGAIN. Every document
+    ;; has one whether it says so or not.
+    ;; C# REFUSES A LOCAL THAT SHADOWS ONE IN A SIBLING SCOPE -- CS0136 --
+    ;; where the other three allow it, so the fallback names differ from the
+    ;; ones the branch above uses.
+    (let [^I32 hn (synth-name text (tag-html))
+          ^I32 implied (new-element nodes hn (tag-name-len (tag-html)) (tag-html) (ns-html))
+          ^I32 root (stg st (st-doc))]
+      (append-child nodes root implied)
+      (cells-push stack implied)
+      (sts st (st-html) implied)
+      (return (anything-else-to st (m-before-head))))))
+
+(defn ^I32 mode-before-head [^Blob b ^:mut ^Cells nodes ^:mut ^Cells attrs
+                             ^:mut ^Cells text ^:mut ^Cells stack
+                             ^:mut ^Cells st ^:mut ^Cells afe ^Cells toks]
+  (let [^I32 k (stg st (st-kind))
+        ^I32 tag (stg st (st-tag))]
+    (if (== k (t-doctype))
+      (return 0))
+    (if (== k (t-comment))
+      (do (insert-comment b nodes text stack st -1)
+          (return 0)))
+    (if (== k (t-text))
+      (if (== (ws-only b (stg st (st-a)) (stg st (st-b))) 1)
+        (return 0)))
+    (if (== k (t-start))
+      (if (== tag (tag-head))
+        (let [^I32 made (insert-element b nodes attrs text stack toks st)]
+          (sts st (st-head) made)
+          (sts st (st-mode) (m-in-head))
+          (return 0))))
+    (if (== k (t-end))
+      (if (!= tag (tag-head))
+        (if (!= tag (tag-body))
+          (if (!= tag (tag-html))
+            (if (!= tag (tag-br))
+              ;; An end tag that is none of those four is a parse error and
+              ;; is simply dropped, rather than starting a `head`.
+              (return 0))))))
+    (let [^I32 hn (synth-name text (tag-head))
+          ^I32 implied (new-element nodes hn (tag-name-len (tag-head)) (tag-head) (ns-html))
+          ^I32 parent (current stack)]
+      (append-child nodes parent implied)
+      (cells-push stack implied)
+      (sts st (st-head) implied)
+      (return (anything-else-to st (m-in-head))))))
+
+(defn ^I32 head-raw-text [^Blob b ^:mut ^Cells nodes ^:mut ^Cells attrs
+                          ^:mut ^Cells text ^:mut ^Cells stack ^:mut ^Cells st
+                          ^:mut ^Cells afe ^Cells toks]
+  (comment "`<style>`, `<title>`, `<script>` and friends: insert, then read")
+  (comment "their content as text. The TOKENIZER has already decided what is")
+  (comment "raw and what is RCDATA -- see `special-mode` -- so all that is")
+  (comment "left here is where the text goes.")
+  (insert-element b nodes attrs text stack toks st)
+  (let [^I32 here (stg st (st-mode))]
+    (sts st (st-return) here))
+  (sts st (st-mode) (m-text))
+  (return 0))
+
+(defn ^I32 head-void [^Blob b ^:mut ^Cells nodes ^:mut ^Cells attrs
+                      ^:mut ^Cells text ^:mut ^Cells stack ^:mut ^Cells st ^:mut ^Cells afe ^Cells toks]
+  (insert-element b nodes attrs text stack toks st)
+  (pop-node stack)
+  (return 0))
+
+(defn ^I32 mode-in-head [^Blob b ^:mut ^Cells nodes ^:mut ^Cells attrs
+                         ^:mut ^Cells text ^:mut ^Cells stack ^:mut ^Cells st ^:mut ^Cells afe ^Cells toks]
+  (let [^I32 k (stg st (st-kind))
+        ^I32 tag (stg st (st-tag))]
+    (if (== k (t-doctype))
+      (return 0))
+    (if (== k (t-comment))
+      (do (insert-comment b nodes text stack st -1)
+          (return 0)))
+    (if (== k (t-text))
+      (if (== (ws-only b (stg st (st-a)) (stg st (st-b))) 1)
+        (do (insert-chars b nodes text stack st)
+            (return 0))))
+    (if (== k (t-start))
+      (do (if (== tag (tag-html))
+            (return 0))
+          (if (== tag (tag-base))
+            (return (head-void b nodes attrs text stack st afe toks)))
+          (if (== tag (tag-basefont))
+            (return (head-void b nodes attrs text stack st afe toks)))
+          (if (== tag (tag-bgsound))
+            (return (head-void b nodes attrs text stack st afe toks)))
+          (if (== tag (tag-link))
+            (return (head-void b nodes attrs text stack st afe toks)))
+          (if (== tag (tag-meta))
+            (return (head-void b nodes attrs text stack st afe toks)))
+          (if (== tag (tag-title))
+            (return (head-raw-text b nodes attrs text stack st afe toks)))
+          (if (== tag (tag-style))
+            (return (head-raw-text b nodes attrs text stack st afe toks)))
+          (if (== tag (tag-noframes))
+            (return (head-raw-text b nodes attrs text stack st afe toks)))
+          (if (== tag (tag-script))
+            (return (head-raw-text b nodes attrs text stack st afe toks)))
+          (if (== tag (tag-template))
+            (return (open-template b nodes attrs text stack st afe toks)))
+          (if (== tag (tag-noscript))
+            (do (insert-element b nodes attrs text stack toks st)
+                (sts st (st-mode) (m-in-head-noscript))
+                (return 0)))
+          (if (== tag (tag-head))
+            (return 0))))
+    (if (== k (t-end))
+      (do (if (== tag (tag-template))
+            (do (close-template nodes stack st afe)
+                (return 0)))
+          (if (== tag (tag-head))
+            (do (pop-node stack)
+                (sts st (st-mode) (m-after-head))
+                (return 0)))
+          (if (!= tag (tag-body))
+            (if (!= tag (tag-html))
+              (if (!= tag (tag-br))
+                (return 0))))))
+    (pop-node stack)
+    (return (anything-else-to st (m-after-head)))))
+
+(defn ^I32 mode-after-head [^Blob b ^:mut ^Cells nodes ^:mut ^Cells attrs
+                            ^:mut ^Cells text ^:mut ^Cells stack
+                            ^:mut ^Cells st ^:mut ^Cells afe ^Cells toks]
+  (let [^I32 k (stg st (st-kind))
+        ^I32 tag (stg st (st-tag))]
+    (if (== k (t-doctype))
+      (return 0))
+    (if (== k (t-comment))
+      (do (insert-comment b nodes text stack st -1)
+          (return 0)))
+    (if (== k (t-text))
+      (if (== (ws-only b (stg st (st-a)) (stg st (st-b))) 1)
+        (do (insert-chars b nodes text stack st)
+            (return 0))))
+    (if (== k (t-start))
+      (do (if (== tag (tag-html))
+            (return 0))
+          (if (== tag (tag-body))
+            (do (insert-element b nodes attrs text stack toks st)
+                (sts st (st-frameset-ok) 0)
+                (sts st (st-mode) (m-in-body))
+                (return 0)))
+          (if (== tag (tag-frameset))
+            (do (insert-element b nodes attrs text stack toks st)
+                (sts st (st-mode) (m-in-frameset))
+                (return 0)))
+          (if (== tag (tag-template))
+            (return (open-template b nodes attrs text stack st afe toks)))
+          (if (== tag (tag-head))
+            (return 0))))
+    (if (== k (t-end))
+      (do (if (== tag (tag-template))
+            (do (close-template nodes stack st afe)
+                (return 0)))
+          (if (!= tag (tag-body))
+            (if (!= tag (tag-html))
+              (if (!= tag (tag-br))
+                (return 0))))))
+    ;; ANYTHING ELSE MAKES A `body`, which is why a document that is nothing
+    ;; but text still has one.
+    (let [^I32 ns (synth-name text (tag-body))
+          ^I32 made (new-element nodes ns (tag-name-len (tag-body)) (tag-body) (ns-html))
+          ^I32 parent (current stack)]
+      (append-child nodes parent made)
+      (cells-push stack made)
+      (return (anything-else-to st (m-in-body)))))) 
+
+(defn ^I32 mode-text [^Blob b ^:mut ^Cells nodes ^:mut ^Cells attrs
+                      ^:mut ^Cells text ^:mut ^Cells stack ^:mut ^Cells st ^:mut ^Cells afe ^Cells toks]
+  (let [^I32 k (stg st (st-kind))]
+    (if (== k (t-text))
+      (do (insert-chars b nodes text stack st)
+          (return 0)))
+    (if (== k (t-charref))
+      (do (insert-chars b nodes text stack st)
+          (return 0)))
+    (if (== k (t-cdata))
+      (do (insert-chars b nodes text stack st)
+          (return 0)))
+    ;; Anything at all that is not character data ends it -- an end tag
+    ;; because it is the matching one, and EOF because the spec says so.
+    (pop-node stack)
+    (let [^I32 back (stg st (st-return))]
+      (sts st (st-mode) back))
+    (if (== k (t-end))
+      (return 0))
+    (return 1)))
+
+;; ------------------------------------------------------------- in body
+;;
+;; The mode a document spends its life in, and the one that carries most of
+;; the error recovery. What it mostly does is CLOSE THINGS THE AUTHOR DID NOT:
+;; `<p>` closes an open `p`, `<li>` closes an open `li`, and an end tag with
+;; no matching start is dropped rather than obeyed.
+
+(defn ^I32 close-p [^:mut ^Cells nodes ^:mut ^Cells stack]
+  (comment "\"Close a p element\" -- implied end tags except for `p`, then pop")
+  (comment "through it.")
+  (implied-end-tags nodes stack (tag-p))
+  (pop-through nodes stack (tag-p))
+  (return 0))
+
+(defn ^I32 close-p-if-open [^:mut ^Cells nodes ^:mut ^Cells stack]
+  (comment "\"If the stack has a p element in BUTTON scope, close it.\" Button")
+  (comment "scope and not the default one: a `<button>` fences a paragraph in,")
+  (comment "so `<button><p>x` and then `<p>y` makes two paragraphs.")
+  (if (== (in-scope nodes stack (tag-p) (sc-button)) 1)
+    (close-p nodes stack))
+  (return 0))
+
+(defn ^I32 is-heading [^I32 tag]
+  (if (== tag (tag-h1)) (return 1))
+  (if (== tag (tag-h2)) (return 1))
+  (if (== tag (tag-h3)) (return 1))
+  (if (== tag (tag-h4)) (return 1))
+  (if (== tag (tag-h5)) (return 1))
+  (if (== tag (tag-h6)) (return 1))
+  (return 0))
+
+;; ======================================================= foreign content
+;;
+;; SVG and MathML inside HTML, which is nearly a different parser: no implied
+;; end tags, no formatting list, no insertion modes -- one set of rules that
+;; applies until the tree gets back to an HTML element.
+;;
+;; TWO THINGS MAKE IT MORE THAN A MODE. It is chosen by looking at the CURRENT
+;; NODE rather than at a mode variable, so it turns on and off as the tree
+;; moves; and INTEGRATION POINTS put HTML back inside it -- an `<foreignObject>`
+;; in SVG, an `<mtext>` in MathML -- so the two nest arbitrarily deep.
+
+(defn ^I32 html-point [^Cells nodes ^I32 el]
+  (comment "Is this element a place where HTML resumes? `annotation-xml` is")
+  (comment "one only when its `encoding` says so, which is a check on an")
+  (comment "attribute VALUE and the only one in the dispatcher.")
+  (let [^I32 space (node-at nodes el (nf-ns))
+        ^I32 tag (node-at nodes el (nf-tag))]
+    (if (== space (ns-svg))
+      (do (if (== tag (tag-foreignobject)) (return 1))
+          (if (== tag (tag-desc)) (return 1))
+          (if (== tag (tag-title)) (return 1))
+          (return 0)))
+    (return 0)))
+
+(defn ^I32 mathml-text-point [^Cells nodes ^I32 el]
+  (if (!= (node-at nodes el (nf-ns)) (ns-mathml))
+    (return 0))
+  (return (tag-has (node-at nodes el (nf-tag)) (flag-mathml-text))))
+
+(defn ^:pub ^I32 use-foreign [^Cells nodes ^Cells stack ^Cells st]
+  (comment "Do the foreign rules apply to the token in hand?")
+  (let [^I32 cur (current stack)]
+    (if (< cur 0)
+      (return 0))
+    (if (== (node-at nodes cur (nf-ns)) (ns-html))
+      (return 0))
+    (let [^I32 k (stg st (st-kind))
+          ^I32 tag (stg st (st-tag))]
+      (if (== k (t-eof))
+        (return 0))
+      ;; A MathML text integration point hands MOST things back to HTML --
+      ;; everything but `<mglyph>` and `<malignmark>`, which belong to it.
+      (if (== (mathml-text-point nodes cur) 1)
+        (do (if (== k (t-text)) (return 0))
+            (if (== k (t-charref)) (return 0))
+            (if (== k (t-start))
+              (do (if (== tag (tag-mglyph)) (return 1))
+                  (if (== tag (tag-malignmark)) (return 1))
+                  (return 0)))))
+      (if (== (node-at nodes cur (nf-tag)) (tag-annotation-xml))
+        (if (== k (t-start))
+          (if (== tag (tag-svg))
+            (return 0))))
+      (if (== (html-point nodes cur) 1)
+        (do (if (== k (t-start)) (return 0))
+            (if (== k (t-text)) (return 0))
+            (if (== k (t-charref)) (return 0))))
+      (return 1))))
+
+(defn ^I32 foreign-name [^:mut ^Cells text ^I32 tag ^I32 space ^I32 fallback
+                         ^I32 span]
+  (comment "The name to give a foreign element: SVG's spelling where SVG has")
+  (comment "one of its own, and the token's otherwise.")
+  (if (!= space (ns-svg))
+    (return fallback))
+  (let [^I32 n (svg-case-len tag)]
+    (if (<= n 0)
+      (return fallback))
+    (let [^I32 at (cells-len text)
+          ^:mut ^I32 k 0]
+      (while (< k n)
+        (do (text-push text (svg-case-byte-at tag k))
+            (set k (+ k 1))))
+      (return at))))
+
+(defn ^I32 foreign-name-span [^I32 tag ^I32 space ^I32 fallback]
+  (if (!= space (ns-svg))
+    (return fallback))
+  (let [^I32 n (svg-case-len tag)]
+    (if (<= n 0)
+      (return fallback))
+    (return n)))
+
+(defn ^I32 insert-foreign [^Blob b ^:mut ^Cells nodes ^:mut ^Cells attrs
+                           ^:mut ^Cells text ^:mut ^Cells stack ^Cells toks
+                           ^Cells st ^I32 space]
+  (let [^I32 lower (text-span text b (stg st (st-a)) (stg st (st-b)) 1)
+        ^I32 lspan (text-len text lower)
+        ^I32 tag (stg st (st-tag))
+        ^I32 at (foreign-name text tag space lower lspan)
+        ^I32 span (foreign-name-span tag space lspan)
+        ^I32 el (new-element nodes at span tag space)
+        ^I32 parent (insert-parent nodes stack st)
+        ^I32 mark (insert-mark nodes stack st)]
+    (if (>= parent 0)
+      (insert-before nodes parent el mark))
+    (add-attrs b nodes attrs text toks el (stg st (st-attrs))
+               (stg st (st-attrs-end)))
+    (cells-push stack el)
+    (return el)))
+
+(defn ^I32 breaks-out [^Cells nodes ^Cells attrs ^Cells text ^I32 tag]
+  (comment "`<font>` breaks out only when it carries a presentational")
+  (comment "attribute, which is the spec's own oddity and not ours.")
+  (if (== (tag-has tag (flag-breakout)) 1)
+    (return 1))
+  (return 0))
+
+(defn ^I32 pop-to-html [^:mut ^Cells nodes ^:mut ^Cells stack]
+  (comment "Back out of foreign content until an HTML element or an")
+  (comment "integration point is current.")
+  (let [^:mut ^I32 more 1]
+    (while (== more 1)
+      (let [^I32 cur (current stack)]
+        (if (< cur 0)
+          (set more 0)
+          (if (== (node-at nodes cur (nf-ns)) (ns-html))
+            (set more 0)
+            (if (== (html-point nodes cur) 1)
+              (set more 0)
+              (if (== (mathml-text-point nodes cur) 1)
+                (set more 0)
+                (pop-node stack)))))))
+    (return 0)))
+
+(defn ^I32 foreign-end [^Cells nodes ^:mut ^Cells stack ^I32 tag]
+  (comment "An end tag in foreign content: walk down for a node of that name")
+  (comment "and pop to it. No implied end tags, no scope -- foreign content")
+  (comment "has neither.")
+  (let [^:mut ^I32 i (- (cells-len stack) 1)]
+    (while (>= i 0)
+      (do (if (== (node-at nodes (cells-at stack i) (nf-tag)) tag)
+            (do (cells-drop stack i)
+                (return 0)))
+          (if (== (node-at nodes (cells-at stack i) (nf-ns)) (ns-html))
+            (return 0))
+          (set i (- i 1))))
+    (return 0)))
+
+(defn ^I32 mode-foreign [^Blob b ^:mut ^Cells nodes ^:mut ^Cells attrs
+                         ^:mut ^Cells text ^:mut ^Cells stack ^:mut ^Cells st
+                         ^:mut ^Cells afe ^Cells toks]
+  (let [^I32 k (stg st (st-kind))
+        ^I32 tag (stg st (st-tag))]
+    (if (== k (t-comment))
+      (do (insert-comment b nodes text stack st -1)
+          (return 0)))
+    (if (== k (t-doctype))
+      (return 0))
+    (if (== k (t-text))
+      (do (if (== (ws-only b (stg st (st-a)) (stg st (st-b))) 0)
+            (sts st (st-frameset-ok) 0))
+          (insert-chars b nodes text stack st)
+          (return 0)))
+    (if (== k (t-charref))
+      (do (insert-chars b nodes text stack st)
+          (return 0)))
+    (if (== k (t-cdata))
+      (do (insert-chars b nodes text stack st)
+          (return 0)))
+    (if (== k (t-start))
+      (do (if (== (breaks-out nodes attrs text tag) 1)
+            ;; OUT OF FOREIGN CONTENT ENTIRELY, and then the token is run
+            ;; again where HTML can have it.
+            (do (pop-to-html nodes stack)
+                (return 1)))
+          (let [^I32 cur (current stack)
+                ^I32 space (node-at nodes cur (nf-ns))]
+            (insert-foreign b nodes attrs text stack toks st space)
+            (if (== (stg st (st-self)) 1)
+              (pop-node stack))
+            (return 0))))
+    (if (== k (t-end))
+      (do (foreign-end nodes stack tag)
+          (return 0)))
+    (return 0)))
+
+
 (defn ^I32 fences-formatting [^I32 tag]
   (comment "The elements that put a marker on the formatting list.")
   (if (== tag (tag-applet)) (return 1))
@@ -1346,6 +1525,19 @@
   (if (== tag (tag-style)) (return (head-raw-text b nodes attrs text stack st afe toks)))
   (if (== tag (tag-script)) (return (head-raw-text b nodes attrs text stack st afe toks)))
   (if (== tag (tag-noframes)) (return (head-raw-text b nodes attrs text stack st afe toks)))
+  (if (== tag (tag-template))
+    (return (open-template b nodes attrs text stack st afe toks)))
+  (if (== tag (tag-frameset))
+    ;; TOO LATE FOR A FRAMESET once anything is in the body, which is what
+    ;; `frameset-ok` has been tracking since the document started.
+    (do (if (== (stg st (st-frameset-ok)) 0)
+          (return 0))
+        (let [^I32 body-el (cells-at stack 1)]
+          (detach nodes body-el))
+        (cells-drop stack 1)
+        (insert-element b nodes attrs text stack toks st)
+        (sts st (st-mode) (m-in-frameset))
+        (return 0)))
   (if (== tag (tag-textarea))
     (do (insert-element b nodes attrs text stack toks st)
         (sts st (st-frameset-ok) 0)
@@ -1481,6 +1673,9 @@
 (defn ^I32 body-end [^:mut ^Cells nodes ^:mut ^Cells attrs ^Cells text
                      ^:mut ^Cells stack ^:mut ^Cells st ^:mut ^Cells afe
                      ^I32 tag]
+  (if (== tag (tag-template))
+    (do (close-template nodes stack st afe)
+        (return 0)))
   (if (== (tag-has tag (flag-formatting)) 1)
     (do (adoption-agency nodes attrs text stack afe st tag)
         (return 0)))
@@ -1592,61 +1787,6 @@
       (if (== (stg st (st-tag)) (tag-html))
         (return (anything-else-to st (m-in-body)))))
     (return (anything-else-to st (m-in-body)))))
-
-(defn ^I32 clear-to [^:mut ^Cells nodes ^:mut ^Cells stack ^I32 kind]
-  (comment "\"Clear the stack back to a table / table body / table row")
-  (comment "context\": pop until the current node is one that can hold what")
-  (comment "is about to be inserted. `html` and `template` stop it too, so a")
-  (comment "malformed document cannot pop the stack empty.")
-  (let [^:mut ^I32 more 1]
-    (while (== more 1)
-      (let [^I32 t (current-tag nodes stack)]
-        (if (< t 0)
-          (set more 0)
-          (if (== t (tag-html))
-            (set more 0)
-            (if (== t (tag-template))
-              (set more 0)
-              (if (== kind 0)
-                (if (== t (tag-table))
-                  (set more 0)
-                  (pop-node stack))
-                (if (== kind 1)
-                  (if (== (is-section t) 1)
-                    (set more 0)
-                    (pop-node stack))
-                  (if (== t (tag-tr))
-                    (set more 0)
-                    (pop-node stack)))))))))
-    (return 0)))
-
-(defn ^:pub ^I32 reset-mode [^Cells nodes ^Cells stack ^:mut ^Cells st]
-  (comment "\"Reset the insertion mode appropriately\": read the mode back OFF")
-  (comment "the stack. Every path out of a table ends here, because where a")
-  (comment "`</table>` leaves the parser depends entirely on what it was")
-  (comment "nested in -- which the stack is the only record of.")
-  (let [^:mut ^I32 i (- (cells-len stack) 1)]
-    (while (>= i 0)
-      (let [^I32 t (node-at nodes (cells-at stack i) (nf-tag))]
-        (if (== (is-cell t) 1)
-          (do (sts st (st-mode) (m-in-cell)) (return 0)))
-        (if (== t (tag-tr))
-          (do (sts st (st-mode) (m-in-row)) (return 0)))
-        (if (== (is-section t) 1)
-          (do (sts st (st-mode) (m-in-table-body)) (return 0)))
-        (if (== t (tag-caption))
-          (do (sts st (st-mode) (m-in-caption)) (return 0)))
-        (if (== t (tag-colgroup))
-          (do (sts st (st-mode) (m-in-column-group)) (return 0)))
-        (if (== t (tag-table))
-          (do (sts st (st-mode) (m-in-table)) (return 0)))
-        (if (== t (tag-head))
-          (do (sts st (st-mode) (m-in-body)) (return 0)))
-        (if (== t (tag-body))
-          (do (sts st (st-mode) (m-in-body)) (return 0)))
-        (set i (- i 1))))
-    (sts st (st-mode) (m-in-body))
-    (return 0)))
 
 (defn ^I32 synth-element [^:mut ^Cells nodes ^:mut ^Cells text
                           ^:mut ^Cells stack ^I32 tag]
@@ -1799,12 +1939,17 @@
             (return (head-raw-text b nodes attrs text stack st afe toks)))
           (if (== tag (tag-script))
             (return (head-raw-text b nodes attrs text stack st afe toks)))
+          (if (== tag (tag-template))
+            (return (open-template b nodes attrs text stack st afe toks)))
           (if (== tag (tag-input))
             (do (insert-element b nodes attrs text stack toks st)
                 (pop-node stack)
                 (return 0)))))
     (if (== k (t-end))
-      (do (if (== tag (tag-table))
+      (do (if (== tag (tag-template))
+            (do (close-template nodes stack st afe)
+                (return 0)))
+          (if (== tag (tag-table))
             (do (if (== (in-scope nodes stack (tag-table) (sc-table)) 0)
                   (return 0))
                 (pop-through nodes stack (tag-table))
@@ -2120,6 +2265,178 @@
             (return 1))))
     (return (mode-in-select b nodes attrs text stack st afe toks))))
 
+;; --------------------------------------------------------------- template
+;;
+;; A `<template>` is INERT: its children are not in the document, so they are
+;; not styled, not laid out and not matched by a selector until the template
+;; is cloned somewhere that is. Parsing it needs two things beyond that -- a
+;; content fragment for the children, and a STACK OF INSERTION MODES, because
+;; a template inside a table returns to a different mode than one inside a
+;; body and the parser has to remember which.
+
+(defn ^I32 mode-in-template [^Blob b ^:mut ^Cells nodes ^:mut ^Cells attrs
+                             ^:mut ^Cells text ^:mut ^Cells stack
+                             ^:mut ^Cells st ^:mut ^Cells afe ^Cells toks]
+  (let [^I32 k (stg st (st-kind))
+        ^I32 tag (stg st (st-tag))]
+    (if (== k (t-text))
+      (return (mode-in-body b nodes attrs text stack st afe toks)))
+    (if (== k (t-charref))
+      (return (mode-in-body b nodes attrs text stack st afe toks)))
+    (if (== k (t-comment))
+      (return (mode-in-body b nodes attrs text stack st afe toks)))
+    (if (== k (t-doctype))
+      (return 0))
+    (if (== k (t-eof))
+      (do (if (== (has-template nodes stack) 0)
+            (return 0))
+          (close-template nodes stack st afe)
+          (return 1)))
+    (if (== k (t-start))
+      (do (if (== tag (tag-base)) (return (head-void b nodes attrs text stack st afe toks)))
+          (if (== tag (tag-basefont)) (return (head-void b nodes attrs text stack st afe toks)))
+          (if (== tag (tag-bgsound)) (return (head-void b nodes attrs text stack st afe toks)))
+          (if (== tag (tag-link)) (return (head-void b nodes attrs text stack st afe toks)))
+          (if (== tag (tag-meta)) (return (head-void b nodes attrs text stack st afe toks)))
+          (if (== tag (tag-title)) (return (head-raw-text b nodes attrs text stack st afe toks)))
+          (if (== tag (tag-style)) (return (head-raw-text b nodes attrs text stack st afe toks)))
+          (if (== tag (tag-script)) (return (head-raw-text b nodes attrs text stack st afe toks)))
+          (if (== tag (tag-noframes)) (return (head-raw-text b nodes attrs text stack st afe toks)))
+          (if (== tag (tag-template))
+            (return (open-template b nodes attrs text stack st afe toks)))
+          (if (== tag (tag-caption)) (return (template-to st (m-in-table))))
+          (if (== tag (tag-colgroup)) (return (template-to st (m-in-table))))
+          (if (== (is-section tag) 1) (return (template-to st (m-in-table))))
+          (if (== tag (tag-col)) (return (template-to st (m-in-column-group))))
+          (if (== tag (tag-tr)) (return (template-to st (m-in-table-body))))
+          (if (== (is-cell tag) 1) (return (template-to st (m-in-row))))
+          (return (template-to st (m-in-body)))))
+    (if (== k (t-end))
+      (do (if (== tag (tag-template))
+            (do (close-template nodes stack st afe)
+                (return 0)))
+          (return 0)))
+    (return 0)))
+
+;; --------------------------------------------------------------- frameset
+;;
+;; A document is either a body or a frameset and never both, which is what
+;; `frameset-ok` tracks: once anything has been put in the body, a `<frameset>`
+;; is too late and is dropped.
+
+(defn ^I32 mode-in-frameset [^Blob b ^:mut ^Cells nodes ^:mut ^Cells attrs
+                             ^:mut ^Cells text ^:mut ^Cells stack
+                             ^:mut ^Cells st ^:mut ^Cells afe ^Cells toks]
+  (let [^I32 k (stg st (st-kind))
+        ^I32 tag (stg st (st-tag))]
+    (if (== k (t-comment))
+      (do (insert-comment b nodes text stack st -1)
+          (return 0)))
+    (if (== k (t-doctype))
+      (return 0))
+    (if (== k (t-text))
+      (if (== (ws-only b (stg st (st-a)) (stg st (st-b))) 1)
+        (do (insert-chars b nodes text stack st)
+            (return 0))))
+    (if (== k (t-start))
+      (do (if (== tag (tag-html))
+            (return 0))
+          (if (== tag (tag-frameset))
+            (do (insert-element b nodes attrs text stack toks st)
+                (return 0)))
+          (if (== tag (tag-frame))
+            (do (insert-element b nodes attrs text stack toks st)
+                (pop-node stack)
+                (return 0)))
+          (if (== tag (tag-noframes))
+            (return (head-raw-text b nodes attrs text stack st afe toks)))))
+    (if (== k (t-end))
+      (if (== tag (tag-frameset))
+        (do (if (== (current-tag nodes stack) (tag-html))
+              (return 0))
+            (pop-node stack)
+            (if (!= (current-tag nodes stack) (tag-frameset))
+              (sts st (st-mode) (m-after-frameset)))
+            (return 0))))
+    (return 0)))
+
+(defn ^I32 mode-after-frameset [^Blob b ^:mut ^Cells nodes ^:mut ^Cells attrs
+                                ^:mut ^Cells text ^:mut ^Cells stack
+                                ^:mut ^Cells st ^:mut ^Cells afe ^Cells toks]
+  (let [^I32 k (stg st (st-kind))
+        ^I32 tag (stg st (st-tag))]
+    (if (== k (t-comment))
+      (do (insert-comment b nodes text stack st -1)
+          (return 0)))
+    (if (== k (t-text))
+      (if (== (ws-only b (stg st (st-a)) (stg st (st-b))) 1)
+        (do (insert-chars b nodes text stack st)
+            (return 0))))
+    (if (== k (t-start))
+      (if (== tag (tag-noframes))
+        (return (head-raw-text b nodes attrs text stack st afe toks))))
+    (if (== k (t-end))
+      (if (== tag (tag-html))
+        (do (sts st (st-mode) (m-after-after-frameset))
+            (return 0))))
+    (return 0)))
+
+(defn ^I32 mode-after-after-frameset [^Blob b ^:mut ^Cells nodes
+                                      ^:mut ^Cells attrs ^:mut ^Cells text
+                                      ^:mut ^Cells stack ^:mut ^Cells st
+                                      ^:mut ^Cells afe ^Cells toks]
+  (let [^I32 k (stg st (st-kind))]
+    (if (== k (t-comment))
+      (let [^I32 to (stg st (st-doc))]
+        (insert-comment b nodes text stack st to)
+        (return 0)))
+    (if (== k (t-text))
+      (if (== (ws-only b (stg st (st-a)) (stg st (st-b))) 1)
+        (do (insert-chars b nodes text stack st)
+            (return 0))))
+    (if (== k (t-start))
+      (if (== (stg st (st-tag)) (tag-noframes))
+        (return (head-raw-text b nodes attrs text stack st afe toks))))
+    (return 0)))
+
+(defn ^I32 mode-in-head-noscript [^Blob b ^:mut ^Cells nodes
+                                  ^:mut ^Cells attrs ^:mut ^Cells text
+                                  ^:mut ^Cells stack ^:mut ^Cells st
+                                  ^:mut ^Cells afe ^Cells toks]
+  (comment "`<noscript>` in the head, with SCRIPTING DISABLED -- which nome")
+  (comment "always is, so this mode is always reachable rather than dead")
+  (comment "code. See SPEC 4: no script is a boundary, not a limitation.")
+  (let [^I32 k (stg st (st-kind))
+        ^I32 tag (stg st (st-tag))]
+    (if (== k (t-doctype))
+      (return 0))
+    (if (== k (t-comment))
+      (do (insert-comment b nodes text stack st -1)
+          (return 0)))
+    (if (== k (t-text))
+      (if (== (ws-only b (stg st (st-a)) (stg st (st-b))) 1)
+        (do (insert-chars b nodes text stack st)
+            (return 0))))
+    (if (== k (t-start))
+      (do (if (== tag (tag-html))
+            (return (mode-in-body b nodes attrs text stack st afe toks)))
+          (if (== tag (tag-basefont)) (return (head-void b nodes attrs text stack st afe toks)))
+          (if (== tag (tag-bgsound)) (return (head-void b nodes attrs text stack st afe toks)))
+          (if (== tag (tag-link)) (return (head-void b nodes attrs text stack st afe toks)))
+          (if (== tag (tag-meta)) (return (head-void b nodes attrs text stack st afe toks)))
+          (if (== tag (tag-style)) (return (head-raw-text b nodes attrs text stack st afe toks)))
+          (if (== tag (tag-noframes)) (return (head-raw-text b nodes attrs text stack st afe toks)))
+          (if (== tag (tag-head)) (return 0))
+          (if (== tag (tag-noscript)) (return 0))))
+    (if (== k (t-end))
+      (if (== tag (tag-noscript))
+        (do (pop-node stack)
+            (sts st (st-mode) (m-in-head))
+            (return 0))))
+    (pop-node stack)
+    (sts st (st-mode) (m-in-head))
+    (return 1)))
+
 ;; ============================================================= the driver
 
 (defn ^I32 tag-end [^Cells toks ^I32 from ^I32 n]
@@ -2197,6 +2514,16 @@
       (return (mode-in-select b nodes attrs text stack st afe toks)))
     (if (== m (m-in-select-in-table))
       (return (mode-in-select-in-table b nodes attrs text stack st afe toks)))
+    (if (== m (m-in-template))
+      (return (mode-in-template b nodes attrs text stack st afe toks)))
+    (if (== m (m-in-frameset))
+      (return (mode-in-frameset b nodes attrs text stack st afe toks)))
+    (if (== m (m-after-frameset))
+      (return (mode-after-frameset b nodes attrs text stack st afe toks)))
+    (if (== m (m-after-after-frameset))
+      (return (mode-after-after-frameset b nodes attrs text stack st afe toks)))
+    (if (== m (m-in-head-noscript))
+      (return (mode-in-head-noscript b nodes attrs text stack st afe toks)))
     (if (== m (m-after-body))
       (return (mode-after-body b nodes attrs text stack st afe toks)))
     (if (== m (m-after-after-body))

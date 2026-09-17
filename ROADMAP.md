@@ -525,18 +525,23 @@ live with it.
     - [ ] Still to come: "the appropriate place for inserting a node", which
       is not always the current node — `<table>` foster parenting sends text
       to the table's parent instead.
-  - [~] **P2.7c** — the insertion modes. Seventeen of twenty-three are
-    written; what is missing is `<template>`, the two frameset modes and
-    `in head noscript`.
-    **1153 of 1753 WPT tree-construction tests pass (65.8%)**; `bb treeconf`.
+  - [x] **P2.7c** — all twenty-three insertion modes.
+    **1319 of 1753 WPT tree-construction tests pass (75.2%)**; `bb treeconf`.
     Four languages build the same tree (`328805632`).
     - [x] `<table>` and its six modes, and with them **foster parenting** —
       "the appropriate place for inserting a node", which is now two probes
       over the stack, one answering which parent and one which sibling to go
       in front of. `<table>x</table>` puts the `x` *before* the table.
     - [x] `<select>` and `<select>`-in-table.
-    - [ ] `<template>`, the frameset modes, `in head noscript`. `template.dat`
-      alone is 122 of the remaining failures.
+    - [x] `<template>`, the frameset modes, `in head noscript`. A template is
+      INERT: its children hang off a content fragment and are not in the
+      document, so nothing in one is styled, laid out or matched by a selector
+      until it is cloned somewhere that is. It also needs a STACK of insertion
+      modes, because a template inside a table returns to a different mode
+      than one inside a body — kept above the fixed header in the same state
+      cells rather than as a tenth threaded parameter.
+      `in head noscript` is reachable rather than dead code precisely because
+      nome never has scripting (SPEC §4).
     - [ ] **An open question, not a gap**: `processing-instructions.dat`
       expects `<?x>` to build a **ProcessingInstruction node**, and the
       html5lib tokenizer suite we are gated on expects the same input to
@@ -839,6 +844,8 @@ would rather kin stayed still).
 | [ ] | D42 | A probe that decides whether to emit must not itself emit | `a&amp;b` came out `charref, "a", "b"`: deciding whether to flush the pending text requires knowing whether this is a reference, and finding that out had already emitted one. The parse functions are pure and the caller emits |
 | [ ] | D40 | Go's unit is `{:name <package> :qualified <import path>}` on the target, not a kin change | kin already carries both: `unit-import` reads `:qualified` for a header, `default-cross-unit` reads `:name` for a reference. The target describes its own language, as `:reserved` and `:local-name` do |
 | [ ] | D41 | `emit` always emits every source, never one | A namespace resolves a reference against what another EXPORTS, and a generated namespace's exports exist only once it is analysed. `emit-all!` walks the DAG and is atomic over the batch |
+| [ ] | D64 | Above its fixed header, the state `Cells` is a stack — that is where the template insertion modes live | A template inside a table returns to a different mode than one inside a body, so the parser needs a stack of them. It is parser state like everything else in those cells, and putting it there beat threading a tenth parameter through forty signatures |
+| [ ] | D63 | A `<template>`'s children hang off a content FRAGMENT node, not off the element | That is what makes a template inert: nothing inside one is in the document, so nothing in one is styled, laid out or matched by a selector until it is cloned somewhere that is. Inserting into a template redirects to the fragment |
 | [ ] | D62 | SVG and MathML are allowed inside a `<select>` | Recent, and what the WPT corpus expects; the older rule dropped them. Everything else in a select is still dropped outright rather than fostered |
 | [ ] | D61 | Foster parenting takes TWO conditions: the mode flag AND the current node being a table part | Missing the second made `<table><math><mi>foo` put the `foo` outside the table -- the mode was `in table` so the flag was on, but the thing being inserted into was an `<mi>`, which holds text perfectly well. Worth 22 tests on its own |
 | [ ] | D60 | The adoption agency's bookmark needs `insert-at`/`remove-at` on a `Cells`, so those live in `nome.cells` | The algorithm puts a rebuilt element back at exactly the position the old one held, which is the only way the formatting list keeps the order the document implied. A push-only list cannot express it |

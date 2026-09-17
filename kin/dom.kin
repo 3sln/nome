@@ -30,6 +30,10 @@
 (defn ^:pub ^I32 nk-text [] (return 2))
 (defn ^:pub ^I32 nk-comment [] (return 3))
 (defn ^:pub ^I32 nk-doctype [] (return 4))
+;; A `<template>`'s CONTENT, which is a fragment and not the element. Nothing
+;; inside a template is in the document -- that is what makes it inert -- so
+;; its children hang off a node of their own.
+(defn ^:pub ^I32 nk-fragment [] (return 5))
 
 ;; ------------------------------------------------------------ node fields
 ;;

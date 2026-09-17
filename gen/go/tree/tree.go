@@ -78,6 +78,32 @@ func Stg(st *port.Cells, f int32) int32 {
 	return port.CellsAt(st, f)
 }
 
+func TmsCount(st *port.Cells) int32 {
+	return port.CellsLen(st) - StateSize()
+}
+
+func TmsPush(st *port.Cells, mode int32) int32 {
+	return port.CellsPush(st, mode)
+}
+
+func TmsPop(st *port.Cells) int32 {
+	var n int32 = port.CellsLen(st)
+	if n <= StateSize() {
+		return -1
+	}
+	var top int32 = port.CellsAt(st, n-1)
+	port.CellsDrop(st, n-1)
+	return top
+}
+
+func TmsTop(st *port.Cells) int32 {
+	var n int32 = port.CellsLen(st)
+	if n <= StateSize() {
+		return -1
+	}
+	return port.CellsAt(st, n-1)
+}
+
 func Sts(st *port.Cells, f int32, v int32) int32 {
 	port.CellsSet(st, f, v)
 	return 0
@@ -155,8 +181,28 @@ func MInSelectInTable() int32 {
 	return 16
 }
 
+func MInTemplate() int32 {
+	return 17
+}
+
 func MAfterBody() int32 {
 	return 18
+}
+
+func MInFrameset() int32 {
+	return 19
+}
+
+func MAfterFrameset() int32 {
+	return 20
+}
+
+func MInHeadNoscript() int32 {
+	return 4
+}
+
+func MAfterAfterFrameset() int32 {
+	return 22
 }
 
 func MAfterAfterBody() int32 {
@@ -417,55 +463,6 @@ func AddAttrs(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, 
 	return 0
 }
 
-func lastTable(nodes *port.Cells, stack *port.Cells) int32 {
-	// The stack position of the innermost `table`, or -1.
-	var i int32 = port.CellsLen(stack) - 1
-	for i >= 0 {
-		if dom.NodeAt(nodes, port.CellsAt(stack, i), dom.NfTag()) == tags.TagTable() {
-			return i
-		}
-		i -= 1
-	}
-	return -1
-}
-
-func FosterInto(nodes *port.Cells, stack *port.Cells) int32 {
-	// FOSTER PARENTING: where a node goes when it would otherwise land
-	// inside a table but is not allowed to.
-	//
-	// `<table>x</table>` puts the `x` BEFORE the table, not in it, and
-	// that is not an error recovery detail -- it is what makes a stray
-	// character in a table render where an author would expect. This
-	// is the half that answers which parent; `foster-mark` answers
-	// which sibling to go in front of.
-	var ti int32 = lastTable(nodes, stack)
-	if ti < 0 {
-		return port.CellsAt(stack, 0)
-	}
-	var t int32 = port.CellsAt(stack, ti)
-	var p int32 = dom.NodeAt(nodes, t, dom.NfParent())
-	if p >= 0 {
-		return p
-	}
-	if ti > 0 {
-		return port.CellsAt(stack, ti-1)
-	}
-	return port.CellsAt(stack, 0)
-}
-
-func FosterMark(nodes *port.Cells, stack *port.Cells) int32 {
-	// The table to insert in front of, or -1 to append.
-	var ti int32 = lastTable(nodes, stack)
-	if ti < 0 {
-		return -1
-	}
-	var t int32 = port.CellsAt(stack, ti)
-	if dom.NodeAt(nodes, t, dom.NfParent()) >= 0 {
-		return t
-	}
-	return -1
-}
-
 func isCell(tag int32) int32 {
 	if tag == tags.TagTd() {
 		return 1
@@ -526,6 +523,176 @@ func holdsNoText(tag int32) int32 {
 	return 0
 }
 
+func clearTo(nodes *port.Cells, stack *port.Cells, kind int32) int32 {
+	// "Clear the stack back to a table / table body / table row
+	// context": pop until the current node is one that can hold what
+	// is about to be inserted. `html` and `template` stop it too, so a
+	// malformed document cannot pop the stack empty.
+	var more int32 = 1
+	for more == 1 {
+		var t int32 = CurrentTag(nodes, stack)
+		if t < 0 {
+			more = 0
+		} else if t == tags.TagHtml() {
+			more = 0
+		} else if t == tags.TagTemplate() {
+			more = 0
+		} else if kind == 0 {
+			if t == tags.TagTable() {
+				more = 0
+			} else {
+				PopNode(stack)
+			}
+		} else if kind == 1 {
+			if isSection(t) == 1 {
+				more = 0
+			} else {
+				PopNode(stack)
+			}
+		} else if t == tags.TagTr() {
+			more = 0
+		} else {
+			PopNode(stack)
+		}
+	}
+	return 0
+}
+
+func ResetMode(nodes *port.Cells, stack *port.Cells, st *port.Cells) int32 {
+	// "Reset the insertion mode appropriately": read the mode back OFF
+	// the stack. Every path out of a table ends here, because where a
+	// `</table>` leaves the parser depends entirely on what it was
+	// nested in -- which the stack is the only record of.
+	var i int32 = port.CellsLen(stack) - 1
+	for i >= 0 {
+		var t int32 = dom.NodeAt(nodes, port.CellsAt(stack, i), dom.NfTag())
+		if isCell(t) == 1 {
+			Sts(st, StMode(), MInCell())
+			return 0
+		}
+		if t == tags.TagTr() {
+			Sts(st, StMode(), MInRow())
+			return 0
+		}
+		if isSection(t) == 1 {
+			Sts(st, StMode(), MInTableBody())
+			return 0
+		}
+		if t == tags.TagTemplate() {
+			var back int32 = TmsTop(st)
+			if back >= 0 {
+				Sts(st, StMode(), back)
+				return 0
+			}
+		}
+		if t == tags.TagCaption() {
+			Sts(st, StMode(), MInCaption())
+			return 0
+		}
+		if t == tags.TagColgroup() {
+			Sts(st, StMode(), MInColumnGroup())
+			return 0
+		}
+		if t == tags.TagTable() {
+			Sts(st, StMode(), MInTable())
+			return 0
+		}
+		if t == tags.TagHead() {
+			Sts(st, StMode(), MInHead())
+			return 0
+		}
+		if t == tags.TagBody() {
+			Sts(st, StMode(), MInBody())
+			return 0
+		}
+		if t == tags.TagFrameset() {
+			Sts(st, StMode(), MInFrameset())
+			return 0
+		}
+		if t == tags.TagHtml() {
+			if Stg(st, StHead()) < 0 {
+				Sts(st, StMode(), MBeforeHead())
+			} else {
+				Sts(st, StMode(), MAfterHead())
+			}
+			return 0
+		}
+		i -= 1
+	}
+	Sts(st, StMode(), MInBody())
+	return 0
+}
+
+func lastTable(nodes *port.Cells, stack *port.Cells) int32 {
+	// The stack position of the innermost `table`, or -1.
+	var i int32 = port.CellsLen(stack) - 1
+	for i >= 0 {
+		if dom.NodeAt(nodes, port.CellsAt(stack, i), dom.NfTag()) == tags.TagTable() {
+			return i
+		}
+		i -= 1
+	}
+	return -1
+}
+
+func FosterInto(nodes *port.Cells, stack *port.Cells) int32 {
+	// FOSTER PARENTING: where a node goes when it would otherwise land
+	// inside a table but is not allowed to.
+	//
+	// `<table>x</table>` puts the `x` BEFORE the table, not in it, and
+	// that is not an error recovery detail -- it is what makes a stray
+	// character in a table render where an author would expect. This
+	// is the half that answers which parent; `foster-mark` answers
+	// which sibling to go in front of.
+	var ti int32 = lastTable(nodes, stack)
+	if ti < 0 {
+		return port.CellsAt(stack, 0)
+	}
+	var t int32 = port.CellsAt(stack, ti)
+	var p int32 = dom.NodeAt(nodes, t, dom.NfParent())
+	if p >= 0 {
+		return p
+	}
+	if ti > 0 {
+		return port.CellsAt(stack, ti-1)
+	}
+	return port.CellsAt(stack, 0)
+}
+
+func FosterMark(nodes *port.Cells, stack *port.Cells) int32 {
+	// The table to insert in front of, or -1 to append.
+	var ti int32 = lastTable(nodes, stack)
+	if ti < 0 {
+		return -1
+	}
+	var t int32 = port.CellsAt(stack, ti)
+	if dom.NodeAt(nodes, t, dom.NfParent()) >= 0 {
+		return t
+	}
+	return -1
+}
+
+func IntoContent(nodes *port.Cells, target int32) int32 {
+	// A template's children go in its CONTENT fragment, never on the
+	// element. That is what makes a `<template>` inert: nothing inside
+	// one is in the document, so nothing in one is styled, laid out or
+	// matched by a selector until it is cloned somewhere that is.
+	if target < 0 {
+		return target
+	}
+	if dom.NodeAt(nodes, target, dom.NfTag()) != tags.TagTemplate() {
+		return target
+	}
+	var c int32 = dom.NodeAt(nodes, target, dom.NfFirst())
+	if c < 0 {
+		return target
+	}
+	if dom.NodeAt(nodes, c, dom.NfKind()) != dom.NkFragment() {
+		return target
+	}
+	return c
+}
+
 func fostering(nodes *port.Cells, stack *port.Cells, st *port.Cells) int32 {
 	// FOSTER PARENTING TAKES TWO CONDITIONS, not one. The flag says the
 	// parser is in a mode that fosters; the CURRENT NODE has to be a
@@ -549,14 +716,19 @@ func InsertParent(nodes *port.Cells, stack *port.Cells, st *port.Cells) int32 {
 	// "The appropriate place for inserting a node" -- the current node
 	// unless foster parenting says otherwise.
 	if fostering(nodes, stack, st) == 1 {
-		return FosterInto(nodes, stack)
+		var host int32 = FosterInto(nodes, stack)
+		return IntoContent(nodes, host)
 	}
-	return Current(stack)
+	var here int32 = Current(stack)
+	return IntoContent(nodes, here)
 }
 
 func InsertMark(nodes *port.Cells, stack *port.Cells, st *port.Cells) int32 {
 	if fostering(nodes, stack, st) == 1 {
-		return FosterMark(nodes, stack)
+		var host int32 = FosterInto(nodes, stack)
+		if dom.NodeAt(nodes, host, dom.NfTag()) != tags.TagTemplate() {
+			return FosterMark(nodes, stack)
+		}
 	}
 	return -1
 }
@@ -573,6 +745,10 @@ func InsertElement(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Ce
 		dom.InsertBefore(nodes, parent, el, mark)
 	}
 	AddAttrs(b, nodes, attrs, text, toks, el, Stg(st, StAttrs()), Stg(st, StAttrsEnd()))
+	if Stg(st, StTag()) == tags.TagTemplate() {
+		var frag int32 = dom.NewNode(nodes, dom.NkFragment(), 0, 0)
+		dom.AppendChild(nodes, el, frag)
+	}
 	port.CellsPush(stack, el)
 	return el
 }
@@ -673,523 +849,6 @@ func anythingElseTo(st *port.Cells, mode int32) int32 {
 	// The shape half the modes end with: switch, and run it again.
 	Sts(st, StMode(), mode)
 	return 1
-}
-
-func modeInitial(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, afe *port.Cells, toks *port.Cells) int32 {
-	var k int32 = Stg(st, StKind())
-	if k == tComment() {
-		var to int32 = Stg(st, StDoc())
-		InsertComment(b, nodes, text, stack, st, to)
-		return 0
-	}
-	if k == tText() {
-		if wsOnly(b, Stg(st, StA()), Stg(st, StB())) == 1 {
-			return 0
-		}
-	}
-	if k == tDoctype() {
-		var at int32 = dom.TextSpan(text, b, Stg(st, StA()), Stg(st, StB()), 0)
-		var dn int32 = dom.NewNode(nodes, dom.NkDoctype(), at, dom.TextLen(text, at))
-		var doc int32 = Stg(st, StDoc())
-		dom.AppendChild(nodes, doc, dn)
-		Sts(st, StMode(), MBeforeHtml())
-		return 0
-	}
-	return anythingElseTo(st, MBeforeHtml())
-}
-
-func modeBeforeHtml(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, afe *port.Cells, toks *port.Cells) int32 {
-	var k int32 = Stg(st, StKind())
-	if k == tDoctype() {
-		return 0
-	}
-	if k == tComment() {
-		var to int32 = Stg(st, StDoc())
-		InsertComment(b, nodes, text, stack, st, to)
-		return 0
-	}
-	if k == tText() {
-		if wsOnly(b, Stg(st, StA()), Stg(st, StB())) == 1 {
-			return 0
-		}
-	}
-	if k == tStart() {
-		if Stg(st, StTag()) == tags.TagHtml() {
-			var made int32 = InsertElement(b, nodes, attrs, text, stack, toks, st)
-			var doc int32 = Stg(st, StDoc())
-			dom.AppendChild(nodes, doc, made)
-			Sts(st, StHtml(), made)
-			Sts(st, StMode(), MBeforeHead())
-			return 0
-		}
-	}
-	var hn int32 = SynthName(text, tags.TagHtml())
-	var implied int32 = dom.NewElement(nodes, hn, tags.TagNameLen(tags.TagHtml()), tags.TagHtml(), dom.NsHtml())
-	var root int32 = Stg(st, StDoc())
-	dom.AppendChild(nodes, root, implied)
-	port.CellsPush(stack, implied)
-	Sts(st, StHtml(), implied)
-	return anythingElseTo(st, MBeforeHead())
-}
-
-func modeBeforeHead(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, afe *port.Cells, toks *port.Cells) int32 {
-	var k int32 = Stg(st, StKind())
-	var tag int32 = Stg(st, StTag())
-	if k == tDoctype() {
-		return 0
-	}
-	if k == tComment() {
-		InsertComment(b, nodes, text, stack, st, -1)
-		return 0
-	}
-	if k == tText() {
-		if wsOnly(b, Stg(st, StA()), Stg(st, StB())) == 1 {
-			return 0
-		}
-	}
-	if k == tStart() {
-		if tag == tags.TagHead() {
-			var made int32 = InsertElement(b, nodes, attrs, text, stack, toks, st)
-			Sts(st, StHead(), made)
-			Sts(st, StMode(), MInHead())
-			return 0
-		}
-	}
-	if k == tEnd() {
-		if tag != tags.TagHead() {
-			if tag != tags.TagBody() {
-				if tag != tags.TagHtml() {
-					if tag != tags.TagBr() {
-						return 0
-					}
-				}
-			}
-		}
-	}
-	var hn int32 = SynthName(text, tags.TagHead())
-	var implied int32 = dom.NewElement(nodes, hn, tags.TagNameLen(tags.TagHead()), tags.TagHead(), dom.NsHtml())
-	var parent int32 = Current(stack)
-	dom.AppendChild(nodes, parent, implied)
-	port.CellsPush(stack, implied)
-	Sts(st, StHead(), implied)
-	return anythingElseTo(st, MInHead())
-}
-
-func headRawText(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, afe *port.Cells, toks *port.Cells) int32 {
-	// `<style>`, `<title>`, `<script>` and friends: insert, then read
-	// their content as text. The TOKENIZER has already decided what is
-	// raw and what is RCDATA -- see `special-mode` -- so all that is
-	// left here is where the text goes.
-	InsertElement(b, nodes, attrs, text, stack, toks, st)
-	var here int32 = Stg(st, StMode())
-	Sts(st, StReturn(), here)
-	Sts(st, StMode(), MText())
-	return 0
-}
-
-func headVoid(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, afe *port.Cells, toks *port.Cells) int32 {
-	InsertElement(b, nodes, attrs, text, stack, toks, st)
-	PopNode(stack)
-	return 0
-}
-
-func modeInHead(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, afe *port.Cells, toks *port.Cells) int32 {
-	var k int32 = Stg(st, StKind())
-	var tag int32 = Stg(st, StTag())
-	if k == tDoctype() {
-		return 0
-	}
-	if k == tComment() {
-		InsertComment(b, nodes, text, stack, st, -1)
-		return 0
-	}
-	if k == tText() {
-		if wsOnly(b, Stg(st, StA()), Stg(st, StB())) == 1 {
-			InsertChars(b, nodes, text, stack, st)
-			return 0
-		}
-	}
-	if k == tStart() {
-		if tag == tags.TagHtml() {
-			return 0
-		}
-		if tag == tags.TagBase() {
-			return headVoid(b, nodes, attrs, text, stack, st, afe, toks)
-		}
-		if tag == tags.TagBasefont() {
-			return headVoid(b, nodes, attrs, text, stack, st, afe, toks)
-		}
-		if tag == tags.TagBgsound() {
-			return headVoid(b, nodes, attrs, text, stack, st, afe, toks)
-		}
-		if tag == tags.TagLink() {
-			return headVoid(b, nodes, attrs, text, stack, st, afe, toks)
-		}
-		if tag == tags.TagMeta() {
-			return headVoid(b, nodes, attrs, text, stack, st, afe, toks)
-		}
-		if tag == tags.TagTitle() {
-			return headRawText(b, nodes, attrs, text, stack, st, afe, toks)
-		}
-		if tag == tags.TagStyle() {
-			return headRawText(b, nodes, attrs, text, stack, st, afe, toks)
-		}
-		if tag == tags.TagNoframes() {
-			return headRawText(b, nodes, attrs, text, stack, st, afe, toks)
-		}
-		if tag == tags.TagScript() {
-			return headRawText(b, nodes, attrs, text, stack, st, afe, toks)
-		}
-		if tag == tags.TagHead() {
-			return 0
-		}
-	}
-	if k == tEnd() {
-		if tag == tags.TagHead() {
-			PopNode(stack)
-			Sts(st, StMode(), MAfterHead())
-			return 0
-		}
-		if tag != tags.TagBody() {
-			if tag != tags.TagHtml() {
-				if tag != tags.TagBr() {
-					return 0
-				}
-			}
-		}
-	}
-	PopNode(stack)
-	return anythingElseTo(st, MAfterHead())
-}
-
-func modeAfterHead(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, afe *port.Cells, toks *port.Cells) int32 {
-	var k int32 = Stg(st, StKind())
-	var tag int32 = Stg(st, StTag())
-	if k == tDoctype() {
-		return 0
-	}
-	if k == tComment() {
-		InsertComment(b, nodes, text, stack, st, -1)
-		return 0
-	}
-	if k == tText() {
-		if wsOnly(b, Stg(st, StA()), Stg(st, StB())) == 1 {
-			InsertChars(b, nodes, text, stack, st)
-			return 0
-		}
-	}
-	if k == tStart() {
-		if tag == tags.TagHtml() {
-			return 0
-		}
-		if tag == tags.TagBody() {
-			InsertElement(b, nodes, attrs, text, stack, toks, st)
-			Sts(st, StFramesetOk(), 0)
-			Sts(st, StMode(), MInBody())
-			return 0
-		}
-		if tag == tags.TagHead() {
-			return 0
-		}
-	}
-	if k == tEnd() {
-		if tag != tags.TagBody() {
-			if tag != tags.TagHtml() {
-				if tag != tags.TagBr() {
-					return 0
-				}
-			}
-		}
-	}
-	var ns int32 = SynthName(text, tags.TagBody())
-	var made int32 = dom.NewElement(nodes, ns, tags.TagNameLen(tags.TagBody()), tags.TagBody(), dom.NsHtml())
-	var parent int32 = Current(stack)
-	dom.AppendChild(nodes, parent, made)
-	port.CellsPush(stack, made)
-	return anythingElseTo(st, MInBody())
-}
-
-func modeText(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, afe *port.Cells, toks *port.Cells) int32 {
-	var k int32 = Stg(st, StKind())
-	if k == tText() {
-		InsertChars(b, nodes, text, stack, st)
-		return 0
-	}
-	if k == tCharref() {
-		InsertChars(b, nodes, text, stack, st)
-		return 0
-	}
-	if k == tCdata() {
-		InsertChars(b, nodes, text, stack, st)
-		return 0
-	}
-	PopNode(stack)
-	var back int32 = Stg(st, StReturn())
-	Sts(st, StMode(), back)
-	if k == tEnd() {
-		return 0
-	}
-	return 1
-}
-
-func closeP(nodes *port.Cells, stack *port.Cells) int32 {
-	// "Close a p element" -- implied end tags except for `p`, then pop
-	// through it.
-	ImpliedEndTags(nodes, stack, tags.TagP())
-	PopThrough(nodes, stack, tags.TagP())
-	return 0
-}
-
-func closePIfOpen(nodes *port.Cells, stack *port.Cells) int32 {
-	// "If the stack has a p element in BUTTON scope, close it." Button
-	// scope and not the default one: a `<button>` fences a paragraph in,
-	// so `<button><p>x` and then `<p>y` makes two paragraphs.
-	if InScope(nodes, stack, tags.TagP(), ScButton()) == 1 {
-		closeP(nodes, stack)
-	}
-	return 0
-}
-
-func isHeading(tag int32) int32 {
-	if tag == tags.TagH1() {
-		return 1
-	}
-	if tag == tags.TagH2() {
-		return 1
-	}
-	if tag == tags.TagH3() {
-		return 1
-	}
-	if tag == tags.TagH4() {
-		return 1
-	}
-	if tag == tags.TagH5() {
-		return 1
-	}
-	if tag == tags.TagH6() {
-		return 1
-	}
-	return 0
-}
-
-func htmlPoint(nodes *port.Cells, el int32) int32 {
-	// Is this element a place where HTML resumes? `annotation-xml` is
-	// one only when its `encoding` says so, which is a check on an
-	// attribute VALUE and the only one in the dispatcher.
-	var space int32 = dom.NodeAt(nodes, el, dom.NfNs())
-	var tag int32 = dom.NodeAt(nodes, el, dom.NfTag())
-	if space == dom.NsSvg() {
-		if tag == tags.TagForeignobject() {
-			return 1
-		}
-		if tag == tags.TagDesc() {
-			return 1
-		}
-		if tag == tags.TagTitle() {
-			return 1
-		}
-		return 0
-	}
-	return 0
-}
-
-func mathmlTextPoint(nodes *port.Cells, el int32) int32 {
-	if dom.NodeAt(nodes, el, dom.NfNs()) != dom.NsMathml() {
-		return 0
-	}
-	return tags.TagHas(dom.NodeAt(nodes, el, dom.NfTag()), tags.FlagMathmlText())
-}
-
-func UseForeign(nodes *port.Cells, stack *port.Cells, st *port.Cells) int32 {
-	// Do the foreign rules apply to the token in hand?
-	var cur int32 = Current(stack)
-	if cur < 0 {
-		return 0
-	}
-	if dom.NodeAt(nodes, cur, dom.NfNs()) == dom.NsHtml() {
-		return 0
-	}
-	var k int32 = Stg(st, StKind())
-	var tag int32 = Stg(st, StTag())
-	if k == tEof() {
-		return 0
-	}
-	if mathmlTextPoint(nodes, cur) == 1 {
-		if k == tText() {
-			return 0
-		}
-		if k == tCharref() {
-			return 0
-		}
-		if k == tStart() {
-			if tag == tags.TagMglyph() {
-				return 1
-			}
-			if tag == tags.TagMalignmark() {
-				return 1
-			}
-			return 0
-		}
-	}
-	if dom.NodeAt(nodes, cur, dom.NfTag()) == tags.TagAnnotationXml() {
-		if k == tStart() {
-			if tag == tags.TagSvg() {
-				return 0
-			}
-		}
-	}
-	if htmlPoint(nodes, cur) == 1 {
-		if k == tStart() {
-			return 0
-		}
-		if k == tText() {
-			return 0
-		}
-		if k == tCharref() {
-			return 0
-		}
-	}
-	return 1
-}
-
-func foreignName(text *port.Cells, tag int32, space int32, fallback int32, span int32) int32 {
-	// The name to give a foreign element: SVG's spelling where SVG has
-	// one of its own, and the token's otherwise.
-	if space != dom.NsSvg() {
-		return fallback
-	}
-	var n int32 = tags.SvgCaseLen(tag)
-	if n <= 0 {
-		return fallback
-	}
-	var at int32 = port.CellsLen(text)
-	var k int32 = 0
-	for k < n {
-		dom.TextPush(text, tags.SvgCaseByteAt(tag, k))
-		k += 1
-	}
-	return at
-}
-
-func foreignNameSpan(tag int32, space int32, fallback int32) int32 {
-	if space != dom.NsSvg() {
-		return fallback
-	}
-	var n int32 = tags.SvgCaseLen(tag)
-	if n <= 0 {
-		return fallback
-	}
-	return n
-}
-
-func insertForeign(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, toks *port.Cells, st *port.Cells, space int32) int32 {
-	var lower int32 = dom.TextSpan(text, b, Stg(st, StA()), Stg(st, StB()), 1)
-	var lspan int32 = dom.TextLen(text, lower)
-	var tag int32 = Stg(st, StTag())
-	var at int32 = foreignName(text, tag, space, lower, lspan)
-	var span int32 = foreignNameSpan(tag, space, lspan)
-	var el int32 = dom.NewElement(nodes, at, span, tag, space)
-	var parent int32 = InsertParent(nodes, stack, st)
-	var mark int32 = InsertMark(nodes, stack, st)
-	if parent >= 0 {
-		dom.InsertBefore(nodes, parent, el, mark)
-	}
-	AddAttrs(b, nodes, attrs, text, toks, el, Stg(st, StAttrs()), Stg(st, StAttrsEnd()))
-	port.CellsPush(stack, el)
-	return el
-}
-
-func breaksOut(nodes *port.Cells, attrs *port.Cells, text *port.Cells, tag int32) int32 {
-	// `<font>` breaks out only when it carries a presentational
-	// attribute, which is the spec's own oddity and not ours.
-	if tags.TagHas(tag, tags.FlagBreakout()) == 1 {
-		return 1
-	}
-	return 0
-}
-
-func popToHtml(nodes *port.Cells, stack *port.Cells) int32 {
-	// Back out of foreign content until an HTML element or an
-	// integration point is current.
-	var more int32 = 1
-	for more == 1 {
-		var cur int32 = Current(stack)
-		if cur < 0 {
-			more = 0
-		} else if dom.NodeAt(nodes, cur, dom.NfNs()) == dom.NsHtml() {
-			more = 0
-		} else if htmlPoint(nodes, cur) == 1 {
-			more = 0
-		} else if mathmlTextPoint(nodes, cur) == 1 {
-			more = 0
-		} else {
-			PopNode(stack)
-		}
-	}
-	return 0
-}
-
-func foreignEnd(nodes *port.Cells, stack *port.Cells, tag int32) int32 {
-	// An end tag in foreign content: walk down for a node of that name
-	// and pop to it. No implied end tags, no scope -- foreign content
-	// has neither.
-	var i int32 = port.CellsLen(stack) - 1
-	for i >= 0 {
-		if dom.NodeAt(nodes, port.CellsAt(stack, i), dom.NfTag()) == tag {
-			port.CellsDrop(stack, i)
-			return 0
-		}
-		if dom.NodeAt(nodes, port.CellsAt(stack, i), dom.NfNs()) == dom.NsHtml() {
-			return 0
-		}
-		i -= 1
-	}
-	return 0
-}
-
-func modeForeign(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, afe *port.Cells, toks *port.Cells) int32 {
-	var k int32 = Stg(st, StKind())
-	var tag int32 = Stg(st, StTag())
-	if k == tComment() {
-		InsertComment(b, nodes, text, stack, st, -1)
-		return 0
-	}
-	if k == tDoctype() {
-		return 0
-	}
-	if k == tText() {
-		if wsOnly(b, Stg(st, StA()), Stg(st, StB())) == 0 {
-			Sts(st, StFramesetOk(), 0)
-		}
-		InsertChars(b, nodes, text, stack, st)
-		return 0
-	}
-	if k == tCharref() {
-		InsertChars(b, nodes, text, stack, st)
-		return 0
-	}
-	if k == tCdata() {
-		InsertChars(b, nodes, text, stack, st)
-		return 0
-	}
-	if k == tStart() {
-		if breaksOut(nodes, attrs, text, tag) == 1 {
-			popToHtml(nodes, stack)
-			return 1
-		}
-		var cur int32 = Current(stack)
-		var space int32 = dom.NodeAt(nodes, cur, dom.NfNs())
-		insertForeign(b, nodes, attrs, text, stack, toks, st, space)
-		if Stg(st, StSelf()) == 1 {
-			PopNode(stack)
-		}
-		return 0
-	}
-	if k == tEnd() {
-		foreignEnd(nodes, stack, tag)
-		return 0
-	}
-	return 0
 }
 
 func anyOtherEndTag(nodes *port.Cells, stack *port.Cells, tag int32) int32 {
@@ -1582,6 +1241,588 @@ func openFormatting(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.C
 	return 0
 }
 
+func HasTemplate(nodes *port.Cells, stack *port.Cells) int32 {
+	var i int32 = port.CellsLen(stack) - 1
+	for i >= 0 {
+		if dom.NodeAt(nodes, port.CellsAt(stack, i), dom.NfTag()) == tags.TagTemplate() {
+			return 1
+		}
+		i -= 1
+	}
+	return 0
+}
+
+func openTemplate(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, afe *port.Cells, toks *port.Cells) int32 {
+	InsertElement(b, nodes, attrs, text, stack, toks, st)
+	AfeMarkerPush(afe)
+	Sts(st, StFramesetOk(), 0)
+	Sts(st, StMode(), MInTemplate())
+	TmsPush(st, MInTemplate())
+	return 0
+}
+
+func closeTemplate(nodes *port.Cells, stack *port.Cells, st *port.Cells, afe *port.Cells) int32 {
+	if HasTemplate(nodes, stack) == 0 {
+		return 0
+	}
+	ImpliedEndTags(nodes, stack, -1)
+	PopThrough(nodes, stack, tags.TagTemplate())
+	AfeClear(afe)
+	TmsPop(st)
+	ResetMode(nodes, stack, st)
+	return 0
+}
+
+func templateTo(st *port.Cells, mode int32) int32 {
+	// Leave the template mode for one of the table modes, and REMEMBER
+	// which -- a `</template>` later has to come back to it.
+	TmsPop(st)
+	TmsPush(st, mode)
+	Sts(st, StMode(), mode)
+	return 1
+}
+
+func modeInitial(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, afe *port.Cells, toks *port.Cells) int32 {
+	var k int32 = Stg(st, StKind())
+	if k == tComment() {
+		var to int32 = Stg(st, StDoc())
+		InsertComment(b, nodes, text, stack, st, to)
+		return 0
+	}
+	if k == tText() {
+		if wsOnly(b, Stg(st, StA()), Stg(st, StB())) == 1 {
+			return 0
+		}
+	}
+	if k == tDoctype() {
+		var at int32 = dom.TextSpan(text, b, Stg(st, StA()), Stg(st, StB()), 0)
+		var dn int32 = dom.NewNode(nodes, dom.NkDoctype(), at, dom.TextLen(text, at))
+		var doc int32 = Stg(st, StDoc())
+		dom.AppendChild(nodes, doc, dn)
+		Sts(st, StMode(), MBeforeHtml())
+		return 0
+	}
+	return anythingElseTo(st, MBeforeHtml())
+}
+
+func modeBeforeHtml(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, afe *port.Cells, toks *port.Cells) int32 {
+	var k int32 = Stg(st, StKind())
+	if k == tDoctype() {
+		return 0
+	}
+	if k == tComment() {
+		var to int32 = Stg(st, StDoc())
+		InsertComment(b, nodes, text, stack, st, to)
+		return 0
+	}
+	if k == tText() {
+		if wsOnly(b, Stg(st, StA()), Stg(st, StB())) == 1 {
+			return 0
+		}
+	}
+	if k == tStart() {
+		if Stg(st, StTag()) == tags.TagHtml() {
+			var made int32 = InsertElement(b, nodes, attrs, text, stack, toks, st)
+			var doc int32 = Stg(st, StDoc())
+			dom.AppendChild(nodes, doc, made)
+			Sts(st, StHtml(), made)
+			Sts(st, StMode(), MBeforeHead())
+			return 0
+		}
+	}
+	var hn int32 = SynthName(text, tags.TagHtml())
+	var implied int32 = dom.NewElement(nodes, hn, tags.TagNameLen(tags.TagHtml()), tags.TagHtml(), dom.NsHtml())
+	var root int32 = Stg(st, StDoc())
+	dom.AppendChild(nodes, root, implied)
+	port.CellsPush(stack, implied)
+	Sts(st, StHtml(), implied)
+	return anythingElseTo(st, MBeforeHead())
+}
+
+func modeBeforeHead(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, afe *port.Cells, toks *port.Cells) int32 {
+	var k int32 = Stg(st, StKind())
+	var tag int32 = Stg(st, StTag())
+	if k == tDoctype() {
+		return 0
+	}
+	if k == tComment() {
+		InsertComment(b, nodes, text, stack, st, -1)
+		return 0
+	}
+	if k == tText() {
+		if wsOnly(b, Stg(st, StA()), Stg(st, StB())) == 1 {
+			return 0
+		}
+	}
+	if k == tStart() {
+		if tag == tags.TagHead() {
+			var made int32 = InsertElement(b, nodes, attrs, text, stack, toks, st)
+			Sts(st, StHead(), made)
+			Sts(st, StMode(), MInHead())
+			return 0
+		}
+	}
+	if k == tEnd() {
+		if tag != tags.TagHead() {
+			if tag != tags.TagBody() {
+				if tag != tags.TagHtml() {
+					if tag != tags.TagBr() {
+						return 0
+					}
+				}
+			}
+		}
+	}
+	var hn int32 = SynthName(text, tags.TagHead())
+	var implied int32 = dom.NewElement(nodes, hn, tags.TagNameLen(tags.TagHead()), tags.TagHead(), dom.NsHtml())
+	var parent int32 = Current(stack)
+	dom.AppendChild(nodes, parent, implied)
+	port.CellsPush(stack, implied)
+	Sts(st, StHead(), implied)
+	return anythingElseTo(st, MInHead())
+}
+
+func headRawText(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, afe *port.Cells, toks *port.Cells) int32 {
+	// `<style>`, `<title>`, `<script>` and friends: insert, then read
+	// their content as text. The TOKENIZER has already decided what is
+	// raw and what is RCDATA -- see `special-mode` -- so all that is
+	// left here is where the text goes.
+	InsertElement(b, nodes, attrs, text, stack, toks, st)
+	var here int32 = Stg(st, StMode())
+	Sts(st, StReturn(), here)
+	Sts(st, StMode(), MText())
+	return 0
+}
+
+func headVoid(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, afe *port.Cells, toks *port.Cells) int32 {
+	InsertElement(b, nodes, attrs, text, stack, toks, st)
+	PopNode(stack)
+	return 0
+}
+
+func modeInHead(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, afe *port.Cells, toks *port.Cells) int32 {
+	var k int32 = Stg(st, StKind())
+	var tag int32 = Stg(st, StTag())
+	if k == tDoctype() {
+		return 0
+	}
+	if k == tComment() {
+		InsertComment(b, nodes, text, stack, st, -1)
+		return 0
+	}
+	if k == tText() {
+		if wsOnly(b, Stg(st, StA()), Stg(st, StB())) == 1 {
+			InsertChars(b, nodes, text, stack, st)
+			return 0
+		}
+	}
+	if k == tStart() {
+		if tag == tags.TagHtml() {
+			return 0
+		}
+		if tag == tags.TagBase() {
+			return headVoid(b, nodes, attrs, text, stack, st, afe, toks)
+		}
+		if tag == tags.TagBasefont() {
+			return headVoid(b, nodes, attrs, text, stack, st, afe, toks)
+		}
+		if tag == tags.TagBgsound() {
+			return headVoid(b, nodes, attrs, text, stack, st, afe, toks)
+		}
+		if tag == tags.TagLink() {
+			return headVoid(b, nodes, attrs, text, stack, st, afe, toks)
+		}
+		if tag == tags.TagMeta() {
+			return headVoid(b, nodes, attrs, text, stack, st, afe, toks)
+		}
+		if tag == tags.TagTitle() {
+			return headRawText(b, nodes, attrs, text, stack, st, afe, toks)
+		}
+		if tag == tags.TagStyle() {
+			return headRawText(b, nodes, attrs, text, stack, st, afe, toks)
+		}
+		if tag == tags.TagNoframes() {
+			return headRawText(b, nodes, attrs, text, stack, st, afe, toks)
+		}
+		if tag == tags.TagScript() {
+			return headRawText(b, nodes, attrs, text, stack, st, afe, toks)
+		}
+		if tag == tags.TagTemplate() {
+			return openTemplate(b, nodes, attrs, text, stack, st, afe, toks)
+		}
+		if tag == tags.TagNoscript() {
+			InsertElement(b, nodes, attrs, text, stack, toks, st)
+			Sts(st, StMode(), MInHeadNoscript())
+			return 0
+		}
+		if tag == tags.TagHead() {
+			return 0
+		}
+	}
+	if k == tEnd() {
+		if tag == tags.TagTemplate() {
+			closeTemplate(nodes, stack, st, afe)
+			return 0
+		}
+		if tag == tags.TagHead() {
+			PopNode(stack)
+			Sts(st, StMode(), MAfterHead())
+			return 0
+		}
+		if tag != tags.TagBody() {
+			if tag != tags.TagHtml() {
+				if tag != tags.TagBr() {
+					return 0
+				}
+			}
+		}
+	}
+	PopNode(stack)
+	return anythingElseTo(st, MAfterHead())
+}
+
+func modeAfterHead(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, afe *port.Cells, toks *port.Cells) int32 {
+	var k int32 = Stg(st, StKind())
+	var tag int32 = Stg(st, StTag())
+	if k == tDoctype() {
+		return 0
+	}
+	if k == tComment() {
+		InsertComment(b, nodes, text, stack, st, -1)
+		return 0
+	}
+	if k == tText() {
+		if wsOnly(b, Stg(st, StA()), Stg(st, StB())) == 1 {
+			InsertChars(b, nodes, text, stack, st)
+			return 0
+		}
+	}
+	if k == tStart() {
+		if tag == tags.TagHtml() {
+			return 0
+		}
+		if tag == tags.TagBody() {
+			InsertElement(b, nodes, attrs, text, stack, toks, st)
+			Sts(st, StFramesetOk(), 0)
+			Sts(st, StMode(), MInBody())
+			return 0
+		}
+		if tag == tags.TagFrameset() {
+			InsertElement(b, nodes, attrs, text, stack, toks, st)
+			Sts(st, StMode(), MInFrameset())
+			return 0
+		}
+		if tag == tags.TagTemplate() {
+			return openTemplate(b, nodes, attrs, text, stack, st, afe, toks)
+		}
+		if tag == tags.TagHead() {
+			return 0
+		}
+	}
+	if k == tEnd() {
+		if tag == tags.TagTemplate() {
+			closeTemplate(nodes, stack, st, afe)
+			return 0
+		}
+		if tag != tags.TagBody() {
+			if tag != tags.TagHtml() {
+				if tag != tags.TagBr() {
+					return 0
+				}
+			}
+		}
+	}
+	var ns int32 = SynthName(text, tags.TagBody())
+	var made int32 = dom.NewElement(nodes, ns, tags.TagNameLen(tags.TagBody()), tags.TagBody(), dom.NsHtml())
+	var parent int32 = Current(stack)
+	dom.AppendChild(nodes, parent, made)
+	port.CellsPush(stack, made)
+	return anythingElseTo(st, MInBody())
+}
+
+func modeText(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, afe *port.Cells, toks *port.Cells) int32 {
+	var k int32 = Stg(st, StKind())
+	if k == tText() {
+		InsertChars(b, nodes, text, stack, st)
+		return 0
+	}
+	if k == tCharref() {
+		InsertChars(b, nodes, text, stack, st)
+		return 0
+	}
+	if k == tCdata() {
+		InsertChars(b, nodes, text, stack, st)
+		return 0
+	}
+	PopNode(stack)
+	var back int32 = Stg(st, StReturn())
+	Sts(st, StMode(), back)
+	if k == tEnd() {
+		return 0
+	}
+	return 1
+}
+
+func closeP(nodes *port.Cells, stack *port.Cells) int32 {
+	// "Close a p element" -- implied end tags except for `p`, then pop
+	// through it.
+	ImpliedEndTags(nodes, stack, tags.TagP())
+	PopThrough(nodes, stack, tags.TagP())
+	return 0
+}
+
+func closePIfOpen(nodes *port.Cells, stack *port.Cells) int32 {
+	// "If the stack has a p element in BUTTON scope, close it." Button
+	// scope and not the default one: a `<button>` fences a paragraph in,
+	// so `<button><p>x` and then `<p>y` makes two paragraphs.
+	if InScope(nodes, stack, tags.TagP(), ScButton()) == 1 {
+		closeP(nodes, stack)
+	}
+	return 0
+}
+
+func isHeading(tag int32) int32 {
+	if tag == tags.TagH1() {
+		return 1
+	}
+	if tag == tags.TagH2() {
+		return 1
+	}
+	if tag == tags.TagH3() {
+		return 1
+	}
+	if tag == tags.TagH4() {
+		return 1
+	}
+	if tag == tags.TagH5() {
+		return 1
+	}
+	if tag == tags.TagH6() {
+		return 1
+	}
+	return 0
+}
+
+func htmlPoint(nodes *port.Cells, el int32) int32 {
+	// Is this element a place where HTML resumes? `annotation-xml` is
+	// one only when its `encoding` says so, which is a check on an
+	// attribute VALUE and the only one in the dispatcher.
+	var space int32 = dom.NodeAt(nodes, el, dom.NfNs())
+	var tag int32 = dom.NodeAt(nodes, el, dom.NfTag())
+	if space == dom.NsSvg() {
+		if tag == tags.TagForeignobject() {
+			return 1
+		}
+		if tag == tags.TagDesc() {
+			return 1
+		}
+		if tag == tags.TagTitle() {
+			return 1
+		}
+		return 0
+	}
+	return 0
+}
+
+func mathmlTextPoint(nodes *port.Cells, el int32) int32 {
+	if dom.NodeAt(nodes, el, dom.NfNs()) != dom.NsMathml() {
+		return 0
+	}
+	return tags.TagHas(dom.NodeAt(nodes, el, dom.NfTag()), tags.FlagMathmlText())
+}
+
+func UseForeign(nodes *port.Cells, stack *port.Cells, st *port.Cells) int32 {
+	// Do the foreign rules apply to the token in hand?
+	var cur int32 = Current(stack)
+	if cur < 0 {
+		return 0
+	}
+	if dom.NodeAt(nodes, cur, dom.NfNs()) == dom.NsHtml() {
+		return 0
+	}
+	var k int32 = Stg(st, StKind())
+	var tag int32 = Stg(st, StTag())
+	if k == tEof() {
+		return 0
+	}
+	if mathmlTextPoint(nodes, cur) == 1 {
+		if k == tText() {
+			return 0
+		}
+		if k == tCharref() {
+			return 0
+		}
+		if k == tStart() {
+			if tag == tags.TagMglyph() {
+				return 1
+			}
+			if tag == tags.TagMalignmark() {
+				return 1
+			}
+			return 0
+		}
+	}
+	if dom.NodeAt(nodes, cur, dom.NfTag()) == tags.TagAnnotationXml() {
+		if k == tStart() {
+			if tag == tags.TagSvg() {
+				return 0
+			}
+		}
+	}
+	if htmlPoint(nodes, cur) == 1 {
+		if k == tStart() {
+			return 0
+		}
+		if k == tText() {
+			return 0
+		}
+		if k == tCharref() {
+			return 0
+		}
+	}
+	return 1
+}
+
+func foreignName(text *port.Cells, tag int32, space int32, fallback int32, span int32) int32 {
+	// The name to give a foreign element: SVG's spelling where SVG has
+	// one of its own, and the token's otherwise.
+	if space != dom.NsSvg() {
+		return fallback
+	}
+	var n int32 = tags.SvgCaseLen(tag)
+	if n <= 0 {
+		return fallback
+	}
+	var at int32 = port.CellsLen(text)
+	var k int32 = 0
+	for k < n {
+		dom.TextPush(text, tags.SvgCaseByteAt(tag, k))
+		k += 1
+	}
+	return at
+}
+
+func foreignNameSpan(tag int32, space int32, fallback int32) int32 {
+	if space != dom.NsSvg() {
+		return fallback
+	}
+	var n int32 = tags.SvgCaseLen(tag)
+	if n <= 0 {
+		return fallback
+	}
+	return n
+}
+
+func insertForeign(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, toks *port.Cells, st *port.Cells, space int32) int32 {
+	var lower int32 = dom.TextSpan(text, b, Stg(st, StA()), Stg(st, StB()), 1)
+	var lspan int32 = dom.TextLen(text, lower)
+	var tag int32 = Stg(st, StTag())
+	var at int32 = foreignName(text, tag, space, lower, lspan)
+	var span int32 = foreignNameSpan(tag, space, lspan)
+	var el int32 = dom.NewElement(nodes, at, span, tag, space)
+	var parent int32 = InsertParent(nodes, stack, st)
+	var mark int32 = InsertMark(nodes, stack, st)
+	if parent >= 0 {
+		dom.InsertBefore(nodes, parent, el, mark)
+	}
+	AddAttrs(b, nodes, attrs, text, toks, el, Stg(st, StAttrs()), Stg(st, StAttrsEnd()))
+	port.CellsPush(stack, el)
+	return el
+}
+
+func breaksOut(nodes *port.Cells, attrs *port.Cells, text *port.Cells, tag int32) int32 {
+	// `<font>` breaks out only when it carries a presentational
+	// attribute, which is the spec's own oddity and not ours.
+	if tags.TagHas(tag, tags.FlagBreakout()) == 1 {
+		return 1
+	}
+	return 0
+}
+
+func popToHtml(nodes *port.Cells, stack *port.Cells) int32 {
+	// Back out of foreign content until an HTML element or an
+	// integration point is current.
+	var more int32 = 1
+	for more == 1 {
+		var cur int32 = Current(stack)
+		if cur < 0 {
+			more = 0
+		} else if dom.NodeAt(nodes, cur, dom.NfNs()) == dom.NsHtml() {
+			more = 0
+		} else if htmlPoint(nodes, cur) == 1 {
+			more = 0
+		} else if mathmlTextPoint(nodes, cur) == 1 {
+			more = 0
+		} else {
+			PopNode(stack)
+		}
+	}
+	return 0
+}
+
+func foreignEnd(nodes *port.Cells, stack *port.Cells, tag int32) int32 {
+	// An end tag in foreign content: walk down for a node of that name
+	// and pop to it. No implied end tags, no scope -- foreign content
+	// has neither.
+	var i int32 = port.CellsLen(stack) - 1
+	for i >= 0 {
+		if dom.NodeAt(nodes, port.CellsAt(stack, i), dom.NfTag()) == tag {
+			port.CellsDrop(stack, i)
+			return 0
+		}
+		if dom.NodeAt(nodes, port.CellsAt(stack, i), dom.NfNs()) == dom.NsHtml() {
+			return 0
+		}
+		i -= 1
+	}
+	return 0
+}
+
+func modeForeign(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, afe *port.Cells, toks *port.Cells) int32 {
+	var k int32 = Stg(st, StKind())
+	var tag int32 = Stg(st, StTag())
+	if k == tComment() {
+		InsertComment(b, nodes, text, stack, st, -1)
+		return 0
+	}
+	if k == tDoctype() {
+		return 0
+	}
+	if k == tText() {
+		if wsOnly(b, Stg(st, StA()), Stg(st, StB())) == 0 {
+			Sts(st, StFramesetOk(), 0)
+		}
+		InsertChars(b, nodes, text, stack, st)
+		return 0
+	}
+	if k == tCharref() {
+		InsertChars(b, nodes, text, stack, st)
+		return 0
+	}
+	if k == tCdata() {
+		InsertChars(b, nodes, text, stack, st)
+		return 0
+	}
+	if k == tStart() {
+		if breaksOut(nodes, attrs, text, tag) == 1 {
+			popToHtml(nodes, stack)
+			return 1
+		}
+		var cur int32 = Current(stack)
+		var space int32 = dom.NodeAt(nodes, cur, dom.NfNs())
+		insertForeign(b, nodes, attrs, text, stack, toks, st, space)
+		if Stg(st, StSelf()) == 1 {
+			PopNode(stack)
+		}
+		return 0
+	}
+	if k == tEnd() {
+		foreignEnd(nodes, stack, tag)
+		return 0
+	}
+	return 0
+}
+
 func fencesFormatting(tag int32) int32 {
 	// The elements that put a marker on the formatting list.
 	if tag == tags.TagApplet() {
@@ -1721,6 +1962,20 @@ func bodyStart(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells,
 	}
 	if tag == tags.TagNoframes() {
 		return headRawText(b, nodes, attrs, text, stack, st, afe, toks)
+	}
+	if tag == tags.TagTemplate() {
+		return openTemplate(b, nodes, attrs, text, stack, st, afe, toks)
+	}
+	if tag == tags.TagFrameset() {
+		if Stg(st, StFramesetOk()) == 0 {
+			return 0
+		}
+		var bodyEl int32 = port.CellsAt(stack, 1)
+		dom.Detach(nodes, bodyEl)
+		port.CellsDrop(stack, 1)
+		InsertElement(b, nodes, attrs, text, stack, toks, st)
+		Sts(st, StMode(), MInFrameset())
+		return 0
 	}
 	if tag == tags.TagTextarea() {
 		InsertElement(b, nodes, attrs, text, stack, toks, st)
@@ -1885,6 +2140,10 @@ func bodyStart(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells,
 }
 
 func bodyEnd(nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, afe *port.Cells, tag int32) int32 {
+	if tag == tags.TagTemplate() {
+		closeTemplate(nodes, stack, st, afe)
+		return 0
+	}
 	if tags.TagHas(tag, tags.FlagFormatting()) == 1 {
 		AdoptionAgency(nodes, attrs, text, stack, afe, st, tag)
 		return 0
@@ -2025,87 +2284,6 @@ func modeAfterAfterBody(b []byte, nodes *port.Cells, attrs *port.Cells, text *po
 		}
 	}
 	return anythingElseTo(st, MInBody())
-}
-
-func clearTo(nodes *port.Cells, stack *port.Cells, kind int32) int32 {
-	// "Clear the stack back to a table / table body / table row
-	// context": pop until the current node is one that can hold what
-	// is about to be inserted. `html` and `template` stop it too, so a
-	// malformed document cannot pop the stack empty.
-	var more int32 = 1
-	for more == 1 {
-		var t int32 = CurrentTag(nodes, stack)
-		if t < 0 {
-			more = 0
-		} else if t == tags.TagHtml() {
-			more = 0
-		} else if t == tags.TagTemplate() {
-			more = 0
-		} else if kind == 0 {
-			if t == tags.TagTable() {
-				more = 0
-			} else {
-				PopNode(stack)
-			}
-		} else if kind == 1 {
-			if isSection(t) == 1 {
-				more = 0
-			} else {
-				PopNode(stack)
-			}
-		} else if t == tags.TagTr() {
-			more = 0
-		} else {
-			PopNode(stack)
-		}
-	}
-	return 0
-}
-
-func ResetMode(nodes *port.Cells, stack *port.Cells, st *port.Cells) int32 {
-	// "Reset the insertion mode appropriately": read the mode back OFF
-	// the stack. Every path out of a table ends here, because where a
-	// `</table>` leaves the parser depends entirely on what it was
-	// nested in -- which the stack is the only record of.
-	var i int32 = port.CellsLen(stack) - 1
-	for i >= 0 {
-		var t int32 = dom.NodeAt(nodes, port.CellsAt(stack, i), dom.NfTag())
-		if isCell(t) == 1 {
-			Sts(st, StMode(), MInCell())
-			return 0
-		}
-		if t == tags.TagTr() {
-			Sts(st, StMode(), MInRow())
-			return 0
-		}
-		if isSection(t) == 1 {
-			Sts(st, StMode(), MInTableBody())
-			return 0
-		}
-		if t == tags.TagCaption() {
-			Sts(st, StMode(), MInCaption())
-			return 0
-		}
-		if t == tags.TagColgroup() {
-			Sts(st, StMode(), MInColumnGroup())
-			return 0
-		}
-		if t == tags.TagTable() {
-			Sts(st, StMode(), MInTable())
-			return 0
-		}
-		if t == tags.TagHead() {
-			Sts(st, StMode(), MInBody())
-			return 0
-		}
-		if t == tags.TagBody() {
-			Sts(st, StMode(), MInBody())
-			return 0
-		}
-		i -= 1
-	}
-	Sts(st, StMode(), MInBody())
-	return 0
 }
 
 func synthElement(nodes *port.Cells, text *port.Cells, stack *port.Cells, tag int32) int32 {
@@ -2269,6 +2447,9 @@ func modeInTable(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cell
 		if tag == tags.TagScript() {
 			return headRawText(b, nodes, attrs, text, stack, st, afe, toks)
 		}
+		if tag == tags.TagTemplate() {
+			return openTemplate(b, nodes, attrs, text, stack, st, afe, toks)
+		}
 		if tag == tags.TagInput() {
 			InsertElement(b, nodes, attrs, text, stack, toks, st)
 			PopNode(stack)
@@ -2276,6 +2457,10 @@ func modeInTable(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cell
 		}
 	}
 	if k == tEnd() {
+		if tag == tags.TagTemplate() {
+			closeTemplate(nodes, stack, st, afe)
+			return 0
+		}
 		if tag == tags.TagTable() {
 			if InScope(nodes, stack, tags.TagTable(), ScTable()) == 0 {
 				return 0
@@ -2732,6 +2917,245 @@ func modeInSelectInTable(b []byte, nodes *port.Cells, attrs *port.Cells, text *p
 	return modeInSelect(b, nodes, attrs, text, stack, st, afe, toks)
 }
 
+func modeInTemplate(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, afe *port.Cells, toks *port.Cells) int32 {
+	var k int32 = Stg(st, StKind())
+	var tag int32 = Stg(st, StTag())
+	if k == tText() {
+		return modeInBody(b, nodes, attrs, text, stack, st, afe, toks)
+	}
+	if k == tCharref() {
+		return modeInBody(b, nodes, attrs, text, stack, st, afe, toks)
+	}
+	if k == tComment() {
+		return modeInBody(b, nodes, attrs, text, stack, st, afe, toks)
+	}
+	if k == tDoctype() {
+		return 0
+	}
+	if k == tEof() {
+		if HasTemplate(nodes, stack) == 0 {
+			return 0
+		}
+		closeTemplate(nodes, stack, st, afe)
+		return 1
+	}
+	if k == tStart() {
+		if tag == tags.TagBase() {
+			return headVoid(b, nodes, attrs, text, stack, st, afe, toks)
+		}
+		if tag == tags.TagBasefont() {
+			return headVoid(b, nodes, attrs, text, stack, st, afe, toks)
+		}
+		if tag == tags.TagBgsound() {
+			return headVoid(b, nodes, attrs, text, stack, st, afe, toks)
+		}
+		if tag == tags.TagLink() {
+			return headVoid(b, nodes, attrs, text, stack, st, afe, toks)
+		}
+		if tag == tags.TagMeta() {
+			return headVoid(b, nodes, attrs, text, stack, st, afe, toks)
+		}
+		if tag == tags.TagTitle() {
+			return headRawText(b, nodes, attrs, text, stack, st, afe, toks)
+		}
+		if tag == tags.TagStyle() {
+			return headRawText(b, nodes, attrs, text, stack, st, afe, toks)
+		}
+		if tag == tags.TagScript() {
+			return headRawText(b, nodes, attrs, text, stack, st, afe, toks)
+		}
+		if tag == tags.TagNoframes() {
+			return headRawText(b, nodes, attrs, text, stack, st, afe, toks)
+		}
+		if tag == tags.TagTemplate() {
+			return openTemplate(b, nodes, attrs, text, stack, st, afe, toks)
+		}
+		if tag == tags.TagCaption() {
+			return templateTo(st, MInTable())
+		}
+		if tag == tags.TagColgroup() {
+			return templateTo(st, MInTable())
+		}
+		if isSection(tag) == 1 {
+			return templateTo(st, MInTable())
+		}
+		if tag == tags.TagCol() {
+			return templateTo(st, MInColumnGroup())
+		}
+		if tag == tags.TagTr() {
+			return templateTo(st, MInTableBody())
+		}
+		if isCell(tag) == 1 {
+			return templateTo(st, MInRow())
+		}
+		return templateTo(st, MInBody())
+	}
+	if k == tEnd() {
+		if tag == tags.TagTemplate() {
+			closeTemplate(nodes, stack, st, afe)
+			return 0
+		}
+		return 0
+	}
+	return 0
+}
+
+func modeInFrameset(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, afe *port.Cells, toks *port.Cells) int32 {
+	var k int32 = Stg(st, StKind())
+	var tag int32 = Stg(st, StTag())
+	if k == tComment() {
+		InsertComment(b, nodes, text, stack, st, -1)
+		return 0
+	}
+	if k == tDoctype() {
+		return 0
+	}
+	if k == tText() {
+		if wsOnly(b, Stg(st, StA()), Stg(st, StB())) == 1 {
+			InsertChars(b, nodes, text, stack, st)
+			return 0
+		}
+	}
+	if k == tStart() {
+		if tag == tags.TagHtml() {
+			return 0
+		}
+		if tag == tags.TagFrameset() {
+			InsertElement(b, nodes, attrs, text, stack, toks, st)
+			return 0
+		}
+		if tag == tags.TagFrame() {
+			InsertElement(b, nodes, attrs, text, stack, toks, st)
+			PopNode(stack)
+			return 0
+		}
+		if tag == tags.TagNoframes() {
+			return headRawText(b, nodes, attrs, text, stack, st, afe, toks)
+		}
+	}
+	if k == tEnd() {
+		if tag == tags.TagFrameset() {
+			if CurrentTag(nodes, stack) == tags.TagHtml() {
+				return 0
+			}
+			PopNode(stack)
+			if CurrentTag(nodes, stack) != tags.TagFrameset() {
+				Sts(st, StMode(), MAfterFrameset())
+			}
+			return 0
+		}
+	}
+	return 0
+}
+
+func modeAfterFrameset(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, afe *port.Cells, toks *port.Cells) int32 {
+	var k int32 = Stg(st, StKind())
+	var tag int32 = Stg(st, StTag())
+	if k == tComment() {
+		InsertComment(b, nodes, text, stack, st, -1)
+		return 0
+	}
+	if k == tText() {
+		if wsOnly(b, Stg(st, StA()), Stg(st, StB())) == 1 {
+			InsertChars(b, nodes, text, stack, st)
+			return 0
+		}
+	}
+	if k == tStart() {
+		if tag == tags.TagNoframes() {
+			return headRawText(b, nodes, attrs, text, stack, st, afe, toks)
+		}
+	}
+	if k == tEnd() {
+		if tag == tags.TagHtml() {
+			Sts(st, StMode(), MAfterAfterFrameset())
+			return 0
+		}
+	}
+	return 0
+}
+
+func modeAfterAfterFrameset(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, afe *port.Cells, toks *port.Cells) int32 {
+	var k int32 = Stg(st, StKind())
+	if k == tComment() {
+		var to int32 = Stg(st, StDoc())
+		InsertComment(b, nodes, text, stack, st, to)
+		return 0
+	}
+	if k == tText() {
+		if wsOnly(b, Stg(st, StA()), Stg(st, StB())) == 1 {
+			InsertChars(b, nodes, text, stack, st)
+			return 0
+		}
+	}
+	if k == tStart() {
+		if Stg(st, StTag()) == tags.TagNoframes() {
+			return headRawText(b, nodes, attrs, text, stack, st, afe, toks)
+		}
+	}
+	return 0
+}
+
+func modeInHeadNoscript(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, afe *port.Cells, toks *port.Cells) int32 {
+	// `<noscript>` in the head, with SCRIPTING DISABLED -- which nome
+	// always is, so this mode is always reachable rather than dead
+	// code. See SPEC 4: no script is a boundary, not a limitation.
+	var k int32 = Stg(st, StKind())
+	var tag int32 = Stg(st, StTag())
+	if k == tDoctype() {
+		return 0
+	}
+	if k == tComment() {
+		InsertComment(b, nodes, text, stack, st, -1)
+		return 0
+	}
+	if k == tText() {
+		if wsOnly(b, Stg(st, StA()), Stg(st, StB())) == 1 {
+			InsertChars(b, nodes, text, stack, st)
+			return 0
+		}
+	}
+	if k == tStart() {
+		if tag == tags.TagHtml() {
+			return modeInBody(b, nodes, attrs, text, stack, st, afe, toks)
+		}
+		if tag == tags.TagBasefont() {
+			return headVoid(b, nodes, attrs, text, stack, st, afe, toks)
+		}
+		if tag == tags.TagBgsound() {
+			return headVoid(b, nodes, attrs, text, stack, st, afe, toks)
+		}
+		if tag == tags.TagLink() {
+			return headVoid(b, nodes, attrs, text, stack, st, afe, toks)
+		}
+		if tag == tags.TagMeta() {
+			return headVoid(b, nodes, attrs, text, stack, st, afe, toks)
+		}
+		if tag == tags.TagStyle() {
+			return headRawText(b, nodes, attrs, text, stack, st, afe, toks)
+		}
+		if tag == tags.TagNoframes() {
+			return headRawText(b, nodes, attrs, text, stack, st, afe, toks)
+		}
+		if tag == tags.TagHead() {
+			return 0
+		}
+		if tag == tags.TagNoscript() {
+			return 0
+		}
+	}
+	if k == tEnd() {
+		if tag == tags.TagNoscript() {
+			PopNode(stack)
+			Sts(st, StMode(), MInHead())
+			return 0
+		}
+	}
+	PopNode(stack)
+	Sts(st, StMode(), MInHead())
+	return 1
+}
+
 func tagEnd(toks *port.Cells, from int32, n int32) int32 {
 	// Where a tag's attribute tokens stop. A start tag is one token
 	// followed by a RUN of them -- names, value fragments, references,
@@ -2831,6 +3255,21 @@ func dispatch(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, 
 	}
 	if m == MInSelectInTable() {
 		return modeInSelectInTable(b, nodes, attrs, text, stack, st, afe, toks)
+	}
+	if m == MInTemplate() {
+		return modeInTemplate(b, nodes, attrs, text, stack, st, afe, toks)
+	}
+	if m == MInFrameset() {
+		return modeInFrameset(b, nodes, attrs, text, stack, st, afe, toks)
+	}
+	if m == MAfterFrameset() {
+		return modeAfterFrameset(b, nodes, attrs, text, stack, st, afe, toks)
+	}
+	if m == MAfterAfterFrameset() {
+		return modeAfterAfterFrameset(b, nodes, attrs, text, stack, st, afe, toks)
+	}
+	if m == MInHeadNoscript() {
+		return modeInHeadNoscript(b, nodes, attrs, text, stack, st, afe, toks)
 	}
 	if m == MAfterBody() {
 		return modeAfterBody(b, nodes, attrs, text, stack, st, afe, toks)

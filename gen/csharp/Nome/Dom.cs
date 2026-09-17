@@ -19,6 +19,9 @@ public static class Dom {
     public static int NkDoctype() {
         return 4;
     }
+    public static int NkFragment() {
+        return 5;
+    }
     public static int NfKind() {
         return 0;
     }
