@@ -514,10 +514,17 @@ live with it.
     a growable run of integers and SPEC §4 already says the DOM is arenas of
     indices. `kin/cells.kin` is in the identity gate; four languages answer
     `315`.
-  - [ ] **P2.7b** — the node arena and the insertion primitives. "Insert an
-    HTML element", "insert a character", "insert a comment", and the
-    appropriate place for inserting a node — which is not always the current
-    node, because of `<table>` foster parenting.
+  - [~] **P2.7b** — the node arena and the insertion primitives. `nome.dom`:
+    three runs of integers — `nodes` (stride 11), `attrs` (stride 5) and
+    `text`, one codepoint per cell. Every string in the DOM is a run in `text`
+    and not a span of the input, because a tag name has to be ASCII-lowercased
+    and an attribute value has its references decoded, so neither is a span of
+    the input any more. Child lists are doubly linked: the adoption agency
+    algorithm removes from the middle, and walking to find a predecessor would
+    make a pathological document quadratic. Four languages answer `952767`.
+    - [ ] Still to come: "the appropriate place for inserting a node", which
+      is not always the current node — `<table>` foster parenting sends text
+      to the table's parent instead.
   - [ ] **P2.7c** — the insertion modes, initial through after-after-body, and
     the "in body" rules that carry most of the recovery behaviour.
   - [ ] **P2.7d** — the list of active formatting elements and the **adoption

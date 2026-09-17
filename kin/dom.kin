@@ -1,0 +1,317 @@
+;; P2.7b: the node arena, and the primitives tree construction inserts with.
+;;
+;; THE DOM IS THREE RUNS OF INTEGERS, which is SPEC 4 taken literally: nodes
+;; are indices into typed arenas, not pointers. Four languages cannot disagree
+;; about an index, and a document that is three integer arrays is trivially
+;; serializable -- which is what `Document` has to be.
+;;
+;;   nodes   stride 11, one record per node
+;;   attrs   stride 5,  one record per attribute, chained per node
+;;   text    one codepoint per cell; every string in the DOM is a run in here
+;;
+;; EVERY STRING IS COPIED INTO `text`, and it has to be. A tag name has to be
+;; ASCII-lowercased and an attribute value has its character references
+;; decoded, so neither is a span of the input any more -- and once two of the
+;; three are copies, keeping the third as an offset would be two
+;; representations of a string for the rest of the engine to handle.
+;;
+;; Codepoints rather than UTF-8 bytes, because the cells are integers anyway
+;; and every later stage -- shaping, line breaking, bidi -- wants codepoints.
+(ns nome.dom
+  (:require [nome.lang :refer [I32 Blob Cells]]
+            [nome.port :refer [blob-len blob-u8 cells-len cells-at cells-set cells-push
+                               cells-drop]]
+            [kin.lang :refer [defn return let set while if comment do
+                              + - * < > <= >= == != quot]]))
+
+;; ------------------------------------------------------------- node kinds
+(defn ^:pub ^I32 nk-document [] (return 0))
+(defn ^:pub ^I32 nk-element [] (return 1))
+(defn ^:pub ^I32 nk-text [] (return 2))
+(defn ^:pub ^I32 nk-comment [] (return 3))
+(defn ^:pub ^I32 nk-doctype [] (return 4))
+
+;; ------------------------------------------------------------ node fields
+;;
+;; FIELDS 4, 5, 8 AND 9 ARE A UNION, and the kind discriminates it. A doctype
+;; has no children and no attributes, so the four cells that would hold them
+;; hold its public and system identifiers instead. The alternative was four
+;; more cells on every node in the document to serve the one node that is a
+;; doctype.
+(defn ^:pub ^I32 nf-kind [] (return 0))
+(defn ^:pub ^I32 nf-start [] (return 1))
+(defn ^:pub ^I32 nf-span [] (return 2))
+(defn ^:pub ^I32 nf-parent [] (return 3))
+(defn ^:pub ^I32 nf-first [] (return 4))
+(defn ^:pub ^I32 nf-last [] (return 5))
+(defn ^:pub ^I32 nf-next [] (return 6))
+(defn ^:pub ^I32 nf-prev [] (return 7))
+(defn ^:pub ^I32 nf-attrs [] (return 8))
+(defn ^:pub ^I32 nf-attrs-last [] (return 9))
+(defn ^:pub ^I32 nf-ns [] (return 10))
+(defn ^:pub ^I32 node-stride [] (return 11))
+
+;; The doctype's aliases for the four it does not use.
+(defn ^:pub ^I32 nf-public [] (return 4))
+(defn ^:pub ^I32 nf-public-span [] (return 5))
+(defn ^:pub ^I32 nf-system [] (return 8))
+(defn ^:pub ^I32 nf-system-span [] (return 9))
+
+;; ------------------------------------------------------- attribute fields
+(defn ^:pub ^I32 af-name [] (return 0))
+(defn ^:pub ^I32 af-name-span [] (return 1))
+(defn ^:pub ^I32 af-value [] (return 2))
+(defn ^:pub ^I32 af-value-span [] (return 3))
+(defn ^:pub ^I32 af-next [] (return 4))
+(defn ^:pub ^I32 attr-stride [] (return 5))
+
+;; ---------------------------------------------------------- the namespaces
+(defn ^:pub ^I32 ns-html [] (return 0))
+(defn ^:pub ^I32 ns-mathml [] (return 1))
+(defn ^:pub ^I32 ns-svg [] (return 2))
+
+;; ------------------------------------------------------------ node access
+
+(defn ^:pub ^I32 node-count [^Cells nodes]
+  (return (quot (cells-len nodes) (node-stride))))
+
+(defn ^:pub ^I32 node-at [^Cells nodes ^I32 i ^I32 f]
+  (return (cells-at nodes (+ (* i (node-stride)) f))))
+
+(defn ^:pub ^I32 node-put [^:mut ^Cells nodes ^I32 i ^I32 f ^I32 v]
+  (cells-set nodes (+ (* i (node-stride)) f) v)
+  (return 0))
+
+(defn ^:pub ^I32 new-node [^:mut ^Cells nodes ^I32 kind ^I32 start ^I32 span]
+  (comment "A detached node. Answers its index, which IS its identity.")
+  (let [^I32 at (cells-push nodes kind)]
+    (cells-push nodes start)
+    (cells-push nodes span)
+    (cells-push nodes -1)                ; parent
+    (cells-push nodes -1)                ; first child
+    (cells-push nodes -1)                ; last child
+    (cells-push nodes -1)                ; next sibling
+    (cells-push nodes -1)                ; previous sibling
+    (cells-push nodes -1)                ; first attribute
+    (cells-push nodes -1)                ; last attribute
+    (cells-push nodes (ns-html))
+    (return (quot at (node-stride)))))
+
+;; ------------------------------------------------------------- the linking
+;;
+;; A DOUBLY LINKED CHILD LIST, which costs one cell per node and is what the
+;; adoption agency algorithm needs: it removes a node from the middle of a
+;; tree already built, and finding its predecessor by walking from the parent
+;; would make a pathological document quadratic.
+
+(defn ^:pub ^I32 append-child [^:mut ^Cells nodes ^I32 parent ^I32 child]
+  (let [^I32 tail (node-at nodes parent (nf-last))]
+    (node-put nodes child (nf-parent) parent)
+    (node-put nodes child (nf-prev) tail)
+    (node-put nodes child (nf-next) -1)
+    (if (< tail 0)
+      (node-put nodes parent (nf-first) child)
+      (node-put nodes tail (nf-next) child))
+    (node-put nodes parent (nf-last) child)
+    (return child)))
+
+(defn ^:pub ^I32 insert-before [^:mut ^Cells nodes ^I32 parent ^I32 child ^I32 mark]
+  (comment "`mark` is the node to insert in front of; -1 appends.")
+  (if (< mark 0)
+    (return (append-child nodes parent child)))
+  (let [^I32 before (node-at nodes mark (nf-prev))]
+    (node-put nodes child (nf-parent) parent)
+    (node-put nodes child (nf-prev) before)
+    (node-put nodes child (nf-next) mark)
+    (node-put nodes mark (nf-prev) child)
+    (if (< before 0)
+      (node-put nodes parent (nf-first) child)
+      (node-put nodes before (nf-next) child))
+    (return child)))
+
+(defn ^:pub ^I32 detach [^:mut ^Cells nodes ^I32 child]
+  (comment "Unlink from whatever parent it has. A detached node keeps its")
+  (comment "index and its children -- nothing is freed, because an arena")
+  (comment "that freed would be an arena whose indices stop meaning one node.")
+  (let [^I32 parent (node-at nodes child (nf-parent))]
+    (if (< parent 0)
+      (return child))
+    (let [^I32 before (node-at nodes child (nf-prev))
+          ^I32 after (node-at nodes child (nf-next))]
+      (if (< before 0)
+        (node-put nodes parent (nf-first) after)
+        (node-put nodes before (nf-next) after))
+      (if (< after 0)
+        (node-put nodes parent (nf-last) before)
+        (node-put nodes after (nf-prev) before))
+      (node-put nodes child (nf-parent) -1)
+      (node-put nodes child (nf-prev) -1)
+      (node-put nodes child (nf-next) -1)
+      (return child))))
+
+;; ------------------------------------------------------------ the attrs
+(defn ^:pub ^I32 add-attr [^:mut ^Cells nodes ^:mut ^Cells attrs ^I32 node
+                           ^I32 ns ^I32 nspan ^I32 vs ^I32 vspan]
+  (comment "Appends an attribute record and chains it onto the node.")
+  (let [^I32 at (quot (cells-push attrs ns) (attr-stride))]
+    (cells-push attrs nspan)
+    (cells-push attrs vs)
+    (cells-push attrs vspan)
+    (cells-push attrs -1)
+    (let [^I32 tail (node-at nodes node (nf-attrs-last))]
+      (if (< tail 0)
+        (node-put nodes node (nf-attrs) at)
+        (cells-set attrs (+ (* tail (attr-stride)) (af-next)) at))
+      (node-put nodes node (nf-attrs-last) at)
+      (return at))))
+
+(defn ^:pub ^I32 attr-at [^Cells attrs ^I32 i ^I32 f]
+  (return (cells-at attrs (+ (* i (attr-stride)) f))))
+
+;; --------------------------------------------------------- the text arena
+
+(defn ^:pub ^I32 lower-cp [^I32 cp]
+  (comment "ASCII case folding only, which is what HTML means by lowercase:")
+  (comment "the spec says ASCII-lowercase for tag and attribute names, and")
+  (comment "folding Kelvin sign to `k` would make `<K>` and `<K>` the same")
+  (comment "element, which no browser does.")
+  (if (>= cp 65)
+    (if (<= cp 90)
+      (return (+ cp 32))))
+  (return cp))
+
+(defn ^I32 utf8-tail [^Blob b ^I32 i ^I32 n ^I32 want]
+  (comment "`want` bytes if the continuation bytes are all there and all look")
+  (comment "like continuation bytes; one otherwise. A truncated sequence is")
+  (comment "one replacement character and then whatever follows, rather than")
+  (comment "a read past the end.")
+  (if (> (+ i want) n)
+    (return 1))
+  (let [^:mut ^I32 k 1]
+    (while (< k want)
+      (do (let [^I32 c (blob-u8 b (+ i k))]
+            (if (< c 128)
+              (return 1))
+            (if (> c 191)
+              (return 1)))
+          (set k (+ k 1))))
+    (return want)))
+
+(defn ^:pub ^I32 utf8-size [^Blob b ^I32 i ^I32 n]
+  (comment "How many bytes the character at `i` occupies. A byte that begins")
+  (comment "nothing valid occupies one, and decodes to U+FFFD -- which is")
+  (comment "what the encoding standard says to do rather than an invention.")
+  (if (>= i n)
+    (return 1))
+  (let [^I32 c (blob-u8 b i)]
+    (if (< c 128)
+      (return 1))
+    (if (< c 194)
+      (return 1))
+    (if (< c 224)
+      (return (utf8-tail b i n 2)))
+    (if (< c 240)
+      (return (utf8-tail b i n 3)))
+    (if (< c 245)
+      (return (utf8-tail b i n 4)))
+    (return 1)))
+
+(defn ^:pub ^I32 utf8-cp [^Blob b ^I32 i ^I32 n]
+  (comment "The codepoint at `i`, or U+FFFD.")
+  (let [^I32 size (utf8-size b i n)
+        ^I32 c (blob-u8 b i)]
+    (if (== size 1)
+      (do (if (< c 128)
+            (return c))
+          (return 65533)))
+    (if (== size 2)
+      (return (+ (* (- c 192) 64)
+                 (- (blob-u8 b (+ i 1)) 128))))
+    (if (== size 3)
+      (return (+ (* (- c 224) 4096)
+                 (+ (* (- (blob-u8 b (+ i 1)) 128) 64)
+                    (- (blob-u8 b (+ i 2)) 128)))))
+    (return (+ (* (- c 240) 262144)
+               (+ (* (- (blob-u8 b (+ i 1)) 128) 4096)
+                  (+ (* (- (blob-u8 b (+ i 2)) 128) 64)
+                     (- (blob-u8 b (+ i 3)) 128)))))))
+
+(defn ^:pub ^I32 text-push [^:mut ^Cells text ^I32 cp]
+  (return (cells-push text cp)))
+
+(defn ^:pub ^I32 text-span [^:mut ^Cells text ^Blob b ^I32 from ^I32 span
+                            ^I32 lower]
+  (comment "A run of the input, decoded into the text arena. Answers where it")
+  (comment "starts; the caller already knows nothing about how many cells it")
+  (comment "took, so `text-span-len` says.")
+  (let [^I32 at (cells-len text)
+        ^I32 end (+ from span)
+        ^:mut ^I32 i from]
+    (while (< i end)
+      (let [^I32 size (utf8-size b i end)
+            ^I32 cp (utf8-cp b i end)]
+        (if (== lower 1)
+          (cells-push text (lower-cp cp))
+          (cells-push text cp))
+        (set i (+ i size))))
+    (return at)))
+
+(defn ^:pub ^I32 text-len [^Cells text ^I32 at]
+  (comment "From `at` to the end of the arena -- which is the length of the")
+  (comment "run just pushed, and only that. Anything older knows its own.")
+  (return (- (cells-len text) at)))
+
+(defn ^:pub ^I32 text-eq [^Cells text ^I32 a ^I32 an ^I32 c ^I32 cn]
+  (comment "Are two runs the same text?")
+  (if (!= an cn)
+    (return 0))
+  (let [^:mut ^I32 k 0]
+    (while (< k an)
+      (do (if (!= (cells-at text (+ a k)) (cells-at text (+ c k)))
+            (return 0))
+          (set k (+ k 1))))
+    (return 1)))
+
+;; ----------------------------------------------------------------- a probe
+;;
+;; The arena through the identity gate, the way `bytes.kin` puts `Blob`
+;; through it. What it has to catch is every way three integer arrays can be
+;; indexed differently in four languages -- a stride, a field offset, the
+;; index a push answers, and the decoding of a character wider than a byte.
+
+(defn ^:pub ^I32 probe [^:mut ^Cells nodes ^:mut ^Cells attrs
+                        ^:mut ^Cells text ^Blob b]
+  (comment "Builds a four-node tree out of `b`, rearranges it, and checksums")
+  (comment "what came out. `b` is `A` U+00DC U+2192 U+1D11E `Z` -- one")
+  (comment "character of each UTF-8 length, and two that need lowercasing.")
+  (let [^I32 n (blob-len b)
+        ^I32 doc (new-node nodes (nk-document) 0 0)
+        ^I32 raw (text-span text b 0 n 0)
+        ^I32 rawn (text-len text raw)
+        ^I32 low (text-span text b 0 n 1)
+        ^I32 lown (text-len text low)
+        ^I32 el (new-node nodes (nk-element) low lown)
+        ^I32 tx (new-node nodes (nk-text) raw rawn)
+        ^I32 cm (new-node nodes (nk-comment) raw rawn)
+        ^I32 dt (new-node nodes (nk-doctype) low lown)]
+    (append-child nodes doc el)
+    (append-child nodes doc tx)
+    (append-child nodes doc cm)
+    (insert-before nodes doc dt el)
+    ;; AND THEN TAKE ONE OUT OF THE MIDDLE, which is the case the doubly
+    ;; linked list exists for and the one a singly linked one gets wrong.
+    (detach nodes tx)
+    (add-attr nodes attrs el low lown raw rawn)
+    (add-attr nodes attrs el raw rawn low lown)
+    (let [^I32 first-attr (node-at nodes el (nf-attrs))
+          ^I32 second-attr (attr-at attrs first-attr (af-next))]
+      (return (+ (+ (* (node-count nodes) 1)
+                    (* (cells-len text) 2))
+                 (+ (+ (* (cells-at text 3) 3)
+                       (* (cells-at text (+ low 3)) 5))
+                    (+ (+ (* (node-at nodes doc (nf-first)) 7)
+                          (* (node-at nodes el (nf-next)) 11))
+                       (+ (+ (* (node-at nodes cm (nf-prev)) 13)
+                             (* (attr-at attrs second-attr (af-value)) 17))
+                          (+ (* (text-eq text raw rawn low lown) 19)
+                             (* (text-eq text low lown low lown) 23))))))))))
