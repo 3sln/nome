@@ -526,8 +526,10 @@ live with it.
       is not always the current node — `<table>` foster parenting sends text
       to the table's parent instead.
   - [x] **P2.7c** — all twenty-three insertion modes.
-    **1678 of 1958 WPT tree-construction tests pass (85.7%)** — all of them,
-    fragments included; `bb treeconf`.
+    **1687 of 1944 WPT tree-construction tests pass (86.8%)**, fragments
+    included; `bb treeconf`. The other 14 are `#script-on`, which asks what a
+    parser does when it runs script — not applicable rather than failing, by
+    SPEC §4.
     Four languages build the same tree (`328805632`).
     - [x] `<table>` and its six modes, and with them **foster parenting** —
       "the appropriate place for inserting a node", which is now two probes
@@ -569,8 +571,13 @@ live with it.
     inside it (`<foreignObject>` in SVG, `<mtext>` in MathML), so the two
     nest arbitrarily deep. SVG's case table is carried by tag id rather than
     by name. `tests10` 41/54, `tests9` 13/27.
-    - [ ] Attribute adjustment: `viewBox`, `definitionURL`, and the
-      `xlink:`/`xml:`/`xmlns:` families.
+    - [x] Attribute case adjustment: `viewbox` on the wire is `viewBox` in the
+      tree, `definitionurl` is `definitionURL`. Rewritten IN PLACE in the text
+      arena, because every adjustment is case-only and the two spellings are
+      therefore always the same length — pushing a second copy would grow the
+      arena by every attribute name in the document to change a handful.
+    - [ ] The `xlink:`/`xml:`/`xmlns:` attribute namespaces, which are a
+      different thing from case and need a namespace on the attribute record.
     - [x] CDATA. `<![CDATA[…]]>` is now a token carrying its SOURCE TEXT,
       brackets and all, and the tree builder decides: character data inside an
       `<svg>` or a `<math>`, and a comment spelled `[CDATA[…]]` anywhere else.
@@ -866,6 +873,8 @@ would rather kin stayed still).
 | [ ] | D42 | A probe that decides whether to emit must not itself emit | `a&amp;b` came out `charref, "a", "b"`: deciding whether to flush the pending text requires knowing whether this is a reference, and finding that out had already emitted one. The parse functions are pure and the caller emits |
 | [ ] | D40 | Go's unit is `{:name <package> :qualified <import path>}` on the target, not a kin change | kin already carries both: `unit-import` reads `:qualified` for a header, `default-cross-unit` reads `:name` for a reference. The target describes its own language, as `:reserved` and `:local-name` do |
 | [ ] | D41 | `emit` always emits every source, never one | A namespace resolves a reference against what another EXPORTS, and a generated namespace's exports exist only once it is analysed. `emit-all!` walks the DAG and is atomic over the batch |
+| [ ] | D73 | A `#script-on` test is NOT APPLICABLE, not a failure | It asks what a parser does when it runs script, and SPEC 4 makes no-script a boundary rather than a gap. The count prints on every run, like the tokenizer exclusions |
+| [ ] | D72 | Foreign attribute case is fixed by rewriting the arena run IN PLACE | Every adjustment the spec lists is case-only, so the lowercase and adjusted spellings are always the same length. Pushing a second copy would grow the arena by every attribute name in the document to change a handful of them |
 | [ ] | D71 | `<![CDATA[…]]>` is a token carrying its SOURCE TEXT, and the tree builder decides what it means | A CDATA section is only one inside foreign content, which is a fact about the tree. A comment token could not carry the decision either, because `<!--[CDATA[x]]-->` produces identical data -- so the token keeps the brackets and the consumer reads them |
 | [ ] | D70 | A NUL always gets a token of its own, even in the data state where it keeps its value | The tree builder IGNORES a NUL character and cannot ignore part of a span, so `\0filler` has to arrive as two tokens. Dropping it in the driver beats saying so in every mode |
 | [ ] | D69 | A fragment's context element is NOT on the stack; `adjusted-current` and `reset-mode` substitute it at the bottom | That is the spec's own shape, and it is what makes `innerHTML` on a `<td>` parse its content as a cell's and on an SVG element parse it as SVG. Putting the context on the stack instead would make every scope test reach through it |

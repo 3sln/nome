@@ -870,6 +870,64 @@ pub(crate) fn anything_else_to(mut st: &mut crate::port::Cells, mode: i32) -> i3
     sts(st, st_mode(), mode);
     return 1;
 }
+pub(crate) fn is_heading(tag: i32) -> i32 {
+    if tag == tag_h1() {
+        return 1;
+    }
+    if tag == tag_h2() {
+        return 1;
+    }
+    if tag == tag_h3() {
+        return 1;
+    }
+    if tag == tag_h4() {
+        return 1;
+    }
+    if tag == tag_h5() {
+        return 1;
+    }
+    if tag == tag_h6() {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn heading_in_scope(nodes: &mut crate::port::Cells, stack: &mut crate::port::Cells) -> i32 {
+    // Any of `h1`..`h6` in scope, which is what an `</h1>` asks.
+    if in_scope(nodes, stack, tag_h1(), sc_default()) == 1 {
+        return 1;
+    }
+    if in_scope(nodes, stack, tag_h2(), sc_default()) == 1 {
+        return 1;
+    }
+    if in_scope(nodes, stack, tag_h3(), sc_default()) == 1 {
+        return 1;
+    }
+    if in_scope(nodes, stack, tag_h4(), sc_default()) == 1 {
+        return 1;
+    }
+    if in_scope(nodes, stack, tag_h5(), sc_default()) == 1 {
+        return 1;
+    }
+    if in_scope(nodes, stack, tag_h6(), sc_default()) == 1 {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn pop_through_heading(mut nodes: &mut crate::port::Cells, mut stack: &mut crate::port::Cells) -> i32 {
+    let mut more: i32 = 1;
+    while more == 1 {
+        let t: i32 = current_tag(nodes, stack);
+        if crate::port::cells_len(stack) < 1 {
+            more = 0;
+        } else {
+            pop_node(stack);
+            if is_heading(t) == 1 {
+                more = 0;
+            }
+        }
+    }
+    return 0;
+}
 pub(crate) fn any_other_end_tag(mut nodes: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, tag: i32) -> i32 {
     // "Any other end tag" in body, which is the generic rule and the
     // one that does most of the recovery: walk down looking for a node
@@ -1583,27 +1641,6 @@ pub(crate) fn close_p_if_open(mut nodes: &mut crate::port::Cells, mut stack: &mu
     }
     return 0;
 }
-pub(crate) fn is_heading(tag: i32) -> i32 {
-    if tag == tag_h1() {
-        return 1;
-    }
-    if tag == tag_h2() {
-        return 1;
-    }
-    if tag == tag_h3() {
-        return 1;
-    }
-    if tag == tag_h4() {
-        return 1;
-    }
-    if tag == tag_h5() {
-        return 1;
-    }
-    if tag == tag_h6() {
-        return 1;
-    }
-    return 0;
-}
 pub(crate) fn html_point(nodes: &mut crate::port::Cells, el: i32) -> i32 {
     // Is this element a place where HTML resumes? `annotation-xml` is
     // one only when its `encoding` says so, which is a check on an
@@ -1725,6 +1762,31 @@ pub(crate) fn foreign_name_span(tag: i32, space: i32, fallback: i32) -> i32 {
     }
     return n;
 }
+pub(crate) fn adjust_attrs(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, el: i32) -> i32 {
+    // Put the case back on a foreign element's attributes: `viewbox` on
+    // the wire is `viewBox` in the tree, `definitionurl` is
+    // `definitionURL`.
+    // 
+    // REWRITTEN IN PLACE, because every adjustment is case-only and so
+    // the two spellings are always the same length. Pushing a second
+    // copy would grow the arena by every attribute name in the
+    // document to change a handful of them.
+    let mut a: i32 = node_at(nodes, el, nf_attrs());
+    while a >= 0 {
+        let at: i32 = attr_at(attrs, a, af_name());
+        let span: i32 = attr_at(attrs, a, af_name_span());
+        let row: i32 = attr_case_find(text, at, span);
+        let mut k: i32 = 0;
+        if row >= 0 {
+            while k < span {
+                crate::port::cells_set(text, at + k, attr_case_byte(row, k));
+                k += 1;
+            }
+        }
+        a = attr_at(attrs, a, af_next());
+    }
+    return 0;
+}
 pub(crate) fn insert_foreign(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, toks: &mut crate::port::Cells, st: &mut crate::port::Cells, space: i32) -> i32 {
     let lower: i32 = text_span(text, b, stg(st, st_a()), stg(st, st_b()), 1);
     let lspan: i32 = text_len(text, lower);
@@ -1738,6 +1800,7 @@ pub(crate) fn insert_foreign(b: &[u8], mut nodes: &mut crate::port::Cells, mut a
         insert_before(nodes, parent, el, mark);
     }
     add_attrs(b, nodes, attrs, text, toks, el, stg(st, st_attrs()), stg(st, st_attrs_end()));
+    adjust_attrs(nodes, attrs, text, el);
     crate::port::cells_push(stack, el);
     return el;
 }
@@ -2198,9 +2261,9 @@ pub(crate) fn body_end(mut nodes: &mut crate::port::Cells, mut attrs: &mut crate
         return 0;
     }
     if is_heading(tag) == 1 {
-        if in_scope(nodes, stack, tag, sc_default()) == 1 {
+        if heading_in_scope(nodes, stack) == 1 {
             implied_end_tags(nodes, stack, -1);
-            pop_through(nodes, stack, tag);
+            pop_through_heading(nodes, stack);
         }
         return 0;
     }
@@ -2737,6 +2800,9 @@ pub(crate) fn mode_in_column_group(b: &[u8], mut nodes: &mut crate::port::Cells,
         if tag == tag_html() {
             return 0;
         }
+        if tag == tag_template() {
+            return open_template(b, nodes, attrs, text, stack, st, afe, toks);
+        }
         if tag == tag_col() {
             insert_element(b, nodes, attrs, text, stack, toks, st);
             pop_node(stack);
@@ -2744,6 +2810,10 @@ pub(crate) fn mode_in_column_group(b: &[u8], mut nodes: &mut crate::port::Cells,
         }
     }
     if k == t_end() {
+        if tag == tag_template() {
+            close_template(nodes, stack, st, afe);
+            return 0;
+        }
         if tag == tag_colgroup() {
             if current_tag(nodes, stack) != tag_colgroup() {
                 return 0;

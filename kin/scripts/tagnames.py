@@ -147,6 +147,31 @@ if not svgblob:
     svgblob = [0]
 
 
+# Foreign attribute names whose case the parser puts back. All of them are
+# case-only changes, which is what lets the arena run be rewritten in place --
+# the lowercase and the adjusted spelling are always the same length.
+ATTR_CASE = """
+attributeName attributeType baseFrequency baseProfile calcMode clipPathUnits
+diffuseConstant edgeMode filterUnits glyphRef gradientTransform gradientUnits
+kernelMatrix kernelUnitLength keyPoints keySplines keyTimes lengthAdjust
+limitingConeAngle markerHeight markerUnits markerWidth maskContentUnits
+maskUnits numOctaves pathLength patternContentUnits patternTransform
+patternUnits pointsAtX pointsAtY pointsAtZ preserveAlpha preserveAspectRatio
+primitiveUnits refX refY repeatCount repeatDur requiredExtensions
+requiredFeatures specularConstant specularExponent spreadMethod startOffset
+stdDeviation stitchTiles surfaceScale systemLanguage tableValues targetX
+targetY textLength viewBox viewTarget xChannelSelector yChannelSelector
+zoomAndPan definitionURL
+""".split()
+ATTR_CASE.sort(key=str.lower)
+assert all(len(a) == len(a.lower()) for a in ATTR_CASE)
+
+attrblob, attrrows = [], []
+for a in ATTR_CASE:
+    attrrows.append((len(attrblob), len(a)))
+    attrblob.extend(a.encode("ascii"))
+
+
 def flat(xs, per=16, ind="         "):
     out = [ind + " ".join(str(x) for x in xs[i:i + per])
            for i in range(0, len(xs), per)]
@@ -256,13 +281,6 @@ print(f''';; The element names tree construction names -- all {len(names)} of th
 (defn ^:pub ^I32 svg-case-byte-at [^I32 tag ^I32 k]
   (return (svg-case-byte 0 (+ (svg-case-at 0 tag 0) k))))
 
-(defn ^:pub ^I32 tag-name-at [^I32 tag ^I32 k]
-  (comment "Byte `k` of a tag's own name. What it is for is the elements the")
-  (comment "PARSER creates rather than the document asking for -- the `html`,")
-  (comment "`head` and `body` every document has whether it says so or not,")
-  (comment "which have no span of the input to be named by.")
-  (return (tag-byte 0 (+ (tag-at 0 tag 0) k))))
-
 (defn ^I32 ascii-lower [^I32 c]
   (comment "ASCII folding only -- HTML says ASCII-lowercase for a tag name,")
   (comment "and folding the Kelvin sign to `k` would make `<K>` and that the")
@@ -340,6 +358,66 @@ print(f''';; The element names tree construction names -- all {len(names)} of th
       (return -1))
     (return 0)))
 
+(defdata ^:pub attr-case-bytes
+  :emitter kin.lang/flat-array
+  :data [{flat(attrblob)}]
+  :accessors {{^I32 attr-case-byte-count [^I32 ignored]
+              ^I32 attr-case-raw [^I32 ignored ^I32 i]}})
+
+(defdata ^:pub attr-case-rows
+  :emitter kin.lang/flat-array
+  :stride 2
+  :data [{flat([x for r in attrrows for x in r], per=16)}]
+  :accessors {{^I32 attr-case-count [^I32 ignored]
+              ^I32 attr-case-at [^I32 ignored ^I32 i ^I32 f]}})
+
+(defn ^:pub ^I32 attr-case-byte [^I32 row ^I32 k]
+  (return (attr-case-raw 0 (+ (attr-case-at 0 row 0) k))))
+
+(defn ^I32 attr-case-cmp [^Cells text ^I32 at ^I32 span ^I32 row]
+  (comment "The lowercased run at `at` against row `row`, lowercased too.")
+  (let [^I32 want (attr-case-at 0 row 1)
+        ^:mut ^I32 k 0]
+    (while (< k span)
+      (do (if (>= k want)
+            (return 1))
+          (let [^I32 a (cells-at text (+ at k))
+                ^I32 c (ascii-lower (attr-case-byte row k))]
+            (if (< a c)
+              (return -1))
+            (if (> a c)
+              (return 1)))
+          (set k (+ k 1))))
+    (if (< span want)
+      (return -1))
+    (return 0)))
+
+(defn ^:pub ^I32 attr-case-find [^Cells text ^I32 at ^I32 span]
+  (comment "The row whose lowercase form is the name at `at`, or -1.")
+  (comment "")
+  (comment "EVERY ADJUSTMENT IS CASE-ONLY, so the adjusted spelling is always")
+  (comment "the same length as the name it replaces -- which is what lets the")
+  (comment "caller rewrite the arena run in place instead of pushing a second")
+  (comment "copy of every attribute name in the document.")
+  (let [^:mut ^I32 lo 0
+        ^:mut ^I32 hi ATTRCOUNT]
+    (while (< lo hi)
+      (let [^I32 mid (+ lo (quot (- hi lo) 2))
+            ^I32 c (attr-case-cmp text at span mid)]
+        (if (== c 0)
+          (return mid))
+        (if (< c 0)
+          (set hi mid)
+          (set lo (+ mid 1)))))
+    (return -1)))
+
+(defn ^:pub ^I32 tag-name-at [^I32 tag ^I32 k]
+  (comment "Byte `k` of a tag's own name. What it is for is the elements the")
+  (comment "PARSER creates rather than the document asking for -- the `html`,")
+  (comment "`head` and `body` every document has whether it says so or not,")
+  (comment "which have no span of the input to be named by.")
+  (return (tag-byte 0 (+ (tag-at 0 tag 0) k))))
+
 (defn ^:pub ^I32 tag-id [^Cells text ^I32 at ^I32 span]
   (comment "The id of the name in `text` at `at`, or -1 for a name that is")
   (comment "not one of the spec's -- a custom element, which behaves like an")
@@ -355,7 +433,7 @@ print(f''';; The element names tree construction names -- all {len(names)} of th
           (set hi mid)
           (set lo (+ mid 1)))))
     (return -1)))
-'''.replace("TAGCOUNT", str(len(names))))
+'''.replace("TAGCOUNT", str(len(names))).replace("ATTRCOUNT", str(len(ATTR_CASE))))
 
 for i, n in enumerate(names):
     print(f"(defn ^:pub ^I32 tag-{slug(n)} [] (return {i}))")

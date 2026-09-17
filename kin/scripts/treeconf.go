@@ -163,6 +163,7 @@ func (d doc) self(n, depth int32, out *strings.Builder) {
 type tcase struct {
 	data, want string
 	fragment   string
+	scriptOn   bool
 }
 
 func cases(src string) []tcase {
@@ -178,6 +179,7 @@ func cases(src string) []tcase {
 			rest := block[k+len("\n#document-fragment\n"):]
 			t.fragment, _, _ = strings.Cut(rest, "\n")
 		}
+		t.scriptOn = strings.Contains(block, "\n#script-on\n")
 		if k := strings.Index(block, "\n#document\n"); k >= 0 {
 			t.want = strings.TrimRight(block[k+len("\n#document\n"):], "\n")
 		}
@@ -204,6 +206,13 @@ func main() {
 		}
 		for _, t := range cases(string(raw)) {
 
+			if t.scriptOn {
+				// NOT APPLICABLE rather than failing: nome never runs
+				// script, which SPEC 4 makes a boundary and not a gap. A
+				// `#script-on` test asks what a parser does when it does.
+				skip++
+				continue
+			}
 			var got strings.Builder
 			func() {
 				defer func() {
@@ -241,8 +250,12 @@ func main() {
 		}
 	}
 	total := pass + fail
-	fmt.Printf("  wpt tree construction: %d of %d pass (%.1f%%), %d fragment tests not run\n",
-		pass, total, 100*float64(pass)/float64(total), skip)
+	fmt.Printf("  wpt tree construction: %d of %d pass (%.1f%%)\n",
+		pass, total, 100*float64(pass)/float64(total))
+	if skip > 0 {
+		fmt.Printf("    %d `#script-on` tests not applicable -- nome runs no script (SPEC 4)\n",
+			skip)
+	}
 	type kv struct {
 		k string
 		v int

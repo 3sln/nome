@@ -988,6 +988,67 @@ func anythingElseTo(st *port.Cells, mode int32) int32 {
 	return 1
 }
 
+func isHeading(tag int32) int32 {
+	if tag == tags.TagH1() {
+		return 1
+	}
+	if tag == tags.TagH2() {
+		return 1
+	}
+	if tag == tags.TagH3() {
+		return 1
+	}
+	if tag == tags.TagH4() {
+		return 1
+	}
+	if tag == tags.TagH5() {
+		return 1
+	}
+	if tag == tags.TagH6() {
+		return 1
+	}
+	return 0
+}
+
+func headingInScope(nodes *port.Cells, stack *port.Cells) int32 {
+	// Any of `h1`..`h6` in scope, which is what an `</h1>` asks.
+	if InScope(nodes, stack, tags.TagH1(), ScDefault()) == 1 {
+		return 1
+	}
+	if InScope(nodes, stack, tags.TagH2(), ScDefault()) == 1 {
+		return 1
+	}
+	if InScope(nodes, stack, tags.TagH3(), ScDefault()) == 1 {
+		return 1
+	}
+	if InScope(nodes, stack, tags.TagH4(), ScDefault()) == 1 {
+		return 1
+	}
+	if InScope(nodes, stack, tags.TagH5(), ScDefault()) == 1 {
+		return 1
+	}
+	if InScope(nodes, stack, tags.TagH6(), ScDefault()) == 1 {
+		return 1
+	}
+	return 0
+}
+
+func popThroughHeading(nodes *port.Cells, stack *port.Cells) int32 {
+	var more int32 = 1
+	for more == 1 {
+		var t int32 = CurrentTag(nodes, stack)
+		if port.CellsLen(stack) < 1 {
+			more = 0
+		} else {
+			PopNode(stack)
+			if isHeading(t) == 1 {
+				more = 0
+			}
+		}
+	}
+	return 0
+}
+
 func anyOtherEndTag(nodes *port.Cells, stack *port.Cells, tag int32) int32 {
 	// "Any other end tag" in body, which is the generic rule and the
 	// one that does most of the recovery: walk down looking for a node
@@ -1736,28 +1797,6 @@ func closePIfOpen(nodes *port.Cells, stack *port.Cells) int32 {
 	return 0
 }
 
-func isHeading(tag int32) int32 {
-	if tag == tags.TagH1() {
-		return 1
-	}
-	if tag == tags.TagH2() {
-		return 1
-	}
-	if tag == tags.TagH3() {
-		return 1
-	}
-	if tag == tags.TagH4() {
-		return 1
-	}
-	if tag == tags.TagH5() {
-		return 1
-	}
-	if tag == tags.TagH6() {
-		return 1
-	}
-	return 0
-}
-
 func htmlPoint(nodes *port.Cells, el int32) int32 {
 	// Is this element a place where HTML resumes? `annotation-xml` is
 	// one only when its `encoding` says so, which is a check on an
@@ -1885,6 +1924,32 @@ func foreignNameSpan(tag int32, space int32, fallback int32) int32 {
 	return n
 }
 
+func adjustAttrs(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32) int32 {
+	// Put the case back on a foreign element's attributes: `viewbox` on
+	// the wire is `viewBox` in the tree, `definitionurl` is
+	// `definitionURL`.
+	//
+	// REWRITTEN IN PLACE, because every adjustment is case-only and so
+	// the two spellings are always the same length. Pushing a second
+	// copy would grow the arena by every attribute name in the
+	// document to change a handful of them.
+	var a int32 = dom.NodeAt(nodes, el, dom.NfAttrs())
+	for a >= 0 {
+		var at int32 = dom.AttrAt(attrs, a, dom.AfName())
+		var span int32 = dom.AttrAt(attrs, a, dom.AfNameSpan())
+		var row int32 = tags.AttrCaseFind(text, at, span)
+		var k int32 = 0
+		if row >= 0 {
+			for k < span {
+				port.CellsSet(text, at+k, tags.AttrCaseByte(row, k))
+				k += 1
+			}
+		}
+		a = dom.AttrAt(attrs, a, dom.AfNext())
+	}
+	return 0
+}
+
 func insertForeign(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, toks *port.Cells, st *port.Cells, space int32) int32 {
 	var lower int32 = dom.TextSpan(text, b, Stg(st, StA()), Stg(st, StB()), 1)
 	var lspan int32 = dom.TextLen(text, lower)
@@ -1898,6 +1963,7 @@ func insertForeign(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Ce
 		dom.InsertBefore(nodes, parent, el, mark)
 	}
 	AddAttrs(b, nodes, attrs, text, toks, el, Stg(st, StAttrs()), Stg(st, StAttrsEnd()))
+	adjustAttrs(nodes, attrs, text, el)
 	port.CellsPush(stack, el)
 	return el
 }
@@ -2372,9 +2438,9 @@ func bodyEnd(nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port
 		return 0
 	}
 	if isHeading(tag) == 1 {
-		if InScope(nodes, stack, tag, ScDefault()) == 1 {
+		if headingInScope(nodes, stack) == 1 {
 			ImpliedEndTags(nodes, stack, -1)
-			PopThrough(nodes, stack, tag)
+			popThroughHeading(nodes, stack)
 		}
 		return 0
 	}
@@ -2927,6 +2993,9 @@ func modeInColumnGroup(b []byte, nodes *port.Cells, attrs *port.Cells, text *por
 		if tag == tags.TagHtml() {
 			return 0
 		}
+		if tag == tags.TagTemplate() {
+			return openTemplate(b, nodes, attrs, text, stack, st, afe, toks)
+		}
 		if tag == tags.TagCol() {
 			InsertElement(b, nodes, attrs, text, stack, toks, st)
 			PopNode(stack)
@@ -2934,6 +3003,10 @@ func modeInColumnGroup(b []byte, nodes *port.Cells, attrs *port.Cells, text *por
 		}
 	}
 	if k == tEnd() {
+		if tag == tags.TagTemplate() {
+			closeTemplate(nodes, stack, st, afe)
+			return 0
+		}
 		if tag == tags.TagColgroup() {
 			if CurrentTag(nodes, stack) != tags.TagColgroup() {
 				return 0

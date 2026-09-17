@@ -54,7 +54,8 @@
                                tag-foreignobject tag-desc
                                flag-formatting flag-breakout
                                flag-mathml-text flag-html-point
-                               svg-case-len svg-case-byte-at]]
+                               svg-case-len svg-case-byte-at
+                               attr-case-find attr-case-byte]]
             [kin.lang :refer [defn return let set while if comment do
                               + - * < > <= >= == !=]]))
 
@@ -697,6 +698,47 @@
   (comment "The shape half the modes end with: switch, and run it again.")
   (sts st (st-mode) mode)
   (return 1))
+
+(defn ^I32 is-heading [^I32 tag]
+  (if (== tag (tag-h1)) (return 1))
+  (if (== tag (tag-h2)) (return 1))
+  (if (== tag (tag-h3)) (return 1))
+  (if (== tag (tag-h4)) (return 1))
+  (if (== tag (tag-h5)) (return 1))
+  (if (== tag (tag-h6)) (return 1))
+  (return 0))
+
+;; ======================================================= foreign content
+;;
+;; SVG and MathML inside HTML, which is nearly a different parser: no implied
+;; end tags, no formatting list, no insertion modes -- one set of rules that
+;; applies until the tree gets back to an HTML element.
+;;
+;; TWO THINGS MAKE IT MORE THAN A MODE. It is chosen by looking at the CURRENT
+;; NODE rather than at a mode variable, so it turns on and off as the tree
+;; moves; and INTEGRATION POINTS put HTML back inside it -- an `<foreignObject>`
+;; in SVG, an `<mtext>` in MathML -- so the two nest arbitrarily deep.
+
+(defn ^I32 heading-in-scope [^Cells nodes ^Cells stack]
+  (comment "Any of `h1`..`h6` in scope, which is what an `</h1>` asks.")
+  (if (== (in-scope nodes stack (tag-h1) (sc-default)) 1) (return 1))
+  (if (== (in-scope nodes stack (tag-h2) (sc-default)) 1) (return 1))
+  (if (== (in-scope nodes stack (tag-h3) (sc-default)) 1) (return 1))
+  (if (== (in-scope nodes stack (tag-h4) (sc-default)) 1) (return 1))
+  (if (== (in-scope nodes stack (tag-h5) (sc-default)) 1) (return 1))
+  (if (== (in-scope nodes stack (tag-h6) (sc-default)) 1) (return 1))
+  (return 0))
+
+(defn ^I32 pop-through-heading [^:mut ^Cells nodes ^:mut ^Cells stack]
+  (let [^:mut ^I32 more 1]
+    (while (== more 1)
+      (let [^I32 t (current-tag nodes stack)]
+        (if (< (cells-len stack) 1)
+          (set more 0)
+          (do (pop-node stack)
+              (if (== (is-heading t) 1)
+                (set more 0))))))
+    (return 0)))
 
 (defn ^I32 any-other-end-tag [^:mut ^Cells nodes ^:mut ^Cells stack ^I32 tag]
   (comment "\"Any other end tag\" in body, which is the generic rule and the")
@@ -1365,26 +1407,6 @@
     (close-p nodes stack))
   (return 0))
 
-(defn ^I32 is-heading [^I32 tag]
-  (if (== tag (tag-h1)) (return 1))
-  (if (== tag (tag-h2)) (return 1))
-  (if (== tag (tag-h3)) (return 1))
-  (if (== tag (tag-h4)) (return 1))
-  (if (== tag (tag-h5)) (return 1))
-  (if (== tag (tag-h6)) (return 1))
-  (return 0))
-
-;; ======================================================= foreign content
-;;
-;; SVG and MathML inside HTML, which is nearly a different parser: no implied
-;; end tags, no formatting list, no insertion modes -- one set of rules that
-;; applies until the tree gets back to an HTML element.
-;;
-;; TWO THINGS MAKE IT MORE THAN A MODE. It is chosen by looking at the CURRENT
-;; NODE rather than at a mode variable, so it turns on and off as the tree
-;; moves; and INTEGRATION POINTS put HTML back inside it -- an `<foreignObject>`
-;; in SVG, an `<mtext>` in MathML -- so the two nest arbitrarily deep.
-
 (defn ^I32 html-point [^Cells nodes ^I32 el]
   (comment "Is this element a place where HTML resumes? `annotation-xml` is")
   (comment "one only when its `encoding` says so, which is a check on an")
@@ -1470,6 +1492,28 @@
       (return fallback))
     (return n)))
 
+(defn ^I32 adjust-attrs [^Cells nodes ^Cells attrs ^:mut ^Cells text ^I32 el]
+  (comment "Put the case back on a foreign element's attributes: `viewbox` on")
+  (comment "the wire is `viewBox` in the tree, `definitionurl` is")
+  (comment "`definitionURL`.")
+  (comment "")
+  (comment "REWRITTEN IN PLACE, because every adjustment is case-only and so")
+  (comment "the two spellings are always the same length. Pushing a second")
+  (comment "copy would grow the arena by every attribute name in the")
+  (comment "document to change a handful of them.")
+  (let [^:mut ^I32 a (node-at nodes el (nf-attrs))]
+    (while (>= a 0)
+      (let [^I32 at (attr-at attrs a (af-name))
+            ^I32 span (attr-at attrs a (af-name-span))
+            ^I32 row (attr-case-find text at span)
+            ^:mut ^I32 k 0]
+        (if (>= row 0)
+          (while (< k span)
+            (do (cells-set text (+ at k) (attr-case-byte row k))
+                (set k (+ k 1)))))
+        (set a (attr-at attrs a (af-next)))))
+    (return 0)))
+
 (defn ^I32 insert-foreign [^Blob b ^:mut ^Cells nodes ^:mut ^Cells attrs
                            ^:mut ^Cells text ^:mut ^Cells stack ^Cells toks
                            ^Cells st ^I32 space]
@@ -1485,6 +1529,7 @@
       (insert-before nodes parent el mark))
     (add-attrs b nodes attrs text toks el (stg st (st-attrs))
                (stg st (st-attrs-end)))
+    (adjust-attrs nodes attrs text el)
     (cells-push stack el)
     (return el)))
 
@@ -1852,9 +1897,12 @@
         (close-p nodes stack)
         (return 0)))
   (if (== (is-heading tag) 1)
-    (do (if (== (in-scope nodes stack tag (sc-default)) 1)
+    ;; `</h1>` CLOSES WHICHEVER HEADING IS OPEN, not an `h1` specifically:
+    ;; `<h1><div><h3></h1>` closes the `h3` and leaves the `div`. Popping
+    ;; through `h1` by name would take the `div` with it.
+    (do (if (== (heading-in-scope nodes stack) 1)
           (do (implied-end-tags nodes stack -1)
-              (pop-through nodes stack tag)))
+              (pop-through-heading nodes stack)))
         (return 0)))
   (if (== tag (tag-li))
     (do (if (== (in-scope nodes stack (tag-li) (sc-list)) 1)
@@ -2267,12 +2315,17 @@
     (if (== k (t-start))
       (do (if (== tag (tag-html))
             (return 0))
+          (if (== tag (tag-template))
+            (return (open-template b nodes attrs text stack st afe toks)))
           (if (== tag (tag-col))
             (do (insert-element b nodes attrs text stack toks st)
                 (pop-node stack)
                 (return 0)))))
     (if (== k (t-end))
-      (do (if (== tag (tag-colgroup))
+      (do (if (== tag (tag-template))
+            (do (close-template nodes stack st afe)
+                (return 0)))
+          (if (== tag (tag-colgroup))
             (do (if (!= (current-tag nodes stack) (tag-colgroup))
                   (return 0))
                 (pop-node stack)

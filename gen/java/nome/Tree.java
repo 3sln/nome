@@ -870,6 +870,64 @@ public final class Tree {
         sts(st, stMode(), mode);
         return 1;
     }
+    public static int isHeading(int tag) {
+        if (tag == Tags.tagH1()) {
+            return 1;
+        }
+        if (tag == Tags.tagH2()) {
+            return 1;
+        }
+        if (tag == Tags.tagH3()) {
+            return 1;
+        }
+        if (tag == Tags.tagH4()) {
+            return 1;
+        }
+        if (tag == Tags.tagH5()) {
+            return 1;
+        }
+        if (tag == Tags.tagH6()) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int headingInScope(nome.Port.Cells nodes, nome.Port.Cells stack) {
+        // Any of `h1`..`h6` in scope, which is what an `</h1>` asks.
+        if (inScope(nodes, stack, Tags.tagH1(), scDefault()) == 1) {
+            return 1;
+        }
+        if (inScope(nodes, stack, Tags.tagH2(), scDefault()) == 1) {
+            return 1;
+        }
+        if (inScope(nodes, stack, Tags.tagH3(), scDefault()) == 1) {
+            return 1;
+        }
+        if (inScope(nodes, stack, Tags.tagH4(), scDefault()) == 1) {
+            return 1;
+        }
+        if (inScope(nodes, stack, Tags.tagH5(), scDefault()) == 1) {
+            return 1;
+        }
+        if (inScope(nodes, stack, Tags.tagH6(), scDefault()) == 1) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int popThroughHeading(nome.Port.Cells nodes, nome.Port.Cells stack) {
+        int more = 1;
+        while (more == 1) {
+            int t = currentTag(nodes, stack);
+            if (nome.Port.cellsLen(stack) < 1) {
+                more = 0;
+            } else {
+                popNode(stack);
+                if (isHeading(t) == 1) {
+                    more = 0;
+                }
+            }
+        }
+        return 0;
+    }
     public static int anyOtherEndTag(nome.Port.Cells nodes, nome.Port.Cells stack, int tag) {
         // "Any other end tag" in body, which is the generic rule and the
         // one that does most of the recovery: walk down looking for a node
@@ -1583,27 +1641,6 @@ public final class Tree {
         }
         return 0;
     }
-    public static int isHeading(int tag) {
-        if (tag == Tags.tagH1()) {
-            return 1;
-        }
-        if (tag == Tags.tagH2()) {
-            return 1;
-        }
-        if (tag == Tags.tagH3()) {
-            return 1;
-        }
-        if (tag == Tags.tagH4()) {
-            return 1;
-        }
-        if (tag == Tags.tagH5()) {
-            return 1;
-        }
-        if (tag == Tags.tagH6()) {
-            return 1;
-        }
-        return 0;
-    }
     public static int htmlPoint(nome.Port.Cells nodes, int el) {
         // Is this element a place where HTML resumes? `annotation-xml` is
         // one only when its `encoding` says so, which is a check on an
@@ -1725,6 +1762,31 @@ public final class Tree {
         }
         return n;
     }
+    public static int adjustAttrs(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el) {
+        // Put the case back on a foreign element's attributes: `viewbox` on
+        // the wire is `viewBox` in the tree, `definitionurl` is
+        // `definitionURL`.
+        // 
+        // REWRITTEN IN PLACE, because every adjustment is case-only and so
+        // the two spellings are always the same length. Pushing a second
+        // copy would grow the arena by every attribute name in the
+        // document to change a handful of them.
+        int a = Dom.nodeAt(nodes, el, Dom.nfAttrs());
+        while (a >= 0) {
+            int at = Dom.attrAt(attrs, a, Dom.afName());
+            int span = Dom.attrAt(attrs, a, Dom.afNameSpan());
+            int row = Tags.attrCaseFind(text, at, span);
+            int k = 0;
+            if (row >= 0) {
+                while (k < span) {
+                    nome.Port.cellsSet(text, at + k, Tags.attrCaseByte(row, k));
+                    k += 1;
+                }
+            }
+            a = Dom.attrAt(attrs, a, Dom.afNext());
+        }
+        return 0;
+    }
     public static int insertForeign(byte[] b, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells toks, nome.Port.Cells st, int space) {
         int lower = Dom.textSpan(text, b, stg(st, stA()), stg(st, stB()), 1);
         int lspan = Dom.textLen(text, lower);
@@ -1738,6 +1800,7 @@ public final class Tree {
             Dom.insertBefore(nodes, parent, el, mark);
         }
         addAttrs(b, nodes, attrs, text, toks, el, stg(st, stAttrs()), stg(st, stAttrsEnd()));
+        adjustAttrs(nodes, attrs, text, el);
         nome.Port.cellsPush(stack, el);
         return el;
     }
@@ -2198,9 +2261,9 @@ public final class Tree {
             return 0;
         }
         if (isHeading(tag) == 1) {
-            if (inScope(nodes, stack, tag, scDefault()) == 1) {
+            if (headingInScope(nodes, stack) == 1) {
                 impliedEndTags(nodes, stack, -1);
-                popThrough(nodes, stack, tag);
+                popThroughHeading(nodes, stack);
             }
             return 0;
         }
@@ -2737,6 +2800,9 @@ public final class Tree {
             if (tag == Tags.tagHtml()) {
                 return 0;
             }
+            if (tag == Tags.tagTemplate()) {
+                return openTemplate(b, nodes, attrs, text, stack, st, afe, toks);
+            }
             if (tag == Tags.tagCol()) {
                 insertElement(b, nodes, attrs, text, stack, toks, st);
                 popNode(stack);
@@ -2744,6 +2810,10 @@ public final class Tree {
             }
         }
         if (k == tEnd()) {
+            if (tag == Tags.tagTemplate()) {
+                closeTemplate(nodes, stack, st, afe);
+                return 0;
+            }
             if (tag == Tags.tagColgroup()) {
                 if (currentTag(nodes, stack) != Tags.tagColgroup()) {
                     return 0;
