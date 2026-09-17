@@ -2524,6 +2524,57 @@ pub(crate) fn close_table_part(mut nodes: &mut crate::port::Cells, mut stack: &m
     sts(st, st_mode(), mode);
     return 1;
 }
+pub(crate) fn span_is(b: &[u8], at: i32, span: i32, want: i32, a: i32, c: i32, d: i32, e: i32, f: i32, g: i32) -> i32 {
+    // Is the run at `at` these bytes, ignoring case? Up to six of them,
+    // padded with -1 -- which is enough for `type` and `hidden` and is
+    // the only place the parser compares a literal it has no table for.
+    if span != want {
+        return 0;
+    }
+    if lower_cp(crate::port::blob_u8(b, at)) != a {
+        return 0;
+    }
+    if lower_cp(crate::port::blob_u8(b, at + 1)) != c {
+        return 0;
+    }
+    if lower_cp(crate::port::blob_u8(b, at + 2)) != d {
+        return 0;
+    }
+    if lower_cp(crate::port::blob_u8(b, at + 3)) != e {
+        return 0;
+    }
+    if want < 5 {
+        return 1;
+    }
+    if lower_cp(crate::port::blob_u8(b, at + 4)) != f {
+        return 0;
+    }
+    if lower_cp(crate::port::blob_u8(b, at + 5)) != g {
+        return 0;
+    }
+    return 1;
+}
+pub(crate) fn hidden_input(b: &[u8], toks: &mut crate::port::Cells, from: i32, to: i32) -> i32 {
+    // Does this `<input>` carry `type=hidden`?
+    // 
+    // IT IS THE ONE INPUT A TABLE KEEPS. Every other one is fostered
+    // out beside the table, because a visible control between a
+    // `<table>` and its first row would render where nobody put it.
+    let mut i: i32 = from;
+    while i < to {
+        if crate::port::cells_at(toks, i) == t_attr() {
+            if span_is(b, crate::port::cells_at(toks, i + 1), crate::port::cells_at(toks, i + 2), 4, 116, 121, 112, 101, -1, -1) == 1 {
+                if (i + 5) < to {
+                    if crate::port::cells_at(toks, i + 3) == t_value() {
+                        return span_is(b, crate::port::cells_at(toks, i + 4), crate::port::cells_at(toks, i + 5), 6, 104, 105, 100, 100, 101, 110);
+                    }
+                }
+            }
+        }
+        i += 3;
+    }
+    return 0;
+}
 pub(crate) fn in_table_else(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut st: &mut crate::port::Cells, mut afe: &mut crate::port::Cells, toks: &mut crate::port::Cells) -> i32 {
     // "Anything else" in a table: do what `in body` would, but with
     // foster parenting ON -- so whatever it inserts lands beside the
@@ -2608,9 +2659,11 @@ pub(crate) fn mode_in_table(b: &[u8], mut nodes: &mut crate::port::Cells, mut at
             return open_template(b, nodes, attrs, text, stack, st, afe, toks);
         }
         if tag == tag_input() {
-            insert_element(b, nodes, attrs, text, stack, toks, st);
-            pop_node(stack);
-            return 0;
+            if hidden_input(b, toks, stg(st, st_attrs()), stg(st, st_attrs_end())) == 1 {
+                insert_element(b, nodes, attrs, text, stack, toks, st);
+                pop_node(stack);
+                return 0;
+            }
         }
     }
     if k == t_end() {
@@ -2767,6 +2820,12 @@ pub(crate) fn mode_in_row(b: &[u8], mut nodes: &mut crate::port::Cells, mut attr
     }
     return mode_in_table(b, nodes, attrs, text, stack, st, afe, toks);
 }
+pub(crate) fn cell_end(mut nodes: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut st: &mut crate::port::Cells, mut afe: &mut crate::port::Cells, tag: i32) -> i32 {
+    if in_scope(nodes, stack, tag, sc_table()) == 0 {
+        return 0;
+    }
+    return close_cell(nodes, stack, st, afe);
+}
 pub(crate) fn mode_in_cell(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut st: &mut crate::port::Cells, mut afe: &mut crate::port::Cells, toks: &mut crate::port::Cells) -> i32 {
     let k: i32 = stg(st, st_kind());
     let tag: i32 = stg(st, st_tag());
@@ -2797,13 +2856,13 @@ pub(crate) fn mode_in_cell(b: &[u8], mut nodes: &mut crate::port::Cells, mut att
             return 0;
         }
         if tag == tag_table() {
-            return close_cell(nodes, stack, st, afe);
+            return cell_end(nodes, stack, st, afe, tag);
         }
         if is_section(tag) == 1 {
-            return close_cell(nodes, stack, st, afe);
+            return cell_end(nodes, stack, st, afe, tag);
         }
         if tag == tag_tr() {
-            return close_cell(nodes, stack, st, afe);
+            return cell_end(nodes, stack, st, afe, tag);
         }
     }
     if k == t_start() {
@@ -3332,12 +3391,25 @@ pub(crate) fn doctype_extras(toks: &mut crate::port::Cells, mut st: &mut crate::
     }
     return j;
 }
+pub(crate) fn eats_newline(tag: i32) -> i32 {
+    if tag == tag_pre() {
+        return 1;
+    }
+    if tag == tag_listing() {
+        return 1;
+    }
+    if tag == tag_textarea() {
+        return 1;
+    }
+    return 0;
+}
 pub fn run_tokens(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut st: &mut crate::port::Cells, mut afe: &mut crate::port::Cells, toks: &mut crate::port::Cells) -> i32 {
     // The token loop. Shared by a document parse and a fragment one --
     // they differ in the SETUP and in nothing else, which is the whole
     // reason the fragment algorithm is short.
     let n: i32 = crate::port::cells_len(toks);
     let mut i: i32 = 0;
+    let mut skip_lf: i32 = 0;
     while i < n {
         let mut k: i32 = crate::port::cells_at(toks, i);
         if k == t_charref() {
@@ -3345,7 +3417,6 @@ pub fn run_tokens(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs: &mut 
                 k = t_nothing();
             }
         }
-        sts(st, st_kind(), k);
         sts(st, st_a(), crate::port::cells_at(toks, i + 1));
         sts(st, st_b(), crate::port::cells_at(toks, i + 2));
         sts(st, st_tag(), -1);
@@ -3354,6 +3425,21 @@ pub fn run_tokens(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs: &mut 
         sts(st, st_self(), 0);
         sts(st, st_data(), 0);
         sts(st, st_data_span(), 0);
+        if skip_lf == 1 {
+            skip_lf = 0;
+            if k == t_text() {
+                if crate::port::cells_at(toks, i + 2) > 0 {
+                    if crate::port::blob_u8(b, crate::port::cells_at(toks, i + 1)) == 10 {
+                        sts(st, st_a(), crate::port::cells_at(toks, i + 1) + 1);
+                        sts(st, st_b(), crate::port::cells_at(toks, i + 2) - 1);
+                        if crate::port::cells_at(toks, i + 2) == 1 {
+                            k = t_nothing();
+                        }
+                    }
+                }
+            }
+        }
+        sts(st, st_kind(), k);
         sts(st, st_public(), 0);
         sts(st, st_public_span(), -1);
         sts(st, st_system(), 0);
@@ -3376,6 +3462,7 @@ pub fn run_tokens(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs: &mut 
             sts(st, st_attrs_end(), e);
             sts(st, st_self(), self_closed(toks, i + 3, e));
             run_token(b, nodes, attrs, text, stack, st, afe, toks);
+            skip_lf = eats_newline(stg(st, st_tag()));
             i = e;
         } else if k == t_end() {
             let e: i32 = tag_end(toks, i + 3, n);

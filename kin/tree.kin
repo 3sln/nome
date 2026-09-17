@@ -20,7 +20,7 @@
             [nome.port :refer [blob-u8 cells-len cells-at cells-set cells-push
                                cells-drop]]
             [nome.dom :refer [nk-document nk-element nk-text nk-comment
-                              nk-doctype nk-fragment nk-pi nf-public
+                              nk-doctype nk-fragment nk-pi lower-cp nf-public
                               nf-public-span nf-system nf-system-span nf-data
                               nf-data-span ns-mathml ns-svg nf-kind nf-start nf-span nf-parent
                               nf-first nf-last nf-next nf-prev nf-attrs
@@ -1105,6 +1105,8 @@
                           ^:mut ^Cells afe ^Cells toks]
   (insert-element b nodes attrs text stack toks st)
   (afe-marker-push afe)
+  ;; A `<template>` makes a frameset too late, and the corpus agrees: taking
+  ;; this out loses two tests and gains none.
   (sts st (st-frameset-ok) 0)
   (sts st (st-mode) (m-in-template))
   (tms-push st (m-in-template))
@@ -2148,6 +2150,48 @@
   (sts st (st-mode) mode)
   (return 1))
 
+(defn ^I32 span-is [^Blob b ^I32 at ^I32 span ^I32 want ^I32 a ^I32 c
+                    ^I32 d ^I32 e ^I32 f ^I32 g]
+  (comment "Is the run at `at` these bytes, ignoring case? Up to six of them,")
+  (comment "padded with -1 -- which is enough for `type` and `hidden` and is")
+  (comment "the only place the parser compares a literal it has no table for.")
+  (if (!= span want)
+    (return 0))
+  (if (!= (lower-cp (blob-u8 b at)) a)
+    (return 0))
+  (if (!= (lower-cp (blob-u8 b (+ at 1))) c)
+    (return 0))
+  (if (!= (lower-cp (blob-u8 b (+ at 2))) d)
+    (return 0))
+  (if (!= (lower-cp (blob-u8 b (+ at 3))) e)
+    (return 0))
+  (if (< want 5)
+    (return 1))
+  (if (!= (lower-cp (blob-u8 b (+ at 4))) f)
+    (return 0))
+  (if (!= (lower-cp (blob-u8 b (+ at 5))) g)
+    (return 0))
+  (return 1))
+
+(defn ^I32 hidden-input [^Blob b ^Cells toks ^I32 from ^I32 to]
+  (comment "Does this `<input>` carry `type=hidden`?")
+  (comment "")
+  (comment "IT IS THE ONE INPUT A TABLE KEEPS. Every other one is fostered")
+  (comment "out beside the table, because a visible control between a")
+  (comment "`<table>` and its first row would render where nobody put it.")
+  (let [^:mut ^I32 i from]
+    (while (< i to)
+      (do (if (== (cells-at toks i) (t-attr))
+            (if (== (span-is b (cells-at toks (+ i 1)) (cells-at toks (+ i 2))
+                             4 116 121 112 101 -1 -1) 1)
+              (if (< (+ i 5) to)
+                (if (== (cells-at toks (+ i 3)) (t-value))
+                  (return (span-is b (cells-at toks (+ i 4))
+                                   (cells-at toks (+ i 5))
+                                   6 104 105 100 100 101 110))))))
+          (set i (+ i 3))))
+    (return 0)))
+
 (defn ^I32 in-table-else [^Blob b ^:mut ^Cells nodes ^:mut ^Cells attrs
                           ^:mut ^Cells text ^:mut ^Cells stack ^:mut ^Cells st
                           ^:mut ^Cells afe ^Cells toks]
@@ -2225,9 +2269,11 @@
           (if (== tag (tag-template))
             (return (open-template b nodes attrs text stack st afe toks)))
           (if (== tag (tag-input))
-            (do (insert-element b nodes attrs text stack toks st)
-                (pop-node stack)
-                (return 0)))))
+            (if (== (hidden-input b toks (stg st (st-attrs))
+                                  (stg st (st-attrs-end))) 1)
+              (do (insert-element b nodes attrs text stack toks st)
+                  (pop-node stack)
+                  (return 0))))))
     (if (== k (t-end))
       (do (if (== tag (tag-template))
             (do (close-template nodes stack st afe)
@@ -2323,6 +2369,12 @@
           (if (== (is-cell tag) 1) (return 0))))
     (return (mode-in-table b nodes attrs text stack st afe toks))))
 
+(defn ^I32 cell-end [^:mut ^Cells nodes ^:mut ^Cells stack ^:mut ^Cells st
+                     ^:mut ^Cells afe ^I32 tag]
+  (if (== (in-scope nodes stack tag (sc-table)) 0)
+    (return 0))
+  (return (close-cell nodes stack st afe)))
+
 (defn ^I32 mode-in-cell [^Blob b ^:mut ^Cells nodes ^:mut ^Cells attrs
                          ^:mut ^Cells text ^:mut ^Cells stack ^:mut ^Cells st ^:mut ^Cells afe ^Cells toks]
   (let [^I32 k (stg st (st-kind))
@@ -2341,12 +2393,16 @@
           (if (== tag (tag-col)) (return 0))
           (if (== tag (tag-colgroup)) (return 0))
           (if (== tag (tag-html)) (return 0))
+          ;; `</table>`, `</tbody>`, `</tr>` AND FRIENDS CHECK THEIR OWN
+          ;; NAME, not the cell's. `<table><template><td></tr>` keeps the
+          ;; cell open, because there is no `tr` in table scope to close --
+          ;; the template fences it off -- and the `</tr>` is simply dropped.
           (if (== tag (tag-table))
-            (return (close-cell nodes stack st afe)))
+            (return (cell-end nodes stack st afe tag)))
           (if (== (is-section tag) 1)
-            (return (close-cell nodes stack st afe)))
+            (return (cell-end nodes stack st afe tag)))
           (if (== tag (tag-tr))
-            (return (close-cell nodes stack st afe)))))
+            (return (cell-end nodes stack st afe tag)))))
     (if (== k (t-start))
       (if (== (starts-a-row tag) 1)
         (return (close-cell nodes stack st afe))))
@@ -2748,6 +2804,12 @@
                 (set more 0)))))))
     (return j)))
 
+(defn ^I32 eats-newline [^I32 tag]
+  (if (== tag (tag-pre)) (return 1))
+  (if (== tag (tag-listing)) (return 1))
+  (if (== tag (tag-textarea)) (return 1))
+  (return 0))
+
 (defn ^:pub ^I32 run-tokens [^Blob b ^:mut ^Cells nodes ^:mut ^Cells attrs
                             ^:mut ^Cells text ^:mut ^Cells stack
                             ^:mut ^Cells st ^:mut ^Cells afe ^Cells toks]
@@ -2755,7 +2817,8 @@
   (comment "they differ in the SETUP and in nothing else, which is the whole")
   (comment "reason the fragment algorithm is short.")
   (let [^I32 n (cells-len toks)
-        ^:mut ^I32 i 0]
+        ^:mut ^I32 i 0
+        ^:mut ^I32 skip-lf 0]
     (while (< i n)
       (let [^:mut ^I32 k (cells-at toks i)]
         ;; A NUL CHARACTER IS IGNORED, everywhere it can still be one. The
@@ -2765,7 +2828,6 @@
         (if (== k (t-charref))
           (if (== (cells-at toks (+ i 1)) 0)
             (set k (t-nothing))))
-        (sts st (st-kind) k)
         (sts st (st-a) (cells-at toks (+ i 1)))
         (sts st (st-b) (cells-at toks (+ i 2)))
         (sts st (st-tag) -1)
@@ -2774,6 +2836,20 @@
         (sts st (st-self) 0)
         (sts st (st-data) 0)
         (sts st (st-data-span) 0)
+        ;; A NEWLINE STRAIGHT AFTER `<pre>`, `<listing>` OR `<textarea>` IS
+        ;; DROPPED -- an authoring convenience from 1995 that is still in the
+        ;; spec, because `<pre>\n<code>` is how everyone writes it and the
+        ;; blank first line would be real.
+        (if (== skip-lf 1)
+          (do (set skip-lf 0)
+              (if (== k (t-text))
+                (if (> (cells-at toks (+ i 2)) 0)
+                  (if (== (blob-u8 b (cells-at toks (+ i 1))) 10)
+                    (do (sts st (st-a) (+ (cells-at toks (+ i 1)) 1))
+                        (sts st (st-b) (- (cells-at toks (+ i 2)) 1))
+                        (if (== (cells-at toks (+ i 2)) 1)
+                          (set k (t-nothing)))))))))
+        (sts st (st-kind) k)
         (sts st (st-public) 0)
         (sts st (st-public-span) -1)
         (sts st (st-system) 0)
@@ -2793,6 +2869,7 @@
             (sts st (st-attrs-end) e)
             (sts st (st-self) (self-closed toks (+ i 3) e))
             (run-token b nodes attrs text stack st afe toks)
+            (set skip-lf (eats-newline (stg st (st-tag))))
             (set i e))
           (if (== k (t-end))
             (let [^I32 e (tag-end toks (+ i 3) n)]

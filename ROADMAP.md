@@ -528,7 +528,7 @@ live with it.
   - [x] **P2.7c** — every insertion mode the spec now has. That is **21**,
     not 23: "in select" and "in select in table" were REMOVED, and the current
     enumerated list in the spec has neither. Their rules live in `in body`.
-    **1723 of 1944 WPT tree-construction tests pass (88.6%)**, fragments
+    **1737 of 1944 WPT tree-construction tests pass (89.4%)**, fragments
     included; `bb treeconf`. The other 14 are `#script-on`, which asks what a
     parser does when it runs script — not applicable rather than failing, by
     SPEC §4.
@@ -875,6 +875,7 @@ would rather kin stayed still).
 | [ ] | D42 | A probe that decides whether to emit must not itself emit | `a&amp;b` came out `charref, "a", "b"`: deciding whether to flush the pending text requires knowing whether this is a reference, and finding that out had already emitted one. The parse functions are pure and the caller emits |
 | [ ] | D40 | Go's unit is `{:name <package> :qualified <import path>}` on the target, not a kin change | kin already carries both: `unit-import` reads `:qualified` for a header, `default-cross-unit` reads `:name` for a reference. The target describes its own language, as `:reserved` and `:local-name` do |
 | [ ] | D41 | `emit` always emits every source, never one | A namespace resolves a reference against what another EXPORTS, and a generated namespace's exports exist only once it is analysed. `emit-all!` walks the DAG and is atomic over the batch |
+| [ ] | D76 | An end tag in a cell checks ITS OWN name for table scope, not the cell's | `<table><template><td></tr>` keeps the cell open: there is no `tr` in table scope for the `</tr>` to close, because the template fences it off, so the token is simply dropped. Checking `td` instead closed the cell and put everything after it in the wrong place |
 | [ ] | D75 | The "in select" and "in select in table" insertion modes are GONE, and `select` is no longer a special element | Verified against the spec's own enumerated list of insertion modes, which now has 21 and neither of those. Their rules moved into `in body`: a nested `<select>` is the close tag the document did not write, `<option>`/`<optgroup>`/`<hr>` close their own kind, and everything else is ordinary content. The provenance D75 previously owed is paid: whatwg/html#10557 proposed it but was CLOSED, so the PR number is not the citation -- the spec text is |
 | [ ] | D74 | The tags that close an open paragraph are their own list, not "special" | `<div>` closes a paragraph and `<noscript>` does not, though both are special. Reading the two as one list put every `<noscript>` after the paragraph it was written inside |
 | [ ] | D73 | A `#script-on` test is NOT APPLICABLE, not a failure | It asks what a parser does when it runs script, and SPEC 4 makes no-script a boundary rather than a gap. The count prints on every run, like the tokenizer exclusions |

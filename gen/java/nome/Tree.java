@@ -2524,6 +2524,57 @@ public final class Tree {
         sts(st, stMode(), mode);
         return 1;
     }
+    public static int spanIs(byte[] b, int at, int span, int want, int a, int c, int d, int e, int f, int g) {
+        // Is the run at `at` these bytes, ignoring case? Up to six of them,
+        // padded with -1 -- which is enough for `type` and `hidden` and is
+        // the only place the parser compares a literal it has no table for.
+        if (span != want) {
+            return 0;
+        }
+        if (Dom.lowerCp(nome.Port.blobU8(b, at)) != a) {
+            return 0;
+        }
+        if (Dom.lowerCp(nome.Port.blobU8(b, at + 1)) != c) {
+            return 0;
+        }
+        if (Dom.lowerCp(nome.Port.blobU8(b, at + 2)) != d) {
+            return 0;
+        }
+        if (Dom.lowerCp(nome.Port.blobU8(b, at + 3)) != e) {
+            return 0;
+        }
+        if (want < 5) {
+            return 1;
+        }
+        if (Dom.lowerCp(nome.Port.blobU8(b, at + 4)) != f) {
+            return 0;
+        }
+        if (Dom.lowerCp(nome.Port.blobU8(b, at + 5)) != g) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int hiddenInput(byte[] b, nome.Port.Cells toks, int from, int to) {
+        // Does this `<input>` carry `type=hidden`?
+        // 
+        // IT IS THE ONE INPUT A TABLE KEEPS. Every other one is fostered
+        // out beside the table, because a visible control between a
+        // `<table>` and its first row would render where nobody put it.
+        int i = from;
+        while (i < to) {
+            if (nome.Port.cellsAt(toks, i) == tAttr()) {
+                if (spanIs(b, nome.Port.cellsAt(toks, i + 1), nome.Port.cellsAt(toks, i + 2), 4, 116, 121, 112, 101, -1, -1) == 1) {
+                    if ((i + 5) < to) {
+                        if (nome.Port.cellsAt(toks, i + 3) == tValue()) {
+                            return spanIs(b, nome.Port.cellsAt(toks, i + 4), nome.Port.cellsAt(toks, i + 5), 6, 104, 105, 100, 100, 101, 110);
+                        }
+                    }
+                }
+            }
+            i += 3;
+        }
+        return 0;
+    }
     public static int inTableElse(byte[] b, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells st, nome.Port.Cells afe, nome.Port.Cells toks) {
         // "Anything else" in a table: do what `in body` would, but with
         // foster parenting ON -- so whatever it inserts lands beside the
@@ -2608,9 +2659,11 @@ public final class Tree {
                 return openTemplate(b, nodes, attrs, text, stack, st, afe, toks);
             }
             if (tag == Tags.tagInput()) {
-                insertElement(b, nodes, attrs, text, stack, toks, st);
-                popNode(stack);
-                return 0;
+                if (hiddenInput(b, toks, stg(st, stAttrs()), stg(st, stAttrsEnd())) == 1) {
+                    insertElement(b, nodes, attrs, text, stack, toks, st);
+                    popNode(stack);
+                    return 0;
+                }
             }
         }
         if (k == tEnd()) {
@@ -2767,6 +2820,12 @@ public final class Tree {
         }
         return modeInTable(b, nodes, attrs, text, stack, st, afe, toks);
     }
+    public static int cellEnd(nome.Port.Cells nodes, nome.Port.Cells stack, nome.Port.Cells st, nome.Port.Cells afe, int tag) {
+        if (inScope(nodes, stack, tag, scTable()) == 0) {
+            return 0;
+        }
+        return closeCell(nodes, stack, st, afe);
+    }
     public static int modeInCell(byte[] b, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells st, nome.Port.Cells afe, nome.Port.Cells toks) {
         int k = stg(st, stKind());
         int tag = stg(st, stTag());
@@ -2797,13 +2856,13 @@ public final class Tree {
                 return 0;
             }
             if (tag == Tags.tagTable()) {
-                return closeCell(nodes, stack, st, afe);
+                return cellEnd(nodes, stack, st, afe, tag);
             }
             if (isSection(tag) == 1) {
-                return closeCell(nodes, stack, st, afe);
+                return cellEnd(nodes, stack, st, afe, tag);
             }
             if (tag == Tags.tagTr()) {
-                return closeCell(nodes, stack, st, afe);
+                return cellEnd(nodes, stack, st, afe, tag);
             }
         }
         if (k == tStart()) {
@@ -3332,12 +3391,25 @@ public final class Tree {
         }
         return j;
     }
+    public static int eatsNewline(int tag) {
+        if (tag == Tags.tagPre()) {
+            return 1;
+        }
+        if (tag == Tags.tagListing()) {
+            return 1;
+        }
+        if (tag == Tags.tagTextarea()) {
+            return 1;
+        }
+        return 0;
+    }
     public static int runTokens(byte[] b, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells st, nome.Port.Cells afe, nome.Port.Cells toks) {
         // The token loop. Shared by a document parse and a fragment one --
         // they differ in the SETUP and in nothing else, which is the whole
         // reason the fragment algorithm is short.
         int n = nome.Port.cellsLen(toks);
         int i = 0;
+        int skipLf = 0;
         while (i < n) {
             int k = nome.Port.cellsAt(toks, i);
             if (k == tCharref()) {
@@ -3345,7 +3417,6 @@ public final class Tree {
                     k = tNothing();
                 }
             }
-            sts(st, stKind(), k);
             sts(st, stA(), nome.Port.cellsAt(toks, i + 1));
             sts(st, stB(), nome.Port.cellsAt(toks, i + 2));
             sts(st, stTag(), -1);
@@ -3354,6 +3425,21 @@ public final class Tree {
             sts(st, stSelf(), 0);
             sts(st, stData(), 0);
             sts(st, stDataSpan(), 0);
+            if (skipLf == 1) {
+                skipLf = 0;
+                if (k == tText()) {
+                    if (nome.Port.cellsAt(toks, i + 2) > 0) {
+                        if (nome.Port.blobU8(b, nome.Port.cellsAt(toks, i + 1)) == 10) {
+                            sts(st, stA(), nome.Port.cellsAt(toks, i + 1) + 1);
+                            sts(st, stB(), nome.Port.cellsAt(toks, i + 2) - 1);
+                            if (nome.Port.cellsAt(toks, i + 2) == 1) {
+                                k = tNothing();
+                            }
+                        }
+                    }
+                }
+            }
+            sts(st, stKind(), k);
             sts(st, stPublic(), 0);
             sts(st, stPublicSpan(), -1);
             sts(st, stSystem(), 0);
@@ -3376,6 +3462,7 @@ public final class Tree {
                 sts(st, stAttrsEnd(), e);
                 sts(st, stSelf(), selfClosed(toks, i + 3, e));
                 runToken(b, nodes, attrs, text, stack, st, afe, toks);
+                skipLf = eatsNewline(stg(st, stTag()));
                 i = e;
             } else if (k == tEnd()) {
                 int e = tagEnd(toks, i + 3, n);

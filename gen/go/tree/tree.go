@@ -2712,6 +2712,59 @@ func closeTablePart(nodes *port.Cells, stack *port.Cells, st *port.Cells, tag in
 	return 1
 }
 
+func spanIs(b []byte, at int32, span int32, want int32, a int32, c int32, d int32, e int32, f int32, g int32) int32 {
+	// Is the run at `at` these bytes, ignoring case? Up to six of them,
+	// padded with -1 -- which is enough for `type` and `hidden` and is
+	// the only place the parser compares a literal it has no table for.
+	if span != want {
+		return 0
+	}
+	if dom.LowerCp(port.BlobU8(b, at)) != a {
+		return 0
+	}
+	if dom.LowerCp(port.BlobU8(b, at+1)) != c {
+		return 0
+	}
+	if dom.LowerCp(port.BlobU8(b, at+2)) != d {
+		return 0
+	}
+	if dom.LowerCp(port.BlobU8(b, at+3)) != e {
+		return 0
+	}
+	if want < 5 {
+		return 1
+	}
+	if dom.LowerCp(port.BlobU8(b, at+4)) != f {
+		return 0
+	}
+	if dom.LowerCp(port.BlobU8(b, at+5)) != g {
+		return 0
+	}
+	return 1
+}
+
+func hiddenInput(b []byte, toks *port.Cells, from int32, to int32) int32 {
+	// Does this `<input>` carry `type=hidden`?
+	//
+	// IT IS THE ONE INPUT A TABLE KEEPS. Every other one is fostered
+	// out beside the table, because a visible control between a
+	// `<table>` and its first row would render where nobody put it.
+	var i int32 = from
+	for i < to {
+		if port.CellsAt(toks, i) == tAttr() {
+			if spanIs(b, port.CellsAt(toks, i+1), port.CellsAt(toks, i+2), 4, 116, 121, 112, 101, -1, -1) == 1 {
+				if (i + 5) < to {
+					if port.CellsAt(toks, i+3) == tValue() {
+						return spanIs(b, port.CellsAt(toks, i+4), port.CellsAt(toks, i+5), 6, 104, 105, 100, 100, 101, 110)
+					}
+				}
+			}
+		}
+		i += 3
+	}
+	return 0
+}
+
 func inTableElse(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, afe *port.Cells, toks *port.Cells) int32 {
 	// "Anything else" in a table: do what `in body` would, but with
 	// foster parenting ON -- so whatever it inserts lands beside the
@@ -2797,9 +2850,11 @@ func modeInTable(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cell
 			return openTemplate(b, nodes, attrs, text, stack, st, afe, toks)
 		}
 		if tag == tags.TagInput() {
-			InsertElement(b, nodes, attrs, text, stack, toks, st)
-			PopNode(stack)
-			return 0
+			if hiddenInput(b, toks, Stg(st, StAttrs()), Stg(st, StAttrsEnd())) == 1 {
+				InsertElement(b, nodes, attrs, text, stack, toks, st)
+				PopNode(stack)
+				return 0
+			}
 		}
 	}
 	if k == tEnd() {
@@ -2959,6 +3014,13 @@ func modeInRow(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells,
 	return modeInTable(b, nodes, attrs, text, stack, st, afe, toks)
 }
 
+func cellEnd(nodes *port.Cells, stack *port.Cells, st *port.Cells, afe *port.Cells, tag int32) int32 {
+	if InScope(nodes, stack, tag, ScTable()) == 0 {
+		return 0
+	}
+	return closeCell(nodes, stack, st, afe)
+}
+
 func modeInCell(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, afe *port.Cells, toks *port.Cells) int32 {
 	var k int32 = Stg(st, StKind())
 	var tag int32 = Stg(st, StTag())
@@ -2989,13 +3051,13 @@ func modeInCell(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells
 			return 0
 		}
 		if tag == tags.TagTable() {
-			return closeCell(nodes, stack, st, afe)
+			return cellEnd(nodes, stack, st, afe, tag)
 		}
 		if isSection(tag) == 1 {
-			return closeCell(nodes, stack, st, afe)
+			return cellEnd(nodes, stack, st, afe, tag)
 		}
 		if tag == tags.TagTr() {
-			return closeCell(nodes, stack, st, afe)
+			return cellEnd(nodes, stack, st, afe, tag)
 		}
 	}
 	if k == tStart() {
@@ -3538,12 +3600,26 @@ func doctypeExtras(toks *port.Cells, st *port.Cells, from int32, n int32) int32 
 	return j
 }
 
+func eatsNewline(tag int32) int32 {
+	if tag == tags.TagPre() {
+		return 1
+	}
+	if tag == tags.TagListing() {
+		return 1
+	}
+	if tag == tags.TagTextarea() {
+		return 1
+	}
+	return 0
+}
+
 func RunTokens(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, afe *port.Cells, toks *port.Cells) int32 {
 	// The token loop. Shared by a document parse and a fragment one --
 	// they differ in the SETUP and in nothing else, which is the whole
 	// reason the fragment algorithm is short.
 	var n int32 = port.CellsLen(toks)
 	var i int32 = 0
+	var skipLf int32 = 0
 	for i < n {
 		var k int32 = port.CellsAt(toks, i)
 		if k == tCharref() {
@@ -3551,7 +3627,6 @@ func RunTokens(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells,
 				k = tNothing()
 			}
 		}
-		Sts(st, StKind(), k)
 		Sts(st, StA(), port.CellsAt(toks, i+1))
 		Sts(st, StB(), port.CellsAt(toks, i+2))
 		Sts(st, StTag(), -1)
@@ -3560,6 +3635,21 @@ func RunTokens(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells,
 		Sts(st, StSelf(), 0)
 		Sts(st, StData(), 0)
 		Sts(st, StDataSpan(), 0)
+		if skipLf == 1 {
+			skipLf = 0
+			if k == tText() {
+				if port.CellsAt(toks, i+2) > 0 {
+					if port.BlobU8(b, port.CellsAt(toks, i+1)) == 10 {
+						Sts(st, StA(), port.CellsAt(toks, i+1)+1)
+						Sts(st, StB(), port.CellsAt(toks, i+2)-1)
+						if port.CellsAt(toks, i+2) == 1 {
+							k = tNothing()
+						}
+					}
+				}
+			}
+		}
+		Sts(st, StKind(), k)
 		Sts(st, StPublic(), 0)
 		Sts(st, StPublicSpan(), -1)
 		Sts(st, StSystem(), 0)
@@ -3582,6 +3672,7 @@ func RunTokens(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells,
 			Sts(st, StAttrsEnd(), e)
 			Sts(st, StSelf(), selfClosed(toks, i+3, e))
 			runToken(b, nodes, attrs, text, stack, st, afe, toks)
+			skipLf = eatsNewline(Stg(st, StTag()))
 			i = e
 		} else if k == tEnd() {
 			var e int32 = tagEnd(toks, i+3, n)
