@@ -1,0 +1,1715 @@
+;; P2.2: the URL Standard's basic URL parser, in kin.
+;;
+;; SPEC 5.3 rule 3 -- a relative URL resolves against a base, following the URL
+;; standard -- is why this is here, and why it is here rather than in each host
+;; four times. A document engine resolves URLs constantly: `src`, `href`,
+;; `url()`, `@import`, `@font-face src`. Four hand-written resolvers would
+;; disagree about `..` past the root, about a drive letter after `file:`, and
+;; about whether `http://a@b@c/` has a username, and nothing would say so.
+;;
+;; BYTES, NOT CODE POINTS. The standard talks about code points and then
+;; percent-encodes the UTF-8 of each one, which is the same thing as
+;; percent-encoding the bytes -- every code point above ASCII is in every
+;; encode set, and no encode set contains a continuation byte on its own. So
+;; the parser walks bytes, and the only place the difference shows is IDNA,
+;; which nome does not do (see the corpus README).
+;;
+;; THE ARENA IS THE BUFFER. The standard accumulates into a string buffer and
+;; interprets it later; here the output arena IS that buffer -- append, and
+;; `cells-drop` back to a mark to discard. That is also why the authority is
+;; pre-scanned rather than re-read: see `authority-at`.
+(ns nome.url
+  (:require [nome.lang :refer [I32 Blob Cells]]
+            [nome.port :refer [blob-len blob-u8 cells-push cells-len cells-at cells-set
+                               cells-drop]]
+            [kin.lang :refer [defn declarefn return let set while if comment do
+                              + - * < > <= >= == != quot rem]]))
+
+(declarefn parse-host)
+(declarefn parse-ipv6)
+(declarefn parse-ipv4)
+(declarefn shorten-path)
+
+;; --------------------------------------------------------------- the record
+;;
+;; One run of 18 cells per URL. Every component is an (at, span) pair into the
+;; text arena, and a span of -1 is NULL -- which the standard needs and an
+;; empty string cannot express: `http://a/?` has an empty query and
+;; `http://a/` has none, and they serialize differently.
+(defn ^:pub ^I32 url-size [] (return 19))
+(defn ^:pub ^I32 uf-valid [] (return 0))
+(defn ^:pub ^I32 uf-special [] (return 1))
+(defn ^:pub ^I32 uf-opaque [] (return 2))
+(defn ^:pub ^I32 uf-scheme-at [] (return 3))
+(defn ^:pub ^I32 uf-scheme-span [] (return 4))
+(defn ^:pub ^I32 uf-user-at [] (return 5))
+(defn ^:pub ^I32 uf-user-span [] (return 6))
+(defn ^:pub ^I32 uf-pass-at [] (return 7))
+(defn ^:pub ^I32 uf-pass-span [] (return 8))
+(defn ^:pub ^I32 uf-host-at [] (return 9))
+(defn ^:pub ^I32 uf-host-span [] (return 10))
+(defn ^:pub ^I32 uf-port [] (return 11))
+(defn ^:pub ^I32 uf-path-at [] (return 12))
+(defn ^:pub ^I32 uf-path-span [] (return 13))
+(defn ^:pub ^I32 uf-query-at [] (return 14))
+(defn ^:pub ^I32 uf-query-span [] (return 15))
+(defn ^:pub ^I32 uf-frag-at [] (return 16))
+(defn ^:pub ^I32 uf-frag-span [] (return 17))
+;; WHY IT FAILED, when nome knows. A refusal the standard asks for and a
+;; refusal that is nome's own gap are different facts, and a corpus that
+;; counted them together would score a missing feature as conformance.
+(defn ^:pub ^I32 uf-reason [] (return 18))
+(defn ^:pub ^I32 rs-none [] (return 0))
+(defn ^:pub ^I32 rs-idna [] (return 1))
+
+(defn ^:pub ^I32 field [^Cells recs ^I32 r ^I32 f]
+  (return (cells-at recs (+ r f))))
+
+(defn ^I32 set-field [^:mut ^Cells recs ^I32 r ^I32 f ^I32 v]
+  (do (cells-set recs (+ r f) v)
+      (return 0)))
+
+;; ------------------------------------------------------------ code points
+(defn ^I32 lower [^I32 c]
+  (if (>= c 65) (if (<= c 90) (return (+ c 32))))
+  (return c))
+
+(defn ^I32 is-alpha [^I32 c]
+  (if (>= c 65) (if (<= c 90) (return 1)))
+  (if (>= c 97) (if (<= c 122) (return 1)))
+  (return 0))
+
+(defn ^I32 is-digit [^I32 c]
+  (if (>= c 48) (if (<= c 57) (return 1)))
+  (return 0))
+
+(defn ^I32 is-hex [^I32 c]
+  (if (== (is-digit c) 1) (return 1))
+  (if (>= c 65) (if (<= c 70) (return 1)))
+  (if (>= c 97) (if (<= c 102) (return 1)))
+  (return 0))
+
+(defn ^I32 hex-val [^I32 c]
+  (if (== (is-digit c) 1) (return (- c 48)))
+  (if (<= c 70) (return (+ (- c 65) 10)))
+  (return (+ (- c 97) 10)))
+
+(defn ^I32 hex-digit [^I32 v]
+  (comment "Upper case, which the standard's percent-encoder specifies.")
+  (if (< v 10) (return (+ 48 v)))
+  (return (+ 55 v)))
+
+(defn ^I32 is-c0-or-space [^I32 c]
+  (if (<= c 32) (return 1))
+  (return 0))
+
+(defn ^I32 is-tab-or-newline [^I32 c]
+  (if (== c 9) (return 1))
+  (if (== c 10) (return 1))
+  (if (== c 13) (return 1))
+  (return 0))
+
+;; ---------------------------------------------------- the percent-encode sets
+;;
+;; NESTED, exactly as the standard defines them -- each set is the one above it
+;; plus a few more code points. Written as a chain of calls rather than a table
+;; so the nesting is visible: a table would have six independent lists and
+;; nothing to say they are supposed to agree.
+(defn ^:pub ^I32 es-c0 [] (return 0))
+(defn ^:pub ^I32 es-fragment [] (return 1))
+(defn ^:pub ^I32 es-query [] (return 2))
+(defn ^:pub ^I32 es-special-query [] (return 3))
+(defn ^:pub ^I32 es-path [] (return 4))
+(defn ^:pub ^I32 es-userinfo [] (return 5))
+
+(defn ^I32 in-c0-set [^I32 c]
+  (if (<= c 31) (return 1))
+  (if (> c 126) (return 1))
+  (return 0))
+
+(defn ^I32 in-fragment-set [^I32 c]
+  (if (== (in-c0-set c) 1) (return 1))
+  (if (== c 32) (return 1))    ; space
+  (if (== c 34) (return 1))    ; "
+  (if (== c 60) (return 1))    ; <
+  (if (== c 62) (return 1))    ; >
+  (if (== c 96) (return 1))    ; `
+  (return 0))
+
+(defn ^I32 in-query-set [^I32 c]
+  (if (== (in-c0-set c) 1) (return 1))
+  (if (== c 32) (return 1))
+  (if (== c 34) (return 1))
+  (if (== c 35) (return 1))    ; #
+  (if (== c 60) (return 1))
+  (if (== c 62) (return 1))
+  (return 0))
+
+(defn ^I32 in-path-set [^I32 c]
+  (if (== (in-query-set c) 1) (return 1))
+  (if (== c 63) (return 1))    ; ?
+  (if (== c 94) (return 1))    ; ^
+  (if (== c 96) (return 1))    ; `
+  (if (== c 123) (return 1))   ; {
+  (if (== c 125) (return 1))   ; }
+  (return 0))
+
+(defn ^I32 in-userinfo-set [^I32 c]
+  (if (== (in-path-set c) 1) (return 1))
+  (if (== c 47) (return 1))    ; /
+  (if (== c 58) (return 1))    ; :
+  (if (== c 59) (return 1))    ; ;
+  (if (== c 61) (return 1))    ; =
+  (if (== c 64) (return 1))    ; @
+  (if (== c 91) (return 1))    ; [
+  (if (== c 92) (return 1))    ; \
+  (if (== c 93) (return 1))    ; ]
+  (if (== c 94) (return 1))    ; ^
+  (if (== c 124) (return 1))   ; |
+  (return 0))
+
+(defn ^I32 in-set [^I32 set ^I32 c]
+  (if (== set (es-c0)) (return (in-c0-set c)))
+  (if (== set (es-fragment)) (return (in-fragment-set c)))
+  (if (== set (es-query)) (return (in-query-set c)))
+  (if (== set (es-special-query))
+    (do (if (== c 39) (return 1))     ; ' -- the one code point special query adds
+        (return (in-query-set c))))
+  (if (== set (es-path)) (return (in-path-set c)))
+  (return (in-userinfo-set c)))
+
+(defn ^I32 push-encoded [^:mut ^Cells out ^I32 set ^I32 c]
+  (comment "One byte into the arena, percent-encoded if the set says so.")
+  (if (== (in-set set c) 0)
+    (do (cells-push out c)
+        (return 1))
+    (do (cells-push out 37)                          ; %
+        (cells-push out (hex-digit (quot c 16)))
+        (cells-push out (hex-digit (rem c 16)))
+        (return 3))))
+
+;; ------------------------------------------------------------ the arena
+(defn ^I32 push-run [^:mut ^Cells out ^Cells src ^I32 at ^I32 span]
+  (comment "Copy a run of one arena onto the end of another.")
+  (let [^:mut ^I32 i 0]
+    (while (< i span)
+      (do (cells-push out (cells-at src (+ at i)))
+          (set i (+ i 1)))))
+  (return span))
+
+(defn ^I32 push-self [^:mut ^Cells out ^I32 at ^I32 span]
+  (comment "Copy a run of the arena onto ITS OWN end -- how a relative URL")
+  (comment "takes a component from its base, and why a record never points")
+  (comment "into another record's text.")
+  (comment "")
+  (comment "ONE PARAMETER AND NOT TWO, because `push-run out out ...` is two")
+  (comment "mutable borrows of one value and Rust refuses it. The read")
+  (comment "finishes before the push either way; what the language wants is")
+  (comment "to be told that, and a second function is how a vocabulary with")
+  (comment "no lifetimes says it.")
+  (let [^:mut ^I32 i 0]
+    (while (< i span)
+      (do (cells-push out (cells-at out (+ at i)))
+          (set i (+ i 1)))))
+  (return span))
+
+;; ------------------------------------------------------------ the schemes
+;;
+;; THE SPECIAL SCHEMES ARE A CLOSED SET of six, and the standard says so: no
+;; other scheme has a default port, an authority it insists on, or a `\` that
+;; means `/`. A registry would suggest an embedder could add one, and it
+;; cannot -- `org://` is an ordinary scheme and that is the whole point of it.
+(defn ^:pub ^I32 sc-none [] (return 0))
+(defn ^:pub ^I32 sc-ftp [] (return 1))
+(defn ^:pub ^I32 sc-file [] (return 2))
+(defn ^:pub ^I32 sc-http [] (return 3))
+(defn ^:pub ^I32 sc-https [] (return 4))
+(defn ^:pub ^I32 sc-ws [] (return 5))
+(defn ^:pub ^I32 sc-wss [] (return 6))
+
+(defn ^I32 run-is [^Cells out ^I32 at ^I32 span ^I32 a ^I32 c ^I32 d ^I32 e ^I32 f]
+  (comment "Is the arena run this literal, up to five bytes? -1 pads.")
+  (if (> span 5) (return 0))
+  (let [^:mut ^I32 k 0
+        ^:mut ^I32 want 0]
+    (while (< k 5)
+      (do (if (== k 0) (set want a))
+          (if (== k 1) (set want c))
+          (if (== k 2) (set want d))
+          (if (== k 3) (set want e))
+          (if (== k 4) (set want f))
+          (if (< want 0)
+            (if (< k span) (return 0))
+            (do (if (>= k span) (return 0))
+                (if (!= (cells-at out (+ at k)) want) (return 0))))
+          (set k (+ k 1))))
+    (return 1)))
+
+(defn ^:pub ^I32 scheme-code [^Cells out ^I32 at ^I32 span]
+  (if (== (run-is out at span 102 116 112 -1 -1) 1) (return (sc-ftp)))
+  (if (== (run-is out at span 102 105 108 101 -1) 1) (return (sc-file)))
+  (if (== (run-is out at span 104 116 116 112 -1) 1) (return (sc-http)))
+  (if (== (run-is out at span 104 116 116 112 115) 1) (return (sc-https)))
+  (if (== (run-is out at span 119 115 -1 -1 -1) 1) (return (sc-ws)))
+  (if (== (run-is out at span 119 115 115 -1 -1) 1) (return (sc-wss)))
+  (return (sc-none)))
+
+(defn ^:pub ^I32 default-port [^I32 code]
+  (if (== code (sc-ftp)) (return 21))
+  (if (== code (sc-http)) (return 80))
+  (if (== code (sc-https)) (return 443))
+  (if (== code (sc-ws)) (return 80))
+  (if (== code (sc-wss)) (return 443))
+  (return -1))
+
+;; ---------------------------------------------------------------- the host
+(defn ^I32 forbidden-host [^I32 c]
+  (comment "A forbidden HOST code point. The list is the standard's, in its")
+  (comment "own order.")
+  (if (== c 0) (return 1))
+  (if (== c 9) (return 1))
+  (if (== c 10) (return 1))
+  (if (== c 13) (return 1))
+  (if (== c 32) (return 1))
+  (if (== c 35) (return 1))    ; #
+  (if (== c 47) (return 1))    ; /
+  (if (== c 58) (return 1))    ; :
+  (if (== c 60) (return 1))    ; <
+  (if (== c 62) (return 1))    ; >
+  (if (== c 63) (return 1))    ; ?
+  (if (== c 64) (return 1))    ; @
+  (if (== c 91) (return 1))    ; [
+  (if (== c 92) (return 1))    ; \
+  (if (== c 93) (return 1))    ; ]
+  (if (== c 94) (return 1))    ; ^
+  (if (== c 124) (return 1))   ; |
+  (return 0))
+
+(defn ^I32 forbidden-domain [^I32 c]
+  (comment "A forbidden DOMAIN code point: the host set, plus the C0 controls,")
+  (comment "`%` and delete. `%` is forbidden in a domain because the domain")
+  (comment "has already been percent-DECODED by the time this is asked -- one")
+  (comment "left over means the input had `%25`, which IDNA has no answer for.")
+  (if (== (forbidden-host c) 1) (return 1))
+  (if (<= c 31) (return 1))
+  (if (== c 37) (return 1))    ; %
+  (if (== c 127) (return 1))
+  (return 0))
+
+(defn ^I32 decode-into [^:mut ^Cells out ^Cells in ^I32 at ^I32 end]
+  (comment "Percent-DECODE a run of the input onto the end of the arena.")
+  (let [^:mut ^I32 i at]
+    (while (< i end)
+      (let [^I32 c (cells-at in i)]
+        (if (== c 37)
+          (if (< (+ i 2) end)
+            (let [^I32 h1 (cells-at in (+ i 1))
+                  ^I32 h2 (cells-at in (+ i 2))]
+              (if (== (is-hex h1) 1)
+                (if (== (is-hex h2) 1)
+                  (do (cells-push out (+ (* (hex-val h1) 16) (hex-val h2)))
+                      (set i (+ i 3)))
+                  (do (cells-push out c) (set i (+ i 1))))
+                (do (cells-push out c) (set i (+ i 1)))))
+            (do (cells-push out c) (set i (+ i 1))))
+          (do (cells-push out c) (set i (+ i 1)))))))
+  (return 0))
+
+;; ---------------------------------------------------------------- IPv4
+;;
+;; A NUMBER IN FOUR DISGUISES. `192.168.0.1`, `192.168.1`, `192.11010049` and
+;; `0xC0.0250.0.1` are the same address, because every part is parsed with a
+;; radix taken from its own prefix and the LAST part fills however many bytes
+;; are left. That is not a curiosity: it is how a URL smuggles an address past
+;; a filter that only knows dotted quads.
+;;
+;; THE ARITHMETIC IS IN TWO HALVES. A single-part address may be any 32-bit
+;; number, which does not fit an `I32` -- so a value is carried as (hi, lo),
+;; sixteen bits each, and overflow is `hi` reaching 65536 rather than a sign
+;; flip nobody would notice.
+
+(defn ^I32 part-end [^Cells out ^I32 at ^I32 end]
+  (let [^:mut ^I32 i at]
+    (while (< i end)
+      (do (if (== (cells-at out i) 46) (return i))
+          (set i (+ i 1))))
+    (return end)))
+
+(defn ^I32 ipv4-number [^:mut ^Cells tmp ^Cells out ^I32 at ^I32 end]
+  (comment "One part, with its own radix. Pushes hi and lo; answers 1 or 0.")
+  (if (== at end) (return 0))
+  (let [^:mut ^I32 i at
+        ^:mut ^I32 radix 10]
+    (if (>= (- end i) 2)
+      (if (== (cells-at out i) 48)
+        (let [^I32 c2 (lower (cells-at out (+ i 1)))]
+          (if (== c2 120)
+            (do (set radix 16) (set i (+ i 2)))
+            (do (set radix 8) (set i (+ i 1)))))))
+    (if (== i end)
+      (do (cells-push tmp 0)
+          (cells-push tmp 0)
+          (return 1)))
+    (let [^:mut ^I32 hi 0
+          ^:mut ^I32 lo 0]
+      (while (< i end)
+        (let [^I32 c (cells-at out i)
+              ^:mut ^I32 d -1]
+          (if (== (is-hex c) 1) (set d (hex-val c)))
+          (if (< d 0) (return 0))
+          (if (>= d radix) (return 0))
+          (set lo (+ (* lo radix) d))
+          (set hi (+ (* hi radix) (quot lo 65536)))
+          (set lo (rem lo 65536))
+          ;; SATURATE RATHER THAN FAIL. `0x100000000` is a perfectly good
+          ;; number and the reason the address is refused is that it does not
+          ;; FIT -- so the parser answers a value no address can have and the
+          ;; range check refuses it, which is where the standard refuses it
+          ;; too. Failing here instead made `0x100000000` a domain name.
+          (if (>= hi 65536)
+            (do (set hi 65536) (set lo 0)))
+          (set i (+ i 1))))
+      (cells-push tmp hi)
+      (cells-push tmp lo)
+      (return 1))))
+
+(defn ^I32 ipv4-parts [^Cells out ^I32 at ^I32 end]
+  (comment "How many `.`-separated parts, with a single trailing empty one")
+  (comment "dropped -- `1.2.3.4.` is four parts and not five.")
+  (let [^:mut ^I32 i at
+        ^:mut ^I32 n 1]
+    (while (< i end)
+      (do (if (== (cells-at out i) 46) (set n (+ n 1)))
+          (set i (+ i 1))))
+    (if (> n 1)
+      (if (== (cells-at out (- end 1)) 46)
+        (set n (- n 1))))
+    (return n)))
+
+(defn ^:pub ^I32 parse-ipv4 [^:mut ^Cells tmp ^Cells out ^I32 at ^I32 end]
+  (comment "Pushes the four bytes onto `tmp`. Answers 1, or 0 for a host that")
+  (comment "is not an IPv4 address at all.")
+  (let [^I32 n (ipv4-parts out at end)]
+    (if (> n 4) (return 0))
+    (let [^I32 mark (cells-len tmp)
+          ^:mut ^I32 i at
+          ^:mut ^I32 k 0]
+      ;; Every part but the last is one byte.
+      (while (< k (- n 1))
+        (let [^I32 pe (part-end out i end)]
+          (if (== (ipv4-number tmp out i pe) 0)
+            (do (cells-drop tmp mark) (return 0)))
+          (let [^I32 phi (cells-at tmp (+ mark (* k 2)))
+                ^I32 plo (cells-at tmp (+ mark (+ (* k 2) 1)))]
+            (if (> phi 0) (do (cells-drop tmp mark) (return 0)))
+            (if (> plo 255) (do (cells-drop tmp mark) (return 0))))
+          (set i (+ pe 1))
+          (set k (+ k 1))))
+      ;; The last fills whatever is left.
+      (let [^I32 le (part-end out i end)]
+        (if (== (ipv4-number tmp out i le) 0)
+          (do (cells-drop tmp mark) (return 0)))
+        (let [^I32 hi (cells-at tmp (+ mark (* (- n 1) 2)))
+              ^I32 lo (cells-at tmp (+ mark (+ (* (- n 1) 2) 1)))
+              ^I32 room (- 5 n)]
+          (if (== room 1)
+            (do (if (> hi 0) (do (cells-drop tmp mark) (return 0)))
+                (if (> lo 255) (do (cells-drop tmp mark) (return 0)))))
+          (if (== room 2)
+            (if (> hi 0) (do (cells-drop tmp mark) (return 0))))
+          (if (== room 3)
+            (if (> hi 255) (do (cells-drop tmp mark) (return 0))))
+          (if (== room 4)
+            (if (>= hi 65536) (do (cells-drop tmp mark) (return 0))))
+          ;; Now the four bytes, most significant first.
+          (let [^:mut ^I32 b0 0
+                ^:mut ^I32 b1 0
+                ^:mut ^I32 b2 0
+                ^:mut ^I32 b3 0]
+            (if (== room 4)
+              (do (set b0 (quot hi 256)) (set b1 (rem hi 256))
+                  (set b2 (quot lo 256)) (set b3 (rem lo 256))))
+            (if (== room 3)
+              (do (set b1 hi) (set b2 (quot lo 256)) (set b3 (rem lo 256))))
+            (if (== room 2)
+              (do (set b2 (quot lo 256)) (set b3 (rem lo 256))))
+            (if (== room 1)
+              (set b3 lo))
+            ;; The leading parts take the bytes the last one did not.
+            (let [^:mut ^I32 j 0]
+              (while (< j (- n 1))
+                (let [^I32 v (cells-at tmp (+ mark (+ (* j 2) 1)))]
+                  (if (== j 0) (set b0 v))
+                  (if (== j 1) (set b1 v))
+                  (if (== j 2) (set b2 v))
+                  (set j (+ j 1)))))
+            (cells-drop tmp mark)
+            (cells-push tmp b0)
+            (cells-push tmp b1)
+            (cells-push tmp b2)
+            (cells-push tmp b3)
+            (return 1)))))))
+
+(defn ^I32 ends-in-number [^Cells out ^I32 at ^I32 end ^:mut ^Cells tmp]
+  (comment "Does the host END IN A NUMBER, which is what makes it an IPv4")
+  (comment "address rather than a domain? `a.1` does and `a.b` does not, and")
+  (comment "the difference decides whether `0x7f.1` is a host or a failure.")
+  (if (== at end) (return 0))
+  (let [^:mut ^I32 stop end]
+    (if (== (cells-at out (- end 1)) 46)
+      (if (> (ipv4-parts out at end) 0)
+        (set stop (- end 1))))
+    (if (== at stop) (return 0))
+    ;; The last part, whatever it is.
+    (let [^:mut ^I32 i at
+          ^:mut ^I32 last at]
+      (while (< i stop)
+        (do (if (== (cells-at out i) 46) (set last (+ i 1)))
+            (set i (+ i 1))))
+      (if (== last stop) (return 0))
+      ;; All digits is a number, and so is anything the number parser accepts.
+      (let [^:mut ^I32 j last
+            ^:mut ^I32 all 1]
+        (while (< j stop)
+          (do (if (== (is-digit (cells-at out j)) 0) (set all 0))
+              (set j (+ j 1))))
+        (if (== all 1) (return 1)))
+      (let [^I32 mark (cells-len tmp)
+            ^I32 ok (ipv4-number tmp out last stop)]
+        (cells-drop tmp mark)
+        (return ok)))))
+
+(declarefn ipv4-in-ipv6)
+(declarefn push-hex)
+(declarefn pow16)
+(declarefn push-decimal)
+(declarefn is-pct-dot)
+(declarefn same-scheme)
+(declarefn finish)
+(declarefn finish2)
+(declarefn path-segment)
+(declarefn is-localhost)
+(declarefn query-or-frag)
+
+;; ---------------------------------------------------------------- IPv6
+;;
+;; The standard's algorithm. Its `break` out of the embedded IPv4 is a flag,
+;; because kin has none -- and the pointer rewind the standard does before the
+;; embedded address is not needed here, since where the hex digits began is
+;; remembered rather than recomputed.
+(defn ^I32 parse-ipv6 [^:mut ^Cells tmp ^Cells in ^I32 at ^I32 end]
+  (comment "Eight pieces onto `tmp`, or 0. `at`/`end` are INSIDE the brackets.")
+  (let [^I32 mark (cells-len tmp)
+        ^:mut ^I32 k 0]
+    (while (< k 8)
+      (do (cells-push tmp 0)
+          (set k (+ k 1))))
+    (let [^:mut ^I32 piece 0
+          ^:mut ^I32 compress -1
+          ^:mut ^I32 i at
+          ^:mut ^I32 more 1]
+      (if (< i end)
+        (if (== (cells-at in i) 58)
+          (do (if (>= (+ i 1) end)
+                (do (cells-drop tmp mark) (return 0)))
+              (if (!= (cells-at in (+ i 1)) 58)
+                (do (cells-drop tmp mark) (return 0)))
+              (set i (+ i 2))
+              (set piece (+ piece 1))
+              (set compress piece))))
+      (while (== more 1)
+        (if (>= i end)
+          (set more 0)
+          (do
+            (if (== piece 8) (do (cells-drop tmp mark) (return 0)))
+            (if (== (cells-at in i) 58)
+              (do (if (>= compress 0) (do (cells-drop tmp mark) (return 0)))
+                  (set i (+ i 1))
+                  (set piece (+ piece 1))
+                  (set compress piece))
+              (let [^I32 from i
+                    ^:mut ^I32 value 0
+                    ^:mut ^I32 digits 0
+                    ^:mut ^I32 reading 1]
+                (while (== reading 1)
+                  (if (>= digits 4)
+                    (set reading 0)
+                    (if (>= i end)
+                      (set reading 0)
+                      (if (== (is-hex (cells-at in i)) 0)
+                        (set reading 0)
+                        (do (set value (+ (* value 16) (hex-val (cells-at in i))))
+                            (set i (+ i 1))
+                            (set digits (+ digits 1)))))))
+                (let [^:mut ^I32 dotted 0]
+                  (if (< i end)
+                    (if (== (cells-at in i) 46)
+                      (set dotted 1)))
+                  (if (== dotted 1)
+                    (do (if (== digits 0) (do (cells-drop tmp mark) (return 0)))
+                        (let [^I32 after (ipv4-in-ipv6 tmp mark in from end piece)]
+                          (if (== after 0) (do (cells-drop tmp mark) (return 0)))
+                          (set piece (- after 1))
+                          (set i end)
+                          (set more 0)))
+                    (do (if (< i end)
+                          (if (== (cells-at in i) 58)
+                            (do (set i (+ i 1))
+                                (if (>= i end)
+                                  (do (cells-drop tmp mark) (return 0))))
+                            (do (cells-drop tmp mark) (return 0))))
+                        (if (== digits 0) (do (cells-drop tmp mark) (return 0)))
+                        (cells-set tmp (+ mark piece) value)
+                        (set piece (+ piece 1))))))))))
+      (if (>= compress 0)
+        (let [^:mut ^I32 swaps (- piece compress)
+              ^:mut ^I32 j 7
+              ^:mut ^I32 going 1]
+          (while (== going 1)
+            (if (== swaps 0)
+              (set going 0)
+              (if (== j 0)
+                (set going 0)
+                (let [^I32 a (cells-at tmp (+ mark j))
+                      ^I32 c (cells-at tmp (+ mark (- (+ compress swaps) 1)))]
+                  (cells-set tmp (+ mark j) c)
+                  (cells-set tmp (+ mark (- (+ compress swaps) 1)) a)
+                  (set j (- j 1))
+                  (set swaps (- swaps 1))))))
+          (return 1)))
+      (if (!= piece 8) (do (cells-drop tmp mark) (return 0)))
+      (return 1))))
+
+(defn ^I32 ipv4-in-ipv6 [^:mut ^Cells tmp ^I32 mark ^Cells in ^I32 at ^I32 end
+                         ^I32 piece0]
+  (comment "The dotted tail of `::ffff:1.2.3.4`, starting where its first")
+  (comment "digit does. Answers the piece index it left off at PLUS ONE, so")
+  (comment "zero can mean failure.")
+  (if (> piece0 6) (return 0))
+  (let [^:mut ^I32 i at
+        ^:mut ^I32 piece piece0
+        ^:mut ^I32 seen 0
+        ^:mut ^I32 more 1]
+    (while (== more 1)
+      (if (>= i end)
+        (set more 0)
+        (do
+          (if (> seen 0)
+            (do (if (!= (cells-at in i) 46) (return 0))
+                (if (>= seen 4) (return 0))
+                (set i (+ i 1))))
+          (if (>= i end) (return 0))
+          (if (== (is-digit (cells-at in i)) 0) (return 0))
+          (let [^:mut ^I32 v -1
+                ^:mut ^I32 reading 1]
+            (while (== reading 1)
+              (if (>= i end)
+                (set reading 0)
+                (if (== (is-digit (cells-at in i)) 0)
+                  (set reading 0)
+                  (let [^I32 d (- (cells-at in i) 48)]
+                    (if (< v 0)
+                      (set v d)
+                      (if (== v 0)
+                        (return 0)
+                        (set v (+ (* v 10) d))))
+                    (if (> v 255) (return 0))
+                    (set i (+ i 1))))))
+            (cells-set tmp (+ mark piece)
+                       (+ (* (cells-at tmp (+ mark piece)) 256) v)))
+          (set seen (+ seen 1))
+          (if (== seen 2) (set piece (+ piece 1)))
+          (if (== seen 4) (set piece (+ piece 1))))))
+    (if (!= seen 4) (return 0))
+    (return (+ piece 1))))
+
+(defn ^I32 push-ipv6 [^:mut ^Cells out ^Cells tmp ^I32 mark]
+  (comment "The standard's IPv6 serializer: lower-case hex, no leading zeros,")
+  (comment "and the LONGEST run of two or more zero pieces written `::`.")
+  (let [^:mut ^I32 best -1
+        ^:mut ^I32 best-n 0
+        ^:mut ^I32 i 0]
+    (while (< i 8)
+      (if (!= (cells-at tmp (+ mark i)) 0)
+        (set i (+ i 1))
+        ;; WHERE THE RUN ENDS, not where the array does. The first version
+        ;; used `9` to mean `hit a non-zero` and then read it as `ran to the
+        ;; end`, so every run was measured to the end of the address and
+        ;; `1:2:0:0:5:0:0:0` compressed the wrong pair.
+        (let [^:mut ^I32 j i
+              ^:mut ^I32 scanning 1]
+          (while (== scanning 1)
+            (if (>= j 8)
+              (set scanning 0)
+              (if (== (cells-at tmp (+ mark j)) 0)
+                (set j (+ j 1))
+                (set scanning 0))))
+          (let [^I32 n (- j i)]
+            (if (> n best-n)
+              (do (set best-n n)
+                  (set best i)))
+            (set i j)))))
+    (if (< best-n 2) (set best -1))
+    (cells-push out 91)
+    (let [^:mut ^I32 k 0
+          ^:mut ^I32 ignore 0]
+      (while (< k 8)
+        (let [^I32 v (cells-at tmp (+ mark k))]
+          (if (== ignore 1)
+            (if (== v 0)
+              (set k (+ k 1))
+              (set ignore 0)))
+          (if (< k 8)
+            (if (== ignore 0)
+              (do (if (== k best)
+                    ;; `::` at the front and `:` anywhere else, because every
+                    ;; piece but the last already writes a trailing `:`.
+                    (do (if (== k 0) (cells-push out 58))
+                        (cells-push out 58)
+                        (set ignore 1)
+                        (set k (+ k 1)))
+                    (do (push-hex out v)
+                        (if (!= k 7) (cells-push out 58))
+                        (set k (+ k 1)))))))))
+      (cells-push out 93))
+    (return 0)))
+
+(defn ^I32 push-hex [^:mut ^Cells out ^I32 v]
+  (comment "Lower-case, no leading zeros, and `0` for zero.")
+  (if (== v 0)
+    (do (cells-push out 48) (return 1)))
+  (let [^:mut ^I32 started 0
+        ^:mut ^I32 shift 12]
+    (while (>= shift 0)
+      (let [^I32 d (rem (quot v (pow16 shift)) 16)]
+        (if (> d 0) (set started 1))
+        (if (== started 1) (cells-push out (lower (hex-digit d))))
+        (set shift (- shift 4))))
+    (return 1)))
+
+(defn ^I32 pow16 [^I32 shift]
+  (if (== shift 12) (return 4096))
+  (if (== shift 8) (return 256))
+  (if (== shift 4) (return 16))
+  (return 1))
+
+;; ---------------------------------------------------------------- the host
+;;
+;; THREE KINDS, and which one is used depends on the scheme rather than on
+;; what the text looks like. A special scheme's host is a DOMAIN -- decoded,
+;; lower-cased, and then possibly an IPv4 address. Any other scheme's host is
+;; OPAQUE: percent-encoded and otherwise left alone, which is what makes
+;; `org://My-Thing` keep its capitals. Both may instead be an IPv6 address,
+;; which is the one form the brackets announce.
+(defn ^I32 parse-host [^:mut ^Cells out ^:mut ^Cells tmp ^Cells in ^I32 at
+                       ^I32 end ^I32 special]
+  (comment "Answers the span written, -1 for a failure the standard asks for,")
+  (comment "and -2 for a domain that would need IDNA -- which nome does not")
+  (comment "have, and which is a different fact from a bad URL.")
+  (let [^I32 mark (cells-len out)]
+    (if (< at end)
+      (if (== (cells-at in at) 91)
+        (do (if (!= (cells-at in (- end 1)) 93) (return -1))
+            (let [^I32 tmark (cells-len tmp)]
+              (if (== (parse-ipv6 tmp in (+ at 1) (- end 1)) 0)
+                (do (cells-drop tmp tmark) (return -1)))
+              (push-ipv6 out tmp tmark)
+              (cells-drop tmp tmark)
+              (return (- (cells-len out) mark))))))
+    (if (== special 0)
+      ;; An OPAQUE host: every forbidden code point is a failure, and
+      ;; everything else is percent-encoded with the C0 set alone.
+      (do (let [^:mut ^I32 oi at]
+            (while (< oi end)
+              (let [^I32 oc (cells-at in oi)]
+                (if (== (forbidden-host oc) 1)
+                  (do (cells-drop out mark) (return -1)))
+                (push-encoded out (es-c0) oc)
+                (set oi (+ oi 1)))))
+          (return (- (cells-len out) mark))))
+    ;; A DOMAIN. Decoded first, because `%2E` is a dot as far as the address
+    ;; parser is concerned and `%00` is a forbidden code point that was hiding.
+    (decode-into out in at end)
+    (let [^I32 stop (cells-len out)
+          ^:mut ^I32 di mark]
+      (if (== mark stop) (do (cells-drop out mark) (return -1)))
+      (while (< di stop)
+        (let [^I32 dc (cells-at out di)]
+          (if (> dc 127) (do (cells-drop out mark) (return -2)))
+          (if (== (forbidden-domain dc) 1) (do (cells-drop out mark) (return -1)))
+          (cells-set out di (lower dc))
+          (set di (+ di 1)))))
+    (let [^I32 stop2 (cells-len out)]
+      (if (== (ends-in-number out mark stop2 tmp) 1)
+        (let [^I32 tmark (cells-len tmp)]
+          (if (== (parse-ipv4 tmp out mark stop2) 0)
+            (do (cells-drop tmp tmark) (cells-drop out mark) (return -1)))
+          (cells-drop out mark)
+          (let [^:mut ^I32 k 0]
+            (while (< k 4)
+              (do (if (> k 0) (cells-push out 46))
+                  (push-decimal out (cells-at tmp (+ tmark k)))
+                  (set k (+ k 1)))))
+          (cells-drop tmp tmark)
+          (return (- (cells-len out) mark)))))
+    (return (- (cells-len out) mark))))
+
+(defn ^I32 push-decimal [^:mut ^Cells out ^I32 v]
+  (comment "Any non-negative `I32`. The first version wrote three digits,")
+  (comment "which is every byte of an IPv4 address and four fifths of a port")
+  (comment "-- `:10100` came out as one byte and two.")
+  (let [^:mut ^I32 div 1000000000
+        ^:mut ^I32 started 0]
+    (while (> div 0)
+      (do (let [^I32 d (rem (quot v div) 10)]
+            (if (> d 0) (set started 1))
+            (if (== started 1) (cells-push out (+ 48 d))))
+          (set div (quot div 10))))
+    (if (== started 0) (cells-push out 48))
+    (return 1)))
+
+;; ============================================================ the parser
+;;
+;; THE STANDARD'S STATE MACHINE, with three of its states replaced by a scan.
+;; Its scheme, authority and host states all BUFFER: they accumulate text and
+;; decide what it was when they reach a delimiter. An append-only arena cannot
+;; un-append, so each of those is written here as "find the delimiter first,
+;; then read the run once, knowing what it is". The results are the same and
+;; the authority is the case that proves it -- see `authority-split`.
+
+(defn ^I32 st-scheme [] (return 1))
+(defn ^I32 st-no-scheme [] (return 2))
+(defn ^I32 st-special-rel-or-auth [] (return 3))
+(defn ^I32 st-path-or-authority [] (return 4))
+(defn ^I32 st-relative [] (return 5))
+(defn ^I32 st-relative-slash [] (return 6))
+(defn ^I32 st-special-auth-slashes [] (return 7))
+(defn ^I32 st-special-auth-ignore [] (return 8))
+(defn ^I32 st-authority [] (return 9))
+(defn ^I32 st-host [] (return 10))
+(defn ^I32 st-port [] (return 11))
+(defn ^I32 st-file [] (return 12))
+(defn ^I32 st-file-slash [] (return 13))
+(defn ^I32 st-file-host [] (return 14))
+(defn ^I32 st-path-start [] (return 15))
+(defn ^I32 st-path [] (return 16))
+(defn ^I32 st-opaque-path [] (return 17))
+(defn ^I32 st-query [] (return 18))
+(defn ^I32 st-fragment [] (return 19))
+(defn ^I32 st-done [] (return 20))
+(defn ^I32 st-fail [] (return 21))
+
+(defn ^I32 slash-like [^I32 c ^I32 special]
+  (comment "`\\` is `/` in a special URL and is nothing anywhere else. That one")
+  (comment "rule is why `http://a\\b` and `org://a\\b` are different URLs.")
+  (if (== c 47) (return 1))
+  (if (== special 1) (if (== c 92) (return 1)))
+  (return 0))
+
+(defn ^I32 scan-scheme [^Cells in ^I32 at ^I32 end]
+  (comment "The `:` that ends a scheme, or -1. A scheme is an ASCII letter")
+  (comment "and then letters, digits, `+`, `-` and `.` -- so `1a:` has none")
+  (comment "and neither does `a b:`.")
+  (if (>= at end) (return -1))
+  (if (== (is-alpha (cells-at in at)) 0) (return -1))
+  (let [^:mut ^I32 i (+ at 1)]
+    (while (< i end)
+      (let [^I32 c (cells-at in i)]
+        (if (== c 58) (return i))
+        (if (== (is-alpha c) 0)
+          (if (== (is-digit c) 0)
+            (if (!= c 43)
+              (if (!= c 45)
+                (if (!= c 46)
+                  (return -1))))))
+        (set i (+ i 1))))
+    (return -1)))
+
+(defn ^I32 scan-authority [^Cells in ^I32 at ^I32 end ^I32 special]
+  (comment "Where the authority stops: the first `/`, `?` or `#` -- and `\\`")
+  (comment "too when the scheme is special.")
+  (let [^:mut ^I32 i at]
+    (while (< i end)
+      (let [^I32 c (cells-at in i)]
+        (if (== (slash-like c special) 1) (return i))
+        (if (== c 63) (return i))
+        (if (== c 35) (return i))
+        (set i (+ i 1))))
+    (return end)))
+
+(defn ^I32 authority-split [^Cells in ^I32 at ^I32 end]
+  (comment "The LAST `@` in the authority, or -1.")
+  (comment "")
+  (comment "The standard reaches the same place by processing each `@` as it")
+  (comment "arrives: the first flushes the buffer into username and password,")
+  (comment "and every later one prepends `%40` to what follows and flushes")
+  (comment "again -- so everything before the last `@` ends up in the")
+  (comment "userinfo, with the earlier `@`s encoded. Reading to the last one")
+  (comment "and encoding once is the same answer. `http://a:b@c:d@e/` gives")
+  (comment "username `a` and password `b%40c%3Ad` either way.")
+  (let [^:mut ^I32 i at
+        ^:mut ^I32 found -1]
+    (while (< i end)
+      (do (if (== (cells-at in i) 64) (set found i))
+          (set i (+ i 1))))
+    (return found)))
+
+(defn ^I32 scan-host-end [^Cells in ^I32 at ^I32 end]
+  (comment "Where a host stops inside an authority: the first `:` that is not")
+  (comment "inside brackets. The brackets matter -- `[::1]:80` has four.")
+  (let [^:mut ^I32 i at
+        ^:mut ^I32 depth 0]
+    (while (< i end)
+      (let [^I32 c (cells-at in i)]
+        (if (== c 91) (set depth (+ depth 1)))
+        (if (== c 93) (set depth (- depth 1)))
+        (if (== c 58) (if (== depth 0) (return i)))
+        (set i (+ i 1))))
+    (return end)))
+
+(defn ^I32 seg-start-of [^Cells out ^I32 path-at ^I32 to]
+  (comment "Where the LAST segment's text begins -- just past the `/` that")
+  (comment "introduces it. The path is stored as the standard serializes it,")
+  (comment "`/` then segment, `/` then segment, so a segment boundary is a")
+  (comment "slash and nothing has to remember where they were.")
+  (let [^:mut ^I32 i to]
+    (while (> i path-at)
+      (do (if (== (cells-at out (- i 1)) 47) (return i))
+          (set i (- i 1))))
+    (return path-at)))
+
+(defn ^I32 dot-kind [^Cells out ^I32 at ^I32 to]
+  (comment "0 ordinary, 1 a single-dot segment, 2 a double-dot one. `%2e` is")
+  (comment "a dot here and the case does not matter, which is the whole")
+  (comment "reason this is a function and not a length test.")
+  (let [^I32 n (- to at)]
+    ;; `.` is one byte and `%2e` is three, so a single-dot segment is one or
+    ;; three and a double-dot one is two, four or six. Writing the five cases
+    ;; out is longer than a loop and says which is which.
+    (if (== n 1)
+      (do (if (== (cells-at out at) 46) (return 1))
+          (return 0)))
+    (if (== n 2)
+      (do (if (== (cells-at out at) 46)
+            (if (== (cells-at out (+ at 1)) 46) (return 2)))
+          (return 0)))
+    (if (== n 3)
+      (do (if (== (is-pct-dot out at) 1) (return 1))
+          (return 0)))
+    (if (== n 4)
+      (do (if (== (cells-at out at) 46)
+            (if (== (is-pct-dot out (+ at 1)) 1) (return 2)))
+          (if (== (is-pct-dot out at) 1)
+            (if (== (cells-at out (+ at 3)) 46) (return 2)))
+          (return 0)))
+    (if (== n 6)
+      (do (if (== (is-pct-dot out at) 1)
+            (if (== (is-pct-dot out (+ at 3)) 1) (return 2)))
+          (return 0)))
+    (return 0)))
+
+(defn ^I32 is-pct-dot [^Cells out ^I32 at]
+  (comment "`%2e`, either case. Two cells, because the `%` and the two hex")
+  (comment "digits are three -- the caller passes the `%`.")
+  (if (!= (cells-at out at) 37) (return 0))
+  (if (!= (cells-at out (+ at 1)) 50) (return 0))
+  (if (!= (lower (cells-at out (+ at 2))) 101) (return 0))
+  (return 1))
+
+(defn ^I32 drive-letter [^Cells out ^I32 at ^I32 to ^I32 normal]
+  (comment "A Windows drive letter: a letter and then `:` -- or `|`, unless")
+  (comment "`normal` asks for the normalized form, which is `:` alone.")
+  (if (!= (- to at) 2) (return 0))
+  (if (== (is-alpha (cells-at out at)) 0) (return 0))
+  (let [^I32 c (cells-at out (+ at 1))]
+    (if (== c 58) (return 1))
+    (if (== normal 1) (return 0))
+    (if (== c 124) (return 1))
+    (return 0)))
+
+(defn ^I32 starts-drive [^Cells in ^I32 at ^I32 end]
+  (comment "Does the input from here START with a Windows drive letter? The")
+  (comment "third code point has to end it, which is what tells `C:/x` from")
+  (comment "`C:x` -- only the first is a drive.")
+  (if (< (- end at) 2) (return 0))
+  (if (== (is-alpha (cells-at in at)) 0) (return 0))
+  (let [^I32 c (cells-at in (+ at 1))]
+    (if (!= c 58) (if (!= c 124) (return 0))))
+  (if (== (- end at) 2) (return 1))
+  (let [^I32 d (cells-at in (+ at 2))]
+    (if (== d 47) (return 1))
+    (if (== d 92) (return 1))
+    (if (== d 63) (return 1))
+    (if (== d 35) (return 1))
+    (return 0)))
+
+(defn ^:pub ^I32 clean [^:mut ^Cells in ^Blob b ^I32 at ^I32 end]
+  (comment "The standard's input preprocessing, onto the end of `in`: strip")
+  (comment "leading and trailing C0 controls and spaces, then remove EVERY")
+  (comment "tab, line feed and carriage return -- which is why the parser")
+  (comment "reads a copy and not the blob. `http://example\\t.\\norg` is")
+  (comment "`http://example.org`, and the corpus asks that first.")
+  (let [^:mut ^I32 s at
+        ^:mut ^I32 e end]
+    (let [^:mut ^I32 going 1]
+      (while (== going 1)
+        (if (>= s e)
+          (set going 0)
+          (if (== (is-c0-or-space (blob-u8 b s)) 1)
+            (set s (+ s 1))
+            (set going 0)))))
+    (let [^:mut ^I32 going2 1]
+      (while (== going2 1)
+        (if (<= e s)
+          (set going2 0)
+          (if (== (is-c0-or-space (blob-u8 b (- e 1))) 1)
+            (set e (- e 1))
+            (set going2 0)))))
+    (let [^I32 mark (cells-len in)
+          ^:mut ^I32 i s]
+      (while (< i e)
+        (do (if (== (is-tab-or-newline (blob-u8 b i)) 0)
+              (cells-push in (blob-u8 b i)))
+            (set i (+ i 1))))
+      (return (- (cells-len in) mark)))))
+
+(defn ^I32 new-record [^:mut ^Cells recs]
+  (let [^I32 r (cells-len recs)]
+    (cells-push recs 0)
+    (cells-push recs 0)
+    (cells-push recs 0)
+    (cells-push recs 0)
+    (cells-push recs 0)
+    (cells-push recs 0)
+    (cells-push recs 0)
+    (cells-push recs 0)
+    (cells-push recs 0)
+    (cells-push recs 0)
+    (cells-push recs -1)
+    (cells-push recs -1)
+    (cells-push recs 0)
+    (cells-push recs 0)
+    (cells-push recs 0)
+    (cells-push recs -1)
+    (cells-push recs 0)
+    (cells-push recs -1)
+    (cells-push recs 0)
+    (return r)))
+
+(defn ^I32 copy-field [^:mut ^Cells out ^:mut ^Cells recs ^I32 r ^I32 base
+                       ^I32 fat ^I32 fspan]
+  (comment "One component of the base, copied onto the arena's end so the new")
+  (comment "record never points into the old one's text.")
+  (let [^I32 span (cells-at recs (+ base fspan))]
+    (if (< span 0)
+      (do (set-field recs r fspan -1)
+          (return 0))
+      (let [^I32 at (cells-len out)]
+        (push-self out (cells-at recs (+ base fat)) span)
+        (set-field recs r fat at)
+        (set-field recs r fspan span)
+        (return span)))))
+
+(defn ^:pub ^I32 parse [^:mut ^Cells out ^:mut ^Cells recs ^:mut ^Cells tmp
+                        ^Cells in ^I32 ia ^I32 ib ^I32 base]
+  (comment "Answers the new record's offset in `recs`. `uf-valid` says whether")
+  (comment "it parsed -- a record is written either way, because a failure")
+  (comment "that says WHY is worth more than one that says nothing, and")
+  (comment "`uf-reason` is where nome's own gaps are admitted.")
+  (let [^I32 r (new-record recs)
+        ^:mut ^I32 i ia
+        ^:mut ^I32 state (st-scheme)
+        ^:mut ^I32 special 0
+        ^:mut ^I32 code 0
+        ^:mut ^I32 path-mark 0]
+
+    ;; ---- scheme, by scan rather than by buffer
+    (let [^I32 colon (scan-scheme in ia ib)]
+      (if (< colon 0)
+        (set state (st-no-scheme))
+        (let [^I32 sat (cells-len out)
+              ^:mut ^I32 k ia]
+          (while (< k colon)
+            (do (cells-push out (lower (cells-at in k)))
+                (set k (+ k 1))))
+          (set-field recs r (uf-scheme-at) sat)
+          (set-field recs r (uf-scheme-span) (- colon ia))
+          (set code (scheme-code out sat (- colon ia)))
+          (if (!= code (sc-none)) (set special 1))
+          (set-field recs r (uf-special) special)
+          (set i (+ colon 1))
+          (if (== code (sc-file))
+            (set state (st-file))
+            (if (== special 1)
+              (if (>= base 0)
+                (if (== (cells-at recs (+ base (uf-special))) 1)
+                  (if (== (same-scheme out recs r base) 1)
+                    (set state (st-special-rel-or-auth))
+                    (set state (st-special-auth-slashes)))
+                  (set state (st-special-auth-slashes)))
+                (set state (st-special-auth-slashes)))
+              (if (< i ib)
+                (if (== (cells-at in i) 47)
+                  (do (set i (+ i 1))
+                      (set state (st-path-or-authority)))
+                  (do (set-field recs r (uf-opaque) 1)
+                      (set-field recs r (uf-path-at) (cells-len out))
+                      (set path-mark (cells-len out))
+                      (set state (st-opaque-path))))
+                (do (set-field recs r (uf-opaque) 1)
+                    (set-field recs r (uf-path-at) (cells-len out))
+                    (set path-mark (cells-len out))
+                    (set state (st-opaque-path)))))))))
+
+    ;; ---- the states
+    (while (== state (st-no-scheme))
+      (do (if (< base 0) (set state (st-fail)))
+          (if (== state (st-no-scheme))
+            (if (== (cells-at recs (+ base (uf-opaque))) 1)
+              (if (< i ib)
+                (if (== (cells-at in i) 35)
+                  (do (copy-field out recs r base (uf-scheme-at) (uf-scheme-span))
+                      (set special (cells-at recs (+ base (uf-special))))
+                      (set-field recs r (uf-special) special)
+                      (set-field recs r (uf-opaque) 1)
+                      (copy-field out recs r base (uf-path-at) (uf-path-span))
+                      (set path-mark (cells-at recs (+ r (uf-path-at))))
+                      (copy-field out recs r base (uf-query-at) (uf-query-span))
+                      (set i (+ i 1))
+                      (set-field recs r (uf-frag-at) (cells-len out))
+                      (set-field recs r (uf-frag-span) 0)
+                      (set state (st-fragment)))
+                  (set state (st-fail)))
+                (set state (st-fail)))
+              (do (copy-field out recs r base (uf-scheme-at) (uf-scheme-span))
+                  (set special (cells-at recs (+ base (uf-special))))
+                  (set code (scheme-code out (cells-at recs (+ r (uf-scheme-at)))
+                                         (cells-at recs (+ r (uf-scheme-span)))))
+                  (set-field recs r (uf-special) special)
+                  (if (== code (sc-file))
+                    (set state (st-file))
+                    (set state (st-relative))))))))
+
+    (if (== state (st-special-rel-or-auth))
+      (if (< (+ i 1) ib)
+        (if (== (cells-at in i) 47)
+          (if (== (cells-at in (+ i 1)) 47)
+            (do (set i (+ i 2))
+                (set state (st-special-auth-ignore)))
+            (set state (st-relative)))
+          (set state (st-relative)))
+        (set state (st-relative))))
+
+    ;; `path or authority` falls through to PATH and not to path start: the
+    ;; slash that got here has already been consumed, so `foo:/` has a path of
+    ;; `/` and not an empty one.
+    (if (== state (st-path-or-authority))
+      (do (if (< i ib)
+            (if (== (cells-at in i) 47)
+              (do (set i (+ i 1))
+                  (set state (st-authority)))))
+          (if (== state (st-path-or-authority))
+            (do (set-field recs r (uf-path-at) (cells-len out))
+                (set path-mark (cells-len out))
+                (cells-push out 47)
+                (set state (st-path))))))
+
+    (if (== state (st-special-auth-slashes))
+      (do (if (< (+ i 1) ib)
+            (if (== (slash-like (cells-at in i) 1) 1)
+              (if (== (slash-like (cells-at in (+ i 1)) 1) 1)
+                (set i (+ i 2)))))
+          (set state (st-special-auth-ignore))))
+
+    (if (== state (st-special-auth-ignore))
+      (do (let [^:mut ^I32 skipping 1]
+            (while (== skipping 1)
+              (if (>= i ib)
+                (set skipping 0)
+                (if (== (slash-like (cells-at in i) 1) 1)
+                  (set i (+ i 1))
+                  (set skipping 0)))))
+          (set state (st-authority))))
+    (return (finish out recs tmp in i ib base r state special code path-mark))))
+
+(defn ^I32 same-scheme [^Cells out ^Cells recs ^I32 r ^I32 base]
+  (let [^I32 a (cells-at recs (+ r (uf-scheme-at)))
+        ^I32 an (cells-at recs (+ r (uf-scheme-span)))
+        ^I32 c (cells-at recs (+ base (uf-scheme-at)))
+        ^I32 cn (cells-at recs (+ base (uf-scheme-span)))]
+    (if (!= an cn) (return 0))
+    (let [^:mut ^I32 k 0]
+      (while (< k an)
+        (do (if (!= (cells-at out (+ a k)) (cells-at out (+ c k))) (return 0))
+            (set k (+ k 1))))
+      (return 1))))
+
+(defn ^I32 shorten-path [^:mut ^Cells out ^Cells recs ^I32 r ^I32 path-mark
+                         ^I32 code]
+  (comment "Remove the path's last segment -- except that a `file:` URL whose")
+  (comment "whole path is a drive letter keeps it, which is the standard's")
+  (comment "own exception and the reason `file:///C:/../` is still `/C:/`.")
+  (let [^I32 e (cells-len out)
+        ^I32 s (seg-start-of out path-mark e)]
+    (if (<= e path-mark) (return 0))
+    (if (== code (sc-file))
+      (if (== s (+ path-mark 1))
+        (if (== (drive-letter out s e 1) 1)
+          (return 0))))
+    (if (> s path-mark)
+      (cells-drop out (- s 1))
+      (cells-drop out path-mark))
+    (return 1)))
+
+(defn ^I32 first-seg-end [^Cells out ^I32 path-at ^I32 path-span]
+  (comment "Where the path's FIRST segment ends -- `/C:` answers past the")
+  (comment "colon. Used only to ask whether a base `file:` path begins with a")
+  (comment "drive letter, which decides whether a relative one inherits it.")
+  (let [^I32 e (+ path-at path-span)
+        ^:mut ^I32 i (+ path-at 1)]
+    (while (< i e)
+      (do (if (== (cells-at out i) 47) (return i))
+          (set i (+ i 1))))
+    (return e)))
+
+(defn ^I32 close-span [^:mut ^Cells recs ^Cells out ^I32 r ^I32 cur]
+  (comment "The component being written ends here. Components are written in")
+  (comment "order and never interleave, so `now minus where it started` is")
+  (comment "the whole of it.")
+  (if (== cur 1)
+    (set-field recs r (uf-path-span)
+               (- (cells-len out) (cells-at recs (+ r (uf-path-at))))))
+  (if (== cur 2)
+    (set-field recs r (uf-query-span)
+               (- (cells-len out) (cells-at recs (+ r (uf-query-at))))))
+  (if (== cur 3)
+    (set-field recs r (uf-frag-span)
+               (- (cells-len out) (cells-at recs (+ r (uf-frag-at))))))
+  (return 0))
+
+(defn ^I32 finish [^:mut ^Cells out ^:mut ^Cells recs ^:mut ^Cells tmp
+                   ^Cells in ^I32 i0 ^I32 ib ^I32 base ^I32 r ^I32 state0
+                   ^I32 special0 ^I32 code0 ^I32 path-mark0]
+  (comment "Everything from the authority onward. Split from `parse` because")
+  (comment "one function carrying twenty states and a dozen locals is a")
+  (comment "function nobody can check against the standard section by")
+  (comment "section, which is the only way this can be checked at all.")
+  (let [^:mut ^I32 i i0
+        ^:mut ^I32 state state0
+        ^:mut ^I32 special special0
+        ^:mut ^I32 code code0
+        ^:mut ^I32 path-mark path-mark0
+        ^:mut ^I32 cur 0
+        ^:mut ^I32 aend ib]
+    ;; WHICH COMPONENT IS BEING WRITTEN, carried across the split so its
+    ;; span is closed at the end. Forgetting this left `foo:/` with a path of
+    ;; the right text and a length of zero, which reads as no path at all.
+    (if (== state (st-opaque-path)) (set cur 1))
+    (if (== state (st-path)) (set cur 1))
+    (if (== state (st-fragment)) (set cur 3))
+
+    (while (== state (st-relative))
+      (do (if (< i ib)
+            (if (== (slash-like (cells-at in i) special) 1)
+              (do (set i (+ i 1))
+                  (set state (st-relative-slash)))))
+          (if (== state (st-relative))
+            (do (copy-field out recs r base (uf-user-at) (uf-user-span))
+                (copy-field out recs r base (uf-pass-at) (uf-pass-span))
+                (copy-field out recs r base (uf-host-at) (uf-host-span))
+                (set-field recs r (uf-port) (cells-at recs (+ base (uf-port))))
+                (copy-field out recs r base (uf-path-at) (uf-path-span))
+                (set path-mark (cells-at recs (+ r (uf-path-at))))
+                (set cur 1)
+                (if (>= i ib)
+                  (do (copy-field out recs r base (uf-query-at) (uf-query-span))
+                      (set cur 0)
+                      (set state (st-done)))
+                  (let [^I32 c (cells-at in i)]
+                    (if (== c 63)
+                      (do (close-span recs out r cur)
+                          (set i (+ i 1))
+                          (set-field recs r (uf-query-at) (cells-len out))
+                          (set cur 2)
+                          (set state (st-query)))
+                      (if (== c 35)
+                        (do (close-span recs out r cur)
+                            (copy-field out recs r base (uf-query-at) (uf-query-span))
+                            (set i (+ i 1))
+                            (set-field recs r (uf-frag-at) (cells-len out))
+                            (set cur 3)
+                            (set state (st-fragment)))
+                        (do (shorten-path out recs r path-mark code)
+                            (cells-push out 47)
+                            (set state (st-path)))))))))))
+
+    (if (== state (st-relative-slash))
+      (do (if (== special 1)
+            (if (< i ib)
+              (if (== (slash-like (cells-at in i) 1) 1)
+                (do (set i (+ i 1))
+                    (set state (st-special-auth-ignore))))))
+          (if (== state (st-relative-slash))
+            (if (< i ib)
+              (if (== (cells-at in i) 47)
+                (do (set i (+ i 1))
+                    (set state (st-authority))))))
+          (if (== state (st-relative-slash))
+            (do (copy-field out recs r base (uf-user-at) (uf-user-span))
+                (copy-field out recs r base (uf-pass-at) (uf-pass-span))
+                (copy-field out recs r base (uf-host-at) (uf-host-span))
+                (set-field recs r (uf-port) (cells-at recs (+ base (uf-port))))
+                (set-field recs r (uf-path-at) (cells-len out))
+                (set path-mark (cells-len out))
+                (set cur 1)
+                (cells-push out 47)
+                (set state (st-path))))))
+
+    (if (== state (st-special-auth-ignore))
+      (do (let [^:mut ^I32 skipping 1]
+            (while (== skipping 1)
+              (if (>= i ib)
+                (set skipping 0)
+                (if (== (slash-like (cells-at in i) 1) 1)
+                  (set i (+ i 1))
+                  (set skipping 0)))))
+          (set state (st-authority))))
+
+    ;; ---- authority, host, port
+    (if (== state (st-authority))
+      (do (set aend (scan-authority in i ib special))
+          (let [^I32 at (authority-split in i aend)]
+            (if (>= at 0)
+              (do (if (== at (- aend 1)) (set state (st-fail)))
+                  (if (== (- aend (+ at 1)) 0) (set state (st-fail)))
+                  (if (!= state (st-fail))
+                    (let [^I32 colon (scan-host-end in i at)
+                          ^I32 uat (cells-len out)
+                          ^:mut ^I32 k i]
+                      (while (< k colon)
+                        (do (push-encoded out (es-userinfo) (cells-at in k))
+                            (set k (+ k 1))))
+                      (set-field recs r (uf-user-at) uat)
+                      (set-field recs r (uf-user-span) (- (cells-len out) uat))
+                      (if (< colon at)
+                        (let [^I32 pat (cells-len out)
+                              ^:mut ^I32 m (+ colon 1)]
+                          (while (< m at)
+                            (do (push-encoded out (es-userinfo) (cells-at in m))
+                                (set m (+ m 1))))
+                          (set-field recs r (uf-pass-at) pat)
+                          (set-field recs r (uf-pass-span) (- (cells-len out) pat))))
+                      (set i (+ at 1)))))))
+          (if (!= state (st-fail)) (set state (st-host)))))
+
+    (if (== state (st-host))
+      (let [^I32 hend (scan-host-end in i aend)]
+        ;; AN EMPTY HOST BEFORE A `:` IS A FAILURE FOR ANY SCHEME -- `sc://:/`
+        ;; is refused and `sc://` is not. Only the terminator case is about
+        ;; being special.
+        (if (== hend i)
+          (if (< hend aend)
+            (set state (st-fail))
+            (if (== special 1) (set state (st-fail)))))
+        (if (!= state (st-fail))
+          (let [^I32 hat (cells-len out)
+                ^I32 span (parse-host out tmp in i hend special)]
+            (if (== span -2)
+              (do (set-field recs r (uf-reason) (rs-idna))
+                  (set state (st-fail)))
+              (if (< span 0)
+                (set state (st-fail))
+                (do (set-field recs r (uf-host-at) hat)
+                    (set-field recs r (uf-host-span) span)
+                    (set i hend)
+                    (if (< i aend)
+                      (do (set i (+ i 1))
+                          (set state (st-port)))
+                      (set state (st-path-start))))))))))
+
+    (if (== state (st-port))
+      (let [^:mut ^I32 v 0
+            ^:mut ^I32 n 0]
+        (while (< i aend)
+          (let [^I32 c (cells-at in i)]
+            (if (== (is-digit c) 0) (set state (st-fail)))
+            (if (== state (st-port))
+              (do (set v (+ (* v 10) (- c 48)))
+                  (if (> v 65535) (set state (st-fail)))
+                  (set n (+ n 1))
+                  (set i (+ i 1)))
+              (set i aend))))
+        (if (!= state (st-fail))
+          (do (if (> n 0)
+                (if (!= v (default-port code))
+                  (set-field recs r (uf-port) v)))
+              (set state (st-path-start))))))
+    (return (finish2 out recs tmp in i ib base r state special code path-mark
+                     cur aend))))
+
+(defn ^I32 finish2 [^:mut ^Cells out ^:mut ^Cells recs ^:mut ^Cells tmp
+                    ^Cells in ^I32 i0 ^I32 ib ^I32 base ^I32 r ^I32 state0
+                    ^I32 special0 ^I32 code0 ^I32 path-mark0 ^I32 cur0
+                    ^I32 aend]
+  (comment "The file states and the path, query and fragment.")
+  (let [^:mut ^I32 i i0
+        ^:mut ^I32 state state0
+        ^:mut ^I32 special special0
+        ^:mut ^I32 code code0
+        ^:mut ^I32 path-mark path-mark0
+        ^:mut ^I32 cur cur0]
+
+    (if (== state (st-file))
+      (do (set special 1)
+          (set code (sc-file))
+          (set-field recs r (uf-special) 1)
+          (set-field recs r (uf-host-at) (cells-len out))
+          (set-field recs r (uf-host-span) 0)
+          (if (< i ib)
+            (if (== (slash-like (cells-at in i) 1) 1)
+              (do (set i (+ i 1))
+                  (set state (st-file-slash)))))
+          (if (== state (st-file))
+            (if (>= base 0)
+              (if (== (cells-at recs (+ base (uf-special))) 1)
+                (if (== (scheme-code out (cells-at recs (+ base (uf-scheme-at)))
+                                     (cells-at recs (+ base (uf-scheme-span))))
+                        (sc-file))
+                  (do (copy-field out recs r base (uf-host-at) (uf-host-span))
+                      (copy-field out recs r base (uf-path-at) (uf-path-span))
+                      (set path-mark (cells-at recs (+ r (uf-path-at))))
+                      (set cur 1)
+                      (if (>= i ib)
+                        (do (copy-field out recs r base (uf-query-at) (uf-query-span))
+                            ;; The query was copied AFTER the path, so the path
+                            ;; is no longer what is being written -- leaving
+                            ;; `cur` at the path made its span reach over the
+                            ;; query and `file:///test?test` had a path of
+                            ;; `/testtest`.
+                            (set cur 0)
+                            (set state (st-done)))
+                        (let [^I32 c (cells-at in i)]
+                          (if (== c 63)
+                            (do (close-span recs out r cur)
+                                (set i (+ i 1))
+                                (set-field recs r (uf-query-at) (cells-len out))
+                                (set cur 2)
+                                (set state (st-query)))
+                            (if (== c 35)
+                              (do (close-span recs out r cur)
+                                  (copy-field out recs r base (uf-query-at) (uf-query-span))
+                                  (set i (+ i 1))
+                                  (set-field recs r (uf-frag-at) (cells-len out))
+                                  (set cur 3)
+                                  (set state (st-fragment)))
+                              (do (if (== (starts-drive in i ib) 0)
+                                    (shorten-path out recs r path-mark code)
+                                    (cells-drop out path-mark))
+                                  (cells-push out 47)
+                                  (set state (st-path))))))))))))
+          (if (== state (st-file))
+            (do (set-field recs r (uf-path-at) (cells-len out))
+                (set path-mark (cells-len out))
+                (set cur 1)
+                (cells-push out 47)
+                (set state (st-path))))))
+
+    (if (== state (st-file-slash))
+      (do (if (< i ib)
+            (if (== (slash-like (cells-at in i) 1) 1)
+              (do (set i (+ i 1))
+                  (set state (st-file-host)))))
+          (if (== state (st-file-slash))
+            (do
+              ;; A `file:` base lends its host, and its DRIVE LETTER: a
+              ;; relative `/foo` under `file:///C:/x` is `/C:/foo`, because a
+              ;; path that lost its drive is a path on the wrong disk.
+              (if (>= base 0)
+                (if (== (scheme-code out (cells-at recs (+ base (uf-scheme-at)))
+                                     (cells-at recs (+ base (uf-scheme-span))))
+                        (sc-file))
+                  (copy-field out recs r base (uf-host-at) (uf-host-span))))
+              (set-field recs r (uf-path-at) (cells-len out))
+              (set path-mark (cells-len out))
+              (if (>= base 0)
+                (if (== (scheme-code out (cells-at recs (+ base (uf-scheme-at)))
+                                     (cells-at recs (+ base (uf-scheme-span))))
+                        (sc-file))
+                  (if (== (starts-drive in i ib) 0)
+                    (let [^I32 bp (cells-at recs (+ base (uf-path-at)))
+                          ^I32 bn (cells-at recs (+ base (uf-path-span)))]
+                      (if (> bn 1)
+                        (let [^I32 e (first-seg-end out bp bn)]
+                          (if (== (drive-letter out (+ bp 1) e 1) 1)
+                            (push-self out bp (- e bp)))))))))
+              (set cur 1)
+              (cells-push out 47)
+              (set state (st-path))))))
+
+    (if (== state (st-file-host))
+      (let [^I32 hend (scan-authority in i ib 1)]
+        (if (== (drive-letter in i hend 0) 1)
+          (do (set-field recs r (uf-path-at) (cells-len out))
+              (set path-mark (cells-len out))
+              (set cur 1)
+              (cells-push out 47)
+              (set state (st-path)))
+          (if (== hend i)
+            (do (set-field recs r (uf-host-at) (cells-len out))
+                (set-field recs r (uf-host-span) 0)
+                (set i hend)
+                (set state (st-path-start)))
+            (let [^I32 hat (cells-len out)
+                  ^I32 span (parse-host out tmp in i hend 1)]
+              (if (== span -2)
+                (do (set-field recs r (uf-reason) (rs-idna))
+                    (set state (st-fail)))
+                (if (< span 0)
+                  (set state (st-fail))
+                  (do ;; `file://localhost/x` IS `file:///x`, which the
+                      ;; standard says in those words.
+                      (if (== (is-localhost out hat span) 1)
+                        (cells-drop out hat))
+                      (set-field recs r (uf-host-at) hat)
+                      (set-field recs r (uf-host-span) (- (cells-len out) hat))
+                      (set i hend)
+                      (set state (st-path-start))))))))))
+
+    (if (== state (st-path-start))
+      (do (set-field recs r (uf-path-at) (cells-len out))
+          (set path-mark (cells-len out))
+          (set cur 1)
+          (if (== special 1)
+            (do (if (< i ib)
+                  (if (== (slash-like (cells-at in i) 1) 1)
+                    (set i (+ i 1))))
+                (cells-push out 47)
+                (set state (st-path)))
+            (if (>= i ib)
+              (set state (st-done))
+              (let [^I32 c (cells-at in i)]
+                (if (== c 63)
+                  (do (set i (+ i 1))
+                      (set-field recs r (uf-path-span) 0)
+                      (set-field recs r (uf-query-at) (cells-len out))
+                      (set cur 2)
+                      (set state (st-query)))
+                  (if (== c 35)
+                    (do (set i (+ i 1))
+                        (set-field recs r (uf-path-span) 0)
+                        (set-field recs r (uf-frag-at) (cells-len out))
+                        (set cur 3)
+                        (set state (st-fragment)))
+                    (do (if (== c 47) (set i (+ i 1)))
+                        (cells-push out 47)
+                        (set state (st-path))))))))))
+
+    (while (== state (st-path))
+      (if (>= i ib)
+        (do (path-segment out recs r path-mark code special 0)
+            (set state (st-done)))
+        (let [^I32 c (cells-at in i)]
+          (if (== (slash-like c special) 1)
+            (do (path-segment out recs r path-mark code special 1)
+                (cells-push out 47)
+                (set i (+ i 1)))
+            (if (== c 63)
+              (do (path-segment out recs r path-mark code special 0)
+                  (close-span recs out r cur)
+                  (set i (+ i 1))
+                  (set-field recs r (uf-query-at) (cells-len out))
+                  (set cur 2)
+                  (set state (st-query)))
+              (if (== c 35)
+                (do (path-segment out recs r path-mark code special 0)
+                    (close-span recs out r cur)
+                    (set i (+ i 1))
+                    (set-field recs r (uf-frag-at) (cells-len out))
+                    (set cur 3)
+                    (set state (st-fragment)))
+                (do (push-encoded out (es-path) c)
+                    (set i (+ i 1)))))))))
+
+    (while (== state (st-opaque-path))
+      (if (>= i ib)
+        (set state (st-done))
+        (let [^I32 c (cells-at in i)]
+          (if (== c 63)
+            (do (close-span recs out r cur)
+                (set i (+ i 1))
+                (set-field recs r (uf-query-at) (cells-len out))
+                (set cur 2)
+                (set state (st-query)))
+            (if (== c 35)
+              (do (close-span recs out r cur)
+                  (set i (+ i 1))
+                  (set-field recs r (uf-frag-at) (cells-len out))
+                  (set cur 3)
+                  (set state (st-fragment)))
+              (let [^:mut ^I32 written 0]
+                ;; A SPACE IMMEDIATELY BEFORE `?` OR `#` IS ENCODED, and one
+                ;; anywhere else in an opaque path is not. Without it
+                ;; `non-special:opaque ?hi` re-parses with a shorter path,
+                ;; because the space would be stripped as trailing.
+                ;;
+                ;; A FLAG AND NOT A SENTINEL VALUE. The first version set `c`
+                ;; to zero to mean `already written`, and an opaque path may
+                ;; contain a real NUL -- `non-special:\0y` lost it.
+                (if (== c 32)
+                  (if (< (+ i 1) ib)
+                    (if (== (query-or-frag (cells-at in (+ i 1))) 1)
+                      (do (cells-push out 37)
+                          (cells-push out 50)
+                          (cells-push out 48)
+                          (set written 1)))))
+                (if (== written 0) (push-encoded out (es-c0) c))
+                (set i (+ i 1))))))))
+
+    (while (== state (st-query))
+      (if (>= i ib)
+        (set state (st-done))
+        (let [^I32 c (cells-at in i)]
+          (if (== c 35)
+            (do (close-span recs out r cur)
+                (set i (+ i 1))
+                (set-field recs r (uf-frag-at) (cells-len out))
+                (set cur 3)
+                (set state (st-fragment)))
+            (do (if (== special 1)
+                  (push-encoded out (es-special-query) c)
+                  (push-encoded out (es-query) c))
+                (set i (+ i 1)))))))
+
+    (while (== state (st-fragment))
+      (if (>= i ib)
+        (set state (st-done))
+        (do (push-encoded out (es-fragment) (cells-at in i))
+            (set i (+ i 1)))))
+
+    (if (== state (st-fail)) (return r))
+    (close-span recs out r cur)
+    (set-field recs r (uf-valid) 1)
+    (return r)))
+
+(defn ^I32 path-segment [^:mut ^Cells out ^Cells recs ^I32 r ^I32 path-mark
+                         ^I32 code ^I32 special ^I32 more]
+  (comment "One segment is complete. `more` says a slash follows, which is")
+  (comment "what decides whether a dot segment leaves an empty one behind.")
+  (let [^I32 e (cells-len out)
+        ^I32 s (seg-start-of out path-mark e)
+        ^I32 kind (dot-kind out s e)]
+    (if (== kind 2)
+      (do (cells-drop out (- s 1))
+          (shorten-path out recs r path-mark code)
+          (if (== more 0) (cells-push out 47))
+          (return 2)))
+    (if (== kind 1)
+      (do (cells-drop out (- s 1))
+          (if (== more 0) (cells-push out 47))
+          (return 1)))
+    ;; A `file:` path whose first segment is a drive letter is normalized:
+    ;; `C|` becomes `C:`, which is the one place a path is rewritten.
+    (if (== code (sc-file))
+      (if (== s (+ path-mark 1))
+        (if (== (drive-letter out s e 0) 1)
+          (cells-set out (+ s 1) 58))))
+    (return 0)))
+
+;; ---------------------------------------------------------- serialization
+(defn ^:pub ^I32 serialize [^:mut ^Cells sink ^Cells out ^Cells recs ^I32 r]
+  (comment "The standard's URL serializer, onto the end of `sink`.")
+  (comment "")
+  (comment "THE `/.` IS NOT A TYPO. A URL with no host whose path begins with")
+  (comment "two slashes would re-parse as having one -- `non-spec:/.//p` and")
+  (comment "`non-spec://p` are different URLs and the first has to survive a")
+  (comment "round trip, so the serializer writes a `/.` that the parser eats.")
+  (push-run sink out (cells-at recs (+ r (uf-scheme-at)))
+            (cells-at recs (+ r (uf-scheme-span))))
+  (cells-push sink 58)
+  (let [^I32 hspan (cells-at recs (+ r (uf-host-span)))
+        ^I32 uspan (cells-at recs (+ r (uf-user-span)))
+        ^I32 pspan (cells-at recs (+ r (uf-pass-span)))
+        ;; NOT `port`: Go's generated module imports a package by that
+        ;; name, and a local would shadow it.
+        ^I32 pnum (cells-at recs (+ r (uf-port)))
+        ^I32 path-at (cells-at recs (+ r (uf-path-at)))
+        ^I32 path-span (cells-at recs (+ r (uf-path-span)))]
+    (if (>= hspan 0)
+      (do (cells-push sink 47)
+          (cells-push sink 47)
+          (if (> (+ uspan pspan) 0)
+            (do (push-run sink out (cells-at recs (+ r (uf-user-at))) uspan)
+                (if (> pspan 0)
+                  (do (cells-push sink 58)
+                      (push-run sink out (cells-at recs (+ r (uf-pass-at))) pspan)))
+                (cells-push sink 64)))
+          (push-run sink out (cells-at recs (+ r (uf-host-at))) hspan)
+          (if (>= pnum 0)
+            (do (cells-push sink 58)
+                (push-decimal sink pnum))))
+      (if (== (cells-at recs (+ r (uf-opaque))) 0)
+        (if (> path-span 1)
+          (if (== (cells-at out path-at) 47)
+            (if (== (cells-at out (+ path-at 1)) 47)
+              (do (cells-push sink 47)
+                  (cells-push sink 46)))))))
+    (push-run sink out path-at path-span)
+    (let [^I32 qspan (cells-at recs (+ r (uf-query-span)))]
+      (if (>= qspan 0)
+        (do (cells-push sink 63)
+            (push-run sink out (cells-at recs (+ r (uf-query-at))) qspan))))
+    (let [^I32 fspan (cells-at recs (+ r (uf-frag-span)))]
+      (if (>= fspan 0)
+        (do (cells-push sink 35)
+            (push-run sink out (cells-at recs (+ r (uf-frag-at))) fspan)))))
+  (return 0))
+
+(defn ^I32 is-localhost [^Cells out ^I32 at ^I32 span]
+  (if (!= span 9) (return 0))
+  (if (!= (cells-at out at) 108) (return 0))
+  (if (!= (cells-at out (+ at 1)) 111) (return 0))
+  (if (!= (cells-at out (+ at 2)) 99) (return 0))
+  (if (!= (cells-at out (+ at 3)) 97) (return 0))
+  (if (!= (cells-at out (+ at 4)) 108) (return 0))
+  (if (!= (cells-at out (+ at 5)) 104) (return 0))
+  (if (!= (cells-at out (+ at 6)) 111) (return 0))
+  (if (!= (cells-at out (+ at 7)) 115) (return 0))
+  (if (!= (cells-at out (+ at 8)) 116) (return 0))
+  (return 1))
+
+(defn ^I32 query-or-frag [^I32 c]
+  (if (== c 63) (return 1))
+  (if (== c 35) (return 1))
+  (return 0))
+
+;; ----------------------------------------------------------------- probe
+(defn ^:pub ^I32 probe [^:mut ^Cells out ^:mut ^Cells recs ^:mut ^Cells tmp
+                        ^:mut ^Cells in ^:mut ^Cells sink ^Blob href
+                        ^Blob base]
+  (comment "One relative URL against one base, checksummed -- so the four")
+  (comment "languages have to agree about a resolution and not merely about")
+  (comment "a corpus harness one of them runs.")
+  (comment "")
+  (comment "The checksum is taken MODULO 65521 at every step. Multiplying an")
+  (comment "accumulator by 31 and letting it wrap is four languages agreeing")
+  (comment "about overflow, which is a different bet from the one this gate")
+  (comment "is making.")
+  (let [^I32 bat (cells-len in)
+        ^I32 bn (clean in base 0 (blob-len base))
+        ^I32 br (parse out recs tmp in bat (+ bat bn) -1)
+        ^I32 at (cells-len in)
+        ^I32 n (clean in href 0 (blob-len href))
+        ^I32 r (parse out recs tmp in at (+ at n) br)]
+    (if (== (cells-at recs (+ r (uf-valid))) 0) (return -1))
+    (serialize sink out recs r)
+    (let [^:mut ^I32 h 17
+          ^:mut ^I32 k 0
+          ^I32 e (cells-len sink)]
+      (while (< k e)
+        (do (set h (rem (+ (* h 31) (cells-at sink k)) 65521))
+            (set k (+ k 1))))
+      ;; Plus the shape, because two different parses can serialize the same.
+      (set h (rem (+ (* h 31) (+ (cells-at recs (+ r (uf-host-span))) 2)) 65521))
+      (set h (rem (+ (* h 31) (+ (cells-at recs (+ r (uf-port))) 2)) 65521))
+      (set h (rem (+ (* h 31) (+ (cells-at recs (+ r (uf-query-span))) 2)) 65521))
+      (return h))))

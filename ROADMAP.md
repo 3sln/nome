@@ -518,9 +518,46 @@ live with it.
     and the `Document` carries the resources, so kin code RECEIVES blobs and
     never fetches one. Ownership made a design error visible that reading had
     not.
+  - [x] **Base-URL resolution: the URL Standard's parser, in kin.**
+    `kin/url.kin`, **880 of 880** against WPT's `url/resources/urltestdata.json`
+    (vendored verbatim), with 13 further rows needing IDNA and named on every
+    run. In the identity gate as `37629` — four languages resolving
+    `../.././d/../e/.//f?x=1&y=2#z` against
+    `http://User:Pw@Example.COM:80/a/b/c?q#f` and agreeing, and agreeing with
+    a browser: `http://User:Pw@example.com/e//f?x=1&y=2#z`.
+
+    **In kin because four hand-written resolvers would disagree**, and about
+    things nobody would think to test: `..` past the root, a drive letter after
+    `file:`, whether `http://a@b@c/` has a username. SPEC §5.3 rule 3 names the
+    URL standard, and a document engine resolves URLs constantly — `src`,
+    `href`, `url()`, `@import`, `@font-face src`.
+
+    Three of the standard's states BUFFER — scheme, authority, host — and an
+    append-only arena cannot un-append, so each is written as "find the
+    delimiter first, then read the run once, knowing what it is". The
+    authority is the case that proves the restructuring is faithful: the
+    standard processes each `@` as it arrives, prepending `%40` to the buffer
+    for every one after the first, and reading to the LAST `@` and encoding
+    once gives the same answer — `http://a:b@c:d@e/` is username `a`, password
+    `b%40c%3Ad` either way.
+
+    The path is the arena: `/` then segment, `/` then segment, exactly as the
+    standard serializes it, so *shorten the path* is a truncation to the
+    previous slash and needs no list.
+
+    An IPv4 part may be any 32-bit number, which does not fit an `I32`, so a
+    value is carried as (hi, lo) sixteen bits each — and OVERFLOW SATURATES
+    rather than failing, because `0x100000000` is a perfectly good number whose
+    address is refused for not fitting. Failing in the number parser instead
+    made it a domain name.
+
+    - [ ] **IDNA** — 13 rows. A non-ASCII domain needs Unicode normalisation
+      and punycode, which is a table and an algorithm nome does not have.
+      `uf-reason` says `rs-idna` when the parser refuses at the one place IDNA
+      would have been used, so the harness counts them from what the parser
+      said rather than from a list of names.
   - [ ] **Still to do**: a real registry (config-driven rather than a fixed
-    dispatch), `data:`, base-URL resolution, the per-run cache, and deny
-    distinct from absent.
+    dispatch), `data:`, the per-run cache, and deny distinct from absent.
   - [x] **A port originates its failure the way its language does.** The ports
     used to fail by UNWINDING — a panic in Rust and Go, an exception in Java
     and C#. Java and C# would do that anyway; it was wrong for the other two,
@@ -1477,6 +1514,10 @@ would rather kin stayed still).
 | [ ] | D138 | A host-linked form declares whether it can FAIL, in the target's ANSWER beside the template rather than in it | `^:throws` on a kin `defn` reaches every call site through the emitter `defn` registers; a host form registers a template, and a template describes a spelling — it cannot describe a return convention. So `port.ResourceGet(url)` came out assigned to one variable while the Go function returned two. Rust appends `?`, Go hoists and checks, Java and C# unwind (kin `8a4a0cb`) |
 | [ ] | D139 | **kin never constructs a failure**, and P0.2e's question does not have to be answered | Every failure in nome originates at a PORT — a resource that will not load, a font that will not parse, a limit exceeded — and the host builds it in its own language's terms. kin only ever propagates, which it already did. This was the fourth possibility P0.2e recorded, and `resource-get` is the first case that tests it rather than predicting it: none of the three options that would have widened kin or published one target's internals was taken |
 | [ ] | D140 | Whether a port can fail is compared across the four host trees, like its arity | A port made fallible in two languages and not in the other two COMPILES EVERYWHERE, because each target's code is internally consistent, and means something different in half of it. No generated call fails to build, so nothing but the comparison can see it — defeating one tree's `:throws` was checked to turn `bb hosts` red, naming all four sites |
+| [ ] | D141 | URL parsing and base resolution are in KIN, not in each host | SPEC §5.3 rule 3 names the URL Standard, and a document engine resolves URLs constantly. Four hand-written resolvers would disagree about `..` past the root, a drive letter after `file:`, and whether `http://a@b@c/` has a username — and nothing would say so. 880 of 880 against WPT's corpus, and in the identity gate |
+| [ ] | D142 | The three BUFFERING states of the URL parser are rewritten as scans | Scheme, authority and host all accumulate text and decide what it was at a delimiter, and an append-only arena cannot un-append. Reading to the delimiter first and then reading the run once gives the same answer — the authority is the proof, where the standard's per-`@` `%40` prepending and one encode-to-the-last-`@` agree on `http://a:b@c:d@e/` |
+| [ ] | D143 | The path is stored as the standard SERIALIZES it — `/` then segment — rather than as a list of segments | *Shorten the path* becomes a truncation to the previous slash, and the serializer becomes a copy. A list would need allocation, which kin does not have, and a parallel array of offsets would be a second copy of a fact the text already carries |
+| [ ] | D144 | An IPv4 number that OVERFLOWS saturates; it does not fail | `0x100000000` is a perfectly good number, and the reason the address is refused is that it does not fit in four bytes. Failing in the number parser made `ends in a number` answer false, which made it a domain name — accepted, where the standard refuses it |
 | [ ] | D126 | The flattened tree answers a node's CHILDREN, not its successor | A flattened `next sibling` would have to know how the node was reached -- as a slot's assignment or as a plain child -- and there is nowhere to keep that. Children at a time needs no memory of the walk, and it is the shape layout wants: a box tree is built from a node's children |
 | [ ] | D125 | A slot's assignment is stored ONE WAY and derived the other | `slotof[n]` is the slot a node went to; a slot's list is the host's children whose `slotof` is that slot, in tree order. Storing the list as well would be storing the same fact twice, and two copies of a fact are a chance for them to disagree -- which is the bug an arena is supposed to make impossible |
 | [ ] | D124 | A pipeline's exit status is the gate, and reading its tail is not | The identity gate had been failing on the Rust arm for a commit, because `check … \| tail -3` shows three of four targets and the pipeline's status is `tail`'s. The rule is to read what the gate RETURNS; a gate whose output is skimmed is a gate that has been turned off |
