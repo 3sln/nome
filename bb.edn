@@ -25,5 +25,7 @@
            :task (shell "kin/scripts/shaping")}
   treeconf {:doc "How much of the WPT tree-construction corpus builds?"
             :task (apply shell "kin/scripts/treeconf" (concat *command-line-args* ["" ""]))}
+  csstokens {:doc "How much of the CSS tokenizer corpus passes?"
+             :task (apply shell "kin/scripts/csstokens" (concat *command-line-args* ["" ""]))}
   conformance {:doc "How much of the html5lib tokenizer suite passes?"
                :task (apply shell "kin/scripts/conformance" *command-line-args*)}}}

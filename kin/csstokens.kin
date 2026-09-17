@@ -1,0 +1,668 @@
+;; P2.9a: the CSS tokenizer, Syntax Level 3.
+;;
+;; Same shape as the HTML one and for the same reasons: `kind start span`
+;; triples into a `Cells`, offsets into the input rather than strings, because
+;; `kin.lang` cannot allocate and a tokenizer handing out slices of its input
+;; is what a fast one does anyway.
+;;
+;; CSS IS EASIER THAN HTML HERE. There is no content model, so no state a tree
+;; can change -- `consume a token` is a pure function of the input and its
+;; position, and the whole tokenizer is one dispatch on the next code point.
+;; What it does have that HTML does not is ESCAPES, which can appear inside
+;; every name and string, and NUMBERS, which need three tokens' worth of
+;; lookahead to tell `1e5` from `1em` from `1`.
+(ns nome.csstokens
+  (:require [nome.lang :refer [I32 Blob Cells]]
+            [nome.port :refer [blob-len blob-u8 cells-push cells-len cells-at]]
+            [nome.dom :refer [utf8-size utf8-cp]]
+            [kin.lang :refer [defn return let set while if comment do
+                              + - * < > <= >= == != quot]]))
+
+;; ---------------------------------------------------------------- the kinds
+;;
+;; Numbered in the order CSS Syntax 4 lists them, so a reader can check the
+;; set against the spec without a mapping table.
+(defn ^:pub ^I32 ct-ident [] (return 0))
+(defn ^:pub ^I32 ct-function [] (return 1))
+(defn ^:pub ^I32 ct-at-keyword [] (return 2))
+(defn ^:pub ^I32 ct-hash [] (return 3))
+(defn ^:pub ^I32 ct-string [] (return 4))
+(defn ^:pub ^I32 ct-bad-string [] (return 5))
+(defn ^:pub ^I32 ct-url [] (return 6))
+(defn ^:pub ^I32 ct-bad-url [] (return 7))
+(defn ^:pub ^I32 ct-delim [] (return 8))
+(defn ^:pub ^I32 ct-number [] (return 9))
+(defn ^:pub ^I32 ct-percentage [] (return 10))
+(defn ^:pub ^I32 ct-dimension [] (return 11))
+(defn ^:pub ^I32 ct-whitespace [] (return 12))
+(defn ^:pub ^I32 ct-cdo [] (return 13))
+(defn ^:pub ^I32 ct-cdc [] (return 14))
+(defn ^:pub ^I32 ct-colon [] (return 15))
+(defn ^:pub ^I32 ct-semicolon [] (return 16))
+(defn ^:pub ^I32 ct-comma [] (return 17))
+(defn ^:pub ^I32 ct-lbracket [] (return 18))
+(defn ^:pub ^I32 ct-rbracket [] (return 19))
+(defn ^:pub ^I32 ct-lparen [] (return 20))
+(defn ^:pub ^I32 ct-rparen [] (return 21))
+(defn ^:pub ^I32 ct-lbrace [] (return 22))
+(defn ^:pub ^I32 ct-rbrace [] (return 23))
+;; A COMMENT IS NOT A TOKEN in the spec -- it is consumed and discarded. nome
+;; emits one anyway, because a print engine that reformats CSS wants them and
+;; a consumer that does not can skip a kind. It is the only token here the
+;; spec does not have.
+(defn ^:pub ^I32 ct-comment [] (return 24))
+
+;; A HASH IS EITHER AN ID OR NOT, which is the one flag the spec attaches to a
+;; token that changes what it means: `#foo` can be an id selector and `#0` can
+;; only ever be a colour. The flag rides in the token after it.
+(defn ^:pub ^I32 ct-hash-id [] (return 25))
+;; A NUMBER IS EITHER AN INTEGER OR NOT, likewise.
+(defn ^:pub ^I32 ct-integer [] (return 26))
+;; A dimension's unit, as a span: `10px` is a dimension token spanning `10px`
+;; and a unit token spanning `px`.
+(defn ^:pub ^I32 ct-unit [] (return 27))
+
+;; ------------------------------------------------------------- code points
+(defn ^I32 c-tab [] (return 9))
+(defn ^I32 c-lf [] (return 10))
+(defn ^I32 c-ff [] (return 12))
+(defn ^I32 c-cr [] (return 13))
+(defn ^I32 c-space [] (return 32))
+(defn ^I32 c-quote [] (return 34))
+(defn ^I32 c-hash [] (return 35))
+(defn ^I32 c-apos [] (return 39))
+(defn ^I32 c-lparen [] (return 40))
+(defn ^I32 c-rparen [] (return 41))
+(defn ^I32 c-plus [] (return 43))
+(defn ^I32 c-comma [] (return 44))
+(defn ^I32 c-minus [] (return 45))
+(defn ^I32 c-dot [] (return 46))
+(defn ^I32 c-slash [] (return 47))
+(defn ^I32 c-colon [] (return 58))
+(defn ^I32 c-semi [] (return 59))
+(defn ^I32 c-lt [] (return 60))
+(defn ^I32 c-gt [] (return 62))
+(defn ^I32 c-at [] (return 64))
+(defn ^I32 c-lbracket [] (return 91))
+(defn ^I32 c-backslash [] (return 92))
+(defn ^I32 c-rbracket [] (return 93))
+(defn ^I32 c-lbrace [] (return 123))
+(defn ^I32 c-rbrace [] (return 125))
+(defn ^I32 c-star [] (return 42))
+(defn ^I32 c-under [] (return 95))
+(defn ^I32 c-e [] (return 101))
+(defn ^I32 c-e-upper [] (return 69))
+;; `c-e` and `c-E` would both be `cE` in Go, which is one name for two
+;; constants -- so the uppercase one says so.
+
+(defn ^:pub ^I32 cs-space [^I32 c]
+  (if (== c (c-space)) (return 1))
+  (if (== c (c-lf)) (return 1))
+  (if (== c (c-tab)) (return 1))
+  (if (== c (c-ff)) (return 1))
+  (if (== c (c-cr)) (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 cs-newline [^I32 c]
+  (comment "A newline for tokenizing: LF, CR or FF. Input preprocessing would")
+  (comment "fold CR and CRLF to LF before any of this, and nome does not do")
+  (comment "that pass -- it would move every offset -- so the tokenizer takes")
+  (comment "all three.")
+  (if (== c (c-lf)) (return 1))
+  (if (== c (c-cr)) (return 1))
+  (if (== c (c-ff)) (return 1))
+  (return 0))
+
+(defn ^I32 newline-wide [^Blob b ^I32 i ^I32 n]
+  (comment "One newline, counting CRLF as one.")
+  (if (>= i n)
+    (return 1))
+  (if (== (blob-u8 b i) (c-cr))
+    (if (< (+ i 1) n)
+      (if (== (blob-u8 b (+ i 1)) (c-lf))
+        (return 2))))
+  (return 1))
+
+(defn ^:pub ^I32 cs-digit [^I32 c]
+  (if (>= c 48) (if (<= c 57) (return 1)))
+  (return 0))
+
+(defn ^:pub ^I32 cs-hex [^I32 c]
+  (if (== (cs-digit c) 1) (return 1))
+  (if (>= c 97) (if (<= c 102) (return 1)))
+  (if (>= c 65) (if (<= c 70) (return 1)))
+  (return 0))
+
+(defn ^:pub ^I32 cs-ident-start [^I32 c]
+  (comment "A letter, an underscore, or ANY NON-ASCII CODE POINT. The last is")
+  (comment "why this takes a codepoint and not a byte: CSS lets an identifier")
+  (comment "start with any character above 0x7F, so `--café` is a name and")
+  (comment "the test cannot be made on one byte of UTF-8.")
+  (if (>= c 97) (if (<= c 122) (return 1)))
+  (if (>= c 65) (if (<= c 90) (return 1)))
+  (if (== c (c-under)) (return 1))
+  (if (>= c 128) (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 cs-ident [^I32 c]
+  (if (== (cs-ident-start c) 1) (return 1))
+  (if (== (cs-digit c) 1) (return 1))
+  (if (== c (c-minus)) (return 1))
+  (return 0))
+
+(defn ^I32 at [^Blob b ^I32 i ^I32 n]
+  (comment "The codepoint at `i`, or -1 past the end. One place asks, so the")
+  (comment "end of input is a value rather than a condition everywhere.")
+  (if (>= i n)
+    (return -1))
+  (return (utf8-cp b i n)))
+
+(defn ^I32 wide [^Blob b ^I32 i ^I32 n]
+  (comment "How many bytes the character at `i` takes; 1 past the end.")
+  (if (>= i n)
+    (return 1))
+  (return (utf8-size b i n)))
+
+(defn ^I32 emit3 [^:mut ^Cells s ^I32 kind ^I32 start ^I32 span]
+  (cells-push s kind)
+  (cells-push s start)
+  (cells-push s span)
+  (return 0))
+
+;; ------------------------------------------------------------- the escapes
+;;
+;; An escape can appear inside every name and every string, which is why it
+;; is the first thing here: nothing else can be written without it.
+
+(defn ^I32 escape-tail [^Blob b ^I32 k ^I32 n]
+  (comment "The one whitespace character a hex escape is allowed to eat.")
+  (if (>= k n)
+    (return k))
+  (if (== (cs-space (blob-u8 b k)) 0)
+    (return k))
+  ;; A CRLF counts as one.
+  (if (== (blob-u8 b k) (c-cr))
+    (if (< (+ k 1) n)
+      (if (== (blob-u8 b (+ k 1)) (c-lf))
+        (return (+ k 2)))))
+  (return (+ k 1)))
+
+(defn ^:pub ^I32 escape-end [^Blob b ^I32 i ^I32 n]
+  (comment "Past a `\\` escape beginning at `i`. A hex escape runs up to six")
+  (comment "digits and then swallows ONE following whitespace -- which is how")
+  (comment "`\\41 B` is `AB` and not `A B`.")
+  (let [^I32 j (+ i 1)]
+    (if (>= j n)
+      (return j))
+    (if (== (cs-hex (blob-u8 b j)) 0)
+      ;; Any other character escapes as itself, and may be multi-byte.
+      (return (+ j (wide b j n))))
+    (let [^:mut ^I32 k j
+          ^:mut ^I32 seen 0]
+      (while (< k n)
+        (do (if (>= seen 6)
+              (return (escape-tail b k n)))
+            (if (== (cs-hex (blob-u8 b k)) 0)
+              (return (escape-tail b k n)))
+            (set seen (+ seen 1))
+            (set k (+ k 1))))
+      (return k))))
+
+(defn ^:pub ^I32 valid-escape [^Blob b ^I32 i ^I32 n]
+  (comment "Is there a valid escape at `i`? A `\\` that is not a newline.")
+  (if (>= i n)
+    (return 0))
+  (if (!= (blob-u8 b i) (c-backslash))
+    (return 0))
+  (if (>= (+ i 1) n)
+    (return 0))
+  (if (== (blob-u8 b (+ i 1)) (c-lf))
+    (return 0))
+  (return 1))
+
+;; --------------------------------------------------------------- the names
+
+(defn ^:pub ^I32 name-end [^Blob b ^I32 i ^I32 n]
+  (comment "Past a run of name code points and escapes.")
+  (let [^:mut ^I32 j i]
+    (while (< j n)
+      (do (if (== (valid-escape b j n) 1)
+            (set j (escape-end b j n))
+            (let [^I32 c (at b j n)]
+              (if (== (cs-ident c) 0)
+                (return j))
+              (set j (+ j (wide b j n))))))
+      )
+    (return j)))
+
+(defn ^:pub ^I32 starts-ident [^Blob b ^I32 i ^I32 n]
+  (comment "Would an identifier start here? Three shapes: a name character,")
+  (comment "a `-` followed by a name character or another `-`, or a `-`")
+  (comment "followed by an escape. `--` alone is an identifier, which is what")
+  (comment "makes custom properties parse as names.")
+  (if (>= i n)
+    (return 0))
+  ;; AN ESCAPE STARTS AN IDENTIFIER, which is what makes `\75 rl(` a name at
+  ;; all and `10\70 x` a dimension rather than a number and an identifier.
+  (if (== (valid-escape b i n) 1)
+    (return 1))
+  (let [^I32 c (at b i n)]
+    (if (== (cs-ident-start c) 1)
+      (return 1))
+    (if (!= c (c-minus))
+      (return 0))
+    (if (>= (+ i 1) n)
+      (return 0))
+    (let [^I32 d (at b (+ i 1) n)]
+      (if (== (cs-ident-start d) 1)
+        (return 1))
+      (if (== d (c-minus))
+        (return 1))
+      (return (valid-escape b (+ i 1) n)))))
+
+;; ------------------------------------------------------------- the numbers
+
+(defn ^I32 digits-end [^Blob b ^I32 i ^I32 n]
+  (let [^:mut ^I32 j i]
+    (while (< j n)
+      (do (if (== (cs-digit (blob-u8 b j)) 0)
+            (return j))
+          (set j (+ j 1))))
+    (return j)))
+
+(defn ^I32 sign-number [^Blob b ^I32 i ^I32 n]
+  (if (>= i n)
+    (return 0))
+  (if (== (cs-digit (blob-u8 b i)) 1)
+    (return 1))
+  (if (!= (blob-u8 b i) (c-dot))
+    (return 0))
+  (if (>= (+ i 1) n)
+    (return 0))
+  (return (cs-digit (blob-u8 b (+ i 1)))))
+
+(defn ^I32 sign-skip [^Blob b ^I32 i ^I32 n]
+  (if (>= i n)
+    (return i))
+  (if (== (blob-u8 b i) (c-plus))
+    (return (+ i 1)))
+  (if (== (blob-u8 b i) (c-minus))
+    (return (+ i 1)))
+  (return i))
+
+(defn ^:pub ^I32 starts-number [^Blob b ^I32 i ^I32 n]
+  (comment "Would a number start here? A digit, or a sign or dot with the")
+  (comment "right thing after it.")
+  (if (>= i n)
+    (return 0))
+  (let [^I32 c (blob-u8 b i)]
+    (if (== (cs-digit c) 1)
+      (return 1))
+    (if (== c (c-dot))
+      (do (if (>= (+ i 1) n)
+            (return 0))
+          (return (cs-digit (blob-u8 b (+ i 1))))))
+    (if (== c (c-plus))
+      (return (sign-number b (+ i 1) n)))
+    (if (== c (c-minus))
+      (return (sign-number b (+ i 1) n)))
+    (return 0)))
+
+(defn ^:pub ^I32 number-end [^Blob b ^I32 i ^I32 n]
+  (comment "Past a number: sign, digits, a fraction, and an exponent. The")
+  (comment "exponent is the fiddly part -- `1e5` has one and `1em` does not,")
+  (comment "and telling them apart needs two characters of lookahead past")
+  (comment "the `e`.")
+  (let [^:mut ^I32 j (digits-end b (sign-skip b i n) n)]
+    (if (< (+ j 1) n)
+      (if (== (blob-u8 b j) (c-dot))
+        (if (== (cs-digit (blob-u8 b (+ j 1))) 1)
+          (set j (digits-end b (+ j 1) n)))))
+    (if (>= j n)
+      (return j))
+    (let [^I32 c (blob-u8 b j)]
+      (if (!= c (c-e))
+        (if (!= c (c-e-upper))
+          (return j)))
+      (let [^I32 k (sign-skip b (+ j 1) n)]
+        (if (>= k n)
+          (return j))
+        (if (== (cs-digit (blob-u8 b k)) 0)
+          (return j))
+        (return (digits-end b k n))))))
+
+(defn ^:pub ^I32 integer-number [^Blob b ^I32 i ^I32 e]
+  (comment "Is the number spanning `i`..`e` an integer? No dot and no")
+  (comment "exponent, which the spec calls its TYPE and which survives into")
+  (comment "the value: `1` and `1.0` are different tokens.")
+  (let [^:mut ^I32 j i]
+    (while (< j e)
+      (do (let [^I32 c (blob-u8 b j)]
+            (if (== c (c-dot))
+              (return 0))
+            (if (== c (c-e))
+              (return 0))
+            (if (== c (c-e-upper))
+              (return 0)))
+          (set j (+ j 1))))
+    (return 1)))
+
+;; ------------------------------------------------------------- the strings
+
+(defn ^I32 space-end [^Blob b ^I32 i ^I32 n]
+  (let [^:mut ^I32 j i]
+    (while (< j n)
+      (do (if (== (cs-space (blob-u8 b j)) 0)
+            (return j))
+          (set j (+ j 1))))
+    (return n)))
+
+(defn ^I32 lower-ascii [^I32 c]
+  (if (>= c 65)
+    (if (<= c 90)
+      (return (+ c 32))))
+  (return c))
+
+(defn ^I32 string-step [^Blob b ^I32 j ^I32 n]
+  (comment "Past one character of a string's body. A backslash is three")
+  (comment "things here: a LINE CONTINUATION before a newline, an escape")
+  (comment "before anything else, and itself at the very end of the input.")
+  (if (!= (blob-u8 b j) (c-backslash))
+    (return (+ j (wide b j n))))
+  (if (>= (+ j 1) n)
+    (return n))
+  (if (== (cs-newline (blob-u8 b (+ j 1))) 1)
+    (return (+ (+ j 1) (newline-wide b (+ j 1) n))))
+  (return (escape-end b j n)))
+
+(defn ^I32 string-token [^:mut ^Cells s ^Blob b ^I32 i ^I32 n]
+  (comment "A string, from its opening quote. A NEWLINE ENDS IT BADLY -- the")
+  (comment "spec emits a bad-string token and leaves the newline unconsumed,")
+  (comment "so the next token is the whitespace, which is how an unclosed")
+  (comment "string does not eat the rest of the stylesheet.")
+  (let [^I32 q (blob-u8 b i)
+        ^:mut ^I32 j (+ i 1)]
+    (while (< j n)
+      (let [^I32 c (blob-u8 b j)]
+        (if (== c q)
+          (do (emit3 s (ct-string) i (- (+ j 1) i))
+              (return (+ j 1))))
+        (if (== (cs-newline c) 1)
+          (do (emit3 s (ct-bad-string) i (- j i))
+              (return j)))
+        (set j (string-step b j n))))
+    (emit3 s (ct-string) i (- n i))
+    (return n)))
+
+
+;; ---------------------------------------------------------------- the urls
+
+(defn ^I32 bad-url-end [^Blob b ^I32 i ^I32 n]
+  (comment "\"Consume the remnants of a bad url\": to the `)` or the end,")
+  (comment "escapes and all, so a stray quote inside one cannot terminate it.")
+  (let [^:mut ^I32 j i]
+    (while (< j n)
+      (do (if (== (blob-u8 b j) (c-rparen))
+            (return (+ j 1)))
+          (if (== (valid-escape b j n) 1)
+            (set j (escape-end b j n))
+            (set j (+ j (wide b j n))))))
+    (return n)))
+
+(defn ^I32 url-gone [^:mut ^Cells s ^Blob b ^I32 j ^I32 n ^I32 from0]
+  (comment "A url that went wrong at `j`: consume the remnants and span the")
+  (comment "whole construct, which is what a consumer has to skip.")
+  (let [^I32 e (bad-url-end b j n)]
+    (emit3 s (ct-bad-url) from0 (- e from0))
+    (return e)))
+
+(defn ^I32 url-token [^:mut ^Cells s ^Blob b ^I32 i ^I32 n ^I32 from0]
+  (comment "An UNQUOTED url, from just past `url(`. A quoted one is not a")
+  (comment "url token at all -- it is a function token and a string, which")
+  (comment "the caller has already decided.")
+  (let [^I32 from (space-end b i n)
+        ^:mut ^I32 j from]
+    (while (< j n)
+      (do (let [^I32 c (blob-u8 b j)]
+            (if (== c (c-rparen))
+              (do (emit3 s (ct-url) from0 (- (+ j 1) from0))
+                  (return (+ j 1))))
+            (if (== (cs-space c) 1)
+              (let [^I32 k (space-end b j n)]
+                (if (>= k n)
+                  (do (emit3 s (ct-url) from0 (- n from0))
+                      (return n)))
+                (if (== (blob-u8 b k) (c-rparen))
+                  (do (emit3 s (ct-url) from0 (- (+ k 1) from0))
+                      (return (+ k 1))))
+                (let [^I32 e (bad-url-end b k n)]
+                  (emit3 s (ct-bad-url) from0 (- e from0))
+                  (return e))))
+            ;; A quote, a `(`, or a bad escape makes the whole thing bad.
+            (if (== c (c-quote))
+              (return (url-gone s b j n from0)))
+            (if (== c (c-apos))
+              (return (url-gone s b j n from0)))
+            (if (== c (c-lparen))
+              (return (url-gone s b j n from0)))
+            (if (== c (c-backslash))
+              (do (if (== (valid-escape b j n) 1)
+                    (set j (escape-end b j n))
+                    (return (url-gone s b j n from0))))
+              (set j (+ j (wide b j n))))))
+      )
+    (emit3 s (ct-url) from (- n from))
+    (return n)))
+
+
+(defn ^I32 is-url-name [^Blob b ^I32 i ^I32 e]
+  (comment "Is the name spanning `i`..`e` exactly `url`, ignoring case? An")
+  (comment "ESCAPED one does not count for this -- `\\75 rl(` is a function")
+  (comment "and not a url -- but the spec compares the consumed VALUE, so an")
+  (comment "escape that spells `url` does. Comparing the raw span is the")
+  (comment "narrower reading and the one every tokenizer takes.")
+  (if (!= (- e i) 3)
+    (return 0))
+  (if (!= (lower-ascii (blob-u8 b i)) 117)
+    (return 0))
+  (if (!= (lower-ascii (blob-u8 b (+ i 1))) 114)
+    (return 0))
+  (if (!= (lower-ascii (blob-u8 b (+ i 2))) 108)
+    (return 0))
+  (return 1))
+
+
+;; =========================================================== the dispatch
+
+(defn ^I32 ident-like [^:mut ^Cells s ^Blob b ^I32 i ^I32 n]
+  (comment "An identifier, a function, or a url. The three are one rule")
+  (comment "because they are the same name followed by different things:")
+  (comment "a `(` makes it a function, and a `(` after exactly `url` makes")
+  (comment "it a url -- unless a quote follows, in which case it is a")
+  (comment "function after all and the string is its argument.")
+  (let [^I32 e (name-end b i n)]
+    (if (>= e n)
+      (do (emit3 s (ct-ident) i (- e i))
+          (return e)))
+    (if (!= (blob-u8 b e) (c-lparen))
+      (do (emit3 s (ct-ident) i (- e i))
+          (return e)))
+    (if (== (is-url-name b i e) 0)
+      (do (emit3 s (ct-function) i (- (+ e 1) i))
+          (return (+ e 1))))
+    ;; `url(` -- but a quote after the whitespace makes it a function.
+    (let [^I32 k (space-end b (+ e 1) n)]
+      (if (< k n)
+        (do (if (== (blob-u8 b k) (c-quote))
+              (do (emit3 s (ct-function) i (- (+ e 1) i))
+                  (return (+ e 1))))
+            (if (== (blob-u8 b k) (c-apos))
+              (do (emit3 s (ct-function) i (- (+ e 1) i))
+                  (return (+ e 1))))))
+      (return (url-token s b (+ e 1) n i)))))
+
+(defn ^I32 numeric [^:mut ^Cells s ^Blob b ^I32 i ^I32 n]
+  (comment "A number, a percentage, or a dimension. The number comes first")
+  (comment "and what follows names it.")
+  (let [^I32 e (number-end b i n)
+        ^I32 kind-int (integer-number b i e)]
+    (if (== (starts-ident b e n) 1)
+      (let [^I32 u (name-end b e n)]
+        (emit3 s (ct-dimension) i (- u i))
+        (emit3 s (ct-unit) e (- u e))
+        (if (== kind-int 1)
+          (emit3 s (ct-integer) i (- e i)))
+        (return u)))
+    (if (< e n)
+      (if (== (blob-u8 b e) 37)
+        (do (emit3 s (ct-percentage) i (- (+ e 1) i))
+            (if (== kind-int 1)
+              (emit3 s (ct-integer) i (- e i)))
+            (return (+ e 1)))))
+    (emit3 s (ct-number) i (- e i))
+    (if (== kind-int 1)
+      (emit3 s (ct-integer) i (- e i)))
+    (return e)))
+
+(defn ^I32 hash-token [^:mut ^Cells s ^Blob b ^I32 i ^I32 n]
+  (comment "`#` and a name. The ID FLAG is what distinguishes a selector from")
+  (comment "a colour: `#foo` could be either and `#0f0` could only be a")
+  (comment "colour, so the flag rides in a token of its own after the hash.")
+  (let [^I32 j (+ i 1)]
+    (if (>= j n)
+      (do (emit3 s (ct-delim) i 1)
+          (return j)))
+    (let [^I32 c (at b j n)]
+      (if (== (cs-ident c) 0)
+        (if (== (valid-escape b j n) 0)
+          (do (emit3 s (ct-delim) i 1)
+              (return j))))
+      (let [^I32 e (name-end b j n)
+            ^I32 id (starts-ident b j n)]
+        (emit3 s (ct-hash) i (- e i))
+        (if (== id 1)
+          (emit3 s (ct-hash-id) j (- e j)))
+        (return e)))))
+
+(defn ^I32 comment-token [^:mut ^Cells s ^Blob b ^I32 i ^I32 n]
+  (comment "`/* ... */`, unterminated to the end of input. Emitted rather")
+  (comment "than discarded -- see `ct-comment`.")
+  (let [^:mut ^I32 j (+ i 2)]
+    (while (< j n)
+      (do (if (< (+ j 1) n)
+            (if (== (blob-u8 b j) (c-star))
+              (if (== (blob-u8 b (+ j 1)) (c-slash))
+                (do (emit3 s (ct-comment) (+ i 2) (- j (+ i 2)))
+                    (return (+ j 2))))))
+          (set j (+ j 1))))
+    (emit3 s (ct-comment) (+ i 2) (- n (+ i 2)))
+    (return n)))
+
+(defn ^I32 one-char [^:mut ^Cells s ^I32 kind ^I32 i]
+  (emit3 s kind i 1)
+  (return (+ i 1)))
+
+(defn ^:pub ^I32 css-step [^:mut ^Cells s ^Blob b ^I32 i ^I32 n]
+  (comment "ONE TOKEN. A pure function of the input and the position -- CSS")
+  (comment "has no content model, so nothing above the tokenizer can change")
+  (comment "what it does, which is the whole difference from HTML.")
+  (let [^I32 c (blob-u8 b i)]
+    (if (== (cs-space c) 1)
+      (let [^I32 e (space-end b i n)]
+        (emit3 s (ct-whitespace) i (- e i))
+        (return e)))
+    (if (== c (c-slash))
+      (if (< (+ i 1) n)
+        (if (== (blob-u8 b (+ i 1)) (c-star))
+          (return (comment-token s b i n)))))
+    (if (== c (c-quote))
+      (return (string-token s b i n)))
+    (if (== c (c-apos))
+      (return (string-token s b i n)))
+    (if (== c (c-hash))
+      (return (hash-token s b i n)))
+    (if (== c (c-lparen))
+      (return (one-char s (ct-lparen) i)))
+    (if (== c (c-rparen))
+      (return (one-char s (ct-rparen) i)))
+    (if (== c (c-comma))
+      (return (one-char s (ct-comma) i)))
+    (if (== c (c-colon))
+      (return (one-char s (ct-colon) i)))
+    (if (== c (c-semi))
+      (return (one-char s (ct-semicolon) i)))
+    (if (== c (c-lbracket))
+      (return (one-char s (ct-lbracket) i)))
+    (if (== c (c-rbracket))
+      (return (one-char s (ct-rbracket) i)))
+    (if (== c (c-lbrace))
+      (return (one-char s (ct-lbrace) i)))
+    (if (== c (c-rbrace))
+      (return (one-char s (ct-rbrace) i)))
+    (if (== (starts-number b i n) 1)
+      (return (numeric s b i n)))
+    (if (== c (c-plus))
+      (return (one-char s (ct-delim) i)))
+    (if (== c (c-dot))
+      (return (one-char s (ct-delim) i)))
+    (if (== c (c-minus))
+      (do ;; `-->` IS A CDC, which is why HTML comments in a stylesheet are
+          ;; tolerated: the opening `<!--` and the closing `-->` are tokens
+          ;; the parser skips rather than errors.
+          (if (< (+ i 2) n)
+            (if (== (blob-u8 b (+ i 1)) (c-minus))
+              (if (== (blob-u8 b (+ i 2)) (c-gt))
+                (do (emit3 s (ct-cdc) i 3)
+                    (return (+ i 3))))))
+          (if (== (starts-ident b i n) 1)
+            (return (ident-like s b i n)))
+          (return (one-char s (ct-delim) i))))
+    (if (== c (c-lt))
+      (do (if (< (+ i 3) n)
+            (if (== (blob-u8 b (+ i 1)) 33)
+              (if (== (blob-u8 b (+ i 2)) (c-minus))
+                (if (== (blob-u8 b (+ i 3)) (c-minus))
+                  (do (emit3 s (ct-cdo) i 4)
+                      (return (+ i 4)))))))
+          (return (one-char s (ct-delim) i))))
+    (if (== c (c-at))
+      (do (if (== (starts-ident b (+ i 1) n) 1)
+            (let [^I32 e (name-end b (+ i 1) n)]
+              (emit3 s (ct-at-keyword) i (- e i))
+              (return e)))
+          (return (one-char s (ct-delim) i))))
+    (if (== c (c-backslash))
+      (do (if (== (valid-escape b i n) 1)
+            (return (ident-like s b i n)))
+          (return (one-char s (ct-delim) i))))
+    (if (== (starts-ident b i n) 1)
+      (return (ident-like s b i n)))
+    ;; ANYTHING ELSE IS A DELIM, one CHARACTER wide and not one byte -- a
+    ;; lone `©` is one delim token, not two.
+    (emit3 s (ct-delim) i (wide b i n))
+    (return (+ i (wide b i n)))))
+
+(defn ^:pub ^I32 css-tokenize [^:mut ^Cells s ^Blob b]
+  (let [^I32 n (blob-len b)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (set i (css-step s b i n)))
+    (return n)))
+
+;; ----------------------------------------------------------------- a probe
+;;
+;; Through the identity gate, like every other source here. What it has to
+;; catch is any way four languages could tokenize the same stylesheet
+;; differently -- an escape counted in bytes rather than characters, a number
+;; whose exponent lookahead went one further in one language, a delim that was
+;; one byte wide instead of one character.
+
+(defn ^:pub ^I32 probe [^:mut ^Cells s ^Blob b]
+  (let [^I32 n (css-tokenize s b)
+        ^I32 count (cells-len s)
+        ^:mut ^I32 acc 0
+        ^:mut ^I32 i 0]
+    (while (< i count)
+      (do (set acc (+ (* acc 31) (cells-at s i)))
+          (set i (+ i 1))))
+    (return (+ (* acc 2) (+ count n)))))

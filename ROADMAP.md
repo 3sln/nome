@@ -625,7 +625,29 @@ live with it.
   - [ ] Slot assignment and `<slot>` matching, which is P2.8's other half and
     belongs with the cascade rather than the parser.
   - [ ] `shadowrootcustomelementregistry`, which needs the registry (P2.12).
-- [ ] **P2.9 — CSS tokenizer and parser**, Syntax L3.
+- [~] **P2.9 — CSS tokenizer and parser**, Syntax L3.
+  - [~] **The tokenizer. 170 of 185 (91.9%)**; `bb csstokens`, and in the
+    identity gate (`1624994248`). Corpus vendored from
+    [romainmenke/css-tokenizer-tests](https://github.com/romainmenke/css-tokenizer-tests),
+    MIT — WPT's `css/css-syntax/` is browser-driven and has nothing to vendor.
+    It fits because its expectations carry **offsets**, so it compares against
+    what nome emits rather than a rendering of it.
+
+    CSS is easier than HTML here: no content model, so `consume a token` is a
+    pure function of the input and the position and nothing above can change
+    it. What it has instead is ESCAPES, which appear inside every name and
+    string, and NUMBERS, where telling `1e5` from `1em` needs two characters
+    of lookahead past the `e`.
+
+    **Every token spans its SOURCE**, delimiters and all — a string covers its
+    quotes, a url its `url(` and `)`. Not its value, because a value cannot be
+    a span: `\41` is three bytes standing for one character, exactly as with
+    HTML's character references.
+    - [ ] The last 15: `fuzz` (6), an escaped `url` name — the spec compares
+      the DECODED name, so `\75 rl(` is a url token and nome reads it as a
+      function — and a handful of ident/dimension edges.
+  - [ ] The parser: at-rules, qualified rules, declaration blocks, and the
+    `consume a component value` recursion.
 - [ ] **P2.10 — Selector parsing** and matching, including shadow-crossing
   selectors (`:host`, `::slotted`, `::part`).
 - [ ] **P2.11 — Value parsing** per property grammar.
@@ -894,6 +916,7 @@ would rather kin stayed still).
 | [ ] | D42 | A probe that decides whether to emit must not itself emit | `a&amp;b` came out `charref, "a", "b"`: deciding whether to flush the pending text requires knowing whether this is a reference, and finding that out had already emitted one. The parse functions are pure and the caller emits |
 | [ ] | D40 | Go's unit is `{:name <package> :qualified <import path>}` on the target, not a kin change | kin already carries both: `unit-import` reads `:qualified` for a header, `default-cross-unit` reads `:name` for a reference. The target describes its own language, as `:reserved` and `:local-name` do |
 | [ ] | D41 | `emit` always emits every source, never one | A namespace resolves a reference against what another EXPORTS, and a generated namespace's exports exist only once it is analysed. `emit-all!` walks the DAG and is atomic over the batch |
+| [ ] | D81 | A CSS token spans its SOURCE, delimiters and all, never its value | A value cannot be a span -- an escape is more bytes than the character it denotes -- so the delimiters are the only honest boundary, and the corpus records them the same way. The same conclusion HTML's character references forced |
 | [ ] | D80 | A shadow root and a template's contents hang off an element by `nf-shadow`, a second edge that is not tree structure | "Not in the document" is exactly "not reachable by a tree walk", so contents cannot be children. One cell per node buys both, and `first-child` stays the only way down |
 | [ ] | D79 | "Allow declarative shadow roots" is a flag on the PARSE, and nome sets it for expansion output | A document parse allows them and `innerHTML` does not -- WPT's opt-in test is explicit. An expander answers HTML parsed as a FRAGMENT, so without opting in every shadow root an expander writes would come back an inert `<template>`, and SPEC 1's promise would be false for the one path that produces it |
 | [ ] | D78 | Read the spec source when the corpus and reasoning disagree twice | `<template></template><p><frameset>` cost three rounds of guessing at `frameset-ok`. The answer was two rules, not one: a `<frameset>` needs the second stack element to BE a body (which is what rules one out inside a template), and the implied `<body>` in "after head" sets `frameset-ok` back to OK -- the only rule in the spec that ever does. `curl` on whatwg/html's `source` and a grep found both in one call |
