@@ -53,6 +53,47 @@
         (set i (+ i 1))))
     (return n)))
 
+(defn ^:pub ^I32 insert-at [^:mut ^Cells c ^I32 at ^I32 v]
+  (comment "Make room at `at` and put `v` there. Shifts everything above up.")
+  (comment "")
+  (comment "The adoption agency algorithm needs it: it keeps a BOOKMARK in")
+  (comment "the list of active formatting elements and puts a rebuilt element")
+  (comment "back at exactly that position, which is the only way the list")
+  (comment "keeps the order the document implied.")
+  (let [^I32 n (cells-len c)
+        ^:mut ^I32 i n]
+    (cells-push c 0)
+    (while (> i at)
+      (do (let [^I32 below (cells-at c (- i 1))]
+            (cells-set c i below))
+          (set i (- i 1))))
+    (cells-set c at v)
+    (return at)))
+
+(defn ^:pub ^I32 remove-at [^:mut ^Cells c ^I32 at]
+  (comment "Take out the cell at `at`, closing the gap.")
+  (let [^I32 n (cells-len c)
+        ^:mut ^I32 i at]
+    (while (< i (- n 1))
+      (do (let [^I32 above (cells-at c (+ i 1))]
+            (cells-set c i above))
+          (set i (+ i 1))))
+    (cells-drop c (- n 1))
+    (return 0)))
+
+(defn ^:pub ^I32 index-of [^Cells c ^I32 v]
+  (comment "Where `v` sits, or -1. A linear scan, and it stays one: both")
+  (comment "lists this serves are a handful of entries deep in any document")
+  (comment "that is not pathological, and the pathological ones are bounded")
+  (comment "by the adoption agency's own eight-round limit.")
+  (let [^I32 n (cells-len c)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (if (== (cells-at c i) v)
+            (return i))
+          (set i (+ i 1))))
+    (return -1)))
+
 (defn ^:pub ^I32 probe [^:mut ^Cells c]
   (comment "A checksum of the five operations, chosen to catch the ways they")
   (comment "could differ: the index a push answers, the value a read gives")

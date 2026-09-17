@@ -45,6 +45,51 @@ public static class Cells {
         }
         return n;
     }
+    public static int InsertAt(nome.Port.Cells c, int at, int v) {
+        // Make room at `at` and put `v` there. Shifts everything above up.
+        // 
+        // The adoption agency algorithm needs it: it keeps a BOOKMARK in
+        // the list of active formatting elements and puts a rebuilt element
+        // back at exactly that position, which is the only way the list
+        // keeps the order the document implied.
+        int n = nome.Port.CellsLen(c);
+        int i = n;
+        nome.Port.CellsPush(c, 0);
+        while (i > at) {
+            int below = nome.Port.CellsAt(c, i - 1);
+            nome.Port.CellsSet(c, i, below);
+            i -= 1;
+        }
+        nome.Port.CellsSet(c, at, v);
+        return at;
+    }
+    public static int RemoveAt(nome.Port.Cells c, int at) {
+        // Take out the cell at `at`, closing the gap.
+        int n = nome.Port.CellsLen(c);
+        int i = at;
+        while (i < (n - 1)) {
+            int above = nome.Port.CellsAt(c, i + 1);
+            nome.Port.CellsSet(c, i, above);
+            i += 1;
+        }
+        nome.Port.CellsDrop(c, n - 1);
+        return 0;
+    }
+    public static int IndexOf(nome.Port.Cells c, int v) {
+        // Where `v` sits, or -1. A linear scan, and it stays one: both
+        // lists this serves are a handful of entries deep in any document
+        // that is not pathological, and the pathological ones are bounded
+        // by the adoption agency's own eight-round limit.
+        int n = nome.Port.CellsLen(c);
+        int i = 0;
+        while (i < n) {
+            if (nome.Port.CellsAt(c, i) == v) {
+                return i;
+            }
+            i += 1;
+        }
+        return -1;
+    }
     public static int Probe(nome.Port.Cells c) {
         // A checksum of the five operations, chosen to catch the ways they
         // could differ: the index a push answers, the value a read gives

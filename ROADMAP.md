@@ -525,25 +525,35 @@ live with it.
     - [ ] Still to come: "the appropriate place for inserting a node", which
       is not always the current node — `<table>` foster parenting sends text
       to the table's parent instead.
-  - [~] **P2.7c** — the insertion modes. Nine of twenty-three are written —
-    initial, before html, before head, in head, after head, in body, text,
-    after body, after after body — which is the whole of a document that has
-    no table, no `<select>`, no `<template>` and no misnested formatting.
-    **859 of 1753 WPT tree-construction tests pass (49.0%)**; `bb treeconf`.
-    Four languages build the same tree (`817087748`).
-    - [ ] `<table>` and its six modes, which is the largest remaining block —
-      and with it "the appropriate place for inserting a node", since foster
-      parenting is what makes it not simply the current node.
-    - [ ] `<select>`, `<template>`, the frameset modes, `in head noscript`.
+  - [~] **P2.7c** — the insertion modes. Seventeen of twenty-three are
+    written; what is missing is `<template>`, the two frameset modes and
+    `in head noscript`.
+    **1020 of 1753 WPT tree-construction tests pass (58.2%)**; `bb treeconf`.
+    Four languages build the same tree (`1911766532`).
+    - [x] `<table>` and its six modes, and with them **foster parenting** —
+      "the appropriate place for inserting a node", which is now two probes
+      over the stack, one answering which parent and one which sibling to go
+      in front of. `<table>x</table>` puts the `x` *before* the table.
+    - [x] `<select>` and `<select>`-in-table.
+    - [ ] `<template>`, the frameset modes, `in head noscript`. `template.dat`
+      alone is 122 of the remaining failures.
     - [ ] **An open question, not a gap**: `processing-instructions.dat`
       expects `<?x>` to build a **ProcessingInstruction node**, and the
       html5lib tokenizer suite we are gated on expects the same input to
       tokenize as a **comment** — which nome passes. Both corpora are current
       and maintained. 84 tests turn on it. Resolve against the WHATWG text
       before changing either, and amend SPEC §2.1 with the answer.
-  - [ ] **P2.7d** — the list of active formatting elements and the **adoption
+  - [~] **P2.7d** — the list of active formatting elements and the **adoption
     agency algorithm**. The one part of the spec that reshapes a tree already
-    built, and the reason the arena holds indices rather than pointers.
+    built, and the reason the arena holds indices rather than pointers:
+    `<b>1<p>2</b>3</p>` has to end with the `<p>` holding a `<b>` holding the
+    `2`, which means moving nodes that are already parented, already have
+    siblings, and are still on the stack.
+    - [x] The list, with markers, the Noah's Ark clause and reconstruction.
+    - [x] The algorithm proper — eight rounds, the inner loop, the bookmark.
+      `adoption01.dat` is 12 of 18.
+    - [ ] The remaining six are formatting *inside a table*, where the rebuilt
+      subtree has to be fostered out as it is reparented.
   - [ ] **P2.7e** — foreign content: MathML and SVG, the integration points,
     and the CDATA door `tokenize-in` mode 5 already opens.
   - [ ] **P2.7f** — html5lib's `tree-construction` corpus as a gate, on the
@@ -819,6 +829,9 @@ would rather kin stayed still).
 | [ ] | D42 | A probe that decides whether to emit must not itself emit | `a&amp;b` came out `charref, "a", "b"`: deciding whether to flush the pending text requires knowing whether this is a reference, and finding that out had already emitted one. The parse functions are pure and the caller emits |
 | [ ] | D40 | Go's unit is `{:name <package> :qualified <import path>}` on the target, not a kin change | kin already carries both: `unit-import` reads `:qualified` for a header, `default-cross-unit` reads `:name` for a reference. The target describes its own language, as `:reserved` and `:local-name` do |
 | [ ] | D41 | `emit` always emits every source, never one | A namespace resolves a reference against what another EXPORTS, and a generated namespace's exports exist only once it is analysed. `emit-all!` walks the DAG and is atomic over the batch |
+| [ ] | D60 | The adoption agency's bookmark needs `insert-at`/`remove-at` on a `Cells`, so those live in `nome.cells` | The algorithm puts a rebuilt element back at exactly the position the old one held, which is the only way the formatting list keeps the order the document implied. A push-only list cannot express it |
+| [ ] | D59 | Table scope is a SMALLER boundary set than default scope, not a larger one | Only `html`, `table` and `template`. That is what lets `</table>` reach past a `<p>` the default scope would stop at -- reading it as "default plus table" silently breaks every unclosed tag inside a table |
+| [ ] | D58 | An element is its own token: `clone-element` rebuilds from the node, not from a saved token | "Create an element for the token" happens long after the token is gone, and everything it said -- name, namespace, attributes -- is on the element it made. Keeping tokens alive for the adoption agency would mean keeping the whole stream alive |
 | [ ] | D57 | Element names are INTERNED at creation; every spec name test is an integer comparison | The algorithm asks "is the current node a `td`, `th` or `tr`" a hundred times over, and a parser comparing strings for each would spend its life in `memcmp`. A name outside the spec's closed lists gets -1 and behaves like a `<span>`, which is what the spec says an unknown element does |
 | [ ] | D56 | A tag name is looked up from the INPUT BYTES, not by pushing it into the text arena first | Most end tags create no element and a start tag can be ignored outright, so interning through the arena would fill it with names of elements that do not exist -- and worse, would break the merging of adjacent character data, which relies on two runs being CONTIGUOUS |
 | [ ] | D55 | Parser state lives in a fixed-size `Cells`, not in parameters | A dozen scalars -- the mode, the mode to return to, the head and form pointers, frameset-ok, and the token being processed -- threaded through twenty functions would be twenty signatures that change every time the spec mentions one more. It is the struct kin has no form for |

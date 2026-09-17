@@ -52,6 +52,54 @@ func ReverseInPlace(c *port.Cells) int32 {
 	return n
 }
 
+func InsertAt(c *port.Cells, at int32, v int32) int32 {
+	// Make room at `at` and put `v` there. Shifts everything above up.
+	//
+	// The adoption agency algorithm needs it: it keeps a BOOKMARK in
+	// the list of active formatting elements and puts a rebuilt element
+	// back at exactly that position, which is the only way the list
+	// keeps the order the document implied.
+	var n int32 = port.CellsLen(c)
+	var i int32 = n
+	port.CellsPush(c, 0)
+	for i > at {
+		var below int32 = port.CellsAt(c, i-1)
+		port.CellsSet(c, i, below)
+		i -= 1
+	}
+	port.CellsSet(c, at, v)
+	return at
+}
+
+func RemoveAt(c *port.Cells, at int32) int32 {
+	// Take out the cell at `at`, closing the gap.
+	var n int32 = port.CellsLen(c)
+	var i int32 = at
+	for i < (n - 1) {
+		var above int32 = port.CellsAt(c, i+1)
+		port.CellsSet(c, i, above)
+		i += 1
+	}
+	port.CellsDrop(c, n-1)
+	return 0
+}
+
+func IndexOf(c *port.Cells, v int32) int32 {
+	// Where `v` sits, or -1. A linear scan, and it stays one: both
+	// lists this serves are a handful of entries deep in any document
+	// that is not pathological, and the pathological ones are bounded
+	// by the adoption agency's own eight-round limit.
+	var n int32 = port.CellsLen(c)
+	var i int32 = 0
+	for i < n {
+		if port.CellsAt(c, i) == v {
+			return i
+		}
+		i += 1
+	}
+	return -1
+}
+
 func Probe(c *port.Cells) int32 {
 	// A checksum of the five operations, chosen to catch the ways they
 	// could differ: the index a push answers, the value a read gives

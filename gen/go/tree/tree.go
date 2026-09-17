@@ -4,6 +4,7 @@
 package tree
 
 import (
+	"nome/cells"
 	"nome/dom"
 	"nome/port"
 	"nome/tags"
@@ -595,7 +596,7 @@ func anythingElseTo(st *port.Cells, mode int32) int32 {
 	return 1
 }
 
-func modeInitial(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, toks *port.Cells) int32 {
+func modeInitial(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, afe *port.Cells, toks *port.Cells) int32 {
 	var k int32 = Stg(st, StKind())
 	if k == tComment() {
 		var to int32 = Stg(st, StDoc())
@@ -618,7 +619,7 @@ func modeInitial(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cell
 	return anythingElseTo(st, MBeforeHtml())
 }
 
-func modeBeforeHtml(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, toks *port.Cells) int32 {
+func modeBeforeHtml(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, afe *port.Cells, toks *port.Cells) int32 {
 	var k int32 = Stg(st, StKind())
 	if k == tDoctype() {
 		return 0
@@ -652,7 +653,7 @@ func modeBeforeHtml(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.C
 	return anythingElseTo(st, MBeforeHead())
 }
 
-func modeBeforeHead(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, toks *port.Cells) int32 {
+func modeBeforeHead(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, afe *port.Cells, toks *port.Cells) int32 {
 	var k int32 = Stg(st, StKind())
 	var tag int32 = Stg(st, StTag())
 	if k == tDoctype() {
@@ -695,7 +696,7 @@ func modeBeforeHead(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.C
 	return anythingElseTo(st, MInHead())
 }
 
-func headRawText(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, toks *port.Cells) int32 {
+func headRawText(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, afe *port.Cells, toks *port.Cells) int32 {
 	// `<style>`, `<title>`, `<script>` and friends: insert, then read
 	// their content as text. The TOKENIZER has already decided what is
 	// raw and what is RCDATA -- see `special-mode` -- so all that is
@@ -707,13 +708,13 @@ func headRawText(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cell
 	return 0
 }
 
-func headVoid(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, toks *port.Cells) int32 {
+func headVoid(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, afe *port.Cells, toks *port.Cells) int32 {
 	InsertElement(b, nodes, attrs, text, stack, toks, st)
 	PopNode(stack)
 	return 0
 }
 
-func modeInHead(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, toks *port.Cells) int32 {
+func modeInHead(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, afe *port.Cells, toks *port.Cells) int32 {
 	var k int32 = Stg(st, StKind())
 	var tag int32 = Stg(st, StTag())
 	if k == tDoctype() {
@@ -734,31 +735,31 @@ func modeInHead(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells
 			return 0
 		}
 		if tag == tags.TagBase() {
-			return headVoid(b, nodes, attrs, text, stack, st, toks)
+			return headVoid(b, nodes, attrs, text, stack, st, afe, toks)
 		}
 		if tag == tags.TagBasefont() {
-			return headVoid(b, nodes, attrs, text, stack, st, toks)
+			return headVoid(b, nodes, attrs, text, stack, st, afe, toks)
 		}
 		if tag == tags.TagBgsound() {
-			return headVoid(b, nodes, attrs, text, stack, st, toks)
+			return headVoid(b, nodes, attrs, text, stack, st, afe, toks)
 		}
 		if tag == tags.TagLink() {
-			return headVoid(b, nodes, attrs, text, stack, st, toks)
+			return headVoid(b, nodes, attrs, text, stack, st, afe, toks)
 		}
 		if tag == tags.TagMeta() {
-			return headVoid(b, nodes, attrs, text, stack, st, toks)
+			return headVoid(b, nodes, attrs, text, stack, st, afe, toks)
 		}
 		if tag == tags.TagTitle() {
-			return headRawText(b, nodes, attrs, text, stack, st, toks)
+			return headRawText(b, nodes, attrs, text, stack, st, afe, toks)
 		}
 		if tag == tags.TagStyle() {
-			return headRawText(b, nodes, attrs, text, stack, st, toks)
+			return headRawText(b, nodes, attrs, text, stack, st, afe, toks)
 		}
 		if tag == tags.TagNoframes() {
-			return headRawText(b, nodes, attrs, text, stack, st, toks)
+			return headRawText(b, nodes, attrs, text, stack, st, afe, toks)
 		}
 		if tag == tags.TagScript() {
-			return headRawText(b, nodes, attrs, text, stack, st, toks)
+			return headRawText(b, nodes, attrs, text, stack, st, afe, toks)
 		}
 		if tag == tags.TagHead() {
 			return 0
@@ -782,7 +783,7 @@ func modeInHead(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells
 	return anythingElseTo(st, MAfterHead())
 }
 
-func modeAfterHead(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, toks *port.Cells) int32 {
+func modeAfterHead(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, afe *port.Cells, toks *port.Cells) int32 {
 	var k int32 = Stg(st, StKind())
 	var tag int32 = Stg(st, StTag())
 	if k == tDoctype() {
@@ -829,7 +830,7 @@ func modeAfterHead(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Ce
 	return anythingElseTo(st, MInBody())
 }
 
-func modeText(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, toks *port.Cells) int32 {
+func modeText(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, afe *port.Cells, toks *port.Cells) int32 {
 	var k int32 = Stg(st, StKind())
 	if k == tText() {
 		InsertChars(b, nodes, text, stack, st)
@@ -938,6 +939,424 @@ func isHeading(tag int32) int32 {
 	return 0
 }
 
+func anyOtherEndTag(nodes *port.Cells, stack *port.Cells, tag int32) int32 {
+	// "Any other end tag" in body, which is the generic rule and the
+	// one that does most of the recovery: walk down looking for a node
+	// of this name, and GIVE UP AT THE FIRST SPECIAL ELEMENT. That is
+	// what makes a stray `</div>` inside a `<p>` do nothing at all, and
+	// a stray `</b>` close the `b` two levels up.
+	var i int32 = port.CellsLen(stack) - 1
+	var more int32 = 1
+	for more == 1 {
+		if i < 0 {
+			more = 0
+		} else {
+			var node int32 = port.CellsAt(stack, i)
+			var t int32 = dom.NodeAt(nodes, node, dom.NfTag())
+			if t == tag {
+				ImpliedEndTags(nodes, stack, tag)
+				port.CellsDrop(stack, i)
+				more = 0
+			} else if tags.TagHas(t, tags.FlagSpecial()) == 1 {
+				more = 0
+			} else {
+				i -= 1
+			}
+		}
+	}
+	return 0
+}
+
+func afeMarker() int32 {
+	return -1
+}
+
+func onStack(stack *port.Cells, el int32) int32 {
+	return cells.IndexOf(stack, el)
+}
+
+func afeLastMarker(afe *port.Cells) int32 {
+	// Where the list is fenced, or -1 for not at all.
+	var i int32 = port.CellsLen(afe) - 1
+	for i >= 0 {
+		if port.CellsAt(afe, i) == afeMarker() {
+			return i
+		}
+		i -= 1
+	}
+	return -1
+}
+
+func AfeFind(nodes *port.Cells, afe *port.Cells, tag int32) int32 {
+	// The last entry with this name AFTER the last marker, or -1.
+	var stop int32 = afeLastMarker(afe)
+	var i int32 = port.CellsLen(afe) - 1
+	for i > stop {
+		if dom.NodeAt(nodes, port.CellsAt(afe, i), dom.NfTag()) == tag {
+			return i
+		}
+		i -= 1
+	}
+	return -1
+}
+
+func afeSame(nodes *port.Cells, attrs *port.Cells, text *port.Cells, a int32, c int32) int32 {
+	// Two elements that would count as the same for Noah's Ark: same
+	// name, and the same attributes. Attribute ORDER is not part of it
+	// in the spec; it is here, because an element whose attributes came
+	// from the same token always has them in the same order, and two
+	// that did not are not the case the clause is about.
+	if dom.NodeAt(nodes, a, dom.NfTag()) != dom.NodeAt(nodes, c, dom.NfTag()) {
+		return 0
+	}
+	if dom.TextEq(text, dom.NodeAt(nodes, a, dom.NfStart()), dom.NodeAt(nodes, a, dom.NfSpan()), dom.NodeAt(nodes, c, dom.NfStart()), dom.NodeAt(nodes, c, dom.NfSpan())) == 0 {
+		return 0
+	}
+	var x int32 = dom.NodeAt(nodes, a, dom.NfAttrs())
+	var y int32 = dom.NodeAt(nodes, c, dom.NfAttrs())
+	for x >= 0 {
+		if y < 0 {
+			return 0
+		}
+		if dom.TextEq(text, dom.AttrAt(attrs, x, dom.AfName()), dom.AttrAt(attrs, x, dom.AfNameSpan()), dom.AttrAt(attrs, y, dom.AfName()), dom.AttrAt(attrs, y, dom.AfNameSpan())) == 0 {
+			return 0
+		}
+		if dom.TextEq(text, dom.AttrAt(attrs, x, dom.AfValue()), dom.AttrAt(attrs, x, dom.AfValueSpan()), dom.AttrAt(attrs, y, dom.AfValue()), dom.AttrAt(attrs, y, dom.AfValueSpan())) == 0 {
+			return 0
+		}
+		x = dom.AttrAt(attrs, x, dom.AfNext())
+		y = dom.AttrAt(attrs, y, dom.AfNext())
+	}
+	if y >= 0 {
+		return 0
+	}
+	return 1
+}
+
+func AfePush(nodes *port.Cells, attrs *port.Cells, text *port.Cells, afe *port.Cells, el int32) int32 {
+	// Add an element, with the NOAH'S ARK CLAUSE: no more than three
+	// identical entries survive after the last marker, and the earliest
+	// goes. Without it `<b><b><b>...` a thousand deep would make the
+	// adoption agency rebuild a thousand elements per token.
+	var stop int32 = afeLastMarker(afe)
+	var i int32 = port.CellsLen(afe) - 1
+	var seen int32 = 0
+	var earliest int32 = -1
+	for i > stop {
+		if afeSame(nodes, attrs, text, port.CellsAt(afe, i), el) == 1 {
+			seen += 1
+			earliest = i
+		}
+		i -= 1
+	}
+	if seen >= 3 {
+		cells.RemoveAt(afe, earliest)
+	}
+	return port.CellsPush(afe, el)
+}
+
+func AfeMarkerPush(afe *port.Cells) int32 {
+	return port.CellsPush(afe, afeMarker())
+}
+
+func AfeClear(afe *port.Cells) int32 {
+	// "Clear the list up to the last marker" -- and take the marker.
+	var more int32 = 1
+	for more == 1 {
+		var n int32 = port.CellsLen(afe)
+		if n <= 0 {
+			more = 0
+		} else {
+			var top int32 = port.CellsAt(afe, n-1)
+			port.CellsDrop(afe, n-1)
+			if top == afeMarker() {
+				more = 0
+			}
+		}
+	}
+	return 0
+}
+
+func cloneElement(nodes *port.Cells, attrs *port.Cells, el int32) int32 {
+	// "Create an element for the token" a second time. The token is
+	// long gone, but everything it said is on the element it made --
+	// name, namespace, attributes -- so the element is its own token.
+	var at int32 = dom.NodeAt(nodes, el, dom.NfStart())
+	var span int32 = dom.NodeAt(nodes, el, dom.NfSpan())
+	var tag int32 = dom.NodeAt(nodes, el, dom.NfTag())
+	var space int32 = dom.NodeAt(nodes, el, dom.NfNs())
+	var made int32 = dom.NewElement(nodes, at, span, tag, space)
+	var a int32 = dom.NodeAt(nodes, el, dom.NfAttrs())
+	for a >= 0 {
+		var an int32 = dom.AttrAt(attrs, a, dom.AfName())
+		var asp int32 = dom.AttrAt(attrs, a, dom.AfNameSpan())
+		var av int32 = dom.AttrAt(attrs, a, dom.AfValue())
+		var avs int32 = dom.AttrAt(attrs, a, dom.AfValueSpan())
+		var nx int32 = dom.AttrAt(attrs, a, dom.AfNext())
+		dom.AddAttr(nodes, attrs, made, an, asp, av, avs)
+		a = nx
+	}
+	return made
+}
+
+func ReconstructAfe(nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, afe *port.Cells, st *port.Cells) int32 {
+	// "Reconstruct the active formatting elements": put back, in the
+	// current place, every formatting element that is still in effect
+	// but no longer open. This is what makes `<b>a<p>b` put a fresh
+	// `<b>` inside the `<p>`.
+	var n int32 = port.CellsLen(afe)
+	if n <= 0 {
+		return 0
+	}
+	var top int32 = port.CellsAt(afe, n-1)
+	if top == afeMarker() {
+		return 0
+	}
+	if onStack(stack, top) >= 0 {
+		return 0
+	}
+	var j int32 = n - 1
+	var more int32 = 1
+	for more == 1 {
+		if j <= 0 {
+			more = 0
+		} else {
+			var below int32 = port.CellsAt(afe, j-1)
+			if below == afeMarker() {
+				more = 0
+			} else if onStack(stack, below) >= 0 {
+				more = 0
+			} else {
+				j -= 1
+			}
+		}
+	}
+	for j < n {
+		var el int32 = port.CellsAt(afe, j)
+		var made int32 = cloneElement(nodes, attrs, el)
+		var parent int32 = InsertParent(nodes, stack, st)
+		var mark int32 = InsertMark(nodes, stack, st)
+		if parent >= 0 {
+			dom.InsertBefore(nodes, parent, made, mark)
+		}
+		port.CellsPush(stack, made)
+		port.CellsSet(afe, j, made)
+		j += 1
+	}
+	return 0
+}
+
+func furthestBlock(nodes *port.Cells, stack *port.Cells, from int32) int32 {
+	// The lowest SPECIAL element above `from` on the stack, or -1.
+	var n int32 = port.CellsLen(stack)
+	var i int32 = from + 1
+	for i < n {
+		if tags.TagHas(dom.NodeAt(nodes, port.CellsAt(stack, i), dom.NfTag()), tags.FlagSpecial()) == 1 {
+			return i
+		}
+		i += 1
+	}
+	return -1
+}
+
+func moveChildren(nodes *port.Cells, from int32, to int32) int32 {
+	var more int32 = 1
+	for more == 1 {
+		var c int32 = dom.NodeAt(nodes, from, dom.NfFirst())
+		if c < 0 {
+			more = 0
+		} else {
+			dom.Detach(nodes, c)
+			dom.AppendChild(nodes, to, c)
+		}
+	}
+	return 0
+}
+
+func holdsNoText(tag int32) int32 {
+	// The table parts that foster their children out.
+	if tag == tags.TagTable() {
+		return 1
+	}
+	if isSection(tag) == 1 {
+		return 1
+	}
+	if tag == tags.TagTr() {
+		return 1
+	}
+	return 0
+}
+
+func aaaParent(nodes *port.Cells, ancestor int32) int32 {
+	// Where the rebuilt subtree goes -- beside a table rather than in
+	// it, if the common ancestor is one of the table parts.
+	if holdsNoText(dom.NodeAt(nodes, ancestor, dom.NfTag())) == 0 {
+		return ancestor
+	}
+	var p int32 = dom.NodeAt(nodes, ancestor, dom.NfParent())
+	if p >= 0 {
+		return p
+	}
+	return ancestor
+}
+
+func aaaMark(nodes *port.Cells, ancestor int32) int32 {
+	if holdsNoText(dom.NodeAt(nodes, ancestor, dom.NfTag())) == 0 {
+		return -1
+	}
+	if dom.NodeAt(nodes, ancestor, dom.NfParent()) >= 0 {
+		return ancestor
+	}
+	return -1
+}
+
+func aaaRebuild(nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, afe *port.Cells, st *port.Cells, fi int32, si int32, fb int32) int32 {
+	// The inner loop and the reparenting. `fi` is the formatting
+	// element's place in the list, `si` its place on the stack, `fb`
+	// the furthest block's.
+	var fe int32 = port.CellsAt(afe, fi)
+	var block int32 = port.CellsAt(stack, fb)
+	var ancestor int32 = port.CellsAt(stack, si-1)
+	var bookmark int32 = fi + 1
+	var lastNode int32 = block
+	var ni int32 = fb
+	var inner int32 = 0
+	var more int32 = 1
+	for more == 1 {
+		inner += 1
+		ni -= 1
+		if ni < 0 {
+			more = 0
+		} else {
+			var node int32 = port.CellsAt(stack, ni)
+			if node == fe {
+				more = 0
+			} else {
+				var ai int32 = cells.IndexOf(afe, node)
+				if inner > 3 {
+					if ai >= 0 {
+						cells.RemoveAt(afe, ai)
+						ai = -1
+					}
+				}
+				if ai < 0 {
+					cells.RemoveAt(stack, ni)
+				} else {
+					var fresh int32 = cloneElement(nodes, attrs, node)
+					port.CellsSet(afe, ai, fresh)
+					port.CellsSet(stack, ni, fresh)
+					if lastNode == block {
+						bookmark = ai + 1
+					}
+					dom.Detach(nodes, lastNode)
+					dom.AppendChild(nodes, fresh, lastNode)
+					lastNode = fresh
+				}
+			}
+		}
+	}
+	dom.Detach(nodes, lastNode)
+	var into int32 = aaaParent(nodes, ancestor)
+	var mark int32 = aaaMark(nodes, ancestor)
+	dom.InsertBefore(nodes, into, lastNode, mark)
+	var made int32 = cloneElement(nodes, attrs, fe)
+	moveChildren(nodes, block, made)
+	dom.AppendChild(nodes, block, made)
+	var here int32 = cells.IndexOf(afe, fe)
+	if here >= 0 {
+		cells.RemoveAt(afe, here)
+		if bookmark > here {
+			bookmark -= 1
+		}
+	}
+	cells.InsertAt(afe, bookmark, made)
+	var was int32 = cells.IndexOf(stack, fe)
+	if was >= 0 {
+		cells.RemoveAt(stack, was)
+	}
+	var bi int32 = cells.IndexOf(stack, block)
+	cells.InsertAt(stack, bi+1, made)
+	return 1
+}
+
+func aaaSimple(nodes *port.Cells, stack *port.Cells, afe *port.Cells, fe int32, fi int32) int32 {
+	// No furthest block: the formatting element had nothing special
+	// under it, so everything up to and including it just pops.
+	var si int32 = onStack(stack, fe)
+	port.CellsDrop(stack, si)
+	cells.RemoveAt(afe, fi)
+	return 0
+}
+
+func aaaRound(nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, afe *port.Cells, st *port.Cells, subject int32) int32 {
+	// One round. Answers 1 to go round again, 0 to stop.
+	var fi int32 = AfeFind(nodes, afe, subject)
+	if fi < 0 {
+		anyOtherEndTag(nodes, stack, subject)
+		return 0
+	}
+	var fe int32 = port.CellsAt(afe, fi)
+	var si int32 = onStack(stack, fe)
+	if si < 0 {
+		cells.RemoveAt(afe, fi)
+		return 0
+	}
+	if InScope(nodes, stack, subject, ScDefault()) == 0 {
+		return 0
+	}
+	var fb int32 = furthestBlock(nodes, stack, si)
+	if fb < 0 {
+		aaaSimple(nodes, stack, afe, fe, fi)
+		return 0
+	}
+	return aaaRebuild(nodes, attrs, text, stack, afe, st, fi, si, fb)
+}
+
+func AdoptionAgency(nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, afe *port.Cells, st *port.Cells, subject int32) int32 {
+	// The outer loop. Eight rounds is the spec's own bound.
+	var cur int32 = CurrentTag(nodes, stack)
+	if cur == subject {
+		if AfeFind(nodes, afe, subject) < 0 {
+			PopNode(stack)
+			return 0
+		}
+	}
+	var round int32 = 0
+	var more int32 = 1
+	for more == 1 {
+		more = aaaRound(nodes, attrs, text, stack, afe, st, subject)
+		round += 1
+		if round >= 8 {
+			more = 0
+		}
+	}
+	return 0
+}
+
+func openFormatting(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, afe *port.Cells, toks *port.Cells) int32 {
+	// Insert a formatting element and put it on the list. Its own
+	// function because three branches do it and C# refuses a local
+	// that shadows one in a sibling scope -- CS0136, which the other
+	// three allow.
+	var made int32 = InsertElement(b, nodes, attrs, text, stack, toks, st)
+	AfePush(nodes, attrs, text, afe, made)
+	return 0
+}
+
+func fencesFormatting(tag int32) int32 {
+	// The elements that put a marker on the formatting list.
+	if tag == tags.TagApplet() {
+		return 1
+	}
+	if tag == tags.TagMarquee() {
+		return 1
+	}
+	if tag == tags.TagObject() {
+		return 1
+	}
+	return 0
+}
+
 func walksThrough(tag int32) int32 {
 	// The three special elements the list-item walk does not stop at.
 	if tag == tags.TagAddress() {
@@ -970,34 +1389,6 @@ func closeListItem(nodes *port.Cells, stack *port.Cells, tag int32) int32 {
 				more = 0
 			} else if walksThrough(t) == 1 {
 				i -= 1
-			} else if tags.TagHas(t, tags.FlagSpecial()) == 1 {
-				more = 0
-			} else {
-				i -= 1
-			}
-		}
-	}
-	return 0
-}
-
-func anyOtherEndTag(nodes *port.Cells, stack *port.Cells, tag int32) int32 {
-	// "Any other end tag" in body, which is the generic rule and the
-	// one that does most of the recovery: walk down looking for a node
-	// of this name, and GIVE UP AT THE FIRST SPECIAL ELEMENT. That is
-	// what makes a stray `</div>` inside a `<p>` do nothing at all, and
-	// a stray `</b>` close the `b` two levels up.
-	var i int32 = port.CellsLen(stack) - 1
-	var more int32 = 1
-	for more == 1 {
-		if i < 0 {
-			more = 0
-		} else {
-			var node int32 = port.CellsAt(stack, i)
-			var t int32 = dom.NodeAt(nodes, node, dom.NfTag())
-			if t == tag {
-				ImpliedEndTags(nodes, stack, tag)
-				port.CellsDrop(stack, i)
-				more = 0
 			} else if tags.TagHas(t, tags.FlagSpecial()) == 1 {
 				more = 0
 			} else {
@@ -1055,7 +1446,7 @@ func selectModeFor(mode int32) int32 {
 	return MInSelect()
 }
 
-func bodyStart(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, toks *port.Cells, tag int32) int32 {
+func bodyStart(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, afe *port.Cells, toks *port.Cells, tag int32) int32 {
 	if tag == tags.TagHtml() {
 		return 0
 	}
@@ -1066,31 +1457,31 @@ func bodyStart(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells,
 		return 0
 	}
 	if tag == tags.TagBase() {
-		return headVoid(b, nodes, attrs, text, stack, st, toks)
+		return headVoid(b, nodes, attrs, text, stack, st, afe, toks)
 	}
 	if tag == tags.TagBasefont() {
-		return headVoid(b, nodes, attrs, text, stack, st, toks)
+		return headVoid(b, nodes, attrs, text, stack, st, afe, toks)
 	}
 	if tag == tags.TagBgsound() {
-		return headVoid(b, nodes, attrs, text, stack, st, toks)
+		return headVoid(b, nodes, attrs, text, stack, st, afe, toks)
 	}
 	if tag == tags.TagLink() {
-		return headVoid(b, nodes, attrs, text, stack, st, toks)
+		return headVoid(b, nodes, attrs, text, stack, st, afe, toks)
 	}
 	if tag == tags.TagMeta() {
-		return headVoid(b, nodes, attrs, text, stack, st, toks)
+		return headVoid(b, nodes, attrs, text, stack, st, afe, toks)
 	}
 	if tag == tags.TagTitle() {
-		return headRawText(b, nodes, attrs, text, stack, st, toks)
+		return headRawText(b, nodes, attrs, text, stack, st, afe, toks)
 	}
 	if tag == tags.TagStyle() {
-		return headRawText(b, nodes, attrs, text, stack, st, toks)
+		return headRawText(b, nodes, attrs, text, stack, st, afe, toks)
 	}
 	if tag == tags.TagScript() {
-		return headRawText(b, nodes, attrs, text, stack, st, toks)
+		return headRawText(b, nodes, attrs, text, stack, st, afe, toks)
 	}
 	if tag == tags.TagNoframes() {
-		return headRawText(b, nodes, attrs, text, stack, st, toks)
+		return headRawText(b, nodes, attrs, text, stack, st, afe, toks)
 	}
 	if tag == tags.TagTextarea() {
 		InsertElement(b, nodes, attrs, text, stack, toks, st)
@@ -1140,6 +1531,33 @@ func bodyStart(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells,
 		closeListItem(nodes, stack, tags.TagDt())
 		closePIfOpen(nodes, stack)
 		InsertElement(b, nodes, attrs, text, stack, toks, st)
+		return 0
+	}
+	if tag == tags.TagA() {
+		var openA int32 = AfeFind(nodes, afe, tags.TagA())
+		if openA >= 0 {
+			AdoptionAgency(nodes, attrs, text, stack, afe, st, tags.TagA())
+		}
+		ReconstructAfe(nodes, attrs, text, stack, afe, st)
+		return openFormatting(b, nodes, attrs, text, stack, st, afe, toks)
+	}
+	if tag == tags.TagNobr() {
+		ReconstructAfe(nodes, attrs, text, stack, afe, st)
+		if InScope(nodes, stack, tags.TagNobr(), ScDefault()) == 1 {
+			AdoptionAgency(nodes, attrs, text, stack, afe, st, tags.TagNobr())
+			ReconstructAfe(nodes, attrs, text, stack, afe, st)
+		}
+		return openFormatting(b, nodes, attrs, text, stack, st, afe, toks)
+	}
+	if tags.TagHas(tag, tags.FlagFormatting()) == 1 {
+		ReconstructAfe(nodes, attrs, text, stack, afe, st)
+		return openFormatting(b, nodes, attrs, text, stack, st, afe, toks)
+	}
+	if fencesFormatting(tag) == 1 {
+		ReconstructAfe(nodes, attrs, text, stack, afe, st)
+		InsertElement(b, nodes, attrs, text, stack, toks, st)
+		AfeMarkerPush(afe)
+		Sts(st, StFramesetOk(), 0)
 		return 0
 	}
 	if tag == tags.TagSelect() {
@@ -1198,6 +1616,8 @@ func bodyStart(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells,
 	}
 	if tags.TagHas(tag, tags.FlagSpecial()) == 1 {
 		closePIfOpen(nodes, stack)
+	} else {
+		ReconstructAfe(nodes, attrs, text, stack, afe, st)
 	}
 	InsertElement(b, nodes, attrs, text, stack, toks, st)
 	if tag == tags.TagPre() {
@@ -1209,7 +1629,19 @@ func bodyStart(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells,
 	return 0
 }
 
-func bodyEnd(nodes *port.Cells, stack *port.Cells, st *port.Cells, tag int32) int32 {
+func bodyEnd(nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, afe *port.Cells, tag int32) int32 {
+	if tags.TagHas(tag, tags.FlagFormatting()) == 1 {
+		AdoptionAgency(nodes, attrs, text, stack, afe, st, tag)
+		return 0
+	}
+	if fencesFormatting(tag) == 1 {
+		if InScope(nodes, stack, tag, ScDefault()) == 1 {
+			ImpliedEndTags(nodes, stack, -1)
+			PopThrough(nodes, stack, tag)
+			AfeClear(afe)
+		}
+		return 0
+	}
 	if tag == tags.TagBody() {
 		Sts(st, StMode(), MAfterBody())
 		return 0
@@ -1250,7 +1682,7 @@ func bodyEnd(nodes *port.Cells, stack *port.Cells, st *port.Cells, tag int32) in
 	return 0
 }
 
-func modeInBody(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, toks *port.Cells) int32 {
+func modeInBody(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, afe *port.Cells, toks *port.Cells) int32 {
 	var k int32 = Stg(st, StKind())
 	var tag int32 = Stg(st, StTag())
 	if k == tDoctype() {
@@ -1261,6 +1693,7 @@ func modeInBody(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells
 		return 0
 	}
 	if k == tText() {
+		ReconstructAfe(nodes, attrs, text, stack, afe, st)
 		if wsOnly(b, Stg(st, StA()), Stg(st, StB())) == 0 {
 			Sts(st, StFramesetOk(), 0)
 		}
@@ -1268,6 +1701,7 @@ func modeInBody(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells
 		return 0
 	}
 	if k == tCharref() {
+		ReconstructAfe(nodes, attrs, text, stack, afe, st)
 		Sts(st, StFramesetOk(), 0)
 		InsertChars(b, nodes, text, stack, st)
 		return 0
@@ -1277,10 +1711,10 @@ func modeInBody(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells
 		return 0
 	}
 	if k == tStart() {
-		return bodyStart(b, nodes, attrs, text, stack, st, toks, tag)
+		return bodyStart(b, nodes, attrs, text, stack, st, afe, toks, tag)
 	}
 	if k == tEnd() {
-		var r int32 = bodyEnd(nodes, stack, st, tag)
+		var r int32 = bodyEnd(nodes, attrs, text, stack, st, afe, tag)
 		if r == 2 {
 			InsertElement(b, nodes, attrs, text, stack, toks, st)
 			closeP(nodes, stack)
@@ -1291,7 +1725,7 @@ func modeInBody(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells
 	return 0
 }
 
-func modeAfterBody(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, toks *port.Cells) int32 {
+func modeAfterBody(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, afe *port.Cells, toks *port.Cells) int32 {
 	var k int32 = Stg(st, StKind())
 	if k == tComment() {
 		var to int32 = Stg(st, StHtml())
@@ -1315,7 +1749,7 @@ func modeAfterBody(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Ce
 	return anythingElseTo(st, MInBody())
 }
 
-func modeAfterAfterBody(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, toks *port.Cells) int32 {
+func modeAfterAfterBody(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, afe *port.Cells, toks *port.Cells) int32 {
 	var k int32 = Stg(st, StKind())
 	if k == tComment() {
 		var to int32 = Stg(st, StDoc())
@@ -1499,17 +1933,17 @@ func closeTablePart(nodes *port.Cells, stack *port.Cells, st *port.Cells, tag in
 	return 1
 }
 
-func inTableElse(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, toks *port.Cells) int32 {
+func inTableElse(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, afe *port.Cells, toks *port.Cells) int32 {
 	// "Anything else" in a table: do what `in body` would, but with
 	// foster parenting ON -- so whatever it inserts lands beside the
 	// table rather than inside it.
 	Sts(st, StFoster(), 1)
-	var r int32 = modeInBody(b, nodes, attrs, text, stack, st, toks)
+	var r int32 = modeInBody(b, nodes, attrs, text, stack, st, afe, toks)
 	Sts(st, StFoster(), 0)
 	return r
 }
 
-func modeInTable(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, toks *port.Cells) int32 {
+func modeInTable(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, afe *port.Cells, toks *port.Cells) int32 {
 	var k int32 = Stg(st, StKind())
 	var tag int32 = Stg(st, StTag())
 	if k == tComment() {
@@ -1524,10 +1958,10 @@ func modeInTable(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cell
 			InsertChars(b, nodes, text, stack, st)
 			return 0
 		}
-		return inTableElse(b, nodes, attrs, text, stack, st, toks)
+		return inTableElse(b, nodes, attrs, text, stack, st, afe, toks)
 	}
 	if k == tCharref() {
-		return inTableElse(b, nodes, attrs, text, stack, st, toks)
+		return inTableElse(b, nodes, attrs, text, stack, st, afe, toks)
 	}
 	if k == tStart() {
 		if tag == tags.TagCaption() {
@@ -1575,10 +2009,10 @@ func modeInTable(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cell
 			return 1
 		}
 		if tag == tags.TagStyle() {
-			return headRawText(b, nodes, attrs, text, stack, st, toks)
+			return headRawText(b, nodes, attrs, text, stack, st, afe, toks)
 		}
 		if tag == tags.TagScript() {
-			return headRawText(b, nodes, attrs, text, stack, st, toks)
+			return headRawText(b, nodes, attrs, text, stack, st, afe, toks)
 		}
 		if tag == tags.TagInput() {
 			InsertElement(b, nodes, attrs, text, stack, toks, st)
@@ -1623,10 +2057,10 @@ func modeInTable(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cell
 	if k == tEof() {
 		return 0
 	}
-	return inTableElse(b, nodes, attrs, text, stack, st, toks)
+	return inTableElse(b, nodes, attrs, text, stack, st, afe, toks)
 }
 
-func modeInTableBody(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, toks *port.Cells) int32 {
+func modeInTableBody(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, afe *port.Cells, toks *port.Cells) int32 {
 	var k int32 = Stg(st, StKind())
 	var tag int32 = Stg(st, StTag())
 	if k == tStart() {
@@ -1681,10 +2115,10 @@ func modeInTableBody(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.
 			return 0
 		}
 	}
-	return modeInTable(b, nodes, attrs, text, stack, st, toks)
+	return modeInTable(b, nodes, attrs, text, stack, st, afe, toks)
 }
 
-func modeInRow(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, toks *port.Cells) int32 {
+func modeInRow(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, afe *port.Cells, toks *port.Cells) int32 {
 	var k int32 = Stg(st, StKind())
 	var tag int32 = Stg(st, StTag())
 	if k == tStart() {
@@ -1736,10 +2170,10 @@ func modeInRow(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells,
 			return 0
 		}
 	}
-	return modeInTable(b, nodes, attrs, text, stack, st, toks)
+	return modeInTable(b, nodes, attrs, text, stack, st, afe, toks)
 }
 
-func modeInCell(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, toks *port.Cells) int32 {
+func modeInCell(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, afe *port.Cells, toks *port.Cells) int32 {
 	var k int32 = Stg(st, StKind())
 	var tag int32 = Stg(st, StTag())
 	if k == tEnd() {
@@ -1749,6 +2183,7 @@ func modeInCell(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells
 			}
 			ImpliedEndTags(nodes, stack, -1)
 			PopThrough(nodes, stack, tag)
+			AfeClear(afe)
 			Sts(st, StMode(), MInRow())
 			return 0
 		}
@@ -1782,10 +2217,10 @@ func modeInCell(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells
 			return closeCell(nodes, stack, st)
 		}
 	}
-	return modeInBody(b, nodes, attrs, text, stack, st, toks)
+	return modeInBody(b, nodes, attrs, text, stack, st, afe, toks)
 }
 
-func modeInCaption(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, toks *port.Cells) int32 {
+func modeInCaption(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, afe *port.Cells, toks *port.Cells) int32 {
 	var k int32 = Stg(st, StKind())
 	var tag int32 = Stg(st, StTag())
 	if k == tEnd() {
@@ -1795,6 +2230,7 @@ func modeInCaption(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Ce
 			}
 			ImpliedEndTags(nodes, stack, -1)
 			PopThrough(nodes, stack, tags.TagCaption())
+			AfeClear(afe)
 			Sts(st, StMode(), MInTable())
 			return 0
 		}
@@ -1828,10 +2264,10 @@ func modeInCaption(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Ce
 			return leaveCaption(nodes, stack, st)
 		}
 	}
-	return modeInBody(b, nodes, attrs, text, stack, st, toks)
+	return modeInBody(b, nodes, attrs, text, stack, st, afe, toks)
 }
 
-func modeInColumnGroup(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, toks *port.Cells) int32 {
+func modeInColumnGroup(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, afe *port.Cells, toks *port.Cells) int32 {
 	var k int32 = Stg(st, StKind())
 	var tag int32 = Stg(st, StTag())
 	if k == tComment() {
@@ -1908,7 +2344,7 @@ func leaveSelect(nodes *port.Cells, stack *port.Cells, st *port.Cells) int32 {
 	return 1
 }
 
-func modeInSelect(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, toks *port.Cells) int32 {
+func modeInSelect(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, afe *port.Cells, toks *port.Cells) int32 {
 	var k int32 = Stg(st, StKind())
 	var tag int32 = Stg(st, StTag())
 	if k == tComment() {
@@ -1960,7 +2396,7 @@ func modeInSelect(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cel
 			return leaveSelect(nodes, stack, st)
 		}
 		if tag == tags.TagScript() {
-			return headRawText(b, nodes, attrs, text, stack, st, toks)
+			return headRawText(b, nodes, attrs, text, stack, st, afe, toks)
 		}
 		return 0
 	}
@@ -2001,7 +2437,7 @@ func selectTablePart(tag int32) int32 {
 	return 0
 }
 
-func modeInSelectInTable(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, toks *port.Cells) int32 {
+func modeInSelectInTable(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, afe *port.Cells, toks *port.Cells) int32 {
 	// A `<select>` inside a table, where the table parts reach IN and
 	// close it -- `<select><td>` ends the select, which is the one
 	// thing that can.
@@ -2024,7 +2460,7 @@ func modeInSelectInTable(b []byte, nodes *port.Cells, attrs *port.Cells, text *p
 			return 1
 		}
 	}
-	return modeInSelect(b, nodes, attrs, text, stack, st, toks)
+	return modeInSelect(b, nodes, attrs, text, stack, st, afe, toks)
 }
 
 func tagEnd(toks *port.Cells, from int32, n int32) int32 {
@@ -2079,61 +2515,61 @@ func selfClosed(toks *port.Cells, from int32, to int32) int32 {
 	return 0
 }
 
-func dispatch(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, toks *port.Cells) int32 {
+func dispatch(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, afe *port.Cells, toks *port.Cells) int32 {
 	// One token, in whatever mode is current. Answers reprocess.
 	var m int32 = Stg(st, StMode())
 	if m == MInitial() {
-		return modeInitial(b, nodes, attrs, text, stack, st, toks)
+		return modeInitial(b, nodes, attrs, text, stack, st, afe, toks)
 	}
 	if m == MBeforeHtml() {
-		return modeBeforeHtml(b, nodes, attrs, text, stack, st, toks)
+		return modeBeforeHtml(b, nodes, attrs, text, stack, st, afe, toks)
 	}
 	if m == MBeforeHead() {
-		return modeBeforeHead(b, nodes, attrs, text, stack, st, toks)
+		return modeBeforeHead(b, nodes, attrs, text, stack, st, afe, toks)
 	}
 	if m == MInHead() {
-		return modeInHead(b, nodes, attrs, text, stack, st, toks)
+		return modeInHead(b, nodes, attrs, text, stack, st, afe, toks)
 	}
 	if m == MAfterHead() {
-		return modeAfterHead(b, nodes, attrs, text, stack, st, toks)
+		return modeAfterHead(b, nodes, attrs, text, stack, st, afe, toks)
 	}
 	if m == MText() {
-		return modeText(b, nodes, attrs, text, stack, st, toks)
+		return modeText(b, nodes, attrs, text, stack, st, afe, toks)
 	}
 	if m == MInTable() {
-		return modeInTable(b, nodes, attrs, text, stack, st, toks)
+		return modeInTable(b, nodes, attrs, text, stack, st, afe, toks)
 	}
 	if m == MInTableBody() {
-		return modeInTableBody(b, nodes, attrs, text, stack, st, toks)
+		return modeInTableBody(b, nodes, attrs, text, stack, st, afe, toks)
 	}
 	if m == MInRow() {
-		return modeInRow(b, nodes, attrs, text, stack, st, toks)
+		return modeInRow(b, nodes, attrs, text, stack, st, afe, toks)
 	}
 	if m == MInCell() {
-		return modeInCell(b, nodes, attrs, text, stack, st, toks)
+		return modeInCell(b, nodes, attrs, text, stack, st, afe, toks)
 	}
 	if m == MInCaption() {
-		return modeInCaption(b, nodes, attrs, text, stack, st, toks)
+		return modeInCaption(b, nodes, attrs, text, stack, st, afe, toks)
 	}
 	if m == MInColumnGroup() {
-		return modeInColumnGroup(b, nodes, attrs, text, stack, st, toks)
+		return modeInColumnGroup(b, nodes, attrs, text, stack, st, afe, toks)
 	}
 	if m == MInSelect() {
-		return modeInSelect(b, nodes, attrs, text, stack, st, toks)
+		return modeInSelect(b, nodes, attrs, text, stack, st, afe, toks)
 	}
 	if m == MInSelectInTable() {
-		return modeInSelectInTable(b, nodes, attrs, text, stack, st, toks)
+		return modeInSelectInTable(b, nodes, attrs, text, stack, st, afe, toks)
 	}
 	if m == MAfterBody() {
-		return modeAfterBody(b, nodes, attrs, text, stack, st, toks)
+		return modeAfterBody(b, nodes, attrs, text, stack, st, afe, toks)
 	}
 	if m == MAfterAfterBody() {
-		return modeAfterAfterBody(b, nodes, attrs, text, stack, st, toks)
+		return modeAfterAfterBody(b, nodes, attrs, text, stack, st, afe, toks)
 	}
-	return modeInBody(b, nodes, attrs, text, stack, st, toks)
+	return modeInBody(b, nodes, attrs, text, stack, st, afe, toks)
 }
 
-func runToken(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, toks *port.Cells) int32 {
+func runToken(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, afe *port.Cells, toks *port.Cells) int32 {
 	// Runs the token in the state cells until no mode asks to see it
 	// again. The bound is there because "reprocess" is a loop the SPEC
 	// guarantees terminates and a BUG here would not -- and a parser
@@ -2142,7 +2578,7 @@ func runToken(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, 
 	var spins int32 = 0
 	var again int32 = 1
 	for again == 1 {
-		again = dispatch(b, nodes, attrs, text, stack, st, toks)
+		again = dispatch(b, nodes, attrs, text, stack, st, afe, toks)
 		spins += 1
 		if spins > 64 {
 			again = 0
@@ -2151,7 +2587,7 @@ func runToken(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, 
 	return 0
 }
 
-func Build(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, toks *port.Cells) int32 {
+func Build(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, afe *port.Cells, toks *port.Cells) int32 {
 	// A token stream into a document. Answers the Document node, which
 	// is always node 0 because it is made first.
 	StateInit(st)
@@ -2173,16 +2609,16 @@ func Build(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, sta
 			Sts(st, StTag(), tags.TagIdBlob(b, port.CellsAt(toks, i+1), port.CellsAt(toks, i+2)))
 			Sts(st, StAttrsEnd(), e)
 			Sts(st, StSelf(), selfClosed(toks, i+3, e))
-			runToken(b, nodes, attrs, text, stack, st, toks)
+			runToken(b, nodes, attrs, text, stack, st, afe, toks)
 			i = e
 		} else if k == tEnd() {
 			var e int32 = tagEnd(toks, i+3, n)
 			Sts(st, StTag(), tags.TagIdBlob(b, port.CellsAt(toks, i+1), port.CellsAt(toks, i+2)))
 			Sts(st, StAttrsEnd(), i+3)
-			runToken(b, nodes, attrs, text, stack, st, toks)
+			runToken(b, nodes, attrs, text, stack, st, afe, toks)
 			i = e
 		} else {
-			runToken(b, nodes, attrs, text, stack, st, toks)
+			runToken(b, nodes, attrs, text, stack, st, afe, toks)
 			i += 3
 		}
 	}
@@ -2192,7 +2628,7 @@ func Build(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, sta
 	Sts(st, StTag(), -1)
 	Sts(st, StAttrs(), 0)
 	Sts(st, StAttrsEnd(), 0)
-	runToken(b, nodes, attrs, text, stack, st, toks)
+	runToken(b, nodes, attrs, text, stack, st, afe, toks)
 	return doc
 }
 
@@ -2214,7 +2650,7 @@ func Checksum(nodes *port.Cells, attrs *port.Cells, text *port.Cells, root int32
 	return acc
 }
 
-func Probe(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, toks *port.Cells) int32 {
-	var root int32 = Build(b, nodes, attrs, text, stack, st, toks)
+func Probe(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, afe *port.Cells, toks *port.Cells) int32 {
+	var root int32 = Build(b, nodes, attrs, text, stack, st, afe, toks)
 	return (Checksum(nodes, attrs, text, root, 0) * 2) + (port.CellsLen(text) + (dom.NodeAt(nodes, root, dom.NfFirst()) * 1000))
 }

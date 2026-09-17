@@ -42,6 +42,51 @@ pub fn reverse_in_place(mut c: &mut crate::port::Cells) -> i32 {
     }
     return n;
 }
+pub fn insert_at(mut c: &mut crate::port::Cells, at: i32, v: i32) -> i32 {
+    // Make room at `at` and put `v` there. Shifts everything above up.
+    // 
+    // The adoption agency algorithm needs it: it keeps a BOOKMARK in
+    // the list of active formatting elements and puts a rebuilt element
+    // back at exactly that position, which is the only way the list
+    // keeps the order the document implied.
+    let n: i32 = crate::port::cells_len(c);
+    let mut i: i32 = n;
+    crate::port::cells_push(c, 0);
+    while i > at {
+        let below: i32 = crate::port::cells_at(c, i - 1);
+        crate::port::cells_set(c, i, below);
+        i -= 1;
+    }
+    crate::port::cells_set(c, at, v);
+    return at;
+}
+pub fn remove_at(mut c: &mut crate::port::Cells, at: i32) -> i32 {
+    // Take out the cell at `at`, closing the gap.
+    let n: i32 = crate::port::cells_len(c);
+    let mut i: i32 = at;
+    while i < (n - 1) {
+        let above: i32 = crate::port::cells_at(c, i + 1);
+        crate::port::cells_set(c, i, above);
+        i += 1;
+    }
+    crate::port::cells_drop(c, n - 1);
+    return 0;
+}
+pub fn index_of(c: &mut crate::port::Cells, v: i32) -> i32 {
+    // Where `v` sits, or -1. A linear scan, and it stays one: both
+    // lists this serves are a handful of entries deep in any document
+    // that is not pathological, and the pathological ones are bounded
+    // by the adoption agency's own eight-round limit.
+    let n: i32 = crate::port::cells_len(c);
+    let mut i: i32 = 0;
+    while i < n {
+        if crate::port::cells_at(c, i) == v {
+            return i;
+        }
+        i += 1;
+    }
+    return -1;
+}
 pub fn probe(mut c: &mut crate::port::Cells) -> i32 {
     // A checksum of the five operations, chosen to catch the ways they
     // could differ: the index a push answers, the value a read gives

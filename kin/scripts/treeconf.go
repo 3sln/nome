@@ -33,8 +33,8 @@ func parse(src string) doc {
 	toks := port.NewCells()
 	tokens.Tokenize(toks, b)
 	d := doc{port.NewCells(), port.NewCells(), port.NewCells(), 0}
-	stack, st := port.NewCells(), port.NewCells()
-	d.root = tree.Build(b, d.nodes, d.attrs, d.text, stack, st, toks)
+	stack, st, afe := port.NewCells(), port.NewCells(), port.NewCells()
+	d.root = tree.Build(b, d.nodes, d.attrs, d.text, stack, st, afe, toks)
 	return d
 }
 

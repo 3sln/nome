@@ -25,8 +25,10 @@
                               nf-attrs-last nf-ns nf-tag ns-html
                               node-at node-put new-node new-element
                               append-child insert-before add-attr attr-at af-name
-                              af-name-span af-value af-next text-push text-span
+                              af-name-span af-value af-value-span af-next
+                              detach text-push text-span
                               text-len text-eq]]
+            [nome.cells :refer [insert-at remove-at index-of]]
             [nome.tags :refer [tag-id-blob tag-has tag-name-len tag-name-at
                                flag-special flag-void
                                flag-scope flag-implied
@@ -42,7 +44,9 @@
                                tag-caption tag-col tag-colgroup tag-tbody
                                tag-td tag-tfoot tag-th tag-thead tag-tr
                                tag-input tag-frame tag-select tag-option
-                               tag-optgroup tag-hr tag-keygen]]
+                               tag-optgroup tag-hr tag-keygen
+                               tag-a tag-nobr tag-applet tag-marquee
+                               tag-object flag-formatting]]
             [kin.lang :refer [defn return let set while if comment do
                               + - * < > <= >= == !=]]))
 
@@ -431,8 +435,7 @@
   (return 1))
 
 (defn ^I32 mode-initial [^Blob b ^:mut ^Cells nodes ^:mut ^Cells attrs
-                         ^:mut ^Cells text ^:mut ^Cells stack ^:mut ^Cells st
-                         ^Cells toks]
+                         ^:mut ^Cells text ^:mut ^Cells stack ^:mut ^Cells st ^:mut ^Cells afe ^Cells toks]
   (let [^I32 k (stg st (st-kind))]
     (if (== k (t-comment))
       (let [^I32 to (stg st (st-doc))]
@@ -454,7 +457,7 @@
 
 (defn ^I32 mode-before-html [^Blob b ^:mut ^Cells nodes ^:mut ^Cells attrs
                              ^:mut ^Cells text ^:mut ^Cells stack
-                             ^:mut ^Cells st ^Cells toks]
+                             ^:mut ^Cells st ^:mut ^Cells afe ^Cells toks]
   (let [^I32 k (stg st (st-kind))]
     (if (== k (t-doctype))
       (return 0))
@@ -488,7 +491,7 @@
 
 (defn ^I32 mode-before-head [^Blob b ^:mut ^Cells nodes ^:mut ^Cells attrs
                              ^:mut ^Cells text ^:mut ^Cells stack
-                             ^:mut ^Cells st ^Cells toks]
+                             ^:mut ^Cells st ^:mut ^Cells afe ^Cells toks]
   (let [^I32 k (stg st (st-kind))
         ^I32 tag (stg st (st-tag))]
     (if (== k (t-doctype))
@@ -523,7 +526,7 @@
 
 (defn ^I32 head-raw-text [^Blob b ^:mut ^Cells nodes ^:mut ^Cells attrs
                           ^:mut ^Cells text ^:mut ^Cells stack ^:mut ^Cells st
-                          ^Cells toks]
+                          ^:mut ^Cells afe ^Cells toks]
   (comment "`<style>`, `<title>`, `<script>` and friends: insert, then read")
   (comment "their content as text. The TOKENIZER has already decided what is")
   (comment "raw and what is RCDATA -- see `special-mode` -- so all that is")
@@ -535,15 +538,13 @@
   (return 0))
 
 (defn ^I32 head-void [^Blob b ^:mut ^Cells nodes ^:mut ^Cells attrs
-                      ^:mut ^Cells text ^:mut ^Cells stack ^:mut ^Cells st
-                      ^Cells toks]
+                      ^:mut ^Cells text ^:mut ^Cells stack ^:mut ^Cells st ^:mut ^Cells afe ^Cells toks]
   (insert-element b nodes attrs text stack toks st)
   (pop-node stack)
   (return 0))
 
 (defn ^I32 mode-in-head [^Blob b ^:mut ^Cells nodes ^:mut ^Cells attrs
-                         ^:mut ^Cells text ^:mut ^Cells stack ^:mut ^Cells st
-                         ^Cells toks]
+                         ^:mut ^Cells text ^:mut ^Cells stack ^:mut ^Cells st ^:mut ^Cells afe ^Cells toks]
   (let [^I32 k (stg st (st-kind))
         ^I32 tag (stg st (st-tag))]
     (if (== k (t-doctype))
@@ -559,23 +560,23 @@
       (do (if (== tag (tag-html))
             (return 0))
           (if (== tag (tag-base))
-            (return (head-void b nodes attrs text stack st toks)))
+            (return (head-void b nodes attrs text stack st afe toks)))
           (if (== tag (tag-basefont))
-            (return (head-void b nodes attrs text stack st toks)))
+            (return (head-void b nodes attrs text stack st afe toks)))
           (if (== tag (tag-bgsound))
-            (return (head-void b nodes attrs text stack st toks)))
+            (return (head-void b nodes attrs text stack st afe toks)))
           (if (== tag (tag-link))
-            (return (head-void b nodes attrs text stack st toks)))
+            (return (head-void b nodes attrs text stack st afe toks)))
           (if (== tag (tag-meta))
-            (return (head-void b nodes attrs text stack st toks)))
+            (return (head-void b nodes attrs text stack st afe toks)))
           (if (== tag (tag-title))
-            (return (head-raw-text b nodes attrs text stack st toks)))
+            (return (head-raw-text b nodes attrs text stack st afe toks)))
           (if (== tag (tag-style))
-            (return (head-raw-text b nodes attrs text stack st toks)))
+            (return (head-raw-text b nodes attrs text stack st afe toks)))
           (if (== tag (tag-noframes))
-            (return (head-raw-text b nodes attrs text stack st toks)))
+            (return (head-raw-text b nodes attrs text stack st afe toks)))
           (if (== tag (tag-script))
-            (return (head-raw-text b nodes attrs text stack st toks)))
+            (return (head-raw-text b nodes attrs text stack st afe toks)))
           (if (== tag (tag-head))
             (return 0))))
     (if (== k (t-end))
@@ -592,7 +593,7 @@
 
 (defn ^I32 mode-after-head [^Blob b ^:mut ^Cells nodes ^:mut ^Cells attrs
                             ^:mut ^Cells text ^:mut ^Cells stack
-                            ^:mut ^Cells st ^Cells toks]
+                            ^:mut ^Cells st ^:mut ^Cells afe ^Cells toks]
   (let [^I32 k (stg st (st-kind))
         ^I32 tag (stg st (st-tag))]
     (if (== k (t-doctype))
@@ -629,8 +630,7 @@
       (return (anything-else-to st (m-in-body)))))) 
 
 (defn ^I32 mode-text [^Blob b ^:mut ^Cells nodes ^:mut ^Cells attrs
-                      ^:mut ^Cells text ^:mut ^Cells stack ^:mut ^Cells st
-                      ^Cells toks]
+                      ^:mut ^Cells text ^:mut ^Cells stack ^:mut ^Cells st ^:mut ^Cells afe ^Cells toks]
   (let [^I32 k (stg st (st-kind))]
     (if (== k (t-text))
       (do (insert-chars b nodes text stack st)
@@ -702,6 +702,374 @@
   (if (== tag (tag-h6)) (return 1))
   (return 0))
 
+(defn ^I32 any-other-end-tag [^:mut ^Cells nodes ^:mut ^Cells stack ^I32 tag]
+  (comment "\"Any other end tag\" in body, which is the generic rule and the")
+  (comment "one that does most of the recovery: walk down looking for a node")
+  (comment "of this name, and GIVE UP AT THE FIRST SPECIAL ELEMENT. That is")
+  (comment "what makes a stray `</div>` inside a `<p>` do nothing at all, and")
+  (comment "a stray `</b>` close the `b` two levels up.")
+  (let [^:mut ^I32 i (- (cells-len stack) 1)
+        ^:mut ^I32 more 1]
+    (while (== more 1)
+      (if (< i 0)
+        (set more 0)
+        (let [^I32 node (cells-at stack i)
+              ^I32 t (node-at nodes node (nf-tag))]
+          (if (== t tag)
+            (do (implied-end-tags nodes stack tag)
+                (cells-drop stack i)
+                (set more 0))
+            (if (== (tag-has t (flag-special)) 1)
+              (set more 0)
+              (set i (- i 1)))))))
+    (return 0)))
+
+;; ================================ the active formatting elements ==========
+;;
+;; `<b>a<p>b</p>c` has to put the `b` back inside the `p` -- and inside
+;; whatever comes after it -- although the document never says so again. The
+;; list of active formatting elements is how: the elements that stay "in
+;; effect" across the tree, re-created wherever the tree moves on.
+;;
+;; A MARKER is -1, and fences the list at a `<td>`, a `<caption>`, an
+;; `<applet>`: formatting does not leak into a table cell.
+
+(defn ^I32 afe-marker [] (return -1))
+
+(defn ^I32 on-stack [^Cells stack ^I32 el]
+  (return (index-of stack el)))
+
+(defn ^I32 afe-last-marker [^Cells afe]
+  (comment "Where the list is fenced, or -1 for not at all.")
+  (let [^:mut ^I32 i (- (cells-len afe) 1)]
+    (while (>= i 0)
+      (do (if (== (cells-at afe i) (afe-marker))
+            (return i))
+          (set i (- i 1))))
+    (return -1)))
+
+(defn ^:pub ^I32 afe-find [^Cells nodes ^Cells afe ^I32 tag]
+  (comment "The last entry with this name AFTER the last marker, or -1.")
+  (let [^I32 stop (afe-last-marker afe)
+        ^:mut ^I32 i (- (cells-len afe) 1)]
+    (while (> i stop)
+      (do (if (== (node-at nodes (cells-at afe i) (nf-tag)) tag)
+            (return i))
+          (set i (- i 1))))
+    (return -1)))
+
+(defn ^I32 afe-same [^Cells nodes ^Cells attrs ^Cells text ^I32 a ^I32 c]
+  (comment "Two elements that would count as the same for Noah's Ark: same")
+  (comment "name, and the same attributes. Attribute ORDER is not part of it")
+  (comment "in the spec; it is here, because an element whose attributes came")
+  (comment "from the same token always has them in the same order, and two")
+  (comment "that did not are not the case the clause is about.")
+  (if (!= (node-at nodes a (nf-tag)) (node-at nodes c (nf-tag)))
+    (return 0))
+  (if (== (text-eq text (node-at nodes a (nf-start)) (node-at nodes a (nf-span))
+                   (node-at nodes c (nf-start)) (node-at nodes c (nf-span))) 0)
+    (return 0))
+  (let [^:mut ^I32 x (node-at nodes a (nf-attrs))
+        ^:mut ^I32 y (node-at nodes c (nf-attrs))]
+    (while (>= x 0)
+      (do (if (< y 0)
+            (return 0))
+          (if (== (text-eq text (attr-at attrs x (af-name))
+                           (attr-at attrs x (af-name-span))
+                           (attr-at attrs y (af-name))
+                           (attr-at attrs y (af-name-span))) 0)
+            (return 0))
+          (if (== (text-eq text (attr-at attrs x (af-value))
+                           (attr-at attrs x (af-value-span))
+                           (attr-at attrs y (af-value))
+                           (attr-at attrs y (af-value-span))) 0)
+            (return 0))
+          (set x (attr-at attrs x (af-next)))
+          (set y (attr-at attrs y (af-next)))))
+    (if (>= y 0)
+      (return 0))
+    (return 1)))
+
+(defn ^:pub ^I32 afe-push [^Cells nodes ^Cells attrs ^Cells text
+                           ^:mut ^Cells afe ^I32 el]
+  (comment "Add an element, with the NOAH'S ARK CLAUSE: no more than three")
+  (comment "identical entries survive after the last marker, and the earliest")
+  (comment "goes. Without it `<b><b><b>...` a thousand deep would make the")
+  (comment "adoption agency rebuild a thousand elements per token.")
+  (let [^I32 stop (afe-last-marker afe)
+        ^:mut ^I32 i (- (cells-len afe) 1)
+        ^:mut ^I32 seen 0
+        ^:mut ^I32 earliest -1]
+    (while (> i stop)
+      (do (if (== (afe-same nodes attrs text (cells-at afe i) el) 1)
+            (do (set seen (+ seen 1))
+                (set earliest i)))
+          (set i (- i 1))))
+    (if (>= seen 3)
+      (remove-at afe earliest))
+    (return (cells-push afe el))))
+
+(defn ^:pub ^I32 afe-marker-push [^:mut ^Cells afe]
+  (return (cells-push afe (afe-marker))))
+
+(defn ^:pub ^I32 afe-clear [^:mut ^Cells afe]
+  (comment "\"Clear the list up to the last marker\" -- and take the marker.")
+  (let [^:mut ^I32 more 1]
+    (while (== more 1)
+      (let [^I32 n (cells-len afe)]
+        (if (<= n 0)
+          (set more 0)
+          (let [^I32 top (cells-at afe (- n 1))]
+            (cells-drop afe (- n 1))
+            (if (== top (afe-marker))
+              (set more 0))))))
+    (return 0)))
+
+(defn ^I32 clone-element [^:mut ^Cells nodes ^:mut ^Cells attrs ^I32 el]
+  (comment "\"Create an element for the token\" a second time. The token is")
+  (comment "long gone, but everything it said is on the element it made --")
+  (comment "name, namespace, attributes -- so the element is its own token.")
+  (let [^I32 at (node-at nodes el (nf-start))
+        ^I32 span (node-at nodes el (nf-span))
+        ^I32 tag (node-at nodes el (nf-tag))
+        ^I32 space (node-at nodes el (nf-ns))
+        ^I32 made (new-element nodes at span tag space)
+        ^:mut ^I32 a (node-at nodes el (nf-attrs))]
+    (while (>= a 0)
+      (let [^I32 an (attr-at attrs a (af-name))
+            ^I32 asp (attr-at attrs a (af-name-span))
+            ^I32 av (attr-at attrs a (af-value))
+            ^I32 avs (attr-at attrs a (af-value-span))
+            ^I32 nx (attr-at attrs a (af-next))]
+        (add-attr nodes attrs made an asp av avs)
+        (set a nx)))
+    (return made)))
+
+(defn ^:pub ^I32 reconstruct-afe [^:mut ^Cells nodes ^:mut ^Cells attrs
+                                  ^Cells text ^:mut ^Cells stack
+                                  ^:mut ^Cells afe ^Cells st]
+  (comment "\"Reconstruct the active formatting elements\": put back, in the")
+  (comment "current place, every formatting element that is still in effect")
+  (comment "but no longer open. This is what makes `<b>a<p>b` put a fresh")
+  (comment "`<b>` inside the `<p>`.")
+  (let [^I32 n (cells-len afe)]
+    (if (<= n 0)
+      (return 0))
+    (let [^I32 top (cells-at afe (- n 1))]
+      (if (== top (afe-marker))
+        (return 0))
+      (if (>= (on-stack stack top) 0)
+        (return 0)))
+    (let [^:mut ^I32 j (- n 1)
+          ^:mut ^I32 more 1]
+      (while (== more 1)
+        (if (<= j 0)
+          (set more 0)
+          (let [^I32 below (cells-at afe (- j 1))]
+            (if (== below (afe-marker))
+              (set more 0)
+              (if (>= (on-stack stack below) 0)
+                (set more 0)
+                (set j (- j 1)))))))
+      (while (< j n)
+        (let [^I32 el (cells-at afe j)
+              ^I32 made (clone-element nodes attrs el)
+              ^I32 parent (insert-parent nodes stack st)
+              ^I32 mark (insert-mark nodes stack st)]
+          (if (>= parent 0)
+            (insert-before nodes parent made mark))
+          (cells-push stack made)
+          (cells-set afe j made)
+          (set j (+ j 1))))
+      (return 0))))
+
+;; -------------------------------------------- the adoption agency algorithm
+;;
+;; THE ONE PLACE THE SPEC RESHAPES A TREE IT ALREADY BUILT, and the reason the
+;; arena holds indices rather than pointers: `<b>1<p>2</b>3</p>` has to end
+;; with the `<p>` holding a `<b>` holding `2`, and a `3` after it -- which
+;; means moving nodes that are already parented, already have siblings, and
+;; are still on the stack.
+;;
+;; Eight rounds, and the bound is the spec's own. It is not a safety net over
+;; a loop that might not terminate; it is what stops a document engineered to
+;; make the rebuild quadratic.
+
+(defn ^I32 furthest-block [^Cells nodes ^Cells stack ^I32 from]
+  (comment "The lowest SPECIAL element above `from` on the stack, or -1.")
+  (let [^I32 n (cells-len stack)
+        ^:mut ^I32 i (+ from 1)]
+    (while (< i n)
+      (do (if (== (tag-has (node-at nodes (cells-at stack i) (nf-tag))
+                           (flag-special)) 1)
+            (return i))
+          (set i (+ i 1))))
+    (return -1)))
+
+(defn ^I32 move-children [^:mut ^Cells nodes ^I32 from ^I32 to]
+  (let [^:mut ^I32 more 1]
+    (while (== more 1)
+      (let [^I32 c (node-at nodes from (nf-first))]
+        (if (< c 0)
+          (set more 0)
+          (do (detach nodes c)
+              (append-child nodes to c)))))
+    (return 0)))
+
+(defn ^I32 holds-no-text [^I32 tag]
+  (comment "The table parts that foster their children out.")
+  (if (== tag (tag-table)) (return 1))
+  (if (== (is-section tag) 1) (return 1))
+  (if (== tag (tag-tr)) (return 1))
+  (return 0))
+
+(defn ^I32 aaa-parent [^Cells nodes ^I32 ancestor]
+  (comment "Where the rebuilt subtree goes -- beside a table rather than in")
+  (comment "it, if the common ancestor is one of the table parts.")
+  (if (== (holds-no-text (node-at nodes ancestor (nf-tag))) 0)
+    (return ancestor))
+  (let [^I32 p (node-at nodes ancestor (nf-parent))]
+    (if (>= p 0)
+      (return p))
+    (return ancestor)))
+
+(defn ^I32 aaa-mark [^Cells nodes ^I32 ancestor]
+  (if (== (holds-no-text (node-at nodes ancestor (nf-tag))) 0)
+    (return -1))
+  (if (>= (node-at nodes ancestor (nf-parent)) 0)
+    (return ancestor))
+  (return -1))
+
+(defn ^I32 aaa-rebuild [^:mut ^Cells nodes ^:mut ^Cells attrs ^Cells text
+                        ^:mut ^Cells stack ^:mut ^Cells afe ^Cells st
+                        ^I32 fi ^I32 si ^I32 fb]
+  (comment "The inner loop and the reparenting. `fi` is the formatting")
+  (comment "element's place in the list, `si` its place on the stack, `fb`")
+  (comment "the furthest block's.")
+  (let [^I32 fe (cells-at afe fi)
+        ^I32 block (cells-at stack fb)
+        ^I32 ancestor (cells-at stack (- si 1))
+        ^:mut ^I32 bookmark (+ fi 1)
+        ^:mut ^I32 last-node block
+        ^:mut ^I32 ni fb
+        ^:mut ^I32 inner 0
+        ^:mut ^I32 more 1]
+    (while (== more 1)
+      (do (set inner (+ inner 1))
+          (set ni (- ni 1))
+          (if (< ni 0)
+            (set more 0)
+            (let [^I32 node (cells-at stack ni)]
+              (if (== node fe)
+                (set more 0)
+                (let [^:mut ^I32 ai (index-of afe node)]
+                  ;; PAST THREE ROUNDS A NODE STOPS BEING FORMATTING. The
+                  ;; spec drops it from the list rather than rebuilding it
+                  ;; again, which is what bounds the work.
+                  (if (> inner 3)
+                    (if (>= ai 0)
+                      (do (remove-at afe ai)
+                          (set ai -1))))
+                  (if (< ai 0)
+                    (remove-at stack ni)
+                    (let [^I32 fresh (clone-element nodes attrs node)]
+                      (cells-set afe ai fresh)
+                      (cells-set stack ni fresh)
+                      (if (== last-node block)
+                        (set bookmark (+ ai 1)))
+                      (detach nodes last-node)
+                      (append-child nodes fresh last-node)
+                      (set last-node fresh)))))))))
+    (detach nodes last-node)
+    (let [^I32 into (aaa-parent nodes ancestor)
+          ^I32 mark (aaa-mark nodes ancestor)]
+      (insert-before nodes into last-node mark))
+    (let [^I32 made (clone-element nodes attrs fe)]
+      (move-children nodes block made)
+      (append-child nodes block made)
+      (let [^I32 here (index-of afe fe)]
+        (if (>= here 0)
+          (do (remove-at afe here)
+              (if (> bookmark here)
+                (set bookmark (- bookmark 1))))))
+      (insert-at afe bookmark made)
+      (let [^I32 was (index-of stack fe)]
+        (if (>= was 0)
+          (remove-at stack was)))
+      (let [^I32 bi (index-of stack block)]
+        (insert-at stack (+ bi 1) made)))
+    (return 1)))
+
+
+(defn ^I32 aaa-simple [^:mut ^Cells nodes ^:mut ^Cells stack
+                       ^:mut ^Cells afe ^I32 fe ^I32 fi]
+  (comment "No furthest block: the formatting element had nothing special")
+  (comment "under it, so everything up to and including it just pops.")
+  (let [^I32 si (on-stack stack fe)]
+    (cells-drop stack si)
+    (remove-at afe fi)
+    (return 0)))
+
+(defn ^I32 aaa-round [^:mut ^Cells nodes ^:mut ^Cells attrs ^Cells text
+                      ^:mut ^Cells stack ^:mut ^Cells afe ^Cells st
+                      ^I32 subject]
+  (comment "One round. Answers 1 to go round again, 0 to stop.")
+  (let [^I32 fi (afe-find nodes afe subject)]
+    (if (< fi 0)
+      (do (any-other-end-tag nodes stack subject)
+          (return 0)))
+    (let [^I32 fe (cells-at afe fi)
+          ^I32 si (on-stack stack fe)]
+      (if (< si 0)
+        (do (remove-at afe fi)
+            (return 0)))
+      (if (== (in-scope nodes stack subject (sc-default)) 0)
+        (return 0))
+      (let [^I32 fb (furthest-block nodes stack si)]
+        (if (< fb 0)
+          (do (aaa-simple nodes stack afe fe fi)
+              (return 0)))
+        (return (aaa-rebuild nodes attrs text stack afe st fi si fb))))))
+
+(defn ^:pub ^I32 adoption-agency [^:mut ^Cells nodes ^:mut ^Cells attrs
+                                  ^Cells text ^:mut ^Cells stack
+                                  ^:mut ^Cells afe ^Cells st ^I32 subject]
+  (comment "The outer loop. Eight rounds is the spec's own bound.")
+  (let [^I32 cur (current-tag nodes stack)]
+    ;; A formatting element that is current and NOT in the list is simply
+    ;; popped -- there is nothing to reconstruct it from.
+    (if (== cur subject)
+      (if (< (afe-find nodes afe subject) 0)
+        (do (pop-node stack)
+            (return 0))))
+    (let [^:mut ^I32 round 0
+          ^:mut ^I32 more 1]
+      (while (== more 1)
+        (do (set more (aaa-round nodes attrs text stack afe st subject))
+            (set round (+ round 1))
+            (if (>= round 8)
+              (set more 0))))
+      (return 0))))
+
+
+(defn ^I32 open-formatting [^Blob b ^:mut ^Cells nodes ^:mut ^Cells attrs
+                            ^:mut ^Cells text ^:mut ^Cells stack
+                            ^:mut ^Cells st ^:mut ^Cells afe ^Cells toks]
+  (comment "Insert a formatting element and put it on the list. Its own")
+  (comment "function because three branches do it and C# refuses a local")
+  (comment "that shadows one in a sibling scope -- CS0136, which the other")
+  (comment "three allow.")
+  (let [^I32 made (insert-element b nodes attrs text stack toks st)]
+    (afe-push nodes attrs text afe made)
+    (return 0)))
+
+(defn ^I32 fences-formatting [^I32 tag]
+  (comment "The elements that put a marker on the formatting list.")
+  (if (== tag (tag-applet)) (return 1))
+  (if (== tag (tag-marquee)) (return 1))
+  (if (== tag (tag-object)) (return 1))
+  (return 0))
+
 (defn ^I32 walks-through [^I32 tag]
   (comment "The three special elements the list-item walk does not stop at.")
   (if (== tag (tag-address)) (return 1))
@@ -729,28 +1097,6 @@
               (if (== (tag-has t (flag-special)) 1)
                 (set more 0)
                 (set i (- i 1))))))))
-    (return 0)))
-
-(defn ^I32 any-other-end-tag [^:mut ^Cells nodes ^:mut ^Cells stack ^I32 tag]
-  (comment "\"Any other end tag\" in body, which is the generic rule and the")
-  (comment "one that does most of the recovery: walk down looking for a node")
-  (comment "of this name, and GIVE UP AT THE FIRST SPECIAL ELEMENT. That is")
-  (comment "what makes a stray `</div>` inside a `<p>` do nothing at all, and")
-  (comment "a stray `</b>` close the `b` two levels up.")
-  (let [^:mut ^I32 i (- (cells-len stack) 1)
-        ^:mut ^I32 more 1]
-    (while (== more 1)
-      (if (< i 0)
-        (set more 0)
-        (let [^I32 node (cells-at stack i)
-              ^I32 t (node-at nodes node (nf-tag))]
-          (if (== t tag)
-            (do (implied-end-tags nodes stack tag)
-                (cells-drop stack i)
-                (set more 0))
-            (if (== (tag-has t (flag-special)) 1)
-              (set more 0)
-              (set i (- i 1)))))))
     (return 0)))
 
 (defn ^I32 close-p-if-open-for [^I32 tag ^:mut ^Cells nodes ^:mut ^Cells stack]
@@ -784,7 +1130,7 @@
 
 (defn ^I32 body-start [^Blob b ^:mut ^Cells nodes ^:mut ^Cells attrs
                        ^:mut ^Cells text ^:mut ^Cells stack ^:mut ^Cells st
-                       ^Cells toks ^I32 tag]
+                       ^:mut ^Cells afe ^Cells toks ^I32 tag]
   (if (== tag (tag-html))
     (return 0))
   (if (== tag (tag-body))
@@ -792,15 +1138,15 @@
   (if (== tag (tag-head))
     (return 0))
   ;; The head elements are handled by `in head` wherever they turn up.
-  (if (== tag (tag-base)) (return (head-void b nodes attrs text stack st toks)))
-  (if (== tag (tag-basefont)) (return (head-void b nodes attrs text stack st toks)))
-  (if (== tag (tag-bgsound)) (return (head-void b nodes attrs text stack st toks)))
-  (if (== tag (tag-link)) (return (head-void b nodes attrs text stack st toks)))
-  (if (== tag (tag-meta)) (return (head-void b nodes attrs text stack st toks)))
-  (if (== tag (tag-title)) (return (head-raw-text b nodes attrs text stack st toks)))
-  (if (== tag (tag-style)) (return (head-raw-text b nodes attrs text stack st toks)))
-  (if (== tag (tag-script)) (return (head-raw-text b nodes attrs text stack st toks)))
-  (if (== tag (tag-noframes)) (return (head-raw-text b nodes attrs text stack st toks)))
+  (if (== tag (tag-base)) (return (head-void b nodes attrs text stack st afe toks)))
+  (if (== tag (tag-basefont)) (return (head-void b nodes attrs text stack st afe toks)))
+  (if (== tag (tag-bgsound)) (return (head-void b nodes attrs text stack st afe toks)))
+  (if (== tag (tag-link)) (return (head-void b nodes attrs text stack st afe toks)))
+  (if (== tag (tag-meta)) (return (head-void b nodes attrs text stack st afe toks)))
+  (if (== tag (tag-title)) (return (head-raw-text b nodes attrs text stack st afe toks)))
+  (if (== tag (tag-style)) (return (head-raw-text b nodes attrs text stack st afe toks)))
+  (if (== tag (tag-script)) (return (head-raw-text b nodes attrs text stack st afe toks)))
+  (if (== tag (tag-noframes)) (return (head-raw-text b nodes attrs text stack st afe toks)))
   (if (== tag (tag-textarea))
     (do (insert-element b nodes attrs text stack toks st)
         (sts st (st-frameset-ok) 0)
@@ -844,6 +1190,32 @@
         (close-p-if-open nodes stack)
         (insert-element b nodes attrs text stack toks st)
         (return 0)))
+  ;; THE FORMATTING ELEMENTS go on the list as well as the tree, which is
+  ;; what lets them be put back wherever the tree moves on to.
+  (if (== tag (tag-a))
+    (do (let [^I32 open-a (afe-find nodes afe (tag-a))]
+          (if (>= open-a 0)
+            (adoption-agency nodes attrs text stack afe st (tag-a))))
+        (reconstruct-afe nodes attrs text stack afe st)
+        (return (open-formatting b nodes attrs text stack st afe toks))))
+  (if (== tag (tag-nobr))
+    (do (reconstruct-afe nodes attrs text stack afe st)
+        (if (== (in-scope nodes stack (tag-nobr) (sc-default)) 1)
+          (do (adoption-agency nodes attrs text stack afe st (tag-nobr))
+              (reconstruct-afe nodes attrs text stack afe st)))
+        (return (open-formatting b nodes attrs text stack st afe toks))))
+  (if (== (tag-has tag (flag-formatting)) 1)
+    (do (reconstruct-afe nodes attrs text stack afe st)
+        (return (open-formatting b nodes attrs text stack st afe toks))))
+  ;; A MARKER FENCES THE LIST. Formatting does not leak into an `<applet>`,
+  ;; a `<marquee>` or an `<object>` -- nor into a table cell, which is where
+  ;; `in row` pushes one.
+  (if (== (fences-formatting tag) 1)
+    (do (reconstruct-afe nodes attrs text stack afe st)
+        (insert-element b nodes attrs text stack toks st)
+        (afe-marker-push afe)
+        (sts st (st-frameset-ok) 0)
+        (return 0)))
   (if (== tag (tag-select))
     (do (insert-element b nodes attrs text stack toks st)
         (sts st (st-frameset-ok) 0)
@@ -886,7 +1258,8 @@
   ;; A SPECIAL ELEMENT CLOSES AN OPEN PARAGRAPH and an ordinary one does not,
   ;; which is the whole of the `<div>` / `<span>` difference here.
   (if (== (tag-has tag (flag-special)) 1)
-    (close-p-if-open nodes stack))
+    (close-p-if-open nodes stack)
+    (reconstruct-afe nodes attrs text stack afe st))
   (insert-element b nodes attrs text stack toks st)
   (if (== tag (tag-pre))
     (sts st (st-frameset-ok) 0))
@@ -894,8 +1267,18 @@
     (sts st (st-frameset-ok) 0))
   (return 0))
 
-(defn ^I32 body-end [^:mut ^Cells nodes ^:mut ^Cells stack ^:mut ^Cells st
+(defn ^I32 body-end [^:mut ^Cells nodes ^:mut ^Cells attrs ^Cells text
+                     ^:mut ^Cells stack ^:mut ^Cells st ^:mut ^Cells afe
                      ^I32 tag]
+  (if (== (tag-has tag (flag-formatting)) 1)
+    (do (adoption-agency nodes attrs text stack afe st tag)
+        (return 0)))
+  (if (== (fences-formatting tag) 1)
+    (do (if (== (in-scope nodes stack tag (sc-default)) 1)
+          (do (implied-end-tags nodes stack -1)
+              (pop-through nodes stack tag)
+              (afe-clear afe)))
+        (return 0)))
   (if (== tag (tag-body))
     (do (sts st (st-mode) (m-after-body))
         (return 0)))
@@ -928,8 +1311,7 @@
   (return 0))
 
 (defn ^I32 mode-in-body [^Blob b ^:mut ^Cells nodes ^:mut ^Cells attrs
-                         ^:mut ^Cells text ^:mut ^Cells stack ^:mut ^Cells st
-                         ^Cells toks]
+                         ^:mut ^Cells text ^:mut ^Cells stack ^:mut ^Cells st ^:mut ^Cells afe ^Cells toks]
   (let [^I32 k (stg st (st-kind))
         ^I32 tag (stg st (st-tag))]
     (if (== k (t-doctype))
@@ -938,21 +1320,23 @@
       (do (insert-comment b nodes text stack st -1)
           (return 0)))
     (if (== k (t-text))
-      (do (if (== (ws-only b (stg st (st-a)) (stg st (st-b))) 0)
+      (do (reconstruct-afe nodes attrs text stack afe st)
+          (if (== (ws-only b (stg st (st-a)) (stg st (st-b))) 0)
             (sts st (st-frameset-ok) 0))
           (insert-chars b nodes text stack st)
           (return 0)))
     (if (== k (t-charref))
-      (do (sts st (st-frameset-ok) 0)
+      (do (reconstruct-afe nodes attrs text stack afe st)
+          (sts st (st-frameset-ok) 0)
           (insert-chars b nodes text stack st)
           (return 0)))
     (if (== k (t-cdata))
       (do (insert-chars b nodes text stack st)
           (return 0)))
     (if (== k (t-start))
-      (return (body-start b nodes attrs text stack st toks tag)))
+      (return (body-start b nodes attrs text stack st afe toks tag)))
     (if (== k (t-end))
-      (let [^I32 r (body-end nodes stack st tag)]
+      (let [^I32 r (body-end nodes attrs text stack st afe tag)]
         ;; 2 is `</p>` with none open: make the empty one, then close it.
         (if (== r 2)
           (do (insert-element b nodes attrs text stack toks st)
@@ -963,7 +1347,7 @@
 
 (defn ^I32 mode-after-body [^Blob b ^:mut ^Cells nodes ^:mut ^Cells attrs
                             ^:mut ^Cells text ^:mut ^Cells stack
-                            ^:mut ^Cells st ^Cells toks]
+                            ^:mut ^Cells st ^:mut ^Cells afe ^Cells toks]
   (let [^I32 k (stg st (st-kind))]
     (if (== k (t-comment))
       (let [^I32 to (stg st (st-html))]
@@ -982,7 +1366,7 @@
 
 (defn ^I32 mode-after-after-body [^Blob b ^:mut ^Cells nodes ^:mut ^Cells attrs
                                   ^:mut ^Cells text ^:mut ^Cells stack
-                                  ^:mut ^Cells st ^Cells toks]
+                                  ^:mut ^Cells st ^:mut ^Cells afe ^Cells toks]
   (let [^I32 k (stg st (st-kind))]
     (if (== k (t-comment))
       (let [^I32 to (stg st (st-doc))]
@@ -1132,18 +1516,18 @@
 
 (defn ^I32 in-table-else [^Blob b ^:mut ^Cells nodes ^:mut ^Cells attrs
                           ^:mut ^Cells text ^:mut ^Cells stack ^:mut ^Cells st
-                          ^Cells toks]
+                          ^:mut ^Cells afe ^Cells toks]
   (comment "\"Anything else\" in a table: do what `in body` would, but with")
   (comment "foster parenting ON -- so whatever it inserts lands beside the")
   (comment "table rather than inside it.")
   (sts st (st-foster) 1)
-  (let [^I32 r (mode-in-body b nodes attrs text stack st toks)]
+  (let [^I32 r (mode-in-body b nodes attrs text stack st afe toks)]
     (sts st (st-foster) 0)
     (return r)))
 
 (defn ^I32 mode-in-table [^Blob b ^:mut ^Cells nodes ^:mut ^Cells attrs
                           ^:mut ^Cells text ^:mut ^Cells stack ^:mut ^Cells st
-                          ^Cells toks]
+                          ^:mut ^Cells afe ^Cells toks]
   (let [^I32 k (stg st (st-kind))
         ^I32 tag (stg st (st-tag))]
     (if (== k (t-comment))
@@ -1158,9 +1542,9 @@
       (do (if (== (ws-only b (stg st (st-a)) (stg st (st-b))) 1)
             (do (insert-chars b nodes text stack st)
                 (return 0)))
-          (return (in-table-else b nodes attrs text stack st toks))))
+          (return (in-table-else b nodes attrs text stack st afe toks))))
     (if (== k (t-charref))
-      (return (in-table-else b nodes attrs text stack st toks)))
+      (return (in-table-else b nodes attrs text stack st afe toks)))
     (if (== k (t-start))
       (do (if (== tag (tag-caption))
             (do (clear-to nodes stack 0)
@@ -1201,9 +1585,9 @@
                 (reset-mode nodes stack st)
                 (return 1)))
           (if (== tag (tag-style))
-            (return (head-raw-text b nodes attrs text stack st toks)))
+            (return (head-raw-text b nodes attrs text stack st afe toks)))
           (if (== tag (tag-script))
-            (return (head-raw-text b nodes attrs text stack st toks)))
+            (return (head-raw-text b nodes attrs text stack st afe toks)))
           (if (== tag (tag-input))
             (do (insert-element b nodes attrs text stack toks st)
                 (pop-node stack)
@@ -1227,11 +1611,11 @@
           (if (== tag (tag-tr)) (return 0))))
     (if (== k (t-eof))
       (return 0))
-    (return (in-table-else b nodes attrs text stack st toks))))
+    (return (in-table-else b nodes attrs text stack st afe toks))))
 
 (defn ^I32 mode-in-table-body [^Blob b ^:mut ^Cells nodes ^:mut ^Cells attrs
                                ^:mut ^Cells text ^:mut ^Cells stack
-                               ^:mut ^Cells st ^Cells toks]
+                               ^:mut ^Cells st ^:mut ^Cells afe ^Cells toks]
   (let [^I32 k (stg st (st-kind))
         ^I32 tag (stg st (st-tag))]
     (if (== k (t-start))
@@ -1264,11 +1648,10 @@
           (if (== tag (tag-html)) (return 0))
           (if (== (is-cell tag) 1) (return 0))
           (if (== tag (tag-tr)) (return 0))))
-    (return (mode-in-table b nodes attrs text stack st toks))))
+    (return (mode-in-table b nodes attrs text stack st afe toks))))
 
 (defn ^I32 mode-in-row [^Blob b ^:mut ^Cells nodes ^:mut ^Cells attrs
-                        ^:mut ^Cells text ^:mut ^Cells stack ^:mut ^Cells st
-                        ^Cells toks]
+                        ^:mut ^Cells text ^:mut ^Cells stack ^:mut ^Cells st ^:mut ^Cells afe ^Cells toks]
   (let [^I32 k (stg st (st-kind))
         ^I32 tag (stg st (st-tag))]
     (if (== k (t-start))
@@ -1299,11 +1682,10 @@
           (if (== tag (tag-colgroup)) (return 0))
           (if (== tag (tag-html)) (return 0))
           (if (== (is-cell tag) 1) (return 0))))
-    (return (mode-in-table b nodes attrs text stack st toks))))
+    (return (mode-in-table b nodes attrs text stack st afe toks))))
 
 (defn ^I32 mode-in-cell [^Blob b ^:mut ^Cells nodes ^:mut ^Cells attrs
-                         ^:mut ^Cells text ^:mut ^Cells stack ^:mut ^Cells st
-                         ^Cells toks]
+                         ^:mut ^Cells text ^:mut ^Cells stack ^:mut ^Cells st ^:mut ^Cells afe ^Cells toks]
   (let [^I32 k (stg st (st-kind))
         ^I32 tag (stg st (st-tag))]
     (if (== k (t-end))
@@ -1312,6 +1694,7 @@
                   (return 0))
                 (implied-end-tags nodes stack -1)
                 (pop-through nodes stack tag)
+                (afe-clear afe)
                 (sts st (st-mode) (m-in-row))
                 (return 0)))
           (if (== tag (tag-body)) (return 0))
@@ -1328,11 +1711,11 @@
     (if (== k (t-start))
       (if (== (starts-a-row tag) 1)
         (return (close-cell nodes stack st))))
-    (return (mode-in-body b nodes attrs text stack st toks))))
+    (return (mode-in-body b nodes attrs text stack st afe toks))))
 
 (defn ^I32 mode-in-caption [^Blob b ^:mut ^Cells nodes ^:mut ^Cells attrs
                             ^:mut ^Cells text ^:mut ^Cells stack
-                            ^:mut ^Cells st ^Cells toks]
+                            ^:mut ^Cells st ^:mut ^Cells afe ^Cells toks]
   (let [^I32 k (stg st (st-kind))
         ^I32 tag (stg st (st-tag))]
     (if (== k (t-end))
@@ -1341,6 +1724,7 @@
                   (return 0))
                 (implied-end-tags nodes stack -1)
                 (pop-through nodes stack (tag-caption))
+                (afe-clear afe)
                 (sts st (st-mode) (m-in-table))
                 (return 0)))
           (if (== tag (tag-table))
@@ -1355,11 +1739,11 @@
     (if (== k (t-start))
       (if (== (starts-a-row tag) 1)
         (return (leave-caption nodes stack st))))
-    (return (mode-in-body b nodes attrs text stack st toks))))
+    (return (mode-in-body b nodes attrs text stack st afe toks))))
 
 (defn ^I32 mode-in-column-group [^Blob b ^:mut ^Cells nodes ^:mut ^Cells attrs
                                  ^:mut ^Cells text ^:mut ^Cells stack
-                                 ^:mut ^Cells st ^Cells toks]
+                                 ^:mut ^Cells st ^:mut ^Cells afe ^Cells toks]
   (let [^I32 k (stg st (st-kind))
         ^I32 tag (stg st (st-tag))]
     (if (== k (t-comment))
@@ -1427,7 +1811,7 @@
 
 (defn ^I32 mode-in-select [^Blob b ^:mut ^Cells nodes ^:mut ^Cells attrs
                            ^:mut ^Cells text ^:mut ^Cells stack
-                           ^:mut ^Cells st ^Cells toks]
+                           ^:mut ^Cells st ^:mut ^Cells afe ^Cells toks]
   (let [^I32 k (stg st (st-kind))
         ^I32 tag (stg st (st-tag))]
     (if (== k (t-comment))
@@ -1467,7 +1851,7 @@
           (if (== tag (tag-textarea))
             (return (leave-select nodes stack st)))
           (if (== tag (tag-script))
-            (return (head-raw-text b nodes attrs text stack st toks)))
+            (return (head-raw-text b nodes attrs text stack st afe toks)))
           ;; ANYTHING ELSE IS DROPPED. Not fostered, not nested -- gone.
           (return 0)))
     (if (== k (t-end))
@@ -1493,8 +1877,7 @@
 
 (defn ^I32 mode-in-select-in-table [^Blob b ^:mut ^Cells nodes
                                     ^:mut ^Cells attrs ^:mut ^Cells text
-                                    ^:mut ^Cells stack ^:mut ^Cells st
-                                    ^Cells toks]
+                                    ^:mut ^Cells stack ^:mut ^Cells st ^:mut ^Cells afe ^Cells toks]
   (comment "A `<select>` inside a table, where the table parts reach IN and")
   (comment "close it -- `<select><td>` ends the select, which is the one")
   (comment "thing that can.")
@@ -1512,7 +1895,7 @@
             (pop-through nodes stack (tag-select))
             (reset-mode nodes stack st)
             (return 1))))
-    (return (mode-in-select b nodes attrs text stack st toks))))
+    (return (mode-in-select b nodes attrs text stack st afe toks))))
 
 ;; ============================================================= the driver
 
@@ -1558,47 +1941,45 @@
     (return 0)))
 
 (defn ^I32 dispatch [^Blob b ^:mut ^Cells nodes ^:mut ^Cells attrs
-                     ^:mut ^Cells text ^:mut ^Cells stack ^:mut ^Cells st
-                     ^Cells toks]
+                     ^:mut ^Cells text ^:mut ^Cells stack ^:mut ^Cells st ^:mut ^Cells afe ^Cells toks]
   (comment "One token, in whatever mode is current. Answers reprocess.")
   (let [^I32 m (stg st (st-mode))]
     (if (== m (m-initial))
-      (return (mode-initial b nodes attrs text stack st toks)))
+      (return (mode-initial b nodes attrs text stack st afe toks)))
     (if (== m (m-before-html))
-      (return (mode-before-html b nodes attrs text stack st toks)))
+      (return (mode-before-html b nodes attrs text stack st afe toks)))
     (if (== m (m-before-head))
-      (return (mode-before-head b nodes attrs text stack st toks)))
+      (return (mode-before-head b nodes attrs text stack st afe toks)))
     (if (== m (m-in-head))
-      (return (mode-in-head b nodes attrs text stack st toks)))
+      (return (mode-in-head b nodes attrs text stack st afe toks)))
     (if (== m (m-after-head))
-      (return (mode-after-head b nodes attrs text stack st toks)))
+      (return (mode-after-head b nodes attrs text stack st afe toks)))
     (if (== m (m-text))
-      (return (mode-text b nodes attrs text stack st toks)))
+      (return (mode-text b nodes attrs text stack st afe toks)))
     (if (== m (m-in-table))
-      (return (mode-in-table b nodes attrs text stack st toks)))
+      (return (mode-in-table b nodes attrs text stack st afe toks)))
     (if (== m (m-in-table-body))
-      (return (mode-in-table-body b nodes attrs text stack st toks)))
+      (return (mode-in-table-body b nodes attrs text stack st afe toks)))
     (if (== m (m-in-row))
-      (return (mode-in-row b nodes attrs text stack st toks)))
+      (return (mode-in-row b nodes attrs text stack st afe toks)))
     (if (== m (m-in-cell))
-      (return (mode-in-cell b nodes attrs text stack st toks)))
+      (return (mode-in-cell b nodes attrs text stack st afe toks)))
     (if (== m (m-in-caption))
-      (return (mode-in-caption b nodes attrs text stack st toks)))
+      (return (mode-in-caption b nodes attrs text stack st afe toks)))
     (if (== m (m-in-column-group))
-      (return (mode-in-column-group b nodes attrs text stack st toks)))
+      (return (mode-in-column-group b nodes attrs text stack st afe toks)))
     (if (== m (m-in-select))
-      (return (mode-in-select b nodes attrs text stack st toks)))
+      (return (mode-in-select b nodes attrs text stack st afe toks)))
     (if (== m (m-in-select-in-table))
-      (return (mode-in-select-in-table b nodes attrs text stack st toks)))
+      (return (mode-in-select-in-table b nodes attrs text stack st afe toks)))
     (if (== m (m-after-body))
-      (return (mode-after-body b nodes attrs text stack st toks)))
+      (return (mode-after-body b nodes attrs text stack st afe toks)))
     (if (== m (m-after-after-body))
-      (return (mode-after-after-body b nodes attrs text stack st toks)))
-    (return (mode-in-body b nodes attrs text stack st toks))))
+      (return (mode-after-after-body b nodes attrs text stack st afe toks)))
+    (return (mode-in-body b nodes attrs text stack st afe toks))))
 
 (defn ^I32 run-token [^Blob b ^:mut ^Cells nodes ^:mut ^Cells attrs
-                      ^:mut ^Cells text ^:mut ^Cells stack ^:mut ^Cells st
-                      ^Cells toks]
+                      ^:mut ^Cells text ^:mut ^Cells stack ^:mut ^Cells st ^:mut ^Cells afe ^Cells toks]
   (comment "Runs the token in the state cells until no mode asks to see it")
   (comment "again. The bound is there because \"reprocess\" is a loop the SPEC")
   (comment "guarantees terminates and a BUG here would not -- and a parser")
@@ -1607,15 +1988,14 @@
   (let [^:mut ^I32 spins 0
         ^:mut ^I32 again 1]
     (while (== again 1)
-      (do (set again (dispatch b nodes attrs text stack st toks))
+      (do (set again (dispatch b nodes attrs text stack st afe toks))
           (set spins (+ spins 1))
           (if (> spins 64)
             (set again 0))))
     (return 0)))
 
 (defn ^:pub ^I32 build [^Blob b ^:mut ^Cells nodes ^:mut ^Cells attrs
-                        ^:mut ^Cells text ^:mut ^Cells stack ^:mut ^Cells st
-                        ^Cells toks]
+                        ^:mut ^Cells text ^:mut ^Cells stack ^:mut ^Cells st ^:mut ^Cells afe ^Cells toks]
   (comment "A token stream into a document. Answers the Document node, which")
   (comment "is always node 0 because it is made first.")
   (state-init st)
@@ -1638,16 +2018,16 @@
                                           (cells-at toks (+ i 2))))
             (sts st (st-attrs-end) e)
             (sts st (st-self) (self-closed toks (+ i 3) e))
-            (run-token b nodes attrs text stack st toks)
+            (run-token b nodes attrs text stack st afe toks)
             (set i e))
           (if (== k (t-end))
             (let [^I32 e (tag-end toks (+ i 3) n)]
               (sts st (st-tag) (tag-id-blob b (cells-at toks (+ i 1))
                                             (cells-at toks (+ i 2))))
               (sts st (st-attrs-end) (+ i 3))
-              (run-token b nodes attrs text stack st toks)
+              (run-token b nodes attrs text stack st afe toks)
               (set i e))
-            (do (run-token b nodes attrs text stack st toks)
+            (do (run-token b nodes attrs text stack st afe toks)
                 (set i (+ i 3)))))))
     ;; AND THEN THE END OF FILE, which is a token like any other and is what
     ;; opens the `html` and `body` of a document that has neither.
@@ -1657,7 +2037,7 @@
     (sts st (st-tag) -1)
     (sts st (st-attrs) 0)
     (sts st (st-attrs-end) 0)
-    (run-token b nodes attrs text stack st toks)
+    (run-token b nodes attrs text stack st afe toks)
     (return doc)))
 
 ;; ----------------------------------------------------------------- a probe
@@ -1689,8 +2069,7 @@
     (return acc)))
 
 (defn ^:pub ^I32 probe [^Blob b ^:mut ^Cells nodes ^:mut ^Cells attrs
-                        ^:mut ^Cells text ^:mut ^Cells stack ^:mut ^Cells st
-                        ^Cells toks]
-  (let [^I32 root (build b nodes attrs text stack st toks)]
+                        ^:mut ^Cells text ^:mut ^Cells stack ^:mut ^Cells st ^:mut ^Cells afe ^Cells toks]
+  (let [^I32 root (build b nodes attrs text stack st afe toks)]
     (return (+ (* (checksum nodes attrs text root 0) 2)
                (+ (cells-len text) (* (node-at nodes root (nf-first)) 1000))))))
