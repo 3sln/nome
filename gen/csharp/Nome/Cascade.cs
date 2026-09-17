@@ -116,9 +116,21 @@ public static class Cascade {
         // Every declaration of this sheet that applies to `el`, appended as
         // candidates. Answers how many were added.
         // 
-        // IN RULE ORDER AND THEN DECLARATION ORDER, which is the order they
-        // were written, because that is what makes the row index the order
-        // of appearance.
+        // IN DOCUMENT ORDER AND THEN DECLARATION ORDER, because that is
+        // what makes the row index the order of appearance.
+        // 
+        // AND DOCUMENT ORDER IS THE TREE, NOT THE ARENA. `sheet/build`
+        // works through a worklist, so a body found in job three becomes
+        // job nine and its rules are numbered AFTER rules that come later
+        // in the source -- `@media all { p { color: red } } p { color:
+        // blue }` numbers the red one second. So this descends
+        // `rf-first-kid` and `rf-next` and climbs `rf-parent`, which is
+        // document order by construction, and needs no stack of its own
+        // because the tree has parent pointers.
+        // 
+        // It is also the walk an `@media` CONDITION will need: a false
+        // condition prunes a SUBTREE, which a walk over arena indices has
+        // no way to express. See the roadmap, P2.19.
         // 
         // THE SPECIFICITY IS THE MATCHING SELECTOR'S, not the rule's. A
         // rule's prelude is a LIST, and `a, #b` matching an `<a>` is
@@ -126,9 +138,12 @@ public static class Cascade {
         // so which member matched has to be found rather than assumed, and
         // the HIGHEST matching member is the one that counts.
         int n = Sheet.RuleCount(rules);
-        int r = 0;
         int added = 0;
-        while (r < n) {
+        if (n <= 0) {
+            return 0;
+        }
+        int r = Sheet.RuleAt(rules, 0, Sheet.RfFirstKid());
+        while (r >= 0) {
             if (Sheet.RuleAt(rules, r, Sheet.RfKind()) == Sheet.RkStyle()) {
                 int spec = BestSpec(rules, decls, sels, nodes, attrs, text, b, toks, bounds, r, el, root, slotof, reg, scope);
                 if (spec >= 0) {
@@ -142,9 +157,31 @@ public static class Cascade {
                     }
                 }
             }
-            r += 1;
+            r = NextInTree(rules, r);
         }
         return added;
+    }
+    internal static int NextInTree(nome.Port.Cells rules, int r) {
+        // The next rule in DOCUMENT ORDER after `r`, or -1. A pre-order
+        // walk: the first child, else the next sibling, else the next
+        // sibling of the nearest ancestor that has one.
+        // 
+        // THE CLIMB STOPS AT THE ROOT on its own, because rule 0's parent
+        // is -1 and rule 0 has no sibling -- so there is no depth limit
+        // here to get wrong, and no arena to size.
+        int kid = Sheet.RuleAt(rules, r, Sheet.RfFirstKid());
+        if (kid >= 0) {
+            return kid;
+        }
+        int up = r;
+        while (up >= 0) {
+            int nx = Sheet.RuleAt(rules, up, Sheet.RfNext());
+            if (nx >= 0) {
+                return nx;
+            }
+            up = Sheet.RuleAt(rules, up, Sheet.RfParent());
+        }
+        return -1;
     }
     public static int CcInline(nome.Port.Cells cand, nome.Port.Cells rules, nome.Port.Cells decls, int at, int which, int ctx) {
         // Every declaration of a `style` ATTRIBUTE, appended as candidates.

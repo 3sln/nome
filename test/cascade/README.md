@@ -20,7 +20,7 @@ should end up as.
   "on": "t", "want": { "color": "blue" } }
 ```
 
-`bb cascade` exits non-zero on any failure. 34 cases, 35 assertions.
+`bb cascade` exits non-zero on any failure. 38 cases, 39 assertions.
 
 **What it prints is the winning declaration's value**, read back out of the
 sheet the winner names. A winner reported as a row index would be a test of the
@@ -110,6 +110,25 @@ before collecting from it — and the invalid-declaration case is what says the
 pruning is load-bearing rather than decoration, because without it the invalid
 declaration is the later one and wins.
 
+## Document order is the rule tree, not the arena
+
+`a rule inside a media block is where it is written` and
+`two blocks deep is still where it is written` are the two rows that found a
+bug, and the bug is worth stating because it is invisible from the cascade's
+side. `sheet/build` works through a worklist, so an at-rule's body becomes a
+later job and its rules are numbered *after* rules that come later in the
+source. With
+`@media all { p { color: red } } p { color: blue }` the red declaration has the
+higher index, so a cascade that read the arena in index order — as this one
+did — answered `red` where every browser answers `blue`.
+
+The fix is to descend `rf-first-kid` / `rf-next` and climb `rf-parent`, which
+is document order by construction and needs no stack, because the tree has
+parent pointers. `and a later media block is later` and
+`and a rule after a block is after everything in it` are the mirror rows: they
+pass either way, and they are here so that a future change which fixes the
+first pair by inverting something is not silently accepted.
+
 ## Ties
 
 `the last of two identical wins` is the tie rule, and it is the one mutation
@@ -127,6 +146,17 @@ nothing else, which is how it was checked.
 - **`inherit`, `initial`, `unset` and `revert`**, which are the step *after*
   this one: the cascade names a winning declaration, and turning that into a
   value is P2.18's.
+- **An at-rule's condition.** The walk collects every style rule it reaches,
+  so a rule inside `@media print` is collected as if the condition were true.
+  `nome.media` and `nome.supports` can already answer the condition; wiring
+  them in is P2.19's, and the tree walk is what makes it expressible — a false
+  condition prunes a **subtree**, which the index walk had no way to say.
+- **A declaration written after a nested rule.** CSS Nesting keeps source
+  order between a parent's declarations and its nested rules, and the arena
+  does not: a rule's declarations are one list, so `p { color: red; & { color:
+  blue } color: teal }` loses the fact that `teal` comes last. The pre-order
+  walk puts every parent declaration before every nested one, which is right
+  whenever the nested rules come last and wrong otherwise.
 - **Multi-sheet order**, in the sense of where a `<link>`'s sheet sits relative
   to a `<style>`'s. The corpus fixes it by listing the sheets in an order; what
   a document's order actually is belongs to the resolve stage.

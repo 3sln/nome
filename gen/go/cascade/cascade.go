@@ -136,9 +136,21 @@ func CcCollect(cand *port.Cells, rules *port.Cells, decls *port.Cells, sels *por
 	// Every declaration of this sheet that applies to `el`, appended as
 	// candidates. Answers how many were added.
 	//
-	// IN RULE ORDER AND THEN DECLARATION ORDER, which is the order they
-	// were written, because that is what makes the row index the order
-	// of appearance.
+	// IN DOCUMENT ORDER AND THEN DECLARATION ORDER, because that is
+	// what makes the row index the order of appearance.
+	//
+	// AND DOCUMENT ORDER IS THE TREE, NOT THE ARENA. `sheet/build`
+	// works through a worklist, so a body found in job three becomes
+	// job nine and its rules are numbered AFTER rules that come later
+	// in the source -- `@media all { p { color: red } } p { color:
+	// blue }` numbers the red one second. So this descends
+	// `rf-first-kid` and `rf-next` and climbs `rf-parent`, which is
+	// document order by construction, and needs no stack of its own
+	// because the tree has parent pointers.
+	//
+	// It is also the walk an `@media` CONDITION will need: a false
+	// condition prunes a SUBTREE, which a walk over arena indices has
+	// no way to express. See the roadmap, P2.19.
 	//
 	// THE SPECIFICITY IS THE MATCHING SELECTOR'S, not the rule's. A
 	// rule's prelude is a LIST, and `a, #b` matching an `<a>` is
@@ -146,9 +158,12 @@ func CcCollect(cand *port.Cells, rules *port.Cells, decls *port.Cells, sels *por
 	// so which member matched has to be found rather than assumed, and
 	// the HIGHEST matching member is the one that counts.
 	var n int32 = sheet.RuleCount(rules)
-	var r int32 = 0
 	var added int32 = 0
-	for r < n {
+	if n <= 0 {
+		return 0
+	}
+	var r int32 = sheet.RuleAt(rules, 0, sheet.RfFirstKid())
+	for r >= 0 {
 		if sheet.RuleAt(rules, r, sheet.RfKind()) == sheet.RkStyle() {
 			var spec int32 = bestSpec(rules, decls, sels, nodes, attrs, text, b, toks, bounds, r, el, root, slotof, reg, scope)
 			if spec >= 0 {
@@ -162,9 +177,32 @@ func CcCollect(cand *port.Cells, rules *port.Cells, decls *port.Cells, sels *por
 				}
 			}
 		}
-		r += 1
+		r = nextInTree(rules, r)
 	}
 	return added
+}
+
+func nextInTree(rules *port.Cells, r int32) int32 {
+	// The next rule in DOCUMENT ORDER after `r`, or -1. A pre-order
+	// walk: the first child, else the next sibling, else the next
+	// sibling of the nearest ancestor that has one.
+	//
+	// THE CLIMB STOPS AT THE ROOT on its own, because rule 0's parent
+	// is -1 and rule 0 has no sibling -- so there is no depth limit
+	// here to get wrong, and no arena to size.
+	var kid int32 = sheet.RuleAt(rules, r, sheet.RfFirstKid())
+	if kid >= 0 {
+		return kid
+	}
+	var up int32 = r
+	for up >= 0 {
+		var nx int32 = sheet.RuleAt(rules, up, sheet.RfNext())
+		if nx >= 0 {
+			return nx
+		}
+		up = sheet.RuleAt(rules, up, sheet.RfParent())
+	}
+	return -1
 }
 
 func CcInline(cand *port.Cells, rules *port.Cells, decls *port.Cells, at int32, which int32, ctx int32) int32 {

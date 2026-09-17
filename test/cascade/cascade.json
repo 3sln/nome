@@ -534,6 +534,66 @@
    "want": {
     "color": "blue"
    }
+  },
+  {
+   "name": "a rule inside a media block is where it is written",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "@media all { p { color: red } } p { color: blue }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "color": "blue"
+   }
+  },
+  {
+   "name": "and a later media block is later",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { color: blue } @media all { p { color: red } }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "color": "red"
+   }
+  },
+  {
+   "name": "two blocks deep is still where it is written",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "@media all { @supports (color: red) { p { color: red } } } p { color: blue }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "color": "blue"
+   }
+  },
+  {
+   "name": "and a rule after a block is after everything in it",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "@media all { p { color: blue } #p { color: red } } p { color: teal }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "color": "red"
+   }
   }
  ]
 }

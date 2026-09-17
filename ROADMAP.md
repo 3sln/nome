@@ -1934,7 +1934,7 @@ live with it.
 
 ### Cascade and resolve
 - [~] **P2.17 — Cascade**: origin, importance, specificity, order, inheritance,
-  computed values. `kin/cascade.kin`, `bb cascade`, `test/cascade/` — 35 of 35.
+  computed values. `kin/cascade.kin`, `bb cascade`, `test/cascade/` — 39 of 39.
   - [x] **A candidate arena, and one forward pass rather than a sort.** Every
     applying declaration is appended as a five-cell row
     `(prop, sheet, decl, rank, spec)` and `cc-winner` walks it once. A sort
@@ -1956,6 +1956,14 @@ live with it.
     decided by a pass over the parsed sheet before anything is cascaded
     (D175). The harness prunes with `values/check-sheet` before collecting,
     and the corpus has the case that says so. See D195.
+  - [x] **Document order is the rule TREE, not the arena** — a bug, found by
+    asking the corpus a question it had not been asked. `sheet/build` works
+    through a worklist, so an at-rule's body becomes a later job and its
+    rules are numbered after rules that come later in the source;
+    `@media all { p { color: red } } p { color: blue }` answered `red`.
+    `cc-collect` now descends `rf-first-kid` / `rf-next` and climbs
+    `rf-parent`, which needs no stack because the tree has parent pointers.
+    See D198.
   - [ ] **`@layer`**, which is step 5 and sits between specificity and order.
     Nothing parses `@layer` yet. The rank has no room reserved for it, so
     this widens `cc-rank` rather than extending it — and the widening has to
@@ -2310,6 +2318,7 @@ would rather kin stayed still).
 | [ ] | D195 | An invalid declaration is not a candidate at all, rather than a candidate that loses | D175 settled that validity is a pass over the parsed sheet; this is what that buys. The cascade never asks whether a declaration is valid, because by the time it sees the sheet the invalid rows are gone — which matters because an invalid declaration is often the LATER one, and a cascade that had to reject it would be re-deciding validity at every candidate. The corpus's `an invalid declaration never applies` case is the one that fails if the pruning is skipped, so the harness pruning before collecting is part of the test rather than a convenience |
 | [ ] | D196 | Order of appearance is the ROW INDEX, and the tie goes to the later row | §6.1 step 6 needs a document order over declarations, and the arena already has one: the caller adds sheets in the document's order, a sheet's declarations are in written order, so a candidate's index IS its order of appearance. Nothing has to be recorded for it. The consequence is that the tie rule lives in exactly one place — `cc-beats` answering yes when rank and specificity are equal — and mutation testing confirmed it: the forward walk only ever asks with the later candidate on the left, so a comparison that answered no on a tie is the single change that turns `the last of two identical wins` red and nothing else |
 | [ ] | D197 | An inline `style` attribute is parsed as a DECLARATION LIST into one selectorless rule, and collected through its own door with no specificity | CSS Style Attributes makes the attribute a declaration list, not a stylesheet, which `sheet/build` already has a mode for -- so `build-style` is `build` with a different job mode and a `rk-style` root, and a `{` in the attribute is a bad declaration rather than a rule. The root is left WITHOUT A SELECTOR deliberately: `cc-collect` skips a rule whose `rf-sel` is -1, so handing a parsed attribute to the wrong collector gathers nothing instead of gathering it at the wrong tier. And `cc-inline` is a separate function rather than a flag, because §6.1 step 3 is a TIER -- an inline declaration beats every author rule of the same importance however specific, so specificity is not zero by coincidence, it is never asked. The origin is always author: a UA sheet has no element to attach to |
+| [ ] | D198 | The cascade walks the rule TREE in document order, not the rule arena in index order | `sheet/build` is a worklist (D83), so a rule's ARENA INDEX is the order it was BUILT and not the order it was written: an at-rule's body becomes a later job, so `@media all { p { color: red } } p { color: blue }` numbers the red declaration second and an index walk gave it the later row. Order of appearance is D196's row index, so getting the walk wrong got the sixth step of §6.1 wrong -- silently, and for every stylesheet with an at-rule in it. The walk descends `rf-first-kid` and `rf-next` and climbs `rf-parent`, which costs no arena and has no depth limit to get wrong, because rule 0 has neither a parent nor a sibling and so stops the climb on its own. It is also the only walk that can express an at-rule CONDITION: a false `@media` prunes a subtree, which an index walk cannot say |
 | [ ] | D126 | The flattened tree answers a node's CHILDREN, not its successor | A flattened `next sibling` would have to know how the node was reached -- as a slot's assignment or as a plain child -- and there is nowhere to keep that. Children at a time needs no memory of the walk, and it is the shape layout wants: a box tree is built from a node's children |
 | [ ] | D125 | A slot's assignment is stored ONE WAY and derived the other | `slotof[n]` is the slot a node went to; a slot's list is the host's children whose `slotof` is that slot, in tree order. Storing the list as well would be storing the same fact twice, and two copies of a fact are a chance for them to disagree -- which is the bug an arena is supposed to make impossible |
 | [ ] | D124 | A pipeline's exit status is the gate, and reading its tail is not | The identity gate had been failing on the Rust arm for a commit, because `check … \| tail -3` shows three of four targets and the pipeline's status is `tail`'s. The rule is to read what the gate RETURNS; a gate whose output is skimmed is a gate that has been turned off |

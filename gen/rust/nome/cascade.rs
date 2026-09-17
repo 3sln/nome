@@ -115,9 +115,21 @@ pub fn cc_collect(mut cand: &mut crate::port::Cells, rules: &mut crate::port::Ce
     // Every declaration of this sheet that applies to `el`, appended as
     // candidates. Answers how many were added.
     // 
-    // IN RULE ORDER AND THEN DECLARATION ORDER, which is the order they
-    // were written, because that is what makes the row index the order
-    // of appearance.
+    // IN DOCUMENT ORDER AND THEN DECLARATION ORDER, because that is
+    // what makes the row index the order of appearance.
+    // 
+    // AND DOCUMENT ORDER IS THE TREE, NOT THE ARENA. `sheet/build`
+    // works through a worklist, so a body found in job three becomes
+    // job nine and its rules are numbered AFTER rules that come later
+    // in the source -- `@media all { p { color: red } } p { color:
+    // blue }` numbers the red one second. So this descends
+    // `rf-first-kid` and `rf-next` and climbs `rf-parent`, which is
+    // document order by construction, and needs no stack of its own
+    // because the tree has parent pointers.
+    // 
+    // It is also the walk an `@media` CONDITION will need: a false
+    // condition prunes a SUBTREE, which a walk over arena indices has
+    // no way to express. See the roadmap, P2.19.
     // 
     // THE SPECIFICITY IS THE MATCHING SELECTOR'S, not the rule's. A
     // rule's prelude is a LIST, and `a, #b` matching an `<a>` is
@@ -125,9 +137,12 @@ pub fn cc_collect(mut cand: &mut crate::port::Cells, rules: &mut crate::port::Ce
     // so which member matched has to be found rather than assumed, and
     // the HIGHEST matching member is the one that counts.
     let n: i32 = rule_count(rules);
-    let mut r: i32 = 0;
     let mut added: i32 = 0;
-    while r < n {
+    if n <= 0 {
+        return 0;
+    }
+    let mut r: i32 = rule_at(rules, 0, rf_first_kid());
+    while r >= 0 {
         if rule_at(rules, r, rf_kind()) == rk_style() {
             let spec: i32 = best_spec(rules, decls, sels, nodes, attrs, text, b, toks, bounds, r, el, root, slotof, reg, scope);
             if spec >= 0 {
@@ -141,9 +156,31 @@ pub fn cc_collect(mut cand: &mut crate::port::Cells, rules: &mut crate::port::Ce
                 }
             }
         }
-        r += 1;
+        r = next_in_tree(rules, r);
     }
     return added;
+}
+pub(crate) fn next_in_tree(rules: &mut crate::port::Cells, r: i32) -> i32 {
+    // The next rule in DOCUMENT ORDER after `r`, or -1. A pre-order
+    // walk: the first child, else the next sibling, else the next
+    // sibling of the nearest ancestor that has one.
+    // 
+    // THE CLIMB STOPS AT THE ROOT on its own, because rule 0's parent
+    // is -1 and rule 0 has no sibling -- so there is no depth limit
+    // here to get wrong, and no arena to size.
+    let kid: i32 = rule_at(rules, r, rf_first_kid());
+    if kid >= 0 {
+        return kid;
+    }
+    let mut up: i32 = r;
+    while up >= 0 {
+        let nx: i32 = rule_at(rules, up, rf_next());
+        if nx >= 0 {
+            return nx;
+        }
+        up = rule_at(rules, up, rf_parent());
+    }
+    return -1;
 }
 pub fn cc_inline(mut cand: &mut crate::port::Cells, rules: &mut crate::port::Cells, decls: &mut crate::port::Cells, at: i32, which: i32, ctx: i32) -> i32 {
     // Every declaration of a `style` ATTRIBUTE, appended as candidates.

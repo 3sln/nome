@@ -26,7 +26,8 @@
   (:require [nome.lang :refer [I32 Blob Cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-set
                                cells-drop]]
-            [nome.sheet :refer [rule-count rule-at rf-kind rf-sel rf-sel-len
+            [nome.sheet :refer [rule-count rule-at rf-kind rf-next rf-parent
+                                rf-first-kid rf-sel rf-sel-len
                                 rf-first-decl rk-style decl-at df-next
                                 df-important df-prop build-style]]
             [nome.selectors :refer [match-complex selector-at selector-count
@@ -70,6 +71,7 @@
 (declarefn if-flip)
 (declarefn best-spec)
 (declarefn cc-beats)
+(declarefn next-in-tree)
 
 (defn ^I32 ctx-limit [] (return 1023))
 
@@ -146,9 +148,21 @@
   (comment "Every declaration of this sheet that applies to `el`, appended as")
   (comment "candidates. Answers how many were added.")
   (comment "")
-  (comment "IN RULE ORDER AND THEN DECLARATION ORDER, which is the order they")
-  (comment "were written, because that is what makes the row index the order")
-  (comment "of appearance.")
+  (comment "IN DOCUMENT ORDER AND THEN DECLARATION ORDER, because that is")
+  (comment "what makes the row index the order of appearance.")
+  (comment "")
+  (comment "AND DOCUMENT ORDER IS THE TREE, NOT THE ARENA. `sheet/build`")
+  (comment "works through a worklist, so a body found in job three becomes")
+  (comment "job nine and its rules are numbered AFTER rules that come later")
+  (comment "in the source -- `@media all { p { color: red } } p { color:")
+  (comment "blue }` numbers the red one second. So this descends")
+  (comment "`rf-first-kid` and `rf-next` and climbs `rf-parent`, which is")
+  (comment "document order by construction, and needs no stack of its own")
+  (comment "because the tree has parent pointers.")
+  (comment "")
+  (comment "It is also the walk an `@media` CONDITION will need: a false")
+  (comment "condition prunes a SUBTREE, which a walk over arena indices has")
+  (comment "no way to express. See the roadmap, P2.19.")
   (comment "")
   (comment "THE SPECIFICITY IS THE MATCHING SELECTOR'S, not the rule's. A")
   (comment "rule's prelude is a LIST, and `a, #b` matching an `<a>` is")
@@ -156,23 +170,45 @@
   (comment "so which member matched has to be found rather than assumed, and")
   (comment "the HIGHEST matching member is the one that counts.")
   (let [^I32 n (rule-count rules)
-        ^:mut ^I32 r 0
         ^:mut ^I32 added 0]
-    (while (< r n)
-      (do (if (== (rule-at rules r (rf-kind)) (rk-style))
-            (let [^I32 spec (best-spec rules decls sels nodes attrs text b toks
-                                       bounds r el root slotof reg scope)]
-              (if (>= spec 0)
-                (let [^:mut ^I32 d (rule-at rules r (rf-first-decl))]
-                  (while (>= d 0)
-                    (do (let [^I32 prop (decl-at decls d (df-prop))
-                              ^I32 imp (decl-at decls d (df-important))]
-                          (cc-add cand prop which d
-                                  (cc-rank origin imp ctx 0) spec)
-                          (set added (+ added 1)))
-                        (set d (decl-at decls d (df-next)))))))))
-          (set r (+ r 1))))
+    (if (<= n 0)
+      (return 0))
+    (let [^:mut ^I32 r (rule-at rules 0 (rf-first-kid))]
+      (while (>= r 0)
+        (do (if (== (rule-at rules r (rf-kind)) (rk-style))
+              (let [^I32 spec (best-spec rules decls sels nodes attrs text b
+                                         toks bounds r el root slotof reg
+                                         scope)]
+                (if (>= spec 0)
+                  (let [^:mut ^I32 d (rule-at rules r (rf-first-decl))]
+                    (while (>= d 0)
+                      (do (let [^I32 prop (decl-at decls d (df-prop))
+                                ^I32 imp (decl-at decls d (df-important))]
+                            (cc-add cand prop which d
+                                    (cc-rank origin imp ctx 0) spec)
+                            (set added (+ added 1)))
+                          (set d (decl-at decls d (df-next)))))))))
+            (set r (next-in-tree rules r)))))
     (return added)))
+
+(defn ^I32 next-in-tree [^Cells rules ^I32 r]
+  (comment "The next rule in DOCUMENT ORDER after `r`, or -1. A pre-order")
+  (comment "walk: the first child, else the next sibling, else the next")
+  (comment "sibling of the nearest ancestor that has one.")
+  (comment "")
+  (comment "THE CLIMB STOPS AT THE ROOT on its own, because rule 0's parent")
+  (comment "is -1 and rule 0 has no sibling -- so there is no depth limit")
+  (comment "here to get wrong, and no arena to size.")
+  (let [^I32 kid (rule-at rules r (rf-first-kid))]
+    (if (>= kid 0)
+      (return kid))
+    (let [^:mut ^I32 up r]
+      (while (>= up 0)
+        (do (let [^I32 nx (rule-at rules up (rf-next))]
+              (if (>= nx 0)
+                (return nx))
+              (set up (rule-at rules up (rf-parent)))))))
+    (return -1)))
 
 (defn ^:pub ^I32 cc-inline [^:mut ^Cells cand ^Cells rules ^Cells decls
                            ^I32 at ^I32 which ^I32 ctx]
