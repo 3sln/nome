@@ -1109,8 +1109,8 @@
                           ^:mut ^Cells afe ^Cells toks]
   (insert-element b nodes attrs text stack toks st)
   (afe-marker-push afe)
-  ;; A `<template>` makes a frameset too late, and the corpus agrees: taking
-  ;; this out loses two tests and gains none.
+  ;; Verbatim from the spec's `in head` template rule, which I read rather
+  ;; than guessed after the corpus and my reasoning disagreed twice.
   (sts st (st-frameset-ok) 0)
   (sts st (st-mode) (m-in-template))
   (tms-push st (m-in-template))
@@ -1390,11 +1390,17 @@
                 (return 0))))))
     ;; ANYTHING ELSE MAKES A `body`, which is why a document that is nothing
     ;; but text still has one.
+    ;;
+    ;; AND SETS `frameset-ok` BACK TO OK -- the one rule in the whole spec
+    ;; that ever does. It is what lets `<template></template><p><frameset>`
+    ;; have its frameset: the template turned the flag off and the implied
+    ;; body turns it back on.
     (let [^I32 ns (synth-name text (tag-body))
           ^I32 made (new-element nodes ns (tag-name-len (tag-body)) (tag-body) (ns-html))
           ^I32 parent (current stack)]
       (append-child nodes parent made)
       (cells-push stack made)
+      (sts st (st-frameset-ok) 1)
       (return (anything-else-to st (m-in-body)))))) 
 
 (defn ^I32 mode-text [^Blob b ^:mut ^Cells nodes ^:mut ^Cells attrs
@@ -1766,16 +1772,21 @@
   (if (== tag (tag-template))
     (return (open-template b nodes attrs text stack st afe toks)))
   (if (== tag (tag-frameset))
-    ;; TOO LATE FOR A FRAMESET once anything is in the body, which is what
-    ;; `frameset-ok` has been tracking since the document started.
-    (do (if (== (stg st (st-frameset-ok)) 0)
-          (return 0))
-        (let [^I32 body-el (cells-at stack 1)]
-          (detach nodes body-el))
-        (cells-drop stack 1)
-        (insert-element b nodes attrs text stack toks st)
-        (sts st (st-mode) (m-in-frameset))
-        (return 0)))
+    ;; A FRAMESET NEEDS A BODY TO REPLACE. Two guards, and they catch
+    ;; different things: the second element on the stack has to BE a body --
+    ;; which is what rules a `<frameset>` inside a `<template>` out, since
+    ;; the second element there is the head -- and `frameset-ok` has to be
+    ;; set, which is what rules out a frameset after content.
+    (let [^I32 body-el (open-body nodes stack)]
+      (if (< body-el 0)
+        (return 0))
+      (if (== (stg st (st-frameset-ok)) 0)
+        (return 0))
+      (detach nodes body-el)
+      (cells-drop stack 1)
+      (insert-element b nodes attrs text stack toks st)
+      (sts st (st-mode) (m-in-frameset))
+      (return 0)))
   (if (== tag (tag-textarea))
     (do (insert-element b nodes attrs text stack toks st)
         (sts st (st-frameset-ok) 0)

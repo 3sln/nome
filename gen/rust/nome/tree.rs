@@ -1644,6 +1644,7 @@ pub(crate) fn mode_after_head(b: &[u8], mut nodes: &mut crate::port::Cells, mut 
     let parent: i32 = current(stack);
     append_child(nodes, parent, made);
     crate::port::cells_push(stack, made);
+    sts(st, st_frameset_ok(), 1);
     return anything_else_to(st, m_in_body());
 }
 pub(crate) fn mode_text(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut st: &mut crate::port::Cells, mut afe: &mut crate::port::Cells, toks: &mut crate::port::Cells) -> i32 {
@@ -2095,10 +2096,13 @@ pub(crate) fn body_start(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs
         return open_template(b, nodes, attrs, text, stack, st, afe, toks);
     }
     if tag == tag_frameset() {
+        let body_el: i32 = open_body(nodes, stack);
+        if body_el < 0 {
+            return 0;
+        }
         if stg(st, st_frameset_ok()) == 0 {
             return 0;
         }
-        let body_el: i32 = crate::port::cells_at(stack, 1);
         detach(nodes, body_el);
         crate::port::cells_drop(stack, 1);
         insert_element(b, nodes, attrs, text, stack, toks, st);

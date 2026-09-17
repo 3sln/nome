@@ -1797,6 +1797,7 @@ func modeAfterHead(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Ce
 	var parent int32 = Current(stack)
 	dom.AppendChild(nodes, parent, made)
 	port.CellsPush(stack, made)
+	Sts(st, StFramesetOk(), 1)
 	return anythingElseTo(st, MInBody())
 }
 
@@ -2273,10 +2274,13 @@ func bodyStart(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells,
 		return openTemplate(b, nodes, attrs, text, stack, st, afe, toks)
 	}
 	if tag == tags.TagFrameset() {
+		var bodyEl int32 = openBody(nodes, stack)
+		if bodyEl < 0 {
+			return 0
+		}
 		if Stg(st, StFramesetOk()) == 0 {
 			return 0
 		}
-		var bodyEl int32 = port.CellsAt(stack, 1)
 		dom.Detach(nodes, bodyEl)
 		port.CellsDrop(stack, 1)
 		InsertElement(b, nodes, attrs, text, stack, toks, st)

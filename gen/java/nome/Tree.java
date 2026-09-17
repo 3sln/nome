@@ -1643,6 +1643,7 @@ public final class Tree {
         int parent = current(stack);
         Dom.appendChild(nodes, parent, made);
         nome.Port.cellsPush(stack, made);
+        sts(st, stFramesetOk(), 1);
         return anythingElseTo(st, mInBody());
     }
     public static int modeText(byte[] b, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells st, nome.Port.Cells afe, nome.Port.Cells toks) {
@@ -2094,10 +2095,13 @@ public final class Tree {
             return openTemplate(b, nodes, attrs, text, stack, st, afe, toks);
         }
         if (tag == Tags.tagFrameset()) {
+            int bodyEl = openBody(nodes, stack);
+            if (bodyEl < 0) {
+                return 0;
+            }
             if (stg(st, stFramesetOk()) == 0) {
                 return 0;
             }
-            int bodyEl = nome.Port.cellsAt(stack, 1);
             Dom.detach(nodes, bodyEl);
             nome.Port.cellsDrop(stack, 1);
             insertElement(b, nodes, attrs, text, stack, toks, st);

@@ -1643,6 +1643,7 @@ public static class Tree {
         int parent = Current(stack);
         Dom.AppendChild(nodes, parent, made);
         nome.Port.CellsPush(stack, made);
+        Sts(st, StFramesetOk(), 1);
         return AnythingElseTo(st, MInBody());
     }
     internal static int ModeText(byte[] b, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells st, nome.Port.Cells afe, nome.Port.Cells toks) {
@@ -2094,10 +2095,13 @@ public static class Tree {
             return OpenTemplate(b, nodes, attrs, text, stack, st, afe, toks);
         }
         if (tag == Tags.TagFrameset()) {
+            int bodyEl = OpenBody(nodes, stack);
+            if (bodyEl < 0) {
+                return 0;
+            }
             if (Stg(st, StFramesetOk()) == 0) {
                 return 0;
             }
-            int bodyEl = nome.Port.CellsAt(stack, 1);
             Dom.Detach(nodes, bodyEl);
             nome.Port.CellsDrop(stack, 1);
             InsertElement(b, nodes, attrs, text, stack, toks, st);
