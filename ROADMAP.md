@@ -883,16 +883,26 @@ live with it.
       travels down from the reference that carries it to the number three
       nodes deeper.
 
-      Corpus: `bb values` — 294 WPT parsing files, **1603 of 1706 (94.0%)**,
-      with 187 rows answered `cannot say` and counted separately. **Not a gate
-      yet**, on P2.6e's terms: the number is here so it cannot fall.
-    - [ ] Drive `bb values` to green. Two kinds of failure and they want
-      different work: terminals and grammar details that are not written, and
-      mdn/data grammars that lag the specs. See `test/values/README.md`.
-    - [ ] Move the SYNTAXES to w3c/webref, which is generated from the specs,
-      keeping mdn/data for the property list and the longhand mapping. That is
-      the fix for `align-items: flow-start`, `column-gap`'s missing `[0,∞]`,
-      and `rgb()`'s mandatory comma, all at once.
+      Corpus: `bb values` — 294 WPT parsing files. **Not a gate yet**, on
+      P2.6e's terms: the number is here so it cannot fall.
+    - [x] **The grammars come from w3c/webref**, which is generated from the
+      specs, falling back to mdn/data where webref publishes no definition —
+      815 from webref, 18 from mdn. mdn keeps the two jobs webref cannot do:
+      which properties exist, and which longhands a shorthand expands into.
+
+      Two things the merge needed that reading the data did not suggest: the
+      **CSS 2 snapshot is published too**, and taking the first definition
+      gave a hundred and fifty properties their 1998 grammar — `display` was
+      `inline | block | … | inherit`; and webref lists every **keyword** a
+      property accepts as an entry beside the type definitions, one of which
+      is `mix-blend-mode`'s `color`, so `<color>` was defined as the word
+      `color` and every colour in the corpus became invalid.
+
+      `bb values`: **1645 of 1718 (95.8%)**, 175 answered `cannot say`.
+    - [ ] Drive `bb values` to green. What is left is the engine's — the seven
+      unchecked terminals, and grammar details not enforced — plus a handful
+      where the corpus is ahead of BOTH published sources. See
+      `test/values/README.md`.
     - [ ] Declaration validity, which is what the two above are for — and
       with it `@supports`, the last of P2.9.
   - [ ] Color 4's wider `hsl()` (bare numbers for saturation and lightness,
@@ -1162,6 +1172,8 @@ would rather kin stayed still).
 | [ ] | D42 | A probe that decides whether to emit must not itself emit | `a&amp;b` came out `charref, "a", "b"`: deciding whether to flush the pending text requires knowing whether this is a reference, and finding that out had already emitted one. The parse functions are pure and the caller emits |
 | [ ] | D40 | Go's unit is `{:name <package> :qualified <import path>}` on the target, not a kin change | kin already carries both: `unit-import` reads `:qualified` for a header, `default-cross-unit` reads `:name` for a reference. The target describes its own language, as `:reserved` and `:local-name` do |
 | [ ] | D41 | `emit` always emits every source, never one | A namespace resolves a reference against what another EXPORTS, and a generated namespace's exports exist only once it is analysed. `emit-all!` walks the DAG and is atomic over the batch |
+| [ ] | D117 | Only a `type` or a `function` entry in webref is a grammar | It also lists every KEYWORD a property accepts, as an entry whose type is "value" -- and `mix-blend-mode` accepts one called `color`. Taking that as the definition of `<color>` made every colour in the corpus invalid, which is the loudest a wrong merge has been and was still a merge that ran clean |
+| [ ] | D116 | webref publishes CSS 2 as well, and first-one-wins gave a hundred and fifty properties their 1998 grammar | `display` came out `inline \| block \| … \| inherit` rather than `[ <display-outside> \|\| <display-inside> ] \| …`. The modules supersede the snapshot, so the snapshot is skipped by name -- a merge across specs needs to know which spec is not one |
 | [ ] | D115 | A math function stands wherever its TYPE does, and the math layer is what says which type | `calc(2em + 3ex)` is a length and no grammar says so -- the spec says a math function is accepted wherever the type it produces is. Asking the evaluator what it produces is one rule; teaching every numeric terminal to recognise `calc`, `min`, `max`, `clamp`, `round`, `mod`, `rem`, `abs` and `sign` would have been nine |
 | [ ] | D114 | The matcher maps a SET of positions to a set, rather than backtracking over orderings | `||` and `&&` are permutations. A matcher that committed to an order would have to undo it; one that walks states -- a position and which operands are used -- explores each once and is polynomial. Recursion here walks the GRAMMAR, whose depth a generated table fixes, which is why D83 permits it rather than forbidding it |
 | [ ] | D113 | A generated table is checked against its SOURCE DATA, by a gate of its own | `drift` proves the four languages match the `.kin`; nothing proved the `.kin` matches the entity list, the colour keywords, the media features or the property data. A hand edit to one would have survived every gate in the project. `bb tables` regenerates each and diffs, and repairs nothing -- a gate that fixed what it found would report ok forever |

@@ -3,6 +3,11 @@
 
     kin/scripts/valuegrammar.py test/props > kin/grammar.kin
 
+TWO SOURCES, EACH FOR WHAT IT IS GOOD AT. The grammars come from w3c/webref,
+which is generated from the specs, and fall back to mdn/data where webref has
+published no definition. mdn keeps the two jobs webref cannot do: saying which
+properties exist, and which longhands a shorthand expands into.
+
 Every property's value is written in the notation CSS Values 2.6 defines --
 `<length-percentage> | auto`, `<'margin-top'>{1,4}`, `[ <line-width> ||
 <line-style> ]` -- and a declaration is valid exactly when its component
@@ -22,6 +27,7 @@ each compiled grammar back out of the FLAT ARRAY -- not out of the parse tree
 -- and refuses to emit if it does not match.
 """
 import json
+import pathlib
 import re
 import sys
 
@@ -283,9 +289,66 @@ CHECKED = [
 TYPE_RE = re.compile(r"^<\s*(?:'([^']+)'|([a-zA-Z0-9_()-]+))(\s*\[[^\]]*\])?\s*>$")
 
 
+def webref(dir):
+    """Every grammar w3c/webref publishes, merged across the specs.
+
+    WEBREF IS GENERATED FROM THE SPECS and mdn/data is curated by hand, so
+    where they disagree webref is the one that is current: `<line-width>`
+    carries its `[0,\u221e]` bound there and not here, `rgb()` brackets its
+    comma with the alpha there and not here, and `align-items` knows about
+    `flow-start`. mdn keeps the two jobs webref cannot do -- saying which
+    properties there are, and which longhands a shorthand expands into.
+
+    A DEFINITION THAT IS ITS OWN NAME IS A STUB. Several specs re-export a
+    type they do not define -- `<color> = <color>` -- and taking one of those
+    as the definition would make the grammar refer to itself and match
+    nothing at all.
+    """
+    vals, props = {}, {}
+
+    def walk(entries):
+        for v in entries or []:
+            nm, val = v.get("name"), v.get("value")
+            # ONLY A `type` OR A `function` IS A GRAMMAR. webref also lists
+            # every KEYWORD a property accepts, as an entry whose `type` is
+            # "value" -- and `mix-blend-mode` accepts one called `color`,
+            # whose value is the word `color`. Taking that as the definition
+            # of `<color>` made every colour in the corpus invalid.
+            if nm and val and v.get("type") in ("type", "function"):
+                key = nm[1:-1] if nm.startswith("<") and nm.endswith(">") else nm
+                if val.strip() != "<" + key + ">":
+                    vals.setdefault(key, val)
+            walk(v.get("values"))
+
+    for f in sorted(pathlib.Path(dir).glob("*.json")):
+        # CSS 2 IS SUPERSEDED BY THE MODULES and webref publishes it too, so
+        # `display` is defined twice -- once as `inline | block | ... |
+        # inherit` and once as `[ <display-outside> || <display-inside> ] |
+        # ...`. First-one-wins took the older of the two for a hundred and
+        # fifty properties, which is how a merge picked up a 1998 grammar.
+        if f.name == "CSS.json":
+            continue
+        d = json.loads(f.read_text())
+        for pr in d.get("properties", []):
+            if pr.get("value") and pr["value"].strip() != "<'" + pr["name"] + "'>":
+                props.setdefault(pr["name"], pr["value"])
+            walk(pr.get("values"))
+        walk(d.get("values"))
+        for a in d.get("atrules", []):
+            walk(a.get("values"))
+            for dd in a.get("descriptors", []):
+                walk(dd.get("values"))
+    return props, vals
+
+
 class Emitter:
-    def __init__(self, props, syntaxes):
+    def __init__(self, props, syntaxes, wprops=None, wvals=None):
         self.props, self.syntaxes = props, syntaxes
+        self.wprops = wprops or {}
+        self.wvals = wvals or {}
+        self.from_webref = 0
+        self.from_mdn = 0
+        self.src_of = {}
         self.g = []
         self.names = bytearray()
         self.entries = []          # [name-off, name-len, kind, node]
@@ -354,13 +417,29 @@ class Emitter:
         idx = len(self.entries)
         self.entry_of[key] = idx
         self.entries.append([at, n, 0 if kind == "syntax" else 1, -1])
-        src = self.syntaxes[name]["syntax"] if kind == "syntax" \
-            else self.props[name]["syntax"]
+        src = self.source(kind, name)
         p = P(lex(src))
         node = self.emit(parse(p))
         assert p.done(), (name, "trailing notation")
         self.entries[idx][3] = node
         return idx
+
+    def source(self, kind, name):
+        """webref's grammar where there is one, mdn's otherwise. Counted
+        once per grammar, not once per lookup -- the round trip asks again
+        and a count that grew with it would be a count of questions."""
+        key = (kind, name)
+        if key in self.src_of:
+            return self.src_of[key]
+        w = self.wvals.get(name) if kind == "syntax" else self.wprops.get(name)
+        if w:
+            self.from_webref += 1
+        else:
+            self.from_mdn += 1
+            w = self.syntaxes[name]["syntax"] if kind == "syntax" \
+                else self.props[name]["syntax"]
+        self.src_of[key] = w
+        return w
 
     def node(self, op, *rest):
         at = len(self.g)
@@ -402,9 +481,16 @@ class Emitter:
             assert m, n[1]
             r = self.range(m.group(3) or "")
             if m.group(1):
-                return self.node("ref", self.entry("prop", m.group(1)), r)
+                # `<'name'>` IS THE VALUE OF THAT PROPERTY, and webref writes
+                # one whose name is a type -- `@property`'s `syntax`
+                # descriptor is `<'<syntax-type-name>'>`. A name that is not
+                # a property is a terminal this engine does not decide.
+                pn = m.group(1).strip()
+                if pn in self.wprops or pn in self.props:
+                    return self.node("ref", self.entry("prop", pn), r)
+                return self.node("term", self.term(pn), r)
             name = m.group(2)
-            if name in self.syntaxes:
+            if name in self.wvals or name in self.syntaxes:
                 return self.node("ref", self.entry("syntax", name), r)
             return self.node("term", self.term(name), r)
         raise AssertionError(k)
@@ -488,12 +574,13 @@ def flat(xs, per=16, ind="         "):
 def main(dir):
     props = json.load(open(dir + "/properties.json"))
     syn = json.load(open(dir + "/syntaxes.json"))
-    e = Emitter(props, syn)
+    wprops, wvals = webref(dir + "/webref")
+    e = Emitter(props, syn, wprops, wvals)
     order = property_order(props)
     prop_entry = []
     for n in order:
         idx = e.entry("prop", n)
-        want = show(parse(P(lex(props[n]["syntax"]))))
+        want = show(parse(P(lex(e.source("prop", n)))))
         got = e.show_at(e.entries[idx][3])
         if want != got:
             raise SystemExit(f"{n}: the program does not read back as its "
@@ -504,9 +591,22 @@ def main(dir):
                              for i in range(0, len(unchecked), 6))
     print(f''';; Every CSS property's value grammar, compiled.
 ;;
-;; Generated by `kin/scripts/valuegrammar.py` from mdn/data's
-;; `css/properties.json` and `css/syntaxes.json`, and committed. {len(order)}
+;; Generated by `kin/scripts/valuegrammar.py` and committed. {len(order)}
 ;; properties and {len(e.entries) - len(order)} named syntaxes, in {len(e.g)} cells.
+;;
+;; TWO SOURCES, EACH FOR WHAT IT IS GOOD AT. {e.from_webref} of the grammars
+;; come from w3c/webref, which is generated from the specs; {e.from_mdn} from
+;; mdn/data, which is curated and covers what webref has not published a
+;; definition for. Where they disagree webref is the current one: it brackets
+;; `rgb()`'s comma with the alpha where mdn makes it mandatory, and it carries
+;; `<line-width>`'s `[0,\u221e]` bound where mdn has none. What mdn keeps is the
+;; two jobs webref cannot do -- saying which properties exist, and which
+;; longhands a shorthand expands into.
+;;
+;; NEITHER IS ALWAYS CURRENT. `align-items: flow-start` is valid per the WPT
+;; corpus and is in neither source, and `<baseline-position>` is `[first |
+;; last]? && baseline` in this snapshot of webref where the spec has since
+;; made it a juxtaposition. `test/values/README.md` counts what that costs.
 ;;
 ;; A NODE IS AN OPCODE AND ITS OPERANDS and a child is an index into the same
 ;; array -- the shape every compiled thing here takes, because `kin.lang`

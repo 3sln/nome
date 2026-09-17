@@ -16,8 +16,8 @@ out as `values.json`.
 
 On the terms P2.6e settled: the number is here so it cannot fall, and there is
 no green light to claim because the terminals are not all written and the data
-the grammars come from does not always agree with the corpus. **1603 of 1706,
-94.0%.**
+the grammars come from does not always agree with the corpus. **1645 of 1718,
+95.8%.**
 
 ## What the harness counts separately, and why
 
@@ -37,10 +37,15 @@ Two kinds, and they want different work:
 
 1. **The engine.** Terminals that are not written, and grammar constructs
    whose finer points are not enforced.
-2. **The data.** mdn/data's grammars are curated and lag the specs in places:
-   `align-items: flow-start` is valid per WPT and absent from the grammar,
-   `align-items: anchor-center` is the reverse, `column-gap`'s `[0,∞]` bound is
-   missing, and `rgb( <number>#{3} , <alpha-value>? )` makes the comma
-   mandatory where the spec brackets it with the alpha. Moving the SYNTAXES to
-   w3c/webref — which is generated from the specs — while keeping mdn for the
-   longhand mapping is in the roadmap, and is the fix for all of these at once.
+2. **The data.** The grammars now come from w3c/webref, which is generated
+   from the specs, falling back to mdn/data where webref publishes no
+   definition — 815 from webref, 18 from mdn. That fixed `rgb()`'s mandatory
+   comma, `<line-width>`'s missing `[0,∞]` bound and a hundred and fifty
+   properties that had been reading their CSS 2 grammar.
+
+   **Neither source is always current.** `align-items: flow-start` is valid
+   per the corpus and is in neither, and `<baseline-position>` is
+   `[first | last]? && baseline` in this snapshot where the spec has since
+   made it a juxtaposition — which is why `align-items: baseline last` is
+   accepted here and rejected by a browser. Re-vendoring webref moves those;
+   nothing in the engine does.
