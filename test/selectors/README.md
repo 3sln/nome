@@ -24,7 +24,7 @@ its result is the artefact.
     bb selectors nth -v      # and the first few failures
     bb selectors =div\\>p     # compile one selector and print its result
 
-**260 of 260, and a gate**, 33 of them nome's own (below). Two filters and
+**307 of 307, and a gate**, 80 of them nome's own (below). Two filters and
 one exclusions file, all three stated on every run:
 
   - **`testType` is a bitmask.** `0x01` is a `querySelectorAll` row, whose
@@ -43,10 +43,12 @@ one exclusions file, all three stated on every run:
 
 ## nome's own fixtures — transcribed, not vendored
 
-Two files, `shadow.json` and `nested.json`. Both have the same shape — one
-document, then rows of selector, scope and expected ids — and the harness
-counts them separately from the vendored rows and says so on every run. That
-is weaker evidence than a vendored corpus and is meant to read as such.
+Four files: `shadow.json`, `nested.json`, `parts.json` and
+`pseudoelements.json`. All have the same shape — one document, an optional
+list of selectors that must be REFUSED, then rows of selector, scope and
+expected ids — and the harness counts them separately from the vendored rows
+and says so on every run. That is weaker evidence than a vendored corpus and
+is meant to read as such.
 
 ### `shadow.json`
 
@@ -69,11 +71,6 @@ three consequences — the rest of the compound tests the slot
 (`::slotted(b)`), and the combinator chain continues from the slot
 (`section > slot::slotted(*)` matches, `div > slot::slotted(*)` does not).
 
-`::part(foo)` has one row expecting nothing, because it parses and is not
-implemented: its argument is a list of *names* that the parser stores as a
-selector list, so matching it as a selector would make it select `<foo>`
-elements.
-
 ### `nested.json`
 
 A functional pseudo writes its argument INLINE after a length, so the cell
@@ -86,3 +83,33 @@ compound and last in its complex selector, where there is nothing after it to
 read. These eight rows put something after it, and each was checked to fail
 against the unbounded walk before being committed — a regression fixture that
 passes both ways is not one.
+
+### `parts.json`
+
+`::part()` is the mirror of `::slotted()`: in `my-card::part(title)` the
+`my-card` is about the **host** and the element selected is one inside its
+shadow tree carrying `part="title"`.
+
+Its argument is a list of **names**, not a selector — the two have the same
+shape, which is what makes reading one as the other so easy and so wrong
+(`::part(foo)` would select `<foo>` elements). The `invalid` list holds the
+refusals that keeps: `::part()`, `::part(.a)`, `::part(*)`, `::part(a, b)`,
+`::part(1)`.
+
+The document nests a shadow tree inside a shadow tree, with
+`exportparts="deep: outer, deep: alias"` on the inner host. So `#host::part(outer)`
+and `#host::part(alias)` both reach the same element from the document, while
+`#host::part(deep)` — its name one tree down — reaches nothing, and
+`#inner::part(deep)` reaches it from inside the outer shadow tree. Part names
+are case-sensitive, and `::part(Title)` says so.
+
+### `pseudoelements.json`
+
+What may stand beside a pseudo-element, which is three rules: at most one to a
+compound, nothing after it but a user-action pseudo-class, and no combinator
+after the compound that holds it. `::slotted(x)::before` and `::part(x)::before`
+are the exceptions — those two name an element in another tree, and `::before`
+is that element's generated content.
+
+WPT's invalid list does not reach any of this. The twelve refusals here were
+each checked against nome before the rule was written, and all twelve parsed.

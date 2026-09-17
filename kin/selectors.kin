@@ -16,7 +16,7 @@
                                cells-drop cells-set]]
             [nome.dom :refer [nk-element nf-kind nf-start nf-span nf-parent
                               nf-first nf-last nf-next nf-prev nf-attrs
-                              nf-tag nf-ns ns-html node-at attr-at af-name
+                              nf-tag nf-ns ns-html nk-shadow node-at attr-at af-name
                               af-name-span af-value af-value-span af-next
                               first-child]]
             [nome.slots :refer [slot-of]]
@@ -71,6 +71,7 @@
 (declarefn prefix-kind)
 (declarefn past-prefix)
 (declarefn slotted-arg)
+(declarefn part-arg)
 (declarefn balanced-end)
 (declarefn fold-if)
 (declarefn word-at)
@@ -96,7 +97,6 @@
 (declarefn sibling-index)
 (declarefn simple-matches)
 (declarefn flag-fold)
-(declarefn find-attr-named)
 (declarefn nth-op)
 (declarefn lang-matches)
 (declarefn sub-matches)
@@ -127,6 +127,10 @@
 (defn ^:pub ^I32 op-sub [] (return 13))         ; pseudo code, length
 ;; `:lang(en)` -- a pseudo whose argument is one identifier, not a selector.
 (defn ^:pub ^I32 op-lang [] (return 14))        ; name-token
+;; `::part(a b)` -- a pseudo-element whose argument is a list of NAMES. Not a
+;; selector list, though it has the same shape: a part is named by the
+;; element's own `part` attribute and never by a type or a class.
+(defn ^:pub ^I32 op-part [] (return 15))        ; count, then that many name-tokens
 
 ;; ------------------------------------------------------- attribute matching
 (defn ^:pub ^I32 at-exists [] (return 0))       ; [a]
@@ -180,6 +184,46 @@
 ;; exported. Both parse now and match once slot assignment lands.
 (defn ^:pub ^I32 ps-slotted [] (return 30))
 (defn ^:pub ^I32 ps-part [] (return 31))
+;; `:hover`, `:focus` and `:active` are never true in print, like `:visited`
+;; and `:target` -- but they are the ONLY pseudo-classes a pseudo-element may
+;; be followed by, so they need a code of their own to say so. It sits above
+;; the pseudo-elements and outside their range on purpose.
+(defn ^:pub ^I32 ps-user-action [] (return 32))
+
+(defn ^I32 op-width [^Cells prog ^I32 at]
+  (comment "How many cells the instruction at `at` occupies.")
+  (let [^I32 op (cells-at prog at)]
+    (if (== op (op-universal)) (return 2))
+    (if (== op (op-type)) (return 3))
+    (if (== op (op-end)) (return 1))
+    (if (== op (op-descendant)) (return 1))
+    (if (== op (op-child)) (return 1))
+    (if (== op (op-next)) (return 1))
+    (if (== op (op-later)) (return 1))
+    (if (== op (op-or)) (return 1))
+    (if (== op (op-attr)) (return 5))
+    (if (== op (op-nth)) (return 4))
+    (if (== op (op-sub)) (return (+ 3 (cells-at prog (+ at 2)))))
+    (if (== op (op-part)) (return (+ 2 (cells-at prog (+ at 1)))))
+    (return 2)))
+
+(defn ^:pub ^I32 is-element-pseudo [^I32 code]
+  (comment "A pseudo-ELEMENT counts as a type for specificity, a pseudo-")
+  (comment "class as a class -- and only an element may end a compound.")
+  (if (< code (ps-before))
+    (return 0))
+  (if (> code (ps-part))
+    (return 0))
+  (return 1))
+
+(defn ^:pub ^I32 element-takes-more [^I32 code]
+  (comment "Which pseudo-elements may be FOLLOWED by another one. CSS Shadow")
+  (comment "Parts and Selectors 4 both say these two may: they name an")
+  (comment "element in another tree, and `::part(x)::before` is that")
+  (comment "element's generated content.")
+  (if (== code (ps-slotted)) (return 1))
+  (if (== code (ps-part)) (return 1))
+  (return 0))
 
 ;; An invalid selector is not an error value, it is a REFUSAL: the whole
 ;; selector is discarded, because CSS says an unparsable selector invalidates
@@ -449,9 +493,9 @@
     (if (== (name-is b toks i 4 108 105 110 107 -1 -1 -1 -1) 1) (return (ps-link)))
     (if (== (name-is b toks i 8 97 110 121 45 108 105 110 107) 1) (return (ps-any-link)))
     (if (== (name-is b toks i 7 118 105 115 105 116 101 100 -1) 1) (return (ps-never)))
-    (if (== (name-is b toks i 5 104 111 118 101 114 -1 -1 -1) 1) (return (ps-never)))
-    (if (== (name-is b toks i 6 97 99 116 105 118 101 -1 -1) 1) (return (ps-never)))
-    (if (== (name-is b toks i 5 102 111 99 117 115 -1 -1 -1) 1) (return (ps-never)))
+    (if (== (name-is b toks i 5 104 111 118 101 114 -1 -1 -1) 1) (return (ps-user-action)))
+    (if (== (name-is b toks i 6 97 99 116 105 118 101 -1 -1) 1) (return (ps-user-action)))
+    (if (== (name-is b toks i 5 102 111 99 117 115 -1 -1 -1) 1) (return (ps-user-action)))
     (if (== (name-is b toks i 6 116 97 114 103 101 116 -1 -1) 1) (return (ps-never)))
     (if (== (name-is b toks i 13 105 110 100 101 116 101 114 109) 1) (return (ps-never)))
     (if (== (name-is b toks i 7 101 110 97 98 108 101 100 -1) 1) (return (ps-enabled)))
@@ -557,6 +601,18 @@
   (let [^I32 bar (usable toks (+ i 3) n)]
     (return (usable toks (+ bar 3) n))))
 
+(defn ^I32 out-pseudo-code [^Cells out ^I32 mark]
+  (comment "Which pseudo the instruction written at `mark` is, or 0 for one")
+  (comment "that is not a pseudo at all.")
+  (let [^I32 op (cells-at out mark)]
+    (if (== op (op-part))
+      (return (ps-part)))
+    (if (== op (op-pseudo))
+      (return (cells-at out (+ mark 1))))
+    (if (== op (op-sub))
+      (return (cells-at out (+ mark 1))))
+    (return 0)))
+
 (defn ^:pub ^I32 compound [^:mut ^Cells out ^Blob b ^Cells toks ^I32 i ^I32 n
                            ^I32 depth]
   (comment "One compound selector -- `div#a.b[c]:hover` -- with no")
@@ -572,6 +628,12 @@
         ^I32 nsq (prefix-kind b toks head n)
         ^:mut ^I32 j (past-prefix b toks head n nsq)
         ^:mut ^I32 parts 0
+        ;; A COMPOUND HAS AT MOST ONE PSEUDO-ELEMENT and it comes last:
+        ;; `::before` is not a thing to intersect with, it is what the
+        ;; compound selects. `element` says one has been seen, `open` that it
+        ;; was one of the two that may carry another.
+        ^:mut ^I32 element 0
+        ^:mut ^I32 open 0
         ^:mut ^I32 more 1]
     ;; AN UNDECLARED PREFIX IS AN INVALID SELECTOR, which Selectors 4 says in
     ;; those words. nome has no `@namespace` yet, so every named prefix is
@@ -595,12 +657,16 @@
                 ;; compound that stopped on one would end at `#a` in `#a[b]`.
                 (set j (usable toks (+ j 3) n)))
             (if (== k (ct-hash))
-              (do (cells-push out (op-id))
+              (do (if (== element 1)
+                    (return -1))
+                  (cells-push out (op-id))
                   (cells-push out j)
                   (set parts (+ parts 1))
                   (set j (usable toks (+ j 3) n)))
               (if (== k (ct-lbracket))
                 (let [^I32 e (attribute out b toks (+ j 3) n)]
+                  (if (== element 1)
+                    (return -1))
                   (if (< e 0)
                     (return -1))
                   (set parts (+ parts 1))
@@ -608,6 +674,8 @@
                 (if (== (delim-is b toks j 46) 1)
                   ;; `.` and then a name, with nothing between them.
                   (let [^I32 nm (+ j 3)]
+                    (if (== element 1)
+                      (return -1))
                     (if (>= nm n)
                       (return -1))
                     (if (!= (cells-at toks nm) (ct-ident))
@@ -627,9 +695,30 @@
                       ;; Bound first: a read of `toks` inside a call that also
                       ;; takes it is the one thing Rust refuses.
                       (let [^I32 at (usable toks (+ j 3) n)
+                            ^I32 mark (cells-len out)
                             ^I32 e (pseudo out b toks at n depth)]
                         (if (< e 0)
                           (return -1))
+                        (let [^I32 code (out-pseudo-code out mark)]
+                          (if (== (is-element-pseudo code) 1)
+                            (do (if (== element 1)
+                                  (do (if (== open 0)
+                                        (return -1))
+                                      ;; And the one that follows may not
+                                      ;; itself name an element in another
+                                      ;; tree: `::part(a)::part(b)` asks for
+                                      ;; a part of a part.
+                                      (if (== (element-takes-more code) 1)
+                                        (return -1))))
+                                (set element 1)
+                                (set open (element-takes-more code)))
+                            ;; Only a user-action pseudo-class may follow one,
+                            ;; and none of them can be true in print -- so
+                            ;; `::before:hover` parses and selects nothing,
+                            ;; where `::before.x` is a refusal.
+                            (if (== element 1)
+                              (if (!= code (ps-user-action))
+                                (return -1)))))
                         (set parts (+ parts 1))
                         (set j (usable toks e n)))
                       (set more 0))))))))))
@@ -667,8 +756,12 @@
               (if (< fshut 0)
                 ;; An unclosed `(` closes at end of input, so the argument
                 ;; runs to there -- `::slotted(foo` is valid.
-                (return (slotted-arg out b toks (+ nm 3) n fc depth)))
-              (return (slotted-arg out b toks (+ nm 3) fshut fc depth)))))
+                (if (== fc (ps-part))
+                (return (part-arg out toks (+ nm 3) n))
+                (return (slotted-arg out b toks (+ nm 3) n fc depth))))
+              (if (== fc (ps-part))
+                (return (part-arg out toks (+ nm 3) fshut))
+                (return (slotted-arg out b toks (+ nm 3) fshut fc depth))))))
         (if (!= (cells-at toks nm) (ct-ident))
           (return -1))
         (let [^I32 ec (element-code b toks nm)]
@@ -706,10 +799,35 @@
           (return (lang-arg out toks (+ i 3) shut)))
         (return -1)))))
 
+(defn ^I32 part-arg [^:mut ^Cells out ^Cells toks ^I32 i ^I32 shut]
+  (comment "`::part(a b)` -- one or more identifiers, and NOT a selector.")
+  (comment "`<ident>+`, so `::part()` is a refusal and `::part(.a)` is too.")
+  (comment "")
+  (comment "The shape is the same as a selector list's, which is exactly the")
+  (comment "trap: read as a selector, `::part(foo)` would select `<foo>`")
+  (comment "elements. A part is named by the element's own `part` attribute.")
+  (cells-push out (op-part))
+  (let [^I32 slot (cells-len out)
+        ^:mut ^I32 count 0
+        ^:mut ^I32 at (nospace toks i shut)]
+    (cells-push out 0)
+    (while (< at shut)
+      (do (if (!= (cells-at toks at) (ct-ident))
+            (return -1))
+          (cells-push out at)
+          (set count (+ count 1))
+          (set at (nospace toks (+ at 3) shut))))
+    (if (== count 0)
+      (return -1))
+    (cells-set out slot count)
+    (if (>= shut (cells-len toks))
+      (return shut))
+    (return (+ shut 3))))
+
 (defn ^I32 slotted-arg [^:mut ^Cells out ^Blob b ^Cells toks ^I32 i ^I32 shut
                         ^I32 code ^I32 depth]
-  (comment "`::slotted(x)` and `::part(n)`: a compound selector inline, the")
-  (comment "same shape `:not(…)` takes.")
+  (comment "`::slotted(x)`: a compound selector inline, the same shape")
+  (comment "`:not(…)` takes.")
   (if (>= depth 16)
     (return -1))
   (cells-push out (op-sub))
@@ -1092,6 +1210,19 @@
     (return 1))
   (return 0))
 
+(defn ^I32 had-element [^Cells out ^I32 mark]
+  (comment "Did the compound written from `mark` carry a pseudo-element? One")
+  (comment "ENDS a complex selector: `a::before b` names nothing, because")
+  (comment "`::before` is not an element to descend from.")
+  (let [^:mut ^I32 i mark
+        ^I32 n (cells-len out)
+        ^:mut ^I32 got 0]
+    (while (< i n)
+      (do (if (== (is-element-pseudo (out-pseudo-code out i)) 1)
+            (set got 1))
+          (set i (+ i (op-width out i)))))
+    (return got)))
+
 (defn ^:pub ^I32 complex [^:mut ^Cells out ^Blob b ^Cells toks ^I32 i ^I32 n
                           ^I32 depth]
   (comment "One complex selector: compounds joined by combinators. Answers")
@@ -1103,6 +1234,7 @@
   (comment "which cannot be done without a second pass to find the")
   (comment "boundaries.")
   (let [^:mut ^I32 j (nospace toks i n)
+        ^:mut ^I32 mark (cells-len out)
         ^:mut ^I32 more 1]
     (let [^I32 first-end (compound out b toks j n depth)]
       (if (< first-end 0)
@@ -1119,7 +1251,10 @@
               (let [^I32 next-at (nospace toks (+ after 3) n)]
                 (if (>= next-at n)
                   (return -1))
+                (if (== (had-element out mark) 1)
+                  (return -1))
                 (cells-push out comb)
+                (set mark (cells-len out))
                 (let [^I32 e (compound out b toks next-at n depth)]
                   (if (< e 0)
                     (return -1))
@@ -1134,7 +1269,10 @@
                 (set more 0)
               (if (== (had-space toks spaced after) 0)
                 (set more 0)
-                (do (cells-push out (op-descendant))
+                (do (if (== (had-element out mark) 1)
+                      (return -1))
+                    (cells-push out (op-descendant))
+                    (set mark (cells-len out))
                     (let [^I32 e (compound out b toks after n depth)]
                       (if (< e 0)
                         (return -1))
@@ -1223,22 +1361,6 @@
 ;; COMPOUND BOUNDARIES once into a `Cells` and then walks that backwards. A
 ;; variable-width instruction stream cannot be read backwards without knowing
 ;; where the instructions start.
-
-(defn ^I32 op-width [^Cells prog ^I32 at]
-  (comment "How many cells the instruction at `at` occupies.")
-  (let [^I32 op (cells-at prog at)]
-    (if (== op (op-universal)) (return 2))
-    (if (== op (op-type)) (return 3))
-    (if (== op (op-end)) (return 1))
-    (if (== op (op-descendant)) (return 1))
-    (if (== op (op-child)) (return 1))
-    (if (== op (op-next)) (return 1))
-    (if (== op (op-later)) (return 1))
-    (if (== op (op-or)) (return 1))
-    (if (== op (op-attr)) (return 5))
-    (if (== op (op-nth)) (return 4))
-    (if (== op (op-sub)) (return (+ 3 (cells-at prog (+ at 2)))))
-    (return 2)))
 
 (defn ^I32 is-combinator [^I32 op]
   (if (== op (op-descendant)) (return 1))
@@ -1544,6 +1666,10 @@
 (declarefn in-shadow)
 (declarefn slotted-at)
 (declarefn chain-anchor)
+(declarefn part-at)
+(declarefn part-host)
+(declarefn part-names-match)
+(declarefn find-attr-named)
 (declarefn match-list)
 
 (defn ^I32 pseudo-matches [^Cells nodes ^Cells attrs ^Cells text ^Blob b
@@ -1589,6 +1715,8 @@
           (if (== (sibling-index nodes el 1 1) 1)
             (return 1)))
         (return 0)))
+  (if (== code (ps-user-action))
+    (return 0))
   (if (== code (ps-never))
     (return 0))
   ;; A pseudo-ELEMENT selects no element, so a selector ending in one
@@ -1726,13 +1854,300 @@
                   (set i (+ i (op-width prog i))))))))))
     (return -1)))
 
-(defn ^:pub ^I32 chain-anchor [^Cells prog ^I32 at ^I32 stop ^Cells slotof
-                               ^I32 el]
+
+(defn ^I32 find-attr-named [^Cells nodes ^Cells attrs ^Cells text ^I32 el
+                            ^I32 a ^I32 c ^I32 d ^I32 e ^I32 f ^I32 g ^I32 h
+                            ^I32 j]
+  (let [^:mut ^I32 at (node-at nodes el (nf-attrs))]
+    (while (>= at 0)
+      (do (if (== (arena-name-is text (attr-at attrs at (af-name))
+                                (attr-at attrs at (af-name-span))
+                                a c d e f g h j) 1)
+            (return at))
+          (set at (attr-at attrs at (af-next)))))
+    (return -1)))
+
+;; ------------------------------------------------------------- `::part()`
+;;
+;; THE MIRROR OF `::slotted()`, and the other compound that describes two
+;; elements. In `my-card::part(title)` the `my-card` is about the HOST and the
+;; element selected is one inside the host's shadow tree that carries
+;; `part="title"`. So again the compound's other simple selectors test one
+;; element, the argument tests another, and the chain to the left continues
+;; from the host.
+;;
+;; `exportparts` is what makes it more than an attribute test. A part belongs
+;; to the tree it is written in; a host inside a shadow tree may FORWARD a
+;; part of its own tree outward under a new name, and a rule two trees up
+;; names it by the forwarded name. So the question "does this element carry
+;; that part, as seen from HERE" is a walk out through the host chain, mapping
+;; the name at every boundary.
+;;
+;; The walk carries a SET of names, because a mapping may rename one part
+;; twice and an element may carry several. A level at a time, into a scratch
+;; `Cells`: the names of level n+1 are pushed above the names of level n, so
+;; one buffer serves any nesting depth and nothing recurses -- how deeply a
+;; document nests shadow trees is the document's to choose (D83).
+
+(defn ^:pub ^I32 part-at [^Cells prog ^I32 at ^I32 stop]
+  (comment "Where a compound's `::part()` instruction is, or -1.")
+  (let [^:mut ^I32 i at
+        ^:mut ^I32 more 1]
+    (while (== more 1)
+      (if (>= i stop)
+        (set more 0)
+      (let [^I32 op (cells-at prog i)]
+        (if (== op (op-end))
+          (set more 0)
+          (if (== op (op-or))
+            (set more 0)
+            (if (== (is-combinator op) 1)
+              (set more 0)
+              (do (if (== op (op-part))
+                    (return i))
+                  (set i (+ i (op-width prog i)))))))))) 
+    (return -1)))
+
+(defn ^I32 tree-of [^Cells nodes ^I32 n]
+  (comment "Which tree a node is in: the shadow root above it, or -1 for the")
+  (comment "document. A shadow root answers ITSELF, which is what its own")
+  (comment "children want and never what its host wants -- so callers pass")
+  (comment "the host, an element, and get the tree the host stands in.")
+  (let [^:mut ^I32 at n]
+    (while (>= at 0)
+      (do (if (== (node-at nodes at (nf-kind)) (nk-shadow))
+            (return at))
+          (set at (node-at nodes at (nf-parent)))))
+    (return -1)))
+
+(defn ^:pub ^I32 part-host [^Cells nodes ^I32 el ^I32 scope]
+  (comment "The element standing in the rule's own tree whose shadow tree")
+  (comment "contains `el`, however deeply nested, or -1 when there is none.")
+  (comment "")
+  (comment "UNIQUE, which is what makes `::part()` tractable: the name may")
+  (comment "map several ways on the way out, but the host chain is fixed by")
+  (comment "where the element stands, so the element the rest of the compound")
+  (comment "describes is never in doubt.")
+  (let [^:mut ^I32 s (tree-of nodes el)]
+    (while (>= s 0)
+      (let [^I32 h (node-at nodes s (nf-parent))]
+        (if (< h 0)
+          (set s -1)
+          (let [^I32 outer (tree-of nodes h)]
+            (if (== outer scope)
+              (return h))
+            (set s outer)))))
+    (return -1)))
+
+(defn ^I32 is-space [^I32 c]
+  (if (== c 32) (return 1))
+  (if (== c 9) (return 1))
+  (if (== c 10) (return 1))
+  (if (== c 12) (return 1))
+  (if (== c 13) (return 1))
+  (return 0))
+
+(defn ^I32 trim-from [^Cells text ^I32 at ^I32 from ^I32 to]
+  (let [^:mut ^I32 j from]
+    (while (< j to)
+      (do (if (== (is-space (cells-at text (+ at j))) 0)
+            (return j))
+          (set j (+ j 1))))
+    (return to)))
+
+(defn ^I32 trim-to [^Cells text ^I32 at ^I32 from ^I32 to]
+  (let [^:mut ^I32 j to]
+    (while (> j from)
+      (do (if (== (is-space (cells-at text (+ at (- j 1)))) 0)
+            (return j))
+          (set j (- j 1))))
+    (return from)))
+
+(defn ^I32 comma-end [^Cells text ^I32 at ^I32 span ^I32 from]
+  (comment "To the next comma, or the end of the run.")
+  (let [^:mut ^I32 j from]
+    (while (< j span)
+      (do (if (== (cells-at text (+ at j)) 44)
+            (return j))
+          (set j (+ j 1))))
+    (return span)))
+
+(defn ^I32 colon-in [^Cells text ^I32 at ^I32 from ^I32 to]
+  (let [^:mut ^I32 j from]
+    (while (< j to)
+      (do (if (== (cells-at text (+ at j)) 58)
+            (return j))
+          (set j (+ j 1))))
+    (return -1)))
+
+(defn ^I32 arena-equal [^Cells text ^I32 a ^I32 an ^I32 c ^I32 cn]
+  (comment "Two runs of the arena, byte for byte. Part names are CASE-")
+  (comment "SENSITIVE -- an author names them, and HTML folds neither an")
+  (comment "attribute's value nor a selector's identifier.")
+  (if (!= an cn)
+    (return 0))
+  (let [^:mut ^I32 k 0]
+    (while (< k an)
+      (do (if (!= (cells-at text (+ a k)) (cells-at text (+ c k)))
+            (return 0))
+          (set k (+ k 1))))
+    (return 1)))
+
+(defn ^I32 attr-is-exportparts [^Cells text ^I32 at ^I32 span]
+  (comment "`exportparts` is eleven bytes, which does not fit the eight-byte")
+  (comment "literal comparison the other attribute names are written with.")
+  (if (!= span 11) (return 0))
+  (if (!= (cells-at text (+ at 0)) 101) (return 0))
+  (if (!= (cells-at text (+ at 1)) 120) (return 0))
+  (if (!= (cells-at text (+ at 2)) 112) (return 0))
+  (if (!= (cells-at text (+ at 3)) 111) (return 0))
+  (if (!= (cells-at text (+ at 4)) 114) (return 0))
+  (if (!= (cells-at text (+ at 5)) 116) (return 0))
+  (if (!= (cells-at text (+ at 6)) 112) (return 0))
+  (if (!= (cells-at text (+ at 7)) 97) (return 0))
+  (if (!= (cells-at text (+ at 8)) 114) (return 0))
+  (if (!= (cells-at text (+ at 9)) 116) (return 0))
+  (if (!= (cells-at text (+ at 10)) 115) (return 0))
+  (return 1))
+
+(defn ^I32 find-exportparts [^Cells nodes ^Cells attrs ^Cells text ^I32 el]
+  (let [^:mut ^I32 at (node-at nodes el (nf-attrs))]
+    (while (>= at 0)
+      (do (if (== (attr-is-exportparts text (attr-at attrs at (af-name))
+                                       (attr-at attrs at (af-name-span))) 1)
+            (return at))
+          (set at (attr-at attrs at (af-next)))))
+    (return -1)))
+
+(defn ^I32 map-one [^Cells text ^I32 at ^I32 from ^I32 to
+                    ^:mut ^Cells names ^I32 lo ^I32 hi]
+  (comment "One `inner: outer` mapping of an `exportparts`, or a bare name")
+  (comment "which maps to itself. Pushes the outer name once for every")
+  (comment "current name it renames.")
+  (let [^I32 c (colon-in text at from to)
+        ^:mut ^I32 is from
+        ^:mut ^I32 ie to
+        ^:mut ^I32 os from
+        ^:mut ^I32 oe to]
+    (if (>= c 0)
+      (do (set ie c)
+          (set os (+ c 1))))
+    (set is (trim-from text at is ie))
+    (set ie (trim-to text at is ie))
+    (set os (trim-from text at os oe))
+    (set oe (trim-to text at os oe))
+    (if (<= ie is)
+      (return 0))
+    (if (<= oe os)
+      (return 0))
+    (let [^:mut ^I32 k lo]
+      (while (< k hi)
+        (do (if (== (arena-equal text (cells-at names k)
+                                 (cells-at names (+ k 1))
+                                 (+ at is) (- ie is)) 1)
+              (do (cells-push names (+ at os))
+                  (cells-push names (- oe os))))
+            (set k (+ k 2))))
+      (return 1))))
+
+(defn ^I32 forward-level [^Cells nodes ^Cells attrs ^Cells text ^I32 h
+                          ^:mut ^Cells names ^I32 lo ^I32 hi]
+  (comment "Every mapping of `h`'s `exportparts`, against the names in")
+  (comment "[lo,hi). What it pushes is the next level's names.")
+  (let [^I32 a (find-exportparts nodes attrs text h)]
+    (if (< a 0)
+      (return 0))
+    (let [^I32 at (attr-at attrs a (af-value))
+          ^I32 span (attr-at attrs a (af-value-span))
+          ^:mut ^I32 j 0]
+      (while (< j span)
+        (let [^I32 e (comma-end text at span j)]
+          (do (map-one text at j e names lo hi)
+              (set j (+ e 1)))))
+      (return 1))))
+
+(defn ^I32 any-name-is [^Cells text ^Cells names ^I32 lo ^I32 hi ^Blob b
+                        ^Cells toks ^I32 t]
+  (let [^:mut ^I32 k lo]
+    (while (< k hi)
+      (do (if (== (text-matches text (cells-at names k)
+                                (cells-at names (+ k 1)) b toks t 0) 1)
+            (return 1))
+          (set k (+ k 2))))
+    (return 0)))
+
+(defn ^I32 push-parts [^Cells nodes ^Cells attrs ^Cells text ^I32 el
+                       ^:mut ^Cells names]
+  (comment "The element's own `part` attribute, one whitespace-separated")
+  (comment "name at a time.")
+  (let [^I32 a (find-attr-named nodes attrs text el 112 97 114 116 -1 -1 -1 -1)]
+    (if (< a 0)
+      (return 0))
+    (let [^I32 at (attr-at attrs a (af-value))
+          ^I32 span (attr-at attrs a (af-value-span))
+          ^:mut ^I32 j (word-start text at span 0)]
+      (while (< j span)
+        (let [^I32 e (word-at text at span j)]
+          (do (cells-push names (+ at j))
+              (cells-push names (- e j))
+              (set j (word-start text at span e)))))
+      (return 1))))
+
+(defn ^I32 exposes-part [^Cells nodes ^Cells attrs ^Cells text ^Blob b
+                         ^Cells toks ^I32 el ^I32 scope ^I32 t
+                         ^:mut ^Cells names]
+  (comment "Does `el` carry the part this token names, as seen from the tree")
+  (comment "the rule is in? Out through the host chain, mapping the names at")
+  (comment "every `exportparts` on the way.")
+  (let [^I32 mark (cells-len names)]
+    (if (== (push-parts nodes attrs text el names) 0)
+      (return 0))
+    (let [^:mut ^I32 lo mark
+          ^:mut ^I32 hi (cells-len names)
+          ^:mut ^I32 s (tree-of nodes el)]
+      (while (>= s 0)
+        (let [^I32 h (node-at nodes s (nf-parent))]
+          (if (< h 0)
+            (set s -1)
+            (let [^I32 outer (tree-of nodes h)]
+              (if (== outer scope)
+                (let [^I32 r (any-name-is text names lo hi b toks t)]
+                  (cells-drop names mark)
+                  (return r)))
+              (forward-level nodes attrs text h names lo hi)
+              (set lo hi)
+              (set hi (cells-len names))
+              (if (== lo hi)
+                (set s -1)
+                (set s outer))))))
+      (cells-drop names mark)
+      (return 0))))
+
+(defn ^:pub ^I32 part-names-match [^Cells nodes ^Cells attrs ^Cells text
+                                   ^Blob b ^Cells toks ^Cells prog
+                                   ^:mut ^Cells names ^I32 at ^I32 el
+                                   ^I32 scope]
+  (comment "`::part(a b)` names SEVERAL parts, and the element must carry")
+  (comment "every one of them.")
+  (let [^I32 count (cells-at prog (+ at 1))
+        ^:mut ^I32 k 0]
+    (while (< k count)
+      (do (if (== (exposes-part nodes attrs text b toks el scope
+                                (cells-at prog (+ (+ at 2) k)) names) 0)
+            (return 0))
+          (set k (+ k 1))))
+    (return 1)))
+
+(defn ^:pub ^I32 chain-anchor [^Cells nodes ^Cells prog ^I32 at ^I32 stop
+                               ^Cells slotof ^I32 el ^I32 scope]
   (comment "Which element the compounds to the LEFT are about: the slot when")
-  (comment "this compound has a `::slotted()`, and the element otherwise.")
-  (if (< (slotted-at prog at stop) 0)
-    (return el))
-  (return (slot-of slotof el)))
+  (comment "this compound has a `::slotted()`, the host when it has a")
+  (comment "`::part()`, and the element itself otherwise.")
+  (if (>= (slotted-at prog at stop) 0)
+    (return (slot-of slotof el)))
+  (if (>= (part-at prog at stop) 0)
+    (return (part-host nodes el scope)))
+  (return el))
 
 (defn ^:pub ^I32 match-compound [^Cells nodes ^Cells attrs ^Cells text
                                  ^Blob b ^Cells toks ^Cells prog
@@ -1742,7 +2157,20 @@
   (comment "unless the compound has a `::slotted()` -- then the rest of it")
   (comment "is about the slot and only the argument is about the element.")
   (let [^I32 sl (slotted-at prog at stop)
+        ^I32 pt (part-at prog at stop)
         ^:mut ^I32 subject el]
+    ;; TWO SUBJECTS IS ONE TOO MANY. A compound may carry one pseudo-element,
+    ;; and each of these two makes the compound about a different element.
+    (if (>= sl 0)
+      (if (>= pt 0)
+        (return 0)))
+    (if (>= pt 0)
+      (do (set subject (part-host nodes el scope))
+          (if (< subject 0)
+            (return 0))
+          (if (== (part-names-match nodes attrs text b toks prog bounds pt
+                                    el scope) 0)
+            (return 0))))
     (if (>= sl 0)
       (do ;; ONLY FROM INSIDE A SHADOW TREE. A document stylesheet has no
           ;; slots to speak of, so `::slotted()` from one matches nothing.
@@ -1772,10 +2200,11 @@
               (if (== (is-combinator op) 1)
                 (set more 0)
                 (do (if (!= i sl)
-                      (if (== (simple-matches nodes attrs text b toks prog
-                                              bounds i subject root slotof
-                                              scope) 0)
-                        (return 0)))
+                      (if (!= i pt)
+                        (if (== (simple-matches nodes attrs text b toks prog
+                                                bounds i subject root slotof
+                                                scope) 0)
+                          (return 0))))
                     (set i (+ i (op-width prog i))))))))))
       (return 1))))
 
@@ -1863,18 +2292,6 @@
     (return 1))
   (return 0))
 
-(defn ^I32 find-attr-named [^Cells nodes ^Cells attrs ^Cells text ^I32 el
-                            ^I32 a ^I32 c ^I32 d ^I32 e ^I32 f ^I32 g ^I32 h
-                            ^I32 j]
-  (let [^:mut ^I32 at (node-at nodes el (nf-attrs))]
-    (while (>= at 0)
-      (do (if (== (arena-name-is text (attr-at attrs at (af-name))
-                                (attr-at attrs at (af-name-span))
-                                a c d e f g h j) 1)
-            (return at))
-          (set at (attr-at attrs at (af-next)))))
-    (return -1)))
-
 (defn ^I32 nth-op [^Cells nodes ^Cells prog ^I32 i ^I32 el]
   (let [^I32 code (cells-at prog (+ i 1))
         ^I32 a (cells-at prog (+ i 2))
@@ -1928,8 +2345,9 @@
   ;; WHAT THE CHAIN CONTINUES FROM is the slot when this compound had a
   ;; `::slotted()`: `div > slot::slotted(b)` asks for a slot in a `div`, not
   ;; for an assigned node in one.
-  (let [^I32 anchor (chain-anchor prog (cells-at bounds (+ base (+ (* k 2) 1)))
-                                 stop slotof el)
+  (let [^I32 anchor (chain-anchor nodes prog
+                                  (cells-at bounds (+ base (+ (* k 2) 1)))
+                                  stop slotof el scope)
         ^I32 comb (cells-at bounds (+ base (* k 2)))]
     (if (== comb (op-child))
       (let [^I32 p (node-at nodes anchor (nf-parent))]
@@ -2034,15 +2452,6 @@
     ;; questions separately. Reaching this line means a SECOND `::slotted()`
     ;; in one compound, which selects nothing.
     (if (== code (ps-slotted))
-      (return 0))
-    ;; `::part(n)` IS NOT DONE. A part is named by the element's own `part`
-    ;; attribute and forwarded by `exportparts`, so the argument is a list of
-    ;; NAMES and not a selector at all -- the parser stores it as one because
-    ;; it has the same shape. Matching it as a selector would make
-    ;; `::part(foo)` select `<foo>` elements, which is a different selector
-    ;; that is wrong everywhere rather than right by accident, so it selects
-    ;; nothing until the attribute is read. See the parking lot.
-    (if (== code (ps-part))
       (return 0))
     (let [^I32 r (match-list nodes attrs text b toks prog bounds from stop
                              el root slotof scope)]
@@ -2171,6 +2580,9 @@
                 (if (== op (op-lang)) (set classes (+ classes 1)))
                 (if (== op (op-nth)) (set classes (+ classes 1)))
                 (if (== op (op-type)) (set types (+ types 1)))
+                ;; `::part()` is a pseudo-ELEMENT; the names it lists add
+                ;; nothing, which CSS Shadow Parts says outright.
+                (if (== op (op-part)) (set types (+ types 1)))
                 (if (== op (op-pseudo))
                   (do (if (== (is-element-pseudo (cells-at prog (+ i 1))) 1)
                         (set types (+ types 1))
@@ -2181,12 +2593,6 @@
                       (set types (+ types (sub-types prog i)))))
                 (set i (+ i (op-width prog i))))))))
     (return (spec-pack ids classes types))))
-
-(defn ^I32 is-element-pseudo [^I32 code]
-  (comment "A pseudo-ELEMENT counts as a type, a pseudo-CLASS as a class.")
-  (if (>= code (ps-before))
-    (return 1))
-  (return 0))
 
 (defn ^I32 sub-best [^Cells prog ^I32 i]
   (comment "The most specific member of a functional pseudo's argument, as")
@@ -2206,8 +2612,6 @@
                 (set best s)))
             (set j (past-one prog j stop))))
       (if (== code (ps-slotted))
-        (return (+ best (spec-pack 0 0 1))))
-      (if (== code (ps-part))
         (return (+ best (spec-pack 0 0 1))))
       (return best))))
 

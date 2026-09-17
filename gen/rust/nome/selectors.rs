@@ -51,6 +51,9 @@ pub fn op_sub() -> i32 {
 pub fn op_lang() -> i32 {
     return 14;
 }
+pub fn op_part() -> i32 {
+    return 15;
+}
 pub fn at_exists() -> i32 {
     return 0;
 }
@@ -164,6 +167,74 @@ pub fn ps_slotted() -> i32 {
 }
 pub fn ps_part() -> i32 {
     return 31;
+}
+pub fn ps_user_action() -> i32 {
+    return 32;
+}
+pub(crate) fn op_width(prog: &mut crate::port::Cells, at: i32) -> i32 {
+    // How many cells the instruction at `at` occupies.
+    let op: i32 = crate::port::cells_at(prog, at);
+    if op == op_universal() {
+        return 2;
+    }
+    if op == op_type() {
+        return 3;
+    }
+    if op == op_end() {
+        return 1;
+    }
+    if op == op_descendant() {
+        return 1;
+    }
+    if op == op_child() {
+        return 1;
+    }
+    if op == op_next() {
+        return 1;
+    }
+    if op == op_later() {
+        return 1;
+    }
+    if op == op_or() {
+        return 1;
+    }
+    if op == op_attr() {
+        return 5;
+    }
+    if op == op_nth() {
+        return 4;
+    }
+    if op == op_sub() {
+        return 3 + crate::port::cells_at(prog, at + 2);
+    }
+    if op == op_part() {
+        return 2 + crate::port::cells_at(prog, at + 1);
+    }
+    return 2;
+}
+pub fn is_element_pseudo(code: i32) -> i32 {
+    // A pseudo-ELEMENT counts as a type for specificity, a pseudo-
+    // class as a class -- and only an element may end a compound.
+    if code < ps_before() {
+        return 0;
+    }
+    if code > ps_part() {
+        return 0;
+    }
+    return 1;
+}
+pub fn element_takes_more(code: i32) -> i32 {
+    // Which pseudo-elements may be FOLLOWED by another one. CSS Shadow
+    // Parts and Selectors 4 both say these two may: they name an
+    // element in another tree, and `::part(x)::before` is that
+    // element's generated content.
+    if code == ps_slotted() {
+        return 1;
+    }
+    if code == ps_part() {
+        return 1;
+    }
+    return 0;
 }
 pub fn sel_invalid() -> i32 {
     return -1;
@@ -555,13 +626,13 @@ pub fn pseudo_code(b: &[u8], toks: &mut crate::port::Cells, i: i32) -> i32 {
         return ps_never();
     }
     if name_is(b, toks, i, 5, 104, 111, 118, 101, 114, -1, -1, -1) == 1 {
-        return ps_never();
+        return ps_user_action();
     }
     if name_is(b, toks, i, 6, 97, 99, 116, 105, 118, 101, -1, -1) == 1 {
-        return ps_never();
+        return ps_user_action();
     }
     if name_is(b, toks, i, 5, 102, 111, 99, 117, 115, -1, -1, -1) == 1 {
-        return ps_never();
+        return ps_user_action();
     }
     if name_is(b, toks, i, 6, 116, 97, 114, 103, 101, 116, -1, -1) == 1 {
         return ps_never();
@@ -721,6 +792,21 @@ pub(crate) fn past_prefix(b: &[u8], toks: &mut crate::port::Cells, i: i32, n: i3
     let bar: i32 = usable(toks, i + 3, n);
     return usable(toks, bar + 3, n);
 }
+pub(crate) fn out_pseudo_code(out: &mut crate::port::Cells, mark: i32) -> i32 {
+    // Which pseudo the instruction written at `mark` is, or 0 for one
+    // that is not a pseudo at all.
+    let op: i32 = crate::port::cells_at(out, mark);
+    if op == op_part() {
+        return ps_part();
+    }
+    if op == op_pseudo() {
+        return crate::port::cells_at(out, mark + 1);
+    }
+    if op == op_sub() {
+        return crate::port::cells_at(out, mark + 1);
+    }
+    return 0;
+}
 pub fn compound(mut out: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, i: i32, n: i32, depth: i32) -> i32 {
     // One compound selector -- `div#a.b[c]:hover` -- with no
     // combinators. Answers where it ends, or -1 to throw the selector
@@ -733,6 +819,8 @@ pub fn compound(mut out: &mut crate::port::Cells, b: &[u8], toks: &mut crate::po
     let nsq: i32 = prefix_kind(b, toks, head, n);
     let mut j: i32 = past_prefix(b, toks, head, n, nsq);
     let mut parts: i32 = 0;
+    let mut element: i32 = 0;
+    let mut open: i32 = 0;
     let mut more: i32 = 1;
     if nsq == nsq_named() {
         return -1;
@@ -752,12 +840,18 @@ pub fn compound(mut out: &mut crate::port::Cells, b: &[u8], toks: &mut crate::po
                 parts += 1;
                 j = usable(toks, j + 3, n);
             } else if k == ct_hash() {
+                if element == 1 {
+                    return -1;
+                }
                 crate::port::cells_push(out, op_id());
                 crate::port::cells_push(out, j);
                 parts += 1;
                 j = usable(toks, j + 3, n);
             } else if k == ct_lbracket() {
                 let e: i32 = attribute(out, b, toks, j + 3, n);
+                if element == 1 {
+                    return -1;
+                }
                 if e < 0 {
                     return -1;
                 }
@@ -765,6 +859,9 @@ pub fn compound(mut out: &mut crate::port::Cells, b: &[u8], toks: &mut crate::po
                 j = usable(toks, e, n);
             } else if delim_is(b, toks, j, 46) == 1 {
                 let nm: i32 = j + 3;
+                if element == 1 {
+                    return -1;
+                }
                 if nm >= n {
                     return -1;
                 }
@@ -785,9 +882,27 @@ pub fn compound(mut out: &mut crate::port::Cells, b: &[u8], toks: &mut crate::po
                 j = usable(toks, j + 3, n);
             } else if k == ct_colon() {
                 let at: i32 = usable(toks, j + 3, n);
+                let mark: i32 = crate::port::cells_len(out);
                 let e: i32 = pseudo(out, b, toks, at, n, depth);
                 if e < 0 {
                     return -1;
+                }
+                let code: i32 = out_pseudo_code(out, mark);
+                if is_element_pseudo(code) == 1 {
+                    if element == 1 {
+                        if open == 0 {
+                            return -1;
+                        }
+                        if element_takes_more(code) == 1 {
+                            return -1;
+                        }
+                    }
+                    element = 1;
+                    open = element_takes_more(code);
+                } else if element == 1 {
+                    if code != ps_user_action() {
+                        return -1;
+                    }
                 }
                 parts += 1;
                 j = usable(toks, e, n);
@@ -830,9 +945,17 @@ pub fn pseudo(mut out: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port
             }
             let fshut: i32 = balanced_end(toks, nm + 3, n);
             if fshut < 0 {
-                return slotted_arg(out, b, toks, nm + 3, n, fc, depth);
+                if fc == ps_part() {
+                    return part_arg(out, toks, nm + 3, n);
+                } else {
+                    return slotted_arg(out, b, toks, nm + 3, n, fc, depth);
+                }
             }
-            return slotted_arg(out, b, toks, nm + 3, fshut, fc, depth);
+            if fc == ps_part() {
+                return part_arg(out, toks, nm + 3, fshut);
+            } else {
+                return slotted_arg(out, b, toks, nm + 3, fshut, fc, depth);
+            }
         }
         if crate::port::cells_at(toks, nm) != ct_ident() {
             return -1;
@@ -882,9 +1005,38 @@ pub fn pseudo(mut out: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port
     }
     return -1;
 }
+pub(crate) fn part_arg(mut out: &mut crate::port::Cells, toks: &mut crate::port::Cells, i: i32, shut: i32) -> i32 {
+    // `::part(a b)` -- one or more identifiers, and NOT a selector.
+    // `<ident>+`, so `::part()` is a refusal and `::part(.a)` is too.
+    // 
+    // The shape is the same as a selector list's, which is exactly the
+    // trap: read as a selector, `::part(foo)` would select `<foo>`
+    // elements. A part is named by the element's own `part` attribute.
+    crate::port::cells_push(out, op_part());
+    let slot: i32 = crate::port::cells_len(out);
+    let mut count: i32 = 0;
+    let mut at: i32 = nospace(toks, i, shut);
+    crate::port::cells_push(out, 0);
+    while at < shut {
+        if crate::port::cells_at(toks, at) != ct_ident() {
+            return -1;
+        }
+        crate::port::cells_push(out, at);
+        count += 1;
+        at = nospace(toks, at + 3, shut);
+    }
+    if count == 0 {
+        return -1;
+    }
+    crate::port::cells_set(out, slot, count);
+    if shut >= crate::port::cells_len(toks) {
+        return shut;
+    }
+    return shut + 3;
+}
 pub(crate) fn slotted_arg(mut out: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, i: i32, shut: i32, code: i32, depth: i32) -> i32 {
-    // `::slotted(x)` and `::part(n)`: a compound selector inline, the
-    // same shape `:not(…)` takes.
+    // `::slotted(x)`: a compound selector inline, the same shape
+    // `:not(…)` takes.
     if depth >= 16 {
         return -1;
     }
@@ -1322,6 +1474,21 @@ pub(crate) fn had_space(toks: &mut crate::port::Cells, spaced: i32, after: i32) 
     }
     return 0;
 }
+pub(crate) fn had_element(out: &mut crate::port::Cells, mark: i32) -> i32 {
+    // Did the compound written from `mark` carry a pseudo-element? One
+    // ENDS a complex selector: `a::before b` names nothing, because
+    // `::before` is not an element to descend from.
+    let mut i: i32 = mark;
+    let n: i32 = crate::port::cells_len(out);
+    let mut got: i32 = 0;
+    while i < n {
+        if is_element_pseudo(out_pseudo_code(out, i)) == 1 {
+            got = 1;
+        }
+        i += op_width(out, i);
+    }
+    return got;
+}
 pub fn complex(mut out: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, i: i32, n: i32, depth: i32) -> i32 {
     // One complex selector: compounds joined by combinators. Answers
     // where it ends, or -1.
@@ -1332,6 +1499,7 @@ pub fn complex(mut out: &mut crate::port::Cells, b: &[u8], toks: &mut crate::por
     // which cannot be done without a second pass to find the
     // boundaries.
     let mut j: i32 = nospace(toks, i, n);
+    let mut mark: i32 = crate::port::cells_len(out);
     let mut more: i32 = 1;
     let first_end: i32 = compound(out, b, toks, j, n, depth);
     if first_end < 0 {
@@ -1350,7 +1518,11 @@ pub fn complex(mut out: &mut crate::port::Cells, b: &[u8], toks: &mut crate::por
                 if next_at >= n {
                     return -1;
                 }
+                if had_element(out, mark) == 1 {
+                    return -1;
+                }
                 crate::port::cells_push(out, comb);
+                mark = crate::port::cells_len(out);
                 let e: i32 = compound(out, b, toks, next_at, n, depth);
                 if e < 0 {
                     return -1;
@@ -1361,7 +1533,11 @@ pub fn complex(mut out: &mut crate::port::Cells, b: &[u8], toks: &mut crate::por
             } else if had_space(toks, spaced, after) == 0 {
                 more = 0;
             } else {
+                if had_element(out, mark) == 1 {
+                    return -1;
+                }
                 crate::port::cells_push(out, op_descendant());
+                mark = crate::port::cells_len(out);
                 let e: i32 = compound(out, b, toks, after, n, depth);
                 if e < 0 {
                     return -1;
@@ -1446,44 +1622,6 @@ pub fn probe(mut out: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port:
         i += 1;
     }
     return (acc * 2) + size;
-}
-pub(crate) fn op_width(prog: &mut crate::port::Cells, at: i32) -> i32 {
-    // How many cells the instruction at `at` occupies.
-    let op: i32 = crate::port::cells_at(prog, at);
-    if op == op_universal() {
-        return 2;
-    }
-    if op == op_type() {
-        return 3;
-    }
-    if op == op_end() {
-        return 1;
-    }
-    if op == op_descendant() {
-        return 1;
-    }
-    if op == op_child() {
-        return 1;
-    }
-    if op == op_next() {
-        return 1;
-    }
-    if op == op_later() {
-        return 1;
-    }
-    if op == op_or() {
-        return 1;
-    }
-    if op == op_attr() {
-        return 5;
-    }
-    if op == op_nth() {
-        return 4;
-    }
-    if op == op_sub() {
-        return 3 + crate::port::cells_at(prog, at + 2);
-    }
-    return 2;
 }
 pub(crate) fn is_combinator(op: i32) -> i32 {
     if op == op_descendant() {
@@ -1905,6 +2043,9 @@ pub(crate) fn pseudo_matches(nodes: &mut crate::port::Cells, attrs: &mut crate::
         }
         return 0;
     }
+    if code == ps_user_action() {
+        return 0;
+    }
     if code == ps_never() {
         return 0;
     }
@@ -2083,20 +2224,363 @@ pub fn slotted_at(prog: &mut crate::port::Cells, at: i32, stop: i32) -> i32 {
     }
     return -1;
 }
-pub fn chain_anchor(prog: &mut crate::port::Cells, at: i32, stop: i32, slotof: &mut crate::port::Cells, el: i32) -> i32 {
-    // Which element the compounds to the LEFT are about: the slot when
-    // this compound has a `::slotted()`, and the element otherwise.
-    if slotted_at(prog, at, stop) < 0 {
-        return el;
+pub(crate) fn find_attr_named(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32, a: i32, c: i32, d: i32, e: i32, f: i32, g: i32, h: i32, j: i32) -> i32 {
+    let mut at: i32 = node_at(nodes, el, nf_attrs());
+    while at >= 0 {
+        if arena_name_is(text, attr_at(attrs, at, af_name()), attr_at(attrs, at, af_name_span()), a, c, d, e, f, g, h, j) == 1 {
+            return at;
+        }
+        at = attr_at(attrs, at, af_next());
     }
-    return slot_of(slotof, el);
+    return -1;
+}
+pub fn part_at(prog: &mut crate::port::Cells, at: i32, stop: i32) -> i32 {
+    // Where a compound's `::part()` instruction is, or -1.
+    let mut i: i32 = at;
+    let mut more: i32 = 1;
+    while more == 1 {
+        if i >= stop {
+            more = 0;
+        } else {
+            let op: i32 = crate::port::cells_at(prog, i);
+            if op == op_end() {
+                more = 0;
+            } else if op == op_or() {
+                more = 0;
+            } else if is_combinator(op) == 1 {
+                more = 0;
+            } else {
+                if op == op_part() {
+                    return i;
+                }
+                i += op_width(prog, i);
+            }
+        }
+    }
+    return -1;
+}
+pub(crate) fn tree_of(nodes: &mut crate::port::Cells, n: i32) -> i32 {
+    // Which tree a node is in: the shadow root above it, or -1 for the
+    // document. A shadow root answers ITSELF, which is what its own
+    // children want and never what its host wants -- so callers pass
+    // the host, an element, and get the tree the host stands in.
+    let mut at: i32 = n;
+    while at >= 0 {
+        if node_at(nodes, at, nf_kind()) == nk_shadow() {
+            return at;
+        }
+        at = node_at(nodes, at, nf_parent());
+    }
+    return -1;
+}
+pub fn part_host(nodes: &mut crate::port::Cells, el: i32, scope: i32) -> i32 {
+    // The element standing in the rule's own tree whose shadow tree
+    // contains `el`, however deeply nested, or -1 when there is none.
+    // 
+    // UNIQUE, which is what makes `::part()` tractable: the name may
+    // map several ways on the way out, but the host chain is fixed by
+    // where the element stands, so the element the rest of the compound
+    // describes is never in doubt.
+    let mut s: i32 = tree_of(nodes, el);
+    while s >= 0 {
+        let h: i32 = node_at(nodes, s, nf_parent());
+        if h < 0 {
+            s = -1;
+        } else {
+            let outer: i32 = tree_of(nodes, h);
+            if outer == scope {
+                return h;
+            }
+            s = outer;
+        }
+    }
+    return -1;
+}
+pub(crate) fn is_space(c: i32) -> i32 {
+    if c == 32 {
+        return 1;
+    }
+    if c == 9 {
+        return 1;
+    }
+    if c == 10 {
+        return 1;
+    }
+    if c == 12 {
+        return 1;
+    }
+    if c == 13 {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn trim_from(text: &mut crate::port::Cells, at: i32, from: i32, to: i32) -> i32 {
+    let mut j: i32 = from;
+    while j < to {
+        if is_space(crate::port::cells_at(text, at + j)) == 0 {
+            return j;
+        }
+        j += 1;
+    }
+    return to;
+}
+pub(crate) fn trim_to(text: &mut crate::port::Cells, at: i32, from: i32, to: i32) -> i32 {
+    let mut j: i32 = to;
+    while j > from {
+        if is_space(crate::port::cells_at(text, at + (j - 1))) == 0 {
+            return j;
+        }
+        j -= 1;
+    }
+    return from;
+}
+pub(crate) fn comma_end(text: &mut crate::port::Cells, at: i32, span: i32, from: i32) -> i32 {
+    // To the next comma, or the end of the run.
+    let mut j: i32 = from;
+    while j < span {
+        if crate::port::cells_at(text, at + j) == 44 {
+            return j;
+        }
+        j += 1;
+    }
+    return span;
+}
+pub(crate) fn colon_in(text: &mut crate::port::Cells, at: i32, from: i32, to: i32) -> i32 {
+    let mut j: i32 = from;
+    while j < to {
+        if crate::port::cells_at(text, at + j) == 58 {
+            return j;
+        }
+        j += 1;
+    }
+    return -1;
+}
+pub(crate) fn arena_equal(text: &mut crate::port::Cells, a: i32, an: i32, c: i32, cn: i32) -> i32 {
+    // Two runs of the arena, byte for byte. Part names are CASE-
+    // SENSITIVE -- an author names them, and HTML folds neither an
+    // attribute's value nor a selector's identifier.
+    if an != cn {
+        return 0;
+    }
+    let mut k: i32 = 0;
+    while k < an {
+        if crate::port::cells_at(text, a + k) != crate::port::cells_at(text, c + k) {
+            return 0;
+        }
+        k += 1;
+    }
+    return 1;
+}
+pub(crate) fn attr_is_exportparts(text: &mut crate::port::Cells, at: i32, span: i32) -> i32 {
+    // `exportparts` is eleven bytes, which does not fit the eight-byte
+    // literal comparison the other attribute names are written with.
+    if span != 11 {
+        return 0;
+    }
+    if crate::port::cells_at(text, at + 0) != 101 {
+        return 0;
+    }
+    if crate::port::cells_at(text, at + 1) != 120 {
+        return 0;
+    }
+    if crate::port::cells_at(text, at + 2) != 112 {
+        return 0;
+    }
+    if crate::port::cells_at(text, at + 3) != 111 {
+        return 0;
+    }
+    if crate::port::cells_at(text, at + 4) != 114 {
+        return 0;
+    }
+    if crate::port::cells_at(text, at + 5) != 116 {
+        return 0;
+    }
+    if crate::port::cells_at(text, at + 6) != 112 {
+        return 0;
+    }
+    if crate::port::cells_at(text, at + 7) != 97 {
+        return 0;
+    }
+    if crate::port::cells_at(text, at + 8) != 114 {
+        return 0;
+    }
+    if crate::port::cells_at(text, at + 9) != 116 {
+        return 0;
+    }
+    if crate::port::cells_at(text, at + 10) != 115 {
+        return 0;
+    }
+    return 1;
+}
+pub(crate) fn find_exportparts(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32) -> i32 {
+    let mut at: i32 = node_at(nodes, el, nf_attrs());
+    while at >= 0 {
+        if attr_is_exportparts(text, attr_at(attrs, at, af_name()), attr_at(attrs, at, af_name_span())) == 1 {
+            return at;
+        }
+        at = attr_at(attrs, at, af_next());
+    }
+    return -1;
+}
+pub(crate) fn map_one(text: &mut crate::port::Cells, at: i32, from: i32, to: i32, mut names: &mut crate::port::Cells, lo: i32, hi: i32) -> i32 {
+    // One `inner: outer` mapping of an `exportparts`, or a bare name
+    // which maps to itself. Pushes the outer name once for every
+    // current name it renames.
+    let c: i32 = colon_in(text, at, from, to);
+    let mut is: i32 = from;
+    let mut ie: i32 = to;
+    let mut os: i32 = from;
+    let mut oe: i32 = to;
+    if c >= 0 {
+        ie = c;
+        os = c + 1;
+    }
+    is = trim_from(text, at, is, ie);
+    ie = trim_to(text, at, is, ie);
+    os = trim_from(text, at, os, oe);
+    oe = trim_to(text, at, os, oe);
+    if ie <= is {
+        return 0;
+    }
+    if oe <= os {
+        return 0;
+    }
+    let mut k: i32 = lo;
+    while k < hi {
+        if arena_equal(text, crate::port::cells_at(names, k), crate::port::cells_at(names, k + 1), at + is, ie - is) == 1 {
+            crate::port::cells_push(names, at + os);
+            crate::port::cells_push(names, oe - os);
+        }
+        k += 2;
+    }
+    return 1;
+}
+pub(crate) fn forward_level(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, h: i32, mut names: &mut crate::port::Cells, lo: i32, hi: i32) -> i32 {
+    // Every mapping of `h`'s `exportparts`, against the names in
+    // [lo,hi). What it pushes is the next level's names.
+    let a: i32 = find_exportparts(nodes, attrs, text, h);
+    if a < 0 {
+        return 0;
+    }
+    let at: i32 = attr_at(attrs, a, af_value());
+    let span: i32 = attr_at(attrs, a, af_value_span());
+    let mut j: i32 = 0;
+    while j < span {
+        let e: i32 = comma_end(text, at, span, j);
+        map_one(text, at, j, e, names, lo, hi);
+        j = e + 1;
+    }
+    return 1;
+}
+pub(crate) fn any_name_is(text: &mut crate::port::Cells, names: &mut crate::port::Cells, lo: i32, hi: i32, b: &[u8], toks: &mut crate::port::Cells, t: i32) -> i32 {
+    let mut k: i32 = lo;
+    while k < hi {
+        if text_matches(text, crate::port::cells_at(names, k), crate::port::cells_at(names, k + 1), b, toks, t, 0) == 1 {
+            return 1;
+        }
+        k += 2;
+    }
+    return 0;
+}
+pub(crate) fn push_parts(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32, mut names: &mut crate::port::Cells) -> i32 {
+    // The element's own `part` attribute, one whitespace-separated
+    // name at a time.
+    let a: i32 = find_attr_named(nodes, attrs, text, el, 112, 97, 114, 116, -1, -1, -1, -1);
+    if a < 0 {
+        return 0;
+    }
+    let at: i32 = attr_at(attrs, a, af_value());
+    let span: i32 = attr_at(attrs, a, af_value_span());
+    let mut j: i32 = word_start(text, at, span, 0);
+    while j < span {
+        let e: i32 = word_at(text, at, span, j);
+        crate::port::cells_push(names, at + j);
+        crate::port::cells_push(names, e - j);
+        j = word_start(text, at, span, e);
+    }
+    return 1;
+}
+pub(crate) fn exposes_part(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, el: i32, scope: i32, t: i32, mut names: &mut crate::port::Cells) -> i32 {
+    // Does `el` carry the part this token names, as seen from the tree
+    // the rule is in? Out through the host chain, mapping the names at
+    // every `exportparts` on the way.
+    let mark: i32 = crate::port::cells_len(names);
+    if push_parts(nodes, attrs, text, el, names) == 0 {
+        return 0;
+    }
+    let mut lo: i32 = mark;
+    let mut hi: i32 = crate::port::cells_len(names);
+    let mut s: i32 = tree_of(nodes, el);
+    while s >= 0 {
+        let h: i32 = node_at(nodes, s, nf_parent());
+        if h < 0 {
+            s = -1;
+        } else {
+            let outer: i32 = tree_of(nodes, h);
+            if outer == scope {
+                let r: i32 = any_name_is(text, names, lo, hi, b, toks, t);
+                crate::port::cells_drop(names, mark);
+                return r;
+            }
+            forward_level(nodes, attrs, text, h, names, lo, hi);
+            lo = hi;
+            hi = crate::port::cells_len(names);
+            if lo == hi {
+                s = -1;
+            } else {
+                s = outer;
+            }
+        }
+    }
+    crate::port::cells_drop(names, mark);
+    return 0;
+}
+pub fn part_names_match(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, prog: &mut crate::port::Cells, mut names: &mut crate::port::Cells, at: i32, el: i32, scope: i32) -> i32 {
+    // `::part(a b)` names SEVERAL parts, and the element must carry
+    // every one of them.
+    let count: i32 = crate::port::cells_at(prog, at + 1);
+    let mut k: i32 = 0;
+    while k < count {
+        if exposes_part(nodes, attrs, text, b, toks, el, scope, crate::port::cells_at(prog, (at + 2) + k), names) == 0 {
+            return 0;
+        }
+        k += 1;
+    }
+    return 1;
+}
+pub fn chain_anchor(nodes: &mut crate::port::Cells, prog: &mut crate::port::Cells, at: i32, stop: i32, slotof: &mut crate::port::Cells, el: i32, scope: i32) -> i32 {
+    // Which element the compounds to the LEFT are about: the slot when
+    // this compound has a `::slotted()`, the host when it has a
+    // `::part()`, and the element itself otherwise.
+    if slotted_at(prog, at, stop) >= 0 {
+        return slot_of(slotof, el);
+    }
+    if part_at(prog, at, stop) >= 0 {
+        return part_host(nodes, el, scope);
+    }
+    return el;
 }
 pub fn match_compound(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, prog: &mut crate::port::Cells, mut bounds: &mut crate::port::Cells, at: i32, stop: i32, el: i32, root: i32, slotof: &mut crate::port::Cells, scope: i32) -> i32 {
     // Every simple selector of one compound. Against one element,
     // unless the compound has a `::slotted()` -- then the rest of it
     // is about the slot and only the argument is about the element.
     let sl: i32 = slotted_at(prog, at, stop);
+    let pt: i32 = part_at(prog, at, stop);
     let mut subject: i32 = el;
+    if sl >= 0 {
+        if pt >= 0 {
+            return 0;
+        }
+    }
+    if pt >= 0 {
+        subject = part_host(nodes, el, scope);
+        if subject < 0 {
+            return 0;
+        }
+        if part_names_match(nodes, attrs, text, b, toks, prog, bounds, pt, el, scope) == 0 {
+            return 0;
+        }
+    }
     if sl >= 0 {
         if scope < 0 {
             return 0;
@@ -2127,8 +2611,10 @@ pub fn match_compound(nodes: &mut crate::port::Cells, attrs: &mut crate::port::C
                 more = 0;
             } else {
                 if i != sl {
-                    if simple_matches(nodes, attrs, text, b, toks, prog, bounds, i, subject, root, slotof, scope) == 0 {
-                        return 0;
+                    if i != pt {
+                        if simple_matches(nodes, attrs, text, b, toks, prog, bounds, i, subject, root, slotof, scope) == 0 {
+                            return 0;
+                        }
                     }
                 }
                 i += op_width(prog, i);
@@ -2223,16 +2709,6 @@ pub(crate) fn flag_fold(flag: i32) -> i32 {
     }
     return 0;
 }
-pub(crate) fn find_attr_named(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32, a: i32, c: i32, d: i32, e: i32, f: i32, g: i32, h: i32, j: i32) -> i32 {
-    let mut at: i32 = node_at(nodes, el, nf_attrs());
-    while at >= 0 {
-        if arena_name_is(text, attr_at(attrs, at, af_name()), attr_at(attrs, at, af_name_span()), a, c, d, e, f, g, h, j) == 1 {
-            return at;
-        }
-        at = attr_at(attrs, at, af_next());
-    }
-    return -1;
-}
 pub(crate) fn nth_op(nodes: &mut crate::port::Cells, prog: &mut crate::port::Cells, i: i32, el: i32) -> i32 {
     let code: i32 = crate::port::cells_at(prog, i + 1);
     let a: i32 = crate::port::cells_at(prog, i + 2);
@@ -2281,7 +2757,7 @@ pub(crate) fn match_from(nodes: &mut crate::port::Cells, attrs: &mut crate::port
     if k == 0 {
         return 1;
     }
-    let anchor: i32 = chain_anchor(prog, crate::port::cells_at(bounds, base + ((k * 2) + 1)), stop, slotof, el);
+    let anchor: i32 = chain_anchor(nodes, prog, crate::port::cells_at(bounds, base + ((k * 2) + 1)), stop, slotof, el, scope);
     let comb: i32 = crate::port::cells_at(bounds, base + (k * 2));
     if comb == op_child() {
         let p: i32 = node_at(nodes, anchor, nf_parent());
@@ -2380,9 +2856,6 @@ pub(crate) fn sub_matches(nodes: &mut crate::port::Cells, attrs: &mut crate::por
         return match_list(nodes, attrs, text, b, toks, prog, bounds, from, stop, el, root, slotof, scope);
     }
     if code == ps_slotted() {
-        return 0;
-    }
-    if code == ps_part() {
         return 0;
     }
     let r: i32 = match_list(nodes, attrs, text, b, toks, prog, bounds, from, stop, el, root, slotof, scope);
@@ -2522,6 +2995,9 @@ pub fn specificity(prog: &mut crate::port::Cells, at: i32) -> i32 {
             if op == op_type() {
                 types += 1;
             }
+            if op == op_part() {
+                types += 1;
+            }
             if op == op_pseudo() {
                 if is_element_pseudo(crate::port::cells_at(prog, i + 1)) == 1 {
                     types += 1;
@@ -2538,13 +3014,6 @@ pub fn specificity(prog: &mut crate::port::Cells, at: i32) -> i32 {
         }
     }
     return spec_pack(ids, classes, types);
-}
-pub(crate) fn is_element_pseudo(code: i32) -> i32 {
-    // A pseudo-ELEMENT counts as a type, a pseudo-CLASS as a class.
-    if code >= ps_before() {
-        return 1;
-    }
-    return 0;
 }
 pub(crate) fn sub_best(prog: &mut crate::port::Cells, i: i32) -> i32 {
     // The most specific member of a functional pseudo's argument, as
@@ -2567,9 +3036,6 @@ pub(crate) fn sub_best(prog: &mut crate::port::Cells, i: i32) -> i32 {
         j = past_one(prog, j, stop);
     }
     if code == ps_slotted() {
-        return best + spec_pack(0, 0, 1);
-    }
-    if code == ps_part() {
         return best + spec_pack(0, 0, 1);
     }
     return best;

@@ -1,0 +1,33 @@
+{
+ "note": "Transcribed, not vendored. See README.md -- the `::part()` cases.",
+ "document": "<div id=host><template shadowrootmode=open><p id=title part=title>T</p><p id=both part=\"title body\">B</p><p id=plain>P</p><div id=inner exportparts=\"deep: outer, deep: alias\"><template shadowrootmode=open><span id=deep part=deep>D</span><span id=hidden part=secret>H</span></template></div></template></div>",
+
+ "invalid": ["::part()", "::part(.a)", "::part(*)", "::part(a, b)", "::part(1)", "div::part(a)::part(b)"],
+
+ "rows": [
+  {"selector": "::part(title)", "scope": "", "expect": ["title", "both"]},
+  {"selector": "::part(body)", "scope": "", "expect": ["both"]},
+  {"selector": "::part(title body)", "scope": "", "expect": ["both"]},
+  {"selector": "::part(nosuch)", "scope": "", "expect": []},
+  {"selector": "#host::part(title)", "scope": "", "expect": ["title", "both"]},
+  {"selector": "div::part(title)", "scope": "", "expect": ["title", "both"]},
+  {"selector": "p::part(title)", "scope": "", "expect": []},
+  {"selector": "#inner::part(title)", "scope": "", "expect": []},
+  {"selector": "body > #host::part(title)", "scope": "", "expect": ["title", "both"]},
+  {"selector": "body > p::part(title)", "scope": "", "expect": []},
+
+  {"selector": "#host::part(outer)", "scope": "", "expect": ["deep"]},
+  {"selector": "#host::part(alias)", "scope": "", "expect": ["deep"]},
+  {"selector": "#host::part(deep)", "scope": "", "expect": []},
+  {"selector": "#host::part(secret)", "scope": "", "expect": []},
+
+  {"selector": "#inner::part(deep)", "scope": "host", "expect": ["deep"]},
+  {"selector": "#inner::part(secret)", "scope": "host", "expect": ["hidden"]},
+  {"selector": "#inner::part(outer)", "scope": "host", "expect": []},
+  {"selector": "#host::part(title)", "scope": "host", "expect": []},
+  {"selector": "::part(title)", "scope": "host", "expect": []},
+
+  {"selector": "::part(Title)", "scope": "", "expect": []},
+  {"selector": "#host::part(title)::before", "scope": "", "expect": []}
+ ]
+}

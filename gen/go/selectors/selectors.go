@@ -71,6 +71,10 @@ func OpLang() int32 {
 	return 14
 }
 
+func OpPart() int32 {
+	return 15
+}
+
 func AtExists() int32 {
 	return 0
 }
@@ -221,6 +225,78 @@ func PsSlotted() int32 {
 
 func PsPart() int32 {
 	return 31
+}
+
+func PsUserAction() int32 {
+	return 32
+}
+
+func opWidth(prog *port.Cells, at int32) int32 {
+	// How many cells the instruction at `at` occupies.
+	var op int32 = port.CellsAt(prog, at)
+	if op == OpUniversal() {
+		return 2
+	}
+	if op == OpType() {
+		return 3
+	}
+	if op == OpEnd() {
+		return 1
+	}
+	if op == OpDescendant() {
+		return 1
+	}
+	if op == OpChild() {
+		return 1
+	}
+	if op == OpNext() {
+		return 1
+	}
+	if op == OpLater() {
+		return 1
+	}
+	if op == OpOr() {
+		return 1
+	}
+	if op == OpAttr() {
+		return 5
+	}
+	if op == OpNth() {
+		return 4
+	}
+	if op == OpSub() {
+		return 3 + port.CellsAt(prog, at+2)
+	}
+	if op == OpPart() {
+		return 2 + port.CellsAt(prog, at+1)
+	}
+	return 2
+}
+
+func IsElementPseudo(code int32) int32 {
+	// A pseudo-ELEMENT counts as a type for specificity, a pseudo-
+	// class as a class -- and only an element may end a compound.
+	if code < PsBefore() {
+		return 0
+	}
+	if code > PsPart() {
+		return 0
+	}
+	return 1
+}
+
+func ElementTakesMore(code int32) int32 {
+	// Which pseudo-elements may be FOLLOWED by another one. CSS Shadow
+	// Parts and Selectors 4 both say these two may: they name an
+	// element in another tree, and `::part(x)::before` is that
+	// element's generated content.
+	if code == PsSlotted() {
+		return 1
+	}
+	if code == PsPart() {
+		return 1
+	}
+	return 0
 }
 
 func SelInvalid() int32 {
@@ -632,13 +708,13 @@ func PseudoCode(b []byte, toks *port.Cells, i int32) int32 {
 		return PsNever()
 	}
 	if nameIs(b, toks, i, 5, 104, 111, 118, 101, 114, -1, -1, -1) == 1 {
-		return PsNever()
+		return PsUserAction()
 	}
 	if nameIs(b, toks, i, 6, 97, 99, 116, 105, 118, 101, -1, -1) == 1 {
-		return PsNever()
+		return PsUserAction()
 	}
 	if nameIs(b, toks, i, 5, 102, 111, 99, 117, 115, -1, -1, -1) == 1 {
-		return PsNever()
+		return PsUserAction()
 	}
 	if nameIs(b, toks, i, 6, 116, 97, 114, 103, 101, 116, -1, -1) == 1 {
 		return PsNever()
@@ -810,6 +886,22 @@ func pastPrefix(b []byte, toks *port.Cells, i int32, n int32, kind int32) int32 
 	return usable(toks, bar+3, n)
 }
 
+func outPseudoCode(out *port.Cells, mark int32) int32 {
+	// Which pseudo the instruction written at `mark` is, or 0 for one
+	// that is not a pseudo at all.
+	var op int32 = port.CellsAt(out, mark)
+	if op == OpPart() {
+		return PsPart()
+	}
+	if op == OpPseudo() {
+		return port.CellsAt(out, mark+1)
+	}
+	if op == OpSub() {
+		return port.CellsAt(out, mark+1)
+	}
+	return 0
+}
+
 func Compound(out *port.Cells, b []byte, toks *port.Cells, i int32, n int32, depth int32) int32 {
 	// One compound selector -- `div#a.b[c]:hover` -- with no
 	// combinators. Answers where it ends, or -1 to throw the selector
@@ -822,6 +914,8 @@ func Compound(out *port.Cells, b []byte, toks *port.Cells, i int32, n int32, dep
 	var nsq int32 = prefixKind(b, toks, head, n)
 	var j int32 = pastPrefix(b, toks, head, n, nsq)
 	var parts int32 = 0
+	var element int32 = 0
+	var open int32 = 0
 	var more int32 = 1
 	if nsq == NsqNamed() {
 		return -1
@@ -841,12 +935,18 @@ func Compound(out *port.Cells, b []byte, toks *port.Cells, i int32, n int32, dep
 				parts += 1
 				j = usable(toks, j+3, n)
 			} else if k == csstokens.CtHash() {
+				if element == 1 {
+					return -1
+				}
 				port.CellsPush(out, OpId())
 				port.CellsPush(out, j)
 				parts += 1
 				j = usable(toks, j+3, n)
 			} else if k == csstokens.CtLbracket() {
 				var e int32 = Attribute(out, b, toks, j+3, n)
+				if element == 1 {
+					return -1
+				}
 				if e < 0 {
 					return -1
 				}
@@ -854,6 +954,9 @@ func Compound(out *port.Cells, b []byte, toks *port.Cells, i int32, n int32, dep
 				j = usable(toks, e, n)
 			} else if delimIs(b, toks, j, 46) == 1 {
 				var nm int32 = j + 3
+				if element == 1 {
+					return -1
+				}
 				if nm >= n {
 					return -1
 				}
@@ -874,9 +977,27 @@ func Compound(out *port.Cells, b []byte, toks *port.Cells, i int32, n int32, dep
 				j = usable(toks, j+3, n)
 			} else if k == csstokens.CtColon() {
 				var at int32 = usable(toks, j+3, n)
+				var mark int32 = port.CellsLen(out)
 				var e int32 = Pseudo(out, b, toks, at, n, depth)
 				if e < 0 {
 					return -1
+				}
+				var code int32 = outPseudoCode(out, mark)
+				if IsElementPseudo(code) == 1 {
+					if element == 1 {
+						if open == 0 {
+							return -1
+						}
+						if ElementTakesMore(code) == 1 {
+							return -1
+						}
+					}
+					element = 1
+					open = ElementTakesMore(code)
+				} else if element == 1 {
+					if code != PsUserAction() {
+						return -1
+					}
 				}
 				parts += 1
 				j = usable(toks, e, n)
@@ -921,9 +1042,17 @@ func Pseudo(out *port.Cells, b []byte, toks *port.Cells, i int32, n int32, depth
 			}
 			var fshut int32 = balancedEnd(toks, nm+3, n)
 			if fshut < 0 {
-				return slottedArg(out, b, toks, nm+3, n, fc, depth)
+				if fc == PsPart() {
+					return partArg(out, toks, nm+3, n)
+				} else {
+					return slottedArg(out, b, toks, nm+3, n, fc, depth)
+				}
 			}
-			return slottedArg(out, b, toks, nm+3, fshut, fc, depth)
+			if fc == PsPart() {
+				return partArg(out, toks, nm+3, fshut)
+			} else {
+				return slottedArg(out, b, toks, nm+3, fshut, fc, depth)
+			}
 		}
 		if port.CellsAt(toks, nm) != csstokens.CtIdent() {
 			return -1
@@ -974,9 +1103,39 @@ func Pseudo(out *port.Cells, b []byte, toks *port.Cells, i int32, n int32, depth
 	return -1
 }
 
+func partArg(out *port.Cells, toks *port.Cells, i int32, shut int32) int32 {
+	// `::part(a b)` -- one or more identifiers, and NOT a selector.
+	// `<ident>+`, so `::part()` is a refusal and `::part(.a)` is too.
+	//
+	// The shape is the same as a selector list's, which is exactly the
+	// trap: read as a selector, `::part(foo)` would select `<foo>`
+	// elements. A part is named by the element's own `part` attribute.
+	port.CellsPush(out, OpPart())
+	var slot int32 = port.CellsLen(out)
+	var count int32 = 0
+	var at int32 = nospace(toks, i, shut)
+	port.CellsPush(out, 0)
+	for at < shut {
+		if port.CellsAt(toks, at) != csstokens.CtIdent() {
+			return -1
+		}
+		port.CellsPush(out, at)
+		count += 1
+		at = nospace(toks, at+3, shut)
+	}
+	if count == 0 {
+		return -1
+	}
+	port.CellsSet(out, slot, count)
+	if shut >= port.CellsLen(toks) {
+		return shut
+	}
+	return shut + 3
+}
+
 func slottedArg(out *port.Cells, b []byte, toks *port.Cells, i int32, shut int32, code int32, depth int32) int32 {
-	// `::slotted(x)` and `::part(n)`: a compound selector inline, the
-	// same shape `:not(…)` takes.
+	// `::slotted(x)`: a compound selector inline, the same shape
+	// `:not(…)` takes.
 	if depth >= 16 {
 		return -1
 	}
@@ -1433,6 +1592,22 @@ func hadSpace(toks *port.Cells, spaced int32, after int32) int32 {
 	return 0
 }
 
+func hadElement(out *port.Cells, mark int32) int32 {
+	// Did the compound written from `mark` carry a pseudo-element? One
+	// ENDS a complex selector: `a::before b` names nothing, because
+	// `::before` is not an element to descend from.
+	var i int32 = mark
+	var n int32 = port.CellsLen(out)
+	var got int32 = 0
+	for i < n {
+		if IsElementPseudo(outPseudoCode(out, i)) == 1 {
+			got = 1
+		}
+		i += opWidth(out, i)
+	}
+	return got
+}
+
 func Complex(out *port.Cells, b []byte, toks *port.Cells, i int32, n int32, depth int32) int32 {
 	// One complex selector: compounds joined by combinators. Answers
 	// where it ends, or -1.
@@ -1443,6 +1618,7 @@ func Complex(out *port.Cells, b []byte, toks *port.Cells, i int32, n int32, dept
 	// which cannot be done without a second pass to find the
 	// boundaries.
 	var j int32 = nospace(toks, i, n)
+	var mark int32 = port.CellsLen(out)
 	var more int32 = 1
 	var firstEnd int32 = Compound(out, b, toks, j, n, depth)
 	if firstEnd < 0 {
@@ -1461,7 +1637,11 @@ func Complex(out *port.Cells, b []byte, toks *port.Cells, i int32, n int32, dept
 				if nextAt >= n {
 					return -1
 				}
+				if hadElement(out, mark) == 1 {
+					return -1
+				}
 				port.CellsPush(out, comb)
+				mark = port.CellsLen(out)
 				var e int32 = Compound(out, b, toks, nextAt, n, depth)
 				if e < 0 {
 					return -1
@@ -1472,7 +1652,11 @@ func Complex(out *port.Cells, b []byte, toks *port.Cells, i int32, n int32, dept
 			} else if hadSpace(toks, spaced, after) == 0 {
 				more = 0
 			} else {
+				if hadElement(out, mark) == 1 {
+					return -1
+				}
 				port.CellsPush(out, OpDescendant())
+				mark = port.CellsLen(out)
 				var e int32 = Compound(out, b, toks, after, n, depth)
 				if e < 0 {
 					return -1
@@ -1561,45 +1745,6 @@ func Probe(out *port.Cells, b []byte, toks *port.Cells) int32 {
 		i += 1
 	}
 	return (acc * 2) + size
-}
-
-func opWidth(prog *port.Cells, at int32) int32 {
-	// How many cells the instruction at `at` occupies.
-	var op int32 = port.CellsAt(prog, at)
-	if op == OpUniversal() {
-		return 2
-	}
-	if op == OpType() {
-		return 3
-	}
-	if op == OpEnd() {
-		return 1
-	}
-	if op == OpDescendant() {
-		return 1
-	}
-	if op == OpChild() {
-		return 1
-	}
-	if op == OpNext() {
-		return 1
-	}
-	if op == OpLater() {
-		return 1
-	}
-	if op == OpOr() {
-		return 1
-	}
-	if op == OpAttr() {
-		return 5
-	}
-	if op == OpNth() {
-		return 4
-	}
-	if op == OpSub() {
-		return 3 + port.CellsAt(prog, at+2)
-	}
-	return 2
 }
 
 func isCombinator(op int32) int32 {
@@ -2046,6 +2191,9 @@ func pseudoMatches(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []b
 		}
 		return 0
 	}
+	if code == PsUserAction() {
+		return 0
+	}
 	if code == PsNever() {
 		return 0
 	}
@@ -2232,13 +2380,359 @@ func SlottedAt(prog *port.Cells, at int32, stop int32) int32 {
 	return -1
 }
 
-func ChainAnchor(prog *port.Cells, at int32, stop int32, slotof *port.Cells, el int32) int32 {
-	// Which element the compounds to the LEFT are about: the slot when
-	// this compound has a `::slotted()`, and the element otherwise.
-	if SlottedAt(prog, at, stop) < 0 {
-		return el
+func findAttrNamed(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, a int32, c int32, d int32, e int32, f int32, g int32, h int32, j int32) int32 {
+	var at int32 = dom.NodeAt(nodes, el, dom.NfAttrs())
+	for at >= 0 {
+		if arenaNameIs(text, dom.AttrAt(attrs, at, dom.AfName()), dom.AttrAt(attrs, at, dom.AfNameSpan()), a, c, d, e, f, g, h, j) == 1 {
+			return at
+		}
+		at = dom.AttrAt(attrs, at, dom.AfNext())
 	}
-	return slots.SlotOf(slotof, el)
+	return -1
+}
+
+func PartAt(prog *port.Cells, at int32, stop int32) int32 {
+	// Where a compound's `::part()` instruction is, or -1.
+	var i int32 = at
+	var more int32 = 1
+	for more == 1 {
+		if i >= stop {
+			more = 0
+		} else {
+			var op int32 = port.CellsAt(prog, i)
+			if op == OpEnd() {
+				more = 0
+			} else if op == OpOr() {
+				more = 0
+			} else if isCombinator(op) == 1 {
+				more = 0
+			} else {
+				if op == OpPart() {
+					return i
+				}
+				i += opWidth(prog, i)
+			}
+		}
+	}
+	return -1
+}
+
+func treeOf(nodes *port.Cells, n int32) int32 {
+	// Which tree a node is in: the shadow root above it, or -1 for the
+	// document. A shadow root answers ITSELF, which is what its own
+	// children want and never what its host wants -- so callers pass
+	// the host, an element, and get the tree the host stands in.
+	var at int32 = n
+	for at >= 0 {
+		if dom.NodeAt(nodes, at, dom.NfKind()) == dom.NkShadow() {
+			return at
+		}
+		at = dom.NodeAt(nodes, at, dom.NfParent())
+	}
+	return -1
+}
+
+func PartHost(nodes *port.Cells, el int32, scope int32) int32 {
+	// The element standing in the rule's own tree whose shadow tree
+	// contains `el`, however deeply nested, or -1 when there is none.
+	//
+	// UNIQUE, which is what makes `::part()` tractable: the name may
+	// map several ways on the way out, but the host chain is fixed by
+	// where the element stands, so the element the rest of the compound
+	// describes is never in doubt.
+	var s int32 = treeOf(nodes, el)
+	for s >= 0 {
+		var h int32 = dom.NodeAt(nodes, s, dom.NfParent())
+		if h < 0 {
+			s = -1
+		} else {
+			var outer int32 = treeOf(nodes, h)
+			if outer == scope {
+				return h
+			}
+			s = outer
+		}
+	}
+	return -1
+}
+
+func isSpace(c int32) int32 {
+	if c == 32 {
+		return 1
+	}
+	if c == 9 {
+		return 1
+	}
+	if c == 10 {
+		return 1
+	}
+	if c == 12 {
+		return 1
+	}
+	if c == 13 {
+		return 1
+	}
+	return 0
+}
+
+func trimFrom(text *port.Cells, at int32, from int32, to int32) int32 {
+	var j int32 = from
+	for j < to {
+		if isSpace(port.CellsAt(text, at+j)) == 0 {
+			return j
+		}
+		j += 1
+	}
+	return to
+}
+
+func trimTo(text *port.Cells, at int32, from int32, to int32) int32 {
+	var j int32 = to
+	for j > from {
+		if isSpace(port.CellsAt(text, at+(j-1))) == 0 {
+			return j
+		}
+		j -= 1
+	}
+	return from
+}
+
+func commaEnd(text *port.Cells, at int32, span int32, from int32) int32 {
+	// To the next comma, or the end of the run.
+	var j int32 = from
+	for j < span {
+		if port.CellsAt(text, at+j) == 44 {
+			return j
+		}
+		j += 1
+	}
+	return span
+}
+
+func colonIn(text *port.Cells, at int32, from int32, to int32) int32 {
+	var j int32 = from
+	for j < to {
+		if port.CellsAt(text, at+j) == 58 {
+			return j
+		}
+		j += 1
+	}
+	return -1
+}
+
+func arenaEqual(text *port.Cells, a int32, an int32, c int32, cn int32) int32 {
+	// Two runs of the arena, byte for byte. Part names are CASE-
+	// SENSITIVE -- an author names them, and HTML folds neither an
+	// attribute's value nor a selector's identifier.
+	if an != cn {
+		return 0
+	}
+	var k int32 = 0
+	for k < an {
+		if port.CellsAt(text, a+k) != port.CellsAt(text, c+k) {
+			return 0
+		}
+		k += 1
+	}
+	return 1
+}
+
+func attrIsExportparts(text *port.Cells, at int32, span int32) int32 {
+	// `exportparts` is eleven bytes, which does not fit the eight-byte
+	// literal comparison the other attribute names are written with.
+	if span != 11 {
+		return 0
+	}
+	if port.CellsAt(text, at+0) != 101 {
+		return 0
+	}
+	if port.CellsAt(text, at+1) != 120 {
+		return 0
+	}
+	if port.CellsAt(text, at+2) != 112 {
+		return 0
+	}
+	if port.CellsAt(text, at+3) != 111 {
+		return 0
+	}
+	if port.CellsAt(text, at+4) != 114 {
+		return 0
+	}
+	if port.CellsAt(text, at+5) != 116 {
+		return 0
+	}
+	if port.CellsAt(text, at+6) != 112 {
+		return 0
+	}
+	if port.CellsAt(text, at+7) != 97 {
+		return 0
+	}
+	if port.CellsAt(text, at+8) != 114 {
+		return 0
+	}
+	if port.CellsAt(text, at+9) != 116 {
+		return 0
+	}
+	if port.CellsAt(text, at+10) != 115 {
+		return 0
+	}
+	return 1
+}
+
+func findExportparts(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32) int32 {
+	var at int32 = dom.NodeAt(nodes, el, dom.NfAttrs())
+	for at >= 0 {
+		if attrIsExportparts(text, dom.AttrAt(attrs, at, dom.AfName()), dom.AttrAt(attrs, at, dom.AfNameSpan())) == 1 {
+			return at
+		}
+		at = dom.AttrAt(attrs, at, dom.AfNext())
+	}
+	return -1
+}
+
+func mapOne(text *port.Cells, at int32, from int32, to int32, names *port.Cells, lo int32, hi int32) int32 {
+	// One `inner: outer` mapping of an `exportparts`, or a bare name
+	// which maps to itself. Pushes the outer name once for every
+	// current name it renames.
+	var c int32 = colonIn(text, at, from, to)
+	var is int32 = from
+	var ie int32 = to
+	var os int32 = from
+	var oe int32 = to
+	if c >= 0 {
+		ie = c
+		os = c + 1
+	}
+	is = trimFrom(text, at, is, ie)
+	ie = trimTo(text, at, is, ie)
+	os = trimFrom(text, at, os, oe)
+	oe = trimTo(text, at, os, oe)
+	if ie <= is {
+		return 0
+	}
+	if oe <= os {
+		return 0
+	}
+	var k int32 = lo
+	for k < hi {
+		if arenaEqual(text, port.CellsAt(names, k), port.CellsAt(names, k+1), at+is, ie-is) == 1 {
+			port.CellsPush(names, at+os)
+			port.CellsPush(names, oe-os)
+		}
+		k += 2
+	}
+	return 1
+}
+
+func forwardLevel(nodes *port.Cells, attrs *port.Cells, text *port.Cells, h int32, names *port.Cells, lo int32, hi int32) int32 {
+	// Every mapping of `h`'s `exportparts`, against the names in
+	// [lo,hi). What it pushes is the next level's names.
+	var a int32 = findExportparts(nodes, attrs, text, h)
+	if a < 0 {
+		return 0
+	}
+	var at int32 = dom.AttrAt(attrs, a, dom.AfValue())
+	var span int32 = dom.AttrAt(attrs, a, dom.AfValueSpan())
+	var j int32 = 0
+	for j < span {
+		var e int32 = commaEnd(text, at, span, j)
+		mapOne(text, at, j, e, names, lo, hi)
+		j = e + 1
+	}
+	return 1
+}
+
+func anyNameIs(text *port.Cells, names *port.Cells, lo int32, hi int32, b []byte, toks *port.Cells, t int32) int32 {
+	var k int32 = lo
+	for k < hi {
+		if TextMatches(text, port.CellsAt(names, k), port.CellsAt(names, k+1), b, toks, t, 0) == 1 {
+			return 1
+		}
+		k += 2
+	}
+	return 0
+}
+
+func pushParts(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, names *port.Cells) int32 {
+	// The element's own `part` attribute, one whitespace-separated
+	// name at a time.
+	var a int32 = findAttrNamed(nodes, attrs, text, el, 112, 97, 114, 116, -1, -1, -1, -1)
+	if a < 0 {
+		return 0
+	}
+	var at int32 = dom.AttrAt(attrs, a, dom.AfValue())
+	var span int32 = dom.AttrAt(attrs, a, dom.AfValueSpan())
+	var j int32 = wordStart(text, at, span, 0)
+	for j < span {
+		var e int32 = wordAt(text, at, span, j)
+		port.CellsPush(names, at+j)
+		port.CellsPush(names, e-j)
+		j = wordStart(text, at, span, e)
+	}
+	return 1
+}
+
+func exposesPart(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte, toks *port.Cells, el int32, scope int32, t int32, names *port.Cells) int32 {
+	// Does `el` carry the part this token names, as seen from the tree
+	// the rule is in? Out through the host chain, mapping the names at
+	// every `exportparts` on the way.
+	var mark int32 = port.CellsLen(names)
+	if pushParts(nodes, attrs, text, el, names) == 0 {
+		return 0
+	}
+	var lo int32 = mark
+	var hi int32 = port.CellsLen(names)
+	var s int32 = treeOf(nodes, el)
+	for s >= 0 {
+		var h int32 = dom.NodeAt(nodes, s, dom.NfParent())
+		if h < 0 {
+			s = -1
+		} else {
+			var outer int32 = treeOf(nodes, h)
+			if outer == scope {
+				var r int32 = anyNameIs(text, names, lo, hi, b, toks, t)
+				port.CellsDrop(names, mark)
+				return r
+			}
+			forwardLevel(nodes, attrs, text, h, names, lo, hi)
+			lo = hi
+			hi = port.CellsLen(names)
+			if lo == hi {
+				s = -1
+			} else {
+				s = outer
+			}
+		}
+	}
+	port.CellsDrop(names, mark)
+	return 0
+}
+
+func PartNamesMatch(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte, toks *port.Cells, prog *port.Cells, names *port.Cells, at int32, el int32, scope int32) int32 {
+	// `::part(a b)` names SEVERAL parts, and the element must carry
+	// every one of them.
+	var count int32 = port.CellsAt(prog, at+1)
+	var k int32 = 0
+	for k < count {
+		if exposesPart(nodes, attrs, text, b, toks, el, scope, port.CellsAt(prog, (at+2)+k), names) == 0 {
+			return 0
+		}
+		k += 1
+	}
+	return 1
+}
+
+func ChainAnchor(nodes *port.Cells, prog *port.Cells, at int32, stop int32, slotof *port.Cells, el int32, scope int32) int32 {
+	// Which element the compounds to the LEFT are about: the slot when
+	// this compound has a `::slotted()`, the host when it has a
+	// `::part()`, and the element itself otherwise.
+	if SlottedAt(prog, at, stop) >= 0 {
+		return slots.SlotOf(slotof, el)
+	}
+	if PartAt(prog, at, stop) >= 0 {
+		return PartHost(nodes, el, scope)
+	}
+	return el
 }
 
 func MatchCompound(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte, toks *port.Cells, prog *port.Cells, bounds *port.Cells, at int32, stop int32, el int32, root int32, slotof *port.Cells, scope int32) int32 {
@@ -2246,7 +2740,22 @@ func MatchCompound(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []b
 	// unless the compound has a `::slotted()` -- then the rest of it
 	// is about the slot and only the argument is about the element.
 	var sl int32 = SlottedAt(prog, at, stop)
+	var pt int32 = PartAt(prog, at, stop)
 	var subject int32 = el
+	if sl >= 0 {
+		if pt >= 0 {
+			return 0
+		}
+	}
+	if pt >= 0 {
+		subject = PartHost(nodes, el, scope)
+		if subject < 0 {
+			return 0
+		}
+		if PartNamesMatch(nodes, attrs, text, b, toks, prog, bounds, pt, el, scope) == 0 {
+			return 0
+		}
+	}
 	if sl >= 0 {
 		if scope < 0 {
 			return 0
@@ -2277,8 +2786,10 @@ func MatchCompound(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []b
 				more = 0
 			} else {
 				if i != sl {
-					if simpleMatches(nodes, attrs, text, b, toks, prog, bounds, i, subject, root, slotof, scope) == 0 {
-						return 0
+					if i != pt {
+						if simpleMatches(nodes, attrs, text, b, toks, prog, bounds, i, subject, root, slotof, scope) == 0 {
+							return 0
+						}
 					}
 				}
 				i += opWidth(prog, i)
@@ -2378,17 +2889,6 @@ func flagFold(flag int32) int32 {
 	return 0
 }
 
-func findAttrNamed(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, a int32, c int32, d int32, e int32, f int32, g int32, h int32, j int32) int32 {
-	var at int32 = dom.NodeAt(nodes, el, dom.NfAttrs())
-	for at >= 0 {
-		if arenaNameIs(text, dom.AttrAt(attrs, at, dom.AfName()), dom.AttrAt(attrs, at, dom.AfNameSpan()), a, c, d, e, f, g, h, j) == 1 {
-			return at
-		}
-		at = dom.AttrAt(attrs, at, dom.AfNext())
-	}
-	return -1
-}
-
 func nthOp(nodes *port.Cells, prog *port.Cells, i int32, el int32) int32 {
 	var code int32 = port.CellsAt(prog, i+1)
 	var a int32 = port.CellsAt(prog, i+2)
@@ -2439,7 +2939,7 @@ func matchFrom(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte,
 	if k == 0 {
 		return 1
 	}
-	var anchor int32 = ChainAnchor(prog, port.CellsAt(bounds, base+((k*2)+1)), stop, slotof, el)
+	var anchor int32 = ChainAnchor(nodes, prog, port.CellsAt(bounds, base+((k*2)+1)), stop, slotof, el, scope)
 	var comb int32 = port.CellsAt(bounds, base+(k*2))
 	if comb == OpChild() {
 		var p int32 = dom.NodeAt(nodes, anchor, dom.NfParent())
@@ -2542,9 +3042,6 @@ func subMatches(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte
 		return MatchList(nodes, attrs, text, b, toks, prog, bounds, from, stop, el, root, slotof, scope)
 	}
 	if code == PsSlotted() {
-		return 0
-	}
-	if code == PsPart() {
 		return 0
 	}
 	var r int32 = MatchList(nodes, attrs, text, b, toks, prog, bounds, from, stop, el, root, slotof, scope)
@@ -2692,8 +3189,11 @@ func Specificity(prog *port.Cells, at int32) int32 {
 			if op == OpType() {
 				types += 1
 			}
+			if op == OpPart() {
+				types += 1
+			}
 			if op == OpPseudo() {
-				if isElementPseudo(port.CellsAt(prog, i+1)) == 1 {
+				if IsElementPseudo(port.CellsAt(prog, i+1)) == 1 {
 					types += 1
 				} else {
 					classes += 1
@@ -2708,14 +3208,6 @@ func Specificity(prog *port.Cells, at int32) int32 {
 		}
 	}
 	return SpecPack(ids, classes, types)
-}
-
-func isElementPseudo(code int32) int32 {
-	// A pseudo-ELEMENT counts as a type, a pseudo-CLASS as a class.
-	if code >= PsBefore() {
-		return 1
-	}
-	return 0
 }
 
 func subBest(prog *port.Cells, i int32) int32 {
@@ -2739,9 +3231,6 @@ func subBest(prog *port.Cells, i int32) int32 {
 		j = pastOne(prog, j, stop)
 	}
 	if code == PsSlotted() {
-		return best + SpecPack(0, 0, 1)
-	}
-	if code == PsPart() {
 		return best + SpecPack(0, 0, 1)
 	}
 	return best

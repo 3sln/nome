@@ -50,6 +50,9 @@ public final class Selectors {
     public static int opLang() {
         return 14;
     }
+    public static int opPart() {
+        return 15;
+    }
     public static int atExists() {
         return 0;
     }
@@ -163,6 +166,74 @@ public final class Selectors {
     }
     public static int psPart() {
         return 31;
+    }
+    public static int psUserAction() {
+        return 32;
+    }
+    public static int opWidth(nome.Port.Cells prog, int at) {
+        // How many cells the instruction at `at` occupies.
+        int op = nome.Port.cellsAt(prog, at);
+        if (op == opUniversal()) {
+            return 2;
+        }
+        if (op == opType()) {
+            return 3;
+        }
+        if (op == opEnd()) {
+            return 1;
+        }
+        if (op == opDescendant()) {
+            return 1;
+        }
+        if (op == opChild()) {
+            return 1;
+        }
+        if (op == opNext()) {
+            return 1;
+        }
+        if (op == opLater()) {
+            return 1;
+        }
+        if (op == opOr()) {
+            return 1;
+        }
+        if (op == opAttr()) {
+            return 5;
+        }
+        if (op == opNth()) {
+            return 4;
+        }
+        if (op == opSub()) {
+            return 3 + nome.Port.cellsAt(prog, at + 2);
+        }
+        if (op == opPart()) {
+            return 2 + nome.Port.cellsAt(prog, at + 1);
+        }
+        return 2;
+    }
+    public static int isElementPseudo(int code) {
+        // A pseudo-ELEMENT counts as a type for specificity, a pseudo-
+        // class as a class -- and only an element may end a compound.
+        if (code < psBefore()) {
+            return 0;
+        }
+        if (code > psPart()) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int elementTakesMore(int code) {
+        // Which pseudo-elements may be FOLLOWED by another one. CSS Shadow
+        // Parts and Selectors 4 both say these two may: they name an
+        // element in another tree, and `::part(x)::before` is that
+        // element's generated content.
+        if (code == psSlotted()) {
+            return 1;
+        }
+        if (code == psPart()) {
+            return 1;
+        }
+        return 0;
     }
     public static int selInvalid() {
         return -1;
@@ -554,13 +625,13 @@ public final class Selectors {
             return psNever();
         }
         if (nameIs(b, toks, i, 5, 104, 111, 118, 101, 114, -1, -1, -1) == 1) {
-            return psNever();
+            return psUserAction();
         }
         if (nameIs(b, toks, i, 6, 97, 99, 116, 105, 118, 101, -1, -1) == 1) {
-            return psNever();
+            return psUserAction();
         }
         if (nameIs(b, toks, i, 5, 102, 111, 99, 117, 115, -1, -1, -1) == 1) {
-            return psNever();
+            return psUserAction();
         }
         if (nameIs(b, toks, i, 6, 116, 97, 114, 103, 101, 116, -1, -1) == 1) {
             return psNever();
@@ -720,6 +791,21 @@ public final class Selectors {
         int bar = usable(toks, i + 3, n);
         return usable(toks, bar + 3, n);
     }
+    public static int outPseudoCode(nome.Port.Cells out, int mark) {
+        // Which pseudo the instruction written at `mark` is, or 0 for one
+        // that is not a pseudo at all.
+        int op = nome.Port.cellsAt(out, mark);
+        if (op == opPart()) {
+            return psPart();
+        }
+        if (op == opPseudo()) {
+            return nome.Port.cellsAt(out, mark + 1);
+        }
+        if (op == opSub()) {
+            return nome.Port.cellsAt(out, mark + 1);
+        }
+        return 0;
+    }
     public static int compound(nome.Port.Cells out, byte[] b, nome.Port.Cells toks, int i, int n, int depth) {
         // One compound selector -- `div#a.b[c]:hover` -- with no
         // combinators. Answers where it ends, or -1 to throw the selector
@@ -732,6 +818,8 @@ public final class Selectors {
         int nsq = prefixKind(b, toks, head, n);
         int j = pastPrefix(b, toks, head, n, nsq);
         int parts = 0;
+        int element = 0;
+        int open = 0;
         int more = 1;
         if (nsq == nsqNamed()) {
             return -1;
@@ -751,12 +839,18 @@ public final class Selectors {
                     parts += 1;
                     j = usable(toks, j + 3, n);
                 } else if (k == Csstokens.ctHash()) {
+                    if (element == 1) {
+                        return -1;
+                    }
                     nome.Port.cellsPush(out, opId());
                     nome.Port.cellsPush(out, j);
                     parts += 1;
                     j = usable(toks, j + 3, n);
                 } else if (k == Csstokens.ctLbracket()) {
                     int e = attribute(out, b, toks, j + 3, n);
+                    if (element == 1) {
+                        return -1;
+                    }
                     if (e < 0) {
                         return -1;
                     }
@@ -764,6 +858,9 @@ public final class Selectors {
                     j = usable(toks, e, n);
                 } else if (delimIs(b, toks, j, 46) == 1) {
                     int nm = j + 3;
+                    if (element == 1) {
+                        return -1;
+                    }
                     if (nm >= n) {
                         return -1;
                     }
@@ -784,9 +881,27 @@ public final class Selectors {
                     j = usable(toks, j + 3, n);
                 } else if (k == Csstokens.ctColon()) {
                     int at = usable(toks, j + 3, n);
+                    int mark = nome.Port.cellsLen(out);
                     int e = pseudo(out, b, toks, at, n, depth);
                     if (e < 0) {
                         return -1;
+                    }
+                    int code = outPseudoCode(out, mark);
+                    if (isElementPseudo(code) == 1) {
+                        if (element == 1) {
+                            if (open == 0) {
+                                return -1;
+                            }
+                            if (elementTakesMore(code) == 1) {
+                                return -1;
+                            }
+                        }
+                        element = 1;
+                        open = elementTakesMore(code);
+                    } else if (element == 1) {
+                        if (code != psUserAction()) {
+                            return -1;
+                        }
                     }
                     parts += 1;
                     j = usable(toks, e, n);
@@ -829,9 +944,17 @@ public final class Selectors {
                 }
                 int fshut = balancedEnd(toks, nm + 3, n);
                 if (fshut < 0) {
-                    return slottedArg(out, b, toks, nm + 3, n, fc, depth);
+                    if (fc == psPart()) {
+                        return partArg(out, toks, nm + 3, n);
+                    } else {
+                        return slottedArg(out, b, toks, nm + 3, n, fc, depth);
+                    }
                 }
-                return slottedArg(out, b, toks, nm + 3, fshut, fc, depth);
+                if (fc == psPart()) {
+                    return partArg(out, toks, nm + 3, fshut);
+                } else {
+                    return slottedArg(out, b, toks, nm + 3, fshut, fc, depth);
+                }
             }
             if (nome.Port.cellsAt(toks, nm) != Csstokens.ctIdent()) {
                 return -1;
@@ -881,9 +1004,38 @@ public final class Selectors {
         }
         return -1;
     }
+    public static int partArg(nome.Port.Cells out, nome.Port.Cells toks, int i, int shut) {
+        // `::part(a b)` -- one or more identifiers, and NOT a selector.
+        // `<ident>+`, so `::part()` is a refusal and `::part(.a)` is too.
+        // 
+        // The shape is the same as a selector list's, which is exactly the
+        // trap: read as a selector, `::part(foo)` would select `<foo>`
+        // elements. A part is named by the element's own `part` attribute.
+        nome.Port.cellsPush(out, opPart());
+        int slot = nome.Port.cellsLen(out);
+        int count = 0;
+        int at = nospace(toks, i, shut);
+        nome.Port.cellsPush(out, 0);
+        while (at < shut) {
+            if (nome.Port.cellsAt(toks, at) != Csstokens.ctIdent()) {
+                return -1;
+            }
+            nome.Port.cellsPush(out, at);
+            count += 1;
+            at = nospace(toks, at + 3, shut);
+        }
+        if (count == 0) {
+            return -1;
+        }
+        nome.Port.cellsSet(out, slot, count);
+        if (shut >= nome.Port.cellsLen(toks)) {
+            return shut;
+        }
+        return shut + 3;
+    }
     public static int slottedArg(nome.Port.Cells out, byte[] b, nome.Port.Cells toks, int i, int shut, int code, int depth) {
-        // `::slotted(x)` and `::part(n)`: a compound selector inline, the
-        // same shape `:not(…)` takes.
+        // `::slotted(x)`: a compound selector inline, the same shape
+        // `:not(…)` takes.
         if (depth >= 16) {
             return -1;
         }
@@ -1321,6 +1473,21 @@ public final class Selectors {
         }
         return 0;
     }
+    public static int hadElement(nome.Port.Cells out, int mark) {
+        // Did the compound written from `mark` carry a pseudo-element? One
+        // ENDS a complex selector: `a::before b` names nothing, because
+        // `::before` is not an element to descend from.
+        int i = mark;
+        int n = nome.Port.cellsLen(out);
+        int got = 0;
+        while (i < n) {
+            if (isElementPseudo(outPseudoCode(out, i)) == 1) {
+                got = 1;
+            }
+            i += opWidth(out, i);
+        }
+        return got;
+    }
     public static int complex(nome.Port.Cells out, byte[] b, nome.Port.Cells toks, int i, int n, int depth) {
         // One complex selector: compounds joined by combinators. Answers
         // where it ends, or -1.
@@ -1331,6 +1498,7 @@ public final class Selectors {
         // which cannot be done without a second pass to find the
         // boundaries.
         int j = nospace(toks, i, n);
+        int mark = nome.Port.cellsLen(out);
         int more = 1;
         int firstEnd = compound(out, b, toks, j, n, depth);
         if (firstEnd < 0) {
@@ -1349,7 +1517,11 @@ public final class Selectors {
                     if (nextAt >= n) {
                         return -1;
                     }
+                    if (hadElement(out, mark) == 1) {
+                        return -1;
+                    }
                     nome.Port.cellsPush(out, comb);
+                    mark = nome.Port.cellsLen(out);
                     int e = compound(out, b, toks, nextAt, n, depth);
                     if (e < 0) {
                         return -1;
@@ -1360,7 +1532,11 @@ public final class Selectors {
                 } else if (hadSpace(toks, spaced, after) == 0) {
                     more = 0;
                 } else {
+                    if (hadElement(out, mark) == 1) {
+                        return -1;
+                    }
                     nome.Port.cellsPush(out, opDescendant());
+                    mark = nome.Port.cellsLen(out);
                     int e = compound(out, b, toks, after, n, depth);
                     if (e < 0) {
                         return -1;
@@ -1445,44 +1621,6 @@ public final class Selectors {
             i += 1;
         }
         return (acc * 2) + size;
-    }
-    public static int opWidth(nome.Port.Cells prog, int at) {
-        // How many cells the instruction at `at` occupies.
-        int op = nome.Port.cellsAt(prog, at);
-        if (op == opUniversal()) {
-            return 2;
-        }
-        if (op == opType()) {
-            return 3;
-        }
-        if (op == opEnd()) {
-            return 1;
-        }
-        if (op == opDescendant()) {
-            return 1;
-        }
-        if (op == opChild()) {
-            return 1;
-        }
-        if (op == opNext()) {
-            return 1;
-        }
-        if (op == opLater()) {
-            return 1;
-        }
-        if (op == opOr()) {
-            return 1;
-        }
-        if (op == opAttr()) {
-            return 5;
-        }
-        if (op == opNth()) {
-            return 4;
-        }
-        if (op == opSub()) {
-            return 3 + nome.Port.cellsAt(prog, at + 2);
-        }
-        return 2;
     }
     public static int isCombinator(int op) {
         if (op == opDescendant()) {
@@ -1904,6 +2042,9 @@ public final class Selectors {
             }
             return 0;
         }
+        if (code == psUserAction()) {
+            return 0;
+        }
         if (code == psNever()) {
             return 0;
         }
@@ -2082,20 +2223,363 @@ public final class Selectors {
         }
         return -1;
     }
-    public static int chainAnchor(nome.Port.Cells prog, int at, int stop, nome.Port.Cells slotof, int el) {
-        // Which element the compounds to the LEFT are about: the slot when
-        // this compound has a `::slotted()`, and the element otherwise.
-        if (slottedAt(prog, at, stop) < 0) {
-            return el;
+    public static int findAttrNamed(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el, int a, int c, int d, int e, int f, int g, int h, int j) {
+        int at = Dom.nodeAt(nodes, el, Dom.nfAttrs());
+        while (at >= 0) {
+            if (arenaNameIs(text, Dom.attrAt(attrs, at, Dom.afName()), Dom.attrAt(attrs, at, Dom.afNameSpan()), a, c, d, e, f, g, h, j) == 1) {
+                return at;
+            }
+            at = Dom.attrAt(attrs, at, Dom.afNext());
         }
-        return Slots.slotOf(slotof, el);
+        return -1;
+    }
+    public static int partAt(nome.Port.Cells prog, int at, int stop) {
+        // Where a compound's `::part()` instruction is, or -1.
+        int i = at;
+        int more = 1;
+        while (more == 1) {
+            if (i >= stop) {
+                more = 0;
+            } else {
+                int op = nome.Port.cellsAt(prog, i);
+                if (op == opEnd()) {
+                    more = 0;
+                } else if (op == opOr()) {
+                    more = 0;
+                } else if (isCombinator(op) == 1) {
+                    more = 0;
+                } else {
+                    if (op == opPart()) {
+                        return i;
+                    }
+                    i += opWidth(prog, i);
+                }
+            }
+        }
+        return -1;
+    }
+    public static int treeOf(nome.Port.Cells nodes, int n) {
+        // Which tree a node is in: the shadow root above it, or -1 for the
+        // document. A shadow root answers ITSELF, which is what its own
+        // children want and never what its host wants -- so callers pass
+        // the host, an element, and get the tree the host stands in.
+        int at = n;
+        while (at >= 0) {
+            if (Dom.nodeAt(nodes, at, Dom.nfKind()) == Dom.nkShadow()) {
+                return at;
+            }
+            at = Dom.nodeAt(nodes, at, Dom.nfParent());
+        }
+        return -1;
+    }
+    public static int partHost(nome.Port.Cells nodes, int el, int scope) {
+        // The element standing in the rule's own tree whose shadow tree
+        // contains `el`, however deeply nested, or -1 when there is none.
+        // 
+        // UNIQUE, which is what makes `::part()` tractable: the name may
+        // map several ways on the way out, but the host chain is fixed by
+        // where the element stands, so the element the rest of the compound
+        // describes is never in doubt.
+        int s = treeOf(nodes, el);
+        while (s >= 0) {
+            int h = Dom.nodeAt(nodes, s, Dom.nfParent());
+            if (h < 0) {
+                s = -1;
+            } else {
+                int outer = treeOf(nodes, h);
+                if (outer == scope) {
+                    return h;
+                }
+                s = outer;
+            }
+        }
+        return -1;
+    }
+    public static int isSpace(int c) {
+        if (c == 32) {
+            return 1;
+        }
+        if (c == 9) {
+            return 1;
+        }
+        if (c == 10) {
+            return 1;
+        }
+        if (c == 12) {
+            return 1;
+        }
+        if (c == 13) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int trimFrom(nome.Port.Cells text, int at, int from, int to) {
+        int j = from;
+        while (j < to) {
+            if (isSpace(nome.Port.cellsAt(text, at + j)) == 0) {
+                return j;
+            }
+            j += 1;
+        }
+        return to;
+    }
+    public static int trimTo(nome.Port.Cells text, int at, int from, int to) {
+        int j = to;
+        while (j > from) {
+            if (isSpace(nome.Port.cellsAt(text, at + (j - 1))) == 0) {
+                return j;
+            }
+            j -= 1;
+        }
+        return from;
+    }
+    public static int commaEnd(nome.Port.Cells text, int at, int span, int from) {
+        // To the next comma, or the end of the run.
+        int j = from;
+        while (j < span) {
+            if (nome.Port.cellsAt(text, at + j) == 44) {
+                return j;
+            }
+            j += 1;
+        }
+        return span;
+    }
+    public static int colonIn(nome.Port.Cells text, int at, int from, int to) {
+        int j = from;
+        while (j < to) {
+            if (nome.Port.cellsAt(text, at + j) == 58) {
+                return j;
+            }
+            j += 1;
+        }
+        return -1;
+    }
+    public static int arenaEqual(nome.Port.Cells text, int a, int an, int c, int cn) {
+        // Two runs of the arena, byte for byte. Part names are CASE-
+        // SENSITIVE -- an author names them, and HTML folds neither an
+        // attribute's value nor a selector's identifier.
+        if (an != cn) {
+            return 0;
+        }
+        int k = 0;
+        while (k < an) {
+            if (nome.Port.cellsAt(text, a + k) != nome.Port.cellsAt(text, c + k)) {
+                return 0;
+            }
+            k += 1;
+        }
+        return 1;
+    }
+    public static int attrIsExportparts(nome.Port.Cells text, int at, int span) {
+        // `exportparts` is eleven bytes, which does not fit the eight-byte
+        // literal comparison the other attribute names are written with.
+        if (span != 11) {
+            return 0;
+        }
+        if (nome.Port.cellsAt(text, at + 0) != 101) {
+            return 0;
+        }
+        if (nome.Port.cellsAt(text, at + 1) != 120) {
+            return 0;
+        }
+        if (nome.Port.cellsAt(text, at + 2) != 112) {
+            return 0;
+        }
+        if (nome.Port.cellsAt(text, at + 3) != 111) {
+            return 0;
+        }
+        if (nome.Port.cellsAt(text, at + 4) != 114) {
+            return 0;
+        }
+        if (nome.Port.cellsAt(text, at + 5) != 116) {
+            return 0;
+        }
+        if (nome.Port.cellsAt(text, at + 6) != 112) {
+            return 0;
+        }
+        if (nome.Port.cellsAt(text, at + 7) != 97) {
+            return 0;
+        }
+        if (nome.Port.cellsAt(text, at + 8) != 114) {
+            return 0;
+        }
+        if (nome.Port.cellsAt(text, at + 9) != 116) {
+            return 0;
+        }
+        if (nome.Port.cellsAt(text, at + 10) != 115) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int findExportparts(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el) {
+        int at = Dom.nodeAt(nodes, el, Dom.nfAttrs());
+        while (at >= 0) {
+            if (attrIsExportparts(text, Dom.attrAt(attrs, at, Dom.afName()), Dom.attrAt(attrs, at, Dom.afNameSpan())) == 1) {
+                return at;
+            }
+            at = Dom.attrAt(attrs, at, Dom.afNext());
+        }
+        return -1;
+    }
+    public static int mapOne(nome.Port.Cells text, int at, int from, int to, nome.Port.Cells names, int lo, int hi) {
+        // One `inner: outer` mapping of an `exportparts`, or a bare name
+        // which maps to itself. Pushes the outer name once for every
+        // current name it renames.
+        int c = colonIn(text, at, from, to);
+        int is = from;
+        int ie = to;
+        int os = from;
+        int oe = to;
+        if (c >= 0) {
+            ie = c;
+            os = c + 1;
+        }
+        is = trimFrom(text, at, is, ie);
+        ie = trimTo(text, at, is, ie);
+        os = trimFrom(text, at, os, oe);
+        oe = trimTo(text, at, os, oe);
+        if (ie <= is) {
+            return 0;
+        }
+        if (oe <= os) {
+            return 0;
+        }
+        int k = lo;
+        while (k < hi) {
+            if (arenaEqual(text, nome.Port.cellsAt(names, k), nome.Port.cellsAt(names, k + 1), at + is, ie - is) == 1) {
+                nome.Port.cellsPush(names, at + os);
+                nome.Port.cellsPush(names, oe - os);
+            }
+            k += 2;
+        }
+        return 1;
+    }
+    public static int forwardLevel(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int h, nome.Port.Cells names, int lo, int hi) {
+        // Every mapping of `h`'s `exportparts`, against the names in
+        // [lo,hi). What it pushes is the next level's names.
+        int a = findExportparts(nodes, attrs, text, h);
+        if (a < 0) {
+            return 0;
+        }
+        int at = Dom.attrAt(attrs, a, Dom.afValue());
+        int span = Dom.attrAt(attrs, a, Dom.afValueSpan());
+        int j = 0;
+        while (j < span) {
+            int e = commaEnd(text, at, span, j);
+            mapOne(text, at, j, e, names, lo, hi);
+            j = e + 1;
+        }
+        return 1;
+    }
+    public static int anyNameIs(nome.Port.Cells text, nome.Port.Cells names, int lo, int hi, byte[] b, nome.Port.Cells toks, int t) {
+        int k = lo;
+        while (k < hi) {
+            if (textMatches(text, nome.Port.cellsAt(names, k), nome.Port.cellsAt(names, k + 1), b, toks, t, 0) == 1) {
+                return 1;
+            }
+            k += 2;
+        }
+        return 0;
+    }
+    public static int pushParts(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el, nome.Port.Cells names) {
+        // The element's own `part` attribute, one whitespace-separated
+        // name at a time.
+        int a = findAttrNamed(nodes, attrs, text, el, 112, 97, 114, 116, -1, -1, -1, -1);
+        if (a < 0) {
+            return 0;
+        }
+        int at = Dom.attrAt(attrs, a, Dom.afValue());
+        int span = Dom.attrAt(attrs, a, Dom.afValueSpan());
+        int j = wordStart(text, at, span, 0);
+        while (j < span) {
+            int e = wordAt(text, at, span, j);
+            nome.Port.cellsPush(names, at + j);
+            nome.Port.cellsPush(names, e - j);
+            j = wordStart(text, at, span, e);
+        }
+        return 1;
+    }
+    public static int exposesPart(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] b, nome.Port.Cells toks, int el, int scope, int t, nome.Port.Cells names) {
+        // Does `el` carry the part this token names, as seen from the tree
+        // the rule is in? Out through the host chain, mapping the names at
+        // every `exportparts` on the way.
+        int mark = nome.Port.cellsLen(names);
+        if (pushParts(nodes, attrs, text, el, names) == 0) {
+            return 0;
+        }
+        int lo = mark;
+        int hi = nome.Port.cellsLen(names);
+        int s = treeOf(nodes, el);
+        while (s >= 0) {
+            int h = Dom.nodeAt(nodes, s, Dom.nfParent());
+            if (h < 0) {
+                s = -1;
+            } else {
+                int outer = treeOf(nodes, h);
+                if (outer == scope) {
+                    int r = anyNameIs(text, names, lo, hi, b, toks, t);
+                    nome.Port.cellsDrop(names, mark);
+                    return r;
+                }
+                forwardLevel(nodes, attrs, text, h, names, lo, hi);
+                lo = hi;
+                hi = nome.Port.cellsLen(names);
+                if (lo == hi) {
+                    s = -1;
+                } else {
+                    s = outer;
+                }
+            }
+        }
+        nome.Port.cellsDrop(names, mark);
+        return 0;
+    }
+    public static int partNamesMatch(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] b, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells names, int at, int el, int scope) {
+        // `::part(a b)` names SEVERAL parts, and the element must carry
+        // every one of them.
+        int count = nome.Port.cellsAt(prog, at + 1);
+        int k = 0;
+        while (k < count) {
+            if (exposesPart(nodes, attrs, text, b, toks, el, scope, nome.Port.cellsAt(prog, (at + 2) + k), names) == 0) {
+                return 0;
+            }
+            k += 1;
+        }
+        return 1;
+    }
+    public static int chainAnchor(nome.Port.Cells nodes, nome.Port.Cells prog, int at, int stop, nome.Port.Cells slotof, int el, int scope) {
+        // Which element the compounds to the LEFT are about: the slot when
+        // this compound has a `::slotted()`, the host when it has a
+        // `::part()`, and the element itself otherwise.
+        if (slottedAt(prog, at, stop) >= 0) {
+            return Slots.slotOf(slotof, el);
+        }
+        if (partAt(prog, at, stop) >= 0) {
+            return partHost(nodes, el, scope);
+        }
+        return el;
     }
     public static int matchCompound(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] b, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells bounds, int at, int stop, int el, int root, nome.Port.Cells slotof, int scope) {
         // Every simple selector of one compound. Against one element,
         // unless the compound has a `::slotted()` -- then the rest of it
         // is about the slot and only the argument is about the element.
         int sl = slottedAt(prog, at, stop);
+        int pt = partAt(prog, at, stop);
         int subject = el;
+        if (sl >= 0) {
+            if (pt >= 0) {
+                return 0;
+            }
+        }
+        if (pt >= 0) {
+            subject = partHost(nodes, el, scope);
+            if (subject < 0) {
+                return 0;
+            }
+            if (partNamesMatch(nodes, attrs, text, b, toks, prog, bounds, pt, el, scope) == 0) {
+                return 0;
+            }
+        }
         if (sl >= 0) {
             if (scope < 0) {
                 return 0;
@@ -2126,8 +2610,10 @@ public final class Selectors {
                     more = 0;
                 } else {
                     if (i != sl) {
-                        if (simpleMatches(nodes, attrs, text, b, toks, prog, bounds, i, subject, root, slotof, scope) == 0) {
-                            return 0;
+                        if (i != pt) {
+                            if (simpleMatches(nodes, attrs, text, b, toks, prog, bounds, i, subject, root, slotof, scope) == 0) {
+                                return 0;
+                            }
                         }
                     }
                     i += opWidth(prog, i);
@@ -2222,16 +2708,6 @@ public final class Selectors {
         }
         return 0;
     }
-    public static int findAttrNamed(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el, int a, int c, int d, int e, int f, int g, int h, int j) {
-        int at = Dom.nodeAt(nodes, el, Dom.nfAttrs());
-        while (at >= 0) {
-            if (arenaNameIs(text, Dom.attrAt(attrs, at, Dom.afName()), Dom.attrAt(attrs, at, Dom.afNameSpan()), a, c, d, e, f, g, h, j) == 1) {
-                return at;
-            }
-            at = Dom.attrAt(attrs, at, Dom.afNext());
-        }
-        return -1;
-    }
     public static int nthOp(nome.Port.Cells nodes, nome.Port.Cells prog, int i, int el) {
         int code = nome.Port.cellsAt(prog, i + 1);
         int a = nome.Port.cellsAt(prog, i + 2);
@@ -2280,7 +2756,7 @@ public final class Selectors {
         if (k == 0) {
             return 1;
         }
-        int anchor = chainAnchor(prog, nome.Port.cellsAt(bounds, base + ((k * 2) + 1)), stop, slotof, el);
+        int anchor = chainAnchor(nodes, prog, nome.Port.cellsAt(bounds, base + ((k * 2) + 1)), stop, slotof, el, scope);
         int comb = nome.Port.cellsAt(bounds, base + (k * 2));
         if (comb == opChild()) {
             int p = Dom.nodeAt(nodes, anchor, Dom.nfParent());
@@ -2379,9 +2855,6 @@ public final class Selectors {
             return matchList(nodes, attrs, text, b, toks, prog, bounds, from, stop, el, root, slotof, scope);
         }
         if (code == psSlotted()) {
-            return 0;
-        }
-        if (code == psPart()) {
             return 0;
         }
         int r = matchList(nodes, attrs, text, b, toks, prog, bounds, from, stop, el, root, slotof, scope);
@@ -2521,6 +2994,9 @@ public final class Selectors {
                 if (op == opType()) {
                     types += 1;
                 }
+                if (op == opPart()) {
+                    types += 1;
+                }
                 if (op == opPseudo()) {
                     if (isElementPseudo(nome.Port.cellsAt(prog, i + 1)) == 1) {
                         types += 1;
@@ -2537,13 +3013,6 @@ public final class Selectors {
             }
         }
         return specPack(ids, classes, types);
-    }
-    public static int isElementPseudo(int code) {
-        // A pseudo-ELEMENT counts as a type, a pseudo-CLASS as a class.
-        if (code >= psBefore()) {
-            return 1;
-        }
-        return 0;
     }
     public static int subBest(nome.Port.Cells prog, int i) {
         // The most specific member of a functional pseudo's argument, as
@@ -2566,9 +3035,6 @@ public final class Selectors {
             j = pastOne(prog, j, stop);
         }
         if (code == psSlotted()) {
-            return best + specPack(0, 0, 1);
-        }
-        if (code == psPart()) {
             return best + specPack(0, 0, 1);
         }
         return best;

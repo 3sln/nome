@@ -1,0 +1,30 @@
+{
+ "note": "Transcribed, not vendored. See README.md -- what may stand beside a pseudo-element.",
+ "document": "<div id=a><p id=b>x</p><span id=c>y</span></div>",
+
+ "invalid": [
+  "::before::after",
+  "::before.x",
+  "::before#x",
+  "::before[x]",
+  "::before:not(p)",
+  "::before:first-child",
+  "p::before span",
+  "p::before > span",
+  "p::before + span",
+  "p::first-line em",
+  "::slotted(p)::slotted(q)",
+  "::slotted(p)::part(q)"
+ ],
+
+ "rows": [
+  {"selector": "p::before", "scope": "", "expect": []},
+  {"selector": "p::after", "scope": "", "expect": []},
+  {"selector": "p::first-line", "scope": "", "expect": []},
+  {"selector": "p::before:hover", "scope": "", "expect": []},
+  {"selector": "p::before:focus", "scope": "", "expect": []},
+  {"selector": "p::before:active", "scope": "", "expect": []},
+  {"selector": "::slotted(p)::before", "scope": "", "expect": []},
+  {"selector": "div p", "scope": "", "expect": ["b"]}
+ ]
+}

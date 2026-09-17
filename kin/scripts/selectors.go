@@ -71,7 +71,10 @@ func (d doc) idOf(n int32) string {
 // are about a program shape rather than a selector. See README.md.
 type ownCorpus struct {
 	Document string `json:"document"`
-	Rows     []struct {
+	// Selectors that must be REFUSED. The vendored corpus has its own such
+	// list; these are the shapes it does not reach.
+	Invalid []string `json:"invalid"`
+	Rows    []struct {
 		Selector string   `json:"selector"`
 		Scope    string   `json:"scope"`
 		Expect   []string `json:"expect"`
@@ -320,7 +323,8 @@ func main() {
 	// `nested.json` is the selectors whose argument is written inline --
 	// neither is reachable from a corpus that builds its tree with script or
 	// asks its questions through `querySelectorAll`.
-	for _, own := range []string{"shadow.json", "nested.json"} {
+	for _, own := range []string{"shadow.json", "nested.json", "parts.json",
+		"pseudoelements.json"} {
 		raw, err := os.ReadFile(filepath.Join(dir, own))
 		if err != nil {
 			continue
@@ -328,6 +332,20 @@ func main() {
 		var sc ownCorpus
 		if json.Unmarshal(raw, &sc) == nil {
 			sd := build(sc.Document)
+			for _, bad := range sc.Invalid {
+				if filter != "" && !strings.Contains(bad, filter) {
+					continue
+				}
+				sb := []byte(bad)
+				tk := port.NewCells()
+				csstokens.CssTokenize(tk, sb)
+				if selectors.ParseSelector(port.NewCells(), sb, tk) < 0 {
+					pass++
+					ownRows++
+					continue
+				}
+				note("own-accepted", bad, bad, "refused", "parsed")
+			}
 			for _, r := range sc.Rows {
 				what := r.Selector
 				if r.Scope != "" {

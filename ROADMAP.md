@@ -813,7 +813,7 @@ live with it.
     nothing about whether the shape is right. The conformance evidence for
     this arrives with the cascade, which is the first thing that can be
     scored against a browser's answer.
-- [~] **P2.10 — Selector parsing** and matching.
+- [x] **P2.10 — Selector parsing** and matching.
   - [x] **The parser. 241 of 241**, and a gate — every valid selector parses
     and every invalid one is refused; `bb selectors`, and in the
     identity gate (`-1728246378`). Corpus is WPT's `dom/nodes/selectors.js`,
@@ -842,8 +842,8 @@ live with it.
     which **parse and select nothing**, since `::before` generates content a
     print engine needs but is not an element selector — and whitespace before
     a comma, which is not a descendant combinator.
-  - [x] **Matching. 260 of 260**, and a gate. Nine rows are for another
-    context or another API and five are excluded with a reason; 33 of the
+  - [x] **Matching. 307 of 307**, and a gate. Nine rows are for another
+    context or another API and five are excluded with a reason; 80 of the
     total are nome's own fixtures, which the harness says out loud.
 
     RIGHT TO LEFT, which is the whole reason a browser can style a large
@@ -856,7 +856,7 @@ live with it.
     `:has()` is the one selector that looks DOWN, and the reason it was
     resisted for twenty years: a matcher that is right-to-left everywhere
     else has to walk a subtree for it.
-  - [~] Shadow-crossing selectors.
+  - [x] Shadow-crossing selectors.
     - [x] **`:host` and `:host(x)` match.** The matcher carries a SCOPING
       ROOT now — the shadow tree a rule came from — and `:host` is true only
       from inside it, which is the rule rather than a limitation: a
@@ -885,12 +885,29 @@ live with it.
       document-level rule matches nothing, since a rule outside a shadow tree
       has no slots to speak of, and a rule in one shadow tree says nothing
       about another's.
-    - [ ] `::part(…)` wants `part` and `exportparts`, which nothing reads yet.
-      It PARSES, and until the attribute is read it selects nothing — which
-      needed saying in code, because the parser stores its argument as a
-      selector list (it has the same shape as `:not()`'s) and matching that as
-      a selector would have made `::part(foo)` select `<foo>` elements. Wrong
-      everywhere beats right by accident; a fixture pins it at nothing.
+    - [x] **`::part(…)` matches**, including `exportparts`. The mirror of
+      `::slotted()`, and the other compound that describes two elements: in
+      `my-card::part(title)` the `my-card` is about the HOST and the element
+      selected is one inside its shadow tree carrying `part="title"`.
+
+      **Its argument is a list of NAMES, not a selector.** The first version
+      stored it as a selector list because the shapes agree, which would have
+      made `::part(foo)` select `<foo>` elements. `op-part` holds a count and
+      that many name tokens now, and `::part()`, `::part(.a)` and `::part(a, b)`
+      are all refusals — `<ident>+` is the whole grammar.
+
+      **`exportparts` is what makes it more than an attribute test.** A part
+      belongs to the tree it is written in; a host inside a shadow tree
+      forwards a part of its own tree outward under a new name, and a rule two
+      trees up names it by the forwarded name. So "does this element carry
+      that part, as seen from here" is a walk out through the host chain,
+      renaming at every boundary — carrying a SET, because one mapping may
+      rename a part twice and an element may carry several. A level at a time
+      into a scratch `Cells`, nothing recursive (D83).
+
+      The host the rest of the compound describes is never in doubt even so:
+      the name may map several ways, but the host chain is fixed by where the
+      element stands, so there is exactly one host in the rule's own tree.
   - [x] **A nested program has no `op-end` of its own.** `:not(a)` writes its
     argument INLINE after a length, so the cell after the argument belongs to
     the enclosing compound — and the matcher walked to `op-end`, which meant a
@@ -910,6 +927,24 @@ live with it.
     pseudo last in its compound and last in its complex selector, where there
     is nothing after it to read. Eight fixtures in `test/selectors/nested.json`
     — nome's own, and each verified to fail against the unbounded walk.
+  - [x] **A pseudo-element ends the compound, and ends the selector.** Found
+    by writing `::part(a)::part(b)` into an exclusions list and discovering
+    nome accepted it — and then that it accepted `::before::after`,
+    `::before.x` and `a::before b` as well. Three rules, all Selectors 4's:
+    at most one pseudo-element to a compound; nothing after it but a
+    user-action pseudo-class; and no combinator after the compound that holds
+    it.
+
+    The exceptions are the two that name an element in ANOTHER tree.
+    `::slotted(x)::before` and `::part(x)::before` are legal — that element's
+    generated content — while `::part(a)::part(b)` asks for a part of a part
+    and is not.
+
+    `:hover`, `:focus` and `:active` needed a code of their own
+    (`ps-user-action`) to say this. They are as untrue in print as `:visited`
+    and `:target`, which is why they shared one, but they are the only
+    pseudo-classes a pseudo-element may be followed by. Twelve refusals and
+    eight acceptances in `test/selectors/pseudoelements.json`.
   - [x] **Namespace prefixes.** `*|div` is a TYPE selector, and the first
     version read the `*` as a universal and then ate the `|div` — so `*|div`
     matched every element rather than every `div`. The prefix rides in the
@@ -1317,7 +1352,10 @@ would rather kin stayed still).
 | [ ] | D127 | `::slotted()` was implemented, found to be a different selector, and taken out | It is a pseudo-ELEMENT: the compound's other parts describe the SLOT and the element selected is the node assigned to it, so one compound has to be matched against two elements. The version that applied the argument to the element agreed on `::slotted(b)` and would have disagreed on `slot[name=a]::slotted(b)`, which is the shape anybody would actually write |
 | [ ] | D128 | `::slotted()` is matched by taking it OUT of the compound: the rest of the compound tests the slot, the argument tests the element, and the combinator chain continues from the slot | It is a pseudo-element, so one compound describes two elements — D127 is why the obvious reading is a different selector. `chain-anchor` is the only place where the element the chain walks from is not the element the compound just matched, and `section > slot::slotted(b)` is the case that proves it must be |
 | [ ] | D129 | A nested selector program is walked to an explicit `stop`, never to `op-end` | `:not(a)` writes its argument inline after a length, so the cell after it belongs to the ENCLOSING compound; walking to `op-end` read the outer selector as part of the inner one. `:not(p) > b` matched a `b` inside a `p` and `:has(b) > p` matched nothing. It survived because `:not` usually flips a wrong `false` back to a right `true`, and because WPT's corpus puts the functional pseudo last, where there is nothing after it to read |
-| [ ] | D130 | `::part()` parses and selects NOTHING until `part`/`exportparts` are read | Its argument is a list of NAMES that the parser stores as a selector list because the shapes agree; matching it as a selector makes `::part(foo)` select `<foo>` elements. Wrong everywhere is better than right by accident — the fixture pins it at nothing so it cannot drift into looking implemented |
+| [ ] | D130 | `::part()`'s argument is a list of NAMES, held as a count and that many tokens, not as a selector list | The two have the same shape, so the parser could store one as the other — and then `::part(foo)` selects `<foo>` elements. `<ident>+` is the whole grammar, so `::part()`, `::part(.a)` and `::part(a, b)` are refusals |
+| [ ] | D131 | `::part()` resolves `exportparts` by walking OUT through the host chain carrying a set of names, a level at a time in a scratch `Cells` | A part belongs to the tree it is written in, and a host renames it on the way out; the set is needed because one mapping may rename a part twice and an element may carry several. The host is not in doubt even so — the chain is fixed by where the element stands, so exactly one host stands in the rule's own tree, which is what the rest of the compound describes |
+| [ ] | D132 | A compound holds at most one pseudo-element, only a user-action pseudo-class may follow it, and no combinator may follow the compound | Selectors 4, and nome accepted `::before::after`, `::before.x` and `a::before b` until `::part(a)::part(b)` made it look. `::slotted(x)::before` and `::part(x)::before` are the exceptions, because those two name an element in another tree and `::before` is that element's generated content |
+| [ ] | D133 | `:hover`, `:focus` and `:active` get a code of their own, `ps-user-action`, though they answer the same as `:visited` and `:target` | They are as untrue in print as the others, which is why they shared a code — but they are the only pseudo-classes a pseudo-element may be followed by, and a rule cannot be written about a set the code cannot name |
 | [ ] | D126 | The flattened tree answers a node's CHILDREN, not its successor | A flattened `next sibling` would have to know how the node was reached -- as a slot's assignment or as a plain child -- and there is nowhere to keep that. Children at a time needs no memory of the walk, and it is the shape layout wants: a box tree is built from a node's children |
 | [ ] | D125 | A slot's assignment is stored ONE WAY and derived the other | `slotof[n]` is the slot a node went to; a slot's list is the host's children whose `slotof` is that slot, in tree order. Storing the list as well would be storing the same fact twice, and two copies of a fact are a chance for them to disagree -- which is the bug an arena is supposed to make impossible |
 | [ ] | D124 | A pipeline's exit status is the gate, and reading its tail is not | The identity gate had been failing on the Rust arm for a commit, because `check … \| tail -3` shows three of four targets and the pipeline's status is `tail`'s. The rule is to read what the gate RETURNS; a gate whose output is skimmed is a gate that has been turned off |
