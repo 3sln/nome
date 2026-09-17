@@ -29,6 +29,8 @@
            :task (shell "kin/scripts/shaping")}
   bench {:doc "Does going through kin cost anything? SPEC 10's third rule."
          :task (shell "kin/scripts/bench")}
+  docurl {:doc "Does nome find the document's base URL the way HTML says?"
+          :task (apply shell "kin/scripts/docurl" (concat *command-line-args* ["" ""]))}
   absolute {:doc "Does nome compute a length from HTML and CSS to a pixel?"
             :task (apply shell "kin/scripts/absolute" (concat *command-line-args* ["" ""]))}
   computed {:doc "Does nome resolve a specified value the way CSS Cascade 5 does?"

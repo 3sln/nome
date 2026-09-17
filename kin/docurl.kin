@@ -1,0 +1,144 @@
+;; P2.20: the document's BASE URL, which `<base href>` may move.
+;;
+;; SPEC 5.3 rule 3: a relative URL resolves against the config's base URL,
+;; overridden by `<base href>`. The config's half is P2.2's and was written
+;; there; this is the override, which was left until there was a parsed
+;; document to look in.
+;;
+;; THE FIRST `<base>` WITH AN `href`, IN TREE ORDER, and the two halves of
+;; that are separately load-bearing. HTML says the first one that HAS the
+;; attribute -- a `<base target=_blank>` with no `href` sets no base and does
+;; not stop a later `<base href>` from doing so. And tree order rather than
+;; "in the head", because a `<base>` the parser put in the body still counts:
+;; the spec's rule is about the element, not about where it ended up.
+;;
+;; A RELATIVE `<base href>` RESOLVES AGAINST THE CONFIG'S BASE, which is the
+;; part that reads oddly and is right: `<base href="sub/">` in a document at
+;; `org://a/b/index.html` gives `org://a/b/sub/`. The document's own URL is
+;; the fallback base, and that is the one thing a `<base>` cannot itself be
+;; relative to.
+(ns nome.docurl
+  (:require [nome.lang :refer [I32 Blob Cells]]
+            [nome.port :refer [cells-len cells-at cells-push cells-drop]]
+            [nome.dom :refer [nf-kind nf-next nf-parent nf-tag nf-attrs
+                              nk-element node-at attr-at af-name af-name-span
+                              af-next af-value af-value-span first-child
+                              lower-cp]]
+            [nome.tags :refer [tag-base]]
+            [nome.tree :refer [build]]
+            [nome.url :refer [parse uf-valid]]
+            [kin.lang :refer [defn declarefn return let set while if comment do
+                              + - * < > <= >= == != quot]]))
+
+(declarefn href-of)
+(declarefn name-is-href)
+(declarefn next-in-doc)
+
+(defn ^:pub ^I32 base-element [^Cells nodes ^Cells attrs ^Cells text
+                               ^I32 root]
+  (comment "The first `<base>` element with an `href`, in tree order, or -1.")
+  (comment "")
+  (comment "SHADOW TREES ARE NOT SEARCHED. A `<base>` inside a component's")
+  (comment "shadow root is not the document's base -- the element is in a")
+  (comment "different tree, and HTML's rule is about the document. That is")
+  (comment "also why this walk is not `expand`'s, which crosses boundaries")
+  (comment "on purpose.")
+  (let [^:mut ^I32 n root]
+    (while (>= n 0)
+      (do (if (== (node-at nodes n (nf-kind)) (nk-element))
+            (if (== (node-at nodes n (nf-tag)) (tag-base))
+              (if (>= (href-of nodes attrs text n) 0)
+                (return n))))
+          (set n (next-in-doc nodes n root))))
+    (return -1)))
+
+(defn ^I32 next-in-doc [^Cells nodes ^I32 n ^I32 root]
+  (comment "Tree order, light tree only. No stack: the parent link is the way")
+  (comment "back up, which is the same walk `cascade/next-in-tree` makes over")
+  (comment "rules.")
+  (let [^I32 kid (first-child nodes n)]
+    (if (>= kid 0)
+      (return kid)))
+  (let [^:mut ^I32 up n]
+    (while (>= up 0)
+      (do (if (== up root)
+            (return -1))
+          (let [^I32 nx (node-at nodes up (nf-next))]
+            (if (>= nx 0)
+              (return nx))
+            (set up (node-at nodes up (nf-parent)))))))
+  (return -1))
+
+(defn ^:pub ^I32 href-of [^Cells nodes ^Cells attrs ^Cells text ^I32 el]
+  (comment "The attribute record of this element's `href`, or -1.")
+  (let [^:mut ^I32 a (node-at nodes el (nf-attrs))]
+    (while (>= a 0)
+      (do (if (== (name-is-href text (attr-at attrs a (af-name))
+                                (attr-at attrs a (af-name-span))) 1)
+            (return a))
+          (set a (attr-at attrs a (af-next)))))
+    (return -1)))
+
+(defn ^I32 name-is-href [^Cells text ^I32 at ^I32 span]
+  (comment "`href`, ASCII-folded -- an attribute name is case insensitive in")
+  (comment "HTML, and the parser has already lowercased it, so this is the")
+  (comment "belt to that braces.")
+  (if (!= span 4)
+    (return 0))
+  (if (!= (lower-cp (cells-at text at)) 104) (return 0))
+  (if (!= (lower-cp (cells-at text (+ at 1))) 114) (return 0))
+  (if (!= (lower-cp (cells-at text (+ at 2))) 101) (return 0))
+  (if (!= (lower-cp (cells-at text (+ at 3))) 102) (return 0))
+  (return 1))
+
+(defn ^:pub ^I32 document-base [^:mut ^Cells out ^:mut ^Cells recs
+                                ^:mut ^Cells tmp ^:mut ^Cells in
+                                ^Cells nodes ^Cells attrs ^Cells text
+                                ^I32 root ^I32 config]
+  (comment "The document's base URL record: the one `<base href>` names, or")
+  (comment "`config` when there is none or it does not parse.")
+  (comment "")
+  (comment "A `<base href>` THAT DOES NOT PARSE IS IGNORED, which HTML says")
+  (comment "in those words -- the document keeps the fallback base rather")
+  (comment "than losing its ability to resolve anything. A base that failed")
+  (comment "and was used would turn one bad attribute into every URL in the")
+  (comment "document being wrong, which is the kind of failure a print")
+  (comment "engine must not have.")
+  (let [^I32 el (base-element nodes attrs text root)]
+    (if (< el 0)
+      (return config))
+    (let [^I32 a (href-of nodes attrs text el)]
+      (if (< a 0)
+        (return config))
+      (let [^I32 at (attr-at attrs a (af-value))
+            ^I32 span (attr-at attrs a (af-value-span))
+            ^I32 ia (cells-len in)
+            ^:mut ^I32 k 0]
+        (while (< k span)
+          (do (cells-push in (cells-at text (+ at k)))
+              (set k (+ k 1))))
+        (let [^I32 r (parse out recs tmp in ia (cells-len in) config)]
+          ;; A RECORD IS AN OFFSET, not an index -- `url/parse` answers
+          ;; where the record starts in `recs`, so a field is read by
+          ;; adding, not by multiplying.
+          (if (== (cells-at recs (+ r (uf-valid))) 1)
+            (return r))
+          (return config))))))
+
+;; ------------------------------------------------------------- the probe
+
+(defn ^:pub ^I32 probe [^:mut ^Cells nodes ^:mut ^Cells attrs
+                       ^:mut ^Cells text ^:mut ^Cells stack ^:mut ^Cells st
+                       ^:mut ^Cells afe ^:mut ^Cells toks ^Blob b]
+  (comment "Through the identity gate: which element the walk finds, and")
+  (comment "which attribute on it.")
+  (comment "")
+  (comment "THE URL HALF IS NOT HERE, because `url/probe` already crosses")
+  (comment "four languages with the whole of the parser. What this adds is")
+  (comment "the WALK, which is the part that is new -- so the document is")
+  (comment "parsed here and the base is only LOCATED, not resolved.")
+  (let [^I32 root (build b nodes attrs text stack st afe toks)
+        ^I32 el (base-element nodes attrs text root)]
+    (if (< el 0)
+      (return -1))
+    (return (+ (* el 8) (href-of nodes attrs text el)))))

@@ -2196,7 +2196,7 @@ live with it.
   - [ ] **The medium is the harness's**, hard-coded to a screen at the
     corpus's viewport. Where a real one comes from is P2.20's config and
     P2.23's host layer.
-- [ ] **P2.20 — The resolve phase.** Every referenced URL fetched; every image's
+- [~] **P2.20 — The resolve phase.** Every referenced URL fetched; every image's
   intrinsic metadata; **the font set closure** (SPEC §2.1) so stage 2 never needs
   a font it does not hold. The registry it fetches through is P2.2's.
   - [ ] **The PARSED form is cached, not only the bytes** — SPEC §5.3 rule 7,
@@ -2207,9 +2207,22 @@ live with it.
     arenas. Keyed by the RESOLVED URL, the same key rule 4 already uses, so
     the two caches cannot disagree about what the same resource is. Applies
     to a decoded image and a parsed font too. See D182.
-  - [ ] **`<base href>` overrides the config's base URL** — SPEC §5.3 rule 3's
-    second half, left here because it needs a parsed document and P2.2 does
-    not have one.
+  - [x] **`<base href>` overrides the config's base URL** — SPEC §5.3 rule
+    3's second half. `kin/docurl.kin`, `bb docurl`, `test/docurl/` — 12 of
+    12. See D217.
+    - [x] **The FIRST `<base>` that HAS an `href`, in tree order.** Both
+      halves of HTML's sentence are separately load-bearing: a
+      `<base target=_blank>` sets no base AND does not stop a later one, and
+      a `<base>` the parser put in the body still counts.
+    - [x] **Shadow trees are not searched**, because the element would be in
+      a different tree and HTML's rule is about the document.
+    - [x] **An unparsable `<base href>` is ignored**, which is a branch that
+      is nearly unreachable — once there is a base, almost any string parses
+      as a relative path, and the corpus needed a malformed HOST to reach
+      it. Kept because of what the failure would otherwise be: one bad
+      attribute turning every URL in the document wrong.
+    - [ ] **Anything actually resolving against the answer.** This produces
+      the base; the fetch that uses it is the rest of this phase.
 - [ ] **P2.21 — Font parsing in kin.** `sfnt`, `cmap`, `glyf`, `CFF`, metrics.
   Produces the portable `Font` the resource table carries.
 - [ ] **P2.21a — `@font-face` and webfont loading.** `src` descriptor lists with
@@ -2545,6 +2558,7 @@ would rather kin stayed still).
 | [ ] | D214 | A custom property's cascade key is NEGATIVE, `-2 - index`, so that every existing test of a property key keeps meaning what it meant | A custom property has to cascade by name -- `propname/property-row` answers -1 for any name with no row, so `--a` and `--b` would share one key and fight over one winner. Numbering them ABOVE the table would have been the obvious choice and would have broken every `< 0` in the engine into a bug: `shorthand/one-decl` refuses to expand a negative property and `values/decl-keeps` refuses to grammar check one, and both are right about a custom property for the same reason they are right about an unknown one. Numbering them below -1 keeps `>= 0` meaning a property the table knows and `-1` meaning a name CSS has not got, and neither file had to be told anything. What it does cost is that `propname/inherits` must not be asked -- kin does not bounds check an arena read -- so `computed/inherited` answers for a custom property first, which is also where the rule that every custom property inherits belongs |
 | [ ] | D215 | `var()` SUBSTITUTION IS TEXT SURGERY AND IT IS THE HOST'S; kin says which `var()`, what it names, and where its fallback is | A `var()` in one sheet may name a custom property declared in another, so the replacement tokens come from a different `Blob` -- and a token record is a byte offset into ONE blob, so a spliced stream would have to carry a blob tag on every token. `nome.lang` cannot build a blob from an arena either (D190). So the split is D190's and D208's: kin owns the analysis and the ORDER, the host owns the splice and re-tokenizes. THE DEPTH IS BOUNDED BY THE HOST because `--a: var(--b)` with `--b: var(--a)` is legal CSS to write and an engine that followed it would not stop -- CSS Variables calls that invalid at computed-value time, which is a third answer beside valid and dropped |
 | [ ] | D216 | An at-rule condition MARKS its subtree rather than pruning it, because SPEC §5.3 rule 7 caches the PARSED sheet and a medium is not a property of a sheet | Unlinking a false at-rule's subtree from the rule tree is the obvious implementation and needs nothing downstream told. It bakes one medium's answer into an arena that rule 7 says is shared -- the same parsed stylesheet is asked about a page and a screen, and a print engine renders both. So `cd-mark` writes one cell per rule and `cc-collect` reads it, which costs a cell per rule per medium and keeps the sheet a sheet. THE MARK PROPAGATES DOWN IN ONE COMPARISON because the walk is in document order: a parent is always marked before its children, so a child reads its parent's answer instead of walking up. And `@container` is deliberately NOT evaluated -- its condition needs layout, and answering `false` would silently drop content that belongs on the page, where leaving it in shows too much rather than too little. An unmarked rule applies, so a caller that passes an empty arena gets everything, which is the same direction |
+| [ ] | D217 | The document base is LOCATED in kin and RESOLVED through the URL parser, and an unparsable `<base href>` is ignored | HTML's rule is one sentence with two halves that are each easy to drop: the FIRST `<base>` element THAT HAS an `href`. Dropping the first half makes a later `<base>` win; dropping the second makes `<base target=_blank>` set an empty base and block the real one. Both are single rows in the corpus and both mutations were seen red. The walk is the LIGHT TREE ONLY -- a `<base>` in a shadow root is in a different tree, which is why this is not `expand`'s boundary-crossing walk. AND AN UNPARSABLE HREF IS IGNORED rather than used: the branch is nearly unreachable, because once there is a base almost any string parses as a relative path and the corpus needed a malformed host to reach it at all -- but what it guards against is one bad attribute turning EVERY url in the document wrong, which is not a failure a print engine may have |
 | [ ] | D126 | The flattened tree answers a node's CHILDREN, not its successor | A flattened `next sibling` would have to know how the node was reached -- as a slot's assignment or as a plain child -- and there is nowhere to keep that. Children at a time needs no memory of the walk, and it is the shape layout wants: a box tree is built from a node's children |
 | [ ] | D125 | A slot's assignment is stored ONE WAY and derived the other | `slotof[n]` is the slot a node went to; a slot's list is the host's children whose `slotof` is that slot, in tree order. Storing the list as well would be storing the same fact twice, and two copies of a fact are a chance for them to disagree -- which is the bug an arena is supposed to make impossible |
 | [ ] | D124 | A pipeline's exit status is the gate, and reading its tail is not | The identity gate had been failing on the Rust arm for a commit, because `check … \| tail -3` shows three of four targets and the pipeline's status is `tail`'s. The rule is to read what the gate RETURNS; a gate whose output is skimmed is a gate that has been turned off |

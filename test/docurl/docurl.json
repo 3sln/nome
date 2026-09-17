@@ -1,0 +1,76 @@
+{
+ "cases": [
+  {
+   "name": "no base element keeps the config's",
+   "html": "<html><head></head><body>t</body></html>",
+   "config": "org://a/b/index.html",
+   "want": "org://a/b/index.html"
+  },
+  {
+   "name": "an absolute base href replaces it",
+   "html": "<html><head><base href=\"org://z/\"></head><body>t</body></html>",
+   "config": "org://a/b/index.html",
+   "want": "org://z/"
+  },
+  {
+   "name": "a relative base href resolves against the config's",
+   "html": "<html><head><base href=\"sub/\"></head><body>t</body></html>",
+   "config": "org://a/b/index.html",
+   "want": "org://a/b/sub/"
+  },
+  {
+   "name": "a base href that is a bare path",
+   "html": "<html><head><base href=\"/top/\"></head><body>t</body></html>",
+   "config": "org://a/b/index.html",
+   "want": "org://a/top/"
+  },
+  {
+   "name": "the first base with an href wins",
+   "html": "<html><head><base href=\"org://one/\"><base href=\"org://two/\"></head></html>",
+   "config": "org://a/b/index.html",
+   "want": "org://one/"
+  },
+  {
+   "name": "a base with no href does not count and does not block",
+   "html": "<html><head><base target=_blank><base href=\"org://two/\"></head></html>",
+   "config": "org://a/b/index.html",
+   "want": "org://two/"
+  },
+  {
+   "name": "a base in the body still counts",
+   "html": "<html><head></head><body><base href=\"org://z/\">t</body></html>",
+   "config": "org://a/b/index.html",
+   "want": "org://z/"
+  },
+  {
+   "name": "a base href that does not parse is ignored",
+   "html": "<html><head><base href=\"org://[\"></head></html>",
+   "config": "org://a/b/index.html",
+   "want": "org://a/b/index.html"
+  },
+  {
+   "name": "an empty base href is the document's own url",
+   "html": "<html><head><base href=\"\"></head></html>",
+   "config": "org://a/b/index.html",
+   "want": "org://a/b/index.html"
+  },
+  {
+   "name": "a base href with a query and fragment",
+   "html": "<html><head><base href=\"c?q#f\"></head></html>",
+   "config": "org://a/b/index.html",
+   "want": "org://a/b/c?q#f"
+  },
+  {
+   "name": "a dot segment in a base href",
+   "html": "<html><head><base href=\"./x/../y/\"></head></html>",
+   "config": "org://a/b/index.html",
+   "want": "org://a/b/y/"
+  },
+  {
+   "name": "a base href on an http config",
+   "html": "<html><head><base href=\"/x\"></head></html>",
+   "config": "http://example.com/a/b",
+   "want": "http://example.com/x"
+  }
+ ]
+}
