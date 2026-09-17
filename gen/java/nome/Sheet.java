@@ -54,7 +54,7 @@ public final class Sheet {
         return 2;
     }
     public static int declStride() {
-        return 6;
+        return 7;
     }
     public static int dfNext() {
         return 0;
@@ -73,6 +73,9 @@ public final class Sheet {
     }
     public static int dfOwner() {
         return 5;
+    }
+    public static int dfProp() {
+        return 6;
     }
     public static int ruleAt(nome.Port.Cells rules, int r, int field) {
         return nome.Port.cellsAt(rules, (r * ruleStride()) + field);
@@ -361,7 +364,7 @@ public final class Sheet {
         ruleSet(rules, parent, rfLastKid(), r);
         return 0;
     }
-    public static int addDecl(nome.Port.Cells rules, nome.Port.Cells decls, int owner, int name, int from, int to, int important) {
+    public static int addDecl(nome.Port.Cells rules, nome.Port.Cells decls, int owner, int name, int from, int to, int important, int prop) {
         int d = declCount(decls);
         nome.Port.cellsPush(decls, -1);
         nome.Port.cellsPush(decls, name);
@@ -369,6 +372,7 @@ public final class Sheet {
         nome.Port.cellsPush(decls, to);
         nome.Port.cellsPush(decls, important);
         nome.Port.cellsPush(decls, owner);
+        nome.Port.cellsPush(decls, prop);
         int last = ruleAt(rules, owner, rfLastDecl());
         if (last < 0) {
             ruleSet(rules, owner, rfFirstDecl(), d);
@@ -493,7 +497,7 @@ public final class Sheet {
         pushJob(jobs, open + 3, shut, r, 1);
         return skipGroup(ev, after + 2, to) + 2;
     }
-    public static int readDeclaration(nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells ev, nome.Port.Cells toks, int j, int to, int owner, int stop) {
+    public static int readDeclaration(nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells ev, nome.Port.Cells toks, byte[] b, int j, int to, int owner, int stop) {
         // `name: value` or `name: value !important`. The value is a TOKEN
         // RANGE and not a copy -- which is the same decision the parser
         // made about a prelude, and it is what lets the value layer read
@@ -509,7 +513,7 @@ public final class Sheet {
         if (bang >= 0) {
             end = bang;
         }
-        int d = addDecl(rules, decls, owner, name, from, end, 0);
+        int d = addDecl(rules, decls, owner, name, from, end, 0, Propname.propertyOf(b, toks, name));
         if (bang >= 0) {
             declSet(decls, d, dfImportant(), 1);
         }
@@ -524,7 +528,7 @@ public final class Sheet {
             } else if (k == Cssparse.peQualified()) {
                 j = readQualified(rules, sels, jobs, ev, toks, j, to, owner, b, n);
             } else if (k == Cssparse.peDeclaration()) {
-                j = readDeclaration(rules, decls, ev, toks, j, to, owner, stop);
+                j = readDeclaration(rules, decls, ev, toks, b, j, to, owner, stop);
             } else {
                 j += 2;
             }

@@ -37,5 +37,7 @@
            :task (apply shell "kin/scripts/lengths" (concat *command-line-args* ["" ""]))}
   media {:doc "Does nome read a media query the way Media Queries says?"
          :task (apply shell "kin/scripts/media" (concat *command-line-args* ["" ""]))}
+  props {:doc "Does nome read its property table correctly?"
+         :task (apply shell "kin/scripts/props" (concat *command-line-args* ["" ""]))}
   conformance {:doc "How much of the html5lib tokenizer suite passes?"
                :task (apply shell "kin/scripts/conformance" *command-line-args*)}}}

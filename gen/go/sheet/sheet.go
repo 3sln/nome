@@ -7,6 +7,7 @@ import (
 	"nome/cssparse"
 	"nome/csstokens"
 	"nome/port"
+	"nome/propname"
 	"nome/selectors"
 	"strings"
 )
@@ -76,7 +77,7 @@ func RkAt() int32 {
 }
 
 func DeclStride() int32 {
-	return 6
+	return 7
 }
 
 func DfNext() int32 {
@@ -101,6 +102,10 @@ func DfImportant() int32 {
 
 func DfOwner() int32 {
 	return 5
+}
+
+func DfProp() int32 {
+	return 6
 }
 
 func RuleAt(rules *port.Cells, r int32, field int32) int32 {
@@ -411,7 +416,7 @@ func addKid(rules *port.Cells, parent int32, r int32) int32 {
 	return 0
 }
 
-func addDecl(rules *port.Cells, decls *port.Cells, owner int32, name int32, from int32, to int32, important int32) int32 {
+func addDecl(rules *port.Cells, decls *port.Cells, owner int32, name int32, from int32, to int32, important int32, prop int32) int32 {
 	var d int32 = DeclCount(decls)
 	port.CellsPush(decls, -1)
 	port.CellsPush(decls, name)
@@ -419,6 +424,7 @@ func addDecl(rules *port.Cells, decls *port.Cells, owner int32, name int32, from
 	port.CellsPush(decls, to)
 	port.CellsPush(decls, important)
 	port.CellsPush(decls, owner)
+	port.CellsPush(decls, prop)
 	var last int32 = RuleAt(rules, owner, RfLastDecl())
 	if last < 0 {
 		ruleSet(rules, owner, RfFirstDecl(), d)
@@ -550,7 +556,7 @@ func readQualified(rules *port.Cells, sels *port.Cells, jobs *port.Cells, ev *po
 	return skipGroup(ev, after+2, to) + 2
 }
 
-func readDeclaration(rules *port.Cells, decls *port.Cells, ev *port.Cells, toks *port.Cells, j int32, to int32, owner int32, stop int32) int32 {
+func readDeclaration(rules *port.Cells, decls *port.Cells, ev *port.Cells, toks *port.Cells, b []byte, j int32, to int32, owner int32, stop int32) int32 {
 	// `name: value` or `name: value !important`. The value is a TOKEN
 	// RANGE and not a copy -- which is the same decision the parser
 	// made about a prelude, and it is what lets the value layer read
@@ -566,7 +572,7 @@ func readDeclaration(rules *port.Cells, decls *port.Cells, ev *port.Cells, toks 
 	if bang >= 0 {
 		end = bang
 	}
-	var d int32 = addDecl(rules, decls, owner, name, from, end, 0)
+	var d int32 = addDecl(rules, decls, owner, name, from, end, 0, propname.PropertyOf(b, toks, name))
 	if bang >= 0 {
 		declSet(decls, d, DfImportant(), 1)
 	}
@@ -582,7 +588,7 @@ func walk(rules *port.Cells, decls *port.Cells, sels *port.Cells, jobs *port.Cel
 		} else if k == cssparse.PeQualified() {
 			j = readQualified(rules, sels, jobs, ev, toks, j, to, owner, b, n)
 		} else if k == cssparse.PeDeclaration() {
-			j = readDeclaration(rules, decls, ev, toks, j, to, owner, stop)
+			j = readDeclaration(rules, decls, ev, toks, b, j, to, owner, stop)
 		} else {
 			j += 2
 		}

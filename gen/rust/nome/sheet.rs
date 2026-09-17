@@ -3,6 +3,7 @@
 
 use crate::nome::cssparse::*;
 use crate::nome::csstokens::*;
+use crate::nome::propname::*;
 use crate::nome::selectors::*;
 
 pub fn rule_stride() -> i32 {
@@ -54,7 +55,7 @@ pub fn rk_at() -> i32 {
     return 2;
 }
 pub fn decl_stride() -> i32 {
-    return 6;
+    return 7;
 }
 pub fn df_next() -> i32 {
     return 0;
@@ -73,6 +74,9 @@ pub fn df_important() -> i32 {
 }
 pub fn df_owner() -> i32 {
     return 5;
+}
+pub fn df_prop() -> i32 {
+    return 6;
 }
 pub fn rule_at(rules: &mut crate::port::Cells, r: i32, field: i32) -> i32 {
     return crate::port::cells_at(rules, (r * rule_stride()) + field);
@@ -361,7 +365,7 @@ pub(crate) fn add_kid(mut rules: &mut crate::port::Cells, parent: i32, r: i32) -
     rule_set(rules, parent, rf_last_kid(), r);
     return 0;
 }
-pub(crate) fn add_decl(mut rules: &mut crate::port::Cells, mut decls: &mut crate::port::Cells, owner: i32, name: i32, from: i32, to: i32, important: i32) -> i32 {
+pub(crate) fn add_decl(mut rules: &mut crate::port::Cells, mut decls: &mut crate::port::Cells, owner: i32, name: i32, from: i32, to: i32, important: i32, prop: i32) -> i32 {
     let d: i32 = decl_count(decls);
     crate::port::cells_push(decls, -1);
     crate::port::cells_push(decls, name);
@@ -369,6 +373,7 @@ pub(crate) fn add_decl(mut rules: &mut crate::port::Cells, mut decls: &mut crate
     crate::port::cells_push(decls, to);
     crate::port::cells_push(decls, important);
     crate::port::cells_push(decls, owner);
+    crate::port::cells_push(decls, prop);
     let last: i32 = rule_at(rules, owner, rf_last_decl());
     if last < 0 {
         rule_set(rules, owner, rf_first_decl(), d);
@@ -493,7 +498,7 @@ pub(crate) fn read_qualified(mut rules: &mut crate::port::Cells, mut sels: &mut 
     push_job(jobs, open + 3, shut, r, 1);
     return skip_group(ev, after + 2, to) + 2;
 }
-pub(crate) fn read_declaration(mut rules: &mut crate::port::Cells, mut decls: &mut crate::port::Cells, ev: &mut crate::port::Cells, toks: &mut crate::port::Cells, j: i32, to: i32, owner: i32, stop: i32) -> i32 {
+pub(crate) fn read_declaration(mut rules: &mut crate::port::Cells, mut decls: &mut crate::port::Cells, ev: &mut crate::port::Cells, toks: &mut crate::port::Cells, b: &[u8], j: i32, to: i32, owner: i32, stop: i32) -> i32 {
     // `name: value` or `name: value !important`. The value is a TOKEN
     // RANGE and not a copy -- which is the same decision the parser
     // made about a prelude, and it is what lets the value layer read
@@ -509,7 +514,7 @@ pub(crate) fn read_declaration(mut rules: &mut crate::port::Cells, mut decls: &m
     if bang >= 0 {
         end = bang;
     }
-    let d: i32 = add_decl(rules, decls, owner, name, from, end, 0);
+    let d: i32 = add_decl(rules, decls, owner, name, from, end, 0, property_of(b, toks, name));
     if bang >= 0 {
         decl_set(decls, d, df_important(), 1);
     }
@@ -524,7 +529,7 @@ pub(crate) fn walk(mut rules: &mut crate::port::Cells, mut decls: &mut crate::po
         } else if k == pe_qualified() {
             j = read_qualified(rules, sels, jobs, ev, toks, j, to, owner, b, n);
         } else if k == pe_declaration() {
-            j = read_declaration(rules, decls, ev, toks, j, to, owner, stop);
+            j = read_declaration(rules, decls, ev, toks, b, j, to, owner, stop);
         } else {
             j += 2;
         }

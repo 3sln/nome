@@ -32,6 +32,7 @@
                                    pe-prelude pe-body pe-error pe-important
                                    pe-no-body rule-list declaration-list
                                    next-real]]
+            [nome.propname :refer [property-of]]
             [nome.selectors :refer [parse-selector-range selector-count
                                     selector-at specificity]]
             [kin.lang :refer [defn declarefn return let set while if comment
@@ -87,13 +88,19 @@
 (defn ^:pub ^I32 rk-style [] (return 1))
 (defn ^:pub ^I32 rk-at [] (return 2))
 
-(defn ^:pub ^I32 decl-stride [] (return 6))
+(defn ^:pub ^I32 decl-stride [] (return 7))
 (defn ^:pub ^I32 df-next [] (return 0))
 (defn ^:pub ^I32 df-name [] (return 1))
 (defn ^:pub ^I32 df-value [] (return 2))
 (defn ^:pub ^I32 df-value-end [] (return 3))
 (defn ^:pub ^I32 df-important [] (return 4))
 (defn ^:pub ^I32 df-owner [] (return 5))
+;; WHICH PROPERTY, resolved once. The cascade asks it of every declaration of
+;; every matching rule, and the answer is a binary search over five hundred
+;; names -- so it is done here, where there is one declaration, rather than
+;; there, where there are many elements. -1 is a property the engine does not
+;; know, which CSS drops.
+(defn ^:pub ^I32 df-prop [] (return 6))
 
 (defn ^:pub ^I32 rule-at [^Cells rules ^I32 r ^I32 field]
   (return (cells-at rules (+ (* r (rule-stride)) field))))
@@ -286,7 +293,7 @@
     (return 0)))
 
 (defn ^I32 add-decl [^:mut ^Cells rules ^:mut ^Cells decls ^I32 owner
-                     ^I32 name ^I32 from ^I32 to ^I32 important]
+                     ^I32 name ^I32 from ^I32 to ^I32 important ^I32 prop]
   (let [^I32 d (decl-count decls)]
     (cells-push decls -1)
     (cells-push decls name)
@@ -294,6 +301,7 @@
     (cells-push decls to)
     (cells-push decls important)
     (cells-push decls owner)
+    (cells-push decls prop)
     (let [^I32 last (rule-at rules owner (rf-last-decl))]
       (if (< last 0)
         (rule-set rules owner (rf-first-decl) d)
@@ -414,7 +422,8 @@
       (return (+ (skip-group ev (+ after 2) to) 2)))))
 
 (defn ^I32 read-declaration [^:mut ^Cells rules ^:mut ^Cells decls ^Cells ev
-                             ^Cells toks ^I32 j ^I32 to ^I32 owner ^I32 stop]
+                             ^Cells toks ^Blob b ^I32 j ^I32 to ^I32 owner
+                             ^I32 stop]
   (comment "`name: value` or `name: value !important`. The value is a TOKEN")
   (comment "RANGE and not a copy -- which is the same decision the parser")
   (comment "made about a prelude, and it is what lets the value layer read")
@@ -428,7 +437,8 @@
           ^:mut ^I32 end (stop-at toks from stop (ct-semicolon))]
       (if (>= bang 0)
         (set end bang))
-      (let [^I32 d (add-decl rules decls owner name from end 0)]
+      (let [^I32 d (add-decl rules decls owner name from end 0
+                             (property-of b toks name))]
         (if (>= bang 0)
           (decl-set decls d (df-important) 1)))
       (return (skip-group ev (+ j 2) to)))))
@@ -444,7 +454,7 @@
           (if (== k (pe-qualified))
             (set j (read-qualified rules sels jobs ev toks j to owner b n))
             (if (== k (pe-declaration))
-              (set j (read-declaration rules decls ev toks j to owner stop))
+              (set j (read-declaration rules decls ev toks b j to owner stop))
               (set j (+ j 2)))))))
     (return 0)))
 

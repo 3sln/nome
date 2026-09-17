@@ -1,0 +1,30 @@
+#!/bin/sh
+# Does nome read its property table correctly?
+#
+#     kin/scripts/props           every property
+#     kin/scripts/props margin    only names containing that
+#     kin/scripts/props margin -v and the first few failures
+#
+# NOT CONFORMANCE EVIDENCE -- see the header of `props.go`. It scores the
+# READING of the table, not the table.
+#
+# NOT A GATE YET, on the terms P2.6e settled. The number is here to not fall.
+set -e
+cd "$(dirname "$0")/../.."
+repo=$(pwd)
+
+command -v go > /dev/null || { echo "  SKIP go not on PATH"; exit 0; }
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/nome-props.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+
+./kin/scripts/emit > /dev/null
+for m in props propname csstokens cssvalues colornames media mediafeatures dom tags tree tokens entities cells cssparse selectors sheet; do
+  mkdir -p "$work/$m"
+  cp "gen/go/$m/$m.go" "$work/$m/"
+done
+mkdir -p "$work/port"
+cp host/go/port/port.go "$work/port/"
+printf 'module nome\n\ngo 1.21\n' > "$work/go.mod"
+cp kin/scripts/props.go "$work/main.go"
+cd "$work" && go run . "$repo/test/props" "$1" "$2"

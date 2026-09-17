@@ -1,0 +1,152 @@
+;; P2.11: looking a property up.
+;;
+;; The table is `nome.props`, generated from a published data file. This is
+;; the reading of it: a name to a row, and a row to what the cascade needs --
+;; whether the property inherits, what its initial value is, and which
+;; longhands it expands into.
+;;
+;; A PROPERTY NAME IS ASCII CASE-INSENSITIVE and nothing wider, which is the
+;; same rule every other CSS keyword follows. It is also compared DECODED,
+;; because `\6D argin` is `margin` and a stylesheet that could escape its way
+;; past a property check would be a stylesheet that could set a property the
+;; engine thought it had rejected.
+(ns nome.propname
+  (:require [nome.lang :refer [I32 Blob Cells]]
+            [nome.port :refer [cells-at cells-push cells-len cells-set cells-drop]]
+            [nome.csstokens :refer [name-cp name-next]]
+            [nome.props :refer [prop-byte prop-at prop-count initial-byte
+                                longhand-row]]
+            [kin.lang :refer [defn declarefn return let set while if comment
+                              do + - * < > <= >= == != quot]]))
+
+(declarefn fold)
+(declarefn name-cmp)
+(declarefn rem-two)
+(declarefn longhands-of)
+(declarefn longhand-at)
+
+(defn ^:pub ^I32 pf-name [] (return 0))
+(defn ^:pub ^I32 pf-name-len [] (return 1))
+(defn ^:pub ^I32 pf-flags [] (return 2))
+(defn ^:pub ^I32 pf-initial [] (return 3))
+(defn ^:pub ^I32 pf-initial-len [] (return 4))
+(defn ^:pub ^I32 pf-longhand [] (return 5))
+(defn ^:pub ^I32 pf-longhand-count [] (return 6))
+
+(defn ^I32 fold [^I32 c]
+  (if (>= c 65)
+    (if (<= c 90)
+      (return (+ c 32))))
+  (return c))
+
+(defn ^I32 name-cmp [^Blob b ^I32 at ^I32 end ^I32 row]
+  (let [^I32 off (prop-at 0 row (pf-name))
+        ^I32 want (prop-at 0 row (pf-name-len))
+        ^:mut ^I32 j at
+        ^:mut ^I32 k 0]
+    (while (< j end)
+      (do (if (>= k want)
+            (return 1))
+          (let [^I32 a (fold (name-cp b j end))
+                ^I32 c (prop-byte 0 (+ off k))]
+            (if (< a c) (return -1))
+            (if (> a c) (return 1)))
+          (set j (name-next b j end))
+          (set k (+ k 1))))
+    (if (< k want)
+      (return -1))
+    (return 0)))
+
+(defn ^:pub ^I32 property-row [^Blob b ^I32 at ^I32 end]
+  (comment "The row for a property name, or -1. A binary search, because the")
+  (comment "table is generated sorted and there are five hundred of them.")
+  (let [^:mut ^I32 lo 0
+        ^:mut ^I32 hi (prop-count 0)]
+    (while (< lo hi)
+      (let [^I32 mid (+ lo (quot (- hi lo) 2))
+            ^I32 c (name-cmp b at end mid)]
+        (if (== c 0)
+          (return mid))
+        (if (< c 0)
+          (set hi mid)
+          (set lo (+ mid 1)))))
+    (return -1)))
+
+(defn ^:pub ^I32 property-of [^Blob b ^Cells toks ^I32 t]
+  (comment "The property a declaration's name token names, or -1.")
+  (let [^I32 at (cells-at toks (+ t 1))]
+    (return (property-row b at (+ at (cells-at toks (+ t 2)))))))
+
+(defn ^:pub ^I32 inherits [^I32 row]
+  (if (== (rem-two (prop-at 0 row (pf-flags))) 1)
+    (return 1))
+  (return 0))
+
+(defn ^I32 rem-two [^I32 v]
+  (return (- v (* (quot v 2) 2))))
+
+(defn ^:pub ^I32 is-shorthand [^I32 row]
+  (if (> (prop-at 0 row (pf-longhand-count)) 0)
+    (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 initial-at [^I32 row]
+  (return (prop-at 0 row (pf-initial))))
+
+(defn ^:pub ^I32 initial-len [^I32 row]
+  (return (prop-at 0 row (pf-initial-len))))
+
+(defn ^:pub ^I32 initial-char [^I32 i]
+  (return (initial-byte 0 i)))
+
+(defn ^:pub ^I32 longhand-at [^I32 row ^I32 k]
+  (comment "The `k`th DIRECT longhand of a shorthand. A shorthand may name")
+  (comment "another -- `border` names `border-width`, which names")
+  (comment "`border-top-width` -- so expanding the whole way is a walk.")
+  (return (longhand-row 0 (+ (prop-at 0 row (pf-longhand)) k))))
+
+(defn ^:pub ^I32 longhands-of [^I32 row]
+  (return (prop-at 0 row (pf-longhand-count))))
+
+(defn ^:pub ^I32 expand [^:mut ^Cells out ^I32 row]
+  (comment "Every LONGHAND a property stands for, pushed onto `out`, with")
+  (comment "the property itself if it is one already. Breadth first over a")
+  (comment "worklist rather than a recursion, for the reason everything else")
+  (comment "in this project uses one: the depth belongs to the table and")
+  (comment "not to a call stack.")
+  (comment "")
+  (comment "Answers how many were pushed.")
+  (let [^I32 mark (cells-len out)]
+    (cells-push out row)
+    (let [^:mut ^I32 i mark]
+      (while (< i (cells-len out))
+        (let [^I32 r (cells-at out i)
+              ^I32 n (longhands-of r)]
+          (if (== n 0)
+            (set i (+ i 1))
+            (do (let [^:mut ^I32 k 0]
+                  (while (< k n)
+                    (do (cells-push out (longhand-at r k))
+                        (set k (+ k 1)))))
+                ;; The shorthand itself is not a longhand, so it is
+                ;; overwritten by the last of its children and the list
+                ;; closes up. A `Cells` has no remove-in-place, and moving
+                ;; one cell is cheaper than shifting the rest.
+                (cells-set out i (cells-at out (- (cells-len out) 1)))
+                (cells-drop out (- (cells-len out) 1)))))))
+    (return (- (cells-len out) mark))))
+
+(defn ^:pub ^I32 probe [^:mut ^Cells out ^Blob b ^I32 at ^I32 end]
+  (comment "Through the identity gate: a lookup, what it says, and the full")
+  (comment "longhand expansion -- which is the one answer here that is")
+  (comment "computed rather than read out of a table.")
+  (let [^I32 row (property-row b at end)]
+    (if (< row 0)
+      (return -1))
+    (let [^I32 n (expand out row)
+          ^:mut ^I32 acc (+ (* row 4) (* (inherits row) 2))
+          ^:mut ^I32 i 0]
+      (while (< i n)
+        (do (set acc (+ (* acc 31) (cells-at out i)))
+            (set i (+ i 1))))
+      (return (+ (* acc 8) n)))))
