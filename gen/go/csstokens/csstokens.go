@@ -255,6 +255,29 @@ func CsSpace(c int32) int32 {
 	return 0
 }
 
+func CsNonprintable(c int32) int32 {
+	// A NON-PRINTABLE CODE POINT, which is only ever asked about inside
+	// an unquoted url -- where one makes the whole thing a bad url.
+	// `url(\x01)` is not a url with a control character in it; it is an
+	// error, and the spec is explicit so that a control character
+	// cannot be smuggled into a fetch.
+	if c <= 8 {
+		return 1
+	}
+	if c == 11 {
+		return 1
+	}
+	if c >= 14 {
+		if c <= 31 {
+			return 1
+		}
+	}
+	if c == 127 {
+		return 1
+	}
+	return 0
+}
+
 func CsNewline(c int32) int32 {
 	// A newline for tokenizing: LF, CR or FF. Input preprocessing would
 	// fold CR and CRLF to LF before any of this, and nome does not do
@@ -795,6 +818,9 @@ func urlToken(s *port.Cells, b []byte, i int32, n int32, from0 int32) int32 {
 			return urlGone(s, b, j, n, from0)
 		}
 		if c == cLparen() {
+			return urlGone(s, b, j, n, from0)
+		}
+		if CsNonprintable(at(b, j, n)) == 1 {
 			return urlGone(s, b, j, n, from0)
 		}
 		if c == cBackslash() {

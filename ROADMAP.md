@@ -653,8 +653,24 @@ live with it.
     - **`url` is compared DECODED**: `\75 rl(` is a url token. Comparing the
       raw span is the obvious reading and wrong, and a stylesheet that could
       escape its way past a url check would be a way past a resource policy.
-  - [ ] The parser: at-rules, qualified rules, declaration blocks, and the
-    `consume a component value` recursion.
+  - [~] **The parser. 60 of 69 (87.0%)**; `bb cssparse`. Corpus from
+    [servo/rust-cssparser](https://github.com/servo/rust-cssparser/tree/main/src/css-parsing-tests),
+    CC0 — the canonical one for Syntax L3, by the author of `cssparser`.
+
+    Tokens in, a **nested event stream** out: opens, closes and token
+    references. An event refers to a token BY INDEX and never copies it,
+    because a selector parser wants the token range of a prelude and a value
+    parser wants the range of a declaration's value — neither wants a copy.
+
+    **`consume a component value` is not recursive here.** A recursive descent
+    over `((((…` a million deep is a stack overflow in every language kin
+    targets and CSS Syntax puts no bound on nesting, so the depth lives in a
+    `Cells` of the closers still expected — the same primitive the tree
+    builder's stack of open elements is.
+    - [ ] The last 9: mostly `component_value_list` edges around U+0080-ish
+      code points, and `@charset` in a rule list, which `cssparser` treats
+      specially.
+  - [ ] `@media`/`@supports` condition grammar, and the `one_*` entry points.
 - [ ] **P2.10 — Selector parsing** and matching, including shadow-crossing
   selectors (`:host`, `::slotted`, `::part`).
 - [ ] **P2.11 — Value parsing** per property grammar.
@@ -923,6 +939,8 @@ would rather kin stayed still).
 | [ ] | D42 | A probe that decides whether to emit must not itself emit | `a&amp;b` came out `charref, "a", "b"`: deciding whether to flush the pending text requires knowing whether this is a reference, and finding that out had already emitted one. The parse functions are pure and the caller emits |
 | [ ] | D40 | Go's unit is `{:name <package> :qualified <import path>}` on the target, not a kin change | kin already carries both: `unit-import` reads `:qualified` for a header, `default-cross-unit` reads `:name` for a reference. The target describes its own language, as `:reserved` and `:local-name` do |
 | [ ] | D41 | `emit` always emits every source, never one | A namespace resolves a reference against what another EXPORTS, and a generated namespace's exports exist only once it is analysed. `emit-all!` walks the DAG and is atomic over the batch |
+| [ ] | D84 | A parse event refers to a token BY INDEX and never copies it | A selector parser wants the token range of a prelude; a value parser wants the range of a declaration's value. Neither wants a copy, so a rule is described as positions in the token stream that is still sitting there -- the same decision the tokenizer made about the input |
+| [ ] | D83 | `consume a component value` uses an explicit `Cells` of expected closers, not recursion | A recursive descent over `((((…` a million deep overflows the stack in every language kin targets, and CSS Syntax bounds nesting nowhere -- so the depth has to live where a document cannot exhaust it. My first attempt hand-rolled three slots, which is shallower than `@media (min-width: calc(1px + 2px))` |
 | [ ] | D82 | `url` is matched against the DECODED name, and NUL becomes U+FFFD at the point a code point is read | Both are spec, and both are the reading that is not obvious. The url one has teeth beyond conformance: a name that could escape its way past a `url` check would be a way past a resource policy. The NUL one is input preprocessing done lazily, because a pass would move every offset in the file |
 | [ ] | D81 | A CSS token spans its SOURCE, delimiters and all, never its value | A value cannot be a span -- an escape is more bytes than the character it denotes -- so the delimiters are the only honest boundary, and the corpus records them the same way. The same conclusion HTML's character references forced |
 | [ ] | D80 | A shadow root and a template's contents hang off an element by `nf-shadow`, a second edge that is not tree structure | "Not in the document" is exactly "not reachable by a tree walk", so contents cannot be children. One cell per node buys both, and `first-child` stays the only way down |

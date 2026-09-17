@@ -192,6 +192,28 @@ pub fn cs_space(c: i32) -> i32 {
     }
     return 0;
 }
+pub fn cs_nonprintable(c: i32) -> i32 {
+    // A NON-PRINTABLE CODE POINT, which is only ever asked about inside
+    // an unquoted url -- where one makes the whole thing a bad url.
+    // `url(\x01)` is not a url with a control character in it; it is an
+    // error, and the spec is explicit so that a control character
+    // cannot be smuggled into a fetch.
+    if c <= 8 {
+        return 1;
+    }
+    if c == 11 {
+        return 1;
+    }
+    if c >= 14 {
+        if c <= 31 {
+            return 1;
+        }
+    }
+    if c == 127 {
+        return 1;
+    }
+    return 0;
+}
 pub fn cs_newline(c: i32) -> i32 {
     // A newline for tokenizing: LF, CR or FF. Input preprocessing would
     // fold CR and CRLF to LF before any of this, and nome does not do
@@ -705,6 +727,9 @@ pub(crate) fn url_token(mut s: &mut crate::port::Cells, b: &[u8], i: i32, n: i32
             return url_gone(s, b, j, n, from0);
         }
         if c == c_lparen() {
+            return url_gone(s, b, j, n, from0);
+        }
+        if cs_nonprintable(at(b, j, n)) == 1 {
             return url_gone(s, b, j, n, from0);
         }
         if c == c_backslash() {

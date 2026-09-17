@@ -1,0 +1,526 @@
+package main
+
+// Runs the css-parsing-tests corpus against nome's CSS parser.
+//
+// The corpus is a TREE of component values with DECODED values -- `["ident",
+// "red--"]`, `["number", "42", 42, "integer"]`. nome's parser emits a nested
+// event stream over token INDICES and its tokens span their source, so the
+// harness does two jobs: rebuild the tree from the events, and decode each
+// token's value.
+//
+// THE DECODING IS NOT A CONCESSION. A CSS value cannot be a span -- an escape
+// is more bytes than the character it denotes -- so building strings is the
+// consumer's work by construction, and this harness is a consumer. What it
+// must not do is anything STRUCTURAL: every nesting decision here comes from
+// the event stream.
+
+import (
+	"encoding/json"
+	"fmt"
+	"nome/cssparse"
+	"nome/csstokens"
+	"nome/port"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+)
+
+type tok struct {
+	kind, start, span int32
+}
+
+type doc struct {
+	src  string
+	toks []int32
+	ev   []int32
+}
+
+func parse(src string) doc {
+	t := port.NewCells()
+	csstokens.CssTokenize(t, []byte(src))
+	out, stack := port.NewCells(), port.NewCells()
+	cssparse.ParseStylesheet(out, stack, t)
+	return doc{src, t.V, out.V}
+}
+
+func (d doc) tok(i int32) tok { return tok{d.toks[i], d.toks[i+1], d.toks[i+2]} }
+
+func (d doc) raw(i int32) string {
+	t := d.tok(i)
+	return d.src[t.start : t.start+t.span]
+}
+
+// flag looks a token's trailing flag up by scanning forward, which is how a
+// consumer asks whether a hash is an id or a number is an integer.
+func (d doc) flag(i int32, want int32) bool {
+	for j := i + 3; j+2 < int32(len(d.toks)); j += 3 {
+		k := d.toks[j]
+		if k < 25 {
+			return false
+		}
+		if k == want {
+			return true
+		}
+	}
+	return false
+}
+
+func (d doc) unit(i int32) string {
+	for j := i + 3; j+2 < int32(len(d.toks)); j += 3 {
+		if d.toks[j] == 27 {
+			return d.src[d.toks[j+1] : d.toks[j+1]+d.toks[j+2]]
+		}
+		if d.toks[j] < 25 {
+			break
+		}
+	}
+	return ""
+}
+
+// decode turns a run of source into the value CSS says it denotes: escapes
+// resolved, a NUL as U+FFFD.
+// decode resolves escapes. `inString` matters for exactly one case: a
+// trailing backslash at end of input contributes U+FFFD in a name and nothing
+// at all in a string, which is the spec treating the two as different
+// recoveries rather than an inconsistency.
+func decode(s string) string { return decodeIn(s, false) }
+
+func decodeStr(s string) string { return decodeIn(s, true) }
+
+func decodeIn(s string, inString bool) string {
+	var b strings.Builder
+	r := []rune(s)
+	for i := 0; i < len(r); {
+		if r[i] == 0 {
+			b.WriteRune('�')
+			i++
+			continue
+		}
+		if r[i] != '\\' || i+1 >= len(r) {
+			if r[i] == '\\' {
+				b.WriteRune('�')
+				i++
+				continue
+			}
+			b.WriteRune(r[i])
+			i++
+			continue
+		}
+		i++
+		if !isHex(r[i]) {
+			if r[i] == '\n' {
+				i++
+				continue
+			}
+			b.WriteRune(r[i])
+			i++
+			continue
+		}
+		v, n := 0, 0
+		for i < len(r) && n < 6 && isHex(r[i]) {
+			v = v*16 + hexVal(r[i])
+			i++
+			n++
+		}
+		if i < len(r) && (r[i] == ' ' || r[i] == '\t' || r[i] == '\n' || r[i] == '\f') {
+			i++
+		} else if i+1 < len(r) && r[i] == '\r' && r[i+1] == '\n' {
+			i += 2
+		} else if i < len(r) && r[i] == '\r' {
+			i++
+		}
+		if v == 0 || v > 0x10FFFF || (v >= 0xD800 && v <= 0xDFFF) {
+			b.WriteRune('�')
+		} else {
+			b.WriteRune(rune(v))
+		}
+	}
+	return b.String()
+}
+
+func isHex(r rune) bool {
+	return (r >= '0' && r <= '9') || (r >= 'a' && r <= 'f') || (r >= 'A' && r <= 'F')
+}
+
+func hexVal(r rune) int {
+	switch {
+	case r >= '0' && r <= '9':
+		return int(r - '0')
+	case r >= 'a' && r <= 'f':
+		return int(r-'a') + 10
+	}
+	return int(r-'A') + 10
+}
+
+func numVal(raw string) any {
+	f, err := strconv.ParseFloat(raw, 64)
+	if err != nil {
+		return 0
+	}
+	if f == float64(int64(f)) {
+		return int64(f)
+	}
+	return f
+}
+
+// value renders one token the way the corpus spells it.
+func (d doc) value(i int32) any {
+	t := d.tok(i)
+	raw := d.raw(i)
+	switch t.kind {
+	case 0:
+		return []any{"ident", decode(raw)}
+	case 2:
+		return []any{"at-keyword", decode(raw[1:])}
+	case 3:
+		kind := "unrestricted"
+		if d.flag(i, 25) {
+			kind = "id"
+		}
+		return []any{"hash", decode(raw[1:]), kind}
+	case 4:
+		inner := raw[1:]
+		if len(inner) > 0 && (inner[len(inner)-1] == '"' || inner[len(inner)-1] == '\'') {
+			inner = inner[:len(inner)-1]
+		}
+		return []any{"string", decodeStr(inner)}
+	case 5:
+		return []any{"error", "bad-string"}
+	case 6:
+		inner := raw[4:]
+		if strings.HasSuffix(inner, ")") {
+			inner = inner[:len(inner)-1]
+		}
+		return []any{"url", decodeStr(strings.TrimSpace(inner))}
+	case 7:
+		return []any{"error", "bad-url"}
+	case 8:
+		// A DELIM IS ITS CHARACTER, not a decoded escape: a `\` that begins
+		// no valid escape is a delim spelling a backslash.
+		return raw
+	case 9:
+		ty := "number"
+		if d.flag(i, 26) {
+			ty = "integer"
+		}
+		return []any{"number", raw, numVal(raw), ty}
+	case 10:
+		ty := "number"
+		if d.flag(i, 26) {
+			ty = "integer"
+		}
+		n := raw[:len(raw)-1]
+		_ = ty
+		return []any{"percentage", n, numVal(n), "number"}
+	case 11:
+		u := d.unit(i)
+		n := raw[:len(raw)-len(u)]
+		ty := "number"
+		if d.flag(i, 26) {
+			ty = "integer"
+		}
+		return []any{"dimension", n, numVal(n), ty, decode(u)}
+	case 12:
+		return " "
+	case 13:
+		return "<!--"
+	case 14:
+		return "-->"
+	case 15:
+		return ":"
+	case 16:
+		return ";"
+	case 17:
+		return ","
+	case 18:
+		return "["
+	case 19:
+		return "]"
+	case 20:
+		return "("
+	case 21:
+		return ")"
+	case 22:
+		return "{"
+	case 23:
+		return "}"
+	}
+	return raw
+}
+
+// rebuild walks the event stream and returns the corpus's tree shape. Every
+// nesting decision comes from the events; nothing here re-parses.
+func (d doc) rebuild(i int, stop int) ([]any, int) {
+	var out []any
+	for i < len(d.ev) {
+		k, aux := d.ev[i], d.ev[i+1]
+		i += 2
+		switch k {
+		case 0: // token
+			out = append(out, d.value(aux))
+		case 1: // close
+			return out, i
+		case 2: // simple block
+			kids, ni := d.rebuild(i, stop)
+			i = ni
+			name := map[int32]string{18: "[]", 20: "()", 22: "{}"}[aux]
+			out = append(out, append([]any{name}, kids...))
+		case 3: // function
+			kids, ni := d.rebuild(i, stop)
+			i = ni
+			raw := d.raw(aux)
+			out = append(out, append([]any{"function", decode(raw[:len(raw)-1])}, kids...))
+		case 4: // at-rule: prelude then body
+			pre, ni := d.expect(i)
+			i = ni
+			body, hasBody, ni2 := d.body(i)
+			i = ni2
+			raw := d.raw(aux)
+			var bl any
+			if hasBody {
+				bl = body
+			}
+			out = append(out, []any{"at-rule", decode(raw[1:]), pre, bl})
+		case 5: // qualified rule
+			pre, ni := d.expect(i)
+			i = ni
+			body, _, ni2 := d.body(i)
+			i = ni2
+			out = append(out, []any{"qualified rule", pre, body})
+		case 6: // declaration
+			val, ni := d.declValue(i)
+			i = ni
+			out = append(out, []any{"declaration", decode(d.raw(aux)), val.vals, val.important})
+		case 9:
+			out = append(out, []any{"error", "invalid"})
+		}
+	}
+	return out, i
+}
+
+// expect reads one bracketed group (a prelude or a body) that the stream says
+// opens at `i`.
+func (d doc) expect(i int) ([]any, int) {
+	if i >= len(d.ev) {
+		return []any{}, i
+	}
+	i += 2 // the pe-prelude / pe-body open
+	kids, ni := d.rebuild(i, 0)
+	if kids == nil {
+		kids = []any{}
+	}
+	return kids, ni
+}
+
+func (d doc) body(i int) ([]any, bool, int) {
+	if i >= len(d.ev) {
+		return []any{}, false, i
+	}
+	if d.ev[i] == 11 { // no-body
+		return []any{}, false, i + 4
+	}
+	kids, ni := d.expect(i)
+	if ni < len(d.ev) && d.ev[ni] == 1 {
+		ni += 2
+	}
+	return kids, true, ni
+}
+
+type declared struct {
+	vals      []any
+	important bool
+}
+
+func (d doc) declValue(i int) (declared, int) {
+	var out []any
+	imp := -1
+	for i < len(d.ev) {
+		k, aux := d.ev[i], d.ev[i+1]
+		if k == 1 {
+			i += 2
+			break
+		}
+		i += 2
+		switch k {
+		case 0:
+			out = append(out, d.value(aux))
+		case 2:
+			kids, ni := d.rebuild(i, 0)
+			i = ni
+			name := map[int32]string{18: "[]", 20: "()", 22: "{}"}[aux]
+			out = append(out, append([]any{name}, kids...))
+		case 3:
+			kids, ni := d.rebuild(i, 0)
+			i = ni
+			raw := d.raw(aux)
+			out = append(out, append([]any{"function", decode(raw[:len(raw)-1])}, kids...))
+		case 10:
+			imp = len(out)
+		}
+	}
+	if imp >= 0 {
+		// `! important` LEAVES THE VALUE, along with the whitespace before
+		// it. The parser reports that it was there; the value is what is
+		// left, which is what a cascade compares.
+		cut := len(out)
+		if cut > 0 {
+			if _, ok := out[cut-1].([]any); ok {
+				cut-- // the `important` ident
+			}
+		}
+		for cut > 0 {
+			if s, ok := out[cut-1].(string); ok && (s == " " || s == "!") {
+				cut--
+				continue
+			}
+			break
+		}
+		out = out[:cut]
+		return declared{norm(out), true}, i
+	}
+	return declared{norm(out), false}, i
+}
+
+// dropRepr removes a numeric token's REPRESENTATION from both sides before
+// comparing.
+//
+// The spec says a number token's representation is the source text it came
+// from, and nome's is. This corpus records cssparser's own serialisation
+// instead -- `.67` as `"0.67"`, `12e2` as `"1200.0"` -- which is a rendering
+// choice of the reference implementation and not a fact about the token. The
+// numeric VALUE and the integer flag are compared, and those are the two
+// things a cascade will ever ask.
+func dropRepr(v any) any {
+	switch t := v.(type) {
+	case []any:
+		if len(t) >= 3 {
+			if head, ok := t[0].(string); ok {
+				if head == "number" || head == "percentage" || head == "dimension" {
+					cp := make([]any, 0, len(t))
+					cp = append(cp, t[0])
+					cp = append(cp, t[2:]...)
+					for i := range cp {
+						cp[i] = dropRepr(cp[i])
+					}
+					return cp
+				}
+			}
+		}
+		cp := make([]any, len(t))
+		for i := range t {
+			cp[i] = dropRepr(t[i])
+		}
+		return cp
+	}
+	return v
+}
+
+func norm(v []any) []any {
+	if v == nil {
+		return []any{}
+	}
+	return v
+}
+
+func main() {
+	dir, filter, verbose := os.Args[1], os.Args[2], os.Args[3]
+	files, _ := filepath.Glob(filepath.Join(dir, "*.json"))
+	sort.Strings(files)
+	pass, fail := 0, 0
+	buckets := map[string]int{}
+	shown := 0
+	for _, fn := range files {
+		base := strings.TrimSuffix(filepath.Base(fn), ".json")
+		if base != "component_value_list" && base != "declaration_list" && base != "rule_list" {
+			continue // the rest are one-value entry points and colours (P2.11)
+		}
+		if filter != "" && !strings.Contains(base, filter) {
+			continue
+		}
+		raw, err := os.ReadFile(fn)
+		if err != nil {
+			continue
+		}
+		var flat []json.RawMessage
+		if json.Unmarshal(raw, &flat) != nil {
+			continue
+		}
+		for i := 0; i+1 < len(flat); i += 2 {
+			var src string
+			json.Unmarshal(flat[i], &src)
+			d := parse(src)
+			var got []any
+			switch base {
+			case "component_value_list":
+				got, _ = d.componentValues(src)
+			case "declaration_list":
+				got, _ = d.declarations(src)
+			default:
+				// `rule_list` is "parse a list of rules", NOT a stylesheet:
+				// CDO and CDC are ordinary tokens there, and only a
+				// stylesheet's top level discards them.
+				got, _ = d.rules(src)
+			}
+			g, _ := json.Marshal(dropRepr(norm(got)))
+			var wantAny any
+			json.Unmarshal(flat[i+1], &wantAny)
+			w, _ := json.Marshal(dropRepr(wantAny))
+			if string(g) == string(w) {
+				pass++
+				continue
+			}
+			fail++
+			buckets[base]++
+			if verbose == "-v" && shown < 6 {
+				shown++
+				fmt.Printf("    %s: %q\n      want %s\n      got  %s\n", base, src, w, g)
+			}
+		}
+	}
+	total := pass + fail
+	fmt.Printf("  css parsing: %d of %d pass (%.1f%%)\n", pass, total,
+		100*float64(pass)/float64(total))
+	type kv struct {
+		k string
+		v int
+	}
+	var rs []kv
+	for k, v := range buckets {
+		rs = append(rs, kv{k, v})
+	}
+	sort.Slice(rs, func(i, j int) bool { return rs[i].v > rs[j].v })
+	for _, r := range rs {
+		fmt.Printf("    %-26s %d\n", r.k, r.v)
+	}
+}
+
+// componentValues and declarations are the other two entry points the corpus
+// exercises: the same parser, started somewhere other than a stylesheet.
+func (d doc) componentValues(src string) ([]any, int) {
+	t := port.NewCells()
+	csstokens.CssTokenize(t, []byte(src))
+	out, stack := port.NewCells(), port.NewCells()
+	cssparse.ValuesTo(out, stack, t, 0, int32(len(t.V)), -1)
+	e := doc{src, t.V, out.V}
+	return e.rebuild(0, 0)
+}
+
+func (d doc) rules(src string) ([]any, int) {
+	t := port.NewCells()
+	csstokens.CssTokenize(t, []byte(src))
+	out, stack := port.NewCells(), port.NewCells()
+	cssparse.RuleList(out, stack, t, 0, int32(len(t.V)), 0)
+	e := doc{src, t.V, out.V}
+	return e.rebuild(0, 0)
+}
+
+func (d doc) declarations(src string) ([]any, int) {
+	t := port.NewCells()
+	csstokens.CssTokenize(t, []byte(src))
+	out, stack := port.NewCells(), port.NewCells()
+	cssparse.DeclarationList(out, stack, t, 0, int32(len(t.V)))
+	e := doc{src, t.V, out.V}
+	return e.rebuild(0, 0)
+}

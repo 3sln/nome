@@ -194,6 +194,28 @@ public static class Csstokens {
         }
         return 0;
     }
+    public static int CsNonprintable(int c) {
+        // A NON-PRINTABLE CODE POINT, which is only ever asked about inside
+        // an unquoted url -- where one makes the whole thing a bad url.
+        // `url(\x01)` is not a url with a control character in it; it is an
+        // error, and the spec is explicit so that a control character
+        // cannot be smuggled into a fetch.
+        if (c <= 8) {
+            return 1;
+        }
+        if (c == 11) {
+            return 1;
+        }
+        if (c >= 14) {
+            if (c <= 31) {
+                return 1;
+            }
+        }
+        if (c == 127) {
+            return 1;
+        }
+        return 0;
+    }
     public static int CsNewline(int c) {
         // A newline for tokenizing: LF, CR or FF. Input preprocessing would
         // fold CR and CRLF to LF before any of this, and nome does not do
@@ -707,6 +729,9 @@ public static class Csstokens {
                 return UrlGone(s, b, j, n, from0);
             }
             if (c == CLparen()) {
+                return UrlGone(s, b, j, n, from0);
+            }
+            if (CsNonprintable(At(b, j, n)) == 1) {
                 return UrlGone(s, b, j, n, from0);
             }
             if (c == CBackslash()) {
