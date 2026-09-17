@@ -254,6 +254,122 @@ public static class Expand {
         }
         return el;
     }
+    public static int XaShadow() {
+        return 2;
+    }
+    public static int XaChildren() {
+        return 4;
+    }
+    public static int XaState() {
+        return 8;
+    }
+    internal static int HasPart(int flags, int bit) {
+        if (((flags / bit) % 2) == 1) {
+            return 1;
+        }
+        return 0;
+    }
+    internal static int ClearChildren(nome.Port.Cells nodes, int el) {
+        // Every child detached, which is "replace all" -- and the shadow
+        // root is untouched by it, because a shadow root is not a child.
+        // It hangs off `nf-shadow`, which is the whole reason that edge
+        // exists.
+        int more = 1;
+        while (more == 1) {
+            int c = Dom.FirstChild(nodes, el);
+            if (c < 0) {
+                more = 0;
+            } else {
+                Dom.Detach(nodes, c);
+            }
+        }
+        return 0;
+    }
+    internal static int MoveChildren(nome.Port.Cells nodes, int from, int to) {
+        // Every child of `from`, appended to `to` in order. What a fragment
+        // parse leaves behind is a ROOT with the fragment under it, and
+        // what the caller wanted was the fragment.
+        int more = 1;
+        while (more == 1) {
+            int c = Dom.FirstChild(nodes, from);
+            if (c < 0) {
+                more = 0;
+            } else {
+                Dom.Detach(nodes, c);
+                Dom.AppendChild(nodes, to, c);
+            }
+        }
+        return 0;
+    }
+    public static int ApplyAnswer(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells st, nome.Port.Cells afe, nome.Port.Cells toks, nome.Port.Cells scratch, int el, int flags, byte[] shadow, byte[] kids, byte[] state) {
+        // An expander's answer onto its element. Answers the element.
+        // 
+        // THE MARKUP IS PARSED AS A FRAGMENT IN THE ELEMENT'S CONTEXT, so
+        // that a `<td>` an expander writes inside an `<x-row>` parses the
+        // way the same markup would have parsed written by hand -- and
+        // WITH DECLARATIVE SHADOW ROOTS ALLOWED, which SPEC 2.0.1 requires
+        // in its own subsection: the flag is a property of a PARSE and
+        // `innerHTML` does not have it, so every shadow root an expander
+        // wrote would come back an inert `<template>` without this.
+        // 
+        // CHILDREN FIRST, THEN THE SHADOW ROOT, THEN THE ANNOTATION. The
+        // order is not free: the annotation has to end up the FIRST child
+        // (SPEC 2.0.1), so it is written after the children it precedes.
+        int tag = Dom.NodeAt(nodes, el, Dom.NfTag());
+        int space = Dom.NodeAt(nodes, el, Dom.NfNs());
+        if (HasPart(flags, XaChildren()) == 1) {
+            ClearChildren(nodes, el);
+            int root = Tree.BuildFragment(kids, nodes, attrs, text, stack, st, afe, toks, tag, space, 0, 1);
+            MoveChildren(nodes, root, el);
+        }
+        if (HasPart(flags, XaShadow()) == 1) {
+            int root = Tree.BuildFragment(shadow, nodes, attrs, text, stack, st, afe, toks, tag, space, 0, 1);
+            int sh = Dom.NewNode(nodes, Dom.NkShadow(), 0, 0);
+            Dom.NodePut(nodes, sh, Dom.NfShadowMode(), Tree.SrOpen());
+            Dom.NodePut(nodes, sh, Dom.NfParent(), el);
+            Dom.NodePut(nodes, el, Dom.NfShadow(), sh);
+            MoveChildren(nodes, root, sh);
+        }
+        Annotate(nodes, text, scratch, el, flags, state);
+        return el;
+    }
+    internal static int Annotate(nome.Port.Cells nodes, nome.Port.Cells text, nome.Port.Cells scratch, int el, int flags, byte[] state) {
+        // The `nome:expanded` comment, as the element's first child.
+        // 
+        // AN ELEMENT BEARING IT IS NEVER EXPANDED AGAIN, and that is the
+        // whole of the idempotence rule -- shadow-root presence has nothing
+        // to do with it, which is what lets an expander decline one and
+        // what keeps this annotation honest when it does.
+        // 
+        // WRITTEN THROUGH A SCRATCH ARENA because the comment's data is a
+        // run of `text` and the writer reads `text` to escape it: one
+        // arena cannot be both sides of that, which Rust refuses and is
+        // right to.
+        int old = Annot.ExpandedAt(nodes, text, el);
+        if (old >= 0) {
+            Dom.Detach(nodes, old);
+        }
+        nome.Port.CellsDrop(scratch, 0);
+        int sat = 0;
+        int slen = -1;
+        if (HasPart(flags, XaState()) == 1) {
+            sat = Dom.TextSpan(text, state, 0, nome.Port.BlobLen(state), 0);
+            slen = Dom.TextLen(text, sat);
+        }
+        Annot.WriteExpanded(scratch, text, sat, slen);
+        int at = nome.Port.CellsLen(text);
+        int k = 0;
+        while (k < nome.Port.CellsLen(scratch)) {
+            int c = nome.Port.CellsAt(scratch, k);
+            nome.Port.CellsPush(text, c);
+            k += 1;
+        }
+        int span = nome.Port.CellsLen(text) - at;
+        int cn = Dom.NewNode(nodes, Dom.NkComment(), at, span);
+        int first = Dom.FirstChild(nodes, el);
+        Dom.InsertBefore(nodes, el, cn, first);
+        return cn;
+    }
     internal static int MixRun(nome.Port.Cells @out, int n) {
         // The list `out` holds, as one integer -- members and order both,
         // because a count alone would not catch a list built backwards.

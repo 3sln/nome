@@ -126,6 +126,11 @@ pub fn sts(mut st: &mut crate::port::Cells, f: i32, v: i32) -> i32 {
     return 0;
 }
 pub fn state_init(mut st: &mut crate::port::Cells) -> i32 {
+    // EMPTIED FIRST, because `init` has to mean it. The cells above the
+    // header are the stack of template insertion modes, and a second
+    // init that only pushed a second header would leave `tms-count`
+    // measuring the first one.
+    crate::port::cells_drop(st, 0);
     let mut i: i32 = 0;
     while i < state_size() {
         crate::port::cells_push(st, -1);
@@ -5016,9 +5021,29 @@ pub fn fill_selects(mut nodes: &mut crate::port::Cells, mut attrs: &mut crate::p
     }
     return 0;
 }
+pub(crate) fn clear_scratch(mut stack: &mut crate::port::Cells, mut afe: &mut crate::port::Cells, mut toks: &mut crate::port::Cells) -> i32 {
+    // The three arenas a parse fills and nobody reads afterwards. `st`
+    // is emptied by `state-init`, which is where its header comes
+    // from; the arenas that OUTLIVE a parse -- nodes, attrs, text --
+    // are deliberately not here, because a caller parsing a second
+    // fragment into the same tree means to keep the first.
+    crate::port::cells_drop(stack, 0);
+    crate::port::cells_drop(afe, 0);
+    crate::port::cells_drop(toks, 0);
+    return 0;
+}
 pub fn build(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut st: &mut crate::port::Cells, mut afe: &mut crate::port::Cells, mut toks: &mut crate::port::Cells) -> i32 {
-    // A document. `toks` comes in EMPTY and is filled as parsing goes --
-    // the two are one pass now, not two.
+    // A document. `toks` is filled as parsing goes -- the two are one
+    // pass now, not two.
+    // 
+    // EVERY SCRATCH ARENA IS EMPTIED HERE rather than required to
+    // arrive empty. An entry point whose contract is "hand me
+    // something you have not used" is a trap, and the trap sprang the
+    // moment expansion parsed two fragments in a row with one set of
+    // scratch: the second parse began with the first one's stack of
+    // open elements still on it, and answered `<slot>` with a whole
+    // `<head>` and `<body>` around it.
+    clear_scratch(stack, afe, toks);
     state_init(st);
     let doc: i32 = new_node(nodes, nk_document(), 0, 0);
     sts(st, st_doc(), doc);
@@ -5030,6 +5055,9 @@ pub fn build(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs: &mut crate
 pub fn build_fragment(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut st: &mut crate::port::Cells, mut afe: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, ctx_tag: i32, ctx_ns: i32, ctx_mode: i32, shadow_ok: i32) -> i32 {
     // A token stream into a fragment, parsed AS IF inside `ctx-tag`.
     // Answers the root element; the fragment is its children.
+    // 
+    // The scratch is emptied first, for the reason `build` gives.
+    clear_scratch(stack, afe, toks);
     let root: i32 = fragment_root(b, nodes, text, stack, st, ctx_tag, ctx_ns);
     let n: i32 = crate::port::blob_len(b);
     let mut start: i32 = 0;

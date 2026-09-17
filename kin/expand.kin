@@ -26,21 +26,28 @@
 ;; `propname/expand` uses for a shorthand's longhands.
 (ns nome.expand
   (:require [nome.lang :refer [I32 Blob Cells]]
-            [nome.port :refer [cells-len cells-at cells-push cells-drop]]
+            [nome.port :refer [blob-len cells-len cells-at cells-push
+                               cells-drop]]
             [nome.dom :refer [nf-kind nf-parent nf-first nf-next nf-shadow
+                              nf-shadow-mode nf-start nf-span nf-tag nf-ns
+                              nk-comment
                               nk-element nk-document nk-fragment nk-shadow
-                              node-at node-count first-child nf-attrs
-                              af-name af-name-span
+                              node-at node-count node-put new-node first-child
+                              append-child insert-before detach nf-attrs
+                              af-name af-name-span text-span text-len
                               af-value af-value-span af-next attr-at]]
             [nome.selectors :refer [matches]]
             [nome.annot :refer [decide xd-run xd-stale read-registry
                                 first-registry comment-at comment-len
                                 payload-at payload-len]]
             [nome.registry :refer [register]]
+            [nome.annot :refer [write-expanded expanded-at]]
+            [nome.tree :refer [build-fragment sr-open]]
             [kin.lang :refer [defn declarefn return let set while if comment do
-                              + - * < > <= >= == != quot]]))
+                              + - * < > <= >= == != quot rem]]))
 
 (declarefn query-into)
+(declarefn annotate)
 (declarefn run-eq)
 
 ;; ------------------------------------------------------------ `ctx.attr`
@@ -300,6 +307,131 @@
     (if (>= best 0)
       (return best))
     (return el)))
+
+;; ------------------------------------------------- applying the answer
+;;
+;; An expander answers three independent parts, each optional (SPEC 2.0):
+;;
+;;     { shadow: markup or absent, children: markup or absent,
+;;       state: opaque text or absent }
+;;
+;; `flags` says which arrived, and ABSENT IS NOT EMPTY for the shadow -- empty
+;; markup attaches an empty shadow root and the element renders NOTHING,
+;; because there is no `<slot>` to project into; absent attaches none and the
+;; element renders its light children unchanged. That is why it is three
+;; outcomes and not a string, and the flag is how the difference survives the
+;; port.
+
+(defn ^:pub ^I32 xa-shadow [] (return 2))
+(defn ^:pub ^I32 xa-children [] (return 4))
+(defn ^:pub ^I32 xa-state [] (return 8))
+
+(defn ^I32 has-part [^I32 flags ^I32 bit]
+  (if (== (rem (quot flags bit) 2) 1)
+    (return 1))
+  (return 0))
+
+(defn ^I32 clear-children [^:mut ^Cells nodes ^I32 el]
+  (comment "Every child detached, which is \"replace all\" -- and the shadow")
+  (comment "root is untouched by it, because a shadow root is not a child.")
+  (comment "It hangs off `nf-shadow`, which is the whole reason that edge")
+  (comment "exists.")
+  (let [^:mut ^I32 more 1]
+    (while (== more 1)
+      (let [^I32 c (first-child nodes el)]
+        (if (< c 0)
+          (set more 0)
+          (detach nodes c))))
+    (return 0)))
+
+(defn ^I32 move-children [^:mut ^Cells nodes ^I32 from ^I32 to]
+  (comment "Every child of `from`, appended to `to` in order. What a fragment")
+  (comment "parse leaves behind is a ROOT with the fragment under it, and")
+  (comment "what the caller wanted was the fragment.")
+  (let [^:mut ^I32 more 1]
+    (while (== more 1)
+      (let [^I32 c (first-child nodes from)]
+        (if (< c 0)
+          (set more 0)
+          (do (detach nodes c)
+              (append-child nodes to c)))))
+    (return 0)))
+
+(defn ^:pub ^I32 apply-answer
+  [^:mut ^Cells nodes ^:mut ^Cells attrs ^:mut ^Cells text
+   ^:mut ^Cells stack ^:mut ^Cells st ^:mut ^Cells afe ^:mut ^Cells toks
+   ^:mut ^Cells scratch ^I32 el ^I32 flags ^Blob shadow ^Blob kids
+   ^Blob state]
+  (comment "An expander's answer onto its element. Answers the element.")
+  (comment "")
+  (comment "THE MARKUP IS PARSED AS A FRAGMENT IN THE ELEMENT'S CONTEXT, so")
+  (comment "that a `<td>` an expander writes inside an `<x-row>` parses the")
+  (comment "way the same markup would have parsed written by hand -- and")
+  (comment "WITH DECLARATIVE SHADOW ROOTS ALLOWED, which SPEC 2.0.1 requires")
+  (comment "in its own subsection: the flag is a property of a PARSE and")
+  (comment "`innerHTML` does not have it, so every shadow root an expander")
+  (comment "wrote would come back an inert `<template>` without this.")
+  (comment "")
+  (comment "CHILDREN FIRST, THEN THE SHADOW ROOT, THEN THE ANNOTATION. The")
+  (comment "order is not free: the annotation has to end up the FIRST child")
+  (comment "(SPEC 2.0.1), so it is written after the children it precedes.")
+  (let [^I32 tag (node-at nodes el (nf-tag))
+        ^I32 space (node-at nodes el (nf-ns))]
+    (if (== (has-part flags (xa-children)) 1)
+      (do (clear-children nodes el)
+          (let [^I32 root (build-fragment kids nodes attrs text stack st afe
+                                          toks tag space 0 1)]
+            (move-children nodes root el))))
+    (if (== (has-part flags (xa-shadow)) 1)
+      ;; REPLACING ANY SHADOW ROOT ALREADY THERE, which SPEC 2.0.1 says in
+      ;; those words: the expander is the authority on what this element's
+      ;; shadow should be, and an author-supplied one here is either
+      ;; pre-rendered output from an earlier run or a root for an element
+      ;; nothing has registered.
+      (let [^I32 root (build-fragment shadow nodes attrs text stack st afe
+                                      toks tag space 0 1)
+            ^I32 sh (new-node nodes (nk-shadow) 0 0)]
+        (node-put nodes sh (nf-shadow-mode) (sr-open))
+        (node-put nodes sh (nf-parent) el)
+        (node-put nodes el (nf-shadow) sh)
+        (move-children nodes root sh)))
+    (annotate nodes text scratch el flags state)
+    (return el)))
+
+(defn ^I32 annotate [^:mut ^Cells nodes ^:mut ^Cells text
+                     ^:mut ^Cells scratch ^I32 el ^I32 flags ^Blob state]
+  (comment "The `nome:expanded` comment, as the element's first child.")
+  (comment "")
+  (comment "AN ELEMENT BEARING IT IS NEVER EXPANDED AGAIN, and that is the")
+  (comment "whole of the idempotence rule -- shadow-root presence has nothing")
+  (comment "to do with it, which is what lets an expander decline one and")
+  (comment "what keeps this annotation honest when it does.")
+  (comment "")
+  (comment "WRITTEN THROUGH A SCRATCH ARENA because the comment's data is a")
+  (comment "run of `text` and the writer reads `text` to escape it: one")
+  (comment "arena cannot be both sides of that, which Rust refuses and is")
+  (comment "right to.")
+  (let [^I32 old (expanded-at nodes text el)]
+    (if (>= old 0)
+      (detach nodes old)))
+  (cells-drop scratch 0)
+  (let [^:mut ^I32 sat 0
+        ^:mut ^I32 slen -1]
+    (if (== (has-part flags (xa-state)) 1)
+      (do (set sat (text-span text state 0 (blob-len state) 0))
+          (set slen (text-len text sat))))
+    (write-expanded scratch text sat slen))
+  (let [^I32 at (cells-len text)]
+    (let [^:mut ^I32 k 0]
+      (while (< k (cells-len scratch))
+        (do (let [^I32 c (cells-at scratch k)]
+              (cells-push text c))
+            (set k (+ k 1)))))
+    (let [^I32 span (- (cells-len text) at)
+          ^I32 cn (new-node nodes (nk-comment) at span)
+          ^I32 first (first-child nodes el)]
+      (insert-before nodes el cn first)
+      (return cn))))
 
 ;; ------------------------------------------------------------- the probe
 

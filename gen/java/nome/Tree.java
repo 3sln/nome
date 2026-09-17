@@ -125,6 +125,11 @@ public final class Tree {
         return 0;
     }
     public static int stateInit(nome.Port.Cells st) {
+        // EMPTIED FIRST, because `init` has to mean it. The cells above the
+        // header are the stack of template insertion modes, and a second
+        // init that only pushed a second header would leave `tms-count`
+        // measuring the first one.
+        nome.Port.cellsDrop(st, 0);
         int i = 0;
         while (i < stateSize()) {
             nome.Port.cellsPush(st, -1);
@@ -5015,9 +5020,29 @@ public final class Tree {
         }
         return 0;
     }
+    public static int clearScratch(nome.Port.Cells stack, nome.Port.Cells afe, nome.Port.Cells toks) {
+        // The three arenas a parse fills and nobody reads afterwards. `st`
+        // is emptied by `state-init`, which is where its header comes
+        // from; the arenas that OUTLIVE a parse -- nodes, attrs, text --
+        // are deliberately not here, because a caller parsing a second
+        // fragment into the same tree means to keep the first.
+        nome.Port.cellsDrop(stack, 0);
+        nome.Port.cellsDrop(afe, 0);
+        nome.Port.cellsDrop(toks, 0);
+        return 0;
+    }
     public static int build(byte[] b, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells st, nome.Port.Cells afe, nome.Port.Cells toks) {
-        // A document. `toks` comes in EMPTY and is filled as parsing goes --
-        // the two are one pass now, not two.
+        // A document. `toks` is filled as parsing goes -- the two are one
+        // pass now, not two.
+        // 
+        // EVERY SCRATCH ARENA IS EMPTIED HERE rather than required to
+        // arrive empty. An entry point whose contract is "hand me
+        // something you have not used" is a trap, and the trap sprang the
+        // moment expansion parsed two fragments in a row with one set of
+        // scratch: the second parse began with the first one's stack of
+        // open elements still on it, and answered `<slot>` with a whole
+        // `<head>` and `<body>` around it.
+        clearScratch(stack, afe, toks);
         stateInit(st);
         int doc = Dom.newNode(nodes, Dom.nkDocument(), 0, 0);
         sts(st, stDoc(), doc);
@@ -5029,6 +5054,9 @@ public final class Tree {
     public static int buildFragment(byte[] b, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells st, nome.Port.Cells afe, nome.Port.Cells toks, int ctxTag, int ctxNs, int ctxMode, int shadowOk) {
         // A token stream into a fragment, parsed AS IF inside `ctx-tag`.
         // Answers the root element; the fragment is its children.
+        // 
+        // The scratch is emptied first, for the reason `build` gives.
+        clearScratch(stack, afe, toks);
         int root = fragmentRoot(b, nodes, text, stack, st, ctxTag, ctxNs);
         int n = nome.Port.blobLen(b);
         int start = 0;

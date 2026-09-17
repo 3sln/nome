@@ -5,6 +5,7 @@ use crate::nome::annot::*;
 use crate::nome::dom::*;
 use crate::nome::registry::*;
 use crate::nome::selectors::*;
+use crate::nome::tree::*;
 
 pub fn attr_named(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32, at: i32, span: i32) -> i32 {
     // The attribute record whose name is the run at `at`, or -1. The
@@ -254,6 +255,122 @@ pub fn outermost_pending(reg: &mut crate::port::Cells, was: &mut crate::port::Ce
         return best;
     }
     return el;
+}
+pub fn xa_shadow() -> i32 {
+    return 2;
+}
+pub fn xa_children() -> i32 {
+    return 4;
+}
+pub fn xa_state() -> i32 {
+    return 8;
+}
+pub(crate) fn has_part(flags: i32, bit: i32) -> i32 {
+    if ((flags / bit) % 2) == 1 {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn clear_children(mut nodes: &mut crate::port::Cells, el: i32) -> i32 {
+    // Every child detached, which is "replace all" -- and the shadow
+    // root is untouched by it, because a shadow root is not a child.
+    // It hangs off `nf-shadow`, which is the whole reason that edge
+    // exists.
+    let mut more: i32 = 1;
+    while more == 1 {
+        let c: i32 = first_child(nodes, el);
+        if c < 0 {
+            more = 0;
+        } else {
+            detach(nodes, c);
+        }
+    }
+    return 0;
+}
+pub(crate) fn move_children(mut nodes: &mut crate::port::Cells, from: i32, to: i32) -> i32 {
+    // Every child of `from`, appended to `to` in order. What a fragment
+    // parse leaves behind is a ROOT with the fragment under it, and
+    // what the caller wanted was the fragment.
+    let mut more: i32 = 1;
+    while more == 1 {
+        let c: i32 = first_child(nodes, from);
+        if c < 0 {
+            more = 0;
+        } else {
+            detach(nodes, c);
+            append_child(nodes, to, c);
+        }
+    }
+    return 0;
+}
+pub fn apply_answer(mut nodes: &mut crate::port::Cells, mut attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut st: &mut crate::port::Cells, mut afe: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, mut scratch: &mut crate::port::Cells, el: i32, flags: i32, shadow: &[u8], kids: &[u8], state: &[u8]) -> i32 {
+    // An expander's answer onto its element. Answers the element.
+    // 
+    // THE MARKUP IS PARSED AS A FRAGMENT IN THE ELEMENT'S CONTEXT, so
+    // that a `<td>` an expander writes inside an `<x-row>` parses the
+    // way the same markup would have parsed written by hand -- and
+    // WITH DECLARATIVE SHADOW ROOTS ALLOWED, which SPEC 2.0.1 requires
+    // in its own subsection: the flag is a property of a PARSE and
+    // `innerHTML` does not have it, so every shadow root an expander
+    // wrote would come back an inert `<template>` without this.
+    // 
+    // CHILDREN FIRST, THEN THE SHADOW ROOT, THEN THE ANNOTATION. The
+    // order is not free: the annotation has to end up the FIRST child
+    // (SPEC 2.0.1), so it is written after the children it precedes.
+    let tag: i32 = node_at(nodes, el, nf_tag());
+    let space: i32 = node_at(nodes, el, nf_ns());
+    if has_part(flags, xa_children()) == 1 {
+        clear_children(nodes, el);
+        let root: i32 = build_fragment(kids, nodes, attrs, text, stack, st, afe, toks, tag, space, 0, 1);
+        move_children(nodes, root, el);
+    }
+    if has_part(flags, xa_shadow()) == 1 {
+        let root: i32 = build_fragment(shadow, nodes, attrs, text, stack, st, afe, toks, tag, space, 0, 1);
+        let sh: i32 = new_node(nodes, nk_shadow(), 0, 0);
+        node_put(nodes, sh, nf_shadow_mode(), sr_open());
+        node_put(nodes, sh, nf_parent(), el);
+        node_put(nodes, el, nf_shadow(), sh);
+        move_children(nodes, root, sh);
+    }
+    annotate(nodes, text, scratch, el, flags, state);
+    return el;
+}
+pub(crate) fn annotate(mut nodes: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut scratch: &mut crate::port::Cells, el: i32, flags: i32, state: &[u8]) -> i32 {
+    // The `nome:expanded` comment, as the element's first child.
+    // 
+    // AN ELEMENT BEARING IT IS NEVER EXPANDED AGAIN, and that is the
+    // whole of the idempotence rule -- shadow-root presence has nothing
+    // to do with it, which is what lets an expander decline one and
+    // what keeps this annotation honest when it does.
+    // 
+    // WRITTEN THROUGH A SCRATCH ARENA because the comment's data is a
+    // run of `text` and the writer reads `text` to escape it: one
+    // arena cannot be both sides of that, which Rust refuses and is
+    // right to.
+    let old: i32 = expanded_at(nodes, text, el);
+    if old >= 0 {
+        detach(nodes, old);
+    }
+    crate::port::cells_drop(scratch, 0);
+    let mut sat: i32 = 0;
+    let mut slen: i32 = -1;
+    if has_part(flags, xa_state()) == 1 {
+        sat = text_span(text, state, 0, crate::port::blob_len(state), 0);
+        slen = text_len(text, sat);
+    }
+    write_expanded(scratch, text, sat, slen);
+    let at: i32 = crate::port::cells_len(text);
+    let mut k: i32 = 0;
+    while k < crate::port::cells_len(scratch) {
+        let c: i32 = crate::port::cells_at(scratch, k);
+        crate::port::cells_push(text, c);
+        k += 1;
+    }
+    let span: i32 = crate::port::cells_len(text) - at;
+    let cn: i32 = new_node(nodes, nk_comment(), at, span);
+    let first: i32 = first_child(nodes, el);
+    insert_before(nodes, el, cn, first);
+    return cn;
 }
 pub(crate) fn mix_run(out: &mut crate::port::Cells, n: i32) -> i32 {
     // The list `out` holds, as one integer -- members and order both,

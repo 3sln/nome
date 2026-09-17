@@ -73,6 +73,18 @@ type corpus struct {
 		Force     string  `json:"force"`
 		Outermost string  `json:"outermost"`
 	} `json:"walks"`
+	// APPLYING AN ANSWER: the three parts an expander gives, put onto a
+	// named element, and the tree that comes out -- serialized the way the
+	// tree-construction corpus serializes one, so a reader can see it.
+	Applies []struct {
+		Name     string  `json:"name"`
+		HTML     string  `json:"html"`
+		On       string  `json:"on"`
+		Shadow   *string `json:"shadow"`
+		Children *string `json:"children"`
+		State    *string `json:"state"`
+		Want     string  `json:"want"`
+	} `json:"applies"`
 	Documents []struct {
 		Name      string `json:"name"`
 		HTML      string `json:"html"`
@@ -273,6 +285,39 @@ func main() {
 		}
 	}
 
+	for _, a := range c.Applies {
+		if filter != "" && !strings.Contains(a.Name, filter) {
+			continue
+		}
+		b := []byte(a.HTML)
+		nodes, attrs, text := port.NewCells(), port.NewCells(), port.NewCells()
+		stack, st, afe, toks := port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells()
+		root := tree.Build(b, nodes, attrs, text, stack, st, afe, toks)
+		el := byId(nodes, attrs, text, root, a.On)
+		if el < 0 {
+			note("element: "+a.Name, "#"+a.On, "(absent)")
+			continue
+		}
+		var flags int32
+		sh, kd, stt := []byte{}, []byte{}, []byte{}
+		if a.Shadow != nil {
+			flags |= expand.XaShadow()
+			sh = []byte(*a.Shadow)
+		}
+		if a.Children != nil {
+			flags |= expand.XaChildren()
+			kd = []byte(*a.Children)
+		}
+		if a.State != nil {
+			flags |= expand.XaState()
+			stt = []byte(*a.State)
+		}
+		expand.ApplyAnswer(nodes, attrs, text, port.NewCells(), port.NewCells(),
+			port.NewCells(), port.NewCells(), port.NewCells(), el, flags,
+			sh, kd, stt)
+		eq("apply: "+a.Name, a.Want, show(nodes, attrs, text, el))
+	}
+
 	for _, d := range c.Documents {
 		if filter != "" && !strings.Contains(d.Name, filter) {
 			continue
@@ -326,6 +371,49 @@ func main() {
 	if fail > 0 {
 		os.Exit(1)
 	}
+}
+
+// show serializes one element the way the tree-construction corpus does:
+// `name{attrs}[children]`, with a shadow root written as `#shadow[...]` so
+// that the edge which is not a child reads as the edge it is.
+func show(nodes, attrs, text *port.Cells, n int32) string {
+	switch dom.NodeAt(nodes, n, dom.NfKind()) {
+	case dom.NkText():
+		return "\"" + str(text, dom.NodeAt(nodes, n, dom.NfStart()),
+			dom.NodeAt(nodes, n, dom.NfSpan())) + "\""
+	case dom.NkComment():
+		return "<!--" + str(text, dom.NodeAt(nodes, n, dom.NfStart()),
+			dom.NodeAt(nodes, n, dom.NfSpan())) + "-->"
+	}
+	var sb strings.Builder
+	sb.WriteString(str(text, dom.NodeAt(nodes, n, dom.NfStart()),
+		dom.NodeAt(nodes, n, dom.NfSpan())))
+	if sh := dom.NodeAt(nodes, n, dom.NfShadow()); sh >= 0 {
+		sb.WriteString("#shadow[")
+		first := true
+		for c := dom.FirstChild(nodes, sh); c >= 0; c = dom.NodeAt(nodes, c, dom.NfNext()) {
+			if !first {
+				sb.WriteString(" ")
+			}
+			first = false
+			sb.WriteString(show(nodes, attrs, text, c))
+		}
+		sb.WriteString("]")
+	}
+	if dom.FirstChild(nodes, n) < 0 {
+		return sb.String()
+	}
+	sb.WriteString("[")
+	first := true
+	for c := dom.FirstChild(nodes, n); c >= 0; c = dom.NodeAt(nodes, c, dom.NfNext()) {
+		if !first {
+			sb.WriteString(" ")
+		}
+		first = false
+		sb.WriteString(show(nodes, attrs, text, c))
+	}
+	sb.WriteString("]")
+	return sb.String()
 }
 
 // decision names what `annot.Decide` answered.

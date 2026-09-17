@@ -9,6 +9,7 @@ import (
 	"nome/port"
 	"nome/registry"
 	"nome/selectors"
+	"nome/tree"
 )
 
 func AttrNamed(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, at int32, span int32) int32 {
@@ -270,6 +271,130 @@ func OutermostPending(reg *port.Cells, was *port.Cells, nodes *port.Cells, text 
 		return best
 	}
 	return el
+}
+
+func XaShadow() int32 {
+	return 2
+}
+
+func XaChildren() int32 {
+	return 4
+}
+
+func XaState() int32 {
+	return 8
+}
+
+func hasPart(flags int32, bit int32) int32 {
+	if ((flags / bit) % 2) == 1 {
+		return 1
+	}
+	return 0
+}
+
+func clearChildren(nodes *port.Cells, el int32) int32 {
+	// Every child detached, which is "replace all" -- and the shadow
+	// root is untouched by it, because a shadow root is not a child.
+	// It hangs off `nf-shadow`, which is the whole reason that edge
+	// exists.
+	var more int32 = 1
+	for more == 1 {
+		var c int32 = dom.FirstChild(nodes, el)
+		if c < 0 {
+			more = 0
+		} else {
+			dom.Detach(nodes, c)
+		}
+	}
+	return 0
+}
+
+func moveChildren(nodes *port.Cells, from int32, to int32) int32 {
+	// Every child of `from`, appended to `to` in order. What a fragment
+	// parse leaves behind is a ROOT with the fragment under it, and
+	// what the caller wanted was the fragment.
+	var more int32 = 1
+	for more == 1 {
+		var c int32 = dom.FirstChild(nodes, from)
+		if c < 0 {
+			more = 0
+		} else {
+			dom.Detach(nodes, c)
+			dom.AppendChild(nodes, to, c)
+		}
+	}
+	return 0
+}
+
+func ApplyAnswer(nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, afe *port.Cells, toks *port.Cells, scratch *port.Cells, el int32, flags int32, shadow []byte, kids []byte, state []byte) int32 {
+	// An expander's answer onto its element. Answers the element.
+	//
+	// THE MARKUP IS PARSED AS A FRAGMENT IN THE ELEMENT'S CONTEXT, so
+	// that a `<td>` an expander writes inside an `<x-row>` parses the
+	// way the same markup would have parsed written by hand -- and
+	// WITH DECLARATIVE SHADOW ROOTS ALLOWED, which SPEC 2.0.1 requires
+	// in its own subsection: the flag is a property of a PARSE and
+	// `innerHTML` does not have it, so every shadow root an expander
+	// wrote would come back an inert `<template>` without this.
+	//
+	// CHILDREN FIRST, THEN THE SHADOW ROOT, THEN THE ANNOTATION. The
+	// order is not free: the annotation has to end up the FIRST child
+	// (SPEC 2.0.1), so it is written after the children it precedes.
+	var tag int32 = dom.NodeAt(nodes, el, dom.NfTag())
+	var space int32 = dom.NodeAt(nodes, el, dom.NfNs())
+	if hasPart(flags, XaChildren()) == 1 {
+		clearChildren(nodes, el)
+		var root int32 = tree.BuildFragment(kids, nodes, attrs, text, stack, st, afe, toks, tag, space, 0, 1)
+		moveChildren(nodes, root, el)
+	}
+	if hasPart(flags, XaShadow()) == 1 {
+		var root int32 = tree.BuildFragment(shadow, nodes, attrs, text, stack, st, afe, toks, tag, space, 0, 1)
+		var sh int32 = dom.NewNode(nodes, dom.NkShadow(), 0, 0)
+		dom.NodePut(nodes, sh, dom.NfShadowMode(), tree.SrOpen())
+		dom.NodePut(nodes, sh, dom.NfParent(), el)
+		dom.NodePut(nodes, el, dom.NfShadow(), sh)
+		moveChildren(nodes, root, sh)
+	}
+	annotate(nodes, text, scratch, el, flags, state)
+	return el
+}
+
+func annotate(nodes *port.Cells, text *port.Cells, scratch *port.Cells, el int32, flags int32, state []byte) int32 {
+	// The `nome:expanded` comment, as the element's first child.
+	//
+	// AN ELEMENT BEARING IT IS NEVER EXPANDED AGAIN, and that is the
+	// whole of the idempotence rule -- shadow-root presence has nothing
+	// to do with it, which is what lets an expander decline one and
+	// what keeps this annotation honest when it does.
+	//
+	// WRITTEN THROUGH A SCRATCH ARENA because the comment's data is a
+	// run of `text` and the writer reads `text` to escape it: one
+	// arena cannot be both sides of that, which Rust refuses and is
+	// right to.
+	var old int32 = annot.ExpandedAt(nodes, text, el)
+	if old >= 0 {
+		dom.Detach(nodes, old)
+	}
+	port.CellsDrop(scratch, 0)
+	var sat int32 = 0
+	var slen int32 = -1
+	if hasPart(flags, XaState()) == 1 {
+		sat = dom.TextSpan(text, state, 0, port.BlobLen(state), 0)
+		slen = dom.TextLen(text, sat)
+	}
+	annot.WriteExpanded(scratch, text, sat, slen)
+	var at int32 = port.CellsLen(text)
+	var k int32 = 0
+	for k < port.CellsLen(scratch) {
+		var c int32 = port.CellsAt(scratch, k)
+		port.CellsPush(text, c)
+		k += 1
+	}
+	var span int32 = port.CellsLen(text) - at
+	var cn int32 = dom.NewNode(nodes, dom.NkComment(), at, span)
+	var first int32 = dom.FirstChild(nodes, el)
+	dom.InsertBefore(nodes, el, cn, first)
+	return cn
 }
 
 func mixRun(out *port.Cells, n int32) int32 {

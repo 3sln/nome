@@ -167,6 +167,11 @@ func Sts(st *port.Cells, f int32, v int32) int32 {
 }
 
 func StateInit(st *port.Cells) int32 {
+	// EMPTIED FIRST, because `init` has to mean it. The cells above the
+	// header are the stack of template insertion modes, and a second
+	// init that only pushed a second header would leave `tms-count`
+	// measuring the first one.
+	port.CellsDrop(st, 0)
 	var i int32 = 0
 	for i < StateSize() {
 		port.CellsPush(st, -1)
@@ -5288,9 +5293,30 @@ func FillSelects(nodes *port.Cells, attrs *port.Cells, text *port.Cells, n int32
 	return 0
 }
 
+func clearScratch(stack *port.Cells, afe *port.Cells, toks *port.Cells) int32 {
+	// The three arenas a parse fills and nobody reads afterwards. `st`
+	// is emptied by `state-init`, which is where its header comes
+	// from; the arenas that OUTLIVE a parse -- nodes, attrs, text --
+	// are deliberately not here, because a caller parsing a second
+	// fragment into the same tree means to keep the first.
+	port.CellsDrop(stack, 0)
+	port.CellsDrop(afe, 0)
+	port.CellsDrop(toks, 0)
+	return 0
+}
+
 func Build(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, afe *port.Cells, toks *port.Cells) int32 {
-	// A document. `toks` comes in EMPTY and is filled as parsing goes --
-	// the two are one pass now, not two.
+	// A document. `toks` is filled as parsing goes -- the two are one
+	// pass now, not two.
+	//
+	// EVERY SCRATCH ARENA IS EMPTIED HERE rather than required to
+	// arrive empty. An entry point whose contract is "hand me
+	// something you have not used" is a trap, and the trap sprang the
+	// moment expansion parsed two fragments in a row with one set of
+	// scratch: the second parse began with the first one's stack of
+	// open elements still on it, and answered `<slot>` with a whole
+	// `<head>` and `<body>` around it.
+	clearScratch(stack, afe, toks)
 	StateInit(st)
 	var doc int32 = dom.NewNode(nodes, dom.NkDocument(), 0, 0)
 	Sts(st, StDoc(), doc)
@@ -5303,6 +5329,9 @@ func Build(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, sta
 func BuildFragment(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, afe *port.Cells, toks *port.Cells, ctxTag int32, ctxNs int32, ctxMode int32, shadowOk int32) int32 {
 	// A token stream into a fragment, parsed AS IF inside `ctx-tag`.
 	// Answers the root element; the fragment is its children.
+	//
+	// The scratch is emptied first, for the reason `build` gives.
+	clearScratch(stack, afe, toks)
 	var root int32 = FragmentRoot(b, nodes, text, stack, st, ctxTag, ctxNs)
 	var n int32 = port.BlobLen(b)
 	var start int32 = 0

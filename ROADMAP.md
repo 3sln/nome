@@ -1782,7 +1782,7 @@ live with it.
   `acquire` are continuation-passing; blocking hosts invoke `k` inline.
 - [~] **P2.15 — Annotations.** `<!--nome:registry-->` and `<!--nome:expanded-->`,
   the `--` escaping rule, state round-trip, staleness by token.
-  `kin/annot.kin`; gate `bb annot`, 72 assertions, and in the identity gate as
+  `kin/annot.kin`; gate `bb annot`, 81 assertions, and in the identity gate as
   a ROUND TRIP rather than a spelling — a checksum of the written form alone
   would pass while the decode was broken in all four the same way.
   - [x] **The escaping rule, and it is a closed list.** A payload is written
@@ -1844,7 +1844,7 @@ live with it.
     `outermost-pending` is the amended forcing rule in one function: the
     highest ancestor still waiting, or the element itself when none is.
 
-    Gate: `bb annot`, 72 assertions, and the walk is in the identity gate as
+    Gate: `bb annot`, 81 assertions, and the walk is in the identity gate as
     `expand/walk-probe` — the decision over every element of a document plus
     the walk over the whole of it, against a registry saying `v9` where the
     document's comment says `v3`, so all four answers are in one number.
@@ -1855,9 +1855,27 @@ live with it.
     everything else here waits on, and it is the same shape the resource
     registry already has — name the embedder's thing by a key, let the host
     own the table (D185).
-  - [ ] **Applying the answer**: the shadow markup parsed as a fragment with
-    declarative shadow roots ALLOWED (P2.8 has the flag), the light children
-    replaced when `children` is given, the annotation written.
+  - [x] **Applying the answer**, `expand/apply-answer`. The three parts are
+    independent and each optional, and ABSENT IS NOT EMPTY for the shadow:
+    empty markup attaches an empty shadow root and the element renders
+    nothing, because there is no `<slot>` to project into, while absent
+    attaches none and the element renders its light children unchanged. A
+    flag per part is how that difference survives a port.
+
+    The markup is parsed as a fragment **in the element's own context**, so
+    a `<td>` an expander writes inside an `<x-row>` parses the way the same
+    markup would have by hand — and **with declarative shadow roots
+    allowed**, which SPEC §2.0.1 requires in a subsection of its own: the
+    flag is a property of a PARSE, so without it every shadow root an
+    expander wrote would come back an inert `<template>`.
+
+    Children first, then the shadow root, then the annotation, and the order
+    is not free: the annotation has to end up the FIRST child, so it is
+    written after the children it precedes. An author's shadow root and an
+    older annotation are both replaced. See D188.
+  - [x] **`build` and `build-fragment` empty their scratch**, which is a
+    contract change and a bug fix. See D189 — the row that found it is the
+    only fixture with TWO parts in one answer.
   - [ ] **Cycle detection naming the path**, which needs the expansion stack
     the driver holds.
   - [ ] **Depth and budget limits**, which are two of SPEC §5.5's three
@@ -2189,6 +2207,8 @@ would rather kin stayed still).
 | [ ] | D185 | "kin holds no closures" was WRONG TWICE, and SPEC §2.0.3 now says the core holds none BY CHOICE | The first claim was that kin forbids closures. It does not — `kin.lang` ships no lambda form, but a vocabulary is a map of forms a user writes. The second was that `nome.lang`'s tags settle it. They do not either: a tag names a HOST TYPE per target — `Cells` is `*port.Cells` in Go and `&mut crate::port::Cells` in Rust — and `@kin:link:form:` annotations in the host source make that type's operations kin forms, so an `Expander` tag over a Go `func` or a Rust `Box<dyn Fn>` would work, with the type in the target and the algorithm in kin. What nome actually does is name the embedder's thing by a KEY and reach it through the port — a resource by its URL, an expander by its tag name — so the host owns the table and the core never holds a LIFETIME, which is what four targets disagree about most. flint is not a counterexample: its `TY_CLOSURE` is a Clojure closure held as an object in flint's own heap, an interpreter managing closures as data |
 | [ ] | D186 | The expansion decision takes TWO registries — what is registered now and what the document recorded — and a tag the document's registry never listed is STALE rather than skipped | SPEC §2.0.1's staleness rule is "the token recorded must equal the token registered", and the recorded token is per TAG, in the registry comment, not per element — one expander expands every instance of its tag in a pass, so repeating it per element would be bulk with no extra information. That makes it a comparison between two registries rather than a lookup in one. An element annotated as expanded whose tag the document's registry never listed has no recorded token at all, and no token is a token VALUE rather than an absence, so it cannot equal one: re-expand. The case that does skip is the other way round — nothing registered NOW, where there is nothing to compare against and SPEC says the document is trusted |
 | [ ] | D187 | The expansion walk ENTERS SHADOW ROOTS, and a shadow root is visited after its host and BEFORE the host's light children | An expansion introduces custom elements into a shadow root and nowhere else — an expander's output is a shadow root — so a walk over child lists alone would reach the fixpoint with work left to do. Where the shadow content sits in document order is a question SPEC §2.0.2 does not ask, and any fixed order would be deterministic; this one is the order of the document nome would WRITE, since SPEC §2.0's own example serializes the `<template shadowrootmode>` before the light `<p>body</p>`. So "document order" means one thing whether it is asked of the tree or of the text, which is the property worth having |
+| [ ] | D188 | An expander's answer is applied CHILDREN FIRST, then the shadow root, then the annotation — and the order is not free | The annotation has to end up the FIRST child (SPEC §2.0.1), so it is written after the children it precedes rather than before them. The shadow root sits between the two in the serialized form but is not a child at all — it hangs off `nf-shadow` — so replacing the children cannot disturb it and the two steps are independent. Both an author's shadow root and an older annotation are replaced, which SPEC says of the first in those words: the expander is the authority on what this element's shadow should be |
+| [ ] | D189 | `build` and `build-fragment` EMPTY their scratch arenas rather than requiring them to arrive empty | An entry point whose contract is "hand me something you have not used" is a trap, and it sprang the moment expansion parsed two fragments in a row with one set of scratch: the second parse began with the first one's stack of open elements still on it, and answered `<slot></slot>` with a whole `<head>` and `<body>` wrapped around it. `state-init` now empties `st` too, because a second init that only pushed a second header would leave `tms-count` measuring the first one. The arenas that OUTLIVE a parse — nodes, attrs, text — are deliberately not cleared, because a caller parsing a second fragment into the same tree means to keep the first |
 | [ ] | D126 | The flattened tree answers a node's CHILDREN, not its successor | A flattened `next sibling` would have to know how the node was reached -- as a slot's assignment or as a plain child -- and there is nowhere to keep that. Children at a time needs no memory of the walk, and it is the shape layout wants: a box tree is built from a node's children |
 | [ ] | D125 | A slot's assignment is stored ONE WAY and derived the other | `slotof[n]` is the slot a node went to; a slot's list is the host's children whose `slotof` is that slot, in tree order. Storing the list as well would be storing the same fact twice, and two copies of a fact are a chance for them to disagree -- which is the bug an arena is supposed to make impossible |
 | [ ] | D124 | A pipeline's exit status is the gate, and reading its tail is not | The identity gate had been failing on the Rust arm for a commit, because `check … \| tail -3` shows three of four targets and the pipeline's status is `tail`'s. The rule is to read what the gate RETURNS; a gate whose output is skimmed is a gate that has been turned off |

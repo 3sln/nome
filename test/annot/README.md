@@ -9,9 +9,9 @@ evidence than a standards corpus, and meant to read as such.
 <!--nome:expanded {"figure":3}-->         this element has been expanded
 ```
 
-`bb annot` exits non-zero on any failure. 72 assertions.
+`bb annot` exits non-zero on any failure. 81 assertions.
 
-## Six questions, and the first is the one with a rule in it
+## Seven questions, and the first is the one with a rule in it
 
 **The escaping, both ways.** A payload is written verbatim when it legally can
 be and base64 behind a `b64:` marker when it cannot. The rule matters more than
@@ -77,6 +77,20 @@ worth pointing at is `shadow before light` — an expanded `<x-tabs>` with an
 unexpanded `<x-badge>` inside its shadow root and an unexpanded `<x-card>`
 among its light children, where the badge comes first. That row was checked to
 fail against a walk that does not enter shadow roots at all.
+
+**Applying an answer**, which is the only section that mutates a tree. Nine
+rows, written as `name#shadow[…][children]` so that the edge which is *not* a
+child reads as the edge it is. They pin the parts being independent and
+optional: a declined shadow root leaves the light children rendering, an
+**empty** one attaches a root with no `<slot>` and so renders nothing, and
+`absent` and `empty` are different rows because they are different outcomes.
+
+The row worth pointing at is `both parts`, the only one whose answer has a
+shadow *and* children. It failed when it was written, and what it found was not
+in the expansion code: `build-fragment` required its scratch arenas to arrive
+empty, so the second of two parses in a row began with the first one's stack of
+open elements and answered `<slot></slot>` with a whole `<head>` and `<body>`
+around it.
 
 ## What it does not cover
 

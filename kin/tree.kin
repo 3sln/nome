@@ -167,6 +167,11 @@
   (return 0))
 
 (defn ^:pub ^I32 state-init [^:mut ^Cells st]
+  (comment "EMPTIED FIRST, because `init` has to mean it. The cells above the")
+  (comment "header are the stack of template insertion modes, and a second")
+  (comment "init that only pushed a second header would leave `tms-count`")
+  (comment "measuring the first one.")
+  (cells-drop st 0)
   (let [^:mut ^I32 i 0]
     (while (< i (state-size))
       (do (cells-push st -1)
@@ -4367,11 +4372,32 @@
           (set c (node-at nodes c (nf-next))))))
   (return 0))
 
+(defn ^I32 clear-scratch [^:mut ^Cells stack ^:mut ^Cells afe
+                          ^:mut ^Cells toks]
+  (comment "The three arenas a parse fills and nobody reads afterwards. `st`")
+  (comment "is emptied by `state-init`, which is where its header comes")
+  (comment "from; the arenas that OUTLIVE a parse -- nodes, attrs, text --")
+  (comment "are deliberately not here, because a caller parsing a second")
+  (comment "fragment into the same tree means to keep the first.")
+  (cells-drop stack 0)
+  (cells-drop afe 0)
+  (cells-drop toks 0)
+  (return 0))
+
 (defn ^:pub ^I32 build [^Blob b ^:mut ^Cells nodes ^:mut ^Cells attrs
                         ^:mut ^Cells text ^:mut ^Cells stack ^:mut ^Cells st
                         ^:mut ^Cells afe ^:mut ^Cells toks]
-  (comment "A document. `toks` comes in EMPTY and is filled as parsing goes --")
-  (comment "the two are one pass now, not two.")
+  (comment "A document. `toks` is filled as parsing goes -- the two are one")
+  (comment "pass now, not two.")
+  (comment "")
+  (comment "EVERY SCRATCH ARENA IS EMPTIED HERE rather than required to")
+  (comment "arrive empty. An entry point whose contract is \"hand me")
+  (comment "something you have not used\" is a trap, and the trap sprang the")
+  (comment "moment expansion parsed two fragments in a row with one set of")
+  (comment "scratch: the second parse began with the first one's stack of")
+  (comment "open elements still on it, and answered `<slot>` with a whole")
+  (comment "`<head>` and `<body>` around it.")
+  (clear-scratch stack afe toks)
   (state-init st)
   (let [^I32 doc (new-node nodes (nk-document) 0 0)]
     (sts st (st-doc) doc)
@@ -4389,6 +4415,9 @@
                                  ^I32 ctx-mode ^I32 shadow-ok]
   (comment "A token stream into a fragment, parsed AS IF inside `ctx-tag`.")
   (comment "Answers the root element; the fragment is its children.")
+  (comment "")
+  (comment "The scratch is emptied first, for the reason `build` gives.")
+  (clear-scratch stack afe toks)
   (let [^I32 root (fragment-root b nodes text stack st ctx-tag ctx-ns)
         ^I32 n (blob-len b)
         ^:mut ^I32 start 0]

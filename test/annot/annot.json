@@ -419,5 +419,72 @@
    "force": "card",
    "outermost": "card"
   }
+ ],
+ "applies": [
+  {
+   "name": "shadow and state",
+   "html": "<html><body><x-card id=card><p id=p>body</p></x-card></body></html>",
+   "on": "card",
+   "shadow": "<div class=c><h2>Hi</h2><slot></slot></div>",
+   "state": "{\"figure\":3}",
+   "want": "x-card#shadow[div[h2[\"Hi\"] slot]][<!--nome:expanded {\"figure\":3}--> p[\"body\"]]"
+  },
+  {
+   "name": "declined, state only",
+   "html": "<html><body><x-card id=card><p id=p>body</p></x-card></body></html>",
+   "on": "card",
+   "state": "{\"figure\":3}",
+   "want": "x-card[<!--nome:expanded {\"figure\":3}--> p[\"body\"]]"
+  },
+  {
+   "name": "empty shadow renders nothing",
+   "html": "<html><body><x-card id=card><p id=p>body</p></x-card></body></html>",
+   "on": "card",
+   "shadow": "",
+   "want": "x-card#shadow[][<!--nome:expanded--> p[\"body\"]]"
+  },
+  {
+   "name": "children replaced",
+   "html": "<html><body><x-card id=card><p id=p>body</p></x-card></body></html>",
+   "on": "card",
+   "children": "<b>new</b>",
+   "want": "x-card[<!--nome:expanded--> b[\"new\"]]"
+  },
+  {
+   "name": "both parts",
+   "html": "<html><body><x-card id=card><p id=p>body</p></x-card></body></html>",
+   "on": "card",
+   "shadow": "<slot></slot>",
+   "children": "<b>new</b>",
+   "want": "x-card#shadow[slot][<!--nome:expanded--> b[\"new\"]]"
+  },
+  {
+   "name": "replaces an author shadow root",
+   "html": "<html><body><x-card id=card><template shadowrootmode=open><i>old</i></template><p>body</p></x-card></body></html>",
+   "on": "card",
+   "shadow": "<em>mine</em>",
+   "want": "x-card#shadow[em[\"mine\"]][<!--nome:expanded--> p[\"body\"]]"
+  },
+  {
+   "name": "replaces an old annotation",
+   "html": "<html><body><x-card id=card><!--nome:expanded {\"old\":1}--><p>body</p></x-card></body></html>",
+   "on": "card",
+   "state": "{\"new\":2}",
+   "want": "x-card[<!--nome:expanded {\"new\":2}--> p[\"body\"]]"
+  },
+  {
+   "name": "state that needs escaping",
+   "html": "<html><body><x-card id=card><p id=p>body</p></x-card></body></html>",
+   "on": "card",
+   "state": "a--b",
+   "want": "x-card[<!--nome:expanded b64:YS0tYg==--> p[\"body\"]]"
+  },
+  {
+   "name": "a shadow root of its own",
+   "html": "<html><body><x-card id=card><p id=p>body</p></x-card></body></html>",
+   "on": "card",
+   "shadow": "<template shadowrootmode=open><u>deep</u></template>",
+   "want": "x-card#shadow[template#shadow[u[\"deep\"]]][<!--nome:expanded--> p[\"body\"]]"
+  }
  ]
 }
