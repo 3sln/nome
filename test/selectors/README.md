@@ -40,3 +40,28 @@ stated on every run:
     runner builds *by script* — `createElementNS` subtrees, a namespaced
     attribute — plus `:target`, which names the URL fragment and a parse has
     no URL. Each entry says which.
+
+## `shadow.json` — transcribed, not vendored
+
+WPT's shadow selector tests build their trees with `attachShadow` and
+`createElementNS` from script, and nome does not run script, so there is
+nothing to vendor. These fixtures are **transcribed**: one declarative shadow
+document and a list of selector/scope/expected-ids rows, cited to
+[Selectors 4 §3.3, `:host`](https://drafts.csswg.org/selectors-4/#host-selector).
+
+That is weaker evidence than a vendored corpus and is marked as such in the
+harness output, which says how many of the passing rows are these.
+
+A row's `scope` names the element whose **shadow root** the selector is scoped
+to — the shadow tree a rule came from. `:host` is true only from inside, which
+is why a row with no scope expects nothing.
+
+## What is not here
+
+`::slotted()` has no fixtures because it is not implemented, and the reason is
+written where the code would go: it is a pseudo-**element**, so in
+`slot[name=a]::slotted(b)` the compound's other parts describe the *slot* while
+the element selected is the node assigned to it. Every other selector in this
+matcher tests one element against one compound. Answering it as though the
+argument applied to the element — which a first version did — is a different
+selector that happens to agree on the simplest case.

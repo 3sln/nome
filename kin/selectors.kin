@@ -477,7 +477,18 @@
   (if (== code (ps-is)) (return 1))
   (if (== code (ps-where)) (return 1))
   (if (== code (ps-has)) (return 1))
+  ;; `:host(x)` TAKES ONE TOO, and is the only pseudo-CLASS here that takes a
+  ;; compound rather than a list. Reading it with the same machinery is what
+  ;; the grammar asks for -- `<compound-selector>` is a selector list of one.
+  (if (== code (ps-host)) (return 1))
   (return 0))
+
+(defn ^I32 needs-selector [^I32 code]
+  (comment "Which of them MUST have one. `:host` is valid bare and valid")
+  (comment "with an argument, and it is the only one here that is both --")
+  (comment "so `takes` and `needs` are two questions rather than one.")
+  (if (== code (ps-host)) (return 0))
+  (return (takes-selector code)))
 
 (defn ^I32 takes-nth [^I32 code]
   (if (== code (ps-nth-child)) (return 1))
@@ -671,7 +682,7 @@
           (return -1))
         (if (== (takes-nth code) 1)
           (return -1))
-        (if (== (takes-selector code) 1)
+        (if (== (needs-selector code) 1)
           (return -1))
         (cells-push out (op-pseudo))
         (cells-push out code)
@@ -1524,7 +1535,7 @@
 (declarefn match-list)
 
 (defn ^I32 pseudo-matches [^Cells nodes ^Cells attrs ^Cells text ^Blob b
-                           ^Cells toks ^I32 el ^I32 code ^I32 root]
+                           ^Cells toks ^I32 el ^I32 code ^I32 root ^Cells slotof ^I32 scope]
   (comment "A pseudo-class with no argument.")
   (comment "")
   (comment "`:hover`, `:focus`, `:active`, `:target` and `:visited` answer")
@@ -1533,6 +1544,14 @@
   (comment "makes the boundary explicit; this is where it has a shape.")
   (if (== code (ps-root))
     (do (if (== el root) (return 1))
+        (return 0)))
+  ;; `:host` IS ONLY EVER TRUE FROM INSIDE. It matches the element a shadow
+  ;; tree hangs off, and only for a rule that came from that shadow tree --
+  ;; which is what `scope` is. A document-level rule saying `:host` matches
+  ;; nothing, and that is the rule rather than a limitation.
+  (if (== code (ps-host))
+    (do (if (< scope 0) (return 0))
+        (if (== el (node-at nodes scope (nf-parent))) (return 1))
         (return 0)))
   (if (== code (ps-empty))
     (return (is-empty nodes el)))
@@ -1665,7 +1684,7 @@
 (defn ^:pub ^I32 match-compound [^Cells nodes ^Cells attrs ^Cells text
                                  ^Blob b ^Cells toks ^Cells prog
                                  ^:mut ^Cells bounds ^I32 at
-                                 ^I32 el ^I32 root]
+                                 ^I32 el ^I32 root ^Cells slotof ^I32 scope]
   (comment "Every simple selector of one compound, against one element.")
   (let [^:mut ^I32 i at
         ^:mut ^I32 more 1]
@@ -1678,7 +1697,7 @@
             (if (== (is-combinator op) 1)
               (set more 0)
               (do (if (== (simple-matches nodes attrs text b toks prog bounds
-                                          i el root) 0)
+                                          i el root slotof scope) 0)
                     (return 0))
                   (set i (+ i (op-width prog i)))))))))
     (return 1)))
@@ -1701,7 +1720,7 @@
 
 (defn ^I32 simple-matches [^Cells nodes ^Cells attrs ^Cells text ^Blob b
                            ^Cells toks ^Cells prog ^:mut ^Cells bounds
-                           ^I32 i ^I32 el ^I32 root]
+                           ^I32 i ^I32 el ^I32 root ^Cells slotof ^I32 scope]
   (let [^I32 op (cells-at prog i)]
     (if (== op (op-universal))
       (return (ns-allows nodes el (cells-at prog (+ i 1)))))
@@ -1740,14 +1759,14 @@
                                     (flag-fold (cells-at prog (+ i 4)))))))
     (if (== op (op-pseudo))
       (return (pseudo-matches nodes attrs text b toks el
-                              (cells-at prog (+ i 1)) root)))
+                              (cells-at prog (+ i 1)) root slotof scope)))
     (if (== op (op-nth))
       (return (nth-op nodes prog i el)))
     (if (== op (op-lang))
       (return (lang-matches nodes attrs text b toks el
                             (cells-at prog (+ i 1)))))
     (if (== op (op-sub))
-      (return (sub-matches nodes attrs text b toks prog bounds i el root)))
+      (return (sub-matches nodes attrs text b toks prog bounds i el root slotof scope)))
     (return 0)))
 
 (defn ^I32 flag-fold [^I32 flag]
@@ -1805,7 +1824,7 @@
 
 (defn ^I32 match-from [^Cells nodes ^Cells attrs ^Cells text ^Blob b
                        ^Cells toks ^Cells prog ^Cells bounds ^I32 base
-                       ^I32 k ^I32 el ^I32 root]
+                       ^I32 k ^I32 el ^I32 root ^Cells slotof ^I32 scope]
   (comment "Compound `k` against `el`, and everything to its LEFT against")
   (comment "whatever the combinator allows.")
   (comment "")
@@ -1815,7 +1834,7 @@
   (comment "selector matching, and it is why the walk is a recursion rather")
   (comment "than a loop.")
   (let [^I32 start (cells-at bounds (+ base (+ (* k 2) 1)))]
-    (if (== (match-compound nodes attrs text b toks prog bounds start el root) 0)
+    (if (== (match-compound nodes attrs text b toks prog bounds start el root slotof scope) 0)
       (return 0)))
   (if (== k 0)
     (return 1))
@@ -1827,18 +1846,18 @@
         (if (!= (node-at nodes p (nf-kind)) (nk-element))
           (return 0))
         (return (match-from nodes attrs text b toks prog bounds base
-                            (- k 1) p root))))
+                            (- k 1) p root slotof scope))))
     (if (== comb (op-next))
       (let [^I32 s (prev-element nodes el)]
         (if (< s 0)
           (return 0))
         (return (match-from nodes attrs text b toks prog bounds base
-                            (- k 1) s root))))
+                            (- k 1) s root slotof scope))))
     (if (== comb (op-later))
       (let [^:mut ^I32 s (prev-element nodes el)]
         (while (>= s 0)
           (do (if (== (match-from nodes attrs text b toks prog bounds base
-                                  (- k 1) s root) 1)
+                                  (- k 1) s root slotof scope) 1)
                 (return 1))
               (set s (prev-element nodes s))))
         (return 0)))
@@ -1848,29 +1867,29 @@
       (while (>= anc 0)
         (do (if (== (node-at nodes anc (nf-kind)) (nk-element))
               (if (== (match-from nodes attrs text b toks prog bounds base
-                                  (- k 1) anc root) 1)
+                                  (- k 1) anc root slotof scope) 1)
                 (return 1)))
             (set anc (node-at nodes anc (nf-parent)))))
       (return 0))))
 
 (defn ^:pub ^I32 match-complex [^Cells nodes ^Cells attrs ^Cells text ^Blob b
                                 ^Cells toks ^Cells prog ^:mut ^Cells bounds
-                                ^I32 at ^I32 el ^I32 root]
+                                ^I32 at ^I32 el ^I32 root ^Cells slotof ^I32 scope]
   (let [^I32 base (cells-len bounds)
         ^I32 count (scan-compounds bounds prog at)
         ^I32 r (match-from nodes attrs text b toks prog bounds base
-                           (- count 1) el root)]
+                           (- count 1) el root slotof scope)]
     (cells-drop bounds base)
     (return r)))
 
 (defn ^:pub ^I32 match-list [^Cells nodes ^Cells attrs ^Cells text ^Blob b
                              ^Cells toks ^Cells prog ^:mut ^Cells bounds
-                             ^I32 at ^I32 stop ^I32 el ^I32 root]
+                             ^I32 at ^I32 stop ^I32 el ^I32 root ^Cells slotof ^I32 scope]
   (comment "A comma-separated list: any one matching is a match.")
   (let [^:mut ^I32 i at
         ^:mut ^I32 more 1]
     (while (== more 1)
-      (do (if (== (match-complex nodes attrs text b toks prog bounds i el root) 1)
+      (do (if (== (match-complex nodes attrs text b toks prog bounds i el root slotof scope) 1)
             (return 1))
           ;; Past this complex selector to the next `op-or`.
           (let [^I32 nxt (next-alternative prog i stop)]
@@ -1892,7 +1911,7 @@
 
 (defn ^I32 sub-matches [^Cells nodes ^Cells attrs ^Cells text ^Blob b
                         ^Cells toks ^Cells prog ^:mut ^Cells bounds
-                        ^I32 i ^I32 el ^I32 root]
+                        ^I32 i ^I32 el ^I32 root ^Cells slotof ^I32 scope]
   (comment "`:not(…)`, `:is(…)`, `:where(…)`, `:has(…)`. The nested program")
   (comment "sits INLINE after its length, so this is a match against a")
   (comment "sub-range of the same run.")
@@ -1906,9 +1925,27 @@
     ;; no allocation.
     (if (== code (ps-has))
       (return (has-matches nodes attrs text b toks prog bounds from stop el
-                           root)))
+                           root slotof scope)))
+    ;; `:host(x)` and `::slotted(x)` ASK ABOUT THE ELEMENT ITSELF, where
+    ;; `:is`, `:not` and `:where` ask about it too but say nothing about
+    ;; where it stands. These two do: one that it is the scope's host, the
+    ;; other that it was assigned to a slot.
+    (if (== code (ps-host))
+      (do (if (< scope 0) (return 0))
+          (if (!= el (node-at nodes scope (nf-parent))) (return 0))
+          (return (match-list nodes attrs text b toks prog bounds from stop
+                              el root slotof scope))))
+    ;; `::slotted(x)` IS NOT DONE, and the reason is worth writing down
+    ;; rather than leaving as a gap. It is a pseudo-ELEMENT: in
+    ;; `slot[name=a]::slotted(b)` the compound's other parts describe the
+    ;; SLOT and the element selected is the node assigned to it, so a
+    ;; compound carrying one has to be matched against two elements at once.
+    ;; Everything else in this matcher tests one element against one
+    ;; compound. Answering it as though the argument applied to the element
+    ;; -- which is what a first version did -- is a different selector that
+    ;; happens to agree on the simplest case.
     (let [^I32 r (match-list nodes attrs text b toks prog bounds from stop
-                             el root)]
+                             el root slotof scope)]
       (if (== code (ps-not))
         (do (if (== r 1) (return 0))
             (return 1)))
@@ -1916,7 +1953,7 @@
 
 (defn ^I32 has-matches [^Cells nodes ^Cells attrs ^Cells text ^Blob b
                         ^Cells toks ^Cells prog ^:mut ^Cells bounds
-                        ^I32 from ^I32 stop ^I32 el ^I32 root]
+                        ^I32 from ^I32 stop ^I32 el ^I32 root ^Cells slotof ^I32 scope]
   (comment "`:has(x)` -- does any DESCENDANT match? The argument is relative,")
   (comment "and nome reads it as a descendant search, which is the common")
   (comment "case and the only one the corpus asks for.")
@@ -1928,10 +1965,10 @@
     (while (>= c 0)
       (do (if (== (node-at nodes c (nf-kind)) (nk-element))
             (do (if (== (match-list nodes attrs text b toks prog bounds from
-                                    stop c root) 1)
+                                    stop c root slotof scope) 1)
                   (return 1))
                 (if (== (has-matches nodes attrs text b toks prog bounds from
-                                     stop c root) 1)
+                                     stop c root slotof scope) 1)
                   (return 1))))
           (set c (node-at nodes c (nf-next)))))
     (return 0)))
@@ -1952,10 +1989,10 @@
 
 (defn ^:pub ^I32 matches [^Cells nodes ^Cells attrs ^Cells text ^Blob b
                           ^Cells toks ^Cells prog ^:mut ^Cells bounds
-                          ^I32 el ^I32 root]
+                          ^I32 el ^I32 root ^Cells slotof ^I32 scope]
   (comment "Does this element match the compiled selector? The entry point.")
   (return (match-list nodes attrs text b toks prog bounds 0
-                      (cells-len prog) el root)))
+                      (cells-len prog) el root slotof scope)))
 
 ;; ------------------------------------------------------------ specificity
 ;;

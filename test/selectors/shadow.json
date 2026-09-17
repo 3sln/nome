@@ -1,0 +1,15 @@
+{
+ "note": "Transcribed, not vendored. See README.md.",
+ "document": "<div id=host><template shadowrootmode=open><p id=inner>i</p><slot id=s1 name=a></slot><slot id=s2></slot></template><b id=lightA slot=a>A</b><i id=lightB>B</i></div>",
+ "rows": [
+  {"selector": ":host", "scope": "host", "expect": ["host"]},
+  {"selector": ":host", "scope": "", "expect": []},
+  {"selector": ":host(div)", "scope": "host", "expect": ["host"]},
+  {"selector": ":host(span)", "scope": "host", "expect": []},
+  {"selector": ":host(#host)", "scope": "host", "expect": ["host"]},
+  {"selector": ":host(*)", "scope": "", "expect": []},
+  {"selector": "p", "scope": "host", "expect": ["inner"]},
+  {"selector": "slot", "scope": "host", "expect": ["s1", "s2"]},
+  {"selector": "b", "scope": "host", "expect": ["lightA"]}
+ ]
+}

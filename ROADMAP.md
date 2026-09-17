@@ -853,8 +853,26 @@ live with it.
     `:has()` is the one selector that looks DOWN, and the reason it was
     resisted for twenty years: a matcher that is right-to-left everywhere
     else has to walk a subtree for it.
-  - [~] Shadow-crossing selectors: `:host`, `::slotted(…)` and `::part(…)`
-    parse. They match once slot assignment lands.
+  - [~] Shadow-crossing selectors.
+    - [x] **`:host` and `:host(x)` match.** The matcher carries a SCOPING
+      ROOT now — the shadow tree a rule came from — and `:host` is true only
+      from inside it, which is the rule rather than a limitation: a
+      document-level rule saying `:host` matches nothing. `:host` is also the
+      only pseudo-class here that is valid both bare and with an argument, so
+      "takes a selector" and "needs a selector" became two questions.
+
+      Nine transcribed fixtures in `test/selectors/shadow.json`, cited to
+      Selectors 4 — weaker evidence than the vendored corpus and marked as
+      such in the harness output.
+    - [ ] `::slotted(…)` is a pseudo-ELEMENT: in `slot[name=a]::slotted(b)`
+      the compound's other parts describe the SLOT while the element selected
+      is the node assigned to it, so a compound carrying one has to be
+      matched against two elements at once. Everything else in the matcher
+      tests one element against one compound. A first version answered it as
+      though the argument applied to the element, which is a different
+      selector that happens to agree on the simplest case — it was taken out
+      rather than shipped.
+    - [ ] `::part(…)` wants `part` and `exportparts`, which nothing reads yet.
   - [x] **Namespace prefixes.** `*|div` is a TYPE selector, and the first
     version read the `*` as a universal and then ate the `|div` — so `*|div`
     matched every element rather than every `div`. The prefix rides in the
@@ -1259,6 +1277,7 @@ would rather kin stayed still).
 | [ ] | D42 | A probe that decides whether to emit must not itself emit | `a&amp;b` came out `charref, "a", "b"`: deciding whether to flush the pending text requires knowing whether this is a reference, and finding that out had already emitted one. The parse functions are pure and the caller emits |
 | [ ] | D40 | Go's unit is `{:name <package> :qualified <import path>}` on the target, not a kin change | kin already carries both: `unit-import` reads `:qualified` for a header, `default-cross-unit` reads `:name` for a reference. The target describes its own language, as `:reserved` and `:local-name` do |
 | [ ] | D41 | `emit` always emits every source, never one | A namespace resolves a reference against what another EXPORTS, and a generated namespace's exports exist only once it is analysed. `emit-all!` walks the DAG and is atomic over the batch |
+| [ ] | D127 | `::slotted()` was implemented, found to be a different selector, and taken out | It is a pseudo-ELEMENT: the compound's other parts describe the SLOT and the element selected is the node assigned to it, so one compound has to be matched against two elements. The version that applied the argument to the element agreed on `::slotted(b)` and would have disagreed on `slot[name=a]::slotted(b)`, which is the shape anybody would actually write |
 | [ ] | D126 | The flattened tree answers a node's CHILDREN, not its successor | A flattened `next sibling` would have to know how the node was reached -- as a slot's assignment or as a plain child -- and there is nowhere to keep that. Children at a time needs no memory of the walk, and it is the shape layout wants: a box tree is built from a node's children |
 | [ ] | D125 | A slot's assignment is stored ONE WAY and derived the other | `slotof[n]` is the slot a node went to; a slot's list is the host's children whose `slotof` is that slot, in tree order. Storing the list as well would be storing the same fact twice, and two copies of a fact are a chance for them to disagree -- which is the bug an arena is supposed to make impossible |
 | [ ] | D124 | A pipeline's exit status is the gate, and reading its tail is not | The identity gate had been failing on the Rust arm for a commit, because `check … \| tail -3` shows three of four targets and the pipeline's status is `tail`'s. The rule is to read what the gate RETURNS; a gate whose output is skimmed is a gate that has been turned off |

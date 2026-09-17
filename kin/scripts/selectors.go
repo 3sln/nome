@@ -15,6 +15,7 @@ import (
 	"nome/dom"
 	"nome/port"
 	"nome/selectors"
+	"nome/slots"
 	"nome/tree"
 	"os"
 	"path/filepath"
@@ -26,14 +27,20 @@ import (
 type doc struct {
 	src                string
 	nodes, attrs, text *port.Cells
+	slotof             *port.Cells
 	root               int32
+	// THE SCOPING ROOT: the shadow root a rule came from, or -1 for a rule
+	// in the document. `:host` and `::slotted()` are the two selectors that
+	// mean different things depending on it.
+	scope int32
 }
 
 func build(src string) doc {
 	b := []byte(src)
-	d := doc{src, port.NewCells(), port.NewCells(), port.NewCells(), 0}
+	d := doc{src, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), 0, -1}
 	stack, st, afe, toks := port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells()
 	d.root = tree.Build(b, d.nodes, d.attrs, d.text, stack, st, afe, toks)
+	slots.Assign(d.slotof, d.nodes, d.attrs, d.text)
 	return d
 }
 
@@ -59,6 +66,71 @@ func (d doc) idOf(n int32) string {
 	return ""
 }
 
+// shadowCorpus is nome's own, transcribed rather than vendored -- WPT's
+// shadow selector tests build their trees with script. See README.md.
+type shadowCorpus struct {
+	Document string `json:"document"`
+	Rows     []struct {
+		Selector string   `json:"selector"`
+		Scope    string   `json:"scope"`
+		Expect   []string `json:"expect"`
+	} `json:"rows"`
+}
+
+// walkAll visits every element including those inside shadow trees, which a
+// plain tree walk cannot reach -- a shadow root hangs off its host by a
+// second edge, by design (D80).
+func (d doc) walkAll(n int32, visit func(int32)) {
+	if dom.NodeAt(d.nodes, n, dom.NfKind()) == dom.NkElement() {
+		visit(n)
+	}
+	if s := dom.NodeAt(d.nodes, n, dom.NfShadow()); s >= 0 {
+		d.walkAll(s, visit)
+	}
+	for c := dom.FirstChild(d.nodes, n); c >= 0; c = dom.NodeAt(d.nodes, c, dom.NfNext()) {
+		d.walkAll(c, visit)
+	}
+}
+
+// elementById is how a fixture names its scoping root: the shadow root of the
+// element with that id.
+func (d doc) elementById(want string) int32 {
+	found := int32(-1)
+	d.walkAll(d.root, func(n int32) {
+		if found < 0 && d.idOf(n) == want {
+			found = n
+		}
+	})
+	return found
+}
+
+func (d doc) queryScoped(sel string, scope int32) ([]string, bool) {
+	sb := []byte(sel)
+	toks := port.NewCells()
+	csstokens.CssTokenize(toks, sb)
+	prog := port.NewCells()
+	if selectors.ParseSelector(prog, sb, toks) < 0 {
+		return nil, false
+	}
+	bounds := port.NewCells()
+	var docEl int32 = -1
+	for c := dom.FirstChild(d.nodes, d.root); c >= 0; c = dom.NodeAt(d.nodes, c, dom.NfNext()) {
+		if dom.NodeAt(d.nodes, c, dom.NfKind()) == dom.NkElement() {
+			docEl = c
+		}
+	}
+	var out []string
+	d.walkAll(d.root, func(n int32) {
+		if selectors.Matches(d.nodes, d.attrs, d.text, sb, toks, prog, bounds,
+			n, docEl, d.slotof, scope) == 1 {
+			if id := d.idOf(n); id != "" {
+				out = append(out, id)
+			}
+		}
+	})
+	return out, true
+}
+
 // queryAll walks the document in tree order and collects the ids of matching
 // elements, which is exactly what the corpus records.
 func (d doc) queryAll(sel string) ([]string, bool) {
@@ -82,7 +154,7 @@ func (d doc) queryAll(sel string) ([]string, bool) {
 	walk = func(n int32) {
 		if dom.NodeAt(d.nodes, n, dom.NfKind()) == dom.NkElement() {
 			if selectors.Matches(d.nodes, d.attrs, d.text, sb, toks, prog,
-				bounds, n, docEl) == 1 {
+				bounds, n, docEl, d.slotof, d.scope) == 1 {
 				if id := d.idOf(n); id != "" {
 					out = append(out, id)
 				}
@@ -176,7 +248,7 @@ func main() {
 		return
 	}
 	skip := exclusions(filepath.Join(dir, "exclusions.txt"))
-	pass, fail, excluded := 0, 0, 0
+	pass, fail, excluded, shadowRows := 0, 0, 0, 0
 	buckets := map[string]int{}
 	shown := 0
 	note := func(kind, name, sel, want, got string) {
@@ -243,9 +315,55 @@ func main() {
 		note("wrong-matches", t.Name, t.Selector,
 			"["+strings.Join(want, ",")+"]", "["+strings.Join(got, ",")+"]")
 	}
+	// The shadow fixtures, which are nome's own and say so.
+	if raw, err := os.ReadFile(filepath.Join(dir, "shadow.json")); err == nil {
+		var sc shadowCorpus
+		if json.Unmarshal(raw, &sc) == nil {
+			sd := build(sc.Document)
+			for _, r := range sc.Rows {
+				what := r.Selector
+				if r.Scope != "" {
+					what += " [scoped to #" + r.Scope + "]"
+				}
+				if filter != "" && !strings.Contains(what, filter) {
+					continue
+				}
+				scope := int32(-1)
+				if r.Scope != "" {
+					host := sd.elementById(r.Scope)
+					if host >= 0 {
+						scope = dom.NodeAt(sd.nodes, host, dom.NfShadow())
+					}
+				}
+				got, ok := sd.queryScoped(r.Selector, scope)
+				if !ok {
+					note("shadow-refused", what, r.Selector, "parsed", "refused")
+					continue
+				}
+				want := r.Expect
+				if want == nil {
+					want = []string{}
+				}
+				if got == nil {
+					got = []string{}
+				}
+				if strings.Join(got, ",") == strings.Join(want, ",") {
+					pass++
+					shadowRows++
+					continue
+				}
+				note("shadow-wrong", what, r.Selector,
+					"["+strings.Join(want, ",")+"]", "["+strings.Join(got, ",")+"]")
+			}
+		}
+	}
 	total := pass + fail
 	fmt.Printf("  selectors: %d of %d (%.1f%%)\n", pass, total,
 		100*float64(pass)/float64(total))
+	if shadowRows > 0 {
+		fmt.Printf("    %d of those are nome's own shadow fixtures -- transcribed, see README.md\n",
+			shadowRows)
+	}
 	if skipped > 0 {
 		fmt.Printf("    %d rows are for another context or another API\n", skipped)
 	}
