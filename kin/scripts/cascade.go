@@ -27,6 +27,7 @@ import (
 	"nome/port"
 	"nome/propname"
 	"nome/sheet"
+	"nome/shorthand"
 	"nome/slots"
 	"nome/tree"
 	"nome/values"
@@ -148,6 +149,12 @@ func main() {
 				port.NewCells(), port.NewCells(), port.NewCells(),
 				port.NewCells(), port.NewCells(), port.NewCells(),
 				b.rules, b.decls, sb, b.toks)
+			// AND THEN THE SHORTHANDS, because a shorthand has no cascaded
+			// value of its own -- it is turned into its longhands before
+			// anything is collected. After the validity pass, so that an
+			// invalid `margin` is dropped rather than spread over four
+			// longhands.
+			shorthand.ShExpand(b.rules, b.decls, port.NewCells(), b.toks)
 			o := originOf(s.Origin)
 			if lys[o] == nil {
 				lys[o], lyText[o], ords[o] = port.NewCells(), port.NewCells(),

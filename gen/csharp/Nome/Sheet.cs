@@ -424,6 +424,68 @@ public static class Sheet {
         RuleSet(rules, owner, RfLastDecl(), d);
         return d;
     }
+    public static int InsertDecl(nome.Port.Cells rules, nome.Port.Cells decls, int after, int name, int from, int to, int important, int prop) {
+        // A declaration spliced in IMMEDIATELY AFTER another one, in the
+        // same rule. Answers it.
+        // 
+        // FOR SHORTHAND EXPANSION, and position is the whole point:
+        // `margin: 1px; margin-top: 2px` and `margin-top: 2px; margin: 1px`
+        // answer differently, so `margin`'s four longhands have to land
+        // where `margin` was rather than at the end of the rule. Appending
+        // them would make the second of those two rules wrong.
+        // 
+        // The RECORD still goes at the end of the arena -- only the LIST
+        // order is spliced, which is the difference between an arena and
+        // an array.
+        int owner = DeclAt(decls, after, DfOwner());
+        int d = DeclCount(decls);
+        int nx = DeclAt(decls, after, DfNext());
+        nome.Port.CellsPush(decls, nx);
+        nome.Port.CellsPush(decls, name);
+        nome.Port.CellsPush(decls, from);
+        nome.Port.CellsPush(decls, to);
+        nome.Port.CellsPush(decls, important);
+        nome.Port.CellsPush(decls, owner);
+        nome.Port.CellsPush(decls, prop);
+        DeclSet(decls, after, DfNext(), d);
+        if (nx < 0) {
+            RuleSet(rules, owner, RfLastDecl(), d);
+        }
+        return d;
+    }
+    public static int DropDecl(nome.Port.Cells rules, nome.Port.Cells decls, int d) {
+        // Unlink a declaration from its rule. The record stays in the
+        // arena and stops being reachable, which is what `prune` means by
+        // dropped and is the same thing here.
+        // 
+        // THE PREDECESSOR IS FOUND BY WALKING, because the list is singly
+        // linked. A doubly linked one would pay a cell per declaration to
+        // save a walk over a list that is short by construction -- a rule's
+        // declarations are what an author wrote in one block.
+        int owner = DeclAt(decls, d, DfOwner());
+        int nx = DeclAt(decls, d, DfNext());
+        int head = RuleAt(rules, owner, RfFirstDecl());
+        if (head == d) {
+            RuleSet(rules, owner, RfFirstDecl(), nx);
+            if (nx < 0) {
+                RuleSet(rules, owner, RfLastDecl(), -1);
+            }
+            return 0;
+        }
+        int at = head;
+        while (at >= 0) {
+            if (DeclAt(decls, at, DfNext()) == d) {
+                DeclSet(decls, at, DfNext(), nx);
+                if (nx < 0) {
+                    RuleSet(rules, owner, RfLastDecl(), at);
+                }
+                at = -1;
+            } else {
+                at = DeclAt(decls, at, DfNext());
+            }
+        }
+        return 0;
+    }
     internal static int JobTop(int mode) {
         if (mode == 2) {
             return 1;

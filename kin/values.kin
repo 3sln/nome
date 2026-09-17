@@ -206,10 +206,10 @@
                         (set j (+ j 3))))))))))
     (return count)))
 
-(defn ^I32 value-start [^Cells vals ^I32 p]
+(defn ^:pub ^I32 value-start [^Cells vals ^I32 p]
   (return (cells-at vals (* p 2))))
 
-(defn ^I32 value-end [^Cells vals ^I32 p]
+(defn ^:pub ^I32 value-end [^Cells vals ^I32 p]
   (return (cells-at vals (+ (* p 2) 1))))
 
 ;; --------------------------------------------------------------- the sets

@@ -53,10 +53,23 @@ def count(path, pat):
     s = open(path).read()
     m = re.search(pat, s, re.S)
     return len([x for x in re.findall(r"-?\d+", m.group(1))])
+# THE STRIDE IS READ, NOT ASSUMED. It was written as 7 here, and when a
+# `shape` field took the row to 8 this check reported 565 rows against 495 --
+# a failure with the right cause and entirely the wrong number, which is
+# worse than no check. The row width is declared next to the data; there is
+# no reason for a second copy of it to exist in this file.
+def stride(path, name):
+    s = open(path).read()
+    m = re.search(r"defdata \^:pub " + name + r".*?:stride (\d+)", s, re.S)
+    return int(m.group(1))
 props = count("kin/props.kin", r"defdata \^:pub prop-rows.*?:data \[(.*?)\]\n")
+wide = stride("kin/props.kin", "prop-rows")
 gram = count("kin/grammar.kin", r"defdata \^:pub prop-grammar.*?:data \[(.*?)\]\n")
-if props // 7 != gram:
-    print(f"  FAIL the property tables disagree: {props // 7} rows in "
+if props % wide != 0:
+    print(f"  FAIL props.kin holds {props} cells, not a multiple of {wide}")
+    sys.exit(1)
+if props // wide != gram:
+    print(f"  FAIL the property tables disagree: {props // wide} rows in "
           f"props.kin, {gram} in grammar.kin")
     sys.exit(1)
 print(f"  ok   both property tables hold {gram} properties, in the same order")

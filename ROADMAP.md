@@ -1935,7 +1935,7 @@ live with it.
 ### Cascade and resolve
 - [~] **P2.17 — Cascade**: origin, importance, specificity, order, inheritance,
   computed values. `kin/cascade.kin`, `kin/layers.kin`, `kin/computed.kin`,
-  `bb cascade` — 57 of 57, `bb computed` — 28 of 28.
+  `kin/shorthand.kin`, `bb cascade` — 57 of 57, `bb computed` — 69 of 69.
   - [x] **A candidate arena, and one forward pass rather than a sort.** Every
     applying declaration is appended as a five-cell row
     `(prop, sheet, decl, rank, spec)` and `cc-winner` walks it once. A sort
@@ -2035,11 +2035,30 @@ live with it.
     - [ ] **The COMPUTED value**: a length resolved to pixels, a relative
       colour made absolute, a keyword in its used form. Needs the value
       layer, and is what P2.18's custom properties sit on top of.
-    - [ ] **Shorthand expansion.** `margin: 1px` does not become four
-      longhands yet. `props.kin` has the direct longhand lists and a
-      shorthand may name another shorthand, so the expansion is a walk; what
-      it also needs is per-shorthand value splitting, which is grammar rather
-      than table.
+    - [~] **Shorthand expansion.** `kin/shorthand.kin`, run after the
+      validity pass and before anything is collected: a shorthand has no
+      cascaded value of its own, so `margin: 1px 2px` becomes four
+      declarations and `margin` stops being one. See D205, D206, D207.
+      - [x] **The 1-to-4-value box rule and the pair rule**, which between
+        them cover 8 box shorthands and 25 pairs.
+      - [x] **`sheet/insert-decl` and `sheet/drop-decl`**, because the
+        longhands have to land WHERE THE SHORTHAND WAS — order of appearance
+        is the row index (D196), so appending them to the rule makes
+        `margin: 1px; margin-top: 9px` answer wrongly.
+      - [x] **The longhand ORDER is derived, because mdn does not have it.**
+        Its array is alphabetical for `margin` and something else again for
+        `inset`. `properties.py` derives the order from a stated, asserted
+        rule and emits it in value order for recognised shapes; reading
+        mdn's array instead turns 13 assertions red. See D205.
+      - [ ] **The irregular shorthands**, shape 0 and left alone: `border`
+        and the other `||` triples, `font`, `grid` and `grid-template`,
+        `background` and `mask` (comma-separated layers), `flex`,
+        `border-radius` (the `/` form), `grid-area` / `grid-row` /
+        `grid-column`, `columns`, `container`, `offset`, `list-style`,
+        `text-decoration`, `caret`, `outline`, `column-rule`, and the
+        `corner-*-shape` pairs whose left/right order is spec prose. Each
+        wants a per-property expander; a shorthand left unexpanded is a
+        MISSING style rather than a wrong one, which is the right way round.
     - [ ] **An index on the style arena.** `sv-find` is a scan over three
       keys, which is fine for a corpus and is not fine for a document. It can
       be added without any caller noticing.
@@ -2384,6 +2403,9 @@ would rather kin stayed still).
 | [ ] | D202 | The cascade's winner and the SPECIFIED value are separate files, and what the resolver answers is a ROW rather than a value | `cv-specified` hands back the style arena row whose declaration is the specified value, or `cv-initial`. Deciding WHICH declaration needs only the tree and the property table; turning a declaration into a computed value needs the value layer -- so they are two files and the boundary between them is a row index. That also keeps `nome.computed` free of any `Blob`: the CSS-wide keyword is decoded once by whoever adds the row, and the walk is arena work and nothing else. The cost is that the caller has to fill the arena for every element before asking about any one of them, which is the shape a real engine has anyway -- cascade top-down, then resolve |
 | [ ] | D203 | An inherited property with no declaration SHARES ITS BRANCH with `inherit` | §7.1 says the specified value of an inherited property with no cascaded value is the parent's computed value, which is what `inherit` says explicitly -- so they are one branch rather than two. Written separately they would have been two chances to disagree, and the disagreement would have been invisible: every ordinary document exercises the first and almost none exercises the second. The same reading is why `unset` reads the property table's inherited flag instead of carrying a list of which properties inherit |
 | [ ] | D204 | `revert` moves DOWN AN ORIGIN, not up the tree, and the style arena holds a second kind of row for nothing else | §7.2 rolls a declaration back to the cascaded value of the earlier origin, which is the cascade re-run with the later origins removed. Because the rank orders importance, context and layer INSIDE an origin exactly as it does across them, that re-run is `cc-winner`'s own walk with a filter on it -- `cc-winner-in` -- rather than a second set of rules. The style arena therefore holds the cascade's winner AND each origin's own winner, told apart by a field, and the candidate arena carries its origin as a field rather than leaving it to be unpacked from the rank, because the rank packs origin and importance into one precedence and inverting a six-way mapping per lookup is a thing that can be got wrong. THE CEILING IS EXCLUSIVE AND CHECKED: mutating it to inclusive did not turn the gate red, it made it hang, so the walk tests that the ceiling strictly falls rather than assuming it |
+| [ ] | D205 | The ORDER of a shorthand's longhands is DERIVED FROM A STATED RULE, because mdn records which longhands a shorthand has and not in what order it assigns to them | The generator's own header credited mdn with recording the expansion, and it records half of it: `margin` comes back bottom, left, right, top -- ALPHABETICAL -- and `inset` comes back top, bottom, left, right, which is neither alphabetical nor the value order. A cascade that walked that array would put `margin: 1px 2px`'s second value on the left. So `properties.py` derives the order and emits the list in VALUE order for the shapes it recognises, from two rules it states and asserts: a BOX is `{1,4}` over four longhands whose names each carry exactly one of top/right/bottom/left, ordered TRBL, which CSS Box uses uniformly; a PAIR is either a syntax that NAMES its two longhands and so states their order, or `{1,2}` over two longhands differing in one word that is `start` in one and `end` in the other. 8 and 25 properties. Everything else is shape 0 and is not expanded, because the order would be a guess -- and reading mdn's array directly turns 13 assertions red, which is what says the rule is load-bearing rather than tidy |
+| [ ] | D206 | A shorthand's longhands are spliced in WHERE THE SHORTHAND WAS, and the shorthand is unlinked | Order of appearance is the row index (D196), so `margin: 1px; margin-top: 9px` and `margin-top: 9px; margin: 1px` answer differently -- and appending the four longhands to the end of the rule makes the first of those wrong. `sheet/insert-decl` therefore splices into the declaration list while the RECORD still goes to the end of the arena, which is the difference between an arena and an array, and `drop-decl` unlinks the shorthand the way `prune` drops a declaration: the record stays and stops being reachable. Their order among THEMSELVES is not observable -- they are different properties, so no cascade comparison ever puts two of them against each other -- which mutation testing established and the comment now says, having first claimed the opposite |
+| [ ] | D207 | Two harnesses had the property row's WIDTH TYPED INTO THEM, and adding a field is what found it | `kin/scripts/tables` divided the cell count by 7 and `kin/scripts/props.go` did the same in three places. Taking the row to 8 made the first report 565 rows against 495 -- a failure with the right cause and entirely the wrong number -- and made the second walk 565 rows of a 495-row table and panic. Both now derive the width: the gate reads the `:stride` declared next to the data, and the harness uses the last field's index plus one, which `nome.propname` declares. A number that exists in two places is a number that will eventually exist in two versions, and a GATE holding the second copy is the worst place for it -- it was reporting a real disagreement between two tables that did agree |
 | [ ] | D126 | The flattened tree answers a node's CHILDREN, not its successor | A flattened `next sibling` would have to know how the node was reached -- as a slot's assignment or as a plain child -- and there is nowhere to keep that. Children at a time needs no memory of the walk, and it is the shape layout wants: a box tree is built from a node's children |
 | [ ] | D125 | A slot's assignment is stored ONE WAY and derived the other | `slotof[n]` is the slot a node went to; a slot's list is the host's children whose `slotof` is that slot, in tree order. Storing the list as well would be storing the same fact twice, and two copies of a fact are a chance for them to disagree -- which is the bug an arena is supposed to make impossible |
 | [ ] | D124 | A pipeline's exit status is the gate, and reading its tail is not | The identity gate had been failing on the Rust arm for a commit, because `check … \| tail -3` shows three of four targets and the pipeline's status is `tail`'s. The rule is to read what the gate RETURNS; a gate whose output is skimmed is a gate that has been turned off |

@@ -37,6 +37,10 @@ func PfLonghandCount() int32 {
 	return 6
 }
 
+func PfShape() int32 {
+	return 7
+}
+
 func fold(c int32) int32 {
 	if c >= 65 {
 		if c <= 90 {
@@ -47,8 +51,8 @@ func fold(c int32) int32 {
 }
 
 func nameCmp(b []byte, at int32, end int32, row int32) int32 {
-	var off int32 = props.PropRows[row*7+PfName()]
-	var want int32 = props.PropRows[row*7+PfNameLen()]
+	var off int32 = props.PropRows[row*8+PfName()]
+	var want int32 = props.PropRows[row*8+PfNameLen()]
 	var j int32 = at
 	var k int32 = 0
 	for j < end {
@@ -122,7 +126,7 @@ func Dashed(b []byte, toks *port.Cells, t int32) int32 {
 }
 
 func Inherits(row int32) int32 {
-	if remTwo(props.PropRows[row*7+PfFlags()]) == 1 {
+	if remTwo(props.PropRows[row*8+PfFlags()]) == 1 {
 		return 1
 	}
 	return 0
@@ -133,33 +137,59 @@ func remTwo(v int32) int32 {
 }
 
 func IsShorthand(row int32) int32 {
-	if props.PropRows[row*7+PfLonghandCount()] > 0 {
+	if props.PropRows[row*8+PfLonghandCount()] > 0 {
 		return 1
 	}
 	return 0
 }
 
 func InitialAt(row int32) int32 {
-	return props.PropRows[row*7+PfInitial()]
+	return props.PropRows[row*8+PfInitial()]
 }
 
 func InitialLen(row int32) int32 {
-	return props.PropRows[row*7+PfInitialLen()]
+	return props.PropRows[row*8+PfInitialLen()]
 }
 
 func InitialChar(i int32) int32 {
 	return props.InitialBytes[i]
 }
 
+func ShNone() int32 {
+	return 0
+}
+
+func ShBox() int32 {
+	return 1
+}
+
+func ShPair() int32 {
+	return 2
+}
+
+func ShapeOf(row int32) int32 {
+	// Which generic expansion rule this shorthand follows, or `sh-none`
+	// -- which is what a longhand answers too, and correctly: a
+	// longhand has no expansion rule because it has nothing to expand.
+	//
+	// THE LONGHAND LIST IS IN VALUE ORDER ONLY WHEN THIS IS NOT NONE.
+	// mdn's array is alphabetical, so a consumer that read it in order
+	// for `margin` would put the second value on the left. The
+	// generator reorders the recognised shapes and leaves the rest as
+	// they came, which is why the shape has to be asked before the
+	// order is used.
+	return props.PropRows[row*8+PfShape()]
+}
+
 func LonghandAt(row int32, k int32) int32 {
 	// The `k`th DIRECT longhand of a shorthand. A shorthand may name
 	// another -- `border` names `border-width`, which names
 	// `border-top-width` -- so expanding the whole way is a walk.
-	return props.LonghandRows[props.PropRows[row*7+PfLonghand()]+k]
+	return props.LonghandRows[props.PropRows[row*8+PfLonghand()]+k]
 }
 
 func LonghandsOf(row int32) int32 {
-	return props.PropRows[row*7+PfLonghandCount()]
+	return props.PropRows[row*8+PfLonghandCount()]
 }
 
 func Expand(out *port.Cells, row int32) int32 {
@@ -189,6 +219,34 @@ func Expand(out *port.Cells, row int32) int32 {
 		}
 	}
 	return port.CellsLen(out) - mark
+}
+
+func ShapeProbe() int32 {
+	// Through the identity gate: every property's SHAPE and its
+	// longhand list IN ORDER.
+	//
+	// THE ORDER IS THE POINT. mdn's array is alphabetical and the
+	// generator reorders the recognised shapes into value order, so
+	// this number moves if the rule changes, if the data file changes,
+	// or if a target reads the table differently -- and none of those
+	// was visible before, because `expand` answers a SET and the
+	// properties the other probes ask about happened to be ones mdn
+	// already had in value order.
+	var n int32 = 495
+	var acc int32 = 19
+	var r int32 = 0
+	for r < n {
+		acc = (acc * 31) + ShapeOf(r)
+		var c int32 = LonghandsOf(r)
+		var k int32 = 0
+		acc = (acc * 7) + c
+		for k < c {
+			acc = (acc * 33) + LonghandAt(r, k)
+			k += 1
+		}
+		r += 1
+	}
+	return acc
 }
 
 func Probe(out *port.Cells, b []byte, at int32, end int32) int32 {

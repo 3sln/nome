@@ -39,9 +39,16 @@ func row(name string) int32 {
 	return propname.PropertyRow(b, 0, int32(len(b)))
 }
 
+// THE ROW WIDTH IS DERIVED, NOT TYPED. It was written as 7 in three places
+// here, and when a `shape` field took the row to 8 this harness walked 565
+// rows of a 495-row table and panicked. The last field's index plus one is
+// the width, and `nome.propname` declares the fields -- so there is no second
+// copy of the number to fall out of step.
+var stride = propname.PfShape() + 1
+
 func nameOf(r int32) string {
-	at := props.PropRows[r*7+0]
-	n := props.PropRows[r*7+1]
+	at := props.PropRows[r*stride+propname.PfName()]
+	n := props.PropRows[r*stride+propname.PfNameLen()]
 	var sb strings.Builder
 	for i := int32(0); i < n; i++ {
 		sb.WriteByte(byte(props.PropNameBytes[at+i]))
@@ -80,7 +87,7 @@ func main() {
 		fmt.Println("  SKIP properties.json unreadable")
 		return
 	}
-	n := int32(len(props.PropRows) / 7)
+	n := int32(len(props.PropRows)) / stride
 	pass, fail := 0, 0
 	buckets := map[string]int{}
 	shown := 0

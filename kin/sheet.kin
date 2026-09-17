@@ -346,6 +346,63 @@
       (rule-set rules owner (rf-last-decl) d))
     (return d)))
 
+(defn ^:pub ^I32 insert-decl [^:mut ^Cells rules ^:mut ^Cells decls
+                             ^I32 after ^I32 name ^I32 from ^I32 to
+                             ^I32 important ^I32 prop]
+  (comment "A declaration spliced in IMMEDIATELY AFTER another one, in the")
+  (comment "same rule. Answers it.")
+  (comment "")
+  (comment "FOR SHORTHAND EXPANSION, and position is the whole point:")
+  (comment "`margin: 1px; margin-top: 2px` and `margin-top: 2px; margin: 1px`")
+  (comment "answer differently, so `margin`'s four longhands have to land")
+  (comment "where `margin` was rather than at the end of the rule. Appending")
+  (comment "them would make the second of those two rules wrong.")
+  (comment "")
+  (comment "The RECORD still goes at the end of the arena -- only the LIST")
+  (comment "order is spliced, which is the difference between an arena and")
+  (comment "an array.")
+  (let [^I32 owner (decl-at decls after (df-owner))
+        ^I32 d (decl-count decls)
+        ^I32 nx (decl-at decls after (df-next))]
+    (cells-push decls nx)
+    (cells-push decls name)
+    (cells-push decls from)
+    (cells-push decls to)
+    (cells-push decls important)
+    (cells-push decls owner)
+    (cells-push decls prop)
+    (decl-set decls after (df-next) d)
+    (if (< nx 0)
+      (rule-set rules owner (rf-last-decl) d))
+    (return d)))
+
+(defn ^:pub ^I32 drop-decl [^:mut ^Cells rules ^:mut ^Cells decls ^I32 d]
+  (comment "Unlink a declaration from its rule. The record stays in the")
+  (comment "arena and stops being reachable, which is what `prune` means by")
+  (comment "dropped and is the same thing here.")
+  (comment "")
+  (comment "THE PREDECESSOR IS FOUND BY WALKING, because the list is singly")
+  (comment "linked. A doubly linked one would pay a cell per declaration to")
+  (comment "save a walk over a list that is short by construction -- a rule's")
+  (comment "declarations are what an author wrote in one block.")
+  (let [^I32 owner (decl-at decls d (df-owner))
+        ^I32 nx (decl-at decls d (df-next))
+        ^I32 head (rule-at rules owner (rf-first-decl))]
+    (if (== head d)
+      (do (rule-set rules owner (rf-first-decl) nx)
+          (if (< nx 0)
+            (rule-set rules owner (rf-last-decl) -1))
+          (return 0)))
+    (let [^:mut ^I32 at head]
+      (while (>= at 0)
+        (do (if (== (decl-at decls at (df-next)) d)
+              (do (decl-set decls at (df-next) nx)
+                  (if (< nx 0)
+                    (rule-set rules owner (rf-last-decl) at))
+                  (set at -1))
+              (set at (decl-at decls at (df-next)))))))
+    (return 0)))
+
 (defn ^I32 job-top [^I32 mode]
   (if (== mode 2) (return 1))
   (return 0))

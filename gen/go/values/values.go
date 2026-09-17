@@ -256,11 +256,11 @@ func ValuesOf(vals *port.Cells, toks *port.Cells, from int32, to int32) int32 {
 	return count
 }
 
-func valueStart(vals *port.Cells, p int32) int32 {
+func ValueStart(vals *port.Cells, p int32) int32 {
 	return port.CellsAt(vals, p*2)
 }
 
-func valueEnd(vals *port.Cells, p int32) int32 {
+func ValueEnd(vals *port.Cells, p int32) int32 {
 	return port.CellsAt(vals, (p*2)+1)
 }
 
@@ -1057,8 +1057,8 @@ func oneStep(work *port.Cells, count int32, vals *port.Cells, n int32, b []byte,
 
 func valueOk(b []byte, toks *port.Cells, vals *port.Cells, p int32, node int32, flags *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *port.Cells, rng int32) int32 {
 	var op int32 = grammar.GramProgram[node]
-	var t int32 = valueStart(vals, p)
-	var e int32 = valueEnd(vals, p)
+	var t int32 = ValueStart(vals, p)
+	var e int32 = ValueEnd(vals, p)
 	if op == opWord() {
 		if port.CellsAt(toks, t) != csstokens.CtIdent() {
 			return 0
@@ -1416,7 +1416,7 @@ func commaStep(work *port.Cells, count int32, vals *port.Cells, n int32, toks *p
 	for i < count {
 		var p int32 = port.CellsAt(work, base+i)
 		if p < n {
-			if port.CellsAt(toks, valueStart(vals, p)) == csstokens.CtComma() {
+			if port.CellsAt(toks, ValueStart(vals, p)) == csstokens.CtComma() {
 				addUnique(work, out, p+1)
 			}
 		}
@@ -1494,8 +1494,8 @@ func matchInner(work *port.Cells, accs *port.Cells, count int32, vals *port.Cell
 	for i < count {
 		var p int32 = port.CellsAt(work, base+i)
 		if p < n {
-			var t int32 = valueStart(vals, p)
-			var e int32 = valueEnd(vals, p)
+			var t int32 = ValueStart(vals, p)
+			var e int32 = ValueEnd(vals, p)
 			if headOk(b, toks, t, node, named) == 1 {
 				var nb int32 = port.CellsLen(vals) / 2
 				var stop int32 = innerEnd(toks, e)
@@ -1701,7 +1701,7 @@ func CheckValue(work *port.Cells, accs *port.Cells, vals *port.Cells, flags *por
 		return VrInvalid()
 	}
 	if n == 1 {
-		if WideKeyword(b, toks, valueStart(vals, 0)) == 1 {
+		if WideKeyword(b, toks, ValueStart(vals, 0)) == 1 {
 			return VrValid()
 		}
 	}

@@ -203,10 +203,10 @@ public static class Values {
         }
         return count;
     }
-    internal static int ValueStart(nome.Port.Cells vals, int p) {
+    public static int ValueStart(nome.Port.Cells vals, int p) {
         return nome.Port.CellsAt(vals, p * 2);
     }
-    internal static int ValueEnd(nome.Port.Cells vals, int p) {
+    public static int ValueEnd(nome.Port.Cells vals, int p) {
         return nome.Port.CellsAt(vals, (p * 2) + 1);
     }
     internal static int AddUnique(nome.Port.Cells work, int @base, int v) {

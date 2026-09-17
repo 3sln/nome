@@ -1,0 +1,187 @@
+;; P2.17: a shorthand becomes its longhands.
+;;
+;; A shorthand has NO CASCADED VALUE of its own -- CSS Cascading 5 §2 says a
+;; shorthand is a way of writing several declarations at once, and everything
+;; downstream of the cascade asks about longhands. So `margin: 1px 2px` is
+;; turned into four declarations before anything is collected, and `margin`
+;; itself stops being a declaration at all.
+;;
+;; WHERE THE LONGHANDS LAND IS THE WHOLE DIFFICULTY. They go exactly where the
+;; shorthand was, because `margin: 1px; margin-top: 2px` and
+;; `margin-top: 2px; margin: 1px` answer differently and order of appearance
+;; is the row index (D196). Appending them to the rule would make the second
+;; of those two wrong.
+;;
+;; ONLY THE SHAPES THE TABLE KNOWS. `nome.props` records a shape per
+;; shorthand -- box, pair, or none -- and only the first two have a generic
+;; rule. `border` is three unordered components, `font` is a grammar, `grid`
+;; is several; those keep their shorthand declaration and are left for a
+;; per-property expander. A shorthand left unexpanded is a property nothing
+;; downstream asks about, which is a MISSING style rather than a wrong one,
+;; and that is the right way round.
+(ns nome.shorthand
+  (:require [nome.lang :refer [I32 Blob Cells]]
+            [nome.port :refer [cells-len cells-at cells-drop]]
+            [nome.sheet :refer [rule-count rule-at rf-first-decl decl-at
+                                decl-count df-next df-name df-value
+                                df-value-end df-important df-prop
+                                insert-decl drop-decl]]
+            [nome.propname :refer [shape-of longhand-at longhands-of sh-box
+                                   sh-pair]]
+            [nome.values :refer [values-of value-start value-end]]
+            [kin.lang :refer [defn declarefn return let set while if comment do
+                              + - * < > <= >= == != quot]]))
+
+(declarefn spread)
+(declarefn one-decl)
+
+;; ------------------------------------------------------------- the spread
+;;
+;; The 1-to-4-value rule, which CSS Box states once and every box shorthand
+;; borrows:
+;;
+;;     1 value    all four
+;;     2 values   top and bottom, then left and right
+;;     3 values   top, then left and right, then bottom
+;;     4 values   top, right, bottom, left
+;;
+;; and the pair rule, which is the same idea with two:
+;;
+;;     1 value    both
+;;     2 values   the first, then the second
+;;
+;; `spread` answers WHICH VALUE a given longhand takes, as an index into the
+;; component list -- so the rule is a table of small integers rather than four
+;; branches that each insert declarations.
+
+(defn ^I32 spread [^I32 shape ^I32 count ^I32 k]
+  (comment "Which component value longhand `k` gets, or -1 if this count is")
+  (comment "not one the shape allows.")
+  (if (== shape (sh-pair))
+    (do (if (== count 1) (return 0))
+        (if (== count 2) (return k))
+        (return -1)))
+  ;; the box
+  (if (== count 1) (return 0))
+  (if (== count 2)
+    (do (if (== k 0) (return 0))
+        (if (== k 1) (return 1))
+        (if (== k 2) (return 0))
+        (return 1)))
+  (if (== count 3)
+    (do (if (== k 0) (return 0))
+        (if (== k 1) (return 1))
+        (if (== k 2) (return 2))
+        (return 1)))
+  (if (== count 4)
+    (return k))
+  (return -1))
+
+;; ------------------------------------------------------------ expanding
+
+(defn ^I32 one-decl [^:mut ^Cells rules ^:mut ^Cells decls ^:mut ^Cells vals
+                     ^Cells toks ^I32 d]
+  (comment "One declaration expanded, if it is a shorthand with a shape.")
+  (comment "Answers the FIRST declaration spliced in, or -1 when the")
+  (comment "declaration was left alone.")
+  (comment "")
+  (comment "THE FIRST ROW RATHER THAN A COUNT, so that the caller's walk can")
+  (comment "continue from it. A walk that instead went back to the")
+  (comment "predecessor's link would depend on the shorthand having been")
+  (comment "dropped to make progress -- and when that drop was removed by a")
+  (comment "mutation, the gate did not go red, it HUNG. Progress should be")
+  (comment "structural rather than contingent on a later statement.")
+  (comment "")
+  (comment "A COUNT THE SHAPE DOES NOT ALLOW IS LEFT ALONE rather than")
+  (comment "guessed at. `values/check-sheet` has already dropped a")
+  (comment "declaration whose value its property cannot take (D175), so a")
+  (comment "surviving `margin` has one to four components -- but this does")
+  (comment "not depend on having run, because a shorthand it cannot spread")
+  (comment "is one it does not touch.")
+  (let [^I32 prop (decl-at decls d (df-prop))]
+    (if (< prop 0)
+      (return -1))
+    (let [^I32 shape (shape-of prop)]
+      (if (== shape 0)
+        (return -1))
+      (let [^I32 n (longhands-of prop)
+            ^I32 from (decl-at decls d (df-value))
+            ^I32 to (decl-at decls d (df-value-end))]
+        (cells-drop vals 0)
+        (let [^I32 count (values-of vals toks from to)]
+          (if (< (spread shape count 0) 0)
+            (return -1))
+          ;; BACKWARDS, because each insert goes immediately after `d`, so
+          ;; going down the list leaves them in longhand order and needs no
+          ;; running index. Their order AMONG THEMSELVES is not observable
+          ;; -- they are four different properties, so no cascade
+          ;; comparison ever puts two of them against each other -- which
+          ;; mutation testing confirmed; what IS observable is that they all
+          ;; land where the shorthand was.
+          ;; The shorthand's own name token and importance, read ONCE
+          ;; before the loop: they do not change, and reading them inside
+          ;; the call's argument list borrows `decls` twice, which Rust
+          ;; refuses and the other three targets do not.
+          (let [^I32 name (decl-at decls d (df-name))
+                ^I32 imp (decl-at decls d (df-important))
+                ^:mut ^I32 k (- n 1)
+                ^:mut ^I32 head -1]
+            (while (>= k 0)
+              (do (let [^I32 p (spread shape count k)
+                        ^I32 vs (value-start vals p)
+                        ^I32 ve (value-end vals p)
+                        ^I32 lh (longhand-at prop k)]
+                    (set head (insert-decl rules decls d name vs ve imp lh)))
+                  (set k (- k 1))))
+            (drop-decl rules decls d)
+            (return head)))))))
+
+(defn ^:pub ^I32 sh-expand [^:mut ^Cells rules ^:mut ^Cells decls
+                            ^:mut ^Cells vals ^Cells toks]
+  (comment "Every shorthand with a shape, in every rule of a sheet, replaced")
+  (comment "by its longhands. Answers how many shorthands were expanded.")
+  (comment "")
+  (comment "BY WALKING EACH RULE'S LIST, not the arena, because the arena")
+  (comment "holds the records and the list holds the order -- and what is")
+  (comment "being changed is the order. A dropped shorthand's record stays")
+  (comment "in the arena and an arena walk would find it again.")
+  (comment "")
+  (comment "A SHORTHAND MAY NAME A SHORTHAND, and the walk handles it")
+  (comment "without a second pass: expansion answers the first declaration")
+  (comment "it spliced in, the walk continues from there, and if that one is")
+  (comment "itself a shorthand it is expanded in turn. It terminates because")
+  (comment "`nome.props` guarantees a shorthand never names itself and the")
+  (comment "table is finite, so every step goes strictly down the longhand")
+  (comment "graph -- and that argument does not rest on the shorthand having")
+  (comment "been unlinked.")
+  (let [^I32 rn (rule-count rules)
+        ^:mut ^I32 r 0
+        ^:mut ^I32 done 0]
+    (while (< r rn)
+      (do (let [^:mut ^I32 d (rule-at rules r (rf-first-decl))]
+            (while (>= d 0)
+              (do (let [^I32 nx (decl-at decls d (df-next))
+                        ^I32 got (one-decl rules decls vals toks d)]
+                    (if (< got 0)
+                      (set d nx)
+                      (do (set done (+ done 1))
+                          (set d got)))))))
+          (set r (+ r 1))))
+    (return done)))
+
+;; ------------------------------------------------------------- the probe
+
+(defn ^:pub ^I32 probe [^I32 shape ^I32 count ^I32 k]
+  (comment "Through the identity gate: the spread rule, which is the part of")
+  (comment "this file that is a rule rather than a walk. Every shape against")
+  (comment "every count from zero to five, and every longhand index.")
+  (let [^:mut ^I32 acc 17
+        ^:mut ^I32 c 0]
+    (while (<= c 5)
+      (do (let [^:mut ^I32 j 0]
+            (while (< j 4)
+              (do (set acc (+ (* acc 31) (+ (spread (sh-box) c j) 2)))
+                  (set acc (+ (* acc 7) (+ (spread (sh-pair) c j) 2)))
+                  (set j (+ j 1)))))
+          (set c (+ c 1))))
+    (return (+ (* acc 4) (+ (spread shape count k) 2)))))

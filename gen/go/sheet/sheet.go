@@ -479,6 +479,70 @@ func addDecl(rules *port.Cells, decls *port.Cells, owner int32, name int32, from
 	return d
 }
 
+func InsertDecl(rules *port.Cells, decls *port.Cells, after int32, name int32, from int32, to int32, important int32, prop int32) int32 {
+	// A declaration spliced in IMMEDIATELY AFTER another one, in the
+	// same rule. Answers it.
+	//
+	// FOR SHORTHAND EXPANSION, and position is the whole point:
+	// `margin: 1px; margin-top: 2px` and `margin-top: 2px; margin: 1px`
+	// answer differently, so `margin`'s four longhands have to land
+	// where `margin` was rather than at the end of the rule. Appending
+	// them would make the second of those two rules wrong.
+	//
+	// The RECORD still goes at the end of the arena -- only the LIST
+	// order is spliced, which is the difference between an arena and
+	// an array.
+	var owner int32 = DeclAt(decls, after, DfOwner())
+	var d int32 = DeclCount(decls)
+	var nx int32 = DeclAt(decls, after, DfNext())
+	port.CellsPush(decls, nx)
+	port.CellsPush(decls, name)
+	port.CellsPush(decls, from)
+	port.CellsPush(decls, to)
+	port.CellsPush(decls, important)
+	port.CellsPush(decls, owner)
+	port.CellsPush(decls, prop)
+	declSet(decls, after, DfNext(), d)
+	if nx < 0 {
+		ruleSet(rules, owner, RfLastDecl(), d)
+	}
+	return d
+}
+
+func DropDecl(rules *port.Cells, decls *port.Cells, d int32) int32 {
+	// Unlink a declaration from its rule. The record stays in the
+	// arena and stops being reachable, which is what `prune` means by
+	// dropped and is the same thing here.
+	//
+	// THE PREDECESSOR IS FOUND BY WALKING, because the list is singly
+	// linked. A doubly linked one would pay a cell per declaration to
+	// save a walk over a list that is short by construction -- a rule's
+	// declarations are what an author wrote in one block.
+	var owner int32 = DeclAt(decls, d, DfOwner())
+	var nx int32 = DeclAt(decls, d, DfNext())
+	var head int32 = RuleAt(rules, owner, RfFirstDecl())
+	if head == d {
+		ruleSet(rules, owner, RfFirstDecl(), nx)
+		if nx < 0 {
+			ruleSet(rules, owner, RfLastDecl(), -1)
+		}
+		return 0
+	}
+	var at int32 = head
+	for at >= 0 {
+		if DeclAt(decls, at, DfNext()) == d {
+			declSet(decls, at, DfNext(), nx)
+			if nx < 0 {
+				ruleSet(rules, owner, RfLastDecl(), at)
+			}
+			at = -1
+		} else {
+			at = DeclAt(decls, at, DfNext())
+		}
+	}
+	return 0
+}
+
 func jobTop(mode int32) int32 {
 	if mode == 2 {
 		return 1

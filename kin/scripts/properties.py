@@ -19,6 +19,7 @@ because the spec renamed it, and a shorthand whose longhand is missing is a
 shorthand that cannot be expanded.
 """
 import json
+import re
 import sys
 
 raw = json.load(open(sys.argv[1]))
@@ -27,6 +28,91 @@ raw = json.load(open(sys.argv[1]))
 def longhands(name):
     v = raw[name]["initial"]
     return v if isinstance(v, list) else []
+
+
+# --- the SHAPE of a shorthand, and the ORDER of its longhands ---------------
+#
+# mdn records WHICH longhands a shorthand names. It does not record in WHAT
+# ORDER a multi-value shorthand assigns to them, and its array is not that
+# order: `margin` comes back bottom, left, right, top -- alphabetical -- and
+# `inset` comes back top, bottom, left, right, which is neither alphabetical
+# nor the value order. A cascade that expanded `margin: 1px 2px` by walking
+# that array would put 2px on the left.
+#
+# So the order is DERIVED, by a rule stated here and asserted, and the two
+# rules between them cover the regular families:
+#
+#   BOX   syntax `<X>{1,4}` or `[X]{1,4}` over four longhands whose names each
+#         carry exactly one of top/right/bottom/left as a hyphen-delimited
+#         word. The order is top, right, bottom, left, which CSS Box uses
+#         uniformly for every 1-to-4-value shorthand there is.
+#
+#   PAIR  either syntax `<'a'> <'b'>?`, where the syntax NAMES the longhands
+#         and so states their order outright, or syntax `X{1,2}` over two
+#         longhands whose names differ in exactly one word and that word is
+#         `start` in one and `end` in the other.
+#
+# Everything else is shape 0 and is not expanded generically: `border` is
+# three unordered components, `font` is a grammar, `grid` is several, and
+# `corner-top-shape` needs to know whether left or right comes first, which
+# is spec prose rather than anything in this file. Those are named in the
+# roadmap; getting them wrong silently is what this rule refuses to do.
+SH_NONE, SH_BOX, SH_PAIR = 0, 1, 2
+SIDES = ["top", "right", "bottom", "left"]
+
+
+def words(name):
+    return name.split("-")
+
+
+def box_order(name, kids):
+    if not re.fullmatch(r"(<[^<>]+>|\[[^][]*\])\{1,4\}",
+                        raw[name].get("syntax", "").strip()):
+        return None
+    if len(kids) != 4:
+        return None
+    seen = {}
+    for k in kids:
+        hit = [s for s in SIDES if s in words(k)]
+        if len(hit) != 1 or hit[0] in seen:
+            return None
+        seen[hit[0]] = k
+    return [seen[s] for s in SIDES]
+
+
+def pair_order(name, kids):
+    syn = raw[name].get("syntax", "").strip()
+    named = re.fullmatch(r"<'([^']+)'> <'([^']+)'>\?", syn)
+    if named and len(kids) == 2 and set(named.groups()) == set(kids):
+        return list(named.groups())
+    if not re.fullmatch(r"(<[^<>]+>|\[[^][]*\])\{1,2\}", syn):
+        return None
+    if len(kids) != 2:
+        return None
+    a, b = kids
+    wa, wb = words(a), words(b)
+    if len(wa) != len(wb):
+        return None
+    diff = [i for i in range(len(wa)) if wa[i] != wb[i]]
+    if len(diff) != 1:
+        return None
+    x, y = wa[diff[0]], wb[diff[0]]
+    if {x, y} != {"start", "end"}:
+        return None
+    return [a, b] if x == "start" else [b, a]
+
+
+def shape_of(name):
+    kids = longhands(name)
+    if not kids:
+        return SH_NONE, kids
+    o = box_order(name, kids)
+    if o:
+        return SH_BOX, o
+    o = pair_order(name, kids)
+    if o:
+        return SH_PAIR, o
+    return SH_NONE, kids
 
 
 names = {k for k, v in raw.items()
@@ -46,17 +132,35 @@ order = sorted(names)
 index = {n: i for i, n in enumerate(order)}
 
 blob, initials, rows, lh = [], [], [], []
+shapes = {SH_NONE: 0, SH_BOX: 0, SH_PAIR: 0}
 for n in order:
     v = raw[n]
-    kids = longhands(n)
+    shape, kids = shape_of(n)
+    shapes[shape] += 1
+    # THE ORDER IS THE SHAPE'S. For a recognised shape the list is emitted in
+    # VALUE order, so a consumer reads `longhand-at(row, 0)` and gets the
+    # longhand the first value belongs to. For shape 0 it stays as mdn had it,
+    # because there is no order to claim.
     initial = v["initial"] if isinstance(v["initial"], str) else ""
     flags = (1 if v.get("inherited") else 0) | (2 if kids else 0)
     rows.append((len(blob), len(n), flags,
-                 len(initials), len(initial), len(lh), len(kids)))
+                 len(initials), len(initial), len(lh), len(kids), shape))
     blob.extend(n.encode("ascii"))
     initials.extend(initial.encode("utf-8"))
     for k in kids:
         lh.append(index[k])
+
+# The rules above are asserted rather than trusted: a shape says something
+# about the longhand list's LENGTH, and a future data file that broke that
+# would otherwise give a consumer four values to spread over three longhands.
+for i, n in enumerate(order):
+    shape, kids = shape_of(n)
+    if shape == SH_BOX:
+        assert len(kids) == 4, (n, kids)
+        assert len(set(kids)) == 4, (n, kids)
+    if shape == SH_PAIR:
+        assert len(kids) == 2, (n, kids)
+        assert len(set(kids)) == 2, (n, kids)
 
 # Consistency, checked here rather than trusted: every longhand resolves, and
 # a shorthand's own longhands are not itself.
@@ -90,14 +194,26 @@ print(f''';; The CSS properties -- all {len(order)} of them, {shorthands} of whi
 ;; without it.
 ;;
 ;; A row is `[name-offset name-length flags initial-offset initial-length
-;; longhand-at longhand-count]`. `flags` is bit 0 for inherited and bit 1 for
-;; shorthand. A shorthand's `initial` is empty, because its initial value is
-;; its longhands' -- which is what the CSSOM means by "see individual
+;; longhand-at longhand-count shape]`. `flags` is bit 0 for inherited and bit
+;; 1 for shorthand. A shorthand's `initial` is empty, because its initial
+;; value is its longhands' -- which is what the CSSOM means by "see individual
 ;; properties".
 ;;
 ;; The longhands are DIRECT ones and a shorthand may name another shorthand:
 ;; `border` names `border-width`, which names `border-top-width`. Expanding
 ;; the whole way is the consumer's walk, not the table's.
+;;
+;; `shape` SAYS HOW A MULTI-VALUE SHORTHAND ASSIGNS TO THEM, and for a shape
+;; that is not 0 the longhand list is in VALUE ORDER rather than mdn's:
+;;
+;;   0  no generic rule -- `border`, `font`, `grid`, `corner-top-shape`
+;;   1  BOX, four longhands, the 1-to-4-value rule, top right bottom left
+;;   2  PAIR, two longhands, one value for both or one each
+;;
+;; {shapes[SH_BOX]} properties are box shorthands and {shapes[SH_PAIR]} are pairs. mdn's own array
+;; is NOT the value order -- `margin` comes back alphabetical and `inset`
+;; comes back neither -- so the order is derived by a rule the generator
+;; states and asserts. See `kin/scripts/properties.py`.
 (ns nome.props
   (:require [nome.lang :refer [I32]]
             [kin.lang :refer [defdata]]))
@@ -110,8 +226,8 @@ print(f''';; The CSS properties -- all {len(order)} of them, {shorthands} of whi
 
 (defdata ^:pub prop-rows
   :emitter kin.lang/flat-array
-  :stride 7
-  :data [{flat([x for r in rows for x in r], per=14)}]
+  :stride 8
+  :data [{flat([x for r in rows for x in r], per=16)}]
   :accessors {{^I32 prop-count [^I32 ignored]
               ^I32 prop-at [^I32 ignored ^I32 i ^I32 f]}})
 

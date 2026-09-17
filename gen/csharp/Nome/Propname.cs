@@ -26,6 +26,9 @@ public static class Propname {
     public static int PfLonghandCount() {
         return 6;
     }
+    public static int PfShape() {
+        return 7;
+    }
     internal static int Fold(int c) {
         if (c >= 65) {
             if (c <= 90) {
@@ -35,8 +38,8 @@ public static class Propname {
         return c;
     }
     internal static int NameCmp(byte[] b, int at, int end, int row) {
-        int off = Props.PropRows[row * 7 + PfName()];
-        int want = Props.PropRows[row * 7 + PfNameLen()];
+        int off = Props.PropRows[row * 8 + PfName()];
+        int want = Props.PropRows[row * 8 + PfNameLen()];
         int j = at;
         int k = 0;
         while (j < end) {
@@ -106,7 +109,7 @@ public static class Propname {
         return 1;
     }
     public static int Inherits(int row) {
-        if (RemTwo(Props.PropRows[row * 7 + PfFlags()]) == 1) {
+        if (RemTwo(Props.PropRows[row * 8 + PfFlags()]) == 1) {
             return 1;
         }
         return 0;
@@ -115,28 +118,50 @@ public static class Propname {
         return v - ((v / 2) * 2);
     }
     public static int IsShorthand(int row) {
-        if (Props.PropRows[row * 7 + PfLonghandCount()] > 0) {
+        if (Props.PropRows[row * 8 + PfLonghandCount()] > 0) {
             return 1;
         }
         return 0;
     }
     public static int InitialAt(int row) {
-        return Props.PropRows[row * 7 + PfInitial()];
+        return Props.PropRows[row * 8 + PfInitial()];
     }
     public static int InitialLen(int row) {
-        return Props.PropRows[row * 7 + PfInitialLen()];
+        return Props.PropRows[row * 8 + PfInitialLen()];
     }
     public static int InitialChar(int i) {
         return Props.InitialBytes[i];
+    }
+    public static int ShNone() {
+        return 0;
+    }
+    public static int ShBox() {
+        return 1;
+    }
+    public static int ShPair() {
+        return 2;
+    }
+    public static int ShapeOf(int row) {
+        // Which generic expansion rule this shorthand follows, or `sh-none`
+        // -- which is what a longhand answers too, and correctly: a
+        // longhand has no expansion rule because it has nothing to expand.
+        // 
+        // THE LONGHAND LIST IS IN VALUE ORDER ONLY WHEN THIS IS NOT NONE.
+        // mdn's array is alphabetical, so a consumer that read it in order
+        // for `margin` would put the second value on the left. The
+        // generator reorders the recognised shapes and leaves the rest as
+        // they came, which is why the shape has to be asked before the
+        // order is used.
+        return Props.PropRows[row * 8 + PfShape()];
     }
     public static int LonghandAt(int row, int k) {
         // The `k`th DIRECT longhand of a shorthand. A shorthand may name
         // another -- `border` names `border-width`, which names
         // `border-top-width` -- so expanding the whole way is a walk.
-        return Props.LonghandRows[Props.PropRows[row * 7 + PfLonghand()] + k];
+        return Props.LonghandRows[Props.PropRows[row * 8 + PfLonghand()] + k];
     }
     public static int LonghandsOf(int row) {
-        return Props.PropRows[row * 7 + PfLonghandCount()];
+        return Props.PropRows[row * 8 + PfLonghandCount()];
     }
     public static int Expand(nome.Port.Cells @out, int row) {
         // Every LONGHAND a property stands for, pushed onto `out`, with
@@ -165,6 +190,33 @@ public static class Propname {
             }
         }
         return nome.Port.CellsLen(@out) - mark;
+    }
+    public static int ShapeProbe() {
+        // Through the identity gate: every property's SHAPE and its
+        // longhand list IN ORDER.
+        // 
+        // THE ORDER IS THE POINT. mdn's array is alphabetical and the
+        // generator reorders the recognised shapes into value order, so
+        // this number moves if the rule changes, if the data file changes,
+        // or if a target reads the table differently -- and none of those
+        // was visible before, because `expand` answers a SET and the
+        // properties the other probes ask about happened to be ones mdn
+        // already had in value order.
+        int n = 495;
+        int acc = 19;
+        int r = 0;
+        while (r < n) {
+            acc = (acc * 31) + ShapeOf(r);
+            int c = LonghandsOf(r);
+            int k = 0;
+            acc = (acc * 7) + c;
+            while (k < c) {
+                acc = (acc * 33) + LonghandAt(r, k);
+                k += 1;
+            }
+            r += 1;
+        }
+        return acc;
     }
     public static int Probe(nome.Port.Cells @out, byte[] b, int at, int end) {
         // Through the identity gate: a lookup, what it says, and the full

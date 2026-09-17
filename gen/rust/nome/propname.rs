@@ -25,6 +25,9 @@ pub fn pf_longhand() -> i32 {
 pub fn pf_longhand_count() -> i32 {
     return 6;
 }
+pub fn pf_shape() -> i32 {
+    return 7;
+}
 pub(crate) fn fold(c: i32) -> i32 {
     if c >= 65 {
         if c <= 90 {
@@ -34,8 +37,8 @@ pub(crate) fn fold(c: i32) -> i32 {
     return c;
 }
 pub(crate) fn name_cmp(b: &[u8], at: i32, end: i32, row: i32) -> i32 {
-    let off: i32 = PROP_ROWS[(row * 7 + pf_name()) as usize];
-    let want: i32 = PROP_ROWS[(row * 7 + pf_name_len()) as usize];
+    let off: i32 = PROP_ROWS[(row * 8 + pf_name()) as usize];
+    let want: i32 = PROP_ROWS[(row * 8 + pf_name_len()) as usize];
     let mut j: i32 = at;
     let mut k: i32 = 0;
     while j < end {
@@ -105,7 +108,7 @@ pub fn dashed(b: &[u8], toks: &mut crate::port::Cells, t: i32) -> i32 {
     return 1;
 }
 pub fn inherits(row: i32) -> i32 {
-    if rem_two(PROP_ROWS[(row * 7 + pf_flags()) as usize]) == 1 {
+    if rem_two(PROP_ROWS[(row * 8 + pf_flags()) as usize]) == 1 {
         return 1;
     }
     return 0;
@@ -114,28 +117,50 @@ pub(crate) fn rem_two(v: i32) -> i32 {
     return v - ((v / 2) * 2);
 }
 pub fn is_shorthand(row: i32) -> i32 {
-    if PROP_ROWS[(row * 7 + pf_longhand_count()) as usize] > 0 {
+    if PROP_ROWS[(row * 8 + pf_longhand_count()) as usize] > 0 {
         return 1;
     }
     return 0;
 }
 pub fn initial_at(row: i32) -> i32 {
-    return PROP_ROWS[(row * 7 + pf_initial()) as usize];
+    return PROP_ROWS[(row * 8 + pf_initial()) as usize];
 }
 pub fn initial_len(row: i32) -> i32 {
-    return PROP_ROWS[(row * 7 + pf_initial_len()) as usize];
+    return PROP_ROWS[(row * 8 + pf_initial_len()) as usize];
 }
 pub fn initial_char(i: i32) -> i32 {
     return INITIAL_BYTES[(i) as usize];
+}
+pub fn sh_none() -> i32 {
+    return 0;
+}
+pub fn sh_box() -> i32 {
+    return 1;
+}
+pub fn sh_pair() -> i32 {
+    return 2;
+}
+pub fn shape_of(row: i32) -> i32 {
+    // Which generic expansion rule this shorthand follows, or `sh-none`
+    // -- which is what a longhand answers too, and correctly: a
+    // longhand has no expansion rule because it has nothing to expand.
+    // 
+    // THE LONGHAND LIST IS IN VALUE ORDER ONLY WHEN THIS IS NOT NONE.
+    // mdn's array is alphabetical, so a consumer that read it in order
+    // for `margin` would put the second value on the left. The
+    // generator reorders the recognised shapes and leaves the rest as
+    // they came, which is why the shape has to be asked before the
+    // order is used.
+    return PROP_ROWS[(row * 8 + pf_shape()) as usize];
 }
 pub fn longhand_at(row: i32, k: i32) -> i32 {
     // The `k`th DIRECT longhand of a shorthand. A shorthand may name
     // another -- `border` names `border-width`, which names
     // `border-top-width` -- so expanding the whole way is a walk.
-    return LONGHAND_ROWS[(PROP_ROWS[(row * 7 + pf_longhand()) as usize] + k) as usize];
+    return LONGHAND_ROWS[(PROP_ROWS[(row * 8 + pf_longhand()) as usize] + k) as usize];
 }
 pub fn longhands_of(row: i32) -> i32 {
-    return PROP_ROWS[(row * 7 + pf_longhand_count()) as usize];
+    return PROP_ROWS[(row * 8 + pf_longhand_count()) as usize];
 }
 pub fn expand(mut out: &mut crate::port::Cells, row: i32) -> i32 {
     // Every LONGHAND a property stands for, pushed onto `out`, with
@@ -164,6 +189,33 @@ pub fn expand(mut out: &mut crate::port::Cells, row: i32) -> i32 {
         }
     }
     return crate::port::cells_len(out) - mark;
+}
+pub fn shape_probe() -> i32 {
+    // Through the identity gate: every property's SHAPE and its
+    // longhand list IN ORDER.
+    // 
+    // THE ORDER IS THE POINT. mdn's array is alphabetical and the
+    // generator reorders the recognised shapes into value order, so
+    // this number moves if the rule changes, if the data file changes,
+    // or if a target reads the table differently -- and none of those
+    // was visible before, because `expand` answers a SET and the
+    // properties the other probes ask about happened to be ones mdn
+    // already had in value order.
+    let n: i32 = 495;
+    let mut acc: i32 = 19;
+    let mut r: i32 = 0;
+    while r < n {
+        acc = (acc * 31) + shape_of(r);
+        let c: i32 = longhands_of(r);
+        let mut k: i32 = 0;
+        acc = (acc * 7) + c;
+        while k < c {
+            acc = (acc * 33) + longhand_at(r, k);
+            k += 1;
+        }
+        r += 1;
+    }
+    return acc;
 }
 pub fn probe(mut out: &mut crate::port::Cells, b: &[u8], at: i32, end: i32) -> i32 {
     // Through the identity gate: a lookup, what it says, and the full

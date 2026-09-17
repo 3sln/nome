@@ -425,6 +425,68 @@ pub(crate) fn add_decl(mut rules: &mut crate::port::Cells, mut decls: &mut crate
     rule_set(rules, owner, rf_last_decl(), d);
     return d;
 }
+pub fn insert_decl(mut rules: &mut crate::port::Cells, mut decls: &mut crate::port::Cells, after: i32, name: i32, from: i32, to: i32, important: i32, prop: i32) -> i32 {
+    // A declaration spliced in IMMEDIATELY AFTER another one, in the
+    // same rule. Answers it.
+    // 
+    // FOR SHORTHAND EXPANSION, and position is the whole point:
+    // `margin: 1px; margin-top: 2px` and `margin-top: 2px; margin: 1px`
+    // answer differently, so `margin`'s four longhands have to land
+    // where `margin` was rather than at the end of the rule. Appending
+    // them would make the second of those two rules wrong.
+    // 
+    // The RECORD still goes at the end of the arena -- only the LIST
+    // order is spliced, which is the difference between an arena and
+    // an array.
+    let owner: i32 = decl_at(decls, after, df_owner());
+    let d: i32 = decl_count(decls);
+    let nx: i32 = decl_at(decls, after, df_next());
+    crate::port::cells_push(decls, nx);
+    crate::port::cells_push(decls, name);
+    crate::port::cells_push(decls, from);
+    crate::port::cells_push(decls, to);
+    crate::port::cells_push(decls, important);
+    crate::port::cells_push(decls, owner);
+    crate::port::cells_push(decls, prop);
+    decl_set(decls, after, df_next(), d);
+    if nx < 0 {
+        rule_set(rules, owner, rf_last_decl(), d);
+    }
+    return d;
+}
+pub fn drop_decl(mut rules: &mut crate::port::Cells, mut decls: &mut crate::port::Cells, d: i32) -> i32 {
+    // Unlink a declaration from its rule. The record stays in the
+    // arena and stops being reachable, which is what `prune` means by
+    // dropped and is the same thing here.
+    // 
+    // THE PREDECESSOR IS FOUND BY WALKING, because the list is singly
+    // linked. A doubly linked one would pay a cell per declaration to
+    // save a walk over a list that is short by construction -- a rule's
+    // declarations are what an author wrote in one block.
+    let owner: i32 = decl_at(decls, d, df_owner());
+    let nx: i32 = decl_at(decls, d, df_next());
+    let head: i32 = rule_at(rules, owner, rf_first_decl());
+    if head == d {
+        rule_set(rules, owner, rf_first_decl(), nx);
+        if nx < 0 {
+            rule_set(rules, owner, rf_last_decl(), -1);
+        }
+        return 0;
+    }
+    let mut at: i32 = head;
+    while at >= 0 {
+        if decl_at(decls, at, df_next()) == d {
+            decl_set(decls, at, df_next(), nx);
+            if nx < 0 {
+                rule_set(rules, owner, rf_last_decl(), at);
+            }
+            at = -1;
+        } else {
+            at = decl_at(decls, at, df_next());
+        }
+    }
+    return 0;
+}
 pub(crate) fn job_top(mode: i32) -> i32 {
     if mode == 2 {
         return 1;

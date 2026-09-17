@@ -20,7 +20,7 @@ should be.
   "on": "c", "want": { "color": "red" } }
 ```
 
-`bb computed` exits non-zero on any failure. 28 cases, 28 assertions.
+`bb computed` exits non-zero on any failure. 44 cases, 69 assertions.
 
 There is nothing vendorable here for the same reason `test/cascade/README.md`
 gives: WPT's inheritance tests read a value back out of a live document through
@@ -108,15 +108,71 @@ it can trust. It is listed as open in the roadmap under `@layer`.
 Treating it as `unset` instead — the tempting shortcut — turns that row red,
 which is the point of having the row.
 
+## Shorthands
+
+A shorthand has no cascaded value of its own — CSS Cascading 5 §2 makes it a
+way of writing several declarations at once — so `margin: 1px 2px` is turned
+into four declarations *before* anything is collected, and `margin` stops
+being a declaration at all.
+
+| case | what it says |
+| --- | --- |
+| `one value goes to all four sides` | the 1-to-4-value rule, from the top |
+| `two values are block then inline` | and the part of it that is not obvious |
+| `three values put the third on the bottom` | and the part that is genuinely odd |
+| `four values are top right bottom left` | and the plain case |
+| `a pair shorthand gives one value to both` | `gap: 1px` |
+| `and two values one each` | `gap: 1px 2px` |
+| `a pair whose syntax names its longhands` | `place-items`, whose order the syntax states outright |
+| `inset is a box shorthand over four differently named longhands` | the order comes from the names, and `inset`'s are `top` / `right` / `bottom` / `left` |
+| `a shorthand with no generic shape is left alone` | `border` keeps its declaration and nothing downstream sees it — a missing style, not a wrong one |
+
+**Where the longhands land is the whole difficulty**, and three rows are about
+nothing else: `a longhand after a shorthand wins`,
+`and a shorthand after a longhand wins`, and
+`a shorthand in an earlier rule loses to a longhand in a later one`. Order of
+appearance is the row index, so the four longhands have to go exactly where
+the shorthand was. Making the expansion append to the rule instead turns the
+first of those red.
+
+Their order *among themselves* is not observable, and mutation testing said
+so: they are four different properties, so no cascade comparison ever puts two
+of them against each other. That is recorded in the code, because the comment
+there originally claimed the reverse iteration mattered for the order and it
+does not — it matters for needing one fewer variable.
+
+`a shorthand is not itself a declaration any more` looks like it asserts
+nothing, and does not: `margin`'s own initial value is empty — the property
+table says *see individual properties* by saying nothing — so an empty answer
+means the cascade found no candidate for `margin`. A shorthand that survived
+expansion would answer `1px`.
+
+### The order is derived, and mdn does not have it
+
+mdn/data records *which* longhands a shorthand names. It does not record in
+what order a multi-value shorthand assigns to them, **and its array is not
+that order**: `margin` comes back bottom, left, right, top — alphabetical —
+and `inset` comes back top, bottom, left, right, which is neither alphabetical
+nor the value order. A cascade that walked that array would put `margin: 1px
+2px`'s second value on the left.
+
+So `kin/scripts/properties.py` derives the order from a rule it states and
+asserts, and emits the list in value order for the shapes it recognises — 8
+box shorthands and 25 pairs. Reading mdn's array directly instead turns 13
+assertions red, which is what says the rule is load-bearing.
+
 ## What it does not cover
 
 - **The computed value.** This is the *specified* value: a declaration, or a
   property's initial value as a string. Resolving a length to pixels, a
   relative colour to an absolute one, or a keyword to its used form is the
   next step and needs the value layer.
-- **Shorthands.** `margin: 1px` does not become four longhands here; nothing
-  expands a shorthand yet, and the property table has the longhand lists
-  waiting. A case that asked for `margin-top` after `margin: 1px` would fail.
+- **The irregular shorthands.** `border` is three unordered components,
+  `font` is a grammar, `grid` is several, and `corner-top-shape` needs to know
+  whether left or right comes first — which is spec prose rather than anything
+  in the data file. Those keep their shorthand declaration and are named in
+  the roadmap. Getting them wrong silently is what the shape rule refuses to
+  do.
 - **Custom properties**, whose inheritance is the same walk but whose
   substitution is P2.18's.
 - **`@media` conditions**, which the cascade does not evaluate yet, so a rule

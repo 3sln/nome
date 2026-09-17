@@ -205,10 +205,10 @@ pub fn values_of(mut vals: &mut crate::port::Cells, toks: &mut crate::port::Cell
     }
     return count;
 }
-pub(crate) fn value_start(vals: &mut crate::port::Cells, p: i32) -> i32 {
+pub fn value_start(vals: &mut crate::port::Cells, p: i32) -> i32 {
     return crate::port::cells_at(vals, p * 2);
 }
-pub(crate) fn value_end(vals: &mut crate::port::Cells, p: i32) -> i32 {
+pub fn value_end(vals: &mut crate::port::Cells, p: i32) -> i32 {
     return crate::port::cells_at(vals, (p * 2) + 1);
 }
 pub(crate) fn add_unique(mut work: &mut crate::port::Cells, base: i32, v: i32) -> i32 {

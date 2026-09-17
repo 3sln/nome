@@ -435,6 +435,285 @@
    "want": {
     "width": "auto"
    }
+  },
+  {
+   "name": "one value goes to all four sides",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { margin: 1px }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "margin-top": "1px",
+    "margin-right": "1px",
+    "margin-bottom": "1px",
+    "margin-left": "1px"
+   }
+  },
+  {
+   "name": "two values are block then inline",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { margin: 1px 2px }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "margin-top": "1px",
+    "margin-right": "2px",
+    "margin-bottom": "1px",
+    "margin-left": "2px"
+   }
+  },
+  {
+   "name": "three values put the third on the bottom",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { margin: 1px 2px 3px }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "margin-top": "1px",
+    "margin-right": "2px",
+    "margin-bottom": "3px",
+    "margin-left": "2px"
+   }
+  },
+  {
+   "name": "four values are top right bottom left",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { margin: 1px 2px 3px 4px }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "margin-top": "1px",
+    "margin-right": "2px",
+    "margin-bottom": "3px",
+    "margin-left": "4px"
+   }
+  },
+  {
+   "name": "a longhand after a shorthand wins",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { margin: 1px; margin-top: 9px }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "margin-top": "9px",
+    "margin-left": "1px"
+   }
+  },
+  {
+   "name": "and a shorthand after a longhand wins",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { margin-top: 9px; margin: 1px }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "margin-top": "1px",
+    "margin-left": "1px"
+   }
+  },
+  {
+   "name": "a shorthand in an earlier rule loses to a longhand in a later one",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { margin: 1px } #c { margin-bottom: 9px }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "margin-bottom": "9px",
+    "margin-top": "1px"
+   }
+  },
+  {
+   "name": "a pair shorthand gives one value to both",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { gap: 1px }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "row-gap": "1px",
+    "column-gap": "1px"
+   }
+  },
+  {
+   "name": "and two values one each",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { gap: 1px 2px }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "row-gap": "1px",
+    "column-gap": "2px"
+   }
+  },
+  {
+   "name": "a pair whose syntax names its longhands",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { place-items: start end }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "align-items": "start",
+    "justify-items": "end"
+   }
+  },
+  {
+   "name": "inset is a box shorthand over four differently named longhands",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { inset: 1px 2px 3px 4px }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "top": "1px",
+    "right": "2px",
+    "bottom": "3px",
+    "left": "4px"
+   }
+  },
+  {
+   "name": "a wide keyword on a shorthand reaches every longhand",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#b { margin-left: 5px } #c { margin: inherit }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "margin-left": "5px",
+    "margin-top": "0"
+   }
+  },
+  {
+   "name": "a shorthand is not itself a declaration any more",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { margin: 1px }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "margin": ""
+   }
+  },
+  {
+   "name": "an important shorthand makes important longhands",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { margin: 1px !important } p { margin-top: 9px }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "margin-top": "1px"
+   }
+  },
+  {
+   "name": "a shorthand with no generic shape is left alone",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { border: 1px solid red }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "border-top-width": "medium"
+   }
+  },
+  {
+   "name": "a shorthand inside a media block expands where it is written",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "@media all { p { margin: 1px } } p { margin-top: 9px }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "margin-top": "9px",
+    "margin-left": "1px"
+   }
+  },
+  {
+   "name": "a nested shorthand expands the whole way",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { padding: 1px 2px }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "padding-top": "1px",
+    "padding-left": "2px"
+   }
   }
  ]
 }
