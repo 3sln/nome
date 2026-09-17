@@ -32,6 +32,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"nome/port"
 	"nome/tokens"
 	"os"
 	"path/filepath"
@@ -70,9 +71,9 @@ var modes = map[string]int32{
 func run(src string, mode int32, tag string) []any {
 	src = strings.ReplaceAll(src, "\r\n", "\n")
 	src = strings.ReplaceAll(src, "\r", "\n")
-	var sb strings.Builder
-	tokens.TokenizeIn(&sb, []byte(src), mode, []byte(tag))
-	f := strings.Fields(sb.String())
+	c := port.NewCells()
+	tokens.TokenizeIn(c, []byte(src), mode, []byte(tag))
+	f := c.V
 	var out []any
 	var pendingTag []any
 	attrs := map[string]any{}
@@ -100,10 +101,7 @@ func run(src string, mode int32, tag string) []any {
 		return true
 	}
 	for i := 0; i+2 < len(f); i += 3 {
-		var k, st, sp int
-		fmt.Sscan(f[i], &k)
-		fmt.Sscan(f[i+1], &st)
-		fmt.Sscan(f[i+2], &sp)
+		k, st, sp := int(f[i]), int(f[i+1]), int(f[i+2])
 		switch k {
 		case 0:
 			flush()

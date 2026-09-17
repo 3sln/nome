@@ -5,6 +5,7 @@ package cells
 
 import (
 	"nome/port"
+	"strings"
 )
 
 func PushRun(c *port.Cells, n int32) int32 {
@@ -62,4 +63,16 @@ func Probe(c *port.Cells) int32 {
 	var head int32 = port.CellsAt(c, 0)
 	port.CellsDrop(c, 3)
 	return ((last * 1) + (total * 2)) + ((size * 3) + ((head * 5) + (port.CellsLen(c) * 7)))
+}
+
+func Dump(s *strings.Builder, c *port.Cells) {
+	// Every cell, into a sink. The door between the two -- a `Cells` is
+	// where a stream LIVES and a `Sink` is where it is SERIALIZED, and
+	// SPEC 9 compares the serialization.
+	var n int32 = port.CellsLen(c)
+	var i int32 = 0
+	for i < n {
+		port.SinkI32(s, port.CellsAt(c, i))
+		i += 1
+	}
 }

@@ -122,8 +122,10 @@ fn main() {
     let mut ts = String::new();
     tracks::emit_tracks(&mut ts, 600);
     println!("{}", ts.trim_end());
+    let mut tkc = port::Cells::new();
+    tokens::tokenize(&mut tkc, b"<!DOCTYPE html><title>a&amp;b</title><style>p<q</style><p id=z>c<!--d--></p>");
     let mut tk = String::new();
-    tokens::tokenize(&mut tk, b"<!DOCTYPE html><title>a&amp;b</title><style>p<q</style><p id=z>c<!--d--></p>");
+    cells::dump(&mut tk, &mut tkc);
     println!("{}", tk.trim_end());
 }
 fn gpos_kern(font: &[u8]) -> i32 {
@@ -213,8 +215,10 @@ func main() {
 	var ts strings.Builder
 	tracks.EmitTracks(&ts, 600)
 	fmt.Println(strings.TrimRight(ts.String(), " "))
+	tkc := port.NewCells()
+	tokens.Tokenize(tkc, []byte("<!DOCTYPE html><title>a&amp;b</title><style>p<q</style><p id=z>c<!--d--></p>"))
 	var tk strings.Builder
-	tokens.Tokenize(&tk, []byte("<!DOCTYPE html><title>a&amp;b</title><style>p<q</style><p id=z>c<!--d--></p>"))
+	cells.Dump(&tk, tkc)
 	fmt.Println(strings.TrimRight(tk.String(), " "))
 }
 MAIN
@@ -261,9 +265,11 @@ public class Main {
         StringBuilder ts = new StringBuilder();
         nome.Tracks.emitTracks(ts, 600);
         System.out.println(ts.toString().stripTrailing());
-        StringBuilder tk = new StringBuilder();
-        nome.Tokens.tokenize(tk, "<!DOCTYPE html><title>a&amp;b</title><style>p<q</style><p id=z>c<!--d--></p>"
+        nome.Port.Cells tkc = nome.Port.newCells();
+        nome.Tokens.tokenize(tkc, "<!DOCTYPE html><title>a&amp;b</title><style>p<q</style><p id=z>c<!--d--></p>"
                                  .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        StringBuilder tk = new StringBuilder();
+        nome.Cells.dump(tk, tkc);
         System.out.println(tk.toString().stripTrailing());
     }
 }
@@ -306,8 +312,10 @@ System.Console.WriteLine(sink.ToString().TrimEnd());
 var ts = new System.Text.StringBuilder();
 nome.Tracks.EmitTracks(ts, 600);
 System.Console.WriteLine(ts.ToString().TrimEnd());
+var tkc = nome.Port.NewCells();
+nome.Tokens.Tokenize(tkc, System.Text.Encoding.UTF8.GetBytes("<!DOCTYPE html><title>a&amp;b</title><style>p<q</style><p id=z>c<!--d--></p>"));
 var tk = new System.Text.StringBuilder();
-nome.Tokens.Tokenize(tk, System.Text.Encoding.UTF8.GetBytes("<!DOCTYPE html><title>a&amp;b</title><style>p<q</style><p id=z>c<!--d--></p>"));
+nome.Cells.Dump(tk, tkc);
 System.Console.WriteLine(tk.ToString().TrimEnd());
 MAIN
   cat > "$work/cs/cs.csproj" <<'PROJ'

@@ -54,3 +54,14 @@ pub fn probe(mut c: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(c, 3);
     return ((last * 1) + (total * 2)) + ((size * 3) + ((head * 5) + (crate::port::cells_len(c) * 7)));
 }
+pub fn dump(mut s: &mut String, c: &mut crate::port::Cells) {
+    // Every cell, into a sink. The door between the two -- a `Cells` is
+    // where a stream LIVES and a `Sink` is where it is SERIALIZED, and
+    // SPEC 9 compares the serialization.
+    let n: i32 = crate::port::cells_len(c);
+    let mut i: i32 = 0;
+    while i < n {
+        crate::port::sink_i32(s, crate::port::cells_at(c, i));
+        i += 1;
+    }
+}

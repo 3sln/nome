@@ -57,4 +57,15 @@ public static class Cells {
         nome.Port.CellsDrop(c, 3);
         return ((last * 1) + (total * 2)) + ((size * 3) + ((head * 5) + (nome.Port.CellsLen(c) * 7)));
     }
+    public static void Dump(System.Text.StringBuilder s, nome.Port.Cells c) {
+        // Every cell, into a sink. The door between the two -- a `Cells` is
+        // where a stream LIVES and a `Sink` is where it is SERIALIZED, and
+        // SPEC 9 compares the serialization.
+        int n = nome.Port.CellsLen(c);
+        int i = 0;
+        while (i < n) {
+            nome.Port.SinkI32(s, nome.Port.CellsAt(c, i));
+            i += 1;
+        }
+    }
 }

@@ -9,9 +9,9 @@
 ;; needs and the shape that is easiest to get subtly wrong -- an off-by-one in
 ;; `drop` is invisible until a document nests deeply enough to notice.
 (ns nome.cells
-  (:require [nome.lang :refer [I32 Cells]]
+  (:require [nome.lang :refer [I32 Cells Sink]]
             [nome.port :refer [cells-len cells-at cells-set cells-push
-                               cells-drop]]
+                               cells-drop sink-i32]]
             [kin.lang :refer [defn return let set while if comment do
                               + - * < > <= >= == !=]]))
 
@@ -65,3 +65,13 @@
     (cells-drop c 3)
     (return (+ (+ (* last 1) (* total 2))
                (+ (* size 3) (+ (* head 5) (* (cells-len c) 7)))))))
+
+(defn ^:pub dump [^:mut ^Sink s ^Cells c]
+  (comment "Every cell, into a sink. The door between the two -- a `Cells` is")
+  (comment "where a stream LIVES and a `Sink` is where it is SERIALIZED, and")
+  (comment "SPEC 9 compares the serialization.")
+  (let [^I32 n (cells-len c)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (sink-i32 s (cells-at c i))
+          (set i (+ i 1))))))

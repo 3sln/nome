@@ -6,7 +6,6 @@ package tokens
 import (
 	"nome/entities"
 	"nome/port"
-	"strings"
 )
 
 func tkText() int32 {
@@ -235,10 +234,18 @@ func SkipSpace(b []byte, i int32, n int32) int32 {
 	return j
 }
 
-func emit3(s *strings.Builder, kind int32, start int32, span int32) int32 {
-	port.SinkI32(s, kind)
-	port.SinkI32(s, start)
-	port.SinkI32(s, span)
+func emit3(s *port.Cells, kind int32, start int32, span int32) int32 {
+	// A token: three integers, into a `Cells` and not a `Sink`.
+	//
+	// A SINK IS WRITE-ONLY, and the next stage after this one is tree
+	// construction, which READS the stream. Serializing to decimals and
+	// parsing them back would be work done twice to arrive where the
+	// stream already was. `nome.cells/dump` writes a Cells to a Sink
+	// where something wants the text -- the identity gate does, since
+	// SPEC 9 compares serialized output.
+	port.CellsPush(s, kind)
+	port.CellsPush(s, start)
+	port.CellsPush(s, span)
 	return 0
 }
 
@@ -528,7 +535,7 @@ func ScanClose(b []byte, from int32, n int32, a int32, c int32) int32 {
 	return n
 }
 
-func RawRun(s *strings.Builder, b []byte, from int32, to int32) int32 {
+func RawRun(s *port.Cells, b []byte, from int32, to int32) int32 {
 	// Raw text, in which the only thing that is not itself is a NUL.
 	//
 	// A NUL IS U+FFFD EVERYWHERE BUT THE DATA STATE, and the tokenizer
@@ -556,7 +563,7 @@ func RawRun(s *strings.Builder, b []byte, from int32, to int32) int32 {
 	return i
 }
 
-func RefRun(s *strings.Builder, b []byte, from int32, to int32, kind int32, inAttr int32, nul int32) int32 {
+func RefRun(s *port.Cells, b []byte, from int32, to int32, kind int32, inAttr int32, nul int32) int32 {
 	// The bytes `from`..`to` as `kind` tokens, with every character
 	// reference in them decoded to its own token.
 	//
@@ -616,7 +623,7 @@ func RefRun(s *strings.Builder, b []byte, from int32, to int32, kind int32, inAt
 	return i
 }
 
-func Quoted(s *strings.Builder, b []byte, from int32, n int32, q int32) int32 {
+func Quoted(s *port.Cells, b []byte, from int32, n int32, q int32) int32 {
 	// A quoted value, to the closing quote or to the end of input.
 	var e int32 = ScanTo(b, from, n, q)
 	RefRun(s, b, from, e, tkAttrValue(), 1, 1)
@@ -643,7 +650,7 @@ func unquotedEnd(b []byte, from int32, n int32) int32 {
 	return n
 }
 
-func Unquoted(s *strings.Builder, b []byte, from int32, n int32) int32 {
+func Unquoted(s *port.Cells, b []byte, from int32, n int32) int32 {
 	// An unquoted value, to whitespace or to the tag's `>`.
 	var e int32 = unquotedEnd(b, from, n)
 	RefRun(s, b, from, e, tkAttrValue(), 1, 1)
@@ -683,7 +690,7 @@ func ValueEnd(b []byte, i int32, n int32) int32 {
 	return unquotedEnd(b, k, n)
 }
 
-func ValueAfter(s *strings.Builder, b []byte, i int32, n int32) int32 {
+func ValueAfter(s *port.Cells, b []byte, i int32, n int32) int32 {
 	// An `= value` if one is there, and where it ends. Otherwise `i`.
 	// Split out because attributes have four forms and nesting them
 	// inside the attribute loop ran to fifteen levels and one closer.
@@ -752,7 +759,7 @@ func TagCloses(b []byte, from int32, n int32) int32 {
 	return 0
 }
 
-func Attributes(s *strings.Builder, b []byte, from int32, n int32) int32 {
+func Attributes(s *port.Cells, b []byte, from int32, n int32) int32 {
 	// Every attribute of a tag, then the position after its `>`.
 	var i int32 = from
 	var done int32 = 0
@@ -860,7 +867,7 @@ func DtIdEnd(b []byte, from int32, n int32, q int32) int32 {
 	return n
 }
 
-func dtQuirksToEnd(s *strings.Builder, b []byte, i int32, n int32) int32 {
+func dtQuirksToEnd(s *port.Cells, b []byte, i int32, n int32) int32 {
 	// Force quirks, then discard the rest of a bogus doctype.
 	emit3(s, tkQuirks(), 0, 0)
 	var e int32 = ScanTo(b, i, n, chGt())
@@ -880,7 +887,7 @@ func dtBogusToEnd(b []byte, i int32, n int32) int32 {
 	return e + 1
 }
 
-func dtAfterSystem(s *strings.Builder, b []byte, i int32, n int32) int32 {
+func dtAfterSystem(s *port.Cells, b []byte, i int32, n int32) int32 {
 	var j int32 = SkipSpace(b, i, n)
 	if j >= n {
 		emit3(s, tkQuirks(), 0, 0)
@@ -892,7 +899,7 @@ func dtAfterSystem(s *strings.Builder, b []byte, i int32, n int32) int32 {
 	return dtBogusToEnd(b, j, n)
 }
 
-func dtSystemId(s *strings.Builder, b []byte, i int32, n int32) int32 {
+func dtSystemId(s *port.Cells, b []byte, i int32, n int32) int32 {
 	// A system identifier opening with the quote at `i`.
 	var q int32 = port.BlobU8(b, i)
 	var f int32 = i + 1
@@ -909,7 +916,7 @@ func dtSystemId(s *strings.Builder, b []byte, i int32, n int32) int32 {
 	return dtAfterSystem(s, b, e+1, n)
 }
 
-func dtAfterPublic(s *strings.Builder, b []byte, i int32, n int32) int32 {
+func dtAfterPublic(s *port.Cells, b []byte, i int32, n int32) int32 {
 	// Between the two identifiers. A quote here starts the system one,
 	// with or without the whitespace the spec would prefer.
 	var j int32 = SkipSpace(b, i, n)
@@ -930,7 +937,7 @@ func dtAfterPublic(s *strings.Builder, b []byte, i int32, n int32) int32 {
 	return dtQuirksToEnd(s, b, j, n)
 }
 
-func dtPublicId(s *strings.Builder, b []byte, i int32, n int32) int32 {
+func dtPublicId(s *port.Cells, b []byte, i int32, n int32) int32 {
 	var q int32 = port.BlobU8(b, i)
 	var f int32 = i + 1
 	var e int32 = DtIdEnd(b, f, n, q)
@@ -946,7 +953,7 @@ func dtPublicId(s *strings.Builder, b []byte, i int32, n int32) int32 {
 	return dtAfterPublic(s, b, e+1, n)
 }
 
-func dtKeywordId(s *strings.Builder, b []byte, i int32, n int32, pub int32) int32 {
+func dtKeywordId(s *port.Cells, b []byte, i int32, n int32, pub int32) int32 {
 	// After `PUBLIC` or `SYSTEM`: a quoted identifier, or quirks.
 	var k int32 = SkipSpace(b, i, n)
 	if k < n {
@@ -967,7 +974,7 @@ func dtKeywordId(s *strings.Builder, b []byte, i int32, n int32, pub int32) int3
 	return dtQuirksToEnd(s, b, k, n)
 }
 
-func dtAfterName(s *strings.Builder, b []byte, i int32, n int32) int32 {
+func dtAfterName(s *port.Cells, b []byte, i int32, n int32) int32 {
 	var j int32 = SkipSpace(b, i, n)
 	if j >= n {
 		emit3(s, tkQuirks(), 0, 0)
@@ -985,7 +992,7 @@ func dtAfterName(s *strings.Builder, b []byte, i int32, n int32) int32 {
 	return dtQuirksToEnd(s, b, j, n)
 }
 
-func DoctypeDecl(s *strings.Builder, b []byte, from int32, n int32) int32 {
+func DoctypeDecl(s *port.Cells, b []byte, from int32, n int32) int32 {
 	// `<!DOCTYPE` already seen. Emits the doctype token and whatever
 	// of the public identifier, system identifier and quirks flag the
 	// declaration turns out to carry.
@@ -1005,7 +1012,7 @@ func DoctypeDecl(s *strings.Builder, b []byte, from int32, n int32) int32 {
 	return dtAfterName(s, b, e, n)
 }
 
-func BogusComment(s *strings.Builder, b []byte, from int32, n int32) int32 {
+func BogusComment(s *port.Cells, b []byte, from int32, n int32) int32 {
 	// Everything to the next `>`, as a comment. The spec's name for
 	// it, and a real token rather than an error: `<!foo>` and `<?x>`
 	// appear in the wild and a parser that refused them would refuse
@@ -1018,7 +1025,7 @@ func BogusComment(s *strings.Builder, b []byte, from int32, n int32) int32 {
 	return e + 1
 }
 
-func CdataContent(s *strings.Builder, b []byte, from int32, n int32) int32 {
+func CdataContent(s *port.Cells, b []byte, from int32, n int32) int32 {
 	// A CDATA section's content, to `]]>` or to the end of the input.
 	var e int32 = ScanClose(b, from, n, chRbrack(), chGt())
 	if e > from {
@@ -1042,7 +1049,7 @@ func dashRun(b []byte, from int32, n int32) int32 {
 	return n
 }
 
-func CommentDecl(s *strings.Builder, b []byte, from int32, n int32) int32 {
+func CommentDecl(s *port.Cells, b []byte, from int32, n int32) int32 {
 	// `<!--` already seen. Seven of the spec's states, and they exist
 	// because A COMMENT'S DATA IS NOT SIMPLY WHAT PRECEDES `-->`.
 	//
@@ -1107,7 +1114,7 @@ func CommentDecl(s *strings.Builder, b []byte, from int32, n int32) int32 {
 	return n
 }
 
-func EndTag(s *strings.Builder, b []byte, at int32, n int32) int32 {
+func EndTag(s *port.Cells, b []byte, at int32, n int32) int32 {
 	// `at` is the `/` of a `</`. Returns where the data state resumes,
 	// or -1 for `</` at the end of the input, which is text and only
 	// the caller knows where that text began.
@@ -1134,7 +1141,7 @@ func EndTag(s *strings.Builder, b []byte, at int32, n int32) int32 {
 	return Attributes(s, b, e, n)
 }
 
-func MarkupDecl(s *strings.Builder, b []byte, from int32, n int32) int32 {
+func MarkupDecl(s *port.Cells, b []byte, from int32, n int32) int32 {
 	// `<!` already seen. A comment, a doctype, CDATA, or a bogus
 	// comment -- which is what the spec calls everything else, and it
 	// is a real token rather than an error: `<!foo>` appears in the
@@ -1343,7 +1350,7 @@ func CloseTagAt(b []byte, i int32, n int32, tag []byte, nameFrom int32, span int
 	return NameEndsAt(b, (i+2)+span, n)
 }
 
-func ScriptContent(s *strings.Builder, b []byte, from int32, n int32, tag []byte, nameFrom int32, span int32) int32 {
+func ScriptContent(s *port.Cells, b []byte, from int32, n int32, tag []byte, nameFrom int32, span int32) int32 {
 	// SCRIPT DATA IS NOT RAWTEXT, and the difference is a comment.
 	//
 	// Inside `<!-- ... -->` in a script, `</script>` stops being magic:
@@ -1396,7 +1403,7 @@ func ScriptContent(s *strings.Builder, b []byte, from int32, n int32, tag []byte
 	return i
 }
 
-func RawContent(s *strings.Builder, b []byte, from int32, n int32, tag []byte, nameFrom int32, span int32, mode int32) int32 {
+func RawContent(s *port.Cells, b []byte, from int32, n int32, tag []byte, nameFrom int32, span int32, mode int32) int32 {
 	// Everything up to the matching end tag, as text -- with references
 	// decoded only in RCDATA, which is the whole difference between a
 	// `<title>` and a `<style>`. Script data is a third thing again.
@@ -1426,7 +1433,7 @@ func RawContent(s *strings.Builder, b []byte, from int32, n int32, tag []byte, n
 	return i
 }
 
-func DataState(s *strings.Builder, b []byte, from int32, n int32) int32 {
+func DataState(s *port.Cells, b []byte, from int32, n int32) int32 {
 	// The data state and the tag states, from `from` to the end.
 	var i int32 = from
 	for i < n {
@@ -1472,12 +1479,12 @@ func DataState(s *strings.Builder, b []byte, from int32, n int32) int32 {
 	return n
 }
 
-func Tokenize(s *strings.Builder, b []byte) {
+func Tokenize(s *port.Cells, b []byte) {
 	// A whole document, from the data state.
 	DataState(s, b, 0, port.BlobLen(b))
 }
 
-func TokenizeIn(s *strings.Builder, b []byte, mode int32, tag []byte) {
+func TokenizeIn(s *port.Cells, b []byte, mode int32, tag []byte) {
 	// A FRAGMENT, STARTING IN A STATE THE INPUT DOES NOT ANNOUNCE.
 	//
 	// `<title>` puts the tokenizer in RCDATA, and the tokenizer knows

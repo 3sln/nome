@@ -195,10 +195,18 @@ pub fn skip_space(b: &[u8], i: i32, n: i32) -> i32 {
     }
     return j;
 }
-pub(crate) fn emit3(mut s: &mut String, kind: i32, start: i32, span: i32) -> i32 {
-    crate::port::sink_i32(s, kind);
-    crate::port::sink_i32(s, start);
-    crate::port::sink_i32(s, span);
+pub(crate) fn emit3(mut s: &mut crate::port::Cells, kind: i32, start: i32, span: i32) -> i32 {
+    // A token: three integers, into a `Cells` and not a `Sink`.
+    // 
+    // A SINK IS WRITE-ONLY, and the next stage after this one is tree
+    // construction, which READS the stream. Serializing to decimals and
+    // parsing them back would be work done twice to arrive where the
+    // stream already was. `nome.cells/dump` writes a Cells to a Sink
+    // where something wants the text -- the identity gate does, since
+    // SPEC 9 compares serialized output.
+    crate::port::cells_push(s, kind);
+    crate::port::cells_push(s, start);
+    crate::port::cells_push(s, span);
     return 0;
 }
 pub fn entity_byte_at(row: i32, k: i32) -> i32 {
@@ -475,7 +483,7 @@ pub fn scan_close(b: &[u8], from: i32, n: i32, a: i32, c: i32) -> i32 {
     }
     return n;
 }
-pub fn raw_run(mut s: &mut String, b: &[u8], from: i32, to: i32) -> i32 {
+pub fn raw_run(mut s: &mut crate::port::Cells, b: &[u8], from: i32, to: i32) -> i32 {
     // Raw text, in which the only thing that is not itself is a NUL.
     // 
     // A NUL IS U+FFFD EVERYWHERE BUT THE DATA STATE, and the tokenizer
@@ -502,7 +510,7 @@ pub fn raw_run(mut s: &mut String, b: &[u8], from: i32, to: i32) -> i32 {
     }
     return i;
 }
-pub fn ref_run(mut s: &mut String, b: &[u8], from: i32, to: i32, kind: i32, in_attr: i32, nul: i32) -> i32 {
+pub fn ref_run(mut s: &mut crate::port::Cells, b: &[u8], from: i32, to: i32, kind: i32, in_attr: i32, nul: i32) -> i32 {
     // The bytes `from`..`to` as `kind` tokens, with every character
     // reference in them decoded to its own token.
     // 
@@ -561,7 +569,7 @@ pub fn ref_run(mut s: &mut String, b: &[u8], from: i32, to: i32, kind: i32, in_a
     }
     return i;
 }
-pub fn quoted(mut s: &mut String, b: &[u8], from: i32, n: i32, q: i32) -> i32 {
+pub fn quoted(mut s: &mut crate::port::Cells, b: &[u8], from: i32, n: i32, q: i32) -> i32 {
     // A quoted value, to the closing quote or to the end of input.
     let e: i32 = scan_to(b, from, n, q);
     ref_run(s, b, from, e, tk_attr_value(), 1, 1);
@@ -586,7 +594,7 @@ pub(crate) fn unquoted_end(b: &[u8], from: i32, n: i32) -> i32 {
     }
     return n;
 }
-pub fn unquoted(mut s: &mut String, b: &[u8], from: i32, n: i32) -> i32 {
+pub fn unquoted(mut s: &mut crate::port::Cells, b: &[u8], from: i32, n: i32) -> i32 {
     // An unquoted value, to whitespace or to the tag's `>`.
     let e: i32 = unquoted_end(b, from, n);
     ref_run(s, b, from, e, tk_attr_value(), 1, 1);
@@ -623,7 +631,7 @@ pub fn value_end(b: &[u8], i: i32, n: i32) -> i32 {
     }
     return unquoted_end(b, k, n);
 }
-pub fn value_after(mut s: &mut String, b: &[u8], i: i32, n: i32) -> i32 {
+pub fn value_after(mut s: &mut crate::port::Cells, b: &[u8], i: i32, n: i32) -> i32 {
     // An `= value` if one is there, and where it ends. Otherwise `i`.
     // Split out because attributes have four forms and nesting them
     // inside the attribute loop ran to fifteen levels and one closer.
@@ -689,7 +697,7 @@ pub fn tag_closes(b: &[u8], from: i32, n: i32) -> i32 {
     }
     return 0;
 }
-pub fn attributes(mut s: &mut String, b: &[u8], from: i32, n: i32) -> i32 {
+pub fn attributes(mut s: &mut crate::port::Cells, b: &[u8], from: i32, n: i32) -> i32 {
     // Every attribute of a tag, then the position after its `>`.
     let mut i: i32 = from;
     let mut done: i32 = 0;
@@ -789,7 +797,7 @@ pub fn dt_id_end(b: &[u8], from: i32, n: i32, q: i32) -> i32 {
     }
     return n;
 }
-pub(crate) fn dt_quirks_to_end(mut s: &mut String, b: &[u8], i: i32, n: i32) -> i32 {
+pub(crate) fn dt_quirks_to_end(mut s: &mut crate::port::Cells, b: &[u8], i: i32, n: i32) -> i32 {
     // Force quirks, then discard the rest of a bogus doctype.
     emit3(s, tk_quirks(), 0, 0);
     let e: i32 = scan_to(b, i, n, ch_gt());
@@ -807,7 +815,7 @@ pub(crate) fn dt_bogus_to_end(b: &[u8], i: i32, n: i32) -> i32 {
     }
     return e + 1;
 }
-pub(crate) fn dt_after_system(mut s: &mut String, b: &[u8], i: i32, n: i32) -> i32 {
+pub(crate) fn dt_after_system(mut s: &mut crate::port::Cells, b: &[u8], i: i32, n: i32) -> i32 {
     let j: i32 = skip_space(b, i, n);
     if j >= n {
         emit3(s, tk_quirks(), 0, 0);
@@ -818,7 +826,7 @@ pub(crate) fn dt_after_system(mut s: &mut String, b: &[u8], i: i32, n: i32) -> i
     }
     return dt_bogus_to_end(b, j, n);
 }
-pub(crate) fn dt_system_id(mut s: &mut String, b: &[u8], i: i32, n: i32) -> i32 {
+pub(crate) fn dt_system_id(mut s: &mut crate::port::Cells, b: &[u8], i: i32, n: i32) -> i32 {
     // A system identifier opening with the quote at `i`.
     let q: i32 = crate::port::blob_u8(b, i);
     let f: i32 = i + 1;
@@ -834,7 +842,7 @@ pub(crate) fn dt_system_id(mut s: &mut String, b: &[u8], i: i32, n: i32) -> i32 
     }
     return dt_after_system(s, b, e + 1, n);
 }
-pub(crate) fn dt_after_public(mut s: &mut String, b: &[u8], i: i32, n: i32) -> i32 {
+pub(crate) fn dt_after_public(mut s: &mut crate::port::Cells, b: &[u8], i: i32, n: i32) -> i32 {
     // Between the two identifiers. A quote here starts the system one,
     // with or without the whitespace the spec would prefer.
     let j: i32 = skip_space(b, i, n);
@@ -854,7 +862,7 @@ pub(crate) fn dt_after_public(mut s: &mut String, b: &[u8], i: i32, n: i32) -> i
     }
     return dt_quirks_to_end(s, b, j, n);
 }
-pub(crate) fn dt_public_id(mut s: &mut String, b: &[u8], i: i32, n: i32) -> i32 {
+pub(crate) fn dt_public_id(mut s: &mut crate::port::Cells, b: &[u8], i: i32, n: i32) -> i32 {
     let q: i32 = crate::port::blob_u8(b, i);
     let f: i32 = i + 1;
     let e: i32 = dt_id_end(b, f, n, q);
@@ -869,7 +877,7 @@ pub(crate) fn dt_public_id(mut s: &mut String, b: &[u8], i: i32, n: i32) -> i32 
     }
     return dt_after_public(s, b, e + 1, n);
 }
-pub(crate) fn dt_keyword_id(mut s: &mut String, b: &[u8], i: i32, n: i32, r#pub: i32) -> i32 {
+pub(crate) fn dt_keyword_id(mut s: &mut crate::port::Cells, b: &[u8], i: i32, n: i32, r#pub: i32) -> i32 {
     // After `PUBLIC` or `SYSTEM`: a quoted identifier, or quirks.
     let k: i32 = skip_space(b, i, n);
     if k < n {
@@ -889,7 +897,7 @@ pub(crate) fn dt_keyword_id(mut s: &mut String, b: &[u8], i: i32, n: i32, r#pub:
     }
     return dt_quirks_to_end(s, b, k, n);
 }
-pub(crate) fn dt_after_name(mut s: &mut String, b: &[u8], i: i32, n: i32) -> i32 {
+pub(crate) fn dt_after_name(mut s: &mut crate::port::Cells, b: &[u8], i: i32, n: i32) -> i32 {
     let j: i32 = skip_space(b, i, n);
     if j >= n {
         emit3(s, tk_quirks(), 0, 0);
@@ -906,7 +914,7 @@ pub(crate) fn dt_after_name(mut s: &mut String, b: &[u8], i: i32, n: i32) -> i32
     }
     return dt_quirks_to_end(s, b, j, n);
 }
-pub fn doctype_decl(mut s: &mut String, b: &[u8], from: i32, n: i32) -> i32 {
+pub fn doctype_decl(mut s: &mut crate::port::Cells, b: &[u8], from: i32, n: i32) -> i32 {
     // `<!DOCTYPE` already seen. Emits the doctype token and whatever
     // of the public identifier, system identifier and quirks flag the
     // declaration turns out to carry.
@@ -925,7 +933,7 @@ pub fn doctype_decl(mut s: &mut String, b: &[u8], from: i32, n: i32) -> i32 {
     emit3(s, tk_doctype(), i, e - i);
     return dt_after_name(s, b, e, n);
 }
-pub fn bogus_comment(mut s: &mut String, b: &[u8], from: i32, n: i32) -> i32 {
+pub fn bogus_comment(mut s: &mut crate::port::Cells, b: &[u8], from: i32, n: i32) -> i32 {
     // Everything to the next `>`, as a comment. The spec's name for
     // it, and a real token rather than an error: `<!foo>` and `<?x>`
     // appear in the wild and a parser that refused them would refuse
@@ -937,7 +945,7 @@ pub fn bogus_comment(mut s: &mut String, b: &[u8], from: i32, n: i32) -> i32 {
     }
     return e + 1;
 }
-pub fn cdata_content(mut s: &mut String, b: &[u8], from: i32, n: i32) -> i32 {
+pub fn cdata_content(mut s: &mut crate::port::Cells, b: &[u8], from: i32, n: i32) -> i32 {
     // A CDATA section's content, to `]]>` or to the end of the input.
     let e: i32 = scan_close(b, from, n, ch_rbrack(), ch_gt());
     if e > from {
@@ -959,7 +967,7 @@ pub(crate) fn dash_run(b: &[u8], from: i32, n: i32) -> i32 {
     }
     return n;
 }
-pub fn comment_decl(mut s: &mut String, b: &[u8], from: i32, n: i32) -> i32 {
+pub fn comment_decl(mut s: &mut crate::port::Cells, b: &[u8], from: i32, n: i32) -> i32 {
     // `<!--` already seen. Seven of the spec's states, and they exist
     // because A COMMENT'S DATA IS NOT SIMPLY WHAT PRECEDES `-->`.
     // 
@@ -1023,7 +1031,7 @@ pub fn comment_decl(mut s: &mut String, b: &[u8], from: i32, n: i32) -> i32 {
     emit3(s, tk_comment(), from, n - from);
     return n;
 }
-pub fn end_tag(mut s: &mut String, b: &[u8], at: i32, n: i32) -> i32 {
+pub fn end_tag(mut s: &mut crate::port::Cells, b: &[u8], at: i32, n: i32) -> i32 {
     // `at` is the `/` of a `</`. Returns where the data state resumes,
     // or -1 for `</` at the end of the input, which is text and only
     // the caller knows where that text began.
@@ -1049,7 +1057,7 @@ pub fn end_tag(mut s: &mut String, b: &[u8], at: i32, n: i32) -> i32 {
     emit3(s, tk_end_tag(), ns, e - ns);
     return attributes(s, b, e, n);
 }
-pub fn markup_decl(mut s: &mut String, b: &[u8], from: i32, n: i32) -> i32 {
+pub fn markup_decl(mut s: &mut crate::port::Cells, b: &[u8], from: i32, n: i32) -> i32 {
     // `<!` already seen. A comment, a doctype, CDATA, or a bogus
     // comment -- which is what the spec calls everything else, and it
     // is a real token rather than an error: `<!foo>` appears in the
@@ -1247,7 +1255,7 @@ pub fn close_tag_at(b: &[u8], i: i32, n: i32, tag: &[u8], name_from: i32, span: 
     }
     return name_ends_at(b, (i + 2) + span, n);
 }
-pub fn script_content(mut s: &mut String, b: &[u8], from: i32, n: i32, tag: &[u8], name_from: i32, span: i32) -> i32 {
+pub fn script_content(mut s: &mut crate::port::Cells, b: &[u8], from: i32, n: i32, tag: &[u8], name_from: i32, span: i32) -> i32 {
     // SCRIPT DATA IS NOT RAWTEXT, and the difference is a comment.
     // 
     // Inside `<!-- ... -->` in a script, `</script>` stops being magic:
@@ -1299,7 +1307,7 @@ pub fn script_content(mut s: &mut String, b: &[u8], from: i32, n: i32, tag: &[u8
     raw_run(s, b, from, i);
     return i;
 }
-pub fn raw_content(mut s: &mut String, b: &[u8], from: i32, n: i32, tag: &[u8], name_from: i32, span: i32, mode: i32) -> i32 {
+pub fn raw_content(mut s: &mut crate::port::Cells, b: &[u8], from: i32, n: i32, tag: &[u8], name_from: i32, span: i32, mode: i32) -> i32 {
     // Everything up to the matching end tag, as text -- with references
     // decoded only in RCDATA, which is the whole difference between a
     // `<title>` and a `<style>`. Script data is a third thing again.
@@ -1328,7 +1336,7 @@ pub fn raw_content(mut s: &mut String, b: &[u8], from: i32, n: i32, tag: &[u8], 
     }
     return i;
 }
-pub fn data_state(mut s: &mut String, b: &[u8], from: i32, n: i32) -> i32 {
+pub fn data_state(mut s: &mut crate::port::Cells, b: &[u8], from: i32, n: i32) -> i32 {
     // The data state and the tag states, from `from` to the end.
     let mut i: i32 = from;
     while i < n {
@@ -1373,11 +1381,11 @@ pub fn data_state(mut s: &mut String, b: &[u8], from: i32, n: i32) -> i32 {
     }
     return n;
 }
-pub fn tokenize(mut s: &mut String, b: &[u8]) {
+pub fn tokenize(mut s: &mut crate::port::Cells, b: &[u8]) {
     // A whole document, from the data state.
     data_state(s, b, 0, crate::port::blob_len(b));
 }
-pub fn tokenize_in(mut s: &mut String, b: &[u8], mode: i32, tag: &[u8]) {
+pub fn tokenize_in(mut s: &mut crate::port::Cells, b: &[u8], mode: i32, tag: &[u8]) {
     // A FRAGMENT, STARTING IN A STATE THE INPUT DOES NOT ANNOUNCE.
     // 
     // `<title>` puts the tokenizer in RCDATA, and the tokenizer knows

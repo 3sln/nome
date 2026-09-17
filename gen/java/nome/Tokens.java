@@ -197,10 +197,18 @@ public final class Tokens {
         }
         return j;
     }
-    public static int emit3(StringBuilder s, int kind, int start, int span) {
-        nome.Port.sinkI32(s, kind);
-        nome.Port.sinkI32(s, start);
-        nome.Port.sinkI32(s, span);
+    public static int emit3(nome.Port.Cells s, int kind, int start, int span) {
+        // A token: three integers, into a `Cells` and not a `Sink`.
+        // 
+        // A SINK IS WRITE-ONLY, and the next stage after this one is tree
+        // construction, which READS the stream. Serializing to decimals and
+        // parsing them back would be work done twice to arrive where the
+        // stream already was. `nome.cells/dump` writes a Cells to a Sink
+        // where something wants the text -- the identity gate does, since
+        // SPEC 9 compares serialized output.
+        nome.Port.cellsPush(s, kind);
+        nome.Port.cellsPush(s, start);
+        nome.Port.cellsPush(s, span);
         return 0;
     }
     public static int entityByteAt(int row, int k) {
@@ -477,7 +485,7 @@ public final class Tokens {
         }
         return n;
     }
-    public static int rawRun(StringBuilder s, byte[] b, int from, int to) {
+    public static int rawRun(nome.Port.Cells s, byte[] b, int from, int to) {
         // Raw text, in which the only thing that is not itself is a NUL.
         // 
         // A NUL IS U+FFFD EVERYWHERE BUT THE DATA STATE, and the tokenizer
@@ -504,7 +512,7 @@ public final class Tokens {
         }
         return i;
     }
-    public static int refRun(StringBuilder s, byte[] b, int from, int to, int kind, int inAttr, int nul) {
+    public static int refRun(nome.Port.Cells s, byte[] b, int from, int to, int kind, int inAttr, int nul) {
         // The bytes `from`..`to` as `kind` tokens, with every character
         // reference in them decoded to its own token.
         // 
@@ -563,7 +571,7 @@ public final class Tokens {
         }
         return i;
     }
-    public static int quoted(StringBuilder s, byte[] b, int from, int n, int q) {
+    public static int quoted(nome.Port.Cells s, byte[] b, int from, int n, int q) {
         // A quoted value, to the closing quote or to the end of input.
         int e = scanTo(b, from, n, q);
         refRun(s, b, from, e, tkAttrValue(), 1, 1);
@@ -588,7 +596,7 @@ public final class Tokens {
         }
         return n;
     }
-    public static int unquoted(StringBuilder s, byte[] b, int from, int n) {
+    public static int unquoted(nome.Port.Cells s, byte[] b, int from, int n) {
         // An unquoted value, to whitespace or to the tag's `>`.
         int e = unquotedEnd(b, from, n);
         refRun(s, b, from, e, tkAttrValue(), 1, 1);
@@ -625,7 +633,7 @@ public final class Tokens {
         }
         return unquotedEnd(b, k, n);
     }
-    public static int valueAfter(StringBuilder s, byte[] b, int i, int n) {
+    public static int valueAfter(nome.Port.Cells s, byte[] b, int i, int n) {
         // An `= value` if one is there, and where it ends. Otherwise `i`.
         // Split out because attributes have four forms and nesting them
         // inside the attribute loop ran to fifteen levels and one closer.
@@ -691,7 +699,7 @@ public final class Tokens {
         }
         return 0;
     }
-    public static int attributes(StringBuilder s, byte[] b, int from, int n) {
+    public static int attributes(nome.Port.Cells s, byte[] b, int from, int n) {
         // Every attribute of a tag, then the position after its `>`.
         int i = from;
         int done = 0;
@@ -791,7 +799,7 @@ public final class Tokens {
         }
         return n;
     }
-    public static int dtQuirksToEnd(StringBuilder s, byte[] b, int i, int n) {
+    public static int dtQuirksToEnd(nome.Port.Cells s, byte[] b, int i, int n) {
         // Force quirks, then discard the rest of a bogus doctype.
         emit3(s, tkQuirks(), 0, 0);
         int e = scanTo(b, i, n, chGt());
@@ -809,7 +817,7 @@ public final class Tokens {
         }
         return e + 1;
     }
-    public static int dtAfterSystem(StringBuilder s, byte[] b, int i, int n) {
+    public static int dtAfterSystem(nome.Port.Cells s, byte[] b, int i, int n) {
         int j = skipSpace(b, i, n);
         if (j >= n) {
             emit3(s, tkQuirks(), 0, 0);
@@ -820,7 +828,7 @@ public final class Tokens {
         }
         return dtBogusToEnd(b, j, n);
     }
-    public static int dtSystemId(StringBuilder s, byte[] b, int i, int n) {
+    public static int dtSystemId(nome.Port.Cells s, byte[] b, int i, int n) {
         // A system identifier opening with the quote at `i`.
         int q = nome.Port.blobU8(b, i);
         int f = i + 1;
@@ -836,7 +844,7 @@ public final class Tokens {
         }
         return dtAfterSystem(s, b, e + 1, n);
     }
-    public static int dtAfterPublic(StringBuilder s, byte[] b, int i, int n) {
+    public static int dtAfterPublic(nome.Port.Cells s, byte[] b, int i, int n) {
         // Between the two identifiers. A quote here starts the system one,
         // with or without the whitespace the spec would prefer.
         int j = skipSpace(b, i, n);
@@ -856,7 +864,7 @@ public final class Tokens {
         }
         return dtQuirksToEnd(s, b, j, n);
     }
-    public static int dtPublicId(StringBuilder s, byte[] b, int i, int n) {
+    public static int dtPublicId(nome.Port.Cells s, byte[] b, int i, int n) {
         int q = nome.Port.blobU8(b, i);
         int f = i + 1;
         int e = dtIdEnd(b, f, n, q);
@@ -871,7 +879,7 @@ public final class Tokens {
         }
         return dtAfterPublic(s, b, e + 1, n);
     }
-    public static int dtKeywordId(StringBuilder s, byte[] b, int i, int n, int pub) {
+    public static int dtKeywordId(nome.Port.Cells s, byte[] b, int i, int n, int pub) {
         // After `PUBLIC` or `SYSTEM`: a quoted identifier, or quirks.
         int k = skipSpace(b, i, n);
         if (k < n) {
@@ -891,7 +899,7 @@ public final class Tokens {
         }
         return dtQuirksToEnd(s, b, k, n);
     }
-    public static int dtAfterName(StringBuilder s, byte[] b, int i, int n) {
+    public static int dtAfterName(nome.Port.Cells s, byte[] b, int i, int n) {
         int j = skipSpace(b, i, n);
         if (j >= n) {
             emit3(s, tkQuirks(), 0, 0);
@@ -908,7 +916,7 @@ public final class Tokens {
         }
         return dtQuirksToEnd(s, b, j, n);
     }
-    public static int doctypeDecl(StringBuilder s, byte[] b, int from, int n) {
+    public static int doctypeDecl(nome.Port.Cells s, byte[] b, int from, int n) {
         // `<!DOCTYPE` already seen. Emits the doctype token and whatever
         // of the public identifier, system identifier and quirks flag the
         // declaration turns out to carry.
@@ -927,7 +935,7 @@ public final class Tokens {
         emit3(s, tkDoctype(), i, e - i);
         return dtAfterName(s, b, e, n);
     }
-    public static int bogusComment(StringBuilder s, byte[] b, int from, int n) {
+    public static int bogusComment(nome.Port.Cells s, byte[] b, int from, int n) {
         // Everything to the next `>`, as a comment. The spec's name for
         // it, and a real token rather than an error: `<!foo>` and `<?x>`
         // appear in the wild and a parser that refused them would refuse
@@ -939,7 +947,7 @@ public final class Tokens {
         }
         return e + 1;
     }
-    public static int cdataContent(StringBuilder s, byte[] b, int from, int n) {
+    public static int cdataContent(nome.Port.Cells s, byte[] b, int from, int n) {
         // A CDATA section's content, to `]]>` or to the end of the input.
         int e = scanClose(b, from, n, chRbrack(), chGt());
         if (e > from) {
@@ -961,7 +969,7 @@ public final class Tokens {
         }
         return n;
     }
-    public static int commentDecl(StringBuilder s, byte[] b, int from, int n) {
+    public static int commentDecl(nome.Port.Cells s, byte[] b, int from, int n) {
         // `<!--` already seen. Seven of the spec's states, and they exist
         // because A COMMENT'S DATA IS NOT SIMPLY WHAT PRECEDES `-->`.
         // 
@@ -1025,7 +1033,7 @@ public final class Tokens {
         emit3(s, tkComment(), from, n - from);
         return n;
     }
-    public static int endTag(StringBuilder s, byte[] b, int at, int n) {
+    public static int endTag(nome.Port.Cells s, byte[] b, int at, int n) {
         // `at` is the `/` of a `</`. Returns where the data state resumes,
         // or -1 for `</` at the end of the input, which is text and only
         // the caller knows where that text began.
@@ -1051,7 +1059,7 @@ public final class Tokens {
         emit3(s, tkEndTag(), ns, e - ns);
         return attributes(s, b, e, n);
     }
-    public static int markupDecl(StringBuilder s, byte[] b, int from, int n) {
+    public static int markupDecl(nome.Port.Cells s, byte[] b, int from, int n) {
         // `<!` already seen. A comment, a doctype, CDATA, or a bogus
         // comment -- which is what the spec calls everything else, and it
         // is a real token rather than an error: `<!foo>` appears in the
@@ -1249,7 +1257,7 @@ public final class Tokens {
         }
         return nameEndsAt(b, (i + 2) + span, n);
     }
-    public static int scriptContent(StringBuilder s, byte[] b, int from, int n, byte[] tag, int nameFrom, int span) {
+    public static int scriptContent(nome.Port.Cells s, byte[] b, int from, int n, byte[] tag, int nameFrom, int span) {
         // SCRIPT DATA IS NOT RAWTEXT, and the difference is a comment.
         // 
         // Inside `<!-- ... -->` in a script, `</script>` stops being magic:
@@ -1301,7 +1309,7 @@ public final class Tokens {
         rawRun(s, b, from, i);
         return i;
     }
-    public static int rawContent(StringBuilder s, byte[] b, int from, int n, byte[] tag, int nameFrom, int span, int mode) {
+    public static int rawContent(nome.Port.Cells s, byte[] b, int from, int n, byte[] tag, int nameFrom, int span, int mode) {
         // Everything up to the matching end tag, as text -- with references
         // decoded only in RCDATA, which is the whole difference between a
         // `<title>` and a `<style>`. Script data is a third thing again.
@@ -1330,7 +1338,7 @@ public final class Tokens {
         }
         return i;
     }
-    public static int dataState(StringBuilder s, byte[] b, int from, int n) {
+    public static int dataState(nome.Port.Cells s, byte[] b, int from, int n) {
         // The data state and the tag states, from `from` to the end.
         int i = from;
         while (i < n) {
@@ -1375,11 +1383,11 @@ public final class Tokens {
         }
         return n;
     }
-    public static void tokenize(StringBuilder s, byte[] b) {
+    public static void tokenize(nome.Port.Cells s, byte[] b) {
         // A whole document, from the data state.
         dataState(s, b, 0, nome.Port.blobLen(b));
     }
-    public static void tokenizeIn(StringBuilder s, byte[] b, int mode, byte[] tag) {
+    public static void tokenizeIn(nome.Port.Cells s, byte[] b, int mode, byte[] tag) {
         // A FRAGMENT, STARTING IN A STATE THE INPUT DOES NOT ANNOUNCE.
         // 
         // `<title>` puts the tokenizer in RCDATA, and the tokenizer knows

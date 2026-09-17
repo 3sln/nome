@@ -16,8 +16,8 @@
 ;; rather than copies is what a fast one does anyway, and the format being a
 ;; stream of integers is what lets four languages be compared on it.
 (ns nome.tokens
-  (:require [nome.lang :refer [I32 Blob Sink]]
-            [nome.port :refer [blob-len blob-u8 sink-i32]]
+  (:require [nome.lang :refer [I32 Blob Cells]]
+            [nome.port :refer [blob-len blob-u8 cells-push]]
             [nome.entities :refer [entity-count entity-at entity-byte]]
             [kin.lang :refer [defn return let set while if comment do
                               defdata + - * < > <= >= == != quot]]))
@@ -139,10 +139,18 @@
           (set j (+ j 1))))
     (return j)))
 
-(defn ^I32 emit3 [^:mut ^Sink s ^I32 kind ^I32 start ^I32 span]
-  (sink-i32 s kind)
-  (sink-i32 s start)
-  (sink-i32 s span)
+(defn ^I32 emit3 [^:mut ^Cells s ^I32 kind ^I32 start ^I32 span]
+  (comment "A token: three integers, into a `Cells` and not a `Sink`.")
+  (comment "")
+  (comment "A SINK IS WRITE-ONLY, and the next stage after this one is tree")
+  (comment "construction, which READS the stream. Serializing to decimals and")
+  (comment "parsing them back would be work done twice to arrive where the")
+  (comment "stream already was. `nome.cells/dump` writes a Cells to a Sink")
+  (comment "where something wants the text -- the identity gate does, since")
+  (comment "SPEC 9 compares serialized output.")
+  (cells-push s kind)
+  (cells-push s start)
+  (cells-push s span)
   (return 0))
 
 ;; ------------------------------------------------------------ the entities
@@ -378,7 +386,7 @@
           (set j (+ j 1))))
     (return n)))
 
-(defn ^:pub ^I32 raw-run [^:mut ^Sink s ^Blob b ^I32 from ^I32 to]
+(defn ^:pub ^I32 raw-run [^:mut ^Cells s ^Blob b ^I32 from ^I32 to]
   (comment "Raw text, in which the only thing that is not itself is a NUL.")
   (comment "")
   (comment "A NUL IS U+FFFD EVERYWHERE BUT THE DATA STATE, and the tokenizer")
@@ -400,7 +408,7 @@
       (emit3 s (tk-text) run (- i run)))
     (return i)))
 
-(defn ^:pub ^I32 ref-run [^:mut ^Sink s ^Blob b ^I32 from ^I32 to
+(defn ^:pub ^I32 ref-run [^:mut ^Cells s ^Blob b ^I32 from ^I32 to
                           ^I32 kind ^I32 in-attr ^I32 nul]
   (comment "The bytes `from`..`to` as `kind` tokens, with every character")
   (comment "reference in them decoded to its own token.")
@@ -455,7 +463,7 @@
       (emit3 s kind run (- i run)))
     (return i)))
 
-(defn ^:pub ^I32 quoted [^:mut ^Sink s ^Blob b ^I32 from ^I32 n ^I32 q]
+(defn ^:pub ^I32 quoted [^:mut ^Cells s ^Blob b ^I32 from ^I32 n ^I32 q]
   (comment "A quoted value, to the closing quote or to the end of input.")
   (let [^I32 e (scan-to b from n q)]
     (ref-run s b from e (tk-attr-value) 1 1)
@@ -476,7 +484,7 @@
         (set j (+ j 1))))
     (return n)))
 
-(defn ^:pub ^I32 unquoted [^:mut ^Sink s ^Blob b ^I32 from ^I32 n]
+(defn ^:pub ^I32 unquoted [^:mut ^Cells s ^Blob b ^I32 from ^I32 n]
   (comment "An unquoted value, to whitespace or to the tag's `>`.")
   (let [^I32 e (unquoted-end b from n)]
     (ref-run s b from e (tk-attr-value) 1 1)
@@ -507,7 +515,7 @@
           (return (quoted-end b (+ k 1) n (ch-sq))))
         (return (unquoted-end b k n))))))
 
-(defn ^:pub ^I32 value-after [^:mut ^Sink s ^Blob b ^I32 i ^I32 n]
+(defn ^:pub ^I32 value-after [^:mut ^Cells s ^Blob b ^I32 i ^I32 n]
   (comment "An `= value` if one is there, and where it ends. Otherwise `i`.")
   (comment "Split out because attributes have four forms and nesting them")
   (comment "inside the attribute loop ran to fifteen levels and one closer.")
@@ -563,7 +571,7 @@
                   (set i (value-end b e n))))))))
     (return 0)))
 
-(defn ^:pub ^I32 attributes [^:mut ^Sink s ^Blob b ^I32 from ^I32 n]
+(defn ^:pub ^I32 attributes [^:mut ^Cells s ^Blob b ^I32 from ^I32 n]
   (comment "Every attribute of a tag, then the position after its `>`.")
   (let [^:mut ^I32 i from
         ^:mut ^I32 done 0]
@@ -667,7 +675,7 @@
         (set j (+ j 1))))
     (return n)))
 
-(defn ^I32 dt-quirks-to-end [^:mut ^Sink s ^Blob b ^I32 i ^I32 n]
+(defn ^I32 dt-quirks-to-end [^:mut ^Cells s ^Blob b ^I32 i ^I32 n]
   (comment "Force quirks, then discard the rest of a bogus doctype.")
   (emit3 s (tk-quirks) 0 0)
   (let [^I32 e (scan-to b i n (ch-gt))]
@@ -683,7 +691,7 @@
       (return n))
     (return (+ e 1))))
 
-(defn ^I32 dt-after-system [^:mut ^Sink s ^Blob b ^I32 i ^I32 n]
+(defn ^I32 dt-after-system [^:mut ^Cells s ^Blob b ^I32 i ^I32 n]
   (let [^I32 j (skip-space b i n)]
     (if (>= j n)
       (do (emit3 s (tk-quirks) 0 0)
@@ -692,7 +700,7 @@
       (return (+ j 1)))
     (return (dt-bogus-to-end b j n))))
 
-(defn ^I32 dt-system-id [^:mut ^Sink s ^Blob b ^I32 i ^I32 n]
+(defn ^I32 dt-system-id [^:mut ^Cells s ^Blob b ^I32 i ^I32 n]
   (comment "A system identifier opening with the quote at `i`.")
   (let [^I32 q (blob-u8 b i)
         ^I32 f (+ i 1)
@@ -706,7 +714,7 @@
           (return (+ e 1))))
     (return (dt-after-system s b (+ e 1) n))))
 
-(defn ^I32 dt-after-public [^:mut ^Sink s ^Blob b ^I32 i ^I32 n]
+(defn ^I32 dt-after-public [^:mut ^Cells s ^Blob b ^I32 i ^I32 n]
   (comment "Between the two identifiers. A quote here starts the system one,")
   (comment "with or without the whitespace the spec would prefer.")
   (let [^I32 j (skip-space b i n)]
@@ -722,7 +730,7 @@
         (return (dt-system-id s b j n)))
       (return (dt-quirks-to-end s b j n)))))
 
-(defn ^I32 dt-public-id [^:mut ^Sink s ^Blob b ^I32 i ^I32 n]
+(defn ^I32 dt-public-id [^:mut ^Cells s ^Blob b ^I32 i ^I32 n]
   (let [^I32 q (blob-u8 b i)
         ^I32 f (+ i 1)
         ^I32 e (dt-id-end b f n q)]
@@ -735,7 +743,7 @@
           (return (+ e 1))))
     (return (dt-after-public s b (+ e 1) n))))
 
-(defn ^I32 dt-keyword-id [^:mut ^Sink s ^Blob b ^I32 i ^I32 n ^I32 pub]
+(defn ^I32 dt-keyword-id [^:mut ^Cells s ^Blob b ^I32 i ^I32 n ^I32 pub]
   (comment "After `PUBLIC` or `SYSTEM`: a quoted identifier, or quirks.")
   (let [^I32 k (skip-space b i n)]
     (if (< k n)
@@ -750,7 +758,7 @@
               (return (dt-system-id s b k n))))))
     (return (dt-quirks-to-end s b k n))))
 
-(defn ^I32 dt-after-name [^:mut ^Sink s ^Blob b ^I32 i ^I32 n]
+(defn ^I32 dt-after-name [^:mut ^Cells s ^Blob b ^I32 i ^I32 n]
   (let [^I32 j (skip-space b i n)]
     (if (>= j n)
       (do (emit3 s (tk-quirks) 0 0)
@@ -763,7 +771,7 @@
       (return (dt-keyword-id s b (+ j 6) n 0)))
     (return (dt-quirks-to-end s b j n))))
 
-(defn ^:pub ^I32 doctype-decl [^:mut ^Sink s ^Blob b ^I32 from ^I32 n]
+(defn ^:pub ^I32 doctype-decl [^:mut ^Cells s ^Blob b ^I32 from ^I32 n]
   (comment "`<!DOCTYPE` already seen. Emits the doctype token and whatever")
   (comment "of the public identifier, system identifier and quirks flag the")
   (comment "declaration turns out to carry.")
@@ -780,7 +788,7 @@
       (emit3 s (tk-doctype) i (- e i))
       (return (dt-after-name s b e n)))))
 
-(defn ^:pub ^I32 bogus-comment [^:mut ^Sink s ^Blob b ^I32 from ^I32 n]
+(defn ^:pub ^I32 bogus-comment [^:mut ^Cells s ^Blob b ^I32 from ^I32 n]
   (comment "Everything to the next `>`, as a comment. The spec's name for")
   (comment "it, and a real token rather than an error: `<!foo>` and `<?x>`")
   (comment "appear in the wild and a parser that refused them would refuse")
@@ -791,7 +799,7 @@
       (return n))
     (return (+ e 1))))
 
-(defn ^:pub ^I32 cdata-content [^:mut ^Sink s ^Blob b ^I32 from ^I32 n]
+(defn ^:pub ^I32 cdata-content [^:mut ^Cells s ^Blob b ^I32 from ^I32 n]
   (comment "A CDATA section's content, to `]]>` or to the end of the input.")
   (let [^I32 e (scan-close b from n (ch-rbrack) (ch-gt))]
     (if (> e from)
@@ -809,7 +817,7 @@
           (set j (+ j 1))))
     (return n)))
 
-(defn ^:pub ^I32 comment-decl [^:mut ^Sink s ^Blob b ^I32 from ^I32 n]
+(defn ^:pub ^I32 comment-decl [^:mut ^Cells s ^Blob b ^I32 from ^I32 n]
   (comment "`<!--` already seen. Seven of the spec's states, and they exist")
   (comment "because A COMMENT'S DATA IS NOT SIMPLY WHAT PRECEDES `-->`.")
   (comment "")
@@ -865,7 +873,7 @@
     (emit3 s (tk-comment) from (- n from))
     (return n)))
 
-(defn ^:pub ^I32 end-tag [^:mut ^Sink s ^Blob b ^I32 at ^I32 n]
+(defn ^:pub ^I32 end-tag [^:mut ^Cells s ^Blob b ^I32 at ^I32 n]
   (comment "`at` is the `/` of a `</`. Returns where the data state resumes,")
   (comment "or -1 for `</` at the end of the input, which is text and only")
   (comment "the caller knows where that text began.")
@@ -888,7 +896,7 @@
         (emit3 s (tk-end-tag) ns (- e ns))
         (return (attributes s b e n))))))
 
-(defn ^:pub ^I32 markup-decl [^:mut ^Sink s ^Blob b ^I32 from ^I32 n]
+(defn ^:pub ^I32 markup-decl [^:mut ^Cells s ^Blob b ^I32 from ^I32 n]
   (comment "`<!` already seen. A comment, a doctype, CDATA, or a bogus")
   (comment "comment -- which is what the spec calls everything else, and it")
   (comment "is a real token rather than an error: `<!foo>` appears in the")
@@ -1068,7 +1076,7 @@
     ;; branch and emits what it had buffered as characters.
     (return (name-ends-at b (+ (+ i 2) span) n))))
 
-(defn ^:pub ^I32 script-content [^:mut ^Sink s ^Blob b ^I32 from ^I32 n
+(defn ^:pub ^I32 script-content [^:mut ^Cells s ^Blob b ^I32 from ^I32 n
                                  ^Blob tag ^I32 name-from ^I32 span]
   (comment "SCRIPT DATA IS NOT RAWTEXT, and the difference is a comment.")
   (comment "")
@@ -1114,7 +1122,7 @@
     (raw-run s b from i)
     (return i)))
 
-(defn ^:pub ^I32 raw-content [^:mut ^Sink s ^Blob b ^I32 from ^I32 n
+(defn ^:pub ^I32 raw-content [^:mut ^Cells s ^Blob b ^I32 from ^I32 n
                               ^Blob tag ^I32 name-from ^I32 span ^I32 mode]
   (comment "Everything up to the matching end tag, as text -- with references")
   (comment "decoded only in RCDATA, which is the whole difference between a")
@@ -1140,7 +1148,7 @@
       (raw-run s b from i))
     (return i)))
 
-(defn ^:pub ^I32 data-state [^:mut ^Sink s ^Blob b ^I32 from ^I32 n]
+(defn ^:pub ^I32 data-state [^:mut ^Cells s ^Blob b ^I32 from ^I32 n]
   (comment "The data state and the tag states, from `from` to the end.")
   (let [^:mut ^I32 i from]
     (while (< i n)
@@ -1192,11 +1200,11 @@
                           (set i after))))))))))))
     (return n)))
 
-(defn ^:pub tokenize [^:mut ^Sink s ^Blob b]
+(defn ^:pub tokenize [^:mut ^Cells s ^Blob b]
   (comment "A whole document, from the data state.")
   (data-state s b 0 (blob-len b)))
 
-(defn ^:pub tokenize-in [^:mut ^Sink s ^Blob b ^I32 mode ^Blob tag]
+(defn ^:pub tokenize-in [^:mut ^Cells s ^Blob b ^I32 mode ^Blob tag]
   (comment "A FRAGMENT, STARTING IN A STATE THE INPUT DOES NOT ANNOUNCE.")
   (comment "")
   (comment "`<title>` puts the tokenizer in RCDATA, and the tokenizer knows")
