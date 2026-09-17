@@ -167,6 +167,37 @@ func CcCollect(cand *port.Cells, rules *port.Cells, decls *port.Cells, sels *por
 	return added
 }
 
+func CcInline(cand *port.Cells, rules *port.Cells, decls *port.Cells, at int32, which int32, ctx int32) int32 {
+	// Every declaration of a `style` ATTRIBUTE, appended as candidates.
+	// `at` is the rule `sheet/build-style` answered. Answers how many
+	// were added.
+	//
+	// THERE IS NOTHING TO MATCH, which is the whole reason this is a
+	// separate door rather than a flag on `cc-collect`: an inline style
+	// applies because of WHERE IT IS WRITTEN and has no selector to
+	// run, so specificity is not zero by coincidence -- CSS Cascading 4
+	// 6.1 step 3 puts element-attached styles in a tier of their own,
+	// ABOVE every rule of the same origin and importance and BELOW the
+	// encapsulation context. Specificity never gets asked.
+	//
+	// THE ORIGIN IS ALWAYS AUTHOR. A UA or user stylesheet has no
+	// element to attach to, and an attribute on an element in the
+	// document is the author's by definition. So `style="color:red"`
+	// still loses to an important user declaration, and
+	// `style="color:red !important"` still loses to an important UA
+	// one.
+	var d int32 = sheet.RuleAt(rules, at, sheet.RfFirstDecl())
+	var added int32 = 0
+	for d >= 0 {
+		var prop int32 = sheet.DeclAt(decls, d, sheet.DfProp())
+		var imp int32 = sheet.DeclAt(decls, d, sheet.DfImportant())
+		CcAdd(cand, prop, which, d, CcRank(OrAuthor(), imp, ctx, 1), 0)
+		added += 1
+		d = sheet.DeclAt(decls, d, sheet.DfNext())
+	}
+	return added
+}
+
 func bestSpec(rules *port.Cells, decls *port.Cells, sels *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte, toks *port.Cells, bounds *port.Cells, r int32, el int32, root int32, slotof *port.Cells, reg *port.Cells, scope int32) int32 {
 	// The highest specificity among the rule's selectors that match, or
 	// -1 when none does.
@@ -282,4 +313,26 @@ func Probe(cand *port.Cells) int32 {
 	CcAdd(cand, 7, 1, 102, CcRank(OrAuthor(), 0, 0, 0), 500)
 	CcAdd(cand, 9, 1, 103, CcRank(OrUa(), 0, 0, 0), 1)
 	return (acc * 33) + ((CcWinner(cand, 7) * 100) + ((CcWinner(cand, 9) * 10) + (CcWinner(cand, 11) + 2)))
+}
+
+func StyleProbe(cand *port.Cells, rules *port.Cells, decls *port.Cells, sels *port.Cells, jobs *port.Cells, ev *port.Cells, stack *port.Cells, b []byte, toks *port.Cells) int32 {
+	// Through the identity gate: a `style` attribute parsed and
+	// collected. Every cell of every candidate, because the row
+	// carries the rank and the rank is what the tier is.
+	//
+	// THE ATTRIBUTE CARRIES BOTH IMPORTANCES and a property the engine
+	// does not know, so the hash moves if the style bit is lost, if
+	// importance stops reversing, or if an unknown property stops
+	// resolving to -1.
+	port.CellsDrop(cand, 0)
+	var at int32 = sheet.BuildStyle(rules, decls, sels, jobs, ev, stack, b, toks)
+	var added int32 = CcInline(cand, rules, decls, at, 3, 1)
+	var n int32 = port.CellsLen(cand)
+	var acc int32 = 7
+	var i int32 = 0
+	for i < n {
+		acc = (acc * 31) + port.CellsAt(cand, i)
+		i += 1
+	}
+	return (acc * 8) + added
 }

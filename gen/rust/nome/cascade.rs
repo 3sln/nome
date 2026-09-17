@@ -145,6 +145,36 @@ pub fn cc_collect(mut cand: &mut crate::port::Cells, rules: &mut crate::port::Ce
     }
     return added;
 }
+pub fn cc_inline(mut cand: &mut crate::port::Cells, rules: &mut crate::port::Cells, decls: &mut crate::port::Cells, at: i32, which: i32, ctx: i32) -> i32 {
+    // Every declaration of a `style` ATTRIBUTE, appended as candidates.
+    // `at` is the rule `sheet/build-style` answered. Answers how many
+    // were added.
+    // 
+    // THERE IS NOTHING TO MATCH, which is the whole reason this is a
+    // separate door rather than a flag on `cc-collect`: an inline style
+    // applies because of WHERE IT IS WRITTEN and has no selector to
+    // run, so specificity is not zero by coincidence -- CSS Cascading 4
+    // 6.1 step 3 puts element-attached styles in a tier of their own,
+    // ABOVE every rule of the same origin and importance and BELOW the
+    // encapsulation context. Specificity never gets asked.
+    // 
+    // THE ORIGIN IS ALWAYS AUTHOR. A UA or user stylesheet has no
+    // element to attach to, and an attribute on an element in the
+    // document is the author's by definition. So `style="color:red"`
+    // still loses to an important user declaration, and
+    // `style="color:red !important"` still loses to an important UA
+    // one.
+    let mut d: i32 = rule_at(rules, at, rf_first_decl());
+    let mut added: i32 = 0;
+    while d >= 0 {
+        let prop: i32 = decl_at(decls, d, df_prop());
+        let imp: i32 = decl_at(decls, d, df_important());
+        cc_add(cand, prop, which, d, cc_rank(or_author(), imp, ctx, 1), 0);
+        added += 1;
+        d = decl_at(decls, d, df_next());
+    }
+    return added;
+}
 pub(crate) fn best_spec(rules: &mut crate::port::Cells, decls: &mut crate::port::Cells, sels: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, mut bounds: &mut crate::port::Cells, r: i32, el: i32, root: i32, slotof: &mut crate::port::Cells, reg: &mut crate::port::Cells, scope: i32) -> i32 {
     // The highest specificity among the rule's selectors that match, or
     // -1 when none does.
@@ -257,4 +287,25 @@ pub fn probe(mut cand: &mut crate::port::Cells) -> i32 {
     cc_add(cand, 7, 1, 102, cc_rank(or_author(), 0, 0, 0), 500);
     cc_add(cand, 9, 1, 103, cc_rank(or_ua(), 0, 0, 0), 1);
     return (acc * 33) + ((cc_winner(cand, 7) * 100) + ((cc_winner(cand, 9) * 10) + (cc_winner(cand, 11) + 2)));
+}
+pub fn style_probe(mut cand: &mut crate::port::Cells, mut rules: &mut crate::port::Cells, mut decls: &mut crate::port::Cells, mut sels: &mut crate::port::Cells, mut jobs: &mut crate::port::Cells, mut ev: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells) -> i32 {
+    // Through the identity gate: a `style` attribute parsed and
+    // collected. Every cell of every candidate, because the row
+    // carries the rank and the rank is what the tier is.
+    // 
+    // THE ATTRIBUTE CARRIES BOTH IMPORTANCES and a property the engine
+    // does not know, so the hash moves if the style bit is lost, if
+    // importance stops reversing, or if an unknown property stops
+    // resolving to -1.
+    crate::port::cells_drop(cand, 0);
+    let at: i32 = build_style(rules, decls, sels, jobs, ev, stack, b, toks);
+    let added: i32 = cc_inline(cand, rules, decls, at, 3, 1);
+    let n: i32 = crate::port::cells_len(cand);
+    let mut acc: i32 = 7;
+    let mut i: i32 = 0;
+    while i < n {
+        acc = (acc * 31) + crate::port::cells_at(cand, i);
+        i += 1;
+    }
+    return (acc * 8) + added;
 }

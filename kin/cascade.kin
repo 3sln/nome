@@ -28,7 +28,7 @@
                                cells-drop]]
             [nome.sheet :refer [rule-count rule-at rf-kind rf-sel rf-sel-len
                                 rf-first-decl rk-style decl-at df-next
-                                df-important df-prop]]
+                                df-important df-prop build-style]]
             [nome.selectors :refer [match-complex selector-at selector-count
                                     specificity]]
             [kin.lang :refer [defn declarefn return let set while if comment do
@@ -174,6 +174,37 @@
           (set r (+ r 1))))
     (return added)))
 
+(defn ^:pub ^I32 cc-inline [^:mut ^Cells cand ^Cells rules ^Cells decls
+                           ^I32 at ^I32 which ^I32 ctx]
+  (comment "Every declaration of a `style` ATTRIBUTE, appended as candidates.")
+  (comment "`at` is the rule `sheet/build-style` answered. Answers how many")
+  (comment "were added.")
+  (comment "")
+  (comment "THERE IS NOTHING TO MATCH, which is the whole reason this is a")
+  (comment "separate door rather than a flag on `cc-collect`: an inline style")
+  (comment "applies because of WHERE IT IS WRITTEN and has no selector to")
+  (comment "run, so specificity is not zero by coincidence -- CSS Cascading 4")
+  (comment "6.1 step 3 puts element-attached styles in a tier of their own,")
+  (comment "ABOVE every rule of the same origin and importance and BELOW the")
+  (comment "encapsulation context. Specificity never gets asked.")
+  (comment "")
+  (comment "THE ORIGIN IS ALWAYS AUTHOR. A UA or user stylesheet has no")
+  (comment "element to attach to, and an attribute on an element in the")
+  (comment "document is the author's by definition. So `style=\"color:red\"`")
+  (comment "still loses to an important user declaration, and")
+  (comment "`style=\"color:red !important\"` still loses to an important UA")
+  (comment "one.")
+  (let [^:mut ^I32 d (rule-at rules at (rf-first-decl))
+        ^:mut ^I32 added 0]
+    (while (>= d 0)
+      (do (let [^I32 prop (decl-at decls d (df-prop))
+                ^I32 imp (decl-at decls d (df-important))]
+            (cc-add cand prop which d
+                    (cc-rank (or-author) imp ctx 1) 0)
+            (set added (+ added 1)))
+          (set d (decl-at decls d (df-next)))))
+    (return added)))
+
 (defn ^I32 best-spec [^Cells rules ^Cells decls ^Cells sels ^Cells nodes
                       ^Cells attrs ^Cells text ^Blob b ^Cells toks
                       ^:mut ^Cells bounds ^I32 r ^I32 el ^I32 root
@@ -274,3 +305,26 @@
                (+ (* (cc-winner cand 7) 100)
                   (+ (* (cc-winner cand 9) 10)
                      (+ (cc-winner cand 11) 2)))))))
+
+(defn ^:pub ^I32 style-probe [^:mut ^Cells cand ^:mut ^Cells rules
+                              ^:mut ^Cells decls ^:mut ^Cells sels
+                              ^:mut ^Cells jobs ^:mut ^Cells ev
+                              ^:mut ^Cells stack ^Blob b ^Cells toks]
+  (comment "Through the identity gate: a `style` attribute parsed and")
+  (comment "collected. Every cell of every candidate, because the row")
+  (comment "carries the rank and the rank is what the tier is.")
+  (comment "")
+  (comment "THE ATTRIBUTE CARRIES BOTH IMPORTANCES and a property the engine")
+  (comment "does not know, so the hash moves if the style bit is lost, if")
+  (comment "importance stops reversing, or if an unknown property stops")
+  (comment "resolving to -1.")
+  (cells-drop cand 0)
+  (let [^I32 at (build-style rules decls sels jobs ev stack b toks)
+        ^I32 added (cc-inline cand rules decls at 3 1)
+        ^I32 n (cells-len cand)
+        ^:mut ^I32 acc 7
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (set acc (+ (* acc 31) (cells-at cand i)))
+          (set i (+ i 1))))
+    (return (+ (* acc 8) added))))

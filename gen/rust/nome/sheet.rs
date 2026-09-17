@@ -572,17 +572,11 @@ pub(crate) fn walk(mut rules: &mut crate::port::Cells, mut decls: &mut crate::po
     }
     return 0;
 }
-pub fn build(mut rules: &mut crate::port::Cells, mut decls: &mut crate::port::Cells, mut sels: &mut crate::port::Cells, mut jobs: &mut crate::port::Cells, mut ev: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells) -> i32 {
-    // A whole stylesheet into the arenas. Answers the root rule, which
-    // is 0 and is the only rule with no parent.
-    // 
+pub(crate) fn run_jobs(mut rules: &mut crate::port::Cells, mut decls: &mut crate::port::Cells, mut sels: &mut crate::port::Cells, mut jobs: &mut crate::port::Cells, mut ev: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, n: i32) -> i32 {
     // THE JOBS ARE WORKED THROUGH IN ORDER AND THE LIST GROWS AS THEY
     // RUN, which is what makes this a loop rather than a recursion:
     // a body found in job three becomes job nine, and nothing about
     // how deeply a document nests reaches a call stack.
-    let n: i32 = crate::port::cells_len(toks);
-    let root: i32 = new_rule(rules, rk_sheet(), -1);
-    push_job(jobs, 0, n, root, 2);
     let mut j: i32 = 0;
     while j < crate::port::cells_len(jobs) {
         let from: i32 = crate::port::cells_at(jobs, j);
@@ -598,6 +592,48 @@ pub fn build(mut rules: &mut crate::port::Cells, mut decls: &mut crate::port::Ce
         walk(rules, decls, sels, jobs, ev, toks, mark, crate::port::cells_len(ev), owner, b, n, to);
         j += 4;
     }
+    return 0;
+}
+pub fn build(mut rules: &mut crate::port::Cells, mut decls: &mut crate::port::Cells, mut sels: &mut crate::port::Cells, mut jobs: &mut crate::port::Cells, mut ev: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells) -> i32 {
+    // A whole stylesheet into the arenas. Answers the root rule, which
+    // is 0 and is the only rule with no parent.
+    // 
+    // THE THREE SCRATCH ARENAS ARRIVE EMPTY OR ARE EMPTIED, the same
+    // contract D189 gave the tree builder and for the same reason: a
+    // host that parses two stylesheets with one set of arenas would
+    // otherwise re-run the first sheet's jobs against the second
+    // sheet's tokens.
+    crate::port::cells_drop(jobs, 0);
+    crate::port::cells_drop(ev, 0);
+    crate::port::cells_drop(stack, 0);
+    let n: i32 = crate::port::cells_len(toks);
+    let root: i32 = new_rule(rules, rk_sheet(), -1);
+    push_job(jobs, 0, n, root, 2);
+    run_jobs(rules, decls, sels, jobs, ev, stack, b, toks, n);
+    return root;
+}
+pub fn build_style(mut rules: &mut crate::port::Cells, mut decls: &mut crate::port::Cells, mut sels: &mut crate::port::Cells, mut jobs: &mut crate::port::Cells, mut ev: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells) -> i32 {
+    // A `style` ATTRIBUTE into the arenas, as one rule with no selector
+    // and no prelude. Answers that rule.
+    // 
+    // It is a DECLARATION LIST rather than a stylesheet -- CSS Style
+    // Attributes says so -- which is the same job `build` pushes for an
+    // at-rule's body, mode 1, so the only difference from `build` is
+    // the mode and the root's kind. A `{` inside the attribute
+    // therefore does not open a rule; it is a bad declaration and is
+    // dropped, which is what the spec asks for.
+    // 
+    // THE ROOT HAS NO SELECTOR, and that is load-bearing rather than
+    // incidental: `cc-collect` skips a rule whose `rf-sel` is -1, so
+    // handing a parsed style attribute to `cc-collect` by mistake
+    // collects nothing instead of collecting it at the wrong tier.
+    crate::port::cells_drop(jobs, 0);
+    crate::port::cells_drop(ev, 0);
+    crate::port::cells_drop(stack, 0);
+    let n: i32 = crate::port::cells_len(toks);
+    let root: i32 = new_rule(rules, rk_style(), -1);
+    push_job(jobs, 0, n, root, 1);
+    run_jobs(rules, decls, sels, jobs, ev, stack, b, toks, n);
     return root;
 }
 pub fn dump(mut s: &mut String, rules: &mut crate::port::Cells, decls: &mut crate::port::Cells, sels: &mut crate::port::Cells) {

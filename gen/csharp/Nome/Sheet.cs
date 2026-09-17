@@ -571,17 +571,11 @@ public static class Sheet {
         }
         return 0;
     }
-    public static int Build(nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells sels, nome.Port.Cells jobs, nome.Port.Cells ev, nome.Port.Cells stack, byte[] b, nome.Port.Cells toks) {
-        // A whole stylesheet into the arenas. Answers the root rule, which
-        // is 0 and is the only rule with no parent.
-        // 
+    internal static int RunJobs(nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells sels, nome.Port.Cells jobs, nome.Port.Cells ev, nome.Port.Cells stack, byte[] b, nome.Port.Cells toks, int n) {
         // THE JOBS ARE WORKED THROUGH IN ORDER AND THE LIST GROWS AS THEY
         // RUN, which is what makes this a loop rather than a recursion:
         // a body found in job three becomes job nine, and nothing about
         // how deeply a document nests reaches a call stack.
-        int n = nome.Port.CellsLen(toks);
-        int root = NewRule(rules, RkSheet(), -1);
-        PushJob(jobs, 0, n, root, 2);
         int j = 0;
         while (j < nome.Port.CellsLen(jobs)) {
             int from = nome.Port.CellsAt(jobs, j);
@@ -597,6 +591,48 @@ public static class Sheet {
             Walk(rules, decls, sels, jobs, ev, toks, mark, nome.Port.CellsLen(ev), owner, b, n, to);
             j += 4;
         }
+        return 0;
+    }
+    public static int Build(nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells sels, nome.Port.Cells jobs, nome.Port.Cells ev, nome.Port.Cells stack, byte[] b, nome.Port.Cells toks) {
+        // A whole stylesheet into the arenas. Answers the root rule, which
+        // is 0 and is the only rule with no parent.
+        // 
+        // THE THREE SCRATCH ARENAS ARRIVE EMPTY OR ARE EMPTIED, the same
+        // contract D189 gave the tree builder and for the same reason: a
+        // host that parses two stylesheets with one set of arenas would
+        // otherwise re-run the first sheet's jobs against the second
+        // sheet's tokens.
+        nome.Port.CellsDrop(jobs, 0);
+        nome.Port.CellsDrop(ev, 0);
+        nome.Port.CellsDrop(stack, 0);
+        int n = nome.Port.CellsLen(toks);
+        int root = NewRule(rules, RkSheet(), -1);
+        PushJob(jobs, 0, n, root, 2);
+        RunJobs(rules, decls, sels, jobs, ev, stack, b, toks, n);
+        return root;
+    }
+    public static int BuildStyle(nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells sels, nome.Port.Cells jobs, nome.Port.Cells ev, nome.Port.Cells stack, byte[] b, nome.Port.Cells toks) {
+        // A `style` ATTRIBUTE into the arenas, as one rule with no selector
+        // and no prelude. Answers that rule.
+        // 
+        // It is a DECLARATION LIST rather than a stylesheet -- CSS Style
+        // Attributes says so -- which is the same job `build` pushes for an
+        // at-rule's body, mode 1, so the only difference from `build` is
+        // the mode and the root's kind. A `{` inside the attribute
+        // therefore does not open a rule; it is a bad declaration and is
+        // dropped, which is what the spec asks for.
+        // 
+        // THE ROOT HAS NO SELECTOR, and that is load-bearing rather than
+        // incidental: `cc-collect` skips a rule whose `rf-sel` is -1, so
+        // handing a parsed style attribute to `cc-collect` by mistake
+        // collects nothing instead of collecting it at the wrong tier.
+        nome.Port.CellsDrop(jobs, 0);
+        nome.Port.CellsDrop(ev, 0);
+        nome.Port.CellsDrop(stack, 0);
+        int n = nome.Port.CellsLen(toks);
+        int root = NewRule(rules, RkStyle(), -1);
+        PushJob(jobs, 0, n, root, 1);
+        RunJobs(rules, decls, sels, jobs, ev, stack, b, toks, n);
         return root;
     }
     public static void Dump(System.Text.StringBuilder s, nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells sels) {

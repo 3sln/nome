@@ -21,7 +21,7 @@
 (ns nome.sheet
   (:require [nome.lang :refer [I32 Blob Cells Sink]]
             [nome.port :refer [blob-u8 cells-len cells-at cells-push cells-set
-                               sink-i32]]
+                               cells-drop sink-i32]]
             [nome.csstokens :refer [ct-ident ct-lbrace ct-rbrace ct-lbracket
                                     ct-rbracket ct-lparen ct-rparen
                                     ct-function ct-semicolon ct-colon
@@ -489,34 +489,75 @@
               (set j (+ j 2)))))))
     (return 0)))
 
+(defn ^I32 run-jobs [^:mut ^Cells rules ^:mut ^Cells decls
+                     ^:mut ^Cells sels ^:mut ^Cells jobs ^:mut ^Cells ev
+                     ^:mut ^Cells stack ^Blob b ^Cells toks ^I32 n]
+  (comment "THE JOBS ARE WORKED THROUGH IN ORDER AND THE LIST GROWS AS THEY")
+  (comment "RUN, which is what makes this a loop rather than a recursion:")
+  (comment "a body found in job three becomes job nine, and nothing about")
+  (comment "how deeply a document nests reaches a call stack.")
+  (let [^:mut ^I32 j 0]
+    (while (< j (cells-len jobs))
+      (let [^I32 from (cells-at jobs j)
+            ^I32 to (cells-at jobs (+ j 1))
+            ^I32 owner (cells-at jobs (+ j 2))
+            ^I32 mode (cells-at jobs (+ j 3))
+            ^I32 mark (cells-len ev)]
+        ;; THE TOP LEVEL IS NOT AN AT-RULE'S BODY: CDO and CDC are
+        ;; discarded in a stylesheet and are ordinary tokens inside a
+        ;; block, so the job says which it is.
+        (if (== mode 1)
+          (declaration-list ev stack toks b from to)
+          (rule-list ev stack toks from to (job-top mode)))
+        (walk rules decls sels jobs ev toks mark (cells-len ev) owner b n to)
+        (set j (+ j 4)))))
+  (return 0))
+
 (defn ^:pub ^I32 build [^:mut ^Cells rules ^:mut ^Cells decls
                         ^:mut ^Cells sels ^:mut ^Cells jobs ^:mut ^Cells ev
                         ^:mut ^Cells stack ^Blob b ^Cells toks]
   (comment "A whole stylesheet into the arenas. Answers the root rule, which")
   (comment "is 0 and is the only rule with no parent.")
   (comment "")
-  (comment "THE JOBS ARE WORKED THROUGH IN ORDER AND THE LIST GROWS AS THEY")
-  (comment "RUN, which is what makes this a loop rather than a recursion:")
-  (comment "a body found in job three becomes job nine, and nothing about")
-  (comment "how deeply a document nests reaches a call stack.")
+  (comment "THE THREE SCRATCH ARENAS ARRIVE EMPTY OR ARE EMPTIED, the same")
+  (comment "contract D189 gave the tree builder and for the same reason: a")
+  (comment "host that parses two stylesheets with one set of arenas would")
+  (comment "otherwise re-run the first sheet's jobs against the second")
+  (comment "sheet's tokens.")
+  (cells-drop jobs 0)
+  (cells-drop ev 0)
+  (cells-drop stack 0)
   (let [^I32 n (cells-len toks)
         ^I32 root (new-rule rules (rk-sheet) -1)]
     (push-job jobs 0 n root 2)
-    (let [^:mut ^I32 j 0]
-      (while (< j (cells-len jobs))
-        (let [^I32 from (cells-at jobs j)
-              ^I32 to (cells-at jobs (+ j 1))
-              ^I32 owner (cells-at jobs (+ j 2))
-              ^I32 mode (cells-at jobs (+ j 3))
-              ^I32 mark (cells-len ev)]
-          ;; THE TOP LEVEL IS NOT AN AT-RULE'S BODY: CDO and CDC are
-          ;; discarded in a stylesheet and are ordinary tokens inside a
-          ;; block, so the job says which it is.
-          (if (== mode 1)
-            (declaration-list ev stack toks b from to)
-            (rule-list ev stack toks from to (job-top mode)))
-          (walk rules decls sels jobs ev toks mark (cells-len ev) owner b n to)
-          (set j (+ j 4)))))
+    (run-jobs rules decls sels jobs ev stack b toks n)
+    (return root)))
+
+(defn ^:pub ^I32 build-style [^:mut ^Cells rules ^:mut ^Cells decls
+                              ^:mut ^Cells sels ^:mut ^Cells jobs
+                              ^:mut ^Cells ev ^:mut ^Cells stack
+                              ^Blob b ^Cells toks]
+  (comment "A `style` ATTRIBUTE into the arenas, as one rule with no selector")
+  (comment "and no prelude. Answers that rule.")
+  (comment "")
+  (comment "It is a DECLARATION LIST rather than a stylesheet -- CSS Style")
+  (comment "Attributes says so -- which is the same job `build` pushes for an")
+  (comment "at-rule's body, mode 1, so the only difference from `build` is")
+  (comment "the mode and the root's kind. A `{` inside the attribute")
+  (comment "therefore does not open a rule; it is a bad declaration and is")
+  (comment "dropped, which is what the spec asks for.")
+  (comment "")
+  (comment "THE ROOT HAS NO SELECTOR, and that is load-bearing rather than")
+  (comment "incidental: `cc-collect` skips a rule whose `rf-sel` is -1, so")
+  (comment "handing a parsed style attribute to `cc-collect` by mistake")
+  (comment "collects nothing instead of collecting it at the wrong tier.")
+  (cells-drop jobs 0)
+  (cells-drop ev 0)
+  (cells-drop stack 0)
+  (let [^I32 n (cells-len toks)
+        ^I32 root (new-rule rules (rk-style) -1)]
+    (push-job jobs 0 n root 1)
+    (run-jobs rules decls sels jobs ev stack b toks n)
     (return root)))
 
 ;; --------------------------------------------------------------- a dump

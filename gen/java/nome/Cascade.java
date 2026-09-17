@@ -146,6 +146,36 @@ public final class Cascade {
         }
         return added;
     }
+    public static int ccInline(nome.Port.Cells cand, nome.Port.Cells rules, nome.Port.Cells decls, int at, int which, int ctx) {
+        // Every declaration of a `style` ATTRIBUTE, appended as candidates.
+        // `at` is the rule `sheet/build-style` answered. Answers how many
+        // were added.
+        // 
+        // THERE IS NOTHING TO MATCH, which is the whole reason this is a
+        // separate door rather than a flag on `cc-collect`: an inline style
+        // applies because of WHERE IT IS WRITTEN and has no selector to
+        // run, so specificity is not zero by coincidence -- CSS Cascading 4
+        // 6.1 step 3 puts element-attached styles in a tier of their own,
+        // ABOVE every rule of the same origin and importance and BELOW the
+        // encapsulation context. Specificity never gets asked.
+        // 
+        // THE ORIGIN IS ALWAYS AUTHOR. A UA or user stylesheet has no
+        // element to attach to, and an attribute on an element in the
+        // document is the author's by definition. So `style="color:red"`
+        // still loses to an important user declaration, and
+        // `style="color:red !important"` still loses to an important UA
+        // one.
+        int d = Sheet.ruleAt(rules, at, Sheet.rfFirstDecl());
+        int added = 0;
+        while (d >= 0) {
+            int prop = Sheet.declAt(decls, d, Sheet.dfProp());
+            int imp = Sheet.declAt(decls, d, Sheet.dfImportant());
+            ccAdd(cand, prop, which, d, ccRank(orAuthor(), imp, ctx, 1), 0);
+            added += 1;
+            d = Sheet.declAt(decls, d, Sheet.dfNext());
+        }
+        return added;
+    }
     public static int bestSpec(nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells sels, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] b, nome.Port.Cells toks, nome.Port.Cells bounds, int r, int el, int root, nome.Port.Cells slotof, nome.Port.Cells reg, int scope) {
         // The highest specificity among the rule's selectors that match, or
         // -1 when none does.
@@ -258,5 +288,26 @@ public final class Cascade {
         ccAdd(cand, 7, 1, 102, ccRank(orAuthor(), 0, 0, 0), 500);
         ccAdd(cand, 9, 1, 103, ccRank(orUa(), 0, 0, 0), 1);
         return (acc * 33) + ((ccWinner(cand, 7) * 100) + ((ccWinner(cand, 9) * 10) + (ccWinner(cand, 11) + 2)));
+    }
+    public static int styleProbe(nome.Port.Cells cand, nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells sels, nome.Port.Cells jobs, nome.Port.Cells ev, nome.Port.Cells stack, byte[] b, nome.Port.Cells toks) {
+        // Through the identity gate: a `style` attribute parsed and
+        // collected. Every cell of every candidate, because the row
+        // carries the rank and the rank is what the tier is.
+        // 
+        // THE ATTRIBUTE CARRIES BOTH IMPORTANCES and a property the engine
+        // does not know, so the hash moves if the style bit is lost, if
+        // importance stops reversing, or if an unknown property stops
+        // resolving to -1.
+        nome.Port.cellsDrop(cand, 0);
+        int at = Sheet.buildStyle(rules, decls, sels, jobs, ev, stack, b, toks);
+        int added = ccInline(cand, rules, decls, at, 3, 1);
+        int n = nome.Port.cellsLen(cand);
+        int acc = 7;
+        int i = 0;
+        while (i < n) {
+            acc = (acc * 31) + nome.Port.cellsAt(cand, i);
+            i += 1;
+        }
+        return (acc * 8) + added;
     }
 }

@@ -3,7 +3,7 @@
  "cases": [
   {
    "name": "one rule",
-   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\" style=\"color: teal\">t</p></div></body></html>",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
    "sheets": [
     {
      "css": "p { color: red }",
@@ -18,7 +18,7 @@
   },
   {
    "name": "nothing matches",
-   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\" style=\"color: teal\">t</p></div></body></html>",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
    "sheets": [
     {
      "css": "span { color: red }",
@@ -33,7 +33,7 @@
   },
   {
    "name": "specificity beats order",
-   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\" style=\"color: teal\">t</p></div></body></html>",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
    "sheets": [
     {
      "css": "p { color: red } .a { color: blue }",
@@ -48,7 +48,7 @@
   },
   {
    "name": "specificity beats order the other way round",
-   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\" style=\"color: teal\">t</p></div></body></html>",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
    "sheets": [
     {
      "css": ".a { color: blue } p { color: red }",
@@ -63,7 +63,7 @@
   },
   {
    "name": "order breaks a specificity tie",
-   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\" style=\"color: teal\">t</p></div></body></html>",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
    "sheets": [
     {
      "css": ".a { color: red } .b { color: blue }",
@@ -78,7 +78,7 @@
   },
   {
    "name": "the last of two identical wins",
-   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\" style=\"color: teal\">t</p></div></body></html>",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
    "sheets": [
     {
      "css": "p { color: red } p { color: blue }",
@@ -93,7 +93,7 @@
   },
   {
    "name": "later in the same block wins",
-   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\" style=\"color: teal\">t</p></div></body></html>",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
    "sheets": [
     {
      "css": "p { color: red; color: blue }",
@@ -108,7 +108,7 @@
   },
   {
    "name": "important beats specificity",
-   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\" style=\"color: teal\">t</p></div></body></html>",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
    "sheets": [
     {
      "css": "#p { color: red } p { color: blue !important }",
@@ -123,7 +123,7 @@
   },
   {
    "name": "author beats user",
-   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\" style=\"color: teal\">t</p></div></body></html>",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
    "sheets": [
     {
      "css": "p { color: red }",
@@ -143,7 +143,7 @@
   },
   {
    "name": "author beats user whatever the order",
-   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\" style=\"color: teal\">t</p></div></body></html>",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
    "sheets": [
     {
      "css": "p { color: blue }",
@@ -163,7 +163,7 @@
   },
   {
    "name": "important user beats important author",
-   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\" style=\"color: teal\">t</p></div></body></html>",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
    "sheets": [
     {
      "css": "p { color: blue !important }",
@@ -183,7 +183,7 @@
   },
   {
    "name": "important ua beats important author",
-   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\" style=\"color: teal\">t</p></div></body></html>",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
    "sheets": [
     {
      "css": "p { color: blue !important }",
@@ -203,7 +203,7 @@
   },
   {
    "name": "normal author beats normal ua",
-   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\" style=\"color: teal\">t</p></div></body></html>",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
    "sheets": [
     {
      "css": "p { color: red }",
@@ -223,7 +223,7 @@
   },
   {
    "name": "important author beats normal author however specific",
-   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\" style=\"color: teal\">t</p></div></body></html>",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
    "sheets": [
     {
      "css": "#p { color: red } p { color: blue !important }",
@@ -238,7 +238,7 @@
   },
   {
    "name": "a normal outer context wins",
-   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\" style=\"color: teal\">t</p></div></body></html>",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
    "sheets": [
     {
      "css": "p { color: red }",
@@ -258,7 +258,7 @@
   },
   {
    "name": "an important inner context wins",
-   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\" style=\"color: teal\">t</p></div></body></html>",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
    "sheets": [
     {
      "css": "p { color: blue !important }",
@@ -278,7 +278,7 @@
   },
   {
    "name": "a selector list takes the matching member's specificity",
-   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\" style=\"color: teal\">t</p></div></body></html>",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
    "sheets": [
     {
      "css": "span, #p { color: blue } .a { color: red }",
@@ -293,7 +293,7 @@
   },
   {
    "name": "and not the other member's",
-   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\" style=\"color: teal\">t</p></div></body></html>",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
    "sheets": [
     {
      "css": "#nope, p { color: red } .a { color: blue }",
@@ -308,7 +308,7 @@
   },
   {
    "name": "two properties at once",
-   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\" style=\"color: teal\">t</p></div></body></html>",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
    "sheets": [
     {
      "css": "p { color: red } .a { margin-top: 1px } p { margin-top: 2px }",
@@ -324,7 +324,7 @@
   },
   {
    "name": "an invalid declaration never applies",
-   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\" style=\"color: teal\">t</p></div></body></html>",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
    "sheets": [
     {
      "css": "p { color: red } p { color: not-a-colour }",
@@ -339,7 +339,7 @@
   },
   {
    "name": "a declaration for an unknown property never applies",
-   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\" style=\"color: teal\">t</p></div></body></html>",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
    "sheets": [
     {
      "css": "p { color: red } p { colour: blue }",
@@ -354,7 +354,7 @@
   },
   {
    "name": "a descendant selector reaches it",
-   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\" style=\"color: teal\">t</p></div></body></html>",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
    "sheets": [
     {
      "css": "#outer p { color: blue } p { color: red }",
@@ -369,7 +369,7 @@
   },
   {
    "name": "a selector for the wrong element does not",
-   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\" style=\"color: teal\">t</p></div></body></html>",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
    "sheets": [
     {
      "css": "#p { color: blue }",
@@ -380,6 +380,159 @@
    "on": "outer",
    "want": {
     "color": ""
+   }
+  },
+  {
+   "name": "an inline style beats an id",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\" style=\"color: teal\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "#p { color: blue }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "color": "teal"
+   }
+  },
+  {
+   "name": "an inline style loses to an important author rule",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\" style=\"color: teal\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { color: blue !important }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "color": "blue"
+   }
+  },
+  {
+   "name": "an important inline style beats an important author rule",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\" style=\"color: teal !important\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "#p { color: blue !important }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "color": "teal"
+   }
+  },
+  {
+   "name": "an important inline style loses to an important user rule",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\" style=\"color: teal !important\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { color: blue !important }",
+     "origin": "user",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "color": "blue"
+   }
+  },
+  {
+   "name": "an inline style beats a normal user rule",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\" style=\"color: teal\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { color: blue }",
+     "origin": "user",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "color": "teal"
+   }
+  },
+  {
+   "name": "an inline style loses to an important rule from an inner context",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\" style=\"color: teal\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { color: blue !important }",
+     "origin": "author",
+     "ctx": 1
+    }
+   ],
+   "on": "p",
+   "want": {
+    "color": "blue"
+   }
+  },
+  {
+   "name": "later in the style attribute wins",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\" style=\"color: teal; color: blue\">t</p></div></body></html>",
+   "sheets": [],
+   "on": "p",
+   "want": {
+    "color": "blue"
+   }
+  },
+  {
+   "name": "an invalid inline declaration never applies",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\" style=\"color: bogus\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { color: blue }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "color": "blue"
+   }
+  },
+  {
+   "name": "a brace in a style attribute is a bad declaration",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\" style=\"color: teal; p { color: blue }\">t</p></div></body></html>",
+   "sheets": [],
+   "on": "p",
+   "want": {
+    "color": "teal"
+   }
+  },
+  {
+   "name": "an element with no style attribute has no inline candidate",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { color: blue }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "p",
+   "want": {
+    "color": "blue"
+   }
+  },
+  {
+   "name": "an inline style on another element does not reach this one",
+   "html": "<html><body><div id=outer class=box><p id=p class=\"a b\" style=\"color: teal\">t</p></div></body></html>",
+   "sheets": [
+    {
+     "css": "#outer { color: blue }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "outer",
+   "want": {
+    "color": "blue"
    }
   }
  ]

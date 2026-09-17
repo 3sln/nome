@@ -142,6 +142,28 @@ func main() {
 				int32(i), originOf(s.Origin), s.Ctx)
 		}
 
+		// THE `style` ATTRIBUTE IS COLLECTED LAST, which costs nothing and
+		// says something: an inline declaration wins its tier on the style
+		// bit rather than on the row index, so putting it where the index
+		// most favours it is the arrangement that would hide a missing bit.
+		// `an inline style loses to an important rule` is the case that then
+		// has to pass anyway.
+		if v := attrOf(nodes, attrs, text, el, "style"); v != "" {
+			ab := []byte(v)
+			b := built{ab, port.NewCells(), port.NewCells(), port.NewCells(),
+				port.NewCells()}
+			csstokens.CssTokenize(b.toks, ab)
+			at := sheet.BuildStyle(b.rules, b.decls, b.sels, port.NewCells(),
+				port.NewCells(), port.NewCells(), ab, b.toks)
+			values.CheckSheet(port.NewCells(), port.NewCells(), port.NewCells(),
+				port.NewCells(), port.NewCells(), port.NewCells(),
+				port.NewCells(), port.NewCells(), port.NewCells(),
+				b.rules, b.decls, ab, b.toks)
+			sheets = append(sheets, b)
+			cascade.CcInline(cand, b.rules, b.decls, at,
+				int32(len(sheets)-1), 0)
+		}
+
 		var names []string
 		for k := range cs.Want {
 			names = append(names, k)
@@ -189,6 +211,17 @@ func str(c *port.Cells, at, span int32) string {
 		sb.WriteRune(rune(port.CellsAt(c, i)))
 	}
 	return sb.String()
+}
+
+func attrOf(nodes, attrs, text *port.Cells, el int32, want string) string {
+	for a := dom.NodeAt(nodes, el, dom.NfAttrs()); a >= 0; a = dom.AttrAt(attrs, a, dom.AfNext()) {
+		if str(text, dom.AttrAt(attrs, a, dom.AfName()),
+			dom.AttrAt(attrs, a, dom.AfNameSpan())) == want {
+			return str(text, dom.AttrAt(attrs, a, dom.AfValue()),
+				dom.AttrAt(attrs, a, dom.AfValueSpan()))
+		}
+	}
+	return ""
 }
 
 func byId(nodes, attrs, text *port.Cells, root int32, want string) int32 {

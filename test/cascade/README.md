@@ -20,7 +20,7 @@ should end up as.
   "on": "t", "want": { "color": "blue" } }
 ```
 
-`bb cascade` exits non-zero on any failure. 23 cases, 24 assertions.
+`bb cascade` exits non-zero on any failure. 34 cases, 35 assertions.
 
 **What it prints is the winning declaration's value**, read back out of the
 sheet the winner names. A winner reported as a row index would be a test of the
@@ -38,6 +38,7 @@ that packing them did not lose an ordering.
 | importance **reverses** the origins | `important user beats important author`, `important ua beats important author` |
 | importance outranks everything below it | `important author beats normal author however specific` |
 | encapsulation context | `a normal outer context wins`, `an important inner context wins` |
+| element-attached styles | `an inline style beats an id`, and the five rows below it |
 | specificity | `specificity beats order`, and `…the other way round` |
 | order of appearance | `order breaks a specificity tie`, `the last of two identical wins`, `later in the same block wins` |
 
@@ -59,6 +60,44 @@ written `#other, p { … }` applies to a `<p>` with the specificity of `p`, not
 of `#other` — §6.1 is about the selector that matched, and a rule is a list of
 selectors, so an implementation that takes the whole rule's highest
 specificity gets one of those two rows wrong whichever way it leans.
+
+## The `style` attribute is a tier, not a specificity
+
+The six inline rows are one claim each about where step 3 sits, and between
+them they pin it from above and below:
+
+| case | what it says |
+| --- | --- |
+| `an inline style beats an id` | the tier is above every author rule, however specific |
+| `an inline style loses to an important author rule` | and below importance, which is step 1 |
+| `an important inline style beats an important author rule` | the tier applies within importance too |
+| `an important inline style loses to an important user rule` | an inline style is an **author** declaration, so importance still reverses past it |
+| `an inline style beats a normal user rule` | and beats a normal one, which is the same rule the other way up |
+| `an inline style loses to an important rule from an inner context` | the tier is below the encapsulation context — the order the spec lists and not the order a reader guesses |
+
+`later in the style attribute wins` and
+`an invalid inline declaration never applies` are the two rules that are not
+about the tier at all: an attribute is a declaration list, so the same order
+and the same validity pruning apply inside it.
+
+`a brace in a style attribute is a bad declaration` is what says the attribute
+is parsed as a **declaration list** rather than as a stylesheet. CSS Style
+Attributes says so, and the difference is visible: as a stylesheet
+`color: teal; p { color: blue }` is two qualified rules and answers nothing,
+as a declaration list it is one good declaration and one bad one. That row was
+checked against a `build-style` that pushes a rule-list job, and it goes red
+along with `later in the style attribute wins`.
+
+The last two rows are the absences — no attribute at all, and an attribute on
+a *different* element — because the tier is high enough that a harness bug
+which collected the wrong element's `style` would otherwise pass everything.
+
+**The fixtures used to carry an inert `style="color: teal"`** on the element,
+written before anything collected it. Making the tier live turned seventeen
+assertions red at once, all correctly: an inline declaration beats a normal
+author rule, which is what almost every case was about. It was removed from
+the twenty-three original cases rather than worked around, and the inline
+question is asked by the eleven rows that are about it.
 
 ## What is not a candidate
 
@@ -84,9 +123,6 @@ nothing else, which is how it was checked.
 - **`@layer`**, which is step 5 and sits between specificity and order. Nothing
   parses `@layer` yet; the rank has no room reserved for it and will need
   widening rather than extending.
-- **The inline `style` attribute**, which §6.1 treats as its own tier above
-  every author rule. The rank carries the bit; nothing yet supplies it, because
-  no code path parses a `style` attribute into declarations.
 - **Transitions and animations**, which are origins in their own right.
 - **`inherit`, `initial`, `unset` and `revert`**, which are the step *after*
   this one: the cascade names a winning declaration, and turning that into a
