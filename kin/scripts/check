@@ -151,7 +151,7 @@ const URLREF: &[u8] = b"../.././d/../e/.//f?x=1&y=2#z";
 // and a parameter whose case is not the name's, `;base64` behind spaces, and
 // padding. A browser answers `image/png;charset=x` and the PNG signature.
 const DATAURL: &[u8] = b"data:image/png ; CHARSET=x ;base64,iVBORw0KGgoAAAANSUhEUg==";
-const SHEET: &[u8] = b"@import url(a.css);#x .y, a > b{color:red;margin:0 !important}@media print{p{font-size:12pt;.k{color:blue}}}@font-face{font-family:F;src:url(f.woff)}";
+const SHEET: &[u8] = b"@import url(a.css);#x .y, a > b{color:red;margin:0 !important;color:not-a-colour;frobnicate:1;--k:anything}@media print{p{font-size:12pt;.k{color:blue;width:red}}}@font-face{font-family:F;src:url(f.woff)}";
 const MATH: &[u8] = b"calc(round(up, mod(-18px, 7px), 3px) + abs(sign(-3)) * clamp(1em, 2.54cm / 3 + 10%, 90px))";
 const PARSE: &[u8] = b"<!DOCTYPE html><p id=a>x<b>y</p>z<li>1<li>2<br>&amp;<!--c-->";
 use nome::{bytes, cells, cmap, url, dataurl, csstokens, cssvalues, dom, flat, media, propname, selectors, sheet, slots, supports, tree, values, fixpoint, fragment, gsub, hello, ir, stamp, tokens, tracks};
@@ -276,6 +276,18 @@ fn main() {
             (port::Cells::new(), port::Cells::new(), port::Cells::new());
         sheet::build(&mut rules, &mut decls, &mut sels, &mut jobs, &mut ev,
                      &mut stk, SHEET, &mut st);
+        // AND THEN PRUNED, so the dump is the stylesheet the cascade will
+        // see: a declaration whose value its property cannot take is gone,
+        // an unknown property is gone, and `--k` stays because a custom
+        // property has no grammar to fail. Four languages have to agree on
+        // which -- and on the ORDER of what is left, which a count would
+        // not catch.
+        values::check_sheet(&mut port::Cells::new(), &mut port::Cells::new(),
+                            &mut port::Cells::new(), &mut port::Cells::new(),
+                            &mut port::Cells::new(), &mut port::Cells::new(),
+                            &mut port::Cells::new(), &mut port::Cells::new(),
+                            &mut port::Cells::new(), &mut rules, &mut decls,
+                            SHEET, &mut st);
         sheet::dump(&mut sh, &mut rules, &mut decls, &mut sels);
     }
     println!("{}", sh.trim_end());
@@ -435,7 +447,7 @@ const cssSrc = "a.b#c{--x:1e5 10px 50% url(u) \"s\" @m /*c*/ !}"
 
 const colorSrc = "hsla(2.0943951024rad, 75%, 50%, 0.8)"
 
-const sheetSrc = `@import url(a.css);#x .y, a > b{color:red;margin:0 !important}@media print{p{font-size:12pt;.k{color:blue}}}@font-face{font-family:F;src:url(f.woff)}`
+const sheetSrc = `@import url(a.css);#x .y, a > b{color:red;margin:0 !important;color:not-a-colour;frobnicate:1;--k:anything}@media print{p{font-size:12pt;.k{color:blue;width:red}}}@font-face{font-family:F;src:url(f.woff)}`
 
 func sheetDump(sh *strings.Builder) {
 	st := port.NewCells()
@@ -443,6 +455,9 @@ func sheetDump(sh *strings.Builder) {
 	rules, decls, sels := port.NewCells(), port.NewCells(), port.NewCells()
 	jobs, ev, stk := port.NewCells(), port.NewCells(), port.NewCells()
 	sheet.Build(rules, decls, sels, jobs, ev, stk, []byte(sheetSrc), st)
+	values.CheckSheet(port.NewCells(), port.NewCells(), port.NewCells(),
+		port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(),
+		port.NewCells(), port.NewCells(), rules, decls, []byte(sheetSrc), st)
 	sheet.Dump(sh, rules, decls, sels)
 }
 
@@ -649,7 +664,7 @@ public class Main {
         return nome.Cssvalues.probe(nome.Port.newCells(), cb, ct);
     }
 
-    static final String SHEET = "@import url(a.css);#x .y, a > b{color:red;margin:0 !important}@media print{p{font-size:12pt;.k{color:blue}}}@font-face{font-family:F;src:url(f.woff)}";
+    static final String SHEET = "@import url(a.css);#x .y, a > b{color:red;margin:0 !important;color:not-a-colour;frobnicate:1;--k:anything}@media print{p{font-size:12pt;.k{color:blue;width:red}}}@font-face{font-family:F;src:url(f.woff)}";
 
     static final String LEN = "2.54cm";
 
@@ -826,6 +841,10 @@ public class Main {
         nome.Port.Cells sels = nome.Port.newCells();
         nome.Sheet.build(rules, dcls, sels, nome.Port.newCells(),
             nome.Port.newCells(), nome.Port.newCells(), sb2, st2);
+        nome.Values.checkSheet(nome.Port.newCells(), nome.Port.newCells(),
+            nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
+            nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
+            nome.Port.newCells(), rules, dcls, sb2, st2);
         nome.Sheet.dump(sh, rules, dcls, sels);
         System.out.println(sh.toString().stripTrailing());
     }
@@ -846,7 +865,7 @@ if command -v dotnet > /dev/null 2>&1; then
   mkdir -p "$work/cs"
   cp gen/csharp/Nome/Flat.cs gen/csharp/Nome/Slots.cs gen/csharp/Nome/Supports.cs gen/csharp/Nome/Grammar.cs gen/csharp/Nome/Values.cs gen/csharp/Nome/Props.cs gen/csharp/Nome/Propname.cs gen/csharp/Nome/Media.cs gen/csharp/Nome/Mediafeatures.cs gen/csharp/Nome/Cssparse.cs gen/csharp/Nome/Sheet.cs gen/csharp/Nome/Cssvalues.cs gen/csharp/Nome/Colornames.cs gen/csharp/Nome/Selectors.cs gen/csharp/Nome/Csstokens.cs gen/csharp/Nome/Tags.cs gen/csharp/Nome/Tree.cs gen/csharp/Nome/Dom.cs gen/csharp/Nome/Cells.cs gen/csharp/Nome/Entities.cs gen/csharp/Nome/Hello.cs gen/csharp/Nome/Fragment.cs gen/csharp/Nome/Fixpoint.cs gen/csharp/Nome/Bytes.cs gen/csharp/Nome/Limits.cs gen/csharp/Nome/Cmap.cs gen/csharp/Nome/Url.cs gen/csharp/Nome/Base64.cs gen/csharp/Nome/Mime.cs gen/csharp/Nome/Dataurl.cs gen/csharp/Nome/Gsub.cs gen/csharp/Nome/Gpos.cs gen/csharp/Nome/Ir.cs gen/csharp/Nome/Tracks.cs gen/csharp/Nome/Stamp.cs gen/csharp/Nome/Tokens.cs host/csharp/Nome/Port.cs "$work/cs/"
   cat > "$work/cs/Program.cs" <<'MAIN'
-const string SheetSrc = "@import url(a.css);#x .y, a > b{color:red;margin:0 !important}@media print{p{font-size:12pt;.k{color:blue}}}@font-face{font-family:F;src:url(f.woff)}";
+const string SheetSrc = "@import url(a.css);#x .y, a > b{color:red;margin:0 !important;color:not-a-colour;frobnicate:1;--k:anything}@media print{p{font-size:12pt;.k{color:blue;width:red}}}@font-face{font-family:F;src:url(f.woff)}";
 byte[] font = System.IO.File.ReadAllBytes(args[0]);
 System.Console.WriteLine(nome.Hello.Gcd(12, 18) + " " + nome.Hello.Gcd(42, 63)
                          + " " + nome.Hello.LabelBytes()
@@ -1014,6 +1033,10 @@ var sh = new System.Text.StringBuilder();
     var sels = nome.Port.NewCells();
     nome.Sheet.Build(rules, dcls, sels, nome.Port.NewCells(),
         nome.Port.NewCells(), nome.Port.NewCells(), sb2, st2);
+    nome.Values.CheckSheet(nome.Port.NewCells(), nome.Port.NewCells(),
+        nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
+        nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
+        nome.Port.NewCells(), rules, dcls, sb2, st2);
     nome.Sheet.Dump(sh, rules, dcls, sels);
 }
 System.Console.WriteLine(sh.ToString().TrimEnd());

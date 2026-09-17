@@ -126,6 +126,43 @@ func declSet(decls *port.Cells, d int32, field int32, v int32) int32 {
 	return 0
 }
 
+func Prune(rules *port.Cells, decls *port.Cells, keep *port.Cells) int32 {
+	// Drop the declarations `keep` answers 0 for, by RELINKING the
+	// lists that hold them -- the record stays in the arena and stops
+	// being reachable, which is what "dropped" means here: nothing
+	// downstream can find it, and nothing downstream has to remember
+	// to ask whether it should.
+	//
+	// WHICH ONES IS NOT THIS MODULE'S QUESTION. A declaration is
+	// dropped for failing its property's grammar, and the grammar
+	// lives in `nome.values`; the arena lives here. `keep` is the one
+	// cell per declaration the two agree on.
+	var n int32 = RuleCount(rules)
+	var r int32 = 0
+	for r < n {
+		var d int32 = RuleAt(rules, r, RfFirstDecl())
+		var head int32 = -1
+		var tail int32 = -1
+		for d >= 0 {
+			var nx int32 = DeclAt(decls, d, DfNext())
+			if port.CellsAt(keep, d) == 1 {
+				declSet(decls, d, DfNext(), -1)
+				if head < 0 {
+					head = d
+				} else {
+					declSet(decls, tail, DfNext(), d)
+				}
+				tail = d
+			}
+			d = nx
+		}
+		ruleSet(rules, r, RfFirstDecl(), head)
+		ruleSet(rules, r, RfLastDecl(), tail)
+		r += 1
+	}
+	return 0
+}
+
 func RuleCount(rules *port.Cells) int32 {
 	return port.CellsLen(rules) / RuleStride()
 }

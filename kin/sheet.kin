@@ -116,6 +116,37 @@
   (cells-set decls (+ (* d (decl-stride)) field) v)
   (return 0))
 
+(defn ^:pub ^I32 prune [^:mut ^Cells rules ^:mut ^Cells decls ^Cells keep]
+  (comment "Drop the declarations `keep` answers 0 for, by RELINKING the")
+  (comment "lists that hold them -- the record stays in the arena and stops")
+  (comment "being reachable, which is what \"dropped\" means here: nothing")
+  (comment "downstream can find it, and nothing downstream has to remember")
+  (comment "to ask whether it should.")
+  (comment "")
+  (comment "WHICH ONES IS NOT THIS MODULE'S QUESTION. A declaration is")
+  (comment "dropped for failing its property's grammar, and the grammar")
+  (comment "lives in `nome.values`; the arena lives here. `keep` is the one")
+  (comment "cell per declaration the two agree on.")
+  (let [^I32 n (rule-count rules)
+        ^:mut ^I32 r 0]
+    (while (< r n)
+      (do (let [^:mut ^I32 d (rule-at rules r (rf-first-decl))
+                ^:mut ^I32 head -1
+                ^:mut ^I32 tail -1]
+            (while (>= d 0)
+              (let [^I32 nx (decl-at decls d (df-next))]
+                (if (== (cells-at keep d) 1)
+                  (do (decl-set decls d (df-next) -1)
+                      (if (< head 0)
+                        (set head d)
+                        (decl-set decls tail (df-next) d))
+                      (set tail d)))
+                (set d nx)))
+            (rule-set rules r (rf-first-decl) head)
+            (rule-set rules r (rf-last-decl) tail))
+          (set r (+ r 1)))))
+  (return 0))
+
 (defn ^:pub ^I32 rule-count [^Cells rules]
   (return (quot (cells-len rules) (rule-stride))))
 

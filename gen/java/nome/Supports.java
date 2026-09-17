@@ -181,25 +181,6 @@ public final class Supports {
         int at = nome.Port.cellsAt(toks, i + 1);
         return spanIs(b, at, at + nome.Port.cellsAt(toks, i + 2), which);
     }
-    public static int dashed(byte[] b, nome.Port.Cells toks, int t) {
-        // A custom property. `--foo: anything` IS SUPPORTED whatever the
-        // value says -- a custom property has no grammar to fail, which
-        // is the whole point of it.
-        if (nome.Port.cellsAt(toks, t) != Csstokens.ctIdent()) {
-            return 0;
-        }
-        if (nome.Port.cellsAt(toks, t + 2) < 2) {
-            return 0;
-        }
-        int at = nome.Port.cellsAt(toks, t + 1);
-        if (nome.Port.blobU8(b, at) != 45) {
-            return 0;
-        }
-        if (nome.Port.blobU8(b, at + 1) != 45) {
-            return 0;
-        }
-        return 1;
-    }
     public static int declValue(nome.Port.Cells ev, nome.Port.Cells pstack, nome.Port.Cells work, nome.Port.Cells accs, nome.Port.Cells vals, nome.Port.Cells flags, nome.Port.Cells mprog, nome.Port.Cells mops, nome.Port.Cells mstack, nome.Port.Cells mctx, byte[] b, nome.Port.Cells toks, int from, int to) {
         // Is `name : value` a declaration this engine would keep?
         // 
@@ -221,7 +202,7 @@ public final class Supports {
             return 0;
         }
         int name = nome.Port.cellsAt(ev, 1);
-        if (dashed(b, toks, name) == 1) {
+        if (Propname.dashed(b, toks, name) == 1) {
             return 1;
         }
         int row = Propname.propertyOf(b, toks, name);

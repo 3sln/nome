@@ -22,6 +22,7 @@ import (
 	"nome/csstokens"
 	"nome/port"
 	"nome/propname"
+	"nome/sheet"
 	"nome/values"
 )
 
@@ -52,6 +53,58 @@ func decide(prop, value string) int32 {
 	ms, mc := port.NewCells(), port.NewCells()
 	return values.CheckValue(work, accs, vals, flags, mp, mo, ms, mc, vb, toks,
 		0, int32(len(toks.V)), r)
+}
+
+// keeps runs the SAME row through the stylesheet path: a rule is built, every
+// declaration in it checked against its property's grammar, and the invalid
+// ones dropped from the rule that holds them. It answers whether the
+// declaration survived.
+//
+// Not a second opinion on validity -- `decide` above is the opinion. It is
+// the WIRING that is being tested: that a built sheet is pruned by the same
+// verdict, that the pruning relinks rather than corrupts, and that a custom
+// property and an unknown property come out on opposite sides.
+func keeps(prop, value string) bool {
+	src := []byte("*{" + prop + ":" + value + "}")
+	toks := port.NewCells()
+	csstokens.CssTokenize(toks, src)
+	rules, decls := port.NewCells(), port.NewCells()
+	sels, jobs := port.NewCells(), port.NewCells()
+	ev, stack := port.NewCells(), port.NewCells()
+	root := sheet.Build(rules, decls, sels, jobs, ev, stack, src, toks)
+	work, accs := port.NewCells(), port.NewCells()
+	vals, flags := port.NewCells(), port.NewCells()
+	mp, mo := port.NewCells(), port.NewCells()
+	ms, mc := port.NewCells(), port.NewCells()
+	keep := port.NewCells()
+	values.CheckSheet(work, accs, vals, flags, mp, mo, ms, mc, keep, rules,
+		decls, src, toks)
+	// The one style rule the wrapper makes is the root's only child.
+	for r := sheet.RuleAt(rules, root, sheet.RfFirstKid()); r >= 0; r = sheet.RuleAt(rules, r, sheet.RfNext()) {
+		if sheet.RuleAt(rules, r, sheet.RfKind()) != sheet.RkStyle() {
+			continue
+		}
+		if sheet.RuleAt(rules, r, sheet.RfFirstDecl()) >= 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// wanted is what a stylesheet keeps, which is not quite what `decide`
+// answers: `decide` says `cannot say` for a property it has no row for, and a
+// stylesheet has to choose. It drops it -- the table has all 495 properties,
+// so a name with no row is a name CSS has not got -- unless the name is a
+// custom property, which has no grammar to fail.
+func wanted(prop, value string) bool {
+	if strings.HasPrefix(prop, "--") {
+		return true
+	}
+	pb := []byte(prop)
+	if propname.PropertyRow(pb, 0, int32(len(pb))) < 0 {
+		return false
+	}
+	return decide(prop, value) != values.VrInvalid()
 }
 
 func exclusions(path string) map[string]bool {
@@ -133,9 +186,45 @@ func main() {
 			fmt.Printf("    %-24s %s\n", kind, what)
 		}
 	}
+	// THE SAME ROWS THROUGH A STYLESHEET. A value carrying a `}` or a `;`
+	// cannot go inside `*{ … }` without becoming a different question, so
+	// those are counted apart rather than quietly dropped.
+	wired, wrong, unwrappable := 0, 0, 0
+	var wrongRow []string
+	for _, r := range c.Rows {
+		what := r.Property + ": " + r.Value
+		if filter != "" && !strings.Contains(what, filter) {
+			continue
+		}
+		if skip[what] {
+			continue
+		}
+		if strings.ContainsAny(r.Value, "{};") {
+			unwrappable++
+			continue
+		}
+		if keeps(r.Property, r.Value) == wanted(r.Property, r.Value) {
+			wired++
+			continue
+		}
+		wrong++
+		if len(wrongRow) < 8 {
+			wrongRow = append(wrongRow, what)
+		}
+	}
+
 	total := pass + fail
 	fmt.Printf("  declaration validity: %d of %d (%.1f%%)\n", pass, total,
 		100*float64(pass)/float64(total))
+	fmt.Printf("    %d of %d agree through a stylesheet -- built, checked, pruned\n",
+		wired, wired+wrong)
+	if unwrappable > 0 {
+		fmt.Printf("    %d values carry a `{`, `}` or `;` and cannot be wrapped in a rule\n",
+			unwrappable)
+	}
+	for _, w := range wrongRow {
+		fmt.Printf("    sheet and value layer disagree: %s\n", w)
+	}
 	if unknown > 0 {
 		fmt.Printf("    %d answered `cannot say` -- an unchecked terminal or a var()\n",
 			unknown)
@@ -169,7 +258,7 @@ func main() {
 		}
 		fmt.Printf("    %-30s %d\n", r.k, r.v)
 	}
-	if fail > 0 {
+	if fail > 0 || wrong > 0 {
 		os.Exit(1)
 	}
 }

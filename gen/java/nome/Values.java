@@ -1585,6 +1585,59 @@ public final class Values {
         int row = Propname.propertyRow(nm, 0, nlen);
         return checkValue(work, accs, vals, flags, mprog, mops, mstack, mctx, b, toks, 0, nome.Port.cellsLen(toks), row);
     }
+    public static int declKeeps(nome.Port.Cells work, nome.Port.Cells accs, nome.Port.Cells vals, nome.Port.Cells flags, nome.Port.Cells mprog, nome.Port.Cells mops, nome.Port.Cells mstack, nome.Port.Cells mctx, byte[] b, nome.Port.Cells toks, nome.Port.Cells decls, int d) {
+        // Is this a declaration the engine keeps? The same three questions
+        // a support query asks, in the same order -- and that is not a
+        // coincidence, it is the definition: `@supports (p: v)` is true
+        // exactly when a stylesheet that wrote `p: v` would keep it.
+        // 
+        // A CUSTOM PROPERTY IS KEPT whatever its value says. An unknown
+        // property is DROPPED -- the table has all 495 of them, so a name
+        // with no row is a name CSS has not got, and the two cases have to
+        // be told apart or every `--foo` would go with them.
+        // 
+        // AND `cannot say` IS KEPT. `vr-unknown` means the grammar reached
+        // a terminal nome cannot decide, or the value has a `var()` in it
+        // and has no value yet. Dropping a declaration nome cannot fault
+        // would be nome deciding it by silence.
+        int name = Sheet.declAt(decls, d, Sheet.dfName());
+        if (Propname.dashed(b, toks, name) == 1) {
+            return 1;
+        }
+        int row = Sheet.declAt(decls, d, Sheet.dfProp());
+        if (row < 0) {
+            return 0;
+        }
+        int from = Sheet.declAt(decls, d, Sheet.dfValue());
+        int to = Sheet.declAt(decls, d, Sheet.dfValueEnd());
+        if (checkValue(work, accs, vals, flags, mprog, mops, mstack, mctx, b, toks, from, to, row) == vrInvalid()) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int checkSheet(nome.Port.Cells work, nome.Port.Cells accs, nome.Port.Cells vals, nome.Port.Cells flags, nome.Port.Cells mprog, nome.Port.Cells mops, nome.Port.Cells mstack, nome.Port.Cells mctx, nome.Port.Cells keep, nome.Port.Cells rules, nome.Port.Cells decls, byte[] b, nome.Port.Cells toks) {
+        // Every declaration of a built stylesheet against its property's
+        // grammar, and the ones that fail dropped from the rules that hold
+        // them. `keep` is scratch: one cell per declaration.
+        // 
+        // A SECOND PASS, not a step inside `build`. CSS says a declaration
+        // with an invalid value is dropped AT PARSE TIME, and nothing nome
+        // builds can tell the difference -- there is no CSSOM here to
+        // watch a half-built sheet. What the split buys is that
+        // `nome.sheet` does not depend on the grammar, the matcher, the
+        // property table and the colour table to read a stylesheet, which
+        // is four modules and a hundred thousand cells of tables that a
+        // tokenizer test has no use for.
+        nome.Port.cellsDrop(keep, 0);
+        int n = Sheet.declCount(decls);
+        int d = 0;
+        while (d < n) {
+            nome.Port.cellsPush(keep, declKeeps(work, accs, vals, flags, mprog, mops, mstack, mctx, b, toks, decls, d));
+            d += 1;
+        }
+        Sheet.prune(rules, decls, keep);
+        return 0;
+    }
     public static int commaPairAt(int kid, int node, int k, int kids) {
         // Is this child a `,` with an optional right after it?
         if ((k + 1) >= kids) {

@@ -98,6 +98,29 @@ func PropertyOf(b []byte, toks *port.Cells, t int32) int32 {
 	return PropertyRow(b, at, at+port.CellsAt(toks, t+2))
 }
 
+func Dashed(b []byte, toks *port.Cells, t int32) int32 {
+	// Is this name token a CUSTOM PROPERTY? `--foo: anything` is always
+	// a declaration this engine keeps, whatever the value says: a
+	// custom property has no grammar to fail, which is the whole point
+	// of it. It sits beside `property-of` because it is the other half
+	// of the same question -- a name with no row is an unknown
+	// property and is dropped, unless it is one of these.
+	if port.CellsAt(toks, t) != csstokens.CtIdent() {
+		return 0
+	}
+	if port.CellsAt(toks, t+2) < 2 {
+		return 0
+	}
+	var at int32 = port.CellsAt(toks, t+1)
+	if port.BlobU8(b, at) != 45 {
+		return 0
+	}
+	if port.BlobU8(b, at+1) != 45 {
+		return 0
+	}
+	return 1
+}
+
 func Inherits(row int32) int32 {
 	if remTwo(props.PropRows[row*7+PfFlags()]) == 1 {
 		return 1

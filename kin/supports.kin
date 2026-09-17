@@ -24,7 +24,7 @@
                                     ct-lbrace ct-rbrace name-cp name-next]]
             [nome.cssparse :refer [pe-declaration pe-important pe-close
                                    pe-error declaration next-real]]
-            [nome.propname :refer [property-of]]
+            [nome.propname :refer [property-of dashed]]
             [nome.selectors :refer [parse-selector-range selector-count]]
             [nome.values :refer [check-value vr-invalid]]
             [kin.lang :refer [defn declarefn return let set while if comment
@@ -52,7 +52,6 @@
 (declarefn feature-value)
 (declarefn function-value)
 (declarefn decl-value)
-(declarefn dashed)
 (declarefn span-is)
 
 ;; ---------------------------------------------------------------- reading
@@ -169,19 +168,6 @@
     (return (span-is b at (+ at (cells-at toks (+ i 2))) which))))
 
 ;; ---------------------------------------------------------------- the leaves
-
-(defn ^I32 dashed [^Blob b ^Cells toks ^I32 t]
-  (comment "A custom property. `--foo: anything` IS SUPPORTED whatever the")
-  (comment "value says -- a custom property has no grammar to fail, which")
-  (comment "is the whole point of it.")
-  (if (!= (cells-at toks t) (ct-ident))
-    (return 0))
-  (if (< (cells-at toks (+ t 2)) 2)
-    (return 0))
-  (let [^I32 at (cells-at toks (+ t 1))]
-    (if (!= (blob-u8 b at) 45) (return 0))
-    (if (!= (blob-u8 b (+ at 1)) 45) (return 0))
-    (return 1)))
 
 (defn ^:pub ^I32 decl-value [^:mut ^Cells ev ^:mut ^Cells pstack
                              ^:mut ^Cells work ^:mut ^Cells accs

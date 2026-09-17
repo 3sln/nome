@@ -202,26 +202,6 @@ func isWord(b []byte, toks *port.Cells, i int32, which int32) int32 {
 	return spanIs(b, at, at+port.CellsAt(toks, i+2), which)
 }
 
-func dashed(b []byte, toks *port.Cells, t int32) int32 {
-	// A custom property. `--foo: anything` IS SUPPORTED whatever the
-	// value says -- a custom property has no grammar to fail, which
-	// is the whole point of it.
-	if port.CellsAt(toks, t) != csstokens.CtIdent() {
-		return 0
-	}
-	if port.CellsAt(toks, t+2) < 2 {
-		return 0
-	}
-	var at int32 = port.CellsAt(toks, t+1)
-	if port.BlobU8(b, at) != 45 {
-		return 0
-	}
-	if port.BlobU8(b, at+1) != 45 {
-		return 0
-	}
-	return 1
-}
-
 func DeclValue(ev *port.Cells, pstack *port.Cells, work *port.Cells, accs *port.Cells, vals *port.Cells, flags *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *port.Cells, b []byte, toks *port.Cells, from int32, to int32) int32 {
 	// Is `name : value` a declaration this engine would keep?
 	//
@@ -243,7 +223,7 @@ func DeclValue(ev *port.Cells, pstack *port.Cells, work *port.Cells, accs *port.
 		return 0
 	}
 	var name int32 = port.CellsAt(ev, 1)
-	if dashed(b, toks, name) == 1 {
+	if propname.Dashed(b, toks, name) == 1 {
 		return 1
 	}
 	var row int32 = propname.PropertyOf(b, toks, name)

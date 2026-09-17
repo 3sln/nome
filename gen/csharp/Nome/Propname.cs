@@ -83,6 +83,28 @@ public static class Propname {
         int at = nome.Port.CellsAt(toks, t + 1);
         return PropertyRow(b, at, at + nome.Port.CellsAt(toks, t + 2));
     }
+    public static int Dashed(byte[] b, nome.Port.Cells toks, int t) {
+        // Is this name token a CUSTOM PROPERTY? `--foo: anything` is always
+        // a declaration this engine keeps, whatever the value says: a
+        // custom property has no grammar to fail, which is the whole point
+        // of it. It sits beside `property-of` because it is the other half
+        // of the same question -- a name with no row is an unknown
+        // property and is dropped, unless it is one of these.
+        if (nome.Port.CellsAt(toks, t) != Csstokens.CtIdent()) {
+            return 0;
+        }
+        if (nome.Port.CellsAt(toks, t + 2) < 2) {
+            return 0;
+        }
+        int at = nome.Port.CellsAt(toks, t + 1);
+        if (nome.Port.BlobU8(b, at) != 45) {
+            return 0;
+        }
+        if (nome.Port.BlobU8(b, at + 1) != 45) {
+            return 0;
+        }
+        return 1;
+    }
     public static int Inherits(int row) {
         if (RemTwo(Props.PropRows[row * 7 + PfFlags()]) == 1) {
             return 1;

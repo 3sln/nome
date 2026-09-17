@@ -25,7 +25,9 @@
                                     ct-lparen ct-rparen ct-lbracket
                                     ct-rbracket ct-lbrace ct-rbrace ct-unit
                                     ct-integer name-cp name-next]]
-            [nome.propname :refer [property-row]]
+            [nome.propname :refer [property-row dashed]]
+            [nome.sheet :refer [decl-at decl-count df-name df-prop df-value
+                                df-value-end prune]]
             [nome.grammar :refer [gram-at gram-name-byte gram-entry gram-term
                                   gram-range prop-grammar-at]]
             [nome.cssvalues :refer [one number-value unit-kind lk-none
@@ -1225,6 +1227,65 @@
   (let [^I32 row (property-row nm 0 nlen)]
     (return (check-value work accs vals flags mprog mops mstack mctx b toks 0
                          (cells-len toks) row))))
+
+(defn ^I32 decl-keeps [^:mut ^Cells work ^:mut ^Cells accs ^:mut ^Cells vals
+                       ^:mut ^Cells flags ^:mut ^Cells mprog ^:mut ^Cells mops
+                       ^:mut ^Cells mstack ^:mut ^Cells mctx ^Blob b
+                       ^Cells toks ^Cells decls ^I32 d]
+  (comment "Is this a declaration the engine keeps? The same three questions")
+  (comment "a support query asks, in the same order -- and that is not a")
+  (comment "coincidence, it is the definition: `@supports (p: v)` is true")
+  (comment "exactly when a stylesheet that wrote `p: v` would keep it.")
+  (comment "")
+  (comment "A CUSTOM PROPERTY IS KEPT whatever its value says. An unknown")
+  (comment "property is DROPPED -- the table has all 495 of them, so a name")
+  (comment "with no row is a name CSS has not got, and the two cases have to")
+  (comment "be told apart or every `--foo` would go with them.")
+  (comment "")
+  (comment "AND `cannot say` IS KEPT. `vr-unknown` means the grammar reached")
+  (comment "a terminal nome cannot decide, or the value has a `var()` in it")
+  (comment "and has no value yet. Dropping a declaration nome cannot fault")
+  (comment "would be nome deciding it by silence.")
+  (let [^I32 name (decl-at decls d (df-name))]
+    (if (== (dashed b toks name) 1)
+      (return 1))
+    (let [^I32 row (decl-at decls d (df-prop))]
+      (if (< row 0)
+        (return 0))
+      (let [^I32 from (decl-at decls d (df-value))
+            ^I32 to (decl-at decls d (df-value-end))]
+        (if (== (check-value work accs vals flags mprog mops mstack mctx b toks
+                             from to row) (vr-invalid))
+          (return 0))
+        (return 1)))))
+
+(defn ^:pub ^I32 check-sheet [^:mut ^Cells work ^:mut ^Cells accs
+                              ^:mut ^Cells vals ^:mut ^Cells flags
+                              ^:mut ^Cells mprog ^:mut ^Cells mops
+                              ^:mut ^Cells mstack ^:mut ^Cells mctx
+                              ^:mut ^Cells keep ^:mut ^Cells rules
+                              ^:mut ^Cells decls ^Blob b ^Cells toks]
+  (comment "Every declaration of a built stylesheet against its property's")
+  (comment "grammar, and the ones that fail dropped from the rules that hold")
+  (comment "them. `keep` is scratch: one cell per declaration.")
+  (comment "")
+  (comment "A SECOND PASS, not a step inside `build`. CSS says a declaration")
+  (comment "with an invalid value is dropped AT PARSE TIME, and nothing nome")
+  (comment "builds can tell the difference -- there is no CSSOM here to")
+  (comment "watch a half-built sheet. What the split buys is that")
+  (comment "`nome.sheet` does not depend on the grammar, the matcher, the")
+  (comment "property table and the colour table to read a stylesheet, which")
+  (comment "is four modules and a hundred thousand cells of tables that a")
+  (comment "tokenizer test has no use for.")
+  (cells-drop keep 0)
+  (let [^I32 n (decl-count decls)
+        ^:mut ^I32 d 0]
+    (while (< d n)
+      (do (cells-push keep (decl-keeps work accs vals flags mprog mops mstack
+                                       mctx b toks decls d))
+          (set d (+ d 1)))))
+  (prune rules decls keep)
+  (return 0))
 
 (defn ^I32 comma-pair-at [^I32 kid ^I32 node ^I32 k ^I32 kids]
   (comment "Is this child a `,` with an optional right after it?")

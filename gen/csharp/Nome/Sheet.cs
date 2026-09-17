@@ -91,6 +91,42 @@ public static class Sheet {
         nome.Port.CellsSet(decls, (d * DeclStride()) + field, v);
         return 0;
     }
+    public static int Prune(nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells keep) {
+        // Drop the declarations `keep` answers 0 for, by RELINKING the
+        // lists that hold them -- the record stays in the arena and stops
+        // being reachable, which is what "dropped" means here: nothing
+        // downstream can find it, and nothing downstream has to remember
+        // to ask whether it should.
+        // 
+        // WHICH ONES IS NOT THIS MODULE'S QUESTION. A declaration is
+        // dropped for failing its property's grammar, and the grammar
+        // lives in `nome.values`; the arena lives here. `keep` is the one
+        // cell per declaration the two agree on.
+        int n = RuleCount(rules);
+        int r = 0;
+        while (r < n) {
+            int d = RuleAt(rules, r, RfFirstDecl());
+            int head = -1;
+            int tail = -1;
+            while (d >= 0) {
+                int nx = DeclAt(decls, d, DfNext());
+                if (nome.Port.CellsAt(keep, d) == 1) {
+                    DeclSet(decls, d, DfNext(), -1);
+                    if (head < 0) {
+                        head = d;
+                    } else {
+                        DeclSet(decls, tail, DfNext(), d);
+                    }
+                    tail = d;
+                }
+                d = nx;
+            }
+            RuleSet(rules, r, RfFirstDecl(), head);
+            RuleSet(rules, r, RfLastDecl(), tail);
+            r += 1;
+        }
+        return 0;
+    }
     public static int RuleCount(nome.Port.Cells rules) {
         return nome.Port.CellsLen(rules) / RuleStride();
     }

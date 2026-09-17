@@ -5,6 +5,7 @@ use crate::nome::csstokens::*;
 use crate::nome::cssvalues::*;
 use crate::nome::grammar::*;
 use crate::nome::propname::*;
+use crate::nome::sheet::*;
 
 pub(crate) fn op_word() -> i32 {
     return 1;
@@ -1585,6 +1586,59 @@ pub fn probe(mut work: &mut crate::port::Cells, mut accs: &mut crate::port::Cell
     // languages could answer differently.
     let row: i32 = property_row(nm, 0, nlen);
     return check_value(work, accs, vals, flags, mprog, mops, mstack, mctx, b, toks, 0, crate::port::cells_len(toks), row);
+}
+pub(crate) fn decl_keeps(mut work: &mut crate::port::Cells, mut accs: &mut crate::port::Cells, mut vals: &mut crate::port::Cells, mut flags: &mut crate::port::Cells, mut mprog: &mut crate::port::Cells, mut mops: &mut crate::port::Cells, mut mstack: &mut crate::port::Cells, mut mctx: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, decls: &mut crate::port::Cells, d: i32) -> i32 {
+    // Is this a declaration the engine keeps? The same three questions
+    // a support query asks, in the same order -- and that is not a
+    // coincidence, it is the definition: `@supports (p: v)` is true
+    // exactly when a stylesheet that wrote `p: v` would keep it.
+    // 
+    // A CUSTOM PROPERTY IS KEPT whatever its value says. An unknown
+    // property is DROPPED -- the table has all 495 of them, so a name
+    // with no row is a name CSS has not got, and the two cases have to
+    // be told apart or every `--foo` would go with them.
+    // 
+    // AND `cannot say` IS KEPT. `vr-unknown` means the grammar reached
+    // a terminal nome cannot decide, or the value has a `var()` in it
+    // and has no value yet. Dropping a declaration nome cannot fault
+    // would be nome deciding it by silence.
+    let name: i32 = decl_at(decls, d, df_name());
+    if dashed(b, toks, name) == 1 {
+        return 1;
+    }
+    let row: i32 = decl_at(decls, d, df_prop());
+    if row < 0 {
+        return 0;
+    }
+    let from: i32 = decl_at(decls, d, df_value());
+    let to: i32 = decl_at(decls, d, df_value_end());
+    if check_value(work, accs, vals, flags, mprog, mops, mstack, mctx, b, toks, from, to, row) == vr_invalid() {
+        return 0;
+    }
+    return 1;
+}
+pub fn check_sheet(mut work: &mut crate::port::Cells, mut accs: &mut crate::port::Cells, mut vals: &mut crate::port::Cells, mut flags: &mut crate::port::Cells, mut mprog: &mut crate::port::Cells, mut mops: &mut crate::port::Cells, mut mstack: &mut crate::port::Cells, mut mctx: &mut crate::port::Cells, mut keep: &mut crate::port::Cells, mut rules: &mut crate::port::Cells, mut decls: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells) -> i32 {
+    // Every declaration of a built stylesheet against its property's
+    // grammar, and the ones that fail dropped from the rules that hold
+    // them. `keep` is scratch: one cell per declaration.
+    // 
+    // A SECOND PASS, not a step inside `build`. CSS says a declaration
+    // with an invalid value is dropped AT PARSE TIME, and nothing nome
+    // builds can tell the difference -- there is no CSSOM here to
+    // watch a half-built sheet. What the split buys is that
+    // `nome.sheet` does not depend on the grammar, the matcher, the
+    // property table and the colour table to read a stylesheet, which
+    // is four modules and a hundred thousand cells of tables that a
+    // tokenizer test has no use for.
+    crate::port::cells_drop(keep, 0);
+    let n: i32 = decl_count(decls);
+    let mut d: i32 = 0;
+    while d < n {
+        crate::port::cells_push(keep, decl_keeps(work, accs, vals, flags, mprog, mops, mstack, mctx, b, toks, decls, d));
+        d += 1;
+    }
+    prune(rules, decls, keep);
+    return 0;
 }
 pub(crate) fn comma_pair_at(kid: i32, node: i32, k: i32, kids: i32) -> i32 {
     // Is this child a `,` with an optional right after it?

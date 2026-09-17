@@ -82,6 +82,28 @@ pub fn property_of(b: &[u8], toks: &mut crate::port::Cells, t: i32) -> i32 {
     let at: i32 = crate::port::cells_at(toks, t + 1);
     return property_row(b, at, at + crate::port::cells_at(toks, t + 2));
 }
+pub fn dashed(b: &[u8], toks: &mut crate::port::Cells, t: i32) -> i32 {
+    // Is this name token a CUSTOM PROPERTY? `--foo: anything` is always
+    // a declaration this engine keeps, whatever the value says: a
+    // custom property has no grammar to fail, which is the whole point
+    // of it. It sits beside `property-of` because it is the other half
+    // of the same question -- a name with no row is an unknown
+    // property and is dropped, unless it is one of these.
+    if crate::port::cells_at(toks, t) != ct_ident() {
+        return 0;
+    }
+    if crate::port::cells_at(toks, t + 2) < 2 {
+        return 0;
+    }
+    let at: i32 = crate::port::cells_at(toks, t + 1);
+    if crate::port::blob_u8(b, at) != 45 {
+        return 0;
+    }
+    if crate::port::blob_u8(b, at + 1) != 45 {
+        return 0;
+    }
+    return 1;
+}
 pub fn inherits(row: i32) -> i32 {
     if rem_two(PROP_ROWS[(row * 7 + pf_flags()) as usize]) == 1 {
         return 1;

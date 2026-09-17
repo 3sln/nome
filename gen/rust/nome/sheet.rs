@@ -92,6 +92,42 @@ pub(crate) fn decl_set(mut decls: &mut crate::port::Cells, d: i32, field: i32, v
     crate::port::cells_set(decls, (d * decl_stride()) + field, v);
     return 0;
 }
+pub fn prune(mut rules: &mut crate::port::Cells, mut decls: &mut crate::port::Cells, keep: &mut crate::port::Cells) -> i32 {
+    // Drop the declarations `keep` answers 0 for, by RELINKING the
+    // lists that hold them -- the record stays in the arena and stops
+    // being reachable, which is what "dropped" means here: nothing
+    // downstream can find it, and nothing downstream has to remember
+    // to ask whether it should.
+    // 
+    // WHICH ONES IS NOT THIS MODULE'S QUESTION. A declaration is
+    // dropped for failing its property's grammar, and the grammar
+    // lives in `nome.values`; the arena lives here. `keep` is the one
+    // cell per declaration the two agree on.
+    let n: i32 = rule_count(rules);
+    let mut r: i32 = 0;
+    while r < n {
+        let mut d: i32 = rule_at(rules, r, rf_first_decl());
+        let mut head: i32 = -1;
+        let mut tail: i32 = -1;
+        while d >= 0 {
+            let nx: i32 = decl_at(decls, d, df_next());
+            if crate::port::cells_at(keep, d) == 1 {
+                decl_set(decls, d, df_next(), -1);
+                if head < 0 {
+                    head = d;
+                } else {
+                    decl_set(decls, tail, df_next(), d);
+                }
+                tail = d;
+            }
+            d = nx;
+        }
+        rule_set(rules, r, rf_first_decl(), head);
+        rule_set(rules, r, rf_last_decl(), tail);
+        r += 1;
+    }
+    return 0;
+}
 pub fn rule_count(rules: &mut crate::port::Cells) -> i32 {
     return crate::port::cells_len(rules) / rule_stride();
 }

@@ -1587,8 +1587,28 @@ live with it.
       The 42 exclusions are all one kind: the vendored spec data is older than
       the test. Re-vendoring `test/props/webref` moves them and nothing in the
       engine does, which is why each heading names the grammar.
-    - [ ] Declaration validity, which is what the two above are for — and
-      with it `@supports`, the last of P2.9.
+    - [x] **Declaration validity**, which is what the two above are for.
+      `nome.values/check-sheet` walks a built stylesheet and `nome.sheet/
+      prune` unlinks the declarations that fail — the record stays in the
+      arena and stops being reachable, which is what "dropped at parse time"
+      means when there is no CSSOM to watch a half-built sheet.
+
+      **Three questions, in the order `@supports` asks them**, and that is
+      the definition rather than a coincidence: `@supports (p: v)` is true
+      exactly when a stylesheet that wrote `p: v` would keep it. A custom
+      property is kept whatever its value says; an unknown property is
+      dropped, because the table has all 495 of them; and `cannot say` is
+      kept, because dropping a declaration nome cannot fault would be nome
+      deciding it by silence. See D175.
+
+      Gate: `bb values` runs all 1831 corpus rows a second time through the
+      stylesheet — built, checked, pruned — and requires the two paths to
+      agree. Verified to FAIL against the un-fixed code: with `prune` a
+      no-op, 895 of the 1831 disagree. And the identity gate's stylesheet
+      now carries an invalid value, an unknown property and a custom
+      property, so `test/ir/sheet.ir` is the PRUNED arena and four
+      languages have to agree on which declarations are left and in what
+      order — which also fails with `prune` a no-op.
   - [ ] Color 4's wider `hsl()` (bare numbers for saturation and lightness,
     `none`), with the rest of Color 4.
 
@@ -1907,6 +1927,7 @@ would rather kin stayed still).
 | [ ] | D172 | Quirks mode is a GENERATED TABLE of sixty-three dead DTDs, extracted from the spec into `kin/scripts/tagnames.py` and emitted into `nome.tags` beside the element names | It is the same kind of thing as the element names — a closed set of strings the parser compares against — so it belongs in the same file and is a table there rather than sixty-three literals in the parser. Extracted rather than typed. The two `-//W3C//DTD HTML 4.01` prefixes are one row with a kind of their own, because the system identifier decides between quirks and limited quirks and two rows would have to disagree. LIMITED quirks changes nothing the parser does, and is recorded anyway: the doctype is the only place it can be decided |
 | [ ] | D173 | A FRAGMENT PARSE HAS NO APPROPRIATE END TAG, so a raw-text or RCDATA run started by the context element is never closed — and `build-fragment` no longer takes the context element's name at all | The "appropriate end tag" is the one matching the LAST START TAG THE TOKENIZER EMITTED, and the spec's fragment algorithm sets the tokenizer's state without ever setting that tag. Passing the context element's name invents a start tag the document never wrote: `innerHTML` on a `<script>` given `<!-- inside </script> -->` has to keep the whole thing as script text. Dropping the parameter rather than passing a zero length is the honest form — a dead argument invites somebody to pass something |
 | [ ] | D174 | `<selectedcontent>` is filled ONCE, when the parse is over, rather than on every `option` pop, `selectedcontent` connection and selection change the spec hangs it off | The three hooks exist because the DOM can change between them and a script can watch it happen. nome runs no script (SPEC §4), so the only observable is the finished tree — and all three establish the same invariant, that the enabled `selectedcontent` holds a copy of the selected option's children. Each clone replaces all, so the last wins and the last is the option that is finally selected. It also keeps the pop path alone: `pop-node` is called from forty places and has no arena to clone into. The selectedness setting algorithm reduces to one question asked of the finished list — the last option carrying `selected`, or the first that is not disabled |
+| [ ] | D175 | A declaration is dropped for failing its property's grammar in a SECOND PASS over the built stylesheet, not inside `build` — and the rule is `@supports`'s, exactly | CSS drops an invalid declaration at parse time and nothing nome builds can tell the difference: there is no CSSOM here to watch a half-built sheet. What the split buys is that `nome.sheet` does not depend on the grammar, the matcher, the property table and the colour table to read a stylesheet — four modules and a hundred thousand cells of tables that a tokenizer test has no use for. The rule is the same one `@supports` answers because that IS the definition: `@supports (p: v)` is true exactly when a stylesheet that wrote `p: v` would keep it. The three cases that are not the grammar: a custom property is kept whatever it says, an unknown property is dropped, and `cannot say` is kept |
 | [ ] | D126 | The flattened tree answers a node's CHILDREN, not its successor | A flattened `next sibling` would have to know how the node was reached -- as a slot's assignment or as a plain child -- and there is nowhere to keep that. Children at a time needs no memory of the walk, and it is the shape layout wants: a box tree is built from a node's children |
 | [ ] | D125 | A slot's assignment is stored ONE WAY and derived the other | `slotof[n]` is the slot a node went to; a slot's list is the host's children whose `slotof` is that slot, in tree order. Storing the list as well would be storing the same fact twice, and two copies of a fact are a chance for them to disagree -- which is the bug an arena is supposed to make impossible |
 | [ ] | D124 | A pipeline's exit status is the gate, and reading its tail is not | The identity gate had been failing on the Rust arm for a commit, because `check … \| tail -3` shows three of four targets and the pipeline's status is `tail`'s. The rule is to read what the gate RETURNS; a gate whose output is skimmed is a gate that has been turned off |

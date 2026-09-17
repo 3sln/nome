@@ -183,25 +183,6 @@ pub(crate) fn is_word(b: &[u8], toks: &mut crate::port::Cells, i: i32, which: i3
     let at: i32 = crate::port::cells_at(toks, i + 1);
     return span_is(b, at, at + crate::port::cells_at(toks, i + 2), which);
 }
-pub(crate) fn dashed(b: &[u8], toks: &mut crate::port::Cells, t: i32) -> i32 {
-    // A custom property. `--foo: anything` IS SUPPORTED whatever the
-    // value says -- a custom property has no grammar to fail, which
-    // is the whole point of it.
-    if crate::port::cells_at(toks, t) != ct_ident() {
-        return 0;
-    }
-    if crate::port::cells_at(toks, t + 2) < 2 {
-        return 0;
-    }
-    let at: i32 = crate::port::cells_at(toks, t + 1);
-    if crate::port::blob_u8(b, at) != 45 {
-        return 0;
-    }
-    if crate::port::blob_u8(b, at + 1) != 45 {
-        return 0;
-    }
-    return 1;
-}
 pub fn decl_value(mut ev: &mut crate::port::Cells, mut pstack: &mut crate::port::Cells, mut work: &mut crate::port::Cells, mut accs: &mut crate::port::Cells, mut vals: &mut crate::port::Cells, mut flags: &mut crate::port::Cells, mut mprog: &mut crate::port::Cells, mut mops: &mut crate::port::Cells, mut mstack: &mut crate::port::Cells, mut mctx: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, from: i32, to: i32) -> i32 {
     // Is `name : value` a declaration this engine would keep?
     // 

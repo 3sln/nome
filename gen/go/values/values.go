@@ -9,6 +9,7 @@ import (
 	"nome/grammar"
 	"nome/port"
 	"nome/propname"
+	"nome/sheet"
 )
 
 func opWord() int32 {
@@ -1687,6 +1688,61 @@ func Probe(work *port.Cells, accs *port.Cells, vals *port.Cells, flags *port.Cel
 	// languages could answer differently.
 	var row int32 = propname.PropertyRow(nm, 0, nlen)
 	return CheckValue(work, accs, vals, flags, mprog, mops, mstack, mctx, b, toks, 0, port.CellsLen(toks), row)
+}
+
+func declKeeps(work *port.Cells, accs *port.Cells, vals *port.Cells, flags *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *port.Cells, b []byte, toks *port.Cells, decls *port.Cells, d int32) int32 {
+	// Is this a declaration the engine keeps? The same three questions
+	// a support query asks, in the same order -- and that is not a
+	// coincidence, it is the definition: `@supports (p: v)` is true
+	// exactly when a stylesheet that wrote `p: v` would keep it.
+	//
+	// A CUSTOM PROPERTY IS KEPT whatever its value says. An unknown
+	// property is DROPPED -- the table has all 495 of them, so a name
+	// with no row is a name CSS has not got, and the two cases have to
+	// be told apart or every `--foo` would go with them.
+	//
+	// AND `cannot say` IS KEPT. `vr-unknown` means the grammar reached
+	// a terminal nome cannot decide, or the value has a `var()` in it
+	// and has no value yet. Dropping a declaration nome cannot fault
+	// would be nome deciding it by silence.
+	var name int32 = sheet.DeclAt(decls, d, sheet.DfName())
+	if propname.Dashed(b, toks, name) == 1 {
+		return 1
+	}
+	var row int32 = sheet.DeclAt(decls, d, sheet.DfProp())
+	if row < 0 {
+		return 0
+	}
+	var from int32 = sheet.DeclAt(decls, d, sheet.DfValue())
+	var to int32 = sheet.DeclAt(decls, d, sheet.DfValueEnd())
+	if CheckValue(work, accs, vals, flags, mprog, mops, mstack, mctx, b, toks, from, to, row) == VrInvalid() {
+		return 0
+	}
+	return 1
+}
+
+func CheckSheet(work *port.Cells, accs *port.Cells, vals *port.Cells, flags *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *port.Cells, keep *port.Cells, rules *port.Cells, decls *port.Cells, b []byte, toks *port.Cells) int32 {
+	// Every declaration of a built stylesheet against its property's
+	// grammar, and the ones that fail dropped from the rules that hold
+	// them. `keep` is scratch: one cell per declaration.
+	//
+	// A SECOND PASS, not a step inside `build`. CSS says a declaration
+	// with an invalid value is dropped AT PARSE TIME, and nothing nome
+	// builds can tell the difference -- there is no CSSOM here to
+	// watch a half-built sheet. What the split buys is that
+	// `nome.sheet` does not depend on the grammar, the matcher, the
+	// property table and the colour table to read a stylesheet, which
+	// is four modules and a hundred thousand cells of tables that a
+	// tokenizer test has no use for.
+	port.CellsDrop(keep, 0)
+	var n int32 = sheet.DeclCount(decls)
+	var d int32 = 0
+	for d < n {
+		port.CellsPush(keep, declKeeps(work, accs, vals, flags, mprog, mops, mstack, mctx, b, toks, decls, d))
+		d += 1
+	}
+	sheet.Prune(rules, decls, keep)
+	return 0
 }
 
 func commaPairAt(kid int32, node int32, k int32, kids int32) int32 {

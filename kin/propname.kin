@@ -12,8 +12,9 @@
 ;; engine thought it had rejected.
 (ns nome.propname
   (:require [nome.lang :refer [I32 Blob Cells]]
-            [nome.port :refer [cells-at cells-push cells-len cells-set cells-drop]]
-            [nome.csstokens :refer [name-cp name-next]]
+            [nome.port :refer [blob-u8 cells-at cells-push cells-len cells-set
+                               cells-drop]]
+            [nome.csstokens :refer [ct-ident name-cp name-next]]
             [nome.props :refer [prop-byte prop-at prop-count initial-byte
                                 longhand-row]]
             [kin.lang :refer [defn declarefn return let set while if comment
@@ -76,6 +77,22 @@
   (comment "The property a declaration's name token names, or -1.")
   (let [^I32 at (cells-at toks (+ t 1))]
     (return (property-row b at (+ at (cells-at toks (+ t 2)))))))
+
+(defn ^:pub ^I32 dashed [^Blob b ^Cells toks ^I32 t]
+  (comment "Is this name token a CUSTOM PROPERTY? `--foo: anything` is always")
+  (comment "a declaration this engine keeps, whatever the value says: a")
+  (comment "custom property has no grammar to fail, which is the whole point")
+  (comment "of it. It sits beside `property-of` because it is the other half")
+  (comment "of the same question -- a name with no row is an unknown")
+  (comment "property and is dropped, unless it is one of these.")
+  (if (!= (cells-at toks t) (ct-ident))
+    (return 0))
+  (if (< (cells-at toks (+ t 2)) 2)
+    (return 0))
+  (let [^I32 at (cells-at toks (+ t 1))]
+    (if (!= (blob-u8 b at) 45) (return 0))
+    (if (!= (blob-u8 b (+ at 1)) 45) (return 0))
+    (return 1)))
 
 (defn ^:pub ^I32 inherits [^I32 row]
   (if (== (rem-two (prop-at 0 row (pf-flags))) 1)
