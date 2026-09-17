@@ -1782,7 +1782,7 @@ live with it.
   `acquire` are continuation-passing; blocking hosts invoke `k` inline.
 - [~] **P2.15 — Annotations.** `<!--nome:registry-->` and `<!--nome:expanded-->`,
   the `--` escaping rule, state round-trip, staleness by token.
-  `kin/annot.kin`; gate `bb annot`, 64 assertions, and in the identity gate as
+  `kin/annot.kin`; gate `bb annot`, 72 assertions, and in the identity gate as
   a ROUND TRIP rather than a spelling — a checksum of the written form alone
   would pass while the decode was broken in all four the same way.
   - [x] **The escaping rule, and it is a closed list.** A payload is written
