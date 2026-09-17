@@ -752,11 +752,19 @@ live with it.
     — `%`, `em`/`rem`/`ex`/`rex`/`ch`/`rch`/`cap`/`rcap`/`ic`/`ric`/`lh`/`rlh`,
     and the viewport family, where small, large and dynamic collapse onto one
     box (SPEC §2.2, amended this iteration).
-    Gate: `bb lengths` — 35 of 35, 6 excluded for `calc()`. In the identity
-    gate.
-  - [ ] `calc()`, `min()`, `max()`, `clamp()` and the rest of the CSS Values
-    math functions. Six rows in `test/css-lengths/exclusions.txt` come back
-    when they land.
+    In the identity gate.
+  - [x] The math functions. `calc()`, `min()`, `max()` and `clamp()`, in two
+    phases: `parse-math` compiles a value to a postfix program over unit-
+    tagged literals; `eval-math` runs that program against a context (font
+    metrics, page box, percentage basis). Neither half collapses into the
+    other — `min(15px, 1em)` cannot be folded without a font size, and the
+    cascade runs one declaration against many elements.
+    Gate: `bb lengths` — 121 of 121, nothing excluded.
+  - [ ] The CSS Values math functions that are not algebra: `round()`,
+    `mod()`, `rem()`, `abs()`, `sign()` are integer work and can land any
+    time; `sqrt()`, `pow()`, `hypot()`, `exp()`, `log()` and the trigonometric
+    ones are not, and SPEC §7 has to say what their evaluation order and
+    rounding are before any of them is written.
   - [ ] The property grammars themselves — which properties exist, and what
     each one accepts. Wants the stylesheet arena from P2.9.
   - [ ] Color 4's wider `hsl()` (bare numbers for saturation and lightness,
@@ -1026,6 +1034,9 @@ would rather kin stayed still).
 | [ ] | D42 | A probe that decides whether to emit must not itself emit | `a&amp;b` came out `charref, "a", "b"`: deciding whether to flush the pending text requires knowing whether this is a reference, and finding that out had already emitted one. The parse functions are pure and the caller emits |
 | [ ] | D40 | Go's unit is `{:name <package> :qualified <import path>}` on the target, not a kin change | kin already carries both: `unit-import` reads `:qualified` for a header, `default-cross-unit` reads `:name` for a reference. The target describes its own language, as `:reserved` and `:local-name` do |
 | [ ] | D41 | `emit` always emits every source, never one | A namespace resolves a reference against what another EXPORTS, and a generated namespace's exports exist only once it is analysed. `emit-all!` walks the DAG and is atomic over the batch |
+| [ ] | D98 | `cells-drop` truncates TO a length and every use of it in the math layer wanted `remove n` | The two agree exactly when the stack holds only what is being popped, so the first test that failed was the first test with anything nested in it -- and the program it built was correct, which is what made it look like a parser bug. `pop-cells` is the only caller now |
+| [ ] | D97 | A math function is PARSED into a postfix program and EVALUATED against a context, and the halves do not collapse | `min(15px, 1em)` cannot be folded without a font size, so parsing cannot answer it; the cascade runs one declaration against many elements, so evaluating must not re-parse. The parse uses an explicit operator stack for D83's reason: nesting depth is a document's to choose and a call stack is not a stylesheet's to spend |
+| [ ] | D96 | EOF closes an unterminated math function, because CSS Syntax says it does | Not a leniency: WPT's own corpus writes `calc(min(1em, 21px) * 2` with no closing parenthesis and means forty pixels by it. A parser that refused it would be refusing a test that every browser passes |
 | [ ] | D95 | Small, large and dynamic viewport units are ONE unit in print, and `vi`/`vb` are not | A page box has no chrome to retract, so `svw`, `lvw` and `dvw` can only ever equal `vw` -- answering them differently would answer a question nothing asked. `vi` and `vb` stay separate because which axis they name is `writing-mode`, a computed value the cascade owns. SPEC 2.2 |
 | [ ] | D94 | A length is carried in 1/64 of a pixel and a ratio in millionths, and each kind names its own scale | They want opposite things: a length needs range and only needs the precision layout will use, so it is SPEC 7's LayoutUnit outright and is never converted twice; a multiplier needs precision and has no range. Inventing a third unit in between would have meant two conversions and a rounding argument at each |
 | [ ] | D93 | The unit is folded in BEFORE anything rounds | The first version read the number at 1/64 of its own unit and converted after, which is fine for pixels and hopeless for centimetres -- 1/64 of a centimetre is more than half a pixel, and `2.54cm` came out 96.27 where the corpus says 96. Number and unit are one division now, rounded once |

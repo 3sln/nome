@@ -1517,3 +1517,782 @@ func LengthProbe(out *port.Cells, b []byte, toks *port.Cells) int32 {
 	}
 	return ((k * 1000003) + v) + ResolveViewport(LkVmax(), 100000000, 12800, 6400, 0)
 }
+
+func popCells(c *port.Cells, n int32) int32 {
+	// Remove `n` cells from the end.
+	//
+	// `cells-drop` TRUNCATES TO A LENGTH -- it is the host's `set the
+	// length to n` -- and every use of it here wanted `remove n`. The
+	// two agree only when the stack holds exactly what is being
+	// popped, which is why the first test that failed was the first
+	// test with anything nested in it. Nothing in this file calls
+	// `cells-drop` directly any more.
+	port.CellsDrop(c, port.CellsLen(c)-n)
+	return 0
+}
+
+func PgDim() int32 {
+	return 1
+}
+
+func PgAdd() int32 {
+	return 2
+}
+
+func PgSub() int32 {
+	return 3
+}
+
+func PgMul() int32 {
+	return 4
+}
+
+func PgDiv() int32 {
+	return 5
+}
+
+func PgMin() int32 {
+	return 6
+}
+
+func PgMax() int32 {
+	return 7
+}
+
+func PgClamp() int32 {
+	return 8
+}
+
+func moLparen() int32 {
+	return 20
+}
+
+func moCalc() int32 {
+	return 21
+}
+
+func EvInvalid() int32 {
+	return 0
+}
+
+func EvNumber() int32 {
+	return 1
+}
+
+func EvLength() int32 {
+	return 2
+}
+
+func CxFontSize() int32 {
+	return 0
+}
+
+func CxRootFontSize() int32 {
+	return 1
+}
+
+func CxEx() int32 {
+	return 2
+}
+
+func CxRex() int32 {
+	return 3
+}
+
+func CxCh() int32 {
+	return 4
+}
+
+func CxRch() int32 {
+	return 5
+}
+
+func CxCap() int32 {
+	return 6
+}
+
+func CxRcap() int32 {
+	return 7
+}
+
+func CxIc() int32 {
+	return 8
+}
+
+func CxRic() int32 {
+	return 9
+}
+
+func CxLh() int32 {
+	return 10
+}
+
+func CxRlh() int32 {
+	return 11
+}
+
+func CxVw() int32 {
+	return 12
+}
+
+func CxVh() int32 {
+	return 13
+}
+
+func CxVertical() int32 {
+	return 14
+}
+
+func CxBasis() int32 {
+	return 15
+}
+
+func CxBasisOk() int32 {
+	return 16
+}
+
+func CtxSize() int32 {
+	return 17
+}
+
+func mulOneSigned(a int32, b int32) int32 {
+	// `mul-one` with signs, which the unsigned one cannot have: its
+	// base-thousand split is a statement about digits and a negative
+	// has none.
+	if a < 0 {
+		if b < 0 {
+			return mulOne(0-a, 0-b)
+		}
+		return 0 - mulOne(0-a, b)
+	}
+	if b < 0 {
+		return 0 - mulOne(a, 0-b)
+	}
+	return mulOne(a, b)
+}
+
+func unitMetric(ctx *port.Cells, kind int32) int32 {
+	// What one of a font-relative unit is worth, in 1/64 of a pixel.
+	if kind == LkEm() {
+		return port.CellsAt(ctx, CxFontSize())
+	}
+	if kind == LkRem() {
+		return port.CellsAt(ctx, CxRootFontSize())
+	}
+	if kind == LkEx() {
+		return port.CellsAt(ctx, CxEx())
+	}
+	if kind == LkRex() {
+		return port.CellsAt(ctx, CxRex())
+	}
+	if kind == LkCh() {
+		return port.CellsAt(ctx, CxCh())
+	}
+	if kind == LkRch() {
+		return port.CellsAt(ctx, CxRch())
+	}
+	if kind == LkCap() {
+		return port.CellsAt(ctx, CxCap())
+	}
+	if kind == LkRcap() {
+		return port.CellsAt(ctx, CxRcap())
+	}
+	if kind == LkIc() {
+		return port.CellsAt(ctx, CxIc())
+	}
+	if kind == LkRic() {
+		return port.CellsAt(ctx, CxRic())
+	}
+	if kind == LkLh() {
+		return port.CellsAt(ctx, CxLh())
+	}
+	return port.CellsAt(ctx, CxRlh())
+}
+
+func isViewport(kind int32) int32 {
+	if kind < LkVw() {
+		return 0
+	}
+	if kind > LkVmax() {
+		return 0
+	}
+	return 1
+}
+
+func DimResolvable(ctx *port.Cells, kind int32) int32 {
+	// Can this literal become a length here? A percentage cannot
+	// without a basis -- it IS a length with a basis and is nothing
+	// without one -- so it is refused rather than answered as zero.
+	if kind == LkNumber() {
+		return 1
+	}
+	if kind == LkNone() {
+		return 0
+	}
+	if kind == LkPercent() {
+		return port.CellsAt(ctx, CxBasisOk())
+	}
+	return 1
+}
+
+func ResolveDim(ctx *port.Cells, kind int32, v int32) int32 {
+	// One literal in 1/64 of a pixel. Only called where
+	// `dim-resolvable` says it can be.
+	if kind == LkPx() {
+		return v
+	}
+	if kind == LkPercent() {
+		return clampPx(mulOneSigned(v, port.CellsAt(ctx, CxBasis())))
+	}
+	if isViewport(kind) == 1 {
+		return ResolveViewport(kind, v, port.CellsAt(ctx, CxVw()), port.CellsAt(ctx, CxVh()), port.CellsAt(ctx, CxVertical()))
+	}
+	return clampPx(mulOneSigned(v, unitMetric(ctx, kind)))
+}
+
+func mathName(b []byte, toks *port.Cells, i int32) int32 {
+	// Which math function a function token names, or -1.
+	if fnNameIs(b, toks, i, 4, 99, 97, 108, 99) == 1 {
+		return moCalc()
+	}
+	if fnNameIs(b, toks, i, 3, 109, 105, 110, -1) == 1 {
+		return PgMin()
+	}
+	if fnNameIs(b, toks, i, 3, 109, 97, 120, -1) == 1 {
+		return PgMax()
+	}
+	if fnNameIsClamp(b, toks, i) == 1 {
+		return PgClamp()
+	}
+	return -1
+}
+
+func fnNameIsClamp(b []byte, toks *port.Cells, i int32) int32 {
+	// `clamp` is five code points, one past what `name-eq4` holds.
+	var at int32 = port.CellsAt(toks, i+1)
+	var end int32 = (at + port.CellsAt(toks, i+2)) - 1
+	var j int32 = at
+	var k int32 = 0
+	for j < end {
+		if k >= 5 {
+			return 0
+		}
+		if fold(csstokens.NameCp(b, j, end)) != clampByte(k) {
+			return 0
+		}
+		j = csstokens.NameNext(b, j, end)
+		k += 1
+	}
+	if k != 5 {
+		return 0
+	}
+	return 1
+}
+
+func clampByte(k int32) int32 {
+	if k == 0 {
+		return 99
+	}
+	if k == 1 {
+		return 108
+	}
+	if k == 2 {
+		return 97
+	}
+	if k == 3 {
+		return 109
+	}
+	return 112
+}
+
+func precedence(op int32) int32 {
+	if op == PgAdd() {
+		return 1
+	}
+	if op == PgSub() {
+		return 1
+	}
+	if op == PgMul() {
+		return 2
+	}
+	if op == PgDiv() {
+		return 2
+	}
+	return 0
+}
+
+func delimOp(b []byte, toks *port.Cells, i int32) int32 {
+	// A one-byte delimiter as an operator, or -1.
+	if port.CellsAt(toks, i+2) != 1 {
+		return -1
+	}
+	var c int32 = port.BlobU8(b, port.CellsAt(toks, i+1))
+	if c == 43 {
+		return PgAdd()
+	}
+	if c == 45 {
+		return PgSub()
+	}
+	if c == 42 {
+		return PgMul()
+	}
+	if c == 47 {
+		return PgDiv()
+	}
+	return -1
+}
+
+func emitOp(prog *port.Cells, op int32, argc int32) int32 {
+	port.CellsPush(prog, op)
+	if op == PgMin() {
+		port.CellsPush(prog, argc)
+	}
+	if op == PgMax() {
+		port.CellsPush(prog, argc)
+	}
+	return 0
+}
+
+func popAbove(prog *port.Cells, ops *port.Cells, level int32) int32 {
+	// Move every operator at or above `level` off the stack and into
+	// the program, which is where left association comes from.
+	for port.CellsLen(ops) >= 2 {
+		var top int32 = port.CellsAt(ops, port.CellsLen(ops)-2)
+		if precedence(top) < level {
+			return 0
+		}
+		if precedence(top) == 0 {
+			return 0
+		}
+		emitOp(prog, top, 0)
+		popCells(ops, 2)
+	}
+	return 0
+}
+
+func closeGroup(prog *port.Cells, ops *port.Cells) int32 {
+	// A `)`: everything back to the nearest mark, then the mark's own
+	// operator if it is a function. Answers 0 if there was no mark,
+	// which is an unbalanced parenthesis.
+	popAbove(prog, ops, 1)
+	if port.CellsLen(ops) < 2 {
+		return 0
+	}
+	var mark int32 = port.CellsAt(ops, port.CellsLen(ops)-2)
+	var argc int32 = port.CellsAt(ops, port.CellsLen(ops)-1)
+	popCells(ops, 2)
+	if mark == moLparen() {
+		return 1
+	}
+	if mark == moCalc() {
+		if argc != 1 {
+			return 0
+		}
+		return 1
+	}
+	if mark == PgClamp() {
+		if argc != 3 {
+			return 0
+		}
+		emitOp(prog, mark, 0)
+		return 1
+	}
+	if argc < 1 {
+		return 0
+	}
+	emitOp(prog, mark, argc)
+	return 1
+}
+
+func valueEnd(toks *port.Cells, i int32, n int32) int32 {
+	// Past a literal: a dimension carries its unit in a token of its
+	// own and a number may carry an integer flag, both of which are
+	// part of the same value.
+	var j int32 = i + 3
+	for j < n {
+		if port.CellsAt(toks, j) < 25 {
+			return j
+		}
+		j += 3
+	}
+	return n
+}
+
+func bumpArgc(ops *port.Cells) int32 {
+	// A comma belongs to the nearest function mark. Answers 0 if the
+	// nearest mark is a plain parenthesis, where a comma is nothing.
+	if port.CellsLen(ops) < 2 {
+		return 0
+	}
+	var at int32 = port.CellsLen(ops) - 1
+	var mark int32 = port.CellsAt(ops, at-1)
+	if precedence(mark) != 0 {
+		return 0
+	}
+	if mark == moLparen() {
+		return 0
+	}
+	if mark == moCalc() {
+		return 0
+	}
+	port.CellsSet(ops, at, port.CellsAt(ops, at)+1)
+	return 1
+}
+
+func ParseMath(prog *port.Cells, ops *port.Cells, b []byte, toks *port.Cells) int32 {
+	// A whole value as a math program. A plain dimension compiles to
+	// one literal, so a caller has one path for `10px` and for
+	// `calc(1em + 2px)` alike.
+	//
+	// `1px + 2px` WITHOUT A `calc()` IS NOT A SUM -- it is three
+	// component values -- so a value that does not start with a math
+	// function is required to be exactly one literal.
+	var n int32 = port.CellsLen(toks)
+	var first int32 = noSpace(toks, 0, n)
+	if first >= n {
+		return 0
+	}
+	if port.CellsAt(toks, first) != csstokens.CtFunction() {
+		var past int32 = valueEnd(toks, first, n)
+		if noSpace(toks, past, n) != n {
+			return 0
+		}
+		port.CellsPush(prog, PgDim())
+		var kind int32 = DimensionKind(prog, b, toks, first)
+		if kind == LkNone() {
+			return 0
+		}
+		port.CellsPush(prog, kind)
+		return 1
+	}
+	return runMath(prog, ops, b, toks, first, n)
+}
+
+func runMath(prog *port.Cells, ops *port.Cells, b []byte, toks *port.Cells, from int32, n int32) int32 {
+	// The shunting-yard proper. `want` alternates between a value and
+	// an operator, which is what makes `calc(1px 2px)` and `calc(+)`
+	// both fail without a rule of their own.
+	var i int32 = from
+	var want int32 = 0
+	for i < n {
+		var k int32 = port.CellsAt(toks, i)
+		if want == 0 {
+			if k == csstokens.CtFunction() {
+				var name int32 = mathName(b, toks, i)
+				if name < 0 {
+					return 0
+				}
+				port.CellsPush(ops, name)
+				port.CellsPush(ops, 1)
+				i += 3
+			} else if k == csstokens.CtLparen() {
+				port.CellsPush(ops, moLparen())
+				port.CellsPush(ops, 1)
+				i += 3
+			} else {
+				port.CellsPush(prog, PgDim())
+				var kind int32 = DimensionKind(prog, b, toks, i)
+				if kind == LkNone() {
+					return 0
+				}
+				port.CellsPush(prog, kind)
+				i = valueEnd(toks, i, n)
+				want = 1
+			}
+		} else {
+			if k == csstokens.CtRparen() {
+				if closeGroup(prog, ops) == 0 {
+					return 0
+				}
+				i += 3
+			} else if k == csstokens.CtComma() {
+				popAbove(prog, ops, 1)
+				if bumpArgc(ops) == 0 {
+					return 0
+				}
+				i += 3
+				want = 0
+			} else {
+				var op int32 = delimOp(b, toks, i)
+				if op < 0 {
+					return 0
+				}
+				popAbove(prog, ops, precedence(op))
+				port.CellsPush(ops, op)
+				port.CellsPush(ops, 0)
+				i += 3
+				want = 0
+			}
+		}
+		i = noSpace(toks, i, n)
+	}
+	if want != 1 {
+		return 0
+	}
+	for port.CellsLen(ops) > 0 {
+		if closeGroup(prog, ops) == 0 {
+			return 0
+		}
+	}
+	return 1
+}
+
+func mulDivSigned(a int32, b int32, d int32) int32 {
+	// `mul-div` with signs, which its base-thousand split cannot hold.
+	if a < 0 {
+		return 0 - mulDiv(0-a, b, d)
+	}
+	return mulDiv(a, b, d)
+}
+
+func divOne(a int32, b int32) int32 {
+	// `a / b` where `b` is a number at `one`: the same scale in and
+	// out. Saturating, because dividing by a millionth is a thing a
+	// stylesheet can ask for and an i32 is not a thing that can
+	// answer it.
+	var q int32 = a / b
+	if q > 1200 {
+		return PxLimit()
+	}
+	if q < -1200 {
+		return 0 - PxLimit()
+	}
+	return clampPx((q * One()) + mulDivSigned(a%b, One(), b))
+}
+
+func stSort(stack *port.Cells, depth int32) int32 {
+	// The sort of the entry `depth` from the top, counting from one.
+	return port.CellsAt(stack, port.CellsLen(stack)-(depth*2))
+}
+
+func stValue(stack *port.Cells, depth int32) int32 {
+	return port.CellsAt(stack, (port.CellsLen(stack)-(depth*2))+1)
+}
+
+func pushEntry(stack *port.Cells, sort int32, v int32) int32 {
+	port.CellsPush(stack, sort)
+	port.CellsPush(stack, v)
+	return 0
+}
+
+func evalTimes(stack *port.Cells) int32 {
+	// Multiplication. ONE SIDE MUST BE A NUMBER -- a length times a
+	// length is an area and CSS has no area -- and which side it is
+	// decides nothing else, since both orders mean the same product.
+	var ta int32 = stSort(stack, 2)
+	var tb int32 = stSort(stack, 1)
+	var va int32 = stValue(stack, 2)
+	var vb int32 = stValue(stack, 1)
+	popCells(stack, 4)
+	if ta == EvNumber() {
+		if tb == EvNumber() {
+			pushEntry(stack, EvNumber(), mulOneSigned(va, vb))
+			return 1
+		}
+		pushEntry(stack, EvLength(), clampPx(mulOneSigned(vb, va)))
+		return 1
+	}
+	if tb == EvNumber() {
+		pushEntry(stack, EvLength(), clampPx(mulOneSigned(va, vb)))
+		return 1
+	}
+	return 0
+}
+
+func evalOver(stack *port.Cells) int32 {
+	// Division. The RIGHT side must be a number, and zero is not one:
+	// CSS Values calls division by zero invalid rather than infinite.
+	var tb int32 = stSort(stack, 1)
+	var vb int32 = stValue(stack, 1)
+	var ta int32 = stSort(stack, 2)
+	var va int32 = stValue(stack, 2)
+	popCells(stack, 4)
+	if tb != EvNumber() {
+		return 0
+	}
+	if vb == 0 {
+		return 0
+	}
+	pushEntry(stack, ta, divOne(va, vb))
+	return 1
+}
+
+func evalSum(stack *port.Cells, sign int32) int32 {
+	// Addition and subtraction, which need the two sides to be the
+	// same sort and nothing else.
+	var ta int32 = stSort(stack, 2)
+	var tb int32 = stSort(stack, 1)
+	var va int32 = stValue(stack, 2)
+	var vb int32 = stValue(stack, 1)
+	popCells(stack, 4)
+	if ta != tb {
+		return 0
+	}
+	if ta == EvLength() {
+		pushEntry(stack, ta, clampPx(va+(sign*vb)))
+		return 1
+	}
+	pushEntry(stack, ta, va+(sign*vb))
+	return 1
+}
+
+func evalPick(stack *port.Cells, argc int32, biggest int32) int32 {
+	// `min()` and `max()` over the top `argc` entries, which must all
+	// be the same sort. Order-independent, so popping them backwards
+	// costs nothing.
+	if argc < 1 {
+		return 0
+	}
+	if port.CellsLen(stack) < (argc * 2) {
+		return 0
+	}
+	var sort int32 = stSort(stack, 1)
+	var best int32 = stValue(stack, 1)
+	var k int32 = 2
+	for k <= argc {
+		if stSort(stack, k) != sort {
+			return 0
+		}
+		var v int32 = stValue(stack, k)
+		if biggest == 1 {
+			if v > best {
+				best = v
+			}
+		} else {
+			if v < best {
+				best = v
+			}
+		}
+		k += 1
+	}
+	popCells(stack, argc*2)
+	pushEntry(stack, sort, best)
+	return 1
+}
+
+func evalClamp(stack *port.Cells) int32 {
+	// `clamp(a, b, c)` is `max(a, min(b, c))`, and the spec says so in
+	// those words -- so a smaller maximum than minimum answers the
+	// minimum, which is not what a reading of `clamp` would guess.
+	var t int32 = stSort(stack, 3)
+	var lo int32 = stValue(stack, 3)
+	var v int32 = stValue(stack, 2)
+	var hi int32 = stValue(stack, 1)
+	var r int32 = v
+	if stSort(stack, 2) != t {
+		return 0
+	}
+	if stSort(stack, 1) != t {
+		return 0
+	}
+	if r > hi {
+		r = hi
+	}
+	if r < lo {
+		r = lo
+	}
+	popCells(stack, 6)
+	pushEntry(stack, t, r)
+	return 1
+}
+
+func EvalMath(stack *port.Cells, prog *port.Cells, ctx *port.Cells) int32 {
+	// Run a program. Answers the sort; on success the one remaining
+	// entry is the answer, which `math-value` reads off.
+	var n int32 = port.CellsLen(prog)
+	var j int32 = 0
+	for j < n {
+		var op int32 = port.CellsAt(prog, j)
+		if op == PgDim() {
+			var v int32 = port.CellsAt(prog, j+1)
+			var kind int32 = port.CellsAt(prog, j+2)
+			if kind == LkNumber() {
+				pushEntry(stack, EvNumber(), v)
+			} else {
+				if DimResolvable(ctx, kind) == 0 {
+					return EvInvalid()
+				}
+				pushEntry(stack, EvLength(), ResolveDim(ctx, kind, v))
+			}
+			j += 3
+		} else {
+			if port.CellsLen(stack) < 2 {
+				return EvInvalid()
+			}
+			if op == PgAdd() {
+				if evalSum(stack, 1) == 0 {
+					return EvInvalid()
+				}
+			}
+			if op == PgSub() {
+				if evalSum(stack, -1) == 0 {
+					return EvInvalid()
+				}
+			}
+			if op == PgMul() {
+				if evalTimes(stack) == 0 {
+					return EvInvalid()
+				}
+			}
+			if op == PgDiv() {
+				if evalOver(stack) == 0 {
+					return EvInvalid()
+				}
+			}
+			if op == PgClamp() {
+				if port.CellsLen(stack) < 6 {
+					return EvInvalid()
+				}
+				if evalClamp(stack) == 0 {
+					return EvInvalid()
+				}
+			}
+			if op == PgMin() {
+				if evalPick(stack, port.CellsAt(prog, j+1), 0) == 0 {
+					return EvInvalid()
+				}
+				j += 1
+			}
+			if op == PgMax() {
+				if evalPick(stack, port.CellsAt(prog, j+1), 1) == 0 {
+					return EvInvalid()
+				}
+				j += 1
+			}
+			j += 1
+		}
+	}
+	if port.CellsLen(stack) != 2 {
+		return EvInvalid()
+	}
+	return port.CellsAt(stack, 0)
+}
+
+func MathValue(stack *port.Cells) int32 {
+	// The answer a successful `eval-math` left behind.
+	return port.CellsAt(stack, 1)
+}
+
+func MathProbe(prog *port.Cells, ops *port.Cells, stack *port.Cells, ctx *port.Cells, b []byte, toks *port.Cells) int32 {
+	// The third number for the identity gate. The gate feeds it
+	// `clamp(1em, calc(2.54cm / 3 + 10%), 90px)`, which walks every
+	// path that could round differently between languages: a font-
+	// relative unit, a physical one, a division, a percentage against
+	// a basis, and a three-way comparison to pick among them.
+	var i int32 = 0
+	for i < CtxSize() {
+		port.CellsPush(ctx, 0)
+		i += 1
+	}
+	port.CellsSet(ctx, CxFontSize(), 1024)
+	port.CellsSet(ctx, CxBasis(), 6400)
+	port.CellsSet(ctx, CxBasisOk(), 1)
+	if ParseMath(prog, ops, b, toks) != 1 {
+		return -1
+	}
+	var sort int32 = EvalMath(stack, prog, ctx)
+	if sort != EvLength() {
+		return 0 - sort
+	}
+	return MathValue(stack)
+}

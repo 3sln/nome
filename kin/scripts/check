@@ -15,7 +15,7 @@
 set -e
 cd "$(dirname "$0")/../.."
 
-expected="6 21 6 88 2 99577 749 2296 -152 5 1700000000 586868382 315 952767 328805632 1624994248 -1728246378 2172128 1018947"
+expected="6 21 6 88 2 99577 749 2296 -152 5 1700000000 586868382 315 952767 328805632 1624994248 -1728246378 2172128 1018947 2688"
 work=$(mktemp -d "${TMPDIR:-/tmp}/nome-check.XXXXXX")
 # THE FONT IS AN ARGUMENT, not a path each language guesses at. Every target
 # runs from its own directory under $work, so a relative path would mean four
@@ -113,6 +113,7 @@ const SEL: &[u8] = b"a.b#c[d|=\"e\" i] > p:nth-child(2n+1), :not(.x) ~ q";
 const CSS: &[u8] = b"a.b#c{--x:1e5 10px 50% url(u) \"s\" @m /*c*/ !}";
 const COLOR: &[u8] = b"hsla(2.0943951024rad, 75%, 50%, 0.8)";
 const LEN: &[u8] = b"2.54cm";
+const MATH: &[u8] = b"clamp(1em, calc(2.54cm / 3 + 10%), 90px)";
 const PARSE: &[u8] = b"<!DOCTYPE html><p id=a>x<b>y</p>z<li>1<li>2<br>&amp;<!--c-->";
 use nome::{bytes, cells, cmap, csstokens, cssvalues, dom, selectors, tree, fixpoint, fragment, gsub, hello, ir, stamp, tokens, tracks};
 fn main() {
@@ -125,7 +126,7 @@ fn main() {
          port::Cells::new(), port::Cells::new(), port::Cells::new(),
          port::Cells::new());
     tokens::tokenize(&mut ttk, PARSE);
-    println!("{} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {}",
+    println!("{} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {}",
              hello::gcd(12, 18), hello::gcd(42, 63),
              hello::label_bytes(), fragment::paginate(100), fixpoint::settle(100),
              bytes::probe(&[0x00, 0x01, 0x80, 0xFF, 0x12, 0x34, 0xFF, 0xFE]),
@@ -154,6 +155,14 @@ fn main() {
                  let mut lt = port::Cells::new();
                  csstokens::css_tokenize(&mut lt, LEN);
                  cssvalues::length_probe(&mut port::Cells::new(), LEN, &mut lt)
+             },
+             {
+                 let mut mt = port::Cells::new();
+                 csstokens::css_tokenize(&mut mt, MATH);
+                 cssvalues::math_probe(&mut port::Cells::new(),
+                                       &mut port::Cells::new(),
+                                       &mut port::Cells::new(),
+                                       &mut port::Cells::new(), MATH, &mut mt)
              });
     let mut sink = String::new();
     ir::emit_layout(&mut sink, 100);
@@ -275,6 +284,15 @@ func lengthProbe() int32 {
 	return cssvalues.LengthProbe(port.NewCells(), []byte(lenSrc), lt)
 }
 
+const mathSrc = "clamp(1em, calc(2.54cm / 3 + 10%), 90px)"
+
+func mathProbe() int32 {
+	mt := port.NewCells()
+	csstokens.CssTokenize(mt, []byte(mathSrc))
+	return cssvalues.MathProbe(port.NewCells(), port.NewCells(),
+		port.NewCells(), port.NewCells(), []byte(mathSrc), mt)
+}
+
 func colorProbe() int32 {
 	ct := port.NewCells()
 	csstokens.CssTokenize(ct, []byte(colorSrc))
@@ -308,7 +326,8 @@ func main() {
 		csstokens.Probe(port.NewCells(), []byte(cssSrc)),
 		selProbe(),
 		colorProbe(),
-		lengthProbe())
+		lengthProbe(),
+		mathProbe())
 	var sink strings.Builder
 	ir.EmitLayout(&sink, 100)
 	fmt.Println(strings.TrimRight(sink.String(), " "))
@@ -372,6 +391,17 @@ public class Main {
         return nome.Cssvalues.lengthProbe(nome.Port.newCells(), lb, lt);
     }
 
+    static final String MATH = "clamp(1em, calc(2.54cm / 3 + 10%), 90px)";
+
+    static int mathProbe() {
+        byte[] mb = MATH.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        nome.Port.Cells mt = nome.Port.newCells();
+        nome.Csstokens.cssTokenize(mt, mb);
+        return nome.Cssvalues.mathProbe(nome.Port.newCells(),
+            nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
+            mb, mt);
+    }
+
     static int treeProbe() {
         byte[] b = PARSE.getBytes(java.nio.charset.StandardCharsets.UTF_8);
         nome.Port.Cells tk = nome.Port.newCells();
@@ -409,7 +439,8 @@ public class Main {
                                  CSS.getBytes(java.nio.charset.StandardCharsets.UTF_8))
                            + " " + selProbe()
                            + " " + colorProbe()
-                           + " " + lengthProbe());
+                           + " " + lengthProbe()
+                           + " " + mathProbe());
         StringBuilder sink = new StringBuilder();
         nome.Ir.emitLayout(sink, 100);
         System.out.println(sink.toString().stripTrailing());
@@ -467,13 +498,21 @@ System.Console.WriteLine(nome.Hello.Gcd(12, 18) + " " + nome.Hello.Gcd(42, 63)
                                    "a.b#c{--x:1e5 10px 50% url(u) \"s\" @m /*c*/ !}"))
                          + " " + SelProbe()
                          + " " + ColorProbe()
-                         + " " + LengthProbe());
+                         + " " + LengthProbe()
+                         + " " + MathProbe());
 var sink = new System.Text.StringBuilder();
 nome.Ir.EmitLayout(sink, 100);
 System.Console.WriteLine(sink.ToString().TrimEnd());
 var ts = new System.Text.StringBuilder();
 nome.Tracks.EmitTracks(ts, 600);
 System.Console.WriteLine(ts.ToString().TrimEnd());
+static int MathProbe() {
+    byte[] mb = System.Text.Encoding.UTF8.GetBytes("clamp(1em, calc(2.54cm / 3 + 10%), 90px)");
+    var mt = nome.Port.NewCells();
+    nome.Csstokens.CssTokenize(mt, mb);
+    return nome.Cssvalues.MathProbe(nome.Port.NewCells(), nome.Port.NewCells(),
+        nome.Port.NewCells(), nome.Port.NewCells(), mb, mt);
+}
 static int LengthProbe() {
     byte[] lb = System.Text.Encoding.UTF8.GetBytes("2.54cm");
     var lt = nome.Port.NewCells();

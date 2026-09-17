@@ -1417,3 +1417,720 @@ pub fn length_probe(mut out: &mut crate::port::Cells, b: &[u8], toks: &mut crate
     }
     return ((k * 1000003) + v) + resolve_viewport(lk_vmax(), 100000000, 12800, 6400, 0);
 }
+pub(crate) fn pop_cells(mut c: &mut crate::port::Cells, n: i32) -> i32 {
+    // Remove `n` cells from the end.
+    // 
+    // `cells-drop` TRUNCATES TO A LENGTH -- it is the host's `set the
+    // length to n` -- and every use of it here wanted `remove n`. The
+    // two agree only when the stack holds exactly what is being
+    // popped, which is why the first test that failed was the first
+    // test with anything nested in it. Nothing in this file calls
+    // `cells-drop` directly any more.
+    crate::port::cells_drop(c, crate::port::cells_len(c) - n);
+    return 0;
+}
+pub fn pg_dim() -> i32 {
+    return 1;
+}
+pub fn pg_add() -> i32 {
+    return 2;
+}
+pub fn pg_sub() -> i32 {
+    return 3;
+}
+pub fn pg_mul() -> i32 {
+    return 4;
+}
+pub fn pg_div() -> i32 {
+    return 5;
+}
+pub fn pg_min() -> i32 {
+    return 6;
+}
+pub fn pg_max() -> i32 {
+    return 7;
+}
+pub fn pg_clamp() -> i32 {
+    return 8;
+}
+pub(crate) fn mo_lparen() -> i32 {
+    return 20;
+}
+pub(crate) fn mo_calc() -> i32 {
+    return 21;
+}
+pub fn ev_invalid() -> i32 {
+    return 0;
+}
+pub fn ev_number() -> i32 {
+    return 1;
+}
+pub fn ev_length() -> i32 {
+    return 2;
+}
+pub fn cx_font_size() -> i32 {
+    return 0;
+}
+pub fn cx_root_font_size() -> i32 {
+    return 1;
+}
+pub fn cx_ex() -> i32 {
+    return 2;
+}
+pub fn cx_rex() -> i32 {
+    return 3;
+}
+pub fn cx_ch() -> i32 {
+    return 4;
+}
+pub fn cx_rch() -> i32 {
+    return 5;
+}
+pub fn cx_cap() -> i32 {
+    return 6;
+}
+pub fn cx_rcap() -> i32 {
+    return 7;
+}
+pub fn cx_ic() -> i32 {
+    return 8;
+}
+pub fn cx_ric() -> i32 {
+    return 9;
+}
+pub fn cx_lh() -> i32 {
+    return 10;
+}
+pub fn cx_rlh() -> i32 {
+    return 11;
+}
+pub fn cx_vw() -> i32 {
+    return 12;
+}
+pub fn cx_vh() -> i32 {
+    return 13;
+}
+pub fn cx_vertical() -> i32 {
+    return 14;
+}
+pub fn cx_basis() -> i32 {
+    return 15;
+}
+pub fn cx_basis_ok() -> i32 {
+    return 16;
+}
+pub fn ctx_size() -> i32 {
+    return 17;
+}
+pub(crate) fn mul_one_signed(a: i32, b: i32) -> i32 {
+    // `mul-one` with signs, which the unsigned one cannot have: its
+    // base-thousand split is a statement about digits and a negative
+    // has none.
+    if a < 0 {
+        if b < 0 {
+            return mul_one(0 - a, 0 - b);
+        }
+        return 0 - mul_one(0 - a, b);
+    }
+    if b < 0 {
+        return 0 - mul_one(a, 0 - b);
+    }
+    return mul_one(a, b);
+}
+pub(crate) fn unit_metric(ctx: &mut crate::port::Cells, kind: i32) -> i32 {
+    // What one of a font-relative unit is worth, in 1/64 of a pixel.
+    if kind == lk_em() {
+        return crate::port::cells_at(ctx, cx_font_size());
+    }
+    if kind == lk_rem() {
+        return crate::port::cells_at(ctx, cx_root_font_size());
+    }
+    if kind == lk_ex() {
+        return crate::port::cells_at(ctx, cx_ex());
+    }
+    if kind == lk_rex() {
+        return crate::port::cells_at(ctx, cx_rex());
+    }
+    if kind == lk_ch() {
+        return crate::port::cells_at(ctx, cx_ch());
+    }
+    if kind == lk_rch() {
+        return crate::port::cells_at(ctx, cx_rch());
+    }
+    if kind == lk_cap() {
+        return crate::port::cells_at(ctx, cx_cap());
+    }
+    if kind == lk_rcap() {
+        return crate::port::cells_at(ctx, cx_rcap());
+    }
+    if kind == lk_ic() {
+        return crate::port::cells_at(ctx, cx_ic());
+    }
+    if kind == lk_ric() {
+        return crate::port::cells_at(ctx, cx_ric());
+    }
+    if kind == lk_lh() {
+        return crate::port::cells_at(ctx, cx_lh());
+    }
+    return crate::port::cells_at(ctx, cx_rlh());
+}
+pub(crate) fn is_viewport(kind: i32) -> i32 {
+    if kind < lk_vw() {
+        return 0;
+    }
+    if kind > lk_vmax() {
+        return 0;
+    }
+    return 1;
+}
+pub fn dim_resolvable(ctx: &mut crate::port::Cells, kind: i32) -> i32 {
+    // Can this literal become a length here? A percentage cannot
+    // without a basis -- it IS a length with a basis and is nothing
+    // without one -- so it is refused rather than answered as zero.
+    if kind == lk_number() {
+        return 1;
+    }
+    if kind == lk_none() {
+        return 0;
+    }
+    if kind == lk_percent() {
+        return crate::port::cells_at(ctx, cx_basis_ok());
+    }
+    return 1;
+}
+pub fn resolve_dim(ctx: &mut crate::port::Cells, kind: i32, v: i32) -> i32 {
+    // One literal in 1/64 of a pixel. Only called where
+    // `dim-resolvable` says it can be.
+    if kind == lk_px() {
+        return v;
+    }
+    if kind == lk_percent() {
+        return clamp_px(mul_one_signed(v, crate::port::cells_at(ctx, cx_basis())));
+    }
+    if is_viewport(kind) == 1 {
+        return resolve_viewport(kind, v, crate::port::cells_at(ctx, cx_vw()), crate::port::cells_at(ctx, cx_vh()), crate::port::cells_at(ctx, cx_vertical()));
+    }
+    return clamp_px(mul_one_signed(v, unit_metric(ctx, kind)));
+}
+pub(crate) fn math_name(b: &[u8], toks: &mut crate::port::Cells, i: i32) -> i32 {
+    // Which math function a function token names, or -1.
+    if fn_name_is(b, toks, i, 4, 99, 97, 108, 99) == 1 {
+        return mo_calc();
+    }
+    if fn_name_is(b, toks, i, 3, 109, 105, 110, -1) == 1 {
+        return pg_min();
+    }
+    if fn_name_is(b, toks, i, 3, 109, 97, 120, -1) == 1 {
+        return pg_max();
+    }
+    if fn_name_is_clamp(b, toks, i) == 1 {
+        return pg_clamp();
+    }
+    return -1;
+}
+pub(crate) fn fn_name_is_clamp(b: &[u8], toks: &mut crate::port::Cells, i: i32) -> i32 {
+    // `clamp` is five code points, one past what `name-eq4` holds.
+    let at: i32 = crate::port::cells_at(toks, i + 1);
+    let end: i32 = (at + crate::port::cells_at(toks, i + 2)) - 1;
+    let mut j: i32 = at;
+    let mut k: i32 = 0;
+    while j < end {
+        if k >= 5 {
+            return 0;
+        }
+        if fold(name_cp(b, j, end)) != clamp_byte(k) {
+            return 0;
+        }
+        j = name_next(b, j, end);
+        k += 1;
+    }
+    if k != 5 {
+        return 0;
+    }
+    return 1;
+}
+pub(crate) fn clamp_byte(k: i32) -> i32 {
+    if k == 0 {
+        return 99;
+    }
+    if k == 1 {
+        return 108;
+    }
+    if k == 2 {
+        return 97;
+    }
+    if k == 3 {
+        return 109;
+    }
+    return 112;
+}
+pub(crate) fn precedence(op: i32) -> i32 {
+    if op == pg_add() {
+        return 1;
+    }
+    if op == pg_sub() {
+        return 1;
+    }
+    if op == pg_mul() {
+        return 2;
+    }
+    if op == pg_div() {
+        return 2;
+    }
+    return 0;
+}
+pub(crate) fn delim_op(b: &[u8], toks: &mut crate::port::Cells, i: i32) -> i32 {
+    // A one-byte delimiter as an operator, or -1.
+    if crate::port::cells_at(toks, i + 2) != 1 {
+        return -1;
+    }
+    let c: i32 = crate::port::blob_u8(b, crate::port::cells_at(toks, i + 1));
+    if c == 43 {
+        return pg_add();
+    }
+    if c == 45 {
+        return pg_sub();
+    }
+    if c == 42 {
+        return pg_mul();
+    }
+    if c == 47 {
+        return pg_div();
+    }
+    return -1;
+}
+pub(crate) fn emit_op(mut prog: &mut crate::port::Cells, op: i32, argc: i32) -> i32 {
+    crate::port::cells_push(prog, op);
+    if op == pg_min() {
+        crate::port::cells_push(prog, argc);
+    }
+    if op == pg_max() {
+        crate::port::cells_push(prog, argc);
+    }
+    return 0;
+}
+pub(crate) fn pop_above(mut prog: &mut crate::port::Cells, mut ops: &mut crate::port::Cells, level: i32) -> i32 {
+    // Move every operator at or above `level` off the stack and into
+    // the program, which is where left association comes from.
+    while crate::port::cells_len(ops) >= 2 {
+        let top: i32 = crate::port::cells_at(ops, crate::port::cells_len(ops) - 2);
+        if precedence(top) < level {
+            return 0;
+        }
+        if precedence(top) == 0 {
+            return 0;
+        }
+        emit_op(prog, top, 0);
+        pop_cells(ops, 2);
+    }
+    return 0;
+}
+pub(crate) fn close_group(mut prog: &mut crate::port::Cells, mut ops: &mut crate::port::Cells) -> i32 {
+    // A `)`: everything back to the nearest mark, then the mark's own
+    // operator if it is a function. Answers 0 if there was no mark,
+    // which is an unbalanced parenthesis.
+    pop_above(prog, ops, 1);
+    if crate::port::cells_len(ops) < 2 {
+        return 0;
+    }
+    let mark: i32 = crate::port::cells_at(ops, crate::port::cells_len(ops) - 2);
+    let argc: i32 = crate::port::cells_at(ops, crate::port::cells_len(ops) - 1);
+    pop_cells(ops, 2);
+    if mark == mo_lparen() {
+        return 1;
+    }
+    if mark == mo_calc() {
+        if argc != 1 {
+            return 0;
+        }
+        return 1;
+    }
+    if mark == pg_clamp() {
+        if argc != 3 {
+            return 0;
+        }
+        emit_op(prog, mark, 0);
+        return 1;
+    }
+    if argc < 1 {
+        return 0;
+    }
+    emit_op(prog, mark, argc);
+    return 1;
+}
+pub(crate) fn value_end(toks: &mut crate::port::Cells, i: i32, n: i32) -> i32 {
+    // Past a literal: a dimension carries its unit in a token of its
+    // own and a number may carry an integer flag, both of which are
+    // part of the same value.
+    let mut j: i32 = i + 3;
+    while j < n {
+        if crate::port::cells_at(toks, j) < 25 {
+            return j;
+        }
+        j += 3;
+    }
+    return n;
+}
+pub(crate) fn bump_argc(mut ops: &mut crate::port::Cells) -> i32 {
+    // A comma belongs to the nearest function mark. Answers 0 if the
+    // nearest mark is a plain parenthesis, where a comma is nothing.
+    if crate::port::cells_len(ops) < 2 {
+        return 0;
+    }
+    let at: i32 = crate::port::cells_len(ops) - 1;
+    let mark: i32 = crate::port::cells_at(ops, at - 1);
+    if precedence(mark) != 0 {
+        return 0;
+    }
+    if mark == mo_lparen() {
+        return 0;
+    }
+    if mark == mo_calc() {
+        return 0;
+    }
+    crate::port::cells_set(ops, at, crate::port::cells_at(ops, at) + 1);
+    return 1;
+}
+pub fn parse_math(mut prog: &mut crate::port::Cells, mut ops: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells) -> i32 {
+    // A whole value as a math program. A plain dimension compiles to
+    // one literal, so a caller has one path for `10px` and for
+    // `calc(1em + 2px)` alike.
+    // 
+    // `1px + 2px` WITHOUT A `calc()` IS NOT A SUM -- it is three
+    // component values -- so a value that does not start with a math
+    // function is required to be exactly one literal.
+    let n: i32 = crate::port::cells_len(toks);
+    let first: i32 = no_space(toks, 0, n);
+    if first >= n {
+        return 0;
+    }
+    if crate::port::cells_at(toks, first) != ct_function() {
+        let past: i32 = value_end(toks, first, n);
+        if no_space(toks, past, n) != n {
+            return 0;
+        }
+        crate::port::cells_push(prog, pg_dim());
+        let kind: i32 = dimension_kind(prog, b, toks, first);
+        if kind == lk_none() {
+            return 0;
+        }
+        crate::port::cells_push(prog, kind);
+        return 1;
+    }
+    return run_math(prog, ops, b, toks, first, n);
+}
+pub(crate) fn run_math(mut prog: &mut crate::port::Cells, mut ops: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, from: i32, n: i32) -> i32 {
+    // The shunting-yard proper. `want` alternates between a value and
+    // an operator, which is what makes `calc(1px 2px)` and `calc(+)`
+    // both fail without a rule of their own.
+    let mut i: i32 = from;
+    let mut want: i32 = 0;
+    while i < n {
+        let k: i32 = crate::port::cells_at(toks, i);
+        if want == 0 {
+            if k == ct_function() {
+                let name: i32 = math_name(b, toks, i);
+                if name < 0 {
+                    return 0;
+                }
+                crate::port::cells_push(ops, name);
+                crate::port::cells_push(ops, 1);
+                i += 3;
+            } else if k == ct_lparen() {
+                crate::port::cells_push(ops, mo_lparen());
+                crate::port::cells_push(ops, 1);
+                i += 3;
+            } else {
+                crate::port::cells_push(prog, pg_dim());
+                let kind: i32 = dimension_kind(prog, b, toks, i);
+                if kind == lk_none() {
+                    return 0;
+                }
+                crate::port::cells_push(prog, kind);
+                i = value_end(toks, i, n);
+                want = 1;
+            }
+        } else {
+            if k == ct_rparen() {
+                if close_group(prog, ops) == 0 {
+                    return 0;
+                }
+                i += 3;
+            } else if k == ct_comma() {
+                pop_above(prog, ops, 1);
+                if bump_argc(ops) == 0 {
+                    return 0;
+                }
+                i += 3;
+                want = 0;
+            } else {
+                let op: i32 = delim_op(b, toks, i);
+                if op < 0 {
+                    return 0;
+                }
+                pop_above(prog, ops, precedence(op));
+                crate::port::cells_push(ops, op);
+                crate::port::cells_push(ops, 0);
+                i += 3;
+                want = 0;
+            }
+        }
+        i = no_space(toks, i, n);
+    }
+    if want != 1 {
+        return 0;
+    }
+    while crate::port::cells_len(ops) > 0 {
+        if close_group(prog, ops) == 0 {
+            return 0;
+        }
+    }
+    return 1;
+}
+pub(crate) fn mul_div_signed(a: i32, b: i32, d: i32) -> i32 {
+    // `mul-div` with signs, which its base-thousand split cannot hold.
+    if a < 0 {
+        return 0 - mul_div(0 - a, b, d);
+    }
+    return mul_div(a, b, d);
+}
+pub(crate) fn div_one(a: i32, b: i32) -> i32 {
+    // `a / b` where `b` is a number at `one`: the same scale in and
+    // out. Saturating, because dividing by a millionth is a thing a
+    // stylesheet can ask for and an i32 is not a thing that can
+    // answer it.
+    let q: i32 = a / b;
+    if q > 1200 {
+        return px_limit();
+    }
+    if q < -1200 {
+        return 0 - px_limit();
+    }
+    return clamp_px((q * one()) + mul_div_signed(a % b, one(), b));
+}
+pub(crate) fn st_sort(stack: &mut crate::port::Cells, depth: i32) -> i32 {
+    // The sort of the entry `depth` from the top, counting from one.
+    return crate::port::cells_at(stack, crate::port::cells_len(stack) - (depth * 2));
+}
+pub(crate) fn st_value(stack: &mut crate::port::Cells, depth: i32) -> i32 {
+    return crate::port::cells_at(stack, (crate::port::cells_len(stack) - (depth * 2)) + 1);
+}
+pub(crate) fn push_entry(mut stack: &mut crate::port::Cells, sort: i32, v: i32) -> i32 {
+    crate::port::cells_push(stack, sort);
+    crate::port::cells_push(stack, v);
+    return 0;
+}
+pub(crate) fn eval_times(mut stack: &mut crate::port::Cells) -> i32 {
+    // Multiplication. ONE SIDE MUST BE A NUMBER -- a length times a
+    // length is an area and CSS has no area -- and which side it is
+    // decides nothing else, since both orders mean the same product.
+    let ta: i32 = st_sort(stack, 2);
+    let tb: i32 = st_sort(stack, 1);
+    let va: i32 = st_value(stack, 2);
+    let vb: i32 = st_value(stack, 1);
+    pop_cells(stack, 4);
+    if ta == ev_number() {
+        if tb == ev_number() {
+            push_entry(stack, ev_number(), mul_one_signed(va, vb));
+            return 1;
+        }
+        push_entry(stack, ev_length(), clamp_px(mul_one_signed(vb, va)));
+        return 1;
+    }
+    if tb == ev_number() {
+        push_entry(stack, ev_length(), clamp_px(mul_one_signed(va, vb)));
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn eval_over(mut stack: &mut crate::port::Cells) -> i32 {
+    // Division. The RIGHT side must be a number, and zero is not one:
+    // CSS Values calls division by zero invalid rather than infinite.
+    let tb: i32 = st_sort(stack, 1);
+    let vb: i32 = st_value(stack, 1);
+    let ta: i32 = st_sort(stack, 2);
+    let va: i32 = st_value(stack, 2);
+    pop_cells(stack, 4);
+    if tb != ev_number() {
+        return 0;
+    }
+    if vb == 0 {
+        return 0;
+    }
+    push_entry(stack, ta, div_one(va, vb));
+    return 1;
+}
+pub(crate) fn eval_sum(mut stack: &mut crate::port::Cells, sign: i32) -> i32 {
+    // Addition and subtraction, which need the two sides to be the
+    // same sort and nothing else.
+    let ta: i32 = st_sort(stack, 2);
+    let tb: i32 = st_sort(stack, 1);
+    let va: i32 = st_value(stack, 2);
+    let vb: i32 = st_value(stack, 1);
+    pop_cells(stack, 4);
+    if ta != tb {
+        return 0;
+    }
+    if ta == ev_length() {
+        push_entry(stack, ta, clamp_px(va + (sign * vb)));
+        return 1;
+    }
+    push_entry(stack, ta, va + (sign * vb));
+    return 1;
+}
+pub(crate) fn eval_pick(mut stack: &mut crate::port::Cells, argc: i32, biggest: i32) -> i32 {
+    // `min()` and `max()` over the top `argc` entries, which must all
+    // be the same sort. Order-independent, so popping them backwards
+    // costs nothing.
+    if argc < 1 {
+        return 0;
+    }
+    if crate::port::cells_len(stack) < (argc * 2) {
+        return 0;
+    }
+    let sort: i32 = st_sort(stack, 1);
+    let mut best: i32 = st_value(stack, 1);
+    let mut k: i32 = 2;
+    while k <= argc {
+        if st_sort(stack, k) != sort {
+            return 0;
+        }
+        let v: i32 = st_value(stack, k);
+        if biggest == 1 {
+            if v > best {
+                best = v;
+            }
+        } else {
+            if v < best {
+                best = v;
+            }
+        }
+        k += 1;
+    }
+    pop_cells(stack, argc * 2);
+    push_entry(stack, sort, best);
+    return 1;
+}
+pub(crate) fn eval_clamp(mut stack: &mut crate::port::Cells) -> i32 {
+    // `clamp(a, b, c)` is `max(a, min(b, c))`, and the spec says so in
+    // those words -- so a smaller maximum than minimum answers the
+    // minimum, which is not what a reading of `clamp` would guess.
+    let t: i32 = st_sort(stack, 3);
+    let lo: i32 = st_value(stack, 3);
+    let v: i32 = st_value(stack, 2);
+    let hi: i32 = st_value(stack, 1);
+    let mut r: i32 = v;
+    if st_sort(stack, 2) != t {
+        return 0;
+    }
+    if st_sort(stack, 1) != t {
+        return 0;
+    }
+    if r > hi {
+        r = hi;
+    }
+    if r < lo {
+        r = lo;
+    }
+    pop_cells(stack, 6);
+    push_entry(stack, t, r);
+    return 1;
+}
+pub fn eval_math(mut stack: &mut crate::port::Cells, prog: &mut crate::port::Cells, ctx: &mut crate::port::Cells) -> i32 {
+    // Run a program. Answers the sort; on success the one remaining
+    // entry is the answer, which `math-value` reads off.
+    let n: i32 = crate::port::cells_len(prog);
+    let mut j: i32 = 0;
+    while j < n {
+        let op: i32 = crate::port::cells_at(prog, j);
+        if op == pg_dim() {
+            let v: i32 = crate::port::cells_at(prog, j + 1);
+            let kind: i32 = crate::port::cells_at(prog, j + 2);
+            if kind == lk_number() {
+                push_entry(stack, ev_number(), v);
+            } else {
+                if dim_resolvable(ctx, kind) == 0 {
+                    return ev_invalid();
+                }
+                push_entry(stack, ev_length(), resolve_dim(ctx, kind, v));
+            }
+            j += 3;
+        } else {
+            if crate::port::cells_len(stack) < 2 {
+                return ev_invalid();
+            }
+            if op == pg_add() {
+                if eval_sum(stack, 1) == 0 {
+                    return ev_invalid();
+                }
+            }
+            if op == pg_sub() {
+                if eval_sum(stack, -1) == 0 {
+                    return ev_invalid();
+                }
+            }
+            if op == pg_mul() {
+                if eval_times(stack) == 0 {
+                    return ev_invalid();
+                }
+            }
+            if op == pg_div() {
+                if eval_over(stack) == 0 {
+                    return ev_invalid();
+                }
+            }
+            if op == pg_clamp() {
+                if crate::port::cells_len(stack) < 6 {
+                    return ev_invalid();
+                }
+                if eval_clamp(stack) == 0 {
+                    return ev_invalid();
+                }
+            }
+            if op == pg_min() {
+                if eval_pick(stack, crate::port::cells_at(prog, j + 1), 0) == 0 {
+                    return ev_invalid();
+                }
+                j += 1;
+            }
+            if op == pg_max() {
+                if eval_pick(stack, crate::port::cells_at(prog, j + 1), 1) == 0 {
+                    return ev_invalid();
+                }
+                j += 1;
+            }
+            j += 1;
+        }
+    }
+    if crate::port::cells_len(stack) != 2 {
+        return ev_invalid();
+    }
+    return crate::port::cells_at(stack, 0);
+}
+pub fn math_value(stack: &mut crate::port::Cells) -> i32 {
+    // The answer a successful `eval-math` left behind.
+    return crate::port::cells_at(stack, 1);
+}
+pub fn math_probe(mut prog: &mut crate::port::Cells, mut ops: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut ctx: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells) -> i32 {
+    // The third number for the identity gate. The gate feeds it
+    // `clamp(1em, calc(2.54cm / 3 + 10%), 90px)`, which walks every
+    // path that could round differently between languages: a font-
+    // relative unit, a physical one, a division, a percentage against
+    // a basis, and a three-way comparison to pick among them.
+    let mut i: i32 = 0;
+    while i < ctx_size() {
+        crate::port::cells_push(ctx, 0);
+        i += 1;
+    }
+    crate::port::cells_set(ctx, cx_font_size(), 1024);
+    crate::port::cells_set(ctx, cx_basis(), 6400);
+    crate::port::cells_set(ctx, cx_basis_ok(), 1);
+    if parse_math(prog, ops, b, toks) != 1 {
+        return -1;
+    }
+    let sort: i32 = eval_math(stack, prog, ctx);
+    if sort != ev_length() {
+        return 0 - sort;
+    }
+    return math_value(stack);
+}

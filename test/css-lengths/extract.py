@@ -34,12 +34,30 @@ ab = (here / "absolute-length-units-001.html").read_text()
 equal = [[m.group(1).strip(), m.group(2).strip()] for m in
          re.finditer(r"#t\d+\s*\{\s*width:\s*([^;]+);\s*height:\s*([^;]+);\s*\}", ab)]
 
+# `minmax-length-computed.html` asserts that two SPECIFIED values have the
+# same used value -- `test_length_equals('min(15px, 1em)', '20px')`. The font
+# size is declared in the file's own markup and changed twice partway down by
+# a line of script, so the rows are read in order and each one carries the
+# font size in force where it was written.
+mm = (here / "minmax-length-computed.html").read_text()
+font = int(re.search(r'id="container"\s+style="font-size:\s*(\d+)px"', mm).group(1))
+minmax = []
+for line in mm.split("\n"):
+    m = re.search(r"style\.fontSize = '(\d+)px'", line)
+    if m:
+        font = int(m.group(1))
+        continue
+    m = re.search(r"test_length_equals\('([^']*)',\s*'([^']*)'", line)
+    if m:
+        minmax.append([m.group(1), m.group(2), font])
+
 out = {
     "viewport": {"width": int(iframe.group(1)), "height": int(iframe.group(2))},
     "computed": computed,
     "equal": equal,
+    "minmax": minmax,
 }
-if not computed or not equal:
+if not computed or not equal or not minmax:
     raise SystemExit("extracted nothing -- the vendored files changed shape")
 (here / "lengths.json").write_text(json.dumps(out, indent=1) + "\n")
-print(f"  {len(computed)} computed, {len(equal)} equal")
+print(f"  {len(computed)} computed, {len(equal)} equal, {len(minmax)} minmax")

@@ -11,7 +11,8 @@
 ;; a float, which is why `12.5%` of 255 comes out 32 in all four.
 (ns nome.cssvalues
   (:require [nome.lang :refer [I32 Blob Cells]]
-            [nome.port :refer [blob-u8 cells-len cells-at cells-push]]
+            [nome.port :refer [blob-u8 cells-len cells-at cells-push cells-set
+                               cells-drop]]
             [nome.colornames :refer [color-byte color-at color-count]]
             [nome.csstokens :refer [name-cp name-next
                                     ct-ident ct-function ct-hash ct-number
@@ -50,6 +51,33 @@
 (declarefn matching-paren)
 (declarefn hsl-function)
 (declarefn mul-one)
+(declarefn mul-one-signed)
+(declarefn pop-cells)
+(declarefn mul-div-signed)
+(declarefn div-one)
+(declarefn unit-metric)
+(declarefn is-viewport)
+(declarefn dim-resolvable)
+(declarefn resolve-dim)
+(declarefn math-name)
+(declarefn fn-name-is-clamp)
+(declarefn clamp-byte)
+(declarefn precedence)
+(declarefn delim-op)
+(declarefn emit-op)
+(declarefn pop-above)
+(declarefn close-group)
+(declarefn value-end)
+(declarefn bump-argc)
+(declarefn run-math)
+(declarefn st-type)
+(declarefn st-value)
+(declarefn push-entry)
+(declarefn eval-times)
+(declarefn eval-over)
+(declarefn eval-sum)
+(declarefn eval-pick)
+(declarefn eval-clamp)
 (declarefn hue-channel)
 (declarefn angle-degrees)
 (declarefn wrap-to)
@@ -1170,3 +1198,523 @@
       (set v (cells-at out 0)))
     (return (+ (+ (* k 1000003) v)
                (resolve-viewport (lk-vmax) 100000000 12800 6400 0)))))
+
+;; ------------------------------------------------------------ calc() etc.
+;;
+;; TWO PHASES, AND THE SPLIT IS THE WHOLE DESIGN. Parsing turns a math
+;; function into a POSTFIX PROGRAM over unit-tagged literals; evaluating runs
+;; that program against a context -- a font size, a page box, a percentage
+;; basis. Neither half can be collapsed into the other:
+;;
+;;   `min(15px, 1em)` cannot be simplified without knowing the font size, so
+;;   parsing cannot fold it. And the cascade runs the same declaration against
+;;   many elements, so evaluating must not re-parse.
+;;
+;; The program is a flat run of integers in a `Cells` and the parse uses an
+;; explicit operator stack -- the same two decisions the CSS parser made, for
+;; the same reason (D83): a document may nest as deep as it likes and no
+;; target's call stack is a resource a stylesheet gets to spend.
+
+(defn ^I32 pop-cells [^:mut ^Cells c ^I32 n]
+  (comment "Remove `n` cells from the end.")
+  (comment "")
+  (comment "`cells-drop` TRUNCATES TO A LENGTH -- it is the host's `set the")
+  (comment "length to n` -- and every use of it here wanted `remove n`. The")
+  (comment "two agree only when the stack holds exactly what is being")
+  (comment "popped, which is why the first test that failed was the first")
+  (comment "test with anything nested in it. Nothing in this file calls")
+  (comment "`cells-drop` directly any more.")
+  (cells-drop c (- (cells-len c) n))
+  (return 0))
+
+(defn ^:pub ^I32 pg-dim [] (return 1))
+(defn ^:pub ^I32 pg-add [] (return 2))
+(defn ^:pub ^I32 pg-sub [] (return 3))
+(defn ^:pub ^I32 pg-mul [] (return 4))
+(defn ^:pub ^I32 pg-div [] (return 5))
+(defn ^:pub ^I32 pg-min [] (return 6))
+(defn ^:pub ^I32 pg-max [] (return 7))
+(defn ^:pub ^I32 pg-clamp [] (return 8))
+
+;; The operator stack's own marks, which never reach the program.
+(defn ^I32 mo-lparen [] (return 20))
+(defn ^I32 mo-calc [] (return 21))
+
+(defn ^:pub ^I32 ev-invalid [] (return 0))
+(defn ^:pub ^I32 ev-number [] (return 1))
+(defn ^:pub ^I32 ev-length [] (return 2))
+
+;; ---- the context a relative unit needs ------------------------------------
+;;
+;; Every one of these is 1/64 of a pixel except the two flags. A metric that
+;; is not known is zero, which makes anything measured in it zero -- so a
+;; caller that has no font hands over no font and gets an answer it can see is
+;; wrong, rather than one it cannot.
+
+(defn ^:pub ^I32 cx-font-size [] (return 0))
+(defn ^:pub ^I32 cx-root-font-size [] (return 1))
+(defn ^:pub ^I32 cx-ex [] (return 2))
+(defn ^:pub ^I32 cx-rex [] (return 3))
+(defn ^:pub ^I32 cx-ch [] (return 4))
+(defn ^:pub ^I32 cx-rch [] (return 5))
+(defn ^:pub ^I32 cx-cap [] (return 6))
+(defn ^:pub ^I32 cx-rcap [] (return 7))
+(defn ^:pub ^I32 cx-ic [] (return 8))
+(defn ^:pub ^I32 cx-ric [] (return 9))
+(defn ^:pub ^I32 cx-lh [] (return 10))
+(defn ^:pub ^I32 cx-rlh [] (return 11))
+(defn ^:pub ^I32 cx-vw [] (return 12))
+(defn ^:pub ^I32 cx-vh [] (return 13))
+(defn ^:pub ^I32 cx-vertical [] (return 14))
+(defn ^:pub ^I32 cx-basis [] (return 15))
+(defn ^:pub ^I32 cx-basis-ok [] (return 16))
+(defn ^:pub ^I32 ctx-size [] (return 17))
+
+(defn ^I32 mul-one-signed [^I32 a ^I32 b]
+  (comment "`mul-one` with signs, which the unsigned one cannot have: its")
+  (comment "base-thousand split is a statement about digits and a negative")
+  (comment "has none.")
+  (if (< a 0)
+    (do (if (< b 0)
+          (return (mul-one (- 0 a) (- 0 b))))
+        (return (- 0 (mul-one (- 0 a) b)))))
+  (if (< b 0)
+    (return (- 0 (mul-one a (- 0 b)))))
+  (return (mul-one a b)))
+
+(defn ^I32 unit-metric [^Cells ctx ^I32 kind]
+  (comment "What one of a font-relative unit is worth, in 1/64 of a pixel.")
+  (if (== kind (lk-em)) (return (cells-at ctx (cx-font-size))))
+  (if (== kind (lk-rem)) (return (cells-at ctx (cx-root-font-size))))
+  (if (== kind (lk-ex)) (return (cells-at ctx (cx-ex))))
+  (if (== kind (lk-rex)) (return (cells-at ctx (cx-rex))))
+  (if (== kind (lk-ch)) (return (cells-at ctx (cx-ch))))
+  (if (== kind (lk-rch)) (return (cells-at ctx (cx-rch))))
+  (if (== kind (lk-cap)) (return (cells-at ctx (cx-cap))))
+  (if (== kind (lk-rcap)) (return (cells-at ctx (cx-rcap))))
+  (if (== kind (lk-ic)) (return (cells-at ctx (cx-ic))))
+  (if (== kind (lk-ric)) (return (cells-at ctx (cx-ric))))
+  (if (== kind (lk-lh)) (return (cells-at ctx (cx-lh))))
+  (return (cells-at ctx (cx-rlh))))
+
+(defn ^I32 is-viewport [^I32 kind]
+  (if (< kind (lk-vw)) (return 0))
+  (if (> kind (lk-vmax)) (return 0))
+  (return 1))
+
+(defn ^:pub ^I32 dim-resolvable [^Cells ctx ^I32 kind]
+  (comment "Can this literal become a length here? A percentage cannot")
+  (comment "without a basis -- it IS a length with a basis and is nothing")
+  (comment "without one -- so it is refused rather than answered as zero.")
+  (if (== kind (lk-number)) (return 1))
+  (if (== kind (lk-none)) (return 0))
+  (if (== kind (lk-percent))
+    (return (cells-at ctx (cx-basis-ok))))
+  (return 1))
+
+(defn ^:pub ^I32 resolve-dim [^Cells ctx ^I32 kind ^I32 v]
+  (comment "One literal in 1/64 of a pixel. Only called where")
+  (comment "`dim-resolvable` says it can be.")
+  (if (== kind (lk-px))
+    (return v))
+  (if (== kind (lk-percent))
+    (return (clamp-px (mul-one-signed v (cells-at ctx (cx-basis))))))
+  (if (== (is-viewport kind) 1)
+    (return (resolve-viewport kind v (cells-at ctx (cx-vw))
+                              (cells-at ctx (cx-vh))
+                              (cells-at ctx (cx-vertical)))))
+  (return (clamp-px (mul-one-signed v (unit-metric ctx kind)))))
+
+;; ---- parsing: shunting-yard into a postfix program -------------------------
+
+(defn ^I32 math-name [^Blob b ^Cells toks ^I32 i]
+  (comment "Which math function a function token names, or -1.")
+  (if (== (fn-name-is b toks i 4 99 97 108 99) 1) (return (mo-calc)))
+  (if (== (fn-name-is b toks i 3 109 105 110 -1) 1) (return (pg-min)))
+  (if (== (fn-name-is b toks i 3 109 97 120 -1) 1) (return (pg-max)))
+  (if (== (fn-name-is-clamp b toks i) 1) (return (pg-clamp)))
+  (return -1))
+
+(defn ^I32 fn-name-is-clamp [^Blob b ^Cells toks ^I32 i]
+  (comment "`clamp` is five code points, one past what `name-eq4` holds.")
+  (let [^I32 at (cells-at toks (+ i 1))
+        ^I32 end (- (+ at (cells-at toks (+ i 2))) 1)
+        ^:mut ^I32 j at
+        ^:mut ^I32 k 0]
+    (while (< j end)
+      (do (if (>= k 5)
+            (return 0))
+          (if (!= (fold (name-cp b j end)) (clamp-byte k))
+            (return 0))
+          (set j (name-next b j end))
+          (set k (+ k 1))))
+    (if (!= k 5)
+      (return 0))
+    (return 1)))
+
+(defn ^I32 clamp-byte [^I32 k]
+  (if (== k 0) (return 99))
+  (if (== k 1) (return 108))
+  (if (== k 2) (return 97))
+  (if (== k 3) (return 109))
+  (return 112))
+
+(defn ^I32 precedence [^I32 op]
+  (if (== op (pg-add)) (return 1))
+  (if (== op (pg-sub)) (return 1))
+  (if (== op (pg-mul)) (return 2))
+  (if (== op (pg-div)) (return 2))
+  (return 0))
+
+(defn ^I32 delim-op [^Blob b ^Cells toks ^I32 i]
+  (comment "A one-byte delimiter as an operator, or -1.")
+  (if (!= (cells-at toks (+ i 2)) 1)
+    (return -1))
+  (let [^I32 c (blob-u8 b (cells-at toks (+ i 1)))]
+    (if (== c 43) (return (pg-add)))
+    (if (== c 45) (return (pg-sub)))
+    (if (== c 42) (return (pg-mul)))
+    (if (== c 47) (return (pg-div)))
+    (return -1)))
+
+(defn ^I32 emit-op [^:mut ^Cells prog ^I32 op ^I32 argc]
+  (cells-push prog op)
+  (if (== op (pg-min)) (cells-push prog argc))
+  (if (== op (pg-max)) (cells-push prog argc))
+  (return 0))
+
+(defn ^I32 pop-above [^:mut ^Cells prog ^:mut ^Cells ops ^I32 level]
+  (comment "Move every operator at or above `level` off the stack and into")
+  (comment "the program, which is where left association comes from.")
+  (while (>= (cells-len ops) 2)
+    (let [^I32 top (cells-at ops (- (cells-len ops) 2))]
+      (if (< (precedence top) level)
+        (return 0))
+      (if (== (precedence top) 0)
+        (return 0))
+      (emit-op prog top 0)
+      (pop-cells ops 2)))
+  (return 0))
+
+(defn ^I32 close-group [^:mut ^Cells prog ^:mut ^Cells ops]
+  (comment "A `)`: everything back to the nearest mark, then the mark's own")
+  (comment "operator if it is a function. Answers 0 if there was no mark,")
+  (comment "which is an unbalanced parenthesis.")
+  (pop-above prog ops 1)
+  (if (< (cells-len ops) 2)
+    (return 0))
+  (let [^I32 mark (cells-at ops (- (cells-len ops) 2))
+        ^I32 argc (cells-at ops (- (cells-len ops) 1))]
+    (pop-cells ops 2)
+    (if (== mark (mo-lparen)) (return 1))
+    (if (== mark (mo-calc))
+      (do (if (!= argc 1) (return 0))
+          (return 1)))
+    (if (== mark (pg-clamp))
+      (do (if (!= argc 3) (return 0))
+          (emit-op prog mark 0)
+          (return 1)))
+    (if (< argc 1) (return 0))
+    (emit-op prog mark argc)
+    (return 1)))
+
+(defn ^I32 value-end [^Cells toks ^I32 i ^I32 n]
+  (comment "Past a literal: a dimension carries its unit in a token of its")
+  (comment "own and a number may carry an integer flag, both of which are")
+  (comment "part of the same value.")
+  (let [^:mut ^I32 j (+ i 3)]
+    (while (< j n)
+      (do (if (< (cells-at toks j) 25)
+            (return j))
+          (set j (+ j 3))))
+    (return n)))
+
+(defn ^I32 bump-argc [^:mut ^Cells ops]
+  (comment "A comma belongs to the nearest function mark. Answers 0 if the")
+  (comment "nearest mark is a plain parenthesis, where a comma is nothing.")
+  (if (< (cells-len ops) 2)
+    (return 0))
+  (let [^I32 at (- (cells-len ops) 1)
+        ^I32 mark (cells-at ops (- at 1))]
+    (if (!= (precedence mark) 0)
+      (return 0))
+    (if (== mark (mo-lparen))
+      (return 0))
+    (if (== mark (mo-calc))
+      (return 0))
+    (cells-set ops at (+ (cells-at ops at) 1))
+    (return 1)))
+
+(defn ^:pub ^I32 parse-math [^:mut ^Cells prog ^:mut ^Cells ops ^Blob b
+                             ^Cells toks]
+  (comment "A whole value as a math program. A plain dimension compiles to")
+  (comment "one literal, so a caller has one path for `10px` and for")
+  (comment "`calc(1em + 2px)` alike.")
+  (comment "")
+  (comment "`1px + 2px` WITHOUT A `calc()` IS NOT A SUM -- it is three")
+  (comment "component values -- so a value that does not start with a math")
+  (comment "function is required to be exactly one literal.")
+  (let [^I32 n (cells-len toks)
+        ^I32 first (no-space toks 0 n)]
+    (if (>= first n)
+      (return 0))
+    (if (!= (cells-at toks first) (ct-function))
+      (do (let [^I32 past (value-end toks first n)]
+            (if (!= (no-space toks past n) n)
+              (return 0)))
+          (cells-push prog (pg-dim))
+          (let [^I32 kind (dimension-kind prog b toks first)]
+            (if (== kind (lk-none))
+              (return 0))
+            (cells-push prog kind)
+            (return 1))))
+    (return (run-math prog ops b toks first n))))
+
+(defn ^I32 run-math [^:mut ^Cells prog ^:mut ^Cells ops ^Blob b ^Cells toks
+                     ^I32 from ^I32 n]
+  (comment "The shunting-yard proper. `want` alternates between a value and")
+  (comment "an operator, which is what makes `calc(1px 2px)` and `calc(+)`")
+  (comment "both fail without a rule of their own.")
+  (let [^:mut ^I32 i from
+        ^:mut ^I32 want 0]
+    (while (< i n)
+      (let [^I32 k (cells-at toks i)]
+        (if (== want 0)
+          (do (if (== k (ct-function))
+                (do (let [^I32 name (math-name b toks i)]
+                      (if (< name 0)
+                        (return 0))
+                      (cells-push ops name)
+                      (cells-push ops 1))
+                    (set i (+ i 3)))
+                (if (== k (ct-lparen))
+                  (do (cells-push ops (mo-lparen))
+                      (cells-push ops 1)
+                      (set i (+ i 3)))
+                  (do (cells-push prog (pg-dim))
+                      (let [^I32 kind (dimension-kind prog b toks i)]
+                        (if (== kind (lk-none))
+                          (return 0))
+                        (cells-push prog kind))
+                      (set i (value-end toks i n))
+                      (set want 1)))))
+          (do (if (== k (ct-rparen))
+                (do (if (== (close-group prog ops) 0)
+                      (return 0))
+                    (set i (+ i 3)))
+                (if (== k (ct-comma))
+                  (do (pop-above prog ops 1)
+                      (if (== (bump-argc ops) 0)
+                        (return 0))
+                      (set i (+ i 3))
+                      (set want 0))
+                  (let [^I32 op (delim-op b toks i)]
+                    (if (< op 0)
+                      (return 0))
+                    (pop-above prog ops (precedence op))
+                    (cells-push ops op)
+                    (cells-push ops 0)
+                    (set i (+ i 3))
+                    (set want 0))))))
+        (set i (no-space toks i n))))
+    (if (!= want 1)
+      (return 0))
+    ;; EOF CLOSES WHAT IS STILL OPEN, which is CSS Syntax's own rule for an
+    ;; unterminated function rather than a leniency invented here -- the
+    ;; corpus writes `calc(min(1em, 21px) * 2` with no closing parenthesis
+    ;; at all, and means forty pixels by it.
+    (while (> (cells-len ops) 0)
+      (do (if (== (close-group prog ops) 0)
+            (return 0))))
+    (return 1)))
+
+;; ---- evaluating ------------------------------------------------------------
+
+(defn ^I32 mul-div-signed [^I32 a ^I32 b ^I32 d]
+  (comment "`mul-div` with signs, which its base-thousand split cannot hold.")
+  (if (< a 0)
+    (return (- 0 (mul-div (- 0 a) b d))))
+  (return (mul-div a b d)))
+
+(defn ^I32 div-one [^I32 a ^I32 b]
+  (comment "`a / b` where `b` is a number at `one`: the same scale in and")
+  (comment "out. Saturating, because dividing by a millionth is a thing a")
+  (comment "stylesheet can ask for and an i32 is not a thing that can")
+  (comment "answer it.")
+  (let [^I32 q (quot a b)]
+    (if (> q 1200) (return (px-limit)))
+    (if (< q -1200) (return (- 0 (px-limit))))
+    (return (clamp-px (+ (* q (one))
+                         (mul-div-signed (rem a b) (one) b))))))
+
+(defn ^I32 st-sort [^Cells stack ^I32 depth]
+  (comment "The sort of the entry `depth` from the top, counting from one.")
+  (return (cells-at stack (- (cells-len stack) (* depth 2)))))
+
+(defn ^I32 st-value [^Cells stack ^I32 depth]
+  (return (cells-at stack (+ (- (cells-len stack) (* depth 2)) 1))))
+
+(defn ^I32 push-entry [^:mut ^Cells stack ^I32 sort ^I32 v]
+  (cells-push stack sort)
+  (cells-push stack v)
+  (return 0))
+
+(defn ^I32 eval-times [^:mut ^Cells stack]
+  (comment "Multiplication. ONE SIDE MUST BE A NUMBER -- a length times a")
+  (comment "length is an area and CSS has no area -- and which side it is")
+  (comment "decides nothing else, since both orders mean the same product.")
+  (let [^I32 ta (st-sort stack 2)
+        ^I32 tb (st-sort stack 1)
+        ^I32 va (st-value stack 2)
+        ^I32 vb (st-value stack 1)]
+    (pop-cells stack 4)
+    (if (== ta (ev-number))
+      (do (if (== tb (ev-number))
+            (do (push-entry stack (ev-number) (mul-one-signed va vb))
+                (return 1)))
+          (push-entry stack (ev-length) (clamp-px (mul-one-signed vb va)))
+          (return 1)))
+    (if (== tb (ev-number))
+      (do (push-entry stack (ev-length) (clamp-px (mul-one-signed va vb)))
+          (return 1)))
+    (return 0)))
+
+(defn ^I32 eval-over [^:mut ^Cells stack]
+  (comment "Division. The RIGHT side must be a number, and zero is not one:")
+  (comment "CSS Values calls division by zero invalid rather than infinite.")
+  (let [^I32 tb (st-sort stack 1)
+        ^I32 vb (st-value stack 1)
+        ^I32 ta (st-sort stack 2)
+        ^I32 va (st-value stack 2)]
+    (pop-cells stack 4)
+    (if (!= tb (ev-number))
+      (return 0))
+    (if (== vb 0)
+      (return 0))
+    (push-entry stack ta (div-one va vb))
+    (return 1)))
+
+(defn ^I32 eval-sum [^:mut ^Cells stack ^I32 sign]
+  (comment "Addition and subtraction, which need the two sides to be the")
+  (comment "same sort and nothing else.")
+  (let [^I32 ta (st-sort stack 2)
+        ^I32 tb (st-sort stack 1)
+        ^I32 va (st-value stack 2)
+        ^I32 vb (st-value stack 1)]
+    (pop-cells stack 4)
+    (if (!= ta tb)
+      (return 0))
+    (if (== ta (ev-length))
+      (do (push-entry stack ta (clamp-px (+ va (* sign vb))))
+          (return 1)))
+    (push-entry stack ta (+ va (* sign vb)))
+    (return 1)))
+
+(defn ^I32 eval-pick [^:mut ^Cells stack ^I32 argc ^I32 biggest]
+  (comment "`min()` and `max()` over the top `argc` entries, which must all")
+  (comment "be the same sort. Order-independent, so popping them backwards")
+  (comment "costs nothing.")
+  (if (< argc 1)
+    (return 0))
+  (if (< (cells-len stack) (* argc 2))
+    (return 0))
+  (let [^I32 sort (st-sort stack 1)
+        ^:mut ^I32 best (st-value stack 1)
+        ^:mut ^I32 k 2]
+    (while (<= k argc)
+      (do (if (!= (st-sort stack k) sort)
+            (return 0))
+          (let [^I32 v (st-value stack k)]
+            (if (== biggest 1)
+              (do (if (> v best) (set best v)))
+              (do (if (< v best) (set best v)))))
+          (set k (+ k 1))))
+    (pop-cells stack (* argc 2))
+    (push-entry stack sort best)
+    (return 1)))
+
+(defn ^I32 eval-clamp [^:mut ^Cells stack]
+  (comment "`clamp(a, b, c)` is `max(a, min(b, c))`, and the spec says so in")
+  (comment "those words -- so a smaller maximum than minimum answers the")
+  (comment "minimum, which is not what a reading of `clamp` would guess.")
+  (let [^I32 t (st-sort stack 3)
+        ^I32 lo (st-value stack 3)
+        ^I32 v (st-value stack 2)
+        ^I32 hi (st-value stack 1)
+        ^:mut ^I32 r v]
+    (if (!= (st-sort stack 2) t) (return 0))
+    (if (!= (st-sort stack 1) t) (return 0))
+    (if (> r hi) (set r hi))
+    (if (< r lo) (set r lo))
+    (pop-cells stack 6)
+    (push-entry stack t r)
+    (return 1)))
+
+(defn ^:pub ^I32 eval-math [^:mut ^Cells stack ^Cells prog ^Cells ctx]
+  (comment "Run a program. Answers the sort; on success the one remaining")
+  (comment "entry is the answer, which `math-value` reads off.")
+  (let [^I32 n (cells-len prog)
+        ^:mut ^I32 j 0]
+    (while (< j n)
+      (let [^I32 op (cells-at prog j)]
+        (if (== op (pg-dim))
+          (do (let [^I32 v (cells-at prog (+ j 1))
+                    ^I32 kind (cells-at prog (+ j 2))]
+                (if (== kind (lk-number))
+                  (push-entry stack (ev-number) v)
+                  (do (if (== (dim-resolvable ctx kind) 0)
+                        (return (ev-invalid)))
+                      (push-entry stack (ev-length)
+                                  (resolve-dim ctx kind v)))))
+              (set j (+ j 3)))
+          (do (if (< (cells-len stack) 2)
+                (return (ev-invalid)))
+              (if (== op (pg-add))
+                (do (if (== (eval-sum stack 1) 0) (return (ev-invalid)))))
+              (if (== op (pg-sub))
+                (do (if (== (eval-sum stack -1) 0) (return (ev-invalid)))))
+              (if (== op (pg-mul))
+                (do (if (== (eval-times stack) 0) (return (ev-invalid)))))
+              (if (== op (pg-div))
+                (do (if (== (eval-over stack) 0) (return (ev-invalid)))))
+              (if (== op (pg-clamp))
+                (do (if (< (cells-len stack) 6) (return (ev-invalid)))
+                    (if (== (eval-clamp stack) 0) (return (ev-invalid)))))
+              (if (== op (pg-min))
+                (do (if (== (eval-pick stack (cells-at prog (+ j 1)) 0) 0)
+                      (return (ev-invalid)))
+                    (set j (+ j 1))))
+              (if (== op (pg-max))
+                (do (if (== (eval-pick stack (cells-at prog (+ j 1)) 1) 0)
+                      (return (ev-invalid)))
+                    (set j (+ j 1))))
+              (set j (+ j 1))))))
+    (if (!= (cells-len stack) 2)
+      (return (ev-invalid)))
+    (return (cells-at stack 0))))
+
+(defn ^:pub ^I32 math-value [^Cells stack]
+  (comment "The answer a successful `eval-math` left behind.")
+  (return (cells-at stack 1)))
+
+(defn ^:pub ^I32 math-probe [^:mut ^Cells prog ^:mut ^Cells ops
+                             ^:mut ^Cells stack ^:mut ^Cells ctx ^Blob b
+                             ^Cells toks]
+  (comment "The third number for the identity gate. The gate feeds it")
+  (comment "`clamp(1em, calc(2.54cm / 3 + 10%), 90px)`, which walks every")
+  (comment "path that could round differently between languages: a font-")
+  (comment "relative unit, a physical one, a division, a percentage against")
+  (comment "a basis, and a three-way comparison to pick among them.")
+  (let [^:mut ^I32 i 0]
+    (while (< i (ctx-size))
+      (do (cells-push ctx 0)
+          (set i (+ i 1)))))
+  (cells-set ctx (cx-font-size) 1024)
+  (cells-set ctx (cx-basis) 6400)
+  (cells-set ctx (cx-basis-ok) 1)
+  (if (!= (parse-math prog ops b toks) 1)
+    (return -1))
+  (let [^I32 sort (eval-math stack prog ctx)]
+    (if (!= sort (ev-length))
+      (return (- 0 sort)))
+    (return (math-value stack))))

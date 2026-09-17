@@ -1418,4 +1418,721 @@ public final class Cssvalues {
         }
         return ((k * 1000003) + v) + resolveViewport(lkVmax(), 100000000, 12800, 6400, 0);
     }
+    public static int popCells(nome.Port.Cells c, int n) {
+        // Remove `n` cells from the end.
+        // 
+        // `cells-drop` TRUNCATES TO A LENGTH -- it is the host's `set the
+        // length to n` -- and every use of it here wanted `remove n`. The
+        // two agree only when the stack holds exactly what is being
+        // popped, which is why the first test that failed was the first
+        // test with anything nested in it. Nothing in this file calls
+        // `cells-drop` directly any more.
+        nome.Port.cellsDrop(c, nome.Port.cellsLen(c) - n);
+        return 0;
+    }
+    public static int pgDim() {
+        return 1;
+    }
+    public static int pgAdd() {
+        return 2;
+    }
+    public static int pgSub() {
+        return 3;
+    }
+    public static int pgMul() {
+        return 4;
+    }
+    public static int pgDiv() {
+        return 5;
+    }
+    public static int pgMin() {
+        return 6;
+    }
+    public static int pgMax() {
+        return 7;
+    }
+    public static int pgClamp() {
+        return 8;
+    }
+    public static int moLparen() {
+        return 20;
+    }
+    public static int moCalc() {
+        return 21;
+    }
+    public static int evInvalid() {
+        return 0;
+    }
+    public static int evNumber() {
+        return 1;
+    }
+    public static int evLength() {
+        return 2;
+    }
+    public static int cxFontSize() {
+        return 0;
+    }
+    public static int cxRootFontSize() {
+        return 1;
+    }
+    public static int cxEx() {
+        return 2;
+    }
+    public static int cxRex() {
+        return 3;
+    }
+    public static int cxCh() {
+        return 4;
+    }
+    public static int cxRch() {
+        return 5;
+    }
+    public static int cxCap() {
+        return 6;
+    }
+    public static int cxRcap() {
+        return 7;
+    }
+    public static int cxIc() {
+        return 8;
+    }
+    public static int cxRic() {
+        return 9;
+    }
+    public static int cxLh() {
+        return 10;
+    }
+    public static int cxRlh() {
+        return 11;
+    }
+    public static int cxVw() {
+        return 12;
+    }
+    public static int cxVh() {
+        return 13;
+    }
+    public static int cxVertical() {
+        return 14;
+    }
+    public static int cxBasis() {
+        return 15;
+    }
+    public static int cxBasisOk() {
+        return 16;
+    }
+    public static int ctxSize() {
+        return 17;
+    }
+    public static int mulOneSigned(int a, int b) {
+        // `mul-one` with signs, which the unsigned one cannot have: its
+        // base-thousand split is a statement about digits and a negative
+        // has none.
+        if (a < 0) {
+            if (b < 0) {
+                return mulOne(0 - a, 0 - b);
+            }
+            return 0 - mulOne(0 - a, b);
+        }
+        if (b < 0) {
+            return 0 - mulOne(a, 0 - b);
+        }
+        return mulOne(a, b);
+    }
+    public static int unitMetric(nome.Port.Cells ctx, int kind) {
+        // What one of a font-relative unit is worth, in 1/64 of a pixel.
+        if (kind == lkEm()) {
+            return nome.Port.cellsAt(ctx, cxFontSize());
+        }
+        if (kind == lkRem()) {
+            return nome.Port.cellsAt(ctx, cxRootFontSize());
+        }
+        if (kind == lkEx()) {
+            return nome.Port.cellsAt(ctx, cxEx());
+        }
+        if (kind == lkRex()) {
+            return nome.Port.cellsAt(ctx, cxRex());
+        }
+        if (kind == lkCh()) {
+            return nome.Port.cellsAt(ctx, cxCh());
+        }
+        if (kind == lkRch()) {
+            return nome.Port.cellsAt(ctx, cxRch());
+        }
+        if (kind == lkCap()) {
+            return nome.Port.cellsAt(ctx, cxCap());
+        }
+        if (kind == lkRcap()) {
+            return nome.Port.cellsAt(ctx, cxRcap());
+        }
+        if (kind == lkIc()) {
+            return nome.Port.cellsAt(ctx, cxIc());
+        }
+        if (kind == lkRic()) {
+            return nome.Port.cellsAt(ctx, cxRic());
+        }
+        if (kind == lkLh()) {
+            return nome.Port.cellsAt(ctx, cxLh());
+        }
+        return nome.Port.cellsAt(ctx, cxRlh());
+    }
+    public static int isViewport(int kind) {
+        if (kind < lkVw()) {
+            return 0;
+        }
+        if (kind > lkVmax()) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int dimResolvable(nome.Port.Cells ctx, int kind) {
+        // Can this literal become a length here? A percentage cannot
+        // without a basis -- it IS a length with a basis and is nothing
+        // without one -- so it is refused rather than answered as zero.
+        if (kind == lkNumber()) {
+            return 1;
+        }
+        if (kind == lkNone()) {
+            return 0;
+        }
+        if (kind == lkPercent()) {
+            return nome.Port.cellsAt(ctx, cxBasisOk());
+        }
+        return 1;
+    }
+    public static int resolveDim(nome.Port.Cells ctx, int kind, int v) {
+        // One literal in 1/64 of a pixel. Only called where
+        // `dim-resolvable` says it can be.
+        if (kind == lkPx()) {
+            return v;
+        }
+        if (kind == lkPercent()) {
+            return clampPx(mulOneSigned(v, nome.Port.cellsAt(ctx, cxBasis())));
+        }
+        if (isViewport(kind) == 1) {
+            return resolveViewport(kind, v, nome.Port.cellsAt(ctx, cxVw()), nome.Port.cellsAt(ctx, cxVh()), nome.Port.cellsAt(ctx, cxVertical()));
+        }
+        return clampPx(mulOneSigned(v, unitMetric(ctx, kind)));
+    }
+    public static int mathName(byte[] b, nome.Port.Cells toks, int i) {
+        // Which math function a function token names, or -1.
+        if (fnNameIs(b, toks, i, 4, 99, 97, 108, 99) == 1) {
+            return moCalc();
+        }
+        if (fnNameIs(b, toks, i, 3, 109, 105, 110, -1) == 1) {
+            return pgMin();
+        }
+        if (fnNameIs(b, toks, i, 3, 109, 97, 120, -1) == 1) {
+            return pgMax();
+        }
+        if (fnNameIsClamp(b, toks, i) == 1) {
+            return pgClamp();
+        }
+        return -1;
+    }
+    public static int fnNameIsClamp(byte[] b, nome.Port.Cells toks, int i) {
+        // `clamp` is five code points, one past what `name-eq4` holds.
+        int at = nome.Port.cellsAt(toks, i + 1);
+        int end = (at + nome.Port.cellsAt(toks, i + 2)) - 1;
+        int j = at;
+        int k = 0;
+        while (j < end) {
+            if (k >= 5) {
+                return 0;
+            }
+            if (fold(Csstokens.nameCp(b, j, end)) != clampByte(k)) {
+                return 0;
+            }
+            j = Csstokens.nameNext(b, j, end);
+            k += 1;
+        }
+        if (k != 5) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int clampByte(int k) {
+        if (k == 0) {
+            return 99;
+        }
+        if (k == 1) {
+            return 108;
+        }
+        if (k == 2) {
+            return 97;
+        }
+        if (k == 3) {
+            return 109;
+        }
+        return 112;
+    }
+    public static int precedence(int op) {
+        if (op == pgAdd()) {
+            return 1;
+        }
+        if (op == pgSub()) {
+            return 1;
+        }
+        if (op == pgMul()) {
+            return 2;
+        }
+        if (op == pgDiv()) {
+            return 2;
+        }
+        return 0;
+    }
+    public static int delimOp(byte[] b, nome.Port.Cells toks, int i) {
+        // A one-byte delimiter as an operator, or -1.
+        if (nome.Port.cellsAt(toks, i + 2) != 1) {
+            return -1;
+        }
+        int c = nome.Port.blobU8(b, nome.Port.cellsAt(toks, i + 1));
+        if (c == 43) {
+            return pgAdd();
+        }
+        if (c == 45) {
+            return pgSub();
+        }
+        if (c == 42) {
+            return pgMul();
+        }
+        if (c == 47) {
+            return pgDiv();
+        }
+        return -1;
+    }
+    public static int emitOp(nome.Port.Cells prog, int op, int argc) {
+        nome.Port.cellsPush(prog, op);
+        if (op == pgMin()) {
+            nome.Port.cellsPush(prog, argc);
+        }
+        if (op == pgMax()) {
+            nome.Port.cellsPush(prog, argc);
+        }
+        return 0;
+    }
+    public static int popAbove(nome.Port.Cells prog, nome.Port.Cells ops, int level) {
+        // Move every operator at or above `level` off the stack and into
+        // the program, which is where left association comes from.
+        while (nome.Port.cellsLen(ops) >= 2) {
+            int top = nome.Port.cellsAt(ops, nome.Port.cellsLen(ops) - 2);
+            if (precedence(top) < level) {
+                return 0;
+            }
+            if (precedence(top) == 0) {
+                return 0;
+            }
+            emitOp(prog, top, 0);
+            popCells(ops, 2);
+        }
+        return 0;
+    }
+    public static int closeGroup(nome.Port.Cells prog, nome.Port.Cells ops) {
+        // A `)`: everything back to the nearest mark, then the mark's own
+        // operator if it is a function. Answers 0 if there was no mark,
+        // which is an unbalanced parenthesis.
+        popAbove(prog, ops, 1);
+        if (nome.Port.cellsLen(ops) < 2) {
+            return 0;
+        }
+        int mark = nome.Port.cellsAt(ops, nome.Port.cellsLen(ops) - 2);
+        int argc = nome.Port.cellsAt(ops, nome.Port.cellsLen(ops) - 1);
+        popCells(ops, 2);
+        if (mark == moLparen()) {
+            return 1;
+        }
+        if (mark == moCalc()) {
+            if (argc != 1) {
+                return 0;
+            }
+            return 1;
+        }
+        if (mark == pgClamp()) {
+            if (argc != 3) {
+                return 0;
+            }
+            emitOp(prog, mark, 0);
+            return 1;
+        }
+        if (argc < 1) {
+            return 0;
+        }
+        emitOp(prog, mark, argc);
+        return 1;
+    }
+    public static int valueEnd(nome.Port.Cells toks, int i, int n) {
+        // Past a literal: a dimension carries its unit in a token of its
+        // own and a number may carry an integer flag, both of which are
+        // part of the same value.
+        int j = i + 3;
+        while (j < n) {
+            if (nome.Port.cellsAt(toks, j) < 25) {
+                return j;
+            }
+            j += 3;
+        }
+        return n;
+    }
+    public static int bumpArgc(nome.Port.Cells ops) {
+        // A comma belongs to the nearest function mark. Answers 0 if the
+        // nearest mark is a plain parenthesis, where a comma is nothing.
+        if (nome.Port.cellsLen(ops) < 2) {
+            return 0;
+        }
+        int at = nome.Port.cellsLen(ops) - 1;
+        int mark = nome.Port.cellsAt(ops, at - 1);
+        if (precedence(mark) != 0) {
+            return 0;
+        }
+        if (mark == moLparen()) {
+            return 0;
+        }
+        if (mark == moCalc()) {
+            return 0;
+        }
+        nome.Port.cellsSet(ops, at, nome.Port.cellsAt(ops, at) + 1);
+        return 1;
+    }
+    public static int parseMath(nome.Port.Cells prog, nome.Port.Cells ops, byte[] b, nome.Port.Cells toks) {
+        // A whole value as a math program. A plain dimension compiles to
+        // one literal, so a caller has one path for `10px` and for
+        // `calc(1em + 2px)` alike.
+        // 
+        // `1px + 2px` WITHOUT A `calc()` IS NOT A SUM -- it is three
+        // component values -- so a value that does not start with a math
+        // function is required to be exactly one literal.
+        int n = nome.Port.cellsLen(toks);
+        int first = noSpace(toks, 0, n);
+        if (first >= n) {
+            return 0;
+        }
+        if (nome.Port.cellsAt(toks, first) != Csstokens.ctFunction()) {
+            int past = valueEnd(toks, first, n);
+            if (noSpace(toks, past, n) != n) {
+                return 0;
+            }
+            nome.Port.cellsPush(prog, pgDim());
+            int kind = dimensionKind(prog, b, toks, first);
+            if (kind == lkNone()) {
+                return 0;
+            }
+            nome.Port.cellsPush(prog, kind);
+            return 1;
+        }
+        return runMath(prog, ops, b, toks, first, n);
+    }
+    public static int runMath(nome.Port.Cells prog, nome.Port.Cells ops, byte[] b, nome.Port.Cells toks, int from, int n) {
+        // The shunting-yard proper. `want` alternates between a value and
+        // an operator, which is what makes `calc(1px 2px)` and `calc(+)`
+        // both fail without a rule of their own.
+        int i = from;
+        int want = 0;
+        while (i < n) {
+            int k = nome.Port.cellsAt(toks, i);
+            if (want == 0) {
+                if (k == Csstokens.ctFunction()) {
+                    int name = mathName(b, toks, i);
+                    if (name < 0) {
+                        return 0;
+                    }
+                    nome.Port.cellsPush(ops, name);
+                    nome.Port.cellsPush(ops, 1);
+                    i += 3;
+                } else if (k == Csstokens.ctLparen()) {
+                    nome.Port.cellsPush(ops, moLparen());
+                    nome.Port.cellsPush(ops, 1);
+                    i += 3;
+                } else {
+                    nome.Port.cellsPush(prog, pgDim());
+                    int kind = dimensionKind(prog, b, toks, i);
+                    if (kind == lkNone()) {
+                        return 0;
+                    }
+                    nome.Port.cellsPush(prog, kind);
+                    i = valueEnd(toks, i, n);
+                    want = 1;
+                }
+            } else {
+                if (k == Csstokens.ctRparen()) {
+                    if (closeGroup(prog, ops) == 0) {
+                        return 0;
+                    }
+                    i += 3;
+                } else if (k == Csstokens.ctComma()) {
+                    popAbove(prog, ops, 1);
+                    if (bumpArgc(ops) == 0) {
+                        return 0;
+                    }
+                    i += 3;
+                    want = 0;
+                } else {
+                    int op = delimOp(b, toks, i);
+                    if (op < 0) {
+                        return 0;
+                    }
+                    popAbove(prog, ops, precedence(op));
+                    nome.Port.cellsPush(ops, op);
+                    nome.Port.cellsPush(ops, 0);
+                    i += 3;
+                    want = 0;
+                }
+            }
+            i = noSpace(toks, i, n);
+        }
+        if (want != 1) {
+            return 0;
+        }
+        while (nome.Port.cellsLen(ops) > 0) {
+            if (closeGroup(prog, ops) == 0) {
+                return 0;
+            }
+        }
+        return 1;
+    }
+    public static int mulDivSigned(int a, int b, int d) {
+        // `mul-div` with signs, which its base-thousand split cannot hold.
+        if (a < 0) {
+            return 0 - mulDiv(0 - a, b, d);
+        }
+        return mulDiv(a, b, d);
+    }
+    public static int divOne(int a, int b) {
+        // `a / b` where `b` is a number at `one`: the same scale in and
+        // out. Saturating, because dividing by a millionth is a thing a
+        // stylesheet can ask for and an i32 is not a thing that can
+        // answer it.
+        int q = a / b;
+        if (q > 1200) {
+            return pxLimit();
+        }
+        if (q < -1200) {
+            return 0 - pxLimit();
+        }
+        return clampPx((q * one()) + mulDivSigned(a % b, one(), b));
+    }
+    public static int stSort(nome.Port.Cells stack, int depth) {
+        // The sort of the entry `depth` from the top, counting from one.
+        return nome.Port.cellsAt(stack, nome.Port.cellsLen(stack) - (depth * 2));
+    }
+    public static int stValue(nome.Port.Cells stack, int depth) {
+        return nome.Port.cellsAt(stack, (nome.Port.cellsLen(stack) - (depth * 2)) + 1);
+    }
+    public static int pushEntry(nome.Port.Cells stack, int sort, int v) {
+        nome.Port.cellsPush(stack, sort);
+        nome.Port.cellsPush(stack, v);
+        return 0;
+    }
+    public static int evalTimes(nome.Port.Cells stack) {
+        // Multiplication. ONE SIDE MUST BE A NUMBER -- a length times a
+        // length is an area and CSS has no area -- and which side it is
+        // decides nothing else, since both orders mean the same product.
+        int ta = stSort(stack, 2);
+        int tb = stSort(stack, 1);
+        int va = stValue(stack, 2);
+        int vb = stValue(stack, 1);
+        popCells(stack, 4);
+        if (ta == evNumber()) {
+            if (tb == evNumber()) {
+                pushEntry(stack, evNumber(), mulOneSigned(va, vb));
+                return 1;
+            }
+            pushEntry(stack, evLength(), clampPx(mulOneSigned(vb, va)));
+            return 1;
+        }
+        if (tb == evNumber()) {
+            pushEntry(stack, evLength(), clampPx(mulOneSigned(va, vb)));
+            return 1;
+        }
+        return 0;
+    }
+    public static int evalOver(nome.Port.Cells stack) {
+        // Division. The RIGHT side must be a number, and zero is not one:
+        // CSS Values calls division by zero invalid rather than infinite.
+        int tb = stSort(stack, 1);
+        int vb = stValue(stack, 1);
+        int ta = stSort(stack, 2);
+        int va = stValue(stack, 2);
+        popCells(stack, 4);
+        if (tb != evNumber()) {
+            return 0;
+        }
+        if (vb == 0) {
+            return 0;
+        }
+        pushEntry(stack, ta, divOne(va, vb));
+        return 1;
+    }
+    public static int evalSum(nome.Port.Cells stack, int sign) {
+        // Addition and subtraction, which need the two sides to be the
+        // same sort and nothing else.
+        int ta = stSort(stack, 2);
+        int tb = stSort(stack, 1);
+        int va = stValue(stack, 2);
+        int vb = stValue(stack, 1);
+        popCells(stack, 4);
+        if (ta != tb) {
+            return 0;
+        }
+        if (ta == evLength()) {
+            pushEntry(stack, ta, clampPx(va + (sign * vb)));
+            return 1;
+        }
+        pushEntry(stack, ta, va + (sign * vb));
+        return 1;
+    }
+    public static int evalPick(nome.Port.Cells stack, int argc, int biggest) {
+        // `min()` and `max()` over the top `argc` entries, which must all
+        // be the same sort. Order-independent, so popping them backwards
+        // costs nothing.
+        if (argc < 1) {
+            return 0;
+        }
+        if (nome.Port.cellsLen(stack) < (argc * 2)) {
+            return 0;
+        }
+        int sort = stSort(stack, 1);
+        int best = stValue(stack, 1);
+        int k = 2;
+        while (k <= argc) {
+            if (stSort(stack, k) != sort) {
+                return 0;
+            }
+            int v = stValue(stack, k);
+            if (biggest == 1) {
+                if (v > best) {
+                    best = v;
+                }
+            } else {
+                if (v < best) {
+                    best = v;
+                }
+            }
+            k += 1;
+        }
+        popCells(stack, argc * 2);
+        pushEntry(stack, sort, best);
+        return 1;
+    }
+    public static int evalClamp(nome.Port.Cells stack) {
+        // `clamp(a, b, c)` is `max(a, min(b, c))`, and the spec says so in
+        // those words -- so a smaller maximum than minimum answers the
+        // minimum, which is not what a reading of `clamp` would guess.
+        int t = stSort(stack, 3);
+        int lo = stValue(stack, 3);
+        int v = stValue(stack, 2);
+        int hi = stValue(stack, 1);
+        int r = v;
+        if (stSort(stack, 2) != t) {
+            return 0;
+        }
+        if (stSort(stack, 1) != t) {
+            return 0;
+        }
+        if (r > hi) {
+            r = hi;
+        }
+        if (r < lo) {
+            r = lo;
+        }
+        popCells(stack, 6);
+        pushEntry(stack, t, r);
+        return 1;
+    }
+    public static int evalMath(nome.Port.Cells stack, nome.Port.Cells prog, nome.Port.Cells ctx) {
+        // Run a program. Answers the sort; on success the one remaining
+        // entry is the answer, which `math-value` reads off.
+        int n = nome.Port.cellsLen(prog);
+        int j = 0;
+        while (j < n) {
+            int op = nome.Port.cellsAt(prog, j);
+            if (op == pgDim()) {
+                int v = nome.Port.cellsAt(prog, j + 1);
+                int kind = nome.Port.cellsAt(prog, j + 2);
+                if (kind == lkNumber()) {
+                    pushEntry(stack, evNumber(), v);
+                } else {
+                    if (dimResolvable(ctx, kind) == 0) {
+                        return evInvalid();
+                    }
+                    pushEntry(stack, evLength(), resolveDim(ctx, kind, v));
+                }
+                j += 3;
+            } else {
+                if (nome.Port.cellsLen(stack) < 2) {
+                    return evInvalid();
+                }
+                if (op == pgAdd()) {
+                    if (evalSum(stack, 1) == 0) {
+                        return evInvalid();
+                    }
+                }
+                if (op == pgSub()) {
+                    if (evalSum(stack, -1) == 0) {
+                        return evInvalid();
+                    }
+                }
+                if (op == pgMul()) {
+                    if (evalTimes(stack) == 0) {
+                        return evInvalid();
+                    }
+                }
+                if (op == pgDiv()) {
+                    if (evalOver(stack) == 0) {
+                        return evInvalid();
+                    }
+                }
+                if (op == pgClamp()) {
+                    if (nome.Port.cellsLen(stack) < 6) {
+                        return evInvalid();
+                    }
+                    if (evalClamp(stack) == 0) {
+                        return evInvalid();
+                    }
+                }
+                if (op == pgMin()) {
+                    if (evalPick(stack, nome.Port.cellsAt(prog, j + 1), 0) == 0) {
+                        return evInvalid();
+                    }
+                    j += 1;
+                }
+                if (op == pgMax()) {
+                    if (evalPick(stack, nome.Port.cellsAt(prog, j + 1), 1) == 0) {
+                        return evInvalid();
+                    }
+                    j += 1;
+                }
+                j += 1;
+            }
+        }
+        if (nome.Port.cellsLen(stack) != 2) {
+            return evInvalid();
+        }
+        return nome.Port.cellsAt(stack, 0);
+    }
+    public static int mathValue(nome.Port.Cells stack) {
+        // The answer a successful `eval-math` left behind.
+        return nome.Port.cellsAt(stack, 1);
+    }
+    public static int mathProbe(nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, byte[] b, nome.Port.Cells toks) {
+        // The third number for the identity gate. The gate feeds it
+        // `clamp(1em, calc(2.54cm / 3 + 10%), 90px)`, which walks every
+        // path that could round differently between languages: a font-
+        // relative unit, a physical one, a division, a percentage against
+        // a basis, and a three-way comparison to pick among them.
+        int i = 0;
+        while (i < ctxSize()) {
+            nome.Port.cellsPush(ctx, 0);
+            i += 1;
+        }
+        nome.Port.cellsSet(ctx, cxFontSize(), 1024);
+        nome.Port.cellsSet(ctx, cxBasis(), 6400);
+        nome.Port.cellsSet(ctx, cxBasisOk(), 1);
+        if (parseMath(prog, ops, b, toks) != 1) {
+            return -1;
+        }
+        int sort = evalMath(stack, prog, ctx);
+        if (sort != evLength()) {
+            return 0 - sort;
+        }
+        return mathValue(stack);
+    }
 }
