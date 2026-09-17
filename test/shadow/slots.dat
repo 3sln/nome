@@ -113,3 +113,77 @@
 |             "t"
 |       <!-- c -->
 |       "t"
+
+#data
+<div><template shadowrootmode=open><p><slot></slot></p></template>hello</div>
+#errors
+#document
+| <html>
+|   <head>
+|   <body>
+|     <div>
+|       shadow open
+|         <p>
+|           <slot>
+|             assigned
+|               "hello"
+|       "hello"
+#flat
+| <html>
+|   <head>
+|   <body>
+|     <div>
+|       <p>
+|         "hello"
+
+#data
+<div><template shadowrootmode=open><slot>fallback</slot></template></div>
+#errors
+#document
+| <html>
+|   <head>
+|   <body>
+|     <div>
+|       shadow open
+|         <slot>
+|           "fallback"
+#flat
+| <html>
+|   <head>
+|   <body>
+|     <div>
+|       "fallback"
+
+#data
+<div><template shadowrootmode=open><slot name=a>A?</slot><slot>rest</slot></template><b slot=a>A</b>t</div>
+#errors
+#document
+| <html>
+|   <head>
+|   <body>
+|     <div>
+|       shadow open
+|         <slot>
+|           name="a"
+|           assigned
+|             <b>
+|               slot="a"
+|               "A"
+|           "A?"
+|         <slot>
+|           assigned
+|             "t"
+|           "rest"
+|       <b>
+|         slot="a"
+|         "A"
+|       "t"
+#flat
+| <html>
+|   <head>
+|   <body>
+|     <div>
+|       <b>
+|         slot="a"
+|         "A"
+|       "t"

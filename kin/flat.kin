@@ -1,0 +1,139 @@
+;; P2.8c: the flattened tree.
+;;
+;; The tree LAYOUT walks, where a shadow host is replaced by its shadow tree
+;; and every `<slot>` by what was assigned to it -- or, when nothing was, by
+;; the slot's own children, which is what fallback content means.
+;;
+;; CHILDREN AT A TIME, not an iterator. A flattened `next sibling` would have
+;; to know how the node was REACHED -- as a slot's assignment or as a plain
+;; child -- and there is nowhere to keep that. Answering a node's flattened
+;; children in one go needs no such memory, and it is what a box tree wants
+;; anyway: layout walks a node's children, not a node's successor.
+(ns nome.flat
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.port :refer [cells-len cells-at cells-push cells-drop cells-set]]
+            [nome.dom :refer [nf-kind nf-parent nf-next nf-tag nf-shadow
+                              nk-element nk-shadow node-at first-child]]
+            [nome.tags :refer [tag-slot]]
+            [nome.slots :refer [slot-of]]
+            [kin.lang :refer [defn declarefn return let set while if comment
+                              do + - * < > <= >= == != quot]]))
+
+(declarefn is-slot)
+(declarefn push-reversed)
+(declarefn push-assigned)
+(declarefn host-of)
+(declarefn reverse-run)
+
+(defn ^I32 is-slot [^Cells nodes ^I32 n]
+  (if (!= (node-at nodes n (nf-kind)) (nk-element))
+    (return 0))
+  (if (== (node-at nodes n (nf-tag)) (tag-slot))
+    (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 shadow-base [^Cells nodes ^I32 n]
+  (comment "Where a node's flattened children come from: its shadow root if")
+  (comment "it has one, and itself otherwise. A HOST'S OWN CHILDREN ARE NOT")
+  (comment "ITS FLATTENED CHILDREN -- they reach the flattened tree only")
+  (comment "through the slots that took them, which is the whole point of a")
+  (comment "shadow tree.")
+  (if (== (node-at nodes n (nf-kind)) (nk-element))
+    (let [^I32 sh (node-at nodes n (nf-shadow))]
+      (if (>= sh 0)
+        (if (== (node-at nodes sh (nf-kind)) (nk-shadow))
+          (return sh)))))
+  (return n))
+
+(defn ^I32 host-of [^Cells nodes ^I32 slot]
+  (comment "The shadow host whose children a slot may take.")
+  (let [^:mut ^I32 at slot]
+    (while (>= at 0)
+      (do (if (== (node-at nodes at (nf-kind)) (nk-shadow))
+            (return (node-at nodes at (nf-parent))))
+          (set at (node-at nodes at (nf-parent)))))
+    (return -1)))
+
+(defn ^I32 push-reversed [^:mut ^Cells stack ^Cells nodes ^I32 parent]
+  (comment "A node's children onto the stack, LAST FIRST, so that popping")
+  (comment "them yields tree order.")
+  (let [^I32 mark (cells-len stack)
+        ^:mut ^I32 c (first-child nodes parent)
+        ^:mut ^I32 count 0]
+    (while (>= c 0)
+      (do (cells-push stack c)
+          (set count (+ count 1))
+          (set c (node-at nodes c (nf-next)))))
+    (reverse-run stack mark count)
+    (return count)))
+
+(defn ^I32 push-assigned [^:mut ^Cells stack ^Cells nodes ^Cells slotof
+                          ^I32 slot]
+  (comment "What a slot took, last first. Answers how many -- zero meaning")
+  (comment "the slot shows its own children instead.")
+  (let [^I32 host (host-of nodes slot)]
+    (if (< host 0)
+      (return 0))
+    (let [^I32 mark (cells-len stack)
+          ^:mut ^I32 c (first-child nodes host)
+          ^:mut ^I32 count 0]
+      (while (>= c 0)
+        (do (if (== (slot-of slotof c) slot)
+              (do (cells-push stack c)
+                  (set count (+ count 1))))
+            (set c (node-at nodes c (nf-next)))))
+      (reverse-run stack mark count)
+      (return count))))
+
+(defn ^I32 reverse-run [^:mut ^Cells stack ^I32 at ^I32 count]
+  (let [^:mut ^I32 i 0]
+    (while (< i (quot count 2))
+      (do (let [^I32 a (cells-at stack (+ at i))
+                ^I32 b (cells-at stack (+ at (- (- count 1) i)))]
+            (cells-set stack (+ at i) b)
+            (cells-set stack (+ at (- (- count 1) i)) a))
+          (set i (+ i 1))))
+    (return count)))
+
+(defn ^:pub ^I32 flat-children [^:mut ^Cells out ^:mut ^Cells stack
+                                ^Cells nodes ^Cells slotof ^I32 n]
+  (comment "A node's flattened children, in order, pushed onto `out`.")
+  (comment "Answers how many.")
+  (comment "")
+  (comment "A STACK RATHER THAN A RECURSION, because a slot's fallback may")
+  (comment "hold another slot and how deeply a document nests its shadow")
+  (comment "trees is the document's to choose (D83).")
+  (let [^I32 mark (cells-len out)
+        ^I32 base (cells-len stack)]
+    ;; Bound first: a read of  inside a call that also takes it is
+    ;; the one thing Rust refuses.
+    (let [^I32 from (shadow-base nodes n)]
+      (push-reversed stack nodes from))
+    (while (> (cells-len stack) base)
+      (let [^I32 c (cells-at stack (- (cells-len stack) 1))]
+        (cells-drop stack (- (cells-len stack) 1))
+        (if (== (is-slot nodes c) 1)
+          (do (if (== (push-assigned stack nodes slotof c) 0)
+                (push-reversed stack nodes c)))
+          (cells-push out c))))
+    (return (- (cells-len out) mark))))
+
+(defn ^:pub ^I32 probe [^:mut ^Cells out ^:mut ^Cells stack ^Cells nodes
+                        ^Cells slotof ^I32 root]
+  (comment "Through the identity gate: every node's flattened child count")
+  (comment "and the nodes themselves, mixed -- so four languages have to")
+  (comment "agree about the ORDER a slot's assignments come back in and not")
+  (comment "only about how many there are.")
+  (let [^I32 n (quot (cells-len nodes) 13)
+        ^:mut ^I32 acc 0
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (cells-drop out 0)
+          (let [^I32 got (flat-children out stack nodes slotof i)
+                ^:mut ^I32 k 0]
+            (set acc (+ (* acc 31) got))
+            (while (< k got)
+              (do (set acc (+ (* acc 31) (cells-at out k)))
+                  (set k (+ k 1)))))
+          (set i (+ i 1))))
+    (return acc)))

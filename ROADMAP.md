@@ -638,7 +638,24 @@ live with it.
     not a slottable. The serializer prints the assignment by reference under
     an `assigned` line; the nodes are still the host's children and are still
     printed there, because an assignment is not tree structure.
-  - [ ] `<slot>` matching in the flattened tree, which is P2.8's other half and
+  - [x] **The flattened tree.** `kin/flat.kin`: what layout walks, where a
+    host is replaced by its shadow tree and a slot by what was assigned to
+    it, or by its own children when nothing was.
+
+    **Children at a time, not an iterator.** A flattened `next sibling` would
+    have to know how the node was REACHED — as a slot's assignment or as a
+    plain child — and there is nowhere to keep that. A node's flattened
+    children need no such memory, and it is what a box tree wants anyway:
+    layout walks a node's children, not a node's successor.
+
+    A stack rather than a recursion, because a slot's fallback may hold
+    another slot and how deeply a document nests shadow trees is the
+    document's to choose (D83).
+
+    The `.dat` format gains a `#flat` section — an extra assertion on the
+    same parse. Three more fixtures: a slot inside an element, fallback
+    content shown, and fallback content hidden by an assignment.
+  - [ ] `<slot>` matching in a SELECTOR, which is P2.8's other half and
     belongs with the cascade rather than the parser.
   - [ ] `shadowrootcustomelementregistry`, which needs the registry (P2.12).
 - [x] **P2.9 — CSS tokenizer and parser**, Syntax L3.
@@ -1242,6 +1259,7 @@ would rather kin stayed still).
 | [ ] | D42 | A probe that decides whether to emit must not itself emit | `a&amp;b` came out `charref, "a", "b"`: deciding whether to flush the pending text requires knowing whether this is a reference, and finding that out had already emitted one. The parse functions are pure and the caller emits |
 | [ ] | D40 | Go's unit is `{:name <package> :qualified <import path>}` on the target, not a kin change | kin already carries both: `unit-import` reads `:qualified` for a header, `default-cross-unit` reads `:name` for a reference. The target describes its own language, as `:reserved` and `:local-name` do |
 | [ ] | D41 | `emit` always emits every source, never one | A namespace resolves a reference against what another EXPORTS, and a generated namespace's exports exist only once it is analysed. `emit-all!` walks the DAG and is atomic over the batch |
+| [ ] | D126 | The flattened tree answers a node's CHILDREN, not its successor | A flattened `next sibling` would have to know how the node was reached -- as a slot's assignment or as a plain child -- and there is nowhere to keep that. Children at a time needs no memory of the walk, and it is the shape layout wants: a box tree is built from a node's children |
 | [ ] | D125 | A slot's assignment is stored ONE WAY and derived the other | `slotof[n]` is the slot a node went to; a slot's list is the host's children whose `slotof` is that slot, in tree order. Storing the list as well would be storing the same fact twice, and two copies of a fact are a chance for them to disagree -- which is the bug an arena is supposed to make impossible |
 | [ ] | D124 | A pipeline's exit status is the gate, and reading its tail is not | The identity gate had been failing on the Rust arm for a commit, because `check … \| tail -3` shows three of four targets and the pipeline's status is `tail`'s. The rule is to read what the gate RETURNS; a gate whose output is skimmed is a gate that has been turned off |
 | [ ] | D123 | `*\|div` is a type selector and reading the `*` as a universal made it match everything | The prefix has to ride in the compiled instruction, not be consumed and forgotten. The corpus could not catch it: WPT builds its namespaced elements with `createElementNS`, nome does not run script, and the four rows that would have failed were already excluded for want of the elements |

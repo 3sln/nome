@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"nome/dom"
 	"nome/port"
+	"nome/flat"
 	"nome/slots"
 	"nome/tags"
 	"nome/tree"
@@ -221,8 +222,25 @@ func (d doc) self(n, depth int32, out *strings.Builder) {
 
 type tcase struct {
 	data, want string
+	flat       string
 	fragment   string
 	scriptOn   bool
+}
+
+// flatWalk prints the FLATTENED tree -- what layout walks, where a host is
+// replaced by its shadow tree and a slot by what was assigned to it, or by
+// its own children when nothing was. nome's notation: html5lib has none,
+// because html5lib predates shadow trees. See test/shadow/README.md.
+func (d doc) flatWalk(n, depth int32, out *strings.Builder) {
+	if d.field(n, dom.NfKind()) != dom.NkDocument() {
+		d.self(n, depth, out)
+		depth++
+	}
+	kids, stack := port.NewCells(), port.NewCells()
+	got := flat.FlatChildren(kids, stack, d.nodes, d.slotof, n)
+	for i := int32(0); i < got; i++ {
+		d.flatWalk(port.CellsAt(kids, i), depth, out)
+	}
 }
 
 func cases(src string) []tcase {
@@ -239,8 +257,20 @@ func cases(src string) []tcase {
 			t.fragment, _, _ = strings.Cut(rest, "\n")
 		}
 		t.scriptOn = strings.Contains(block, "\n#script-on\n")
+		if k := strings.Index(block, "\n#flat\n"); k >= 0 {
+			rest := block[k+len("\n#flat\n"):]
+			t.flat = strings.TrimRight(rest, "\n")
+			if j := strings.Index(t.flat, "\n#"); j >= 0 {
+				t.flat = t.flat[:j]
+			}
+		}
 		if k := strings.Index(block, "\n#document\n"); k >= 0 {
 			t.want = strings.TrimRight(block[k+len("\n#document\n"):], "\n")
+			// A `#document` runs to the next section, which until `#flat`
+			// there never was one of -- so it used to run to the end.
+			if j := strings.Index(t.want, "\n#"); j >= 0 {
+				t.want = t.want[:j]
+			}
 		}
 		out = append(out, t)
 	}
@@ -293,9 +323,20 @@ func main() {
 						d.walk(c, 0, &got)
 					}
 				}
+				// A `#flat` SECTION IS AN EXTRA ASSERTION on the same parse,
+				// not a different one: the case still says what the tree is
+				// and then says what the flattened tree is.
+				if t.flat != "" {
+					got.WriteString("#flat\n")
+					d.flatWalk(d.root, 0, &got)
+				}
 			}()
+			want := t.want
+			if t.flat != "" {
+				want = want + "\n#flat\n" + t.flat
+			}
 			g := strings.TrimRight(got.String(), "\n")
-			if g == t.want {
+			if g == want {
 				pass++
 				continue
 			}
@@ -308,7 +349,7 @@ func main() {
 					where = " [in " + t.fragment + "]"
 				}
 				fmt.Printf("    %s: %q%s\n      want\n%s\n      got\n%s\n",
-					base, t.data, where, indent(t.want), indent(g))
+					base, t.data, where, indent(want), indent(g))
 			}
 		}
 	}

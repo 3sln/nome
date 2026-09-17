@@ -65,3 +65,16 @@ nodes **by reference**, under an `assigned` line beneath the slot. They are
 still the host's children and are still printed there too — an assignment is
 not tree structure, and printing it as though it were would be claiming
 something the arena does not say.
+
+## The `#flat` section
+
+A case may add a `#flat` section after its `#document`, and it is an **extra
+assertion on the same parse**, not a different one: the case says what the
+tree is, and then says what the *flattened* tree is — what layout walks, where
+a host is replaced by its shadow tree and a slot by what was assigned to it,
+or by its own children when nothing was.
+
+Sources: [DOM, *flattened tree*](https://dom.spec.whatwg.org/#flatten) and
+[HTML, *slot fallback*](https://html.spec.whatwg.org/multipage/scripting.html#the-slot-element)
+— a slot with no assigned nodes shows its children, and those children are
+not in the flattened tree when it does have some.
