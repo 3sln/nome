@@ -625,14 +625,12 @@ public static class Tree {
                 return 0;
             }
             if (t == Tags.TagHtml()) {
-                if (last == 0) {
-                    if (Stg(st, StHead()) < 0) {
-                        Sts(st, StMode(), MBeforeHead());
-                    } else {
-                        Sts(st, StMode(), MAfterHead());
-                    }
-                    return 0;
+                if (Stg(st, StHead()) < 0) {
+                    Sts(st, StMode(), MBeforeHead());
+                } else {
+                    Sts(st, StMode(), MAfterHead());
                 }
+                return 0;
             }
             if (last == 1) {
                 Sts(st, StMode(), MInBody());
@@ -654,6 +652,17 @@ public static class Tree {
         }
         return -1;
     }
+    internal static int LastTemplate(nome.Port.Cells nodes, nome.Port.Cells stack) {
+        // The stack position of the innermost `template`, or -1.
+        int i = nome.Port.CellsLen(stack) - 1;
+        while (i >= 0) {
+            if (Dom.NodeAt(nodes, nome.Port.CellsAt(stack, i), Dom.NfTag()) == Tags.TagTemplate()) {
+                return i;
+            }
+            i -= 1;
+        }
+        return -1;
+    }
     public static int FosterInto(nome.Port.Cells nodes, nome.Port.Cells stack) {
         // FOSTER PARENTING: where a node goes when it would otherwise land
         // inside a table but is not allowed to.
@@ -663,7 +672,19 @@ public static class Tree {
         // character in a table render where an author would expect. This
         // is the half that answers which parent; `foster-mark` answers
         // which sibling to go in front of.
+        // 
+        // A TEMPLATE LOWER IN THE STACK THAN THE TABLE WINS, and that is the
+        // step this function was missing. `<table><template><tr><div>` puts
+        // the `div` inside the template's content and not outside the
+        // table -- a template is a document of its own, so fostering out of
+        // a table inside one stops at the template rather than escaping it.
+        // The comparison also answers the case with a template and NO table,
+        // since -1 is lower than every stack position.
         int ti = LastTable(nodes, stack);
+        int tp = LastTemplate(nodes, stack);
+        if (tp > ti) {
+            return nome.Port.CellsAt(stack, tp);
+        }
         if (ti < 0) {
             return nome.Port.CellsAt(stack, 0);
         }
@@ -681,6 +702,9 @@ public static class Tree {
         // The table to insert in front of, or -1 to append.
         int ti = LastTable(nodes, stack);
         if (ti < 0) {
+            return -1;
+        }
+        if (LastTemplate(nodes, stack) > ti) {
             return -1;
         }
         int t = nome.Port.CellsAt(stack, ti);
@@ -797,17 +821,44 @@ public static class Tree {
         Dom.InsertBefore(nodes, parent, tn, mark);
         return tn;
     }
-    public static int InsertChars(byte[] b, nome.Port.Cells nodes, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells st) {
-        // The character token in the state cells, into the tree.
+    internal static int InsertCharsAs(byte[] b, nome.Port.Cells nodes, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells st, int nul) {
+        // The character token in the state cells, into the tree. `nul` is
+        // `text-span`'s mode: 0 as-written, 2 with a NUL become U+FFFD.
+        // 
+        // A NUL ARRIVES AS A CHARACTER REFERENCE TOKEN of its own, which is
+        // what lets the two rules be told apart at all: HTML content IGNORES
+        // it and foreign content REPLACES it, and a tree builder cannot
+        // ignore part of a span.
+        if (Stg(st, StKind()) == TCharref()) {
+            if (Stg(st, StA()) == 0) {
+                if (nul != 2) {
+                    return -1;
+                }
+            }
+        }
         int at = nome.Port.CellsLen(text);
         int parent = InsertParent(nodes, stack, st);
         int mark = InsertMark(nodes, stack, st);
         if (Stg(st, StKind()) == TCharref()) {
-            Dom.TextPush(text, Stg(st, StA()));
+            if (nul == 2) {
+                Dom.TextPush(text, Dom.NulFix(Stg(st, StA())));
+            } else {
+                Dom.TextPush(text, Stg(st, StA()));
+            }
         } else {
-            Dom.TextSpan(text, b, Stg(st, StA()), Stg(st, StB()), 0);
+            Dom.TextSpan(text, b, Stg(st, StA()), Stg(st, StB()), nul);
         }
         return InsertRun(nodes, stack, at, Dom.TextLen(text, at), parent, mark);
+    }
+    public static int InsertChars(byte[] b, nome.Port.Cells nodes, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells st) {
+        return InsertCharsAs(b, nodes, text, stack, st, 0);
+    }
+    public static int InsertCharsFixed(byte[] b, nome.Port.Cells nodes, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells st) {
+        // FOREIGN CONTENT REPLACES A NUL WHERE HTML IGNORES IT. One of the
+        // few places the two disagree about a CHARACTER rather than about
+        // an element: a NUL inside an `<svg>` is a replacement character,
+        // and the same NUL inside a `<div>` is nothing at all.
+        return InsertCharsAs(b, nodes, text, stack, st, 2);
     }
     internal static int IfParent(int given, int fallback) {
         // `-1` means "wherever the current node is"; anything else is a
@@ -827,12 +878,12 @@ public static class Tree {
     public static int InsertComment(byte[] b, nome.Port.Cells nodes, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells st, int parent) {
         // A comment, or a processing instruction -- the two go in the same
         // places and differ only in what the node holds.
-        int at = Dom.TextSpan(text, b, Stg(st, StA()), Stg(st, StB()), 0);
+        int at = Dom.TextSpan(text, b, Stg(st, StA()), Stg(st, StB()), 2);
         int cn = Dom.NewNode(nodes, CommentKind(st), at, Dom.TextLen(text, at));
         int here = InsertParent(nodes, stack, st);
         int to = IfParent(parent, here);
         if (Stg(st, StKind()) == TPi()) {
-            int da = Dom.TextSpan(text, b, Stg(st, StData()), Stg(st, StDataSpan()), 0);
+            int da = Dom.TextSpan(text, b, Stg(st, StData()), Stg(st, StDataSpan()), 2);
             Dom.NodePut(nodes, cn, Dom.NfData(), da);
             Dom.NodePut(nodes, cn, Dom.NfDataSpan(), Dom.TextLen(text, da));
         }
@@ -1148,9 +1199,16 @@ public static class Tree {
     }
     internal static int AaaParent(nome.Port.Cells nodes, int ancestor) {
         // Where the rebuilt subtree goes -- beside a table rather than in
-        // it, if the common ancestor is one of the table parts.
+        // it, if the common ancestor is one of the table parts, and inside a
+        // template's CONTENT if it is a template.
+        // 
+        // The spec reaches both by saying `the appropriate place for
+        // inserting a node, using commonAncestor as the override target`,
+        // and the template step is the last one in that algorithm -- so
+        // reparenting `<template><i><menu>Foo</i>` put the rebuilt `menu` on
+        // the template element, beside its content rather than in it.
         if (HoldsNoText(Dom.NodeAt(nodes, ancestor, Dom.NfTag())) == 0) {
-            return ancestor;
+            return IntoContent(nodes, ancestor);
         }
         int p = Dom.NodeAt(nodes, ancestor, Dom.NfParent());
         if (p >= 0) {
@@ -1772,6 +1830,9 @@ public static class Tree {
         if (tag == Tags.TagTitle()) {
             return 1;
         }
+        if (tag == Tags.TagTemplate()) {
+            return 1;
+        }
         return 0;
     }
     internal static int DropHead(nome.Port.Cells nodes, nome.Port.Cells stack, int head) {
@@ -1812,9 +1873,6 @@ public static class Tree {
                 InsertElement(b, nodes, attrs, text, stack, toks, st);
                 Sts(st, StMode(), MInFrameset());
                 return 0;
-            }
-            if (tag == Tags.TagTemplate()) {
-                return OpenTemplate(b, nodes, attrs, text, stack, st, afe, toks);
             }
             if (BackInHead(tag) == 1) {
                 int head = Stg(st, StHead());
@@ -1994,7 +2052,134 @@ public static class Tree {
         }
         return n;
     }
-    internal static int AdjustAttrs(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el) {
+    internal static int NameIs8(nome.Port.Cells text, int at, int span, int a, int c, int d, int e, int f, int g, int h, int j) {
+        // Is the arena run this literal name? Up to EIGHT bytes, padded
+        // with -1, and the padding is checked as "past the end" rather
+        // than ignored -- the trap the selector table fell into once.
+        if (span > 8) {
+            return 0;
+        }
+        int k = 0;
+        int want = 0;
+        while (k < 8) {
+            if (k == 0) {
+                want = a;
+            }
+            if (k == 1) {
+                want = c;
+            }
+            if (k == 2) {
+                want = d;
+            }
+            if (k == 3) {
+                want = e;
+            }
+            if (k == 4) {
+                want = f;
+            }
+            if (k == 5) {
+                want = g;
+            }
+            if (k == 6) {
+                want = h;
+            }
+            if (k == 7) {
+                want = j;
+            }
+            if (want < 0) {
+                if (k < span) {
+                    return 0;
+                }
+            } else {
+                if (k >= span) {
+                    return 0;
+                }
+                if (nome.Port.CellsAt(text, at + k) != want) {
+                    return 0;
+                }
+            }
+            k += 1;
+        }
+        return 1;
+    }
+    internal static int ColonAt(nome.Port.Cells text, int at, int span) {
+        int k = 0;
+        while (k < span) {
+            if (nome.Port.CellsAt(text, at + k) == 58) {
+                return k;
+            }
+            k += 1;
+        }
+        return -1;
+    }
+    internal static int IsDefinitionurl(nome.Port.Cells text, int at, int span) {
+        // MathML's ONLY attribute adjustment, and the reason the two tables
+        // are not one: `<svg definitionurl>` keeps its case and
+        // `<math definitionurl>` does not.
+        if (span != 13) {
+            return 0;
+        }
+        if (NameIs8(text, at, 8, 100, 101, 102, 105, 110, 105, 116, 105) == 0) {
+            return 0;
+        }
+        return NameIs8(text, at + 8, 5, 111, 110, 117, 114, 108, -1, -1, -1);
+    }
+    internal static int ForeignAttrNs(nome.Port.Cells text, int at, int span) {
+        // "Adjust foreign attributes": the fixed list of prefixed names
+        // that become a namespaced attribute, and nothing else. `xml:baaah`
+        // is not on it and stays a name with a colon in it, which is the
+        // whole reason this is a list and not a rule about prefixes.
+        if (NameIs8(text, at, span, 120, 109, 108, 110, 115, -1, -1, -1) == 1) {
+            return Dom.AnXmlns();
+        }
+        int c = ColonAt(text, at, span);
+        if (c < 0) {
+            return Dom.AnNone();
+        }
+        int lat = at + (c + 1);
+        int lspan = span - (c + 1);
+        if (NameIs8(text, at, c, 120, 108, 105, 110, 107, -1, -1, -1) == 1) {
+            if (NameIs8(text, lat, lspan, 97, 99, 116, 117, 97, 116, 101, -1) == 1) {
+                return Dom.AnXlink();
+            }
+            if (NameIs8(text, lat, lspan, 97, 114, 99, 114, 111, 108, 101, -1) == 1) {
+                return Dom.AnXlink();
+            }
+            if (NameIs8(text, lat, lspan, 104, 114, 101, 102, -1, -1, -1, -1) == 1) {
+                return Dom.AnXlink();
+            }
+            if (NameIs8(text, lat, lspan, 114, 111, 108, 101, -1, -1, -1, -1) == 1) {
+                return Dom.AnXlink();
+            }
+            if (NameIs8(text, lat, lspan, 115, 104, 111, 119, -1, -1, -1, -1) == 1) {
+                return Dom.AnXlink();
+            }
+            if (NameIs8(text, lat, lspan, 116, 105, 116, 108, 101, -1, -1, -1) == 1) {
+                return Dom.AnXlink();
+            }
+            if (NameIs8(text, lat, lspan, 116, 121, 112, 101, -1, -1, -1, -1) == 1) {
+                return Dom.AnXlink();
+            }
+            return Dom.AnNone();
+        }
+        if (NameIs8(text, at, c, 120, 109, 108, -1, -1, -1, -1, -1) == 1) {
+            if (NameIs8(text, lat, lspan, 108, 97, 110, 103, -1, -1, -1, -1) == 1) {
+                return Dom.AnXml();
+            }
+            if (NameIs8(text, lat, lspan, 115, 112, 97, 99, 101, -1, -1, -1) == 1) {
+                return Dom.AnXml();
+            }
+            return Dom.AnNone();
+        }
+        if (NameIs8(text, at, c, 120, 109, 108, 110, 115, -1, -1, -1) == 1) {
+            if (NameIs8(text, lat, lspan, 120, 108, 105, 110, 107, -1, -1, -1) == 1) {
+                return Dom.AnXmlns();
+            }
+            return Dom.AnNone();
+        }
+        return Dom.AnNone();
+    }
+    internal static int AdjustAttrs(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el, int space) {
         // Put the case back on a foreign element's attributes: `viewbox` on
         // the wire is `viewBox` in the tree, `definitionurl` is
         // `definitionURL`.
@@ -2007,12 +2192,32 @@ public static class Tree {
         while (a >= 0) {
             int at = Dom.AttrAt(attrs, a, Dom.AfName());
             int span = Dom.AttrAt(attrs, a, Dom.AfNameSpan());
-            int row = Tags.AttrCaseFind(text, at, span);
-            int k = 0;
-            if (row >= 0) {
+            int mathml = IsDefinitionurl(text, at, span);
+            int doit = 0;
+            if (space == Dom.NsMathml()) {
+                doit = mathml;
+            } else if (space == Dom.NsSvg()) {
+                if (mathml == 0) {
+                    if (Tags.AttrCaseFind(text, at, span) >= 0) {
+                        doit = 1;
+                    }
+                }
+            }
+            if (doit == 1) {
+                int row = Tags.AttrCaseFind(text, at, span);
+                int k = 0;
                 while (k < span) {
                     nome.Port.CellsSet(text, at + k, Tags.AttrCaseByte(row, k));
                     k += 1;
+                }
+            }
+            int space2 = ForeignAttrNs(text, at, span);
+            if (space2 != Dom.AnNone()) {
+                int c = ColonAt(text, at, span);
+                Dom.AttrPut(attrs, a, Dom.AfNs(), space2);
+                if (c >= 0) {
+                    Dom.AttrPut(attrs, a, Dom.AfName(), at + (c + 1));
+                    Dom.AttrPut(attrs, a, Dom.AfNameSpan(), span - (c + 1));
                 }
             }
             a = Dom.AttrAt(attrs, a, Dom.AfNext());
@@ -2032,7 +2237,7 @@ public static class Tree {
             Dom.InsertBefore(nodes, parent, el, mark);
         }
         AddAttrs(b, nodes, attrs, text, toks, el, Stg(st, StAttrs()), Stg(st, StAttrsEnd()));
-        AdjustAttrs(nodes, attrs, text, el);
+        AdjustAttrs(nodes, attrs, text, el, space);
         nome.Port.CellsPush(stack, el);
         return el;
     }
@@ -2102,11 +2307,11 @@ public static class Tree {
             if (WsOnly(b, Stg(st, StA()), Stg(st, StB())) == 0) {
                 Sts(st, StFramesetOk(), 0);
             }
-            InsertChars(b, nodes, text, stack, st);
+            InsertCharsFixed(b, nodes, text, stack, st);
             return 0;
         }
         if (k == TCharref()) {
-            InsertChars(b, nodes, text, stack, st);
+            InsertCharsFixed(b, nodes, text, stack, st);
             return 0;
         }
         if (k == TCdata()) {
@@ -2238,13 +2443,17 @@ public static class Tree {
     }
     internal static int BodyStart(byte[] b, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells st, nome.Port.Cells afe, nome.Port.Cells toks, int tag) {
         if (tag == Tags.TagHtml()) {
-            int root = Stg(st, StHtml());
-            MergeAttrs(b, nodes, attrs, text, toks, st, root);
+            if (LastTemplate(nodes, stack) < 0) {
+                int root = Stg(st, StHtml());
+                MergeAttrs(b, nodes, attrs, text, toks, st, root);
+            }
             return 0;
         }
         if (tag == Tags.TagBody()) {
-            int el = OpenBody(nodes, stack);
-            MergeAttrs(b, nodes, attrs, text, toks, st, el);
+            if (LastTemplate(nodes, stack) < 0) {
+                int el = OpenBody(nodes, stack);
+                MergeAttrs(b, nodes, attrs, text, toks, st, el);
+            }
             return 0;
         }
         if (tag == Tags.TagHead()) {
@@ -2645,9 +2854,16 @@ public static class Tree {
         // wrote: the `tbody` around a bare `<tr>`, the `tr` around a bare
         // `<td>`. The token is then reprocessed, which is how it lands
         // inside what was just made for it.
+        // 
+        // THROUGH `into-content` LIKE EVERY OTHER INSERTION. It appended to
+        // the current node directly, which is the same thing everywhere
+        // except inside a `<template>` -- there the children hang off a
+        // content fragment, so `<template><tr></tr><td>` put the implied
+        // `tr` on the template ELEMENT, beside the content rather than in
+        // it.
         int at = SynthName(text, tag);
         int el = Dom.NewElement(nodes, at, Tags.TagNameLen(tag), tag, Dom.NsHtml());
-        int parent = Current(stack);
+        int parent = IntoContent(nodes, Current(stack));
         if (parent >= 0) {
             Dom.AppendChild(nodes, parent, el);
         }
@@ -3578,11 +3794,6 @@ public static class Tree {
         int i = from;
         while (i < to) {
             int k = nome.Port.CellsAt(toks, i);
-            if (k == TCharref()) {
-                if (nome.Port.CellsAt(toks, i + 1) == 0) {
-                    k = TNothing();
-                }
-            }
             Sts(st, StA(), nome.Port.CellsAt(toks, i + 1));
             Sts(st, StB(), nome.Port.CellsAt(toks, i + 2));
             Sts(st, StTag(), -1);
@@ -3606,6 +3817,14 @@ public static class Tree {
                 }
             }
             Sts(st, StKind(), k);
+            if (k == TCharref()) {
+                if (Stg(st, StA()) == 0) {
+                    if (UseForeign(nodes, stack, st) == 0) {
+                        k = TNothing();
+                        Sts(st, StKind(), k);
+                    }
+                }
+            }
             Sts(st, StPublic(), 0);
             Sts(st, StPublicSpan(), -1);
             Sts(st, StSystem(), 0);

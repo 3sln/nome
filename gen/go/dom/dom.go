@@ -148,8 +148,28 @@ func AfNext() int32 {
 	return 4
 }
 
-func AttrStride() int32 {
+func AfNs() int32 {
 	return 5
+}
+
+func AttrStride() int32 {
+	return 6
+}
+
+func AnNone() int32 {
+	return 0
+}
+
+func AnXlink() int32 {
+	return 1
+}
+
+func AnXml() int32 {
+	return 2
+}
+
+func AnXmlns() int32 {
+	return 3
 }
 
 func NsHtml() int32 {
@@ -303,6 +323,7 @@ func AddAttr(nodes *port.Cells, attrs *port.Cells, node int32, ns int32, nspan i
 	port.CellsPush(attrs, vs)
 	port.CellsPush(attrs, vspan)
 	port.CellsPush(attrs, -1)
+	port.CellsPush(attrs, AnNone())
 	var tail int32 = NodeAt(nodes, node, NfAttrsLast())
 	if tail < 0 {
 		NodePut(nodes, node, NfAttrs(), at)
@@ -315,6 +336,11 @@ func AddAttr(nodes *port.Cells, attrs *port.Cells, node int32, ns int32, nspan i
 
 func AttrAt(attrs *port.Cells, i int32, f int32) int32 {
 	return port.CellsAt(attrs, (i*AttrStride())+f)
+}
+
+func AttrPut(attrs *port.Cells, i int32, f int32, v int32) int32 {
+	port.CellsSet(attrs, (i*AttrStride())+f, v)
+	return v
 }
 
 func LowerCp(cp int32) int32 {

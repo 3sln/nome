@@ -108,8 +108,23 @@ pub fn af_value_span() -> i32 {
 pub fn af_next() -> i32 {
     return 4;
 }
-pub fn attr_stride() -> i32 {
+pub fn af_ns() -> i32 {
     return 5;
+}
+pub fn attr_stride() -> i32 {
+    return 6;
+}
+pub fn an_none() -> i32 {
+    return 0;
+}
+pub fn an_xlink() -> i32 {
+    return 1;
+}
+pub fn an_xml() -> i32 {
+    return 2;
+}
+pub fn an_xmlns() -> i32 {
+    return 3;
 }
 pub fn ns_html() -> i32 {
     return 0;
@@ -250,6 +265,7 @@ pub fn add_attr(mut nodes: &mut crate::port::Cells, mut attrs: &mut crate::port:
     crate::port::cells_push(attrs, vs);
     crate::port::cells_push(attrs, vspan);
     crate::port::cells_push(attrs, -1);
+    crate::port::cells_push(attrs, an_none());
     let tail: i32 = node_at(nodes, node, nf_attrs_last());
     if tail < 0 {
         node_put(nodes, node, nf_attrs(), at);
@@ -261,6 +277,10 @@ pub fn add_attr(mut nodes: &mut crate::port::Cells, mut attrs: &mut crate::port:
 }
 pub fn attr_at(attrs: &mut crate::port::Cells, i: i32, f: i32) -> i32 {
     return crate::port::cells_at(attrs, (i * attr_stride()) + f);
+}
+pub fn attr_put(mut attrs: &mut crate::port::Cells, i: i32, f: i32, v: i32) -> i32 {
+    crate::port::cells_set(attrs, (i * attr_stride()) + f, v);
+    return v;
 }
 pub fn lower_cp(cp: i32) -> i32 {
     // ASCII case folding only, which is what HTML means by lowercase:

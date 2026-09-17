@@ -771,14 +771,16 @@ live with it.
     the input any more. Child lists are doubly linked: the adoption agency
     algorithm removes from the middle, and walking to find a predecessor would
     make a pathological document quadratic. Four languages answer `952767`.
-    - [ ] Still to come: "the appropriate place for inserting a node", which
-      is not always the current node — `<table>` foster parenting sends text
-      to the table's parent instead.
+    - [x] "The appropriate place for inserting a node", which is not always
+      the current node — `<table>` foster parenting sends text to the table's
+      parent instead. Done under P2.7c with the table modes, and the last
+      step of it — *if the adjusted insertion location is inside a template
+      element, use its contents* — closed here.
   - [x] **P2.7c** — every insertion mode the spec now has. That is **21**,
     not 23: "in select" and "in select in table" were REMOVED, and the current
     enumerated list in the spec has neither. Their rules live in `in body`.
-    **1755 of 1944 WPT tree-construction tests pass (90.3%)**, fragments
-    included; `bb treeconf`. The other 14 are `#script-on`, which asks what a
+    **1810 of 1960 WPT tree-construction tests pass (92.3%)**, fragments
+    included; `bb treeconf`. A further 14 are `#script-on`, which asks what a
     parser does when it runs script — not applicable rather than failing, by
     SPEC §4.
     Four languages build the same tree (`328805632`).
@@ -815,6 +817,35 @@ live with it.
       `adoption01.dat` is 12 of 18.
     - [ ] The remaining six are formatting *inside a table*, where the rebuilt
       subtree has to be fostered out as it is reparented.
+    - [x] And the rebuilt subtree goes inside a TEMPLATE's content when the
+      common ancestor is one. The spec reaches it by saying "the appropriate
+      place for inserting a node, using commonAncestor as the override
+      target", and the template step is the last one in that algorithm —
+      `<template><i><menu>Foo</i>` put the rebuilt `menu` on the template
+      element, beside its content rather than in it.
+  - [x] **Five systematic bugs, found by reading the biggest failing bucket
+    rather than the first failing test.** Together they were worth 39 tests,
+    and none of them was in the mode it showed up in:
+    - **Fostering escaped a template.** *The appropriate place for inserting
+      a node* prefers the innermost TEMPLATE over the innermost table when the
+      template is lower in the stack, and that step was missing — so
+      `<table><template><tr><div>` put the `div` outside the table instead of
+      inside the template.
+    - **`reset-mode`'s `html` step had a `last` guard the spec does not
+      give it.** The `head` step above it says "and last is false" in so many
+      words and this one says nothing, so a stack of just `html` fell through
+      to the catch-all and answered `in body` — and `<template></template><p>`
+      put the `p` straight in the `html` element with no `body` at all.
+    - **`synth-element` appended to the current node directly**, which is the
+      same thing everywhere except inside a `<template>`.
+    - **A NUL is ignored in HTML content and REPLACED in foreign content**,
+      and the driver was dropping every NUL before any mode could see it. It
+      is still decided in the driver — there are twenty-one modes — but after
+      `st-kind` is set, because `use-foreign` reads the token it is asked
+      about.
+    - **`<html>` and `<body>` start tags merge their attributes into the
+      first**, unless a template is on the stack, where the spec says to
+      ignore the token outright.
   - [~] **P2.7e** — foreign content: MathML and SVG. Nearly a different
     parser — no implied end tags, no formatting list, no insertion modes —
     and chosen by looking at the CURRENT NODE rather than at a mode, so it
@@ -827,8 +858,20 @@ live with it.
       arena, because every adjustment is case-only and the two spellings are
       therefore always the same length — pushing a second copy would grow the
       arena by every attribute name in the document to change a handful.
-    - [ ] The `xlink:`/`xml:`/`xmlns:` attribute namespaces, which are a
-      different thing from case and need a namespace on the attribute record.
+    - [x] **The `xlink:`/`xml:`/`xmlns:` attribute namespaces**, which are a
+      different thing from case: the name LOSES its prefix and the record
+      gains a namespace, so `af-ns` is a field and the attribute stride is 6.
+      A field rather than part of the name because the two spellings are
+      different lengths, and because a selector asking `[href]` must not match
+      an `xlink:href`.
+
+      **A fixed LIST and not a rule about prefixes** — `xml:baaah` is not on
+      it and stays a name with a colon in it, which is what the corpus asks
+      and what a rule would have got wrong.
+
+      And the two case tables turned out to be one: `definitionurl` is
+      MathML's only adjustment and the other forty-odd are SVG's, so
+      `<svg definitionurl>` kept its case and `<math definitionurl>` did not.
     - [x] CDATA. `<![CDATA[…]]>` is now a token carrying its SOURCE TEXT,
       brackets and all, and the tree builder decides: character data inside an
       `<svg>` or a `<math>`, and a comment spelled `[CDATA[…]]` anywhere else.
@@ -1627,6 +1670,9 @@ would rather kin stayed still).
 | [ ] | D150 | A limit is counted at THE ONE PLACE the thing it bounds can grow | `dom/new-node` for nodes, `paginate` for pages, the registry for bytes. A counter kept anywhere else is a second answer to a question that function already knows, and the two drift the first time a caller forgets |
 | [ ] | D151 | The limit KIND NUMBERS live in `kin/limits.kin`; the bound and its name stay in the host | The bound reads an environment variable and has a default, which is host work; which bound is a number kin and the host must agree about, and a number written twice drifts. `bb limits` checks the agreement from OUTSIDE — it sets `NOME_LIMIT_<NAME>` low and requires the breach, so a disagreement names a bound nothing reads |
 | [ ] | D152 | A limits gate must prove the bound is quiet at its DEFAULT, not only that it fires when set low | A check that always fires measures nothing. And the bounds that count NOTHING print on every run, because a gate reporting only the wired ones would read as though the section were finished |
+| [ ] | D153 | An attribute record carries a NAMESPACE (`af-ns`), and the stride is 6 | `xlink:href` on an SVG element is `href` in the XLink namespace: the name loses its prefix, so the two spellings are different lengths and the fact cannot live in the name. It also has to be separable for selectors — `[href]` must not match an `xlink:href` |
+| [ ] | D154 | *Adjust foreign attributes* is a fixed LIST of names, not a rule about prefixes | `xml:lang` becomes namespaced and `xml:baaah` stays a name with a colon in it. A rule about prefixes would have got the second one wrong, and the corpus asks about exactly that |
+| [ ] | D155 | A NUL is dropped in the DRIVER rather than in every mode — but after the token's kind is set, because foreign content REPLACES it where HTML ignores it | Twenty-one modes would each have to say the same thing, and `use-foreign` is the only thing that can tell the two rules apart. Deciding it before the kind was set meant the driver could not ask |
 | [ ] | D126 | The flattened tree answers a node's CHILDREN, not its successor | A flattened `next sibling` would have to know how the node was reached -- as a slot's assignment or as a plain child -- and there is nowhere to keep that. Children at a time needs no memory of the walk, and it is the shape layout wants: a box tree is built from a node's children |
 | [ ] | D125 | A slot's assignment is stored ONE WAY and derived the other | `slotof[n]` is the slot a node went to; a slot's list is the host's children whose `slotof` is that slot, in tree order. Storing the list as well would be storing the same fact twice, and two copies of a fact are a chance for them to disagree -- which is the bug an arena is supposed to make impossible |
 | [ ] | D124 | A pipeline's exit status is the gate, and reading its tail is not | The identity gate had been failing on the Rust arm for a commit, because `check … \| tail -3` shows three of four targets and the pipeline's status is `tail`'s. The rule is to read what the gate RETURNS; a gate whose output is skimmed is a gate that has been turned off |

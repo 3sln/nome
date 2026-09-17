@@ -625,14 +625,12 @@ public final class Tree {
                 return 0;
             }
             if (t == Tags.tagHtml()) {
-                if (last == 0) {
-                    if (stg(st, stHead()) < 0) {
-                        sts(st, stMode(), mBeforeHead());
-                    } else {
-                        sts(st, stMode(), mAfterHead());
-                    }
-                    return 0;
+                if (stg(st, stHead()) < 0) {
+                    sts(st, stMode(), mBeforeHead());
+                } else {
+                    sts(st, stMode(), mAfterHead());
                 }
+                return 0;
             }
             if (last == 1) {
                 sts(st, stMode(), mInBody());
@@ -654,6 +652,17 @@ public final class Tree {
         }
         return -1;
     }
+    public static int lastTemplate(nome.Port.Cells nodes, nome.Port.Cells stack) {
+        // The stack position of the innermost `template`, or -1.
+        int i = nome.Port.cellsLen(stack) - 1;
+        while (i >= 0) {
+            if (Dom.nodeAt(nodes, nome.Port.cellsAt(stack, i), Dom.nfTag()) == Tags.tagTemplate()) {
+                return i;
+            }
+            i -= 1;
+        }
+        return -1;
+    }
     public static int fosterInto(nome.Port.Cells nodes, nome.Port.Cells stack) {
         // FOSTER PARENTING: where a node goes when it would otherwise land
         // inside a table but is not allowed to.
@@ -663,7 +672,19 @@ public final class Tree {
         // character in a table render where an author would expect. This
         // is the half that answers which parent; `foster-mark` answers
         // which sibling to go in front of.
+        // 
+        // A TEMPLATE LOWER IN THE STACK THAN THE TABLE WINS, and that is the
+        // step this function was missing. `<table><template><tr><div>` puts
+        // the `div` inside the template's content and not outside the
+        // table -- a template is a document of its own, so fostering out of
+        // a table inside one stops at the template rather than escaping it.
+        // The comparison also answers the case with a template and NO table,
+        // since -1 is lower than every stack position.
         int ti = lastTable(nodes, stack);
+        int tp = lastTemplate(nodes, stack);
+        if (tp > ti) {
+            return nome.Port.cellsAt(stack, tp);
+        }
         if (ti < 0) {
             return nome.Port.cellsAt(stack, 0);
         }
@@ -681,6 +702,9 @@ public final class Tree {
         // The table to insert in front of, or -1 to append.
         int ti = lastTable(nodes, stack);
         if (ti < 0) {
+            return -1;
+        }
+        if (lastTemplate(nodes, stack) > ti) {
             return -1;
         }
         int t = nome.Port.cellsAt(stack, ti);
@@ -797,17 +821,44 @@ public final class Tree {
         Dom.insertBefore(nodes, parent, tn, mark);
         return tn;
     }
-    public static int insertChars(byte[] b, nome.Port.Cells nodes, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells st) {
-        // The character token in the state cells, into the tree.
+    public static int insertCharsAs(byte[] b, nome.Port.Cells nodes, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells st, int nul) {
+        // The character token in the state cells, into the tree. `nul` is
+        // `text-span`'s mode: 0 as-written, 2 with a NUL become U+FFFD.
+        // 
+        // A NUL ARRIVES AS A CHARACTER REFERENCE TOKEN of its own, which is
+        // what lets the two rules be told apart at all: HTML content IGNORES
+        // it and foreign content REPLACES it, and a tree builder cannot
+        // ignore part of a span.
+        if (stg(st, stKind()) == tCharref()) {
+            if (stg(st, stA()) == 0) {
+                if (nul != 2) {
+                    return -1;
+                }
+            }
+        }
         int at = nome.Port.cellsLen(text);
         int parent = insertParent(nodes, stack, st);
         int mark = insertMark(nodes, stack, st);
         if (stg(st, stKind()) == tCharref()) {
-            Dom.textPush(text, stg(st, stA()));
+            if (nul == 2) {
+                Dom.textPush(text, Dom.nulFix(stg(st, stA())));
+            } else {
+                Dom.textPush(text, stg(st, stA()));
+            }
         } else {
-            Dom.textSpan(text, b, stg(st, stA()), stg(st, stB()), 0);
+            Dom.textSpan(text, b, stg(st, stA()), stg(st, stB()), nul);
         }
         return insertRun(nodes, stack, at, Dom.textLen(text, at), parent, mark);
+    }
+    public static int insertChars(byte[] b, nome.Port.Cells nodes, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells st) {
+        return insertCharsAs(b, nodes, text, stack, st, 0);
+    }
+    public static int insertCharsFixed(byte[] b, nome.Port.Cells nodes, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells st) {
+        // FOREIGN CONTENT REPLACES A NUL WHERE HTML IGNORES IT. One of the
+        // few places the two disagree about a CHARACTER rather than about
+        // an element: a NUL inside an `<svg>` is a replacement character,
+        // and the same NUL inside a `<div>` is nothing at all.
+        return insertCharsAs(b, nodes, text, stack, st, 2);
     }
     public static int ifParent(int given, int fallback) {
         // `-1` means "wherever the current node is"; anything else is a
@@ -827,12 +878,12 @@ public final class Tree {
     public static int insertComment(byte[] b, nome.Port.Cells nodes, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells st, int parent) {
         // A comment, or a processing instruction -- the two go in the same
         // places and differ only in what the node holds.
-        int at = Dom.textSpan(text, b, stg(st, stA()), stg(st, stB()), 0);
+        int at = Dom.textSpan(text, b, stg(st, stA()), stg(st, stB()), 2);
         int cn = Dom.newNode(nodes, commentKind(st), at, Dom.textLen(text, at));
         int here = insertParent(nodes, stack, st);
         int to = ifParent(parent, here);
         if (stg(st, stKind()) == tPi()) {
-            int da = Dom.textSpan(text, b, stg(st, stData()), stg(st, stDataSpan()), 0);
+            int da = Dom.textSpan(text, b, stg(st, stData()), stg(st, stDataSpan()), 2);
             Dom.nodePut(nodes, cn, Dom.nfData(), da);
             Dom.nodePut(nodes, cn, Dom.nfDataSpan(), Dom.textLen(text, da));
         }
@@ -1148,9 +1199,16 @@ public final class Tree {
     }
     public static int aaaParent(nome.Port.Cells nodes, int ancestor) {
         // Where the rebuilt subtree goes -- beside a table rather than in
-        // it, if the common ancestor is one of the table parts.
+        // it, if the common ancestor is one of the table parts, and inside a
+        // template's CONTENT if it is a template.
+        // 
+        // The spec reaches both by saying `the appropriate place for
+        // inserting a node, using commonAncestor as the override target`,
+        // and the template step is the last one in that algorithm -- so
+        // reparenting `<template><i><menu>Foo</i>` put the rebuilt `menu` on
+        // the template element, beside its content rather than in it.
         if (holdsNoText(Dom.nodeAt(nodes, ancestor, Dom.nfTag())) == 0) {
-            return ancestor;
+            return intoContent(nodes, ancestor);
         }
         int p = Dom.nodeAt(nodes, ancestor, Dom.nfParent());
         if (p >= 0) {
@@ -1772,6 +1830,9 @@ public final class Tree {
         if (tag == Tags.tagTitle()) {
             return 1;
         }
+        if (tag == Tags.tagTemplate()) {
+            return 1;
+        }
         return 0;
     }
     public static int dropHead(nome.Port.Cells nodes, nome.Port.Cells stack, int head) {
@@ -1812,9 +1873,6 @@ public final class Tree {
                 insertElement(b, nodes, attrs, text, stack, toks, st);
                 sts(st, stMode(), mInFrameset());
                 return 0;
-            }
-            if (tag == Tags.tagTemplate()) {
-                return openTemplate(b, nodes, attrs, text, stack, st, afe, toks);
             }
             if (backInHead(tag) == 1) {
                 int head = stg(st, stHead());
@@ -1994,7 +2052,134 @@ public final class Tree {
         }
         return n;
     }
-    public static int adjustAttrs(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el) {
+    public static int nameIs8(nome.Port.Cells text, int at, int span, int a, int c, int d, int e, int f, int g, int h, int j) {
+        // Is the arena run this literal name? Up to EIGHT bytes, padded
+        // with -1, and the padding is checked as "past the end" rather
+        // than ignored -- the trap the selector table fell into once.
+        if (span > 8) {
+            return 0;
+        }
+        int k = 0;
+        int want = 0;
+        while (k < 8) {
+            if (k == 0) {
+                want = a;
+            }
+            if (k == 1) {
+                want = c;
+            }
+            if (k == 2) {
+                want = d;
+            }
+            if (k == 3) {
+                want = e;
+            }
+            if (k == 4) {
+                want = f;
+            }
+            if (k == 5) {
+                want = g;
+            }
+            if (k == 6) {
+                want = h;
+            }
+            if (k == 7) {
+                want = j;
+            }
+            if (want < 0) {
+                if (k < span) {
+                    return 0;
+                }
+            } else {
+                if (k >= span) {
+                    return 0;
+                }
+                if (nome.Port.cellsAt(text, at + k) != want) {
+                    return 0;
+                }
+            }
+            k += 1;
+        }
+        return 1;
+    }
+    public static int colonAt(nome.Port.Cells text, int at, int span) {
+        int k = 0;
+        while (k < span) {
+            if (nome.Port.cellsAt(text, at + k) == 58) {
+                return k;
+            }
+            k += 1;
+        }
+        return -1;
+    }
+    public static int isDefinitionurl(nome.Port.Cells text, int at, int span) {
+        // MathML's ONLY attribute adjustment, and the reason the two tables
+        // are not one: `<svg definitionurl>` keeps its case and
+        // `<math definitionurl>` does not.
+        if (span != 13) {
+            return 0;
+        }
+        if (nameIs8(text, at, 8, 100, 101, 102, 105, 110, 105, 116, 105) == 0) {
+            return 0;
+        }
+        return nameIs8(text, at + 8, 5, 111, 110, 117, 114, 108, -1, -1, -1);
+    }
+    public static int foreignAttrNs(nome.Port.Cells text, int at, int span) {
+        // "Adjust foreign attributes": the fixed list of prefixed names
+        // that become a namespaced attribute, and nothing else. `xml:baaah`
+        // is not on it and stays a name with a colon in it, which is the
+        // whole reason this is a list and not a rule about prefixes.
+        if (nameIs8(text, at, span, 120, 109, 108, 110, 115, -1, -1, -1) == 1) {
+            return Dom.anXmlns();
+        }
+        int c = colonAt(text, at, span);
+        if (c < 0) {
+            return Dom.anNone();
+        }
+        int lat = at + (c + 1);
+        int lspan = span - (c + 1);
+        if (nameIs8(text, at, c, 120, 108, 105, 110, 107, -1, -1, -1) == 1) {
+            if (nameIs8(text, lat, lspan, 97, 99, 116, 117, 97, 116, 101, -1) == 1) {
+                return Dom.anXlink();
+            }
+            if (nameIs8(text, lat, lspan, 97, 114, 99, 114, 111, 108, 101, -1) == 1) {
+                return Dom.anXlink();
+            }
+            if (nameIs8(text, lat, lspan, 104, 114, 101, 102, -1, -1, -1, -1) == 1) {
+                return Dom.anXlink();
+            }
+            if (nameIs8(text, lat, lspan, 114, 111, 108, 101, -1, -1, -1, -1) == 1) {
+                return Dom.anXlink();
+            }
+            if (nameIs8(text, lat, lspan, 115, 104, 111, 119, -1, -1, -1, -1) == 1) {
+                return Dom.anXlink();
+            }
+            if (nameIs8(text, lat, lspan, 116, 105, 116, 108, 101, -1, -1, -1) == 1) {
+                return Dom.anXlink();
+            }
+            if (nameIs8(text, lat, lspan, 116, 121, 112, 101, -1, -1, -1, -1) == 1) {
+                return Dom.anXlink();
+            }
+            return Dom.anNone();
+        }
+        if (nameIs8(text, at, c, 120, 109, 108, -1, -1, -1, -1, -1) == 1) {
+            if (nameIs8(text, lat, lspan, 108, 97, 110, 103, -1, -1, -1, -1) == 1) {
+                return Dom.anXml();
+            }
+            if (nameIs8(text, lat, lspan, 115, 112, 97, 99, 101, -1, -1, -1) == 1) {
+                return Dom.anXml();
+            }
+            return Dom.anNone();
+        }
+        if (nameIs8(text, at, c, 120, 109, 108, 110, 115, -1, -1, -1) == 1) {
+            if (nameIs8(text, lat, lspan, 120, 108, 105, 110, 107, -1, -1, -1) == 1) {
+                return Dom.anXmlns();
+            }
+            return Dom.anNone();
+        }
+        return Dom.anNone();
+    }
+    public static int adjustAttrs(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el, int space) {
         // Put the case back on a foreign element's attributes: `viewbox` on
         // the wire is `viewBox` in the tree, `definitionurl` is
         // `definitionURL`.
@@ -2007,12 +2192,32 @@ public final class Tree {
         while (a >= 0) {
             int at = Dom.attrAt(attrs, a, Dom.afName());
             int span = Dom.attrAt(attrs, a, Dom.afNameSpan());
-            int row = Tags.attrCaseFind(text, at, span);
-            int k = 0;
-            if (row >= 0) {
+            int mathml = isDefinitionurl(text, at, span);
+            int doit = 0;
+            if (space == Dom.nsMathml()) {
+                doit = mathml;
+            } else if (space == Dom.nsSvg()) {
+                if (mathml == 0) {
+                    if (Tags.attrCaseFind(text, at, span) >= 0) {
+                        doit = 1;
+                    }
+                }
+            }
+            if (doit == 1) {
+                int row = Tags.attrCaseFind(text, at, span);
+                int k = 0;
                 while (k < span) {
                     nome.Port.cellsSet(text, at + k, Tags.attrCaseByte(row, k));
                     k += 1;
+                }
+            }
+            int space2 = foreignAttrNs(text, at, span);
+            if (space2 != Dom.anNone()) {
+                int c = colonAt(text, at, span);
+                Dom.attrPut(attrs, a, Dom.afNs(), space2);
+                if (c >= 0) {
+                    Dom.attrPut(attrs, a, Dom.afName(), at + (c + 1));
+                    Dom.attrPut(attrs, a, Dom.afNameSpan(), span - (c + 1));
                 }
             }
             a = Dom.attrAt(attrs, a, Dom.afNext());
@@ -2032,7 +2237,7 @@ public final class Tree {
             Dom.insertBefore(nodes, parent, el, mark);
         }
         addAttrs(b, nodes, attrs, text, toks, el, stg(st, stAttrs()), stg(st, stAttrsEnd()));
-        adjustAttrs(nodes, attrs, text, el);
+        adjustAttrs(nodes, attrs, text, el, space);
         nome.Port.cellsPush(stack, el);
         return el;
     }
@@ -2102,11 +2307,11 @@ public final class Tree {
             if (wsOnly(b, stg(st, stA()), stg(st, stB())) == 0) {
                 sts(st, stFramesetOk(), 0);
             }
-            insertChars(b, nodes, text, stack, st);
+            insertCharsFixed(b, nodes, text, stack, st);
             return 0;
         }
         if (k == tCharref()) {
-            insertChars(b, nodes, text, stack, st);
+            insertCharsFixed(b, nodes, text, stack, st);
             return 0;
         }
         if (k == tCdata()) {
@@ -2238,13 +2443,17 @@ public final class Tree {
     }
     public static int bodyStart(byte[] b, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells st, nome.Port.Cells afe, nome.Port.Cells toks, int tag) {
         if (tag == Tags.tagHtml()) {
-            int root = stg(st, stHtml());
-            mergeAttrs(b, nodes, attrs, text, toks, st, root);
+            if (lastTemplate(nodes, stack) < 0) {
+                int root = stg(st, stHtml());
+                mergeAttrs(b, nodes, attrs, text, toks, st, root);
+            }
             return 0;
         }
         if (tag == Tags.tagBody()) {
-            int el = openBody(nodes, stack);
-            mergeAttrs(b, nodes, attrs, text, toks, st, el);
+            if (lastTemplate(nodes, stack) < 0) {
+                int el = openBody(nodes, stack);
+                mergeAttrs(b, nodes, attrs, text, toks, st, el);
+            }
             return 0;
         }
         if (tag == Tags.tagHead()) {
@@ -2645,9 +2854,16 @@ public final class Tree {
         // wrote: the `tbody` around a bare `<tr>`, the `tr` around a bare
         // `<td>`. The token is then reprocessed, which is how it lands
         // inside what was just made for it.
+        // 
+        // THROUGH `into-content` LIKE EVERY OTHER INSERTION. It appended to
+        // the current node directly, which is the same thing everywhere
+        // except inside a `<template>` -- there the children hang off a
+        // content fragment, so `<template><tr></tr><td>` put the implied
+        // `tr` on the template ELEMENT, beside the content rather than in
+        // it.
         int at = synthName(text, tag);
         int el = Dom.newElement(nodes, at, Tags.tagNameLen(tag), tag, Dom.nsHtml());
-        int parent = current(stack);
+        int parent = intoContent(nodes, current(stack));
         if (parent >= 0) {
             Dom.appendChild(nodes, parent, el);
         }
@@ -3578,11 +3794,6 @@ public final class Tree {
         int i = from;
         while (i < to) {
             int k = nome.Port.cellsAt(toks, i);
-            if (k == tCharref()) {
-                if (nome.Port.cellsAt(toks, i + 1) == 0) {
-                    k = tNothing();
-                }
-            }
             sts(st, stA(), nome.Port.cellsAt(toks, i + 1));
             sts(st, stB(), nome.Port.cellsAt(toks, i + 2));
             sts(st, stTag(), -1);
@@ -3606,6 +3817,14 @@ public final class Tree {
                 }
             }
             sts(st, stKind(), k);
+            if (k == tCharref()) {
+                if (stg(st, stA()) == 0) {
+                    if (useForeign(nodes, stack, st) == 0) {
+                        k = tNothing();
+                        sts(st, stKind(), k);
+                    }
+                }
+            }
             sts(st, stPublic(), 0);
             sts(st, stPublicSpan(), -1);
             sts(st, stSystem(), 0);

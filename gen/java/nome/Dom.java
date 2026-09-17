@@ -110,8 +110,23 @@ public final class Dom {
     public static int afNext() {
         return 4;
     }
-    public static int attrStride() {
+    public static int afNs() {
         return 5;
+    }
+    public static int attrStride() {
+        return 6;
+    }
+    public static int anNone() {
+        return 0;
+    }
+    public static int anXlink() {
+        return 1;
+    }
+    public static int anXml() {
+        return 2;
+    }
+    public static int anXmlns() {
+        return 3;
     }
     public static int nsHtml() {
         return 0;
@@ -252,6 +267,7 @@ public final class Dom {
         nome.Port.cellsPush(attrs, vs);
         nome.Port.cellsPush(attrs, vspan);
         nome.Port.cellsPush(attrs, -1);
+        nome.Port.cellsPush(attrs, anNone());
         int tail = nodeAt(nodes, node, nfAttrsLast());
         if (tail < 0) {
             nodePut(nodes, node, nfAttrs(), at);
@@ -263,6 +279,10 @@ public final class Dom {
     }
     public static int attrAt(nome.Port.Cells attrs, int i, int f) {
         return nome.Port.cellsAt(attrs, (i * attrStride()) + f);
+    }
+    public static int attrPut(nome.Port.Cells attrs, int i, int f, int v) {
+        nome.Port.cellsSet(attrs, (i * attrStride()) + f, v);
+        return v;
     }
     public static int lowerCp(int cp) {
         // ASCII case folding only, which is what HTML means by lowercase:

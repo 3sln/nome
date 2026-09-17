@@ -183,8 +183,22 @@ func (d doc) self(n, depth int32, out *strings.Builder) {
 		fmt.Fprintf(out, "%s<%s>\n", pad, name)
 		var as []string
 		for a := d.field(n, dom.NfAttrs()); a >= 0; a = dom.AttrAt(d.attrs, a, dom.AfNext()) {
-			as = append(as, fmt.Sprintf("%s  %s=\"%s\"\n", pad,
-				d.str(dom.AttrAt(d.attrs, a, dom.AfName()), dom.AttrAt(d.attrs, a, dom.AfNameSpan())),
+			// A NAMESPACED ATTRIBUTE PRINTS ITS PREFIX AND A SPACE, which is
+			// html5lib's spelling for one: `xlink href="..."`. The bare
+			// `xmlns` attribute is in the XMLNS namespace with no prefix, so
+			// the prefix is empty there and the name stands alone.
+			name := d.str(dom.AttrAt(d.attrs, a, dom.AfName()), dom.AttrAt(d.attrs, a, dom.AfNameSpan()))
+			switch dom.AttrAt(d.attrs, a, dom.AfNs()) {
+			case dom.AnXlink():
+				name = "xlink " + name
+			case dom.AnXml():
+				name = "xml " + name
+			case dom.AnXmlns():
+				if name != "xmlns" {
+					name = "xmlns " + name
+				}
+			}
+			as = append(as, fmt.Sprintf("%s  %s=\"%s\"\n", pad, name,
 				d.str(dom.AttrAt(d.attrs, a, dom.AfValue()), dom.AttrAt(d.attrs, a, dom.AfValueSpan()))))
 		}
 		sort.Strings(as)

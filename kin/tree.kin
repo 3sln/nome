@@ -31,7 +31,7 @@
                               append-child insert-before add-attr attr-at af-name
                               af-name-span af-value af-value-span af-next
                               detach text-push text-span
-                              text-len text-eq]]
+                              text-len text-eq nul-fix af-ns attr-put an-none an-xlink an-xml an-xmlns]]
             [nome.cells :refer [insert-at remove-at index-of]]
             [nome.tokens :refer [data-step last-start-tag raw-content
                                  special-mode tokenize-in]]
@@ -491,12 +491,18 @@
           (do (sts st (st-mode) (m-in-body)) (return 0)))
         (if (== t (tag-frameset))
           (do (sts st (st-mode) (m-in-frameset)) (return 0)))
+        ;; NO `last` GUARD ON THIS ONE, and the spec has none either: the
+        ;; `head` step above says "and last is false" in so many words and
+        ;; this step does not. With the guard, a stack of just `html` fell
+        ;; through to the catch-all and answered `in body` -- so
+        ;; `<template></template><p>` put the `p` straight in the `html`
+        ;; element with no body at all, and the `<frameset>` after it had
+        ;; nothing to replace.
         (if (== t (tag-html))
-          (if (== last 0)
-            (do (if (< (stg st (st-head)) 0)
-                  (sts st (st-mode) (m-before-head))
-                  (sts st (st-mode) (m-after-head)))
-                (return 0))))
+          (do (if (< (stg st (st-head)) 0)
+                (sts st (st-mode) (m-before-head))
+                (sts st (st-mode) (m-after-head)))
+              (return 0)))
         (if (== last 1)
           (do (sts st (st-mode) (m-in-body)) (return 0)))
         (set i (- i 1))))
@@ -512,6 +518,15 @@
           (set i (- i 1))))
     (return -1)))
 
+(defn ^I32 last-template [^Cells nodes ^Cells stack]
+  (comment "The stack position of the innermost `template`, or -1.")
+  (let [^:mut ^I32 i (- (cells-len stack) 1)]
+    (while (>= i 0)
+      (do (if (== (node-at nodes (cells-at stack i) (nf-tag)) (tag-template))
+            (return i))
+          (set i (- i 1))))
+    (return -1)))
+
 (defn ^:pub ^I32 foster-into [^Cells nodes ^Cells stack]
   (comment "FOSTER PARENTING: where a node goes when it would otherwise land")
   (comment "inside a table but is not allowed to.")
@@ -521,7 +536,18 @@
   (comment "character in a table render where an author would expect. This")
   (comment "is the half that answers which parent; `foster-mark` answers")
   (comment "which sibling to go in front of.")
-  (let [^I32 ti (last-table nodes stack)]
+  (comment "")
+  (comment "A TEMPLATE LOWER IN THE STACK THAN THE TABLE WINS, and that is the")
+  (comment "step this function was missing. `<table><template><tr><div>` puts")
+  (comment "the `div` inside the template's content and not outside the")
+  (comment "table -- a template is a document of its own, so fostering out of")
+  (comment "a table inside one stops at the template rather than escaping it.")
+  (comment "The comparison also answers the case with a template and NO table,")
+  (comment "since -1 is lower than every stack position.")
+  (let [^I32 ti (last-table nodes stack)
+        ^I32 tp (last-template nodes stack)]
+    (if (> tp ti)
+      (return (cells-at stack tp)))
     (if (< ti 0)
       (return (cells-at stack 0)))
     (let [^I32 t (cells-at stack ti)
@@ -536,6 +562,9 @@
   (comment "The table to insert in front of, or -1 to append.")
   (let [^I32 ti (last-table nodes stack)]
     (if (< ti 0)
+      (return -1))
+    ;; Into a template's content, everything is appended.
+    (if (> (last-template nodes stack) ti)
       (return -1))
     (let [^I32 t (cells-at stack ti)]
       (if (>= (node-at nodes t (nf-parent)) 0)
@@ -646,16 +675,40 @@
         (insert-before nodes parent tn mark)
         (return tn)))))
 
-(defn ^:pub ^I32 insert-chars [^Blob b ^:mut ^Cells nodes ^:mut ^Cells text
-                               ^Cells stack ^Cells st]
-  (comment "The character token in the state cells, into the tree.")
+(defn ^I32 insert-chars-as [^Blob b ^:mut ^Cells nodes ^:mut ^Cells text
+                            ^Cells stack ^Cells st ^I32 nul]
+  (comment "The character token in the state cells, into the tree. `nul` is")
+  (comment "`text-span`'s mode: 0 as-written, 2 with a NUL become U+FFFD.")
+  (comment "")
+  (comment "A NUL ARRIVES AS A CHARACTER REFERENCE TOKEN of its own, which is")
+  (comment "what lets the two rules be told apart at all: HTML content IGNORES")
+  (comment "it and foreign content REPLACES it, and a tree builder cannot")
+  (comment "ignore part of a span.")
+  (if (== (stg st (st-kind)) (t-charref))
+    (if (== (stg st (st-a)) 0)
+      (if (!= nul 2)
+        (return -1))))
   (let [^I32 at (cells-len text)
         ^I32 parent (insert-parent nodes stack st)
         ^I32 mark (insert-mark nodes stack st)]
     (if (== (stg st (st-kind)) (t-charref))
-      (text-push text (stg st (st-a)))
-      (text-span text b (stg st (st-a)) (stg st (st-b)) 0))
+      (if (== nul 2)
+        (text-push text (nul-fix (stg st (st-a))))
+        (text-push text (stg st (st-a))))
+      (text-span text b (stg st (st-a)) (stg st (st-b)) nul))
     (return (insert-run nodes stack at (text-len text at) parent mark))))
+
+(defn ^:pub ^I32 insert-chars [^Blob b ^:mut ^Cells nodes ^:mut ^Cells text
+                               ^Cells stack ^Cells st]
+  (return (insert-chars-as b nodes text stack st 0)))
+
+(defn ^:pub ^I32 insert-chars-fixed [^Blob b ^:mut ^Cells nodes ^:mut ^Cells text
+                                     ^Cells stack ^Cells st]
+  (comment "FOREIGN CONTENT REPLACES A NUL WHERE HTML IGNORES IT. One of the")
+  (comment "few places the two disagree about a CHARACTER rather than about")
+  (comment "an element: a NUL inside an `<svg>` is a replacement character,")
+  (comment "and the same NUL inside a `<div>` is nothing at all.")
+  (return (insert-chars-as b nodes text stack st 2)))
 
 (defn ^I32 if-parent [^I32 given ^I32 fallback]
   (comment "`-1` means \"wherever the current node is\"; anything else is a")
@@ -674,7 +727,10 @@
                                  ^Cells stack ^Cells st ^I32 parent]
   (comment "A comment, or a processing instruction -- the two go in the same")
   (comment "places and differ only in what the node holds.")
-  (let [^I32 at (text-span text b (stg st (st-a)) (stg st (st-b)) 0)
+  ;; A NUL IN COMMENT DATA IS U+FFFD, in every comment state the tokenizer
+  ;; has -- so a bogus comment made of one NUL holds a replacement character
+  ;; and not a NUL. `2` is `text-span`'s mode for exactly that.
+  (let [^I32 at (text-span text b (stg st (st-a)) (stg st (st-b)) 2)
         ^I32 cn (new-node nodes (comment-kind st) at (text-len text at))
         ;; THROUGH `insert-parent`, not straight to the current node -- a
         ;; comment inside a `<template>` belongs in its content fragment like
@@ -683,7 +739,7 @@
         ^I32 to (if-parent parent here)]
     (if (== (stg st (st-kind)) (t-pi))
       (let [^I32 da (text-span text b (stg st (st-data))
-                               (stg st (st-data-span)) 0)]
+                               (stg st (st-data-span)) 2)]
         (node-put nodes cn (nf-data) da)
         (node-put nodes cn (nf-data-span) (text-len text da))))
     (if (>= to 0)
@@ -972,9 +1028,16 @@
 
 (defn ^I32 aaa-parent [^Cells nodes ^I32 ancestor]
   (comment "Where the rebuilt subtree goes -- beside a table rather than in")
-  (comment "it, if the common ancestor is one of the table parts.")
+  (comment "it, if the common ancestor is one of the table parts, and inside a")
+  (comment "template's CONTENT if it is a template.")
+  (comment "")
+  (comment "The spec reaches both by saying `the appropriate place for")
+  (comment "inserting a node, using commonAncestor as the override target`,")
+  (comment "and the template step is the last one in that algorithm -- so")
+  (comment "reparenting `<template><i><menu>Foo</i>` put the rebuilt `menu` on")
+  (comment "the template element, beside its content rather than in it.")
   (if (== (holds-no-text (node-at nodes ancestor (nf-tag))) 0)
-    (return ancestor))
+    (return (into-content nodes ancestor)))
   (let [^I32 p (node-at nodes ancestor (nf-parent))]
     (if (>= p 0)
       (return p))
@@ -1519,6 +1582,11 @@
   (if (== tag (tag-script)) (return 1))
   (if (== tag (tag-style)) (return 1))
   (if (== tag (tag-title)) (return 1))
+  ;; AND `template`, which was missing and is the one that shows. The others
+  ;; are void or raw text and land in the head either way; a `<template>`
+  ;; inserted at the `html` element instead of in the head is a template
+  ;; OUTSIDE the head, which is a different tree.
+  (if (== tag (tag-template)) (return 1))
   (return 0))
 
 (defn ^I32 drop-head [^Cells nodes ^:mut ^Cells stack ^I32 head]
@@ -1554,8 +1622,6 @@
             (do (insert-element b nodes attrs text stack toks st)
                 (sts st (st-mode) (m-in-frameset))
                 (return 0)))
-          (if (== tag (tag-template))
-            (return (open-template b nodes attrs text stack st afe toks)))
           ;; A HEAD ELEMENT AFTER THE HEAD CLOSED GOES BACK IN IT. The spec
           ;; pushes the head onto the stack, runs `in head`, and pops it --
           ;; so `<head></head><title>X` puts the title in the head, where a
@@ -1708,7 +1774,78 @@
       (return fallback))
     (return n)))
 
-(defn ^I32 adjust-attrs [^Cells nodes ^Cells attrs ^:mut ^Cells text ^I32 el]
+(defn ^I32 name-is-8 [^Cells text ^I32 at ^I32 span ^I32 a ^I32 c ^I32 d
+                      ^I32 e ^I32 f ^I32 g ^I32 h ^I32 j]
+  (comment "Is the arena run this literal name? Up to EIGHT bytes, padded")
+  (comment "with -1, and the padding is checked as \"past the end\" rather")
+  (comment "than ignored -- the trap the selector table fell into once.")
+  (if (> span 8) (return 0))
+  (let [^:mut ^I32 k 0
+        ^:mut ^I32 want 0]
+    (while (< k 8)
+      (do (if (== k 0) (set want a))
+          (if (== k 1) (set want c))
+          (if (== k 2) (set want d))
+          (if (== k 3) (set want e))
+          (if (== k 4) (set want f))
+          (if (== k 5) (set want g))
+          (if (== k 6) (set want h))
+          (if (== k 7) (set want j))
+          (if (< want 0)
+            (if (< k span) (return 0))
+            (do (if (>= k span) (return 0))
+                (if (!= (cells-at text (+ at k)) want) (return 0))))
+          (set k (+ k 1))))
+    (return 1)))
+
+(defn ^I32 colon-at [^Cells text ^I32 at ^I32 span]
+  (let [^:mut ^I32 k 0]
+    (while (< k span)
+      (do (if (== (cells-at text (+ at k)) 58) (return k))
+          (set k (+ k 1))))
+    (return -1)))
+
+(defn ^I32 is-definitionurl [^Cells text ^I32 at ^I32 span]
+  (comment "MathML's ONLY attribute adjustment, and the reason the two tables")
+  (comment "are not one: `<svg definitionurl>` keeps its case and")
+  (comment "`<math definitionurl>` does not.")
+  (if (!= span 13) (return 0))
+  (if (== (name-is-8 text at 8 100 101 102 105 110 105 116 105) 0)
+    (return 0))
+  (return (name-is-8 text (+ at 8) 5 111 110 117 114 108 -1 -1 -1)))
+
+(defn ^I32 foreign-attr-ns [^Cells text ^I32 at ^I32 span]
+  (comment "\"Adjust foreign attributes\": the fixed list of prefixed names")
+  (comment "that become a namespaced attribute, and nothing else. `xml:baaah`")
+  (comment "is not on it and stays a name with a colon in it, which is the")
+  (comment "whole reason this is a list and not a rule about prefixes.")
+  (if (== (name-is-8 text at span 120 109 108 110 115 -1 -1 -1) 1)
+    (return (an-xmlns)))
+  (let [^I32 c (colon-at text at span)]
+    (if (< c 0)
+      (return (an-none)))
+    (let [^I32 lat (+ at (+ c 1))
+          ^I32 lspan (- span (+ c 1))]
+      (if (== (name-is-8 text at c 120 108 105 110 107 -1 -1 -1) 1)
+        (do (if (== (name-is-8 text lat lspan 97 99 116 117 97 116 101 -1) 1) (return (an-xlink)))
+            (if (== (name-is-8 text lat lspan 97 114 99 114 111 108 101 -1) 1) (return (an-xlink)))
+            (if (== (name-is-8 text lat lspan 104 114 101 102 -1 -1 -1 -1) 1) (return (an-xlink)))
+            (if (== (name-is-8 text lat lspan 114 111 108 101 -1 -1 -1 -1) 1) (return (an-xlink)))
+            (if (== (name-is-8 text lat lspan 115 104 111 119 -1 -1 -1 -1) 1) (return (an-xlink)))
+            (if (== (name-is-8 text lat lspan 116 105 116 108 101 -1 -1 -1) 1) (return (an-xlink)))
+            (if (== (name-is-8 text lat lspan 116 121 112 101 -1 -1 -1 -1) 1) (return (an-xlink)))
+            (return (an-none))))
+      (if (== (name-is-8 text at c 120 109 108 -1 -1 -1 -1 -1) 1)
+        (do (if (== (name-is-8 text lat lspan 108 97 110 103 -1 -1 -1 -1) 1) (return (an-xml)))
+            (if (== (name-is-8 text lat lspan 115 112 97 99 101 -1 -1 -1) 1) (return (an-xml)))
+            (return (an-none))))
+      (if (== (name-is-8 text at c 120 109 108 110 115 -1 -1 -1) 1)
+        (do (if (== (name-is-8 text lat lspan 120 108 105 110 107 -1 -1 -1) 1) (return (an-xmlns)))
+            (return (an-none))))
+      (return (an-none)))))
+
+(defn ^I32 adjust-attrs [^Cells nodes ^:mut ^Cells attrs ^:mut ^Cells text
+                         ^I32 el ^I32 space]
   (comment "Put the case back on a foreign element's attributes: `viewbox` on")
   (comment "the wire is `viewBox` in the tree, `definitionurl` is")
   (comment "`definitionURL`.")
@@ -1721,12 +1858,31 @@
     (while (>= a 0)
       (let [^I32 at (attr-at attrs a (af-name))
             ^I32 span (attr-at attrs a (af-name-span))
-            ^I32 row (attr-case-find text at span)
-            ^:mut ^I32 k 0]
-        (if (>= row 0)
-          (while (< k span)
-            (do (cells-set text (+ at k) (attr-case-byte row k))
-                (set k (+ k 1)))))
+            ^I32 mathml (is-definitionurl text at span)
+            ^:mut ^I32 doit 0]
+        ;; MathML adjusts one name and SVG adjusts the other forty-odd, and
+        ;; the spec keeps the two lists apart.
+        (if (== space (ns-mathml))
+          (set doit mathml)
+          (if (== space (ns-svg))
+            (if (== mathml 0)
+              (if (>= (attr-case-find text at span) 0)
+                (set doit 1)))))
+        (if (== doit 1)
+          (let [^I32 row (attr-case-find text at span)
+                ^:mut ^I32 k 0]
+            (while (< k span)
+              (do (cells-set text (+ at k) (attr-case-byte row k))
+                  (set k (+ k 1))))))
+        ;; And then the NAMESPACES, which are a different thing from case:
+        ;; the name loses its prefix and the record gains a namespace.
+        (let [^I32 space2 (foreign-attr-ns text at span)]
+          (if (!= space2 (an-none))
+            (let [^I32 c (colon-at text at span)]
+              (attr-put attrs a (af-ns) space2)
+              (if (>= c 0)
+                (do (attr-put attrs a (af-name) (+ at (+ c 1)))
+                    (attr-put attrs a (af-name-span) (- span (+ c 1))))))))
         (set a (attr-at attrs a (af-next)))))
     (return 0)))
 
@@ -1745,7 +1901,7 @@
       (insert-before nodes parent el mark))
     (add-attrs b nodes attrs text toks el (stg st (st-attrs))
                (stg st (st-attrs-end)))
-    (adjust-attrs nodes attrs text el)
+    (adjust-attrs nodes attrs text el space)
     (cells-push stack el)
     (return el)))
 
@@ -1809,10 +1965,10 @@
     (if (== k (t-text))
       (do (if (== (ws-only b (stg st (st-a)) (stg st (st-b))) 0)
             (sts st (st-frameset-ok) 0))
-          (insert-chars b nodes text stack st)
+          (insert-chars-fixed b nodes text stack st)
           (return 0)))
     (if (== k (t-charref))
-      (do (insert-chars b nodes text stack st)
+      (do (insert-chars-fixed b nodes text stack st)
           (return 0)))
     (if (== k (t-cdata))
       (do (insert-chars b nodes text stack st)
@@ -1922,14 +2078,23 @@
 (defn ^I32 body-start [^Blob b ^:mut ^Cells nodes ^:mut ^Cells attrs
                        ^:mut ^Cells text ^:mut ^Cells stack ^:mut ^Cells st
                        ^:mut ^Cells afe ^Cells toks ^I32 tag]
+  ;; A SECOND `<html>` OR `<body>` MERGES ITS ATTRIBUTES INTO THE FIRST --
+  ;; unless there is a `template` on the stack, where the spec says to ignore
+  ;; the token outright. A template is a document of its own, so a `<body>`
+  ;; written inside one has nothing to merge into and must not reach out of
+  ;; the template to find something.
   (if (== tag (tag-html))
-    (let [^I32 root (stg st (st-html))]
-      (merge-attrs b nodes attrs text toks st root)
-      (return 0)))
+    (do (if (< (last-template nodes stack) 0)
+          ;; Bound first: Rust refuses a read of `st` inside a call that also
+          ;; takes it.
+          (let [^I32 root (stg st (st-html))]
+            (merge-attrs b nodes attrs text toks st root)))
+        (return 0)))
   (if (== tag (tag-body))
-    (let [^I32 el (open-body nodes stack)]
-      (merge-attrs b nodes attrs text toks st el)
-      (return 0)))
+    (do (if (< (last-template nodes stack) 0)
+          (let [^I32 el (open-body nodes stack)]
+            (merge-attrs b nodes attrs text toks st el)))
+        (return 0)))
   (if (== tag (tag-head))
     (return 0))
   ;; `<frame>` OUTSIDE A FRAMESET IS NOTHING. It is a void element, so this
@@ -2264,9 +2429,16 @@
   (comment "wrote: the `tbody` around a bare `<tr>`, the `tr` around a bare")
   (comment "`<td>`. The token is then reprocessed, which is how it lands")
   (comment "inside what was just made for it.")
+  (comment "")
+  (comment "THROUGH `into-content` LIKE EVERY OTHER INSERTION. It appended to")
+  (comment "the current node directly, which is the same thing everywhere")
+  (comment "except inside a `<template>` -- there the children hang off a")
+  (comment "content fragment, so `<template><tr></tr><td>` put the implied")
+  (comment "`tr` on the template ELEMENT, beside the content rather than in")
+  (comment "it.")
   (let [^I32 at (synth-name text tag)
         ^I32 el (new-element nodes at (tag-name-len tag) tag (ns-html))
-        ^I32 parent (current stack)]
+        ^I32 parent (into-content nodes (current stack))]
     (if (>= parent 0)
       (append-child nodes parent el))
     (cells-push stack el)
@@ -2991,13 +3163,6 @@
   (let [^:mut ^I32 i from]
     (while (< i to)
       (let [^:mut ^I32 k (cells-at toks i)]
-        ;; A NUL CHARACTER IS IGNORED, everywhere it can still be one. The
-        ;; tokenizer has already turned it into U+FFFD wherever the spec says
-        ;; to, so a zero reaching here is one of the places that says to drop
-        ;; it -- and dropping it in the driver beats saying so in every mode.
-        (if (== k (t-charref))
-          (if (== (cells-at toks (+ i 1)) 0)
-            (set k (t-nothing))))
         (sts st (st-a) (cells-at toks (+ i 1)))
         (sts st (st-b) (cells-at toks (+ i 2)))
         (sts st (st-tag) -1)
@@ -3020,6 +3185,21 @@
                         (if (== (cells-at toks (+ i 2)) 1)
                           (set k (t-nothing)))))))))
         (sts st (st-kind) k)
+        ;; A NUL CHARACTER IS IGNORED, everywhere it can still be one -- and
+        ;; FOREIGN CONTENT IS WHERE IT CANNOT. The tokenizer has already
+        ;; turned it into U+FFFD wherever the spec says to, so a zero reaching
+        ;; here is either a place that drops it (every HTML mode) or the one
+        ;; place that replaces it, and `use-foreign` is the only thing that
+        ;; can tell the two apart.
+        ;;
+        ;; It is decided here rather than in every mode because there are
+        ;; twenty-one of them; it is decided AFTER `st-kind` because
+        ;; `use-foreign` reads the token it is being asked about.
+        (if (== k (t-charref))
+          (if (== (stg st (st-a)) 0)
+            (if (== (use-foreign nodes stack st) 0)
+              (do (set k (t-nothing))
+                  (sts st (st-kind) k)))))
         (sts st (st-public) 0)
         (sts st (st-public-span) -1)
         (sts st (st-system) 0)

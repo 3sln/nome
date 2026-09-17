@@ -727,14 +727,12 @@ func ResetMode(nodes *port.Cells, stack *port.Cells, st *port.Cells) int32 {
 			return 0
 		}
 		if t == tags.TagHtml() {
-			if last == 0 {
-				if Stg(st, StHead()) < 0 {
-					Sts(st, StMode(), MBeforeHead())
-				} else {
-					Sts(st, StMode(), MAfterHead())
-				}
-				return 0
+			if Stg(st, StHead()) < 0 {
+				Sts(st, StMode(), MBeforeHead())
+			} else {
+				Sts(st, StMode(), MAfterHead())
 			}
+			return 0
 		}
 		if last == 1 {
 			Sts(st, StMode(), MInBody())
@@ -758,6 +756,18 @@ func lastTable(nodes *port.Cells, stack *port.Cells) int32 {
 	return -1
 }
 
+func lastTemplate(nodes *port.Cells, stack *port.Cells) int32 {
+	// The stack position of the innermost `template`, or -1.
+	var i int32 = port.CellsLen(stack) - 1
+	for i >= 0 {
+		if dom.NodeAt(nodes, port.CellsAt(stack, i), dom.NfTag()) == tags.TagTemplate() {
+			return i
+		}
+		i -= 1
+	}
+	return -1
+}
+
 func FosterInto(nodes *port.Cells, stack *port.Cells) int32 {
 	// FOSTER PARENTING: where a node goes when it would otherwise land
 	// inside a table but is not allowed to.
@@ -767,7 +777,19 @@ func FosterInto(nodes *port.Cells, stack *port.Cells) int32 {
 	// character in a table render where an author would expect. This
 	// is the half that answers which parent; `foster-mark` answers
 	// which sibling to go in front of.
+	//
+	// A TEMPLATE LOWER IN THE STACK THAN THE TABLE WINS, and that is the
+	// step this function was missing. `<table><template><tr><div>` puts
+	// the `div` inside the template's content and not outside the
+	// table -- a template is a document of its own, so fostering out of
+	// a table inside one stops at the template rather than escaping it.
+	// The comparison also answers the case with a template and NO table,
+	// since -1 is lower than every stack position.
 	var ti int32 = lastTable(nodes, stack)
+	var tp int32 = lastTemplate(nodes, stack)
+	if tp > ti {
+		return port.CellsAt(stack, tp)
+	}
 	if ti < 0 {
 		return port.CellsAt(stack, 0)
 	}
@@ -786,6 +808,9 @@ func FosterMark(nodes *port.Cells, stack *port.Cells) int32 {
 	// The table to insert in front of, or -1 to append.
 	var ti int32 = lastTable(nodes, stack)
 	if ti < 0 {
+		return -1
+	}
+	if lastTemplate(nodes, stack) > ti {
 		return -1
 	}
 	var t int32 = port.CellsAt(stack, ti)
@@ -910,17 +935,46 @@ func InsertRun(nodes *port.Cells, stack *port.Cells, at int32, span int32, paren
 	return tn
 }
 
-func InsertChars(b []byte, nodes *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells) int32 {
-	// The character token in the state cells, into the tree.
+func insertCharsAs(b []byte, nodes *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, nul int32) int32 {
+	// The character token in the state cells, into the tree. `nul` is
+	// `text-span`'s mode: 0 as-written, 2 with a NUL become U+FFFD.
+	//
+	// A NUL ARRIVES AS A CHARACTER REFERENCE TOKEN of its own, which is
+	// what lets the two rules be told apart at all: HTML content IGNORES
+	// it and foreign content REPLACES it, and a tree builder cannot
+	// ignore part of a span.
+	if Stg(st, StKind()) == tCharref() {
+		if Stg(st, StA()) == 0 {
+			if nul != 2 {
+				return -1
+			}
+		}
+	}
 	var at int32 = port.CellsLen(text)
 	var parent int32 = InsertParent(nodes, stack, st)
 	var mark int32 = InsertMark(nodes, stack, st)
 	if Stg(st, StKind()) == tCharref() {
-		dom.TextPush(text, Stg(st, StA()))
+		if nul == 2 {
+			dom.TextPush(text, dom.NulFix(Stg(st, StA())))
+		} else {
+			dom.TextPush(text, Stg(st, StA()))
+		}
 	} else {
-		dom.TextSpan(text, b, Stg(st, StA()), Stg(st, StB()), 0)
+		dom.TextSpan(text, b, Stg(st, StA()), Stg(st, StB()), nul)
 	}
 	return InsertRun(nodes, stack, at, dom.TextLen(text, at), parent, mark)
+}
+
+func InsertChars(b []byte, nodes *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells) int32 {
+	return insertCharsAs(b, nodes, text, stack, st, 0)
+}
+
+func InsertCharsFixed(b []byte, nodes *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells) int32 {
+	// FOREIGN CONTENT REPLACES A NUL WHERE HTML IGNORES IT. One of the
+	// few places the two disagree about a CHARACTER rather than about
+	// an element: a NUL inside an `<svg>` is a replacement character,
+	// and the same NUL inside a `<div>` is nothing at all.
+	return insertCharsAs(b, nodes, text, stack, st, 2)
 }
 
 func ifParent(given int32, fallback int32) int32 {
@@ -943,12 +997,12 @@ func commentKind(st *port.Cells) int32 {
 func InsertComment(b []byte, nodes *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, parent int32) int32 {
 	// A comment, or a processing instruction -- the two go in the same
 	// places and differ only in what the node holds.
-	var at int32 = dom.TextSpan(text, b, Stg(st, StA()), Stg(st, StB()), 0)
+	var at int32 = dom.TextSpan(text, b, Stg(st, StA()), Stg(st, StB()), 2)
 	var cn int32 = dom.NewNode(nodes, commentKind(st), at, dom.TextLen(text, at))
 	var here int32 = InsertParent(nodes, stack, st)
 	var to int32 = ifParent(parent, here)
 	if Stg(st, StKind()) == tPi() {
-		var da int32 = dom.TextSpan(text, b, Stg(st, StData()), Stg(st, StDataSpan()), 0)
+		var da int32 = dom.TextSpan(text, b, Stg(st, StData()), Stg(st, StDataSpan()), 2)
 		dom.NodePut(nodes, cn, dom.NfData(), da)
 		dom.NodePut(nodes, cn, dom.NfDataSpan(), dom.TextLen(text, da))
 	}
@@ -1283,9 +1337,16 @@ func moveChildren(nodes *port.Cells, from int32, to int32) int32 {
 
 func aaaParent(nodes *port.Cells, ancestor int32) int32 {
 	// Where the rebuilt subtree goes -- beside a table rather than in
-	// it, if the common ancestor is one of the table parts.
+	// it, if the common ancestor is one of the table parts, and inside a
+	// template's CONTENT if it is a template.
+	//
+	// The spec reaches both by saying `the appropriate place for
+	// inserting a node, using commonAncestor as the override target`,
+	// and the template step is the last one in that algorithm -- so
+	// reparenting `<template><i><menu>Foo</i>` put the rebuilt `menu` on
+	// the template element, beside its content rather than in it.
 	if holdsNoText(dom.NodeAt(nodes, ancestor, dom.NfTag())) == 0 {
-		return ancestor
+		return IntoContent(nodes, ancestor)
 	}
 	var p int32 = dom.NodeAt(nodes, ancestor, dom.NfParent())
 	if p >= 0 {
@@ -1939,6 +2000,9 @@ func backInHead(tag int32) int32 {
 	if tag == tags.TagTitle() {
 		return 1
 	}
+	if tag == tags.TagTemplate() {
+		return 1
+	}
 	return 0
 }
 
@@ -1981,9 +2045,6 @@ func modeAfterHead(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Ce
 			InsertElement(b, nodes, attrs, text, stack, toks, st)
 			Sts(st, StMode(), MInFrameset())
 			return 0
-		}
-		if tag == tags.TagTemplate() {
-			return openTemplate(b, nodes, attrs, text, stack, st, afe, toks)
 		}
 		if backInHead(tag) == 1 {
 			var head int32 = Stg(st, StHead())
@@ -2172,7 +2233,138 @@ func foreignNameSpan(tag int32, space int32, fallback int32) int32 {
 	return n
 }
 
-func adjustAttrs(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32) int32 {
+func nameIs8(text *port.Cells, at int32, span int32, a int32, c int32, d int32, e int32, f int32, g int32, h int32, j int32) int32 {
+	// Is the arena run this literal name? Up to EIGHT bytes, padded
+	// with -1, and the padding is checked as "past the end" rather
+	// than ignored -- the trap the selector table fell into once.
+	if span > 8 {
+		return 0
+	}
+	var k int32 = 0
+	var want int32 = 0
+	for k < 8 {
+		if k == 0 {
+			want = a
+		}
+		if k == 1 {
+			want = c
+		}
+		if k == 2 {
+			want = d
+		}
+		if k == 3 {
+			want = e
+		}
+		if k == 4 {
+			want = f
+		}
+		if k == 5 {
+			want = g
+		}
+		if k == 6 {
+			want = h
+		}
+		if k == 7 {
+			want = j
+		}
+		if want < 0 {
+			if k < span {
+				return 0
+			}
+		} else {
+			if k >= span {
+				return 0
+			}
+			if port.CellsAt(text, at+k) != want {
+				return 0
+			}
+		}
+		k += 1
+	}
+	return 1
+}
+
+func colonAt(text *port.Cells, at int32, span int32) int32 {
+	var k int32 = 0
+	for k < span {
+		if port.CellsAt(text, at+k) == 58 {
+			return k
+		}
+		k += 1
+	}
+	return -1
+}
+
+func isDefinitionurl(text *port.Cells, at int32, span int32) int32 {
+	// MathML's ONLY attribute adjustment, and the reason the two tables
+	// are not one: `<svg definitionurl>` keeps its case and
+	// `<math definitionurl>` does not.
+	if span != 13 {
+		return 0
+	}
+	if nameIs8(text, at, 8, 100, 101, 102, 105, 110, 105, 116, 105) == 0 {
+		return 0
+	}
+	return nameIs8(text, at+8, 5, 111, 110, 117, 114, 108, -1, -1, -1)
+}
+
+func foreignAttrNs(text *port.Cells, at int32, span int32) int32 {
+	// "Adjust foreign attributes": the fixed list of prefixed names
+	// that become a namespaced attribute, and nothing else. `xml:baaah`
+	// is not on it and stays a name with a colon in it, which is the
+	// whole reason this is a list and not a rule about prefixes.
+	if nameIs8(text, at, span, 120, 109, 108, 110, 115, -1, -1, -1) == 1 {
+		return dom.AnXmlns()
+	}
+	var c int32 = colonAt(text, at, span)
+	if c < 0 {
+		return dom.AnNone()
+	}
+	var lat int32 = at + (c + 1)
+	var lspan int32 = span - (c + 1)
+	if nameIs8(text, at, c, 120, 108, 105, 110, 107, -1, -1, -1) == 1 {
+		if nameIs8(text, lat, lspan, 97, 99, 116, 117, 97, 116, 101, -1) == 1 {
+			return dom.AnXlink()
+		}
+		if nameIs8(text, lat, lspan, 97, 114, 99, 114, 111, 108, 101, -1) == 1 {
+			return dom.AnXlink()
+		}
+		if nameIs8(text, lat, lspan, 104, 114, 101, 102, -1, -1, -1, -1) == 1 {
+			return dom.AnXlink()
+		}
+		if nameIs8(text, lat, lspan, 114, 111, 108, 101, -1, -1, -1, -1) == 1 {
+			return dom.AnXlink()
+		}
+		if nameIs8(text, lat, lspan, 115, 104, 111, 119, -1, -1, -1, -1) == 1 {
+			return dom.AnXlink()
+		}
+		if nameIs8(text, lat, lspan, 116, 105, 116, 108, 101, -1, -1, -1) == 1 {
+			return dom.AnXlink()
+		}
+		if nameIs8(text, lat, lspan, 116, 121, 112, 101, -1, -1, -1, -1) == 1 {
+			return dom.AnXlink()
+		}
+		return dom.AnNone()
+	}
+	if nameIs8(text, at, c, 120, 109, 108, -1, -1, -1, -1, -1) == 1 {
+		if nameIs8(text, lat, lspan, 108, 97, 110, 103, -1, -1, -1, -1) == 1 {
+			return dom.AnXml()
+		}
+		if nameIs8(text, lat, lspan, 115, 112, 97, 99, 101, -1, -1, -1) == 1 {
+			return dom.AnXml()
+		}
+		return dom.AnNone()
+	}
+	if nameIs8(text, at, c, 120, 109, 108, 110, 115, -1, -1, -1) == 1 {
+		if nameIs8(text, lat, lspan, 120, 108, 105, 110, 107, -1, -1, -1) == 1 {
+			return dom.AnXmlns()
+		}
+		return dom.AnNone()
+	}
+	return dom.AnNone()
+}
+
+func adjustAttrs(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, space int32) int32 {
 	// Put the case back on a foreign element's attributes: `viewbox` on
 	// the wire is `viewBox` in the tree, `definitionurl` is
 	// `definitionURL`.
@@ -2185,12 +2377,32 @@ func adjustAttrs(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int3
 	for a >= 0 {
 		var at int32 = dom.AttrAt(attrs, a, dom.AfName())
 		var span int32 = dom.AttrAt(attrs, a, dom.AfNameSpan())
-		var row int32 = tags.AttrCaseFind(text, at, span)
-		var k int32 = 0
-		if row >= 0 {
+		var mathml int32 = isDefinitionurl(text, at, span)
+		var doit int32 = 0
+		if space == dom.NsMathml() {
+			doit = mathml
+		} else if space == dom.NsSvg() {
+			if mathml == 0 {
+				if tags.AttrCaseFind(text, at, span) >= 0 {
+					doit = 1
+				}
+			}
+		}
+		if doit == 1 {
+			var row int32 = tags.AttrCaseFind(text, at, span)
+			var k int32 = 0
 			for k < span {
 				port.CellsSet(text, at+k, tags.AttrCaseByte(row, k))
 				k += 1
+			}
+		}
+		var space2 int32 = foreignAttrNs(text, at, span)
+		if space2 != dom.AnNone() {
+			var c int32 = colonAt(text, at, span)
+			dom.AttrPut(attrs, a, dom.AfNs(), space2)
+			if c >= 0 {
+				dom.AttrPut(attrs, a, dom.AfName(), at+(c+1))
+				dom.AttrPut(attrs, a, dom.AfNameSpan(), span-(c+1))
 			}
 		}
 		a = dom.AttrAt(attrs, a, dom.AfNext())
@@ -2211,7 +2423,7 @@ func insertForeign(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Ce
 		dom.InsertBefore(nodes, parent, el, mark)
 	}
 	AddAttrs(b, nodes, attrs, text, toks, el, Stg(st, StAttrs()), Stg(st, StAttrsEnd()))
-	adjustAttrs(nodes, attrs, text, el)
+	adjustAttrs(nodes, attrs, text, el, space)
 	port.CellsPush(stack, el)
 	return el
 }
@@ -2285,11 +2497,11 @@ func modeForeign(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cell
 		if wsOnly(b, Stg(st, StA()), Stg(st, StB())) == 0 {
 			Sts(st, StFramesetOk(), 0)
 		}
-		InsertChars(b, nodes, text, stack, st)
+		InsertCharsFixed(b, nodes, text, stack, st)
 		return 0
 	}
 	if k == tCharref() {
-		InsertChars(b, nodes, text, stack, st)
+		InsertCharsFixed(b, nodes, text, stack, st)
 		return 0
 	}
 	if k == tCdata() {
@@ -2431,13 +2643,17 @@ func openBody(nodes *port.Cells, stack *port.Cells) int32 {
 
 func bodyStart(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, afe *port.Cells, toks *port.Cells, tag int32) int32 {
 	if tag == tags.TagHtml() {
-		var root int32 = Stg(st, StHtml())
-		mergeAttrs(b, nodes, attrs, text, toks, st, root)
+		if lastTemplate(nodes, stack) < 0 {
+			var root int32 = Stg(st, StHtml())
+			mergeAttrs(b, nodes, attrs, text, toks, st, root)
+		}
 		return 0
 	}
 	if tag == tags.TagBody() {
-		var el int32 = openBody(nodes, stack)
-		mergeAttrs(b, nodes, attrs, text, toks, st, el)
+		if lastTemplate(nodes, stack) < 0 {
+			var el int32 = openBody(nodes, stack)
+			mergeAttrs(b, nodes, attrs, text, toks, st, el)
+		}
 		return 0
 	}
 	if tag == tags.TagHead() {
@@ -2843,9 +3059,16 @@ func synthElement(nodes *port.Cells, text *port.Cells, stack *port.Cells, tag in
 	// wrote: the `tbody` around a bare `<tr>`, the `tr` around a bare
 	// `<td>`. The token is then reprocessed, which is how it lands
 	// inside what was just made for it.
+	//
+	// THROUGH `into-content` LIKE EVERY OTHER INSERTION. It appended to
+	// the current node directly, which is the same thing everywhere
+	// except inside a `<template>` -- there the children hang off a
+	// content fragment, so `<template><tr></tr><td>` put the implied
+	// `tr` on the template ELEMENT, beside the content rather than in
+	// it.
 	var at int32 = SynthName(text, tag)
 	var el int32 = dom.NewElement(nodes, at, tags.TagNameLen(tag), tag, dom.NsHtml())
-	var parent int32 = Current(stack)
+	var parent int32 = IntoContent(nodes, Current(stack))
 	if parent >= 0 {
 		dom.AppendChild(nodes, parent, el)
 	}
@@ -3803,11 +4026,6 @@ func RunRange(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, 
 	var i int32 = from
 	for i < to {
 		var k int32 = port.CellsAt(toks, i)
-		if k == tCharref() {
-			if port.CellsAt(toks, i+1) == 0 {
-				k = tNothing()
-			}
-		}
 		Sts(st, StA(), port.CellsAt(toks, i+1))
 		Sts(st, StB(), port.CellsAt(toks, i+2))
 		Sts(st, StTag(), -1)
@@ -3831,6 +4049,14 @@ func RunRange(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, 
 			}
 		}
 		Sts(st, StKind(), k)
+		if k == tCharref() {
+			if Stg(st, StA()) == 0 {
+				if UseForeign(nodes, stack, st) == 0 {
+					k = tNothing()
+					Sts(st, StKind(), k)
+				}
+			}
+		}
 		Sts(st, StPublic(), 0)
 		Sts(st, StPublicSpan(), -1)
 		Sts(st, StSystem(), 0)

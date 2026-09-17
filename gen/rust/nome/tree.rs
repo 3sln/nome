@@ -626,14 +626,12 @@ pub fn reset_mode(nodes: &mut crate::port::Cells, stack: &mut crate::port::Cells
             return 0;
         }
         if t == tag_html() {
-            if last == 0 {
-                if stg(st, st_head()) < 0 {
-                    sts(st, st_mode(), m_before_head());
-                } else {
-                    sts(st, st_mode(), m_after_head());
-                }
-                return 0;
+            if stg(st, st_head()) < 0 {
+                sts(st, st_mode(), m_before_head());
+            } else {
+                sts(st, st_mode(), m_after_head());
             }
+            return 0;
         }
         if last == 1 {
             sts(st, st_mode(), m_in_body());
@@ -655,6 +653,17 @@ pub(crate) fn last_table(nodes: &mut crate::port::Cells, stack: &mut crate::port
     }
     return -1;
 }
+pub(crate) fn last_template(nodes: &mut crate::port::Cells, stack: &mut crate::port::Cells) -> i32 {
+    // The stack position of the innermost `template`, or -1.
+    let mut i: i32 = crate::port::cells_len(stack) - 1;
+    while i >= 0 {
+        if node_at(nodes, crate::port::cells_at(stack, i), nf_tag()) == tag_template() {
+            return i;
+        }
+        i -= 1;
+    }
+    return -1;
+}
 pub fn foster_into(nodes: &mut crate::port::Cells, stack: &mut crate::port::Cells) -> i32 {
     // FOSTER PARENTING: where a node goes when it would otherwise land
     // inside a table but is not allowed to.
@@ -664,7 +673,19 @@ pub fn foster_into(nodes: &mut crate::port::Cells, stack: &mut crate::port::Cell
     // character in a table render where an author would expect. This
     // is the half that answers which parent; `foster-mark` answers
     // which sibling to go in front of.
+    // 
+    // A TEMPLATE LOWER IN THE STACK THAN THE TABLE WINS, and that is the
+    // step this function was missing. `<table><template><tr><div>` puts
+    // the `div` inside the template's content and not outside the
+    // table -- a template is a document of its own, so fostering out of
+    // a table inside one stops at the template rather than escaping it.
+    // The comparison also answers the case with a template and NO table,
+    // since -1 is lower than every stack position.
     let ti: i32 = last_table(nodes, stack);
+    let tp: i32 = last_template(nodes, stack);
+    if tp > ti {
+        return crate::port::cells_at(stack, tp);
+    }
     if ti < 0 {
         return crate::port::cells_at(stack, 0);
     }
@@ -682,6 +703,9 @@ pub fn foster_mark(nodes: &mut crate::port::Cells, stack: &mut crate::port::Cell
     // The table to insert in front of, or -1 to append.
     let ti: i32 = last_table(nodes, stack);
     if ti < 0 {
+        return -1;
+    }
+    if last_template(nodes, stack) > ti {
         return -1;
     }
     let t: i32 = crate::port::cells_at(stack, ti);
@@ -798,17 +822,44 @@ pub fn insert_run(mut nodes: &mut crate::port::Cells, stack: &mut crate::port::C
     insert_before(nodes, parent, tn, mark);
     return tn;
 }
-pub fn insert_chars(b: &[u8], mut nodes: &mut crate::port::Cells, mut text: &mut crate::port::Cells, stack: &mut crate::port::Cells, st: &mut crate::port::Cells) -> i32 {
-    // The character token in the state cells, into the tree.
+pub(crate) fn insert_chars_as(b: &[u8], mut nodes: &mut crate::port::Cells, mut text: &mut crate::port::Cells, stack: &mut crate::port::Cells, st: &mut crate::port::Cells, nul: i32) -> i32 {
+    // The character token in the state cells, into the tree. `nul` is
+    // `text-span`'s mode: 0 as-written, 2 with a NUL become U+FFFD.
+    // 
+    // A NUL ARRIVES AS A CHARACTER REFERENCE TOKEN of its own, which is
+    // what lets the two rules be told apart at all: HTML content IGNORES
+    // it and foreign content REPLACES it, and a tree builder cannot
+    // ignore part of a span.
+    if stg(st, st_kind()) == t_charref() {
+        if stg(st, st_a()) == 0 {
+            if nul != 2 {
+                return -1;
+            }
+        }
+    }
     let at: i32 = crate::port::cells_len(text);
     let parent: i32 = insert_parent(nodes, stack, st);
     let mark: i32 = insert_mark(nodes, stack, st);
     if stg(st, st_kind()) == t_charref() {
-        text_push(text, stg(st, st_a()));
+        if nul == 2 {
+            text_push(text, nul_fix(stg(st, st_a())));
+        } else {
+            text_push(text, stg(st, st_a()));
+        }
     } else {
-        text_span(text, b, stg(st, st_a()), stg(st, st_b()), 0);
+        text_span(text, b, stg(st, st_a()), stg(st, st_b()), nul);
     }
     return insert_run(nodes, stack, at, text_len(text, at), parent, mark);
+}
+pub fn insert_chars(b: &[u8], mut nodes: &mut crate::port::Cells, mut text: &mut crate::port::Cells, stack: &mut crate::port::Cells, st: &mut crate::port::Cells) -> i32 {
+    return insert_chars_as(b, nodes, text, stack, st, 0);
+}
+pub fn insert_chars_fixed(b: &[u8], mut nodes: &mut crate::port::Cells, mut text: &mut crate::port::Cells, stack: &mut crate::port::Cells, st: &mut crate::port::Cells) -> i32 {
+    // FOREIGN CONTENT REPLACES A NUL WHERE HTML IGNORES IT. One of the
+    // few places the two disagree about a CHARACTER rather than about
+    // an element: a NUL inside an `<svg>` is a replacement character,
+    // and the same NUL inside a `<div>` is nothing at all.
+    return insert_chars_as(b, nodes, text, stack, st, 2);
 }
 pub(crate) fn if_parent(given: i32, fallback: i32) -> i32 {
     // `-1` means "wherever the current node is"; anything else is a
@@ -828,12 +879,12 @@ pub(crate) fn comment_kind(st: &mut crate::port::Cells) -> i32 {
 pub fn insert_comment(b: &[u8], mut nodes: &mut crate::port::Cells, mut text: &mut crate::port::Cells, stack: &mut crate::port::Cells, st: &mut crate::port::Cells, parent: i32) -> i32 {
     // A comment, or a processing instruction -- the two go in the same
     // places and differ only in what the node holds.
-    let at: i32 = text_span(text, b, stg(st, st_a()), stg(st, st_b()), 0);
+    let at: i32 = text_span(text, b, stg(st, st_a()), stg(st, st_b()), 2);
     let cn: i32 = new_node(nodes, comment_kind(st), at, text_len(text, at));
     let here: i32 = insert_parent(nodes, stack, st);
     let to: i32 = if_parent(parent, here);
     if stg(st, st_kind()) == t_pi() {
-        let da: i32 = text_span(text, b, stg(st, st_data()), stg(st, st_data_span()), 0);
+        let da: i32 = text_span(text, b, stg(st, st_data()), stg(st, st_data_span()), 2);
         node_put(nodes, cn, nf_data(), da);
         node_put(nodes, cn, nf_data_span(), text_len(text, da));
     }
@@ -1149,9 +1200,16 @@ pub(crate) fn move_children(mut nodes: &mut crate::port::Cells, from: i32, to: i
 }
 pub(crate) fn aaa_parent(nodes: &mut crate::port::Cells, ancestor: i32) -> i32 {
     // Where the rebuilt subtree goes -- beside a table rather than in
-    // it, if the common ancestor is one of the table parts.
+    // it, if the common ancestor is one of the table parts, and inside a
+    // template's CONTENT if it is a template.
+    // 
+    // The spec reaches both by saying `the appropriate place for
+    // inserting a node, using commonAncestor as the override target`,
+    // and the template step is the last one in that algorithm -- so
+    // reparenting `<template><i><menu>Foo</i>` put the rebuilt `menu` on
+    // the template element, beside its content rather than in it.
     if holds_no_text(node_at(nodes, ancestor, nf_tag())) == 0 {
-        return ancestor;
+        return into_content(nodes, ancestor);
     }
     let p: i32 = node_at(nodes, ancestor, nf_parent());
     if p >= 0 {
@@ -1773,6 +1831,9 @@ pub(crate) fn back_in_head(tag: i32) -> i32 {
     if tag == tag_title() {
         return 1;
     }
+    if tag == tag_template() {
+        return 1;
+    }
     return 0;
 }
 pub(crate) fn drop_head(nodes: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, head: i32) -> i32 {
@@ -1813,9 +1874,6 @@ pub(crate) fn mode_after_head(b: &[u8], mut nodes: &mut crate::port::Cells, mut 
             insert_element(b, nodes, attrs, text, stack, toks, st);
             sts(st, st_mode(), m_in_frameset());
             return 0;
-        }
-        if tag == tag_template() {
-            return open_template(b, nodes, attrs, text, stack, st, afe, toks);
         }
         if back_in_head(tag) == 1 {
             let head: i32 = stg(st, st_head());
@@ -1995,7 +2053,134 @@ pub(crate) fn foreign_name_span(tag: i32, space: i32, fallback: i32) -> i32 {
     }
     return n;
 }
-pub(crate) fn adjust_attrs(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, el: i32) -> i32 {
+pub(crate) fn name_is_8(text: &mut crate::port::Cells, at: i32, span: i32, a: i32, c: i32, d: i32, e: i32, f: i32, g: i32, h: i32, j: i32) -> i32 {
+    // Is the arena run this literal name? Up to EIGHT bytes, padded
+    // with -1, and the padding is checked as "past the end" rather
+    // than ignored -- the trap the selector table fell into once.
+    if span > 8 {
+        return 0;
+    }
+    let mut k: i32 = 0;
+    let mut want: i32 = 0;
+    while k < 8 {
+        if k == 0 {
+            want = a;
+        }
+        if k == 1 {
+            want = c;
+        }
+        if k == 2 {
+            want = d;
+        }
+        if k == 3 {
+            want = e;
+        }
+        if k == 4 {
+            want = f;
+        }
+        if k == 5 {
+            want = g;
+        }
+        if k == 6 {
+            want = h;
+        }
+        if k == 7 {
+            want = j;
+        }
+        if want < 0 {
+            if k < span {
+                return 0;
+            }
+        } else {
+            if k >= span {
+                return 0;
+            }
+            if crate::port::cells_at(text, at + k) != want {
+                return 0;
+            }
+        }
+        k += 1;
+    }
+    return 1;
+}
+pub(crate) fn colon_at(text: &mut crate::port::Cells, at: i32, span: i32) -> i32 {
+    let mut k: i32 = 0;
+    while k < span {
+        if crate::port::cells_at(text, at + k) == 58 {
+            return k;
+        }
+        k += 1;
+    }
+    return -1;
+}
+pub(crate) fn is_definitionurl(text: &mut crate::port::Cells, at: i32, span: i32) -> i32 {
+    // MathML's ONLY attribute adjustment, and the reason the two tables
+    // are not one: `<svg definitionurl>` keeps its case and
+    // `<math definitionurl>` does not.
+    if span != 13 {
+        return 0;
+    }
+    if name_is_8(text, at, 8, 100, 101, 102, 105, 110, 105, 116, 105) == 0 {
+        return 0;
+    }
+    return name_is_8(text, at + 8, 5, 111, 110, 117, 114, 108, -1, -1, -1);
+}
+pub(crate) fn foreign_attr_ns(text: &mut crate::port::Cells, at: i32, span: i32) -> i32 {
+    // "Adjust foreign attributes": the fixed list of prefixed names
+    // that become a namespaced attribute, and nothing else. `xml:baaah`
+    // is not on it and stays a name with a colon in it, which is the
+    // whole reason this is a list and not a rule about prefixes.
+    if name_is_8(text, at, span, 120, 109, 108, 110, 115, -1, -1, -1) == 1 {
+        return an_xmlns();
+    }
+    let c: i32 = colon_at(text, at, span);
+    if c < 0 {
+        return an_none();
+    }
+    let lat: i32 = at + (c + 1);
+    let lspan: i32 = span - (c + 1);
+    if name_is_8(text, at, c, 120, 108, 105, 110, 107, -1, -1, -1) == 1 {
+        if name_is_8(text, lat, lspan, 97, 99, 116, 117, 97, 116, 101, -1) == 1 {
+            return an_xlink();
+        }
+        if name_is_8(text, lat, lspan, 97, 114, 99, 114, 111, 108, 101, -1) == 1 {
+            return an_xlink();
+        }
+        if name_is_8(text, lat, lspan, 104, 114, 101, 102, -1, -1, -1, -1) == 1 {
+            return an_xlink();
+        }
+        if name_is_8(text, lat, lspan, 114, 111, 108, 101, -1, -1, -1, -1) == 1 {
+            return an_xlink();
+        }
+        if name_is_8(text, lat, lspan, 115, 104, 111, 119, -1, -1, -1, -1) == 1 {
+            return an_xlink();
+        }
+        if name_is_8(text, lat, lspan, 116, 105, 116, 108, 101, -1, -1, -1) == 1 {
+            return an_xlink();
+        }
+        if name_is_8(text, lat, lspan, 116, 121, 112, 101, -1, -1, -1, -1) == 1 {
+            return an_xlink();
+        }
+        return an_none();
+    }
+    if name_is_8(text, at, c, 120, 109, 108, -1, -1, -1, -1, -1) == 1 {
+        if name_is_8(text, lat, lspan, 108, 97, 110, 103, -1, -1, -1, -1) == 1 {
+            return an_xml();
+        }
+        if name_is_8(text, lat, lspan, 115, 112, 97, 99, 101, -1, -1, -1) == 1 {
+            return an_xml();
+        }
+        return an_none();
+    }
+    if name_is_8(text, at, c, 120, 109, 108, 110, 115, -1, -1, -1) == 1 {
+        if name_is_8(text, lat, lspan, 120, 108, 105, 110, 107, -1, -1, -1) == 1 {
+            return an_xmlns();
+        }
+        return an_none();
+    }
+    return an_none();
+}
+pub(crate) fn adjust_attrs(nodes: &mut crate::port::Cells, mut attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, el: i32, space: i32) -> i32 {
     // Put the case back on a foreign element's attributes: `viewbox` on
     // the wire is `viewBox` in the tree, `definitionurl` is
     // `definitionURL`.
@@ -2008,12 +2193,32 @@ pub(crate) fn adjust_attrs(nodes: &mut crate::port::Cells, attrs: &mut crate::po
     while a >= 0 {
         let at: i32 = attr_at(attrs, a, af_name());
         let span: i32 = attr_at(attrs, a, af_name_span());
-        let row: i32 = attr_case_find(text, at, span);
-        let mut k: i32 = 0;
-        if row >= 0 {
+        let mathml: i32 = is_definitionurl(text, at, span);
+        let mut doit: i32 = 0;
+        if space == ns_mathml() {
+            doit = mathml;
+        } else if space == ns_svg() {
+            if mathml == 0 {
+                if attr_case_find(text, at, span) >= 0 {
+                    doit = 1;
+                }
+            }
+        }
+        if doit == 1 {
+            let row: i32 = attr_case_find(text, at, span);
+            let mut k: i32 = 0;
             while k < span {
                 crate::port::cells_set(text, at + k, attr_case_byte(row, k));
                 k += 1;
+            }
+        }
+        let space2: i32 = foreign_attr_ns(text, at, span);
+        if space2 != an_none() {
+            let c: i32 = colon_at(text, at, span);
+            attr_put(attrs, a, af_ns(), space2);
+            if c >= 0 {
+                attr_put(attrs, a, af_name(), at + (c + 1));
+                attr_put(attrs, a, af_name_span(), span - (c + 1));
             }
         }
         a = attr_at(attrs, a, af_next());
@@ -2033,7 +2238,7 @@ pub(crate) fn insert_foreign(b: &[u8], mut nodes: &mut crate::port::Cells, mut a
         insert_before(nodes, parent, el, mark);
     }
     add_attrs(b, nodes, attrs, text, toks, el, stg(st, st_attrs()), stg(st, st_attrs_end()));
-    adjust_attrs(nodes, attrs, text, el);
+    adjust_attrs(nodes, attrs, text, el, space);
     crate::port::cells_push(stack, el);
     return el;
 }
@@ -2103,11 +2308,11 @@ pub(crate) fn mode_foreign(b: &[u8], mut nodes: &mut crate::port::Cells, mut att
         if ws_only(b, stg(st, st_a()), stg(st, st_b())) == 0 {
             sts(st, st_frameset_ok(), 0);
         }
-        insert_chars(b, nodes, text, stack, st);
+        insert_chars_fixed(b, nodes, text, stack, st);
         return 0;
     }
     if k == t_charref() {
-        insert_chars(b, nodes, text, stack, st);
+        insert_chars_fixed(b, nodes, text, stack, st);
         return 0;
     }
     if k == t_cdata() {
@@ -2239,13 +2444,17 @@ pub(crate) fn open_body(nodes: &mut crate::port::Cells, stack: &mut crate::port:
 }
 pub(crate) fn body_start(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut st: &mut crate::port::Cells, mut afe: &mut crate::port::Cells, toks: &mut crate::port::Cells, tag: i32) -> i32 {
     if tag == tag_html() {
-        let root: i32 = stg(st, st_html());
-        merge_attrs(b, nodes, attrs, text, toks, st, root);
+        if last_template(nodes, stack) < 0 {
+            let root: i32 = stg(st, st_html());
+            merge_attrs(b, nodes, attrs, text, toks, st, root);
+        }
         return 0;
     }
     if tag == tag_body() {
-        let el: i32 = open_body(nodes, stack);
-        merge_attrs(b, nodes, attrs, text, toks, st, el);
+        if last_template(nodes, stack) < 0 {
+            let el: i32 = open_body(nodes, stack);
+            merge_attrs(b, nodes, attrs, text, toks, st, el);
+        }
         return 0;
     }
     if tag == tag_head() {
@@ -2646,9 +2855,16 @@ pub(crate) fn synth_element(mut nodes: &mut crate::port::Cells, mut text: &mut c
     // wrote: the `tbody` around a bare `<tr>`, the `tr` around a bare
     // `<td>`. The token is then reprocessed, which is how it lands
     // inside what was just made for it.
+    // 
+    // THROUGH `into-content` LIKE EVERY OTHER INSERTION. It appended to
+    // the current node directly, which is the same thing everywhere
+    // except inside a `<template>` -- there the children hang off a
+    // content fragment, so `<template><tr></tr><td>` put the implied
+    // `tr` on the template ELEMENT, beside the content rather than in
+    // it.
     let at: i32 = synth_name(text, tag);
     let el: i32 = new_element(nodes, at, tag_name_len(tag), tag, ns_html());
-    let parent: i32 = current(stack);
+    let parent: i32 = into_content(nodes, current(stack));
     if parent >= 0 {
         append_child(nodes, parent, el);
     }
@@ -3579,11 +3795,6 @@ pub fn run_range(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs: &mut c
     let mut i: i32 = from;
     while i < to {
         let mut k: i32 = crate::port::cells_at(toks, i);
-        if k == t_charref() {
-            if crate::port::cells_at(toks, i + 1) == 0 {
-                k = t_nothing();
-            }
-        }
         sts(st, st_a(), crate::port::cells_at(toks, i + 1));
         sts(st, st_b(), crate::port::cells_at(toks, i + 2));
         sts(st, st_tag(), -1);
@@ -3607,6 +3818,14 @@ pub fn run_range(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs: &mut c
             }
         }
         sts(st, st_kind(), k);
+        if k == t_charref() {
+            if stg(st, st_a()) == 0 {
+                if use_foreign(nodes, stack, st) == 0 {
+                    k = t_nothing();
+                    sts(st, st_kind(), k);
+                }
+            }
+        }
         sts(st, st_public(), 0);
         sts(st, st_public_span(), -1);
         sts(st, st_system(), 0);

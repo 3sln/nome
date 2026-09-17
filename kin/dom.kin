@@ -93,7 +93,21 @@
 (defn ^:pub ^I32 af-value [] (return 2))
 (defn ^:pub ^I32 af-value-span [] (return 3))
 (defn ^:pub ^I32 af-next [] (return 4))
-(defn ^:pub ^I32 attr-stride [] (return 5))
+;; AN ATTRIBUTE HAS A NAMESPACE, and almost none of them use it: `xlink:href`
+;; on an SVG element is `href` in the XLink namespace, and every other
+;; attribute in a document is in none. It is a field rather than part of the
+;; name because the two spellings are different lengths -- the name loses its
+;; prefix -- and because a selector asking `[href]` must not match it.
+(defn ^:pub ^I32 af-ns [] (return 5))
+(defn ^:pub ^I32 attr-stride [] (return 6))
+
+;; The attribute namespaces. Numbered apart from the ELEMENT namespaces
+;; because they are a different set: no attribute is in the HTML namespace,
+;; and no element is in the XLink one.
+(defn ^:pub ^I32 an-none [] (return 0))
+(defn ^:pub ^I32 an-xlink [] (return 1))
+(defn ^:pub ^I32 an-xml [] (return 2))
+(defn ^:pub ^I32 an-xmlns [] (return 3))
 
 ;; ---------------------------------------------------------- the namespaces
 (defn ^:pub ^I32 ns-html [] (return 0))
@@ -227,6 +241,7 @@
     (cells-push attrs vs)
     (cells-push attrs vspan)
     (cells-push attrs -1)
+    (cells-push attrs (an-none))
     (let [^I32 tail (node-at nodes node (nf-attrs-last))]
       (if (< tail 0)
         (node-put nodes node (nf-attrs) at)
@@ -236,6 +251,10 @@
 
 (defn ^:pub ^I32 attr-at [^Cells attrs ^I32 i ^I32 f]
   (return (cells-at attrs (+ (* i (attr-stride)) f))))
+
+(defn ^:pub ^I32 attr-put [^:mut ^Cells attrs ^I32 i ^I32 f ^I32 v]
+  (cells-set attrs (+ (* i (attr-stride)) f) v)
+  (return v))
 
 ;; --------------------------------------------------------- the text arena
 
