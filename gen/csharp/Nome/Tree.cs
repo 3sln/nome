@@ -86,11 +86,14 @@ public static class Tree {
     public static int StDocQuirks() {
         return 27;
     }
+    public static int StDocLimited() {
+        return 28;
+    }
     public static int StFoster() {
         return 14;
     }
     public static int StateSize() {
-        return 28;
+        return 29;
     }
     public static int Stg(nome.Port.Cells st, int f) {
         return nome.Port.CellsAt(st, f);
@@ -131,6 +134,7 @@ public static class Tree {
         nome.Port.CellsSet(st, StFramesetOk(), 1);
         nome.Port.CellsSet(st, StFoster(), 0);
         nome.Port.CellsSet(st, StDocQuirks(), 0);
+        nome.Port.CellsSet(st, StDocLimited(), 0);
         nome.Port.CellsSet(st, StForceHtml(), 0);
         nome.Port.CellsSet(st, StContext(), -1);
         return 0;
@@ -1220,7 +1224,43 @@ public static class Tree {
         }
         return 0;
     }
-    internal static int AnyOtherEndTag(nome.Port.Cells nodes, nome.Port.Cells stack, int tag) {
+    internal static int NamedHere(nome.Port.Cells nodes, nome.Port.Cells text, int node, int tag, int want, int wl) {
+        // Is this stack node the element the end tag names?
+        // 
+        // BY ID WHEN THERE IS ONE AND BY TEXT WHEN THERE IS NOT. Every name
+        // the tag table does not have shares the id -1, so the ids cannot
+        // tell an `<asdf>` from a `<menuitem>`: `<menuitem><asdf>
+        // </menuitem>x` popped the `asdf` as though it were the menuitem,
+        // left the menuitem open, and put the `x` inside it.
+        // 
+        // `want` is the token's own name, already in the arena and
+        // lowercased the way an element's is; -1 says the caller has none
+        // to give and knows only ids. That caller is the adoption agency,
+        // whose subject is always a formatting element and so always has
+        // one.
+        if (Dom.NodeAt(nodes, node, Dom.NfTag()) != tag) {
+            return 0;
+        }
+        if (tag >= 0) {
+            return 1;
+        }
+        if (want < 0) {
+            return 1;
+        }
+        if (Dom.NodeAt(nodes, node, Dom.NfSpan()) != wl) {
+            return 0;
+        }
+        int at = Dom.NodeAt(nodes, node, Dom.NfStart());
+        int k = 0;
+        while (k < wl) {
+            if (nome.Port.CellsAt(text, at + k) != nome.Port.CellsAt(text, want + k)) {
+                return 0;
+            }
+            k += 1;
+        }
+        return 1;
+    }
+    internal static int AnyOtherEndTag(nome.Port.Cells nodes, nome.Port.Cells text, nome.Port.Cells stack, int tag, int want, int wl) {
         // "Any other end tag" in body, which is the generic rule and the
         // one that does most of the recovery: walk down looking for a node
         // of this name, and GIVE UP AT THE FIRST SPECIAL ELEMENT. That is
@@ -1233,8 +1273,7 @@ public static class Tree {
                 more = 0;
             } else {
                 int node = nome.Port.CellsAt(stack, i);
-                int t = Dom.NodeAt(nodes, node, Dom.NfTag());
-                if (t == tag) {
+                if (NamedHere(nodes, text, node, tag, want, wl) == 1) {
                     ImpliedEndTags(nodes, stack, tag);
                     nome.Port.CellsDrop(stack, i);
                     more = 0;
@@ -1552,7 +1591,7 @@ public static class Tree {
         // One round. Answers 1 to go round again, 0 to stop.
         int fi = AfeFind(nodes, afe, subject);
         if (fi < 0) {
-            AnyOtherEndTag(nodes, stack, subject);
+            AnyOtherEndTag(nodes, text, stack, subject, -1, 0);
             return 0;
         }
         int fe = nome.Port.CellsAt(afe, fi);
@@ -1883,16 +1922,25 @@ public static class Tree {
         }
         if (k == TDoctype()) {
             int at = Dom.TextSpan(text, b, Stg(st, StA()), Stg(st, StB()), 1);
-            int dn = Dom.NewNode(nodes, Dom.NkDoctype(), at, Dom.TextLen(text, at));
+            int nlen = Dom.TextLen(text, at);
+            int dn = Dom.NewNode(nodes, Dom.NkDoctype(), at, nlen);
             int doc = Stg(st, StDoc());
             DoctypeFields(b, nodes, text, st, dn);
             Dom.AppendChild(nodes, doc, dn);
             if (Stg(st, StQuirks()) == 1) {
                 Sts(st, StDocQuirks(), 1);
             }
-            int nlen = Dom.TextLen(text, at);
             if (IsHtmlName(text, at, nlen) == 0) {
                 Sts(st, StDocQuirks(), 1);
+            }
+            if (Stg(st, StDocQuirks()) == 0) {
+                int m = Tags.DoctypeMode(b, Stg(st, StPublic()), Stg(st, StPublicSpan()), Stg(st, StSystem()), Stg(st, StSystemSpan()));
+                if (m == 1) {
+                    Sts(st, StDocQuirks(), 1);
+                }
+                if (m == 2) {
+                    Sts(st, StDocLimited(), 1);
+                }
             }
             Sts(st, StMode(), MBeforeHtml());
             return 0;
@@ -2760,21 +2808,42 @@ public static class Tree {
         return 0;
     }
     internal static int ForeignEnd(nome.Port.Cells nodes, nome.Port.Cells stack, int tag) {
-        // An end tag in foreign content: walk down for a node of that name
-        // and pop to it. No implied end tags, no scope -- foreign content
-        // has neither.
+        // "Any other end tag" in foreign content: walk DOWN the stack for a
+        // node of that name and pop to it. No implied end tags, no scope --
+        // foreign content has neither.
+        // 
+        // THE WALK STOPS AT THE FIRST HTML ELEMENT and the token is then
+        // processed in HTML CONTENT, which is answered as 1 -- the same
+        // "run me again" the breakout tags use. Walking past that element
+        // and popping an HTML one that happens to share the name is the bug
+        // this replaced, and it had three faces:
+        // `<table><caption><svg><g>foo</g></table>` popped the table out
+        // from under the caption, `<div><svg><path><foreignObject><math>
+        // </div>a` popped the div where `in body` IGNORES the `</div>`
+        // -- a `foreignObject` blocks the scope walk -- and `<g></path>X`
+        // on an `svg path` context popped the `g`.
+        // 
+        // AND THE TOPMOST ELEMENT ENDS IT, which the spec marks as the
+        // fragment case: with nothing below the root there is nothing to
+        // hand the token to.
         int i = nome.Port.CellsLen(stack) - 1;
-        while (i >= 0) {
-            if (Dom.NodeAt(nodes, nome.Port.CellsAt(stack, i), Dom.NfTag()) == tag) {
+        int answer = 0;
+        int more = 1;
+        while (more == 1) {
+            if (i <= 0) {
+                more = 0;
+            } else if (Dom.NodeAt(nodes, nome.Port.CellsAt(stack, i), Dom.NfTag()) == tag) {
                 nome.Port.CellsDrop(stack, i);
-                return 0;
+                more = 0;
+            } else {
+                i -= 1;
+                if (Dom.NodeAt(nodes, nome.Port.CellsAt(stack, i), Dom.NfNs()) == Dom.NsHtml()) {
+                    answer = 1;
+                    more = 0;
+                }
             }
-            if (Dom.NodeAt(nodes, nome.Port.CellsAt(stack, i), Dom.NfNs()) == Dom.NsHtml()) {
-                return 0;
-            }
-            i -= 1;
         }
-        return 0;
+        return answer;
     }
     internal static int ModeForeign(byte[] b, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells st, nome.Port.Cells afe, nome.Port.Cells toks) {
         int k = Stg(st, StKind());
@@ -2834,7 +2903,10 @@ public static class Tree {
                 Sts(st, StForceHtml(), 1);
                 return 1;
             }
-            ForeignEnd(nodes, stack, tag);
+            if (ForeignEnd(nodes, stack, tag) == 1) {
+                Sts(st, StForceHtml(), 1);
+                return 1;
+            }
             return 0;
         }
         return 0;
@@ -3301,7 +3373,7 @@ public static class Tree {
         }
         return 0;
     }
-    internal static int BodyEnd(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells st, nome.Port.Cells afe, int tag) {
+    internal static int BodyEnd(byte[] b, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells st, nome.Port.Cells afe, int tag) {
         if (tag == Tags.TagTemplate()) {
             CloseTemplate(nodes, stack, st, afe);
             return 0;
@@ -3390,6 +3462,13 @@ public static class Tree {
             }
             return 0;
         }
+        if (tag == Tags.TagDialog()) {
+            if (InScope(nodes, stack, Tags.TagDialog(), ScDefault()) == 1) {
+                ImpliedEndTags(nodes, stack, -1);
+                PopThrough(nodes, stack, Tags.TagDialog());
+            }
+            return 0;
+        }
         if (Tags.TagHas(tag, Tags.FlagSpecial()) == 1) {
             if (InScope(nodes, stack, tag, ScDefault()) == 1) {
                 ImpliedEndTags(nodes, stack, -1);
@@ -3397,7 +3476,10 @@ public static class Tree {
             }
             return 0;
         }
-        AnyOtherEndTag(nodes, stack, tag);
+        int want = Dom.TextSpan(text, b, Stg(st, StA()), Stg(st, StB()), 1);
+        int wl = Dom.TextLen(text, want);
+        AnyOtherEndTag(nodes, text, stack, tag, want, wl);
+        nome.Port.CellsDrop(text, want);
         return 0;
     }
     internal static int ModeInBody(byte[] b, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells st, nome.Port.Cells afe, nome.Port.Cells toks) {
@@ -3437,7 +3519,7 @@ public static class Tree {
             return BodyStart(b, nodes, attrs, text, stack, st, afe, toks, tag);
         }
         if (k == TEnd()) {
-            int r = BodyEnd(nodes, attrs, text, stack, st, afe, tag);
+            int r = BodyEnd(b, nodes, attrs, text, stack, st, afe, tag);
             if (r == 2) {
                 InsertElement(b, nodes, attrs, text, stack, toks, st);
                 CloseP(nodes, stack);
@@ -4266,6 +4348,9 @@ public static class Tree {
             if (tag == Tags.TagNoscript()) {
                 PopNode(stack);
                 Sts(st, StMode(), MInHead());
+                return 0;
+            }
+            if (tag != Tags.TagBr()) {
                 return 0;
             }
         }

@@ -86,11 +86,14 @@ public final class Tree {
     public static int stDocQuirks() {
         return 27;
     }
+    public static int stDocLimited() {
+        return 28;
+    }
     public static int stFoster() {
         return 14;
     }
     public static int stateSize() {
-        return 28;
+        return 29;
     }
     public static int stg(nome.Port.Cells st, int f) {
         return nome.Port.cellsAt(st, f);
@@ -131,6 +134,7 @@ public final class Tree {
         nome.Port.cellsSet(st, stFramesetOk(), 1);
         nome.Port.cellsSet(st, stFoster(), 0);
         nome.Port.cellsSet(st, stDocQuirks(), 0);
+        nome.Port.cellsSet(st, stDocLimited(), 0);
         nome.Port.cellsSet(st, stForceHtml(), 0);
         nome.Port.cellsSet(st, stContext(), -1);
         return 0;
@@ -1220,7 +1224,43 @@ public final class Tree {
         }
         return 0;
     }
-    public static int anyOtherEndTag(nome.Port.Cells nodes, nome.Port.Cells stack, int tag) {
+    public static int namedHere(nome.Port.Cells nodes, nome.Port.Cells text, int node, int tag, int want, int wl) {
+        // Is this stack node the element the end tag names?
+        // 
+        // BY ID WHEN THERE IS ONE AND BY TEXT WHEN THERE IS NOT. Every name
+        // the tag table does not have shares the id -1, so the ids cannot
+        // tell an `<asdf>` from a `<menuitem>`: `<menuitem><asdf>
+        // </menuitem>x` popped the `asdf` as though it were the menuitem,
+        // left the menuitem open, and put the `x` inside it.
+        // 
+        // `want` is the token's own name, already in the arena and
+        // lowercased the way an element's is; -1 says the caller has none
+        // to give and knows only ids. That caller is the adoption agency,
+        // whose subject is always a formatting element and so always has
+        // one.
+        if (Dom.nodeAt(nodes, node, Dom.nfTag()) != tag) {
+            return 0;
+        }
+        if (tag >= 0) {
+            return 1;
+        }
+        if (want < 0) {
+            return 1;
+        }
+        if (Dom.nodeAt(nodes, node, Dom.nfSpan()) != wl) {
+            return 0;
+        }
+        int at = Dom.nodeAt(nodes, node, Dom.nfStart());
+        int k = 0;
+        while (k < wl) {
+            if (nome.Port.cellsAt(text, at + k) != nome.Port.cellsAt(text, want + k)) {
+                return 0;
+            }
+            k += 1;
+        }
+        return 1;
+    }
+    public static int anyOtherEndTag(nome.Port.Cells nodes, nome.Port.Cells text, nome.Port.Cells stack, int tag, int want, int wl) {
         // "Any other end tag" in body, which is the generic rule and the
         // one that does most of the recovery: walk down looking for a node
         // of this name, and GIVE UP AT THE FIRST SPECIAL ELEMENT. That is
@@ -1233,8 +1273,7 @@ public final class Tree {
                 more = 0;
             } else {
                 int node = nome.Port.cellsAt(stack, i);
-                int t = Dom.nodeAt(nodes, node, Dom.nfTag());
-                if (t == tag) {
+                if (namedHere(nodes, text, node, tag, want, wl) == 1) {
                     impliedEndTags(nodes, stack, tag);
                     nome.Port.cellsDrop(stack, i);
                     more = 0;
@@ -1552,7 +1591,7 @@ public final class Tree {
         // One round. Answers 1 to go round again, 0 to stop.
         int fi = afeFind(nodes, afe, subject);
         if (fi < 0) {
-            anyOtherEndTag(nodes, stack, subject);
+            anyOtherEndTag(nodes, text, stack, subject, -1, 0);
             return 0;
         }
         int fe = nome.Port.cellsAt(afe, fi);
@@ -1883,16 +1922,25 @@ public final class Tree {
         }
         if (k == tDoctype()) {
             int at = Dom.textSpan(text, b, stg(st, stA()), stg(st, stB()), 1);
-            int dn = Dom.newNode(nodes, Dom.nkDoctype(), at, Dom.textLen(text, at));
+            int nlen = Dom.textLen(text, at);
+            int dn = Dom.newNode(nodes, Dom.nkDoctype(), at, nlen);
             int doc = stg(st, stDoc());
             doctypeFields(b, nodes, text, st, dn);
             Dom.appendChild(nodes, doc, dn);
             if (stg(st, stQuirks()) == 1) {
                 sts(st, stDocQuirks(), 1);
             }
-            int nlen = Dom.textLen(text, at);
             if (isHtmlName(text, at, nlen) == 0) {
                 sts(st, stDocQuirks(), 1);
+            }
+            if (stg(st, stDocQuirks()) == 0) {
+                int m = Tags.doctypeMode(b, stg(st, stPublic()), stg(st, stPublicSpan()), stg(st, stSystem()), stg(st, stSystemSpan()));
+                if (m == 1) {
+                    sts(st, stDocQuirks(), 1);
+                }
+                if (m == 2) {
+                    sts(st, stDocLimited(), 1);
+                }
             }
             sts(st, stMode(), mBeforeHtml());
             return 0;
@@ -2760,21 +2808,42 @@ public final class Tree {
         return 0;
     }
     public static int foreignEnd(nome.Port.Cells nodes, nome.Port.Cells stack, int tag) {
-        // An end tag in foreign content: walk down for a node of that name
-        // and pop to it. No implied end tags, no scope -- foreign content
-        // has neither.
+        // "Any other end tag" in foreign content: walk DOWN the stack for a
+        // node of that name and pop to it. No implied end tags, no scope --
+        // foreign content has neither.
+        // 
+        // THE WALK STOPS AT THE FIRST HTML ELEMENT and the token is then
+        // processed in HTML CONTENT, which is answered as 1 -- the same
+        // "run me again" the breakout tags use. Walking past that element
+        // and popping an HTML one that happens to share the name is the bug
+        // this replaced, and it had three faces:
+        // `<table><caption><svg><g>foo</g></table>` popped the table out
+        // from under the caption, `<div><svg><path><foreignObject><math>
+        // </div>a` popped the div where `in body` IGNORES the `</div>`
+        // -- a `foreignObject` blocks the scope walk -- and `<g></path>X`
+        // on an `svg path` context popped the `g`.
+        // 
+        // AND THE TOPMOST ELEMENT ENDS IT, which the spec marks as the
+        // fragment case: with nothing below the root there is nothing to
+        // hand the token to.
         int i = nome.Port.cellsLen(stack) - 1;
-        while (i >= 0) {
-            if (Dom.nodeAt(nodes, nome.Port.cellsAt(stack, i), Dom.nfTag()) == tag) {
+        int answer = 0;
+        int more = 1;
+        while (more == 1) {
+            if (i <= 0) {
+                more = 0;
+            } else if (Dom.nodeAt(nodes, nome.Port.cellsAt(stack, i), Dom.nfTag()) == tag) {
                 nome.Port.cellsDrop(stack, i);
-                return 0;
+                more = 0;
+            } else {
+                i -= 1;
+                if (Dom.nodeAt(nodes, nome.Port.cellsAt(stack, i), Dom.nfNs()) == Dom.nsHtml()) {
+                    answer = 1;
+                    more = 0;
+                }
             }
-            if (Dom.nodeAt(nodes, nome.Port.cellsAt(stack, i), Dom.nfNs()) == Dom.nsHtml()) {
-                return 0;
-            }
-            i -= 1;
         }
-        return 0;
+        return answer;
     }
     public static int modeForeign(byte[] b, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells st, nome.Port.Cells afe, nome.Port.Cells toks) {
         int k = stg(st, stKind());
@@ -2834,7 +2903,10 @@ public final class Tree {
                 sts(st, stForceHtml(), 1);
                 return 1;
             }
-            foreignEnd(nodes, stack, tag);
+            if (foreignEnd(nodes, stack, tag) == 1) {
+                sts(st, stForceHtml(), 1);
+                return 1;
+            }
             return 0;
         }
         return 0;
@@ -3301,7 +3373,7 @@ public final class Tree {
         }
         return 0;
     }
-    public static int bodyEnd(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells st, nome.Port.Cells afe, int tag) {
+    public static int bodyEnd(byte[] b, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells st, nome.Port.Cells afe, int tag) {
         if (tag == Tags.tagTemplate()) {
             closeTemplate(nodes, stack, st, afe);
             return 0;
@@ -3390,6 +3462,13 @@ public final class Tree {
             }
             return 0;
         }
+        if (tag == Tags.tagDialog()) {
+            if (inScope(nodes, stack, Tags.tagDialog(), scDefault()) == 1) {
+                impliedEndTags(nodes, stack, -1);
+                popThrough(nodes, stack, Tags.tagDialog());
+            }
+            return 0;
+        }
         if (Tags.tagHas(tag, Tags.flagSpecial()) == 1) {
             if (inScope(nodes, stack, tag, scDefault()) == 1) {
                 impliedEndTags(nodes, stack, -1);
@@ -3397,7 +3476,10 @@ public final class Tree {
             }
             return 0;
         }
-        anyOtherEndTag(nodes, stack, tag);
+        int want = Dom.textSpan(text, b, stg(st, stA()), stg(st, stB()), 1);
+        int wl = Dom.textLen(text, want);
+        anyOtherEndTag(nodes, text, stack, tag, want, wl);
+        nome.Port.cellsDrop(text, want);
         return 0;
     }
     public static int modeInBody(byte[] b, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells st, nome.Port.Cells afe, nome.Port.Cells toks) {
@@ -3437,7 +3519,7 @@ public final class Tree {
             return bodyStart(b, nodes, attrs, text, stack, st, afe, toks, tag);
         }
         if (k == tEnd()) {
-            int r = bodyEnd(nodes, attrs, text, stack, st, afe, tag);
+            int r = bodyEnd(b, nodes, attrs, text, stack, st, afe, tag);
             if (r == 2) {
                 insertElement(b, nodes, attrs, text, stack, toks, st);
                 closeP(nodes, stack);
@@ -4266,6 +4348,9 @@ public final class Tree {
             if (tag == Tags.tagNoscript()) {
                 popNode(stack);
                 sts(st, stMode(), mInHead());
+                return 0;
+            }
+            if (tag != Tags.tagBr()) {
                 return 0;
             }
         }

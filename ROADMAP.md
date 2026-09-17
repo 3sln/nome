@@ -779,7 +779,7 @@ live with it.
   - [x] **P2.7c** — every insertion mode the spec now has. That is **21**,
     not 23: "in select" and "in select in table" were REMOVED, and the current
     enumerated list in the spec has neither. Their rules live in `in body`.
-    **1940 of 1960 WPT tree-construction tests pass (99.0%)**, fragments
+    **1948 of 1960 WPT tree-construction tests pass (99.4%)**, fragments
     included; `bb treeconf`. A further 14 are `#script-on`, which asks what a
     parser does when it runs script — not applicable rather than failing, by
     SPEC §4.
@@ -1063,6 +1063,22 @@ live with it.
       moved above the void branch — `col` is a void element, so the generic
       branch was inserting it before the drop list was ever reached. The
       same comment already stood over `<frame>`.
+    - [x] **The foreign-content end-tag walk stops at the first HTML
+      element** and hands the token to HTML content. See D170.
+    - [x] **An unknown element name is compared as text.** See D171.
+    - [x] **Quirks mode is a real table now**, generated into `nome.tags`
+      from the spec's own list. See D172 — and the bug that made it
+      necessary was `text-len`, which measures from a start to the END of
+      the arena: the doctype's name length was taken after the identifiers
+      had been pushed into it, so every doctype that carried one was "not
+      named html" and every one of them was quirks.
+    - [x] **`</dialog>` closes a dialog.** It is the one name on the spec's
+      block end-tag list that is not in the special category, and the branch
+      that stands in for that list keys off `flag-special` — so the generic
+      rule got it instead and gave up at the `<p>` inside.
+    - [x] **`in head noscript` ignores any other end tag** rather than
+      popping the noscript, which put the comment in
+      `<noscript></p><!--foo--></noscript>` beside it instead of inside.
   - [ ] **P2.7f** — html5lib's `tree-construction` corpus as a gate, on the
     same terms P2.6e settled: vendored verbatim, and a gate only once green.
 - [~] **P2.8 — Declarative shadow roots**, `<template shadowrootmode>`.
@@ -1857,6 +1873,9 @@ would rather kin stayed still).
 | [ ] | D167 | A RUN OF NO CHARACTERS IS NO NODE, guarded in `insert-run` rather than at the caller | An empty `<![CDATA[]]>` is the only token that carries an empty run today, and both halves are right about it: the tokenizer saw a CDATA section and says so, and the tree has nothing to show for it, because a text node holding no text is not a thing the DOM has. Put at the insertion primitive so no future token can make one either |
 | [ ] | D168 | "Parsing template contents" and "the fragment context element is a select" are questions about the FRAGMENT CONTEXT, not about the stack, and nome asks them with `context-is` rather than with a scope walk | The context element is deliberately not on the stack of open elements, so every walk misses it — and the spec's wording in these five rules ("the parser is parsing template contents", "if the parser's fragment context element is a select element (fragment case)") is the rule and not a paraphrase of one. It is the whole difference between `<form><form>` in a document, where the second is dropped, and the same markup set on a template, where it is not |
 | [ ] | D169 | `<input>` is the ONLY start tag that still closes an open `<select>`; `<keygen>` and `<textarea>` no longer do | They did, in the `in select` insertion mode the spec removed. When those rules moved into `in body` the `input` entry kept the select clause and the other two did not, and nome had carried all three across. Following the spec as written rather than the mode it came from |
+| [ ] | D170 | An "any other end tag" in foreign content walks down only to the FIRST HTML ELEMENT and then hands the token to HTML content, rather than searching the whole stack for the name | The spec's loop ends at an HTML element deliberately: an HTML `<table>` under an `<svg>` is not what a `</table>` written inside the SVG means. Walking past it had three faces — `<table><caption><svg><g>foo</g></table>` popped the table out from under its caption, `<div><svg><path><foreignObject><math></div>a` popped the div where `in body` ignores the `</div>` because a `foreignObject` blocks the scope walk, and `<g></path>X` on an `svg path` context popped the `g` |
+| [ ] | D171 | An element name the tag table does not have is compared as TEXT, not as an id | Every unknown name interns to -1, so the ids say `<asdf>` and `<menuitem>` are the same element: `<menuitem><asdf></menuitem>x` popped the `asdf` as though it were the menuitem and left the menuitem open. The token's name goes into the arena for the comparison and comes straight back out, which is the same trick `add-attrs` uses for a repeated attribute. The adoption agency keeps the id-only path, because its subject is always a formatting element and always has one |
+| [ ] | D172 | Quirks mode is a GENERATED TABLE of sixty-three dead DTDs, extracted from the spec into `kin/scripts/tagnames.py` and emitted into `nome.tags` beside the element names | It is the same kind of thing as the element names — a closed set of strings the parser compares against — so it belongs in the same file and is a table there rather than sixty-three literals in the parser. Extracted rather than typed. The two `-//W3C//DTD HTML 4.01` prefixes are one row with a kind of their own, because the system identifier decides between quirks and limited quirks and two rows would have to disagree. LIMITED quirks changes nothing the parser does, and is recorded anyway: the doctype is the only place it can be decided |
 | [ ] | D126 | The flattened tree answers a node's CHILDREN, not its successor | A flattened `next sibling` would have to know how the node was reached -- as a slot's assignment or as a plain child -- and there is nowhere to keep that. Children at a time needs no memory of the walk, and it is the shape layout wants: a box tree is built from a node's children |
 | [ ] | D125 | A slot's assignment is stored ONE WAY and derived the other | `slotof[n]` is the slot a node went to; a slot's list is the host's children whose `slotof` is that slot, in tree order. Storing the list as well would be storing the same fact twice, and two copies of a fact are a chance for them to disagree -- which is the bug an arena is supposed to make impossible |
 | [ ] | D124 | A pipeline's exit status is the gate, and reading its tail is not | The identity gate had been failing on the Rust arm for a commit, because `check … \| tail -3` shows three of four targets and the pipeline's status is `tail`'s. The rule is to read what the gate RETURNS; a gate whose output is skimmed is a gate that has been turned off |

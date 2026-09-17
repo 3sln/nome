@@ -87,11 +87,14 @@ pub fn st_allow_shadow() -> i32 {
 pub fn st_doc_quirks() -> i32 {
     return 27;
 }
+pub fn st_doc_limited() -> i32 {
+    return 28;
+}
 pub fn st_foster() -> i32 {
     return 14;
 }
 pub fn state_size() -> i32 {
-    return 28;
+    return 29;
 }
 pub fn stg(st: &mut crate::port::Cells, f: i32) -> i32 {
     return crate::port::cells_at(st, f);
@@ -132,6 +135,7 @@ pub fn state_init(mut st: &mut crate::port::Cells) -> i32 {
     crate::port::cells_set(st, st_frameset_ok(), 1);
     crate::port::cells_set(st, st_foster(), 0);
     crate::port::cells_set(st, st_doc_quirks(), 0);
+    crate::port::cells_set(st, st_doc_limited(), 0);
     crate::port::cells_set(st, st_force_html(), 0);
     crate::port::cells_set(st, st_context(), -1);
     return 0;
@@ -1221,7 +1225,43 @@ pub(crate) fn pop_through_heading(mut nodes: &mut crate::port::Cells, mut stack:
     }
     return 0;
 }
-pub(crate) fn any_other_end_tag(mut nodes: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, tag: i32) -> i32 {
+pub(crate) fn named_here(nodes: &mut crate::port::Cells, text: &mut crate::port::Cells, node: i32, tag: i32, want: i32, wl: i32) -> i32 {
+    // Is this stack node the element the end tag names?
+    // 
+    // BY ID WHEN THERE IS ONE AND BY TEXT WHEN THERE IS NOT. Every name
+    // the tag table does not have shares the id -1, so the ids cannot
+    // tell an `<asdf>` from a `<menuitem>`: `<menuitem><asdf>
+    // </menuitem>x` popped the `asdf` as though it were the menuitem,
+    // left the menuitem open, and put the `x` inside it.
+    // 
+    // `want` is the token's own name, already in the arena and
+    // lowercased the way an element's is; -1 says the caller has none
+    // to give and knows only ids. That caller is the adoption agency,
+    // whose subject is always a formatting element and so always has
+    // one.
+    if node_at(nodes, node, nf_tag()) != tag {
+        return 0;
+    }
+    if tag >= 0 {
+        return 1;
+    }
+    if want < 0 {
+        return 1;
+    }
+    if node_at(nodes, node, nf_span()) != wl {
+        return 0;
+    }
+    let at: i32 = node_at(nodes, node, nf_start());
+    let mut k: i32 = 0;
+    while k < wl {
+        if crate::port::cells_at(text, at + k) != crate::port::cells_at(text, want + k) {
+            return 0;
+        }
+        k += 1;
+    }
+    return 1;
+}
+pub(crate) fn any_other_end_tag(mut nodes: &mut crate::port::Cells, text: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, tag: i32, want: i32, wl: i32) -> i32 {
     // "Any other end tag" in body, which is the generic rule and the
     // one that does most of the recovery: walk down looking for a node
     // of this name, and GIVE UP AT THE FIRST SPECIAL ELEMENT. That is
@@ -1234,8 +1274,7 @@ pub(crate) fn any_other_end_tag(mut nodes: &mut crate::port::Cells, mut stack: &
             more = 0;
         } else {
             let node: i32 = crate::port::cells_at(stack, i);
-            let t: i32 = node_at(nodes, node, nf_tag());
-            if t == tag {
+            if named_here(nodes, text, node, tag, want, wl) == 1 {
                 implied_end_tags(nodes, stack, tag);
                 crate::port::cells_drop(stack, i);
                 more = 0;
@@ -1553,7 +1592,7 @@ pub(crate) fn aaa_round(mut nodes: &mut crate::port::Cells, mut attrs: &mut crat
     // One round. Answers 1 to go round again, 0 to stop.
     let fi: i32 = afe_find(nodes, afe, subject);
     if fi < 0 {
-        any_other_end_tag(nodes, stack, subject);
+        any_other_end_tag(nodes, text, stack, subject, -1, 0);
         return 0;
     }
     let fe: i32 = crate::port::cells_at(afe, fi);
@@ -1884,16 +1923,25 @@ pub(crate) fn mode_initial(b: &[u8], mut nodes: &mut crate::port::Cells, mut att
     }
     if k == t_doctype() {
         let at: i32 = text_span(text, b, stg(st, st_a()), stg(st, st_b()), 1);
-        let dn: i32 = new_node(nodes, nk_doctype(), at, text_len(text, at));
+        let nlen: i32 = text_len(text, at);
+        let dn: i32 = new_node(nodes, nk_doctype(), at, nlen);
         let doc: i32 = stg(st, st_doc());
         doctype_fields(b, nodes, text, st, dn);
         append_child(nodes, doc, dn);
         if stg(st, st_quirks()) == 1 {
             sts(st, st_doc_quirks(), 1);
         }
-        let nlen: i32 = text_len(text, at);
         if is_html_name(text, at, nlen) == 0 {
             sts(st, st_doc_quirks(), 1);
+        }
+        if stg(st, st_doc_quirks()) == 0 {
+            let m: i32 = doctype_mode(b, stg(st, st_public()), stg(st, st_public_span()), stg(st, st_system()), stg(st, st_system_span()));
+            if m == 1 {
+                sts(st, st_doc_quirks(), 1);
+            }
+            if m == 2 {
+                sts(st, st_doc_limited(), 1);
+            }
         }
         sts(st, st_mode(), m_before_html());
         return 0;
@@ -2761,21 +2809,42 @@ pub(crate) fn pop_to_html(mut nodes: &mut crate::port::Cells, attrs: &mut crate:
     return 0;
 }
 pub(crate) fn foreign_end(nodes: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, tag: i32) -> i32 {
-    // An end tag in foreign content: walk down for a node of that name
-    // and pop to it. No implied end tags, no scope -- foreign content
-    // has neither.
+    // "Any other end tag" in foreign content: walk DOWN the stack for a
+    // node of that name and pop to it. No implied end tags, no scope --
+    // foreign content has neither.
+    // 
+    // THE WALK STOPS AT THE FIRST HTML ELEMENT and the token is then
+    // processed in HTML CONTENT, which is answered as 1 -- the same
+    // "run me again" the breakout tags use. Walking past that element
+    // and popping an HTML one that happens to share the name is the bug
+    // this replaced, and it had three faces:
+    // `<table><caption><svg><g>foo</g></table>` popped the table out
+    // from under the caption, `<div><svg><path><foreignObject><math>
+    // </div>a` popped the div where `in body` IGNORES the `</div>`
+    // -- a `foreignObject` blocks the scope walk -- and `<g></path>X`
+    // on an `svg path` context popped the `g`.
+    // 
+    // AND THE TOPMOST ELEMENT ENDS IT, which the spec marks as the
+    // fragment case: with nothing below the root there is nothing to
+    // hand the token to.
     let mut i: i32 = crate::port::cells_len(stack) - 1;
-    while i >= 0 {
-        if node_at(nodes, crate::port::cells_at(stack, i), nf_tag()) == tag {
+    let mut answer: i32 = 0;
+    let mut more: i32 = 1;
+    while more == 1 {
+        if i <= 0 {
+            more = 0;
+        } else if node_at(nodes, crate::port::cells_at(stack, i), nf_tag()) == tag {
             crate::port::cells_drop(stack, i);
-            return 0;
+            more = 0;
+        } else {
+            i -= 1;
+            if node_at(nodes, crate::port::cells_at(stack, i), nf_ns()) == ns_html() {
+                answer = 1;
+                more = 0;
+            }
         }
-        if node_at(nodes, crate::port::cells_at(stack, i), nf_ns()) == ns_html() {
-            return 0;
-        }
-        i -= 1;
     }
-    return 0;
+    return answer;
 }
 pub(crate) fn mode_foreign(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut st: &mut crate::port::Cells, mut afe: &mut crate::port::Cells, toks: &mut crate::port::Cells) -> i32 {
     let k: i32 = stg(st, st_kind());
@@ -2835,7 +2904,10 @@ pub(crate) fn mode_foreign(b: &[u8], mut nodes: &mut crate::port::Cells, mut att
             sts(st, st_force_html(), 1);
             return 1;
         }
-        foreign_end(nodes, stack, tag);
+        if foreign_end(nodes, stack, tag) == 1 {
+            sts(st, st_force_html(), 1);
+            return 1;
+        }
         return 0;
     }
     return 0;
@@ -3302,7 +3374,7 @@ pub(crate) fn body_start(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs
     }
     return 0;
 }
-pub(crate) fn body_end(mut nodes: &mut crate::port::Cells, mut attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut st: &mut crate::port::Cells, mut afe: &mut crate::port::Cells, tag: i32) -> i32 {
+pub(crate) fn body_end(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut st: &mut crate::port::Cells, mut afe: &mut crate::port::Cells, tag: i32) -> i32 {
     if tag == tag_template() {
         close_template(nodes, stack, st, afe);
         return 0;
@@ -3391,6 +3463,13 @@ pub(crate) fn body_end(mut nodes: &mut crate::port::Cells, mut attrs: &mut crate
         }
         return 0;
     }
+    if tag == tag_dialog() {
+        if in_scope(nodes, stack, tag_dialog(), sc_default()) == 1 {
+            implied_end_tags(nodes, stack, -1);
+            pop_through(nodes, stack, tag_dialog());
+        }
+        return 0;
+    }
     if tag_has(tag, flag_special()) == 1 {
         if in_scope(nodes, stack, tag, sc_default()) == 1 {
             implied_end_tags(nodes, stack, -1);
@@ -3398,7 +3477,10 @@ pub(crate) fn body_end(mut nodes: &mut crate::port::Cells, mut attrs: &mut crate
         }
         return 0;
     }
-    any_other_end_tag(nodes, stack, tag);
+    let want: i32 = text_span(text, b, stg(st, st_a()), stg(st, st_b()), 1);
+    let wl: i32 = text_len(text, want);
+    any_other_end_tag(nodes, text, stack, tag, want, wl);
+    crate::port::cells_drop(text, want);
     return 0;
 }
 pub(crate) fn mode_in_body(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut st: &mut crate::port::Cells, mut afe: &mut crate::port::Cells, toks: &mut crate::port::Cells) -> i32 {
@@ -3438,7 +3520,7 @@ pub(crate) fn mode_in_body(b: &[u8], mut nodes: &mut crate::port::Cells, mut att
         return body_start(b, nodes, attrs, text, stack, st, afe, toks, tag);
     }
     if k == t_end() {
-        let r: i32 = body_end(nodes, attrs, text, stack, st, afe, tag);
+        let r: i32 = body_end(b, nodes, attrs, text, stack, st, afe, tag);
         if r == 2 {
             insert_element(b, nodes, attrs, text, stack, toks, st);
             close_p(nodes, stack);
@@ -4267,6 +4349,9 @@ pub(crate) fn mode_in_head_noscript(b: &[u8], mut nodes: &mut crate::port::Cells
         if tag == tag_noscript() {
             pop_node(stack);
             sts(st, st_mode(), m_in_head());
+            return 0;
+        }
+        if tag != tag_br() {
             return 0;
         }
     }

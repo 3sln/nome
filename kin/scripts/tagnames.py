@@ -224,6 +224,116 @@ for a in ATTR_CASE:
     attrblob.extend(a.encode("ascii"))
 
 
+# ------------------------------------------------------------ the doctype
+#
+# QUIRKS MODE IS A TABLE OF DEAD DTDs, and it is in this file because it is
+# the same kind of thing as the element names: a closed list of strings the
+# parser compares against, which is a table here and an integer comparison
+# there. The spec's own list, extracted rather than typed.
+#
+# Only full quirks changes what the PARSER does -- a `<table>` does not close
+# an open `<p>` there, which is why `<p><table></p>` nests in a document with
+# no doctype. Limited quirks changes only how a box is measured, so nome
+# records it and nothing reads it yet.
+#
+# The two `HTML 4.01` prefixes are in BOTH lists and the system identifier
+# decides between them: missing or empty is full quirks, present is limited.
+# That is one row with a kind of its own rather than two rows that disagree.
+QUIRKS_PUBLIC_EXACT = [
+    '-//W3O//DTD W3 HTML Strict 3.0//EN//',
+    '-/W3C/DTD HTML 4.0 Transitional/EN',
+    'HTML',
+]
+QUIRKS_SYSTEM_EXACT = [
+    'http://www.ibm.com/data/dtd/v11/ibmxhtml1-transitional.dtd',
+]
+QUIRKS_PUBLIC_PREFIX = [
+    '+//Silmaril//dtd html Pro v0r11 19970101//',
+    '-//AS//DTD HTML 3.0 asWedit + extensions//',
+    '-//AdvaSoft Ltd//DTD HTML 3.0 asWedit + extensions//',
+    '-//IETF//DTD HTML 2.0 Level 1//',
+    '-//IETF//DTD HTML 2.0 Level 2//',
+    '-//IETF//DTD HTML 2.0 Strict Level 1//',
+    '-//IETF//DTD HTML 2.0 Strict Level 2//',
+    '-//IETF//DTD HTML 2.0 Strict//',
+    '-//IETF//DTD HTML 2.0//',
+    '-//IETF//DTD HTML 2.1E//',
+    '-//IETF//DTD HTML 3.0//',
+    '-//IETF//DTD HTML 3.2 Final//',
+    '-//IETF//DTD HTML 3.2//',
+    '-//IETF//DTD HTML 3//',
+    '-//IETF//DTD HTML Level 0//',
+    '-//IETF//DTD HTML Level 1//',
+    '-//IETF//DTD HTML Level 2//',
+    '-//IETF//DTD HTML Level 3//',
+    '-//IETF//DTD HTML Strict Level 0//',
+    '-//IETF//DTD HTML Strict Level 1//',
+    '-//IETF//DTD HTML Strict Level 2//',
+    '-//IETF//DTD HTML Strict Level 3//',
+    '-//IETF//DTD HTML Strict//',
+    '-//IETF//DTD HTML//',
+    '-//Metrius//DTD Metrius Presentational//',
+    '-//Microsoft//DTD Internet Explorer 2.0 HTML Strict//',
+    '-//Microsoft//DTD Internet Explorer 2.0 HTML//',
+    '-//Microsoft//DTD Internet Explorer 2.0 Tables//',
+    '-//Microsoft//DTD Internet Explorer 3.0 HTML Strict//',
+    '-//Microsoft//DTD Internet Explorer 3.0 HTML//',
+    '-//Microsoft//DTD Internet Explorer 3.0 Tables//',
+    '-//Netscape Comm. Corp.//DTD HTML//',
+    '-//Netscape Comm. Corp.//DTD Strict HTML//',
+    "-//O'Reilly and Associates//DTD HTML 2.0//",
+    "-//O'Reilly and Associates//DTD HTML Extended 1.0//",
+    "-//O'Reilly and Associates//DTD HTML Extended Relaxed 1.0//",
+    '-//SQ//DTD HTML 2.0 HoTMetaL + extensions//',
+    '-//SoftQuad Software//DTD HoTMetaL PRO 6.0::19990601::extensions to HTML 4.0//',
+    '-//SoftQuad//DTD HoTMetaL PRO 4.0::19971010::extensions to HTML 4.0//',
+    '-//Spyglass//DTD HTML 2.0 Extended//',
+    '-//Sun Microsystems Corp.//DTD HotJava HTML//',
+    '-//Sun Microsystems Corp.//DTD HotJava Strict HTML//',
+    '-//W3C//DTD HTML 3 1995-03-24//',
+    '-//W3C//DTD HTML 3.2 Draft//',
+    '-//W3C//DTD HTML 3.2 Final//',
+    '-//W3C//DTD HTML 3.2//',
+    '-//W3C//DTD HTML 3.2S Draft//',
+    '-//W3C//DTD HTML 4.0 Frameset//',
+    '-//W3C//DTD HTML 4.0 Transitional//',
+    '-//W3C//DTD HTML Experimental 19960712//',
+    '-//W3C//DTD HTML Experimental 970421//',
+    '-//W3C//DTD W3 HTML//',
+    '-//W3O//DTD W3 HTML 3.0//',
+    '-//WebTechs//DTD Mozilla HTML 2.0//',
+    '-//WebTechs//DTD Mozilla HTML//',
+]
+QUIRKS_PUBLIC_PREFIX_NO_SYSTEM = [
+    '-//W3C//DTD HTML 4.01 Frameset//',
+    '-//W3C//DTD HTML 4.01 Transitional//',
+]
+LIMITED_PUBLIC_PREFIX = [
+    '-//W3C//DTD XHTML 1.0 Frameset//',
+    '-//W3C//DTD XHTML 1.0 Transitional//',
+]
+
+DT_PREFIX_QUIRKS = 1
+DT_EXACT_QUIRKS = 2
+DT_PREFIX_QUIRKS_OR_LIMITED = 3
+DT_PREFIX_LIMITED = 4
+DT_SYSTEM_EXACT_QUIRKS = 5
+
+DT_ROWS = ([(v, DT_EXACT_QUIRKS) for v in QUIRKS_PUBLIC_EXACT]
+           + [(v, DT_PREFIX_QUIRKS) for v in QUIRKS_PUBLIC_PREFIX]
+           + [(v, DT_PREFIX_QUIRKS_OR_LIMITED)
+              for v in QUIRKS_PUBLIC_PREFIX_NO_SYSTEM]
+           + [(v, DT_PREFIX_LIMITED) for v in LIMITED_PUBLIC_PREFIX]
+           + [(v, DT_SYSTEM_EXACT_QUIRKS) for v in QUIRKS_SYSTEM_EXACT])
+
+dtblob, dtrows = [], []
+for v, kind in DT_ROWS:
+    low = v.lower()
+    assert low.isascii(), v
+    dtrows.append((len(dtblob), len(low), kind))
+    dtblob.extend(low.encode("ascii"))
+
+
 def flat(xs, per=16, ind="         "):
     out = [ind + " ".join(str(x) for x in xs[i:i + per])
            for i in range(0, len(xs), per)]
@@ -531,3 +641,98 @@ print(f''';; The element names tree construction names -- all {len(names)} of th
 
 for i, n in enumerate(names):
     print(f"(defn ^:pub ^I32 tag-{slug(n)} [] (return {i}))")
+
+print(f'''
+;; ---------------------------------------------------------- the doctype
+;;
+;; QUIRKS MODE, which is {len(DT_ROWS)} dead DTDs and nothing else. The list is the
+;; spec's, extracted from it rather than typed, and it is here for the same
+;; reason the element names are: a closed set of strings the parser compares
+;; against is a table in this file and an integer in that one.
+;;
+;; Each row is an offset, a length, and which of the five questions it
+;; answers. The bytes are lowercased and so is the comparison -- the spec
+;; says ASCII case-insensitive for both identifiers.
+
+(defdata ^:pub dt-id-bytes
+  :emitter kin.lang/flat-array
+  :data [{flat(dtblob)}]
+  :accessors {{^I32 dt-byte-count [^I32 ignored]
+              ^I32 dt-byte [^I32 ignored ^I32 i]}})
+
+(defdata ^:pub dt-id-rows
+  :emitter kin.lang/flat-array
+  :stride 3
+  :data [{flat([x for r in dtrows for x in r], per=15)}]
+  :accessors {{^I32 dt-count [^I32 ignored]
+              ^I32 dt-at [^I32 ignored ^I32 i ^I32 f]}})
+
+;; WHAT A ROW ANSWERS. The two `HTML 4.01` prefixes are quirks with no system
+;; identifier and limited quirks with one, which is one question and not two.
+(defn ^:pub ^I32 dt-prefix-quirks [] (return 1))
+(defn ^:pub ^I32 dt-exact-quirks [] (return 2))
+(defn ^:pub ^I32 dt-prefix-either [] (return 3))
+(defn ^:pub ^I32 dt-prefix-limited [] (return 4))
+(defn ^:pub ^I32 dt-system-quirks [] (return 5))
+
+(defn ^I32 dt-matches [^Blob b ^I32 at ^I32 span ^I32 row ^I32 exact]
+  (comment "Does the identifier at `at` match row `row`? `exact` asks for the")
+  (comment "whole string; otherwise a prefix is enough, which is what most of")
+  (comment "the list wants -- the version and the language follow the part")
+  (comment "the spec names and are not compared.")
+  (let [^I32 off (dt-at 0 row 0)
+        ^I32 want (dt-at 0 row 1)
+        ^:mut ^I32 k 0]
+    (if (< span want)
+      (return 0))
+    (if (== exact 1)
+      (if (!= span want)
+        (return 0)))
+    (while (< k want)
+      (do (if (!= (ascii-lower (blob-u8 b (+ at k))) (dt-byte 0 (+ off k)))
+            (return 0))
+          (set k (+ k 1))))
+    (return 1)))
+
+(defn ^:pub ^I32 doctype-mode [^Blob b ^I32 pub ^I32 plen ^I32 sys ^I32 slen]
+  (comment "0 for no quirks, 1 for quirks, 2 for LIMITED quirks -- from the")
+  (comment "doctype's two identifiers, as spans of the input. A length of 0")
+  (comment "or less is a missing or empty identifier, which the spec treats")
+  (comment "as one case and nome therefore does not tell apart.")
+  (comment "")
+  (comment "THE FORCE-QUIRKS FLAG AND THE NAME ARE NOT ASKED HERE. They are")
+  (comment "the caller's, because they come off the token rather than out of")
+  (comment "this table, and a table that answered half a question would")
+  (comment "invite somebody to believe it answered all of one.")
+  (let [^I32 n (dt-count 0)
+        ^:mut ^I32 i 0
+        ^:mut ^I32 answer 0]
+    (if (> slen 0)
+      (do (set i 0)
+          (while (< i n)
+            (do (if (== (dt-at 0 i 2) (dt-system-quirks))
+                  (if (== (dt-matches b sys slen i 1) 1)
+                    (return 1)))
+                (set i (+ i 1))))))
+    (if (<= plen 0)
+      (return 0))
+    (set i 0)
+    (while (< i n)
+      (do (let [^I32 kind (dt-at 0 i 2)]
+            (if (== kind (dt-exact-quirks))
+              (if (== (dt-matches b pub plen i 1) 1)
+                (return 1)))
+            (if (== kind (dt-prefix-quirks))
+              (if (== (dt-matches b pub plen i 0) 1)
+                (return 1)))
+            (if (== kind (dt-prefix-either))
+              (if (== (dt-matches b pub plen i 0) 1)
+                (do (if (<= slen 0)
+                      (return 1))
+                    (set answer 2))))
+            (if (== kind (dt-prefix-limited))
+              (if (== (dt-matches b pub plen i 0) 1)
+                (set answer 2))))
+          (set i (+ i 1))))
+    (return answer)))
+''')

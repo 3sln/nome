@@ -36,13 +36,14 @@
             [nome.tokens :refer [data-step last-start-tag raw-content
                                  special-mode tokenize-in]]
             [nome.tags :refer [tag-id-blob tag-has tag-name-len tag-name-at
+                               doctype-mode
                                flag-special flag-void flag-closes-p
                                flag-shadow-host
                                flag-scope flag-implied
                                tag-body tag-br tag-dd tag-dt tag-head
                                tag-html tag-li tag-p tag-form tag-button
                                tag-ol tag-ul tag-table tag-template
-                               tag-address tag-div
+                               tag-address tag-div tag-dialog
                                tag-h1 tag-h2 tag-h3 tag-h4 tag-h5 tag-h6
                                tag-noframes tag-style tag-title tag-script
                                tag-base tag-basefont tag-bgsound tag-link
@@ -122,10 +123,16 @@
 ;; construction asks it exactly once -- a `<table>` does NOT close an open
 ;; `<p>` in quirks mode, which is why `<p><table></p>` nests.
 (defn ^:pub ^I32 st-doc-quirks [] (return 27))
+;; LIMITED QUIRKS, which changes NOTHING the parser does -- it is a rule about
+;; how a line box is measured. It is recorded because the doctype is the only
+;; place it can be decided and the decision is made once; whoever lays out a
+;; line will want it, and re-deciding it there would mean carrying the
+;; doctype's identifiers that far.
+(defn ^:pub ^I32 st-doc-limited [] (return 28))
 ;; FOSTER PARENTING: whether an insertion goes where the current node is or
 ;; beside the table it would otherwise land inside. See `insert-parent`.
 (defn ^:pub ^I32 st-foster [] (return 14))
-(defn ^:pub ^I32 state-size [] (return 28))
+(defn ^:pub ^I32 state-size [] (return 29))
 
 (defn ^:pub ^I32 stg [^Cells st ^I32 f] (return (cells-at st f)))
 
@@ -167,6 +174,7 @@
     (cells-set st (st-frameset-ok) 1)
     (cells-set st (st-foster) 0)
     (cells-set st (st-doc-quirks) 0)
+    (cells-set st (st-doc-limited) 0)
     (cells-set st (st-force-html) 0)
     (cells-set st (st-context) -1)
     (return 0)))
@@ -1016,7 +1024,40 @@
                 (set more 0))))))
     (return 0)))
 
-(defn ^I32 any-other-end-tag [^:mut ^Cells nodes ^:mut ^Cells stack ^I32 tag]
+(defn ^I32 named-here [^Cells nodes ^Cells text ^I32 node ^I32 tag
+                      ^I32 want ^I32 wl]
+  (comment "Is this stack node the element the end tag names?")
+  (comment "")
+  (comment "BY ID WHEN THERE IS ONE AND BY TEXT WHEN THERE IS NOT. Every name")
+  (comment "the tag table does not have shares the id -1, so the ids cannot")
+  (comment "tell an `<asdf>` from a `<menuitem>`: `<menuitem><asdf>")
+  (comment "</menuitem>x` popped the `asdf` as though it were the menuitem,")
+  (comment "left the menuitem open, and put the `x` inside it.")
+  (comment "")
+  (comment "`want` is the token's own name, already in the arena and")
+  (comment "lowercased the way an element's is; -1 says the caller has none")
+  (comment "to give and knows only ids. That caller is the adoption agency,")
+  (comment "whose subject is always a formatting element and so always has")
+  (comment "one.")
+  (if (!= (node-at nodes node (nf-tag)) tag)
+    (return 0))
+  (if (>= tag 0)
+    (return 1))
+  (if (< want 0)
+    (return 1))
+  (if (!= (node-at nodes node (nf-span)) wl)
+    (return 0))
+  (let [^I32 at (node-at nodes node (nf-start))
+        ^:mut ^I32 k 0]
+    (while (< k wl)
+      (do (if (!= (cells-at text (+ at k)) (cells-at text (+ want k)))
+            (return 0))
+          (set k (+ k 1))))
+    (return 1)))
+
+(defn ^I32 any-other-end-tag [^:mut ^Cells nodes ^Cells text
+                              ^:mut ^Cells stack ^I32 tag
+                              ^I32 want ^I32 wl]
   (comment "\"Any other end tag\" in body, which is the generic rule and the")
   (comment "one that does most of the recovery: walk down looking for a node")
   (comment "of this name, and GIVE UP AT THE FIRST SPECIAL ELEMENT. That is")
@@ -1027,9 +1068,8 @@
     (while (== more 1)
       (if (< i 0)
         (set more 0)
-        (let [^I32 node (cells-at stack i)
-              ^I32 t (node-at nodes node (nf-tag))]
-          (if (== t tag)
+        (let [^I32 node (cells-at stack i)]
+          (if (== (named-here nodes text node tag want wl) 1)
             (do (implied-end-tags nodes stack tag)
                 (cells-drop stack i)
                 (set more 0))
@@ -1337,7 +1377,7 @@
   (comment "One round. Answers 1 to go round again, 0 to stop.")
   (let [^I32 fi (afe-find nodes afe subject)]
     (if (< fi 0)
-      (do (any-other-end-tag nodes stack subject)
+      (do (any-other-end-tag nodes text stack subject -1 0)
           (return 0)))
     (let [^I32 fe (cells-at afe fi)
           ^I32 si (on-stack stack fe)]
@@ -1656,8 +1696,16 @@
     (if (== k (t-doctype))
       ;; THE NAME IS LOWERCASED. `<!dOctYpE HtMl>` is a `html` doctype, and
       ;; quirks mode is decided by comparing it -- against lowercase.
+      ;; THE NAME'S LENGTH IS TAKEN BEFORE THE IDENTIFIERS ARE, because
+      ;; `text-len` measures from `at` to the END of the arena and
+      ;; `doctype-fields` pushes the public and system identifiers into it.
+      ;; Asking afterwards gave the name plus both identifiers, so every
+      ;; doctype that carried one was "not named html" and every one of them
+      ;; was quirks -- which is how an XHTML 1.0 Frameset document, which is
+      ;; LIMITED quirks, kept a `<table>` inside a `<p>`.
       (let [^I32 at (text-span text b (stg st (st-a)) (stg st (st-b)) 1)
-            ^I32 dn (new-node nodes (nk-doctype) at (text-len text at))
+            ^I32 nlen (text-len text at)
+            ^I32 dn (new-node nodes (nk-doctype) at nlen)
             ^I32 doc (stg st (st-doc))]
         (doctype-fields b nodes text st dn)
         (append-child nodes doc dn)
@@ -1668,11 +1716,26 @@
         ;; saying so.
         (if (== (stg st (st-quirks)) 1)
           (sts st (st-doc-quirks) 1))
-        ;; Bound first: Rust refuses a read of `text` inside a call that
-        ;; also takes it.
-        (let [^I32 nlen (text-len text at)]
-          (if (== (is-html-name text at nlen) 0)
-            (sts st (st-doc-quirks) 1)))
+        (if (== (is-html-name text at nlen) 0)
+          (sts st (st-doc-quirks) 1))
+        ;; AND THEN THE TABLE OF DEAD DTDs. The force-quirks flag and the
+        ;; name are the token's and are asked above; everything else is a
+        ;; list of public and system identifiers from the 1990s, which lives
+        ;; in `nome.tags` beside the element names because it is the same
+        ;; kind of thing -- a closed set of strings, compared by a table.
+        ;;
+        ;; Asked of the INPUT rather than of the arena: the identifiers are
+        ;; spans of the source and the comparison is case-insensitive either
+        ;; way, so interning them first would buy nothing.
+        (if (== (stg st (st-doc-quirks)) 0)
+          (let [^I32 m (doctype-mode b (stg st (st-public))
+                                     (stg st (st-public-span))
+                                     (stg st (st-system))
+                                     (stg st (st-system-span)))]
+            (if (== m 1)
+              (sts st (st-doc-quirks) 1))
+            (if (== m 2)
+              (sts st (st-doc-limited) 1))))
         (sts st (st-mode) (m-before-html))
         (return 0)))
     ;; NO DOCTYPE AT ALL IS QUIRKS MODE, which is the case that shows: a
@@ -2308,18 +2371,38 @@
     (return 0)))
 
 (defn ^I32 foreign-end [^Cells nodes ^:mut ^Cells stack ^I32 tag]
-  (comment "An end tag in foreign content: walk down for a node of that name")
-  (comment "and pop to it. No implied end tags, no scope -- foreign content")
-  (comment "has neither.")
-  (let [^:mut ^I32 i (- (cells-len stack) 1)]
-    (while (>= i 0)
-      (do (if (== (node-at nodes (cells-at stack i) (nf-tag)) tag)
-            (do (cells-drop stack i)
-                (return 0)))
-          (if (== (node-at nodes (cells-at stack i) (nf-ns)) (ns-html))
-            (return 0))
-          (set i (- i 1))))
-    (return 0)))
+  (comment "\"Any other end tag\" in foreign content: walk DOWN the stack for a")
+  (comment "node of that name and pop to it. No implied end tags, no scope --")
+  (comment "foreign content has neither.")
+  (comment "")
+  (comment "THE WALK STOPS AT THE FIRST HTML ELEMENT and the token is then")
+  (comment "processed in HTML CONTENT, which is answered as 1 -- the same")
+  (comment "\"run me again\" the breakout tags use. Walking past that element")
+  (comment "and popping an HTML one that happens to share the name is the bug")
+  (comment "this replaced, and it had three faces:")
+  (comment "`<table><caption><svg><g>foo</g></table>` popped the table out")
+  (comment "from under the caption, `<div><svg><path><foreignObject><math>")
+  (comment "</div>a` popped the div where `in body` IGNORES the `</div>`")
+  (comment "-- a `foreignObject` blocks the scope walk -- and `<g></path>X`")
+  (comment "on an `svg path` context popped the `g`.")
+  (comment "")
+  (comment "AND THE TOPMOST ELEMENT ENDS IT, which the spec marks as the")
+  (comment "fragment case: with nothing below the root there is nothing to")
+  (comment "hand the token to.")
+  (let [^:mut ^I32 i (- (cells-len stack) 1)
+        ^:mut ^I32 answer 0
+        ^:mut ^I32 more 1]
+    (while (== more 1)
+      (if (<= i 0)
+        (set more 0)
+        (if (== (node-at nodes (cells-at stack i) (nf-tag)) tag)
+          (do (cells-drop stack i)
+              (set more 0))
+          (do (set i (- i 1))
+              (if (== (node-at nodes (cells-at stack i) (nf-ns)) (ns-html))
+                (do (set answer 1)
+                    (set more 0)))))))
+    (return answer)))
 
 (defn ^I32 mode-foreign [^Blob b ^:mut ^Cells nodes ^:mut ^Cells attrs
                          ^:mut ^Cells text ^:mut ^Cells stack ^:mut ^Cells st
@@ -2379,7 +2462,13 @@
             (do (pop-to-html nodes attrs text stack)
                 (sts st (st-force-html) 1)
                 (return 1)))
-          (foreign-end nodes stack tag)
+          ;; AND THE WALK CAN END IN HTML CONTENT, where the token is run
+          ;; again -- `foreign-end` says so and the flag is what makes the
+          ;; second pass ask the insertion mode rather than ask again
+          ;; whether foreign content applies.
+          (if (== (foreign-end nodes stack tag) 1)
+            (do (sts st (st-force-html) 1)
+                (return 1)))
           (return 0)))
     (return 0)))
 
@@ -2815,9 +2904,9 @@
     (sts st (st-frameset-ok) 0))
   (return 0))
 
-(defn ^I32 body-end [^:mut ^Cells nodes ^:mut ^Cells attrs ^Cells text
-                     ^:mut ^Cells stack ^:mut ^Cells st ^:mut ^Cells afe
-                     ^I32 tag]
+(defn ^I32 body-end [^Blob b ^:mut ^Cells nodes ^:mut ^Cells attrs
+                     ^:mut ^Cells text ^:mut ^Cells stack ^:mut ^Cells st
+                     ^:mut ^Cells afe ^I32 tag]
   (if (== tag (tag-template))
     (do (close-template nodes stack st afe)
         (return 0)))
@@ -2897,12 +2986,29 @@
           (do (implied-end-tags nodes stack (tag-li))
               (pop-through nodes stack (tag-li))))
         (return 0)))
+  ;; `</dialog>` IS ON THE SPEC'S BLOCK LIST AND IS NOT SPECIAL, the only
+  ;; name for which those two disagree -- so the branch below, which stands in
+  ;; for that list, misses it and the generic rule then refuses to close it:
+  ;; `<dialog><p>foo</dialog>bar` gives up at the `p`, which IS special, and
+  ;; the `bar` lands inside the paragraph.
+  (if (== tag (tag-dialog))
+    (do (if (== (in-scope nodes stack (tag-dialog) (sc-default)) 1)
+          (do (implied-end-tags nodes stack -1)
+              (pop-through nodes stack (tag-dialog))))
+        (return 0)))
   (if (== (tag-has tag (flag-special)) 1)
     (do (if (== (in-scope nodes stack tag (sc-default)) 1)
           (do (implied-end-tags nodes stack -1)
               (pop-through nodes stack tag)))
         (return 0)))
-  (any-other-end-tag nodes stack tag)
+  ;; THE TOKEN'S NAME GOES INTO THE ARENA FOR THE COMPARISON and comes
+  ;; straight back out: it is the only way to tell two unknown names apart,
+  ;; and nothing between the two calls pushes text, so the run is still the
+  ;; last thing in it. See `named-here`.
+  (let [^I32 want (text-span text b (stg st (st-a)) (stg st (st-b)) 1)
+        ^I32 wl (text-len text want)]
+    (any-other-end-tag nodes text stack tag want wl)
+    (cells-drop text want))
   (return 0))
 
 (declarefn mode-in-template)
@@ -2945,7 +3051,7 @@
     (if (== k (t-start))
       (return (body-start b nodes attrs text stack st afe toks tag)))
     (if (== k (t-end))
-      (let [^I32 r (body-end nodes attrs text stack st afe tag)]
+      (let [^I32 r (body-end b nodes attrs text stack st afe tag)]
         ;; 2 is `</p>` with none open: make the empty one, then close it.
         (if (== r 2)
           (do (insert-element b nodes attrs text stack toks st)
@@ -3619,9 +3725,16 @@
           (if (== tag (tag-head)) (return 0))
           (if (== tag (tag-noscript)) (return 0))))
     (if (== k (t-end))
-      (if (== tag (tag-noscript))
-        (do (pop-node stack)
-            (sts st (st-mode) (m-in-head))
+      (do (if (== tag (tag-noscript))
+            (do (pop-node stack)
+                (sts st (st-mode) (m-in-head))
+                (return 0)))
+          ;; ANY OTHER END TAG IS IGNORED, and `</br>` alone falls through to
+          ;; `anything else` -- the spec's own split. Popping the noscript on
+          ;; a stray `</p>` put the comment in
+          ;; `<noscript></p><!--foo--></noscript>` BESIDE the noscript rather
+          ;; than inside it.
+          (if (!= tag (tag-br))
             (return 0))))
     (pop-node stack)
     (sts st (st-mode) (m-in-head))

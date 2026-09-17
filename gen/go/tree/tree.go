@@ -119,12 +119,16 @@ func StDocQuirks() int32 {
 	return 27
 }
 
+func StDocLimited() int32 {
+	return 28
+}
+
 func StFoster() int32 {
 	return 14
 }
 
 func StateSize() int32 {
-	return 28
+	return 29
 }
 
 func Stg(st *port.Cells, f int32) int32 {
@@ -172,6 +176,7 @@ func StateInit(st *port.Cells) int32 {
 	port.CellsSet(st, StFramesetOk(), 1)
 	port.CellsSet(st, StFoster(), 0)
 	port.CellsSet(st, StDocQuirks(), 0)
+	port.CellsSet(st, StDocLimited(), 0)
 	port.CellsSet(st, StForceHtml(), 0)
 	port.CellsSet(st, StContext(), -1)
 	return 0
@@ -1354,7 +1359,44 @@ func popThroughHeading(nodes *port.Cells, stack *port.Cells) int32 {
 	return 0
 }
 
-func anyOtherEndTag(nodes *port.Cells, stack *port.Cells, tag int32) int32 {
+func namedHere(nodes *port.Cells, text *port.Cells, node int32, tag int32, want int32, wl int32) int32 {
+	// Is this stack node the element the end tag names?
+	//
+	// BY ID WHEN THERE IS ONE AND BY TEXT WHEN THERE IS NOT. Every name
+	// the tag table does not have shares the id -1, so the ids cannot
+	// tell an `<asdf>` from a `<menuitem>`: `<menuitem><asdf>
+	// </menuitem>x` popped the `asdf` as though it were the menuitem,
+	// left the menuitem open, and put the `x` inside it.
+	//
+	// `want` is the token's own name, already in the arena and
+	// lowercased the way an element's is; -1 says the caller has none
+	// to give and knows only ids. That caller is the adoption agency,
+	// whose subject is always a formatting element and so always has
+	// one.
+	if dom.NodeAt(nodes, node, dom.NfTag()) != tag {
+		return 0
+	}
+	if tag >= 0 {
+		return 1
+	}
+	if want < 0 {
+		return 1
+	}
+	if dom.NodeAt(nodes, node, dom.NfSpan()) != wl {
+		return 0
+	}
+	var at int32 = dom.NodeAt(nodes, node, dom.NfStart())
+	var k int32 = 0
+	for k < wl {
+		if port.CellsAt(text, at+k) != port.CellsAt(text, want+k) {
+			return 0
+		}
+		k += 1
+	}
+	return 1
+}
+
+func anyOtherEndTag(nodes *port.Cells, text *port.Cells, stack *port.Cells, tag int32, want int32, wl int32) int32 {
 	// "Any other end tag" in body, which is the generic rule and the
 	// one that does most of the recovery: walk down looking for a node
 	// of this name, and GIVE UP AT THE FIRST SPECIAL ELEMENT. That is
@@ -1367,8 +1409,7 @@ func anyOtherEndTag(nodes *port.Cells, stack *port.Cells, tag int32) int32 {
 			more = 0
 		} else {
 			var node int32 = port.CellsAt(stack, i)
-			var t int32 = dom.NodeAt(nodes, node, dom.NfTag())
-			if t == tag {
+			if namedHere(nodes, text, node, tag, want, wl) == 1 {
 				ImpliedEndTags(nodes, stack, tag)
 				port.CellsDrop(stack, i)
 				more = 0
@@ -1703,7 +1744,7 @@ func aaaRound(nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *por
 	// One round. Answers 1 to go round again, 0 to stop.
 	var fi int32 = AfeFind(nodes, afe, subject)
 	if fi < 0 {
-		anyOtherEndTag(nodes, stack, subject)
+		anyOtherEndTag(nodes, text, stack, subject, -1, 0)
 		return 0
 	}
 	var fe int32 = port.CellsAt(afe, fi)
@@ -2056,16 +2097,25 @@ func modeInitial(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cell
 	}
 	if k == tDoctype() {
 		var at int32 = dom.TextSpan(text, b, Stg(st, StA()), Stg(st, StB()), 1)
-		var dn int32 = dom.NewNode(nodes, dom.NkDoctype(), at, dom.TextLen(text, at))
+		var nlen int32 = dom.TextLen(text, at)
+		var dn int32 = dom.NewNode(nodes, dom.NkDoctype(), at, nlen)
 		var doc int32 = Stg(st, StDoc())
 		doctypeFields(b, nodes, text, st, dn)
 		dom.AppendChild(nodes, doc, dn)
 		if Stg(st, StQuirks()) == 1 {
 			Sts(st, StDocQuirks(), 1)
 		}
-		var nlen int32 = dom.TextLen(text, at)
 		if isHtmlName(text, at, nlen) == 0 {
 			Sts(st, StDocQuirks(), 1)
+		}
+		if Stg(st, StDocQuirks()) == 0 {
+			var m int32 = tags.DoctypeMode(b, Stg(st, StPublic()), Stg(st, StPublicSpan()), Stg(st, StSystem()), Stg(st, StSystemSpan()))
+			if m == 1 {
+				Sts(st, StDocQuirks(), 1)
+			}
+			if m == 2 {
+				Sts(st, StDocLimited(), 1)
+			}
 		}
 		Sts(st, StMode(), MBeforeHtml())
 		return 0
@@ -2965,21 +3015,42 @@ func popToHtml(nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *po
 }
 
 func foreignEnd(nodes *port.Cells, stack *port.Cells, tag int32) int32 {
-	// An end tag in foreign content: walk down for a node of that name
-	// and pop to it. No implied end tags, no scope -- foreign content
-	// has neither.
+	// "Any other end tag" in foreign content: walk DOWN the stack for a
+	// node of that name and pop to it. No implied end tags, no scope --
+	// foreign content has neither.
+	//
+	// THE WALK STOPS AT THE FIRST HTML ELEMENT and the token is then
+	// processed in HTML CONTENT, which is answered as 1 -- the same
+	// "run me again" the breakout tags use. Walking past that element
+	// and popping an HTML one that happens to share the name is the bug
+	// this replaced, and it had three faces:
+	// `<table><caption><svg><g>foo</g></table>` popped the table out
+	// from under the caption, `<div><svg><path><foreignObject><math>
+	// </div>a` popped the div where `in body` IGNORES the `</div>`
+	// -- a `foreignObject` blocks the scope walk -- and `<g></path>X`
+	// on an `svg path` context popped the `g`.
+	//
+	// AND THE TOPMOST ELEMENT ENDS IT, which the spec marks as the
+	// fragment case: with nothing below the root there is nothing to
+	// hand the token to.
 	var i int32 = port.CellsLen(stack) - 1
-	for i >= 0 {
-		if dom.NodeAt(nodes, port.CellsAt(stack, i), dom.NfTag()) == tag {
+	var answer int32 = 0
+	var more int32 = 1
+	for more == 1 {
+		if i <= 0 {
+			more = 0
+		} else if dom.NodeAt(nodes, port.CellsAt(stack, i), dom.NfTag()) == tag {
 			port.CellsDrop(stack, i)
-			return 0
+			more = 0
+		} else {
+			i -= 1
+			if dom.NodeAt(nodes, port.CellsAt(stack, i), dom.NfNs()) == dom.NsHtml() {
+				answer = 1
+				more = 0
+			}
 		}
-		if dom.NodeAt(nodes, port.CellsAt(stack, i), dom.NfNs()) == dom.NsHtml() {
-			return 0
-		}
-		i -= 1
 	}
-	return 0
+	return answer
 }
 
 func modeForeign(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, afe *port.Cells, toks *port.Cells) int32 {
@@ -3040,7 +3111,10 @@ func modeForeign(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cell
 			Sts(st, StForceHtml(), 1)
 			return 1
 		}
-		foreignEnd(nodes, stack, tag)
+		if foreignEnd(nodes, stack, tag) == 1 {
+			Sts(st, StForceHtml(), 1)
+			return 1
+		}
 		return 0
 	}
 	return 0
@@ -3521,7 +3595,7 @@ func bodyStart(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells,
 	return 0
 }
 
-func bodyEnd(nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, afe *port.Cells, tag int32) int32 {
+func bodyEnd(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, afe *port.Cells, tag int32) int32 {
 	if tag == tags.TagTemplate() {
 		closeTemplate(nodes, stack, st, afe)
 		return 0
@@ -3610,6 +3684,13 @@ func bodyEnd(nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port
 		}
 		return 0
 	}
+	if tag == tags.TagDialog() {
+		if InScope(nodes, stack, tags.TagDialog(), ScDefault()) == 1 {
+			ImpliedEndTags(nodes, stack, -1)
+			PopThrough(nodes, stack, tags.TagDialog())
+		}
+		return 0
+	}
 	if tags.TagHas(tag, tags.FlagSpecial()) == 1 {
 		if InScope(nodes, stack, tag, ScDefault()) == 1 {
 			ImpliedEndTags(nodes, stack, -1)
@@ -3617,7 +3698,10 @@ func bodyEnd(nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port
 		}
 		return 0
 	}
-	anyOtherEndTag(nodes, stack, tag)
+	var want int32 = dom.TextSpan(text, b, Stg(st, StA()), Stg(st, StB()), 1)
+	var wl int32 = dom.TextLen(text, want)
+	anyOtherEndTag(nodes, text, stack, tag, want, wl)
+	port.CellsDrop(text, want)
 	return 0
 }
 
@@ -3658,7 +3742,7 @@ func modeInBody(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells
 		return bodyStart(b, nodes, attrs, text, stack, st, afe, toks, tag)
 	}
 	if k == tEnd() {
-		var r int32 = bodyEnd(nodes, attrs, text, stack, st, afe, tag)
+		var r int32 = bodyEnd(b, nodes, attrs, text, stack, st, afe, tag)
 		if r == 2 {
 			InsertElement(b, nodes, attrs, text, stack, toks, st)
 			closeP(nodes, stack)
@@ -4511,6 +4595,9 @@ func modeInHeadNoscript(b []byte, nodes *port.Cells, attrs *port.Cells, text *po
 		if tag == tags.TagNoscript() {
 			PopNode(stack)
 			Sts(st, StMode(), MInHead())
+			return 0
+		}
+		if tag != tags.TagBr() {
 			return 0
 		}
 	}
