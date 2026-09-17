@@ -368,8 +368,8 @@ else is written against.
   Original note: `target-counter()` forces layout to
   iterate (SPEC §2.2). Prototype with a page counter: cheap, and it settles the
   `project()` signature before ten subsystems are written against it.
-- [~] **P1.3 — Shaping in kin.** Four of five done; only the benchmark half of
-  P1.3e is open. **The portability question is ANSWERED YES**: `cmap` format 4,
+- [x] **P1.3 — Shaping in kin.** **The portability question is ANSWERED YES**,
+  and so is the cost question: `cmap` format 4,
   GSUB LigatureSubst and GPOS PairPos all parse in kin, in four languages, and
   agree with HarfBuzz. Scoped into five, because it is the largest
   spike and "does shaping port" is not one question:
@@ -400,18 +400,49 @@ else is written against.
     `kern` lookups disagree about exactly that (`0x0005` and `0x0004`), so a
     hardcoded offset reads the right number from one and a placement from the
     other.
-  - [~] **P1.3e** — **correctness done** (`kin/scripts/shaping`, nome `c57cc7f`):
+  - [x] **P1.3e** — **correctness** (`kin/scripts/shaping`, nome `c57cc7f`):
     95 codepoints through `cmap` and 26 kerning pairs through `GPOS`, every
     answer matching HarfBuzz. Pairs chosen from the font's own PairPos spanning
     eight distinct kern values — the first list was 24 plausible pairs of which
     23 kerned by the same number.
-    - [ ] **The benchmark half is NOT done**, and needs a decision first. kin's
-      rule is "generated code may not be worse than **the hand-written code it
-      replaces**" — and there is no hand-written shaper here to replace. So
-      either a hand-written Rust comparator is written for one function purely
-      to have a baseline, or the rule is restated for greenfield code (against
-      HarfBuzz as an order-of-magnitude sanity check, which measures a
-      different thing). Not guessed.
+    - [x] **The benchmark half** (`kin/scripts/bench`, `bb bench`). The
+      decision it was waiting on was between writing a hand-written comparator
+      and restating the rule for greenfield code, and the answer is **both, and
+      neither as stated**. kin's rule — "not worse than the hand-written code
+      it replaces" — is about MIGRATION, and read literally it exempts the
+      whole of nome, which replaces nothing. That is a contradiction in SPEC
+      rather than in the implementation, so **SPEC §10 gains a third rule**: a
+      bet is SAMPLED, one representative function per bet written by hand in
+      Rust and kept as a comparator. HarfBuzz was not made the baseline: it
+      does full shaping where this does a table lookup, so the ratio would have
+      been a number about two different programs.
+
+      `cmap` format 4 is that function — the smallest complete table parse in
+      the shaper, and the one every other table's shape is modelled on. The
+      comparator implements the SAME ALGORITHM, written the way a Rust
+      programmer would write it, because holding the algorithm constant is what
+      makes the number mean "what does going through kin cost".
+
+      **It found something on the first run**, which is the whole argument for
+      writing it:
+
+          glyph_in_format4 (the lookup)   generated  4.5 ns   hand  5.0 ns   ratio 0.89
+          glyph_for (directory and all)   generated 35.5 ns   hand 24.6 ns   ratio 1.44
+
+      The inner loop was already faster than hand-written and the whole path
+      was not — and a ratio does not say why. The plausible guess, that the
+      `Blob` port costs something, was **wrong**: the comparator gained a
+      second directory scan that does not return early, and against that one
+      the generated code measured 0.97. Identical work, identical speed.
+
+      The 1.44 was one missing early return in `kin/cmap.kin`, which read all
+      18 records of the table directory to find `cmap` at number 5. With it:
+
+          glyph_for (directory and all)   generated 24.1 ns   hand 26.1 ns   ratio 0.92
+
+      The attribution row stays in the driver. Without it the honest report
+      would have been "1.44x, cause unknown", and the guess would have been
+      believed.
   - [x] **A font is chosen and committed**: `test/fonts/LiberationSansBold.ttf`,
     SIL OFL. Real GPOS kerning (`AV` 1479 unkerned, 1327 kerned) for P1.3d, and
     **no `fi` ligature** — so P1.3c needs another font or another feature.
@@ -1405,6 +1436,9 @@ would rather kin stayed still).
 | [ ] | D132 | A compound holds at most one pseudo-element, only a user-action pseudo-class may follow it, and no combinator may follow the compound | Selectors 4, and nome accepted `::before::after`, `::before.x` and `a::before b` until `::part(a)::part(b)` made it look. `::slotted(x)::before` and `::part(x)::before` are the exceptions, because those two name an element in another tree and `::before` is that element's generated content |
 | [ ] | D133 | `:hover`, `:focus` and `:active` get a code of their own, `ps-user-action`, though they answer the same as `:visited` and `:target` | They are as untrue in print as the others, which is why they shared a code — but they are the only pseudo-classes a pseudo-element may be followed by, and a rule cannot be written about a set the code cannot name |
 | [ ] | D134 | Where a Go hoist would change what runs, the CONDITIONAL form moves it rather than the call refusing | `go-invoke` cannot know it is inside a short-circuit operand or a loop test, and the form that made the position conditional can. Each hands its sub-expression a private anchor and places what lands in it where the operand actually runs; when nothing lands, the old path runs and the output is byte-identical (kin `2669305`, and nome re-emits unchanged) |
+| [ ] | D135 | SPEC §10 gains a third rule: where there is nothing to replace, a BET is sampled — one representative function per bet, written by hand in Rust and kept as a comparator | The first rule is about migration, and nome migrates nothing, so read literally it exempts the whole project. A comparator per function would cost more than the code it checks; a comparator per bet is what makes the bet falsifiable. The comparator holds the ALGORITHM constant, so the number means "what does going through kin cost" and not "is this the best algorithm" |
+| [ ] | D136 | Materially worse is MORE THAN TWICE the comparator, and the ratio prints on every run whatever it is | A loop on a developer's machine cannot resolve twenty per cent, and a threshold it cannot resolve fails at random. Printing the number every run is what makes a drift from 1.0 to 1.9 visible long before it trips anything — the same discipline the corpora use |
+| [ ] | D137 | A benchmark that reports a ratio must also be able to ATTRIBUTE it | The first run said the whole `cmap` path was 1.44x hand-written, and the plausible cause — the `Blob` port — was wrong. A second comparator doing identical work measured 0.97, which located the gap in one missing early return in nome's own source. Without the attribution row the report would have been "1.44x, cause unknown" and the guess would have been believed |
 | [ ] | D126 | The flattened tree answers a node's CHILDREN, not its successor | A flattened `next sibling` would have to know how the node was reached -- as a slot's assignment or as a plain child -- and there is nowhere to keep that. Children at a time needs no memory of the walk, and it is the shape layout wants: a box tree is built from a node's children |
 | [ ] | D125 | A slot's assignment is stored ONE WAY and derived the other | `slotof[n]` is the slot a node went to; a slot's list is the host's children whose `slotof` is that slot, in tree order. Storing the list as well would be storing the same fact twice, and two copies of a fact are a chance for them to disagree -- which is the bug an arena is supposed to make impossible |
 | [ ] | D124 | A pipeline's exit status is the gate, and reading its tail is not | The identity gate had been failing on the Rust arm for a commit, because `check … \| tail -3` shows three of four targets and the pipeline's status is `tail`'s. The rule is to read what the gate RETURNS; a gate whose output is skimmed is a gate that has been turned off |

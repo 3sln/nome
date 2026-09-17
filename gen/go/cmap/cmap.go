@@ -14,17 +14,25 @@ func u32(b []byte, i int32) int32 {
 
 func TableOffset(b []byte, tag int32) int32 {
 	// Where a table lives, by its four-byte tag, or -1.
+	//
+	// IT STOPS AT THE FIRST MATCH, and the first version did not -- it
+	// recorded every match and answered the last, which is the same
+	// answer for any font (the directory's tags are unique and sorted)
+	// and reads the whole directory to get it. `kin/scripts/bench`
+	// measured what that costs: this font has 18 records and `cmap` is
+	// number 5, and the scan was 42% of a lookup's whole time. Against
+	// a comparator that also read all 18 the generated code measured
+	// 0.97 -- so the gap was this loop and nothing about kin.
 	var n int32 = port.BlobU16(b, 4)
 	var i int32 = 0
-	var found int32 = -1
 	for i < n {
 		var rec int32 = 12 + (i * 16)
 		if u32(b, rec) == tag {
-			found = u32(b, rec+8)
+			return u32(b, rec+8)
 		}
 		i += 1
 	}
-	return found
+	return -1
 }
 
 func UnicodeSubtable(b []byte, cmapOff int32) int32 {

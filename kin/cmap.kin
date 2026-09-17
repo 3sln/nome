@@ -28,15 +28,23 @@
 
 (defn ^:pub ^I32 table-offset [^Blob b ^I32 tag]
   (comment "Where a table lives, by its four-byte tag, or -1.")
+  (comment "")
+  (comment "IT STOPS AT THE FIRST MATCH, and the first version did not -- it")
+  (comment "recorded every match and answered the last, which is the same")
+  (comment "answer for any font (the directory's tags are unique and sorted)")
+  (comment "and reads the whole directory to get it. `kin/scripts/bench`")
+  (comment "measured what that costs: this font has 18 records and `cmap` is")
+  (comment "number 5, and the scan was 42% of a lookup's whole time. Against")
+  (comment "a comparator that also read all 18 the generated code measured")
+  (comment "0.97 -- so the gap was this loop and nothing about kin.")
   (let [^I32 n (blob-u16 b 4)
-        ^:mut ^I32 i 0
-        ^:mut ^I32 found -1]
+        ^:mut ^I32 i 0]
     (while (< i n)
       (do (let [^I32 rec (+ 12 (* i 16))]
             (if (== (u32 b rec) tag)
-              (set found (u32 b (+ rec 8)))))
+              (return (u32 b (+ rec 8)))))
           (set i (+ i 1))))
-    (return found)))
+    (return -1)))
 
 (defn ^:pub ^I32 unicode-subtable [^Blob b ^I32 cmap-off]
   (comment "The best Unicode subtable: (3,1) if present, else (3,0), else (0,*).")

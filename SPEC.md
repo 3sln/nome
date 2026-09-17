@@ -1115,6 +1115,27 @@ Two rules, both inherited from kin and both meaning what they say:
 * **Measure a generated function as a library, never as a binary.** A `main`
   calling it once on constants lets the compiler specialise against that call
   site, and the answer is then about the benchmark rather than the code.
+* **Where there is nothing to replace, the baseline is written once.** The
+  first rule is about MIGRATION, and nome migrates nothing: its shaper, its
+  parsers and its layout have no hand-written predecessor, so read literally
+  the rule exempts the whole project — which is the opposite of what it is
+  for. So a bet is **sampled** rather than covered: one representative
+  function per bet is written by hand in Rust, kept beside the generated one
+  as a comparator, and the two are measured against each other. A comparator
+  per function would cost more than the code it checks; a comparator per bet
+  is what makes the bet falsifiable.
+
+  The comparator implements the **same algorithm**, written the way a Rust
+  programmer would write it — native types, direct indexing, early return.
+  Holding the algorithm constant is what makes the number mean "what does
+  going through kin cost"; a better algorithm is a different question and
+  belongs in a different measurement.
+
+  **Materially worse** is more than twice the comparator. A benchmark on a
+  developer's machine cannot resolve twenty per cent, and a threshold it
+  cannot resolve is a threshold that fails at random. The measured ratio is
+  printed on every run whatever it is, so a drift from 1.0 to 1.9 is visible
+  long before it trips anything.
 
 Benchmarks are stated against Rust, on named documents, checked into the repo.
 

@@ -10,17 +10,25 @@ public static class Cmap {
     }
     public static int TableOffset(byte[] b, int tag) {
         // Where a table lives, by its four-byte tag, or -1.
+        // 
+        // IT STOPS AT THE FIRST MATCH, and the first version did not -- it
+        // recorded every match and answered the last, which is the same
+        // answer for any font (the directory's tags are unique and sorted)
+        // and reads the whole directory to get it. `kin/scripts/bench`
+        // measured what that costs: this font has 18 records and `cmap` is
+        // number 5, and the scan was 42% of a lookup's whole time. Against
+        // a comparator that also read all 18 the generated code measured
+        // 0.97 -- so the gap was this loop and nothing about kin.
         int n = nome.Port.BlobU16(b, 4);
         int i = 0;
-        int found = -1;
         while (i < n) {
             int rec = 12 + (i * 16);
             if (U32(b, rec) == tag) {
-                found = U32(b, rec + 8);
+                return U32(b, rec + 8);
             }
             i += 1;
         }
-        return found;
+        return -1;
     }
     public static int UnicodeSubtable(byte[] b, int cmapOff) {
         // The best Unicode subtable: (3,1) if present, else (3,0), else (0,*).

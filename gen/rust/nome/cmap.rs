@@ -7,17 +7,25 @@ pub(crate) fn u32(b: &[u8], i: i32) -> i32 {
 }
 pub fn table_offset(b: &[u8], tag: i32) -> i32 {
     // Where a table lives, by its four-byte tag, or -1.
+    // 
+    // IT STOPS AT THE FIRST MATCH, and the first version did not -- it
+    // recorded every match and answered the last, which is the same
+    // answer for any font (the directory's tags are unique and sorted)
+    // and reads the whole directory to get it. `kin/scripts/bench`
+    // measured what that costs: this font has 18 records and `cmap` is
+    // number 5, and the scan was 42% of a lookup's whole time. Against
+    // a comparator that also read all 18 the generated code measured
+    // 0.97 -- so the gap was this loop and nothing about kin.
     let n: i32 = crate::port::blob_u16(b, 4);
     let mut i: i32 = 0;
-    let mut found: i32 = -1;
     while i < n {
         let rec: i32 = 12 + (i * 16);
         if u32(b, rec) == tag {
-            found = u32(b, rec + 8);
+            return u32(b, rec + 8);
         }
         i += 1;
     }
-    return found;
+    return -1;
 }
 pub fn unicode_subtable(b: &[u8], cmap_off: i32) -> i32 {
     // The best Unicode subtable: (3,1) if present, else (3,0), else (0,*).

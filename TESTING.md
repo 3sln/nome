@@ -199,9 +199,9 @@ is a test deleted with extra steps.
 
 ---
 
-## 6. The other three gates
+## 6. The other four gates
 
-Designed in SPEC §9; noted here so the harness covers them in one place.
+Designed in SPEC §9 and §10; noted here so the harness covers them in one place.
 
 * **Cross-target identity.** The corpus is serialized `Document`s, not HTML
   (SPEC §2.1), so the gate takes no filesystem, no network and no agreement
@@ -209,6 +209,13 @@ Designed in SPEC §9; noted here so the harness covers them in one place.
 * **Determinism.** Every corpus document rendered serial and parallel, and twice
   in a row: byte-identical each time.
 * **kin drift.** Re-emit every source, compare against what is committed.
+* **The cost of going through kin** (`bb bench`, SPEC §10). One representative
+  function per BET is written by hand in Rust and kept as a comparator, and the
+  two are measured against each other as a library. The corpus discipline
+  applies here too: the ratio prints on every run whatever it is, and the
+  threshold that fails the gate — more than twice — is deliberately loose,
+  because a threshold a developer's machine cannot resolve is one that fails at
+  random. `bench/README.md` has what it has found so far.
 
 ---
 
@@ -226,3 +233,7 @@ Stated so it is not mistaken for coverage.
 * **The corpus is the coverage.** A feature with no test is untested regardless
   of how carefully it was specified, and `ROADMAP.md` items are not done until
   they have one.
+* **One comparator is a sample, not coverage.** `bb bench` measures one
+  function per bet. It can say that going through kin is not inherently
+  expensive; it cannot say that every generated function is fast, and nothing
+  here does.

@@ -1,0 +1,39 @@
+#!/bin/sh
+# Does going through kin cost anything? SPEC 10's third rule, for P1.3.
+#
+#     kin/scripts/bench
+#
+# nome's shaper replaces no hand-written shaper, so the "not worse than the
+# code it replaces" rule has nothing to compare against. SPEC 10 answers that
+# by SAMPLING a bet: one representative function is written by hand in Rust,
+# kept as a comparator, and the two are measured against each other.
+#
+# `cmap` format 4 is that function for P1.3 -- the smallest complete table
+# parse in the shaper, and the one every other table's shape is modelled on.
+#
+# TWO CRATES, because SPEC 10 says to measure a generated function as a
+# LIBRARY. The generated code and the comparator go into an rlib; the driver
+# links it. Rust does not inline a non-generic function across a crate
+# boundary without `#[inline]` or LTO, and neither is used, so the driver's
+# call sites cannot be specialised against.
+set -e
+cd "$(dirname "$0")/../.."
+
+command -v rustc > /dev/null || { echo "  SKIP rustc not on PATH"; exit 0; }
+font="$PWD/test/fonts/LiberationSansBold.ttf"
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/nome-bench.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+
+./kin/scripts/emit > /dev/null
+
+mkdir -p "$work/nome"
+cp gen/rust/nome/cmap.rs "$work/nome/"
+cp host/rust/src/port.rs "$work/port.rs"
+cp bench/rust/hand.rs bench/rust/lib.rs bench/rust/nome.rs bench/rust/driver.rs "$work/"
+
+( cd "$work" \
+  && rustc -O --edition 2021 --crate-type=rlib --crate-name nomebench lib.rs \
+       -o libnomebench.rlib \
+  && rustc -O --edition 2021 --extern nomebench=libnomebench.rlib driver.rs -o bench )
+"$work/bench" "$font"

@@ -23,6 +23,8 @@
          :task (shell "kin/scripts/hosts")}
   shaping {:doc "Does nome's shaping agree with HarfBuzz, in bulk?"
            :task (shell "kin/scripts/shaping")}
+  bench {:doc "Does going through kin cost anything? SPEC 10's third rule."
+         :task (shell "kin/scripts/bench")}
   treeconf {:doc "How much of the WPT tree-construction corpus builds?"
             :task (apply shell "kin/scripts/treeconf" (concat *command-line-args* ["" ""]))}
   selectors {:doc "How much of WPT's selectors corpus parses?"
