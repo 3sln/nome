@@ -5,10 +5,18 @@
 #     kin/scripts/treeconf tests1       only files whose name contains that
 #     kin/scripts/treeconf tests1 -v    and the first few failures
 #
-# NOT A GATE YET, and deliberately so -- the same discipline P2.6e settled on.
-# Tables, foreign content and the adoption agency are not written, so a green
-# light is not available, and vendoring only the tests that pass would make it
-# green and measure nothing. What the number is for is NOT FALLING.
+# 1960 tests, all of them passing, so this exits non-zero on any failure.
+#
+# It was NOT a gate while it was not green, and that was deliberate -- the same
+# discipline P2.6e settled on for the tokenizer suite. A corpus covering the
+# whole tree construction algorithm cannot pass until the implementation does,
+# and the way to make it pass early is to vendor only the files that pass: a
+# corpus chosen to agree with the implementation, which measures nothing.
+#
+# A further 14 tests are `#script-on` and are counted as not applicable rather
+# than failing: they ask what a parser does when it runs script, and nome does
+# not (SPEC 4). The count prints on every run, so the exemption is never
+# invisible.
 set -e
 cd "$(dirname "$0")/../.."
 repo=$(pwd)

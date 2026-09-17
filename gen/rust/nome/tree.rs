@@ -3198,6 +3198,12 @@ pub(crate) fn body_start(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs
         return 0;
     }
     if tag_has(tag, flag_void()) == 1 {
+        if voids_frameset(tag) == 1 {
+            reconstruct_afe(nodes, attrs, text, stack, afe, st);
+        }
+        if tag == tag_input() {
+            reconstruct_afe(nodes, attrs, text, stack, afe, st);
+        }
         close_p_if_open_for(tag, nodes, stack);
         insert_element(b, nodes, attrs, text, stack, toks, st);
         pop_node(stack);
@@ -4745,6 +4751,269 @@ pub fn feed(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs: &mut crate:
     run_range(b, nodes, attrs, text, stack, st, afe, toks, eof_mark, crate::port::cells_len(toks));
     return 0;
 }
+pub(crate) fn attr_eight(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32, c0: i32, c1: i32, c2: i32, c3: i32, c4: i32, c5: i32, c6: i32, c7: i32) -> i32 {
+    // Does `el` carry an attribute with this EIGHT-character name?
+    // The three the select needs -- `multiple`, `selected` and
+    // `disabled` -- are all eight long, so the comparison is written
+    // once. Attribute names are interned lowercased, and all three are
+    // ASCII, so the codepoints compare directly.
+    let mut a: i32 = node_at(nodes, el, nf_attrs());
+    while a >= 0 {
+        if attr_at(attrs, a, af_name_span()) == 8 {
+            let at: i32 = attr_at(attrs, a, af_name());
+            if crate::port::cells_at(text, at) == c0 {
+                if crate::port::cells_at(text, at + 1) == c1 {
+                    if crate::port::cells_at(text, at + 2) == c2 {
+                        if crate::port::cells_at(text, at + 3) == c3 {
+                            if crate::port::cells_at(text, at + 4) == c4 {
+                                if crate::port::cells_at(text, at + 5) == c5 {
+                                    if crate::port::cells_at(text, at + 6) == c6 {
+                                        if crate::port::cells_at(text, at + 7) == c7 {
+                                            return 1;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        a = attr_at(attrs, a, af_next());
+    }
+    return 0;
+}
+pub(crate) fn has_multiple(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32) -> i32 {
+    return attr_eight(nodes, attrs, text, el, 109, 117, 108, 116, 105, 112, 108, 101);
+}
+pub(crate) fn has_selected(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32) -> i32 {
+    return attr_eight(nodes, attrs, text, el, 115, 101, 108, 101, 99, 116, 101, 100);
+}
+pub(crate) fn has_disabled(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32) -> i32 {
+    return attr_eight(nodes, attrs, text, el, 100, 105, 115, 97, 98, 108, 101, 100);
+}
+pub(crate) fn is_html_tag(nodes: &mut crate::port::Cells, n: i32, tag: i32) -> i32 {
+    if node_at(nodes, n, nf_kind()) != nk_element() {
+        return 0;
+    }
+    if node_at(nodes, n, nf_ns()) != ns_html() {
+        return 0;
+    }
+    if node_at(nodes, n, nf_tag()) != tag {
+        return 0;
+    }
+    return 1;
+}
+pub(crate) fn clone_tree(mut nodes: &mut crate::port::Cells, mut attrs: &mut crate::port::Cells, n: i32) -> i32 {
+    // A node and everything under it, copied into the arena.
+    // `clone-element` does an element -- name, namespace, attributes --
+    // and everything else is a kind and a run, except that a comment's
+    // DATA lives in the cells an element uses for its first and last
+    // child, so it is copied by name rather than by position.
+    let k: i32 = node_at(nodes, n, nf_kind());
+    if k != nk_element() {
+        let at: i32 = node_at(nodes, n, nf_start());
+        let span: i32 = node_at(nodes, n, nf_span());
+        let leaf: i32 = new_node(nodes, k, at, span);
+        if k != nk_text() {
+            let d: i32 = node_at(nodes, n, nf_data());
+            let ds: i32 = node_at(nodes, n, nf_data_span());
+            node_put(nodes, leaf, nf_data(), d);
+            node_put(nodes, leaf, nf_data_span(), ds);
+        }
+        return leaf;
+    }
+    let made: i32 = clone_element(nodes, attrs, n);
+    let mut c: i32 = first_child(nodes, n);
+    while c >= 0 {
+        let cc: i32 = clone_tree(nodes, attrs, c);
+        append_child(nodes, made, cc);
+        c = node_at(nodes, c, nf_next());
+    }
+    return made;
+}
+pub(crate) fn clear_children(mut nodes: &mut crate::port::Cells, el: i32) -> i32 {
+    // "Replace all with null": every child detached, in order.
+    let mut more: i32 = 1;
+    while more == 1 {
+        let c: i32 = first_child(nodes, el);
+        if c < 0 {
+            more = 0;
+        } else {
+            detach(nodes, c);
+        }
+    }
+    return 0;
+}
+pub(crate) fn sc_under(nodes: &mut crate::port::Cells, el: i32) -> i32 {
+    // The first `selectedcontent` DESCENDANT in tree order, or -1.
+    let mut c: i32 = first_child(nodes, el);
+    while c >= 0 {
+        if node_at(nodes, c, nf_kind()) == nk_element() {
+            if is_html_tag(nodes, c, tag_selectedcontent()) == 1 {
+                return c;
+            }
+            let deep: i32 = sc_under(nodes, c);
+            if deep >= 0 {
+                return deep;
+            }
+        }
+        c = node_at(nodes, c, nf_next());
+    }
+    return -1;
+}
+pub(crate) fn clear_others(mut nodes: &mut crate::port::Cells, el: i32, keep: i32) -> i32 {
+    // "Clear a select's non-primary selectedcontent elements": every
+    // one but the first in tree order is emptied, whether or not it is
+    // the enabled one.
+    let mut c: i32 = first_child(nodes, el);
+    while c >= 0 {
+        let nx: i32 = node_at(nodes, c, nf_next());
+        if node_at(nodes, c, nf_kind()) == nk_element() {
+            if is_html_tag(nodes, c, tag_selectedcontent()) == 1 {
+                if c != keep {
+                    clear_children(nodes, c);
+                }
+            }
+            clear_others(nodes, c, keep);
+        }
+        c = nx;
+    }
+    return 0;
+}
+pub(crate) fn sc_enabled(nodes: &mut crate::port::Cells, sel: i32, sc: i32) -> i32 {
+    // "A `selectedcontent`'s disabled", read off its ancestors the way
+    // the post-connection steps compute it: a SECOND `select`, an
+    // `option` or another `selectedcontent` between it and this select
+    // turns it off.
+    let mut p: i32 = node_at(nodes, sc, nf_parent());
+    while p >= 0 {
+        if p == sel {
+            return 1;
+        }
+        if is_html_tag(nodes, p, tag_option()) == 1 {
+            return 0;
+        }
+        if is_html_tag(nodes, p, tag_selectedcontent()) == 1 {
+            return 0;
+        }
+        if is_html_tag(nodes, p, tag_select()) == 1 {
+            return 0;
+        }
+        p = node_at(nodes, p, nf_parent());
+    }
+    return 0;
+}
+pub(crate) fn pick_in_group(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, group: i32, gdis: i32, want: i32) -> i32 {
+    // One pass over an `optgroup`'s options. `want` 0 asks for the LAST
+    // one carrying `selected`, and 1 for the FIRST that is not
+    // disabled -- the two halves of the selectedness setting algorithm,
+    // asked separately because kin has no closure to carry both.
+    let mut g: i32 = first_child(nodes, group);
+    let mut found: i32 = -1;
+    while g >= 0 {
+        if is_html_tag(nodes, g, tag_option()) == 1 {
+            if want == 0 {
+                if has_selected(nodes, attrs, text, g) == 1 {
+                    found = g;
+                }
+            } else if found < 0 {
+                if gdis == 0 {
+                    if has_disabled(nodes, attrs, text, g) == 0 {
+                        found = g;
+                    }
+                }
+            }
+        }
+        g = node_at(nodes, g, nf_next());
+    }
+    return found;
+}
+pub(crate) fn pick_option(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, sel: i32, want: i32) -> i32 {
+    // The same pass over a select's LIST OF OPTIONS, which is its own
+    // option children and the option children of its optgroups -- and
+    // nothing deeper, whatever the tree looks like.
+    let mut c: i32 = first_child(nodes, sel);
+    let mut found: i32 = -1;
+    while c >= 0 {
+        if is_html_tag(nodes, c, tag_option()) == 1 {
+            if want == 0 {
+                if has_selected(nodes, attrs, text, c) == 1 {
+                    found = c;
+                }
+            } else if found < 0 {
+                if has_disabled(nodes, attrs, text, c) == 0 {
+                    found = c;
+                }
+            }
+        }
+        if is_html_tag(nodes, c, tag_optgroup()) == 1 {
+            let gdis: i32 = has_disabled(nodes, attrs, text, c);
+            let inner: i32 = pick_in_group(nodes, attrs, text, c, gdis, want);
+            if inner >= 0 {
+                if want == 0 {
+                    found = inner;
+                } else if found < 0 {
+                    found = inner;
+                }
+            }
+        }
+        c = node_at(nodes, c, nf_next());
+    }
+    return found;
+}
+pub(crate) fn chosen_option(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, sel: i32) -> i32 {
+    // Which option the SELECTEDNESS SETTING ALGORITHM leaves selected.
+    // 
+    // An option's selectedness starts as whether it carries `selected`,
+    // and the reset that runs on every insertion says: with none
+    // selected, take the first that is not disabled; with more than
+    // one, keep the LAST. Both reduce to one question asked of the
+    // finished list.
+    let marked: i32 = pick_option(nodes, attrs, text, sel, 0);
+    if marked >= 0 {
+        return marked;
+    }
+    return pick_option(nodes, attrs, text, sel, 1);
+}
+pub(crate) fn fill_select(mut nodes: &mut crate::port::Cells, mut attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, sel: i32) -> i32 {
+    let sc: i32 = sc_under(nodes, sel);
+    if sc < 0 {
+        return 0;
+    }
+    clear_others(nodes, sel, sc);
+    if has_multiple(nodes, attrs, text, sel) == 1 {
+        return 0;
+    }
+    if sc_enabled(nodes, sel, sc) == 0 {
+        return 0;
+    }
+    let opt: i32 = chosen_option(nodes, attrs, text, sel);
+    clear_children(nodes, sc);
+    if opt < 0 {
+        return 0;
+    }
+    let mut c: i32 = first_child(nodes, opt);
+    while c >= 0 {
+        let made: i32 = clone_tree(nodes, attrs, c);
+        append_child(nodes, sc, made);
+        c = node_at(nodes, c, nf_next());
+    }
+    return 0;
+}
+pub fn fill_selects(mut nodes: &mut crate::port::Cells, mut attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, n: i32) -> i32 {
+    // Every `select` in the tree, once the parse is over. See the note
+    // above for why it is here and not on the pop.
+    if is_html_tag(nodes, n, tag_select()) == 1 {
+        fill_select(nodes, attrs, text, n);
+    }
+    let mut c: i32 = first_child(nodes, n);
+    while c >= 0 {
+        fill_selects(nodes, attrs, text, c);
+        c = node_at(nodes, c, nf_next());
+    }
+    return 0;
+}
 pub fn build(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut st: &mut crate::port::Cells, mut afe: &mut crate::port::Cells, mut toks: &mut crate::port::Cells) -> i32 {
     // A document. `toks` comes in EMPTY and is filled as parsing goes --
     // the two are one pass now, not two.
@@ -4753,9 +5022,10 @@ pub fn build(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs: &mut crate
     sts(st, st_doc(), doc);
     sts(st, st_allow_shadow(), 1);
     feed(b, nodes, attrs, text, stack, st, afe, toks, 0);
+    fill_selects(nodes, attrs, text, doc);
     return doc;
 }
-pub fn build_fragment(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut st: &mut crate::port::Cells, mut afe: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, ctx_tag: i32, ctx_ns: i32, ctx_mode: i32, ctx_name: &[u8], shadow_ok: i32) -> i32 {
+pub fn build_fragment(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut st: &mut crate::port::Cells, mut afe: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, ctx_tag: i32, ctx_ns: i32, ctx_mode: i32, shadow_ok: i32) -> i32 {
     // A token stream into a fragment, parsed AS IF inside `ctx-tag`.
     // Answers the root element; the fragment is its children.
     let root: i32 = fragment_root(b, nodes, text, stack, st, ctx_tag, ctx_ns);
@@ -4764,10 +5034,11 @@ pub fn build_fragment(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs: &
     sts(st, st_allow_shadow(), shadow_ok);
     if ctx_mode > 0 {
         let mark: i32 = crate::port::cells_len(toks);
-        start = raw_content(toks, b, 0, n, ctx_name, 0, crate::port::blob_len(ctx_name), ctx_mode);
+        start = raw_content(toks, b, 0, n, b, 0, 0, ctx_mode);
         run_range(b, nodes, attrs, text, stack, st, afe, toks, mark, crate::port::cells_len(toks));
     }
     feed(b, nodes, attrs, text, stack, st, afe, toks, start);
+    fill_selects(nodes, attrs, text, root);
     return root;
 }
 pub fn checksum(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, root: i32, depth: i32) -> i32 {

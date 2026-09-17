@@ -27,7 +27,7 @@
                               nf-data-span ns-mathml ns-svg nf-kind nf-start nf-span nf-parent
                               nf-first nf-last nf-next nf-prev nf-attrs
                               nf-attrs-last nf-ns nf-tag nf-shadow ns-html
-                              node-at node-put new-node new-element
+                              node-at node-put new-node new-element first-child
                               append-child insert-before add-attr attr-at af-name
                               af-name-span af-value af-value-span af-next
                               detach text-push text-span
@@ -52,6 +52,7 @@
                                tag-caption tag-col tag-colgroup tag-tbody
                                tag-td tag-tfoot tag-th tag-thead tag-tr
                                tag-input tag-frame tag-select tag-option
+                               tag-selectedcontent
                                tag-optgroup tag-hr tag-keygen tag-noscript
                                tag-ruby tag-rb tag-rt tag-rp tag-rtc
                                tag-a tag-nobr tag-applet tag-marquee
@@ -2730,7 +2731,23 @@
         (sts st (st-frameset-ok) 0)
         (return 0)))
   (if (== (tag-has tag (flag-void)) 1)
-    (do (close-p-if-open-for tag nodes stack)
+    (do ;; THE ONES THAT PUT SOMETHING ON THE PAGE RECONSTRUCT THE FORMATTING
+        ;; ELEMENTS FIRST: `area`, `br`, `embed`, `img`, `keygen`, `wbr` and
+        ;; `input`. `param`, `source` and `track` do not, and the spec draws
+        ;; that line in the same place it draws the frameset one, for the
+        ;; same reason -- an element that SHOWS belongs inside whatever
+        ;; formatting was open, and one that does not is not worth reopening
+        ;; a `<b>` for. `hr` shows and does not reconstruct, which is the
+        ;; single exception and has its own branch above.
+        ;;
+        ;; Missing it left an `<img>` outside the `<font>` that
+        ;; `</center>` had put back on the list, and a `<br>` outside the
+        ;; `<nobr>` the adoption agency had just rebuilt.
+        (if (== (voids-frameset tag) 1)
+          (reconstruct-afe nodes attrs text stack afe st))
+        (if (== tag (tag-input))
+          (reconstruct-afe nodes attrs text stack afe st))
+        (close-p-if-open-for tag nodes stack)
         (insert-element b nodes attrs text stack toks st)
         (pop-node stack)
         ;; NOT EVERY VOID ELEMENT RULES OUT A FRAMESET. The spec's list is
@@ -4103,6 +4120,251 @@
                  (cells-len toks)))
     (return 0)))
 
+;; ================================================== the customisable select
+;;
+;; `<selectedcontent>` MIRRORS THE SELECTED OPTION'S CHILDREN, and the spec
+;; hangs that off the PARSER: "when an `option` element is popped off the
+;; stack of open elements of an HTML parser, the user agent must run maybe
+;; clone an option into selectedcontent". A second hook runs when a
+;; `selectedcontent` is connected, and a third when the selection changes.
+;;
+;; NOME RUNS IT ONCE, WHEN THE PARSE IS OVER, and that is the same answer.
+;; The three hooks exist because the DOM can be changed between them and a
+;; script can watch it happen; nome runs no script (SPEC 4), so the only
+;; observable is the finished tree -- and every one of the hooks establishes
+;; the SAME invariant, that the enabled `selectedcontent` holds a copy of the
+;; selected option's children. Each clone replaces all, so the last one wins,
+;; and the last one is the option that is finally selected. Doing it once
+;; also keeps the pop path alone: `pop-node` is called from forty places and
+;; has no arena to clone into.
+(defn ^I32 attr-eight [^Cells nodes ^Cells attrs ^Cells text ^I32 el
+                       ^I32 c0 ^I32 c1 ^I32 c2 ^I32 c3
+                       ^I32 c4 ^I32 c5 ^I32 c6 ^I32 c7]
+  (comment "Does `el` carry an attribute with this EIGHT-character name?")
+  (comment "The three the select needs -- `multiple`, `selected` and")
+  (comment "`disabled` -- are all eight long, so the comparison is written")
+  (comment "once. Attribute names are interned lowercased, and all three are")
+  (comment "ASCII, so the codepoints compare directly.")
+  (let [^:mut ^I32 a (node-at nodes el (nf-attrs))]
+    (while (>= a 0)
+      (do (if (== (attr-at attrs a (af-name-span)) 8)
+            (let [^I32 at (attr-at attrs a (af-name))]
+              (if (== (cells-at text at) c0)
+                (if (== (cells-at text (+ at 1)) c1)
+                  (if (== (cells-at text (+ at 2)) c2)
+                    (if (== (cells-at text (+ at 3)) c3)
+                      (if (== (cells-at text (+ at 4)) c4)
+                        (if (== (cells-at text (+ at 5)) c5)
+                          (if (== (cells-at text (+ at 6)) c6)
+                            (if (== (cells-at text (+ at 7)) c7)
+                              (return 1)))))))))))
+          (set a (attr-at attrs a (af-next)))))
+    (return 0)))
+
+(defn ^I32 has-multiple [^Cells nodes ^Cells attrs ^Cells text ^I32 el]
+  (return (attr-eight nodes attrs text el 109 117 108 116 105 112 108 101)))
+
+(defn ^I32 has-selected [^Cells nodes ^Cells attrs ^Cells text ^I32 el]
+  (return (attr-eight nodes attrs text el 115 101 108 101 99 116 101 100)))
+
+(defn ^I32 has-disabled [^Cells nodes ^Cells attrs ^Cells text ^I32 el]
+  (return (attr-eight nodes attrs text el 100 105 115 97 98 108 101 100)))
+
+(defn ^I32 is-html-tag [^Cells nodes ^I32 n ^I32 tag]
+  (if (!= (node-at nodes n (nf-kind)) (nk-element))
+    (return 0))
+  (if (!= (node-at nodes n (nf-ns)) (ns-html))
+    (return 0))
+  (if (!= (node-at nodes n (nf-tag)) tag)
+    (return 0))
+  (return 1))
+
+(declarefn clone-tree)
+
+(defn ^I32 clone-tree [^:mut ^Cells nodes ^:mut ^Cells attrs ^I32 n]
+  (comment "A node and everything under it, copied into the arena.")
+  (comment "`clone-element` does an element -- name, namespace, attributes --")
+  (comment "and everything else is a kind and a run, except that a comment's")
+  (comment "DATA lives in the cells an element uses for its first and last")
+  (comment "child, so it is copied by name rather than by position.")
+  (let [^I32 k (node-at nodes n (nf-kind))]
+    (if (!= k (nk-element))
+      ;; Bound first: Rust refuses a read of `nodes` inside a call that also
+      ;; takes it.
+      (let [^I32 at (node-at nodes n (nf-start))
+            ^I32 span (node-at nodes n (nf-span))
+            ^I32 leaf (new-node nodes k at span)]
+        (if (!= k (nk-text))
+          (let [^I32 d (node-at nodes n (nf-data))
+                ^I32 ds (node-at nodes n (nf-data-span))]
+            (node-put nodes leaf (nf-data) d)
+            (node-put nodes leaf (nf-data-span) ds)))
+        (return leaf)))
+    (let [^I32 made (clone-element nodes attrs n)
+          ^:mut ^I32 c (first-child nodes n)]
+      (while (>= c 0)
+        (do (let [^I32 cc (clone-tree nodes attrs c)]
+              (append-child nodes made cc))
+            (set c (node-at nodes c (nf-next)))))
+      (return made))))
+
+(defn ^I32 clear-children [^:mut ^Cells nodes ^I32 el]
+  (comment "\"Replace all with null\": every child detached, in order.")
+  (let [^:mut ^I32 more 1]
+    (while (== more 1)
+      (let [^I32 c (first-child nodes el)]
+        (if (< c 0)
+          (set more 0)
+          (detach nodes c))))
+    (return 0)))
+
+(declarefn sc-under)
+
+(defn ^I32 sc-under [^Cells nodes ^I32 el]
+  (comment "The first `selectedcontent` DESCENDANT in tree order, or -1.")
+  (let [^:mut ^I32 c (first-child nodes el)]
+    (while (>= c 0)
+      (do (if (== (node-at nodes c (nf-kind)) (nk-element))
+            (do (if (== (is-html-tag nodes c (tag-selectedcontent)) 1)
+                  (return c))
+                (let [^I32 deep (sc-under nodes c)]
+                  (if (>= deep 0)
+                    (return deep)))))
+          (set c (node-at nodes c (nf-next)))))
+    (return -1)))
+
+(declarefn clear-others)
+
+(defn ^I32 clear-others [^:mut ^Cells nodes ^I32 el ^I32 keep]
+  (comment "\"Clear a select's non-primary selectedcontent elements\": every")
+  (comment "one but the first in tree order is emptied, whether or not it is")
+  (comment "the enabled one.")
+  (let [^:mut ^I32 c (first-child nodes el)]
+    (while (>= c 0)
+      (let [^I32 nx (node-at nodes c (nf-next))]
+        (if (== (node-at nodes c (nf-kind)) (nk-element))
+          (do (if (== (is-html-tag nodes c (tag-selectedcontent)) 1)
+                (if (!= c keep)
+                  (clear-children nodes c)))
+              (clear-others nodes c keep)))
+        (set c nx)))
+    (return 0)))
+
+(defn ^I32 sc-enabled [^Cells nodes ^I32 sel ^I32 sc]
+  (comment "\"A `selectedcontent`'s disabled\", read off its ancestors the way")
+  (comment "the post-connection steps compute it: a SECOND `select`, an")
+  (comment "`option` or another `selectedcontent` between it and this select")
+  (comment "turns it off.")
+  (let [^:mut ^I32 p (node-at nodes sc (nf-parent))]
+    (while (>= p 0)
+      (do (if (== p sel)
+            (return 1))
+          (if (== (is-html-tag nodes p (tag-option)) 1)
+            (return 0))
+          (if (== (is-html-tag nodes p (tag-selectedcontent)) 1)
+            (return 0))
+          (if (== (is-html-tag nodes p (tag-select)) 1)
+            (return 0))
+          (set p (node-at nodes p (nf-parent)))))
+    (return 0)))
+
+(defn ^I32 pick-in-group [^Cells nodes ^Cells attrs ^Cells text ^I32 group
+                          ^I32 gdis ^I32 want]
+  (comment "One pass over an `optgroup`'s options. `want` 0 asks for the LAST")
+  (comment "one carrying `selected`, and 1 for the FIRST that is not")
+  (comment "disabled -- the two halves of the selectedness setting algorithm,")
+  (comment "asked separately because kin has no closure to carry both.")
+  (let [^:mut ^I32 g (first-child nodes group)
+        ^:mut ^I32 found -1]
+    (while (>= g 0)
+      (do (if (== (is-html-tag nodes g (tag-option)) 1)
+            (if (== want 0)
+              (if (== (has-selected nodes attrs text g) 1)
+                (set found g))
+              (if (< found 0)
+                (if (== gdis 0)
+                  (if (== (has-disabled nodes attrs text g) 0)
+                    (set found g))))))
+          (set g (node-at nodes g (nf-next)))))
+    (return found)))
+
+(defn ^I32 pick-option [^Cells nodes ^Cells attrs ^Cells text ^I32 sel
+                        ^I32 want]
+  (comment "The same pass over a select's LIST OF OPTIONS, which is its own")
+  (comment "option children and the option children of its optgroups -- and")
+  (comment "nothing deeper, whatever the tree looks like.")
+  (let [^:mut ^I32 c (first-child nodes sel)
+        ^:mut ^I32 found -1]
+    (while (>= c 0)
+      (do (if (== (is-html-tag nodes c (tag-option)) 1)
+            (if (== want 0)
+              (if (== (has-selected nodes attrs text c) 1)
+                (set found c))
+              (if (< found 0)
+                (if (== (has-disabled nodes attrs text c) 0)
+                  (set found c)))))
+          (if (== (is-html-tag nodes c (tag-optgroup)) 1)
+            (let [^I32 gdis (has-disabled nodes attrs text c)
+                  ^I32 inner (pick-in-group nodes attrs text c gdis want)]
+              (if (>= inner 0)
+                (if (== want 0)
+                  (set found inner)
+                  (if (< found 0)
+                    (set found inner))))))
+          (set c (node-at nodes c (nf-next)))))
+    (return found)))
+
+(defn ^I32 chosen-option [^Cells nodes ^Cells attrs ^Cells text ^I32 sel]
+  (comment "Which option the SELECTEDNESS SETTING ALGORITHM leaves selected.")
+  (comment "")
+  (comment "An option's selectedness starts as whether it carries `selected`,")
+  (comment "and the reset that runs on every insertion says: with none")
+  (comment "selected, take the first that is not disabled; with more than")
+  (comment "one, keep the LAST. Both reduce to one question asked of the")
+  (comment "finished list.")
+  (let [^I32 marked (pick-option nodes attrs text sel 0)]
+    (if (>= marked 0)
+      (return marked))
+    (return (pick-option nodes attrs text sel 1))))
+
+(defn ^I32 fill-select [^:mut ^Cells nodes ^:mut ^Cells attrs ^Cells text
+                        ^I32 sel]
+  (let [^I32 sc (sc-under nodes sel)]
+    (if (< sc 0)
+      (return 0))
+    (clear-others nodes sel sc)
+    ;; A MULTIPLE SELECT HAS NO ENABLED `selectedcontent` AT ALL, which is
+    ;; the spec's first step and not an optimisation: there is no one
+    ;; selected option to mirror.
+    (if (== (has-multiple nodes attrs text sel) 1)
+      (return 0))
+    (if (== (sc-enabled nodes sel sc) 0)
+      (return 0))
+    (let [^I32 opt (chosen-option nodes attrs text sel)]
+      (clear-children nodes sc)
+      (if (< opt 0)
+        (return 0))
+      (let [^:mut ^I32 c (first-child nodes opt)]
+        (while (>= c 0)
+          (do (let [^I32 made (clone-tree nodes attrs c)]
+                (append-child nodes sc made))
+              (set c (node-at nodes c (nf-next)))))))
+    (return 0)))
+
+(declarefn fill-selects)
+
+(defn ^:pub ^I32 fill-selects [^:mut ^Cells nodes ^:mut ^Cells attrs
+                               ^Cells text ^I32 n]
+  (comment "Every `select` in the tree, once the parse is over. See the note")
+  (comment "above for why it is here and not on the pop.")
+  (if (== (is-html-tag nodes n (tag-select)) 1)
+    (fill-select nodes attrs text n))
+  (let [^:mut ^I32 c (first-child nodes n)]
+    (while (>= c 0)
+      (do (fill-selects nodes attrs text c)
+          (set c (node-at nodes c (nf-next))))))
+  (return 0))
+
 (defn ^:pub ^I32 build [^Blob b ^:mut ^Cells nodes ^:mut ^Cells attrs
                         ^:mut ^Cells text ^:mut ^Cells stack ^:mut ^Cells st
                         ^:mut ^Cells afe ^:mut ^Cells toks]
@@ -4115,13 +4377,14 @@
     ;; markup is the opt-in.
     (sts st (st-allow-shadow) 1)
     (feed b nodes attrs text stack st afe toks 0)
+    (fill-selects nodes attrs text doc)
     (return doc)))
 
 (defn ^:pub ^I32 build-fragment [^Blob b ^:mut ^Cells nodes ^:mut ^Cells attrs
                                  ^:mut ^Cells text ^:mut ^Cells stack
                                  ^:mut ^Cells st ^:mut ^Cells afe
                                  ^:mut ^Cells toks ^I32 ctx-tag ^I32 ctx-ns
-                                 ^I32 ctx-mode ^Blob ctx-name ^I32 shadow-ok]
+                                 ^I32 ctx-mode ^I32 shadow-ok]
   (comment "A token stream into a fragment, parsed AS IF inside `ctx-tag`.")
   (comment "Answers the root element; the fragment is its children.")
   (let [^I32 root (fragment-root b nodes text stack st ctx-tag ctx-ns)
@@ -4134,13 +4397,22 @@
     ;; A CONTEXT ELEMENT CAN PUT THE TOKENIZER IN A RAW STATE before a single
     ;; character is read: `innerHTML` on a `<title>` reads RCDATA from the
     ;; first byte, with no start tag anywhere to say so.
+    ;;
+    ;; AND NOTHING CLOSES IT, which is the other half of the same fact. The
+    ;; "appropriate end tag" is the one that matches the LAST START TAG THE
+    ;; TOKENIZER EMITTED, and a fragment parse has emitted none -- the
+    ;; spec's fragment algorithm sets the tokenizer's state and never sets
+    ;; that tag. So `innerHTML` on a `<script>` given
+    ;; `<!-- inside </script> -->` keeps the whole thing as script text, and
+    ;; the context element's NAME is not passed here at all: naming it would
+    ;; be inventing a start tag the document never wrote.
     (if (> ctx-mode 0)
       (let [^I32 mark (cells-len toks)]
-        (set start (raw-content toks b 0 n ctx-name 0 (blob-len ctx-name)
-                                ctx-mode))
+        (set start (raw-content toks b 0 n b 0 0 ctx-mode))
         (run-range b nodes attrs text stack st afe toks mark
                    (cells-len toks))))
     (feed b nodes attrs text stack st afe toks start)
+    (fill-selects nodes attrs text root)
     (return root)))
 
 (defn ^:pub ^I32 checksum [^Cells nodes ^Cells attrs ^Cells text ^I32 root

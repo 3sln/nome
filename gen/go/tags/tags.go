@@ -7,7 +7,7 @@ import (
 	"nome/port"
 )
 
-var TagNameBytes [1005]int32 = [1005]int32{
+var TagNameBytes [1020]int32 = [1020]int32{
 	97, 97, 98, 98, 114, 97, 100, 100, 114, 101, 115, 115, 97, 108, 116, 103,
 	108, 121, 112, 104, 97, 108, 116, 103, 108, 121, 112, 104, 100, 101, 102, 97,
 	108, 116, 103, 108, 121, 112, 104, 105, 116, 101, 109, 97, 110, 105, 109, 97,
@@ -62,18 +62,19 @@ var TagNameBytes [1005]int32 = [1005]int32{
 	120, 116, 112, 114, 101, 114, 97, 100, 105, 97, 108, 103, 114, 97, 100, 105,
 	101, 110, 116, 114, 98, 114, 112, 114, 116, 114, 116, 99, 114, 117, 98, 121,
 	115, 115, 99, 114, 105, 112, 116, 115, 101, 97, 114, 99, 104, 115, 101, 99,
-	116, 105, 111, 110, 115, 101, 108, 101, 99, 116, 115, 108, 111, 116, 115, 109,
-	97, 108, 108, 115, 111, 117, 114, 99, 101, 115, 112, 97, 110, 115, 116, 114,
-	105, 107, 101, 115, 116, 114, 111, 110, 103, 115, 116, 121, 108, 101, 115, 117,
-	98, 115, 117, 109, 109, 97, 114, 121, 115, 117, 112, 115, 118, 103, 116, 97,
-	98, 108, 101, 116, 98, 111, 100, 121, 116, 100, 116, 101, 109, 112, 108, 97,
-	116, 101, 116, 101, 120, 116, 97, 114, 101, 97, 116, 101, 120, 116, 112, 97,
-	116, 104, 116, 102, 111, 111, 116, 116, 104, 116, 104, 101, 97, 100, 116, 105,
-	116, 108, 101, 116, 114, 116, 114, 97, 99, 107, 116, 116, 117, 117, 108, 118,
-	97, 114, 118, 105, 100, 101, 111, 119, 98, 114, 120, 109, 112,
+	116, 105, 111, 110, 115, 101, 108, 101, 99, 116, 115, 101, 108, 101, 99, 116,
+	101, 100, 99, 111, 110, 116, 101, 110, 116, 115, 108, 111, 116, 115, 109, 97,
+	108, 108, 115, 111, 117, 114, 99, 101, 115, 112, 97, 110, 115, 116, 114, 105,
+	107, 101, 115, 116, 114, 111, 110, 103, 115, 116, 121, 108, 101, 115, 117, 98,
+	115, 117, 109, 109, 97, 114, 121, 115, 117, 112, 115, 118, 103, 116, 97, 98,
+	108, 101, 116, 98, 111, 100, 121, 116, 100, 116, 101, 109, 112, 108, 97, 116,
+	101, 116, 101, 120, 116, 97, 114, 101, 97, 116, 101, 120, 116, 112, 97, 116,
+	104, 116, 102, 111, 111, 116, 116, 104, 116, 104, 101, 97, 100, 116, 105, 116,
+	108, 101, 116, 114, 116, 114, 97, 99, 107, 116, 116, 117, 117, 108, 118, 97,
+	114, 118, 105, 100, 101, 111, 119, 98, 114, 120, 109, 112,
 }
 
-var TagRows [330]int32 = [330]int32{
+var TagRows [332]int32 = [332]int32{
 	0, 1,
 	1, 4,
 	5, 7,
@@ -209,39 +210,40 @@ var TagRows [330]int32 = [330]int32{
 	855, 6,
 	861, 7,
 	868, 6,
-	874, 4,
-	878, 5,
-	883, 6,
+	874, 15,
 	889, 4,
-	893, 6,
-	899, 6,
-	905, 5,
-	910, 3,
-	913, 7,
-	920, 3,
-	923, 3,
-	926, 5,
-	931, 5,
-	936, 2,
-	938, 8,
-	946, 8,
-	954, 8,
-	962, 5,
-	967, 2,
-	969, 5,
-	974, 5,
-	979, 2,
-	981, 5,
-	986, 2,
-	988, 1,
-	989, 2,
-	991, 3,
-	994, 5,
-	999, 3,
-	1002, 3,
+	893, 5,
+	898, 6,
+	904, 4,
+	908, 6,
+	914, 6,
+	920, 5,
+	925, 3,
+	928, 7,
+	935, 3,
+	938, 3,
+	941, 5,
+	946, 5,
+	951, 2,
+	953, 8,
+	961, 8,
+	969, 8,
+	977, 5,
+	982, 2,
+	984, 5,
+	989, 5,
+	994, 2,
+	996, 5,
+	1001, 2,
+	1003, 1,
+	1004, 2,
+	1006, 3,
+	1009, 5,
+	1014, 3,
+	1017, 3,
 }
 
-var TagFlagBits [165]int32 = [165]int32{
+var TagFlagBits [166]int32 = [166]int32{
 	2, 0, 257, 0, 0, 0, 0, 0, 0, 128, 5, 9, 769, 769, 0, 34,
 	9, 9, 9, 34, 801, 545, 41, 1, 0, 5, 289, 0, 34, 9, 1, 305,
 	128, 257, 256, 257, 801, 289, 305, 34, 41, 0, 0, 0, 0, 0, 0, 0,
@@ -250,9 +252,9 @@ var TagFlagBits [165]int32 = [165]int32{
 	801, 801, 33, 769, 257, 297, 5, 34, 1, 0, 41, 9, 0, 9, 305, 0,
 	9, 289, 769, 0, 5, 0, 289, 41, 0, 64, 64, 64, 64, 64, 769, 34,
 	1, 1, 1, 5, 289, 16, 16, 0, 817, 9, 257, 289, 0, 16, 16, 16,
-	16, 32, 34, 1, 257, 769, 0, 0, 34, 9, 544, 34, 34, 1, 32, 257,
-	32, 0, 293, 1, 5, 5, 1, 0, 1, 5, 1, 129, 1, 9, 34, 34,
-	289, 32, 0, 9, 257,
+	16, 32, 34, 1, 257, 769, 0, 0, 0, 34, 9, 544, 34, 34, 1, 32,
+	257, 32, 0, 293, 1, 5, 5, 1, 0, 1, 5, 1, 129, 1, 9, 34,
+	34, 289, 32, 0, 9, 257,
 }
 
 func FlagSpecial() int32 {
@@ -349,7 +351,7 @@ var SvgCaseBytes [416]int32 = [416]int32{
 	71, 114, 97, 100, 105, 101, 110, 116, 116, 101, 120, 116, 80, 97, 116, 104,
 }
 
-var SvgCaseRows [330]int32 = [330]int32{
+var SvgCaseRows [332]int32 = [332]int32{
 	0, 0,
 	0, 0,
 	0, 0,
@@ -501,6 +503,7 @@ var SvgCaseRows [330]int32 = [330]int32{
 	0, 0,
 	0, 0,
 	0, 0,
+	0, 0,
 	408, 8,
 	0, 0,
 	0, 0,
@@ -585,7 +588,7 @@ func blobCmp(b []byte, at int32, span int32, row int32) int32 {
 func TagIdBlob(b []byte, at int32, span int32) int32 {
 	// The id of the element name spelled at `at` in the input.
 	var lo int32 = 0
-	var hi int32 = 165
+	var hi int32 = 166
 	for lo < hi {
 		var mid int32 = lo + ((hi - lo) / 2)
 		var c int32 = blobCmp(b, at, span, mid)
@@ -873,7 +876,7 @@ func TagId(text *port.Cells, at int32, span int32) int32 {
 	// not one of the spec's -- a custom element, which behaves like an
 	// ordinary one and needs no id to do it.
 	var lo int32 = 0
-	var hi int32 = 165
+	var hi int32 = 166
 	for lo < hi {
 		var mid int32 = lo + ((hi - lo) / 2)
 		var c int32 = tagCmp(text, at, span, mid)
@@ -1429,124 +1432,128 @@ func TagSelect() int32 {
 	return 134
 }
 
-func TagSlot() int32 {
+func TagSelectedcontent() int32 {
 	return 135
 }
 
-func TagSmall() int32 {
+func TagSlot() int32 {
 	return 136
 }
 
-func TagSource() int32 {
+func TagSmall() int32 {
 	return 137
 }
 
-func TagSpan() int32 {
+func TagSource() int32 {
 	return 138
 }
 
-func TagStrike() int32 {
+func TagSpan() int32 {
 	return 139
 }
 
-func TagStrong() int32 {
+func TagStrike() int32 {
 	return 140
 }
 
-func TagStyle() int32 {
+func TagStrong() int32 {
 	return 141
 }
 
-func TagSub() int32 {
+func TagStyle() int32 {
 	return 142
 }
 
-func TagSummary() int32 {
+func TagSub() int32 {
 	return 143
 }
 
-func TagSup() int32 {
+func TagSummary() int32 {
 	return 144
 }
 
-func TagSvg() int32 {
+func TagSup() int32 {
 	return 145
 }
 
-func TagTable() int32 {
+func TagSvg() int32 {
 	return 146
 }
 
-func TagTbody() int32 {
+func TagTable() int32 {
 	return 147
 }
 
-func TagTd() int32 {
+func TagTbody() int32 {
 	return 148
 }
 
-func TagTemplate() int32 {
+func TagTd() int32 {
 	return 149
 }
 
-func TagTextarea() int32 {
+func TagTemplate() int32 {
 	return 150
 }
 
-func TagTextpath() int32 {
+func TagTextarea() int32 {
 	return 151
 }
 
-func TagTfoot() int32 {
+func TagTextpath() int32 {
 	return 152
 }
 
-func TagTh() int32 {
+func TagTfoot() int32 {
 	return 153
 }
 
-func TagThead() int32 {
+func TagTh() int32 {
 	return 154
 }
 
-func TagTitle() int32 {
+func TagThead() int32 {
 	return 155
 }
 
-func TagTr() int32 {
+func TagTitle() int32 {
 	return 156
 }
 
-func TagTrack() int32 {
+func TagTr() int32 {
 	return 157
 }
 
-func TagTt() int32 {
+func TagTrack() int32 {
 	return 158
 }
 
-func TagU() int32 {
+func TagTt() int32 {
 	return 159
 }
 
-func TagUl() int32 {
+func TagU() int32 {
 	return 160
 }
 
-func TagVar() int32 {
+func TagUl() int32 {
 	return 161
 }
 
-func TagVideo() int32 {
+func TagVar() int32 {
 	return 162
 }
 
-func TagWbr() int32 {
+func TagVideo() int32 {
 	return 163
 }
 
-func TagXmp() int32 {
+func TagWbr() int32 {
 	return 164
+}
+
+func TagXmp() int32 {
+	return 165
 }
 
 var DtIdBytes [2284]int32 = [2284]int32{

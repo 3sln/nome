@@ -83,12 +83,8 @@ func parseIn(src string, ctx string) doc {
 		return d
 	}
 	tag, space := context(ctx)
-	name := ctx
-	if _, after, ok := strings.Cut(ctx, " "); ok {
-		name = after
-	}
 	d.root = tree.BuildFragment(b, d.nodes, d.attrs, d.text, stack, st, afe,
-		toks, tag, space, modeFor(tag, space), []byte(name), 0)
+		toks, tag, space, modeFor(tag, space), 0)
 	slots.Assign(d.slotof, d.nodes, d.attrs, d.text)
 	return d
 }
@@ -389,6 +385,17 @@ func main() {
 			break
 		}
 		fmt.Printf("    %-34s %d\n", r.k, r.v)
+	}
+	// A GATE, now that it is green. It was not one while it was not, on the
+	// same terms P2.6e settled for the tokenizer suite: a corpus covering the
+	// whole tree construction algorithm cannot pass until the implementation
+	// does, and vendoring only the files that pass would make it green and
+	// measure nothing.
+	//
+	// AN EMPTY RUN FAILS TOO. Without that, a corpus that went missing would
+	// be a green light -- zero failures out of zero tests.
+	if fail > 0 || (total == 0 && filter == "") {
+		os.Exit(1)
 	}
 }
 

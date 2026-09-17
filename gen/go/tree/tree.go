@@ -3418,6 +3418,12 @@ func bodyStart(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells,
 		return 0
 	}
 	if tags.TagHas(tag, tags.FlagVoid()) == 1 {
+		if voidsFrameset(tag) == 1 {
+			ReconstructAfe(nodes, attrs, text, stack, afe, st)
+		}
+		if tag == tags.TagInput() {
+			ReconstructAfe(nodes, attrs, text, stack, afe, st)
+		}
 		closePIfOpenFor(tag, nodes, stack)
 		InsertElement(b, nodes, attrs, text, stack, toks, st)
 		PopNode(stack)
@@ -5002,6 +5008,284 @@ func Feed(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stac
 	return 0
 }
 
+func attrEight(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, c0 int32, c1 int32, c2 int32, c3 int32, c4 int32, c5 int32, c6 int32, c7 int32) int32 {
+	// Does `el` carry an attribute with this EIGHT-character name?
+	// The three the select needs -- `multiple`, `selected` and
+	// `disabled` -- are all eight long, so the comparison is written
+	// once. Attribute names are interned lowercased, and all three are
+	// ASCII, so the codepoints compare directly.
+	var a int32 = dom.NodeAt(nodes, el, dom.NfAttrs())
+	for a >= 0 {
+		if dom.AttrAt(attrs, a, dom.AfNameSpan()) == 8 {
+			var at int32 = dom.AttrAt(attrs, a, dom.AfName())
+			if port.CellsAt(text, at) == c0 {
+				if port.CellsAt(text, at+1) == c1 {
+					if port.CellsAt(text, at+2) == c2 {
+						if port.CellsAt(text, at+3) == c3 {
+							if port.CellsAt(text, at+4) == c4 {
+								if port.CellsAt(text, at+5) == c5 {
+									if port.CellsAt(text, at+6) == c6 {
+										if port.CellsAt(text, at+7) == c7 {
+											return 1
+										}
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+		a = dom.AttrAt(attrs, a, dom.AfNext())
+	}
+	return 0
+}
+
+func hasMultiple(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32) int32 {
+	return attrEight(nodes, attrs, text, el, 109, 117, 108, 116, 105, 112, 108, 101)
+}
+
+func hasSelected(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32) int32 {
+	return attrEight(nodes, attrs, text, el, 115, 101, 108, 101, 99, 116, 101, 100)
+}
+
+func hasDisabled(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32) int32 {
+	return attrEight(nodes, attrs, text, el, 100, 105, 115, 97, 98, 108, 101, 100)
+}
+
+func isHtmlTag(nodes *port.Cells, n int32, tag int32) int32 {
+	if dom.NodeAt(nodes, n, dom.NfKind()) != dom.NkElement() {
+		return 0
+	}
+	if dom.NodeAt(nodes, n, dom.NfNs()) != dom.NsHtml() {
+		return 0
+	}
+	if dom.NodeAt(nodes, n, dom.NfTag()) != tag {
+		return 0
+	}
+	return 1
+}
+
+func cloneTree(nodes *port.Cells, attrs *port.Cells, n int32) int32 {
+	// A node and everything under it, copied into the arena.
+	// `clone-element` does an element -- name, namespace, attributes --
+	// and everything else is a kind and a run, except that a comment's
+	// DATA lives in the cells an element uses for its first and last
+	// child, so it is copied by name rather than by position.
+	var k int32 = dom.NodeAt(nodes, n, dom.NfKind())
+	if k != dom.NkElement() {
+		var at int32 = dom.NodeAt(nodes, n, dom.NfStart())
+		var span int32 = dom.NodeAt(nodes, n, dom.NfSpan())
+		var leaf int32 = dom.NewNode(nodes, k, at, span)
+		if k != dom.NkText() {
+			var d int32 = dom.NodeAt(nodes, n, dom.NfData())
+			var ds int32 = dom.NodeAt(nodes, n, dom.NfDataSpan())
+			dom.NodePut(nodes, leaf, dom.NfData(), d)
+			dom.NodePut(nodes, leaf, dom.NfDataSpan(), ds)
+		}
+		return leaf
+	}
+	var made int32 = cloneElement(nodes, attrs, n)
+	var c int32 = dom.FirstChild(nodes, n)
+	for c >= 0 {
+		var cc int32 = cloneTree(nodes, attrs, c)
+		dom.AppendChild(nodes, made, cc)
+		c = dom.NodeAt(nodes, c, dom.NfNext())
+	}
+	return made
+}
+
+func clearChildren(nodes *port.Cells, el int32) int32 {
+	// "Replace all with null": every child detached, in order.
+	var more int32 = 1
+	for more == 1 {
+		var c int32 = dom.FirstChild(nodes, el)
+		if c < 0 {
+			more = 0
+		} else {
+			dom.Detach(nodes, c)
+		}
+	}
+	return 0
+}
+
+func scUnder(nodes *port.Cells, el int32) int32 {
+	// The first `selectedcontent` DESCENDANT in tree order, or -1.
+	var c int32 = dom.FirstChild(nodes, el)
+	for c >= 0 {
+		if dom.NodeAt(nodes, c, dom.NfKind()) == dom.NkElement() {
+			if isHtmlTag(nodes, c, tags.TagSelectedcontent()) == 1 {
+				return c
+			}
+			var deep int32 = scUnder(nodes, c)
+			if deep >= 0 {
+				return deep
+			}
+		}
+		c = dom.NodeAt(nodes, c, dom.NfNext())
+	}
+	return -1
+}
+
+func clearOthers(nodes *port.Cells, el int32, keep int32) int32 {
+	// "Clear a select's non-primary selectedcontent elements": every
+	// one but the first in tree order is emptied, whether or not it is
+	// the enabled one.
+	var c int32 = dom.FirstChild(nodes, el)
+	for c >= 0 {
+		var nx int32 = dom.NodeAt(nodes, c, dom.NfNext())
+		if dom.NodeAt(nodes, c, dom.NfKind()) == dom.NkElement() {
+			if isHtmlTag(nodes, c, tags.TagSelectedcontent()) == 1 {
+				if c != keep {
+					clearChildren(nodes, c)
+				}
+			}
+			clearOthers(nodes, c, keep)
+		}
+		c = nx
+	}
+	return 0
+}
+
+func scEnabled(nodes *port.Cells, sel int32, sc int32) int32 {
+	// "A `selectedcontent`'s disabled", read off its ancestors the way
+	// the post-connection steps compute it: a SECOND `select`, an
+	// `option` or another `selectedcontent` between it and this select
+	// turns it off.
+	var p int32 = dom.NodeAt(nodes, sc, dom.NfParent())
+	for p >= 0 {
+		if p == sel {
+			return 1
+		}
+		if isHtmlTag(nodes, p, tags.TagOption()) == 1 {
+			return 0
+		}
+		if isHtmlTag(nodes, p, tags.TagSelectedcontent()) == 1 {
+			return 0
+		}
+		if isHtmlTag(nodes, p, tags.TagSelect()) == 1 {
+			return 0
+		}
+		p = dom.NodeAt(nodes, p, dom.NfParent())
+	}
+	return 0
+}
+
+func pickInGroup(nodes *port.Cells, attrs *port.Cells, text *port.Cells, group int32, gdis int32, want int32) int32 {
+	// One pass over an `optgroup`'s options. `want` 0 asks for the LAST
+	// one carrying `selected`, and 1 for the FIRST that is not
+	// disabled -- the two halves of the selectedness setting algorithm,
+	// asked separately because kin has no closure to carry both.
+	var g int32 = dom.FirstChild(nodes, group)
+	var found int32 = -1
+	for g >= 0 {
+		if isHtmlTag(nodes, g, tags.TagOption()) == 1 {
+			if want == 0 {
+				if hasSelected(nodes, attrs, text, g) == 1 {
+					found = g
+				}
+			} else if found < 0 {
+				if gdis == 0 {
+					if hasDisabled(nodes, attrs, text, g) == 0 {
+						found = g
+					}
+				}
+			}
+		}
+		g = dom.NodeAt(nodes, g, dom.NfNext())
+	}
+	return found
+}
+
+func pickOption(nodes *port.Cells, attrs *port.Cells, text *port.Cells, sel int32, want int32) int32 {
+	// The same pass over a select's LIST OF OPTIONS, which is its own
+	// option children and the option children of its optgroups -- and
+	// nothing deeper, whatever the tree looks like.
+	var c int32 = dom.FirstChild(nodes, sel)
+	var found int32 = -1
+	for c >= 0 {
+		if isHtmlTag(nodes, c, tags.TagOption()) == 1 {
+			if want == 0 {
+				if hasSelected(nodes, attrs, text, c) == 1 {
+					found = c
+				}
+			} else if found < 0 {
+				if hasDisabled(nodes, attrs, text, c) == 0 {
+					found = c
+				}
+			}
+		}
+		if isHtmlTag(nodes, c, tags.TagOptgroup()) == 1 {
+			var gdis int32 = hasDisabled(nodes, attrs, text, c)
+			var inner int32 = pickInGroup(nodes, attrs, text, c, gdis, want)
+			if inner >= 0 {
+				if want == 0 {
+					found = inner
+				} else if found < 0 {
+					found = inner
+				}
+			}
+		}
+		c = dom.NodeAt(nodes, c, dom.NfNext())
+	}
+	return found
+}
+
+func chosenOption(nodes *port.Cells, attrs *port.Cells, text *port.Cells, sel int32) int32 {
+	// Which option the SELECTEDNESS SETTING ALGORITHM leaves selected.
+	//
+	// An option's selectedness starts as whether it carries `selected`,
+	// and the reset that runs on every insertion says: with none
+	// selected, take the first that is not disabled; with more than
+	// one, keep the LAST. Both reduce to one question asked of the
+	// finished list.
+	var marked int32 = pickOption(nodes, attrs, text, sel, 0)
+	if marked >= 0 {
+		return marked
+	}
+	return pickOption(nodes, attrs, text, sel, 1)
+}
+
+func fillSelect(nodes *port.Cells, attrs *port.Cells, text *port.Cells, sel int32) int32 {
+	var sc int32 = scUnder(nodes, sel)
+	if sc < 0 {
+		return 0
+	}
+	clearOthers(nodes, sel, sc)
+	if hasMultiple(nodes, attrs, text, sel) == 1 {
+		return 0
+	}
+	if scEnabled(nodes, sel, sc) == 0 {
+		return 0
+	}
+	var opt int32 = chosenOption(nodes, attrs, text, sel)
+	clearChildren(nodes, sc)
+	if opt < 0 {
+		return 0
+	}
+	var c int32 = dom.FirstChild(nodes, opt)
+	for c >= 0 {
+		var made int32 = cloneTree(nodes, attrs, c)
+		dom.AppendChild(nodes, sc, made)
+		c = dom.NodeAt(nodes, c, dom.NfNext())
+	}
+	return 0
+}
+
+func FillSelects(nodes *port.Cells, attrs *port.Cells, text *port.Cells, n int32) int32 {
+	// Every `select` in the tree, once the parse is over. See the note
+	// above for why it is here and not on the pop.
+	if isHtmlTag(nodes, n, tags.TagSelect()) == 1 {
+		fillSelect(nodes, attrs, text, n)
+	}
+	var c int32 = dom.FirstChild(nodes, n)
+	for c >= 0 {
+		FillSelects(nodes, attrs, text, c)
+		c = dom.NodeAt(nodes, c, dom.NfNext())
+	}
+	return 0
+}
+
 func Build(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, afe *port.Cells, toks *port.Cells) int32 {
 	// A document. `toks` comes in EMPTY and is filled as parsing goes --
 	// the two are one pass now, not two.
@@ -5010,10 +5294,11 @@ func Build(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, sta
 	Sts(st, StDoc(), doc)
 	Sts(st, StAllowShadow(), 1)
 	Feed(b, nodes, attrs, text, stack, st, afe, toks, 0)
+	FillSelects(nodes, attrs, text, doc)
 	return doc
 }
 
-func BuildFragment(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, afe *port.Cells, toks *port.Cells, ctxTag int32, ctxNs int32, ctxMode int32, ctxName []byte, shadowOk int32) int32 {
+func BuildFragment(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, afe *port.Cells, toks *port.Cells, ctxTag int32, ctxNs int32, ctxMode int32, shadowOk int32) int32 {
 	// A token stream into a fragment, parsed AS IF inside `ctx-tag`.
 	// Answers the root element; the fragment is its children.
 	var root int32 = FragmentRoot(b, nodes, text, stack, st, ctxTag, ctxNs)
@@ -5022,10 +5307,11 @@ func BuildFragment(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Ce
 	Sts(st, StAllowShadow(), shadowOk)
 	if ctxMode > 0 {
 		var mark int32 = port.CellsLen(toks)
-		start = tokens.RawContent(toks, b, 0, n, ctxName, 0, port.BlobLen(ctxName), ctxMode)
+		start = tokens.RawContent(toks, b, 0, n, b, 0, 0, ctxMode)
 		RunRange(b, nodes, attrs, text, stack, st, afe, toks, mark, port.CellsLen(toks))
 	}
 	Feed(b, nodes, attrs, text, stack, st, afe, toks, start)
+	FillSelects(nodes, attrs, text, root)
 	return root
 }
 

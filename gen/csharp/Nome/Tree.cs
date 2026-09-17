@@ -3197,6 +3197,12 @@ public static class Tree {
             return 0;
         }
         if (Tags.TagHas(tag, Tags.FlagVoid()) == 1) {
+            if (VoidsFrameset(tag) == 1) {
+                ReconstructAfe(nodes, attrs, text, stack, afe, st);
+            }
+            if (tag == Tags.TagInput()) {
+                ReconstructAfe(nodes, attrs, text, stack, afe, st);
+            }
             ClosePIfOpenFor(tag, nodes, stack);
             InsertElement(b, nodes, attrs, text, stack, toks, st);
             PopNode(stack);
@@ -4744,6 +4750,269 @@ public static class Tree {
         RunRange(b, nodes, attrs, text, stack, st, afe, toks, eofMark, nome.Port.CellsLen(toks));
         return 0;
     }
+    internal static int AttrEight(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el, int c0, int c1, int c2, int c3, int c4, int c5, int c6, int c7) {
+        // Does `el` carry an attribute with this EIGHT-character name?
+        // The three the select needs -- `multiple`, `selected` and
+        // `disabled` -- are all eight long, so the comparison is written
+        // once. Attribute names are interned lowercased, and all three are
+        // ASCII, so the codepoints compare directly.
+        int a = Dom.NodeAt(nodes, el, Dom.NfAttrs());
+        while (a >= 0) {
+            if (Dom.AttrAt(attrs, a, Dom.AfNameSpan()) == 8) {
+                int at = Dom.AttrAt(attrs, a, Dom.AfName());
+                if (nome.Port.CellsAt(text, at) == c0) {
+                    if (nome.Port.CellsAt(text, at + 1) == c1) {
+                        if (nome.Port.CellsAt(text, at + 2) == c2) {
+                            if (nome.Port.CellsAt(text, at + 3) == c3) {
+                                if (nome.Port.CellsAt(text, at + 4) == c4) {
+                                    if (nome.Port.CellsAt(text, at + 5) == c5) {
+                                        if (nome.Port.CellsAt(text, at + 6) == c6) {
+                                            if (nome.Port.CellsAt(text, at + 7) == c7) {
+                                                return 1;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            a = Dom.AttrAt(attrs, a, Dom.AfNext());
+        }
+        return 0;
+    }
+    internal static int HasMultiple(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el) {
+        return AttrEight(nodes, attrs, text, el, 109, 117, 108, 116, 105, 112, 108, 101);
+    }
+    internal static int HasSelected(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el) {
+        return AttrEight(nodes, attrs, text, el, 115, 101, 108, 101, 99, 116, 101, 100);
+    }
+    internal static int HasDisabled(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el) {
+        return AttrEight(nodes, attrs, text, el, 100, 105, 115, 97, 98, 108, 101, 100);
+    }
+    internal static int IsHtmlTag(nome.Port.Cells nodes, int n, int tag) {
+        if (Dom.NodeAt(nodes, n, Dom.NfKind()) != Dom.NkElement()) {
+            return 0;
+        }
+        if (Dom.NodeAt(nodes, n, Dom.NfNs()) != Dom.NsHtml()) {
+            return 0;
+        }
+        if (Dom.NodeAt(nodes, n, Dom.NfTag()) != tag) {
+            return 0;
+        }
+        return 1;
+    }
+    internal static int CloneTree(nome.Port.Cells nodes, nome.Port.Cells attrs, int n) {
+        // A node and everything under it, copied into the arena.
+        // `clone-element` does an element -- name, namespace, attributes --
+        // and everything else is a kind and a run, except that a comment's
+        // DATA lives in the cells an element uses for its first and last
+        // child, so it is copied by name rather than by position.
+        int k = Dom.NodeAt(nodes, n, Dom.NfKind());
+        if (k != Dom.NkElement()) {
+            int at = Dom.NodeAt(nodes, n, Dom.NfStart());
+            int span = Dom.NodeAt(nodes, n, Dom.NfSpan());
+            int leaf = Dom.NewNode(nodes, k, at, span);
+            if (k != Dom.NkText()) {
+                int d = Dom.NodeAt(nodes, n, Dom.NfData());
+                int ds = Dom.NodeAt(nodes, n, Dom.NfDataSpan());
+                Dom.NodePut(nodes, leaf, Dom.NfData(), d);
+                Dom.NodePut(nodes, leaf, Dom.NfDataSpan(), ds);
+            }
+            return leaf;
+        }
+        int made = CloneElement(nodes, attrs, n);
+        int c = Dom.FirstChild(nodes, n);
+        while (c >= 0) {
+            int cc = CloneTree(nodes, attrs, c);
+            Dom.AppendChild(nodes, made, cc);
+            c = Dom.NodeAt(nodes, c, Dom.NfNext());
+        }
+        return made;
+    }
+    internal static int ClearChildren(nome.Port.Cells nodes, int el) {
+        // "Replace all with null": every child detached, in order.
+        int more = 1;
+        while (more == 1) {
+            int c = Dom.FirstChild(nodes, el);
+            if (c < 0) {
+                more = 0;
+            } else {
+                Dom.Detach(nodes, c);
+            }
+        }
+        return 0;
+    }
+    internal static int ScUnder(nome.Port.Cells nodes, int el) {
+        // The first `selectedcontent` DESCENDANT in tree order, or -1.
+        int c = Dom.FirstChild(nodes, el);
+        while (c >= 0) {
+            if (Dom.NodeAt(nodes, c, Dom.NfKind()) == Dom.NkElement()) {
+                if (IsHtmlTag(nodes, c, Tags.TagSelectedcontent()) == 1) {
+                    return c;
+                }
+                int deep = ScUnder(nodes, c);
+                if (deep >= 0) {
+                    return deep;
+                }
+            }
+            c = Dom.NodeAt(nodes, c, Dom.NfNext());
+        }
+        return -1;
+    }
+    internal static int ClearOthers(nome.Port.Cells nodes, int el, int keep) {
+        // "Clear a select's non-primary selectedcontent elements": every
+        // one but the first in tree order is emptied, whether or not it is
+        // the enabled one.
+        int c = Dom.FirstChild(nodes, el);
+        while (c >= 0) {
+            int nx = Dom.NodeAt(nodes, c, Dom.NfNext());
+            if (Dom.NodeAt(nodes, c, Dom.NfKind()) == Dom.NkElement()) {
+                if (IsHtmlTag(nodes, c, Tags.TagSelectedcontent()) == 1) {
+                    if (c != keep) {
+                        ClearChildren(nodes, c);
+                    }
+                }
+                ClearOthers(nodes, c, keep);
+            }
+            c = nx;
+        }
+        return 0;
+    }
+    internal static int ScEnabled(nome.Port.Cells nodes, int sel, int sc) {
+        // "A `selectedcontent`'s disabled", read off its ancestors the way
+        // the post-connection steps compute it: a SECOND `select`, an
+        // `option` or another `selectedcontent` between it and this select
+        // turns it off.
+        int p = Dom.NodeAt(nodes, sc, Dom.NfParent());
+        while (p >= 0) {
+            if (p == sel) {
+                return 1;
+            }
+            if (IsHtmlTag(nodes, p, Tags.TagOption()) == 1) {
+                return 0;
+            }
+            if (IsHtmlTag(nodes, p, Tags.TagSelectedcontent()) == 1) {
+                return 0;
+            }
+            if (IsHtmlTag(nodes, p, Tags.TagSelect()) == 1) {
+                return 0;
+            }
+            p = Dom.NodeAt(nodes, p, Dom.NfParent());
+        }
+        return 0;
+    }
+    internal static int PickInGroup(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int group, int gdis, int want) {
+        // One pass over an `optgroup`'s options. `want` 0 asks for the LAST
+        // one carrying `selected`, and 1 for the FIRST that is not
+        // disabled -- the two halves of the selectedness setting algorithm,
+        // asked separately because kin has no closure to carry both.
+        int g = Dom.FirstChild(nodes, group);
+        int found = -1;
+        while (g >= 0) {
+            if (IsHtmlTag(nodes, g, Tags.TagOption()) == 1) {
+                if (want == 0) {
+                    if (HasSelected(nodes, attrs, text, g) == 1) {
+                        found = g;
+                    }
+                } else if (found < 0) {
+                    if (gdis == 0) {
+                        if (HasDisabled(nodes, attrs, text, g) == 0) {
+                            found = g;
+                        }
+                    }
+                }
+            }
+            g = Dom.NodeAt(nodes, g, Dom.NfNext());
+        }
+        return found;
+    }
+    internal static int PickOption(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int sel, int want) {
+        // The same pass over a select's LIST OF OPTIONS, which is its own
+        // option children and the option children of its optgroups -- and
+        // nothing deeper, whatever the tree looks like.
+        int c = Dom.FirstChild(nodes, sel);
+        int found = -1;
+        while (c >= 0) {
+            if (IsHtmlTag(nodes, c, Tags.TagOption()) == 1) {
+                if (want == 0) {
+                    if (HasSelected(nodes, attrs, text, c) == 1) {
+                        found = c;
+                    }
+                } else if (found < 0) {
+                    if (HasDisabled(nodes, attrs, text, c) == 0) {
+                        found = c;
+                    }
+                }
+            }
+            if (IsHtmlTag(nodes, c, Tags.TagOptgroup()) == 1) {
+                int gdis = HasDisabled(nodes, attrs, text, c);
+                int inner = PickInGroup(nodes, attrs, text, c, gdis, want);
+                if (inner >= 0) {
+                    if (want == 0) {
+                        found = inner;
+                    } else if (found < 0) {
+                        found = inner;
+                    }
+                }
+            }
+            c = Dom.NodeAt(nodes, c, Dom.NfNext());
+        }
+        return found;
+    }
+    internal static int ChosenOption(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int sel) {
+        // Which option the SELECTEDNESS SETTING ALGORITHM leaves selected.
+        // 
+        // An option's selectedness starts as whether it carries `selected`,
+        // and the reset that runs on every insertion says: with none
+        // selected, take the first that is not disabled; with more than
+        // one, keep the LAST. Both reduce to one question asked of the
+        // finished list.
+        int marked = PickOption(nodes, attrs, text, sel, 0);
+        if (marked >= 0) {
+            return marked;
+        }
+        return PickOption(nodes, attrs, text, sel, 1);
+    }
+    internal static int FillSelect(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int sel) {
+        int sc = ScUnder(nodes, sel);
+        if (sc < 0) {
+            return 0;
+        }
+        ClearOthers(nodes, sel, sc);
+        if (HasMultiple(nodes, attrs, text, sel) == 1) {
+            return 0;
+        }
+        if (ScEnabled(nodes, sel, sc) == 0) {
+            return 0;
+        }
+        int opt = ChosenOption(nodes, attrs, text, sel);
+        ClearChildren(nodes, sc);
+        if (opt < 0) {
+            return 0;
+        }
+        int c = Dom.FirstChild(nodes, opt);
+        while (c >= 0) {
+            int made = CloneTree(nodes, attrs, c);
+            Dom.AppendChild(nodes, sc, made);
+            c = Dom.NodeAt(nodes, c, Dom.NfNext());
+        }
+        return 0;
+    }
+    public static int FillSelects(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int n) {
+        // Every `select` in the tree, once the parse is over. See the note
+        // above for why it is here and not on the pop.
+        if (IsHtmlTag(nodes, n, Tags.TagSelect()) == 1) {
+            FillSelect(nodes, attrs, text, n);
+        }
+        int c = Dom.FirstChild(nodes, n);
+        while (c >= 0) {
+            FillSelects(nodes, attrs, text, c);
+            c = Dom.NodeAt(nodes, c, Dom.NfNext());
+        }
+        return 0;
+    }
     public static int Build(byte[] b, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells st, nome.Port.Cells afe, nome.Port.Cells toks) {
         // A document. `toks` comes in EMPTY and is filled as parsing goes --
         // the two are one pass now, not two.
@@ -4752,9 +5021,10 @@ public static class Tree {
         Sts(st, StDoc(), doc);
         Sts(st, StAllowShadow(), 1);
         Feed(b, nodes, attrs, text, stack, st, afe, toks, 0);
+        FillSelects(nodes, attrs, text, doc);
         return doc;
     }
-    public static int BuildFragment(byte[] b, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells st, nome.Port.Cells afe, nome.Port.Cells toks, int ctxTag, int ctxNs, int ctxMode, byte[] ctxName, int shadowOk) {
+    public static int BuildFragment(byte[] b, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells st, nome.Port.Cells afe, nome.Port.Cells toks, int ctxTag, int ctxNs, int ctxMode, int shadowOk) {
         // A token stream into a fragment, parsed AS IF inside `ctx-tag`.
         // Answers the root element; the fragment is its children.
         int root = FragmentRoot(b, nodes, text, stack, st, ctxTag, ctxNs);
@@ -4763,10 +5033,11 @@ public static class Tree {
         Sts(st, StAllowShadow(), shadowOk);
         if (ctxMode > 0) {
             int mark = nome.Port.CellsLen(toks);
-            start = Tokens.RawContent(toks, b, 0, n, ctxName, 0, nome.Port.BlobLen(ctxName), ctxMode);
+            start = Tokens.RawContent(toks, b, 0, n, b, 0, 0, ctxMode);
             RunRange(b, nodes, attrs, text, stack, st, afe, toks, mark, nome.Port.CellsLen(toks));
         }
         Feed(b, nodes, attrs, text, stack, st, afe, toks, start);
+        FillSelects(nodes, attrs, text, root);
         return root;
     }
     public static int Checksum(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int root, int depth) {

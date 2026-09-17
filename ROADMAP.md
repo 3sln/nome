@@ -753,7 +753,7 @@ live with it.
     which state and which tag name closes it. That is how the suite drives
     RCDATA and how the tree builder will reach CDATA, which is only a CDATA
     section inside foreign content — a fact about the tree, not the input.
-- [~] **P2.7 — HTML tree construction**, including error recovery. The recovery
+- [x] **P2.7 — HTML tree construction**, including error recovery. The recovery
   rules *are* the compatibility story. Scoped into six, for the reason P2.6
   was — twenty-three insertion modes is not one item:
   - [x] **P2.7a** — `Cells`, the storage tree construction runs on: a growable
@@ -763,8 +763,8 @@ live with it.
     a growable run of integers and SPEC §4 already says the DOM is arenas of
     indices. `kin/cells.kin` is in the identity gate; four languages answer
     `315`.
-  - [~] **P2.7b** — the node arena and the insertion primitives. `nome.dom`:
-    three runs of integers — `nodes` (stride 11), `attrs` (stride 5) and
+  - [x] **P2.7b** — the node arena and the insertion primitives. `nome.dom`:
+    three runs of integers — `nodes` (stride 13), `attrs` (stride 6) and
     `text`, one codepoint per cell. Every string in the DOM is a run in `text`
     and not a span of the input, because a tag name has to be ASCII-lowercased
     and an attribute value has its references decoded, so neither is a span of
@@ -779,7 +779,7 @@ live with it.
   - [x] **P2.7c** — every insertion mode the spec now has. That is **21**,
     not 23: "in select" and "in select in table" were REMOVED, and the current
     enumerated list in the spec has neither. Their rules live in `in body`.
-    **1953 of 1960 WPT tree-construction tests pass (99.6%)**, fragments
+    **1960 of 1960 WPT tree-construction tests pass (100%)**, fragments
     included; `bb treeconf`. A further 14 are `#script-on`, which asks what a
     parser does when it runs script — not applicable rather than failing, by
     SPEC §4.
@@ -806,7 +806,7 @@ live with it.
       the eleven stale tokenizer tests are named in
       `test/html5lib/exclusions.txt` with the PR and its date.
       `processing-instructions.dat` is 124 of 124.
-  - [~] **P2.7d** — the list of active formatting elements and the **adoption
+  - [x] **P2.7d** — the list of active formatting elements and the **adoption
     agency algorithm**. The one part of the spec that reshapes a tree already
     built, and the reason the arena holds indices rather than pointers:
     `<b>1<p>2</b>3</p>` has to end with the `<p>` holding a `<b>` holding the
@@ -979,13 +979,14 @@ live with it.
     - **`<html>` and `<body>` start tags merge their attributes into the
       first**, unless a template is on the stack, where the spec says to
       ignore the token outright.
-  - [~] **P2.7e** — foreign content: MathML and SVG. Nearly a different
+  - [x] **P2.7e** — foreign content: MathML and SVG. Nearly a different
     parser — no implied end tags, no formatting list, no insertion modes —
     and chosen by looking at the CURRENT NODE rather than at a mode, so it
     turns on and off as the tree moves. INTEGRATION POINTS put HTML back
     inside it (`<foreignObject>` in SVG, `<mtext>` in MathML), so the two
     nest arbitrarily deep. SVG's case table is carried by tag id rather than
-    by name. `tests10` 41/54, `tests9` 13/27.
+    by name. The whole corpus passes; `tests10` and `tests9`, the two files
+    that are nearly all foreign content, are 54/54 and 27/27.
     - [x] Attribute case adjustment: `viewbox` on the wire is `viewBox` in the
       tree, `definitionurl` is `definitionURL`. Rewritten IN PLACE in the text
       arena, because every adjustment is case-only and the two spellings are
@@ -1092,8 +1093,23 @@ live with it.
     - [x] **`</html>` in `after body` is ignored in a fragment**, the
       spec's own fragment case: there is no Document to move on to, so the
       comment in `</html><!--abc-->` lands on the `html` element.
-  - [ ] **P2.7f** — html5lib's `tree-construction` corpus as a gate, on the
+    - [x] **A visible void element reconstructs the formatting elements
+      first** — `area`, `br`, `embed`, `img`, `keygen`, `wbr` and `input`,
+      which is the frameset list plus the input. Missing it left an `<img>`
+      outside the `<font>` that a `</center>` had put back on the list.
+    - [x] **A fragment parse has no appropriate end tag**, so nothing closes
+      a raw or RCDATA run started by the context element. See D173.
+    - [x] **`<selectedcontent>`**, the last four. See D174.
+    - [x] **The `shaping` gate re-emitted the whole project once per source
+      file** — `emit` ignores an argument and always writes everything — so
+      a gate with ten seconds of work in it took six minutes. One emit now.
+  - [x] **P2.7f** — WPT's `tree-construction` corpus **is a gate**, on the
     same terms P2.6e settled: vendored verbatim, and a gate only once green.
+    `bb treeconf` exits non-zero on any failure, and on an unfiltered run
+    that finds no tests at all — a corpus that went missing would otherwise
+    be zero failures out of zero tests. The 14 `#script-on` tests are
+    counted as not applicable rather than failing, and the count prints on
+    every run, so the exemption is never invisible.
 - [~] **P2.8 — Declarative shadow roots**, `<template shadowrootmode>`.
   - [x] The parser rule, from inside the spec's `in head` template rule rather
     than beside it. A shadow root is a node kind that hangs off its HOST by
@@ -1889,6 +1905,8 @@ would rather kin stayed still).
 | [ ] | D170 | An "any other end tag" in foreign content walks down only to the FIRST HTML ELEMENT and then hands the token to HTML content, rather than searching the whole stack for the name | The spec's loop ends at an HTML element deliberately: an HTML `<table>` under an `<svg>` is not what a `</table>` written inside the SVG means. Walking past it had three faces — `<table><caption><svg><g>foo</g></table>` popped the table out from under its caption, `<div><svg><path><foreignObject><math></div>a` popped the div where `in body` ignores the `</div>` because a `foreignObject` blocks the scope walk, and `<g></path>X` on an `svg path` context popped the `g` |
 | [ ] | D171 | An element name the tag table does not have is compared as TEXT, not as an id | Every unknown name interns to -1, so the ids say `<asdf>` and `<menuitem>` are the same element: `<menuitem><asdf></menuitem>x` popped the `asdf` as though it were the menuitem and left the menuitem open. The token's name goes into the arena for the comparison and comes straight back out, which is the same trick `add-attrs` uses for a repeated attribute. The adoption agency keeps the id-only path, because its subject is always a formatting element and always has one |
 | [ ] | D172 | Quirks mode is a GENERATED TABLE of sixty-three dead DTDs, extracted from the spec into `kin/scripts/tagnames.py` and emitted into `nome.tags` beside the element names | It is the same kind of thing as the element names — a closed set of strings the parser compares against — so it belongs in the same file and is a table there rather than sixty-three literals in the parser. Extracted rather than typed. The two `-//W3C//DTD HTML 4.01` prefixes are one row with a kind of their own, because the system identifier decides between quirks and limited quirks and two rows would have to disagree. LIMITED quirks changes nothing the parser does, and is recorded anyway: the doctype is the only place it can be decided |
+| [ ] | D173 | A FRAGMENT PARSE HAS NO APPROPRIATE END TAG, so a raw-text or RCDATA run started by the context element is never closed — and `build-fragment` no longer takes the context element's name at all | The "appropriate end tag" is the one matching the LAST START TAG THE TOKENIZER EMITTED, and the spec's fragment algorithm sets the tokenizer's state without ever setting that tag. Passing the context element's name invents a start tag the document never wrote: `innerHTML` on a `<script>` given `<!-- inside </script> -->` has to keep the whole thing as script text. Dropping the parameter rather than passing a zero length is the honest form — a dead argument invites somebody to pass something |
+| [ ] | D174 | `<selectedcontent>` is filled ONCE, when the parse is over, rather than on every `option` pop, `selectedcontent` connection and selection change the spec hangs it off | The three hooks exist because the DOM can change between them and a script can watch it happen. nome runs no script (SPEC §4), so the only observable is the finished tree — and all three establish the same invariant, that the enabled `selectedcontent` holds a copy of the selected option's children. Each clone replaces all, so the last wins and the last is the option that is finally selected. It also keeps the pop path alone: `pop-node` is called from forty places and has no arena to clone into. The selectedness setting algorithm reduces to one question asked of the finished list — the last option carrying `selected`, or the first that is not disabled |
 | [ ] | D126 | The flattened tree answers a node's CHILDREN, not its successor | A flattened `next sibling` would have to know how the node was reached -- as a slot's assignment or as a plain child -- and there is nowhere to keep that. Children at a time needs no memory of the walk, and it is the shape layout wants: a box tree is built from a node's children |
 | [ ] | D125 | A slot's assignment is stored ONE WAY and derived the other | `slotof[n]` is the slot a node went to; a slot's list is the host's children whose `slotof` is that slot, in tree order. Storing the list as well would be storing the same fact twice, and two copies of a fact are a chance for them to disagree -- which is the bug an arena is supposed to make impossible |
 | [ ] | D124 | A pipeline's exit status is the gate, and reading its tail is not | The identity gate had been failing on the Rust arm for a commit, because `check … \| tail -3` shows three of four targets and the pipeline's status is `tail`'s. The rule is to read what the gate RETURNS; a gate whose output is skimmed is a gate that has been turned off |

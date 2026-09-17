@@ -25,7 +25,13 @@ command -v hb-shape > /dev/null || { echo "  SKIP hb-shape not on PATH"; exit 0;
 work=$(mktemp -d "${TMPDIR:-/tmp}/nome-shaping.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
-for src in kin/*.kin; do ./kin/scripts/emit "$src" > /dev/null; done
+# ONE EMIT, not one per source. `emit` writes the WHOLE tree every time and
+# ignores an argument -- it has to, because a namespace resolves against what
+# its dependencies export and only an emitted dependency has exports. Looping
+# over `kin/*.kin` re-emitted the whole project once per file: thirty-six
+# babashka starts, and about six minutes of a gate that has ten seconds of
+# work in it.
+./kin/scripts/emit > /dev/null
 
 mkdir -p "$work/cmap" "$work/gpos" "$work/port"
 cp gen/go/cmap/cmap.go "$work/cmap/"
