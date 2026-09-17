@@ -1019,6 +1019,16 @@ What it costs:
   unavoidable — transforms, gradient interpolation, colour conversion — the
   evaluation order and rounding are specified explicitly and tested across
   targets.
+* **There is no infinity and no NaN.** CSS Values 4 gives both a meaning
+  inside a math function — `calc(1/0)`, `calc(infinity)`, `min()` of nothing.
+  A 32-bit integer has neither, so nome diverges, and the divergence is this:
+  a result that would be infinite **saturates** at the engine's limit, and one
+  that would be NaN makes the **declaration invalid**, which is what CSS does
+  with any value it cannot parse. Both are observable and neither is silent.
+  This is a real difference from a browser and it is the price of the line
+  above; the alternative is a float in the middle of every length, which would
+  cost the identity gate. `test/css-lengths/exclusions.txt` names the
+  conformance rows this costs.
 * **No iteration over an unordered collection** whose order can reach the
   output. Where a map must be iterated, it is sorted first, by a key defined in
   the spec.

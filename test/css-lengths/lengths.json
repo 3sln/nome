@@ -1,576 +1,2572 @@
 {
- "viewport": {
-  "width": 200,
-  "height": 100
- },
- "computed": [
-  [
-   "100vw",
-   "200px"
-  ],
-  [
-   "100vi",
-   "200px"
-  ],
-  [
-   "100vmax",
-   "200px"
-  ],
-  [
-   "100svw",
-   "200px"
-  ],
-  [
-   "100svi",
-   "200px"
-  ],
-  [
-   "100svmax",
-   "200px"
-  ],
-  [
-   "100lvw",
-   "200px"
-  ],
-  [
-   "100lvi",
-   "200px"
-  ],
-  [
-   "100lvmax",
-   "200px"
-  ],
-  [
-   "100dvw",
-   "200px"
-  ],
-  [
-   "100dvi",
-   "200px"
-  ],
-  [
-   "100dvmax",
-   "200px"
-  ],
-  [
-   "100vh",
-   "100px"
-  ],
-  [
-   "100vb",
-   "100px"
-  ],
-  [
-   "100vmin",
-   "100px"
-  ],
-  [
-   "100svh",
-   "100px"
-  ],
-  [
-   "100svb",
-   "100px"
-  ],
-  [
-   "100svmin",
-   "100px"
-  ],
-  [
-   "100lvh",
-   "100px"
-  ],
-  [
-   "100lvb",
-   "100px"
-  ],
-  [
-   "100lvmin",
-   "100px"
-  ],
-  [
-   "100dvh",
-   "100px"
-  ],
-  [
-   "100dvb",
-   "100px"
-  ],
-  [
-   "100dvmin",
-   "100px"
-  ],
-  [
-   "1dvw",
-   "2px"
-  ],
-  [
-   "10dvw",
-   "20px"
-  ],
-  [
-   "1dvh",
-   "1px"
-  ],
-  [
-   "10dvh",
-   "10px"
-  ],
-  [
-   "calc(1dvw + 1dvw)",
-   "4px"
-  ],
-  [
-   "calc(1dvw + 1dvh)",
-   "3px"
-  ],
-  [
-   "calc(1dvw + 100px)",
-   "102px"
-  ],
-  [
-   "max(1svw, 1svh)",
-   "2px"
-  ],
-  [
-   "min(1lvw, 1lvh)",
-   "1px"
-  ],
-  [
-   "calc(1dvw + 10%)",
-   "12px"
-  ]
+ "suites": [
+  {
+   "file": "viewport-units-compute.html",
+   "mode": "computed",
+   "ctx": {
+    "font": 16,
+    "basis": 100,
+    "vw": 200,
+    "vh": 100
+   },
+   "rows": [
+    {
+     "a": "100vw",
+     "b": "200px",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "100vi",
+     "b": "200px",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "100vmax",
+     "b": "200px",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "100svw",
+     "b": "200px",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "100svi",
+     "b": "200px",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "100svmax",
+     "b": "200px",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "100lvw",
+     "b": "200px",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "100lvi",
+     "b": "200px",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "100lvmax",
+     "b": "200px",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "100dvw",
+     "b": "200px",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "100dvi",
+     "b": "200px",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "100dvmax",
+     "b": "200px",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "100vh",
+     "b": "100px",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "100vb",
+     "b": "100px",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "100vmin",
+     "b": "100px",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "100svh",
+     "b": "100px",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "100svb",
+     "b": "100px",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "100svmin",
+     "b": "100px",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "100lvh",
+     "b": "100px",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "100lvb",
+     "b": "100px",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "100lvmin",
+     "b": "100px",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "100dvh",
+     "b": "100px",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "100dvb",
+     "b": "100px",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "100dvmin",
+     "b": "100px",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "1dvw",
+     "b": "2px",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "10dvw",
+     "b": "20px",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "1dvh",
+     "b": "1px",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "10dvh",
+     "b": "10px",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "calc(1dvw + 1dvw)",
+     "b": "4px",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "calc(1dvw + 1dvh)",
+     "b": "3px",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "calc(1dvw + 100px)",
+     "b": "102px",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "max(1svw, 1svh)",
+     "b": "2px",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "min(1lvw, 1lvh)",
+     "b": "1px",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "calc(1dvw + 10%)",
+     "b": "12px",
+     "type": "",
+     "font": 16
+    }
+   ]
+  },
+  {
+   "file": "absolute-length-units-001.html",
+   "mode": "equal",
+   "ctx": {
+    "font": 16,
+    "basis": 100,
+    "vw": 800,
+    "vh": 600
+   },
+   "rows": [
+    {
+     "a": "96px",
+     "b": "2.54cm",
+     "type": ""
+    },
+    {
+     "a": "2.54cm",
+     "b": "25.4mm",
+     "type": ""
+    },
+    {
+     "a": "25.4mm",
+     "b": "101.6q",
+     "type": ""
+    },
+    {
+     "a": "101.6q",
+     "b": "1in",
+     "type": ""
+    },
+    {
+     "a": "1in",
+     "b": "6pc",
+     "type": ""
+    },
+    {
+     "a": "6pc",
+     "b": "72pt",
+     "type": ""
+    },
+    {
+     "a": "72pt",
+     "b": "96px",
+     "type": ""
+    }
+   ]
+  },
+  {
+   "file": "minmax-length-computed.html",
+   "mode": "equal",
+   "ctx": {
+    "font": 20,
+    "basis": 100,
+    "vw": 800,
+    "vh": 600
+   },
+   "rows": [
+    {
+     "a": "min(1px)",
+     "b": "1px",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "min(1cm)",
+     "b": "1cm",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "min(1mm)",
+     "b": "1mm",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "min(1Q)",
+     "b": "1Q",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "min(1in)",
+     "b": "1in",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "min(1pc)",
+     "b": "1pc",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "min(1pt)",
+     "b": "1pt",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "min(1em)",
+     "b": "1em",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "min(1ex)",
+     "b": "1ex",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "min(1ch)",
+     "b": "1ch",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "min(1rem)",
+     "b": "1rem",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "min(1vh)",
+     "b": "1vh",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "min(1vw)",
+     "b": "1vw",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "min(1vmin)",
+     "b": "1vmin",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "min(1vmax)",
+     "b": "1vmax",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "max(1px)",
+     "b": "1px",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "max(1cm)",
+     "b": "1cm",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "max(1mm)",
+     "b": "1mm",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "max(1Q)",
+     "b": "1Q",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "max(1in)",
+     "b": "1in",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "max(1pc)",
+     "b": "1pc",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "max(1pt)",
+     "b": "1pt",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "max(1em)",
+     "b": "1em",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "max(1ex)",
+     "b": "1ex",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "max(1ch)",
+     "b": "1ch",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "max(1rem)",
+     "b": "1rem",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "max(1vh)",
+     "b": "1vh",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "max(1vw)",
+     "b": "1vw",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "max(1vmin)",
+     "b": "1vmin",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "max(1vmax)",
+     "b": "1vmax",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "min(1px, 2px)",
+     "b": "1px",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "min(1cm, 2cm)",
+     "b": "1cm",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "min(1mm, 2mm)",
+     "b": "1mm",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "min(1Q, 2Q)",
+     "b": "1Q",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "min(1in, 2in)",
+     "b": "1in",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "min(1pc, 2pc)",
+     "b": "1pc",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "min(1pt, 2pt)",
+     "b": "1pt",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "min(1em, 2em)",
+     "b": "1em",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "min(1ex, 2ex)",
+     "b": "1ex",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "min(1ch, 2ch)",
+     "b": "1ch",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "min(1rem, 2rem)",
+     "b": "1rem",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "min(1vh, 2vh)",
+     "b": "1vh",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "min(1vw, 2vw)",
+     "b": "1vw",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "min(1vmin, 2vmin)",
+     "b": "1vmin",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "min(1vmax, 2vmax)",
+     "b": "1vmax",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "max(1px, 2px)",
+     "b": "2px",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "max(1cm, 2cm)",
+     "b": "2cm",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "max(1mm, 2mm)",
+     "b": "2mm",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "max(1Q, 2Q)",
+     "b": "2Q",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "max(1in, 2in)",
+     "b": "2in",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "max(1pc, 2pc)",
+     "b": "2pc",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "max(1pt, 2pt)",
+     "b": "2pt",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "max(1em, 2em)",
+     "b": "2em",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "max(1ex, 2ex)",
+     "b": "2ex",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "max(1ch, 2ch)",
+     "b": "2ch",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "max(1rem, 2rem)",
+     "b": "2rem",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "max(1vh, 2vh)",
+     "b": "2vh",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "max(1vw, 2vw)",
+     "b": "2vw",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "max(1vmin, 2vmin)",
+     "b": "2vmin",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "max(1vmax, 2vmax)",
+     "b": "2vmax",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "min(95px, 1in)",
+     "b": "95px",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "max(95px, 1in)",
+     "b": "1in",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "min(15px, 1em)",
+     "b": "15px",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "min(25px, 1em)",
+     "b": "20px",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "max(15px, 1em)",
+     "b": "20px",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "max(25px, 1em)",
+     "b": "25px",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "min(15px, 1em)",
+     "b": "10px",
+     "type": "",
+     "font": 10
+    },
+    {
+     "a": "max(15px, 2em)",
+     "b": "20px",
+     "type": "",
+     "font": 10
+    },
+    {
+     "a": "min(25px, max(15px, 1em))",
+     "b": "20px",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "max(15px, min(25px, 1em))",
+     "b": "20px",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "calc(min(1em, 21px) + 10px)",
+     "b": "30px",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "calc(min(1em, 21px) - 10px)",
+     "b": "10px",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "calc(min(1em, 21px) * 2",
+     "b": "40px",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "calc(min(1em, 21px) / 2",
+     "b": "10px",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "calc(max(1em, 19px) + 10px)",
+     "b": "30px",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "calc(max(1em, 19px) - 10px)",
+     "b": "10px",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "calc(max(1em, 19px) * 2",
+     "b": "40px",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "calc(max(1em, 19px) / 2",
+     "b": "10px",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "calc(min(1em, 21px) + max(0.9em, 20px))",
+     "b": "40px",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "calc(min(1em + 1px, 22px) - max(0.9em, 20px))",
+     "b": "1px",
+     "type": "",
+     "font": 20
+    }
+   ]
+  },
+  {
+   "file": "round-mod-rem-computed.html",
+   "mode": "equal",
+   "ctx": {
+    "font": 16,
+    "basis": 75,
+    "vw": 800,
+    "vh": 600
+   },
+   "rows": [
+    {
+     "a": "round(10,10)",
+     "b": "10",
+     "type": "number",
+     "font": 16
+    },
+    {
+     "a": "mod(1,1)",
+     "b": "0",
+     "type": "number",
+     "font": 16
+    },
+    {
+     "a": "mod(0,-2)",
+     "b": "0",
+     "type": "number",
+     "font": 16
+    },
+    {
+     "a": "mod(2,-2)",
+     "b": "0",
+     "type": "number",
+     "font": 16
+    },
+    {
+     "a": "mod(4,-2)",
+     "b": "0",
+     "type": "number",
+     "font": 16
+    },
+    {
+     "a": "mod(-2,-2)",
+     "b": "0",
+     "type": "number",
+     "font": 16
+    },
+    {
+     "a": "mod(-4,-2)",
+     "b": "0",
+     "type": "number",
+     "font": 16
+    },
+    {
+     "a": "mod(0, 2)",
+     "b": "0",
+     "type": "number",
+     "font": 16
+    },
+    {
+     "a": "mod(2, 2)",
+     "b": "0",
+     "type": "number",
+     "font": 16
+    },
+    {
+     "a": "mod(-2, 2)",
+     "b": "0",
+     "type": "number",
+     "font": 16
+    },
+    {
+     "a": "mod(1, 2)",
+     "b": "1",
+     "type": "number",
+     "font": 16
+    },
+    {
+     "a": "mod(3, 2)",
+     "b": "1",
+     "type": "number",
+     "font": 16
+    },
+    {
+     "a": "mod(-1, 2)",
+     "b": "1",
+     "type": "number",
+     "font": 16
+    },
+    {
+     "a": "mod(1, -2)",
+     "b": "-1",
+     "type": "number",
+     "font": 16
+    },
+    {
+     "a": "mod(3, -2)",
+     "b": "-1",
+     "type": "number",
+     "font": 16
+    },
+    {
+     "a": "mod(-1, -2)",
+     "b": "-1",
+     "type": "number",
+     "font": 16
+    },
+    {
+     "a": "rem(1,1)",
+     "b": "0",
+     "type": "number",
+     "font": 16
+    },
+    {
+     "a": "calc(round(100,10))",
+     "b": "100",
+     "type": "number",
+     "font": 16
+    },
+    {
+     "a": "calc(round(up, 101,10))",
+     "b": "110",
+     "type": "number",
+     "font": 16
+    },
+    {
+     "a": "calc(round(down, 106,10))",
+     "b": "100",
+     "type": "number",
+     "font": 16
+    },
+    {
+     "a": "calc(round(to-zero, 105, 10))",
+     "b": "100",
+     "type": "number",
+     "font": 16
+    },
+    {
+     "a": "calc(round(to-zero, -105, 10))",
+     "b": "-100",
+     "type": "number",
+     "font": 16
+    },
+    {
+     "a": "calc(round(-100, 10))",
+     "b": "-100",
+     "type": "number",
+     "font": 16
+    },
+    {
+     "a": "calc(round(up, -103, 10))",
+     "b": "-100",
+     "type": "number",
+     "font": 16
+    },
+    {
+     "a": "mod(18,5)",
+     "b": "3",
+     "type": "number",
+     "font": 16
+    },
+    {
+     "a": "rem(18,5)",
+     "b": "3",
+     "type": "number",
+     "font": 16
+    },
+    {
+     "a": "mod(-140,-90)",
+     "b": "-50",
+     "type": "number",
+     "font": 16
+    },
+    {
+     "a": "mod(-18,5)",
+     "b": "2",
+     "type": "number",
+     "font": 16
+    },
+    {
+     "a": "rem(-18,5)",
+     "b": "-3",
+     "type": "number",
+     "font": 16
+    },
+    {
+     "a": "mod(140,-90)",
+     "b": "-40",
+     "type": "number",
+     "font": 16
+    },
+    {
+     "a": "rem(140,-90)",
+     "b": "50",
+     "type": "number",
+     "font": 16
+    },
+    {
+     "a": "calc(round(round(100,10), 10))",
+     "b": "100",
+     "type": "number",
+     "font": 16
+    },
+    {
+     "a": "calc(round(up, round(100,10) + 1,10))",
+     "b": "110",
+     "type": "number",
+     "font": 16
+    },
+    {
+     "a": "calc(round(down, round(100,10) + 2 * 3,10))",
+     "b": "100",
+     "type": "number",
+     "font": 16
+    },
+    {
+     "a": "calc(round(to-zero,round(100,10) * 2 - 95, 10))",
+     "b": "100",
+     "type": "number",
+     "font": 16
+    },
+    {
+     "a": "calc(round(round(100,10)* -1,10))",
+     "b": "-100",
+     "type": "number",
+     "font": 16
+    },
+    {
+     "a": "calc(round(up, -103 + -103 / -103 - 1,10))",
+     "b": "-100",
+     "type": "number",
+     "font": 16
+    },
+    {
+     "a": "calc(mod(18,5) * 2 + mod(17,5))",
+     "b": "8",
+     "type": "number",
+     "font": 16
+    },
+    {
+     "a": "calc(rem(mod(18,5),5))",
+     "b": "3",
+     "type": "number",
+     "font": 16
+    },
+    {
+     "a": "calc(rem(mod(18,5),mod(17,5)))",
+     "b": "1",
+     "type": "number",
+     "font": 16
+    },
+    {
+     "a": "calc(mod(-140,-90))",
+     "b": "-50",
+     "type": "number",
+     "font": 16
+    },
+    {
+     "a": "calc(mod(rem(1,18)* -1,5))",
+     "b": "4",
+     "type": "number",
+     "font": 16
+    },
+    {
+     "a": "round(10px,6px)",
+     "b": "12px",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "round(10cm,6cm)",
+     "b": "12cm",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "round(10mm,6mm)",
+     "b": "12mm",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "round(10Q, 6Q)",
+     "b": "12Q",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "round(10in,6in)",
+     "b": "12in",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "round(10pc,6pc)",
+     "b": "12pc",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "round(10pt,6pt)",
+     "b": "12pt",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "round(10em,6em)",
+     "b": "12em",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "round(10ex,6ex)",
+     "b": "12ex",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "round(10ch,6ch)",
+     "b": "12ch",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "round(10rem,6rem)",
+     "b": "12rem",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "round(10vh,6vh)",
+     "b": "12vh",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "round(10vw,6vw)",
+     "b": "12vw",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "round(10vmin,6vmin)",
+     "b": "12vmin",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "round(10vmax,6vmax)",
+     "b": "12vmax",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "round(10s,6s)",
+     "b": "12s",
+     "type": "time",
+     "font": 16
+    },
+    {
+     "a": "round(10ms,6ms)",
+     "b": "12ms",
+     "type": "time",
+     "font": 16
+    },
+    {
+     "a": "round(10deg,6deg)",
+     "b": "12deg",
+     "type": "angle",
+     "font": 16
+    },
+    {
+     "a": "round(10grad,6grad)",
+     "b": "12grad",
+     "type": "angle",
+     "font": 16
+    },
+    {
+     "a": "round(10rad,6rad)",
+     "b": "12rad",
+     "type": "angle",
+     "font": 16
+    },
+    {
+     "a": "round(10turn,6turn)",
+     "b": "12turn",
+     "type": "angle",
+     "font": 16
+    },
+    {
+     "a": "mod(10px,6px)",
+     "b": "4px",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "mod(10cm,6cm)",
+     "b": "4cm",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "mod(10mm,6mm)",
+     "b": "4mm",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "mod(10Q, 6Q)",
+     "b": "4Q",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "mod(10in,6in)",
+     "b": "4in",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "mod(10pc,6pc)",
+     "b": "4pc",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "mod(10em,6em)",
+     "b": "4em",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "mod(10ex,6ex)",
+     "b": "4ex",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "mod(10ch,6ch)",
+     "b": "4ch",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "mod(10rem,6rem)",
+     "b": "4rem",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "mod(10vh,6vh)",
+     "b": "4vh",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "mod(10vw,6vw)",
+     "b": "4vw",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "mod(10vmin,6vmin)",
+     "b": "4vmin",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "mod(10vmax,6vmax)",
+     "b": "4vmax",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "mod(10s,6s)",
+     "b": "4s",
+     "type": "time",
+     "font": 16
+    },
+    {
+     "a": "mod(10ms,6ms)",
+     "b": "4ms",
+     "type": "time",
+     "font": 16
+    },
+    {
+     "a": "mod(10deg,6deg)",
+     "b": "4deg",
+     "type": "angle",
+     "font": 16
+    },
+    {
+     "a": "mod(10grad,6grad)",
+     "b": "4grad",
+     "type": "angle",
+     "font": 16
+    },
+    {
+     "a": "mod(10rad,6rad)",
+     "b": "4rad",
+     "type": "angle",
+     "font": 16
+    },
+    {
+     "a": "mod(10turn,6turn)",
+     "b": "4turn",
+     "type": "angle",
+     "font": 16
+    },
+    {
+     "a": "rem(10px,6px)",
+     "b": "4px",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "rem(10cm,6cm)",
+     "b": "4cm",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "rem(10mm,6mm)",
+     "b": "4mm",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "rem(10Q, 6Q)",
+     "b": "4Q",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "rem(10in,6in)",
+     "b": "4in",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "rem(10pc,6pc)",
+     "b": "4pc",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "rem(10em,6em)",
+     "b": "4em",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "rem(10ex,6ex)",
+     "b": "4ex",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "rem(10ch,6ch)",
+     "b": "4ch",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "rem(10rem,6rem)",
+     "b": "4rem",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "rem(10vh,6vh)",
+     "b": "4vh",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "rem(10vw,6vw)",
+     "b": "4vw",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "rem(10vmin,6vmin)",
+     "b": "4vmin",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "rem(10vmax,6vmax)",
+     "b": "4vmax",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "rem(10s,6s)",
+     "b": "4s",
+     "type": "time",
+     "font": 16
+    },
+    {
+     "a": "rem(10ms,6ms)",
+     "b": "4ms",
+     "type": "time",
+     "font": 16
+    },
+    {
+     "a": "rem(10deg,6deg)",
+     "b": "4deg",
+     "type": "angle",
+     "font": 16
+    },
+    {
+     "a": "rem(10grad,6grad)",
+     "b": "4grad",
+     "type": "angle",
+     "font": 16
+    },
+    {
+     "a": "rem(10rad,6rad)",
+     "b": "4rad",
+     "type": "angle",
+     "font": 16
+    },
+    {
+     "a": "rem(10turn,6turn)",
+     "b": "4turn",
+     "type": "angle",
+     "font": 16
+    },
+    {
+     "a": "round(10%,1px)",
+     "b": "8px",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "round(10%,5px)",
+     "b": "10px",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "round(2rem,5px)",
+     "b": "30px",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "round(100px,1rem)",
+     "b": "96px",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "round(10s,6000ms)",
+     "b": "12s",
+     "type": "time",
+     "font": 16
+    },
+    {
+     "a": "round(10000ms,6s)",
+     "b": "12s",
+     "type": "time",
+     "font": 16
+    },
+    {
+     "a": "mod(10%,1px)",
+     "b": "0.5px",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "mod(10%,5px)",
+     "b": "2.5px",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "mod(2rem,5px)",
+     "b": "2px",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "mod(100px,1rem)",
+     "b": "4px",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "mod(10s,6000ms)",
+     "b": "4s",
+     "type": "time",
+     "font": 16
+    },
+    {
+     "a": "mod(10000ms,6s)",
+     "b": "4s",
+     "type": "time",
+     "font": 16
+    },
+    {
+     "a": "mod(18px,100% / 15)",
+     "b": "3px",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "mod(-18px,100% / 10)",
+     "b": "4.5px",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "mod(18%,5%)",
+     "b": "3%",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "mod(-19%,5%)",
+     "b": "1%",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "mod(18vw,5vw)",
+     "b": "3vw",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "mod(-18vw,5vw)",
+     "b": "2vw",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "rem(10%,1px)",
+     "b": "0.5px",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "rem(10%,5px)",
+     "b": "2.5px",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "rem(2rem,5px)",
+     "b": "2px",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "rem(100px,1rem)",
+     "b": "4px",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "rem(10s,6000ms)",
+     "b": "4s",
+     "type": "time",
+     "font": 16
+    },
+    {
+     "a": "rem(10000ms,6s)",
+     "b": "4s",
+     "type": "time",
+     "font": 16
+    },
+    {
+     "a": "rem(18px,100% / 15)",
+     "b": "3px",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "rem(-18px,100% / 15)",
+     "b": "-3px",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "rem(18vw,5vw)",
+     "b": "3vw",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "rem(-18vw,5vw)",
+     "b": "-3vw",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "calc(round(1px + 0%, 1px + 0%))",
+     "b": "1px",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "calc(mod(3px + 0%, 2px + 0%))",
+     "b": "1px",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "calc(rem(3px + 0%, 2px + 0%))",
+     "b": "1px",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "round(1px + 0%, 1px)",
+     "b": "1px",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "mod(3px + 0%, 2px)",
+     "b": "1px",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "rem(3px + 0%, 2px)",
+     "b": "1px",
+     "type": "",
+     "font": 16
+    },
+    {
+     "a": "round(up, 1, Infinity)",
+     "b": "calc(Infinity)",
+     "type": "number",
+     "font": 16
+    },
+    {
+     "a": "round(up, 0, Infinity)",
+     "b": "0",
+     "type": "number",
+     "font": 16
+    },
+    {
+     "a": "round(up, -1, Infinity)",
+     "b": "calc(-0)",
+     "type": "number",
+     "font": 16
+    },
+    {
+     "a": "round(up, 1, -Infinity)",
+     "b": "calc(Infinity)",
+     "type": "number",
+     "font": 16
+    },
+    {
+     "a": "round(up, 0, -Infinity)",
+     "b": "0",
+     "type": "number",
+     "font": 16
+    },
+    {
+     "a": "round(up, -1, -Infinity)",
+     "b": "calc(-0)",
+     "type": "number",
+     "font": 16
+    },
+    {
+     "a": "round(down, 1, Infinity)",
+     "b": "calc(-0)",
+     "type": "number",
+     "font": 16
+    },
+    {
+     "a": "round(down, 0, Infinity)",
+     "b": "0",
+     "type": "number",
+     "font": 16
+    },
+    {
+     "a": "round(down, -1, Infinity)",
+     "b": "calc(-Infinity)",
+     "type": "number",
+     "font": 16
+    },
+    {
+     "a": "round(down, 1, -Infinity)",
+     "b": "calc(-0)",
+     "type": "number",
+     "font": 16
+    },
+    {
+     "a": "round(down, 0, -Infinity)",
+     "b": "0",
+     "type": "number",
+     "font": 16
+    },
+    {
+     "a": "round(down, -1, -Infinity)",
+     "b": "calc(-Infinity)",
+     "type": "number",
+     "font": 16
+    },
+    {
+     "a": "mod(-0, Infinity)",
+     "b": "calc(NaN)",
+     "type": "number",
+     "font": 16
+    },
+    {
+     "a": "mod(0, -Infinity)",
+     "b": "calc(NaN)",
+     "type": "number",
+     "font": 16
+    },
+    {
+     "a": "mod(-4, Infinity)",
+     "b": "calc(NaN)",
+     "type": "number",
+     "font": 16
+    },
+    {
+     "a": "mod(4, -Infinity)",
+     "b": "calc(NaN)",
+     "type": "number",
+     "font": 16
+    }
+   ]
+  },
+  {
+   "file": "signs-abs-computed.html",
+   "mode": "equal",
+   "ctx": {
+    "font": 20,
+    "basis": 100,
+    "vw": 800,
+    "vh": 600
+   },
+   "rows": [
+    {
+     "a": "abs(1)",
+     "b": "1",
+     "type": "integer",
+     "font": 20
+    },
+    {
+     "a": "sign(1)",
+     "b": "1",
+     "type": "integer",
+     "font": 20
+    },
+    {
+     "a": "abs(-1)",
+     "b": "1",
+     "type": "integer",
+     "font": 20
+    },
+    {
+     "a": "sign(-1)",
+     "b": "-1",
+     "type": "integer",
+     "font": 20
+    },
+    {
+     "a": "abs(sign(1))",
+     "b": "1",
+     "type": "integer",
+     "font": 20
+    },
+    {
+     "a": "abs(sign(sign(1)))",
+     "b": "1",
+     "type": "integer",
+     "font": 20
+    },
+    {
+     "a": "sign(sign(sign(1) + sign(1)))",
+     "b": "1",
+     "type": "integer",
+     "font": 20
+    },
+    {
+     "a": "calc(abs(0.1 + 0.2) + 0.05)",
+     "b": "0.35",
+     "type": "number",
+     "font": 20
+    },
+    {
+     "a": "calc(sign(0.1 + 0.2) - 0.05)",
+     "b": "0.95",
+     "type": "number",
+     "font": 20
+    },
+    {
+     "a": "calc(abs(0.1 + 0.2) * 2)",
+     "b": "0.6",
+     "type": "number",
+     "font": 20
+    },
+    {
+     "a": "calc(abs(sign(0.1) + 0.2) / 2)",
+     "b": "0.6",
+     "type": "number",
+     "font": 20
+    },
+    {
+     "a": "calc(abs(0.1 + 0.2) * -2)",
+     "b": "-0.6",
+     "type": "number",
+     "font": 20
+    },
+    {
+     "a": "calc(sign(0.1 - 0.2) - 0.05)",
+     "b": "-1.05",
+     "type": "number",
+     "font": 20
+    },
+    {
+     "a": "calc(sign(1) + sign(1) - 0.05)",
+     "b": "1.95",
+     "type": "number",
+     "font": 20
+    },
+    {
+     "a": "abs(10px)",
+     "b": "10px",
+     "type": "length",
+     "font": 20
+    },
+    {
+     "a": "abs(10%)",
+     "b": "10px",
+     "type": "length",
+     "font": 20
+    },
+    {
+     "a": "abs(10px + 10%)",
+     "b": "20px",
+     "type": "length",
+     "font": 20
+    },
+    {
+     "a": "calc(10px + abs(10%))",
+     "b": "20px",
+     "type": "length",
+     "font": 20
+    },
+    {
+     "a": "abs(-10px)",
+     "b": "10px",
+     "type": "length",
+     "font": 20
+    },
+    {
+     "a": "abs(-10%)",
+     "b": "10px",
+     "type": "length",
+     "font": 20
+    },
+    {
+     "a": "calc((1em + 1px) * (sign(1em - 10px - 10%) + 1))",
+     "b": "21px",
+     "type": "length",
+     "font": 20
+    },
+    {
+     "a": "abs(infinity)",
+     "b": "calc(infinity)",
+     "type": "number",
+     "font": 20
+    },
+    {
+     "a": "abs(-infinity)",
+     "b": "calc(infinity)",
+     "type": "number",
+     "font": 20
+    },
+    {
+     "a": "abs(NaN)",
+     "b": "calc(NaN)",
+     "type": "number",
+     "font": 20
+    },
+    {
+     "a": "calc(20 - abs(-10))",
+     "b": "10",
+     "type": "number",
+     "font": 20
+    },
+    {
+     "a": "calc(20 - abs(10))",
+     "b": "10",
+     "type": "number",
+     "font": 20
+    },
+    {
+     "a": "calc(10 - abs(10 - abs(-30))",
+     "b": "-10",
+     "type": "number",
+     "font": 20
+    },
+    {
+     "a": "calc(2 - sign(1))",
+     "b": "1",
+     "type": "number",
+     "font": 20
+    },
+    {
+     "a": "calc(2 - sign(-1))",
+     "b": "3",
+     "type": "number",
+     "font": 20
+    },
+    {
+     "a": "calc(2 - sign(1 - sign(-1)))",
+     "b": "1",
+     "type": "number",
+     "font": 20
+    },
+    {
+     "a": "calc(10 - abs(20 - sign(2 - abs(-20))))",
+     "b": "-11",
+     "type": "number",
+     "font": 20
+    },
+    {
+     "a": "sign(1px)",
+     "b": "1",
+     "type": "integer",
+     "font": 20
+    },
+    {
+     "a": "sign(1cm)",
+     "b": "1",
+     "type": "integer",
+     "font": 20
+    },
+    {
+     "a": "sign(1mm)",
+     "b": "1",
+     "type": "integer",
+     "font": 20
+    },
+    {
+     "a": "sign(1Q)",
+     "b": "1",
+     "type": "integer",
+     "font": 20
+    },
+    {
+     "a": "sign(1in)",
+     "b": "1",
+     "type": "integer",
+     "font": 20
+    },
+    {
+     "a": "sign(1pc)",
+     "b": "1",
+     "type": "integer",
+     "font": 20
+    },
+    {
+     "a": "sign(1pt)",
+     "b": "1",
+     "type": "integer",
+     "font": 20
+    },
+    {
+     "a": "sign(1em)",
+     "b": "1",
+     "type": "integer",
+     "font": 20
+    },
+    {
+     "a": "sign(1ex)",
+     "b": "1",
+     "type": "integer",
+     "font": 20
+    },
+    {
+     "a": "sign(1ch)",
+     "b": "1",
+     "type": "integer",
+     "font": 20
+    },
+    {
+     "a": "sign(1rem)",
+     "b": "1",
+     "type": "integer",
+     "font": 20
+    },
+    {
+     "a": "sign(1vh)",
+     "b": "1",
+     "type": "integer",
+     "font": 20
+    },
+    {
+     "a": "sign(1vw)",
+     "b": "1",
+     "type": "integer",
+     "font": 20
+    },
+    {
+     "a": "sign(1vmin)",
+     "b": "1",
+     "type": "integer",
+     "font": 20
+    },
+    {
+     "a": "sign(1vmax)",
+     "b": "1",
+     "type": "integer",
+     "font": 20
+    },
+    {
+     "a": "sign(-1px)",
+     "b": "-1",
+     "type": "integer",
+     "font": 20
+    },
+    {
+     "a": "sign(-1cm)",
+     "b": "-1",
+     "type": "integer",
+     "font": 20
+    },
+    {
+     "a": "sign(-1mm)",
+     "b": "-1",
+     "type": "integer",
+     "font": 20
+    },
+    {
+     "a": "sign(-1Q)",
+     "b": "-1",
+     "type": "integer",
+     "font": 20
+    },
+    {
+     "a": "sign(-1in)",
+     "b": "-1",
+     "type": "integer",
+     "font": 20
+    },
+    {
+     "a": "sign(-1pc)",
+     "b": "-1",
+     "type": "integer",
+     "font": 20
+    },
+    {
+     "a": "sign(-1pt)",
+     "b": "-1",
+     "type": "integer",
+     "font": 20
+    },
+    {
+     "a": "sign(-1em)",
+     "b": "-1",
+     "type": "integer",
+     "font": 20
+    },
+    {
+     "a": "sign(-1ex)",
+     "b": "-1",
+     "type": "integer",
+     "font": 20
+    },
+    {
+     "a": "sign(-1ch)",
+     "b": "-1",
+     "type": "integer",
+     "font": 20
+    },
+    {
+     "a": "sign(-1rem)",
+     "b": "-1",
+     "type": "integer",
+     "font": 20
+    },
+    {
+     "a": "sign(-1vh)",
+     "b": "-1",
+     "type": "integer",
+     "font": 20
+    },
+    {
+     "a": "sign(-1vw)",
+     "b": "-1",
+     "type": "integer",
+     "font": 20
+    },
+    {
+     "a": "sign(-1vmin)",
+     "b": "-1",
+     "type": "integer",
+     "font": 20
+    },
+    {
+     "a": "sign(-1vmax)",
+     "b": "-1",
+     "type": "integer",
+     "font": 20
+    },
+    {
+     "a": "sign(1s)",
+     "b": "1",
+     "type": "integer",
+     "font": 20
+    },
+    {
+     "a": "sign(1ms)",
+     "b": "1",
+     "type": "integer",
+     "font": 20
+    },
+    {
+     "a": "sign(-1s)",
+     "b": "-1",
+     "type": "integer",
+     "font": 20
+    },
+    {
+     "a": "sign(-1ms)",
+     "b": "-1",
+     "type": "integer",
+     "font": 20
+    },
+    {
+     "a": "sign(1deg)",
+     "b": "1",
+     "type": "integer",
+     "font": 20
+    },
+    {
+     "a": "sign(1grad)",
+     "b": "1",
+     "type": "integer",
+     "font": 20
+    },
+    {
+     "a": "sign(1rad)",
+     "b": "1",
+     "type": "integer",
+     "font": 20
+    },
+    {
+     "a": "sign(1turn)",
+     "b": "1",
+     "type": "integer",
+     "font": 20
+    },
+    {
+     "a": "sign(-1deg)",
+     "b": "-1",
+     "type": "integer",
+     "font": 20
+    },
+    {
+     "a": "sign(-1grad)",
+     "b": "-1",
+     "type": "integer",
+     "font": 20
+    },
+    {
+     "a": "sign(-1rad)",
+     "b": "-1",
+     "type": "integer",
+     "font": 20
+    },
+    {
+     "a": "sign(-1turn)",
+     "b": "-1",
+     "type": "integer",
+     "font": 20
+    },
+    {
+     "a": "abs(1px)",
+     "b": "1px",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "abs(1cm)",
+     "b": "1cm",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "abs(1mm)",
+     "b": "1mm",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "abs(1Q)",
+     "b": "1Q",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "abs(1in)",
+     "b": "1in",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "abs(1pc)",
+     "b": "1pc",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "abs(1pt)",
+     "b": "1pt",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "abs(1em)",
+     "b": "1em",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "abs(1ex)",
+     "b": "1ex",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "abs(1ch)",
+     "b": "1ch",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "abs(1rem)",
+     "b": "1rem",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "abs(1vh)",
+     "b": "1vh",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "abs(1vw)",
+     "b": "1vw",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "abs(1vmin)",
+     "b": "1vmin",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "abs(1vmax)",
+     "b": "1vmax",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "abs(-1px)",
+     "b": "1px",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "abs(-1cm)",
+     "b": "1cm",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "abs(-1mm)",
+     "b": "1mm",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "abs(-1Q)",
+     "b": "1Q",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "abs(-1in)",
+     "b": "1in",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "abs(-1pc)",
+     "b": "1pc",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "abs(-1pt)",
+     "b": "1pt",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "abs(-1em)",
+     "b": "1em",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "abs(-1ex)",
+     "b": "1ex",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "abs(-1ch)",
+     "b": "1ch",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "abs(-1rem)",
+     "b": "1rem",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "abs(-1vh)",
+     "b": "1vh",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "abs(-1vw)",
+     "b": "1vw",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "abs(-1vmin)",
+     "b": "1vmin",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "abs(-1vmax)",
+     "b": "1vmax",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "abs(1s)",
+     "b": "1s",
+     "type": "time",
+     "font": 20
+    },
+    {
+     "a": "abs(1ms)",
+     "b": "1ms",
+     "type": "time",
+     "font": 20
+    },
+    {
+     "a": "abs(-1s)",
+     "b": "1s",
+     "type": "time",
+     "font": 20
+    },
+    {
+     "a": "abs(-1ms)",
+     "b": "1ms",
+     "type": "time",
+     "font": 20
+    },
+    {
+     "a": "abs(1deg)",
+     "b": "1deg",
+     "type": "angle",
+     "font": 20
+    },
+    {
+     "a": "abs(1grad)",
+     "b": "1grad",
+     "type": "angle",
+     "font": 20
+    },
+    {
+     "a": "abs(1rad)",
+     "b": "1rad",
+     "type": "angle",
+     "font": 20
+    },
+    {
+     "a": "abs(1turn)",
+     "b": "1turn",
+     "type": "angle",
+     "font": 20
+    },
+    {
+     "a": "abs(-1deg)",
+     "b": "1deg",
+     "type": "angle",
+     "font": 20
+    },
+    {
+     "a": "abs(-1grad)",
+     "b": "1grad",
+     "type": "angle",
+     "font": 20
+    },
+    {
+     "a": "abs(-1rad)",
+     "b": "1rad",
+     "type": "angle",
+     "font": 20
+    },
+    {
+     "a": "abs(-1turn)",
+     "b": "1turn",
+     "type": "angle",
+     "font": 20
+    },
+    {
+     "a": "sign(10px - 1em)",
+     "b": "0",
+     "type": "",
+     "font": 10
+    },
+    {
+     "a": "sign(10px - 2em)",
+     "b": "-1",
+     "type": "",
+     "font": 10
+    },
+    {
+     "a": "calc(sign(10%) * 100px)",
+     "b": "100px",
+     "type": "",
+     "font": 20
+    },
+    {
+     "a": "calc(2.5 - sign(41px - 2em) / 2)",
+     "b": "2",
+     "type": "number",
+     "font": 20
+    },
+    {
+     "a": "calc(2.5 - sign(40px - 2em) / 2)",
+     "b": "2.5",
+     "type": "number",
+     "font": 20
+    },
+    {
+     "a": "calc(2.5 - sign(39px - 2em) / 2)",
+     "b": "3",
+     "type": "number",
+     "font": 20
+    },
+    {
+     "a": "calc(3 + sign(42px - 2em))",
+     "b": "4",
+     "type": "integer",
+     "font": 20
+    },
+    {
+     "a": "calc(3 + sign(40px - 2em))",
+     "b": "3",
+     "type": "integer",
+     "font": 20
+    },
+    {
+     "a": "calc(3 + sign(38px - 2em))",
+     "b": "2",
+     "type": "integer",
+     "font": 20
+    },
+    {
+     "a": "calc(50px + 100px * sign(42px - 2em))",
+     "b": "150px",
+     "type": "length",
+     "font": 20
+    },
+    {
+     "a": "calc(50px + 100px * sign(40px - 2em))",
+     "b": "50px",
+     "type": "length",
+     "font": 20
+    },
+    {
+     "a": "calc(50px + 100px * sign(38px - 2em))",
+     "b": "-50px",
+     "type": "length",
+     "font": 20
+    },
+    {
+     "a": "calc(90deg + 30deg * sign(42px - 2em))",
+     "b": "120deg",
+     "type": "angle",
+     "font": 20
+    },
+    {
+     "a": "calc(90deg + 30deg * sign(40px - 2em))",
+     "b": "90deg",
+     "type": "angle",
+     "font": 20
+    },
+    {
+     "a": "calc(90deg + 30deg * sign(38px - 2em))",
+     "b": "60deg",
+     "type": "angle",
+     "font": 20
+    },
+    {
+     "a": "calc(5s + 15s * sign(42px - 2em))",
+     "b": "20s",
+     "type": "time",
+     "font": 20
+    },
+    {
+     "a": "calc(5s + 15s * sign(40px - 2em))",
+     "b": "5s",
+     "type": "time",
+     "font": 20
+    },
+    {
+     "a": "calc(5s + 15s * sign(38px - 2em))",
+     "b": "-10s",
+     "type": "time",
+     "font": 20
+    },
+    {
+     "a": "calc(100dpi + 20dpi * sign(42px - 2em))",
+     "b": "120dpi",
+     "type": "resolution",
+     "font": 20
+    },
+    {
+     "a": "calc(100dpi + 20dpi * sign(40px - 2em))",
+     "b": "100dpi",
+     "type": "resolution",
+     "font": 20
+    },
+    {
+     "a": "calc(100dpi + 20dpi * sign(38px - 2em))",
+     "b": "80dpi",
+     "type": "resolution",
+     "font": 20
+    },
+    {
+     "a": "calc(3fr + 1fr * sign(42px - 2em))",
+     "b": "4fr",
+     "type": "flex",
+     "font": 20
+    },
+    {
+     "a": "calc(3fr + 1fr * sign(40px - 2em))",
+     "b": "3fr",
+     "type": "flex",
+     "font": 20
+    },
+    {
+     "a": "calc(3fr + 1fr * sign(38px - 2em))",
+     "b": "2fr",
+     "type": "flex",
+     "font": 20
+    },
+    {
+     "a": "calc(2.5 - sign(33px - 2rem) / 2)",
+     "b": "2",
+     "type": "number",
+     "font": 20
+    },
+    {
+     "a": "calc(2.5 - sign(32px - 2rem) / 2)",
+     "b": "2.5",
+     "type": "number",
+     "font": 20
+    },
+    {
+     "a": "calc(2.5 - sign(31px - 2rem) / 2)",
+     "b": "3",
+     "type": "number",
+     "font": 20
+    },
+    {
+     "a": "calc(50px + 100px * sign(34px - 2rem))",
+     "b": "150px",
+     "type": "length",
+     "font": 20
+    },
+    {
+     "a": "calc(50px + 100px * sign(32px - 2rem))",
+     "b": "50px",
+     "type": "length",
+     "font": 20
+    },
+    {
+     "a": "calc(50px + 100px * sign(30px - 2rem))",
+     "b": "-50px",
+     "type": "length",
+     "font": 20
+    }
+   ]
+  }
  ],
- "equal": [
-  [
-   "96px",
-   "2.54cm"
-  ],
-  [
-   "2.54cm",
-   "25.4mm"
-  ],
-  [
-   "25.4mm",
-   "101.6q"
-  ],
-  [
-   "101.6q",
-   "1in"
-  ],
-  [
-   "1in",
-   "6pc"
-  ],
-  [
-   "6pc",
-   "72pt"
-  ],
-  [
-   "72pt",
-   "96px"
-  ]
- ],
- "minmax": [
-  [
-   "min(1px)",
-   "1px",
-   20
-  ],
-  [
-   "min(1cm)",
-   "1cm",
-   20
-  ],
-  [
-   "min(1mm)",
-   "1mm",
-   20
-  ],
-  [
-   "min(1Q)",
-   "1Q",
-   20
-  ],
-  [
-   "min(1in)",
-   "1in",
-   20
-  ],
-  [
-   "min(1pc)",
-   "1pc",
-   20
-  ],
-  [
-   "min(1pt)",
-   "1pt",
-   20
-  ],
-  [
-   "min(1em)",
-   "1em",
-   20
-  ],
-  [
-   "min(1ex)",
-   "1ex",
-   20
-  ],
-  [
-   "min(1ch)",
-   "1ch",
-   20
-  ],
-  [
-   "min(1rem)",
-   "1rem",
-   20
-  ],
-  [
-   "min(1vh)",
-   "1vh",
-   20
-  ],
-  [
-   "min(1vw)",
-   "1vw",
-   20
-  ],
-  [
-   "min(1vmin)",
-   "1vmin",
-   20
-  ],
-  [
-   "min(1vmax)",
-   "1vmax",
-   20
-  ],
-  [
-   "max(1px)",
-   "1px",
-   20
-  ],
-  [
-   "max(1cm)",
-   "1cm",
-   20
-  ],
-  [
-   "max(1mm)",
-   "1mm",
-   20
-  ],
-  [
-   "max(1Q)",
-   "1Q",
-   20
-  ],
-  [
-   "max(1in)",
-   "1in",
-   20
-  ],
-  [
-   "max(1pc)",
-   "1pc",
-   20
-  ],
-  [
-   "max(1pt)",
-   "1pt",
-   20
-  ],
-  [
-   "max(1em)",
-   "1em",
-   20
-  ],
-  [
-   "max(1ex)",
-   "1ex",
-   20
-  ],
-  [
-   "max(1ch)",
-   "1ch",
-   20
-  ],
-  [
-   "max(1rem)",
-   "1rem",
-   20
-  ],
-  [
-   "max(1vh)",
-   "1vh",
-   20
-  ],
-  [
-   "max(1vw)",
-   "1vw",
-   20
-  ],
-  [
-   "max(1vmin)",
-   "1vmin",
-   20
-  ],
-  [
-   "max(1vmax)",
-   "1vmax",
-   20
-  ],
-  [
-   "min(1px, 2px)",
-   "1px",
-   20
-  ],
-  [
-   "min(1cm, 2cm)",
-   "1cm",
-   20
-  ],
-  [
-   "min(1mm, 2mm)",
-   "1mm",
-   20
-  ],
-  [
-   "min(1Q, 2Q)",
-   "1Q",
-   20
-  ],
-  [
-   "min(1in, 2in)",
-   "1in",
-   20
-  ],
-  [
-   "min(1pc, 2pc)",
-   "1pc",
-   20
-  ],
-  [
-   "min(1pt, 2pt)",
-   "1pt",
-   20
-  ],
-  [
-   "min(1em, 2em)",
-   "1em",
-   20
-  ],
-  [
-   "min(1ex, 2ex)",
-   "1ex",
-   20
-  ],
-  [
-   "min(1ch, 2ch)",
-   "1ch",
-   20
-  ],
-  [
-   "min(1rem, 2rem)",
-   "1rem",
-   20
-  ],
-  [
-   "min(1vh, 2vh)",
-   "1vh",
-   20
-  ],
-  [
-   "min(1vw, 2vw)",
-   "1vw",
-   20
-  ],
-  [
-   "min(1vmin, 2vmin)",
-   "1vmin",
-   20
-  ],
-  [
-   "min(1vmax, 2vmax)",
-   "1vmax",
-   20
-  ],
-  [
-   "max(1px, 2px)",
-   "2px",
-   20
-  ],
-  [
-   "max(1cm, 2cm)",
-   "2cm",
-   20
-  ],
-  [
-   "max(1mm, 2mm)",
-   "2mm",
-   20
-  ],
-  [
-   "max(1Q, 2Q)",
-   "2Q",
-   20
-  ],
-  [
-   "max(1in, 2in)",
-   "2in",
-   20
-  ],
-  [
-   "max(1pc, 2pc)",
-   "2pc",
-   20
-  ],
-  [
-   "max(1pt, 2pt)",
-   "2pt",
-   20
-  ],
-  [
-   "max(1em, 2em)",
-   "2em",
-   20
-  ],
-  [
-   "max(1ex, 2ex)",
-   "2ex",
-   20
-  ],
-  [
-   "max(1ch, 2ch)",
-   "2ch",
-   20
-  ],
-  [
-   "max(1rem, 2rem)",
-   "2rem",
-   20
-  ],
-  [
-   "max(1vh, 2vh)",
-   "2vh",
-   20
-  ],
-  [
-   "max(1vw, 2vw)",
-   "2vw",
-   20
-  ],
-  [
-   "max(1vmin, 2vmin)",
-   "2vmin",
-   20
-  ],
-  [
-   "max(1vmax, 2vmax)",
-   "2vmax",
-   20
-  ],
-  [
-   "min(95px, 1in)",
-   "95px",
-   20
-  ],
-  [
-   "max(95px, 1in)",
-   "1in",
-   20
-  ],
-  [
-   "min(15px, 1em)",
-   "15px",
-   20
-  ],
-  [
-   "min(25px, 1em)",
-   "20px",
-   20
-  ],
-  [
-   "max(15px, 1em)",
-   "20px",
-   20
-  ],
-  [
-   "max(25px, 1em)",
-   "25px",
-   20
-  ],
-  [
-   "min(15px, 1em)",
-   "10px",
-   10
-  ],
-  [
-   "max(15px, 2em)",
-   "20px",
-   10
-  ],
-  [
-   "min(25px, max(15px, 1em))",
-   "20px",
-   20
-  ],
-  [
-   "max(15px, min(25px, 1em))",
-   "20px",
-   20
-  ],
-  [
-   "calc(min(1em, 21px) + 10px)",
-   "30px",
-   20
-  ],
-  [
-   "calc(min(1em, 21px) - 10px)",
-   "10px",
-   20
-  ],
-  [
-   "calc(min(1em, 21px) * 2",
-   "40px",
-   20
-  ],
-  [
-   "calc(min(1em, 21px) / 2",
-   "10px",
-   20
-  ],
-  [
-   "calc(max(1em, 19px) + 10px)",
-   "30px",
-   20
-  ],
-  [
-   "calc(max(1em, 19px) - 10px)",
-   "10px",
-   20
-  ],
-  [
-   "calc(max(1em, 19px) * 2",
-   "40px",
-   20
-  ],
-  [
-   "calc(max(1em, 19px) / 2",
-   "10px",
-   20
-  ],
-  [
-   "calc(min(1em, 21px) + max(0.9em, 20px))",
-   "40px",
-   20
-  ],
-  [
-   "calc(min(1em + 1px, 22px) - max(0.9em, 20px))",
-   "1px",
-   20
-  ]
- ]
+ "notExtracted": 33
 }

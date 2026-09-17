@@ -2,17 +2,19 @@ package main
 
 // Does nome read a CSS length the way the CSS Values tests say?
 //
-// Two assertions, from two vendored WPT files -- see `test/css-lengths/`.
+// Five vendored WPT files -- see `test/css-lengths/`. Each is a SUITE with its
+// own context, because each declares its own font size and containing block.
+// Two row shapes:
 //
-//   computed  a value and what it computes to in a 200x100 viewport. The
-//             EXPECTED side is parsed by Go's own `strconv`, deliberately:
-//             scoring nome's parse against nome's parse would let a bug in it
-//             cancel itself out.
+//   computed  a value and what it computes to, as `<n>px`. The EXPECTED side
+//             is parsed by Go's own `strconv`, deliberately: scoring nome's
+//             parse against nome's parse would let a bug in it cancel itself
+//             out.
 //
-//   equal     two lengths the corpus says are the same, without saying what
-//             either one is. This is the only oracle that pins `cm`, `mm`,
-//             `Q`, `in`, `pt` and `pc` to the pixel, and it pins them as a
-//             chain rather than one at a time.
+//   equal     two values the file says have the same used value, without
+//             saying what either one is. This is the only oracle that pins
+//             `cm`, `mm`, `Q`, `in`, `pt` and `pc` to the pixel, and it pins
+//             them as a chain rather than one at a time.
 
 import (
 	"encoding/json"
@@ -27,24 +29,38 @@ import (
 	"strings"
 )
 
+type row struct {
+	A    string `json:"a"`
+	B    string `json:"b"`
+	Type string `json:"type"`
+	Font int32  `json:"font"`
+}
+
+type suite struct {
+	File string `json:"file"`
+	Mode string `json:"mode"`
+	Ctx  struct {
+		Font  int32 `json:"font"`
+		Basis int32 `json:"basis"`
+		Vw    int32 `json:"vw"`
+		Vh    int32 `json:"vh"`
+	} `json:"ctx"`
+	Rows []row `json:"rows"`
+}
+
 type corpus struct {
-	Viewport struct {
-		Width  int32 `json:"width"`
-		Height int32 `json:"height"`
-	} `json:"viewport"`
-	Computed [][]string        `json:"computed"`
-	Equal    [][]string        `json:"equal"`
-	Minmax   []json.RawMessage `json:"minmax"`
+	Suites       []suite `json:"suites"`
+	NotExtracted int     `json:"notExtracted"`
 }
 
 // context builds the `Cells` a relative unit is resolved against.
 //
 // THE FONT METRICS ARE THE HARNESS'S, NOT THE CORPUS'S, and they have to be:
 // `min(1ex, 2ex)` says nothing about what an ex is. They are set to plausible
-// fractions of the font size, and every row that uses them compares like with
+// fractions of the font size. Every row that uses them compares like with
 // like, so no choice of value can make a row pass or fail -- only a choice of
 // ZERO could, by making both sides zero, which is why they are not zero.
-func context(fontPx, vw, vh int32) *port.Cells {
+func context(fontPx, basisPx, vw, vh int32) *port.Cells {
 	c := port.NewCells()
 	for i := int32(0); i < cssvalues.CtxSize(); i++ {
 		port.CellsPush(c, 0)
@@ -64,7 +80,7 @@ func context(fontPx, vw, vh int32) *port.Cells {
 	set(cssvalues.CxRlh(), 16*64*3/2)
 	set(cssvalues.CxVw(), vw)
 	set(cssvalues.CxVh(), vh)
-	set(cssvalues.CxBasis(), 100*64)
+	set(cssvalues.CxBasis(), basisPx)
 	set(cssvalues.CxBasisOk(), 1)
 	return c
 }
@@ -72,19 +88,22 @@ func context(fontPx, vw, vh int32) *port.Cells {
 // resolve runs a value all the way through: tokenize, compile to a math
 // program, evaluate against a context. A plain `10px` takes the same path as
 // `calc(1em + 2px)`, which is the point of the math layer having one entry.
-func resolve(src string, ctx *port.Cells) (int32, bool) {
+// Answers the type as well as the value, because `sign(-1px)` is a number and
+// a row that compared only numbers would not notice.
+func resolve(src string, ctx *port.Cells) (int32, int32, bool) {
 	b := []byte(src)
 	toks := port.NewCells()
 	csstokens.CssTokenize(toks, b)
 	prog, ops := port.NewCells(), port.NewCells()
 	if cssvalues.ParseMath(prog, ops, b, toks) != 1 {
-		return 0, false
+		return 0, 0, false
 	}
 	stack := port.NewCells()
-	if cssvalues.EvalMath(stack, prog, ctx) != cssvalues.EvLength() {
-		return 0, false
+	t := cssvalues.EvalMath(stack, prog, ctx)
+	if t == cssvalues.EvInvalid() {
+		return 0, 0, false
 	}
-	return cssvalues.MathValue(stack), true
+	return t, cssvalues.MathValue(stack), true
 }
 
 // wantPx reads the corpus's expected `<n>px` with Go's own arithmetic.
@@ -126,8 +145,23 @@ func dump(c *port.Cells) []int32 {
 	return out
 }
 
-func show(v int32) string {
+func show(t, v int32) string {
+	if t == cssvalues.EvNumber() {
+		return fmt.Sprintf("number %d (%.4f)", v, float64(v)/1000000)
+	}
 	return fmt.Sprintf("%d/64px (%.4f)", v, float64(v)/64)
+}
+
+// nomeType says whether nome has a value type for what the corpus labelled
+// this row. THE LABEL IS THE CORPUS'S OWN, which is what makes this a filter
+// rather than an excuse: a row marked `{type:'time'}` is asking about seconds,
+// and nome has no time value because a page has no timeline.
+func nomeType(t string) bool {
+	switch t {
+	case "", "number", "integer", "length":
+		return true
+	}
+	return false
 }
 
 func main() {
@@ -142,22 +176,21 @@ func main() {
 		fmt.Println("  SKIP lengths.json unreadable")
 		return
 	}
-	vw, vh := c.Viewport.Width*64, c.Viewport.Height*64
-	ctx := context(16*64, vw, vh)
 	if strings.HasPrefix(filter, "=") {
 		src := filter[1:]
+		ctx := context(16*64, 100*64, 200*64, 100*64)
 		b := []byte(src)
 		toks := port.NewCells()
 		csstokens.CssTokenize(toks, b)
 		prog, ops := port.NewCells(), port.NewCells()
 		pm := cssvalues.ParseMath(prog, ops, b, toks)
-		got, ok := resolve(src, ctx)
+		t, v, ok := resolve(src, ctx)
 		fmt.Printf("  %q -> parse %d, program %v; %s (ok %v)\n",
-			src, pm, dump(prog), show(got), ok)
+			src, pm, dump(prog), show(t, v), ok)
 		return
 	}
 	skip := exclusions(filepath.Join(dir, "exclusions.txt"))
-	pass, fail, excluded := 0, 0, 0
+	pass, fail, excluded, otherType, within := 0, 0, 0, 0, 0
 	buckets := map[string]int{}
 	shown := 0
 	note := func(kind, what, want, got string) {
@@ -168,88 +201,96 @@ func main() {
 			fmt.Printf("    %s: %s\n      want %s, got %s\n", kind, what, want, got)
 		}
 	}
-	for _, row := range c.Computed {
-		if filter != "" && !strings.Contains(row[0], filter) {
-			continue
+	for _, s := range c.Suites {
+		for _, r := range s.Rows {
+			what := r.A
+			if s.Mode == "equal" {
+				what = r.A + " == " + r.B
+			}
+			if filter != "" && !strings.Contains(what, filter) {
+				continue
+			}
+			if !nomeType(r.Type) {
+				otherType++
+				continue
+			}
+			if skip[r.A] {
+				excluded++
+				continue
+			}
+			font := s.Ctx.Font
+			if r.Font != 0 {
+				font = r.Font
+			}
+			ctx := context(font*64, s.Ctx.Basis*64, s.Ctx.Vw*64, s.Ctx.Vh*64)
+			at, av, aok := resolve(r.A, ctx)
+			if !aok {
+				note("refused", what, r.B, "refused")
+				continue
+			}
+			if s.Mode == "computed" {
+				want, ok := wantPx(r.B)
+				if !ok {
+					note("unreadable-expectation", what, r.B, "")
+					continue
+				}
+				if at != cssvalues.EvLength() || av != want {
+					note("wrong-value", what, show(cssvalues.EvLength(), want),
+						show(at, av))
+					continue
+				}
+				pass++
+				continue
+			}
+			bt, bv, bok := resolve(r.B, ctx)
+			if !bok {
+				note("refused-expectation", what, r.B, "refused")
+				continue
+			}
+			if at != bt {
+				note("not-equal", what, show(bt, bv), show(at, av))
+				continue
+			}
+			// WITHIN ONE LAYOUT UNIT IS A PASS, AND IS COUNTED SEPARATELY.
+			// A row like `round(10cm,6cm) == 12cm` asks whether two
+			// spellings of the same physical length agree; in a float engine
+			// they do exactly, and in nome each literal is rounded to 1/64 of
+			// a pixel first, so they can land a 64th apart. That is the
+			// documented cost of SPEC 7's integer arithmetic, not a defect --
+			// but it is also exactly how a real defect would start, so the
+			// number of rows that need the tolerance is printed every run.
+			if av != bv {
+				d := av - bv
+				if d < 0 {
+					d = -d
+				}
+				if d > 1 || at != cssvalues.EvLength() {
+					note("not-equal", what, show(bt, bv), show(at, av))
+					continue
+				}
+				within++
+			}
+			pass++
 		}
-		if skip[row[0]] {
-			excluded++
-			continue
-		}
-		want, ok := wantPx(row[1])
-		if !ok {
-			note("unreadable-expectation", row[0], row[1], "")
-			continue
-		}
-		got, ok := resolve(row[0], ctx)
-		if !ok {
-			note("refused-a-length", row[0], show(want), "refused")
-			continue
-		}
-		if got != want {
-			note("wrong-length", row[0], show(want), show(got))
-			continue
-		}
-		pass++
-	}
-	for _, row := range c.Equal {
-		what := row[0] + " == " + row[1]
-		if filter != "" && !strings.Contains(what, filter) {
-			continue
-		}
-		if skip[what] {
-			excluded++
-			continue
-		}
-		a, aok := resolve(row[0], ctx)
-		b, bok := resolve(row[1], ctx)
-		if !aok || !bok {
-			note("refused-a-length", what, "two lengths", "refused")
-			continue
-		}
-		if a != b {
-			note("not-equal", what, show(a), show(b))
-			continue
-		}
-		pass++
-	}
-	// The min/max rows carry their own font size, because the file changes it
-	// partway down and the rows after the change mean something different.
-	for _, raw := range c.Minmax {
-		var row []interface{}
-		if json.Unmarshal(raw, &row) != nil || len(row) != 3 {
-			continue
-		}
-		spec, _ := row[0].(string)
-		want, _ := row[1].(string)
-		fontF, _ := row[2].(float64)
-		what := spec + " == " + want
-		if filter != "" && !strings.Contains(what, filter) {
-			continue
-		}
-		if skip[spec] {
-			excluded++
-			continue
-		}
-		mctx := context(int32(fontF)*64, vw, vh)
-		a, aok := resolve(spec, mctx)
-		b, bok := resolve(want, mctx)
-		if !aok || !bok {
-			note("refused-a-length", what, "two lengths", "refused")
-			continue
-		}
-		if a != b {
-			note("not-equal", what, show(b), show(a))
-			continue
-		}
-		pass++
 	}
 	total := pass + fail
 	fmt.Printf("  lengths: %d of %d (%.1f%%)\n", pass, total,
 		100*float64(pass)/float64(total))
+	if within > 0 {
+		fmt.Printf("    %d passed within one 64th of a pixel, not exactly -- see README\n",
+			within)
+	}
+	if otherType > 0 {
+		fmt.Printf("    %d rows are for a value type nome has none of -- see README\n",
+			otherType)
+	}
 	if excluded > 0 {
 		fmt.Printf("    %d excluded, see exclusions.txt -- each names a reason\n",
 			excluded)
+	}
+	if c.NotExtracted > 0 {
+		fmt.Printf("    %d assertions are built by a JavaScript loop and are not extracted\n",
+			c.NotExtracted)
 	}
 	type kv struct {
 		k string

@@ -759,12 +759,17 @@ live with it.
     metrics, page box, percentage basis). Neither half collapses into the
     other — `min(15px, 1em)` cannot be folded without a font size, and the
     cascade runs one declaration against many elements.
-    Gate: `bb lengths` — 121 of 121, nothing excluded.
-  - [ ] The CSS Values math functions that are not algebra: `round()`,
-    `mod()`, `rem()`, `abs()`, `sign()` are integer work and can land any
-    time; `sqrt()`, `pow()`, `hypot()`, `exp()`, `log()` and the trigonometric
-    ones are not, and SPEC §7 has to say what their evaluation order and
-    rounding are before any of them is written.
+  - [x] `round()` with all four strategies, `mod()`, `rem()`, `abs()` and
+    `sign()`. The strategy rides in the opcode, which keeps the operator
+    stack two cells wide and keeps the argument count counting arguments.
+    Gate: `bb lengths` — 340 of 340 over five vendored WPT files.
+  - [ ] An angle value type. Nothing consumes one yet — `hsl()` reads its own
+    hue, correctly, because a hue wraps and a rotation does not — so the scale
+    to carry a degree at has no requirement to be chosen against until
+    transforms and gradients land. Twelve corpus rows are waiting on it.
+  - [ ] `sqrt()`, `pow()`, `hypot()`, `exp()`, `log()` and the trigonometric
+    functions. Not integer work: SPEC §7 has to say what their evaluation
+    order and rounding are, across four languages, before any is written.
   - [ ] The property grammars themselves — which properties exist, and what
     each one accepts. Wants the stylesheet arena from P2.9.
   - [ ] Color 4's wider `hsl()` (bare numbers for saturation and lightness,
@@ -1034,6 +1039,9 @@ would rather kin stayed still).
 | [ ] | D42 | A probe that decides whether to emit must not itself emit | `a&amp;b` came out `charref, "a", "b"`: deciding whether to flush the pending text requires knowing whether this is a reference, and finding that out had already emitted one. The parse functions are pure and the caller emits |
 | [ ] | D40 | Go's unit is `{:name <package> :qualified <import path>}` on the target, not a kin change | kin already carries both: `unit-import` reads `:qualified` for a header, `default-cross-unit` reads `:name` for a reference. The target describes its own language, as `:reserved` and `:local-name` do |
 | [ ] | D41 | `emit` always emits every source, never one | A namespace resolves a reference against what another EXPORTS, and a generated namespace's exports exist only once it is analysed. `emit-all!` walks the DAG and is atomic over the batch |
+| [ ] | D101 | A row that is right to within one 64th of a pixel passes, and the count of them prints | `round(10cm,6cm) == 12cm` asks whether two spellings of one physical length agree. A float engine says yes exactly; nome rounds each literal to the layout unit first, so they can land a 64th apart. That is SPEC 7's documented cost, not a defect -- and it is also how a defect would start, so the number is on every run and two is what it should be |
+| [ ] | D100 | There is no infinity and no NaN: an infinite result saturates and a NaN one invalidates the declaration | CSS Values 4 gives both a meaning and a 32-bit integer has neither. The alternative is a float in the middle of every length, which costs the identity gate. SPEC 7 states the divergence and `test/css-lengths/exclusions.txt` names the nineteen conformance rows it costs |
+| [ ] | D99 | A bare `0` is a NUMBER here, and the property grammar is what may also take it as a length | The first version answered `lk-px`, on the grounds that `margin: 0` means zero pixels -- which is true and is still the wrong place to decide it, because `mod(0, 2)` is a number modulo a number and a layer that had already called the zero a length made it a type error. What `0` IS depends on where it is written |
 | [ ] | D98 | `cells-drop` truncates TO a length and every use of it in the math layer wanted `remove n` | The two agree exactly when the stack holds only what is being popped, so the first test that failed was the first test with anything nested in it -- and the program it built was correct, which is what made it look like a parser bug. `pop-cells` is the only caller now |
 | [ ] | D97 | A math function is PARSED into a postfix program and EVALUATED against a context, and the halves do not collapse | `min(15px, 1em)` cannot be folded without a font size, so parsing cannot answer it; the cascade runs one declaration against many elements, so evaluating must not re-parse. The parse uses an explicit operator stack for D83's reason: nesting depth is a document's to choose and a call stack is not a stylesheet's to spend |
 | [ ] | D96 | EOF closes an unterminated math function, because CSS Syntax says it does | Not a leniency: WPT's own corpus writes `calc(min(1em, 21px) * 2` with no closing parenthesis and means forty pixels by it. A parser that refused it would be refusing a test that every browser passes |

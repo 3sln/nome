@@ -1279,13 +1279,28 @@ pub fn resolve_viewport(kind: i32, v: i32, vw: i32, vh: i32, vertical: i32) -> i
     return 0;
 }
 pub(crate) fn scaled_quot(n: i32, d: i32) -> i32 {
-    // `n / d` at `one`, for `0 <= n < d`, exact and rounded.
+    // `n / d` at `one`, for `0 <= n < d`, rounded.
     // 
     // LONG DIVISION IN BASE A HUNDRED, three digits of it, because
     // `n * one` does not fit an i32 and `n / d * one` throws the
     // fraction away -- and the fraction is the whole point. Radians
-    // are the only caller so far: 180/pi is not a ratio of small
-    // integers, so a degree has to be recovered a digit at a time.
+    // were the first caller: 180/pi is not a ratio of small integers,
+    // so a degree has to be recovered a digit at a time.
+    // 
+    // A REMAINDER TIMES A HUNDRED HAS TO FIT, so a divisor past
+    // twenty million is shifted down four bits at a time first, along
+    // with the numerator. That costs at most one part in twenty
+    // million -- under one unit of the answer -- and it is what makes
+    // `calc(1px / 2000)` a division rather than an overflow.
+    let mut nn: i32 = n;
+    let mut dd: i32 = d;
+    while dd > 20000000 {
+        nn = nn / 16;
+        dd = dd / 16;
+    }
+    return small_quot(nn, dd);
+}
+pub(crate) fn small_quot(n: i32, d: i32) -> i32 {
     let mut r: i32 = n;
     let mut acc: i32 = 0;
     let mut k: i32 = 0;
@@ -1297,6 +1312,9 @@ pub(crate) fn scaled_quot(n: i32, d: i32) -> i32 {
     }
     if (2 * r) >= d {
         acc += 1;
+    }
+    if acc > one() {
+        return one();
     }
     return acc;
 }
@@ -1339,20 +1357,19 @@ pub(crate) fn unit_den(b: &[u8], at: i32, end: i32) -> i32 {
 pub fn dimension_kind(mut out: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, i: i32) -> i32 {
     // One component value as a kind and one number, pushed onto `out`.
     // 
-    // A UNITLESS ZERO IS A LENGTH and every other bare number is not.
-    // CSS says so for lengths, and the caller cannot tell the two
-    // apart afterwards, so the distinction is made here: `0` answers
-    // `lk-px`, `1` answers `lk-number`.
+    // A UNITLESS ZERO IS A NUMBER HERE, and the property grammar is
+    // what may also accept it as a length. The first version answered
+    // `lk-px` for it, on the grounds that `margin: 0` means zero
+    // pixels -- which is true and is still the wrong place to decide
+    // it: `mod(0, 2)` is a number modulo a number, and a layer that
+    // had already called the zero a length made it a type error.
+    // What `0` IS depends on where it is written, so this answers
+    // what it is written AS.
     let k: i32 = crate::port::cells_at(toks, i);
     let at: i32 = crate::port::cells_at(toks, i + 1);
     let span: i32 = crate::port::cells_at(toks, i + 2);
     if k == ct_number() {
-        let v: i32 = number_value(b, at, span);
-        if v == 0 {
-            crate::port::cells_push(out, 0);
-            return lk_px();
-        }
-        crate::port::cells_push(out, v);
+        crate::port::cells_push(out, number_value(b, at, span));
         return lk_number();
     }
     if k == ct_percentage() {
@@ -1452,6 +1469,62 @@ pub fn pg_max() -> i32 {
 }
 pub fn pg_clamp() -> i32 {
     return 8;
+}
+pub fn pg_round_nearest() -> i32 {
+    return 9;
+}
+pub fn pg_round_up() -> i32 {
+    return 10;
+}
+pub fn pg_round_down() -> i32 {
+    return 11;
+}
+pub fn pg_round_zero() -> i32 {
+    return 12;
+}
+pub fn pg_mod() -> i32 {
+    return 13;
+}
+pub fn pg_rem() -> i32 {
+    return 14;
+}
+pub fn pg_abs() -> i32 {
+    return 15;
+}
+pub fn pg_sign() -> i32 {
+    return 16;
+}
+pub(crate) fn is_round(op: i32) -> i32 {
+    if op < pg_round_nearest() {
+        return 0;
+    }
+    if op > pg_round_zero() {
+        return 0;
+    }
+    return 1;
+}
+pub(crate) fn arity_of(op: i32) -> i32 {
+    // How many arguments a fixed-arity function takes, or 0 for one
+    // that takes as many as it is given.
+    if is_round(op) == 1 {
+        return 2;
+    }
+    if op == pg_mod() {
+        return 2;
+    }
+    if op == pg_rem() {
+        return 2;
+    }
+    if op == pg_abs() {
+        return 1;
+    }
+    if op == pg_sign() {
+        return 1;
+    }
+    if op == pg_clamp() {
+        return 3;
+    }
+    return 0;
 }
 pub(crate) fn mo_lparen() -> i32 {
     return 20;
@@ -1623,31 +1696,45 @@ pub(crate) fn math_name(b: &[u8], toks: &mut crate::port::Cells, i: i32) -> i32 
     if fn_name_is(b, toks, i, 3, 109, 97, 120, -1) == 1 {
         return pg_max();
     }
-    if fn_name_is_clamp(b, toks, i) == 1 {
+    if fn_name_is(b, toks, i, 3, 109, 111, 100, -1) == 1 {
+        return pg_mod();
+    }
+    if fn_name_is(b, toks, i, 3, 114, 101, 109, -1) == 1 {
+        return pg_rem();
+    }
+    if fn_name_is(b, toks, i, 3, 97, 98, 115, -1) == 1 {
+        return pg_abs();
+    }
+    if fn_name_is(b, toks, i, 4, 115, 105, 103, 110) == 1 {
+        return pg_sign();
+    }
+    if word_is(b, toks, i, 5, 0) == 1 {
         return pg_clamp();
+    }
+    if word_is(b, toks, i, 5, 1) == 1 {
+        return pg_round_nearest();
     }
     return -1;
 }
-pub(crate) fn fn_name_is_clamp(b: &[u8], toks: &mut crate::port::Cells, i: i32) -> i32 {
-    // `clamp` is five code points, one past what `name-eq4` holds.
-    let at: i32 = crate::port::cells_at(toks, i + 1);
-    let end: i32 = (at + crate::port::cells_at(toks, i + 2)) - 1;
-    let mut j: i32 = at;
-    let mut k: i32 = 0;
-    while j < end {
-        if k >= 5 {
-            return 0;
-        }
-        if fold(name_cp(b, j, end)) != clamp_byte(k) {
-            return 0;
-        }
-        j = name_next(b, j, end);
-        k += 1;
+pub(crate) fn long_byte(which: i32, k: i32) -> i32 {
+    // The longer names, spelled out: `clamp`, `round`, and `round`'s
+    // three strategies that are not the default.
+    if which == 0 {
+        return clamp_byte(k);
     }
-    if k != 5 {
-        return 0;
+    if which == 1 {
+        return round_byte(k);
     }
-    return 1;
+    if which == 2 {
+        return nearest_byte(k);
+    }
+    if which == 3 {
+        return tozero_byte(k);
+    }
+    if which == 4 {
+        return down_byte(k);
+    }
+    return up_byte(k);
 }
 pub(crate) fn clamp_byte(k: i32) -> i32 {
     if k == 0 {
@@ -1663,6 +1750,123 @@ pub(crate) fn clamp_byte(k: i32) -> i32 {
         return 109;
     }
     return 112;
+}
+pub(crate) fn round_byte(k: i32) -> i32 {
+    if k == 0 {
+        return 114;
+    }
+    if k == 1 {
+        return 111;
+    }
+    if k == 2 {
+        return 117;
+    }
+    if k == 3 {
+        return 110;
+    }
+    return 100;
+}
+pub(crate) fn nearest_byte(k: i32) -> i32 {
+    if k == 0 {
+        return 110;
+    }
+    if k == 1 {
+        return 101;
+    }
+    if k == 2 {
+        return 97;
+    }
+    if k == 3 {
+        return 114;
+    }
+    if k == 4 {
+        return 101;
+    }
+    if k == 5 {
+        return 115;
+    }
+    return 116;
+}
+pub(crate) fn tozero_byte(k: i32) -> i32 {
+    if k == 0 {
+        return 116;
+    }
+    if k == 1 {
+        return 111;
+    }
+    if k == 2 {
+        return 45;
+    }
+    if k == 3 {
+        return 122;
+    }
+    if k == 4 {
+        return 101;
+    }
+    if k == 5 {
+        return 114;
+    }
+    return 111;
+}
+pub(crate) fn down_byte(k: i32) -> i32 {
+    if k == 0 {
+        return 100;
+    }
+    if k == 1 {
+        return 111;
+    }
+    if k == 2 {
+        return 119;
+    }
+    return 110;
+}
+pub(crate) fn up_byte(k: i32) -> i32 {
+    if k == 0 {
+        return 117;
+    }
+    return 112;
+}
+pub(crate) fn span_is_word(b: &[u8], at: i32, end: i32, size: i32, which: i32) -> i32 {
+    // A decoded name against one of the spelled-out words.
+    let mut j: i32 = at;
+    let mut k: i32 = 0;
+    while j < end {
+        if k >= size {
+            return 0;
+        }
+        if fold(name_cp(b, j, end)) != long_byte(which, k) {
+            return 0;
+        }
+        j = name_next(b, j, end);
+        k += 1;
+    }
+    if k != size {
+        return 0;
+    }
+    return 1;
+}
+pub(crate) fn word_is(b: &[u8], toks: &mut crate::port::Cells, i: i32, size: i32, which: i32) -> i32 {
+    // A FUNCTION token's name -- its span less the `(`.
+    let at: i32 = crate::port::cells_at(toks, i + 1);
+    return span_is_word(b, at, (at + crate::port::cells_at(toks, i + 2)) - 1, size, which);
+}
+pub(crate) fn strategy_of(b: &[u8], toks: &mut crate::port::Cells, i: i32) -> i32 {
+    // `round`'s optional first argument, as the opcode it selects.
+    let at: i32 = crate::port::cells_at(toks, i + 1);
+    let end: i32 = at + crate::port::cells_at(toks, i + 2);
+    if span_is_word(b, at, end, 7, 2) == 1 {
+        return pg_round_nearest();
+    }
+    if span_is_word(b, at, end, 7, 3) == 1 {
+        return pg_round_zero();
+    }
+    if span_is_word(b, at, end, 4, 4) == 1 {
+        return pg_round_down();
+    }
+    if span_is_word(b, at, end, 2, 5) == 1 {
+        return pg_round_up();
+    }
+    return -1;
 }
 pub(crate) fn precedence(op: i32) -> i32 {
     if op == pg_add() {
@@ -1745,8 +1949,9 @@ pub(crate) fn close_group(mut prog: &mut crate::port::Cells, mut ops: &mut crate
         }
         return 1;
     }
-    if mark == pg_clamp() {
-        if argc != 3 {
+    let want: i32 = arity_of(mark);
+    if want > 0 {
+        if argc != want {
             return 0;
         }
         emit_op(prog, mark, 0);
@@ -1836,6 +2041,12 @@ pub(crate) fn run_math(mut prog: &mut crate::port::Cells, mut ops: &mut crate::p
                 crate::port::cells_push(ops, name);
                 crate::port::cells_push(ops, 1);
                 i += 3;
+            } else if k == ct_ident() {
+                let past: i32 = take_strategy(b, toks, ops, i, n);
+                if past < 0 {
+                    return 0;
+                }
+                i = past;
             } else if k == ct_lparen() {
                 crate::port::cells_push(ops, mo_lparen());
                 crate::port::cells_push(ops, 1);
@@ -1899,14 +2110,30 @@ pub(crate) fn div_one(a: i32, b: i32) -> i32 {
     // out. Saturating, because dividing by a millionth is a thing a
     // stylesheet can ask for and an i32 is not a thing that can
     // answer it.
-    let q: i32 = a / b;
+    // 
+    // THE INTEGER PART AND THE FRACTION ARE SEPARATE DIVISIONS. The
+    // first version multiplied the remainder up before dividing,
+    // which works while the divisor is small and does not for
+    // `100% / 15` -- where the divisor is fifteen million.
+    if b == 0 {
+        return 0;
+    }
+    let mut aa: i32 = a;
+    let mut bb: i32 = b;
+    let mut sign: i32 = 1;
+    if aa < 0 {
+        aa = 0 - aa;
+        sign = 0 - sign;
+    }
+    if bb < 0 {
+        bb = 0 - bb;
+        sign = 0 - sign;
+    }
+    let q: i32 = aa / bb;
     if q > 1200 {
-        return px_limit();
+        return sign * px_limit();
     }
-    if q < -1200 {
-        return 0 - px_limit();
-    }
-    return clamp_px((q * one()) + mul_div_signed(a % b, one(), b));
+    return sign * clamp_px((q * one()) + scaled_quot(aa % bb, bb));
 }
 pub(crate) fn st_sort(stack: &mut crate::port::Cells, depth: i32) -> i32 {
     // The sort of the entry `depth` from the top, counting from one.
@@ -2087,6 +2314,40 @@ pub fn eval_math(mut stack: &mut crate::port::Cells, prog: &mut crate::port::Cel
                     return ev_invalid();
                 }
             }
+            if is_round(op) == 1 {
+                if crate::port::cells_len(stack) < 4 {
+                    return ev_invalid();
+                }
+                if eval_round(stack, op) == 0 {
+                    return ev_invalid();
+                }
+            }
+            if op == pg_mod() {
+                if crate::port::cells_len(stack) < 4 {
+                    return ev_invalid();
+                }
+                if eval_modrem(stack, 1) == 0 {
+                    return ev_invalid();
+                }
+            }
+            if op == pg_rem() {
+                if crate::port::cells_len(stack) < 4 {
+                    return ev_invalid();
+                }
+                if eval_modrem(stack, 0) == 0 {
+                    return ev_invalid();
+                }
+            }
+            if op == pg_abs() {
+                if eval_unary(stack, op) == 0 {
+                    return ev_invalid();
+                }
+            }
+            if op == pg_sign() {
+                if eval_unary(stack, op) == 0 {
+                    return ev_invalid();
+                }
+            }
             if op == pg_min() {
                 if eval_pick(stack, crate::port::cells_at(prog, j + 1), 0) == 0 {
                     return ev_invalid();
@@ -2112,11 +2373,12 @@ pub fn math_value(stack: &mut crate::port::Cells) -> i32 {
     return crate::port::cells_at(stack, 1);
 }
 pub fn math_probe(mut prog: &mut crate::port::Cells, mut ops: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut ctx: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells) -> i32 {
-    // The third number for the identity gate. The gate feeds it
-    // `clamp(1em, calc(2.54cm / 3 + 10%), 90px)`, which walks every
-    // path that could round differently between languages: a font-
-    // relative unit, a physical one, a division, a percentage against
-    // a basis, and a three-way comparison to pick among them.
+    // The third number for the identity gate. The gate feeds it one
+    // expression that walks every path that could round differently
+    // between languages: a font-relative unit, a physical one, a
+    // division, a percentage against a basis, a three-way comparison,
+    // a floored modulo of a negative, a rounding strategy, and a
+    // sign.
     let mut i: i32 = 0;
     while i < ctx_size() {
         crate::port::cells_push(ctx, 0);
@@ -2133,4 +2395,159 @@ pub fn math_probe(mut prog: &mut crate::port::Cells, mut ops: &mut crate::port::
         return 0 - sort;
     }
     return math_value(stack);
+}
+pub(crate) fn take_strategy(b: &[u8], toks: &mut crate::port::Cells, mut ops: &mut crate::port::Cells, i: i32, n: i32) -> i32 {
+    // `round(up, 101, 10)`: the strategy replaces the mark's opcode
+    // and takes its comma with it, so the argument count keeps
+    // counting arguments. Answers where to carry on, or -1.
+    // 
+    // ONLY IN THE FIRST ARGUMENT OF A `round`, which is the only
+    // place the grammar puts an ident: `round(1, up)` is not a
+    // rounding strategy, it is a mistake, and the argument count is
+    // what tells them apart.
+    if crate::port::cells_len(ops) < 2 {
+        return -1;
+    }
+    let top: i32 = crate::port::cells_len(ops) - 2;
+    if is_round(crate::port::cells_at(ops, top)) == 0 {
+        return -1;
+    }
+    if crate::port::cells_at(ops, top + 1) != 1 {
+        return -1;
+    }
+    let op: i32 = strategy_of(b, toks, i);
+    if op < 0 {
+        return -1;
+    }
+    crate::port::cells_set(ops, top, op);
+    let past: i32 = no_space(toks, i + 3, n);
+    if past >= n {
+        return -1;
+    }
+    if crate::port::cells_at(toks, past) != ct_comma() {
+        return -1;
+    }
+    return past + 3;
+}
+pub(crate) fn floor_mul(a: i32, m: i32) -> i32 {
+    // The largest multiple of `m` that is not above `a`, for `m > 0`.
+    // 
+    // ALL FOUR LANGUAGES TRUNCATE TOWARD ZERO, so a negative `a`
+    // needs the quotient pushed down by one -- which is the whole
+    // difference between `mod` and `rem` further down, made once
+    // here.
+    let mut q: i32 = a / m;
+    if (a % m) < 0 {
+        q -= 1;
+    }
+    return q * m;
+}
+pub(crate) fn eval_round(mut stack: &mut crate::port::Cells, op: i32) -> i32 {
+    // `round(strategy, A, B)` answers the multiple of B the strategy
+    // picks. Ties go UP -- toward positive infinity, not away from
+    // zero -- which is CSS Values 4's rule and is why `round(10%,
+    // 1px)` against a 75px basis is 8px rather than 7px.
+    let ta: i32 = st_sort(stack, 2);
+    let tb: i32 = st_sort(stack, 1);
+    let a: i32 = st_value(stack, 2);
+    let b: i32 = st_value(stack, 1);
+    pop_cells(stack, 4);
+    if ta != tb {
+        return 0;
+    }
+    if b == 0 {
+        return 0;
+    }
+    let mut m: i32 = b;
+    if m < 0 {
+        m = 0 - m;
+    }
+    let low: i32 = floor_mul(a, m);
+    let mut high: i32 = low + m;
+    if low == a {
+        high = a;
+    }
+    if op == pg_round_down() {
+        push_entry(stack, ta, low);
+        return 1;
+    }
+    if op == pg_round_up() {
+        push_entry(stack, ta, high);
+        return 1;
+    }
+    if op == pg_round_zero() {
+        if a < 0 {
+            push_entry(stack, ta, high);
+            return 1;
+        }
+        push_entry(stack, ta, low);
+        return 1;
+    }
+    if (a - low) < (high - a) {
+        push_entry(stack, ta, low);
+        return 1;
+    }
+    push_entry(stack, ta, high);
+    return 1;
+}
+pub(crate) fn eval_modrem(mut stack: &mut crate::port::Cells, floored: i32) -> i32 {
+    // `mod` takes the sign of the DIVISOR and `rem` the sign of the
+    // dividend, which is the only difference between them: `mod(-18,
+    // 5)` is 2 and `rem(-18, 5)` is -3.
+    let ta: i32 = st_sort(stack, 2);
+    let tb: i32 = st_sort(stack, 1);
+    let a: i32 = st_value(stack, 2);
+    let b: i32 = st_value(stack, 1);
+    pop_cells(stack, 4);
+    if ta != tb {
+        return 0;
+    }
+    if b == 0 {
+        return 0;
+    }
+    if floored == 0 {
+        push_entry(stack, ta, a % b);
+        return 1;
+    }
+    let mut m: i32 = b;
+    if m < 0 {
+        m = 0 - m;
+    }
+    let r: i32 = a - floor_mul(a, m);
+    if b < 0 {
+        if r == 0 {
+            push_entry(stack, ta, 0);
+            return 1;
+        }
+        push_entry(stack, ta, r - m);
+        return 1;
+    }
+    push_entry(stack, ta, r);
+    return 1;
+}
+pub(crate) fn eval_unary(mut stack: &mut crate::port::Cells, op: i32) -> i32 {
+    // `abs` keeps the type it was given; `sign` answers a NUMBER
+    // whatever it was given, which is what makes `1 / sign(x)` the
+    // corpus's way of asking which zero a zero is.
+    let t: i32 = st_sort(stack, 1);
+    let v: i32 = st_value(stack, 1);
+    pop_cells(stack, 2);
+    if op == pg_abs() {
+        if v < 0 {
+            push_entry(stack, t, 0 - v);
+            return 1;
+        }
+        push_entry(stack, t, v);
+        return 1;
+    }
+    if v > 0 {
+        push_entry(stack, ev_number(), one());
+        return 1;
+    }
+    if v < 0 {
+        push_entry(stack, ev_number(), 0 - one());
+        return 1;
+    }
+    push_entry(stack, ev_number(), 0);
+    return 1;
 }

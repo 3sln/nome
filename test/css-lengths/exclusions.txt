@@ -1,9 +1,61 @@
-# Inputs this harness does not score, each with the reason it cannot.
+# Rows this harness does not score, each with the reason it cannot.
 #
 # SAME RULE AS EVERY OTHER EXCLUSIONS FILE HERE: an entry names a capability
-# nome does not have yet or a question the corpus asks of something other than
+# nome does not have or a question the corpus asks of something other than
 # what is under test. It never names an inconvenience. The count prints on
 # every run.
+
+# --- INFINITY AND NAN, which nome's arithmetic does not have -------------
 #
-# EMPTY, and it was not when it was written: the six `calc()` rows that lived
-# here came back when the math functions landed.
+# SPEC 7 carries every number as a 32-bit integer, and an integer has no
+# infinity and no NaN. CSS Values 4 gives both a meaning inside a math
+# function, so this is a real divergence and SPEC 7 states it in those words
+# (amended 2026-09-16): a value that would be infinite saturates at the
+# engine's limit, and one that would be NaN makes the declaration invalid.
+#
+# What that costs is these rows and, as far as this corpus reaches, nothing
+# else: no other assertion in the five files depends on either.
+"abs(infinity)"
+"abs(-infinity)"
+"abs(NaN)"
+"mod(-0, Infinity)"
+"mod(-4, Infinity)"
+"mod(0, -Infinity)"
+"mod(4, -Infinity)"
+"round(up, 1, Infinity)"
+"round(up, 0, Infinity)"
+"round(up, -1, Infinity)"
+"round(up, 1, -Infinity)"
+"round(up, 0, -Infinity)"
+"round(up, -1, -Infinity)"
+"round(down, 1, Infinity)"
+"round(down, 0, Infinity)"
+"round(down, -1, Infinity)"
+"round(down, 1, -Infinity)"
+"round(down, 0, -Infinity)"
+"round(down, -1, -Infinity)"
+
+# --- ANGLES AND TIMES, which nome has no value type for ------------------
+#
+# The corpus labels a row with the type of its RESULT, so `sign(1deg)` is
+# marked `integer` and reaches this file rather than the type filter: the
+# thing nome cannot read is the argument.
+#
+# There is no angle value because nothing consumes one yet -- `hsl()` reads
+# its own hue, correctly, because a hue wraps and a rotation does not. The
+# scale an angle should be carried at is a question with no requirement to
+# answer it against until transforms and gradients land, and picking one now
+# would be picking it blind. There is no time value because a page has no
+# timeline. See ROADMAP P2.11.
+"sign(1deg)"
+"sign(-1deg)"
+"sign(1grad)"
+"sign(-1grad)"
+"sign(1rad)"
+"sign(-1rad)"
+"sign(1turn)"
+"sign(-1turn)"
+"sign(1s)"
+"sign(-1s)"
+"sign(1ms)"
+"sign(-1ms)"

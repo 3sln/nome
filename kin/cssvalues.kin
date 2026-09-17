@@ -60,8 +60,6 @@
 (declarefn dim-resolvable)
 (declarefn resolve-dim)
 (declarefn math-name)
-(declarefn fn-name-is-clamp)
-(declarefn clamp-byte)
 (declarefn precedence)
 (declarefn delim-op)
 (declarefn emit-op)
@@ -78,6 +76,23 @@
 (declarefn eval-sum)
 (declarefn eval-pick)
 (declarefn eval-clamp)
+(declarefn is-round)
+(declarefn arity-of)
+(declarefn long-byte)
+(declarefn clamp-byte)
+(declarefn round-byte)
+(declarefn nearest-byte)
+(declarefn tozero-byte)
+(declarefn down-byte)
+(declarefn up-byte)
+(declarefn span-is-word)
+(declarefn word-is)
+(declarefn strategy-of)
+(declarefn eval-round)
+(declarefn eval-modrem)
+(declarefn eval-unary)
+(declarefn floor-mul)
+(declarefn take-strategy)
 (declarefn hue-channel)
 (declarefn angle-degrees)
 (declarefn wrap-to)
@@ -87,6 +102,7 @@
 (declarefn hsl-chan)
 (declarefn name-eq4)
 (declarefn scaled-quot)
+(declarefn small-quot)
 (declarefn mul-div)
 (declarefn clamp-px)
 (declarefn unit-len)
@@ -1084,13 +1100,27 @@
     (return 0)))
 
 (defn ^I32 scaled-quot [^I32 n ^I32 d]
-  (comment "`n / d` at `one`, for `0 <= n < d`, exact and rounded.")
+  (comment "`n / d` at `one`, for `0 <= n < d`, rounded.")
   (comment "")
   (comment "LONG DIVISION IN BASE A HUNDRED, three digits of it, because")
   (comment "`n * one` does not fit an i32 and `n / d * one` throws the")
   (comment "fraction away -- and the fraction is the whole point. Radians")
-  (comment "are the only caller so far: 180/pi is not a ratio of small")
-  (comment "integers, so a degree has to be recovered a digit at a time.")
+  (comment "were the first caller: 180/pi is not a ratio of small integers,")
+  (comment "so a degree has to be recovered a digit at a time.")
+  (comment "")
+  (comment "A REMAINDER TIMES A HUNDRED HAS TO FIT, so a divisor past")
+  (comment "twenty million is shifted down four bits at a time first, along")
+  (comment "with the numerator. That costs at most one part in twenty")
+  (comment "million -- under one unit of the answer -- and it is what makes")
+  (comment "`calc(1px / 2000)` a division rather than an overflow.")
+  (let [^:mut ^I32 nn n
+        ^:mut ^I32 dd d]
+    (while (> dd 20000000)
+      (do (set nn (quot nn 16))
+          (set dd (quot dd 16))))
+    (return (small-quot nn dd))))
+
+(defn ^I32 small-quot [^I32 n ^I32 d]
   (let [^:mut ^I32 r n
         ^:mut ^I32 acc 0
         ^:mut ^I32 k 0]
@@ -1101,6 +1131,8 @@
           (set k (+ k 1))))
     (if (>= (* 2 r) d)
       (set acc (+ acc 1)))
+    (if (> acc (one))
+      (return (one)))
     (return acc)))
 
 ;; THE RATIOS ARE CSS VALUES 3'S AND EVERY ONE IS EXACT: an inch is 96 pixels
@@ -1129,20 +1161,20 @@
 (defn ^:pub ^I32 dimension-kind [^:mut ^Cells out ^Blob b ^Cells toks ^I32 i]
   (comment "One component value as a kind and one number, pushed onto `out`.")
   (comment "")
-  (comment "A UNITLESS ZERO IS A LENGTH and every other bare number is not.")
-  (comment "CSS says so for lengths, and the caller cannot tell the two")
-  (comment "apart afterwards, so the distinction is made here: `0` answers")
-  (comment "`lk-px`, `1` answers `lk-number`.")
+  (comment "A UNITLESS ZERO IS A NUMBER HERE, and the property grammar is")
+  (comment "what may also accept it as a length. The first version answered")
+  (comment "`lk-px` for it, on the grounds that `margin: 0` means zero")
+  (comment "pixels -- which is true and is still the wrong place to decide")
+  (comment "it: `mod(0, 2)` is a number modulo a number, and a layer that")
+  (comment "had already called the zero a length made it a type error.")
+  (comment "What `0` IS depends on where it is written, so this answers")
+  (comment "what it is written AS.")
   (let [^I32 k (cells-at toks i)
         ^I32 at (cells-at toks (+ i 1))
         ^I32 span (cells-at toks (+ i 2))]
     (if (== k (ct-number))
-      (let [^I32 v (number-value b at span)]
-        (if (== v 0)
-          (do (cells-push out 0)
-              (return (lk-px))))
-        (cells-push out v)
-        (return (lk-number))))
+      (do (cells-push out (number-value b at span))
+          (return (lk-number))))
     (if (== k (ct-percentage))
       (do (cells-push out (round-div (number-value b at (- span 1)) 100))
           (return (lk-percent))))
@@ -1235,6 +1267,34 @@
 (defn ^:pub ^I32 pg-min [] (return 6))
 (defn ^:pub ^I32 pg-max [] (return 7))
 (defn ^:pub ^I32 pg-clamp [] (return 8))
+;; ROUND CARRIES ITS STRATEGY IN THE OPCODE rather than as an argument. The
+;; strategy is an ident where every other argument is a value, so making it a
+;; fourth opcode keeps the operator stack two cells wide and keeps the
+;; argument count counting arguments.
+(defn ^:pub ^I32 pg-round-nearest [] (return 9))
+(defn ^:pub ^I32 pg-round-up [] (return 10))
+(defn ^:pub ^I32 pg-round-down [] (return 11))
+(defn ^:pub ^I32 pg-round-zero [] (return 12))
+(defn ^:pub ^I32 pg-mod [] (return 13))
+(defn ^:pub ^I32 pg-rem [] (return 14))
+(defn ^:pub ^I32 pg-abs [] (return 15))
+(defn ^:pub ^I32 pg-sign [] (return 16))
+
+(defn ^I32 is-round [^I32 op]
+  (if (< op (pg-round-nearest)) (return 0))
+  (if (> op (pg-round-zero)) (return 0))
+  (return 1))
+
+(defn ^I32 arity-of [^I32 op]
+  (comment "How many arguments a fixed-arity function takes, or 0 for one")
+  (comment "that takes as many as it is given.")
+  (if (== (is-round op) 1) (return 2))
+  (if (== op (pg-mod)) (return 2))
+  (if (== op (pg-rem)) (return 2))
+  (if (== op (pg-abs)) (return 1))
+  (if (== op (pg-sign)) (return 1))
+  (if (== op (pg-clamp)) (return 3))
+  (return 0))
 
 ;; The operator stack's own marks, which never reach the program.
 (defn ^I32 mo-lparen [] (return 20))
@@ -1332,25 +1392,23 @@
   (if (== (fn-name-is b toks i 4 99 97 108 99) 1) (return (mo-calc)))
   (if (== (fn-name-is b toks i 3 109 105 110 -1) 1) (return (pg-min)))
   (if (== (fn-name-is b toks i 3 109 97 120 -1) 1) (return (pg-max)))
-  (if (== (fn-name-is-clamp b toks i) 1) (return (pg-clamp)))
+  (if (== (fn-name-is b toks i 3 109 111 100 -1) 1) (return (pg-mod)))
+  (if (== (fn-name-is b toks i 3 114 101 109 -1) 1) (return (pg-rem)))
+  (if (== (fn-name-is b toks i 3 97 98 115 -1) 1) (return (pg-abs)))
+  (if (== (fn-name-is b toks i 4 115 105 103 110) 1) (return (pg-sign)))
+  (if (== (word-is b toks i 5 0) 1) (return (pg-clamp)))
+  (if (== (word-is b toks i 5 1) 1) (return (pg-round-nearest)))
   (return -1))
 
-(defn ^I32 fn-name-is-clamp [^Blob b ^Cells toks ^I32 i]
-  (comment "`clamp` is five code points, one past what `name-eq4` holds.")
-  (let [^I32 at (cells-at toks (+ i 1))
-        ^I32 end (- (+ at (cells-at toks (+ i 2))) 1)
-        ^:mut ^I32 j at
-        ^:mut ^I32 k 0]
-    (while (< j end)
-      (do (if (>= k 5)
-            (return 0))
-          (if (!= (fold (name-cp b j end)) (clamp-byte k))
-            (return 0))
-          (set j (name-next b j end))
-          (set k (+ k 1))))
-    (if (!= k 5)
-      (return 0))
-    (return 1)))
+(defn ^I32 long-byte [^I32 which ^I32 k]
+  (comment "The longer names, spelled out: `clamp`, `round`, and `round`'s")
+  (comment "three strategies that are not the default.")
+  (if (== which 0) (return (clamp-byte k)))
+  (if (== which 1) (return (round-byte k)))
+  (if (== which 2) (return (nearest-byte k)))
+  (if (== which 3) (return (tozero-byte k)))
+  (if (== which 4) (return (down-byte k)))
+  (return (up-byte k)))
 
 (defn ^I32 clamp-byte [^I32 k]
   (if (== k 0) (return 99))
@@ -1358,6 +1416,72 @@
   (if (== k 2) (return 97))
   (if (== k 3) (return 109))
   (return 112))
+
+(defn ^I32 round-byte [^I32 k]
+  (if (== k 0) (return 114))
+  (if (== k 1) (return 111))
+  (if (== k 2) (return 117))
+  (if (== k 3) (return 110))
+  (return 100))
+
+(defn ^I32 nearest-byte [^I32 k]
+  (if (== k 0) (return 110))
+  (if (== k 1) (return 101))
+  (if (== k 2) (return 97))
+  (if (== k 3) (return 114))
+  (if (== k 4) (return 101))
+  (if (== k 5) (return 115))
+  (return 116))
+
+(defn ^I32 tozero-byte [^I32 k]
+  (if (== k 0) (return 116))
+  (if (== k 1) (return 111))
+  (if (== k 2) (return 45))
+  (if (== k 3) (return 122))
+  (if (== k 4) (return 101))
+  (if (== k 5) (return 114))
+  (return 111))
+
+(defn ^I32 down-byte [^I32 k]
+  (if (== k 0) (return 100))
+  (if (== k 1) (return 111))
+  (if (== k 2) (return 119))
+  (return 110))
+
+(defn ^I32 up-byte [^I32 k]
+  (if (== k 0) (return 117))
+  (return 112))
+
+(defn ^I32 span-is-word [^Blob b ^I32 at ^I32 end ^I32 size ^I32 which]
+  (comment "A decoded name against one of the spelled-out words.")
+  (let [^:mut ^I32 j at
+        ^:mut ^I32 k 0]
+    (while (< j end)
+      (do (if (>= k size)
+            (return 0))
+          (if (!= (fold (name-cp b j end)) (long-byte which k))
+            (return 0))
+          (set j (name-next b j end))
+          (set k (+ k 1))))
+    (if (!= k size)
+      (return 0))
+    (return 1)))
+
+(defn ^I32 word-is [^Blob b ^Cells toks ^I32 i ^I32 size ^I32 which]
+  (comment "A FUNCTION token's name -- its span less the `(`.")
+  (let [^I32 at (cells-at toks (+ i 1))]
+    (return (span-is-word b at (- (+ at (cells-at toks (+ i 2))) 1)
+                          size which))))
+
+(defn ^I32 strategy-of [^Blob b ^Cells toks ^I32 i]
+  (comment "`round`'s optional first argument, as the opcode it selects.")
+  (let [^I32 at (cells-at toks (+ i 1))
+        ^I32 end (+ at (cells-at toks (+ i 2)))]
+    (if (== (span-is-word b at end 7 2) 1) (return (pg-round-nearest)))
+    (if (== (span-is-word b at end 7 3) 1) (return (pg-round-zero)))
+    (if (== (span-is-word b at end 4 4) 1) (return (pg-round-down)))
+    (if (== (span-is-word b at end 2 5) 1) (return (pg-round-up)))
+    (return -1)))
 
 (defn ^I32 precedence [^I32 op]
   (if (== op (pg-add)) (return 1))
@@ -1410,10 +1534,11 @@
     (if (== mark (mo-calc))
       (do (if (!= argc 1) (return 0))
           (return 1)))
-    (if (== mark (pg-clamp))
-      (do (if (!= argc 3) (return 0))
-          (emit-op prog mark 0)
-          (return 1)))
+    (let [^I32 want (arity-of mark)]
+      (if (> want 0)
+        (do (if (!= argc want) (return 0))
+            (emit-op prog mark 0)
+            (return 1))))
     (if (< argc 1) (return 0))
     (emit-op prog mark argc)
     (return 1)))
@@ -1487,6 +1612,11 @@
                       (cells-push ops name)
                       (cells-push ops 1))
                     (set i (+ i 3)))
+                (if (== k (ct-ident))
+                  (do (let [^I32 past (take-strategy b toks ops i n)]
+                        (if (< past 0)
+                          (return 0))
+                        (set i past)))
                 (if (== k (ct-lparen))
                   (do (cells-push ops (mo-lparen))
                       (cells-push ops 1)
@@ -1497,7 +1627,7 @@
                           (return 0))
                         (cells-push prog kind))
                       (set i (value-end toks i n))
-                      (set want 1)))))
+                      (set want 1))))))
           (do (if (== k (ct-rparen))
                 (do (if (== (close-group prog ops) 0)
                       (return 0))
@@ -1541,11 +1671,27 @@
   (comment "out. Saturating, because dividing by a millionth is a thing a")
   (comment "stylesheet can ask for and an i32 is not a thing that can")
   (comment "answer it.")
-  (let [^I32 q (quot a b)]
-    (if (> q 1200) (return (px-limit)))
-    (if (< q -1200) (return (- 0 (px-limit))))
-    (return (clamp-px (+ (* q (one))
-                         (mul-div-signed (rem a b) (one) b))))))
+  (comment "")
+  (comment "THE INTEGER PART AND THE FRACTION ARE SEPARATE DIVISIONS. The")
+  (comment "first version multiplied the remainder up before dividing,")
+  (comment "which works while the divisor is small and does not for")
+  (comment "`100% / 15` -- where the divisor is fifteen million.")
+  (if (== b 0)
+    (return 0))
+  (let [^:mut ^I32 aa a
+        ^:mut ^I32 bb b
+        ^:mut ^I32 sign 1]
+    (if (< aa 0)
+      (do (set aa (- 0 aa))
+          (set sign (- 0 sign))))
+    (if (< bb 0)
+      (do (set bb (- 0 bb))
+          (set sign (- 0 sign))))
+    (let [^I32 q (quot aa bb)]
+      (if (> q 1200)
+        (return (* sign (px-limit))))
+      (return (* sign (clamp-px (+ (* q (one))
+                                   (scaled-quot (rem aa bb) bb))))))))
 
 (defn ^I32 st-sort [^Cells stack ^I32 depth]
   (comment "The sort of the entry `depth` from the top, counting from one.")
@@ -1680,6 +1826,19 @@
               (if (== op (pg-clamp))
                 (do (if (< (cells-len stack) 6) (return (ev-invalid)))
                     (if (== (eval-clamp stack) 0) (return (ev-invalid)))))
+              (if (== (is-round op) 1)
+                (do (if (< (cells-len stack) 4) (return (ev-invalid)))
+                    (if (== (eval-round stack op) 0) (return (ev-invalid)))))
+              (if (== op (pg-mod))
+                (do (if (< (cells-len stack) 4) (return (ev-invalid)))
+                    (if (== (eval-modrem stack 1) 0) (return (ev-invalid)))))
+              (if (== op (pg-rem))
+                (do (if (< (cells-len stack) 4) (return (ev-invalid)))
+                    (if (== (eval-modrem stack 0) 0) (return (ev-invalid)))))
+              (if (== op (pg-abs))
+                (do (if (== (eval-unary stack op) 0) (return (ev-invalid)))))
+              (if (== op (pg-sign))
+                (do (if (== (eval-unary stack op) 0) (return (ev-invalid)))))
               (if (== op (pg-min))
                 (do (if (== (eval-pick stack (cells-at prog (+ j 1)) 0) 0)
                       (return (ev-invalid)))
@@ -1700,11 +1859,12 @@
 (defn ^:pub ^I32 math-probe [^:mut ^Cells prog ^:mut ^Cells ops
                              ^:mut ^Cells stack ^:mut ^Cells ctx ^Blob b
                              ^Cells toks]
-  (comment "The third number for the identity gate. The gate feeds it")
-  (comment "`clamp(1em, calc(2.54cm / 3 + 10%), 90px)`, which walks every")
-  (comment "path that could round differently between languages: a font-")
-  (comment "relative unit, a physical one, a division, a percentage against")
-  (comment "a basis, and a three-way comparison to pick among them.")
+  (comment "The third number for the identity gate. The gate feeds it one")
+  (comment "expression that walks every path that could round differently")
+  (comment "between languages: a font-relative unit, a physical one, a")
+  (comment "division, a percentage against a basis, a three-way comparison,")
+  (comment "a floored modulo of a negative, a rounding strategy, and a")
+  (comment "sign.")
   (let [^:mut ^I32 i 0]
     (while (< i (ctx-size))
       (do (cells-push ctx 0)
@@ -1718,3 +1878,132 @@
     (if (!= sort (ev-length))
       (return (- 0 sort)))
     (return (math-value stack))))
+
+(defn ^I32 take-strategy [^Blob b ^Cells toks ^:mut ^Cells ops ^I32 i ^I32 n]
+  (comment "`round(up, 101, 10)`: the strategy replaces the mark's opcode")
+  (comment "and takes its comma with it, so the argument count keeps")
+  (comment "counting arguments. Answers where to carry on, or -1.")
+  (comment "")
+  (comment "ONLY IN THE FIRST ARGUMENT OF A `round`, which is the only")
+  (comment "place the grammar puts an ident: `round(1, up)` is not a")
+  (comment "rounding strategy, it is a mistake, and the argument count is")
+  (comment "what tells them apart.")
+  (if (< (cells-len ops) 2)
+    (return -1))
+  (let [^I32 top (- (cells-len ops) 2)]
+    (if (== (is-round (cells-at ops top)) 0)
+      (return -1))
+    (if (!= (cells-at ops (+ top 1)) 1)
+      (return -1))
+    (let [^I32 op (strategy-of b toks i)]
+      (if (< op 0)
+        (return -1))
+      (cells-set ops top op)
+      (let [^I32 past (no-space toks (+ i 3) n)]
+        (if (>= past n)
+          (return -1))
+        (if (!= (cells-at toks past) (ct-comma))
+          (return -1))
+        (return (+ past 3))))))
+
+(defn ^I32 floor-mul [^I32 a ^I32 m]
+  (comment "The largest multiple of `m` that is not above `a`, for `m > 0`.")
+  (comment "")
+  (comment "ALL FOUR LANGUAGES TRUNCATE TOWARD ZERO, so a negative `a`")
+  (comment "needs the quotient pushed down by one -- which is the whole")
+  (comment "difference between `mod` and `rem` further down, made once")
+  (comment "here.")
+  (let [^:mut ^I32 q (quot a m)]
+    (if (< (rem a m) 0)
+      (set q (- q 1)))
+    (return (* q m))))
+
+(defn ^I32 eval-round [^:mut ^Cells stack ^I32 op]
+  (comment "`round(strategy, A, B)` answers the multiple of B the strategy")
+  (comment "picks. Ties go UP -- toward positive infinity, not away from")
+  (comment "zero -- which is CSS Values 4's rule and is why `round(10%,")
+  (comment "1px)` against a 75px basis is 8px rather than 7px.")
+  (let [^I32 ta (st-sort stack 2)
+        ^I32 tb (st-sort stack 1)
+        ^I32 a (st-value stack 2)
+        ^I32 b (st-value stack 1)]
+    (pop-cells stack 4)
+    (if (!= ta tb)
+      (return 0))
+    (if (== b 0)
+      (return 0))
+    (let [^:mut ^I32 m b]
+      (if (< m 0)
+        (set m (- 0 m)))
+      (let [^I32 low (floor-mul a m)
+            ^:mut ^I32 high (+ low m)]
+        (if (== low a)
+          (set high a))
+        (if (== op (pg-round-down))
+          (do (push-entry stack ta low)
+              (return 1)))
+        (if (== op (pg-round-up))
+          (do (push-entry stack ta high)
+              (return 1)))
+        (if (== op (pg-round-zero))
+          (do (if (< a 0)
+                (do (push-entry stack ta high)
+                    (return 1)))
+              (push-entry stack ta low)
+              (return 1)))
+        (if (< (- a low) (- high a))
+          (do (push-entry stack ta low)
+              (return 1)))
+        (push-entry stack ta high)
+        (return 1)))))
+
+(defn ^I32 eval-modrem [^:mut ^Cells stack ^I32 floored]
+  (comment "`mod` takes the sign of the DIVISOR and `rem` the sign of the")
+  (comment "dividend, which is the only difference between them: `mod(-18,")
+  (comment "5)` is 2 and `rem(-18, 5)` is -3.")
+  (let [^I32 ta (st-sort stack 2)
+        ^I32 tb (st-sort stack 1)
+        ^I32 a (st-value stack 2)
+        ^I32 b (st-value stack 1)]
+    (pop-cells stack 4)
+    (if (!= ta tb)
+      (return 0))
+    (if (== b 0)
+      (return 0))
+    (if (== floored 0)
+      (do (push-entry stack ta (rem a b))
+          (return 1)))
+    (let [^:mut ^I32 m b]
+      (if (< m 0)
+        (set m (- 0 m)))
+      (let [^I32 r (- a (floor-mul a m))]
+        (if (< b 0)
+          (do (if (== r 0)
+                (do (push-entry stack ta 0)
+                    (return 1)))
+              (push-entry stack ta (- r m))
+              (return 1)))
+        (push-entry stack ta r)
+        (return 1)))))
+
+(defn ^I32 eval-unary [^:mut ^Cells stack ^I32 op]
+  (comment "`abs` keeps the type it was given; `sign` answers a NUMBER")
+  (comment "whatever it was given, which is what makes `1 / sign(x)` the")
+  (comment "corpus's way of asking which zero a zero is.")
+  (let [^I32 t (st-sort stack 1)
+        ^I32 v (st-value stack 1)]
+    (pop-cells stack 2)
+    (if (== op (pg-abs))
+      (do (if (< v 0)
+            (do (push-entry stack t (- 0 v))
+                (return 1)))
+          (push-entry stack t v)
+          (return 1)))
+    (if (> v 0)
+      (do (push-entry stack (ev-number) (one))
+          (return 1)))
+    (if (< v 0)
+      (do (push-entry stack (ev-number) (- 0 (one)))
+          (return 1)))
+    (push-entry stack (ev-number) 0)
+    (return 1)))

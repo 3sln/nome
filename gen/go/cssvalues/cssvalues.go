@@ -1374,13 +1374,29 @@ func ResolveViewport(kind int32, v int32, vw int32, vh int32, vertical int32) in
 }
 
 func scaledQuot(n int32, d int32) int32 {
-	// `n / d` at `one`, for `0 <= n < d`, exact and rounded.
+	// `n / d` at `one`, for `0 <= n < d`, rounded.
 	//
 	// LONG DIVISION IN BASE A HUNDRED, three digits of it, because
 	// `n * one` does not fit an i32 and `n / d * one` throws the
 	// fraction away -- and the fraction is the whole point. Radians
-	// are the only caller so far: 180/pi is not a ratio of small
-	// integers, so a degree has to be recovered a digit at a time.
+	// were the first caller: 180/pi is not a ratio of small integers,
+	// so a degree has to be recovered a digit at a time.
+	//
+	// A REMAINDER TIMES A HUNDRED HAS TO FIT, so a divisor past
+	// twenty million is shifted down four bits at a time first, along
+	// with the numerator. That costs at most one part in twenty
+	// million -- under one unit of the answer -- and it is what makes
+	// `calc(1px / 2000)` a division rather than an overflow.
+	var nn int32 = n
+	var dd int32 = d
+	for dd > 20000000 {
+		nn = nn / 16
+		dd = dd / 16
+	}
+	return smallQuot(nn, dd)
+}
+
+func smallQuot(n int32, d int32) int32 {
 	var r int32 = n
 	var acc int32 = 0
 	var k int32 = 0
@@ -1392,6 +1408,9 @@ func scaledQuot(n int32, d int32) int32 {
 	}
 	if (2 * r) >= d {
 		acc += 1
+	}
+	if acc > One() {
+		return One()
 	}
 	return acc
 }
@@ -1437,20 +1456,19 @@ func unitDen(b []byte, at int32, end int32) int32 {
 func DimensionKind(out *port.Cells, b []byte, toks *port.Cells, i int32) int32 {
 	// One component value as a kind and one number, pushed onto `out`.
 	//
-	// A UNITLESS ZERO IS A LENGTH and every other bare number is not.
-	// CSS says so for lengths, and the caller cannot tell the two
-	// apart afterwards, so the distinction is made here: `0` answers
-	// `lk-px`, `1` answers `lk-number`.
+	// A UNITLESS ZERO IS A NUMBER HERE, and the property grammar is
+	// what may also accept it as a length. The first version answered
+	// `lk-px` for it, on the grounds that `margin: 0` means zero
+	// pixels -- which is true and is still the wrong place to decide
+	// it: `mod(0, 2)` is a number modulo a number, and a layer that
+	// had already called the zero a length made it a type error.
+	// What `0` IS depends on where it is written, so this answers
+	// what it is written AS.
 	var k int32 = port.CellsAt(toks, i)
 	var at int32 = port.CellsAt(toks, i+1)
 	var span int32 = port.CellsAt(toks, i+2)
 	if k == csstokens.CtNumber() {
-		var v int32 = NumberValue(b, at, span)
-		if v == 0 {
-			port.CellsPush(out, 0)
-			return LkPx()
-		}
-		port.CellsPush(out, v)
+		port.CellsPush(out, NumberValue(b, at, span))
 		return LkNumber()
 	}
 	if k == csstokens.CtPercentage() {
@@ -1561,6 +1579,72 @@ func PgMax() int32 {
 
 func PgClamp() int32 {
 	return 8
+}
+
+func PgRoundNearest() int32 {
+	return 9
+}
+
+func PgRoundUp() int32 {
+	return 10
+}
+
+func PgRoundDown() int32 {
+	return 11
+}
+
+func PgRoundZero() int32 {
+	return 12
+}
+
+func PgMod() int32 {
+	return 13
+}
+
+func PgRem() int32 {
+	return 14
+}
+
+func PgAbs() int32 {
+	return 15
+}
+
+func PgSign() int32 {
+	return 16
+}
+
+func isRound(op int32) int32 {
+	if op < PgRoundNearest() {
+		return 0
+	}
+	if op > PgRoundZero() {
+		return 0
+	}
+	return 1
+}
+
+func arityOf(op int32) int32 {
+	// How many arguments a fixed-arity function takes, or 0 for one
+	// that takes as many as it is given.
+	if isRound(op) == 1 {
+		return 2
+	}
+	if op == PgMod() {
+		return 2
+	}
+	if op == PgRem() {
+		return 2
+	}
+	if op == PgAbs() {
+		return 1
+	}
+	if op == PgSign() {
+		return 1
+	}
+	if op == PgClamp() {
+		return 3
+	}
+	return 0
 }
 
 func moLparen() int32 {
@@ -1761,32 +1845,46 @@ func mathName(b []byte, toks *port.Cells, i int32) int32 {
 	if fnNameIs(b, toks, i, 3, 109, 97, 120, -1) == 1 {
 		return PgMax()
 	}
-	if fnNameIsClamp(b, toks, i) == 1 {
+	if fnNameIs(b, toks, i, 3, 109, 111, 100, -1) == 1 {
+		return PgMod()
+	}
+	if fnNameIs(b, toks, i, 3, 114, 101, 109, -1) == 1 {
+		return PgRem()
+	}
+	if fnNameIs(b, toks, i, 3, 97, 98, 115, -1) == 1 {
+		return PgAbs()
+	}
+	if fnNameIs(b, toks, i, 4, 115, 105, 103, 110) == 1 {
+		return PgSign()
+	}
+	if wordIs(b, toks, i, 5, 0) == 1 {
 		return PgClamp()
+	}
+	if wordIs(b, toks, i, 5, 1) == 1 {
+		return PgRoundNearest()
 	}
 	return -1
 }
 
-func fnNameIsClamp(b []byte, toks *port.Cells, i int32) int32 {
-	// `clamp` is five code points, one past what `name-eq4` holds.
-	var at int32 = port.CellsAt(toks, i+1)
-	var end int32 = (at + port.CellsAt(toks, i+2)) - 1
-	var j int32 = at
-	var k int32 = 0
-	for j < end {
-		if k >= 5 {
-			return 0
-		}
-		if fold(csstokens.NameCp(b, j, end)) != clampByte(k) {
-			return 0
-		}
-		j = csstokens.NameNext(b, j, end)
-		k += 1
+func longByte(which int32, k int32) int32 {
+	// The longer names, spelled out: `clamp`, `round`, and `round`'s
+	// three strategies that are not the default.
+	if which == 0 {
+		return clampByte(k)
 	}
-	if k != 5 {
-		return 0
+	if which == 1 {
+		return roundByte(k)
 	}
-	return 1
+	if which == 2 {
+		return nearestByte(k)
+	}
+	if which == 3 {
+		return tozeroByte(k)
+	}
+	if which == 4 {
+		return downByte(k)
+	}
+	return upByte(k)
 }
 
 func clampByte(k int32) int32 {
@@ -1803,6 +1901,131 @@ func clampByte(k int32) int32 {
 		return 109
 	}
 	return 112
+}
+
+func roundByte(k int32) int32 {
+	if k == 0 {
+		return 114
+	}
+	if k == 1 {
+		return 111
+	}
+	if k == 2 {
+		return 117
+	}
+	if k == 3 {
+		return 110
+	}
+	return 100
+}
+
+func nearestByte(k int32) int32 {
+	if k == 0 {
+		return 110
+	}
+	if k == 1 {
+		return 101
+	}
+	if k == 2 {
+		return 97
+	}
+	if k == 3 {
+		return 114
+	}
+	if k == 4 {
+		return 101
+	}
+	if k == 5 {
+		return 115
+	}
+	return 116
+}
+
+func tozeroByte(k int32) int32 {
+	if k == 0 {
+		return 116
+	}
+	if k == 1 {
+		return 111
+	}
+	if k == 2 {
+		return 45
+	}
+	if k == 3 {
+		return 122
+	}
+	if k == 4 {
+		return 101
+	}
+	if k == 5 {
+		return 114
+	}
+	return 111
+}
+
+func downByte(k int32) int32 {
+	if k == 0 {
+		return 100
+	}
+	if k == 1 {
+		return 111
+	}
+	if k == 2 {
+		return 119
+	}
+	return 110
+}
+
+func upByte(k int32) int32 {
+	if k == 0 {
+		return 117
+	}
+	return 112
+}
+
+func spanIsWord(b []byte, at int32, end int32, size int32, which int32) int32 {
+	// A decoded name against one of the spelled-out words.
+	var j int32 = at
+	var k int32 = 0
+	for j < end {
+		if k >= size {
+			return 0
+		}
+		if fold(csstokens.NameCp(b, j, end)) != longByte(which, k) {
+			return 0
+		}
+		j = csstokens.NameNext(b, j, end)
+		k += 1
+	}
+	if k != size {
+		return 0
+	}
+	return 1
+}
+
+func wordIs(b []byte, toks *port.Cells, i int32, size int32, which int32) int32 {
+	// A FUNCTION token's name -- its span less the `(`.
+	var at int32 = port.CellsAt(toks, i+1)
+	return spanIsWord(b, at, (at+port.CellsAt(toks, i+2))-1, size, which)
+}
+
+func strategyOf(b []byte, toks *port.Cells, i int32) int32 {
+	// `round`'s optional first argument, as the opcode it selects.
+	var at int32 = port.CellsAt(toks, i+1)
+	var end int32 = at + port.CellsAt(toks, i+2)
+	if spanIsWord(b, at, end, 7, 2) == 1 {
+		return PgRoundNearest()
+	}
+	if spanIsWord(b, at, end, 7, 3) == 1 {
+		return PgRoundZero()
+	}
+	if spanIsWord(b, at, end, 4, 4) == 1 {
+		return PgRoundDown()
+	}
+	if spanIsWord(b, at, end, 2, 5) == 1 {
+		return PgRoundUp()
+	}
+	return -1
 }
 
 func precedence(op int32) int32 {
@@ -1890,8 +2113,9 @@ func closeGroup(prog *port.Cells, ops *port.Cells) int32 {
 		}
 		return 1
 	}
-	if mark == PgClamp() {
-		if argc != 3 {
+	var want int32 = arityOf(mark)
+	if want > 0 {
+		if argc != want {
 			return 0
 		}
 		emitOp(prog, mark, 0)
@@ -1985,6 +2209,12 @@ func runMath(prog *port.Cells, ops *port.Cells, b []byte, toks *port.Cells, from
 				port.CellsPush(ops, name)
 				port.CellsPush(ops, 1)
 				i += 3
+			} else if k == csstokens.CtIdent() {
+				var past int32 = takeStrategy(b, toks, ops, i, n)
+				if past < 0 {
+					return 0
+				}
+				i = past
 			} else if k == csstokens.CtLparen() {
 				port.CellsPush(ops, moLparen())
 				port.CellsPush(ops, 1)
@@ -2050,14 +2280,30 @@ func divOne(a int32, b int32) int32 {
 	// out. Saturating, because dividing by a millionth is a thing a
 	// stylesheet can ask for and an i32 is not a thing that can
 	// answer it.
-	var q int32 = a / b
+	//
+	// THE INTEGER PART AND THE FRACTION ARE SEPARATE DIVISIONS. The
+	// first version multiplied the remainder up before dividing,
+	// which works while the divisor is small and does not for
+	// `100% / 15` -- where the divisor is fifteen million.
+	if b == 0 {
+		return 0
+	}
+	var aa int32 = a
+	var bb int32 = b
+	var sign int32 = 1
+	if aa < 0 {
+		aa = 0 - aa
+		sign = 0 - sign
+	}
+	if bb < 0 {
+		bb = 0 - bb
+		sign = 0 - sign
+	}
+	var q int32 = aa / bb
 	if q > 1200 {
-		return PxLimit()
+		return sign * PxLimit()
 	}
-	if q < -1200 {
-		return 0 - PxLimit()
-	}
-	return clampPx((q * One()) + mulDivSigned(a%b, One(), b))
+	return sign * clampPx((q*One())+scaledQuot(aa%bb, bb))
 }
 
 func stSort(stack *port.Cells, depth int32) int32 {
@@ -2247,6 +2493,40 @@ func EvalMath(stack *port.Cells, prog *port.Cells, ctx *port.Cells) int32 {
 					return EvInvalid()
 				}
 			}
+			if isRound(op) == 1 {
+				if port.CellsLen(stack) < 4 {
+					return EvInvalid()
+				}
+				if evalRound(stack, op) == 0 {
+					return EvInvalid()
+				}
+			}
+			if op == PgMod() {
+				if port.CellsLen(stack) < 4 {
+					return EvInvalid()
+				}
+				if evalModrem(stack, 1) == 0 {
+					return EvInvalid()
+				}
+			}
+			if op == PgRem() {
+				if port.CellsLen(stack) < 4 {
+					return EvInvalid()
+				}
+				if evalModrem(stack, 0) == 0 {
+					return EvInvalid()
+				}
+			}
+			if op == PgAbs() {
+				if evalUnary(stack, op) == 0 {
+					return EvInvalid()
+				}
+			}
+			if op == PgSign() {
+				if evalUnary(stack, op) == 0 {
+					return EvInvalid()
+				}
+			}
 			if op == PgMin() {
 				if evalPick(stack, port.CellsAt(prog, j+1), 0) == 0 {
 					return EvInvalid()
@@ -2274,11 +2554,12 @@ func MathValue(stack *port.Cells) int32 {
 }
 
 func MathProbe(prog *port.Cells, ops *port.Cells, stack *port.Cells, ctx *port.Cells, b []byte, toks *port.Cells) int32 {
-	// The third number for the identity gate. The gate feeds it
-	// `clamp(1em, calc(2.54cm / 3 + 10%), 90px)`, which walks every
-	// path that could round differently between languages: a font-
-	// relative unit, a physical one, a division, a percentage against
-	// a basis, and a three-way comparison to pick among them.
+	// The third number for the identity gate. The gate feeds it one
+	// expression that walks every path that could round differently
+	// between languages: a font-relative unit, a physical one, a
+	// division, a percentage against a basis, a three-way comparison,
+	// a floored modulo of a negative, a rounding strategy, and a
+	// sign.
 	var i int32 = 0
 	for i < CtxSize() {
 		port.CellsPush(ctx, 0)
@@ -2295,4 +2576,164 @@ func MathProbe(prog *port.Cells, ops *port.Cells, stack *port.Cells, ctx *port.C
 		return 0 - sort
 	}
 	return MathValue(stack)
+}
+
+func takeStrategy(b []byte, toks *port.Cells, ops *port.Cells, i int32, n int32) int32 {
+	// `round(up, 101, 10)`: the strategy replaces the mark's opcode
+	// and takes its comma with it, so the argument count keeps
+	// counting arguments. Answers where to carry on, or -1.
+	//
+	// ONLY IN THE FIRST ARGUMENT OF A `round`, which is the only
+	// place the grammar puts an ident: `round(1, up)` is not a
+	// rounding strategy, it is a mistake, and the argument count is
+	// what tells them apart.
+	if port.CellsLen(ops) < 2 {
+		return -1
+	}
+	var top int32 = port.CellsLen(ops) - 2
+	if isRound(port.CellsAt(ops, top)) == 0 {
+		return -1
+	}
+	if port.CellsAt(ops, top+1) != 1 {
+		return -1
+	}
+	var op int32 = strategyOf(b, toks, i)
+	if op < 0 {
+		return -1
+	}
+	port.CellsSet(ops, top, op)
+	var past int32 = noSpace(toks, i+3, n)
+	if past >= n {
+		return -1
+	}
+	if port.CellsAt(toks, past) != csstokens.CtComma() {
+		return -1
+	}
+	return past + 3
+}
+
+func floorMul(a int32, m int32) int32 {
+	// The largest multiple of `m` that is not above `a`, for `m > 0`.
+	//
+	// ALL FOUR LANGUAGES TRUNCATE TOWARD ZERO, so a negative `a`
+	// needs the quotient pushed down by one -- which is the whole
+	// difference between `mod` and `rem` further down, made once
+	// here.
+	var q int32 = a / m
+	if (a % m) < 0 {
+		q -= 1
+	}
+	return q * m
+}
+
+func evalRound(stack *port.Cells, op int32) int32 {
+	// `round(strategy, A, B)` answers the multiple of B the strategy
+	// picks. Ties go UP -- toward positive infinity, not away from
+	// zero -- which is CSS Values 4's rule and is why `round(10%,
+	// 1px)` against a 75px basis is 8px rather than 7px.
+	var ta int32 = stSort(stack, 2)
+	var tb int32 = stSort(stack, 1)
+	var a int32 = stValue(stack, 2)
+	var b int32 = stValue(stack, 1)
+	popCells(stack, 4)
+	if ta != tb {
+		return 0
+	}
+	if b == 0 {
+		return 0
+	}
+	var m int32 = b
+	if m < 0 {
+		m = 0 - m
+	}
+	var low int32 = floorMul(a, m)
+	var high int32 = low + m
+	if low == a {
+		high = a
+	}
+	if op == PgRoundDown() {
+		pushEntry(stack, ta, low)
+		return 1
+	}
+	if op == PgRoundUp() {
+		pushEntry(stack, ta, high)
+		return 1
+	}
+	if op == PgRoundZero() {
+		if a < 0 {
+			pushEntry(stack, ta, high)
+			return 1
+		}
+		pushEntry(stack, ta, low)
+		return 1
+	}
+	if (a - low) < (high - a) {
+		pushEntry(stack, ta, low)
+		return 1
+	}
+	pushEntry(stack, ta, high)
+	return 1
+}
+
+func evalModrem(stack *port.Cells, floored int32) int32 {
+	// `mod` takes the sign of the DIVISOR and `rem` the sign of the
+	// dividend, which is the only difference between them: `mod(-18,
+	// 5)` is 2 and `rem(-18, 5)` is -3.
+	var ta int32 = stSort(stack, 2)
+	var tb int32 = stSort(stack, 1)
+	var a int32 = stValue(stack, 2)
+	var b int32 = stValue(stack, 1)
+	popCells(stack, 4)
+	if ta != tb {
+		return 0
+	}
+	if b == 0 {
+		return 0
+	}
+	if floored == 0 {
+		pushEntry(stack, ta, a%b)
+		return 1
+	}
+	var m int32 = b
+	if m < 0 {
+		m = 0 - m
+	}
+	var r int32 = a - floorMul(a, m)
+	if b < 0 {
+		if r == 0 {
+			pushEntry(stack, ta, 0)
+			return 1
+		}
+		pushEntry(stack, ta, r-m)
+		return 1
+	}
+	pushEntry(stack, ta, r)
+	return 1
+}
+
+func evalUnary(stack *port.Cells, op int32) int32 {
+	// `abs` keeps the type it was given; `sign` answers a NUMBER
+	// whatever it was given, which is what makes `1 / sign(x)` the
+	// corpus's way of asking which zero a zero is.
+	var t int32 = stSort(stack, 1)
+	var v int32 = stValue(stack, 1)
+	popCells(stack, 2)
+	if op == PgAbs() {
+		if v < 0 {
+			pushEntry(stack, t, 0-v)
+			return 1
+		}
+		pushEntry(stack, t, v)
+		return 1
+	}
+	if v > 0 {
+		pushEntry(stack, EvNumber(), One())
+		return 1
+	}
+	if v < 0 {
+		pushEntry(stack, EvNumber(), 0-One())
+		return 1
+	}
+	pushEntry(stack, EvNumber(), 0)
+	return 1
 }

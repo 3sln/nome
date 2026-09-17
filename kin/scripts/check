@@ -15,7 +15,7 @@
 set -e
 cd "$(dirname "$0")/../.."
 
-expected="6 21 6 88 2 99577 749 2296 -152 5 1700000000 586868382 315 952767 328805632 1624994248 -1728246378 2172128 1018947 2688"
+expected="6 21 6 88 2 99577 749 2296 -152 5 1700000000 586868382 315 952767 328805632 1624994248 -1728246378 2172128 1018947 2880"
 work=$(mktemp -d "${TMPDIR:-/tmp}/nome-check.XXXXXX")
 # THE FONT IS AN ARGUMENT, not a path each language guesses at. Every target
 # runs from its own directory under $work, so a relative path would mean four
@@ -113,7 +113,7 @@ const SEL: &[u8] = b"a.b#c[d|=\"e\" i] > p:nth-child(2n+1), :not(.x) ~ q";
 const CSS: &[u8] = b"a.b#c{--x:1e5 10px 50% url(u) \"s\" @m /*c*/ !}";
 const COLOR: &[u8] = b"hsla(2.0943951024rad, 75%, 50%, 0.8)";
 const LEN: &[u8] = b"2.54cm";
-const MATH: &[u8] = b"clamp(1em, calc(2.54cm / 3 + 10%), 90px)";
+const MATH: &[u8] = b"calc(round(up, mod(-18px, 7px), 3px) + abs(sign(-3)) * clamp(1em, 2.54cm / 3 + 10%, 90px))";
 const PARSE: &[u8] = b"<!DOCTYPE html><p id=a>x<b>y</p>z<li>1<li>2<br>&amp;<!--c-->";
 use nome::{bytes, cells, cmap, csstokens, cssvalues, dom, selectors, tree, fixpoint, fragment, gsub, hello, ir, stamp, tokens, tracks};
 fn main() {
@@ -284,7 +284,7 @@ func lengthProbe() int32 {
 	return cssvalues.LengthProbe(port.NewCells(), []byte(lenSrc), lt)
 }
 
-const mathSrc = "clamp(1em, calc(2.54cm / 3 + 10%), 90px)"
+const mathSrc = "calc(round(up, mod(-18px, 7px), 3px) + abs(sign(-3)) * clamp(1em, 2.54cm / 3 + 10%, 90px))"
 
 func mathProbe() int32 {
 	mt := port.NewCells()
@@ -391,7 +391,7 @@ public class Main {
         return nome.Cssvalues.lengthProbe(nome.Port.newCells(), lb, lt);
     }
 
-    static final String MATH = "clamp(1em, calc(2.54cm / 3 + 10%), 90px)";
+    static final String MATH = "calc(round(up, mod(-18px, 7px), 3px) + abs(sign(-3)) * clamp(1em, 2.54cm / 3 + 10%, 90px))";
 
     static int mathProbe() {
         byte[] mb = MATH.getBytes(java.nio.charset.StandardCharsets.UTF_8);
@@ -507,7 +507,7 @@ var ts = new System.Text.StringBuilder();
 nome.Tracks.EmitTracks(ts, 600);
 System.Console.WriteLine(ts.ToString().TrimEnd());
 static int MathProbe() {
-    byte[] mb = System.Text.Encoding.UTF8.GetBytes("clamp(1em, calc(2.54cm / 3 + 10%), 90px)");
+    byte[] mb = System.Text.Encoding.UTF8.GetBytes("calc(round(up, mod(-18px, 7px), 3px) + abs(sign(-3)) * clamp(1em, 2.54cm / 3 + 10%, 90px))");
     var mt = nome.Port.NewCells();
     nome.Csstokens.CssTokenize(mt, mb);
     return nome.Cssvalues.MathProbe(nome.Port.NewCells(), nome.Port.NewCells(),

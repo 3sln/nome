@@ -1280,13 +1280,28 @@ public final class Cssvalues {
         return 0;
     }
     public static int scaledQuot(int n, int d) {
-        // `n / d` at `one`, for `0 <= n < d`, exact and rounded.
+        // `n / d` at `one`, for `0 <= n < d`, rounded.
         // 
         // LONG DIVISION IN BASE A HUNDRED, three digits of it, because
         // `n * one` does not fit an i32 and `n / d * one` throws the
         // fraction away -- and the fraction is the whole point. Radians
-        // are the only caller so far: 180/pi is not a ratio of small
-        // integers, so a degree has to be recovered a digit at a time.
+        // were the first caller: 180/pi is not a ratio of small integers,
+        // so a degree has to be recovered a digit at a time.
+        // 
+        // A REMAINDER TIMES A HUNDRED HAS TO FIT, so a divisor past
+        // twenty million is shifted down four bits at a time first, along
+        // with the numerator. That costs at most one part in twenty
+        // million -- under one unit of the answer -- and it is what makes
+        // `calc(1px / 2000)` a division rather than an overflow.
+        int nn = n;
+        int dd = d;
+        while (dd > 20000000) {
+            nn = nn / 16;
+            dd = dd / 16;
+        }
+        return smallQuot(nn, dd);
+    }
+    public static int smallQuot(int n, int d) {
         int r = n;
         int acc = 0;
         int k = 0;
@@ -1298,6 +1313,9 @@ public final class Cssvalues {
         }
         if ((2 * r) >= d) {
             acc += 1;
+        }
+        if (acc > one()) {
+            return one();
         }
         return acc;
     }
@@ -1340,20 +1358,19 @@ public final class Cssvalues {
     public static int dimensionKind(nome.Port.Cells out, byte[] b, nome.Port.Cells toks, int i) {
         // One component value as a kind and one number, pushed onto `out`.
         // 
-        // A UNITLESS ZERO IS A LENGTH and every other bare number is not.
-        // CSS says so for lengths, and the caller cannot tell the two
-        // apart afterwards, so the distinction is made here: `0` answers
-        // `lk-px`, `1` answers `lk-number`.
+        // A UNITLESS ZERO IS A NUMBER HERE, and the property grammar is
+        // what may also accept it as a length. The first version answered
+        // `lk-px` for it, on the grounds that `margin: 0` means zero
+        // pixels -- which is true and is still the wrong place to decide
+        // it: `mod(0, 2)` is a number modulo a number, and a layer that
+        // had already called the zero a length made it a type error.
+        // What `0` IS depends on where it is written, so this answers
+        // what it is written AS.
         int k = nome.Port.cellsAt(toks, i);
         int at = nome.Port.cellsAt(toks, i + 1);
         int span = nome.Port.cellsAt(toks, i + 2);
         if (k == Csstokens.ctNumber()) {
-            int v = numberValue(b, at, span);
-            if (v == 0) {
-                nome.Port.cellsPush(out, 0);
-                return lkPx();
-            }
-            nome.Port.cellsPush(out, v);
+            nome.Port.cellsPush(out, numberValue(b, at, span));
             return lkNumber();
         }
         if (k == Csstokens.ctPercentage()) {
@@ -1453,6 +1470,62 @@ public final class Cssvalues {
     }
     public static int pgClamp() {
         return 8;
+    }
+    public static int pgRoundNearest() {
+        return 9;
+    }
+    public static int pgRoundUp() {
+        return 10;
+    }
+    public static int pgRoundDown() {
+        return 11;
+    }
+    public static int pgRoundZero() {
+        return 12;
+    }
+    public static int pgMod() {
+        return 13;
+    }
+    public static int pgRem() {
+        return 14;
+    }
+    public static int pgAbs() {
+        return 15;
+    }
+    public static int pgSign() {
+        return 16;
+    }
+    public static int isRound(int op) {
+        if (op < pgRoundNearest()) {
+            return 0;
+        }
+        if (op > pgRoundZero()) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int arityOf(int op) {
+        // How many arguments a fixed-arity function takes, or 0 for one
+        // that takes as many as it is given.
+        if (isRound(op) == 1) {
+            return 2;
+        }
+        if (op == pgMod()) {
+            return 2;
+        }
+        if (op == pgRem()) {
+            return 2;
+        }
+        if (op == pgAbs()) {
+            return 1;
+        }
+        if (op == pgSign()) {
+            return 1;
+        }
+        if (op == pgClamp()) {
+            return 3;
+        }
+        return 0;
     }
     public static int moLparen() {
         return 20;
@@ -1624,31 +1697,45 @@ public final class Cssvalues {
         if (fnNameIs(b, toks, i, 3, 109, 97, 120, -1) == 1) {
             return pgMax();
         }
-        if (fnNameIsClamp(b, toks, i) == 1) {
+        if (fnNameIs(b, toks, i, 3, 109, 111, 100, -1) == 1) {
+            return pgMod();
+        }
+        if (fnNameIs(b, toks, i, 3, 114, 101, 109, -1) == 1) {
+            return pgRem();
+        }
+        if (fnNameIs(b, toks, i, 3, 97, 98, 115, -1) == 1) {
+            return pgAbs();
+        }
+        if (fnNameIs(b, toks, i, 4, 115, 105, 103, 110) == 1) {
+            return pgSign();
+        }
+        if (wordIs(b, toks, i, 5, 0) == 1) {
             return pgClamp();
+        }
+        if (wordIs(b, toks, i, 5, 1) == 1) {
+            return pgRoundNearest();
         }
         return -1;
     }
-    public static int fnNameIsClamp(byte[] b, nome.Port.Cells toks, int i) {
-        // `clamp` is five code points, one past what `name-eq4` holds.
-        int at = nome.Port.cellsAt(toks, i + 1);
-        int end = (at + nome.Port.cellsAt(toks, i + 2)) - 1;
-        int j = at;
-        int k = 0;
-        while (j < end) {
-            if (k >= 5) {
-                return 0;
-            }
-            if (fold(Csstokens.nameCp(b, j, end)) != clampByte(k)) {
-                return 0;
-            }
-            j = Csstokens.nameNext(b, j, end);
-            k += 1;
+    public static int longByte(int which, int k) {
+        // The longer names, spelled out: `clamp`, `round`, and `round`'s
+        // three strategies that are not the default.
+        if (which == 0) {
+            return clampByte(k);
         }
-        if (k != 5) {
-            return 0;
+        if (which == 1) {
+            return roundByte(k);
         }
-        return 1;
+        if (which == 2) {
+            return nearestByte(k);
+        }
+        if (which == 3) {
+            return tozeroByte(k);
+        }
+        if (which == 4) {
+            return downByte(k);
+        }
+        return upByte(k);
     }
     public static int clampByte(int k) {
         if (k == 0) {
@@ -1664,6 +1751,123 @@ public final class Cssvalues {
             return 109;
         }
         return 112;
+    }
+    public static int roundByte(int k) {
+        if (k == 0) {
+            return 114;
+        }
+        if (k == 1) {
+            return 111;
+        }
+        if (k == 2) {
+            return 117;
+        }
+        if (k == 3) {
+            return 110;
+        }
+        return 100;
+    }
+    public static int nearestByte(int k) {
+        if (k == 0) {
+            return 110;
+        }
+        if (k == 1) {
+            return 101;
+        }
+        if (k == 2) {
+            return 97;
+        }
+        if (k == 3) {
+            return 114;
+        }
+        if (k == 4) {
+            return 101;
+        }
+        if (k == 5) {
+            return 115;
+        }
+        return 116;
+    }
+    public static int tozeroByte(int k) {
+        if (k == 0) {
+            return 116;
+        }
+        if (k == 1) {
+            return 111;
+        }
+        if (k == 2) {
+            return 45;
+        }
+        if (k == 3) {
+            return 122;
+        }
+        if (k == 4) {
+            return 101;
+        }
+        if (k == 5) {
+            return 114;
+        }
+        return 111;
+    }
+    public static int downByte(int k) {
+        if (k == 0) {
+            return 100;
+        }
+        if (k == 1) {
+            return 111;
+        }
+        if (k == 2) {
+            return 119;
+        }
+        return 110;
+    }
+    public static int upByte(int k) {
+        if (k == 0) {
+            return 117;
+        }
+        return 112;
+    }
+    public static int spanIsWord(byte[] b, int at, int end, int size, int which) {
+        // A decoded name against one of the spelled-out words.
+        int j = at;
+        int k = 0;
+        while (j < end) {
+            if (k >= size) {
+                return 0;
+            }
+            if (fold(Csstokens.nameCp(b, j, end)) != longByte(which, k)) {
+                return 0;
+            }
+            j = Csstokens.nameNext(b, j, end);
+            k += 1;
+        }
+        if (k != size) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int wordIs(byte[] b, nome.Port.Cells toks, int i, int size, int which) {
+        // A FUNCTION token's name -- its span less the `(`.
+        int at = nome.Port.cellsAt(toks, i + 1);
+        return spanIsWord(b, at, (at + nome.Port.cellsAt(toks, i + 2)) - 1, size, which);
+    }
+    public static int strategyOf(byte[] b, nome.Port.Cells toks, int i) {
+        // `round`'s optional first argument, as the opcode it selects.
+        int at = nome.Port.cellsAt(toks, i + 1);
+        int end = at + nome.Port.cellsAt(toks, i + 2);
+        if (spanIsWord(b, at, end, 7, 2) == 1) {
+            return pgRoundNearest();
+        }
+        if (spanIsWord(b, at, end, 7, 3) == 1) {
+            return pgRoundZero();
+        }
+        if (spanIsWord(b, at, end, 4, 4) == 1) {
+            return pgRoundDown();
+        }
+        if (spanIsWord(b, at, end, 2, 5) == 1) {
+            return pgRoundUp();
+        }
+        return -1;
     }
     public static int precedence(int op) {
         if (op == pgAdd()) {
@@ -1746,8 +1950,9 @@ public final class Cssvalues {
             }
             return 1;
         }
-        if (mark == pgClamp()) {
-            if (argc != 3) {
+        int want = arityOf(mark);
+        if (want > 0) {
+            if (argc != want) {
                 return 0;
             }
             emitOp(prog, mark, 0);
@@ -1837,6 +2042,12 @@ public final class Cssvalues {
                     nome.Port.cellsPush(ops, name);
                     nome.Port.cellsPush(ops, 1);
                     i += 3;
+                } else if (k == Csstokens.ctIdent()) {
+                    int past = takeStrategy(b, toks, ops, i, n);
+                    if (past < 0) {
+                        return 0;
+                    }
+                    i = past;
                 } else if (k == Csstokens.ctLparen()) {
                     nome.Port.cellsPush(ops, moLparen());
                     nome.Port.cellsPush(ops, 1);
@@ -1900,14 +2111,30 @@ public final class Cssvalues {
         // out. Saturating, because dividing by a millionth is a thing a
         // stylesheet can ask for and an i32 is not a thing that can
         // answer it.
-        int q = a / b;
+        // 
+        // THE INTEGER PART AND THE FRACTION ARE SEPARATE DIVISIONS. The
+        // first version multiplied the remainder up before dividing,
+        // which works while the divisor is small and does not for
+        // `100% / 15` -- where the divisor is fifteen million.
+        if (b == 0) {
+            return 0;
+        }
+        int aa = a;
+        int bb = b;
+        int sign = 1;
+        if (aa < 0) {
+            aa = 0 - aa;
+            sign = 0 - sign;
+        }
+        if (bb < 0) {
+            bb = 0 - bb;
+            sign = 0 - sign;
+        }
+        int q = aa / bb;
         if (q > 1200) {
-            return pxLimit();
+            return sign * pxLimit();
         }
-        if (q < -1200) {
-            return 0 - pxLimit();
-        }
-        return clampPx((q * one()) + mulDivSigned(a % b, one(), b));
+        return sign * clampPx((q * one()) + scaledQuot(aa % bb, bb));
     }
     public static int stSort(nome.Port.Cells stack, int depth) {
         // The sort of the entry `depth` from the top, counting from one.
@@ -2088,6 +2315,40 @@ public final class Cssvalues {
                         return evInvalid();
                     }
                 }
+                if (isRound(op) == 1) {
+                    if (nome.Port.cellsLen(stack) < 4) {
+                        return evInvalid();
+                    }
+                    if (evalRound(stack, op) == 0) {
+                        return evInvalid();
+                    }
+                }
+                if (op == pgMod()) {
+                    if (nome.Port.cellsLen(stack) < 4) {
+                        return evInvalid();
+                    }
+                    if (evalModrem(stack, 1) == 0) {
+                        return evInvalid();
+                    }
+                }
+                if (op == pgRem()) {
+                    if (nome.Port.cellsLen(stack) < 4) {
+                        return evInvalid();
+                    }
+                    if (evalModrem(stack, 0) == 0) {
+                        return evInvalid();
+                    }
+                }
+                if (op == pgAbs()) {
+                    if (evalUnary(stack, op) == 0) {
+                        return evInvalid();
+                    }
+                }
+                if (op == pgSign()) {
+                    if (evalUnary(stack, op) == 0) {
+                        return evInvalid();
+                    }
+                }
                 if (op == pgMin()) {
                     if (evalPick(stack, nome.Port.cellsAt(prog, j + 1), 0) == 0) {
                         return evInvalid();
@@ -2113,11 +2374,12 @@ public final class Cssvalues {
         return nome.Port.cellsAt(stack, 1);
     }
     public static int mathProbe(nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, byte[] b, nome.Port.Cells toks) {
-        // The third number for the identity gate. The gate feeds it
-        // `clamp(1em, calc(2.54cm / 3 + 10%), 90px)`, which walks every
-        // path that could round differently between languages: a font-
-        // relative unit, a physical one, a division, a percentage against
-        // a basis, and a three-way comparison to pick among them.
+        // The third number for the identity gate. The gate feeds it one
+        // expression that walks every path that could round differently
+        // between languages: a font-relative unit, a physical one, a
+        // division, a percentage against a basis, a three-way comparison,
+        // a floored modulo of a negative, a rounding strategy, and a
+        // sign.
         int i = 0;
         while (i < ctxSize()) {
             nome.Port.cellsPush(ctx, 0);
@@ -2134,5 +2396,160 @@ public final class Cssvalues {
             return 0 - sort;
         }
         return mathValue(stack);
+    }
+    public static int takeStrategy(byte[] b, nome.Port.Cells toks, nome.Port.Cells ops, int i, int n) {
+        // `round(up, 101, 10)`: the strategy replaces the mark's opcode
+        // and takes its comma with it, so the argument count keeps
+        // counting arguments. Answers where to carry on, or -1.
+        // 
+        // ONLY IN THE FIRST ARGUMENT OF A `round`, which is the only
+        // place the grammar puts an ident: `round(1, up)` is not a
+        // rounding strategy, it is a mistake, and the argument count is
+        // what tells them apart.
+        if (nome.Port.cellsLen(ops) < 2) {
+            return -1;
+        }
+        int top = nome.Port.cellsLen(ops) - 2;
+        if (isRound(nome.Port.cellsAt(ops, top)) == 0) {
+            return -1;
+        }
+        if (nome.Port.cellsAt(ops, top + 1) != 1) {
+            return -1;
+        }
+        int op = strategyOf(b, toks, i);
+        if (op < 0) {
+            return -1;
+        }
+        nome.Port.cellsSet(ops, top, op);
+        int past = noSpace(toks, i + 3, n);
+        if (past >= n) {
+            return -1;
+        }
+        if (nome.Port.cellsAt(toks, past) != Csstokens.ctComma()) {
+            return -1;
+        }
+        return past + 3;
+    }
+    public static int floorMul(int a, int m) {
+        // The largest multiple of `m` that is not above `a`, for `m > 0`.
+        // 
+        // ALL FOUR LANGUAGES TRUNCATE TOWARD ZERO, so a negative `a`
+        // needs the quotient pushed down by one -- which is the whole
+        // difference between `mod` and `rem` further down, made once
+        // here.
+        int q = a / m;
+        if ((a % m) < 0) {
+            q -= 1;
+        }
+        return q * m;
+    }
+    public static int evalRound(nome.Port.Cells stack, int op) {
+        // `round(strategy, A, B)` answers the multiple of B the strategy
+        // picks. Ties go UP -- toward positive infinity, not away from
+        // zero -- which is CSS Values 4's rule and is why `round(10%,
+        // 1px)` against a 75px basis is 8px rather than 7px.
+        int ta = stSort(stack, 2);
+        int tb = stSort(stack, 1);
+        int a = stValue(stack, 2);
+        int b = stValue(stack, 1);
+        popCells(stack, 4);
+        if (ta != tb) {
+            return 0;
+        }
+        if (b == 0) {
+            return 0;
+        }
+        int m = b;
+        if (m < 0) {
+            m = 0 - m;
+        }
+        int low = floorMul(a, m);
+        int high = low + m;
+        if (low == a) {
+            high = a;
+        }
+        if (op == pgRoundDown()) {
+            pushEntry(stack, ta, low);
+            return 1;
+        }
+        if (op == pgRoundUp()) {
+            pushEntry(stack, ta, high);
+            return 1;
+        }
+        if (op == pgRoundZero()) {
+            if (a < 0) {
+                pushEntry(stack, ta, high);
+                return 1;
+            }
+            pushEntry(stack, ta, low);
+            return 1;
+        }
+        if ((a - low) < (high - a)) {
+            pushEntry(stack, ta, low);
+            return 1;
+        }
+        pushEntry(stack, ta, high);
+        return 1;
+    }
+    public static int evalModrem(nome.Port.Cells stack, int floored) {
+        // `mod` takes the sign of the DIVISOR and `rem` the sign of the
+        // dividend, which is the only difference between them: `mod(-18,
+        // 5)` is 2 and `rem(-18, 5)` is -3.
+        int ta = stSort(stack, 2);
+        int tb = stSort(stack, 1);
+        int a = stValue(stack, 2);
+        int b = stValue(stack, 1);
+        popCells(stack, 4);
+        if (ta != tb) {
+            return 0;
+        }
+        if (b == 0) {
+            return 0;
+        }
+        if (floored == 0) {
+            pushEntry(stack, ta, a % b);
+            return 1;
+        }
+        int m = b;
+        if (m < 0) {
+            m = 0 - m;
+        }
+        int r = a - floorMul(a, m);
+        if (b < 0) {
+            if (r == 0) {
+                pushEntry(stack, ta, 0);
+                return 1;
+            }
+            pushEntry(stack, ta, r - m);
+            return 1;
+        }
+        pushEntry(stack, ta, r);
+        return 1;
+    }
+    public static int evalUnary(nome.Port.Cells stack, int op) {
+        // `abs` keeps the type it was given; `sign` answers a NUMBER
+        // whatever it was given, which is what makes `1 / sign(x)` the
+        // corpus's way of asking which zero a zero is.
+        int t = stSort(stack, 1);
+        int v = stValue(stack, 1);
+        popCells(stack, 2);
+        if (op == pgAbs()) {
+            if (v < 0) {
+                pushEntry(stack, t, 0 - v);
+                return 1;
+            }
+            pushEntry(stack, t, v);
+            return 1;
+        }
+        if (v > 0) {
+            pushEntry(stack, evNumber(), one());
+            return 1;
+        }
+        if (v < 0) {
+            pushEntry(stack, evNumber(), 0 - one());
+            return 1;
+        }
+        pushEntry(stack, evNumber(), 0);
+        return 1;
     }
 }
