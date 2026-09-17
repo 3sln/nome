@@ -798,15 +798,23 @@ public final class Tree {
         }
         return Dom.nodeAt(nodes, mark, Dom.nfPrev());
     }
-    public static int insertRun(nome.Port.Cells nodes, nome.Port.Cells stack, int at, int span, int parent, int mark) {
+    public static int insertRun(nome.Port.Cells nodes, nome.Port.Cells text, nome.Port.Cells stack, int at, int span, int parent, int mark) {
         // A run ALREADY in the text arena becomes character data under the
         // current node.
         // 
-        // IT EXTENDS THE LAST CHILD when that child is a text node whose
-        // run ends exactly where this one begins, and makes a new node
-        // otherwise. Two character tokens in a row are contiguous in the
-        // arena -- nothing else pushes between them -- so the cheap test
-        // is also the complete one.
+        // IT EXTENDS THE LAST CHILD when that child is a text node, which
+        // the spec asks for in those words -- two character tokens in a row
+        // are ONE text node however many tokens the tokenizer split them
+        // into.
+        // 
+        // USUALLY THE TWO RUNS ARE ALREADY CONTIGUOUS and extending is
+        // changing a length. When they are not -- something between them
+        // pushed into the same arena, and an element's NAME does -- both
+        // runs are copied to the arena's end so that they are. The copy is
+        // the older run's length and happens once per interruption, not
+        // once per character; the first version skipped the merge instead
+        // and left `hello` and `excite!` as two text nodes where the spec
+        // has one.
         if (parent < 0) {
             return -1;
         }
@@ -819,6 +827,20 @@ public final class Tree {
                     Dom.nodePut(nodes, tail, Dom.nfSpan(), n + span);
                     return tail;
                 }
+                int fresh = nome.Port.cellsLen(text);
+                int k = 0;
+                while (k < n) {
+                    nome.Port.cellsPush(text, nome.Port.cellsAt(text, s + k));
+                    k += 1;
+                }
+                k = 0;
+                while (k < span) {
+                    nome.Port.cellsPush(text, nome.Port.cellsAt(text, at + k));
+                    k += 1;
+                }
+                Dom.nodePut(nodes, tail, Dom.nfStart(), fresh);
+                Dom.nodePut(nodes, tail, Dom.nfSpan(), n + span);
+                return tail;
             }
         }
         int tn = Dom.newNode(nodes, Dom.nkText(), at, span);
@@ -852,7 +874,8 @@ public final class Tree {
         } else {
             Dom.textSpan(text, b, stg(st, stA()), stg(st, stB()), nul);
         }
-        return insertRun(nodes, stack, at, Dom.textLen(text, at), parent, mark);
+        int n = Dom.textLen(text, at);
+        return insertRun(nodes, text, stack, at, n, parent, mark);
     }
     public static int insertChars(byte[] b, nome.Port.Cells nodes, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells st) {
         return insertCharsAs(b, nodes, text, stack, st, 0);
@@ -895,6 +918,71 @@ public final class Tree {
             Dom.appendChild(nodes, to, cn);
         }
         return cn;
+    }
+    public static int wsByte(int c) {
+        if (c == 32) {
+            return 1;
+        }
+        if (c == 9) {
+            return 1;
+        }
+        if (c == 10) {
+            return 1;
+        }
+        if (c == 12) {
+            return 1;
+        }
+        if (c == 13) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int wsLen(byte[] b, int from, int span) {
+        // How much LEADING whitespace a character run has.
+        // 
+        // THE SPEC PROCESSES CHARACTERS ONE AT A TIME and nome hands over
+        // runs, which agree everywhere except around the head: there the
+        // first non-whitespace character CHANGES THE MODE, so the run has
+        // to be split at it. `<html> a <frameset>` ignores the space, opens
+        // the body, and inserts `a ` -- one run treated whole puts the
+        // space in the body too.
+        int end = from + span;
+        int i = from;
+        int more = 1;
+        while (more == 1) {
+            if (i >= end) {
+                more = 0;
+            } else if (wsByte(nome.Port.blobU8(b, i)) == 1) {
+                i += 1;
+            } else {
+                more = 0;
+            }
+        }
+        return i - from;
+    }
+    public static int dropLeadingWs(byte[] b, nome.Port.Cells st) {
+        // Take the leading whitespace off the run in the state cells, for a
+        // mode that IGNORES it. Answers what is left.
+        int at = stg(st, stA());
+        int span = stg(st, stB());
+        int n = wsLen(b, at, span);
+        sts(st, stA(), at + n);
+        sts(st, stB(), span - n);
+        return span - n;
+    }
+    public static int emitLeadingWs(byte[] b, nome.Port.Cells nodes, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells st) {
+        // The same split for a mode that INSERTS the whitespace instead of
+        // ignoring it -- `in head` and `after head`.
+        int at = stg(st, stA());
+        int span = stg(st, stB());
+        int n = wsLen(b, at, span);
+        if (n > 0) {
+            sts(st, stB(), n);
+            insertChars(b, nodes, text, stack, st);
+            sts(st, stA(), at + n);
+            sts(st, stB(), span - n);
+        }
+        return span - n;
     }
     public static int wsOnly(byte[] b, int from, int span) {
         // Is this run nothing but HTML whitespace?
@@ -1620,7 +1708,7 @@ public final class Tree {
             return 0;
         }
         if (k == tText()) {
-            if (wsOnly(b, stg(st, stA()), stg(st, stB())) == 1) {
+            if (dropLeadingWs(b, st) == 0) {
                 return 0;
             }
         }
@@ -1672,7 +1760,7 @@ public final class Tree {
             return 0;
         }
         if (k == tText()) {
-            if (wsOnly(b, stg(st, stA()), stg(st, stB())) == 1) {
+            if (dropLeadingWs(b, st) == 0) {
                 return 0;
             }
         }
@@ -1705,7 +1793,7 @@ public final class Tree {
             return 0;
         }
         if (k == tText()) {
-            if (wsOnly(b, stg(st, stA()), stg(st, stB())) == 1) {
+            if (dropLeadingWs(b, st) == 0) {
                 return 0;
             }
         }
@@ -1763,8 +1851,7 @@ public final class Tree {
             return 0;
         }
         if (k == tText()) {
-            if (wsOnly(b, stg(st, stA()), stg(st, stB())) == 1) {
-                insertChars(b, nodes, text, stack, st);
+            if (emitLeadingWs(b, nodes, text, stack, st) == 0) {
                 return 0;
             }
         }
@@ -1884,8 +1971,7 @@ public final class Tree {
             return 0;
         }
         if (k == tText()) {
-            if (wsOnly(b, stg(st, stA()), stg(st, stB())) == 1) {
-                insertChars(b, nodes, text, stack, st);
+            if (emitLeadingWs(b, nodes, text, stack, st) == 0) {
                 return 0;
             }
         }
@@ -2323,7 +2409,8 @@ public final class Tree {
             int at = Dom.textSpan(text, b, stg(st, stA()) + 7, stg(st, stB()) - 9, 2);
             int parent = insertParent(nodes, stack, st);
             int mark = insertMark(nodes, stack, st);
-            insertRun(nodes, stack, at, Dom.textLen(text, at), parent, mark);
+            int n = Dom.textLen(text, at);
+            insertRun(nodes, text, stack, at, n, parent, mark);
             return 0;
         }
         if (commentLike(k) == 1) {
@@ -2482,7 +2569,10 @@ public final class Tree {
         if (tag == Tags.tagBody()) {
             if (lastTemplate(nodes, stack) < 0) {
                 int el = openBody(nodes, stack);
-                mergeAttrs(b, nodes, attrs, text, toks, st, el);
+                if (el >= 0) {
+                    sts(st, stFramesetOk(), 0);
+                    mergeAttrs(b, nodes, attrs, text, toks, st, el);
+                }
             }
             return 0;
         }
@@ -2735,6 +2825,12 @@ public final class Tree {
         if (tag == Tags.tagListing()) {
             sts(st, stFramesetOk(), 0);
         }
+        if (tag == Tags.tagXmp()) {
+            sts(st, stFramesetOk(), 0);
+        }
+        if (tag == Tags.tagIframe()) {
+            sts(st, stFramesetOk(), 0);
+        }
         return 0;
     }
     public static int bodyEnd(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells st, nome.Port.Cells afe, int tag) {
@@ -2754,6 +2850,12 @@ public final class Tree {
             if (inScope(nodes, stack, Tags.tagSelect(), scDefault()) == 1) {
                 popThrough(nodes, stack, Tags.tagSelect());
             }
+            return 0;
+        }
+        if (tag == Tags.tagBr()) {
+            reconstructAfe(nodes, attrs, text, stack, afe, st);
+            synthVoid(nodes, text, stack, Tags.tagBr());
+            sts(st, stFramesetOk(), 0);
             return 0;
         }
         if (tag == Tags.tagForm()) {
@@ -2889,7 +2991,7 @@ public final class Tree {
         }
         if (k == tText()) {
             if (wsOnly(b, stg(st, stA()), stg(st, stB())) == 1) {
-                return anythingElseTo(st, mInBody());
+                return modeInBody(b, nodes, attrs, text, stack, st, afe, toks);
             }
         }
         if (k == tEnd()) {
@@ -2912,15 +3014,26 @@ public final class Tree {
         }
         if (k == tText()) {
             if (wsOnly(b, stg(st, stA()), stg(st, stB())) == 1) {
-                return anythingElseTo(st, mInBody());
+                return modeInBody(b, nodes, attrs, text, stack, st, afe, toks);
             }
         }
         if (k == tStart()) {
             if (stg(st, stTag()) == Tags.tagHtml()) {
-                return anythingElseTo(st, mInBody());
+                return modeInBody(b, nodes, attrs, text, stack, st, afe, toks);
             }
         }
         return anythingElseTo(st, mInBody());
+    }
+    public static int synthVoid(nome.Port.Cells nodes, nome.Port.Cells text, nome.Port.Cells stack, int tag) {
+        // An element with no attributes that is inserted and immediately
+        // popped -- what `</br>` becomes.
+        int at = synthName(text, tag);
+        int el = Dom.newElement(nodes, at, Tags.tagNameLen(tag), tag, Dom.nsHtml());
+        int parent = intoContent(nodes, current(stack));
+        if (parent >= 0) {
+            Dom.appendChild(nodes, parent, el);
+        }
+        return el;
     }
     public static int synthElement(nome.Port.Cells nodes, nome.Port.Cells text, nome.Port.Cells stack, int tag) {
         // An element the TABLE STRUCTURE implies and the document never
@@ -3241,6 +3354,7 @@ public final class Tree {
                 clearTo(nodes, stack, 2);
                 insertElement(b, nodes, attrs, text, stack, toks, st);
                 sts(st, stMode(), mInCell());
+                afeMarkerPush(afe);
                 return 0;
             }
             if (startsARow(tag) == 1) {
@@ -3581,6 +3695,9 @@ public final class Tree {
             }
         }
         if (k == tStart()) {
+            if (tag == Tags.tagHtml()) {
+                return modeInBody(b, nodes, attrs, text, stack, st, afe, toks);
+            }
             if (tag == Tags.tagNoframes()) {
                 return headRawText(b, nodes, attrs, text, stack, st, afe, toks);
             }
@@ -3607,6 +3724,9 @@ public final class Tree {
             }
         }
         if (k == tStart()) {
+            if (stg(st, stTag()) == Tags.tagHtml()) {
+                return modeInBody(b, nodes, attrs, text, stack, st, afe, toks);
+            }
             if (stg(st, stTag()) == Tags.tagNoframes()) {
                 return headRawText(b, nodes, attrs, text, stack, st, afe, toks);
             }

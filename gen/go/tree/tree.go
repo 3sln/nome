@@ -912,15 +912,23 @@ func runNeighbour(nodes *port.Cells, parent int32, mark int32) int32 {
 	return dom.NodeAt(nodes, mark, dom.NfPrev())
 }
 
-func InsertRun(nodes *port.Cells, stack *port.Cells, at int32, span int32, parent int32, mark int32) int32 {
+func InsertRun(nodes *port.Cells, text *port.Cells, stack *port.Cells, at int32, span int32, parent int32, mark int32) int32 {
 	// A run ALREADY in the text arena becomes character data under the
 	// current node.
 	//
-	// IT EXTENDS THE LAST CHILD when that child is a text node whose
-	// run ends exactly where this one begins, and makes a new node
-	// otherwise. Two character tokens in a row are contiguous in the
-	// arena -- nothing else pushes between them -- so the cheap test
-	// is also the complete one.
+	// IT EXTENDS THE LAST CHILD when that child is a text node, which
+	// the spec asks for in those words -- two character tokens in a row
+	// are ONE text node however many tokens the tokenizer split them
+	// into.
+	//
+	// USUALLY THE TWO RUNS ARE ALREADY CONTIGUOUS and extending is
+	// changing a length. When they are not -- something between them
+	// pushed into the same arena, and an element's NAME does -- both
+	// runs are copied to the arena's end so that they are. The copy is
+	// the older run's length and happens once per interruption, not
+	// once per character; the first version skipped the merge instead
+	// and left `hello` and `excite!` as two text nodes where the spec
+	// has one.
 	if parent < 0 {
 		return -1
 	}
@@ -933,6 +941,20 @@ func InsertRun(nodes *port.Cells, stack *port.Cells, at int32, span int32, paren
 				dom.NodePut(nodes, tail, dom.NfSpan(), n+span)
 				return tail
 			}
+			var fresh int32 = port.CellsLen(text)
+			var k int32 = 0
+			for k < n {
+				port.CellsPush(text, port.CellsAt(text, s+k))
+				k += 1
+			}
+			k = 0
+			for k < span {
+				port.CellsPush(text, port.CellsAt(text, at+k))
+				k += 1
+			}
+			dom.NodePut(nodes, tail, dom.NfStart(), fresh)
+			dom.NodePut(nodes, tail, dom.NfSpan(), n+span)
+			return tail
 		}
 	}
 	var tn int32 = dom.NewNode(nodes, dom.NkText(), at, span)
@@ -967,7 +989,8 @@ func insertCharsAs(b []byte, nodes *port.Cells, text *port.Cells, stack *port.Ce
 	} else {
 		dom.TextSpan(text, b, Stg(st, StA()), Stg(st, StB()), nul)
 	}
-	return InsertRun(nodes, stack, at, dom.TextLen(text, at), parent, mark)
+	var n int32 = dom.TextLen(text, at)
+	return InsertRun(nodes, text, stack, at, n, parent, mark)
 }
 
 func InsertChars(b []byte, nodes *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells) int32 {
@@ -1015,6 +1038,75 @@ func InsertComment(b []byte, nodes *port.Cells, text *port.Cells, stack *port.Ce
 		dom.AppendChild(nodes, to, cn)
 	}
 	return cn
+}
+
+func wsByte(c int32) int32 {
+	if c == 32 {
+		return 1
+	}
+	if c == 9 {
+		return 1
+	}
+	if c == 10 {
+		return 1
+	}
+	if c == 12 {
+		return 1
+	}
+	if c == 13 {
+		return 1
+	}
+	return 0
+}
+
+func wsLen(b []byte, from int32, span int32) int32 {
+	// How much LEADING whitespace a character run has.
+	//
+	// THE SPEC PROCESSES CHARACTERS ONE AT A TIME and nome hands over
+	// runs, which agree everywhere except around the head: there the
+	// first non-whitespace character CHANGES THE MODE, so the run has
+	// to be split at it. `<html> a <frameset>` ignores the space, opens
+	// the body, and inserts `a ` -- one run treated whole puts the
+	// space in the body too.
+	var end int32 = from + span
+	var i int32 = from
+	var more int32 = 1
+	for more == 1 {
+		if i >= end {
+			more = 0
+		} else if wsByte(port.BlobU8(b, i)) == 1 {
+			i += 1
+		} else {
+			more = 0
+		}
+	}
+	return i - from
+}
+
+func dropLeadingWs(b []byte, st *port.Cells) int32 {
+	// Take the leading whitespace off the run in the state cells, for a
+	// mode that IGNORES it. Answers what is left.
+	var at int32 = Stg(st, StA())
+	var span int32 = Stg(st, StB())
+	var n int32 = wsLen(b, at, span)
+	Sts(st, StA(), at+n)
+	Sts(st, StB(), span-n)
+	return span - n
+}
+
+func emitLeadingWs(b []byte, nodes *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells) int32 {
+	// The same split for a mode that INSERTS the whitespace instead of
+	// ignoring it -- `in head` and `after head`.
+	var at int32 = Stg(st, StA())
+	var span int32 = Stg(st, StB())
+	var n int32 = wsLen(b, at, span)
+	if n > 0 {
+		Sts(st, StB(), n)
+		InsertChars(b, nodes, text, stack, st)
+		Sts(st, StA(), at+n)
+		Sts(st, StB(), span-n)
+	}
+	return span - n
 }
 
 func wsOnly(b []byte, from int32, span int32) int32 {
@@ -1785,7 +1877,7 @@ func modeInitial(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cell
 		return 0
 	}
 	if k == tText() {
-		if wsOnly(b, Stg(st, StA()), Stg(st, StB())) == 1 {
+		if dropLeadingWs(b, st) == 0 {
 			return 0
 		}
 	}
@@ -1839,7 +1931,7 @@ func modeBeforeHtml(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.C
 		return 0
 	}
 	if k == tText() {
-		if wsOnly(b, Stg(st, StA()), Stg(st, StB())) == 1 {
+		if dropLeadingWs(b, st) == 0 {
 			return 0
 		}
 	}
@@ -1873,7 +1965,7 @@ func modeBeforeHead(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.C
 		return 0
 	}
 	if k == tText() {
-		if wsOnly(b, Stg(st, StA()), Stg(st, StB())) == 1 {
+		if dropLeadingWs(b, st) == 0 {
 			return 0
 		}
 	}
@@ -1934,8 +2026,7 @@ func modeInHead(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells
 		return 0
 	}
 	if k == tText() {
-		if wsOnly(b, Stg(st, StA()), Stg(st, StB())) == 1 {
-			InsertChars(b, nodes, text, stack, st)
+		if emitLeadingWs(b, nodes, text, stack, st) == 0 {
 			return 0
 		}
 	}
@@ -2058,8 +2149,7 @@ func modeAfterHead(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Ce
 		return 0
 	}
 	if k == tText() {
-		if wsOnly(b, Stg(st, StA()), Stg(st, StB())) == 1 {
-			InsertChars(b, nodes, text, stack, st)
+		if emitLeadingWs(b, nodes, text, stack, st) == 0 {
 			return 0
 		}
 	}
@@ -2515,7 +2605,8 @@ func modeForeign(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cell
 		var at int32 = dom.TextSpan(text, b, Stg(st, StA())+7, Stg(st, StB())-9, 2)
 		var parent int32 = InsertParent(nodes, stack, st)
 		var mark int32 = InsertMark(nodes, stack, st)
-		InsertRun(nodes, stack, at, dom.TextLen(text, at), parent, mark)
+		var n int32 = dom.TextLen(text, at)
+		InsertRun(nodes, text, stack, at, n, parent, mark)
 		return 0
 	}
 	if commentLike(k) == 1 {
@@ -2684,7 +2775,10 @@ func bodyStart(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells,
 	if tag == tags.TagBody() {
 		if lastTemplate(nodes, stack) < 0 {
 			var el int32 = openBody(nodes, stack)
-			mergeAttrs(b, nodes, attrs, text, toks, st, el)
+			if el >= 0 {
+				Sts(st, StFramesetOk(), 0)
+				mergeAttrs(b, nodes, attrs, text, toks, st, el)
+			}
 		}
 		return 0
 	}
@@ -2937,6 +3031,12 @@ func bodyStart(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells,
 	if tag == tags.TagListing() {
 		Sts(st, StFramesetOk(), 0)
 	}
+	if tag == tags.TagXmp() {
+		Sts(st, StFramesetOk(), 0)
+	}
+	if tag == tags.TagIframe() {
+		Sts(st, StFramesetOk(), 0)
+	}
 	return 0
 }
 
@@ -2957,6 +3057,12 @@ func bodyEnd(nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port
 		if InScope(nodes, stack, tags.TagSelect(), ScDefault()) == 1 {
 			PopThrough(nodes, stack, tags.TagSelect())
 		}
+		return 0
+	}
+	if tag == tags.TagBr() {
+		ReconstructAfe(nodes, attrs, text, stack, afe, st)
+		synthVoid(nodes, text, stack, tags.TagBr())
+		Sts(st, StFramesetOk(), 0)
 		return 0
 	}
 	if tag == tags.TagForm() {
@@ -3094,7 +3200,7 @@ func modeAfterBody(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Ce
 	}
 	if k == tText() {
 		if wsOnly(b, Stg(st, StA()), Stg(st, StB())) == 1 {
-			return anythingElseTo(st, MInBody())
+			return modeInBody(b, nodes, attrs, text, stack, st, afe, toks)
 		}
 	}
 	if k == tEnd() {
@@ -3118,15 +3224,27 @@ func modeAfterAfterBody(b []byte, nodes *port.Cells, attrs *port.Cells, text *po
 	}
 	if k == tText() {
 		if wsOnly(b, Stg(st, StA()), Stg(st, StB())) == 1 {
-			return anythingElseTo(st, MInBody())
+			return modeInBody(b, nodes, attrs, text, stack, st, afe, toks)
 		}
 	}
 	if k == tStart() {
 		if Stg(st, StTag()) == tags.TagHtml() {
-			return anythingElseTo(st, MInBody())
+			return modeInBody(b, nodes, attrs, text, stack, st, afe, toks)
 		}
 	}
 	return anythingElseTo(st, MInBody())
+}
+
+func synthVoid(nodes *port.Cells, text *port.Cells, stack *port.Cells, tag int32) int32 {
+	// An element with no attributes that is inserted and immediately
+	// popped -- what `</br>` becomes.
+	var at int32 = SynthName(text, tag)
+	var el int32 = dom.NewElement(nodes, at, tags.TagNameLen(tag), tag, dom.NsHtml())
+	var parent int32 = IntoContent(nodes, Current(stack))
+	if parent >= 0 {
+		dom.AppendChild(nodes, parent, el)
+	}
+	return el
 }
 
 func synthElement(nodes *port.Cells, text *port.Cells, stack *port.Cells, tag int32) int32 {
@@ -3458,6 +3576,7 @@ func modeInRow(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells,
 			clearTo(nodes, stack, 2)
 			InsertElement(b, nodes, attrs, text, stack, toks, st)
 			Sts(st, StMode(), MInCell())
+			AfeMarkerPush(afe)
 			return 0
 		}
 		if startsARow(tag) == 1 {
@@ -3805,6 +3924,9 @@ func modeAfterFrameset(b []byte, nodes *port.Cells, attrs *port.Cells, text *por
 		}
 	}
 	if k == tStart() {
+		if tag == tags.TagHtml() {
+			return modeInBody(b, nodes, attrs, text, stack, st, afe, toks)
+		}
 		if tag == tags.TagNoframes() {
 			return headRawText(b, nodes, attrs, text, stack, st, afe, toks)
 		}
@@ -3832,6 +3954,9 @@ func modeAfterAfterFrameset(b []byte, nodes *port.Cells, attrs *port.Cells, text
 		}
 	}
 	if k == tStart() {
+		if Stg(st, StTag()) == tags.TagHtml() {
+			return modeInBody(b, nodes, attrs, text, stack, st, afe, toks)
+		}
 		if Stg(st, StTag()) == tags.TagNoframes() {
 			return headRawText(b, nodes, attrs, text, stack, st, afe, toks)
 		}

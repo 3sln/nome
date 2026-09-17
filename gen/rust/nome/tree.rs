@@ -799,15 +799,23 @@ pub(crate) fn run_neighbour(nodes: &mut crate::port::Cells, parent: i32, mark: i
     }
     return node_at(nodes, mark, nf_prev());
 }
-pub fn insert_run(mut nodes: &mut crate::port::Cells, stack: &mut crate::port::Cells, at: i32, span: i32, parent: i32, mark: i32) -> i32 {
+pub fn insert_run(mut nodes: &mut crate::port::Cells, mut text: &mut crate::port::Cells, stack: &mut crate::port::Cells, at: i32, span: i32, parent: i32, mark: i32) -> i32 {
     // A run ALREADY in the text arena becomes character data under the
     // current node.
     // 
-    // IT EXTENDS THE LAST CHILD when that child is a text node whose
-    // run ends exactly where this one begins, and makes a new node
-    // otherwise. Two character tokens in a row are contiguous in the
-    // arena -- nothing else pushes between them -- so the cheap test
-    // is also the complete one.
+    // IT EXTENDS THE LAST CHILD when that child is a text node, which
+    // the spec asks for in those words -- two character tokens in a row
+    // are ONE text node however many tokens the tokenizer split them
+    // into.
+    // 
+    // USUALLY THE TWO RUNS ARE ALREADY CONTIGUOUS and extending is
+    // changing a length. When they are not -- something between them
+    // pushed into the same arena, and an element's NAME does -- both
+    // runs are copied to the arena's end so that they are. The copy is
+    // the older run's length and happens once per interruption, not
+    // once per character; the first version skipped the merge instead
+    // and left `hello` and `excite!` as two text nodes where the spec
+    // has one.
     if parent < 0 {
         return -1;
     }
@@ -820,6 +828,20 @@ pub fn insert_run(mut nodes: &mut crate::port::Cells, stack: &mut crate::port::C
                 node_put(nodes, tail, nf_span(), n + span);
                 return tail;
             }
+            let fresh: i32 = crate::port::cells_len(text);
+            let mut k: i32 = 0;
+            while k < n {
+                crate::port::cells_push(text, crate::port::cells_at(text, s + k));
+                k += 1;
+            }
+            k = 0;
+            while k < span {
+                crate::port::cells_push(text, crate::port::cells_at(text, at + k));
+                k += 1;
+            }
+            node_put(nodes, tail, nf_start(), fresh);
+            node_put(nodes, tail, nf_span(), n + span);
+            return tail;
         }
     }
     let tn: i32 = new_node(nodes, nk_text(), at, span);
@@ -853,7 +875,8 @@ pub(crate) fn insert_chars_as(b: &[u8], mut nodes: &mut crate::port::Cells, mut 
     } else {
         text_span(text, b, stg(st, st_a()), stg(st, st_b()), nul);
     }
-    return insert_run(nodes, stack, at, text_len(text, at), parent, mark);
+    let n: i32 = text_len(text, at);
+    return insert_run(nodes, text, stack, at, n, parent, mark);
 }
 pub fn insert_chars(b: &[u8], mut nodes: &mut crate::port::Cells, mut text: &mut crate::port::Cells, stack: &mut crate::port::Cells, st: &mut crate::port::Cells) -> i32 {
     return insert_chars_as(b, nodes, text, stack, st, 0);
@@ -896,6 +919,71 @@ pub fn insert_comment(b: &[u8], mut nodes: &mut crate::port::Cells, mut text: &m
         append_child(nodes, to, cn);
     }
     return cn;
+}
+pub(crate) fn ws_byte(c: i32) -> i32 {
+    if c == 32 {
+        return 1;
+    }
+    if c == 9 {
+        return 1;
+    }
+    if c == 10 {
+        return 1;
+    }
+    if c == 12 {
+        return 1;
+    }
+    if c == 13 {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn ws_len(b: &[u8], from: i32, span: i32) -> i32 {
+    // How much LEADING whitespace a character run has.
+    // 
+    // THE SPEC PROCESSES CHARACTERS ONE AT A TIME and nome hands over
+    // runs, which agree everywhere except around the head: there the
+    // first non-whitespace character CHANGES THE MODE, so the run has
+    // to be split at it. `<html> a <frameset>` ignores the space, opens
+    // the body, and inserts `a ` -- one run treated whole puts the
+    // space in the body too.
+    let end: i32 = from + span;
+    let mut i: i32 = from;
+    let mut more: i32 = 1;
+    while more == 1 {
+        if i >= end {
+            more = 0;
+        } else if ws_byte(crate::port::blob_u8(b, i)) == 1 {
+            i += 1;
+        } else {
+            more = 0;
+        }
+    }
+    return i - from;
+}
+pub(crate) fn drop_leading_ws(b: &[u8], mut st: &mut crate::port::Cells) -> i32 {
+    // Take the leading whitespace off the run in the state cells, for a
+    // mode that IGNORES it. Answers what is left.
+    let at: i32 = stg(st, st_a());
+    let span: i32 = stg(st, st_b());
+    let n: i32 = ws_len(b, at, span);
+    sts(st, st_a(), at + n);
+    sts(st, st_b(), span - n);
+    return span - n;
+}
+pub(crate) fn emit_leading_ws(b: &[u8], mut nodes: &mut crate::port::Cells, mut text: &mut crate::port::Cells, stack: &mut crate::port::Cells, mut st: &mut crate::port::Cells) -> i32 {
+    // The same split for a mode that INSERTS the whitespace instead of
+    // ignoring it -- `in head` and `after head`.
+    let at: i32 = stg(st, st_a());
+    let span: i32 = stg(st, st_b());
+    let n: i32 = ws_len(b, at, span);
+    if n > 0 {
+        sts(st, st_b(), n);
+        insert_chars(b, nodes, text, stack, st);
+        sts(st, st_a(), at + n);
+        sts(st, st_b(), span - n);
+    }
+    return span - n;
 }
 pub(crate) fn ws_only(b: &[u8], from: i32, span: i32) -> i32 {
     // Is this run nothing but HTML whitespace?
@@ -1621,7 +1709,7 @@ pub(crate) fn mode_initial(b: &[u8], mut nodes: &mut crate::port::Cells, mut att
         return 0;
     }
     if k == t_text() {
-        if ws_only(b, stg(st, st_a()), stg(st, st_b())) == 1 {
+        if drop_leading_ws(b, st) == 0 {
             return 0;
         }
     }
@@ -1673,7 +1761,7 @@ pub(crate) fn mode_before_html(b: &[u8], mut nodes: &mut crate::port::Cells, mut
         return 0;
     }
     if k == t_text() {
-        if ws_only(b, stg(st, st_a()), stg(st, st_b())) == 1 {
+        if drop_leading_ws(b, st) == 0 {
             return 0;
         }
     }
@@ -1706,7 +1794,7 @@ pub(crate) fn mode_before_head(b: &[u8], mut nodes: &mut crate::port::Cells, mut
         return 0;
     }
     if k == t_text() {
-        if ws_only(b, stg(st, st_a()), stg(st, st_b())) == 1 {
+        if drop_leading_ws(b, st) == 0 {
             return 0;
         }
     }
@@ -1764,8 +1852,7 @@ pub(crate) fn mode_in_head(b: &[u8], mut nodes: &mut crate::port::Cells, mut att
         return 0;
     }
     if k == t_text() {
-        if ws_only(b, stg(st, st_a()), stg(st, st_b())) == 1 {
-            insert_chars(b, nodes, text, stack, st);
+        if emit_leading_ws(b, nodes, text, stack, st) == 0 {
             return 0;
         }
     }
@@ -1885,8 +1972,7 @@ pub(crate) fn mode_after_head(b: &[u8], mut nodes: &mut crate::port::Cells, mut 
         return 0;
     }
     if k == t_text() {
-        if ws_only(b, stg(st, st_a()), stg(st, st_b())) == 1 {
-            insert_chars(b, nodes, text, stack, st);
+        if emit_leading_ws(b, nodes, text, stack, st) == 0 {
             return 0;
         }
     }
@@ -2324,7 +2410,8 @@ pub(crate) fn mode_foreign(b: &[u8], mut nodes: &mut crate::port::Cells, mut att
         let at: i32 = text_span(text, b, stg(st, st_a()) + 7, stg(st, st_b()) - 9, 2);
         let parent: i32 = insert_parent(nodes, stack, st);
         let mark: i32 = insert_mark(nodes, stack, st);
-        insert_run(nodes, stack, at, text_len(text, at), parent, mark);
+        let n: i32 = text_len(text, at);
+        insert_run(nodes, text, stack, at, n, parent, mark);
         return 0;
     }
     if comment_like(k) == 1 {
@@ -2483,7 +2570,10 @@ pub(crate) fn body_start(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs
     if tag == tag_body() {
         if last_template(nodes, stack) < 0 {
             let el: i32 = open_body(nodes, stack);
-            merge_attrs(b, nodes, attrs, text, toks, st, el);
+            if el >= 0 {
+                sts(st, st_frameset_ok(), 0);
+                merge_attrs(b, nodes, attrs, text, toks, st, el);
+            }
         }
         return 0;
     }
@@ -2736,6 +2826,12 @@ pub(crate) fn body_start(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs
     if tag == tag_listing() {
         sts(st, st_frameset_ok(), 0);
     }
+    if tag == tag_xmp() {
+        sts(st, st_frameset_ok(), 0);
+    }
+    if tag == tag_iframe() {
+        sts(st, st_frameset_ok(), 0);
+    }
     return 0;
 }
 pub(crate) fn body_end(mut nodes: &mut crate::port::Cells, mut attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut st: &mut crate::port::Cells, mut afe: &mut crate::port::Cells, tag: i32) -> i32 {
@@ -2755,6 +2851,12 @@ pub(crate) fn body_end(mut nodes: &mut crate::port::Cells, mut attrs: &mut crate
         if in_scope(nodes, stack, tag_select(), sc_default()) == 1 {
             pop_through(nodes, stack, tag_select());
         }
+        return 0;
+    }
+    if tag == tag_br() {
+        reconstruct_afe(nodes, attrs, text, stack, afe, st);
+        synth_void(nodes, text, stack, tag_br());
+        sts(st, st_frameset_ok(), 0);
         return 0;
     }
     if tag == tag_form() {
@@ -2890,7 +2992,7 @@ pub(crate) fn mode_after_body(b: &[u8], mut nodes: &mut crate::port::Cells, mut 
     }
     if k == t_text() {
         if ws_only(b, stg(st, st_a()), stg(st, st_b())) == 1 {
-            return anything_else_to(st, m_in_body());
+            return mode_in_body(b, nodes, attrs, text, stack, st, afe, toks);
         }
     }
     if k == t_end() {
@@ -2913,15 +3015,26 @@ pub(crate) fn mode_after_after_body(b: &[u8], mut nodes: &mut crate::port::Cells
     }
     if k == t_text() {
         if ws_only(b, stg(st, st_a()), stg(st, st_b())) == 1 {
-            return anything_else_to(st, m_in_body());
+            return mode_in_body(b, nodes, attrs, text, stack, st, afe, toks);
         }
     }
     if k == t_start() {
         if stg(st, st_tag()) == tag_html() {
-            return anything_else_to(st, m_in_body());
+            return mode_in_body(b, nodes, attrs, text, stack, st, afe, toks);
         }
     }
     return anything_else_to(st, m_in_body());
+}
+pub(crate) fn synth_void(mut nodes: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, tag: i32) -> i32 {
+    // An element with no attributes that is inserted and immediately
+    // popped -- what `</br>` becomes.
+    let at: i32 = synth_name(text, tag);
+    let el: i32 = new_element(nodes, at, tag_name_len(tag), tag, ns_html());
+    let parent: i32 = into_content(nodes, current(stack));
+    if parent >= 0 {
+        append_child(nodes, parent, el);
+    }
+    return el;
 }
 pub(crate) fn synth_element(mut nodes: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, tag: i32) -> i32 {
     // An element the TABLE STRUCTURE implies and the document never
@@ -3242,6 +3355,7 @@ pub(crate) fn mode_in_row(b: &[u8], mut nodes: &mut crate::port::Cells, mut attr
             clear_to(nodes, stack, 2);
             insert_element(b, nodes, attrs, text, stack, toks, st);
             sts(st, st_mode(), m_in_cell());
+            afe_marker_push(afe);
             return 0;
         }
         if starts_a_row(tag) == 1 {
@@ -3582,6 +3696,9 @@ pub(crate) fn mode_after_frameset(b: &[u8], mut nodes: &mut crate::port::Cells, 
         }
     }
     if k == t_start() {
+        if tag == tag_html() {
+            return mode_in_body(b, nodes, attrs, text, stack, st, afe, toks);
+        }
         if tag == tag_noframes() {
             return head_raw_text(b, nodes, attrs, text, stack, st, afe, toks);
         }
@@ -3608,6 +3725,9 @@ pub(crate) fn mode_after_after_frameset(b: &[u8], mut nodes: &mut crate::port::C
         }
     }
     if k == t_start() {
+        if stg(st, st_tag()) == tag_html() {
+            return mode_in_body(b, nodes, attrs, text, stack, st, afe, toks);
+        }
         if stg(st, st_tag()) == tag_noframes() {
             return head_raw_text(b, nodes, attrs, text, stack, st, afe, toks);
         }

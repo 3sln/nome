@@ -779,7 +779,7 @@ live with it.
   - [x] **P2.7c** — every insertion mode the spec now has. That is **21**,
     not 23: "in select" and "in select in table" were REMOVED, and the current
     enumerated list in the spec has neither. Their rules live in `in body`.
-    **1843 of 1960 WPT tree-construction tests pass (94.0%)**, fragments
+    **1869 of 1960 WPT tree-construction tests pass (95.4%)**, fragments
     included; `bb treeconf`. A further 14 are `#script-on`, which asks what a
     parser does when it runs script — not applicable rather than failing, by
     SPEC §4.
@@ -823,10 +823,38 @@ live with it.
       target", and the template step is the last one in that algorithm —
       `<template><i><menu>Foo</i>` put the rebuilt `menu` on the template
       element, beside its content rather than in it.
-  - [x] **Twelve systematic bugs, found by reading the biggest failing bucket
-    rather than the first failing test.** Together they were worth 72 tests,
-    and almost none was in the mode it showed up in. Six more, after the five
-    below:
+  - [x] **Twenty systematic bugs, found by reading the biggest failing bucket
+    rather than the first failing test.** Together they were worth 98 tests,
+    and almost none was in the mode it showed up in. Eight more, after the
+    twelve below:
+    - **TWO CHARACTER TOKENS IN A ROW ARE ONE TEXT NODE**, however many tokens
+      the tokenizer split them into. The arena made the usual case free — the
+      runs are contiguous, so extending is changing a length — and the first
+      version stopped there, which was wrong: an element's NAME goes into the
+      same arena, so a fostered `<table>` between two runs separated them and
+      `hello` and `excite!` stayed two nodes. Both runs are copied to the
+      arena's end when that happens, which costs the older run's length once
+      per interruption rather than once per character.
+    - **A cell pushes a MARKER onto the list of active formatting elements**,
+      so formatting does not leak into it: `<b>me!<th><i>` must not
+      reconstruct the `<b>` inside the header.
+    - **`</br>` is a `<br>`**, attributes and all dropped — one of the few end
+      tags that CREATES an element.
+    - **Whitespace in `after body` is processed BY `in body` and the mode does
+      not change**, which the spec draws as "using the rules for" rather than
+      "switch to". Switching put a comment after `<body></body>\n  <!--x-->`
+      inside the body instead of beside it.
+    - **A character run is SPLIT at its first non-whitespace character** in
+      the modes around the head, because that character is what changes the
+      mode. The spec processes characters one at a time and nome hands over
+      runs; the two agree everywhere else. `<html> a <frameset>` ignores the
+      space, opens the body, and inserts `a `.
+    - **`<xmp>` and `<iframe>` rule out a frameset**, and so does a second
+      `<body>` — `frameset-ok` is what says a document has become a body
+      document, and three of its clears were missing.
+    - **A `<html>` start tag merges its attributes from the frameset tail
+      modes too.** The spec sends it to `in body` from every mode that has run
+      out of document.
     - **An EOF with a template still open belongs to `in template`**, which
       pops it and resets the mode — so a document ending inside a `<template>`
       still gets its `<body>`. It arrives in `in body` rather than in
@@ -1708,6 +1736,8 @@ would rather kin stayed still).
 | [ ] | D155 | A NUL is dropped in the DRIVER rather than in every mode — but after the token's kind is set, because foreign content REPLACES it where HTML ignores it | Twenty-one modes would each have to say the same thing, and `use-foreign` is the only thing that can tell the two rules apart. Deciding it before the kind was set meant the driver could not ask |
 | [ ] | D156 | The document's QUIRKS MODE is its own state cell, not the doctype token's force-quirks flag | The token's flag is reset for every token; the document's answer outlives the doctype and tree construction asks it later — a `<table>` does not close an open `<p>` in quirks mode, which is why `<p><table></p>` nests. nome decides it from the force-quirks flag and the doctype's name only; the spec's list of 1999 public identifiers is an open item and saying so beats a table nobody checked |
 | [ ] | D157 | The form element pointer is parser state, and `</form>` closes what it names rather than what is on top | HTML has no nested forms and the parser is where that is enforced. A `<table><form>` inserts the form and pops it in one step, so there is nothing on the stack to close and the pointer is the only record that one was opened. A `<template>` on the stack suspends the rule, because a template is a document of its own |
+| [ ] | D158 | Two character tokens in a row are ONE text node, and the arena copies when it has to | The spec appends to the preceding Text node's data. Contiguous runs extend for free, which is the usual case — but an element's NAME goes into the same arena, so anything between two runs separates them. Copying both to the arena's end costs the older run's length once per interruption, where skipping the merge cost correctness |
+| [ ] | D159 | A character RUN is split at its first non-whitespace character in the modes around the head | The spec processes characters one at a time and nome hands over runs. The two agree everywhere except where a non-whitespace character CHANGES THE MODE — `<html> a <frameset>` has to ignore the space, open the body, and then insert `a ` |
 | [ ] | D126 | The flattened tree answers a node's CHILDREN, not its successor | A flattened `next sibling` would have to know how the node was reached -- as a slot's assignment or as a plain child -- and there is nowhere to keep that. Children at a time needs no memory of the walk, and it is the shape layout wants: a box tree is built from a node's children |
 | [ ] | D125 | A slot's assignment is stored ONE WAY and derived the other | `slotof[n]` is the slot a node went to; a slot's list is the host's children whose `slotof` is that slot, in tree order. Storing the list as well would be storing the same fact twice, and two copies of a fact are a chance for them to disagree -- which is the bug an arena is supposed to make impossible |
 | [ ] | D124 | A pipeline's exit status is the gate, and reading its tail is not | The identity gate had been failing on the Rust arm for a commit, because `check … \| tail -3` shows three of four targets and the pipeline's status is `tail`'s. The rule is to read what the gate RETURNS; a gate whose output is skimmed is a gate that has been turned off |

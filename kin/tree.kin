@@ -63,7 +63,7 @@
                                attr-case-find attr-case-byte
                                shadow-attr-id sa-mode sa-delegates-focus
                                sa-serializable sa-clonable
-                               sa-slot-assignment]]
+                               sa-slot-assignment tag-xmp tag-iframe]]
             [kin.lang :refer [defn declarefn return let set while if comment do
                               bit-or + - * < > <= >= == !=]]))
 
@@ -657,16 +657,24 @@
     (return (node-at nodes parent (nf-last))))
   (return (node-at nodes mark (nf-prev))))
 
-(defn ^:pub ^I32 insert-run [^:mut ^Cells nodes ^Cells stack ^I32 at ^I32 span
-                             ^I32 parent ^I32 mark]
+(defn ^:pub ^I32 insert-run [^:mut ^Cells nodes ^:mut ^Cells text ^Cells stack
+                             ^I32 at ^I32 span ^I32 parent ^I32 mark]
   (comment "A run ALREADY in the text arena becomes character data under the")
   (comment "current node.")
   (comment "")
-  (comment "IT EXTENDS THE LAST CHILD when that child is a text node whose")
-  (comment "run ends exactly where this one begins, and makes a new node")
-  (comment "otherwise. Two character tokens in a row are contiguous in the")
-  (comment "arena -- nothing else pushes between them -- so the cheap test")
-  (comment "is also the complete one.")
+  (comment "IT EXTENDS THE LAST CHILD when that child is a text node, which")
+  (comment "the spec asks for in those words -- two character tokens in a row")
+  (comment "are ONE text node however many tokens the tokenizer split them")
+  (comment "into.")
+  (comment "")
+  (comment "USUALLY THE TWO RUNS ARE ALREADY CONTIGUOUS and extending is")
+  (comment "changing a length. When they are not -- something between them")
+  (comment "pushed into the same arena, and an element's NAME does -- both")
+  (comment "runs are copied to the arena's end so that they are. The copy is")
+  (comment "the older run's length and happens once per interruption, not")
+  (comment "once per character; the first version skipped the merge instead")
+  (comment "and left `hello` and `excite!` as two text nodes where the spec")
+  (comment "has one.")
   (do
     (if (< parent 0)
       (return -1))
@@ -677,7 +685,19 @@
                 ^I32 n (node-at nodes tail (nf-span))]
             (if (== (+ s n) at)
               (do (node-put nodes tail (nf-span) (+ n span))
-                  (return tail))))))
+                  (return tail)))
+            (let [^I32 fresh (cells-len text)
+                  ^:mut ^I32 k 0]
+              (while (< k n)
+                (do (cells-push text (cells-at text (+ s k)))
+                    (set k (+ k 1))))
+              (set k 0)
+              (while (< k span)
+                (do (cells-push text (cells-at text (+ at k)))
+                    (set k (+ k 1))))
+              (node-put nodes tail (nf-start) fresh)
+              (node-put nodes tail (nf-span) (+ n span))
+              (return tail)))))
       (let [^I32 tn (new-node nodes (nk-text) at span)]
         (insert-before nodes parent tn mark)
         (return tn)))))
@@ -703,7 +723,8 @@
         (text-push text (nul-fix (stg st (st-a))))
         (text-push text (stg st (st-a))))
       (text-span text b (stg st (st-a)) (stg st (st-b)) nul))
-    (return (insert-run nodes stack at (text-len text at) parent mark))))
+    (let [^I32 n (text-len text at)]
+      (return (insert-run nodes text stack at n parent mark)))))
 
 (defn ^:pub ^I32 insert-chars [^Blob b ^:mut ^Cells nodes ^:mut ^Cells text
                                ^Cells stack ^Cells st]
@@ -752,6 +773,58 @@
     (if (>= to 0)
       (append-child nodes to cn))
     (return cn)))
+
+(defn ^I32 ws-byte [^I32 c]
+  (if (== c 32) (return 1))
+  (if (== c 9) (return 1))
+  (if (== c 10) (return 1))
+  (if (== c 12) (return 1))
+  (if (== c 13) (return 1))
+  (return 0))
+
+(defn ^I32 ws-len [^Blob b ^I32 from ^I32 span]
+  (comment "How much LEADING whitespace a character run has.")
+  (comment "")
+  (comment "THE SPEC PROCESSES CHARACTERS ONE AT A TIME and nome hands over")
+  (comment "runs, which agree everywhere except around the head: there the")
+  (comment "first non-whitespace character CHANGES THE MODE, so the run has")
+  (comment "to be split at it. `<html> a <frameset>` ignores the space, opens")
+  (comment "the body, and inserts `a ` -- one run treated whole puts the")
+  (comment "space in the body too.")
+  (let [^I32 end (+ from span)
+        ^:mut ^I32 i from
+        ^:mut ^I32 more 1]
+    (while (== more 1)
+      (if (>= i end)
+        (set more 0)
+        (if (== (ws-byte (blob-u8 b i)) 1)
+          (set i (+ i 1))
+          (set more 0))))
+    (return (- i from))))
+
+(defn ^I32 drop-leading-ws [^Blob b ^:mut ^Cells st]
+  (comment "Take the leading whitespace off the run in the state cells, for a")
+  (comment "mode that IGNORES it. Answers what is left.")
+  (let [^I32 at (stg st (st-a))
+        ^I32 span (stg st (st-b))
+        ^I32 n (ws-len b at span)]
+    (sts st (st-a) (+ at n))
+    (sts st (st-b) (- span n))
+    (return (- span n))))
+
+(defn ^I32 emit-leading-ws [^Blob b ^:mut ^Cells nodes ^:mut ^Cells text
+                            ^Cells stack ^:mut ^Cells st]
+  (comment "The same split for a mode that INSERTS the whitespace instead of")
+  (comment "ignoring it -- `in head` and `after head`.")
+  (let [^I32 at (stg st (st-a))
+        ^I32 span (stg st (st-b))
+        ^I32 n (ws-len b at span)]
+    (if (> n 0)
+      (do (sts st (st-b) n)
+          (insert-chars b nodes text stack st)
+          (sts st (st-a) (+ at n))
+          (sts st (st-b) (- span n))))
+    (return (- span n))))
 
 (defn ^I32 ws-only [^Blob b ^I32 from ^I32 span]
   (comment "Is this run nothing but HTML whitespace?")
@@ -1412,6 +1485,7 @@
 
 (declarefn is-html-name)
 (declarefn mode-in-body)
+(declarefn synth-void)
 
 (defn ^I32 mode-initial [^Blob b ^:mut ^Cells nodes ^:mut ^Cells attrs
                          ^:mut ^Cells text ^:mut ^Cells stack ^:mut ^Cells st ^:mut ^Cells afe ^Cells toks]
@@ -1422,8 +1496,9 @@
         (return 0)))
     (if (== k (t-text))
       ;; LEADING WHITESPACE IS DROPPED, and only whitespace: anything else
-      ;; starts the document.
-      (if (== (ws-only b (stg st (st-a)) (stg st (st-b))) 1)
+      ;; starts the document -- and a run that is PART whitespace is split,
+      ;; because the first character that is not whitespace changes the mode.
+      (if (== (drop-leading-ws b st) 0)
         (return 0)))
     (if (== k (t-doctype))
       ;; THE NAME IS LOWERCASED. `<!dOctYpE HtMl>` is a `html` doctype, and
@@ -1471,8 +1546,10 @@
       (let [^I32 to (stg st (st-doc))]
         (insert-comment b nodes text stack st to)
         (return 0)))
+    ;; SPLIT AT THE FIRST NON-WHITESPACE CHARACTER, because that is where the
+    ;; mode changes. See `ws-len`.
     (if (== k (t-text))
-      (if (== (ws-only b (stg st (st-a)) (stg st (st-b))) 1)
+      (if (== (drop-leading-ws b st) 0)
         (return 0)))
     (if (== k (t-start))
       (if (== (stg st (st-tag)) (tag-html))
@@ -1505,8 +1582,10 @@
     (if (== (comment-like k) 1)
       (do (insert-comment b nodes text stack st -1)
           (return 0)))
+    ;; SPLIT AT THE FIRST NON-WHITESPACE CHARACTER, because that is where the
+    ;; mode changes. See `ws-len`.
     (if (== k (t-text))
-      (if (== (ws-only b (stg st (st-a)) (stg st (st-b))) 1)
+      (if (== (drop-leading-ws b st) 0)
         (return 0)))
     (if (== k (t-start))
       (if (== tag (tag-head))
@@ -1558,10 +1637,11 @@
     (if (== (comment-like k) 1)
       (do (insert-comment b nodes text stack st -1)
           (return 0)))
+    ;; The leading whitespace is INSERTED here and the rest changes the mode,
+    ;; so the run is split rather than taken whole. See `ws-len`.
     (if (== k (t-text))
-      (if (== (ws-only b (stg st (st-a)) (stg st (st-b))) 1)
-        (do (insert-chars b nodes text stack st)
-            (return 0))))
+      (if (== (emit-leading-ws b nodes text stack st) 0)
+        (return 0)))
     (if (== k (t-start))
       (do (if (== tag (tag-html))
             (return 0))
@@ -1640,10 +1720,11 @@
     (if (== (comment-like k) 1)
       (do (insert-comment b nodes text stack st -1)
           (return 0)))
+    ;; The leading whitespace is INSERTED here and the rest changes the mode,
+    ;; so the run is split rather than taken whole. See `ws-len`.
     (if (== k (t-text))
-      (if (== (ws-only b (stg st (st-a)) (stg st (st-b))) 1)
-        (do (insert-chars b nodes text stack st)
-            (return 0))))
+      (if (== (emit-leading-ws b nodes text stack st) 0)
+        (return 0)))
     (if (== k (t-start))
       (do (if (== tag (tag-html))
             (return 0))
@@ -1989,7 +2070,8 @@
                                (- (stg st (st-b)) 9) 2)
             ^I32 parent (insert-parent nodes stack st)
             ^I32 mark (insert-mark nodes stack st)]
-        (insert-run nodes stack at (text-len text at) parent mark)
+        (let [^I32 n (text-len text at)]
+          (insert-run nodes text stack at n parent mark))
         (return 0)))
     (if (== (comment-like k) 1)
       (do (insert-comment b nodes text stack st -1)
@@ -2127,7 +2209,12 @@
   (if (== tag (tag-body))
     (do (if (< (last-template nodes stack) 0)
           (let [^I32 el (open-body nodes stack)]
-            (merge-attrs b nodes attrs text toks st el)))
+            (if (>= el 0)
+              ;; A SECOND `<body>` RULES OUT A FRAMESET, which the spec says
+              ;; in the same step as the attribute merge -- so
+              ;; `<div><body><frameset>` keeps the div and drops the frameset.
+              (do (sts st (st-frameset-ok) 0)
+                  (merge-attrs b nodes attrs text toks st el)))))
         (return 0)))
   (if (== tag (tag-head))
     (return 0))
@@ -2338,9 +2425,18 @@
     (close-p-if-open nodes stack)
     (reconstruct-afe nodes attrs text stack afe st))
   (insert-element b nodes attrs text stack toks st)
+  ;; THE TAGS THAT RULE OUT A FRAMESET. Once one of these has been inserted
+  ;; the document is a body document and a later `<frameset>` is too late --
+  ;; which is the whole of what `frameset-ok` tracks. `<xmp>` and `<iframe>`
+  ;; were missing, and both reach this fall-through rather than a branch of
+  ;; their own.
   (if (== tag (tag-pre))
     (sts st (st-frameset-ok) 0))
   (if (== tag (tag-listing))
+    (sts st (st-frameset-ok) 0))
+  (if (== tag (tag-xmp))
+    (sts st (st-frameset-ok) 0))
+  (if (== tag (tag-iframe))
     (sts st (st-frameset-ok) 0))
   (return 0))
 
@@ -2367,6 +2463,13 @@
   ;;
   ;; With a `<template>` on the stack the pointer is not this document's, so
   ;; the ordinary scope rules apply instead.
+  ;; `</br>` IS A `<br>`, attributes and all dropped. One of the spec's
+  ;; oldest recoveries and one of the few end tags that CREATES an element.
+  (if (== tag (tag-br))
+    (do (reconstruct-afe nodes attrs text stack afe st)
+        (synth-void nodes text stack (tag-br))
+        (sts st (st-frameset-ok) 0)
+        (return 0)))
   (if (== tag (tag-form))
     (do (if (>= (last-template nodes stack) 0)
           (do (if (== (in-scope nodes stack (tag-form) (sc-default)) 1)
@@ -2486,9 +2589,13 @@
         (return 0)))
     (if (== k (t-doctype))
       (return 0))
+    ;; WHITESPACE IS PROCESSED BY `in body` AND THE MODE DOES NOT CHANGE,
+    ;; which the spec draws as "using the rules for" rather than "switch to".
+    ;; Switching put the comment after `<body></body>\n  <!--x-->` inside the
+    ;; body instead of beside it.
     (if (== k (t-text))
       (if (== (ws-only b (stg st (st-a)) (stg st (st-b))) 1)
-        (return (anything-else-to st (m-in-body)))))
+        (return (mode-in-body b nodes attrs text stack st afe toks))))
     (if (== k (t-end))
       (if (== (stg st (st-tag)) (tag-html))
         (do (sts st (st-mode) (m-after-after-body))
@@ -2507,11 +2614,22 @@
       (return 0))
     (if (== k (t-text))
       (if (== (ws-only b (stg st (st-a)) (stg st (st-b))) 1)
-        (return (anything-else-to st (m-in-body)))))
+        (return (mode-in-body b nodes attrs text stack st afe toks))))
     (if (== k (t-start))
       (if (== (stg st (st-tag)) (tag-html))
-        (return (anything-else-to st (m-in-body)))))
+        (return (mode-in-body b nodes attrs text stack st afe toks))))
     (return (anything-else-to st (m-in-body)))))
+
+(defn ^I32 synth-void [^:mut ^Cells nodes ^:mut ^Cells text
+                       ^:mut ^Cells stack ^I32 tag]
+  (comment "An element with no attributes that is inserted and immediately")
+  (comment "popped -- what `</br>` becomes.")
+  (let [^I32 at (synth-name text tag)
+        ^I32 el (new-element nodes at (tag-name-len tag) tag (ns-html))
+        ^I32 parent (into-content nodes (current stack))]
+    (if (>= parent 0)
+      (append-child nodes parent el))
+    (return el)))
 
 (defn ^I32 synth-element [^:mut ^Cells nodes ^:mut ^Cells text
                           ^:mut ^Cells stack ^I32 tag]
@@ -2792,6 +2910,11 @@
             (do (clear-to nodes stack 2)
                 (insert-element b nodes attrs text stack toks st)
                 (sts st (st-mode) (m-in-cell))
+                ;; A MARKER, so formatting does not leak INTO the cell:
+                ;; `<b>me!<th><i>` must not reconstruct the `<b>` inside the
+                ;; header. The spec puts one at every cell, caption, applet,
+                ;; object, marquee and template.
+                (afe-marker-push afe)
                 (return 0)))
           (if (== (starts-a-row tag) 1)
             (return (leave-row nodes stack st)))))
@@ -3032,8 +3155,13 @@
         (do (insert-chars b nodes text stack st)
             (return 0))))
     (if (== k (t-start))
-      (if (== tag (tag-noframes))
-        (return (head-raw-text b nodes attrs text stack st afe toks))))
+      (do ;; A `<html>` START TAG STILL MERGES ITS ATTRIBUTES, here as
+          ;; everywhere -- the spec sends it to `in body` from every mode that
+          ;; has run out of document, and the frameset modes are no exception.
+          (if (== tag (tag-html))
+            (return (mode-in-body b nodes attrs text stack st afe toks)))
+          (if (== tag (tag-noframes))
+            (return (head-raw-text b nodes attrs text stack st afe toks)))))
     (if (== k (t-end))
       (if (== tag (tag-html))
         (do (sts st (st-mode) (m-after-after-frameset))
@@ -3054,8 +3182,10 @@
         (do (insert-chars b nodes text stack st)
             (return 0))))
     (if (== k (t-start))
-      (if (== (stg st (st-tag)) (tag-noframes))
-        (return (head-raw-text b nodes attrs text stack st afe toks))))
+      (do (if (== (stg st (st-tag)) (tag-html))
+            (return (mode-in-body b nodes attrs text stack st afe toks)))
+          (if (== (stg st (st-tag)) (tag-noframes))
+            (return (head-raw-text b nodes attrs text stack st afe toks)))))
     (return 0)))
 
 (defn ^I32 mode-in-head-noscript [^Blob b ^:mut ^Cells nodes
