@@ -1,0 +1,69 @@
+#!/bin/sh
+# Is every GENERATED TABLE what its source data says it should be?
+#
+#     kin/scripts/tables
+#
+# `drift` proves the four languages under `gen/` are what the `.kin` sources
+# say. Nothing proved that a generated `.kin` is what its DATA says -- the
+# entity list, the colour keywords, the media features, the property list, the
+# value grammars. A hand edit to one of those would have survived every gate
+# in the project, which is the hole this closes.
+#
+# Each table is regenerated into a temporary file and diffed against what is
+# committed. Nothing is written back: a gate that repaired what it found would
+# be a gate that reports ok forever.
+set -e
+cd "$(dirname "$0")/../.."
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/nome-tables.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+fails=0
+
+one() {                         # one <name> <committed> <command...>
+  name=$1; want=$2; shift 2
+  "$@" > "$work/$name" 2>"$work/$name.err" || {
+    echo "  FAIL $name -- the generator failed:"
+    sed 's/^/    /' < "$work/$name.err"
+    fails=$((fails+1))
+    return
+  }
+  if diff -q "$want" "$work/$name" > /dev/null; then
+    echo "  ok   $want is what its source says"
+  else
+    echo "  FAIL $want is not what its source says:"
+    diff "$want" "$work/$name" | head -12 | sed 's/^/    /'
+    fails=$((fails+1))
+  fi
+}
+
+one entities   kin/entities.kin      kin/scripts/entities.py test/entities/entities.json
+one tags       kin/tags.kin          kin/scripts/tagnames.py
+one colornames kin/colornames.kin    kin/scripts/colornames.py test/css-parse/color3_keywords.json
+one features   kin/mediafeatures.kin kin/scripts/mediafeatures.py test/media/mediaqueries-5.json
+one props      kin/props.kin         kin/scripts/properties.py test/props/properties.json
+one grammar    kin/grammar.kin       kin/scripts/valuegrammar.py test/props
+
+# THE TWO PROPERTY TABLES MUST AGREE ROW FOR ROW. `props.kin` and
+# `grammar.kin` are written by different scripts that derive the same property
+# set the same way; if they ever stopped agreeing, a property's grammar would
+# belong to a different property and nothing else would notice.
+python3 - <<'PY' || fails=$((fails+1))
+import re, sys
+def count(path, pat):
+    s = open(path).read()
+    m = re.search(pat, s, re.S)
+    return len([x for x in re.findall(r"-?\d+", m.group(1))])
+props = count("kin/props.kin", r"defdata \^:pub prop-rows.*?:data \[(.*?)\]\n")
+gram = count("kin/grammar.kin", r"defdata \^:pub prop-grammar.*?:data \[(.*?)\]\n")
+if props // 7 != gram:
+    print(f"  FAIL the property tables disagree: {props // 7} rows in "
+          f"props.kin, {gram} in grammar.kin")
+    sys.exit(1)
+print(f"  ok   both property tables hold {gram} properties, in the same order")
+PY
+
+if [ "$fails" -gt 0 ]; then
+  echo "  $fails table(s) out of date -- re-run the generator and commit"
+  exit 1
+fi
+echo "  ok   every generated table matches its source data"

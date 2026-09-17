@@ -855,13 +855,28 @@ live with it.
       evidence**: it scores the READING of the table (the search, the case
       folding, the escapes, the expansion terminating in longhands), not the
       table. Whether `color` inherits is a question the cascade's corpus asks.
-    - [ ] The value definition syntax compiler: `|`, `||`, `&&`,
-      juxtaposition, `[]`, `?`, `*`, `+`, `{A,B}`, `#`, `!`. Compiled by the
-      generator into a program, matched in kin — the same split the selector
-      and media layers make.
+    - [x] **The value definition syntax compiler.** `kin/scripts/valuegrammar.py`
+      parses the notation CSS Values §2.6 defines — `|`, `||`, `&&`,
+      juxtaposition, `[ ]`, `( )`, functions, `?`, `*`, `+`, `{A,B}`, `#`,
+      `!`, and `<type [min,max]>` — and emits a flat program: 495 property
+      grammars and 252 named syntaxes in 16 649 cells. A reference is
+      indirected through an entry table, which is what lets `<calc-sum>`
+      reach itself.
+
+      **The output is checked by round trip.** The generator prints each
+      compiled grammar back out of the FLAT ARRAY — not out of the parse tree
+      — and refuses to emit if it does not match what was written. All 495
+      round-trip.
+
+      Seven of the 25 terminals are marked **unchecked** (`attr-name`,
+      `attr-unit`, `autospace`, `intrinsic-size-keyword`, `syntax`, `x`, `y`),
+      so a consumer can tell "this value is wrong" from "nome cannot say".
+    - [ ] The matcher: a node walks the grammar (whose depth the TABLE fixes,
+      not the document) over a set of input positions, which is what makes
+      `||` and `&&` a search rather than a backtrack.
     - [ ] The terminals: `<length>`, `<number>`, `<percentage>`, `<integer>`,
-      `<color>`, `<string>`, `<custom-ident>`, `<url>` and the rest, plus the
-      named syntaxes in mdn/data's `css/syntaxes.json` that expand into them.
+      `<string>`, `<custom-ident>`, `<url>` and the rest. 18 of the 25 are
+      already named; what remains is deciding each one against a token.
     - [ ] Declaration validity, which is what the two above are for — and
       with it `@supports`, the last of P2.9.
   - [ ] Color 4's wider `hsl()` (bare numbers for saturation and lightness,
@@ -1131,6 +1146,8 @@ would rather kin stayed still).
 | [ ] | D42 | A probe that decides whether to emit must not itself emit | `a&amp;b` came out `charref, "a", "b"`: deciding whether to flush the pending text requires knowing whether this is a reference, and finding that out had already emitted one. The parse functions are pure and the caller emits |
 | [ ] | D40 | Go's unit is `{:name <package> :qualified <import path>}` on the target, not a kin change | kin already carries both: `unit-import` reads `:qualified` for a header, `default-cross-unit` reads `:name` for a reference. The target describes its own language, as `:reserved` and `:local-name` do |
 | [ ] | D41 | `emit` always emits every source, never one | A namespace resolves a reference against what another EXPORTS, and a generated namespace's exports exist only once it is analysed. `emit-all!` walks the DAG and is atomic over the batch |
+| [ ] | D113 | A generated table is checked against its SOURCE DATA, by a gate of its own | `drift` proves the four languages match the `.kin`; nothing proved the `.kin` matches the entity list, the colour keywords, the media features or the property data. A hand edit to one would have survived every gate in the project. `bb tables` regenerates each and diffs, and repairs nothing -- a gate that fixed what it found would report ok forever |
+| [ ] | D112 | A compiled grammar is checked by printing it back out of the FLAT ARRAY, not out of the parse tree | The array is what kin reads, so the array is what has to be lossless. Printing the tree would prove the parser agrees with itself. All 495 property grammars round-trip, which is the whole claim the compiler makes |
 | [ ] | D111 | A property table gate scores the READING of the table, not the table | Every assertion it can make is derived from the same data the table is, so the only honest claims are about the code: that the search finds every name, folds case, sees through escapes, refuses an absent name, and that expansion terminates in longhands. Whether `color` inherits is a question a browser answers, and that corpus is the cascade's |
 | [ ] | D110 | The property list comes from mdn/data and the media features from webref, and the reason is one field | webref is generated from the specs and is the better authority on a grammar; it does not record which longhands a shorthand expands into, because that lives in prose. A cascade cannot expand `margin: 1px` without it. Each source is used for what it is good at, and the choice is written down rather than defaulted into |
 | [ ] | D109 | A medium may have NO VALUE for a feature, which is not zero and is not unknown | `scan` on a screen: the feature exists, the medium is not scanned, and `(scan)` is false while `(scan: progressive)` is still a thing one may ask. A sentinel in the medium says so; treating it as zero would have made `(scan)` true for want of a value |

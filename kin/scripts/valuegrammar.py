@@ -1,0 +1,521 @@
+#!/usr/bin/env python3
+"""Compile CSS value definition syntax into a flat program.
+
+    kin/scripts/valuegrammar.py test/props > kin/grammar.kin
+
+Every property's value is written in the notation CSS Values 2.6 defines --
+`<length-percentage> | auto`, `<'margin-top'>{1,4}`, `[ <line-width> ||
+<line-style> ]` -- and a declaration is valid exactly when its component
+values match it. That notation is a LANGUAGE, and this is its compiler: it
+parses the string, resolves every `<name>` to a named syntax, a property, or a
+terminal, and emits a flat array of integers for `kin/values.kin` to match
+against.
+
+WHY COMPILE IT AT ALL. The alternative is a hand-written parser per property,
+which is five hundred parsers that have to agree with the spec one at a time.
+One compiler over a published data file is one thing to be right about, and
+when the data file changes the parsers change with it.
+
+THE OUTPUT IS CHECKED BY ROUND TRIP. A program that cannot be read back as the
+grammar it came from is a program that lost something, so the generator prints
+each compiled grammar back out of the FLAT ARRAY -- not out of the parse tree
+-- and refuses to emit if it does not match.
+"""
+import json
+import re
+import sys
+
+# ---------------------------------------------------------------- the notation
+
+TOKEN = re.compile(r"""
+    (?P<ws>\s+)
+  | (?P<bar2>\|\|)
+  | (?P<bar>\|)
+  | (?P<and>&&)
+  | (?P<open>\[)
+  | (?P<close>\])
+  | (?P<type><'[^']+'>|<[a-zA-Z0-9_-]+(?:\(\))?(?:\s*\[[^\]]*\])?>)
+  | (?P<func>[a-zA-Z-][a-zA-Z0-9-]*\()
+  | (?P<word>[a-zA-Z-][a-zA-Z0-9-]*)
+  | (?P<range>\{\s*\d+\s*(?:,\s*\d*\s*)?\})
+  | (?P<mult>[?*+#!])
+  | (?P<punct>.)
+""", re.X)
+
+
+def lex(s):
+    out, i = [], 0
+    while i < len(s):
+        m = TOKEN.match(s, i)
+        if not m:
+            raise SyntaxError(f"stuck at {s[i:i+20]!r} in {s!r}")
+        i = m.end()
+        kind = m.lastgroup
+        if kind != "ws":
+            out.append((kind, m.group()))
+        else:
+            out.append(("ws", " "))
+    return out
+
+
+class P:
+    def __init__(self, toks):
+        self.t = [x for x in toks]
+        self.i = 0
+        self.depth = 0
+
+    def peek(self, skip_ws=True):
+        j = self.i
+        if skip_ws:
+            while j < len(self.t) and self.t[j][0] == "ws":
+                j += 1
+        return self.t[j] if j < len(self.t) else (None, None)
+
+    def take(self):
+        while self.i < len(self.t) and self.t[self.i][0] == "ws":
+            self.i += 1
+        if self.i >= len(self.t):
+            raise SyntaxError("ran out of notation")
+        x = self.t[self.i]
+        self.i += 1
+        return x
+
+    def at_ws(self):
+        return self.i < len(self.t) and self.t[self.i][0] == "ws"
+
+    def done(self):
+        j = self.i
+        while j < len(self.t) and self.t[j][0] == "ws":
+            j += 1
+        return j >= len(self.t)
+
+
+# The precedence ladder, loosest first: `|`, then `||`, then `&&`, then
+# juxtaposition, then the multipliers, then a term. CSS Values 2.6 lists it in
+# exactly this order and getting it wrong is silent: `a b | c d` is
+# `[a b] | [c d]` and not `a [b|c] d`.
+
+def parse(p):
+    return p_bar(p)
+
+
+def p_bar(p):
+    xs = [p_bar2(p)]
+    while p.peek()[0] == "bar":
+        p.take()
+        xs.append(p_bar2(p))
+    return xs[0] if len(xs) == 1 else ("alt", xs)
+
+
+def p_bar2(p):
+    xs = [p_and(p)]
+    while p.peek()[0] == "bar2":
+        p.take()
+        xs.append(p_and(p))
+    return xs[0] if len(xs) == 1 else ("some", xs)
+
+
+def p_and(p):
+    xs = [p_juxta(p)]
+    while p.peek()[0] == "and":
+        p.take()
+        xs.append(p_juxta(p))
+    return xs[0] if len(xs) == 1 else ("all", xs)
+
+
+STOP = {"bar", "bar2", "and", "close", None}
+
+
+def stops(p):
+    # A `)` ENDS A JUXTAPOSITION, but only inside something that opened one.
+    # It is lexed as ordinary punctuation because `,` and `/` are too. Where
+    # nothing is open it is an ordinary literal, which is how
+    # `<general-enclosed>` is written: `[ <function-token> <any-value> ) ]`
+    # names the closing parenthesis of a function it never opened.
+    kind, text = p.peek()
+    if kind in STOP:
+        return True
+    return text == ")" and p.depth > 0
+
+
+def p_juxta(p):
+    xs = [p_mult(p)]
+    while not stops(p):
+        xs.append(p_mult(p))
+    return xs[0] if len(xs) == 1 else ("seq", xs)
+
+
+def p_mult(p):
+    node = p_term(p)
+    while True:
+        # A MULTIPLIER BINDS TIGHT AND TAKES NO SPACE BEFORE IT: `a ?` is two
+        # things and `a?` is one optional thing. The lexer keeps the
+        # whitespace so this can tell them apart.
+        if p.at_ws():
+            return node
+        kind, text = p.peek(skip_ws=False)
+        if kind == "mult":
+            p.take()
+            if text == "?":
+                node = ("rep", node, 0, 1, 0)
+            elif text == "*":
+                node = ("rep", node, 0, -1, 0)
+            elif text == "+":
+                node = ("rep", node, 1, -1, 0)
+            elif text == "#":
+                node = ("rep", node, 1, -1, 1)
+            else:
+                node = ("req", node)
+        elif kind == "range":
+            p.take()
+            nums = re.findall(r"\d*", text)
+            nums = [x for x in nums if x != ""]
+            lo = int(nums[0])
+            hi = lo if "," not in text else (int(nums[1]) if len(nums) > 1 else -1)
+            if node[0] == "rep" and node[3] == -1 and node[4] == 1:
+                node = ("rep", node[1], lo, hi, 1)   # `<x>#{1,4}`
+            else:
+                node = ("rep", node, lo, hi, 0)
+        else:
+            return node
+
+
+def p_term(p):
+    kind, text = p.take()
+    if kind == "open":
+        inner = parse(p)
+        k2, _ = p.take()
+        if k2 != "close":
+            raise SyntaxError("unclosed [")
+        return ("group", inner)
+    if kind == "func":
+        p.depth += 1
+        inner = ("seq", []) if p.peek()[1] == ")" else parse(p)
+        k2, t2 = p.take()
+        p.depth -= 1
+        if t2 != ")":
+            raise SyntaxError(f"unclosed function {text}")
+        return ("func", text[:-1], inner)
+    if kind == "punct" and text == "(":
+        # A PARENTHESISED BLOCK in the value, which the notation writes with
+        # bare parentheses: `( <calc-sum> )`. Not the same as `[ ]`, which
+        # groups the notation and matches nothing of its own.
+        p.depth += 1
+        inner = ("seq", []) if p.peek()[1] == ")" else parse(p)
+        k2, t2 = p.take()
+        p.depth -= 1
+        if t2 != ")":
+            raise SyntaxError("unclosed (")
+        return ("block", inner)
+    if kind == "type":
+        return ("type", text)
+    if kind == "word":
+        return ("word", text)
+    if kind == "punct":
+        return ("punct", text)
+    raise SyntaxError(f"unexpected {kind} {text!r}")
+
+
+# ---------------------------------------------------------------- printing
+
+MULT = {(0, 1, 0): "?", (0, -1, 0): "*", (1, -1, 0): "+", (1, -1, 1): "#"}
+
+
+def show(n):
+    k = n[0]
+    if k == "alt":
+        return " | ".join(show(x) for x in n[1])
+    if k == "some":
+        return " || ".join(show(x) for x in n[1])
+    if k == "all":
+        return " && ".join(show(x) for x in n[1])
+    if k == "seq":
+        return " ".join(show(x) for x in n[1])
+    if k == "group":
+        return "[ " + show(n[1]) + " ]"
+    if k == "func":
+        return n[1] + "( " + show(n[2]) + " )"
+    if k == "block":
+        return "( " + show(n[1]) + " )"
+    if k == "rep":
+        m = MULT.get((n[2], n[3], n[4]))
+        if m is None:
+            m = "{%d,%s}" % (n[2], "" if n[3] < 0 else n[3]) if n[3] != n[2] \
+                else "{%d}" % n[2]
+            if n[4]:
+                m = "#" + m
+        return show(n[1]) + m
+    if k == "req":
+        return show(n[1]) + "!"
+    if k in ("type", "word", "punct"):
+        return n[1]
+    raise AssertionError(k)
+
+
+# ---------------------------------------------------------------- emitting
+#
+# One flat array. A node is an opcode and its operands, and a child is an
+# index into the same array -- the shape every compiled thing in this project
+# takes, for the reason `kin.lang` cannot build a tree and a consumer with
+# somewhere to put one can rebuild it from indices.
+
+OPS = {"word": 1, "punct": 2, "term": 3, "ref": 4, "seq": 5, "alt": 6,
+       "all": 7, "some": 8, "rep": 9, "req": 10, "func": 11, "block": 12,
+       "group": 13}
+
+# The terminals this engine can actually decide. Everything else is emitted
+# with its name and marked UNCHECKED, so a consumer knows the difference
+# between "this value is wrong" and "nome cannot say".
+CHECKED = {
+    "length", "number", "percentage", "integer", "angle", "time", "resolution",
+    "frequency", "flex", "dimension", "string", "url", "ident", "custom-ident",
+    "dashed-ident", "hex-color", "zero", "any-value", "declaration-value",
+    "ident-token", "function-token", "hash-token", "string-token",
+    "number-token", "dimension-token",
+}
+
+# The range keeps the whitespace written before it, because the round trip
+# compares what was WRITTEN: `<time [0s,∞]>` and `<time[0s,∞]>` are the same
+# grammar and are not the same string.
+TYPE_RE = re.compile(r"^<\s*(?:'([^']+)'|([a-zA-Z0-9_()-]+))(\s*\[[^\]]*\])?\s*>$")
+
+
+class Emitter:
+    def __init__(self, props, syntaxes):
+        self.props, self.syntaxes = props, syntaxes
+        self.g = []
+        self.names = bytearray()
+        self.entries = []          # [name-off, name-len, kind, node]
+        self.entry_of = {}         # ("syntax"|"prop", name) -> entry index
+        self.terms = []            # [name-off, name-len, checked]
+        self.term_of = {}
+        self.unchecked = set()
+
+    def text(self, s):
+        at = len(self.names)
+        self.names.extend(s.encode("utf-8"))
+        return at, len(s.encode("utf-8"))
+
+    def term(self, name):
+        if name not in self.term_of:
+            at, n = self.text(name)
+            self.term_of[name] = len(self.terms)
+            self.terms.append((at, n, 1 if name in CHECKED else 0))
+            if name not in CHECKED:
+                self.unchecked.add(name)
+        return self.term_of[name]
+
+    def entry(self, kind, name):
+        key = (kind, name)
+        if key in self.entry_of:
+            return self.entry_of[key]
+        at, n = self.text(name)
+        idx = len(self.entries)
+        self.entry_of[key] = idx
+        self.entries.append([at, n, 0 if kind == "syntax" else 1, -1])
+        src = self.syntaxes[name]["syntax"] if kind == "syntax" \
+            else self.props[name]["syntax"]
+        p = P(lex(src))
+        node = self.emit(parse(p))
+        assert p.done(), (name, "trailing notation")
+        self.entries[idx][3] = node
+        return idx
+
+    def node(self, op, *rest):
+        at = len(self.g)
+        self.g.append(OPS[op])
+        self.g.extend(rest)
+        return at
+
+    def kids(self, op, xs):
+        ns = [self.emit(x) for x in xs]
+        at = len(self.g)
+        self.g.append(OPS[op])
+        self.g.append(len(ns))
+        self.g.extend(ns)
+        return at
+
+    def emit(self, n):
+        k = n[0]
+        if k in ("seq", "alt", "all", "some"):
+            return self.kids(k, n[1])
+        if k == "group":
+            return self.node("group", self.emit(n[1]))
+        if k == "block":
+            return self.node("block", self.emit(n[1]))
+        if k == "req":
+            return self.node("req", self.emit(n[1]))
+        if k == "rep":
+            return self.node("rep", self.emit(n[1]), n[2], n[3], n[4])
+        if k == "func":
+            at, ln = self.text(n[1])
+            return self.node("func", at, ln, self.emit(n[2]))
+        if k == "word":
+            at, ln = self.text(n[1])
+            return self.node("word", at, ln)
+        if k == "punct":
+            at, ln = self.text(n[1])
+            return self.node("punct", at, ln)
+        if k == "type":
+            m = TYPE_RE.match(n[1])
+            assert m, n[1]
+            rng = m.group(3) or ""
+            rat, rln = self.text(rng) if rng else (0, 0)
+            if m.group(1):
+                return self.node("ref", self.entry("prop", m.group(1)), rat, rln)
+            name = m.group(2)
+            if name in self.syntaxes:
+                return self.node("ref", self.entry("syntax", name), rat, rln)
+            return self.node("term", self.term(name), rat, rln)
+        raise AssertionError(k)
+
+    # ---- reading the flat array back, which is what proves it lossless
+
+    def s(self, at, n):
+        return self.names[at:at + n].decode("utf-8")
+
+    def show_at(self, i):
+        op = self.g[i]
+        if op == OPS["word"] or op == OPS["punct"]:
+            return self.s(self.g[i + 1], self.g[i + 2])
+        if op == OPS["term"]:
+            t = self.terms[self.g[i + 1]]
+            return "<" + self.s(t[0], t[1]) + self.s(self.g[i + 2], self.g[i + 3]) + ">"
+        if op == OPS["ref"]:
+            e = self.entries[self.g[i + 1]]
+            nm = self.s(e[0], e[1])
+            nm = f"'{nm}'" if e[2] == 1 else nm
+            return "<" + nm + self.s(self.g[i + 2], self.g[i + 3]) + ">"
+        if op in (OPS["seq"], OPS["alt"], OPS["all"], OPS["some"]):
+            n = self.g[i + 1]
+            xs = [self.show_at(self.g[i + 2 + k]) for k in range(n)]
+            join = {OPS["seq"]: " ", OPS["alt"]: " | ",
+                    OPS["all"]: " && ", OPS["some"]: " || "}[op]
+            return join.join(xs)
+        if op == OPS["group"]:
+            return "[ " + self.show_at(self.g[i + 1]) + " ]"
+        if op == OPS["block"]:
+            return "( " + self.show_at(self.g[i + 1]) + " )"
+        if op == OPS["req"]:
+            return self.show_at(self.g[i + 1]) + "!"
+        if op == OPS["func"]:
+            return self.s(self.g[i + 1], self.g[i + 2]) + "( " \
+                + self.show_at(self.g[i + 3]) + " )"
+        if op == OPS["rep"]:
+            lo, hi, comma = self.g[i + 2], self.g[i + 3], self.g[i + 4]
+            m = MULT.get((lo, hi, comma))
+            if m is None:
+                m = "{%d,%s}" % (lo, "" if hi < 0 else hi) if hi != lo else "{%d}" % lo
+                if comma:
+                    m = "#" + m
+            return self.show_at(self.g[i + 1]) + m
+        raise AssertionError(op)
+
+
+# ---------------------------------------------------------------- the file
+
+def property_order(props):
+    """The same set and order `kin/scripts/properties.py` writes, so a row in
+    one table is the same property as that row in the other. Derived the same
+    way in both rather than passed between them, and the gate checks the two
+    tables are the same length."""
+    names = {k for k, v in props.items()
+             if v.get("status") == "standard" and not k.startswith("-")}
+    more = True
+    while more:
+        more = False
+        for n in list(names):
+            v = props[n]["initial"]
+            if isinstance(v, list):
+                for x in v:
+                    if x not in names and x in props:
+                        names.add(x)
+                        more = True
+    return sorted(names)
+
+
+def flat(xs, per=16, ind="         "):
+    out = [ind + " ".join(str(x) for x in xs[i:i + per])
+           for i in range(0, len(xs), per)]
+    return "\n".join(out)[len(ind):]
+
+
+def main(dir):
+    props = json.load(open(dir + "/properties.json"))
+    syn = json.load(open(dir + "/syntaxes.json"))
+    e = Emitter(props, syn)
+    order = property_order(props)
+    prop_entry = []
+    for n in order:
+        idx = e.entry("prop", n)
+        want = show(parse(P(lex(props[n]["syntax"]))))
+        got = e.show_at(e.entries[idx][3])
+        if want != got:
+            raise SystemExit(f"{n}: the program does not read back as its "
+                             f"grammar\n  in  {want}\n  out {got}")
+        prop_entry.append(idx)
+    unchecked = sorted(e.unchecked)
+    wrapped = "\n;;   ".join(", ".join(unchecked[i:i + 6])
+                             for i in range(0, len(unchecked), 6))
+    print(f''';; Every CSS property's value grammar, compiled.
+;;
+;; Generated by `kin/scripts/valuegrammar.py` from mdn/data's
+;; `css/properties.json` and `css/syntaxes.json`, and committed. {len(order)}
+;; properties and {len(e.entries) - len(order)} named syntaxes, in {len(e.g)} cells.
+;;
+;; A NODE IS AN OPCODE AND ITS OPERANDS and a child is an index into the same
+;; array -- the shape every compiled thing here takes, because `kin.lang`
+;; cannot build a tree and whoever has somewhere to put one rebuilds it from
+;; indices. `nome.values` is the matcher.
+;;
+;; The opcodes: 1 word, 2 punctuation, 3 terminal, 4 reference, 5 sequence,
+;; 6 `|`, 7 `&&`, 8 `||`, 9 multiplier, 10 `!`, 11 function, 12 parenthesised
+;; block, 13 `[ ]`. A reference names a syntax or another property's value and
+;; is indirected through `gram-entries`, which is what lets `<calc-sum>` reach
+;; itself.
+;;
+;; A TERMINAL MAY BE UNCHECKED, and the table says which: `gram-terms` carries
+;; a flag, and a grammar that reaches an unchecked terminal is one where nome
+;; can say a value is WRONG but not that it is right. {len(unchecked)} of the
+;; {len(e.terms)} terminals are unchecked:
+;;
+;;   {wrapped}
+(ns nome.grammar
+  (:require [nome.lang :refer [I32]]
+            [kin.lang :refer [defdata]]))
+
+(defdata ^:pub gram-program
+  :emitter kin.lang/flat-array
+  :data [{flat(e.g, per=18)}]
+  :accessors {{^I32 gram-size [^I32 ignored]
+              ^I32 gram-at [^I32 ignored ^I32 i]}})
+
+(defdata ^:pub gram-name-bytes
+  :emitter kin.lang/flat-array
+  :data [{flat(list(e.names))}]
+  :accessors {{^I32 gram-name-size [^I32 ignored]
+              ^I32 gram-name-byte [^I32 ignored ^I32 i]}})
+
+(defdata ^:pub gram-entries
+  :emitter kin.lang/flat-array
+  :stride 4
+  :data [{flat([x for r in e.entries for x in r], per=16)}]
+  :accessors {{^I32 gram-entry-count [^I32 ignored]
+              ^I32 gram-entry [^I32 ignored ^I32 i ^I32 f]}})
+
+(defdata ^:pub gram-terms
+  :emitter kin.lang/flat-array
+  :stride 3
+  :data [{flat([x for r in e.terms for x in r], per=15)}]
+  :accessors {{^I32 gram-term-count [^I32 ignored]
+              ^I32 gram-term [^I32 ignored ^I32 i ^I32 f]}})
+
+(defdata ^:pub prop-grammar
+  :emitter kin.lang/flat-array
+  :data [{flat(prop_entry)}]
+  :accessors {{^I32 prop-grammar-count [^I32 ignored]
+              ^I32 prop-grammar-at [^I32 ignored ^I32 i]}})''')
+
+
+if __name__ == "__main__":
+    main(sys.argv[1])
