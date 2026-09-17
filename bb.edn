@@ -23,6 +23,8 @@
          :task (shell "kin/scripts/hosts")}
   resources {:doc "Do the four resource registries answer the same? (SPEC 5.3)"
              :task (shell "kin/scripts/resources")}
+  limits {:doc "Is every wired bound of SPEC 5.5 configurable and named alike?"
+          :task (shell "kin/scripts/limits")}
   shaping {:doc "Does nome's shaping agree with HarfBuzz, in bulk?"
            :task (shell "kin/scripts/shaping")}
   bench {:doc "Does going through kin cost anything? SPEC 10's third rule."

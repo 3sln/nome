@@ -3,6 +3,7 @@
 
 package nome;
 
+
 public final class Fixpoint {
     public static final int[] PAGES = {
         30, 0,
@@ -20,12 +21,9 @@ public final class Fixpoint {
     public static int targetBox() {
         return 6;
     }
-    public static int limitRounds() {
-        return 0;
-    }
     public static int maxRounds() {
         // From the CONFIGURED limit, not a constant in this file.
-        return nome.Port.limitOf(limitRounds());
+        return nome.Port.limitOf(Limits.lkRounds());
     }
     public static int heightOf(int i, int extra) {
         // A box's height, with the reference box carrying the extra.
@@ -98,7 +96,7 @@ public final class Fixpoint {
             } else {
                 extra = nextExtra;
                 if (round >= maxRounds()) {
-                    answer = nome.Port.limitBreach(limitRounds(), round);
+                    answer = nome.Port.limitBreach(Limits.lkRounds(), round);
                 }
             }
         }

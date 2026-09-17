@@ -3,6 +3,11 @@
 
 package fragment
 
+import (
+	"nome/limits"
+	"nome/port"
+)
+
 var Boxes [16]int32 = [16]int32{
 	30, 0,
 	40, 1,
@@ -41,6 +46,9 @@ func Paginate(pageHeight int32) int32 {
 				i += 1
 			}
 			page += 1
+			if (page + 1) > port.LimitOf(limits.LkPages()) {
+				port.LimitBreach(limits.LkPages(), page+1)
+			}
 			used = 0
 			lastOk = -1
 		}

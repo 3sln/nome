@@ -19,7 +19,7 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/nome-tree.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
 ./kin/scripts/emit > /dev/null
-for m in tokens entities tree dom tags cells slots flat; do
+for m in tokens entities tree dom tags cells slots flat limits; do
   mkdir -p "$work/$m"
   cp "gen/go/$m/$m.go" "$work/$m/"
 done

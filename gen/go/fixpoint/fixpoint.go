@@ -4,6 +4,7 @@
 package fixpoint
 
 import (
+	"nome/limits"
 	"nome/port"
 )
 
@@ -26,13 +27,9 @@ func targetBox() int32 {
 	return 6
 }
 
-func limitRounds() int32 {
-	return 0
-}
-
 func maxRounds() int32 {
 	// From the CONFIGURED limit, not a constant in this file.
-	return port.LimitOf(limitRounds())
+	return port.LimitOf(limits.LkRounds())
 }
 
 func HeightOf(i int32, extra int32) int32 {
@@ -110,7 +107,7 @@ func Settle(pageHeight int32) int32 {
 		} else {
 			extra = nextExtra
 			if round >= maxRounds() {
-				answer = port.LimitBreach(limitRounds(), round)
+				answer = port.LimitBreach(limits.LkRounds(), round)
 			}
 		}
 	}

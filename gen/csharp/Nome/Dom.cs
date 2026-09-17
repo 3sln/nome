@@ -3,6 +3,7 @@
 
 namespace nome;
 
+
 public static class Dom {
     public static int NkDocument() {
         return 0;
@@ -155,6 +156,12 @@ public static class Dom {
     }
     public static int NewNode(nome.Port.Cells nodes, int kind, int start, int span) {
         // A detached node. Answers its index, which IS its identity.
+        // 
+        // AND THE ONE PLACE A DOCUMENT GROWS, which is why SPEC 5.5's node
+        // bound is counted here and nowhere else. Every node in every tree
+        // -- parsed, expanded, shadow -- comes through this function, so a
+        // counter kept anywhere else would be a second answer to a question
+        // this one already knows.
         int at = nome.Port.CellsPush(nodes, kind);
         nome.Port.CellsPush(nodes, start);
         nome.Port.CellsPush(nodes, span);
@@ -168,7 +175,11 @@ public static class Dom {
         nome.Port.CellsPush(nodes, NsHtml());
         nome.Port.CellsPush(nodes, -1);
         nome.Port.CellsPush(nodes, -1);
-        return at / NodeStride();
+        int idx = at / NodeStride();
+        if ((idx + 1) > nome.Port.LimitOf(Limits.LkNodes())) {
+            nome.Port.LimitBreach(Limits.LkNodes(), idx + 1);
+        }
+        return idx;
     }
     public static int NewElement(nome.Port.Cells nodes, int start, int span, int tag, int space) {
         // An element, with its name already interned and its namespace

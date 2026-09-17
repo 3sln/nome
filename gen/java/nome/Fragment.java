@@ -3,6 +3,7 @@
 
 package nome;
 
+
 public final class Fragment {
     public static final int[] BOXES = {
         30, 0,
@@ -41,6 +42,9 @@ public final class Fragment {
                     i += 1;
                 }
                 page += 1;
+                if ((page + 1) > nome.Port.limitOf(Limits.lkPages())) {
+                    nome.Port.limitBreach(Limits.lkPages(), page + 1);
+                }
                 used = 0;
                 lastOk = -1;
             }

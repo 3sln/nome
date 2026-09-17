@@ -9,6 +9,7 @@ package resources
 import (
 	"fmt"
 	"nome/dataurl"
+	"nome/limits"
 	"nome/port"
 	"nome/url"
 )
@@ -140,19 +141,31 @@ func (r *Resources) Get(reference string) Outcome {
 	return out
 }
 
-// charge enforces the BYTES limit of SPEC 5.5, where every byte enters.
+// charge enforces the byte limits of SPEC 5.5, where every byte enters.
+//
+// TWO BOUNDS AND NOT ONE. A hundred-megabyte font inside a sixty-four-megabyte
+// budget should say which RESOURCE was too big, not that the document was --
+// so the per-resource bound is checked first and names itself, and the run's
+// total is what a thousand small ones trip.
 func (r *Resources) charge(o Outcome) Outcome {
 	if o.Kind == Found {
-		r.bytes += int64(len(o.Bytes))
-		if r.bytes > int64(port.LimitOf(3)) {
-			n := r.bytes
-			if n > 2147483647 {
-				n = 2147483647
-			}
-			port.LimitBreach(3, int32(n))
+		n := int64(len(o.Bytes))
+		if n > int64(port.LimitOf(limits.LkResource())) {
+			port.LimitBreach(limits.LkResource(), clamp(n))
+		}
+		r.bytes += n
+		if r.bytes > int64(port.LimitOf(limits.LkBytes())) {
+			port.LimitBreach(limits.LkBytes(), clamp(r.bytes))
 		}
 	}
 	return o
+}
+
+func clamp(n int64) int32 {
+	if n > 2147483647 {
+		return 2147483647
+	}
+	return int32(n)
 }
 
 func (r *Resources) decodeData(u string) Outcome {

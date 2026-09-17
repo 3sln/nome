@@ -22,8 +22,10 @@
 ;; languages can be compared on.
 (ns nome.fragment
   (:require [nome.lang :refer [I32]]
+            [nome.port :refer [limit-of limit-breach]]
+            [nome.limits :refer [lk-pages]]
             [kin.lang :refer [defn return let set while if comment
-                              defdata do + - * < <= >= == != quot]]))
+                              defdata do + - * < > <= >= == != quot]]))
 
 ;; Eight boxes: height, then KEEP-WITH-NEXT. Boxes 1 and 4 keep, so a break
 ;; after either is refused and the layout has to retreat past it.
@@ -72,6 +74,12 @@
                 (do (set acc (+ acc (* (+ page 1) i)))
                     (set i (+ i 1))))
               (set page (+ page 1))
+              ;; SPEC 5.5's PAGE BOUND, counted where a page ends -- the one
+              ;; place a document gets longer. A runaway that produces pages
+              ;; forever is the failure this bound is for, and it says which
+              ;; document rather than filling a disk.
+              (if (> (+ page 1) (limit-of (lk-pages)))
+                (limit-breach (lk-pages) (+ page 1)))
               (set used 0)
               (set last-ok -1)))))
     (comment "The last page closes at the end of the content.")

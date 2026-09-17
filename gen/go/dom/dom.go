@@ -4,6 +4,7 @@
 package dom
 
 import (
+	"nome/limits"
 	"nome/port"
 )
 
@@ -201,6 +202,12 @@ func NodePut(nodes *port.Cells, i int32, f int32, v int32) int32 {
 
 func NewNode(nodes *port.Cells, kind int32, start int32, span int32) int32 {
 	// A detached node. Answers its index, which IS its identity.
+	//
+	// AND THE ONE PLACE A DOCUMENT GROWS, which is why SPEC 5.5's node
+	// bound is counted here and nowhere else. Every node in every tree
+	// -- parsed, expanded, shadow -- comes through this function, so a
+	// counter kept anywhere else would be a second answer to a question
+	// this one already knows.
 	var at int32 = port.CellsPush(nodes, kind)
 	port.CellsPush(nodes, start)
 	port.CellsPush(nodes, span)
@@ -214,7 +221,11 @@ func NewNode(nodes *port.Cells, kind int32, start int32, span int32) int32 {
 	port.CellsPush(nodes, NsHtml())
 	port.CellsPush(nodes, -1)
 	port.CellsPush(nodes, -1)
-	return at / NodeStride()
+	var idx int32 = at / NodeStride()
+	if (idx + 1) > port.LimitOf(limits.LkNodes()) {
+		port.LimitBreach(limits.LkNodes(), idx+1)
+	}
+	return idx
 }
 
 func NewElement(nodes *port.Cells, start int32, span int32, tag int32, space int32) int32 {

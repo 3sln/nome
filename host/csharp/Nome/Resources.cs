@@ -119,12 +119,22 @@ public sealed class Resources {
         return outcome;
     }
 
-    /// <summary>The BYTES limit of SPEC 5.5, enforced where every byte enters.</summary>
+    /// <summary>
+    /// The byte limits of SPEC 5.5, enforced where every byte enters.
+    ///
+    /// TWO BOUNDS AND NOT ONE. A hundred-megabyte font inside a
+    /// sixty-four-megabyte budget should say which RESOURCE was too big, not
+    /// that the document was.
+    /// </summary>
     private Outcome Charge(Outcome o) {
         if (o.Kind == FOUND) {
-            bytes += o.Bytes.Length;
-            if (bytes > Port.LimitOf(3)) {
-                Port.LimitBreach(3, (int)System.Math.Min(bytes, int.MaxValue));
+            long n = o.Bytes.Length;
+            if (n > Port.LimitOf(Limits.LkResource())) {
+                Port.LimitBreach(Limits.LkResource(), (int)System.Math.Min(n, int.MaxValue));
+            }
+            bytes += n;
+            if (bytes > Port.LimitOf(Limits.LkBytes())) {
+                Port.LimitBreach(Limits.LkBytes(), (int)System.Math.Min(bytes, int.MaxValue));
             }
         }
         return o;

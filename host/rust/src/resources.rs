@@ -165,13 +165,23 @@ impl Resources {
         out
     }
 
-    /// The BYTES limit of SPEC 5.5, enforced where every byte enters.
+    /// The byte limits of SPEC 5.5, enforced where every byte enters.
+    /// TWO BOUNDS AND NOT ONE. A hundred-megabyte font inside a
+    /// sixty-four-megabyte budget should say which RESOURCE was too big, not
+    /// that the document was -- so the per-resource bound is checked first
+    /// and names itself, and the run's total is what a thousand small ones
+    /// trip.
     fn charge(&mut self, out: Outcome) -> Outcome {
         if let Outcome::Found(ref b) = out {
-            self.bytes += b.len() as i64;
-            let cap = crate::port::limit_of(3) as i64;
-            if self.bytes > cap {
-                crate::port::limit_breach(3, self.bytes.min(i32::MAX as i64) as i32);
+            let n = b.len() as i64;
+            if n > crate::port::limit_of(crate::nome::limits::lk_resource()) as i64 {
+                crate::port::limit_breach(crate::nome::limits::lk_resource(),
+                                          n.min(i32::MAX as i64) as i32);
+            }
+            self.bytes += n;
+            if self.bytes > crate::port::limit_of(crate::nome::limits::lk_bytes()) as i64 {
+                crate::port::limit_breach(crate::nome::limits::lk_bytes(),
+                                          self.bytes.min(i32::MAX as i64) as i32);
             }
         }
         out

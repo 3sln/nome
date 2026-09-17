@@ -31,6 +31,7 @@
 (ns nome.fixpoint
   (:require [nome.lang :refer [I32]]
             [nome.port :refer [limit-of limit-breach]]
+            [nome.limits :refer [lk-rounds]]
             [kin.lang :refer [defn return let set while if comment do
                               defdata + - * < <= >= == != quot]]))
 
@@ -52,11 +53,13 @@
 
 (defn ^I32 ref-box [] (return 3))
 (defn ^I32 target-box [] (return 6))
-(defn ^I32 limit-rounds [] (return 0))
+;; THE KIND IS `nome.limits`', not this file's. It was a local constant here
+;; and that made two statements of one number -- kin's and the host's table --
+;; with nothing between them.
 
 (defn ^I32 max-rounds []
   (comment "From the CONFIGURED limit, not a constant in this file.")
-  (return (limit-of (limit-rounds))))
+  (return (limit-of (lk-rounds))))
 
 (defn ^:pub ^I32 height-of [^I32 i ^I32 extra]
   (comment "A box's height, with the reference box carrying the extra.")
@@ -127,5 +130,5 @@
               ;; downstream can forget it.
               (do (set extra next-extra)
                   (if (>= round (max-rounds))
-                    (set answer (limit-breach (limit-rounds) round)))))))) 
+                    (set answer (limit-breach (lk-rounds) round)))))))) 
     (return answer)))

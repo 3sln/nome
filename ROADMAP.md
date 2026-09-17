@@ -680,9 +680,40 @@ live with it.
   sentinel, which required every caller to know that -8 meant `never
   converged`. Demonstrated by setting `NOME_LIMIT_ROUNDS=1`: all four breach
   with the same sentence.
-  - [ ] **Still to do**: wire the remaining bounds to real counters — expansion
-    depth and count, document node count, page count, resource bytes, and the
-    wall-clock budget per stage. Nothing counts anything yet.
+  - [x] **Five of SPEC §5.5's eight bounds count something**, and `bb limits`
+    is what says so. Each is wired at THE ONE PLACE the thing it bounds can
+    grow, which is the only way a counter is not a second answer to a question
+    something else already knows:
+
+    | bound | counted in | because |
+    | --- | --- | --- |
+    | layout iterations | `fixpoint/settle` | P2.5's first half |
+    | document nodes | `dom/new-node` | every node in every tree comes through it |
+    | pages | `fragment/paginate` | a page ends in exactly one place |
+    | run total bytes | the registry's `charge` | resolution is where every byte enters |
+    | per-resource bytes | the same | a hundred-megabyte font inside a sixty-four-megabyte budget should say which RESOURCE was too big, not that the document was |
+
+    **The kind numbers moved into `kin/limits.kin`.** `limit-rounds` was a
+    local constant in `fixpoint.kin`, which made two statements of one number —
+    kin's and the host's table — with nothing between them. Now kin says it
+    once, and the gate checks the agreement from the outside: it sets
+    `NOME_LIMIT_<NAME>` low and requires the breach to happen, so a kind number
+    and a host's name for it that disagreed would name a bound nothing reads.
+
+    `bb limits` makes four claims and each needs the others: the bound is
+    WIRED (setting it low breaches, so there is a counter and not a constant),
+    it is CONFIGURABLE (the variable is what moves it), the four targets say
+    the SAME SENTENCE, and — the one that stops the first three passing
+    vacuously — at the DEFAULT bound the same scenario does NOT breach.
+
+    Both halves were defeated deliberately and seen red: renaming the JVM's
+    `PAGES` to `SHEETS` made it the only target that did not breach, and
+    removing the counter from `paginate` made every target quiet where the
+    gate wanted a name.
+  - [ ] **Three bounds still count nothing**, and the gate prints that on every
+    run rather than reporting only the five: **expansion depth** and
+    **expansion count** need P2.12, and the **wall-clock budget per stage**
+    needs stage boundaries — there is no stage to bound until P2.20.
 
 ### Parsing
 
@@ -1593,6 +1624,9 @@ would rather kin stayed still).
 | [ ] | D147 | The resource registry is written FOUR TIMES on purpose, and `bb resources` is what replaces the protection that costs | A registry is a map of closures, a cache is owned storage and a denial is a policy; none survives a vocabulary with no allocation and no closures. One scenario, four implementations, one answer line — and every line of the scenario is one of SPEC §5.3's rules being asked a question it could get wrong |
 | [ ] | D148 | A resolver answers an OUTCOME, not an option: found, absent, denied, failed, no-resolver, bad-URL | SPEC §5.3 rule 5 — denial is distinct from absence, and a policy hook that conflates them cannot be audited. Go's is a struct rather than an interface for a second reason: a nil interface would make a resolver that forgot to answer look like one that found nothing |
 | [ ] | D149 | EVERY outcome is cached, not only the bytes | "The same URL asked twice answers the same bytes" (rule 4) is the same rule as "asked twice and denied twice". A cache that remembered only successes would make a denial depend on how many times it was asked — and the scenario counts resolver calls, so the gate sees the cache working rather than taking its word for it |
+| [ ] | D150 | A limit is counted at THE ONE PLACE the thing it bounds can grow | `dom/new-node` for nodes, `paginate` for pages, the registry for bytes. A counter kept anywhere else is a second answer to a question that function already knows, and the two drift the first time a caller forgets |
+| [ ] | D151 | The limit KIND NUMBERS live in `kin/limits.kin`; the bound and its name stay in the host | The bound reads an environment variable and has a default, which is host work; which bound is a number kin and the host must agree about, and a number written twice drifts. `bb limits` checks the agreement from OUTSIDE — it sets `NOME_LIMIT_<NAME>` low and requires the breach, so a disagreement names a bound nothing reads |
+| [ ] | D152 | A limits gate must prove the bound is quiet at its DEFAULT, not only that it fires when set low | A check that always fires measures nothing. And the bounds that count NOTHING print on every run, because a gate reporting only the wired ones would read as though the section were finished |
 | [ ] | D126 | The flattened tree answers a node's CHILDREN, not its successor | A flattened `next sibling` would have to know how the node was reached -- as a slot's assignment or as a plain child -- and there is nowhere to keep that. Children at a time needs no memory of the walk, and it is the shape layout wants: a box tree is built from a node's children |
 | [ ] | D125 | A slot's assignment is stored ONE WAY and derived the other | `slotof[n]` is the slot a node went to; a slot's list is the host's children whose `slotof` is that slot, in tree order. Storing the list as well would be storing the same fact twice, and two copies of a fact are a chance for them to disagree -- which is the bug an arena is supposed to make impossible |
 | [ ] | D124 | A pipeline's exit status is the gate, and reading its tail is not | The identity gate had been failing on the Rust arm for a commit, because `check … \| tail -3` shows three of four targets and the pipeline's status is `tail`'s. The rule is to read what the gate RETURNS; a gate whose output is skimmed is a gate that has been turned off |

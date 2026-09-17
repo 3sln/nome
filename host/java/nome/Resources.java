@@ -135,12 +135,22 @@ public final class Resources {
         return out;
     }
 
-    /** The BYTES limit of SPEC 5.5, enforced where every byte enters. */
+    /**
+     * The byte limits of SPEC 5.5, enforced where every byte enters.
+     *
+     * TWO BOUNDS AND NOT ONE. A hundred-megabyte font inside a
+     * sixty-four-megabyte budget should say which RESOURCE was too big, not
+     * that the document was.
+     */
     private Outcome charge(Outcome o) {
         if (o.kind == FOUND) {
-            bytes += o.bytes.length;
-            if (bytes > Port.limitOf(3)) {
-                Port.limitBreach(3, (int) Math.min(bytes, Integer.MAX_VALUE));
+            long n = o.bytes.length;
+            if (n > Port.limitOf(Limits.lkResource())) {
+                Port.limitBreach(Limits.lkResource(), (int) Math.min(n, Integer.MAX_VALUE));
+            }
+            bytes += n;
+            if (bytes > Port.limitOf(Limits.lkBytes())) {
+                Port.limitBreach(Limits.lkBytes(), (int) Math.min(bytes, Integer.MAX_VALUE));
             }
         }
         return o;

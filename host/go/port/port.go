@@ -167,6 +167,10 @@ func limitSpec(kind int32) (string, int32) {
 		return "NODES", 1000000
 	case 3:
 		return "BYTES", 67108864
+	case 4:
+		return "PAGES", 100000
+	case 5:
+		return "RESOURCE", 33554432
 	}
 	return "UNKNOWN", 0
 }

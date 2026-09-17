@@ -258,6 +258,8 @@ fn limit_spec(kind: i32) -> (&'static str, i32) {
         1 => ("DEPTH", 64),
         2 => ("NODES", 1000000),
         3 => ("BYTES", 67108864),
+        4 => ("PAGES", 100000),
+        5 => ("RESOURCE", 33554432),
         _ => ("UNKNOWN", 0),
     }
 }

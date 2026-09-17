@@ -1,0 +1,30 @@
+;; P2.5: the limit KINDS, in one place.
+;;
+;; SPEC 5.5: every port is bounded, every bound is configurable, and every
+;; breach is a named error rather than a hang. The bound itself lives in the
+;; host -- it reads an environment variable, and a default -- but WHICH bound
+;; is a number that kin and the host have to agree about, and a number written
+;; twice is a number that drifts.
+;;
+;; So kin says it once, here, and `bb limits` checks the agreement from the
+;; outside: it sets `NOME_LIMIT_<NAME>` low and requires the breach to happen.
+;; If kin's kind number and a host's name for it disagreed, the variable would
+;; name a bound nothing reads and the breach would never come.
+(ns nome.limits
+  (:require [nome.lang :refer [I32]]
+            [kin.lang :refer [defn return comment]]))
+
+;; How many times the projection fixpoint may go round (SPEC 2.2).
+(defn ^:pub ^I32 lk-rounds [] (return 0))
+;; How deep expansion may nest (SPEC 2.0.3). Not wired: nothing expands yet.
+(defn ^:pub ^I32 lk-depth [] (return 1))
+;; How many nodes one document may hold.
+(defn ^:pub ^I32 lk-nodes [] (return 2))
+;; How many resource bytes one RUN may take in, across every resource.
+(defn ^:pub ^I32 lk-bytes [] (return 3))
+;; How many pages one document may produce.
+(defn ^:pub ^I32 lk-pages [] (return 4))
+;; How many bytes ONE resource may be. Distinct from the run's total: a
+;; hundred-megabyte font inside a sixty-four-megabyte budget should say which
+;; resource was too big, not that the document was.
+(defn ^:pub ^I32 lk-resource [] (return 5))

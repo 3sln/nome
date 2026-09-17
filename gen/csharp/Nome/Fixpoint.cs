@@ -3,6 +3,7 @@
 
 namespace nome;
 
+
 public static class Fixpoint {
     public static readonly int[] Pages = new int[] {
         30, 0,
@@ -20,12 +21,9 @@ public static class Fixpoint {
     internal static int TargetBox() {
         return 6;
     }
-    internal static int LimitRounds() {
-        return 0;
-    }
     internal static int MaxRounds() {
         // From the CONFIGURED limit, not a constant in this file.
-        return nome.Port.LimitOf(LimitRounds());
+        return nome.Port.LimitOf(Limits.LkRounds());
     }
     public static int HeightOf(int i, int extra) {
         // A box's height, with the reference box carrying the extra.
@@ -98,7 +96,7 @@ public static class Fixpoint {
             } else {
                 extra = nextExtra;
                 if (round >= MaxRounds()) {
-                    answer = nome.Port.LimitBreach(LimitRounds(), round);
+                    answer = nome.Port.LimitBreach(Limits.LkRounds(), round);
                 }
             }
         }

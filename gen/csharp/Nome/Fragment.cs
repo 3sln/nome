@@ -3,6 +3,7 @@
 
 namespace nome;
 
+
 public static class Fragment {
     public static readonly int[] Boxes = new int[] {
         30, 0,
@@ -41,6 +42,9 @@ public static class Fragment {
                     i += 1;
                 }
                 page += 1;
+                if ((page + 1) > nome.Port.LimitOf(Limits.LkPages())) {
+                    nome.Port.LimitBreach(Limits.LkPages(), page + 1);
+                }
                 used = 0;
                 lastOk = -1;
             }

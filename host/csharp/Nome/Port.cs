@@ -159,6 +159,8 @@ public static class Port {
             case 1: return "DEPTH";
             case 2: return "NODES";
             case 3: return "BYTES";
+            case 4: return "PAGES";
+            case 5: return "RESOURCE";
             default: return "UNKNOWN";
         }
     }
@@ -169,6 +171,8 @@ public static class Port {
             case 1: return 64;
             case 2: return 1000000;
             case 3: return 67108864;
+            case 4: return 100000;
+            case 5: return 33554432;
             default: return 0;
         }
     }

@@ -56,8 +56,8 @@ cp host/rust/src/port.rs "$work/rust/port.rs"
 cp host/rust/src/resources.rs "$work/rust/resources.rs"
 ( for m in bytes cells csstokens cssvalues sheet media props grammar values \
            supports slots flat propname mediafeatures cssparse colornames \
-           selectors cmap url base64 mime dataurl tree tags dom entities \
-           fixpoint fragment gpos gsub hello ir stamp tokens tracks; do
+           selectors cmap url base64 mime dataurl limits tree tags dom \
+           entities fixpoint fragment gpos gsub hello ir stamp tokens tracks; do
     echo "pub mod $m;"
   done ) > "$work/rust/nome.rs"
 cp kin/scripts/resources.rs "$work/rust/main.rs"
@@ -75,7 +75,7 @@ fi
 mkdir -p "$work/go/port" "$work/go/resources"
 cp host/go/port/port.go "$work/go/port/port.go"
 cp host/go/resources/resources.go "$work/go/resources/resources.go"
-for m in url base64 mime dataurl; do
+for m in url base64 mime dataurl limits; do
   mkdir -p "$work/go/$m"
   cp "gen/go/$m/$m.go" "$work/go/$m/"
 done
@@ -101,11 +101,11 @@ JDK="${NOME_JDK:-/opt/homebrew/opt/openjdk}"
 if [ -x "$JDK/bin/javac" ]; then
   mkdir -p "$work/java/nome"
   cp gen/java/nome/Url.java gen/java/nome/Base64.java gen/java/nome/Mime.java \
-     gen/java/nome/Dataurl.java host/java/nome/Port.java \
+     gen/java/nome/Dataurl.java gen/java/nome/Limits.java host/java/nome/Port.java \
      host/java/nome/Resources.java "$work/java/nome/"
   cp kin/scripts/resources.java "$work/java/Main.java"
   if build=$(cd "$work/java" && "$JDK/bin/javac" -d . nome/Port.java nome/Url.java \
-        nome/Base64.java nome/Mime.java nome/Dataurl.java nome/Resources.java \
+        nome/Base64.java nome/Mime.java nome/Dataurl.java nome/Limits.java nome/Resources.java \
         Main.java 2>&1); then
     if out=$(cd "$work/java" && "$JDK/bin/java" Main "$fixture" 2>&1); then
       report java "$out"
@@ -123,7 +123,7 @@ fi
 if command -v dotnet > /dev/null 2>&1; then
   mkdir -p "$work/cs"
   cp gen/csharp/Nome/Url.cs gen/csharp/Nome/Base64.cs gen/csharp/Nome/Mime.cs \
-     gen/csharp/Nome/Dataurl.cs host/csharp/Nome/Port.cs \
+     gen/csharp/Nome/Dataurl.cs gen/csharp/Nome/Limits.cs host/csharp/Nome/Port.cs \
      host/csharp/Nome/Resources.cs "$work/cs/"
   cp kin/scripts/resources.cs "$work/cs/Program.cs"
   cat > "$work/cs/cs.csproj" <<'PROJ'
