@@ -23,6 +23,7 @@ import (
 
 	"nome/annot"
 	"nome/dom"
+	"nome/expand"
 	"nome/port"
 	"nome/registry"
 	"nome/slots"
@@ -59,6 +60,19 @@ type corpus struct {
 		On       string      `json:"on"`
 		Want     string      `json:"want"`
 	} `json:"decisions"`
+	// The WALK: which element the fixpoint takes next, and which one
+	// forcing a named element actually runs.
+	Walks []struct {
+		Name     string      `json:"name"`
+		HTML     string      `json:"html"`
+		Register [][]*string `json:"register"`
+		// `next` is the id of the first element still waiting, or "" for
+		// none. `force` names an element and `outermost` the one that
+		// running it starts with.
+		Next      *string `json:"next"`
+		Force     string  `json:"force"`
+		Outermost string  `json:"outermost"`
+	} `json:"walks"`
 	Documents []struct {
 		Name      string `json:"name"`
 		HTML      string `json:"html"`
@@ -213,6 +227,52 @@ func main() {
 		eq("decide: "+d.Name, d.Want, decision(annot.Decide(reg, was, nodes, text, el)))
 	}
 
+	for _, w := range c.Walks {
+		if filter != "" && !strings.Contains(w.Name, filter) {
+			continue
+		}
+		b := []byte(w.HTML)
+		nodes, attrs, text := port.NewCells(), port.NewCells(), port.NewCells()
+		stack, st, afe, toks := port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells()
+		root := tree.Build(b, nodes, attrs, text, stack, st, afe, toks)
+		reg := port.NewCells()
+		for _, e := range w.Register {
+			if len(e) == 0 || e[0] == nil {
+				continue
+			}
+			nb := []byte(*e[0])
+			tb, tat, tlen := nb, int32(0), int32(-1)
+			if len(e) > 1 && e[1] != nil {
+				tb = append(append([]byte{}, nb...), []byte(*e[1])...)
+				tat, tlen = int32(len(nb)), int32(len(*e[1]))
+			}
+			registry.Register(reg, text, tb, 0, int32(len(nb)), tat, tlen)
+		}
+		was, tmp := port.NewCells(), port.NewCells()
+		if rc := annot.FirstRegistry(nodes, text, root); rc >= 0 {
+			at := annot.CommentAt(nodes, rc)
+			span := annot.CommentLen(nodes, rc)
+			annot.ReadRegistry(was, tmp, text,
+				annot.PayloadAt(text, at, span), annot.PayloadLen(span))
+		}
+		if w.Next != nil {
+			got := ""
+			if n := expand.NextPending(reg, was, nodes, text, root); n >= 0 {
+				got = idOf(nodes, attrs, text, n)
+			}
+			eq("next: "+w.Name, *w.Next, got)
+		}
+		if w.Force != "" {
+			el := byId(nodes, attrs, text, root, w.Force)
+			if el < 0 {
+				note("element: "+w.Name, "#"+w.Force, "(absent)")
+				continue
+			}
+			n := expand.OutermostPending(reg, was, nodes, text, el)
+			eq("outermost: "+w.Name, w.Outermost, idOf(nodes, attrs, text, n))
+		}
+	}
+
 	for _, d := range c.Documents {
 		if filter != "" && !strings.Contains(d.Name, filter) {
 			continue
@@ -281,6 +341,18 @@ func decision(v int32) string {
 		return "skip"
 	}
 	return "?"
+}
+
+// idOf answers an element's `id`, which is how the fixture names one.
+func idOf(nodes, attrs, text *port.Cells, n int32) string {
+	for a := dom.NodeAt(nodes, n, dom.NfAttrs()); a >= 0; a = dom.AttrAt(attrs, a, dom.AfNext()) {
+		if str(text, dom.AttrAt(attrs, a, dom.AfName()),
+			dom.AttrAt(attrs, a, dom.AfNameSpan())) == "id" {
+			return str(text, dom.AttrAt(attrs, a, dom.AfValue()),
+				dom.AttrAt(attrs, a, dom.AfValueSpan()))
+		}
+	}
+	return ""
 }
 
 // byId finds an element by its `id`, which is how the fixture names one.

@@ -190,6 +190,70 @@ public final class Expand {
         }
         return 0;
     }
+    public static int pending(nome.Port.Cells reg, nome.Port.Cells was, nome.Port.Cells nodes, nome.Port.Cells text, int el) {
+        // Is this element still waiting to be expanded? Run and stale are
+        // both waiting; untouched and skip are not.
+        int d = Annot.decide(reg, was, nodes, text, el);
+        if (d == Annot.xdRun()) {
+            return 1;
+        }
+        if (d == Annot.xdStale()) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int nextPending(nome.Port.Cells reg, nome.Port.Cells was, nome.Port.Cells nodes, nome.Port.Cells text, int n) {
+        // The first element at or under `n`, in document order, that is
+        // still waiting. -1 when the fixpoint is reached.
+        if (Dom.nodeAt(nodes, n, Dom.nfKind()) == Dom.nkElement()) {
+            if (pending(reg, was, nodes, text, n) == 1) {
+                return n;
+            }
+        }
+        int sh = Dom.nodeAt(nodes, n, Dom.nfShadow());
+        if (sh >= 0) {
+            int sc = Dom.firstChild(nodes, sh);
+            while (sc >= 0) {
+                int deep = nextPending(reg, was, nodes, text, sc);
+                if (deep >= 0) {
+                    return deep;
+                }
+                sc = Dom.nodeAt(nodes, sc, Dom.nfNext());
+            }
+        }
+        int lc = Dom.firstChild(nodes, n);
+        while (lc >= 0) {
+            int deep = nextPending(reg, was, nodes, text, lc);
+            if (deep >= 0) {
+                return deep;
+            }
+            lc = Dom.nodeAt(nodes, lc, Dom.nfNext());
+        }
+        return -1;
+    }
+    public static int outermostPending(nome.Port.Cells reg, nome.Port.Cells was, nome.Port.Cells nodes, nome.Port.Cells text, int el) {
+        // Forcing `el` expands the chain ABOVE it first, outermost first
+        // (SPEC 2.0.2, amended): this answers which one to run now -- the
+        // highest ancestor still waiting, or `el` itself when none is.
+        // 
+        // A LOOP RATHER THAN A RECURSION, and the answer is the LAST one
+        // found rather than the first: the walk goes up, so the last
+        // pending element it meets is the outermost.
+        int n = el;
+        int best = -1;
+        while (n >= 0) {
+            if (Dom.nodeAt(nodes, n, Dom.nfKind()) == Dom.nkElement()) {
+                if (pending(reg, was, nodes, text, n) == 1) {
+                    best = n;
+                }
+            }
+            n = Dom.nodeAt(nodes, n, Dom.nfParent());
+        }
+        if (best >= 0) {
+            return best;
+        }
+        return el;
+    }
     public static int mixRun(nome.Port.Cells out, int n) {
         // The list `out` holds, as one integer -- members and order both,
         // because a count alone would not catch a list built backwards.
@@ -200,6 +264,38 @@ public final class Expand {
             k += 1;
         }
         return acc;
+    }
+    public static int walkProbe(nome.Port.Cells reg, nome.Port.Cells was, nome.Port.Cells tmp, nome.Port.Cells nodes, nome.Port.Cells text, byte[] b, int root) {
+        // Through the identity gate: the expansion DECISION over every
+        // element of a document, and the walk over the whole of it.
+        // 
+        // Four registries' worth of question in one number. `b` is
+        // `x-cardv9` -- a name and a version token run together -- so the
+        // registry the embedder has says `v9` while the document's says
+        // `v3`, which is what makes an annotated element STALE rather than
+        // skipped. The document also holds an unannotated instance and two
+        // tags nothing registered, so all four answers are in the mix.
+        Registry.register(reg, text, b, 0, 6, 6, 2);
+        int rc = Annot.firstRegistry(nodes, text, root);
+        if (rc >= 0) {
+            int at = Annot.commentAt(nodes, rc);
+            int span = Annot.commentLen(nodes, rc);
+            int pat = Annot.payloadAt(text, at, span);
+            int plen = Annot.payloadLen(span);
+            Annot.readRegistry(was, tmp, text, pat, plen);
+        }
+        int n = Dom.nodeCount(nodes);
+        int acc = 11;
+        int i = 0;
+        while (i < n) {
+            if (Dom.nodeAt(nodes, i, Dom.nfKind()) == Dom.nkElement()) {
+                int d = Annot.decide(reg, was, nodes, text, i);
+                acc = (acc * 33) + d;
+            }
+            i += 1;
+        }
+        int nx = nextPending(reg, was, nodes, text, root);
+        return (acc * 7) + (nx + 2);
     }
     public static int probe(nome.Port.Cells out, nome.Port.Cells nodes, int root) {
         // Through the identity gate: the three walks that take no selector,

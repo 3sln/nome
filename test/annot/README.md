@@ -9,9 +9,9 @@ evidence than a standards corpus, and meant to read as such.
 <!--nome:expanded {"figure":3}-->         this element has been expanded
 ```
 
-`bb annot` exits non-zero on any failure. 64 assertions.
+`bb annot` exits non-zero on any failure. 72 assertions.
 
-## Five questions, and the first is the one with a rule in it
+## Six questions, and the first is the one with a rule in it
 
 **The escaping, both ways.** A payload is written verbatim when it legally can
 be and base64 behind a `b64:` marker when it cannot. The rule matters more than
@@ -70,6 +70,13 @@ registries that make the staleness rule mean something:
 Two of those branches were defeated deliberately and seen red: making a
 missing registry comment read as fresh, and making an unregistered tag
 re-expand.
+
+**The walk**, which is the fixpoint's: which element it takes next, and which
+one *forcing* a named element actually runs. Five rows plus three, and the one
+worth pointing at is `shadow before light` — an expanded `<x-tabs>` with an
+unexpanded `<x-badge>` inside its shadow root and an unexpanded `<x-card>`
+among its light children, where the badge comes first. That row was checked to
+fail against a walk that does not enter shadow roots at all.
 
 ## What it does not cover
 

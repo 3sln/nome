@@ -299,5 +299,125 @@
    "on": "card",
    "want": "skip"
   }
+ ],
+ "walks": [
+  {
+   "name": "outermost first",
+   "html": "<!--nome:registry x-card@v3 x-tabs x-badge--><html><body><x-tabs id=tabs><x-card id=card><p id=p>b</p></x-card></x-tabs></body></html>",
+   "register": [
+    [
+     "x-card",
+     "v3"
+    ],
+    [
+     "x-tabs",
+     null
+    ]
+   ],
+   "next": "tabs"
+  },
+  {
+   "name": "then the inner",
+   "html": "<!--nome:registry x-card@v3 x-tabs x-badge--><html><body><x-tabs id=tabs><!--nome:expanded--><x-card id=card>c</x-card></x-tabs></body></html>",
+   "register": [
+    [
+     "x-card",
+     "v3"
+    ],
+    [
+     "x-tabs",
+     null
+    ]
+   ],
+   "next": "card"
+  },
+  {
+   "name": "fixpoint reached",
+   "html": "<!--nome:registry x-card@v3 x-tabs x-badge--><html><body><x-tabs id=tabs><!--nome:expanded--><x-card id=card><!--nome:expanded-->c</x-card></x-tabs></body></html>",
+   "register": [
+    [
+     "x-card",
+     "v3"
+    ],
+    [
+     "x-tabs",
+     null
+    ]
+   ],
+   "next": ""
+  },
+  {
+   "name": "nothing registered",
+   "html": "<html><body><x-card id=card>c</x-card></body></html>",
+   "register": [],
+   "next": ""
+  },
+  {
+   "name": "shadow before light",
+   "html": "<!--nome:registry x-card@v3 x-tabs x-badge--><html><body><x-tabs id=tabs><!--nome:expanded--><template shadowrootmode=open><x-badge id=inshadow></x-badge></template><x-card id=inlight></x-card></x-tabs></body></html>",
+   "register": [
+    [
+     "x-card",
+     "v3"
+    ],
+    [
+     "x-tabs",
+     null
+    ],
+    [
+     "x-badge",
+     null
+    ]
+   ],
+   "next": "inshadow"
+  },
+  {
+   "name": "forcing the inner runs the outer",
+   "html": "<!--nome:registry x-card@v3 x-tabs x-badge--><html><body><x-tabs id=tabs><x-card id=card><p id=p>b</p></x-card></x-tabs></body></html>",
+   "register": [
+    [
+     "x-card",
+     "v3"
+    ],
+    [
+     "x-tabs",
+     null
+    ]
+   ],
+   "force": "card",
+   "outermost": "tabs"
+  },
+  {
+   "name": "forcing with the outer done",
+   "html": "<!--nome:registry x-card@v3 x-tabs x-badge--><html><body><x-tabs id=tabs><!--nome:expanded--><x-card id=card>c</x-card></x-tabs></body></html>",
+   "register": [
+    [
+     "x-card",
+     "v3"
+    ],
+    [
+     "x-tabs",
+     null
+    ]
+   ],
+   "force": "card",
+   "outermost": "card"
+  },
+  {
+   "name": "forcing something settled",
+   "html": "<!--nome:registry x-card@v3 x-tabs x-badge--><html><body><x-tabs id=tabs><!--nome:expanded--><x-card id=card><!--nome:expanded-->c</x-card></x-tabs></body></html>",
+   "register": [
+    [
+     "x-card",
+     "v3"
+    ],
+    [
+     "x-tabs",
+     null
+    ]
+   ],
+   "force": "card",
+   "outermost": "card"
+  }
  ]
 }

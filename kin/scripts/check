@@ -15,7 +15,7 @@
 set -e
 cd "$(dirname "$0")/../.."
 
-expected="6 21 6 88 2 99577 749 2296 -152 5 1700000000 586868382 315 952767 328805632 1624994248 -301233445 2172128 3422823 1018947 2880 67276608 -287844332 120108 -1960967737 333301 425140819 -1120952211 1 1 37629 2320"
+expected="6 21 6 88 2 99577 749 2296 -152 5 1700000000 586868382 315 952767 328805632 1624994248 -301233445 2172128 3422823 1018947 2880 67276608 -287844332 120108 -1960967737 333301 265110570 425140819 -1120952211 1 1 37629 2320"
 work=$(mktemp -d "${TMPDIR:-/tmp}/nome-check.XXXXXX")
 # THE FONT IS AN ARGUMENT, not a path each language guesses at. Every target
 # runs from its own directory under $work, so a relative path would mean four
@@ -153,6 +153,12 @@ const PROP: &[u8] = b"border";
 // version tokens, run together -- what `register` takes is a SPAN, and a
 // probe that handed each name a whole blob would not be testing that.
 const REG: &[u8] = b"x-carda-b-cfont-facev3v4";
+// THE WALK PROBE'S DOCUMENT and its registration. The registry comment says
+// `v3` and the registration says `v9`, so the annotated instance is STALE;
+// beside it sit an unannotated one and two tags nothing registered, which is
+// all four answers in one document.
+const XDOC: &[u8] = b"<!--nome:registry x-card@v3 x-tabs--><x-tabs id=t><x-card><!--nome:expanded {\"a\":1}--></x-card><x-card></x-card><x-gone></x-gone></x-tabs>";
+const XREG: &[u8] = b"x-cardv9";
 const SLOTS: &[u8] = b"<div><template shadowrootmode=open><slot name=a></slot><slot></slot></template><b slot=a>A</b>t</div>";
 const VPROP: &[u8] = b"margin";
 const SUP: &[u8] = b"(color: red) and (not (foobar)) and selector(div > .c)";
@@ -191,7 +197,7 @@ fn main() {
         tree::build(SLOTS, &mut sn, &mut sa, &mut stx, &mut k1, &mut k2,
                     &mut k3, &mut k4);
     }
-    println!("{} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {}",
+    println!("{} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {}",
              hello::gcd(12, 18), hello::gcd(42, 63),
              hello::label_bytes(), fragment::paginate(100), fixpoint::settle(100),
              bytes::probe(&[0x00, 0x01, 0x80, 0xFF, 0x12, 0x34, 0xFF, 0xFE]),
@@ -252,6 +258,19 @@ fn main() {
                              REG, &mut port::Cells::new()),
              expand::probe(&mut port::Cells::new(), &mut sn, 0),
              annot::probe(&mut port::Cells::new(), &mut port::Cells::new()),
+             {
+                 let (mut xn, mut xa, mut xt) =
+                     (port::Cells::new(), port::Cells::new(), port::Cells::new());
+                 let mut xk = port::Cells::new();
+                 tokens::tokenize(&mut xk, XDOC);
+                 let xroot = tree::build(XDOC, &mut xn, &mut xa, &mut xt,
+                                         &mut port::Cells::new(),
+                                         &mut port::Cells::new(),
+                                         &mut port::Cells::new(), &mut xk);
+                 expand::walk_probe(&mut port::Cells::new(), &mut port::Cells::new(),
+                                    &mut port::Cells::new(), &mut xn, &mut xt,
+                                    XREG, xroot)
+             },
              slots::probe(&mut sof, &mut sn, &mut sa, &mut stx),
              flat::probe(&mut port::Cells::new(), &mut port::Cells::new(),
                          &mut sn, &mut sof, 0),
@@ -528,6 +547,19 @@ func slotProbe() int32 {
 	return slots.Probe(port.NewCells(), sn, sa, stx)
 }
 
+const xdocSrc = `<!--nome:registry x-card@v3 x-tabs--><x-tabs id=t><x-card><!--nome:expanded {"a":1}--></x-card><x-card></x-card><x-gone></x-gone></x-tabs>`
+
+func walkProbe() int32 {
+	b := []byte(xdocSrc)
+	xn, xa, xt := port.NewCells(), port.NewCells(), port.NewCells()
+	xk := port.NewCells()
+	tokens.Tokenize(xk, b)
+	xroot := tree.Build(b, xn, xa, xt, port.NewCells(), port.NewCells(),
+		port.NewCells(), xk)
+	return expand.WalkProbe(port.NewCells(), port.NewCells(), port.NewCells(),
+		xn, xt, []byte("x-cardv9"), xroot)
+}
+
 func expandProbe() int32 {
 	sn, _ := slotDoc()
 	return expand.Probe(port.NewCells(), sn, 0)
@@ -664,6 +696,7 @@ func main() {
 		regProbe(),
 		expandProbe(),
 		annot.Probe(port.NewCells(), port.NewCells()),
+		walkProbe(),
 		slotProbe(),
 		flatProbe(),
 		valueProbe(),
@@ -775,6 +808,21 @@ public class Main {
         nome.Slots.assign(sof, sn, sa, stx);
         return nome.Flat.probe(nome.Port.newCells(), nome.Port.newCells(),
             sn, sof, 0);
+    }
+
+    static final String XDOC = "<!--nome:registry x-card@v3 x-tabs--><x-tabs id=t><x-card><!--nome:expanded {\"a\":1}--></x-card><x-card></x-card><x-gone></x-gone></x-tabs>";
+
+    static int walkProbe() {
+        byte[] b = XDOC.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        nome.Port.Cells xn = nome.Port.newCells();
+        nome.Port.Cells xt = nome.Port.newCells();
+        nome.Port.Cells xk = nome.Port.newCells();
+        nome.Tokens.tokenize(xk, b);
+        int xroot = nome.Tree.build(b, xn, nome.Port.newCells(), xt,
+            nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), xk);
+        return nome.Expand.walkProbe(nome.Port.newCells(), nome.Port.newCells(),
+            nome.Port.newCells(), xn, xt,
+            "x-cardv9".getBytes(java.nio.charset.StandardCharsets.UTF_8), xroot);
     }
 
     static int expandProbe() {
@@ -913,6 +961,7 @@ public class Main {
                            + " " + expandProbe()
                            + " " + nome.Annot.probe(nome.Port.newCells(),
                                  nome.Port.newCells())
+                           + " " + walkProbe()
                            + " " + slotProbe()
                            + " " + flatProbe()
                            + " " + valueProbe()
@@ -1002,6 +1051,7 @@ System.Console.WriteLine(nome.Hello.Gcd(12, 18) + " " + nome.Hello.Gcd(42, 63)
                          + " " + ExpandProbe()
                          + " " + nome.Annot.Probe(nome.Port.NewCells(),
                                nome.Port.NewCells())
+                         + " " + WalkProbe()
                          + " " + SlotProbe()
                          + " " + FlatProbe()
                          + " " + ValueProbe()
@@ -1026,6 +1076,18 @@ static int FlatProbe() {
     var sof = nome.Port.NewCells();
     nome.Slots.Assign(sof, sn, sa, stx);
     return nome.Flat.Probe(nome.Port.NewCells(), nome.Port.NewCells(), sn, sof, 0);
+}
+static int WalkProbe() {
+    byte[] b = System.Text.Encoding.UTF8.GetBytes("<!--nome:registry x-card@v3 x-tabs--><x-tabs id=t><x-card><!--nome:expanded {\"a\":1}--></x-card><x-card></x-card><x-gone></x-gone></x-tabs>");
+    var xn = nome.Port.NewCells();
+    var xt = nome.Port.NewCells();
+    var xk = nome.Port.NewCells();
+    nome.Tokens.Tokenize(xk, b);
+    int xroot = nome.Tree.Build(b, xn, nome.Port.NewCells(), xt,
+        nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), xk);
+    return nome.Expand.WalkProbe(nome.Port.NewCells(), nome.Port.NewCells(),
+        nome.Port.NewCells(), xn, xt,
+        System.Text.Encoding.UTF8.GetBytes("x-cardv9"), xroot);
 }
 static int ExpandProbe() {
     byte[] sb4 = System.Text.Encoding.UTF8.GetBytes("<div><template shadowrootmode=open><slot name=a></slot><slot></slot></template><b slot=a>A</b>t</div>");

@@ -33,6 +33,10 @@
                               af-name af-name-span
                               af-value af-value-span af-next attr-at]]
             [nome.selectors :refer [matches]]
+            [nome.annot :refer [decide xd-run xd-stale read-registry
+                                first-registry comment-at comment-len
+                                payload-at payload-len]]
+            [nome.registry :refer [register]]
             [kin.lang :refer [defn declarefn return let set while if comment do
                               + - * < > <= >= == != quot]]))
 
@@ -225,6 +229,78 @@
           (set n (node-at nodes n (nf-parent)))))
     (return 0)))
 
+;; --------------------------------------------------- what to expand next
+;;
+;; SPEC 2.0.2: walk in document order, expand each unexpanded custom element
+;; that has a registered expander, and repeat until none remains -- since an
+;; expansion can introduce new ones. A repeated scan is what that sentence
+;; says, and it is what this answers: the FIRST element still waiting.
+;;
+;; PRE-ORDER IS THE TOP-DOWN RULE. Taking the first pending element in
+;; document order takes an ancestor before a descendant without anything else
+;; having to arrange it, which is what SPEC 2.0.2 requires of the base walk.
+;;
+;; AND THE WALK GOES INTO SHADOW ROOTS, because an expansion introduces custom
+;; elements there and nowhere else -- an expander's output IS a shadow root.
+;; Where they sit in document order is a question the spec does not ask
+;; directly and this answers: a shadow root is visited after its host and
+;; BEFORE the host's light children, because that is the order of the document
+;; nome would WRITE. SPEC 2.0's own example puts the
+;; `<template shadowrootmode>` first and `<p>body</p>` after it, so document
+;; order over the expanded document is exactly this walk. See D187.
+
+(defn ^:pub ^I32 pending [^Cells reg ^Cells was ^Cells nodes ^Cells text
+                          ^I32 el]
+  (comment "Is this element still waiting to be expanded? Run and stale are")
+  (comment "both waiting; untouched and skip are not.")
+  (let [^I32 d (decide reg was nodes text el)]
+    (if (== d (xd-run)) (return 1))
+    (if (== d (xd-stale)) (return 1))
+    (return 0)))
+
+(defn ^:pub ^I32 next-pending [^Cells reg ^Cells was ^Cells nodes ^Cells text
+                               ^I32 n]
+  (comment "The first element at or under `n`, in document order, that is")
+  (comment "still waiting. -1 when the fixpoint is reached.")
+  (if (== (node-at nodes n (nf-kind)) (nk-element))
+    (if (== (pending reg was nodes text n) 1)
+      (return n)))
+  (let [^I32 sh (node-at nodes n (nf-shadow))]
+    (if (>= sh 0)
+      (let [^:mut ^I32 sc (first-child nodes sh)]
+        (while (>= sc 0)
+          (do (let [^I32 deep (next-pending reg was nodes text sc)]
+                (if (>= deep 0)
+                  (return deep)))
+              (set sc (node-at nodes sc (nf-next))))))))
+  (let [^:mut ^I32 lc (first-child nodes n)]
+    (while (>= lc 0)
+      (do (let [^I32 deep (next-pending reg was nodes text lc)]
+            (if (>= deep 0)
+              (return deep)))
+          (set lc (node-at nodes lc (nf-next))))))
+  (return -1))
+
+(defn ^:pub ^I32 outermost-pending [^Cells reg ^Cells was ^Cells nodes
+                                    ^Cells text ^I32 el]
+  (comment "Forcing `el` expands the chain ABOVE it first, outermost first")
+  (comment "(SPEC 2.0.2, amended): this answers which one to run now -- the")
+  (comment "highest ancestor still waiting, or `el` itself when none is.")
+  (comment "")
+  (comment "A LOOP RATHER THAN A RECURSION, and the answer is the LAST one")
+  (comment "found rather than the first: the walk goes up, so the last")
+  (comment "pending element it meets is the outermost.")
+  (let [^:mut ^I32 n el
+        ^:mut ^I32 best -1]
+    (while (>= n 0)
+      (do (if (== (node-at nodes n (nf-kind)) (nk-element))
+            (if (== (pending reg was nodes text n) 1)
+              (set best n)))
+          (set n (node-at nodes n (nf-parent)))))
+    (if (>= best 0)
+      (return best))
+    (return el)))
+
 ;; ------------------------------------------------------------- the probe
 
 (defn ^I32 mix-run [^Cells out ^I32 n]
@@ -236,6 +312,37 @@
       (do (set acc (+ (* acc 31) (cells-at out k)))
           (set k (+ k 1))))
     (return acc)))
+
+(defn ^:pub ^I32 walk-probe [^:mut ^Cells reg ^:mut ^Cells was
+                            ^:mut ^Cells tmp ^Cells nodes ^:mut ^Cells text
+                            ^Blob b ^I32 root]
+  (comment "Through the identity gate: the expansion DECISION over every")
+  (comment "element of a document, and the walk over the whole of it.")
+  (comment "")
+  (comment "Four registries' worth of question in one number. `b` is")
+  (comment "`x-cardv9` -- a name and a version token run together -- so the")
+  (comment "registry the embedder has says `v9` while the document's says")
+  (comment "`v3`, which is what makes an annotated element STALE rather than")
+  (comment "skipped. The document also holds an unannotated instance and two")
+  (comment "tags nothing registered, so all four answers are in the mix.")
+  (register reg text b 0 6 6 2)
+  (let [^I32 rc (first-registry nodes text root)]
+    (if (>= rc 0)
+      (let [^I32 at (comment-at nodes rc)
+            ^I32 span (comment-len nodes rc)
+            ^I32 pat (payload-at text at span)
+            ^I32 plen (payload-len span)]
+        (read-registry was tmp text pat plen))))
+  (let [^I32 n (node-count nodes)
+        ^:mut ^I32 acc 11
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (if (== (node-at nodes i (nf-kind)) (nk-element))
+            (let [^I32 d (decide reg was nodes text i)]
+              (set acc (+ (* acc 33) d))))
+          (set i (+ i 1))))
+    (let [^I32 nx (next-pending reg was nodes text root)]
+      (return (+ (* acc 7) (+ nx 2))))))
 
 (defn ^:pub ^I32 probe [^:mut ^Cells out ^Cells nodes ^I32 root]
   (comment "Through the identity gate: the three walks that take no selector,")

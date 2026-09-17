@@ -4,8 +4,10 @@
 package expand
 
 import (
+	"nome/annot"
 	"nome/dom"
 	"nome/port"
+	"nome/registry"
 	"nome/selectors"
 )
 
@@ -203,6 +205,73 @@ func Live(nodes *port.Cells, el int32, root int32) int32 {
 	return 0
 }
 
+func Pending(reg *port.Cells, was *port.Cells, nodes *port.Cells, text *port.Cells, el int32) int32 {
+	// Is this element still waiting to be expanded? Run and stale are
+	// both waiting; untouched and skip are not.
+	var d int32 = annot.Decide(reg, was, nodes, text, el)
+	if d == annot.XdRun() {
+		return 1
+	}
+	if d == annot.XdStale() {
+		return 1
+	}
+	return 0
+}
+
+func NextPending(reg *port.Cells, was *port.Cells, nodes *port.Cells, text *port.Cells, n int32) int32 {
+	// The first element at or under `n`, in document order, that is
+	// still waiting. -1 when the fixpoint is reached.
+	if dom.NodeAt(nodes, n, dom.NfKind()) == dom.NkElement() {
+		if Pending(reg, was, nodes, text, n) == 1 {
+			return n
+		}
+	}
+	var sh int32 = dom.NodeAt(nodes, n, dom.NfShadow())
+	if sh >= 0 {
+		var sc int32 = dom.FirstChild(nodes, sh)
+		for sc >= 0 {
+			var deep int32 = NextPending(reg, was, nodes, text, sc)
+			if deep >= 0 {
+				return deep
+			}
+			sc = dom.NodeAt(nodes, sc, dom.NfNext())
+		}
+	}
+	var lc int32 = dom.FirstChild(nodes, n)
+	for lc >= 0 {
+		var deep int32 = NextPending(reg, was, nodes, text, lc)
+		if deep >= 0 {
+			return deep
+		}
+		lc = dom.NodeAt(nodes, lc, dom.NfNext())
+	}
+	return -1
+}
+
+func OutermostPending(reg *port.Cells, was *port.Cells, nodes *port.Cells, text *port.Cells, el int32) int32 {
+	// Forcing `el` expands the chain ABOVE it first, outermost first
+	// (SPEC 2.0.2, amended): this answers which one to run now -- the
+	// highest ancestor still waiting, or `el` itself when none is.
+	//
+	// A LOOP RATHER THAN A RECURSION, and the answer is the LAST one
+	// found rather than the first: the walk goes up, so the last
+	// pending element it meets is the outermost.
+	var n int32 = el
+	var best int32 = -1
+	for n >= 0 {
+		if dom.NodeAt(nodes, n, dom.NfKind()) == dom.NkElement() {
+			if Pending(reg, was, nodes, text, n) == 1 {
+				best = n
+			}
+		}
+		n = dom.NodeAt(nodes, n, dom.NfParent())
+	}
+	if best >= 0 {
+		return best
+	}
+	return el
+}
+
 func mixRun(out *port.Cells, n int32) int32 {
 	// The list `out` holds, as one integer -- members and order both,
 	// because a count alone would not catch a list built backwards.
@@ -213,6 +282,39 @@ func mixRun(out *port.Cells, n int32) int32 {
 		k += 1
 	}
 	return acc
+}
+
+func WalkProbe(reg *port.Cells, was *port.Cells, tmp *port.Cells, nodes *port.Cells, text *port.Cells, b []byte, root int32) int32 {
+	// Through the identity gate: the expansion DECISION over every
+	// element of a document, and the walk over the whole of it.
+	//
+	// Four registries' worth of question in one number. `b` is
+	// `x-cardv9` -- a name and a version token run together -- so the
+	// registry the embedder has says `v9` while the document's says
+	// `v3`, which is what makes an annotated element STALE rather than
+	// skipped. The document also holds an unannotated instance and two
+	// tags nothing registered, so all four answers are in the mix.
+	registry.Register(reg, text, b, 0, 6, 6, 2)
+	var rc int32 = annot.FirstRegistry(nodes, text, root)
+	if rc >= 0 {
+		var at int32 = annot.CommentAt(nodes, rc)
+		var span int32 = annot.CommentLen(nodes, rc)
+		var pat int32 = annot.PayloadAt(text, at, span)
+		var plen int32 = annot.PayloadLen(span)
+		annot.ReadRegistry(was, tmp, text, pat, plen)
+	}
+	var n int32 = dom.NodeCount(nodes)
+	var acc int32 = 11
+	var i int32 = 0
+	for i < n {
+		if dom.NodeAt(nodes, i, dom.NfKind()) == dom.NkElement() {
+			var d int32 = annot.Decide(reg, was, nodes, text, i)
+			acc = (acc * 33) + d
+		}
+		i += 1
+	}
+	var nx int32 = NextPending(reg, was, nodes, text, root)
+	return (acc * 7) + (nx + 2)
 }
 
 func Probe(out *port.Cells, nodes *port.Cells, root int32) int32 {

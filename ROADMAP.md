@@ -712,7 +712,7 @@ live with it.
     gate wanted a name.
   - [ ] **Three bounds still count nothing**, and the gate prints that on every
     run rather than reporting only the five: **expansion depth** and
-    **expansion count** need P2.12, and the **wall-clock budget per stage**
+    **expansion count** need P2.16's driver, and the **wall-clock budget per stage**
     needs stage boundaries — there is no stage to bound until P2.20.
 
 ### Parsing
@@ -1824,8 +1824,45 @@ live with it.
     rule compares them: what the embedder has registered now, and what the
     document's registry comment recorded. See D186.
   - [ ] **Acting on the answer**, which is the fixpoint (P2.16).
-- [ ] **P2.16 — The fixpoint**: document order, forced expansion, cycle detection
+- [~] **P2.16 — The fixpoint**: document order, forced expansion, cycle detection
   naming the path, disconnection results, depth and budget limits.
+  - [x] **The walk**, `expand/next-pending` and `expand/outermost-pending`.
+    A repeated scan for the FIRST element still waiting, which is what SPEC
+    §2.0.2's sentence says — "walk in document order, expand each unexpanded
+    custom element, and repeat until none remains, since an expansion can
+    introduce new ones". Pre-order IS the top-down rule: taking the first
+    pending element in document order takes an ancestor before a descendant
+    without anything else arranging it.
+
+    **And the walk goes into shadow roots**, because an expansion introduces
+    custom elements there and nowhere else — an expander's output *is* a
+    shadow root. Where they sit in document order is a question SPEC does
+    not ask directly: a shadow root is visited after its host and BEFORE the
+    host's light children, because that is the order of the document nome
+    would write. See D187.
+
+    `outermost-pending` is the amended forcing rule in one function: the
+    highest ancestor still waiting, or the element itself when none is.
+
+    Gate: `bb annot`, 72 assertions, and the walk is in the identity gate as
+    `expand/walk-probe` — the decision over every element of a document plus
+    the walk over the whole of it, against a registry saying `v9` where the
+    document's comment says `v3`, so all four answers are in one number.
+    The shadow-root branch was defeated deliberately and seen red.
+  - [ ] **Calling an expander**, which needs the HOST PORT: a table from tag
+    name to expander, hand-written in four languages the way P2.2's resource
+    registry is, plus a port function the core calls. That is the piece
+    everything else here waits on, and it is the same shape the resource
+    registry already has — name the embedder's thing by a key, let the host
+    own the table (D185).
+  - [ ] **Applying the answer**: the shadow markup parsed as a fragment with
+    declarative shadow roots ALLOWED (P2.8 has the flag), the light children
+    replaced when `children` is given, the annotation written.
+  - [ ] **Cycle detection naming the path**, which needs the expansion stack
+    the driver holds.
+  - [ ] **Depth and budget limits**, which are two of SPEC §5.5's three
+    bounds that still count nothing — and by D150 a limit is counted at the
+    one place the thing grows, which is the driver.
 
 ### Cascade and resolve
 - [ ] **P2.17 — Cascade**: origin, importance, specificity, order, inheritance,
@@ -2151,6 +2188,7 @@ would rather kin stayed still).
 | [ ] | D184 | What forces an encoding is a CLOSED LIST, and `b64:` is on it | A payload that begins with `b64:` is encoded even though it is otherwise legal in a comment, because writing it verbatim would have a reader decode it — and a round trip that changes the payload is not one. The rest of the list is HTML's: contains `--`, ends with `-`, begins with `>` or `->`. It has to be closed and it has to be forced rather than free, because two runs given the same state must write the same comment (SPEC §7), and any latitude is somewhere they could differ |
 | [ ] | D185 | "kin holds no closures" was WRONG TWICE, and SPEC §2.0.3 now says the core holds none BY CHOICE | The first claim was that kin forbids closures. It does not — `kin.lang` ships no lambda form, but a vocabulary is a map of forms a user writes. The second was that `nome.lang`'s tags settle it. They do not either: a tag names a HOST TYPE per target — `Cells` is `*port.Cells` in Go and `&mut crate::port::Cells` in Rust — and `@kin:link:form:` annotations in the host source make that type's operations kin forms, so an `Expander` tag over a Go `func` or a Rust `Box<dyn Fn>` would work, with the type in the target and the algorithm in kin. What nome actually does is name the embedder's thing by a KEY and reach it through the port — a resource by its URL, an expander by its tag name — so the host owns the table and the core never holds a LIFETIME, which is what four targets disagree about most. flint is not a counterexample: its `TY_CLOSURE` is a Clojure closure held as an object in flint's own heap, an interpreter managing closures as data |
 | [ ] | D186 | The expansion decision takes TWO registries — what is registered now and what the document recorded — and a tag the document's registry never listed is STALE rather than skipped | SPEC §2.0.1's staleness rule is "the token recorded must equal the token registered", and the recorded token is per TAG, in the registry comment, not per element — one expander expands every instance of its tag in a pass, so repeating it per element would be bulk with no extra information. That makes it a comparison between two registries rather than a lookup in one. An element annotated as expanded whose tag the document's registry never listed has no recorded token at all, and no token is a token VALUE rather than an absence, so it cannot equal one: re-expand. The case that does skip is the other way round — nothing registered NOW, where there is nothing to compare against and SPEC says the document is trusted |
+| [ ] | D187 | The expansion walk ENTERS SHADOW ROOTS, and a shadow root is visited after its host and BEFORE the host's light children | An expansion introduces custom elements into a shadow root and nowhere else — an expander's output is a shadow root — so a walk over child lists alone would reach the fixpoint with work left to do. Where the shadow content sits in document order is a question SPEC §2.0.2 does not ask, and any fixed order would be deterministic; this one is the order of the document nome would WRITE, since SPEC §2.0's own example serializes the `<template shadowrootmode>` before the light `<p>body</p>`. So "document order" means one thing whether it is asked of the tree or of the text, which is the property worth having |
 | [ ] | D126 | The flattened tree answers a node's CHILDREN, not its successor | A flattened `next sibling` would have to know how the node was reached -- as a slot's assignment or as a plain child -- and there is nowhere to keep that. Children at a time needs no memory of the walk, and it is the shape layout wants: a box tree is built from a node's children |
 | [ ] | D125 | A slot's assignment is stored ONE WAY and derived the other | `slotof[n]` is the slot a node went to; a slot's list is the host's children whose `slotof` is that slot, in tree order. Storing the list as well would be storing the same fact twice, and two copies of a fact are a chance for them to disagree -- which is the bug an arena is supposed to make impossible |
 | [ ] | D124 | A pipeline's exit status is the gate, and reading its tail is not | The identity gate had been failing on the Rust arm for a commit, because `check … \| tail -3` shows three of four targets and the pipeline's status is `tail`'s. The rule is to read what the gate RETURNS; a gate whose output is skimmed is a gate that has been turned off |
