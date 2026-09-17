@@ -779,7 +779,7 @@ live with it.
   - [x] **P2.7c** — every insertion mode the spec now has. That is **21**,
     not 23: "in select" and "in select in table" were REMOVED, and the current
     enumerated list in the spec has neither. Their rules live in `in body`.
-    **1921 of 1960 WPT tree-construction tests pass (98.0%)**, fragments
+    **1930 of 1960 WPT tree-construction tests pass (98.5%)**, fragments
     included; `bb treeconf`. A further 14 are `#script-on`, which asks what a
     parser does when it runs script — not applicable rather than failing, by
     SPEC §4.
@@ -1031,6 +1031,21 @@ live with it.
     matches a list of public identifiers and two system ones, all from 1999.
     Nothing in the corpus reaches them, so the list is unwritten rather than
     written and unchecked.
+    - [x] **The adoption agency's bookmark moves when the list shortens.**
+      `<a><b><big><em><strong><div>X</a>` CRASHED — the one crash the parser
+      has had — because the inner loop removes an entry from the list of
+      active formatting elements after three rounds and the bookmark, an
+      index into that list, was left pointing past its new end. `insert-at`
+      now clamps as well, so a malformed document can be got wrong but not
+      fall over. See D165.
+    - [x] **A `<html>` start tag merges attributes from every mode**, not
+      only from `in body`. `before head`, `in head`, `after head`, `in
+      column group` and `in frameset` were dropping it — and `before head`
+      was worse than dropping, since falling through to `anything else`
+      implied a `head` that the document's real `<head>` then had to fight
+      with. See D166.
+    - [x] **An empty character token makes no text node.** `<svg><![CDATA[]]>`
+      is the token that carries one. See D167.
   - [ ] **P2.7f** — html5lib's `tree-construction` corpus as a gate, on the
     same terms P2.6e settled: vendored verbatim, and a gate only once green.
 - [~] **P2.8 — Declarative shadow roots**, `<template shadowrootmode>`.
@@ -1820,6 +1835,9 @@ would rather kin stayed still).
 | [ ] | D162 | A character run is SPLIT where the mode changes and FILTERED where it does not | Around the head the first non-whitespace character switches the mode, so the run is cut at it. In the frameset modes nothing changes, so every whitespace character is kept and every other dropped — `<frameset> te st` holds two spaces. Both come from the same mismatch: the spec reads characters one at a time and nome hands over runs |
 | [ ] | D163 | The `<a>` start tag removes the open `<a>` from the list and the stack even when the adoption agency did nothing | The spec says "if the adoption agency algorithm didn't already remove it", and the algorithm returns having done nothing when the formatting element is on the stack but NOT IN SCOPE. `<a><table><a>` is that case — a table stops a default-scope walk — and without the removal everything after the table nests inside the first `<a>` |
 | [ ] | D164 | Every element CATEGORY the parser tests — special, scope, template — is namespace-qualified, and the generated tables hold the HTML half only | The spec's lists name elements, not tag names. The foreign halves are the integration points and are read off the flags that already name them. Three tables had the same bug and each showed up as a different symptom: a `desc` reparented out of an `em`, an HTML `<title>` stopping a scope walk, and an `<svg><template>` answering every question the HTML one should |
+| [ ] | D165 | The adoption agency's bookmark is a MARKER BETWEEN TWO ENTRIES, not an index into a fixed list, so removing an entry below it shifts it down — and `insert-at` clamps a position past the end besides | The spec describes the bookmark positionally and nome stores it as an index, which is only the same thing while the list does not change length. The inner loop removes an entry after three rounds, and `<a><b><big><em><strong><div>X</a>` then inserted one past the end and panicked. The clamp in `Cells` is a GUARD and not a rule: the bookmark is always inside the list when the algorithm is right, and a parser that gets a malformed document wrong is bad where one that crashes on it is worse |
+| [ ] | D166 | A `<html>` START TAG IS AN ATTRIBUTE MERGE FROM EVERY INSERTION MODE, and each mode that sees one hands it to `in body` rather than answering itself | The spec writes "process the token using the rules for the in body insertion mode" in mode after mode, and that is not a convenience — the merge has to consult the template stack and the root element, which only `in body` knows. Five modes were dropping it, and `before head` was not even dropping it: it fell through to `anything else` and implied a `head` |
+| [ ] | D167 | A RUN OF NO CHARACTERS IS NO NODE, guarded in `insert-run` rather than at the caller | An empty `<![CDATA[]]>` is the only token that carries an empty run today, and both halves are right about it: the tokenizer saw a CDATA section and says so, and the tree has nothing to show for it, because a text node holding no text is not a thing the DOM has. Put at the insertion primitive so no future token can make one either |
 | [ ] | D126 | The flattened tree answers a node's CHILDREN, not its successor | A flattened `next sibling` would have to know how the node was reached -- as a slot's assignment or as a plain child -- and there is nowhere to keep that. Children at a time needs no memory of the walk, and it is the shape layout wants: a box tree is built from a node's children |
 | [ ] | D125 | A slot's assignment is stored ONE WAY and derived the other | `slotof[n]` is the slot a node went to; a slot's list is the host's children whose `slotof` is that slot, in tree order. Storing the list as well would be storing the same fact twice, and two copies of a fact are a chance for them to disagree -- which is the bug an arena is supposed to make impossible |
 | [ ] | D124 | A pipeline's exit status is the gate, and reading its tail is not | The identity gate had been failing on the Rust arm for a commit, because `check … \| tail -3` shows three of four targets and the pipeline's status is `tail`'s. The rule is to read what the gate RETURNS; a gate whose output is skimmed is a gate that has been turned off |

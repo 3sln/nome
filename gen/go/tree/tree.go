@@ -1012,6 +1012,15 @@ func InsertRun(nodes *port.Cells, text *port.Cells, stack *port.Cells, at int32,
 	if parent < 0 {
 		return -1
 	}
+	// A RUN OF NO CHARACTERS IS NO NODE. An empty `<![CDATA[]]>` is
+	// the token that carries one, and both halves are right: the
+	// tokenizer saw a CDATA section and says so, and the tree has
+	// nothing to show for it, because a text node holding no text is
+	// not a thing the DOM has. Guarded here rather than at the one
+	// caller, so that no future token can make an empty one either.
+	if span <= 0 {
+		return -1
+	}
 	var tail int32 = runNeighbour(nodes, parent, mark)
 	if tail >= 0 {
 		if dom.NodeAt(nodes, tail, dom.NfKind()) == dom.NkText() {
@@ -1595,6 +1604,9 @@ func aaaRebuild(nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *p
 				if inner > 3 {
 					if ai >= 0 {
 						cells.RemoveAt(afe, ai)
+						if bookmark > ai {
+							bookmark -= 1
+						}
 						ai = -1
 					}
 				}
@@ -2088,6 +2100,11 @@ func modeBeforeHead(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.C
 		}
 	}
 	if k == tStart() {
+		if tag == tags.TagHtml() {
+			return modeInBody(b, nodes, attrs, text, stack, st, afe, toks)
+		}
+	}
+	if k == tStart() {
 		if tag == tags.TagHead() {
 			var made int32 = InsertElement(b, nodes, attrs, text, stack, toks, st)
 			Sts(st, StHead(), made)
@@ -2150,7 +2167,7 @@ func modeInHead(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells
 	}
 	if k == tStart() {
 		if tag == tags.TagHtml() {
-			return 0
+			return modeInBody(b, nodes, attrs, text, stack, st, afe, toks)
 		}
 		if tag == tags.TagBase() {
 			return headVoid(b, nodes, attrs, text, stack, st, afe, toks)
@@ -2273,7 +2290,7 @@ func modeAfterHead(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Ce
 	}
 	if k == tStart() {
 		if tag == tags.TagHtml() {
-			return 0
+			return modeInBody(b, nodes, attrs, text, stack, st, afe, toks)
 		}
 		if tag == tags.TagBody() {
 			InsertElement(b, nodes, attrs, text, stack, toks, st)
@@ -4196,7 +4213,7 @@ func modeInColumnGroup(b []byte, nodes *port.Cells, attrs *port.Cells, text *por
 	}
 	if k == tStart() {
 		if tag == tags.TagHtml() {
-			return 0
+			return modeInBody(b, nodes, attrs, text, stack, st, afe, toks)
 		}
 		if tag == tags.TagTemplate() {
 			return openTemplate(b, nodes, attrs, text, stack, st, afe, toks)
@@ -4334,7 +4351,7 @@ func modeInFrameset(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.C
 	}
 	if k == tStart() {
 		if tag == tags.TagHtml() {
-			return 0
+			return modeInBody(b, nodes, attrs, text, stack, st, afe, toks)
 		}
 		if tag == tags.TagFrameset() {
 			InsertElement(b, nodes, attrs, text, stack, toks, st)

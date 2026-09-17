@@ -42,6 +42,15 @@ pub fn reverse_in_place(mut c: &mut crate::port::Cells) -> i32 {
     }
     return n;
 }
+pub(crate) fn if_in_range(at: i32, n: i32) -> i32 {
+    if at < 0 {
+        return 0;
+    }
+    if at > n {
+        return n;
+    }
+    return at;
+}
 pub fn insert_at(mut c: &mut crate::port::Cells, at: i32, v: i32) -> i32 {
     // Make room at `at` and put `v` there. Shifts everything above up.
     // 
@@ -49,16 +58,23 @@ pub fn insert_at(mut c: &mut crate::port::Cells, at: i32, v: i32) -> i32 {
     // the list of active formatting elements and puts a rebuilt element
     // back at exactly that position, which is the only way the list
     // keeps the order the document implied.
+    // 
+    // A POSITION PAST THE END IS CLAMPED TO IT, and that is a GUARD and
+    // not a rule: the caller's bookmark is always inside the list when
+    // the algorithm is right. A parser that gets a malformed document
+    // wrong is bad and one that crashes on it is worse, so the bound is
+    // here as well as in the caller.
     let n: i32 = crate::port::cells_len(c);
+    let put: i32 = if_in_range(at, n);
     let mut i: i32 = n;
     crate::port::cells_push(c, 0);
-    while i > at {
+    while i > put {
         let below: i32 = crate::port::cells_at(c, i - 1);
         crate::port::cells_set(c, i, below);
         i -= 1;
     }
-    crate::port::cells_set(c, at, v);
-    return at;
+    crate::port::cells_set(c, put, v);
+    return put;
 }
 pub fn remove_at(mut c: &mut crate::port::Cells, at: i32) -> i32 {
     // Take out the cell at `at`, closing the gap.

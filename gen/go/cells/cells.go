@@ -52,6 +52,16 @@ func ReverseInPlace(c *port.Cells) int32 {
 	return n
 }
 
+func ifInRange(at int32, n int32) int32 {
+	if at < 0 {
+		return 0
+	}
+	if at > n {
+		return n
+	}
+	return at
+}
+
 func InsertAt(c *port.Cells, at int32, v int32) int32 {
 	// Make room at `at` and put `v` there. Shifts everything above up.
 	//
@@ -59,16 +69,23 @@ func InsertAt(c *port.Cells, at int32, v int32) int32 {
 	// the list of active formatting elements and puts a rebuilt element
 	// back at exactly that position, which is the only way the list
 	// keeps the order the document implied.
+	//
+	// A POSITION PAST THE END IS CLAMPED TO IT, and that is a GUARD and
+	// not a rule: the caller's bookmark is always inside the list when
+	// the algorithm is right. A parser that gets a malformed document
+	// wrong is bad and one that crashes on it is worse, so the bound is
+	// here as well as in the caller.
 	var n int32 = port.CellsLen(c)
+	var put int32 = ifInRange(at, n)
 	var i int32 = n
 	port.CellsPush(c, 0)
-	for i > at {
+	for i > put {
 		var below int32 = port.CellsAt(c, i-1)
 		port.CellsSet(c, i, below)
 		i -= 1
 	}
-	port.CellsSet(c, at, v)
-	return at
+	port.CellsSet(c, put, v)
+	return put
 }
 
 func RemoveAt(c *port.Cells, at int32) int32 {

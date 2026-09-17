@@ -53,6 +53,11 @@
         (set i (+ i 1))))
     (return n)))
 
+(defn ^I32 if-in-range [^I32 at ^I32 n]
+  (if (< at 0) (return 0))
+  (if (> at n) (return n))
+  (return at))
+
 (defn ^:pub ^I32 insert-at [^:mut ^Cells c ^I32 at ^I32 v]
   (comment "Make room at `at` and put `v` there. Shifts everything above up.")
   (comment "")
@@ -60,15 +65,22 @@
   (comment "the list of active formatting elements and puts a rebuilt element")
   (comment "back at exactly that position, which is the only way the list")
   (comment "keeps the order the document implied.")
+  (comment "")
+  (comment "A POSITION PAST THE END IS CLAMPED TO IT, and that is a GUARD and")
+  (comment "not a rule: the caller's bookmark is always inside the list when")
+  (comment "the algorithm is right. A parser that gets a malformed document")
+  (comment "wrong is bad and one that crashes on it is worse, so the bound is")
+  (comment "here as well as in the caller.")
   (let [^I32 n (cells-len c)
+        ^I32 put (if-in-range at n)
         ^:mut ^I32 i n]
     (cells-push c 0)
-    (while (> i at)
+    (while (> i put)
       (do (let [^I32 below (cells-at c (- i 1))]
             (cells-set c i below))
           (set i (- i 1))))
-    (cells-set c at v)
-    (return at)))
+    (cells-set c put v)
+    (return put)))
 
 (defn ^:pub ^I32 remove-at [^:mut ^Cells c ^I32 at]
   (comment "Take out the cell at `at`, closing the gap.")

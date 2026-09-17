@@ -45,6 +45,15 @@ public static class Cells {
         }
         return n;
     }
+    internal static int IfInRange(int at, int n) {
+        if (at < 0) {
+            return 0;
+        }
+        if (at > n) {
+            return n;
+        }
+        return at;
+    }
     public static int InsertAt(nome.Port.Cells c, int at, int v) {
         // Make room at `at` and put `v` there. Shifts everything above up.
         // 
@@ -52,16 +61,23 @@ public static class Cells {
         // the list of active formatting elements and puts a rebuilt element
         // back at exactly that position, which is the only way the list
         // keeps the order the document implied.
+        // 
+        // A POSITION PAST THE END IS CLAMPED TO IT, and that is a GUARD and
+        // not a rule: the caller's bookmark is always inside the list when
+        // the algorithm is right. A parser that gets a malformed document
+        // wrong is bad and one that crashes on it is worse, so the bound is
+        // here as well as in the caller.
         int n = nome.Port.CellsLen(c);
+        int put = IfInRange(at, n);
         int i = n;
         nome.Port.CellsPush(c, 0);
-        while (i > at) {
+        while (i > put) {
             int below = nome.Port.CellsAt(c, i - 1);
             nome.Port.CellsSet(c, i, below);
             i -= 1;
         }
-        nome.Port.CellsSet(c, at, v);
-        return at;
+        nome.Port.CellsSet(c, put, v);
+        return put;
     }
     public static int RemoveAt(nome.Port.Cells c, int at) {
         // Take out the cell at `at`, closing the gap.

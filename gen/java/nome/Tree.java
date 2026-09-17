@@ -897,6 +897,15 @@ public final class Tree {
         if (parent < 0) {
             return -1;
         }
+        // A RUN OF NO CHARACTERS IS NO NODE. An empty `<![CDATA[]]>` is
+        // the token that carries one, and both halves are right: the
+        // tokenizer saw a CDATA section and says so, and the tree has
+        // nothing to show for it, because a text node holding no text is
+        // not a thing the DOM has. Guarded here rather than at the one
+        // caller, so that no future token can make an empty one either.
+        if (span <= 0) {
+            return -1;
+        }
         int tail = runNeighbour(nodes, parent, mark);
         if (tail >= 0) {
             if (Dom.nodeAt(nodes, tail, Dom.nfKind()) == Dom.nkText()) {
@@ -1448,6 +1457,9 @@ public final class Tree {
                     if (inner > 3) {
                         if (ai >= 0) {
                             Cells.removeAt(afe, ai);
+                            if (bookmark > ai) {
+                                bookmark -= 1;
+                            }
                             ai = -1;
                         }
                     }
@@ -1914,6 +1926,11 @@ public final class Tree {
             }
         }
         if (k == tStart()) {
+            if (tag == Tags.tagHtml()) {
+                return modeInBody(b, nodes, attrs, text, stack, st, afe, toks);
+            }
+        }
+        if (k == tStart()) {
             if (tag == Tags.tagHead()) {
                 int made = insertElement(b, nodes, attrs, text, stack, toks, st);
                 sts(st, stHead(), made);
@@ -1973,7 +1990,7 @@ public final class Tree {
         }
         if (k == tStart()) {
             if (tag == Tags.tagHtml()) {
-                return 0;
+                return modeInBody(b, nodes, attrs, text, stack, st, afe, toks);
             }
             if (tag == Tags.tagBase()) {
                 return headVoid(b, nodes, attrs, text, stack, st, afe, toks);
@@ -2093,7 +2110,7 @@ public final class Tree {
         }
         if (k == tStart()) {
             if (tag == Tags.tagHtml()) {
-                return 0;
+                return modeInBody(b, nodes, attrs, text, stack, st, afe, toks);
             }
             if (tag == Tags.tagBody()) {
                 insertElement(b, nodes, attrs, text, stack, toks, st);
@@ -3957,7 +3974,7 @@ public final class Tree {
         }
         if (k == tStart()) {
             if (tag == Tags.tagHtml()) {
-                return 0;
+                return modeInBody(b, nodes, attrs, text, stack, st, afe, toks);
             }
             if (tag == Tags.tagTemplate()) {
                 return openTemplate(b, nodes, attrs, text, stack, st, afe, toks);
@@ -4093,7 +4110,7 @@ public final class Tree {
         }
         if (k == tStart()) {
             if (tag == Tags.tagHtml()) {
-                return 0;
+                return modeInBody(b, nodes, attrs, text, stack, st, afe, toks);
             }
             if (tag == Tags.tagFrameset()) {
                 insertElement(b, nodes, attrs, text, stack, toks, st);

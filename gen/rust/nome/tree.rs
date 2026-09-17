@@ -898,6 +898,15 @@ pub fn insert_run(mut nodes: &mut crate::port::Cells, mut text: &mut crate::port
     if parent < 0 {
         return -1;
     }
+    // A RUN OF NO CHARACTERS IS NO NODE. An empty `<![CDATA[]]>` is
+    // the token that carries one, and both halves are right: the
+    // tokenizer saw a CDATA section and says so, and the tree has
+    // nothing to show for it, because a text node holding no text is
+    // not a thing the DOM has. Guarded here rather than at the one
+    // caller, so that no future token can make an empty one either.
+    if span <= 0 {
+        return -1;
+    }
     let tail: i32 = run_neighbour(nodes, parent, mark);
     if tail >= 0 {
         if node_at(nodes, tail, nf_kind()) == nk_text() {
@@ -1449,6 +1458,9 @@ pub(crate) fn aaa_rebuild(mut nodes: &mut crate::port::Cells, mut attrs: &mut cr
                 if inner > 3 {
                     if ai >= 0 {
                         remove_at(afe, ai);
+                        if bookmark > ai {
+                            bookmark -= 1;
+                        }
                         ai = -1;
                     }
                 }
@@ -1915,6 +1927,11 @@ pub(crate) fn mode_before_head(b: &[u8], mut nodes: &mut crate::port::Cells, mut
         }
     }
     if k == t_start() {
+        if tag == tag_html() {
+            return mode_in_body(b, nodes, attrs, text, stack, st, afe, toks);
+        }
+    }
+    if k == t_start() {
         if tag == tag_head() {
             let made: i32 = insert_element(b, nodes, attrs, text, stack, toks, st);
             sts(st, st_head(), made);
@@ -1974,7 +1991,7 @@ pub(crate) fn mode_in_head(b: &[u8], mut nodes: &mut crate::port::Cells, mut att
     }
     if k == t_start() {
         if tag == tag_html() {
-            return 0;
+            return mode_in_body(b, nodes, attrs, text, stack, st, afe, toks);
         }
         if tag == tag_base() {
             return head_void(b, nodes, attrs, text, stack, st, afe, toks);
@@ -2094,7 +2111,7 @@ pub(crate) fn mode_after_head(b: &[u8], mut nodes: &mut crate::port::Cells, mut 
     }
     if k == t_start() {
         if tag == tag_html() {
-            return 0;
+            return mode_in_body(b, nodes, attrs, text, stack, st, afe, toks);
         }
         if tag == tag_body() {
             insert_element(b, nodes, attrs, text, stack, toks, st);
@@ -3958,7 +3975,7 @@ pub(crate) fn mode_in_column_group(b: &[u8], mut nodes: &mut crate::port::Cells,
     }
     if k == t_start() {
         if tag == tag_html() {
-            return 0;
+            return mode_in_body(b, nodes, attrs, text, stack, st, afe, toks);
         }
         if tag == tag_template() {
             return open_template(b, nodes, attrs, text, stack, st, afe, toks);
@@ -4094,7 +4111,7 @@ pub(crate) fn mode_in_frameset(b: &[u8], mut nodes: &mut crate::port::Cells, mut
     }
     if k == t_start() {
         if tag == tag_html() {
-            return 0;
+            return mode_in_body(b, nodes, attrs, text, stack, st, afe, toks);
         }
         if tag == tag_frameset() {
             insert_element(b, nodes, attrs, text, stack, toks, st);

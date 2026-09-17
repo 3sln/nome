@@ -734,6 +734,14 @@
   (do
     (if (< parent 0)
       (return -1))
+    (comment "A RUN OF NO CHARACTERS IS NO NODE. An empty `<![CDATA[]]>` is")
+    (comment "the token that carries one, and both halves are right: the")
+    (comment "tokenizer saw a CDATA section and says so, and the tree has")
+    (comment "nothing to show for it, because a text node holding no text is")
+    (comment "not a thing the DOM has. Guarded here rather than at the one")
+    (comment "caller, so that no future token can make an empty one either.")
+    (if (<= span 0)
+      (return -1))
     (let [^I32 tail (run-neighbour nodes parent mark)]
       (if (>= tail 0)
         (if (== (node-at nodes tail (nf-kind)) (nk-text))
@@ -1240,6 +1248,14 @@
                   (if (> inner 3)
                     (if (>= ai 0)
                       (do (remove-at afe ai)
+                          ;; AND THE BOOKMARK MOVES WITH THE LIST. The spec's
+                          ;; bookmark is a marker between two entries, not an
+                          ;; index, so removing an entry below it shifts it
+                          ;; down -- and with the list shorter than the index,
+                          ;; `<a><b><big><em><strong><div>X</a>` put the
+                          ;; rebuilt element one past the end and crashed.
+                          (if (> bookmark ai)
+                            (set bookmark (- bookmark 1)))
                           (set ai -1))))
                   (if (< ai 0)
                     (remove-at stack ni)
@@ -1683,6 +1699,14 @@
     (if (== k (t-text))
       (if (== (drop-leading-ws b st) 0)
         (return 0)))
+    ;; A `<html>` START TAG IS AN ATTRIBUTE MERGE, NOT A SECOND ROOT, and the
+    ;; spec says so from every mode that has a root -- so it goes to `in
+    ;; body`, which owns that merge, rather than falling through to the
+    ;; `anything else` branch below and implying a `head` that the real
+    ;; `<head>` would then have to fight with.
+    (if (== k (t-start))
+      (if (== tag (tag-html))
+        (return (mode-in-body b nodes attrs text stack st afe toks))))
     (if (== k (t-start))
       (if (== tag (tag-head))
         (let [^I32 made (insert-element b nodes attrs text stack toks st)]
@@ -1740,7 +1764,7 @@
         (return 0)))
     (if (== k (t-start))
       (do (if (== tag (tag-html))
-            (return 0))
+            (return (mode-in-body b nodes attrs text stack st afe toks)))
           (if (== tag (tag-base))
             (return (head-void b nodes attrs text stack st afe toks)))
           (if (== tag (tag-basefont))
@@ -1823,7 +1847,7 @@
         (return 0)))
     (if (== k (t-start))
       (do (if (== tag (tag-html))
-            (return 0))
+            (return (mode-in-body b nodes attrs text stack st afe toks)))
           (if (== tag (tag-body))
             (do (insert-element b nodes attrs text stack toks st)
                 (sts st (st-frameset-ok) 0)
@@ -3351,7 +3375,7 @@
             (return 0))))
     (if (== k (t-start))
       (do (if (== tag (tag-html))
-            (return 0))
+            (return (mode-in-body b nodes attrs text stack st afe toks)))
           (if (== tag (tag-template))
             (return (open-template b nodes attrs text stack st afe toks)))
           (if (== tag (tag-col))
@@ -3455,7 +3479,7 @@
           (return 0)))
     (if (== k (t-start))
       (do (if (== tag (tag-html))
-            (return 0))
+            (return (mode-in-body b nodes attrs text stack st afe toks)))
           (if (== tag (tag-frameset))
             (do (insert-element b nodes attrs text stack toks st)
                 (return 0)))
