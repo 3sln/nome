@@ -50,6 +50,72 @@ pub fn blob_i16(b: &[u8], i: i32) -> i32 {
 // anything decided here -- so all a host owes is a decimal and a separator,
 // and four hosts cannot drift from each other about that.
 
+// ---------------------------------------------------------------- the Cells
+//
+// THE THIRD THING, after `Blob` and `Sink`. A blob is read and never written,
+// a sink is written and never read, and tree construction needs the one that
+// is both: a stack of open elements is pushed, popped, and INDEXED INTO --
+// "has an element in scope" walks it, and the adoption agency algorithm
+// reaches into the middle of it.
+//
+// One primitive serves the node arena, the stack and the list of active
+// formatting elements, because all three are a growable run of integers and
+// SPEC 4 already says the DOM is arenas of indices rather than pointers.
+//
+// A READ NESTED INSIDE A WRITE DOES NOT COMPILE, which is Rust holding the
+// line for the other three: `cells_set(c, i, cells_at(c, j))` borrows `c`
+// mutably and then immutably while that borrow lives. Bind the read to a
+// `let` first. The generated Rust is compiled by the identity gate, so this
+// is caught at the gate rather than in somebody's build.
+pub struct Cells {
+    v: Vec<i32>,
+}
+
+impl Cells {
+    pub fn new() -> Cells {
+        Cells { v: Vec::new() }
+    }
+}
+
+impl Default for Cells {
+    fn default() -> Cells {
+        Cells::new()
+    }
+}
+
+// @kin:link:form:cells-len: {:template "crate::port::cells_len({0})" :arity 1}
+pub fn cells_len(c: &Cells) -> i32 {
+    c.v.len() as i32
+}
+
+// @kin:link:form:cells-at: {:template "crate::port::cells_at({0}, {1})" :arity 2}
+pub fn cells_at(c: &Cells, i: i32) -> i32 {
+    c.v[i as usize]
+}
+
+// @kin:link:form:cells-set: {:template "crate::port::cells_set({0}, {1}, {2})" :arity 3}
+pub fn cells_set(c: &mut Cells, i: i32, v: i32) {
+    c.v[i as usize] = v;
+}
+
+// @kin:link:form:cells-push: {:template "crate::port::cells_push({0}, {1})" :arity 2}
+//
+// Answers the index it wrote, because everything that pushes wants it: a node
+// IS its index, and an arena that made the caller ask for the length again
+// would be an arena with a race in every language that has one.
+pub fn cells_push(c: &mut Cells, v: i32) -> i32 {
+    c.v.push(v);
+    (c.v.len() - 1) as i32
+}
+
+// @kin:link:form:cells-drop: {:template "crate::port::cells_drop({0}, {1})" :arity 2}
+//
+// Truncates TO a length rather than removing a count, so popping three and
+// popping to three are different calls and neither is spelled like the other.
+pub fn cells_drop(c: &mut Cells, n: i32) {
+    c.v.truncate(n as usize);
+}
+
 // @kin:link:form:sink-i32: {:template "crate::port::sink_i32({0}, {1})" :arity 2}
 pub fn sink_i32(s: &mut String, v: i32) {
     s.push_str(&v.to_string());

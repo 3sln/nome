@@ -504,8 +504,29 @@ live with it.
     which state and which tag name closes it. That is how the suite drives
     RCDATA and how the tree builder will reach CDATA, which is only a CDATA
     section inside foreign content — a fact about the tree, not the input.
-- [ ] **P2.7 — HTML tree construction**, including error recovery. The recovery
-  rules *are* the compatibility story.
+- [~] **P2.7 — HTML tree construction**, including error recovery. The recovery
+  rules *are* the compatibility story. Scoped into six, for the reason P2.6
+  was — twenty-three insertion modes is not one item:
+  - [x] **P2.7a** — `Cells`, the storage tree construction runs on: a growable
+    run of i32 that is read *and* written, where `Blob` is read-only and `Sink`
+    is write-only. One primitive serves the node arena, the stack of open
+    elements and the list of active formatting elements, because all three are
+    a growable run of integers and SPEC §4 already says the DOM is arenas of
+    indices. `kin/cells.kin` is in the identity gate; four languages answer
+    `315`.
+  - [ ] **P2.7b** — the node arena and the insertion primitives. "Insert an
+    HTML element", "insert a character", "insert a comment", and the
+    appropriate place for inserting a node — which is not always the current
+    node, because of `<table>` foster parenting.
+  - [ ] **P2.7c** — the insertion modes, initial through after-after-body, and
+    the "in body" rules that carry most of the recovery behaviour.
+  - [ ] **P2.7d** — the list of active formatting elements and the **adoption
+    agency algorithm**. The one part of the spec that reshapes a tree already
+    built, and the reason the arena holds indices rather than pointers.
+  - [ ] **P2.7e** — foreign content: MathML and SVG, the integration points,
+    and the CDATA door `tokenize-in` mode 5 already opens.
+  - [ ] **P2.7f** — html5lib's `tree-construction` corpus as a gate, on the
+    same terms P2.6e settled: vendored verbatim, and a gate only once green.
 - [ ] **P2.8 — Declarative shadow roots**, `<template shadowrootmode>`, slot
   assignment.
 - [ ] **P2.9 — CSS tokenizer and parser**, Syntax L3.
@@ -742,6 +763,7 @@ would rather kin stayed still).
 | [ ] | D42 | A probe that decides whether to emit must not itself emit | `a&amp;b` came out `charref, "a", "b"`: deciding whether to flush the pending text requires knowing whether this is a reference, and finding that out had already emitted one. The parse functions are pure and the caller emits |
 | [ ] | D40 | Go's unit is `{:name <package> :qualified <import path>}` on the target, not a kin change | kin already carries both: `unit-import` reads `:qualified` for a header, `default-cross-unit` reads `:name` for a reference. The target describes its own language, as `:reserved` and `:local-name` do |
 | [ ] | D41 | `emit` always emits every source, never one | A namespace resolves a reference against what another EXPORTS, and a generated namespace's exports exist only once it is analysed. `emit-all!` walks the DAG and is atomic over the batch |
+| [ ] | D54 | `Cells` — a growable, readable, writable run of i32 — is the third host type, beside `Blob` and `Sink` | Tree construction indexes into its stack: "has an element in button scope" walks it and the adoption agency algorithm reaches into the middle. A blob is read-only and a sink is write-only, so neither can be it. One primitive serves the arena, the stack and the formatting list because all three are the same shape |
 | [ ] | D53 | `<![CDATA[` in the data state is a bogus comment; foreign content reaches the real thing through `tokenize-in` mode 5 | A CDATA section is only a CDATA section inside MathML or SVG, and whether we are there is a fact about the TREE. The tokenizer does not have it, so the tree builder says so — the same door `lastStartTag` comes through |
 | [ ] | D52 | A NUL outside the data state is emitted as a charref token carrying U+FFFD | It is a character with no bytes in the input to point at, which is exactly what the charref token already exists for. The alternative was telling every consumer which state each text run came out of |
 | [ ] | D51 | A tag that never reaches its `>` is walked twice: once by `tag-closes` to find out, once to emit | The spec drops such a tag entirely — `<a href="x` contributes nothing, not even an `<a>` — and a sink cannot take a token back. Both walks end a value at `value-end`, so a `>` inside quotes closes nothing in either |

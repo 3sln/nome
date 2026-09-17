@@ -15,7 +15,7 @@
 set -e
 cd "$(dirname "$0")/../.."
 
-expected="6 21 6 88 2 99577 749 2296 -152 5 1700000000 586868382"
+expected="6 21 6 88 2 99577 749 2296 -152 5 1700000000 586868382 315"
 work=$(mktemp -d "${TMPDIR:-/tmp}/nome-check.XXXXXX")
 # THE FONT IS AN ARGUMENT, not a path each language guesses at. Every target
 # runs from its own directory under $work, so a relative path would mean four
@@ -87,6 +87,7 @@ mkdir -p "$work/rust/nome"
 cp gen/rust/nome/*.rs "$work/rust/nome/"
 cp host/rust/src/port.rs "$work/rust/port.rs"
 ( echo "pub mod bytes;"
+  echo "pub mod cells;"
   echo "pub mod cmap;"
   echo "pub mod entities;"
   echo "pub mod fixpoint;"
@@ -101,10 +102,11 @@ cp host/rust/src/port.rs "$work/rust/port.rs"
 cat > "$work/rust/main.rs" <<'MAIN'
 mod nome;
 mod port;
-use nome::{bytes, cmap, fixpoint, fragment, gsub, hello, ir, stamp, tokens, tracks};
+use nome::{bytes, cells, cmap, fixpoint, fragment, gsub, hello, ir, stamp, tokens, tracks};
 fn main() {
     let font = std::fs::read(std::env::args().nth(1).unwrap()).unwrap();
-    println!("{} {} {} {} {} {} {} {} {} {} {} {}",
+    let mut cs = port::Cells::new();
+    println!("{} {} {} {} {} {} {} {} {} {} {} {} {}",
              hello::gcd(12, 18), hello::gcd(42, 63),
              hello::label_bytes(), fragment::paginate(100), fixpoint::settle(100),
              bytes::probe(&[0x00, 0x01, 0x80, 0xFF, 0x12, 0x34, 0xFF, 0xFE]),
@@ -112,7 +114,8 @@ fn main() {
              gsub::ligature_for(&font, 0x646C6967, 0x05D0, 0x05DC),
              gpos_kern(&font),
              port::resource_get("test:hello").len(),
-             stamp::created_at(), stamp::stamp_checksum());
+             stamp::created_at(), stamp::stamp_checksum(),
+             cells::probe(&mut cs));
     let mut sink = String::new();
     ir::emit_layout(&mut sink, 100);
     println!("{}", sink.trim_end());
@@ -158,6 +161,8 @@ mkdir -p "$work/go/tracks"
 cp gen/go/tracks/tracks.go "$work/go/tracks/tracks.go"
 mkdir -p "$work/go/tokens"
 cp gen/go/tokens/tokens.go "$work/go/tokens/tokens.go"
+mkdir -p "$work/go/cells"
+cp gen/go/cells/cells.go "$work/go/cells/cells.go"
 mkdir -p "$work/go/entities"
 cp gen/go/entities/entities.go "$work/go/entities/entities.go"
 mkdir -p "$work/go/stamp"
@@ -176,6 +181,7 @@ import (
 	"strings"
 
 	"nome/bytes"
+	"nome/cells"
 	"nome/cmap"
 	"nome/gpos"
 	"nome/ir"
@@ -199,7 +205,8 @@ func main() {
 		gpos.Kern(font, cmap.TableOf(font, 0x47504F53), 0x6B65726E,
 			cmap.GlyphFor(font, 65), cmap.GlyphFor(font, 86)),
 		len(port.ResourceGet("test:hello")),
-		stamp.CreatedAt(), stamp.StampChecksum())
+		stamp.CreatedAt(), stamp.StampChecksum(),
+		cells.Probe(port.NewCells()))
 	var sink strings.Builder
 	ir.EmitLayout(&sink, 100)
 	fmt.Println(strings.TrimRight(sink.String(), " "))
@@ -226,7 +233,7 @@ JDK="${NOME_JDK:-/opt/homebrew/opt/openjdk}"
 [ -x "$JDK/bin/javac" ] || JDK=$(/usr/libexec/java_home 2>/dev/null || true)
 if [ -x "$JDK/bin/javac" ]; then
   mkdir -p "$work/java/nome"
-  cp gen/java/nome/Entities.java gen/java/nome/Hello.java gen/java/nome/Fragment.java gen/java/nome/Fixpoint.java gen/java/nome/Bytes.java gen/java/nome/Cmap.java gen/java/nome/Gsub.java gen/java/nome/Gpos.java gen/java/nome/Ir.java gen/java/nome/Tracks.java gen/java/nome/Stamp.java gen/java/nome/Tokens.java host/java/nome/Port.java "$work/java/nome/"
+  cp gen/java/nome/Cells.java gen/java/nome/Entities.java gen/java/nome/Hello.java gen/java/nome/Fragment.java gen/java/nome/Fixpoint.java gen/java/nome/Bytes.java gen/java/nome/Cmap.java gen/java/nome/Gsub.java gen/java/nome/Gpos.java gen/java/nome/Ir.java gen/java/nome/Tracks.java gen/java/nome/Stamp.java gen/java/nome/Tokens.java host/java/nome/Port.java "$work/java/nome/"
   cat > "$work/java/Main.java" <<'MAIN'
 public class Main {
     public static void main(String[] a) throws Exception {
@@ -246,7 +253,8 @@ public class Main {
                                  nome.Cmap.glyphFor(font, 86))
                            + " " + nome.Port.resourceGet("test:hello").length
                            + " " + nome.Stamp.createdAt()
-                           + " " + nome.Stamp.stampChecksum());
+                           + " " + nome.Stamp.stampChecksum()
+                           + " " + nome.Cells.probe(nome.Port.newCells()));
         StringBuilder sink = new StringBuilder();
         nome.Ir.emitLayout(sink, 100);
         System.out.println(sink.toString().stripTrailing());
@@ -260,7 +268,7 @@ public class Main {
     }
 }
 MAIN
-  if out=$(cd "$work/java" && "$JDK/bin/javac" -d . nome/Entities.java nome/Hello.java nome/Fragment.java nome/Fixpoint.java nome/Bytes.java nome/Cmap.java nome/Gsub.java nome/Gpos.java nome/Ir.java nome/Tracks.java nome/Stamp.java nome/Tokens.java nome/Port.java Main.java 2>&1 \
+  if out=$(cd "$work/java" && "$JDK/bin/javac" -d . nome/Cells.java nome/Entities.java nome/Hello.java nome/Fragment.java nome/Fixpoint.java nome/Bytes.java nome/Cmap.java nome/Gsub.java nome/Gpos.java nome/Ir.java nome/Tracks.java nome/Stamp.java nome/Tokens.java nome/Port.java Main.java 2>&1 \
              && "$JDK/bin/java" Main "$font" 2>&1); then
     report "java   " "$out"
   else
@@ -273,7 +281,7 @@ fi
 # --- C# ---------------------------------------------------------------------
 if command -v dotnet > /dev/null 2>&1; then
   mkdir -p "$work/cs"
-  cp gen/csharp/Nome/Entities.cs gen/csharp/Nome/Hello.cs gen/csharp/Nome/Fragment.cs gen/csharp/Nome/Fixpoint.cs gen/csharp/Nome/Bytes.cs gen/csharp/Nome/Cmap.cs gen/csharp/Nome/Gsub.cs gen/csharp/Nome/Gpos.cs gen/csharp/Nome/Ir.cs gen/csharp/Nome/Tracks.cs gen/csharp/Nome/Stamp.cs gen/csharp/Nome/Tokens.cs host/csharp/Nome/Port.cs "$work/cs/"
+  cp gen/csharp/Nome/Cells.cs gen/csharp/Nome/Entities.cs gen/csharp/Nome/Hello.cs gen/csharp/Nome/Fragment.cs gen/csharp/Nome/Fixpoint.cs gen/csharp/Nome/Bytes.cs gen/csharp/Nome/Cmap.cs gen/csharp/Nome/Gsub.cs gen/csharp/Nome/Gpos.cs gen/csharp/Nome/Ir.cs gen/csharp/Nome/Tracks.cs gen/csharp/Nome/Stamp.cs gen/csharp/Nome/Tokens.cs host/csharp/Nome/Port.cs "$work/cs/"
   cat > "$work/cs/Program.cs" <<'MAIN'
 byte[] font = System.IO.File.ReadAllBytes(args[0]);
 System.Console.WriteLine(nome.Hello.Gcd(12, 18) + " " + nome.Hello.Gcd(42, 63)
@@ -290,7 +298,8 @@ System.Console.WriteLine(nome.Hello.Gcd(12, 18) + " " + nome.Hello.Gcd(42, 63)
                                nome.Cmap.GlyphFor(font, 86))
                          + " " + nome.Port.ResourceGet("test:hello").Length
                          + " " + nome.Stamp.CreatedAt()
-                         + " " + nome.Stamp.StampChecksum());
+                         + " " + nome.Stamp.StampChecksum()
+                         + " " + nome.Cells.Probe(nome.Port.NewCells()));
 var sink = new System.Text.StringBuilder();
 nome.Ir.EmitLayout(sink, 100);
 System.Console.WriteLine(sink.ToString().TrimEnd());

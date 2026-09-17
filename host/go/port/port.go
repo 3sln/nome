@@ -42,6 +42,43 @@ func BlobI16(b []byte, i int32) int32 {
 	return int32(int16(BlobU16(b, i)))
 }
 
+// ------------------------------------------------------------- the Cells
+//
+// See the Rust half for why this exists and what the rule is.
+type Cells struct {
+	V []int32
+}
+
+func NewCells() *Cells {
+	return &Cells{}
+}
+
+// @kin:link:form:cells-len: {:template "port.CellsLen({0})" :import "nome/port" :arity 1}
+func CellsLen(c *Cells) int32 {
+	return int32(len(c.V))
+}
+
+// @kin:link:form:cells-at: {:template "port.CellsAt({0}, {1})" :import "nome/port" :arity 2}
+func CellsAt(c *Cells, i int32) int32 {
+	return c.V[i]
+}
+
+// @kin:link:form:cells-set: {:template "port.CellsSet({0}, {1}, {2})" :import "nome/port" :arity 3}
+func CellsSet(c *Cells, i int32, v int32) {
+	c.V[i] = v
+}
+
+// @kin:link:form:cells-push: {:template "port.CellsPush({0}, {1})" :import "nome/port" :arity 2}
+func CellsPush(c *Cells, v int32) int32 {
+	c.V = append(c.V, v)
+	return int32(len(c.V) - 1)
+}
+
+// @kin:link:form:cells-drop: {:template "port.CellsDrop({0}, {1})" :import "nome/port" :arity 2}
+func CellsDrop(c *Cells, n int32) {
+	c.V = c.V[:n]
+}
+
 // @kin:link:form:sink-i32: {:template "port.SinkI32({0}, {1})" :import "nome/port" :arity 2}
 func SinkI32(s *strings.Builder, v int32) {
 	s.WriteString(strconv.Itoa(int(v)))

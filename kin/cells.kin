@@ -1,0 +1,67 @@
+;; P2.7a: the storage tree construction runs on, proved across four languages.
+;;
+;; `Cells` is the third of nome's opaque host types, after `Blob` (read) and
+;; `Sink` (write). This source exists for the same reason `bytes.kin` does: to
+;; put the port through the identity gate, where four languages have to agree
+;; on what it did.
+;;
+;; WHAT IT MODELS IS A STACK, because that is the shape tree construction
+;; needs and the shape that is easiest to get subtly wrong -- an off-by-one in
+;; `drop` is invisible until a document nests deeply enough to notice.
+(ns nome.cells
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.port :refer [cells-len cells-at cells-set cells-push
+                               cells-drop]]
+            [kin.lang :refer [defn return let set while if comment do
+                              + - * < > <= >= == !=]]))
+
+(defn ^:pub ^I32 push-run [^:mut ^Cells c ^I32 n]
+  (comment "Push `n`, `2n`, `3n` ... and answer the index of the last.")
+  (let [^:mut ^I32 i 0
+        ^:mut ^I32 last -1]
+    (while (< i n)
+      (do (set last (cells-push c (* (+ i 1) n)))
+          (set i (+ i 1))))
+    (return last)))
+
+(defn ^:pub ^I32 sum [^Cells c]
+  (comment "Every cell added up -- which is what says the writes landed where")
+  (comment "the reads look.")
+  (let [^I32 n (cells-len c)
+        ^:mut ^I32 i 0
+        ^:mut ^I32 total 0]
+    (while (< i n)
+      (do (set total (+ total (cells-at c i)))
+          (set i (+ i 1))))
+    (return total)))
+
+(defn ^:pub ^I32 reverse-in-place [^:mut ^Cells c]
+  (comment "Reverse the run, and answer its length.")
+  (comment "")
+  (comment "THE READS ARE BOUND FIRST, and they have to be: `(cells-set c i")
+  (comment "(cells-at c j))` is a borrow error in Rust, which is the one")
+  (comment "target that says so and therefore the one that keeps the other")
+  (comment "three honest.")
+  (let [^I32 n (cells-len c)
+        ^:mut ^I32 i 0]
+    (while (< i (- n (+ i 1)))
+      (let [^I32 j (- (- n i) 1)
+            ^I32 a (cells-at c i)
+            ^I32 b (cells-at c j)]
+        (cells-set c i b)
+        (cells-set c j a)
+        (set i (+ i 1))))
+    (return n)))
+
+(defn ^:pub ^I32 probe [^:mut ^Cells c]
+  (comment "A checksum of the five operations, chosen to catch the ways they")
+  (comment "could differ: the index a push answers, the value a read gives")
+  (comment "back, that a write lands, that `drop` truncates TO a length, and")
+  (comment "that the length after all of it is the one expected.")
+  (let [^I32 last (push-run c 5)
+        ^I32 total (sum c)
+        ^I32 size (reverse-in-place c)
+        ^I32 head (cells-at c 0)]
+    (cells-drop c 3)
+    (return (+ (+ (* last 1) (* total 2))
+               (+ (* size 3) (+ (* head 5) (* (cells-len c) 7)))))))

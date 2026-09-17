@@ -105,6 +105,35 @@
    :needs {:go "strings"}
    :zero {:go "nil"}})
 
+(def Cells
+  "A growable run of 32-bit integers that is READ AND WRITTEN, opaque to kin.
+
+  THE THIRD THING, after `Blob` and `Sink`. A blob is read and never written;
+  a sink is written and never read. Tree construction needs the one that is
+  both -- a stack of open elements is pushed, popped, and INDEXED INTO, since
+  \"has an element in button scope\" walks it and the adoption agency algorithm
+  reaches into the middle of it.
+
+  One primitive serves the node arena, that stack, and the list of active
+  formatting elements, because all three are a growable run of integers and
+  SPEC 4 already says the DOM is arenas of INDICES rather than pointers. A
+  node is its index; that is what lets four languages hold the same shape
+  without four memory models arguing about it.
+
+  A READ NESTED INSIDE A WRITE DOES NOT COMPILE IN RUST -- `(cells-set c i
+  (cells-at c j))` borrows it mutably and then immutably inside that borrow --
+  so bind the read to a `let` first. That is Rust holding the line for the
+  other three, and the identity gate compiles the generated Rust, so it is
+  caught at the gate rather than in somebody's build."
+  {:name 'Cells
+   :types {:rust "&mut crate::port::Cells" :go "*port.Cells"
+           :java "nome.Port.Cells" :csharp "nome.Port.Cells"}
+   ;; Go alone, and for the same reason `Sink` says `strings`: the TYPE is
+   ;; what needs the import, and `kin.lang/type-of` is where a type becomes
+   ;; text. The link templates import the same package; it is one import.
+   :needs {:go "nome/port"}
+   :zero {:go "nil"}})
+
 (def LayoutUnit
   "1/64 of a CSS pixel, as a 32-bit integer. SPEC 7.
 
@@ -123,7 +152,8 @@
   {:namespace 'nome.lang
    :targets #{:rust :go :java :csharp}
    :tags {'I32 I32 'U32 U32 'I64 I64 'F64 F64
-          'Bool Bool 'Str Str 'Blob Blob 'Sink Sink 'LayoutUnit LayoutUnit}
+          'Bool Bool 'Str Str 'Blob Blob 'Sink Sink 'Cells Cells
+          'LayoutUnit LayoutUnit}
    :names {}
    :forms {}
    ;; AN UNANNOTATED INTEGER LITERAL IS AN `I32`. Said here rather than

@@ -30,6 +30,58 @@ public static class Port {
         return (short) BlobU16(b, i);
     }
 
+    // ---------------------------------------------------------- the Cells
+    //
+    // See the Rust half for why this exists and what the rule is.
+    public sealed class Cells {
+        internal int[] V = new int[16];
+        internal int N = 0;
+    }
+
+    public static Cells NewCells() {
+        return new Cells();
+    }
+
+    // @kin:link:form:cells-len: {:template "nome.Port.CellsLen({0})" :arity 1}
+    public static int CellsLen(Cells c) {
+        return c.N;
+    }
+
+    // @kin:link:form:cells-at: {:template "nome.Port.CellsAt({0}, {1})" :arity 2}
+    public static int CellsAt(Cells c, int i) {
+        if (i < 0 || i >= c.N) {
+            throw new System.IndexOutOfRangeException();
+        }
+        return c.V[i];
+    }
+
+    // @kin:link:form:cells-set: {:template "nome.Port.CellsSet({0}, {1}, {2})" :arity 3}
+    public static void CellsSet(Cells c, int i, int v) {
+        if (i < 0 || i >= c.N) {
+            throw new System.IndexOutOfRangeException();
+        }
+        c.V[i] = v;
+    }
+
+    // @kin:link:form:cells-push: {:template "nome.Port.CellsPush({0}, {1})" :arity 2}
+    public static int CellsPush(Cells c, int v) {
+        if (c.N == c.V.Length) {
+            var w = new int[c.V.Length * 2];
+            System.Array.Copy(c.V, w, c.N);
+            c.V = w;
+        }
+        c.V[c.N] = v;
+        return c.N++;
+    }
+
+    // @kin:link:form:cells-drop: {:template "nome.Port.CellsDrop({0}, {1})" :arity 2}
+    public static void CellsDrop(Cells c, int n) {
+        if (n < 0 || n > c.N) {
+            throw new System.IndexOutOfRangeException();
+        }
+        c.N = n;
+    }
+
     // @kin:link:form:sink-i32: {:template "nome.Port.SinkI32({0}, {1})" :arity 2}
     public static void SinkI32(System.Text.StringBuilder s, int v) {
         s.Append(v).Append(' ');
