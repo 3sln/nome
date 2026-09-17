@@ -87,6 +87,49 @@ func Register(reg *port.Cells, text *port.Cells, b []byte, at int32, span int32,
 	return row
 }
 
+func RegisterAt(reg *port.Cells, text *port.Cells, nat int32, nlen int32, tat int32, tlen int32) int32 {
+	// Register a name that is ALREADY IN THE ARENA -- which is what a
+	// registry comment read back out of a document holds -- rather
+	// than one spelled in the input. `tlen` below zero for no token.
+	//
+	// COPIED AND NOT POINTED AT. A name has to be LOWERCASED to be
+	// comparable, and lowercasing the run where it lies would edit the
+	// document; a registry that pointed into a document would also
+	// stop meaning anything the moment that document went away. The
+	// copy is a tag name, and there are tens of them.
+	var nc int32 = port.CellsLen(text)
+	var k int32 = 0
+	for k < nlen {
+		var c int32 = dom.LowerCp(port.CellsAt(text, nat+k))
+		port.CellsPush(text, c)
+		k += 1
+	}
+	var tc int32 = 0
+	var tl int32 = -1
+	if tlen >= 0 {
+		tc = port.CellsLen(text)
+		tl = tlen
+		var j int32 = 0
+		for j < tlen {
+			var c int32 = port.CellsAt(text, tat+j)
+			port.CellsPush(text, c)
+			j += 1
+		}
+	}
+	var found int32 = RegFind(reg, text, nc, nlen)
+	if found >= 0 {
+		regSet(reg, found, GfToken(), tc)
+		regSet(reg, found, GfTokenLen(), tl)
+		return found
+	}
+	var row int32 = RegCount(reg)
+	port.CellsPush(reg, nc)
+	port.CellsPush(reg, nlen)
+	port.CellsPush(reg, tc)
+	port.CellsPush(reg, tl)
+	return row
+}
+
 func RegFind(reg *port.Cells, text *port.Cells, at int32, span int32) int32 {
 	// The row a name is registered under, or -1. A linear walk: an
 	// embedder registers a component vocabulary, which is tens of

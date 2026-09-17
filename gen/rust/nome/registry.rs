@@ -73,6 +73,48 @@ pub fn register(mut reg: &mut crate::port::Cells, mut text: &mut crate::port::Ce
     }
     return row;
 }
+pub fn register_at(mut reg: &mut crate::port::Cells, mut text: &mut crate::port::Cells, nat: i32, nlen: i32, tat: i32, tlen: i32) -> i32 {
+    // Register a name that is ALREADY IN THE ARENA -- which is what a
+    // registry comment read back out of a document holds -- rather
+    // than one spelled in the input. `tlen` below zero for no token.
+    // 
+    // COPIED AND NOT POINTED AT. A name has to be LOWERCASED to be
+    // comparable, and lowercasing the run where it lies would edit the
+    // document; a registry that pointed into a document would also
+    // stop meaning anything the moment that document went away. The
+    // copy is a tag name, and there are tens of them.
+    let nc: i32 = crate::port::cells_len(text);
+    let mut k: i32 = 0;
+    while k < nlen {
+        let c: i32 = lower_cp(crate::port::cells_at(text, nat + k));
+        crate::port::cells_push(text, c);
+        k += 1;
+    }
+    let mut tc: i32 = 0;
+    let mut tl: i32 = -1;
+    if tlen >= 0 {
+        tc = crate::port::cells_len(text);
+        tl = tlen;
+        let mut j: i32 = 0;
+        while j < tlen {
+            let c: i32 = crate::port::cells_at(text, tat + j);
+            crate::port::cells_push(text, c);
+            j += 1;
+        }
+    }
+    let found: i32 = reg_find(reg, text, nc, nlen);
+    if found >= 0 {
+        reg_set(reg, found, gf_token(), tc);
+        reg_set(reg, found, gf_token_len(), tl);
+        return found;
+    }
+    let row: i32 = reg_count(reg);
+    crate::port::cells_push(reg, nc);
+    crate::port::cells_push(reg, nlen);
+    crate::port::cells_push(reg, tc);
+    crate::port::cells_push(reg, tl);
+    return row;
+}
 pub fn reg_find(reg: &mut crate::port::Cells, text: &mut crate::port::Cells, at: i32, span: i32) -> i32 {
     // The row a name is registered under, or -1. A linear walk: an
     // embedder registers a component vocabulary, which is tens of

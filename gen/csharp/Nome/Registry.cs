@@ -74,6 +74,48 @@ public static class Registry {
         }
         return row;
     }
+    public static int RegisterAt(nome.Port.Cells reg, nome.Port.Cells text, int nat, int nlen, int tat, int tlen) {
+        // Register a name that is ALREADY IN THE ARENA -- which is what a
+        // registry comment read back out of a document holds -- rather
+        // than one spelled in the input. `tlen` below zero for no token.
+        // 
+        // COPIED AND NOT POINTED AT. A name has to be LOWERCASED to be
+        // comparable, and lowercasing the run where it lies would edit the
+        // document; a registry that pointed into a document would also
+        // stop meaning anything the moment that document went away. The
+        // copy is a tag name, and there are tens of them.
+        int nc = nome.Port.CellsLen(text);
+        int k = 0;
+        while (k < nlen) {
+            int c = Dom.LowerCp(nome.Port.CellsAt(text, nat + k));
+            nome.Port.CellsPush(text, c);
+            k += 1;
+        }
+        int tc = 0;
+        int tl = -1;
+        if (tlen >= 0) {
+            tc = nome.Port.CellsLen(text);
+            tl = tlen;
+            int j = 0;
+            while (j < tlen) {
+                int c = nome.Port.CellsAt(text, tat + j);
+                nome.Port.CellsPush(text, c);
+                j += 1;
+            }
+        }
+        int found = RegFind(reg, text, nc, nlen);
+        if (found >= 0) {
+            RegSet(reg, found, GfToken(), tc);
+            RegSet(reg, found, GfTokenLen(), tl);
+            return found;
+        }
+        int row = RegCount(reg);
+        nome.Port.CellsPush(reg, nc);
+        nome.Port.CellsPush(reg, nlen);
+        nome.Port.CellsPush(reg, tc);
+        nome.Port.CellsPush(reg, tl);
+        return row;
+    }
     public static int RegFind(nome.Port.Cells reg, nome.Port.Cells text, int at, int span) {
         // The row a name is registered under, or -1. A linear walk: an
         // embedder registers a component vocabulary, which is tens of

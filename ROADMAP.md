@@ -1782,7 +1782,7 @@ live with it.
   `acquire` are continuation-passing; blocking hosts invoke `k` inline.
 - [~] **P2.15 — Annotations.** `<!--nome:registry-->` and `<!--nome:expanded-->`,
   the `--` escaping rule, state round-trip, staleness by token.
-  `kin/annot.kin`; gate `bb annot`, 49 assertions, and in the identity gate as
+  `kin/annot.kin`; gate `bb annot`, 64 assertions, and in the identity gate as
   a ROUND TRIP rather than a spelling — a checksum of the written form alone
   would pass while the decode was broken in all four the same way.
   - [x] **The escaping rule, and it is a closed list.** A payload is written
@@ -1810,9 +1810,20 @@ live with it.
   - [ ] **Emitting them into a document**, which needs a serializer (P2.22).
     What is written now is the comment DATA — what goes between `<!--` and
     `-->` — which is the half that carries the rule.
-  - [ ] **Staleness applied.** `registry/token-matches` decides it and
-    `annot` can read the recorded token; what is missing is the thing that
-    acts on the answer, which is the fixpoint (P2.16).
+  - [x] **The registry comment read back**, `annot/read-registry`, into a
+    registry of its own — with the token decoded, the name lowercased, and
+    the entries taken as a space-separated list whose `@` is the FIRST one,
+    because a token is opaque and may hold one while it may not hold
+    whitespace.
+  - [x] **The decision**, `annot/decide`, and SPEC §2.0.1 is why it lives
+    here rather than in the driver: "the three cases are decided by the
+    annotation alone". Four answers — untouched, run, stale, skip — and
+    SHADOW-ROOT PRESENCE HAS NOTHING TO DO WITH ANY OF THEM, which is what
+    lets an expander decline a shadow root and what keeps the annotation
+    honest when one does. It takes TWO registries, because the staleness
+    rule compares them: what the embedder has registered now, and what the
+    document's registry comment recorded. See D186.
+  - [ ] **Acting on the answer**, which is the fixpoint (P2.16).
 - [ ] **P2.16 — The fixpoint**: document order, forced expansion, cycle detection
   naming the path, disconnection results, depth and budget limits.
 
@@ -2139,6 +2150,7 @@ would rather kin stayed still).
 | [ ] | D183 | The annotation escape uses the STANDARD base64 alphabet and not base64url, amending SPEC §2.0.1 | base64url exists to be safe in a URL and a filename, and spends `-` and `_` to buy back `+` and `/`. What this has to be safe in is an HTML comment, where `+` and `/` are unremarkable and the forbidden sequence is `--` — so base64url is the one alphabet that can produce exactly the thing the escape exists to avoid. The standard alphabet contains no `-`, so an encoded payload can never contain `--`, never begin `->` and never end `-`: met by construction rather than by a check that could be forgotten |
 | [ ] | D184 | What forces an encoding is a CLOSED LIST, and `b64:` is on it | A payload that begins with `b64:` is encoded even though it is otherwise legal in a comment, because writing it verbatim would have a reader decode it — and a round trip that changes the payload is not one. The rest of the list is HTML's: contains `--`, ends with `-`, begins with `>` or `->`. It has to be closed and it has to be forced rather than free, because two runs given the same state must write the same comment (SPEC §7), and any latitude is somewhere they could differ |
 | [ ] | D185 | "kin holds no closures" was WRONG TWICE, and SPEC §2.0.3 now says the core holds none BY CHOICE | The first claim was that kin forbids closures. It does not — `kin.lang` ships no lambda form, but a vocabulary is a map of forms a user writes. The second was that `nome.lang`'s tags settle it. They do not either: a tag names a HOST TYPE per target — `Cells` is `*port.Cells` in Go and `&mut crate::port::Cells` in Rust — and `@kin:link:form:` annotations in the host source make that type's operations kin forms, so an `Expander` tag over a Go `func` or a Rust `Box<dyn Fn>` would work, with the type in the target and the algorithm in kin. What nome actually does is name the embedder's thing by a KEY and reach it through the port — a resource by its URL, an expander by its tag name — so the host owns the table and the core never holds a LIFETIME, which is what four targets disagree about most. flint is not a counterexample: its `TY_CLOSURE` is a Clojure closure held as an object in flint's own heap, an interpreter managing closures as data |
+| [ ] | D186 | The expansion decision takes TWO registries — what is registered now and what the document recorded — and a tag the document's registry never listed is STALE rather than skipped | SPEC §2.0.1's staleness rule is "the token recorded must equal the token registered", and the recorded token is per TAG, in the registry comment, not per element — one expander expands every instance of its tag in a pass, so repeating it per element would be bulk with no extra information. That makes it a comparison between two registries rather than a lookup in one. An element annotated as expanded whose tag the document's registry never listed has no recorded token at all, and no token is a token VALUE rather than an absence, so it cannot equal one: re-expand. The case that does skip is the other way round — nothing registered NOW, where there is nothing to compare against and SPEC says the document is trusted |
 | [ ] | D126 | The flattened tree answers a node's CHILDREN, not its successor | A flattened `next sibling` would have to know how the node was reached -- as a slot's assignment or as a plain child -- and there is nowhere to keep that. Children at a time needs no memory of the walk, and it is the shape layout wants: a box tree is built from a node's children |
 | [ ] | D125 | A slot's assignment is stored ONE WAY and derived the other | `slotof[n]` is the slot a node went to; a slot's list is the host's children whose `slotof` is that slot, in tree order. Storing the list as well would be storing the same fact twice, and two copies of a fact are a chance for them to disagree -- which is the bug an arena is supposed to make impossible |
 | [ ] | D124 | A pipeline's exit status is the gate, and reading its tail is not | The identity gate had been failing on the Rust arm for a commit, because `check … \| tail -3` shows three of four targets and the pipeline's status is `tail`'s. The rule is to read what the gate RETURNS; a gate whose output is skimmed is a gate that has been turned off |

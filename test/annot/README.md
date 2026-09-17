@@ -9,9 +9,9 @@ evidence than a standards corpus, and meant to read as such.
 <!--nome:expanded {"figure":3}-->         this element has been expanded
 ```
 
-`bb annot` exits non-zero on any failure. 49 assertions.
+`bb annot` exits non-zero on any failure. 64 assertions.
 
-## Three questions, and the first is the one with a rule in it
+## Five questions, and the first is the one with a rule in it
 
 **The escaping, both ways.** A payload is written verbatim when it legally can
 be and base64 behind a `b64:` marker when it cannot. The rule matters more than
@@ -44,6 +44,32 @@ and what the `nome:expanded` on a named element says. One row puts the
 annotation *after* another child, which reads as absent: SPEC §2.0.1 says the
 first child, and an expander's own output may contain comments that a looser
 search would mistake for nome's.
+
+**A registry comment read back**, into a registry and out again — the round
+trip is the assertion, because an entry that survives it was read the way it
+was written. `X-Card@v3` coming back as `x-card@v3` is the lowercasing, and
+`  x-a   x-b ` coming back as `x-a x-b` is the list being a list rather than a
+string.
+
+**The decision**, which SPEC §2.0.1 says is "decided by the annotation alone".
+Ten rows, and they are the whole of it — the four cases plus the six pairs of
+registries that make the staleness rule mean something:
+
+| document recorded | registered now | answer |
+| --- | --- | --- |
+| — (not annotated) | `x-card@v3` | run |
+| — (not annotated) | nothing | untouched |
+| `x-card@v3` | `x-card@v3` | skip |
+| `x-card@v3` | `x-card@v4` | stale |
+| `x-card` (no token) | `x-card` (no token) | skip |
+| `x-card` (no token) | `x-card@v1` | **stale** — no token is a token value |
+| `x-card@v1` | `x-card` (no token) | **stale** — and so is the other way |
+| `x-card@v3` | nothing | skip — nothing to compare against |
+| no registry comment at all | `x-card@v3` | stale |
+
+Two of those branches were defeated deliberately and seen red: making a
+missing registry comment read as fresh, and making an unregistered tag
+re-expand.
 
 ## What it does not cover
 

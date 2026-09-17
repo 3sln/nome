@@ -41,6 +41,24 @@ type corpus struct {
 		Register [][]*string `json:"register"`
 		Written  string      `json:"written"`
 	} `json:"registries"`
+	// A registry comment read back into a registry, then written out
+	// again. The round trip is the assertion: an entry that survives it
+	// was read the way it was written, and one that does not is one of
+	// them and the harness cannot say which.
+	ReadBack []struct {
+		Name    string `json:"name"`
+		Comment string `json:"comment"`
+		Written string `json:"written"`
+	} `json:"readBack"`
+	// The four cases of SPEC 2.0.1, each a document, what is registered
+	// NOW, and what the document's registry comment recorded.
+	Decisions []struct {
+		Name     string      `json:"name"`
+		HTML     string      `json:"html"`
+		Register [][]*string `json:"register"`
+		On       string      `json:"on"`
+		Want     string      `json:"want"`
+	} `json:"decisions"`
 	Documents []struct {
 		Name      string `json:"name"`
 		HTML      string `json:"html"`
@@ -143,6 +161,58 @@ func main() {
 		eq("registry: "+r.Name, r.Written, str(out, 0, int32(len(out.V))))
 	}
 
+	for _, r := range c.ReadBack {
+		if filter != "" && !strings.Contains(r.Name, filter) {
+			continue
+		}
+		text, reg, tmp := port.NewCells(), port.NewCells(), port.NewCells()
+		at, span := intern(text, r.Comment)
+		annot.ReadRegistry(reg, tmp, text, annot.PayloadAt(text, at, span),
+			annot.PayloadLen(span))
+		out := port.NewCells()
+		annot.WriteRegistry(out, reg, text)
+		eq("read back: "+r.Name, r.Written, str(out, 0, int32(len(out.V))))
+	}
+
+	for _, d := range c.Decisions {
+		if filter != "" && !strings.Contains(d.Name, filter) {
+			continue
+		}
+		b := []byte(d.HTML)
+		nodes, attrs, text := port.NewCells(), port.NewCells(), port.NewCells()
+		stack, st, afe, toks := port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells()
+		root := tree.Build(b, nodes, attrs, text, stack, st, afe, toks)
+		// What the embedder has registered NOW.
+		reg := port.NewCells()
+		for _, e := range d.Register {
+			if len(e) == 0 || e[0] == nil {
+				continue
+			}
+			nb := []byte(*e[0])
+			tb, tat, tlen := nb, int32(0), int32(-1)
+			if len(e) > 1 && e[1] != nil {
+				tb = append(append([]byte{}, nb...), []byte(*e[1])...)
+				tat, tlen = int32(len(nb)), int32(len(*e[1]))
+			}
+			registry.Register(reg, text, tb, 0, int32(len(nb)), tat, tlen)
+		}
+		// And what the document recorded, which is a registry of its own:
+		// the staleness rule compares the two.
+		was, tmp := port.NewCells(), port.NewCells()
+		if rc := annot.FirstRegistry(nodes, text, root); rc >= 0 {
+			at := annot.CommentAt(nodes, rc)
+			span := annot.CommentLen(nodes, rc)
+			annot.ReadRegistry(was, tmp, text,
+				annot.PayloadAt(text, at, span), annot.PayloadLen(span))
+		}
+		el := byId(nodes, attrs, text, root, d.On)
+		if el < 0 {
+			note("element: "+d.Name, "#"+d.On, "(absent)")
+			continue
+		}
+		eq("decide: "+d.Name, d.Want, decision(annot.Decide(reg, was, nodes, text, el)))
+	}
+
 	for _, d := range c.Documents {
 		if filter != "" && !strings.Contains(d.Name, filter) {
 			continue
@@ -196,6 +266,21 @@ func main() {
 	if fail > 0 {
 		os.Exit(1)
 	}
+}
+
+// decision names what `annot.Decide` answered.
+func decision(v int32) string {
+	switch v {
+	case annot.XdUntouched():
+		return "untouched"
+	case annot.XdRun():
+		return "run"
+	case annot.XdStale():
+		return "stale"
+	case annot.XdSkip():
+		return "skip"
+	}
+	return "?"
 }
 
 // byId finds an element by its `id`, which is how the fixture names one.

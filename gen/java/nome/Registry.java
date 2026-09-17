@@ -74,6 +74,48 @@ public final class Registry {
         }
         return row;
     }
+    public static int registerAt(nome.Port.Cells reg, nome.Port.Cells text, int nat, int nlen, int tat, int tlen) {
+        // Register a name that is ALREADY IN THE ARENA -- which is what a
+        // registry comment read back out of a document holds -- rather
+        // than one spelled in the input. `tlen` below zero for no token.
+        // 
+        // COPIED AND NOT POINTED AT. A name has to be LOWERCASED to be
+        // comparable, and lowercasing the run where it lies would edit the
+        // document; a registry that pointed into a document would also
+        // stop meaning anything the moment that document went away. The
+        // copy is a tag name, and there are tens of them.
+        int nc = nome.Port.cellsLen(text);
+        int k = 0;
+        while (k < nlen) {
+            int c = Dom.lowerCp(nome.Port.cellsAt(text, nat + k));
+            nome.Port.cellsPush(text, c);
+            k += 1;
+        }
+        int tc = 0;
+        int tl = -1;
+        if (tlen >= 0) {
+            tc = nome.Port.cellsLen(text);
+            tl = tlen;
+            int j = 0;
+            while (j < tlen) {
+                int c = nome.Port.cellsAt(text, tat + j);
+                nome.Port.cellsPush(text, c);
+                j += 1;
+            }
+        }
+        int found = regFind(reg, text, nc, nlen);
+        if (found >= 0) {
+            regSet(reg, found, gfToken(), tc);
+            regSet(reg, found, gfTokenLen(), tl);
+            return found;
+        }
+        int row = regCount(reg);
+        nome.Port.cellsPush(reg, nc);
+        nome.Port.cellsPush(reg, nlen);
+        nome.Port.cellsPush(reg, tc);
+        nome.Port.cellsPush(reg, tl);
+        return row;
+    }
     public static int regFind(nome.Port.Cells reg, nome.Port.Cells text, int at, int span) {
         // The row a name is registered under, or -1. A linear walk: an
         // embedder registers a component vocabulary, which is tens of

@@ -105,23 +105,7 @@ public final class Annot {
         // Answers 1, or 0 for a `b64:` whose body will not decode -- which
         // is a document that was edited by hand or by something that did
         // not know the rule, and is a failure rather than a payload.
-        if (span < 4) {
-            runAt(out, text, at, span);
-            return 1;
-        }
-        if (nome.Port.cellsAt(text, at) != 98) {
-            runAt(out, text, at, span);
-            return 1;
-        }
-        if (nome.Port.cellsAt(text, at + 1) != 54) {
-            runAt(out, text, at, span);
-            return 1;
-        }
-        if (nome.Port.cellsAt(text, at + 2) != 52) {
-            runAt(out, text, at, span);
-            return 1;
-        }
-        if (nome.Port.cellsAt(text, at + 3) != 58) {
+        if (encodedPayload(text, at, span) == 0) {
             runAt(out, text, at, span);
             return 1;
         }
@@ -367,6 +351,148 @@ public final class Annot {
             c = Dom.nodeAt(nodes, c, Dom.nfNext());
         }
         return -1;
+    }
+    public static int readRegistry(nome.Port.Cells reg, nome.Port.Cells tmp, nome.Port.Cells text, int at, int span) {
+        // A registry comment's payload into a registry. Answers how many
+        // entries it read.
+        // 
+        // UNIONED RATHER THAN REPLACED, which SPEC 2.0.1 says in those
+        // words -- the list is "unioned with whatever the reading engine
+        // has registered", so a second pass carrying new expanders can
+        // still expand what the first could not. `register-at` replaces a
+        // token where the name is already there, so reading into a
+        // registry the embedder has filled lets the DOCUMENT win on the
+        // token -- which is what the staleness test needs, since it is the
+        // recorded token it has to compare against. A caller that wants
+        // the union for `:defined` reads into a registry of its own.
+        int i = at;
+        int end = at + span;
+        int n = 0;
+        while (i < end) {
+            int c = nome.Port.cellsAt(text, i);
+            if (wsCp(c) == 1) {
+                i += 1;
+            } else {
+                int stop = entryEnd(text, i, end);
+                int cut = atSign(text, i, stop);
+                if (cut < 0) {
+                    Registry.registerAt(reg, text, i, stop - i, 0, -1);
+                    n += 1;
+                } else {
+                    int tstart = cut + 1;
+                    int tspan = stop - (cut + 1);
+                    if (encodedPayload(text, tstart, tspan) == 0) {
+                        Registry.registerAt(reg, text, i, cut - i, tstart, tspan);
+                        n += 1;
+                    } else {
+                        nome.Port.cellsDrop(tmp, 0);
+                        if (readPayload(tmp, text, tstart, tspan) == 1) {
+                            int tmark = nome.Port.cellsLen(text);
+                            int got = nome.Port.cellsLen(tmp);
+                            int j = 0;
+                            while (j < got) {
+                                int tc = nome.Port.cellsAt(tmp, j);
+                                nome.Port.cellsPush(text, tc);
+                                j += 1;
+                            }
+                            Registry.registerAt(reg, text, i, cut - i, tmark, got);
+                            n += 1;
+                        }
+                    }
+                }
+                i = stop;
+            }
+        }
+        return n;
+    }
+    public static int encodedPayload(nome.Port.Cells text, int at, int span) {
+        // Does this payload carry the `b64:` marker?
+        if (span < 4) {
+            return 0;
+        }
+        if (nome.Port.cellsAt(text, at) != 98) {
+            return 0;
+        }
+        if (nome.Port.cellsAt(text, at + 1) != 54) {
+            return 0;
+        }
+        if (nome.Port.cellsAt(text, at + 2) != 52) {
+            return 0;
+        }
+        if (nome.Port.cellsAt(text, at + 3) != 58) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int entryEnd(nome.Port.Cells text, int at, int end) {
+        // Where one entry of the space-separated list stops.
+        int i = at;
+        while (i < end) {
+            if (wsCp(nome.Port.cellsAt(text, i)) == 1) {
+                return i;
+            }
+            i += 1;
+        }
+        return end;
+    }
+    public static int atSign(nome.Port.Cells text, int at, int end) {
+        // The FIRST `@` in an entry, or -1. The first, because a token is
+        // opaque and may hold one -- what it may not hold is whitespace,
+        // which is what `write-payload` is told when it writes one.
+        int i = at;
+        while (i < end) {
+            if (nome.Port.cellsAt(text, i) == 64) {
+                return i;
+            }
+            i += 1;
+        }
+        return -1;
+    }
+    public static int xdUntouched() {
+        return 0;
+    }
+    public static int xdRun() {
+        return 1;
+    }
+    public static int xdStale() {
+        return 2;
+    }
+    public static int xdSkip() {
+        return 3;
+    }
+    public static int decide(nome.Port.Cells reg, nome.Port.Cells was, nome.Port.Cells nodes, nome.Port.Cells text, int el) {
+        // Should this element be expanded? SPEC 2.0.1's four cases, and
+        // its own words for why they are four: "the three cases are
+        // decided by the annotation alone" -- SHADOW-ROOT PRESENCE HAS
+        // NOTHING TO DO WITH IT, which is what lets an expander decline a
+        // shadow root and what keeps the annotation honest when one does.
+        // 
+        // `reg` is what the embedder has registered NOW and `was` is what
+        // the document's registry comment recorded. Two registries and not
+        // one, because the staleness rule compares them: the token
+        // recorded must equal the token registered, or the element is
+        // re-expanded.
+        int at = Dom.nodeAt(nodes, el, Dom.nfStart());
+        int span = Dom.nodeAt(nodes, el, Dom.nfSpan());
+        int live = Registry.regFind(reg, text, at, span);
+        int ann = expandedAt(nodes, text, el);
+        if (ann < 0) {
+            if (live >= 0) {
+                return xdRun();
+            }
+            return xdUntouched();
+        }
+        if (live < 0) {
+            return xdSkip();
+        }
+        int row = Registry.regFind(was, text, at, span);
+        if (row < 0) {
+            return xdStale();
+        }
+        if (Registry.tokenMatches(reg, text, live, Registry.regAt(was, row, Registry.gfToken()), Registry.regAt(was, row, Registry.gfTokenLen())) == 1) {
+            return xdSkip();
+        }
+        return xdStale();
     }
     public static int trip(nome.Port.Cells out, nome.Port.Cells text, int at, int span) {
         // One payload written and read back: 1 when it survived, plus 2

@@ -105,23 +105,7 @@ pub fn read_payload(mut out: &mut crate::port::Cells, text: &mut crate::port::Ce
     // Answers 1, or 0 for a `b64:` whose body will not decode -- which
     // is a document that was edited by hand or by something that did
     // not know the rule, and is a failure rather than a payload.
-    if span < 4 {
-        run_at(out, text, at, span);
-        return 1;
-    }
-    if crate::port::cells_at(text, at) != 98 {
-        run_at(out, text, at, span);
-        return 1;
-    }
-    if crate::port::cells_at(text, at + 1) != 54 {
-        run_at(out, text, at, span);
-        return 1;
-    }
-    if crate::port::cells_at(text, at + 2) != 52 {
-        run_at(out, text, at, span);
-        return 1;
-    }
-    if crate::port::cells_at(text, at + 3) != 58 {
+    if encoded_payload(text, at, span) == 0 {
         run_at(out, text, at, span);
         return 1;
     }
@@ -367,6 +351,148 @@ pub fn first_registry(nodes: &mut crate::port::Cells, text: &mut crate::port::Ce
         c = node_at(nodes, c, nf_next());
     }
     return -1;
+}
+pub fn read_registry(mut reg: &mut crate::port::Cells, mut tmp: &mut crate::port::Cells, mut text: &mut crate::port::Cells, at: i32, span: i32) -> i32 {
+    // A registry comment's payload into a registry. Answers how many
+    // entries it read.
+    // 
+    // UNIONED RATHER THAN REPLACED, which SPEC 2.0.1 says in those
+    // words -- the list is "unioned with whatever the reading engine
+    // has registered", so a second pass carrying new expanders can
+    // still expand what the first could not. `register-at` replaces a
+    // token where the name is already there, so reading into a
+    // registry the embedder has filled lets the DOCUMENT win on the
+    // token -- which is what the staleness test needs, since it is the
+    // recorded token it has to compare against. A caller that wants
+    // the union for `:defined` reads into a registry of its own.
+    let mut i: i32 = at;
+    let end: i32 = at + span;
+    let mut n: i32 = 0;
+    while i < end {
+        let c: i32 = crate::port::cells_at(text, i);
+        if ws_cp(c) == 1 {
+            i += 1;
+        } else {
+            let stop: i32 = entry_end(text, i, end);
+            let cut: i32 = at_sign(text, i, stop);
+            if cut < 0 {
+                register_at(reg, text, i, stop - i, 0, -1);
+                n += 1;
+            } else {
+                let tstart: i32 = cut + 1;
+                let tspan: i32 = stop - (cut + 1);
+                if encoded_payload(text, tstart, tspan) == 0 {
+                    register_at(reg, text, i, cut - i, tstart, tspan);
+                    n += 1;
+                } else {
+                    crate::port::cells_drop(tmp, 0);
+                    if read_payload(tmp, text, tstart, tspan) == 1 {
+                        let tmark: i32 = crate::port::cells_len(text);
+                        let got: i32 = crate::port::cells_len(tmp);
+                        let mut j: i32 = 0;
+                        while j < got {
+                            let tc: i32 = crate::port::cells_at(tmp, j);
+                            crate::port::cells_push(text, tc);
+                            j += 1;
+                        }
+                        register_at(reg, text, i, cut - i, tmark, got);
+                        n += 1;
+                    }
+                }
+            }
+            i = stop;
+        }
+    }
+    return n;
+}
+pub fn encoded_payload(text: &mut crate::port::Cells, at: i32, span: i32) -> i32 {
+    // Does this payload carry the `b64:` marker?
+    if span < 4 {
+        return 0;
+    }
+    if crate::port::cells_at(text, at) != 98 {
+        return 0;
+    }
+    if crate::port::cells_at(text, at + 1) != 54 {
+        return 0;
+    }
+    if crate::port::cells_at(text, at + 2) != 52 {
+        return 0;
+    }
+    if crate::port::cells_at(text, at + 3) != 58 {
+        return 0;
+    }
+    return 1;
+}
+pub(crate) fn entry_end(text: &mut crate::port::Cells, at: i32, end: i32) -> i32 {
+    // Where one entry of the space-separated list stops.
+    let mut i: i32 = at;
+    while i < end {
+        if ws_cp(crate::port::cells_at(text, i)) == 1 {
+            return i;
+        }
+        i += 1;
+    }
+    return end;
+}
+pub(crate) fn at_sign(text: &mut crate::port::Cells, at: i32, end: i32) -> i32 {
+    // The FIRST `@` in an entry, or -1. The first, because a token is
+    // opaque and may hold one -- what it may not hold is whitespace,
+    // which is what `write-payload` is told when it writes one.
+    let mut i: i32 = at;
+    while i < end {
+        if crate::port::cells_at(text, i) == 64 {
+            return i;
+        }
+        i += 1;
+    }
+    return -1;
+}
+pub fn xd_untouched() -> i32 {
+    return 0;
+}
+pub fn xd_run() -> i32 {
+    return 1;
+}
+pub fn xd_stale() -> i32 {
+    return 2;
+}
+pub fn xd_skip() -> i32 {
+    return 3;
+}
+pub fn decide(reg: &mut crate::port::Cells, was: &mut crate::port::Cells, nodes: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32) -> i32 {
+    // Should this element be expanded? SPEC 2.0.1's four cases, and
+    // its own words for why they are four: "the three cases are
+    // decided by the annotation alone" -- SHADOW-ROOT PRESENCE HAS
+    // NOTHING TO DO WITH IT, which is what lets an expander decline a
+    // shadow root and what keeps the annotation honest when one does.
+    // 
+    // `reg` is what the embedder has registered NOW and `was` is what
+    // the document's registry comment recorded. Two registries and not
+    // one, because the staleness rule compares them: the token
+    // recorded must equal the token registered, or the element is
+    // re-expanded.
+    let at: i32 = node_at(nodes, el, nf_start());
+    let span: i32 = node_at(nodes, el, nf_span());
+    let live: i32 = reg_find(reg, text, at, span);
+    let ann: i32 = expanded_at(nodes, text, el);
+    if ann < 0 {
+        if live >= 0 {
+            return xd_run();
+        }
+        return xd_untouched();
+    }
+    if live < 0 {
+        return xd_skip();
+    }
+    let row: i32 = reg_find(was, text, at, span);
+    if row < 0 {
+        return xd_stale();
+    }
+    if token_matches(reg, text, live, reg_at(was, row, gf_token()), reg_at(was, row, gf_token_len())) == 1 {
+        return xd_skip();
+    }
+    return xd_stale();
 }
 pub(crate) fn trip(mut out: &mut crate::port::Cells, mut text: &mut crate::port::Cells, at: i32, span: i32) -> i32 {
     // One payload written and read back: 1 when it survived, plus 2

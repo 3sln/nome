@@ -160,5 +160,144 @@
    "on": "card",
    "state": null
   }
+ ],
+ "readBack": [
+  {
+   "name": "token and none",
+   "comment": "nome:registry x-card@v3 x-tabs",
+   "written": "nome:registry x-card@v3 x-tabs"
+  },
+  {
+   "name": "empty",
+   "comment": "nome:registry",
+   "written": "nome:registry"
+  },
+  {
+   "name": "encoded token",
+   "comment": "nome:registry x-icon@b64:MjAyNCAxMQ==",
+   "written": "nome:registry x-icon@b64:MjAyNCAxMQ=="
+  },
+  {
+   "name": "extra spaces",
+   "comment": "nome:registry  x-a   x-b ",
+   "written": "nome:registry x-a x-b"
+  },
+  {
+   "name": "uppercased name",
+   "comment": "nome:registry X-Card@v3",
+   "written": "nome:registry x-card@v3"
+  }
+ ],
+ "decisions": [
+  {
+   "name": "not annotated, registered",
+   "html": "<!--nome:registry x-card@v3--><html><body><x-card id=card><p>b</p></x-card></body></html>",
+   "register": [
+    [
+     "x-card",
+     "v3"
+    ]
+   ],
+   "on": "card",
+   "want": "run"
+  },
+  {
+   "name": "not annotated, nothing",
+   "html": "<html><body><x-card id=card><p>b</p></x-card></body></html>",
+   "register": [],
+   "on": "card",
+   "want": "untouched"
+  },
+  {
+   "name": "annotated, token matches",
+   "html": "<!--nome:registry x-card@v3--><html><body><x-card id=card><!--nome:expanded {\"a\":1}--><p>b</p></x-card></body></html>",
+   "register": [
+    [
+     "x-card",
+     "v3"
+    ]
+   ],
+   "on": "card",
+   "want": "skip"
+  },
+  {
+   "name": "annotated, token differs",
+   "html": "<!--nome:registry x-card@v3--><html><body><x-card id=card><!--nome:expanded {\"a\":1}--><p>b</p></x-card></body></html>",
+   "register": [
+    [
+     "x-card",
+     "v4"
+    ]
+   ],
+   "on": "card",
+   "want": "stale"
+  },
+  {
+   "name": "annotated, both tokenless",
+   "html": "<!--nome:registry x-card--><html><body><x-card id=card><!--nome:expanded {\"a\":1}--><p>b</p></x-card></body></html>",
+   "register": [
+    [
+     "x-card",
+     null
+    ]
+   ],
+   "on": "card",
+   "want": "skip"
+  },
+  {
+   "name": "annotated, token added",
+   "html": "<!--nome:registry x-card--><html><body><x-card id=card><!--nome:expanded {\"a\":1}--><p>b</p></x-card></body></html>",
+   "register": [
+    [
+     "x-card",
+     "v1"
+    ]
+   ],
+   "on": "card",
+   "want": "stale"
+  },
+  {
+   "name": "annotated, token removed",
+   "html": "<!--nome:registry x-card@v1--><html><body><x-card id=card><!--nome:expanded {\"a\":1}--><p>b</p></x-card></body></html>",
+   "register": [
+    [
+     "x-card",
+     null
+    ]
+   ],
+   "on": "card",
+   "want": "stale"
+  },
+  {
+   "name": "annotated, nothing registered",
+   "html": "<!--nome:registry x-card@v3--><html><body><x-card id=card><!--nome:expanded {\"a\":1}--><p>b</p></x-card></body></html>",
+   "register": [],
+   "on": "card",
+   "want": "skip"
+  },
+  {
+   "name": "annotated, no registry comment",
+   "html": "<html><body><x-card id=card><!--nome:expanded {\"a\":1}--><p>b</p></x-card></body></html>",
+   "register": [
+    [
+     "x-card",
+     "v3"
+    ]
+   ],
+   "on": "card",
+   "want": "stale"
+  },
+  {
+   "name": "annotated with no state",
+   "html": "<!--nome:registry x-card@v3--><html><body><x-card id=card><!--nome:expanded --><p>b</p></x-card></body></html>",
+   "register": [
+    [
+     "x-card",
+     "v3"
+    ]
+   ],
+   "on": "card",
+   "want": "skip"
+  }
  ]
 }

@@ -113,23 +113,7 @@ func ReadPayload(out *port.Cells, text *port.Cells, at int32, span int32) int32 
 	// Answers 1, or 0 for a `b64:` whose body will not decode -- which
 	// is a document that was edited by hand or by something that did
 	// not know the rule, and is a failure rather than a payload.
-	if span < 4 {
-		runAt(out, text, at, span)
-		return 1
-	}
-	if port.CellsAt(text, at) != 98 {
-		runAt(out, text, at, span)
-		return 1
-	}
-	if port.CellsAt(text, at+1) != 54 {
-		runAt(out, text, at, span)
-		return 1
-	}
-	if port.CellsAt(text, at+2) != 52 {
-		runAt(out, text, at, span)
-		return 1
-	}
-	if port.CellsAt(text, at+3) != 58 {
+	if EncodedPayload(text, at, span) == 0 {
 		runAt(out, text, at, span)
 		return 1
 	}
@@ -389,6 +373,157 @@ func FirstRegistry(nodes *port.Cells, text *port.Cells, doc int32) int32 {
 		c = dom.NodeAt(nodes, c, dom.NfNext())
 	}
 	return -1
+}
+
+func ReadRegistry(reg *port.Cells, tmp *port.Cells, text *port.Cells, at int32, span int32) int32 {
+	// A registry comment's payload into a registry. Answers how many
+	// entries it read.
+	//
+	// UNIONED RATHER THAN REPLACED, which SPEC 2.0.1 says in those
+	// words -- the list is "unioned with whatever the reading engine
+	// has registered", so a second pass carrying new expanders can
+	// still expand what the first could not. `register-at` replaces a
+	// token where the name is already there, so reading into a
+	// registry the embedder has filled lets the DOCUMENT win on the
+	// token -- which is what the staleness test needs, since it is the
+	// recorded token it has to compare against. A caller that wants
+	// the union for `:defined` reads into a registry of its own.
+	var i int32 = at
+	var end int32 = at + span
+	var n int32 = 0
+	for i < end {
+		var c int32 = port.CellsAt(text, i)
+		if wsCp(c) == 1 {
+			i += 1
+		} else {
+			var stop int32 = entryEnd(text, i, end)
+			var cut int32 = atSign(text, i, stop)
+			if cut < 0 {
+				registry.RegisterAt(reg, text, i, stop-i, 0, -1)
+				n += 1
+			} else {
+				var tstart int32 = cut + 1
+				var tspan int32 = stop - (cut + 1)
+				if EncodedPayload(text, tstart, tspan) == 0 {
+					registry.RegisterAt(reg, text, i, cut-i, tstart, tspan)
+					n += 1
+				} else {
+					port.CellsDrop(tmp, 0)
+					if ReadPayload(tmp, text, tstart, tspan) == 1 {
+						var tmark int32 = port.CellsLen(text)
+						var got int32 = port.CellsLen(tmp)
+						var j int32 = 0
+						for j < got {
+							var tc int32 = port.CellsAt(tmp, j)
+							port.CellsPush(text, tc)
+							j += 1
+						}
+						registry.RegisterAt(reg, text, i, cut-i, tmark, got)
+						n += 1
+					}
+				}
+			}
+			i = stop
+		}
+	}
+	return n
+}
+
+func EncodedPayload(text *port.Cells, at int32, span int32) int32 {
+	// Does this payload carry the `b64:` marker?
+	if span < 4 {
+		return 0
+	}
+	if port.CellsAt(text, at) != 98 {
+		return 0
+	}
+	if port.CellsAt(text, at+1) != 54 {
+		return 0
+	}
+	if port.CellsAt(text, at+2) != 52 {
+		return 0
+	}
+	if port.CellsAt(text, at+3) != 58 {
+		return 0
+	}
+	return 1
+}
+
+func entryEnd(text *port.Cells, at int32, end int32) int32 {
+	// Where one entry of the space-separated list stops.
+	var i int32 = at
+	for i < end {
+		if wsCp(port.CellsAt(text, i)) == 1 {
+			return i
+		}
+		i += 1
+	}
+	return end
+}
+
+func atSign(text *port.Cells, at int32, end int32) int32 {
+	// The FIRST `@` in an entry, or -1. The first, because a token is
+	// opaque and may hold one -- what it may not hold is whitespace,
+	// which is what `write-payload` is told when it writes one.
+	var i int32 = at
+	for i < end {
+		if port.CellsAt(text, i) == 64 {
+			return i
+		}
+		i += 1
+	}
+	return -1
+}
+
+func XdUntouched() int32 {
+	return 0
+}
+
+func XdRun() int32 {
+	return 1
+}
+
+func XdStale() int32 {
+	return 2
+}
+
+func XdSkip() int32 {
+	return 3
+}
+
+func Decide(reg *port.Cells, was *port.Cells, nodes *port.Cells, text *port.Cells, el int32) int32 {
+	// Should this element be expanded? SPEC 2.0.1's four cases, and
+	// its own words for why they are four: "the three cases are
+	// decided by the annotation alone" -- SHADOW-ROOT PRESENCE HAS
+	// NOTHING TO DO WITH IT, which is what lets an expander decline a
+	// shadow root and what keeps the annotation honest when one does.
+	//
+	// `reg` is what the embedder has registered NOW and `was` is what
+	// the document's registry comment recorded. Two registries and not
+	// one, because the staleness rule compares them: the token
+	// recorded must equal the token registered, or the element is
+	// re-expanded.
+	var at int32 = dom.NodeAt(nodes, el, dom.NfStart())
+	var span int32 = dom.NodeAt(nodes, el, dom.NfSpan())
+	var live int32 = registry.RegFind(reg, text, at, span)
+	var ann int32 = ExpandedAt(nodes, text, el)
+	if ann < 0 {
+		if live >= 0 {
+			return XdRun()
+		}
+		return XdUntouched()
+	}
+	if live < 0 {
+		return XdSkip()
+	}
+	var row int32 = registry.RegFind(was, text, at, span)
+	if row < 0 {
+		return XdStale()
+	}
+	if registry.TokenMatches(reg, text, live, registry.RegAt(was, row, registry.GfToken()), registry.RegAt(was, row, registry.GfTokenLen())) == 1 {
+		return XdSkip()
+	}
+	return XdStale()
 }
 
 func trip(out *port.Cells, text *port.Cells, at int32, span int32) int32 {

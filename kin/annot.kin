@@ -25,11 +25,15 @@
                               nk-element node-at first-child text-eq]]
             [nome.base64 :refer [encode decode]]
             [nome.registry :refer [reg-count reg-at gf-name gf-name-len
-                                   gf-token gf-token-len reg-find]]
+                                   gf-token gf-token-len reg-find
+                                   register-at token-matches]]
             [kin.lang :refer [defn declarefn return let set while if comment do
                               + - * < > <= >= == != quot]]))
 
 (declarefn run-at)
+(declarefn entry-end)
+(declarefn at-sign)
+(declarefn encoded-payload)
 (declarefn marker-len)
 
 ;; ---------------------------------------------------------- the escaping
@@ -118,17 +122,9 @@
   (comment "Answers 1, or 0 for a `b64:` whose body will not decode -- which")
   (comment "is a document that was edited by hand or by something that did")
   (comment "not know the rule, and is a failure rather than a payload.")
-  (if (< span 4)
+  (if (== (encoded-payload text at span) 0)
     (do (run-at out text at span)
         (return 1)))
-  (if (!= (cells-at text at) 98)
-    (do (run-at out text at span) (return 1)))
-  (if (!= (cells-at text (+ at 1)) 54)
-    (do (run-at out text at span) (return 1)))
-  (if (!= (cells-at text (+ at 2)) 52)
-    (do (run-at out text at span) (return 1)))
-  (if (!= (cells-at text (+ at 3)) 58)
-    (do (run-at out text at span) (return 1)))
   (return (decode out text (+ at 4) (+ at span))))
 
 (defn ^I32 run-at [^:mut ^Cells out ^Cells text ^I32 at ^I32 span]
@@ -308,6 +304,135 @@
             (return c))
           (set c (node-at nodes c (nf-next)))))
     (return -1)))
+
+;; ------------------------------------------ reading the registry comment
+
+(defn ^:pub ^I32 read-registry [^:mut ^Cells reg ^:mut ^Cells tmp
+                                ^:mut ^Cells text ^I32 at ^I32 span]
+  (comment "A registry comment's payload into a registry. Answers how many")
+  (comment "entries it read.")
+  (comment "")
+  (comment "UNIONED RATHER THAN REPLACED, which SPEC 2.0.1 says in those")
+  (comment "words -- the list is \"unioned with whatever the reading engine")
+  (comment "has registered\", so a second pass carrying new expanders can")
+  (comment "still expand what the first could not. `register-at` replaces a")
+  (comment "token where the name is already there, so reading into a")
+  (comment "registry the embedder has filled lets the DOCUMENT win on the")
+  (comment "token -- which is what the staleness test needs, since it is the")
+  (comment "recorded token it has to compare against. A caller that wants")
+  (comment "the union for `:defined` reads into a registry of its own.")
+  (let [^:mut ^I32 i at
+        ^I32 end (+ at span)
+        ^:mut ^I32 n 0]
+    (while (< i end)
+      (do (let [^I32 c (cells-at text i)]
+            (if (== (ws-cp c) 1)
+              (set i (+ i 1))
+              ;; ONE ENTRY: a name, then `@` and a token if there is one.
+              (let [^I32 stop (entry-end text i end)
+                    ^I32 cut (at-sign text i stop)]
+                (if (< cut 0)
+                  (do (register-at reg text i (- stop i) 0 -1)
+                      (set n (+ n 1)))
+                  (let [^I32 tstart (+ cut 1)
+                        ^I32 tspan (- stop (+ cut 1))]
+                    ;; A VERBATIM TOKEN IS REGISTERED WHERE IT LIES, and only
+                    ;; an encoded one goes through `tmp`. `register-at` copies
+                    ;; what it is given, so the common case copies once; the
+                    ;; scratch exists because a decode cannot read and write
+                    ;; one arena, which Rust refuses and is right to.
+                    (if (== (encoded-payload text tstart tspan) 0)
+                      (do (register-at reg text i (- cut i) tstart tspan)
+                          (set n (+ n 1)))
+                      (do (cells-drop tmp 0)
+                          (if (== (read-payload tmp text tstart tspan) 1)
+                            (let [^I32 tmark (cells-len text)
+                                  ^I32 got (cells-len tmp)]
+                              (let [^:mut ^I32 j 0]
+                                (while (< j got)
+                                  (do (let [^I32 tc (cells-at tmp j)]
+                                        (cells-push text tc))
+                                      (set j (+ j 1)))))
+                              (register-at reg text i (- cut i) tmark got)
+                              (set n (+ n 1))))))))
+                (set i stop)))))
+      )
+    (return n)))
+
+(defn ^:pub ^I32 encoded-payload [^Cells text ^I32 at ^I32 span]
+  (comment "Does this payload carry the `b64:` marker?")
+  (if (< span 4)
+    (return 0))
+  (if (!= (cells-at text at) 98) (return 0))
+  (if (!= (cells-at text (+ at 1)) 54) (return 0))
+  (if (!= (cells-at text (+ at 2)) 52) (return 0))
+  (if (!= (cells-at text (+ at 3)) 58) (return 0))
+  (return 1))
+
+(defn ^I32 entry-end [^Cells text ^I32 at ^I32 end]
+  (comment "Where one entry of the space-separated list stops.")
+  (let [^:mut ^I32 i at]
+    (while (< i end)
+      (do (if (== (ws-cp (cells-at text i)) 1)
+            (return i))
+          (set i (+ i 1))))
+    (return end)))
+
+(defn ^I32 at-sign [^Cells text ^I32 at ^I32 end]
+  (comment "The FIRST `@` in an entry, or -1. The first, because a token is")
+  (comment "opaque and may hold one -- what it may not hold is whitespace,")
+  (comment "which is what `write-payload` is told when it writes one.")
+  (let [^:mut ^I32 i at]
+    (while (< i end)
+      (do (if (== (cells-at text i) 64)
+            (return i))
+          (set i (+ i 1))))
+    (return -1)))
+
+;; ------------------------------------------------- the expansion decision
+
+(defn ^:pub ^I32 xd-untouched [] (return 0))
+(defn ^:pub ^I32 xd-run [] (return 1))
+(defn ^:pub ^I32 xd-stale [] (return 2))
+(defn ^:pub ^I32 xd-skip [] (return 3))
+
+(defn ^:pub ^I32 decide [^Cells reg ^Cells was ^Cells nodes ^Cells text
+                         ^I32 el]
+  (comment "Should this element be expanded? SPEC 2.0.1's four cases, and")
+  (comment "its own words for why they are four: \"the three cases are")
+  (comment "decided by the annotation alone\" -- SHADOW-ROOT PRESENCE HAS")
+  (comment "NOTHING TO DO WITH IT, which is what lets an expander decline a")
+  (comment "shadow root and what keeps the annotation honest when one does.")
+  (comment "")
+  (comment "`reg` is what the embedder has registered NOW and `was` is what")
+  (comment "the document's registry comment recorded. Two registries and not")
+  (comment "one, because the staleness rule compares them: the token")
+  (comment "recorded must equal the token registered, or the element is")
+  (comment "re-expanded.")
+  (let [^I32 at (node-at nodes el (nf-start))
+        ^I32 span (node-at nodes el (nf-span))
+        ^I32 live (reg-find reg text at span)
+        ^I32 ann (expanded-at nodes text el)]
+    (if (< ann 0)
+      (do (if (>= live 0)
+            (return (xd-run)))
+          (return (xd-untouched))))
+    ;; NOTHING REGISTERED MEANS NOTHING TO COMPARE AGAINST, so the document
+    ;; is trusted. SPEC 2.0.1 calls this the one case where a stale expansion
+    ;; can survive, and says it is also the case where nome has no way to
+    ;; refresh it.
+    (if (< live 0)
+      (return (xd-skip)))
+    (let [^I32 row (reg-find was text at span)]
+      ;; ANNOTATED, BUT THE DOCUMENT NEVER SAID THE TAG WAS DEFINED. There is
+      ;; no recorded token, and no token is a token VALUE rather than an
+      ;; absence -- so it cannot equal one and the element is re-expanded.
+      (if (< row 0)
+        (return (xd-stale)))
+      (if (== (token-matches reg text live (reg-at was row (gf-token))
+                             (reg-at was row (gf-token-len))) 1)
+        (return (xd-skip)))
+      (return (xd-stale)))))
 
 ;; ------------------------------------------------------------- the probe
 
