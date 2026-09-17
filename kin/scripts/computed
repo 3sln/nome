@@ -23,7 +23,7 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/nome-computed.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
 ./kin/scripts/emit > /dev/null
-for m in computed cascade layers shorthand values grammar sheet propname props media \
+for m in computed cascade layers custom shorthand values grammar sheet propname props media \
          mediafeatures csstokens cssparse annot base64 expand \
          selectors registry cssvalues colornames dom tags tree tokens \
          entities cells slots limits; do

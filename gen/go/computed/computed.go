@@ -4,6 +4,7 @@
 package computed
 
 import (
+	"nome/custom"
 	"nome/dom"
 	"nome/port"
 	"nome/propname"
@@ -148,7 +149,7 @@ func CvSpecified(style *port.Cells, nodes *port.Cells, el int32, prop int32) int
 	// specified value of an inherited property with no cascaded value
 	// IS the parent's computed value, so writing them separately would
 	// have been two chances to disagree.
-	var inh int32 = propname.Inherits(prop)
+	var inh int32 = inherited(prop)
 	var at int32 = el
 	var ceiling int32 = -1
 	for at >= 0 {
@@ -193,6 +194,22 @@ func CvSpecified(style *port.Cells, nodes *port.Cells, el int32, prop int32) int
 		}
 	}
 	return CvInitial()
+}
+
+func inherited(prop int32) int32 {
+	// Does this property inherit? `propname/inherits` reads the
+	// property table, and A CUSTOM PROPERTY HAS NO ROW IN IT -- its
+	// key is negative (see `nome.custom`), so asking the table would
+	// read off the front of it.
+	//
+	// EVERY CUSTOM PROPERTY INHERITS. CSS Variables says so without
+	// exception, which is why this is one comparison rather than a
+	// second table: `--a` is registered as inherited and there is
+	// nothing to look up.
+	if custom.CpIsCustom(prop) == 1 {
+		return 1
+	}
+	return propname.Inherits(prop)
 }
 
 func below(origin int32, ceiling int32) int32 {

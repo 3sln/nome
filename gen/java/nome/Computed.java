@@ -128,7 +128,7 @@ public final class Computed {
         // specified value of an inherited property with no cascaded value
         // IS the parent's computed value, so writing them separately would
         // have been two chances to disagree.
-        int inh = Propname.inherits(prop);
+        int inh = inherited(prop);
         int at = el;
         int ceiling = -1;
         while (at >= 0) {
@@ -173,6 +173,21 @@ public final class Computed {
             }
         }
         return cvInitial();
+    }
+    public static int inherited(int prop) {
+        // Does this property inherit? `propname/inherits` reads the
+        // property table, and A CUSTOM PROPERTY HAS NO ROW IN IT -- its
+        // key is negative (see `nome.custom`), so asking the table would
+        // read off the front of it.
+        // 
+        // EVERY CUSTOM PROPERTY INHERITS. CSS Variables says so without
+        // exception, which is why this is one comparison rather than a
+        // second table: `--a` is registered as inherited and there is
+        // nothing to look up.
+        if (Custom.cpIsCustom(prop) == 1) {
+            return 1;
+        }
+        return Propname.inherits(prop);
     }
     public static int below(int origin, int ceiling) {
         // Is `origin` strictly below the ceiling? A negative ceiling is no

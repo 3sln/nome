@@ -1,0 +1,294 @@
+;; P2.18: custom properties, and finding the `var()`s that read them.
+;;
+;; A custom property is a declaration whose name begins `--`. Three things
+;; follow, and this file is the first two:
+;;
+;;   1. IT HAS TO CASCADE BY NAME. `nome.propname` answers -1 for a name with
+;;      no row, which is right for `colr: red` and wrong for `--a: red`: every
+;;      custom property would share the key -1, so `--a` and `--b` would fight
+;;      over one winner. So the names are interned and each gets a key of its
+;;      own.
+;;
+;;   2. A `var()` HAS TO BE FOUND before it can be substituted -- which one,
+;;      what it names, and what its fallback is. `values/has-var` answers
+;;      whether a value mentions one; this answers where and what.
+;;
+;;   3. The substitution itself is TEXT SURGERY, and it is the host's. A
+;;      `var()` in one sheet may name a custom property declared in another,
+;;      so the replacement tokens come from a different `Blob` -- and a token
+;;      record is a byte offset into one blob, so a spliced stream would have
+;;      to say which blob each token came from. `nome.lang` cannot build a
+;;      blob from an arena either (D190). So kin decides WHAT to substitute
+;;      and the host does the splice and re-tokenizes, which is the same
+;;      division D190 made for the expansion loop and D208 for the font size.
+;;
+;; THE KEY IS NEGATIVE, `-2 - index`, which keeps every existing test intact:
+;; `>= 0` still means a property the table knows, `-1` still means a name CSS
+;; has not got, and everything below is a custom property. `shorthand`'s
+;; refusal to expand a negative property and `values`'s refusal to grammar
+;; check one both keep working without being told about any of this.
+(ns nome.custom
+  (:require [nome.lang :refer [I32 Blob Cells]]
+            [nome.port :refer [cells-len cells-at cells-push cells-set
+                               cells-drop]]
+            [nome.csstokens :refer [ct-ident ct-function ct-comma ct-whitespace
+                                    ct-comment name-cp name-next]]
+            [nome.sheet :refer [rule-count rule-at rf-first-decl decl-at
+                                decl-count df-next df-name df-value
+                                df-value-end df-prop decl-stride
+                                block-end]]
+            [nome.propname :refer [dashed]]
+            [kin.lang :refer [defn declarefn return let set while if comment do
+                              + - * < > <= >= == != quot]]))
+
+(declarefn cn-at)
+(declarefn cn-count)
+(declarefn name-eq)
+(declarefn var-name-at)
+(declarefn fold)
+(declarefn var-byte)
+
+;; ------------------------------------------------------------- the keys
+
+(defn ^:pub ^I32 cp-key [^I32 index]
+  (comment "The `df-prop` key for the `index`th custom property name.")
+  (return (- (- 0 2) index)))
+
+(defn ^:pub ^I32 cp-index [^I32 key]
+  (comment "And back. -1 for a key that is not a custom property's, which is")
+  (comment "every key from -1 upwards.")
+  (if (> key -2)
+    (return -1))
+  (return (- (- 0 2) key)))
+
+(defn ^:pub ^I32 cp-is-custom [^I32 key]
+  (if (< key -1)
+    (return 1))
+  (return 0))
+
+;; ------------------------------------------------------------- the names
+;;
+;; One row per distinct name, in the order they were first seen, with the name
+;; itself copied into a text arena. Copied for the reason `nome.layers` copies
+;; a layer name: the registry outlives the sheet whose bytes held it, because
+;; `--a` in one sheet and `--a` in another are one property.
+
+(defn ^:pub ^I32 cn-stride [] (return 2))
+(defn ^:pub ^I32 nf-at [] (return 0))
+(defn ^:pub ^I32 nf-span [] (return 1))
+
+(defn ^:pub ^I32 cn-count [^Cells names]
+  (return (quot (cells-len names) (cn-stride))))
+
+(defn ^:pub ^I32 cn-at [^Cells names ^I32 i ^I32 f]
+  (return (cells-at names (+ (* i (cn-stride)) f))))
+
+(defn ^I32 name-eq [^Cells text ^I32 at ^I32 span ^Blob b ^I32 from ^I32 to]
+  (comment "A stored name against one in a blob, CODE POINT BY CODE POINT AND")
+  (comment "CASE SENSITIVELY. A custom property name is case sensitive --")
+  (comment "`--A` and `--a` are two properties -- unlike every other property")
+  (comment "name in CSS, which is the one thing about them that surprises")
+  (comment "people who have read the rest of the spec.")
+  (let [^:mut ^I32 j from
+        ^:mut ^I32 k 0]
+    (while (< j to)
+      (do (if (>= k span)
+            (return 0))
+          (if (!= (cells-at text (+ at k)) (name-cp b j to))
+            (return 0))
+          (set j (name-next b j to))
+          (set k (+ k 1))))
+    (if (!= k span)
+      (return 0))
+    (return 1)))
+
+(defn ^:pub ^I32 cn-find [^Cells names ^Cells text ^Blob b ^I32 from ^I32 to]
+  (comment "The index of this name, or -1.")
+  (let [^I32 n (cn-count names)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (if (== (name-eq text (cn-at names i (nf-at))
+                           (cn-at names i (nf-span)) b from to) 1)
+            (return i))
+          (set i (+ i 1))))
+    (return -1)))
+
+(defn ^:pub ^I32 cn-intern [^:mut ^Cells names ^:mut ^Cells text ^Blob b
+                            ^I32 from ^I32 to]
+  (comment "The index of this name, declaring it if it is new.")
+  (let [^I32 found (cn-find names text b from to)]
+    (if (>= found 0)
+      (return found)))
+  (let [^I32 i (cn-count names)
+        ^I32 at (cells-len text)
+        ^:mut ^I32 j from
+        ^:mut ^I32 k 0]
+    (while (< j to)
+      (do (cells-push text (name-cp b j to))
+          (set j (name-next b j to))
+          (set k (+ k 1))))
+    (cells-push names at)
+    (cells-push names k)
+    (return i)))
+
+;; ------------------------------------------------------------- the scan
+
+(defn ^:pub ^I32 cp-scan [^:mut ^Cells names ^:mut ^Cells text
+                          ^:mut ^Cells decls ^Cells rules ^Blob b ^Cells toks]
+  (comment "Every custom property declaration of one sheet given its key.")
+  (comment "Answers how many were keyed.")
+  (comment "")
+  (comment "BY WALKING EACH RULE'S LIST, for the reason `sh-expand` does: the")
+  (comment "arena holds records that may have been dropped and the list holds")
+  (comment "the ones that are still there. A dropped declaration keyed here")
+  (comment "would put a name in the registry that nothing can reach.")
+  (comment "")
+  (comment "`names` AND `text` ARE PER DOCUMENT, not per sheet, because `--a`")
+  (comment "in one sheet and `--a` in another are one property -- the same")
+  (comment "reason D199 gives for a cascade layer.")
+  (let [^I32 rn (rule-count rules)
+        ^:mut ^I32 r 0
+        ^:mut ^I32 keyed 0]
+    (while (< r rn)
+      (do (let [^:mut ^I32 d (rule-at rules r (rf-first-decl))]
+            (while (>= d 0)
+              (do (let [^I32 nm (decl-at decls d (df-name))]
+                    (if (== (dashed b toks nm) 1)
+                      (let [^I32 at (cells-at toks (+ nm 1))
+                            ^I32 end (+ at (cells-at toks (+ nm 2)))
+                            ^I32 i (cn-intern names text b at end)]
+                        ;; THE STRIDE IS ASKED FOR, not typed. D207 is what
+                        ;; a typed row width cost the last time.
+                        (cells-set decls
+                                   (+ (* d (decl-stride)) (df-prop))
+                                   (cp-key i))
+                        (set keyed (+ keyed 1)))))
+                  (set d (decl-at decls d (df-next))))))
+          (set r (+ r 1))))
+    (return keyed)))
+
+;; --------------------------------------------------------- finding a var()
+
+(defn ^:pub ^I32 var-at [^Blob b ^Cells toks ^I32 from ^I32 to]
+  (comment "The token index of the FIRST `var(` in a range, or -1.")
+  (comment "")
+  (comment "THE FIRST, AND THE OUTERMOST. A `var()` inside another's fallback")
+  (comment "-- `var(--a, var(--b))` -- is not substituted until the outer one")
+  (comment "has been, because the fallback may never be used. Scanning")
+  (comment "forwards and answering the first function token gives the")
+  (comment "outermost one for free, since a nested one comes later.")
+  (let [^:mut ^I32 j from]
+    (while (< j to)
+      (do (if (== (cells-at toks j) (ct-function))
+            (if (== (var-name-at b toks j) 1)
+              (return j)))
+          (set j (+ j 3))))
+    (return -1)))
+
+(defn ^I32 var-name-at [^Blob b ^Cells toks ^I32 j]
+  (comment "Is the function token at `j` spelled `var`? ASCII-folded, because")
+  (comment "a function name is, unlike the custom property name inside it.")
+  (let [^I32 at (cells-at toks (+ j 1))
+        ^I32 end (- (+ at (cells-at toks (+ j 2))) 1)
+        ^:mut ^I32 p at
+        ^:mut ^I32 k 0]
+    (while (< p end)
+      (do (if (>= k 3)
+            (return 0))
+          (if (!= (fold (name-cp b p end)) (var-byte k))
+            (return 0))
+          (set p (name-next b p end))
+          (set k (+ k 1))))
+    (if (!= k 3)
+      (return 0))
+    (return 1)))
+
+(defn ^I32 fold [^I32 c]
+  (if (>= c 65)
+    (if (<= c 90)
+      (return (+ c 32))))
+  (return c))
+
+(defn ^I32 var-byte [^I32 k]
+  (if (== k 0) (return 118))
+  (if (== k 1) (return 97))
+  (return 114))
+
+(defn ^:pub ^I32 var-end [^Cells toks ^I32 j ^I32 to]
+  (comment "One past the `)` that closes the `var(` at `j`.")
+  (return (+ (block-end toks j to) 3)))
+
+(defn ^:pub ^I32 var-arg [^Cells toks ^I32 j ^I32 to]
+  (comment "The token index of the NAME inside a `var(`, or -1 when there is")
+  (comment "nothing there. `var()` with no argument is invalid, and CSS says")
+  (comment "invalid at computed-value time rather than dropped -- which is")
+  (comment "what -1 lets a caller say.")
+  (let [^I32 shut (block-end toks j to)
+        ^:mut ^I32 p (+ j 3)]
+    (while (< p shut)
+      (do (let [^I32 k (cells-at toks p)]
+            (if (!= k (ct-whitespace))
+              (if (!= k (ct-comment))
+                (do (if (!= k (ct-ident))
+                      (return -1))
+                    (return p)))))
+          (set p (+ p 3))))
+    (return -1)))
+
+(defn ^:pub ^I32 var-fallback [^Cells toks ^I32 j ^I32 to]
+  (comment "The token index where a `var(`'s FALLBACK begins, or -1 when it")
+  (comment "has none.")
+  (comment "")
+  (comment "THE FALLBACK IS EVERYTHING AFTER THE FIRST COMMA, commas and")
+  (comment "all: `var(--a, 1, 2)` falls back to `1, 2` and not to `1`. That")
+  (comment "is CSS Variables' own wording and it is why this answers a")
+  (comment "START rather than a range -- the end is the `var()`'s own.")
+  (let [^I32 shut (block-end toks j to)
+        ^:mut ^I32 p (+ j 3)]
+    (while (< p shut)
+      (do (if (== (cells-at toks p) (ct-comma))
+            (return (+ p 3)))
+          (set p (+ p 3))))
+    (return -1)))
+
+(defn ^:pub ^I32 var-fallback-end [^Cells toks ^I32 j ^I32 to]
+  (comment "And where it ends: at the `)`.")
+  (return (block-end toks j to)))
+
+;; ------------------------------------------------------------- the probe
+
+(defn ^:pub ^I32 probe [^:mut ^Cells names ^:mut ^Cells text ^Blob b
+                        ^Cells toks]
+  (comment "Through the identity gate: the key arithmetic both ways, and one")
+  (comment "value's `var()`s located and taken apart.")
+  (comment "")
+  (comment "THE NAMES ARE INTERNED FROM THE `var()`S THEMSELVES, so the")
+  (comment "probe covers the registry and the analysis with one input and")
+  (comment "moves if either changes.")
+  (cells-drop names 0)
+  (cells-drop text 0)
+  (let [^I32 n (cells-len toks)
+        ^:mut ^I32 acc 29
+        ^:mut ^I32 k 0]
+    (while (< k 4)
+      (do (set acc (+ (* acc 31) (cp-key k)))
+          (set acc (+ (* acc 7) (cp-index (cp-key k))))
+          (set acc (+ (* acc 5) (cp-is-custom (cp-key k))))
+          (set k (+ k 1))))
+    (set acc (+ (* acc 7) (+ (cp-index -1) 2)))
+    (set acc (+ (* acc 7) (+ (cp-index 0) 2)))
+    (let [^:mut ^I32 j (var-at b toks 0 n)]
+      (while (>= j 0)
+        (do (let [^I32 arg (var-arg toks j n)
+                  ^I32 fb (var-fallback toks j n)]
+              (set acc (+ (* acc 31) j))
+              (set acc (+ (* acc 13) (+ arg 2)))
+              (set acc (+ (* acc 11) (+ fb 2)))
+              (set acc (+ (* acc 3) (var-end toks j n)))
+              (if (>= arg 0)
+                (let [^I32 at (cells-at toks (+ arg 1))
+                      ^I32 end (+ at (cells-at toks (+ arg 2)))]
+                  (set acc (+ (* acc 17)
+                              (cn-intern names text b at end))))))
+            (set j (var-at b toks (+ j 3) n)))))
+    (return (+ (* acc 8) (cn-count names)))))

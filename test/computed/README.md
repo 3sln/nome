@@ -20,7 +20,7 @@ should be.
   "on": "c", "want": { "color": "red" } }
 ```
 
-`bb computed` exits non-zero on any failure. 44 cases, 69 assertions.
+`bb computed` exits non-zero on any failure. 66 cases, 94 assertions.
 
 There is nothing vendorable here for the same reason `test/cascade/README.md`
 gives: WPT's inheritance tests read a value back out of a live document through
@@ -161,6 +161,65 @@ asserts, and emits the list in value order for the shapes it recognises — 8
 box shorthands and 25 pairs. Reading mdn's array directly instead turns 13
 assertions red, which is what says the rule is load-bearing.
 
+## Custom properties and `var()`
+
+A custom property is a declaration whose name begins `--`. `nome.values`
+already kept one whatever its value said — a custom property has no grammar to
+fail, which is the point of it — and already treated a value containing
+`var()` as undecidable rather than invalid. What was missing was that it
+**cascades by name**: `propname/property-row` answers -1 for a name with no
+row, which is right for `colr: red` and wrong for `--a: red`, because then
+every custom property shares the key -1 and `--a` and `--b` fight over one
+winner.
+
+So the names are interned and each gets a key of its own, `-2 - index`. That
+number keeps every existing test intact: `>= 0` still means a property the
+table knows, `-1` still means a name CSS has not got, and everything below is
+a custom property — so `shorthand`'s refusal to expand a negative property and
+`values`'s refusal to grammar-check one keep working without being told about
+any of it.
+
+| case | what it says |
+| --- | --- |
+| `a custom property cascades by name` | two names, two answers |
+| `and two names do not share a winner` | from different rules, so the key is doing the work |
+| `a custom property name is case sensitive` | `--a` and `--A` are two properties — the one thing about them that surprises people who have read the rest of the spec |
+| `a custom property inherits` | all of them do, without exception |
+| `the later declaration of one name wins` | the ordinary cascade |
+| `and the cascade decides it like any other property` | including `!important` |
+| `a custom property keeps a value no property would take` | no grammar to fail |
+| `a name nothing declared has no key` | and reads as an unknown property, correctly |
+
+**Substitution is text surgery and it is the host's.** A `var()` in one sheet
+may name a custom property declared in another, so the replacement tokens come
+from a different `Blob` — and a token record is an offset into one blob, so a
+spliced stream would have to say which blob each token came from. kin says
+*which* `var()`, what it names and where its fallback is; the harness splices
+and re-tokenizes. The same division D190 made for the expansion loop and D208
+for the font size.
+
+| case | what it says |
+| --- | --- |
+| `var reads a custom property` | the substitution |
+| `var reads an inherited one` | across elements |
+| `var inside a custom property` | and recursively |
+| `var with a missing property takes the fallback` | and `…ignores the fallback` when it is not missing |
+| `a fallback is everything after the first comma` | `var(--gone, 1px, 2px)` falls back to `1px, 2px`, which is CSS Variables' own wording |
+| `a fallback may itself be a var` | so the fallback is substituted too |
+| `var with no property and no fallback is invalid at computed-value time` | not dropped — a different thing |
+| `a var in the middle of a value` | `calc(var(--a) + 1px)` is spliced in place |
+| `var is case insensitive but the name is not` | `VAR(--a)` reads `--a`; `var(--A)` does not |
+
+`a cycle is invalid at computed-value time` and `a self reference is a cycle
+too` are why the depth is bounded. `--a: var(--b)` with `--b: var(--a)` is
+legal CSS to *write*, and an engine that followed it would not stop.
+
+**The style arena has to hold every custom property**, whether the case asks
+about it or not, because a `var()` in any other declaration may read one. That
+is the same shape as `bb absolute` always collecting `font-size`, and it was
+the same bug twice: a style arena holding only what was asked about cannot
+answer a question that reaches sideways.
+
 ## What it does not cover
 
 - **The computed value.** This is the *specified* value: a declaration, or a
@@ -173,7 +232,13 @@ assertions red, which is what says the rule is load-bearing.
   in the data file. Those keep their shorthand declaration and are named in
   the roadmap. Getting them wrong silently is what the shape rule refuses to
   do.
-- **Custom properties**, whose inheritance is the same walk but whose
-  substitution is P2.18's.
+- **`@property`**, which registers a custom property with a syntax, an
+  initial value and whether it inherits. Without it every custom property
+  inherits and has the guaranteed-invalid value as its initial, which is what
+  CSS Variables says for an unregistered one.
+- **A substituted value re-checked against its property's grammar.** CSS says
+  a declaration whose substitution produces something the property cannot
+  take is invalid at computed-value time. Here the substituted text is
+  printed, not re-validated.
 - **`@media` conditions**, which the cascade does not evaluate yet, so a rule
   inside `@media print` is collected as if it applied.

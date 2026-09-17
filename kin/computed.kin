@@ -32,6 +32,7 @@
                                cells-drop]]
             [nome.dom :refer [nf-parent node-at node-stride]]
             [nome.propname :refer [inherits]]
+            [nome.custom :refer [cp-is-custom]]
             [nome.values :refer [wk-inherit wk-initial wk-unset wk-revert
                                  wk-revert-layer]]
             [kin.lang :refer [defn declarefn return let set while if comment do
@@ -41,6 +42,7 @@
 (declarefn sv-count)
 (declarefn pick)
 (declarefn below)
+(declarefn inherited)
 
 ;; ------------------------------------------------------------- the answers
 
@@ -167,7 +169,7 @@
   (comment "specified value of an inherited property with no cascaded value")
   (comment "IS the parent's computed value, so writing them separately would")
   (comment "have been two chances to disagree.")
-  (let [^I32 inh (inherits prop)
+  (let [^I32 inh (inherited prop)
         ^:mut ^I32 at el
         ^:mut ^I32 ceiling -1]
     (while (>= at 0)
@@ -211,6 +213,20 @@
                       (set at (node-at nodes at (nf-parent)))
                       (set ceiling -1))))))))
     (return (cv-initial))))
+
+(defn ^I32 inherited [^I32 prop]
+  (comment "Does this property inherit? `propname/inherits` reads the")
+  (comment "property table, and A CUSTOM PROPERTY HAS NO ROW IN IT -- its")
+  (comment "key is negative (see `nome.custom`), so asking the table would")
+  (comment "read off the front of it.")
+  (comment "")
+  (comment "EVERY CUSTOM PROPERTY INHERITS. CSS Variables says so without")
+  (comment "exception, which is why this is one comparison rather than a")
+  (comment "second table: `--a` is registered as inherited and there is")
+  (comment "nothing to look up.")
+  (if (== (cp-is-custom prop) 1)
+    (return 1))
+  (return (inherits prop)))
 
 (defn ^I32 below [^I32 origin ^I32 ceiling]
   (comment "Is `origin` strictly below the ceiling? A negative ceiling is no")

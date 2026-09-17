@@ -714,6 +714,339 @@
     "padding-top": "1px",
     "padding-left": "2px"
    }
+  },
+  {
+   "name": "a custom property cascades by name",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { --a: 1px; --b: 2px }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "--a": "1px",
+    "--b": "2px"
+   }
+  },
+  {
+   "name": "and two names do not share a winner",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { --a: 1px } p { --b: 9px }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "--a": "1px",
+    "--b": "9px"
+   }
+  },
+  {
+   "name": "a custom property name is case sensitive",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { --a: 1px; --A: 2px }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "--a": "1px",
+    "--A": "2px"
+   }
+  },
+  {
+   "name": "a custom property inherits",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#a { --a: 1px }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "--a": "1px"
+   }
+  },
+  {
+   "name": "the later declaration of one name wins",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { --a: 1px; --a: 2px }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "--a": "2px"
+   }
+  },
+  {
+   "name": "and the cascade decides it like any other property",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { --a: 1px } p { --a: 9px !important }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "--a": "9px"
+   }
+  },
+  {
+   "name": "a custom property keeps a value no property would take",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { --a: 1px solid nonsense }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "--a": "1px solid nonsense"
+   }
+  },
+  {
+   "name": "a name nothing declared has no key",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { --a: 1px }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "--zz": "?unknown property"
+   }
+  },
+  {
+   "name": "var reads a custom property",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { --a: 3px; width: var(--a) }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "width": "3px"
+   }
+  },
+  {
+   "name": "var reads an inherited one",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#a { --a: 3px } #c { width: var(--a) }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "width": "3px"
+   }
+  },
+  {
+   "name": "var inside a custom property",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { --a: 3px; --b: var(--a); width: var(--b) }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "width": "3px"
+   }
+  },
+  {
+   "name": "var with a missing property takes the fallback",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { width: var(--gone, 5px) }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "width": "5px"
+   }
+  },
+  {
+   "name": "var with a present property ignores the fallback",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { --a: 3px; width: var(--a, 5px) }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "width": "3px"
+   }
+  },
+  {
+   "name": "a fallback is everything after the first comma",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { width: var(--gone, 1px, 2px) }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "width": "1px, 2px"
+   }
+  },
+  {
+   "name": "a fallback may itself be a var",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { --a: 7px; width: var(--gone, var(--a)) }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "width": "7px"
+   }
+  },
+  {
+   "name": "var with no property and no fallback is invalid at computed-value time",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { width: var(--gone) }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "width": "?invalid at computed-value time"
+   }
+  },
+  {
+   "name": "two vars in one value",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { --a: 1px; --b: 2px; margin-top: var(--a) }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "margin-top": "1px"
+   }
+  },
+  {
+   "name": "a var in the middle of a value",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { --a: 2px; width: calc(var(--a) + 1px) }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "width": "calc(2px + 1px)"
+   }
+  },
+  {
+   "name": "a cycle is invalid at computed-value time",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { --a: var(--b); --b: var(--a); width: var(--a) }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "width": "?invalid at computed-value time"
+   }
+  },
+  {
+   "name": "a self reference is a cycle too",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { --a: var(--a); width: var(--a) }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "width": "?invalid at computed-value time"
+   }
+  },
+  {
+   "name": "var is case insensitive but the name is not",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { --a: 3px; width: VAR(--a) }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "width": "3px"
+   }
+  },
+  {
+   "name": "a var naming a differently cased property is missing",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { --a: 3px; width: var(--A, 9px) }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "width": "9px"
+   }
   }
  ]
 }

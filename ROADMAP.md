@@ -2137,7 +2137,40 @@ live with it.
       be added without any caller noticing.
   - [ ] **Transitions and animations as origins.** Named here so the rank's
     origin field is known to be short, not because nome runs either.
-- [ ] **P2.18 — Custom properties** and substitution.
+- [~] **P2.18 — Custom properties** and substitution. `kin/custom.kin`,
+  covered by `bb computed` — 94 of 94. See D214, D215.
+  - [x] **A custom property cascades BY NAME.** `propname/property-row`
+    answers -1 for a name with no row, which is right for `colr` and wrong
+    for `--a`: every custom property would share the key -1. The names are
+    interned per DOCUMENT — `--a` in two sheets is one property, D199's
+    reason again — and each gets a key of `-2 - index`, which leaves `>= 0`
+    meaning a property the table knows and `-1` meaning a name CSS has not
+    got. `shorthand` and `values` keep working without being told.
+  - [x] **A custom property name is case SENSITIVE**, unlike every other
+    property name in CSS.
+  - [x] **Every custom property inherits**, which `computed/inherited` says
+    in one comparison rather than a second table — and which has to be said
+    before `propname/inherits` is asked, because a negative key would read
+    off the front of the property table. kin does not bounds check an arena
+    read, by design.
+  - [x] **`var()` located and taken apart**: which one, what it names, where
+    its fallback begins and ends. The fallback is everything after the FIRST
+    comma, commas and all.
+  - [x] **The substitution itself is the HOST'S text surgery**, for the
+    D190 reason: a `var()` in one sheet may name a custom property declared
+    in another, so the replacement tokens come from a different `Blob`, and
+    a token record is an offset into one. See D215.
+  - [ ] **`@property`**, which registers a custom property with a syntax, an
+    initial value and whether it inherits. Until then every custom property
+    inherits and its initial value is the guaranteed-invalid one, which is
+    what CSS Variables says for an unregistered property — so the absence is
+    a correct default rather than a gap in behaviour.
+  - [ ] **A substituted value re-checked against its property's grammar.**
+    CSS makes a declaration invalid at computed-value time when substitution
+    produces something the property cannot take. `bb computed` prints the
+    substituted text and does not re-validate it.
+  - [ ] **The substitution joined to `bb absolute`**, so that
+    `width: var(--a)` computes to a number rather than to text.
 - [ ] **P2.19 — `@media`, `@supports`, `@container`.**
 - [ ] **P2.20 — The resolve phase.** Every referenced URL fetched; every image's
   intrinsic metadata; **the font set closure** (SPEC §2.1) so stage 2 never needs
@@ -2485,6 +2518,8 @@ would rather kin stayed still).
 | [ ] | D211 | The LEGACY comma syntax of `rgb()` requires its three components to agree about number or percentage and THE MODERN SPACE SYNTAX DOES NOT | Color 4's grammar is `[<number> | <percentage> | none]{3}`, one choice per component, so `rgb(0% 0 0%)` is a colour and `rgb(0%, 0, 0%)` is not. nome required agreement in both, under a comment that said the spec requires it -- which is true of the comma form and was applied to the space form as well, so a correct reading of half the rule was generalised to the whole of it. A vendored row asking for `rgb(0% 0 0% / …)` is what found it, and the commas are where the distinction already lived: `sep1` says which form it is. Mutation testing pins it from both sides -- requiring agreement everywhere loses that row, requiring it nowhere loses four |
 | [ ] | D212 | A PERCENTAGE IS A SORT IN THE MATH LAYER, not a length waiting for a basis | `eval-math` resolved a percentage against `cx-basis` and refused it when there was none, which is right for `width: calc(50% + 10px)` and wrong for `rgb(calc(50% + 10%), 0, 0)`: a colour channel HAS a basis -- its own range -- and that basis is not a LENGTH, so telling the math layer about it through `cx-basis` would be telling it something false. So a percentage with no basis now stays a percentage, and its consumer converts it. The basis is what chooses between the two sorts and nothing else, so every caller that had one behaves exactly as before -- which is what let the change land without moving `bb lengths`, `bb values` or `bb absolute`. Two scales meet at `chan-value`: the math layer carries a percentage as a FRACTION, because that is what multiplying by a basis wants, and a channel wants it PER CENT, so the hundred is applied there -- in the layer whose scale has no arithmetic reason to be what it is |
 | [ ] | D213 | An angle in the math layer is DEGREES AT `one`, the math layer does NOT WRAP, and the hue is what wraps | The scale is the one `angle-degrees` already answers a bare hue at, so a hue read off a token and a hue computed by a `calc()` are the same number in the same unit -- no conversion at the consumer and no second scale to get wrong. Millidegrees would have bought range and cost that. What the choice does cost IS range: a turn at `one` times 360 is most of an i32, so `turn` clamps its input at 5.9 and `rad` at 11.9, and the result clamps at 1200 degrees. Every hue is inside that because a hue wraps. AND THE WRAP IS THE DIVISION OF LABOUR: `angle-of` must not wrap, because `calc(2turn + 50deg)` needs both terms whole and wrapping mid-sum turns two additions into a wrong answer rather than a large one; `hue-degrees` must, because a hue is an angle modulo a turn. So `angle-degrees` keeps wrapping FIRST for a bare token, where it is exact for any magnitude, and the calc path clamps instead -- two behaviours for two situations rather than one compromise for both |
+| [ ] | D214 | A custom property's cascade key is NEGATIVE, `-2 - index`, so that every existing test of a property key keeps meaning what it meant | A custom property has to cascade by name -- `propname/property-row` answers -1 for any name with no row, so `--a` and `--b` would share one key and fight over one winner. Numbering them ABOVE the table would have been the obvious choice and would have broken every `< 0` in the engine into a bug: `shorthand/one-decl` refuses to expand a negative property and `values/decl-keeps` refuses to grammar check one, and both are right about a custom property for the same reason they are right about an unknown one. Numbering them below -1 keeps `>= 0` meaning a property the table knows and `-1` meaning a name CSS has not got, and neither file had to be told anything. What it does cost is that `propname/inherits` must not be asked -- kin does not bounds check an arena read -- so `computed/inherited` answers for a custom property first, which is also where the rule that every custom property inherits belongs |
+| [ ] | D215 | `var()` SUBSTITUTION IS TEXT SURGERY AND IT IS THE HOST'S; kin says which `var()`, what it names, and where its fallback is | A `var()` in one sheet may name a custom property declared in another, so the replacement tokens come from a different `Blob` -- and a token record is a byte offset into ONE blob, so a spliced stream would have to carry a blob tag on every token. `nome.lang` cannot build a blob from an arena either (D190). So the split is D190's and D208's: kin owns the analysis and the ORDER, the host owns the splice and re-tokenizes. THE DEPTH IS BOUNDED BY THE HOST because `--a: var(--b)` with `--b: var(--a)` is legal CSS to write and an engine that followed it would not stop -- CSS Variables calls that invalid at computed-value time, which is a third answer beside valid and dropped |
 | [ ] | D126 | The flattened tree answers a node's CHILDREN, not its successor | A flattened `next sibling` would have to know how the node was reached -- as a slot's assignment or as a plain child -- and there is nowhere to keep that. Children at a time needs no memory of the walk, and it is the shape layout wants: a box tree is built from a node's children |
 | [ ] | D125 | A slot's assignment is stored ONE WAY and derived the other | `slotof[n]` is the slot a node went to; a slot's list is the host's children whose `slotof` is that slot, in tree order. Storing the list as well would be storing the same fact twice, and two copies of a fact are a chance for them to disagree -- which is the bug an arena is supposed to make impossible |
 | [ ] | D124 | A pipeline's exit status is the gate, and reading its tail is not | The identity gate had been failing on the Rust arm for a commit, because `check … \| tail -3` shows three of four targets and the pipeline's status is `tail`'s. The rule is to read what the gate RETURNS; a gate whose output is skimmed is a gate that has been turned off |

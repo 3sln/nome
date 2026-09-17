@@ -25,6 +25,7 @@ import (
 	"nome/cascade"
 	"nome/computed"
 	"nome/csstokens"
+	"nome/custom"
 	"nome/dom"
 	"nome/layers"
 	"nome/port"
@@ -91,6 +92,25 @@ func (b built) value(d int32) string {
 	return strings.TrimSpace(string(b.src[start:end]))
 }
 
+// text is the source behind a token range, as it was written.
+func (b built) text(from, to int32) string {
+	if from >= to {
+		return ""
+	}
+	start := port.CellsAt(b.toks, from+1)
+	var end int32 = start
+	for i := from; i < to; i += 3 {
+		if port.CellsAt(b.toks, i) >= 25 {
+			continue
+		}
+		e := port.CellsAt(b.toks, i+1) + port.CellsAt(b.toks, i+2)
+		if e > end {
+			end = e
+		}
+	}
+	return strings.TrimSpace(string(b.src[start:end]))
+}
+
 // wide is which CSS-wide keyword the declaration's value is, or -1. Decoded
 // here, once, because `nome.computed` stores it rather than re-reading bytes.
 func (b built) wide(d int32) int32 {
@@ -120,7 +140,15 @@ func (b built) wide(d int32) int32 {
 }
 
 // initialOf is the property's initial value, as the property table spells it.
+//
+// A CUSTOM PROPERTY HAS NO INITIAL VALUE. CSS Variables gives it the
+// guaranteed-invalid value instead, which is not a value at all -- it makes
+// any `var()` reading it fall back or fail. It has no row in the table
+// either, so asking would read off the front of it.
 func initialOf(row int32) string {
+	if custom.CpIsCustom(row) == 1 {
+		return "?guaranteed-invalid"
+	}
 	at, span := propname.InitialAt(row), propname.InitialLen(row)
 	var sb strings.Builder
 	for i := at; i < at+span; i++ {
@@ -161,6 +189,9 @@ func main() {
 		docEl := docElement(nodes, root)
 
 		var sheets []built
+		// ONE REGISTRY PER DOCUMENT, because `--a` in one sheet and `--a` in
+		// another are one property -- D199's reason, for a different name.
+		cnames, ctext := port.NewCells(), port.NewCells()
 		lys := map[int32]*port.Cells{}
 		lyText := map[int32]*port.Cells{}
 		ords := map[int32]*port.Cells{}
@@ -175,6 +206,11 @@ func main() {
 				port.NewCells(), port.NewCells(), port.NewCells(),
 				port.NewCells(), port.NewCells(), port.NewCells(),
 				b.rules, b.decls, sb, b.toks)
+			// THE CUSTOM PROPERTIES GET THEIR KEYS, after the validity pass
+			// so that a dropped declaration does not put a name in the
+			// registry nothing can reach, and before the expansion because
+			// a custom property is never a shorthand.
+			custom.CpScan(cnames, ctext, b.decls, b.rules, sb, b.toks)
 			// AND THEN THE SHORTHANDS, because a shorthand has no cascaded
 			// value of its own -- it is turned into its longhands before
 			// anything is collected. After the validity pass, so that an
@@ -201,7 +237,29 @@ func main() {
 		var rows []int32
 		for _, name := range names {
 			nb := []byte(name)
+			if strings.HasPrefix(name, "--") {
+				// A CUSTOM PROPERTY IS LOOKED UP IN THE REGISTRY, not the
+				// table. A name nothing declared has no key, which is -1 and
+				// reads as an unknown property -- correctly, since nothing
+				// can have cascaded it.
+				i := custom.CnFind(cnames, ctext, nb, 0, int32(len(nb)))
+				if i < 0 {
+					rows = append(rows, -1)
+				} else {
+					rows = append(rows, custom.CpKey(i))
+				}
+				continue
+			}
 			rows = append(rows, propname.PropertyRow(nb, 0, int32(len(nb))))
+		}
+		// EVERY CUSTOM PROPERTY IS COLLECTED, whether the case asks about it
+		// or not, because a `var()` in any other declaration may read it.
+		// The same shape as `bb absolute` always collecting `font-size`: a
+		// style arena holding only what was asked about cannot answer a
+		// question that reaches sideways.
+		collect := append([]int32{}, rows...)
+		for i := int32(0); i < custom.CnCount(cnames); i++ {
+			collect = append(collect, custom.CpKey(i))
 		}
 
 		// EVERY ELEMENT, because inheritance reads across them.
@@ -216,8 +274,11 @@ func main() {
 					ords[originOf(s.Origin)], e, docEl, slotof, reg, -1,
 					int32(i), originOf(s.Origin), s.Ctx)
 			}
-			for _, row := range rows {
-				if row < 0 {
+			for _, row := range collect {
+				// -1 IS THE ONLY KEY THAT MEANS NOTHING. A custom property's
+				// key is negative too (see `nome.custom`), so `< 0` skipped
+				// every one of them and no `--a` ever reached the arena.
+				if row == -1 {
 					continue
 				}
 				// The cascade's winner, and then each origin's own winner --
@@ -234,10 +295,79 @@ func main() {
 			}
 		}
 
+		// SUBSTITUTION IS TEXT SURGERY AND IT IS THE HOST'S. A `var()` in one
+		// sheet may name a custom property declared in another, so the
+		// replacement tokens come from a different blob -- and a token record
+		// is an offset into one. kin says which `var()`, what it names and
+		// where its fallback is; this splices and re-tokenizes. Same division
+		// as D190 and D208.
+		//
+		// THE DEPTH IS BOUNDED, because `--a: var(--b)` and `--b: var(--a)`
+		// is legal CSS to write and must answer invalid rather than run
+		// forever. CSS Variables calls a cycle invalid at computed-value
+		// time, which is what the empty answer here means.
+		var substitute func(el int32, src string, depth int) (string, bool)
+		valueOf := func(el, row int32, depth int) (string, bool) {
+			r := computed.CvSpecified(style, nodes, el, row)
+			if r < 0 {
+				return "", false
+			}
+			sh := sheets[computed.SvAt(style, r, computed.VfSheet())]
+			d := computed.SvAt(style, r, computed.VfDecl())
+			at := computed.SvAt(style, r, computed.VfEl())
+			return substitute(at, sh.text(
+				sheet.DeclAt(sh.decls, d, sheet.DfValue()),
+				sheet.DeclAt(sh.decls, d, sheet.DfValueEnd())), depth)
+		}
+		substitute = func(el int32, src string, depth int) (string, bool) {
+			if depth > 16 {
+				return "", false
+			}
+			for {
+				sb := []byte(src)
+				toks := port.NewCells()
+				csstokens.CssTokenize(toks, sb)
+				n := port.CellsLen(toks)
+				j := custom.VarAt(sb, toks, 0, n)
+				if j < 0 {
+					return src, true
+				}
+				shut := custom.VarFallbackEnd(toks, j, n)
+				from := port.CellsAt(toks, j+1)
+				to := port.CellsAt(toks, shut+1) + port.CellsAt(toks, shut+2)
+				rep, ok := "", false
+				if arg := custom.VarArg(toks, j, n); arg >= 0 {
+					at := port.CellsAt(toks, arg+1)
+					nb := []byte(src[at : at+port.CellsAt(toks, arg+2)])
+					if i := custom.CnFind(cnames, ctext, nb, 0,
+						int32(len(nb))); i >= 0 {
+						rep, ok = valueOf(el, custom.CpKey(i), depth+1)
+					}
+				}
+				if !ok || strings.TrimSpace(rep) == "" {
+					// THE FALLBACK. CSS Variables uses it when the custom
+					// property is missing or its value is the
+					// guaranteed-invalid one.
+					fb := custom.VarFallback(toks, j, n)
+					if fb < 0 {
+						return "", false
+					}
+					r2, ok2 := substitute(el, strings.TrimSpace(
+						src[port.CellsAt(toks, fb+1):port.CellsAt(toks, shut+1)]),
+						depth+1)
+					if !ok2 {
+						return "", false
+					}
+					rep = r2
+				}
+				src = src[:from] + rep + src[to:]
+			}
+		}
+
 		for k, name := range names {
 			row := rows[k]
 			got := "?unknown property"
-			if row >= 0 {
+			if row >= 0 || custom.CpIsCustom(row) == 1 {
 				r := computed.CvSpecified(style, nodes, el, row)
 				switch {
 				case r == computed.CvInitial():
@@ -245,8 +375,17 @@ func main() {
 				case r == computed.CvUnresolved():
 					got = "?unresolved"
 				default:
-					got = sheets[computed.SvAt(style, r, computed.VfSheet())].
-						value(computed.SvAt(style, r, computed.VfDecl()))
+					sh := sheets[computed.SvAt(style, r, computed.VfSheet())]
+					d := computed.SvAt(style, r, computed.VfDecl())
+					at := computed.SvAt(style, r, computed.VfEl())
+					raw := sh.text(
+						sheet.DeclAt(sh.decls, d, sheet.DfValue()),
+						sheet.DeclAt(sh.decls, d, sheet.DfValueEnd()))
+					if out, ok := substitute(at, raw, 0); ok {
+						got = out
+					} else {
+						got = "?invalid at computed-value time"
+					}
 				}
 			}
 			if got == cs.Want[name] {
