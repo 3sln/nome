@@ -1,0 +1,37 @@
+{
+ "note": "Transcribed, not vendored. See README.md. These are the expansion context's questions about the document (SPEC 2.0.2), which no web corpus asks: `ctx.children`, `ctx.ancestors`, `ctx.closest`, `ctx.query` and `ctx.live` are nome's API and not the DOM's, even where they answer what the DOM would. The document nests two component vocabularies and puts one inside a declarative shadow root, because an ancestor walk crossing a shadow boundary is the case the contextual expander depends on.",
+ "document": "<html id=html><body id=body><x-tabs id=tabs><x-tab id=t1>one<b id=b1>x</b></x-tab><x-tab id=t2>two</x-tab><x-figure id=fig><template shadowrootmode=open><div id=inner><x-figref id=ref>r</x-figref></div></template><p id=cap>c</p></x-figure><x-gone id=gone>g</x-gone></x-tabs></body></html>",
+ "detach": ["gone"],
+ "rows": [
+  {"kind": "children", "from": "tabs", "expect": ["t1", "t2", "fig"]},
+  {"kind": "children", "from": "t1", "expect": ["b1"]},
+  {"kind": "children", "from": "t2", "expect": []},
+  {"kind": "children", "from": "fig", "expect": ["cap"]},
+
+  {"kind": "ancestors", "from": "b1", "expect": ["t1", "tabs", "body", "html"]},
+  {"kind": "ancestors", "from": "tabs", "expect": ["body", "html"]},
+  {"kind": "ancestors", "from": "ref", "expect": ["inner", "fig", "tabs", "body", "html"]},
+
+  {"kind": "closest", "from": "b1", "selector": "x-tab", "expect": ["t1"]},
+  {"kind": "closest", "from": "t1", "selector": "x-tab", "expect": ["t1"]},
+  {"kind": "closest", "from": "b1", "selector": "x-tabs", "expect": ["tabs"]},
+  {"kind": "closest", "from": "ref", "selector": "x-figure", "expect": ["fig"]},
+  {"kind": "closest", "from": "b1", "selector": "x-figure", "expect": []},
+
+  {"kind": "query", "from": "tabs", "selector": "x-tab", "expect": ["t1", "t2"]},
+  {"kind": "query", "from": "tabs", "selector": "x-tabs", "expect": ["tabs"]},
+  {"kind": "query", "from": "t1", "selector": "b", "expect": ["b1"]},
+  {"kind": "query", "from": "t2", "selector": "b", "expect": []},
+
+  {"kind": "root", "from": "b1", "expect": ["document"]},
+  {"kind": "root", "from": "tabs", "expect": ["document"]},
+  {"kind": "root", "from": "ref", "expect": ["shadow:fig"]},
+  {"kind": "root", "from": "inner", "expect": ["shadow:fig"]},
+  {"kind": "root", "from": "gone", "expect": ["gone"]},
+
+  {"kind": "live", "from": "b1", "expect": ["b1"]},
+  {"kind": "live", "from": "tabs", "expect": ["tabs"]},
+  {"kind": "live", "from": "ref", "expect": ["ref"]},
+  {"kind": "live", "from": "gone", "expect": []}
+ ]
+}

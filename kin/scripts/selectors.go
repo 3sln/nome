@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"nome/csstokens"
 	"nome/dom"
+	"nome/expand"
 	"nome/port"
 	"nome/registry"
 	"nome/selectors"
@@ -34,6 +35,9 @@ type doc struct {
 	// with script, which nome does not run -- so everything in them is
 	// defined except a dash-containing tag, which is the right answer.
 	reg *port.Cells
+	// Every element carrying an `id`, taken once when the document was
+	// built. See `elementById`.
+	byId map[string]int32
 	root               int32
 	// THE SCOPING ROOT: the shadow root a rule came from, or -1 for a rule
 	// in the document. `:host` and `::slotted()` are the two selectors that
@@ -44,10 +48,18 @@ type doc struct {
 func build(src string) doc {
 	b := []byte(src)
 	d := doc{src, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(),
-		port.NewCells(), 0, -1}
+		port.NewCells(), nil, 0, -1}
 	stack, st, afe, toks := port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells()
 	d.root = tree.Build(b, d.nodes, d.attrs, d.text, stack, st, afe, toks)
 	slots.Assign(d.slotof, d.nodes, d.attrs, d.text)
+	d.byId = map[string]int32{}
+	d.walkAll(d.root, func(n int32) {
+		if id := d.idOf(n); id != "" {
+			if _, seen := d.byId[id]; !seen {
+				d.byId[id] = n
+			}
+		}
+	})
 	return d
 }
 
@@ -86,11 +98,99 @@ type ownCorpus struct {
 	// that carried none -- which SPEC 2.0.1 makes a token value of its own
 	// rather than an absence.
 	Register [][]*string `json:"register"`
-	Rows     []struct {
+	// ELEMENTS TO DETACH before the rows run. `live` is a question about a
+	// node that is no longer in the tree, and a parse cannot produce one --
+	// an expander disconnects a requester by replacing its own children
+	// (SPEC 2.0.2), which is the mutation this stands in for.
+	Detach []string `json:"detach"`
+	Rows   []struct {
+		// WHICH QUESTION. Empty is the selector query the vendored corpus
+		// asks; the rest are `nome.expand`'s, which are not selector
+		// questions at all -- `ancestors` and `children` take no selector.
+		Kind     string   `json:"kind"`
+		From     string   `json:"from"`
 		Selector string   `json:"selector"`
 		Scope    string   `json:"scope"`
 		Expect   []string `json:"expect"`
 	} `json:"rows"`
+}
+
+// ctx answers one of `nome.expand`'s questions, as the list of ids the
+// vendored rows are already scored against.
+func (d doc) ctx(kind, from, sel string) ([]string, bool) {
+	el := d.elementById(from)
+	if el < 0 {
+		return nil, false
+	}
+	out := port.NewCells()
+	switch kind {
+	case "children":
+		expand.Children(out, d.nodes, el)
+	case "ancestors":
+		expand.Ancestors(out, d.nodes, el)
+	case "root":
+		// A ROOT IS OFTEN NOT AN ELEMENT, so it is named rather than
+		// listed by id: `document` for the document, `shadow:<host>` for
+		// a shadow root, and the id otherwise.
+		n := expand.RootOf(d.nodes, el)
+		switch dom.NodeAt(d.nodes, n, dom.NfKind()) {
+		case dom.NkDocument():
+			return []string{"document"}, true
+		case dom.NkShadow():
+			return []string{"shadow:" + d.idOf(dom.NodeAt(d.nodes, n, dom.NfParent()))}, true
+		}
+		if id := d.idOf(n); id != "" {
+			return []string{id}, true
+		}
+		return []string{}, true
+	case "live":
+		if expand.Live(d.nodes, el, d.root) == 1 {
+			return []string{from}, true
+		}
+		return []string{}, true
+	case "closest", "query":
+		sb := []byte(sel)
+		toks := port.NewCells()
+		csstokens.CssTokenize(toks, sb)
+		prog := port.NewCells()
+		if selectors.ParseSelector(prog, sb, toks) < 0 {
+			return nil, false
+		}
+		bounds := port.NewCells()
+		if kind == "closest" {
+			n := expand.Closest(d.nodes, d.attrs, d.text, sb, toks, prog,
+				bounds, el, d.docElement(), d.slotof, d.reg, -1)
+			if n < 0 {
+				return []string{}, true
+			}
+			return []string{d.idOf(n)}, true
+		}
+		expand.Query(out, d.nodes, d.attrs, d.text, sb, toks, prog, bounds,
+			el, d.docElement(), d.slotof, d.reg, -1)
+	default:
+		return nil, false
+	}
+	var ids []string
+	for i := int32(0); i < int32(len(out.V)); i++ {
+		if id := d.idOf(port.CellsAt(out, i)); id != "" {
+			ids = append(ids, id)
+		}
+	}
+	if ids == nil {
+		ids = []string{}
+	}
+	return ids, true
+}
+
+// docElement is the root for `:root`, which every match needs.
+func (d doc) docElement() int32 {
+	var docEl int32 = -1
+	for c := dom.FirstChild(d.nodes, d.root); c >= 0; c = dom.NodeAt(d.nodes, c, dom.NfNext()) {
+		if dom.NodeAt(d.nodes, c, dom.NfKind()) == dom.NkElement() {
+			docEl = c
+		}
+	}
+	return docEl
 }
 
 // walkAll visits every element including those inside shadow trees, which a
@@ -110,14 +210,14 @@ func (d doc) walkAll(n int32, visit func(int32)) {
 
 // elementById is how a fixture names its scoping root: the shadow root of the
 // element with that id.
+// elementById answers from a snapshot taken when the document was built, not
+// from a walk. A walk cannot find a DETACHED node, and `ctx.live` is the one
+// question whose whole subject is a node that is no longer in the tree.
 func (d doc) elementById(want string) int32 {
-	found := int32(-1)
-	d.walkAll(d.root, func(n int32) {
-		if found < 0 && d.idOf(n) == want {
-			found = n
-		}
-	})
-	return found
+	if n, ok := d.byId[want]; ok {
+		return n
+	}
+	return -1
 }
 
 func (d doc) queryScoped(sel string, scope int32) ([]string, bool) {
@@ -336,7 +436,7 @@ func main() {
 	// neither is reachable from a corpus that builds its tree with script or
 	// asks its questions through `querySelectorAll`.
 	for _, own := range []string{"shadow.json", "nested.json", "parts.json",
-		"pseudoelements.json", "defined.json"} {
+		"pseudoelements.json", "defined.json", "expand.json"} {
 		raw, err := os.ReadFile(filepath.Join(dir, own))
 		if err != nil {
 			continue
@@ -371,8 +471,16 @@ func main() {
 				}
 				note("own-accepted", bad, bad, "refused", "parsed")
 			}
+			for _, id := range sc.Detach {
+				if n := sd.elementById(id); n >= 0 {
+					dom.Detach(sd.nodes, n)
+				}
+			}
 			for _, r := range sc.Rows {
 				what := r.Selector
+				if r.Kind != "" {
+					what = r.Kind + "(" + r.Selector + ") from #" + r.From
+				}
 				if r.Scope != "" {
 					what += " [scoped to #" + r.Scope + "]"
 				}
@@ -387,6 +495,9 @@ func main() {
 					}
 				}
 				got, ok := sd.queryScoped(r.Selector, scope)
+				if r.Kind != "" {
+					got, ok = sd.ctx(r.Kind, r.From, r.Selector)
+				}
 				if !ok {
 					note("own-refused", what, r.Selector, "parsed", "refused")
 					continue

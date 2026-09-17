@@ -207,10 +207,11 @@ Two rules make the lifecycle safe rather than a leak waiting to happen:
   whether a data source answers the same thing twice is not something it can
   promise, and saying so is better than implying otherwise.
 
-**Expansion is therefore demand-driven, not a top-down sweep.** Reaching an
-unexpanded element and needing its state forces it, depth-first, wherever it sits
-in the document. That is the capability, and the next four subsections are what
-it costs.
+**Expansion is therefore demand-driven within a top-down order.** Reaching an
+unexpanded element and needing its state forces it wherever it sits in the
+document — outermost-first, as the next subsection requires, so that forcing a
+deep element expands the chain above it rather than reaching under it. That is
+the capability, and the next four subsections are what it costs.
 
 ##### Order, so that the result is a function of the document
 
@@ -219,6 +220,23 @@ answers in document order; a forced expansion runs to completion before its
 requester resumes. Nothing about the result may depend on which element happened
 to be visited first, and specifying the order is how that is guaranteed rather
 than hoped for — §7 depends on it.
+
+**AN ELEMENT IS NEVER EXPANDED BEFORE ITS ANCESTORS ARE.** Pre-order gives that
+for the base walk, and `ctx.expand(X)` is held to it too: forcing `X` first
+forces every unexpanded custom element above `X`, outermost first, and then
+`X`. So an expansion never lands inside a parent that has not run yet, and no
+expander is handed children that a later expansion is about to replace.
+
+The alternative — force `X` where it sits and let its ancestors catch up — is
+what makes the disconnection case below common rather than exotic, because the
+only mutation an expander can make outside itself is to replace its own
+children. Expanding outermost-first means that by the time an element runs, the
+tree above it is settled.
+
+An element whose expander **declined a shadow root** (§2.0) is expanded, and
+counts as expanded here. The optional shadow root is what lets a component be
+a pure content normaliser, and top-down would stall on one if declining did not
+count.
 
 ##### Cycles are an error, named
 
@@ -235,9 +253,13 @@ any expander can make outside itself. It follows — and this is worth stating a
 a bound rather than a warning — that **a requester can be disconnected only by
 expanding one of its own ancestors.** Nothing else can orphan it.
 
-That case is real and is exactly the contextual one: `<x-tab>` asks its
-`<x-tabs>` ancestor to expand, and `<x-tabs>` rewrites its children into a
-normalised form that does not include this `<x-tab>`.
+**Outermost-first makes that nearly unreachable**, which is most of why the
+order is specified: `<x-tab>` asking its `<x-tabs>` ancestor to expand finds it
+already expanded, so the rewrite that would have orphaned the tab happened
+before the tab was ever reached. What is left is the case where an ancestor is
+reachable but was skipped — nothing is registered for it, so it was never a
+candidate — and an expander then registers nothing and forces it anyway. The
+rule below covers that rather than being the common path.
 
 So `ctx.expand`'s continuation is handed a result, not a value:
 
@@ -959,6 +981,20 @@ Six rules, each a decision:
    guarantees that identical inputs give identical output (§7); whether
    `org://thing` is the same bytes tomorrow is not something nome can promise,
    and it says so rather than implying otherwise.
+7. **What is cached is the PARSED form, not only the bytes.** A stylesheet
+   reached twice is tokenized and parsed once, and the second reference gets
+   the arena that already holds it. Same for a decoded image and a parsed font.
+
+   This is a rule rather than an optimisation because of what §2.0 makes
+   ordinary: a component vocabulary links its stylesheet from **every
+   instance**, so a document with four hundred `<x-card>`s reaches the same
+   sheet four hundred times. Caching only the bytes would make that four
+   hundred parses of the same bytes — the same work, arrived at four hundred
+   times, producing four hundred identical arenas.
+
+   The key is the **resolved URL**, which is the same key rule 4 uses, so the
+   two caches answer the same question at two depths and cannot disagree about
+   what "the same resource" means.
 
 Resolution is also where the resource limits of §5.5 are enforced, because it is
 the one place every byte enters.

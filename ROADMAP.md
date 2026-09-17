@@ -1728,8 +1728,48 @@ live with it.
     back, unioned with what the reading engine has registered, and two of
     them in one document an error naming both. That is P2.15's, which owns
     both annotations.
-- [ ] **P2.13 — The expansion context**: `attr`, `children`, `ancestors`,
+- [~] **P2.13 — The expansion context**: `attr`, `children`, `ancestors`,
   `closest`, `query`, `live`.
+  - [x] **The six questions about a tree that is already there**,
+    `kin/expand.kin`, plus `root-of` — `getRootNode()`, which the other four
+    turn out to need. They are in kin and not in each host because the
+    answers have to be the same in four languages and because two of them
+    have an ORDER that SPEC §7 depends on; a host walking the tree itself
+    would be a fifth implementation of document order, and the first to
+    disagree would do it silently.
+
+    **`ancestors` crosses a shadow boundary and `root-of` stops at one**,
+    and that is not a contradiction: a shadow root's parent is its host, so
+    an element inside expanded output is still inside the element that
+    produced it — but the tree it is rooted in is the shadow root its
+    expander wrote. `live` walks past a shadow root for the same reason
+    `ancestors` does. See D180.
+
+    Gate: `bb selectors`, 25 rows in `test/selectors/expand.json`, and both
+    directions verified to fail — a `root-of` that does not stop at a
+    shadow root, and an `ancestors` built furthest-first. In the identity
+    gate, which asks all three walks of EVERY element in the arena rather
+    than of one the gate picked: an index into an arena is the kind of
+    constant that goes stale quietly.
+  - [ ] `state`, `expand`, `resource` and `acquire`, which may have to WAIT
+    and are continuation-passing for it — P2.14 and P2.16.
+  - [ ] `attr` reaching an expander: `attr-named` answers the attribute
+    record and the host reads the value off it, which is the shape, but
+    nothing calls it until there is an expander to call it from.
+  - [x] **SPEC §2.0.2 amended: an element is never expanded before its
+    ancestors are.** Pre-order gave that for the base walk and
+    `ctx.expand(X)` did not — it forced `X` where it sat. Forcing now
+    expands every unexpanded custom element above `X`, outermost first, so
+    an expansion never lands inside a parent that has not run and no
+    expander is handed children a later expansion is about to replace. It
+    is also what makes the disconnection case exotic rather than common,
+    since the only mutation an expander can make outside itself is to
+    replace its own children. "Demand-driven, not a top-down sweep" is now
+    "demand-driven WITHIN a top-down order". See D181.
+  - [x] **SPEC §2.0's optional shadow root is load-bearing for that**, and
+    §2.0.2 now says so where the order is stated: an element whose expander
+    declined a shadow root is expanded and counts as expanded, or top-down
+    would stall on every component that is a pure content normaliser.
 - [ ] **P2.14 — Continuations** (SPEC §2.0.3). `state`, `expand`, `resource`,
   `acquire` are continuation-passing; blocking hosts invoke `k` inline.
 - [ ] **P2.15 — Annotations.** `<!--nome:registry-->` and `<!--nome:expanded-->`,
@@ -1745,6 +1785,14 @@ live with it.
 - [ ] **P2.20 — The resolve phase.** Every referenced URL fetched; every image's
   intrinsic metadata; **the font set closure** (SPEC §2.1) so stage 2 never needs
   a font it does not hold. The registry it fetches through is P2.2's.
+  - [ ] **The PARSED form is cached, not only the bytes** — SPEC §5.3 rule 7,
+    added this iteration. A component vocabulary links its stylesheet from
+    every instance, so a document with four hundred `<x-card>`s reaches the
+    same sheet four hundred times; caching only the bytes makes that four
+    hundred parses of identical bytes producing four hundred identical
+    arenas. Keyed by the RESOLVED URL, the same key rule 4 already uses, so
+    the two caches cannot disagree about what the same resource is. Applies
+    to a decoded image and a parsed font too. See D182.
   - [ ] **`<base href>` overrides the config's base URL** — SPEC §5.3 rule 3's
     second half, left here because it needs a parsed document and P2.2 does
     not have one.
@@ -2046,6 +2094,9 @@ would rather kin stayed still).
 | [ ] | D177 | `hwb()`'s white and black are NOT clamped before the grey is taken | The spec's algorithm divides the white by the white plus the black, and clamping each to 100% first throws the RATIO away: `hwb(0 200% 100%)` is the grey two thirds of the way up, and clamped it is the grey halfway up. The clamp belongs at the end, where every channel is clamped to the sRGB range anyway |
 | [ ] | D178 | A math function standing in a colour channel is a NUMBER and only a number, and the colour half of `nome.cssvalues` moved below the math half so it could call it | The math layer has two sorts, number and length. A percentage inside a `calc()` resolves against a BASIS, and a colour channel's basis is its own range, which nothing has told the math layer about — so `rgb(calc(50%), 0%, 0%)` is refused rather than guessed at. A `calc()` hue is refused for the same shape of reason: an angle is a type nome has not got. The move is kin's rule showing through — a function must be defined before a use that cannot defer — and it cost six shared helpers being hoisted above both halves; `bb color`'s Color 3 rows are the proof the move changed nothing |
 | [ ] | D179 | `:defined` is decided by ONE test — is this a valid custom element name that nothing registered — and nome keeps no list of known element names | `:defined` matches an element that is not an undefined custom element, and a name that cannot be a custom element name can never be one: `<foo>` is an `HTMLUnknownElement`, which is defined and always was. A list of known HTML, SVG and MathML elements would be a list to get wrong, and the parser's tag table is not one — it holds the 166 names tree construction tests for, not every element there is. What the rule does need is HTML's `valid custom element name` production written out, `PCENChar` ranges and all, and the eight names the spec reserves — `font-face`, `missing-glyph` and the rest, which have dashes and are ordinary SVG and MathML elements |
+| [ ] | D180 | `ancestors` CROSSES a shadow boundary and `root-of` STOPS at one, and `live` crosses it too | A shadow root's parent is its host, so an element inside expanded output is genuinely inside the element that produced it — an `<x-figref>` written by an `<x-figure>`'s expander is still inside that figure, and a contextual expander that could not see that would be useless. But the TREE it is rooted in is the shadow root, which is what makes it a tree of its own and what `:host` and `::slotted()` are about. Two questions, two answers, and naming them separately is cheaper than one function with a flag |
+| [ ] | D181 | An element is NEVER EXPANDED BEFORE ITS ANCESTORS ARE, and `ctx.expand(X)` expands the chain above `X` outermost-first rather than reaching under it | SPEC §2.0.2 gave pre-order for the base walk and left a forced expansion to run "wherever it sits", which lets a child's expansion land inside a parent that has not run — and then be replaced when the parent does. Outermost-first removes that, and it nearly removes the disconnection case with it: the only mutation an expander can make outside itself is to replace its own children, so a requester can only be orphaned by an ancestor, and under this order an ancestor has already run by the time the requester is reached. It needs §2.0's optional shadow root to count as expanded, or a component that declines one would stall the order |
+| [ ] | D182 | What a resource cache holds is the PARSED FORM and not only the bytes, keyed by the resolved URL | §2.0 makes it ordinary for a component vocabulary to link its stylesheet from every instance, so the same sheet is reached once per element rather than once per document. Caching bytes alone turns four hundred `<x-card>`s into four hundred parses of identical bytes and four hundred identical arenas. The key is the one rule 4 already uses, so the two caches answer the same question at two depths and cannot disagree about what "the same resource" means |
 | [ ] | D126 | The flattened tree answers a node's CHILDREN, not its successor | A flattened `next sibling` would have to know how the node was reached -- as a slot's assignment or as a plain child -- and there is nowhere to keep that. Children at a time needs no memory of the walk, and it is the shape layout wants: a box tree is built from a node's children |
 | [ ] | D125 | A slot's assignment is stored ONE WAY and derived the other | `slotof[n]` is the slot a node went to; a slot's list is the host's children whose `slotof` is that slot, in tree order. Storing the list as well would be storing the same fact twice, and two copies of a fact are a chance for them to disagree -- which is the bug an arena is supposed to make impossible |
 | [ ] | D124 | A pipeline's exit status is the gate, and reading its tail is not | The identity gate had been failing on the Rust arm for a commit, because `check … \| tail -3` shows three of four targets and the pipeline's status is `tail`'s. The rule is to read what the gate RETURNS; a gate whose output is skimmed is a gate that has been turned off |

@@ -1,0 +1,263 @@
+;; P2.13: the expansion context's questions about the DOCUMENT.
+;;
+;; SPEC 2.0.2 hands an expander a context, and the context can reach the rest
+;; of the tree:
+;;
+;;     ctx.attr(name)          this element's attributes
+;;     ctx.children()          its light children
+;;     ctx.ancestors()         enclosing elements, nearest first
+;;     ctx.closest(selector)   the nearest matching ancestor
+;;     ctx.query(selector)     matching elements, in DOCUMENT ORDER
+;;     ctx.live()              am I still in the tree?
+;;
+;; Those six are questions about a tree that is already there, and they are
+;; here. The other four -- `state`, `expand`, `resource`, `acquire` -- may have
+;; to WAIT, are continuation-passing for that reason, and belong to P2.14 and
+;; P2.16 with the fixpoint that drives them.
+;;
+;; THEY ARE IN KIN RATHER THAN IN EACH HOST because the answers have to be the
+;; same in four languages and because two of them have an ORDER that SPEC 7
+;; depends on. A host that walked the tree itself would be a fifth
+;; implementation of document order, and the first one to disagree would do it
+;; silently.
+;;
+;; NOTHING HERE ALLOCATES. A question with more than one answer fills a `Cells`
+;; the caller owns, and answers how many it put there -- the same shape
+;; `propname/expand` uses for a shorthand's longhands.
+(ns nome.expand
+  (:require [nome.lang :refer [I32 Blob Cells]]
+            [nome.port :refer [cells-len cells-at cells-push cells-drop]]
+            [nome.dom :refer [nf-kind nf-parent nf-first nf-next nf-shadow
+                              nk-element nk-document nk-fragment nk-shadow
+                              node-at node-count first-child nf-attrs
+                              af-name af-name-span
+                              af-value af-value-span af-next attr-at]]
+            [nome.selectors :refer [matches]]
+            [kin.lang :refer [defn declarefn return let set while if comment do
+                              + - * < > <= >= == != quot]]))
+
+(declarefn query-into)
+(declarefn run-eq)
+
+;; ------------------------------------------------------------ `ctx.attr`
+
+(defn ^:pub ^I32 attr-named [^Cells nodes ^Cells attrs ^Cells text ^I32 el
+                             ^I32 at ^I32 span]
+  (comment "The attribute record whose name is the run at `at`, or -1. The")
+  (comment "caller reads the value off it with `af-value` and")
+  (comment "`af-value-span`, because an attribute's value is a RUN and")
+  (comment "answering it as one integer would mean copying it.")
+  (comment "")
+  (comment "COMPARED AS INTERNED, not as written: the parser lowercases an")
+  (comment "HTML attribute name and decodes its escapes on the way in, so")
+  (comment "both sides of this comparison are already the same shape and")
+  (comment "there is nothing left to fold here.")
+  (let [^:mut ^I32 a (node-at nodes el (nf-attrs))]
+    (while (>= a 0)
+      (do (if (== (run-eq text (attr-at attrs a (af-name))
+                          (attr-at attrs a (af-name-span)) at span) 1)
+            (return a))
+          (set a (attr-at attrs a (af-next)))))
+    (return -1)))
+
+(defn ^I32 run-eq [^Cells text ^I32 a ^I32 alen ^I32 c ^I32 clen]
+  (comment "Two runs of the arena, code point by code point.")
+  (if (!= alen clen)
+    (return 0))
+  (let [^:mut ^I32 k 0]
+    (while (< k alen)
+      (do (if (!= (cells-at text (+ a k)) (cells-at text (+ c k)))
+            (return 0))
+          (set k (+ k 1))))
+    (return 1)))
+
+;; -------------------------------------------------------- `ctx.children`
+
+(defn ^:pub ^I32 children [^:mut ^Cells out ^Cells nodes ^I32 el]
+  (comment "The LIGHT children -- an element's child elements in tree order.")
+  (comment "Answers how many.")
+  (comment "")
+  (comment "ELEMENTS, NOT NODES. What an expander does with its children is")
+  (comment "read them as components -- `<x-tabs>` looks at its `<x-tab>`s --")
+  (comment "and the whitespace between two elements is not one of them. A")
+  (comment "context that needs the text has the element and the arena.")
+  (comment "")
+  (comment "LIGHT, so the shadow root is not walked into: `nf-shadow` is a")
+  (comment "second edge out of an element and this follows the first. An")
+  (comment "expander asking for its children is asking what it was given,")
+  (comment "not what it has since produced.")
+  (cells-drop out 0)
+  (let [^:mut ^I32 c (first-child nodes el)]
+    (while (>= c 0)
+      (do (if (== (node-at nodes c (nf-kind)) (nk-element))
+            (cells-push out c))
+          (set c (node-at nodes c (nf-next)))))
+    (return (cells-len out))))
+
+;; ------------------------------------------------------- `ctx.ancestors`
+
+(defn ^:pub ^I32 ancestors [^:mut ^Cells out ^Cells nodes ^I32 el]
+  (comment "The enclosing elements, NEAREST FIRST, which is the order SPEC")
+  (comment "2.0.2 states and the order the question wants: an `<x-tab>`")
+  (comment "looking for its `<x-tabs>` wants the closest one.")
+  (comment "")
+  (comment "IT CROSSES A SHADOW BOUNDARY, because `nf-parent` on a shadow")
+  (comment "root is the host and the host is genuinely an ancestor -- an")
+  (comment "expander running inside expanded output is still inside the")
+  (comment "element that produced it. The shadow root itself is not an")
+  (comment "element and so is not listed; the host is the next entry.")
+  (cells-drop out 0)
+  (let [^:mut ^I32 p (node-at nodes el (nf-parent))]
+    (while (>= p 0)
+      (do (if (== (node-at nodes p (nf-kind)) (nk-element))
+            (cells-push out p))
+          (set p (node-at nodes p (nf-parent)))))
+    (return (cells-len out))))
+
+(defn ^:pub ^I32 closest [^Cells nodes ^Cells attrs ^Cells text ^Blob b
+                          ^Cells toks ^Cells prog ^:mut ^Cells bounds
+                          ^I32 el ^I32 root ^Cells slotof ^Cells reg
+                          ^I32 scope]
+  (comment "The nearest ancestor matching the compiled selector, or -1.")
+  (comment "")
+  (comment "THE ELEMENT ITSELF FIRST, which is what `closest` means in the")
+  (comment "DOM and is not what the name suggests to everyone: `el.closest")
+  (comment "(\"div\")` on a `<div>` answers that div. An expander asking")
+  (comment "`closest(\"x-tabs\")` from an `<x-tabs>` gets itself, and that")
+  (comment "is the answer the DOM gives.")
+  (let [^:mut ^I32 n el]
+    (while (>= n 0)
+      (do (if (== (node-at nodes n (nf-kind)) (nk-element))
+            (if (== (matches nodes attrs text b toks prog bounds n root
+                             slotof reg scope) 1)
+              (return n)))
+          (set n (node-at nodes n (nf-parent)))))
+    (return -1)))
+
+;; ----------------------------------------------------------- `ctx.query`
+
+(defn ^:pub ^I32 query [^:mut ^Cells out ^Cells nodes ^Cells attrs ^Cells text
+                        ^Blob b ^Cells toks ^Cells prog ^:mut ^Cells bounds
+                        ^I32 from ^I32 root ^Cells slotof ^Cells reg
+                        ^I32 scope]
+  (comment "Every element under `from` that matches, in DOCUMENT ORDER.")
+  (comment "Answers how many.")
+  (comment "")
+  (comment "THE ORDER IS THE POINT, and SPEC 2.0.2 says so in those words:")
+  (comment "nothing about an expansion may depend on which element the")
+  (comment "traversal reached first, and a query that answered in any other")
+  (comment "order would make that depend on it. Depth-first and pre-order,")
+  (comment "which is the order the document is written in.")
+  (comment "")
+  (comment "`from` IS SEARCHED TOO when it is an element, for the same")
+  (comment "reason `closest` starts at the element: a query rooted at a")
+  (comment "subtree is a query about that subtree.")
+  (cells-drop out 0)
+  (query-into out nodes attrs text b toks prog bounds from root slotof reg
+              scope)
+  (return (cells-len out)))
+
+(defn ^I32 query-into [^:mut ^Cells out ^Cells nodes ^Cells attrs ^Cells text
+                       ^Blob b ^Cells toks ^Cells prog ^:mut ^Cells bounds
+                       ^I32 n ^I32 root ^Cells slotof ^Cells reg ^I32 scope]
+  (comment "The walk `query` runs, without the clearing -- so the recursion")
+  (comment "does not empty what it has already found.")
+  (if (== (node-at nodes n (nf-kind)) (nk-element))
+    (if (== (matches nodes attrs text b toks prog bounds n root slotof reg
+                     scope) 1)
+      (cells-push out n)))
+  (let [^:mut ^I32 c (first-child nodes n)]
+    (while (>= c 0)
+      (do (query-into out nodes attrs text b toks prog bounds c root slotof
+                      reg scope)
+          (set c (node-at nodes c (nf-next))))))
+  (return 0))
+
+;; ------------------------------------------------------------ the root
+
+(defn ^:pub ^I32 root-of [^Cells nodes ^I32 el]
+  (comment "`getRootNode()`: up the tree until a DOCUMENT or a SHADOW ROOT,")
+  (comment "and the node itself when it has no parent at all.")
+  (comment "")
+  (comment "WHERE THE WALK STOPS IS THE POINT. A shadow root is a root, so an")
+  (comment "element inside expanded output is rooted at the shadow root its")
+  (comment "expander wrote and not at the document -- which is what makes it")
+  (comment "a tree of its own, and what `:host` and `::slotted()` are about.")
+  (comment "In the serialized form that root is written as a")
+  (comment "`<template shadowrootmode>`; here it is the node the parse")
+  (comment "attached, which is the same thing on the other side of a parse.")
+  (comment "")
+  (comment "NOT THE SAME QUESTION AS `live`. `live` walks PAST a shadow root,")
+  (comment "because a shadow root's parent is its host and the host is still")
+  (comment "in the document; this one stops there.")
+  (let [^:mut ^I32 n el]
+    (while (>= n 0)
+      (do (let [^I32 k (node-at nodes n (nf-kind))]
+            (if (== k (nk-document)) (return n))
+            (if (== k (nk-shadow)) (return n))
+            (if (== k (nk-fragment)) (return n)))
+          (let [^I32 p (node-at nodes n (nf-parent))]
+            (if (< p 0)
+              (return n))
+            (set n p))))
+    (return -1)))
+
+;; ------------------------------------------------------------ `ctx.live`
+
+(defn ^:pub ^I32 live [^Cells nodes ^I32 el ^I32 root]
+  (comment "Is this node still in the tree?")
+  (comment "")
+  (comment "ASKED BY WALKING UP TO THE ROOT, not by a flag, because there is")
+  (comment "no moment at which something could set one: an expander")
+  (comment "disconnects a requester by REPLACING ITS OWN CHILDREN (SPEC")
+  (comment "2.0.2), which detaches a subtree without touching anything")
+  (comment "inside it. What changes is the path out, so the path out is what")
+  (comment "is checked.")
+  (comment "")
+  (comment "A DETACHED NODE'S PARENT IS -1 and the walk stops there. So does")
+  (comment "a walk that reaches a document or a fragment that is not this")
+  (comment "root -- an orphaned subtree still has a top, and the question is")
+  (comment "whether that top is the document being expanded.")
+  (let [^:mut ^I32 n el]
+    (while (>= n 0)
+      (do (if (== n root)
+            (return 1))
+          (set n (node-at nodes n (nf-parent)))))
+    (return 0)))
+
+;; ------------------------------------------------------------- the probe
+
+(defn ^I32 mix-run [^Cells out ^I32 n]
+  (comment "The list `out` holds, as one integer -- members and order both,")
+  (comment "because a count alone would not catch a list built backwards.")
+  (let [^:mut ^I32 acc n
+        ^:mut ^I32 k 0]
+    (while (< k n)
+      (do (set acc (+ (* acc 31) (cells-at out k)))
+          (set k (+ k 1))))
+    (return acc)))
+
+(defn ^:pub ^I32 probe [^:mut ^Cells out ^Cells nodes ^I32 root]
+  (comment "Through the identity gate: the three walks that take no selector,")
+  (comment "asked of EVERY element in the arena rather than of one the gate")
+  (comment "picked. Picking one would mean picking an index, and an index")
+  (comment "into an arena is the kind of constant that goes stale quietly")
+  (comment "when the document above it changes by a node.")
+  (comment "")
+  (comment "`closest` and `query` are not here because they need a compiled")
+  (comment "selector, and the selector engine is already in the gate twice")
+  (comment "over -- what they add is the walk, which these three cover.")
+  (let [^I32 n (node-count nodes)
+        ^:mut ^I32 acc 7
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (if (== (node-at nodes i (nf-kind)) (nk-element))
+            (let [^I32 kids (children out nodes i)
+                  ^I32 kmix (mix-run out kids)
+                  ^I32 ups (ancestors out nodes i)
+                  ^I32 umix (mix-run out ups)]
+              (set acc (+ (* acc 33)
+                          (+ (* kmix 7)
+                             (+ (* umix 3) (live nodes i root)))))))
+          (set i (+ i 1))))
+    (return acc)))

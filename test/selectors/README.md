@@ -43,8 +43,8 @@ one exclusions file, all three stated on every run:
 
 ## nome's own fixtures — transcribed, not vendored
 
-Five files: `shadow.json`, `nested.json`, `parts.json`,
-`pseudoelements.json` and `defined.json`. All have the same shape — one
+Six files: `shadow.json`, `nested.json`, `parts.json`,
+`pseudoelements.json`, `defined.json` and `expand.json`. All have the same shape — one
 document, an optional list of selectors that must be REFUSED, then rows of
 selector, scope and expected ids — and the harness counts them separately from
 the vendored rows and says so on every run. That is weaker evidence than a
@@ -122,6 +122,26 @@ they are the cases a reader would get wrong: `<x-Card>` is **lowercased** by
 the parser and so *is* the registered `x-card`, and `<x-✓>` is a tag name the
 parser accepts and `PCENChar` does not — so it is not a custom element name,
 and is defined.
+
+### `expand.json`
+
+Not selectors at all — the expansion context's questions about the document
+(SPEC §2.0.2), which live in `nome.expand` and which no web corpus asks
+because `ctx.children`, `ctx.ancestors`, `ctx.closest`, `ctx.query`,
+`ctx.live` and `root-of` are nome's API rather than the DOM's. They are here
+because the harness already builds a document and names its elements by `id`,
+and a second harness to ask five questions would be a second harness.
+
+A row carries a `kind` and a `from`. The document nests a component vocabulary
+and puts part of it inside a declarative shadow root, because the case the
+whole design turns on is an ancestor walk crossing that boundary: `#ref` is
+inside `#fig`'s shadow tree, its ancestors run out through the host to
+`<html>`, and its **root** is the shadow root rather than the document.
+
+`detach` names elements to disconnect before the rows run. A parse cannot
+produce a detached node, and `ctx.live` is the one question whose whole
+subject is one — an expander disconnects a requester by replacing its own
+children (SPEC §2.0.2), and this stands in for that.
 
 ### `pseudoelements.json`
 
