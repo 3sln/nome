@@ -16,7 +16,8 @@
 
 ;; How many times the projection fixpoint may go round (SPEC 2.2).
 (defn ^:pub ^I32 lk-rounds [] (return 0))
-;; How deep expansion may nest (SPEC 2.0.3). Not wired: nothing expands yet.
+;; How deep expansion may nest (SPEC 2.0.3), counted where the expansion
+;; stack is PUSHED -- which is the one place nesting grows.
 (defn ^:pub ^I32 lk-depth [] (return 1))
 ;; How many nodes one document may hold.
 (defn ^:pub ^I32 lk-nodes [] (return 2))
@@ -28,3 +29,10 @@
 ;; hundred-megabyte font inside a sixty-four-megabyte budget should say which
 ;; resource was too big, not that the document was.
 (defn ^:pub ^I32 lk-resource [] (return 5))
+;; How many expansions one RUN may perform, which is the other half of SPEC
+;; 2.0's "bounded by a depth limit and a total expansion budget". Depth alone
+;; does not bound a document whose expanders each answer two more elements at
+;; the same depth, and a budget alone does not bound one that nests forever
+;; while the tree stays small. Counted where an expansion is APPLIED, because
+;; that is the one place the number of them grows.
+(defn ^:pub ^I32 lk-expansions [] (return 6))

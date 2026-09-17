@@ -27,7 +27,7 @@
 (ns nome.expand
   (:require [nome.lang :refer [I32 Blob Cells]]
             [nome.port :refer [blob-len cells-len cells-at cells-push
-                               cells-drop]]
+                               cells-drop cells-set limit-of limit-breach]]
             [nome.dom :refer [nf-kind nf-parent nf-first nf-next nf-shadow
                               nf-shadow-mode nf-start nf-span nf-tag nf-ns
                               nk-comment
@@ -43,6 +43,7 @@
             [nome.registry :refer [register]]
             [nome.annot :refer [write-expanded expanded-at]]
             [nome.tree :refer [build-fragment sr-open]]
+            [nome.limits :refer [lk-depth lk-expansions]]
             [kin.lang :refer [defn declarefn return let set while if comment do
                               + - * < > <= >= == != quot rem]]))
 
@@ -432,6 +433,137 @@
           ^I32 first (first-child nodes el)]
       (insert-before nodes el cn first)
       (return cn))))
+
+;; ================================================================ the driver
+;;
+;; THE HOST OWNS THE LOOP AND KIN OWNS THE ORDER, which is the same division
+;; the rest of nome draws and is what SPEC 2.0.3 means by "a host that can
+;; block never sees a continuation": the host holds the stack, so an expander
+;; that has to wait waits in host code and the core never knows.
+;;
+;; What the host cannot be trusted with is the ORDER, because SPEC 7 depends on
+;; it and four loops would be four chances to get it wrong. So this is a STATE
+;; MACHINE rather than a pair of helpers -- the host calls `xd-next`, runs
+;; whatever `xd-next` names, and calls `xd-apply`; it cannot expand something
+;; out of turn, skip the cycle check or forget to count, because none of those
+;; is its to do.
+;;
+;;     (xd-init state root)
+;;     loop: el = (xd-next state reg was nodes text)
+;;           el < 0            -> the fixpoint is reached
+;;           el = (xd-cycle)   -> a cycle, and the path is on the stack
+;;           otherwise         -> run the expander, then (xd-apply ... el ...)
+;;
+;; AND THE MARKUP COMES IN RATHER THAN OUT. An expander's answer is HTML, the
+;; parser reads a `Blob`, and `nome.lang` has no way to build one from an
+;; arena -- so the host passes the three parts to `xd-apply` as blobs it owns.
+;; That is also why there is no `expander-run` port form: the call that would
+;; have needed one goes the other way.
+
+(defn ^:pub ^I32 xf-count [] (return 0))
+(defn ^:pub ^I32 xf-root [] (return 1))
+(defn ^:pub ^I32 xf-header [] (return 2))
+
+(defn ^:pub ^I32 xd-cycle [] (return -2))
+
+(defn ^:pub ^I32 xd-init [^:mut ^Cells state ^I32 root]
+  (comment "The driver's state: a count, the document root, and above the")
+  (comment "header the EXPANSION STACK -- the elements whose expansion is")
+  (comment "under way, outermost first. The stack is the cycle check and the")
+  (comment "depth at once, and it is the PATH a cycle error names.")
+  (cells-drop state 0)
+  (cells-push state 0)
+  (cells-push state root)
+  (return 0))
+
+(defn ^:pub ^I32 xd-depth [^Cells state]
+  (return (- (cells-len state) (xf-header))))
+
+(defn ^:pub ^I32 xd-at [^Cells state ^I32 i]
+  (comment "One element of the path, outermost first. What a cycle error has")
+  (comment "to name is every element on it (SPEC 2.0.2), and the host does")
+  (comment "the naming because the wording is the host's everywhere else.")
+  (return (cells-at state (+ (xf-header) i))))
+
+(defn ^I32 on-path [^Cells state ^I32 el]
+  (let [^I32 n (xd-depth state)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (if (== (xd-at state i) el)
+            (return 1))
+          (set i (+ i 1))))
+    (return 0)))
+
+(defn ^I32 xd-push [^:mut ^Cells state ^I32 el]
+  (comment "Onto the path, with the DEPTH limit counted here -- the one place")
+  (comment "nesting grows (D150).")
+  (cells-push state el)
+  (let [^I32 deep (xd-depth state)]
+    (if (> deep (limit-of (lk-depth)))
+      (limit-breach (lk-depth) deep)))
+  (return el))
+
+(defn ^:pub ^I32 xd-next [^:mut ^Cells state ^Cells reg ^Cells was
+                          ^Cells nodes ^Cells text]
+  (comment "The next element to expand, pushed onto the path. -1 when the")
+  (comment "fixpoint is reached.")
+  (comment "")
+  (comment "THE PATH IS EMPTY BY THE TIME THIS IS CALLED AGAIN, because")
+  (comment "`xd-apply` pops it -- the base walk is one element at a time and")
+  (comment "the path only grows when an expander FORCES another (`xd-force`).")
+  (let [^I32 el (next-pending reg was nodes text (cells-at state (xf-root)))]
+    (if (< el 0)
+      (return -1))
+    (return (xd-push state el))))
+
+(defn ^:pub ^I32 xd-force [^:mut ^Cells state ^Cells reg ^Cells was
+                           ^Cells nodes ^Cells text ^I32 el]
+  (comment "`ctx.expand(X)`: which element to run now in order to satisfy a")
+  (comment "request for `el`.")
+  (comment "")
+  (comment "OUTERMOST FIRST (SPEC 2.0.2, amended), so forcing a deep element")
+  (comment "expands the chain above it rather than reaching under it -- which")
+  (comment "is what keeps an expansion from landing inside a parent that has")
+  (comment "not run.")
+  (comment "")
+  (comment "A CYCLE IS REFUSED AND NOT BROKEN. `xd-cycle` is the answer when")
+  (comment "the element is already on the path, and the path is still there")
+  (comment "for the host to name: breaking a cycle arbitrarily, or letting X")
+  (comment "answer \"absent\", would make the output depend on which element")
+  (comment "the traversal reached first, which is the one thing SPEC 7")
+  (comment "cannot allow.")
+  (let [^I32 want (outermost-pending reg was nodes text el)]
+    (if (== (on-path state want) 1)
+      (return (xd-cycle)))
+    (if (== (pending reg was nodes text want) 0)
+      (return -1))
+    (return (xd-push state want))))
+
+(defn ^:pub ^I32 xd-apply
+  [^:mut ^Cells state ^:mut ^Cells nodes ^:mut ^Cells attrs ^:mut ^Cells text
+   ^:mut ^Cells stack ^:mut ^Cells st ^:mut ^Cells afe ^:mut ^Cells toks
+   ^:mut ^Cells scratch ^I32 el ^I32 flags ^Blob shadow ^Blob kids
+   ^Blob state-blob]
+  (comment "An answer applied, the expansion counted, and the element popped")
+  (comment "off the path. Answers the element.")
+  (comment "")
+  (comment "THE COUNT IS HERE because this is the one place the NUMBER of")
+  (comment "expansions grows, the way `xd-push` is the one place the nesting")
+  (comment "does. Depth alone would not bound a document whose expanders")
+  (comment "each answer two more elements at the same depth, and a budget")
+  (comment "alone would not bound one that nests forever while the tree")
+  (comment "stays small -- so SPEC 2.0 asks for both and both are counted")
+  (comment "where they grow.")
+  (apply-answer nodes attrs text stack st afe toks scratch el flags shadow
+                kids state-blob)
+  (let [^I32 n (+ (cells-at state (xf-count)) 1)]
+    (cells-set state (xf-count) n)
+    (if (> n (limit-of (lk-expansions)))
+      (limit-breach (lk-expansions) n)))
+  (let [^I32 top (cells-len state)]
+    (if (> top (xf-header))
+      (cells-drop state (- top 1))))
+  (return el))
 
 ;; ------------------------------------------------------------- the probe
 

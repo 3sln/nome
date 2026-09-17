@@ -26,3 +26,7 @@ func LkPages() int32 {
 func LkResource() int32 {
 	return 5
 }
+
+func LkExpansions() int32 {
+	return 6
+}

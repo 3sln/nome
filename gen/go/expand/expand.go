@@ -6,6 +6,7 @@ package expand
 import (
 	"nome/annot"
 	"nome/dom"
+	"nome/limits"
 	"nome/port"
 	"nome/registry"
 	"nome/selectors"
@@ -395,6 +396,130 @@ func annotate(nodes *port.Cells, text *port.Cells, scratch *port.Cells, el int32
 	var first int32 = dom.FirstChild(nodes, el)
 	dom.InsertBefore(nodes, el, cn, first)
 	return cn
+}
+
+func XfCount() int32 {
+	return 0
+}
+
+func XfRoot() int32 {
+	return 1
+}
+
+func XfHeader() int32 {
+	return 2
+}
+
+func XdCycle() int32 {
+	return -2
+}
+
+func XdInit(state *port.Cells, root int32) int32 {
+	// The driver's state: a count, the document root, and above the
+	// header the EXPANSION STACK -- the elements whose expansion is
+	// under way, outermost first. The stack is the cycle check and the
+	// depth at once, and it is the PATH a cycle error names.
+	port.CellsDrop(state, 0)
+	port.CellsPush(state, 0)
+	port.CellsPush(state, root)
+	return 0
+}
+
+func XdDepth(state *port.Cells) int32 {
+	return port.CellsLen(state) - XfHeader()
+}
+
+func XdAt(state *port.Cells, i int32) int32 {
+	// One element of the path, outermost first. What a cycle error has
+	// to name is every element on it (SPEC 2.0.2), and the host does
+	// the naming because the wording is the host's everywhere else.
+	return port.CellsAt(state, XfHeader()+i)
+}
+
+func onPath(state *port.Cells, el int32) int32 {
+	var n int32 = XdDepth(state)
+	var i int32 = 0
+	for i < n {
+		if XdAt(state, i) == el {
+			return 1
+		}
+		i += 1
+	}
+	return 0
+}
+
+func xdPush(state *port.Cells, el int32) int32 {
+	// Onto the path, with the DEPTH limit counted here -- the one place
+	// nesting grows (D150).
+	port.CellsPush(state, el)
+	var deep int32 = XdDepth(state)
+	if deep > port.LimitOf(limits.LkDepth()) {
+		port.LimitBreach(limits.LkDepth(), deep)
+	}
+	return el
+}
+
+func XdNext(state *port.Cells, reg *port.Cells, was *port.Cells, nodes *port.Cells, text *port.Cells) int32 {
+	// The next element to expand, pushed onto the path. -1 when the
+	// fixpoint is reached.
+	//
+	// THE PATH IS EMPTY BY THE TIME THIS IS CALLED AGAIN, because
+	// `xd-apply` pops it -- the base walk is one element at a time and
+	// the path only grows when an expander FORCES another (`xd-force`).
+	var el int32 = NextPending(reg, was, nodes, text, port.CellsAt(state, XfRoot()))
+	if el < 0 {
+		return -1
+	}
+	return xdPush(state, el)
+}
+
+func XdForce(state *port.Cells, reg *port.Cells, was *port.Cells, nodes *port.Cells, text *port.Cells, el int32) int32 {
+	// `ctx.expand(X)`: which element to run now in order to satisfy a
+	// request for `el`.
+	//
+	// OUTERMOST FIRST (SPEC 2.0.2, amended), so forcing a deep element
+	// expands the chain above it rather than reaching under it -- which
+	// is what keeps an expansion from landing inside a parent that has
+	// not run.
+	//
+	// A CYCLE IS REFUSED AND NOT BROKEN. `xd-cycle` is the answer when
+	// the element is already on the path, and the path is still there
+	// for the host to name: breaking a cycle arbitrarily, or letting X
+	// answer "absent", would make the output depend on which element
+	// the traversal reached first, which is the one thing SPEC 7
+	// cannot allow.
+	var want int32 = OutermostPending(reg, was, nodes, text, el)
+	if onPath(state, want) == 1 {
+		return XdCycle()
+	}
+	if Pending(reg, was, nodes, text, want) == 0 {
+		return -1
+	}
+	return xdPush(state, want)
+}
+
+func XdApply(state *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, afe *port.Cells, toks *port.Cells, scratch *port.Cells, el int32, flags int32, shadow []byte, kids []byte, stateBlob []byte) int32 {
+	// An answer applied, the expansion counted, and the element popped
+	// off the path. Answers the element.
+	//
+	// THE COUNT IS HERE because this is the one place the NUMBER of
+	// expansions grows, the way `xd-push` is the one place the nesting
+	// does. Depth alone would not bound a document whose expanders
+	// each answer two more elements at the same depth, and a budget
+	// alone would not bound one that nests forever while the tree
+	// stays small -- so SPEC 2.0 asks for both and both are counted
+	// where they grow.
+	ApplyAnswer(nodes, attrs, text, stack, st, afe, toks, scratch, el, flags, shadow, kids, stateBlob)
+	var n int32 = port.CellsAt(state, XfCount()) + 1
+	port.CellsSet(state, XfCount(), n)
+	if n > port.LimitOf(limits.LkExpansions()) {
+		port.LimitBreach(limits.LkExpansions(), n)
+	}
+	var top int32 = port.CellsLen(state)
+	if top > XfHeader() {
+		port.CellsDrop(state, top-1)
+	}
+	return el
 }
 
 func mixRun(out *port.Cells, n int32) int32 {

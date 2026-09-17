@@ -680,7 +680,7 @@ live with it.
   sentinel, which required every caller to know that -8 meant `never
   converged`. Demonstrated by setting `NOME_LIMIT_ROUNDS=1`: all four breach
   with the same sentence.
-  - [x] **Five of SPEC §5.5's eight bounds count something**, and `bb limits`
+  - [x] **Seven of SPEC §5.5's eight bounds count something**, and `bb limits`
     is what says so. Each is wired at THE ONE PLACE the thing it bounds can
     grow, which is the only way a counter is not a second answer to a question
     something else already knows:
@@ -690,6 +690,8 @@ live with it.
     | layout iterations | `fixpoint/settle` | P2.5's first half |
     | document nodes | `dom/new-node` | every node in every tree comes through it |
     | pages | `fragment/paginate` | a page ends in exactly one place |
+    | expansion depth | `expand/xd-push` | the one place the expansion path gets longer |
+    | expansion count | `expand/xd-apply` | the one place the number of expansions grows |
     | run total bytes | the registry's `charge` | resolution is where every byte enters |
     | per-resource bytes | the same | a hundred-megabyte font inside a sixty-four-megabyte budget should say which RESOURCE was too big, not that the document was |
 
@@ -710,10 +712,15 @@ live with it.
     `PAGES` to `SHEETS` made it the only target that did not breach, and
     removing the counter from `paginate` made every target quiet where the
     gate wanted a name.
-  - [ ] **Three bounds still count nothing**, and the gate prints that on every
-    run rather than reporting only the five: **expansion depth** and
-    **expansion count** need P2.16's driver, and the **wall-clock budget per stage**
-    needs stage boundaries — there is no stage to bound until P2.20.
+    **Depth and count are both needed and neither implies the other**, which
+    is why SPEC §2.0 asks for both: depth alone does not bound a document
+    whose expanders each answer two more elements at the same depth, and a
+    budget alone does not bound one that nests forever while the tree stays
+    small.
+  - [ ] **One bound still counts nothing**, and the gate prints that on every
+    run rather than reporting only the seven: the **wall-clock budget per
+    stage** needs stage boundaries, and there is no stage to bound until
+    P2.20.
 
 ### Parsing
 
@@ -1849,12 +1856,33 @@ live with it.
     the walk over the whole of it, against a registry saying `v9` where the
     document's comment says `v3`, so all four answers are in one number.
     The shadow-root branch was defeated deliberately and seen red.
-  - [ ] **Calling an expander**, which needs the HOST PORT: a table from tag
-    name to expander, hand-written in four languages the way P2.2's resource
-    registry is, plus a port function the core calls. That is the piece
-    everything else here waits on, and it is the same shape the resource
-    registry already has — name the embedder's thing by a key, let the host
-    own the table (D185).
+  - [x] **The driver, and there is no expander port after all.** The call
+    that would have needed one goes the other way: an expander's answer is
+    HTML, the parser reads a `Blob`, and `nome.lang` has no way to build one
+    from an arena — so the host passes the three parts IN, to `xd-apply`,
+    as blobs it owns.
+
+    So the host owns the loop and kin owns the ORDER, which is the division
+    SPEC §2.0.3 already describes as "a host that can block never sees a
+    continuation": the host holds the stack, so an expander that waits waits
+    in host code. What the host cannot be trusted with is the order, because
+    SPEC §7 depends on it and four loops would be four chances to get it
+    wrong — so it is a STATE MACHINE and not a pair of helpers. `xd-next`,
+    run whatever it names, `xd-apply`. The host cannot expand out of turn,
+    skip the cycle check or forget to count, because none of those is its to
+    do. See D190.
+  - [x] **Cycle detection naming the path.** The expansion path IS the
+    stack, so `xd-force` answers `xd-cycle` when the element it would run is
+    already on it, and leaves the path in place for the host to read with
+    `xd-depth` and `xd-at`. kin detects and the host words it, which is
+    where the wording lives for `limit-breach` too. A cycle is REFUSED and
+    not broken: breaking one arbitrarily, or letting the element answer
+    "absent", would make the output depend on which element the traversal
+    reached first.
+  - [x] **Depth and budget limits**, counted at the two places those things
+    grow (D150) — `xd-push` and `xd-apply`. Both are in `bb limits` now,
+    with all four targets saying the same sentence, and both quiet at their
+    defaults.
   - [x] **Applying the answer**, `expand/apply-answer`. The three parts are
     independent and each optional, and ABSENT IS NOT EMPTY for the shadow:
     empty markup attaches an empty shadow root and the element renders
@@ -1876,11 +1904,11 @@ live with it.
   - [x] **`build` and `build-fragment` empty their scratch**, which is a
     contract change and a bug fix. See D189 — the row that found it is the
     only fixture with TWO parts in one answer.
-  - [ ] **Cycle detection naming the path**, which needs the expansion stack
-    the driver holds.
-  - [ ] **Depth and budget limits**, which are two of SPEC §5.5's three
-    bounds that still count nothing — and by D150 a limit is counted at the
-    one place the thing grows, which is the driver.
+  - [ ] **Disconnection results.** `ctx.expand` answers an outcome, a state
+    and a `live` flag (SPEC §2.0.2); `expand/live` answers the third and the
+    first two want the host's answer shape, which is P2.23's.
+  - [ ] **The embedder-facing registration API**, `config.expander(name,
+    expander, token?)` — the host half, which is P2.23's host layer.
 
 ### Cascade and resolve
 - [ ] **P2.17 — Cascade**: origin, importance, specificity, order, inheritance,
@@ -2209,6 +2237,7 @@ would rather kin stayed still).
 | [ ] | D187 | The expansion walk ENTERS SHADOW ROOTS, and a shadow root is visited after its host and BEFORE the host's light children | An expansion introduces custom elements into a shadow root and nowhere else — an expander's output is a shadow root — so a walk over child lists alone would reach the fixpoint with work left to do. Where the shadow content sits in document order is a question SPEC §2.0.2 does not ask, and any fixed order would be deterministic; this one is the order of the document nome would WRITE, since SPEC §2.0's own example serializes the `<template shadowrootmode>` before the light `<p>body</p>`. So "document order" means one thing whether it is asked of the tree or of the text, which is the property worth having |
 | [ ] | D188 | An expander's answer is applied CHILDREN FIRST, then the shadow root, then the annotation — and the order is not free | The annotation has to end up the FIRST child (SPEC §2.0.1), so it is written after the children it precedes rather than before them. The shadow root sits between the two in the serialized form but is not a child at all — it hangs off `nf-shadow` — so replacing the children cannot disturb it and the two steps are independent. Both an author's shadow root and an older annotation are replaced, which SPEC says of the first in those words: the expander is the authority on what this element's shadow should be |
 | [ ] | D189 | `build` and `build-fragment` EMPTY their scratch arenas rather than requiring them to arrive empty | An entry point whose contract is "hand me something you have not used" is a trap, and it sprang the moment expansion parsed two fragments in a row with one set of scratch: the second parse began with the first one's stack of open elements still on it, and answered `<slot></slot>` with a whole `<head>` and `<body>` wrapped around it. `state-init` now empties `st` too, because a second init that only pushed a second header would leave `tms-count` measuring the first one. The arenas that OUTLIVE a parse — nodes, attrs, text — are deliberately not cleared, because a caller parsing a second fragment into the same tree means to keep the first |
+| [ ] | D190 | There is NO EXPANDER PORT: the host owns the expansion loop and kin owns the order, as a state machine the host steps | The call that would have needed a port goes the other way. An expander's answer is HTML, the parser reads a `Blob`, and `nome.lang` has no way to build one from an arena — so the host passes the three parts in to `xd-apply` rather than kin fetching them out. That also puts the stack where SPEC §2.0.3 wants it: a host that can block never sees a continuation because it holds the stack itself. What the host cannot be trusted with is the ORDER, since SPEC §7 depends on it and four loops would be four chances to get it wrong — so `xd-next` / `xd-force` / `xd-apply` is a state machine rather than a pair of helpers, and the host cannot expand out of turn, skip the cycle check or forget to count, because none of those is its to do |
 | [ ] | D126 | The flattened tree answers a node's CHILDREN, not its successor | A flattened `next sibling` would have to know how the node was reached -- as a slot's assignment or as a plain child -- and there is nowhere to keep that. Children at a time needs no memory of the walk, and it is the shape layout wants: a box tree is built from a node's children |
 | [ ] | D125 | A slot's assignment is stored ONE WAY and derived the other | `slotof[n]` is the slot a node went to; a slot's list is the host's children whose `slotof` is that slot, in tree order. Storing the list as well would be storing the same fact twice, and two copies of a fact are a chance for them to disagree -- which is the bug an arena is supposed to make impossible |
 | [ ] | D124 | A pipeline's exit status is the gate, and reading its tail is not | The identity gate had been failing on the Rust arm for a commit, because `check … \| tail -3` shows three of four targets and the pipeline's status is `tail`'s. The rule is to read what the gate RETURNS; a gate whose output is skimmed is a gate that has been turned off |

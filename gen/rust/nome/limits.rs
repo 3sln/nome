@@ -19,3 +19,6 @@ pub fn lk_pages() -> i32 {
 pub fn lk_resource() -> i32 {
     return 5;
 }
+pub fn lk_expansions() -> i32 {
+    return 6;
+}

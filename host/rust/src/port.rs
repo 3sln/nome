@@ -260,6 +260,7 @@ fn limit_spec(kind: i32) -> (&'static str, i32) {
         3 => ("BYTES", 67108864),
         4 => ("PAGES", 100000),
         5 => ("RESOURCE", 33554432),
+        6 => ("EXPANSIONS", 100000),
         _ => ("UNKNOWN", 0),
     }
 }

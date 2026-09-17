@@ -9,9 +9,9 @@ evidence than a standards corpus, and meant to read as such.
 <!--nome:expanded {"figure":3}-->         this element has been expanded
 ```
 
-`bb annot` exits non-zero on any failure. 81 assertions.
+`bb annot` exits non-zero on any failure. 92 assertions.
 
-## Seven questions, and the first is the one with a rule in it
+## Eight questions, and the first is the one with a rule in it
 
 **The escaping, both ways.** A payload is written verbatim when it legally can
 be and base64 behind a `b64:` marker when it cannot. The rule matters more than
@@ -91,6 +91,20 @@ in the expansion code: `build-fragment` required its scratch arenas to arrive
 empty, so the second of two parses in a row began with the first one's stack of
 open elements and answered `<slot></slot>` with a whole `<head>` and `<body>`
 around it.
+
+**The whole fixpoint**, driven the way a host drives it — `xd-next`, run the
+expander, `xd-apply`, repeat. **The expander is defined by the document**: an
+element's `data-shadow`, `data-children` and `data-state` attributes are its
+answer, so the fixture needs no host table and every row is a pure function of
+its markup.
+
+Six rows. `an expansion introduces one` is the fixpoint being a fixpoint — the
+`<x-badge>` that needs expanding does not exist until the `<x-card>` has been
+expanded, and it appears inside a shadow root. `declining still counts` is the
+optional shadow root: one expansion, no shadow attached, and the element
+annotated anyway. `a cycle is refused` forces an element whose ancestor is
+already on the path, and checks both that the driver refuses and that the path
+it refuses on is still there to name.
 
 ## What it does not cover
 

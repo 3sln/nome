@@ -85,6 +85,23 @@ type corpus struct {
 		State    *string `json:"state"`
 		Want     string  `json:"want"`
 	} `json:"applies"`
+	// THE WHOLE FIXPOINT, driven the way a host drives it: `xd-next`, run
+	// the expander, `xd-apply`, repeat. The expander is defined BY THE
+	// DOCUMENT -- an element's `data-shadow`, `data-children` and
+	// `data-state` attributes are its answer -- so the fixture needs no
+	// host table and every row is a pure function of its markup.
+	Runs []struct {
+		Name     string      `json:"name"`
+		HTML     string      `json:"html"`
+		Register [][]*string `json:"register"`
+		// How many expansions it should take, and the tree that comes out.
+		Count int    `json:"count"`
+		Want  string `json:"want"`
+		// A cycle: the element to force, and the path the driver refuses
+		// on, outermost first.
+		Force string   `json:"force"`
+		Path  []string `json:"path"`
+	} `json:"runs"`
 	Documents []struct {
 		Name      string `json:"name"`
 		HTML      string `json:"html"`
@@ -318,6 +335,83 @@ func main() {
 		eq("apply: "+a.Name, a.Want, show(nodes, attrs, text, el))
 	}
 
+	for _, r := range c.Runs {
+		if filter != "" && !strings.Contains(r.Name, filter) {
+			continue
+		}
+		b := []byte(r.HTML)
+		nodes, attrs, text := port.NewCells(), port.NewCells(), port.NewCells()
+		stack, st, afe, toks := port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells()
+		root := tree.Build(b, nodes, attrs, text, stack, st, afe, toks)
+		reg := port.NewCells()
+		for _, e := range r.Register {
+			if len(e) == 0 || e[0] == nil {
+				continue
+			}
+			nb := []byte(*e[0])
+			tb, tat, tlen := nb, int32(0), int32(-1)
+			if len(e) > 1 && e[1] != nil {
+				tb = append(append([]byte{}, nb...), []byte(*e[1])...)
+				tat, tlen = int32(len(nb)), int32(len(*e[1]))
+			}
+			registry.Register(reg, text, tb, 0, int32(len(nb)), tat, tlen)
+		}
+		was, tmp := port.NewCells(), port.NewCells()
+		if rc := annot.FirstRegistry(nodes, text, root); rc >= 0 {
+			at := annot.CommentAt(nodes, rc)
+			span := annot.CommentLen(nodes, rc)
+			annot.ReadRegistry(was, tmp, text,
+				annot.PayloadAt(text, at, span), annot.PayloadLen(span))
+		}
+		state := port.NewCells()
+		expand.XdInit(state, root)
+
+		if r.Force != "" {
+			// A FORCED EXPANSION, which is where a cycle can arise. The
+			// driver is stepped once to get the outer element onto the
+			// path, and then asked to force the inner one.
+			el := byId(nodes, attrs, text, root, r.Force)
+			if el < 0 {
+				note("element: "+r.Name, "#"+r.Force, "(absent)")
+				continue
+			}
+			expand.XdNext(state, reg, was, nodes, text)
+			got := expand.XdForce(state, reg, was, nodes, text, el)
+			if got != expand.XdCycle() {
+				note("cycle: "+r.Name, "refused", fmt.Sprint(got))
+				continue
+			}
+			var path []string
+			for i := int32(0); i < expand.XdDepth(state); i++ {
+				path = append(path, idOf(nodes, attrs, text, expand.XdAt(state, i)))
+			}
+			eq("path: "+r.Name, strings.Join(r.Path, ","), strings.Join(path, ","))
+			continue
+		}
+
+		// THE LOOP, and it is three calls. A bound on the iterations so a
+		// driver that never reached the fixpoint would fail rather than
+		// hang -- which is what the EXPANSIONS limit is for in earnest,
+		// and this is the harness saying the same thing.
+		runs := 0
+		for runs < 64 {
+			el := expand.XdNext(state, reg, was, nodes, text)
+			if el < 0 {
+				break
+			}
+			runs++
+			flags, sh, kd, stt := answerFor(nodes, attrs, text, el)
+			expand.XdApply(state, nodes, attrs, text, stack, st, afe, toks,
+				port.NewCells(), el, flags, sh, kd, stt)
+		}
+		if runs != r.Count {
+			note("count: "+r.Name, fmt.Sprint(r.Count), fmt.Sprint(runs))
+		} else {
+			pass++
+		}
+		eq("run: "+r.Name, r.Want, show(nodes, attrs, text, docElement(nodes, root)))
+	}
+
 	for _, d := range c.Documents {
 		if filter != "" && !strings.Contains(d.Name, filter) {
 			continue
@@ -371,6 +465,51 @@ func main() {
 	if fail > 0 {
 		os.Exit(1)
 	}
+}
+
+// answerFor is the fixture's expander: an element answers what its own
+// `data-shadow`, `data-children` and `data-state` attributes say. Absent is
+// absent and empty is empty, which is the distinction the flags carry -- so
+// `data-shadow=""` attaches an empty shadow root and no attribute at all
+// attaches none.
+func answerFor(nodes, attrs, text *port.Cells, el int32) (int32, []byte, []byte, []byte) {
+	var flags int32
+	sh, kd, stt := []byte{}, []byte{}, []byte{}
+	if v, ok := attrOf(nodes, attrs, text, el, "data-shadow"); ok {
+		flags |= expand.XaShadow()
+		sh = []byte(v)
+	}
+	if v, ok := attrOf(nodes, attrs, text, el, "data-children"); ok {
+		flags |= expand.XaChildren()
+		kd = []byte(v)
+	}
+	if v, ok := attrOf(nodes, attrs, text, el, "data-state"); ok {
+		flags |= expand.XaState()
+		stt = []byte(v)
+	}
+	return flags, sh, kd, stt
+}
+
+func attrOf(nodes, attrs, text *port.Cells, el int32, want string) (string, bool) {
+	for a := dom.NodeAt(nodes, el, dom.NfAttrs()); a >= 0; a = dom.AttrAt(attrs, a, dom.AfNext()) {
+		if str(text, dom.AttrAt(attrs, a, dom.AfName()),
+			dom.AttrAt(attrs, a, dom.AfNameSpan())) == want {
+			return str(text, dom.AttrAt(attrs, a, dom.AfValue()),
+				dom.AttrAt(attrs, a, dom.AfValueSpan())), true
+		}
+	}
+	return "", false
+}
+
+// docElement is the document element, which is what a run's expectation is
+// written against -- the document node itself has no name to print.
+func docElement(nodes *port.Cells, root int32) int32 {
+	for c := dom.FirstChild(nodes, root); c >= 0; c = dom.NodeAt(nodes, c, dom.NfNext()) {
+		if dom.NodeAt(nodes, c, dom.NfKind()) == dom.NkElement() {
+			return c
+		}
+	}
+	return root
 }
 
 // show serializes one element the way the tree-construction corpus does:

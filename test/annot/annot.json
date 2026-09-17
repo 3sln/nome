@@ -486,5 +486,88 @@
    "shadow": "<template shadowrootmode=open><u>deep</u></template>",
    "want": "x-card#shadow[template#shadow[u[\"deep\"]]][<!--nome:expanded--> p[\"body\"]]"
   }
+ ],
+ "runs": [
+  {
+   "name": "one expansion",
+   "html": "<!--nome:registry x-card x-badge x-tabs--><html><body><x-card id=a data-shadow=\"<b>hi</b><slot></slot>\">body</x-card></body></html>",
+   "register": [
+    [
+     "x-card",
+     null
+    ]
+   ],
+   "count": 1,
+   "want": "html[head body[x-card#shadow[b[\"hi\"] slot][<!--nome:expanded--> \"body\"]]]"
+  },
+  {
+   "name": "an expansion introduces one",
+   "html": "<!--nome:registry x-card x-badge x-tabs--><html><body><x-card id=a data-shadow=\"<x-badge id=b data-shadow='<i>B</i>'></x-badge>\">body</x-card></body></html>",
+   "register": [
+    [
+     "x-card",
+     null
+    ],
+    [
+     "x-badge",
+     null
+    ]
+   ],
+   "count": 2,
+   "want": "html[head body[x-card#shadow[x-badge#shadow[i[\"B\"]][<!--nome:expanded-->]][<!--nome:expanded--> \"body\"]]]"
+  },
+  {
+   "name": "two siblings",
+   "html": "<!--nome:registry x-card x-badge x-tabs--><html><body><x-card id=a data-shadow=\"<s>A</s>\"></x-card><x-badge id=b data-shadow=\"<s>B</s>\"></x-badge></body></html>",
+   "register": [
+    [
+     "x-card",
+     null
+    ],
+    [
+     "x-badge",
+     null
+    ]
+   ],
+   "count": 2,
+   "want": "html[head body[x-card#shadow[s[\"A\"]][<!--nome:expanded-->] x-badge#shadow[s[\"B\"]][<!--nome:expanded-->]]]"
+  },
+  {
+   "name": "declining still counts",
+   "html": "<!--nome:registry x-card x-badge x-tabs--><html><body><x-card id=a data-state=\"{&quot;n&quot;:1}\">body</x-card></body></html>",
+   "register": [
+    [
+     "x-card",
+     null
+    ]
+   ],
+   "count": 1,
+   "want": "html[head body[x-card[<!--nome:expanded {\"n\":1}--> \"body\"]]]"
+  },
+  {
+   "name": "nothing registered",
+   "html": "<!--nome:registry x-card x-badge x-tabs--><html><body><x-card id=a data-shadow=\"<b>hi</b><slot></slot>\">body</x-card></body></html>",
+   "register": [],
+   "count": 0,
+   "want": "html[head body[x-card[\"body\"]]]"
+  },
+  {
+   "name": "a cycle is refused",
+   "html": "<!--nome:registry x-card x-badge x-tabs--><html><body><x-tabs id=t data-shadow=\"<i>t</i>\"><x-card id=a data-shadow=\"<i>a</i>\"></x-card></x-tabs></body></html>",
+   "register": [
+    [
+     "x-card",
+     null
+    ],
+    [
+     "x-tabs",
+     null
+    ]
+   ],
+   "force": "a",
+   "path": [
+    "t"
+   ]
+  }
  ]
 }

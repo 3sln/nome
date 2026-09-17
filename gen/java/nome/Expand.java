@@ -370,6 +370,118 @@ public final class Expand {
         Dom.insertBefore(nodes, el, cn, first);
         return cn;
     }
+    public static int xfCount() {
+        return 0;
+    }
+    public static int xfRoot() {
+        return 1;
+    }
+    public static int xfHeader() {
+        return 2;
+    }
+    public static int xdCycle() {
+        return -2;
+    }
+    public static int xdInit(nome.Port.Cells state, int root) {
+        // The driver's state: a count, the document root, and above the
+        // header the EXPANSION STACK -- the elements whose expansion is
+        // under way, outermost first. The stack is the cycle check and the
+        // depth at once, and it is the PATH a cycle error names.
+        nome.Port.cellsDrop(state, 0);
+        nome.Port.cellsPush(state, 0);
+        nome.Port.cellsPush(state, root);
+        return 0;
+    }
+    public static int xdDepth(nome.Port.Cells state) {
+        return nome.Port.cellsLen(state) - xfHeader();
+    }
+    public static int xdAt(nome.Port.Cells state, int i) {
+        // One element of the path, outermost first. What a cycle error has
+        // to name is every element on it (SPEC 2.0.2), and the host does
+        // the naming because the wording is the host's everywhere else.
+        return nome.Port.cellsAt(state, xfHeader() + i);
+    }
+    public static int onPath(nome.Port.Cells state, int el) {
+        int n = xdDepth(state);
+        int i = 0;
+        while (i < n) {
+            if (xdAt(state, i) == el) {
+                return 1;
+            }
+            i += 1;
+        }
+        return 0;
+    }
+    public static int xdPush(nome.Port.Cells state, int el) {
+        // Onto the path, with the DEPTH limit counted here -- the one place
+        // nesting grows (D150).
+        nome.Port.cellsPush(state, el);
+        int deep = xdDepth(state);
+        if (deep > nome.Port.limitOf(Limits.lkDepth())) {
+            nome.Port.limitBreach(Limits.lkDepth(), deep);
+        }
+        return el;
+    }
+    public static int xdNext(nome.Port.Cells state, nome.Port.Cells reg, nome.Port.Cells was, nome.Port.Cells nodes, nome.Port.Cells text) {
+        // The next element to expand, pushed onto the path. -1 when the
+        // fixpoint is reached.
+        // 
+        // THE PATH IS EMPTY BY THE TIME THIS IS CALLED AGAIN, because
+        // `xd-apply` pops it -- the base walk is one element at a time and
+        // the path only grows when an expander FORCES another (`xd-force`).
+        int el = nextPending(reg, was, nodes, text, nome.Port.cellsAt(state, xfRoot()));
+        if (el < 0) {
+            return -1;
+        }
+        return xdPush(state, el);
+    }
+    public static int xdForce(nome.Port.Cells state, nome.Port.Cells reg, nome.Port.Cells was, nome.Port.Cells nodes, nome.Port.Cells text, int el) {
+        // `ctx.expand(X)`: which element to run now in order to satisfy a
+        // request for `el`.
+        // 
+        // OUTERMOST FIRST (SPEC 2.0.2, amended), so forcing a deep element
+        // expands the chain above it rather than reaching under it -- which
+        // is what keeps an expansion from landing inside a parent that has
+        // not run.
+        // 
+        // A CYCLE IS REFUSED AND NOT BROKEN. `xd-cycle` is the answer when
+        // the element is already on the path, and the path is still there
+        // for the host to name: breaking a cycle arbitrarily, or letting X
+        // answer "absent", would make the output depend on which element
+        // the traversal reached first, which is the one thing SPEC 7
+        // cannot allow.
+        int want = outermostPending(reg, was, nodes, text, el);
+        if (onPath(state, want) == 1) {
+            return xdCycle();
+        }
+        if (pending(reg, was, nodes, text, want) == 0) {
+            return -1;
+        }
+        return xdPush(state, want);
+    }
+    public static int xdApply(nome.Port.Cells state, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells st, nome.Port.Cells afe, nome.Port.Cells toks, nome.Port.Cells scratch, int el, int flags, byte[] shadow, byte[] kids, byte[] stateBlob) {
+        // An answer applied, the expansion counted, and the element popped
+        // off the path. Answers the element.
+        // 
+        // THE COUNT IS HERE because this is the one place the NUMBER of
+        // expansions grows, the way `xd-push` is the one place the nesting
+        // does. Depth alone would not bound a document whose expanders
+        // each answer two more elements at the same depth, and a budget
+        // alone would not bound one that nests forever while the tree
+        // stays small -- so SPEC 2.0 asks for both and both are counted
+        // where they grow.
+        applyAnswer(nodes, attrs, text, stack, st, afe, toks, scratch, el, flags, shadow, kids, stateBlob);
+        int n = nome.Port.cellsAt(state, xfCount()) + 1;
+        nome.Port.cellsSet(state, xfCount(), n);
+        if (n > nome.Port.limitOf(Limits.lkExpansions())) {
+            nome.Port.limitBreach(Limits.lkExpansions(), n);
+        }
+        int top = nome.Port.cellsLen(state);
+        if (top > xfHeader()) {
+            nome.Port.cellsDrop(state, top - 1);
+        }
+        return el;
+    }
     public static int mixRun(nome.Port.Cells out, int n) {
         // The list `out` holds, as one integer -- members and order both,
         // because a count alone would not catch a list built backwards.

@@ -165,6 +165,7 @@ public final class Port {
             case 3: return "BYTES";
             case 4: return "PAGES";
             case 5: return "RESOURCE";
+            case 6: return "EXPANSIONS";
             default: return "UNKNOWN";
         }
     }
@@ -177,6 +178,7 @@ public final class Port {
             case 3: return 67108864;
             case 4: return 100000;
             case 5: return 33554432;
+            case 6: return 100000;
             default: return 0;
         }
     }

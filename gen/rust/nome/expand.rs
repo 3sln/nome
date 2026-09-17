@@ -3,6 +3,7 @@
 
 use crate::nome::annot::*;
 use crate::nome::dom::*;
+use crate::nome::limits::*;
 use crate::nome::registry::*;
 use crate::nome::selectors::*;
 use crate::nome::tree::*;
@@ -371,6 +372,118 @@ pub(crate) fn annotate(mut nodes: &mut crate::port::Cells, mut text: &mut crate:
     let first: i32 = first_child(nodes, el);
     insert_before(nodes, el, cn, first);
     return cn;
+}
+pub fn xf_count() -> i32 {
+    return 0;
+}
+pub fn xf_root() -> i32 {
+    return 1;
+}
+pub fn xf_header() -> i32 {
+    return 2;
+}
+pub fn xd_cycle() -> i32 {
+    return -2;
+}
+pub fn xd_init(mut state: &mut crate::port::Cells, root: i32) -> i32 {
+    // The driver's state: a count, the document root, and above the
+    // header the EXPANSION STACK -- the elements whose expansion is
+    // under way, outermost first. The stack is the cycle check and the
+    // depth at once, and it is the PATH a cycle error names.
+    crate::port::cells_drop(state, 0);
+    crate::port::cells_push(state, 0);
+    crate::port::cells_push(state, root);
+    return 0;
+}
+pub fn xd_depth(state: &mut crate::port::Cells) -> i32 {
+    return crate::port::cells_len(state) - xf_header();
+}
+pub fn xd_at(state: &mut crate::port::Cells, i: i32) -> i32 {
+    // One element of the path, outermost first. What a cycle error has
+    // to name is every element on it (SPEC 2.0.2), and the host does
+    // the naming because the wording is the host's everywhere else.
+    return crate::port::cells_at(state, xf_header() + i);
+}
+pub(crate) fn on_path(state: &mut crate::port::Cells, el: i32) -> i32 {
+    let n: i32 = xd_depth(state);
+    let mut i: i32 = 0;
+    while i < n {
+        if xd_at(state, i) == el {
+            return 1;
+        }
+        i += 1;
+    }
+    return 0;
+}
+pub(crate) fn xd_push(mut state: &mut crate::port::Cells, el: i32) -> i32 {
+    // Onto the path, with the DEPTH limit counted here -- the one place
+    // nesting grows (D150).
+    crate::port::cells_push(state, el);
+    let deep: i32 = xd_depth(state);
+    if deep > crate::port::limit_of(lk_depth()) {
+        crate::port::limit_breach(lk_depth(), deep);
+    }
+    return el;
+}
+pub fn xd_next(mut state: &mut crate::port::Cells, reg: &mut crate::port::Cells, was: &mut crate::port::Cells, nodes: &mut crate::port::Cells, text: &mut crate::port::Cells) -> i32 {
+    // The next element to expand, pushed onto the path. -1 when the
+    // fixpoint is reached.
+    // 
+    // THE PATH IS EMPTY BY THE TIME THIS IS CALLED AGAIN, because
+    // `xd-apply` pops it -- the base walk is one element at a time and
+    // the path only grows when an expander FORCES another (`xd-force`).
+    let el: i32 = next_pending(reg, was, nodes, text, crate::port::cells_at(state, xf_root()));
+    if el < 0 {
+        return -1;
+    }
+    return xd_push(state, el);
+}
+pub fn xd_force(mut state: &mut crate::port::Cells, reg: &mut crate::port::Cells, was: &mut crate::port::Cells, nodes: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32) -> i32 {
+    // `ctx.expand(X)`: which element to run now in order to satisfy a
+    // request for `el`.
+    // 
+    // OUTERMOST FIRST (SPEC 2.0.2, amended), so forcing a deep element
+    // expands the chain above it rather than reaching under it -- which
+    // is what keeps an expansion from landing inside a parent that has
+    // not run.
+    // 
+    // A CYCLE IS REFUSED AND NOT BROKEN. `xd-cycle` is the answer when
+    // the element is already on the path, and the path is still there
+    // for the host to name: breaking a cycle arbitrarily, or letting X
+    // answer "absent", would make the output depend on which element
+    // the traversal reached first, which is the one thing SPEC 7
+    // cannot allow.
+    let want: i32 = outermost_pending(reg, was, nodes, text, el);
+    if on_path(state, want) == 1 {
+        return xd_cycle();
+    }
+    if pending(reg, was, nodes, text, want) == 0 {
+        return -1;
+    }
+    return xd_push(state, want);
+}
+pub fn xd_apply(mut state: &mut crate::port::Cells, mut nodes: &mut crate::port::Cells, mut attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut st: &mut crate::port::Cells, mut afe: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, mut scratch: &mut crate::port::Cells, el: i32, flags: i32, shadow: &[u8], kids: &[u8], state_blob: &[u8]) -> i32 {
+    // An answer applied, the expansion counted, and the element popped
+    // off the path. Answers the element.
+    // 
+    // THE COUNT IS HERE because this is the one place the NUMBER of
+    // expansions grows, the way `xd-push` is the one place the nesting
+    // does. Depth alone would not bound a document whose expanders
+    // each answer two more elements at the same depth, and a budget
+    // alone would not bound one that nests forever while the tree
+    // stays small -- so SPEC 2.0 asks for both and both are counted
+    // where they grow.
+    apply_answer(nodes, attrs, text, stack, st, afe, toks, scratch, el, flags, shadow, kids, state_blob);
+    let n: i32 = crate::port::cells_at(state, xf_count()) + 1;
+    crate::port::cells_set(state, xf_count(), n);
+    if n > crate::port::limit_of(lk_expansions()) {
+        crate::port::limit_breach(lk_expansions(), n);
+    }
+    let top: i32 = crate::port::cells_len(state);
+    if top > xf_header() {
+        crate::port::cells_drop(state, top - 1);
+    }
+    return el;
 }
 pub(crate) fn mix_run(out: &mut crate::port::Cells, n: i32) -> i32 {
     // The list `out` holds, as one integer -- members and order both,

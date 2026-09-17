@@ -22,4 +22,7 @@ public static class Limits {
     public static int LkResource() {
         return 5;
     }
+    public static int LkExpansions() {
+        return 6;
+    }
 }
