@@ -144,6 +144,18 @@ func run(src string, mode int32, tag string) []any {
 				nm = lower(src[st : st+sp])
 			}
 			out = append(out, []any{"DOCTYPE", nm, nil, nil, true})
+		case 13:
+			// A processing instruction. html5lib's token shapes predate it
+			// entirely, so this is a shape of our own -- which only ever
+			// shows up in a diff for a test the exclusions file names.
+			flush()
+			out = append(out, []any{"ProcessingInstruction", src[st : st+sp], ""})
+		case 14:
+			if len(out) > 0 {
+				if d, ok := out[len(out)-1].([]any); ok && d[0] == "ProcessingInstruction" {
+					d[2] = src[st : st+sp]
+				}
+			}
 		case 10, 11, 12:
 			// The three tokens that trail a DOCTYPE and fill in its fields.
 			d := out[len(out)-1].([]any)
@@ -191,6 +203,7 @@ func norm(v any) string {
 
 func main() {
 	dir := os.Args[1]
+	skip := exclusions(filepath.Join(os.Args[1], "exclusions.txt"))
 	verbose := ""
 	if len(os.Args) > 2 {
 		verbose = os.Args[2]
@@ -198,7 +211,7 @@ func main() {
 	shown := map[string]int{}
 	files, _ := filepath.Glob(filepath.Join(dir, "*.test"))
 	sort.Strings(files)
-	pass, fail := 0, 0
+	pass, fail, excluded := 0, 0, 0
 	reasons := map[string]int{}
 	for _, fn := range files {
 		raw, err := os.ReadFile(fn)
@@ -220,6 +233,10 @@ func main() {
 				// control characters or lone surrogates in the JSON.
 				in = unescape(in)
 				out = unescapeAll(out).([]any)
+			}
+			if _, ex := skip[t.Input]; ex {
+				excluded++
+				continue
 			}
 			for _, st := range states {
 				mode, known := modes[st]
@@ -251,6 +268,10 @@ func main() {
 	total := pass + fail
 	fmt.Printf("  html5lib tokenizer: %d of %d pass (%.1f%%)\n", pass, total,
 		100*float64(pass)/float64(total))
+	if excluded > 0 {
+		fmt.Printf("    %d excluded, see exclusions.txt -- each names a spec change\n",
+			excluded)
+	}
 	type kv struct {
 		k string
 		v int
@@ -270,6 +291,27 @@ func main() {
 	if fail > 0 {
 		os.Exit(1)
 	}
+}
+
+// exclusions reads the inputs that predate a named spec change. A missing
+// file means none, which is the state to aim for.
+func exclusions(path string) map[string]bool {
+	out := map[string]bool{}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return out
+	}
+	for _, line := range strings.Split(string(raw), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		var in string
+		if json.Unmarshal([]byte(line), &in) == nil {
+			out[in] = true
+		}
+	}
+	return out
 }
 
 func unescape(s string) string {

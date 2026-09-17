@@ -60,6 +60,14 @@ func tkQuirks() int32 {
 	return 12
 }
 
+func tkPi() int32 {
+	return 13
+}
+
+func tkPiData() int32 {
+	return 14
+}
+
 func chAmp() int32 {
 	return 38
 }
@@ -793,10 +801,12 @@ func Attributes(s *port.Cells, b []byte, from int32, n int32) int32 {
 	return i
 }
 
-var KeywordTable [24]int32 = [24]int32{
-	68, 79, 67, 84, 89, 80, 69, 7,
-	80, 85, 66, 76, 73, 67, 0, 6,
-	83, 89, 83, 84, 69, 77, 0, 6,
+var KeywordTable [80]int32 = [80]int32{
+	68, 79, 67, 84, 89, 80, 69, 0, 0, 0, 0, 0, 0, 0, 0, 7,
+	80, 85, 66, 76, 73, 67, 0, 0, 0, 0, 0, 0, 0, 0, 0, 6,
+	83, 89, 83, 84, 69, 77, 0, 0, 0, 0, 0, 0, 0, 0, 0, 6,
+	88, 77, 76, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3,
+	88, 77, 76, 45, 83, 84, 89, 76, 69, 83, 72, 69, 69, 84, 0, 14,
 }
 
 func kwDoctype() int32 {
@@ -811,18 +821,26 @@ func kwSystem() int32 {
 	return 2
 }
 
+func kwXml() int32 {
+	return 3
+}
+
+func kwXmlStylesheet() int32 {
+	return 4
+}
+
 func WordAt(b []byte, from int32, n int32, r int32) int32 {
 	// Does keyword row `r` sit at `from`, ignoring case?
 	// Its own table and not the entity one: `DOCTYPE` and an entity
 	// name are different data that happen to be shaped alike, and one
 	// table serving both is a coupling that breaks the day either grows.
-	var span int32 = KeywordTable[r*8+7]
+	var span int32 = KeywordTable[r*16+15]
 	var k int32 = 0
 	if (from + span) > n {
 		return 0
 	}
 	for k < span {
-		if Upper(port.BlobU8(b, from+k)) != Upper(KeywordTable[r*8+k]) {
+		if Upper(port.BlobU8(b, from+k)) != Upper(KeywordTable[r*16+k]) {
 			return 0
 		}
 		k += 1
@@ -1112,6 +1130,127 @@ func CommentDecl(s *port.Cells, b []byte, from int32, n int32) int32 {
 	}
 	emit3(s, tkComment(), from, n-from)
 	return n
+}
+
+func piTargetStart(c int32) int32 {
+	// A target begins with an ASCII letter or an underscore. `<?-x>`
+	// and `<?1st>` are bogus comments, not instructions.
+	if IsAlpha(c) == 1 {
+		return 1
+	}
+	if c == 95 {
+		return 1
+	}
+	return 0
+}
+
+func piTargetChar(c int32) int32 {
+	// And continues with letters, digits, `-` and `_`. NOT `.` and not
+	// `:` -- `<?data.v1>` and `<?namespace:tag>` are both comments,
+	// which is narrower than an XML name and is what HTML chose.
+	if IsAlpha(c) == 1 {
+		return 1
+	}
+	if IsDigit(c) == 1 {
+		return 1
+	}
+	if c == 45 {
+		return 1
+	}
+	if c == 95 {
+		return 1
+	}
+	return 0
+}
+
+func piTargetEnd(b []byte, from int32, n int32) int32 {
+	var j int32 = from
+	for j < n {
+		if piTargetChar(port.BlobU8(b, j)) == 0 {
+			return j
+		}
+		j += 1
+	}
+	return n
+}
+
+func piTerminates(c int32) int32 {
+	// What may follow a target: whitespace, `?`, or the closing `>`.
+	// Anything else means it was never a target -- `<?a$b>` is a
+	// comment, and `<?a?b>` is an instruction whose data is `?b`.
+	if IsSpace(c) == 1 {
+		return 1
+	}
+	if c == chQuestion() {
+		return 1
+	}
+	if c == chGt() {
+		return 1
+	}
+	return 0
+}
+
+func targetIs(b []byte, from int32, to int32, r int32) int32 {
+	// Is the target exactly keyword `r`? Length as well as bytes --
+	// `word-at` matches a prefix, and `xmlfoo` is not `xml`.
+	if (to - from) != KeywordTable[r*16+15] {
+		return 0
+	}
+	return WordAt(b, from, to, r)
+}
+
+func piDataEnd(b []byte, from int32, e int32) int32 {
+	// Where the data stops. A `?` immediately before the `>` is the
+	// closing `?>` and not data; anywhere else it is data.
+	if e <= from {
+		return e
+	}
+	if port.BlobU8(b, e-1) == chQuestion() {
+		return e - 1
+	}
+	return e
+}
+
+func PiDecl(s *port.Cells, b []byte, at int32, n int32) int32 {
+	// `at` is the `?` of a `<?`. WHATWG PR 12118 made this a node
+	// rather than a bogus comment, so the decision is made here on the
+	// very next character: a letter or `_` starts an instruction, and
+	// anything else is still a comment.
+	//
+	// AN UNTERMINATED INSTRUCTION EMITS NOTHING AT ALL -- `<?start` at
+	// the end of the input is dropped the way an unfinished tag is,
+	// while `<? ` is a bogus comment and a bogus comment at the end of
+	// the input still emits. The two differ on the character after the
+	// `?` and nowhere else.
+	var ts int32 = at + 1
+	if ts >= n {
+		return n
+	}
+	if piTargetStart(port.BlobU8(b, ts)) == 0 {
+		return BogusComment(s, b, at, n)
+	}
+	var te int32 = piTargetEnd(b, ts, n)
+	if te >= n {
+		return n
+	}
+	if piTerminates(port.BlobU8(b, te)) == 0 {
+		return BogusComment(s, b, at, n)
+	}
+	if targetIs(b, ts, te, kwXml()) == 1 {
+		return BogusComment(s, b, at, n)
+	}
+	if targetIs(b, ts, te, kwXmlStylesheet()) == 1 {
+		return BogusComment(s, b, at, n)
+	}
+	var ds int32 = SkipSpace(b, te, n)
+	var e int32 = ScanTo(b, ds, n, chGt())
+	if e >= n {
+		return n
+	}
+	emit3(s, tkPi(), ts, te-ts)
+	var de int32 = piDataEnd(b, ds, e)
+	emit3(s, tkPiData(), ds, de-ds)
+	return e + 1
 }
 
 func EndTag(s *port.Cells, b []byte, at int32, n int32) int32 {
@@ -1468,7 +1607,7 @@ func DataState(s *port.Cells, b []byte, from int32, n int32) int32 {
 						i = RawContent(s, b, i, n, b, after, e-after, mode)
 					}
 				} else if c == chQuestion() {
-					i = BogusComment(s, b, after, n)
+					i = PiDecl(s, b, after, n)
 				} else {
 					emit3(s, tkText(), i, 1)
 					i = after

@@ -47,11 +47,17 @@ pub fn st_attrs_end() -> i32 {
 pub fn st_self() -> i32 {
     return 13;
 }
+pub fn st_data() -> i32 {
+    return 15;
+}
+pub fn st_data_span() -> i32 {
+    return 16;
+}
 pub fn st_foster() -> i32 {
     return 14;
 }
 pub fn state_size() -> i32 {
-    return 15;
+    return 17;
 }
 pub fn stg(st: &mut crate::port::Cells, f: i32) -> i32 {
     return crate::port::cells_at(st, f);
@@ -188,6 +194,23 @@ pub(crate) fn t_doctype() -> i32 {
 }
 pub(crate) fn t_cdata() -> i32 {
     return 9;
+}
+pub(crate) fn t_pi() -> i32 {
+    return 13;
+}
+pub(crate) fn t_pi_data() -> i32 {
+    return 14;
+}
+pub(crate) fn comment_like(k: i32) -> i32 {
+    // A processing instruction goes wherever a comment goes, and
+    // differs only in what the node it makes holds.
+    if k == t_comment() {
+        return 1;
+    }
+    if k == t_pi() {
+        return 1;
+    }
+    return 0;
 }
 pub(crate) fn t_eof() -> i32 {
     return -1;
@@ -719,10 +742,24 @@ pub(crate) fn if_parent(given: i32, fallback: i32) -> i32 {
     }
     return fallback;
 }
+pub(crate) fn comment_kind(st: &mut crate::port::Cells) -> i32 {
+    if stg(st, st_kind()) == t_pi() {
+        return nk_pi();
+    }
+    return nk_comment();
+}
 pub fn insert_comment(b: &[u8], mut nodes: &mut crate::port::Cells, mut text: &mut crate::port::Cells, stack: &mut crate::port::Cells, st: &mut crate::port::Cells, parent: i32) -> i32 {
+    // A comment, or a processing instruction -- the two go in the same
+    // places and differ only in what the node holds.
     let at: i32 = text_span(text, b, stg(st, st_a()), stg(st, st_b()), 0);
-    let cn: i32 = new_node(nodes, nk_comment(), at, text_len(text, at));
-    let to: i32 = if_parent(parent, current(stack));
+    let cn: i32 = new_node(nodes, comment_kind(st), at, text_len(text, at));
+    let here: i32 = insert_parent(nodes, stack, st);
+    let to: i32 = if_parent(parent, here);
+    if stg(st, st_kind()) == t_pi() {
+        let da: i32 = text_span(text, b, stg(st, st_data()), stg(st, st_data_span()), 0);
+        node_put(nodes, cn, nf_data(), da);
+        node_put(nodes, cn, nf_data_span(), text_len(text, da));
+    }
     if to >= 0 {
         append_child(nodes, to, cn);
     }
@@ -1163,7 +1200,7 @@ pub(crate) fn template_to(mut st: &mut crate::port::Cells, mode: i32) -> i32 {
 }
 pub(crate) fn mode_initial(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut st: &mut crate::port::Cells, mut afe: &mut crate::port::Cells, toks: &mut crate::port::Cells) -> i32 {
     let k: i32 = stg(st, st_kind());
-    if k == t_comment() {
+    if comment_like(k) == 1 {
         let to: i32 = stg(st, st_doc());
         insert_comment(b, nodes, text, stack, st, to);
         return 0;
@@ -1188,7 +1225,7 @@ pub(crate) fn mode_before_html(b: &[u8], mut nodes: &mut crate::port::Cells, mut
     if k == t_doctype() {
         return 0;
     }
-    if k == t_comment() {
+    if comment_like(k) == 1 {
         let to: i32 = stg(st, st_doc());
         insert_comment(b, nodes, text, stack, st, to);
         return 0;
@@ -1222,7 +1259,7 @@ pub(crate) fn mode_before_head(b: &[u8], mut nodes: &mut crate::port::Cells, mut
     if k == t_doctype() {
         return 0;
     }
-    if k == t_comment() {
+    if comment_like(k) == 1 {
         insert_comment(b, nodes, text, stack, st, -1);
         return 0;
     }
@@ -1280,7 +1317,7 @@ pub(crate) fn mode_in_head(b: &[u8], mut nodes: &mut crate::port::Cells, mut att
     if k == t_doctype() {
         return 0;
     }
-    if k == t_comment() {
+    if comment_like(k) == 1 {
         insert_comment(b, nodes, text, stack, st, -1);
         return 0;
     }
@@ -1360,7 +1397,7 @@ pub(crate) fn mode_after_head(b: &[u8], mut nodes: &mut crate::port::Cells, mut 
     if k == t_doctype() {
         return 0;
     }
-    if k == t_comment() {
+    if comment_like(k) == 1 {
         insert_comment(b, nodes, text, stack, st, -1);
         return 0;
     }
@@ -1640,7 +1677,7 @@ pub(crate) fn foreign_end(nodes: &mut crate::port::Cells, mut stack: &mut crate:
 pub(crate) fn mode_foreign(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut st: &mut crate::port::Cells, mut afe: &mut crate::port::Cells, toks: &mut crate::port::Cells) -> i32 {
     let k: i32 = stg(st, st_kind());
     let tag: i32 = stg(st, st_tag());
-    if k == t_comment() {
+    if comment_like(k) == 1 {
         insert_comment(b, nodes, text, stack, st, -1);
         return 0;
     }
@@ -2051,7 +2088,7 @@ pub(crate) fn mode_in_body(b: &[u8], mut nodes: &mut crate::port::Cells, mut att
     if k == t_doctype() {
         return 0;
     }
-    if k == t_comment() {
+    if comment_like(k) == 1 {
         insert_comment(b, nodes, text, stack, st, -1);
         return 0;
     }
@@ -2089,7 +2126,7 @@ pub(crate) fn mode_in_body(b: &[u8], mut nodes: &mut crate::port::Cells, mut att
 }
 pub(crate) fn mode_after_body(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut st: &mut crate::port::Cells, mut afe: &mut crate::port::Cells, toks: &mut crate::port::Cells) -> i32 {
     let k: i32 = stg(st, st_kind());
-    if k == t_comment() {
+    if comment_like(k) == 1 {
         let to: i32 = stg(st, st_html());
         insert_comment(b, nodes, text, stack, st, to);
         return 0;
@@ -2112,7 +2149,7 @@ pub(crate) fn mode_after_body(b: &[u8], mut nodes: &mut crate::port::Cells, mut 
 }
 pub(crate) fn mode_after_after_body(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut st: &mut crate::port::Cells, mut afe: &mut crate::port::Cells, toks: &mut crate::port::Cells) -> i32 {
     let k: i32 = stg(st, st_kind());
-    if k == t_comment() {
+    if comment_like(k) == 1 {
         let to: i32 = stg(st, st_doc());
         insert_comment(b, nodes, text, stack, st, to);
         return 0;
@@ -2218,7 +2255,7 @@ pub(crate) fn in_table_else(b: &[u8], mut nodes: &mut crate::port::Cells, mut at
 pub(crate) fn mode_in_table(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut st: &mut crate::port::Cells, mut afe: &mut crate::port::Cells, toks: &mut crate::port::Cells) -> i32 {
     let k: i32 = stg(st, st_kind());
     let tag: i32 = stg(st, st_tag());
-    if k == t_comment() {
+    if comment_like(k) == 1 {
         insert_comment(b, nodes, text, stack, st, -1);
         return 0;
     }
@@ -2544,7 +2581,7 @@ pub(crate) fn mode_in_caption(b: &[u8], mut nodes: &mut crate::port::Cells, mut 
 pub(crate) fn mode_in_column_group(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut st: &mut crate::port::Cells, mut afe: &mut crate::port::Cells, toks: &mut crate::port::Cells) -> i32 {
     let k: i32 = stg(st, st_kind());
     let tag: i32 = stg(st, st_tag());
-    if k == t_comment() {
+    if comment_like(k) == 1 {
         insert_comment(b, nodes, text, stack, st, -1);
         return 0;
     }
@@ -2618,7 +2655,7 @@ pub(crate) fn leave_select(mut nodes: &mut crate::port::Cells, mut stack: &mut c
 pub(crate) fn mode_in_select(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut st: &mut crate::port::Cells, mut afe: &mut crate::port::Cells, toks: &mut crate::port::Cells) -> i32 {
     let k: i32 = stg(st, st_kind());
     let tag: i32 = stg(st, st_tag());
-    if k == t_comment() {
+    if comment_like(k) == 1 {
         insert_comment(b, nodes, text, stack, st, -1);
         return 0;
     }
@@ -2754,7 +2791,7 @@ pub(crate) fn mode_in_template(b: &[u8], mut nodes: &mut crate::port::Cells, mut
     if k == t_charref() {
         return mode_in_body(b, nodes, attrs, text, stack, st, afe, toks);
     }
-    if k == t_comment() {
+    if comment_like(k) == 1 {
         return mode_in_body(b, nodes, attrs, text, stack, st, afe, toks);
     }
     if k == t_doctype() {
@@ -2830,7 +2867,7 @@ pub(crate) fn mode_in_template(b: &[u8], mut nodes: &mut crate::port::Cells, mut
 pub(crate) fn mode_in_frameset(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut st: &mut crate::port::Cells, mut afe: &mut crate::port::Cells, toks: &mut crate::port::Cells) -> i32 {
     let k: i32 = stg(st, st_kind());
     let tag: i32 = stg(st, st_tag());
-    if k == t_comment() {
+    if comment_like(k) == 1 {
         insert_comment(b, nodes, text, stack, st, -1);
         return 0;
     }
@@ -2877,7 +2914,7 @@ pub(crate) fn mode_in_frameset(b: &[u8], mut nodes: &mut crate::port::Cells, mut
 pub(crate) fn mode_after_frameset(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut st: &mut crate::port::Cells, mut afe: &mut crate::port::Cells, toks: &mut crate::port::Cells) -> i32 {
     let k: i32 = stg(st, st_kind());
     let tag: i32 = stg(st, st_tag());
-    if k == t_comment() {
+    if comment_like(k) == 1 {
         insert_comment(b, nodes, text, stack, st, -1);
         return 0;
     }
@@ -2902,7 +2939,7 @@ pub(crate) fn mode_after_frameset(b: &[u8], mut nodes: &mut crate::port::Cells, 
 }
 pub(crate) fn mode_after_after_frameset(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut st: &mut crate::port::Cells, mut afe: &mut crate::port::Cells, toks: &mut crate::port::Cells) -> i32 {
     let k: i32 = stg(st, st_kind());
-    if k == t_comment() {
+    if comment_like(k) == 1 {
         let to: i32 = stg(st, st_doc());
         insert_comment(b, nodes, text, stack, st, to);
         return 0;
@@ -2929,7 +2966,7 @@ pub(crate) fn mode_in_head_noscript(b: &[u8], mut nodes: &mut crate::port::Cells
     if k == t_doctype() {
         return 0;
     }
-    if k == t_comment() {
+    if comment_like(k) == 1 {
         insert_comment(b, nodes, text, stack, st, -1);
         return 0;
     }
@@ -3134,6 +3171,16 @@ pub fn build(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs: &mut crate
         sts(st, st_attrs(), i + 3);
         sts(st, st_attrs_end(), i + 3);
         sts(st, st_self(), 0);
+        sts(st, st_data(), 0);
+        sts(st, st_data_span(), 0);
+        if k == t_pi() {
+            if (i + 5) < n {
+                if crate::port::cells_at(toks, i + 3) == t_pi_data() {
+                    sts(st, st_data(), crate::port::cells_at(toks, i + 4));
+                    sts(st, st_data_span(), crate::port::cells_at(toks, i + 5));
+                }
+            }
+        }
         if k == t_start() {
             let e: i32 = tag_end(toks, i + 3, n);
             sts(st, st_tag(), tag_id_blob(b, crate::port::cells_at(toks, i + 1), crate::port::cells_at(toks, i + 2)));
@@ -3147,6 +3194,11 @@ pub fn build(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs: &mut crate
             sts(st, st_attrs_end(), i + 3);
             run_token(b, nodes, attrs, text, stack, st, afe, toks);
             i = e;
+        } else if k == t_pi() {
+            run_token(b, nodes, attrs, text, stack, st, afe, toks);
+            i += 6;
+        } else if k == t_pi_data() {
+            i += 3;
         } else {
             run_token(b, nodes, attrs, text, stack, st, afe, toks);
             i += 3;

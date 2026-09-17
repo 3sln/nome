@@ -61,6 +61,13 @@
 (defn ^I32 tk-doctype-system [] (return 11))
 (defn ^I32 tk-quirks [] (return 12))
 
+;; A PROCESSING INSTRUCTION, which HTML gained in 2026 -- WHATWG PR 12118,
+;; merged 25 June. `<?target data?>` used to be a bogus comment in HTML and is
+;; now a node of its own. Two tokens, for the reason a doctype is four: the
+;; stream has no way to say "one token with two spans".
+(defn ^I32 tk-pi [] (return 13))
+(defn ^I32 tk-pi-data [] (return 14))
+
 (defn ^I32 ch-amp [] (return 38))       ; &
 (defn ^I32 ch-hash [] (return 35))      ; #
 (defn ^I32 ch-semi [] (return 59))      ; ;
@@ -610,23 +617,27 @@
 
 (defdata ^:pub keyword-table
   :emitter kin.lang/flat-array
-  :stride 8
-  :data [68 79 67 84 89 80 69 7     ; DOCTYPE
-         80 85 66 76 73 67 0 6      ; PUBLIC
-         83 89 83 84 69 77 0 6]     ; SYSTEM
+  :stride 16
+  :data [68 79 67 84 89 80 69 0 0 0 0 0 0 0 0 7        ; DOCTYPE
+         80 85 66 76 73 67 0 0 0 0 0 0 0 0 0 6         ; PUBLIC
+         83 89 83 84 69 77 0 0 0 0 0 0 0 0 0 6         ; SYSTEM
+         88 77 76 0 0 0 0 0 0 0 0 0 0 0 0 3            ; XML
+         88 77 76 45 83 84 89 76 69 83 72 69 69 84 0 14] ; XML-STYLESHEET
   :accessors {^I32 keyword-count [^I32 ignored]
               ^I32 keyword-at [^I32 ignored ^I32 i ^I32 f]})
 
 (defn ^I32 kw-doctype [] (return 0))
 (defn ^I32 kw-public [] (return 1))
 (defn ^I32 kw-system [] (return 2))
+(defn ^I32 kw-xml [] (return 3))
+(defn ^I32 kw-xml-stylesheet [] (return 4))
 
 (defn ^:pub ^I32 word-at [^Blob b ^I32 from ^I32 n ^I32 r]
   (comment "Does keyword row `r` sit at `from`, ignoring case?")
   (comment "Its own table and not the entity one: `DOCTYPE` and an entity")
   (comment "name are different data that happen to be shaped alike, and one")
   (comment "table serving both is a coupling that breaks the day either grows.")
-  (let [^I32 span (keyword-at 0 r 7)
+  (let [^I32 span (keyword-at 0 r 15)
         ^:mut ^I32 k 0]
     (if (> (+ from span) n)
       (return 0))
@@ -872,6 +883,104 @@
                 (set j k)))))))
     (emit3 s (tk-comment) from (- n from))
     (return n)))
+
+(defn ^I32 pi-target-start [^I32 c]
+  (comment "A target begins with an ASCII letter or an underscore. `<?-x>`")
+  (comment "and `<?1st>` are bogus comments, not instructions.")
+  (if (== (is-alpha c) 1)
+    (return 1))
+  (if (== c 95)
+    (return 1))
+  (return 0))
+
+(defn ^I32 pi-target-char [^I32 c]
+  (comment "And continues with letters, digits, `-` and `_`. NOT `.` and not")
+  (comment "`:` -- `<?data.v1>` and `<?namespace:tag>` are both comments,")
+  (comment "which is narrower than an XML name and is what HTML chose.")
+  (if (== (is-alpha c) 1)
+    (return 1))
+  (if (== (is-digit c) 1)
+    (return 1))
+  (if (== c 45)
+    (return 1))
+  (if (== c 95)
+    (return 1))
+  (return 0))
+
+(defn ^I32 pi-target-end [^Blob b ^I32 from ^I32 n]
+  (let [^:mut ^I32 j from]
+    (while (< j n)
+      (do (if (== (pi-target-char (blob-u8 b j)) 0)
+            (return j))
+          (set j (+ j 1))))
+    (return n)))
+
+(defn ^I32 pi-terminates [^I32 c]
+  (comment "What may follow a target: whitespace, `?`, or the closing `>`.")
+  (comment "Anything else means it was never a target -- `<?a$b>` is a")
+  (comment "comment, and `<?a?b>` is an instruction whose data is `?b`.")
+  (if (== (is-space c) 1)
+    (return 1))
+  (if (== c (ch-question))
+    (return 1))
+  (if (== c (ch-gt))
+    (return 1))
+  (return 0))
+
+(defn ^I32 target-is [^Blob b ^I32 from ^I32 to ^I32 r]
+  (comment "Is the target exactly keyword `r`? Length as well as bytes --")
+  (comment "`word-at` matches a prefix, and `xmlfoo` is not `xml`.")
+  (if (!= (- to from) (keyword-at 0 r 15))
+    (return 0))
+  (return (word-at b from to r)))
+
+(defn ^I32 pi-data-end [^Blob b ^I32 from ^I32 e]
+  (comment "Where the data stops. A `?` immediately before the `>` is the")
+  (comment "closing `?>` and not data; anywhere else it is data.")
+  (if (<= e from)
+    (return e))
+  (if (== (blob-u8 b (- e 1)) (ch-question))
+    (return (- e 1)))
+  (return e))
+
+(defn ^:pub ^I32 pi-decl [^:mut ^Cells s ^Blob b ^I32 at ^I32 n]
+  (comment "`at` is the `?` of a `<?`. WHATWG PR 12118 made this a node")
+  (comment "rather than a bogus comment, so the decision is made here on the")
+  (comment "very next character: a letter or `_` starts an instruction, and")
+  (comment "anything else is still a comment.")
+  (comment "")
+  (comment "AN UNTERMINATED INSTRUCTION EMITS NOTHING AT ALL -- `<?start` at")
+  (comment "the end of the input is dropped the way an unfinished tag is,")
+  (comment "while `<? ` is a bogus comment and a bogus comment at the end of")
+  (comment "the input still emits. The two differ on the character after the")
+  (comment "`?` and nowhere else.")
+  (let [^I32 ts (+ at 1)]
+    ;; `<?` AND NOTHING AFTER IT IS NOTHING, which is the one place this
+    ;; differs from a bogus comment at the end of the input: `<? ` emits a
+    ;; comment and `<?` emits neither comment nor instruction.
+    (if (>= ts n)
+      (return n))
+    (if (== (pi-target-start (blob-u8 b ts)) 0)
+      (return (bogus-comment s b at n)))
+    (let [^I32 te (pi-target-end b ts n)]
+      (if (>= te n)
+        (return n))
+      (if (== (pi-terminates (blob-u8 b te)) 0)
+        (return (bogus-comment s b at n)))
+      ;; `xml` AND `xml-stylesheet` STAY COMMENTS, which is the spec keeping
+      ;; the door shut on an XML declaration meaning anything in HTML.
+      (if (== (target-is b ts te (kw-xml)) 1)
+        (return (bogus-comment s b at n)))
+      (if (== (target-is b ts te (kw-xml-stylesheet)) 1)
+        (return (bogus-comment s b at n)))
+      (let [^I32 ds (skip-space b te n)
+            ^I32 e (scan-to b ds n (ch-gt))]
+        (if (>= e n)
+          (return n))
+        (emit3 s (tk-pi) ts (- te ts))
+        (let [^I32 de (pi-data-end b ds e)]
+          (emit3 s (tk-pi-data) ds (- de ds)))
+        (return (+ e 1))))))
 
 (defn ^:pub ^I32 end-tag [^:mut ^Cells s ^Blob b ^I32 at ^I32 n]
   (comment "`at` is the `/` of a `</`. Returns where the data state resumes,")
@@ -1189,10 +1298,10 @@
                         (if (> mode 0)
                           (set i (raw-content s b i n b after (- e after) mode)))))
                     (if (== c (ch-question))
-                      ;; `<?` IS NOT A PROCESSING INSTRUCTION. HTML has none;
-                      ;; the spec calls this a bogus comment, and the `?` is
-                      ;; part of the comment's data.
-                      (set i (bogus-comment s b after n))
+                      ;; `<?` IS A PROCESSING INSTRUCTION -- or is still a
+                      ;; bogus comment, which `pi-decl` decides on the very
+                      ;; next character. WHATWG PR 12118, merged 2026-06-25.
+                      (set i (pi-decl s b after n))
                       ;; A `<` THAT BEGINS NO TAG IS TEXT, on its own -- the
                       ;; run after it starts fresh, which costs a token and
                       ;; saves the state a consumer would need to rewind.

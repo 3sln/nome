@@ -42,6 +42,12 @@ pub(crate) fn tk_doctype_system() -> i32 {
 pub(crate) fn tk_quirks() -> i32 {
     return 12;
 }
+pub(crate) fn tk_pi() -> i32 {
+    return 13;
+}
+pub(crate) fn tk_pi_data() -> i32 {
+    return 14;
+}
 pub(crate) fn ch_amp() -> i32 {
     return 38;
 }
@@ -730,10 +736,12 @@ pub fn attributes(mut s: &mut crate::port::Cells, b: &[u8], from: i32, n: i32) -
     }
     return i;
 }
-pub static KEYWORD_TABLE: [i32; 24] = [
-    68, 79, 67, 84, 89, 80, 69, 7,
-    80, 85, 66, 76, 73, 67, 0, 6,
-    83, 89, 83, 84, 69, 77, 0, 6
+pub static KEYWORD_TABLE: [i32; 80] = [
+    68, 79, 67, 84, 89, 80, 69, 0, 0, 0, 0, 0, 0, 0, 0, 7,
+    80, 85, 66, 76, 73, 67, 0, 0, 0, 0, 0, 0, 0, 0, 0, 6,
+    83, 89, 83, 84, 69, 77, 0, 0, 0, 0, 0, 0, 0, 0, 0, 6,
+    88, 77, 76, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3,
+    88, 77, 76, 45, 83, 84, 89, 76, 69, 83, 72, 69, 69, 84, 0, 14
 ];
 pub(crate) fn kw_doctype() -> i32 {
     return 0;
@@ -744,18 +752,24 @@ pub(crate) fn kw_public() -> i32 {
 pub(crate) fn kw_system() -> i32 {
     return 2;
 }
+pub(crate) fn kw_xml() -> i32 {
+    return 3;
+}
+pub(crate) fn kw_xml_stylesheet() -> i32 {
+    return 4;
+}
 pub fn word_at(b: &[u8], from: i32, n: i32, r: i32) -> i32 {
     // Does keyword row `r` sit at `from`, ignoring case?
     // Its own table and not the entity one: `DOCTYPE` and an entity
     // name are different data that happen to be shaped alike, and one
     // table serving both is a coupling that breaks the day either grows.
-    let span: i32 = KEYWORD_TABLE[(r * 8 + 7) as usize];
+    let span: i32 = KEYWORD_TABLE[(r * 16 + 15) as usize];
     let mut k: i32 = 0;
     if (from + span) > n {
         return 0;
     }
     while k < span {
-        if upper(crate::port::blob_u8(b, from + k)) != upper(KEYWORD_TABLE[(r * 8 + k) as usize]) {
+        if upper(crate::port::blob_u8(b, from + k)) != upper(KEYWORD_TABLE[(r * 16 + k) as usize]) {
             return 0;
         }
         k += 1;
@@ -1030,6 +1044,120 @@ pub fn comment_decl(mut s: &mut crate::port::Cells, b: &[u8], from: i32, n: i32)
     }
     emit3(s, tk_comment(), from, n - from);
     return n;
+}
+pub(crate) fn pi_target_start(c: i32) -> i32 {
+    // A target begins with an ASCII letter or an underscore. `<?-x>`
+    // and `<?1st>` are bogus comments, not instructions.
+    if is_alpha(c) == 1 {
+        return 1;
+    }
+    if c == 95 {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn pi_target_char(c: i32) -> i32 {
+    // And continues with letters, digits, `-` and `_`. NOT `.` and not
+    // `:` -- `<?data.v1>` and `<?namespace:tag>` are both comments,
+    // which is narrower than an XML name and is what HTML chose.
+    if is_alpha(c) == 1 {
+        return 1;
+    }
+    if is_digit(c) == 1 {
+        return 1;
+    }
+    if c == 45 {
+        return 1;
+    }
+    if c == 95 {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn pi_target_end(b: &[u8], from: i32, n: i32) -> i32 {
+    let mut j: i32 = from;
+    while j < n {
+        if pi_target_char(crate::port::blob_u8(b, j)) == 0 {
+            return j;
+        }
+        j += 1;
+    }
+    return n;
+}
+pub(crate) fn pi_terminates(c: i32) -> i32 {
+    // What may follow a target: whitespace, `?`, or the closing `>`.
+    // Anything else means it was never a target -- `<?a$b>` is a
+    // comment, and `<?a?b>` is an instruction whose data is `?b`.
+    if is_space(c) == 1 {
+        return 1;
+    }
+    if c == ch_question() {
+        return 1;
+    }
+    if c == ch_gt() {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn target_is(b: &[u8], from: i32, to: i32, r: i32) -> i32 {
+    // Is the target exactly keyword `r`? Length as well as bytes --
+    // `word-at` matches a prefix, and `xmlfoo` is not `xml`.
+    if (to - from) != KEYWORD_TABLE[(r * 16 + 15) as usize] {
+        return 0;
+    }
+    return word_at(b, from, to, r);
+}
+pub(crate) fn pi_data_end(b: &[u8], from: i32, e: i32) -> i32 {
+    // Where the data stops. A `?` immediately before the `>` is the
+    // closing `?>` and not data; anywhere else it is data.
+    if e <= from {
+        return e;
+    }
+    if crate::port::blob_u8(b, e - 1) == ch_question() {
+        return e - 1;
+    }
+    return e;
+}
+pub fn pi_decl(mut s: &mut crate::port::Cells, b: &[u8], at: i32, n: i32) -> i32 {
+    // `at` is the `?` of a `<?`. WHATWG PR 12118 made this a node
+    // rather than a bogus comment, so the decision is made here on the
+    // very next character: a letter or `_` starts an instruction, and
+    // anything else is still a comment.
+    // 
+    // AN UNTERMINATED INSTRUCTION EMITS NOTHING AT ALL -- `<?start` at
+    // the end of the input is dropped the way an unfinished tag is,
+    // while `<? ` is a bogus comment and a bogus comment at the end of
+    // the input still emits. The two differ on the character after the
+    // `?` and nowhere else.
+    let ts: i32 = at + 1;
+    if ts >= n {
+        return n;
+    }
+    if pi_target_start(crate::port::blob_u8(b, ts)) == 0 {
+        return bogus_comment(s, b, at, n);
+    }
+    let te: i32 = pi_target_end(b, ts, n);
+    if te >= n {
+        return n;
+    }
+    if pi_terminates(crate::port::blob_u8(b, te)) == 0 {
+        return bogus_comment(s, b, at, n);
+    }
+    if target_is(b, ts, te, kw_xml()) == 1 {
+        return bogus_comment(s, b, at, n);
+    }
+    if target_is(b, ts, te, kw_xml_stylesheet()) == 1 {
+        return bogus_comment(s, b, at, n);
+    }
+    let ds: i32 = skip_space(b, te, n);
+    let e: i32 = scan_to(b, ds, n, ch_gt());
+    if e >= n {
+        return n;
+    }
+    emit3(s, tk_pi(), ts, te - ts);
+    let de: i32 = pi_data_end(b, ds, e);
+    emit3(s, tk_pi_data(), ds, de - ds);
+    return e + 1;
 }
 pub fn end_tag(mut s: &mut crate::port::Cells, b: &[u8], at: i32, n: i32) -> i32 {
     // `at` is the `/` of a `</`. Returns where the data state resumes,
@@ -1371,7 +1499,7 @@ pub fn data_state(mut s: &mut crate::port::Cells, b: &[u8], from: i32, n: i32) -
                         i = raw_content(s, b, i, n, b, after, e - after, mode);
                     }
                 } else if c == ch_question() {
-                    i = bogus_comment(s, b, after, n);
+                    i = pi_decl(s, b, after, n);
                 } else {
                     emit3(s, tk_text(), i, 1);
                     i = after;

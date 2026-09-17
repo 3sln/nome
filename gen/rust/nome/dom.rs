@@ -19,6 +19,15 @@ pub fn nk_doctype() -> i32 {
 pub fn nk_fragment() -> i32 {
     return 5;
 }
+pub fn nk_pi() -> i32 {
+    return 6;
+}
+pub fn nf_data() -> i32 {
+    return 4;
+}
+pub fn nf_data_span() -> i32 {
+    return 5;
+}
 pub fn nf_kind() -> i32 {
     return 0;
 }
@@ -102,6 +111,28 @@ pub fn node_count(nodes: &mut crate::port::Cells) -> i32 {
 }
 pub fn node_at(nodes: &mut crate::port::Cells, i: i32, f: i32) -> i32 {
     return crate::port::cells_at(nodes, (i * node_stride()) + f);
+}
+pub fn first_child(nodes: &mut crate::port::Cells, n: i32) -> i32 {
+    // The first child -- and -1 for every kind whose fields 4 and 5 are
+    // THE UNION: a doctype's public identifier, a processing
+    // instruction's data. Anything that walks a tree goes through here,
+    // because reading `nf-first` on one of those gets a TEXT OFFSET and
+    // walks off into the arena -- which is the cost of the union and
+    // the reason it is paid in one place.
+    let k: i32 = crate::port::cells_at(nodes, (n * node_stride()) + 0);
+    if k == nk_doctype() {
+        return -1;
+    }
+    if k == nk_pi() {
+        return -1;
+    }
+    if k == nk_text() {
+        return -1;
+    }
+    if k == nk_comment() {
+        return -1;
+    }
+    return crate::port::cells_at(nodes, (n * node_stride()) + 4);
 }
 pub fn node_put(mut nodes: &mut crate::port::Cells, i: i32, f: i32, v: i32) -> i32 {
     crate::port::cells_set(nodes, (i * node_stride()) + f, v);

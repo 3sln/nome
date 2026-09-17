@@ -47,11 +47,17 @@ public final class Tree {
     public static int stSelf() {
         return 13;
     }
+    public static int stData() {
+        return 15;
+    }
+    public static int stDataSpan() {
+        return 16;
+    }
     public static int stFoster() {
         return 14;
     }
     public static int stateSize() {
-        return 15;
+        return 17;
     }
     public static int stg(nome.Port.Cells st, int f) {
         return nome.Port.cellsAt(st, f);
@@ -188,6 +194,23 @@ public final class Tree {
     }
     public static int tCdata() {
         return 9;
+    }
+    public static int tPi() {
+        return 13;
+    }
+    public static int tPiData() {
+        return 14;
+    }
+    public static int commentLike(int k) {
+        // A processing instruction goes wherever a comment goes, and
+        // differs only in what the node it makes holds.
+        if (k == tComment()) {
+            return 1;
+        }
+        if (k == tPi()) {
+            return 1;
+        }
+        return 0;
     }
     public static int tEof() {
         return -1;
@@ -719,10 +742,24 @@ public final class Tree {
         }
         return fallback;
     }
+    public static int commentKind(nome.Port.Cells st) {
+        if (stg(st, stKind()) == tPi()) {
+            return Dom.nkPi();
+        }
+        return Dom.nkComment();
+    }
     public static int insertComment(byte[] b, nome.Port.Cells nodes, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells st, int parent) {
+        // A comment, or a processing instruction -- the two go in the same
+        // places and differ only in what the node holds.
         int at = Dom.textSpan(text, b, stg(st, stA()), stg(st, stB()), 0);
-        int cn = Dom.newNode(nodes, Dom.nkComment(), at, Dom.textLen(text, at));
-        int to = ifParent(parent, current(stack));
+        int cn = Dom.newNode(nodes, commentKind(st), at, Dom.textLen(text, at));
+        int here = insertParent(nodes, stack, st);
+        int to = ifParent(parent, here);
+        if (stg(st, stKind()) == tPi()) {
+            int da = Dom.textSpan(text, b, stg(st, stData()), stg(st, stDataSpan()), 0);
+            Dom.nodePut(nodes, cn, Dom.nfData(), da);
+            Dom.nodePut(nodes, cn, Dom.nfDataSpan(), Dom.textLen(text, da));
+        }
         if (to >= 0) {
             Dom.appendChild(nodes, to, cn);
         }
@@ -1163,7 +1200,7 @@ public final class Tree {
     }
     public static int modeInitial(byte[] b, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells st, nome.Port.Cells afe, nome.Port.Cells toks) {
         int k = stg(st, stKind());
-        if (k == tComment()) {
+        if (commentLike(k) == 1) {
             int to = stg(st, stDoc());
             insertComment(b, nodes, text, stack, st, to);
             return 0;
@@ -1188,7 +1225,7 @@ public final class Tree {
         if (k == tDoctype()) {
             return 0;
         }
-        if (k == tComment()) {
+        if (commentLike(k) == 1) {
             int to = stg(st, stDoc());
             insertComment(b, nodes, text, stack, st, to);
             return 0;
@@ -1222,7 +1259,7 @@ public final class Tree {
         if (k == tDoctype()) {
             return 0;
         }
-        if (k == tComment()) {
+        if (commentLike(k) == 1) {
             insertComment(b, nodes, text, stack, st, -1);
             return 0;
         }
@@ -1280,7 +1317,7 @@ public final class Tree {
         if (k == tDoctype()) {
             return 0;
         }
-        if (k == tComment()) {
+        if (commentLike(k) == 1) {
             insertComment(b, nodes, text, stack, st, -1);
             return 0;
         }
@@ -1360,7 +1397,7 @@ public final class Tree {
         if (k == tDoctype()) {
             return 0;
         }
-        if (k == tComment()) {
+        if (commentLike(k) == 1) {
             insertComment(b, nodes, text, stack, st, -1);
             return 0;
         }
@@ -1640,7 +1677,7 @@ public final class Tree {
     public static int modeForeign(byte[] b, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells st, nome.Port.Cells afe, nome.Port.Cells toks) {
         int k = stg(st, stKind());
         int tag = stg(st, stTag());
-        if (k == tComment()) {
+        if (commentLike(k) == 1) {
             insertComment(b, nodes, text, stack, st, -1);
             return 0;
         }
@@ -2051,7 +2088,7 @@ public final class Tree {
         if (k == tDoctype()) {
             return 0;
         }
-        if (k == tComment()) {
+        if (commentLike(k) == 1) {
             insertComment(b, nodes, text, stack, st, -1);
             return 0;
         }
@@ -2089,7 +2126,7 @@ public final class Tree {
     }
     public static int modeAfterBody(byte[] b, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells st, nome.Port.Cells afe, nome.Port.Cells toks) {
         int k = stg(st, stKind());
-        if (k == tComment()) {
+        if (commentLike(k) == 1) {
             int to = stg(st, stHtml());
             insertComment(b, nodes, text, stack, st, to);
             return 0;
@@ -2112,7 +2149,7 @@ public final class Tree {
     }
     public static int modeAfterAfterBody(byte[] b, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells st, nome.Port.Cells afe, nome.Port.Cells toks) {
         int k = stg(st, stKind());
-        if (k == tComment()) {
+        if (commentLike(k) == 1) {
             int to = stg(st, stDoc());
             insertComment(b, nodes, text, stack, st, to);
             return 0;
@@ -2218,7 +2255,7 @@ public final class Tree {
     public static int modeInTable(byte[] b, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells st, nome.Port.Cells afe, nome.Port.Cells toks) {
         int k = stg(st, stKind());
         int tag = stg(st, stTag());
-        if (k == tComment()) {
+        if (commentLike(k) == 1) {
             insertComment(b, nodes, text, stack, st, -1);
             return 0;
         }
@@ -2544,7 +2581,7 @@ public final class Tree {
     public static int modeInColumnGroup(byte[] b, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells st, nome.Port.Cells afe, nome.Port.Cells toks) {
         int k = stg(st, stKind());
         int tag = stg(st, stTag());
-        if (k == tComment()) {
+        if (commentLike(k) == 1) {
             insertComment(b, nodes, text, stack, st, -1);
             return 0;
         }
@@ -2618,7 +2655,7 @@ public final class Tree {
     public static int modeInSelect(byte[] b, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells st, nome.Port.Cells afe, nome.Port.Cells toks) {
         int k = stg(st, stKind());
         int tag = stg(st, stTag());
-        if (k == tComment()) {
+        if (commentLike(k) == 1) {
             insertComment(b, nodes, text, stack, st, -1);
             return 0;
         }
@@ -2754,7 +2791,7 @@ public final class Tree {
         if (k == tCharref()) {
             return modeInBody(b, nodes, attrs, text, stack, st, afe, toks);
         }
-        if (k == tComment()) {
+        if (commentLike(k) == 1) {
             return modeInBody(b, nodes, attrs, text, stack, st, afe, toks);
         }
         if (k == tDoctype()) {
@@ -2830,7 +2867,7 @@ public final class Tree {
     public static int modeInFrameset(byte[] b, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells st, nome.Port.Cells afe, nome.Port.Cells toks) {
         int k = stg(st, stKind());
         int tag = stg(st, stTag());
-        if (k == tComment()) {
+        if (commentLike(k) == 1) {
             insertComment(b, nodes, text, stack, st, -1);
             return 0;
         }
@@ -2877,7 +2914,7 @@ public final class Tree {
     public static int modeAfterFrameset(byte[] b, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells st, nome.Port.Cells afe, nome.Port.Cells toks) {
         int k = stg(st, stKind());
         int tag = stg(st, stTag());
-        if (k == tComment()) {
+        if (commentLike(k) == 1) {
             insertComment(b, nodes, text, stack, st, -1);
             return 0;
         }
@@ -2902,7 +2939,7 @@ public final class Tree {
     }
     public static int modeAfterAfterFrameset(byte[] b, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells st, nome.Port.Cells afe, nome.Port.Cells toks) {
         int k = stg(st, stKind());
-        if (k == tComment()) {
+        if (commentLike(k) == 1) {
             int to = stg(st, stDoc());
             insertComment(b, nodes, text, stack, st, to);
             return 0;
@@ -2929,7 +2966,7 @@ public final class Tree {
         if (k == tDoctype()) {
             return 0;
         }
-        if (k == tComment()) {
+        if (commentLike(k) == 1) {
             insertComment(b, nodes, text, stack, st, -1);
             return 0;
         }
@@ -3134,6 +3171,16 @@ public final class Tree {
             sts(st, stAttrs(), i + 3);
             sts(st, stAttrsEnd(), i + 3);
             sts(st, stSelf(), 0);
+            sts(st, stData(), 0);
+            sts(st, stDataSpan(), 0);
+            if (k == tPi()) {
+                if ((i + 5) < n) {
+                    if (nome.Port.cellsAt(toks, i + 3) == tPiData()) {
+                        sts(st, stData(), nome.Port.cellsAt(toks, i + 4));
+                        sts(st, stDataSpan(), nome.Port.cellsAt(toks, i + 5));
+                    }
+                }
+            }
             if (k == tStart()) {
                 int e = tagEnd(toks, i + 3, n);
                 sts(st, stTag(), Tags.tagIdBlob(b, nome.Port.cellsAt(toks, i + 1), nome.Port.cellsAt(toks, i + 2)));
@@ -3147,6 +3194,11 @@ public final class Tree {
                 sts(st, stAttrsEnd(), i + 3);
                 runToken(b, nodes, attrs, text, stack, st, afe, toks);
                 i = e;
+            } else if (k == tPi()) {
+                runToken(b, nodes, attrs, text, stack, st, afe, toks);
+                i += 6;
+            } else if (k == tPiData()) {
+                i += 3;
             } else {
                 runToken(b, nodes, attrs, text, stack, st, afe, toks);
                 i += 3;

@@ -1,0 +1,28 @@
+# Tests in the vendored html5lib tokenizer suite that PREDATE A DATED SPEC
+# CHANGE, with the change named.
+#
+# This file is the only way a test in that suite is allowed not to count, and
+# every entry has to name a spec change by number and date. An exclusion that
+# says "this one is hard" is a suite chosen to agree with the implementation,
+# which is the thing `README.md` says makes a corpus worthless.
+#
+# `bb conformance` prints the count, so an exclusion is never invisible. When
+# html5lib-tests catches up, the entry and these inputs go away together.
+#
+# Format: `## <reason>`, then one JSON-quoted input per line.
+
+## whatwg/html#12118 -- `<?target data?>` became a ProcessingInstruction node
+## rather than a bogus comment. Merged 2026-06-25; the WPT tree-construction
+## corpus (test/wpt-html/processing-instructions.dat, 124 tests) is written
+## against the new behaviour and html5lib-tests is not yet.
+"<?namespace>"
+"<?foo-->"
+"<?A"
+"<?B"
+"<?Y"
+"<?Z"
+"<?a"
+"<?b"
+"<?y"
+"<?z"
+"<?"

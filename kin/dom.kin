@@ -34,6 +34,12 @@
 ;; inside a template is in the document -- that is what makes it inert -- so
 ;; its children hang off a node of their own.
 (defn ^:pub ^I32 nk-fragment [] (return 5))
+;; A PROCESSING INSTRUCTION -- `<?target data?>`, a node in HTML since WHATWG
+;; PR 12118. Its TARGET is the name and its DATA lives in the two cells a
+;; comment would use for children, which it has none of.
+(defn ^:pub ^I32 nk-pi [] (return 6))
+(defn ^:pub ^I32 nf-data [] (return 4))
+(defn ^:pub ^I32 nf-data-span [] (return 5))
 
 ;; ------------------------------------------------------------ node fields
 ;;
@@ -86,6 +92,24 @@
 
 (defn ^:pub ^I32 node-at [^Cells nodes ^I32 i ^I32 f]
   (return (cells-at nodes (+ (* i (node-stride)) f))))
+
+(defn ^:pub ^I32 first-child [^Cells nodes ^I32 n]
+  (comment "The first child -- and -1 for every kind whose fields 4 and 5 are")
+  (comment "THE UNION: a doctype's public identifier, a processing")
+  (comment "instruction's data. Anything that walks a tree goes through here,")
+  (comment "because reading `nf-first` on one of those gets a TEXT OFFSET and")
+  (comment "walks off into the arena -- which is the cost of the union and")
+  (comment "the reason it is paid in one place.")
+  (let [^I32 k (cells-at nodes (+ (* n (node-stride)) 0))]
+    (if (== k (nk-doctype))
+      (return -1))
+    (if (== k (nk-pi))
+      (return -1))
+    (if (== k (nk-text))
+      (return -1))
+    (if (== k (nk-comment))
+      (return -1))
+    (return (cells-at nodes (+ (* n (node-stride)) 4)))))
 
 (defn ^:pub ^I32 node-put [^:mut ^Cells nodes ^I32 i ^I32 f ^I32 v]
   (cells-set nodes (+ (* i (node-stride)) f) v)

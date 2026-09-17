@@ -44,6 +44,12 @@ public final class Tokens {
     public static int tkQuirks() {
         return 12;
     }
+    public static int tkPi() {
+        return 13;
+    }
+    public static int tkPiData() {
+        return 14;
+    }
     public static int chAmp() {
         return 38;
     }
@@ -733,9 +739,11 @@ public final class Tokens {
         return i;
     }
     public static final int[] KEYWORD_TABLE = {
-        68, 79, 67, 84, 89, 80, 69, 7,
-        80, 85, 66, 76, 73, 67, 0, 6,
-        83, 89, 83, 84, 69, 77, 0, 6
+        68, 79, 67, 84, 89, 80, 69, 0, 0, 0, 0, 0, 0, 0, 0, 7,
+        80, 85, 66, 76, 73, 67, 0, 0, 0, 0, 0, 0, 0, 0, 0, 6,
+        83, 89, 83, 84, 69, 77, 0, 0, 0, 0, 0, 0, 0, 0, 0, 6,
+        88, 77, 76, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3,
+        88, 77, 76, 45, 83, 84, 89, 76, 69, 83, 72, 69, 69, 84, 0, 14
     };
     public static int kwDoctype() {
         return 0;
@@ -746,18 +754,24 @@ public final class Tokens {
     public static int kwSystem() {
         return 2;
     }
+    public static int kwXml() {
+        return 3;
+    }
+    public static int kwXmlStylesheet() {
+        return 4;
+    }
     public static int wordAt(byte[] b, int from, int n, int r) {
         // Does keyword row `r` sit at `from`, ignoring case?
         // Its own table and not the entity one: `DOCTYPE` and an entity
         // name are different data that happen to be shaped alike, and one
         // table serving both is a coupling that breaks the day either grows.
-        int span = KEYWORD_TABLE[r * 8 + 7];
+        int span = KEYWORD_TABLE[r * 16 + 15];
         int k = 0;
         if ((from + span) > n) {
             return 0;
         }
         while (k < span) {
-            if (upper(nome.Port.blobU8(b, from + k)) != upper(KEYWORD_TABLE[r * 8 + k])) {
+            if (upper(nome.Port.blobU8(b, from + k)) != upper(KEYWORD_TABLE[r * 16 + k])) {
                 return 0;
             }
             k += 1;
@@ -1032,6 +1046,120 @@ public final class Tokens {
         }
         emit3(s, tkComment(), from, n - from);
         return n;
+    }
+    public static int piTargetStart(int c) {
+        // A target begins with an ASCII letter or an underscore. `<?-x>`
+        // and `<?1st>` are bogus comments, not instructions.
+        if (isAlpha(c) == 1) {
+            return 1;
+        }
+        if (c == 95) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int piTargetChar(int c) {
+        // And continues with letters, digits, `-` and `_`. NOT `.` and not
+        // `:` -- `<?data.v1>` and `<?namespace:tag>` are both comments,
+        // which is narrower than an XML name and is what HTML chose.
+        if (isAlpha(c) == 1) {
+            return 1;
+        }
+        if (isDigit(c) == 1) {
+            return 1;
+        }
+        if (c == 45) {
+            return 1;
+        }
+        if (c == 95) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int piTargetEnd(byte[] b, int from, int n) {
+        int j = from;
+        while (j < n) {
+            if (piTargetChar(nome.Port.blobU8(b, j)) == 0) {
+                return j;
+            }
+            j += 1;
+        }
+        return n;
+    }
+    public static int piTerminates(int c) {
+        // What may follow a target: whitespace, `?`, or the closing `>`.
+        // Anything else means it was never a target -- `<?a$b>` is a
+        // comment, and `<?a?b>` is an instruction whose data is `?b`.
+        if (isSpace(c) == 1) {
+            return 1;
+        }
+        if (c == chQuestion()) {
+            return 1;
+        }
+        if (c == chGt()) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int targetIs(byte[] b, int from, int to, int r) {
+        // Is the target exactly keyword `r`? Length as well as bytes --
+        // `word-at` matches a prefix, and `xmlfoo` is not `xml`.
+        if ((to - from) != KEYWORD_TABLE[r * 16 + 15]) {
+            return 0;
+        }
+        return wordAt(b, from, to, r);
+    }
+    public static int piDataEnd(byte[] b, int from, int e) {
+        // Where the data stops. A `?` immediately before the `>` is the
+        // closing `?>` and not data; anywhere else it is data.
+        if (e <= from) {
+            return e;
+        }
+        if (nome.Port.blobU8(b, e - 1) == chQuestion()) {
+            return e - 1;
+        }
+        return e;
+    }
+    public static int piDecl(nome.Port.Cells s, byte[] b, int at, int n) {
+        // `at` is the `?` of a `<?`. WHATWG PR 12118 made this a node
+        // rather than a bogus comment, so the decision is made here on the
+        // very next character: a letter or `_` starts an instruction, and
+        // anything else is still a comment.
+        // 
+        // AN UNTERMINATED INSTRUCTION EMITS NOTHING AT ALL -- `<?start` at
+        // the end of the input is dropped the way an unfinished tag is,
+        // while `<? ` is a bogus comment and a bogus comment at the end of
+        // the input still emits. The two differ on the character after the
+        // `?` and nowhere else.
+        int ts = at + 1;
+        if (ts >= n) {
+            return n;
+        }
+        if (piTargetStart(nome.Port.blobU8(b, ts)) == 0) {
+            return bogusComment(s, b, at, n);
+        }
+        int te = piTargetEnd(b, ts, n);
+        if (te >= n) {
+            return n;
+        }
+        if (piTerminates(nome.Port.blobU8(b, te)) == 0) {
+            return bogusComment(s, b, at, n);
+        }
+        if (targetIs(b, ts, te, kwXml()) == 1) {
+            return bogusComment(s, b, at, n);
+        }
+        if (targetIs(b, ts, te, kwXmlStylesheet()) == 1) {
+            return bogusComment(s, b, at, n);
+        }
+        int ds = skipSpace(b, te, n);
+        int e = scanTo(b, ds, n, chGt());
+        if (e >= n) {
+            return n;
+        }
+        emit3(s, tkPi(), ts, te - ts);
+        int de = piDataEnd(b, ds, e);
+        emit3(s, tkPiData(), ds, de - ds);
+        return e + 1;
     }
     public static int endTag(nome.Port.Cells s, byte[] b, int at, int n) {
         // `at` is the `/` of a `</`. Returns where the data state resumes,
@@ -1373,7 +1501,7 @@ public final class Tokens {
                             i = rawContent(s, b, i, n, b, after, e - after, mode);
                         }
                     } else if (c == chQuestion()) {
-                        i = bogusComment(s, b, after, n);
+                        i = piDecl(s, b, after, n);
                     } else {
                         emit3(s, tkText(), i, 1);
                         i = after;

@@ -54,7 +54,7 @@ func (d doc) walk(n, depth int32, out *strings.Builder) {
 	if d.field(n, dom.NfKind()) != dom.NkDocument() {
 		next++
 	}
-	for c := d.field(n, dom.NfFirst()); c >= 0; c = d.field(c, dom.NfNext()) {
+	for c := dom.FirstChild(d.nodes, n); c >= 0; c = d.field(c, dom.NfNext()) {
 		d.walk(c, next, out)
 	}
 }
@@ -91,6 +91,9 @@ func (d doc) self(n, depth int32, out *strings.Builder) {
 		fmt.Fprintf(out, "%s<!-- %s -->\n", pad, name)
 	case dom.NkDoctype():
 		fmt.Fprintf(out, "%s<!DOCTYPE %s>\n", pad, name)
+	case dom.NkPi():
+		fmt.Fprintf(out, "%s<?%s %s?>\n", pad, name,
+			d.str(d.field(n, dom.NfData()), d.field(n, dom.NfDataSpan())))
 	case dom.NkFragment():
 		// A template's content prints as a bare `content` line.
 		fmt.Fprintf(out, "%scontent\n", pad)

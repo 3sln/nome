@@ -22,6 +22,15 @@ public final class Dom {
     public static int nkFragment() {
         return 5;
     }
+    public static int nkPi() {
+        return 6;
+    }
+    public static int nfData() {
+        return 4;
+    }
+    public static int nfDataSpan() {
+        return 5;
+    }
     public static int nfKind() {
         return 0;
     }
@@ -105,6 +114,28 @@ public final class Dom {
     }
     public static int nodeAt(nome.Port.Cells nodes, int i, int f) {
         return nome.Port.cellsAt(nodes, (i * nodeStride()) + f);
+    }
+    public static int firstChild(nome.Port.Cells nodes, int n) {
+        // The first child -- and -1 for every kind whose fields 4 and 5 are
+        // THE UNION: a doctype's public identifier, a processing
+        // instruction's data. Anything that walks a tree goes through here,
+        // because reading `nf-first` on one of those gets a TEXT OFFSET and
+        // walks off into the arena -- which is the cost of the union and
+        // the reason it is paid in one place.
+        int k = nome.Port.cellsAt(nodes, (n * nodeStride()) + 0);
+        if (k == nkDoctype()) {
+            return -1;
+        }
+        if (k == nkPi()) {
+            return -1;
+        }
+        if (k == nkText()) {
+            return -1;
+        }
+        if (k == nkComment()) {
+            return -1;
+        }
+        return nome.Port.cellsAt(nodes, (n * nodeStride()) + 4);
     }
     public static int nodePut(nome.Port.Cells nodes, int i, int f, int v) {
         nome.Port.cellsSet(nodes, (i * nodeStride()) + f, v);

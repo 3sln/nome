@@ -66,12 +66,20 @@ func StSelf() int32 {
 	return 13
 }
 
+func StData() int32 {
+	return 15
+}
+
+func StDataSpan() int32 {
+	return 16
+}
+
 func StFoster() int32 {
 	return 14
 }
 
 func StateSize() int32 {
-	return 15
+	return 17
 }
 
 func Stg(st *port.Cells, f int32) int32 {
@@ -247,6 +255,26 @@ func tDoctype() int32 {
 
 func tCdata() int32 {
 	return 9
+}
+
+func tPi() int32 {
+	return 13
+}
+
+func tPiData() int32 {
+	return 14
+}
+
+func commentLike(k int32) int32 {
+	// A processing instruction goes wherever a comment goes, and
+	// differs only in what the node it makes holds.
+	if k == tComment() {
+		return 1
+	}
+	if k == tPi() {
+		return 1
+	}
+	return 0
 }
 
 func tEof() int32 {
@@ -813,10 +841,25 @@ func ifParent(given int32, fallback int32) int32 {
 	return fallback
 }
 
+func commentKind(st *port.Cells) int32 {
+	if Stg(st, StKind()) == tPi() {
+		return dom.NkPi()
+	}
+	return dom.NkComment()
+}
+
 func InsertComment(b []byte, nodes *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, parent int32) int32 {
+	// A comment, or a processing instruction -- the two go in the same
+	// places and differ only in what the node holds.
 	var at int32 = dom.TextSpan(text, b, Stg(st, StA()), Stg(st, StB()), 0)
-	var cn int32 = dom.NewNode(nodes, dom.NkComment(), at, dom.TextLen(text, at))
-	var to int32 = ifParent(parent, Current(stack))
+	var cn int32 = dom.NewNode(nodes, commentKind(st), at, dom.TextLen(text, at))
+	var here int32 = InsertParent(nodes, stack, st)
+	var to int32 = ifParent(parent, here)
+	if Stg(st, StKind()) == tPi() {
+		var da int32 = dom.TextSpan(text, b, Stg(st, StData()), Stg(st, StDataSpan()), 0)
+		dom.NodePut(nodes, cn, dom.NfData(), da)
+		dom.NodePut(nodes, cn, dom.NfDataSpan(), dom.TextLen(text, da))
+	}
 	if to >= 0 {
 		dom.AppendChild(nodes, to, cn)
 	}
@@ -1284,7 +1327,7 @@ func templateTo(st *port.Cells, mode int32) int32 {
 
 func modeInitial(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, afe *port.Cells, toks *port.Cells) int32 {
 	var k int32 = Stg(st, StKind())
-	if k == tComment() {
+	if commentLike(k) == 1 {
 		var to int32 = Stg(st, StDoc())
 		InsertComment(b, nodes, text, stack, st, to)
 		return 0
@@ -1310,7 +1353,7 @@ func modeBeforeHtml(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.C
 	if k == tDoctype() {
 		return 0
 	}
-	if k == tComment() {
+	if commentLike(k) == 1 {
 		var to int32 = Stg(st, StDoc())
 		InsertComment(b, nodes, text, stack, st, to)
 		return 0
@@ -1345,7 +1388,7 @@ func modeBeforeHead(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.C
 	if k == tDoctype() {
 		return 0
 	}
-	if k == tComment() {
+	if commentLike(k) == 1 {
 		InsertComment(b, nodes, text, stack, st, -1)
 		return 0
 	}
@@ -1406,7 +1449,7 @@ func modeInHead(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells
 	if k == tDoctype() {
 		return 0
 	}
-	if k == tComment() {
+	if commentLike(k) == 1 {
 		InsertComment(b, nodes, text, stack, st, -1)
 		return 0
 	}
@@ -1487,7 +1530,7 @@ func modeAfterHead(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Ce
 	if k == tDoctype() {
 		return 0
 	}
-	if k == tComment() {
+	if commentLike(k) == 1 {
 		InsertComment(b, nodes, text, stack, st, -1)
 		return 0
 	}
@@ -1781,7 +1824,7 @@ func foreignEnd(nodes *port.Cells, stack *port.Cells, tag int32) int32 {
 func modeForeign(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, afe *port.Cells, toks *port.Cells) int32 {
 	var k int32 = Stg(st, StKind())
 	var tag int32 = Stg(st, StTag())
-	if k == tComment() {
+	if commentLike(k) == 1 {
 		InsertComment(b, nodes, text, stack, st, -1)
 		return 0
 	}
@@ -2202,7 +2245,7 @@ func modeInBody(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells
 	if k == tDoctype() {
 		return 0
 	}
-	if k == tComment() {
+	if commentLike(k) == 1 {
 		InsertComment(b, nodes, text, stack, st, -1)
 		return 0
 	}
@@ -2241,7 +2284,7 @@ func modeInBody(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells
 
 func modeAfterBody(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, afe *port.Cells, toks *port.Cells) int32 {
 	var k int32 = Stg(st, StKind())
-	if k == tComment() {
+	if commentLike(k) == 1 {
 		var to int32 = Stg(st, StHtml())
 		InsertComment(b, nodes, text, stack, st, to)
 		return 0
@@ -2265,7 +2308,7 @@ func modeAfterBody(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Ce
 
 func modeAfterAfterBody(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, afe *port.Cells, toks *port.Cells) int32 {
 	var k int32 = Stg(st, StKind())
-	if k == tComment() {
+	if commentLike(k) == 1 {
 		var to int32 = Stg(st, StDoc())
 		InsertComment(b, nodes, text, stack, st, to)
 		return 0
@@ -2379,7 +2422,7 @@ func inTableElse(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cell
 func modeInTable(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, afe *port.Cells, toks *port.Cells) int32 {
 	var k int32 = Stg(st, StKind())
 	var tag int32 = Stg(st, StTag())
-	if k == tComment() {
+	if commentLike(k) == 1 {
 		InsertComment(b, nodes, text, stack, st, -1)
 		return 0
 	}
@@ -2710,7 +2753,7 @@ func modeInCaption(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Ce
 func modeInColumnGroup(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, afe *port.Cells, toks *port.Cells) int32 {
 	var k int32 = Stg(st, StKind())
 	var tag int32 = Stg(st, StTag())
-	if k == tComment() {
+	if commentLike(k) == 1 {
 		InsertComment(b, nodes, text, stack, st, -1)
 		return 0
 	}
@@ -2787,7 +2830,7 @@ func leaveSelect(nodes *port.Cells, stack *port.Cells, st *port.Cells) int32 {
 func modeInSelect(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, afe *port.Cells, toks *port.Cells) int32 {
 	var k int32 = Stg(st, StKind())
 	var tag int32 = Stg(st, StTag())
-	if k == tComment() {
+	if commentLike(k) == 1 {
 		InsertComment(b, nodes, text, stack, st, -1)
 		return 0
 	}
@@ -2926,7 +2969,7 @@ func modeInTemplate(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.C
 	if k == tCharref() {
 		return modeInBody(b, nodes, attrs, text, stack, st, afe, toks)
 	}
-	if k == tComment() {
+	if commentLike(k) == 1 {
 		return modeInBody(b, nodes, attrs, text, stack, st, afe, toks)
 	}
 	if k == tDoctype() {
@@ -3003,7 +3046,7 @@ func modeInTemplate(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.C
 func modeInFrameset(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, afe *port.Cells, toks *port.Cells) int32 {
 	var k int32 = Stg(st, StKind())
 	var tag int32 = Stg(st, StTag())
-	if k == tComment() {
+	if commentLike(k) == 1 {
 		InsertComment(b, nodes, text, stack, st, -1)
 		return 0
 	}
@@ -3051,7 +3094,7 @@ func modeInFrameset(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.C
 func modeAfterFrameset(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, afe *port.Cells, toks *port.Cells) int32 {
 	var k int32 = Stg(st, StKind())
 	var tag int32 = Stg(st, StTag())
-	if k == tComment() {
+	if commentLike(k) == 1 {
 		InsertComment(b, nodes, text, stack, st, -1)
 		return 0
 	}
@@ -3077,7 +3120,7 @@ func modeAfterFrameset(b []byte, nodes *port.Cells, attrs *port.Cells, text *por
 
 func modeAfterAfterFrameset(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, afe *port.Cells, toks *port.Cells) int32 {
 	var k int32 = Stg(st, StKind())
-	if k == tComment() {
+	if commentLike(k) == 1 {
 		var to int32 = Stg(st, StDoc())
 		InsertComment(b, nodes, text, stack, st, to)
 		return 0
@@ -3105,7 +3148,7 @@ func modeInHeadNoscript(b []byte, nodes *port.Cells, attrs *port.Cells, text *po
 	if k == tDoctype() {
 		return 0
 	}
-	if k == tComment() {
+	if commentLike(k) == 1 {
 		InsertComment(b, nodes, text, stack, st, -1)
 		return 0
 	}
@@ -3315,6 +3358,16 @@ func Build(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, sta
 		Sts(st, StAttrs(), i+3)
 		Sts(st, StAttrsEnd(), i+3)
 		Sts(st, StSelf(), 0)
+		Sts(st, StData(), 0)
+		Sts(st, StDataSpan(), 0)
+		if k == tPi() {
+			if (i + 5) < n {
+				if port.CellsAt(toks, i+3) == tPiData() {
+					Sts(st, StData(), port.CellsAt(toks, i+4))
+					Sts(st, StDataSpan(), port.CellsAt(toks, i+5))
+				}
+			}
+		}
 		if k == tStart() {
 			var e int32 = tagEnd(toks, i+3, n)
 			Sts(st, StTag(), tags.TagIdBlob(b, port.CellsAt(toks, i+1), port.CellsAt(toks, i+2)))
@@ -3328,6 +3381,11 @@ func Build(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, sta
 			Sts(st, StAttrsEnd(), i+3)
 			runToken(b, nodes, attrs, text, stack, st, afe, toks)
 			i = e
+		} else if k == tPi() {
+			runToken(b, nodes, attrs, text, stack, st, afe, toks)
+			i += 6
+		} else if k == tPiData() {
+			i += 3
 		} else {
 			runToken(b, nodes, attrs, text, stack, st, afe, toks)
 			i += 3

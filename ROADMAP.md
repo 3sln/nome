@@ -526,7 +526,7 @@ live with it.
       is not always the current node — `<table>` foster parenting sends text
       to the table's parent instead.
   - [x] **P2.7c** — all twenty-three insertion modes.
-    **1319 of 1753 WPT tree-construction tests pass (75.2%)**; `bb treeconf`.
+    **1408 of 1753 WPT tree-construction tests pass (80.3%)**; `bb treeconf`.
     Four languages build the same tree (`328805632`).
     - [x] `<table>` and its six modes, and with them **foster parenting** —
       "the appropriate place for inserting a node", which is now two probes
@@ -542,12 +542,14 @@ live with it.
       cells rather than as a tenth threaded parameter.
       `in head noscript` is reachable rather than dead code precisely because
       nome never has scripting (SPEC §4).
-    - [ ] **An open question, not a gap**: `processing-instructions.dat`
-      expects `<?x>` to build a **ProcessingInstruction node**, and the
-      html5lib tokenizer suite we are gated on expects the same input to
-      tokenize as a **comment** — which nome passes. Both corpora are current
-      and maintained. 84 tests turn on it. Resolve against the WHATWG text
-      before changing either, and amend SPEC §2.1 with the answer.
+    - [x] **The processing-instruction question is RESOLVED**, against the
+      spec rather than by picking a corpus: **whatwg/html#12118, merged
+      2026-06-25**, makes `<?target data?>` a ProcessingInstruction node and
+      gives the tokenizer a token of its own for it. WPT is written against
+      the new behaviour; html5lib-tests is not yet. nome follows the spec, and
+      the eleven stale tokenizer tests are named in
+      `test/html5lib/exclusions.txt` with the PR and its date.
+      `processing-instructions.dat` is 124 of 124.
   - [~] **P2.7d** — the list of active formatting elements and the **adoption
     agency algorithm**. The one part of the spec that reshapes a tree already
     built, and the reason the arena holds indices rather than pointers:
@@ -844,6 +846,9 @@ would rather kin stayed still).
 | [ ] | D42 | A probe that decides whether to emit must not itself emit | `a&amp;b` came out `charref, "a", "b"`: deciding whether to flush the pending text requires knowing whether this is a reference, and finding that out had already emitted one. The parse functions are pure and the caller emits |
 | [ ] | D40 | Go's unit is `{:name <package> :qualified <import path>}` on the target, not a kin change | kin already carries both: `unit-import` reads `:qualified` for a header, `default-cross-unit` reads `:name` for a reference. The target describes its own language, as `:reserved` and `:local-name` do |
 | [ ] | D41 | `emit` always emits every source, never one | A namespace resolves a reference against what another EXPORTS, and a generated namespace's exports exist only once it is analysed. `emit-all!` walks the DAG and is atomic over the batch |
+| [ ] | D67 | Anything that walks children goes through `first-child`, never `nf-first` | Fields 4 and 5 are a union -- a doctype's public identifier, a processing instruction's data -- so reading `nf-first` on one of those gets a TEXT OFFSET and walks off into the arena. It is the cost of the union, paid in one place |
+| [ ] | D66 | A stale corpus test may be excluded ONLY by naming a spec change with its number and date | `test/html5lib/exclusions.txt`, and the count is printed on every run so it is never invisible. An exclusion that said "this one is hard" would be a suite chosen to agree with the implementation, which is exactly what makes a corpus worthless |
+| [ ] | D65 | `<?x>` is a ProcessingInstruction, per whatwg/html#12118 (merged 2026-06-25), not a bogus comment | The two corpora disagreed; the spec settles it. The tokenizer gets a token of its own and the tree builder a node kind. The eleven html5lib tokenizer tests that predate the change are excluded by name, and go away when that suite catches up |
 | [ ] | D64 | Above its fixed header, the state `Cells` is a stack — that is where the template insertion modes live | A template inside a table returns to a different mode than one inside a body, so the parser needs a stack of them. It is parser state like everything else in those cells, and putting it there beat threading a tenth parameter through forty signatures |
 | [ ] | D63 | A `<template>`'s children hang off a content FRAGMENT node, not off the element | That is what makes a template inert: nothing inside one is in the document, so nothing in one is styled, laid out or matched by a selector until it is cloned somewhere that is. Inserting into a template redirects to the fragment |
 | [ ] | D62 | SVG and MathML are allowed inside a `<select>` | Recent, and what the WPT corpus expects; the older rule dropped them. Everything else in a select is still dropped outright rather than fostered |

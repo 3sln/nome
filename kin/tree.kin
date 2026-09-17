@@ -20,7 +20,8 @@
             [nome.port :refer [blob-u8 cells-len cells-at cells-set cells-push
                                cells-drop]]
             [nome.dom :refer [nk-document nk-element nk-text nk-comment
-                              nk-doctype nk-fragment ns-mathml ns-svg nf-kind nf-start nf-span nf-parent
+                              nk-doctype nk-fragment nk-pi nf-data
+                              nf-data-span ns-mathml ns-svg nf-kind nf-start nf-span nf-parent
                               nf-first nf-last nf-next nf-prev nf-attrs
                               nf-attrs-last nf-ns nf-tag ns-html
                               node-at node-put new-node new-element
@@ -72,10 +73,13 @@
 (defn ^:pub ^I32 st-attrs [] (return 11))
 (defn ^:pub ^I32 st-attrs-end [] (return 12))
 (defn ^:pub ^I32 st-self [] (return 13))
+;; A processing instruction's DATA, which arrives as a second token.
+(defn ^:pub ^I32 st-data [] (return 15))
+(defn ^:pub ^I32 st-data-span [] (return 16))
 ;; FOSTER PARENTING: whether an insertion goes where the current node is or
 ;; beside the table it would otherwise land inside. See `insert-parent`.
 (defn ^:pub ^I32 st-foster [] (return 14))
-(defn ^:pub ^I32 state-size [] (return 15))
+(defn ^:pub ^I32 state-size [] (return 17))
 
 (defn ^:pub ^I32 stg [^Cells st ^I32 f] (return (cells-at st f)))
 
@@ -156,6 +160,17 @@
 (defn ^I32 t-comment [] (return 7))
 (defn ^I32 t-doctype [] (return 8))
 (defn ^I32 t-cdata [] (return 9))
+(defn ^I32 t-pi [] (return 13))
+(defn ^I32 t-pi-data [] (return 14))
+
+(defn ^I32 comment-like [^I32 k]
+  (comment "A processing instruction goes wherever a comment goes, and")
+  (comment "differs only in what the node it makes holds.")
+  (if (== k (t-comment))
+    (return 1))
+  (if (== k (t-pi))
+    (return 1))
+  (return 0))
 (defn ^I32 t-eof [] (return -1))
 
 ;; ---------------------------------------------------------- the open stack
@@ -573,11 +588,27 @@
     (return given))
   (return fallback))
 
+(defn ^I32 comment-kind [^Cells st]
+  (if (== (stg st (st-kind)) (t-pi))
+    (return (nk-pi)))
+  (return (nk-comment)))
+
 (defn ^:pub ^I32 insert-comment [^Blob b ^:mut ^Cells nodes ^:mut ^Cells text
                                  ^Cells stack ^Cells st ^I32 parent]
+  (comment "A comment, or a processing instruction -- the two go in the same")
+  (comment "places and differ only in what the node holds.")
   (let [^I32 at (text-span text b (stg st (st-a)) (stg st (st-b)) 0)
-        ^I32 cn (new-node nodes (nk-comment) at (text-len text at))
-        ^I32 to (if-parent parent (current stack))]
+        ^I32 cn (new-node nodes (comment-kind st) at (text-len text at))
+        ;; THROUGH `insert-parent`, not straight to the current node -- a
+        ;; comment inside a `<template>` belongs in its content fragment like
+        ;; everything else there.
+        ^I32 here (insert-parent nodes stack st)
+        ^I32 to (if-parent parent here)]
+    (if (== (stg st (st-kind)) (t-pi))
+      (let [^I32 da (text-span text b (stg st (st-data))
+                               (stg st (st-data-span)) 0)]
+        (node-put nodes cn (nf-data) da)
+        (node-put nodes cn (nf-data-span) (text-len text da))))
     (if (>= to 0)
       (append-child nodes to cn))
     (return cn)))
@@ -1001,7 +1032,7 @@
 (defn ^I32 mode-initial [^Blob b ^:mut ^Cells nodes ^:mut ^Cells attrs
                          ^:mut ^Cells text ^:mut ^Cells stack ^:mut ^Cells st ^:mut ^Cells afe ^Cells toks]
   (let [^I32 k (stg st (st-kind))]
-    (if (== k (t-comment))
+    (if (== (comment-like k) 1)
       (let [^I32 to (stg st (st-doc))]
         (insert-comment b nodes text stack st to)
         (return 0)))
@@ -1025,7 +1056,7 @@
   (let [^I32 k (stg st (st-kind))]
     (if (== k (t-doctype))
       (return 0))
-    (if (== k (t-comment))
+    (if (== (comment-like k) 1)
       (let [^I32 to (stg st (st-doc))]
         (insert-comment b nodes text stack st to)
         (return 0)))
@@ -1060,7 +1091,7 @@
         ^I32 tag (stg st (st-tag))]
     (if (== k (t-doctype))
       (return 0))
-    (if (== k (t-comment))
+    (if (== (comment-like k) 1)
       (do (insert-comment b nodes text stack st -1)
           (return 0)))
     (if (== k (t-text))
@@ -1113,7 +1144,7 @@
         ^I32 tag (stg st (st-tag))]
     (if (== k (t-doctype))
       (return 0))
-    (if (== k (t-comment))
+    (if (== (comment-like k) 1)
       (do (insert-comment b nodes text stack st -1)
           (return 0)))
     (if (== k (t-text))
@@ -1171,7 +1202,7 @@
         ^I32 tag (stg st (st-tag))]
     (if (== k (t-doctype))
       (return 0))
-    (if (== k (t-comment))
+    (if (== (comment-like k) 1)
       (do (insert-comment b nodes text stack st -1)
           (return 0)))
     (if (== k (t-text))
@@ -1407,7 +1438,7 @@
                          ^:mut ^Cells afe ^Cells toks]
   (let [^I32 k (stg st (st-kind))
         ^I32 tag (stg st (st-tag))]
-    (if (== k (t-comment))
+    (if (== (comment-like k) 1)
       (do (insert-comment b nodes text stack st -1)
           (return 0)))
     (if (== k (t-doctype))
@@ -1722,7 +1753,7 @@
         ^I32 tag (stg st (st-tag))]
     (if (== k (t-doctype))
       (return 0))
-    (if (== k (t-comment))
+    (if (== (comment-like k) 1)
       (do (insert-comment b nodes text stack st -1)
           (return 0)))
     (if (== k (t-text))
@@ -1755,7 +1786,7 @@
                             ^:mut ^Cells text ^:mut ^Cells stack
                             ^:mut ^Cells st ^:mut ^Cells afe ^Cells toks]
   (let [^I32 k (stg st (st-kind))]
-    (if (== k (t-comment))
+    (if (== (comment-like k) 1)
       (let [^I32 to (stg st (st-html))]
         (insert-comment b nodes text stack st to)
         (return 0)))
@@ -1774,7 +1805,7 @@
                                   ^:mut ^Cells text ^:mut ^Cells stack
                                   ^:mut ^Cells st ^:mut ^Cells afe ^Cells toks]
   (let [^I32 k (stg st (st-kind))]
-    (if (== k (t-comment))
+    (if (== (comment-like k) 1)
       (let [^I32 to (stg st (st-doc))]
         (insert-comment b nodes text stack st to)
         (return 0)))
@@ -1881,7 +1912,7 @@
                           ^:mut ^Cells afe ^Cells toks]
   (let [^I32 k (stg st (st-kind))
         ^I32 tag (stg st (st-tag))]
-    (if (== k (t-comment))
+    (if (== (comment-like k) 1)
       (do (insert-comment b nodes text stack st -1)
           (return 0)))
     (if (== k (t-doctype))
@@ -2102,7 +2133,7 @@
                                  ^:mut ^Cells st ^:mut ^Cells afe ^Cells toks]
   (let [^I32 k (stg st (st-kind))
         ^I32 tag (stg st (st-tag))]
-    (if (== k (t-comment))
+    (if (== (comment-like k) 1)
       (do (insert-comment b nodes text stack st -1)
           (return 0)))
     (if (== k (t-doctype))
@@ -2170,7 +2201,7 @@
                            ^:mut ^Cells st ^:mut ^Cells afe ^Cells toks]
   (let [^I32 k (stg st (st-kind))
         ^I32 tag (stg st (st-tag))]
-    (if (== k (t-comment))
+    (if (== (comment-like k) 1)
       (do (insert-comment b nodes text stack st -1)
           (return 0)))
     (if (== k (t-doctype))
@@ -2283,7 +2314,7 @@
       (return (mode-in-body b nodes attrs text stack st afe toks)))
     (if (== k (t-charref))
       (return (mode-in-body b nodes attrs text stack st afe toks)))
-    (if (== k (t-comment))
+    (if (== (comment-like k) 1)
       (return (mode-in-body b nodes attrs text stack st afe toks)))
     (if (== k (t-doctype))
       (return 0))
@@ -2329,7 +2360,7 @@
                              ^:mut ^Cells st ^:mut ^Cells afe ^Cells toks]
   (let [^I32 k (stg st (st-kind))
         ^I32 tag (stg st (st-tag))]
-    (if (== k (t-comment))
+    (if (== (comment-like k) 1)
       (do (insert-comment b nodes text stack st -1)
           (return 0)))
     (if (== k (t-doctype))
@@ -2365,7 +2396,7 @@
                                 ^:mut ^Cells st ^:mut ^Cells afe ^Cells toks]
   (let [^I32 k (stg st (st-kind))
         ^I32 tag (stg st (st-tag))]
-    (if (== k (t-comment))
+    (if (== (comment-like k) 1)
       (do (insert-comment b nodes text stack st -1)
           (return 0)))
     (if (== k (t-text))
@@ -2386,7 +2417,7 @@
                                       ^:mut ^Cells stack ^:mut ^Cells st
                                       ^:mut ^Cells afe ^Cells toks]
   (let [^I32 k (stg st (st-kind))]
-    (if (== k (t-comment))
+    (if (== (comment-like k) 1)
       (let [^I32 to (stg st (st-doc))]
         (insert-comment b nodes text stack st to)
         (return 0)))
@@ -2410,7 +2441,7 @@
         ^I32 tag (stg st (st-tag))]
     (if (== k (t-doctype))
       (return 0))
-    (if (== k (t-comment))
+    (if (== (comment-like k) 1)
       (do (insert-comment b nodes text stack st -1)
           (return 0)))
     (if (== k (t-text))
@@ -2564,6 +2595,13 @@
         (sts st (st-attrs) (+ i 3))
         (sts st (st-attrs-end) (+ i 3))
         (sts st (st-self) 0)
+        (sts st (st-data) 0)
+        (sts st (st-data-span) 0)
+        (if (== k (t-pi))
+          (if (< (+ i 5) n)
+            (if (== (cells-at toks (+ i 3)) (t-pi-data))
+              (do (sts st (st-data) (cells-at toks (+ i 4)))
+                  (sts st (st-data-span) (cells-at toks (+ i 5)))))))
         (if (== k (t-start))
           (let [^I32 e (tag-end toks (+ i 3) n)]
             (sts st (st-tag) (tag-id-blob b (cells-at toks (+ i 1))
@@ -2579,8 +2617,13 @@
               (sts st (st-attrs-end) (+ i 3))
               (run-token b nodes attrs text stack st afe toks)
               (set i e))
-            (do (run-token b nodes attrs text stack st afe toks)
-                (set i (+ i 3)))))))
+            (if (== k (t-pi))
+              (do (run-token b nodes attrs text stack st afe toks)
+                  (set i (+ i 6)))
+              (if (== k (t-pi-data))
+                (set i (+ i 3))
+                (do (run-token b nodes attrs text stack st afe toks)
+                    (set i (+ i 3)))))))))
     ;; AND THEN THE END OF FILE, which is a token like any other and is what
     ;; opens the `html` and `body` of a document that has neither.
     (sts st (st-kind) (t-eof))

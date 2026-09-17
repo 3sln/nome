@@ -31,6 +31,18 @@ func NkFragment() int32 {
 	return 5
 }
 
+func NkPi() int32 {
+	return 6
+}
+
+func NfData() int32 {
+	return 4
+}
+
+func NfDataSpan() int32 {
+	return 5
+}
+
 func NfKind() int32 {
 	return 0
 }
@@ -141,6 +153,29 @@ func NodeCount(nodes *port.Cells) int32 {
 
 func NodeAt(nodes *port.Cells, i int32, f int32) int32 {
 	return port.CellsAt(nodes, (i*NodeStride())+f)
+}
+
+func FirstChild(nodes *port.Cells, n int32) int32 {
+	// The first child -- and -1 for every kind whose fields 4 and 5 are
+	// THE UNION: a doctype's public identifier, a processing
+	// instruction's data. Anything that walks a tree goes through here,
+	// because reading `nf-first` on one of those gets a TEXT OFFSET and
+	// walks off into the arena -- which is the cost of the union and
+	// the reason it is paid in one place.
+	var k int32 = port.CellsAt(nodes, (n*NodeStride())+0)
+	if k == NkDoctype() {
+		return -1
+	}
+	if k == NkPi() {
+		return -1
+	}
+	if k == NkText() {
+		return -1
+	}
+	if k == NkComment() {
+		return -1
+	}
+	return port.CellsAt(nodes, (n*NodeStride())+4)
 }
 
 func NodePut(nodes *port.Cells, i int32, f int32, v int32) int32 {

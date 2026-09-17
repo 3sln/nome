@@ -30,6 +30,21 @@ the implementation does, and the way to make it pass early is to vendor only
 the tests that pass — a corpus chosen to agree with the implementation, which
 measures nothing.
 
+## Exclusions
+
+`exclusions.txt` names the tests that predate a dated spec change, with the
+change. Eleven at the moment, all of them
+[whatwg/html#12118](https://github.com/whatwg/html/pull/12118) — `<?target
+data?>` became a ProcessingInstruction node on 2026-06-25, and this suite has
+not caught up while the WPT tree-construction corpus has. nome follows the
+spec.
+
+That file is the only way a test here is allowed not to count, and every entry
+has to name a spec change by number and date. The count prints on every run, so
+an exclusion is never invisible. An exclusion that said "this one is hard"
+would make the suite agree with the implementation, which is the thing this
+whole file argues against.
+
 ## What the runner is allowed to do
 
 The token stream points *into* the input rather than carrying strings, so
