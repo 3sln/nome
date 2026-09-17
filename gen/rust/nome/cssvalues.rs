@@ -2053,6 +2053,10 @@ pub(crate) fn bump_argc(mut ops: &mut crate::port::Cells) -> i32 {
     return 1;
 }
 pub fn parse_math(mut prog: &mut crate::port::Cells, mut ops: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells) -> i32 {
+    // The whole token list as one math value.
+    return parse_math_range(prog, ops, b, toks, 0, crate::port::cells_len(toks));
+}
+pub fn parse_math_range(mut prog: &mut crate::port::Cells, mut ops: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, from: i32, n: i32) -> i32 {
     // A whole value as a math program. A plain dimension compiles to
     // one literal, so a caller has one path for `10px` and for
     // `calc(1em + 2px)` alike.
@@ -2060,8 +2064,7 @@ pub fn parse_math(mut prog: &mut crate::port::Cells, mut ops: &mut crate::port::
     // `1px + 2px` WITHOUT A `calc()` IS NOT A SUM -- it is three
     // component values -- so a value that does not start with a math
     // function is required to be exactly one literal.
-    let n: i32 = crate::port::cells_len(toks);
-    let first: i32 = no_space(toks, 0, n);
+    let first: i32 = no_space(toks, from, n);
     if first >= n {
         return 0;
     }

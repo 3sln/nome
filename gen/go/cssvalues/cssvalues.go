@@ -2221,6 +2221,11 @@ func bumpArgc(ops *port.Cells) int32 {
 }
 
 func ParseMath(prog *port.Cells, ops *port.Cells, b []byte, toks *port.Cells) int32 {
+	// The whole token list as one math value.
+	return ParseMathRange(prog, ops, b, toks, 0, port.CellsLen(toks))
+}
+
+func ParseMathRange(prog *port.Cells, ops *port.Cells, b []byte, toks *port.Cells, from int32, n int32) int32 {
 	// A whole value as a math program. A plain dimension compiles to
 	// one literal, so a caller has one path for `10px` and for
 	// `calc(1em + 2px)` alike.
@@ -2228,8 +2233,7 @@ func ParseMath(prog *port.Cells, ops *port.Cells, b []byte, toks *port.Cells) in
 	// `1px + 2px` WITHOUT A `calc()` IS NOT A SUM -- it is three
 	// component values -- so a value that does not start with a math
 	// function is required to be exactly one literal.
-	var n int32 = port.CellsLen(toks)
-	var first int32 = noSpace(toks, 0, n)
+	var first int32 = noSpace(toks, from, n)
 	if first >= n {
 		return 0
 	}

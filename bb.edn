@@ -41,5 +41,7 @@
          :task (apply shell "kin/scripts/props" (concat *command-line-args* ["" ""]))}
   tables {:doc "Is every generated table what its source data says?"
           :task (shell "kin/scripts/tables")}
+  values {:doc "Does nome decide declaration validity the way the grammars say?"
+          :task (apply shell "kin/scripts/values" (concat *command-line-args* ["" ""]))}
   conformance {:doc "How much of the html5lib tokenizer suite passes?"
                :task (apply shell "kin/scripts/conformance" *command-line-args*)}}}

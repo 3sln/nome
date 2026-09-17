@@ -2054,6 +2054,10 @@ public final class Cssvalues {
         return 1;
     }
     public static int parseMath(nome.Port.Cells prog, nome.Port.Cells ops, byte[] b, nome.Port.Cells toks) {
+        // The whole token list as one math value.
+        return parseMathRange(prog, ops, b, toks, 0, nome.Port.cellsLen(toks));
+    }
+    public static int parseMathRange(nome.Port.Cells prog, nome.Port.Cells ops, byte[] b, nome.Port.Cells toks, int from, int n) {
         // A whole value as a math program. A plain dimension compiles to
         // one literal, so a caller has one path for `10px` and for
         // `calc(1em + 2px)` alike.
@@ -2061,8 +2065,7 @@ public final class Cssvalues {
         // `1px + 2px` WITHOUT A `calc()` IS NOT A SUM -- it is three
         // component values -- so a value that does not start with a math
         // function is required to be exactly one literal.
-        int n = nome.Port.cellsLen(toks);
-        int first = noSpace(toks, 0, n);
+        int first = noSpace(toks, from, n);
         if (first >= n) {
             return 0;
         }

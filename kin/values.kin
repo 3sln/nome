@@ -1,0 +1,1129 @@
+;; P2.11: matching a declaration against its property's grammar.
+;;
+;; `nome.grammar` holds every property's value grammar compiled to a flat
+;; program. This runs one against a declaration's component values.
+;;
+;; A SET OF POSITIONS, NOT A BACKTRACK. `<a> || <b>` and `<a> && <b>` are
+;; permutations, and a matcher that committed to one order would have to undo
+;; it. So every node maps a SET of input positions to the set of positions it
+;; can reach from them -- an NFA simulation over the grammar -- and the answer
+;; is whether the end of the input is in the set the whole grammar reaches.
+;; Polynomial rather than exponential, and there is nothing to undo.
+;;
+;; RECURSION IS FINE HERE, and D83 is why it is fine rather than why it is
+;; not: what recurses is the walk over the GRAMMAR, whose depth a generated
+;; table fixes. What the document controls is the number of component values,
+;; and that is a loop.
+(ns nome.values
+  (:require [nome.lang :refer [I32 Blob Cells]]
+            [nome.port :refer [blob-u8 cells-len cells-at cells-push cells-set
+                               cells-drop]]
+            [nome.csstokens :refer [ct-ident ct-function ct-number ct-percentage
+                                    ct-dimension ct-delim ct-whitespace
+                                    ct-comment ct-string ct-url ct-hash
+                                    ct-comma ct-colon ct-semicolon
+                                    ct-lparen ct-rparen ct-lbracket
+                                    ct-rbracket ct-lbrace ct-rbrace ct-unit
+                                    ct-integer name-cp name-next]]
+            [nome.propname :refer [property-row]]
+            [nome.grammar :refer [gram-at gram-name-byte gram-entry gram-term
+                                  gram-range prop-grammar-at]]
+            [nome.cssvalues :refer [one number-value unit-kind lk-none
+                                    parse-math-range eval-math ctx-size
+                                    ev-number ev-length cx-basis-ok]]
+            [kin.lang :refer [defn declarefn return let set while if comment
+                              do + - * < > <= >= == != quot rem]]))
+
+(declarefn opens)
+(declarefn closes)
+(declarefn block-end)
+(declarefn match-node)
+(declarefn match-rep)
+(declarefn match-permute)
+(declarefn term-ok)
+(declarefn name-is)
+(declarefn add-unique)
+(declarefn copy-top)
+(declarefn compact)
+(declarefn value-start)
+(declarefn value-end)
+(declarefn fold)
+(declarefn func-name-is)
+(declarefn wide-keyword)
+(declarefn has-var)
+(declarefn math-kind-of)
+(declarefn math-type)
+(declarefn range-ok)
+(declarefn head-ok)
+(declarefn need-all)
+(declarefn shift-left)
+(declarefn bit-of)
+(declarefn or-bit)
+(declarefn add-state)
+(declarefn match-alt)
+(declarefn match-inner)
+(declarefn comma-step)
+(declarefn append-unique)
+(declarefn copy-from)
+(declarefn emit-set)
+(declarefn gather)
+(declarefn one-step)
+(declarefn value-ok)
+(declarefn punct-ok)
+(declarefn rest-of)
+(declarefn copy-top-from)
+(declarefn match-func)
+(declarefn match-block)
+(declarefn cssw-byte)
+(declarefn cssw-len)
+(declarefn inherit-byte)
+(declarefn initial-byte)
+(declarefn unset-byte)
+(declarefn revert-byte)
+(declarefn default-byte)
+(declarefn spelled-is)
+(declarefn url-function)
+(declarefn unit-word)
+(declarefn unit-len)
+(declarefn unit-cp)
+(declarefn is-dimension-unit)
+
+;; --------------------------------------------------------------- opcodes
+
+(defn ^I32 op-word [] (return 1))
+(defn ^I32 op-punct [] (return 2))
+(defn ^I32 op-term [] (return 3))
+(defn ^I32 op-ref [] (return 4))
+(defn ^I32 op-seq [] (return 5))
+(defn ^I32 op-alt [] (return 6))
+(defn ^I32 op-all [] (return 7))
+(defn ^I32 op-some [] (return 8))
+(defn ^I32 op-rep [] (return 9))
+(defn ^I32 op-req [] (return 10))
+(defn ^I32 op-func [] (return 11))
+(defn ^I32 op-block [] (return 12))
+(defn ^I32 op-group [] (return 13))
+
+;; The checked terminals, in the order `kin/scripts/valuegrammar.py` seeds
+;; them. Anything past the last is unchecked and the table says so.
+(defn ^I32 tm-length [] (return 0))
+(defn ^I32 tm-number [] (return 1))
+(defn ^I32 tm-percentage [] (return 2))
+(defn ^I32 tm-integer [] (return 3))
+(defn ^I32 tm-angle [] (return 4))
+(defn ^I32 tm-time [] (return 5))
+(defn ^I32 tm-resolution [] (return 6))
+(defn ^I32 tm-frequency [] (return 7))
+(defn ^I32 tm-flex [] (return 8))
+(defn ^I32 tm-dimension [] (return 9))
+(defn ^I32 tm-string [] (return 10))
+(defn ^I32 tm-url [] (return 11))
+(defn ^I32 tm-ident [] (return 12))
+(defn ^I32 tm-custom-ident [] (return 13))
+(defn ^I32 tm-dashed-ident [] (return 14))
+(defn ^I32 tm-hex-color [] (return 15))
+(defn ^I32 tm-zero [] (return 16))
+(defn ^I32 tm-any-value [] (return 17))
+(defn ^I32 tm-declaration-value [] (return 18))
+(defn ^I32 tm-ident-token [] (return 19))
+(defn ^I32 tm-function-token [] (return 20))
+(defn ^I32 tm-hash-token [] (return 21))
+(defn ^I32 tm-string-token [] (return 22))
+(defn ^I32 tm-number-token [] (return 23))
+(defn ^I32 tm-dimension-token [] (return 24))
+
+;; The answers.
+(defn ^:pub ^I32 vr-invalid [] (return 0))
+(defn ^:pub ^I32 vr-valid [] (return 1))
+(defn ^:pub ^I32 vr-unknown [] (return 2))
+
+;; ------------------------------------------------ the component values
+;;
+;; A grammar matches COMPONENT VALUES, not tokens: `rgb(1,2,3)` is one of
+;; them and `1px 2px` is two. So the input is a list of them, built once, and
+;; a position is an index into that list.
+
+(defn ^I32 opens [^I32 k]
+  (if (== k (ct-lbrace)) (return 1))
+  (if (== k (ct-lbracket)) (return 1))
+  (if (== k (ct-lparen)) (return 1))
+  (if (== k (ct-function)) (return 1))
+  (return 0))
+
+(defn ^I32 closes [^I32 k]
+  (if (== k (ct-rbrace)) (return 1))
+  (if (== k (ct-rbracket)) (return 1))
+  (if (== k (ct-rparen)) (return 1))
+  (return 0))
+
+(defn ^I32 block-end [^Cells toks ^I32 at ^I32 n]
+  (let [^:mut ^I32 j (+ at 3)
+        ^:mut ^I32 depth 1]
+    (while (< j n)
+      (do (let [^I32 k (cells-at toks j)]
+            (if (== (opens k) 1)
+              (set depth (+ depth 1))
+              (if (== (closes k) 1)
+                (do (set depth (- depth 1))
+                    (if (== depth 0)
+                      (return (+ j 3)))))))
+          (set j (+ j 3))))
+    (return n)))
+
+(defn ^:pub ^I32 values-of [^:mut ^Cells vals ^Cells toks ^I32 from ^I32 to]
+  (comment "Every top-level component value of a token range, as pairs.")
+  (comment "Answers how many.")
+  (let [^:mut ^I32 j from
+        ^:mut ^I32 count 0]
+    (while (< j to)
+      (do (let [^I32 k (cells-at toks j)]
+            (if (>= k 25)
+              (set j (+ j 3))
+              (if (== k (ct-whitespace))
+                (set j (+ j 3))
+                (if (== k (ct-comment))
+                  (set j (+ j 3))
+                  (if (== (opens k) 1)
+                    (let [^I32 e (block-end toks j to)]
+                      (cells-push vals j)
+                      (cells-push vals e)
+                      (set count (+ count 1))
+                      (set j e))
+                    (do (cells-push vals j)
+                        (cells-push vals (+ j 3))
+                        (set count (+ count 1))
+                        (set j (+ j 3))))))))))
+    (return count)))
+
+(defn ^I32 value-start [^Cells vals ^I32 p]
+  (return (cells-at vals (* p 2))))
+
+(defn ^I32 value-end [^Cells vals ^I32 p]
+  (return (cells-at vals (+ (* p 2) 1))))
+
+;; --------------------------------------------------------------- the sets
+;;
+;; One `Cells` used as a stack. A call is handed its input set as the TOP
+;; `count` cells and leaves its output set in their place, so a node that
+;; needs the input twice copies it up first and the region closes over itself
+;; when it is done. Nothing is allocated and nothing outlives its caller.
+
+(defn ^I32 add-unique [^:mut ^Cells work ^I32 base ^I32 v]
+  (comment "Push `v` unless it is already in `work[base..]`. Duplicates are")
+  (comment "not wrong, they are SLOW: a position reached two ways would be")
+  (comment "explored twice, and again at the next node, which is how a")
+  (comment "polynomial matcher turns exponential.")
+  (let [^:mut ^I32 i base]
+    (while (< i (cells-len work))
+      (do (if (== (cells-at work i) v)
+            (return 0))
+          (set i (+ i 1)))))
+  (cells-push work v)
+  (return 1))
+
+(defn ^I32 copy-top [^:mut ^Cells work ^I32 count]
+  (comment "Copy the top `count` cells onto the top.")
+  (let [^I32 from (- (cells-len work) count)
+        ^:mut ^I32 i 0]
+    (while (< i count)
+      (do (cells-push work (cells-at work (+ from i)))
+          (set i (+ i 1)))))
+  (return count))
+
+(defn ^I32 compact [^:mut ^Cells work ^I32 to ^I32 from ^I32 count]
+  (comment "Move `count` cells down to `to` and truncate. What turns a")
+  (comment "scratch region back into a result in the caller's place.")
+  (let [^:mut ^I32 i 0]
+    (while (< i count)
+      (do (cells-set work (+ to i) (cells-at work (+ from i)))
+          (set i (+ i 1)))))
+  (cells-drop work (+ to count))
+  (return count))
+
+;; ------------------------------------------------------------- terminals
+
+(defn ^I32 fold [^I32 c]
+  (if (>= c 65)
+    (if (<= c 90)
+      (return (+ c 32))))
+  (return c))
+
+(defn ^I32 is-dimension-unit [^Blob b ^Cells toks ^I32 t ^I32 which]
+  (comment "Which family a dimension's unit belongs to. `unit-kind` in the")
+  (comment "value layer already knows the length and viewport ones, so this")
+  (comment "asks it first and only spells out the families it has no need")
+  (comment "for elsewhere.")
+  (if (!= (cells-at toks t) (ct-dimension))
+    (return 0))
+  (if (>= (+ t 3) (cells-len toks))
+    (return 0))
+  (if (!= (cells-at toks (+ t 3)) (ct-unit))
+    (return 0))
+  (let [^I32 at (cells-at toks (+ t 4))
+        ^I32 end (+ at (cells-at toks (+ t 5)))]
+    (if (== which 0)
+      (do (if (!= (unit-kind b at end) (lk-none))
+            (return 1))
+          (return 0)))
+    (return (unit-word b at end which))))
+
+(defn ^I32 unit-word [^Blob b ^I32 at ^I32 end ^I32 which]
+  (comment "The unit families the length layer has no use for: angles,")
+  (comment "times, resolutions, frequencies and the flex `fr`.")
+  (let [^I32 n (unit-len b at end)
+        ^I32 a (unit-cp b at end 0)
+        ^I32 c (unit-cp b at end 1)
+        ^I32 d (unit-cp b at end 2)
+        ^I32 e (unit-cp b at end 3)]
+    (if (== which 1)
+      (do (if (== n 3) (do (if (== a 100) (if (== c 101) (if (== d 103) (return 1))))
+                           (if (== a 114) (if (== c 97) (if (== d 100) (return 1))))))
+          (if (== n 4)
+            (do (if (== a 103) (if (== c 114) (if (== d 97) (if (== e 100) (return 1)))))
+                (if (== a 116) (if (== c 117) (if (== d 114) (if (== e 110) (return 1)))))))
+          (return 0)))
+    (if (== which 2)
+      (do (if (== n 1) (do (if (== a 115) (return 1))))
+          (if (== n 2) (do (if (== a 109) (if (== c 115) (return 1)))))
+          (return 0)))
+    (if (== which 3)
+      (do (if (== n 1) (do (if (== a 120) (return 1))))
+          (if (== n 3) (do (if (== a 100) (if (== c 112) (if (== d 105) (return 1))))))
+          (if (== n 4)
+            (do (if (== a 100) (if (== c 112) (if (== d 112) (if (== e 120) (return 1)))))
+                (if (== a 100) (if (== c 112) (if (== d 99) (if (== e 109) (return 1)))))))
+          (return 0)))
+    (if (== which 4)
+      (do (if (== n 2) (do (if (== a 104) (if (== c 122) (return 1)))))
+          (if (== n 3) (do (if (== a 107) (if (== c 104) (if (== d 122) (return 1))))))
+          (return 0)))
+    (if (== n 2)
+      (if (== a 102)
+        (if (== c 114)
+          (return 1))))
+    (return 0)))
+
+(defn ^I32 unit-len [^Blob b ^I32 at ^I32 end]
+  (let [^:mut ^I32 j at
+        ^:mut ^I32 k 0]
+    (while (< j end)
+      (do (set j (name-next b j end))
+          (set k (+ k 1))))
+    (return k)))
+
+(defn ^I32 unit-cp [^Blob b ^I32 at ^I32 end ^I32 want]
+  (let [^:mut ^I32 j at
+        ^:mut ^I32 k 0]
+    (while (< j end)
+      (do (if (== k want)
+            (return (fold (name-cp b j end))))
+          (set j (name-next b j end))
+          (set k (+ k 1))))
+    (return -1)))
+
+(defn ^I32 cssw-byte [^I32 which ^I32 k]
+  (comment "The CSS-wide keywords, which every property accepts and no")
+  (comment "grammar mentions -- so they are checked before the grammar runs")
+  (comment "and excluded from `<custom-ident>`, which is the one place they")
+  (comment "would otherwise slip through.")
+  (if (== which 0) (return (inherit-byte k)))
+  (if (== which 1) (return (initial-byte k)))
+  (if (== which 2) (return (unset-byte k)))
+  (if (== which 3) (return (revert-byte k)))
+  (return (default-byte k)))
+
+(defn ^I32 cssw-len [^I32 which]
+  (if (== which 0) (return 7))
+  (if (== which 1) (return 7))
+  (if (== which 2) (return 5))
+  (if (== which 3) (return 6))
+  (return 7))
+
+(defn ^I32 inherit-byte [^I32 k]
+  (if (== k 0) (return 105))
+  (if (== k 1) (return 110))
+  (if (== k 2) (return 104))
+  (if (== k 3) (return 101))
+  (if (== k 4) (return 114))
+  (if (== k 5) (return 105))
+  (return 116))
+
+(defn ^I32 initial-byte [^I32 k]
+  (if (== k 0) (return 105))
+  (if (== k 1) (return 110))
+  (if (== k 2) (return 105))
+  (if (== k 3) (return 116))
+  (if (== k 4) (return 105))
+  (if (== k 5) (return 97))
+  (return 108))
+
+(defn ^I32 unset-byte [^I32 k]
+  (if (== k 0) (return 117))
+  (if (== k 1) (return 110))
+  (if (== k 2) (return 115))
+  (if (== k 3) (return 101))
+  (return 116))
+
+(defn ^I32 revert-byte [^I32 k]
+  (if (== k 0) (return 114))
+  (if (== k 1) (return 101))
+  (if (== k 2) (return 118))
+  (if (== k 3) (return 101))
+  (if (== k 4) (return 114))
+  (return 116))
+
+(defn ^I32 default-byte [^I32 k]
+  (if (== k 0) (return 100))
+  (if (== k 1) (return 101))
+  (if (== k 2) (return 102))
+  (if (== k 3) (return 97))
+  (if (== k 4) (return 117))
+  (if (== k 5) (return 108))
+  (return 116))
+
+(defn ^I32 spelled-is [^Blob b ^I32 at ^I32 end ^I32 which]
+  (let [^I32 size (cssw-len which)
+        ^:mut ^I32 j at
+        ^:mut ^I32 k 0]
+    (while (< j end)
+      (do (if (>= k size)
+            (return 0))
+          (if (!= (fold (name-cp b j end)) (cssw-byte which k))
+            (return 0))
+          (set j (name-next b j end))
+          (set k (+ k 1))))
+    (if (!= k size)
+      (return 0))
+    (return 1)))
+
+(defn ^:pub ^I32 wide-keyword [^Blob b ^Cells toks ^I32 t]
+  (comment "Is the token at `t` a CSS-wide keyword?")
+  (if (!= (cells-at toks t) (ct-ident))
+    (return 0))
+  (let [^I32 at (cells-at toks (+ t 1))
+        ^I32 end (+ at (cells-at toks (+ t 2)))
+        ^:mut ^I32 w 0]
+    (while (< w 5)
+      (do (if (== (spelled-is b at end w) 1)
+            (return 1))
+          (set w (+ w 1)))))
+  (return 0))
+
+(defn ^I32 name-is [^Blob b ^Cells toks ^I32 t ^I32 off ^I32 size]
+  (comment "A token's name against a span of the grammar's name blob,")
+  (comment "decoded on the token's side -- a keyword in a stylesheet may be")
+  (comment "escaped and the grammar's never is -- and ASCII-folded on BOTH.")
+  (comment "")
+  (comment "Folding only the token would have been enough if the data spelt")
+  (comment "every keyword in lower case, and it does not: `currentColor`")
+  (comment "and `AccentColor` are written as the specs write them, so")
+  (comment "`background-color: currentcolor` matched nothing.")
+  (let [^I32 at (cells-at toks (+ t 1))
+        ^I32 end (+ at (cells-at toks (+ t 2)))
+        ^:mut ^I32 j at
+        ^:mut ^I32 k 0]
+    (while (< j end)
+      (do (if (>= k size)
+            (return 0))
+          (if (!= (fold (name-cp b j end)) (fold (gram-name-byte 0 (+ off k))))
+            (return 0))
+          (set j (name-next b j end))
+          (set k (+ k 1))))
+    (if (!= k size)
+      (return 0))
+    (return 1)))
+
+(defn ^I32 func-name-is [^Blob b ^Cells toks ^I32 t ^I32 off ^I32 size]
+  (comment "A function token's name, which is its span less the `(`.")
+  (if (!= (cells-at toks t) (ct-function))
+    (return 0))
+  (let [^I32 at (cells-at toks (+ t 1))
+        ^I32 end (- (+ at (cells-at toks (+ t 2))) 1)
+        ^:mut ^I32 j at
+        ^:mut ^I32 k 0]
+    (while (< j end)
+      (do (if (>= k size)
+            (return 0))
+          (if (!= (fold (name-cp b j end)) (fold (gram-name-byte 0 (+ off k))))
+            (return 0))
+          (set j (name-next b j end))
+          (set k (+ k 1))))
+    (if (!= k size)
+      (return 0))
+    (return 1)))
+
+(defn ^I32 term-ok [^I32 code ^Blob b ^Cells toks ^I32 t]
+  (comment "Does the ONE component value starting at token `t` match the")
+  (comment "terminal `code`? The variadic terminals -- `<any-value>` and")
+  (comment "`<declaration-value>` -- are not decided here; the node that")
+  (comment "matches them consumes the rest of the input instead.")
+  (let [^I32 k (cells-at toks t)]
+    (if (== code (tm-number))
+      (do (if (== k (ct-number)) (return 1)) (return 0)))
+    (if (== code (tm-number-token))
+      (do (if (== k (ct-number)) (return 1)) (return 0)))
+    (if (== code (tm-integer))
+      (do (if (!= k (ct-number)) (return 0))
+          (if (>= (+ t 3) (cells-len toks)) (return 0))
+          (if (== (cells-at toks (+ t 3)) (ct-integer)) (return 1))
+          (return 0)))
+    (if (== code (tm-percentage))
+      (do (if (== k (ct-percentage)) (return 1)) (return 0)))
+    (if (== code (tm-string))
+      (do (if (== k (ct-string)) (return 1)) (return 0)))
+    (if (== code (tm-string-token))
+      (do (if (== k (ct-string)) (return 1)) (return 0)))
+    (if (== code (tm-hex-color))
+      (do (if (== k (ct-hash)) (return 1)) (return 0)))
+    (if (== code (tm-hash-token))
+      (do (if (== k (ct-hash)) (return 1)) (return 0)))
+    (if (== code (tm-function-token))
+      (do (if (== k (ct-function)) (return 1)) (return 0)))
+    (if (== code (tm-dimension))
+      (do (if (== k (ct-dimension)) (return 1)) (return 0)))
+    (if (== code (tm-dimension-token))
+      (do (if (== k (ct-dimension)) (return 1)) (return 0)))
+    (if (== code (tm-ident))
+      (do (if (== k (ct-ident)) (return 1)) (return 0)))
+    (if (== code (tm-ident-token))
+      (do (if (== k (ct-ident)) (return 1)) (return 0)))
+    (if (== code (tm-custom-ident))
+      (do (if (!= k (ct-ident)) (return 0))
+          (if (== (wide-keyword b toks t) 1) (return 0))
+          (return 1)))
+    (if (== code (tm-dashed-ident))
+      (do (if (!= k (ct-ident)) (return 0))
+          (if (< (cells-at toks (+ t 2)) 2) (return 0))
+          (let [^I32 at (cells-at toks (+ t 1))]
+            (if (!= (blob-u8 b at) 45) (return 0))
+            (if (!= (blob-u8 b (+ at 1)) 45) (return 0))
+            (return 1))))
+    (if (== code (tm-url))
+      (do (if (== k (ct-url)) (return 1))
+          (if (== k (ct-function)) (return (url-function b toks t)))
+          (return 0)))
+    (if (== code (tm-zero))
+      (do (if (!= k (ct-number)) (return 0))
+          (if (== (number-value b (cells-at toks (+ t 1))
+                                 (cells-at toks (+ t 2))) 0)
+            (return 1))
+          (return 0)))
+    (if (== code (tm-length))
+      (do (if (== k (ct-number))
+            (do (if (== (number-value b (cells-at toks (+ t 1))
+                                      (cells-at toks (+ t 2))) 0)
+                  (return 1))
+                (return 0)))
+          (return (is-dimension-unit b toks t 0))))
+    (if (== code (tm-angle)) (return (is-dimension-unit b toks t 1)))
+    (if (== code (tm-time)) (return (is-dimension-unit b toks t 2)))
+    (if (== code (tm-resolution)) (return (is-dimension-unit b toks t 3)))
+    (if (== code (tm-frequency)) (return (is-dimension-unit b toks t 4)))
+    (if (== code (tm-flex)) (return (is-dimension-unit b toks t 5)))
+    (return 0)))
+
+(defn ^I32 url-function [^Blob b ^Cells toks ^I32 t]
+  (comment "`url(\"x\")` is a function token; `url(x)` is a url token. Both")
+  (comment "are a `<url>`, and so is `src()`.")
+  (let [^I32 at (cells-at toks (+ t 1))
+        ^I32 end (- (+ at (cells-at toks (+ t 2))) 1)
+        ^I32 n (unit-len b at end)]
+    (if (== n 3)
+      (do (if (== (unit-cp b at end 0) 117)
+            (if (== (unit-cp b at end 1) 114)
+              (if (== (unit-cp b at end 2) 108)
+                (return 1))))
+          (if (== (unit-cp b at end 0) 115)
+            (if (== (unit-cp b at end 1) 114)
+              (if (== (unit-cp b at end 2) 99)
+                (return 1))))))
+    (return 0)))
+
+;; ---------------------------------------------------------- matching nodes
+;;
+;; A POSITION IS AN ABSOLUTE INDEX into `vals`, not an offset from the start
+;; of the range being matched. That is what lets a function's arguments be
+;; appended to the same list and matched by the same code: the nested match
+;; runs over a later window of one list, and nothing has to be copied.
+
+(defn ^I32 append-unique [^:mut ^Cells work ^I32 out ^I32 acc ^I32 v]
+  (comment "Add `v` to the region `[out, acc)` if it is not there, and")
+  (comment "answer the new end. Writes rather than pushes, because the")
+  (comment "region being built sits BELOW the scratch the last child used.")
+  (let [^:mut ^I32 i out]
+    (while (< i acc)
+      (do (if (== (cells-at work i) v)
+            (return acc))
+          (set i (+ i 1)))))
+  (cells-set work acc v)
+  (return (+ acc 1)))
+
+(defn ^I32 copy-from [^:mut ^Cells work ^I32 base ^I32 count]
+  (let [^:mut ^I32 i 0]
+    (while (< i count)
+      (do (cells-push work (cells-at work (+ base i)))
+          (set i (+ i 1)))))
+  (return count))
+
+(defn ^I32 one-step [^:mut ^Cells work ^I32 count ^Cells vals ^I32 n
+                     ^Blob b ^Cells toks ^I32 node ^:mut ^Cells flags
+                     ^:mut ^Cells mprog ^:mut ^Cells mops ^:mut ^Cells mstack
+                     ^Cells mctx ^I32 rng]
+  (comment "A node that consumes exactly one component value: a keyword, a")
+  (comment "punctuation literal, or a terminal.")
+  (let [^I32 base (- (cells-len work) count)
+        ^I32 out (cells-len work)
+        ^:mut ^I32 i 0]
+    (while (< i count)
+      (do (let [^I32 p (cells-at work (+ base i))]
+            (if (< p n)
+              (if (== (value-ok b toks vals p node flags mprog mops mstack mctx rng) 1)
+                (add-unique work out (+ p 1)))))
+          (set i (+ i 1))))
+    (return (compact work base out (- (cells-len work) out)))))
+
+(defn ^I32 value-ok [^Blob b ^Cells toks ^Cells vals ^I32 p ^I32 node
+                     ^:mut ^Cells flags ^:mut ^Cells mprog ^:mut ^Cells mops
+                     ^:mut ^Cells mstack ^Cells mctx ^I32 rng]
+  (let [^I32 op (gram-at 0 node)
+        ^I32 t (value-start vals p)
+        ^I32 e (value-end vals p)]
+    (if (== op (op-word))
+      (do (if (!= (cells-at toks t) (ct-ident)) (return 0))
+          (if (!= (+ t 3) e) (return 0))
+          (return (name-is b toks t (gram-at 0 (+ node 1))
+                           (gram-at 0 (+ node 2))))))
+    (if (== op (op-punct))
+      (return (punct-ok b toks t e (gram-at 0 (+ node 1))
+                        (gram-at 0 (+ node 2)))))
+    (let [^I32 code (gram-at 0 (+ node 1))]
+      (if (== (gram-term 0 code 2) 0)
+        (do (cells-set flags 0 1)
+            (return 0)))
+      ;; A MATH FUNCTION STANDS WHEREVER ITS TYPE DOES. `calc(2em + 3ex)`
+      ;; is a length and no grammar says so -- the spec says a math function
+      ;; is accepted wherever the type it produces is -- so the math layer
+      ;; is asked what it produces and the terminal is checked against that
+      ;; rather than against the tokens.
+      (if (== (cells-at toks t) (ct-function))
+        (do (if (== (math-type b toks t e mprog mops mstack mctx) (math-kind-of code))
+              (if (!= (math-kind-of code) 0)
+                (return 1)))
+            (if (!= (+ t 3) e)
+              (return 0))
+            (return (term-ok code b toks t))))
+      (if (!= (+ t 3) e)
+        (return 0))
+      (if (== (term-ok code b toks t) 0)
+        (return 0))
+      (let [^I32 own (gram-at 0 (+ node 2))]
+        (if (>= own 0)
+          (return (range-ok code b toks t own)))
+        (return (range-ok code b toks t rng))))))
+
+(defn ^I32 math-kind-of [^I32 code]
+  (comment "What a math function would have to produce for this terminal:")
+  (comment "1 a number, 2 a length. 0 for a terminal no math function can")
+  (comment "stand in for.")
+  (if (== code (tm-number)) (return 1))
+  (if (== code (tm-integer)) (return 1))
+  (if (== code (tm-number-token)) (return 1))
+  (if (== code (tm-length)) (return 2))
+  (if (== code (tm-percentage)) (return 2))
+  (if (== code (tm-angle)) (return 2))
+  (if (== code (tm-time)) (return 2))
+  (if (== code (tm-resolution)) (return 2))
+  (if (== code (tm-frequency)) (return 2))
+  (if (== code (tm-flex)) (return 2))
+  (if (== code (tm-dimension)) (return 2))
+  (return 0))
+
+(defn ^I32 math-type [^Blob b ^Cells toks ^I32 t ^I32 e ^:mut ^Cells mprog
+                      ^:mut ^Cells mops ^:mut ^Cells mstack ^Cells mctx]
+  (comment "1 if the component value is a math function producing a number,")
+  (comment "2 if a length, 0 otherwise. The value layer answers it; nothing")
+  (comment "here has to know what `clamp` means.")
+  (comment "")
+  (comment "A PERCENTAGE IS RESOLVABLE HERE so that `calc(20% + 10px)` has a")
+  (comment "type at all -- what it resolves against is the cascade's, and")
+  (comment "the only question being asked is which type it is.")
+  (cells-drop mprog 0)
+  (cells-drop mops 0)
+  (cells-drop mstack 0)
+  (if (!= (parse-math-range mprog mops b toks t e) 1)
+    (return 0))
+  (let [^I32 sort (eval-math mstack mprog mctx)]
+    (if (== sort (ev-number)) (return 1))
+    (if (== sort (ev-length)) (return 2))
+    (return 0)))
+
+(defn ^I32 range-ok [^I32 code ^Blob b ^Cells toks ^I32 t ^I32 r]
+  (comment "`<length [0,\u221e]>` and the five other bounds the data uses. The")
+  (comment "bound is at the same scale as the number, so nothing has to")
+  (comment "agree about units -- every one of them is zero, an infinity, or")
+  (comment "a plain count.")
+  (if (< r 0)
+    (return 1))
+  (if (== (math-kind-of code) 0)
+    (return 1))
+  (let [^I32 v (number-value b (cells-at toks (+ t 1)) (cells-at toks (+ t 2)))]
+    (if (< v (gram-range 0 r 2))
+      (return 0))
+    (if (> v (gram-range 0 r 3))
+      (return 0))
+    (return 1)))
+
+(defn ^I32 punct-ok [^Blob b ^Cells toks ^I32 t ^I32 e ^I32 off ^I32 size]
+  (comment "A literal the grammar spells out: `,` `/` `:` and the rest. A")
+  (comment "comma is its own token kind and everything else is a delim, so")
+  (comment "the byte is what decides and the kind only has to allow it.")
+  (if (!= (+ t 3) e)
+    (return 0))
+  (if (!= size 1)
+    (return 0))
+  (let [^I32 want (gram-name-byte 0 off)
+        ^I32 k (cells-at toks t)]
+    (if (== want 44)
+      (do (if (== k (ct-comma)) (return 1)) (return 0)))
+    (if (== want 58)
+      (do (if (== k (ct-colon)) (return 1)) (return 0)))
+    (if (== want 59)
+      (do (if (== k (ct-semicolon)) (return 1)) (return 0)))
+    (if (!= k (ct-delim))
+      (return 0))
+    (if (!= (cells-at toks (+ t 2)) 1)
+      (return 0))
+    (if (== (blob-u8 b (cells-at toks (+ t 1))) want)
+      (return 1))
+    (return 0)))
+
+(defn ^I32 rest-of [^:mut ^Cells work ^I32 count ^Cells vals ^I32 n]
+  (comment "`<any-value>` and `<declaration-value>` are ONE OR MORE component")
+  (comment "values, so every later position is reachable.")
+  (let [^I32 base (- (cells-len work) count)
+        ^I32 out (cells-len work)
+        ^:mut ^I32 i 0]
+    (while (< i count)
+      (do (let [^:mut ^I32 p (+ (cells-at work (+ base i)) 1)]
+            (while (<= p n)
+              (do (add-unique work out p)
+                  (set p (+ p 1)))))
+          (set i (+ i 1))))
+    (return (compact work base out (- (cells-len work) out)))))
+
+;; THE RESULT OF A NODE IS BUILT IN A SECOND `Cells`, not above the live set
+;; in the first. `match-node`'s contract is that the input set is the top of
+;; `work` and is replaced by the answer, so a node that runs its children one
+;; at a time has nowhere in `work` to put what it has collected so far --
+;; whatever it wrote there, the next child's result would land on. `accs` is
+;; that somewhere, stack-disciplined by a base index, so nesting costs an
+;; index and no copying.
+
+(defn ^I32 emit-set [^:mut ^Cells work ^I32 base ^I32 count ^Cells accs
+                     ^I32 ab]
+  (comment "Write the accumulated set over the input set and answer its")
+  (comment "size.")
+  (let [^I32 got (- (cells-len accs) ab)
+        ^:mut ^I32 i 0]
+    (while (< i got)
+      (do (if (< i count)
+            (cells-set work (+ base i) (cells-at accs (+ ab i)))
+            (cells-push work (cells-at accs (+ ab i))))
+          (set i (+ i 1))))
+    (cells-drop work (+ base got))
+    (return got)))
+
+(defn ^I32 gather [^:mut ^Cells accs ^I32 ab ^Cells work ^I32 got]
+  (comment "Every position a child reached, into the accumulated set.")
+  (let [^I32 from (- (cells-len work) got)
+        ^:mut ^I32 i 0]
+    (while (< i got)
+      (do (add-unique accs ab (cells-at work (+ from i)))
+          (set i (+ i 1))))
+    (return 0)))
+
+(defn ^:pub ^I32 match-node [^:mut ^Cells work ^:mut ^Cells accs ^I32 count
+                             ^:mut ^Cells vals ^I32 n ^Blob b ^Cells toks
+                             ^I32 node ^:mut ^Cells flags ^:mut ^Cells mprog
+                             ^:mut ^Cells mops ^:mut ^Cells mstack
+                             ^Cells mctx ^I32 rng]
+  (comment "The set of positions reachable from the input set by matching")
+  (comment "`node`. The input set is the top `count` cells of `work` and is")
+  (comment "replaced by the answer.")
+  (if (== count 0)
+    (return 0))
+  (let [^I32 op (gram-at 0 node)]
+    (if (== op (op-word))
+      (return (one-step work count vals n b toks node flags mprog mops mstack mctx rng)))
+    (if (== op (op-punct))
+      (return (one-step work count vals n b toks node flags mprog mops mstack mctx rng)))
+    (if (== op (op-term))
+      (do (let [^I32 code (gram-at 0 (+ node 1))]
+            (if (== code (tm-any-value))
+              (return (rest-of work count vals n)))
+            (if (== code (tm-declaration-value))
+              (return (rest-of work count vals n))))
+          (return (one-step work count vals n b toks node flags mprog mops mstack mctx rng))))
+    (if (== op (op-group))
+      (let [^I32 kid (gram-at 0 (+ node 1))]
+        (return (match-node work accs count vals n b toks kid flags mprog mops mstack mctx rng))))
+    (if (== op (op-req))
+      (let [^I32 kid (gram-at 0 (+ node 1))]
+        (return (match-node work accs count vals n b toks kid flags mprog mops mstack mctx rng))))
+    ;; A RANGE ON A REFERENCE APPLIES TO WHAT IT REFERS TO.
+    ;; `<length-percentage [0,∞]>` puts the bound on the reference and the
+    ;; number is matched three nodes deeper, so the bound in force travels
+    ;; down with the walk. Without it `max-width: -10px` was a length, which
+    ;; it is, and in range, which it is not.
+    (if (== op (op-ref))
+      (let [^I32 target (gram-entry 0 (gram-at 0 (+ node 1)) 3)
+            ^I32 own (gram-at 0 (+ node 2))
+            ^:mut ^I32 down rng]
+        (if (>= own 0)
+          (set down own))
+        (return (match-node work accs count vals n b toks target flags mprog
+                            mops mstack mctx down))))
+    (if (== op (op-seq))
+      (let [^I32 kids (gram-at 0 (+ node 1))
+            ^:mut ^I32 cur count
+            ^:mut ^I32 k 0]
+        (while (< k kids)
+          (do (let [^I32 kid (gram-at 0 (+ (+ node 2) k))]
+                (set cur (match-node work accs cur vals n b toks kid flags mprog mops mstack mctx rng)))
+              (set k (+ k 1))))
+        (return cur)))
+    (if (== op (op-alt))
+      (return (match-alt work accs count vals n b toks node flags mprog mops mstack mctx rng)))
+    (if (== op (op-rep))
+      (return (match-rep work accs count vals n b toks node flags mprog mops mstack mctx rng)))
+    (if (== op (op-func))
+      (return (match-inner work accs count vals n b toks node flags mprog mops mstack mctx rng 1)))
+    (if (== op (op-block))
+      (return (match-inner work accs count vals n b toks node flags mprog mops mstack mctx rng 0)))
+    (return (match-permute work accs count vals n b toks node flags mprog mops mstack mctx rng))))
+
+(defn ^I32 match-alt [^:mut ^Cells work ^:mut ^Cells accs ^I32 count
+                      ^:mut ^Cells vals ^I32 n ^Blob b ^Cells toks ^I32 node
+                      ^:mut ^Cells flags ^:mut ^Cells mprog
+                             ^:mut ^Cells mops ^:mut ^Cells mstack
+                             ^Cells mctx ^I32 rng]
+  (comment "`|`: the union of what each alternative reaches. Each one is")
+  (comment "given a COPY of the input, because the one before it consumed")
+  (comment "the original.")
+  (let [^I32 base (- (cells-len work) count)
+        ^I32 kids (gram-at 0 (+ node 1))
+        ^I32 ab (cells-len accs)
+        ^:mut ^I32 k 0]
+    (while (< k kids)
+      (do (copy-from work base count)
+          (let [^I32 kid (gram-at 0 (+ (+ node 2) k))
+                ^I32 reach (match-node work accs count vals n b toks kid flags
+                                       mprog mops mstack mctx rng)]
+            (gather accs ab work reach))
+          (cells-drop work (+ base count))
+          (set k (+ k 1))))
+    (let [^I32 got (emit-set work base count accs ab)]
+      (cells-drop accs ab)
+      (return got))))
+
+(defn ^I32 comma-step [^:mut ^Cells work ^I32 count ^Cells vals ^I32 n
+                       ^Cells toks]
+  (comment "Past one comma, which is what separates the repetitions of a")
+  (comment "`#` multiplier.")
+  (let [^I32 base (- (cells-len work) count)
+        ^I32 out (cells-len work)
+        ^:mut ^I32 i 0]
+    (while (< i count)
+      (do (let [^I32 p (cells-at work (+ base i))]
+            (if (< p n)
+              (if (== (cells-at toks (value-start vals p)) (ct-comma))
+                (add-unique work out (+ p 1)))))
+          (set i (+ i 1))))
+    (return (compact work base out (- (cells-len work) out)))))
+
+(defn ^I32 match-rep [^:mut ^Cells work ^:mut ^Cells accs ^I32 count
+                      ^:mut ^Cells vals ^I32 n ^Blob b ^Cells toks ^I32 node
+                      ^:mut ^Cells flags ^:mut ^Cells mprog
+                             ^:mut ^Cells mops ^:mut ^Cells mstack
+                             ^Cells mctx ^I32 rng]
+  (comment "`?` `*` `+` `{A,B}` `#`, which are all one rule: match the child")
+  (comment "between `lo` and `hi` times, with a comma between them if the")
+  (comment "multiplier is a `#`.")
+  (comment "")
+  (comment "THE ROUND COUNT IS CAPPED AT THE NUMBER OF COMPONENT VALUES,")
+  (comment "which is what makes it terminate: a child that can match nothing")
+  (comment "-- `[a?]*` -- would otherwise hand back the positions it was")
+  (comment "given for ever.")
+  (let [^I32 base (- (cells-len work) count)
+        ^I32 child (gram-at 0 (+ node 1))
+        ^I32 lo (gram-at 0 (+ node 2))
+        ^I32 hi (gram-at 0 (+ node 3))
+        ^I32 comma (gram-at 0 (+ node 4))
+        ^I32 ab (cells-len accs)
+        ^:mut ^I32 round 0
+        ^:mut ^I32 cur count
+        ^:mut ^I32 going 1]
+    (if (== lo 0)
+      (let [^:mut ^I32 i 0]
+        (while (< i count)
+          (do (add-unique accs ab (cells-at work (+ base i)))
+              (set i (+ i 1))))))
+    (while (== going 1)
+      (do (if (>= hi 0)
+            (if (>= round hi)
+              (set going 0)))
+          (if (> round (+ n 1))
+            (set going 0))
+          (if (== going 1)
+            (do (if (== comma 1)
+                  (if (> round 0)
+                    (set cur (comma-step work cur vals n toks))))
+                (set cur (match-node work accs cur vals n b toks child flags mprog mops mstack mctx rng))
+                (set round (+ round 1))
+                (if (== cur 0)
+                  (set going 0)
+                  (if (>= round lo)
+                    (gather accs ab work cur)))))))
+    (cells-drop work base)
+    (let [^I32 got (emit-set work base 0 accs ab)]
+      (cells-drop accs ab)
+      (return got))))
+
+(defn ^I32 match-inner [^:mut ^Cells work ^:mut ^Cells accs ^I32 count
+                        ^:mut ^Cells vals ^I32 n ^Blob b ^Cells toks
+                        ^I32 node ^:mut ^Cells flags ^:mut ^Cells mprog
+                             ^:mut ^Cells mops ^:mut ^Cells mstack
+                             ^Cells mctx ^I32 rng ^I32 named]
+  (comment "A function or a parenthesised block: the component value has to")
+  (comment "BE one, and everything inside it has to match the child exactly.")
+  (comment "")
+  (comment "The inner component values are appended to the same list, which")
+  (comment "is what a position being an absolute index buys: the nested")
+  (comment "match is the same code over a later window.")
+  (let [^I32 base (- (cells-len work) count)
+        ^I32 ab (cells-len accs)
+        ^I32 child (gram-at 0 (+ node (+ named 2)))
+        ^:mut ^I32 i 0]
+    (while (< i count)
+      (do (let [^I32 p (cells-at work (+ base i))]
+            (if (< p n)
+              (let [^I32 t (value-start vals p)
+                    ^I32 e (value-end vals p)]
+                (if (== (head-ok b toks t node named) 1)
+                  (let [^I32 nb (quot (cells-len vals) 2)
+                        ^I32 inner (values-of vals toks (+ t 3) (- e 3))]
+                    (cells-push work nb)
+                    (let [^I32 reach (match-node work accs 1 vals (+ nb inner)
+                                                 b toks child flags mprog mops
+                                                 mstack mctx rng)
+                          ^I32 from (- (cells-len work) reach)
+                          ^:mut ^I32 q 0]
+                      (while (< q reach)
+                        (do (if (== (cells-at work (+ from q)) (+ nb inner))
+                              (add-unique accs ab (+ p 1)))
+                            (set q (+ q 1))))
+                      (cells-drop work (+ base count)))
+                    (cells-drop vals (* nb 2)))))))
+          (set i (+ i 1))))
+    (let [^I32 got (emit-set work base count accs ab)]
+      (cells-drop accs ab)
+      (return got))))
+
+(defn ^I32 head-ok [^Blob b ^Cells toks ^I32 t ^I32 node ^I32 named]
+  (comment "Does the component value open the right kind of block? A")
+  (comment "function has to be the named one; a bare `( )` only has to be a")
+  (comment "parenthesis.")
+  (if (== named 1)
+    (return (func-name-is b toks t (gram-at 0 (+ node 1))
+                          (gram-at 0 (+ node 2)))))
+  (if (== (cells-at toks t) (ct-lparen))
+    (return 1))
+  (return 0))
+
+(defn ^I32 match-permute [^:mut ^Cells work ^:mut ^Cells accs ^I32 count
+                          ^:mut ^Cells vals ^I32 n ^Blob b ^Cells toks
+                          ^I32 node ^:mut ^Cells flags ^:mut ^Cells mprog
+                             ^:mut ^Cells mops ^:mut ^Cells mstack
+                             ^Cells mctx ^I32 rng]
+  (comment "`&&` and `||`, which are the same search: take the operands in")
+  (comment "any order, each at most once, and for `&&` take them all.")
+  (comment "")
+  (comment "A STATE IS A POSITION AND A SET OF OPERANDS ALREADY USED, and")
+  (comment "the search walks states rather than orderings -- there are at")
+  (comment "most `positions x 2^operands` of the first and `operands!` of")
+  (comment "the second. Two orders that consume the same values and leave")
+  (comment "the same operands are the same state and are explored once.")
+  (let [^I32 base (- (cells-len work) count)
+        ^I32 kids (gram-at 0 (+ node 1))
+        ^I32 all (- (shift-left kids) 1)
+        ^I32 need (need-all (gram-at 0 node))
+        ^I32 ab (cells-len accs)
+        ^I32 sb (cells-len accs)
+        ^:mut ^I32 i 0]
+    ;; The frontier and the answer share `accs`: the states first, then the
+    ;; positions, each a run this call owns and drops.
+    (while (< i count)
+      (do (cells-push accs (cells-at work (+ base i)))
+          (cells-push accs 0)
+          (set i (+ i 1))))
+    (let [^:mut ^I32 seen sb
+          ^:mut ^I32 head sb]
+      (set seen (cells-len accs))
+      (while (< head seen)
+        (do (let [^I32 p (cells-at accs head)
+                  ^I32 mask (cells-at accs (+ head 1))
+                  ^:mut ^I32 k 0]
+              (while (< k kids)
+                (do (if (== (bit-of mask k) 0)
+                      (do (cells-push work p)
+                          (let [^I32 kid (gram-at 0 (+ (+ node 2) k))
+                                ^I32 reach (match-node work accs 1 vals n b
+                                                       toks kid flags mprog
+                                                       mops mstack mctx rng)
+                                ^I32 from (- (cells-len work) reach)
+                                ^:mut ^I32 q 0]
+                            (while (< q reach)
+                              (do (add-state accs sb (cells-at work (+ from q))
+                                             (or-bit mask k))
+                                  (set q (+ q 1))))
+                            (cells-drop work (+ base count)))))
+                    (set k (+ k 1)))))
+            (set seen (cells-len accs))
+            (set head (+ head 2)))))
+    ;; What the whole node reaches: every state that used what it had to.
+    (let [^I32 send (cells-len accs)
+          ^:mut ^I32 j (+ sb 2)]
+      ;; The states seeded from the input used nothing, so they are skipped
+      ;; by starting past the first `count` of them.
+      (set j (+ sb (* count 2)))
+      (while (< j send)
+        (do (let [^I32 mask (cells-at accs (+ j 1))]
+              (if (== need 0)
+                (add-unique accs send (cells-at accs j))
+                (if (== mask all)
+                  (add-unique accs send (cells-at accs j)))))
+            (set j (+ j 2))))
+      (let [^I32 got (emit-set work base count accs send)]
+        (cells-drop accs ab)
+        (return got)))))
+
+(defn ^I32 need-all [^I32 op]
+  (if (== op (op-all)) (return 1))
+  (return 0))
+
+(defn ^I32 shift-left [^I32 k]
+  (let [^:mut ^I32 v 1
+        ^:mut ^I32 i 0]
+    (while (< i k)
+      (do (set v (* v 2))
+          (set i (+ i 1))))
+    (return v)))
+
+(defn ^I32 bit-of [^I32 mask ^I32 k]
+  (return (rem (quot mask (shift-left k)) 2)))
+
+(defn ^I32 or-bit [^I32 mask ^I32 k]
+  (if (== (bit-of mask k) 1)
+    (return mask))
+  (return (+ mask (shift-left k))))
+
+(defn ^I32 add-state [^:mut ^Cells accs ^I32 sb ^I32 p ^I32 mask]
+  (comment "A state, unless it has been seen: two orders that reach the")
+  (comment "same position with the same operands used are one state.")
+  (let [^:mut ^I32 i sb]
+    (while (< i (cells-len accs))
+      (do (if (== (cells-at accs i) p)
+            (if (== (cells-at accs (+ i 1)) mask)
+              (return 0)))
+          (set i (+ i 2)))))
+  (cells-push accs p)
+  (cells-push accs mask)
+  (return 1))
+
+;; -------------------------------------------------------------- the entry
+
+(defn ^I32 has-var [^Blob b ^Cells toks ^I32 from ^I32 to]
+  (comment "Does the value mention `var()` anywhere, at any depth?")
+  (comment "")
+  (comment "A DECLARATION WITH A SUBSTITUTION IN IT IS VALID AT PARSE TIME")
+  (comment "whatever it says -- what it will become is not known until the")
+  (comment "custom property is resolved, so CSS defers the question rather")
+  (comment "than answering it. Answering it here would drop declarations a")
+  (comment "browser keeps.")
+  (let [^:mut ^I32 j from]
+    (while (< j to)
+      (do (if (== (cells-at toks j) (ct-function))
+            (let [^I32 at (cells-at toks (+ j 1))
+                  ^I32 end (- (+ at (cells-at toks (+ j 2))) 1)]
+              (if (== (unit-len b at end) 3)
+                (if (== (unit-cp b at end 0) 118)
+                  (if (== (unit-cp b at end 1) 97)
+                    (if (== (unit-cp b at end 2) 114)
+                      (return 1)))))))
+          (set j (+ j 3))))
+    (return 0)))
+
+(defn ^:pub ^I32 check-value [^:mut ^Cells work ^:mut ^Cells accs
+                              ^:mut ^Cells vals ^:mut ^Cells flags
+                              ^:mut ^Cells mprog ^:mut ^Cells mops
+                              ^:mut ^Cells mstack ^:mut ^Cells mctx ^Blob b
+                              ^Cells toks ^I32 from ^I32 to ^I32 row]
+  (comment "Is this declaration's value one the property accepts?")
+  (comment "")
+  (comment "Three answers, not two. `vr-unknown` is what an UNCHECKED")
+  (comment "terminal leaves behind: the grammar reached a type nome cannot")
+  (comment "decide, so the value is not known to be wrong and is not known")
+  (comment "to be right. Collapsing that into either one would be a claim")
+  (comment "the engine cannot make.")
+  (if (< row 0)
+    (return (vr-unknown)))
+  (if (== (has-var b toks from to) 1)
+    (return (vr-unknown)))
+  (cells-drop flags 0)
+  (cells-push flags 0)
+  ;; The math layer's context, filled once: a percentage is resolvable so
+  ;; that `calc(20% + 10px)` has a TYPE, which is the only thing being asked.
+  (cells-drop mctx 0)
+  (let [^:mut ^I32 c 0]
+    (while (< c (ctx-size))
+      (do (cells-push mctx 0)
+          (set c (+ c 1)))))
+  (cells-set mctx (cx-basis-ok) 1)
+  (cells-drop vals 0)
+  (cells-drop work 0)
+  (cells-drop accs 0)
+  (let [^I32 n (values-of vals toks from to)]
+    (if (== n 0)
+      (return (vr-invalid)))
+    (if (== n 1)
+      (if (== (wide-keyword b toks (value-start vals 0)) 1)
+        (return (vr-valid))))
+    (let [^I32 entry (prop-grammar-at 0 row)]
+      (if (< entry 0)
+        (return (vr-unknown)))
+      (cells-push work 0)
+      (let [^I32 got (match-node work accs 1 vals n b toks
+                                 (gram-entry 0 entry 3) flags mprog mops
+                                 mstack mctx -1)
+            ^I32 base (- (cells-len work) got)
+            ^:mut ^I32 i 0]
+        (while (< i got)
+          (do (if (== (cells-at work (+ base i)) n)
+                (return (vr-valid)))
+              (set i (+ i 1))))
+        (if (== (cells-at flags 0) 1)
+          (return (vr-unknown)))
+        (return (vr-invalid))))))
+
+(defn ^:pub ^I32 probe [^:mut ^Cells work ^:mut ^Cells accs ^:mut ^Cells vals
+                        ^:mut ^Cells flags ^:mut ^Cells mprog
+                        ^:mut ^Cells mops ^:mut ^Cells mstack
+                        ^:mut ^Cells mctx ^Blob nm ^I32 nlen ^Blob b
+                        ^Cells toks]
+  (comment "Through the identity gate. One declaration decided end to end:")
+  (comment "the property looked up, the grammar walked, a math function")
+  (comment "typed and a range enforced -- every part of this that four")
+  (comment "languages could answer differently.")
+  (let [^I32 row (property-row nm 0 nlen)]
+    (return (check-value work accs vals flags mprog mops mstack mctx b toks 0
+                         (cells-len toks) row))))

@@ -263,16 +263,19 @@ OPS = {"word": 1, "punct": 2, "term": 3, "ref": 4, "seq": 5, "alt": 6,
        "all": 7, "some": 8, "rep": 9, "req": 10, "func": 11, "block": 12,
        "group": 13}
 
-# The terminals this engine can actually decide. Everything else is emitted
-# with its name and marked UNCHECKED, so a consumer knows the difference
-# between "this value is wrong" and "nome cannot say".
-CHECKED = {
+# The terminals this engine can actually decide, IN A FIXED ORDER, because the
+# order is the code: `nome.values` names them by number and a table that
+# renumbered itself when the data changed would silently start deciding a
+# different terminal. Anything not on this list is emitted with its name and
+# marked UNCHECKED, so a consumer knows the difference between "this value is
+# wrong" and "nome cannot say".
+CHECKED = [
     "length", "number", "percentage", "integer", "angle", "time", "resolution",
     "frequency", "flex", "dimension", "string", "url", "ident", "custom-ident",
     "dashed-ident", "hex-color", "zero", "any-value", "declaration-value",
     "ident-token", "function-token", "hash-token", "string-token",
     "number-token", "dimension-token",
-}
+]
 
 # The range keeps the whitespace written before it, because the round trip
 # compares what was WRITTEN: `<time [0s,∞]>` and `<time[0s,∞]>` are the same
@@ -288,21 +291,59 @@ class Emitter:
         self.entries = []          # [name-off, name-len, kind, node]
         self.entry_of = {}         # ("syntax"|"prop", name) -> entry index
         self.terms = []            # [name-off, name-len, checked]
+        self.ranges = []           # [text-off, text-len, lo, hi]
+        self.range_of = {}
         self.term_of = {}
         self.unchecked = set()
+        self.seed_terms()
 
     def text(self, s):
         at = len(self.names)
         self.names.extend(s.encode("utf-8"))
         return at, len(s.encode("utf-8"))
 
+    def seed_terms(self):
+        for name in CHECKED:
+            at, n = self.text(name)
+            self.term_of[name] = len(self.terms)
+            self.terms.append((at, n, 1))
+
+    NEG_INF = -2147483648
+    POS_INF = 2147483647
+
+    def bound(self, text, default):
+        # A BOUND IS AT THE SAME SCALE AS A VALUE, a millionth, so the
+        # matcher compares it with what `number-value` reads and nothing has
+        # to agree about units -- every bound in the data is either zero or
+        # an infinity or a plain count.
+        t = text.strip()
+        if t in ("\u221e", "+\u221e"):
+            return self.POS_INF
+        if t == "-\u221e":
+            return self.NEG_INF
+        t = re.sub(r"[a-zA-Z%]+$", "", t)
+        if t == "":
+            return default
+        return int(round(float(t) * 1000000))
+
+    def range(self, text):
+        if not text:
+            return -1
+        if text not in self.range_of:
+            inner = text.strip()[1:-1]
+            lo, _, hi = inner.partition(",")
+            at, n = self.text(text)
+            self.range_of[text] = len(self.ranges)
+            self.ranges.append((at, n, self.bound(lo, self.NEG_INF),
+                                self.bound(hi, self.POS_INF)))
+        return self.range_of[text]
+
     def term(self, name):
         if name not in self.term_of:
             at, n = self.text(name)
             self.term_of[name] = len(self.terms)
-            self.terms.append((at, n, 1 if name in CHECKED else 0))
-            if name not in CHECKED:
-                self.unchecked.add(name)
+            self.terms.append((at, n, 0))
+            self.unchecked.add(name)
         return self.term_of[name]
 
     def entry(self, kind, name):
@@ -359,14 +400,13 @@ class Emitter:
         if k == "type":
             m = TYPE_RE.match(n[1])
             assert m, n[1]
-            rng = m.group(3) or ""
-            rat, rln = self.text(rng) if rng else (0, 0)
+            r = self.range(m.group(3) or "")
             if m.group(1):
-                return self.node("ref", self.entry("prop", m.group(1)), rat, rln)
+                return self.node("ref", self.entry("prop", m.group(1)), r)
             name = m.group(2)
             if name in self.syntaxes:
-                return self.node("ref", self.entry("syntax", name), rat, rln)
-            return self.node("term", self.term(name), rat, rln)
+                return self.node("ref", self.entry("syntax", name), r)
+            return self.node("term", self.term(name), r)
         raise AssertionError(k)
 
     # ---- reading the flat array back, which is what proves it lossless
@@ -374,18 +414,23 @@ class Emitter:
     def s(self, at, n):
         return self.names[at:at + n].decode("utf-8")
 
+    def rtext(self, r):
+        if r < 0:
+            return ""
+        return self.s(self.ranges[r][0], self.ranges[r][1])
+
     def show_at(self, i):
         op = self.g[i]
         if op == OPS["word"] or op == OPS["punct"]:
             return self.s(self.g[i + 1], self.g[i + 2])
         if op == OPS["term"]:
             t = self.terms[self.g[i + 1]]
-            return "<" + self.s(t[0], t[1]) + self.s(self.g[i + 2], self.g[i + 3]) + ">"
+            return "<" + self.s(t[0], t[1]) + self.rtext(self.g[i + 2]) + ">"
         if op == OPS["ref"]:
             e = self.entries[self.g[i + 1]]
             nm = self.s(e[0], e[1])
             nm = f"'{nm}'" if e[2] == 1 else nm
-            return "<" + nm + self.s(self.g[i + 2], self.g[i + 3]) + ">"
+            return "<" + nm + self.rtext(self.g[i + 2]) + ">"
         if op in (OPS["seq"], OPS["alt"], OPS["all"], OPS["some"]):
             n = self.g[i + 1]
             xs = [self.show_at(self.g[i + 2 + k]) for k in range(n)]
@@ -509,6 +554,13 @@ def main(dir):
   :data [{flat([x for r in e.terms for x in r], per=15)}]
   :accessors {{^I32 gram-term-count [^I32 ignored]
               ^I32 gram-term [^I32 ignored ^I32 i ^I32 f]}})
+
+(defdata ^:pub gram-ranges
+  :emitter kin.lang/flat-array
+  :stride 4
+  :data [{flat([x for r in e.ranges for x in r], per=8)}]
+  :accessors {{^I32 gram-range-count [^I32 ignored]
+              ^I32 gram-range [^I32 ignored ^I32 i ^I32 f]}})
 
 (defdata ^:pub prop-grammar
   :emitter kin.lang/flat-array

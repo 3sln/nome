@@ -1,0 +1,31 @@
+#!/bin/sh
+# Does nome decide a declaration's validity the way the grammars say?
+#
+#     kin/scripts/values                    everything
+#     kin/scripts/values background          only rows mentioning that
+#     kin/scripts/values background -v       and the first few failures
+#     kin/scripts/values '=color: red'       one declaration, and the answer
+#
+# NOT A GATE YET, on the terms P2.6e settled: the number is here so it cannot
+# fall. The terminals are not all written and neither is the cascade's half.
+#
+# NOT A GATE YET, on the terms P2.6e settled. The number is here to not fall.
+set -e
+cd "$(dirname "$0")/../.."
+repo=$(pwd)
+
+command -v go > /dev/null || { echo "  SKIP go not on PATH"; exit 0; }
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/nome-values.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+
+./kin/scripts/emit > /dev/null
+for m in values grammar props propname csstokens cssvalues colornames media mediafeatures dom tags tree tokens entities cells cssparse selectors sheet; do
+  mkdir -p "$work/$m"
+  cp "gen/go/$m/$m.go" "$work/$m/"
+done
+mkdir -p "$work/port"
+cp host/go/port/port.go "$work/port/"
+printf 'module nome\n\ngo 1.21\n' > "$work/go.mod"
+cp kin/scripts/values.go "$work/main.go"
+cd "$work" && go run . "$repo/test/values" "$1" "$2"

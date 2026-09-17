@@ -871,12 +871,28 @@ live with it.
       Seven of the 25 terminals are marked **unchecked** (`attr-name`,
       `attr-unit`, `autospace`, `intrinsic-size-keyword`, `syntax`, `x`, `y`),
       so a consumer can tell "this value is wrong" from "nome cannot say".
-    - [ ] The matcher: a node walks the grammar (whose depth the TABLE fixes,
-      not the document) over a set of input positions, which is what makes
-      `||` and `&&` a search rather than a backtrack.
-    - [ ] The terminals: `<length>`, `<number>`, `<percentage>`, `<integer>`,
-      `<string>`, `<custom-ident>`, `<url>` and the rest. 18 of the 25 are
-      already named; what remains is deciding each one against a token.
+    - [x] **The matcher and the terminals.** `kin/values.kin` maps a SET of
+      input positions to the set each node can reach — an NFA simulation over
+      the grammar — so `||` and `&&` are a search over states rather than a
+      backtrack over orderings, and there is nothing to undo. Recursion walks
+      the grammar, whose depth a generated table fixes; the loop walks the
+      component values, whose number a document chooses.
+
+      18 of the 25 terminals are decided. A math function stands wherever its
+      TYPE does, which the math layer answers, and a `<type [min,max]>` bound
+      travels down from the reference that carries it to the number three
+      nodes deeper.
+
+      Corpus: `bb values` — 294 WPT parsing files, **1603 of 1706 (94.0%)**,
+      with 187 rows answered `cannot say` and counted separately. **Not a gate
+      yet**, on P2.6e's terms: the number is here so it cannot fall.
+    - [ ] Drive `bb values` to green. Two kinds of failure and they want
+      different work: terminals and grammar details that are not written, and
+      mdn/data grammars that lag the specs. See `test/values/README.md`.
+    - [ ] Move the SYNTAXES to w3c/webref, which is generated from the specs,
+      keeping mdn/data for the property list and the longhand mapping. That is
+      the fix for `align-items: flow-start`, `column-gap`'s missing `[0,∞]`,
+      and `rgb()`'s mandatory comma, all at once.
     - [ ] Declaration validity, which is what the two above are for — and
       with it `@supports`, the last of P2.9.
   - [ ] Color 4's wider `hsl()` (bare numbers for saturation and lightness,
@@ -1146,6 +1162,8 @@ would rather kin stayed still).
 | [ ] | D42 | A probe that decides whether to emit must not itself emit | `a&amp;b` came out `charref, "a", "b"`: deciding whether to flush the pending text requires knowing whether this is a reference, and finding that out had already emitted one. The parse functions are pure and the caller emits |
 | [ ] | D40 | Go's unit is `{:name <package> :qualified <import path>}` on the target, not a kin change | kin already carries both: `unit-import` reads `:qualified` for a header, `default-cross-unit` reads `:name` for a reference. The target describes its own language, as `:reserved` and `:local-name` do |
 | [ ] | D41 | `emit` always emits every source, never one | A namespace resolves a reference against what another EXPORTS, and a generated namespace's exports exist only once it is analysed. `emit-all!` walks the DAG and is atomic over the batch |
+| [ ] | D115 | A math function stands wherever its TYPE does, and the math layer is what says which type | `calc(2em + 3ex)` is a length and no grammar says so -- the spec says a math function is accepted wherever the type it produces is. Asking the evaluator what it produces is one rule; teaching every numeric terminal to recognise `calc`, `min`, `max`, `clamp`, `round`, `mod`, `rem`, `abs` and `sign` would have been nine |
+| [ ] | D114 | The matcher maps a SET of positions to a set, rather than backtracking over orderings | `||` and `&&` are permutations. A matcher that committed to an order would have to undo it; one that walks states -- a position and which operands are used -- explores each once and is polynomial. Recursion here walks the GRAMMAR, whose depth a generated table fixes, which is why D83 permits it rather than forbidding it |
 | [ ] | D113 | A generated table is checked against its SOURCE DATA, by a gate of its own | `drift` proves the four languages match the `.kin`; nothing proved the `.kin` matches the entity list, the colour keywords, the media features or the property data. A hand edit to one would have survived every gate in the project. `bb tables` regenerates each and diffs, and repairs nothing -- a gate that fixed what it found would report ok forever |
 | [ ] | D112 | A compiled grammar is checked by printing it back out of the FLAT ARRAY, not out of the parse tree | The array is what kin reads, so the array is what has to be lossless. Printing the tree would prove the parser agrees with itself. All 495 property grammars round-trip, which is the whole claim the compiler makes |
 | [ ] | D111 | A property table gate scores the READING of the table, not the table | Every assertion it can make is derived from the same data the table is, so the only honest claims are about the code: that the search finds every name, folds case, sees through escapes, refuses an absent name, and that expansion terminates in longhands. Whether `color` inherits is a question a browser answers, and that corpus is the cascade's |

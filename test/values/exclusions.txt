@@ -1,0 +1,6 @@
+# Rows this harness does not score, each with the reason it cannot.
+#
+# EMPTY. Nothing here is excluded: a row nome cannot answer is counted as
+# `cannot say` and printed, which is more informative than leaving it out,
+# and a row it answers wrongly is a failure rather than an exclusion. This
+# corpus is not a gate yet, so there is nothing to protect by excluding.
