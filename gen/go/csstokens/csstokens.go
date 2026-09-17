@@ -313,11 +313,82 @@ func CsHex(c int32) int32 {
 	return 0
 }
 
+func CsNonAsciiIdent(c int32) int32 {
+	// CSS's NON-ASCII IDENT CODE POINTS, which are a LIST and not
+	// "anything above 0x7F". `-§` is two delim tokens because U+00A7
+	// is not in it; `-é` is an identifier because U+00E9 is. Reading
+	// the set as "non-ASCII" is the obvious simplification and it is
+	// wrong, which the corpus said before anything else did.
+	if c == 183 {
+		return 1
+	}
+	if c >= 192 {
+		if c <= 214 {
+			return 1
+		}
+	}
+	if c >= 216 {
+		if c <= 246 {
+			return 1
+		}
+	}
+	if c >= 248 {
+		if c <= 893 {
+			return 1
+		}
+	}
+	if c >= 895 {
+		if c <= 8191 {
+			return 1
+		}
+	}
+	if c == 8204 {
+		return 1
+	}
+	if c == 8205 {
+		return 1
+	}
+	if c == 8255 {
+		return 1
+	}
+	if c == 8256 {
+		return 1
+	}
+	if c >= 8304 {
+		if c <= 8591 {
+			return 1
+		}
+	}
+	if c >= 11264 {
+		if c <= 12271 {
+			return 1
+		}
+	}
+	if c >= 12289 {
+		if c <= 55295 {
+			return 1
+		}
+	}
+	if c >= 63744 {
+		if c <= 64975 {
+			return 1
+		}
+	}
+	if c >= 65008 {
+		if c <= 65533 {
+			return 1
+		}
+	}
+	if c >= 65536 {
+		return 1
+	}
+	return 0
+}
+
 func CsIdentStart(c int32) int32 {
-	// A letter, an underscore, or ANY NON-ASCII CODE POINT. The last is
-	// why this takes a codepoint and not a byte: CSS lets an identifier
-	// start with any character above 0x7F, so `--café` is a name and
-	// the test cannot be made on one byte of UTF-8.
+	// A letter, an underscore, or a non-ASCII ident code point. Which
+	// is why this takes a CODEPOINT and not a byte -- the test cannot
+	// be made on one byte of UTF-8.
 	if c >= 97 {
 		if c <= 122 {
 			return 1
@@ -331,10 +402,7 @@ func CsIdentStart(c int32) int32 {
 	if c == cUnder() {
 		return 1
 	}
-	if c >= 128 {
-		return 1
-	}
-	return 0
+	return CsNonAsciiIdent(c)
 }
 
 func CsIdent(c int32) int32 {
@@ -353,8 +421,17 @@ func CsIdent(c int32) int32 {
 func at(b []byte, i int32, n int32) int32 {
 	// The codepoint at `i`, or -1 past the end. One place asks, so the
 	// end of input is a value rather than a condition everywhere.
+	//
+	// A NUL IS U+FFFD HERE, which is input preprocessing done lazily.
+	// The spec replaces NUL and every surrogate before tokenizing, and
+	// doing it as a pass would move every offset in the file -- so it
+	// happens at the one place a code point is read. U+FFFD is a
+	// non-ASCII ident code point, which is why `10a\0` is a dimension.
 	if i >= n {
 		return -1
+	}
+	if port.BlobU8(b, i) == 0 {
+		return 65533
 	}
 	return dom.Utf8Cp(b, i, n)
 }
@@ -427,9 +504,9 @@ func ValidEscape(b []byte, i int32, n int32) int32 {
 		return 0
 	}
 	if (i + 1) >= n {
-		return 0
+		return 1
 	}
-	if port.BlobU8(b, i+1) == cLf() {
+	if CsNewline(port.BlobU8(b, i+1)) == 1 {
 		return 0
 	}
 	return 1
@@ -730,26 +807,117 @@ func urlToken(s *port.Cells, b []byte, i int32, n int32, from0 int32) int32 {
 			j += wide(b, j, n)
 		}
 	}
-	emit3(s, CtUrl(), from, n-from)
+	emit3(s, CtUrl(), from0, n-from0)
 	return n
 }
 
+func hexOf(c int32) int32 {
+	if c >= 48 {
+		if c <= 57 {
+			return c - 48
+		}
+	}
+	if c >= 97 {
+		if c <= 102 {
+			return (c - 97) + 10
+		}
+	}
+	if c >= 65 {
+		if c <= 70 {
+			return (c - 65) + 10
+		}
+	}
+	return 0
+}
+
+func EscapeValue(b []byte, i int32, n int32) int32 {
+	// The code point a `\` escape at `i` denotes. Zero, a surrogate
+	// and anything past the last code point all become U+FFFD, which
+	// is the spec and also what keeps the value usable as an index.
+	var j int32 = i + 1
+	if j >= n {
+		return 65533
+	}
+	if CsHex(port.BlobU8(b, j)) == 0 {
+		return at(b, j, n)
+	}
+	var v int32 = 0
+	var k int32 = j
+	var seen int32 = 0
+	var more int32 = 1
+	for more == 1 {
+		if k >= n {
+			more = 0
+		} else if seen >= 6 {
+			more = 0
+		} else if CsHex(port.BlobU8(b, k)) == 0 {
+			more = 0
+		} else {
+			v = (v * 16) + hexOf(port.BlobU8(b, k))
+			seen += 1
+			k += 1
+		}
+	}
+	if v == 0 {
+		return 65533
+	}
+	if v > 1114111 {
+		return 65533
+	}
+	if v >= 55296 {
+		if v <= 57343 {
+			return 65533
+		}
+	}
+	return v
+}
+
+func nameCp(b []byte, j int32, n int32) int32 {
+	// The code point a name yields at `j`, escape or not.
+	if ValidEscape(b, j, n) == 1 {
+		return EscapeValue(b, j, n)
+	}
+	return at(b, j, n)
+}
+
+func nameNext(b []byte, j int32, n int32) int32 {
+	if ValidEscape(b, j, n) == 1 {
+		return EscapeEnd(b, j, n)
+	}
+	return j + wide(b, j, n)
+}
+
+func urlChar(k int32) int32 {
+	if k == 0 {
+		return 117
+	}
+	if k == 1 {
+		return 114
+	}
+	return 108
+}
+
 func isUrlName(b []byte, i int32, e int32) int32 {
-	// Is the name spanning `i`..`e` exactly `url`, ignoring case? An
-	// ESCAPED one does not count for this -- `\75 rl(` is a function
-	// and not a url -- but the spec compares the consumed VALUE, so an
-	// escape that spells `url` does. Comparing the raw span is the
-	// narrower reading and the one every tokenizer takes.
-	if (e - i) != 3 {
-		return 0
+	// Does the name spanning `i`..`e` SPELL `url`, ignoring case?
+	//
+	// DECODED, not raw: the spec compares the consumed value, so
+	// `\75 rl(` and `uR\6c (` are both url tokens. Comparing the raw
+	// span is the obvious reading and it is wrong -- two corpus cases
+	// exist to say so, and a stylesheet that escaped its way past a
+	// url check would be a way past a resource policy.
+	var j int32 = i
+	var k int32 = 0
+	for j < e {
+		if k >= 3 {
+			return 0
+		}
+		if lowerAscii(nameCp(b, j, e)) != urlChar(k) {
+			return 0
+		}
+		j = nameNext(b, j, e)
+		k += 1
 	}
-	if lowerAscii(port.BlobU8(b, i)) != 117 {
-		return 0
-	}
-	if lowerAscii(port.BlobU8(b, i+1)) != 114 {
-		return 0
-	}
-	if lowerAscii(port.BlobU8(b, i+2)) != 108 {
+	if k != 3 {
 		return 0
 	}
 	return 1

@@ -20,6 +20,9 @@ rather than against a rendering of it.
 
 ## Running it
 
+**185 of 185, and a gate** — it exits non-zero on any failure, on the terms
+`test/html5lib/README.md` sets out. It was not a gate while it was not green.
+
     bb csstokens             # everything
     bb csstokens url         # only cases whose path contains that
     bb csstokens url -v      # and the first few failures

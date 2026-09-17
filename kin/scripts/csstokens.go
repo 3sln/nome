@@ -152,6 +152,13 @@ func main() {
 		rs = append(rs, kv{k, v})
 	}
 	sort.Slice(rs, func(i, j int) bool { return rs[i].v > rs[j].v })
+	// A GATE, now that it is green -- the same terms P2.6e settled for the
+	// html5lib suite, and for the same reason: a corpus chosen to agree with
+	// the implementation measures nothing, so it was not a gate while it was
+	// not passing.
+	if fail > 0 {
+		defer os.Exit(1)
+	}
 	for i, r := range rs {
 		if i == 10 {
 			fmt.Printf("    ... and %d more\n", len(rs)-10)

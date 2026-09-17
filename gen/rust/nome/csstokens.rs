@@ -246,11 +246,81 @@ pub fn cs_hex(c: i32) -> i32 {
     }
     return 0;
 }
+pub fn cs_non_ascii_ident(c: i32) -> i32 {
+    // CSS's NON-ASCII IDENT CODE POINTS, which are a LIST and not
+    // "anything above 0x7F". `-§` is two delim tokens because U+00A7
+    // is not in it; `-é` is an identifier because U+00E9 is. Reading
+    // the set as "non-ASCII" is the obvious simplification and it is
+    // wrong, which the corpus said before anything else did.
+    if c == 183 {
+        return 1;
+    }
+    if c >= 192 {
+        if c <= 214 {
+            return 1;
+        }
+    }
+    if c >= 216 {
+        if c <= 246 {
+            return 1;
+        }
+    }
+    if c >= 248 {
+        if c <= 893 {
+            return 1;
+        }
+    }
+    if c >= 895 {
+        if c <= 8191 {
+            return 1;
+        }
+    }
+    if c == 8204 {
+        return 1;
+    }
+    if c == 8205 {
+        return 1;
+    }
+    if c == 8255 {
+        return 1;
+    }
+    if c == 8256 {
+        return 1;
+    }
+    if c >= 8304 {
+        if c <= 8591 {
+            return 1;
+        }
+    }
+    if c >= 11264 {
+        if c <= 12271 {
+            return 1;
+        }
+    }
+    if c >= 12289 {
+        if c <= 55295 {
+            return 1;
+        }
+    }
+    if c >= 63744 {
+        if c <= 64975 {
+            return 1;
+        }
+    }
+    if c >= 65008 {
+        if c <= 65533 {
+            return 1;
+        }
+    }
+    if c >= 65536 {
+        return 1;
+    }
+    return 0;
+}
 pub fn cs_ident_start(c: i32) -> i32 {
-    // A letter, an underscore, or ANY NON-ASCII CODE POINT. The last is
-    // why this takes a codepoint and not a byte: CSS lets an identifier
-    // start with any character above 0x7F, so `--café` is a name and
-    // the test cannot be made on one byte of UTF-8.
+    // A letter, an underscore, or a non-ASCII ident code point. Which
+    // is why this takes a CODEPOINT and not a byte -- the test cannot
+    // be made on one byte of UTF-8.
     if c >= 97 {
         if c <= 122 {
             return 1;
@@ -264,10 +334,7 @@ pub fn cs_ident_start(c: i32) -> i32 {
     if c == c_under() {
         return 1;
     }
-    if c >= 128 {
-        return 1;
-    }
-    return 0;
+    return cs_non_ascii_ident(c);
 }
 pub fn cs_ident(c: i32) -> i32 {
     if cs_ident_start(c) == 1 {
@@ -284,8 +351,17 @@ pub fn cs_ident(c: i32) -> i32 {
 pub(crate) fn at(b: &[u8], i: i32, n: i32) -> i32 {
     // The codepoint at `i`, or -1 past the end. One place asks, so the
     // end of input is a value rather than a condition everywhere.
+    // 
+    // A NUL IS U+FFFD HERE, which is input preprocessing done lazily.
+    // The spec replaces NUL and every surrogate before tokenizing, and
+    // doing it as a pass would move every offset in the file -- so it
+    // happens at the one place a code point is read. U+FFFD is a
+    // non-ASCII ident code point, which is why `10a\0` is a dimension.
     if i >= n {
         return -1;
+    }
+    if crate::port::blob_u8(b, i) == 0 {
+        return 65533;
     }
     return utf8_cp(b, i, n);
 }
@@ -353,9 +429,9 @@ pub fn valid_escape(b: &[u8], i: i32, n: i32) -> i32 {
         return 0;
     }
     if (i + 1) >= n {
-        return 0;
+        return 1;
     }
-    if crate::port::blob_u8(b, i + 1) == c_lf() {
+    if cs_newline(crate::port::blob_u8(b, i + 1)) == 1 {
         return 0;
     }
     return 1;
@@ -641,25 +717,111 @@ pub(crate) fn url_token(mut s: &mut crate::port::Cells, b: &[u8], i: i32, n: i32
             j += wide(b, j, n);
         }
     }
-    emit3(s, ct_url(), from, n - from);
+    emit3(s, ct_url(), from0, n - from0);
     return n;
 }
+pub(crate) fn hex_of(c: i32) -> i32 {
+    if c >= 48 {
+        if c <= 57 {
+            return c - 48;
+        }
+    }
+    if c >= 97 {
+        if c <= 102 {
+            return (c - 97) + 10;
+        }
+    }
+    if c >= 65 {
+        if c <= 70 {
+            return (c - 65) + 10;
+        }
+    }
+    return 0;
+}
+pub fn escape_value(b: &[u8], i: i32, n: i32) -> i32 {
+    // The code point a `\` escape at `i` denotes. Zero, a surrogate
+    // and anything past the last code point all become U+FFFD, which
+    // is the spec and also what keeps the value usable as an index.
+    let j: i32 = i + 1;
+    if j >= n {
+        return 65533;
+    }
+    if cs_hex(crate::port::blob_u8(b, j)) == 0 {
+        return at(b, j, n);
+    }
+    let mut v: i32 = 0;
+    let mut k: i32 = j;
+    let mut seen: i32 = 0;
+    let mut more: i32 = 1;
+    while more == 1 {
+        if k >= n {
+            more = 0;
+        } else if seen >= 6 {
+            more = 0;
+        } else if cs_hex(crate::port::blob_u8(b, k)) == 0 {
+            more = 0;
+        } else {
+            v = (v * 16) + hex_of(crate::port::blob_u8(b, k));
+            seen += 1;
+            k += 1;
+        }
+    }
+    if v == 0 {
+        return 65533;
+    }
+    if v > 1114111 {
+        return 65533;
+    }
+    if v >= 55296 {
+        if v <= 57343 {
+            return 65533;
+        }
+    }
+    return v;
+}
+pub(crate) fn name_cp(b: &[u8], j: i32, n: i32) -> i32 {
+    // The code point a name yields at `j`, escape or not.
+    if valid_escape(b, j, n) == 1 {
+        return escape_value(b, j, n);
+    }
+    return at(b, j, n);
+}
+pub(crate) fn name_next(b: &[u8], j: i32, n: i32) -> i32 {
+    if valid_escape(b, j, n) == 1 {
+        return escape_end(b, j, n);
+    }
+    return j + wide(b, j, n);
+}
+pub(crate) fn url_char(k: i32) -> i32 {
+    if k == 0 {
+        return 117;
+    }
+    if k == 1 {
+        return 114;
+    }
+    return 108;
+}
 pub(crate) fn is_url_name(b: &[u8], i: i32, e: i32) -> i32 {
-    // Is the name spanning `i`..`e` exactly `url`, ignoring case? An
-    // ESCAPED one does not count for this -- `\75 rl(` is a function
-    // and not a url -- but the spec compares the consumed VALUE, so an
-    // escape that spells `url` does. Comparing the raw span is the
-    // narrower reading and the one every tokenizer takes.
-    if (e - i) != 3 {
-        return 0;
+    // Does the name spanning `i`..`e` SPELL `url`, ignoring case?
+    // 
+    // DECODED, not raw: the spec compares the consumed value, so
+    // `\75 rl(` and `uR\6c (` are both url tokens. Comparing the raw
+    // span is the obvious reading and it is wrong -- two corpus cases
+    // exist to say so, and a stylesheet that escaped its way past a
+    // url check would be a way past a resource policy.
+    let mut j: i32 = i;
+    let mut k: i32 = 0;
+    while j < e {
+        if k >= 3 {
+            return 0;
+        }
+        if lower_ascii(name_cp(b, j, e)) != url_char(k) {
+            return 0;
+        }
+        j = name_next(b, j, e);
+        k += 1;
     }
-    if lower_ascii(crate::port::blob_u8(b, i)) != 117 {
-        return 0;
-    }
-    if lower_ascii(crate::port::blob_u8(b, i + 1)) != 114 {
-        return 0;
-    }
-    if lower_ascii(crate::port::blob_u8(b, i + 2)) != 108 {
+    if k != 3 {
         return 0;
     }
     return 1;

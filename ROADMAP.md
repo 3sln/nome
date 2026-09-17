@@ -626,7 +626,7 @@ live with it.
     belongs with the cascade rather than the parser.
   - [ ] `shadowrootcustomelementregistry`, which needs the registry (P2.12).
 - [~] **P2.9 — CSS tokenizer and parser**, Syntax L3.
-  - [~] **The tokenizer. 170 of 185 (91.9%)**; `bb csstokens`, and in the
+  - [x] **The tokenizer. 185 of 185**, and a gate; `bb csstokens`, and in the
     identity gate (`1624994248`). Corpus vendored from
     [romainmenke/css-tokenizer-tests](https://github.com/romainmenke/css-tokenizer-tests),
     MIT — WPT's `css/css-syntax/` is browser-driven and has nothing to vendor.
@@ -643,9 +643,16 @@ live with it.
     quotes, a url its `url(` and `)`. Not its value, because a value cannot be
     a span: `\41` is three bytes standing for one character, exactly as with
     HTML's character references.
-    - [ ] The last 15: `fuzz` (6), an escaped `url` name — the spec compares
-      the DECODED name, so `\75 rl(` is a url token and nome reads it as a
-      function — and a handful of ident/dimension edges.
+    Four things the corpus caught that reasoning did not:
+    - CSS's **non-ASCII ident code points are a LIST**, not "anything above
+      0x7F". `-§` is two delim tokens; `-é` is an identifier.
+    - **NUL is U+FFFD**, done lazily at the one place a code point is read,
+      because doing it as a preprocessing pass would move every offset.
+    - **A backslash at the very end of the input is a valid escape** — the
+      spec's test is "a backslash and not a newline", and EOF is not one.
+    - **`url` is compared DECODED**: `\75 rl(` is a url token. Comparing the
+      raw span is the obvious reading and wrong, and a stylesheet that could
+      escape its way past a url check would be a way past a resource policy.
   - [ ] The parser: at-rules, qualified rules, declaration blocks, and the
     `consume a component value` recursion.
 - [ ] **P2.10 — Selector parsing** and matching, including shadow-crossing
@@ -916,6 +923,7 @@ would rather kin stayed still).
 | [ ] | D42 | A probe that decides whether to emit must not itself emit | `a&amp;b` came out `charref, "a", "b"`: deciding whether to flush the pending text requires knowing whether this is a reference, and finding that out had already emitted one. The parse functions are pure and the caller emits |
 | [ ] | D40 | Go's unit is `{:name <package> :qualified <import path>}` on the target, not a kin change | kin already carries both: `unit-import` reads `:qualified` for a header, `default-cross-unit` reads `:name` for a reference. The target describes its own language, as `:reserved` and `:local-name` do |
 | [ ] | D41 | `emit` always emits every source, never one | A namespace resolves a reference against what another EXPORTS, and a generated namespace's exports exist only once it is analysed. `emit-all!` walks the DAG and is atomic over the batch |
+| [ ] | D82 | `url` is matched against the DECODED name, and NUL becomes U+FFFD at the point a code point is read | Both are spec, and both are the reading that is not obvious. The url one has teeth beyond conformance: a name that could escape its way past a `url` check would be a way past a resource policy. The NUL one is input preprocessing done lazily, because a pass would move every offset in the file |
 | [ ] | D81 | A CSS token spans its SOURCE, delimiters and all, never its value | A value cannot be a span -- an escape is more bytes than the character it denotes -- so the delimiters are the only honest boundary, and the corpus records them the same way. The same conclusion HTML's character references forced |
 | [ ] | D80 | A shadow root and a template's contents hang off an element by `nf-shadow`, a second edge that is not tree structure | "Not in the document" is exactly "not reachable by a tree walk", so contents cannot be children. One cell per node buys both, and `first-child` stays the only way down |
 | [ ] | D79 | "Allow declarative shadow roots" is a flag on the PARSE, and nome sets it for expansion output | A document parse allows them and `innerHTML` does not -- WPT's opt-in test is explicit. An expander answers HTML parsed as a FRAGMENT, so without opting in every shadow root an expander writes would come back an inert `<template>`, and SPEC 1's promise would be false for the one path that produces it |

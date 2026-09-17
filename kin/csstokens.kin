@@ -133,16 +133,37 @@
   (if (>= c 65) (if (<= c 70) (return 1)))
   (return 0))
 
+(defn ^:pub ^I32 cs-non-ascii-ident [^I32 c]
+  (comment "CSS's NON-ASCII IDENT CODE POINTS, which are a LIST and not")
+  (comment "\"anything above 0x7F\". `-§` is two delim tokens because U+00A7")
+  (comment "is not in it; `-é` is an identifier because U+00E9 is. Reading")
+  (comment "the set as \"non-ASCII\" is the obvious simplification and it is")
+  (comment "wrong, which the corpus said before anything else did.")
+  (if (== c 183) (return 1))                            ; U+00B7
+  (if (>= c 192) (if (<= c 214) (return 1)))
+  (if (>= c 216) (if (<= c 246) (return 1)))
+  (if (>= c 248) (if (<= c 893) (return 1)))
+  (if (>= c 895) (if (<= c 8191) (return 1)))
+  (if (== c 8204) (return 1))                           ; ZWNJ
+  (if (== c 8205) (return 1))                           ; ZWJ
+  (if (== c 8255) (return 1))
+  (if (== c 8256) (return 1))
+  (if (>= c 8304) (if (<= c 8591) (return 1)))
+  (if (>= c 11264) (if (<= c 12271) (return 1)))
+  (if (>= c 12289) (if (<= c 55295) (return 1)))
+  (if (>= c 63744) (if (<= c 64975) (return 1)))
+  (if (>= c 65008) (if (<= c 65533) (return 1)))
+  (if (>= c 65536) (return 1))
+  (return 0))
+
 (defn ^:pub ^I32 cs-ident-start [^I32 c]
-  (comment "A letter, an underscore, or ANY NON-ASCII CODE POINT. The last is")
-  (comment "why this takes a codepoint and not a byte: CSS lets an identifier")
-  (comment "start with any character above 0x7F, so `--café` is a name and")
-  (comment "the test cannot be made on one byte of UTF-8.")
+  (comment "A letter, an underscore, or a non-ASCII ident code point. Which")
+  (comment "is why this takes a CODEPOINT and not a byte -- the test cannot")
+  (comment "be made on one byte of UTF-8.")
   (if (>= c 97) (if (<= c 122) (return 1)))
   (if (>= c 65) (if (<= c 90) (return 1)))
   (if (== c (c-under)) (return 1))
-  (if (>= c 128) (return 1))
-  (return 0))
+  (return (cs-non-ascii-ident c)))
 
 (defn ^:pub ^I32 cs-ident [^I32 c]
   (if (== (cs-ident-start c) 1) (return 1))
@@ -153,8 +174,16 @@
 (defn ^I32 at [^Blob b ^I32 i ^I32 n]
   (comment "The codepoint at `i`, or -1 past the end. One place asks, so the")
   (comment "end of input is a value rather than a condition everywhere.")
+  (comment "")
+  (comment "A NUL IS U+FFFD HERE, which is input preprocessing done lazily.")
+  (comment "The spec replaces NUL and every surrogate before tokenizing, and")
+  (comment "doing it as a pass would move every offset in the file -- so it")
+  (comment "happens at the one place a code point is read. U+FFFD is a")
+  (comment "non-ASCII ident code point, which is why `10a\\0` is a dimension.")
   (if (>= i n)
     (return -1))
+  (if (== (blob-u8 b i) 0)
+    (return 65533))
   (return (utf8-cp b i n)))
 
 (defn ^I32 wide [^Blob b ^I32 i ^I32 n]
@@ -214,9 +243,12 @@
     (return 0))
   (if (!= (blob-u8 b i) (c-backslash))
     (return 0))
+  ;; A BACKSLASH AT THE VERY END IS A VALID ESCAPE. The spec's test is "a
+  ;; backslash and NOT a newline", and end-of-input is not a newline -- so
+  ;; `\` alone is an identifier spelling U+FFFD, not a delim.
   (if (>= (+ i 1) n)
-    (return 0))
-  (if (== (blob-u8 b (+ i 1)) (c-lf))
+    (return 1))
+  (if (== (cs-newline (blob-u8 b (+ i 1))) 1)
     (return 0))
   (return 1))
 
@@ -242,8 +274,9 @@
   (comment "makes custom properties parse as names.")
   (if (>= i n)
     (return 0))
-  ;; AN ESCAPE STARTS AN IDENTIFIER, which is what makes `\75 rl(` a name at
-  ;; all and `10\70 x` a dimension rather than a number and an identifier.
+  ;; AN ESCAPE STARTS AN IDENTIFIER, which is what makes a hex escape a name
+  ;; at all, and `10` plus an escaped `px` a dimension rather than a number
+  ;; followed by an identifier.
   (if (== (valid-escape b i n) 1)
     (return 1))
   (let [^I32 c (at b i n)]
@@ -451,25 +484,86 @@
                     (return (url-gone s b j n from0))))
               (set j (+ j (wide b j n))))))
       )
-    (emit3 s (ct-url) from (- n from))
+    ;; Ran out of input: the url spans everything from `url(` on, which is
+    ;; what a consumer has to skip.
+    (emit3 s (ct-url) from0 (- n from0))
     (return n)))
 
 
+(defn ^I32 hex-of [^I32 c]
+  (if (>= c 48) (if (<= c 57) (return (- c 48))))
+  (if (>= c 97) (if (<= c 102) (return (+ (- c 97) 10))))
+  (if (>= c 65) (if (<= c 70) (return (+ (- c 65) 10))))
+  (return 0))
+
+(defn ^:pub ^I32 escape-value [^Blob b ^I32 i ^I32 n]
+  (comment "The code point a `\\` escape at `i` denotes. Zero, a surrogate")
+  (comment "and anything past the last code point all become U+FFFD, which")
+  (comment "is the spec and also what keeps the value usable as an index.")
+  (let [^I32 j (+ i 1)]
+    (if (>= j n)
+      (return 65533))
+    (if (== (cs-hex (blob-u8 b j)) 0)
+      (return (at b j n)))
+    (let [^:mut ^I32 v 0
+          ^:mut ^I32 k j
+          ^:mut ^I32 seen 0
+          ^:mut ^I32 more 1]
+      (while (== more 1)
+        (if (>= k n)
+          (set more 0)
+          (if (>= seen 6)
+            (set more 0)
+            (if (== (cs-hex (blob-u8 b k)) 0)
+              (set more 0)
+              (do (set v (+ (* v 16) (hex-of (blob-u8 b k))))
+                  (set seen (+ seen 1))
+                  (set k (+ k 1)))))))
+      (if (== v 0)
+        (return 65533))
+      (if (> v 1114111)
+        (return 65533))
+      (if (>= v 55296)
+        (if (<= v 57343)
+          (return 65533)))
+      (return v))))
+
+(defn ^I32 name-cp [^Blob b ^I32 j ^I32 n]
+  (comment "The code point a name yields at `j`, escape or not.")
+  (if (== (valid-escape b j n) 1)
+    (return (escape-value b j n)))
+  (return (at b j n)))
+
+(defn ^I32 name-next [^Blob b ^I32 j ^I32 n]
+  (if (== (valid-escape b j n) 1)
+    (return (escape-end b j n)))
+  (return (+ j (wide b j n))))
+
+(defn ^I32 url-char [^I32 k]
+  (if (== k 0) (return 117))
+  (if (== k 1) (return 114))
+  (return 108))
+
 (defn ^I32 is-url-name [^Blob b ^I32 i ^I32 e]
-  (comment "Is the name spanning `i`..`e` exactly `url`, ignoring case? An")
-  (comment "ESCAPED one does not count for this -- `\\75 rl(` is a function")
-  (comment "and not a url -- but the spec compares the consumed VALUE, so an")
-  (comment "escape that spells `url` does. Comparing the raw span is the")
-  (comment "narrower reading and the one every tokenizer takes.")
-  (if (!= (- e i) 3)
-    (return 0))
-  (if (!= (lower-ascii (blob-u8 b i)) 117)
-    (return 0))
-  (if (!= (lower-ascii (blob-u8 b (+ i 1))) 114)
-    (return 0))
-  (if (!= (lower-ascii (blob-u8 b (+ i 2))) 108)
-    (return 0))
-  (return 1))
+  (comment "Does the name spanning `i`..`e` SPELL `url`, ignoring case?")
+  (comment "")
+  (comment "DECODED, not raw: the spec compares the consumed value, so")
+  (comment "`\\75 rl(` and `uR\\6c (` are both url tokens. Comparing the raw")
+  (comment "span is the obvious reading and it is wrong -- two corpus cases")
+  (comment "exist to say so, and a stylesheet that escaped its way past a")
+  (comment "url check would be a way past a resource policy.")
+  (let [^:mut ^I32 j i
+        ^:mut ^I32 k 0]
+    (while (< j e)
+      (do (if (>= k 3)
+            (return 0))
+          (if (!= (lower-ascii (name-cp b j e)) (url-char k))
+            (return 0))
+          (set j (name-next b j e))
+          (set k (+ k 1))))
+    (if (!= k 3)
+      (return 0))
+    (return 1)))
 
 
 ;; =========================================================== the dispatch

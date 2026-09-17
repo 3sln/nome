@@ -5,9 +5,8 @@
 #     kin/scripts/csstokens url        only cases whose path contains that
 #     kin/scripts/csstokens url -v     and the first few failures
 #
-# NOT A GATE YET, on the terms P2.6e settled: the tokenizer is new and a suite
-# that covers all of CSS Syntax 3 cannot go green until it is done. The number
-# is here to not fall.
+# 185 of 185, so this exits non-zero on any failure -- the same terms P2.6e
+# settled for the html5lib suite. It was not a gate while it was not green.
 set -e
 cd "$(dirname "$0")/../.."
 repo=$(pwd)
