@@ -129,4 +129,59 @@ public static class Base64 {
         }
         return 1;
     }
+    internal static int Alphabet(int v) {
+        // RFC 4648's standard alphabet: A-Z a-z 0-9 + /.
+        if (v < 26) {
+            return 65 + v;
+        }
+        if (v < 52) {
+            return 97 + (v - 26);
+        }
+        if (v < 62) {
+            return 48 + (v - 52);
+        }
+        if (v == 62) {
+            return 43;
+        }
+        return 47;
+    }
+    public static int Encode(nome.Port.Cells @out, nome.Port.Cells @in, int at, int end) {
+        // The bytes at `at` as base64, appended to `out`. Answers how many
+        // characters it wrote.
+        // 
+        // PADDED, ALWAYS. `decode` above is forgiving and takes it or
+        // leaves it, so the padding buys nothing there -- it is here
+        // because what this writes goes into a document that outlives the
+        // run, and a reader that is not this decoder is entitled to the
+        // canonical form.
+        int mark = nome.Port.CellsLen(@out);
+        int i = at;
+        while (i < end) {
+            int b0 = nome.Port.CellsAt(@in, i);
+            int have = end - i;
+            if (have >= 3) {
+                int b1 = nome.Port.CellsAt(@in, i + 1);
+                int b2 = nome.Port.CellsAt(@in, i + 2);
+                int bits = (b0 * 65536) + ((b1 * 256) + b2);
+                nome.Port.CellsPush(@out, Alphabet(bits / 262144));
+                nome.Port.CellsPush(@out, Alphabet((bits / 4096) % 64));
+                nome.Port.CellsPush(@out, Alphabet((bits / 64) % 64));
+                nome.Port.CellsPush(@out, Alphabet(bits % 64));
+            } else if (have == 2) {
+                int b1 = nome.Port.CellsAt(@in, i + 1);
+                int bits = (b0 * 256) + b1;
+                nome.Port.CellsPush(@out, Alphabet(bits / 1024));
+                nome.Port.CellsPush(@out, Alphabet((bits / 16) % 64));
+                nome.Port.CellsPush(@out, Alphabet((bits % 16) * 4));
+                nome.Port.CellsPush(@out, 61);
+            } else {
+                nome.Port.CellsPush(@out, Alphabet(b0 / 4));
+                nome.Port.CellsPush(@out, Alphabet((b0 % 4) * 16));
+                nome.Port.CellsPush(@out, 61);
+                nome.Port.CellsPush(@out, 61);
+            }
+            i += 3;
+        }
+        return nome.Port.CellsLen(@out) - mark;
+    }
 }

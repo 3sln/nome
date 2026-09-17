@@ -1,0 +1,164 @@
+{
+ "note": "nome's own format: SPEC 2.0.1 defines these two comments and no web corpus has an opinion about them. See README.md.",
+ "payloads": [
+  {
+   "name": "plain json",
+   "in": "{\"figure\":3}",
+   "written": "{\"figure\":3}",
+   "encoded": false
+  },
+  {
+   "name": "plain spaces",
+   "in": "{\"a\": 1}",
+   "written": "{\"a\": 1}",
+   "encoded": false
+  },
+  {
+   "name": "empty",
+   "in": "",
+   "written": "",
+   "encoded": false
+  },
+  {
+   "name": "one dash",
+   "in": "a-b",
+   "written": "a-b",
+   "encoded": false
+  },
+  {
+   "name": "double dash",
+   "in": "a--b",
+   "written": "b64:YS0tYg==",
+   "encoded": true
+  },
+  {
+   "name": "trailing dash",
+   "in": "x-",
+   "written": "b64:eC0=",
+   "encoded": true
+  },
+  {
+   "name": "leading gt",
+   "in": ">y",
+   "written": "b64:Pnk=",
+   "encoded": true
+  },
+  {
+   "name": "leading arrow",
+   "in": "->y",
+   "written": "b64:LT55",
+   "encoded": true
+  },
+  {
+   "name": "says b64",
+   "in": "b64:z",
+   "written": "b64:YjY0Ono=",
+   "encoded": true
+  },
+  {
+   "name": "just b64",
+   "in": "b64:",
+   "written": "b64:YjY0Og==",
+   "encoded": true
+  },
+  {
+   "name": "not quite b64",
+   "in": "b65:z",
+   "written": "b65:z",
+   "encoded": false
+  }
+ ],
+ "registries": [
+  {
+   "name": "token and none",
+   "register": [
+    [
+     "x-card",
+     "v3"
+    ],
+    [
+     "x-tabs",
+     null
+    ]
+   ],
+   "written": "nome:registry x-card@v3 x-tabs"
+  },
+  {
+   "name": "empty registry",
+   "register": [],
+   "written": "nome:registry"
+  },
+  {
+   "name": "token with a space",
+   "register": [
+    [
+     "x-icon",
+     "2024 11"
+    ]
+   ],
+   "written": "nome:registry x-icon@b64:MjAyNCAxMQ=="
+  },
+  {
+   "name": "token with a dash",
+   "register": [
+    [
+     "x-icon",
+     "2024-11"
+    ]
+   ],
+   "written": "nome:registry x-icon@2024-11"
+  },
+  {
+   "name": "token with two dashes",
+   "register": [
+    [
+     "x-icon",
+     "2024--11"
+    ]
+   ],
+   "written": "nome:registry x-icon@b64:MjAyNC0tMTE="
+  }
+ ],
+ "documents": [
+  {
+   "name": "two registries",
+   "html": "<!--nome:registry x-card@v3--><!--nome:registry x-tabs--><html><body><p id=p>x</p></body></html>",
+   "registries": 2
+  },
+  {
+   "name": "one registry",
+   "html": "<!--nome:registry x-card@v3--><html><body><x-card id=card><!--nome:expanded {\"figure\":3}--><p>b</p></x-card></body></html>",
+   "registries": 1,
+   "on": "card",
+   "state": "{\"figure\":3}"
+  },
+  {
+   "name": "encoded state",
+   "html": "<html><body><x-card id=card><!--nome:expanded b64:YS0tYg==--><p>b</p></x-card></body></html>",
+   "registries": 0,
+   "on": "card",
+   "state": "a--b"
+  },
+  {
+   "name": "no state",
+   "html": "<html><body><x-card id=card><!--nome:expanded--><p>b</p></x-card></body></html>",
+   "registries": 0,
+   "on": "card",
+   "state": ""
+  },
+  {
+   "name": "not annotated",
+   "html": "<html><body><x-card id=card><p>b</p></x-card></body></html>",
+   "registries": 0,
+   "on": "card",
+   "state": null
+  },
+  {
+   "name": "annotation not first",
+   "html": "<html><body><x-card id=card><p>b</p><!--nome:expanded {\"a\":1}--></x-card></body></html>",
+   "registries": 0,
+   "on": "card",
+   "state": null
+  }
+ ]
+}

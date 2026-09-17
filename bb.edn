@@ -29,6 +29,8 @@
            :task (shell "kin/scripts/shaping")}
   bench {:doc "Does going through kin cost anything? SPEC 10's third rule."
          :task (shell "kin/scripts/bench")}
+  annot {:doc "Does nome write and read the expansion annotations?"
+         :task (apply shell "kin/scripts/annot" (concat *command-line-args* ["" ""]))}
   treeconf {:doc "How much of the WPT tree-construction corpus builds?"
             :task (apply shell "kin/scripts/treeconf" (concat *command-line-args* ["" ""]))}
   selectors {:doc "How much of WPT's selectors corpus parses?"

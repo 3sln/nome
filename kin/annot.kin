@@ -1,0 +1,370 @@
+;; P2.15: the two annotations expansion leaves in the document.
+;;
+;;     <!--nome:registry x-card@v3 x-tabs-->     which tag names are defined
+;;     <!--nome:expanded {"figure":3}-->         this element has been expanded
+;;
+;; SPEC 2.0.1 is why they are COMMENTS rather than elements or attributes:
+;; metadata describing a document must not be able to change it. A `<meta>` is
+;; matchable, styleable and counted by `:nth-child()`; an attribute leaks a
+;; hook into author CSS. A comment is inert to the selector engine by
+;; construction.
+;;
+;; AND WHY THERE ARE TWO. A tag name can be registered while a particular
+;; instance was never expanded, so a document annotated only with the registry
+;; can be expanded twice -- and an expander that is not itself idempotent then
+;; produces different output on the second pass.
+;;
+;; THE PAYLOADS ARE OPAQUE. nome escapes them, stores them and hands them back.
+;; It never parses one, never validates one and has no view on the format: the
+;; expander that wrote it and the expander that reads it are both the
+;; embedder's, and they agree without nome's help.
+(ns nome.annot
+  (:require [nome.lang :refer [I32 Blob Cells]]
+            [nome.port :refer [cells-len cells-at cells-push cells-drop]]
+            [nome.dom :refer [nf-kind nf-start nf-span nf-next nk-comment
+                              nk-element node-at first-child text-eq]]
+            [nome.base64 :refer [encode decode]]
+            [nome.registry :refer [reg-count reg-at gf-name gf-name-len
+                                   gf-token gf-token-len reg-find]]
+            [kin.lang :refer [defn declarefn return let set while if comment do
+                              + - * < > <= >= == != quot]]))
+
+(declarefn run-at)
+(declarefn marker-len)
+
+;; ---------------------------------------------------------- the escaping
+;;
+;; An HTML comment may not contain `--`, may not end with `-` and may not begin
+;; with `>` or `->`. A payload that trips any of those is base64-encoded behind
+;; a `b64:` marker, and so is one that BEGINS with `b64:` -- because a payload
+;; that says so verbatim would be decoded by a reader, and a round trip that
+;; changes the payload is not one.
+;;
+;; THE CHOICE IS FORCED BY THE PAYLOAD, NEVER FREE. Two runs given the same
+;; state write the same comment, which is what SPEC 7 needs and what a rule
+;; with any latitude in it would not give.
+
+(defn ^I32 ws-cp [^I32 c]
+  (comment "ASCII whitespace, which is HTML's list.")
+  (if (== c 32) (return 1))
+  (if (== c 9) (return 1))
+  (if (== c 10) (return 1))
+  (if (== c 12) (return 1))
+  (if (== c 13) (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 must-encode [^Cells text ^I32 at ^I32 span ^I32 no-space]
+  (comment "Does this payload have to be encoded? `no-space` for a payload")
+  (comment "that sits in a SPACE-SEPARATED LIST -- a version token -- which")
+  (comment "is a fact about the container and not a second rule about")
+  (comment "payloads.")
+  (if (<= span 0)
+    (return 0))
+  ;; `b64:` FIRST, because a payload that already says it would come back out
+  ;; decoded and a round trip that changes the payload is not one.
+  (if (>= span 4)
+    (if (== (cells-at text at) 98)
+      (if (== (cells-at text (+ at 1)) 54)
+        (if (== (cells-at text (+ at 2)) 52)
+          (if (== (cells-at text (+ at 3)) 58)
+            (return 1))))))
+  (if (== (cells-at text at) 62)
+    (return 1))
+  (if (>= span 2)
+    (if (== (cells-at text at) 45)
+      (if (== (cells-at text (+ at 1)) 62)
+        (return 1))))
+  (if (== (cells-at text (+ at (- span 1))) 45)
+    (return 1))
+  (let [^:mut ^I32 k 0]
+    (while (< k span)
+      (do (let [^I32 c (cells-at text (+ at k))]
+            (if (== no-space 1)
+              (if (== (ws-cp c) 1)
+                (return 1)))
+            (if (== c 45)
+              (if (< (+ k 1) span)
+                (if (== (cells-at text (+ at (+ k 1))) 45)
+                  (return 1)))))
+          (set k (+ k 1))))
+    (return 0)))
+
+(defn ^:pub ^I32 write-payload [^:mut ^Cells out ^Cells text ^I32 at
+                                ^I32 span ^I32 no-space]
+  (comment "A payload into `out`, verbatim or encoded. Answers 1 if it")
+  (comment "encoded.")
+  (comment "")
+  (comment "ENCODED FROM THE CODE POINTS AS BYTES, which is what `decode`")
+  (comment "answers and what the arena holds: a payload above U+00FF would")
+  (comment "not survive, and nothing writes one -- the state an expander")
+  (comment "records reaches nome as text the host encoded, and a host that")
+  (comment "wants wider than a byte encodes it itself. That is the same line")
+  (comment "drawn everywhere else around an opaque payload.")
+  (if (== (must-encode text at span no-space) 0)
+    (do (let [^:mut ^I32 k 0]
+          (while (< k span)
+            (do (cells-push out (cells-at text (+ at k)))
+                (set k (+ k 1)))))
+        (return 0)))
+  (cells-push out 98)
+  (cells-push out 54)
+  (cells-push out 52)
+  (cells-push out 58)
+  (encode out text at (+ at span))
+  (return 1))
+
+(defn ^:pub ^I32 read-payload [^:mut ^Cells out ^Cells text ^I32 at ^I32 span]
+  (comment "A payload out of a comment, decoded if it carries the marker.")
+  (comment "Answers 1, or 0 for a `b64:` whose body will not decode -- which")
+  (comment "is a document that was edited by hand or by something that did")
+  (comment "not know the rule, and is a failure rather than a payload.")
+  (if (< span 4)
+    (do (run-at out text at span)
+        (return 1)))
+  (if (!= (cells-at text at) 98)
+    (do (run-at out text at span) (return 1)))
+  (if (!= (cells-at text (+ at 1)) 54)
+    (do (run-at out text at span) (return 1)))
+  (if (!= (cells-at text (+ at 2)) 52)
+    (do (run-at out text at span) (return 1)))
+  (if (!= (cells-at text (+ at 3)) 58)
+    (do (run-at out text at span) (return 1)))
+  (return (decode out text (+ at 4) (+ at span))))
+
+(defn ^I32 run-at [^:mut ^Cells out ^Cells text ^I32 at ^I32 span]
+  (let [^:mut ^I32 k 0]
+    (while (< k span)
+      (do (cells-push out (cells-at text (+ at k)))
+          (set k (+ k 1))))
+    (return span)))
+
+;; ------------------------------------------------------------ the markers
+
+(defn ^I32 marker-cp [^I32 which ^I32 k]
+  (comment "`nome:registry` and `nome:expanded`, spelled out. Thirteen code")
+  (comment "points each, which is a coincidence and not a rule -- both are")
+  (comment "read by length and then by character.")
+  (if (== which 0)
+    (do (if (== k 0) (return 110))
+        (if (== k 1) (return 111))
+        (if (== k 2) (return 109))
+        (if (== k 3) (return 101))
+        (if (== k 4) (return 58))
+        (if (== k 5) (return 114))
+        (if (== k 6) (return 101))
+        (if (== k 7) (return 103))
+        (if (== k 8) (return 105))
+        (if (== k 9) (return 115))
+        (if (== k 10) (return 116))
+        (if (== k 11) (return 114))
+        (return 121)))
+  (if (== k 0) (return 110))
+  (if (== k 1) (return 111))
+  (if (== k 2) (return 109))
+  (if (== k 3) (return 101))
+  (if (== k 4) (return 58))
+  (if (== k 5) (return 101))
+  (if (== k 6) (return 120))
+  (if (== k 7) (return 112))
+  (if (== k 8) (return 97))
+  (if (== k 9) (return 110))
+  (if (== k 10) (return 100))
+  (if (== k 11) (return 101))
+  (return 100))
+
+(defn ^I32 marker-len [] (return 13))
+
+(defn ^:pub ^I32 comment-at [^Cells nodes ^I32 n]
+  (comment "Where a comment's DATA begins. `nf-start` and not `nf-data`: a")
+  (comment "comment's whole content is its run, and `nf-data` is the")
+  (comment "processing instruction's -- a PI's target is in the run and its")
+  (comment "data is the extra field. Two node kinds that go in the same")
+  (comment "places and differ only in what they hold, which is exactly the")
+  (comment "kind of difference a reader assumes away.")
+  (return (node-at nodes n (nf-start))))
+
+(defn ^:pub ^I32 comment-len [^Cells nodes ^I32 n]
+  (return (node-at nodes n (nf-span))))
+
+(defn ^:pub ^I32 marked [^Cells text ^I32 at ^I32 span ^I32 which]
+  (comment "Does this comment's data begin with the marker, and end or")
+  (comment "continue with a space? `nome:registryx` is not a registry")
+  (comment "comment, and a prefix test alone would say it was.")
+  (if (< span (marker-len))
+    (return 0))
+  (let [^:mut ^I32 k 0]
+    (while (< k (marker-len))
+      (do (if (!= (cells-at text (+ at k)) (marker-cp which k))
+            (return 0))
+          (set k (+ k 1)))))
+  (if (== span (marker-len))
+    (return 1))
+  (if (== (ws-cp (cells-at text (+ at (marker-len)))) 1)
+    (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 payload-at [^Cells text ^I32 at ^I32 span]
+  (comment "Where a marked comment's payload begins -- past the marker and")
+  (comment "the one space that separates them. Trailing space is left alone:")
+  (comment "the payload is opaque and trimming it would be nome deciding")
+  (comment "something about a format that is not its own.")
+  (if (<= span (marker-len))
+    (return (+ at span)))
+  (return (+ at (+ (marker-len) 1))))
+
+(defn ^:pub ^I32 payload-len [^I32 span]
+  (if (<= span (marker-len))
+    (return 0))
+  (return (- span (+ (marker-len) 1))))
+
+;; ------------------------------------------------ the expansion comment
+
+(defn ^:pub ^I32 expanded-at [^Cells nodes ^Cells text ^I32 el]
+  (comment "The `nome:expanded` comment on this element, or -1.")
+  (comment "")
+  (comment "THE FIRST CHILD, which SPEC 2.0.1 says and which matters: an")
+  (comment "expander's own output may contain comments, and a search that")
+  (comment "went further would find one an expander wrote and read it as")
+  (comment "nome's. The annotation is written first so that looking first is")
+  (comment "enough.")
+  (let [^I32 c (first-child nodes el)]
+    (if (< c 0)
+      (return -1))
+    (if (!= (node-at nodes c (nf-kind)) (nk-comment))
+      (return -1))
+    (if (== (marked text (comment-at nodes c) (comment-len nodes c) 1) 0)
+      (return -1))
+    (return c)))
+
+(defn ^:pub ^I32 write-expanded [^:mut ^Cells out ^Cells text ^I32 at
+                                 ^I32 span]
+  (comment "The comment DATA for an expanded element -- what goes between")
+  (comment "`<!--` and `-->`. With no state it is the marker alone, and that")
+  (comment "is not the same as an empty state: an expander that recorded")
+  (comment "nothing and one that recorded the empty string are different")
+  (comment "facts, and `span` below zero is the first.")
+  (let [^:mut ^I32 k 0]
+    (while (< k (marker-len))
+      (do (cells-push out (marker-cp 1 k))
+          (set k (+ k 1)))))
+  (if (< span 0)
+    (return 0))
+  (cells-push out 32)
+  (write-payload out text at span 0)
+  (return 1))
+
+;; -------------------------------------------------- the registry comment
+
+(defn ^:pub ^I32 write-registry [^:mut ^Cells out ^Cells reg ^Cells text]
+  (comment "The comment DATA for the registry: the marker, then one entry")
+  (comment "per registered name, `name` or `name@token`.")
+  (comment "")
+  (comment "IN REGISTRATION ORDER, which is the order the embedder said them")
+  (comment "in. Sorting would be tidier and would also be nome inventing an")
+  (comment "order for something the embedder chose; what SPEC 7 needs is")
+  (comment "that two runs of the same registrations agree, and they do.")
+  (let [^:mut ^I32 k 0]
+    (while (< k (marker-len))
+      (do (cells-push out (marker-cp 0 k))
+          (set k (+ k 1)))))
+  (let [^I32 n (reg-count reg)
+        ^:mut ^I32 r 0]
+    (while (< r n)
+      (do (cells-push out 32)
+          (run-at out text (reg-at reg r (gf-name))
+                  (reg-at reg r (gf-name-len)))
+          (let [^I32 tlen (reg-at reg r (gf-token-len))]
+            (if (>= tlen 0)
+              (do (cells-push out 64)
+                  (write-payload out text (reg-at reg r (gf-token)) tlen 1))))
+          (set r (+ r 1))))
+    (return n)))
+
+(defn ^:pub ^I32 registry-comment [^Cells nodes ^Cells text ^I32 n]
+  (comment "Is this node a `nome:registry` comment?")
+  (if (!= (node-at nodes n (nf-kind)) (nk-comment))
+    (return 0))
+  (return (marked text (comment-at nodes n) (comment-len nodes n) 0)))
+
+(defn ^:pub ^I32 count-registry [^Cells nodes ^Cells text ^I32 doc]
+  (comment "How many registry comments the document carries.")
+  (comment "")
+  (comment "TWO IS AN ERROR NAMING BOTH (SPEC 2.0.1), which is why this")
+  (comment "counts rather than answering the first: a first-wins rule would")
+  (comment "make a document with two of them mean whichever one was written")
+  (comment "earlier, silently.")
+  (let [^:mut ^I32 c (first-child nodes doc)
+        ^:mut ^I32 seen 0]
+    (while (>= c 0)
+      (do (if (== (registry-comment nodes text c) 1)
+            (set seen (+ seen 1)))
+          (set c (node-at nodes c (nf-next)))))
+    (return seen)))
+
+(defn ^:pub ^I32 first-registry [^Cells nodes ^Cells text ^I32 doc]
+  (let [^:mut ^I32 c (first-child nodes doc)]
+    (while (>= c 0)
+      (do (if (== (registry-comment nodes text c) 1)
+            (return c))
+          (set c (node-at nodes c (nf-next)))))
+    (return -1)))
+
+;; ------------------------------------------------------------- the probe
+
+(defn ^I32 trip [^:mut ^Cells out ^:mut ^Cells text ^I32 at ^I32 span]
+  (comment "One payload written and read back: 1 when it survived, plus 2")
+  (comment "when the writing encoded it -- so a round trip that worked by")
+  (comment "never encoding anything does not look the same as one that did.")
+  (cells-drop out 0)
+  (let [^I32 enc (write-payload out text at span 0)
+        ^I32 mark (cells-len text)]
+    ;; THE WRITTEN FORM GOES BACK INTO THE ARENA so that reading it is reading
+    ;; an arena run, which is what every caller will hand over -- a comment's
+    ;; data is a run of the document's text and never a buffer of its own.
+    ;; `out` is then free to be the decode target: Rust refuses one arena as
+    ;; both sides of a call, and it is right to.
+    (let [^:mut ^I32 k 0]
+      (while (< k (cells-len out))
+        (do (cells-push text (cells-at out k))
+            (set k (+ k 1)))))
+    (let [^I32 wrote (- (cells-len text) mark)]
+      (cells-drop out 0)
+      (if (== (read-payload out text mark wrote) 0)
+        (return 0))
+      (if (!= (cells-len out) span)
+        (return 0))
+      (let [^:mut ^I32 j 0]
+        (while (< j span)
+          (do (if (!= (cells-at out j) (cells-at text (+ at j)))
+                (return 0))
+              (set j (+ j 1)))))
+      (return (+ 1 (* enc 2))))))
+
+(defn ^:pub ^I32 probe [^:mut ^Cells out ^:mut ^Cells text]
+  (comment "Through the identity gate: the escaping rule, both ways, over")
+  (comment "the four payloads that force an encoding and one that does not.")
+  (comment "")
+  (comment "A ROUND TRIP rather than a spelling, because what has to agree")
+  (comment "across four languages is that a payload survives -- and a")
+  (comment "checksum of the written form alone would pass while the decode")
+  (comment "was broken in all four the same way.")
+  (cells-drop text 0)
+  ;; `a--b`, `x-`, `->y`, `b64:z`, `plain`
+  (let [^I32 p0 (cells-len text)]
+    (cells-push text 97) (cells-push text 45) (cells-push text 45)
+    (cells-push text 98)
+    (let [^I32 p1 (cells-len text)]
+      (cells-push text 120) (cells-push text 45)
+      (let [^I32 p2 (cells-len text)]
+        (cells-push text 45) (cells-push text 62) (cells-push text 121)
+        (let [^I32 p3 (cells-len text)]
+          (cells-push text 98) (cells-push text 54) (cells-push text 52)
+          (cells-push text 58) (cells-push text 122)
+          (let [^I32 p4 (cells-len text)]
+            (cells-push text 112) (cells-push text 108) (cells-push text 97)
+            (cells-push text 105) (cells-push text 110)
+            (return (+ (* (trip out text p0 4) 100000)
+                       (+ (* (trip out text p1 2) 10000)
+                          (+ (* (trip out text p2 3) 1000)
+                             (+ (* (trip out text p3 5) 100)
+                                (trip out text p4 5))))))))))))

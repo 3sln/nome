@@ -104,3 +104,65 @@
         (do (cells-push out (quot bits 1024))
             (cells-push out (rem (quot bits 4) 256))))
       (return 1))))
+
+;; ---------------------------------------------------------------- encoding
+;;
+;; P2.15 needs the other direction, and it needs the STANDARD ALPHABET rather
+;; than base64url -- which is a correction to SPEC 2.0.1, made there and
+;; recorded as D183.
+;;
+;; base64url exists to be safe in a URL and a filename, by spending `-` and
+;; `_` to buy back `+` and `/`. What this encoding has to be safe in is an
+;; HTML COMMENT, where the forbidden sequence is `--` and where `+` and `/`
+;; are unremarkable. So base64url is the one alphabet that can produce exactly
+;; the thing being escaped: a payload encoded to `ab--cd` would close nothing
+;; and mean nothing, but it is not a conforming comment and the escape would
+;; have escaped into the hazard.
+;;
+;; The standard alphabet has no `-` in it at all, so a run of it can never
+;; contain `--`, can never begin `->` and can never end `-`. That is the whole
+;; requirement, and it is met by construction rather than by checking.
+
+(defn ^I32 alphabet [^I32 v]
+  (comment "RFC 4648's standard alphabet: A-Z a-z 0-9 + /.")
+  (if (< v 26) (return (+ 65 v)))
+  (if (< v 52) (return (+ 97 (- v 26))))
+  (if (< v 62) (return (+ 48 (- v 52))))
+  (if (== v 62) (return 43))
+  (return 47))
+
+(defn ^:pub ^I32 encode [^:mut ^Cells out ^Cells in ^I32 at ^I32 end]
+  (comment "The bytes at `at` as base64, appended to `out`. Answers how many")
+  (comment "characters it wrote.")
+  (comment "")
+  (comment "PADDED, ALWAYS. `decode` above is forgiving and takes it or")
+  (comment "leaves it, so the padding buys nothing there -- it is here")
+  (comment "because what this writes goes into a document that outlives the")
+  (comment "run, and a reader that is not this decoder is entitled to the")
+  (comment "canonical form.")
+  (let [^I32 mark (cells-len out)
+        ^:mut ^I32 i at]
+    (while (< i end)
+      (let [^I32 b0 (cells-at in i)
+            ^I32 have (- end i)]
+        (if (>= have 3)
+          (let [^I32 b1 (cells-at in (+ i 1))
+                ^I32 b2 (cells-at in (+ i 2))
+                ^I32 bits (+ (* b0 65536) (+ (* b1 256) b2))]
+            (cells-push out (alphabet (quot bits 262144)))
+            (cells-push out (alphabet (rem (quot bits 4096) 64)))
+            (cells-push out (alphabet (rem (quot bits 64) 64)))
+            (cells-push out (alphabet (rem bits 64))))
+          (if (== have 2)
+            (let [^I32 b1 (cells-at in (+ i 1))
+                  ^I32 bits (+ (* b0 256) b1)]
+              (cells-push out (alphabet (quot bits 1024)))
+              (cells-push out (alphabet (rem (quot bits 16) 64)))
+              (cells-push out (alphabet (* (rem bits 16) 4)))
+              (cells-push out 61))
+            (do (cells-push out (alphabet (quot b0 4)))
+                (cells-push out (alphabet (* (rem b0 4) 16)))
+                (cells-push out 61)
+                (cells-push out 61))))
+        (set i (+ i 3))))
+    (return (- (cells-len out) mark))))

@@ -1770,10 +1770,47 @@ live with it.
     §2.0.2 now says so where the order is stated: an element whose expander
     declined a shadow root is expanded and counts as expanded, or top-down
     would stall on every component that is a pure content normaliser.
-- [ ] **P2.14 — Continuations** (SPEC §2.0.3). `state`, `expand`, `resource`,
+- [ ] **P2.14 — Continuations** (SPEC §2.0.3). **Taken after P2.15**, which
+  has no dependency on it and which P2.16 needs to make any decision at all.
+  All four targets nome has invoke `k` inline (SPEC §2.0.3: "a host that can
+  block never sees a continuation"), so the suspension machinery has no
+  observable behaviour until there is a WASM binding or a fixpoint to drive
+  it — building it first would mean gating a mock driver, which gates the
+  mock. `state`, `expand`, `resource`,
   `acquire` are continuation-passing; blocking hosts invoke `k` inline.
-- [ ] **P2.15 — Annotations.** `<!--nome:registry-->` and `<!--nome:expanded-->`,
+- [~] **P2.15 — Annotations.** `<!--nome:registry-->` and `<!--nome:expanded-->`,
   the `--` escaping rule, state round-trip, staleness by token.
+  `kin/annot.kin`; gate `bb annot`, 49 assertions, and in the identity gate as
+  a ROUND TRIP rather than a spelling — a checksum of the written form alone
+  would pass while the decode was broken in all four the same way.
+  - [x] **The escaping rule, and it is a closed list.** A payload is written
+    verbatim when it legally can be and base64 behind a `b64:` marker when it
+    cannot, and what forces the encoding is: it contains `--`, or ends with
+    `-`, or begins with `>` or `->`, or **begins with `b64:`** — that last
+    because a payload saying so verbatim would be decoded by a reader, and a
+    round trip that changes the payload is not one. See D184.
+  - [x] **SPEC §2.0.1 amended: the STANDARD alphabet, not base64url.**
+    base64url spends `-` and `_` to buy back `+` and `/`, because a URL and a
+    filename are what it is made safe for. What this has to be safe in is a
+    comment, where the forbidden sequence is `--` — so base64url is the one
+    alphabet that can produce exactly the thing being escaped. The standard
+    alphabet has no `-` in it, so the property is met by construction rather
+    than by checking. See D183. `nome.base64` gained `encode` for it.
+  - [x] **A version token adds one rule and it is about the container**: no
+    ASCII whitespace, because the token sits in a space-separated list. Not a
+    second rule about payloads.
+  - [x] **Reading a document back**: the registry comments counted rather
+    than taken first-wins — two is an error naming both (SPEC §2.0.1) and a
+    first-wins rule would make a document with two of them mean whichever was
+    written earlier, silently. And `nome:expanded` looked for as the FIRST
+    child, because an expander's own output may contain comments that a
+    looser search would mistake for nome's.
+  - [ ] **Emitting them into a document**, which needs a serializer (P2.22).
+    What is written now is the comment DATA — what goes between `<!--` and
+    `-->` — which is the half that carries the rule.
+  - [ ] **Staleness applied.** `registry/token-matches` decides it and
+    `annot` can read the recorded token; what is missing is the thing that
+    acts on the answer, which is the fixpoint (P2.16).
 - [ ] **P2.16 — The fixpoint**: document order, forced expansion, cycle detection
   naming the path, disconnection results, depth and budget limits.
 
@@ -2097,6 +2134,8 @@ would rather kin stayed still).
 | [ ] | D180 | `ancestors` CROSSES a shadow boundary and `root-of` STOPS at one, and `live` crosses it too | A shadow root's parent is its host, so an element inside expanded output is genuinely inside the element that produced it — an `<x-figref>` written by an `<x-figure>`'s expander is still inside that figure, and a contextual expander that could not see that would be useless. But the TREE it is rooted in is the shadow root, which is what makes it a tree of its own and what `:host` and `::slotted()` are about. Two questions, two answers, and naming them separately is cheaper than one function with a flag |
 | [ ] | D181 | An element is NEVER EXPANDED BEFORE ITS ANCESTORS ARE, and `ctx.expand(X)` expands the chain above `X` outermost-first rather than reaching under it | SPEC §2.0.2 gave pre-order for the base walk and left a forced expansion to run "wherever it sits", which lets a child's expansion land inside a parent that has not run — and then be replaced when the parent does. Outermost-first removes that, and it nearly removes the disconnection case with it: the only mutation an expander can make outside itself is to replace its own children, so a requester can only be orphaned by an ancestor, and under this order an ancestor has already run by the time the requester is reached. It needs §2.0's optional shadow root to count as expanded, or a component that declines one would stall the order |
 | [ ] | D182 | What a resource cache holds is the PARSED FORM and not only the bytes, keyed by the resolved URL | §2.0 makes it ordinary for a component vocabulary to link its stylesheet from every instance, so the same sheet is reached once per element rather than once per document. Caching bytes alone turns four hundred `<x-card>`s into four hundred parses of identical bytes and four hundred identical arenas. The key is the one rule 4 already uses, so the two caches answer the same question at two depths and cannot disagree about what "the same resource" means |
+| [ ] | D183 | The annotation escape uses the STANDARD base64 alphabet and not base64url, amending SPEC §2.0.1 | base64url exists to be safe in a URL and a filename, and spends `-` and `_` to buy back `+` and `/`. What this has to be safe in is an HTML comment, where `+` and `/` are unremarkable and the forbidden sequence is `--` — so base64url is the one alphabet that can produce exactly the thing the escape exists to avoid. The standard alphabet contains no `-`, so an encoded payload can never contain `--`, never begin `->` and never end `-`: met by construction rather than by a check that could be forgotten |
+| [ ] | D184 | What forces an encoding is a CLOSED LIST, and `b64:` is on it | A payload that begins with `b64:` is encoded even though it is otherwise legal in a comment, because writing it verbatim would have a reader decode it — and a round trip that changes the payload is not one. The rest of the list is HTML's: contains `--`, ends with `-`, begins with `>` or `->`. It has to be closed and it has to be forced rather than free, because two runs given the same state must write the same comment (SPEC §7), and any latitude is somewhere they could differ |
 | [ ] | D126 | The flattened tree answers a node's CHILDREN, not its successor | A flattened `next sibling` would have to know how the node was reached -- as a slot's assignment or as a plain child -- and there is nowhere to keep that. Children at a time needs no memory of the walk, and it is the shape layout wants: a box tree is built from a node's children |
 | [ ] | D125 | A slot's assignment is stored ONE WAY and derived the other | `slotof[n]` is the slot a node went to; a slot's list is the host's children whose `slotof` is that slot, in tree order. Storing the list as well would be storing the same fact twice, and two copies of a fact are a chance for them to disagree -- which is the bug an arena is supposed to make impossible |
 | [ ] | D124 | A pipeline's exit status is the gate, and reading its tail is not | The identity gate had been failing on the Rust arm for a commit, because `check … \| tail -3` shows three of four targets and the pipeline's status is `tail`'s. The rule is to read what the gate RETURNS; a gate whose output is skimmed is a gate that has been turned off |

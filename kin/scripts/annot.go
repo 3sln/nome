@@ -1,0 +1,228 @@
+package main
+
+// Does nome write and read the two expansion annotations the way SPEC 2.0.1
+// says?
+//
+// Three questions, and the first is the one with a rule in it.
+//
+//  1. THE ESCAPING, both ways. A payload is written verbatim when it legally
+//     can be and base64 behind a `b64:` marker when it cannot, and the choice
+//     is FORCED by the payload rather than free -- so the fixture states both
+//     the written form and whether it was encoded, and a rule that encoded
+//     everything would fail as loudly as one that encoded nothing.
+//  2. THE REGISTRY COMMENT, written from a registry the fixture registers.
+//  3. A DOCUMENT read back: how many registry comments it carries, and what
+//     the `nome:expanded` on a named element says.
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"nome/annot"
+	"nome/dom"
+	"nome/port"
+	"nome/registry"
+	"nome/slots"
+	"nome/tree"
+)
+
+type corpus struct {
+	Payloads []struct {
+		Name    string `json:"name"`
+		In      string `json:"in"`
+		Written string `json:"written"`
+		Encoded bool   `json:"encoded"`
+	} `json:"payloads"`
+	Registries []struct {
+		Name     string      `json:"name"`
+		Register [][]*string `json:"register"`
+		Written  string      `json:"written"`
+	} `json:"registries"`
+	Documents []struct {
+		Name      string `json:"name"`
+		HTML      string `json:"html"`
+		Registries int   `json:"registries"`
+		// The element whose `nome:expanded` is read, and what its state
+		// decodes to. `state` absent means the element carries no
+		// annotation; empty means it carries one with no state.
+		On    string  `json:"on"`
+		State *string `json:"state"`
+	} `json:"documents"`
+}
+
+// intern puts a string into a text arena and answers its run.
+func intern(text *port.Cells, s string) (int32, int32) {
+	at := int32(len(text.V))
+	for _, r := range s {
+		port.CellsPush(text, int32(r))
+	}
+	return at, int32(len(text.V)) - at
+}
+
+func str(c *port.Cells, at, span int32) string {
+	var sb strings.Builder
+	for i := at; i < at+span; i++ {
+		sb.WriteRune(rune(port.CellsAt(c, i)))
+	}
+	return sb.String()
+}
+
+func main() {
+	dir, filter, verbose := os.Args[1], os.Args[2], os.Args[3]
+	raw, err := os.ReadFile(filepath.Join(dir, "annot.json"))
+	if err != nil {
+		fmt.Println("  SKIP annot.json missing")
+		return
+	}
+	var c corpus
+	if json.Unmarshal(raw, &c) != nil {
+		fmt.Println("  SKIP annot.json unreadable")
+		return
+	}
+	pass, fail := 0, 0
+	note := func(what, want, got string) {
+		fail++
+		if verbose == "-v" {
+			fmt.Printf("    %s\n      want %q\n      got  %q\n", what, want, got)
+		}
+	}
+	eq := func(what, want, got string) {
+		if want == got {
+			pass++
+			return
+		}
+		note(what, want, got)
+	}
+
+	for _, p := range c.Payloads {
+		if filter != "" && !strings.Contains(p.Name, filter) {
+			continue
+		}
+		text := port.NewCells()
+		at, span := intern(text, p.In)
+		out := port.NewCells()
+		enc := annot.WritePayload(out, text, at, span, 0)
+		eq("written: "+p.Name, p.Written, str(out, 0, int32(len(out.V))))
+		if (enc == 1) != p.Encoded {
+			note("encoded: "+p.Name, fmt.Sprint(p.Encoded), fmt.Sprint(enc == 1))
+		} else {
+			pass++
+		}
+		// And back, out of an arena run, which is what every caller hands over.
+		wat, wspan := intern(text, str(out, 0, int32(len(out.V))))
+		back := port.NewCells()
+		if annot.ReadPayload(back, text, wat, wspan) != 1 {
+			note("read: "+p.Name, p.In, "(refused)")
+			continue
+		}
+		eq("round trip: "+p.Name, p.In, str(back, 0, int32(len(back.V))))
+	}
+
+	for _, r := range c.Registries {
+		if filter != "" && !strings.Contains(r.Name, filter) {
+			continue
+		}
+		text, reg := port.NewCells(), port.NewCells()
+		for _, e := range r.Register {
+			if len(e) == 0 || e[0] == nil {
+				continue
+			}
+			nb := []byte(*e[0])
+			tb, tat, tlen := nb, int32(0), int32(-1)
+			if len(e) > 1 && e[1] != nil {
+				tb = append(append([]byte{}, nb...), []byte(*e[1])...)
+				tat, tlen = int32(len(nb)), int32(len(*e[1]))
+			}
+			registry.Register(reg, text, tb, 0, int32(len(nb)), tat, tlen)
+		}
+		out := port.NewCells()
+		annot.WriteRegistry(out, reg, text)
+		eq("registry: "+r.Name, r.Written, str(out, 0, int32(len(out.V))))
+	}
+
+	for _, d := range c.Documents {
+		if filter != "" && !strings.Contains(d.Name, filter) {
+			continue
+		}
+		b := []byte(d.HTML)
+		nodes, attrs, text := port.NewCells(), port.NewCells(), port.NewCells()
+		stack, st, afe, toks := port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells()
+		root := tree.Build(b, nodes, attrs, text, stack, st, afe, toks)
+		slots.Assign(port.NewCells(), nodes, attrs, text)
+		got := annot.CountRegistry(nodes, text, root)
+		if int(got) != d.Registries {
+			note("registry count: "+d.Name, fmt.Sprint(d.Registries), fmt.Sprint(got))
+		} else {
+			pass++
+		}
+		if d.On == "" {
+			continue
+		}
+		el := byId(nodes, attrs, text, root, d.On)
+		if el < 0 {
+			note("element: "+d.Name, "#"+d.On, "(absent)")
+			continue
+		}
+		ann := annot.ExpandedAt(nodes, text, el)
+		if d.State == nil {
+			if ann < 0 {
+				pass++
+			} else {
+				note("expanded: "+d.Name, "(none)", "(present)")
+			}
+			continue
+		}
+		if ann < 0 {
+			note("expanded: "+d.Name, *d.State, "(none)")
+			continue
+		}
+		at := annot.CommentAt(nodes, ann)
+		span := annot.CommentLen(nodes, ann)
+		out := port.NewCells()
+		if annot.ReadPayload(out, text, annot.PayloadAt(text, at, span),
+			annot.PayloadLen(span)) != 1 {
+			note("state: "+d.Name, *d.State, "(refused)")
+			continue
+		}
+		eq("state: "+d.Name, *d.State, str(out, 0, int32(len(out.V))))
+	}
+
+	total := pass + fail
+	fmt.Printf("  annotations: %d of %d (%.1f%%)\n", pass, total,
+		100*float64(pass)/float64(total))
+	if fail > 0 {
+		os.Exit(1)
+	}
+}
+
+// byId finds an element by its `id`, which is how the fixture names one.
+func byId(nodes, attrs, text *port.Cells, root int32, want string) int32 {
+	found := int32(-1)
+	var walk func(int32)
+	walk = func(n int32) {
+		if found >= 0 {
+			return
+		}
+		if dom.NodeAt(nodes, n, dom.NfKind()) == dom.NkElement() {
+			for a := dom.NodeAt(nodes, n, dom.NfAttrs()); a >= 0; a = dom.AttrAt(attrs, a, dom.AfNext()) {
+				if str(text, dom.AttrAt(attrs, a, dom.AfName()),
+					dom.AttrAt(attrs, a, dom.AfNameSpan())) != "id" {
+					continue
+				}
+				if str(text, dom.AttrAt(attrs, a, dom.AfValue()),
+					dom.AttrAt(attrs, a, dom.AfValueSpan())) == want {
+					found = n
+					return
+				}
+			}
+		}
+		for c := dom.FirstChild(nodes, n); c >= 0; c = dom.NodeAt(nodes, c, dom.NfNext()) {
+			walk(c)
+		}
+	}
+	walk(root)
+	return found
+}

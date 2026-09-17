@@ -136,3 +136,60 @@ func Decode(out *port.Cells, in *port.Cells, at int32, end int32) int32 {
 	}
 	return 1
 }
+
+func alphabet(v int32) int32 {
+	// RFC 4648's standard alphabet: A-Z a-z 0-9 + /.
+	if v < 26 {
+		return 65 + v
+	}
+	if v < 52 {
+		return 97 + (v - 26)
+	}
+	if v < 62 {
+		return 48 + (v - 52)
+	}
+	if v == 62 {
+		return 43
+	}
+	return 47
+}
+
+func Encode(out *port.Cells, in *port.Cells, at int32, end int32) int32 {
+	// The bytes at `at` as base64, appended to `out`. Answers how many
+	// characters it wrote.
+	//
+	// PADDED, ALWAYS. `decode` above is forgiving and takes it or
+	// leaves it, so the padding buys nothing there -- it is here
+	// because what this writes goes into a document that outlives the
+	// run, and a reader that is not this decoder is entitled to the
+	// canonical form.
+	var mark int32 = port.CellsLen(out)
+	var i int32 = at
+	for i < end {
+		var b0 int32 = port.CellsAt(in, i)
+		var have int32 = end - i
+		if have >= 3 {
+			var b1 int32 = port.CellsAt(in, i+1)
+			var b2 int32 = port.CellsAt(in, i+2)
+			var bits int32 = (b0 * 65536) + ((b1 * 256) + b2)
+			port.CellsPush(out, alphabet(bits/262144))
+			port.CellsPush(out, alphabet((bits/4096)%64))
+			port.CellsPush(out, alphabet((bits/64)%64))
+			port.CellsPush(out, alphabet(bits%64))
+		} else if have == 2 {
+			var b1 int32 = port.CellsAt(in, i+1)
+			var bits int32 = (b0 * 256) + b1
+			port.CellsPush(out, alphabet(bits/1024))
+			port.CellsPush(out, alphabet((bits/16)%64))
+			port.CellsPush(out, alphabet((bits%16)*4))
+			port.CellsPush(out, 61)
+		} else {
+			port.CellsPush(out, alphabet(b0/4))
+			port.CellsPush(out, alphabet((b0%4)*16))
+			port.CellsPush(out, 61)
+			port.CellsPush(out, 61)
+		}
+		i += 3
+	}
+	return port.CellsLen(out) - mark
+}

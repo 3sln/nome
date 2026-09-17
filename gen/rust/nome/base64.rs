@@ -126,3 +126,58 @@ pub fn decode(mut out: &mut crate::port::Cells, r#in: &mut crate::port::Cells, a
     }
     return 1;
 }
+pub(crate) fn alphabet(v: i32) -> i32 {
+    // RFC 4648's standard alphabet: A-Z a-z 0-9 + /.
+    if v < 26 {
+        return 65 + v;
+    }
+    if v < 52 {
+        return 97 + (v - 26);
+    }
+    if v < 62 {
+        return 48 + (v - 52);
+    }
+    if v == 62 {
+        return 43;
+    }
+    return 47;
+}
+pub fn encode(mut out: &mut crate::port::Cells, r#in: &mut crate::port::Cells, at: i32, end: i32) -> i32 {
+    // The bytes at `at` as base64, appended to `out`. Answers how many
+    // characters it wrote.
+    // 
+    // PADDED, ALWAYS. `decode` above is forgiving and takes it or
+    // leaves it, so the padding buys nothing there -- it is here
+    // because what this writes goes into a document that outlives the
+    // run, and a reader that is not this decoder is entitled to the
+    // canonical form.
+    let mark: i32 = crate::port::cells_len(out);
+    let mut i: i32 = at;
+    while i < end {
+        let b0: i32 = crate::port::cells_at(r#in, i);
+        let have: i32 = end - i;
+        if have >= 3 {
+            let b1: i32 = crate::port::cells_at(r#in, i + 1);
+            let b2: i32 = crate::port::cells_at(r#in, i + 2);
+            let bits: i32 = (b0 * 65536) + ((b1 * 256) + b2);
+            crate::port::cells_push(out, alphabet(bits / 262144));
+            crate::port::cells_push(out, alphabet((bits / 4096) % 64));
+            crate::port::cells_push(out, alphabet((bits / 64) % 64));
+            crate::port::cells_push(out, alphabet(bits % 64));
+        } else if have == 2 {
+            let b1: i32 = crate::port::cells_at(r#in, i + 1);
+            let bits: i32 = (b0 * 256) + b1;
+            crate::port::cells_push(out, alphabet(bits / 1024));
+            crate::port::cells_push(out, alphabet((bits / 16) % 64));
+            crate::port::cells_push(out, alphabet((bits % 16) * 4));
+            crate::port::cells_push(out, 61);
+        } else {
+            crate::port::cells_push(out, alphabet(b0 / 4));
+            crate::port::cells_push(out, alphabet((b0 % 4) * 16));
+            crate::port::cells_push(out, 61);
+            crate::port::cells_push(out, 61);
+        }
+        i += 3;
+    }
+    return crate::port::cells_len(out) - mark;
+}

@@ -445,9 +445,29 @@ expander.
 
 The state is opaque text and nome escapes rather than interprets it. An HTML
 comment may not contain `--`, so: the payload is written **verbatim when it
-legally can be**, and otherwise base64url-encoded behind a `b64:` marker. The
+legally can be**, and otherwise **base64**-encoded behind a `b64:` marker. The
 choice is forced by the payload, never free, so two runs agree — readable in the
-common case, correct in all of them. **An element bearing it is never expanded
+common case, correct in all of them.
+
+**The standard alphabet, not base64url**, and the reason is the hazard being
+escaped. base64url spends `-` and `_` to buy back `+` and `/`, because a URL
+and a filename are what it is made safe for; what this has to be safe in is a
+comment, where `+` and `/` are unremarkable and `-` is the whole problem. A
+base64url payload can contain `--`, so the escape could produce exactly the
+sequence it exists to avoid. The standard alphabet has no `-` in it, so a run
+of it can never contain `--`, never begin `->` and never end `-` — met by
+construction rather than by checking.
+
+**What forces the encoding is the full list**, because a rule with a gap in it
+is a rule two runs can disagree about: the payload contains `--`, or it ends
+with `-`, or it begins with `>` or `->`, or **it begins with `b64:`** — that
+last one because a payload that says `b64:` verbatim would be decoded by a
+reader, and a round trip that changes the payload is not one.
+
+A **version token** in the registry comment is escaped by the same rule and one
+addition: it may not contain ASCII whitespace either, because it sits in a
+space-separated list. That is a fact about the container and not a second rule
+about payloads. **An element bearing it is never expanded
 again**, and that is the whole of the idempotence rule — shadow-root presence
 has nothing to do with it, which is what lets an expander decline (§2.0) and
 what keeps the annotation honest when one declines.
