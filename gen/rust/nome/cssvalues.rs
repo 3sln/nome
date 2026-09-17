@@ -705,6 +705,9 @@ pub fn parse_color(mut out: &mut crate::port::Cells, b: &[u8], toks: &mut crate:
         if fn_name_is(b, toks, i, 4, 104, 115, 108, 97) == 1 {
             return hsl_function(out, b, toks, i + 3, shut);
         }
+        if fn_name_is(b, toks, i, 3, 104, 119, 98, -1) == 1 {
+            return hwb_function(out, b, toks, i + 3, shut);
+        }
         return ck_none();
     }
     return ck_none();
@@ -919,6 +922,78 @@ pub(crate) fn hsl_chan(m1: i32, m2: i32, h: i32) -> i32 {
     // A channel is a fraction of one, and `channel-from-number` wants
     // a number of 255ths, so the scale changes here and only here.
     return clamp255(round_div(hue_channel(m1, m2, h) * 255, one()));
+}
+pub(crate) fn hwb_amount(b: &[u8], toks: &mut crate::port::Cells, j: i32) -> i32 {
+    // A white or black amount as a fraction of one, or -1.
+    // 
+    // A BARE NUMBER IS A PERCENTAGE HERE, not a fraction: `hwb(90 30
+    // 50)` is `hwb(90 30% 50%)` and not `hwb(90 3000% 5000%)`. Color 4
+    // widened these the same way it widened `hsl()`'s, and the scale
+    // the number is read at is the percentage's.
+    // 
+    // AND IT IS NOT CLAMPED, which is the difference between
+    // `hwb(0 200% 100%)` being the grey two thirds of the way up and
+    // being the grey halfway up. The spec's algorithm divides the
+    // white by the white plus the black, and clamping first throws the
+    // RATIO away. -1 stays the refusal, so a lone `-1` in the arena
+    // would be ambiguous -- it cannot arise, because a percentage of
+    // one millionth of a percent still reads as 0 or less.
+    let kind: i32 = chan_kind(toks, j);
+    if kind < 0 {
+        return -2;
+    }
+    return round_div(chan_value(b, toks, j), 100);
+}
+pub fn hwb_function(mut out: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, i: i32, n: i32) -> i32 {
+    let a1: i32 = no_space(toks, i, n);
+    if a1 >= n {
+        return ck_none();
+    }
+    let hue: i32 = angle_degrees(b, toks, a1);
+    if hue < 0 {
+        return ck_none();
+    }
+    if comma_at(toks, a1 + 3, n) >= 0 {
+        return ck_none();
+    }
+    let a2: i32 = next_channel(toks, a1 + 3, n, -1, 0);
+    if a2 < 0 {
+        return ck_none();
+    }
+    let w: i32 = hwb_amount(b, toks, a2);
+    if w == -2 {
+        return ck_none();
+    }
+    if comma_at(toks, a2 + 3, n) >= 0 {
+        return ck_none();
+    }
+    let a3: i32 = next_channel(toks, a2 + 3, n, -1, 0);
+    if a3 < 0 {
+        return ck_none();
+    }
+    let bk: i32 = hwb_amount(b, toks, a3);
+    if bk == -2 {
+        return ck_none();
+    }
+    let alpha: i32 = tail_alpha(b, toks, a3 + 3, n, -1);
+    if alpha < 0 {
+        return ck_none();
+    }
+    if (w + bk) >= one() {
+        let grey: i32 = clamp255(round_div(div_one(w, w + bk) * 255, one()));
+        return push_rgba(out, grey, grey, grey, alpha);
+    } else {
+        return push_rgba(out, hwb_chan(w, bk, hue + 120000000), hwb_chan(w, bk, hue), hwb_chan(w, bk, hue - 120000000), alpha);
+    }
+}
+pub(crate) fn hwb_chan(w: i32, bk: i32, h: i32) -> i32 {
+    // One channel: the pure hue scaled by what the white and the black
+    // leave, with the white added back. The pure hue is `hsl(H 100%
+    // 50%)`, whose `m1` is 0 and whose `m2` is one, so `hue-channel`
+    // answers it directly.
+    let pure: i32 = hue_channel(0, one(), h);
+    let room: i32 = one() - (w + bk);
+    return clamp255(round_div((mul_one(pure, room) + w) * 255, one()));
 }
 pub fn probe(mut out: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells) -> i32 {
     // One number for the identity gate: the kind and all four channels

@@ -1,0 +1,216 @@
+#!/usr/bin/env python3
+"""Pull the colour rows out of WPT's computed-value tests.
+
+    test/color4/extract.py > test/color4/color4.json
+
+The files in `wpt/` are vendored verbatim and are HTML that a browser runs.
+Each says the same thing in two shapes:
+
+    tests = [ ["hwb(120 30% 50%)", "rgb(77, 128, 77)", "a description"], ... ]
+    test_computed_value("color", "rgb(2, 3, 4)")
+    test_computed_value("color", "#234", "rgb(34, 51, 68)")
+
+A `test_computed_value` with no expectation means the value computes to
+itself, and an expectation may be a LIST rather than a string -- WPT allows
+more than one acceptable serialisation, which is why
+`["rgb(2.5, 3.4, 4.6)", ["rgb(3, 3, 5)", "rgb(2.5, 3.4, 4.6)"]]` is one row
+and not two. A regex reads that as a row whose input is `rgb(3, 3, 5)`, which
+is why the arrays are SCANNED rather than matched.
+
+WHAT IS LEFT OUT IS LEFT OUT BY CATEGORY, WITH A COUNT that `bb color` prints
+on every run -- an exclusion that is invisible is a corpus chosen to agree
+with the implementation. The categories:
+
+  * `none`, the MISSING COMPONENT. Color 4 carries "this channel was not
+    given" all the way through computation -- `hsl(none none none)` computes
+    to `hsl(none none none)` and `rgb(128 none none)` to
+    `color(srgb 0.50196078 none none)` -- so scoring one needs a missing mask
+    on nome's answer AND a serialiser for the non-legacy spaces.
+  * an expectation in another colour space, `color(srgb ...)` and the
+    Lab/OKLab family, which needs the conversions.
+  * a relative length or a container query unit in the input, which needs the
+    cascade's resolution context and therefore P2.17.
+  * `currentcolor`, whose expectation is the INHERITED colour and not a parse
+    -- the container sets `color: rgb(255, 0, 0)` and the row asks what that
+    computes to. `parse-color` answers `currentcolor`, correctly, and the
+    question belongs to the cascade.
+  * `var()`, which needs custom property substitution and therefore P2.18.
+
+Rows nome answers differently ON PURPOSE are not here; they are named one by
+one in `exclusions.txt`, which is the file for a divergence rather than a
+gap.
+"""
+
+import json
+import os
+import re
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+WPT = os.path.join(HERE, "wpt")
+
+ESCAPES = {"n": "\n", "t": "\t", "r": "\r", "b": "\b", "f": "\f",
+           "v": "\v", "0": "\0", "\\": "\\", "'": "'", '"': '"', "`": "`",
+           "\n": ""}
+
+
+class Scan:
+    """Just enough of a JavaScript reader to walk an array of arrays."""
+
+    def __init__(self, text, at):
+        self.s = text
+        self.i = at
+
+    def space(self):
+        while self.i < len(self.s):
+            c = self.s[self.i]
+            if c in " \t\r\n":
+                self.i += 1
+            elif self.s.startswith("//", self.i):
+                self.i = self.s.find("\n", self.i)
+                if self.i < 0:
+                    self.i = len(self.s)
+            elif self.s.startswith("/*", self.i):
+                j = self.s.find("*/", self.i)
+                self.i = len(self.s) if j < 0 else j + 2
+            else:
+                return
+
+    def string(self):
+        q = self.s[self.i]
+        self.i += 1
+        out = []
+        while self.i < len(self.s) and self.s[self.i] != q:
+            c = self.s[self.i]
+            if c == "\\":
+                self.i += 1
+                e = self.s[self.i]
+                if e == "u":
+                    out.append(chr(int(self.s[self.i + 1:self.i + 5], 16)))
+                    self.i += 4
+                else:
+                    out.append(ESCAPES.get(e, e))
+            else:
+                out.append(c)
+            self.i += 1
+        self.i += 1
+        return "".join(out)
+
+    def value(self):
+        """A string, an array of them, or None for anything else."""
+        self.space()
+        if self.i >= len(self.s):
+            return None
+        c = self.s[self.i]
+        if c in "\"'`":
+            return self.string()
+        if c == "[":
+            self.i += 1
+            out = []
+            while True:
+                self.space()
+                if self.i >= len(self.s):
+                    return out
+                if self.s[self.i] == "]":
+                    self.i += 1
+                    return out
+                if self.s[self.i] == ",":
+                    self.i += 1
+                    continue
+                v = self.value()
+                if v is None:
+                    return out
+                out.append(v)
+        # Anything else -- an identifier, a number, a template with a
+        # substitution -- is read to the next comma or bracket and dropped.
+        depth = 0
+        while self.i < len(self.s):
+            c = self.s[self.i]
+            if c in "([{":
+                depth += 1
+            elif c in ")]}":
+                if depth == 0:
+                    break
+                depth -= 1
+            elif c == "," and depth == 0:
+                break
+            self.i += 1
+        return None
+
+
+def want_of(v):
+    """An expectation, as the list of serialisations WPT will accept."""
+    if v is None:
+        return None
+    if isinstance(v, str):
+        return [v]
+    return [x for x in v if isinstance(x, str)]
+
+
+def rows_of(text):
+    """Every (input, [expected]) the file states, in source order."""
+    out = []
+    for m in re.finditer(r"\btests\s*=\s*\[", text):
+        sc = Scan(text, m.end() - 1)
+        for row in sc.value() or []:
+            if isinstance(row, list) and len(row) >= 2:
+                got = row[0]
+                if isinstance(got, str):
+                    out.append((m.start(), got, want_of(row[1])))
+    for m in re.finditer(r'test_computed_value\(\s*"color"\s*,', text):
+        sc = Scan(text, m.end())
+        got = sc.value()
+        if not isinstance(got, str):
+            continue
+        sc.space()
+        want = None
+        if sc.i < len(sc.s) and sc.s[sc.i] == ",":
+            sc.i += 1
+            want = want_of(sc.value())
+        out.append((m.start(), got, want if want else [got]))
+    out.sort(key=lambda r: r[0])
+    return [(a, b) for _, a, b in out]
+
+
+CONTEXT = re.compile(r"\b\d*\.?\d+(?:cq[whibm]|r?em|r?ex|r?ch|r?lh|[sld]?v[whbi])\b")
+OTHER_SPACE = re.compile(r"\b(?:color|lab|lch|oklab|oklch|color-mix)\(")
+
+
+def main():
+    rows = []
+    deferred = {}
+    seen = set()
+
+    def defer(why):
+        deferred[why] = deferred.get(why, 0) + 1
+
+    for name in sorted(os.listdir(WPT)):
+        if not name.endswith(".html"):
+            continue
+        text = open(os.path.join(WPT, name), encoding="utf-8").read()
+        for got, want in rows_of(text):
+            if not want or got in seen:
+                continue
+            seen.add(got)
+            joined = got + " " + " ".join(want)
+            if CONTEXT.search(got):
+                defer("a length the cascade has to resolve, which needs P2.17")
+            elif got.lower().lstrip("/*").strip().startswith("currentcolor"):
+                defer("`currentcolor`, whose answer is the inherited colour")
+            elif "var(" in got:
+                defer("`var()`, which needs P2.18")
+            elif "none" in joined:
+                defer("`none`, the missing component -- its own stage")
+            elif OTHER_SPACE.search(joined):
+                defer("another colour space, which needs the conversions")
+            else:
+                rows.append({"in": got, "want": want})
+
+    json.dump({"rows": rows, "deferred": deferred}, sys.stdout, indent=0)
+    sys.stdout.write("\n")
+    print("  %d rows, %d deferred" % (len(rows), sum(deferred.values())),
+          file=sys.stderr)
+
+
+if __name__ == "__main__":
+    main()

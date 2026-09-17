@@ -102,6 +102,9 @@
 (declarefn clamp-one)
 (declarefn hsl-m2)
 (declarefn hsl-chan)
+(declarefn hwb-function)
+(declarefn hwb-amount)
+(declarefn hwb-chan)
 (declarefn name-eq4)
 (declarefn scaled-quot)
 (declarefn small-quot)
@@ -679,6 +682,8 @@
                 (return (hsl-function out b toks (+ i 3) shut)))
               (if (== (fn-name-is b toks i 4 104 115 108 97) 1)
                 (return (hsl-function out b toks (+ i 3) shut)))
+              (if (== (fn-name-is b toks i 3 104 119 98 -1) 1)
+                (return (hwb-function out b toks (+ i 3) shut)))
               (return (ck-none)))))
       (return (ck-none)))))
 
@@ -856,6 +861,94 @@
   (comment "A channel is a fraction of one, and `channel-from-number` wants")
   (comment "a number of 255ths, so the scale changes here and only here.")
   (return (clamp255 (round-div (* (hue-channel m1 m2 h) 255) (one)))))
+
+;; ------------------------------------------------------------------ hwb()
+;;
+;; `hwb(H W B)` is a HUE WITH WHITE AND BLACK MIXED IN, and it converts with
+;; nothing but the arithmetic `hsl()` already needs: take the pure hue, which
+;; is `hsl(H 100% 50%)`, scale it by what is left after the white and the
+;; black, and add the white back.
+;;
+;; WHEN THE WHITE AND THE BLACK FILL THE COLOUR THERE IS NO HUE LEFT, and the
+;; spec says so in those words: with `W + B >= 1` the answer is the grey
+;; `W / (W + B)`, whatever the hue was. `hwb(0 60% 60%)` and `hwb(120 60%
+;; 60%)` are the same grey, which is the case that would otherwise divide by
+;; a negative and come out as nonsense rather than as an error.
+;;
+;; SPACE-SEPARATED ONLY. `hwb()` arrived in Color 4, after the comma syntax
+;; was already legacy, so there is no `hwb(0, 0%, 0%)` to support.
+
+(defn ^I32 hwb-amount [^Blob b ^Cells toks ^I32 j]
+  (comment "A white or black amount as a fraction of one, or -1.")
+  (comment "")
+  (comment "A BARE NUMBER IS A PERCENTAGE HERE, not a fraction: `hwb(90 30")
+  (comment "50)` is `hwb(90 30% 50%)` and not `hwb(90 3000% 5000%)`. Color 4")
+  (comment "widened these the same way it widened `hsl()`'s, and the scale")
+  (comment "the number is read at is the percentage's.")
+  (comment "")
+  (comment "AND IT IS NOT CLAMPED, which is the difference between")
+  (comment "`hwb(0 200% 100%)` being the grey two thirds of the way up and")
+  (comment "being the grey halfway up. The spec's algorithm divides the")
+  (comment "white by the white plus the black, and clamping first throws the")
+  (comment "RATIO away. -1 stays the refusal, so a lone `-1` in the arena")
+  (comment "would be ambiguous -- it cannot arise, because a percentage of")
+  (comment "one millionth of a percent still reads as 0 or less.")
+  (let [^I32 kind (chan-kind toks j)]
+    (if (< kind 0)
+      (return -2))
+    (return (round-div (chan-value b toks j) 100))))
+
+(defn ^:pub ^I32 hwb-function [^:mut ^Cells out ^Blob b ^Cells toks ^I32 i
+                               ^I32 n]
+  (let [^I32 a1 (no-space toks i n)]
+    (if (>= a1 n)
+      (return (ck-none)))
+    (let [^I32 hue (angle-degrees b toks a1)]
+      (if (< hue 0)
+        (return (ck-none)))
+      ;; A COMMA HERE IS NOT A SEPARATOR, it is a token `hwb()` has no rule
+      ;; for -- which is what `comma-at` finding one has to mean.
+      (if (>= (comma-at toks (+ a1 3) n) 0)
+        (return (ck-none)))
+      (let [^I32 a2 (next-channel toks (+ a1 3) n -1 0)]
+        (if (< a2 0)
+          (return (ck-none)))
+        (let [^I32 w (hwb-amount b toks a2)]
+          (if (== w -2)
+            (return (ck-none)))
+          (if (>= (comma-at toks (+ a2 3) n) 0)
+            (return (ck-none)))
+          (let [^I32 a3 (next-channel toks (+ a2 3) n -1 0)]
+            (if (< a3 0)
+              (return (ck-none)))
+            (let [^I32 bk (hwb-amount b toks a3)]
+              (if (== bk -2)
+                (return (ck-none)))
+              (let [^I32 alpha (tail-alpha b toks (+ a3 3) n -1)]
+                (if (< alpha 0)
+                  (return (ck-none)))
+                (if (>= (+ w bk) (one))
+                  ;; `div-one` rather than `w * 255 / (w + bk)`, which
+                  ;; overflows once the white is past eight hundred percent
+                  ;; -- and a stylesheet may write that.
+                  (let [^I32 grey (clamp255
+                                   (round-div (* (div-one w (+ w bk)) 255)
+                                              (one)))]
+                    (return (push-rgba out grey grey grey alpha)))
+                  (return (push-rgba out
+                                     (hwb-chan w bk (+ hue 120000000))
+                                     (hwb-chan w bk hue)
+                                     (hwb-chan w bk (- hue 120000000))
+                                     alpha)))))))))))
+
+(defn ^I32 hwb-chan [^I32 w ^I32 bk ^I32 h]
+  (comment "One channel: the pure hue scaled by what the white and the black")
+  (comment "leave, with the white added back. The pure hue is `hsl(H 100%")
+  (comment "50%)`, whose `m1` is 0 and whose `m2` is one, so `hue-channel`")
+  (comment "answers it directly.")
+  (let [^I32 pure (hue-channel 0 (one) h)
+        ^I32 room (- (one) (+ w bk))]
+    (return (clamp255 (round-div (* (+ (mul-one pure room) w) 255) (one))))))
 
 ;; ------------------------------------------------------------- the probe
 

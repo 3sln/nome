@@ -1609,8 +1609,46 @@ live with it.
       property, so `test/ir/sheet.ir` is the PRUNED arena and four
       languages have to agree on which declarations are left and in what
       order — which also fails with `prune` a no-op.
-  - [ ] Color 4's wider `hsl()` (bare numbers for saturation and lightness,
-    `none`), with the rest of Color 4.
+  - [~] **Color 4.** Split, because it is four things and only the first is
+    arithmetic nome already has.
+    - [x] **The corpus first.** Six of WPT's `css/css-color/parsing/
+      color-computed*.html`, vendored verbatim into `test/color4/`, 4159
+      rows. The PARSING tests are not here and are not needed: `<color>`'s
+      grammar comes from webref and is Color 4's, so `lab()`, `oklch()` and
+      `color-mix()` are already valid declarations — what they do not do is
+      produce a colour, which is what these rows ask.
+
+      `bb color` scores both halves with one serialiser and **gates the
+      Color 3 one only**, on P2.6e's terms: a corpus becomes a gate once it
+      is green. **4143 of 4159**, and the number is here not to fall.
+    - [x] **`hwb()`**, which needs nothing `hsl()` did not: the pure hue is
+      `hsl(H 100% 50%)`, scaled by what the white and the black leave and
+      offset by the white. Two things the spec says that a reading might
+      not: with `W + B >= 1` there is no hue left and the answer is the grey
+      `W / (W + B)`, and the amounts are **not clamped first** — clamping
+      throws away the ratio, which is the difference between
+      `hwb(0 200% 100%)` being the grey two thirds up and being the grey
+      halfway up. In the identity gate as a second colour probe, because
+      `hwb()` shares no arithmetic with `hsl()` past the pure hue.
+    - [ ] **A math function as a colour component**, which is the whole of
+      what is left failing: 16 rows, all `rgb(calc(…), 0, 0)`-shaped. It
+      needs the math constants `infinity`, `-infinity`, `NaN`, `e` and `pi`,
+      and it needs `parse-color` to take the math layer's scratch arenas —
+      which grows its signature and `cssvalues/probe`'s with it.
+      **And eight of the sixteen are a SPEC §10 divergence** rather than
+      work: see the parking lot.
+    - [ ] **`none`, the missing component.** Color 4 carries "this channel
+      was not given" through computation — `rgb(128 none none)` computes to
+      `color(srgb 0.50196078 none none)` — so it needs a missing mask on
+      nome's answer and a serialiser for the non-legacy spaces. 32 rows.
+    - [ ] **The other colour spaces**: `lab()`, `lch()`, `oklab()`,
+      `oklch()`, `color()`, `color-mix()`, and relative colour syntax. These
+      need a cube root and the sRGB transfer function's 2.4 power specified
+      float-free, which is SPEC §10 work before it is code.
+    - [ ] Color 4's wider `hsl()` — bare numbers for saturation and
+      lightness in the space syntax, and mixed numbers and percentages in
+      `rgb()`'s. Nothing in the corpus reaches either yet, which is why they
+      are still open after `hwb()` took the same widening.
 
 ### Expansion (stage 0)
 - [ ] **P2.12 — Expander registration** with optional version token.
@@ -1928,6 +1966,8 @@ would rather kin stayed still).
 | [ ] | D173 | A FRAGMENT PARSE HAS NO APPROPRIATE END TAG, so a raw-text or RCDATA run started by the context element is never closed — and `build-fragment` no longer takes the context element's name at all | The "appropriate end tag" is the one matching the LAST START TAG THE TOKENIZER EMITTED, and the spec's fragment algorithm sets the tokenizer's state without ever setting that tag. Passing the context element's name invents a start tag the document never wrote: `innerHTML` on a `<script>` given `<!-- inside </script> -->` has to keep the whole thing as script text. Dropping the parameter rather than passing a zero length is the honest form — a dead argument invites somebody to pass something |
 | [ ] | D174 | `<selectedcontent>` is filled ONCE, when the parse is over, rather than on every `option` pop, `selectedcontent` connection and selection change the spec hangs it off | The three hooks exist because the DOM can change between them and a script can watch it happen. nome runs no script (SPEC §4), so the only observable is the finished tree — and all three establish the same invariant, that the enabled `selectedcontent` holds a copy of the selected option's children. Each clone replaces all, so the last wins and the last is the option that is finally selected. It also keeps the pop path alone: `pop-node` is called from forty places and has no arena to clone into. The selectedness setting algorithm reduces to one question asked of the finished list — the last option carrying `selected`, or the first that is not disabled |
 | [ ] | D175 | A declaration is dropped for failing its property's grammar in a SECOND PASS over the built stylesheet, not inside `build` — and the rule is `@supports`'s, exactly | CSS drops an invalid declaration at parse time and nothing nome builds can tell the difference: there is no CSSOM here to watch a half-built sheet. What the split buys is that `nome.sheet` does not depend on the grammar, the matcher, the property table and the colour table to read a stylesheet — four modules and a hundred thousand cells of tables that a tokenizer test has no use for. The rule is the same one `@supports` answers because that IS the definition: `@supports (p: v)` is true exactly when a stylesheet that wrote `p: v` would keep it. The three cases that are not the grammar: a custom property is kept whatever it says, an unknown property is dropped, and `cannot say` is kept |
+| [ ] | D176 | A colour corpus is VENDORED FROM THE COMPUTED-VALUE TESTS, not the parsing ones, and `bb color` gates the Color 3 half of it only | `<color>`'s grammar comes from webref and is already Color 4's, so `lab()`, `oklch()` and `color-mix()` parse today and a parsing corpus would score them green while nome cannot produce a single channel of one. The computed tests ask the open question. And the new half does not gate until it is green, on P2.6e's terms: a corpus that becomes a gate before it passes is a corpus chosen to agree with the implementation |
+| [ ] | D177 | `hwb()`'s white and black are NOT clamped before the grey is taken | The spec's algorithm divides the white by the white plus the black, and clamping each to 100% first throws the RATIO away: `hwb(0 200% 100%)` is the grey two thirds of the way up, and clamped it is the grey halfway up. The clamp belongs at the end, where every channel is clamped to the sRGB range anyway |
 | [ ] | D126 | The flattened tree answers a node's CHILDREN, not its successor | A flattened `next sibling` would have to know how the node was reached -- as a slot's assignment or as a plain child -- and there is nowhere to keep that. Children at a time needs no memory of the walk, and it is the shape layout wants: a box tree is built from a node's children |
 | [ ] | D125 | A slot's assignment is stored ONE WAY and derived the other | `slotof[n]` is the slot a node went to; a slot's list is the host's children whose `slotof` is that slot, in tree order. Storing the list as well would be storing the same fact twice, and two copies of a fact are a chance for them to disagree -- which is the bug an arena is supposed to make impossible |
 | [ ] | D124 | A pipeline's exit status is the gate, and reading its tail is not | The identity gate had been failing on the Rust arm for a commit, because `check … \| tail -3` shows three of four targets and the pipeline's status is `tail`'s. The rule is to read what the gate RETURNS; a gate whose output is skimmed is a gate that has been turned off |
@@ -2078,6 +2118,24 @@ issues if nome ever needs them.
 ---
 
 ## Parking lot
+
+- **SPEC §10 SAYS A NaN MAKES THE DECLARATION INVALID, AND NOTHING DOES IT.**
+  `calc(0 / 0)` answers 0 today — `div-one` returns 0 for a zero divisor, in
+  every target — so a division by zero is silently a zero rather than the
+  refusal the specification promises. Found while vendoring the Color 4
+  corpus (2026-09-17): eight of its rows are `rgb(calc(NaN), 0, 0)` and
+  `rgb(calc(0 / 0), 0, 0)`, which CSS says are `rgb(0, 0, 0)` and SPEC §10
+  says are not colours at all.
+
+  Three ways out and they are not equal. Implement the SPEC rule and exclude
+  those rows the way `test/css-lengths/exclusions.txt` already excludes the
+  ones the integer-only decision costs; or amend SPEC §10 to say a NaN
+  saturates to zero the way an infinity saturates to the limit, which would
+  make nome agree with CSS here and would still be a stated divergence
+  everywhere a NaN is supposed to poison a whole value; or leave `div-one`
+  answering zero and admit SPEC §10 is describing something nome does not do.
+  **The third is what is happening now and it is the only one that is not a
+  decision.** Needs the sign-off the rest of the decisions log is waiting on.
 
 - **`<template shadowrootmode>` is in the spec's `in head` template rule**, not
   bolted on beside it: the rule branches on `shadowrootmode` and on a parser

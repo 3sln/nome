@@ -71,8 +71,23 @@ func exclusions(path string) map[string]bool {
 	return out
 }
 
+// four is the Color 4 corpus. An expectation is a LIST, because WPT allows
+// more than one acceptable serialisation for a row -- `rgb(2.5, 3.4, 4.6)`
+// may come out either rounded or not -- and `deferred` carries the count of
+// what `extract.py` left out, and why, beside it.
+type fourRow struct {
+	In   string   `json:"in"`
+	Want []string `json:"want"`
+}
+
+type four struct {
+	Rows     []fourRow      `json:"rows"`
+	Deferred map[string]int `json:"deferred"`
+}
+
 func main() {
-	dir, filter, verbose := os.Args[1], os.Args[2], os.Args[3]
+	dirs, filter, verbose := strings.Split(os.Args[1], ":"), os.Args[2], os.Args[3]
+	dir := dirs[0]
 	if strings.HasPrefix(filter, "=") {
 		in := filter[1:]
 		fmt.Printf("  %q -> %q\n", in, answer(in))
@@ -82,6 +97,28 @@ func main() {
 	pass, fail, excluded := 0, 0, 0
 	buckets := map[string]int{}
 	shown := 0
+	score := func(in string, want ...string) {
+		if filter != "" && !strings.Contains(in, filter) {
+			return
+		}
+		if skip[in] {
+			excluded++
+			return
+		}
+		got := answer(in)
+		for _, w := range want {
+			if got == w {
+				pass++
+				return
+			}
+		}
+		fail++
+		buckets[bucket(want[0], got)]++
+		if verbose == "-v" && shown < 12 {
+			shown++
+			fmt.Printf("    %-32q want %-24q got %q\n", in, want[0], got)
+		}
+	}
 	for _, name := range []string{"color3.json", "color3_keywords.json"} {
 		raw, err := os.ReadFile(filepath.Join(dir, name))
 		if err != nil {
@@ -95,33 +132,46 @@ func main() {
 		}
 		for i := 0; i+1 < len(rows); i += 2 {
 			in, _ := rows[i].(string)
-			if filter != "" && !strings.Contains(in, filter) {
-				continue
-			}
-			if skip[in] {
-				excluded++
-				continue
-			}
 			want := ""
 			if s, ok := rows[i+1].(string); ok {
 				want = s
 			}
-			got := answer(in)
-			if got == want {
-				pass++
-				continue
-			}
-			fail++
-			buckets[bucket(want, got)]++
-			if verbose == "-v" && shown < 12 {
-				shown++
-				fmt.Printf("    %-32q want %-24q got %q\n", in, want, got)
+			score(in, want)
+		}
+	}
+	three, threeFail := pass+fail, fail
+	deferred := map[string]int{}
+	if len(dirs) > 1 {
+		raw, err := os.ReadFile(filepath.Join(dirs[1], "color4.json"))
+		if err != nil {
+			fmt.Println("  SKIP color4.json missing -- run test/color4/extract.py")
+		} else {
+			var c four
+			if json.Unmarshal(raw, &c) != nil {
+				fmt.Println("  SKIP color4.json unreadable")
+			} else {
+				deferred = c.Deferred
+				for _, r := range c.Rows {
+					score(r.In, r.Want...)
+				}
 			}
 		}
 	}
 	total := pass + fail
 	fmt.Printf("  colour: %d of %d (%.1f%%)\n", pass, total,
 		100*float64(pass)/float64(total))
+	if total > three {
+		fmt.Printf("    %d of them are Color 4 computed values from WPT, %d failing\n",
+			total-three, fail-threeFail)
+	}
+	var why []string
+	for k := range deferred {
+		why = append(why, k)
+	}
+	sort.Strings(why)
+	for _, k := range why {
+		fmt.Printf("    %d deferred: %s\n", deferred[k], k)
+	}
 	if excluded > 0 {
 		fmt.Printf("    %d excluded, see exclusions.txt -- each names a reason\n",
 			excluded)
@@ -138,7 +188,12 @@ func main() {
 	for _, r := range rs {
 		fmt.Printf("    %-26s %d\n", r.k, r.v)
 	}
-	if fail > 0 {
+	// A GATE ON COLOR 3 AND NOT YET ON COLOR 4, which is the discipline P2.6e
+	// settled: a corpus becomes a gate once it is green, and not before,
+	// because the way to make it green early is to vendor only the rows that
+	// pass. The Color 4 number is printed on every run and is here NOT TO
+	// FALL; what the rows that fail need is named in ROADMAP.md.
+	if threeFail > 0 {
 		os.Exit(1)
 	}
 }

@@ -752,6 +752,9 @@ func ParseColor(out *port.Cells, b []byte, toks *port.Cells) int32 {
 		if fnNameIs(b, toks, i, 4, 104, 115, 108, 97) == 1 {
 			return HslFunction(out, b, toks, i+3, shut)
 		}
+		if fnNameIs(b, toks, i, 3, 104, 119, 98, -1) == 1 {
+			return HwbFunction(out, b, toks, i+3, shut)
+		}
 		return CkNone()
 	}
 	return CkNone()
@@ -977,6 +980,81 @@ func hslChan(m1 int32, m2 int32, h int32) int32 {
 	// A channel is a fraction of one, and `channel-from-number` wants
 	// a number of 255ths, so the scale changes here and only here.
 	return clamp255(RoundDiv(hueChannel(m1, m2, h)*255, One()))
+}
+
+func hwbAmount(b []byte, toks *port.Cells, j int32) int32 {
+	// A white or black amount as a fraction of one, or -1.
+	//
+	// A BARE NUMBER IS A PERCENTAGE HERE, not a fraction: `hwb(90 30
+	// 50)` is `hwb(90 30% 50%)` and not `hwb(90 3000% 5000%)`. Color 4
+	// widened these the same way it widened `hsl()`'s, and the scale
+	// the number is read at is the percentage's.
+	//
+	// AND IT IS NOT CLAMPED, which is the difference between
+	// `hwb(0 200% 100%)` being the grey two thirds of the way up and
+	// being the grey halfway up. The spec's algorithm divides the
+	// white by the white plus the black, and clamping first throws the
+	// RATIO away. -1 stays the refusal, so a lone `-1` in the arena
+	// would be ambiguous -- it cannot arise, because a percentage of
+	// one millionth of a percent still reads as 0 or less.
+	var kind int32 = chanKind(toks, j)
+	if kind < 0 {
+		return -2
+	}
+	return RoundDiv(chanValue(b, toks, j), 100)
+}
+
+func HwbFunction(out *port.Cells, b []byte, toks *port.Cells, i int32, n int32) int32 {
+	var a1 int32 = noSpace(toks, i, n)
+	if a1 >= n {
+		return CkNone()
+	}
+	var hue int32 = AngleDegrees(b, toks, a1)
+	if hue < 0 {
+		return CkNone()
+	}
+	if commaAt(toks, a1+3, n) >= 0 {
+		return CkNone()
+	}
+	var a2 int32 = nextChannel(toks, a1+3, n, -1, 0)
+	if a2 < 0 {
+		return CkNone()
+	}
+	var w int32 = hwbAmount(b, toks, a2)
+	if w == -2 {
+		return CkNone()
+	}
+	if commaAt(toks, a2+3, n) >= 0 {
+		return CkNone()
+	}
+	var a3 int32 = nextChannel(toks, a2+3, n, -1, 0)
+	if a3 < 0 {
+		return CkNone()
+	}
+	var bk int32 = hwbAmount(b, toks, a3)
+	if bk == -2 {
+		return CkNone()
+	}
+	var alpha int32 = tailAlpha(b, toks, a3+3, n, -1)
+	if alpha < 0 {
+		return CkNone()
+	}
+	if (w + bk) >= One() {
+		var grey int32 = clamp255(RoundDiv(DivOne(w, w+bk)*255, One()))
+		return pushRgba(out, grey, grey, grey, alpha)
+	} else {
+		return pushRgba(out, hwbChan(w, bk, hue+120000000), hwbChan(w, bk, hue), hwbChan(w, bk, hue-120000000), alpha)
+	}
+}
+
+func hwbChan(w int32, bk int32, h int32) int32 {
+	// One channel: the pure hue scaled by what the white and the black
+	// leave, with the white added back. The pure hue is `hsl(H 100%
+	// 50%)`, whose `m1` is 0 and whose `m2` is one, so `hue-channel`
+	// answers it directly.
+	var pure int32 = hueChannel(0, One(), h)
+	var room int32 = One() - (w + bk)
+	return clamp255(RoundDiv((mulOne(pure, room)+w)*255, One()))
 }
 
 func Probe(out *port.Cells, b []byte, toks *port.Cells) int32 {
