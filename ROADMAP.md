@@ -779,7 +779,7 @@ live with it.
   - [x] **P2.7c** — every insertion mode the spec now has. That is **21**,
     not 23: "in select" and "in select in table" were REMOVED, and the current
     enumerated list in the spec has neither. Their rules live in `in body`.
-    **1888 of 1960 WPT tree-construction tests pass (96.3%)**, fragments
+    **1905 of 1960 WPT tree-construction tests pass (97.2%)**, fragments
     included; `bb treeconf`. A further 14 are `#script-on`, which asks what a
     parser does when it runs script — not applicable rather than failing, by
     SPEC §4.
@@ -823,10 +823,33 @@ live with it.
       target", and the template step is the last one in that algorithm —
       `<template><i><menu>Foo</i>` put the rebuilt `menu` on the template
       element, beside its content rather than in it.
-  - [x] **Twenty-three systematic bugs, found by reading the biggest failing
-    bucket rather than the first failing test.** Together they were worth 117
-    tests, and almost none was in the mode it showed up in. Three more, after
-    the twenty below:
+  - [x] **Twenty-nine systematic bugs, found by reading the biggest failing
+    bucket rather than the first failing test.** Together they were worth 134
+    tests, and almost none was in the mode it showed up in. Six more, after
+    the twenty-three below:
+    - **NEWLINE NORMALISATION.** The spec does it to the INPUT STREAM before
+      anything looks at it: a CR becomes an LF and an LF after a CR is
+      dropped. A `Blob` is read-only, so it happens in `text-span`, which
+      every character that reaches the tree comes through — and the rule that
+      eats a newline after `<pre>` had to learn that a CR is one too, and that
+      `\r\n` is one newline and two bytes.
+    - **`annotation-xml` is an HTML integration point when its `encoding`
+      says so** — `text/html` or `application/xhtml+xml`, ASCII
+      case-insensitively. The one dispatcher decision that reads an attribute
+      VALUE, which is why the comment saying so was there before the code was.
+    - **The frameset modes FILTER a run rather than splitting it.** The spec
+      ignores every non-whitespace character one at a time, so
+      `<frameset> te st` holds two spaces and no letters — where the modes
+      around the head split at the first one, because there it changes the
+      mode and here nothing does.
+    - **Not every void element rules out a frameset.** The spec's list is
+      `area`, `br`, `embed`, `img`, `keygen` and `wbr` — the ones that put
+      something on the page — so `<param><frameset>` is still a frameset
+      document.
+    - **`<input>`, `<keygen>` and `<textarea>` close an open `<select>`**, a
+      rule that outlived the `in select` mode it used to live in. It has to be
+      asked before the void branch, or the input is inserted before anybody
+      asks.
     - **SCOPE IS NAMESPACE-AWARE**, which the tag-name table could not express.
       The spec's scope lists name ELEMENTS and not tag names: an HTML `<title>`
       stops nothing and an SVG one stops everything, and the two are spelt the
@@ -1755,6 +1778,8 @@ would rather kin stayed still).
 | [ ] | D158 | Two character tokens in a row are ONE text node, and the arena copies when it has to | The spec appends to the preceding Text node's data. Contiguous runs extend for free, which is the usual case — but an element's NAME goes into the same arena, so anything between two runs separates them. Copying both to the arena's end costs the older run's length once per interruption, where skipping the merge cost correctness |
 | [ ] | D159 | A character RUN is split at its first non-whitespace character in the modes around the head | The spec processes characters one at a time and nome hands over runs. The two agree everywhere except where a non-whitespace character CHANGES THE MODE — `<html> a <frameset>` has to ignore the space, open the body, and then insert `a ` |
 | [ ] | D160 | "Has an element in scope" is NAMESPACE-AWARE, and the foreign scoping elements are the integration points | The spec's lists name elements, not tag names: an HTML `<title>` stops nothing and an SVG one stops everything. The generator's scope list held both until the SVG corpus asked for `<svg><tr><td><title><tr>`, where the SVG `title` is an integration point and the `tr` inside it has no HTML `td` in table scope — so it is ignored rather than closing a cell |
+| [ ] | D161 | Newline normalisation happens in `text-span`, not in the tokenizer | The spec normalises the input STREAM before tokenizing, and a `Blob` is read-only — but every character that reaches the tree comes through one function, so doing it there is the same answer. The `<pre>` newline rule then has to read a CR as a newline itself, and `\r\n` as one newline of two bytes |
+| [ ] | D162 | A character run is SPLIT where the mode changes and FILTERED where it does not | Around the head the first non-whitespace character switches the mode, so the run is cut at it. In the frameset modes nothing changes, so every whitespace character is kept and every other dropped — `<frameset> te st` holds two spaces. Both come from the same mismatch: the spec reads characters one at a time and nome hands over runs |
 | [ ] | D126 | The flattened tree answers a node's CHILDREN, not its successor | A flattened `next sibling` would have to know how the node was reached -- as a slot's assignment or as a plain child -- and there is nowhere to keep that. Children at a time needs no memory of the walk, and it is the shape layout wants: a box tree is built from a node's children |
 | [ ] | D125 | A slot's assignment is stored ONE WAY and derived the other | `slotof[n]` is the slot a node went to; a slot's list is the host's children whose `slotof` is that slot, in tree order. Storing the list as well would be storing the same fact twice, and two copies of a fact are a chance for them to disagree -- which is the bug an arena is supposed to make impossible |
 | [ ] | D124 | A pipeline's exit status is the gate, and reading its tail is not | The identity gate had been failing on the Rust arm for a commit, because `check … \| tail -3` shows three of four targets and the pipeline's status is `tail`'s. The rule is to read what the gate RETURNS; a gate whose output is skimmed is a gate that has been turned off |

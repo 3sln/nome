@@ -876,6 +876,32 @@ pub fn insert_run(mut nodes: &mut crate::port::Cells, mut text: &mut crate::port
     insert_before(nodes, parent, tn, mark);
     return tn;
 }
+pub(crate) fn insert_ws_chars(b: &[u8], mut nodes: &mut crate::port::Cells, mut text: &mut crate::port::Cells, stack: &mut crate::port::Cells, st: &mut crate::port::Cells) -> i32 {
+    // Only the WHITESPACE characters of the run, which is what the
+    // frameset modes keep -- the spec ignores every other character one
+    // at a time, so `<frameset> te st` holds two spaces and no letters.
+    // 
+    // The modes around the head SPLIT a run at its first non-whitespace
+    // character (see `ws-len`), because that character changes the
+    // mode. Here nothing changes, so the run is FILTERED instead.
+    let at: i32 = crate::port::cells_len(text);
+    let from: i32 = stg(st, st_a());
+    let end: i32 = from + stg(st, st_b());
+    let mut i: i32 = from;
+    while i < end {
+        if ws_byte(crate::port::blob_u8(b, i)) == 1 {
+            crate::port::cells_push(text, crate::port::blob_u8(b, i));
+        }
+        i += 1;
+    }
+    let n: i32 = text_len(text, at);
+    if n == 0 {
+        return -1;
+    }
+    let parent: i32 = insert_parent(nodes, stack, st);
+    let mark: i32 = insert_mark(nodes, stack, st);
+    return insert_run(nodes, text, stack, at, n, parent, mark);
+}
 pub(crate) fn insert_chars_as(b: &[u8], mut nodes: &mut crate::port::Cells, mut text: &mut crate::port::Cells, stack: &mut crate::port::Cells, st: &mut crate::port::Cells, nul: i32) -> i32 {
     // The character token in the state cells, into the tree. `nul` is
     // `text-span`'s mode: 0 as-written, 2 with a NUL become U+FFFD.
@@ -2089,7 +2115,171 @@ pub(crate) fn close_p_if_open(mut nodes: &mut crate::port::Cells, mut stack: &mu
     }
     return 0;
 }
-pub(crate) fn html_point(nodes: &mut crate::port::Cells, el: i32) -> i32 {
+pub(crate) fn low_at(text: &mut crate::port::Cells, at: i32, k: i32) -> i32 {
+    // One code point of an arena run, ASCII-lowercased.
+    let c: i32 = crate::port::cells_at(text, at + k);
+    if c >= 65 {
+        if c <= 90 {
+            return c + 32;
+        }
+    }
+    return c;
+}
+pub(crate) fn is_encoding(text: &mut crate::port::Cells, at: i32, span: i32) -> i32 {
+    // The `encoding` attribute name.
+    if span != 8 {
+        return 0;
+    }
+    if low_at(text, at, 0) != 101 {
+        return 0;
+    }
+    if low_at(text, at, 1) != 110 {
+        return 0;
+    }
+    if low_at(text, at, 2) != 99 {
+        return 0;
+    }
+    if low_at(text, at, 3) != 111 {
+        return 0;
+    }
+    if low_at(text, at, 4) != 100 {
+        return 0;
+    }
+    if low_at(text, at, 5) != 105 {
+        return 0;
+    }
+    if low_at(text, at, 6) != 110 {
+        return 0;
+    }
+    if low_at(text, at, 7) != 103 {
+        return 0;
+    }
+    return 1;
+}
+pub(crate) fn is_text_html(text: &mut crate::port::Cells, at: i32, span: i32) -> i32 {
+    if span != 9 {
+        return 0;
+    }
+    if low_at(text, at, 0) != 116 {
+        return 0;
+    }
+    if low_at(text, at, 1) != 101 {
+        return 0;
+    }
+    if low_at(text, at, 2) != 120 {
+        return 0;
+    }
+    if low_at(text, at, 3) != 116 {
+        return 0;
+    }
+    if low_at(text, at, 4) != 47 {
+        return 0;
+    }
+    if low_at(text, at, 5) != 104 {
+        return 0;
+    }
+    if low_at(text, at, 6) != 116 {
+        return 0;
+    }
+    if low_at(text, at, 7) != 109 {
+        return 0;
+    }
+    if low_at(text, at, 8) != 108 {
+        return 0;
+    }
+    return 1;
+}
+pub(crate) fn is_xhtml_xml(text: &mut crate::port::Cells, at: i32, span: i32) -> i32 {
+    if span != 21 {
+        return 0;
+    }
+    if low_at(text, at, 0) != 97 {
+        return 0;
+    }
+    if low_at(text, at, 1) != 112 {
+        return 0;
+    }
+    if low_at(text, at, 2) != 112 {
+        return 0;
+    }
+    if low_at(text, at, 3) != 108 {
+        return 0;
+    }
+    if low_at(text, at, 4) != 105 {
+        return 0;
+    }
+    if low_at(text, at, 5) != 99 {
+        return 0;
+    }
+    if low_at(text, at, 6) != 97 {
+        return 0;
+    }
+    if low_at(text, at, 7) != 116 {
+        return 0;
+    }
+    if low_at(text, at, 8) != 105 {
+        return 0;
+    }
+    if low_at(text, at, 9) != 111 {
+        return 0;
+    }
+    if low_at(text, at, 10) != 110 {
+        return 0;
+    }
+    if low_at(text, at, 11) != 47 {
+        return 0;
+    }
+    if low_at(text, at, 12) != 120 {
+        return 0;
+    }
+    if low_at(text, at, 13) != 104 {
+        return 0;
+    }
+    if low_at(text, at, 14) != 116 {
+        return 0;
+    }
+    if low_at(text, at, 15) != 109 {
+        return 0;
+    }
+    if low_at(text, at, 16) != 108 {
+        return 0;
+    }
+    if low_at(text, at, 17) != 43 {
+        return 0;
+    }
+    if low_at(text, at, 18) != 120 {
+        return 0;
+    }
+    if low_at(text, at, 19) != 109 {
+        return 0;
+    }
+    if low_at(text, at, 20) != 108 {
+        return 0;
+    }
+    return 1;
+}
+pub(crate) fn encoding_is_html(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32) -> i32 {
+    // Does this `annotation-xml` carry an `encoding` of `text/html` or
+    // `application/xhtml+xml`? ASCII case-insensitively, which is why
+    // the arena run is compared and not the source.
+    let mut a: i32 = node_at(nodes, el, nf_attrs());
+    while a >= 0 {
+        if is_encoding(text, attr_at(attrs, a, af_name()), attr_at(attrs, a, af_name_span())) == 1 {
+            let v: i32 = attr_at(attrs, a, af_value());
+            let n: i32 = attr_at(attrs, a, af_value_span());
+            if is_text_html(text, v, n) == 1 {
+                return 1;
+            }
+            if is_xhtml_xml(text, v, n) == 1 {
+                return 1;
+            }
+            return 0;
+        }
+        a = attr_at(attrs, a, af_next());
+    }
+    return 0;
+}
+pub(crate) fn html_point(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32) -> i32 {
     // Is this element a place where HTML resumes? `annotation-xml` is
     // one only when its `encoding` says so, which is a check on an
     // attribute VALUE and the only one in the dispatcher.
@@ -2107,6 +2297,11 @@ pub(crate) fn html_point(nodes: &mut crate::port::Cells, el: i32) -> i32 {
         }
         return 0;
     }
+    if space == ns_mathml() {
+        if tag == tag_annotation_xml() {
+            return encoding_is_html(nodes, attrs, text, el);
+        }
+    }
     return 0;
 }
 pub(crate) fn mathml_text_point(nodes: &mut crate::port::Cells, el: i32) -> i32 {
@@ -2115,7 +2310,7 @@ pub(crate) fn mathml_text_point(nodes: &mut crate::port::Cells, el: i32) -> i32 
     }
     return tag_has(node_at(nodes, el, nf_tag()), flag_mathml_text());
 }
-pub fn use_foreign(nodes: &mut crate::port::Cells, stack: &mut crate::port::Cells, st: &mut crate::port::Cells) -> i32 {
+pub fn use_foreign(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, stack: &mut crate::port::Cells, st: &mut crate::port::Cells) -> i32 {
     // Do the foreign rules apply to the token in hand?
     if stg(st, st_force_html()) == 1 {
         return 0;
@@ -2156,7 +2351,7 @@ pub fn use_foreign(nodes: &mut crate::port::Cells, stack: &mut crate::port::Cell
             }
         }
     }
-    if html_point(nodes, cur) == 1 {
+    if html_point(nodes, attrs, text, cur) == 1 {
         if k == t_start() {
             return 0;
         }
@@ -2425,7 +2620,7 @@ pub(crate) fn breaks_out(b: &[u8], toks: &mut crate::port::Cells, from: i32, to:
     }
     return 0;
 }
-pub(crate) fn pop_to_html(mut nodes: &mut crate::port::Cells, mut stack: &mut crate::port::Cells) -> i32 {
+pub(crate) fn pop_to_html(mut nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, mut stack: &mut crate::port::Cells) -> i32 {
     // Back out of foreign content until an HTML element or an
     // integration point is current.
     let mut more: i32 = 1;
@@ -2435,7 +2630,7 @@ pub(crate) fn pop_to_html(mut nodes: &mut crate::port::Cells, mut stack: &mut cr
             more = 0;
         } else if node_at(nodes, cur, nf_ns()) == ns_html() {
             more = 0;
-        } else if html_point(nodes, cur) == 1 {
+        } else if html_point(nodes, attrs, text, cur) == 1 {
             more = 0;
         } else if mathml_text_point(nodes, cur) == 1 {
             more = 0;
@@ -2497,7 +2692,7 @@ pub(crate) fn mode_foreign(b: &[u8], mut nodes: &mut crate::port::Cells, mut att
     }
     if k == t_start() {
         if breaks_out(b, toks, stg(st, st_attrs()), stg(st, st_attrs_end()), tag) == 1 {
-            pop_to_html(nodes, stack);
+            pop_to_html(nodes, attrs, text, stack);
             sts(st, st_force_html(), 1);
             return 1;
         }
@@ -2511,17 +2706,55 @@ pub(crate) fn mode_foreign(b: &[u8], mut nodes: &mut crate::port::Cells, mut att
     }
     if k == t_end() {
         if tag == tag_br() {
-            pop_to_html(nodes, stack);
+            pop_to_html(nodes, attrs, text, stack);
             sts(st, st_force_html(), 1);
             return 1;
         }
         if tag == tag_p() {
-            pop_to_html(nodes, stack);
+            pop_to_html(nodes, attrs, text, stack);
             sts(st, st_force_html(), 1);
             return 1;
         }
         foreign_end(nodes, stack, tag);
         return 0;
+    }
+    return 0;
+}
+pub(crate) fn closes_select(tag: i32) -> i32 {
+    // The three start tags that close an open `<select>` instead of
+    // going inside it.
+    if tag == tag_input() {
+        return 1;
+    }
+    if tag == tag_keygen() {
+        return 1;
+    }
+    if tag == tag_textarea() {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn voids_frameset(tag: i32) -> i32 {
+    // The void elements that rule a `<frameset>` out. The spec names
+    // six, and the others -- `param`, `source`, `track`, `col`, and
+    // everything the head takes -- leave the flag alone.
+    if tag == tag_area() {
+        return 1;
+    }
+    if tag == tag_br() {
+        return 1;
+    }
+    if tag == tag_embed() {
+        return 1;
+    }
+    if tag == tag_img() {
+        return 1;
+    }
+    if tag == tag_keygen() {
+        return 1;
+    }
+    if tag == tag_wbr() {
+        return 1;
     }
     return 0;
 }
@@ -2696,6 +2929,13 @@ pub(crate) fn body_start(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs
         sts(st, st_mode(), m_in_frameset());
         return 0;
     }
+    if closes_select(tag) == 1 {
+        if in_scope(nodes, stack, tag_select(), sc_default()) == 1 {
+            pop_through(nodes, stack, tag_select());
+            reset_mode(nodes, stack, st);
+            return 1;
+        }
+    }
     if tag == tag_textarea() {
         insert_element(b, nodes, attrs, text, stack, toks, st);
         sts(st, st_frameset_ok(), 0);
@@ -2722,7 +2962,9 @@ pub(crate) fn body_start(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs
         close_p_if_open_for(tag, nodes, stack);
         insert_element(b, nodes, attrs, text, stack, toks, st);
         pop_node(stack);
-        sts(st, st_frameset_ok(), 0);
+        if voids_frameset(tag) == 1 {
+            sts(st, st_frameset_ok(), 0);
+        }
         return 0;
     }
     if is_heading(tag) == 1 {
@@ -3715,10 +3957,8 @@ pub(crate) fn mode_in_frameset(b: &[u8], mut nodes: &mut crate::port::Cells, mut
         return 0;
     }
     if k == t_text() {
-        if ws_only(b, stg(st, st_a()), stg(st, st_b())) == 1 {
-            insert_chars(b, nodes, text, stack, st);
-            return 0;
-        }
+        insert_ws_chars(b, nodes, text, stack, st);
+        return 0;
     }
     if k == t_start() {
         if tag == tag_html() {
@@ -3759,10 +3999,8 @@ pub(crate) fn mode_after_frameset(b: &[u8], mut nodes: &mut crate::port::Cells, 
         return 0;
     }
     if k == t_text() {
-        if ws_only(b, stg(st, st_a()), stg(st, st_b())) == 1 {
-            insert_chars(b, nodes, text, stack, st);
-            return 0;
-        }
+        insert_ws_chars(b, nodes, text, stack, st);
+        return 0;
     }
     if k == t_start() {
         if tag == tag_html() {
@@ -3788,10 +4026,8 @@ pub(crate) fn mode_after_after_frameset(b: &[u8], mut nodes: &mut crate::port::C
         return 0;
     }
     if k == t_text() {
-        if ws_only(b, stg(st, st_a()), stg(st, st_b())) == 1 {
-            insert_chars(b, nodes, text, stack, st);
-            return 0;
-        }
+        insert_ws_chars(b, nodes, text, stack, st);
+        return 0;
     }
     if k == t_start() {
         if stg(st, st_tag()) == tag_html() {
@@ -3914,7 +4150,7 @@ pub(crate) fn self_closed(toks: &mut crate::port::Cells, from: i32, to: i32) -> 
 }
 pub(crate) fn dispatch(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut st: &mut crate::port::Cells, mut afe: &mut crate::port::Cells, toks: &mut crate::port::Cells) -> i32 {
     // One token, in whatever mode is current. Answers reprocess.
-    if use_foreign(nodes, stack, st) == 1 {
+    if use_foreign(nodes, attrs, text, stack, st) == 1 {
         return mode_foreign(b, nodes, attrs, text, stack, st, afe, toks);
     }
     let m: i32 = stg(st, st_mode());
@@ -4081,10 +4317,25 @@ pub fn run_range(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs: &mut c
             sts(st, st_skip_lf(), 0);
             if k == t_text() {
                 if crate::port::cells_at(toks, i + 2) > 0 {
-                    if crate::port::blob_u8(b, crate::port::cells_at(toks, i + 1)) == 10 {
-                        sts(st, st_a(), crate::port::cells_at(toks, i + 1) + 1);
-                        sts(st, st_b(), crate::port::cells_at(toks, i + 2) - 1);
-                        if crate::port::cells_at(toks, i + 2) == 1 {
+                    let tat: i32 = crate::port::cells_at(toks, i + 1);
+                    let tspan: i32 = crate::port::cells_at(toks, i + 2);
+                    let c0: i32 = crate::port::blob_u8(b, tat);
+                    let mut eat: i32 = 0;
+                    if c0 == 10 {
+                        eat = 1;
+                    }
+                    if c0 == 13 {
+                        eat = 1;
+                        if tspan > 1 {
+                            if crate::port::blob_u8(b, tat + 1) == 10 {
+                                eat = 2;
+                            }
+                        }
+                    }
+                    if eat > 0 {
+                        sts(st, st_a(), tat + eat);
+                        sts(st, st_b(), tspan - eat);
+                        if tspan == eat {
                             k = t_nothing();
                         }
                     }
@@ -4094,7 +4345,7 @@ pub fn run_range(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs: &mut c
         sts(st, st_kind(), k);
         if k == t_charref() {
             if stg(st, st_a()) == 0 {
-                if use_foreign(nodes, stack, st) == 0 {
+                if use_foreign(nodes, attrs, text, stack, st) == 0 {
                     k = t_nothing();
                     sts(st, st_kind(), k);
                 }

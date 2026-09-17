@@ -990,6 +990,33 @@ func InsertRun(nodes *port.Cells, text *port.Cells, stack *port.Cells, at int32,
 	return tn
 }
 
+func insertWsChars(b []byte, nodes *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells) int32 {
+	// Only the WHITESPACE characters of the run, which is what the
+	// frameset modes keep -- the spec ignores every other character one
+	// at a time, so `<frameset> te st` holds two spaces and no letters.
+	//
+	// The modes around the head SPLIT a run at its first non-whitespace
+	// character (see `ws-len`), because that character changes the
+	// mode. Here nothing changes, so the run is FILTERED instead.
+	var at int32 = port.CellsLen(text)
+	var from int32 = Stg(st, StA())
+	var end int32 = from + Stg(st, StB())
+	var i int32 = from
+	for i < end {
+		if wsByte(port.BlobU8(b, i)) == 1 {
+			port.CellsPush(text, port.BlobU8(b, i))
+		}
+		i += 1
+	}
+	var n int32 = dom.TextLen(text, at)
+	if n == 0 {
+		return -1
+	}
+	var parent int32 = InsertParent(nodes, stack, st)
+	var mark int32 = InsertMark(nodes, stack, st)
+	return InsertRun(nodes, text, stack, at, n, parent, mark)
+}
+
 func insertCharsAs(b []byte, nodes *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, nul int32) int32 {
 	// The character token in the state cells, into the tree. `nul` is
 	// `text-span`'s mode: 0 as-written, 2 with a NUL become U+FFFD.
@@ -2270,7 +2297,176 @@ func closePIfOpen(nodes *port.Cells, stack *port.Cells) int32 {
 	return 0
 }
 
-func htmlPoint(nodes *port.Cells, el int32) int32 {
+func lowAt(text *port.Cells, at int32, k int32) int32 {
+	// One code point of an arena run, ASCII-lowercased.
+	var c int32 = port.CellsAt(text, at+k)
+	if c >= 65 {
+		if c <= 90 {
+			return c + 32
+		}
+	}
+	return c
+}
+
+func isEncoding(text *port.Cells, at int32, span int32) int32 {
+	// The `encoding` attribute name.
+	if span != 8 {
+		return 0
+	}
+	if lowAt(text, at, 0) != 101 {
+		return 0
+	}
+	if lowAt(text, at, 1) != 110 {
+		return 0
+	}
+	if lowAt(text, at, 2) != 99 {
+		return 0
+	}
+	if lowAt(text, at, 3) != 111 {
+		return 0
+	}
+	if lowAt(text, at, 4) != 100 {
+		return 0
+	}
+	if lowAt(text, at, 5) != 105 {
+		return 0
+	}
+	if lowAt(text, at, 6) != 110 {
+		return 0
+	}
+	if lowAt(text, at, 7) != 103 {
+		return 0
+	}
+	return 1
+}
+
+func isTextHtml(text *port.Cells, at int32, span int32) int32 {
+	if span != 9 {
+		return 0
+	}
+	if lowAt(text, at, 0) != 116 {
+		return 0
+	}
+	if lowAt(text, at, 1) != 101 {
+		return 0
+	}
+	if lowAt(text, at, 2) != 120 {
+		return 0
+	}
+	if lowAt(text, at, 3) != 116 {
+		return 0
+	}
+	if lowAt(text, at, 4) != 47 {
+		return 0
+	}
+	if lowAt(text, at, 5) != 104 {
+		return 0
+	}
+	if lowAt(text, at, 6) != 116 {
+		return 0
+	}
+	if lowAt(text, at, 7) != 109 {
+		return 0
+	}
+	if lowAt(text, at, 8) != 108 {
+		return 0
+	}
+	return 1
+}
+
+func isXhtmlXml(text *port.Cells, at int32, span int32) int32 {
+	if span != 21 {
+		return 0
+	}
+	if lowAt(text, at, 0) != 97 {
+		return 0
+	}
+	if lowAt(text, at, 1) != 112 {
+		return 0
+	}
+	if lowAt(text, at, 2) != 112 {
+		return 0
+	}
+	if lowAt(text, at, 3) != 108 {
+		return 0
+	}
+	if lowAt(text, at, 4) != 105 {
+		return 0
+	}
+	if lowAt(text, at, 5) != 99 {
+		return 0
+	}
+	if lowAt(text, at, 6) != 97 {
+		return 0
+	}
+	if lowAt(text, at, 7) != 116 {
+		return 0
+	}
+	if lowAt(text, at, 8) != 105 {
+		return 0
+	}
+	if lowAt(text, at, 9) != 111 {
+		return 0
+	}
+	if lowAt(text, at, 10) != 110 {
+		return 0
+	}
+	if lowAt(text, at, 11) != 47 {
+		return 0
+	}
+	if lowAt(text, at, 12) != 120 {
+		return 0
+	}
+	if lowAt(text, at, 13) != 104 {
+		return 0
+	}
+	if lowAt(text, at, 14) != 116 {
+		return 0
+	}
+	if lowAt(text, at, 15) != 109 {
+		return 0
+	}
+	if lowAt(text, at, 16) != 108 {
+		return 0
+	}
+	if lowAt(text, at, 17) != 43 {
+		return 0
+	}
+	if lowAt(text, at, 18) != 120 {
+		return 0
+	}
+	if lowAt(text, at, 19) != 109 {
+		return 0
+	}
+	if lowAt(text, at, 20) != 108 {
+		return 0
+	}
+	return 1
+}
+
+func encodingIsHtml(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32) int32 {
+	// Does this `annotation-xml` carry an `encoding` of `text/html` or
+	// `application/xhtml+xml`? ASCII case-insensitively, which is why
+	// the arena run is compared and not the source.
+	var a int32 = dom.NodeAt(nodes, el, dom.NfAttrs())
+	for a >= 0 {
+		if isEncoding(text, dom.AttrAt(attrs, a, dom.AfName()), dom.AttrAt(attrs, a, dom.AfNameSpan())) == 1 {
+			var v int32 = dom.AttrAt(attrs, a, dom.AfValue())
+			var n int32 = dom.AttrAt(attrs, a, dom.AfValueSpan())
+			if isTextHtml(text, v, n) == 1 {
+				return 1
+			}
+			if isXhtmlXml(text, v, n) == 1 {
+				return 1
+			}
+			return 0
+		}
+		a = dom.AttrAt(attrs, a, dom.AfNext())
+	}
+	return 0
+}
+
+func htmlPoint(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32) int32 {
 	// Is this element a place where HTML resumes? `annotation-xml` is
 	// one only when its `encoding` says so, which is a check on an
 	// attribute VALUE and the only one in the dispatcher.
@@ -2288,6 +2484,11 @@ func htmlPoint(nodes *port.Cells, el int32) int32 {
 		}
 		return 0
 	}
+	if space == dom.NsMathml() {
+		if tag == tags.TagAnnotationXml() {
+			return encodingIsHtml(nodes, attrs, text, el)
+		}
+	}
 	return 0
 }
 
@@ -2298,7 +2499,7 @@ func mathmlTextPoint(nodes *port.Cells, el int32) int32 {
 	return tags.TagHas(dom.NodeAt(nodes, el, dom.NfTag()), tags.FlagMathmlText())
 }
 
-func UseForeign(nodes *port.Cells, stack *port.Cells, st *port.Cells) int32 {
+func UseForeign(nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells) int32 {
 	// Do the foreign rules apply to the token in hand?
 	if Stg(st, StForceHtml()) == 1 {
 		return 0
@@ -2339,7 +2540,7 @@ func UseForeign(nodes *port.Cells, stack *port.Cells, st *port.Cells) int32 {
 			}
 		}
 	}
-	if htmlPoint(nodes, cur) == 1 {
+	if htmlPoint(nodes, attrs, text, cur) == 1 {
 		if k == tStart() {
 			return 0
 		}
@@ -2619,7 +2820,7 @@ func breaksOut(b []byte, toks *port.Cells, from int32, to int32, tag int32) int3
 	return 0
 }
 
-func popToHtml(nodes *port.Cells, stack *port.Cells) int32 {
+func popToHtml(nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells) int32 {
 	// Back out of foreign content until an HTML element or an
 	// integration point is current.
 	var more int32 = 1
@@ -2629,7 +2830,7 @@ func popToHtml(nodes *port.Cells, stack *port.Cells) int32 {
 			more = 0
 		} else if dom.NodeAt(nodes, cur, dom.NfNs()) == dom.NsHtml() {
 			more = 0
-		} else if htmlPoint(nodes, cur) == 1 {
+		} else if htmlPoint(nodes, attrs, text, cur) == 1 {
 			more = 0
 		} else if mathmlTextPoint(nodes, cur) == 1 {
 			more = 0
@@ -2693,7 +2894,7 @@ func modeForeign(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cell
 	}
 	if k == tStart() {
 		if breaksOut(b, toks, Stg(st, StAttrs()), Stg(st, StAttrsEnd()), tag) == 1 {
-			popToHtml(nodes, stack)
+			popToHtml(nodes, attrs, text, stack)
 			Sts(st, StForceHtml(), 1)
 			return 1
 		}
@@ -2707,17 +2908,57 @@ func modeForeign(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cell
 	}
 	if k == tEnd() {
 		if tag == tags.TagBr() {
-			popToHtml(nodes, stack)
+			popToHtml(nodes, attrs, text, stack)
 			Sts(st, StForceHtml(), 1)
 			return 1
 		}
 		if tag == tags.TagP() {
-			popToHtml(nodes, stack)
+			popToHtml(nodes, attrs, text, stack)
 			Sts(st, StForceHtml(), 1)
 			return 1
 		}
 		foreignEnd(nodes, stack, tag)
 		return 0
+	}
+	return 0
+}
+
+func closesSelect(tag int32) int32 {
+	// The three start tags that close an open `<select>` instead of
+	// going inside it.
+	if tag == tags.TagInput() {
+		return 1
+	}
+	if tag == tags.TagKeygen() {
+		return 1
+	}
+	if tag == tags.TagTextarea() {
+		return 1
+	}
+	return 0
+}
+
+func voidsFrameset(tag int32) int32 {
+	// The void elements that rule a `<frameset>` out. The spec names
+	// six, and the others -- `param`, `source`, `track`, `col`, and
+	// everything the head takes -- leave the flag alone.
+	if tag == tags.TagArea() {
+		return 1
+	}
+	if tag == tags.TagBr() {
+		return 1
+	}
+	if tag == tags.TagEmbed() {
+		return 1
+	}
+	if tag == tags.TagImg() {
+		return 1
+	}
+	if tag == tags.TagKeygen() {
+		return 1
+	}
+	if tag == tags.TagWbr() {
+		return 1
 	}
 	return 0
 }
@@ -2902,6 +3143,13 @@ func bodyStart(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells,
 		Sts(st, StMode(), MInFrameset())
 		return 0
 	}
+	if closesSelect(tag) == 1 {
+		if InScope(nodes, stack, tags.TagSelect(), ScDefault()) == 1 {
+			PopThrough(nodes, stack, tags.TagSelect())
+			ResetMode(nodes, stack, st)
+			return 1
+		}
+	}
 	if tag == tags.TagTextarea() {
 		InsertElement(b, nodes, attrs, text, stack, toks, st)
 		Sts(st, StFramesetOk(), 0)
@@ -2928,7 +3176,9 @@ func bodyStart(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells,
 		closePIfOpenFor(tag, nodes, stack)
 		InsertElement(b, nodes, attrs, text, stack, toks, st)
 		PopNode(stack)
-		Sts(st, StFramesetOk(), 0)
+		if voidsFrameset(tag) == 1 {
+			Sts(st, StFramesetOk(), 0)
+		}
 		return 0
 	}
 	if isHeading(tag) == 1 {
@@ -3943,10 +4193,8 @@ func modeInFrameset(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.C
 		return 0
 	}
 	if k == tText() {
-		if wsOnly(b, Stg(st, StA()), Stg(st, StB())) == 1 {
-			InsertChars(b, nodes, text, stack, st)
-			return 0
-		}
+		insertWsChars(b, nodes, text, stack, st)
+		return 0
 	}
 	if k == tStart() {
 		if tag == tags.TagHtml() {
@@ -3988,10 +4236,8 @@ func modeAfterFrameset(b []byte, nodes *port.Cells, attrs *port.Cells, text *por
 		return 0
 	}
 	if k == tText() {
-		if wsOnly(b, Stg(st, StA()), Stg(st, StB())) == 1 {
-			InsertChars(b, nodes, text, stack, st)
-			return 0
-		}
+		insertWsChars(b, nodes, text, stack, st)
+		return 0
 	}
 	if k == tStart() {
 		if tag == tags.TagHtml() {
@@ -4018,10 +4264,8 @@ func modeAfterAfterFrameset(b []byte, nodes *port.Cells, attrs *port.Cells, text
 		return 0
 	}
 	if k == tText() {
-		if wsOnly(b, Stg(st, StA()), Stg(st, StB())) == 1 {
-			InsertChars(b, nodes, text, stack, st)
-			return 0
-		}
+		insertWsChars(b, nodes, text, stack, st)
+		return 0
 	}
 	if k == tStart() {
 		if Stg(st, StTag()) == tags.TagHtml() {
@@ -4148,7 +4392,7 @@ func selfClosed(toks *port.Cells, from int32, to int32) int32 {
 
 func dispatch(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, afe *port.Cells, toks *port.Cells) int32 {
 	// One token, in whatever mode is current. Answers reprocess.
-	if UseForeign(nodes, stack, st) == 1 {
+	if UseForeign(nodes, attrs, text, stack, st) == 1 {
 		return modeForeign(b, nodes, attrs, text, stack, st, afe, toks)
 	}
 	var m int32 = Stg(st, StMode())
@@ -4320,10 +4564,25 @@ func RunRange(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, 
 			Sts(st, StSkipLf(), 0)
 			if k == tText() {
 				if port.CellsAt(toks, i+2) > 0 {
-					if port.BlobU8(b, port.CellsAt(toks, i+1)) == 10 {
-						Sts(st, StA(), port.CellsAt(toks, i+1)+1)
-						Sts(st, StB(), port.CellsAt(toks, i+2)-1)
-						if port.CellsAt(toks, i+2) == 1 {
+					var tat int32 = port.CellsAt(toks, i+1)
+					var tspan int32 = port.CellsAt(toks, i+2)
+					var c0 int32 = port.BlobU8(b, tat)
+					var eat int32 = 0
+					if c0 == 10 {
+						eat = 1
+					}
+					if c0 == 13 {
+						eat = 1
+						if tspan > 1 {
+							if port.BlobU8(b, tat+1) == 10 {
+								eat = 2
+							}
+						}
+					}
+					if eat > 0 {
+						Sts(st, StA(), tat+eat)
+						Sts(st, StB(), tspan-eat)
+						if tspan == eat {
 							k = tNothing()
 						}
 					}
@@ -4333,7 +4592,7 @@ func RunRange(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, 
 		Sts(st, StKind(), k)
 		if k == tCharref() {
 			if Stg(st, StA()) == 0 {
-				if UseForeign(nodes, stack, st) == 0 {
+				if UseForeign(nodes, attrs, text, stack, st) == 0 {
 					k = tNothing()
 					Sts(st, StKind(), k)
 				}

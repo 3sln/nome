@@ -63,7 +63,7 @@
                                attr-case-find attr-case-byte
                                shadow-attr-id sa-mode sa-delegates-focus
                                sa-serializable sa-clonable
-                               sa-slot-assignment tag-xmp tag-iframe]]
+                               sa-slot-assignment tag-xmp tag-iframe tag-area tag-embed tag-wbr]]
             [kin.lang :refer [defn declarefn return let set while if comment do
                               bit-or + - * < > <= >= == !=]]))
 
@@ -723,6 +723,32 @@
       (let [^I32 tn (new-node nodes (nk-text) at span)]
         (insert-before nodes parent tn mark)
         (return tn)))))
+
+(declarefn ws-byte)
+
+(defn ^I32 insert-ws-chars [^Blob b ^:mut ^Cells nodes ^:mut ^Cells text
+                            ^Cells stack ^Cells st]
+  (comment "Only the WHITESPACE characters of the run, which is what the")
+  (comment "frameset modes keep -- the spec ignores every other character one")
+  (comment "at a time, so `<frameset> te st` holds two spaces and no letters.")
+  (comment "")
+  (comment "The modes around the head SPLIT a run at its first non-whitespace")
+  (comment "character (see `ws-len`), because that character changes the")
+  (comment "mode. Here nothing changes, so the run is FILTERED instead.")
+  (let [^I32 at (cells-len text)
+        ^I32 from (stg st (st-a))
+        ^I32 end (+ from (stg st (st-b)))
+        ^:mut ^I32 i from]
+    (while (< i end)
+      (do (if (== (ws-byte (blob-u8 b i)) 1)
+            (cells-push text (blob-u8 b i)))
+          (set i (+ i 1))))
+    (let [^I32 n (text-len text at)]
+      (if (== n 0)
+        (return -1))
+      (let [^I32 parent (insert-parent nodes stack st)
+            ^I32 mark (insert-mark nodes stack st)]
+        (return (insert-run nodes text stack at n parent mark))))))
 
 (defn ^I32 insert-chars-as [^Blob b ^:mut ^Cells nodes ^:mut ^Cells text
                             ^Cells stack ^Cells st ^I32 nul]
@@ -1837,7 +1863,82 @@
     (close-p nodes stack))
   (return 0))
 
-(defn ^I32 html-point [^Cells nodes ^I32 el]
+(defn ^I32 low-at [^Cells text ^I32 at ^I32 k]
+  (comment "One code point of an arena run, ASCII-lowercased.")
+  (let [^I32 c (cells-at text (+ at k))]
+    (if (>= c 65)
+      (if (<= c 90)
+        (return (+ c 32))))
+    (return c)))
+
+(defn ^I32 is-encoding [^Cells text ^I32 at ^I32 span]
+  (comment "The `encoding` attribute name.")
+  (if (!= span 8) (return 0))
+  (if (!= (low-at text at 0) 101) (return 0))   ; e
+  (if (!= (low-at text at 1) 110) (return 0))   ; n
+  (if (!= (low-at text at 2) 99) (return 0))   ; c
+  (if (!= (low-at text at 3) 111) (return 0))   ; o
+  (if (!= (low-at text at 4) 100) (return 0))   ; d
+  (if (!= (low-at text at 5) 105) (return 0))   ; i
+  (if (!= (low-at text at 6) 110) (return 0))   ; n
+  (if (!= (low-at text at 7) 103) (return 0))   ; g
+  (return 1))
+
+(defn ^I32 is-text-html [^Cells text ^I32 at ^I32 span]
+  (if (!= span 9) (return 0))
+  (if (!= (low-at text at 0) 116) (return 0))   ; t
+  (if (!= (low-at text at 1) 101) (return 0))   ; e
+  (if (!= (low-at text at 2) 120) (return 0))   ; x
+  (if (!= (low-at text at 3) 116) (return 0))   ; t
+  (if (!= (low-at text at 4) 47) (return 0))   ; /
+  (if (!= (low-at text at 5) 104) (return 0))   ; h
+  (if (!= (low-at text at 6) 116) (return 0))   ; t
+  (if (!= (low-at text at 7) 109) (return 0))   ; m
+  (if (!= (low-at text at 8) 108) (return 0))   ; l
+  (return 1))
+
+(defn ^I32 is-xhtml-xml [^Cells text ^I32 at ^I32 span]
+  (if (!= span 21) (return 0))
+  (if (!= (low-at text at 0) 97) (return 0))   ; a
+  (if (!= (low-at text at 1) 112) (return 0))   ; p
+  (if (!= (low-at text at 2) 112) (return 0))   ; p
+  (if (!= (low-at text at 3) 108) (return 0))   ; l
+  (if (!= (low-at text at 4) 105) (return 0))   ; i
+  (if (!= (low-at text at 5) 99) (return 0))   ; c
+  (if (!= (low-at text at 6) 97) (return 0))   ; a
+  (if (!= (low-at text at 7) 116) (return 0))   ; t
+  (if (!= (low-at text at 8) 105) (return 0))   ; i
+  (if (!= (low-at text at 9) 111) (return 0))   ; o
+  (if (!= (low-at text at 10) 110) (return 0))   ; n
+  (if (!= (low-at text at 11) 47) (return 0))   ; /
+  (if (!= (low-at text at 12) 120) (return 0))   ; x
+  (if (!= (low-at text at 13) 104) (return 0))   ; h
+  (if (!= (low-at text at 14) 116) (return 0))   ; t
+  (if (!= (low-at text at 15) 109) (return 0))   ; m
+  (if (!= (low-at text at 16) 108) (return 0))   ; l
+  (if (!= (low-at text at 17) 43) (return 0))   ; +
+  (if (!= (low-at text at 18) 120) (return 0))   ; x
+  (if (!= (low-at text at 19) 109) (return 0))   ; m
+  (if (!= (low-at text at 20) 108) (return 0))   ; l
+  (return 1))
+
+(defn ^I32 encoding-is-html [^Cells nodes ^Cells attrs ^Cells text ^I32 el]
+  (comment "Does this `annotation-xml` carry an `encoding` of `text/html` or")
+  (comment "`application/xhtml+xml`? ASCII case-insensitively, which is why")
+  (comment "the arena run is compared and not the source.")
+  (let [^:mut ^I32 a (node-at nodes el (nf-attrs))]
+    (while (>= a 0)
+      (do (if (== (is-encoding text (attr-at attrs a (af-name))
+                                (attr-at attrs a (af-name-span))) 1)
+            (let [^I32 v (attr-at attrs a (af-value))
+                  ^I32 n (attr-at attrs a (af-value-span))]
+              (if (== (is-text-html text v n) 1) (return 1))
+              (if (== (is-xhtml-xml text v n) 1) (return 1))
+              (return 0)))
+          (set a (attr-at attrs a (af-next)))))
+    (return 0)))
+
+(defn ^I32 html-point [^Cells nodes ^Cells attrs ^Cells text ^I32 el]
   (comment "Is this element a place where HTML resumes? `annotation-xml` is")
   (comment "one only when its `encoding` says so, which is a check on an")
   (comment "attribute VALUE and the only one in the dispatcher.")
@@ -1848,6 +1949,9 @@
           (if (== tag (tag-desc)) (return 1))
           (if (== tag (tag-title)) (return 1))
           (return 0)))
+    (if (== space (ns-mathml))
+      (if (== tag (tag-annotation-xml))
+        (return (encoding-is-html nodes attrs text el))))
     (return 0)))
 
 (defn ^I32 mathml-text-point [^Cells nodes ^I32 el]
@@ -1855,7 +1959,8 @@
     (return 0))
   (return (tag-has (node-at nodes el (nf-tag)) (flag-mathml-text))))
 
-(defn ^:pub ^I32 use-foreign [^Cells nodes ^Cells stack ^Cells st]
+(defn ^:pub ^I32 use-foreign [^Cells nodes ^Cells attrs ^Cells text
+                              ^Cells stack ^Cells st]
   (comment "Do the foreign rules apply to the token in hand?")
   (if (== (stg st (st-force-html)) 1)
     (return 0))
@@ -1881,7 +1986,7 @@
         (if (== k (t-start))
           (if (== tag (tag-svg))
             (return 0))))
-      (if (== (html-point nodes cur) 1)
+      (if (== (html-point nodes attrs text cur) 1)
         (do (if (== k (t-start)) (return 0))
             (if (== k (t-text)) (return 0))
             (if (== k (t-charref)) (return 0))))
@@ -2071,7 +2176,8 @@
     (return 1))
   (return 0))
 
-(defn ^I32 pop-to-html [^:mut ^Cells nodes ^:mut ^Cells stack]
+(defn ^I32 pop-to-html [^:mut ^Cells nodes ^Cells attrs ^Cells text
+                        ^:mut ^Cells stack]
   (comment "Back out of foreign content until an HTML element or an")
   (comment "integration point is current.")
   (let [^:mut ^I32 more 1]
@@ -2081,7 +2187,7 @@
           (set more 0)
           (if (== (node-at nodes cur (nf-ns)) (ns-html))
             (set more 0)
-            (if (== (html-point nodes cur) 1)
+            (if (== (html-point nodes attrs text cur) 1)
               (set more 0)
               (if (== (mathml-text-point nodes cur) 1)
                 (set more 0)
@@ -2138,7 +2244,7 @@
                             tag) 1)
             ;; OUT OF FOREIGN CONTENT ENTIRELY, and then the token is run
             ;; again where HTML can have it.
-            (do (pop-to-html nodes stack)
+            (do (pop-to-html nodes attrs text stack)
                 (sts st (st-force-html) 1)
                 (return 1)))
           (let [^I32 cur (adjusted-current nodes stack st)
@@ -2153,17 +2259,37 @@
           ;; start tags that do, and for the same reason: a document that
           ;; writes either of them inside an `<svg>` meant HTML.
           (if (== tag (tag-br))
-            (do (pop-to-html nodes stack)
+            (do (pop-to-html nodes attrs text stack)
                 (sts st (st-force-html) 1)
                 (return 1)))
           (if (== tag (tag-p))
-            (do (pop-to-html nodes stack)
+            (do (pop-to-html nodes attrs text stack)
                 (sts st (st-force-html) 1)
                 (return 1)))
           (foreign-end nodes stack tag)
           (return 0)))
     (return 0)))
 
+
+(defn ^I32 closes-select [^I32 tag]
+  (comment "The three start tags that close an open `<select>` instead of")
+  (comment "going inside it.")
+  (if (== tag (tag-input)) (return 1))
+  (if (== tag (tag-keygen)) (return 1))
+  (if (== tag (tag-textarea)) (return 1))
+  (return 0))
+
+(defn ^I32 voids-frameset [^I32 tag]
+  (comment "The void elements that rule a `<frameset>` out. The spec names")
+  (comment "six, and the others -- `param`, `source`, `track`, `col`, and")
+  (comment "everything the head takes -- leave the flag alone.")
+  (if (== tag (tag-area)) (return 1))
+  (if (== tag (tag-br)) (return 1))
+  (if (== tag (tag-embed)) (return 1))
+  (if (== tag (tag-img)) (return 1))
+  (if (== tag (tag-keygen)) (return 1))
+  (if (== tag (tag-wbr)) (return 1))
+  (return 0))
 
 (defn ^I32 fences-formatting [^I32 tag]
   (comment "The elements that put a marker on the formatting list.")
@@ -2307,6 +2433,17 @@
       (insert-element b nodes attrs text stack toks st)
       (sts st (st-mode) (m-in-frameset))
       (return 0)))
+  ;; `<input>`, `<keygen>` AND `<textarea>` CLOSE AN OPEN `<select>`. The
+  ;; rule outlived the `in select` mode it used to live in: a form control
+  ;; inside a select is a document that lost track of its own `</select>`, and
+  ;; the parser puts it beside the select rather than in it.
+  (if (== (closes-select tag) 1)
+    (if (== (in-scope nodes stack (tag-select) (sc-default)) 1)
+      (do (pop-through nodes stack (tag-select))
+          (reset-mode nodes stack st)
+          (return 1))))
+  ;; It comes before the `textarea` branch and before the void one, or
+  ;; `<input>` and `<textarea>` are inserted before anybody asks.
   (if (== tag (tag-textarea))
     (do (insert-element b nodes attrs text stack toks st)
         (sts st (st-frameset-ok) 0)
@@ -2337,7 +2474,13 @@
     (do (close-p-if-open-for tag nodes stack)
         (insert-element b nodes attrs text stack toks st)
         (pop-node stack)
-        (sts st (st-frameset-ok) 0)
+        ;; NOT EVERY VOID ELEMENT RULES OUT A FRAMESET. The spec's list is
+        ;; `area`, `br`, `embed`, `img`, `keygen` and `wbr` -- the ones that
+        ;; put something on the page. `<param>`, `<source>`, `<track>`,
+        ;; `<col>` and the head's void elements do not, so
+        ;; `<param><frameset>` is still a frameset document.
+        (if (== (voids-frameset tag) 1)
+          (sts st (st-frameset-ok) 0))
         (return 0)))
   (if (== (is-heading tag) 1)
     (do (close-p-if-open nodes stack)
@@ -3174,9 +3317,8 @@
     (if (== k (t-doctype))
       (return 0))
     (if (== k (t-text))
-      (if (== (ws-only b (stg st (st-a)) (stg st (st-b))) 1)
-        (do (insert-chars b nodes text stack st)
-            (return 0))))
+      (do (insert-ws-chars b nodes text stack st)
+          (return 0)))
     (if (== k (t-start))
       (do (if (== tag (tag-html))
             (return 0))
@@ -3208,9 +3350,8 @@
       (do (insert-comment b nodes text stack st -1)
           (return 0)))
     (if (== k (t-text))
-      (if (== (ws-only b (stg st (st-a)) (stg st (st-b))) 1)
-        (do (insert-chars b nodes text stack st)
-            (return 0))))
+      (do (insert-ws-chars b nodes text stack st)
+          (return 0)))
     (if (== k (t-start))
       (do ;; A `<html>` START TAG STILL MERGES ITS ATTRIBUTES, here as
           ;; everywhere -- the spec sends it to `in body` from every mode that
@@ -3235,9 +3376,8 @@
         (insert-comment b nodes text stack st to)
         (return 0)))
     (if (== k (t-text))
-      (if (== (ws-only b (stg st (st-a)) (stg st (st-b))) 1)
-        (do (insert-chars b nodes text stack st)
-            (return 0))))
+      (do (insert-ws-chars b nodes text stack st)
+          (return 0)))
     (if (== k (t-start))
       (do (if (== (stg st (st-tag)) (tag-html))
             (return (mode-in-body b nodes attrs text stack st afe toks)))
@@ -3329,7 +3469,7 @@
 (defn ^I32 dispatch [^Blob b ^:mut ^Cells nodes ^:mut ^Cells attrs
                      ^:mut ^Cells text ^:mut ^Cells stack ^:mut ^Cells st ^:mut ^Cells afe ^Cells toks]
   (comment "One token, in whatever mode is current. Answers reprocess.")
-  (if (== (use-foreign nodes stack st) 1)
+  (if (== (use-foreign nodes attrs text stack st) 1)
     (return (mode-foreign b nodes attrs text stack st afe toks)))
   (let [^I32 m (stg st (st-mode))]
     (if (== m (m-initial))
@@ -3469,15 +3609,29 @@
         ;; DROPPED -- an authoring convenience from 1995 that is still in the
         ;; spec, because `<pre>\n<code>` is how everyone writes it and the
         ;; blank first line would be real.
+        ;; AND A CR COUNTS AS THAT NEWLINE, because newline normalisation
+        ;; happens to the input stream BEFORE tokenizing: `<pre>\r\nA` is
+        ;; `<pre>\nA` by the time this rule is asked, so `\r\n` is one
+        ;; newline and drops two bytes where `\r` alone drops one.
         (if (== (stg st (st-skip-lf)) 1)
           (do (sts st (st-skip-lf) 0)
               (if (== k (t-text))
                 (if (> (cells-at toks (+ i 2)) 0)
-                  (if (== (blob-u8 b (cells-at toks (+ i 1))) 10)
-                    (do (sts st (st-a) (+ (cells-at toks (+ i 1)) 1))
-                        (sts st (st-b) (- (cells-at toks (+ i 2)) 1))
-                        (if (== (cells-at toks (+ i 2)) 1)
-                          (set k (t-nothing)))))))))
+                  (let [^I32 tat (cells-at toks (+ i 1))
+                        ^I32 tspan (cells-at toks (+ i 2))
+                        ^I32 c0 (blob-u8 b tat)
+                        ^:mut ^I32 eat 0]
+                    (if (== c0 10) (set eat 1))
+                    (if (== c0 13)
+                      (do (set eat 1)
+                          (if (> tspan 1)
+                            (if (== (blob-u8 b (+ tat 1)) 10)
+                              (set eat 2)))))
+                    (if (> eat 0)
+                      (do (sts st (st-a) (+ tat eat))
+                          (sts st (st-b) (- tspan eat))
+                          (if (== tspan eat)
+                            (set k (t-nothing))))))))))
         (sts st (st-kind) k)
         ;; A NUL CHARACTER IS IGNORED, everywhere it can still be one -- and
         ;; FOREIGN CONTENT IS WHERE IT CANNOT. The tokenizer has already
@@ -3491,7 +3645,7 @@
         ;; `use-foreign` reads the token it is being asked about.
         (if (== k (t-charref))
           (if (== (stg st (st-a)) 0)
-            (if (== (use-foreign nodes stack st) 0)
+            (if (== (use-foreign nodes attrs text stack st) 0)
               (do (set k (t-nothing))
                   (sts st (st-kind) k)))))
         (sts st (st-public) 0)

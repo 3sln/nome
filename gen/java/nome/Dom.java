@@ -382,7 +382,14 @@ public final class Dom {
         while (i < end) {
             int size = utf8Size(b, i, end);
             int cp = utf8Cp(b, i, end);
-            if (lower == 1) {
+            if (cp == 13) {
+                nome.Port.cellsPush(text, 10);
+                if ((i + 1) < end) {
+                    if (nome.Port.blobU8(b, i + 1) == 10) {
+                        i += 1;
+                    }
+                }
+            } else if (lower == 1) {
                 nome.Port.cellsPush(text, lowerCp(cp));
             } else if (lower == 2) {
                 nome.Port.cellsPush(text, nulFix(cp));

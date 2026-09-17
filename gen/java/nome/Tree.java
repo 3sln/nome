@@ -875,6 +875,32 @@ public final class Tree {
         Dom.insertBefore(nodes, parent, tn, mark);
         return tn;
     }
+    public static int insertWsChars(byte[] b, nome.Port.Cells nodes, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells st) {
+        // Only the WHITESPACE characters of the run, which is what the
+        // frameset modes keep -- the spec ignores every other character one
+        // at a time, so `<frameset> te st` holds two spaces and no letters.
+        // 
+        // The modes around the head SPLIT a run at its first non-whitespace
+        // character (see `ws-len`), because that character changes the
+        // mode. Here nothing changes, so the run is FILTERED instead.
+        int at = nome.Port.cellsLen(text);
+        int from = stg(st, stA());
+        int end = from + stg(st, stB());
+        int i = from;
+        while (i < end) {
+            if (wsByte(nome.Port.blobU8(b, i)) == 1) {
+                nome.Port.cellsPush(text, nome.Port.blobU8(b, i));
+            }
+            i += 1;
+        }
+        int n = Dom.textLen(text, at);
+        if (n == 0) {
+            return -1;
+        }
+        int parent = insertParent(nodes, stack, st);
+        int mark = insertMark(nodes, stack, st);
+        return insertRun(nodes, text, stack, at, n, parent, mark);
+    }
     public static int insertCharsAs(byte[] b, nome.Port.Cells nodes, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells st, int nul) {
         // The character token in the state cells, into the tree. `nul` is
         // `text-span`'s mode: 0 as-written, 2 with a NUL become U+FFFD.
@@ -2088,7 +2114,171 @@ public final class Tree {
         }
         return 0;
     }
-    public static int htmlPoint(nome.Port.Cells nodes, int el) {
+    public static int lowAt(nome.Port.Cells text, int at, int k) {
+        // One code point of an arena run, ASCII-lowercased.
+        int c = nome.Port.cellsAt(text, at + k);
+        if (c >= 65) {
+            if (c <= 90) {
+                return c + 32;
+            }
+        }
+        return c;
+    }
+    public static int isEncoding(nome.Port.Cells text, int at, int span) {
+        // The `encoding` attribute name.
+        if (span != 8) {
+            return 0;
+        }
+        if (lowAt(text, at, 0) != 101) {
+            return 0;
+        }
+        if (lowAt(text, at, 1) != 110) {
+            return 0;
+        }
+        if (lowAt(text, at, 2) != 99) {
+            return 0;
+        }
+        if (lowAt(text, at, 3) != 111) {
+            return 0;
+        }
+        if (lowAt(text, at, 4) != 100) {
+            return 0;
+        }
+        if (lowAt(text, at, 5) != 105) {
+            return 0;
+        }
+        if (lowAt(text, at, 6) != 110) {
+            return 0;
+        }
+        if (lowAt(text, at, 7) != 103) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int isTextHtml(nome.Port.Cells text, int at, int span) {
+        if (span != 9) {
+            return 0;
+        }
+        if (lowAt(text, at, 0) != 116) {
+            return 0;
+        }
+        if (lowAt(text, at, 1) != 101) {
+            return 0;
+        }
+        if (lowAt(text, at, 2) != 120) {
+            return 0;
+        }
+        if (lowAt(text, at, 3) != 116) {
+            return 0;
+        }
+        if (lowAt(text, at, 4) != 47) {
+            return 0;
+        }
+        if (lowAt(text, at, 5) != 104) {
+            return 0;
+        }
+        if (lowAt(text, at, 6) != 116) {
+            return 0;
+        }
+        if (lowAt(text, at, 7) != 109) {
+            return 0;
+        }
+        if (lowAt(text, at, 8) != 108) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int isXhtmlXml(nome.Port.Cells text, int at, int span) {
+        if (span != 21) {
+            return 0;
+        }
+        if (lowAt(text, at, 0) != 97) {
+            return 0;
+        }
+        if (lowAt(text, at, 1) != 112) {
+            return 0;
+        }
+        if (lowAt(text, at, 2) != 112) {
+            return 0;
+        }
+        if (lowAt(text, at, 3) != 108) {
+            return 0;
+        }
+        if (lowAt(text, at, 4) != 105) {
+            return 0;
+        }
+        if (lowAt(text, at, 5) != 99) {
+            return 0;
+        }
+        if (lowAt(text, at, 6) != 97) {
+            return 0;
+        }
+        if (lowAt(text, at, 7) != 116) {
+            return 0;
+        }
+        if (lowAt(text, at, 8) != 105) {
+            return 0;
+        }
+        if (lowAt(text, at, 9) != 111) {
+            return 0;
+        }
+        if (lowAt(text, at, 10) != 110) {
+            return 0;
+        }
+        if (lowAt(text, at, 11) != 47) {
+            return 0;
+        }
+        if (lowAt(text, at, 12) != 120) {
+            return 0;
+        }
+        if (lowAt(text, at, 13) != 104) {
+            return 0;
+        }
+        if (lowAt(text, at, 14) != 116) {
+            return 0;
+        }
+        if (lowAt(text, at, 15) != 109) {
+            return 0;
+        }
+        if (lowAt(text, at, 16) != 108) {
+            return 0;
+        }
+        if (lowAt(text, at, 17) != 43) {
+            return 0;
+        }
+        if (lowAt(text, at, 18) != 120) {
+            return 0;
+        }
+        if (lowAt(text, at, 19) != 109) {
+            return 0;
+        }
+        if (lowAt(text, at, 20) != 108) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int encodingIsHtml(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el) {
+        // Does this `annotation-xml` carry an `encoding` of `text/html` or
+        // `application/xhtml+xml`? ASCII case-insensitively, which is why
+        // the arena run is compared and not the source.
+        int a = Dom.nodeAt(nodes, el, Dom.nfAttrs());
+        while (a >= 0) {
+            if (isEncoding(text, Dom.attrAt(attrs, a, Dom.afName()), Dom.attrAt(attrs, a, Dom.afNameSpan())) == 1) {
+                int v = Dom.attrAt(attrs, a, Dom.afValue());
+                int n = Dom.attrAt(attrs, a, Dom.afValueSpan());
+                if (isTextHtml(text, v, n) == 1) {
+                    return 1;
+                }
+                if (isXhtmlXml(text, v, n) == 1) {
+                    return 1;
+                }
+                return 0;
+            }
+            a = Dom.attrAt(attrs, a, Dom.afNext());
+        }
+        return 0;
+    }
+    public static int htmlPoint(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el) {
         // Is this element a place where HTML resumes? `annotation-xml` is
         // one only when its `encoding` says so, which is a check on an
         // attribute VALUE and the only one in the dispatcher.
@@ -2106,6 +2296,11 @@ public final class Tree {
             }
             return 0;
         }
+        if (space == Dom.nsMathml()) {
+            if (tag == Tags.tagAnnotationXml()) {
+                return encodingIsHtml(nodes, attrs, text, el);
+            }
+        }
         return 0;
     }
     public static int mathmlTextPoint(nome.Port.Cells nodes, int el) {
@@ -2114,7 +2309,7 @@ public final class Tree {
         }
         return Tags.tagHas(Dom.nodeAt(nodes, el, Dom.nfTag()), Tags.flagMathmlText());
     }
-    public static int useForeign(nome.Port.Cells nodes, nome.Port.Cells stack, nome.Port.Cells st) {
+    public static int useForeign(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells st) {
         // Do the foreign rules apply to the token in hand?
         if (stg(st, stForceHtml()) == 1) {
             return 0;
@@ -2155,7 +2350,7 @@ public final class Tree {
                 }
             }
         }
-        if (htmlPoint(nodes, cur) == 1) {
+        if (htmlPoint(nodes, attrs, text, cur) == 1) {
             if (k == tStart()) {
                 return 0;
             }
@@ -2424,7 +2619,7 @@ public final class Tree {
         }
         return 0;
     }
-    public static int popToHtml(nome.Port.Cells nodes, nome.Port.Cells stack) {
+    public static int popToHtml(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells stack) {
         // Back out of foreign content until an HTML element or an
         // integration point is current.
         int more = 1;
@@ -2434,7 +2629,7 @@ public final class Tree {
                 more = 0;
             } else if (Dom.nodeAt(nodes, cur, Dom.nfNs()) == Dom.nsHtml()) {
                 more = 0;
-            } else if (htmlPoint(nodes, cur) == 1) {
+            } else if (htmlPoint(nodes, attrs, text, cur) == 1) {
                 more = 0;
             } else if (mathmlTextPoint(nodes, cur) == 1) {
                 more = 0;
@@ -2496,7 +2691,7 @@ public final class Tree {
         }
         if (k == tStart()) {
             if (breaksOut(b, toks, stg(st, stAttrs()), stg(st, stAttrsEnd()), tag) == 1) {
-                popToHtml(nodes, stack);
+                popToHtml(nodes, attrs, text, stack);
                 sts(st, stForceHtml(), 1);
                 return 1;
             }
@@ -2510,17 +2705,55 @@ public final class Tree {
         }
         if (k == tEnd()) {
             if (tag == Tags.tagBr()) {
-                popToHtml(nodes, stack);
+                popToHtml(nodes, attrs, text, stack);
                 sts(st, stForceHtml(), 1);
                 return 1;
             }
             if (tag == Tags.tagP()) {
-                popToHtml(nodes, stack);
+                popToHtml(nodes, attrs, text, stack);
                 sts(st, stForceHtml(), 1);
                 return 1;
             }
             foreignEnd(nodes, stack, tag);
             return 0;
+        }
+        return 0;
+    }
+    public static int closesSelect(int tag) {
+        // The three start tags that close an open `<select>` instead of
+        // going inside it.
+        if (tag == Tags.tagInput()) {
+            return 1;
+        }
+        if (tag == Tags.tagKeygen()) {
+            return 1;
+        }
+        if (tag == Tags.tagTextarea()) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int voidsFrameset(int tag) {
+        // The void elements that rule a `<frameset>` out. The spec names
+        // six, and the others -- `param`, `source`, `track`, `col`, and
+        // everything the head takes -- leave the flag alone.
+        if (tag == Tags.tagArea()) {
+            return 1;
+        }
+        if (tag == Tags.tagBr()) {
+            return 1;
+        }
+        if (tag == Tags.tagEmbed()) {
+            return 1;
+        }
+        if (tag == Tags.tagImg()) {
+            return 1;
+        }
+        if (tag == Tags.tagKeygen()) {
+            return 1;
+        }
+        if (tag == Tags.tagWbr()) {
+            return 1;
         }
         return 0;
     }
@@ -2695,6 +2928,13 @@ public final class Tree {
             sts(st, stMode(), mInFrameset());
             return 0;
         }
+        if (closesSelect(tag) == 1) {
+            if (inScope(nodes, stack, Tags.tagSelect(), scDefault()) == 1) {
+                popThrough(nodes, stack, Tags.tagSelect());
+                resetMode(nodes, stack, st);
+                return 1;
+            }
+        }
         if (tag == Tags.tagTextarea()) {
             insertElement(b, nodes, attrs, text, stack, toks, st);
             sts(st, stFramesetOk(), 0);
@@ -2721,7 +2961,9 @@ public final class Tree {
             closePIfOpenFor(tag, nodes, stack);
             insertElement(b, nodes, attrs, text, stack, toks, st);
             popNode(stack);
-            sts(st, stFramesetOk(), 0);
+            if (voidsFrameset(tag) == 1) {
+                sts(st, stFramesetOk(), 0);
+            }
             return 0;
         }
         if (isHeading(tag) == 1) {
@@ -3714,10 +3956,8 @@ public final class Tree {
             return 0;
         }
         if (k == tText()) {
-            if (wsOnly(b, stg(st, stA()), stg(st, stB())) == 1) {
-                insertChars(b, nodes, text, stack, st);
-                return 0;
-            }
+            insertWsChars(b, nodes, text, stack, st);
+            return 0;
         }
         if (k == tStart()) {
             if (tag == Tags.tagHtml()) {
@@ -3758,10 +3998,8 @@ public final class Tree {
             return 0;
         }
         if (k == tText()) {
-            if (wsOnly(b, stg(st, stA()), stg(st, stB())) == 1) {
-                insertChars(b, nodes, text, stack, st);
-                return 0;
-            }
+            insertWsChars(b, nodes, text, stack, st);
+            return 0;
         }
         if (k == tStart()) {
             if (tag == Tags.tagHtml()) {
@@ -3787,10 +4025,8 @@ public final class Tree {
             return 0;
         }
         if (k == tText()) {
-            if (wsOnly(b, stg(st, stA()), stg(st, stB())) == 1) {
-                insertChars(b, nodes, text, stack, st);
-                return 0;
-            }
+            insertWsChars(b, nodes, text, stack, st);
+            return 0;
         }
         if (k == tStart()) {
             if (stg(st, stTag()) == Tags.tagHtml()) {
@@ -3913,7 +4149,7 @@ public final class Tree {
     }
     public static int dispatch(byte[] b, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells st, nome.Port.Cells afe, nome.Port.Cells toks) {
         // One token, in whatever mode is current. Answers reprocess.
-        if (useForeign(nodes, stack, st) == 1) {
+        if (useForeign(nodes, attrs, text, stack, st) == 1) {
             return modeForeign(b, nodes, attrs, text, stack, st, afe, toks);
         }
         int m = stg(st, stMode());
@@ -4080,10 +4316,25 @@ public final class Tree {
                 sts(st, stSkipLf(), 0);
                 if (k == tText()) {
                     if (nome.Port.cellsAt(toks, i + 2) > 0) {
-                        if (nome.Port.blobU8(b, nome.Port.cellsAt(toks, i + 1)) == 10) {
-                            sts(st, stA(), nome.Port.cellsAt(toks, i + 1) + 1);
-                            sts(st, stB(), nome.Port.cellsAt(toks, i + 2) - 1);
-                            if (nome.Port.cellsAt(toks, i + 2) == 1) {
+                        int tat = nome.Port.cellsAt(toks, i + 1);
+                        int tspan = nome.Port.cellsAt(toks, i + 2);
+                        int c0 = nome.Port.blobU8(b, tat);
+                        int eat = 0;
+                        if (c0 == 10) {
+                            eat = 1;
+                        }
+                        if (c0 == 13) {
+                            eat = 1;
+                            if (tspan > 1) {
+                                if (nome.Port.blobU8(b, tat + 1) == 10) {
+                                    eat = 2;
+                                }
+                            }
+                        }
+                        if (eat > 0) {
+                            sts(st, stA(), tat + eat);
+                            sts(st, stB(), tspan - eat);
+                            if (tspan == eat) {
                                 k = tNothing();
                             }
                         }
@@ -4093,7 +4344,7 @@ public final class Tree {
             sts(st, stKind(), k);
             if (k == tCharref()) {
                 if (stg(st, stA()) == 0) {
-                    if (useForeign(nodes, stack, st) == 0) {
+                    if (useForeign(nodes, attrs, text, stack, st) == 0) {
                         k = tNothing();
                         sts(st, stKind(), k);
                     }

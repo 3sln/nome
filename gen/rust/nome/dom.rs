@@ -380,7 +380,14 @@ pub fn text_span(mut text: &mut crate::port::Cells, b: &[u8], from: i32, span: i
     while i < end {
         let size: i32 = utf8_size(b, i, end);
         let cp: i32 = utf8_cp(b, i, end);
-        if lower == 1 {
+        if cp == 13 {
+            crate::port::cells_push(text, 10);
+            if (i + 1) < end {
+                if crate::port::blob_u8(b, i + 1) == 10 {
+                    i += 1;
+                }
+            }
+        } else if lower == 1 {
             crate::port::cells_push(text, lower_cp(cp));
         } else if lower == 2 {
             crate::port::cells_push(text, nul_fix(cp));

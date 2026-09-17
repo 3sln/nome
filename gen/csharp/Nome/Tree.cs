@@ -875,6 +875,32 @@ public static class Tree {
         Dom.InsertBefore(nodes, parent, tn, mark);
         return tn;
     }
+    internal static int InsertWsChars(byte[] b, nome.Port.Cells nodes, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells st) {
+        // Only the WHITESPACE characters of the run, which is what the
+        // frameset modes keep -- the spec ignores every other character one
+        // at a time, so `<frameset> te st` holds two spaces and no letters.
+        // 
+        // The modes around the head SPLIT a run at its first non-whitespace
+        // character (see `ws-len`), because that character changes the
+        // mode. Here nothing changes, so the run is FILTERED instead.
+        int at = nome.Port.CellsLen(text);
+        int from = Stg(st, StA());
+        int end = from + Stg(st, StB());
+        int i = from;
+        while (i < end) {
+            if (WsByte(nome.Port.BlobU8(b, i)) == 1) {
+                nome.Port.CellsPush(text, nome.Port.BlobU8(b, i));
+            }
+            i += 1;
+        }
+        int n = Dom.TextLen(text, at);
+        if (n == 0) {
+            return -1;
+        }
+        int parent = InsertParent(nodes, stack, st);
+        int mark = InsertMark(nodes, stack, st);
+        return InsertRun(nodes, text, stack, at, n, parent, mark);
+    }
     internal static int InsertCharsAs(byte[] b, nome.Port.Cells nodes, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells st, int nul) {
         // The character token in the state cells, into the tree. `nul` is
         // `text-span`'s mode: 0 as-written, 2 with a NUL become U+FFFD.
@@ -2088,7 +2114,171 @@ public static class Tree {
         }
         return 0;
     }
-    internal static int HtmlPoint(nome.Port.Cells nodes, int el) {
+    internal static int LowAt(nome.Port.Cells text, int at, int k) {
+        // One code point of an arena run, ASCII-lowercased.
+        int c = nome.Port.CellsAt(text, at + k);
+        if (c >= 65) {
+            if (c <= 90) {
+                return c + 32;
+            }
+        }
+        return c;
+    }
+    internal static int IsEncoding(nome.Port.Cells text, int at, int span) {
+        // The `encoding` attribute name.
+        if (span != 8) {
+            return 0;
+        }
+        if (LowAt(text, at, 0) != 101) {
+            return 0;
+        }
+        if (LowAt(text, at, 1) != 110) {
+            return 0;
+        }
+        if (LowAt(text, at, 2) != 99) {
+            return 0;
+        }
+        if (LowAt(text, at, 3) != 111) {
+            return 0;
+        }
+        if (LowAt(text, at, 4) != 100) {
+            return 0;
+        }
+        if (LowAt(text, at, 5) != 105) {
+            return 0;
+        }
+        if (LowAt(text, at, 6) != 110) {
+            return 0;
+        }
+        if (LowAt(text, at, 7) != 103) {
+            return 0;
+        }
+        return 1;
+    }
+    internal static int IsTextHtml(nome.Port.Cells text, int at, int span) {
+        if (span != 9) {
+            return 0;
+        }
+        if (LowAt(text, at, 0) != 116) {
+            return 0;
+        }
+        if (LowAt(text, at, 1) != 101) {
+            return 0;
+        }
+        if (LowAt(text, at, 2) != 120) {
+            return 0;
+        }
+        if (LowAt(text, at, 3) != 116) {
+            return 0;
+        }
+        if (LowAt(text, at, 4) != 47) {
+            return 0;
+        }
+        if (LowAt(text, at, 5) != 104) {
+            return 0;
+        }
+        if (LowAt(text, at, 6) != 116) {
+            return 0;
+        }
+        if (LowAt(text, at, 7) != 109) {
+            return 0;
+        }
+        if (LowAt(text, at, 8) != 108) {
+            return 0;
+        }
+        return 1;
+    }
+    internal static int IsXhtmlXml(nome.Port.Cells text, int at, int span) {
+        if (span != 21) {
+            return 0;
+        }
+        if (LowAt(text, at, 0) != 97) {
+            return 0;
+        }
+        if (LowAt(text, at, 1) != 112) {
+            return 0;
+        }
+        if (LowAt(text, at, 2) != 112) {
+            return 0;
+        }
+        if (LowAt(text, at, 3) != 108) {
+            return 0;
+        }
+        if (LowAt(text, at, 4) != 105) {
+            return 0;
+        }
+        if (LowAt(text, at, 5) != 99) {
+            return 0;
+        }
+        if (LowAt(text, at, 6) != 97) {
+            return 0;
+        }
+        if (LowAt(text, at, 7) != 116) {
+            return 0;
+        }
+        if (LowAt(text, at, 8) != 105) {
+            return 0;
+        }
+        if (LowAt(text, at, 9) != 111) {
+            return 0;
+        }
+        if (LowAt(text, at, 10) != 110) {
+            return 0;
+        }
+        if (LowAt(text, at, 11) != 47) {
+            return 0;
+        }
+        if (LowAt(text, at, 12) != 120) {
+            return 0;
+        }
+        if (LowAt(text, at, 13) != 104) {
+            return 0;
+        }
+        if (LowAt(text, at, 14) != 116) {
+            return 0;
+        }
+        if (LowAt(text, at, 15) != 109) {
+            return 0;
+        }
+        if (LowAt(text, at, 16) != 108) {
+            return 0;
+        }
+        if (LowAt(text, at, 17) != 43) {
+            return 0;
+        }
+        if (LowAt(text, at, 18) != 120) {
+            return 0;
+        }
+        if (LowAt(text, at, 19) != 109) {
+            return 0;
+        }
+        if (LowAt(text, at, 20) != 108) {
+            return 0;
+        }
+        return 1;
+    }
+    internal static int EncodingIsHtml(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el) {
+        // Does this `annotation-xml` carry an `encoding` of `text/html` or
+        // `application/xhtml+xml`? ASCII case-insensitively, which is why
+        // the arena run is compared and not the source.
+        int a = Dom.NodeAt(nodes, el, Dom.NfAttrs());
+        while (a >= 0) {
+            if (IsEncoding(text, Dom.AttrAt(attrs, a, Dom.AfName()), Dom.AttrAt(attrs, a, Dom.AfNameSpan())) == 1) {
+                int v = Dom.AttrAt(attrs, a, Dom.AfValue());
+                int n = Dom.AttrAt(attrs, a, Dom.AfValueSpan());
+                if (IsTextHtml(text, v, n) == 1) {
+                    return 1;
+                }
+                if (IsXhtmlXml(text, v, n) == 1) {
+                    return 1;
+                }
+                return 0;
+            }
+            a = Dom.AttrAt(attrs, a, Dom.AfNext());
+        }
+        return 0;
+    }
+    internal static int HtmlPoint(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el) {
         // Is this element a place where HTML resumes? `annotation-xml` is
         // one only when its `encoding` says so, which is a check on an
         // attribute VALUE and the only one in the dispatcher.
@@ -2106,6 +2296,11 @@ public static class Tree {
             }
             return 0;
         }
+        if (space == Dom.NsMathml()) {
+            if (tag == Tags.TagAnnotationXml()) {
+                return EncodingIsHtml(nodes, attrs, text, el);
+            }
+        }
         return 0;
     }
     internal static int MathmlTextPoint(nome.Port.Cells nodes, int el) {
@@ -2114,7 +2309,7 @@ public static class Tree {
         }
         return Tags.TagHas(Dom.NodeAt(nodes, el, Dom.NfTag()), Tags.FlagMathmlText());
     }
-    public static int UseForeign(nome.Port.Cells nodes, nome.Port.Cells stack, nome.Port.Cells st) {
+    public static int UseForeign(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells st) {
         // Do the foreign rules apply to the token in hand?
         if (Stg(st, StForceHtml()) == 1) {
             return 0;
@@ -2155,7 +2350,7 @@ public static class Tree {
                 }
             }
         }
-        if (HtmlPoint(nodes, cur) == 1) {
+        if (HtmlPoint(nodes, attrs, text, cur) == 1) {
             if (k == TStart()) {
                 return 0;
             }
@@ -2424,7 +2619,7 @@ public static class Tree {
         }
         return 0;
     }
-    internal static int PopToHtml(nome.Port.Cells nodes, nome.Port.Cells stack) {
+    internal static int PopToHtml(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells stack) {
         // Back out of foreign content until an HTML element or an
         // integration point is current.
         int more = 1;
@@ -2434,7 +2629,7 @@ public static class Tree {
                 more = 0;
             } else if (Dom.NodeAt(nodes, cur, Dom.NfNs()) == Dom.NsHtml()) {
                 more = 0;
-            } else if (HtmlPoint(nodes, cur) == 1) {
+            } else if (HtmlPoint(nodes, attrs, text, cur) == 1) {
                 more = 0;
             } else if (MathmlTextPoint(nodes, cur) == 1) {
                 more = 0;
@@ -2496,7 +2691,7 @@ public static class Tree {
         }
         if (k == TStart()) {
             if (BreaksOut(b, toks, Stg(st, StAttrs()), Stg(st, StAttrsEnd()), tag) == 1) {
-                PopToHtml(nodes, stack);
+                PopToHtml(nodes, attrs, text, stack);
                 Sts(st, StForceHtml(), 1);
                 return 1;
             }
@@ -2510,17 +2705,55 @@ public static class Tree {
         }
         if (k == TEnd()) {
             if (tag == Tags.TagBr()) {
-                PopToHtml(nodes, stack);
+                PopToHtml(nodes, attrs, text, stack);
                 Sts(st, StForceHtml(), 1);
                 return 1;
             }
             if (tag == Tags.TagP()) {
-                PopToHtml(nodes, stack);
+                PopToHtml(nodes, attrs, text, stack);
                 Sts(st, StForceHtml(), 1);
                 return 1;
             }
             ForeignEnd(nodes, stack, tag);
             return 0;
+        }
+        return 0;
+    }
+    internal static int ClosesSelect(int tag) {
+        // The three start tags that close an open `<select>` instead of
+        // going inside it.
+        if (tag == Tags.TagInput()) {
+            return 1;
+        }
+        if (tag == Tags.TagKeygen()) {
+            return 1;
+        }
+        if (tag == Tags.TagTextarea()) {
+            return 1;
+        }
+        return 0;
+    }
+    internal static int VoidsFrameset(int tag) {
+        // The void elements that rule a `<frameset>` out. The spec names
+        // six, and the others -- `param`, `source`, `track`, `col`, and
+        // everything the head takes -- leave the flag alone.
+        if (tag == Tags.TagArea()) {
+            return 1;
+        }
+        if (tag == Tags.TagBr()) {
+            return 1;
+        }
+        if (tag == Tags.TagEmbed()) {
+            return 1;
+        }
+        if (tag == Tags.TagImg()) {
+            return 1;
+        }
+        if (tag == Tags.TagKeygen()) {
+            return 1;
+        }
+        if (tag == Tags.TagWbr()) {
+            return 1;
         }
         return 0;
     }
@@ -2695,6 +2928,13 @@ public static class Tree {
             Sts(st, StMode(), MInFrameset());
             return 0;
         }
+        if (ClosesSelect(tag) == 1) {
+            if (InScope(nodes, stack, Tags.TagSelect(), ScDefault()) == 1) {
+                PopThrough(nodes, stack, Tags.TagSelect());
+                ResetMode(nodes, stack, st);
+                return 1;
+            }
+        }
         if (tag == Tags.TagTextarea()) {
             InsertElement(b, nodes, attrs, text, stack, toks, st);
             Sts(st, StFramesetOk(), 0);
@@ -2721,7 +2961,9 @@ public static class Tree {
             ClosePIfOpenFor(tag, nodes, stack);
             InsertElement(b, nodes, attrs, text, stack, toks, st);
             PopNode(stack);
-            Sts(st, StFramesetOk(), 0);
+            if (VoidsFrameset(tag) == 1) {
+                Sts(st, StFramesetOk(), 0);
+            }
             return 0;
         }
         if (IsHeading(tag) == 1) {
@@ -3714,10 +3956,8 @@ public static class Tree {
             return 0;
         }
         if (k == TText()) {
-            if (WsOnly(b, Stg(st, StA()), Stg(st, StB())) == 1) {
-                InsertChars(b, nodes, text, stack, st);
-                return 0;
-            }
+            InsertWsChars(b, nodes, text, stack, st);
+            return 0;
         }
         if (k == TStart()) {
             if (tag == Tags.TagHtml()) {
@@ -3758,10 +3998,8 @@ public static class Tree {
             return 0;
         }
         if (k == TText()) {
-            if (WsOnly(b, Stg(st, StA()), Stg(st, StB())) == 1) {
-                InsertChars(b, nodes, text, stack, st);
-                return 0;
-            }
+            InsertWsChars(b, nodes, text, stack, st);
+            return 0;
         }
         if (k == TStart()) {
             if (tag == Tags.TagHtml()) {
@@ -3787,10 +4025,8 @@ public static class Tree {
             return 0;
         }
         if (k == TText()) {
-            if (WsOnly(b, Stg(st, StA()), Stg(st, StB())) == 1) {
-                InsertChars(b, nodes, text, stack, st);
-                return 0;
-            }
+            InsertWsChars(b, nodes, text, stack, st);
+            return 0;
         }
         if (k == TStart()) {
             if (Stg(st, StTag()) == Tags.TagHtml()) {
@@ -3913,7 +4149,7 @@ public static class Tree {
     }
     internal static int Dispatch(byte[] b, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells st, nome.Port.Cells afe, nome.Port.Cells toks) {
         // One token, in whatever mode is current. Answers reprocess.
-        if (UseForeign(nodes, stack, st) == 1) {
+        if (UseForeign(nodes, attrs, text, stack, st) == 1) {
             return ModeForeign(b, nodes, attrs, text, stack, st, afe, toks);
         }
         int m = Stg(st, StMode());
@@ -4080,10 +4316,25 @@ public static class Tree {
                 Sts(st, StSkipLf(), 0);
                 if (k == TText()) {
                     if (nome.Port.CellsAt(toks, i + 2) > 0) {
-                        if (nome.Port.BlobU8(b, nome.Port.CellsAt(toks, i + 1)) == 10) {
-                            Sts(st, StA(), nome.Port.CellsAt(toks, i + 1) + 1);
-                            Sts(st, StB(), nome.Port.CellsAt(toks, i + 2) - 1);
-                            if (nome.Port.CellsAt(toks, i + 2) == 1) {
+                        int tat = nome.Port.CellsAt(toks, i + 1);
+                        int tspan = nome.Port.CellsAt(toks, i + 2);
+                        int c0 = nome.Port.BlobU8(b, tat);
+                        int eat = 0;
+                        if (c0 == 10) {
+                            eat = 1;
+                        }
+                        if (c0 == 13) {
+                            eat = 1;
+                            if (tspan > 1) {
+                                if (nome.Port.BlobU8(b, tat + 1) == 10) {
+                                    eat = 2;
+                                }
+                            }
+                        }
+                        if (eat > 0) {
+                            Sts(st, StA(), tat + eat);
+                            Sts(st, StB(), tspan - eat);
+                            if (tspan == eat) {
                                 k = TNothing();
                             }
                         }
@@ -4093,7 +4344,7 @@ public static class Tree {
             Sts(st, StKind(), k);
             if (k == TCharref()) {
                 if (Stg(st, StA()) == 0) {
-                    if (UseForeign(nodes, stack, st) == 0) {
+                    if (UseForeign(nodes, attrs, text, stack, st) == 0) {
                         k = TNothing();
                         Sts(st, StKind(), k);
                     }

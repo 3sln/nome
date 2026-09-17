@@ -346,11 +346,21 @@
     (while (< i end)
       (let [^I32 size (utf8-size b i end)
             ^I32 cp (utf8-cp b i end)]
-        (if (== lower 1)
-          (cells-push text (lower-cp cp))
-          (if (== lower 2)
-            (cells-push text (nul-fix cp))
-            (cells-push text cp)))
+        ;; NEWLINE NORMALISATION, which the spec does to the INPUT STREAM
+        ;; before anything looks at it: a CR becomes an LF, and an LF that
+        ;; follows a CR is dropped. It is done here because a `Blob` is
+        ;; read-only and every character that reaches the tree comes through
+        ;; this function -- text, comments, CDATA and attribute values alike.
+        (if (== cp 13)
+          (do (cells-push text 10)
+              (if (< (+ i 1) end)
+                (if (== (blob-u8 b (+ i 1)) 10)
+                  (set i (+ i 1)))))
+          (if (== lower 1)
+            (cells-push text (lower-cp cp))
+            (if (== lower 2)
+              (cells-push text (nul-fix cp))
+              (cells-push text cp))))
         (set i (+ i size))))
     (return at)))
 

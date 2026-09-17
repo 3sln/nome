@@ -447,7 +447,14 @@ func TextSpan(text *port.Cells, b []byte, from int32, span int32, lower int32) i
 	for i < end {
 		var size int32 = Utf8Size(b, i, end)
 		var cp int32 = Utf8Cp(b, i, end)
-		if lower == 1 {
+		if cp == 13 {
+			port.CellsPush(text, 10)
+			if (i + 1) < end {
+				if port.BlobU8(b, i+1) == 10 {
+					i += 1
+				}
+			}
+		} else if lower == 1 {
 			port.CellsPush(text, LowerCp(cp))
 		} else if lower == 2 {
 			port.CellsPush(text, NulFix(cp))
