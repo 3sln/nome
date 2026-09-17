@@ -2608,15 +2608,21 @@ func chanValue(mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *po
 func RgbFunction(out *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *port.Cells, b []byte, toks *port.Cells, i int32, n int32, legacy int32) int32 {
 	// `rgb(…)` and `rgba(…)`, in both syntaxes. Answers the kind.
 	//
-	// ALL THREE CHANNELS MUST AGREE about number or percentage, which
-	// the spec requires for the legacy syntax and which `rgb(0, 0%,
-	// 0)` violates -- a mixture is not a colour.
+	// THE LEGACY SYNTAX MAKES ALL THREE CHANNELS AGREE about number or
+	// percentage, and THE MODERN ONE DOES NOT. Color 4's grammar is
+	// `[<number> | <percentage> | none]{3}`, one choice per component,
+	// so `rgb(0% 0 0%)` is a colour and `rgb(0%, 0, 0%)` is not.
+	//
+	// This file used to require agreement in both, with a comment
+	// saying the spec requires it -- which is true of the comma form
+	// and was applied to the space form as well. A WPT row asking for
+	// `rgb(0% 0 0% / …)` is what found it.
 	var a1 int32 = noSpace(toks, i, n)
 	if a1 >= n {
 		return CkNone()
 	}
-	var kind int32 = chanKind(mprog, mops, mstack, mctx, b, toks, a1, n)
-	if kind < 0 {
+	var k1 int32 = chanKind(mprog, mops, mstack, mctx, b, toks, a1, n)
+	if k1 < 0 {
 		return CkNone()
 	}
 	var c1 int32 = chanValue(mprog, mops, mstack, mctx, b, toks, a1, n)
@@ -2626,7 +2632,8 @@ func RgbFunction(out *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *p
 	if a2 < 0 {
 		return CkNone()
 	}
-	if chanKind(mprog, mops, mstack, mctx, b, toks, a2, n) != kind {
+	var k2 int32 = chanKind(mprog, mops, mstack, mctx, b, toks, a2, n)
+	if k2 < 0 {
 		return CkNone()
 	}
 	var c2 int32 = chanValue(mprog, mops, mstack, mctx, b, toks, a2, n)
@@ -2636,8 +2643,17 @@ func RgbFunction(out *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *p
 	if a3 < 0 {
 		return CkNone()
 	}
-	if chanKind(mprog, mops, mstack, mctx, b, toks, a3, n) != kind {
+	var k3 int32 = chanKind(mprog, mops, mstack, mctx, b, toks, a3, n)
+	if k3 < 0 {
 		return CkNone()
+	}
+	if sep1 >= 0 {
+		if k2 != k1 {
+			return CkNone()
+		}
+		if k3 != k1 {
+			return CkNone()
+		}
 	}
 	if bothOrNeither(sep1, sep2) != 1 {
 		return CkNone()
@@ -2648,7 +2664,7 @@ func RgbFunction(out *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *p
 	if alpha < 0 {
 		return CkNone()
 	}
-	return pushRgba(out, toChan(c1, kind), toChan(c2, kind), toChan(c3, kind), alpha)
+	return pushRgba(out, toChan(c1, k1), toChan(c2, k2), toChan(c3, k3), alpha)
 }
 
 func toChan(v int32, kind int32) int32 {
@@ -2802,20 +2818,41 @@ func matchingParen(toks *port.Cells, i int32, n int32) int32 {
 }
 
 func ParseColor(out *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *port.Cells, b []byte, toks *port.Cells) int32 {
-	// A whole colour value. Answers the kind and, for an rgba, pushes
-	// `r g b a` -- alpha at `alpha-one`.
+	// A whole token list as one colour, WITH NO CONTEXT.
 	//
-	// `currentcolor` IS NOT A COLOUR, it is a reference to the
-	// inherited one, so it gets a kind rather than a sentinel triple.
-	// A print engine still has to resolve it, just not here.
+	// THE CONTEXT IS EMPTIED HERE AND NOT IN THE RANGE DOOR, which is
+	// the difference between the two: a bare colour value has no
+	// element, so it has no font and no containing block, and every
+	// relative unit inside a `calc()` in one of its channels is
+	// unresolvable. A colour reached through the cascade DOES have an
+	// element, and passes the context that element gives it -- which
+	// is what makes `sign(1em - 10px)` mean something.
+	//
+	// Emptied rather than assumed empty, because `eval-math` indexes
+	// the context by kind and a short one would be read off the end.
 	port.CellsDrop(mctx, 0)
 	var c int32 = 0
 	for c < CtxSize() {
 		port.CellsPush(mctx, 0)
 		c += 1
 	}
-	var n int32 = port.CellsLen(toks)
-	var i int32 = noSpace(toks, 0, n)
+	return ParseColorRange(out, mprog, mops, mstack, mctx, b, toks, 0, port.CellsLen(toks))
+}
+
+func ParseColorRange(out *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *port.Cells, b []byte, toks *port.Cells, from int32, n int32) int32 {
+	// A whole colour value. Answers the kind and, for an rgba, pushes
+	// `r g b a` -- alpha at `alpha-one`.
+	//
+	// A RANGE, because a declaration is a range: the cascade's winner
+	// names a token span inside a sheet, not a sheet of its own. The
+	// whole-list door above is what a corpus of bare values wants and
+	// is written in terms of this one, so there is no second reading
+	// of the same grammar.
+	//
+	// `currentcolor` IS NOT A COLOUR, it is a reference to the
+	// inherited one, so it gets a kind rather than a sentinel triple.
+	// A print engine still has to resolve it, just not here.
+	var i int32 = noSpace(toks, from, n)
 	if i >= n {
 		return CkNone()
 	}

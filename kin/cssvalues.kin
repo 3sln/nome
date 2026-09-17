@@ -103,6 +103,7 @@
 (declarefn hsl-m2)
 (declarefn hsl-chan)
 (declarefn hwb-function)
+(declarefn parse-color-range)
 (declarefn hwb-amount)
 (declarefn hwb-chan)
 (declarefn name-eq4)
@@ -1928,14 +1929,20 @@
                                ^I32 n ^I32 legacy]
   (comment "`rgb(…)` and `rgba(…)`, in both syntaxes. Answers the kind.")
   (comment "")
-  (comment "ALL THREE CHANNELS MUST AGREE about number or percentage, which")
-  (comment "the spec requires for the legacy syntax and which `rgb(0, 0%,")
-  (comment "0)` violates -- a mixture is not a colour.")
+  (comment "THE LEGACY SYNTAX MAKES ALL THREE CHANNELS AGREE about number or")
+  (comment "percentage, and THE MODERN ONE DOES NOT. Color 4's grammar is")
+  (comment "`[<number> | <percentage> | none]{3}`, one choice per component,")
+  (comment "so `rgb(0% 0 0%)` is a colour and `rgb(0%, 0, 0%)` is not.")
+  (comment "")
+  (comment "This file used to require agreement in both, with a comment")
+  (comment "saying the spec requires it -- which is true of the comma form")
+  (comment "and was applied to the space form as well. A WPT row asking for")
+  (comment "`rgb(0% 0 0% / …)` is what found it.")
   (let [^I32 a1 (no-space toks i n)]
     (if (>= a1 n)
       (return (ck-none)))
-    (let [^I32 kind (chan-kind mprog mops mstack mctx b toks a1 n)]
-      (if (< kind 0)
+    (let [^I32 k1 (chan-kind mprog mops mstack mctx b toks a1 n)]
+      (if (< k1 0)
         (return (ck-none)))
       (let [^I32 c1 (chan-value mprog mops mstack mctx b toks a1 n)
             ^I32 e1 (comp-end toks a1 n)
@@ -1943,27 +1950,37 @@
             ^I32 a2 (next-channel toks e1 n sep1 legacy)]
         (if (< a2 0)
           (return (ck-none)))
-        (if (!= (chan-kind mprog mops mstack mctx b toks a2 n) kind)
-          (return (ck-none)))
-        (let [^I32 c2 (chan-value mprog mops mstack mctx b toks a2 n)
-              ^I32 e2 (comp-end toks a2 n)
-              ^I32 sep2 (comma-at toks e2 n)
-              ^I32 a3 (next-channel toks e2 n sep2 legacy)]
-          (if (< a3 0)
+        (let [^I32 k2 (chan-kind mprog mops mstack mctx b toks a2 n)]
+          (if (< k2 0)
             (return (ck-none)))
-          (if (!= (chan-kind mprog mops mstack mctx b toks a3 n) kind)
-            (return (ck-none)))
-          ;; THE TWO SYNTAXES MAY NOT BE MIXED: either both separators were
-          ;; commas or neither was.
-          (if (!= (both-or-neither sep1 sep2) 1)
-            (return (ck-none)))
-          (let [^I32 c3 (chan-value mprog mops mstack mctx b toks a3 n)
-                ^I32 e3 (comp-end toks a3 n)
-                ^I32 alpha (tail-alpha mprog mops mstack mctx b toks e3 n sep1)]
-            (if (< alpha 0)
+          (let [^I32 c2 (chan-value mprog mops mstack mctx b toks a2 n)
+                ^I32 e2 (comp-end toks a2 n)
+                ^I32 sep2 (comma-at toks e2 n)
+                ^I32 a3 (next-channel toks e2 n sep2 legacy)]
+            (if (< a3 0)
               (return (ck-none)))
-            (return (push-rgba out (to-chan c1 kind) (to-chan c2 kind)
-                               (to-chan c3 kind) alpha))))))))
+            (let [^I32 k3 (chan-kind mprog mops mstack mctx b toks a3 n)]
+              (if (< k3 0)
+                (return (ck-none)))
+              ;; COMMAS ARE WHAT MAKE IT LEGACY, and `sep1` is where that is
+              ;; known: a comma after the first channel means the whole
+              ;; function is the legacy form, and the legacy form is the one
+              ;; that requires one kind throughout.
+              (if (>= sep1 0)
+                (do (if (!= k2 k1) (return (ck-none)))
+                    (if (!= k3 k1) (return (ck-none)))))
+              ;; THE TWO SYNTAXES MAY NOT BE MIXED: either both separators
+              ;; were commas or neither was.
+              (if (!= (both-or-neither sep1 sep2) 1)
+                (return (ck-none)))
+              (let [^I32 c3 (chan-value mprog mops mstack mctx b toks a3 n)
+                    ^I32 e3 (comp-end toks a3 n)
+                    ^I32 alpha (tail-alpha mprog mops mstack mctx b toks e3 n
+                                           sep1)]
+                (if (< alpha 0)
+                  (return (ck-none)))
+                (return (push-rgba out (to-chan c1 k1) (to-chan c2 k2)
+                                   (to-chan c3 k3) alpha))))))))))
 
 (defn ^I32 to-chan [^I32 v ^I32 kind]
   (if (== kind 1)
@@ -2073,24 +2090,44 @@
 (defn ^:pub ^I32 parse-color [^:mut ^Cells out ^:mut ^Cells mprog
                               ^:mut ^Cells mops ^:mut ^Cells mstack
                               ^:mut ^Cells mctx ^Blob b ^Cells toks]
-  (comment "A whole colour value. Answers the kind and, for an rgba, pushes")
-  (comment "`r g b a` -- alpha at `alpha-one`.")
+  (comment "A whole token list as one colour, WITH NO CONTEXT.")
   (comment "")
-  (comment "`currentcolor` IS NOT A COLOUR, it is a reference to the")
-  (comment "inherited one, so it gets a kind rather than a sentinel triple.")
-  (comment "A print engine still has to resolve it, just not here.")
-  ;; THE MATH LAYER'S CONTEXT IS EMPTY HERE, and filled rather than assumed:
-  ;; `eval-math` indexes it by kind, so a short one would be read off the end.
-  ;; Empty is the right content as well as the right length -- a colour has no
-  ;; font and no containing block, so every relative unit inside a `calc()`
-  ;; here is unresolvable, which is what `chan-kind` turns into a refusal.
+  (comment "THE CONTEXT IS EMPTIED HERE AND NOT IN THE RANGE DOOR, which is")
+  (comment "the difference between the two: a bare colour value has no")
+  (comment "element, so it has no font and no containing block, and every")
+  (comment "relative unit inside a `calc()` in one of its channels is")
+  (comment "unresolvable. A colour reached through the cascade DOES have an")
+  (comment "element, and passes the context that element gives it -- which")
+  (comment "is what makes `sign(1em - 10px)` mean something.")
+  (comment "")
+  (comment "Emptied rather than assumed empty, because `eval-math` indexes")
+  (comment "the context by kind and a short one would be read off the end.")
   (cells-drop mctx 0)
   (let [^:mut ^I32 c 0]
     (while (< c (ctx-size))
       (do (cells-push mctx 0)
           (set c (+ c 1)))))
-  (let [^I32 n (cells-len toks)
-        ^I32 i (no-space toks 0 n)]
+  (return (parse-color-range out mprog mops mstack mctx b toks 0
+                             (cells-len toks))))
+
+(defn ^:pub ^I32 parse-color-range [^:mut ^Cells out ^:mut ^Cells mprog
+                                    ^:mut ^Cells mops ^:mut ^Cells mstack
+                                    ^:mut ^Cells mctx ^Blob b ^Cells toks
+                                    ^I32 from ^I32 n]
+  (comment "A whole colour value. Answers the kind and, for an rgba, pushes")
+  (comment "`r g b a` -- alpha at `alpha-one`.")
+  (comment "")
+  (comment "A RANGE, because a declaration is a range: the cascade's winner")
+  (comment "names a token span inside a sheet, not a sheet of its own. The")
+  (comment "whole-list door above is what a corpus of bare values wants and")
+  (comment "is written in terms of this one, so there is no second reading")
+  (comment "of the same grammar.")
+  (comment "")
+  (comment "`currentcolor` IS NOT A COLOUR, it is a reference to the")
+  (comment "inherited one, so it gets a kind rather than a sentinel triple.")
+  (comment "A print engine still has to resolve it, just not here.")
+  ;; THE CONTEXT IS THE CALLER'S, whatever it holds. See `parse-color`.
+  (let [^I32 i (no-space toks from n)]
     (if (>= i n)
       (return (ck-none)))
     (let [^I32 k (cells-at toks i)]

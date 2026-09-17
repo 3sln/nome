@@ -2428,15 +2428,21 @@ pub(crate) fn chan_value(mut mprog: &mut crate::port::Cells, mut mops: &mut crat
 pub fn rgb_function(mut out: &mut crate::port::Cells, mut mprog: &mut crate::port::Cells, mut mops: &mut crate::port::Cells, mut mstack: &mut crate::port::Cells, mctx: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, i: i32, n: i32, legacy: i32) -> i32 {
     // `rgb(…)` and `rgba(…)`, in both syntaxes. Answers the kind.
     // 
-    // ALL THREE CHANNELS MUST AGREE about number or percentage, which
-    // the spec requires for the legacy syntax and which `rgb(0, 0%,
-    // 0)` violates -- a mixture is not a colour.
+    // THE LEGACY SYNTAX MAKES ALL THREE CHANNELS AGREE about number or
+    // percentage, and THE MODERN ONE DOES NOT. Color 4's grammar is
+    // `[<number> | <percentage> | none]{3}`, one choice per component,
+    // so `rgb(0% 0 0%)` is a colour and `rgb(0%, 0, 0%)` is not.
+    // 
+    // This file used to require agreement in both, with a comment
+    // saying the spec requires it -- which is true of the comma form
+    // and was applied to the space form as well. A WPT row asking for
+    // `rgb(0% 0 0% / …)` is what found it.
     let a1: i32 = no_space(toks, i, n);
     if a1 >= n {
         return ck_none();
     }
-    let kind: i32 = chan_kind(mprog, mops, mstack, mctx, b, toks, a1, n);
-    if kind < 0 {
+    let k1: i32 = chan_kind(mprog, mops, mstack, mctx, b, toks, a1, n);
+    if k1 < 0 {
         return ck_none();
     }
     let c1: i32 = chan_value(mprog, mops, mstack, mctx, b, toks, a1, n);
@@ -2446,7 +2452,8 @@ pub fn rgb_function(mut out: &mut crate::port::Cells, mut mprog: &mut crate::por
     if a2 < 0 {
         return ck_none();
     }
-    if chan_kind(mprog, mops, mstack, mctx, b, toks, a2, n) != kind {
+    let k2: i32 = chan_kind(mprog, mops, mstack, mctx, b, toks, a2, n);
+    if k2 < 0 {
         return ck_none();
     }
     let c2: i32 = chan_value(mprog, mops, mstack, mctx, b, toks, a2, n);
@@ -2456,8 +2463,17 @@ pub fn rgb_function(mut out: &mut crate::port::Cells, mut mprog: &mut crate::por
     if a3 < 0 {
         return ck_none();
     }
-    if chan_kind(mprog, mops, mstack, mctx, b, toks, a3, n) != kind {
+    let k3: i32 = chan_kind(mprog, mops, mstack, mctx, b, toks, a3, n);
+    if k3 < 0 {
         return ck_none();
+    }
+    if sep1 >= 0 {
+        if k2 != k1 {
+            return ck_none();
+        }
+        if k3 != k1 {
+            return ck_none();
+        }
     }
     if both_or_neither(sep1, sep2) != 1 {
         return ck_none();
@@ -2468,7 +2484,7 @@ pub fn rgb_function(mut out: &mut crate::port::Cells, mut mprog: &mut crate::por
     if alpha < 0 {
         return ck_none();
     }
-    return push_rgba(out, to_chan(c1, kind), to_chan(c2, kind), to_chan(c3, kind), alpha);
+    return push_rgba(out, to_chan(c1, k1), to_chan(c2, k2), to_chan(c3, k3), alpha);
 }
 pub(crate) fn to_chan(v: i32, kind: i32) -> i32 {
     if kind == 1 {
@@ -2614,20 +2630,40 @@ pub(crate) fn matching_paren(toks: &mut crate::port::Cells, i: i32, n: i32) -> i
     return -1;
 }
 pub fn parse_color(mut out: &mut crate::port::Cells, mut mprog: &mut crate::port::Cells, mut mops: &mut crate::port::Cells, mut mstack: &mut crate::port::Cells, mut mctx: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells) -> i32 {
-    // A whole colour value. Answers the kind and, for an rgba, pushes
-    // `r g b a` -- alpha at `alpha-one`.
+    // A whole token list as one colour, WITH NO CONTEXT.
     // 
-    // `currentcolor` IS NOT A COLOUR, it is a reference to the
-    // inherited one, so it gets a kind rather than a sentinel triple.
-    // A print engine still has to resolve it, just not here.
+    // THE CONTEXT IS EMPTIED HERE AND NOT IN THE RANGE DOOR, which is
+    // the difference between the two: a bare colour value has no
+    // element, so it has no font and no containing block, and every
+    // relative unit inside a `calc()` in one of its channels is
+    // unresolvable. A colour reached through the cascade DOES have an
+    // element, and passes the context that element gives it -- which
+    // is what makes `sign(1em - 10px)` mean something.
+    // 
+    // Emptied rather than assumed empty, because `eval-math` indexes
+    // the context by kind and a short one would be read off the end.
     crate::port::cells_drop(mctx, 0);
     let mut c: i32 = 0;
     while c < ctx_size() {
         crate::port::cells_push(mctx, 0);
         c += 1;
     }
-    let n: i32 = crate::port::cells_len(toks);
-    let i: i32 = no_space(toks, 0, n);
+    return parse_color_range(out, mprog, mops, mstack, mctx, b, toks, 0, crate::port::cells_len(toks));
+}
+pub fn parse_color_range(mut out: &mut crate::port::Cells, mut mprog: &mut crate::port::Cells, mut mops: &mut crate::port::Cells, mut mstack: &mut crate::port::Cells, mut mctx: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, from: i32, n: i32) -> i32 {
+    // A whole colour value. Answers the kind and, for an rgba, pushes
+    // `r g b a` -- alpha at `alpha-one`.
+    // 
+    // A RANGE, because a declaration is a range: the cascade's winner
+    // names a token span inside a sheet, not a sheet of its own. The
+    // whole-list door above is what a corpus of bare values wants and
+    // is written in terms of this one, so there is no second reading
+    // of the same grammar.
+    // 
+    // `currentcolor` IS NOT A COLOUR, it is a reference to the
+    // inherited one, so it gets a kind rather than a sentinel triple.
+    // A print engine still has to resolve it, just not here.
+    let i: i32 = no_space(toks, from, n);
     if i >= n {
         return ck_none();
     }

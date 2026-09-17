@@ -22,6 +22,19 @@ import (
 )
 
 // answer runs one input through the tokenizer and the value layer.
+//
+// THE CONTEXT IS WPT'S DEFAULT, sixteen pixels, and it has to be: 38 of these
+// rows are `sign(1em - 10px)` inside a channel, which the tests use precisely
+// to make a colour depend on one. With no context that is unresolvable and
+// the row is a deferral; with 16px it is `+1`, and
+// `hsl(calc(50deg + (sign(1em - 10px) * 10deg)), ...)` is hue 60 as the
+// expectation says. So the sixteen is not a convenience -- it is the
+// condition the expectations were written under, and reading it back off them
+// is what says so.
+//
+// The root size is the same sixteen, and the viewport is left at zero because
+// no row here uses a viewport unit. The six rows that use CONTAINER units
+// stay deferred, because the length context has no slot for one.
 func answer(src string) string {
 	b := []byte(src)
 	toks := port.NewCells()
@@ -29,7 +42,9 @@ func answer(src string) string {
 	out := port.NewCells()
 	mp, mo := port.NewCells(), port.NewCells()
 	ms, mc := port.NewCells(), port.NewCells()
-	switch cssvalues.ParseColor(out, mp, mo, ms, mc, b, toks) {
+	cssvalues.CtxFill(mc, 16*64, 16*64, 0, 0, 0, 0, 0, 0, 0)
+	switch cssvalues.ParseColorRange(out, mp, mo, ms, mc, b, toks, 0,
+		port.CellsLen(toks)) {
 	case cssvalues.CkCurrent():
 		return "currentcolor"
 	case cssvalues.CkRgba():

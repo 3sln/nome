@@ -1499,10 +1499,17 @@ live with it.
     `sign()`. The strategy rides in the opcode, which keeps the operator
     stack two cells wide and keeps the argument count counting arguments.
     Gate: `bb lengths` — 340 of 340 over five vendored WPT files.
-  - [ ] An angle value type. Nothing consumes one yet — `hsl()` reads its own
-    hue, correctly, because a hue wraps and a rotation does not — so the scale
-    to carry a degree at has no requirement to be chosen against until
-    transforms and gradients land. Twelve corpus rows are waiting on it.
+  - [ ] **An angle value type in the MATH LAYER, and a percentage one.** No
+    longer "nothing consumes one yet" — P2.17 gave it a consumer and the
+    colour corpus now names both. `eval-math` has exactly two sorts,
+    `ev-number` and `ev-length`: a `calc()` whose result is an angle has no
+    sort to be, and a percentage inside one resolves against a LENGTH basis,
+    which is right for `width` and wrong for a colour channel, whose
+    percentage is a fraction of its own range. **29 vendored WPT rows are
+    waiting on the two of them** — `bb color` names them in two deferral
+    categories — and a hue read through a math function needs the angle sort
+    plus `angle-degrees` taking the arenas, which it does not, deliberately.
+    Widening the sorts is one piece of work and it unblocks all of them.
   - [ ] `sqrt()`, `pow()`, `hypot()`, `exp()`, `log()` and the trigonometric
     functions. Not integer work: SPEC §7 has to say what their evaluation
     order and rounding are, across four languages, before any is written.
@@ -2055,10 +2062,24 @@ live with it.
         Fonts, which is not in any data file nome vendors, so it wants
         either a source to generate from or an explicit decision to type it.
         Until then `font-size: large` answers no length.
-      - [ ] **Keyword and colour computed values.** `display: block`
-        computes to `block`; a colour already parses to an absolute form in
-        `cssvalues` and is not joined up. This step only does lengths and
-        numbers.
+      - [x] **A colour value reached through the cascade can be resolved
+        against a context.** `cssvalues/parse-color-range` takes a token
+        range and the CALLER'S context, and `parse-color` — the bare-value
+        door — is what empties it. A bare colour has no element and so no
+        font; one reached through the cascade has both. That un-deferred 38
+        vendored WPT rows, 9 of which pass; the other 29 are waiting on the
+        math layer's missing sorts, named under P2.11. See D210.
+      - [ ] **Keyword and colour computed values joined to `bb absolute`.**
+        `display: block` computes to `block`, and `bb absolute` prints
+        `?no length` for anything that is not a length or a number. The
+        colour path exists and is exercised by `bb color`, not by the
+        end-to-end gate.
+      - [ ] **`currentcolor`**, whose computed value CSS Color 3 and Color 4
+        describe differently — Color 3 makes it the computed `color`, Color 4
+        makes it compute to itself and resolve at use. Three WPT rows are
+        deferred on it. Which reading applies decides whether an inheriting
+        child resolves it against its own `color` or its parent's, so it is
+        not a detail to pick by guess.
       - [ ] **A percentage that STAYS a percentage.** A computed
         `width: 50%` is `50%` in CSS; resolving it is the USED value's job.
         `bb absolute` resolves one when a basis is supplied, which is the
@@ -2436,6 +2457,8 @@ would rather kin stayed still).
 | [ ] | D207 | Two harnesses had the property row's WIDTH TYPED INTO THEM, and adding a field is what found it | `kin/scripts/tables` divided the cell count by 7 and `kin/scripts/props.go` did the same in three places. Taking the row to 8 made the first report 565 rows against 495 -- a failure with the right cause and entirely the wrong number -- and made the second walk 565 rows of a 495-row table and panic. Both now derive the width: the gate reads the `:stride` declared next to the data, and the harness uses the last field's index plus one, which `nome.propname` declares. A number that exists in two places is a number that will eventually exist in two versions, and a GATE holding the second copy is the worst place for it -- it was reporting a real disagreement between two tables that did agree |
 | [ ] | D208 | The FONT-SIZE CHAIN is the host's loop, and `abs-length` takes a TOKEN RANGE rather than a declaration | `font-size: 2em` is twice the PARENT's computed size, so an element's own size is not knowable until its ancestors' are -- and the cascade's winner names a SHEET, which kin has no way to index into because each sheet is its own set of arenas. So the split is D190's again: the host walks the document in order and knows which sheet a winner came from, kin knows what to do with the tokens. `ctx-fill` is the other half of the same boundary -- the three fallbacks CSS Values 4 states (`ex` and `ch` at half an em, `ic` at one em) are derived once in kin so that four hosts cannot derive them four ways, and `cap` and `lh` stay parameters because the spec's fallback for one is a font metric and the other is a cascade answer |
 | [ ] | D209 | A declaration is computed in the context of THE ELEMENT IT WAS WRITTEN ON, not the element asking -- a design error the corpus caught before it shipped | Inheritance passes the COMPUTED value, so with `#a { font-size: 10px; letter-spacing: 1em }` an inheriting child whose font size is 20px has letter-spacing 10px: the `1em` was resolved where it was written. The obvious implementation resolves the winning declaration in the ASKING element's context and answers 20px, and every other row in the corpus passes against it. The fix needed nothing remembered -- the style arena row already names the element the declaration was found on, so the context is looked up by that. It is the kind of error that would have surfaced as a layout bug three phases later, and what found it was writing the row for the case that distinguishes them |
+| [ ] | D210 | A BARE colour value has no context and one reached through the CASCADE has one, and the bare-value door is what empties the context | `parse-color` used to zero the math context with a comment saying a colour has no font and no containing block. That is true of a colour value on its own and false of one the cascade found on an element -- and the WPT computed-value tests are built on the difference: 38 rows put `sign(1em - 10px)` inside a channel precisely to make a colour depend on a font size. So the zeroing moved to `parse-color`, the whole-list door, and `parse-color-range` takes a token range and whatever context the caller holds. The range is what a declaration is, for the reason D208 gives. The 16px the colour gate supplies is not a convenience either: it is READ BACK OFF THE EXPECTATIONS -- a hue of 60 from `calc(50deg + sign(1em - 10px) * 10deg)` says the sign is +1, so `1em` exceeds `10px` |
+| [ ] | D211 | The LEGACY comma syntax of `rgb()` requires its three components to agree about number or percentage and THE MODERN SPACE SYNTAX DOES NOT | Color 4's grammar is `[<number> | <percentage> | none]{3}`, one choice per component, so `rgb(0% 0 0%)` is a colour and `rgb(0%, 0, 0%)` is not. nome required agreement in both, under a comment that said the spec requires it -- which is true of the comma form and was applied to the space form as well, so a correct reading of half the rule was generalised to the whole of it. A vendored row asking for `rgb(0% 0 0% / …)` is what found it, and the commas are where the distinction already lived: `sep1` says which form it is. Mutation testing pins it from both sides -- requiring agreement everywhere loses that row, requiring it nowhere loses four |
 | [ ] | D126 | The flattened tree answers a node's CHILDREN, not its successor | A flattened `next sibling` would have to know how the node was reached -- as a slot's assignment or as a plain child -- and there is nowhere to keep that. Children at a time needs no memory of the walk, and it is the shape layout wants: a box tree is built from a node's children |
 | [ ] | D125 | A slot's assignment is stored ONE WAY and derived the other | `slotof[n]` is the slot a node went to; a slot's list is the host's children whose `slotof` is that slot, in tree order. Storing the list as well would be storing the same fact twice, and two copies of a fact are a chance for them to disagree -- which is the bug an arena is supposed to make impossible |
 | [ ] | D124 | A pipeline's exit status is the gate, and reading its tail is not | The identity gate had been failing on the Rust arm for a commit, because `check … \| tail -3` shows three of four targets and the pipeline's status is `tail`'s. The rule is to read what the gate RETURNS; a gate whose output is skimmed is a gate that has been turned off |

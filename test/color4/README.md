@@ -42,13 +42,40 @@ sees is a corpus chosen to agree with the implementation.
   nome's answer *and* a serialiser for the non-legacy spaces.
 * **Another colour space** in the expectation — `color(srgb …)` and the
   Lab/OKLab family — which needs the conversions.
-* **A relative length or a container query unit** in the input, which needs
-  the cascade's resolution context (P2.17).
+* **A container query unit** in the input, which needs a container and so
+  needs P2.19. A relative length used to be here too, and is not any more:
+  38 rows are `sign(1em - 10px)` inside a channel, which the tests use
+  precisely to make a colour depend on a context, and `kin/scripts/color.go`
+  now supplies the 16px one the expectations were written under. Reading that
+  sixteen back off the expectations is what says it is the right number:
+  `hsl(calc(50deg + (sign(1em - 10px) * 10deg)), …)` is hue 60, so the sign
+  is `+1`, so `1em` is more than `10px`.
+* **An angle or a percentage inside a math function.** nome's math layer has
+  exactly two sorts, a number and a length. A `calc()` whose result is an
+  angle has no sort to be, and a percentage inside one resolves against a
+  *length* basis — which is right for `width` and wrong for a colour channel,
+  whose percentage is a fraction of its own range. Both are refused rather
+  than guessed at, and both are properties of the input rather than of
+  whether the row happens to pass.
+* **A math function where an `hsl()` or `hwb()` component goes**, which is
+  the same gap from the other side: `angle-degrees` reads a hue straight off
+  its token, so even `hsl(calc(50 + 10), …)` is unreachable. These rows also
+  want Color 4's bare-number components, which this build deliberately does
+  not take yet, so the two land together.
 * **`currentcolor`**, whose expectation is the *inherited* colour: the
   container sets `color: rgb(255, 0, 0)` and the row asks what that computes
   to. `parse-color` answers `currentcolor`, correctly; the question is the
   cascade's.
 * **`var()`**, which needs custom property substitution (P2.18).
+
+**One row found a real divergence rather than a gap.** `rgb(0% 0 0% / …)`
+mixes a percentage and a number component, which Color 4's grammar allows —
+it is `[<number> | <percentage> | none]{3}`, one choice per component — and
+nome refused. The code required agreement in *both* syntaxes, with a comment
+saying the spec requires it, which is true of the legacy comma form and was
+applied to the space form as well. Now the agreement is required only when
+commas are used. Mutation testing both ways: requiring it everywhere loses
+that row, requiring it nowhere loses four.
 
 A row nome answers differently **on purpose** is not deferred — it is named
 one by one in `exclusions.txt`, which is the file for a divergence rather than

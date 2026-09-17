@@ -2429,15 +2429,21 @@ public static class Cssvalues {
     public static int RgbFunction(nome.Port.Cells @out, nome.Port.Cells mprog, nome.Port.Cells mops, nome.Port.Cells mstack, nome.Port.Cells mctx, byte[] b, nome.Port.Cells toks, int i, int n, int legacy) {
         // `rgb(…)` and `rgba(…)`, in both syntaxes. Answers the kind.
         // 
-        // ALL THREE CHANNELS MUST AGREE about number or percentage, which
-        // the spec requires for the legacy syntax and which `rgb(0, 0%,
-        // 0)` violates -- a mixture is not a colour.
+        // THE LEGACY SYNTAX MAKES ALL THREE CHANNELS AGREE about number or
+        // percentage, and THE MODERN ONE DOES NOT. Color 4's grammar is
+        // `[<number> | <percentage> | none]{3}`, one choice per component,
+        // so `rgb(0% 0 0%)` is a colour and `rgb(0%, 0, 0%)` is not.
+        // 
+        // This file used to require agreement in both, with a comment
+        // saying the spec requires it -- which is true of the comma form
+        // and was applied to the space form as well. A WPT row asking for
+        // `rgb(0% 0 0% / …)` is what found it.
         int a1 = NoSpace(toks, i, n);
         if (a1 >= n) {
             return CkNone();
         }
-        int kind = ChanKind(mprog, mops, mstack, mctx, b, toks, a1, n);
-        if (kind < 0) {
+        int k1 = ChanKind(mprog, mops, mstack, mctx, b, toks, a1, n);
+        if (k1 < 0) {
             return CkNone();
         }
         int c1 = ChanValue(mprog, mops, mstack, mctx, b, toks, a1, n);
@@ -2447,7 +2453,8 @@ public static class Cssvalues {
         if (a2 < 0) {
             return CkNone();
         }
-        if (ChanKind(mprog, mops, mstack, mctx, b, toks, a2, n) != kind) {
+        int k2 = ChanKind(mprog, mops, mstack, mctx, b, toks, a2, n);
+        if (k2 < 0) {
             return CkNone();
         }
         int c2 = ChanValue(mprog, mops, mstack, mctx, b, toks, a2, n);
@@ -2457,8 +2464,17 @@ public static class Cssvalues {
         if (a3 < 0) {
             return CkNone();
         }
-        if (ChanKind(mprog, mops, mstack, mctx, b, toks, a3, n) != kind) {
+        int k3 = ChanKind(mprog, mops, mstack, mctx, b, toks, a3, n);
+        if (k3 < 0) {
             return CkNone();
+        }
+        if (sep1 >= 0) {
+            if (k2 != k1) {
+                return CkNone();
+            }
+            if (k3 != k1) {
+                return CkNone();
+            }
         }
         if (BothOrNeither(sep1, sep2) != 1) {
             return CkNone();
@@ -2469,7 +2485,7 @@ public static class Cssvalues {
         if (alpha < 0) {
             return CkNone();
         }
-        return PushRgba(@out, ToChan(c1, kind), ToChan(c2, kind), ToChan(c3, kind), alpha);
+        return PushRgba(@out, ToChan(c1, k1), ToChan(c2, k2), ToChan(c3, k3), alpha);
     }
     internal static int ToChan(int v, int kind) {
         if (kind == 1) {
@@ -2615,20 +2631,40 @@ public static class Cssvalues {
         return -1;
     }
     public static int ParseColor(nome.Port.Cells @out, nome.Port.Cells mprog, nome.Port.Cells mops, nome.Port.Cells mstack, nome.Port.Cells mctx, byte[] b, nome.Port.Cells toks) {
-        // A whole colour value. Answers the kind and, for an rgba, pushes
-        // `r g b a` -- alpha at `alpha-one`.
+        // A whole token list as one colour, WITH NO CONTEXT.
         // 
-        // `currentcolor` IS NOT A COLOUR, it is a reference to the
-        // inherited one, so it gets a kind rather than a sentinel triple.
-        // A print engine still has to resolve it, just not here.
+        // THE CONTEXT IS EMPTIED HERE AND NOT IN THE RANGE DOOR, which is
+        // the difference between the two: a bare colour value has no
+        // element, so it has no font and no containing block, and every
+        // relative unit inside a `calc()` in one of its channels is
+        // unresolvable. A colour reached through the cascade DOES have an
+        // element, and passes the context that element gives it -- which
+        // is what makes `sign(1em - 10px)` mean something.
+        // 
+        // Emptied rather than assumed empty, because `eval-math` indexes
+        // the context by kind and a short one would be read off the end.
         nome.Port.CellsDrop(mctx, 0);
         int c = 0;
         while (c < CtxSize()) {
             nome.Port.CellsPush(mctx, 0);
             c += 1;
         }
-        int n = nome.Port.CellsLen(toks);
-        int i = NoSpace(toks, 0, n);
+        return ParseColorRange(@out, mprog, mops, mstack, mctx, b, toks, 0, nome.Port.CellsLen(toks));
+    }
+    public static int ParseColorRange(nome.Port.Cells @out, nome.Port.Cells mprog, nome.Port.Cells mops, nome.Port.Cells mstack, nome.Port.Cells mctx, byte[] b, nome.Port.Cells toks, int from, int n) {
+        // A whole colour value. Answers the kind and, for an rgba, pushes
+        // `r g b a` -- alpha at `alpha-one`.
+        // 
+        // A RANGE, because a declaration is a range: the cascade's winner
+        // names a token span inside a sheet, not a sheet of its own. The
+        // whole-list door above is what a corpus of bare values wants and
+        // is written in terms of this one, so there is no second reading
+        // of the same grammar.
+        // 
+        // `currentcolor` IS NOT A COLOUR, it is a reference to the
+        // inherited one, so it gets a kind rather than a sentinel triple.
+        // A print engine still has to resolve it, just not here.
+        int i = NoSpace(toks, from, n);
         if (i >= n) {
             return CkNone();
         }

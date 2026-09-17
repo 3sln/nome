@@ -172,7 +172,33 @@ def rows_of(text):
     return [(a, b) for _, a, b in out]
 
 
-CONTEXT = re.compile(r"\b\d*\.?\d+(?:cq[whibm]|r?em|r?ex|r?ch|r?lh|[sld]?v[whbi])\b")
+# A CONTAINER unit, which the length context has no slot for. Font-relative
+# and viewport-relative units are no longer a reason to defer: the cascade
+# resolves them and `kin/scripts/color.go` supplies the 16px context these
+# tests were written under. Container units need a container query, which is
+# P2.19's, so they are still held back -- and named as what they are rather
+# than lumped in with lengths in general.
+CONTAINER = re.compile(r"\b\d*\.?\d+cq[whibm]\b")
+
+# TWO THINGS THE MATH LAYER CANNOT SAY, and both are properties of the input
+# rather than of whether it happens to pass.
+#
+# `nome.cssvalues`'s math layer has exactly two sorts, `ev-number` and
+# `ev-length`. A `calc()` whose result is an ANGLE has no sort to be, and a
+# PERCENTAGE inside one becomes a length against a basis -- which is right for
+# `width` and wrong for a colour channel, whose percentage is a fraction of
+# its own range. So a math function carrying either is refused rather than
+# guessed at.
+MATH_TYPE = re.compile(r"(?:calc|min|max|clamp|round|mod|rem|abs|sign)\("
+                       r"[^;]*?(?:\d(?:deg|grad|rad|turn)\b|\d%)")
+
+# And `angle-degrees` reads a hue straight off its token, so a math function
+# in the hue position is unreachable however simple its type -- the same gap
+# from the other side. `hsl()` and `hwb()` also take their components as bare
+# numbers only in Color 4, which this build deliberately does not do yet, and
+# the two land on the same rows.
+POLAR_MATH = re.compile(r"\b(?:hsla?|hwb)\([^;]*"
+                        r"(?:calc|min|max|clamp|round|mod|rem|abs|sign)\(")
 OTHER_SPACE = re.compile(r"\b(?:color|lab|lch|oklab|oklch|color-mix)\(")
 
 
@@ -193,8 +219,14 @@ def main():
                 continue
             seen.add(got)
             joined = got + " " + " ".join(want)
-            if CONTEXT.search(got):
-                defer("a length the cascade has to resolve, which needs P2.17")
+            if CONTAINER.search(got):
+                defer("a container unit, which needs P2.19")
+            elif MATH_TYPE.search(got):
+                defer("an angle or a percentage in a math function -- the "
+                      "math layer has a number and a length")
+            elif POLAR_MATH.search(got):
+                defer("a math function where an hsl or hwb component goes, "
+                      "which wants an angle type and Color 4 components")
             elif got.lower().lstrip("/*").strip().startswith("currentcolor"):
                 defer("`currentcolor`, whose answer is the inherited colour")
             elif "var(" in got:
