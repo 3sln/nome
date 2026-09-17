@@ -88,6 +88,7 @@ cp gen/rust/nome/*.rs "$work/rust/nome/"
 cp host/rust/src/port.rs "$work/rust/port.rs"
 ( echo "pub mod bytes;"
   echo "pub mod cmap;"
+  echo "pub mod entities;"
   echo "pub mod fixpoint;"
   echo "pub mod fragment;"
   echo "pub mod gpos;"
@@ -157,6 +158,8 @@ mkdir -p "$work/go/tracks"
 cp gen/go/tracks/tracks.go "$work/go/tracks/tracks.go"
 mkdir -p "$work/go/tokens"
 cp gen/go/tokens/tokens.go "$work/go/tokens/tokens.go"
+mkdir -p "$work/go/entities"
+cp gen/go/entities/entities.go "$work/go/entities/entities.go"
 mkdir -p "$work/go/stamp"
 cp gen/go/stamp/stamp.go "$work/go/stamp/stamp.go"
 cat > "$work/go/go.mod" <<'MOD'
@@ -223,7 +226,7 @@ JDK="${NOME_JDK:-/opt/homebrew/opt/openjdk}"
 [ -x "$JDK/bin/javac" ] || JDK=$(/usr/libexec/java_home 2>/dev/null || true)
 if [ -x "$JDK/bin/javac" ]; then
   mkdir -p "$work/java/nome"
-  cp gen/java/nome/Hello.java gen/java/nome/Fragment.java gen/java/nome/Fixpoint.java gen/java/nome/Bytes.java gen/java/nome/Cmap.java gen/java/nome/Gsub.java gen/java/nome/Gpos.java gen/java/nome/Ir.java gen/java/nome/Tracks.java gen/java/nome/Stamp.java gen/java/nome/Tokens.java host/java/nome/Port.java "$work/java/nome/"
+  cp gen/java/nome/Entities.java gen/java/nome/Hello.java gen/java/nome/Fragment.java gen/java/nome/Fixpoint.java gen/java/nome/Bytes.java gen/java/nome/Cmap.java gen/java/nome/Gsub.java gen/java/nome/Gpos.java gen/java/nome/Ir.java gen/java/nome/Tracks.java gen/java/nome/Stamp.java gen/java/nome/Tokens.java host/java/nome/Port.java "$work/java/nome/"
   cat > "$work/java/Main.java" <<'MAIN'
 public class Main {
     public static void main(String[] a) throws Exception {
@@ -257,7 +260,7 @@ public class Main {
     }
 }
 MAIN
-  if out=$(cd "$work/java" && "$JDK/bin/javac" -d . nome/Hello.java nome/Fragment.java nome/Fixpoint.java nome/Bytes.java nome/Cmap.java nome/Gsub.java nome/Gpos.java nome/Ir.java nome/Tracks.java nome/Stamp.java nome/Tokens.java nome/Port.java Main.java 2>&1 \
+  if out=$(cd "$work/java" && "$JDK/bin/javac" -d . nome/Entities.java nome/Hello.java nome/Fragment.java nome/Fixpoint.java nome/Bytes.java nome/Cmap.java nome/Gsub.java nome/Gpos.java nome/Ir.java nome/Tracks.java nome/Stamp.java nome/Tokens.java nome/Port.java Main.java 2>&1 \
              && "$JDK/bin/java" Main "$font" 2>&1); then
     report "java   " "$out"
   else
@@ -270,7 +273,7 @@ fi
 # --- C# ---------------------------------------------------------------------
 if command -v dotnet > /dev/null 2>&1; then
   mkdir -p "$work/cs"
-  cp gen/csharp/Nome/Hello.cs gen/csharp/Nome/Fragment.cs gen/csharp/Nome/Fixpoint.cs gen/csharp/Nome/Bytes.cs gen/csharp/Nome/Cmap.cs gen/csharp/Nome/Gsub.cs gen/csharp/Nome/Gpos.cs gen/csharp/Nome/Ir.cs gen/csharp/Nome/Tracks.cs gen/csharp/Nome/Stamp.cs gen/csharp/Nome/Tokens.cs host/csharp/Nome/Port.cs "$work/cs/"
+  cp gen/csharp/Nome/Entities.cs gen/csharp/Nome/Hello.cs gen/csharp/Nome/Fragment.cs gen/csharp/Nome/Fixpoint.cs gen/csharp/Nome/Bytes.cs gen/csharp/Nome/Cmap.cs gen/csharp/Nome/Gsub.cs gen/csharp/Nome/Gpos.cs gen/csharp/Nome/Ir.cs gen/csharp/Nome/Tracks.cs gen/csharp/Nome/Stamp.cs gen/csharp/Nome/Tokens.cs host/csharp/Nome/Port.cs "$work/cs/"
   cat > "$work/cs/Program.cs" <<'MAIN'
 byte[] font = System.IO.File.ReadAllBytes(args[0]);
 System.Console.WriteLine(nome.Hello.Gcd(12, 18) + " " + nome.Hello.Gcd(42, 63)

@@ -18,6 +18,7 @@
 (ns nome.tokens
   (:require [nome.lang :refer [I32 Blob Sink]]
             [nome.port :refer [blob-len blob-u8 sink-i32]]
+            [nome.entities :refer [entity-count entity-at entity-byte]]
             [kin.lang :refer [defn return let set while if comment do
                               defdata + - * < > <= >= == != quot]]))
 
@@ -43,6 +44,23 @@
 (defn ^I32 tk-doctype [] (return 8))
 (defn ^I32 tk-cdata [] (return 9))
 
+;; A DOCTYPE IS FOUR THINGS, NOT ONE. `<!DOCTYPE html PUBLIC "a" "b">` carries
+;; a name, a public identifier, a system identifier and a force-quirks flag,
+;; and the tree builder needs all four separately -- quirks mode is decided by
+;; comparing the identifiers against a list of legacy doctypes.
+;;
+;; The stream has no way to say "a token with four fields", so the doctype
+;; token carries the NAME and the other three follow it as their own tokens,
+;; present only when they are. A consumer reads a doctype and then accumulates
+;; whatever 10/11/12 follow before the next token of any other kind.
+;;
+;; An absent name is `start 0 span -1`. Empty and absent are different -- the
+;; spec distinguishes `<!DOCTYPE >` from a name -- and a span of zero cannot
+;; occur for a real name, so a negative one is free to mean "there was none".
+(defn ^I32 tk-doctype-public [] (return 10))
+(defn ^I32 tk-doctype-system [] (return 11))
+(defn ^I32 tk-quirks [] (return 12))
+
 (defn ^I32 ch-amp [] (return 38))       ; &
 (defn ^I32 ch-hash [] (return 35))      ; #
 (defn ^I32 ch-semi [] (return 59))      ; ;
@@ -55,6 +73,7 @@
 (defn ^I32 ch-gt [] (return 62))        ; >
 (defn ^I32 ch-slash [] (return 47))     ; /
 (defn ^I32 ch-eq [] (return 61))        ; =
+(defn ^I32 ch-question [] (return 63))  ; ?
 (defn ^I32 ch-dq [] (return 34))        ; "
 (defn ^I32 ch-sq [] (return 39))        ; '
 
@@ -95,6 +114,23 @@
         (set j (+ j 1))))
     (return j)))
 
+(defn ^:pub ^I32 tag-name-end [^Blob b ^I32 i ^I32 n]
+  (comment "Where a TAG name stops: whitespace, `/`, `>` or the end -- and")
+  (comment "not `=`, which `name-end` stops at because an attribute name")
+  (comment "does. `<a=>` is a tag called `a=`, and using the attribute rule")
+  (comment "for both would make it a tag called `a`.")
+  (let [^:mut ^I32 j i]
+    (while (< j n)
+      (let [^I32 c (blob-u8 b j)]
+        (if (== (is-space c) 1)
+          (return j))
+        (if (== c (ch-slash))
+          (return j))
+        (if (== c (ch-gt))
+          (return j))
+        (set j (+ j 1))))
+    (return j)))
+
 (defn ^:pub ^I32 skip-space [^Blob b ^I32 i ^I32 n]
   (let [^:mut ^I32 j i]
     (while (< j n)
@@ -109,134 +145,101 @@
   (sink-i32 s span)
   (return 0))
 
-(defn ^:pub ^I32 quoted [^:mut ^Sink s ^Blob b ^I32 from ^I32 n ^I32 q]
-  (comment "A quoted value, to the closing quote or to the end of input.")
-  (let [^:mut ^I32 j from]
-    (while (< j n)
-      (do (if (== (blob-u8 b j) q)
-            (do (emit3 s (tk-attr-value) from (- j from))
-                (return (+ j 1))))
-          (set j (+ j 1))))
-    (emit3 s (tk-attr-value) from (- n from))
-    (return n)))
-
-(defn ^:pub ^I32 unquoted [^:mut ^Sink s ^Blob b ^I32 from ^I32 n]
-  (comment "An unquoted value, to whitespace or to the tag's `>`.")
-  (let [^:mut ^I32 j from]
-    (while (< j n)
-      (let [^I32 c (blob-u8 b j)]
-        (if (== (is-space c) 1)
-          (do (emit3 s (tk-attr-value) from (- j from))
-              (return j)))
-        (if (== c (ch-gt))
-          (do (emit3 s (tk-attr-value) from (- j from))
-              (return j)))
-        (set j (+ j 1))))
-    (emit3 s (tk-attr-value) from (- n from))
-    (return n)))
-
-(defn ^:pub ^I32 value-after [^:mut ^Sink s ^Blob b ^I32 i ^I32 n]
-  (comment "An `= value` if one is there, and where it ends. Otherwise `i`.")
-  (comment "Split out because attributes have four forms and nesting them")
-  (comment "inside the attribute loop ran to fifteen levels and one closer.")
-  (let [^I32 j (skip-space b i n)]
-    (if (>= j n)
-      (return j))
-    (if (!= (blob-u8 b j) (ch-eq))
-      ;; NO `=`, SO NO VALUE -- and `j` rather than `i` is deliberate only
-      ;; when a value follows. A valueless attribute must not swallow the
-      ;; whitespace after it, or `<p a b>` loses `b`.
-      (return i))
-    (let [^I32 k (skip-space b (+ j 1) n)]
-      (if (>= k n)
-        (return k))
-      (let [^I32 q (blob-u8 b k)]
-        (if (== q (ch-dq))
-          (return (quoted s b (+ k 1) n (ch-dq))))
-        (if (== q (ch-sq))
-          (return (quoted s b (+ k 1) n (ch-sq))))
-        (return (unquoted s b k n))))))
-
-(defn ^:pub ^I32 attributes [^:mut ^Sink s ^Blob b ^I32 from ^I32 n]
-  (comment "Every attribute of a tag, then the position after its `>`.")
-  (let [^:mut ^I32 i from
-        ^:mut ^I32 done 0]
-    (while (== done 0)
-      (do (set i (skip-space b i n))
-          (if (>= i n)
-            (set done 1)
-            (let [^I32 c (blob-u8 b i)]
-              (if (== c (ch-gt))
-                (do (set i (+ i 1))
-                    (set done 1))
-                (if (== c (ch-slash))
-                  ;; `/>` -- and a `/` not followed by `>` is a stray the
-                  ;; spec says to ignore. Consuming it either way is what
-                  ;; keeps the loop from stalling on one.
-                  (do (emit3 s (tk-self-closing) i 0)
-                      (set i (+ i 1)))
-                  (let [^I32 e (name-end b i n)]
-                    (if (== e i)
-                      ;; Nothing matched and nothing consumed: step over the
-                      ;; byte rather than spin. A tokenizer that can stall on
-                      ;; malformed input is worse than one that mis-parses it.
-                      (set i (+ i 1))
-                      (do (emit3 s (tk-attr-name) i (- e i))
-                          (set i (value-after s b e n)))))))))))
-    (return i)))
-
 ;; ------------------------------------------------------------ the entities
 ;;
-;; SIX NAMES, AND THE REAL TABLE HAS ABOUT 2200. The encoding is what matters
-;; here rather than the coverage: fixed stride, the name's bytes padded with
-;; zero, then its length, then the codepoint -- so a lookup is arithmetic and
-;; the table is data a `defdata` can carry. Swapping the full WHATWG list in
-;; is a change to the DATA and the stride, not to the code below.
+;; The table itself is `nome.entities` -- 2231 rows, generated from the WHATWG
+;; list. What lives here is the LOOKUP, and it is a narrowing binary search
+;; rather than a hash because the question is not "is this a name" but "what
+;; is the LONGEST name that starts here".
 ;;
-;; The longest named reference is `CounterClockwiseContourIntegral`, so a full
-;; table wants stride 33. Six short ones fit in eight.
-(defdata ^:pub entity-table
-  :emitter kin.lang/flat-array
-  :stride 8
-  :data [97 109 112 0 0 0 3 38       ; amp  -> &
-         108 116 0 0 0 0 2 60        ; lt   -> <
-         103 116 0 0 0 0 2 62        ; gt   -> >
-         113 117 111 116 0 0 4 34    ; quot -> "
-         97 112 111 115 0 0 4 39     ; apos -> '
-         110 98 115 112 0 0 4 160]   ; nbsp -> no-break space
-  :accessors {^I32 entity-count [^I32 ignored]
-              ^I32 entity-at [^I32 ignored ^I32 i ^I32 f]})
+;; `&notin` is `&not` followed by `in` unless it is `&notin`, and `&notit` is
+;; `&not` followed by `it`. Nothing but longest-match answers both, and a hash
+;; cannot be asked that question without being asked it thirty-two times.
+;;
+;; The rows are sorted, so at each byte of the input the range of rows still
+;; matching is a contiguous slice, and two binary searches shrink it. A row
+;; whose name has run out is the first in its slice -- a prefix sorts before
+;; what extends it -- so the longest match so far is free.
 
-(defn ^I32 entity-rows [] (return 6))
+(defn ^:pub ^I32 entity-byte-at [^I32 row ^I32 k]
+  (comment "Byte `k` of row `row`'s name, or -1 where the name is shorter.")
+  (comment "-1 SORTS BEFORE EVERY BYTE, which is what lets `not` and `notin`")
+  (comment "share a slice: at k=3 the shorter one has nothing to compare and")
+  (comment "must fall outside the range rather than into the middle of it.")
+  (if (>= k (entity-at 0 row 1))
+    (return -1))
+  (return (entity-byte 0 (+ (entity-at 0 row 0) k))))
 
-(defn ^:pub ^I32 entity-row [^Blob b ^I32 from ^I32 n]
-  (comment "The ROW of a named reference starting at `from`, or -1.")
-  (comment "A row rather than a codepoint because the caller needs BOTH the")
-  (comment "value and how many bytes it consumed, and packing two numbers")
-  (comment "into one return is a thing the reader has to un-pack forever.")
-  (comment "Requires the trailing `;` -- the legacy no-semicolon forms are a")
-  (comment "separate list in the spec and belong with the full table.")
-  (let [^:mut ^I32 r 0
-        ^:mut ^I32 found -1]
-    (while (< r (entity-rows))
-      (do (let [^I32 span (entity-at 0 r 6)
-                ^:mut ^I32 k 0
-                ^:mut ^I32 ok 1]
-            (if (> (+ (+ from span) 1) n)
-              (set ok 0))
-            (while (< k span)
-              (do (if (== ok 1)
-                    (if (!= (blob-u8 b (+ from k)) (entity-at 0 r k))
-                      (set ok 0)))
-                  (set k (+ k 1))))
-            (if (== ok 1)
-              (if (!= (blob-u8 b (+ from span)) (ch-semi))
-                (set ok 0)))
-            (if (== ok 1)
-              (if (== found -1)
-                (set found r))))
-          (set r (+ r 1))))
-    (return found)))
+(defn ^I32 entity-lower [^I32 lo ^I32 hi ^I32 k ^I32 c]
+  (comment "The first row in [lo,hi) whose byte `k` is not less than `c`.")
+  (let [^:mut ^I32 a lo
+        ^:mut ^I32 z hi]
+    (while (< a z)
+      (let [^I32 m (+ a (quot (- z a) 2))]
+        (if (< (entity-byte-at m k) c)
+          (set a (+ m 1))
+          (set z m))))
+    (return a)))
+
+(defn ^I32 entity-upper [^I32 lo ^I32 hi ^I32 k ^I32 c]
+  (comment "The first row in [lo,hi) whose byte `k` is greater than `c`.")
+  (let [^:mut ^I32 a lo
+        ^:mut ^I32 z hi]
+    (while (< a z)
+      (let [^I32 m (+ a (quot (- z a) 2))]
+        (if (> (entity-byte-at m k) c)
+          (set z m)
+          (set a (+ m 1)))))
+    (return a)))
+
+(defn ^I32 entity-legacy [^Blob b ^I32 from ^I32 n ^I32 row ^I32 in-attr]
+  (comment "A match with no `;` on it. The spec keeps these for historical")
+  (comment "reasons and then takes them away again INSIDE AN ATTRIBUTE when")
+  (comment "what follows is `=` or alphanumeric, so that `?a=b&copy=c` keeps")
+  (comment "a parameter called `copy` instead of growing a ©.")
+  (if (== in-attr 0)
+    (return row))
+  (let [^I32 nx (+ from (entity-at 0 row 1))]
+    (if (>= nx n)
+      (return row))
+    (let [^I32 c (blob-u8 b nx)]
+      (if (== c (ch-eq))
+        (return -1))
+      (if (== (is-alpha c) 1)
+        (return -1))
+      (if (== (is-digit c) 1)
+        (return -1))
+      (return row))))
+
+(defn ^:pub ^I32 entity-row [^Blob b ^I32 from ^I32 n ^I32 in-attr]
+  (comment "The row of the longest named reference at `from` -- which is")
+  (comment "just past the `&` -- or -1.")
+  (let [^:mut ^I32 lo 0
+        ^:mut ^I32 hi (entity-count 0)
+        ^:mut ^I32 k 0
+        ^:mut ^I32 best -1
+        ^:mut ^I32 stop 0]
+    (while (== stop 0)
+      (if (>= (+ from k) n)
+        (set stop 1)
+        (let [^I32 c (blob-u8 b (+ from k))
+              ^I32 a (entity-lower lo hi k c)
+              ^I32 z (entity-upper lo hi k c)]
+          (if (>= a z)
+            (set stop 1)
+            (do (set lo a)
+                (set hi z)
+                (set k (+ k 1))
+                ;; A NAME THAT ENDS HERE IS THE FIRST IN THE SLICE, because
+                ;; a prefix sorts before everything that extends it.
+                (if (== (entity-at 0 lo 1) k)
+                  (set best lo)))))))
+    (if (< best 0)
+      (return -1))
+    (if (== (entity-byte 0 (+ (entity-at 0 best 0) (- (entity-at 0 best 1) 1)))
+            (ch-semi))
+      (return best))
+    (return (entity-legacy b from n best in-attr))))
 
 (defn ^:pub ^I32 numeric-end [^Blob b ^I32 from ^I32 n]
   (comment "Where `&#123;` or `&#x7B;` ends, or `from` if it is not one.")
@@ -269,10 +272,49 @@
               (set stop 1)
               (do (set digits (+ digits 1))
                   (set i (+ i 1))))))))
-    (if (== digits 0) (return from))
-    (if (>= i n) (return from))
-    (if (!= (blob-u8 b i) (ch-semi)) (return from))
+    (if (== digits 0)
+      (return from))
+    ;; THE SEMICOLON IS OPTIONAL, which is a parse error and not a refusal:
+    ;; `&#97` is an `a` in every browser there has ever been, and a parser
+    ;; that dropped it would render pages wrong to make a point.
+    (if (>= i n)
+      (return i))
+    (if (!= (blob-u8 b i) (ch-semi))
+      (return i))
     (return (+ i 1))))
+
+;; The C1 range, as Windows-1252. `&#128;` is a EURO SIGN and not U+0080,
+;; because the documents that say `&#128;` were authored against a byte
+;; encoding that had one there -- the spec calls this out by number, table
+;; and all. Five of the thirty-two really are themselves.
+(defdata ^:pub c1-table
+  :emitter kin.lang/flat-array
+  :data [8364 129 8218 402 8222 8230 8224 8225
+         710 8240 352 8249 338 141 381 143
+         144 8216 8217 8220 8221 8226 8211 8212
+         732 8482 353 8250 339 157 382 376]
+  :accessors {^I32 c1-count [^I32 ignored]
+              ^I32 c1-at [^I32 ignored ^I32 i]})
+
+(defn ^:pub ^I32 numeric-fix [^I32 v]
+  (comment "What a numeric reference actually denotes.")
+  (comment "")
+  (comment "Zero, anything past the last codepoint, and the surrogate range")
+  (comment "are all REPLACEMENT CHARACTER -- a surrogate is half of a UTF-16")
+  (comment "pair and is not a character at all. The C1 range is Windows-1252.")
+  (comment "Controls and noncharacters outside those are parse errors that")
+  (comment "keep their value, which is why they are not here.")
+  (if (== v 0)
+    (return 65533))
+  (if (> v 1114111)
+    (return 65533))
+  (if (>= v 55296)
+    (if (<= v 57343)
+      (return 65533)))
+  (if (>= v 128)
+    (if (<= v 159)
+      (return (c1-at 0 (- v 128)))))
+  (return v))
 
 (defn ^:pub ^I32 numeric-value [^Blob b ^I32 from ^I32 n]
   (comment "The codepoint of a numeric reference at `from`, or -1.")
@@ -295,15 +337,21 @@
             (let [^I32 v (hex-value c)]
               (if (< v 0)
                 (set stop 1)
-                (do (set value (+ (* value 16) v))
+                ;; STOP ACCUMULATING ONCE IT IS OUT OF RANGE. `&#x` followed
+                ;; by forty digits is a real thing on the web, and an i32 that
+                ;; wraps would land back inside the range and denote some
+                ;; arbitrary character rather than the replacement one.
+                (do (if (< value 1114112)
+                      (set value (+ (* value 16) v)))
                     (set digits (+ digits 1))
                     (set i (+ i 1)))))
             (if (== (is-digit c) 0)
               (set stop 1)
-              (do (set value (+ (* value 10) (- c 48)))
+              (do (if (< value 1114112)
+                    (set value (+ (* value 10) (- c 48))))
                   (set digits (+ digits 1))
                   (set i (+ i 1))))))))
-    (return value)))
+    (return (numeric-fix value))))
 
 (defn ^:pub ^I32 upper [^I32 c]
   (if (>= c 97) (if (<= c 122) (return (- c 32))))
@@ -330,16 +378,240 @@
           (set j (+ j 1))))
     (return n)))
 
+(defn ^:pub ^I32 raw-run [^:mut ^Sink s ^Blob b ^I32 from ^I32 to]
+  (comment "Raw text, in which the only thing that is not itself is a NUL.")
+  (comment "")
+  (comment "A NUL IS U+FFFD EVERYWHERE BUT THE DATA STATE, and the tokenizer")
+  (comment "has no bytes to point at for a character the input does not")
+  (comment "contain -- so it says it the way it says `&amp;`, as a reference")
+  (comment "token carrying a value. Which means a consumer needs to know")
+  (comment "nothing about which state the text came out of.")
+  (let [^:mut ^I32 i from
+        ^:mut ^I32 run from]
+    (while (< i to)
+      (if (!= (blob-u8 b i) 0)
+        (set i (+ i 1))
+        (do (if (> i run)
+              (emit3 s (tk-text) run (- i run)))
+            (emit3 s (tk-charref) 65533 0)
+            (set i (+ i 1))
+            (set run i))))
+    (if (> i run)
+      (emit3 s (tk-text) run (- i run)))
+    (return i)))
+
+(defn ^:pub ^I32 ref-run [^:mut ^Sink s ^Blob b ^I32 from ^I32 to
+                          ^I32 kind ^I32 in-attr ^I32 nul]
+  (comment "The bytes `from`..`to` as `kind` tokens, with every character")
+  (comment "reference in them decoded to its own token.")
+  (comment "")
+  (comment "A REFERENCE SPLITS THE RUN, because it carries a VALUE and every")
+  (comment "other token carries an OFFSET: `&amp;` is five bytes standing for")
+  (comment "one character and there is nothing in the input to point at. So a")
+  (comment "run of text is as many tokens as it has references plus one, and")
+  (comment "a consumer joins them -- which it has to do anyway, since it is")
+  (comment "the one with somewhere to put the result.")
+  (comment "")
+  (comment "`in-attr` is the one place the reference rules differ, and it is")
+  (comment "a legacy one: see `entity-legacy`. `nul` is whether a NUL becomes")
+  (comment "U+FFFD, which is true everywhere but the data state -- see")
+  (comment "`raw-run`, whose job this is when there are no references.")
+  (let [^:mut ^I32 i from
+        ^:mut ^I32 run from]
+    (while (< i to)
+      (if (== (+ (blob-u8 b i) (* nul 256)) 256)
+        ;; A NUL, and this run replaces them.
+        (do (if (> i run)
+              (emit3 s kind run (- i run)))
+            (emit3 s (tk-charref) 65533 0)
+            (set i (+ i 1))
+            (set run i))
+      (if (!= (blob-u8 b i) (ch-amp))
+        (set i (+ i 1))
+        (let [^I32 rs (+ i 1)
+              ^I32 num (numeric-end b rs to)
+              ^I32 row (entity-row b rs to in-attr)]
+          (if (!= num rs)
+            (do (if (> i run)
+                  (emit3 s kind run (- i run)))
+                (emit3 s (tk-charref) (numeric-value b rs to) 0)
+                (set i num)
+                (set run num))
+            (if (>= row 0)
+              (let [^I32 after (+ rs (entity-at 0 row 1))]
+                (if (> i run)
+                  (emit3 s kind run (- i run)))
+                (emit3 s (tk-charref) (entity-at 0 row 2) 0)
+                ;; A FEW REFERENCES STAND FOR TWO CHARACTERS. `&NotEqualTilde;`
+                ;; is U+2242 U+0338, and there are 93 like it.
+                (if (!= (entity-at 0 row 3) 0)
+                  (emit3 s (tk-charref) (entity-at 0 row 3) 0))
+                (set i after)
+                (set run after))
+              ;; NOT A REFERENCE, so the `&` is ordinary text and the run
+              ;; continues through it. `R&D` is one run, not three.
+              (set i (+ i 1))))))))
+    (if (> i run)
+      (emit3 s kind run (- i run)))
+    (return i)))
+
+(defn ^:pub ^I32 quoted [^:mut ^Sink s ^Blob b ^I32 from ^I32 n ^I32 q]
+  (comment "A quoted value, to the closing quote or to the end of input.")
+  (let [^I32 e (scan-to b from n q)]
+    (ref-run s b from e (tk-attr-value) 1 1)
+    (if (>= e n)
+      (return n))
+    (return (+ e 1))))
+
+(defn ^I32 unquoted-end [^Blob b ^I32 from ^I32 n]
+  (comment "Where an unquoted value stops: whitespace, the tag's `>`, or the")
+  (comment "end of the input.")
+  (let [^:mut ^I32 j from]
+    (while (< j n)
+      (let [^I32 c (blob-u8 b j)]
+        (if (== (is-space c) 1)
+          (return j))
+        (if (== c (ch-gt))
+          (return j))
+        (set j (+ j 1))))
+    (return n)))
+
+(defn ^:pub ^I32 unquoted [^:mut ^Sink s ^Blob b ^I32 from ^I32 n]
+  (comment "An unquoted value, to whitespace or to the tag's `>`.")
+  (let [^I32 e (unquoted-end b from n)]
+    (ref-run s b from e (tk-attr-value) 1 1)
+    (return e)))
+
+(defn ^I32 quoted-end [^Blob b ^I32 from ^I32 n ^I32 q]
+  (comment "Past the closing quote of a quoted value, or the end of input.")
+  (let [^I32 e (scan-to b from n q)]
+    (if (>= e n)
+      (return n))
+    (return (+ e 1))))
+
+(defn ^:pub ^I32 value-end [^Blob b ^I32 i ^I32 n]
+  (comment "Where an `= value` after `i` ends, or `i` if there is none.")
+  (comment "`value-after` with the emitting taken out -- see `tag-closes`.")
+  (let [^I32 j (skip-space b i n)]
+    (if (>= j n)
+      (return j))
+    (if (!= (blob-u8 b j) (ch-eq))
+      (return i))
+    (let [^I32 k (skip-space b (+ j 1) n)]
+      (if (>= k n)
+        (return k))
+      (let [^I32 q (blob-u8 b k)]
+        (if (== q (ch-dq))
+          (return (quoted-end b (+ k 1) n (ch-dq))))
+        (if (== q (ch-sq))
+          (return (quoted-end b (+ k 1) n (ch-sq))))
+        (return (unquoted-end b k n))))))
+
+(defn ^:pub ^I32 value-after [^:mut ^Sink s ^Blob b ^I32 i ^I32 n]
+  (comment "An `= value` if one is there, and where it ends. Otherwise `i`.")
+  (comment "Split out because attributes have four forms and nesting them")
+  (comment "inside the attribute loop ran to fifteen levels and one closer.")
+  (let [^I32 j (skip-space b i n)]
+    (if (>= j n)
+      (return j))
+    (if (!= (blob-u8 b j) (ch-eq))
+      ;; NO `=`, SO NO VALUE -- and `j` rather than `i` is deliberate only
+      ;; when a value follows. A valueless attribute must not swallow the
+      ;; whitespace after it, or `<p a b>` loses `b`.
+      (return i))
+    (let [^I32 k (skip-space b (+ j 1) n)]
+      (if (>= k n)
+        (return k))
+      (let [^I32 q (blob-u8 b k)]
+        (if (== q (ch-dq))
+          (return (quoted s b (+ k 1) n (ch-dq))))
+        (if (== q (ch-sq))
+          (return (quoted s b (+ k 1) n (ch-sq))))
+        (return (unquoted s b k n))))))
+
+(defn ^I32 after-eq [^Blob b ^I32 i]
+  (if (== (blob-u8 b i) (ch-eq))
+    (return (+ i 1)))
+  (return i))
+
+(defn ^:pub ^I32 tag-closes [^Blob b ^I32 from ^I32 n]
+  (comment "Does the tag whose attributes start at `from` reach its `>`?")
+  (comment "")
+  (comment "A TAG THAT NEVER CLOSES IS NOT A TAG. The spec's EOF-in-tag is a")
+  (comment "parse error that emits the end-of-file token and NOT the tag it")
+  (comment "was in the middle of, so `<a href=\"x` contributes nothing to the")
+  (comment "document at all -- not even an `<a>`.")
+  (comment "")
+  (comment "Which has to be known BEFORE the tag's token is emitted, and a")
+  (comment "sink cannot take one back. So the tag is walked twice: once to")
+  (comment "find out, once to emit. The two walks agree because both end a")
+  (comment "value at `value-end`, which is the one place that decides where")
+  (comment "a value stops -- a `>` inside quotes closes nothing.")
+  (let [^:mut ^I32 i from]
+    (while (< i n)
+      (do (set i (skip-space b i n))
+          (if (>= i n)
+            (return 0))
+          (let [^I32 c (blob-u8 b i)]
+            (if (== c (ch-gt))
+              (return 1))
+            (if (== c (ch-slash))
+              (set i (+ i 1))
+              (let [^I32 e (name-end b (after-eq b i) n)]
+                (if (== e i)
+                  (set i (+ i 1))
+                  (set i (value-end b e n))))))))
+    (return 0)))
+
+(defn ^:pub ^I32 attributes [^:mut ^Sink s ^Blob b ^I32 from ^I32 n]
+  (comment "Every attribute of a tag, then the position after its `>`.")
+  (let [^:mut ^I32 i from
+        ^:mut ^I32 done 0]
+    (while (== done 0)
+      (do (set i (skip-space b i n))
+          (if (>= i n)
+            (set done 1)
+            (let [^I32 c (blob-u8 b i)]
+              (if (== c (ch-gt))
+                (do (set i (+ i 1))
+                    (set done 1))
+                (if (== c (ch-slash))
+                  ;; ONLY `/>` IS SELF-CLOSING. A `/` anywhere else in a tag
+                  ;; is a stray the spec says to ignore, and `<h/a='b'>` has
+                  ;; an attribute rather than a flag. Consuming it either way
+                  ;; is what keeps the loop from stalling on one.
+                  (do (if (< (+ i 1) n)
+                        (if (== (blob-u8 b (+ i 1)) (ch-gt))
+                          (emit3 s (tk-self-closing) i 0)))
+                      (set i (+ i 1)))
+                  ;; AN ATTRIBUTE MAY BE NAMED `=`. The spec starts a new
+                  ;; attribute on a stray `=` and puts the `=` in its name,
+                  ;; so the name begins at `i` either way but the scan for
+                  ;; its end has to start past it -- otherwise `name-end`
+                  ;; stops on the very character it is standing on.
+                  (let [^I32 e (name-end b (after-eq b i) n)]
+                    (if (== e i)
+                      ;; Nothing matched and nothing consumed: step over the
+                      ;; byte rather than spin. A tokenizer that can stall on
+                      ;; malformed input is worse than one that mis-parses it.
+                      (set i (+ i 1))
+                      (do (emit3 s (tk-attr-name) i (- e i))
+                          (set i (value-after s b e n)))))))))))
+    (return i)))
+
+
 (defdata ^:pub keyword-table
   :emitter kin.lang/flat-array
   :stride 8
   :data [68 79 67 84 89 80 69 7     ; DOCTYPE
-         91 67 68 65 84 65 91 7]    ; [CDATA[
+         80 85 66 76 73 67 0 6      ; PUBLIC
+         83 89 83 84 69 77 0 6]     ; SYSTEM
   :accessors {^I32 keyword-count [^I32 ignored]
               ^I32 keyword-at [^I32 ignored ^I32 i ^I32 f]})
 
 (defn ^I32 kw-doctype [] (return 0))
-(defn ^I32 kw-cdata [] (return 1))
+(defn ^I32 kw-public [] (return 1))
+(defn ^I32 kw-system [] (return 2))
 
 (defn ^:pub ^I32 word-at [^Blob b ^I32 from ^I32 n ^I32 r]
   (comment "Does keyword row `r` sit at `from`, ignoring case?")
@@ -356,6 +628,266 @@
           (set k (+ k 1))))
     (return 1)))
 
+
+;; ---------------------------------------------------------- the doctype states
+;;
+;; Nine of the spec's states, and they are worth having in full rather than as
+;; "everything to the next `>`", because half the html5lib tokenizer suite is
+;; doctypes. They are also where PARSE ERROR AND FORCE-QUIRKS PART COMPANY:
+;; most errors in a doctype set the flag, but a bogus tail after a system
+;; identifier is an error that does not. Getting that wrong is invisible until
+;; a document renders in the wrong mode.
+
+(defn ^:pub ^I32 dt-name-end [^Blob b ^I32 from ^I32 n]
+  (comment "Where a doctype name stops: whitespace, `>`, or the end. Not `/`")
+  (comment "and not `=` -- a doctype name is not a tag name, and `name-end`")
+  (comment "would cut `<!DOCTYPE a=b>` in a place the spec does not.")
+  (let [^:mut ^I32 j from]
+    (while (< j n)
+      (let [^I32 c (blob-u8 b j)]
+        (if (== (is-space c) 1)
+          (return j))
+        (if (== c (ch-gt))
+          (return j))
+        (set j (+ j 1))))
+    (return n)))
+
+(defn ^:pub ^I32 dt-id-end [^Blob b ^I32 from ^I32 n ^I32 q]
+  (comment "Where a quoted doctype identifier stops: its closing quote, a")
+  (comment "`>` -- which the spec calls abrupt, and treats as quirks -- or")
+  (comment "the end of the input. A probe: the caller reads the byte there")
+  (comment "to tell the three apart, and does the emitting.")
+  (let [^:mut ^I32 j from]
+    (while (< j n)
+      (let [^I32 c (blob-u8 b j)]
+        (if (== c q)
+          (return j))
+        (if (== c (ch-gt))
+          (return j))
+        (set j (+ j 1))))
+    (return n)))
+
+(defn ^I32 dt-quirks-to-end [^:mut ^Sink s ^Blob b ^I32 i ^I32 n]
+  (comment "Force quirks, then discard the rest of a bogus doctype.")
+  (emit3 s (tk-quirks) 0 0)
+  (let [^I32 e (scan-to b i n (ch-gt))]
+    (if (>= e n)
+      (return n))
+    (return (+ e 1))))
+
+(defn ^I32 dt-bogus-to-end [^Blob b ^I32 i ^I32 n]
+  (comment "Discard the rest of a bogus doctype WITHOUT forcing quirks --")
+  (comment "reachable only after a complete system identifier.")
+  (let [^I32 e (scan-to b i n (ch-gt))]
+    (if (>= e n)
+      (return n))
+    (return (+ e 1))))
+
+(defn ^I32 dt-after-system [^:mut ^Sink s ^Blob b ^I32 i ^I32 n]
+  (let [^I32 j (skip-space b i n)]
+    (if (>= j n)
+      (do (emit3 s (tk-quirks) 0 0)
+          (return n)))
+    (if (== (blob-u8 b j) (ch-gt))
+      (return (+ j 1)))
+    (return (dt-bogus-to-end b j n))))
+
+(defn ^I32 dt-system-id [^:mut ^Sink s ^Blob b ^I32 i ^I32 n]
+  (comment "A system identifier opening with the quote at `i`.")
+  (let [^I32 q (blob-u8 b i)
+        ^I32 f (+ i 1)
+        ^I32 e (dt-id-end b f n q)]
+    (emit3 s (tk-doctype-system) f (- e f))
+    (if (>= e n)
+      (do (emit3 s (tk-quirks) 0 0)
+          (return n)))
+    (if (== (blob-u8 b e) (ch-gt))
+      (do (emit3 s (tk-quirks) 0 0)
+          (return (+ e 1))))
+    (return (dt-after-system s b (+ e 1) n))))
+
+(defn ^I32 dt-after-public [^:mut ^Sink s ^Blob b ^I32 i ^I32 n]
+  (comment "Between the two identifiers. A quote here starts the system one,")
+  (comment "with or without the whitespace the spec would prefer.")
+  (let [^I32 j (skip-space b i n)]
+    (if (>= j n)
+      (do (emit3 s (tk-quirks) 0 0)
+          (return n)))
+    (let [^I32 c (blob-u8 b j)]
+      (if (== c (ch-gt))
+        (return (+ j 1)))
+      (if (== c (ch-dq))
+        (return (dt-system-id s b j n)))
+      (if (== c (ch-sq))
+        (return (dt-system-id s b j n)))
+      (return (dt-quirks-to-end s b j n)))))
+
+(defn ^I32 dt-public-id [^:mut ^Sink s ^Blob b ^I32 i ^I32 n]
+  (let [^I32 q (blob-u8 b i)
+        ^I32 f (+ i 1)
+        ^I32 e (dt-id-end b f n q)]
+    (emit3 s (tk-doctype-public) f (- e f))
+    (if (>= e n)
+      (do (emit3 s (tk-quirks) 0 0)
+          (return n)))
+    (if (== (blob-u8 b e) (ch-gt))
+      (do (emit3 s (tk-quirks) 0 0)
+          (return (+ e 1))))
+    (return (dt-after-public s b (+ e 1) n))))
+
+(defn ^I32 dt-keyword-id [^:mut ^Sink s ^Blob b ^I32 i ^I32 n ^I32 pub]
+  (comment "After `PUBLIC` or `SYSTEM`: a quoted identifier, or quirks.")
+  (let [^I32 k (skip-space b i n)]
+    (if (< k n)
+      (let [^I32 c (blob-u8 b k)]
+        (if (== c (ch-dq))
+          (do (if (== pub 1)
+                (return (dt-public-id s b k n)))
+              (return (dt-system-id s b k n))))
+        (if (== c (ch-sq))
+          (do (if (== pub 1)
+                (return (dt-public-id s b k n)))
+              (return (dt-system-id s b k n))))))
+    (return (dt-quirks-to-end s b k n))))
+
+(defn ^I32 dt-after-name [^:mut ^Sink s ^Blob b ^I32 i ^I32 n]
+  (let [^I32 j (skip-space b i n)]
+    (if (>= j n)
+      (do (emit3 s (tk-quirks) 0 0)
+          (return n)))
+    (if (== (blob-u8 b j) (ch-gt))
+      (return (+ j 1)))
+    (if (== (word-at b j n (kw-public)) 1)
+      (return (dt-keyword-id s b (+ j 6) n 1)))
+    (if (== (word-at b j n (kw-system)) 1)
+      (return (dt-keyword-id s b (+ j 6) n 0)))
+    (return (dt-quirks-to-end s b j n))))
+
+(defn ^:pub ^I32 doctype-decl [^:mut ^Sink s ^Blob b ^I32 from ^I32 n]
+  (comment "`<!DOCTYPE` already seen. Emits the doctype token and whatever")
+  (comment "of the public identifier, system identifier and quirks flag the")
+  (comment "declaration turns out to carry.")
+  (let [^I32 i (skip-space b from n)]
+    (if (>= i n)
+      (do (emit3 s (tk-doctype) 0 -1)
+          (emit3 s (tk-quirks) 0 0)
+          (return n)))
+    (if (== (blob-u8 b i) (ch-gt))
+      (do (emit3 s (tk-doctype) 0 -1)
+          (emit3 s (tk-quirks) 0 0)
+          (return (+ i 1))))
+    (let [^I32 e (dt-name-end b i n)]
+      (emit3 s (tk-doctype) i (- e i))
+      (return (dt-after-name s b e n)))))
+
+(defn ^:pub ^I32 bogus-comment [^:mut ^Sink s ^Blob b ^I32 from ^I32 n]
+  (comment "Everything to the next `>`, as a comment. The spec's name for")
+  (comment "it, and a real token rather than an error: `<!foo>` and `<?x>`")
+  (comment "appear in the wild and a parser that refused them would refuse")
+  (comment "the web.")
+  (let [^I32 e (scan-to b from n (ch-gt))]
+    (emit3 s (tk-comment) from (- e from))
+    (if (>= e n)
+      (return n))
+    (return (+ e 1))))
+
+(defn ^:pub ^I32 cdata-content [^:mut ^Sink s ^Blob b ^I32 from ^I32 n]
+  (comment "A CDATA section's content, to `]]>` or to the end of the input.")
+  (let [^I32 e (scan-close b from n (ch-rbrack) (ch-gt))]
+    (if (> e from)
+      (emit3 s (tk-cdata) from (- e from)))
+    (if (>= e n)
+      (return n))
+    (return (+ e 3))))
+
+(defn ^I32 dash-run [^Blob b ^I32 from ^I32 n]
+  (comment "Past a run of `-`.")
+  (let [^:mut ^I32 j from]
+    (while (< j n)
+      (do (if (!= (blob-u8 b j) (ch-dash))
+            (return j))
+          (set j (+ j 1))))
+    (return n)))
+
+(defn ^:pub ^I32 comment-decl [^:mut ^Sink s ^Blob b ^I32 from ^I32 n]
+  (comment "`<!--` already seen. Seven of the spec's states, and they exist")
+  (comment "because A COMMENT'S DATA IS NOT SIMPLY WHAT PRECEDES `-->`.")
+  (comment "")
+  (comment "`<!-->` and `<!--->` are EMPTY comments rather than comments")
+  (comment "containing `>` and `->`. Trailing dashes at the end of the input")
+  (comment "belong to the terminator that never arrived and are dropped, so")
+  (comment "`<!-- --` is a comment holding one space. A run of more than two")
+  (comment "dashes before the `>` keeps all but the last two. And `--!>`")
+  (comment "closes a comment as surely as `-->` does.")
+  (comment "")
+  (comment "Scanning for `-->` gets every one of those wrong, which is what")
+  (comment "it did until the html5lib suite said so.")
+  (if (< from n)
+    (if (== (blob-u8 b from) (ch-gt))
+      (do (emit3 s (tk-comment) from 0)
+          (return (+ from 1)))))
+  (if (< (+ from 1) n)
+    (if (== (blob-u8 b from) (ch-dash))
+      (if (== (blob-u8 b (+ from 1)) (ch-gt))
+        (do (emit3 s (tk-comment) from 0)
+            (return (+ from 2))))))
+  (let [^:mut ^I32 j from]
+    (while (< j n)
+      (if (!= (blob-u8 b j) (ch-dash))
+        (set j (+ j 1))
+        (if (>= (+ j 1) n)
+          ;; ONE DASH AND THEN THE END: it was the start of a terminator.
+          (do (emit3 s (tk-comment) from (- j from))
+              (return n))
+          (if (!= (blob-u8 b (+ j 1)) (ch-dash))
+            (set j (+ j 1))
+            (let [^I32 k (dash-run b j n)]
+              (if (>= k n)
+                ;; A DASH RUN AT THE END OF THE INPUT: the last two are the
+                ;; terminator that never arrived, and every one before them
+                ;; is the comment's own. `<!-----` holds a single dash.
+                (do (emit3 s (tk-comment) from (- (- n 2) from))
+                    (return n)))
+              (if (== (blob-u8 b k) (ch-gt))
+                ;; The last two dashes of the run are the terminator; any
+                ;; before them are the comment's own.
+                (do (emit3 s (tk-comment) from (- (- k 2) from))
+                    (return (+ k 1))))
+              (if (== (blob-u8 b k) (ch-bang))
+                (do (if (>= (+ k 1) n)
+                      (do (emit3 s (tk-comment) from (- (- k 2) from))
+                          (return n)))
+                    (if (== (blob-u8 b (+ k 1)) (ch-gt))
+                      (do (emit3 s (tk-comment) from (- (- k 2) from))
+                          (return (+ k 2))))
+                    (set j (+ k 1)))
+                (set j k)))))))
+    (emit3 s (tk-comment) from (- n from))
+    (return n)))
+
+(defn ^:pub ^I32 end-tag [^:mut ^Sink s ^Blob b ^I32 at ^I32 n]
+  (comment "`at` is the `/` of a `</`. Returns where the data state resumes,")
+  (comment "or -1 for `</` at the end of the input, which is text and only")
+  (comment "the caller knows where that text began.")
+  (comment "")
+  (comment "THREE THINGS SPELLED `</` ARE NOT END TAGS: that one; `</>`,")
+  (comment "which is a parse error and emits nothing at all; and `</1>`,")
+  (comment "whose name does not start with a letter and is a bogus comment.")
+  (let [^I32 ns (+ at 1)]
+    (if (>= ns n)
+      (return -1))
+    (let [^I32 c (blob-u8 b ns)]
+      (if (== c (ch-gt))
+        (return (+ ns 1)))
+      (if (== (is-alpha c) 0)
+        (return (bogus-comment s b ns n)))
+      (let [^I32 e (tag-name-end b ns n)]
+        ;; An end tag that never closes is dropped exactly as a start tag is.
+        (if (== (tag-closes b e n) 0)
+          (return n))
+        (emit3 s (tk-end-tag) ns (- e ns))
+        (return (attributes s b e n))))))
+
 (defn ^:pub ^I32 markup-decl [^:mut ^Sink s ^Blob b ^I32 from ^I32 n]
   (comment "`<!` already seen. A comment, a doctype, CDATA, or a bogus")
   (comment "comment -- which is what the spec calls everything else, and it")
@@ -369,32 +901,21 @@
   (if (< (+ from 1) n)
     (if (== (blob-u8 b from) (ch-dash))
       (if (== (blob-u8 b (+ from 1)) (ch-dash))
-        (let [^I32 start (+ from 2)
-              ^I32 ce (scan-close b start n (ch-dash) (ch-gt))]
-          (emit3 s (tk-comment) start (- ce start))
-          (if (>= ce n)
-            (return n))
-          (return (+ ce 3))))))
+        (return (comment-decl s b (+ from 2) n)))))
   (if (== (word-at b from n (kw-doctype)) 1)
-    (let [^I32 start (+ from 7)
-          ^I32 de (scan-to b start n (ch-gt))]
-      (emit3 s (tk-doctype) start (- de start))
-      (if (>= de n)
-        (return n))
-      (return (+ de 1))))
-  (if (== (word-at b from n (kw-cdata)) 1)
-    (let [^I32 start (+ from 7)
-          ^I32 xe (scan-close b start n (ch-rbrack) (ch-gt))]
-      (emit3 s (tk-cdata) start (- xe start))
-      (if (>= xe n)
-        (return n))
-      (return (+ xe 3))))
-  ;; A BOGUS COMMENT: everything to the next `>`, as a comment.
-  (let [^I32 be (scan-to b from n (ch-gt))]
-    (emit3 s (tk-comment) from (- be from))
-    (if (>= be n)
-      (return n))
-    (return (+ be 1))))
+    (return (doctype-decl s b (+ from 7) n)))
+  (comment "AND `<![CDATA[` IS A BOGUS COMMENT HERE, which looks like a gap")
+  (comment "and is the spec. A CDATA section is only a CDATA section inside")
+  (comment "foreign content -- inside MathML or SVG -- and whether we are")
+  (comment "there is a fact about the TREE, which the tokenizer does not")
+  (comment "have. In HTML content `<![CDATA[foo]]>` is a comment whose data")
+  (comment "is `[CDATA[foo]]`, and that is what every browser produces.")
+  (comment "")
+  (comment "The tree builder reaches the real thing through `tokenize-in`")
+  (comment "with mode 5, which is the same door the content-model states use")
+  (comment "and for the same reason: it knows something the input does not")
+  (comment "say.")
+  (return (bogus-comment s b from n)))
 
 ;; ------------------------------------------------- the content-model states
 ;;
@@ -444,9 +965,92 @@
           (set r (+ r 1))))
     (return 0)))
 
-(defn ^:pub ^I32 close-tag-at [^Blob b ^I32 i ^I32 n ^I32 name-from ^I32 span]
+(defn ^:pub ^I32 name-ends-at [^Blob b ^I32 i ^I32 n]
+  (comment "Does a tag name end at `i`? Whitespace, `/` or `>`. The end of")
+  (comment "the input does not: the spec gets there through anything-else.")
+  (if (>= i n)
+    (return 0))
+  (let [^I32 c (blob-u8 b i)]
+    (if (== (is-space c) 1)
+      (return 1))
+    (if (== c (ch-slash))
+      (return 1))
+    (if (== c (ch-gt))
+      (return 1))
+    (return 0)))
+
+(defn ^I32 is-script-at [^Blob b ^I32 i ^I32 n]
+  (comment "`script` at `i`, case-insensitively, and ending there.")
+  (if (> (+ i 6) n)
+    (return 0))
+  (if (!= (upper (blob-u8 b i)) 83)
+    (return 0))
+  (if (!= (upper (blob-u8 b (+ i 1))) 67)
+    (return 0))
+  (if (!= (upper (blob-u8 b (+ i 2))) 82)
+    (return 0))
+  (if (!= (upper (blob-u8 b (+ i 3))) 73)
+    (return 0))
+  (if (!= (upper (blob-u8 b (+ i 4))) 80)
+    (return 0))
+  (if (!= (upper (blob-u8 b (+ i 5))) 84)
+    (return 0))
+  (return (name-ends-at b (+ i 6) n)))
+
+(defn ^I32 script-open-at [^Blob b ^I32 i ^I32 n]
+  (comment "`<script` and a terminator, at `i`.")
+  (if (>= (+ i 1) n)
+    (return 0))
+  (if (!= (blob-u8 b i) (ch-lt))
+    (return 0))
+  (return (is-script-at b (+ i 1) n)))
+
+(defn ^I32 script-close-at [^Blob b ^I32 i ^I32 n]
+  (comment "`</script` and a terminator, at `i`.")
+  (if (>= (+ i 2) n)
+    (return 0))
+  (if (!= (blob-u8 b i) (ch-lt))
+    (return 0))
+  (if (!= (blob-u8 b (+ i 1)) (ch-slash))
+    (return 0))
+  (return (is-script-at b (+ i 2) n)))
+
+(defn ^I32 comment-open-at [^Blob b ^I32 i ^I32 n]
+  (if (> (+ i 4) n)
+    (return 0))
+  (if (!= (blob-u8 b i) (ch-lt))
+    (return 0))
+  (if (!= (blob-u8 b (+ i 1)) (ch-bang))
+    (return 0))
+  (if (!= (blob-u8 b (+ i 2)) (ch-dash))
+    (return 0))
+  (if (!= (blob-u8 b (+ i 3)) (ch-dash))
+    (return 0))
+  (return 1))
+
+(defn ^I32 comment-close-at [^Blob b ^I32 i ^I32 n]
+  (if (> (+ i 3) n)
+    (return 0))
+  (if (!= (blob-u8 b i) (ch-dash))
+    (return 0))
+  (if (!= (blob-u8 b (+ i 1)) (ch-dash))
+    (return 0))
+  (if (!= (blob-u8 b (+ i 2)) (ch-gt))
+    (return 0))
+  (return 1))
+
+(defn ^:pub ^I32 close-tag-at [^Blob b ^I32 i ^I32 n ^Blob tag ^I32 name-from ^I32 span]
   (comment "Is `</name` at `i`, ignoring case? The name is the OPEN tag's,")
-  (comment "read back out of the input -- there is nowhere to have kept it.")
+  (comment "and it lives in a blob of its own -- there is nowhere to have")
+  (comment "KEPT it, so it is either read back out of `b` (the caller passes")
+  (comment "`b` and the tag's offset) or handed in separately, which is what")
+  (comment "an entry point starting mid-document has to do: there is no open")
+  (comment "tag in the input to point at.")
+  (comment "NO LAST START TAG MEANS NOTHING CAN CLOSE. A fragment tokenized")
+  (comment "in RAWTEXT with no tag named makes every `</` text, and without")
+  (comment "this an empty name matches every one of them.")
+  (if (<= span 0)
+    (return 0))
   (if (> (+ i (+ span 2)) n)
     (return 0))
   (if (!= (blob-u8 b i) (ch-lt))
@@ -455,124 +1059,159 @@
     (return 0))
   (let [^:mut ^I32 k 0]
     (while (< k span)
-      (do (if (!= (upper (blob-u8 b (+ (+ i 2) k))) (upper (blob-u8 b (+ name-from k))))
+      (do (if (!= (upper (blob-u8 b (+ (+ i 2) k))) (upper (blob-u8 tag (+ name-from k))))
             (return 0))
           (set k (+ k 1))))
-    (return 1)))
+    ;; AND THE NAME MUST END THERE. `</titlex>` inside a `<title>` is text,
+    ;; not a close -- and so is `</title` at the end of the input, because
+    ;; the spec's end tag name state reaches EOF through its anything-else
+    ;; branch and emits what it had buffered as characters.
+    (return (name-ends-at b (+ (+ i 2) span) n))))
 
-(defn ^:pub ^I32 raw-content [^:mut ^Sink s ^Blob b ^I32 from ^I32 n
-                              ^I32 name-from ^I32 span ^I32 mode]
-  (comment "Everything up to the matching end tag, as text -- with references")
-  (comment "decoded only in RCDATA, which is the whole difference between a")
-  (comment "`<title>` and a `<style>`.")
+(defn ^:pub ^I32 script-content [^:mut ^Sink s ^Blob b ^I32 from ^I32 n
+                                 ^Blob tag ^I32 name-from ^I32 span]
+  (comment "SCRIPT DATA IS NOT RAWTEXT, and the difference is a comment.")
+  (comment "")
+  (comment "Inside `<!-- ... -->` in a script, `</script>` stops being magic:")
+  (comment "`<!-- </script> -->` is entirely script text, because the spec")
+  (comment "wants `document.write('</script>')` to work. And inside THAT, a")
+  (comment "`<script` re-arms it -- `<!--<script>-</script>-->` is one run of")
+  (comment "text too, the inner close tag merely returning to the escaped")
+  (comment "state rather than ending the element.")
+  (comment "")
+  (comment "Eleven of the spec's states collapse to three: script data,")
+  (comment "escaped, and double escaped. What the extra eight buy is a")
+  (comment "position in a partly-matched `<!--` or `-->` across a chunk")
+  (comment "boundary, and nothing here reads in chunks.")
   (let [^:mut ^I32 i from
-        ^:mut ^I32 run from
+        ^:mut ^I32 esc 0
         ^:mut ^I32 stop 0]
     (while (== stop 0)
       (if (>= i n)
         (set stop 1)
-        (if (== (close-tag-at b i n name-from span) 1)
-          (set stop 1)
-          (if (== mode 4)
-            ;; PLAINTEXT has no closing form at all, so nothing can stop it
-            ;; short of the end of input.
-            (set i (+ i 1))
-            (if (== mode 1)
-              (if (== (blob-u8 b i) (ch-amp))
-                (let [^I32 rs (+ i 1)
-                      ^I32 num (numeric-end b rs n)
-                      ^I32 row (entity-row b rs n)]
-                  (if (!= num rs)
-                    (do (if (> i run)
-                          (emit3 s (tk-text) run (- i run)))
-                        (emit3 s (tk-charref) (numeric-value b rs n) 0)
-                        (set i num)
-                        (set run num))
-                    (if (>= row 0)
-                      ;; `entity-at`, NOT `special-at`. `entity-row` answers a
-                      ;; row of the ENTITY table and the two tables have
-                      ;; different strides -- reading the name's length out of
-                      ;; the wrong one is a copy-paste that compiles.
-                      (let [^I32 after (+ (+ rs (entity-at 0 row 6)) 1)]
-                        (if (> i run)
-                          (emit3 s (tk-text) run (- i run)))
-                        (emit3 s (tk-charref) (entity-at 0 row 7) 0)
-                        (set i after)
-                        (set run after))
-                      (set i (+ i 1)))))
-                (set i (+ i 1)))
-              (set i (+ i 1)))))))
-    (if (> i run)
-      (emit3 s (tk-text) run (- i run)))
+        (if (== esc 2)
+          (if (== (comment-close-at b i n) 1)
+            (do (set esc 0)
+                (set i (+ i 3)))
+            (if (== (script-close-at b i n) 1)
+              (do (set esc 1)
+                  (set i (+ i 8)))
+              (set i (+ i 1))))
+          (if (== (close-tag-at b i n tag name-from span) 1)
+            (set stop 1)
+            (if (== esc 1)
+              (if (== (comment-close-at b i n) 1)
+                (do (set esc 0)
+                    (set i (+ i 3)))
+                (if (== (script-open-at b i n) 1)
+                  (do (set esc 2)
+                      (set i (+ i 7)))
+                  (set i (+ i 1))))
+              (if (== (comment-open-at b i n) 1)
+                (do (set esc 1)
+                    (set i (+ i 4)))
+                (set i (+ i 1))))))))
+    (raw-run s b from i)
     (return i)))
 
-(defn ^:pub tokenize [^:mut ^Sink s ^Blob b]
-  (comment "The data state and the tag states, over a whole input.")
-  (let [^I32 n (blob-len b)
-        ^:mut ^I32 i 0
-        ^:mut ^I32 text-from 0]
+(defn ^:pub ^I32 raw-content [^:mut ^Sink s ^Blob b ^I32 from ^I32 n
+                              ^Blob tag ^I32 name-from ^I32 span ^I32 mode]
+  (comment "Everything up to the matching end tag, as text -- with references")
+  (comment "decoded only in RCDATA, which is the whole difference between a")
+  (comment "`<title>` and a `<style>`. Script data is a third thing again.")
+  (if (== mode 3)
+    (return (script-content s b from n tag name-from span)))
+  (let [^:mut ^I32 i from
+        ^:mut ^I32 stop 0]
+    ;; PLAINTEXT has no closing form at all, so nothing can stop it short of
+    ;; the end of the input.
+    (if (== mode 4)
+      (set i n)
+      (while (== stop 0)
+        (if (>= i n)
+          (set stop 1)
+          (if (== (close-tag-at b i n tag name-from span) 1)
+            (set stop 1)
+            (set i (+ i 1))))))
+    ;; RCDATA DECODES REFERENCES AND RAWTEXT DOES NOT, which is the whole
+    ;; difference between a `<title>` and a `<style>`.
+    (if (== mode 1)
+      (ref-run s b from i (tk-text) 0 1)
+      (raw-run s b from i))
+    (return i)))
+
+(defn ^:pub ^I32 data-state [^:mut ^Sink s ^Blob b ^I32 from ^I32 n]
+  (comment "The data state and the tag states, from `from` to the end.")
+  (let [^:mut ^I32 i from]
     (while (< i n)
-      (if (== (blob-u8 b i) (ch-amp))
-        ;; A REFERENCE SPLITS THE TEXT RUN, because it carries a value and
-        ;; every other token carries an offset. Emit what came before, emit
-        ;; the reference, and start a new run after it.
-        (let [^I32 rs (+ i 1)
-              ^I32 num (numeric-end b rs n)
-              ^I32 row (entity-row b rs n)]
-          (if (!= num rs)
-            (do (if (> i text-from)
-                  (emit3 s (tk-text) text-from (- i text-from)))
-                (emit3 s (tk-charref) (numeric-value b rs n) 0)
-                (set i num)
-                (set text-from num))
-            (if (>= row 0)
-              (let [^I32 after (+ (+ rs (entity-at 0 row 6)) 1)]
-                (if (> i text-from)
-                  (emit3 s (tk-text) text-from (- i text-from)))
-                (emit3 s (tk-charref) (entity-at 0 row 7) 0)
-                (set i after)
-                (set text-from after))
-              ;; NOT A REFERENCE, so the `&` is text and the run continues
-              ;; through it. `R&D` is one run, not three.
-              (set i (+ i 1)))))
-      (if (!= (blob-u8 b i) (ch-lt))
-        (set i (+ i 1))
-        (do (if (> i text-from)
-              (emit3 s (tk-text) text-from (- i text-from)))
-            (let [^I32 after (+ i 1)]
-              (if (>= after n)
-                (do (set i n)
-                    (set text-from n))
-                (let [^I32 c (blob-u8 b after)]
-                  (if (== c (ch-bang))
-                    ;; A MARKUP DECLARATION. Text before it still closes.
-                    (do (set i (markup-decl s b (+ after 1) n))
-                        (set text-from i))
-                  (if (== c (ch-slash))
-                    ;; AN END TAG. `</` then a name, and everything up to the
-                    ;; `>` is skipped -- an end tag takes no attributes, and
-                    ;; the spec says to drop any that appear rather than
-                    ;; refuse the document.
-                    (let [^I32 ns (+ after 1)
-                          ^I32 e (name-end b ns n)]
-                      (emit3 s (tk-end-tag) ns (- e ns))
+      ;; THE TEXT UP TO THE NEXT `<`, references and all, in one call. The
+      ;; data state proper is only what happens AT a `<`.
+      (let [^I32 lt (scan-to b i n (ch-lt))]
+        (set i (ref-run s b i lt (tk-text) 0 0))
+        (if (< i n)
+          (let [^I32 after (+ i 1)]
+            (if (>= after n)
+              ;; A `<` AT THE VERY END IS TEXT.
+              (do (emit3 s (tk-text) i 1)
+                  (set i n))
+              (let [^I32 c (blob-u8 b after)]
+                (if (== c (ch-bang))
+                  ;; A MARKUP DECLARATION.
+                  (set i (markup-decl s b (+ after 1) n))
+                (if (== c (ch-slash))
+                  ;; AN END TAG, or one of the three things that look like
+                  ;; one. Attributes on it are scanned and dropped -- the
+                  ;; spec says to drop them rather than refuse the document.
+                  (let [^I32 r (end-tag s b after n)]
+                    (if (< r 0)
+                      (do (emit3 s (tk-text) i (- n i))
+                          (set i n))
+                      (set i r)))
+                  (if (== (is-alpha c) 1)
+                    (let [^I32 e (tag-name-end b after n)]
+                      (if (== (tag-closes b e n) 0)
+                        (return n))
+                      (emit3 s (tk-start-tag) after (- e after))
                       (set i (attributes s b e n))
-                      (set text-from i))
-                    (if (== (is-alpha c) 1)
-                      (let [^I32 e (name-end b after n)]
-                        (emit3 s (tk-start-tag) after (- e after))
-                        (set i (attributes s b e n))
-                        ;; AND THEN THE CONTENT MODEL THIS TAG OPENS. A start
-                        ;; tag is not always followed by the data state, which
-                        ;; is the one place the tokenizer is not a pure
-                        ;; function of its input.
-                        (let [^I32 mode (special-mode b after (- e after))]
-                          (if (> mode 0)
-                            (set i (raw-content s b i n after (- e after) mode))))
-                        (set text-from i))
-                      ;; A `<` THAT BEGINS NO TAG IS TEXT, which is why this
-                      ;; does not rewind: the character stays in the run that
-                      ;; started at `text-from`.
-                      (set i (+ i 1))))))))))))
-    (if (> n text-from)
-      (emit3 s (tk-text) text-from (- n text-from)))))
+                      ;; AND THEN THE CONTENT MODEL THIS TAG OPENS. A start
+                      ;; tag is not always followed by the data state, which
+                      ;; is the one place the tokenizer is not a pure
+                      ;; function of its input.
+                      (let [^I32 mode (special-mode b after (- e after))]
+                        (if (> mode 0)
+                          (set i (raw-content s b i n b after (- e after) mode)))))
+                    (if (== c (ch-question))
+                      ;; `<?` IS NOT A PROCESSING INSTRUCTION. HTML has none;
+                      ;; the spec calls this a bogus comment, and the `?` is
+                      ;; part of the comment's data.
+                      (set i (bogus-comment s b after n))
+                      ;; A `<` THAT BEGINS NO TAG IS TEXT, on its own -- the
+                      ;; run after it starts fresh, which costs a token and
+                      ;; saves the state a consumer would need to rewind.
+                      (do (emit3 s (tk-text) i 1)
+                          (set i after))))))))))))
+    (return n)))
+
+(defn ^:pub tokenize [^:mut ^Sink s ^Blob b]
+  (comment "A whole document, from the data state.")
+  (data-state s b 0 (blob-len b)))
+
+(defn ^:pub tokenize-in [^:mut ^Sink s ^Blob b ^I32 mode ^Blob tag]
+  (comment "A FRAGMENT, STARTING IN A STATE THE INPUT DOES NOT ANNOUNCE.")
+  (comment "")
+  (comment "`<title>` puts the tokenizer in RCDATA, and the tokenizer knows")
+  (comment "because it just read the tag. A consumer tokenizing the INSIDE")
+  (comment "of a `<title>` on its own -- innerHTML, a streamed chunk, a")
+  (comment "conformance suite -- has no such tag to read, so it says which")
+  (comment "state and which tag name closes it.")
+  (comment "")
+  (comment "Modes match `special-table`: 1 RCDATA, 2 RAWTEXT, 3 script data,")
+  (comment "4 PLAINTEXT, 5 CDATA. Mode 0 is the data state and the same thing")
+  (comment "as `tokenize`.")
+  (let [^I32 n (blob-len b)
+        ^:mut ^I32 i 0]
+    (if (> mode 0)
+      (if (< mode 5)
+        (set i (raw-content s b 0 n tag 0 (blob-len tag) mode))
+        (set i (cdata-content s b 0 n))))
+    (data-state s b i n)))

@@ -4,6 +4,7 @@
 package tokens
 
 import (
+	"nome/entities"
 	"nome/port"
 	"strings"
 )
@@ -48,6 +49,18 @@ func tkCdata() int32 {
 	return 9
 }
 
+func tkDoctypePublic() int32 {
+	return 10
+}
+
+func tkDoctypeSystem() int32 {
+	return 11
+}
+
+func tkQuirks() int32 {
+	return 12
+}
+
 func chAmp() int32 {
 	return 38
 }
@@ -90,6 +103,10 @@ func chSlash() int32 {
 
 func chEq() int32 {
 	return 61
+}
+
+func chQuestion() int32 {
+	return 63
 }
 
 func chDq() int32 {
@@ -185,6 +202,28 @@ func NameEnd(b []byte, i int32, n int32) int32 {
 	return j
 }
 
+func TagNameEnd(b []byte, i int32, n int32) int32 {
+	// Where a TAG name stops: whitespace, `/`, `>` or the end -- and
+	// not `=`, which `name-end` stops at because an attribute name
+	// does. `<a=>` is a tag called `a=`, and using the attribute rule
+	// for both would make it a tag called `a`.
+	var j int32 = i
+	for j < n {
+		var c int32 = port.BlobU8(b, j)
+		if IsSpace(c) == 1 {
+			return j
+		}
+		if c == chSlash() {
+			return j
+		}
+		if c == chGt() {
+			return j
+		}
+		j += 1
+	}
+	return j
+}
+
 func SkipSpace(b []byte, i int32, n int32) int32 {
 	var j int32 = i
 	for j < n {
@@ -203,144 +242,106 @@ func emit3(s *strings.Builder, kind int32, start int32, span int32) int32 {
 	return 0
 }
 
-func Quoted(s *strings.Builder, b []byte, from int32, n int32, q int32) int32 {
-	// A quoted value, to the closing quote or to the end of input.
-	var j int32 = from
-	for j < n {
-		if port.BlobU8(b, j) == q {
-			emit3(s, tkAttrValue(), from, j-from)
-			return j + 1
-		}
-		j += 1
+func EntityByteAt(row int32, k int32) int32 {
+	// Byte `k` of row `row`'s name, or -1 where the name is shorter.
+	// -1 SORTS BEFORE EVERY BYTE, which is what lets `not` and `notin`
+	// share a slice: at k=3 the shorter one has nothing to compare and
+	// must fall outside the range rather than into the middle of it.
+	if k >= entities.EntityRows[row*4+1] {
+		return -1
 	}
-	emit3(s, tkAttrValue(), from, n-from)
-	return n
+	return entities.EntityNames[entities.EntityRows[row*4+0]+k]
 }
 
-func Unquoted(s *strings.Builder, b []byte, from int32, n int32) int32 {
-	// An unquoted value, to whitespace or to the tag's `>`.
-	var j int32 = from
-	for j < n {
-		var c int32 = port.BlobU8(b, j)
-		if IsSpace(c) == 1 {
-			emit3(s, tkAttrValue(), from, j-from)
-			return j
-		}
-		if c == chGt() {
-			emit3(s, tkAttrValue(), from, j-from)
-			return j
-		}
-		j += 1
-	}
-	emit3(s, tkAttrValue(), from, n-from)
-	return n
-}
-
-func ValueAfter(s *strings.Builder, b []byte, i int32, n int32) int32 {
-	// An `= value` if one is there, and where it ends. Otherwise `i`.
-	// Split out because attributes have four forms and nesting them
-	// inside the attribute loop ran to fifteen levels and one closer.
-	var j int32 = SkipSpace(b, i, n)
-	if j >= n {
-		return j
-	}
-	if port.BlobU8(b, j) != chEq() {
-		return i
-	}
-	var k int32 = SkipSpace(b, j+1, n)
-	if k >= n {
-		return k
-	}
-	var q int32 = port.BlobU8(b, k)
-	if q == chDq() {
-		return Quoted(s, b, k+1, n, chDq())
-	}
-	if q == chSq() {
-		return Quoted(s, b, k+1, n, chSq())
-	}
-	return Unquoted(s, b, k, n)
-}
-
-func Attributes(s *strings.Builder, b []byte, from int32, n int32) int32 {
-	// Every attribute of a tag, then the position after its `>`.
-	var i int32 = from
-	var done int32 = 0
-	for done == 0 {
-		i = SkipSpace(b, i, n)
-		if i >= n {
-			done = 1
+func entityLower(lo int32, hi int32, k int32, c int32) int32 {
+	// The first row in [lo,hi) whose byte `k` is not less than `c`.
+	var a int32 = lo
+	var z int32 = hi
+	for a < z {
+		var m int32 = a + ((z - a) / 2)
+		if EntityByteAt(m, k) < c {
+			a = m + 1
 		} else {
-			var c int32 = port.BlobU8(b, i)
-			if c == chGt() {
-				i += 1
-				done = 1
-			} else if c == chSlash() {
-				emit3(s, tkSelfClosing(), i, 0)
-				i += 1
+			z = m
+		}
+	}
+	return a
+}
+
+func entityUpper(lo int32, hi int32, k int32, c int32) int32 {
+	// The first row in [lo,hi) whose byte `k` is greater than `c`.
+	var a int32 = lo
+	var z int32 = hi
+	for a < z {
+		var m int32 = a + ((z - a) / 2)
+		if EntityByteAt(m, k) > c {
+			z = m
+		} else {
+			a = m + 1
+		}
+	}
+	return a
+}
+
+func entityLegacy(b []byte, from int32, n int32, row int32, inAttr int32) int32 {
+	// A match with no `;` on it. The spec keeps these for historical
+	// reasons and then takes them away again INSIDE AN ATTRIBUTE when
+	// what follows is `=` or alphanumeric, so that `?a=b&copy=c` keeps
+	// a parameter called `copy` instead of growing a ©.
+	if inAttr == 0 {
+		return row
+	}
+	var nx int32 = from + entities.EntityRows[row*4+1]
+	if nx >= n {
+		return row
+	}
+	var c int32 = port.BlobU8(b, nx)
+	if c == chEq() {
+		return -1
+	}
+	if IsAlpha(c) == 1 {
+		return -1
+	}
+	if IsDigit(c) == 1 {
+		return -1
+	}
+	return row
+}
+
+func EntityRow(b []byte, from int32, n int32, inAttr int32) int32 {
+	// The row of the longest named reference at `from` -- which is
+	// just past the `&` -- or -1.
+	var lo int32 = 0
+	var hi int32 = 2231
+	var k int32 = 0
+	var best int32 = -1
+	var stop int32 = 0
+	for stop == 0 {
+		if (from + k) >= n {
+			stop = 1
+		} else {
+			var c int32 = port.BlobU8(b, from+k)
+			var a int32 = entityLower(lo, hi, k, c)
+			var z int32 = entityUpper(lo, hi, k, c)
+			if a >= z {
+				stop = 1
 			} else {
-				var e int32 = NameEnd(b, i, n)
-				if e == i {
-					i += 1
-				} else {
-					emit3(s, tkAttrName(), i, e-i)
-					i = ValueAfter(s, b, e, n)
+				lo = a
+				hi = z
+				k += 1
+				if entities.EntityRows[lo*4+1] == k {
+					best = lo
 				}
 			}
 		}
 	}
-	return i
-}
-
-var EntityTable [48]int32 = [48]int32{
-	97, 109, 112, 0, 0, 0, 3, 38,
-	108, 116, 0, 0, 0, 0, 2, 60,
-	103, 116, 0, 0, 0, 0, 2, 62,
-	113, 117, 111, 116, 0, 0, 4, 34,
-	97, 112, 111, 115, 0, 0, 4, 39,
-	110, 98, 115, 112, 0, 0, 4, 160,
-}
-
-func entityRows() int32 {
-	return 6
-}
-
-func EntityRow(b []byte, from int32, n int32) int32 {
-	// The ROW of a named reference starting at `from`, or -1.
-	// A row rather than a codepoint because the caller needs BOTH the
-	// value and how many bytes it consumed, and packing two numbers
-	// into one return is a thing the reader has to un-pack forever.
-	// Requires the trailing `;` -- the legacy no-semicolon forms are a
-	// separate list in the spec and belong with the full table.
-	var r int32 = 0
-	var found int32 = -1
-	for r < entityRows() {
-		var span int32 = EntityTable[r*8+6]
-		var k int32 = 0
-		var ok int32 = 1
-		if ((from + span) + 1) > n {
-			ok = 0
-		}
-		for k < span {
-			if ok == 1 {
-				if port.BlobU8(b, from+k) != EntityTable[r*8+k] {
-					ok = 0
-				}
-			}
-			k += 1
-		}
-		if ok == 1 {
-			if port.BlobU8(b, from+span) != chSemi() {
-				ok = 0
-			}
-		}
-		if ok == 1 {
-			if found == -1 {
-				found = r
-			}
-		}
-		r += 1
+	if best < 0 {
+		return -1
 	}
-	return found
+	if entities.EntityNames[entities.EntityRows[best*4+0]+(entities.EntityRows[best*4+1]-1)] == chSemi() {
+		return best
+	}
+	return entityLegacy(b, from, n, best, inAttr)
 }
 
 func NumericEnd(b []byte, from int32, n int32) int32 {
@@ -396,12 +397,44 @@ func NumericEnd(b []byte, from int32, n int32) int32 {
 		return from
 	}
 	if i >= n {
-		return from
+		return i
 	}
 	if port.BlobU8(b, i) != chSemi() {
-		return from
+		return i
 	}
 	return i + 1
+}
+
+var C1Table [32]int32 = [32]int32{
+	8364, 129, 8218, 402, 8222, 8230, 8224, 8225, 710, 8240, 352, 8249, 338, 141, 381, 143,
+	144, 8216, 8217, 8220, 8221, 8226, 8211, 8212, 732, 8482, 353, 8250, 339, 157, 382, 376,
+}
+
+func NumericFix(v int32) int32 {
+	// What a numeric reference actually denotes.
+	//
+	// Zero, anything past the last codepoint, and the surrogate range
+	// are all REPLACEMENT CHARACTER -- a surrogate is half of a UTF-16
+	// pair and is not a character at all. The C1 range is Windows-1252.
+	// Controls and noncharacters outside those are parse errors that
+	// keep their value, which is why they are not here.
+	if v == 0 {
+		return 65533
+	}
+	if v > 1114111 {
+		return 65533
+	}
+	if v >= 55296 {
+		if v <= 57343 {
+			return 65533
+		}
+	}
+	if v >= 128 {
+		if v <= 159 {
+			return C1Table[v-128]
+		}
+	}
+	return v
 }
 
 func NumericValue(b []byte, from int32, n int32) int32 {
@@ -436,20 +469,24 @@ func NumericValue(b []byte, from int32, n int32) int32 {
 				if v < 0 {
 					stop = 1
 				} else {
-					value = (value * 16) + v
+					if value < 1114112 {
+						value = (value * 16) + v
+					}
 					digits += 1
 					i += 1
 				}
 			} else if IsDigit(c) == 0 {
 				stop = 1
 			} else {
-				value = (value * 10) + (c - 48)
+				if value < 1114112 {
+					value = (value * 10) + (c - 48)
+				}
 				digits += 1
 				i += 1
 			}
 		}
 	}
-	return value
+	return NumericFix(value)
 }
 
 func Upper(c int32) int32 {
@@ -491,17 +528,280 @@ func ScanClose(b []byte, from int32, n int32, a int32, c int32) int32 {
 	return n
 }
 
-var KeywordTable [16]int32 = [16]int32{
+func RawRun(s *strings.Builder, b []byte, from int32, to int32) int32 {
+	// Raw text, in which the only thing that is not itself is a NUL.
+	//
+	// A NUL IS U+FFFD EVERYWHERE BUT THE DATA STATE, and the tokenizer
+	// has no bytes to point at for a character the input does not
+	// contain -- so it says it the way it says `&amp;`, as a reference
+	// token carrying a value. Which means a consumer needs to know
+	// nothing about which state the text came out of.
+	var i int32 = from
+	var run int32 = from
+	for i < to {
+		if port.BlobU8(b, i) != 0 {
+			i += 1
+		} else {
+			if i > run {
+				emit3(s, tkText(), run, i-run)
+			}
+			emit3(s, tkCharref(), 65533, 0)
+			i += 1
+			run = i
+		}
+	}
+	if i > run {
+		emit3(s, tkText(), run, i-run)
+	}
+	return i
+}
+
+func RefRun(s *strings.Builder, b []byte, from int32, to int32, kind int32, inAttr int32, nul int32) int32 {
+	// The bytes `from`..`to` as `kind` tokens, with every character
+	// reference in them decoded to its own token.
+	//
+	// A REFERENCE SPLITS THE RUN, because it carries a VALUE and every
+	// other token carries an OFFSET: `&amp;` is five bytes standing for
+	// one character and there is nothing in the input to point at. So a
+	// run of text is as many tokens as it has references plus one, and
+	// a consumer joins them -- which it has to do anyway, since it is
+	// the one with somewhere to put the result.
+	//
+	// `in-attr` is the one place the reference rules differ, and it is
+	// a legacy one: see `entity-legacy`. `nul` is whether a NUL becomes
+	// U+FFFD, which is true everywhere but the data state -- see
+	// `raw-run`, whose job this is when there are no references.
+	var i int32 = from
+	var run int32 = from
+	for i < to {
+		if (port.BlobU8(b, i) + (nul * 256)) == 256 {
+			if i > run {
+				emit3(s, kind, run, i-run)
+			}
+			emit3(s, tkCharref(), 65533, 0)
+			i += 1
+			run = i
+		} else if port.BlobU8(b, i) != chAmp() {
+			i += 1
+		} else {
+			var rs int32 = i + 1
+			var num int32 = NumericEnd(b, rs, to)
+			var row int32 = EntityRow(b, rs, to, inAttr)
+			if num != rs {
+				if i > run {
+					emit3(s, kind, run, i-run)
+				}
+				emit3(s, tkCharref(), NumericValue(b, rs, to), 0)
+				i = num
+				run = num
+			} else if row >= 0 {
+				var after int32 = rs + entities.EntityRows[row*4+1]
+				if i > run {
+					emit3(s, kind, run, i-run)
+				}
+				emit3(s, tkCharref(), entities.EntityRows[row*4+2], 0)
+				if entities.EntityRows[row*4+3] != 0 {
+					emit3(s, tkCharref(), entities.EntityRows[row*4+3], 0)
+				}
+				i = after
+				run = after
+			} else {
+				i += 1
+			}
+		}
+	}
+	if i > run {
+		emit3(s, kind, run, i-run)
+	}
+	return i
+}
+
+func Quoted(s *strings.Builder, b []byte, from int32, n int32, q int32) int32 {
+	// A quoted value, to the closing quote or to the end of input.
+	var e int32 = ScanTo(b, from, n, q)
+	RefRun(s, b, from, e, tkAttrValue(), 1, 1)
+	if e >= n {
+		return n
+	}
+	return e + 1
+}
+
+func unquotedEnd(b []byte, from int32, n int32) int32 {
+	// Where an unquoted value stops: whitespace, the tag's `>`, or the
+	// end of the input.
+	var j int32 = from
+	for j < n {
+		var c int32 = port.BlobU8(b, j)
+		if IsSpace(c) == 1 {
+			return j
+		}
+		if c == chGt() {
+			return j
+		}
+		j += 1
+	}
+	return n
+}
+
+func Unquoted(s *strings.Builder, b []byte, from int32, n int32) int32 {
+	// An unquoted value, to whitespace or to the tag's `>`.
+	var e int32 = unquotedEnd(b, from, n)
+	RefRun(s, b, from, e, tkAttrValue(), 1, 1)
+	return e
+}
+
+func quotedEnd(b []byte, from int32, n int32, q int32) int32 {
+	// Past the closing quote of a quoted value, or the end of input.
+	var e int32 = ScanTo(b, from, n, q)
+	if e >= n {
+		return n
+	}
+	return e + 1
+}
+
+func ValueEnd(b []byte, i int32, n int32) int32 {
+	// Where an `= value` after `i` ends, or `i` if there is none.
+	// `value-after` with the emitting taken out -- see `tag-closes`.
+	var j int32 = SkipSpace(b, i, n)
+	if j >= n {
+		return j
+	}
+	if port.BlobU8(b, j) != chEq() {
+		return i
+	}
+	var k int32 = SkipSpace(b, j+1, n)
+	if k >= n {
+		return k
+	}
+	var q int32 = port.BlobU8(b, k)
+	if q == chDq() {
+		return quotedEnd(b, k+1, n, chDq())
+	}
+	if q == chSq() {
+		return quotedEnd(b, k+1, n, chSq())
+	}
+	return unquotedEnd(b, k, n)
+}
+
+func ValueAfter(s *strings.Builder, b []byte, i int32, n int32) int32 {
+	// An `= value` if one is there, and where it ends. Otherwise `i`.
+	// Split out because attributes have four forms and nesting them
+	// inside the attribute loop ran to fifteen levels and one closer.
+	var j int32 = SkipSpace(b, i, n)
+	if j >= n {
+		return j
+	}
+	if port.BlobU8(b, j) != chEq() {
+		return i
+	}
+	var k int32 = SkipSpace(b, j+1, n)
+	if k >= n {
+		return k
+	}
+	var q int32 = port.BlobU8(b, k)
+	if q == chDq() {
+		return Quoted(s, b, k+1, n, chDq())
+	}
+	if q == chSq() {
+		return Quoted(s, b, k+1, n, chSq())
+	}
+	return Unquoted(s, b, k, n)
+}
+
+func afterEq(b []byte, i int32) int32 {
+	if port.BlobU8(b, i) == chEq() {
+		return i + 1
+	}
+	return i
+}
+
+func TagCloses(b []byte, from int32, n int32) int32 {
+	// Does the tag whose attributes start at `from` reach its `>`?
+	//
+	// A TAG THAT NEVER CLOSES IS NOT A TAG. The spec's EOF-in-tag is a
+	// parse error that emits the end-of-file token and NOT the tag it
+	// was in the middle of, so `<a href="x` contributes nothing to the
+	// document at all -- not even an `<a>`.
+	//
+	// Which has to be known BEFORE the tag's token is emitted, and a
+	// sink cannot take one back. So the tag is walked twice: once to
+	// find out, once to emit. The two walks agree because both end a
+	// value at `value-end`, which is the one place that decides where
+	// a value stops -- a `>` inside quotes closes nothing.
+	var i int32 = from
+	for i < n {
+		i = SkipSpace(b, i, n)
+		if i >= n {
+			return 0
+		}
+		var c int32 = port.BlobU8(b, i)
+		if c == chGt() {
+			return 1
+		}
+		if c == chSlash() {
+			i += 1
+		} else {
+			var e int32 = NameEnd(b, afterEq(b, i), n)
+			if e == i {
+				i += 1
+			} else {
+				i = ValueEnd(b, e, n)
+			}
+		}
+	}
+	return 0
+}
+
+func Attributes(s *strings.Builder, b []byte, from int32, n int32) int32 {
+	// Every attribute of a tag, then the position after its `>`.
+	var i int32 = from
+	var done int32 = 0
+	for done == 0 {
+		i = SkipSpace(b, i, n)
+		if i >= n {
+			done = 1
+		} else {
+			var c int32 = port.BlobU8(b, i)
+			if c == chGt() {
+				i += 1
+				done = 1
+			} else if c == chSlash() {
+				if (i + 1) < n {
+					if port.BlobU8(b, i+1) == chGt() {
+						emit3(s, tkSelfClosing(), i, 0)
+					}
+				}
+				i += 1
+			} else {
+				var e int32 = NameEnd(b, afterEq(b, i), n)
+				if e == i {
+					i += 1
+				} else {
+					emit3(s, tkAttrName(), i, e-i)
+					i = ValueAfter(s, b, e, n)
+				}
+			}
+		}
+	}
+	return i
+}
+
+var KeywordTable [24]int32 = [24]int32{
 	68, 79, 67, 84, 89, 80, 69, 7,
-	91, 67, 68, 65, 84, 65, 91, 7,
+	80, 85, 66, 76, 73, 67, 0, 6,
+	83, 89, 83, 84, 69, 77, 0, 6,
 }
 
 func kwDoctype() int32 {
 	return 0
 }
 
-func kwCdata() int32 {
+func kwPublic() int32 {
 	return 1
+}
+
+func kwSystem() int32 {
+	return 2
 }
 
 func WordAt(b []byte, from int32, n int32, r int32) int32 {
@@ -523,6 +823,317 @@ func WordAt(b []byte, from int32, n int32, r int32) int32 {
 	return 1
 }
 
+func DtNameEnd(b []byte, from int32, n int32) int32 {
+	// Where a doctype name stops: whitespace, `>`, or the end. Not `/`
+	// and not `=` -- a doctype name is not a tag name, and `name-end`
+	// would cut `<!DOCTYPE a=b>` in a place the spec does not.
+	var j int32 = from
+	for j < n {
+		var c int32 = port.BlobU8(b, j)
+		if IsSpace(c) == 1 {
+			return j
+		}
+		if c == chGt() {
+			return j
+		}
+		j += 1
+	}
+	return n
+}
+
+func DtIdEnd(b []byte, from int32, n int32, q int32) int32 {
+	// Where a quoted doctype identifier stops: its closing quote, a
+	// `>` -- which the spec calls abrupt, and treats as quirks -- or
+	// the end of the input. A probe: the caller reads the byte there
+	// to tell the three apart, and does the emitting.
+	var j int32 = from
+	for j < n {
+		var c int32 = port.BlobU8(b, j)
+		if c == q {
+			return j
+		}
+		if c == chGt() {
+			return j
+		}
+		j += 1
+	}
+	return n
+}
+
+func dtQuirksToEnd(s *strings.Builder, b []byte, i int32, n int32) int32 {
+	// Force quirks, then discard the rest of a bogus doctype.
+	emit3(s, tkQuirks(), 0, 0)
+	var e int32 = ScanTo(b, i, n, chGt())
+	if e >= n {
+		return n
+	}
+	return e + 1
+}
+
+func dtBogusToEnd(b []byte, i int32, n int32) int32 {
+	// Discard the rest of a bogus doctype WITHOUT forcing quirks --
+	// reachable only after a complete system identifier.
+	var e int32 = ScanTo(b, i, n, chGt())
+	if e >= n {
+		return n
+	}
+	return e + 1
+}
+
+func dtAfterSystem(s *strings.Builder, b []byte, i int32, n int32) int32 {
+	var j int32 = SkipSpace(b, i, n)
+	if j >= n {
+		emit3(s, tkQuirks(), 0, 0)
+		return n
+	}
+	if port.BlobU8(b, j) == chGt() {
+		return j + 1
+	}
+	return dtBogusToEnd(b, j, n)
+}
+
+func dtSystemId(s *strings.Builder, b []byte, i int32, n int32) int32 {
+	// A system identifier opening with the quote at `i`.
+	var q int32 = port.BlobU8(b, i)
+	var f int32 = i + 1
+	var e int32 = DtIdEnd(b, f, n, q)
+	emit3(s, tkDoctypeSystem(), f, e-f)
+	if e >= n {
+		emit3(s, tkQuirks(), 0, 0)
+		return n
+	}
+	if port.BlobU8(b, e) == chGt() {
+		emit3(s, tkQuirks(), 0, 0)
+		return e + 1
+	}
+	return dtAfterSystem(s, b, e+1, n)
+}
+
+func dtAfterPublic(s *strings.Builder, b []byte, i int32, n int32) int32 {
+	// Between the two identifiers. A quote here starts the system one,
+	// with or without the whitespace the spec would prefer.
+	var j int32 = SkipSpace(b, i, n)
+	if j >= n {
+		emit3(s, tkQuirks(), 0, 0)
+		return n
+	}
+	var c int32 = port.BlobU8(b, j)
+	if c == chGt() {
+		return j + 1
+	}
+	if c == chDq() {
+		return dtSystemId(s, b, j, n)
+	}
+	if c == chSq() {
+		return dtSystemId(s, b, j, n)
+	}
+	return dtQuirksToEnd(s, b, j, n)
+}
+
+func dtPublicId(s *strings.Builder, b []byte, i int32, n int32) int32 {
+	var q int32 = port.BlobU8(b, i)
+	var f int32 = i + 1
+	var e int32 = DtIdEnd(b, f, n, q)
+	emit3(s, tkDoctypePublic(), f, e-f)
+	if e >= n {
+		emit3(s, tkQuirks(), 0, 0)
+		return n
+	}
+	if port.BlobU8(b, e) == chGt() {
+		emit3(s, tkQuirks(), 0, 0)
+		return e + 1
+	}
+	return dtAfterPublic(s, b, e+1, n)
+}
+
+func dtKeywordId(s *strings.Builder, b []byte, i int32, n int32, pub int32) int32 {
+	// After `PUBLIC` or `SYSTEM`: a quoted identifier, or quirks.
+	var k int32 = SkipSpace(b, i, n)
+	if k < n {
+		var c int32 = port.BlobU8(b, k)
+		if c == chDq() {
+			if pub == 1 {
+				return dtPublicId(s, b, k, n)
+			}
+			return dtSystemId(s, b, k, n)
+		}
+		if c == chSq() {
+			if pub == 1 {
+				return dtPublicId(s, b, k, n)
+			}
+			return dtSystemId(s, b, k, n)
+		}
+	}
+	return dtQuirksToEnd(s, b, k, n)
+}
+
+func dtAfterName(s *strings.Builder, b []byte, i int32, n int32) int32 {
+	var j int32 = SkipSpace(b, i, n)
+	if j >= n {
+		emit3(s, tkQuirks(), 0, 0)
+		return n
+	}
+	if port.BlobU8(b, j) == chGt() {
+		return j + 1
+	}
+	if WordAt(b, j, n, kwPublic()) == 1 {
+		return dtKeywordId(s, b, j+6, n, 1)
+	}
+	if WordAt(b, j, n, kwSystem()) == 1 {
+		return dtKeywordId(s, b, j+6, n, 0)
+	}
+	return dtQuirksToEnd(s, b, j, n)
+}
+
+func DoctypeDecl(s *strings.Builder, b []byte, from int32, n int32) int32 {
+	// `<!DOCTYPE` already seen. Emits the doctype token and whatever
+	// of the public identifier, system identifier and quirks flag the
+	// declaration turns out to carry.
+	var i int32 = SkipSpace(b, from, n)
+	if i >= n {
+		emit3(s, tkDoctype(), 0, -1)
+		emit3(s, tkQuirks(), 0, 0)
+		return n
+	}
+	if port.BlobU8(b, i) == chGt() {
+		emit3(s, tkDoctype(), 0, -1)
+		emit3(s, tkQuirks(), 0, 0)
+		return i + 1
+	}
+	var e int32 = DtNameEnd(b, i, n)
+	emit3(s, tkDoctype(), i, e-i)
+	return dtAfterName(s, b, e, n)
+}
+
+func BogusComment(s *strings.Builder, b []byte, from int32, n int32) int32 {
+	// Everything to the next `>`, as a comment. The spec's name for
+	// it, and a real token rather than an error: `<!foo>` and `<?x>`
+	// appear in the wild and a parser that refused them would refuse
+	// the web.
+	var e int32 = ScanTo(b, from, n, chGt())
+	emit3(s, tkComment(), from, e-from)
+	if e >= n {
+		return n
+	}
+	return e + 1
+}
+
+func CdataContent(s *strings.Builder, b []byte, from int32, n int32) int32 {
+	// A CDATA section's content, to `]]>` or to the end of the input.
+	var e int32 = ScanClose(b, from, n, chRbrack(), chGt())
+	if e > from {
+		emit3(s, tkCdata(), from, e-from)
+	}
+	if e >= n {
+		return n
+	}
+	return e + 3
+}
+
+func dashRun(b []byte, from int32, n int32) int32 {
+	// Past a run of `-`.
+	var j int32 = from
+	for j < n {
+		if port.BlobU8(b, j) != chDash() {
+			return j
+		}
+		j += 1
+	}
+	return n
+}
+
+func CommentDecl(s *strings.Builder, b []byte, from int32, n int32) int32 {
+	// `<!--` already seen. Seven of the spec's states, and they exist
+	// because A COMMENT'S DATA IS NOT SIMPLY WHAT PRECEDES `-->`.
+	//
+	// `<!-->` and `<!--->` are EMPTY comments rather than comments
+	// containing `>` and `->`. Trailing dashes at the end of the input
+	// belong to the terminator that never arrived and are dropped, so
+	// `<!-- --` is a comment holding one space. A run of more than two
+	// dashes before the `>` keeps all but the last two. And `--!>`
+	// closes a comment as surely as `-->` does.
+	//
+	// Scanning for `-->` gets every one of those wrong, which is what
+	// it did until the html5lib suite said so.
+	if from < n {
+		if port.BlobU8(b, from) == chGt() {
+			emit3(s, tkComment(), from, 0)
+			return from + 1
+		}
+	}
+	if (from + 1) < n {
+		if port.BlobU8(b, from) == chDash() {
+			if port.BlobU8(b, from+1) == chGt() {
+				emit3(s, tkComment(), from, 0)
+				return from + 2
+			}
+		}
+	}
+	var j int32 = from
+	for j < n {
+		if port.BlobU8(b, j) != chDash() {
+			j += 1
+		} else if (j + 1) >= n {
+			emit3(s, tkComment(), from, j-from)
+			return n
+		} else if port.BlobU8(b, j+1) != chDash() {
+			j += 1
+		} else {
+			var k int32 = dashRun(b, j, n)
+			if k >= n {
+				emit3(s, tkComment(), from, (n-2)-from)
+				return n
+			}
+			if port.BlobU8(b, k) == chGt() {
+				emit3(s, tkComment(), from, (k-2)-from)
+				return k + 1
+			}
+			if port.BlobU8(b, k) == chBang() {
+				if (k + 1) >= n {
+					emit3(s, tkComment(), from, (k-2)-from)
+					return n
+				}
+				if port.BlobU8(b, k+1) == chGt() {
+					emit3(s, tkComment(), from, (k-2)-from)
+					return k + 2
+				}
+				j = k + 1
+			} else {
+				j = k
+			}
+		}
+	}
+	emit3(s, tkComment(), from, n-from)
+	return n
+}
+
+func EndTag(s *strings.Builder, b []byte, at int32, n int32) int32 {
+	// `at` is the `/` of a `</`. Returns where the data state resumes,
+	// or -1 for `</` at the end of the input, which is text and only
+	// the caller knows where that text began.
+	//
+	// THREE THINGS SPELLED `</` ARE NOT END TAGS: that one; `</>`,
+	// which is a parse error and emits nothing at all; and `</1>`,
+	// whose name does not start with a letter and is a bogus comment.
+	var ns int32 = at + 1
+	if ns >= n {
+		return -1
+	}
+	var c int32 = port.BlobU8(b, ns)
+	if c == chGt() {
+		return ns + 1
+	}
+	if IsAlpha(c) == 0 {
+		return BogusComment(s, b, ns, n)
+	}
+	var e int32 = TagNameEnd(b, ns, n)
+	if TagCloses(b, e, n) == 0 {
+		return n
+	}
+	emit3(s, tkEndTag(), ns, e-ns)
+	return Attributes(s, b, e, n)
+}
+
 func MarkupDecl(s *strings.Builder, b []byte, from int32, n int32) int32 {
 	// `<!` already seen. A comment, a doctype, CDATA, or a bogus
 	// comment -- which is what the spec calls everything else, and it
@@ -536,40 +1147,25 @@ func MarkupDecl(s *strings.Builder, b []byte, from int32, n int32) int32 {
 	if (from + 1) < n {
 		if port.BlobU8(b, from) == chDash() {
 			if port.BlobU8(b, from+1) == chDash() {
-				var start int32 = from + 2
-				var ce int32 = ScanClose(b, start, n, chDash(), chGt())
-				emit3(s, tkComment(), start, ce-start)
-				if ce >= n {
-					return n
-				}
-				return ce + 3
+				return CommentDecl(s, b, from+2, n)
 			}
 		}
 	}
 	if WordAt(b, from, n, kwDoctype()) == 1 {
-		var start int32 = from + 7
-		var de int32 = ScanTo(b, start, n, chGt())
-		emit3(s, tkDoctype(), start, de-start)
-		if de >= n {
-			return n
-		}
-		return de + 1
+		return DoctypeDecl(s, b, from+7, n)
 	}
-	if WordAt(b, from, n, kwCdata()) == 1 {
-		var start int32 = from + 7
-		var xe int32 = ScanClose(b, start, n, chRbrack(), chGt())
-		emit3(s, tkCdata(), start, xe-start)
-		if xe >= n {
-			return n
-		}
-		return xe + 3
-	}
-	var be int32 = ScanTo(b, from, n, chGt())
-	emit3(s, tkComment(), from, be-from)
-	if be >= n {
-		return n
-	}
-	return be + 1
+	// AND `<![CDATA[` IS A BOGUS COMMENT HERE, which looks like a gap
+	// and is the spec. A CDATA section is only a CDATA section inside
+	// foreign content -- inside MathML or SVG -- and whether we are
+	// there is a fact about the TREE, which the tokenizer does not
+	// have. In HTML content `<![CDATA[foo]]>` is a comment whose data
+	// is `[CDATA[foo]]`, and that is what every browser produces.
+	//
+	// The tree builder reaches the real thing through `tokenize-in`
+	// with mode 5, which is the same door the content-model states use
+	// and for the same reason: it knows something the input does not
+	// say.
+	return BogusComment(s, b, from, n)
 }
 
 var SpecialTable [108]int32 = [108]int32{
@@ -610,9 +1206,124 @@ func SpecialMode(b []byte, from int32, span int32) int32 {
 	return 0
 }
 
-func CloseTagAt(b []byte, i int32, n int32, nameFrom int32, span int32) int32 {
+func NameEndsAt(b []byte, i int32, n int32) int32 {
+	// Does a tag name end at `i`? Whitespace, `/` or `>`. The end of
+	// the input does not: the spec gets there through anything-else.
+	if i >= n {
+		return 0
+	}
+	var c int32 = port.BlobU8(b, i)
+	if IsSpace(c) == 1 {
+		return 1
+	}
+	if c == chSlash() {
+		return 1
+	}
+	if c == chGt() {
+		return 1
+	}
+	return 0
+}
+
+func isScriptAt(b []byte, i int32, n int32) int32 {
+	// `script` at `i`, case-insensitively, and ending there.
+	if (i + 6) > n {
+		return 0
+	}
+	if Upper(port.BlobU8(b, i)) != 83 {
+		return 0
+	}
+	if Upper(port.BlobU8(b, i+1)) != 67 {
+		return 0
+	}
+	if Upper(port.BlobU8(b, i+2)) != 82 {
+		return 0
+	}
+	if Upper(port.BlobU8(b, i+3)) != 73 {
+		return 0
+	}
+	if Upper(port.BlobU8(b, i+4)) != 80 {
+		return 0
+	}
+	if Upper(port.BlobU8(b, i+5)) != 84 {
+		return 0
+	}
+	return NameEndsAt(b, i+6, n)
+}
+
+func scriptOpenAt(b []byte, i int32, n int32) int32 {
+	// `<script` and a terminator, at `i`.
+	if (i + 1) >= n {
+		return 0
+	}
+	if port.BlobU8(b, i) != chLt() {
+		return 0
+	}
+	return isScriptAt(b, i+1, n)
+}
+
+func scriptCloseAt(b []byte, i int32, n int32) int32 {
+	// `</script` and a terminator, at `i`.
+	if (i + 2) >= n {
+		return 0
+	}
+	if port.BlobU8(b, i) != chLt() {
+		return 0
+	}
+	if port.BlobU8(b, i+1) != chSlash() {
+		return 0
+	}
+	return isScriptAt(b, i+2, n)
+}
+
+func commentOpenAt(b []byte, i int32, n int32) int32 {
+	if (i + 4) > n {
+		return 0
+	}
+	if port.BlobU8(b, i) != chLt() {
+		return 0
+	}
+	if port.BlobU8(b, i+1) != chBang() {
+		return 0
+	}
+	if port.BlobU8(b, i+2) != chDash() {
+		return 0
+	}
+	if port.BlobU8(b, i+3) != chDash() {
+		return 0
+	}
+	return 1
+}
+
+func commentCloseAt(b []byte, i int32, n int32) int32 {
+	if (i + 3) > n {
+		return 0
+	}
+	if port.BlobU8(b, i) != chDash() {
+		return 0
+	}
+	if port.BlobU8(b, i+1) != chDash() {
+		return 0
+	}
+	if port.BlobU8(b, i+2) != chGt() {
+		return 0
+	}
+	return 1
+}
+
+func CloseTagAt(b []byte, i int32, n int32, tag []byte, nameFrom int32, span int32) int32 {
 	// Is `</name` at `i`, ignoring case? The name is the OPEN tag's,
-	// read back out of the input -- there is nowhere to have kept it.
+	// and it lives in a blob of its own -- there is nowhere to have
+	// KEPT it, so it is either read back out of `b` (the caller passes
+	// `b` and the tag's offset) or handed in separately, which is what
+	// an entry point starting mid-document has to do: there is no open
+	// tag in the input to point at.
+	// NO LAST START TAG MEANS NOTHING CAN CLOSE. A fragment tokenized
+	// in RAWTEXT with no tag named makes every `</` text, and without
+	// this an empty name matches every one of them.
+	if span <= 0 {
+		return 0
+	}
 	if (i + (span + 2)) > n {
 		return 0
 	}
@@ -624,129 +1335,168 @@ func CloseTagAt(b []byte, i int32, n int32, nameFrom int32, span int32) int32 {
 	}
 	var k int32 = 0
 	for k < span {
-		if Upper(port.BlobU8(b, (i+2)+k)) != Upper(port.BlobU8(b, nameFrom+k)) {
+		if Upper(port.BlobU8(b, (i+2)+k)) != Upper(port.BlobU8(tag, nameFrom+k)) {
 			return 0
 		}
 		k += 1
 	}
-	return 1
+	return NameEndsAt(b, (i+2)+span, n)
 }
 
-func RawContent(s *strings.Builder, b []byte, from int32, n int32, nameFrom int32, span int32, mode int32) int32 {
-	// Everything up to the matching end tag, as text -- with references
-	// decoded only in RCDATA, which is the whole difference between a
-	// `<title>` and a `<style>`.
+func ScriptContent(s *strings.Builder, b []byte, from int32, n int32, tag []byte, nameFrom int32, span int32) int32 {
+	// SCRIPT DATA IS NOT RAWTEXT, and the difference is a comment.
+	//
+	// Inside `<!-- ... -->` in a script, `</script>` stops being magic:
+	// `<!-- </script> -->` is entirely script text, because the spec
+	// wants `document.write('</script>')` to work. And inside THAT, a
+	// `<script` re-arms it -- `<!--<script>-</script>-->` is one run of
+	// text too, the inner close tag merely returning to the escaped
+	// state rather than ending the element.
+	//
+	// Eleven of the spec's states collapse to three: script data,
+	// escaped, and double escaped. What the extra eight buy is a
+	// position in a partly-matched `<!--` or `-->` across a chunk
+	// boundary, and nothing here reads in chunks.
 	var i int32 = from
-	var run int32 = from
+	var esc int32 = 0
 	var stop int32 = 0
 	for stop == 0 {
 		if i >= n {
 			stop = 1
-		} else if CloseTagAt(b, i, n, nameFrom, span) == 1 {
-			stop = 1
-		} else if mode == 4 {
-			i += 1
-		} else if mode == 1 {
-			if port.BlobU8(b, i) == chAmp() {
-				var rs int32 = i + 1
-				var num int32 = NumericEnd(b, rs, n)
-				var row int32 = EntityRow(b, rs, n)
-				if num != rs {
-					if i > run {
-						emit3(s, tkText(), run, i-run)
-					}
-					emit3(s, tkCharref(), NumericValue(b, rs, n), 0)
-					i = num
-					run = num
-				} else if row >= 0 {
-					var after int32 = (rs + EntityTable[row*8+6]) + 1
-					if i > run {
-						emit3(s, tkText(), run, i-run)
-					}
-					emit3(s, tkCharref(), EntityTable[row*8+7], 0)
-					i = after
-					run = after
-				} else {
-					i += 1
-				}
+		} else if esc == 2 {
+			if commentCloseAt(b, i, n) == 1 {
+				esc = 0
+				i += 3
+			} else if scriptCloseAt(b, i, n) == 1 {
+				esc = 1
+				i += 8
 			} else {
 				i += 1
 			}
+		} else if CloseTagAt(b, i, n, tag, nameFrom, span) == 1 {
+			stop = 1
+		} else if esc == 1 {
+			if commentCloseAt(b, i, n) == 1 {
+				esc = 0
+				i += 3
+			} else if scriptOpenAt(b, i, n) == 1 {
+				esc = 2
+				i += 7
+			} else {
+				i += 1
+			}
+		} else if commentOpenAt(b, i, n) == 1 {
+			esc = 1
+			i += 4
 		} else {
 			i += 1
 		}
 	}
-	if i > run {
-		emit3(s, tkText(), run, i-run)
+	RawRun(s, b, from, i)
+	return i
+}
+
+func RawContent(s *strings.Builder, b []byte, from int32, n int32, tag []byte, nameFrom int32, span int32, mode int32) int32 {
+	// Everything up to the matching end tag, as text -- with references
+	// decoded only in RCDATA, which is the whole difference between a
+	// `<title>` and a `<style>`. Script data is a third thing again.
+	if mode == 3 {
+		return ScriptContent(s, b, from, n, tag, nameFrom, span)
+	}
+	var i int32 = from
+	var stop int32 = 0
+	if mode == 4 {
+		i = n
+	} else {
+		for stop == 0 {
+			if i >= n {
+				stop = 1
+			} else if CloseTagAt(b, i, n, tag, nameFrom, span) == 1 {
+				stop = 1
+			} else {
+				i += 1
+			}
+		}
+	}
+	if mode == 1 {
+		RefRun(s, b, from, i, tkText(), 0, 1)
+	} else {
+		RawRun(s, b, from, i)
 	}
 	return i
 }
 
-func Tokenize(s *strings.Builder, b []byte) {
-	// The data state and the tag states, over a whole input.
-	var n int32 = port.BlobLen(b)
-	var i int32 = 0
-	var textFrom int32 = 0
+func DataState(s *strings.Builder, b []byte, from int32, n int32) int32 {
+	// The data state and the tag states, from `from` to the end.
+	var i int32 = from
 	for i < n {
-		if port.BlobU8(b, i) == chAmp() {
-			var rs int32 = i + 1
-			var num int32 = NumericEnd(b, rs, n)
-			var row int32 = EntityRow(b, rs, n)
-			if num != rs {
-				if i > textFrom {
-					emit3(s, tkText(), textFrom, i-textFrom)
-				}
-				emit3(s, tkCharref(), NumericValue(b, rs, n), 0)
-				i = num
-				textFrom = num
-			} else if row >= 0 {
-				var after int32 = (rs + EntityTable[row*8+6]) + 1
-				if i > textFrom {
-					emit3(s, tkText(), textFrom, i-textFrom)
-				}
-				emit3(s, tkCharref(), EntityTable[row*8+7], 0)
-				i = after
-				textFrom = after
-			} else {
-				i += 1
-			}
-		} else if port.BlobU8(b, i) != chLt() {
-			i += 1
-		} else {
-			if i > textFrom {
-				emit3(s, tkText(), textFrom, i-textFrom)
-			}
+		var lt int32 = ScanTo(b, i, n, chLt())
+		i = RefRun(s, b, i, lt, tkText(), 0, 0)
+		if i < n {
 			var after int32 = i + 1
 			if after >= n {
+				emit3(s, tkText(), i, 1)
 				i = n
-				textFrom = n
 			} else {
 				var c int32 = port.BlobU8(b, after)
 				if c == chBang() {
 					i = MarkupDecl(s, b, after+1, n)
-					textFrom = i
 				} else if c == chSlash() {
-					var ns int32 = after + 1
-					var e int32 = NameEnd(b, ns, n)
-					emit3(s, tkEndTag(), ns, e-ns)
-					i = Attributes(s, b, e, n)
-					textFrom = i
+					var r int32 = EndTag(s, b, after, n)
+					if r < 0 {
+						emit3(s, tkText(), i, n-i)
+						i = n
+					} else {
+						i = r
+					}
 				} else if IsAlpha(c) == 1 {
-					var e int32 = NameEnd(b, after, n)
+					var e int32 = TagNameEnd(b, after, n)
+					if TagCloses(b, e, n) == 0 {
+						return n
+					}
 					emit3(s, tkStartTag(), after, e-after)
 					i = Attributes(s, b, e, n)
 					var mode int32 = SpecialMode(b, after, e-after)
 					if mode > 0 {
-						i = RawContent(s, b, i, n, after, e-after, mode)
+						i = RawContent(s, b, i, n, b, after, e-after, mode)
 					}
-					textFrom = i
+				} else if c == chQuestion() {
+					i = BogusComment(s, b, after, n)
 				} else {
-					i += 1
+					emit3(s, tkText(), i, 1)
+					i = after
 				}
 			}
 		}
 	}
-	if n > textFrom {
-		emit3(s, tkText(), textFrom, n-textFrom)
+	return n
+}
+
+func Tokenize(s *strings.Builder, b []byte) {
+	// A whole document, from the data state.
+	DataState(s, b, 0, port.BlobLen(b))
+}
+
+func TokenizeIn(s *strings.Builder, b []byte, mode int32, tag []byte) {
+	// A FRAGMENT, STARTING IN A STATE THE INPUT DOES NOT ANNOUNCE.
+	//
+	// `<title>` puts the tokenizer in RCDATA, and the tokenizer knows
+	// because it just read the tag. A consumer tokenizing the INSIDE
+	// of a `<title>` on its own -- innerHTML, a streamed chunk, a
+	// conformance suite -- has no such tag to read, so it says which
+	// state and which tag name closes it.
+	//
+	// Modes match `special-table`: 1 RCDATA, 2 RAWTEXT, 3 script data,
+	// 4 PLAINTEXT, 5 CDATA. Mode 0 is the data state and the same thing
+	// as `tokenize`.
+	var n int32 = port.BlobLen(b)
+	var i int32 = 0
+	if mode > 0 {
+		if mode < 5 {
+			i = RawContent(s, b, 0, n, tag, 0, port.BlobLen(tag), mode)
+		} else {
+			i = CdataContent(s, b, 0, n)
+		}
 	}
+	DataState(s, b, i, n)
 }

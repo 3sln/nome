@@ -22,4 +22,6 @@
   hosts {:doc "Do the four host trees agree, and do the call sites match?"
          :task (shell "kin/scripts/hosts")}
   shaping {:doc "Does nome's shaping agree with HarfBuzz, in bulk?"
-           :task (shell "kin/scripts/shaping")}}}
+           :task (shell "kin/scripts/shaping")}
+  conformance {:doc "How much of the html5lib tokenizer suite passes?"
+               :task (apply shell "kin/scripts/conformance" *command-line-args*)}}}

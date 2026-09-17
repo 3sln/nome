@@ -3,6 +3,7 @@
 
 package nome;
 
+
 public final class Tokens {
     public static int tkText() {
         return 0;
@@ -33,6 +34,15 @@ public final class Tokens {
     }
     public static int tkCdata() {
         return 9;
+    }
+    public static int tkDoctypePublic() {
+        return 10;
+    }
+    public static int tkDoctypeSystem() {
+        return 11;
+    }
+    public static int tkQuirks() {
+        return 12;
     }
     public static int chAmp() {
         return 38;
@@ -66,6 +76,9 @@ public final class Tokens {
     }
     public static int chEq() {
         return 61;
+    }
+    public static int chQuestion() {
+        return 63;
     }
     public static int chDq() {
         return 34;
@@ -153,6 +166,27 @@ public final class Tokens {
         }
         return j;
     }
+    public static int tagNameEnd(byte[] b, int i, int n) {
+        // Where a TAG name stops: whitespace, `/`, `>` or the end -- and
+        // not `=`, which `name-end` stops at because an attribute name
+        // does. `<a=>` is a tag called `a=`, and using the attribute rule
+        // for both would make it a tag called `a`.
+        int j = i;
+        while (j < n) {
+            int c = nome.Port.blobU8(b, j);
+            if (isSpace(c) == 1) {
+                return j;
+            }
+            if (c == chSlash()) {
+                return j;
+            }
+            if (c == chGt()) {
+                return j;
+            }
+            j += 1;
+        }
+        return j;
+    }
     public static int skipSpace(byte[] b, int i, int n) {
         int j = i;
         while (j < n) {
@@ -169,138 +203,102 @@ public final class Tokens {
         nome.Port.sinkI32(s, span);
         return 0;
     }
-    public static int quoted(StringBuilder s, byte[] b, int from, int n, int q) {
-        // A quoted value, to the closing quote or to the end of input.
-        int j = from;
-        while (j < n) {
-            if (nome.Port.blobU8(b, j) == q) {
-                emit3(s, tkAttrValue(), from, j - from);
-                return j + 1;
-            }
-            j += 1;
+    public static int entityByteAt(int row, int k) {
+        // Byte `k` of row `row`'s name, or -1 where the name is shorter.
+        // -1 SORTS BEFORE EVERY BYTE, which is what lets `not` and `notin`
+        // share a slice: at k=3 the shorter one has nothing to compare and
+        // must fall outside the range rather than into the middle of it.
+        if (k >= Entities.ENTITY_ROWS[row * 4 + 1]) {
+            return -1;
         }
-        emit3(s, tkAttrValue(), from, n - from);
-        return n;
+        return Entities.ENTITY_NAMES[Entities.ENTITY_ROWS[row * 4 + 0] + k];
     }
-    public static int unquoted(StringBuilder s, byte[] b, int from, int n) {
-        // An unquoted value, to whitespace or to the tag's `>`.
-        int j = from;
-        while (j < n) {
-            int c = nome.Port.blobU8(b, j);
-            if (isSpace(c) == 1) {
-                emit3(s, tkAttrValue(), from, j - from);
-                return j;
-            }
-            if (c == chGt()) {
-                emit3(s, tkAttrValue(), from, j - from);
-                return j;
-            }
-            j += 1;
-        }
-        emit3(s, tkAttrValue(), from, n - from);
-        return n;
-    }
-    public static int valueAfter(StringBuilder s, byte[] b, int i, int n) {
-        // An `= value` if one is there, and where it ends. Otherwise `i`.
-        // Split out because attributes have four forms and nesting them
-        // inside the attribute loop ran to fifteen levels and one closer.
-        int j = skipSpace(b, i, n);
-        if (j >= n) {
-            return j;
-        }
-        if (nome.Port.blobU8(b, j) != chEq()) {
-            return i;
-        }
-        int k = skipSpace(b, j + 1, n);
-        if (k >= n) {
-            return k;
-        }
-        int q = nome.Port.blobU8(b, k);
-        if (q == chDq()) {
-            return quoted(s, b, k + 1, n, chDq());
-        }
-        if (q == chSq()) {
-            return quoted(s, b, k + 1, n, chSq());
-        }
-        return unquoted(s, b, k, n);
-    }
-    public static int attributes(StringBuilder s, byte[] b, int from, int n) {
-        // Every attribute of a tag, then the position after its `>`.
-        int i = from;
-        int done = 0;
-        while (done == 0) {
-            i = skipSpace(b, i, n);
-            if (i >= n) {
-                done = 1;
+    public static int entityLower(int lo, int hi, int k, int c) {
+        // The first row in [lo,hi) whose byte `k` is not less than `c`.
+        int a = lo;
+        int z = hi;
+        while (a < z) {
+            int m = a + ((z - a) / 2);
+            if (entityByteAt(m, k) < c) {
+                a = m + 1;
             } else {
-                int c = nome.Port.blobU8(b, i);
-                if (c == chGt()) {
-                    i += 1;
-                    done = 1;
-                } else if (c == chSlash()) {
-                    emit3(s, tkSelfClosing(), i, 0);
-                    i += 1;
+                z = m;
+            }
+        }
+        return a;
+    }
+    public static int entityUpper(int lo, int hi, int k, int c) {
+        // The first row in [lo,hi) whose byte `k` is greater than `c`.
+        int a = lo;
+        int z = hi;
+        while (a < z) {
+            int m = a + ((z - a) / 2);
+            if (entityByteAt(m, k) > c) {
+                z = m;
+            } else {
+                a = m + 1;
+            }
+        }
+        return a;
+    }
+    public static int entityLegacy(byte[] b, int from, int n, int row, int inAttr) {
+        // A match with no `;` on it. The spec keeps these for historical
+        // reasons and then takes them away again INSIDE AN ATTRIBUTE when
+        // what follows is `=` or alphanumeric, so that `?a=b&copy=c` keeps
+        // a parameter called `copy` instead of growing a ©.
+        if (inAttr == 0) {
+            return row;
+        }
+        int nx = from + Entities.ENTITY_ROWS[row * 4 + 1];
+        if (nx >= n) {
+            return row;
+        }
+        int c = nome.Port.blobU8(b, nx);
+        if (c == chEq()) {
+            return -1;
+        }
+        if (isAlpha(c) == 1) {
+            return -1;
+        }
+        if (isDigit(c) == 1) {
+            return -1;
+        }
+        return row;
+    }
+    public static int entityRow(byte[] b, int from, int n, int inAttr) {
+        // The row of the longest named reference at `from` -- which is
+        // just past the `&` -- or -1.
+        int lo = 0;
+        int hi = 2231;
+        int k = 0;
+        int best = -1;
+        int stop = 0;
+        while (stop == 0) {
+            if ((from + k) >= n) {
+                stop = 1;
+            } else {
+                int c = nome.Port.blobU8(b, from + k);
+                int a = entityLower(lo, hi, k, c);
+                int z = entityUpper(lo, hi, k, c);
+                if (a >= z) {
+                    stop = 1;
                 } else {
-                    int e = nameEnd(b, i, n);
-                    if (e == i) {
-                        i += 1;
-                    } else {
-                        emit3(s, tkAttrName(), i, e - i);
-                        i = valueAfter(s, b, e, n);
+                    lo = a;
+                    hi = z;
+                    k += 1;
+                    if (Entities.ENTITY_ROWS[lo * 4 + 1] == k) {
+                        best = lo;
                     }
                 }
             }
         }
-        return i;
-    }
-    public static final int[] ENTITY_TABLE = {
-        97, 109, 112, 0, 0, 0, 3, 38,
-        108, 116, 0, 0, 0, 0, 2, 60,
-        103, 116, 0, 0, 0, 0, 2, 62,
-        113, 117, 111, 116, 0, 0, 4, 34,
-        97, 112, 111, 115, 0, 0, 4, 39,
-        110, 98, 115, 112, 0, 0, 4, 160
-    };
-    public static int entityRows() {
-        return 6;
-    }
-    public static int entityRow(byte[] b, int from, int n) {
-        // The ROW of a named reference starting at `from`, or -1.
-        // A row rather than a codepoint because the caller needs BOTH the
-        // value and how many bytes it consumed, and packing two numbers
-        // into one return is a thing the reader has to un-pack forever.
-        // Requires the trailing `;` -- the legacy no-semicolon forms are a
-        // separate list in the spec and belong with the full table.
-        int r = 0;
-        int found = -1;
-        while (r < entityRows()) {
-            int span = ENTITY_TABLE[r * 8 + 6];
-            int k = 0;
-            int ok = 1;
-            if (((from + span) + 1) > n) {
-                ok = 0;
-            }
-            while (k < span) {
-                if (ok == 1) {
-                    if (nome.Port.blobU8(b, from + k) != ENTITY_TABLE[r * 8 + k]) {
-                        ok = 0;
-                    }
-                }
-                k += 1;
-            }
-            if (ok == 1) {
-                if (nome.Port.blobU8(b, from + span) != chSemi()) {
-                    ok = 0;
-                }
-            }
-            if (ok == 1) {
-                if (found == -1) {
-                    found = r;
-                }
-            }
-            r += 1;
+        if (best < 0) {
+            return -1;
         }
-        return found;
+        if (Entities.ENTITY_NAMES[Entities.ENTITY_ROWS[best * 4 + 0] + (Entities.ENTITY_ROWS[best * 4 + 1] - 1)] == chSemi()) {
+            return best;
+        }
+        return entityLegacy(b, from, n, best, inAttr);
     }
     public static int numericEnd(byte[] b, int from, int n) {
         // Where `&#123;` or `&#x7B;` ends, or `from` if it is not one.
@@ -355,12 +353,42 @@ public final class Tokens {
             return from;
         }
         if (i >= n) {
-            return from;
+            return i;
         }
         if (nome.Port.blobU8(b, i) != chSemi()) {
-            return from;
+            return i;
         }
         return i + 1;
+    }
+    public static final int[] C1_TABLE = {
+        8364, 129, 8218, 402, 8222, 8230, 8224, 8225, 710, 8240, 352, 8249, 338, 141, 381, 143,
+        144, 8216, 8217, 8220, 8221, 8226, 8211, 8212, 732, 8482, 353, 8250, 339, 157, 382, 376
+    };
+    public static int numericFix(int v) {
+        // What a numeric reference actually denotes.
+        // 
+        // Zero, anything past the last codepoint, and the surrogate range
+        // are all REPLACEMENT CHARACTER -- a surrogate is half of a UTF-16
+        // pair and is not a character at all. The C1 range is Windows-1252.
+        // Controls and noncharacters outside those are parse errors that
+        // keep their value, which is why they are not here.
+        if (v == 0) {
+            return 65533;
+        }
+        if (v > 1114111) {
+            return 65533;
+        }
+        if (v >= 55296) {
+            if (v <= 57343) {
+                return 65533;
+            }
+        }
+        if (v >= 128) {
+            if (v <= 159) {
+                return C1_TABLE[v - 128];
+            }
+        }
+        return v;
     }
     public static int numericValue(byte[] b, int from, int n) {
         // The codepoint of a numeric reference at `from`, or -1.
@@ -394,20 +422,24 @@ public final class Tokens {
                     if (v < 0) {
                         stop = 1;
                     } else {
-                        value = (value * 16) + v;
+                        if (value < 1114112) {
+                            value = (value * 16) + v;
+                        }
                         digits += 1;
                         i += 1;
                     }
                 } else if (isDigit(c) == 0) {
                     stop = 1;
                 } else {
-                    value = (value * 10) + (c - 48);
+                    if (value < 1114112) {
+                        value = (value * 10) + (c - 48);
+                    }
                     digits += 1;
                     i += 1;
                 }
             }
         }
-        return value;
+        return numericFix(value);
     }
     public static int upper(int c) {
         if (c >= 97) {
@@ -445,15 +477,266 @@ public final class Tokens {
         }
         return n;
     }
+    public static int rawRun(StringBuilder s, byte[] b, int from, int to) {
+        // Raw text, in which the only thing that is not itself is a NUL.
+        // 
+        // A NUL IS U+FFFD EVERYWHERE BUT THE DATA STATE, and the tokenizer
+        // has no bytes to point at for a character the input does not
+        // contain -- so it says it the way it says `&amp;`, as a reference
+        // token carrying a value. Which means a consumer needs to know
+        // nothing about which state the text came out of.
+        int i = from;
+        int run = from;
+        while (i < to) {
+            if (nome.Port.blobU8(b, i) != 0) {
+                i += 1;
+            } else {
+                if (i > run) {
+                    emit3(s, tkText(), run, i - run);
+                }
+                emit3(s, tkCharref(), 65533, 0);
+                i += 1;
+                run = i;
+            }
+        }
+        if (i > run) {
+            emit3(s, tkText(), run, i - run);
+        }
+        return i;
+    }
+    public static int refRun(StringBuilder s, byte[] b, int from, int to, int kind, int inAttr, int nul) {
+        // The bytes `from`..`to` as `kind` tokens, with every character
+        // reference in them decoded to its own token.
+        // 
+        // A REFERENCE SPLITS THE RUN, because it carries a VALUE and every
+        // other token carries an OFFSET: `&amp;` is five bytes standing for
+        // one character and there is nothing in the input to point at. So a
+        // run of text is as many tokens as it has references plus one, and
+        // a consumer joins them -- which it has to do anyway, since it is
+        // the one with somewhere to put the result.
+        // 
+        // `in-attr` is the one place the reference rules differ, and it is
+        // a legacy one: see `entity-legacy`. `nul` is whether a NUL becomes
+        // U+FFFD, which is true everywhere but the data state -- see
+        // `raw-run`, whose job this is when there are no references.
+        int i = from;
+        int run = from;
+        while (i < to) {
+            if ((nome.Port.blobU8(b, i) + (nul * 256)) == 256) {
+                if (i > run) {
+                    emit3(s, kind, run, i - run);
+                }
+                emit3(s, tkCharref(), 65533, 0);
+                i += 1;
+                run = i;
+            } else if (nome.Port.blobU8(b, i) != chAmp()) {
+                i += 1;
+            } else {
+                int rs = i + 1;
+                int num = numericEnd(b, rs, to);
+                int row = entityRow(b, rs, to, inAttr);
+                if (num != rs) {
+                    if (i > run) {
+                        emit3(s, kind, run, i - run);
+                    }
+                    emit3(s, tkCharref(), numericValue(b, rs, to), 0);
+                    i = num;
+                    run = num;
+                } else if (row >= 0) {
+                    int after = rs + Entities.ENTITY_ROWS[row * 4 + 1];
+                    if (i > run) {
+                        emit3(s, kind, run, i - run);
+                    }
+                    emit3(s, tkCharref(), Entities.ENTITY_ROWS[row * 4 + 2], 0);
+                    if (Entities.ENTITY_ROWS[row * 4 + 3] != 0) {
+                        emit3(s, tkCharref(), Entities.ENTITY_ROWS[row * 4 + 3], 0);
+                    }
+                    i = after;
+                    run = after;
+                } else {
+                    i += 1;
+                }
+            }
+        }
+        if (i > run) {
+            emit3(s, kind, run, i - run);
+        }
+        return i;
+    }
+    public static int quoted(StringBuilder s, byte[] b, int from, int n, int q) {
+        // A quoted value, to the closing quote or to the end of input.
+        int e = scanTo(b, from, n, q);
+        refRun(s, b, from, e, tkAttrValue(), 1, 1);
+        if (e >= n) {
+            return n;
+        }
+        return e + 1;
+    }
+    public static int unquotedEnd(byte[] b, int from, int n) {
+        // Where an unquoted value stops: whitespace, the tag's `>`, or the
+        // end of the input.
+        int j = from;
+        while (j < n) {
+            int c = nome.Port.blobU8(b, j);
+            if (isSpace(c) == 1) {
+                return j;
+            }
+            if (c == chGt()) {
+                return j;
+            }
+            j += 1;
+        }
+        return n;
+    }
+    public static int unquoted(StringBuilder s, byte[] b, int from, int n) {
+        // An unquoted value, to whitespace or to the tag's `>`.
+        int e = unquotedEnd(b, from, n);
+        refRun(s, b, from, e, tkAttrValue(), 1, 1);
+        return e;
+    }
+    public static int quotedEnd(byte[] b, int from, int n, int q) {
+        // Past the closing quote of a quoted value, or the end of input.
+        int e = scanTo(b, from, n, q);
+        if (e >= n) {
+            return n;
+        }
+        return e + 1;
+    }
+    public static int valueEnd(byte[] b, int i, int n) {
+        // Where an `= value` after `i` ends, or `i` if there is none.
+        // `value-after` with the emitting taken out -- see `tag-closes`.
+        int j = skipSpace(b, i, n);
+        if (j >= n) {
+            return j;
+        }
+        if (nome.Port.blobU8(b, j) != chEq()) {
+            return i;
+        }
+        int k = skipSpace(b, j + 1, n);
+        if (k >= n) {
+            return k;
+        }
+        int q = nome.Port.blobU8(b, k);
+        if (q == chDq()) {
+            return quotedEnd(b, k + 1, n, chDq());
+        }
+        if (q == chSq()) {
+            return quotedEnd(b, k + 1, n, chSq());
+        }
+        return unquotedEnd(b, k, n);
+    }
+    public static int valueAfter(StringBuilder s, byte[] b, int i, int n) {
+        // An `= value` if one is there, and where it ends. Otherwise `i`.
+        // Split out because attributes have four forms and nesting them
+        // inside the attribute loop ran to fifteen levels and one closer.
+        int j = skipSpace(b, i, n);
+        if (j >= n) {
+            return j;
+        }
+        if (nome.Port.blobU8(b, j) != chEq()) {
+            return i;
+        }
+        int k = skipSpace(b, j + 1, n);
+        if (k >= n) {
+            return k;
+        }
+        int q = nome.Port.blobU8(b, k);
+        if (q == chDq()) {
+            return quoted(s, b, k + 1, n, chDq());
+        }
+        if (q == chSq()) {
+            return quoted(s, b, k + 1, n, chSq());
+        }
+        return unquoted(s, b, k, n);
+    }
+    public static int afterEq(byte[] b, int i) {
+        if (nome.Port.blobU8(b, i) == chEq()) {
+            return i + 1;
+        }
+        return i;
+    }
+    public static int tagCloses(byte[] b, int from, int n) {
+        // Does the tag whose attributes start at `from` reach its `>`?
+        // 
+        // A TAG THAT NEVER CLOSES IS NOT A TAG. The spec's EOF-in-tag is a
+        // parse error that emits the end-of-file token and NOT the tag it
+        // was in the middle of, so `<a href="x` contributes nothing to the
+        // document at all -- not even an `<a>`.
+        // 
+        // Which has to be known BEFORE the tag's token is emitted, and a
+        // sink cannot take one back. So the tag is walked twice: once to
+        // find out, once to emit. The two walks agree because both end a
+        // value at `value-end`, which is the one place that decides where
+        // a value stops -- a `>` inside quotes closes nothing.
+        int i = from;
+        while (i < n) {
+            i = skipSpace(b, i, n);
+            if (i >= n) {
+                return 0;
+            }
+            int c = nome.Port.blobU8(b, i);
+            if (c == chGt()) {
+                return 1;
+            }
+            if (c == chSlash()) {
+                i += 1;
+            } else {
+                int e = nameEnd(b, afterEq(b, i), n);
+                if (e == i) {
+                    i += 1;
+                } else {
+                    i = valueEnd(b, e, n);
+                }
+            }
+        }
+        return 0;
+    }
+    public static int attributes(StringBuilder s, byte[] b, int from, int n) {
+        // Every attribute of a tag, then the position after its `>`.
+        int i = from;
+        int done = 0;
+        while (done == 0) {
+            i = skipSpace(b, i, n);
+            if (i >= n) {
+                done = 1;
+            } else {
+                int c = nome.Port.blobU8(b, i);
+                if (c == chGt()) {
+                    i += 1;
+                    done = 1;
+                } else if (c == chSlash()) {
+                    if ((i + 1) < n) {
+                        if (nome.Port.blobU8(b, i + 1) == chGt()) {
+                            emit3(s, tkSelfClosing(), i, 0);
+                        }
+                    }
+                    i += 1;
+                } else {
+                    int e = nameEnd(b, afterEq(b, i), n);
+                    if (e == i) {
+                        i += 1;
+                    } else {
+                        emit3(s, tkAttrName(), i, e - i);
+                        i = valueAfter(s, b, e, n);
+                    }
+                }
+            }
+        }
+        return i;
+    }
     public static final int[] KEYWORD_TABLE = {
         68, 79, 67, 84, 89, 80, 69, 7,
-        91, 67, 68, 65, 84, 65, 91, 7
+        80, 85, 66, 76, 73, 67, 0, 6,
+        83, 89, 83, 84, 69, 77, 0, 6
     };
     public static int kwDoctype() {
         return 0;
     }
-    public static int kwCdata() {
+    public static int kwPublic() {
         return 1;
+    }
+    public static int kwSystem() {
+        return 2;
     }
     public static int wordAt(byte[] b, int from, int n, int r) {
         // Does keyword row `r` sit at `from`, ignoring case?
@@ -473,6 +756,301 @@ public final class Tokens {
         }
         return 1;
     }
+    public static int dtNameEnd(byte[] b, int from, int n) {
+        // Where a doctype name stops: whitespace, `>`, or the end. Not `/`
+        // and not `=` -- a doctype name is not a tag name, and `name-end`
+        // would cut `<!DOCTYPE a=b>` in a place the spec does not.
+        int j = from;
+        while (j < n) {
+            int c = nome.Port.blobU8(b, j);
+            if (isSpace(c) == 1) {
+                return j;
+            }
+            if (c == chGt()) {
+                return j;
+            }
+            j += 1;
+        }
+        return n;
+    }
+    public static int dtIdEnd(byte[] b, int from, int n, int q) {
+        // Where a quoted doctype identifier stops: its closing quote, a
+        // `>` -- which the spec calls abrupt, and treats as quirks -- or
+        // the end of the input. A probe: the caller reads the byte there
+        // to tell the three apart, and does the emitting.
+        int j = from;
+        while (j < n) {
+            int c = nome.Port.blobU8(b, j);
+            if (c == q) {
+                return j;
+            }
+            if (c == chGt()) {
+                return j;
+            }
+            j += 1;
+        }
+        return n;
+    }
+    public static int dtQuirksToEnd(StringBuilder s, byte[] b, int i, int n) {
+        // Force quirks, then discard the rest of a bogus doctype.
+        emit3(s, tkQuirks(), 0, 0);
+        int e = scanTo(b, i, n, chGt());
+        if (e >= n) {
+            return n;
+        }
+        return e + 1;
+    }
+    public static int dtBogusToEnd(byte[] b, int i, int n) {
+        // Discard the rest of a bogus doctype WITHOUT forcing quirks --
+        // reachable only after a complete system identifier.
+        int e = scanTo(b, i, n, chGt());
+        if (e >= n) {
+            return n;
+        }
+        return e + 1;
+    }
+    public static int dtAfterSystem(StringBuilder s, byte[] b, int i, int n) {
+        int j = skipSpace(b, i, n);
+        if (j >= n) {
+            emit3(s, tkQuirks(), 0, 0);
+            return n;
+        }
+        if (nome.Port.blobU8(b, j) == chGt()) {
+            return j + 1;
+        }
+        return dtBogusToEnd(b, j, n);
+    }
+    public static int dtSystemId(StringBuilder s, byte[] b, int i, int n) {
+        // A system identifier opening with the quote at `i`.
+        int q = nome.Port.blobU8(b, i);
+        int f = i + 1;
+        int e = dtIdEnd(b, f, n, q);
+        emit3(s, tkDoctypeSystem(), f, e - f);
+        if (e >= n) {
+            emit3(s, tkQuirks(), 0, 0);
+            return n;
+        }
+        if (nome.Port.blobU8(b, e) == chGt()) {
+            emit3(s, tkQuirks(), 0, 0);
+            return e + 1;
+        }
+        return dtAfterSystem(s, b, e + 1, n);
+    }
+    public static int dtAfterPublic(StringBuilder s, byte[] b, int i, int n) {
+        // Between the two identifiers. A quote here starts the system one,
+        // with or without the whitespace the spec would prefer.
+        int j = skipSpace(b, i, n);
+        if (j >= n) {
+            emit3(s, tkQuirks(), 0, 0);
+            return n;
+        }
+        int c = nome.Port.blobU8(b, j);
+        if (c == chGt()) {
+            return j + 1;
+        }
+        if (c == chDq()) {
+            return dtSystemId(s, b, j, n);
+        }
+        if (c == chSq()) {
+            return dtSystemId(s, b, j, n);
+        }
+        return dtQuirksToEnd(s, b, j, n);
+    }
+    public static int dtPublicId(StringBuilder s, byte[] b, int i, int n) {
+        int q = nome.Port.blobU8(b, i);
+        int f = i + 1;
+        int e = dtIdEnd(b, f, n, q);
+        emit3(s, tkDoctypePublic(), f, e - f);
+        if (e >= n) {
+            emit3(s, tkQuirks(), 0, 0);
+            return n;
+        }
+        if (nome.Port.blobU8(b, e) == chGt()) {
+            emit3(s, tkQuirks(), 0, 0);
+            return e + 1;
+        }
+        return dtAfterPublic(s, b, e + 1, n);
+    }
+    public static int dtKeywordId(StringBuilder s, byte[] b, int i, int n, int pub) {
+        // After `PUBLIC` or `SYSTEM`: a quoted identifier, or quirks.
+        int k = skipSpace(b, i, n);
+        if (k < n) {
+            int c = nome.Port.blobU8(b, k);
+            if (c == chDq()) {
+                if (pub == 1) {
+                    return dtPublicId(s, b, k, n);
+                }
+                return dtSystemId(s, b, k, n);
+            }
+            if (c == chSq()) {
+                if (pub == 1) {
+                    return dtPublicId(s, b, k, n);
+                }
+                return dtSystemId(s, b, k, n);
+            }
+        }
+        return dtQuirksToEnd(s, b, k, n);
+    }
+    public static int dtAfterName(StringBuilder s, byte[] b, int i, int n) {
+        int j = skipSpace(b, i, n);
+        if (j >= n) {
+            emit3(s, tkQuirks(), 0, 0);
+            return n;
+        }
+        if (nome.Port.blobU8(b, j) == chGt()) {
+            return j + 1;
+        }
+        if (wordAt(b, j, n, kwPublic()) == 1) {
+            return dtKeywordId(s, b, j + 6, n, 1);
+        }
+        if (wordAt(b, j, n, kwSystem()) == 1) {
+            return dtKeywordId(s, b, j + 6, n, 0);
+        }
+        return dtQuirksToEnd(s, b, j, n);
+    }
+    public static int doctypeDecl(StringBuilder s, byte[] b, int from, int n) {
+        // `<!DOCTYPE` already seen. Emits the doctype token and whatever
+        // of the public identifier, system identifier and quirks flag the
+        // declaration turns out to carry.
+        int i = skipSpace(b, from, n);
+        if (i >= n) {
+            emit3(s, tkDoctype(), 0, -1);
+            emit3(s, tkQuirks(), 0, 0);
+            return n;
+        }
+        if (nome.Port.blobU8(b, i) == chGt()) {
+            emit3(s, tkDoctype(), 0, -1);
+            emit3(s, tkQuirks(), 0, 0);
+            return i + 1;
+        }
+        int e = dtNameEnd(b, i, n);
+        emit3(s, tkDoctype(), i, e - i);
+        return dtAfterName(s, b, e, n);
+    }
+    public static int bogusComment(StringBuilder s, byte[] b, int from, int n) {
+        // Everything to the next `>`, as a comment. The spec's name for
+        // it, and a real token rather than an error: `<!foo>` and `<?x>`
+        // appear in the wild and a parser that refused them would refuse
+        // the web.
+        int e = scanTo(b, from, n, chGt());
+        emit3(s, tkComment(), from, e - from);
+        if (e >= n) {
+            return n;
+        }
+        return e + 1;
+    }
+    public static int cdataContent(StringBuilder s, byte[] b, int from, int n) {
+        // A CDATA section's content, to `]]>` or to the end of the input.
+        int e = scanClose(b, from, n, chRbrack(), chGt());
+        if (e > from) {
+            emit3(s, tkCdata(), from, e - from);
+        }
+        if (e >= n) {
+            return n;
+        }
+        return e + 3;
+    }
+    public static int dashRun(byte[] b, int from, int n) {
+        // Past a run of `-`.
+        int j = from;
+        while (j < n) {
+            if (nome.Port.blobU8(b, j) != chDash()) {
+                return j;
+            }
+            j += 1;
+        }
+        return n;
+    }
+    public static int commentDecl(StringBuilder s, byte[] b, int from, int n) {
+        // `<!--` already seen. Seven of the spec's states, and they exist
+        // because A COMMENT'S DATA IS NOT SIMPLY WHAT PRECEDES `-->`.
+        // 
+        // `<!-->` and `<!--->` are EMPTY comments rather than comments
+        // containing `>` and `->`. Trailing dashes at the end of the input
+        // belong to the terminator that never arrived and are dropped, so
+        // `<!-- --` is a comment holding one space. A run of more than two
+        // dashes before the `>` keeps all but the last two. And `--!>`
+        // closes a comment as surely as `-->` does.
+        // 
+        // Scanning for `-->` gets every one of those wrong, which is what
+        // it did until the html5lib suite said so.
+        if (from < n) {
+            if (nome.Port.blobU8(b, from) == chGt()) {
+                emit3(s, tkComment(), from, 0);
+                return from + 1;
+            }
+        }
+        if ((from + 1) < n) {
+            if (nome.Port.blobU8(b, from) == chDash()) {
+                if (nome.Port.blobU8(b, from + 1) == chGt()) {
+                    emit3(s, tkComment(), from, 0);
+                    return from + 2;
+                }
+            }
+        }
+        int j = from;
+        while (j < n) {
+            if (nome.Port.blobU8(b, j) != chDash()) {
+                j += 1;
+            } else if ((j + 1) >= n) {
+                emit3(s, tkComment(), from, j - from);
+                return n;
+            } else if (nome.Port.blobU8(b, j + 1) != chDash()) {
+                j += 1;
+            } else {
+                int k = dashRun(b, j, n);
+                if (k >= n) {
+                    emit3(s, tkComment(), from, (n - 2) - from);
+                    return n;
+                }
+                if (nome.Port.blobU8(b, k) == chGt()) {
+                    emit3(s, tkComment(), from, (k - 2) - from);
+                    return k + 1;
+                }
+                if (nome.Port.blobU8(b, k) == chBang()) {
+                    if ((k + 1) >= n) {
+                        emit3(s, tkComment(), from, (k - 2) - from);
+                        return n;
+                    }
+                    if (nome.Port.blobU8(b, k + 1) == chGt()) {
+                        emit3(s, tkComment(), from, (k - 2) - from);
+                        return k + 2;
+                    }
+                    j = k + 1;
+                } else {
+                    j = k;
+                }
+            }
+        }
+        emit3(s, tkComment(), from, n - from);
+        return n;
+    }
+    public static int endTag(StringBuilder s, byte[] b, int at, int n) {
+        // `at` is the `/` of a `</`. Returns where the data state resumes,
+        // or -1 for `</` at the end of the input, which is text and only
+        // the caller knows where that text began.
+        // 
+        // THREE THINGS SPELLED `</` ARE NOT END TAGS: that one; `</>`,
+        // which is a parse error and emits nothing at all; and `</1>`,
+        // whose name does not start with a letter and is a bogus comment.
+        int ns = at + 1;
+        if (ns >= n) {
+            return -1;
+        }
+        int c = nome.Port.blobU8(b, ns);
+        if (c == chGt()) {
+            return ns + 1;
+        }
+        if (isAlpha(c) == 0) {
+            return bogusComment(s, b, ns, n);
+        }
+        int e = tagNameEnd(b, ns, n);
+        if (tagCloses(b, e, n) == 0) {
+            return n;
+        }
+        emit3(s, tkEndTag(), ns, e - ns);
+        return attributes(s, b, e, n);
+    }
     public static int markupDecl(StringBuilder s, byte[] b, int from, int n) {
         // `<!` already seen. A comment, a doctype, CDATA, or a bogus
         // comment -- which is what the spec calls everything else, and it
@@ -486,40 +1064,25 @@ public final class Tokens {
         if ((from + 1) < n) {
             if (nome.Port.blobU8(b, from) == chDash()) {
                 if (nome.Port.blobU8(b, from + 1) == chDash()) {
-                    int start = from + 2;
-                    int ce = scanClose(b, start, n, chDash(), chGt());
-                    emit3(s, tkComment(), start, ce - start);
-                    if (ce >= n) {
-                        return n;
-                    }
-                    return ce + 3;
+                    return commentDecl(s, b, from + 2, n);
                 }
             }
         }
         if (wordAt(b, from, n, kwDoctype()) == 1) {
-            int start = from + 7;
-            int de = scanTo(b, start, n, chGt());
-            emit3(s, tkDoctype(), start, de - start);
-            if (de >= n) {
-                return n;
-            }
-            return de + 1;
+            return doctypeDecl(s, b, from + 7, n);
         }
-        if (wordAt(b, from, n, kwCdata()) == 1) {
-            int start = from + 7;
-            int xe = scanClose(b, start, n, chRbrack(), chGt());
-            emit3(s, tkCdata(), start, xe - start);
-            if (xe >= n) {
-                return n;
-            }
-            return xe + 3;
-        }
-        int be = scanTo(b, from, n, chGt());
-        emit3(s, tkComment(), from, be - from);
-        if (be >= n) {
-            return n;
-        }
-        return be + 1;
+        // AND `<![CDATA[` IS A BOGUS COMMENT HERE, which looks like a gap
+        // and is the spec. A CDATA section is only a CDATA section inside
+        // foreign content -- inside MathML or SVG -- and whether we are
+        // there is a fact about the TREE, which the tokenizer does not
+        // have. In HTML content `<![CDATA[foo]]>` is a comment whose data
+        // is `[CDATA[foo]]`, and that is what every browser produces.
+        // 
+        // The tree builder reaches the real thing through `tokenize-in`
+        // with mode 5, which is the same door the content-model states use
+        // and for the same reason: it knows something the input does not
+        // say.
+        return bogusComment(s, b, from, n);
     }
     public static final int[] SPECIAL_TABLE = {
         116, 105, 116, 108, 101, 0, 0, 0, 0, 0, 5, 1,
@@ -556,9 +1119,118 @@ public final class Tokens {
         }
         return 0;
     }
-    public static int closeTagAt(byte[] b, int i, int n, int nameFrom, int span) {
+    public static int nameEndsAt(byte[] b, int i, int n) {
+        // Does a tag name end at `i`? Whitespace, `/` or `>`. The end of
+        // the input does not: the spec gets there through anything-else.
+        if (i >= n) {
+            return 0;
+        }
+        int c = nome.Port.blobU8(b, i);
+        if (isSpace(c) == 1) {
+            return 1;
+        }
+        if (c == chSlash()) {
+            return 1;
+        }
+        if (c == chGt()) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int isScriptAt(byte[] b, int i, int n) {
+        // `script` at `i`, case-insensitively, and ending there.
+        if ((i + 6) > n) {
+            return 0;
+        }
+        if (upper(nome.Port.blobU8(b, i)) != 83) {
+            return 0;
+        }
+        if (upper(nome.Port.blobU8(b, i + 1)) != 67) {
+            return 0;
+        }
+        if (upper(nome.Port.blobU8(b, i + 2)) != 82) {
+            return 0;
+        }
+        if (upper(nome.Port.blobU8(b, i + 3)) != 73) {
+            return 0;
+        }
+        if (upper(nome.Port.blobU8(b, i + 4)) != 80) {
+            return 0;
+        }
+        if (upper(nome.Port.blobU8(b, i + 5)) != 84) {
+            return 0;
+        }
+        return nameEndsAt(b, i + 6, n);
+    }
+    public static int scriptOpenAt(byte[] b, int i, int n) {
+        // `<script` and a terminator, at `i`.
+        if ((i + 1) >= n) {
+            return 0;
+        }
+        if (nome.Port.blobU8(b, i) != chLt()) {
+            return 0;
+        }
+        return isScriptAt(b, i + 1, n);
+    }
+    public static int scriptCloseAt(byte[] b, int i, int n) {
+        // `</script` and a terminator, at `i`.
+        if ((i + 2) >= n) {
+            return 0;
+        }
+        if (nome.Port.blobU8(b, i) != chLt()) {
+            return 0;
+        }
+        if (nome.Port.blobU8(b, i + 1) != chSlash()) {
+            return 0;
+        }
+        return isScriptAt(b, i + 2, n);
+    }
+    public static int commentOpenAt(byte[] b, int i, int n) {
+        if ((i + 4) > n) {
+            return 0;
+        }
+        if (nome.Port.blobU8(b, i) != chLt()) {
+            return 0;
+        }
+        if (nome.Port.blobU8(b, i + 1) != chBang()) {
+            return 0;
+        }
+        if (nome.Port.blobU8(b, i + 2) != chDash()) {
+            return 0;
+        }
+        if (nome.Port.blobU8(b, i + 3) != chDash()) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int commentCloseAt(byte[] b, int i, int n) {
+        if ((i + 3) > n) {
+            return 0;
+        }
+        if (nome.Port.blobU8(b, i) != chDash()) {
+            return 0;
+        }
+        if (nome.Port.blobU8(b, i + 1) != chDash()) {
+            return 0;
+        }
+        if (nome.Port.blobU8(b, i + 2) != chGt()) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int closeTagAt(byte[] b, int i, int n, byte[] tag, int nameFrom, int span) {
         // Is `</name` at `i`, ignoring case? The name is the OPEN tag's,
-        // read back out of the input -- there is nowhere to have kept it.
+        // and it lives in a blob of its own -- there is nowhere to have
+        // KEPT it, so it is either read back out of `b` (the caller passes
+        // `b` and the tag's offset) or handed in separately, which is what
+        // an entry point starting mid-document has to do: there is no open
+        // tag in the input to point at.
+        // NO LAST START TAG MEANS NOTHING CAN CLOSE. A fragment tokenized
+        // in RAWTEXT with no tag named makes every `</` text, and without
+        // this an empty name matches every one of them.
+        if (span <= 0) {
+            return 0;
+        }
         if ((i + (span + 2)) > n) {
             return 0;
         }
@@ -570,128 +1242,164 @@ public final class Tokens {
         }
         int k = 0;
         while (k < span) {
-            if (upper(nome.Port.blobU8(b, (i + 2) + k)) != upper(nome.Port.blobU8(b, nameFrom + k))) {
+            if (upper(nome.Port.blobU8(b, (i + 2) + k)) != upper(nome.Port.blobU8(tag, nameFrom + k))) {
                 return 0;
             }
             k += 1;
         }
-        return 1;
+        return nameEndsAt(b, (i + 2) + span, n);
     }
-    public static int rawContent(StringBuilder s, byte[] b, int from, int n, int nameFrom, int span, int mode) {
-        // Everything up to the matching end tag, as text -- with references
-        // decoded only in RCDATA, which is the whole difference between a
-        // `<title>` and a `<style>`.
+    public static int scriptContent(StringBuilder s, byte[] b, int from, int n, byte[] tag, int nameFrom, int span) {
+        // SCRIPT DATA IS NOT RAWTEXT, and the difference is a comment.
+        // 
+        // Inside `<!-- ... -->` in a script, `</script>` stops being magic:
+        // `<!-- </script> -->` is entirely script text, because the spec
+        // wants `document.write('</script>')` to work. And inside THAT, a
+        // `<script` re-arms it -- `<!--<script>-</script>-->` is one run of
+        // text too, the inner close tag merely returning to the escaped
+        // state rather than ending the element.
+        // 
+        // Eleven of the spec's states collapse to three: script data,
+        // escaped, and double escaped. What the extra eight buy is a
+        // position in a partly-matched `<!--` or `-->` across a chunk
+        // boundary, and nothing here reads in chunks.
         int i = from;
-        int run = from;
+        int esc = 0;
         int stop = 0;
         while (stop == 0) {
             if (i >= n) {
                 stop = 1;
-            } else if (closeTagAt(b, i, n, nameFrom, span) == 1) {
-                stop = 1;
-            } else if (mode == 4) {
-                i += 1;
-            } else if (mode == 1) {
-                if (nome.Port.blobU8(b, i) == chAmp()) {
-                    int rs = i + 1;
-                    int num = numericEnd(b, rs, n);
-                    int row = entityRow(b, rs, n);
-                    if (num != rs) {
-                        if (i > run) {
-                            emit3(s, tkText(), run, i - run);
-                        }
-                        emit3(s, tkCharref(), numericValue(b, rs, n), 0);
-                        i = num;
-                        run = num;
-                    } else if (row >= 0) {
-                        int after = (rs + ENTITY_TABLE[row * 8 + 6]) + 1;
-                        if (i > run) {
-                            emit3(s, tkText(), run, i - run);
-                        }
-                        emit3(s, tkCharref(), ENTITY_TABLE[row * 8 + 7], 0);
-                        i = after;
-                        run = after;
-                    } else {
-                        i += 1;
-                    }
+            } else if (esc == 2) {
+                if (commentCloseAt(b, i, n) == 1) {
+                    esc = 0;
+                    i += 3;
+                } else if (scriptCloseAt(b, i, n) == 1) {
+                    esc = 1;
+                    i += 8;
                 } else {
                     i += 1;
                 }
+            } else if (closeTagAt(b, i, n, tag, nameFrom, span) == 1) {
+                stop = 1;
+            } else if (esc == 1) {
+                if (commentCloseAt(b, i, n) == 1) {
+                    esc = 0;
+                    i += 3;
+                } else if (scriptOpenAt(b, i, n) == 1) {
+                    esc = 2;
+                    i += 7;
+                } else {
+                    i += 1;
+                }
+            } else if (commentOpenAt(b, i, n) == 1) {
+                esc = 1;
+                i += 4;
             } else {
                 i += 1;
             }
         }
-        if (i > run) {
-            emit3(s, tkText(), run, i - run);
-        }
+        rawRun(s, b, from, i);
         return i;
     }
-    public static void tokenize(StringBuilder s, byte[] b) {
-        // The data state and the tag states, over a whole input.
-        int n = nome.Port.blobLen(b);
-        int i = 0;
-        int textFrom = 0;
-        while (i < n) {
-            if (nome.Port.blobU8(b, i) == chAmp()) {
-                int rs = i + 1;
-                int num = numericEnd(b, rs, n);
-                int row = entityRow(b, rs, n);
-                if (num != rs) {
-                    if (i > textFrom) {
-                        emit3(s, tkText(), textFrom, i - textFrom);
-                    }
-                    emit3(s, tkCharref(), numericValue(b, rs, n), 0);
-                    i = num;
-                    textFrom = num;
-                } else if (row >= 0) {
-                    int after = (rs + ENTITY_TABLE[row * 8 + 6]) + 1;
-                    if (i > textFrom) {
-                        emit3(s, tkText(), textFrom, i - textFrom);
-                    }
-                    emit3(s, tkCharref(), ENTITY_TABLE[row * 8 + 7], 0);
-                    i = after;
-                    textFrom = after;
+    public static int rawContent(StringBuilder s, byte[] b, int from, int n, byte[] tag, int nameFrom, int span, int mode) {
+        // Everything up to the matching end tag, as text -- with references
+        // decoded only in RCDATA, which is the whole difference between a
+        // `<title>` and a `<style>`. Script data is a third thing again.
+        if (mode == 3) {
+            return scriptContent(s, b, from, n, tag, nameFrom, span);
+        }
+        int i = from;
+        int stop = 0;
+        if (mode == 4) {
+            i = n;
+        } else {
+            while (stop == 0) {
+                if (i >= n) {
+                    stop = 1;
+                } else if (closeTagAt(b, i, n, tag, nameFrom, span) == 1) {
+                    stop = 1;
                 } else {
                     i += 1;
                 }
-            } else if (nome.Port.blobU8(b, i) != chLt()) {
-                i += 1;
-            } else {
-                if (i > textFrom) {
-                    emit3(s, tkText(), textFrom, i - textFrom);
-                }
+            }
+        }
+        if (mode == 1) {
+            refRun(s, b, from, i, tkText(), 0, 1);
+        } else {
+            rawRun(s, b, from, i);
+        }
+        return i;
+    }
+    public static int dataState(StringBuilder s, byte[] b, int from, int n) {
+        // The data state and the tag states, from `from` to the end.
+        int i = from;
+        while (i < n) {
+            int lt = scanTo(b, i, n, chLt());
+            i = refRun(s, b, i, lt, tkText(), 0, 0);
+            if (i < n) {
                 int after = i + 1;
                 if (after >= n) {
+                    emit3(s, tkText(), i, 1);
                     i = n;
-                    textFrom = n;
                 } else {
                     int c = nome.Port.blobU8(b, after);
                     if (c == chBang()) {
                         i = markupDecl(s, b, after + 1, n);
-                        textFrom = i;
                     } else if (c == chSlash()) {
-                        int ns = after + 1;
-                        int e = nameEnd(b, ns, n);
-                        emit3(s, tkEndTag(), ns, e - ns);
-                        i = attributes(s, b, e, n);
-                        textFrom = i;
+                        int r = endTag(s, b, after, n);
+                        if (r < 0) {
+                            emit3(s, tkText(), i, n - i);
+                            i = n;
+                        } else {
+                            i = r;
+                        }
                     } else if (isAlpha(c) == 1) {
-                        int e = nameEnd(b, after, n);
+                        int e = tagNameEnd(b, after, n);
+                        if (tagCloses(b, e, n) == 0) {
+                            return n;
+                        }
                         emit3(s, tkStartTag(), after, e - after);
                         i = attributes(s, b, e, n);
                         int mode = specialMode(b, after, e - after);
                         if (mode > 0) {
-                            i = rawContent(s, b, i, n, after, e - after, mode);
+                            i = rawContent(s, b, i, n, b, after, e - after, mode);
                         }
-                        textFrom = i;
+                    } else if (c == chQuestion()) {
+                        i = bogusComment(s, b, after, n);
                     } else {
-                        i += 1;
+                        emit3(s, tkText(), i, 1);
+                        i = after;
                     }
                 }
             }
         }
-        if (n > textFrom) {
-            emit3(s, tkText(), textFrom, n - textFrom);
+        return n;
+    }
+    public static void tokenize(StringBuilder s, byte[] b) {
+        // A whole document, from the data state.
+        dataState(s, b, 0, nome.Port.blobLen(b));
+    }
+    public static void tokenizeIn(StringBuilder s, byte[] b, int mode, byte[] tag) {
+        // A FRAGMENT, STARTING IN A STATE THE INPUT DOES NOT ANNOUNCE.
+        // 
+        // `<title>` puts the tokenizer in RCDATA, and the tokenizer knows
+        // because it just read the tag. A consumer tokenizing the INSIDE
+        // of a `<title>` on its own -- innerHTML, a streamed chunk, a
+        // conformance suite -- has no such tag to read, so it says which
+        // state and which tag name closes it.
+        // 
+        // Modes match `special-table`: 1 RCDATA, 2 RAWTEXT, 3 script data,
+        // 4 PLAINTEXT, 5 CDATA. Mode 0 is the data state and the same thing
+        // as `tokenize`.
+        int n = nome.Port.blobLen(b);
+        int i = 0;
+        if (mode > 0) {
+            if (mode < 5) {
+                i = rawContent(s, b, 0, n, tag, 0, nome.Port.blobLen(tag), mode);
+            } else {
+                i = cdataContent(s, b, 0, n);
+            }
         }
+        dataState(s, b, i, n);
     }
 }

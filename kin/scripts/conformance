@@ -1,0 +1,38 @@
+#!/bin/sh
+# How much of the html5lib tokenizer suite does nome pass?
+#
+#     kin/scripts/conformance
+#
+# 7032 tests, all of them passing, so this exits non-zero on any failure.
+#
+# It was NOT a gate while it was not green, and that was deliberate: a suite
+# covering the whole WHATWG spec cannot pass until the implementation does,
+# and the way to make it pass early is to vendor only the tests that pass --
+# a corpus chosen to agree with the implementation, which measures nothing.
+#
+# A run prints the pass count and the failures grouped by cause, so a change
+# that fixes forty tests and breaks three is visible as both.
+#
+#     kin/scripts/conformance             everything
+#     kin/scripts/conformance doctype     and the first few failures of a bucket
+set -e
+cd "$(dirname "$0")/../.."
+repo=$(pwd)
+
+command -v go > /dev/null || { echo "  SKIP go not on PATH"; exit 0; }
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/nome-conf.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+
+./kin/scripts/emit > /dev/null
+mkdir -p "$work/tokens" "$work/entities" "$work/port"
+cp gen/go/tokens/tokens.go "$work/tokens/"
+cp gen/go/entities/entities.go "$work/entities/"
+cp host/go/port/port.go "$work/port/"
+cat > "$work/go.mod" <<'MOD'
+module nome
+
+go 1.21
+MOD
+cp kin/scripts/conformance.go "$work/main.go"
+cd "$work" && go run . "$repo/test/html5lib" "$1"
