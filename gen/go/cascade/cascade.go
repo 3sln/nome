@@ -124,7 +124,7 @@ func layerTerm(important int32, slot int32) int32 {
 }
 
 func CandStride() int32 {
-	return 5
+	return 6
 }
 
 func CfProp() int32 {
@@ -147,6 +147,10 @@ func CfSpec() int32 {
 	return 4
 }
 
+func CfOrigin() int32 {
+	return 5
+}
+
 func CandCount(cand *port.Cells) int32 {
 	return port.CellsLen(cand) / CandStride()
 }
@@ -155,7 +159,7 @@ func CandAt(cand *port.Cells, i int32, f int32) int32 {
 	return port.CellsAt(cand, (i*CandStride())+f)
 }
 
-func CcAdd(cand *port.Cells, prop int32, which int32, decl int32, rank int32, spec int32) int32 {
+func CcAdd(cand *port.Cells, prop int32, which int32, decl int32, rank int32, spec int32, origin int32) int32 {
 	// One candidate. ORDER OF APPEARANCE IS THE ROW INDEX, so a caller
 	// that adds sheets in order and declarations in the order they were
 	// written has already recorded step six.
@@ -165,6 +169,7 @@ func CcAdd(cand *port.Cells, prop int32, which int32, decl int32, rank int32, sp
 	port.CellsPush(cand, decl)
 	port.CellsPush(cand, rank)
 	port.CellsPush(cand, spec)
+	port.CellsPush(cand, origin)
 	return row
 }
 
@@ -211,7 +216,7 @@ func CcCollect(cand *port.Cells, rules *port.Cells, decls *port.Cells, sels *por
 				for d >= 0 {
 					var prop int32 = sheet.DeclAt(decls, d, sheet.DfProp())
 					var imp int32 = sheet.DeclAt(decls, d, sheet.DfImportant())
-					CcAdd(cand, prop, which, d, CcRank(origin, imp, ctx, 0, layers.LySlot(ord, port.CellsAt(owner, r))), spec)
+					CcAdd(cand, prop, which, d, CcRank(origin, imp, ctx, 0, layers.LySlot(ord, port.CellsAt(owner, r))), spec, origin)
 					added += 1
 					d = sheet.DeclAt(decls, d, sheet.DfNext())
 				}
@@ -274,7 +279,7 @@ func CcInline(cand *port.Cells, rules *port.Cells, decls *port.Cells, at int32, 
 	for d >= 0 {
 		var prop int32 = sheet.DeclAt(decls, d, sheet.DfProp())
 		var imp int32 = sheet.DeclAt(decls, d, sheet.DfImportant())
-		CcAdd(cand, prop, which, d, CcRank(OrAuthor(), imp, ctx, 1, layers.LyUnlayered()), 0)
+		CcAdd(cand, prop, which, d, CcRank(OrAuthor(), imp, ctx, 1, layers.LyUnlayered()), 0, OrAuthor())
 		added += 1
 		d = sheet.DeclAt(decls, d, sheet.DfNext())
 	}
@@ -345,6 +350,35 @@ func CcWinner(cand *port.Cells, prop int32) int32 {
 	return best
 }
 
+func CcWinnerIn(cand *port.Cells, prop int32, origin int32) int32 {
+	// Which candidate wins this property AMONG THOSE FROM ONE ORIGIN,
+	// or -1 when that origin has none.
+	//
+	// THIS IS `revert`'S QUESTION AND NOTHING ELSE'S. CSS Cascade 5
+	// §7.2 rolls a declaration back to the cascaded value of the
+	// EARLIER ORIGIN, which is the cascade re-run with the later
+	// origins removed -- and because the rank orders importance and
+	// context and layer inside an origin exactly as it does across
+	// them, that re-run is this same walk with a filter on it rather
+	// than a second set of rules.
+	var n int32 = CandCount(cand)
+	var i int32 = 0
+	var best int32 = -1
+	for i < n {
+		if CandAt(cand, i, CfProp()) == prop {
+			if CandAt(cand, i, CfOrigin()) == origin {
+				if best == -1 {
+					best = i
+				} else if CcBeats(cand, i, best) == 1 {
+					best = i
+				}
+			}
+		}
+		i += 1
+	}
+	return best
+}
+
 func CcBeats(cand *port.Cells, a int32, c int32) int32 {
 	// Does candidate `a` beat candidate `c`? `a` is assumed to be the
 	// later of the two, which is what lets the tie go to it.
@@ -395,11 +429,11 @@ func Probe(cand *port.Cells) int32 {
 		acc = (acc * 33) + CcRank(o, 1, 0, 0, 3)
 		o += 1
 	}
-	CcAdd(cand, 7, 0, 100, CcRank(OrAuthor(), 1, 0, 0, layers.LyUnlayered()), 500)
-	CcAdd(cand, 7, 0, 101, CcRank(OrAuthor(), 0, 0, 0, layers.LyUnlayered()), 500)
-	CcAdd(cand, 7, 1, 102, CcRank(OrAuthor(), 0, 0, 0, layers.LyUnlayered()), 500)
-	CcAdd(cand, 9, 1, 103, CcRank(OrUa(), 0, 0, 0, layers.LyUnlayered()), 1)
-	return (acc * 33) + ((CcWinner(cand, 7) * 100) + ((CcWinner(cand, 9) * 10) + (CcWinner(cand, 11) + 2)))
+	CcAdd(cand, 7, 0, 100, CcRank(OrAuthor(), 1, 0, 0, layers.LyUnlayered()), 500, OrAuthor())
+	CcAdd(cand, 7, 0, 101, CcRank(OrAuthor(), 0, 0, 0, layers.LyUnlayered()), 500, OrAuthor())
+	CcAdd(cand, 7, 1, 102, CcRank(OrAuthor(), 0, 0, 0, layers.LyUnlayered()), 500, OrAuthor())
+	CcAdd(cand, 9, 1, 103, CcRank(OrUa(), 0, 0, 0, layers.LyUnlayered()), 1, OrUa())
+	return (acc * 33) + ((CcWinner(cand, 7) * 1000) + ((CcWinner(cand, 9) * 100) + (((CcWinner(cand, 11) + 2) * 10) + ((CcWinnerIn(cand, 7, OrUa()) + 1) + (CcWinnerIn(cand, 9, OrUa()) + 1)))))
 }
 
 func StyleProbe(cand *port.Cells, rules *port.Cells, decls *port.Cells, sels *port.Cells, jobs *port.Cells, ev *port.Cells, stack *port.Cells, b []byte, toks *port.Cells) int32 {

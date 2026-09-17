@@ -111,7 +111,7 @@ pub(crate) fn layer_term(important: i32, slot: i32) -> i32 {
     return slot;
 }
 pub fn cand_stride() -> i32 {
-    return 5;
+    return 6;
 }
 pub fn cf_prop() -> i32 {
     return 0;
@@ -128,13 +128,16 @@ pub fn cf_rank() -> i32 {
 pub fn cf_spec() -> i32 {
     return 4;
 }
+pub fn cf_origin() -> i32 {
+    return 5;
+}
 pub fn cand_count(cand: &mut crate::port::Cells) -> i32 {
     return crate::port::cells_len(cand) / cand_stride();
 }
 pub fn cand_at(cand: &mut crate::port::Cells, i: i32, f: i32) -> i32 {
     return crate::port::cells_at(cand, (i * cand_stride()) + f);
 }
-pub fn cc_add(mut cand: &mut crate::port::Cells, prop: i32, which: i32, decl: i32, rank: i32, spec: i32) -> i32 {
+pub fn cc_add(mut cand: &mut crate::port::Cells, prop: i32, which: i32, decl: i32, rank: i32, spec: i32, origin: i32) -> i32 {
     // One candidate. ORDER OF APPEARANCE IS THE ROW INDEX, so a caller
     // that adds sheets in order and declarations in the order they were
     // written has already recorded step six.
@@ -144,6 +147,7 @@ pub fn cc_add(mut cand: &mut crate::port::Cells, prop: i32, which: i32, decl: i3
     crate::port::cells_push(cand, decl);
     crate::port::cells_push(cand, rank);
     crate::port::cells_push(cand, spec);
+    crate::port::cells_push(cand, origin);
     return row;
 }
 pub fn cc_collect(mut cand: &mut crate::port::Cells, rules: &mut crate::port::Cells, decls: &mut crate::port::Cells, sels: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, mut bounds: &mut crate::port::Cells, owner: &mut crate::port::Cells, ord: &mut crate::port::Cells, el: i32, root: i32, slotof: &mut crate::port::Cells, reg: &mut crate::port::Cells, scope: i32, which: i32, origin: i32, ctx: i32) -> i32 {
@@ -189,7 +193,7 @@ pub fn cc_collect(mut cand: &mut crate::port::Cells, rules: &mut crate::port::Ce
                 while d >= 0 {
                     let prop: i32 = decl_at(decls, d, df_prop());
                     let imp: i32 = decl_at(decls, d, df_important());
-                    cc_add(cand, prop, which, d, cc_rank(origin, imp, ctx, 0, ly_slot(ord, crate::port::cells_at(owner, r))), spec);
+                    cc_add(cand, prop, which, d, cc_rank(origin, imp, ctx, 0, ly_slot(ord, crate::port::cells_at(owner, r))), spec, origin);
                     added += 1;
                     d = decl_at(decls, d, df_next());
                 }
@@ -250,7 +254,7 @@ pub fn cc_inline(mut cand: &mut crate::port::Cells, rules: &mut crate::port::Cel
     while d >= 0 {
         let prop: i32 = decl_at(decls, d, df_prop());
         let imp: i32 = decl_at(decls, d, df_important());
-        cc_add(cand, prop, which, d, cc_rank(or_author(), imp, ctx, 1, ly_unlayered()), 0);
+        cc_add(cand, prop, which, d, cc_rank(or_author(), imp, ctx, 1, ly_unlayered()), 0, or_author());
         added += 1;
         d = decl_at(decls, d, df_next());
     }
@@ -318,6 +322,34 @@ pub fn cc_winner(cand: &mut crate::port::Cells, prop: i32) -> i32 {
     }
     return best;
 }
+pub fn cc_winner_in(cand: &mut crate::port::Cells, prop: i32, origin: i32) -> i32 {
+    // Which candidate wins this property AMONG THOSE FROM ONE ORIGIN,
+    // or -1 when that origin has none.
+    // 
+    // THIS IS `revert`'S QUESTION AND NOTHING ELSE'S. CSS Cascade 5
+    // §7.2 rolls a declaration back to the cascaded value of the
+    // EARLIER ORIGIN, which is the cascade re-run with the later
+    // origins removed -- and because the rank orders importance and
+    // context and layer inside an origin exactly as it does across
+    // them, that re-run is this same walk with a filter on it rather
+    // than a second set of rules.
+    let n: i32 = cand_count(cand);
+    let mut i: i32 = 0;
+    let mut best: i32 = -1;
+    while i < n {
+        if cand_at(cand, i, cf_prop()) == prop {
+            if cand_at(cand, i, cf_origin()) == origin {
+                if best == -1 {
+                    best = i;
+                } else if cc_beats(cand, i, best) == 1 {
+                    best = i;
+                }
+            }
+        }
+        i += 1;
+    }
+    return best;
+}
 pub fn cc_beats(cand: &mut crate::port::Cells, a: i32, c: i32) -> i32 {
     // Does candidate `a` beat candidate `c`? `a` is assumed to be the
     // later of the two, which is what lets the tie go to it.
@@ -367,11 +399,11 @@ pub fn probe(mut cand: &mut crate::port::Cells) -> i32 {
         acc = (acc * 33) + cc_rank(o, 1, 0, 0, 3);
         o += 1;
     }
-    cc_add(cand, 7, 0, 100, cc_rank(or_author(), 1, 0, 0, ly_unlayered()), 500);
-    cc_add(cand, 7, 0, 101, cc_rank(or_author(), 0, 0, 0, ly_unlayered()), 500);
-    cc_add(cand, 7, 1, 102, cc_rank(or_author(), 0, 0, 0, ly_unlayered()), 500);
-    cc_add(cand, 9, 1, 103, cc_rank(or_ua(), 0, 0, 0, ly_unlayered()), 1);
-    return (acc * 33) + ((cc_winner(cand, 7) * 100) + ((cc_winner(cand, 9) * 10) + (cc_winner(cand, 11) + 2)));
+    cc_add(cand, 7, 0, 100, cc_rank(or_author(), 1, 0, 0, ly_unlayered()), 500, or_author());
+    cc_add(cand, 7, 0, 101, cc_rank(or_author(), 0, 0, 0, ly_unlayered()), 500, or_author());
+    cc_add(cand, 7, 1, 102, cc_rank(or_author(), 0, 0, 0, ly_unlayered()), 500, or_author());
+    cc_add(cand, 9, 1, 103, cc_rank(or_ua(), 0, 0, 0, ly_unlayered()), 1, or_ua());
+    return (acc * 33) + ((cc_winner(cand, 7) * 1000) + ((cc_winner(cand, 9) * 100) + (((cc_winner(cand, 11) + 2) * 10) + ((cc_winner_in(cand, 7, or_ua()) + 1) + (cc_winner_in(cand, 9, or_ua()) + 1)))));
 }
 pub fn style_probe(mut cand: &mut crate::port::Cells, mut rules: &mut crate::port::Cells, mut decls: &mut crate::port::Cells, mut sels: &mut crate::port::Cells, mut jobs: &mut crate::port::Cells, mut ev: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells) -> i32 {
     // Through the identity gate: a `style` attribute parsed and

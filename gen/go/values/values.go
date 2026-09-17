@@ -718,6 +718,50 @@ func WideKeyword(b []byte, toks *port.Cells, t int32) int32 {
 	return reservedWord(b, toks, t, 5)
 }
 
+func WkInherit() int32 {
+	return 0
+}
+
+func WkInitial() int32 {
+	return 1
+}
+
+func WkUnset() int32 {
+	return 2
+}
+
+func WkRevert() int32 {
+	return 3
+}
+
+func WkRevertLayer() int32 {
+	return 4
+}
+
+func WhichWide(b []byte, toks *port.Cells, t int32) int32 {
+	// WHICH CSS-wide keyword the token at `t` is, or -1. `wide-keyword`
+	// answers whether, which is all the validity pass needs; the
+	// cascade needs which, because the five of them do five different
+	// things to a specified value.
+	//
+	// `default` IS STILL NOT ONE, for the reason `cssw-byte` gives: it
+	// is reserved rather than wide, and a property that refuses it has
+	// to go on refusing it.
+	if port.CellsAt(toks, t) != csstokens.CtIdent() {
+		return -1
+	}
+	var at int32 = port.CellsAt(toks, t+1)
+	var end int32 = at + port.CellsAt(toks, t+2)
+	var w int32 = 0
+	for w < 5 {
+		if spelledIs(b, at, end, w) == 1 {
+			return w
+		}
+		w += 1
+	}
+	return -1
+}
+
 func nameIs(b []byte, toks *port.Cells, t int32, off int32, size int32) int32 {
 	// A token's name against a span of the grammar's name blob,
 	// decoded on the token's side -- a keyword in a stylesheet may be

@@ -644,6 +644,44 @@ public final class Values {
         // Is the token at `t` a CSS-wide keyword?
         return reservedWord(b, toks, t, 5);
     }
+    public static int wkInherit() {
+        return 0;
+    }
+    public static int wkInitial() {
+        return 1;
+    }
+    public static int wkUnset() {
+        return 2;
+    }
+    public static int wkRevert() {
+        return 3;
+    }
+    public static int wkRevertLayer() {
+        return 4;
+    }
+    public static int whichWide(byte[] b, nome.Port.Cells toks, int t) {
+        // WHICH CSS-wide keyword the token at `t` is, or -1. `wide-keyword`
+        // answers whether, which is all the validity pass needs; the
+        // cascade needs which, because the five of them do five different
+        // things to a specified value.
+        // 
+        // `default` IS STILL NOT ONE, for the reason `cssw-byte` gives: it
+        // is reserved rather than wide, and a property that refuses it has
+        // to go on refusing it.
+        if (nome.Port.cellsAt(toks, t) != Csstokens.ctIdent()) {
+            return -1;
+        }
+        int at = nome.Port.cellsAt(toks, t + 1);
+        int end = at + nome.Port.cellsAt(toks, t + 2);
+        int w = 0;
+        while (w < 5) {
+            if (spelledIs(b, at, end, w) == 1) {
+                return w;
+            }
+            w += 1;
+        }
+        return -1;
+    }
     public static int nameIs(byte[] b, nome.Port.Cells toks, int t, int off, int size) {
         // A token's name against a span of the grammar's name blob,
         // decoded on the token's side -- a keyword in a stylesheet may be

@@ -111,7 +111,7 @@ public static class Cascade {
         return slot;
     }
     public static int CandStride() {
-        return 5;
+        return 6;
     }
     public static int CfProp() {
         return 0;
@@ -128,13 +128,16 @@ public static class Cascade {
     public static int CfSpec() {
         return 4;
     }
+    public static int CfOrigin() {
+        return 5;
+    }
     public static int CandCount(nome.Port.Cells cand) {
         return nome.Port.CellsLen(cand) / CandStride();
     }
     public static int CandAt(nome.Port.Cells cand, int i, int f) {
         return nome.Port.CellsAt(cand, (i * CandStride()) + f);
     }
-    public static int CcAdd(nome.Port.Cells cand, int prop, int which, int decl, int rank, int spec) {
+    public static int CcAdd(nome.Port.Cells cand, int prop, int which, int decl, int rank, int spec, int origin) {
         // One candidate. ORDER OF APPEARANCE IS THE ROW INDEX, so a caller
         // that adds sheets in order and declarations in the order they were
         // written has already recorded step six.
@@ -144,6 +147,7 @@ public static class Cascade {
         nome.Port.CellsPush(cand, decl);
         nome.Port.CellsPush(cand, rank);
         nome.Port.CellsPush(cand, spec);
+        nome.Port.CellsPush(cand, origin);
         return row;
     }
     public static int CcCollect(nome.Port.Cells cand, nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells sels, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] b, nome.Port.Cells toks, nome.Port.Cells bounds, nome.Port.Cells owner, nome.Port.Cells ord, int el, int root, nome.Port.Cells slotof, nome.Port.Cells reg, int scope, int which, int origin, int ctx) {
@@ -189,7 +193,7 @@ public static class Cascade {
                     while (d >= 0) {
                         int prop = Sheet.DeclAt(decls, d, Sheet.DfProp());
                         int imp = Sheet.DeclAt(decls, d, Sheet.DfImportant());
-                        CcAdd(cand, prop, which, d, CcRank(origin, imp, ctx, 0, Layers.LySlot(ord, nome.Port.CellsAt(owner, r))), spec);
+                        CcAdd(cand, prop, which, d, CcRank(origin, imp, ctx, 0, Layers.LySlot(ord, nome.Port.CellsAt(owner, r))), spec, origin);
                         added += 1;
                         d = Sheet.DeclAt(decls, d, Sheet.DfNext());
                     }
@@ -250,7 +254,7 @@ public static class Cascade {
         while (d >= 0) {
             int prop = Sheet.DeclAt(decls, d, Sheet.DfProp());
             int imp = Sheet.DeclAt(decls, d, Sheet.DfImportant());
-            CcAdd(cand, prop, which, d, CcRank(OrAuthor(), imp, ctx, 1, Layers.LyUnlayered()), 0);
+            CcAdd(cand, prop, which, d, CcRank(OrAuthor(), imp, ctx, 1, Layers.LyUnlayered()), 0, OrAuthor());
             added += 1;
             d = Sheet.DeclAt(decls, d, Sheet.DfNext());
         }
@@ -318,6 +322,34 @@ public static class Cascade {
         }
         return best;
     }
+    public static int CcWinnerIn(nome.Port.Cells cand, int prop, int origin) {
+        // Which candidate wins this property AMONG THOSE FROM ONE ORIGIN,
+        // or -1 when that origin has none.
+        // 
+        // THIS IS `revert`'S QUESTION AND NOTHING ELSE'S. CSS Cascade 5
+        // §7.2 rolls a declaration back to the cascaded value of the
+        // EARLIER ORIGIN, which is the cascade re-run with the later
+        // origins removed -- and because the rank orders importance and
+        // context and layer inside an origin exactly as it does across
+        // them, that re-run is this same walk with a filter on it rather
+        // than a second set of rules.
+        int n = CandCount(cand);
+        int i = 0;
+        int best = -1;
+        while (i < n) {
+            if (CandAt(cand, i, CfProp()) == prop) {
+                if (CandAt(cand, i, CfOrigin()) == origin) {
+                    if (best == -1) {
+                        best = i;
+                    } else if (CcBeats(cand, i, best) == 1) {
+                        best = i;
+                    }
+                }
+            }
+            i += 1;
+        }
+        return best;
+    }
     public static int CcBeats(nome.Port.Cells cand, int a, int c) {
         // Does candidate `a` beat candidate `c`? `a` is assumed to be the
         // later of the two, which is what lets the tie go to it.
@@ -367,11 +399,11 @@ public static class Cascade {
             acc = (acc * 33) + CcRank(o, 1, 0, 0, 3);
             o += 1;
         }
-        CcAdd(cand, 7, 0, 100, CcRank(OrAuthor(), 1, 0, 0, Layers.LyUnlayered()), 500);
-        CcAdd(cand, 7, 0, 101, CcRank(OrAuthor(), 0, 0, 0, Layers.LyUnlayered()), 500);
-        CcAdd(cand, 7, 1, 102, CcRank(OrAuthor(), 0, 0, 0, Layers.LyUnlayered()), 500);
-        CcAdd(cand, 9, 1, 103, CcRank(OrUa(), 0, 0, 0, Layers.LyUnlayered()), 1);
-        return (acc * 33) + ((CcWinner(cand, 7) * 100) + ((CcWinner(cand, 9) * 10) + (CcWinner(cand, 11) + 2)));
+        CcAdd(cand, 7, 0, 100, CcRank(OrAuthor(), 1, 0, 0, Layers.LyUnlayered()), 500, OrAuthor());
+        CcAdd(cand, 7, 0, 101, CcRank(OrAuthor(), 0, 0, 0, Layers.LyUnlayered()), 500, OrAuthor());
+        CcAdd(cand, 7, 1, 102, CcRank(OrAuthor(), 0, 0, 0, Layers.LyUnlayered()), 500, OrAuthor());
+        CcAdd(cand, 9, 1, 103, CcRank(OrUa(), 0, 0, 0, Layers.LyUnlayered()), 1, OrUa());
+        return (acc * 33) + ((CcWinner(cand, 7) * 1000) + ((CcWinner(cand, 9) * 100) + (((CcWinner(cand, 11) + 2) * 10) + ((CcWinnerIn(cand, 7, OrUa()) + 1) + (CcWinnerIn(cand, 9, OrUa()) + 1)))));
     }
     public static int StyleProbe(nome.Port.Cells cand, nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells sels, nome.Port.Cells jobs, nome.Port.Cells ev, nome.Port.Cells stack, byte[] b, nome.Port.Cells toks) {
         // Through the identity gate: a `style` attribute parsed and

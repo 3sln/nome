@@ -448,6 +448,32 @@
   (comment "Is the token at `t` a CSS-wide keyword?")
   (return (reserved-word b toks t 5)))
 
+(defn ^:pub ^I32 wk-inherit [] (return 0))
+(defn ^:pub ^I32 wk-initial [] (return 1))
+(defn ^:pub ^I32 wk-unset [] (return 2))
+(defn ^:pub ^I32 wk-revert [] (return 3))
+(defn ^:pub ^I32 wk-revert-layer [] (return 4))
+
+(defn ^:pub ^I32 which-wide [^Blob b ^Cells toks ^I32 t]
+  (comment "WHICH CSS-wide keyword the token at `t` is, or -1. `wide-keyword`")
+  (comment "answers whether, which is all the validity pass needs; the")
+  (comment "cascade needs which, because the five of them do five different")
+  (comment "things to a specified value.")
+  (comment "")
+  (comment "`default` IS STILL NOT ONE, for the reason `cssw-byte` gives: it")
+  (comment "is reserved rather than wide, and a property that refuses it has")
+  (comment "to go on refusing it.")
+  (if (!= (cells-at toks t) (ct-ident))
+    (return -1))
+  (let [^I32 at (cells-at toks (+ t 1))
+        ^I32 end (+ at (cells-at toks (+ t 2)))
+        ^:mut ^I32 w 0]
+    (while (< w 5)
+      (do (if (== (spelled-is b at end w) 1)
+            (return w))
+          (set w (+ w 1)))))
+  (return -1))
+
 (defn ^I32 name-is [^Blob b ^Cells toks ^I32 t ^I32 off ^I32 size]
   (comment "A token's name against a span of the grammar's name blob,")
   (comment "decoded on the token's side -- a keyword in a stylesheet may be")

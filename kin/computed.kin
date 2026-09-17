@@ -1,0 +1,270 @@
+;; P2.17: from the cascade's winner to the SPECIFIED value.
+;;
+;; The cascade answers "which declaration wins this property on this element".
+;; That is not yet a value, for two reasons, and this file is both of them:
+;;
+;;   1. the winner may be a CSS-WIDE KEYWORD -- `inherit`, `initial`, `unset`,
+;;      `revert`, `revert-layer` -- which is an instruction about where the
+;;      value comes from rather than a value, and
+;;   2. there may be NO winner, in which case the property either inherits
+;;      from the parent or takes its initial value, and which one it does is
+;;      a fact about the property (CSS Cascade 5 §7.1).
+;;
+;; Both of those are WALKS UP THE TREE, and they are the same walk: an
+;; inherited property with no declaration takes the parent's specified value,
+;; which is what `inherit` says explicitly. So this file is one loop with a
+;; two-part state -- which element, and which origin to look below -- and the
+;; five keywords are five ways of moving it.
+;;
+;; WHAT IT ANSWERS IS A ROW, NOT A VALUE. `cv-specified` hands back the row of
+;; the style arena whose declaration is the specified value, or `cv-initial`.
+;; Turning a declaration into a computed value is the next step and needs the
+;; value layer; deciding WHICH declaration needs only the tree, which is why
+;; the two are separate files.
+;;
+;; THE ARENA IS FILLED BY THE CALLER, one row per (element, property, origin),
+;; because the cascade runs per element and this walk reads across elements.
+;; That also means the CSS-wide keyword is decoded once, when the row is
+;; added, and this file never sees a `Blob`.
+(ns nome.computed
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.port :refer [cells-len cells-at cells-push cells-set
+                               cells-drop]]
+            [nome.dom :refer [nf-parent node-at node-stride]]
+            [nome.propname :refer [inherits]]
+            [nome.values :refer [wk-inherit wk-initial wk-unset wk-revert
+                                 wk-revert-layer]]
+            [kin.lang :refer [defn declarefn return let set while if comment do
+                              + - * < > <= >= == != quot]]))
+
+(declarefn sv-at)
+(declarefn sv-count)
+(declarefn pick)
+(declarefn below)
+
+;; ------------------------------------------------------------- the answers
+
+(defn ^:pub ^I32 cv-initial [] (return -1))
+;; `revert-layer` IS NOT ANSWERED, and saying so is better than answering it
+;; wrongly. It rolls back to a previous cascade LAYER, which needs the winner
+;; per layer, and the style arena carries the winner per ORIGIN -- see the
+;; roadmap under `@layer`. A caller that gets this back has a `revert-layer`
+;; it has to handle itself, rather than a value it can trust.
+(defn ^:pub ^I32 cv-unresolved [] (return -2))
+
+;; ------------------------------------------------------------- the records
+;;
+;; One row per (element, property, origin). Two kinds of row, told apart by
+;; `vf-overall`:
+;;
+;;   * the CASCADE'S winner for that element and property -- `vf-overall` 1,
+;;     one per (element, property), and the one the walk normally reads;
+;;   * an ORIGIN'S OWN winner -- `vf-overall` 0, up to one per origin, which
+;;     exists only so that `revert` has something to roll back to.
+;;
+;; The second kind is why the origin is a field rather than implied: `revert`
+;; in an author declaration wants the cascaded value of the previous origin,
+;; and that is a different question from the one the cascade already answered.
+
+(defn ^:pub ^I32 sv-stride [] (return 7))
+(defn ^:pub ^I32 vf-el [] (return 0))
+(defn ^:pub ^I32 vf-prop [] (return 1))
+(defn ^:pub ^I32 vf-origin [] (return 2))
+(defn ^:pub ^I32 vf-overall [] (return 3))
+(defn ^:pub ^I32 vf-sheet [] (return 4))
+(defn ^:pub ^I32 vf-decl [] (return 5))
+;; WHICH CSS-WIDE KEYWORD the declaration is, or -1 for an ordinary value.
+;; Decoded by the caller, which has the bytes; stored here, so the walk is
+;; arena work and nothing else.
+(defn ^:pub ^I32 vf-wide [] (return 6))
+
+(defn ^:pub ^I32 sv-count [^Cells style]
+  (return (quot (cells-len style) (sv-stride))))
+
+(defn ^:pub ^I32 sv-at [^Cells style ^I32 r ^I32 f]
+  (return (cells-at style (+ (* r (sv-stride)) f))))
+
+(defn ^:pub ^I32 sv-add [^:mut ^Cells style ^I32 el ^I32 prop ^I32 origin
+                         ^I32 overall ^I32 which ^I32 decl ^I32 wide]
+  (comment "One row. The caller adds them in whatever order it likes: this")
+  (comment "arena is looked up by key, not walked in order, which is the")
+  (comment "difference between it and the candidate arena.")
+  (let [^I32 r (sv-count style)]
+    (cells-push style el)
+    (cells-push style prop)
+    (cells-push style origin)
+    (cells-push style overall)
+    (cells-push style which)
+    (cells-push style decl)
+    (cells-push style wide)
+    (return r)))
+
+(defn ^:pub ^I32 sv-find [^Cells style ^I32 el ^I32 prop ^I32 origin
+                          ^I32 overall]
+  (comment "The row for this element, property, origin and kind, or -1.")
+  (comment "")
+  (comment "A SCAN. The arena is keyed by three things and kin has no map, so")
+  (comment "an index would be another arena with its own invariant; a")
+  (comment "document large enough for this to matter wants one, and it can be")
+  (comment "added without any caller noticing. See the parking lot.")
+  (let [^I32 n (sv-count style)
+        ^:mut ^I32 r 0]
+    (while (< r n)
+      (do (if (== (sv-at style r (vf-el)) el)
+            (if (== (sv-at style r (vf-prop)) prop)
+              (if (== (sv-at style r (vf-overall)) overall)
+                (if (== overall 1)
+                  (return r)
+                  (if (== (sv-at style r (vf-origin)) origin)
+                    (return r))))))
+          (set r (+ r 1))))
+    (return -1)))
+
+;; --------------------------------------------------------------- the walk
+
+(defn ^I32 pick [^Cells style ^I32 el ^I32 prop ^I32 ceiling]
+  (comment "The row this element's specified value should be read from: the")
+  (comment "cascade's winner when `ceiling` is negative, and otherwise the")
+  (comment "winner of the highest origin BELOW `ceiling`.")
+  (comment "")
+  (comment "THE CEILING IS WHAT `revert` MOVES. Nothing else uses it, and")
+  (comment "that is why it is a parameter rather than a field: a `revert` in")
+  (comment "the author origin asks this same question with the ceiling set")
+  (comment "to author, and gets the user origin's winner if there is one.")
+  (if (< ceiling 0)
+    (return (sv-find style el prop -1 1)))
+  (let [^:mut ^I32 o (- ceiling 1)]
+    (while (>= o 0)
+      (do (let [^I32 r (sv-find style el prop o 0)]
+            (if (>= r 0)
+              (return r)))
+          (set o (- o 1)))))
+  (return -1))
+
+(defn ^:pub ^I32 cv-specified [^Cells style ^Cells nodes ^I32 el ^I32 prop]
+  (comment "The style row whose declaration is this element's specified value")
+  (comment "for this property, `cv-initial` when the answer is the property's")
+  (comment "initial value, or `cv-unresolved` for `revert-layer`.")
+  (comment "")
+  (comment "ONE LOOP FOR ALL OF IT, because every case is a move of the same")
+  (comment "two-part state -- which element, and which origin to look below:")
+  (comment "")
+  (comment "  no declaration   the parent, if the property inherits")
+  (comment "  a real value     stop, this is it")
+  (comment "  `inherit`        the parent, whether it inherits or not")
+  (comment "  `initial`        stop, the initial value")
+  (comment "  `unset`          `inherit` or `initial`, by the property")
+  (comment "  `revert`         the same element, below this origin")
+  (comment "")
+  (comment "IT TERMINATES because both parts only ever decrease: the element")
+  (comment "moves toward the root, and within one element the ceiling moves")
+  (comment "toward the UA origin -- a `revert` can only be rolled back to an")
+  (comment "origin below the one it was written in. There is no depth limit")
+  (comment "to get wrong and no arena to size.")
+  (comment "")
+  (comment "AN INHERITED PROPERTY WITH NO DECLARATION IS THE SAME CASE AS")
+  (comment "`inherit`, which is why the two share a branch. §7.1 says the")
+  (comment "specified value of an inherited property with no cascaded value")
+  (comment "IS the parent's computed value, so writing them separately would")
+  (comment "have been two chances to disagree.")
+  (let [^I32 inh (inherits prop)
+        ^:mut ^I32 at el
+        ^:mut ^I32 ceiling -1]
+    (while (>= at 0)
+      (do (let [^I32 row (pick style at prop ceiling)]
+            (if (< row 0)
+              (do (if (== inh 0)
+                    (return (cv-initial)))
+                  (set at (node-at nodes at (nf-parent)))
+                  (set ceiling -1))
+              (let [^I32 w (sv-at style row (vf-wide))]
+                (if (< w 0)
+                  (return row))
+                (if (== w (wk-initial))
+                  (return (cv-initial)))
+                (if (== w (wk-revert-layer))
+                  (return (cv-unresolved)))
+                (if (== w (wk-revert))
+                  ;; DOWN AN ORIGIN, NOT UP THE TREE. If nothing is below,
+                  ;; the next turn of the loop finds no row and falls into
+                  ;; the inherit-or-initial branch -- which is exactly what
+                  ;; the spec says a `revert` with nothing to revert to does.
+                  ;;
+                  ;; AND THE CEILING MUST STRICTLY FALL, which is what makes
+                  ;; the loop terminate. `pick` only looks BELOW the ceiling,
+                  ;; so a well-formed arena always gives a lower origin here
+                  ;; and the test never fails -- it is written because when
+                  ;; the test was left out and `pick` was made inclusive by
+                  ;; a mutation, the gate did not go red, it HUNG. A gate
+                  ;; that hangs says less than one that fails, so the
+                  ;; invariant is checked rather than assumed.
+                  (let [^I32 o (sv-at style row (vf-origin))]
+                    (if (== (below o ceiling) 1)
+                      (set ceiling o)
+                      (do (if (== inh 0)
+                            (return (cv-initial)))
+                          (set at (node-at nodes at (nf-parent)))
+                          (set ceiling -1))))
+                  (do (if (== w (wk-unset))
+                        (if (== inh 0)
+                          (return (cv-initial))))
+                      (set at (node-at nodes at (nf-parent)))
+                      (set ceiling -1))))))))
+    (return (cv-initial))))
+
+(defn ^I32 below [^I32 origin ^I32 ceiling]
+  (comment "Is `origin` strictly below the ceiling? A negative ceiling is no")
+  (comment "ceiling at all, so everything is below it.")
+  (if (< ceiling 0)
+    (return 1))
+  (if (< origin ceiling)
+    (return 1))
+  (return 0))
+
+;; ------------------------------------------------------------- the probe
+
+(defn ^:pub ^I32 probe [^:mut ^Cells style ^:mut ^Cells nodes]
+  (comment "Through the identity gate: a three-deep chain of elements and")
+  (comment "every keyword resolved against it.")
+  (comment "")
+  (comment "THE TREE IS BUILT BY HAND rather than parsed, because what is")
+  (comment "under test is the walk and a parser in the way would only add")
+  (comment "another thing that could differ. Three nodes, each the child of")
+  (comment "the last, with only `nf-parent` filled in -- which is the only")
+  (comment "field the walk reads.")
+  (cells-drop style 0)
+  (cells-drop nodes 0)
+  (let [^I32 stride (node-stride)
+        ^:mut ^I32 i 0]
+    ;; Three nodes: 0 the root, 1 its child, 2 its grandchild.
+    (while (< i (* 3 stride))
+      (do (cells-push nodes -1)
+          (set i (+ i 1))))
+    (cells-set nodes (+ (* 1 stride) (nf-parent)) 0)
+    (cells-set nodes (+ (* 2 stride) (nf-parent)) 1))
+  ;; Property 0 is `accent-color`, which inherits; property 1 is
+  ;; `align-content`, which does not. Both are asked of every keyword.
+  (let [^:mut ^I32 acc 13
+        ^:mut ^I32 p 0]
+    (while (< p 2)
+      (do (cells-drop style 0)
+          ;; the root carries an ordinary declaration
+          (sv-add style 0 p 2 1 0 100 -1)
+          (sv-add style 0 p 2 0 0 100 -1)
+          ;; and the grandchild carries each keyword in turn
+          (let [^:mut ^I32 w 0]
+            (while (< w 5)
+              (do (let [^I32 n (sv-count style)]
+                    (sv-add style 2 p 2 1 0 200 w)
+                    (sv-add style 2 p 2 0 0 200 w)
+                    (sv-add style 2 p 1 0 0 300 -1)
+                    (set acc (+ (* acc 31)
+                                (+ (cv-specified style nodes 2 p) 3)))
+                    (cells-drop style n))
+                  (set w (+ w 1)))))
+          ;; and with nothing on the grandchild at all
+          (set acc (+ (* acc 31) (+ (cv-specified style nodes 2 p) 3)))
+          (set acc (+ (* acc 7) (+ (cv-specified style nodes 1 p) 3)))
+          (set acc (+ (* acc 5) (+ (cv-specified style nodes 0 p) 3)))
+          (set p (+ p 1))))
+    (return acc)))

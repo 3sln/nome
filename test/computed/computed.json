@@ -1,0 +1,440 @@
+{
+ "cases": [
+  {
+   "name": "an inherited property with no declaration takes the parent's",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#a { color: red }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "color": "red"
+   }
+  },
+  {
+   "name": "through an element that declares nothing",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#a { color: red }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "color": "red"
+   }
+  },
+  {
+   "name": "a non-inherited property with no declaration is initial",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#a { display: block }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "display": "inline"
+   }
+  },
+  {
+   "name": "and an inherited property with no declaration anywhere is initial",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#a { display: block }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "color": "canvastext"
+   }
+  },
+  {
+   "name": "a declaration on the element is the specified value",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#a { color: red } #c { color: blue }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "color": "blue"
+   }
+  },
+  {
+   "name": "and the cascade decides which declaration that is",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { color: red } p { color: blue !important }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "color": "blue"
+   }
+  },
+  {
+   "name": "inherit takes the parent's",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#a { color: red } #b { color: teal } #c { color: inherit }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "color": "teal"
+   }
+  },
+  {
+   "name": "inherit works for a property that does not inherit",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#b { display: flex } #c { display: inherit }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "display": "flex"
+   }
+  },
+  {
+   "name": "inherit on the root element is initial",
+   "html": "<html><body><div id=a>t</div></body></html>",
+   "sheets": [
+    {
+     "css": "html { color: inherit }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "a",
+   "want": {
+    "color": "canvastext"
+   }
+  },
+  {
+   "name": "inherit chains",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#a { color: red } #b { color: inherit } #c { color: inherit }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "color": "red"
+   }
+  },
+  {
+   "name": "initial is the initial value",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#a { color: red } #c { color: initial }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "color": "canvastext"
+   }
+  },
+  {
+   "name": "and initial stops inheritance for the children below it",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#a { color: red } #b { color: initial }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "color": "canvastext"
+   }
+  },
+  {
+   "name": "unset on an inherited property is inherit",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#a { color: red } #c { color: unset }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "color": "red"
+   }
+  },
+  {
+   "name": "unset on a non-inherited property is initial",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#b { display: flex } #c { display: unset }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "display": "inline"
+   }
+  },
+  {
+   "name": "revert rolls back to the previous origin",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { color: red }",
+     "origin": "user",
+     "ctx": 0
+    },
+    {
+     "css": "#c { color: revert }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "color": "red"
+   }
+  },
+  {
+   "name": "revert skips the origin it was written in",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { color: red }",
+     "origin": "user",
+     "ctx": 0
+    },
+    {
+     "css": "#c { color: revert } p { color: teal }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "color": "red"
+   }
+  },
+  {
+   "name": "revert past two origins",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { color: red }",
+     "origin": "ua",
+     "ctx": 0
+    },
+    {
+     "css": "#c { color: revert }",
+     "origin": "user",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "color": "red"
+   }
+  },
+  {
+   "name": "revert with nothing below it inherits",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#a { color: red }",
+     "origin": "author",
+     "ctx": 0
+    },
+    {
+     "css": "#c { color: revert }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "color": "red"
+   }
+  },
+  {
+   "name": "revert with nothing below it and nothing to inherit is initial",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { color: revert }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "color": "canvastext"
+   }
+  },
+  {
+   "name": "revert in the ua origin has nothing below it",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#a { color: red }",
+     "origin": "author",
+     "ctx": 0
+    },
+    {
+     "css": "#c { color: revert }",
+     "origin": "ua",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "color": "red"
+   }
+  },
+  {
+   "name": "revert to a declaration that is itself inherit",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#a { color: red } #c { color: inherit }",
+     "origin": "user",
+     "ctx": 0
+    },
+    {
+     "css": "#c { color: revert }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "color": "red"
+   }
+  },
+  {
+   "name": "revert-layer is not resolved here",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { color: revert-layer }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "color": "?unresolved"
+   }
+  },
+  {
+   "name": "a wide keyword loses the cascade like any other declaration",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { color: initial } p { color: red !important }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "color": "red"
+   }
+  },
+  {
+   "name": "and wins it like any other declaration",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "p { color: red } #c { color: initial }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "color": "canvastext"
+   }
+  },
+  {
+   "name": "two properties at once",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#a { color: red } #b { display: flex }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "color": "red",
+    "display": "inline"
+   }
+  },
+  {
+   "name": "inherit is not a value the grammar has to know",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#b { width: 3px } #c { width: inherit }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "width": "3px"
+   }
+  },
+  {
+   "name": "inherit takes the parent's value, not the nearest ancestor's",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#a { width: 3px } #c { width: inherit }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "want": {
+    "width": "auto"
+   }
+  }
+ ]
+}

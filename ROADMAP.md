@@ -1934,8 +1934,8 @@ live with it.
 
 ### Cascade and resolve
 - [~] **P2.17 — Cascade**: origin, importance, specificity, order, inheritance,
-  computed values. `kin/cascade.kin`, `kin/layers.kin`, `bb cascade`,
-  `test/cascade/` — 57 of 57.
+  computed values. `kin/cascade.kin`, `kin/layers.kin`, `kin/computed.kin`,
+  `bb cascade` — 57 of 57, `bb computed` — 28 of 28.
   - [x] **A candidate arena, and one forward pass rather than a sort.** Every
     applying declaration is appended as a five-cell row
     `(prop, sheet, decl, rank, spec)` and `cc-winner` walks it once. A sort
@@ -2007,10 +2007,42 @@ live with it.
     `build-style` is the first caller that will be invoked once per element
     and a host reusing one set of arenas would otherwise re-run the previous
     sheet's jobs against the new sheet's tokens.
-  - [ ] **Inheritance and the computed value**, which is the step after this
-    one: the cascade names a winning declaration and turning that into a
-    value is what P2.18's custom properties need underneath them. Includes
-    `inherit` / `initial` / `unset` / `revert`.
+  - [~] **Inheritance and the SPECIFIED value.** `kin/computed.kin`,
+    `bb computed`, `test/computed/` — 28 of 28. The cascade names a winning
+    declaration; §7 turns that into a specified value, and it is one walk
+    with a two-part state — which element, and which origin to look below.
+    See D202, D203, D204.
+    - [x] **An inherited property with no declaration is the same case as
+      `inherit`**, and shares its branch: §7.1 says the specified value of an
+      inherited property with no cascaded value IS the parent's computed
+      value, so writing them separately would have been two chances to
+      disagree.
+    - [x] `inherit`, `initial`, `unset` — and `unset` reading the property
+      table's inherited flag rather than having its own list.
+    - [x] **`revert`**, which moves DOWN AN ORIGIN rather than up the tree.
+      It is why the style arena holds two kinds of row (the cascade's winner,
+      and each origin's own winner) and why the candidate arena now carries
+      its origin as a field — see D204.
+    - [x] **The ceiling is exclusive, and it is CHECKED rather than
+      assumed.** Mutating it to inclusive did not turn the gate red, it made
+      it HANG, because `revert` found its own declaration again forever. A
+      gate that hangs says less than one that fails.
+    - [ ] **`revert-layer`**, which `cv-specified` answers `cv-unresolved`
+      for. It rolls back to a previous cascade LAYER and the style arena
+      carries the winner per ORIGIN, so answering it needs the winner per
+      layer. Said out loud rather than approximated as `unset`; the corpus
+      has the row.
+    - [ ] **The COMPUTED value**: a length resolved to pixels, a relative
+      colour made absolute, a keyword in its used form. Needs the value
+      layer, and is what P2.18's custom properties sit on top of.
+    - [ ] **Shorthand expansion.** `margin: 1px` does not become four
+      longhands yet. `props.kin` has the direct longhand lists and a
+      shorthand may name another shorthand, so the expansion is a walk; what
+      it also needs is per-shorthand value splitting, which is grammar rather
+      than table.
+    - [ ] **An index on the style arena.** `sv-find` is a scan over three
+      keys, which is fine for a corpus and is not fine for a document. It can
+      be added without any caller noticing.
   - [ ] **Transitions and animations as origins.** Named here so the rank's
     origin field is known to be short, not because nome runs either.
 - [ ] **P2.18 — Custom properties** and substitution.
@@ -2349,6 +2381,9 @@ would rather kin stayed still).
 | [ ] | D199 | A CASCADE LAYER BELONGS TO AN ORIGIN, not to the sheet that named it | Two author stylesheets that both say `@layer a` mean the same layer, so the registry has to outlive the sheet: `ly-scan` is called once per sheet and accumulates, `ly-order` once after all of them. That ordering is also why nothing can be collected until every sheet has been read -- a layer's slot is not known until the last sheet that might name it has been seen, which turns the harness's one loop into three. And it is why a layer name is COPIED into a text arena rather than kept as a token range: the sheet whose bytes held the name is not the sheet asking about it |
 | [ ] | D200 | §6.4.2's layer order is a POST-ORDER walk of the name tree, and it is computed rather than stored | "Sorted by the order in which they first are declared, with nested layers grouped within their parent layers before any unlayered styles of the parent" is exactly post-order: a layer's sublayers get slots before the layer does. Declaration order is NOT the answer and differs whenever a sublayer is declared after a sibling of its parent -- `@layer a; @layer b; @layer a.c { }` declares `c` last and sorts it FIRST. So a row's index is declaration order and `ly-order`'s slot is cascade order, and the two are kept as separate things rather than one field that means both. The walk needs no stack: a layer holds its parent, `first-child` and `next-sibling` are scans, and layers are few enough that the scan is worth more than the asymptotics |
 | [ ] | D201 | UNLAYERED IS THE TOP SLOT rather than a special case, so the importance flip handles it for free | A declaration outside every layer sorts after every layer, which is a fact about a number once unlayered is given the largest slot there is. Then `layer-term` reversing with importance -- later wins normally, earlier wins when important -- also makes an important unlayered declaration lose to every important layered one, with nothing written for it. The ceiling is a clamp and not a wrap: a document with more layers than slots has its last ones tie at the top and fall through to specificity, where a wrap would let one of them beat the author's own unlayered rule, which is a wrong answer rather than a coarse one. `layer-term` and `ctx-term` flip in OPPOSITE directions and that is not an inconsistency -- importance hands the decision to whoever is further from the element's own author, and "later" and "inner" point opposite ways along that |
+| [ ] | D202 | The cascade's winner and the SPECIFIED value are separate files, and what the resolver answers is a ROW rather than a value | `cv-specified` hands back the style arena row whose declaration is the specified value, or `cv-initial`. Deciding WHICH declaration needs only the tree and the property table; turning a declaration into a computed value needs the value layer -- so they are two files and the boundary between them is a row index. That also keeps `nome.computed` free of any `Blob`: the CSS-wide keyword is decoded once by whoever adds the row, and the walk is arena work and nothing else. The cost is that the caller has to fill the arena for every element before asking about any one of them, which is the shape a real engine has anyway -- cascade top-down, then resolve |
+| [ ] | D203 | An inherited property with no declaration SHARES ITS BRANCH with `inherit` | §7.1 says the specified value of an inherited property with no cascaded value is the parent's computed value, which is what `inherit` says explicitly -- so they are one branch rather than two. Written separately they would have been two chances to disagree, and the disagreement would have been invisible: every ordinary document exercises the first and almost none exercises the second. The same reading is why `unset` reads the property table's inherited flag instead of carrying a list of which properties inherit |
+| [ ] | D204 | `revert` moves DOWN AN ORIGIN, not up the tree, and the style arena holds a second kind of row for nothing else | §7.2 rolls a declaration back to the cascaded value of the earlier origin, which is the cascade re-run with the later origins removed. Because the rank orders importance, context and layer INSIDE an origin exactly as it does across them, that re-run is `cc-winner`'s own walk with a filter on it -- `cc-winner-in` -- rather than a second set of rules. The style arena therefore holds the cascade's winner AND each origin's own winner, told apart by a field, and the candidate arena carries its origin as a field rather than leaving it to be unpacked from the rank, because the rank packs origin and importance into one precedence and inverting a six-way mapping per lookup is a thing that can be got wrong. THE CEILING IS EXCLUSIVE AND CHECKED: mutating it to inclusive did not turn the gate red, it made it hang, so the walk tests that the ceiling strictly falls rather than assuming it |
 | [ ] | D126 | The flattened tree answers a node's CHILDREN, not its successor | A flattened `next sibling` would have to know how the node was reached -- as a slot's assignment or as a plain child -- and there is nowhere to keep that. Children at a time needs no memory of the walk, and it is the shape layout wants: a box tree is built from a node's children |
 | [ ] | D125 | A slot's assignment is stored ONE WAY and derived the other | `slotof[n]` is the slot a node went to; a slot's list is the host's children whose `slotof` is that slot, in tree order. Storing the list as well would be storing the same fact twice, and two copies of a fact are a chance for them to disagree -- which is the bug an arena is supposed to make impossible |
 | [ ] | D124 | A pipeline's exit status is the gate, and reading its tail is not | The identity gate had been failing on the Rust arm for a commit, because `check … \| tail -3` shows three of four targets and the pipeline's status is `tail`'s. The rule is to read what the gate RETURNS; a gate whose output is skimmed is a gate that has been turned off |

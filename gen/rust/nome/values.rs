@@ -646,6 +646,44 @@ pub fn wide_keyword(b: &[u8], toks: &mut crate::port::Cells, t: i32) -> i32 {
     // Is the token at `t` a CSS-wide keyword?
     return reserved_word(b, toks, t, 5);
 }
+pub fn wk_inherit() -> i32 {
+    return 0;
+}
+pub fn wk_initial() -> i32 {
+    return 1;
+}
+pub fn wk_unset() -> i32 {
+    return 2;
+}
+pub fn wk_revert() -> i32 {
+    return 3;
+}
+pub fn wk_revert_layer() -> i32 {
+    return 4;
+}
+pub fn which_wide(b: &[u8], toks: &mut crate::port::Cells, t: i32) -> i32 {
+    // WHICH CSS-wide keyword the token at `t` is, or -1. `wide-keyword`
+    // answers whether, which is all the validity pass needs; the
+    // cascade needs which, because the five of them do five different
+    // things to a specified value.
+    // 
+    // `default` IS STILL NOT ONE, for the reason `cssw-byte` gives: it
+    // is reserved rather than wide, and a property that refuses it has
+    // to go on refusing it.
+    if crate::port::cells_at(toks, t) != ct_ident() {
+        return -1;
+    }
+    let at: i32 = crate::port::cells_at(toks, t + 1);
+    let end: i32 = at + crate::port::cells_at(toks, t + 2);
+    let mut w: i32 = 0;
+    while w < 5 {
+        if spelled_is(b, at, end, w) == 1 {
+            return w;
+        }
+        w += 1;
+    }
+    return -1;
+}
 pub(crate) fn name_is(b: &[u8], toks: &mut crate::port::Cells, t: i32, off: i32, size: i32) -> i32 {
     // A token's name against a span of the grammar's name blob,
     // decoded on the token's side -- a keyword in a stylesheet may be

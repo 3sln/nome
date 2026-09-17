@@ -1,0 +1,37 @@
+#!/bin/sh
+# Does nome resolve a specified value the way CSS Cascade 5 §7 says?
+#
+#     kin/scripts/computed                everything
+#     kin/scripts/computed inherit        only cases whose name contains that
+#     kin/scripts/computed inherit -v     and what they wanted
+#
+# A gate: it exits non-zero on any failure. The corpus is nome's own, for the
+# reason `test/cascade/README.md` gives -- WPT's inheritance tests read a
+# computed value back out of a live document through `getComputedStyle`, and
+# nome has neither a CSSOM nor, yet, a computed value.
+#
+# WHAT IS UNDER TEST IS WHICH DECLARATION, not what it computes to. The
+# specified value is a declaration or the property's initial value, and this
+# prints whichever it is -- so a row reads as the CSS an author wrote.
+set -e
+cd "$(dirname "$0")/../.."
+repo=$(pwd)
+
+command -v go > /dev/null || { echo "  SKIP go not on PATH"; exit 0; }
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/nome-computed.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+
+./kin/scripts/emit > /dev/null
+for m in computed cascade layers values grammar sheet propname props media \
+         mediafeatures csstokens cssparse annot base64 expand \
+         selectors registry cssvalues colornames dom tags tree tokens \
+         entities cells slots limits; do
+  mkdir -p "$work/$m"
+  cp "gen/go/$m/$m.go" "$work/$m/"
+done
+mkdir -p "$work/port"
+cp host/go/port/port.go "$work/port/"
+printf 'module nome\n\ngo 1.21\n' > "$work/go.mod"
+cp kin/scripts/computed.go "$work/main.go"
+cd "$work" && go run . "$repo/test/computed" "$1" "$2"
