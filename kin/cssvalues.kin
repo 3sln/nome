@@ -23,6 +23,7 @@
                               do + - * < > <= >= == != quot rem]]))
 
 (declarefn skip-to-dot)
+(declarefn milli-value)
 (declarefn exponent-of)
 (declarefn read-exponent)
 (declarefn lower-e)
@@ -176,6 +177,49 @@
     (set expo (exponent-of b at end))
     (return (* sign (scale-by (+ (* whole (one)) frac) expo)))))
 
+(defn ^:pub ^I32 milli-value [^Blob b ^I32 at ^I32 span]
+  (comment "A number at a scale of a thousand, with the whole part clamped")
+  (comment "at two million.")
+  (comment "")
+  (comment "FOR A RATIO, where `5900/8000` needs range and `0.5` needs")
+  (comment "precision and neither needs both. `number-value`'s clamp of two")
+  (comment "thousand is right for a colour channel and wrong here, and a")
+  (comment "ratio that is compared after division cares about the quotient")
+  (comment "rather than about either side.")
+  (let [^I32 end (+ at span)
+        ^:mut ^I32 i at
+        ^:mut ^I32 sign 1
+        ^:mut ^I32 whole 0
+        ^:mut ^I32 frac 0
+        ^:mut ^I32 place 100]
+    (if (< i end)
+      (do (if (== (blob-u8 b i) 43)
+            (set i (+ i 1)))
+          (if (< i end)
+            (if (== (blob-u8 b i) 45)
+              (do (set sign -1)
+                  (set i (+ i 1)))))))
+    (while (< i end)
+      (let [^I32 d (digit-of (blob-u8 b i))]
+        (if (< d 0)
+          (set i end)
+          (do (if (< whole 2000000)
+                (set whole (+ (* whole 10) d)))
+              (set i (+ i 1))))))
+    (if (> whole 2000000)
+      (set whole 2000000))
+    (set i (skip-to-dot b at end))
+    (if (< i end)
+      (do (set i (+ i 1))
+          (while (< i end)
+            (let [^I32 d (digit-of (blob-u8 b i))]
+              (if (< d 0)
+                (set i end)
+                (do (set frac (+ frac (* d place)))
+                    (set place (quot place 10))
+                    (set i (+ i 1))))))))
+    (return (* sign (+ (* whole 1000) frac)))))
+
 (defn ^I32 skip-to-dot [^Blob b ^I32 at ^I32 end]
   (let [^:mut ^I32 i at]
     (while (< i end)
@@ -251,7 +295,7 @@
   (if (> v 255) (return 255))
   (return v))
 
-(defn ^I32 round-div [^I32 v ^I32 d]
+(defn ^:pub ^I32 round-div [^I32 v ^I32 d]
   (comment "`v / d`, rounded half away from zero, in integers. `12.5%` of 255")
   (comment "is 31.875 and must come out 32 in every language.")
   (if (< v 0)
@@ -1666,7 +1710,7 @@
     (return (- 0 (mul-div (- 0 a) b d))))
   (return (mul-div a b d)))
 
-(defn ^I32 div-one [^I32 a ^I32 b]
+(defn ^:pub ^I32 div-one [^I32 a ^I32 b]
   (comment "`a / b` where `b` is a number at `one`: the same scale in and")
   (comment "out. Saturating, because dividing by a millionth is a thing a")
   (comment "stylesheet can ask for and an i32 is not a thing that can")

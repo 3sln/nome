@@ -76,6 +76,62 @@ public final class Cssvalues {
         expo = exponentOf(b, at, end);
         return sign * scaleBy((whole * one()) + frac, expo);
     }
+    public static int milliValue(byte[] b, int at, int span) {
+        // A number at a scale of a thousand, with the whole part clamped
+        // at two million.
+        // 
+        // FOR A RATIO, where `5900/8000` needs range and `0.5` needs
+        // precision and neither needs both. `number-value`'s clamp of two
+        // thousand is right for a colour channel and wrong here, and a
+        // ratio that is compared after division cares about the quotient
+        // rather than about either side.
+        int end = at + span;
+        int i = at;
+        int sign = 1;
+        int whole = 0;
+        int frac = 0;
+        int place = 100;
+        if (i < end) {
+            if (nome.Port.blobU8(b, i) == 43) {
+                i += 1;
+            }
+            if (i < end) {
+                if (nome.Port.blobU8(b, i) == 45) {
+                    sign = -1;
+                    i += 1;
+                }
+            }
+        }
+        while (i < end) {
+            int d = digitOf(nome.Port.blobU8(b, i));
+            if (d < 0) {
+                i = end;
+            } else {
+                if (whole < 2000000) {
+                    whole = (whole * 10) + d;
+                }
+                i += 1;
+            }
+        }
+        if (whole > 2000000) {
+            whole = 2000000;
+        }
+        i = skipToDot(b, at, end);
+        if (i < end) {
+            i += 1;
+            while (i < end) {
+                int d = digitOf(nome.Port.blobU8(b, i));
+                if (d < 0) {
+                    i = end;
+                } else {
+                    frac += d * place;
+                    place = place / 10;
+                    i += 1;
+                }
+            }
+        }
+        return sign * ((whole * 1000) + frac);
+    }
     public static int skipToDot(byte[] b, int at, int end) {
         int i = at;
         while (i < end) {

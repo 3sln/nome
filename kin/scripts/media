@@ -1,0 +1,28 @@
+#!/bin/sh
+# Does nome read a media query the way Media Queries 4 says?
+#
+#     kin/scripts/media                  everything
+#     kin/scripts/media orientation      only inputs containing that
+#     kin/scripts/media orientation -v   and the first few failures
+#     kin/scripts/media '=(width > 1px)' one query, and what it compiled to
+#
+# NOT A GATE YET, on the terms P2.6e settled. The number is here to not fall.
+set -e
+cd "$(dirname "$0")/../.."
+repo=$(pwd)
+
+command -v go > /dev/null || { echo "  SKIP go not on PATH"; exit 0; }
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/nome-media.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+
+./kin/scripts/emit > /dev/null
+for m in csstokens cssvalues colornames media mediafeatures dom tags tree tokens entities cells cssparse selectors sheet; do
+  mkdir -p "$work/$m"
+  cp "gen/go/$m/$m.go" "$work/$m/"
+done
+mkdir -p "$work/port"
+cp host/go/port/port.go "$work/port/"
+printf 'module nome\n\ngo 1.21\n' > "$work/go.mod"
+cp kin/scripts/media.go "$work/main.go"
+cd "$work" && go run . "$repo/test/media" "$1" "$2"

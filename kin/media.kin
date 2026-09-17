@@ -1,0 +1,1240 @@
+;; P2.9e: media queries -- the grammar and the evaluation.
+;;
+;; A media query list compiles to a POSTFIX PROGRAM over three-valued logic
+;; and is evaluated against a description of the medium. Two halves, for the
+;; reason the math functions have two: the same `@media` rule is asked about
+;; once per projection, and a `Document` projected onto two media is two
+;; answers from one parse.
+;;
+;; THREE-VALUED LOGIC IS NOT OPTIONAL HERE. Media Queries 4 gives an
+;; unrecognised feature the value UNKNOWN, and `not unknown` is unknown rather
+;; than true -- which is exactly what `(e), not all and (e)` tests, and is the
+;; only way a stylesheet can ask whether a feature exists at all. Collapsing
+;; it to false would make every unknown feature's negation true, which is the
+;; opposite of what it should be.
+(ns nome.media
+  (:require [nome.lang :refer [I32 Blob Cells]]
+            [nome.port :refer [blob-u8 cells-len cells-at cells-push cells-set
+                               cells-drop]]
+            [nome.csstokens :refer [ct-ident ct-function ct-number ct-dimension
+                                    ct-delim ct-whitespace ct-comment ct-colon
+                                    ct-comma ct-lparen ct-rparen ct-lbracket
+                                    ct-rbracket ct-lbrace ct-rbrace ct-unit
+                                    ct-integer name-cp name-next]]
+            [nome.mediafeatures :refer [feature-byte feature-at feature-count
+                                        keyword-byte keyword-at]]
+            [nome.cssvalues :refer [one number-value milli-value div-one
+                                    dimension-kind resolve-dim lk-none
+                                    lk-number lk-px round-div]]
+            [kin.lang :refer [defn declarefn return let set while if comment
+                              do + - * < > <= >= == != quot rem]]))
+
+(declarefn usable-at)
+(declarefn no-space)
+(declarefn word-cp)
+(declarefn word-len)
+(declarefn name-cmp)
+(declarefn feature-row)
+(declarefn fold)
+(declarefn is-word)
+(declarefn word-byte)
+(declarefn not-byte)
+(declarefn and-byte)
+(declarefn or-byte)
+(declarefn only-byte)
+(declarefn all-byte)
+(declarefn min-byte)
+(declarefn max-byte)
+(declarefn starts-with)
+(declarefn parse-condition)
+(declarefn three-not)
+(declarefn feature-truth)
+(declarefn media-type-slot)
+(declarefn three-and)
+(declarefn three-or)
+(declarefn truth-of)
+(declarefn compare-op)
+(declarefn boolean-truth)
+(declarefn type-code)
+(declarefn print-byte)
+(declarefn screen-byte)
+(declarefn spelled)
+(declarefn is-print)
+(declarefn is-screen)
+(declarefn comma-at)
+(declarefn parse-query)
+(declarefn lv-conn)
+(declarefn lv-not)
+(declarefn lv-count)
+(declarefn level-close)
+(declarefn inner-is-condition)
+(declarefn parse-in-parens)
+(declarefn parse-feature)
+(declarefn general-enclosed)
+(declarefn block-end)
+(declarefn opens)
+(declarefn closes)
+(declarefn feat-name-at)
+(declarefn read-value)
+(declarefn cmp-at)
+(declarefn emit-feat)
+(declarefn value-ok)
+(declarefn keyword-index)
+(declarefn kw-cmp)
+(declarefn level-push)
+(declarefn level-set)
+(declarefn level-get)
+(declarefn value-done)
+(declarefn flip)
+(declarefn res-dppx)
+(declarefn unit-is)
+(declarefn ratio-at)
+(declarefn value-first)
+(declarefn same-side)
+(declarefn cmp-pos)
+(declarefn cmp-after)
+(declarefn cmp-width)
+(declarefn value-end)
+
+;; ------------------------------------------------------------ the program
+
+(defn ^:pub ^I32 mo-true [] (return 1))
+(defn ^:pub ^I32 mo-false [] (return 2))
+(defn ^:pub ^I32 mo-unknown [] (return 3))
+(defn ^:pub ^I32 mo-type [] (return 4))
+(defn ^:pub ^I32 mo-not [] (return 5))
+(defn ^:pub ^I32 mo-and [] (return 6))
+(defn ^:pub ^I32 mo-or [] (return 7))
+(defn ^:pub ^I32 mo-feat [] (return 8))
+
+;; The comparisons a feature test carries. `op-bool` is the boolean context --
+;; `(width)` rather than `(width: 0)` -- which is its own operator because
+;; what it means differs per feature and is a table lookup, not a comparison.
+(defn ^:pub ^I32 op-bool [] (return 0))
+(defn ^:pub ^I32 op-eq [] (return 1))
+(defn ^:pub ^I32 op-lt [] (return 2))
+(defn ^:pub ^I32 op-le [] (return 3))
+(defn ^:pub ^I32 op-gt [] (return 4))
+(defn ^:pub ^I32 op-ge [] (return 5))
+
+;; A parsed value, tagged. `vk-len` carries a CSS length kind and its number,
+;; because `(min-width: 5em)` cannot be resolved until a font size exists.
+(defn ^:pub ^I32 vk-none [] (return 0))
+(defn ^:pub ^I32 vk-len [] (return 1))
+(defn ^:pub ^I32 vk-int [] (return 2))
+(defn ^:pub ^I32 vk-ratio [] (return 3))
+(defn ^:pub ^I32 vk-key [] (return 4))
+(defn ^:pub ^I32 vk-res [] (return 5))
+
+;; The feature kinds, in the order `kin/scripts/mediafeatures.py` writes them.
+(defn ^:pub ^I32 fk-length [] (return 0))
+(defn ^:pub ^I32 fk-ratio [] (return 1))
+(defn ^:pub ^I32 fk-integer [] (return 2))
+(defn ^:pub ^I32 fk-resolution [] (return 3))
+(defn ^:pub ^I32 fk-boolean [] (return 4))
+(defn ^:pub ^I32 fk-keyword [] (return 5))
+
+;; A feature row's fields.
+(defn ^I32 ff-name [] (return 0))
+(defn ^I32 ff-name-len [] (return 1))
+(defn ^I32 ff-kind [] (return 2))
+(defn ^I32 ff-range [] (return 3))
+(defn ^I32 ff-words [] (return 4))
+(defn ^I32 ff-word-count [] (return 5))
+(defn ^I32 ff-has-none [] (return 6))
+
+;; ------------------------------------------------------------- the medium
+;;
+;; TWO CELLS PER FEATURE, because a ratio is two integers and everything else
+;; fits in one. Beyond them, the media type and the font size a relative
+;; length in a query resolves against -- which is the INITIAL font size, not
+;; any element's, since a media query is asked before there is an element.
+
+(defn ^:pub ^I32 mc-stride [] (return 2))
+(defn ^:pub ^I32 mc-type [] (return 0))
+(defn ^:pub ^I32 mc-print [] (return 1))
+(defn ^:pub ^I32 mc-screen [] (return 2))
+
+(defn ^:pub ^I32 media-size [] (return (+ (* (feature-count 0) (mc-stride)) 2)))
+
+(defn ^:pub ^I32 media-at [^Cells mctx ^I32 code ^I32 slot]
+  (return (cells-at mctx (+ (* code (mc-stride)) slot))))
+
+(defn ^:pub ^I32 media-type-at [] (return 0))
+
+(defn ^I32 fold [^I32 c]
+  (if (>= c 65)
+    (if (<= c 90)
+      (return (+ c 32))))
+  (return c))
+
+;; ------------------------------------------------------- reading the stream
+
+(defn ^I32 usable-at [^Cells toks ^I32 i ^I32 n]
+  (let [^:mut ^I32 j i]
+    (while (< j n)
+      (do (let [^I32 k (cells-at toks j)]
+            (if (!= k (ct-comment))
+              (if (< k 25)
+                (return j))))
+          (set j (+ j 3))))
+    (return n)))
+
+(defn ^I32 no-space [^Cells toks ^I32 i ^I32 n]
+  (let [^:mut ^I32 j (usable-at toks i n)]
+    (while (< j n)
+      (do (if (!= (cells-at toks j) (ct-whitespace))
+            (return j))
+          (set j (usable-at toks (+ j 3) n))))
+    (return n)))
+
+(defn ^I32 opens [^I32 k]
+  (if (== k (ct-lbrace)) (return 1))
+  (if (== k (ct-lbracket)) (return 1))
+  (if (== k (ct-lparen)) (return 1))
+  (if (== k (ct-function)) (return 1))
+  (return 0))
+
+(defn ^I32 closes [^I32 k]
+  (if (== k (ct-rbrace)) (return 1))
+  (if (== k (ct-rbracket)) (return 1))
+  (if (== k (ct-rparen)) (return 1))
+  (return 0))
+
+(defn ^I32 block-end [^Cells toks ^I32 at ^I32 n]
+  (let [^:mut ^I32 j (+ at 3)
+        ^:mut ^I32 depth 1]
+    (while (< j n)
+      (do (let [^I32 k (cells-at toks j)]
+            (if (== (opens k) 1)
+              (set depth (+ depth 1))
+              (if (== (closes k) 1)
+                (do (set depth (- depth 1))
+                    (if (== depth 0)
+                      (return j))))))
+          (set j (+ j 3))))
+    (return n)))
+
+;; ---------------------------------------------------------------- names
+
+(defn ^I32 word-byte [^I32 which ^I32 k]
+  (comment "The four words the grammar reserves.")
+  (if (== which 0) (return (not-byte k)))
+  (if (== which 1) (return (and-byte k)))
+  (if (== which 2) (return (or-byte k)))
+  (if (== which 3) (return (only-byte k)))
+  (if (== which 4) (return (all-byte k)))
+  (if (== which 5) (return (min-byte k)))
+  (return (max-byte k)))
+
+(defn ^I32 not-byte [^I32 k]
+  (if (== k 0) (return 110))
+  (if (== k 1) (return 111))
+  (return 116))
+
+(defn ^I32 and-byte [^I32 k]
+  (if (== k 0) (return 97))
+  (if (== k 1) (return 110))
+  (return 100))
+
+(defn ^I32 or-byte [^I32 k]
+  (if (== k 0) (return 111))
+  (return 114))
+
+(defn ^I32 only-byte [^I32 k]
+  (if (== k 0) (return 111))
+  (if (== k 1) (return 110))
+  (if (== k 2) (return 108))
+  (return 121))
+
+(defn ^I32 all-byte [^I32 k]
+  (if (== k 0) (return 97))
+  (if (== k 1) (return 108))
+  (return 108))
+
+(defn ^I32 min-byte [^I32 k]
+  (if (== k 0) (return 109))
+  (if (== k 1) (return 105))
+  (if (== k 2) (return 110))
+  (return 45))
+
+(defn ^I32 max-byte [^I32 k]
+  (if (== k 0) (return 109))
+  (if (== k 1) (return 97))
+  (if (== k 2) (return 120))
+  (return 45))
+
+(defn ^I32 word-len [^I32 which]
+  (if (== which 0) (return 3))
+  (if (== which 1) (return 3))
+  (if (== which 2) (return 2))
+  (if (== which 3) (return 4))
+  (if (== which 4) (return 3))
+  (return 4))
+
+(defn ^I32 is-word [^Blob b ^Cells toks ^I32 i ^I32 which]
+  (comment "An ident token against one of the reserved words, decoded and")
+  (comment "ASCII-folded. CSS keywords are case-insensitive and nothing")
+  (comment "wider: `NOT` is the operator and a dotted capital I is not an i.")
+  (if (!= (cells-at toks i) (ct-ident))
+    (return 0))
+  (let [^I32 at (cells-at toks (+ i 1))
+        ^I32 end (+ at (cells-at toks (+ i 2)))
+        ^I32 size (word-len which)
+        ^:mut ^I32 j at
+        ^:mut ^I32 k 0]
+    (while (< j end)
+      (do (if (>= k size)
+            (return 0))
+          (if (!= (fold (name-cp b j end)) (word-byte which k))
+            (return 0))
+          (set j (name-next b j end))
+          (set k (+ k 1))))
+    (if (!= k size)
+      (return 0))
+    (return 1)))
+
+(defn ^I32 name-cmp [^Blob b ^I32 at ^I32 end ^I32 row]
+  (comment "A decoded name against feature row `row`, for the binary search.")
+  (let [^I32 off (feature-at 0 row (ff-name))
+        ^I32 want (feature-at 0 row (ff-name-len))
+        ^:mut ^I32 j at
+        ^:mut ^I32 k 0]
+    (while (< j end)
+      (do (if (>= k want)
+            (return 1))
+          (let [^I32 a (fold (name-cp b j end))
+                ^I32 c (feature-byte 0 (+ off k))]
+            (if (< a c) (return -1))
+            (if (> a c) (return 1)))
+          (set j (name-next b j end))
+          (set k (+ k 1))))
+    (if (< k want)
+      (return -1))
+    (return 0)))
+
+(defn ^:pub ^I32 feature-row [^Blob b ^I32 at ^I32 end]
+  (comment "The row for a feature name, or -1. The table is generated")
+  (comment "sorted, so this is a binary search over the spec's own list.")
+  (let [^:mut ^I32 lo 0
+        ^:mut ^I32 hi (feature-count 0)]
+    (while (< lo hi)
+      (let [^I32 mid (+ lo (quot (- hi lo) 2))
+            ^I32 c (name-cmp b at end mid)]
+        (if (== c 0)
+          (return mid))
+        (if (< c 0)
+          (set hi mid)
+          (set lo (+ mid 1)))))
+    (return -1)))
+
+(defn ^I32 starts-with [^Blob b ^I32 at ^I32 end ^I32 which]
+  (comment "Does the name begin with `min-` or `max-`? Answers where the")
+  (comment "rest starts, or -1.")
+  (let [^:mut ^I32 j at
+        ^:mut ^I32 k 0]
+    (while (< j end)
+      (do (if (>= k 4)
+            (return j))
+          (if (!= (fold (name-cp b j end)) (word-byte which k))
+            (return -1))
+          (set j (name-next b j end))
+          (set k (+ k 1))))
+    (return -1)))
+
+;; ------------------------------------------------------------- the values
+
+(defn ^I32 unit-is [^Blob b ^Cells toks ^I32 j ^I32 size ^I32 a ^I32 c
+                    ^I32 d ^I32 e]
+  (comment "A dimension's unit token against up to four code points.")
+  (if (>= (+ j 3) (cells-len toks))
+    (return 0))
+  (if (!= (cells-at toks (+ j 3)) (ct-unit))
+    (return 0))
+  (let [^I32 at (cells-at toks (+ j 4))
+        ^I32 end (+ at (cells-at toks (+ j 5)))
+        ^:mut ^I32 p at
+        ^:mut ^I32 k 0]
+    (while (< p end)
+      (do (if (>= k size)
+            (return 0))
+          (let [^I32 cp (fold (name-cp b p end))]
+            (if (== k 0) (if (!= cp a) (return 0)))
+            (if (== k 1) (if (!= cp c) (return 0)))
+            (if (== k 2) (if (!= cp d) (return 0)))
+            (if (== k 3) (if (!= cp e) (return 0))))
+          (set p (name-next b p end))
+          (set k (+ k 1))))
+    (if (!= k size)
+      (return 0))
+    (return 1)))
+
+(defn ^I32 res-dppx [^Blob b ^Cells toks ^I32 j]
+  (comment "A resolution in 1024ths of a dot per pixel, or -1.")
+  (comment "")
+  (comment "`dpi` AND `dpcm` ARE EXACT RATIOS of `dppx`: a CSS pixel is a")
+  (comment "96th of an inch by definition, so 96dpi is 1dppx and 1dpcm is")
+  (comment "2.54/96 of one. Integer arithmetic throughout, the same as every")
+  (comment "other unit in this engine.")
+  (if (!= (cells-at toks j) (ct-dimension))
+    (return -1))
+  (let [^I32 at (cells-at toks (+ j 1))
+        ^I32 nspan (- (cells-at toks (+ j 4)) at)
+        ^I32 v (number-value b at nspan)]
+    (if (== (unit-is b toks j 4 100 112 112 120) 1)
+      (return (round-div (* (quot v 1000) 1024) 1000)))
+    (if (== (unit-is b toks j 1 120 -1 -1 -1) 1)
+      (return (round-div (* (quot v 1000) 1024) 1000)))
+    (if (== (unit-is b toks j 3 100 112 105 -1) 1)
+      (return (round-div (* (quot v 1000) 1024) 96000)))
+    (if (== (unit-is b toks j 4 100 112 99 109) 1)
+      (return (round-div (* (* (quot v 1000) 1024) 254) 9600000)))
+    (return -1)))
+
+(defn ^I32 ratio-at [^:mut ^Cells out ^Blob b ^Cells toks ^I32 i ^I32 to]
+  (comment "`<number> [ / <number> ]?` -- a ratio, whose denominator defaults")
+  (comment "to one. Pushes the QUOTIENT and a zero, and answers where it")
+  (comment "ended, or -1.")
+  (comment "")
+  (comment "A QUOTIENT RATHER THAN A PAIR, because cross multiplication of")
+  (comment "two ratios at any useful scale does not fit an i32 -- `5900`")
+  (comment "times `8000` at a millionth each is fourteen digits. The")
+  (comment "quotient is exact to a millionth, which tells `5900/8000` from")
+  (comment "`5901/8000` with four decimal places to spare.")
+  (if (!= (cells-at toks i) (ct-number))
+    (return -1))
+  (let [^I32 num (milli-value b (cells-at toks (+ i 1))
+                               (cells-at toks (+ i 2)))
+        ^I32 j (no-space toks (+ i 3) to)]
+    (if (>= j to)
+      (do (cells-push out (div-one num 1000))
+          (cells-push out 0)
+          (return to)))
+    (if (!= (cells-at toks j) (ct-delim))
+      (do (cells-push out (div-one num 1000))
+          (cells-push out 0)
+          (return j)))
+    (if (!= (blob-u8 b (cells-at toks (+ j 1))) 47)
+      (do (cells-push out (div-one num 1000))
+          (cells-push out 0)
+          (return j)))
+    (let [^I32 d (no-space toks (+ j 3) to)]
+      (if (>= d to)
+        (return -1))
+      (if (!= (cells-at toks d) (ct-number))
+        (return -1))
+      (let [^I32 den (milli-value b (cells-at toks (+ d 1))
+                                  (cells-at toks (+ d 2)))]
+        (if (== den 0)
+          (return -1))
+        (cells-push out (div-one num den))
+        (cells-push out 0)
+        (return (+ d 3))))))
+
+(defn ^I32 kw-cmp [^Blob b ^I32 at ^I32 end ^I32 row]
+  (let [^I32 off (keyword-at 0 row 0)
+        ^I32 want (keyword-at 0 row 1)
+        ^:mut ^I32 j at
+        ^:mut ^I32 k 0]
+    (while (< j end)
+      (do (if (>= k want)
+            (return 0))
+          (if (!= (fold (name-cp b j end)) (keyword-byte 0 (+ off k)))
+            (return 0))
+          (set j (name-next b j end))
+          (set k (+ k 1))))
+    (if (!= k want)
+      (return 0))
+    (return 1)))
+
+(defn ^I32 keyword-index [^Blob b ^Cells toks ^I32 i ^I32 row]
+  (comment "Which of a feature's keywords an ident is, or -1. The index is")
+  (comment "into the SPEC'S OWN LIST, so a medium names a value by position")
+  (comment "and neither side spells a keyword.")
+  (if (!= (cells-at toks i) (ct-ident))
+    (return -1))
+  (let [^I32 from (feature-at 0 row (ff-words))
+        ^I32 count (feature-at 0 row (ff-word-count))
+        ^I32 at (cells-at toks (+ i 1))
+        ^I32 end (+ at (cells-at toks (+ i 2)))
+        ^:mut ^I32 k 0]
+    (while (< k count)
+      (do (if (== (kw-cmp b at end (+ from k)) 1)
+            (return k))
+          (set k (+ k 1))))
+    (return -1)))
+
+(defn ^I32 read-value [^:mut ^Cells out ^Blob b ^Cells toks ^I32 i ^I32 to
+                       ^I32 row]
+  (comment "One `<mf-value>`, in the shape the feature's kind calls for.")
+  (comment "Pushes `vk a b` and answers where it ended, or -1.")
+  (let [^I32 kind (feature-at 0 row (ff-kind))]
+    (if (== kind (fk-ratio))
+      (do (cells-push out (vk-ratio))
+          (return (ratio-at out b toks i to))))
+    (if (== kind (fk-resolution))
+      (do (let [^I32 d (res-dppx b toks i)]
+            (if (>= d 0)
+              (do (cells-push out (vk-res))
+                  (cells-push out d)
+                  (cells-push out 0)
+                  (return (+ i 3)))))
+          (let [^I32 k (keyword-index b toks i row)]
+            (if (< k 0)
+              (return -1))
+            (cells-push out (vk-key))
+            (cells-push out k)
+            (cells-push out 0)
+            (return (+ i 3)))))
+    (if (== kind (fk-keyword))
+      (let [^I32 k (keyword-index b toks i row)]
+        (if (< k 0)
+          (return -1))
+        (cells-push out (vk-key))
+        (cells-push out k)
+        (cells-push out 0)
+        (return (+ i 3))))
+    ;; integer, mq-boolean and length all come through `dimension-kind`,
+    ;; which is the value layer's reader and knows every unit there is.
+    (let [^I32 mark (cells-len out)
+          ^I32 lk (dimension-kind out b toks i)]
+      (if (== lk (lk-none))
+        (return -1))
+      (let [^I32 v (cells-at out mark)]
+        (cells-drop out mark)
+        (if (== kind (fk-length))
+          (do (if (== lk (lk-number))
+                (do (if (!= v 0) (return -1))
+                    (cells-push out (vk-len))
+                    (cells-push out (lk-px))
+                    (cells-push out 0)
+                    (return (value-end toks i to))))
+              (cells-push out (vk-len))
+              (cells-push out lk)
+              (cells-push out v)
+              (return (value-end toks i to))))
+        (if (!= lk (lk-number))
+          (return -1))
+        (if (!= (rem v (one)) 0)
+          (return -1))
+        (if (== kind (fk-boolean))
+          (do (if (< v 0) (return -1))
+              (if (> v (one)) (return -1))))
+        (cells-push out (vk-int))
+        (cells-push out (quot v (one)))
+        (cells-push out 0)
+        (return (value-end toks i to))))))
+
+(defn ^I32 value-end [^Cells toks ^I32 i ^I32 n]
+  (let [^:mut ^I32 j (+ i 3)]
+    (while (< j n)
+      (do (if (< (cells-at toks j) 25)
+            (return j))
+          (set j (+ j 3))))
+    (return n)))
+
+;; ------------------------------------------------------------ the feature
+
+(defn ^I32 cmp-at [^Blob b ^Cells toks ^I32 i ^I32 to]
+  (comment "A comparison operator at `i`, or -1. `<=` is two delim tokens")
+  (comment "and is only a `<=` if they are ADJACENT: `a < = b` is not one,")
+  (comment "and the spans are the only thing that says so.")
+  (if (!= (cells-at toks i) (ct-delim))
+    (return -1))
+  (if (!= (cells-at toks (+ i 2)) 1)
+    (return -1))
+  (let [^I32 c (blob-u8 b (cells-at toks (+ i 1)))]
+    (if (== c 61)
+      (return (op-eq)))
+    (if (!= c 60)
+      (if (!= c 62)
+        (return -1)))
+    (let [^I32 j (+ i 3)]
+      (if (< j to)
+        (if (== (cells-at toks j) (ct-delim))
+          (if (== (cells-at toks (+ j 2)) 1)
+            (if (== (blob-u8 b (cells-at toks (+ j 1))) 61)
+              (if (== (cells-at toks (+ j 1)) (+ (cells-at toks (+ i 1)) 1))
+                (do (if (== c 60) (return (op-le)))
+                    (return (op-ge))))))))
+      (if (== c 60) (return (op-lt)))
+      (return (op-gt)))))
+
+(defn ^I32 cmp-width [^Cells toks ^I32 i ^I32 op]
+  (if (== op (op-le)) (return (+ i 6)))
+  (if (== op (op-ge)) (return (+ i 6)))
+  (return (+ i 3)))
+
+(defn ^I32 flip [^I32 op]
+  (comment "`100px < width` is `width > 100px`, so the reversed form is the")
+  (comment "ordinary one with the comparison turned around.")
+  (if (== op (op-lt)) (return (op-gt)))
+  (if (== op (op-le)) (return (op-ge)))
+  (if (== op (op-gt)) (return (op-lt)))
+  (if (== op (op-ge)) (return (op-le)))
+  (return op))
+
+(defn ^I32 emit-feat [^:mut ^Cells prog ^I32 row ^I32 op ^:mut ^Cells tmp]
+  (comment "One feature test, from the three cells `read-value` left in")
+  (comment "`tmp`.")
+  (cells-push prog (mo-feat))
+  (cells-push prog row)
+  (cells-push prog op)
+  (cells-push prog (cells-at tmp 0))
+  (cells-push prog (cells-at tmp 1))
+  (cells-push prog (cells-at tmp 2))
+  (cells-drop tmp 0)
+  (return 0))
+
+(defn ^I32 parse-feature [^:mut ^Cells prog ^:mut ^Cells tmp ^Blob b
+                          ^Cells toks ^I32 from ^I32 to]
+  (comment "A `<media-feature>` between a block's parentheses. Answers 1 if")
+  (comment "one was emitted; 0 leaves the caller to emit `mo-unknown`, which")
+  (comment "is what `<general-enclosed>` means.")
+  (let [^I32 i (no-space toks from to)]
+    (if (>= i to)
+      (return 0))
+    (cells-drop tmp 0)
+    ;; THE NAME-FIRST FORMS. `(width)`, `(width: 100px)`, `(width > 100px)`,
+    ;; and `min-`/`max-` as sugar for the last two.
+    (let [^I32 nm (feat-name-at b toks i)]
+      (if (>= nm 0)
+        (let [^I32 row (quot nm 4)
+              ^I32 pre (rem nm 4)
+              ^I32 j (no-space toks (+ i 3) to)]
+          (if (>= j to)
+            (do (if (!= pre 0) (return 0))
+                (cells-push tmp (vk-none))
+                (cells-push tmp 0)
+                (cells-push tmp 0)
+                (emit-feat prog row (op-bool) tmp)
+                (return 1)))
+          (if (== (cells-at toks j) (ct-colon))
+            (let [^:mut ^I32 op (op-eq)]
+              (if (== pre 1) (set op (op-ge)))
+              (if (== pre 2) (set op (op-le)))
+              ;; THE PREFIX IS WHAT NEEDS A RANGE, not the colon: every
+              ;; feature takes `(name: value)`, and only a range feature
+              ;; takes `min-` or `max-` in front of it. Requiring it for
+              ;; the colon made `(orientation: portrait)` unknown, which
+              ;; is the corpus's first question about a discrete feature.
+              (if (!= pre 0)
+                (if (== (feature-at 0 row (ff-range)) 0)
+                  (return 0)))
+              (let [^I32 v (no-space toks (+ j 3) to)]
+                (if (>= v to)
+                  (return 0))
+                (let [^I32 e (read-value tmp b toks v to row)]
+                  (if (< e 0)
+                    (return 0))
+                  (if (< (no-space toks e to) to)
+                    (return 0))
+                  (emit-feat prog row op tmp)
+                  (return 1)))))
+          (if (!= pre 0)
+            (return 0))
+          (let [^I32 rop (cmp-at b toks j to)]
+            (if (< rop 0)
+              (return 0))
+            (if (== (feature-at 0 row (ff-range)) 0)
+              (return 0))
+            (let [^I32 rw (cmp-width toks j rop)
+                  ^I32 rv (no-space toks rw to)]
+              (if (>= rv to)
+                (return 0))
+              (let [^I32 re (read-value tmp b toks rv to row)]
+                (if (< re 0)
+                  (return 0))
+                (if (< (no-space toks re to) to)
+                  (return 0))
+                (emit-feat prog row rop tmp)
+                (return 1)))))))
+    ;; THE VALUE-FIRST FORMS, one comparison or two: `(100px < width)` and
+    ;; `(100px < width < 200px)`.
+    (return (value-first prog tmp b toks i to))))
+
+(defn ^I32 feat-name-at [^Blob b ^Cells toks ^I32 i]
+  (comment "The feature named at `i`, as `row * 4 + prefix` where the prefix")
+  (comment "is 0 for none, 1 for `min-` and 2 for `max-`. -1 for an ident")
+  (comment "that names no feature.")
+  (if (!= (cells-at toks i) (ct-ident))
+    (return -1))
+  (let [^I32 at (cells-at toks (+ i 1))
+        ^I32 end (+ at (cells-at toks (+ i 2)))
+        ^I32 plain (feature-row b at end)]
+    (if (>= plain 0)
+      (return (* plain 4)))
+    (let [^I32 lo (starts-with b at end 5)]
+      (if (>= lo 0)
+        (let [^I32 r (feature-row b lo end)]
+          (if (>= r 0)
+            (return (+ (* r 4) 1))))))
+    (let [^I32 hi (starts-with b at end 6)]
+      (if (>= hi 0)
+        (let [^I32 r (feature-row b hi end)]
+          (if (>= r 0)
+            (return (+ (* r 4) 2))))))
+    (return -1)))
+
+(defn ^I32 value-first [^:mut ^Cells prog ^:mut ^Cells tmp ^Blob b ^Cells toks
+                        ^I32 i ^I32 to]
+  (comment "`(100px < width)` and `(100px < width < 200px)`. The two-sided")
+  (comment "form becomes two tests and an `and`, which is what it means.")
+  (let [^I32 op1 (cmp-after b toks i to)]
+    (if (< op1 0)
+      (return 0))
+    (let [^I32 c1 (cmp-pos b toks i to)
+          ^I32 w1 (cmp-width toks c1 op1)
+          ^I32 nmi (no-space toks w1 to)]
+      (if (>= nmi to)
+        (return 0))
+      (let [^I32 nm (feat-name-at b toks nmi)]
+        (if (< nm 0)
+          (return 0))
+        (if (!= (rem nm 4) 0)
+          (return 0))
+        (let [^I32 row (quot nm 4)]
+          (if (== (feature-at 0 row (ff-range)) 0)
+            (return 0))
+          (if (< (read-value tmp b toks i to row) 0)
+            (return 0))
+          (emit-feat prog row (flip op1) tmp)
+          (let [^I32 j (no-space toks (+ nmi 3) to)]
+            (if (>= j to)
+              (return 1))
+            (let [^I32 op2 (cmp-at b toks j to)]
+              (if (< op2 0)
+                (return 0))
+              (if (== (same-side op1 op2) 0)
+                (return 0))
+              (let [^I32 w2 (cmp-width toks j op2)
+                    ^I32 v (no-space toks w2 to)]
+                (if (>= v to)
+                  (return 0))
+                (let [^I32 e (read-value tmp b toks v to row)]
+                  (if (< e 0)
+                    (return 0))
+                  (if (< (no-space toks e to) to)
+                    (return 0))
+                  (emit-feat prog row op2 tmp)
+                  (cells-push prog (mo-and))
+                  (return 1))))))))))
+
+(defn ^I32 same-side [^I32 a ^I32 c]
+  (comment "`(a < x < b)` and `(a > x > b)` are the only two-sided forms:")
+  (comment "both comparisons point the same way, and an `=` is neither.")
+  (if (== a (op-lt))
+    (do (if (== c (op-lt)) (return 1))
+        (if (== c (op-le)) (return 1))
+        (return 0)))
+  (if (== a (op-le))
+    (do (if (== c (op-lt)) (return 1))
+        (if (== c (op-le)) (return 1))
+        (return 0)))
+  (if (== a (op-gt))
+    (do (if (== c (op-gt)) (return 1))
+        (if (== c (op-ge)) (return 1))
+        (return 0)))
+  (if (== a (op-ge))
+    (do (if (== c (op-gt)) (return 1))
+        (if (== c (op-ge)) (return 1))
+        (return 0)))
+  (return 0))
+
+(defn ^I32 cmp-pos [^Blob b ^Cells toks ^I32 i ^I32 to]
+  (comment "Where the comparison after a leading value begins.")
+  (let [^:mut ^I32 j (no-space toks i to)]
+    (while (< j to)
+      (do (if (== (cells-at toks j) (ct-delim))
+            (return j))
+          (set j (no-space toks (+ j 3) to))))
+    (return to)))
+
+(defn ^I32 cmp-after [^Blob b ^Cells toks ^I32 i ^I32 to]
+  (let [^I32 j (cmp-pos b toks i to)]
+    (if (>= j to)
+      (return -1))
+    (return (cmp-at b toks j to))))
+
+;; ---------------------------------------------------------- the condition
+;;
+;; ITERATIVE, with a stack of LEVELS rather than a call per parenthesis. A
+;; level remembers three things: which connector it has seen, whether it began
+;; with `not`, and how many operands have landed. That last one is what makes
+;; the postfix come out without an operator stack -- the second operand at a
+;; level emits the connector immediately, and `and` and `or` are associative,
+;; so nothing has to wait.
+;;
+;; MIXING IS A SYNTAX ERROR. `(a) and (b) or (c)` is not a media condition;
+;; the level's connector is set by the first one and any other is a refusal.
+
+(defn ^I32 lv-conn [] (return 0))
+(defn ^I32 lv-not [] (return 1))
+(defn ^I32 lv-count [] (return 2))
+
+(defn ^I32 level-push [^:mut ^Cells levels ^I32 allow-or]
+  (cells-push levels 0)
+  (cells-push levels 0)
+  (cells-push levels 0)
+  (cells-push levels allow-or)
+  (return 0))
+
+(defn ^I32 level-get [^Cells levels ^I32 field]
+  (return (cells-at levels (+ (- (cells-len levels) 4) field))))
+
+(defn ^I32 level-set [^:mut ^Cells levels ^I32 field ^I32 v]
+  (cells-set levels (+ (- (cells-len levels) 4) field) v)
+  (return 0))
+
+(defn ^I32 value-done [^:mut ^Cells prog ^:mut ^Cells levels]
+  (comment "An operand has landed at the innermost level.")
+  (let [^I32 count (level-get levels (lv-count))]
+    (if (> count 0)
+      (do (if (== (level-get levels (lv-conn)) 1)
+            (cells-push prog (mo-and))
+            (cells-push prog (mo-or)))))
+    (level-set levels (lv-count) (+ count 1))
+    (return 0)))
+
+(defn ^I32 level-close [^:mut ^Cells prog ^:mut ^Cells levels]
+  (if (== (level-get levels (lv-not)) 1)
+    (cells-push prog (mo-not)))
+  (cells-drop levels (- (cells-len levels) 4))
+  (return 0))
+
+(defn ^I32 inner-is-condition [^Cells toks ^I32 from ^I32 to ^Blob b]
+  (comment "Is a parenthesised thing a nested CONDITION or a feature? It is")
+  (comment "a condition when it starts with something that can begin a")
+  (comment "`<media-in-parens>` -- another parenthesis, a function, or the")
+  (comment "word `not` -- and a feature otherwise. That is the grammar read")
+  (comment "straight off, and the FUNCTION is the case reasoning missed:")
+  (comment "`(unknown(width) and (height))` is a condition whose first")
+  (comment "operand is a general-enclosed, and reading it as a feature made")
+  (comment "the whole group unknown rather than just that operand.")
+  (let [^I32 i (no-space toks from to)]
+    (if (>= i to)
+      (return 0))
+    (if (== (cells-at toks i) (ct-lparen))
+      (return 1))
+    (if (== (cells-at toks i) (ct-function))
+      (return 1))
+    (if (== (is-word b toks i 0) 1)
+      (return 1))
+    (return 0)))
+
+(defn ^:pub ^I32 parse-condition [^:mut ^Cells prog ^:mut ^Cells levels
+                                  ^:mut ^Cells tmp ^Blob b ^Cells toks
+                                  ^I32 from ^I32 to ^I32 allow-or]
+  (comment "A `<media-condition>` over a token range. Answers 1 on success.")
+  (cells-drop levels 0)
+  (level-push levels allow-or)
+  (let [^:mut ^I32 i (no-space toks from to)
+        ^:mut ^I32 want 0]
+    (while (< i to)
+      (let [^I32 k (cells-at toks i)]
+        (if (== want 0)
+          (do (if (== (is-word b toks i 0) 1)
+                (do (if (!= (level-get levels (lv-count)) 0) (return 0))
+                    (if (== (level-get levels (lv-not)) 1) (return 0))
+                    (level-set levels (lv-not) 1)
+                    (set i (no-space toks (+ i 3) to)))
+                (if (== k (ct-function))
+                  (do (cells-push prog (mo-unknown))
+                      (value-done prog levels)
+                      (let [^I32 past (+ (block-end toks i to) 3)]
+                        (set i (no-space toks past to)))
+                      (set want 1))
+                  (if (!= k (ct-lparen))
+                    (return 0)
+                    (let [^I32 shut (block-end toks i to)]
+                      (if (== (inner-is-condition toks (+ i 3) shut b) 1)
+                        (do (level-push levels 1)
+                            (set i (no-space toks (+ i 3) shut)))
+                        (do (if (== (parse-feature prog tmp b toks (+ i 3) shut) 0)
+                              (cells-push prog (mo-unknown)))
+                            (value-done prog levels)
+                            (set i (no-space toks (+ shut 3) to))
+                            (set want 1))))))))
+          (do (if (== k (ct-rparen))
+                (do (if (<= (cells-len levels) 4) (return 0))
+                    (level-close prog levels)
+                    (value-done prog levels)
+                    (set i (no-space toks (+ i 3) to)))
+                (do (if (!= (cells-at toks i) (ct-ident))
+                      (return 0))
+                    (let [^:mut ^I32 conn 0]
+                      (if (== (is-word b toks i 1) 1) (set conn 1))
+                      (if (== (is-word b toks i 2) 1) (set conn 2))
+                      (if (== conn 0) (return 0))
+                      (if (== (level-get levels (lv-not)) 1) (return 0))
+                      (if (== conn 2)
+                        (if (== (level-get levels 3) 0) (return 0)))
+                      (if (== (level-get levels (lv-conn)) 0)
+                        (level-set levels (lv-conn) conn)
+                        (if (!= (level-get levels (lv-conn)) conn)
+                          (return 0)))
+                      (set i (no-space toks (+ i 3) to))
+                      (set want 0)))))))) 
+    (if (!= want 1)
+      (return 0))
+    ;; END OF INPUT CLOSES EVERY OPEN LEVEL, which is CSS Syntax's rule for
+    ;; an unterminated block and is why `(((((width` is a media query that
+    ;; matches rather than one that fails to parse.
+    (while (> (cells-len levels) 4)
+      (do (level-close prog levels)
+          (value-done prog levels)))
+    (level-close prog levels)
+    (return 1)))
+
+;; ------------------------------------------------------------- the query
+
+(defn ^I32 type-code [^Blob b ^Cells toks ^I32 i]
+  (comment "A media type as a code: 0 is `all`, and the rest are whatever")
+  (comment "the medium says it is. ANY IDENT IS A MEDIA TYPE except the four")
+  (comment "the grammar reserves -- an unknown one is a query that never")
+  (comment "matches, not a query that fails to parse.")
+  (if (!= (cells-at toks i) (ct-ident))
+    (return -1))
+  (if (== (is-word b toks i 0) 1) (return -1))
+  (if (== (is-word b toks i 1) 1) (return -1))
+  (if (== (is-word b toks i 2) 1) (return -1))
+  (if (== (is-word b toks i 3) 1) (return -1))
+  (if (== (is-word b toks i 4) 1) (return 0))
+  (if (== (is-print b toks i) 1) (return (mc-print)))
+  (if (== (is-screen b toks i) 1) (return (mc-screen)))
+  (return 99))
+
+(defn ^I32 print-byte [^I32 k]
+  (if (== k 0) (return 112))
+  (if (== k 1) (return 114))
+  (if (== k 2) (return 105))
+  (if (== k 3) (return 110))
+  (return 116))
+
+(defn ^I32 screen-byte [^I32 k]
+  (if (== k 0) (return 115))
+  (if (== k 1) (return 99))
+  (if (== k 2) (return 114))
+  (if (== k 3) (return 101))
+  (if (== k 4) (return 101))
+  (return 110))
+
+(defn ^I32 spelled [^Blob b ^Cells toks ^I32 i ^I32 size ^I32 which]
+  (let [^I32 at (cells-at toks (+ i 1))
+        ^I32 end (+ at (cells-at toks (+ i 2)))
+        ^:mut ^I32 j at
+        ^:mut ^I32 k 0]
+    (while (< j end)
+      (do (if (>= k size)
+            (return 0))
+          (let [^:mut ^I32 want 0]
+            (if (== which 0)
+              (set want (print-byte k))
+              (set want (screen-byte k)))
+            (if (!= (fold (name-cp b j end)) want)
+              (return 0)))
+          (set j (name-next b j end))
+          (set k (+ k 1))))
+    (if (!= k size)
+      (return 0))
+    (return 1)))
+
+(defn ^I32 is-print [^Blob b ^Cells toks ^I32 i]
+  (return (spelled b toks i 5 0)))
+
+(defn ^I32 is-screen [^Blob b ^Cells toks ^I32 i]
+  (return (spelled b toks i 6 1)))
+
+(defn ^:pub ^I32 parse-query [^:mut ^Cells prog ^:mut ^Cells levels
+                              ^:mut ^Cells tmp ^Blob b ^Cells toks ^I32 from
+                              ^I32 to]
+  (comment "One `<media-query>`. Answers 1 if it parsed; a query that does")
+  (comment "not is `not all` and the caller emits that.")
+  (comment "")
+  (comment "TWO SHAPES, and which one it is shows in the first token: a")
+  (comment "condition begins with a parenthesis or `not (`, and the typed")
+  (comment "form begins with an ident. `only` is the giveaway for the typed")
+  (comment "form -- `only (orientation)` is not a media query, because")
+  (comment "`only` needs a type after it.")
+  (let [^I32 i (no-space toks from to)]
+    (if (>= i to)
+      (return 0))
+    (let [^:mut ^I32 j i
+          ^:mut ^I32 negate 0]
+      (if (== (is-word b toks i 3) 1)
+        (do (set j (no-space toks (+ i 3) to))
+            (if (>= j to) (return 0))))
+      (if (== (is-word b toks i 0) 1)
+        (let [^I32 after (no-space toks (+ i 3) to)]
+          (if (>= after to)
+            (return 0))
+          (if (!= (cells-at toks after) (ct-ident))
+            (return (parse-condition prog levels tmp b toks i to 1)))
+          (if (== (type-code b toks after) -1)
+            (return (parse-condition prog levels tmp b toks i to 1)))
+          (set negate 1)
+          (set j after)))
+      (if (== (cells-at toks j) (ct-lparen))
+        (do (if (!= (cells-at toks i) (ct-lparen))
+              (return 0))
+            (return (parse-condition prog levels tmp b toks i to 1))))
+      (if (== (cells-at toks j) (ct-function))
+        (do (if (!= (cells-at toks i) (ct-function))
+              (return 0))
+            (return (parse-condition prog levels tmp b toks i to 1))))
+      ;; THE TYPED FORM.
+      (let [^I32 code (type-code b toks j)]
+        (if (< code 0)
+          (return 0))
+        (cells-push prog (mo-type))
+        (cells-push prog code)
+        (let [^I32 rest (no-space toks (+ j 3) to)]
+          (if (< rest to)
+            (do (if (!= (is-word b toks rest 1) 1)
+                  (return 0))
+                (let [^I32 c (no-space toks (+ rest 3) to)]
+                  (if (>= c to)
+                    (return 0))
+                  ;; `and <media-condition-without-or>`: an `or` at the top
+                  ;; level of it is a syntax error, which is what the last
+                  ;; argument says.
+                  (if (== (parse-condition prog levels tmp b toks c to 0) 0)
+                    (return 0))
+                  (cells-push prog (mo-and))))))
+        (if (== negate 1)
+          (cells-push prog (mo-not)))
+        (return 1)))))
+
+(defn ^:pub ^I32 parse-media [^:mut ^Cells prog ^:mut ^Cells levels
+                              ^:mut ^Cells tmp ^Blob b ^Cells toks ^I32 from
+                              ^I32 to]
+  (comment "A whole `<media-query-list>`, which matches if ANY of its")
+  (comment "queries does. A query that does not parse becomes `not all` --")
+  (comment "Media Queries 4 says so in those words -- which is `mo-false`,")
+  (comment "so one bad query never invalidates the rest of the list.")
+  (comment "")
+  (comment "AN EMPTY LIST MATCHES EVERYTHING, which is why `@media { }` and")
+  (comment "a `<link>` with no `media` attribute apply.")
+  (let [^:mut ^I32 i (no-space toks from to)
+        ^:mut ^I32 count 0]
+    (if (>= i to)
+      (do (cells-push prog (mo-true))
+          (return 1)))
+    (while (< i to)
+      (let [^I32 e (comma-at toks i to)
+            ^I32 mark (cells-len prog)]
+        (if (== (parse-query prog levels tmp b toks i e) 0)
+          (do (cells-drop prog mark)
+              (cells-push prog (mo-false))))
+        (set count (+ count 1))
+        (if (> count 1)
+          (cells-push prog (mo-or)))
+        (set i (no-space toks (+ e 3) to))))
+    (return count)))
+
+(defn ^I32 comma-at [^Cells toks ^I32 i ^I32 to]
+  (comment "The comma that ends this query, or `to`. At the outermost level")
+  (comment "only: a comma inside `(...)` belongs to whatever is in there.")
+  (let [^:mut ^I32 j i
+        ^:mut ^I32 depth 0]
+    (while (< j to)
+      (do (let [^I32 k (cells-at toks j)]
+            (if (== depth 0)
+              (if (== k (ct-comma))
+                (return j)))
+            (if (== (opens k) 1)
+              (set depth (+ depth 1))
+              (if (== (closes k) 1)
+                (if (> depth 0)
+                  (set depth (- depth 1))))))
+          (set j (+ j 3))))
+    (return to)))
+
+;; ------------------------------------------------------------ evaluating
+
+(defn ^:pub ^I32 tv-false [] (return 0))
+(defn ^:pub ^I32 tv-true [] (return 1))
+(defn ^:pub ^I32 tv-unknown [] (return 2))
+
+(defn ^I32 three-not [^I32 v]
+  (if (== v (tv-unknown)) (return (tv-unknown)))
+  (if (== v (tv-true)) (return (tv-false)))
+  (return (tv-true)))
+
+(defn ^I32 three-and [^I32 a ^I32 c]
+  (if (== a (tv-false)) (return (tv-false)))
+  (if (== c (tv-false)) (return (tv-false)))
+  (if (== a (tv-unknown)) (return (tv-unknown)))
+  (if (== c (tv-unknown)) (return (tv-unknown)))
+  (return (tv-true)))
+
+(defn ^I32 three-or [^I32 a ^I32 c]
+  (if (== a (tv-true)) (return (tv-true)))
+  (if (== c (tv-true)) (return (tv-true)))
+  (if (== a (tv-unknown)) (return (tv-unknown)))
+  (if (== c (tv-unknown)) (return (tv-unknown)))
+  (return (tv-false)))
+
+(defn ^I32 compare-op [^I32 op ^I32 a ^I32 c]
+  (comment "`a <op> c`, where both are already in the same unit.")
+  (if (== op (op-eq))
+    (do (if (== a c) (return (tv-true)))
+        (return (tv-false))))
+  (if (== op (op-lt))
+    (do (if (< a c) (return (tv-true)))
+        (return (tv-false))))
+  (if (== op (op-le))
+    (do (if (<= a c) (return (tv-true)))
+        (return (tv-false))))
+  (if (== op (op-gt))
+    (do (if (> a c) (return (tv-true)))
+        (return (tv-false))))
+  (if (>= a c) (return (tv-true)))
+  (return (tv-false)))
+
+(defn ^I32 boolean-truth [^I32 row ^I32 value]
+  (comment "A feature in a BOOLEAN context: false for zero, false for")
+  (comment "`none`, true otherwise. Media Queries 4 says exactly that, and")
+  (comment "the generated table's `has-none` is what makes it one rule")
+  (comment "rather than a list of special cases.")
+  (let [^I32 kind (feature-at 0 row (ff-kind))]
+    (if (== kind (fk-keyword))
+      (do (if (== (feature-at 0 row (ff-has-none)) 0)
+            (return (tv-true)))
+          ;; `none` is the first value the spec lists for every feature that
+          ;; has one, so index zero is the false one.
+          (if (== value 0) (return (tv-false)))
+          (return (tv-true))))
+    (if (== kind (fk-ratio))
+      (return (tv-true)))
+    (if (== value 0) (return (tv-false)))
+    (return (tv-true))))
+
+(defn ^I32 feature-truth [^Cells mctx ^Cells vctx ^I32 row ^I32 op ^I32 vk
+                          ^I32 a ^I32 bb]
+  (comment "One feature test against the medium.")
+  (let [^I32 got (media-at mctx row 0)]
+    ;; A MEDIUM WITH NO VALUE FOR A FEATURE ANSWERS -1, and every test
+    ;; against it is false rather than unknown. `scan` on a screen is the
+    ;; corpus's example: the feature exists, the medium is not scanned, and
+    ;; `(scan)` is false while `(scan: progressive)` is still a thing one
+    ;; may ask.
+    (if (< got 0)
+      (return (tv-false)))
+    (if (== op (op-bool))
+      (return (boolean-truth row got)))
+    (if (== vk (vk-ratio))
+      (return (compare-op op got a)))
+    (if (== vk (vk-key))
+      (do (if (!= op (op-eq))
+            (return (tv-unknown)))
+          (if (== got a) (return (tv-true)))
+          (return (tv-false))))
+    (if (== vk (vk-len))
+      (return (compare-op op got (resolve-dim vctx a bb))))
+    (if (== vk (vk-res))
+      (return (compare-op op got a)))
+    (return (compare-op op got a))))
+
+(defn ^:pub ^I32 eval-media [^:mut ^Cells stack ^Cells prog ^Cells mctx
+                             ^Cells vctx]
+  (comment "Run a media program. Answers a THREE-VALUED result; a caller")
+  (comment "that wants a yes or no treats unknown as no, which is what")
+  (comment "`matches` does.")
+  (let [^I32 n (cells-len prog)
+        ^:mut ^I32 j 0]
+    (cells-drop stack 0)
+    (while (< j n)
+      (let [^I32 op (cells-at prog j)]
+        (if (== op (mo-true))
+          (do (cells-push stack (tv-true))
+              (set j (+ j 1)))
+          (if (== op (mo-false))
+            (do (cells-push stack (tv-false))
+                (set j (+ j 1)))
+            (if (== op (mo-unknown))
+              (do (cells-push stack (tv-unknown))
+                  (set j (+ j 1)))
+              (if (== op (mo-type))
+                (do (let [^I32 code (cells-at prog (+ j 1))
+                          ^I32 want (cells-at mctx (media-type-slot))]
+                      (if (== code 0)
+                        (cells-push stack (tv-true))
+                        (if (== code want)
+                          (cells-push stack (tv-true))
+                          (cells-push stack (tv-false)))))
+                    (set j (+ j 2)))
+                (if (== op (mo-not))
+                  (do (if (< (cells-len stack) 1) (return (tv-false)))
+                      (let [^I32 v (three-not (cells-at stack (- (cells-len stack) 1)))]
+                        (cells-drop stack (- (cells-len stack) 1))
+                        (cells-push stack v))
+                      (set j (+ j 1)))
+                  (if (== op (mo-and))
+                    (do (if (< (cells-len stack) 2) (return (tv-false)))
+                        (let [^I32 v (three-and
+                                       (cells-at stack (- (cells-len stack) 2))
+                                       (cells-at stack (- (cells-len stack) 1)))]
+                          (cells-drop stack (- (cells-len stack) 2))
+                          (cells-push stack v))
+                        (set j (+ j 1)))
+                    (if (== op (mo-or))
+                      (do (if (< (cells-len stack) 2) (return (tv-false)))
+                          (let [^I32 v (three-or
+                                         (cells-at stack (- (cells-len stack) 2))
+                                         (cells-at stack (- (cells-len stack) 1)))]
+                            (cells-drop stack (- (cells-len stack) 2))
+                            (cells-push stack v))
+                          (set j (+ j 1)))
+                      (do (cells-push stack
+                                      (feature-truth mctx vctx
+                                                     (cells-at prog (+ j 1))
+                                                     (cells-at prog (+ j 2))
+                                                     (cells-at prog (+ j 3))
+                                                     (cells-at prog (+ j 4))
+                                                     (cells-at prog (+ j 5))))
+                          (set j (+ j 6))))))))))))
+    (if (!= (cells-len stack) 1)
+      (return (tv-false)))
+    (return (cells-at stack 0))))
+
+(defn ^:pub ^I32 media-type-slot []
+  (comment "Where the medium's own type lives: past every feature's pair.")
+  (return (* (feature-count 0) (mc-stride))))
+
+(defn ^:pub ^I32 matches [^:mut ^Cells stack ^Cells prog ^Cells mctx
+                          ^Cells vctx]
+  (comment "Yes or no. UNKNOWN IS NO -- Media Queries 4 says a query that")
+  (comment "evaluates to unknown does not match.")
+  (if (== (eval-media stack prog mctx vctx) (tv-true))
+    (return 1))
+  (return 0))
+
+;; ----------------------------------------------------------------- a probe
+
+(defn ^:pub ^I32 probe [^:mut ^Cells prog ^:mut ^Cells levels ^:mut ^Cells tmp
+                        ^:mut ^Cells stack ^:mut ^Cells mctx ^:mut ^Cells vctx
+                        ^Blob b ^Cells toks]
+  (comment "Through the identity gate. The compiled program's checksum and")
+  (comment "the answer it gives, because four languages could disagree")
+  (comment "about either: a feature row, a fixed-point ratio, or the")
+  (comment "three-valued table that decides what `not unknown` is.")
+  (let [^:mut ^I32 i 0]
+    (while (< i (media-size))
+      (do (cells-push mctx 0)
+          (set i (+ i 1))))
+    (set i 0)
+    (while (< i 20)
+      (do (cells-push vctx 0)
+          (set i (+ i 1)))))
+  (cells-set mctx (media-type-slot) (mc-print))
+  (cells-set vctx 0 1024)
+  (let [^I32 ok (parse-media prog levels tmp b toks 0 (cells-len toks))
+        ^I32 n (cells-len prog)
+        ^:mut ^I32 acc 0
+        ^:mut ^I32 j 0]
+    (while (< j n)
+      (do (set acc (+ (* acc 31) (cells-at prog j)))
+          (set j (+ j 1))))
+    (return (+ (* (+ (* acc 7) ok) 3)
+               (eval-media stack prog mctx vctx)))))

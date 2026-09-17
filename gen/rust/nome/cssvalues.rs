@@ -75,6 +75,62 @@ pub fn number_value(b: &[u8], at: i32, span: i32) -> i32 {
     expo = exponent_of(b, at, end);
     return sign * scale_by((whole * one()) + frac, expo);
 }
+pub fn milli_value(b: &[u8], at: i32, span: i32) -> i32 {
+    // A number at a scale of a thousand, with the whole part clamped
+    // at two million.
+    // 
+    // FOR A RATIO, where `5900/8000` needs range and `0.5` needs
+    // precision and neither needs both. `number-value`'s clamp of two
+    // thousand is right for a colour channel and wrong here, and a
+    // ratio that is compared after division cares about the quotient
+    // rather than about either side.
+    let end: i32 = at + span;
+    let mut i: i32 = at;
+    let mut sign: i32 = 1;
+    let mut whole: i32 = 0;
+    let mut frac: i32 = 0;
+    let mut place: i32 = 100;
+    if i < end {
+        if crate::port::blob_u8(b, i) == 43 {
+            i += 1;
+        }
+        if i < end {
+            if crate::port::blob_u8(b, i) == 45 {
+                sign = -1;
+                i += 1;
+            }
+        }
+    }
+    while i < end {
+        let d: i32 = digit_of(crate::port::blob_u8(b, i));
+        if d < 0 {
+            i = end;
+        } else {
+            if whole < 2000000 {
+                whole = (whole * 10) + d;
+            }
+            i += 1;
+        }
+    }
+    if whole > 2000000 {
+        whole = 2000000;
+    }
+    i = skip_to_dot(b, at, end);
+    if i < end {
+        i += 1;
+        while i < end {
+            let d: i32 = digit_of(crate::port::blob_u8(b, i));
+            if d < 0 {
+                i = end;
+            } else {
+                frac += d * place;
+                place = place / 10;
+                i += 1;
+            }
+        }
+    }
+    return sign * ((whole * 1000) + frac);
+}
 pub(crate) fn skip_to_dot(b: &[u8], at: i32, end: i32) -> i32 {
     let mut i: i32 = at;
     while i < end {
@@ -173,7 +229,7 @@ pub(crate) fn clamp255(v: i32) -> i32 {
     }
     return v;
 }
-pub(crate) fn round_div(v: i32, d: i32) -> i32 {
+pub fn round_div(v: i32, d: i32) -> i32 {
     // `v / d`, rounded half away from zero, in integers. `12.5%` of 255
     // is 31.875 and must come out 32 in every language.
     if v < 0 {
@@ -2105,7 +2161,7 @@ pub(crate) fn mul_div_signed(a: i32, b: i32, d: i32) -> i32 {
     }
     return mul_div(a, b, d);
 }
-pub(crate) fn div_one(a: i32, b: i32) -> i32 {
+pub fn div_one(a: i32, b: i32) -> i32 {
     // `a / b` where `b` is a number at `one`: the same scale in and
     // out. Saturating, because dividing by a millionth is a thing a
     // stylesheet can ask for and an i32 is not a thing that can

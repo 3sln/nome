@@ -84,6 +84,63 @@ func NumberValue(b []byte, at int32, span int32) int32 {
 	return sign * scaleBy((whole*One())+frac, expo)
 }
 
+func MilliValue(b []byte, at int32, span int32) int32 {
+	// A number at a scale of a thousand, with the whole part clamped
+	// at two million.
+	//
+	// FOR A RATIO, where `5900/8000` needs range and `0.5` needs
+	// precision and neither needs both. `number-value`'s clamp of two
+	// thousand is right for a colour channel and wrong here, and a
+	// ratio that is compared after division cares about the quotient
+	// rather than about either side.
+	var end int32 = at + span
+	var i int32 = at
+	var sign int32 = 1
+	var whole int32 = 0
+	var frac int32 = 0
+	var place int32 = 100
+	if i < end {
+		if port.BlobU8(b, i) == 43 {
+			i += 1
+		}
+		if i < end {
+			if port.BlobU8(b, i) == 45 {
+				sign = -1
+				i += 1
+			}
+		}
+	}
+	for i < end {
+		var d int32 = digitOf(port.BlobU8(b, i))
+		if d < 0 {
+			i = end
+		} else {
+			if whole < 2000000 {
+				whole = (whole * 10) + d
+			}
+			i += 1
+		}
+	}
+	if whole > 2000000 {
+		whole = 2000000
+	}
+	i = skipToDot(b, at, end)
+	if i < end {
+		i += 1
+		for i < end {
+			var d int32 = digitOf(port.BlobU8(b, i))
+			if d < 0 {
+				i = end
+			} else {
+				frac += d * place
+				place = place / 10
+				i += 1
+			}
+		}
+	}
+	return sign * ((whole * 1000) + frac)
+}
+
 func skipToDot(b []byte, at int32, end int32) int32 {
 	var i int32 = at
 	for i < end {
@@ -191,7 +248,7 @@ func clamp255(v int32) int32 {
 	return v
 }
 
-func roundDiv(v int32, d int32) int32 {
+func RoundDiv(v int32, d int32) int32 {
 	// `v / d`, rounded half away from zero, in integers. `12.5%` of 255
 	// is 31.875 and must come out 32 in every language.
 	if v < 0 {
@@ -202,7 +259,7 @@ func roundDiv(v int32, d int32) int32 {
 
 func ChannelFromNumber(v int32) int32 {
 	// An rgb() channel written as a number: already 0..255, rounded.
-	return clamp255(roundDiv(v, One()))
+	return clamp255(RoundDiv(v, One()))
 }
 
 func ChannelFromPercent(v int32) int32 {
@@ -218,13 +275,13 @@ func ChannelFromPercent(v int32) int32 {
 	// thing to write and `14 * one * 255` is not an i32. Clamping the
 	// fraction first makes the overflow unreachable rather than
 	// unlikely.
-	return clamp255(roundDiv(clampOne(roundDiv(v, 100))*255, One()))
+	return clamp255(RoundDiv(clampOne(RoundDiv(v, 100))*255, One()))
 }
 
 func AlphaFromNumber(v int32) int32 {
 	// `one` over `alpha-one` is ten, and dividing by it directly is
 	// what fits: `v * alpha-one` overflows an i32 above 0.02.
-	var a int32 = roundDiv(v, One()/AlphaOne())
+	var a int32 = RoundDiv(v, One()/AlphaOne())
 	if a < 0 {
 		return 0
 	}
@@ -236,7 +293,7 @@ func AlphaFromNumber(v int32) int32 {
 
 func AlphaFromPercent(v int32) int32 {
 	// Likewise: a percentage at `one` is a thousand times an alpha.
-	var a int32 = roundDiv(v, 100*(One()/AlphaOne()))
+	var a int32 = RoundDiv(v, 100*(One()/AlphaOne()))
 	if a < 0 {
 		return 0
 	}
@@ -364,13 +421,13 @@ func HexColor(out *port.Cells, b []byte, at int32, span int32) int32 {
 		return pushRgba(out, hex1(b, at, 0), hex1(b, at, 1), hex1(b, at, 2), AlphaOne())
 	}
 	if span == 4 {
-		return pushRgba(out, hex1(b, at, 0), hex1(b, at, 1), hex1(b, at, 2), roundDiv(hex1(b, at, 3)*AlphaOne(), 255))
+		return pushRgba(out, hex1(b, at, 0), hex1(b, at, 1), hex1(b, at, 2), RoundDiv(hex1(b, at, 3)*AlphaOne(), 255))
 	}
 	if span == 6 {
 		return pushRgba(out, hex2(b, at, 0), hex2(b, at, 1), hex2(b, at, 2), AlphaOne())
 	}
 	if span == 8 {
-		return pushRgba(out, hex2(b, at, 0), hex2(b, at, 1), hex2(b, at, 2), roundDiv(hex2(b, at, 3)*AlphaOne(), 255))
+		return pushRgba(out, hex2(b, at, 0), hex2(b, at, 1), hex2(b, at, 2), RoundDiv(hex2(b, at, 3)*AlphaOne(), 255))
 	}
 	return CkNone()
 }
@@ -778,7 +835,7 @@ func mulOne(a int32, b int32) int32 {
 	var bh int32 = b / 1000
 	var bl int32 = b % 1000
 	var mid int32 = (ah * bl) + (al * bh)
-	return ((ah * bh) + (mid / 1000)) + roundDiv(((mid%1000)*1000)+(al*bl), One())
+	return ((ah * bh) + (mid / 1000)) + RoundDiv(((mid%1000)*1000)+(al*bl), One())
 }
 
 func clampOne(v int32) int32 {
@@ -836,7 +893,7 @@ func AngleDegrees(b []byte, toks *port.Cells, j int32) int32 {
 		return wrapTo(v, One()) * 360
 	}
 	if unitIs(b, toks, j, 4, 103, 114, 97, 100) == 1 {
-		return roundDiv(wrapTo(v, 400000000), 10) * 9
+		return RoundDiv(wrapTo(v, 400000000), 10) * 9
 	}
 	if unitIs(b, toks, j, 3, 114, 97, 100, -1) == 1 {
 		var num int32 = wrapTo(v, 6283185) * 180
@@ -886,7 +943,7 @@ func HslFunction(out *port.Cells, b []byte, toks *port.Cells, i int32, n int32) 
 	if chanKind(toks, a2) != 1 {
 		return CkNone()
 	}
-	var sat int32 = clampOne(roundDiv(chanValue(b, toks, a2), 100))
+	var sat int32 = clampOne(RoundDiv(chanValue(b, toks, a2), 100))
 	var sep2 int32 = commaAt(toks, a2+3, n)
 	var a3 int32 = nextChannel(toks, a2+3, n, sep2, 0)
 	if a3 < 0 {
@@ -898,7 +955,7 @@ func HslFunction(out *port.Cells, b []byte, toks *port.Cells, i int32, n int32) 
 	if bothOrNeither(sep1, sep2) != 1 {
 		return CkNone()
 	}
-	var light int32 = clampOne(roundDiv(chanValue(b, toks, a3), 100))
+	var light int32 = clampOne(RoundDiv(chanValue(b, toks, a3), 100))
 	var alpha int32 = tailAlpha(b, toks, a3+3, n, sep1)
 	if alpha < 0 {
 		return CkNone()
@@ -919,7 +976,7 @@ func hslM2(light int32, sat int32) int32 {
 func hslChan(m1 int32, m2 int32, h int32) int32 {
 	// A channel is a fraction of one, and `channel-from-number` wants
 	// a number of 255ths, so the scale changes here and only here.
-	return clamp255(roundDiv(hueChannel(m1, m2, h)*255, One()))
+	return clamp255(RoundDiv(hueChannel(m1, m2, h)*255, One()))
 }
 
 func Probe(out *port.Cells, b []byte, toks *port.Cells) int32 {
@@ -1042,7 +1099,7 @@ func fracMulDiv(r int32, b int32, d int32) int32 {
 	var rh int32 = r / 1000
 	var rl int32 = r % 1000
 	var x int32 = rh * b
-	return ((x / d) * 1000) + roundDiv(((x%d)*1000)+(rl*b), d)
+	return ((x / d) * 1000) + RoundDiv(((x%d)*1000)+(rl*b), d)
 }
 
 func mulDiv(a int32, b int32, d int32) int32 {
@@ -1339,7 +1396,7 @@ func ResolveViewport(kind int32, v int32, vw int32, vh int32, vertical int32) in
 	// them, so the multiplier is divided by a hundred before it
 	// multiplies the box rather than after, which keeps both operands
 	// inside what `mul-one` can hold.
-	var p int32 = roundDiv(v, 100)
+	var p int32 = RoundDiv(v, 100)
 	if kind == LkVw() {
 		return mulOne(p, vw)
 	}
@@ -1472,7 +1529,7 @@ func DimensionKind(out *port.Cells, b []byte, toks *port.Cells, i int32) int32 {
 		return LkNumber()
 	}
 	if k == csstokens.CtPercentage() {
-		port.CellsPush(out, roundDiv(NumberValue(b, at, span-1), 100))
+		port.CellsPush(out, RoundDiv(NumberValue(b, at, span-1), 100))
 		return LkPercent()
 	}
 	if k != csstokens.CtDimension() {
@@ -2275,7 +2332,7 @@ func mulDivSigned(a int32, b int32, d int32) int32 {
 	return mulDiv(a, b, d)
 }
 
-func divOne(a int32, b int32) int32 {
+func DivOne(a int32, b int32) int32 {
 	// `a / b` where `b` is a number at `one`: the same scale in and
 	// out. Saturating, because dividing by a millionth is a thing a
 	// stylesheet can ask for and an i32 is not a thing that can
@@ -2359,7 +2416,7 @@ func evalOver(stack *port.Cells) int32 {
 	if vb == 0 {
 		return 0
 	}
-	pushEntry(stack, ta, divOne(va, vb))
+	pushEntry(stack, ta, DivOne(va, vb))
 	return 1
 }
 

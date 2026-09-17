@@ -76,6 +76,62 @@ public static class Cssvalues {
         expo = ExponentOf(b, at, end);
         return sign * ScaleBy((whole * One()) + frac, expo);
     }
+    public static int MilliValue(byte[] b, int at, int span) {
+        // A number at a scale of a thousand, with the whole part clamped
+        // at two million.
+        // 
+        // FOR A RATIO, where `5900/8000` needs range and `0.5` needs
+        // precision and neither needs both. `number-value`'s clamp of two
+        // thousand is right for a colour channel and wrong here, and a
+        // ratio that is compared after division cares about the quotient
+        // rather than about either side.
+        int end = at + span;
+        int i = at;
+        int sign = 1;
+        int whole = 0;
+        int frac = 0;
+        int place = 100;
+        if (i < end) {
+            if (nome.Port.BlobU8(b, i) == 43) {
+                i += 1;
+            }
+            if (i < end) {
+                if (nome.Port.BlobU8(b, i) == 45) {
+                    sign = -1;
+                    i += 1;
+                }
+            }
+        }
+        while (i < end) {
+            int d = DigitOf(nome.Port.BlobU8(b, i));
+            if (d < 0) {
+                i = end;
+            } else {
+                if (whole < 2000000) {
+                    whole = (whole * 10) + d;
+                }
+                i += 1;
+            }
+        }
+        if (whole > 2000000) {
+            whole = 2000000;
+        }
+        i = SkipToDot(b, at, end);
+        if (i < end) {
+            i += 1;
+            while (i < end) {
+                int d = DigitOf(nome.Port.BlobU8(b, i));
+                if (d < 0) {
+                    i = end;
+                } else {
+                    frac += d * place;
+                    place = place / 10;
+                    i += 1;
+                }
+            }
+        }
+        return sign * ((whole * 1000) + frac);
+    }
     internal static int SkipToDot(byte[] b, int at, int end) {
         int i = at;
         while (i < end) {
@@ -174,7 +230,7 @@ public static class Cssvalues {
         }
         return v;
     }
-    internal static int RoundDiv(int v, int d) {
+    public static int RoundDiv(int v, int d) {
         // `v / d`, rounded half away from zero, in integers. `12.5%` of 255
         // is 31.875 and must come out 32 in every language.
         if (v < 0) {
@@ -2106,7 +2162,7 @@ public static class Cssvalues {
         }
         return MulDiv(a, b, d);
     }
-    internal static int DivOne(int a, int b) {
+    public static int DivOne(int a, int b) {
         // `a / b` where `b` is a number at `one`: the same scale in and
         // out. Saturating, because dividing by a millionth is a thing a
         // stylesheet can ask for and an i32 is not a thing that can

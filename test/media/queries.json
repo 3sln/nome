@@ -1,0 +1,1289 @@
+{
+ "rows": [
+  {
+   "kind": "query_should_be_parseable",
+   "q": "(orientation)",
+   "vw": null,
+   "vh": null
+  },
+  {
+   "kind": "query_should_be_parseable",
+   "q": "not (orientation)",
+   "vw": null,
+   "vh": null
+  },
+  {
+   "kind": "expression_should_be_known",
+   "q": "(orientation)",
+   "vw": null,
+   "vh": null
+  },
+  {
+   "kind": "expression_should_be_known",
+   "q": "not (orientation)",
+   "vw": null,
+   "vh": null
+  },
+  {
+   "kind": "query_should_not_be_parseable",
+   "q": "only (orientation)",
+   "vw": null,
+   "vh": null
+  },
+  {
+   "kind": "query_should_be_parseable",
+   "q": "all and (orientation)",
+   "vw": null,
+   "vh": null
+  },
+  {
+   "kind": "query_should_be_parseable",
+   "q": "not all and (orientation)",
+   "vw": null,
+   "vh": null
+  },
+  {
+   "kind": "query_should_be_parseable",
+   "q": "only all and (orientation)",
+   "vw": null,
+   "vh": null
+  },
+  {
+   "kind": "query_should_not_be_parseable",
+   "q": "not not (orientation)",
+   "vw": null,
+   "vh": null
+  },
+  {
+   "kind": "query_should_be_parseable",
+   "q": "(orientation) and (orientation)",
+   "vw": null,
+   "vh": null
+  },
+  {
+   "kind": "query_should_be_parseable",
+   "q": "(orientation) or (orientation)",
+   "vw": null,
+   "vh": null
+  },
+  {
+   "kind": "query_should_be_parseable",
+   "q": "(orientation) or ((orientation) and ((orientation) or (orientation) or (not (orientation))))",
+   "vw": null,
+   "vh": null
+  },
+  {
+   "kind": "expression_should_be_known",
+   "q": "(orientation) and (orientation)",
+   "vw": null,
+   "vh": null
+  },
+  {
+   "kind": "expression_should_be_known",
+   "q": "(orientation) or (orientation)",
+   "vw": null,
+   "vh": null
+  },
+  {
+   "kind": "expression_should_be_known",
+   "q": "(orientation) or ((orientation) and ((orientation) or (orientation) or (not (orientation))))",
+   "vw": null,
+   "vh": null
+  },
+  {
+   "kind": "query_should_not_be_parseable",
+   "q": "all and (orientation) or (orientation)",
+   "vw": null,
+   "vh": null
+  },
+  {
+   "kind": "query_should_be_parseable",
+   "q": "all and (orientation) and (orientation)",
+   "vw": null,
+   "vh": null
+  },
+  {
+   "kind": "query_should_not_be_parseable",
+   "q": "(orientation) and (orientation) or (orientation)",
+   "vw": null,
+   "vh": null
+  },
+  {
+   "kind": "query_should_not_be_parseable",
+   "q": "(orientation) and not (orientation)",
+   "vw": null,
+   "vh": null
+  },
+  {
+   "kind": "should_apply",
+   "q": "all and (height)",
+   "vw": 0,
+   "vh": 76
+  },
+  {
+   "kind": "should_not_apply",
+   "q": "all and (width)",
+   "vw": 0,
+   "vh": 76
+  },
+  {
+   "kind": "should_not_apply",
+   "q": "all and (height)",
+   "vw": 0,
+   "vh": 0
+  },
+  {
+   "kind": "should_not_apply",
+   "q": "all and (width)",
+   "vw": 0,
+   "vh": 0
+  },
+  {
+   "kind": "should_apply",
+   "q": "all and (device-height)",
+   "vw": 0,
+   "vh": 0
+  },
+  {
+   "kind": "should_apply",
+   "q": "all and (device-width)",
+   "vw": 0,
+   "vh": 0
+  },
+  {
+   "kind": "should_not_apply",
+   "q": "all and (height)",
+   "vw": 117,
+   "vh": 0
+  },
+  {
+   "kind": "should_apply",
+   "q": "all and (width)",
+   "vw": 117,
+   "vh": 0
+  },
+  {
+   "kind": "should_apply",
+   "q": "all and (height)",
+   "vw": 117,
+   "vh": 76
+  },
+  {
+   "kind": "should_apply",
+   "q": "all and (width)",
+   "vw": 117,
+   "vh": 76
+  },
+  {
+   "kind": "expression_should_be_known",
+   "q": "orientation",
+   "vw": 236,
+   "vh": 160
+  },
+  {
+   "kind": "expression_should_be_known",
+   "q": "orientation: portrait",
+   "vw": 236,
+   "vh": 160
+  },
+  {
+   "kind": "expression_should_be_known",
+   "q": "orientation: landscape",
+   "vw": 236,
+   "vh": 160
+  },
+  {
+   "kind": "expression_should_be_unknown",
+   "q": "min-orientation",
+   "vw": 236,
+   "vh": 160
+  },
+  {
+   "kind": "expression_should_be_unknown",
+   "q": "min-orientation: portrait",
+   "vw": 236,
+   "vh": 160
+  },
+  {
+   "kind": "expression_should_be_unknown",
+   "q": "min-orientation: landscape",
+   "vw": 236,
+   "vh": 160
+  },
+  {
+   "kind": "expression_should_be_unknown",
+   "q": "max-orientation",
+   "vw": 236,
+   "vh": 160
+  },
+  {
+   "kind": "expression_should_be_unknown",
+   "q": "max-orientation: portrait",
+   "vw": 236,
+   "vh": 160
+  },
+  {
+   "kind": "expression_should_be_unknown",
+   "q": "max-orientation: landscape",
+   "vw": 236,
+   "vh": 160
+  },
+  {
+   "kind": "should_apply",
+   "q": "(orientation)",
+   "vw": 236,
+   "vh": 160
+  },
+  {
+   "kind": "should_apply",
+   "q": "(orientation: landscape)",
+   "vw": 236,
+   "vh": 160
+  },
+  {
+   "kind": "should_not_apply",
+   "q": "(orientation: portrait)",
+   "vw": 236,
+   "vh": 160
+  },
+  {
+   "kind": "should_apply",
+   "q": "not all and (orientation: portrait)",
+   "vw": 236,
+   "vh": 160
+  },
+  {
+   "kind": "should_apply",
+   "q": "(orientation)",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "should_not_apply",
+   "q": "(orientation: landscape)",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "should_apply",
+   "q": "not all and (orientation: landscape)",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "should_apply",
+   "q": "(orientation: portrait)",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "should_apply",
+   "q": "(aspect-ratio: 59/80)",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "should_not_apply",
+   "q": "(aspect-ratio: 58/80)",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "should_not_apply",
+   "q": "(aspect-ratio: 59/81)",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "should_not_apply",
+   "q": "(aspect-ratio: 60/80)",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "should_not_apply",
+   "q": "(aspect-ratio: 59/79)",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "should_apply",
+   "q": "(aspect-ratio: 177/240)",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "should_apply",
+   "q": "(aspect-ratio: 413/560)",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "should_apply",
+   "q": "(aspect-ratio: 5900/8000)",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "should_not_apply",
+   "q": "(aspect-ratio: 5901/8000)",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "should_not_apply",
+   "q": "(aspect-ratio: 5899/8000)",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "should_not_apply",
+   "q": "(aspect-ratio: 5900/8001)",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "should_not_apply",
+   "q": "(aspect-ratio: 5900/7999)",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "should_apply",
+   "q": "(aspect-ratio)",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "should_apply",
+   "q": "(min-aspect-ratio: 59/80)",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "should_apply",
+   "q": "(min-aspect-ratio: 58/80)",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "should_apply",
+   "q": "(min-aspect-ratio: 59/81)",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "should_not_apply",
+   "q": "(min-aspect-ratio: 60/80)",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "should_not_apply",
+   "q": "(min-aspect-ratio: 59/79)",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "expression_should_be_unknown",
+   "q": "min-aspect-ratio",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "should_apply",
+   "q": "(max-aspect-ratio: 59/80)",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "should_not_apply",
+   "q": "(max-aspect-ratio: 58/80)",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "should_not_apply",
+   "q": "(max-aspect-ratio: 59/81)",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "should_apply",
+   "q": "(max-aspect-ratio: 60/80)",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "should_apply",
+   "q": "(max-aspect-ratio: 59/79)",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "expression_should_be_unknown",
+   "q": "max-aspect-ratio",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "should_apply",
+   "q": "(device-aspect-ratio)",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "expression_should_be_unknown",
+   "q": "min-device-aspect-ratio",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "expression_should_be_unknown",
+   "q": "max-device-aspect-ratio",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "expression_should_be_unknown",
+   "q": "max-color",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "expression_should_be_unknown",
+   "q": "min-color",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "expression_should_be_unknown",
+   "q": "max-monochrome",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "expression_should_be_unknown",
+   "q": "min-monochrome",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "should_apply",
+   "q": "(color-index: 0)",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "should_not_apply",
+   "q": "(color-index: 1)",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "should_apply",
+   "q": "(min-color-index: 0)",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "should_not_apply",
+   "q": "(min-color-index: 1)",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "should_apply",
+   "q": "(max-color-index: 0)",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "should_apply",
+   "q": "(max-color-index: 1)",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "should_apply",
+   "q": "(max-color-index: 157)",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "expression_should_be_known",
+   "q": "scan",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "expression_should_be_known",
+   "q": "scan: progressive",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "expression_should_be_known",
+   "q": "scan:interlace",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "expression_should_be_unknown",
+   "q": "min-scan:interlace",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "expression_should_be_unknown",
+   "q": "scan: 1",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "expression_should_be_unknown",
+   "q": "max-scan",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "expression_should_be_unknown",
+   "q": "max-scan: progressive",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "should_not_apply",
+   "q": "(scan)",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "should_not_apply",
+   "q": "(scan: progressive)",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "should_not_apply",
+   "q": "(scan: interlace)",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "should_apply",
+   "q": "not all and (scan)",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "should_apply",
+   "q": "not all and (scan: progressive)",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "should_apply",
+   "q": "not all and (scan: interlace)",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "expression_should_be_known",
+   "q": "grid",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "expression_should_be_known",
+   "q": "grid: 0",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "expression_should_be_known",
+   "q": "grid: 1",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "expression_should_be_unknown",
+   "q": "min-grid",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "expression_should_be_unknown",
+   "q": "min-grid:0",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "expression_should_be_unknown",
+   "q": "max-grid: 1",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "expression_should_be_unknown",
+   "q": "grid: 2",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "expression_should_be_unknown",
+   "q": "grid: -1",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "should_not_apply",
+   "q": "(grid)",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "should_apply",
+   "q": "(grid: 0)",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "should_not_apply",
+   "q": "(grid: 1)",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "should_not_apply",
+   "q": "(grid: 2)",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "should_not_apply",
+   "q": "(grid: -1)",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "should_apply",
+   "q": "(orientation",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "should_not_apply",
+   "q": "not all and (orientation",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "should_not_apply",
+   "q": "(orientation:",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "should_not_apply",
+   "q": "(orientation:)",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "should_not_apply",
+   "q": "(orientation:  )",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "should_apply",
+   "q": "all,(orientation:",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "should_not_apply",
+   "q": "(orientation:,all",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "should_apply",
+   "q": "not all and (grid",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "should_not_apply",
+   "q": "only all and (grid",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "should_not_apply",
+   "q": "(grid",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "should_apply",
+   "q": "all,(grid",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "should_not_apply",
+   "q": "(grid,all",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "should_apply",
+   "q": ",all",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "should_apply",
+   "q": "all,",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "should_apply",
+   "q": ",all,",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "should_apply",
+   "q": "all,badmedium",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "should_apply",
+   "q": "badmedium,all",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "should_not_apply",
+   "q": ",badmedium,",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "should_apply",
+   "q": "all,(badexpression)",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "should_apply",
+   "q": "(badexpression),all",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "should_not_apply",
+   "q": "(badexpression),badmedium",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "should_not_apply",
+   "q": "badmedium,(badexpression)",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "should_apply",
+   "q": "all,[badsyntax]",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "should_apply",
+   "q": "[badsyntax],all",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "should_not_apply",
+   "q": "badmedium,[badsyntax]",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "should_not_apply",
+   "q": "[badsyntax],badmedium",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "query_should_not_be_parseable",
+   "q": "all and color :",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "query_should_not_be_parseable",
+   "q": "all and color : 1",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "should_not_apply",
+   "q": "all and min-color : 1",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "should_not_apply",
+   "q": "(bogus)",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "should_not_apply",
+   "q": "not all and (bogus)",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "should_not_apply",
+   "q": "only all and (bogus)",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "expression_should_be_known",
+   "q": "overflow-block",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "expression_should_be_known",
+   "q": "overflow-block: none",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "expression_should_be_known",
+   "q": "overflow-block: paged",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "expression_should_be_known",
+   "q": "overflow-block: scroll",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "expression_should_be_unknown",
+   "q": "overflow-block: optional-paged",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "expression_should_be_unknown",
+   "q": "overflow-block: some-random-invalid-thing",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "expression_should_be_unknown",
+   "q": "overflow-block = scroll",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "expression_should_be_unknown",
+   "q": "overflow-block < scroll",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "expression_should_be_known",
+   "q": "overflow-inline",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "expression_should_be_known",
+   "q": "overflow-inline: none",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "expression_should_be_known",
+   "q": "overflow-inline: scroll",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "expression_should_be_unknown",
+   "q": "overflow-inline: some-random-invalid-thing",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "expression_should_be_known",
+   "q": "update",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "expression_should_be_known",
+   "q": "update: none",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "expression_should_be_known",
+   "q": "update: slow",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "expression_should_be_known",
+   "q": "update: fast",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "expression_should_be_unknown",
+   "q": "update: some-random-invalid-thing",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "expression_should_be_known",
+   "q": "hover",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "expression_should_be_known",
+   "q": "hover: hover",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "expression_should_be_known",
+   "q": "hover: none",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "expression_should_be_known",
+   "q": "any-hover",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "expression_should_be_known",
+   "q": "any-hover: hover",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "expression_should_be_known",
+   "q": "any-hover: none",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "expression_should_be_known",
+   "q": "pointer",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "expression_should_be_known",
+   "q": "pointer: coarse",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "expression_should_be_known",
+   "q": "pointer: fine",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "expression_should_be_known",
+   "q": "pointer: none",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "expression_should_be_known",
+   "q": "any-pointer",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "expression_should_be_known",
+   "q": "any-pointer: coarse",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "expression_should_be_known",
+   "q": "any-pointer: fine",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "expression_should_be_known",
+   "q": "any-pointer: none",
+   "vw": 236,
+   "vh": 320
+  },
+  {
+   "kind": "should_not_apply",
+   "q": "(height) or (height)",
+   "vw": 100,
+   "vh": 0
+  },
+  {
+   "kind": "should_apply",
+   "q": "(width) or (height)",
+   "vw": 100,
+   "vh": 0
+  },
+  {
+   "kind": "should_apply",
+   "q": "(height) or (width)",
+   "vw": 100,
+   "vh": 0
+  },
+  {
+   "kind": "should_apply",
+   "q": "(height) or (width) or (height)",
+   "vw": 100,
+   "vh": 0
+  },
+  {
+   "kind": "query_should_not_be_parseable",
+   "q": "screen or (width)",
+   "vw": 100,
+   "vh": 0
+  },
+  {
+   "kind": "query_should_not_be_parseable",
+   "q": "screen and (width) or (height)",
+   "vw": 100,
+   "vh": 0
+  },
+  {
+   "kind": "should_not_apply",
+   "q": "((height))",
+   "vw": 100,
+   "vh": 0
+  },
+  {
+   "kind": "should_apply",
+   "q": "((width))",
+   "vw": 100,
+   "vh": 0
+  },
+  {
+   "kind": "should_apply",
+   "q": "(((((width)))))",
+   "vw": 100,
+   "vh": 0
+  },
+  {
+   "kind": "should_apply",
+   "q": "(((((width",
+   "vw": 100,
+   "vh": 0
+  },
+  {
+   "kind": "should_not_apply",
+   "q": "not (width)",
+   "vw": 100,
+   "vh": 0
+  },
+  {
+   "kind": "should_apply",
+   "q": "not (height)",
+   "vw": 100,
+   "vh": 0
+  },
+  {
+   "kind": "should_apply",
+   "q": "not ((width) and (height))",
+   "vw": 100,
+   "vh": 0
+  },
+  {
+   "kind": "should_not_apply",
+   "q": "not ((width) or (height))",
+   "vw": 100,
+   "vh": 0
+  },
+  {
+   "kind": "should_not_apply",
+   "q": "not ((width) and (not (height)))",
+   "vw": 100,
+   "vh": 0
+  },
+  {
+   "kind": "query_should_not_be_parseable",
+   "q": "not (width) and not (height)",
+   "vw": 100,
+   "vh": 0
+  },
+  {
+   "kind": "query_should_not_be_parseable",
+   "q": "not not (width)",
+   "vw": 100,
+   "vh": 0
+  },
+  {
+   "kind": "query_should_be_parseable",
+   "q": "not unknown(width) ",
+   "vw": 100,
+   "vh": 0
+  },
+  {
+   "kind": "should_not_apply",
+   "q": "(unknown)",
+   "vw": 100,
+   "vh": 0
+  },
+  {
+   "kind": "should_not_apply",
+   "q": "not (unknown)",
+   "vw": 100,
+   "vh": 0
+  },
+  {
+   "kind": "should_not_apply",
+   "q": "((unknown) and (width))",
+   "vw": 100,
+   "vh": 0
+  },
+  {
+   "kind": "should_not_apply",
+   "q": "not ((unknown) and (width))",
+   "vw": 100,
+   "vh": 0
+  },
+  {
+   "kind": "should_not_apply",
+   "q": "((unknown) and (height))",
+   "vw": 100,
+   "vh": 0
+  },
+  {
+   "kind": "should_apply",
+   "q": "not ((unknown) and (height))",
+   "vw": 100,
+   "vh": 0
+  },
+  {
+   "kind": "should_apply",
+   "q": "((unknown) or (width))",
+   "vw": 100,
+   "vh": 0
+  },
+  {
+   "kind": "should_not_apply",
+   "q": "not ((unknown) or (width))",
+   "vw": 100,
+   "vh": 0
+  },
+  {
+   "kind": "should_not_apply",
+   "q": "((unknown) or (height))",
+   "vw": 100,
+   "vh": 0
+  },
+  {
+   "kind": "should_not_apply",
+   "q": "not ((unknown) or (height))",
+   "vw": 100,
+   "vh": 0
+  },
+  {
+   "kind": "should_apply",
+   "q": "(width) or (not ((unknown) and (width)))",
+   "vw": 100,
+   "vh": 0
+  },
+  {
+   "kind": "should_not_apply",
+   "q": "(width) and (not ((unknown) and (width)))",
+   "vw": 100,
+   "vh": 0
+  },
+  {
+   "kind": "should_apply",
+   "q": "(width) or (not ((unknown) or (width)))",
+   "vw": 100,
+   "vh": 0
+  },
+  {
+   "kind": "should_not_apply",
+   "q": "(width) and (not ((unknown) or (width)))",
+   "vw": 100,
+   "vh": 0
+  },
+  {
+   "kind": "should_apply",
+   "q": "(width) or (not ((unknown) and (height)))",
+   "vw": 100,
+   "vh": 0
+  },
+  {
+   "kind": "should_apply",
+   "q": "(width) and (not ((unknown) and (height)))",
+   "vw": 100,
+   "vh": 0
+  },
+  {
+   "kind": "should_apply",
+   "q": "(width) or (not ((unknown) or (height)))",
+   "vw": 100,
+   "vh": 0
+  },
+  {
+   "kind": "should_not_apply",
+   "q": "(width) and (not ((unknown) or (height)))",
+   "vw": 100,
+   "vh": 0
+  },
+  {
+   "kind": "should_not_apply",
+   "q": "unknown(width)",
+   "vw": 100,
+   "vh": 0
+  },
+  {
+   "kind": "should_not_apply",
+   "q": "not unknown(width)",
+   "vw": 100,
+   "vh": 0
+  },
+  {
+   "kind": "should_apply",
+   "q": "not (unknown(width) and (height))",
+   "vw": 100,
+   "vh": 0
+  },
+  {
+   "kind": "should_not_apply",
+   "q": "not (unknown(width) or (height))",
+   "vw": 100,
+   "vh": 0
+  }
+ ],
+ "notExtracted": 153
+}

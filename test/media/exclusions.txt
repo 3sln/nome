@@ -1,0 +1,14 @@
+# Rows this harness does not score, each with the reason it cannot.
+#
+# SAME RULE AS EVERY OTHER EXCLUSIONS FILE HERE: an entry names a capability
+# nome does not have or a question the corpus asks of something other than
+# what is under test. It never names an inconvenience. The count prints on
+# every run.
+
+## `device-width` AND `device-height` COME FROM THE SCREEN, not from the
+## iframe the rest of the file sizes: the corpus reads them off
+## `window.screen`, which a harness with no window does not have. What they
+## mean for a print engine is a separate question -- a page has no screen --
+## and it is answered where the medium is described, not here.
+"all and (device-height)"
+"all and (device-width)"

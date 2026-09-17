@@ -700,9 +700,37 @@ live with it.
     `important`; and the value was trimmed by the harness rather than by the
     parser, which only worked when nothing lay between the two. All three are
     fixed and the parser now truncates its own events at the `!`.
-  - [ ] `@media`/`@supports` condition grammar. `@supports` needs the property
-    grammar to answer "is this declaration supported", so it waits on P2.11;
-    `@media` does not and can land first.
+  - [x] **`@media`. 212 of 212**, and a gate; `bb media`, and in the identity
+    gate (`67276608`). `kin/media.kin` compiles a media query list to a
+    postfix program and evaluates it against a description of the medium —
+    two halves, for the reason the math functions have two: a `Document`
+    projected onto two media is two answers from one parse.
+
+    **Three-valued logic is not optional.** Media Queries 4 gives an
+    unrecognised feature the value UNKNOWN, and `not unknown` is unknown
+    rather than true. That is exactly what `(e), not all and (e)` tests — the
+    corpus's way of asking whether a feature exists at all — and collapsing it
+    to false would make every unknown feature's negation true.
+
+    The feature table is **generated from w3c/webref's Media Queries 5 data**,
+    which carries each descriptor's value grammar: that says what is a range
+    feature (so `min-grid` is not one, because `<mq-boolean>` is discrete) and
+    which keywords each accepts, and whether `none` is among them — which is
+    the whole of "false in a boolean context".
+
+    Four things the corpus caught that reasoning did not:
+    - **A ratio is compared as a QUOTIENT**, not by cross multiplication:
+      `5900` times `8000` at a millionth each is fourteen digits.
+    - **The colon form needs no range feature.** Only `min-`/`max-` and
+      `<`/`>` do — requiring it for the colon made `(orientation: portrait)`
+      unknown.
+    - **A function begins a `<media-in-parens>`**, so
+      `(unknown(width) and (height))` is a condition whose first operand is a
+      general-enclosed, not one big general-enclosed.
+    - **A medium may have no value for a feature**, which is not the same as
+      zero: `scan` on a screen is a feature that exists and does not apply.
+  - [ ] `@supports`, which needs the property grammar to answer "is this
+    declaration supported" — so it waits on P2.11.
   - [x] **A stylesheet the rest of the pipeline can hold.** `kin/sheet.kin`:
     three arenas — fixed-stride rule records, fixed-stride declaration
     records, and one selector program arena every style rule points into with
@@ -1077,6 +1105,9 @@ would rather kin stayed still).
 | [ ] | D42 | A probe that decides whether to emit must not itself emit | `a&amp;b` came out `charref, "a", "b"`: deciding whether to flush the pending text requires knowing whether this is a reference, and finding that out had already emitted one. The parse functions are pure and the caller emits |
 | [ ] | D40 | Go's unit is `{:name <package> :qualified <import path>}` on the target, not a kin change | kin already carries both: `unit-import` reads `:qualified` for a header, `default-cross-unit` reads `:name` for a reference. The target describes its own language, as `:reserved` and `:local-name` do |
 | [ ] | D41 | `emit` always emits every source, never one | A namespace resolves a reference against what another EXPORTS, and a generated namespace's exports exist only once it is analysed. `emit-all!` walks the DAG and is atomic over the batch |
+| [ ] | D109 | A medium may have NO VALUE for a feature, which is not zero and is not unknown | `scan` on a screen: the feature exists, the medium is not scanned, and `(scan)` is false while `(scan: progressive)` is still a thing one may ask. A sentinel in the medium says so; treating it as zero would have made `(scan)` true for want of a value |
+| [ ] | D108 | A ratio is compared as a QUOTIENT at a millionth, not by cross multiplication | `5900` times `8000` at a millionth each is fourteen digits, and no scale makes both sides of a cross product fit an i32. A quotient tells `5900/8000` from `5901/8000` with four decimal places to spare, and the corpus asks exactly that pair |
+| [ ] | D107 | Media queries need THREE-VALUED logic, and two-valued would look like it worked | Media Queries 4 gives an unrecognised feature the value unknown, and `not unknown` is unknown. The corpus asks whether a feature exists by asking `(e), not all and (e)` -- which under two-valued logic says yes for every unknown feature. The bug would have been invisible without the corpus |
 | [ ] | D106 | `!important` is `!` and `important` at the OUTERMOST level, and the parser is what takes it off the value | Three defects, all invisible to the declaration-list corpus and all found by the one-value one: it was matched inside blocks, it checked for *a* delim and *an* ident rather than for `!` and `important`, and the trimming was the harness's. Truncating the events at the `!` is also the only way `foo: 9000 ! /**/ IMPORTant` reaches the same value as `foo: 9000 !important` |
 | [ ] | D105 | The singular parse entries differ from the plural ones by their REFUSAL, not their parsing | `parse a component value` consumes one and then requires the input to be over; `4px 4px` is two and so is not one. Writing them as "consume one, then check" rather than as separate parsers is what keeps them agreeing with the plural three |
 | [ ] | D104 | Every parse event's aux is a TOKEN INDEX, and for a while four of them were not | `pe-block` and `pe-body` carried the opener's kind, `pe-prelude` and `pe-qualified` carried nothing, and `pe-important` carried an index into the event stream. An index yields the kind and the kind does not yield the index -- and a consumer that wants to re-read a block, compile a prelude or find where a value ends needs all three |
