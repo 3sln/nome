@@ -507,7 +507,7 @@ live with it.
 ### Ports
 - [x] **P2.1 — `Blob`.** Done in P1.3a (nome `3c79e57`): the tag, big-endian
   readers in four languages, and the Java signedness trap demonstrated.
-- [~] **P2.2 — `Resource`, scheme-dispatched** (SPEC §5.3). Port landed in four
+- [x] **P2.2 — `Resource`, scheme-dispatched** (SPEC §5.3). Port landed in four
   languages: `file:` and a `test:` scheme, an **unregistered scheme refused by
   name** rather than answering an empty blob, and no network scheme registered.
   - [x] **The port is reached from the HOST side, not from kin**, and that is a
@@ -582,11 +582,49 @@ live with it.
     - `kin/dataurl.kin` — the processor, which runs on a PARSED URL because
       the standard says so and because it matters: `data:,X#X` carries one
       byte and not three.
-  - [ ] **Still to do**: a real registry (config-driven rather than a fixed
-    dispatch), the per-run cache, and deny distinct from absent. All three are
-    host-side — a registry is a map of closures, a cache is owned storage, and
-    a denial is a policy — so unlike the three above they are written four
-    times on purpose.
+  - [x] **The registry, the cache, and deny distinct from absent.** Host-side
+    in four languages — a registry is a map of closures, a cache is owned
+    storage and a denial is a policy, and none of the three survives a
+    vocabulary with no allocation and no closures. So this is the one part of
+    nome deliberately written four times, and `bb resources` is what replaces
+    the protection that not writing it four times would have given: **one
+    scenario, four implementations, one answer line.**
+
+    `config.resolver("org", …)` is SPEC §5.3's own spelling and is the API.
+    `get(reference)` resolves against the base **through kin's URL parser**,
+    dispatches on the resolved URL's scheme, and caches by that URL.
+
+    **An `Outcome` and not an `Option`**, which is rule 5: `Found`, `Absent`,
+    `Denied`, `Failed`, `NoResolver`, `BadUrl`. "This exists and you may not
+    have it" and "there is nothing here" are different facts about a document,
+    and a pipeline that conflated them could not tell a permissions bug from a
+    typo. Go's is a struct rather than an interface for the same reason — a
+    nil interface would make a resolver that forgot to answer look like one
+    that found nothing.
+
+    **Every outcome is cached, not only the bytes.** "The same URL asked twice
+    answers the same bytes" is the same rule as "asked twice and denied twice";
+    a cache that only remembered successes would make a denial depend on how
+    many times it was asked. The scenario counts the resolver's calls, so the
+    gate sees the cache working rather than taking its word for it.
+
+    `data:` has no resolver and is not cached: the bytes are already in the
+    URL, so a second copy would double what a large inline image costs (D145).
+    The BYTES limit of SPEC §5.5 is charged in `get`, which is where every byte
+    enters — the spec says so in those words.
+
+    Both guards were defeated deliberately and seen red: removing Go's cache
+    lookup made its call count 8 against everyone else's 6, and making Rust's
+    `Denied` answer `Absent` put it against the other three.
+    - [x] **Rule 6 is documented and not coded**, which is the right place for
+      it. Whether `org://thing` is the same bytes tomorrow is the embedder's to
+      promise; nome guarantees that identical inputs give identical output and
+      says so rather than implying more.
+    - [x] **SPEC §5.3 rule 4 amended.** It said results are cached by resolved
+      URL, full stop. Two things were missing: that EVERY outcome is cached and
+      not only the successes, and that `data:` is an exception — its bytes are
+      in the URL, so the cache would hold a second copy of something already
+      held. Said in SPEC rather than diverged from silently.
   - [x] **A port originates its failure the way its language does.** The ports
     used to fail by UNWINDING — a panic in Rust and Go, an exception in Java
     and C#. Java and C# would do that anyway; it was wrong for the other two,
@@ -1283,7 +1321,10 @@ live with it.
 - [ ] **P2.19 — `@media`, `@supports`, `@container`.**
 - [ ] **P2.20 — The resolve phase.** Every referenced URL fetched; every image's
   intrinsic metadata; **the font set closure** (SPEC §2.1) so stage 2 never needs
-  a font it does not hold.
+  a font it does not hold. The registry it fetches through is P2.2's.
+  - [ ] **`<base href>` overrides the config's base URL** — SPEC §5.3 rule 3's
+    second half, left here because it needs a parsed document and P2.2 does
+    not have one.
 - [ ] **P2.21 — Font parsing in kin.** `sfnt`, `cmap`, `glyf`, `CFF`, metrics.
   Produces the portable `Font` the resource table carries.
 - [ ] **P2.21a — `@font-face` and webfont loading.** `src` descriptor lists with
@@ -1549,6 +1590,9 @@ would rather kin stayed still).
 | [ ] | D144 | An IPv4 number that OVERFLOWS saturates; it does not fail | `0x100000000` is a perfectly good number, and the reason the address is refused is that it does not fit in four bytes. Failing in the number parser made `ends in a number` answer false, which made it a domain name — accepted, where the standard refuses it |
 | [ ] | D145 | `data:` is a DECODING and not a fetch, so it lives in kin and not in the registry | SPEC §5.3 dispatches by scheme and `data:` is the one scheme with nothing to dispatch to — the bytes are already in the URL. Putting it behind a resolver would mean four hand-written base64 decoders, and an image inlined in a document is decoded by every target |
 | [ ] | D146 | MIME type parsing and serialization are their own kin module, not part of the `data:` processor | A `Content-Type` header carries one too, and P2.20's resolve phase will want it. The `data:` corpus is mostly a test of it already: 72 rows, and the ones that fail first are about parameter quoting rather than about `data:` |
+| [ ] | D147 | The resource registry is written FOUR TIMES on purpose, and `bb resources` is what replaces the protection that costs | A registry is a map of closures, a cache is owned storage and a denial is a policy; none survives a vocabulary with no allocation and no closures. One scenario, four implementations, one answer line — and every line of the scenario is one of SPEC §5.3's rules being asked a question it could get wrong |
+| [ ] | D148 | A resolver answers an OUTCOME, not an option: found, absent, denied, failed, no-resolver, bad-URL | SPEC §5.3 rule 5 — denial is distinct from absence, and a policy hook that conflates them cannot be audited. Go's is a struct rather than an interface for a second reason: a nil interface would make a resolver that forgot to answer look like one that found nothing |
+| [ ] | D149 | EVERY outcome is cached, not only the bytes | "The same URL asked twice answers the same bytes" (rule 4) is the same rule as "asked twice and denied twice". A cache that remembered only successes would make a denial depend on how many times it was asked — and the scenario counts resolver calls, so the gate sees the cache working rather than taking its word for it |
 | [ ] | D126 | The flattened tree answers a node's CHILDREN, not its successor | A flattened `next sibling` would have to know how the node was reached -- as a slot's assignment or as a plain child -- and there is nowhere to keep that. Children at a time needs no memory of the walk, and it is the shape layout wants: a box tree is built from a node's children |
 | [ ] | D125 | A slot's assignment is stored ONE WAY and derived the other | `slotof[n]` is the slot a node went to; a slot's list is the host's children whose `slotof` is that slot, in tree order. Storing the list as well would be storing the same fact twice, and two copies of a fact are a chance for them to disagree -- which is the bug an arena is supposed to make impossible |
 | [ ] | D124 | A pipeline's exit status is the gate, and reading its tail is not | The identity gate had been failing on the Rust arm for a commit, because `check … \| tail -3` shows three of four targets and the pipeline's status is `tail`'s. The rule is to read what the gate RETURNS; a gate whose output is skimmed is a gate that has been turned off |

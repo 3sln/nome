@@ -1,0 +1,172 @@
+#!/bin/sh
+# Do the four RESOURCE REGISTRIES agree? (SPEC 5.3)
+#
+#     kin/scripts/resources
+#
+# The registry is the one part of nome deliberately written four times: a
+# registry is a map of closures, a cache is owned storage and a denial is a
+# policy, and none of the three survives a vocabulary with no allocation and
+# no closures. So the usual protection -- one source, four outputs -- does not
+# apply, and this is what replaces it: one scenario, four implementations, one
+# answer line.
+#
+# THE SCENARIO IS THE SIX RULES. Every line of the answer is one of SPEC 5.3's
+# rules being asked a question it could get wrong:
+#
+#   1. an unregistered scheme is a named error, not an empty resource
+#   2. no network resolver is registered by default
+#   3. a relative reference resolves against the base, through kin's URL parser
+#   4. the same URL asked twice calls the resolver once
+#   5. denied and absent are different answers
+#   6. -- the embedder's, and not checkable here
+#
+# plus `data:`, which is a decoding and has no resolver at all (D145), and the
+# BYTES limit of SPEC 5.5, which is enforced where every byte enters.
+set -e
+cd "$(dirname "$0")/../.."
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/nome-res.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+
+./kin/scripts/emit > /dev/null
+
+# The one resource that is really on disk, so the `file:` path is exercised
+# rather than described.
+mkdir -p "$work/fixtures"
+printf 'on disk\n' > "$work/fixtures/note.txt"
+fixture="$work/fixtures/note.txt"
+
+fails=0
+answers=""
+report() {                      # report <target> <output>
+  printf '  %-6s %s\n' "$1" "$2"
+  answers="$answers
+$1|$2"
+}
+refused() {
+  echo "  FAIL $1 refused the registry:"
+  printf '%s\n' "$2" | sed 's/^/    /'
+  fails=$((fails+1))
+}
+
+# --- Rust -------------------------------------------------------------------
+mkdir -p "$work/rust/nome"
+cp gen/rust/nome/*.rs "$work/rust/nome/"
+cp host/rust/src/port.rs "$work/rust/port.rs"
+cp host/rust/src/resources.rs "$work/rust/resources.rs"
+( for m in bytes cells csstokens cssvalues sheet media props grammar values \
+           supports slots flat propname mediafeatures cssparse colornames \
+           selectors cmap url base64 mime dataurl tree tags dom entities \
+           fixpoint fragment gpos gsub hello ir stamp tokens tracks; do
+    echo "pub mod $m;"
+  done ) > "$work/rust/nome.rs"
+cp kin/scripts/resources.rs "$work/rust/main.rs"
+if build=$(cd "$work/rust" && rustc -O -o prog main.rs 2>&1); then
+  if out=$(cd "$work/rust" && ./prog "$fixture" 2>&1); then
+    report rust "$out"
+  else
+    refused rust "$out"
+  fi
+else
+  refused rust "$build"
+fi
+
+# --- Go ---------------------------------------------------------------------
+mkdir -p "$work/go/port" "$work/go/resources"
+cp host/go/port/port.go "$work/go/port/port.go"
+cp host/go/resources/resources.go "$work/go/resources/resources.go"
+for m in url base64 mime dataurl; do
+  mkdir -p "$work/go/$m"
+  cp "gen/go/$m/$m.go" "$work/go/$m/"
+done
+printf 'module nome\n\ngo 1.21\n' > "$work/go/go.mod"
+cp kin/scripts/resources.go "$work/go/main.go"
+if build=$(cd "$work/go" && go build -o prog . 2>&1); then
+  if out=$(cd "$work/go" && ./prog "$fixture" 2>&1); then
+    report go "$out"
+  else
+    refused go "$out"
+  fi
+else
+  refused go "$build"
+fi
+
+# --- Java -------------------------------------------------------------------
+# THE SAME TWO PLACES `check` LOOKS, and in the same order: `JAVA_HOME` on
+# this box points at a JDK whose `bin` is somewhere else, so trusting it alone
+# skipped the JVM silently -- which is the failure a four-way gate exists to
+# avoid, one level up.
+JDK="${NOME_JDK:-/opt/homebrew/opt/openjdk}"
+[ -x "$JDK/bin/javac" ] || JDK=$(/usr/libexec/java_home 2>/dev/null || true)
+if [ -x "$JDK/bin/javac" ]; then
+  mkdir -p "$work/java/nome"
+  cp gen/java/nome/Url.java gen/java/nome/Base64.java gen/java/nome/Mime.java \
+     gen/java/nome/Dataurl.java host/java/nome/Port.java \
+     host/java/nome/Resources.java "$work/java/nome/"
+  cp kin/scripts/resources.java "$work/java/Main.java"
+  if build=$(cd "$work/java" && "$JDK/bin/javac" -d . nome/Port.java nome/Url.java \
+        nome/Base64.java nome/Mime.java nome/Dataurl.java nome/Resources.java \
+        Main.java 2>&1); then
+    if out=$(cd "$work/java" && "$JDK/bin/java" Main "$fixture" 2>&1); then
+      report java "$out"
+    else
+      refused java "$out"
+    fi
+  else
+    refused java "$build"
+  fi
+else
+  echo "  SKIP java -- no JDK"
+fi
+
+# --- C# ---------------------------------------------------------------------
+if command -v dotnet > /dev/null 2>&1; then
+  mkdir -p "$work/cs"
+  cp gen/csharp/Nome/Url.cs gen/csharp/Nome/Base64.cs gen/csharp/Nome/Mime.cs \
+     gen/csharp/Nome/Dataurl.cs host/csharp/Nome/Port.cs \
+     host/csharp/Nome/Resources.cs "$work/cs/"
+  cp kin/scripts/resources.cs "$work/cs/Program.cs"
+  cat > "$work/cs/cs.csproj" <<'PROJ'
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>res</AssemblyName>
+    <RootNamespace>res</RootNamespace>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+</Project>
+PROJ
+  if out=$(cd "$work/cs" && DOTNET_NOLOGO=1 dotnet run -v q -- "$fixture" 2>&1); then
+    report csharp "$(printf '%s' "$out" | tail -1)"
+  else
+    refused csharp "$out"
+  fi
+else
+  echo "  SKIP csharp -- no dotnet"
+fi
+
+# --- the comparison ---------------------------------------------------------
+want=""
+for line in $(printf '%s' "$answers" | sed -n '2,$p' | tr ' ' '~'); do
+  target=$(printf '%s' "$line" | cut -d'|' -f1)
+  ans=$(printf '%s' "$line" | cut -d'|' -f2- | tr '~' ' ')
+  if [ -z "$want" ]; then
+    want="$ans"
+  elif [ "$ans" != "$want" ]; then
+    echo "  FAIL $target answers differently"
+    fails=$((fails+1))
+  fi
+done
+ran=$(printf '%s' "$answers" | sed -n '2,$p' | grep -c . || true)
+[ "$fails" -eq 0 ] || exit 1
+# HOW MANY ACTUALLY RAN, printed every time. A target that skips is not a
+# target that agrees, and `the four registries answer the same` over one
+# answer is the sentence this line exists to stop.
+echo "  ok   $ran of 4 registries ran, and they answer the same"
+if [ "$ran" -lt 2 ]; then
+  echo "  FAIL fewer than two targets ran, so nothing was compared"
+  exit 1
+fi

@@ -944,6 +944,14 @@ Six rules, each a decision:
    inside an `org://` document stays inside that scheme.
 4. **Results are cached by resolved URL for the run.** The same URL asked twice
    answers the same bytes, which serves determinism (§7) and performance at once.
+   Every OUTCOME is cached and not only the successes: asked twice and denied
+   twice is the same rule, and a cache that remembered only bytes would make a
+   denial depend on how many times it was asked.
+
+   `data:` is the exception, and it is not one in substance: its bytes are in
+   the URL, so the cache would hold a second copy of something already held —
+   which for a large inline image is the whole point of not doing it. Decoding
+   is a pure function of the URL, so determinism does not need the cache here.
 5. **A resolver may deny**, and denial is distinct from absence: "this exists and
    you may not have it" and "there is nothing here" are different errors and a
    policy hook that conflates them cannot be audited.

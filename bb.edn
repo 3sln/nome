@@ -21,6 +21,8 @@
          :task (shell "kin/scripts/drift")}
   hosts {:doc "Do the four host trees agree, and do the call sites match?"
          :task (shell "kin/scripts/hosts")}
+  resources {:doc "Do the four resource registries answer the same? (SPEC 5.3)"
+             :task (shell "kin/scripts/resources")}
   shaping {:doc "Does nome's shaping agree with HarfBuzz, in bulk?"
            :task (shell "kin/scripts/shaping")}
   bench {:doc "Does going through kin cost anything? SPEC 10's third rule."
