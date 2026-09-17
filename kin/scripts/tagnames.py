@@ -100,6 +100,17 @@ param source track wbr
 
 IMPLIED = set("dd dt li optgroup option p rb rp rt rtc".split())
 
+# THE START TAGS THAT CLOSE AN OPEN PARAGRAPH, which is a much shorter list
+# than "special". `<noscript>` is special and does not close one; `<div>` is
+# special and does. Reading the two as the same list puts a `<noscript>` after
+# the paragraph it was written inside.
+CLOSES_P = set("""
+address article aside blockquote center details dialog dir div dl fieldset
+figcaption figure footer header hgroup main menu nav ol p search section
+summary ul h1 h2 h3 h4 h5 h6 pre listing form plaintext table hr xmp
+li dd dt
+""".split())
+
 # The start tags that BREAK OUT of foreign content: seeing one inside an <svg>
 # or a <math> pops back to HTML rather than nesting. `font` is conditional on
 # its attributes and is handled in the source.
@@ -123,10 +134,11 @@ def flags(n):
     if n in BREAKOUT: f |= 32
     if n in MATHML_TEXT: f |= 64
     if n in HTML_POINT: f |= 128
+    if n in CLOSES_P: f |= 256
     return f
 
 for group in (SPECIAL, FORMATTING, SCOPE, VOID, IMPLIED, BREAKOUT,
-              MATHML_TEXT, HTML_POINT, set(SVG_CASE)):
+              MATHML_TEXT, HTML_POINT, CLOSES_P, set(SVG_CASE)):
     missing = group - set(names)
     assert not missing, f"not in the name list: {sorted(missing)}"
 
@@ -235,6 +247,7 @@ print(f''';; The element names tree construction names -- all {len(names)} of th
 (defn ^:pub ^I32 flag-breakout [] (return 32))
 (defn ^:pub ^I32 flag-mathml-text [] (return 64))
 (defn ^:pub ^I32 flag-html-point [] (return 128))
+(defn ^:pub ^I32 flag-closes-p [] (return 256))
 
 (defn ^:pub ^I32 tag-has [^I32 tag ^I32 flag]
   (comment "Is `tag` in the category `flag` names? A tag of -1 -- a custom")

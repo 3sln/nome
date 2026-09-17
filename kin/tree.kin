@@ -32,7 +32,7 @@
                               text-len text-eq]]
             [nome.cells :refer [insert-at remove-at index-of]]
             [nome.tags :refer [tag-id-blob tag-has tag-name-len tag-name-at
-                               flag-special flag-void
+                               flag-special flag-void flag-closes-p
                                flag-scope flag-implied
                                tag-body tag-br tag-dd tag-dt tag-head
                                tag-html tag-li tag-p tag-form tag-button
@@ -1580,7 +1580,7 @@
       ;; INSIDE FOREIGN CONTENT IT IS A REAL CDATA SECTION, and its content
       ;; is the source text less `[CDATA[` and `]]`.
       (let [^I32 at (text-span text b (+ (stg st (st-a)) 7)
-                               (- (stg st (st-b)) 9) 0)
+                               (- (stg st (st-b)) 9) 2)
             ^I32 parent (insert-parent nodes stack st)
             ^I32 mark (insert-mark nodes stack st)]
         (insert-run nodes stack at (text-len text at) parent mark)
@@ -1659,9 +1659,8 @@
 (defn ^I32 close-p-if-open-for [^I32 tag ^:mut ^Cells nodes ^:mut ^Cells stack]
   (comment "A void element closes an open paragraph only where the spec says")
   (comment "so -- `<hr>` does, `<br>` does not.")
-  (if (== (tag-has tag (flag-special)) 1)
-    (if (!= tag (tag-br))
-      (close-p-if-open nodes stack)))
+  (if (== (tag-has tag (flag-closes-p)) 1)
+    (close-p-if-open nodes stack))
   (return 0))
 
 (defn ^I32 pop-option [^:mut ^Cells nodes ^:mut ^Cells stack]
@@ -1856,9 +1855,11 @@
         (insert-element b nodes attrs text stack toks st)
         (sts st (st-frameset-ok) 0)
         (return 0)))
-  ;; A SPECIAL ELEMENT CLOSES AN OPEN PARAGRAPH and an ordinary one does not,
-  ;; which is the whole of the `<div>` / `<span>` difference here.
-  (if (== (tag-has tag (flag-special)) 1)
+  ;; THE TAGS THAT CLOSE AN OPEN PARAGRAPH ARE THEIR OWN LIST, and a much
+  ;; shorter one than "special": `<div>` closes a paragraph and `<noscript>`
+  ;; does not, though both are special. Reading the two as one list put every
+  ;; `<noscript>` after the paragraph it was written inside.
+  (if (== (tag-has tag (flag-closes-p)) 1)
     (close-p-if-open nodes stack)
     (reconstruct-afe nodes attrs text stack afe st))
   (insert-element b nodes attrs text stack toks st)
@@ -2034,8 +2035,14 @@
   (sts st (st-mode) (m-in-table))
   (return 1))
 
-(defn ^I32 close-cell [^:mut ^Cells nodes ^:mut ^Cells stack ^:mut ^Cells st]
+(defn ^I32 close-cell [^:mut ^Cells nodes ^:mut ^Cells stack ^:mut ^Cells st
+                      ^:mut ^Cells afe]
   (comment "\"Close the cell\": whichever of `td` or `th` is open.")
+  (comment "")
+  (comment "AND CLEAR THE FORMATTING LIST TO ITS MARKER, which the cell")
+  (comment "pushed when it opened. Without it a `<b>` outside a table is")
+  (comment "reconstructed again after the table closes, and `<b><table><td>`")
+  (comment "ends with an element the document never had.")
   (let [^:mut ^I32 which (tag-td)]
     (if (== (in-scope nodes stack (tag-td) (sc-table)) 0)
       (set which (tag-th)))
@@ -2043,6 +2050,7 @@
       (return 0))
     (implied-end-tags nodes stack -1)
     (pop-through nodes stack which)
+    (afe-clear afe)
     (sts st (st-mode) (m-in-row))
     (return 1)))
 
@@ -2260,14 +2268,14 @@
           (if (== tag (tag-colgroup)) (return 0))
           (if (== tag (tag-html)) (return 0))
           (if (== tag (tag-table))
-            (return (close-cell nodes stack st)))
+            (return (close-cell nodes stack st afe)))
           (if (== (is-section tag) 1)
-            (return (close-cell nodes stack st)))
+            (return (close-cell nodes stack st afe)))
           (if (== tag (tag-tr))
-            (return (close-cell nodes stack st)))))
+            (return (close-cell nodes stack st afe)))))
     (if (== k (t-start))
       (if (== (starts-a-row tag) 1)
-        (return (close-cell nodes stack st))))
+        (return (close-cell nodes stack st afe))))
     (return (mode-in-body b nodes attrs text stack st afe toks))))
 
 (defn ^I32 mode-in-caption [^Blob b ^:mut ^Cells nodes ^:mut ^Cells attrs
@@ -2429,7 +2437,12 @@
                 (if (== (stg st (st-self)) 1)
                   (pop-node stack))
                 (return 0)))
-          (return 0)))
+          ;; AND ANYTHING ELSE IS THE `in body` RULES. A `<select>` used to
+          ;; drop everything it did not recognise; it now takes content, and
+          ;; `<select><b><option>` nests the way it reads. Derived from the
+          ;; WPT corpus -- tests1.dat is explicit about `<b>` being inserted
+          ;; AND going on the formatting list, which only `in body` does.
+          (return (mode-in-body b nodes attrs text stack st afe toks))))
     (if (== k (t-end))
       (do (if (== tag (tag-optgroup))
             (do (pop-optgroup nodes stack)
@@ -2443,7 +2456,7 @@
           (if (== tag (tag-template))
             (do (close-template nodes stack st afe)
                 (return 0)))
-          (return 0)))
+          (return (mode-in-body b nodes attrs text stack st afe toks))))
     (return 0)))
 
 (defn ^I32 select-table-part [^I32 tag]

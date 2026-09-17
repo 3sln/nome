@@ -2020,7 +2020,7 @@ func modeForeign(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cell
 	var k int32 = Stg(st, StKind())
 	var tag int32 = Stg(st, StTag())
 	if k == tCdataDecl() {
-		var at int32 = dom.TextSpan(text, b, Stg(st, StA())+7, Stg(st, StB())-9, 0)
+		var at int32 = dom.TextSpan(text, b, Stg(st, StA())+7, Stg(st, StB())-9, 2)
 		var parent int32 = InsertParent(nodes, stack, st)
 		var mark int32 = InsertMark(nodes, stack, st)
 		InsertRun(nodes, stack, at, dom.TextLen(text, at), parent, mark)
@@ -2128,10 +2128,8 @@ func closeListItem(nodes *port.Cells, stack *port.Cells, tag int32) int32 {
 func closePIfOpenFor(tag int32, nodes *port.Cells, stack *port.Cells) int32 {
 	// A void element closes an open paragraph only where the spec says
 	// so -- `<hr>` does, `<br>` does not.
-	if tags.TagHas(tag, tags.FlagSpecial()) == 1 {
-		if tag != tags.TagBr() {
-			closePIfOpen(nodes, stack)
-		}
+	if tags.TagHas(tag, tags.FlagClosesP()) == 1 {
+		closePIfOpen(nodes, stack)
 	}
 	return 0
 }
@@ -2390,7 +2388,7 @@ func bodyStart(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells,
 		Sts(st, StFramesetOk(), 0)
 		return 0
 	}
-	if tags.TagHas(tag, tags.FlagSpecial()) == 1 {
+	if tags.TagHas(tag, tags.FlagClosesP()) == 1 {
 		closePIfOpen(nodes, stack)
 	} else {
 		ReconstructAfe(nodes, attrs, text, stack, afe, st)
@@ -2604,8 +2602,13 @@ func leaveCaption(nodes *port.Cells, stack *port.Cells, st *port.Cells) int32 {
 	return 1
 }
 
-func closeCell(nodes *port.Cells, stack *port.Cells, st *port.Cells) int32 {
+func closeCell(nodes *port.Cells, stack *port.Cells, st *port.Cells, afe *port.Cells) int32 {
 	// "Close the cell": whichever of `td` or `th` is open.
+	//
+	// AND CLEAR THE FORMATTING LIST TO ITS MARKER, which the cell
+	// pushed when it opened. Without it a `<b>` outside a table is
+	// reconstructed again after the table closes, and `<b><table><td>`
+	// ends with an element the document never had.
 	var which int32 = tags.TagTd()
 	if InScope(nodes, stack, tags.TagTd(), ScTable()) == 0 {
 		which = tags.TagTh()
@@ -2615,6 +2618,7 @@ func closeCell(nodes *port.Cells, stack *port.Cells, st *port.Cells) int32 {
 	}
 	ImpliedEndTags(nodes, stack, -1)
 	PopThrough(nodes, stack, which)
+	AfeClear(afe)
 	Sts(st, StMode(), MInRow())
 	return 1
 }
@@ -2909,18 +2913,18 @@ func modeInCell(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells
 			return 0
 		}
 		if tag == tags.TagTable() {
-			return closeCell(nodes, stack, st)
+			return closeCell(nodes, stack, st, afe)
 		}
 		if isSection(tag) == 1 {
-			return closeCell(nodes, stack, st)
+			return closeCell(nodes, stack, st, afe)
 		}
 		if tag == tags.TagTr() {
-			return closeCell(nodes, stack, st)
+			return closeCell(nodes, stack, st, afe)
 		}
 	}
 	if k == tStart() {
 		if startsARow(tag) == 1 {
-			return closeCell(nodes, stack, st)
+			return closeCell(nodes, stack, st, afe)
 		}
 	}
 	return modeInBody(b, nodes, attrs, text, stack, st, afe, toks)
@@ -3128,7 +3132,7 @@ func modeInSelect(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cel
 			}
 			return 0
 		}
-		return 0
+		return modeInBody(b, nodes, attrs, text, stack, st, afe, toks)
 	}
 	if k == tEnd() {
 		if tag == tags.TagOptgroup() {
@@ -3147,7 +3151,7 @@ func modeInSelect(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cel
 			closeTemplate(nodes, stack, st, afe)
 			return 0
 		}
-		return 0
+		return modeInBody(b, nodes, attrs, text, stack, st, afe, toks)
 	}
 	return 0
 }

@@ -1853,7 +1853,7 @@ public static class Tree {
         int k = Stg(st, StKind());
         int tag = Stg(st, StTag());
         if (k == TCdataDecl()) {
-            int at = Dom.TextSpan(text, b, Stg(st, StA()) + 7, Stg(st, StB()) - 9, 0);
+            int at = Dom.TextSpan(text, b, Stg(st, StA()) + 7, Stg(st, StB()) - 9, 2);
             int parent = InsertParent(nodes, stack, st);
             int mark = InsertMark(nodes, stack, st);
             InsertRun(nodes, stack, at, Dom.TextLen(text, at), parent, mark);
@@ -1957,10 +1957,8 @@ public static class Tree {
     internal static int ClosePIfOpenFor(int tag, nome.Port.Cells nodes, nome.Port.Cells stack) {
         // A void element closes an open paragraph only where the spec says
         // so -- `<hr>` does, `<br>` does not.
-        if (Tags.TagHas(tag, Tags.FlagSpecial()) == 1) {
-            if (tag != Tags.TagBr()) {
-                ClosePIfOpen(nodes, stack);
-            }
+        if (Tags.TagHas(tag, Tags.FlagClosesP()) == 1) {
+            ClosePIfOpen(nodes, stack);
         }
         return 0;
     }
@@ -2214,7 +2212,7 @@ public static class Tree {
             Sts(st, StFramesetOk(), 0);
             return 0;
         }
-        if (Tags.TagHas(tag, Tags.FlagSpecial()) == 1) {
+        if (Tags.TagHas(tag, Tags.FlagClosesP()) == 1) {
             ClosePIfOpen(nodes, stack);
         } else {
             ReconstructAfe(nodes, attrs, text, stack, afe, st);
@@ -2419,8 +2417,13 @@ public static class Tree {
         Sts(st, StMode(), MInTable());
         return 1;
     }
-    internal static int CloseCell(nome.Port.Cells nodes, nome.Port.Cells stack, nome.Port.Cells st) {
+    internal static int CloseCell(nome.Port.Cells nodes, nome.Port.Cells stack, nome.Port.Cells st, nome.Port.Cells afe) {
         // "Close the cell": whichever of `td` or `th` is open.
+        // 
+        // AND CLEAR THE FORMATTING LIST TO ITS MARKER, which the cell
+        // pushed when it opened. Without it a `<b>` outside a table is
+        // reconstructed again after the table closes, and `<b><table><td>`
+        // ends with an element the document never had.
         int which = Tags.TagTd();
         if (InScope(nodes, stack, Tags.TagTd(), ScTable()) == 0) {
             which = Tags.TagTh();
@@ -2430,6 +2433,7 @@ public static class Tree {
         }
         ImpliedEndTags(nodes, stack, -1);
         PopThrough(nodes, stack, which);
+        AfeClear(afe);
         Sts(st, StMode(), MInRow());
         return 1;
     }
@@ -2718,18 +2722,18 @@ public static class Tree {
                 return 0;
             }
             if (tag == Tags.TagTable()) {
-                return CloseCell(nodes, stack, st);
+                return CloseCell(nodes, stack, st, afe);
             }
             if (IsSection(tag) == 1) {
-                return CloseCell(nodes, stack, st);
+                return CloseCell(nodes, stack, st, afe);
             }
             if (tag == Tags.TagTr()) {
-                return CloseCell(nodes, stack, st);
+                return CloseCell(nodes, stack, st, afe);
             }
         }
         if (k == TStart()) {
             if (StartsARow(tag) == 1) {
-                return CloseCell(nodes, stack, st);
+                return CloseCell(nodes, stack, st, afe);
             }
         }
         return ModeInBody(b, nodes, attrs, text, stack, st, afe, toks);
@@ -2932,7 +2936,7 @@ public static class Tree {
                 }
                 return 0;
             }
-            return 0;
+            return ModeInBody(b, nodes, attrs, text, stack, st, afe, toks);
         }
         if (k == TEnd()) {
             if (tag == Tags.TagOptgroup()) {
@@ -2951,7 +2955,7 @@ public static class Tree {
                 CloseTemplate(nodes, stack, st, afe);
                 return 0;
             }
-            return 0;
+            return ModeInBody(b, nodes, attrs, text, stack, st, afe, toks);
         }
         return 0;
     }

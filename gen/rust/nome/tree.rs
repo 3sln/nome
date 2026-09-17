@@ -1853,7 +1853,7 @@ pub(crate) fn mode_foreign(b: &[u8], mut nodes: &mut crate::port::Cells, mut att
     let k: i32 = stg(st, st_kind());
     let tag: i32 = stg(st, st_tag());
     if k == t_cdata_decl() {
-        let at: i32 = text_span(text, b, stg(st, st_a()) + 7, stg(st, st_b()) - 9, 0);
+        let at: i32 = text_span(text, b, stg(st, st_a()) + 7, stg(st, st_b()) - 9, 2);
         let parent: i32 = insert_parent(nodes, stack, st);
         let mark: i32 = insert_mark(nodes, stack, st);
         insert_run(nodes, stack, at, text_len(text, at), parent, mark);
@@ -1957,10 +1957,8 @@ pub(crate) fn close_list_item(mut nodes: &mut crate::port::Cells, mut stack: &mu
 pub(crate) fn close_p_if_open_for(tag: i32, mut nodes: &mut crate::port::Cells, mut stack: &mut crate::port::Cells) -> i32 {
     // A void element closes an open paragraph only where the spec says
     // so -- `<hr>` does, `<br>` does not.
-    if tag_has(tag, flag_special()) == 1 {
-        if tag != tag_br() {
-            close_p_if_open(nodes, stack);
-        }
+    if tag_has(tag, flag_closes_p()) == 1 {
+        close_p_if_open(nodes, stack);
     }
     return 0;
 }
@@ -2214,7 +2212,7 @@ pub(crate) fn body_start(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs
         sts(st, st_frameset_ok(), 0);
         return 0;
     }
-    if tag_has(tag, flag_special()) == 1 {
+    if tag_has(tag, flag_closes_p()) == 1 {
         close_p_if_open(nodes, stack);
     } else {
         reconstruct_afe(nodes, attrs, text, stack, afe, st);
@@ -2419,8 +2417,13 @@ pub(crate) fn leave_caption(mut nodes: &mut crate::port::Cells, mut stack: &mut 
     sts(st, st_mode(), m_in_table());
     return 1;
 }
-pub(crate) fn close_cell(mut nodes: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut st: &mut crate::port::Cells) -> i32 {
+pub(crate) fn close_cell(mut nodes: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut st: &mut crate::port::Cells, mut afe: &mut crate::port::Cells) -> i32 {
     // "Close the cell": whichever of `td` or `th` is open.
+    // 
+    // AND CLEAR THE FORMATTING LIST TO ITS MARKER, which the cell
+    // pushed when it opened. Without it a `<b>` outside a table is
+    // reconstructed again after the table closes, and `<b><table><td>`
+    // ends with an element the document never had.
     let mut which: i32 = tag_td();
     if in_scope(nodes, stack, tag_td(), sc_table()) == 0 {
         which = tag_th();
@@ -2430,6 +2433,7 @@ pub(crate) fn close_cell(mut nodes: &mut crate::port::Cells, mut stack: &mut cra
     }
     implied_end_tags(nodes, stack, -1);
     pop_through(nodes, stack, which);
+    afe_clear(afe);
     sts(st, st_mode(), m_in_row());
     return 1;
 }
@@ -2718,18 +2722,18 @@ pub(crate) fn mode_in_cell(b: &[u8], mut nodes: &mut crate::port::Cells, mut att
             return 0;
         }
         if tag == tag_table() {
-            return close_cell(nodes, stack, st);
+            return close_cell(nodes, stack, st, afe);
         }
         if is_section(tag) == 1 {
-            return close_cell(nodes, stack, st);
+            return close_cell(nodes, stack, st, afe);
         }
         if tag == tag_tr() {
-            return close_cell(nodes, stack, st);
+            return close_cell(nodes, stack, st, afe);
         }
     }
     if k == t_start() {
         if starts_a_row(tag) == 1 {
-            return close_cell(nodes, stack, st);
+            return close_cell(nodes, stack, st, afe);
         }
     }
     return mode_in_body(b, nodes, attrs, text, stack, st, afe, toks);
@@ -2932,7 +2936,7 @@ pub(crate) fn mode_in_select(b: &[u8], mut nodes: &mut crate::port::Cells, mut a
             }
             return 0;
         }
-        return 0;
+        return mode_in_body(b, nodes, attrs, text, stack, st, afe, toks);
     }
     if k == t_end() {
         if tag == tag_optgroup() {
@@ -2951,7 +2955,7 @@ pub(crate) fn mode_in_select(b: &[u8], mut nodes: &mut crate::port::Cells, mut a
             close_template(nodes, stack, st, afe);
             return 0;
         }
-        return 0;
+        return mode_in_body(b, nodes, attrs, text, stack, st, afe, toks);
     }
     return 0;
 }

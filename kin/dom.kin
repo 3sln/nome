@@ -283,11 +283,19 @@
 (defn ^:pub ^I32 text-push [^:mut ^Cells text ^I32 cp]
   (return (cells-push text cp)))
 
+(defn ^:pub ^I32 nul-fix [^I32 cp]
+  (if (== cp 0)
+    (return 65533))
+  (return cp))
+
 (defn ^:pub ^I32 text-span [^:mut ^Cells text ^Blob b ^I32 from ^I32 span
                             ^I32 lower]
   (comment "A run of the input, decoded into the text arena. Answers where it")
-  (comment "starts; the caller already knows nothing about how many cells it")
-  (comment "took, so `text-span-len` says.")
+  (comment "starts; `text-len` says how long it came out.")
+  (comment "")
+  (comment "`lower` is 0 for as-written, 1 for ASCII-lowercased, and 2 for")
+  (comment "as-written with a NUL replaced by U+FFFD -- which is what a CDATA")
+  (comment "section wants and nothing else does.")
   (let [^I32 at (cells-len text)
         ^I32 end (+ from span)
         ^:mut ^I32 i from]
@@ -296,7 +304,9 @@
             ^I32 cp (utf8-cp b i end)]
         (if (== lower 1)
           (cells-push text (lower-cp cp))
-          (cells-push text cp))
+          (if (== lower 2)
+            (cells-push text (nul-fix cp))
+            (cells-push text cp)))
         (set i (+ i size))))
     (return at)))
 

@@ -319,10 +319,19 @@ public final class Dom {
     public static int textPush(nome.Port.Cells text, int cp) {
         return nome.Port.cellsPush(text, cp);
     }
+    public static int nulFix(int cp) {
+        if (cp == 0) {
+            return 65533;
+        }
+        return cp;
+    }
     public static int textSpan(nome.Port.Cells text, byte[] b, int from, int span, int lower) {
         // A run of the input, decoded into the text arena. Answers where it
-        // starts; the caller already knows nothing about how many cells it
-        // took, so `text-span-len` says.
+        // starts; `text-len` says how long it came out.
+        // 
+        // `lower` is 0 for as-written, 1 for ASCII-lowercased, and 2 for
+        // as-written with a NUL replaced by U+FFFD -- which is what a CDATA
+        // section wants and nothing else does.
         int at = nome.Port.cellsLen(text);
         int end = from + span;
         int i = from;
@@ -331,6 +340,8 @@ public final class Dom {
             int cp = utf8Cp(b, i, end);
             if (lower == 1) {
                 nome.Port.cellsPush(text, lowerCp(cp));
+            } else if (lower == 2) {
+                nome.Port.cellsPush(text, nulFix(cp));
             } else {
                 nome.Port.cellsPush(text, cp);
             }

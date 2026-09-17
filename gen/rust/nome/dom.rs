@@ -316,10 +316,19 @@ pub fn utf8_cp(b: &[u8], i: i32, n: i32) -> i32 {
 pub fn text_push(mut text: &mut crate::port::Cells, cp: i32) -> i32 {
     return crate::port::cells_push(text, cp);
 }
+pub fn nul_fix(cp: i32) -> i32 {
+    if cp == 0 {
+        return 65533;
+    }
+    return cp;
+}
 pub fn text_span(mut text: &mut crate::port::Cells, b: &[u8], from: i32, span: i32, lower: i32) -> i32 {
     // A run of the input, decoded into the text arena. Answers where it
-    // starts; the caller already knows nothing about how many cells it
-    // took, so `text-span-len` says.
+    // starts; `text-len` says how long it came out.
+    // 
+    // `lower` is 0 for as-written, 1 for ASCII-lowercased, and 2 for
+    // as-written with a NUL replaced by U+FFFD -- which is what a CDATA
+    // section wants and nothing else does.
     let at: i32 = crate::port::cells_len(text);
     let end: i32 = from + span;
     let mut i: i32 = from;
@@ -328,6 +337,8 @@ pub fn text_span(mut text: &mut crate::port::Cells, b: &[u8], from: i32, span: i
         let cp: i32 = utf8_cp(b, i, end);
         if lower == 1 {
             crate::port::cells_push(text, lower_cp(cp));
+        } else if lower == 2 {
+            crate::port::cells_push(text, nul_fix(cp));
         } else {
             crate::port::cells_push(text, cp);
         }

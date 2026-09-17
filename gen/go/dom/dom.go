@@ -373,10 +373,20 @@ func TextPush(text *port.Cells, cp int32) int32 {
 	return port.CellsPush(text, cp)
 }
 
+func NulFix(cp int32) int32 {
+	if cp == 0 {
+		return 65533
+	}
+	return cp
+}
+
 func TextSpan(text *port.Cells, b []byte, from int32, span int32, lower int32) int32 {
 	// A run of the input, decoded into the text arena. Answers where it
-	// starts; the caller already knows nothing about how many cells it
-	// took, so `text-span-len` says.
+	// starts; `text-len` says how long it came out.
+	//
+	// `lower` is 0 for as-written, 1 for ASCII-lowercased, and 2 for
+	// as-written with a NUL replaced by U+FFFD -- which is what a CDATA
+	// section wants and nothing else does.
 	var at int32 = port.CellsLen(text)
 	var end int32 = from + span
 	var i int32 = from
@@ -385,6 +395,8 @@ func TextSpan(text *port.Cells, b []byte, from int32, span int32, lower int32) i
 		var cp int32 = Utf8Cp(b, i, end)
 		if lower == 1 {
 			port.CellsPush(text, LowerCp(cp))
+		} else if lower == 2 {
+			port.CellsPush(text, NulFix(cp))
 		} else {
 			port.CellsPush(text, cp)
 		}

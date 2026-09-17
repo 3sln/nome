@@ -1853,7 +1853,7 @@ public final class Tree {
         int k = stg(st, stKind());
         int tag = stg(st, stTag());
         if (k == tCdataDecl()) {
-            int at = Dom.textSpan(text, b, stg(st, stA()) + 7, stg(st, stB()) - 9, 0);
+            int at = Dom.textSpan(text, b, stg(st, stA()) + 7, stg(st, stB()) - 9, 2);
             int parent = insertParent(nodes, stack, st);
             int mark = insertMark(nodes, stack, st);
             insertRun(nodes, stack, at, Dom.textLen(text, at), parent, mark);
@@ -1957,10 +1957,8 @@ public final class Tree {
     public static int closePIfOpenFor(int tag, nome.Port.Cells nodes, nome.Port.Cells stack) {
         // A void element closes an open paragraph only where the spec says
         // so -- `<hr>` does, `<br>` does not.
-        if (Tags.tagHas(tag, Tags.flagSpecial()) == 1) {
-            if (tag != Tags.tagBr()) {
-                closePIfOpen(nodes, stack);
-            }
+        if (Tags.tagHas(tag, Tags.flagClosesP()) == 1) {
+            closePIfOpen(nodes, stack);
         }
         return 0;
     }
@@ -2214,7 +2212,7 @@ public final class Tree {
             sts(st, stFramesetOk(), 0);
             return 0;
         }
-        if (Tags.tagHas(tag, Tags.flagSpecial()) == 1) {
+        if (Tags.tagHas(tag, Tags.flagClosesP()) == 1) {
             closePIfOpen(nodes, stack);
         } else {
             reconstructAfe(nodes, attrs, text, stack, afe, st);
@@ -2419,8 +2417,13 @@ public final class Tree {
         sts(st, stMode(), mInTable());
         return 1;
     }
-    public static int closeCell(nome.Port.Cells nodes, nome.Port.Cells stack, nome.Port.Cells st) {
+    public static int closeCell(nome.Port.Cells nodes, nome.Port.Cells stack, nome.Port.Cells st, nome.Port.Cells afe) {
         // "Close the cell": whichever of `td` or `th` is open.
+        // 
+        // AND CLEAR THE FORMATTING LIST TO ITS MARKER, which the cell
+        // pushed when it opened. Without it a `<b>` outside a table is
+        // reconstructed again after the table closes, and `<b><table><td>`
+        // ends with an element the document never had.
         int which = Tags.tagTd();
         if (inScope(nodes, stack, Tags.tagTd(), scTable()) == 0) {
             which = Tags.tagTh();
@@ -2430,6 +2433,7 @@ public final class Tree {
         }
         impliedEndTags(nodes, stack, -1);
         popThrough(nodes, stack, which);
+        afeClear(afe);
         sts(st, stMode(), mInRow());
         return 1;
     }
@@ -2718,18 +2722,18 @@ public final class Tree {
                 return 0;
             }
             if (tag == Tags.tagTable()) {
-                return closeCell(nodes, stack, st);
+                return closeCell(nodes, stack, st, afe);
             }
             if (isSection(tag) == 1) {
-                return closeCell(nodes, stack, st);
+                return closeCell(nodes, stack, st, afe);
             }
             if (tag == Tags.tagTr()) {
-                return closeCell(nodes, stack, st);
+                return closeCell(nodes, stack, st, afe);
             }
         }
         if (k == tStart()) {
             if (startsARow(tag) == 1) {
-                return closeCell(nodes, stack, st);
+                return closeCell(nodes, stack, st, afe);
             }
         }
         return modeInBody(b, nodes, attrs, text, stack, st, afe, toks);
@@ -2932,7 +2936,7 @@ public final class Tree {
                 }
                 return 0;
             }
-            return 0;
+            return modeInBody(b, nodes, attrs, text, stack, st, afe, toks);
         }
         if (k == tEnd()) {
             if (tag == Tags.tagOptgroup()) {
@@ -2951,7 +2955,7 @@ public final class Tree {
                 closeTemplate(nodes, stack, st, afe);
                 return 0;
             }
-            return 0;
+            return modeInBody(b, nodes, attrs, text, stack, st, afe, toks);
         }
         return 0;
     }
