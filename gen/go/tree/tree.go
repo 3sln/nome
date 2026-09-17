@@ -65,8 +65,12 @@ func StSelf() int32 {
 	return 13
 }
 
-func StateSize() int32 {
+func StFoster() int32 {
 	return 14
+}
+
+func StateSize() int32 {
+	return 15
 }
 
 func Stg(st *port.Cells, f int32) int32 {
@@ -86,6 +90,7 @@ func StateInit(st *port.Cells) int32 {
 	}
 	port.CellsSet(st, StMode(), 0)
 	port.CellsSet(st, StFramesetOk(), 1)
+	port.CellsSet(st, StFoster(), 0)
 	return 0
 }
 
@@ -115,6 +120,38 @@ func MInBody() int32 {
 
 func MText() int32 {
 	return 7
+}
+
+func MInTable() int32 {
+	return 8
+}
+
+func MInCaption() int32 {
+	return 10
+}
+
+func MInColumnGroup() int32 {
+	return 11
+}
+
+func MInTableBody() int32 {
+	return 12
+}
+
+func MInRow() int32 {
+	return 13
+}
+
+func MInCell() int32 {
+	return 14
+}
+
+func MInSelect() int32 {
+	return 15
+}
+
+func MInSelectInTable() int32 {
+	return 16
 }
 
 func MAfterBody() int32 {
@@ -212,25 +249,73 @@ func PopNode(stack *port.Cells) int32 {
 	return top
 }
 
-func InScope(nodes *port.Cells, stack *port.Cells, tag int32, extra int32) int32 {
+func ScDefault() int32 {
+	return 0
+}
+
+func ScButton() int32 {
+	return 1
+}
+
+func ScList() int32 {
+	return 2
+}
+
+func ScTable() int32 {
+	return 3
+}
+
+func scopeStops(t int32, kind int32) int32 {
+	// Does `t` end a scope walk of this kind?
+	//
+	// TABLE SCOPE IS NOT THE DEFAULT ONE WITH SOMETHING ADDED, it is a
+	// much SMALLER set -- only `html`, `table` and `template` -- which
+	// is what lets `</table>` reach past a `<p>` that the default scope
+	// would have stopped at. The other three are the default plus one
+	// or two elements each.
+	if kind == ScTable() {
+		if t == tags.TagHtml() {
+			return 1
+		}
+		if t == tags.TagTable() {
+			return 1
+		}
+		if t == tags.TagTemplate() {
+			return 1
+		}
+		return 0
+	}
+	if tags.TagHas(t, tags.FlagScope()) == 1 {
+		return 1
+	}
+	if kind == ScButton() {
+		if t == tags.TagButton() {
+			return 1
+		}
+	}
+	if kind == ScList() {
+		if t == tags.TagOl() {
+			return 1
+		}
+		if t == tags.TagUl() {
+			return 1
+		}
+	}
+	return 0
+}
+
+func InScope(nodes *port.Cells, stack *port.Cells, tag int32, kind int32) int32 {
 	// "Has an element in scope". Walks down from the current node and
 	// stops at the first SCOPING element -- which is why the walk is
 	// not simply a search: `<table><p>` does not put the `p` in the
 	// table's scope, and closing a `p` there must not reach past it.
-	//
-	// `extra` is one more tag the caller wants treated as a boundary,
-	// or -1. That is how the spec's button and list-item variants
-	// differ from the default one -- by a single added element each.
 	var i int32 = port.CellsLen(stack) - 1
 	for i >= 0 {
 		var t int32 = dom.NodeAt(nodes, port.CellsAt(stack, i), dom.NfTag())
 		if t == tag {
 			return 1
 		}
-		if t == extra {
-			return 0
-		}
-		if tags.TagHas(t, tags.FlagScope()) == 1 {
+		if scopeStops(t, kind) == 1 {
 			return 0
 		}
 		i -= 1
@@ -331,22 +416,97 @@ func AddAttrs(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, 
 	return 0
 }
 
+func lastTable(nodes *port.Cells, stack *port.Cells) int32 {
+	// The stack position of the innermost `table`, or -1.
+	var i int32 = port.CellsLen(stack) - 1
+	for i >= 0 {
+		if dom.NodeAt(nodes, port.CellsAt(stack, i), dom.NfTag()) == tags.TagTable() {
+			return i
+		}
+		i -= 1
+	}
+	return -1
+}
+
+func FosterInto(nodes *port.Cells, stack *port.Cells) int32 {
+	// FOSTER PARENTING: where a node goes when it would otherwise land
+	// inside a table but is not allowed to.
+	//
+	// `<table>x</table>` puts the `x` BEFORE the table, not in it, and
+	// that is not an error recovery detail -- it is what makes a stray
+	// character in a table render where an author would expect. This
+	// is the half that answers which parent; `foster-mark` answers
+	// which sibling to go in front of.
+	var ti int32 = lastTable(nodes, stack)
+	if ti < 0 {
+		return port.CellsAt(stack, 0)
+	}
+	var t int32 = port.CellsAt(stack, ti)
+	var p int32 = dom.NodeAt(nodes, t, dom.NfParent())
+	if p >= 0 {
+		return p
+	}
+	if ti > 0 {
+		return port.CellsAt(stack, ti-1)
+	}
+	return port.CellsAt(stack, 0)
+}
+
+func FosterMark(nodes *port.Cells, stack *port.Cells) int32 {
+	// The table to insert in front of, or -1 to append.
+	var ti int32 = lastTable(nodes, stack)
+	if ti < 0 {
+		return -1
+	}
+	var t int32 = port.CellsAt(stack, ti)
+	if dom.NodeAt(nodes, t, dom.NfParent()) >= 0 {
+		return t
+	}
+	return -1
+}
+
+func InsertParent(nodes *port.Cells, stack *port.Cells, st *port.Cells) int32 {
+	// "The appropriate place for inserting a node" -- which is the
+	// current node unless foster parenting says otherwise.
+	if Stg(st, StFoster()) == 1 {
+		return FosterInto(nodes, stack)
+	}
+	return Current(stack)
+}
+
+func InsertMark(nodes *port.Cells, stack *port.Cells, st *port.Cells) int32 {
+	if Stg(st, StFoster()) == 1 {
+		return FosterMark(nodes, stack)
+	}
+	return -1
+}
+
 func InsertElement(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, toks *port.Cells, st *port.Cells) int32 {
 	// "Insert an HTML element for the token": create it from the token
 	// in the state cells, attach it to the current node, and push it.
 	var ns int32 = dom.TextSpan(text, b, Stg(st, StA()), Stg(st, StB()), 1)
 	var nl int32 = dom.TextLen(text, ns)
 	var el int32 = dom.NewElement(nodes, ns, nl, Stg(st, StTag()), dom.NsHtml())
-	var parent int32 = Current(stack)
+	var parent int32 = InsertParent(nodes, stack, st)
+	var mark int32 = InsertMark(nodes, stack, st)
 	if parent >= 0 {
-		dom.AppendChild(nodes, parent, el)
+		dom.InsertBefore(nodes, parent, el, mark)
 	}
 	AddAttrs(b, nodes, attrs, text, toks, el, Stg(st, StAttrs()), Stg(st, StAttrsEnd()))
 	port.CellsPush(stack, el)
 	return el
 }
 
-func InsertRun(nodes *port.Cells, stack *port.Cells, at int32, span int32) int32 {
+func runNeighbour(nodes *port.Cells, parent int32, mark int32) int32 {
+	// The node a run of characters could extend: whatever sits
+	// immediately before where this one is going.
+	if mark < 0 {
+		return dom.NodeAt(nodes, parent, dom.NfLast())
+	}
+	return dom.NodeAt(nodes, mark, dom.NfPrev())
+}
+
+func InsertRun(nodes *port.Cells, stack *port.Cells, at int32, span int32, parent int32, mark int32) int32 {
 	// A run ALREADY in the text arena becomes character data under the
 	// current node.
 	//
@@ -355,11 +515,10 @@ func InsertRun(nodes *port.Cells, stack *port.Cells, at int32, span int32) int32
 	// otherwise. Two character tokens in a row are contiguous in the
 	// arena -- nothing else pushes between them -- so the cheap test
 	// is also the complete one.
-	var parent int32 = Current(stack)
 	if parent < 0 {
 		return -1
 	}
-	var tail int32 = dom.NodeAt(nodes, parent, dom.NfLast())
+	var tail int32 = runNeighbour(nodes, parent, mark)
 	if tail >= 0 {
 		if dom.NodeAt(nodes, tail, dom.NfKind()) == dom.NkText() {
 			var s int32 = dom.NodeAt(nodes, tail, dom.NfStart())
@@ -371,19 +530,21 @@ func InsertRun(nodes *port.Cells, stack *port.Cells, at int32, span int32) int32
 		}
 	}
 	var tn int32 = dom.NewNode(nodes, dom.NkText(), at, span)
-	dom.AppendChild(nodes, parent, tn)
+	dom.InsertBefore(nodes, parent, tn, mark)
 	return tn
 }
 
 func InsertChars(b []byte, nodes *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells) int32 {
 	// The character token in the state cells, into the tree.
 	var at int32 = port.CellsLen(text)
+	var parent int32 = InsertParent(nodes, stack, st)
+	var mark int32 = InsertMark(nodes, stack, st)
 	if Stg(st, StKind()) == tCharref() {
 		dom.TextPush(text, Stg(st, StA()))
 	} else {
 		dom.TextSpan(text, b, Stg(st, StA()), Stg(st, StB()), 0)
 	}
-	return InsertRun(nodes, stack, at, dom.TextLen(text, at))
+	return InsertRun(nodes, stack, at, dom.TextLen(text, at), parent, mark)
 }
 
 func ifParent(given int32, fallback int32) int32 {
@@ -691,6 +852,52 @@ func modeText(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, 
 	return 1
 }
 
+func isCell(tag int32) int32 {
+	if tag == tags.TagTd() {
+		return 1
+	}
+	if tag == tags.TagTh() {
+		return 1
+	}
+	return 0
+}
+
+func isSection(tag int32) int32 {
+	if tag == tags.TagTbody() {
+		return 1
+	}
+	if tag == tags.TagTfoot() {
+		return 1
+	}
+	if tag == tags.TagThead() {
+		return 1
+	}
+	return 0
+}
+
+func startsARow(tag int32) int32 {
+	// The start tags that end whatever table part is open.
+	if tag == tags.TagCaption() {
+		return 1
+	}
+	if tag == tags.TagCol() {
+		return 1
+	}
+	if tag == tags.TagColgroup() {
+		return 1
+	}
+	if isSection(tag) == 1 {
+		return 1
+	}
+	if tag == tags.TagTr() {
+		return 1
+	}
+	if isCell(tag) == 1 {
+		return 1
+	}
+	return 0
+}
+
 func closeP(nodes *port.Cells, stack *port.Cells) int32 {
 	// "Close a p element" -- implied end tags except for `p`, then pop
 	// through it.
@@ -703,7 +910,7 @@ func closePIfOpen(nodes *port.Cells, stack *port.Cells) int32 {
 	// "If the stack has a p element in BUTTON scope, close it." Button
 	// scope and not the default one: a `<button>` fences a paragraph in,
 	// so `<button><p>x` and then `<p>y` makes two paragraphs.
-	if InScope(nodes, stack, tags.TagP(), tags.TagButton()) == 1 {
+	if InScope(nodes, stack, tags.TagP(), ScButton()) == 1 {
 		closeP(nodes, stack)
 	}
 	return 0
@@ -812,6 +1019,42 @@ func closePIfOpenFor(tag int32, nodes *port.Cells, stack *port.Cells) int32 {
 	return 0
 }
 
+func popOption(nodes *port.Cells, stack *port.Cells) int32 {
+	if CurrentTag(nodes, stack) == tags.TagOption() {
+		PopNode(stack)
+	}
+	return 0
+}
+
+func popOptgroup(nodes *port.Cells, stack *port.Cells) int32 {
+	popOption(nodes, stack)
+	if CurrentTag(nodes, stack) == tags.TagOptgroup() {
+		PopNode(stack)
+	}
+	return 0
+}
+
+func selectModeFor(mode int32) int32 {
+	// A `<select>` inside a table gets its own mode, so that a `<td>`
+	// can still reach in and close it.
+	if mode == MInTable() {
+		return MInSelectInTable()
+	}
+	if mode == MInCaption() {
+		return MInSelectInTable()
+	}
+	if mode == MInTableBody() {
+		return MInSelectInTable()
+	}
+	if mode == MInRow() {
+		return MInSelectInTable()
+	}
+	if mode == MInCell() {
+		return MInSelectInTable()
+	}
+	return MInSelect()
+}
+
 func bodyStart(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, toks *port.Cells, tag int32) int32 {
 	if tag == tags.TagHtml() {
 		return 0
@@ -899,8 +1142,53 @@ func bodyStart(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells,
 		InsertElement(b, nodes, attrs, text, stack, toks, st)
 		return 0
 	}
+	if tag == tags.TagSelect() {
+		InsertElement(b, nodes, attrs, text, stack, toks, st)
+		Sts(st, StFramesetOk(), 0)
+		var next int32 = selectModeFor(Stg(st, StMode()))
+		Sts(st, StMode(), next)
+		return 0
+	}
+	if tag == tags.TagOption() {
+		popOption(nodes, stack)
+		InsertElement(b, nodes, attrs, text, stack, toks, st)
+		return 0
+	}
+	if tag == tags.TagOptgroup() {
+		popOptgroup(nodes, stack)
+		InsertElement(b, nodes, attrs, text, stack, toks, st)
+		return 0
+	}
+	if tag == tags.TagTable() {
+		closePIfOpen(nodes, stack)
+		InsertElement(b, nodes, attrs, text, stack, toks, st)
+		Sts(st, StFramesetOk(), 0)
+		Sts(st, StMode(), MInTable())
+		return 0
+	}
+	if tag == tags.TagCaption() {
+		return 0
+	}
+	if tag == tags.TagCol() {
+		return 0
+	}
+	if tag == tags.TagColgroup() {
+		return 0
+	}
+	if tag == tags.TagFrame() {
+		return 0
+	}
+	if isSection(tag) == 1 {
+		return 0
+	}
+	if isCell(tag) == 1 {
+		return 0
+	}
+	if tag == tags.TagTr() {
+		return 0
+	}
 	if tag == tags.TagButton() {
-		if InScope(nodes, stack, tags.TagButton(), -1) == 1 {
+		if InScope(nodes, stack, tags.TagButton(), ScDefault()) == 1 {
 			ImpliedEndTags(nodes, stack, -1)
 			PopThrough(nodes, stack, tags.TagButton())
 		}
@@ -931,28 +1219,28 @@ func bodyEnd(nodes *port.Cells, stack *port.Cells, st *port.Cells, tag int32) in
 		return 1
 	}
 	if tag == tags.TagP() {
-		if InScope(nodes, stack, tags.TagP(), tags.TagButton()) == 0 {
+		if InScope(nodes, stack, tags.TagP(), ScButton()) == 0 {
 			return 2
 		}
 		closeP(nodes, stack)
 		return 0
 	}
 	if isHeading(tag) == 1 {
-		if InScope(nodes, stack, tag, -1) == 1 {
+		if InScope(nodes, stack, tag, ScDefault()) == 1 {
 			ImpliedEndTags(nodes, stack, -1)
 			PopThrough(nodes, stack, tag)
 		}
 		return 0
 	}
 	if tag == tags.TagLi() {
-		if InScope(nodes, stack, tags.TagLi(), tags.TagOl()) == 1 {
+		if InScope(nodes, stack, tags.TagLi(), ScList()) == 1 {
 			ImpliedEndTags(nodes, stack, tags.TagLi())
 			PopThrough(nodes, stack, tags.TagLi())
 		}
 		return 0
 	}
 	if tags.TagHas(tag, tags.FlagSpecial()) == 1 {
-		if InScope(nodes, stack, tag, -1) == 1 {
+		if InScope(nodes, stack, tag, ScDefault()) == 1 {
 			ImpliedEndTags(nodes, stack, -1)
 			PopThrough(nodes, stack, tag)
 		}
@@ -1050,6 +1338,695 @@ func modeAfterAfterBody(b []byte, nodes *port.Cells, attrs *port.Cells, text *po
 	return anythingElseTo(st, MInBody())
 }
 
+func clearTo(nodes *port.Cells, stack *port.Cells, kind int32) int32 {
+	// "Clear the stack back to a table / table body / table row
+	// context": pop until the current node is one that can hold what
+	// is about to be inserted. `html` and `template` stop it too, so a
+	// malformed document cannot pop the stack empty.
+	var more int32 = 1
+	for more == 1 {
+		var t int32 = CurrentTag(nodes, stack)
+		if t < 0 {
+			more = 0
+		} else if t == tags.TagHtml() {
+			more = 0
+		} else if t == tags.TagTemplate() {
+			more = 0
+		} else if kind == 0 {
+			if t == tags.TagTable() {
+				more = 0
+			} else {
+				PopNode(stack)
+			}
+		} else if kind == 1 {
+			if isSection(t) == 1 {
+				more = 0
+			} else {
+				PopNode(stack)
+			}
+		} else if t == tags.TagTr() {
+			more = 0
+		} else {
+			PopNode(stack)
+		}
+	}
+	return 0
+}
+
+func ResetMode(nodes *port.Cells, stack *port.Cells, st *port.Cells) int32 {
+	// "Reset the insertion mode appropriately": read the mode back OFF
+	// the stack. Every path out of a table ends here, because where a
+	// `</table>` leaves the parser depends entirely on what it was
+	// nested in -- which the stack is the only record of.
+	var i int32 = port.CellsLen(stack) - 1
+	for i >= 0 {
+		var t int32 = dom.NodeAt(nodes, port.CellsAt(stack, i), dom.NfTag())
+		if isCell(t) == 1 {
+			Sts(st, StMode(), MInCell())
+			return 0
+		}
+		if t == tags.TagTr() {
+			Sts(st, StMode(), MInRow())
+			return 0
+		}
+		if isSection(t) == 1 {
+			Sts(st, StMode(), MInTableBody())
+			return 0
+		}
+		if t == tags.TagCaption() {
+			Sts(st, StMode(), MInCaption())
+			return 0
+		}
+		if t == tags.TagColgroup() {
+			Sts(st, StMode(), MInColumnGroup())
+			return 0
+		}
+		if t == tags.TagTable() {
+			Sts(st, StMode(), MInTable())
+			return 0
+		}
+		if t == tags.TagHead() {
+			Sts(st, StMode(), MInBody())
+			return 0
+		}
+		if t == tags.TagBody() {
+			Sts(st, StMode(), MInBody())
+			return 0
+		}
+		i -= 1
+	}
+	Sts(st, StMode(), MInBody())
+	return 0
+}
+
+func synthElement(nodes *port.Cells, text *port.Cells, stack *port.Cells, tag int32) int32 {
+	// An element the TABLE STRUCTURE implies and the document never
+	// wrote: the `tbody` around a bare `<tr>`, the `tr` around a bare
+	// `<td>`. The token is then reprocessed, which is how it lands
+	// inside what was just made for it.
+	var at int32 = SynthName(text, tag)
+	var el int32 = dom.NewElement(nodes, at, tags.TagNameLen(tag), tag, dom.NsHtml())
+	var parent int32 = Current(stack)
+	if parent >= 0 {
+		dom.AppendChild(nodes, parent, el)
+	}
+	port.CellsPush(stack, el)
+	return el
+}
+
+func leaveSection(nodes *port.Cells, stack *port.Cells, st *port.Cells) int32 {
+	// Out of a `tbody` and back to the table, with the token to be
+	// reprocessed there.
+	if InScope(nodes, stack, tags.TagTbody(), ScTable()) == 0 {
+		if InScope(nodes, stack, tags.TagThead(), ScTable()) == 0 {
+			if InScope(nodes, stack, tags.TagTfoot(), ScTable()) == 0 {
+				return 0
+			}
+		}
+	}
+	clearTo(nodes, stack, 1)
+	PopNode(stack)
+	Sts(st, StMode(), MInTable())
+	return 1
+}
+
+func leaveRow(nodes *port.Cells, stack *port.Cells, st *port.Cells) int32 {
+	if InScope(nodes, stack, tags.TagTr(), ScTable()) == 0 {
+		return 0
+	}
+	clearTo(nodes, stack, 2)
+	PopNode(stack)
+	Sts(st, StMode(), MInTableBody())
+	return 1
+}
+
+func leaveCaption(nodes *port.Cells, stack *port.Cells, st *port.Cells) int32 {
+	// Out of a `<caption>` and back to the table, reprocessing there.
+	if InScope(nodes, stack, tags.TagCaption(), ScTable()) == 0 {
+		return 0
+	}
+	ImpliedEndTags(nodes, stack, -1)
+	PopThrough(nodes, stack, tags.TagCaption())
+	Sts(st, StMode(), MInTable())
+	return 1
+}
+
+func closeCell(nodes *port.Cells, stack *port.Cells, st *port.Cells) int32 {
+	// "Close the cell": whichever of `td` or `th` is open.
+	var which int32 = tags.TagTd()
+	if InScope(nodes, stack, tags.TagTd(), ScTable()) == 0 {
+		which = tags.TagTh()
+	}
+	if InScope(nodes, stack, which, ScTable()) == 0 {
+		return 0
+	}
+	ImpliedEndTags(nodes, stack, -1)
+	PopThrough(nodes, stack, which)
+	Sts(st, StMode(), MInRow())
+	return 1
+}
+
+func closeTablePart(nodes *port.Cells, stack *port.Cells, st *port.Cells, tag int32, kind int32, mode int32) int32 {
+	// If `tag` is in table scope: clear back, pop it, and take the mode
+	// given. Answers whether it happened, which is also whether the
+	// token that asked should be reprocessed.
+	if InScope(nodes, stack, tag, ScTable()) == 0 {
+		return 0
+	}
+	clearTo(nodes, stack, kind)
+	PopNode(stack)
+	Sts(st, StMode(), mode)
+	return 1
+}
+
+func inTableElse(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, toks *port.Cells) int32 {
+	// "Anything else" in a table: do what `in body` would, but with
+	// foster parenting ON -- so whatever it inserts lands beside the
+	// table rather than inside it.
+	Sts(st, StFoster(), 1)
+	var r int32 = modeInBody(b, nodes, attrs, text, stack, st, toks)
+	Sts(st, StFoster(), 0)
+	return r
+}
+
+func modeInTable(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, toks *port.Cells) int32 {
+	var k int32 = Stg(st, StKind())
+	var tag int32 = Stg(st, StTag())
+	if k == tComment() {
+		InsertComment(b, nodes, text, stack, st, -1)
+		return 0
+	}
+	if k == tDoctype() {
+		return 0
+	}
+	if k == tText() {
+		if wsOnly(b, Stg(st, StA()), Stg(st, StB())) == 1 {
+			InsertChars(b, nodes, text, stack, st)
+			return 0
+		}
+		return inTableElse(b, nodes, attrs, text, stack, st, toks)
+	}
+	if k == tCharref() {
+		return inTableElse(b, nodes, attrs, text, stack, st, toks)
+	}
+	if k == tStart() {
+		if tag == tags.TagCaption() {
+			clearTo(nodes, stack, 0)
+			InsertElement(b, nodes, attrs, text, stack, toks, st)
+			Sts(st, StMode(), MInCaption())
+			return 0
+		}
+		if tag == tags.TagColgroup() {
+			clearTo(nodes, stack, 0)
+			InsertElement(b, nodes, attrs, text, stack, toks, st)
+			Sts(st, StMode(), MInColumnGroup())
+			return 0
+		}
+		if tag == tags.TagCol() {
+			clearTo(nodes, stack, 0)
+			synthElement(nodes, text, stack, tags.TagColgroup())
+			Sts(st, StMode(), MInColumnGroup())
+			return 1
+		}
+		if isSection(tag) == 1 {
+			clearTo(nodes, stack, 0)
+			InsertElement(b, nodes, attrs, text, stack, toks, st)
+			Sts(st, StMode(), MInTableBody())
+			return 0
+		}
+		if tag == tags.TagTr() {
+			clearTo(nodes, stack, 0)
+			synthElement(nodes, text, stack, tags.TagTbody())
+			Sts(st, StMode(), MInTableBody())
+			return 1
+		}
+		if isCell(tag) == 1 {
+			clearTo(nodes, stack, 0)
+			synthElement(nodes, text, stack, tags.TagTbody())
+			Sts(st, StMode(), MInTableBody())
+			return 1
+		}
+		if tag == tags.TagTable() {
+			if InScope(nodes, stack, tags.TagTable(), ScTable()) == 0 {
+				return 0
+			}
+			PopThrough(nodes, stack, tags.TagTable())
+			ResetMode(nodes, stack, st)
+			return 1
+		}
+		if tag == tags.TagStyle() {
+			return headRawText(b, nodes, attrs, text, stack, st, toks)
+		}
+		if tag == tags.TagScript() {
+			return headRawText(b, nodes, attrs, text, stack, st, toks)
+		}
+		if tag == tags.TagInput() {
+			InsertElement(b, nodes, attrs, text, stack, toks, st)
+			PopNode(stack)
+			return 0
+		}
+	}
+	if k == tEnd() {
+		if tag == tags.TagTable() {
+			if InScope(nodes, stack, tags.TagTable(), ScTable()) == 0 {
+				return 0
+			}
+			PopThrough(nodes, stack, tags.TagTable())
+			ResetMode(nodes, stack, st)
+			return 0
+		}
+		if tag == tags.TagBody() {
+			return 0
+		}
+		if tag == tags.TagCaption() {
+			return 0
+		}
+		if tag == tags.TagCol() {
+			return 0
+		}
+		if tag == tags.TagColgroup() {
+			return 0
+		}
+		if tag == tags.TagHtml() {
+			return 0
+		}
+		if isSection(tag) == 1 {
+			return 0
+		}
+		if isCell(tag) == 1 {
+			return 0
+		}
+		if tag == tags.TagTr() {
+			return 0
+		}
+	}
+	if k == tEof() {
+		return 0
+	}
+	return inTableElse(b, nodes, attrs, text, stack, st, toks)
+}
+
+func modeInTableBody(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, toks *port.Cells) int32 {
+	var k int32 = Stg(st, StKind())
+	var tag int32 = Stg(st, StTag())
+	if k == tStart() {
+		if tag == tags.TagTr() {
+			clearTo(nodes, stack, 1)
+			InsertElement(b, nodes, attrs, text, stack, toks, st)
+			Sts(st, StMode(), MInRow())
+			return 0
+		}
+		if isCell(tag) == 1 {
+			clearTo(nodes, stack, 1)
+			synthElement(nodes, text, stack, tags.TagTr())
+			Sts(st, StMode(), MInRow())
+			return 1
+		}
+		if startsARow(tag) == 1 {
+			return leaveSection(nodes, stack, st)
+		}
+	}
+	if k == tEnd() {
+		if isSection(tag) == 1 {
+			if InScope(nodes, stack, tag, ScTable()) == 0 {
+				return 0
+			}
+			clearTo(nodes, stack, 1)
+			PopNode(stack)
+			Sts(st, StMode(), MInTable())
+			return 0
+		}
+		if tag == tags.TagTable() {
+			return leaveSection(nodes, stack, st)
+		}
+		if tag == tags.TagBody() {
+			return 0
+		}
+		if tag == tags.TagCaption() {
+			return 0
+		}
+		if tag == tags.TagCol() {
+			return 0
+		}
+		if tag == tags.TagColgroup() {
+			return 0
+		}
+		if tag == tags.TagHtml() {
+			return 0
+		}
+		if isCell(tag) == 1 {
+			return 0
+		}
+		if tag == tags.TagTr() {
+			return 0
+		}
+	}
+	return modeInTable(b, nodes, attrs, text, stack, st, toks)
+}
+
+func modeInRow(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, toks *port.Cells) int32 {
+	var k int32 = Stg(st, StKind())
+	var tag int32 = Stg(st, StTag())
+	if k == tStart() {
+		if isCell(tag) == 1 {
+			clearTo(nodes, stack, 2)
+			InsertElement(b, nodes, attrs, text, stack, toks, st)
+			Sts(st, StMode(), MInCell())
+			return 0
+		}
+		if startsARow(tag) == 1 {
+			return leaveRow(nodes, stack, st)
+		}
+	}
+	if k == tEnd() {
+		if tag == tags.TagTr() {
+			if InScope(nodes, stack, tags.TagTr(), ScTable()) == 0 {
+				return 0
+			}
+			clearTo(nodes, stack, 2)
+			PopNode(stack)
+			Sts(st, StMode(), MInTableBody())
+			return 0
+		}
+		if tag == tags.TagTable() {
+			return leaveRow(nodes, stack, st)
+		}
+		if isSection(tag) == 1 {
+			if InScope(nodes, stack, tag, ScTable()) == 0 {
+				return 0
+			}
+			return leaveRow(nodes, stack, st)
+		}
+		if tag == tags.TagBody() {
+			return 0
+		}
+		if tag == tags.TagCaption() {
+			return 0
+		}
+		if tag == tags.TagCol() {
+			return 0
+		}
+		if tag == tags.TagColgroup() {
+			return 0
+		}
+		if tag == tags.TagHtml() {
+			return 0
+		}
+		if isCell(tag) == 1 {
+			return 0
+		}
+	}
+	return modeInTable(b, nodes, attrs, text, stack, st, toks)
+}
+
+func modeInCell(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, toks *port.Cells) int32 {
+	var k int32 = Stg(st, StKind())
+	var tag int32 = Stg(st, StTag())
+	if k == tEnd() {
+		if isCell(tag) == 1 {
+			if InScope(nodes, stack, tag, ScTable()) == 0 {
+				return 0
+			}
+			ImpliedEndTags(nodes, stack, -1)
+			PopThrough(nodes, stack, tag)
+			Sts(st, StMode(), MInRow())
+			return 0
+		}
+		if tag == tags.TagBody() {
+			return 0
+		}
+		if tag == tags.TagCaption() {
+			return 0
+		}
+		if tag == tags.TagCol() {
+			return 0
+		}
+		if tag == tags.TagColgroup() {
+			return 0
+		}
+		if tag == tags.TagHtml() {
+			return 0
+		}
+		if tag == tags.TagTable() {
+			return closeCell(nodes, stack, st)
+		}
+		if isSection(tag) == 1 {
+			return closeCell(nodes, stack, st)
+		}
+		if tag == tags.TagTr() {
+			return closeCell(nodes, stack, st)
+		}
+	}
+	if k == tStart() {
+		if startsARow(tag) == 1 {
+			return closeCell(nodes, stack, st)
+		}
+	}
+	return modeInBody(b, nodes, attrs, text, stack, st, toks)
+}
+
+func modeInCaption(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, toks *port.Cells) int32 {
+	var k int32 = Stg(st, StKind())
+	var tag int32 = Stg(st, StTag())
+	if k == tEnd() {
+		if tag == tags.TagCaption() {
+			if InScope(nodes, stack, tags.TagCaption(), ScTable()) == 0 {
+				return 0
+			}
+			ImpliedEndTags(nodes, stack, -1)
+			PopThrough(nodes, stack, tags.TagCaption())
+			Sts(st, StMode(), MInTable())
+			return 0
+		}
+		if tag == tags.TagTable() {
+			return leaveCaption(nodes, stack, st)
+		}
+		if tag == tags.TagBody() {
+			return 0
+		}
+		if tag == tags.TagCol() {
+			return 0
+		}
+		if tag == tags.TagColgroup() {
+			return 0
+		}
+		if tag == tags.TagHtml() {
+			return 0
+		}
+		if isCell(tag) == 1 {
+			return 0
+		}
+		if isSection(tag) == 1 {
+			return 0
+		}
+		if tag == tags.TagTr() {
+			return 0
+		}
+	}
+	if k == tStart() {
+		if startsARow(tag) == 1 {
+			return leaveCaption(nodes, stack, st)
+		}
+	}
+	return modeInBody(b, nodes, attrs, text, stack, st, toks)
+}
+
+func modeInColumnGroup(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, toks *port.Cells) int32 {
+	var k int32 = Stg(st, StKind())
+	var tag int32 = Stg(st, StTag())
+	if k == tComment() {
+		InsertComment(b, nodes, text, stack, st, -1)
+		return 0
+	}
+	if k == tDoctype() {
+		return 0
+	}
+	if k == tText() {
+		if wsOnly(b, Stg(st, StA()), Stg(st, StB())) == 1 {
+			InsertChars(b, nodes, text, stack, st)
+			return 0
+		}
+	}
+	if k == tStart() {
+		if tag == tags.TagHtml() {
+			return 0
+		}
+		if tag == tags.TagCol() {
+			InsertElement(b, nodes, attrs, text, stack, toks, st)
+			PopNode(stack)
+			return 0
+		}
+	}
+	if k == tEnd() {
+		if tag == tags.TagColgroup() {
+			if CurrentTag(nodes, stack) != tags.TagColgroup() {
+				return 0
+			}
+			PopNode(stack)
+			Sts(st, StMode(), MInTable())
+			return 0
+		}
+		if tag == tags.TagCol() {
+			return 0
+		}
+	}
+	if CurrentTag(nodes, stack) != tags.TagColgroup() {
+		return 0
+	}
+	PopNode(stack)
+	Sts(st, StMode(), MInTable())
+	return 1
+}
+
+func inSelectScope(nodes *port.Cells, stack *port.Cells) int32 {
+	// "Has a select in select scope", which is the INVERTED form of
+	// every other scope test: everything is a boundary except `option`
+	// and `optgroup`. A select is either the current thing or it is not
+	// reachable at all.
+	var i int32 = port.CellsLen(stack) - 1
+	for i >= 0 {
+		var t int32 = dom.NodeAt(nodes, port.CellsAt(stack, i), dom.NfTag())
+		if t == tags.TagSelect() {
+			return 1
+		}
+		if t != tags.TagOption() {
+			if t != tags.TagOptgroup() {
+				return 0
+			}
+		}
+		i -= 1
+	}
+	return 0
+}
+
+func leaveSelect(nodes *port.Cells, stack *port.Cells, st *port.Cells) int32 {
+	if inSelectScope(nodes, stack) == 0 {
+		return 0
+	}
+	PopThrough(nodes, stack, tags.TagSelect())
+	ResetMode(nodes, stack, st)
+	return 1
+}
+
+func modeInSelect(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, toks *port.Cells) int32 {
+	var k int32 = Stg(st, StKind())
+	var tag int32 = Stg(st, StTag())
+	if k == tComment() {
+		InsertComment(b, nodes, text, stack, st, -1)
+		return 0
+	}
+	if k == tDoctype() {
+		return 0
+	}
+	if k == tText() {
+		InsertChars(b, nodes, text, stack, st)
+		return 0
+	}
+	if k == tCharref() {
+		InsertChars(b, nodes, text, stack, st)
+		return 0
+	}
+	if k == tStart() {
+		if tag == tags.TagHtml() {
+			return 0
+		}
+		if tag == tags.TagOption() {
+			popOption(nodes, stack)
+			InsertElement(b, nodes, attrs, text, stack, toks, st)
+			return 0
+		}
+		if tag == tags.TagOptgroup() {
+			popOptgroup(nodes, stack)
+			InsertElement(b, nodes, attrs, text, stack, toks, st)
+			return 0
+		}
+		if tag == tags.TagHr() {
+			popOptgroup(nodes, stack)
+			InsertElement(b, nodes, attrs, text, stack, toks, st)
+			PopNode(stack)
+			return 0
+		}
+		if tag == tags.TagSelect() {
+			leaveSelect(nodes, stack, st)
+			return 0
+		}
+		if tag == tags.TagInput() {
+			return leaveSelect(nodes, stack, st)
+		}
+		if tag == tags.TagKeygen() {
+			return leaveSelect(nodes, stack, st)
+		}
+		if tag == tags.TagTextarea() {
+			return leaveSelect(nodes, stack, st)
+		}
+		if tag == tags.TagScript() {
+			return headRawText(b, nodes, attrs, text, stack, st, toks)
+		}
+		return 0
+	}
+	if k == tEnd() {
+		if tag == tags.TagOptgroup() {
+			popOptgroup(nodes, stack)
+			return 0
+		}
+		if tag == tags.TagOption() {
+			popOption(nodes, stack)
+			return 0
+		}
+		if tag == tags.TagSelect() {
+			leaveSelect(nodes, stack, st)
+			return 0
+		}
+		return 0
+	}
+	return 0
+}
+
+func selectTablePart(tag int32) int32 {
+	if tag == tags.TagCaption() {
+		return 1
+	}
+	if tag == tags.TagTable() {
+		return 1
+	}
+	if isSection(tag) == 1 {
+		return 1
+	}
+	if tag == tags.TagTr() {
+		return 1
+	}
+	if isCell(tag) == 1 {
+		return 1
+	}
+	return 0
+}
+
+func modeInSelectInTable(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, toks *port.Cells) int32 {
+	// A `<select>` inside a table, where the table parts reach IN and
+	// close it -- `<select><td>` ends the select, which is the one
+	// thing that can.
+	var k int32 = Stg(st, StKind())
+	var tag int32 = Stg(st, StTag())
+	if k == tStart() {
+		if selectTablePart(tag) == 1 {
+			PopThrough(nodes, stack, tags.TagSelect())
+			ResetMode(nodes, stack, st)
+			return 1
+		}
+	}
+	if k == tEnd() {
+		if selectTablePart(tag) == 1 {
+			if InScope(nodes, stack, tag, ScTable()) == 0 {
+				return 0
+			}
+			PopThrough(nodes, stack, tags.TagSelect())
+			ResetMode(nodes, stack, st)
+			return 1
+		}
+	}
+	return modeInSelect(b, nodes, attrs, text, stack, st, toks)
+}
+
 func tagEnd(toks *port.Cells, from int32, n int32) int32 {
 	// Where a tag's attribute tokens stop. A start tag is one token
 	// followed by a RUN of them -- names, value fragments, references,
@@ -1122,6 +2099,30 @@ func dispatch(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, 
 	}
 	if m == MText() {
 		return modeText(b, nodes, attrs, text, stack, st, toks)
+	}
+	if m == MInTable() {
+		return modeInTable(b, nodes, attrs, text, stack, st, toks)
+	}
+	if m == MInTableBody() {
+		return modeInTableBody(b, nodes, attrs, text, stack, st, toks)
+	}
+	if m == MInRow() {
+		return modeInRow(b, nodes, attrs, text, stack, st, toks)
+	}
+	if m == MInCell() {
+		return modeInCell(b, nodes, attrs, text, stack, st, toks)
+	}
+	if m == MInCaption() {
+		return modeInCaption(b, nodes, attrs, text, stack, st, toks)
+	}
+	if m == MInColumnGroup() {
+		return modeInColumnGroup(b, nodes, attrs, text, stack, st, toks)
+	}
+	if m == MInSelect() {
+		return modeInSelect(b, nodes, attrs, text, stack, st, toks)
+	}
+	if m == MInSelectInTable() {
+		return modeInSelectInTable(b, nodes, attrs, text, stack, st, toks)
 	}
 	if m == MAfterBody() {
 		return modeAfterBody(b, nodes, attrs, text, stack, st, toks)

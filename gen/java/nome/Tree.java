@@ -47,8 +47,11 @@ public final class Tree {
     public static int stSelf() {
         return 13;
     }
-    public static int stateSize() {
+    public static int stFoster() {
         return 14;
+    }
+    public static int stateSize() {
+        return 15;
     }
     public static int stg(nome.Port.Cells st, int f) {
         return nome.Port.cellsAt(st, f);
@@ -65,6 +68,7 @@ public final class Tree {
         }
         nome.Port.cellsSet(st, stMode(), 0);
         nome.Port.cellsSet(st, stFramesetOk(), 1);
+        nome.Port.cellsSet(st, stFoster(), 0);
         return 0;
     }
     public static int mInitial() {
@@ -87,6 +91,30 @@ public final class Tree {
     }
     public static int mText() {
         return 7;
+    }
+    public static int mInTable() {
+        return 8;
+    }
+    public static int mInCaption() {
+        return 10;
+    }
+    public static int mInColumnGroup() {
+        return 11;
+    }
+    public static int mInTableBody() {
+        return 12;
+    }
+    public static int mInRow() {
+        return 13;
+    }
+    public static int mInCell() {
+        return 14;
+    }
+    public static int mInSelect() {
+        return 15;
+    }
+    public static int mInSelectInTable() {
+        return 16;
     }
     public static int mAfterBody() {
         return 18;
@@ -166,25 +194,68 @@ public final class Tree {
         nome.Port.cellsDrop(stack, n - 1);
         return top;
     }
-    public static int inScope(nome.Port.Cells nodes, nome.Port.Cells stack, int tag, int extra) {
+    public static int scDefault() {
+        return 0;
+    }
+    public static int scButton() {
+        return 1;
+    }
+    public static int scList() {
+        return 2;
+    }
+    public static int scTable() {
+        return 3;
+    }
+    public static int scopeStops(int t, int kind) {
+        // Does `t` end a scope walk of this kind?
+        // 
+        // TABLE SCOPE IS NOT THE DEFAULT ONE WITH SOMETHING ADDED, it is a
+        // much SMALLER set -- only `html`, `table` and `template` -- which
+        // is what lets `</table>` reach past a `<p>` that the default scope
+        // would have stopped at. The other three are the default plus one
+        // or two elements each.
+        if (kind == scTable()) {
+            if (t == Tags.tagHtml()) {
+                return 1;
+            }
+            if (t == Tags.tagTable()) {
+                return 1;
+            }
+            if (t == Tags.tagTemplate()) {
+                return 1;
+            }
+            return 0;
+        }
+        if (Tags.tagHas(t, Tags.flagScope()) == 1) {
+            return 1;
+        }
+        if (kind == scButton()) {
+            if (t == Tags.tagButton()) {
+                return 1;
+            }
+        }
+        if (kind == scList()) {
+            if (t == Tags.tagOl()) {
+                return 1;
+            }
+            if (t == Tags.tagUl()) {
+                return 1;
+            }
+        }
+        return 0;
+    }
+    public static int inScope(nome.Port.Cells nodes, nome.Port.Cells stack, int tag, int kind) {
         // "Has an element in scope". Walks down from the current node and
         // stops at the first SCOPING element -- which is why the walk is
         // not simply a search: `<table><p>` does not put the `p` in the
         // table's scope, and closing a `p` there must not reach past it.
-        // 
-        // `extra` is one more tag the caller wants treated as a boundary,
-        // or -1. That is how the spec's button and list-item variants
-        // differ from the default one -- by a single added element each.
         int i = nome.Port.cellsLen(stack) - 1;
         while (i >= 0) {
             int t = Dom.nodeAt(nodes, nome.Port.cellsAt(stack, i), Dom.nfTag());
             if (t == tag) {
                 return 1;
             }
-            if (t == extra) {
-                return 0;
-            }
-            if (Tags.tagHas(t, Tags.flagScope()) == 1) {
+            if (scopeStops(t, kind) == 1) {
                 return 0;
             }
             i -= 1;
@@ -279,21 +350,90 @@ public final class Tree {
         }
         return 0;
     }
+    public static int lastTable(nome.Port.Cells nodes, nome.Port.Cells stack) {
+        // The stack position of the innermost `table`, or -1.
+        int i = nome.Port.cellsLen(stack) - 1;
+        while (i >= 0) {
+            if (Dom.nodeAt(nodes, nome.Port.cellsAt(stack, i), Dom.nfTag()) == Tags.tagTable()) {
+                return i;
+            }
+            i -= 1;
+        }
+        return -1;
+    }
+    public static int fosterInto(nome.Port.Cells nodes, nome.Port.Cells stack) {
+        // FOSTER PARENTING: where a node goes when it would otherwise land
+        // inside a table but is not allowed to.
+        // 
+        // `<table>x</table>` puts the `x` BEFORE the table, not in it, and
+        // that is not an error recovery detail -- it is what makes a stray
+        // character in a table render where an author would expect. This
+        // is the half that answers which parent; `foster-mark` answers
+        // which sibling to go in front of.
+        int ti = lastTable(nodes, stack);
+        if (ti < 0) {
+            return nome.Port.cellsAt(stack, 0);
+        }
+        int t = nome.Port.cellsAt(stack, ti);
+        int p = Dom.nodeAt(nodes, t, Dom.nfParent());
+        if (p >= 0) {
+            return p;
+        }
+        if (ti > 0) {
+            return nome.Port.cellsAt(stack, ti - 1);
+        }
+        return nome.Port.cellsAt(stack, 0);
+    }
+    public static int fosterMark(nome.Port.Cells nodes, nome.Port.Cells stack) {
+        // The table to insert in front of, or -1 to append.
+        int ti = lastTable(nodes, stack);
+        if (ti < 0) {
+            return -1;
+        }
+        int t = nome.Port.cellsAt(stack, ti);
+        if (Dom.nodeAt(nodes, t, Dom.nfParent()) >= 0) {
+            return t;
+        }
+        return -1;
+    }
+    public static int insertParent(nome.Port.Cells nodes, nome.Port.Cells stack, nome.Port.Cells st) {
+        // "The appropriate place for inserting a node" -- which is the
+        // current node unless foster parenting says otherwise.
+        if (stg(st, stFoster()) == 1) {
+            return fosterInto(nodes, stack);
+        }
+        return current(stack);
+    }
+    public static int insertMark(nome.Port.Cells nodes, nome.Port.Cells stack, nome.Port.Cells st) {
+        if (stg(st, stFoster()) == 1) {
+            return fosterMark(nodes, stack);
+        }
+        return -1;
+    }
     public static int insertElement(byte[] b, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells toks, nome.Port.Cells st) {
         // "Insert an HTML element for the token": create it from the token
         // in the state cells, attach it to the current node, and push it.
         int ns = Dom.textSpan(text, b, stg(st, stA()), stg(st, stB()), 1);
         int nl = Dom.textLen(text, ns);
         int el = Dom.newElement(nodes, ns, nl, stg(st, stTag()), Dom.nsHtml());
-        int parent = current(stack);
+        int parent = insertParent(nodes, stack, st);
+        int mark = insertMark(nodes, stack, st);
         if (parent >= 0) {
-            Dom.appendChild(nodes, parent, el);
+            Dom.insertBefore(nodes, parent, el, mark);
         }
         addAttrs(b, nodes, attrs, text, toks, el, stg(st, stAttrs()), stg(st, stAttrsEnd()));
         nome.Port.cellsPush(stack, el);
         return el;
     }
-    public static int insertRun(nome.Port.Cells nodes, nome.Port.Cells stack, int at, int span) {
+    public static int runNeighbour(nome.Port.Cells nodes, int parent, int mark) {
+        // The node a run of characters could extend: whatever sits
+        // immediately before where this one is going.
+        if (mark < 0) {
+            return Dom.nodeAt(nodes, parent, Dom.nfLast());
+        }
+        return Dom.nodeAt(nodes, mark, Dom.nfPrev());
+    }
+    public static int insertRun(nome.Port.Cells nodes, nome.Port.Cells stack, int at, int span, int parent, int mark) {
         // A run ALREADY in the text arena becomes character data under the
         // current node.
         // 
@@ -302,11 +442,10 @@ public final class Tree {
         // otherwise. Two character tokens in a row are contiguous in the
         // arena -- nothing else pushes between them -- so the cheap test
         // is also the complete one.
-        int parent = current(stack);
         if (parent < 0) {
             return -1;
         }
-        int tail = Dom.nodeAt(nodes, parent, Dom.nfLast());
+        int tail = runNeighbour(nodes, parent, mark);
         if (tail >= 0) {
             if (Dom.nodeAt(nodes, tail, Dom.nfKind()) == Dom.nkText()) {
                 int s = Dom.nodeAt(nodes, tail, Dom.nfStart());
@@ -318,18 +457,20 @@ public final class Tree {
             }
         }
         int tn = Dom.newNode(nodes, Dom.nkText(), at, span);
-        Dom.appendChild(nodes, parent, tn);
+        Dom.insertBefore(nodes, parent, tn, mark);
         return tn;
     }
     public static int insertChars(byte[] b, nome.Port.Cells nodes, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells st) {
         // The character token in the state cells, into the tree.
         int at = nome.Port.cellsLen(text);
+        int parent = insertParent(nodes, stack, st);
+        int mark = insertMark(nodes, stack, st);
         if (stg(st, stKind()) == tCharref()) {
             Dom.textPush(text, stg(st, stA()));
         } else {
             Dom.textSpan(text, b, stg(st, stA()), stg(st, stB()), 0);
         }
-        return insertRun(nodes, stack, at, Dom.textLen(text, at));
+        return insertRun(nodes, stack, at, Dom.textLen(text, at), parent, mark);
     }
     public static int ifParent(int given, int fallback) {
         // `-1` means "wherever the current node is"; anything else is a
@@ -624,6 +765,49 @@ public final class Tree {
         }
         return 1;
     }
+    public static int isCell(int tag) {
+        if (tag == Tags.tagTd()) {
+            return 1;
+        }
+        if (tag == Tags.tagTh()) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int isSection(int tag) {
+        if (tag == Tags.tagTbody()) {
+            return 1;
+        }
+        if (tag == Tags.tagTfoot()) {
+            return 1;
+        }
+        if (tag == Tags.tagThead()) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int startsARow(int tag) {
+        // The start tags that end whatever table part is open.
+        if (tag == Tags.tagCaption()) {
+            return 1;
+        }
+        if (tag == Tags.tagCol()) {
+            return 1;
+        }
+        if (tag == Tags.tagColgroup()) {
+            return 1;
+        }
+        if (isSection(tag) == 1) {
+            return 1;
+        }
+        if (tag == Tags.tagTr()) {
+            return 1;
+        }
+        if (isCell(tag) == 1) {
+            return 1;
+        }
+        return 0;
+    }
     public static int closeP(nome.Port.Cells nodes, nome.Port.Cells stack) {
         // "Close a p element" -- implied end tags except for `p`, then pop
         // through it.
@@ -635,7 +819,7 @@ public final class Tree {
         // "If the stack has a p element in BUTTON scope, close it." Button
         // scope and not the default one: a `<button>` fences a paragraph in,
         // so `<button><p>x` and then `<p>y` makes two paragraphs.
-        if (inScope(nodes, stack, Tags.tagP(), Tags.tagButton()) == 1) {
+        if (inScope(nodes, stack, Tags.tagP(), scButton()) == 1) {
             closeP(nodes, stack);
         }
         return 0;
@@ -738,6 +922,39 @@ public final class Tree {
         }
         return 0;
     }
+    public static int popOption(nome.Port.Cells nodes, nome.Port.Cells stack) {
+        if (currentTag(nodes, stack) == Tags.tagOption()) {
+            popNode(stack);
+        }
+        return 0;
+    }
+    public static int popOptgroup(nome.Port.Cells nodes, nome.Port.Cells stack) {
+        popOption(nodes, stack);
+        if (currentTag(nodes, stack) == Tags.tagOptgroup()) {
+            popNode(stack);
+        }
+        return 0;
+    }
+    public static int selectModeFor(int mode) {
+        // A `<select>` inside a table gets its own mode, so that a `<td>`
+        // can still reach in and close it.
+        if (mode == mInTable()) {
+            return mInSelectInTable();
+        }
+        if (mode == mInCaption()) {
+            return mInSelectInTable();
+        }
+        if (mode == mInTableBody()) {
+            return mInSelectInTable();
+        }
+        if (mode == mInRow()) {
+            return mInSelectInTable();
+        }
+        if (mode == mInCell()) {
+            return mInSelectInTable();
+        }
+        return mInSelect();
+    }
     public static int bodyStart(byte[] b, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells st, nome.Port.Cells toks, int tag) {
         if (tag == Tags.tagHtml()) {
             return 0;
@@ -825,8 +1042,53 @@ public final class Tree {
             insertElement(b, nodes, attrs, text, stack, toks, st);
             return 0;
         }
+        if (tag == Tags.tagSelect()) {
+            insertElement(b, nodes, attrs, text, stack, toks, st);
+            sts(st, stFramesetOk(), 0);
+            int next = selectModeFor(stg(st, stMode()));
+            sts(st, stMode(), next);
+            return 0;
+        }
+        if (tag == Tags.tagOption()) {
+            popOption(nodes, stack);
+            insertElement(b, nodes, attrs, text, stack, toks, st);
+            return 0;
+        }
+        if (tag == Tags.tagOptgroup()) {
+            popOptgroup(nodes, stack);
+            insertElement(b, nodes, attrs, text, stack, toks, st);
+            return 0;
+        }
+        if (tag == Tags.tagTable()) {
+            closePIfOpen(nodes, stack);
+            insertElement(b, nodes, attrs, text, stack, toks, st);
+            sts(st, stFramesetOk(), 0);
+            sts(st, stMode(), mInTable());
+            return 0;
+        }
+        if (tag == Tags.tagCaption()) {
+            return 0;
+        }
+        if (tag == Tags.tagCol()) {
+            return 0;
+        }
+        if (tag == Tags.tagColgroup()) {
+            return 0;
+        }
+        if (tag == Tags.tagFrame()) {
+            return 0;
+        }
+        if (isSection(tag) == 1) {
+            return 0;
+        }
+        if (isCell(tag) == 1) {
+            return 0;
+        }
+        if (tag == Tags.tagTr()) {
+            return 0;
+        }
         if (tag == Tags.tagButton()) {
-            if (inScope(nodes, stack, Tags.tagButton(), -1) == 1) {
+            if (inScope(nodes, stack, Tags.tagButton(), scDefault()) == 1) {
                 impliedEndTags(nodes, stack, -1);
                 popThrough(nodes, stack, Tags.tagButton());
             }
@@ -856,28 +1118,28 @@ public final class Tree {
             return 1;
         }
         if (tag == Tags.tagP()) {
-            if (inScope(nodes, stack, Tags.tagP(), Tags.tagButton()) == 0) {
+            if (inScope(nodes, stack, Tags.tagP(), scButton()) == 0) {
                 return 2;
             }
             closeP(nodes, stack);
             return 0;
         }
         if (isHeading(tag) == 1) {
-            if (inScope(nodes, stack, tag, -1) == 1) {
+            if (inScope(nodes, stack, tag, scDefault()) == 1) {
                 impliedEndTags(nodes, stack, -1);
                 popThrough(nodes, stack, tag);
             }
             return 0;
         }
         if (tag == Tags.tagLi()) {
-            if (inScope(nodes, stack, Tags.tagLi(), Tags.tagOl()) == 1) {
+            if (inScope(nodes, stack, Tags.tagLi(), scList()) == 1) {
                 impliedEndTags(nodes, stack, Tags.tagLi());
                 popThrough(nodes, stack, Tags.tagLi());
             }
             return 0;
         }
         if (Tags.tagHas(tag, Tags.flagSpecial()) == 1) {
-            if (inScope(nodes, stack, tag, -1) == 1) {
+            if (inScope(nodes, stack, tag, scDefault()) == 1) {
                 impliedEndTags(nodes, stack, -1);
                 popThrough(nodes, stack, tag);
             }
@@ -971,6 +1233,675 @@ public final class Tree {
         }
         return anythingElseTo(st, mInBody());
     }
+    public static int clearTo(nome.Port.Cells nodes, nome.Port.Cells stack, int kind) {
+        // "Clear the stack back to a table / table body / table row
+        // context": pop until the current node is one that can hold what
+        // is about to be inserted. `html` and `template` stop it too, so a
+        // malformed document cannot pop the stack empty.
+        int more = 1;
+        while (more == 1) {
+            int t = currentTag(nodes, stack);
+            if (t < 0) {
+                more = 0;
+            } else if (t == Tags.tagHtml()) {
+                more = 0;
+            } else if (t == Tags.tagTemplate()) {
+                more = 0;
+            } else if (kind == 0) {
+                if (t == Tags.tagTable()) {
+                    more = 0;
+                } else {
+                    popNode(stack);
+                }
+            } else if (kind == 1) {
+                if (isSection(t) == 1) {
+                    more = 0;
+                } else {
+                    popNode(stack);
+                }
+            } else if (t == Tags.tagTr()) {
+                more = 0;
+            } else {
+                popNode(stack);
+            }
+        }
+        return 0;
+    }
+    public static int resetMode(nome.Port.Cells nodes, nome.Port.Cells stack, nome.Port.Cells st) {
+        // "Reset the insertion mode appropriately": read the mode back OFF
+        // the stack. Every path out of a table ends here, because where a
+        // `</table>` leaves the parser depends entirely on what it was
+        // nested in -- which the stack is the only record of.
+        int i = nome.Port.cellsLen(stack) - 1;
+        while (i >= 0) {
+            int t = Dom.nodeAt(nodes, nome.Port.cellsAt(stack, i), Dom.nfTag());
+            if (isCell(t) == 1) {
+                sts(st, stMode(), mInCell());
+                return 0;
+            }
+            if (t == Tags.tagTr()) {
+                sts(st, stMode(), mInRow());
+                return 0;
+            }
+            if (isSection(t) == 1) {
+                sts(st, stMode(), mInTableBody());
+                return 0;
+            }
+            if (t == Tags.tagCaption()) {
+                sts(st, stMode(), mInCaption());
+                return 0;
+            }
+            if (t == Tags.tagColgroup()) {
+                sts(st, stMode(), mInColumnGroup());
+                return 0;
+            }
+            if (t == Tags.tagTable()) {
+                sts(st, stMode(), mInTable());
+                return 0;
+            }
+            if (t == Tags.tagHead()) {
+                sts(st, stMode(), mInBody());
+                return 0;
+            }
+            if (t == Tags.tagBody()) {
+                sts(st, stMode(), mInBody());
+                return 0;
+            }
+            i -= 1;
+        }
+        sts(st, stMode(), mInBody());
+        return 0;
+    }
+    public static int synthElement(nome.Port.Cells nodes, nome.Port.Cells text, nome.Port.Cells stack, int tag) {
+        // An element the TABLE STRUCTURE implies and the document never
+        // wrote: the `tbody` around a bare `<tr>`, the `tr` around a bare
+        // `<td>`. The token is then reprocessed, which is how it lands
+        // inside what was just made for it.
+        int at = synthName(text, tag);
+        int el = Dom.newElement(nodes, at, Tags.tagNameLen(tag), tag, Dom.nsHtml());
+        int parent = current(stack);
+        if (parent >= 0) {
+            Dom.appendChild(nodes, parent, el);
+        }
+        nome.Port.cellsPush(stack, el);
+        return el;
+    }
+    public static int leaveSection(nome.Port.Cells nodes, nome.Port.Cells stack, nome.Port.Cells st) {
+        // Out of a `tbody` and back to the table, with the token to be
+        // reprocessed there.
+        if (inScope(nodes, stack, Tags.tagTbody(), scTable()) == 0) {
+            if (inScope(nodes, stack, Tags.tagThead(), scTable()) == 0) {
+                if (inScope(nodes, stack, Tags.tagTfoot(), scTable()) == 0) {
+                    return 0;
+                }
+            }
+        }
+        clearTo(nodes, stack, 1);
+        popNode(stack);
+        sts(st, stMode(), mInTable());
+        return 1;
+    }
+    public static int leaveRow(nome.Port.Cells nodes, nome.Port.Cells stack, nome.Port.Cells st) {
+        if (inScope(nodes, stack, Tags.tagTr(), scTable()) == 0) {
+            return 0;
+        }
+        clearTo(nodes, stack, 2);
+        popNode(stack);
+        sts(st, stMode(), mInTableBody());
+        return 1;
+    }
+    public static int leaveCaption(nome.Port.Cells nodes, nome.Port.Cells stack, nome.Port.Cells st) {
+        // Out of a `<caption>` and back to the table, reprocessing there.
+        if (inScope(nodes, stack, Tags.tagCaption(), scTable()) == 0) {
+            return 0;
+        }
+        impliedEndTags(nodes, stack, -1);
+        popThrough(nodes, stack, Tags.tagCaption());
+        sts(st, stMode(), mInTable());
+        return 1;
+    }
+    public static int closeCell(nome.Port.Cells nodes, nome.Port.Cells stack, nome.Port.Cells st) {
+        // "Close the cell": whichever of `td` or `th` is open.
+        int which = Tags.tagTd();
+        if (inScope(nodes, stack, Tags.tagTd(), scTable()) == 0) {
+            which = Tags.tagTh();
+        }
+        if (inScope(nodes, stack, which, scTable()) == 0) {
+            return 0;
+        }
+        impliedEndTags(nodes, stack, -1);
+        popThrough(nodes, stack, which);
+        sts(st, stMode(), mInRow());
+        return 1;
+    }
+    public static int closeTablePart(nome.Port.Cells nodes, nome.Port.Cells stack, nome.Port.Cells st, int tag, int kind, int mode) {
+        // If `tag` is in table scope: clear back, pop it, and take the mode
+        // given. Answers whether it happened, which is also whether the
+        // token that asked should be reprocessed.
+        if (inScope(nodes, stack, tag, scTable()) == 0) {
+            return 0;
+        }
+        clearTo(nodes, stack, kind);
+        popNode(stack);
+        sts(st, stMode(), mode);
+        return 1;
+    }
+    public static int inTableElse(byte[] b, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells st, nome.Port.Cells toks) {
+        // "Anything else" in a table: do what `in body` would, but with
+        // foster parenting ON -- so whatever it inserts lands beside the
+        // table rather than inside it.
+        sts(st, stFoster(), 1);
+        int r = modeInBody(b, nodes, attrs, text, stack, st, toks);
+        sts(st, stFoster(), 0);
+        return r;
+    }
+    public static int modeInTable(byte[] b, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells st, nome.Port.Cells toks) {
+        int k = stg(st, stKind());
+        int tag = stg(st, stTag());
+        if (k == tComment()) {
+            insertComment(b, nodes, text, stack, st, -1);
+            return 0;
+        }
+        if (k == tDoctype()) {
+            return 0;
+        }
+        if (k == tText()) {
+            if (wsOnly(b, stg(st, stA()), stg(st, stB())) == 1) {
+                insertChars(b, nodes, text, stack, st);
+                return 0;
+            }
+            return inTableElse(b, nodes, attrs, text, stack, st, toks);
+        }
+        if (k == tCharref()) {
+            return inTableElse(b, nodes, attrs, text, stack, st, toks);
+        }
+        if (k == tStart()) {
+            if (tag == Tags.tagCaption()) {
+                clearTo(nodes, stack, 0);
+                insertElement(b, nodes, attrs, text, stack, toks, st);
+                sts(st, stMode(), mInCaption());
+                return 0;
+            }
+            if (tag == Tags.tagColgroup()) {
+                clearTo(nodes, stack, 0);
+                insertElement(b, nodes, attrs, text, stack, toks, st);
+                sts(st, stMode(), mInColumnGroup());
+                return 0;
+            }
+            if (tag == Tags.tagCol()) {
+                clearTo(nodes, stack, 0);
+                synthElement(nodes, text, stack, Tags.tagColgroup());
+                sts(st, stMode(), mInColumnGroup());
+                return 1;
+            }
+            if (isSection(tag) == 1) {
+                clearTo(nodes, stack, 0);
+                insertElement(b, nodes, attrs, text, stack, toks, st);
+                sts(st, stMode(), mInTableBody());
+                return 0;
+            }
+            if (tag == Tags.tagTr()) {
+                clearTo(nodes, stack, 0);
+                synthElement(nodes, text, stack, Tags.tagTbody());
+                sts(st, stMode(), mInTableBody());
+                return 1;
+            }
+            if (isCell(tag) == 1) {
+                clearTo(nodes, stack, 0);
+                synthElement(nodes, text, stack, Tags.tagTbody());
+                sts(st, stMode(), mInTableBody());
+                return 1;
+            }
+            if (tag == Tags.tagTable()) {
+                if (inScope(nodes, stack, Tags.tagTable(), scTable()) == 0) {
+                    return 0;
+                }
+                popThrough(nodes, stack, Tags.tagTable());
+                resetMode(nodes, stack, st);
+                return 1;
+            }
+            if (tag == Tags.tagStyle()) {
+                return headRawText(b, nodes, attrs, text, stack, st, toks);
+            }
+            if (tag == Tags.tagScript()) {
+                return headRawText(b, nodes, attrs, text, stack, st, toks);
+            }
+            if (tag == Tags.tagInput()) {
+                insertElement(b, nodes, attrs, text, stack, toks, st);
+                popNode(stack);
+                return 0;
+            }
+        }
+        if (k == tEnd()) {
+            if (tag == Tags.tagTable()) {
+                if (inScope(nodes, stack, Tags.tagTable(), scTable()) == 0) {
+                    return 0;
+                }
+                popThrough(nodes, stack, Tags.tagTable());
+                resetMode(nodes, stack, st);
+                return 0;
+            }
+            if (tag == Tags.tagBody()) {
+                return 0;
+            }
+            if (tag == Tags.tagCaption()) {
+                return 0;
+            }
+            if (tag == Tags.tagCol()) {
+                return 0;
+            }
+            if (tag == Tags.tagColgroup()) {
+                return 0;
+            }
+            if (tag == Tags.tagHtml()) {
+                return 0;
+            }
+            if (isSection(tag) == 1) {
+                return 0;
+            }
+            if (isCell(tag) == 1) {
+                return 0;
+            }
+            if (tag == Tags.tagTr()) {
+                return 0;
+            }
+        }
+        if (k == tEof()) {
+            return 0;
+        }
+        return inTableElse(b, nodes, attrs, text, stack, st, toks);
+    }
+    public static int modeInTableBody(byte[] b, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells st, nome.Port.Cells toks) {
+        int k = stg(st, stKind());
+        int tag = stg(st, stTag());
+        if (k == tStart()) {
+            if (tag == Tags.tagTr()) {
+                clearTo(nodes, stack, 1);
+                insertElement(b, nodes, attrs, text, stack, toks, st);
+                sts(st, stMode(), mInRow());
+                return 0;
+            }
+            if (isCell(tag) == 1) {
+                clearTo(nodes, stack, 1);
+                synthElement(nodes, text, stack, Tags.tagTr());
+                sts(st, stMode(), mInRow());
+                return 1;
+            }
+            if (startsARow(tag) == 1) {
+                return leaveSection(nodes, stack, st);
+            }
+        }
+        if (k == tEnd()) {
+            if (isSection(tag) == 1) {
+                if (inScope(nodes, stack, tag, scTable()) == 0) {
+                    return 0;
+                }
+                clearTo(nodes, stack, 1);
+                popNode(stack);
+                sts(st, stMode(), mInTable());
+                return 0;
+            }
+            if (tag == Tags.tagTable()) {
+                return leaveSection(nodes, stack, st);
+            }
+            if (tag == Tags.tagBody()) {
+                return 0;
+            }
+            if (tag == Tags.tagCaption()) {
+                return 0;
+            }
+            if (tag == Tags.tagCol()) {
+                return 0;
+            }
+            if (tag == Tags.tagColgroup()) {
+                return 0;
+            }
+            if (tag == Tags.tagHtml()) {
+                return 0;
+            }
+            if (isCell(tag) == 1) {
+                return 0;
+            }
+            if (tag == Tags.tagTr()) {
+                return 0;
+            }
+        }
+        return modeInTable(b, nodes, attrs, text, stack, st, toks);
+    }
+    public static int modeInRow(byte[] b, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells st, nome.Port.Cells toks) {
+        int k = stg(st, stKind());
+        int tag = stg(st, stTag());
+        if (k == tStart()) {
+            if (isCell(tag) == 1) {
+                clearTo(nodes, stack, 2);
+                insertElement(b, nodes, attrs, text, stack, toks, st);
+                sts(st, stMode(), mInCell());
+                return 0;
+            }
+            if (startsARow(tag) == 1) {
+                return leaveRow(nodes, stack, st);
+            }
+        }
+        if (k == tEnd()) {
+            if (tag == Tags.tagTr()) {
+                if (inScope(nodes, stack, Tags.tagTr(), scTable()) == 0) {
+                    return 0;
+                }
+                clearTo(nodes, stack, 2);
+                popNode(stack);
+                sts(st, stMode(), mInTableBody());
+                return 0;
+            }
+            if (tag == Tags.tagTable()) {
+                return leaveRow(nodes, stack, st);
+            }
+            if (isSection(tag) == 1) {
+                if (inScope(nodes, stack, tag, scTable()) == 0) {
+                    return 0;
+                }
+                return leaveRow(nodes, stack, st);
+            }
+            if (tag == Tags.tagBody()) {
+                return 0;
+            }
+            if (tag == Tags.tagCaption()) {
+                return 0;
+            }
+            if (tag == Tags.tagCol()) {
+                return 0;
+            }
+            if (tag == Tags.tagColgroup()) {
+                return 0;
+            }
+            if (tag == Tags.tagHtml()) {
+                return 0;
+            }
+            if (isCell(tag) == 1) {
+                return 0;
+            }
+        }
+        return modeInTable(b, nodes, attrs, text, stack, st, toks);
+    }
+    public static int modeInCell(byte[] b, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells st, nome.Port.Cells toks) {
+        int k = stg(st, stKind());
+        int tag = stg(st, stTag());
+        if (k == tEnd()) {
+            if (isCell(tag) == 1) {
+                if (inScope(nodes, stack, tag, scTable()) == 0) {
+                    return 0;
+                }
+                impliedEndTags(nodes, stack, -1);
+                popThrough(nodes, stack, tag);
+                sts(st, stMode(), mInRow());
+                return 0;
+            }
+            if (tag == Tags.tagBody()) {
+                return 0;
+            }
+            if (tag == Tags.tagCaption()) {
+                return 0;
+            }
+            if (tag == Tags.tagCol()) {
+                return 0;
+            }
+            if (tag == Tags.tagColgroup()) {
+                return 0;
+            }
+            if (tag == Tags.tagHtml()) {
+                return 0;
+            }
+            if (tag == Tags.tagTable()) {
+                return closeCell(nodes, stack, st);
+            }
+            if (isSection(tag) == 1) {
+                return closeCell(nodes, stack, st);
+            }
+            if (tag == Tags.tagTr()) {
+                return closeCell(nodes, stack, st);
+            }
+        }
+        if (k == tStart()) {
+            if (startsARow(tag) == 1) {
+                return closeCell(nodes, stack, st);
+            }
+        }
+        return modeInBody(b, nodes, attrs, text, stack, st, toks);
+    }
+    public static int modeInCaption(byte[] b, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells st, nome.Port.Cells toks) {
+        int k = stg(st, stKind());
+        int tag = stg(st, stTag());
+        if (k == tEnd()) {
+            if (tag == Tags.tagCaption()) {
+                if (inScope(nodes, stack, Tags.tagCaption(), scTable()) == 0) {
+                    return 0;
+                }
+                impliedEndTags(nodes, stack, -1);
+                popThrough(nodes, stack, Tags.tagCaption());
+                sts(st, stMode(), mInTable());
+                return 0;
+            }
+            if (tag == Tags.tagTable()) {
+                return leaveCaption(nodes, stack, st);
+            }
+            if (tag == Tags.tagBody()) {
+                return 0;
+            }
+            if (tag == Tags.tagCol()) {
+                return 0;
+            }
+            if (tag == Tags.tagColgroup()) {
+                return 0;
+            }
+            if (tag == Tags.tagHtml()) {
+                return 0;
+            }
+            if (isCell(tag) == 1) {
+                return 0;
+            }
+            if (isSection(tag) == 1) {
+                return 0;
+            }
+            if (tag == Tags.tagTr()) {
+                return 0;
+            }
+        }
+        if (k == tStart()) {
+            if (startsARow(tag) == 1) {
+                return leaveCaption(nodes, stack, st);
+            }
+        }
+        return modeInBody(b, nodes, attrs, text, stack, st, toks);
+    }
+    public static int modeInColumnGroup(byte[] b, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells st, nome.Port.Cells toks) {
+        int k = stg(st, stKind());
+        int tag = stg(st, stTag());
+        if (k == tComment()) {
+            insertComment(b, nodes, text, stack, st, -1);
+            return 0;
+        }
+        if (k == tDoctype()) {
+            return 0;
+        }
+        if (k == tText()) {
+            if (wsOnly(b, stg(st, stA()), stg(st, stB())) == 1) {
+                insertChars(b, nodes, text, stack, st);
+                return 0;
+            }
+        }
+        if (k == tStart()) {
+            if (tag == Tags.tagHtml()) {
+                return 0;
+            }
+            if (tag == Tags.tagCol()) {
+                insertElement(b, nodes, attrs, text, stack, toks, st);
+                popNode(stack);
+                return 0;
+            }
+        }
+        if (k == tEnd()) {
+            if (tag == Tags.tagColgroup()) {
+                if (currentTag(nodes, stack) != Tags.tagColgroup()) {
+                    return 0;
+                }
+                popNode(stack);
+                sts(st, stMode(), mInTable());
+                return 0;
+            }
+            if (tag == Tags.tagCol()) {
+                return 0;
+            }
+        }
+        if (currentTag(nodes, stack) != Tags.tagColgroup()) {
+            return 0;
+        }
+        popNode(stack);
+        sts(st, stMode(), mInTable());
+        return 1;
+    }
+    public static int inSelectScope(nome.Port.Cells nodes, nome.Port.Cells stack) {
+        // "Has a select in select scope", which is the INVERTED form of
+        // every other scope test: everything is a boundary except `option`
+        // and `optgroup`. A select is either the current thing or it is not
+        // reachable at all.
+        int i = nome.Port.cellsLen(stack) - 1;
+        while (i >= 0) {
+            int t = Dom.nodeAt(nodes, nome.Port.cellsAt(stack, i), Dom.nfTag());
+            if (t == Tags.tagSelect()) {
+                return 1;
+            }
+            if (t != Tags.tagOption()) {
+                if (t != Tags.tagOptgroup()) {
+                    return 0;
+                }
+            }
+            i -= 1;
+        }
+        return 0;
+    }
+    public static int leaveSelect(nome.Port.Cells nodes, nome.Port.Cells stack, nome.Port.Cells st) {
+        if (inSelectScope(nodes, stack) == 0) {
+            return 0;
+        }
+        popThrough(nodes, stack, Tags.tagSelect());
+        resetMode(nodes, stack, st);
+        return 1;
+    }
+    public static int modeInSelect(byte[] b, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells st, nome.Port.Cells toks) {
+        int k = stg(st, stKind());
+        int tag = stg(st, stTag());
+        if (k == tComment()) {
+            insertComment(b, nodes, text, stack, st, -1);
+            return 0;
+        }
+        if (k == tDoctype()) {
+            return 0;
+        }
+        if (k == tText()) {
+            insertChars(b, nodes, text, stack, st);
+            return 0;
+        }
+        if (k == tCharref()) {
+            insertChars(b, nodes, text, stack, st);
+            return 0;
+        }
+        if (k == tStart()) {
+            if (tag == Tags.tagHtml()) {
+                return 0;
+            }
+            if (tag == Tags.tagOption()) {
+                popOption(nodes, stack);
+                insertElement(b, nodes, attrs, text, stack, toks, st);
+                return 0;
+            }
+            if (tag == Tags.tagOptgroup()) {
+                popOptgroup(nodes, stack);
+                insertElement(b, nodes, attrs, text, stack, toks, st);
+                return 0;
+            }
+            if (tag == Tags.tagHr()) {
+                popOptgroup(nodes, stack);
+                insertElement(b, nodes, attrs, text, stack, toks, st);
+                popNode(stack);
+                return 0;
+            }
+            if (tag == Tags.tagSelect()) {
+                leaveSelect(nodes, stack, st);
+                return 0;
+            }
+            if (tag == Tags.tagInput()) {
+                return leaveSelect(nodes, stack, st);
+            }
+            if (tag == Tags.tagKeygen()) {
+                return leaveSelect(nodes, stack, st);
+            }
+            if (tag == Tags.tagTextarea()) {
+                return leaveSelect(nodes, stack, st);
+            }
+            if (tag == Tags.tagScript()) {
+                return headRawText(b, nodes, attrs, text, stack, st, toks);
+            }
+            return 0;
+        }
+        if (k == tEnd()) {
+            if (tag == Tags.tagOptgroup()) {
+                popOptgroup(nodes, stack);
+                return 0;
+            }
+            if (tag == Tags.tagOption()) {
+                popOption(nodes, stack);
+                return 0;
+            }
+            if (tag == Tags.tagSelect()) {
+                leaveSelect(nodes, stack, st);
+                return 0;
+            }
+            return 0;
+        }
+        return 0;
+    }
+    public static int selectTablePart(int tag) {
+        if (tag == Tags.tagCaption()) {
+            return 1;
+        }
+        if (tag == Tags.tagTable()) {
+            return 1;
+        }
+        if (isSection(tag) == 1) {
+            return 1;
+        }
+        if (tag == Tags.tagTr()) {
+            return 1;
+        }
+        if (isCell(tag) == 1) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int modeInSelectInTable(byte[] b, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells st, nome.Port.Cells toks) {
+        // A `<select>` inside a table, where the table parts reach IN and
+        // close it -- `<select><td>` ends the select, which is the one
+        // thing that can.
+        int k = stg(st, stKind());
+        int tag = stg(st, stTag());
+        if (k == tStart()) {
+            if (selectTablePart(tag) == 1) {
+                popThrough(nodes, stack, Tags.tagSelect());
+                resetMode(nodes, stack, st);
+                return 1;
+            }
+        }
+        if (k == tEnd()) {
+            if (selectTablePart(tag) == 1) {
+                if (inScope(nodes, stack, tag, scTable()) == 0) {
+                    return 0;
+                }
+                popThrough(nodes, stack, Tags.tagSelect());
+                resetMode(nodes, stack, st);
+                return 1;
+            }
+        }
+        return modeInSelect(b, nodes, attrs, text, stack, st, toks);
+    }
     public static int tagEnd(nome.Port.Cells toks, int from, int n) {
         // Where a tag's attribute tokens stop. A start tag is one token
         // followed by a RUN of them -- names, value fragments, references,
@@ -1041,6 +1972,30 @@ public final class Tree {
         }
         if (m == mText()) {
             return modeText(b, nodes, attrs, text, stack, st, toks);
+        }
+        if (m == mInTable()) {
+            return modeInTable(b, nodes, attrs, text, stack, st, toks);
+        }
+        if (m == mInTableBody()) {
+            return modeInTableBody(b, nodes, attrs, text, stack, st, toks);
+        }
+        if (m == mInRow()) {
+            return modeInRow(b, nodes, attrs, text, stack, st, toks);
+        }
+        if (m == mInCell()) {
+            return modeInCell(b, nodes, attrs, text, stack, st, toks);
+        }
+        if (m == mInCaption()) {
+            return modeInCaption(b, nodes, attrs, text, stack, st, toks);
+        }
+        if (m == mInColumnGroup()) {
+            return modeInColumnGroup(b, nodes, attrs, text, stack, st, toks);
+        }
+        if (m == mInSelect()) {
+            return modeInSelect(b, nodes, attrs, text, stack, st, toks);
+        }
+        if (m == mInSelectInTable()) {
+            return modeInSelectInTable(b, nodes, attrs, text, stack, st, toks);
         }
         if (m == mAfterBody()) {
             return modeAfterBody(b, nodes, attrs, text, stack, st, toks);
