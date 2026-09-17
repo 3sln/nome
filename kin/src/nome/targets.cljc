@@ -45,6 +45,15 @@
 ;; answer is compare the targets against EACH OTHER: a form three of them
 ;; declare and the fourth does not is the failure this exists to catch, and it
 ;; is the one a hand-written table hides until something calls it.
+;;
+;; `:throws` IS NOT A SPELLING, which is why it rides beside the template and
+;; not in it. A host function that can fail needs its call hoisted and its
+;; error checked in Rust and Go -- statements, not text -- so the fact reaches
+;; kin as part of the ANSWER and kin generates the propagation. It is also
+;; the fact most worth comparing across the four trees: a port made fallible
+;; in two languages and not in the other two compiles everywhere, because
+;; each target is internally consistent, and means something different in
+;; half of it.
 
 (defn- linker
   "Turn one annotation's payload into a form, for `target`.
@@ -57,8 +66,14 @@
   import is."
   [target]
   (fn [data _vfs _path]
-    (let [call (lang/call {target (:template data)})]
+    (let [call (lang/call {target (:template data)}
+                          {:throws (:throws data)})]
       {:arity (:arity data)
+       ;; ANSWERED ONLY WHEN THE ANNOTATION SAYS SO. `nil` is kin's "not
+       ;; stated", so a port that says nothing about failure does not
+       ;; disagree with one that says no -- it declines to answer, which is
+       ;; what a port nobody has thought about yet is doing.
+       :throws (:throws data)
        :link-fn (if-let [imp (:import data)]
                   (fn [ctx form] (lang/need! ctx imp) (call ctx form))
                   call)})))

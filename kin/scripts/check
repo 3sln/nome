@@ -170,7 +170,7 @@ fn main() {
              cmap::probe(&font),
              gsub::ligature_for(&font, 0x646C6967, 0x05D0, 0x05DC),
              gpos_kern(&font),
-             port::resource_get("test:hello").len(),
+             resource_len("test:hello"),
              stamp::created_at(), stamp::stamp_checksum(),
              cells::probe(&mut cs),
              dom::probe(&mut dn, &mut da, &mut dt,
@@ -259,6 +259,20 @@ fn main() {
     }
     println!("{}", sh.trim_end());
 }
+// A RESOURCE THAT WILL NOT LOAD IS A FAILURE the port RETURNS, and the
+// harness is where that failure stops: `main` is the edge of the program, so
+// it says which resource and exits rather than propagating into a number the
+// four targets then have to agree about.
+fn resource_len(url: &str) -> i32 {
+    match port::resource_get(url) {
+        Ok(b) => b.len() as i32,
+        Err(e) => {
+            eprintln!("{}", e);
+            std::process::exit(1)
+        }
+    }
+}
+
 fn gpos_kern(font: &[u8]) -> i32 {
     use nome::{cmap, gpos};
     gpos::kern(font, cmap::table_of(font, 0x47504F53), 0x6B65726E,
@@ -481,6 +495,16 @@ func colorProbe() int32 {
 
 const parseSrc = "<!DOCTYPE html><p id=a>x<b>y</p>z<li>1<li>2<br>&amp;<!--c-->"
 
+// The Go half of the same: see the Rust note.
+func resourceLen(url string) int32 {
+	b, err := port.ResourceGet(url)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	return int32(len(b))
+}
+
 func treeProbe() int32 {
 	tk := port.NewCells()
 	tokens.Tokenize(tk, []byte(parseSrc))
@@ -497,7 +521,7 @@ func main() {
 		gsub.LigatureFor(font, 0x646C6967, 0x05D0, 0x05DC),
 		gpos.Kern(font, cmap.TableOf(font, 0x47504F53), 0x6B65726E,
 			cmap.GlyphFor(font, 65), cmap.GlyphFor(font, 86)),
-		len(port.ResourceGet("test:hello")),
+		resourceLen("test:hello"),
 		stamp.CreatedAt(), stamp.StampChecksum(),
 		cells.Probe(port.NewCells()),
 		dom.Probe(port.NewCells(), port.NewCells(), port.NewCells(),

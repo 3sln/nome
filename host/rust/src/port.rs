@@ -128,12 +128,21 @@ pub fn sink_i32(s: &mut String, v: i32) {
 // `src`, `href`, `url()`, `@import`, `@font-face src` -- and what resolves it
 // is chosen by scheme.
 //
-// THE PORT ORIGINATES THE ERROR, and for now it does so by UNWINDING -- a
-// panic here, an exception in Java and C#, an error value in Go. That is not
-// where this should end up: Go and Rust both want a returned failure, and
-// `^:throws` already generates the propagation for a kin `defn`. What is
-// missing is a way for a HOST-LINKED form to say it can fail, so kin hoists
-// and checks a port call as it does a kin one. See ROADMAP P0.2e.
+// THE PORT ORIGINATES THE ERROR, and it does so the way each language does:
+// a returned failure in Rust and Go, an exception in Java and C#. That is
+// what `:throws true` in the annotation says, and kin generates the
+// propagation from it -- `?` here, a hoist and an error check in Go, nothing
+// in the two that unwind.
+//
+// It used to PANIC here and in Go, because a host-linked form registers a
+// TEMPLATE and a template describes a spelling: there was nowhere to say a
+// port can fail. kin `8a4a0cb` gave it somewhere.
+//
+// SO KIN NEVER CONSTRUCTS A FAILURE and does not need a way to. Every failure
+// in nome originates at a port -- a resource that will not load, a font that
+// will not parse, a limit exceeded -- and kin only ever PROPAGATES one, which
+// it already did. That is the fourth answer ROADMAP P0.2e was holding open,
+// and this is the first case that tests it.
 //
 // An unregistered scheme is a NAMED failure and not an empty blob either way:
 // a missing resource that reports nothing is the failure mode every document
@@ -143,22 +152,21 @@ pub fn sink_i32(s: &mut String, v: i32) {
 // request forgery and makes rendering non-reproducible; an embedder that wants
 // it says so.
 
-// @kin:link:form:resource-get: {:template "crate::port::resource_get({0})" :arity 1}
-pub fn resource_get(url: &str) -> Vec<u8> {
+// @kin:link:form:resource-get: {:template "crate::port::resource_get({0})" :arity 1 :throws true}
+pub fn resource_get(url: &str) -> Result<Vec<u8>, String> {
     if let Some(path) = url.strip_prefix("file:") {
-        return std::fs::read(path)
-            .unwrap_or_else(|e| panic!("file: {}: {}", path, e));
+        return std::fs::read(path).map_err(|e| format!("file: {}: {}", path, e));
     }
     if let Some(body) = url.strip_prefix("test:") {
-        return body.as_bytes().to_vec();
+        return Ok(body.as_bytes().to_vec());
     }
     let scheme = url.split(':').next().unwrap_or("");
-    panic!(
+    Err(format!(
         "no resolver is registered for the `{}:` scheme in `{}` -- register one, \
          or correct the URL. A scheme nome does not know is an error rather than \
          an empty resource.",
         scheme, url
-    )
+    ))
 }
 
 // -------------------------------------------------- the Clock and the Entropy

@@ -87,7 +87,9 @@ public static class Port {
         s.Append(v).Append(' ');
     }
 
-    // @kin:link:form:resource-get: {:template "nome.Port.ResourceGet({0})" :arity 1}
+    // @kin:link:form:resource-get: {:template "nome.Port.ResourceGet({0})" :arity 1 :throws true}
+    // THROWS, as the JVM half does: an exception unwinds and kin generates
+    // nothing at the call.
     public static byte[] ResourceGet(string url) {
         if (url.StartsWith("file:")) {
             string path = url.Substring(5);

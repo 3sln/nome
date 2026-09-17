@@ -93,7 +93,10 @@ public final class Port {
         s.append(v).append(' ');
     }
 
-    // @kin:link:form:resource-get: {:template "nome.Port.resourceGet({0})" :arity 1}
+    // @kin:link:form:resource-get: {:template "nome.Port.resourceGet({0})" :arity 1 :throws true}
+    // THROWS, which on the JVM is the whole of what `:throws true` asks for:
+    // an exception unwinds and kin generates nothing at the call. Rust and Go
+    // need the propagation written out; here the language already carries it.
     public static byte[] resourceGet(String url) {
         if (url.startsWith("file:")) {
             String path = url.substring(5);

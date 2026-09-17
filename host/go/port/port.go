@@ -85,28 +85,26 @@ func SinkI32(s *strings.Builder, v int32) {
 	s.WriteByte(' ')
 }
 
-// @kin:link:form:resource-get: {:template "port.ResourceGet({0})" :import "nome/port" :arity 1}
-// PANICS RATHER THAN RETURNING AN ERROR, which is not where this should end
-// up -- see the note in the Rust half and ROADMAP P0.2e. Go wants a returned
-// failure and kin already generates the propagation for a `^:throws` kin
-// function; what is missing is a way for a HOST-LINKED form to say it can
-// fail.
-func ResourceGet(url string) []byte {
+// @kin:link:form:resource-get: {:template "port.ResourceGet({0})" :import "nome/port" :arity 1 :throws true}
+// RETURNS ITS FAILURE, which is Go's whole convention -- and which a
+// host-linked form had no way to ask kin to generate until kin `8a4a0cb`.
+// See the note in the Rust half.
+func ResourceGet(url string) ([]byte, error) {
 	if path, ok := strings.CutPrefix(url, "file:"); ok {
 		b, err := os.ReadFile(path)
 		if err != nil {
-			panic(fmt.Sprintf("file: %s: %v", path, err))
+			return nil, fmt.Errorf("file: %s: %v", path, err)
 		}
-		return b
+		return b, nil
 	}
 	if body, ok := strings.CutPrefix(url, "test:"); ok {
-		return []byte(body)
+		return []byte(body), nil
 	}
 	scheme, _, _ := strings.Cut(url, ":")
-	panic(fmt.Sprintf(
+	return nil, fmt.Errorf(
 		"no resolver is registered for the `%s:` scheme in `%s` -- register one, "+
 			"or correct the URL. A scheme nome does not know is an error rather "+
-			"than an empty resource.", scheme, url))
+			"than an empty resource.", scheme, url)
 }
 
 // @kin:link:form:clock-seconds: {:template "port.ClockSeconds()" :import "nome/port" :arity 0}

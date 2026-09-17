@@ -47,10 +47,11 @@ compile, run, and agree.
 > `return` and call have to exist before they can be given `(T, error)`. P0.2 is
 > written first below because it was decided first, which is not the same thing.
 
-- [~] **P0.2 — The Go error model.** **Decided** (SPEC §3.2): Go follows Rust —
-  Every sub-task done but **P0.2e**, which is a question rather than work: no
-  case has yet appeared where kin itself must ORIGINATE a failure with no port
-  involved, and until one does the three options below need not be chosen.
+- [x] **P0.2 — The Go error model.** **Decided** (SPEC §3.2): Go follows Rust —
+  and **P0.2e is answered**: kin never constructs a failure, because every one
+  originates at a port and kin only propagates. None of its three options had
+  to be picked; what had to be built was the piece the fourth answer needed,
+  which is a way for a host-linked form to say it can fail (D138, D139).
   *Depends on P0.3a.*
   `^:throws` gives `(T, error)`, and what Rust's `?` expands to is generated.
   No source change; `^:throws` already means what is needed. Sub-tasks:
@@ -68,8 +69,24 @@ compile, run, and agree.
     class kin keeps removing). nome supplies `:zero` on every tag it defines, as
     ordinary practice: a tag without one cannot be the return of a fallible
     function, which makes it incomplete rather than merely unannotated.
-  - [?] **P0.2e** — error construction. **Misplaced, and the replacement needs a
-    decision.** `kin.lang` constructs no error for ANY target: `^:throws` gives
+  - [x] **P0.2e** — error construction. **ANSWERED, and the answer is that
+    the question was misplaced: kin never constructs one and does not need
+    to.** It is the fourth possibility below, and it now has a case that tests
+    it rather than an argument that predicts it — `resource-get` returns
+    `Result<Vec<u8>, String>` in Rust and `([]byte, error)` in Go, throws in
+    Java and C#, and kin generates the propagation at every call site from
+    `:throws true` in the annotation. The HOST built the failure; kin carried
+    it. See P2.2 and kin `8a4a0cb`.
+
+    None of the three options below was picked, and none has to be. The one
+    thing that had to be built was the missing piece the fourth answer needed:
+    **a host-linked form had nowhere to say it can fail**, because it
+    registers a template and a template describes a spelling. It says it in
+    the ANSWER now, beside the template, which is also where kin can compare
+    it across the four host trees.
+
+    The original reasoning, kept because it is what the answer was chosen
+    against: `kin.lang` constructs no error for ANY target: `^:throws` gives
     Rust `Result<T,String>` and Go `(T, error)`, and `return` fills the success
     slot, but nothing anywhere builds a failure. flint originates one through
     its own vocabulary — `'throw-str (core/call {:rust "{0}.throw_str({1}, &{2})"
@@ -504,15 +521,33 @@ live with it.
   - [ ] **Still to do**: a real registry (config-driven rather than a fixed
     dispatch), `data:`, base-URL resolution, the per-run cache, and deny
     distinct from absent.
-  - [ ] **Blocked on P0.2e**: the ports currently fail by UNWINDING — a panic in
-    Rust and Go, an exception in Java and C#. Java and C# would do that anyway;
-    it is wrong for the other two, and the reason is precise: `^:throws`
-    generates propagation for a call to a kin `defn`, because `defn` registers
-    a call emitter that knows the function can fail. **A host-linked form
-    registers a template, and a template has nowhere to say so** — so
-    `port.ResourceGet(url)` came out assigned to one variable while the Go
-    function returned two. That is the missing piece the "ports originate
-    errors" answer needs.
+  - [x] **A port originates its failure the way its language does.** The ports
+    used to fail by UNWINDING — a panic in Rust and Go, an exception in Java
+    and C#. Java and C# would do that anyway; it was wrong for the other two,
+    and the reason was precise: `^:throws` generates propagation for a call to
+    a kin `defn`, because `defn` registers a call emitter that knows the
+    function can fail. **A host-linked form registers a template, and a
+    template has nowhere to say so** — so `port.ResourceGet(url)` came out
+    assigned to one variable while the Go function returned two.
+
+    kin `8a4a0cb` gave it somewhere: `(call tmpls {:throws true})`, and
+    `:throws` as a third thing a target's `:link` may answer, next to
+    `:link-fn` and `:arity`. `resource-get` returns `Result<Vec<u8>, String>`
+    in Rust and `([]byte, error)` in Go now, and still throws in Java and C#,
+    which is what `:throws true` asks of those two.
+
+    **And it is the fact most worth comparing across the four trees**, which
+    `bb hosts` now does. A port made fallible in two languages and not in the
+    other two compiles everywhere — each target's code is internally
+    consistent — and means something different in half of it. Nothing but the
+    comparison can see that; defeating one tree's `:throws` was checked to
+    turn the gate red, naming all four sites.
+  - [ ] **`limit-breach` still unwinds**, and that is a separate decision. It
+    is a port, so kin still constructs nothing — but it is called from
+    `kin/fixpoint.kin`, and marking it `:throws true` would make every caller
+    of the fixpoint fallible and cascade from there. Worth doing when the
+    limits are wired (P2.5) and worth measuring first: a `(T, error)` return
+    threaded through layout is not free in Go.
 - [—] **P2.3 — `Provider`. NOT A KIN PORT**, which follows from who calls it.
   `acquire` is reached only through `ctx` by an **expander**, and SPEC §2.0
   says an expander is supplied by the embedder — host code. kin never calls it.
@@ -1439,6 +1474,9 @@ would rather kin stayed still).
 | [ ] | D135 | SPEC §10 gains a third rule: where there is nothing to replace, a BET is sampled — one representative function per bet, written by hand in Rust and kept as a comparator | The first rule is about migration, and nome migrates nothing, so read literally it exempts the whole project. A comparator per function would cost more than the code it checks; a comparator per bet is what makes the bet falsifiable. The comparator holds the ALGORITHM constant, so the number means "what does going through kin cost" and not "is this the best algorithm" |
 | [ ] | D136 | Materially worse is MORE THAN TWICE the comparator, and the ratio prints on every run whatever it is | A loop on a developer's machine cannot resolve twenty per cent, and a threshold it cannot resolve fails at random. Printing the number every run is what makes a drift from 1.0 to 1.9 visible long before it trips anything — the same discipline the corpora use |
 | [ ] | D137 | A benchmark that reports a ratio must also be able to ATTRIBUTE it | The first run said the whole `cmap` path was 1.44x hand-written, and the plausible cause — the `Blob` port — was wrong. A second comparator doing identical work measured 0.97, which located the gap in one missing early return in nome's own source. Without the attribution row the report would have been "1.44x, cause unknown" and the guess would have been believed |
+| [ ] | D138 | A host-linked form declares whether it can FAIL, in the target's ANSWER beside the template rather than in it | `^:throws` on a kin `defn` reaches every call site through the emitter `defn` registers; a host form registers a template, and a template describes a spelling — it cannot describe a return convention. So `port.ResourceGet(url)` came out assigned to one variable while the Go function returned two. Rust appends `?`, Go hoists and checks, Java and C# unwind (kin `8a4a0cb`) |
+| [ ] | D139 | **kin never constructs a failure**, and P0.2e's question does not have to be answered | Every failure in nome originates at a PORT — a resource that will not load, a font that will not parse, a limit exceeded — and the host builds it in its own language's terms. kin only ever propagates, which it already did. This was the fourth possibility P0.2e recorded, and `resource-get` is the first case that tests it rather than predicting it: none of the three options that would have widened kin or published one target's internals was taken |
+| [ ] | D140 | Whether a port can fail is compared across the four host trees, like its arity | A port made fallible in two languages and not in the other two COMPILES EVERYWHERE, because each target's code is internally consistent, and means something different in half of it. No generated call fails to build, so nothing but the comparison can see it — defeating one tree's `:throws` was checked to turn `bb hosts` red, naming all four sites |
 | [ ] | D126 | The flattened tree answers a node's CHILDREN, not its successor | A flattened `next sibling` would have to know how the node was reached -- as a slot's assignment or as a plain child -- and there is nowhere to keep that. Children at a time needs no memory of the walk, and it is the shape layout wants: a box tree is built from a node's children |
 | [ ] | D125 | A slot's assignment is stored ONE WAY and derived the other | `slotof[n]` is the slot a node went to; a slot's list is the host's children whose `slotof` is that slot, in tree order. Storing the list as well would be storing the same fact twice, and two copies of a fact are a chance for them to disagree -- which is the bug an arena is supposed to make impossible |
 | [ ] | D124 | A pipeline's exit status is the gate, and reading its tail is not | The identity gate had been failing on the Rust arm for a commit, because `check … \| tail -3` shows three of four targets and the pipeline's status is `tail`'s. The rule is to read what the gate RETURNS; a gate whose output is skimmed is a gate that has been turned off |
