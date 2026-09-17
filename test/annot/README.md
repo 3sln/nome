@@ -9,7 +9,7 @@ evidence than a standards corpus, and meant to read as such.
 <!--nome:expanded {"figure":3}-->         this element has been expanded
 ```
 
-`bb annot` exits non-zero on any failure. 92 assertions.
+`bb annot` exits non-zero on any failure. 96 assertions.
 
 ## Eight questions, and the first is the one with a rule in it
 
@@ -91,6 +91,12 @@ in the expansion code: `build-fragment` required its scratch arenas to arrive
 empty, so the second of two parses in a row began with the first one's stack of
 open elements and answered `<slot></slot>` with a whole `<head>` and `<body>`
 around it.
+
+**The batch**, which is the set a host may prepare at once: every element
+waiting that has no waiting ancestor. Four rows — two siblings batch together,
+a waiting parent excludes its waiting child, a settled host contributes both
+its shadow and its light descendants, and nothing waiting is an empty set.
+Checked to fail against a walk that descends into a waiting element.
 
 **The whole fixpoint**, driven the way a host drives it — `xd-next`, run the
 expander, `xd-apply`, repeat. **The expander is defined by the document**: an

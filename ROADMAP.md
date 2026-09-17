@@ -1779,17 +1779,39 @@ live with it.
     §2.0.2 now says so where the order is stated: an element whose expander
     declined a shadow root is expanded and counts as expanded, or top-down
     would stall on every component that is a pure content normaliser.
-- [ ] **P2.14 — Continuations** (SPEC §2.0.3). **Taken after P2.15**, which
-  has no dependency on it and which P2.16 needs to make any decision at all.
-  All four targets nome has invoke `k` inline (SPEC §2.0.3: "a host that can
-  block never sees a continuation"), so the suspension machinery has no
-  observable behaviour until there is a WASM binding or a fixpoint to drive
-  it — building it first would mean gating a mock driver, which gates the
-  mock. `state`, `expand`, `resource`,
+- [x] **P2.14 — Continuations** (SPEC §2.0.3), **and there are none in the
+  core.** Taken after P2.15 and P2.16, and what building those found is that
+  the item's premise was wrong: §2.0.3's continuation-passing was designed
+  for a loop kin runs, and kin does not run it (D190). An expander's answer
+  is HTML, the parser reads a `Blob`, `nome.lang` cannot build one from an
+  arena — so the answer is passed IN and the loop belongs to the host. A
+  host that cannot block awaits between naming an element and applying its
+  answer, and kin is not on the stack while it does.
+
+  SPEC §2.0.3 is amended to say so: continuation-passing stays as the shape
+  of the **binding an expander is written against**, which is where it was
+  always useful, and the **core interface is the state machine**.
+  - [x] **What did survive is the CONCURRENCY sentence**, and it needed
+    code: "several things needed at once are requested as a set and resumed
+    once, so a slow data source is not serialised behind a slow file". With
+    one element at a time that is one await at a time, so `expand/xd-batch`
+    names the set — **every element waiting that has no waiting ancestor.**
+
+    That condition is what makes a set safe rather than convenient: an
+    element whose ancestor is waiting is not in it, so no two members are
+    related, and since an expander can only replace its own children,
+    expanding one cannot disconnect another. Prepared in any order, applied
+    in document order. And the set is not the host's to choose — SPEC now
+    says the driver names it. See D191.
+  - [ ] Resumption ORDER across a batch is applied order, which is document
+    order; what is still open is the cycle path when several members are
+    in flight at once, since the path is per element and there is one. A
+    host that expands a batch one member at a time is unaffected, which is
+    every host until there is a WASM binding. `state`, `expand`, `resource`,
   `acquire` are continuation-passing; blocking hosts invoke `k` inline.
 - [~] **P2.15 — Annotations.** `<!--nome:registry-->` and `<!--nome:expanded-->`,
   the `--` escaping rule, state round-trip, staleness by token.
-  `kin/annot.kin`; gate `bb annot`, 81 assertions, and in the identity gate as
+  `kin/annot.kin`; gate `bb annot`, 96 assertions, and in the identity gate as
   a ROUND TRIP rather than a spelling — a checksum of the written form alone
   would pass while the decode was broken in all four the same way.
   - [x] **The escaping rule, and it is a closed list.** A payload is written
@@ -1851,7 +1873,7 @@ live with it.
     `outermost-pending` is the amended forcing rule in one function: the
     highest ancestor still waiting, or the element itself when none is.
 
-    Gate: `bb annot`, 81 assertions, and the walk is in the identity gate as
+    Gate: `bb annot`, 96 assertions, and the walk is in the identity gate as
     `expand/walk-probe` — the decision over every element of a document plus
     the walk over the whole of it, against a registry saying `v9` where the
     document's comment says `v3`, so all four answers are in one number.
@@ -2238,6 +2260,7 @@ would rather kin stayed still).
 | [ ] | D188 | An expander's answer is applied CHILDREN FIRST, then the shadow root, then the annotation — and the order is not free | The annotation has to end up the FIRST child (SPEC §2.0.1), so it is written after the children it precedes rather than before them. The shadow root sits between the two in the serialized form but is not a child at all — it hangs off `nf-shadow` — so replacing the children cannot disturb it and the two steps are independent. Both an author's shadow root and an older annotation are replaced, which SPEC says of the first in those words: the expander is the authority on what this element's shadow should be |
 | [ ] | D189 | `build` and `build-fragment` EMPTY their scratch arenas rather than requiring them to arrive empty | An entry point whose contract is "hand me something you have not used" is a trap, and it sprang the moment expansion parsed two fragments in a row with one set of scratch: the second parse began with the first one's stack of open elements still on it, and answered `<slot></slot>` with a whole `<head>` and `<body>` wrapped around it. `state-init` now empties `st` too, because a second init that only pushed a second header would leave `tms-count` measuring the first one. The arenas that OUTLIVE a parse — nodes, attrs, text — are deliberately not cleared, because a caller parsing a second fragment into the same tree means to keep the first |
 | [ ] | D190 | There is NO EXPANDER PORT: the host owns the expansion loop and kin owns the order, as a state machine the host steps | The call that would have needed a port goes the other way. An expander's answer is HTML, the parser reads a `Blob`, and `nome.lang` has no way to build one from an arena — so the host passes the three parts in to `xd-apply` rather than kin fetching them out. That also puts the stack where SPEC §2.0.3 wants it: a host that can block never sees a continuation because it holds the stack itself. What the host cannot be trusted with is the ORDER, since SPEC §7 depends on it and four loops would be four chances to get it wrong — so `xd-next` / `xd-force` / `xd-apply` is a state machine rather than a pair of helpers, and the host cannot expand out of turn, skip the cycle check or forget to count, because none of those is its to do |
+| [ ] | D191 | The set of expansions that may be prepared at once is named BY THE DRIVER, not chosen by the host: every element waiting that has no waiting ancestor | SPEC §2.0.3 promises that a slow data source is not serialised behind a slow file, and with one element at a time that promise is empty — a host that cannot block awaits once per element. So the driver hands out a set. The condition is what makes it safe: an element whose ancestor is waiting is excluded because the ancestor goes first, so no two members are related, and an expander can only replace its own children — expanding one member therefore cannot disconnect another. Letting the host pick the set would have made that property its problem, and it is exactly the property SPEC §7 rests on here |
 | [ ] | D126 | The flattened tree answers a node's CHILDREN, not its successor | A flattened `next sibling` would have to know how the node was reached -- as a slot's assignment or as a plain child -- and there is nowhere to keep that. Children at a time needs no memory of the walk, and it is the shape layout wants: a box tree is built from a node's children |
 | [ ] | D125 | A slot's assignment is stored ONE WAY and derived the other | `slotof[n]` is the slot a node went to; a slot's list is the host's children whose `slotof` is that slot, in tree order. Storing the list as well would be storing the same fact twice, and two copies of a fact are a chance for them to disagree -- which is the bug an arena is supposed to make impossible |
 | [ ] | D124 | A pipeline's exit status is the gate, and reading its tail is not | The identity gate had been failing on the Rust arm for a commit, because `check … \| tail -3` shows three of four targets and the pipeline's status is `tail`'s. The rule is to read what the gate RETURNS; a gate whose output is skimmed is a gate that has been turned off |

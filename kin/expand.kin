@@ -49,6 +49,7 @@
 
 (declarefn query-into)
 (declarefn annotate)
+(declarefn batch-into)
 (declarefn run-eq)
 
 ;; ------------------------------------------------------------ `ctx.attr`
@@ -515,6 +516,51 @@
     (if (< el 0)
       (return -1))
     (return (xd-push state el))))
+
+(defn ^:pub ^I32 xd-batch [^:mut ^Cells out ^Cells reg ^Cells was
+                          ^Cells nodes ^Cells text ^I32 root]
+  (comment "Every element waiting that has NO WAITING ANCESTOR, in document")
+  (comment "order. Answers how many.")
+  (comment "")
+  (comment "WHAT THIS IS FOR is SPEC 2.0.3's last sentence: \"several things")
+  (comment "needed at once are requested as a set and resumed once, so a slow")
+  (comment "data source is not serialised behind a slow file\". A host that")
+  (comment "cannot block -- the WASM one -- awaits between naming an element")
+  (comment "and applying its answer, and with one element at a time that")
+  (comment "means one await at a time. A batch is what lets it overlap them.")
+  (comment "")
+  (comment "NO MEMBER IS AN ANCESTOR OF ANOTHER, which is the property that")
+  (comment "makes a batch safe rather than merely convenient. An element")
+  (comment "whose ancestor is waiting is not in it -- the top-down rule says")
+  (comment "the ancestor goes first -- so no two members are related, and")
+  (comment "since an expander can only replace its OWN children, expanding")
+  (comment "one member cannot disconnect another. The answers may therefore")
+  (comment "be prepared in any order and APPLIED IN DOCUMENT ORDER, which is")
+  (comment "the order this lists them in and the order SPEC 7 needs.")
+  (cells-drop out 0)
+  (batch-into out reg was nodes text root)
+  (return (cells-len out)))
+
+(defn ^I32 batch-into [^:mut ^Cells out ^Cells reg ^Cells was ^Cells nodes
+                       ^Cells text ^I32 n]
+  (comment "The walk `xd-batch` runs. A waiting element is TAKEN AND NOT")
+  (comment "DESCENDED INTO, because everything under it -- light children and")
+  (comment "shadow tree alike -- has a waiting ancestor by definition.")
+  (if (== (node-at nodes n (nf-kind)) (nk-element))
+    (if (== (pending reg was nodes text n) 1)
+      (do (cells-push out n)
+          (return 0))))
+  (let [^I32 sh (node-at nodes n (nf-shadow))]
+    (if (>= sh 0)
+      (let [^:mut ^I32 sc (first-child nodes sh)]
+        (while (>= sc 0)
+          (do (batch-into out reg was nodes text sc)
+              (set sc (node-at nodes sc (nf-next))))))))
+  (let [^:mut ^I32 lc (first-child nodes n)]
+    (while (>= lc 0)
+      (do (batch-into out reg was nodes text lc)
+          (set lc (node-at nodes lc (nf-next))))))
+  (return 0))
 
 (defn ^:pub ^I32 xd-force [^:mut ^Cells state ^Cells reg ^Cells was
                            ^Cells nodes ^Cells text ^I32 el]

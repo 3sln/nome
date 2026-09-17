@@ -305,8 +305,7 @@ and the core never knows. **In WASM it is**, because JavaScript cannot block on 
 promise, and the JS binding is one nome committed to (§1).
 
 **So a context operation that may not answer immediately is
-continuation-passing.** An expander that needs something asks for it and hands
-over the rest of itself:
+continuation-passing** *in the binding an expander is written against*:
 
     ctx.resource(url, k)          k is invoked with a NEW context
     ctx.acquire(key, options, k)  that has the answer in it
@@ -316,6 +315,25 @@ over the rest of itself:
 The context is a **value, and an immutable one**. A continuation is not resumed
 with a mutated context; it is called with an extended one. So "what this expander
 has learned" is a thing you can point at rather than an accumulation in a bag.
+
+**But the CORE INTERFACE is a state machine, not a continuation**, and that is
+a correction: §2.0.2's driver was written as though kin ran the loop and called
+out to each expander, which is what would have needed kin to hold a
+continuation. It does not. An expander's answer is HTML, the parser reads a
+`Blob`, and `nome.lang` has no way to build one from an arena — so the answer
+is passed *in*, and the loop belongs to the host:
+
+    init the driver
+    loop: ask which element is next, or which set of them
+          run whatever it named — awaiting, if the host is one that must
+          apply the answer
+
+kin owns the ORDER, the cycle check and the two counters, because §7 depends on
+the first and four loops would be four chances to get it wrong. The host owns
+the loop, which is how it holds the stack — and holding the stack is the whole
+of what let the four blocking targets off in the first place. **A host that
+cannot block awaits between naming an element and applying its answer, and kin
+is not on the stack while it does.**
 
 Three consequences, and the first is why this shape rather than the obvious one:
 
@@ -349,11 +367,19 @@ Three consequences, and the first is why this shape rather than the obvious one:
   out through the port, exactly as it does for recorded state and for whatever
   the `Provider` hands back.
 
-**Resumption order is specified**: outstanding continuations resume in the
-document order of the elements that requested them, so two runs that resolve at
-different speeds still produce the same document. Several things needed at once
-are requested as a set and resumed once, so a slow data source is not serialised
-behind a slow file.
+**Resumption order is specified**: answers are applied in the document order of
+the elements they belong to, so two runs that resolve at different speeds still
+produce the same document. Several things needed at once are requested as a set
+and applied once, so a slow data source is not serialised behind a slow file —
+and the set is not the host's to choose. The driver names it: **every element
+waiting that has no waiting ancestor.**
+
+That condition is what makes a set safe rather than merely convenient. An
+element whose ancestor is waiting is not in it, because the ancestor goes first
+(§2.0.2) — so no two members are related, and since an expander can only
+replace its own children, expanding one member cannot disconnect another. The
+answers may therefore be prepared in any order and are applied in document
+order.
 
 ##### Where asynchrony stops
 

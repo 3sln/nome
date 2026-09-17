@@ -435,6 +435,54 @@ public final class Expand {
         }
         return xdPush(state, el);
     }
+    public static int xdBatch(nome.Port.Cells out, nome.Port.Cells reg, nome.Port.Cells was, nome.Port.Cells nodes, nome.Port.Cells text, int root) {
+        // Every element waiting that has NO WAITING ANCESTOR, in document
+        // order. Answers how many.
+        // 
+        // WHAT THIS IS FOR is SPEC 2.0.3's last sentence: "several things
+        // needed at once are requested as a set and resumed once, so a slow
+        // data source is not serialised behind a slow file". A host that
+        // cannot block -- the WASM one -- awaits between naming an element
+        // and applying its answer, and with one element at a time that
+        // means one await at a time. A batch is what lets it overlap them.
+        // 
+        // NO MEMBER IS AN ANCESTOR OF ANOTHER, which is the property that
+        // makes a batch safe rather than merely convenient. An element
+        // whose ancestor is waiting is not in it -- the top-down rule says
+        // the ancestor goes first -- so no two members are related, and
+        // since an expander can only replace its OWN children, expanding
+        // one member cannot disconnect another. The answers may therefore
+        // be prepared in any order and APPLIED IN DOCUMENT ORDER, which is
+        // the order this lists them in and the order SPEC 7 needs.
+        nome.Port.cellsDrop(out, 0);
+        batchInto(out, reg, was, nodes, text, root);
+        return nome.Port.cellsLen(out);
+    }
+    public static int batchInto(nome.Port.Cells out, nome.Port.Cells reg, nome.Port.Cells was, nome.Port.Cells nodes, nome.Port.Cells text, int n) {
+        // The walk `xd-batch` runs. A waiting element is TAKEN AND NOT
+        // DESCENDED INTO, because everything under it -- light children and
+        // shadow tree alike -- has a waiting ancestor by definition.
+        if (Dom.nodeAt(nodes, n, Dom.nfKind()) == Dom.nkElement()) {
+            if (pending(reg, was, nodes, text, n) == 1) {
+                nome.Port.cellsPush(out, n);
+                return 0;
+            }
+        }
+        int sh = Dom.nodeAt(nodes, n, Dom.nfShadow());
+        if (sh >= 0) {
+            int sc = Dom.firstChild(nodes, sh);
+            while (sc >= 0) {
+                batchInto(out, reg, was, nodes, text, sc);
+                sc = Dom.nodeAt(nodes, sc, Dom.nfNext());
+            }
+        }
+        int lc = Dom.firstChild(nodes, n);
+        while (lc >= 0) {
+            batchInto(out, reg, was, nodes, text, lc);
+            lc = Dom.nodeAt(nodes, lc, Dom.nfNext());
+        }
+        return 0;
+    }
     public static int xdForce(nome.Port.Cells state, nome.Port.Cells reg, nome.Port.Cells was, nome.Port.Cells nodes, nome.Port.Cells text, int el) {
         // `ctx.expand(X)`: which element to run now in order to satisfy a
         // request for `el`.

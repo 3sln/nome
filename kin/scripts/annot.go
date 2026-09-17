@@ -70,6 +70,8 @@ type corpus struct {
 		// none. `force` names an element and `outermost` the one that
 		// running it starts with.
 		Next      *string `json:"next"`
+		// The independent waiting elements, in document order.
+		Batch     []string `json:"batch"`
 		Force     string  `json:"force"`
 		Outermost string  `json:"outermost"`
 	} `json:"walks"`
@@ -290,6 +292,15 @@ func main() {
 				got = idOf(nodes, attrs, text, n)
 			}
 			eq("next: "+w.Name, *w.Next, got)
+		}
+		if w.Batch != nil {
+			var got []string
+			out := port.NewCells()
+			expand.XdBatch(out, reg, was, nodes, text, root)
+			for i := int32(0); i < int32(len(out.V)); i++ {
+				got = append(got, idOf(nodes, attrs, text, port.CellsAt(out, i)))
+			}
+			eq("batch: "+w.Name, strings.Join(w.Batch, ","), strings.Join(got, ","))
 		}
 		if w.Force != "" {
 			el := byId(nodes, attrs, text, root, w.Force)

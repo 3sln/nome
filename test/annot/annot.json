@@ -418,6 +418,77 @@
    ],
    "force": "card",
    "outermost": "card"
+  },
+  {
+   "name": "batch of siblings",
+   "html": "<!--nome:registry x-card@v3 x-tabs x-badge--><html><body><x-card id=a></x-card><x-badge id=b></x-badge></body></html>",
+   "register": [
+    [
+     "x-card",
+     "v3"
+    ],
+    [
+     "x-tabs",
+     null
+    ],
+    [
+     "x-badge",
+     null
+    ]
+   ],
+   "batch": [
+    "a",
+    "b"
+   ]
+  },
+  {
+   "name": "batch stops at a waiting ancestor",
+   "html": "<!--nome:registry x-card@v3 x-tabs x-badge--><html><body><x-tabs id=t><x-card id=a></x-card></x-tabs></body></html>",
+   "register": [
+    [
+     "x-card",
+     "v3"
+    ],
+    [
+     "x-tabs",
+     null
+    ],
+    [
+     "x-badge",
+     null
+    ]
+   ],
+   "batch": [
+    "t"
+   ]
+  },
+  {
+   "name": "batch crosses a settled host",
+   "html": "<!--nome:registry x-card@v3 x-tabs x-badge--><html><body><x-tabs id=t><!--nome:expanded--><template shadowrootmode=open><x-badge id=inshadow></x-badge></template><x-card id=inlight></x-card></x-tabs></body></html>",
+   "register": [
+    [
+     "x-card",
+     "v3"
+    ],
+    [
+     "x-tabs",
+     null
+    ],
+    [
+     "x-badge",
+     null
+    ]
+   ],
+   "batch": [
+    "inshadow",
+    "inlight"
+   ]
+  },
+  {
+   "name": "batch of nothing",
+   "html": "<html><body><x-card id=a></x-card></body></html>",
+   "register": [],
+   "batch": []
   }
  ],
  "applies": [

@@ -473,6 +473,56 @@ func XdNext(state *port.Cells, reg *port.Cells, was *port.Cells, nodes *port.Cel
 	return xdPush(state, el)
 }
 
+func XdBatch(out *port.Cells, reg *port.Cells, was *port.Cells, nodes *port.Cells, text *port.Cells, root int32) int32 {
+	// Every element waiting that has NO WAITING ANCESTOR, in document
+	// order. Answers how many.
+	//
+	// WHAT THIS IS FOR is SPEC 2.0.3's last sentence: "several things
+	// needed at once are requested as a set and resumed once, so a slow
+	// data source is not serialised behind a slow file". A host that
+	// cannot block -- the WASM one -- awaits between naming an element
+	// and applying its answer, and with one element at a time that
+	// means one await at a time. A batch is what lets it overlap them.
+	//
+	// NO MEMBER IS AN ANCESTOR OF ANOTHER, which is the property that
+	// makes a batch safe rather than merely convenient. An element
+	// whose ancestor is waiting is not in it -- the top-down rule says
+	// the ancestor goes first -- so no two members are related, and
+	// since an expander can only replace its OWN children, expanding
+	// one member cannot disconnect another. The answers may therefore
+	// be prepared in any order and APPLIED IN DOCUMENT ORDER, which is
+	// the order this lists them in and the order SPEC 7 needs.
+	port.CellsDrop(out, 0)
+	batchInto(out, reg, was, nodes, text, root)
+	return port.CellsLen(out)
+}
+
+func batchInto(out *port.Cells, reg *port.Cells, was *port.Cells, nodes *port.Cells, text *port.Cells, n int32) int32 {
+	// The walk `xd-batch` runs. A waiting element is TAKEN AND NOT
+	// DESCENDED INTO, because everything under it -- light children and
+	// shadow tree alike -- has a waiting ancestor by definition.
+	if dom.NodeAt(nodes, n, dom.NfKind()) == dom.NkElement() {
+		if Pending(reg, was, nodes, text, n) == 1 {
+			port.CellsPush(out, n)
+			return 0
+		}
+	}
+	var sh int32 = dom.NodeAt(nodes, n, dom.NfShadow())
+	if sh >= 0 {
+		var sc int32 = dom.FirstChild(nodes, sh)
+		for sc >= 0 {
+			batchInto(out, reg, was, nodes, text, sc)
+			sc = dom.NodeAt(nodes, sc, dom.NfNext())
+		}
+	}
+	var lc int32 = dom.FirstChild(nodes, n)
+	for lc >= 0 {
+		batchInto(out, reg, was, nodes, text, lc)
+		lc = dom.NodeAt(nodes, lc, dom.NfNext())
+	}
+	return 0
+}
+
 func XdForce(state *port.Cells, reg *port.Cells, was *port.Cells, nodes *port.Cells, text *port.Cells, el int32) int32 {
 	// `ctx.expand(X)`: which element to run now in order to satisfy a
 	// request for `el`.
