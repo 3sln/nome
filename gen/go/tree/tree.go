@@ -562,16 +562,28 @@ func ImpliedEndTags(nodes *port.Cells, stack *port.Cells, but int32) int32 {
 }
 
 func PopThrough(nodes *port.Cells, stack *port.Cells, tag int32) int32 {
-	// Pop until an element of `tag` has been popped.
+	// Pop until an HTML element of `tag` has been popped.
+	//
+	// AN HTML ONE, which is the qualification `in-scope` already makes
+	// and for the same reason: an `<svg td>` is not a `td`. Without it
+	// the two disagree, and `<td><svg><td><foreignObject><span></td>`
+	// found the HTML cell by scope and then popped to the SVG one --
+	// leaving the table half open and the text that followed inside the
+	// `<svg>`.
 	var more int32 = 1
 	for more == 1 {
-		var t int32 = CurrentTag(nodes, stack)
-		if port.CellsLen(stack) < 1 {
+		var n int32 = port.CellsLen(stack)
+		if n < 1 {
 			more = 0
 		} else {
+			var el int32 = port.CellsAt(stack, n-1)
+			var t int32 = dom.NodeAt(nodes, el, dom.NfTag())
+			var space int32 = dom.NodeAt(nodes, el, dom.NfNs())
 			PopNode(stack)
 			if t == tag {
-				more = 0
+				if space == dom.NsHtml() {
+					more = 0
+				}
 			}
 		}
 	}
@@ -3014,7 +3026,7 @@ func popToHtml(nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *po
 	return 0
 }
 
-func foreignEnd(nodes *port.Cells, stack *port.Cells, tag int32) int32 {
+func foreignEnd(nodes *port.Cells, text *port.Cells, stack *port.Cells, tag int32, want int32, wl int32) int32 {
 	// "Any other end tag" in foreign content: walk DOWN the stack for a
 	// node of that name and pop to it. No implied end tags, no scope --
 	// foreign content has neither.
@@ -3033,13 +3045,18 @@ func foreignEnd(nodes *port.Cells, stack *port.Cells, tag int32) int32 {
 	// AND THE TOPMOST ELEMENT ENDS IT, which the spec marks as the
 	// fragment case: with nothing below the root there is nothing to
 	// hand the token to.
+	//
+	// The name is matched the way `body-end` matches one -- by id where
+	// there is one and by text where there is not. Foreign content is
+	// where that matters most: `path` and `g` are both outside the tag
+	// table, so by id `</path>` closed a `<g>`.
 	var i int32 = port.CellsLen(stack) - 1
 	var answer int32 = 0
 	var more int32 = 1
 	for more == 1 {
 		if i <= 0 {
 			more = 0
-		} else if dom.NodeAt(nodes, port.CellsAt(stack, i), dom.NfTag()) == tag {
+		} else if namedHere(nodes, text, port.CellsAt(stack, i), tag, want, wl) == 1 {
 			port.CellsDrop(stack, i)
 			more = 0
 		} else {
@@ -3111,7 +3128,11 @@ func modeForeign(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cell
 			Sts(st, StForceHtml(), 1)
 			return 1
 		}
-		if foreignEnd(nodes, stack, tag) == 1 {
+		var want int32 = dom.TextSpan(text, b, Stg(st, StA()), Stg(st, StB()), 1)
+		var wl int32 = dom.TextLen(text, want)
+		var r int32 = foreignEnd(nodes, text, stack, tag, want, wl)
+		port.CellsDrop(text, want)
+		if r == 1 {
 			Sts(st, StForceHtml(), 1)
 			return 1
 		}
@@ -3616,7 +3637,7 @@ func bodyEnd(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, s
 	}
 	if tag == tags.TagBr() {
 		ReconstructAfe(nodes, attrs, text, stack, afe, st)
-		synthVoid(nodes, text, stack, tags.TagBr())
+		synthVoid(nodes, text, stack, st, tags.TagBr())
 		Sts(st, StFramesetOk(), 0)
 		return 0
 	}
@@ -3770,6 +3791,9 @@ func modeAfterBody(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Ce
 	}
 	if k == tEnd() {
 		if Stg(st, StTag()) == tags.TagHtml() {
+			if Stg(st, StContext()) >= 0 {
+				return 0
+			}
 			Sts(st, StMode(), MAfterAfterBody())
 			return 0
 		}
@@ -3800,14 +3824,21 @@ func modeAfterAfterBody(b []byte, nodes *port.Cells, attrs *port.Cells, text *po
 	return anythingElseTo(st, MInBody())
 }
 
-func synthVoid(nodes *port.Cells, text *port.Cells, stack *port.Cells, tag int32) int32 {
+func synthVoid(nodes *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, tag int32) int32 {
 	// An element with no attributes that is inserted and immediately
 	// popped -- what `</br>` becomes.
+	//
+	// AND IT GOES WHERE THE INSERTION POINT SAYS rather than simply
+	// under the current node, because a table mode reaches `in body`
+	// with FOSTER PARENTING ON: a `</br>` written inside a `<tr>` is
+	// put in front of the table, like everything else a table cannot
+	// hold.
 	var at int32 = SynthName(text, tag)
 	var el int32 = dom.NewElement(nodes, at, tags.TagNameLen(tag), tag, dom.NsHtml())
-	var parent int32 = IntoContent(nodes, Current(stack))
+	var parent int32 = InsertParent(nodes, stack, st)
+	var mark int32 = InsertMark(nodes, stack, st)
 	if parent >= 0 {
-		dom.AppendChild(nodes, parent, el)
+		dom.InsertBefore(nodes, parent, el, mark)
 	}
 	return el
 }
@@ -4830,6 +4861,11 @@ func RunRange(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, 
 		Sts(st, StDataSpan(), 0)
 		if Stg(st, StSkipLf()) == 1 {
 			Sts(st, StSkipLf(), 0)
+			if k == tCharref() {
+				if port.CellsAt(toks, i+1) == 10 {
+					k = tNothing()
+				}
+			}
 			if k == tText() {
 				if port.CellsAt(toks, i+2) > 0 {
 					var tat int32 = port.CellsAt(toks, i+1)

@@ -779,7 +779,7 @@ live with it.
   - [x] **P2.7c** — every insertion mode the spec now has. That is **21**,
     not 23: "in select" and "in select in table" were REMOVED, and the current
     enumerated list in the spec has neither. Their rules live in `in body`.
-    **1948 of 1960 WPT tree-construction tests pass (99.4%)**, fragments
+    **1953 of 1960 WPT tree-construction tests pass (99.6%)**, fragments
     included; `bb treeconf`. A further 14 are `#script-on`, which asks what a
     parser does when it runs script — not applicable rather than failing, by
     SPEC §4.
@@ -1079,6 +1079,19 @@ live with it.
     - [x] **`in head noscript` ignores any other end tag** rather than
       popping the noscript, which put the comment in
       `<noscript></p><!--foo--></noscript>` beside it instead of inside.
+    - [x] **`pop-through` pops to an HTML element**, the qualification
+      `in-scope` already made. Without it the two disagreed:
+      `<td><svg><td><foreignObject><span></td>` found the HTML cell by
+      scope and then popped to the SVG one. See D164, which this finishes.
+    - [x] **A synthesised void element honours foster parenting.** `</br>`
+      inside a `<tr>` is a `<br>` in front of the table, not in the row.
+    - [x] **A line-feed CHARACTER REFERENCE after `<pre>` is dropped** like
+      a literal one — `<pre>&#x0a;&#x0a;A` has one blank line, not two. A
+      `&#x0d;` is not, because newline normalisation happens to the input
+      stream and a reference is not part of it.
+    - [x] **`</html>` in `after body` is ignored in a fragment**, the
+      spec's own fragment case: there is no Document to move on to, so the
+      comment in `</html><!--abc-->` lands on the `html` element.
   - [ ] **P2.7f** — html5lib's `tree-construction` corpus as a gate, on the
     same terms P2.6e settled: vendored verbatim, and a gate only once green.
 - [~] **P2.8 — Declarative shadow roots**, `<template shadowrootmode>`.

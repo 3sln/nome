@@ -469,16 +469,28 @@ pub fn implied_end_tags(mut nodes: &mut crate::port::Cells, mut stack: &mut crat
     return 0;
 }
 pub fn pop_through(mut nodes: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, tag: i32) -> i32 {
-    // Pop until an element of `tag` has been popped.
+    // Pop until an HTML element of `tag` has been popped.
+    // 
+    // AN HTML ONE, which is the qualification `in-scope` already makes
+    // and for the same reason: an `<svg td>` is not a `td`. Without it
+    // the two disagree, and `<td><svg><td><foreignObject><span></td>`
+    // found the HTML cell by scope and then popped to the SVG one --
+    // leaving the table half open and the text that followed inside the
+    // `<svg>`.
     let mut more: i32 = 1;
     while more == 1 {
-        let t: i32 = current_tag(nodes, stack);
-        if crate::port::cells_len(stack) < 1 {
+        let n: i32 = crate::port::cells_len(stack);
+        if n < 1 {
             more = 0;
         } else {
+            let el: i32 = crate::port::cells_at(stack, n - 1);
+            let t: i32 = node_at(nodes, el, nf_tag());
+            let space: i32 = node_at(nodes, el, nf_ns());
             pop_node(stack);
             if t == tag {
-                more = 0;
+                if space == ns_html() {
+                    more = 0;
+                }
             }
         }
     }
@@ -2808,7 +2820,7 @@ pub(crate) fn pop_to_html(mut nodes: &mut crate::port::Cells, attrs: &mut crate:
     }
     return 0;
 }
-pub(crate) fn foreign_end(nodes: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, tag: i32) -> i32 {
+pub(crate) fn foreign_end(nodes: &mut crate::port::Cells, text: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, tag: i32, want: i32, wl: i32) -> i32 {
     // "Any other end tag" in foreign content: walk DOWN the stack for a
     // node of that name and pop to it. No implied end tags, no scope --
     // foreign content has neither.
@@ -2827,13 +2839,18 @@ pub(crate) fn foreign_end(nodes: &mut crate::port::Cells, mut stack: &mut crate:
     // AND THE TOPMOST ELEMENT ENDS IT, which the spec marks as the
     // fragment case: with nothing below the root there is nothing to
     // hand the token to.
+    // 
+    // The name is matched the way `body-end` matches one -- by id where
+    // there is one and by text where there is not. Foreign content is
+    // where that matters most: `path` and `g` are both outside the tag
+    // table, so by id `</path>` closed a `<g>`.
     let mut i: i32 = crate::port::cells_len(stack) - 1;
     let mut answer: i32 = 0;
     let mut more: i32 = 1;
     while more == 1 {
         if i <= 0 {
             more = 0;
-        } else if node_at(nodes, crate::port::cells_at(stack, i), nf_tag()) == tag {
+        } else if named_here(nodes, text, crate::port::cells_at(stack, i), tag, want, wl) == 1 {
             crate::port::cells_drop(stack, i);
             more = 0;
         } else {
@@ -2904,7 +2921,11 @@ pub(crate) fn mode_foreign(b: &[u8], mut nodes: &mut crate::port::Cells, mut att
             sts(st, st_force_html(), 1);
             return 1;
         }
-        if foreign_end(nodes, stack, tag) == 1 {
+        let want: i32 = text_span(text, b, stg(st, st_a()), stg(st, st_b()), 1);
+        let wl: i32 = text_len(text, want);
+        let r: i32 = foreign_end(nodes, text, stack, tag, want, wl);
+        crate::port::cells_drop(text, want);
+        if r == 1 {
             sts(st, st_force_html(), 1);
             return 1;
         }
@@ -3395,7 +3416,7 @@ pub(crate) fn body_end(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs: 
     }
     if tag == tag_br() {
         reconstruct_afe(nodes, attrs, text, stack, afe, st);
-        synth_void(nodes, text, stack, tag_br());
+        synth_void(nodes, text, stack, st, tag_br());
         sts(st, st_frameset_ok(), 0);
         return 0;
     }
@@ -3547,6 +3568,9 @@ pub(crate) fn mode_after_body(b: &[u8], mut nodes: &mut crate::port::Cells, mut 
     }
     if k == t_end() {
         if stg(st, st_tag()) == tag_html() {
+            if stg(st, st_context()) >= 0 {
+                return 0;
+            }
             sts(st, st_mode(), m_after_after_body());
             return 0;
         }
@@ -3575,14 +3599,21 @@ pub(crate) fn mode_after_after_body(b: &[u8], mut nodes: &mut crate::port::Cells
     }
     return anything_else_to(st, m_in_body());
 }
-pub(crate) fn synth_void(mut nodes: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, tag: i32) -> i32 {
+pub(crate) fn synth_void(mut nodes: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, st: &mut crate::port::Cells, tag: i32) -> i32 {
     // An element with no attributes that is inserted and immediately
     // popped -- what `</br>` becomes.
+    // 
+    // AND IT GOES WHERE THE INSERTION POINT SAYS rather than simply
+    // under the current node, because a table mode reaches `in body`
+    // with FOSTER PARENTING ON: a `</br>` written inside a `<tr>` is
+    // put in front of the table, like everything else a table cannot
+    // hold.
     let at: i32 = synth_name(text, tag);
     let el: i32 = new_element(nodes, at, tag_name_len(tag), tag, ns_html());
-    let parent: i32 = into_content(nodes, current(stack));
+    let parent: i32 = insert_parent(nodes, stack, st);
+    let mark: i32 = insert_mark(nodes, stack, st);
     if parent >= 0 {
-        append_child(nodes, parent, el);
+        insert_before(nodes, parent, el, mark);
     }
     return el;
 }
@@ -4576,6 +4607,11 @@ pub fn run_range(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs: &mut c
         sts(st, st_data_span(), 0);
         if stg(st, st_skip_lf()) == 1 {
             sts(st, st_skip_lf(), 0);
+            if k == t_charref() {
+                if crate::port::cells_at(toks, i + 1) == 10 {
+                    k = t_nothing();
+                }
+            }
             if k == t_text() {
                 if crate::port::cells_at(toks, i + 2) > 0 {
                     let tat: i32 = crate::port::cells_at(toks, i + 1);

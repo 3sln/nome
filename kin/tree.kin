@@ -387,15 +387,26 @@
     (return 0)))
 
 (defn ^:pub ^I32 pop-through [^:mut ^Cells nodes ^:mut ^Cells stack ^I32 tag]
-  (comment "Pop until an element of `tag` has been popped.")
+  (comment "Pop until an HTML element of `tag` has been popped.")
+  (comment "")
+  (comment "AN HTML ONE, which is the qualification `in-scope` already makes")
+  (comment "and for the same reason: an `<svg td>` is not a `td`. Without it")
+  (comment "the two disagree, and `<td><svg><td><foreignObject><span></td>`")
+  (comment "found the HTML cell by scope and then popped to the SVG one --")
+  (comment "leaving the table half open and the text that followed inside the")
+  (comment "`<svg>`.")
   (let [^:mut ^I32 more 1]
     (while (== more 1)
-      (let [^I32 t (current-tag nodes stack)]
-        (if (< (cells-len stack) 1)
+      (let [^I32 n (cells-len stack)]
+        (if (< n 1)
           (set more 0)
-          (do (pop-node stack)
-              (if (== t tag)
-                (set more 0))))))
+          (let [^I32 el (cells-at stack (- n 1))
+                ^I32 t (node-at nodes el (nf-tag))
+                ^I32 space (node-at nodes el (nf-ns))]
+            (pop-node stack)
+            (if (== t tag)
+              (if (== space (ns-html))
+                (set more 0)))))))
     (return 0)))
 
 ;; ------------------------------------------------------------ the inserting
@@ -2370,7 +2381,8 @@
                 (pop-node stack)))))))
     (return 0)))
 
-(defn ^I32 foreign-end [^Cells nodes ^:mut ^Cells stack ^I32 tag]
+(defn ^I32 foreign-end [^Cells nodes ^Cells text ^:mut ^Cells stack ^I32 tag
+                       ^I32 want ^I32 wl]
   (comment "\"Any other end tag\" in foreign content: walk DOWN the stack for a")
   (comment "node of that name and pop to it. No implied end tags, no scope --")
   (comment "foreign content has neither.")
@@ -2389,13 +2401,18 @@
   (comment "AND THE TOPMOST ELEMENT ENDS IT, which the spec marks as the")
   (comment "fragment case: with nothing below the root there is nothing to")
   (comment "hand the token to.")
+  (comment "")
+  (comment "The name is matched the way `body-end` matches one -- by id where")
+  (comment "there is one and by text where there is not. Foreign content is")
+  (comment "where that matters most: `path` and `g` are both outside the tag")
+  (comment "table, so by id `</path>` closed a `<g>`.")
   (let [^:mut ^I32 i (- (cells-len stack) 1)
         ^:mut ^I32 answer 0
         ^:mut ^I32 more 1]
     (while (== more 1)
       (if (<= i 0)
         (set more 0)
-        (if (== (node-at nodes (cells-at stack i) (nf-tag)) tag)
+        (if (== (named-here nodes text (cells-at stack i) tag want wl) 1)
           (do (cells-drop stack i)
               (set more 0))
           (do (set i (- i 1))
@@ -2466,9 +2483,13 @@
           ;; again -- `foreign-end` says so and the flag is what makes the
           ;; second pass ask the insertion mode rather than ask again
           ;; whether foreign content applies.
-          (if (== (foreign-end nodes stack tag) 1)
-            (do (sts st (st-force-html) 1)
-                (return 1)))
+          (let [^I32 want (text-span text b (stg st (st-a)) (stg st (st-b)) 1)
+                ^I32 wl (text-len text want)
+                ^I32 r (foreign-end nodes text stack tag want wl)]
+            (cells-drop text want)
+            (if (== r 1)
+              (do (sts st (st-force-html) 1)
+                  (return 1))))
           (return 0)))
     (return 0)))
 
@@ -2931,7 +2952,7 @@
   ;; oldest recoveries and one of the few end tags that CREATES an element.
   (if (== tag (tag-br))
     (do (reconstruct-afe nodes attrs text stack afe st)
-        (synth-void nodes text stack (tag-br))
+        (synth-void nodes text stack st (tag-br))
         (sts st (st-frameset-ok) 0)
         (return 0)))
   (if (== tag (tag-form))
@@ -3079,7 +3100,15 @@
         (return (mode-in-body b nodes attrs text stack st afe toks))))
     (if (== k (t-end))
       (if (== (stg st (st-tag)) (tag-html))
-        (do (sts st (st-mode) (m-after-after-body))
+        ;; THE FRAGMENT CASE, which the spec marks as one: with a context
+        ;; element there is no Document to move on to, so the token is
+        ;; dropped and the mode stays here. It is what puts the comment in
+        ;; `</html><!--abc-->` on the `html` element instead of nowhere --
+        ;; `after after body` would have put it on a Document the fragment
+        ;; does not keep.
+        (do (if (>= (stg st (st-context)) 0)
+              (return 0))
+            (sts st (st-mode) (m-after-after-body))
             (return 0))))
     (return (anything-else-to st (m-in-body)))))
 
@@ -3102,14 +3131,21 @@
     (return (anything-else-to st (m-in-body)))))
 
 (defn ^I32 synth-void [^:mut ^Cells nodes ^:mut ^Cells text
-                       ^:mut ^Cells stack ^I32 tag]
+                       ^:mut ^Cells stack ^Cells st ^I32 tag]
   (comment "An element with no attributes that is inserted and immediately")
   (comment "popped -- what `</br>` becomes.")
+  (comment "")
+  (comment "AND IT GOES WHERE THE INSERTION POINT SAYS rather than simply")
+  (comment "under the current node, because a table mode reaches `in body`")
+  (comment "with FOSTER PARENTING ON: a `</br>` written inside a `<tr>` is")
+  (comment "put in front of the table, like everything else a table cannot")
+  (comment "hold.")
   (let [^I32 at (synth-name text tag)
         ^I32 el (new-element nodes at (tag-name-len tag) tag (ns-html))
-        ^I32 parent (into-content nodes (current stack))]
+        ^I32 parent (insert-parent nodes stack st)
+        ^I32 mark (insert-mark nodes stack st)]
     (if (>= parent 0)
-      (append-child nodes parent el))
+      (insert-before nodes parent el mark))
     (return el)))
 
 (defn ^I32 insert-renamed [^Blob b ^:mut ^Cells nodes ^:mut ^Cells attrs
@@ -3932,6 +3968,15 @@
         ;; newline and drops two bytes where `\r` alone drops one.
         (if (== (stg st (st-skip-lf)) 1)
           (do (sts st (st-skip-lf) 0)
+              ;; AND A CHARACTER REFERENCE COUNTS AS THAT NEWLINE. The spec
+              ;; says "if the next token is a U+000A LINE FEED character
+              ;; token", and `&#x0a;` is one: `<pre>&#x0a;&#x0a;A` has one
+              ;; blank line and not two. A `&#x0d;` is NOT one -- newline
+              ;; normalisation happens to the input stream, which a
+              ;; reference is not part of, so it stays a carriage return.
+              (if (== k (t-charref))
+                (if (== (cells-at toks (+ i 1)) 10)
+                  (set k (t-nothing))))
               (if (== k (t-text))
                 (if (> (cells-at toks (+ i 2)) 0)
                   (let [^I32 tat (cells-at toks (+ i 1))

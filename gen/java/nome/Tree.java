@@ -468,16 +468,28 @@ public final class Tree {
         return 0;
     }
     public static int popThrough(nome.Port.Cells nodes, nome.Port.Cells stack, int tag) {
-        // Pop until an element of `tag` has been popped.
+        // Pop until an HTML element of `tag` has been popped.
+        // 
+        // AN HTML ONE, which is the qualification `in-scope` already makes
+        // and for the same reason: an `<svg td>` is not a `td`. Without it
+        // the two disagree, and `<td><svg><td><foreignObject><span></td>`
+        // found the HTML cell by scope and then popped to the SVG one --
+        // leaving the table half open and the text that followed inside the
+        // `<svg>`.
         int more = 1;
         while (more == 1) {
-            int t = currentTag(nodes, stack);
-            if (nome.Port.cellsLen(stack) < 1) {
+            int n = nome.Port.cellsLen(stack);
+            if (n < 1) {
                 more = 0;
             } else {
+                int el = nome.Port.cellsAt(stack, n - 1);
+                int t = Dom.nodeAt(nodes, el, Dom.nfTag());
+                int space = Dom.nodeAt(nodes, el, Dom.nfNs());
                 popNode(stack);
                 if (t == tag) {
-                    more = 0;
+                    if (space == Dom.nsHtml()) {
+                        more = 0;
+                    }
                 }
             }
         }
@@ -2807,7 +2819,7 @@ public final class Tree {
         }
         return 0;
     }
-    public static int foreignEnd(nome.Port.Cells nodes, nome.Port.Cells stack, int tag) {
+    public static int foreignEnd(nome.Port.Cells nodes, nome.Port.Cells text, nome.Port.Cells stack, int tag, int want, int wl) {
         // "Any other end tag" in foreign content: walk DOWN the stack for a
         // node of that name and pop to it. No implied end tags, no scope --
         // foreign content has neither.
@@ -2826,13 +2838,18 @@ public final class Tree {
         // AND THE TOPMOST ELEMENT ENDS IT, which the spec marks as the
         // fragment case: with nothing below the root there is nothing to
         // hand the token to.
+        // 
+        // The name is matched the way `body-end` matches one -- by id where
+        // there is one and by text where there is not. Foreign content is
+        // where that matters most: `path` and `g` are both outside the tag
+        // table, so by id `</path>` closed a `<g>`.
         int i = nome.Port.cellsLen(stack) - 1;
         int answer = 0;
         int more = 1;
         while (more == 1) {
             if (i <= 0) {
                 more = 0;
-            } else if (Dom.nodeAt(nodes, nome.Port.cellsAt(stack, i), Dom.nfTag()) == tag) {
+            } else if (namedHere(nodes, text, nome.Port.cellsAt(stack, i), tag, want, wl) == 1) {
                 nome.Port.cellsDrop(stack, i);
                 more = 0;
             } else {
@@ -2903,7 +2920,11 @@ public final class Tree {
                 sts(st, stForceHtml(), 1);
                 return 1;
             }
-            if (foreignEnd(nodes, stack, tag) == 1) {
+            int want = Dom.textSpan(text, b, stg(st, stA()), stg(st, stB()), 1);
+            int wl = Dom.textLen(text, want);
+            int r = foreignEnd(nodes, text, stack, tag, want, wl);
+            nome.Port.cellsDrop(text, want);
+            if (r == 1) {
                 sts(st, stForceHtml(), 1);
                 return 1;
             }
@@ -3394,7 +3415,7 @@ public final class Tree {
         }
         if (tag == Tags.tagBr()) {
             reconstructAfe(nodes, attrs, text, stack, afe, st);
-            synthVoid(nodes, text, stack, Tags.tagBr());
+            synthVoid(nodes, text, stack, st, Tags.tagBr());
             sts(st, stFramesetOk(), 0);
             return 0;
         }
@@ -3546,6 +3567,9 @@ public final class Tree {
         }
         if (k == tEnd()) {
             if (stg(st, stTag()) == Tags.tagHtml()) {
+                if (stg(st, stContext()) >= 0) {
+                    return 0;
+                }
                 sts(st, stMode(), mAfterAfterBody());
                 return 0;
             }
@@ -3574,14 +3598,21 @@ public final class Tree {
         }
         return anythingElseTo(st, mInBody());
     }
-    public static int synthVoid(nome.Port.Cells nodes, nome.Port.Cells text, nome.Port.Cells stack, int tag) {
+    public static int synthVoid(nome.Port.Cells nodes, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells st, int tag) {
         // An element with no attributes that is inserted and immediately
         // popped -- what `</br>` becomes.
+        // 
+        // AND IT GOES WHERE THE INSERTION POINT SAYS rather than simply
+        // under the current node, because a table mode reaches `in body`
+        // with FOSTER PARENTING ON: a `</br>` written inside a `<tr>` is
+        // put in front of the table, like everything else a table cannot
+        // hold.
         int at = synthName(text, tag);
         int el = Dom.newElement(nodes, at, Tags.tagNameLen(tag), tag, Dom.nsHtml());
-        int parent = intoContent(nodes, current(stack));
+        int parent = insertParent(nodes, stack, st);
+        int mark = insertMark(nodes, stack, st);
         if (parent >= 0) {
-            Dom.appendChild(nodes, parent, el);
+            Dom.insertBefore(nodes, parent, el, mark);
         }
         return el;
     }
@@ -4575,6 +4606,11 @@ public final class Tree {
             sts(st, stDataSpan(), 0);
             if (stg(st, stSkipLf()) == 1) {
                 sts(st, stSkipLf(), 0);
+                if (k == tCharref()) {
+                    if (nome.Port.cellsAt(toks, i + 1) == 10) {
+                        k = tNothing();
+                    }
+                }
                 if (k == tText()) {
                     if (nome.Port.cellsAt(toks, i + 2) > 0) {
                         int tat = nome.Port.cellsAt(toks, i + 1);
