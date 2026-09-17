@@ -746,9 +746,21 @@ live with it.
     `#rrggbb`/`#rrggbbaa`, `rgb()`/`rgba()` and `hsl()`/`hsla()` in both the
     comma and the space syntax, with `deg`/`grad`/`rad`/`turn` hues.
     Gate: `bb color` — 1034 of 1034, no exclusions. In the identity gate.
-  - [ ] Lengths and the rest of the property grammars. `hsl()` still refuses
-    the Color 4 spellings (bare numbers for saturation and lightness, `none`);
-    widening it is a Color 4 change and belongs with the rest of Color 4.
+  - [x] Lengths. `parse-length` answers a kind and one number for any single
+    dimension: absolute units resolved to pixels at 1/64 (SPEC §7's
+    LayoutUnit), everything else keeping its unit for the cascade to resolve
+    — `%`, `em`/`rem`/`ex`/`rex`/`ch`/`rch`/`cap`/`rcap`/`ic`/`ric`/`lh`/`rlh`,
+    and the viewport family, where small, large and dynamic collapse onto one
+    box (SPEC §2.2, amended this iteration).
+    Gate: `bb lengths` — 35 of 35, 6 excluded for `calc()`. In the identity
+    gate.
+  - [ ] `calc()`, `min()`, `max()`, `clamp()` and the rest of the CSS Values
+    math functions. Six rows in `test/css-lengths/exclusions.txt` come back
+    when they land.
+  - [ ] The property grammars themselves — which properties exist, and what
+    each one accepts. Wants the stylesheet arena from P2.9.
+  - [ ] Color 4's wider `hsl()` (bare numbers for saturation and lightness,
+    `none`), with the rest of Color 4.
 
 ### Expansion (stage 0)
 - [ ] **P2.12 — Expander registration** with optional version token.
@@ -1014,6 +1026,9 @@ would rather kin stayed still).
 | [ ] | D42 | A probe that decides whether to emit must not itself emit | `a&amp;b` came out `charref, "a", "b"`: deciding whether to flush the pending text requires knowing whether this is a reference, and finding that out had already emitted one. The parse functions are pure and the caller emits |
 | [ ] | D40 | Go's unit is `{:name <package> :qualified <import path>}` on the target, not a kin change | kin already carries both: `unit-import` reads `:qualified` for a header, `default-cross-unit` reads `:name` for a reference. The target describes its own language, as `:reserved` and `:local-name` do |
 | [ ] | D41 | `emit` always emits every source, never one | A namespace resolves a reference against what another EXPORTS, and a generated namespace's exports exist only once it is analysed. `emit-all!` walks the DAG and is atomic over the batch |
+| [ ] | D95 | Small, large and dynamic viewport units are ONE unit in print, and `vi`/`vb` are not | A page box has no chrome to retract, so `svw`, `lvw` and `dvw` can only ever equal `vw` -- answering them differently would answer a question nothing asked. `vi` and `vb` stay separate because which axis they name is `writing-mode`, a computed value the cascade owns. SPEC 2.2 |
+| [ ] | D94 | A length is carried in 1/64 of a pixel and a ratio in millionths, and each kind names its own scale | They want opposite things: a length needs range and only needs the precision layout will use, so it is SPEC 7's LayoutUnit outright and is never converted twice; a multiplier needs precision and has no range. Inventing a third unit in between would have meant two conversions and a rounding argument at each |
+| [ ] | D93 | The unit is folded in BEFORE anything rounds | The first version read the number at 1/64 of its own unit and converted after, which is fine for pixels and hopeless for centimetres -- 1/64 of a centimetre is more than half a pixel, and `2.54cm` came out 96.27 where the corpus says 96. Number and unit are one division now, rounded once |
 | [ ] | D92 | A colour is a KIND and four integers, and `currentcolor` is one of the kinds rather than a sentinel triple | It is a reference to the inherited value, not a colour, so a triple that stood for it would be a triple the cascade has to know is special. A kind makes the caller handle it, which is what the caller has to do anyway |
 | [ ] | D91 | The named-colour table is GENERATED FROM THE CORPUS, not typed alongside the implementation | Same argument the entity table makes: a list written by the same hand that writes the matcher is a list that agrees with it. `kin/scripts/colornames.py` reads `color3_keywords.json`, which is the file the gate then scores against |
 | [ ] | D90 | Every arithmetic step states which operand could overflow an i32, because three of the first four did | `v * alpha-one` overflows above 0.02; `14 * one * 255` is what `1400%` costs; `rad` needed a base-100 long division because `n * one` does not fit. All four targets are i32 here by SPEC 7, so "it fits in practice" is not available -- the clamp goes before the multiply, not after |

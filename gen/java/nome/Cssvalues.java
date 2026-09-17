@@ -713,41 +713,24 @@ public final class Cssvalues {
         return 114;
     }
     public static int mulOne(int a, int b) {
-        // `a * b / one`, rounded, without a 64-bit intermediate.
+        // `a * b / one`, rounded, for nonnegative `a` and `b`, without a
+        // 64-bit intermediate.
         // 
-        // SPLIT THE LEFT OPERAND AT A THOUSAND: `a = q*1000 + r`, so
-        // `a*b/one` is `q*b/1000 + r*b/one`. Both `q*b` and `r*b` fit an
-        // i32 for the operands this file produces -- a and b are fractions
-        // at `one`, never more than about two -- and the remainder of the
-        // first division is carried into the second rather than dropped, so
-        // the answer is the exact quotient rounded once at the end.
-        int q = a / 1000;
-        int r = a % 1000;
-        int x = q * b;
-        int y = r * b;
-        return (x / 1000) + roundDiv(((x % 1000) * 1000) + y, one());
-    }
-    public static int scaledQuot(int n, int d) {
-        // `n / d` at `one`, for `0 <= n < d`, exact and rounded.
-        // 
-        // LONG DIVISION IN BASE A HUNDRED, three digits of it, because
-        // `n * one` does not fit an i32 and `n / d * one` throws the
-        // fraction away -- and the fraction is the whole point. Radians
-        // are the only caller so far: 180/pi is not a ratio of small
-        // integers, so a degree has to be recovered a digit at a time.
-        int r = n;
-        int acc = 0;
-        int k = 0;
-        while (k < 3) {
-            r *= 100;
-            acc = (acc * 100) + (r / d);
-            r = r % d;
-            k += 1;
-        }
-        if ((2 * r) >= d) {
-            acc += 1;
-        }
-        return acc;
+        // SPLIT BOTH OPERANDS AT A THOUSAND, which is long multiplication
+        // in base one thousand with the scale divided out as it goes:
+        // `a*b/one` is `ah*bh + (ah*bl + al*bh)/1000 + al*bl/one`. The
+        // first version split only the left operand, which was enough
+        // while both were fractions of one and stopped being enough the
+        // moment a viewport unit multiplied a page box by a percentage.
+        // Every partial fits an i32 for any `a*b` below two thousand
+        // million million, and the remainders are carried rather than
+        // dropped, so the answer is the exact quotient rounded once.
+        int ah = a / 1000;
+        int al = a % 1000;
+        int bh = b / 1000;
+        int bl = b % 1000;
+        int mid = (ah * bl) + (al * bh);
+        return ((ah * bh) + (mid / 1000)) + roundDiv(((mid % 1000) * 1000) + (al * bl), one());
     }
     public static int clampOne(int v) {
         if (v < 0) {
@@ -897,5 +880,542 @@ public final class Cssvalues {
             return k;
         }
         return (((((((k * 31) + nome.Port.cellsAt(out, 0)) * 31) + nome.Port.cellsAt(out, 1)) * 31) + nome.Port.cellsAt(out, 2)) * 31) + nome.Port.cellsAt(out, 3);
+    }
+    public static int lkNone() {
+        return 0;
+    }
+    public static int lkPx() {
+        return 1;
+    }
+    public static int lkPercent() {
+        return 2;
+    }
+    public static int lkNumber() {
+        return 3;
+    }
+    public static int lkEm() {
+        return 4;
+    }
+    public static int lkRem() {
+        return 5;
+    }
+    public static int lkEx() {
+        return 6;
+    }
+    public static int lkRex() {
+        return 7;
+    }
+    public static int lkCh() {
+        return 8;
+    }
+    public static int lkRch() {
+        return 9;
+    }
+    public static int lkCap() {
+        return 10;
+    }
+    public static int lkRcap() {
+        return 11;
+    }
+    public static int lkIc() {
+        return 12;
+    }
+    public static int lkRic() {
+        return 13;
+    }
+    public static int lkLh() {
+        return 14;
+    }
+    public static int lkRlh() {
+        return 15;
+    }
+    public static int lkVw() {
+        return 16;
+    }
+    public static int lkVh() {
+        return 17;
+    }
+    public static int lkVi() {
+        return 18;
+    }
+    public static int lkVb() {
+        return 19;
+    }
+    public static int lkVmin() {
+        return 20;
+    }
+    public static int lkVmax() {
+        return 21;
+    }
+    public static int pxOne() {
+        return 64;
+    }
+    public static int pxLimit() {
+        return 1200000000;
+    }
+    public static int fracMulDiv(int r, int b, int d) {
+        // `r * b / d`, rounded, for `0 <= r < d`. Split at a thousand so
+        // neither partial product needs 64 bits, with the remainder of
+        // the first division carried into the second.
+        int rh = r / 1000;
+        int rl = r % 1000;
+        int x = rh * b;
+        return ((x / d) * 1000) + roundDiv(((x % d) * 1000) + (rl * b), d);
+    }
+    public static int mulDiv(int a, int b, int d) {
+        // `a * b / d`, rounded, exact, for nonnegative operands.
+        // 
+        // SPLIT ON THE DIVISOR FIRST: `a/d` times `b` is the part that
+        // cannot round, and what is left is smaller than `d`, which is
+        // what `frac-mul-div` needs to finish it without overflowing.
+        // `4800` times a centimetre is not an i32; this is.
+        return ((a / d) * b) + fracMulDiv(a % d, b, d);
+    }
+    public static int clampPx(int v) {
+        if (v < (0 - pxLimit())) {
+            return 0 - pxLimit();
+        }
+        if (v > pxLimit()) {
+            return pxLimit();
+        }
+        return v;
+    }
+    public static int lengthPx(byte[] b, int at, int span, int rnum, int rden) {
+        // A CSS number in 1/64 of a pixel, given how many pixels its unit
+        // is worth as the exact ratio `rnum/rden`.
+        // 
+        // THE UNIT IS FOLDED IN BEFORE ANYTHING ROUNDS, and the first
+        // version did it after -- it read the number at 1/64 of its own
+        // unit and converted. That is fine for pixels and hopeless for
+        // centimetres, where 1/64 of a unit is more than half a pixel:
+        // `2.54cm` came out 96.27px where the corpus says 96. So the
+        // digits are read as a plain numerator over a power of ten and
+        // the whole thing -- number and unit together -- is one division,
+        // rounded once.
+        // 
+        // FOUR FRACTION DIGITS, which is what the arithmetic has room for
+        // with the whole part clamped where it is. That is a ten-
+        // thousandth of an inch, a thousand times finer than the 1/64 of
+        // a pixel it is being converted into.
+        int end = at + span;
+        int i = at;
+        int sign = 1;
+        int whole = 0;
+        int num = 0;
+        int den = 1;
+        if (i < end) {
+            if (nome.Port.blobU8(b, i) == 43) {
+                i += 1;
+            }
+            if (i < end) {
+                if (nome.Port.blobU8(b, i) == 45) {
+                    sign = -1;
+                    i += 1;
+                }
+            }
+        }
+        while (i < end) {
+            int d = digitOf(nome.Port.blobU8(b, i));
+            if (d < 0) {
+                i = end;
+            } else {
+                if (whole < 200000) {
+                    whole = (whole * 10) + d;
+                }
+                i += 1;
+            }
+        }
+        if (whole > 200000) {
+            whole = 200000;
+        }
+        i = skipToDot(b, at, end);
+        if (i < end) {
+            i += 1;
+            while (i < end) {
+                int d = digitOf(nome.Port.blobU8(b, i));
+                if (d < 0) {
+                    i = end;
+                } else {
+                    if (den <= 1000) {
+                        num = (num * 10) + d;
+                        den *= 10;
+                    }
+                    i += 1;
+                }
+            }
+        }
+        return clampPx(sign * scaleBy(mulDiv((whole * den) + num, pxOne() * rnum, den * rden), exponentOf(b, at, end)));
+    }
+    public static int unitLen(byte[] b, int at, int end) {
+        // How many code points a unit is, decoded.
+        int j = at;
+        int k = 0;
+        while (j < end) {
+            j = Csstokens.nameNext(b, j, end);
+            k += 1;
+        }
+        return k;
+    }
+    public static int unitCp(byte[] b, int at, int end, int want) {
+        // The `want`th code point, folded, or -1. Recomputed from the
+        // start each time, which is free: a unit is at most five.
+        int j = at;
+        int k = 0;
+        while (j < end) {
+            if (k == want) {
+                return fold(Csstokens.nameCp(b, j, end));
+            }
+            j = Csstokens.nameNext(b, j, end);
+            k += 1;
+        }
+        return -1;
+    }
+    public static int unitSkip(byte[] b, int at, int end, int n) {
+        // Past `n` code points.
+        int j = at;
+        int k = 0;
+        while (j < end) {
+            if (k >= n) {
+                return j;
+            }
+            j = Csstokens.nameNext(b, j, end);
+            k += 1;
+        }
+        return end;
+    }
+    public static int unitIs3(byte[] b, int at, int end, int a, int c, int d) {
+        // A unit against one, two or three code points -- -1 for the ones
+        // it does not have. Every unit name reduces to at most three once
+        // the `r` and the viewport prefixes are taken off.
+        int want = 1;
+        if (c >= 0) {
+            want = 2;
+        }
+        if (d >= 0) {
+            want = 3;
+        }
+        if (unitLen(b, at, end) != want) {
+            return 0;
+        }
+        if (unitCp(b, at, end, 0) != a) {
+            return 0;
+        }
+        if (c >= 0) {
+            if (unitCp(b, at, end, 1) != c) {
+                return 0;
+            }
+        }
+        if (d >= 0) {
+            if (unitCp(b, at, end, 2) != d) {
+                return 0;
+            }
+        }
+        return 1;
+    }
+    public static int viewportAxis(byte[] b, int at, int end) {
+        // The axis of a viewport unit, from the part after the `v`.
+        // 
+        // `vi` AND `vb` ARE WRITING-MODE RELATIVE and are answered as
+        // their own kinds rather than folded into `vw`/`vh` here: which
+        // way round they go depends on `writing-mode`, which is a computed
+        // value and so is the cascade's to know, not this layer's.
+        if (unitIs3(b, at, end, 119, -1, -1) == 1) {
+            return lkVw();
+        }
+        if (unitIs3(b, at, end, 104, -1, -1) == 1) {
+            return lkVh();
+        }
+        if (unitIs3(b, at, end, 105, -1, -1) == 1) {
+            return lkVi();
+        }
+        if (unitIs3(b, at, end, 98, -1, -1) == 1) {
+            return lkVb();
+        }
+        if (unitIs3(b, at, end, 109, 105, 110) == 1) {
+            return lkVmin();
+        }
+        if (unitIs3(b, at, end, 109, 97, 120) == 1) {
+            return lkVmax();
+        }
+        return lkNone();
+    }
+    public static int rootRelative(byte[] b, int at, int end) {
+        // The font-relative units that take an `r` prefix, from the part
+        // after it.
+        if (unitIs3(b, at, end, 101, 109, -1) == 1) {
+            return lkRem();
+        }
+        if (unitIs3(b, at, end, 101, 120, -1) == 1) {
+            return lkRex();
+        }
+        if (unitIs3(b, at, end, 99, 104, -1) == 1) {
+            return lkRch();
+        }
+        if (unitIs3(b, at, end, 99, 97, 112) == 1) {
+            return lkRcap();
+        }
+        if (unitIs3(b, at, end, 105, 99, -1) == 1) {
+            return lkRic();
+        }
+        if (unitIs3(b, at, end, 108, 104, -1) == 1) {
+            return lkRlh();
+        }
+        return lkNone();
+    }
+    public static int unitKind(byte[] b, int at, int end) {
+        // The kind a unit name denotes, or `lk-none`.
+        // 
+        // SMALL, LARGE AND DYNAMIC NAME THE SAME BOX. `svw`, `lvw` and
+        // `dvw` differ from `vw` only where a browser's chrome retracts,
+        // and a page box has no chrome -- so a print engine that answered
+        // them differently would be answering a question nothing asked.
+        // SPEC 2.2 records this; it is the one place the three families
+        // collapse.
+        int c0 = unitCp(b, at, end, 0);
+        if (c0 == 118) {
+            return viewportAxis(b, unitSkip(b, at, end, 1), end);
+        }
+        if (c0 == 115) {
+            if (unitCp(b, at, end, 1) == 118) {
+                return viewportAxis(b, unitSkip(b, at, end, 2), end);
+            }
+        }
+        if (c0 == 108) {
+            if (unitCp(b, at, end, 1) == 118) {
+                return viewportAxis(b, unitSkip(b, at, end, 2), end);
+            }
+        }
+        if (c0 == 100) {
+            if (unitCp(b, at, end, 1) == 118) {
+                return viewportAxis(b, unitSkip(b, at, end, 2), end);
+            }
+        }
+        if (c0 == 114) {
+            int r = rootRelative(b, unitSkip(b, at, end, 1), end);
+            if (r != lkNone()) {
+                return r;
+            }
+        }
+        if (unitIs3(b, at, end, 112, 120, -1) == 1) {
+            return lkPx();
+        }
+        if (unitIs3(b, at, end, 99, 109, -1) == 1) {
+            return lkPx();
+        }
+        if (unitIs3(b, at, end, 109, 109, -1) == 1) {
+            return lkPx();
+        }
+        if (unitIs3(b, at, end, 105, 110, -1) == 1) {
+            return lkPx();
+        }
+        if (unitIs3(b, at, end, 112, 116, -1) == 1) {
+            return lkPx();
+        }
+        if (unitIs3(b, at, end, 112, 99, -1) == 1) {
+            return lkPx();
+        }
+        if (unitIs3(b, at, end, 113, -1, -1) == 1) {
+            return lkPx();
+        }
+        if (unitIs3(b, at, end, 101, 109, -1) == 1) {
+            return lkEm();
+        }
+        if (unitIs3(b, at, end, 101, 120, -1) == 1) {
+            return lkEx();
+        }
+        if (unitIs3(b, at, end, 99, 104, -1) == 1) {
+            return lkCh();
+        }
+        if (unitIs3(b, at, end, 99, 97, 112) == 1) {
+            return lkCap();
+        }
+        if (unitIs3(b, at, end, 105, 99, -1) == 1) {
+            return lkIc();
+        }
+        if (unitIs3(b, at, end, 108, 104, -1) == 1) {
+            return lkLh();
+        }
+        return lkNone();
+    }
+    public static int resolveViewport(int kind, int v, int vw, int vh, int vertical) {
+        // A viewport-relative length in 1/64 of a pixel, given the page
+        // box in the same unit. `vertical` is 1 for a vertical
+        // writing-mode, which is the only thing `vi` and `vb` depend on.
+        // 
+        // THE PERCENTAGE IS DIVIDED OUT FIRST: `100vw` is a hundred of
+        // them, so the multiplier is divided by a hundred before it
+        // multiplies the box rather than after, which keeps both operands
+        // inside what `mul-one` can hold.
+        int p = roundDiv(v, 100);
+        if (kind == lkVw()) {
+            return mulOne(p, vw);
+        }
+        if (kind == lkVh()) {
+            return mulOne(p, vh);
+        }
+        if (kind == lkVi()) {
+            if (vertical == 1) {
+                return mulOne(p, vh);
+            }
+            return mulOne(p, vw);
+        }
+        if (kind == lkVb()) {
+            if (vertical == 1) {
+                return mulOne(p, vw);
+            }
+            return mulOne(p, vh);
+        }
+        if (kind == lkVmin()) {
+            if (vw < vh) {
+                return mulOne(p, vw);
+            }
+            return mulOne(p, vh);
+        }
+        if (kind == lkVmax()) {
+            if (vw > vh) {
+                return mulOne(p, vw);
+            }
+            return mulOne(p, vh);
+        }
+        return 0;
+    }
+    public static int scaledQuot(int n, int d) {
+        // `n / d` at `one`, for `0 <= n < d`, exact and rounded.
+        // 
+        // LONG DIVISION IN BASE A HUNDRED, three digits of it, because
+        // `n * one` does not fit an i32 and `n / d * one` throws the
+        // fraction away -- and the fraction is the whole point. Radians
+        // are the only caller so far: 180/pi is not a ratio of small
+        // integers, so a degree has to be recovered a digit at a time.
+        int r = n;
+        int acc = 0;
+        int k = 0;
+        while (k < 3) {
+            r *= 100;
+            acc = (acc * 100) + (r / d);
+            r = r % d;
+            k += 1;
+        }
+        if ((2 * r) >= d) {
+            acc += 1;
+        }
+        return acc;
+    }
+    public static int unitNum(byte[] b, int at, int end) {
+        if (unitIs3(b, at, end, 105, 110, -1) == 1) {
+            return 96;
+        }
+        if (unitIs3(b, at, end, 112, 99, -1) == 1) {
+            return 16;
+        }
+        if (unitIs3(b, at, end, 112, 116, -1) == 1) {
+            return 4;
+        }
+        if (unitIs3(b, at, end, 99, 109, -1) == 1) {
+            return 4800;
+        }
+        if (unitIs3(b, at, end, 109, 109, -1) == 1) {
+            return 480;
+        }
+        if (unitIs3(b, at, end, 113, -1, -1) == 1) {
+            return 120;
+        }
+        return 1;
+    }
+    public static int unitDen(byte[] b, int at, int end) {
+        if (unitIs3(b, at, end, 112, 116, -1) == 1) {
+            return 3;
+        }
+        if (unitIs3(b, at, end, 99, 109, -1) == 1) {
+            return 127;
+        }
+        if (unitIs3(b, at, end, 109, 109, -1) == 1) {
+            return 127;
+        }
+        if (unitIs3(b, at, end, 113, -1, -1) == 1) {
+            return 127;
+        }
+        return 1;
+    }
+    public static int dimensionKind(nome.Port.Cells out, byte[] b, nome.Port.Cells toks, int i) {
+        // One component value as a kind and one number, pushed onto `out`.
+        // 
+        // A UNITLESS ZERO IS A LENGTH and every other bare number is not.
+        // CSS says so for lengths, and the caller cannot tell the two
+        // apart afterwards, so the distinction is made here: `0` answers
+        // `lk-px`, `1` answers `lk-number`.
+        int k = nome.Port.cellsAt(toks, i);
+        int at = nome.Port.cellsAt(toks, i + 1);
+        int span = nome.Port.cellsAt(toks, i + 2);
+        if (k == Csstokens.ctNumber()) {
+            int v = numberValue(b, at, span);
+            if (v == 0) {
+                nome.Port.cellsPush(out, 0);
+                return lkPx();
+            }
+            nome.Port.cellsPush(out, v);
+            return lkNumber();
+        }
+        if (k == Csstokens.ctPercentage()) {
+            nome.Port.cellsPush(out, roundDiv(numberValue(b, at, span - 1), 100));
+            return lkPercent();
+        }
+        if (k != Csstokens.ctDimension()) {
+            return lkNone();
+        }
+        if ((i + 3) >= nome.Port.cellsLen(toks)) {
+            return lkNone();
+        }
+        if (nome.Port.cellsAt(toks, i + 3) != Csstokens.ctUnit()) {
+            return lkNone();
+        }
+        int uat = nome.Port.cellsAt(toks, i + 4);
+        int uend = uat + nome.Port.cellsAt(toks, i + 5);
+        int kind = unitKind(b, uat, uend);
+        if (kind == lkNone()) {
+            return lkNone();
+        }
+        int nspan = uat - at;
+        if (kind == lkPx()) {
+            nome.Port.cellsPush(out, lengthPx(b, at, nspan, unitNum(b, uat, uend), unitDen(b, uat, uend)));
+            return lkPx();
+        }
+        nome.Port.cellsPush(out, numberValue(b, at, nspan));
+        return kind;
+    }
+    public static int parseLength(nome.Port.Cells out, byte[] b, nome.Port.Cells toks) {
+        // A whole value as one dimension. Answers `lk-none` for anything
+        // that is not exactly one -- `10px 20px` is two.
+        int n = nome.Port.cellsLen(toks);
+        int i = noSpace(toks, 0, n);
+        if (i >= n) {
+            return lkNone();
+        }
+        int after = i + 3;
+        if (nome.Port.cellsAt(toks, i) == Csstokens.ctDimension()) {
+            if (after < n) {
+                if (nome.Port.cellsAt(toks, after) == Csstokens.ctUnit()) {
+                    after += 3;
+                }
+            }
+        }
+        if (noSpace(toks, after, n) != n) {
+            return lkNone();
+        }
+        return dimensionKind(out, b, toks, i);
+    }
+    public static int lengthProbe(nome.Port.Cells out, byte[] b, nome.Port.Cells toks) {
+        // The second number for the identity gate. The gate feeds it
+        // `2.54cm`, which is an inch and so is 96 pixels exactly -- the
+        // one unit whose ratio is not a whole number of pixels and so the
+        // one whose rounding four languages could disagree about. The
+        // viewport term is there so that `mul-one`'s wide path is in the
+        // gate too.
+        int k = parseLength(out, b, toks);
+        int v = 0;
+        if (nome.Port.cellsLen(out) > 0) {
+            v = nome.Port.cellsAt(out, 0);
+        }
+        return ((k * 1000003) + v) + resolveViewport(lkVmax(), 100000000, 12800, 6400, 0);
     }
 }

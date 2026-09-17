@@ -609,6 +609,15 @@ This stage owns:
   (§2.0) usable at all. It is a first-class requirement of this design rather
   than a CSS feature we happen to support. `ALGORITHMS.md` §2.1 has the
   implementation notes.
+* **The viewport is the page box, and the three viewport-unit families are
+  one.** `vw` and friends resolve against the page area of the medium being
+  projected onto. CSS Values 4 separates the *small*, *large* and *dynamic*
+  viewports — `svw`, `lvw`, `dvw` — to describe a browser whose chrome
+  retracts as you scroll. A page has no retractable chrome, so all three
+  resolve identically to `v*`, and a print engine that answered them
+  differently would be answering a question nothing asked. `vi` and `vb` stay
+  distinct from `vw` and `vh`, because which axis they name depends on
+  `writing-mode`, which is a computed value.
 * **Text** — segmentation, bidi resolution (UAX #9), line breaking (UAX #14),
   script and font itemization, shaping (GSUB/GPOS), and line layout.
 * **Layout** — block and inline flow, floats, absolute and fixed positioning,

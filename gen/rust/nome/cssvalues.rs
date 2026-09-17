@@ -712,41 +712,24 @@ pub(crate) fn current_byte(k: i32) -> i32 {
     return 114;
 }
 pub(crate) fn mul_one(a: i32, b: i32) -> i32 {
-    // `a * b / one`, rounded, without a 64-bit intermediate.
+    // `a * b / one`, rounded, for nonnegative `a` and `b`, without a
+    // 64-bit intermediate.
     // 
-    // SPLIT THE LEFT OPERAND AT A THOUSAND: `a = q*1000 + r`, so
-    // `a*b/one` is `q*b/1000 + r*b/one`. Both `q*b` and `r*b` fit an
-    // i32 for the operands this file produces -- a and b are fractions
-    // at `one`, never more than about two -- and the remainder of the
-    // first division is carried into the second rather than dropped, so
-    // the answer is the exact quotient rounded once at the end.
-    let q: i32 = a / 1000;
-    let r: i32 = a % 1000;
-    let x: i32 = q * b;
-    let y: i32 = r * b;
-    return (x / 1000) + round_div(((x % 1000) * 1000) + y, one());
-}
-pub(crate) fn scaled_quot(n: i32, d: i32) -> i32 {
-    // `n / d` at `one`, for `0 <= n < d`, exact and rounded.
-    // 
-    // LONG DIVISION IN BASE A HUNDRED, three digits of it, because
-    // `n * one` does not fit an i32 and `n / d * one` throws the
-    // fraction away -- and the fraction is the whole point. Radians
-    // are the only caller so far: 180/pi is not a ratio of small
-    // integers, so a degree has to be recovered a digit at a time.
-    let mut r: i32 = n;
-    let mut acc: i32 = 0;
-    let mut k: i32 = 0;
-    while k < 3 {
-        r *= 100;
-        acc = (acc * 100) + (r / d);
-        r = r % d;
-        k += 1;
-    }
-    if (2 * r) >= d {
-        acc += 1;
-    }
-    return acc;
+    // SPLIT BOTH OPERANDS AT A THOUSAND, which is long multiplication
+    // in base one thousand with the scale divided out as it goes:
+    // `a*b/one` is `ah*bh + (ah*bl + al*bh)/1000 + al*bl/one`. The
+    // first version split only the left operand, which was enough
+    // while both were fractions of one and stopped being enough the
+    // moment a viewport unit multiplied a page box by a percentage.
+    // Every partial fits an i32 for any `a*b` below two thousand
+    // million million, and the remainders are carried rather than
+    // dropped, so the answer is the exact quotient rounded once.
+    let ah: i32 = a / 1000;
+    let al: i32 = a % 1000;
+    let bh: i32 = b / 1000;
+    let bl: i32 = b % 1000;
+    let mid: i32 = (ah * bl) + (al * bh);
+    return ((ah * bh) + (mid / 1000)) + round_div(((mid % 1000) * 1000) + (al * bl), one());
 }
 pub(crate) fn clamp_one(v: i32) -> i32 {
     if v < 0 {
@@ -896,4 +879,541 @@ pub fn probe(mut out: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port:
         return k;
     }
     return (((((((k * 31) + crate::port::cells_at(out, 0)) * 31) + crate::port::cells_at(out, 1)) * 31) + crate::port::cells_at(out, 2)) * 31) + crate::port::cells_at(out, 3);
+}
+pub fn lk_none() -> i32 {
+    return 0;
+}
+pub fn lk_px() -> i32 {
+    return 1;
+}
+pub fn lk_percent() -> i32 {
+    return 2;
+}
+pub fn lk_number() -> i32 {
+    return 3;
+}
+pub fn lk_em() -> i32 {
+    return 4;
+}
+pub fn lk_rem() -> i32 {
+    return 5;
+}
+pub fn lk_ex() -> i32 {
+    return 6;
+}
+pub fn lk_rex() -> i32 {
+    return 7;
+}
+pub fn lk_ch() -> i32 {
+    return 8;
+}
+pub fn lk_rch() -> i32 {
+    return 9;
+}
+pub fn lk_cap() -> i32 {
+    return 10;
+}
+pub fn lk_rcap() -> i32 {
+    return 11;
+}
+pub fn lk_ic() -> i32 {
+    return 12;
+}
+pub fn lk_ric() -> i32 {
+    return 13;
+}
+pub fn lk_lh() -> i32 {
+    return 14;
+}
+pub fn lk_rlh() -> i32 {
+    return 15;
+}
+pub fn lk_vw() -> i32 {
+    return 16;
+}
+pub fn lk_vh() -> i32 {
+    return 17;
+}
+pub fn lk_vi() -> i32 {
+    return 18;
+}
+pub fn lk_vb() -> i32 {
+    return 19;
+}
+pub fn lk_vmin() -> i32 {
+    return 20;
+}
+pub fn lk_vmax() -> i32 {
+    return 21;
+}
+pub fn px_one() -> i32 {
+    return 64;
+}
+pub fn px_limit() -> i32 {
+    return 1200000000;
+}
+pub(crate) fn frac_mul_div(r: i32, b: i32, d: i32) -> i32 {
+    // `r * b / d`, rounded, for `0 <= r < d`. Split at a thousand so
+    // neither partial product needs 64 bits, with the remainder of
+    // the first division carried into the second.
+    let rh: i32 = r / 1000;
+    let rl: i32 = r % 1000;
+    let x: i32 = rh * b;
+    return ((x / d) * 1000) + round_div(((x % d) * 1000) + (rl * b), d);
+}
+pub(crate) fn mul_div(a: i32, b: i32, d: i32) -> i32 {
+    // `a * b / d`, rounded, exact, for nonnegative operands.
+    // 
+    // SPLIT ON THE DIVISOR FIRST: `a/d` times `b` is the part that
+    // cannot round, and what is left is smaller than `d`, which is
+    // what `frac-mul-div` needs to finish it without overflowing.
+    // `4800` times a centimetre is not an i32; this is.
+    return ((a / d) * b) + frac_mul_div(a % d, b, d);
+}
+pub(crate) fn clamp_px(v: i32) -> i32 {
+    if v < (0 - px_limit()) {
+        return 0 - px_limit();
+    }
+    if v > px_limit() {
+        return px_limit();
+    }
+    return v;
+}
+pub fn length_px(b: &[u8], at: i32, span: i32, rnum: i32, rden: i32) -> i32 {
+    // A CSS number in 1/64 of a pixel, given how many pixels its unit
+    // is worth as the exact ratio `rnum/rden`.
+    // 
+    // THE UNIT IS FOLDED IN BEFORE ANYTHING ROUNDS, and the first
+    // version did it after -- it read the number at 1/64 of its own
+    // unit and converted. That is fine for pixels and hopeless for
+    // centimetres, where 1/64 of a unit is more than half a pixel:
+    // `2.54cm` came out 96.27px where the corpus says 96. So the
+    // digits are read as a plain numerator over a power of ten and
+    // the whole thing -- number and unit together -- is one division,
+    // rounded once.
+    // 
+    // FOUR FRACTION DIGITS, which is what the arithmetic has room for
+    // with the whole part clamped where it is. That is a ten-
+    // thousandth of an inch, a thousand times finer than the 1/64 of
+    // a pixel it is being converted into.
+    let end: i32 = at + span;
+    let mut i: i32 = at;
+    let mut sign: i32 = 1;
+    let mut whole: i32 = 0;
+    let mut num: i32 = 0;
+    let mut den: i32 = 1;
+    if i < end {
+        if crate::port::blob_u8(b, i) == 43 {
+            i += 1;
+        }
+        if i < end {
+            if crate::port::blob_u8(b, i) == 45 {
+                sign = -1;
+                i += 1;
+            }
+        }
+    }
+    while i < end {
+        let d: i32 = digit_of(crate::port::blob_u8(b, i));
+        if d < 0 {
+            i = end;
+        } else {
+            if whole < 200000 {
+                whole = (whole * 10) + d;
+            }
+            i += 1;
+        }
+    }
+    if whole > 200000 {
+        whole = 200000;
+    }
+    i = skip_to_dot(b, at, end);
+    if i < end {
+        i += 1;
+        while i < end {
+            let d: i32 = digit_of(crate::port::blob_u8(b, i));
+            if d < 0 {
+                i = end;
+            } else {
+                if den <= 1000 {
+                    num = (num * 10) + d;
+                    den *= 10;
+                }
+                i += 1;
+            }
+        }
+    }
+    return clamp_px(sign * scale_by(mul_div((whole * den) + num, px_one() * rnum, den * rden), exponent_of(b, at, end)));
+}
+pub(crate) fn unit_len(b: &[u8], at: i32, end: i32) -> i32 {
+    // How many code points a unit is, decoded.
+    let mut j: i32 = at;
+    let mut k: i32 = 0;
+    while j < end {
+        j = name_next(b, j, end);
+        k += 1;
+    }
+    return k;
+}
+pub(crate) fn unit_cp(b: &[u8], at: i32, end: i32, want: i32) -> i32 {
+    // The `want`th code point, folded, or -1. Recomputed from the
+    // start each time, which is free: a unit is at most five.
+    let mut j: i32 = at;
+    let mut k: i32 = 0;
+    while j < end {
+        if k == want {
+            return fold(name_cp(b, j, end));
+        }
+        j = name_next(b, j, end);
+        k += 1;
+    }
+    return -1;
+}
+pub(crate) fn unit_skip(b: &[u8], at: i32, end: i32, n: i32) -> i32 {
+    // Past `n` code points.
+    let mut j: i32 = at;
+    let mut k: i32 = 0;
+    while j < end {
+        if k >= n {
+            return j;
+        }
+        j = name_next(b, j, end);
+        k += 1;
+    }
+    return end;
+}
+pub(crate) fn unit_is3(b: &[u8], at: i32, end: i32, a: i32, c: i32, d: i32) -> i32 {
+    // A unit against one, two or three code points -- -1 for the ones
+    // it does not have. Every unit name reduces to at most three once
+    // the `r` and the viewport prefixes are taken off.
+    let mut want: i32 = 1;
+    if c >= 0 {
+        want = 2;
+    }
+    if d >= 0 {
+        want = 3;
+    }
+    if unit_len(b, at, end) != want {
+        return 0;
+    }
+    if unit_cp(b, at, end, 0) != a {
+        return 0;
+    }
+    if c >= 0 {
+        if unit_cp(b, at, end, 1) != c {
+            return 0;
+        }
+    }
+    if d >= 0 {
+        if unit_cp(b, at, end, 2) != d {
+            return 0;
+        }
+    }
+    return 1;
+}
+pub(crate) fn viewport_axis(b: &[u8], at: i32, end: i32) -> i32 {
+    // The axis of a viewport unit, from the part after the `v`.
+    // 
+    // `vi` AND `vb` ARE WRITING-MODE RELATIVE and are answered as
+    // their own kinds rather than folded into `vw`/`vh` here: which
+    // way round they go depends on `writing-mode`, which is a computed
+    // value and so is the cascade's to know, not this layer's.
+    if unit_is3(b, at, end, 119, -1, -1) == 1 {
+        return lk_vw();
+    }
+    if unit_is3(b, at, end, 104, -1, -1) == 1 {
+        return lk_vh();
+    }
+    if unit_is3(b, at, end, 105, -1, -1) == 1 {
+        return lk_vi();
+    }
+    if unit_is3(b, at, end, 98, -1, -1) == 1 {
+        return lk_vb();
+    }
+    if unit_is3(b, at, end, 109, 105, 110) == 1 {
+        return lk_vmin();
+    }
+    if unit_is3(b, at, end, 109, 97, 120) == 1 {
+        return lk_vmax();
+    }
+    return lk_none();
+}
+pub(crate) fn root_relative(b: &[u8], at: i32, end: i32) -> i32 {
+    // The font-relative units that take an `r` prefix, from the part
+    // after it.
+    if unit_is3(b, at, end, 101, 109, -1) == 1 {
+        return lk_rem();
+    }
+    if unit_is3(b, at, end, 101, 120, -1) == 1 {
+        return lk_rex();
+    }
+    if unit_is3(b, at, end, 99, 104, -1) == 1 {
+        return lk_rch();
+    }
+    if unit_is3(b, at, end, 99, 97, 112) == 1 {
+        return lk_rcap();
+    }
+    if unit_is3(b, at, end, 105, 99, -1) == 1 {
+        return lk_ric();
+    }
+    if unit_is3(b, at, end, 108, 104, -1) == 1 {
+        return lk_rlh();
+    }
+    return lk_none();
+}
+pub fn unit_kind(b: &[u8], at: i32, end: i32) -> i32 {
+    // The kind a unit name denotes, or `lk-none`.
+    // 
+    // SMALL, LARGE AND DYNAMIC NAME THE SAME BOX. `svw`, `lvw` and
+    // `dvw` differ from `vw` only where a browser's chrome retracts,
+    // and a page box has no chrome -- so a print engine that answered
+    // them differently would be answering a question nothing asked.
+    // SPEC 2.2 records this; it is the one place the three families
+    // collapse.
+    let c0: i32 = unit_cp(b, at, end, 0);
+    if c0 == 118 {
+        return viewport_axis(b, unit_skip(b, at, end, 1), end);
+    }
+    if c0 == 115 {
+        if unit_cp(b, at, end, 1) == 118 {
+            return viewport_axis(b, unit_skip(b, at, end, 2), end);
+        }
+    }
+    if c0 == 108 {
+        if unit_cp(b, at, end, 1) == 118 {
+            return viewport_axis(b, unit_skip(b, at, end, 2), end);
+        }
+    }
+    if c0 == 100 {
+        if unit_cp(b, at, end, 1) == 118 {
+            return viewport_axis(b, unit_skip(b, at, end, 2), end);
+        }
+    }
+    if c0 == 114 {
+        let r: i32 = root_relative(b, unit_skip(b, at, end, 1), end);
+        if r != lk_none() {
+            return r;
+        }
+    }
+    if unit_is3(b, at, end, 112, 120, -1) == 1 {
+        return lk_px();
+    }
+    if unit_is3(b, at, end, 99, 109, -1) == 1 {
+        return lk_px();
+    }
+    if unit_is3(b, at, end, 109, 109, -1) == 1 {
+        return lk_px();
+    }
+    if unit_is3(b, at, end, 105, 110, -1) == 1 {
+        return lk_px();
+    }
+    if unit_is3(b, at, end, 112, 116, -1) == 1 {
+        return lk_px();
+    }
+    if unit_is3(b, at, end, 112, 99, -1) == 1 {
+        return lk_px();
+    }
+    if unit_is3(b, at, end, 113, -1, -1) == 1 {
+        return lk_px();
+    }
+    if unit_is3(b, at, end, 101, 109, -1) == 1 {
+        return lk_em();
+    }
+    if unit_is3(b, at, end, 101, 120, -1) == 1 {
+        return lk_ex();
+    }
+    if unit_is3(b, at, end, 99, 104, -1) == 1 {
+        return lk_ch();
+    }
+    if unit_is3(b, at, end, 99, 97, 112) == 1 {
+        return lk_cap();
+    }
+    if unit_is3(b, at, end, 105, 99, -1) == 1 {
+        return lk_ic();
+    }
+    if unit_is3(b, at, end, 108, 104, -1) == 1 {
+        return lk_lh();
+    }
+    return lk_none();
+}
+pub fn resolve_viewport(kind: i32, v: i32, vw: i32, vh: i32, vertical: i32) -> i32 {
+    // A viewport-relative length in 1/64 of a pixel, given the page
+    // box in the same unit. `vertical` is 1 for a vertical
+    // writing-mode, which is the only thing `vi` and `vb` depend on.
+    // 
+    // THE PERCENTAGE IS DIVIDED OUT FIRST: `100vw` is a hundred of
+    // them, so the multiplier is divided by a hundred before it
+    // multiplies the box rather than after, which keeps both operands
+    // inside what `mul-one` can hold.
+    let p: i32 = round_div(v, 100);
+    if kind == lk_vw() {
+        return mul_one(p, vw);
+    }
+    if kind == lk_vh() {
+        return mul_one(p, vh);
+    }
+    if kind == lk_vi() {
+        if vertical == 1 {
+            return mul_one(p, vh);
+        }
+        return mul_one(p, vw);
+    }
+    if kind == lk_vb() {
+        if vertical == 1 {
+            return mul_one(p, vw);
+        }
+        return mul_one(p, vh);
+    }
+    if kind == lk_vmin() {
+        if vw < vh {
+            return mul_one(p, vw);
+        }
+        return mul_one(p, vh);
+    }
+    if kind == lk_vmax() {
+        if vw > vh {
+            return mul_one(p, vw);
+        }
+        return mul_one(p, vh);
+    }
+    return 0;
+}
+pub(crate) fn scaled_quot(n: i32, d: i32) -> i32 {
+    // `n / d` at `one`, for `0 <= n < d`, exact and rounded.
+    // 
+    // LONG DIVISION IN BASE A HUNDRED, three digits of it, because
+    // `n * one` does not fit an i32 and `n / d * one` throws the
+    // fraction away -- and the fraction is the whole point. Radians
+    // are the only caller so far: 180/pi is not a ratio of small
+    // integers, so a degree has to be recovered a digit at a time.
+    let mut r: i32 = n;
+    let mut acc: i32 = 0;
+    let mut k: i32 = 0;
+    while k < 3 {
+        r *= 100;
+        acc = (acc * 100) + (r / d);
+        r = r % d;
+        k += 1;
+    }
+    if (2 * r) >= d {
+        acc += 1;
+    }
+    return acc;
+}
+pub(crate) fn unit_num(b: &[u8], at: i32, end: i32) -> i32 {
+    if unit_is3(b, at, end, 105, 110, -1) == 1 {
+        return 96;
+    }
+    if unit_is3(b, at, end, 112, 99, -1) == 1 {
+        return 16;
+    }
+    if unit_is3(b, at, end, 112, 116, -1) == 1 {
+        return 4;
+    }
+    if unit_is3(b, at, end, 99, 109, -1) == 1 {
+        return 4800;
+    }
+    if unit_is3(b, at, end, 109, 109, -1) == 1 {
+        return 480;
+    }
+    if unit_is3(b, at, end, 113, -1, -1) == 1 {
+        return 120;
+    }
+    return 1;
+}
+pub(crate) fn unit_den(b: &[u8], at: i32, end: i32) -> i32 {
+    if unit_is3(b, at, end, 112, 116, -1) == 1 {
+        return 3;
+    }
+    if unit_is3(b, at, end, 99, 109, -1) == 1 {
+        return 127;
+    }
+    if unit_is3(b, at, end, 109, 109, -1) == 1 {
+        return 127;
+    }
+    if unit_is3(b, at, end, 113, -1, -1) == 1 {
+        return 127;
+    }
+    return 1;
+}
+pub fn dimension_kind(mut out: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, i: i32) -> i32 {
+    // One component value as a kind and one number, pushed onto `out`.
+    // 
+    // A UNITLESS ZERO IS A LENGTH and every other bare number is not.
+    // CSS says so for lengths, and the caller cannot tell the two
+    // apart afterwards, so the distinction is made here: `0` answers
+    // `lk-px`, `1` answers `lk-number`.
+    let k: i32 = crate::port::cells_at(toks, i);
+    let at: i32 = crate::port::cells_at(toks, i + 1);
+    let span: i32 = crate::port::cells_at(toks, i + 2);
+    if k == ct_number() {
+        let v: i32 = number_value(b, at, span);
+        if v == 0 {
+            crate::port::cells_push(out, 0);
+            return lk_px();
+        }
+        crate::port::cells_push(out, v);
+        return lk_number();
+    }
+    if k == ct_percentage() {
+        crate::port::cells_push(out, round_div(number_value(b, at, span - 1), 100));
+        return lk_percent();
+    }
+    if k != ct_dimension() {
+        return lk_none();
+    }
+    if (i + 3) >= crate::port::cells_len(toks) {
+        return lk_none();
+    }
+    if crate::port::cells_at(toks, i + 3) != ct_unit() {
+        return lk_none();
+    }
+    let uat: i32 = crate::port::cells_at(toks, i + 4);
+    let uend: i32 = uat + crate::port::cells_at(toks, i + 5);
+    let kind: i32 = unit_kind(b, uat, uend);
+    if kind == lk_none() {
+        return lk_none();
+    }
+    let nspan: i32 = uat - at;
+    if kind == lk_px() {
+        crate::port::cells_push(out, length_px(b, at, nspan, unit_num(b, uat, uend), unit_den(b, uat, uend)));
+        return lk_px();
+    }
+    crate::port::cells_push(out, number_value(b, at, nspan));
+    return kind;
+}
+pub fn parse_length(mut out: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells) -> i32 {
+    // A whole value as one dimension. Answers `lk-none` for anything
+    // that is not exactly one -- `10px 20px` is two.
+    let n: i32 = crate::port::cells_len(toks);
+    let i: i32 = no_space(toks, 0, n);
+    if i >= n {
+        return lk_none();
+    }
+    let mut after: i32 = i + 3;
+    if crate::port::cells_at(toks, i) == ct_dimension() {
+        if after < n {
+            if crate::port::cells_at(toks, after) == ct_unit() {
+                after += 3;
+            }
+        }
+    }
+    if no_space(toks, after, n) != n {
+        return lk_none();
+    }
+    return dimension_kind(out, b, toks, i);
+}
+pub fn length_probe(mut out: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells) -> i32 {
+    // The second number for the identity gate. The gate feeds it
+    // `2.54cm`, which is an inch and so is 96 pixels exactly -- the
+    // one unit whose ratio is not a whole number of pixels and so the
+    // one whose rounding four languages could disagree about. The
+    // viewport term is there so that `mul-one`'s wide path is in the
+    // gate too.
+    let k: i32 = parse_length(out, b, toks);
+    let mut v: i32 = 0;
+    if crate::port::cells_len(out) > 0 {
+        v = crate::port::cells_at(out, 0);
+    }
+    return ((k * 1000003) + v) + resolve_viewport(lk_vmax(), 100000000, 12800, 6400, 0);
 }

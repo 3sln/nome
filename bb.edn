@@ -33,5 +33,7 @@
              :task (apply shell "kin/scripts/csstokens" (concat *command-line-args* ["" ""]))}
   color {:doc "How much of the CSS colour corpus passes?"
          :task (apply shell "kin/scripts/color" (concat *command-line-args* ["" ""]))}
+  lengths {:doc "Does nome read a CSS length the way CSS Values says?"
+           :task (apply shell "kin/scripts/lengths" (concat *command-line-args* ["" ""]))}
   conformance {:doc "How much of the html5lib tokenizer suite passes?"
                :task (apply shell "kin/scripts/conformance" *command-line-args*)}}}

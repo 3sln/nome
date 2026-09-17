@@ -761,42 +761,24 @@ func currentByte(k int32) int32 {
 }
 
 func mulOne(a int32, b int32) int32 {
-	// `a * b / one`, rounded, without a 64-bit intermediate.
+	// `a * b / one`, rounded, for nonnegative `a` and `b`, without a
+	// 64-bit intermediate.
 	//
-	// SPLIT THE LEFT OPERAND AT A THOUSAND: `a = q*1000 + r`, so
-	// `a*b/one` is `q*b/1000 + r*b/one`. Both `q*b` and `r*b` fit an
-	// i32 for the operands this file produces -- a and b are fractions
-	// at `one`, never more than about two -- and the remainder of the
-	// first division is carried into the second rather than dropped, so
-	// the answer is the exact quotient rounded once at the end.
-	var q int32 = a / 1000
-	var r int32 = a % 1000
-	var x int32 = q * b
-	var y int32 = r * b
-	return (x / 1000) + roundDiv(((x%1000)*1000)+y, One())
-}
-
-func scaledQuot(n int32, d int32) int32 {
-	// `n / d` at `one`, for `0 <= n < d`, exact and rounded.
-	//
-	// LONG DIVISION IN BASE A HUNDRED, three digits of it, because
-	// `n * one` does not fit an i32 and `n / d * one` throws the
-	// fraction away -- and the fraction is the whole point. Radians
-	// are the only caller so far: 180/pi is not a ratio of small
-	// integers, so a degree has to be recovered a digit at a time.
-	var r int32 = n
-	var acc int32 = 0
-	var k int32 = 0
-	for k < 3 {
-		r *= 100
-		acc = (acc * 100) + (r / d)
-		r = r % d
-		k += 1
-	}
-	if (2 * r) >= d {
-		acc += 1
-	}
-	return acc
+	// SPLIT BOTH OPERANDS AT A THOUSAND, which is long multiplication
+	// in base one thousand with the scale divided out as it goes:
+	// `a*b/one` is `ah*bh + (ah*bl + al*bh)/1000 + al*bl/one`. The
+	// first version split only the left operand, which was enough
+	// while both were fractions of one and stopped being enough the
+	// moment a viewport unit multiplied a page box by a percentage.
+	// Every partial fits an i32 for any `a*b` below two thousand
+	// million million, and the remainders are carried rather than
+	// dropped, so the answer is the exact quotient rounded once.
+	var ah int32 = a / 1000
+	var al int32 = a % 1000
+	var bh int32 = b / 1000
+	var bl int32 = b % 1000
+	var mid int32 = (ah * bl) + (al * bh)
+	return ((ah * bh) + (mid / 1000)) + roundDiv(((mid%1000)*1000)+(al*bl), One())
 }
 
 func clampOne(v int32) int32 {
@@ -955,4 +937,583 @@ func Probe(out *port.Cells, b []byte, toks *port.Cells) int32 {
 		return k
 	}
 	return (((((((k * 31) + port.CellsAt(out, 0)) * 31) + port.CellsAt(out, 1)) * 31) + port.CellsAt(out, 2)) * 31) + port.CellsAt(out, 3)
+}
+
+func LkNone() int32 {
+	return 0
+}
+
+func LkPx() int32 {
+	return 1
+}
+
+func LkPercent() int32 {
+	return 2
+}
+
+func LkNumber() int32 {
+	return 3
+}
+
+func LkEm() int32 {
+	return 4
+}
+
+func LkRem() int32 {
+	return 5
+}
+
+func LkEx() int32 {
+	return 6
+}
+
+func LkRex() int32 {
+	return 7
+}
+
+func LkCh() int32 {
+	return 8
+}
+
+func LkRch() int32 {
+	return 9
+}
+
+func LkCap() int32 {
+	return 10
+}
+
+func LkRcap() int32 {
+	return 11
+}
+
+func LkIc() int32 {
+	return 12
+}
+
+func LkRic() int32 {
+	return 13
+}
+
+func LkLh() int32 {
+	return 14
+}
+
+func LkRlh() int32 {
+	return 15
+}
+
+func LkVw() int32 {
+	return 16
+}
+
+func LkVh() int32 {
+	return 17
+}
+
+func LkVi() int32 {
+	return 18
+}
+
+func LkVb() int32 {
+	return 19
+}
+
+func LkVmin() int32 {
+	return 20
+}
+
+func LkVmax() int32 {
+	return 21
+}
+
+func PxOne() int32 {
+	return 64
+}
+
+func PxLimit() int32 {
+	return 1200000000
+}
+
+func fracMulDiv(r int32, b int32, d int32) int32 {
+	// `r * b / d`, rounded, for `0 <= r < d`. Split at a thousand so
+	// neither partial product needs 64 bits, with the remainder of
+	// the first division carried into the second.
+	var rh int32 = r / 1000
+	var rl int32 = r % 1000
+	var x int32 = rh * b
+	return ((x / d) * 1000) + roundDiv(((x%d)*1000)+(rl*b), d)
+}
+
+func mulDiv(a int32, b int32, d int32) int32 {
+	// `a * b / d`, rounded, exact, for nonnegative operands.
+	//
+	// SPLIT ON THE DIVISOR FIRST: `a/d` times `b` is the part that
+	// cannot round, and what is left is smaller than `d`, which is
+	// what `frac-mul-div` needs to finish it without overflowing.
+	// `4800` times a centimetre is not an i32; this is.
+	return ((a / d) * b) + fracMulDiv(a%d, b, d)
+}
+
+func clampPx(v int32) int32 {
+	if v < (0 - PxLimit()) {
+		return 0 - PxLimit()
+	}
+	if v > PxLimit() {
+		return PxLimit()
+	}
+	return v
+}
+
+func LengthPx(b []byte, at int32, span int32, rnum int32, rden int32) int32 {
+	// A CSS number in 1/64 of a pixel, given how many pixels its unit
+	// is worth as the exact ratio `rnum/rden`.
+	//
+	// THE UNIT IS FOLDED IN BEFORE ANYTHING ROUNDS, and the first
+	// version did it after -- it read the number at 1/64 of its own
+	// unit and converted. That is fine for pixels and hopeless for
+	// centimetres, where 1/64 of a unit is more than half a pixel:
+	// `2.54cm` came out 96.27px where the corpus says 96. So the
+	// digits are read as a plain numerator over a power of ten and
+	// the whole thing -- number and unit together -- is one division,
+	// rounded once.
+	//
+	// FOUR FRACTION DIGITS, which is what the arithmetic has room for
+	// with the whole part clamped where it is. That is a ten-
+	// thousandth of an inch, a thousand times finer than the 1/64 of
+	// a pixel it is being converted into.
+	var end int32 = at + span
+	var i int32 = at
+	var sign int32 = 1
+	var whole int32 = 0
+	var num int32 = 0
+	var den int32 = 1
+	if i < end {
+		if port.BlobU8(b, i) == 43 {
+			i += 1
+		}
+		if i < end {
+			if port.BlobU8(b, i) == 45 {
+				sign = -1
+				i += 1
+			}
+		}
+	}
+	for i < end {
+		var d int32 = digitOf(port.BlobU8(b, i))
+		if d < 0 {
+			i = end
+		} else {
+			if whole < 200000 {
+				whole = (whole * 10) + d
+			}
+			i += 1
+		}
+	}
+	if whole > 200000 {
+		whole = 200000
+	}
+	i = skipToDot(b, at, end)
+	if i < end {
+		i += 1
+		for i < end {
+			var d int32 = digitOf(port.BlobU8(b, i))
+			if d < 0 {
+				i = end
+			} else {
+				if den <= 1000 {
+					num = (num * 10) + d
+					den *= 10
+				}
+				i += 1
+			}
+		}
+	}
+	return clampPx(sign * scaleBy(mulDiv((whole*den)+num, PxOne()*rnum, den*rden), exponentOf(b, at, end)))
+}
+
+func unitLen(b []byte, at int32, end int32) int32 {
+	// How many code points a unit is, decoded.
+	var j int32 = at
+	var k int32 = 0
+	for j < end {
+		j = csstokens.NameNext(b, j, end)
+		k += 1
+	}
+	return k
+}
+
+func unitCp(b []byte, at int32, end int32, want int32) int32 {
+	// The `want`th code point, folded, or -1. Recomputed from the
+	// start each time, which is free: a unit is at most five.
+	var j int32 = at
+	var k int32 = 0
+	for j < end {
+		if k == want {
+			return fold(csstokens.NameCp(b, j, end))
+		}
+		j = csstokens.NameNext(b, j, end)
+		k += 1
+	}
+	return -1
+}
+
+func unitSkip(b []byte, at int32, end int32, n int32) int32 {
+	// Past `n` code points.
+	var j int32 = at
+	var k int32 = 0
+	for j < end {
+		if k >= n {
+			return j
+		}
+		j = csstokens.NameNext(b, j, end)
+		k += 1
+	}
+	return end
+}
+
+func unitIs3(b []byte, at int32, end int32, a int32, c int32, d int32) int32 {
+	// A unit against one, two or three code points -- -1 for the ones
+	// it does not have. Every unit name reduces to at most three once
+	// the `r` and the viewport prefixes are taken off.
+	var want int32 = 1
+	if c >= 0 {
+		want = 2
+	}
+	if d >= 0 {
+		want = 3
+	}
+	if unitLen(b, at, end) != want {
+		return 0
+	}
+	if unitCp(b, at, end, 0) != a {
+		return 0
+	}
+	if c >= 0 {
+		if unitCp(b, at, end, 1) != c {
+			return 0
+		}
+	}
+	if d >= 0 {
+		if unitCp(b, at, end, 2) != d {
+			return 0
+		}
+	}
+	return 1
+}
+
+func viewportAxis(b []byte, at int32, end int32) int32 {
+	// The axis of a viewport unit, from the part after the `v`.
+	//
+	// `vi` AND `vb` ARE WRITING-MODE RELATIVE and are answered as
+	// their own kinds rather than folded into `vw`/`vh` here: which
+	// way round they go depends on `writing-mode`, which is a computed
+	// value and so is the cascade's to know, not this layer's.
+	if unitIs3(b, at, end, 119, -1, -1) == 1 {
+		return LkVw()
+	}
+	if unitIs3(b, at, end, 104, -1, -1) == 1 {
+		return LkVh()
+	}
+	if unitIs3(b, at, end, 105, -1, -1) == 1 {
+		return LkVi()
+	}
+	if unitIs3(b, at, end, 98, -1, -1) == 1 {
+		return LkVb()
+	}
+	if unitIs3(b, at, end, 109, 105, 110) == 1 {
+		return LkVmin()
+	}
+	if unitIs3(b, at, end, 109, 97, 120) == 1 {
+		return LkVmax()
+	}
+	return LkNone()
+}
+
+func rootRelative(b []byte, at int32, end int32) int32 {
+	// The font-relative units that take an `r` prefix, from the part
+	// after it.
+	if unitIs3(b, at, end, 101, 109, -1) == 1 {
+		return LkRem()
+	}
+	if unitIs3(b, at, end, 101, 120, -1) == 1 {
+		return LkRex()
+	}
+	if unitIs3(b, at, end, 99, 104, -1) == 1 {
+		return LkRch()
+	}
+	if unitIs3(b, at, end, 99, 97, 112) == 1 {
+		return LkRcap()
+	}
+	if unitIs3(b, at, end, 105, 99, -1) == 1 {
+		return LkRic()
+	}
+	if unitIs3(b, at, end, 108, 104, -1) == 1 {
+		return LkRlh()
+	}
+	return LkNone()
+}
+
+func UnitKind(b []byte, at int32, end int32) int32 {
+	// The kind a unit name denotes, or `lk-none`.
+	//
+	// SMALL, LARGE AND DYNAMIC NAME THE SAME BOX. `svw`, `lvw` and
+	// `dvw` differ from `vw` only where a browser's chrome retracts,
+	// and a page box has no chrome -- so a print engine that answered
+	// them differently would be answering a question nothing asked.
+	// SPEC 2.2 records this; it is the one place the three families
+	// collapse.
+	var c0 int32 = unitCp(b, at, end, 0)
+	if c0 == 118 {
+		return viewportAxis(b, unitSkip(b, at, end, 1), end)
+	}
+	if c0 == 115 {
+		if unitCp(b, at, end, 1) == 118 {
+			return viewportAxis(b, unitSkip(b, at, end, 2), end)
+		}
+	}
+	if c0 == 108 {
+		if unitCp(b, at, end, 1) == 118 {
+			return viewportAxis(b, unitSkip(b, at, end, 2), end)
+		}
+	}
+	if c0 == 100 {
+		if unitCp(b, at, end, 1) == 118 {
+			return viewportAxis(b, unitSkip(b, at, end, 2), end)
+		}
+	}
+	if c0 == 114 {
+		var r int32 = rootRelative(b, unitSkip(b, at, end, 1), end)
+		if r != LkNone() {
+			return r
+		}
+	}
+	if unitIs3(b, at, end, 112, 120, -1) == 1 {
+		return LkPx()
+	}
+	if unitIs3(b, at, end, 99, 109, -1) == 1 {
+		return LkPx()
+	}
+	if unitIs3(b, at, end, 109, 109, -1) == 1 {
+		return LkPx()
+	}
+	if unitIs3(b, at, end, 105, 110, -1) == 1 {
+		return LkPx()
+	}
+	if unitIs3(b, at, end, 112, 116, -1) == 1 {
+		return LkPx()
+	}
+	if unitIs3(b, at, end, 112, 99, -1) == 1 {
+		return LkPx()
+	}
+	if unitIs3(b, at, end, 113, -1, -1) == 1 {
+		return LkPx()
+	}
+	if unitIs3(b, at, end, 101, 109, -1) == 1 {
+		return LkEm()
+	}
+	if unitIs3(b, at, end, 101, 120, -1) == 1 {
+		return LkEx()
+	}
+	if unitIs3(b, at, end, 99, 104, -1) == 1 {
+		return LkCh()
+	}
+	if unitIs3(b, at, end, 99, 97, 112) == 1 {
+		return LkCap()
+	}
+	if unitIs3(b, at, end, 105, 99, -1) == 1 {
+		return LkIc()
+	}
+	if unitIs3(b, at, end, 108, 104, -1) == 1 {
+		return LkLh()
+	}
+	return LkNone()
+}
+
+func ResolveViewport(kind int32, v int32, vw int32, vh int32, vertical int32) int32 {
+	// A viewport-relative length in 1/64 of a pixel, given the page
+	// box in the same unit. `vertical` is 1 for a vertical
+	// writing-mode, which is the only thing `vi` and `vb` depend on.
+	//
+	// THE PERCENTAGE IS DIVIDED OUT FIRST: `100vw` is a hundred of
+	// them, so the multiplier is divided by a hundred before it
+	// multiplies the box rather than after, which keeps both operands
+	// inside what `mul-one` can hold.
+	var p int32 = roundDiv(v, 100)
+	if kind == LkVw() {
+		return mulOne(p, vw)
+	}
+	if kind == LkVh() {
+		return mulOne(p, vh)
+	}
+	if kind == LkVi() {
+		if vertical == 1 {
+			return mulOne(p, vh)
+		}
+		return mulOne(p, vw)
+	}
+	if kind == LkVb() {
+		if vertical == 1 {
+			return mulOne(p, vw)
+		}
+		return mulOne(p, vh)
+	}
+	if kind == LkVmin() {
+		if vw < vh {
+			return mulOne(p, vw)
+		}
+		return mulOne(p, vh)
+	}
+	if kind == LkVmax() {
+		if vw > vh {
+			return mulOne(p, vw)
+		}
+		return mulOne(p, vh)
+	}
+	return 0
+}
+
+func scaledQuot(n int32, d int32) int32 {
+	// `n / d` at `one`, for `0 <= n < d`, exact and rounded.
+	//
+	// LONG DIVISION IN BASE A HUNDRED, three digits of it, because
+	// `n * one` does not fit an i32 and `n / d * one` throws the
+	// fraction away -- and the fraction is the whole point. Radians
+	// are the only caller so far: 180/pi is not a ratio of small
+	// integers, so a degree has to be recovered a digit at a time.
+	var r int32 = n
+	var acc int32 = 0
+	var k int32 = 0
+	for k < 3 {
+		r *= 100
+		acc = (acc * 100) + (r / d)
+		r = r % d
+		k += 1
+	}
+	if (2 * r) >= d {
+		acc += 1
+	}
+	return acc
+}
+
+func unitNum(b []byte, at int32, end int32) int32 {
+	if unitIs3(b, at, end, 105, 110, -1) == 1 {
+		return 96
+	}
+	if unitIs3(b, at, end, 112, 99, -1) == 1 {
+		return 16
+	}
+	if unitIs3(b, at, end, 112, 116, -1) == 1 {
+		return 4
+	}
+	if unitIs3(b, at, end, 99, 109, -1) == 1 {
+		return 4800
+	}
+	if unitIs3(b, at, end, 109, 109, -1) == 1 {
+		return 480
+	}
+	if unitIs3(b, at, end, 113, -1, -1) == 1 {
+		return 120
+	}
+	return 1
+}
+
+func unitDen(b []byte, at int32, end int32) int32 {
+	if unitIs3(b, at, end, 112, 116, -1) == 1 {
+		return 3
+	}
+	if unitIs3(b, at, end, 99, 109, -1) == 1 {
+		return 127
+	}
+	if unitIs3(b, at, end, 109, 109, -1) == 1 {
+		return 127
+	}
+	if unitIs3(b, at, end, 113, -1, -1) == 1 {
+		return 127
+	}
+	return 1
+}
+
+func DimensionKind(out *port.Cells, b []byte, toks *port.Cells, i int32) int32 {
+	// One component value as a kind and one number, pushed onto `out`.
+	//
+	// A UNITLESS ZERO IS A LENGTH and every other bare number is not.
+	// CSS says so for lengths, and the caller cannot tell the two
+	// apart afterwards, so the distinction is made here: `0` answers
+	// `lk-px`, `1` answers `lk-number`.
+	var k int32 = port.CellsAt(toks, i)
+	var at int32 = port.CellsAt(toks, i+1)
+	var span int32 = port.CellsAt(toks, i+2)
+	if k == csstokens.CtNumber() {
+		var v int32 = NumberValue(b, at, span)
+		if v == 0 {
+			port.CellsPush(out, 0)
+			return LkPx()
+		}
+		port.CellsPush(out, v)
+		return LkNumber()
+	}
+	if k == csstokens.CtPercentage() {
+		port.CellsPush(out, roundDiv(NumberValue(b, at, span-1), 100))
+		return LkPercent()
+	}
+	if k != csstokens.CtDimension() {
+		return LkNone()
+	}
+	if (i + 3) >= port.CellsLen(toks) {
+		return LkNone()
+	}
+	if port.CellsAt(toks, i+3) != csstokens.CtUnit() {
+		return LkNone()
+	}
+	var uat int32 = port.CellsAt(toks, i+4)
+	var uend int32 = uat + port.CellsAt(toks, i+5)
+	var kind int32 = UnitKind(b, uat, uend)
+	if kind == LkNone() {
+		return LkNone()
+	}
+	var nspan int32 = uat - at
+	if kind == LkPx() {
+		port.CellsPush(out, LengthPx(b, at, nspan, unitNum(b, uat, uend), unitDen(b, uat, uend)))
+		return LkPx()
+	}
+	port.CellsPush(out, NumberValue(b, at, nspan))
+	return kind
+}
+
+func ParseLength(out *port.Cells, b []byte, toks *port.Cells) int32 {
+	// A whole value as one dimension. Answers `lk-none` for anything
+	// that is not exactly one -- `10px 20px` is two.
+	var n int32 = port.CellsLen(toks)
+	var i int32 = noSpace(toks, 0, n)
+	if i >= n {
+		return LkNone()
+	}
+	var after int32 = i + 3
+	if port.CellsAt(toks, i) == csstokens.CtDimension() {
+		if after < n {
+			if port.CellsAt(toks, after) == csstokens.CtUnit() {
+				after += 3
+			}
+		}
+	}
+	if noSpace(toks, after, n) != n {
+		return LkNone()
+	}
+	return DimensionKind(out, b, toks, i)
+}
+
+func LengthProbe(out *port.Cells, b []byte, toks *port.Cells) int32 {
+	// The second number for the identity gate. The gate feeds it
+	// `2.54cm`, which is an inch and so is 96 pixels exactly -- the
+	// one unit whose ratio is not a whole number of pixels and so the
+	// one whose rounding four languages could disagree about. The
+	// viewport term is there so that `mul-one`'s wide path is in the
+	// gate too.
+	var k int32 = ParseLength(out, b, toks)
+	var v int32 = 0
+	if port.CellsLen(out) > 0 {
+		v = port.CellsAt(out, 0)
+	}
+	return ((k * 1000003) + v) + ResolveViewport(LkVmax(), 100000000, 12800, 6400, 0)
 }

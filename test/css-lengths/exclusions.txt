@@ -1,0 +1,16 @@
+# Inputs this harness does not score, each with the reason it cannot.
+#
+# SAME RULE AS EVERY OTHER EXCLUSIONS FILE HERE: an entry names a capability
+# nome does not have yet or a question the corpus asks of something other than
+# what is under test. It never names an inconvenience. The count prints on
+# every run.
+
+# The CSS Values math functions. `calc()`, `min()` and `max()` are a grammar
+# and an evaluator of their own -- P2.11's second half -- and none of them is
+# written. These six come back when it is.
+"calc(1dvw + 1dvw)"
+"calc(1dvw + 1dvh)"
+"calc(1dvw + 100px)"
+"max(1svw, 1svh)"
+"min(1lvw, 1lvh)"
+"calc(1dvw + 10%)"

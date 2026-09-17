@@ -59,6 +59,19 @@
 (declarefn hsl-chan)
 (declarefn name-eq4)
 (declarefn scaled-quot)
+(declarefn mul-div)
+(declarefn clamp-px)
+(declarefn unit-len)
+(declarefn unit-cp)
+(declarefn unit-skip)
+(declarefn unit-is3)
+(declarefn viewport-axis)
+(declarefn root-relative)
+(declarefn unit-num)
+(declarefn unit-den)
+(declarefn frac-mul-div)
+(declarefn digit-of)
+(declarefn mul-one)
 
 ;; -------------------------------------------------------------- the scale
 (defn ^:pub ^I32 one [] (return 1000000))
@@ -619,40 +632,25 @@
 ;; BEFORE it is scaled rather than after.
 
 (defn ^I32 mul-one [^I32 a ^I32 b]
-  (comment "`a * b / one`, rounded, without a 64-bit intermediate.")
+  (comment "`a * b / one`, rounded, for nonnegative `a` and `b`, without a")
+  (comment "64-bit intermediate.")
   (comment "")
-  (comment "SPLIT THE LEFT OPERAND AT A THOUSAND: `a = q*1000 + r`, so")
-  (comment "`a*b/one` is `q*b/1000 + r*b/one`. Both `q*b` and `r*b` fit an")
-  (comment "i32 for the operands this file produces -- a and b are fractions")
-  (comment "at `one`, never more than about two -- and the remainder of the")
-  (comment "first division is carried into the second rather than dropped, so")
-  (comment "the answer is the exact quotient rounded once at the end.")
-  (let [^I32 q (quot a 1000)
-        ^I32 r (rem a 1000)
-        ^I32 x (* q b)
-        ^I32 y (* r b)]
-    (return (+ (quot x 1000)
-               (round-div (+ (* (rem x 1000) 1000) y) (one))))))
-
-(defn ^I32 scaled-quot [^I32 n ^I32 d]
-  (comment "`n / d` at `one`, for `0 <= n < d`, exact and rounded.")
-  (comment "")
-  (comment "LONG DIVISION IN BASE A HUNDRED, three digits of it, because")
-  (comment "`n * one` does not fit an i32 and `n / d * one` throws the")
-  (comment "fraction away -- and the fraction is the whole point. Radians")
-  (comment "are the only caller so far: 180/pi is not a ratio of small")
-  (comment "integers, so a degree has to be recovered a digit at a time.")
-  (let [^:mut ^I32 r n
-        ^:mut ^I32 acc 0
-        ^:mut ^I32 k 0]
-    (while (< k 3)
-      (do (set r (* r 100))
-          (set acc (+ (* acc 100) (quot r d)))
-          (set r (rem r d))
-          (set k (+ k 1))))
-    (if (>= (* 2 r) d)
-      (set acc (+ acc 1)))
-    (return acc)))
+  (comment "SPLIT BOTH OPERANDS AT A THOUSAND, which is long multiplication")
+  (comment "in base one thousand with the scale divided out as it goes:")
+  (comment "`a*b/one` is `ah*bh + (ah*bl + al*bh)/1000 + al*bl/one`. The")
+  (comment "first version split only the left operand, which was enough")
+  (comment "while both were fractions of one and stopped being enough the")
+  (comment "moment a viewport unit multiplied a page box by a percentage.")
+  (comment "Every partial fits an i32 for any `a*b` below two thousand")
+  (comment "million million, and the remainders are carried rather than")
+  (comment "dropped, so the answer is the exact quotient rounded once.")
+  (let [^I32 ah (quot a 1000)
+        ^I32 al (rem a 1000)
+        ^I32 bh (quot b 1000)
+        ^I32 bl (rem b 1000)
+        ^I32 mid (+ (* ah bl) (* al bh))]
+    (return (+ (+ (* ah bh) (quot mid 1000))
+               (round-div (+ (* (rem mid 1000) 1000) (* al bl)) (one))))))
 
 (defn ^I32 clamp-one [^I32 v]
   (if (< v 0) (return 0))
@@ -789,3 +787,386 @@
                            (cells-at out 1)) 31)
                      (cells-at out 2)) 31)
                (cells-at out 3)))))
+
+;; ---------------------------------------------------------------- lengths
+;;
+;; TWO SCALES, AND EACH KIND NAMES ITS OWN, because a length and a ratio want
+;; opposite things. A length needs RANGE -- a wide table may be ten thousand
+;; pixels across -- and only needs precision down to what layout will use, so
+;; it is carried in 1/64 of a CSS pixel: SPEC 7's LayoutUnit, the same unit
+;; the geometry it feeds is in, so nothing is converted twice. A multiplier or
+;; a percentage needs PRECISION and has no range to speak of -- nobody writes
+;; `4000em` -- so it stays at `one`.
+;;
+;; Absolute units are resolved to pixels HERE, because their ratios are fixed
+;; by the spec and nothing later can change them. Everything else -- font
+;; relative, viewport relative, percentages -- keeps its unit, because
+;; resolving it needs a font or a page box that the cascade has and this does
+;; not.
+
+(defn ^:pub ^I32 lk-none [] (return 0))
+(defn ^:pub ^I32 lk-px [] (return 1))
+(defn ^:pub ^I32 lk-percent [] (return 2))
+(defn ^:pub ^I32 lk-number [] (return 3))
+(defn ^:pub ^I32 lk-em [] (return 4))
+(defn ^:pub ^I32 lk-rem [] (return 5))
+(defn ^:pub ^I32 lk-ex [] (return 6))
+(defn ^:pub ^I32 lk-rex [] (return 7))
+(defn ^:pub ^I32 lk-ch [] (return 8))
+(defn ^:pub ^I32 lk-rch [] (return 9))
+(defn ^:pub ^I32 lk-cap [] (return 10))
+(defn ^:pub ^I32 lk-rcap [] (return 11))
+(defn ^:pub ^I32 lk-ic [] (return 12))
+(defn ^:pub ^I32 lk-ric [] (return 13))
+(defn ^:pub ^I32 lk-lh [] (return 14))
+(defn ^:pub ^I32 lk-rlh [] (return 15))
+(defn ^:pub ^I32 lk-vw [] (return 16))
+(defn ^:pub ^I32 lk-vh [] (return 17))
+(defn ^:pub ^I32 lk-vi [] (return 18))
+(defn ^:pub ^I32 lk-vb [] (return 19))
+(defn ^:pub ^I32 lk-vmin [] (return 20))
+(defn ^:pub ^I32 lk-vmax [] (return 21))
+
+(defn ^:pub ^I32 px-one [] (return 64))
+
+(defn ^:pub ^I32 px-limit [] (return 1200000000))
+
+(defn ^I32 frac-mul-div [^I32 r ^I32 b ^I32 d]
+  (comment "`r * b / d`, rounded, for `0 <= r < d`. Split at a thousand so")
+  (comment "neither partial product needs 64 bits, with the remainder of")
+  (comment "the first division carried into the second.")
+  (let [^I32 rh (quot r 1000)
+        ^I32 rl (rem r 1000)
+        ^I32 x (* rh b)]
+    (return (+ (* (quot x d) 1000)
+               (round-div (+ (* (rem x d) 1000) (* rl b)) d)))))
+
+(defn ^I32 mul-div [^I32 a ^I32 b ^I32 d]
+  (comment "`a * b / d`, rounded, exact, for nonnegative operands.")
+  (comment "")
+  (comment "SPLIT ON THE DIVISOR FIRST: `a/d` times `b` is the part that")
+  (comment "cannot round, and what is left is smaller than `d`, which is")
+  (comment "what `frac-mul-div` needs to finish it without overflowing.")
+  (comment "`4800` times a centimetre is not an i32; this is.")
+  (return (+ (* (quot a d) b)
+             (frac-mul-div (rem a d) b d))))
+
+(defn ^I32 clamp-px [^I32 v]
+  (if (< v (- 0 (px-limit))) (return (- 0 (px-limit))))
+  (if (> v (px-limit)) (return (px-limit)))
+  (return v))
+
+(defn ^:pub ^I32 length-px [^Blob b ^I32 at ^I32 span ^I32 rnum ^I32 rden]
+  (comment "A CSS number in 1/64 of a pixel, given how many pixels its unit")
+  (comment "is worth as the exact ratio `rnum/rden`.")
+  (comment "")
+  (comment "THE UNIT IS FOLDED IN BEFORE ANYTHING ROUNDS, and the first")
+  (comment "version did it after -- it read the number at 1/64 of its own")
+  (comment "unit and converted. That is fine for pixels and hopeless for")
+  (comment "centimetres, where 1/64 of a unit is more than half a pixel:")
+  (comment "`2.54cm` came out 96.27px where the corpus says 96. So the")
+  (comment "digits are read as a plain numerator over a power of ten and")
+  (comment "the whole thing -- number and unit together -- is one division,")
+  (comment "rounded once.")
+  (comment "")
+  (comment "FOUR FRACTION DIGITS, which is what the arithmetic has room for")
+  (comment "with the whole part clamped where it is. That is a ten-")
+  (comment "thousandth of an inch, a thousand times finer than the 1/64 of")
+  (comment "a pixel it is being converted into.")
+  (let [^I32 end (+ at span)
+        ^:mut ^I32 i at
+        ^:mut ^I32 sign 1
+        ^:mut ^I32 whole 0
+        ^:mut ^I32 num 0
+        ^:mut ^I32 den 1]
+    (if (< i end)
+      (do (if (== (blob-u8 b i) 43)
+            (set i (+ i 1)))
+          (if (< i end)
+            (if (== (blob-u8 b i) 45)
+              (do (set sign -1)
+                  (set i (+ i 1)))))))
+    (while (< i end)
+      (let [^I32 d (digit-of (blob-u8 b i))]
+        (if (< d 0)
+          (set i end)
+          (do (if (< whole 200000)
+                (set whole (+ (* whole 10) d)))
+              (set i (+ i 1))))))
+    (if (> whole 200000)
+      (set whole 200000))
+    (set i (skip-to-dot b at end))
+    (if (< i end)
+      (do (set i (+ i 1))
+          (while (< i end)
+            (let [^I32 d (digit-of (blob-u8 b i))]
+              (if (< d 0)
+                (set i end)
+                (do (if (<= den 1000)
+                      (do (set num (+ (* num 10) d))
+                          (set den (* den 10))))
+                    (set i (+ i 1))))))))
+    (return (clamp-px
+              (* sign (scale-by (mul-div (+ (* whole den) num)
+                                         (* (px-one) rnum)
+                                         (* den rden))
+                                (exponent-of b at end)))))))
+
+;; ------------------------------------------------------------ unit names
+
+(defn ^I32 unit-len [^Blob b ^I32 at ^I32 end]
+  (comment "How many code points a unit is, decoded.")
+  (let [^:mut ^I32 j at
+        ^:mut ^I32 k 0]
+    (while (< j end)
+      (do (set j (name-next b j end))
+          (set k (+ k 1))))
+    (return k)))
+
+(defn ^I32 unit-cp [^Blob b ^I32 at ^I32 end ^I32 want]
+  (comment "The `want`th code point, folded, or -1. Recomputed from the")
+  (comment "start each time, which is free: a unit is at most five.")
+  (let [^:mut ^I32 j at
+        ^:mut ^I32 k 0]
+    (while (< j end)
+      (do (if (== k want)
+            (return (fold (name-cp b j end))))
+          (set j (name-next b j end))
+          (set k (+ k 1))))
+    (return -1)))
+
+(defn ^I32 unit-skip [^Blob b ^I32 at ^I32 end ^I32 n]
+  (comment "Past `n` code points.")
+  (let [^:mut ^I32 j at
+        ^:mut ^I32 k 0]
+    (while (< j end)
+      (do (if (>= k n)
+            (return j))
+          (set j (name-next b j end))
+          (set k (+ k 1))))
+    (return end)))
+
+(defn ^I32 unit-is3 [^Blob b ^I32 at ^I32 end ^I32 a ^I32 c ^I32 d]
+  (comment "A unit against one, two or three code points -- -1 for the ones")
+  (comment "it does not have. Every unit name reduces to at most three once")
+  (comment "the `r` and the viewport prefixes are taken off.")
+  (let [^:mut ^I32 want 1]
+    (if (>= c 0) (set want 2))
+    (if (>= d 0) (set want 3))
+    (if (!= (unit-len b at end) want)
+      (return 0))
+    (if (!= (unit-cp b at end 0) a) (return 0))
+    (if (>= c 0)
+      (if (!= (unit-cp b at end 1) c) (return 0)))
+    (if (>= d 0)
+      (if (!= (unit-cp b at end 2) d) (return 0)))
+    (return 1)))
+
+(defn ^I32 viewport-axis [^Blob b ^I32 at ^I32 end]
+  (comment "The axis of a viewport unit, from the part after the `v`.")
+  (comment "")
+  (comment "`vi` AND `vb` ARE WRITING-MODE RELATIVE and are answered as")
+  (comment "their own kinds rather than folded into `vw`/`vh` here: which")
+  (comment "way round they go depends on `writing-mode`, which is a computed")
+  (comment "value and so is the cascade's to know, not this layer's.")
+  (if (== (unit-is3 b at end 119 -1 -1) 1) (return (lk-vw)))
+  (if (== (unit-is3 b at end 104 -1 -1) 1) (return (lk-vh)))
+  (if (== (unit-is3 b at end 105 -1 -1) 1) (return (lk-vi)))
+  (if (== (unit-is3 b at end 98 -1 -1) 1) (return (lk-vb)))
+  (if (== (unit-is3 b at end 109 105 110) 1) (return (lk-vmin)))
+  (if (== (unit-is3 b at end 109 97 120) 1) (return (lk-vmax)))
+  (return (lk-none)))
+
+(defn ^I32 root-relative [^Blob b ^I32 at ^I32 end]
+  (comment "The font-relative units that take an `r` prefix, from the part")
+  (comment "after it.")
+  (if (== (unit-is3 b at end 101 109 -1) 1) (return (lk-rem)))
+  (if (== (unit-is3 b at end 101 120 -1) 1) (return (lk-rex)))
+  (if (== (unit-is3 b at end 99 104 -1) 1) (return (lk-rch)))
+  (if (== (unit-is3 b at end 99 97 112) 1) (return (lk-rcap)))
+  (if (== (unit-is3 b at end 105 99 -1) 1) (return (lk-ric)))
+  (if (== (unit-is3 b at end 108 104 -1) 1) (return (lk-rlh)))
+  (return (lk-none)))
+
+(defn ^:pub ^I32 unit-kind [^Blob b ^I32 at ^I32 end]
+  (comment "The kind a unit name denotes, or `lk-none`.")
+  (comment "")
+  (comment "SMALL, LARGE AND DYNAMIC NAME THE SAME BOX. `svw`, `lvw` and")
+  (comment "`dvw` differ from `vw` only where a browser's chrome retracts,")
+  (comment "and a page box has no chrome -- so a print engine that answered")
+  (comment "them differently would be answering a question nothing asked.")
+  (comment "SPEC 2.2 records this; it is the one place the three families")
+  (comment "collapse.")
+  (let [^I32 c0 (unit-cp b at end 0)]
+    (if (== c0 118)
+      (return (viewport-axis b (unit-skip b at end 1) end)))
+    (if (== c0 115)
+      (if (== (unit-cp b at end 1) 118)
+        (return (viewport-axis b (unit-skip b at end 2) end))))
+    (if (== c0 108)
+      (if (== (unit-cp b at end 1) 118)
+        (return (viewport-axis b (unit-skip b at end 2) end))))
+    (if (== c0 100)
+      (if (== (unit-cp b at end 1) 118)
+        (return (viewport-axis b (unit-skip b at end 2) end))))
+    (if (== c0 114)
+      (let [^I32 r (root-relative b (unit-skip b at end 1) end)]
+        (if (!= r (lk-none))
+          (return r))))
+    (if (== (unit-is3 b at end 112 120 -1) 1) (return (lk-px)))
+    (if (== (unit-is3 b at end 99 109 -1) 1) (return (lk-px)))
+    (if (== (unit-is3 b at end 109 109 -1) 1) (return (lk-px)))
+    (if (== (unit-is3 b at end 105 110 -1) 1) (return (lk-px)))
+    (if (== (unit-is3 b at end 112 116 -1) 1) (return (lk-px)))
+    (if (== (unit-is3 b at end 112 99 -1) 1) (return (lk-px)))
+    (if (== (unit-is3 b at end 113 -1 -1) 1) (return (lk-px)))
+    (if (== (unit-is3 b at end 101 109 -1) 1) (return (lk-em)))
+    (if (== (unit-is3 b at end 101 120 -1) 1) (return (lk-ex)))
+    (if (== (unit-is3 b at end 99 104 -1) 1) (return (lk-ch)))
+    (if (== (unit-is3 b at end 99 97 112) 1) (return (lk-cap)))
+    (if (== (unit-is3 b at end 105 99 -1) 1) (return (lk-ic)))
+    (if (== (unit-is3 b at end 108 104 -1) 1) (return (lk-lh)))
+    (return (lk-none))))
+
+(defn ^:pub ^I32 resolve-viewport [^I32 kind ^I32 v ^I32 vw ^I32 vh
+                                   ^I32 vertical]
+  (comment "A viewport-relative length in 1/64 of a pixel, given the page")
+  (comment "box in the same unit. `vertical` is 1 for a vertical")
+  (comment "writing-mode, which is the only thing `vi` and `vb` depend on.")
+  (comment "")
+  (comment "THE PERCENTAGE IS DIVIDED OUT FIRST: `100vw` is a hundred of")
+  (comment "them, so the multiplier is divided by a hundred before it")
+  (comment "multiplies the box rather than after, which keeps both operands")
+  (comment "inside what `mul-one` can hold.")
+  (let [^I32 p (round-div v 100)]
+    (if (== kind (lk-vw)) (return (mul-one p vw)))
+    (if (== kind (lk-vh)) (return (mul-one p vh)))
+    (if (== kind (lk-vi))
+      (do (if (== vertical 1) (return (mul-one p vh)))
+          (return (mul-one p vw))))
+    (if (== kind (lk-vb))
+      (do (if (== vertical 1) (return (mul-one p vw)))
+          (return (mul-one p vh))))
+    (if (== kind (lk-vmin))
+      (do (if (< vw vh) (return (mul-one p vw)))
+          (return (mul-one p vh))))
+    (if (== kind (lk-vmax))
+      (do (if (> vw vh) (return (mul-one p vw)))
+          (return (mul-one p vh))))
+    (return 0)))
+
+(defn ^I32 scaled-quot [^I32 n ^I32 d]
+  (comment "`n / d` at `one`, for `0 <= n < d`, exact and rounded.")
+  (comment "")
+  (comment "LONG DIVISION IN BASE A HUNDRED, three digits of it, because")
+  (comment "`n * one` does not fit an i32 and `n / d * one` throws the")
+  (comment "fraction away -- and the fraction is the whole point. Radians")
+  (comment "are the only caller so far: 180/pi is not a ratio of small")
+  (comment "integers, so a degree has to be recovered a digit at a time.")
+  (let [^:mut ^I32 r n
+        ^:mut ^I32 acc 0
+        ^:mut ^I32 k 0]
+    (while (< k 3)
+      (do (set r (* r 100))
+          (set acc (+ (* acc 100) (quot r d)))
+          (set r (rem r d))
+          (set k (+ k 1))))
+    (if (>= (* 2 r) d)
+      (set acc (+ acc 1)))
+    (return acc)))
+
+;; THE RATIOS ARE CSS VALUES 3'S AND EVERY ONE IS EXACT: an inch is 96 pixels
+;; BY DEFINITION and an inch is 2.54 centimetres, so a centimetre is 4800/127
+;; pixels and there is nothing to round until the number it multiplies is
+;; divided in.
+
+(defn ^I32 unit-num [^Blob b ^I32 at ^I32 end]
+  (if (== (unit-is3 b at end 105 110 -1) 1) (return 96))
+  (if (== (unit-is3 b at end 112 99 -1) 1) (return 16))
+  (if (== (unit-is3 b at end 112 116 -1) 1) (return 4))
+  (if (== (unit-is3 b at end 99 109 -1) 1) (return 4800))
+  (if (== (unit-is3 b at end 109 109 -1) 1) (return 480))
+  (if (== (unit-is3 b at end 113 -1 -1) 1) (return 120))
+  (return 1))
+
+(defn ^I32 unit-den [^Blob b ^I32 at ^I32 end]
+  (if (== (unit-is3 b at end 112 116 -1) 1) (return 3))
+  (if (== (unit-is3 b at end 99 109 -1) 1) (return 127))
+  (if (== (unit-is3 b at end 109 109 -1) 1) (return 127))
+  (if (== (unit-is3 b at end 113 -1 -1) 1) (return 127))
+  (return 1))
+
+;; ------------------------------------------------------- the entry points
+
+(defn ^:pub ^I32 dimension-kind [^:mut ^Cells out ^Blob b ^Cells toks ^I32 i]
+  (comment "One component value as a kind and one number, pushed onto `out`.")
+  (comment "")
+  (comment "A UNITLESS ZERO IS A LENGTH and every other bare number is not.")
+  (comment "CSS says so for lengths, and the caller cannot tell the two")
+  (comment "apart afterwards, so the distinction is made here: `0` answers")
+  (comment "`lk-px`, `1` answers `lk-number`.")
+  (let [^I32 k (cells-at toks i)
+        ^I32 at (cells-at toks (+ i 1))
+        ^I32 span (cells-at toks (+ i 2))]
+    (if (== k (ct-number))
+      (let [^I32 v (number-value b at span)]
+        (if (== v 0)
+          (do (cells-push out 0)
+              (return (lk-px))))
+        (cells-push out v)
+        (return (lk-number))))
+    (if (== k (ct-percentage))
+      (do (cells-push out (round-div (number-value b at (- span 1)) 100))
+          (return (lk-percent))))
+    (if (!= k (ct-dimension))
+      (return (lk-none)))
+    (if (>= (+ i 3) (cells-len toks))
+      (return (lk-none)))
+    (if (!= (cells-at toks (+ i 3)) (ct-unit))
+      (return (lk-none)))
+    (let [^I32 uat (cells-at toks (+ i 4))
+          ^I32 uend (+ uat (cells-at toks (+ i 5)))
+          ^I32 kind (unit-kind b uat uend)]
+      (if (== kind (lk-none))
+        (return (lk-none)))
+      ;; THE NUMBER'S SPAN STOPS WHERE THE UNIT STARTS, which the token
+      ;; after the dimension already says. Reading the dimension's own span
+      ;; would hand `10em` to a number reader that looks for an exponent and
+      ;; finds the `e`.
+      (let [^I32 nspan (- uat at)]
+        (if (== kind (lk-px))
+          (do (cells-push out (length-px b at nspan (unit-num b uat uend)
+                                         (unit-den b uat uend)))
+              (return (lk-px))))
+        (cells-push out (number-value b at nspan))
+        (return kind)))))
+
+(defn ^:pub ^I32 parse-length [^:mut ^Cells out ^Blob b ^Cells toks]
+  (comment "A whole value as one dimension. Answers `lk-none` for anything")
+  (comment "that is not exactly one -- `10px 20px` is two.")
+  (let [^I32 n (cells-len toks)
+        ^I32 i (no-space toks 0 n)]
+    (if (>= i n)
+      (return (lk-none)))
+    (let [^:mut ^I32 after (+ i 3)]
+      (if (== (cells-at toks i) (ct-dimension))
+        (if (< after n)
+          (if (== (cells-at toks after) (ct-unit))
+            (set after (+ after 3)))))
+      (if (!= (no-space toks after n) n)
+        (return (lk-none)))
+      (return (dimension-kind out b toks i)))))
+
+(defn ^:pub ^I32 length-probe [^:mut ^Cells out ^Blob b ^Cells toks]
+  (comment "The second number for the identity gate. The gate feeds it")
+  (comment "`2.54cm`, which is an inch and so is 96 pixels exactly -- the")
+  (comment "one unit whose ratio is not a whole number of pixels and so the")
+  (comment "one whose rounding four languages could disagree about. The")
+  (comment "viewport term is there so that `mul-one`'s wide path is in the")
+  (comment "gate too.")
+  (let [^I32 k (parse-length out b toks)
+        ^:mut ^I32 v 0]
+    (if (> (cells-len out) 0)
+      (set v (cells-at out 0)))
+    (return (+ (+ (* k 1000003) v)
+               (resolve-viewport (lk-vmax) 100000000 12800 6400 0)))))
