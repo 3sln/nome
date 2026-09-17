@@ -1,0 +1,211 @@
+;; P2.8b: slot assignment.
+;;
+;; A shadow root's `<slot>` elements stand in for the host's children. Which
+;; child goes to which slot is the DOM standard's "find a slot" and "assign
+;; slottables", and the answer is what the FLATTENED TREE is made of -- the
+;; tree layout walks, where a slot is replaced by what was assigned to it and
+;; by its own children when nothing was.
+;;
+;; ONE CELL PER NODE, and everything else derives. `slotof[n]` is the slot
+;; element `n` was assigned to, or -1. A slot's assignment list is the host's
+;; children whose `slotof` is that slot, in tree order -- so storing the list
+;; as well would be storing the same fact twice, and two copies of a fact are
+;; a chance for them to disagree.
+(ns nome.slots
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.port :refer [cells-len cells-at cells-push cells-set]]
+            [nome.dom :refer [nf-kind nf-parent nf-first nf-next nf-attrs
+                              nf-tag nf-shadow nk-element nk-text nk-shadow
+                              node-at node-count attr-at af-name af-name-span
+                              af-value af-value-span first-child]]
+            [nome.tags :refer [tag-slot]]
+            [kin.lang :refer [defn declarefn return let set while if comment
+                              do + - * < > <= >= == != quot]]))
+
+(declarefn find-slot)
+(declarefn named-attr)
+(declarefn same-run)
+(declarefn slottable)
+(declarefn next-in-tree)
+(declarefn name-of)
+(declarefn assign-host)
+(declarefn slot-root)
+(declarefn slot-of)
+
+(defn ^I32 slottable [^Cells nodes ^I32 n]
+  (comment "A SLOTTABLE IS AN ELEMENT OR A TEXT NODE -- the DOM standard's")
+  (comment "word for what a slot can stand in for. A comment between two")
+  (comment "slotted elements is not one and is simply not in the flattened")
+  (comment "tree.")
+  (let [^I32 k (node-at nodes n (nf-kind))]
+    (if (== k (nk-element)) (return 1))
+    (if (== k (nk-text)) (return 1))
+    (return 0)))
+
+(defn ^I32 named-attr [^Cells nodes ^Cells attrs ^Cells text ^I32 el
+                       ^I32 a ^I32 c ^I32 d ^I32 e]
+  (comment "The attribute record whose name is the four given characters,")
+  (comment "or -1. Four is enough for `slot` and for `name`, which are the")
+  (comment "only two this file asks for.")
+  (let [^:mut ^I32 at (node-at nodes el (nf-attrs))]
+    (while (>= at 0)
+      (do (if (== (attr-at attrs at (af-name-span)) 4)
+            (let [^I32 s (attr-at attrs at (af-name))]
+              (if (== (cells-at text s) a)
+                (if (== (cells-at text (+ s 1)) c)
+                  (if (== (cells-at text (+ s 2)) d)
+                    (if (== (cells-at text (+ s 3)) e)
+                      (return at)))))))
+          (set at (attr-at attrs at 4))))
+    (return -1)))
+
+(defn ^I32 same-run [^Cells text ^I32 a ^I32 alen ^I32 c ^I32 clen]
+  (comment "Two runs of the text arena, compared EXACTLY. A slot name is")
+  (comment "case-sensitive: `<slot name=A>` and `slot=\"a\"` are two")
+  (comment "different names, which is not how anything else in HTML")
+  (comment "behaves and is what the DOM standard says.")
+  (if (!= alen clen)
+    (return 0))
+  (let [^:mut ^I32 i 0]
+    (while (< i alen)
+      (do (if (!= (cells-at text (+ a i)) (cells-at text (+ c i)))
+            (return 0))
+          (set i (+ i 1)))))
+  (return 1))
+
+(defn ^I32 next-in-tree [^Cells nodes ^I32 n ^I32 root]
+  (comment "The next node in tree order within `root`, or -1. A walk rather")
+  (comment "than a recursion: how deep a shadow tree is is the document's")
+  (comment "to choose.")
+  (let [^I32 kid (first-child nodes n)]
+    (if (>= kid 0)
+      (return kid)))
+  (let [^:mut ^I32 at n]
+    (while (>= at 0)
+      (do (if (== at root)
+            (return -1))
+          (let [^I32 nx (node-at nodes at (nf-next))]
+            (if (>= nx 0)
+              (return nx)))
+          (set at (node-at nodes at (nf-parent)))))
+    (return -1)))
+
+(defn ^I32 name-of [^Cells nodes ^Cells attrs ^Cells text ^I32 el ^I32 a
+                    ^I32 c ^I32 d ^I32 e]
+  (comment "Where an attribute's value starts, or -1 when it is absent --")
+  (comment "which is the empty name, and the empty name is the DEFAULT slot.")
+  (return (named-attr nodes attrs text el a c d e)))
+
+(defn ^I32 find-slot [^Cells nodes ^Cells attrs ^Cells text ^I32 shadow
+                      ^I32 want ^I32 wantlen]
+  (comment "The first `<slot>` in the shadow tree whose name is `want`, in")
+  (comment "TREE ORDER -- first wins, so two slots with one name leave the")
+  (comment "second empty.")
+  (let [^:mut ^I32 n (first-child nodes shadow)]
+    (while (>= n 0)
+      (do (if (== (node-at nodes n (nf-kind)) (nk-element))
+            (if (== (node-at nodes n (nf-tag)) (tag-slot))
+              (let [^I32 a (named-attr nodes attrs text n 110 97 109 101)]
+                (if (< a 0)
+                  (do (if (== wantlen 0)
+                        (return n)))
+                  (if (== (same-run text (attr-at attrs a (af-value))
+                                    (attr-at attrs a (af-value-span))
+                                    want wantlen) 1)
+                    (return n))))))
+          (set n (next-in-tree nodes n shadow))))
+    (return -1)))
+
+(defn ^I32 assign-host [^:mut ^Cells slotof ^Cells nodes ^Cells attrs
+                        ^Cells text ^I32 host ^I32 shadow]
+  (comment "Every slottable child of the host, to the slot that takes it.")
+  (let [^:mut ^I32 c (first-child nodes host)
+        ^:mut ^I32 count 0]
+    (while (>= c 0)
+      (do (if (== (slottable nodes c) 1)
+            (let [^:mut ^I32 at -1
+                  ^:mut ^I32 span 0]
+              (if (== (node-at nodes c (nf-kind)) (nk-element))
+                (let [^I32 a (named-attr nodes attrs text c 115 108 111 116)]
+                  (if (>= a 0)
+                    (do (set at (attr-at attrs a (af-value)))
+                        (set span (attr-at attrs a (af-value-span)))))))
+              (let [^I32 s (find-slot nodes attrs text shadow at span)]
+                (if (>= s 0)
+                  (do (cells-set slotof c s)
+                      (set count (+ count 1)))))))
+          (set c (node-at nodes c (nf-next)))))
+    (return count)))
+
+(defn ^:pub ^I32 assign [^:mut ^Cells slotof ^Cells nodes ^Cells attrs
+                         ^Cells text]
+  (comment "Assign every shadow host's children in the document. Answers how")
+  (comment "many slottables found a slot.")
+  (comment "")
+  (comment "ONE PASS OVER THE ARENA rather than a walk from the root: a")
+  (comment "shadow root is not reachable through `first-child`, by design")
+  (comment "(D80), so a tree walk would never see one.")
+  (let [^I32 n (node-count nodes)
+        ^:mut ^I32 i 0
+        ^:mut ^I32 count 0]
+    (while (< i n)
+      (do (cells-push slotof -1)
+          (set i (+ i 1))))
+    (set i 0)
+    (while (< i n)
+      (do (if (== (node-at nodes i (nf-kind)) (nk-element))
+            (let [^I32 sh (node-at nodes i (nf-shadow))]
+              (if (>= sh 0)
+                (if (== (node-at nodes sh (nf-kind)) (nk-shadow))
+                  (set count (+ count
+                                (assign-host slotof nodes attrs text i sh)))))))
+          (set i (+ i 1))))
+    (return count)))
+
+(defn ^:pub ^I32 slot-of [^Cells slotof ^I32 n]
+  (comment "The slot `n` was assigned to, or -1.")
+  (if (>= n (cells-len slotof))
+    (return -1))
+  (return (cells-at slotof n)))
+
+(defn ^:pub ^I32 assigned-count [^Cells slotof ^Cells nodes ^I32 slot]
+  (comment "How many nodes a slot took. Derived rather than stored: the")
+  (comment "host's children in tree order are the list, and counting them")
+  (comment "is cheaper than keeping a second copy honest.")
+  (let [^I32 shadow (slot-root nodes slot)]
+    (if (< shadow 0)
+      (return 0))
+    (let [^I32 host (node-at nodes shadow (nf-parent))]
+      (if (< host 0)
+        (return 0))
+      (let [^:mut ^I32 c (first-child nodes host)
+            ^:mut ^I32 count 0]
+        (while (>= c 0)
+          (do (if (== (slot-of slotof c) slot)
+                (set count (+ count 1)))
+              (set c (node-at nodes c (nf-next)))))
+        (return count)))))
+
+(defn ^I32 slot-root [^Cells nodes ^I32 n]
+  (comment "The shadow root a node is in, or -1.")
+  (let [^:mut ^I32 at n]
+    (while (>= at 0)
+      (do (if (== (node-at nodes at (nf-kind)) (nk-shadow))
+            (return at))
+          (set at (node-at nodes at (nf-parent)))))
+    (return -1)))
+
+(defn ^:pub ^I32 probe [^:mut ^Cells slotof ^Cells nodes ^Cells attrs
+                        ^Cells text]
+  (comment "Through the identity gate: how many slottables were assigned,")
+  (comment "mixed with which slot each one went to, so that four languages")
+  (comment "have to agree about the ORDER a shadow tree is walked in and")
+  (comment "not merely about the count.")
+  (let [^I32 got (assign slotof nodes attrs text)
+        ^I32 n (cells-len slotof)
+        ^:mut ^I32 acc got
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (set acc (+ (* acc 31) (cells-at slotof i)))
+          (set i (+ i 1))))
+    (return acc)))

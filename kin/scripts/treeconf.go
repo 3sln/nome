@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"nome/dom"
 	"nome/port"
+	"nome/slots"
 	"nome/tags"
 	"nome/tree"
 	"os"
@@ -25,6 +26,7 @@ import (
 
 type doc struct {
 	nodes, attrs, text *port.Cells
+	slotof             *port.Cells
 	root               int32
 }
 
@@ -70,12 +72,13 @@ func modeFor(tag int32, space int32) int32 {
 func parseIn(src string, ctx string) doc {
 	b := []byte(src)
 	toks := port.NewCells()
-	d := doc{port.NewCells(), port.NewCells(), port.NewCells(), 0}
+	d := doc{port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), 0}
 	stack, st, afe := port.NewCells(), port.NewCells(), port.NewCells()
 	if ctx == "" {
 		// One pass: Build tokenizes as it parses, because after a start tag
 		// the next step's content model depends on what the tree did with it.
 		d.root = tree.Build(b, d.nodes, d.attrs, d.text, stack, st, afe, toks)
+		slots.Assign(d.slotof, d.nodes, d.attrs, d.text)
 		return d
 	}
 	tag, space := context(ctx)
@@ -85,6 +88,7 @@ func parseIn(src string, ctx string) doc {
 	}
 	d.root = tree.BuildFragment(b, d.nodes, d.attrs, d.text, stack, st, afe,
 		toks, tag, space, modeFor(tag, space), []byte(name), 0)
+	slots.Assign(d.slotof, d.nodes, d.attrs, d.text)
 	return d
 }
 
@@ -101,8 +105,50 @@ func (d doc) str(at, span int32) string {
 
 func (d doc) field(n, f int32) int32 { return dom.NodeAt(d.nodes, n, f) }
 
+// assignedTo answers the nodes a slot took, in tree order -- which is the
+// host's children whose assignment is this slot. Derived rather than stored,
+// the same way `nome.slots` derives it.
+func (d doc) assignedTo(slot int32) []int32 {
+	var out []int32
+	if slots.SlotOf(d.slotof, slot) != -1 {
+		return out
+	}
+	// The host is the shadow root's parent, and the shadow root is whatever
+	// ancestor of the slot is one.
+	root := slot
+	for root >= 0 && d.field(root, dom.NfKind()) != dom.NkShadow() {
+		root = d.field(root, dom.NfParent())
+	}
+	if root < 0 {
+		return out
+	}
+	host := d.field(root, dom.NfParent())
+	if host < 0 {
+		return out
+	}
+	for c := dom.FirstChild(d.nodes, host); c >= 0; c = d.field(c, dom.NfNext()) {
+		if slots.SlotOf(d.slotof, c) == slot {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
 func (d doc) walk(n, depth int32, out *strings.Builder) {
 	d.self(n, depth, out)
+	// A SLOT PRINTS WHAT WAS ASSIGNED TO IT, by reference. The assignment is
+	// not tree structure -- the nodes are still the host's children and are
+	// printed there too -- so nome's notation puts them under an `assigned`
+	// line beneath the slot. See test/shadow/README.md.
+	if d.field(n, dom.NfKind()) == dom.NkElement() && d.slotof != nil {
+		if kids := d.assignedTo(n); len(kids) > 0 {
+			fmt.Fprintf(out, "| %sassigned\n",
+				strings.Repeat("  ", int(depth)+1))
+			for _, k := range kids {
+				d.walk(k, depth+2, out)
+			}
+		}
+	}
 	next := depth
 	if d.field(n, dom.NfKind()) != dom.NkDocument() {
 		next++

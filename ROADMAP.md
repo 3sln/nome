@@ -622,7 +622,23 @@ live with it.
     else and the parser catches that and leaves an ordinary template. It is
     what makes `<template shadowrootmode>` at the top of a document stay a
     template: its host would be the `<head>`.
-  - [ ] Slot assignment and `<slot>` matching, which is P2.8's other half and
+  - [x] **Slot assignment.** `kin/slots.kin`: the DOM standard's *find a
+    slot* and *assign slottables*. ONE CELL PER NODE — the slot a node was
+    assigned to, or -1 — and everything else derives, because a slot's
+    assignment list is the host's children whose assignment is that slot, in
+    tree order, and two copies of a fact are a chance for them to disagree.
+
+    One pass over the arena rather than a walk from the root: a shadow root is
+    not reachable through `first-child` by design (D80), so a tree walk would
+    never see one.
+
+    Six fixtures in `test/shadow/slots.dat`, transcribed with citations —
+    first-in-tree-order wins, the default slot, an exact (case-sensitive)
+    name match, a slot nested inside the shadow tree, and a comment that is
+    not a slottable. The serializer prints the assignment by reference under
+    an `assigned` line; the nodes are still the host's children and are still
+    printed there, because an assignment is not tree structure.
+  - [ ] `<slot>` matching in the flattened tree, which is P2.8's other half and
     belongs with the cascade rather than the parser.
   - [ ] `shadowrootcustomelementregistry`, which needs the registry (P2.12).
 - [x] **P2.9 — CSS tokenizer and parser**, Syntax L3.
@@ -1226,6 +1242,7 @@ would rather kin stayed still).
 | [ ] | D42 | A probe that decides whether to emit must not itself emit | `a&amp;b` came out `charref, "a", "b"`: deciding whether to flush the pending text requires knowing whether this is a reference, and finding that out had already emitted one. The parse functions are pure and the caller emits |
 | [ ] | D40 | Go's unit is `{:name <package> :qualified <import path>}` on the target, not a kin change | kin already carries both: `unit-import` reads `:qualified` for a header, `default-cross-unit` reads `:name` for a reference. The target describes its own language, as `:reserved` and `:local-name` do |
 | [ ] | D41 | `emit` always emits every source, never one | A namespace resolves a reference against what another EXPORTS, and a generated namespace's exports exist only once it is analysed. `emit-all!` walks the DAG and is atomic over the batch |
+| [ ] | D125 | A slot's assignment is stored ONE WAY and derived the other | `slotof[n]` is the slot a node went to; a slot's list is the host's children whose `slotof` is that slot, in tree order. Storing the list as well would be storing the same fact twice, and two copies of a fact are a chance for them to disagree -- which is the bug an arena is supposed to make impossible |
 | [ ] | D124 | A pipeline's exit status is the gate, and reading its tail is not | The identity gate had been failing on the Rust arm for a commit, because `check … \| tail -3` shows three of four targets and the pipeline's status is `tail`'s. The rule is to read what the gate RETURNS; a gate whose output is skimmed is a gate that has been turned off |
 | [ ] | D123 | `*\|div` is a type selector and reading the `*` as a universal made it match everything | The prefix has to ride in the compiled instruction, not be consumed and forgotten. The corpus could not catch it: WPT builds its namespaced elements with `createElementNS`, nome does not run script, and the four rows that would have failed were already excluded for want of the elements |
 | [ ] | D122 | A row that passes for the wrong reason is excluded, not counted | Seven of the nine `font-tech()` rows answer correctly because nome reads an unknown function as a general-enclosed, which is not the rule the corpus is testing. Counting them would make the gate report on something else, and would make the number move when the font layer lands for no reason anybody could name |

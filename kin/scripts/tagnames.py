@@ -27,7 +27,7 @@ nav nobr noembed noframes noscript
 object ol optgroup option output
 p param plaintext pre
 rb rp rt rtc ruby
-s script search section select small source span strike strong style sub summary sup svg
+s script search section select slot small source span strike strong style sub summary sup svg
 table tbody td template textarea tfoot th thead title tr track tt
 u ul
 var video

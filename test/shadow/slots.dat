@@ -1,0 +1,115 @@
+#data
+<div><template shadowrootmode=open><slot></slot></template>hello</div>
+#errors
+#document
+| <html>
+|   <head>
+|   <body>
+|     <div>
+|       shadow open
+|         <slot>
+|           assigned
+|             "hello"
+|       "hello"
+
+#data
+<div><template shadowrootmode=open><slot name=a></slot><slot></slot></template><b slot=a>A</b><i>D</i></div>
+#errors
+#document
+| <html>
+|   <head>
+|   <body>
+|     <div>
+|       shadow open
+|         <slot>
+|           name="a"
+|           assigned
+|             <b>
+|               slot="a"
+|               "A"
+|         <slot>
+|           assigned
+|             <i>
+|               "D"
+|       <b>
+|         slot="a"
+|         "A"
+|       <i>
+|         "D"
+
+#data
+<div><template shadowrootmode=open><slot name=x></slot><slot name=x></slot></template><b slot=x>1</b><i slot=x>2</i></div>
+#errors
+#document
+| <html>
+|   <head>
+|   <body>
+|     <div>
+|       shadow open
+|         <slot>
+|           name="x"
+|           assigned
+|             <b>
+|               slot="x"
+|               "1"
+|             <i>
+|               slot="x"
+|               "2"
+|         <slot>
+|           name="x"
+|       <b>
+|         slot="x"
+|         "1"
+|       <i>
+|         slot="x"
+|         "2"
+
+#data
+<div><template shadowrootmode=open><slot name=A></slot></template><b slot=a>x</b></div>
+#errors
+#document
+| <html>
+|   <head>
+|   <body>
+|     <div>
+|       shadow open
+|         <slot>
+|           name="A"
+|       <b>
+|         slot="a"
+|         "x"
+
+#data
+<div><template shadowrootmode=open><p><slot name=deep></slot></p></template><b slot=deep>x</b></div>
+#errors
+#document
+| <html>
+|   <head>
+|   <body>
+|     <div>
+|       shadow open
+|         <p>
+|           <slot>
+|             name="deep"
+|             assigned
+|               <b>
+|                 slot="deep"
+|                 "x"
+|       <b>
+|         slot="deep"
+|         "x"
+
+#data
+<div><template shadowrootmode=open><slot></slot></template><!--c-->t</div>
+#errors
+#document
+| <html>
+|   <head>
+|   <body>
+|     <div>
+|       shadow open
+|         <slot>
+|           assigned
+|             "t"
+|       <!-- c -->
+|       "t"

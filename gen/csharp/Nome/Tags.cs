@@ -59,15 +59,15 @@ public static class Tags {
         120, 116, 112, 114, 101, 114, 97, 100, 105, 97, 108, 103, 114, 97, 100, 105,
         101, 110, 116, 114, 98, 114, 112, 114, 116, 114, 116, 99, 114, 117, 98, 121,
         115, 115, 99, 114, 105, 112, 116, 115, 101, 97, 114, 99, 104, 115, 101, 99,
-        116, 105, 111, 110, 115, 101, 108, 101, 99, 116, 115, 109, 97, 108, 108, 115,
-        111, 117, 114, 99, 101, 115, 112, 97, 110, 115, 116, 114, 105, 107, 101, 115,
-        116, 114, 111, 110, 103, 115, 116, 121, 108, 101, 115, 117, 98, 115, 117, 109,
-        109, 97, 114, 121, 115, 117, 112, 115, 118, 103, 116, 97, 98, 108, 101, 116,
-        98, 111, 100, 121, 116, 100, 116, 101, 109, 112, 108, 97, 116, 101, 116, 101,
-        120, 116, 97, 114, 101, 97, 116, 101, 120, 116, 112, 97, 116, 104, 116, 102,
-        111, 111, 116, 116, 104, 116, 104, 101, 97, 100, 116, 105, 116, 108, 101, 116,
-        114, 116, 114, 97, 99, 107, 116, 116, 117, 117, 108, 118, 97, 114, 118, 105,
-        100, 101, 111, 119, 98, 114, 120, 109, 112
+        116, 105, 111, 110, 115, 101, 108, 101, 99, 116, 115, 108, 111, 116, 115, 109,
+        97, 108, 108, 115, 111, 117, 114, 99, 101, 115, 112, 97, 110, 115, 116, 114,
+        105, 107, 101, 115, 116, 114, 111, 110, 103, 115, 116, 121, 108, 101, 115, 117,
+        98, 115, 117, 109, 109, 97, 114, 121, 115, 117, 112, 115, 118, 103, 116, 97,
+        98, 108, 101, 116, 98, 111, 100, 121, 116, 100, 116, 101, 109, 112, 108, 97,
+        116, 101, 116, 101, 120, 116, 97, 114, 101, 97, 116, 101, 120, 116, 112, 97,
+        116, 104, 116, 102, 111, 111, 116, 116, 104, 116, 104, 101, 97, 100, 116, 105,
+        116, 108, 101, 116, 114, 116, 114, 97, 99, 107, 116, 116, 117, 117, 108, 118,
+        97, 114, 118, 105, 100, 101, 111, 119, 98, 114, 120, 109, 112
     };
     public static readonly int[] TagRows = new int[] {
         0, 1,
@@ -205,35 +205,36 @@ public static class Tags {
         855, 6,
         861, 7,
         868, 6,
-        874, 5,
-        879, 6,
-        885, 4,
-        889, 6,
-        895, 6,
-        901, 5,
-        906, 3,
-        909, 7,
-        916, 3,
-        919, 3,
-        922, 5,
-        927, 5,
-        932, 2,
-        934, 8,
-        942, 8,
-        950, 8,
-        958, 5,
-        963, 2,
-        965, 5,
-        970, 5,
-        975, 2,
-        977, 5,
-        982, 2,
-        984, 1,
-        985, 2,
-        987, 3,
-        990, 5,
-        995, 3,
-        998, 3
+        874, 4,
+        878, 5,
+        883, 6,
+        889, 4,
+        893, 6,
+        899, 6,
+        905, 5,
+        910, 3,
+        913, 7,
+        920, 3,
+        923, 3,
+        926, 5,
+        931, 5,
+        936, 2,
+        938, 8,
+        946, 8,
+        954, 8,
+        962, 5,
+        967, 2,
+        969, 5,
+        974, 5,
+        979, 2,
+        981, 5,
+        986, 2,
+        988, 1,
+        989, 2,
+        991, 3,
+        994, 5,
+        999, 3,
+        1002, 3
     };
     public static readonly int[] TagFlagBits = new int[] {
         2, 0, 257, 0, 0, 0, 0, 0, 0, 133, 5, 9, 769, 769, 0, 34,
@@ -244,9 +245,9 @@ public static class Tags {
         801, 801, 33, 769, 257, 297, 5, 34, 1, 0, 41, 9, 0, 9, 305, 0,
         9, 289, 769, 0, 5, 0, 289, 41, 0, 69, 69, 69, 69, 69, 769, 34,
         1, 1, 1, 5, 289, 16, 16, 0, 817, 9, 257, 289, 0, 16, 16, 16,
-        16, 32, 34, 1, 257, 769, 0, 34, 9, 544, 34, 34, 1, 32, 257, 32,
-        0, 293, 1, 5, 5, 1, 0, 1, 5, 1, 133, 1, 9, 34, 34, 289,
-        32, 0, 9, 257
+        16, 32, 34, 1, 257, 769, 0, 0, 34, 9, 544, 34, 34, 1, 32, 257,
+        32, 0, 293, 1, 5, 5, 1, 0, 1, 5, 1, 133, 1, 9, 34, 34,
+        289, 32, 0, 9, 257
     };
     public static int FlagSpecial() {
         return 1;
@@ -480,6 +481,7 @@ public static class Tags {
         0, 0,
         0, 0,
         0, 0,
+        0, 0,
         408, 8,
         0, 0,
         0, 0,
@@ -559,7 +561,7 @@ public static class Tags {
     public static int TagIdBlob(byte[] b, int at, int span) {
         // The id of the element name spelled at `at` in the input.
         int lo = 0;
-        int hi = 164;
+        int hi = 165;
         while (lo < hi) {
             int mid = lo + ((hi - lo) / 2);
             int c = BlobCmp(b, at, span, mid);
@@ -830,7 +832,7 @@ public static class Tags {
         // not one of the spec's -- a custom element, which behaves like an
         // ordinary one and needs no id to do it.
         int lo = 0;
-        int hi = 164;
+        int hi = 165;
         while (lo < hi) {
             int mid = lo + ((hi - lo) / 2);
             int c = TagCmp(text, at, span, mid);
@@ -1250,91 +1252,94 @@ public static class Tags {
     public static int TagSelect() {
         return 134;
     }
-    public static int TagSmall() {
+    public static int TagSlot() {
         return 135;
     }
-    public static int TagSource() {
+    public static int TagSmall() {
         return 136;
     }
-    public static int TagSpan() {
+    public static int TagSource() {
         return 137;
     }
-    public static int TagStrike() {
+    public static int TagSpan() {
         return 138;
     }
-    public static int TagStrong() {
+    public static int TagStrike() {
         return 139;
     }
-    public static int TagStyle() {
+    public static int TagStrong() {
         return 140;
     }
-    public static int TagSub() {
+    public static int TagStyle() {
         return 141;
     }
-    public static int TagSummary() {
+    public static int TagSub() {
         return 142;
     }
-    public static int TagSup() {
+    public static int TagSummary() {
         return 143;
     }
-    public static int TagSvg() {
+    public static int TagSup() {
         return 144;
     }
-    public static int TagTable() {
+    public static int TagSvg() {
         return 145;
     }
-    public static int TagTbody() {
+    public static int TagTable() {
         return 146;
     }
-    public static int TagTd() {
+    public static int TagTbody() {
         return 147;
     }
-    public static int TagTemplate() {
+    public static int TagTd() {
         return 148;
     }
-    public static int TagTextarea() {
+    public static int TagTemplate() {
         return 149;
     }
-    public static int TagTextpath() {
+    public static int TagTextarea() {
         return 150;
     }
-    public static int TagTfoot() {
+    public static int TagTextpath() {
         return 151;
     }
-    public static int TagTh() {
+    public static int TagTfoot() {
         return 152;
     }
-    public static int TagThead() {
+    public static int TagTh() {
         return 153;
     }
-    public static int TagTitle() {
+    public static int TagThead() {
         return 154;
     }
-    public static int TagTr() {
+    public static int TagTitle() {
         return 155;
     }
-    public static int TagTrack() {
+    public static int TagTr() {
         return 156;
     }
-    public static int TagTt() {
+    public static int TagTrack() {
         return 157;
     }
-    public static int TagU() {
+    public static int TagTt() {
         return 158;
     }
-    public static int TagUl() {
+    public static int TagU() {
         return 159;
     }
-    public static int TagVar() {
+    public static int TagUl() {
         return 160;
     }
-    public static int TagVideo() {
+    public static int TagVar() {
         return 161;
     }
-    public static int TagWbr() {
+    public static int TagVideo() {
         return 162;
     }
-    public static int TagXmp() {
+    public static int TagWbr() {
         return 163;
+    }
+    public static int TagXmp() {
+        return 164;
     }
 }
