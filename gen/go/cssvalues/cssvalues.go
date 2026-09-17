@@ -226,28 +226,6 @@ func scaleBy(v int32, expo int32) int32 {
 	return x
 }
 
-func CkNone() int32 {
-	return 0
-}
-
-func CkRgba() int32 {
-	return 1
-}
-
-func CkCurrent() int32 {
-	return 2
-}
-
-func clamp255(v int32) int32 {
-	if v < 0 {
-		return 0
-	}
-	if v > 255 {
-		return 255
-	}
-	return v
-}
-
 func RoundDiv(v int32, d int32) int32 {
 	// `v / d`, rounded half away from zero, in integers. `12.5%` of 255
 	// is 31.875 and must come out 32 in every language.
@@ -257,89 +235,6 @@ func RoundDiv(v int32, d int32) int32 {
 	return (v + (d / 2)) / d
 }
 
-func ChannelFromNumber(v int32) int32 {
-	// An rgb() channel written as a number: already 0..255, rounded.
-	return clamp255(RoundDiv(v, One()))
-}
-
-func ChannelFromPercent(v int32) int32 {
-	// And as a percentage: `100%` is 255, and the rounding is the same
-	// half-away-from-zero everywhere.
-	//
-	// THE DIVISION IS IN TWO STEPS TO STAY INSIDE AN I32: `100%` is
-	// `100 * one`, and multiplying that by 255 before dividing would
-	// not fit. Dividing by 100 first leaves a percentage as a plain
-	// fraction at `one`, and the rest is the number path.
-	//
-	// AND CLAMPED BEFORE THE MULTIPLY, not after: `1400%` is a legal
-	// thing to write and `14 * one * 255` is not an i32. Clamping the
-	// fraction first makes the overflow unreachable rather than
-	// unlikely.
-	return clamp255(RoundDiv(clampOne(RoundDiv(v, 100))*255, One()))
-}
-
-func AlphaFromNumber(v int32) int32 {
-	// `one` over `alpha-one` is ten, and dividing by it directly is
-	// what fits: `v * alpha-one` overflows an i32 above 0.02.
-	var a int32 = RoundDiv(v, One()/AlphaOne())
-	if a < 0 {
-		return 0
-	}
-	if a > AlphaOne() {
-		return AlphaOne()
-	}
-	return a
-}
-
-func AlphaFromPercent(v int32) int32 {
-	// Likewise: a percentage at `one` is a thousand times an alpha.
-	var a int32 = RoundDiv(v, 100*(One()/AlphaOne()))
-	if a < 0 {
-		return 0
-	}
-	if a > AlphaOne() {
-		return AlphaOne()
-	}
-	return a
-}
-
-func nameCmp(b []byte, at int32, end int32, row int32) int32 {
-	// The lowercased name at `at` against colour row `row`.
-	//
-	// DECODED AS IT GOES, never materialised: `b\6C ack` is `black`
-	// and a raw byte comparison would say it is not. This is the same
-	// decision the selector matcher made for the same reason, and it
-	// uses the tokenizer's own `name-cp`/`name-next` so that what
-	// counts as an escape is decided in exactly one place.
-	//
-	// A non-ASCII code point compares above every byte in the table,
-	// which keeps the ordering total and so keeps the binary search
-	// honest.
-	var off int32 = colornames.ColorRows[row*6+0]
-	var want int32 = colornames.ColorRows[row*6+1]
-	var j int32 = at
-	var k int32 = 0
-	for j < end {
-		if k >= want {
-			return 1
-		}
-		var a int32 = fold(csstokens.NameCp(b, j, end))
-		var c int32 = colornames.ColorNameBytes[off+k]
-		if a < c {
-			return -1
-		}
-		if a > c {
-			return 1
-		}
-		j = csstokens.NameNext(b, j, end)
-		k += 1
-	}
-	if k < want {
-		return -1
-	}
-	return 0
-}
-
 func fold(c int32) int32 {
 	if c >= 65 {
 		if c <= 90 {
@@ -347,97 +242,6 @@ func fold(c int32) int32 {
 		}
 	}
 	return c
-}
-
-func ColorKeyword(b []byte, at int32, end int32) int32 {
-	// The row for a named colour, or -1. A binary search, because the
-	// table is generated sorted and there are four hundred of them.
-	var lo int32 = 0
-	var hi int32 = 421
-	for lo < hi {
-		var mid int32 = lo + ((hi - lo) / 2)
-		var c int32 = nameCmp(b, at, end, mid)
-		if c == 0 {
-			return mid
-		}
-		if c < 0 {
-			hi = mid
-		} else {
-			lo = mid + 1
-		}
-	}
-	return -1
-}
-
-func hexval(c int32) int32 {
-	if c >= 48 {
-		if c <= 57 {
-			return c - 48
-		}
-	}
-	if c >= 97 {
-		if c <= 102 {
-			return (c - 97) + 10
-		}
-	}
-	if c >= 65 {
-		if c <= 70 {
-			return (c - 65) + 10
-		}
-	}
-	return -1
-}
-
-func hexOk(b []byte, at int32, span int32) int32 {
-	var k int32 = 0
-	for k < span {
-		if hexval(port.BlobU8(b, at+k)) < 0 {
-			return 0
-		}
-		k += 1
-	}
-	return 1
-}
-
-func hex2(b []byte, at int32, k int32) int32 {
-	return (hexval(port.BlobU8(b, at+(k*2))) * 16) + hexval(port.BlobU8(b, at+((k*2)+1)))
-}
-
-func hex1(b []byte, at int32, k int32) int32 {
-	// A short hex digit is DOUBLED, not shifted: `#abc` is `#aabbcc`,
-	// so `a` is 0xaa and not 0xa0.
-	var v int32 = hexval(port.BlobU8(b, at+k))
-	return (v * 16) + v
-}
-
-func HexColor(out *port.Cells, b []byte, at int32, span int32) int32 {
-	// `#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`. Any other length is not
-	// a colour, which is why `#0000ff0` is nothing rather than a
-	// truncation.
-	if hexOk(b, at, span) == 0 {
-		return CkNone()
-	}
-	if span == 3 {
-		return pushRgba(out, hex1(b, at, 0), hex1(b, at, 1), hex1(b, at, 2), AlphaOne())
-	}
-	if span == 4 {
-		return pushRgba(out, hex1(b, at, 0), hex1(b, at, 1), hex1(b, at, 2), RoundDiv(hex1(b, at, 3)*AlphaOne(), 255))
-	}
-	if span == 6 {
-		return pushRgba(out, hex2(b, at, 0), hex2(b, at, 1), hex2(b, at, 2), AlphaOne())
-	}
-	if span == 8 {
-		return pushRgba(out, hex2(b, at, 0), hex2(b, at, 1), hex2(b, at, 2), RoundDiv(hex2(b, at, 3)*AlphaOne(), 255))
-	}
-	return CkNone()
-}
-
-func pushRgba(out *port.Cells, r int32, g int32, bl int32, a int32) int32 {
-	port.CellsPush(out, r)
-	port.CellsPush(out, g)
-	port.CellsPush(out, bl)
-	port.CellsPush(out, a)
-	return CkRgba()
 }
 
 func usableAt(toks *port.Cells, i int32, n int32) int32 {
@@ -465,359 +269,11 @@ func noSpace(toks *port.Cells, i int32, n int32) int32 {
 	return n
 }
 
-func commaAt(toks *port.Cells, i int32, n int32) int32 {
-	// Past a comma, or -1. The LEGACY syntax uses them and the modern
-	// one uses spaces; `rgb(1 2 3)` and `rgb(1, 2, 3)` are both valid
-	// and `rgb(1, 2 3)` is not -- so which one it is has to be decided
-	// once and held to.
-	var j int32 = noSpace(toks, i, n)
-	if j >= n {
-		return -1
-	}
-	if port.CellsAt(toks, j) != csstokens.CtComma() {
-		return -1
-	}
-	return j + 3
-}
-
-func chanKind(toks *port.Cells, j int32) int32 {
-	// 0 for a number, 1 for a percentage, -1 for neither.
-	var k int32 = port.CellsAt(toks, j)
-	if k == csstokens.CtNumber() {
-		return 0
-	}
-	if k == csstokens.CtPercentage() {
-		return 1
-	}
-	return -1
-}
-
-func chanValue(b []byte, toks *port.Cells, j int32) int32 {
-	var span int32 = port.CellsAt(toks, j+2)
-	var at int32 = port.CellsAt(toks, j+1)
-	if port.CellsAt(toks, j) == csstokens.CtPercentage() {
-		return NumberValue(b, at, span-1)
-	}
-	return NumberValue(b, at, span)
-}
-
-func RgbFunction(out *port.Cells, b []byte, toks *port.Cells, i int32, n int32, legacy int32) int32 {
-	// `rgb(…)` and `rgba(…)`, in both syntaxes. Answers the kind.
-	//
-	// ALL THREE CHANNELS MUST AGREE about number or percentage, which
-	// the spec requires for the legacy syntax and which `rgb(0, 0%,
-	// 0)` violates -- a mixture is not a colour.
-	var a1 int32 = noSpace(toks, i, n)
-	if a1 >= n {
-		return CkNone()
-	}
-	var kind int32 = chanKind(toks, a1)
-	if kind < 0 {
-		return CkNone()
-	}
-	var c1 int32 = chanValue(b, toks, a1)
-	var sep1 int32 = commaAt(toks, a1+3, n)
-	var a2 int32 = nextChannel(toks, a1+3, n, sep1, legacy)
-	if a2 < 0 {
-		return CkNone()
-	}
-	if chanKind(toks, a2) != kind {
-		return CkNone()
-	}
-	var c2 int32 = chanValue(b, toks, a2)
-	var sep2 int32 = commaAt(toks, a2+3, n)
-	var a3 int32 = nextChannel(toks, a2+3, n, sep2, legacy)
-	if a3 < 0 {
-		return CkNone()
-	}
-	if chanKind(toks, a3) != kind {
-		return CkNone()
-	}
-	if bothOrNeither(sep1, sep2) != 1 {
-		return CkNone()
-	}
-	var c3 int32 = chanValue(b, toks, a3)
-	var alpha int32 = tailAlpha(b, toks, a3+3, n, sep1)
-	if alpha < 0 {
-		return CkNone()
-	}
-	return pushRgba(out, toChan(c1, kind), toChan(c2, kind), toChan(c3, kind), alpha)
-}
-
-func toChan(v int32, kind int32) int32 {
-	if kind == 1 {
-		return ChannelFromPercent(v)
-	}
-	return ChannelFromNumber(v)
-}
-
-func bothOrNeither(a int32, c int32) int32 {
-	if a < 0 {
-		if c < 0 {
-			return 1
-		}
-		return 0
-	}
-	if c < 0 {
-		return 0
-	}
-	return 1
-}
-
-func nextChannel(toks *port.Cells, after int32, n int32, sep int32, legacy int32) int32 {
-	// Where the next channel begins: past a comma if there was one,
-	// past whitespace otherwise.
-	if sep >= 0 {
-		var past int32 = noSpace(toks, sep, n)
-		if past >= n {
-			return -1
-		}
-		return past
-	}
-	var j int32 = noSpace(toks, after, n)
-	if j >= n {
-		return -1
-	}
-	return j
-}
-
-func tailAlpha(b []byte, toks *port.Cells, after int32, n int32, sep1 int32) int32 {
-	// The alpha, or `alpha-one` when there is none. -1 for a tail that
-	// is not one: a fourth channel needs a `,` in the legacy syntax and
-	// a `/` in the modern one, and anything else in the parentheses
-	// means the whole function is not a colour.
-	var j int32 = noSpace(toks, after, n)
-	if j >= n {
-		return AlphaOne()
-	}
-	if sep1 >= 0 {
-		if port.CellsAt(toks, j) != csstokens.CtComma() {
-			return -1
-		}
-		return alphaAt(b, toks, j+3, n)
-	}
-	if port.CellsAt(toks, j) != csstokens.CtDelim() {
-		return -1
-	}
-	if port.CellsAt(toks, j+2) != 1 {
-		return -1
-	}
-	if port.BlobU8(b, port.CellsAt(toks, j+1)) != 47 {
-		return -1
-	}
-	return alphaAt(b, toks, j+3, n)
-}
-
-func alphaAt(b []byte, toks *port.Cells, i int32, n int32) int32 {
-	var j int32 = noSpace(toks, i, n)
-	if j >= n {
-		return -1
-	}
-	var kind int32 = chanKind(toks, j)
-	if kind < 0 {
-		return -1
-	}
-	if noSpace(toks, j+3, n) != n {
-		return -1
-	}
-	if kind == 1 {
-		return AlphaFromPercent(chanValue(b, toks, j))
-	}
-	return AlphaFromNumber(chanValue(b, toks, j))
-}
-
-func nameEq4(b []byte, at int32, end int32, want int32, a int32, c int32, d int32, e int32) int32 {
-	// A decoded name of up to four code points, lowercased. Decoded
-	// for the same reason `name-cmp` is: `rgb` may be written `\72 gb`.
-	var j int32 = at
-	var k int32 = 0
-	for j < end {
-		if k >= want {
-			return 0
-		}
-		var cp int32 = fold(csstokens.NameCp(b, j, end))
-		if k == 0 {
-			if cp != a {
-				return 0
-			}
-		}
-		if k == 1 {
-			if cp != c {
-				return 0
-			}
-		}
-		if k == 2 {
-			if cp != d {
-				return 0
-			}
-		}
-		if k == 3 {
-			if cp != e {
-				return 0
-			}
-		}
-		j = csstokens.NameNext(b, j, end)
-		k += 1
-	}
-	if k != want {
-		return 0
-	}
-	return 1
-}
-
 func fnNameIs(b []byte, toks *port.Cells, i int32, want int32, a int32, c int32, d int32, e int32) int32 {
 	// A function token's NAME, which is its span less the trailing
 	// `(`.
 	var at int32 = port.CellsAt(toks, i+1)
 	return nameEq4(b, at, (at+port.CellsAt(toks, i+2))-1, want, a, c, d, e)
-}
-
-func matchingParen(toks *port.Cells, i int32, n int32) int32 {
-	// The `)` that closes the function token at `i`, or -1.
-	//
-	// A FUNCTION TOKEN IS AN OPENING PAREN in the tokenizer's output --
-	// `rgb(` is one token -- so the depth starts at one and `calc(` on
-	// the way through raises it again. Without this, a colour function
-	// would read its own `)` as a channel and refuse every colour.
-	var j int32 = i + 3
-	var depth int32 = 1
-	for j < n {
-		var k int32 = port.CellsAt(toks, j)
-		if k == csstokens.CtFunction() {
-			depth += 1
-		}
-		if k == csstokens.CtLparen() {
-			depth += 1
-		}
-		if k == csstokens.CtRparen() {
-			depth -= 1
-			if depth == 0 {
-				return j
-			}
-		}
-		j += 3
-	}
-	return -1
-}
-
-func ParseColor(out *port.Cells, b []byte, toks *port.Cells) int32 {
-	// A whole colour value. Answers the kind and, for an rgba, pushes
-	// `r g b a` -- alpha at `alpha-one`.
-	//
-	// `currentcolor` IS NOT A COLOUR, it is a reference to the
-	// inherited one, so it gets a kind rather than a sentinel triple.
-	// A print engine still has to resolve it, just not here.
-	var n int32 = port.CellsLen(toks)
-	var i int32 = noSpace(toks, 0, n)
-	if i >= n {
-		return CkNone()
-	}
-	var k int32 = port.CellsAt(toks, i)
-	if k == csstokens.CtIdent() {
-		if noSpace(toks, i+3, n) != n {
-			return CkNone()
-		}
-		if fnNameIsIdent(b, toks, i) == 1 {
-			return CkCurrent()
-		}
-		var row int32 = ColorKeyword(b, port.CellsAt(toks, i+1), port.CellsAt(toks, i+1)+port.CellsAt(toks, i+2))
-		if row < 0 {
-			return CkNone()
-		}
-		return pushRgba(out, colornames.ColorRows[row*6+2], colornames.ColorRows[row*6+3], colornames.ColorRows[row*6+4], colornames.ColorRows[row*6+5])
-	}
-	if k == csstokens.CtHash() {
-		if noSpace(toks, i+3, n) != n {
-			return CkNone()
-		}
-		return HexColor(out, b, port.CellsAt(toks, i+1)+1, port.CellsAt(toks, i+2)-1)
-	}
-	if k == csstokens.CtFunction() {
-		var shut int32 = matchingParen(toks, i, n)
-		if shut < 0 {
-			return CkNone()
-		}
-		if noSpace(toks, shut+3, n) != n {
-			return CkNone()
-		}
-		if fnNameIs(b, toks, i, 3, 114, 103, 98, -1) == 1 {
-			return RgbFunction(out, b, toks, i+3, shut, 0)
-		}
-		if fnNameIs(b, toks, i, 4, 114, 103, 98, 97) == 1 {
-			return RgbFunction(out, b, toks, i+3, shut, 0)
-		}
-		if fnNameIs(b, toks, i, 3, 104, 115, 108, -1) == 1 {
-			return HslFunction(out, b, toks, i+3, shut)
-		}
-		if fnNameIs(b, toks, i, 4, 104, 115, 108, 97) == 1 {
-			return HslFunction(out, b, toks, i+3, shut)
-		}
-		if fnNameIs(b, toks, i, 3, 104, 119, 98, -1) == 1 {
-			return HwbFunction(out, b, toks, i+3, shut)
-		}
-		return CkNone()
-	}
-	return CkNone()
-}
-
-func fnNameIsIdent(b []byte, toks *port.Cells, i int32) int32 {
-	// `currentcolor`, which is twelve code points and so is spelled
-	// out rather than compared through the four-byte helper.
-	var at int32 = port.CellsAt(toks, i+1)
-	var end int32 = at + port.CellsAt(toks, i+2)
-	var j int32 = at
-	var k int32 = 0
-	for j < end {
-		if k >= 12 {
-			return 0
-		}
-		if fold(csstokens.NameCp(b, j, end)) != currentByte(k) {
-			return 0
-		}
-		j = csstokens.NameNext(b, j, end)
-		k += 1
-	}
-	if k != 12 {
-		return 0
-	}
-	return 1
-}
-
-func currentByte(k int32) int32 {
-	if k == 0 {
-		return 99
-	}
-	if k == 1 {
-		return 117
-	}
-	if k == 2 {
-		return 114
-	}
-	if k == 3 {
-		return 114
-	}
-	if k == 4 {
-		return 101
-	}
-	if k == 5 {
-		return 110
-	}
-	if k == 6 {
-		return 116
-	}
-	if k == 7 {
-		return 99
-	}
-	if k == 8 {
-		return 111
-	}
-	if k == 9 {
-		return 108
-	}
-	if k == 10 {
-		return 111
-	}
-	return 114
 }
 
 func mulOne(a int32, b int32) int32 {
@@ -839,239 +295,6 @@ func mulOne(a int32, b int32) int32 {
 	var bl int32 = b % 1000
 	var mid int32 = (ah * bl) + (al * bh)
 	return ((ah * bh) + (mid / 1000)) + RoundDiv(((mid%1000)*1000)+(al*bl), One())
-}
-
-func clampOne(v int32) int32 {
-	if v < 0 {
-		return 0
-	}
-	if v > One() {
-		return One()
-	}
-	return v
-}
-
-func wrapTo(v int32, period int32) int32 {
-	// `v` into `[0, period)`. `%` truncates toward zero in all four
-	// languages, so a negative needs one addition and never two.
-	var w int32 = v % period
-	if w < 0 {
-		w += period
-	}
-	return w
-}
-
-func unitIs(b []byte, toks *port.Cells, j int32, size int32, a int32, c int32, d int32, e int32) int32 {
-	// A dimension's unit token, which follows the dimension.
-	if (j + 3) >= port.CellsLen(toks) {
-		return 0
-	}
-	if port.CellsAt(toks, j+3) != csstokens.CtUnit() {
-		return 0
-	}
-	var at int32 = port.CellsAt(toks, j+4)
-	return nameEq4(b, at, at+port.CellsAt(toks, j+5), size, a, c, d, e)
-}
-
-func AngleDegrees(b []byte, toks *port.Cells, j int32) int32 {
-	// An angle in degrees at `one`, wrapped into a full turn, or the
-	// sentinel -1 -- which a wrapped angle can never be, since it is in
-	// `[0, 360)`.
-	//
-	// WRAPPING COMES FIRST, BEFORE ANY UNIT CONVERSION, because
-	// `400grad * 9 / 10` overflows an i32 and `0grad` does not. Every
-	// conversion below is applied to a value already inside one turn.
-	var k int32 = port.CellsAt(toks, j)
-	if k == csstokens.CtNumber() {
-		return wrapTo(chanValue(b, toks, j), 360000000)
-	}
-	if k != csstokens.CtDimension() {
-		return -1
-	}
-	var v int32 = NumberValue(b, port.CellsAt(toks, j+1), port.CellsAt(toks, j+2))
-	if unitIs(b, toks, j, 3, 100, 101, 103, -1) == 1 {
-		return wrapTo(v, 360000000)
-	}
-	if unitIs(b, toks, j, 4, 116, 117, 114, 110) == 1 {
-		return wrapTo(v, One()) * 360
-	}
-	if unitIs(b, toks, j, 4, 103, 114, 97, 100) == 1 {
-		return RoundDiv(wrapTo(v, 400000000), 10) * 9
-	}
-	if unitIs(b, toks, j, 3, 114, 97, 100, -1) == 1 {
-		var num int32 = wrapTo(v, 6283185) * 180
-		return ((num / 3141593) * One()) + scaledQuot(num%3141593, 3141593)
-	}
-	return -1
-}
-
-func hueChannel(m1 int32, m2 int32, h int32) int32 {
-	// Color 3's `HUE-TO-RGB`, with the hue in degrees at `one` rather
-	// than in turns: `h*6 < 1` becomes `h < 60deg`, and the fraction
-	// `h*6` becomes `h/60`, which is the same number without ever
-	// holding a value larger than a turn.
-	var hh int32 = wrapTo(h, 360000000)
-	if hh < 60000000 {
-		return m1 + mulOne(m2-m1, hh/60)
-	}
-	if hh < 180000000 {
-		return m2
-	}
-	if hh < 240000000 {
-		return m1 + mulOne(m2-m1, (240000000-hh)/60)
-	}
-	return m1
-}
-
-func HslFunction(out *port.Cells, b []byte, toks *port.Cells, i int32, n int32) int32 {
-	// `hsl(…)` and `hsla(…)`, in both syntaxes.
-	//
-	// SATURATION AND LIGHTNESS MUST BE PERCENTAGES. Color 4 also
-	// accepts bare numbers for them; Color 3 does not, and `hsl(0, 0,
-	// 0)` being invalid is what the corpus here checks. Widening this
-	// is a Color 4 change and belongs with the rest of Color 4.
-	var a1 int32 = noSpace(toks, i, n)
-	if a1 >= n {
-		return CkNone()
-	}
-	var hue int32 = AngleDegrees(b, toks, a1)
-	if hue < 0 {
-		return CkNone()
-	}
-	var sep1 int32 = commaAt(toks, a1+3, n)
-	var a2 int32 = nextChannel(toks, a1+3, n, sep1, 0)
-	if a2 < 0 {
-		return CkNone()
-	}
-	if chanKind(toks, a2) != 1 {
-		return CkNone()
-	}
-	var sat int32 = clampOne(RoundDiv(chanValue(b, toks, a2), 100))
-	var sep2 int32 = commaAt(toks, a2+3, n)
-	var a3 int32 = nextChannel(toks, a2+3, n, sep2, 0)
-	if a3 < 0 {
-		return CkNone()
-	}
-	if chanKind(toks, a3) != 1 {
-		return CkNone()
-	}
-	if bothOrNeither(sep1, sep2) != 1 {
-		return CkNone()
-	}
-	var light int32 = clampOne(RoundDiv(chanValue(b, toks, a3), 100))
-	var alpha int32 = tailAlpha(b, toks, a3+3, n, sep1)
-	if alpha < 0 {
-		return CkNone()
-	}
-	var m2 int32 = hslM2(light, sat)
-	var m1 int32 = (2 * light) - m2
-	return pushRgba(out, hslChan(m1, m2, hue+120000000), hslChan(m1, m2, hue), hslChan(m1, m2, hue-120000000), alpha)
-}
-
-func hslM2(light int32, sat int32) int32 {
-	// `l <= 0.5 ? l * (s + 1) : l + s - l * s`.
-	if light <= (One() / 2) {
-		return mulOne(light, sat+One())
-	}
-	return (light + sat) - mulOne(light, sat)
-}
-
-func hslChan(m1 int32, m2 int32, h int32) int32 {
-	// A channel is a fraction of one, and `channel-from-number` wants
-	// a number of 255ths, so the scale changes here and only here.
-	return clamp255(RoundDiv(hueChannel(m1, m2, h)*255, One()))
-}
-
-func hwbAmount(b []byte, toks *port.Cells, j int32) int32 {
-	// A white or black amount as a fraction of one, or -1.
-	//
-	// A BARE NUMBER IS A PERCENTAGE HERE, not a fraction: `hwb(90 30
-	// 50)` is `hwb(90 30% 50%)` and not `hwb(90 3000% 5000%)`. Color 4
-	// widened these the same way it widened `hsl()`'s, and the scale
-	// the number is read at is the percentage's.
-	//
-	// AND IT IS NOT CLAMPED, which is the difference between
-	// `hwb(0 200% 100%)` being the grey two thirds of the way up and
-	// being the grey halfway up. The spec's algorithm divides the
-	// white by the white plus the black, and clamping first throws the
-	// RATIO away. -1 stays the refusal, so a lone `-1` in the arena
-	// would be ambiguous -- it cannot arise, because a percentage of
-	// one millionth of a percent still reads as 0 or less.
-	var kind int32 = chanKind(toks, j)
-	if kind < 0 {
-		return -2
-	}
-	return RoundDiv(chanValue(b, toks, j), 100)
-}
-
-func HwbFunction(out *port.Cells, b []byte, toks *port.Cells, i int32, n int32) int32 {
-	var a1 int32 = noSpace(toks, i, n)
-	if a1 >= n {
-		return CkNone()
-	}
-	var hue int32 = AngleDegrees(b, toks, a1)
-	if hue < 0 {
-		return CkNone()
-	}
-	if commaAt(toks, a1+3, n) >= 0 {
-		return CkNone()
-	}
-	var a2 int32 = nextChannel(toks, a1+3, n, -1, 0)
-	if a2 < 0 {
-		return CkNone()
-	}
-	var w int32 = hwbAmount(b, toks, a2)
-	if w == -2 {
-		return CkNone()
-	}
-	if commaAt(toks, a2+3, n) >= 0 {
-		return CkNone()
-	}
-	var a3 int32 = nextChannel(toks, a2+3, n, -1, 0)
-	if a3 < 0 {
-		return CkNone()
-	}
-	var bk int32 = hwbAmount(b, toks, a3)
-	if bk == -2 {
-		return CkNone()
-	}
-	var alpha int32 = tailAlpha(b, toks, a3+3, n, -1)
-	if alpha < 0 {
-		return CkNone()
-	}
-	if (w + bk) >= One() {
-		var grey int32 = clamp255(RoundDiv(DivOne(w, w+bk)*255, One()))
-		return pushRgba(out, grey, grey, grey, alpha)
-	} else {
-		return pushRgba(out, hwbChan(w, bk, hue+120000000), hwbChan(w, bk, hue), hwbChan(w, bk, hue-120000000), alpha)
-	}
-}
-
-func hwbChan(w int32, bk int32, h int32) int32 {
-	// One channel: the pure hue scaled by what the white and the black
-	// leave, with the white added back. The pure hue is `hsl(H 100%
-	// 50%)`, whose `m1` is 0 and whose `m2` is one, so `hue-channel`
-	// answers it directly.
-	var pure int32 = hueChannel(0, One(), h)
-	var room int32 = One() - (w + bk)
-	return clamp255(RoundDiv((mulOne(pure, room)+w)*255, One()))
-}
-
-func Probe(out *port.Cells, b []byte, toks *port.Cells) int32 {
-	// One number for the identity gate: the kind and all four channels
-	// of whatever colour the caller's source is.
-	//
-	// The gate feeds it `hsla(2.0943951024rad, 75%, 50%, 0.8)`, which
-	// is chosen to walk the whole path -- an angle in radians through
-	// `scaled-quot`, percentages through `mul-one`, and an alpha -- so
-	// that a target whose integer division rounds differently is
-	// caught by one line of output rather than by a corpus run the
-	// other three targets cannot do.
-	var k int32 = ParseColor(out, b, toks)
-	if k != CkRgba() {
-		return k
-	}
-	return (((((((k * 31) + port.CellsAt(out, 0)) * 31) + port.CellsAt(out, 1)) * 31) + port.CellsAt(out, 2)) * 31) + port.CellsAt(out, 3)
 }
 
 func LkNone() int32 {
@@ -2001,9 +1224,59 @@ func mathName(b []byte, toks *port.Cells, i int32) int32 {
 	return -1
 }
 
+func piByte(k int32) int32 {
+	if k == 0 {
+		return 112
+	}
+	return 105
+}
+
+func infByte(k int32) int32 {
+	if k == 0 {
+		return 105
+	}
+	if k == 1 {
+		return 110
+	}
+	if k == 2 {
+		return 102
+	}
+	if k == 3 {
+		return 105
+	}
+	if k == 4 {
+		return 110
+	}
+	if k == 5 {
+		return 105
+	}
+	if k == 6 {
+		return 116
+	}
+	return 121
+}
+
+func neginfByte(k int32) int32 {
+	if k == 0 {
+		return 45
+	}
+	return infByte(k - 1)
+}
+
+func nanByte(k int32) int32 {
+	if k == 0 {
+		return 110
+	}
+	if k == 1 {
+		return 97
+	}
+	return 110
+}
+
 func longByte(which int32, k int32) int32 {
-	// The longer names, spelled out: `clamp`, `round`, and `round`'s
-	// three strategies that are not the default.
+	// The longer names, spelled out: `clamp`, `round`, `round`'s three
+	// strategies that are not the default, and CSS Values 4's four
+	// math constants.
 	if which == 0 {
 		return clampByte(k)
 	}
@@ -2019,7 +1292,22 @@ func longByte(which int32, k int32) int32 {
 	if which == 4 {
 		return downByte(k)
 	}
-	return upByte(k)
+	if which == 5 {
+		return upByte(k)
+	}
+	if which == 6 {
+		return 101
+	}
+	if which == 7 {
+		return piByte(k)
+	}
+	if which == 8 {
+		return infByte(k)
+	}
+	if which == 9 {
+		return neginfByte(k)
+	}
+	return nanByte(k)
 }
 
 func clampByte(k int32) int32 {
@@ -2136,6 +1424,56 @@ func spanIsWord(b []byte, at int32, end int32, size int32, which int32) int32 {
 		return 0
 	}
 	return 1
+}
+
+func constKind(b []byte, toks *port.Cells, i int32) int32 {
+	// Which of CSS Values 4's math constants an ident is, or 0.
+	//
+	// `-infinity` IS ONE IDENT and not a negated one: the tokenizer
+	// takes `-` followed by a name-start character as the beginning of
+	// a name, so there is no minus for the shunting yard to see.
+	var at int32 = port.CellsAt(toks, i+1)
+	var end int32 = at + port.CellsAt(toks, i+2)
+	if spanIsWord(b, at, end, 1, 6) == 1 {
+		return 1
+	}
+	if spanIsWord(b, at, end, 2, 7) == 1 {
+		return 2
+	}
+	if spanIsWord(b, at, end, 8, 8) == 1 {
+		return 3
+	}
+	if spanIsWord(b, at, end, 9, 9) == 1 {
+		return 4
+	}
+	if spanIsWord(b, at, end, 3, 10) == 1 {
+		return 5
+	}
+	return 0
+}
+
+func constValue(kind int32) int32 {
+	// At `one`, the scale every number in a math program is held at.
+	//
+	// AN INFINITY SATURATES AT THE ENGINE'S LIMIT, which SPEC 7 says
+	// in those words: an i32 has no infinity, and the alternative to
+	// saturating is a float in the middle of every length, which would
+	// cost the identity gate. `px-limit` is that limit and is the one
+	// `div-one` already saturates at, so an infinity written out and an
+	// infinity arrived at by dividing agree.
+	if kind == 1 {
+		return 2718282
+	}
+	if kind == 2 {
+		return 3141593
+	}
+	if kind == 3 {
+		return PxLimit()
+	}
+	if kind == 4 {
+		return 0 - PxLimit()
+	}
+	return 0
 }
 
 func wordIs(b []byte, toks *port.Cells, i int32, size int32, which int32) int32 {
@@ -2349,11 +1687,23 @@ func runMath(prog *port.Cells, ops *port.Cells, b []byte, toks *port.Cells, from
 				port.CellsPush(ops, 1)
 				i += 3
 			} else if k == csstokens.CtIdent() {
-				var past int32 = takeStrategy(b, toks, ops, i, n)
-				if past < 0 {
-					return 0
+				var c int32 = constKind(b, toks, i)
+				if c > 0 {
+					if c == 5 {
+						return 0
+					}
+					port.CellsPush(prog, PgDim())
+					port.CellsPush(prog, constValue(c))
+					port.CellsPush(prog, LkNumber())
+					i += 3
+					want = 1
+				} else {
+					var past int32 = takeStrategy(b, toks, ops, i, n)
+					if past < 0 {
+						return 0
+					}
+					i = past
 				}
-				i = past
 			} else if k == csstokens.CtLparen() {
 				port.CellsPush(ops, moLparen())
 				port.CellsPush(ops, 1)
@@ -2875,4 +2225,861 @@ func evalUnary(stack *port.Cells, op int32) int32 {
 	}
 	pushEntry(stack, EvNumber(), 0)
 	return 1
+}
+
+func CkNone() int32 {
+	return 0
+}
+
+func CkRgba() int32 {
+	return 1
+}
+
+func CkCurrent() int32 {
+	return 2
+}
+
+func clamp255(v int32) int32 {
+	if v < 0 {
+		return 0
+	}
+	if v > 255 {
+		return 255
+	}
+	return v
+}
+
+func ChannelFromNumber(v int32) int32 {
+	// An rgb() channel written as a number: already 0..255, rounded.
+	return clamp255(RoundDiv(v, One()))
+}
+
+func ChannelFromPercent(v int32) int32 {
+	// And as a percentage: `100%` is 255, and the rounding is the same
+	// half-away-from-zero everywhere.
+	//
+	// THE DIVISION IS IN TWO STEPS TO STAY INSIDE AN I32: `100%` is
+	// `100 * one`, and multiplying that by 255 before dividing would
+	// not fit. Dividing by 100 first leaves a percentage as a plain
+	// fraction at `one`, and the rest is the number path.
+	//
+	// AND CLAMPED BEFORE THE MULTIPLY, not after: `1400%` is a legal
+	// thing to write and `14 * one * 255` is not an i32. Clamping the
+	// fraction first makes the overflow unreachable rather than
+	// unlikely.
+	return clamp255(RoundDiv(clampOne(RoundDiv(v, 100))*255, One()))
+}
+
+func AlphaFromNumber(v int32) int32 {
+	// `one` over `alpha-one` is ten, and dividing by it directly is
+	// what fits: `v * alpha-one` overflows an i32 above 0.02.
+	var a int32 = RoundDiv(v, One()/AlphaOne())
+	if a < 0 {
+		return 0
+	}
+	if a > AlphaOne() {
+		return AlphaOne()
+	}
+	return a
+}
+
+func AlphaFromPercent(v int32) int32 {
+	// Likewise: a percentage at `one` is a thousand times an alpha.
+	var a int32 = RoundDiv(v, 100*(One()/AlphaOne()))
+	if a < 0 {
+		return 0
+	}
+	if a > AlphaOne() {
+		return AlphaOne()
+	}
+	return a
+}
+
+func nameCmp(b []byte, at int32, end int32, row int32) int32 {
+	// The lowercased name at `at` against colour row `row`.
+	//
+	// DECODED AS IT GOES, never materialised: `b\6C ack` is `black`
+	// and a raw byte comparison would say it is not. This is the same
+	// decision the selector matcher made for the same reason, and it
+	// uses the tokenizer's own `name-cp`/`name-next` so that what
+	// counts as an escape is decided in exactly one place.
+	//
+	// A non-ASCII code point compares above every byte in the table,
+	// which keeps the ordering total and so keeps the binary search
+	// honest.
+	var off int32 = colornames.ColorRows[row*6+0]
+	var want int32 = colornames.ColorRows[row*6+1]
+	var j int32 = at
+	var k int32 = 0
+	for j < end {
+		if k >= want {
+			return 1
+		}
+		var a int32 = fold(csstokens.NameCp(b, j, end))
+		var c int32 = colornames.ColorNameBytes[off+k]
+		if a < c {
+			return -1
+		}
+		if a > c {
+			return 1
+		}
+		j = csstokens.NameNext(b, j, end)
+		k += 1
+	}
+	if k < want {
+		return -1
+	}
+	return 0
+}
+
+func ColorKeyword(b []byte, at int32, end int32) int32 {
+	// The row for a named colour, or -1. A binary search, because the
+	// table is generated sorted and there are four hundred of them.
+	var lo int32 = 0
+	var hi int32 = 421
+	for lo < hi {
+		var mid int32 = lo + ((hi - lo) / 2)
+		var c int32 = nameCmp(b, at, end, mid)
+		if c == 0 {
+			return mid
+		}
+		if c < 0 {
+			hi = mid
+		} else {
+			lo = mid + 1
+		}
+	}
+	return -1
+}
+
+func hexval(c int32) int32 {
+	if c >= 48 {
+		if c <= 57 {
+			return c - 48
+		}
+	}
+	if c >= 97 {
+		if c <= 102 {
+			return (c - 97) + 10
+		}
+	}
+	if c >= 65 {
+		if c <= 70 {
+			return (c - 65) + 10
+		}
+	}
+	return -1
+}
+
+func hexOk(b []byte, at int32, span int32) int32 {
+	var k int32 = 0
+	for k < span {
+		if hexval(port.BlobU8(b, at+k)) < 0 {
+			return 0
+		}
+		k += 1
+	}
+	return 1
+}
+
+func hex2(b []byte, at int32, k int32) int32 {
+	return (hexval(port.BlobU8(b, at+(k*2))) * 16) + hexval(port.BlobU8(b, at+((k*2)+1)))
+}
+
+func hex1(b []byte, at int32, k int32) int32 {
+	// A short hex digit is DOUBLED, not shifted: `#abc` is `#aabbcc`,
+	// so `a` is 0xaa and not 0xa0.
+	var v int32 = hexval(port.BlobU8(b, at+k))
+	return (v * 16) + v
+}
+
+func HexColor(out *port.Cells, b []byte, at int32, span int32) int32 {
+	// `#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`. Any other length is not
+	// a colour, which is why `#0000ff0` is nothing rather than a
+	// truncation.
+	if hexOk(b, at, span) == 0 {
+		return CkNone()
+	}
+	if span == 3 {
+		return pushRgba(out, hex1(b, at, 0), hex1(b, at, 1), hex1(b, at, 2), AlphaOne())
+	}
+	if span == 4 {
+		return pushRgba(out, hex1(b, at, 0), hex1(b, at, 1), hex1(b, at, 2), RoundDiv(hex1(b, at, 3)*AlphaOne(), 255))
+	}
+	if span == 6 {
+		return pushRgba(out, hex2(b, at, 0), hex2(b, at, 1), hex2(b, at, 2), AlphaOne())
+	}
+	if span == 8 {
+		return pushRgba(out, hex2(b, at, 0), hex2(b, at, 1), hex2(b, at, 2), RoundDiv(hex2(b, at, 3)*AlphaOne(), 255))
+	}
+	return CkNone()
+}
+
+func pushRgba(out *port.Cells, r int32, g int32, bl int32, a int32) int32 {
+	port.CellsPush(out, r)
+	port.CellsPush(out, g)
+	port.CellsPush(out, bl)
+	port.CellsPush(out, a)
+	return CkRgba()
+}
+
+func commaAt(toks *port.Cells, i int32, n int32) int32 {
+	// Past a comma, or -1. The LEGACY syntax uses them and the modern
+	// one uses spaces; `rgb(1 2 3)` and `rgb(1, 2, 3)` are both valid
+	// and `rgb(1, 2 3)` is not -- so which one it is has to be decided
+	// once and held to.
+	var j int32 = noSpace(toks, i, n)
+	if j >= n {
+		return -1
+	}
+	if port.CellsAt(toks, j) != csstokens.CtComma() {
+		return -1
+	}
+	return j + 3
+}
+
+func compEnd(toks *port.Cells, i int32, n int32) int32 {
+	// Past ONE component value. A function runs to its matching `)`,
+	// and everything else is a single token -- the flags a number or a
+	// dimension carries are skipped by `no-space`, which every caller
+	// goes through next.
+	if port.CellsAt(toks, i) == csstokens.CtFunction() {
+		var shut int32 = matchingParen(toks, i, n)
+		if shut < 0 {
+			return n
+		}
+		return shut + 3
+	}
+	return i + 3
+}
+
+func chanMath(mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *port.Cells, b []byte, toks *port.Cells, j int32, n int32) int32 {
+	// A math function standing where a colour component goes: the
+	// sort it answers, with the value left on `mstack` for
+	// `math-value` to read.
+	port.CellsDrop(mprog, 0)
+	port.CellsDrop(mops, 0)
+	port.CellsDrop(mstack, 0)
+	var end int32 = compEnd(toks, j, n)
+	if ParseMathRange(mprog, mops, b, toks, j, end) == 0 {
+		return EvInvalid()
+	}
+	return EvalMath(mstack, mprog, mctx)
+}
+
+func chanKind(mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *port.Cells, b []byte, toks *port.Cells, j int32, n int32) int32 {
+	// 0 for a number, 1 for a percentage, -1 for neither.
+	//
+	// A MATH FUNCTION COUNTS AS A NUMBER, and only as a number. The
+	// math layer has two sorts, number and length, and a percentage
+	// inside a `calc()` resolves against a BASIS -- a colour channel's
+	// basis is its own range, which nothing has told the math layer
+	// about. So `rgb(calc(50%), 0%, 0%)` is refused rather than
+	// guessed at, and the roadmap says so; the corpus reaches none of
+	// them.
+	//
+	// IT IS EVALUATED TWICE, once here for its sort and once in
+	// `chan-value` for its value. kin has no tuple, and leaving the
+	// answer on a shared stack for the next call to find would be a
+	// coupling neither function could show a reader. What it costs is
+	// a second pass over a program of a dozen cells.
+	var k int32 = port.CellsAt(toks, j)
+	if k == csstokens.CtNumber() {
+		return 0
+	}
+	if k == csstokens.CtPercentage() {
+		return 1
+	}
+	if k != csstokens.CtFunction() {
+		return -1
+	}
+	if chanMath(mprog, mops, mstack, mctx, b, toks, j, n) != EvNumber() {
+		return -1
+	}
+	return 0
+}
+
+func chanValue(mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *port.Cells, b []byte, toks *port.Cells, j int32, n int32) int32 {
+	var k int32 = port.CellsAt(toks, j)
+	if k == csstokens.CtFunction() {
+		if chanMath(mprog, mops, mstack, mctx, b, toks, j, n) != EvNumber() {
+			return 0
+		}
+		return MathValue(mstack)
+	}
+	var span int32 = port.CellsAt(toks, j+2)
+	var at int32 = port.CellsAt(toks, j+1)
+	if k == csstokens.CtPercentage() {
+		return NumberValue(b, at, span-1)
+	}
+	return NumberValue(b, at, span)
+}
+
+func RgbFunction(out *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *port.Cells, b []byte, toks *port.Cells, i int32, n int32, legacy int32) int32 {
+	// `rgb(…)` and `rgba(…)`, in both syntaxes. Answers the kind.
+	//
+	// ALL THREE CHANNELS MUST AGREE about number or percentage, which
+	// the spec requires for the legacy syntax and which `rgb(0, 0%,
+	// 0)` violates -- a mixture is not a colour.
+	var a1 int32 = noSpace(toks, i, n)
+	if a1 >= n {
+		return CkNone()
+	}
+	var kind int32 = chanKind(mprog, mops, mstack, mctx, b, toks, a1, n)
+	if kind < 0 {
+		return CkNone()
+	}
+	var c1 int32 = chanValue(mprog, mops, mstack, mctx, b, toks, a1, n)
+	var e1 int32 = compEnd(toks, a1, n)
+	var sep1 int32 = commaAt(toks, e1, n)
+	var a2 int32 = nextChannel(toks, e1, n, sep1, legacy)
+	if a2 < 0 {
+		return CkNone()
+	}
+	if chanKind(mprog, mops, mstack, mctx, b, toks, a2, n) != kind {
+		return CkNone()
+	}
+	var c2 int32 = chanValue(mprog, mops, mstack, mctx, b, toks, a2, n)
+	var e2 int32 = compEnd(toks, a2, n)
+	var sep2 int32 = commaAt(toks, e2, n)
+	var a3 int32 = nextChannel(toks, e2, n, sep2, legacy)
+	if a3 < 0 {
+		return CkNone()
+	}
+	if chanKind(mprog, mops, mstack, mctx, b, toks, a3, n) != kind {
+		return CkNone()
+	}
+	if bothOrNeither(sep1, sep2) != 1 {
+		return CkNone()
+	}
+	var c3 int32 = chanValue(mprog, mops, mstack, mctx, b, toks, a3, n)
+	var e3 int32 = compEnd(toks, a3, n)
+	var alpha int32 = tailAlpha(mprog, mops, mstack, mctx, b, toks, e3, n, sep1)
+	if alpha < 0 {
+		return CkNone()
+	}
+	return pushRgba(out, toChan(c1, kind), toChan(c2, kind), toChan(c3, kind), alpha)
+}
+
+func toChan(v int32, kind int32) int32 {
+	if kind == 1 {
+		return ChannelFromPercent(v)
+	}
+	return ChannelFromNumber(v)
+}
+
+func bothOrNeither(a int32, c int32) int32 {
+	if a < 0 {
+		if c < 0 {
+			return 1
+		}
+		return 0
+	}
+	if c < 0 {
+		return 0
+	}
+	return 1
+}
+
+func nextChannel(toks *port.Cells, after int32, n int32, sep int32, legacy int32) int32 {
+	// Where the next channel begins: past a comma if there was one,
+	// past whitespace otherwise.
+	if sep >= 0 {
+		var past int32 = noSpace(toks, sep, n)
+		if past >= n {
+			return -1
+		}
+		return past
+	}
+	var j int32 = noSpace(toks, after, n)
+	if j >= n {
+		return -1
+	}
+	return j
+}
+
+func tailAlpha(mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *port.Cells, b []byte, toks *port.Cells, after int32, n int32, sep1 int32) int32 {
+	// The alpha, or `alpha-one` when there is none. -1 for a tail that
+	// is not one: a fourth channel needs a `,` in the legacy syntax and
+	// a `/` in the modern one, and anything else in the parentheses
+	// means the whole function is not a colour.
+	var j int32 = noSpace(toks, after, n)
+	if j >= n {
+		return AlphaOne()
+	}
+	if sep1 >= 0 {
+		if port.CellsAt(toks, j) != csstokens.CtComma() {
+			return -1
+		}
+		return alphaAt(mprog, mops, mstack, mctx, b, toks, j+3, n)
+	}
+	if port.CellsAt(toks, j) != csstokens.CtDelim() {
+		return -1
+	}
+	if port.CellsAt(toks, j+2) != 1 {
+		return -1
+	}
+	if port.BlobU8(b, port.CellsAt(toks, j+1)) != 47 {
+		return -1
+	}
+	return alphaAt(mprog, mops, mstack, mctx, b, toks, j+3, n)
+}
+
+func alphaAt(mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *port.Cells, b []byte, toks *port.Cells, i int32, n int32) int32 {
+	var j int32 = noSpace(toks, i, n)
+	if j >= n {
+		return -1
+	}
+	var kind int32 = chanKind(mprog, mops, mstack, mctx, b, toks, j, n)
+	if kind < 0 {
+		return -1
+	}
+	var end int32 = compEnd(toks, j, n)
+	if noSpace(toks, end, n) != n {
+		return -1
+	}
+	if kind == 1 {
+		return AlphaFromPercent(chanValue(mprog, mops, mstack, mctx, b, toks, j, n))
+	}
+	return AlphaFromNumber(chanValue(mprog, mops, mstack, mctx, b, toks, j, n))
+}
+
+func nameEq4(b []byte, at int32, end int32, want int32, a int32, c int32, d int32, e int32) int32 {
+	// A decoded name of up to four code points, lowercased. Decoded
+	// for the same reason `name-cmp` is: `rgb` may be written `\72 gb`.
+	var j int32 = at
+	var k int32 = 0
+	for j < end {
+		if k >= want {
+			return 0
+		}
+		var cp int32 = fold(csstokens.NameCp(b, j, end))
+		if k == 0 {
+			if cp != a {
+				return 0
+			}
+		}
+		if k == 1 {
+			if cp != c {
+				return 0
+			}
+		}
+		if k == 2 {
+			if cp != d {
+				return 0
+			}
+		}
+		if k == 3 {
+			if cp != e {
+				return 0
+			}
+		}
+		j = csstokens.NameNext(b, j, end)
+		k += 1
+	}
+	if k != want {
+		return 0
+	}
+	return 1
+}
+
+func matchingParen(toks *port.Cells, i int32, n int32) int32 {
+	// The `)` that closes the function token at `i`, or -1.
+	//
+	// A FUNCTION TOKEN IS AN OPENING PAREN in the tokenizer's output --
+	// `rgb(` is one token -- so the depth starts at one and `calc(` on
+	// the way through raises it again. Without this, a colour function
+	// would read its own `)` as a channel and refuse every colour.
+	var j int32 = i + 3
+	var depth int32 = 1
+	for j < n {
+		var k int32 = port.CellsAt(toks, j)
+		if k == csstokens.CtFunction() {
+			depth += 1
+		}
+		if k == csstokens.CtLparen() {
+			depth += 1
+		}
+		if k == csstokens.CtRparen() {
+			depth -= 1
+			if depth == 0 {
+				return j
+			}
+		}
+		j += 3
+	}
+	return -1
+}
+
+func ParseColor(out *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *port.Cells, b []byte, toks *port.Cells) int32 {
+	// A whole colour value. Answers the kind and, for an rgba, pushes
+	// `r g b a` -- alpha at `alpha-one`.
+	//
+	// `currentcolor` IS NOT A COLOUR, it is a reference to the
+	// inherited one, so it gets a kind rather than a sentinel triple.
+	// A print engine still has to resolve it, just not here.
+	port.CellsDrop(mctx, 0)
+	var c int32 = 0
+	for c < CtxSize() {
+		port.CellsPush(mctx, 0)
+		c += 1
+	}
+	var n int32 = port.CellsLen(toks)
+	var i int32 = noSpace(toks, 0, n)
+	if i >= n {
+		return CkNone()
+	}
+	var k int32 = port.CellsAt(toks, i)
+	if k == csstokens.CtIdent() {
+		if noSpace(toks, i+3, n) != n {
+			return CkNone()
+		}
+		if fnNameIsIdent(b, toks, i) == 1 {
+			return CkCurrent()
+		}
+		var row int32 = ColorKeyword(b, port.CellsAt(toks, i+1), port.CellsAt(toks, i+1)+port.CellsAt(toks, i+2))
+		if row < 0 {
+			return CkNone()
+		}
+		return pushRgba(out, colornames.ColorRows[row*6+2], colornames.ColorRows[row*6+3], colornames.ColorRows[row*6+4], colornames.ColorRows[row*6+5])
+	}
+	if k == csstokens.CtHash() {
+		if noSpace(toks, i+3, n) != n {
+			return CkNone()
+		}
+		return HexColor(out, b, port.CellsAt(toks, i+1)+1, port.CellsAt(toks, i+2)-1)
+	}
+	if k == csstokens.CtFunction() {
+		var shut int32 = matchingParen(toks, i, n)
+		if shut < 0 {
+			return CkNone()
+		}
+		if noSpace(toks, shut+3, n) != n {
+			return CkNone()
+		}
+		if fnNameIs(b, toks, i, 3, 114, 103, 98, -1) == 1 {
+			return RgbFunction(out, mprog, mops, mstack, mctx, b, toks, i+3, shut, 0)
+		}
+		if fnNameIs(b, toks, i, 4, 114, 103, 98, 97) == 1 {
+			return RgbFunction(out, mprog, mops, mstack, mctx, b, toks, i+3, shut, 0)
+		}
+		if fnNameIs(b, toks, i, 3, 104, 115, 108, -1) == 1 {
+			return HslFunction(out, mprog, mops, mstack, mctx, b, toks, i+3, shut)
+		}
+		if fnNameIs(b, toks, i, 4, 104, 115, 108, 97) == 1 {
+			return HslFunction(out, mprog, mops, mstack, mctx, b, toks, i+3, shut)
+		}
+		if fnNameIs(b, toks, i, 3, 104, 119, 98, -1) == 1 {
+			return HwbFunction(out, mprog, mops, mstack, mctx, b, toks, i+3, shut)
+		}
+		return CkNone()
+	}
+	return CkNone()
+}
+
+func fnNameIsIdent(b []byte, toks *port.Cells, i int32) int32 {
+	// `currentcolor`, which is twelve code points and so is spelled
+	// out rather than compared through the four-byte helper.
+	var at int32 = port.CellsAt(toks, i+1)
+	var end int32 = at + port.CellsAt(toks, i+2)
+	var j int32 = at
+	var k int32 = 0
+	for j < end {
+		if k >= 12 {
+			return 0
+		}
+		if fold(csstokens.NameCp(b, j, end)) != currentByte(k) {
+			return 0
+		}
+		j = csstokens.NameNext(b, j, end)
+		k += 1
+	}
+	if k != 12 {
+		return 0
+	}
+	return 1
+}
+
+func currentByte(k int32) int32 {
+	if k == 0 {
+		return 99
+	}
+	if k == 1 {
+		return 117
+	}
+	if k == 2 {
+		return 114
+	}
+	if k == 3 {
+		return 114
+	}
+	if k == 4 {
+		return 101
+	}
+	if k == 5 {
+		return 110
+	}
+	if k == 6 {
+		return 116
+	}
+	if k == 7 {
+		return 99
+	}
+	if k == 8 {
+		return 111
+	}
+	if k == 9 {
+		return 108
+	}
+	if k == 10 {
+		return 111
+	}
+	return 114
+}
+
+func clampOne(v int32) int32 {
+	if v < 0 {
+		return 0
+	}
+	if v > One() {
+		return One()
+	}
+	return v
+}
+
+func wrapTo(v int32, period int32) int32 {
+	// `v` into `[0, period)`. `%` truncates toward zero in all four
+	// languages, so a negative needs one addition and never two.
+	var w int32 = v % period
+	if w < 0 {
+		w += period
+	}
+	return w
+}
+
+func unitIs(b []byte, toks *port.Cells, j int32, size int32, a int32, c int32, d int32, e int32) int32 {
+	// A dimension's unit token, which follows the dimension.
+	if (j + 3) >= port.CellsLen(toks) {
+		return 0
+	}
+	if port.CellsAt(toks, j+3) != csstokens.CtUnit() {
+		return 0
+	}
+	var at int32 = port.CellsAt(toks, j+4)
+	return nameEq4(b, at, at+port.CellsAt(toks, j+5), size, a, c, d, e)
+}
+
+func AngleDegrees(b []byte, toks *port.Cells, j int32) int32 {
+	// An angle in degrees at `one`, wrapped into a full turn, or the
+	// sentinel -1 -- which a wrapped angle can never be, since it is in
+	// `[0, 360)`.
+	//
+	// WRAPPING COMES FIRST, BEFORE ANY UNIT CONVERSION, because
+	// `400grad * 9 / 10` overflows an i32 and `0grad` does not. Every
+	// conversion below is applied to a value already inside one turn.
+	//
+	// A MATH FUNCTION IS NOT A HUE YET. `calc(50deg + 10deg)` has a
+	// type nome does not have -- there is no angle in the math layer,
+	// only a number and a length -- so a hue is read straight off its
+	// token. It is the same gap the roadmap's angle value type names,
+	// and it is why this function takes no arenas.
+	var k int32 = port.CellsAt(toks, j)
+	if k == csstokens.CtNumber() {
+		return wrapTo(NumberValue(b, port.CellsAt(toks, j+1), port.CellsAt(toks, j+2)), 360000000)
+	}
+	if k != csstokens.CtDimension() {
+		return -1
+	}
+	var v int32 = NumberValue(b, port.CellsAt(toks, j+1), port.CellsAt(toks, j+2))
+	if unitIs(b, toks, j, 3, 100, 101, 103, -1) == 1 {
+		return wrapTo(v, 360000000)
+	}
+	if unitIs(b, toks, j, 4, 116, 117, 114, 110) == 1 {
+		return wrapTo(v, One()) * 360
+	}
+	if unitIs(b, toks, j, 4, 103, 114, 97, 100) == 1 {
+		return RoundDiv(wrapTo(v, 400000000), 10) * 9
+	}
+	if unitIs(b, toks, j, 3, 114, 97, 100, -1) == 1 {
+		var num int32 = wrapTo(v, 6283185) * 180
+		return ((num / 3141593) * One()) + scaledQuot(num%3141593, 3141593)
+	}
+	return -1
+}
+
+func hueChannel(m1 int32, m2 int32, h int32) int32 {
+	// Color 3's `HUE-TO-RGB`, with the hue in degrees at `one` rather
+	// than in turns: `h*6 < 1` becomes `h < 60deg`, and the fraction
+	// `h*6` becomes `h/60`, which is the same number without ever
+	// holding a value larger than a turn.
+	var hh int32 = wrapTo(h, 360000000)
+	if hh < 60000000 {
+		return m1 + mulOne(m2-m1, hh/60)
+	}
+	if hh < 180000000 {
+		return m2
+	}
+	if hh < 240000000 {
+		return m1 + mulOne(m2-m1, (240000000-hh)/60)
+	}
+	return m1
+}
+
+func HslFunction(out *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *port.Cells, b []byte, toks *port.Cells, i int32, n int32) int32 {
+	// `hsl(…)` and `hsla(…)`, in both syntaxes.
+	//
+	// SATURATION AND LIGHTNESS MUST BE PERCENTAGES. Color 4 also
+	// accepts bare numbers for them; Color 3 does not, and `hsl(0, 0,
+	// 0)` being invalid is what the corpus here checks. Widening this
+	// is a Color 4 change and belongs with the rest of Color 4.
+	var a1 int32 = noSpace(toks, i, n)
+	if a1 >= n {
+		return CkNone()
+	}
+	var hue int32 = AngleDegrees(b, toks, a1)
+	if hue < 0 {
+		return CkNone()
+	}
+	var e1 int32 = compEnd(toks, a1, n)
+	var sep1 int32 = commaAt(toks, e1, n)
+	var a2 int32 = nextChannel(toks, e1, n, sep1, 0)
+	if a2 < 0 {
+		return CkNone()
+	}
+	if chanKind(mprog, mops, mstack, mctx, b, toks, a2, n) != 1 {
+		return CkNone()
+	}
+	var sat int32 = clampOne(RoundDiv(chanValue(mprog, mops, mstack, mctx, b, toks, a2, n), 100))
+	var e2 int32 = compEnd(toks, a2, n)
+	var sep2 int32 = commaAt(toks, e2, n)
+	var a3 int32 = nextChannel(toks, e2, n, sep2, 0)
+	if a3 < 0 {
+		return CkNone()
+	}
+	if chanKind(mprog, mops, mstack, mctx, b, toks, a3, n) != 1 {
+		return CkNone()
+	}
+	if bothOrNeither(sep1, sep2) != 1 {
+		return CkNone()
+	}
+	var light int32 = clampOne(RoundDiv(chanValue(mprog, mops, mstack, mctx, b, toks, a3, n), 100))
+	var e3 int32 = compEnd(toks, a3, n)
+	var alpha int32 = tailAlpha(mprog, mops, mstack, mctx, b, toks, e3, n, sep1)
+	if alpha < 0 {
+		return CkNone()
+	}
+	var m2 int32 = hslM2(light, sat)
+	var m1 int32 = (2 * light) - m2
+	return pushRgba(out, hslChan(m1, m2, hue+120000000), hslChan(m1, m2, hue), hslChan(m1, m2, hue-120000000), alpha)
+}
+
+func hslM2(light int32, sat int32) int32 {
+	// `l <= 0.5 ? l * (s + 1) : l + s - l * s`.
+	if light <= (One() / 2) {
+		return mulOne(light, sat+One())
+	}
+	return (light + sat) - mulOne(light, sat)
+}
+
+func hslChan(m1 int32, m2 int32, h int32) int32 {
+	// A channel is a fraction of one, and `channel-from-number` wants
+	// a number of 255ths, so the scale changes here and only here.
+	return clamp255(RoundDiv(hueChannel(m1, m2, h)*255, One()))
+}
+
+func hwbAmount(mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *port.Cells, b []byte, toks *port.Cells, j int32, n int32) int32 {
+	// A white or black amount as a fraction of one, or -1.
+	//
+	// A BARE NUMBER IS A PERCENTAGE HERE, not a fraction: `hwb(90 30
+	// 50)` is `hwb(90 30% 50%)` and not `hwb(90 3000% 5000%)`. Color 4
+	// widened these the same way it widened `hsl()`'s, and the scale
+	// the number is read at is the percentage's.
+	//
+	// AND IT IS NOT CLAMPED, which is the difference between
+	// `hwb(0 200% 100%)` being the grey two thirds of the way up and
+	// being the grey halfway up. The spec's algorithm divides the
+	// white by the white plus the black, and clamping first throws the
+	// RATIO away. -1 stays the refusal, so a lone `-1` in the arena
+	// would be ambiguous -- it cannot arise, because a percentage of
+	// one millionth of a percent still reads as 0 or less.
+	var kind int32 = chanKind(mprog, mops, mstack, mctx, b, toks, j, n)
+	if kind < 0 {
+		return -2
+	}
+	return RoundDiv(chanValue(mprog, mops, mstack, mctx, b, toks, j, n), 100)
+}
+
+func HwbFunction(out *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *port.Cells, b []byte, toks *port.Cells, i int32, n int32) int32 {
+	var a1 int32 = noSpace(toks, i, n)
+	if a1 >= n {
+		return CkNone()
+	}
+	var hue int32 = AngleDegrees(b, toks, a1)
+	if hue < 0 {
+		return CkNone()
+	}
+	var e1 int32 = compEnd(toks, a1, n)
+	if commaAt(toks, e1, n) >= 0 {
+		return CkNone()
+	}
+	var f1 int32 = compEnd(toks, a1, n)
+	var a2 int32 = nextChannel(toks, f1, n, -1, 0)
+	if a2 < 0 {
+		return CkNone()
+	}
+	var w int32 = hwbAmount(mprog, mops, mstack, mctx, b, toks, a2, n)
+	if w == -2 {
+		return CkNone()
+	}
+	var e2 int32 = compEnd(toks, a2, n)
+	if commaAt(toks, e2, n) >= 0 {
+		return CkNone()
+	}
+	var f2 int32 = compEnd(toks, a2, n)
+	var a3 int32 = nextChannel(toks, f2, n, -1, 0)
+	if a3 < 0 {
+		return CkNone()
+	}
+	var bk int32 = hwbAmount(mprog, mops, mstack, mctx, b, toks, a3, n)
+	if bk == -2 {
+		return CkNone()
+	}
+	var f3 int32 = compEnd(toks, a3, n)
+	var alpha int32 = tailAlpha(mprog, mops, mstack, mctx, b, toks, f3, n, -1)
+	if alpha < 0 {
+		return CkNone()
+	}
+	if (w + bk) >= One() {
+		var grey int32 = clamp255(RoundDiv(DivOne(w, w+bk)*255, One()))
+		return pushRgba(out, grey, grey, grey, alpha)
+	} else {
+		return pushRgba(out, hwbChan(w, bk, hue+120000000), hwbChan(w, bk, hue), hwbChan(w, bk, hue-120000000), alpha)
+	}
+}
+
+func hwbChan(w int32, bk int32, h int32) int32 {
+	// One channel: the pure hue scaled by what the white and the black
+	// leave, with the white added back. The pure hue is `hsl(H 100%
+	// 50%)`, whose `m1` is 0 and whose `m2` is one, so `hue-channel`
+	// answers it directly.
+	var pure int32 = hueChannel(0, One(), h)
+	var room int32 = One() - (w + bk)
+	return clamp255(RoundDiv((mulOne(pure, room)+w)*255, One()))
+}
+
+func Probe(out *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *port.Cells, b []byte, toks *port.Cells) int32 {
+	// One number for the identity gate: the kind and all four channels
+	// of whatever colour the caller's source is.
+	//
+	// The gate feeds it `hsla(2.0943951024rad, 75%, 50%, 0.8)`, which
+	// is chosen to walk the whole path -- an angle in radians through
+	// `scaled-quot`, percentages through `mul-one`, and an alpha -- so
+	// that a target whose integer division rounds differently is
+	// caught by one line of output rather than by a corpus run the
+	// other three targets cannot do.
+	var k int32 = ParseColor(out, mprog, mops, mstack, mctx, b, toks)
+	if k != CkRgba() {
+		return k
+	}
+	return (((((((k * 31) + port.CellsAt(out, 0)) * 31) + port.CellsAt(out, 1)) * 31) + port.CellsAt(out, 2)) * 31) + port.CellsAt(out, 3)
 }

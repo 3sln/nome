@@ -211,24 +211,6 @@ pub(crate) fn scale_by(v: i32, expo: i32) -> i32 {
     }
     return x;
 }
-pub fn ck_none() -> i32 {
-    return 0;
-}
-pub fn ck_rgba() -> i32 {
-    return 1;
-}
-pub fn ck_current() -> i32 {
-    return 2;
-}
-pub(crate) fn clamp255(v: i32) -> i32 {
-    if v < 0 {
-        return 0;
-    }
-    if v > 255 {
-        return 255;
-    }
-    return v;
-}
 pub fn round_div(v: i32, d: i32) -> i32 {
     // `v / d`, rounded half away from zero, in integers. `12.5%` of 255
     // is 31.875 and must come out 32 in every language.
@@ -237,84 +219,6 @@ pub fn round_div(v: i32, d: i32) -> i32 {
     }
     return (v + (d / 2)) / d;
 }
-pub fn channel_from_number(v: i32) -> i32 {
-    // An rgb() channel written as a number: already 0..255, rounded.
-    return clamp255(round_div(v, one()));
-}
-pub fn channel_from_percent(v: i32) -> i32 {
-    // And as a percentage: `100%` is 255, and the rounding is the same
-    // half-away-from-zero everywhere.
-    // 
-    // THE DIVISION IS IN TWO STEPS TO STAY INSIDE AN I32: `100%` is
-    // `100 * one`, and multiplying that by 255 before dividing would
-    // not fit. Dividing by 100 first leaves a percentage as a plain
-    // fraction at `one`, and the rest is the number path.
-    // 
-    // AND CLAMPED BEFORE THE MULTIPLY, not after: `1400%` is a legal
-    // thing to write and `14 * one * 255` is not an i32. Clamping the
-    // fraction first makes the overflow unreachable rather than
-    // unlikely.
-    return clamp255(round_div(clamp_one(round_div(v, 100)) * 255, one()));
-}
-pub fn alpha_from_number(v: i32) -> i32 {
-    // `one` over `alpha-one` is ten, and dividing by it directly is
-    // what fits: `v * alpha-one` overflows an i32 above 0.02.
-    let a: i32 = round_div(v, one() / alpha_one());
-    if a < 0 {
-        return 0;
-    }
-    if a > alpha_one() {
-        return alpha_one();
-    }
-    return a;
-}
-pub fn alpha_from_percent(v: i32) -> i32 {
-    // Likewise: a percentage at `one` is a thousand times an alpha.
-    let a: i32 = round_div(v, 100 * (one() / alpha_one()));
-    if a < 0 {
-        return 0;
-    }
-    if a > alpha_one() {
-        return alpha_one();
-    }
-    return a;
-}
-pub(crate) fn name_cmp(b: &[u8], at: i32, end: i32, row: i32) -> i32 {
-    // The lowercased name at `at` against colour row `row`.
-    // 
-    // DECODED AS IT GOES, never materialised: `b\6C ack` is `black`
-    // and a raw byte comparison would say it is not. This is the same
-    // decision the selector matcher made for the same reason, and it
-    // uses the tokenizer's own `name-cp`/`name-next` so that what
-    // counts as an escape is decided in exactly one place.
-    // 
-    // A non-ASCII code point compares above every byte in the table,
-    // which keeps the ordering total and so keeps the binary search
-    // honest.
-    let off: i32 = COLOR_ROWS[(row * 6 + 0) as usize];
-    let want: i32 = COLOR_ROWS[(row * 6 + 1) as usize];
-    let mut j: i32 = at;
-    let mut k: i32 = 0;
-    while j < end {
-        if k >= want {
-            return 1;
-        }
-        let a: i32 = fold(name_cp(b, j, end));
-        let c: i32 = COLOR_NAME_BYTES[(off + k) as usize];
-        if a < c {
-            return -1;
-        }
-        if a > c {
-            return 1;
-        }
-        j = name_next(b, j, end);
-        k += 1;
-    }
-    if k < want {
-        return -1;
-    }
-    return 0;
-}
 pub(crate) fn fold(c: i32) -> i32 {
     if c >= 65 {
         if c <= 90 {
@@ -322,90 +226,6 @@ pub(crate) fn fold(c: i32) -> i32 {
         }
     }
     return c;
-}
-pub fn color_keyword(b: &[u8], at: i32, end: i32) -> i32 {
-    // The row for a named colour, or -1. A binary search, because the
-    // table is generated sorted and there are four hundred of them.
-    let mut lo: i32 = 0;
-    let mut hi: i32 = 421;
-    while lo < hi {
-        let mid: i32 = lo + ((hi - lo) / 2);
-        let c: i32 = name_cmp(b, at, end, mid);
-        if c == 0 {
-            return mid;
-        }
-        if c < 0 {
-            hi = mid;
-        } else {
-            lo = mid + 1;
-        }
-    }
-    return -1;
-}
-pub(crate) fn hexval(c: i32) -> i32 {
-    if c >= 48 {
-        if c <= 57 {
-            return c - 48;
-        }
-    }
-    if c >= 97 {
-        if c <= 102 {
-            return (c - 97) + 10;
-        }
-    }
-    if c >= 65 {
-        if c <= 70 {
-            return (c - 65) + 10;
-        }
-    }
-    return -1;
-}
-pub(crate) fn hex_ok(b: &[u8], at: i32, span: i32) -> i32 {
-    let mut k: i32 = 0;
-    while k < span {
-        if hexval(crate::port::blob_u8(b, at + k)) < 0 {
-            return 0;
-        }
-        k += 1;
-    }
-    return 1;
-}
-pub(crate) fn hex2(b: &[u8], at: i32, k: i32) -> i32 {
-    return (hexval(crate::port::blob_u8(b, at + (k * 2))) * 16) + hexval(crate::port::blob_u8(b, at + ((k * 2) + 1)));
-}
-pub(crate) fn hex1(b: &[u8], at: i32, k: i32) -> i32 {
-    // A short hex digit is DOUBLED, not shifted: `#abc` is `#aabbcc`,
-    // so `a` is 0xaa and not 0xa0.
-    let v: i32 = hexval(crate::port::blob_u8(b, at + k));
-    return (v * 16) + v;
-}
-pub fn hex_color(mut out: &mut crate::port::Cells, b: &[u8], at: i32, span: i32) -> i32 {
-    // `#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`. Any other length is not
-    // a colour, which is why `#0000ff0` is nothing rather than a
-    // truncation.
-    if hex_ok(b, at, span) == 0 {
-        return ck_none();
-    }
-    if span == 3 {
-        return push_rgba(out, hex1(b, at, 0), hex1(b, at, 1), hex1(b, at, 2), alpha_one());
-    }
-    if span == 4 {
-        return push_rgba(out, hex1(b, at, 0), hex1(b, at, 1), hex1(b, at, 2), round_div(hex1(b, at, 3) * alpha_one(), 255));
-    }
-    if span == 6 {
-        return push_rgba(out, hex2(b, at, 0), hex2(b, at, 1), hex2(b, at, 2), alpha_one());
-    }
-    if span == 8 {
-        return push_rgba(out, hex2(b, at, 0), hex2(b, at, 1), hex2(b, at, 2), round_div(hex2(b, at, 3) * alpha_one(), 255));
-    }
-    return ck_none();
-}
-pub(crate) fn push_rgba(mut out: &mut crate::port::Cells, r: i32, g: i32, bl: i32, a: i32) -> i32 {
-    crate::port::cells_push(out, r);
-    crate::port::cells_push(out, g);
-    crate::port::cells_push(out, bl);
-    crate::port::cells_push(out, a);
-    return ck_rgba();
 }
 pub(crate) fn usable_at(toks: &mut crate::port::Cells, i: i32, n: i32) -> i32 {
     let mut j: i32 = i;
@@ -430,345 +250,11 @@ pub(crate) fn no_space(toks: &mut crate::port::Cells, i: i32, n: i32) -> i32 {
     }
     return n;
 }
-pub(crate) fn comma_at(toks: &mut crate::port::Cells, i: i32, n: i32) -> i32 {
-    // Past a comma, or -1. The LEGACY syntax uses them and the modern
-    // one uses spaces; `rgb(1 2 3)` and `rgb(1, 2, 3)` are both valid
-    // and `rgb(1, 2 3)` is not -- so which one it is has to be decided
-    // once and held to.
-    let j: i32 = no_space(toks, i, n);
-    if j >= n {
-        return -1;
-    }
-    if crate::port::cells_at(toks, j) != ct_comma() {
-        return -1;
-    }
-    return j + 3;
-}
-pub(crate) fn chan_kind(toks: &mut crate::port::Cells, j: i32) -> i32 {
-    // 0 for a number, 1 for a percentage, -1 for neither.
-    let k: i32 = crate::port::cells_at(toks, j);
-    if k == ct_number() {
-        return 0;
-    }
-    if k == ct_percentage() {
-        return 1;
-    }
-    return -1;
-}
-pub(crate) fn chan_value(b: &[u8], toks: &mut crate::port::Cells, j: i32) -> i32 {
-    let span: i32 = crate::port::cells_at(toks, j + 2);
-    let at: i32 = crate::port::cells_at(toks, j + 1);
-    if crate::port::cells_at(toks, j) == ct_percentage() {
-        return number_value(b, at, span - 1);
-    }
-    return number_value(b, at, span);
-}
-pub fn rgb_function(mut out: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, i: i32, n: i32, legacy: i32) -> i32 {
-    // `rgb(…)` and `rgba(…)`, in both syntaxes. Answers the kind.
-    // 
-    // ALL THREE CHANNELS MUST AGREE about number or percentage, which
-    // the spec requires for the legacy syntax and which `rgb(0, 0%,
-    // 0)` violates -- a mixture is not a colour.
-    let a1: i32 = no_space(toks, i, n);
-    if a1 >= n {
-        return ck_none();
-    }
-    let kind: i32 = chan_kind(toks, a1);
-    if kind < 0 {
-        return ck_none();
-    }
-    let c1: i32 = chan_value(b, toks, a1);
-    let sep1: i32 = comma_at(toks, a1 + 3, n);
-    let a2: i32 = next_channel(toks, a1 + 3, n, sep1, legacy);
-    if a2 < 0 {
-        return ck_none();
-    }
-    if chan_kind(toks, a2) != kind {
-        return ck_none();
-    }
-    let c2: i32 = chan_value(b, toks, a2);
-    let sep2: i32 = comma_at(toks, a2 + 3, n);
-    let a3: i32 = next_channel(toks, a2 + 3, n, sep2, legacy);
-    if a3 < 0 {
-        return ck_none();
-    }
-    if chan_kind(toks, a3) != kind {
-        return ck_none();
-    }
-    if both_or_neither(sep1, sep2) != 1 {
-        return ck_none();
-    }
-    let c3: i32 = chan_value(b, toks, a3);
-    let alpha: i32 = tail_alpha(b, toks, a3 + 3, n, sep1);
-    if alpha < 0 {
-        return ck_none();
-    }
-    return push_rgba(out, to_chan(c1, kind), to_chan(c2, kind), to_chan(c3, kind), alpha);
-}
-pub(crate) fn to_chan(v: i32, kind: i32) -> i32 {
-    if kind == 1 {
-        return channel_from_percent(v);
-    }
-    return channel_from_number(v);
-}
-pub(crate) fn both_or_neither(a: i32, c: i32) -> i32 {
-    if a < 0 {
-        if c < 0 {
-            return 1;
-        }
-        return 0;
-    }
-    if c < 0 {
-        return 0;
-    }
-    return 1;
-}
-pub(crate) fn next_channel(toks: &mut crate::port::Cells, after: i32, n: i32, sep: i32, legacy: i32) -> i32 {
-    // Where the next channel begins: past a comma if there was one,
-    // past whitespace otherwise.
-    if sep >= 0 {
-        let past: i32 = no_space(toks, sep, n);
-        if past >= n {
-            return -1;
-        }
-        return past;
-    }
-    let j: i32 = no_space(toks, after, n);
-    if j >= n {
-        return -1;
-    }
-    return j;
-}
-pub(crate) fn tail_alpha(b: &[u8], toks: &mut crate::port::Cells, after: i32, n: i32, sep1: i32) -> i32 {
-    // The alpha, or `alpha-one` when there is none. -1 for a tail that
-    // is not one: a fourth channel needs a `,` in the legacy syntax and
-    // a `/` in the modern one, and anything else in the parentheses
-    // means the whole function is not a colour.
-    let j: i32 = no_space(toks, after, n);
-    if j >= n {
-        return alpha_one();
-    }
-    if sep1 >= 0 {
-        if crate::port::cells_at(toks, j) != ct_comma() {
-            return -1;
-        }
-        return alpha_at(b, toks, j + 3, n);
-    }
-    if crate::port::cells_at(toks, j) != ct_delim() {
-        return -1;
-    }
-    if crate::port::cells_at(toks, j + 2) != 1 {
-        return -1;
-    }
-    if crate::port::blob_u8(b, crate::port::cells_at(toks, j + 1)) != 47 {
-        return -1;
-    }
-    return alpha_at(b, toks, j + 3, n);
-}
-pub(crate) fn alpha_at(b: &[u8], toks: &mut crate::port::Cells, i: i32, n: i32) -> i32 {
-    let j: i32 = no_space(toks, i, n);
-    if j >= n {
-        return -1;
-    }
-    let kind: i32 = chan_kind(toks, j);
-    if kind < 0 {
-        return -1;
-    }
-    if no_space(toks, j + 3, n) != n {
-        return -1;
-    }
-    if kind == 1 {
-        return alpha_from_percent(chan_value(b, toks, j));
-    }
-    return alpha_from_number(chan_value(b, toks, j));
-}
-pub(crate) fn name_eq4(b: &[u8], at: i32, end: i32, want: i32, a: i32, c: i32, d: i32, e: i32) -> i32 {
-    // A decoded name of up to four code points, lowercased. Decoded
-    // for the same reason `name-cmp` is: `rgb` may be written `\72 gb`.
-    let mut j: i32 = at;
-    let mut k: i32 = 0;
-    while j < end {
-        if k >= want {
-            return 0;
-        }
-        let cp: i32 = fold(name_cp(b, j, end));
-        if k == 0 {
-            if cp != a {
-                return 0;
-            }
-        }
-        if k == 1 {
-            if cp != c {
-                return 0;
-            }
-        }
-        if k == 2 {
-            if cp != d {
-                return 0;
-            }
-        }
-        if k == 3 {
-            if cp != e {
-                return 0;
-            }
-        }
-        j = name_next(b, j, end);
-        k += 1;
-    }
-    if k != want {
-        return 0;
-    }
-    return 1;
-}
 pub(crate) fn fn_name_is(b: &[u8], toks: &mut crate::port::Cells, i: i32, want: i32, a: i32, c: i32, d: i32, e: i32) -> i32 {
     // A function token's NAME, which is its span less the trailing
     // `(`.
     let at: i32 = crate::port::cells_at(toks, i + 1);
     return name_eq4(b, at, (at + crate::port::cells_at(toks, i + 2)) - 1, want, a, c, d, e);
-}
-pub(crate) fn matching_paren(toks: &mut crate::port::Cells, i: i32, n: i32) -> i32 {
-    // The `)` that closes the function token at `i`, or -1.
-    // 
-    // A FUNCTION TOKEN IS AN OPENING PAREN in the tokenizer's output --
-    // `rgb(` is one token -- so the depth starts at one and `calc(` on
-    // the way through raises it again. Without this, a colour function
-    // would read its own `)` as a channel and refuse every colour.
-    let mut j: i32 = i + 3;
-    let mut depth: i32 = 1;
-    while j < n {
-        let k: i32 = crate::port::cells_at(toks, j);
-        if k == ct_function() {
-            depth += 1;
-        }
-        if k == ct_lparen() {
-            depth += 1;
-        }
-        if k == ct_rparen() {
-            depth -= 1;
-            if depth == 0 {
-                return j;
-            }
-        }
-        j += 3;
-    }
-    return -1;
-}
-pub fn parse_color(mut out: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells) -> i32 {
-    // A whole colour value. Answers the kind and, for an rgba, pushes
-    // `r g b a` -- alpha at `alpha-one`.
-    // 
-    // `currentcolor` IS NOT A COLOUR, it is a reference to the
-    // inherited one, so it gets a kind rather than a sentinel triple.
-    // A print engine still has to resolve it, just not here.
-    let n: i32 = crate::port::cells_len(toks);
-    let i: i32 = no_space(toks, 0, n);
-    if i >= n {
-        return ck_none();
-    }
-    let k: i32 = crate::port::cells_at(toks, i);
-    if k == ct_ident() {
-        if no_space(toks, i + 3, n) != n {
-            return ck_none();
-        }
-        if fn_name_is_ident(b, toks, i) == 1 {
-            return ck_current();
-        }
-        let row: i32 = color_keyword(b, crate::port::cells_at(toks, i + 1), crate::port::cells_at(toks, i + 1) + crate::port::cells_at(toks, i + 2));
-        if row < 0 {
-            return ck_none();
-        }
-        return push_rgba(out, COLOR_ROWS[(row * 6 + 2) as usize], COLOR_ROWS[(row * 6 + 3) as usize], COLOR_ROWS[(row * 6 + 4) as usize], COLOR_ROWS[(row * 6 + 5) as usize]);
-    }
-    if k == ct_hash() {
-        if no_space(toks, i + 3, n) != n {
-            return ck_none();
-        }
-        return hex_color(out, b, crate::port::cells_at(toks, i + 1) + 1, crate::port::cells_at(toks, i + 2) - 1);
-    }
-    if k == ct_function() {
-        let shut: i32 = matching_paren(toks, i, n);
-        if shut < 0 {
-            return ck_none();
-        }
-        if no_space(toks, shut + 3, n) != n {
-            return ck_none();
-        }
-        if fn_name_is(b, toks, i, 3, 114, 103, 98, -1) == 1 {
-            return rgb_function(out, b, toks, i + 3, shut, 0);
-        }
-        if fn_name_is(b, toks, i, 4, 114, 103, 98, 97) == 1 {
-            return rgb_function(out, b, toks, i + 3, shut, 0);
-        }
-        if fn_name_is(b, toks, i, 3, 104, 115, 108, -1) == 1 {
-            return hsl_function(out, b, toks, i + 3, shut);
-        }
-        if fn_name_is(b, toks, i, 4, 104, 115, 108, 97) == 1 {
-            return hsl_function(out, b, toks, i + 3, shut);
-        }
-        if fn_name_is(b, toks, i, 3, 104, 119, 98, -1) == 1 {
-            return hwb_function(out, b, toks, i + 3, shut);
-        }
-        return ck_none();
-    }
-    return ck_none();
-}
-pub(crate) fn fn_name_is_ident(b: &[u8], toks: &mut crate::port::Cells, i: i32) -> i32 {
-    // `currentcolor`, which is twelve code points and so is spelled
-    // out rather than compared through the four-byte helper.
-    let at: i32 = crate::port::cells_at(toks, i + 1);
-    let end: i32 = at + crate::port::cells_at(toks, i + 2);
-    let mut j: i32 = at;
-    let mut k: i32 = 0;
-    while j < end {
-        if k >= 12 {
-            return 0;
-        }
-        if fold(name_cp(b, j, end)) != current_byte(k) {
-            return 0;
-        }
-        j = name_next(b, j, end);
-        k += 1;
-    }
-    if k != 12 {
-        return 0;
-    }
-    return 1;
-}
-pub(crate) fn current_byte(k: i32) -> i32 {
-    if k == 0 {
-        return 99;
-    }
-    if k == 1 {
-        return 117;
-    }
-    if k == 2 {
-        return 114;
-    }
-    if k == 3 {
-        return 114;
-    }
-    if k == 4 {
-        return 101;
-    }
-    if k == 5 {
-        return 110;
-    }
-    if k == 6 {
-        return 116;
-    }
-    if k == 7 {
-        return 99;
-    }
-    if k == 8 {
-        return 111;
-    }
-    if k == 9 {
-        return 108;
-    }
-    if k == 10 {
-        return 111;
-    }
-    return 114;
 }
 pub(crate) fn mul_one(a: i32, b: i32) -> i32 {
     // `a * b / one`, rounded, for nonnegative `a` and `b`, without a
@@ -789,227 +275,6 @@ pub(crate) fn mul_one(a: i32, b: i32) -> i32 {
     let bl: i32 = b % 1000;
     let mid: i32 = (ah * bl) + (al * bh);
     return ((ah * bh) + (mid / 1000)) + round_div(((mid % 1000) * 1000) + (al * bl), one());
-}
-pub(crate) fn clamp_one(v: i32) -> i32 {
-    if v < 0 {
-        return 0;
-    }
-    if v > one() {
-        return one();
-    }
-    return v;
-}
-pub(crate) fn wrap_to(v: i32, period: i32) -> i32 {
-    // `v` into `[0, period)`. `%` truncates toward zero in all four
-    // languages, so a negative needs one addition and never two.
-    let mut w: i32 = v % period;
-    if w < 0 {
-        w += period;
-    }
-    return w;
-}
-pub(crate) fn unit_is(b: &[u8], toks: &mut crate::port::Cells, j: i32, size: i32, a: i32, c: i32, d: i32, e: i32) -> i32 {
-    // A dimension's unit token, which follows the dimension.
-    if (j + 3) >= crate::port::cells_len(toks) {
-        return 0;
-    }
-    if crate::port::cells_at(toks, j + 3) != ct_unit() {
-        return 0;
-    }
-    let at: i32 = crate::port::cells_at(toks, j + 4);
-    return name_eq4(b, at, at + crate::port::cells_at(toks, j + 5), size, a, c, d, e);
-}
-pub fn angle_degrees(b: &[u8], toks: &mut crate::port::Cells, j: i32) -> i32 {
-    // An angle in degrees at `one`, wrapped into a full turn, or the
-    // sentinel -1 -- which a wrapped angle can never be, since it is in
-    // `[0, 360)`.
-    // 
-    // WRAPPING COMES FIRST, BEFORE ANY UNIT CONVERSION, because
-    // `400grad * 9 / 10` overflows an i32 and `0grad` does not. Every
-    // conversion below is applied to a value already inside one turn.
-    let k: i32 = crate::port::cells_at(toks, j);
-    if k == ct_number() {
-        return wrap_to(chan_value(b, toks, j), 360000000);
-    }
-    if k != ct_dimension() {
-        return -1;
-    }
-    let v: i32 = number_value(b, crate::port::cells_at(toks, j + 1), crate::port::cells_at(toks, j + 2));
-    if unit_is(b, toks, j, 3, 100, 101, 103, -1) == 1 {
-        return wrap_to(v, 360000000);
-    }
-    if unit_is(b, toks, j, 4, 116, 117, 114, 110) == 1 {
-        return wrap_to(v, one()) * 360;
-    }
-    if unit_is(b, toks, j, 4, 103, 114, 97, 100) == 1 {
-        return round_div(wrap_to(v, 400000000), 10) * 9;
-    }
-    if unit_is(b, toks, j, 3, 114, 97, 100, -1) == 1 {
-        let num: i32 = wrap_to(v, 6283185) * 180;
-        return ((num / 3141593) * one()) + scaled_quot(num % 3141593, 3141593);
-    }
-    return -1;
-}
-pub(crate) fn hue_channel(m1: i32, m2: i32, h: i32) -> i32 {
-    // Color 3's `HUE-TO-RGB`, with the hue in degrees at `one` rather
-    // than in turns: `h*6 < 1` becomes `h < 60deg`, and the fraction
-    // `h*6` becomes `h/60`, which is the same number without ever
-    // holding a value larger than a turn.
-    let hh: i32 = wrap_to(h, 360000000);
-    if hh < 60000000 {
-        return m1 + mul_one(m2 - m1, hh / 60);
-    }
-    if hh < 180000000 {
-        return m2;
-    }
-    if hh < 240000000 {
-        return m1 + mul_one(m2 - m1, (240000000 - hh) / 60);
-    }
-    return m1;
-}
-pub fn hsl_function(mut out: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, i: i32, n: i32) -> i32 {
-    // `hsl(…)` and `hsla(…)`, in both syntaxes.
-    // 
-    // SATURATION AND LIGHTNESS MUST BE PERCENTAGES. Color 4 also
-    // accepts bare numbers for them; Color 3 does not, and `hsl(0, 0,
-    // 0)` being invalid is what the corpus here checks. Widening this
-    // is a Color 4 change and belongs with the rest of Color 4.
-    let a1: i32 = no_space(toks, i, n);
-    if a1 >= n {
-        return ck_none();
-    }
-    let hue: i32 = angle_degrees(b, toks, a1);
-    if hue < 0 {
-        return ck_none();
-    }
-    let sep1: i32 = comma_at(toks, a1 + 3, n);
-    let a2: i32 = next_channel(toks, a1 + 3, n, sep1, 0);
-    if a2 < 0 {
-        return ck_none();
-    }
-    if chan_kind(toks, a2) != 1 {
-        return ck_none();
-    }
-    let sat: i32 = clamp_one(round_div(chan_value(b, toks, a2), 100));
-    let sep2: i32 = comma_at(toks, a2 + 3, n);
-    let a3: i32 = next_channel(toks, a2 + 3, n, sep2, 0);
-    if a3 < 0 {
-        return ck_none();
-    }
-    if chan_kind(toks, a3) != 1 {
-        return ck_none();
-    }
-    if both_or_neither(sep1, sep2) != 1 {
-        return ck_none();
-    }
-    let light: i32 = clamp_one(round_div(chan_value(b, toks, a3), 100));
-    let alpha: i32 = tail_alpha(b, toks, a3 + 3, n, sep1);
-    if alpha < 0 {
-        return ck_none();
-    }
-    let m2: i32 = hsl_m2(light, sat);
-    let m1: i32 = (2 * light) - m2;
-    return push_rgba(out, hsl_chan(m1, m2, hue + 120000000), hsl_chan(m1, m2, hue), hsl_chan(m1, m2, hue - 120000000), alpha);
-}
-pub(crate) fn hsl_m2(light: i32, sat: i32) -> i32 {
-    // `l <= 0.5 ? l * (s + 1) : l + s - l * s`.
-    if light <= (one() / 2) {
-        return mul_one(light, sat + one());
-    }
-    return (light + sat) - mul_one(light, sat);
-}
-pub(crate) fn hsl_chan(m1: i32, m2: i32, h: i32) -> i32 {
-    // A channel is a fraction of one, and `channel-from-number` wants
-    // a number of 255ths, so the scale changes here and only here.
-    return clamp255(round_div(hue_channel(m1, m2, h) * 255, one()));
-}
-pub(crate) fn hwb_amount(b: &[u8], toks: &mut crate::port::Cells, j: i32) -> i32 {
-    // A white or black amount as a fraction of one, or -1.
-    // 
-    // A BARE NUMBER IS A PERCENTAGE HERE, not a fraction: `hwb(90 30
-    // 50)` is `hwb(90 30% 50%)` and not `hwb(90 3000% 5000%)`. Color 4
-    // widened these the same way it widened `hsl()`'s, and the scale
-    // the number is read at is the percentage's.
-    // 
-    // AND IT IS NOT CLAMPED, which is the difference between
-    // `hwb(0 200% 100%)` being the grey two thirds of the way up and
-    // being the grey halfway up. The spec's algorithm divides the
-    // white by the white plus the black, and clamping first throws the
-    // RATIO away. -1 stays the refusal, so a lone `-1` in the arena
-    // would be ambiguous -- it cannot arise, because a percentage of
-    // one millionth of a percent still reads as 0 or less.
-    let kind: i32 = chan_kind(toks, j);
-    if kind < 0 {
-        return -2;
-    }
-    return round_div(chan_value(b, toks, j), 100);
-}
-pub fn hwb_function(mut out: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, i: i32, n: i32) -> i32 {
-    let a1: i32 = no_space(toks, i, n);
-    if a1 >= n {
-        return ck_none();
-    }
-    let hue: i32 = angle_degrees(b, toks, a1);
-    if hue < 0 {
-        return ck_none();
-    }
-    if comma_at(toks, a1 + 3, n) >= 0 {
-        return ck_none();
-    }
-    let a2: i32 = next_channel(toks, a1 + 3, n, -1, 0);
-    if a2 < 0 {
-        return ck_none();
-    }
-    let w: i32 = hwb_amount(b, toks, a2);
-    if w == -2 {
-        return ck_none();
-    }
-    if comma_at(toks, a2 + 3, n) >= 0 {
-        return ck_none();
-    }
-    let a3: i32 = next_channel(toks, a2 + 3, n, -1, 0);
-    if a3 < 0 {
-        return ck_none();
-    }
-    let bk: i32 = hwb_amount(b, toks, a3);
-    if bk == -2 {
-        return ck_none();
-    }
-    let alpha: i32 = tail_alpha(b, toks, a3 + 3, n, -1);
-    if alpha < 0 {
-        return ck_none();
-    }
-    if (w + bk) >= one() {
-        let grey: i32 = clamp255(round_div(div_one(w, w + bk) * 255, one()));
-        return push_rgba(out, grey, grey, grey, alpha);
-    } else {
-        return push_rgba(out, hwb_chan(w, bk, hue + 120000000), hwb_chan(w, bk, hue), hwb_chan(w, bk, hue - 120000000), alpha);
-    }
-}
-pub(crate) fn hwb_chan(w: i32, bk: i32, h: i32) -> i32 {
-    // One channel: the pure hue scaled by what the white and the black
-    // leave, with the white added back. The pure hue is `hsl(H 100%
-    // 50%)`, whose `m1` is 0 and whose `m2` is one, so `hue-channel`
-    // answers it directly.
-    let pure: i32 = hue_channel(0, one(), h);
-    let room: i32 = one() - (w + bk);
-    return clamp255(round_div((mul_one(pure, room) + w) * 255, one()));
-}
-pub fn probe(mut out: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells) -> i32 {
-    // One number for the identity gate: the kind and all four channels
-    // of whatever colour the caller's source is.
-    // 
-    // The gate feeds it `hsla(2.0943951024rad, 75%, 50%, 0.8)`, which
-    // is chosen to walk the whole path -- an angle in radians through
-    // `scaled-quot`, percentages through `mul-one`, and an alpha -- so
-    // that a target whose integer division rounds differently is
-    // caught by one line of output rather than by a corpus run the
-    // other three targets cannot do.
-    let k: i32 = parse_color(out, b, toks);
-    if k != ck_rgba() {
-        return k;
-    }
-    return (((((((k * 31) + crate::port::cells_at(out, 0)) * 31) + crate::port::cells_at(out, 1)) * 31) + crate::port::cells_at(out, 2)) * 31) + crate::port::cells_at(out, 3);
 }
 pub fn lk_none() -> i32 {
     return 0;
@@ -1847,9 +1112,55 @@ pub(crate) fn math_name(b: &[u8], toks: &mut crate::port::Cells, i: i32) -> i32 
     }
     return -1;
 }
+pub(crate) fn pi_byte(k: i32) -> i32 {
+    if k == 0 {
+        return 112;
+    }
+    return 105;
+}
+pub(crate) fn inf_byte(k: i32) -> i32 {
+    if k == 0 {
+        return 105;
+    }
+    if k == 1 {
+        return 110;
+    }
+    if k == 2 {
+        return 102;
+    }
+    if k == 3 {
+        return 105;
+    }
+    if k == 4 {
+        return 110;
+    }
+    if k == 5 {
+        return 105;
+    }
+    if k == 6 {
+        return 116;
+    }
+    return 121;
+}
+pub(crate) fn neginf_byte(k: i32) -> i32 {
+    if k == 0 {
+        return 45;
+    }
+    return inf_byte(k - 1);
+}
+pub(crate) fn nan_byte(k: i32) -> i32 {
+    if k == 0 {
+        return 110;
+    }
+    if k == 1 {
+        return 97;
+    }
+    return 110;
+}
 pub(crate) fn long_byte(which: i32, k: i32) -> i32 {
-    // The longer names, spelled out: `clamp`, `round`, and `round`'s
-    // three strategies that are not the default.
+    // The longer names, spelled out: `clamp`, `round`, `round`'s three
+    // strategies that are not the default, and CSS Values 4's four
+    // math constants.
     if which == 0 {
         return clamp_byte(k);
     }
@@ -1865,7 +1176,22 @@ pub(crate) fn long_byte(which: i32, k: i32) -> i32 {
     if which == 4 {
         return down_byte(k);
     }
-    return up_byte(k);
+    if which == 5 {
+        return up_byte(k);
+    }
+    if which == 6 {
+        return 101;
+    }
+    if which == 7 {
+        return pi_byte(k);
+    }
+    if which == 8 {
+        return inf_byte(k);
+    }
+    if which == 9 {
+        return neginf_byte(k);
+    }
+    return nan_byte(k);
 }
 pub(crate) fn clamp_byte(k: i32) -> i32 {
     if k == 0 {
@@ -1975,6 +1301,54 @@ pub(crate) fn span_is_word(b: &[u8], at: i32, end: i32, size: i32, which: i32) -
         return 0;
     }
     return 1;
+}
+pub(crate) fn const_kind(b: &[u8], toks: &mut crate::port::Cells, i: i32) -> i32 {
+    // Which of CSS Values 4's math constants an ident is, or 0.
+    // 
+    // `-infinity` IS ONE IDENT and not a negated one: the tokenizer
+    // takes `-` followed by a name-start character as the beginning of
+    // a name, so there is no minus for the shunting yard to see.
+    let at: i32 = crate::port::cells_at(toks, i + 1);
+    let end: i32 = at + crate::port::cells_at(toks, i + 2);
+    if span_is_word(b, at, end, 1, 6) == 1 {
+        return 1;
+    }
+    if span_is_word(b, at, end, 2, 7) == 1 {
+        return 2;
+    }
+    if span_is_word(b, at, end, 8, 8) == 1 {
+        return 3;
+    }
+    if span_is_word(b, at, end, 9, 9) == 1 {
+        return 4;
+    }
+    if span_is_word(b, at, end, 3, 10) == 1 {
+        return 5;
+    }
+    return 0;
+}
+pub(crate) fn const_value(kind: i32) -> i32 {
+    // At `one`, the scale every number in a math program is held at.
+    // 
+    // AN INFINITY SATURATES AT THE ENGINE'S LIMIT, which SPEC 7 says
+    // in those words: an i32 has no infinity, and the alternative to
+    // saturating is a float in the middle of every length, which would
+    // cost the identity gate. `px-limit` is that limit and is the one
+    // `div-one` already saturates at, so an infinity written out and an
+    // infinity arrived at by dividing agree.
+    if kind == 1 {
+        return 2718282;
+    }
+    if kind == 2 {
+        return 3141593;
+    }
+    if kind == 3 {
+        return px_limit();
+    }
+    if kind == 4 {
+        return 0 - px_limit();
+    }
+    return 0;
 }
 pub(crate) fn word_is(b: &[u8], toks: &mut crate::port::Cells, i: i32, size: i32, which: i32) -> i32 {
     // A FUNCTION token's name -- its span less the `(`.
@@ -2176,11 +1550,23 @@ pub(crate) fn run_math(mut prog: &mut crate::port::Cells, mut ops: &mut crate::p
                 crate::port::cells_push(ops, 1);
                 i += 3;
             } else if k == ct_ident() {
-                let past: i32 = take_strategy(b, toks, ops, i, n);
-                if past < 0 {
-                    return 0;
+                let c: i32 = const_kind(b, toks, i);
+                if c > 0 {
+                    if c == 5 {
+                        return 0;
+                    }
+                    crate::port::cells_push(prog, pg_dim());
+                    crate::port::cells_push(prog, const_value(c));
+                    crate::port::cells_push(prog, lk_number());
+                    i += 3;
+                    want = 1;
+                } else {
+                    let past: i32 = take_strategy(b, toks, ops, i, n);
+                    if past < 0 {
+                        return 0;
+                    }
+                    i = past;
                 }
-                i = past;
             } else if k == ct_lparen() {
                 crate::port::cells_push(ops, mo_lparen());
                 crate::port::cells_push(ops, 1);
@@ -2684,4 +2070,817 @@ pub(crate) fn eval_unary(mut stack: &mut crate::port::Cells, op: i32) -> i32 {
     }
     push_entry(stack, ev_number(), 0);
     return 1;
+}
+pub fn ck_none() -> i32 {
+    return 0;
+}
+pub fn ck_rgba() -> i32 {
+    return 1;
+}
+pub fn ck_current() -> i32 {
+    return 2;
+}
+pub(crate) fn clamp255(v: i32) -> i32 {
+    if v < 0 {
+        return 0;
+    }
+    if v > 255 {
+        return 255;
+    }
+    return v;
+}
+pub fn channel_from_number(v: i32) -> i32 {
+    // An rgb() channel written as a number: already 0..255, rounded.
+    return clamp255(round_div(v, one()));
+}
+pub fn channel_from_percent(v: i32) -> i32 {
+    // And as a percentage: `100%` is 255, and the rounding is the same
+    // half-away-from-zero everywhere.
+    // 
+    // THE DIVISION IS IN TWO STEPS TO STAY INSIDE AN I32: `100%` is
+    // `100 * one`, and multiplying that by 255 before dividing would
+    // not fit. Dividing by 100 first leaves a percentage as a plain
+    // fraction at `one`, and the rest is the number path.
+    // 
+    // AND CLAMPED BEFORE THE MULTIPLY, not after: `1400%` is a legal
+    // thing to write and `14 * one * 255` is not an i32. Clamping the
+    // fraction first makes the overflow unreachable rather than
+    // unlikely.
+    return clamp255(round_div(clamp_one(round_div(v, 100)) * 255, one()));
+}
+pub fn alpha_from_number(v: i32) -> i32 {
+    // `one` over `alpha-one` is ten, and dividing by it directly is
+    // what fits: `v * alpha-one` overflows an i32 above 0.02.
+    let a: i32 = round_div(v, one() / alpha_one());
+    if a < 0 {
+        return 0;
+    }
+    if a > alpha_one() {
+        return alpha_one();
+    }
+    return a;
+}
+pub fn alpha_from_percent(v: i32) -> i32 {
+    // Likewise: a percentage at `one` is a thousand times an alpha.
+    let a: i32 = round_div(v, 100 * (one() / alpha_one()));
+    if a < 0 {
+        return 0;
+    }
+    if a > alpha_one() {
+        return alpha_one();
+    }
+    return a;
+}
+pub(crate) fn name_cmp(b: &[u8], at: i32, end: i32, row: i32) -> i32 {
+    // The lowercased name at `at` against colour row `row`.
+    // 
+    // DECODED AS IT GOES, never materialised: `b\6C ack` is `black`
+    // and a raw byte comparison would say it is not. This is the same
+    // decision the selector matcher made for the same reason, and it
+    // uses the tokenizer's own `name-cp`/`name-next` so that what
+    // counts as an escape is decided in exactly one place.
+    // 
+    // A non-ASCII code point compares above every byte in the table,
+    // which keeps the ordering total and so keeps the binary search
+    // honest.
+    let off: i32 = COLOR_ROWS[(row * 6 + 0) as usize];
+    let want: i32 = COLOR_ROWS[(row * 6 + 1) as usize];
+    let mut j: i32 = at;
+    let mut k: i32 = 0;
+    while j < end {
+        if k >= want {
+            return 1;
+        }
+        let a: i32 = fold(name_cp(b, j, end));
+        let c: i32 = COLOR_NAME_BYTES[(off + k) as usize];
+        if a < c {
+            return -1;
+        }
+        if a > c {
+            return 1;
+        }
+        j = name_next(b, j, end);
+        k += 1;
+    }
+    if k < want {
+        return -1;
+    }
+    return 0;
+}
+pub fn color_keyword(b: &[u8], at: i32, end: i32) -> i32 {
+    // The row for a named colour, or -1. A binary search, because the
+    // table is generated sorted and there are four hundred of them.
+    let mut lo: i32 = 0;
+    let mut hi: i32 = 421;
+    while lo < hi {
+        let mid: i32 = lo + ((hi - lo) / 2);
+        let c: i32 = name_cmp(b, at, end, mid);
+        if c == 0 {
+            return mid;
+        }
+        if c < 0 {
+            hi = mid;
+        } else {
+            lo = mid + 1;
+        }
+    }
+    return -1;
+}
+pub(crate) fn hexval(c: i32) -> i32 {
+    if c >= 48 {
+        if c <= 57 {
+            return c - 48;
+        }
+    }
+    if c >= 97 {
+        if c <= 102 {
+            return (c - 97) + 10;
+        }
+    }
+    if c >= 65 {
+        if c <= 70 {
+            return (c - 65) + 10;
+        }
+    }
+    return -1;
+}
+pub(crate) fn hex_ok(b: &[u8], at: i32, span: i32) -> i32 {
+    let mut k: i32 = 0;
+    while k < span {
+        if hexval(crate::port::blob_u8(b, at + k)) < 0 {
+            return 0;
+        }
+        k += 1;
+    }
+    return 1;
+}
+pub(crate) fn hex2(b: &[u8], at: i32, k: i32) -> i32 {
+    return (hexval(crate::port::blob_u8(b, at + (k * 2))) * 16) + hexval(crate::port::blob_u8(b, at + ((k * 2) + 1)));
+}
+pub(crate) fn hex1(b: &[u8], at: i32, k: i32) -> i32 {
+    // A short hex digit is DOUBLED, not shifted: `#abc` is `#aabbcc`,
+    // so `a` is 0xaa and not 0xa0.
+    let v: i32 = hexval(crate::port::blob_u8(b, at + k));
+    return (v * 16) + v;
+}
+pub fn hex_color(mut out: &mut crate::port::Cells, b: &[u8], at: i32, span: i32) -> i32 {
+    // `#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`. Any other length is not
+    // a colour, which is why `#0000ff0` is nothing rather than a
+    // truncation.
+    if hex_ok(b, at, span) == 0 {
+        return ck_none();
+    }
+    if span == 3 {
+        return push_rgba(out, hex1(b, at, 0), hex1(b, at, 1), hex1(b, at, 2), alpha_one());
+    }
+    if span == 4 {
+        return push_rgba(out, hex1(b, at, 0), hex1(b, at, 1), hex1(b, at, 2), round_div(hex1(b, at, 3) * alpha_one(), 255));
+    }
+    if span == 6 {
+        return push_rgba(out, hex2(b, at, 0), hex2(b, at, 1), hex2(b, at, 2), alpha_one());
+    }
+    if span == 8 {
+        return push_rgba(out, hex2(b, at, 0), hex2(b, at, 1), hex2(b, at, 2), round_div(hex2(b, at, 3) * alpha_one(), 255));
+    }
+    return ck_none();
+}
+pub(crate) fn push_rgba(mut out: &mut crate::port::Cells, r: i32, g: i32, bl: i32, a: i32) -> i32 {
+    crate::port::cells_push(out, r);
+    crate::port::cells_push(out, g);
+    crate::port::cells_push(out, bl);
+    crate::port::cells_push(out, a);
+    return ck_rgba();
+}
+pub(crate) fn comma_at(toks: &mut crate::port::Cells, i: i32, n: i32) -> i32 {
+    // Past a comma, or -1. The LEGACY syntax uses them and the modern
+    // one uses spaces; `rgb(1 2 3)` and `rgb(1, 2, 3)` are both valid
+    // and `rgb(1, 2 3)` is not -- so which one it is has to be decided
+    // once and held to.
+    let j: i32 = no_space(toks, i, n);
+    if j >= n {
+        return -1;
+    }
+    if crate::port::cells_at(toks, j) != ct_comma() {
+        return -1;
+    }
+    return j + 3;
+}
+pub(crate) fn comp_end(toks: &mut crate::port::Cells, i: i32, n: i32) -> i32 {
+    // Past ONE component value. A function runs to its matching `)`,
+    // and everything else is a single token -- the flags a number or a
+    // dimension carries are skipped by `no-space`, which every caller
+    // goes through next.
+    if crate::port::cells_at(toks, i) == ct_function() {
+        let shut: i32 = matching_paren(toks, i, n);
+        if shut < 0 {
+            return n;
+        }
+        return shut + 3;
+    }
+    return i + 3;
+}
+pub(crate) fn chan_math(mut mprog: &mut crate::port::Cells, mut mops: &mut crate::port::Cells, mut mstack: &mut crate::port::Cells, mctx: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, j: i32, n: i32) -> i32 {
+    // A math function standing where a colour component goes: the
+    // sort it answers, with the value left on `mstack` for
+    // `math-value` to read.
+    crate::port::cells_drop(mprog, 0);
+    crate::port::cells_drop(mops, 0);
+    crate::port::cells_drop(mstack, 0);
+    let end: i32 = comp_end(toks, j, n);
+    if parse_math_range(mprog, mops, b, toks, j, end) == 0 {
+        return ev_invalid();
+    }
+    return eval_math(mstack, mprog, mctx);
+}
+pub(crate) fn chan_kind(mut mprog: &mut crate::port::Cells, mut mops: &mut crate::port::Cells, mut mstack: &mut crate::port::Cells, mctx: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, j: i32, n: i32) -> i32 {
+    // 0 for a number, 1 for a percentage, -1 for neither.
+    // 
+    // A MATH FUNCTION COUNTS AS A NUMBER, and only as a number. The
+    // math layer has two sorts, number and length, and a percentage
+    // inside a `calc()` resolves against a BASIS -- a colour channel's
+    // basis is its own range, which nothing has told the math layer
+    // about. So `rgb(calc(50%), 0%, 0%)` is refused rather than
+    // guessed at, and the roadmap says so; the corpus reaches none of
+    // them.
+    // 
+    // IT IS EVALUATED TWICE, once here for its sort and once in
+    // `chan-value` for its value. kin has no tuple, and leaving the
+    // answer on a shared stack for the next call to find would be a
+    // coupling neither function could show a reader. What it costs is
+    // a second pass over a program of a dozen cells.
+    let k: i32 = crate::port::cells_at(toks, j);
+    if k == ct_number() {
+        return 0;
+    }
+    if k == ct_percentage() {
+        return 1;
+    }
+    if k != ct_function() {
+        return -1;
+    }
+    if chan_math(mprog, mops, mstack, mctx, b, toks, j, n) != ev_number() {
+        return -1;
+    }
+    return 0;
+}
+pub(crate) fn chan_value(mut mprog: &mut crate::port::Cells, mut mops: &mut crate::port::Cells, mut mstack: &mut crate::port::Cells, mctx: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, j: i32, n: i32) -> i32 {
+    let k: i32 = crate::port::cells_at(toks, j);
+    if k == ct_function() {
+        if chan_math(mprog, mops, mstack, mctx, b, toks, j, n) != ev_number() {
+            return 0;
+        }
+        return math_value(mstack);
+    }
+    let span: i32 = crate::port::cells_at(toks, j + 2);
+    let at: i32 = crate::port::cells_at(toks, j + 1);
+    if k == ct_percentage() {
+        return number_value(b, at, span - 1);
+    }
+    return number_value(b, at, span);
+}
+pub fn rgb_function(mut out: &mut crate::port::Cells, mut mprog: &mut crate::port::Cells, mut mops: &mut crate::port::Cells, mut mstack: &mut crate::port::Cells, mctx: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, i: i32, n: i32, legacy: i32) -> i32 {
+    // `rgb(…)` and `rgba(…)`, in both syntaxes. Answers the kind.
+    // 
+    // ALL THREE CHANNELS MUST AGREE about number or percentage, which
+    // the spec requires for the legacy syntax and which `rgb(0, 0%,
+    // 0)` violates -- a mixture is not a colour.
+    let a1: i32 = no_space(toks, i, n);
+    if a1 >= n {
+        return ck_none();
+    }
+    let kind: i32 = chan_kind(mprog, mops, mstack, mctx, b, toks, a1, n);
+    if kind < 0 {
+        return ck_none();
+    }
+    let c1: i32 = chan_value(mprog, mops, mstack, mctx, b, toks, a1, n);
+    let e1: i32 = comp_end(toks, a1, n);
+    let sep1: i32 = comma_at(toks, e1, n);
+    let a2: i32 = next_channel(toks, e1, n, sep1, legacy);
+    if a2 < 0 {
+        return ck_none();
+    }
+    if chan_kind(mprog, mops, mstack, mctx, b, toks, a2, n) != kind {
+        return ck_none();
+    }
+    let c2: i32 = chan_value(mprog, mops, mstack, mctx, b, toks, a2, n);
+    let e2: i32 = comp_end(toks, a2, n);
+    let sep2: i32 = comma_at(toks, e2, n);
+    let a3: i32 = next_channel(toks, e2, n, sep2, legacy);
+    if a3 < 0 {
+        return ck_none();
+    }
+    if chan_kind(mprog, mops, mstack, mctx, b, toks, a3, n) != kind {
+        return ck_none();
+    }
+    if both_or_neither(sep1, sep2) != 1 {
+        return ck_none();
+    }
+    let c3: i32 = chan_value(mprog, mops, mstack, mctx, b, toks, a3, n);
+    let e3: i32 = comp_end(toks, a3, n);
+    let alpha: i32 = tail_alpha(mprog, mops, mstack, mctx, b, toks, e3, n, sep1);
+    if alpha < 0 {
+        return ck_none();
+    }
+    return push_rgba(out, to_chan(c1, kind), to_chan(c2, kind), to_chan(c3, kind), alpha);
+}
+pub(crate) fn to_chan(v: i32, kind: i32) -> i32 {
+    if kind == 1 {
+        return channel_from_percent(v);
+    }
+    return channel_from_number(v);
+}
+pub(crate) fn both_or_neither(a: i32, c: i32) -> i32 {
+    if a < 0 {
+        if c < 0 {
+            return 1;
+        }
+        return 0;
+    }
+    if c < 0 {
+        return 0;
+    }
+    return 1;
+}
+pub(crate) fn next_channel(toks: &mut crate::port::Cells, after: i32, n: i32, sep: i32, legacy: i32) -> i32 {
+    // Where the next channel begins: past a comma if there was one,
+    // past whitespace otherwise.
+    if sep >= 0 {
+        let past: i32 = no_space(toks, sep, n);
+        if past >= n {
+            return -1;
+        }
+        return past;
+    }
+    let j: i32 = no_space(toks, after, n);
+    if j >= n {
+        return -1;
+    }
+    return j;
+}
+pub(crate) fn tail_alpha(mut mprog: &mut crate::port::Cells, mut mops: &mut crate::port::Cells, mut mstack: &mut crate::port::Cells, mctx: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, after: i32, n: i32, sep1: i32) -> i32 {
+    // The alpha, or `alpha-one` when there is none. -1 for a tail that
+    // is not one: a fourth channel needs a `,` in the legacy syntax and
+    // a `/` in the modern one, and anything else in the parentheses
+    // means the whole function is not a colour.
+    let j: i32 = no_space(toks, after, n);
+    if j >= n {
+        return alpha_one();
+    }
+    if sep1 >= 0 {
+        if crate::port::cells_at(toks, j) != ct_comma() {
+            return -1;
+        }
+        return alpha_at(mprog, mops, mstack, mctx, b, toks, j + 3, n);
+    }
+    if crate::port::cells_at(toks, j) != ct_delim() {
+        return -1;
+    }
+    if crate::port::cells_at(toks, j + 2) != 1 {
+        return -1;
+    }
+    if crate::port::blob_u8(b, crate::port::cells_at(toks, j + 1)) != 47 {
+        return -1;
+    }
+    return alpha_at(mprog, mops, mstack, mctx, b, toks, j + 3, n);
+}
+pub(crate) fn alpha_at(mut mprog: &mut crate::port::Cells, mut mops: &mut crate::port::Cells, mut mstack: &mut crate::port::Cells, mctx: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, i: i32, n: i32) -> i32 {
+    let j: i32 = no_space(toks, i, n);
+    if j >= n {
+        return -1;
+    }
+    let kind: i32 = chan_kind(mprog, mops, mstack, mctx, b, toks, j, n);
+    if kind < 0 {
+        return -1;
+    }
+    let end: i32 = comp_end(toks, j, n);
+    if no_space(toks, end, n) != n {
+        return -1;
+    }
+    if kind == 1 {
+        return alpha_from_percent(chan_value(mprog, mops, mstack, mctx, b, toks, j, n));
+    }
+    return alpha_from_number(chan_value(mprog, mops, mstack, mctx, b, toks, j, n));
+}
+pub(crate) fn name_eq4(b: &[u8], at: i32, end: i32, want: i32, a: i32, c: i32, d: i32, e: i32) -> i32 {
+    // A decoded name of up to four code points, lowercased. Decoded
+    // for the same reason `name-cmp` is: `rgb` may be written `\72 gb`.
+    let mut j: i32 = at;
+    let mut k: i32 = 0;
+    while j < end {
+        if k >= want {
+            return 0;
+        }
+        let cp: i32 = fold(name_cp(b, j, end));
+        if k == 0 {
+            if cp != a {
+                return 0;
+            }
+        }
+        if k == 1 {
+            if cp != c {
+                return 0;
+            }
+        }
+        if k == 2 {
+            if cp != d {
+                return 0;
+            }
+        }
+        if k == 3 {
+            if cp != e {
+                return 0;
+            }
+        }
+        j = name_next(b, j, end);
+        k += 1;
+    }
+    if k != want {
+        return 0;
+    }
+    return 1;
+}
+pub(crate) fn matching_paren(toks: &mut crate::port::Cells, i: i32, n: i32) -> i32 {
+    // The `)` that closes the function token at `i`, or -1.
+    // 
+    // A FUNCTION TOKEN IS AN OPENING PAREN in the tokenizer's output --
+    // `rgb(` is one token -- so the depth starts at one and `calc(` on
+    // the way through raises it again. Without this, a colour function
+    // would read its own `)` as a channel and refuse every colour.
+    let mut j: i32 = i + 3;
+    let mut depth: i32 = 1;
+    while j < n {
+        let k: i32 = crate::port::cells_at(toks, j);
+        if k == ct_function() {
+            depth += 1;
+        }
+        if k == ct_lparen() {
+            depth += 1;
+        }
+        if k == ct_rparen() {
+            depth -= 1;
+            if depth == 0 {
+                return j;
+            }
+        }
+        j += 3;
+    }
+    return -1;
+}
+pub fn parse_color(mut out: &mut crate::port::Cells, mut mprog: &mut crate::port::Cells, mut mops: &mut crate::port::Cells, mut mstack: &mut crate::port::Cells, mut mctx: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells) -> i32 {
+    // A whole colour value. Answers the kind and, for an rgba, pushes
+    // `r g b a` -- alpha at `alpha-one`.
+    // 
+    // `currentcolor` IS NOT A COLOUR, it is a reference to the
+    // inherited one, so it gets a kind rather than a sentinel triple.
+    // A print engine still has to resolve it, just not here.
+    crate::port::cells_drop(mctx, 0);
+    let mut c: i32 = 0;
+    while c < ctx_size() {
+        crate::port::cells_push(mctx, 0);
+        c += 1;
+    }
+    let n: i32 = crate::port::cells_len(toks);
+    let i: i32 = no_space(toks, 0, n);
+    if i >= n {
+        return ck_none();
+    }
+    let k: i32 = crate::port::cells_at(toks, i);
+    if k == ct_ident() {
+        if no_space(toks, i + 3, n) != n {
+            return ck_none();
+        }
+        if fn_name_is_ident(b, toks, i) == 1 {
+            return ck_current();
+        }
+        let row: i32 = color_keyword(b, crate::port::cells_at(toks, i + 1), crate::port::cells_at(toks, i + 1) + crate::port::cells_at(toks, i + 2));
+        if row < 0 {
+            return ck_none();
+        }
+        return push_rgba(out, COLOR_ROWS[(row * 6 + 2) as usize], COLOR_ROWS[(row * 6 + 3) as usize], COLOR_ROWS[(row * 6 + 4) as usize], COLOR_ROWS[(row * 6 + 5) as usize]);
+    }
+    if k == ct_hash() {
+        if no_space(toks, i + 3, n) != n {
+            return ck_none();
+        }
+        return hex_color(out, b, crate::port::cells_at(toks, i + 1) + 1, crate::port::cells_at(toks, i + 2) - 1);
+    }
+    if k == ct_function() {
+        let shut: i32 = matching_paren(toks, i, n);
+        if shut < 0 {
+            return ck_none();
+        }
+        if no_space(toks, shut + 3, n) != n {
+            return ck_none();
+        }
+        if fn_name_is(b, toks, i, 3, 114, 103, 98, -1) == 1 {
+            return rgb_function(out, mprog, mops, mstack, mctx, b, toks, i + 3, shut, 0);
+        }
+        if fn_name_is(b, toks, i, 4, 114, 103, 98, 97) == 1 {
+            return rgb_function(out, mprog, mops, mstack, mctx, b, toks, i + 3, shut, 0);
+        }
+        if fn_name_is(b, toks, i, 3, 104, 115, 108, -1) == 1 {
+            return hsl_function(out, mprog, mops, mstack, mctx, b, toks, i + 3, shut);
+        }
+        if fn_name_is(b, toks, i, 4, 104, 115, 108, 97) == 1 {
+            return hsl_function(out, mprog, mops, mstack, mctx, b, toks, i + 3, shut);
+        }
+        if fn_name_is(b, toks, i, 3, 104, 119, 98, -1) == 1 {
+            return hwb_function(out, mprog, mops, mstack, mctx, b, toks, i + 3, shut);
+        }
+        return ck_none();
+    }
+    return ck_none();
+}
+pub(crate) fn fn_name_is_ident(b: &[u8], toks: &mut crate::port::Cells, i: i32) -> i32 {
+    // `currentcolor`, which is twelve code points and so is spelled
+    // out rather than compared through the four-byte helper.
+    let at: i32 = crate::port::cells_at(toks, i + 1);
+    let end: i32 = at + crate::port::cells_at(toks, i + 2);
+    let mut j: i32 = at;
+    let mut k: i32 = 0;
+    while j < end {
+        if k >= 12 {
+            return 0;
+        }
+        if fold(name_cp(b, j, end)) != current_byte(k) {
+            return 0;
+        }
+        j = name_next(b, j, end);
+        k += 1;
+    }
+    if k != 12 {
+        return 0;
+    }
+    return 1;
+}
+pub(crate) fn current_byte(k: i32) -> i32 {
+    if k == 0 {
+        return 99;
+    }
+    if k == 1 {
+        return 117;
+    }
+    if k == 2 {
+        return 114;
+    }
+    if k == 3 {
+        return 114;
+    }
+    if k == 4 {
+        return 101;
+    }
+    if k == 5 {
+        return 110;
+    }
+    if k == 6 {
+        return 116;
+    }
+    if k == 7 {
+        return 99;
+    }
+    if k == 8 {
+        return 111;
+    }
+    if k == 9 {
+        return 108;
+    }
+    if k == 10 {
+        return 111;
+    }
+    return 114;
+}
+pub(crate) fn clamp_one(v: i32) -> i32 {
+    if v < 0 {
+        return 0;
+    }
+    if v > one() {
+        return one();
+    }
+    return v;
+}
+pub(crate) fn wrap_to(v: i32, period: i32) -> i32 {
+    // `v` into `[0, period)`. `%` truncates toward zero in all four
+    // languages, so a negative needs one addition and never two.
+    let mut w: i32 = v % period;
+    if w < 0 {
+        w += period;
+    }
+    return w;
+}
+pub(crate) fn unit_is(b: &[u8], toks: &mut crate::port::Cells, j: i32, size: i32, a: i32, c: i32, d: i32, e: i32) -> i32 {
+    // A dimension's unit token, which follows the dimension.
+    if (j + 3) >= crate::port::cells_len(toks) {
+        return 0;
+    }
+    if crate::port::cells_at(toks, j + 3) != ct_unit() {
+        return 0;
+    }
+    let at: i32 = crate::port::cells_at(toks, j + 4);
+    return name_eq4(b, at, at + crate::port::cells_at(toks, j + 5), size, a, c, d, e);
+}
+pub fn angle_degrees(b: &[u8], toks: &mut crate::port::Cells, j: i32) -> i32 {
+    // An angle in degrees at `one`, wrapped into a full turn, or the
+    // sentinel -1 -- which a wrapped angle can never be, since it is in
+    // `[0, 360)`.
+    // 
+    // WRAPPING COMES FIRST, BEFORE ANY UNIT CONVERSION, because
+    // `400grad * 9 / 10` overflows an i32 and `0grad` does not. Every
+    // conversion below is applied to a value already inside one turn.
+    // 
+    // A MATH FUNCTION IS NOT A HUE YET. `calc(50deg + 10deg)` has a
+    // type nome does not have -- there is no angle in the math layer,
+    // only a number and a length -- so a hue is read straight off its
+    // token. It is the same gap the roadmap's angle value type names,
+    // and it is why this function takes no arenas.
+    let k: i32 = crate::port::cells_at(toks, j);
+    if k == ct_number() {
+        return wrap_to(number_value(b, crate::port::cells_at(toks, j + 1), crate::port::cells_at(toks, j + 2)), 360000000);
+    }
+    if k != ct_dimension() {
+        return -1;
+    }
+    let v: i32 = number_value(b, crate::port::cells_at(toks, j + 1), crate::port::cells_at(toks, j + 2));
+    if unit_is(b, toks, j, 3, 100, 101, 103, -1) == 1 {
+        return wrap_to(v, 360000000);
+    }
+    if unit_is(b, toks, j, 4, 116, 117, 114, 110) == 1 {
+        return wrap_to(v, one()) * 360;
+    }
+    if unit_is(b, toks, j, 4, 103, 114, 97, 100) == 1 {
+        return round_div(wrap_to(v, 400000000), 10) * 9;
+    }
+    if unit_is(b, toks, j, 3, 114, 97, 100, -1) == 1 {
+        let num: i32 = wrap_to(v, 6283185) * 180;
+        return ((num / 3141593) * one()) + scaled_quot(num % 3141593, 3141593);
+    }
+    return -1;
+}
+pub(crate) fn hue_channel(m1: i32, m2: i32, h: i32) -> i32 {
+    // Color 3's `HUE-TO-RGB`, with the hue in degrees at `one` rather
+    // than in turns: `h*6 < 1` becomes `h < 60deg`, and the fraction
+    // `h*6` becomes `h/60`, which is the same number without ever
+    // holding a value larger than a turn.
+    let hh: i32 = wrap_to(h, 360000000);
+    if hh < 60000000 {
+        return m1 + mul_one(m2 - m1, hh / 60);
+    }
+    if hh < 180000000 {
+        return m2;
+    }
+    if hh < 240000000 {
+        return m1 + mul_one(m2 - m1, (240000000 - hh) / 60);
+    }
+    return m1;
+}
+pub fn hsl_function(mut out: &mut crate::port::Cells, mut mprog: &mut crate::port::Cells, mut mops: &mut crate::port::Cells, mut mstack: &mut crate::port::Cells, mctx: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, i: i32, n: i32) -> i32 {
+    // `hsl(…)` and `hsla(…)`, in both syntaxes.
+    // 
+    // SATURATION AND LIGHTNESS MUST BE PERCENTAGES. Color 4 also
+    // accepts bare numbers for them; Color 3 does not, and `hsl(0, 0,
+    // 0)` being invalid is what the corpus here checks. Widening this
+    // is a Color 4 change and belongs with the rest of Color 4.
+    let a1: i32 = no_space(toks, i, n);
+    if a1 >= n {
+        return ck_none();
+    }
+    let hue: i32 = angle_degrees(b, toks, a1);
+    if hue < 0 {
+        return ck_none();
+    }
+    let e1: i32 = comp_end(toks, a1, n);
+    let sep1: i32 = comma_at(toks, e1, n);
+    let a2: i32 = next_channel(toks, e1, n, sep1, 0);
+    if a2 < 0 {
+        return ck_none();
+    }
+    if chan_kind(mprog, mops, mstack, mctx, b, toks, a2, n) != 1 {
+        return ck_none();
+    }
+    let sat: i32 = clamp_one(round_div(chan_value(mprog, mops, mstack, mctx, b, toks, a2, n), 100));
+    let e2: i32 = comp_end(toks, a2, n);
+    let sep2: i32 = comma_at(toks, e2, n);
+    let a3: i32 = next_channel(toks, e2, n, sep2, 0);
+    if a3 < 0 {
+        return ck_none();
+    }
+    if chan_kind(mprog, mops, mstack, mctx, b, toks, a3, n) != 1 {
+        return ck_none();
+    }
+    if both_or_neither(sep1, sep2) != 1 {
+        return ck_none();
+    }
+    let light: i32 = clamp_one(round_div(chan_value(mprog, mops, mstack, mctx, b, toks, a3, n), 100));
+    let e3: i32 = comp_end(toks, a3, n);
+    let alpha: i32 = tail_alpha(mprog, mops, mstack, mctx, b, toks, e3, n, sep1);
+    if alpha < 0 {
+        return ck_none();
+    }
+    let m2: i32 = hsl_m2(light, sat);
+    let m1: i32 = (2 * light) - m2;
+    return push_rgba(out, hsl_chan(m1, m2, hue + 120000000), hsl_chan(m1, m2, hue), hsl_chan(m1, m2, hue - 120000000), alpha);
+}
+pub(crate) fn hsl_m2(light: i32, sat: i32) -> i32 {
+    // `l <= 0.5 ? l * (s + 1) : l + s - l * s`.
+    if light <= (one() / 2) {
+        return mul_one(light, sat + one());
+    }
+    return (light + sat) - mul_one(light, sat);
+}
+pub(crate) fn hsl_chan(m1: i32, m2: i32, h: i32) -> i32 {
+    // A channel is a fraction of one, and `channel-from-number` wants
+    // a number of 255ths, so the scale changes here and only here.
+    return clamp255(round_div(hue_channel(m1, m2, h) * 255, one()));
+}
+pub(crate) fn hwb_amount(mut mprog: &mut crate::port::Cells, mut mops: &mut crate::port::Cells, mut mstack: &mut crate::port::Cells, mctx: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, j: i32, n: i32) -> i32 {
+    // A white or black amount as a fraction of one, or -1.
+    // 
+    // A BARE NUMBER IS A PERCENTAGE HERE, not a fraction: `hwb(90 30
+    // 50)` is `hwb(90 30% 50%)` and not `hwb(90 3000% 5000%)`. Color 4
+    // widened these the same way it widened `hsl()`'s, and the scale
+    // the number is read at is the percentage's.
+    // 
+    // AND IT IS NOT CLAMPED, which is the difference between
+    // `hwb(0 200% 100%)` being the grey two thirds of the way up and
+    // being the grey halfway up. The spec's algorithm divides the
+    // white by the white plus the black, and clamping first throws the
+    // RATIO away. -1 stays the refusal, so a lone `-1` in the arena
+    // would be ambiguous -- it cannot arise, because a percentage of
+    // one millionth of a percent still reads as 0 or less.
+    let kind: i32 = chan_kind(mprog, mops, mstack, mctx, b, toks, j, n);
+    if kind < 0 {
+        return -2;
+    }
+    return round_div(chan_value(mprog, mops, mstack, mctx, b, toks, j, n), 100);
+}
+pub fn hwb_function(mut out: &mut crate::port::Cells, mut mprog: &mut crate::port::Cells, mut mops: &mut crate::port::Cells, mut mstack: &mut crate::port::Cells, mctx: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, i: i32, n: i32) -> i32 {
+    let a1: i32 = no_space(toks, i, n);
+    if a1 >= n {
+        return ck_none();
+    }
+    let hue: i32 = angle_degrees(b, toks, a1);
+    if hue < 0 {
+        return ck_none();
+    }
+    let e1: i32 = comp_end(toks, a1, n);
+    if comma_at(toks, e1, n) >= 0 {
+        return ck_none();
+    }
+    let f1: i32 = comp_end(toks, a1, n);
+    let a2: i32 = next_channel(toks, f1, n, -1, 0);
+    if a2 < 0 {
+        return ck_none();
+    }
+    let w: i32 = hwb_amount(mprog, mops, mstack, mctx, b, toks, a2, n);
+    if w == -2 {
+        return ck_none();
+    }
+    let e2: i32 = comp_end(toks, a2, n);
+    if comma_at(toks, e2, n) >= 0 {
+        return ck_none();
+    }
+    let f2: i32 = comp_end(toks, a2, n);
+    let a3: i32 = next_channel(toks, f2, n, -1, 0);
+    if a3 < 0 {
+        return ck_none();
+    }
+    let bk: i32 = hwb_amount(mprog, mops, mstack, mctx, b, toks, a3, n);
+    if bk == -2 {
+        return ck_none();
+    }
+    let f3: i32 = comp_end(toks, a3, n);
+    let alpha: i32 = tail_alpha(mprog, mops, mstack, mctx, b, toks, f3, n, -1);
+    if alpha < 0 {
+        return ck_none();
+    }
+    if (w + bk) >= one() {
+        let grey: i32 = clamp255(round_div(div_one(w, w + bk) * 255, one()));
+        return push_rgba(out, grey, grey, grey, alpha);
+    } else {
+        return push_rgba(out, hwb_chan(w, bk, hue + 120000000), hwb_chan(w, bk, hue), hwb_chan(w, bk, hue - 120000000), alpha);
+    }
+}
+pub(crate) fn hwb_chan(w: i32, bk: i32, h: i32) -> i32 {
+    // One channel: the pure hue scaled by what the white and the black
+    // leave, with the white added back. The pure hue is `hsl(H 100%
+    // 50%)`, whose `m1` is 0 and whose `m2` is one, so `hue-channel`
+    // answers it directly.
+    let pure: i32 = hue_channel(0, one(), h);
+    let room: i32 = one() - (w + bk);
+    return clamp255(round_div((mul_one(pure, room) + w) * 255, one()));
+}
+pub fn probe(mut out: &mut crate::port::Cells, mut mprog: &mut crate::port::Cells, mut mops: &mut crate::port::Cells, mut mstack: &mut crate::port::Cells, mut mctx: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells) -> i32 {
+    // One number for the identity gate: the kind and all four channels
+    // of whatever colour the caller's source is.
+    // 
+    // The gate feeds it `hsla(2.0943951024rad, 75%, 50%, 0.8)`, which
+    // is chosen to walk the whole path -- an angle in radians through
+    // `scaled-quot`, percentages through `mul-one`, and an alpha -- so
+    // that a target whose integer division rounds differently is
+    // caught by one line of output rather than by a corpus run the
+    // other three targets cannot do.
+    let k: i32 = parse_color(out, mprog, mops, mstack, mctx, b, toks);
+    if k != ck_rgba() {
+        return k;
+    }
+    return (((((((k * 31) + crate::port::cells_at(out, 0)) * 31) + crate::port::cells_at(out, 1)) * 31) + crate::port::cells_at(out, 2)) * 31) + crate::port::cells_at(out, 3);
 }

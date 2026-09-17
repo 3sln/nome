@@ -1,0 +1,36 @@
+# Rows this harness does not score, each with the reason it cannot.
+#
+# SAME RULE AS EVERY OTHER EXCLUSIONS FILE HERE: an entry names a capability
+# nome does not have or a question the corpus asks of something other than
+# what is under test. It never names an inconvenience. The count prints on
+# every run.
+#
+# A row nome has simply not got to yet is NOT here -- it is deferred by
+# category in `extract.py`, and counted separately.
+
+# --- NaN, which nome's arithmetic does not have --------------------------
+#
+# SPEC 7 carries every number as a 32-bit integer, and an integer has no NaN.
+# CSS Values 4 gives one a meaning inside a math function, so this is a real
+# divergence and SPEC 7 states it in those words: a value that would be NaN
+# makes the declaration invalid. CSS instead clamps it into the channel's
+# range, which is how these rows come out as `rgb(0, 0, 0)`.
+#
+# The same divergence already costs `test/css-lengths/exclusions.txt` its
+# `abs(NaN)` rows; this is the colour half of it. Both spellings of a NaN are
+# excluded, because nome gives them the same answer: `calc(NaN)` refuses in
+# the shunting yard and `calc(0 / 0)` refuses in `eval-over`, which has
+# always called a division by zero invalid rather than infinite.
+#
+# The INFINITY half of SPEC 7's rule costs nothing here. An infinity
+# saturates at the engine's limit, and a channel clamps that to 255 -- which
+# is the answer CSS gives, so `rgb(calc(infinity), 0, 0)` is scored and
+# passes.
+"rgb(calc(NaN), 0, 0)"
+"rgb(0, calc(NaN), 0)"
+"rgb(0, 0, calc(NaN))"
+"rgba(0, 0, 0, calc(NaN))"
+"rgb(calc(0 / 0), 0, 0)"
+"rgb(0, calc(0 / 0), 0)"
+"rgb(0, 0, calc(0 / 0))"
+"rgba(0, 0, 0, calc(0 / 0))"

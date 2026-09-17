@@ -138,8 +138,12 @@ const CSS: &[u8] = b"a.b#c{--x:1e5 10px 50% url(u) \"s\" @m /*c*/ !}";
 const COLOR: &[u8] = b"hsla(2.0943951024rad, 75%, 50%, 0.8)";
 // A SECOND COLOUR, because `hwb()` shares no arithmetic with the one above
 // past the pure hue: the white and the black are a scale and an offset the
-// `hsl()` path never takes.
-const COLOR2: &[u8] = b"hwb(120 30% 50% / 0.8)";
+// `hsl()` path never takes. Its amounts are written as MATH FUNCTIONS, so
+// that the whole of a channel read through `calc()` -- compiled to a program,
+// evaluated, and its sort checked -- is in the gate too. They are the same
+// thirty and fifty percent `hwb(120 30% 50% / 0.8)` would have written, so
+// the number below is the number that colour answers.
+const COLOR2: &[u8] = b"hwb(120 calc(10 + 20) calc(100 / 2) / 0.8)";
 const LEN: &[u8] = b"2.54cm";
 const PROP: &[u8] = b"border";
 const SLOTS: &[u8] = b"<div><template shadowrootmode=open><slot name=a></slot><slot></slot></template><b slot=a>A</b>t</div>";
@@ -203,12 +207,16 @@ fn main() {
              {
                  let mut ct = port::Cells::new();
                  csstokens::css_tokenize(&mut ct, COLOR);
-                 cssvalues::probe(&mut port::Cells::new(), COLOR, &mut ct)
+                 cssvalues::probe(&mut port::Cells::new(), &mut port::Cells::new(),
+                                  &mut port::Cells::new(), &mut port::Cells::new(),
+                                  &mut port::Cells::new(), COLOR, &mut ct)
              },
              {
                  let mut ct = port::Cells::new();
                  csstokens::css_tokenize(&mut ct, COLOR2);
-                 cssvalues::probe(&mut port::Cells::new(), COLOR2, &mut ct)
+                 cssvalues::probe(&mut port::Cells::new(), &mut port::Cells::new(),
+                                  &mut port::Cells::new(), &mut port::Cells::new(),
+                                  &mut port::Cells::new(), COLOR2, &mut ct)
              },
              {
                  let mut lt = port::Cells::new();
@@ -456,7 +464,7 @@ const cssSrc = "a.b#c{--x:1e5 10px 50% url(u) \"s\" @m /*c*/ !}"
 
 const colorSrc = "hsla(2.0943951024rad, 75%, 50%, 0.8)"
 
-const colorSrc2 = "hwb(120 30% 50% / 0.8)"
+const colorSrc2 = "hwb(120 calc(10 + 20) calc(100 / 2) / 0.8)"
 
 const sheetSrc = `@import url(a.css);#x .y, a > b{color:red;margin:0 !important;color:not-a-colour;frobnicate:1;--k:anything}@media print{p{font-size:12pt;.k{color:blue;width:red}}}@font-face{font-family:F;src:url(f.woff)}`
 
@@ -568,13 +576,15 @@ func mathProbe() int32 {
 func colorProbe2() int32 {
 	ct := port.NewCells()
 	csstokens.CssTokenize(ct, []byte(colorSrc2))
-	return cssvalues.Probe(port.NewCells(), []byte(colorSrc2), ct)
+	return cssvalues.Probe(port.NewCells(), port.NewCells(), port.NewCells(),
+		port.NewCells(), port.NewCells(), []byte(colorSrc2), ct)
 }
 
 func colorProbe() int32 {
 	ct := port.NewCells()
 	csstokens.CssTokenize(ct, []byte(colorSrc))
-	return cssvalues.Probe(port.NewCells(), []byte(colorSrc), ct)
+	return cssvalues.Probe(port.NewCells(), port.NewCells(), port.NewCells(),
+		port.NewCells(), port.NewCells(), []byte(colorSrc), ct)
 }
 
 const parseSrc = "<!DOCTYPE html><p id=a>x<b>y</p>z<li>1<li>2<br>&amp;<!--c-->"
@@ -675,20 +685,24 @@ public class Main {
 
     static final String COLOR = "hsla(2.0943951024rad, 75%, 50%, 0.8)";
 
-    static final String COLOR2 = "hwb(120 30% 50% / 0.8)";
+    static final String COLOR2 = "hwb(120 calc(10 + 20) calc(100 / 2) / 0.8)";
 
     static int colorProbe() {
         byte[] cb = COLOR.getBytes(java.nio.charset.StandardCharsets.UTF_8);
         nome.Port.Cells ct = nome.Port.newCells();
         nome.Csstokens.cssTokenize(ct, cb);
-        return nome.Cssvalues.probe(nome.Port.newCells(), cb, ct);
+        return nome.Cssvalues.probe(nome.Port.newCells(), nome.Port.newCells(),
+            nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
+            cb, ct);
     }
 
     static int colorProbe2() {
         byte[] cb = COLOR2.getBytes(java.nio.charset.StandardCharsets.UTF_8);
         nome.Port.Cells ct = nome.Port.newCells();
         nome.Csstokens.cssTokenize(ct, cb);
-        return nome.Cssvalues.probe(nome.Port.newCells(), cb, ct);
+        return nome.Cssvalues.probe(nome.Port.newCells(), nome.Port.newCells(),
+            nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
+            cb, ct);
     }
 
     static final String SHEET = "@import url(a.css);#x .y, a > b{color:red;margin:0 !important;color:not-a-colour;frobnicate:1;--k:anything}@media print{p{font-size:12pt;.k{color:blue;width:red}}}@font-face{font-family:F;src:url(f.woff)}";
@@ -1027,13 +1041,17 @@ static int ColorProbe() {
     byte[] cb = System.Text.Encoding.UTF8.GetBytes("hsla(2.0943951024rad, 75%, 50%, 0.8)");
     var ct = nome.Port.NewCells();
     nome.Csstokens.CssTokenize(ct, cb);
-    return nome.Cssvalues.Probe(nome.Port.NewCells(), cb, ct);
+    return nome.Cssvalues.Probe(nome.Port.NewCells(), nome.Port.NewCells(),
+        nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
+        cb, ct);
 }
 static int ColorProbe2() {
-    byte[] cb = System.Text.Encoding.UTF8.GetBytes("hwb(120 30% 50% / 0.8)");
+    byte[] cb = System.Text.Encoding.UTF8.GetBytes("hwb(120 calc(10 + 20) calc(100 / 2) / 0.8)");
     var ct = nome.Port.NewCells();
     nome.Csstokens.CssTokenize(ct, cb);
-    return nome.Cssvalues.Probe(nome.Port.NewCells(), cb, ct);
+    return nome.Cssvalues.Probe(nome.Port.NewCells(), nome.Port.NewCells(),
+        nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
+        cb, ct);
 }
 static int SelProbe() {
     var sel = "a.b#c[d|=\"e\" i] > p:nth-child(2n+1), :not(.x) ~ q, *|r, |s";

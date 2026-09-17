@@ -10,10 +10,10 @@
 # css-parsing-tests' Color 3 rows, and WPT's Color 4 computed values. Both are
 # input/expected pairs and both are scored by the same serialiser.
 #
-# A GATE ON THE COLOR 3 HALF ONLY. The Color 4 rows are scored and printed but
-# do not fail the run yet -- the discipline P2.6e settled: a corpus becomes a
-# gate once it is green, because the way to make it green early is to vendor
-# only the rows that pass. What the failing rows need is named in ROADMAP.md.
+# A gate on both halves: it exits non-zero on any failure. The Color 4 half was
+# scored without gating while it was not green, which is the discipline P2.6e
+# settled -- a corpus becomes a gate once it passes, because the way to make it
+# pass early is to vendor only the rows that already do.
 set -e
 cd "$(dirname "$0")/../.."
 repo=$(pwd)

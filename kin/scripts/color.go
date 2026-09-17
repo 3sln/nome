@@ -27,7 +27,9 @@ func answer(src string) string {
 	toks := port.NewCells()
 	csstokens.CssTokenize(toks, b)
 	out := port.NewCells()
-	switch cssvalues.ParseColor(out, b, toks) {
+	mp, mo := port.NewCells(), port.NewCells()
+	ms, mc := port.NewCells(), port.NewCells()
+	switch cssvalues.ParseColor(out, mp, mo, ms, mc, b, toks) {
 	case cssvalues.CkCurrent():
 		return "currentcolor"
 	case cssvalues.CkRgba():
@@ -94,6 +96,11 @@ func main() {
 		return
 	}
 	skip := exclusions(filepath.Join(dir, "exclusions.txt"))
+	for _, d := range dirs[1:] {
+		for in := range exclusions(filepath.Join(d, "exclusions.txt")) {
+			skip[in] = true
+		}
+	}
 	pass, fail, excluded := 0, 0, 0
 	buckets := map[string]int{}
 	shown := 0
@@ -139,7 +146,7 @@ func main() {
 			score(in, want)
 		}
 	}
-	three, threeFail := pass+fail, fail
+	three := pass + fail
 	deferred := map[string]int{}
 	if len(dirs) > 1 {
 		raw, err := os.ReadFile(filepath.Join(dirs[1], "color4.json"))
@@ -161,8 +168,8 @@ func main() {
 	fmt.Printf("  colour: %d of %d (%.1f%%)\n", pass, total,
 		100*float64(pass)/float64(total))
 	if total > three {
-		fmt.Printf("    %d of them are Color 4 computed values from WPT, %d failing\n",
-			total-three, fail-threeFail)
+		fmt.Printf("    %d of them are Color 4 computed values from WPT\n",
+			total-three)
 	}
 	var why []string
 	for k := range deferred {
@@ -188,12 +195,12 @@ func main() {
 	for _, r := range rs {
 		fmt.Printf("    %-26s %d\n", r.k, r.v)
 	}
-	// A GATE ON COLOR 3 AND NOT YET ON COLOR 4, which is the discipline P2.6e
+	// A GATE ON BOTH HALVES, now that both are green. The Color 4 half was
+	// scored without gating while it was not, which is the discipline P2.6e
 	// settled: a corpus becomes a gate once it is green, and not before,
 	// because the way to make it green early is to vendor only the rows that
-	// pass. The Color 4 number is printed on every run and is here NOT TO
-	// FALL; what the rows that fail need is named in ROADMAP.md.
-	if threeFail > 0 {
+	// pass.
+	if fail > 0 {
 		os.Exit(1)
 	}
 }

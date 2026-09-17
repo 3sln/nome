@@ -1618,9 +1618,18 @@ live with it.
       `color-mix()` are already valid declarations — what they do not do is
       produce a colour, which is what these rows ask.
 
-      `bb color` scores both halves with one serialiser and **gates the
-      Color 3 one only**, on P2.6e's terms: a corpus becomes a gate once it
-      is green. **4143 of 4159**, and the number is here not to fall.
+      `bb color` scores both halves with one serialiser and **gates both**:
+      **5185 of 5185**, the Color 3 rows and 4151 Color 4 ones. It gated
+      the Color 3 half alone while the other was not green, which is
+      P2.6e's rule — a corpus becomes a gate once it passes, because the
+      way to make it pass early is to vendor only the rows that already do.
+
+      Eight rows are excluded by name, and they are the one place nome
+      answers differently ON PURPOSE: `rgb(calc(NaN), 0, 0)` and
+      `rgb(calc(0 / 0), 0, 0)` are `rgb(0, 0, 0)` in CSS and are not
+      colours at all under SPEC §7, which has no NaN to clamp. The same
+      divergence already costs `test/css-lengths/exclusions.txt` its
+      `abs(NaN)` rows.
     - [x] **`hwb()`**, which needs nothing `hsl()` did not: the pure hue is
       `hsl(H 100% 50%)`, scaled by what the white and the black leave and
       offset by the white. Two things the spec says that a reading might
@@ -1630,13 +1639,33 @@ live with it.
       `hwb(0 200% 100%)` being the grey two thirds up and being the grey
       halfway up. In the identity gate as a second colour probe, because
       `hwb()` shares no arithmetic with `hsl()` past the pure hue.
-    - [ ] **A math function as a colour component**, which is the whole of
-      what is left failing: 16 rows, all `rgb(calc(…), 0, 0)`-shaped. It
-      needs the math constants `infinity`, `-infinity`, `NaN`, `e` and `pi`,
-      and it needs `parse-color` to take the math layer's scratch arenas —
-      which grows its signature and `cssvalues/probe`'s with it.
-      **And eight of the sixteen are a SPEC §10 divergence** rather than
-      work: see the parking lot.
+    - [x] **A math function as a colour component.** `rgb(calc(…), 0, 0)`
+      and the rest. Three parts:
+
+      **CSS Values 4's math constants** — `e`, `pi`, `infinity`,
+      `-infinity` and `NaN`. `-infinity` is one ident and not a negated
+      one, because the tokenizer takes `-` before a name-start character as
+      the start of a name. An infinity **saturates at the engine's limit**,
+      which is `px-limit`, the one `div-one` already saturates at — so an
+      infinity written out and an infinity arrived at by dividing agree. A
+      NaN is **not a value but a refusal**, per SPEC §7, and that is the
+      answer `eval-over` has always given a division by zero.
+
+      **`parse-color` takes the math layer's four scratch arenas**, and the
+      colour half of `kin/cssvalues.kin` moved below the math half to do
+      it: kin wants a function defined before a use it cannot defer, and
+      the two halves' six shared helpers were hoisted above both. A pure
+      move — `bb color`'s Color 3 rows are the proof it changed nothing.
+
+      **A math function counts as a NUMBER in a channel and only as a
+      number.** The math layer has two sorts, and a percentage inside a
+      `calc()` resolves against a basis that a colour channel has not got.
+      So `rgb(calc(50%), 0%, 0%)` is refused rather than guessed at, and a
+      `calc()` hue is refused because an angle is a type nome has not got —
+      the same gap the angle value type above names. Nothing in the corpus
+      reaches either. See D178.
+      - [ ] A percentage inside a `calc()` in a colour channel, which wants
+        the channel's own range as the basis.
     - [ ] **`none`, the missing component.** Color 4 carries "this channel
       was not given" through computation — `rgb(128 none none)` computes to
       `color(srgb 0.50196078 none none)` — so it needs a missing mask on
@@ -1968,6 +1997,7 @@ would rather kin stayed still).
 | [ ] | D175 | A declaration is dropped for failing its property's grammar in a SECOND PASS over the built stylesheet, not inside `build` — and the rule is `@supports`'s, exactly | CSS drops an invalid declaration at parse time and nothing nome builds can tell the difference: there is no CSSOM here to watch a half-built sheet. What the split buys is that `nome.sheet` does not depend on the grammar, the matcher, the property table and the colour table to read a stylesheet — four modules and a hundred thousand cells of tables that a tokenizer test has no use for. The rule is the same one `@supports` answers because that IS the definition: `@supports (p: v)` is true exactly when a stylesheet that wrote `p: v` would keep it. The three cases that are not the grammar: a custom property is kept whatever it says, an unknown property is dropped, and `cannot say` is kept |
 | [ ] | D176 | A colour corpus is VENDORED FROM THE COMPUTED-VALUE TESTS, not the parsing ones, and `bb color` gates the Color 3 half of it only | `<color>`'s grammar comes from webref and is already Color 4's, so `lab()`, `oklch()` and `color-mix()` parse today and a parsing corpus would score them green while nome cannot produce a single channel of one. The computed tests ask the open question. And the new half does not gate until it is green, on P2.6e's terms: a corpus that becomes a gate before it passes is a corpus chosen to agree with the implementation |
 | [ ] | D177 | `hwb()`'s white and black are NOT clamped before the grey is taken | The spec's algorithm divides the white by the white plus the black, and clamping each to 100% first throws the RATIO away: `hwb(0 200% 100%)` is the grey two thirds of the way up, and clamped it is the grey halfway up. The clamp belongs at the end, where every channel is clamped to the sRGB range anyway |
+| [ ] | D178 | A math function standing in a colour channel is a NUMBER and only a number, and the colour half of `nome.cssvalues` moved below the math half so it could call it | The math layer has two sorts, number and length. A percentage inside a `calc()` resolves against a BASIS, and a colour channel's basis is its own range, which nothing has told the math layer about — so `rgb(calc(50%), 0%, 0%)` is refused rather than guessed at. A `calc()` hue is refused for the same shape of reason: an angle is a type nome has not got. The move is kin's rule showing through — a function must be defined before a use that cannot defer — and it cost six shared helpers being hoisted above both halves; `bb color`'s Color 3 rows are the proof the move changed nothing |
 | [ ] | D126 | The flattened tree answers a node's CHILDREN, not its successor | A flattened `next sibling` would have to know how the node was reached -- as a slot's assignment or as a plain child -- and there is nowhere to keep that. Children at a time needs no memory of the walk, and it is the shape layout wants: a box tree is built from a node's children |
 | [ ] | D125 | A slot's assignment is stored ONE WAY and derived the other | `slotof[n]` is the slot a node went to; a slot's list is the host's children whose `slotof` is that slot, in tree order. Storing the list as well would be storing the same fact twice, and two copies of a fact are a chance for them to disagree -- which is the bug an arena is supposed to make impossible |
 | [ ] | D124 | A pipeline's exit status is the gate, and reading its tail is not | The identity gate had been failing on the Rust arm for a commit, because `check … \| tail -3` shows three of four targets and the pipeline's status is `tail`'s. The rule is to read what the gate RETURNS; a gate whose output is skimmed is a gate that has been turned off |
@@ -2118,24 +2148,6 @@ issues if nome ever needs them.
 ---
 
 ## Parking lot
-
-- **SPEC §10 SAYS A NaN MAKES THE DECLARATION INVALID, AND NOTHING DOES IT.**
-  `calc(0 / 0)` answers 0 today — `div-one` returns 0 for a zero divisor, in
-  every target — so a division by zero is silently a zero rather than the
-  refusal the specification promises. Found while vendoring the Color 4
-  corpus (2026-09-17): eight of its rows are `rgb(calc(NaN), 0, 0)` and
-  `rgb(calc(0 / 0), 0, 0)`, which CSS says are `rgb(0, 0, 0)` and SPEC §10
-  says are not colours at all.
-
-  Three ways out and they are not equal. Implement the SPEC rule and exclude
-  those rows the way `test/css-lengths/exclusions.txt` already excludes the
-  ones the integer-only decision costs; or amend SPEC §10 to say a NaN
-  saturates to zero the way an infinity saturates to the limit, which would
-  make nome agree with CSS here and would still be a stated divergence
-  everywhere a NaN is supposed to poison a whole value; or leave `div-one`
-  answering zero and admit SPEC §10 is describing something nome does not do.
-  **The third is what is happening now and it is the only one that is not a
-  decision.** Needs the sign-off the rest of the decisions log is waiting on.
 
 - **`<template shadowrootmode>` is in the spec's `in head` template rule**, not
   bolted on beside it: the rule branches on `shadowrootmode` and on a parser

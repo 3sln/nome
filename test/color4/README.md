@@ -22,13 +22,13 @@ is valid, and nome already answers those through P2.11's grammar matcher: the
 colour. These files ask the question that is still open, which is what the
 channels come out as.
 
-## A gate on the Color 3 half, and not yet on this one
+## A gate: 5185 of 5185
 
-`bb color` exits non-zero when a Color 3 row fails and prints the Color 4
-number without failing on it, which is the discipline `P2.6e` settled: a
-corpus becomes a gate once it is green, and not before, because the way to
-make it green early is to vendor only the rows that pass. The number is here
-**not to fall**.
+`bb color` exits non-zero on any failure across both corpora. It gated the
+Color 3 half alone while this one was not green, which is the discipline
+`P2.6e` settled: a corpus becomes a gate once it passes, and not before,
+because the way to make it pass early is to vendor only the rows that already
+do.
 
 ## What the extractor leaves out, and why
 
@@ -52,7 +52,10 @@ sees is a corpus chosen to agree with the implementation.
 
 A row nome answers differently **on purpose** is not deferred — it is named
 one by one in `exclusions.txt`, which is the file for a divergence rather than
-a gap. There are none yet.
+a gap. There are eight, all one divergence: `rgb(calc(NaN), 0, 0)` and
+`rgb(calc(0 / 0), 0, 0)` are `rgb(0, 0, 0)` in CSS and are not colours at all
+under SPEC §7, which carries every number as a 32-bit integer and so has no
+NaN to clamp into a channel.
 
 ## Re-vendoring
 

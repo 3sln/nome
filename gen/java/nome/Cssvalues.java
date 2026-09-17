@@ -212,24 +212,6 @@ public final class Cssvalues {
         }
         return x;
     }
-    public static int ckNone() {
-        return 0;
-    }
-    public static int ckRgba() {
-        return 1;
-    }
-    public static int ckCurrent() {
-        return 2;
-    }
-    public static int clamp255(int v) {
-        if (v < 0) {
-            return 0;
-        }
-        if (v > 255) {
-            return 255;
-        }
-        return v;
-    }
     public static int roundDiv(int v, int d) {
         // `v / d`, rounded half away from zero, in integers. `12.5%` of 255
         // is 31.875 and must come out 32 in every language.
@@ -238,84 +220,6 @@ public final class Cssvalues {
         }
         return (v + (d / 2)) / d;
     }
-    public static int channelFromNumber(int v) {
-        // An rgb() channel written as a number: already 0..255, rounded.
-        return clamp255(roundDiv(v, one()));
-    }
-    public static int channelFromPercent(int v) {
-        // And as a percentage: `100%` is 255, and the rounding is the same
-        // half-away-from-zero everywhere.
-        // 
-        // THE DIVISION IS IN TWO STEPS TO STAY INSIDE AN I32: `100%` is
-        // `100 * one`, and multiplying that by 255 before dividing would
-        // not fit. Dividing by 100 first leaves a percentage as a plain
-        // fraction at `one`, and the rest is the number path.
-        // 
-        // AND CLAMPED BEFORE THE MULTIPLY, not after: `1400%` is a legal
-        // thing to write and `14 * one * 255` is not an i32. Clamping the
-        // fraction first makes the overflow unreachable rather than
-        // unlikely.
-        return clamp255(roundDiv(clampOne(roundDiv(v, 100)) * 255, one()));
-    }
-    public static int alphaFromNumber(int v) {
-        // `one` over `alpha-one` is ten, and dividing by it directly is
-        // what fits: `v * alpha-one` overflows an i32 above 0.02.
-        int a = roundDiv(v, one() / alphaOne());
-        if (a < 0) {
-            return 0;
-        }
-        if (a > alphaOne()) {
-            return alphaOne();
-        }
-        return a;
-    }
-    public static int alphaFromPercent(int v) {
-        // Likewise: a percentage at `one` is a thousand times an alpha.
-        int a = roundDiv(v, 100 * (one() / alphaOne()));
-        if (a < 0) {
-            return 0;
-        }
-        if (a > alphaOne()) {
-            return alphaOne();
-        }
-        return a;
-    }
-    public static int nameCmp(byte[] b, int at, int end, int row) {
-        // The lowercased name at `at` against colour row `row`.
-        // 
-        // DECODED AS IT GOES, never materialised: `b\6C ack` is `black`
-        // and a raw byte comparison would say it is not. This is the same
-        // decision the selector matcher made for the same reason, and it
-        // uses the tokenizer's own `name-cp`/`name-next` so that what
-        // counts as an escape is decided in exactly one place.
-        // 
-        // A non-ASCII code point compares above every byte in the table,
-        // which keeps the ordering total and so keeps the binary search
-        // honest.
-        int off = Colornames.COLOR_ROWS[row * 6 + 0];
-        int want = Colornames.COLOR_ROWS[row * 6 + 1];
-        int j = at;
-        int k = 0;
-        while (j < end) {
-            if (k >= want) {
-                return 1;
-            }
-            int a = fold(Csstokens.nameCp(b, j, end));
-            int c = Colornames.COLOR_NAME_BYTES[off + k];
-            if (a < c) {
-                return -1;
-            }
-            if (a > c) {
-                return 1;
-            }
-            j = Csstokens.nameNext(b, j, end);
-            k += 1;
-        }
-        if (k < want) {
-            return -1;
-        }
-        return 0;
-    }
     public static int fold(int c) {
         if (c >= 65) {
             if (c <= 90) {
@@ -323,90 +227,6 @@ public final class Cssvalues {
             }
         }
         return c;
-    }
-    public static int colorKeyword(byte[] b, int at, int end) {
-        // The row for a named colour, or -1. A binary search, because the
-        // table is generated sorted and there are four hundred of them.
-        int lo = 0;
-        int hi = 421;
-        while (lo < hi) {
-            int mid = lo + ((hi - lo) / 2);
-            int c = nameCmp(b, at, end, mid);
-            if (c == 0) {
-                return mid;
-            }
-            if (c < 0) {
-                hi = mid;
-            } else {
-                lo = mid + 1;
-            }
-        }
-        return -1;
-    }
-    public static int hexval(int c) {
-        if (c >= 48) {
-            if (c <= 57) {
-                return c - 48;
-            }
-        }
-        if (c >= 97) {
-            if (c <= 102) {
-                return (c - 97) + 10;
-            }
-        }
-        if (c >= 65) {
-            if (c <= 70) {
-                return (c - 65) + 10;
-            }
-        }
-        return -1;
-    }
-    public static int hexOk(byte[] b, int at, int span) {
-        int k = 0;
-        while (k < span) {
-            if (hexval(nome.Port.blobU8(b, at + k)) < 0) {
-                return 0;
-            }
-            k += 1;
-        }
-        return 1;
-    }
-    public static int hex2(byte[] b, int at, int k) {
-        return (hexval(nome.Port.blobU8(b, at + (k * 2))) * 16) + hexval(nome.Port.blobU8(b, at + ((k * 2) + 1)));
-    }
-    public static int hex1(byte[] b, int at, int k) {
-        // A short hex digit is DOUBLED, not shifted: `#abc` is `#aabbcc`,
-        // so `a` is 0xaa and not 0xa0.
-        int v = hexval(nome.Port.blobU8(b, at + k));
-        return (v * 16) + v;
-    }
-    public static int hexColor(nome.Port.Cells out, byte[] b, int at, int span) {
-        // `#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`. Any other length is not
-        // a colour, which is why `#0000ff0` is nothing rather than a
-        // truncation.
-        if (hexOk(b, at, span) == 0) {
-            return ckNone();
-        }
-        if (span == 3) {
-            return pushRgba(out, hex1(b, at, 0), hex1(b, at, 1), hex1(b, at, 2), alphaOne());
-        }
-        if (span == 4) {
-            return pushRgba(out, hex1(b, at, 0), hex1(b, at, 1), hex1(b, at, 2), roundDiv(hex1(b, at, 3) * alphaOne(), 255));
-        }
-        if (span == 6) {
-            return pushRgba(out, hex2(b, at, 0), hex2(b, at, 1), hex2(b, at, 2), alphaOne());
-        }
-        if (span == 8) {
-            return pushRgba(out, hex2(b, at, 0), hex2(b, at, 1), hex2(b, at, 2), roundDiv(hex2(b, at, 3) * alphaOne(), 255));
-        }
-        return ckNone();
-    }
-    public static int pushRgba(nome.Port.Cells out, int r, int g, int bl, int a) {
-        nome.Port.cellsPush(out, r);
-        nome.Port.cellsPush(out, g);
-        nome.Port.cellsPush(out, bl);
-        nome.Port.cellsPush(out, a);
-        return ckRgba();
     }
     public static int usableAt(nome.Port.Cells toks, int i, int n) {
         int j = i;
@@ -431,345 +251,11 @@ public final class Cssvalues {
         }
         return n;
     }
-    public static int commaAt(nome.Port.Cells toks, int i, int n) {
-        // Past a comma, or -1. The LEGACY syntax uses them and the modern
-        // one uses spaces; `rgb(1 2 3)` and `rgb(1, 2, 3)` are both valid
-        // and `rgb(1, 2 3)` is not -- so which one it is has to be decided
-        // once and held to.
-        int j = noSpace(toks, i, n);
-        if (j >= n) {
-            return -1;
-        }
-        if (nome.Port.cellsAt(toks, j) != Csstokens.ctComma()) {
-            return -1;
-        }
-        return j + 3;
-    }
-    public static int chanKind(nome.Port.Cells toks, int j) {
-        // 0 for a number, 1 for a percentage, -1 for neither.
-        int k = nome.Port.cellsAt(toks, j);
-        if (k == Csstokens.ctNumber()) {
-            return 0;
-        }
-        if (k == Csstokens.ctPercentage()) {
-            return 1;
-        }
-        return -1;
-    }
-    public static int chanValue(byte[] b, nome.Port.Cells toks, int j) {
-        int span = nome.Port.cellsAt(toks, j + 2);
-        int at = nome.Port.cellsAt(toks, j + 1);
-        if (nome.Port.cellsAt(toks, j) == Csstokens.ctPercentage()) {
-            return numberValue(b, at, span - 1);
-        }
-        return numberValue(b, at, span);
-    }
-    public static int rgbFunction(nome.Port.Cells out, byte[] b, nome.Port.Cells toks, int i, int n, int legacy) {
-        // `rgb(…)` and `rgba(…)`, in both syntaxes. Answers the kind.
-        // 
-        // ALL THREE CHANNELS MUST AGREE about number or percentage, which
-        // the spec requires for the legacy syntax and which `rgb(0, 0%,
-        // 0)` violates -- a mixture is not a colour.
-        int a1 = noSpace(toks, i, n);
-        if (a1 >= n) {
-            return ckNone();
-        }
-        int kind = chanKind(toks, a1);
-        if (kind < 0) {
-            return ckNone();
-        }
-        int c1 = chanValue(b, toks, a1);
-        int sep1 = commaAt(toks, a1 + 3, n);
-        int a2 = nextChannel(toks, a1 + 3, n, sep1, legacy);
-        if (a2 < 0) {
-            return ckNone();
-        }
-        if (chanKind(toks, a2) != kind) {
-            return ckNone();
-        }
-        int c2 = chanValue(b, toks, a2);
-        int sep2 = commaAt(toks, a2 + 3, n);
-        int a3 = nextChannel(toks, a2 + 3, n, sep2, legacy);
-        if (a3 < 0) {
-            return ckNone();
-        }
-        if (chanKind(toks, a3) != kind) {
-            return ckNone();
-        }
-        if (bothOrNeither(sep1, sep2) != 1) {
-            return ckNone();
-        }
-        int c3 = chanValue(b, toks, a3);
-        int alpha = tailAlpha(b, toks, a3 + 3, n, sep1);
-        if (alpha < 0) {
-            return ckNone();
-        }
-        return pushRgba(out, toChan(c1, kind), toChan(c2, kind), toChan(c3, kind), alpha);
-    }
-    public static int toChan(int v, int kind) {
-        if (kind == 1) {
-            return channelFromPercent(v);
-        }
-        return channelFromNumber(v);
-    }
-    public static int bothOrNeither(int a, int c) {
-        if (a < 0) {
-            if (c < 0) {
-                return 1;
-            }
-            return 0;
-        }
-        if (c < 0) {
-            return 0;
-        }
-        return 1;
-    }
-    public static int nextChannel(nome.Port.Cells toks, int after, int n, int sep, int legacy) {
-        // Where the next channel begins: past a comma if there was one,
-        // past whitespace otherwise.
-        if (sep >= 0) {
-            int past = noSpace(toks, sep, n);
-            if (past >= n) {
-                return -1;
-            }
-            return past;
-        }
-        int j = noSpace(toks, after, n);
-        if (j >= n) {
-            return -1;
-        }
-        return j;
-    }
-    public static int tailAlpha(byte[] b, nome.Port.Cells toks, int after, int n, int sep1) {
-        // The alpha, or `alpha-one` when there is none. -1 for a tail that
-        // is not one: a fourth channel needs a `,` in the legacy syntax and
-        // a `/` in the modern one, and anything else in the parentheses
-        // means the whole function is not a colour.
-        int j = noSpace(toks, after, n);
-        if (j >= n) {
-            return alphaOne();
-        }
-        if (sep1 >= 0) {
-            if (nome.Port.cellsAt(toks, j) != Csstokens.ctComma()) {
-                return -1;
-            }
-            return alphaAt(b, toks, j + 3, n);
-        }
-        if (nome.Port.cellsAt(toks, j) != Csstokens.ctDelim()) {
-            return -1;
-        }
-        if (nome.Port.cellsAt(toks, j + 2) != 1) {
-            return -1;
-        }
-        if (nome.Port.blobU8(b, nome.Port.cellsAt(toks, j + 1)) != 47) {
-            return -1;
-        }
-        return alphaAt(b, toks, j + 3, n);
-    }
-    public static int alphaAt(byte[] b, nome.Port.Cells toks, int i, int n) {
-        int j = noSpace(toks, i, n);
-        if (j >= n) {
-            return -1;
-        }
-        int kind = chanKind(toks, j);
-        if (kind < 0) {
-            return -1;
-        }
-        if (noSpace(toks, j + 3, n) != n) {
-            return -1;
-        }
-        if (kind == 1) {
-            return alphaFromPercent(chanValue(b, toks, j));
-        }
-        return alphaFromNumber(chanValue(b, toks, j));
-    }
-    public static int nameEq4(byte[] b, int at, int end, int want, int a, int c, int d, int e) {
-        // A decoded name of up to four code points, lowercased. Decoded
-        // for the same reason `name-cmp` is: `rgb` may be written `\72 gb`.
-        int j = at;
-        int k = 0;
-        while (j < end) {
-            if (k >= want) {
-                return 0;
-            }
-            int cp = fold(Csstokens.nameCp(b, j, end));
-            if (k == 0) {
-                if (cp != a) {
-                    return 0;
-                }
-            }
-            if (k == 1) {
-                if (cp != c) {
-                    return 0;
-                }
-            }
-            if (k == 2) {
-                if (cp != d) {
-                    return 0;
-                }
-            }
-            if (k == 3) {
-                if (cp != e) {
-                    return 0;
-                }
-            }
-            j = Csstokens.nameNext(b, j, end);
-            k += 1;
-        }
-        if (k != want) {
-            return 0;
-        }
-        return 1;
-    }
     public static int fnNameIs(byte[] b, nome.Port.Cells toks, int i, int want, int a, int c, int d, int e) {
         // A function token's NAME, which is its span less the trailing
         // `(`.
         int at = nome.Port.cellsAt(toks, i + 1);
         return nameEq4(b, at, (at + nome.Port.cellsAt(toks, i + 2)) - 1, want, a, c, d, e);
-    }
-    public static int matchingParen(nome.Port.Cells toks, int i, int n) {
-        // The `)` that closes the function token at `i`, or -1.
-        // 
-        // A FUNCTION TOKEN IS AN OPENING PAREN in the tokenizer's output --
-        // `rgb(` is one token -- so the depth starts at one and `calc(` on
-        // the way through raises it again. Without this, a colour function
-        // would read its own `)` as a channel and refuse every colour.
-        int j = i + 3;
-        int depth = 1;
-        while (j < n) {
-            int k = nome.Port.cellsAt(toks, j);
-            if (k == Csstokens.ctFunction()) {
-                depth += 1;
-            }
-            if (k == Csstokens.ctLparen()) {
-                depth += 1;
-            }
-            if (k == Csstokens.ctRparen()) {
-                depth -= 1;
-                if (depth == 0) {
-                    return j;
-                }
-            }
-            j += 3;
-        }
-        return -1;
-    }
-    public static int parseColor(nome.Port.Cells out, byte[] b, nome.Port.Cells toks) {
-        // A whole colour value. Answers the kind and, for an rgba, pushes
-        // `r g b a` -- alpha at `alpha-one`.
-        // 
-        // `currentcolor` IS NOT A COLOUR, it is a reference to the
-        // inherited one, so it gets a kind rather than a sentinel triple.
-        // A print engine still has to resolve it, just not here.
-        int n = nome.Port.cellsLen(toks);
-        int i = noSpace(toks, 0, n);
-        if (i >= n) {
-            return ckNone();
-        }
-        int k = nome.Port.cellsAt(toks, i);
-        if (k == Csstokens.ctIdent()) {
-            if (noSpace(toks, i + 3, n) != n) {
-                return ckNone();
-            }
-            if (fnNameIsIdent(b, toks, i) == 1) {
-                return ckCurrent();
-            }
-            int row = colorKeyword(b, nome.Port.cellsAt(toks, i + 1), nome.Port.cellsAt(toks, i + 1) + nome.Port.cellsAt(toks, i + 2));
-            if (row < 0) {
-                return ckNone();
-            }
-            return pushRgba(out, Colornames.COLOR_ROWS[row * 6 + 2], Colornames.COLOR_ROWS[row * 6 + 3], Colornames.COLOR_ROWS[row * 6 + 4], Colornames.COLOR_ROWS[row * 6 + 5]);
-        }
-        if (k == Csstokens.ctHash()) {
-            if (noSpace(toks, i + 3, n) != n) {
-                return ckNone();
-            }
-            return hexColor(out, b, nome.Port.cellsAt(toks, i + 1) + 1, nome.Port.cellsAt(toks, i + 2) - 1);
-        }
-        if (k == Csstokens.ctFunction()) {
-            int shut = matchingParen(toks, i, n);
-            if (shut < 0) {
-                return ckNone();
-            }
-            if (noSpace(toks, shut + 3, n) != n) {
-                return ckNone();
-            }
-            if (fnNameIs(b, toks, i, 3, 114, 103, 98, -1) == 1) {
-                return rgbFunction(out, b, toks, i + 3, shut, 0);
-            }
-            if (fnNameIs(b, toks, i, 4, 114, 103, 98, 97) == 1) {
-                return rgbFunction(out, b, toks, i + 3, shut, 0);
-            }
-            if (fnNameIs(b, toks, i, 3, 104, 115, 108, -1) == 1) {
-                return hslFunction(out, b, toks, i + 3, shut);
-            }
-            if (fnNameIs(b, toks, i, 4, 104, 115, 108, 97) == 1) {
-                return hslFunction(out, b, toks, i + 3, shut);
-            }
-            if (fnNameIs(b, toks, i, 3, 104, 119, 98, -1) == 1) {
-                return hwbFunction(out, b, toks, i + 3, shut);
-            }
-            return ckNone();
-        }
-        return ckNone();
-    }
-    public static int fnNameIsIdent(byte[] b, nome.Port.Cells toks, int i) {
-        // `currentcolor`, which is twelve code points and so is spelled
-        // out rather than compared through the four-byte helper.
-        int at = nome.Port.cellsAt(toks, i + 1);
-        int end = at + nome.Port.cellsAt(toks, i + 2);
-        int j = at;
-        int k = 0;
-        while (j < end) {
-            if (k >= 12) {
-                return 0;
-            }
-            if (fold(Csstokens.nameCp(b, j, end)) != currentByte(k)) {
-                return 0;
-            }
-            j = Csstokens.nameNext(b, j, end);
-            k += 1;
-        }
-        if (k != 12) {
-            return 0;
-        }
-        return 1;
-    }
-    public static int currentByte(int k) {
-        if (k == 0) {
-            return 99;
-        }
-        if (k == 1) {
-            return 117;
-        }
-        if (k == 2) {
-            return 114;
-        }
-        if (k == 3) {
-            return 114;
-        }
-        if (k == 4) {
-            return 101;
-        }
-        if (k == 5) {
-            return 110;
-        }
-        if (k == 6) {
-            return 116;
-        }
-        if (k == 7) {
-            return 99;
-        }
-        if (k == 8) {
-            return 111;
-        }
-        if (k == 9) {
-            return 108;
-        }
-        if (k == 10) {
-            return 111;
-        }
-        return 114;
     }
     public static int mulOne(int a, int b) {
         // `a * b / one`, rounded, for nonnegative `a` and `b`, without a
@@ -790,227 +276,6 @@ public final class Cssvalues {
         int bl = b % 1000;
         int mid = (ah * bl) + (al * bh);
         return ((ah * bh) + (mid / 1000)) + roundDiv(((mid % 1000) * 1000) + (al * bl), one());
-    }
-    public static int clampOne(int v) {
-        if (v < 0) {
-            return 0;
-        }
-        if (v > one()) {
-            return one();
-        }
-        return v;
-    }
-    public static int wrapTo(int v, int period) {
-        // `v` into `[0, period)`. `%` truncates toward zero in all four
-        // languages, so a negative needs one addition and never two.
-        int w = v % period;
-        if (w < 0) {
-            w += period;
-        }
-        return w;
-    }
-    public static int unitIs(byte[] b, nome.Port.Cells toks, int j, int size, int a, int c, int d, int e) {
-        // A dimension's unit token, which follows the dimension.
-        if ((j + 3) >= nome.Port.cellsLen(toks)) {
-            return 0;
-        }
-        if (nome.Port.cellsAt(toks, j + 3) != Csstokens.ctUnit()) {
-            return 0;
-        }
-        int at = nome.Port.cellsAt(toks, j + 4);
-        return nameEq4(b, at, at + nome.Port.cellsAt(toks, j + 5), size, a, c, d, e);
-    }
-    public static int angleDegrees(byte[] b, nome.Port.Cells toks, int j) {
-        // An angle in degrees at `one`, wrapped into a full turn, or the
-        // sentinel -1 -- which a wrapped angle can never be, since it is in
-        // `[0, 360)`.
-        // 
-        // WRAPPING COMES FIRST, BEFORE ANY UNIT CONVERSION, because
-        // `400grad * 9 / 10` overflows an i32 and `0grad` does not. Every
-        // conversion below is applied to a value already inside one turn.
-        int k = nome.Port.cellsAt(toks, j);
-        if (k == Csstokens.ctNumber()) {
-            return wrapTo(chanValue(b, toks, j), 360000000);
-        }
-        if (k != Csstokens.ctDimension()) {
-            return -1;
-        }
-        int v = numberValue(b, nome.Port.cellsAt(toks, j + 1), nome.Port.cellsAt(toks, j + 2));
-        if (unitIs(b, toks, j, 3, 100, 101, 103, -1) == 1) {
-            return wrapTo(v, 360000000);
-        }
-        if (unitIs(b, toks, j, 4, 116, 117, 114, 110) == 1) {
-            return wrapTo(v, one()) * 360;
-        }
-        if (unitIs(b, toks, j, 4, 103, 114, 97, 100) == 1) {
-            return roundDiv(wrapTo(v, 400000000), 10) * 9;
-        }
-        if (unitIs(b, toks, j, 3, 114, 97, 100, -1) == 1) {
-            int num = wrapTo(v, 6283185) * 180;
-            return ((num / 3141593) * one()) + scaledQuot(num % 3141593, 3141593);
-        }
-        return -1;
-    }
-    public static int hueChannel(int m1, int m2, int h) {
-        // Color 3's `HUE-TO-RGB`, with the hue in degrees at `one` rather
-        // than in turns: `h*6 < 1` becomes `h < 60deg`, and the fraction
-        // `h*6` becomes `h/60`, which is the same number without ever
-        // holding a value larger than a turn.
-        int hh = wrapTo(h, 360000000);
-        if (hh < 60000000) {
-            return m1 + mulOne(m2 - m1, hh / 60);
-        }
-        if (hh < 180000000) {
-            return m2;
-        }
-        if (hh < 240000000) {
-            return m1 + mulOne(m2 - m1, (240000000 - hh) / 60);
-        }
-        return m1;
-    }
-    public static int hslFunction(nome.Port.Cells out, byte[] b, nome.Port.Cells toks, int i, int n) {
-        // `hsl(…)` and `hsla(…)`, in both syntaxes.
-        // 
-        // SATURATION AND LIGHTNESS MUST BE PERCENTAGES. Color 4 also
-        // accepts bare numbers for them; Color 3 does not, and `hsl(0, 0,
-        // 0)` being invalid is what the corpus here checks. Widening this
-        // is a Color 4 change and belongs with the rest of Color 4.
-        int a1 = noSpace(toks, i, n);
-        if (a1 >= n) {
-            return ckNone();
-        }
-        int hue = angleDegrees(b, toks, a1);
-        if (hue < 0) {
-            return ckNone();
-        }
-        int sep1 = commaAt(toks, a1 + 3, n);
-        int a2 = nextChannel(toks, a1 + 3, n, sep1, 0);
-        if (a2 < 0) {
-            return ckNone();
-        }
-        if (chanKind(toks, a2) != 1) {
-            return ckNone();
-        }
-        int sat = clampOne(roundDiv(chanValue(b, toks, a2), 100));
-        int sep2 = commaAt(toks, a2 + 3, n);
-        int a3 = nextChannel(toks, a2 + 3, n, sep2, 0);
-        if (a3 < 0) {
-            return ckNone();
-        }
-        if (chanKind(toks, a3) != 1) {
-            return ckNone();
-        }
-        if (bothOrNeither(sep1, sep2) != 1) {
-            return ckNone();
-        }
-        int light = clampOne(roundDiv(chanValue(b, toks, a3), 100));
-        int alpha = tailAlpha(b, toks, a3 + 3, n, sep1);
-        if (alpha < 0) {
-            return ckNone();
-        }
-        int m2 = hslM2(light, sat);
-        int m1 = (2 * light) - m2;
-        return pushRgba(out, hslChan(m1, m2, hue + 120000000), hslChan(m1, m2, hue), hslChan(m1, m2, hue - 120000000), alpha);
-    }
-    public static int hslM2(int light, int sat) {
-        // `l <= 0.5 ? l * (s + 1) : l + s - l * s`.
-        if (light <= (one() / 2)) {
-            return mulOne(light, sat + one());
-        }
-        return (light + sat) - mulOne(light, sat);
-    }
-    public static int hslChan(int m1, int m2, int h) {
-        // A channel is a fraction of one, and `channel-from-number` wants
-        // a number of 255ths, so the scale changes here and only here.
-        return clamp255(roundDiv(hueChannel(m1, m2, h) * 255, one()));
-    }
-    public static int hwbAmount(byte[] b, nome.Port.Cells toks, int j) {
-        // A white or black amount as a fraction of one, or -1.
-        // 
-        // A BARE NUMBER IS A PERCENTAGE HERE, not a fraction: `hwb(90 30
-        // 50)` is `hwb(90 30% 50%)` and not `hwb(90 3000% 5000%)`. Color 4
-        // widened these the same way it widened `hsl()`'s, and the scale
-        // the number is read at is the percentage's.
-        // 
-        // AND IT IS NOT CLAMPED, which is the difference between
-        // `hwb(0 200% 100%)` being the grey two thirds of the way up and
-        // being the grey halfway up. The spec's algorithm divides the
-        // white by the white plus the black, and clamping first throws the
-        // RATIO away. -1 stays the refusal, so a lone `-1` in the arena
-        // would be ambiguous -- it cannot arise, because a percentage of
-        // one millionth of a percent still reads as 0 or less.
-        int kind = chanKind(toks, j);
-        if (kind < 0) {
-            return -2;
-        }
-        return roundDiv(chanValue(b, toks, j), 100);
-    }
-    public static int hwbFunction(nome.Port.Cells out, byte[] b, nome.Port.Cells toks, int i, int n) {
-        int a1 = noSpace(toks, i, n);
-        if (a1 >= n) {
-            return ckNone();
-        }
-        int hue = angleDegrees(b, toks, a1);
-        if (hue < 0) {
-            return ckNone();
-        }
-        if (commaAt(toks, a1 + 3, n) >= 0) {
-            return ckNone();
-        }
-        int a2 = nextChannel(toks, a1 + 3, n, -1, 0);
-        if (a2 < 0) {
-            return ckNone();
-        }
-        int w = hwbAmount(b, toks, a2);
-        if (w == -2) {
-            return ckNone();
-        }
-        if (commaAt(toks, a2 + 3, n) >= 0) {
-            return ckNone();
-        }
-        int a3 = nextChannel(toks, a2 + 3, n, -1, 0);
-        if (a3 < 0) {
-            return ckNone();
-        }
-        int bk = hwbAmount(b, toks, a3);
-        if (bk == -2) {
-            return ckNone();
-        }
-        int alpha = tailAlpha(b, toks, a3 + 3, n, -1);
-        if (alpha < 0) {
-            return ckNone();
-        }
-        if ((w + bk) >= one()) {
-            int grey = clamp255(roundDiv(divOne(w, w + bk) * 255, one()));
-            return pushRgba(out, grey, grey, grey, alpha);
-        } else {
-            return pushRgba(out, hwbChan(w, bk, hue + 120000000), hwbChan(w, bk, hue), hwbChan(w, bk, hue - 120000000), alpha);
-        }
-    }
-    public static int hwbChan(int w, int bk, int h) {
-        // One channel: the pure hue scaled by what the white and the black
-        // leave, with the white added back. The pure hue is `hsl(H 100%
-        // 50%)`, whose `m1` is 0 and whose `m2` is one, so `hue-channel`
-        // answers it directly.
-        int pure = hueChannel(0, one(), h);
-        int room = one() - (w + bk);
-        return clamp255(roundDiv((mulOne(pure, room) + w) * 255, one()));
-    }
-    public static int probe(nome.Port.Cells out, byte[] b, nome.Port.Cells toks) {
-        // One number for the identity gate: the kind and all four channels
-        // of whatever colour the caller's source is.
-        // 
-        // The gate feeds it `hsla(2.0943951024rad, 75%, 50%, 0.8)`, which
-        // is chosen to walk the whole path -- an angle in radians through
-        // `scaled-quot`, percentages through `mul-one`, and an alpha -- so
-        // that a target whose integer division rounds differently is
-        // caught by one line of output rather than by a corpus run the
-        // other three targets cannot do.
-        int k = parseColor(out, b, toks);
-        if (k != ckRgba()) {
-            return k;
-        }
-        return (((((((k * 31) + nome.Port.cellsAt(out, 0)) * 31) + nome.Port.cellsAt(out, 1)) * 31) + nome.Port.cellsAt(out, 2)) * 31) + nome.Port.cellsAt(out, 3);
     }
     public static int lkNone() {
         return 0;
@@ -1848,9 +1113,55 @@ public final class Cssvalues {
         }
         return -1;
     }
+    public static int piByte(int k) {
+        if (k == 0) {
+            return 112;
+        }
+        return 105;
+    }
+    public static int infByte(int k) {
+        if (k == 0) {
+            return 105;
+        }
+        if (k == 1) {
+            return 110;
+        }
+        if (k == 2) {
+            return 102;
+        }
+        if (k == 3) {
+            return 105;
+        }
+        if (k == 4) {
+            return 110;
+        }
+        if (k == 5) {
+            return 105;
+        }
+        if (k == 6) {
+            return 116;
+        }
+        return 121;
+    }
+    public static int neginfByte(int k) {
+        if (k == 0) {
+            return 45;
+        }
+        return infByte(k - 1);
+    }
+    public static int nanByte(int k) {
+        if (k == 0) {
+            return 110;
+        }
+        if (k == 1) {
+            return 97;
+        }
+        return 110;
+    }
     public static int longByte(int which, int k) {
-        // The longer names, spelled out: `clamp`, `round`, and `round`'s
-        // three strategies that are not the default.
+        // The longer names, spelled out: `clamp`, `round`, `round`'s three
+        // strategies that are not the default, and CSS Values 4's four
+        // math constants.
         if (which == 0) {
             return clampByte(k);
         }
@@ -1866,7 +1177,22 @@ public final class Cssvalues {
         if (which == 4) {
             return downByte(k);
         }
-        return upByte(k);
+        if (which == 5) {
+            return upByte(k);
+        }
+        if (which == 6) {
+            return 101;
+        }
+        if (which == 7) {
+            return piByte(k);
+        }
+        if (which == 8) {
+            return infByte(k);
+        }
+        if (which == 9) {
+            return neginfByte(k);
+        }
+        return nanByte(k);
     }
     public static int clampByte(int k) {
         if (k == 0) {
@@ -1976,6 +1302,54 @@ public final class Cssvalues {
             return 0;
         }
         return 1;
+    }
+    public static int constKind(byte[] b, nome.Port.Cells toks, int i) {
+        // Which of CSS Values 4's math constants an ident is, or 0.
+        // 
+        // `-infinity` IS ONE IDENT and not a negated one: the tokenizer
+        // takes `-` followed by a name-start character as the beginning of
+        // a name, so there is no minus for the shunting yard to see.
+        int at = nome.Port.cellsAt(toks, i + 1);
+        int end = at + nome.Port.cellsAt(toks, i + 2);
+        if (spanIsWord(b, at, end, 1, 6) == 1) {
+            return 1;
+        }
+        if (spanIsWord(b, at, end, 2, 7) == 1) {
+            return 2;
+        }
+        if (spanIsWord(b, at, end, 8, 8) == 1) {
+            return 3;
+        }
+        if (spanIsWord(b, at, end, 9, 9) == 1) {
+            return 4;
+        }
+        if (spanIsWord(b, at, end, 3, 10) == 1) {
+            return 5;
+        }
+        return 0;
+    }
+    public static int constValue(int kind) {
+        // At `one`, the scale every number in a math program is held at.
+        // 
+        // AN INFINITY SATURATES AT THE ENGINE'S LIMIT, which SPEC 7 says
+        // in those words: an i32 has no infinity, and the alternative to
+        // saturating is a float in the middle of every length, which would
+        // cost the identity gate. `px-limit` is that limit and is the one
+        // `div-one` already saturates at, so an infinity written out and an
+        // infinity arrived at by dividing agree.
+        if (kind == 1) {
+            return 2718282;
+        }
+        if (kind == 2) {
+            return 3141593;
+        }
+        if (kind == 3) {
+            return pxLimit();
+        }
+        if (kind == 4) {
+            return 0 - pxLimit();
+        }
+        return 0;
     }
     public static int wordIs(byte[] b, nome.Port.Cells toks, int i, int size, int which) {
         // A FUNCTION token's name -- its span less the `(`.
@@ -2177,11 +1551,23 @@ public final class Cssvalues {
                     nome.Port.cellsPush(ops, 1);
                     i += 3;
                 } else if (k == Csstokens.ctIdent()) {
-                    int past = takeStrategy(b, toks, ops, i, n);
-                    if (past < 0) {
-                        return 0;
+                    int c = constKind(b, toks, i);
+                    if (c > 0) {
+                        if (c == 5) {
+                            return 0;
+                        }
+                        nome.Port.cellsPush(prog, pgDim());
+                        nome.Port.cellsPush(prog, constValue(c));
+                        nome.Port.cellsPush(prog, lkNumber());
+                        i += 3;
+                        want = 1;
+                    } else {
+                        int past = takeStrategy(b, toks, ops, i, n);
+                        if (past < 0) {
+                            return 0;
+                        }
+                        i = past;
                     }
-                    i = past;
                 } else if (k == Csstokens.ctLparen()) {
                     nome.Port.cellsPush(ops, moLparen());
                     nome.Port.cellsPush(ops, 1);
@@ -2685,5 +2071,818 @@ public final class Cssvalues {
         }
         pushEntry(stack, evNumber(), 0);
         return 1;
+    }
+    public static int ckNone() {
+        return 0;
+    }
+    public static int ckRgba() {
+        return 1;
+    }
+    public static int ckCurrent() {
+        return 2;
+    }
+    public static int clamp255(int v) {
+        if (v < 0) {
+            return 0;
+        }
+        if (v > 255) {
+            return 255;
+        }
+        return v;
+    }
+    public static int channelFromNumber(int v) {
+        // An rgb() channel written as a number: already 0..255, rounded.
+        return clamp255(roundDiv(v, one()));
+    }
+    public static int channelFromPercent(int v) {
+        // And as a percentage: `100%` is 255, and the rounding is the same
+        // half-away-from-zero everywhere.
+        // 
+        // THE DIVISION IS IN TWO STEPS TO STAY INSIDE AN I32: `100%` is
+        // `100 * one`, and multiplying that by 255 before dividing would
+        // not fit. Dividing by 100 first leaves a percentage as a plain
+        // fraction at `one`, and the rest is the number path.
+        // 
+        // AND CLAMPED BEFORE THE MULTIPLY, not after: `1400%` is a legal
+        // thing to write and `14 * one * 255` is not an i32. Clamping the
+        // fraction first makes the overflow unreachable rather than
+        // unlikely.
+        return clamp255(roundDiv(clampOne(roundDiv(v, 100)) * 255, one()));
+    }
+    public static int alphaFromNumber(int v) {
+        // `one` over `alpha-one` is ten, and dividing by it directly is
+        // what fits: `v * alpha-one` overflows an i32 above 0.02.
+        int a = roundDiv(v, one() / alphaOne());
+        if (a < 0) {
+            return 0;
+        }
+        if (a > alphaOne()) {
+            return alphaOne();
+        }
+        return a;
+    }
+    public static int alphaFromPercent(int v) {
+        // Likewise: a percentage at `one` is a thousand times an alpha.
+        int a = roundDiv(v, 100 * (one() / alphaOne()));
+        if (a < 0) {
+            return 0;
+        }
+        if (a > alphaOne()) {
+            return alphaOne();
+        }
+        return a;
+    }
+    public static int nameCmp(byte[] b, int at, int end, int row) {
+        // The lowercased name at `at` against colour row `row`.
+        // 
+        // DECODED AS IT GOES, never materialised: `b\6C ack` is `black`
+        // and a raw byte comparison would say it is not. This is the same
+        // decision the selector matcher made for the same reason, and it
+        // uses the tokenizer's own `name-cp`/`name-next` so that what
+        // counts as an escape is decided in exactly one place.
+        // 
+        // A non-ASCII code point compares above every byte in the table,
+        // which keeps the ordering total and so keeps the binary search
+        // honest.
+        int off = Colornames.COLOR_ROWS[row * 6 + 0];
+        int want = Colornames.COLOR_ROWS[row * 6 + 1];
+        int j = at;
+        int k = 0;
+        while (j < end) {
+            if (k >= want) {
+                return 1;
+            }
+            int a = fold(Csstokens.nameCp(b, j, end));
+            int c = Colornames.COLOR_NAME_BYTES[off + k];
+            if (a < c) {
+                return -1;
+            }
+            if (a > c) {
+                return 1;
+            }
+            j = Csstokens.nameNext(b, j, end);
+            k += 1;
+        }
+        if (k < want) {
+            return -1;
+        }
+        return 0;
+    }
+    public static int colorKeyword(byte[] b, int at, int end) {
+        // The row for a named colour, or -1. A binary search, because the
+        // table is generated sorted and there are four hundred of them.
+        int lo = 0;
+        int hi = 421;
+        while (lo < hi) {
+            int mid = lo + ((hi - lo) / 2);
+            int c = nameCmp(b, at, end, mid);
+            if (c == 0) {
+                return mid;
+            }
+            if (c < 0) {
+                hi = mid;
+            } else {
+                lo = mid + 1;
+            }
+        }
+        return -1;
+    }
+    public static int hexval(int c) {
+        if (c >= 48) {
+            if (c <= 57) {
+                return c - 48;
+            }
+        }
+        if (c >= 97) {
+            if (c <= 102) {
+                return (c - 97) + 10;
+            }
+        }
+        if (c >= 65) {
+            if (c <= 70) {
+                return (c - 65) + 10;
+            }
+        }
+        return -1;
+    }
+    public static int hexOk(byte[] b, int at, int span) {
+        int k = 0;
+        while (k < span) {
+            if (hexval(nome.Port.blobU8(b, at + k)) < 0) {
+                return 0;
+            }
+            k += 1;
+        }
+        return 1;
+    }
+    public static int hex2(byte[] b, int at, int k) {
+        return (hexval(nome.Port.blobU8(b, at + (k * 2))) * 16) + hexval(nome.Port.blobU8(b, at + ((k * 2) + 1)));
+    }
+    public static int hex1(byte[] b, int at, int k) {
+        // A short hex digit is DOUBLED, not shifted: `#abc` is `#aabbcc`,
+        // so `a` is 0xaa and not 0xa0.
+        int v = hexval(nome.Port.blobU8(b, at + k));
+        return (v * 16) + v;
+    }
+    public static int hexColor(nome.Port.Cells out, byte[] b, int at, int span) {
+        // `#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`. Any other length is not
+        // a colour, which is why `#0000ff0` is nothing rather than a
+        // truncation.
+        if (hexOk(b, at, span) == 0) {
+            return ckNone();
+        }
+        if (span == 3) {
+            return pushRgba(out, hex1(b, at, 0), hex1(b, at, 1), hex1(b, at, 2), alphaOne());
+        }
+        if (span == 4) {
+            return pushRgba(out, hex1(b, at, 0), hex1(b, at, 1), hex1(b, at, 2), roundDiv(hex1(b, at, 3) * alphaOne(), 255));
+        }
+        if (span == 6) {
+            return pushRgba(out, hex2(b, at, 0), hex2(b, at, 1), hex2(b, at, 2), alphaOne());
+        }
+        if (span == 8) {
+            return pushRgba(out, hex2(b, at, 0), hex2(b, at, 1), hex2(b, at, 2), roundDiv(hex2(b, at, 3) * alphaOne(), 255));
+        }
+        return ckNone();
+    }
+    public static int pushRgba(nome.Port.Cells out, int r, int g, int bl, int a) {
+        nome.Port.cellsPush(out, r);
+        nome.Port.cellsPush(out, g);
+        nome.Port.cellsPush(out, bl);
+        nome.Port.cellsPush(out, a);
+        return ckRgba();
+    }
+    public static int commaAt(nome.Port.Cells toks, int i, int n) {
+        // Past a comma, or -1. The LEGACY syntax uses them and the modern
+        // one uses spaces; `rgb(1 2 3)` and `rgb(1, 2, 3)` are both valid
+        // and `rgb(1, 2 3)` is not -- so which one it is has to be decided
+        // once and held to.
+        int j = noSpace(toks, i, n);
+        if (j >= n) {
+            return -1;
+        }
+        if (nome.Port.cellsAt(toks, j) != Csstokens.ctComma()) {
+            return -1;
+        }
+        return j + 3;
+    }
+    public static int compEnd(nome.Port.Cells toks, int i, int n) {
+        // Past ONE component value. A function runs to its matching `)`,
+        // and everything else is a single token -- the flags a number or a
+        // dimension carries are skipped by `no-space`, which every caller
+        // goes through next.
+        if (nome.Port.cellsAt(toks, i) == Csstokens.ctFunction()) {
+            int shut = matchingParen(toks, i, n);
+            if (shut < 0) {
+                return n;
+            }
+            return shut + 3;
+        }
+        return i + 3;
+    }
+    public static int chanMath(nome.Port.Cells mprog, nome.Port.Cells mops, nome.Port.Cells mstack, nome.Port.Cells mctx, byte[] b, nome.Port.Cells toks, int j, int n) {
+        // A math function standing where a colour component goes: the
+        // sort it answers, with the value left on `mstack` for
+        // `math-value` to read.
+        nome.Port.cellsDrop(mprog, 0);
+        nome.Port.cellsDrop(mops, 0);
+        nome.Port.cellsDrop(mstack, 0);
+        int end = compEnd(toks, j, n);
+        if (parseMathRange(mprog, mops, b, toks, j, end) == 0) {
+            return evInvalid();
+        }
+        return evalMath(mstack, mprog, mctx);
+    }
+    public static int chanKind(nome.Port.Cells mprog, nome.Port.Cells mops, nome.Port.Cells mstack, nome.Port.Cells mctx, byte[] b, nome.Port.Cells toks, int j, int n) {
+        // 0 for a number, 1 for a percentage, -1 for neither.
+        // 
+        // A MATH FUNCTION COUNTS AS A NUMBER, and only as a number. The
+        // math layer has two sorts, number and length, and a percentage
+        // inside a `calc()` resolves against a BASIS -- a colour channel's
+        // basis is its own range, which nothing has told the math layer
+        // about. So `rgb(calc(50%), 0%, 0%)` is refused rather than
+        // guessed at, and the roadmap says so; the corpus reaches none of
+        // them.
+        // 
+        // IT IS EVALUATED TWICE, once here for its sort and once in
+        // `chan-value` for its value. kin has no tuple, and leaving the
+        // answer on a shared stack for the next call to find would be a
+        // coupling neither function could show a reader. What it costs is
+        // a second pass over a program of a dozen cells.
+        int k = nome.Port.cellsAt(toks, j);
+        if (k == Csstokens.ctNumber()) {
+            return 0;
+        }
+        if (k == Csstokens.ctPercentage()) {
+            return 1;
+        }
+        if (k != Csstokens.ctFunction()) {
+            return -1;
+        }
+        if (chanMath(mprog, mops, mstack, mctx, b, toks, j, n) != evNumber()) {
+            return -1;
+        }
+        return 0;
+    }
+    public static int chanValue(nome.Port.Cells mprog, nome.Port.Cells mops, nome.Port.Cells mstack, nome.Port.Cells mctx, byte[] b, nome.Port.Cells toks, int j, int n) {
+        int k = nome.Port.cellsAt(toks, j);
+        if (k == Csstokens.ctFunction()) {
+            if (chanMath(mprog, mops, mstack, mctx, b, toks, j, n) != evNumber()) {
+                return 0;
+            }
+            return mathValue(mstack);
+        }
+        int span = nome.Port.cellsAt(toks, j + 2);
+        int at = nome.Port.cellsAt(toks, j + 1);
+        if (k == Csstokens.ctPercentage()) {
+            return numberValue(b, at, span - 1);
+        }
+        return numberValue(b, at, span);
+    }
+    public static int rgbFunction(nome.Port.Cells out, nome.Port.Cells mprog, nome.Port.Cells mops, nome.Port.Cells mstack, nome.Port.Cells mctx, byte[] b, nome.Port.Cells toks, int i, int n, int legacy) {
+        // `rgb(…)` and `rgba(…)`, in both syntaxes. Answers the kind.
+        // 
+        // ALL THREE CHANNELS MUST AGREE about number or percentage, which
+        // the spec requires for the legacy syntax and which `rgb(0, 0%,
+        // 0)` violates -- a mixture is not a colour.
+        int a1 = noSpace(toks, i, n);
+        if (a1 >= n) {
+            return ckNone();
+        }
+        int kind = chanKind(mprog, mops, mstack, mctx, b, toks, a1, n);
+        if (kind < 0) {
+            return ckNone();
+        }
+        int c1 = chanValue(mprog, mops, mstack, mctx, b, toks, a1, n);
+        int e1 = compEnd(toks, a1, n);
+        int sep1 = commaAt(toks, e1, n);
+        int a2 = nextChannel(toks, e1, n, sep1, legacy);
+        if (a2 < 0) {
+            return ckNone();
+        }
+        if (chanKind(mprog, mops, mstack, mctx, b, toks, a2, n) != kind) {
+            return ckNone();
+        }
+        int c2 = chanValue(mprog, mops, mstack, mctx, b, toks, a2, n);
+        int e2 = compEnd(toks, a2, n);
+        int sep2 = commaAt(toks, e2, n);
+        int a3 = nextChannel(toks, e2, n, sep2, legacy);
+        if (a3 < 0) {
+            return ckNone();
+        }
+        if (chanKind(mprog, mops, mstack, mctx, b, toks, a3, n) != kind) {
+            return ckNone();
+        }
+        if (bothOrNeither(sep1, sep2) != 1) {
+            return ckNone();
+        }
+        int c3 = chanValue(mprog, mops, mstack, mctx, b, toks, a3, n);
+        int e3 = compEnd(toks, a3, n);
+        int alpha = tailAlpha(mprog, mops, mstack, mctx, b, toks, e3, n, sep1);
+        if (alpha < 0) {
+            return ckNone();
+        }
+        return pushRgba(out, toChan(c1, kind), toChan(c2, kind), toChan(c3, kind), alpha);
+    }
+    public static int toChan(int v, int kind) {
+        if (kind == 1) {
+            return channelFromPercent(v);
+        }
+        return channelFromNumber(v);
+    }
+    public static int bothOrNeither(int a, int c) {
+        if (a < 0) {
+            if (c < 0) {
+                return 1;
+            }
+            return 0;
+        }
+        if (c < 0) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int nextChannel(nome.Port.Cells toks, int after, int n, int sep, int legacy) {
+        // Where the next channel begins: past a comma if there was one,
+        // past whitespace otherwise.
+        if (sep >= 0) {
+            int past = noSpace(toks, sep, n);
+            if (past >= n) {
+                return -1;
+            }
+            return past;
+        }
+        int j = noSpace(toks, after, n);
+        if (j >= n) {
+            return -1;
+        }
+        return j;
+    }
+    public static int tailAlpha(nome.Port.Cells mprog, nome.Port.Cells mops, nome.Port.Cells mstack, nome.Port.Cells mctx, byte[] b, nome.Port.Cells toks, int after, int n, int sep1) {
+        // The alpha, or `alpha-one` when there is none. -1 for a tail that
+        // is not one: a fourth channel needs a `,` in the legacy syntax and
+        // a `/` in the modern one, and anything else in the parentheses
+        // means the whole function is not a colour.
+        int j = noSpace(toks, after, n);
+        if (j >= n) {
+            return alphaOne();
+        }
+        if (sep1 >= 0) {
+            if (nome.Port.cellsAt(toks, j) != Csstokens.ctComma()) {
+                return -1;
+            }
+            return alphaAt(mprog, mops, mstack, mctx, b, toks, j + 3, n);
+        }
+        if (nome.Port.cellsAt(toks, j) != Csstokens.ctDelim()) {
+            return -1;
+        }
+        if (nome.Port.cellsAt(toks, j + 2) != 1) {
+            return -1;
+        }
+        if (nome.Port.blobU8(b, nome.Port.cellsAt(toks, j + 1)) != 47) {
+            return -1;
+        }
+        return alphaAt(mprog, mops, mstack, mctx, b, toks, j + 3, n);
+    }
+    public static int alphaAt(nome.Port.Cells mprog, nome.Port.Cells mops, nome.Port.Cells mstack, nome.Port.Cells mctx, byte[] b, nome.Port.Cells toks, int i, int n) {
+        int j = noSpace(toks, i, n);
+        if (j >= n) {
+            return -1;
+        }
+        int kind = chanKind(mprog, mops, mstack, mctx, b, toks, j, n);
+        if (kind < 0) {
+            return -1;
+        }
+        int end = compEnd(toks, j, n);
+        if (noSpace(toks, end, n) != n) {
+            return -1;
+        }
+        if (kind == 1) {
+            return alphaFromPercent(chanValue(mprog, mops, mstack, mctx, b, toks, j, n));
+        }
+        return alphaFromNumber(chanValue(mprog, mops, mstack, mctx, b, toks, j, n));
+    }
+    public static int nameEq4(byte[] b, int at, int end, int want, int a, int c, int d, int e) {
+        // A decoded name of up to four code points, lowercased. Decoded
+        // for the same reason `name-cmp` is: `rgb` may be written `\72 gb`.
+        int j = at;
+        int k = 0;
+        while (j < end) {
+            if (k >= want) {
+                return 0;
+            }
+            int cp = fold(Csstokens.nameCp(b, j, end));
+            if (k == 0) {
+                if (cp != a) {
+                    return 0;
+                }
+            }
+            if (k == 1) {
+                if (cp != c) {
+                    return 0;
+                }
+            }
+            if (k == 2) {
+                if (cp != d) {
+                    return 0;
+                }
+            }
+            if (k == 3) {
+                if (cp != e) {
+                    return 0;
+                }
+            }
+            j = Csstokens.nameNext(b, j, end);
+            k += 1;
+        }
+        if (k != want) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int matchingParen(nome.Port.Cells toks, int i, int n) {
+        // The `)` that closes the function token at `i`, or -1.
+        // 
+        // A FUNCTION TOKEN IS AN OPENING PAREN in the tokenizer's output --
+        // `rgb(` is one token -- so the depth starts at one and `calc(` on
+        // the way through raises it again. Without this, a colour function
+        // would read its own `)` as a channel and refuse every colour.
+        int j = i + 3;
+        int depth = 1;
+        while (j < n) {
+            int k = nome.Port.cellsAt(toks, j);
+            if (k == Csstokens.ctFunction()) {
+                depth += 1;
+            }
+            if (k == Csstokens.ctLparen()) {
+                depth += 1;
+            }
+            if (k == Csstokens.ctRparen()) {
+                depth -= 1;
+                if (depth == 0) {
+                    return j;
+                }
+            }
+            j += 3;
+        }
+        return -1;
+    }
+    public static int parseColor(nome.Port.Cells out, nome.Port.Cells mprog, nome.Port.Cells mops, nome.Port.Cells mstack, nome.Port.Cells mctx, byte[] b, nome.Port.Cells toks) {
+        // A whole colour value. Answers the kind and, for an rgba, pushes
+        // `r g b a` -- alpha at `alpha-one`.
+        // 
+        // `currentcolor` IS NOT A COLOUR, it is a reference to the
+        // inherited one, so it gets a kind rather than a sentinel triple.
+        // A print engine still has to resolve it, just not here.
+        nome.Port.cellsDrop(mctx, 0);
+        int c = 0;
+        while (c < ctxSize()) {
+            nome.Port.cellsPush(mctx, 0);
+            c += 1;
+        }
+        int n = nome.Port.cellsLen(toks);
+        int i = noSpace(toks, 0, n);
+        if (i >= n) {
+            return ckNone();
+        }
+        int k = nome.Port.cellsAt(toks, i);
+        if (k == Csstokens.ctIdent()) {
+            if (noSpace(toks, i + 3, n) != n) {
+                return ckNone();
+            }
+            if (fnNameIsIdent(b, toks, i) == 1) {
+                return ckCurrent();
+            }
+            int row = colorKeyword(b, nome.Port.cellsAt(toks, i + 1), nome.Port.cellsAt(toks, i + 1) + nome.Port.cellsAt(toks, i + 2));
+            if (row < 0) {
+                return ckNone();
+            }
+            return pushRgba(out, Colornames.COLOR_ROWS[row * 6 + 2], Colornames.COLOR_ROWS[row * 6 + 3], Colornames.COLOR_ROWS[row * 6 + 4], Colornames.COLOR_ROWS[row * 6 + 5]);
+        }
+        if (k == Csstokens.ctHash()) {
+            if (noSpace(toks, i + 3, n) != n) {
+                return ckNone();
+            }
+            return hexColor(out, b, nome.Port.cellsAt(toks, i + 1) + 1, nome.Port.cellsAt(toks, i + 2) - 1);
+        }
+        if (k == Csstokens.ctFunction()) {
+            int shut = matchingParen(toks, i, n);
+            if (shut < 0) {
+                return ckNone();
+            }
+            if (noSpace(toks, shut + 3, n) != n) {
+                return ckNone();
+            }
+            if (fnNameIs(b, toks, i, 3, 114, 103, 98, -1) == 1) {
+                return rgbFunction(out, mprog, mops, mstack, mctx, b, toks, i + 3, shut, 0);
+            }
+            if (fnNameIs(b, toks, i, 4, 114, 103, 98, 97) == 1) {
+                return rgbFunction(out, mprog, mops, mstack, mctx, b, toks, i + 3, shut, 0);
+            }
+            if (fnNameIs(b, toks, i, 3, 104, 115, 108, -1) == 1) {
+                return hslFunction(out, mprog, mops, mstack, mctx, b, toks, i + 3, shut);
+            }
+            if (fnNameIs(b, toks, i, 4, 104, 115, 108, 97) == 1) {
+                return hslFunction(out, mprog, mops, mstack, mctx, b, toks, i + 3, shut);
+            }
+            if (fnNameIs(b, toks, i, 3, 104, 119, 98, -1) == 1) {
+                return hwbFunction(out, mprog, mops, mstack, mctx, b, toks, i + 3, shut);
+            }
+            return ckNone();
+        }
+        return ckNone();
+    }
+    public static int fnNameIsIdent(byte[] b, nome.Port.Cells toks, int i) {
+        // `currentcolor`, which is twelve code points and so is spelled
+        // out rather than compared through the four-byte helper.
+        int at = nome.Port.cellsAt(toks, i + 1);
+        int end = at + nome.Port.cellsAt(toks, i + 2);
+        int j = at;
+        int k = 0;
+        while (j < end) {
+            if (k >= 12) {
+                return 0;
+            }
+            if (fold(Csstokens.nameCp(b, j, end)) != currentByte(k)) {
+                return 0;
+            }
+            j = Csstokens.nameNext(b, j, end);
+            k += 1;
+        }
+        if (k != 12) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int currentByte(int k) {
+        if (k == 0) {
+            return 99;
+        }
+        if (k == 1) {
+            return 117;
+        }
+        if (k == 2) {
+            return 114;
+        }
+        if (k == 3) {
+            return 114;
+        }
+        if (k == 4) {
+            return 101;
+        }
+        if (k == 5) {
+            return 110;
+        }
+        if (k == 6) {
+            return 116;
+        }
+        if (k == 7) {
+            return 99;
+        }
+        if (k == 8) {
+            return 111;
+        }
+        if (k == 9) {
+            return 108;
+        }
+        if (k == 10) {
+            return 111;
+        }
+        return 114;
+    }
+    public static int clampOne(int v) {
+        if (v < 0) {
+            return 0;
+        }
+        if (v > one()) {
+            return one();
+        }
+        return v;
+    }
+    public static int wrapTo(int v, int period) {
+        // `v` into `[0, period)`. `%` truncates toward zero in all four
+        // languages, so a negative needs one addition and never two.
+        int w = v % period;
+        if (w < 0) {
+            w += period;
+        }
+        return w;
+    }
+    public static int unitIs(byte[] b, nome.Port.Cells toks, int j, int size, int a, int c, int d, int e) {
+        // A dimension's unit token, which follows the dimension.
+        if ((j + 3) >= nome.Port.cellsLen(toks)) {
+            return 0;
+        }
+        if (nome.Port.cellsAt(toks, j + 3) != Csstokens.ctUnit()) {
+            return 0;
+        }
+        int at = nome.Port.cellsAt(toks, j + 4);
+        return nameEq4(b, at, at + nome.Port.cellsAt(toks, j + 5), size, a, c, d, e);
+    }
+    public static int angleDegrees(byte[] b, nome.Port.Cells toks, int j) {
+        // An angle in degrees at `one`, wrapped into a full turn, or the
+        // sentinel -1 -- which a wrapped angle can never be, since it is in
+        // `[0, 360)`.
+        // 
+        // WRAPPING COMES FIRST, BEFORE ANY UNIT CONVERSION, because
+        // `400grad * 9 / 10` overflows an i32 and `0grad` does not. Every
+        // conversion below is applied to a value already inside one turn.
+        // 
+        // A MATH FUNCTION IS NOT A HUE YET. `calc(50deg + 10deg)` has a
+        // type nome does not have -- there is no angle in the math layer,
+        // only a number and a length -- so a hue is read straight off its
+        // token. It is the same gap the roadmap's angle value type names,
+        // and it is why this function takes no arenas.
+        int k = nome.Port.cellsAt(toks, j);
+        if (k == Csstokens.ctNumber()) {
+            return wrapTo(numberValue(b, nome.Port.cellsAt(toks, j + 1), nome.Port.cellsAt(toks, j + 2)), 360000000);
+        }
+        if (k != Csstokens.ctDimension()) {
+            return -1;
+        }
+        int v = numberValue(b, nome.Port.cellsAt(toks, j + 1), nome.Port.cellsAt(toks, j + 2));
+        if (unitIs(b, toks, j, 3, 100, 101, 103, -1) == 1) {
+            return wrapTo(v, 360000000);
+        }
+        if (unitIs(b, toks, j, 4, 116, 117, 114, 110) == 1) {
+            return wrapTo(v, one()) * 360;
+        }
+        if (unitIs(b, toks, j, 4, 103, 114, 97, 100) == 1) {
+            return roundDiv(wrapTo(v, 400000000), 10) * 9;
+        }
+        if (unitIs(b, toks, j, 3, 114, 97, 100, -1) == 1) {
+            int num = wrapTo(v, 6283185) * 180;
+            return ((num / 3141593) * one()) + scaledQuot(num % 3141593, 3141593);
+        }
+        return -1;
+    }
+    public static int hueChannel(int m1, int m2, int h) {
+        // Color 3's `HUE-TO-RGB`, with the hue in degrees at `one` rather
+        // than in turns: `h*6 < 1` becomes `h < 60deg`, and the fraction
+        // `h*6` becomes `h/60`, which is the same number without ever
+        // holding a value larger than a turn.
+        int hh = wrapTo(h, 360000000);
+        if (hh < 60000000) {
+            return m1 + mulOne(m2 - m1, hh / 60);
+        }
+        if (hh < 180000000) {
+            return m2;
+        }
+        if (hh < 240000000) {
+            return m1 + mulOne(m2 - m1, (240000000 - hh) / 60);
+        }
+        return m1;
+    }
+    public static int hslFunction(nome.Port.Cells out, nome.Port.Cells mprog, nome.Port.Cells mops, nome.Port.Cells mstack, nome.Port.Cells mctx, byte[] b, nome.Port.Cells toks, int i, int n) {
+        // `hsl(…)` and `hsla(…)`, in both syntaxes.
+        // 
+        // SATURATION AND LIGHTNESS MUST BE PERCENTAGES. Color 4 also
+        // accepts bare numbers for them; Color 3 does not, and `hsl(0, 0,
+        // 0)` being invalid is what the corpus here checks. Widening this
+        // is a Color 4 change and belongs with the rest of Color 4.
+        int a1 = noSpace(toks, i, n);
+        if (a1 >= n) {
+            return ckNone();
+        }
+        int hue = angleDegrees(b, toks, a1);
+        if (hue < 0) {
+            return ckNone();
+        }
+        int e1 = compEnd(toks, a1, n);
+        int sep1 = commaAt(toks, e1, n);
+        int a2 = nextChannel(toks, e1, n, sep1, 0);
+        if (a2 < 0) {
+            return ckNone();
+        }
+        if (chanKind(mprog, mops, mstack, mctx, b, toks, a2, n) != 1) {
+            return ckNone();
+        }
+        int sat = clampOne(roundDiv(chanValue(mprog, mops, mstack, mctx, b, toks, a2, n), 100));
+        int e2 = compEnd(toks, a2, n);
+        int sep2 = commaAt(toks, e2, n);
+        int a3 = nextChannel(toks, e2, n, sep2, 0);
+        if (a3 < 0) {
+            return ckNone();
+        }
+        if (chanKind(mprog, mops, mstack, mctx, b, toks, a3, n) != 1) {
+            return ckNone();
+        }
+        if (bothOrNeither(sep1, sep2) != 1) {
+            return ckNone();
+        }
+        int light = clampOne(roundDiv(chanValue(mprog, mops, mstack, mctx, b, toks, a3, n), 100));
+        int e3 = compEnd(toks, a3, n);
+        int alpha = tailAlpha(mprog, mops, mstack, mctx, b, toks, e3, n, sep1);
+        if (alpha < 0) {
+            return ckNone();
+        }
+        int m2 = hslM2(light, sat);
+        int m1 = (2 * light) - m2;
+        return pushRgba(out, hslChan(m1, m2, hue + 120000000), hslChan(m1, m2, hue), hslChan(m1, m2, hue - 120000000), alpha);
+    }
+    public static int hslM2(int light, int sat) {
+        // `l <= 0.5 ? l * (s + 1) : l + s - l * s`.
+        if (light <= (one() / 2)) {
+            return mulOne(light, sat + one());
+        }
+        return (light + sat) - mulOne(light, sat);
+    }
+    public static int hslChan(int m1, int m2, int h) {
+        // A channel is a fraction of one, and `channel-from-number` wants
+        // a number of 255ths, so the scale changes here and only here.
+        return clamp255(roundDiv(hueChannel(m1, m2, h) * 255, one()));
+    }
+    public static int hwbAmount(nome.Port.Cells mprog, nome.Port.Cells mops, nome.Port.Cells mstack, nome.Port.Cells mctx, byte[] b, nome.Port.Cells toks, int j, int n) {
+        // A white or black amount as a fraction of one, or -1.
+        // 
+        // A BARE NUMBER IS A PERCENTAGE HERE, not a fraction: `hwb(90 30
+        // 50)` is `hwb(90 30% 50%)` and not `hwb(90 3000% 5000%)`. Color 4
+        // widened these the same way it widened `hsl()`'s, and the scale
+        // the number is read at is the percentage's.
+        // 
+        // AND IT IS NOT CLAMPED, which is the difference between
+        // `hwb(0 200% 100%)` being the grey two thirds of the way up and
+        // being the grey halfway up. The spec's algorithm divides the
+        // white by the white plus the black, and clamping first throws the
+        // RATIO away. -1 stays the refusal, so a lone `-1` in the arena
+        // would be ambiguous -- it cannot arise, because a percentage of
+        // one millionth of a percent still reads as 0 or less.
+        int kind = chanKind(mprog, mops, mstack, mctx, b, toks, j, n);
+        if (kind < 0) {
+            return -2;
+        }
+        return roundDiv(chanValue(mprog, mops, mstack, mctx, b, toks, j, n), 100);
+    }
+    public static int hwbFunction(nome.Port.Cells out, nome.Port.Cells mprog, nome.Port.Cells mops, nome.Port.Cells mstack, nome.Port.Cells mctx, byte[] b, nome.Port.Cells toks, int i, int n) {
+        int a1 = noSpace(toks, i, n);
+        if (a1 >= n) {
+            return ckNone();
+        }
+        int hue = angleDegrees(b, toks, a1);
+        if (hue < 0) {
+            return ckNone();
+        }
+        int e1 = compEnd(toks, a1, n);
+        if (commaAt(toks, e1, n) >= 0) {
+            return ckNone();
+        }
+        int f1 = compEnd(toks, a1, n);
+        int a2 = nextChannel(toks, f1, n, -1, 0);
+        if (a2 < 0) {
+            return ckNone();
+        }
+        int w = hwbAmount(mprog, mops, mstack, mctx, b, toks, a2, n);
+        if (w == -2) {
+            return ckNone();
+        }
+        int e2 = compEnd(toks, a2, n);
+        if (commaAt(toks, e2, n) >= 0) {
+            return ckNone();
+        }
+        int f2 = compEnd(toks, a2, n);
+        int a3 = nextChannel(toks, f2, n, -1, 0);
+        if (a3 < 0) {
+            return ckNone();
+        }
+        int bk = hwbAmount(mprog, mops, mstack, mctx, b, toks, a3, n);
+        if (bk == -2) {
+            return ckNone();
+        }
+        int f3 = compEnd(toks, a3, n);
+        int alpha = tailAlpha(mprog, mops, mstack, mctx, b, toks, f3, n, -1);
+        if (alpha < 0) {
+            return ckNone();
+        }
+        if ((w + bk) >= one()) {
+            int grey = clamp255(roundDiv(divOne(w, w + bk) * 255, one()));
+            return pushRgba(out, grey, grey, grey, alpha);
+        } else {
+            return pushRgba(out, hwbChan(w, bk, hue + 120000000), hwbChan(w, bk, hue), hwbChan(w, bk, hue - 120000000), alpha);
+        }
+    }
+    public static int hwbChan(int w, int bk, int h) {
+        // One channel: the pure hue scaled by what the white and the black
+        // leave, with the white added back. The pure hue is `hsl(H 100%
+        // 50%)`, whose `m1` is 0 and whose `m2` is one, so `hue-channel`
+        // answers it directly.
+        int pure = hueChannel(0, one(), h);
+        int room = one() - (w + bk);
+        return clamp255(roundDiv((mulOne(pure, room) + w) * 255, one()));
+    }
+    public static int probe(nome.Port.Cells out, nome.Port.Cells mprog, nome.Port.Cells mops, nome.Port.Cells mstack, nome.Port.Cells mctx, byte[] b, nome.Port.Cells toks) {
+        // One number for the identity gate: the kind and all four channels
+        // of whatever colour the caller's source is.
+        // 
+        // The gate feeds it `hsla(2.0943951024rad, 75%, 50%, 0.8)`, which
+        // is chosen to walk the whole path -- an angle in radians through
+        // `scaled-quot`, percentages through `mul-one`, and an alpha -- so
+        // that a target whose integer division rounds differently is
+        // caught by one line of output rather than by a corpus run the
+        // other three targets cannot do.
+        int k = parseColor(out, mprog, mops, mstack, mctx, b, toks);
+        if (k != ckRgba()) {
+            return k;
+        }
+        return (((((((k * 31) + nome.Port.cellsAt(out, 0)) * 31) + nome.Port.cellsAt(out, 1)) * 31) + nome.Port.cellsAt(out, 2)) * 31) + nome.Port.cellsAt(out, 3);
     }
 }
