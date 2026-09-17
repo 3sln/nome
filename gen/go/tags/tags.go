@@ -1870,3 +1870,70 @@ func DoctypeMode(b []byte, pub int32, plen int32, sys int32, slen int32) int32 {
 	}
 	return answer
 }
+
+var ReservedNameBytes [105]int32 = [105]int32{
+	97, 110, 110, 111, 116, 97, 116, 105, 111, 110, 45, 120, 109, 108, 99, 111,
+	108, 111, 114, 45, 112, 114, 111, 102, 105, 108, 101, 102, 111, 110, 116, 45,
+	102, 97, 99, 101, 102, 111, 110, 116, 45, 102, 97, 99, 101, 45, 102, 111,
+	114, 109, 97, 116, 102, 111, 110, 116, 45, 102, 97, 99, 101, 45, 110, 97,
+	109, 101, 102, 111, 110, 116, 45, 102, 97, 99, 101, 45, 115, 114, 99, 102,
+	111, 110, 116, 45, 102, 97, 99, 101, 45, 117, 114, 105, 109, 105, 115, 115,
+	105, 110, 103, 45, 103, 108, 121, 112, 104,
+}
+
+var ReservedNameRows [16]int32 = [16]int32{
+	0, 14,
+	14, 13,
+	27, 9,
+	36, 16,
+	52, 14,
+	66, 13,
+	79, 13,
+	92, 13,
+}
+
+func reservedCmp(text *port.Cells, at int32, span int32, row int32) int32 {
+	// The run at `at` against row `row`: -1, 0 or 1, the same shape
+	// `tag-cmp` answers and for the same reason -- these are sorted so
+	// the lookup is a binary search.
+	var off int32 = ReservedNameRows[row*2+0]
+	var want int32 = ReservedNameRows[row*2+1]
+	var k int32 = 0
+	for k < span {
+		if k >= want {
+			return 1
+		}
+		var a int32 = port.CellsAt(text, at+k)
+		var c int32 = ReservedNameBytes[off+k]
+		if a < c {
+			return -1
+		}
+		if a > c {
+			return 1
+		}
+		k += 1
+	}
+	if span < want {
+		return -1
+	}
+	return 0
+}
+
+func ReservedName(text *port.Cells, at int32, span int32) int32 {
+	// Is this name one a custom element may not take?
+	var lo int32 = 0
+	var hi int32 = 8
+	for lo < hi {
+		var mid int32 = lo + ((hi - lo) / 2)
+		var c int32 = reservedCmp(text, at, span, mid)
+		if c == 0 {
+			return 1
+		}
+		if c < 0 {
+			hi = mid
+		} else {
+			lo = mid + 1
+		}
+	}
+	return 0
+}

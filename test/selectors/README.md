@@ -43,12 +43,12 @@ one exclusions file, all three stated on every run:
 
 ## nome's own fixtures — transcribed, not vendored
 
-Four files: `shadow.json`, `nested.json`, `parts.json` and
-`pseudoelements.json`. All have the same shape — one document, an optional
-list of selectors that must be REFUSED, then rows of selector, scope and
-expected ids — and the harness counts them separately from the vendored rows
-and says so on every run. That is weaker evidence than a vendored corpus and
-is meant to read as such.
+Five files: `shadow.json`, `nested.json`, `parts.json`,
+`pseudoelements.json` and `defined.json`. All have the same shape — one
+document, an optional list of selectors that must be REFUSED, then rows of
+selector, scope and expected ids — and the harness counts them separately from
+the vendored rows and says so on every run. That is weaker evidence than a
+vendored corpus and is meant to read as such.
 
 ### `shadow.json`
 
@@ -102,6 +102,26 @@ and `#host::part(alias)` both reach the same element from the document, while
 `#host::part(deep)` — its name one tree down — reaches nothing, and
 `#inner::part(deep)` reaches it from inside the outer shadow tree. Part names
 are case-sensitive, and `::part(Title)` says so.
+
+### `defined.json`
+
+`:defined` reads a registry, and WPT fills its registry with
+`customElements.define()`, which is script. The question is still nome's to
+answer — a document carrying `x-card:not(:defined) { visibility: hidden }` has
+to get it right — so it is asked here, against a `register` list the harness
+feeds `nome.registry` before matching.
+
+The rows pin the one rule: **everything is defined except a custom element
+name nothing registered.** So `<div>`, `<foo>` and `<x>` are defined because
+they are not custom element names at all, `<font-face>` and `<annotation-xml>`
+are defined because the spec reserves those eight names, and `<x-unknown>` is
+not.
+
+Two rows are about the parser rather than the selector, and are here because
+they are the cases a reader would get wrong: `<x-Card>` is **lowercased** by
+the parser and so *is* the registered `x-card`, and `<x-✓>` is a tag name the
+parser accepts and `PCENChar` does not — so it is not a custom element name,
+and is defined.
 
 ### `pseudoelements.json`
 

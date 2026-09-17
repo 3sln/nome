@@ -1654,4 +1654,67 @@ public static class Tags {
         }
         return answer;
     }
+    public static readonly int[] ReservedNameBytes = new int[] {
+        97, 110, 110, 111, 116, 97, 116, 105, 111, 110, 45, 120, 109, 108, 99, 111,
+        108, 111, 114, 45, 112, 114, 111, 102, 105, 108, 101, 102, 111, 110, 116, 45,
+        102, 97, 99, 101, 102, 111, 110, 116, 45, 102, 97, 99, 101, 45, 102, 111,
+        114, 109, 97, 116, 102, 111, 110, 116, 45, 102, 97, 99, 101, 45, 110, 97,
+        109, 101, 102, 111, 110, 116, 45, 102, 97, 99, 101, 45, 115, 114, 99, 102,
+        111, 110, 116, 45, 102, 97, 99, 101, 45, 117, 114, 105, 109, 105, 115, 115,
+        105, 110, 103, 45, 103, 108, 121, 112, 104
+    };
+    public static readonly int[] ReservedNameRows = new int[] {
+        0, 14,
+        14, 13,
+        27, 9,
+        36, 16,
+        52, 14,
+        66, 13,
+        79, 13,
+        92, 13
+    };
+    internal static int ReservedCmp(nome.Port.Cells text, int at, int span, int row) {
+        // The run at `at` against row `row`: -1, 0 or 1, the same shape
+        // `tag-cmp` answers and for the same reason -- these are sorted so
+        // the lookup is a binary search.
+        int off = ReservedNameRows[row * 2 + 0];
+        int want = ReservedNameRows[row * 2 + 1];
+        int k = 0;
+        while (k < span) {
+            if (k >= want) {
+                return 1;
+            }
+            int a = nome.Port.CellsAt(text, at + k);
+            int c = ReservedNameBytes[off + k];
+            if (a < c) {
+                return -1;
+            }
+            if (a > c) {
+                return 1;
+            }
+            k += 1;
+        }
+        if (span < want) {
+            return -1;
+        }
+        return 0;
+    }
+    public static int ReservedName(nome.Port.Cells text, int at, int span) {
+        // Is this name one a custom element may not take?
+        int lo = 0;
+        int hi = 8;
+        while (lo < hi) {
+            int mid = lo + ((hi - lo) / 2);
+            int c = ReservedCmp(text, at, span, mid);
+            if (c == 0) {
+                return 1;
+            }
+            if (c < 0) {
+                hi = mid;
+            } else {
+                lo = mid + 1;
+            }
+        }
+        return 0;
+    }
 }

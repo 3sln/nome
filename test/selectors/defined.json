@@ -1,0 +1,27 @@
+{
+ "note": "Transcribed, not vendored. See README.md. WPT's :defined tests define their elements with customElements.define(), which is script, so none of them can run here -- the question they ask is still nome's to answer and this is where it is asked. Two rows record something the parser does rather than the selector: <x-Card> is lowercased to x-card and so IS the registered element, and <x-✓> is a tag name the parser accepts and the custom element grammar does not, so it is defined.",
+ "document": "<x-card id=card>c</x-card><x-tabs id=tabs>t</x-tabs><x-unknown id=unknown>u</x-unknown><x-Card id=mixed>m</x-Card><div id=plain>p</div><foo id=foo>f</foo><font-face id=ff>e</font-face><annotation-xml id=ax>a</annotation-xml><x id=nodash>x</x><x-✓ id=tick>t</x-✓><svg id=svg><font-face id=svgff></font-face><x-in-svg id=insvg></x-in-svg></svg>",
+ "register": [["x-card", "v3"], ["x-tabs", null]],
+ "rows": [
+  {"selector": ":not(:defined)", "expect": ["unknown", "insvg"]},
+
+  {"selector": "x-card", "expect": ["card", "mixed"]},
+  {"selector": "x-card:defined", "expect": ["card", "mixed"]},
+  {"selector": "x-tabs:defined", "expect": ["tabs"]},
+  {"selector": "x-unknown:defined", "expect": []},
+  {"selector": "x-unknown:not(:defined)", "expect": ["unknown"]},
+
+  {"selector": "#plain:defined", "expect": ["plain"]},
+  {"selector": "#foo:defined", "expect": ["foo"]},
+  {"selector": "#nodash:defined", "expect": ["nodash"]},
+  {"selector": "#svg:defined", "expect": ["svg"]},
+
+  {"selector": "#ff:defined", "expect": ["ff"]},
+  {"selector": "#svgff:defined", "expect": ["svgff"]},
+  {"selector": "#ax:defined", "expect": ["ax"]},
+  {"selector": "#tick:defined", "expect": ["tick"]},
+
+  {"selector": "#insvg:defined", "expect": []},
+  {"selector": "#insvg:not(:defined)", "expect": ["insvg"]}
+ ]
+}

@@ -1680,7 +1680,54 @@ live with it.
       are still open after `hwb()` took the same widening.
 
 ### Expansion (stage 0)
-- [ ] **P2.12 — Expander registration** with optional version token.
+- [~] **P2.12 — Expander registration** with optional version token.
+  `kin/registry.kin`: one row per registered tag name, holding the name and
+  the optional token, both as runs in the same `text` arena the DOM interns
+  names into.
+  - [x] **The expander itself is not in the core.** It is host code — a
+    closure, a service, or a pre-processor that ran before nome was
+    involved — and kin holds no closures (SPEC §2.0.3). Two facts cross the
+    line and they are all the core can use: the NAME, because `:defined` is
+    a question about names, and the TOKEN, because an expansion recorded
+    under a different one is stale.
+  - [x] **No token is itself a token value**, carried as a length of -1 and
+    never as an empty run. SPEC §2.0.1 makes that one sentence and this is
+    what it costs: adding a token to an expander that had none has to
+    invalidate what it expanded before, and an empty token is a token
+    somebody chose. `token-matches` has two absences matching each other
+    and nothing else, and there is no third state.
+  - [x] **Registering a name twice replaces its token.** An embedder that
+    re-registers `x-card` has said what the current expander is; two rows
+    would let `:defined` and the staleness test disagree about which.
+  - [x] **`:defined`**, which is the observable half of registration and the
+    only pseudo-class whose answer comes from outside the document. The
+    registry is threaded through the matcher beside `slotof`, which is the
+    same kind of thing — a document-wide side table the selector engine
+    reads and does not own.
+
+    **Everything is defined except an unregistered custom element**, and
+    that is the rule rather than a shortcut around one: `<foo>` is an
+    `HTMLUnknownElement`, which is a defined element and always was. So
+    there is no table of known element names to keep — only HTML's
+    `valid custom element name` production, written out in full including
+    the `PCENChar` ranges, and the eight names the spec reserves, which
+    live in `nome.tags` for D172's reason. `<font-face>` has a dash and is
+    an SVG element; `<x-✓>` has a dash and a character the production does
+    not allow; both are defined. See D179.
+
+    Gate: `bb selectors`, 16 rows in `test/selectors/defined.json`,
+    transcribed rather than vendored because WPT defines its elements with
+    `customElements.define()` and nome runs no script. Verified to FAIL
+    against the un-fixed code. Four languages agree through the identity
+    gate, which registers two names, replaces a token and asks both sides
+    of the staleness rule.
+  - [ ] **The registration API an embedder calls**, `config.expander(name,
+    expander, token?)`. There is no host config layer yet — `host/` is
+    ports and the resource registry — so it waits on P2.23.
+  - [ ] **The registry comment**, `<!--nome:registry …-->`: emitted, read
+    back, unioned with what the reading engine has registered, and two of
+    them in one document an error naming both. That is P2.15's, which owns
+    both annotations.
 - [ ] **P2.13 — The expansion context**: `attr`, `children`, `ancestors`,
   `closest`, `query`, `live`.
 - [ ] **P2.14 — Continuations** (SPEC §2.0.3). `state`, `expand`, `resource`,
@@ -1998,6 +2045,7 @@ would rather kin stayed still).
 | [ ] | D176 | A colour corpus is VENDORED FROM THE COMPUTED-VALUE TESTS, not the parsing ones, and `bb color` gates the Color 3 half of it only | `<color>`'s grammar comes from webref and is already Color 4's, so `lab()`, `oklch()` and `color-mix()` parse today and a parsing corpus would score them green while nome cannot produce a single channel of one. The computed tests ask the open question. And the new half does not gate until it is green, on P2.6e's terms: a corpus that becomes a gate before it passes is a corpus chosen to agree with the implementation |
 | [ ] | D177 | `hwb()`'s white and black are NOT clamped before the grey is taken | The spec's algorithm divides the white by the white plus the black, and clamping each to 100% first throws the RATIO away: `hwb(0 200% 100%)` is the grey two thirds of the way up, and clamped it is the grey halfway up. The clamp belongs at the end, where every channel is clamped to the sRGB range anyway |
 | [ ] | D178 | A math function standing in a colour channel is a NUMBER and only a number, and the colour half of `nome.cssvalues` moved below the math half so it could call it | The math layer has two sorts, number and length. A percentage inside a `calc()` resolves against a BASIS, and a colour channel's basis is its own range, which nothing has told the math layer about — so `rgb(calc(50%), 0%, 0%)` is refused rather than guessed at. A `calc()` hue is refused for the same shape of reason: an angle is a type nome has not got. The move is kin's rule showing through — a function must be defined before a use that cannot defer — and it cost six shared helpers being hoisted above both halves; `bb color`'s Color 3 rows are the proof the move changed nothing |
+| [ ] | D179 | `:defined` is decided by ONE test — is this a valid custom element name that nothing registered — and nome keeps no list of known element names | `:defined` matches an element that is not an undefined custom element, and a name that cannot be a custom element name can never be one: `<foo>` is an `HTMLUnknownElement`, which is defined and always was. A list of known HTML, SVG and MathML elements would be a list to get wrong, and the parser's tag table is not one — it holds the 166 names tree construction tests for, not every element there is. What the rule does need is HTML's `valid custom element name` production written out, `PCENChar` ranges and all, and the eight names the spec reserves — `font-face`, `missing-glyph` and the rest, which have dashes and are ordinary SVG and MathML elements |
 | [ ] | D126 | The flattened tree answers a node's CHILDREN, not its successor | A flattened `next sibling` would have to know how the node was reached -- as a slot's assignment or as a plain child -- and there is nowhere to keep that. Children at a time needs no memory of the walk, and it is the shape layout wants: a box tree is built from a node's children |
 | [ ] | D125 | A slot's assignment is stored ONE WAY and derived the other | `slotof[n]` is the slot a node went to; a slot's list is the host's children whose `slotof` is that slot, in tree order. Storing the list as well would be storing the same fact twice, and two copies of a fact are a chance for them to disagree -- which is the bug an arena is supposed to make impossible |
 | [ ] | D124 | A pipeline's exit status is the gate, and reading its tail is not | The identity gate had been failing on the Rust arm for a commit, because `check … \| tail -3` shows three of four targets and the pipeline's status is `tail`'s. The rule is to read what the gate RETURNS; a gate whose output is skimmed is a gate that has been turned off |

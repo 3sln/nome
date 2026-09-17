@@ -26,7 +26,8 @@ trap 'rm -rf "$work"' EXIT
 ./kin/scripts/emit > /dev/null
 
 mods="bytes cells csstokens cssvalues sheet media props grammar values \
-supports slots flat propname mediafeatures cssparse colornames selectors \
+supports slots flat propname mediafeatures cssparse colornames registry \
+selectors \
 cmap url base64 mime dataurl limits tree tags dom entities fixpoint fragment \
 gpos gsub hello ir stamp tokens tracks"
 

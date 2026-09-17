@@ -14,6 +14,7 @@ import (
 	"nome/csstokens"
 	"nome/dom"
 	"nome/port"
+	"nome/registry"
 	"nome/selectors"
 	"nome/slots"
 	"nome/tree"
@@ -28,6 +29,11 @@ type doc struct {
 	src                string
 	nodes, attrs, text *port.Cells
 	slotof             *port.Cells
+	// THE CUSTOM ELEMENT REGISTRY, which `:defined` reads and nothing else
+	// does. Empty for the corpus documents -- WPT registers its elements
+	// with script, which nome does not run -- so everything in them is
+	// defined except a dash-containing tag, which is the right answer.
+	reg *port.Cells
 	root               int32
 	// THE SCOPING ROOT: the shadow root a rule came from, or -1 for a rule
 	// in the document. `:host` and `::slotted()` are the two selectors that
@@ -37,7 +43,8 @@ type doc struct {
 
 func build(src string) doc {
 	b := []byte(src)
-	d := doc{src, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), 0, -1}
+	d := doc{src, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(),
+		port.NewCells(), 0, -1}
 	stack, st, afe, toks := port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells()
 	d.root = tree.Build(b, d.nodes, d.attrs, d.text, stack, st, afe, toks)
 	slots.Assign(d.slotof, d.nodes, d.attrs, d.text)
@@ -74,7 +81,12 @@ type ownCorpus struct {
 	// Selectors that must be REFUSED. The vendored corpus has its own such
 	// list; these are the shapes it does not reach.
 	Invalid []string `json:"invalid"`
-	Rows    []struct {
+	// WHAT THE EMBEDDER REGISTERED, which only `:defined` reads. Each entry
+	// is a tag name and a version token, and a null token is a registration
+	// that carried none -- which SPEC 2.0.1 makes a token value of its own
+	// rather than an absence.
+	Register [][]*string `json:"register"`
+	Rows     []struct {
 		Selector string   `json:"selector"`
 		Scope    string   `json:"scope"`
 		Expect   []string `json:"expect"`
@@ -126,7 +138,7 @@ func (d doc) queryScoped(sel string, scope int32) ([]string, bool) {
 	var out []string
 	d.walkAll(d.root, func(n int32) {
 		if selectors.Matches(d.nodes, d.attrs, d.text, sb, toks, prog, bounds,
-			n, docEl, d.slotof, scope) == 1 {
+			n, docEl, d.slotof, d.reg, scope) == 1 {
 			if id := d.idOf(n); id != "" {
 				out = append(out, id)
 			}
@@ -158,7 +170,7 @@ func (d doc) queryAll(sel string) ([]string, bool) {
 	walk = func(n int32) {
 		if dom.NodeAt(d.nodes, n, dom.NfKind()) == dom.NkElement() {
 			if selectors.Matches(d.nodes, d.attrs, d.text, sb, toks, prog,
-				bounds, n, docEl, d.slotof, d.scope) == 1 {
+				bounds, n, docEl, d.slotof, d.reg, d.scope) == 1 {
 				if id := d.idOf(n); id != "" {
 					out = append(out, id)
 				}
@@ -324,7 +336,7 @@ func main() {
 	// neither is reachable from a corpus that builds its tree with script or
 	// asks its questions through `querySelectorAll`.
 	for _, own := range []string{"shadow.json", "nested.json", "parts.json",
-		"pseudoelements.json"} {
+		"pseudoelements.json", "defined.json"} {
 		raw, err := os.ReadFile(filepath.Join(dir, own))
 		if err != nil {
 			continue
@@ -332,6 +344,19 @@ func main() {
 		var sc ownCorpus
 		if json.Unmarshal(raw, &sc) == nil {
 			sd := build(sc.Document)
+			for _, e := range sc.Register {
+				if len(e) == 0 || e[0] == nil {
+					continue
+				}
+				nb := []byte(*e[0])
+				tb, tat, tlen := nb, int32(0), int32(-1)
+				if len(e) > 1 && e[1] != nil {
+					tb = append(append([]byte{}, nb...), []byte(*e[1])...)
+					tat, tlen = int32(len(nb)), int32(len(*e[1]))
+				}
+				registry.Register(sd.reg, sd.text, tb, 0, int32(len(nb)),
+					tat, tlen)
+			}
 			for _, bad := range sc.Invalid {
 				if filter != "" && !strings.Contains(bad, filter) {
 					continue

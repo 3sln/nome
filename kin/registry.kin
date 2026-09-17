@@ -1,0 +1,246 @@
+;; P2.12: which tag names are DEFINED, and with what version token.
+;;
+;; An expander is registered by the embedder against a tag name (SPEC 2.0). Two
+;; facts survive that registration into the core, and they are all the core
+;; needs: the NAME, because `:defined` is a question about names, and the
+;; optional VERSION TOKEN, because an expansion recorded under a different
+;; token is stale and has to be run again.
+;;
+;; THE EXPANDER ITSELF IS NOT HERE. It is host code -- a closure, a service, or
+;; a pre-processor that ran before nome was involved -- and kin holds no
+;; closures (SPEC 2.0.3). The host keeps its own table from name to expander
+;; and this one answers the two questions the core can ask.
+;;
+;; NO TOKEN IS ITSELF A TOKEN VALUE, which SPEC 2.0.1 states as one sentence
+;; and which this file carries as a length of -1 rather than an empty run.
+;; Adding a token to an expander that had none has to invalidate what it
+;; expanded before, and an empty token is a token somebody chose -- so the two
+;; cannot be the same value.
+(ns nome.registry
+  (:require [nome.lang :refer [I32 Blob Cells]]
+            [nome.port :refer [cells-len cells-at cells-push cells-set
+                               cells-drop]]
+            [nome.dom :refer [nf-kind nf-start nf-span nk-element node-at
+                              text-span text-len text-eq]]
+            [nome.tags :refer [reserved-name]]
+            [kin.lang :refer [defn declarefn return let set while if comment do
+                              + - * < > <= >= == != quot]]))
+
+(declarefn reg-find)
+
+;; ------------------------------------------------------------- the records
+;;
+;; One row per registered name. Both runs live in the caller's `text` arena --
+;; the same one the DOM interns names into -- so a comparison is a comparison
+;; of two runs and nothing is copied twice.
+
+(defn ^:pub ^I32 reg-stride [] (return 4))
+(defn ^:pub ^I32 gf-name [] (return 0))
+(defn ^:pub ^I32 gf-name-len [] (return 1))
+;; THE TOKEN, or -1 for a registration that carried none. Not an empty run:
+;; see the header.
+(defn ^:pub ^I32 gf-token [] (return 2))
+(defn ^:pub ^I32 gf-token-len [] (return 3))
+
+(defn ^:pub ^I32 reg-count [^Cells reg]
+  (return (quot (cells-len reg) (reg-stride))))
+
+(defn ^:pub ^I32 reg-at [^Cells reg ^I32 r ^I32 f]
+  (return (cells-at reg (+ (* r (reg-stride)) f))))
+
+(defn ^I32 reg-set [^:mut ^Cells reg ^I32 r ^I32 f ^I32 v]
+  (cells-set reg (+ (* r (reg-stride)) f) v)
+  (return 0))
+
+;; ------------------------------------------------------------ registering
+
+(defn ^:pub ^I32 register [^:mut ^Cells reg ^:mut ^Cells text ^Blob b
+                           ^I32 at ^I32 span ^I32 tat ^I32 tspan]
+  (comment "Register a tag name, with the version token at `tat` for `tspan`")
+  (comment "bytes -- a NEGATIVE `tspan` for a registration with no token.")
+  (comment "Answers the row.")
+  (comment "")
+  (comment "THE NAME IS LOWERCASED AND THE TOKEN IS NOT. A tag name is ASCII")
+  (comment "case-insensitive and the parser has already lowercased every one")
+  (comment "it interned, so a registration that did not would never match. A")
+  (comment "token is OPAQUE -- nome compares it for equality and never parses,")
+  (comment "orders or interprets it -- so touching its bytes would be nome")
+  (comment "having a view on a format that is not its own.")
+  (comment "")
+  (comment "REGISTERING A NAME TWICE REPLACES ITS TOKEN rather than adding a")
+  (comment "second row. An embedder that re-registers `x-card` with `v4` has")
+  (comment "said what the current expander is, and two rows would make")
+  (comment "`:defined` and the staleness test disagree about which one.")
+  (let [^I32 nat (text-span text b at span 1)
+        ^I32 nlen (text-len text nat)
+        ^I32 found (reg-find reg text nat nlen)]
+    (if (>= found 0)
+      (do (cells-drop text nat)
+          (if (< tspan 0)
+            (do (reg-set reg found (gf-token) 0)
+                (reg-set reg found (gf-token-len) -1))
+            (let [^I32 vat (text-span text b tat tspan 0)]
+              (reg-set reg found (gf-token) vat)
+              (reg-set reg found (gf-token-len) (text-len text vat))))
+          (return found)))
+    (let [^I32 row (reg-count reg)]
+      (cells-push reg nat)
+      (cells-push reg nlen)
+      (if (< tspan 0)
+        (do (cells-push reg 0)
+            (cells-push reg -1))
+        (let [^I32 vat (text-span text b tat tspan 0)]
+          (cells-push reg vat)
+          (cells-push reg (text-len text vat))))
+      (return row))))
+
+(defn ^:pub ^I32 reg-find [^Cells reg ^Cells text ^I32 at ^I32 span]
+  (comment "The row a name is registered under, or -1. A linear walk: an")
+  (comment "embedder registers a component vocabulary, which is tens of")
+  (comment "names, and a sorted table would have to be kept sorted by a")
+  (comment "registration that may arrive at any time.")
+  (let [^I32 n (reg-count reg)
+        ^:mut ^I32 r 0]
+    (while (< r n)
+      (do (if (== (text-eq text (reg-at reg r (gf-name))
+                           (reg-at reg r (gf-name-len)) at span) 1)
+            (return r))
+          (set r (+ r 1))))
+    (return -1)))
+
+;; ------------------------------------------------- what a custom name is
+
+(defn ^I32 pcen-char [^I32 c]
+  (comment "HTML's `PCENChar`, the production a custom element name is made")
+  (comment "of. Written out rather than approximated: the ranges are the")
+  (comment "spec's, and a name outside them is not a custom element name and")
+  (comment "is therefore DEFINED -- so guessing here would make `<x-\\u2713>`")
+  (comment "undefined, which is the opposite of what the spec says.")
+  (if (== c 45) (return 1))
+  (if (== c 46) (return 1))
+  (if (== c 95) (return 1))
+  (if (== c 183) (return 1))
+  (if (>= c 48) (if (<= c 57) (return 1)))
+  (if (>= c 97) (if (<= c 122) (return 1)))
+  (if (>= c 192) (if (<= c 214) (return 1)))
+  (if (>= c 216) (if (<= c 246) (return 1)))
+  (if (>= c 248) (if (<= c 893) (return 1)))
+  (if (>= c 895) (if (<= c 8191) (return 1)))
+  (if (>= c 8204) (if (<= c 8205) (return 1)))
+  (if (>= c 8255) (if (<= c 8256) (return 1)))
+  (if (>= c 8304) (if (<= c 8591) (return 1)))
+  (if (>= c 11264) (if (<= c 12271) (return 1)))
+  (if (>= c 12289) (if (<= c 55295) (return 1)))
+  (if (>= c 63744) (if (<= c 64975) (return 1)))
+  (if (>= c 65008) (if (<= c 65533) (return 1)))
+  (if (>= c 65536) (if (<= c 983039) (return 1)))
+  (return 0))
+
+(defn ^:pub ^I32 custom-name [^Cells text ^I32 at ^I32 span]
+  (comment "Is this a VALID CUSTOM ELEMENT NAME? Begins with an ASCII")
+  (comment "lowercase letter, holds at least one `-`, is made only of")
+  (comment "`PCENChar`, and is none of the eight names the spec reserves.")
+  (comment "")
+  (comment "The reserved eight are ordinary SVG and MathML elements that")
+  (comment "happen to have a dash -- `font-face`, `missing-glyph` and the")
+  (comment "rest -- and `nome.tags` holds them for the reason it holds every")
+  (comment "other closed set of element names.")
+  (if (<= span 0)
+    (return 0))
+  (let [^I32 first (cells-at text at)]
+    (if (< first 97) (return 0))
+    (if (> first 122) (return 0)))
+  (let [^:mut ^I32 k 0
+        ^:mut ^I32 dash 0]
+    (while (< k span)
+      (do (let [^I32 c (cells-at text (+ at k))]
+            (if (== (pcen-char c) 0)
+              (return 0))
+            (if (== c 45)
+              (set dash 1)))
+          (set k (+ k 1))))
+    (if (== dash 0)
+      (return 0)))
+  (if (== (reserved-name text at span) 1)
+    (return 0))
+  (return 1))
+
+;; ------------------------------------------------------------- `:defined`
+
+(defn ^:pub ^I32 defined [^Cells reg ^Cells nodes ^Cells text ^I32 el]
+  (comment "Does `:defined` match this element?")
+  (comment "")
+  (comment "EVERYTHING IS DEFINED EXCEPT AN UNREGISTERED CUSTOM ELEMENT, and")
+  (comment "that is the rule rather than a shortcut around one. `:defined`")
+  (comment "matches an element that is not an undefined custom element, and")
+  (comment "a name that is not a valid custom element name can never be one")
+  (comment "-- an unknown tag like `<foo>` is an HTMLUnknownElement, which is")
+  (comment "a defined element and always was. So there is no list of known")
+  (comment "element names to keep here, and a list would be a list to get")
+  (comment "wrong.")
+  (comment "")
+  (comment "ABSENCE IS MEANINGFUL, which is the whole point of the idiom")
+  (comment "`x-card:not(:defined) { visibility: hidden }` (SPEC 2.0.1): a")
+  (comment "dash-containing tag nothing registered is undefined, and that is")
+  (comment "a fact a stylesheet is allowed to see.")
+  (if (!= (node-at nodes el (nf-kind)) (nk-element))
+    (return 0))
+  (let [^I32 at (node-at nodes el (nf-start))
+        ^I32 span (node-at nodes el (nf-span))]
+    (if (== (custom-name text at span) 0)
+      (return 1))
+    (if (>= (reg-find reg text at span) 0)
+      (return 1))
+    (return 0)))
+
+;; ---------------------------------------------------------- the staleness
+
+(defn ^:pub ^I32 token-matches [^Cells reg ^Cells text ^I32 row
+                                ^I32 at ^I32 span]
+  (comment "Does the token recorded on an element equal the one registered?")
+  (comment "`span` below zero means the expansion recorded no token.")
+  (comment "")
+  (comment "SPEC 2.0.1's staleness rule is one sentence -- the token recorded")
+  (comment "must equal the token registered, or the element is re-expanded --")
+  (comment "and NO TOKEN IS ITSELF A TOKEN VALUE. So the two absences match")
+  (comment "each other and nothing else, and adding a token to an expander")
+  (comment "that had none invalidates what it expanded before. There is no")
+  (comment "third state to reason about.")
+  (let [^I32 want (reg-at reg row (gf-token-len))]
+    (if (< want 0)
+      (do (if (< span 0) (return 1))
+          (return 0)))
+    (if (< span 0)
+      (return 0))
+    (return (text-eq text (reg-at reg row (gf-token)) want at span))))
+
+(defn ^:pub ^I32 probe [^:mut ^Cells reg ^:mut ^Cells text ^Blob b
+                        ^:mut ^Cells nodes]
+  (comment "Through the identity gate. Every answer this module has, mixed")
+  (comment "into one integer: a registration with a token and one without,")
+  (comment "the replacement of a token, the name test over a name that")
+  (comment "qualifies and one the spec reserves, and both sides of the")
+  (comment "staleness rule.")
+  (comment "")
+  (comment "`b` is `x-carda-b-cfont-facev3v4` -- the names and the tokens")
+  (comment "run together, because what is registered is a SPAN and a length")
+  (comment "and a probe that fed each one a whole blob would not be testing")
+  (comment "that.")
+  (let [^I32 card (register reg text b 0 6 18 2)
+        ^I32 ab (register reg text b 6 3 0 -1)
+        ^I32 ff (register reg text b 9 9 0 -1)
+        ^I32 again (register reg text b 0 6 20 2)
+        ^I32 cn (text-span text b 0 6 1)
+        ^I32 cl (text-len text cn)
+        ^I32 rn (text-span text b 9 9 1)
+        ^I32 rl (text-len text rn)]
+    (return (+ (* card 1000000)
+               (+ (* ab 100000)
+                  (+ (* ff 10000)
+                     (+ (* again 1000)
+                        (+ (* (custom-name text cn cl) 100)
+                           (+ (* (custom-name text rn rl) 50)
+                              (+ (* (token-matches reg text card 20 2) 7)
+                                 (+ (* (token-matches reg text card 18 2) 3)
+                                    (+ (* (token-matches reg text ab 18 2) 2)
+                                       (token-matches reg text ab 0 -1)))))))))))))

@@ -170,6 +170,9 @@ public static class Selectors {
     public static int PsUserAction() {
         return 32;
     }
+    public static int PsDefined() {
+        return 33;
+    }
     internal static int OpWidth(nome.Port.Cells prog, int at) {
         // How many cells the instruction at `at` occupies.
         int op = nome.Port.CellsAt(prog, at);
@@ -647,6 +650,9 @@ public static class Selectors {
         }
         if (NameIs(b, toks, i, 7, 99, 104, 101, 99, 107, 101, 100, -1) == 1) {
             return PsChecked();
+        }
+        if (NameIs(b, toks, i, 7, 100, 101, 102, 105, 110, 101, 100, -1) == 1) {
+            return PsDefined();
         }
         if (NameIs(b, toks, i, 4, 104, 111, 115, 116, -1, -1, -1, -1) == 1) {
             return PsHost();
@@ -1977,7 +1983,7 @@ public static class Selectors {
         }
         return 1;
     }
-    internal static int PseudoMatches(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] b, nome.Port.Cells toks, int el, int code, int root, nome.Port.Cells slotof, int scope) {
+    internal static int PseudoMatches(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] b, nome.Port.Cells toks, int el, int code, int root, nome.Port.Cells slotof, nome.Port.Cells reg, int scope) {
         // A pseudo-class with no argument.
         // 
         // `:hover`, `:focus`, `:active`, `:target` and `:visited` answer
@@ -1998,6 +2004,9 @@ public static class Selectors {
                 return 1;
             }
             return 0;
+        }
+        if (code == PsDefined()) {
+            return Registry.Defined(reg, nodes, text, el);
         }
         if (code == PsEmpty()) {
             return IsEmpty(nodes, el);
@@ -2547,7 +2556,7 @@ public static class Selectors {
         }
         return 1;
     }
-    public static int ChainAnchor(nome.Port.Cells nodes, nome.Port.Cells prog, int at, int stop, nome.Port.Cells slotof, int el, int scope) {
+    public static int ChainAnchor(nome.Port.Cells nodes, nome.Port.Cells prog, int at, int stop, nome.Port.Cells slotof, nome.Port.Cells reg, int el, int scope) {
         // Which element the compounds to the LEFT are about: the slot when
         // this compound has a `::slotted()`, the host when it has a
         // `::part()`, and the element itself otherwise.
@@ -2559,7 +2568,7 @@ public static class Selectors {
         }
         return el;
     }
-    public static int MatchCompound(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] b, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells bounds, int at, int stop, int el, int root, nome.Port.Cells slotof, int scope) {
+    public static int MatchCompound(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] b, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells bounds, int at, int stop, int el, int root, nome.Port.Cells slotof, nome.Port.Cells reg, int scope) {
         // Every simple selector of one compound. Against one element,
         // unless the compound has a `::slotted()` -- then the rest of it
         // is about the slot and only the argument is about the element.
@@ -2591,7 +2600,7 @@ public static class Selectors {
             if (InShadow(nodes, subject, scope) == 0) {
                 return 0;
             }
-            if (MatchList(nodes, attrs, text, b, toks, prog, bounds, sl + 3, (sl + 3) + nome.Port.CellsAt(prog, sl + 2), el, root, slotof, scope) == 0) {
+            if (MatchList(nodes, attrs, text, b, toks, prog, bounds, sl + 3, (sl + 3) + nome.Port.CellsAt(prog, sl + 2), el, root, slotof, reg, scope) == 0) {
                 return 0;
             }
         }
@@ -2611,7 +2620,7 @@ public static class Selectors {
                 } else {
                     if (i != sl) {
                         if (i != pt) {
-                            if (SimpleMatches(nodes, attrs, text, b, toks, prog, bounds, i, subject, root, slotof, scope) == 0) {
+                            if (SimpleMatches(nodes, attrs, text, b, toks, prog, bounds, i, subject, root, slotof, reg, scope) == 0) {
                                 return 0;
                             }
                         }
@@ -2650,7 +2659,7 @@ public static class Selectors {
         }
         return 1;
     }
-    internal static int SimpleMatches(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] b, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells bounds, int i, int el, int root, nome.Port.Cells slotof, int scope) {
+    internal static int SimpleMatches(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] b, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells bounds, int i, int el, int root, nome.Port.Cells slotof, nome.Port.Cells reg, int scope) {
         int op = nome.Port.CellsAt(prog, i);
         if (op == OpUniversal()) {
             return NsAllows(nodes, el, nome.Port.CellsAt(prog, i + 1));
@@ -2686,7 +2695,7 @@ public static class Selectors {
             return AttrValueMatches(text, Dom.AttrAt(attrs, a, Dom.AfValue()), Dom.AttrAt(attrs, a, Dom.AfValueSpan()), b, toks, nome.Port.CellsAt(prog, i + 3), nome.Port.CellsAt(prog, i + 2), FlagFold(nome.Port.CellsAt(prog, i + 4)));
         }
         if (op == OpPseudo()) {
-            return PseudoMatches(nodes, attrs, text, b, toks, el, nome.Port.CellsAt(prog, i + 1), root, slotof, scope);
+            return PseudoMatches(nodes, attrs, text, b, toks, el, nome.Port.CellsAt(prog, i + 1), root, slotof, reg, scope);
         }
         if (op == OpNth()) {
             return NthOp(nodes, prog, i, el);
@@ -2695,7 +2704,7 @@ public static class Selectors {
             return LangMatches(nodes, attrs, text, b, toks, el, nome.Port.CellsAt(prog, i + 1));
         }
         if (op == OpSub()) {
-            return SubMatches(nodes, attrs, text, b, toks, prog, bounds, i, el, root, slotof, scope);
+            return SubMatches(nodes, attrs, text, b, toks, prog, bounds, i, el, root, slotof, reg, scope);
         }
         return 0;
     }
@@ -2740,7 +2749,7 @@ public static class Selectors {
         }
         return 0;
     }
-    internal static int MatchFrom(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] b, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells bounds, int @base, int k, int stop, int el, int root, nome.Port.Cells slotof, int scope) {
+    internal static int MatchFrom(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] b, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells bounds, int @base, int k, int stop, int el, int root, nome.Port.Cells slotof, nome.Port.Cells reg, int scope) {
         // Compound `k` against `el`, and everything to its LEFT against
         // whatever the combinator allows.
         // 
@@ -2750,13 +2759,13 @@ public static class Selectors {
         // selector matching, and it is why the walk is a recursion rather
         // than a loop.
         int start = nome.Port.CellsAt(bounds, @base + ((k * 2) + 1));
-        if (MatchCompound(nodes, attrs, text, b, toks, prog, bounds, start, stop, el, root, slotof, scope) == 0) {
+        if (MatchCompound(nodes, attrs, text, b, toks, prog, bounds, start, stop, el, root, slotof, reg, scope) == 0) {
             return 0;
         }
         if (k == 0) {
             return 1;
         }
-        int anchor = ChainAnchor(nodes, prog, nome.Port.CellsAt(bounds, @base + ((k * 2) + 1)), stop, slotof, el, scope);
+        int anchor = ChainAnchor(nodes, prog, nome.Port.CellsAt(bounds, @base + ((k * 2) + 1)), stop, slotof, reg, el, scope);
         int comb = nome.Port.CellsAt(bounds, @base + (k * 2));
         if (comb == OpChild()) {
             int p = Dom.NodeAt(nodes, anchor, Dom.NfParent());
@@ -2766,19 +2775,19 @@ public static class Selectors {
             if (Dom.NodeAt(nodes, p, Dom.NfKind()) != Dom.NkElement()) {
                 return 0;
             }
-            return MatchFrom(nodes, attrs, text, b, toks, prog, bounds, @base, k - 1, stop, p, root, slotof, scope);
+            return MatchFrom(nodes, attrs, text, b, toks, prog, bounds, @base, k - 1, stop, p, root, slotof, reg, scope);
         }
         if (comb == OpNext()) {
             int s = PrevElement(nodes, anchor);
             if (s < 0) {
                 return 0;
             }
-            return MatchFrom(nodes, attrs, text, b, toks, prog, bounds, @base, k - 1, stop, s, root, slotof, scope);
+            return MatchFrom(nodes, attrs, text, b, toks, prog, bounds, @base, k - 1, stop, s, root, slotof, reg, scope);
         }
         if (comb == OpLater()) {
             int s = PrevElement(nodes, anchor);
             while (s >= 0) {
-                if (MatchFrom(nodes, attrs, text, b, toks, prog, bounds, @base, k - 1, stop, s, root, slotof, scope) == 1) {
+                if (MatchFrom(nodes, attrs, text, b, toks, prog, bounds, @base, k - 1, stop, s, root, slotof, reg, scope) == 1) {
                     return 1;
                 }
                 s = PrevElement(nodes, s);
@@ -2788,7 +2797,7 @@ public static class Selectors {
         int anc = Dom.NodeAt(nodes, anchor, Dom.NfParent());
         while (anc >= 0) {
             if (Dom.NodeAt(nodes, anc, Dom.NfKind()) == Dom.NkElement()) {
-                if (MatchFrom(nodes, attrs, text, b, toks, prog, bounds, @base, k - 1, stop, anc, root, slotof, scope) == 1) {
+                if (MatchFrom(nodes, attrs, text, b, toks, prog, bounds, @base, k - 1, stop, anc, root, slotof, reg, scope) == 1) {
                     return 1;
                 }
             }
@@ -2796,19 +2805,19 @@ public static class Selectors {
         }
         return 0;
     }
-    public static int MatchComplex(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] b, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells bounds, int at, int stop, int el, int root, nome.Port.Cells slotof, int scope) {
+    public static int MatchComplex(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] b, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells bounds, int at, int stop, int el, int root, nome.Port.Cells slotof, nome.Port.Cells reg, int scope) {
         int @base = nome.Port.CellsLen(bounds);
         int count = ScanCompounds(bounds, prog, at, stop);
-        int r = MatchFrom(nodes, attrs, text, b, toks, prog, bounds, @base, count - 1, stop, el, root, slotof, scope);
+        int r = MatchFrom(nodes, attrs, text, b, toks, prog, bounds, @base, count - 1, stop, el, root, slotof, reg, scope);
         nome.Port.CellsDrop(bounds, @base);
         return r;
     }
-    public static int MatchList(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] b, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells bounds, int at, int stop, int el, int root, nome.Port.Cells slotof, int scope) {
+    public static int MatchList(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] b, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells bounds, int at, int stop, int el, int root, nome.Port.Cells slotof, nome.Port.Cells reg, int scope) {
         // A comma-separated list: any one matching is a match.
         int i = at;
         int more = 1;
         while (more == 1) {
-            if (MatchComplex(nodes, attrs, text, b, toks, prog, bounds, i, stop, el, root, slotof, scope) == 1) {
+            if (MatchComplex(nodes, attrs, text, b, toks, prog, bounds, i, stop, el, root, slotof, reg, scope) == 1) {
                 return 1;
             }
             int nxt = NextAlternative(prog, i, stop);
@@ -2834,7 +2843,7 @@ public static class Selectors {
         }
         return -1;
     }
-    internal static int SubMatches(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] b, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells bounds, int i, int el, int root, nome.Port.Cells slotof, int scope) {
+    internal static int SubMatches(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] b, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells bounds, int i, int el, int root, nome.Port.Cells slotof, nome.Port.Cells reg, int scope) {
         // `:not(…)`, `:is(…)`, `:where(…)`, `:has(…)`. The nested program
         // sits INLINE after its length, so this is a match against a
         // sub-range of the same run.
@@ -2843,7 +2852,7 @@ public static class Selectors {
         int from = i + 3;
         int stop = (i + 3) + sublen;
         if (code == PsHas()) {
-            return HasMatches(nodes, attrs, text, b, toks, prog, bounds, from, stop, el, root, slotof, scope);
+            return HasMatches(nodes, attrs, text, b, toks, prog, bounds, from, stop, el, root, slotof, reg, scope);
         }
         if (code == PsHost()) {
             if (scope < 0) {
@@ -2852,12 +2861,12 @@ public static class Selectors {
             if (el != Dom.NodeAt(nodes, scope, Dom.NfParent())) {
                 return 0;
             }
-            return MatchList(nodes, attrs, text, b, toks, prog, bounds, from, stop, el, root, slotof, scope);
+            return MatchList(nodes, attrs, text, b, toks, prog, bounds, from, stop, el, root, slotof, reg, scope);
         }
         if (code == PsSlotted()) {
             return 0;
         }
-        int r = MatchList(nodes, attrs, text, b, toks, prog, bounds, from, stop, el, root, slotof, scope);
+        int r = MatchList(nodes, attrs, text, b, toks, prog, bounds, from, stop, el, root, slotof, reg, scope);
         if (code == PsNot()) {
             if (r == 1) {
                 return 0;
@@ -2866,7 +2875,7 @@ public static class Selectors {
         }
         return r;
     }
-    internal static int HasMatches(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] b, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells bounds, int from, int stop, int el, int root, nome.Port.Cells slotof, int scope) {
+    internal static int HasMatches(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] b, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells bounds, int from, int stop, int el, int root, nome.Port.Cells slotof, nome.Port.Cells reg, int scope) {
         // `:has(x)` -- does any DESCENDANT match? The argument is relative,
         // and nome reads it as a descendant search, which is the common
         // case and the only one the corpus asks for.
@@ -2877,10 +2886,10 @@ public static class Selectors {
         int c = Dom.FirstChild(nodes, el);
         while (c >= 0) {
             if (Dom.NodeAt(nodes, c, Dom.NfKind()) == Dom.NkElement()) {
-                if (MatchList(nodes, attrs, text, b, toks, prog, bounds, from, stop, c, root, slotof, scope) == 1) {
+                if (MatchList(nodes, attrs, text, b, toks, prog, bounds, from, stop, c, root, slotof, reg, scope) == 1) {
                     return 1;
                 }
-                if (HasMatches(nodes, attrs, text, b, toks, prog, bounds, from, stop, c, root, slotof, scope) == 1) {
+                if (HasMatches(nodes, attrs, text, b, toks, prog, bounds, from, stop, c, root, slotof, reg, scope) == 1) {
                     return 1;
                 }
             }
@@ -2903,9 +2912,9 @@ public static class Selectors {
         }
         return 1;
     }
-    public static int Matches(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] b, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells bounds, int el, int root, nome.Port.Cells slotof, int scope) {
+    public static int Matches(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] b, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells bounds, int el, int root, nome.Port.Cells slotof, nome.Port.Cells reg, int scope) {
         // Does this element match the compiled selector? The entry point.
-        return MatchList(nodes, attrs, text, b, toks, prog, bounds, 0, nome.Port.CellsLen(prog), el, root, slotof, scope);
+        return MatchList(nodes, attrs, text, b, toks, prog, bounds, 0, nome.Port.CellsLen(prog), el, root, slotof, reg, scope);
     }
     public static int SpecPack(int a, int c, int d) {
         // SATURATING AT A THOUSAND AND TWENTY-THREE of each, which is a

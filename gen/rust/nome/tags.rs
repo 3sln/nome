@@ -1651,3 +1651,66 @@ pub fn doctype_mode(b: &[u8], r#pub: i32, plen: i32, sys: i32, slen: i32) -> i32
     }
     return answer;
 }
+pub static RESERVED_NAME_BYTES: [i32; 105] = [
+    97, 110, 110, 111, 116, 97, 116, 105, 111, 110, 45, 120, 109, 108, 99, 111,
+    108, 111, 114, 45, 112, 114, 111, 102, 105, 108, 101, 102, 111, 110, 116, 45,
+    102, 97, 99, 101, 102, 111, 110, 116, 45, 102, 97, 99, 101, 45, 102, 111,
+    114, 109, 97, 116, 102, 111, 110, 116, 45, 102, 97, 99, 101, 45, 110, 97,
+    109, 101, 102, 111, 110, 116, 45, 102, 97, 99, 101, 45, 115, 114, 99, 102,
+    111, 110, 116, 45, 102, 97, 99, 101, 45, 117, 114, 105, 109, 105, 115, 115,
+    105, 110, 103, 45, 103, 108, 121, 112, 104
+];
+pub static RESERVED_NAME_ROWS: [i32; 16] = [
+    0, 14,
+    14, 13,
+    27, 9,
+    36, 16,
+    52, 14,
+    66, 13,
+    79, 13,
+    92, 13
+];
+pub(crate) fn reserved_cmp(text: &mut crate::port::Cells, at: i32, span: i32, row: i32) -> i32 {
+    // The run at `at` against row `row`: -1, 0 or 1, the same shape
+    // `tag-cmp` answers and for the same reason -- these are sorted so
+    // the lookup is a binary search.
+    let off: i32 = RESERVED_NAME_ROWS[(row * 2 + 0) as usize];
+    let want: i32 = RESERVED_NAME_ROWS[(row * 2 + 1) as usize];
+    let mut k: i32 = 0;
+    while k < span {
+        if k >= want {
+            return 1;
+        }
+        let a: i32 = crate::port::cells_at(text, at + k);
+        let c: i32 = RESERVED_NAME_BYTES[(off + k) as usize];
+        if a < c {
+            return -1;
+        }
+        if a > c {
+            return 1;
+        }
+        k += 1;
+    }
+    if span < want {
+        return -1;
+    }
+    return 0;
+}
+pub fn reserved_name(text: &mut crate::port::Cells, at: i32, span: i32) -> i32 {
+    // Is this name one a custom element may not take?
+    let mut lo: i32 = 0;
+    let mut hi: i32 = 8;
+    while lo < hi {
+        let mid: i32 = lo + ((hi - lo) / 2);
+        let c: i32 = reserved_cmp(text, at, span, mid);
+        if c == 0 {
+            return 1;
+        }
+        if c < 0 {
+            hi = mid;
+        } else {
+            lo = mid + 1;
+        }
+    }
+    return 0;
+}

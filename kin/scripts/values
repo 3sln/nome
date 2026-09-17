@@ -21,7 +21,7 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/nome-values.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
 ./kin/scripts/emit > /dev/null
-for m in values grammar props propname csstokens cssvalues colornames media mediafeatures dom tags tree tokens entities cells cssparse selectors sheet slots limits; do
+for m in values grammar props propname csstokens cssvalues colornames media mediafeatures dom tags tree tokens entities cells cssparse selectors registry sheet slots limits; do
   mkdir -p "$work/$m"
   cp "gen/go/$m/$m.go" "$work/$m/"
 done

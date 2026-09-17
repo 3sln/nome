@@ -334,6 +334,31 @@ for v, kind in DT_ROWS:
     dtblob.extend(low.encode("ascii"))
 
 
+# ------------------------------------------- the names a custom element may
+#                                              not take
+#
+# HTML's `valid custom element name` production excludes eight names outright,
+# and they are here for D172's reason: this file is where nome keeps a CLOSED
+# SET OF ELEMENT NAMES it compares against, and a closed set is a table here
+# rather than eight literals somewhere else.
+#
+# They are NOT parser names and are deliberately not in `NAMES`. Only one of
+# them -- `annotation-xml` -- is an element the tree builder tests for; the
+# other seven are SVG and MathML names the parser never has to recognise. What
+# they are for is `:defined`: `<font-face>` contains a dash and is not a custom
+# element, so it is defined and `<x-card>` is not.
+RESERVED = """
+annotation-xml color-profile font-face font-face-format font-face-name
+font-face-src font-face-uri missing-glyph
+""".split()
+RESERVED.sort()
+
+resblob, resrows = [], []
+for n in RESERVED:
+    resrows.append((len(resblob), len(n)))
+    resblob.extend(n.encode("ascii"))
+
+
 def flat(xs, per=16, ind="         "):
     out = [ind + " ".join(str(x) for x in xs[i:i + per])
            for i in range(0, len(xs), per)]
@@ -735,4 +760,65 @@ print(f'''
                 (set answer 2))))
           (set i (+ i 1))))
     (return answer)))
+''')
+
+print(f'''
+;; ------------------------------------ the names a custom element may not take
+;;
+;; HTML's `valid custom element name` production excludes these eight outright.
+;; They are here rather than beside the parser's names because they are not
+;; parser names -- only `annotation-xml` is an element tree construction tests
+;; for -- and they are here rather than anywhere else because this file is
+;; where nome keeps a closed set of element names to compare against.
+;;
+;; What they are for is `:defined`. A tag name with a dash in it is a CUSTOM
+;; ELEMENT NAME and is undefined until something registers it; these eight have
+;; dashes and are ordinary SVG and MathML elements, so they are defined and
+;; always were.
+
+(defdata ^:pub reserved-name-bytes
+  :emitter kin.lang/flat-array
+  :data [{flat(resblob)}]
+  :accessors {{^I32 reserved-byte-count [^I32 ignored]
+              ^I32 reserved-byte [^I32 ignored ^I32 i]}})
+
+(defdata ^:pub reserved-name-rows
+  :emitter kin.lang/flat-array
+  :stride 2
+  :data [{flat([x for r in resrows for x in r], per=16)}]
+  :accessors {{^I32 reserved-count [^I32 ignored]
+              ^I32 reserved-at [^I32 ignored ^I32 i ^I32 f]}})
+
+(defn ^I32 reserved-cmp [^Cells text ^I32 at ^I32 span ^I32 row]
+  (comment "The run at `at` against row `row`: -1, 0 or 1, the same shape")
+  (comment "`tag-cmp` answers and for the same reason -- these are sorted so")
+  (comment "the lookup is a binary search.")
+  (let [^I32 off (reserved-at 0 row 0)
+        ^I32 want (reserved-at 0 row 1)
+        ^:mut ^I32 k 0]
+    (while (< k span)
+      (do (if (>= k want)
+            (return 1))
+          (let [^I32 a (cells-at text (+ at k))
+                ^I32 c (reserved-byte 0 (+ off k))]
+            (if (< a c) (return -1))
+            (if (> a c) (return 1)))
+          (set k (+ k 1))))
+    (if (< span want)
+      (return -1))
+    (return 0)))
+
+(defn ^:pub ^I32 reserved-name [^Cells text ^I32 at ^I32 span]
+  (comment "Is this name one a custom element may not take?")
+  (let [^:mut ^I32 lo 0
+        ^:mut ^I32 hi {len(RESERVED)}]
+    (while (< lo hi)
+      (let [^I32 mid (+ lo (quot (- hi lo) 2))
+            ^I32 c (reserved-cmp text at span mid)]
+        (if (== c 0)
+          (return 1))
+        (if (< c 0)
+          (set hi mid)
+          (set lo (+ mid 1)))))
+    (return 0)))
 ''')
