@@ -78,7 +78,7 @@ button caption center col colgroup dd details dir div dl dt embed fieldset
 figcaption figure footer form frame frameset h1 h2 h3 h4 h5 h6 head header
 hgroup hr html iframe img input keygen li link listing main marquee menu meta
 nav noembed noframes noscript object ol p param plaintext pre script search
-section select source style summary table tbody td template textarea tfoot th
+section source style summary table tbody td template textarea tfoot th
 thead title tr track ul wbr xmp
 mi mo mn ms mtext annotation-xml foreignobject desc
 """.split())
@@ -99,6 +99,11 @@ param source track wbr
 """.split())
 
 IMPLIED = set("dd dt li optgroup option p rb rp rt rtc".split())
+
+# NOTE: `select` is deliberately NOT special. The "in select" and "in select
+# in table" insertion modes were removed from the spec -- the current list of
+# insertion modes has neither -- and with them went select's special status,
+# so it no longer stops the adoption agency or an implied-end-tag search.
 
 # THE START TAGS THAT CLOSE AN OPEN PARAGRAPH, which is a much shorter list
 # than "special". `<noscript>` is special and does not close one; `<div>` is

@@ -525,8 +525,10 @@ live with it.
     - [ ] Still to come: "the appropriate place for inserting a node", which
       is not always the current node — `<table>` foster parenting sends text
       to the table's parent instead.
-  - [x] **P2.7c** — all twenty-three insertion modes.
-    **1708 of 1944 WPT tree-construction tests pass (87.9%)**, fragments
+  - [x] **P2.7c** — every insertion mode the spec now has. That is **21**,
+    not 23: "in select" and "in select in table" were REMOVED, and the current
+    enumerated list in the spec has neither. Their rules live in `in body`.
+    **1723 of 1944 WPT tree-construction tests pass (88.6%)**, fragments
     included; `bb treeconf`. The other 14 are `#script-on`, which asks what a
     parser does when it runs script — not applicable rather than failing, by
     SPEC §4.
@@ -873,7 +875,7 @@ would rather kin stayed still).
 | [ ] | D42 | A probe that decides whether to emit must not itself emit | `a&amp;b` came out `charref, "a", "b"`: deciding whether to flush the pending text requires knowing whether this is a reference, and finding that out had already emitted one. The parse functions are pure and the caller emits |
 | [ ] | D40 | Go's unit is `{:name <package> :qualified <import path>}` on the target, not a kin change | kin already carries both: `unit-import` reads `:qualified` for a header, `default-cross-unit` reads `:name` for a reference. The target describes its own language, as `:reserved` and `:local-name` do |
 | [ ] | D41 | `emit` always emits every source, never one | A namespace resolves a reference against what another EXPORTS, and a generated namespace's exports exist only once it is analysed. `emit-all!` walks the DAG and is atomic over the batch |
-| [ ] | D75 | A `<select>` takes content: unknown tags there go to the `in body` rules rather than being dropped | The customizable-select change. Derived from the corpus rather than from prose -- `tests1.dat` is explicit that a `<b>` in a select is inserted AND goes on the formatting list, which only `in body` does. **The spec PR is not yet identified**; find it and cite it here, the way D65 cites whatwg/html#12118 |
+| [ ] | D75 | The "in select" and "in select in table" insertion modes are GONE, and `select` is no longer a special element | Verified against the spec's own enumerated list of insertion modes, which now has 21 and neither of those. Their rules moved into `in body`: a nested `<select>` is the close tag the document did not write, `<option>`/`<optgroup>`/`<hr>` close their own kind, and everything else is ordinary content. The provenance D75 previously owed is paid: whatwg/html#10557 proposed it but was CLOSED, so the PR number is not the citation -- the spec text is |
 | [ ] | D74 | The tags that close an open paragraph are their own list, not "special" | `<div>` closes a paragraph and `<noscript>` does not, though both are special. Reading the two as one list put every `<noscript>` after the paragraph it was written inside |
 | [ ] | D73 | A `#script-on` test is NOT APPLICABLE, not a failure | It asks what a parser does when it runs script, and SPEC 4 makes no-script a boundary rather than a gap. The count prints on every run, like the tokenizer exclusions |
 | [ ] | D72 | Foreign attribute case is fixed by rewriting the arena run IN PLACE | Every adjustment the spec lists is case-only, so the lowercase and adjusted spellings are always the same length. Pushing a second copy would grow the arena by every attribute name in the document to change a handful of them |

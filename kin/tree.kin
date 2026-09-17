@@ -162,8 +162,6 @@
 (defn ^:pub ^I32 m-in-table-body [] (return 12))
 (defn ^:pub ^I32 m-in-row [] (return 13))
 (defn ^:pub ^I32 m-in-cell [] (return 14))
-(defn ^:pub ^I32 m-in-select [] (return 15))
-(defn ^:pub ^I32 m-in-select-in-table [] (return 16))
 (defn ^:pub ^I32 m-in-template [] (return 17))
 (defn ^:pub ^I32 m-after-body [] (return 18))
 (defn ^:pub ^I32 m-in-frameset [] (return 19))
@@ -1317,6 +1315,25 @@
     (pop-node stack)
     (return (anything-else-to st (m-after-head)))))
 
+(defn ^I32 back-in-head [^I32 tag]
+  (if (== tag (tag-base)) (return 1))
+  (if (== tag (tag-basefont)) (return 1))
+  (if (== tag (tag-bgsound)) (return 1))
+  (if (== tag (tag-link)) (return 1))
+  (if (== tag (tag-meta)) (return 1))
+  (if (== tag (tag-noframes)) (return 1))
+  (if (== tag (tag-script)) (return 1))
+  (if (== tag (tag-style)) (return 1))
+  (if (== tag (tag-title)) (return 1))
+  (return 0))
+
+(defn ^I32 drop-head [^Cells nodes ^:mut ^Cells stack ^I32 head]
+  (comment "Take the head back off the stack, wherever `in head` left it.")
+  (let [^I32 at (index-of stack head)]
+    (if (>= at 0)
+      (remove-at stack at))
+    (return 0)))
+
 (defn ^I32 mode-after-head [^Blob b ^:mut ^Cells nodes ^:mut ^Cells attrs
                             ^:mut ^Cells text ^:mut ^Cells stack
                             ^:mut ^Cells st ^:mut ^Cells afe ^Cells toks]
@@ -1345,6 +1362,16 @@
                 (return 0)))
           (if (== tag (tag-template))
             (return (open-template b nodes attrs text stack st afe toks)))
+          ;; A HEAD ELEMENT AFTER THE HEAD CLOSED GOES BACK IN IT. The spec
+          ;; pushes the head onto the stack, runs `in head`, and pops it --
+          ;; so `<head></head><title>X` puts the title in the head, where a
+          ;; reader would expect it and where a stylesheet link has to be.
+          (if (== (back-in-head tag) 1)
+            (let [^I32 head (stg st (st-head))]
+              (cells-push stack head)
+              (mode-in-head b nodes attrs text stack st afe toks)
+              (drop-head nodes stack head)
+              (return 0)))
           (if (== tag (tag-head))
             (return 0))))
     (if (== k (t-end))
@@ -1674,16 +1701,6 @@
     (pop-node stack))
   (return 0))
 
-(defn ^I32 select-mode-for [^I32 mode]
-  (comment "A `<select>` inside a table gets its own mode, so that a `<td>`")
-  (comment "can still reach in and close it.")
-  (if (== mode (m-in-table)) (return (m-in-select-in-table)))
-  (if (== mode (m-in-caption)) (return (m-in-select-in-table)))
-  (if (== mode (m-in-table-body)) (return (m-in-select-in-table)))
-  (if (== mode (m-in-row)) (return (m-in-select-in-table)))
-  (if (== mode (m-in-cell)) (return (m-in-select-in-table)))
-  (return (m-in-select)))
-
 (defn ^I32 ruby-part [^Blob b ^:mut ^Cells nodes ^:mut ^Cells attrs
                       ^:mut ^Cells text ^:mut ^Cells stack ^:mut ^Cells st
                       ^:mut ^Cells afe ^Cells toks ^I32 but]
@@ -1692,14 +1709,43 @@
   (insert-element b nodes attrs text stack toks st)
   (return 0))
 
+(defn ^I32 merge-attrs [^Blob b ^:mut ^Cells nodes ^:mut ^Cells attrs
+                        ^:mut ^Cells text ^Cells toks ^Cells st ^I32 el]
+  (comment "A SECOND `<html>` OR `<body>` MERGES ITS ATTRIBUTES onto the one")
+  (comment "that exists rather than being dropped. `add-attrs` already keeps")
+  (comment "the first of a repeated name, so merging is the same call.")
+  (if (< el 0)
+    (return 0))
+  (add-attrs b nodes attrs text toks el (stg st (st-attrs))
+             (stg st (st-attrs-end)))
+  (return 0))
+
+(defn ^I32 open-body [^Cells nodes ^Cells stack]
+  (comment "The `body` element, if one is open. Position 1 by construction --")
+  (comment "the root is 0 -- but checked, because a fragment has neither.")
+  (if (<= (cells-len stack) 1)
+    (return -1))
+  (let [^I32 el (cells-at stack 1)]
+    (if (!= (node-at nodes el (nf-tag)) (tag-body))
+      (return -1))
+    (return el)))
+
 (defn ^I32 body-start [^Blob b ^:mut ^Cells nodes ^:mut ^Cells attrs
                        ^:mut ^Cells text ^:mut ^Cells stack ^:mut ^Cells st
                        ^:mut ^Cells afe ^Cells toks ^I32 tag]
   (if (== tag (tag-html))
-    (return 0))
+    (let [^I32 root (stg st (st-html))]
+      (merge-attrs b nodes attrs text toks st root)
+      (return 0)))
   (if (== tag (tag-body))
-    (return 0))
+    (let [^I32 el (open-body nodes stack)]
+      (merge-attrs b nodes attrs text toks st el)
+      (return 0)))
   (if (== tag (tag-head))
+    (return 0))
+  ;; `<frame>` OUTSIDE A FRAMESET IS NOTHING. It is a void element, so this
+  ;; has to come before the void branch or it would be inserted.
+  (if (== tag (tag-frame))
     (return 0))
   ;; The head elements are handled by `in head` wherever they turn up.
   (if (== tag (tag-base)) (return (head-void b nodes attrs text stack st afe toks)))
@@ -1805,22 +1851,40 @@
         (if (== (stg st (st-self)) 1)
           (pop-node stack))
         (return 0)))
+  ;; THE SELECT FAMILY LIVES IN `in body` NOW. The "in select" and "in select
+  ;; in table" insertion modes were REMOVED from the spec -- the current list
+  ;; of modes has neither -- so a `<select>` takes ordinary content and only
+  ;; these few tags behave specially around it.
   (if (== tag (tag-select))
-    (do (insert-element b nodes attrs text stack toks st)
+    (do (if (== (in-scope nodes stack (tag-select) (sc-default)) 1)
+          ;; A `<select>` INSIDE a `<select>` is the close tag the document
+          ;; did not write, and nothing else -- it closes the open one and
+          ;; opens nothing. The one thing the removed modes did that the
+          ;; ordinary rules do not.
+          (do (pop-through nodes stack (tag-select))
+              (return 0)))
+        (reconstruct-afe nodes attrs text stack afe st)
+        (insert-element b nodes attrs text stack toks st)
         (sts st (st-frameset-ok) 0)
-        ;; Bound first: reading `st` inside a call that takes it mutably
-        ;; is the one thing Rust refuses, and the reason it is worth
-        ;; compiling all four.
-        (let [^I32 next (select-mode-for (stg st (st-mode)))]
-          (sts st (st-mode) next))
         (return 0)))
   (if (== tag (tag-option))
     (do (pop-option nodes stack)
+        (reconstruct-afe nodes attrs text stack afe st)
         (insert-element b nodes attrs text stack toks st)
         (return 0)))
   (if (== tag (tag-optgroup))
     (do (pop-optgroup nodes stack)
+        (reconstruct-afe nodes attrs text stack afe st)
         (insert-element b nodes attrs text stack toks st)
+        (return 0)))
+  (if (== tag (tag-hr))
+    ;; `<hr>` closes an option AND an optgroup, then behaves as the void
+    ;; element it is everywhere else.
+    (do (pop-optgroup nodes stack)
+        (close-p-if-open-for tag nodes stack)
+        (insert-element b nodes attrs text stack toks st)
+        (pop-node stack)
+        (sts st (st-frameset-ok) 0)
         (return 0)))
   (if (== tag (tag-table))
     (do (close-p-if-open nodes stack)
@@ -1874,6 +1938,16 @@
                      ^I32 tag]
   (if (== tag (tag-template))
     (do (close-template nodes stack st afe)
+        (return 0)))
+  (if (== tag (tag-option))
+    (do (pop-option nodes stack)
+        (return 0)))
+  (if (== tag (tag-optgroup))
+    (do (pop-optgroup nodes stack)
+        (return 0)))
+  (if (== tag (tag-select))
+    (do (if (== (in-scope nodes stack (tag-select) (sc-default)) 1)
+          (pop-through nodes stack (tag-select)))
         (return 0)))
   (if (== (tag-has tag (flag-formatting)) 1)
     (do (adoption-agency nodes attrs text stack afe st tag)
@@ -2355,149 +2429,6 @@
 ;; `hr` is DROPPED rather than nested, and a `<select>` inside a `<select>`
 ;; closes it instead of opening another.
 
-(defn ^I32 in-select-scope [^Cells nodes ^Cells stack]
-  (comment "\"Has a select in select scope\", which is the INVERTED form of")
-  (comment "every other scope test: everything is a boundary except `option`")
-  (comment "and `optgroup`. A select is either the current thing or it is not")
-  (comment "reachable at all.")
-  (let [^:mut ^I32 i (- (cells-len stack) 1)]
-    (while (>= i 0)
-      (let [^I32 t (node-at nodes (cells-at stack i) (nf-tag))]
-        (if (== t (tag-select))
-          (return 1))
-        (if (!= t (tag-option))
-          (if (!= t (tag-optgroup))
-            (return 0)))
-        (set i (- i 1))))
-    (return 0)))
-
-(defn ^I32 leave-select [^:mut ^Cells nodes ^:mut ^Cells stack
-                         ^:mut ^Cells st]
-  (if (== (in-select-scope nodes stack) 0)
-    (return 0))
-  (pop-through nodes stack (tag-select))
-  (reset-mode nodes stack st)
-  (return 1))
-
-(defn ^I32 mode-in-select [^Blob b ^:mut ^Cells nodes ^:mut ^Cells attrs
-                           ^:mut ^Cells text ^:mut ^Cells stack
-                           ^:mut ^Cells st ^:mut ^Cells afe ^Cells toks]
-  (let [^I32 k (stg st (st-kind))
-        ^I32 tag (stg st (st-tag))]
-    (if (== (comment-like k) 1)
-      (do (insert-comment b nodes text stack st -1)
-          (return 0)))
-    (if (== k (t-doctype))
-      (return 0))
-    (if (== k (t-text))
-      (do (insert-chars b nodes text stack st)
-          (return 0)))
-    (if (== k (t-charref))
-      (do (insert-chars b nodes text stack st)
-          (return 0)))
-    (if (== k (t-start))
-      (do (if (== tag (tag-html))
-            (return 0))
-          (if (== tag (tag-option))
-            (do (pop-option nodes stack)
-                (insert-element b nodes attrs text stack toks st)
-                (return 0)))
-          (if (== tag (tag-optgroup))
-            (do (pop-optgroup nodes stack)
-                (insert-element b nodes attrs text stack toks st)
-                (return 0)))
-          (if (== tag (tag-hr))
-            (do (pop-optgroup nodes stack)
-                (insert-element b nodes attrs text stack toks st)
-                (pop-node stack)
-                (return 0)))
-          (if (== tag (tag-select))
-            (do (leave-select nodes stack st)
-                (return 0)))
-          (if (== tag (tag-input))
-            (return (leave-select nodes stack st)))
-          (if (== tag (tag-keygen))
-            (return (leave-select nodes stack st)))
-          (if (== tag (tag-textarea))
-            (return (leave-select nodes stack st)))
-          (if (== tag (tag-script))
-            (return (head-raw-text b nodes attrs text stack st afe toks)))
-          (if (== tag (tag-template))
-            (return (open-template b nodes attrs text stack st afe toks)))
-          ;; SVG AND MATHML ARE ALLOWED IN A `<select>`, which is recent and
-          ;; is what the WPT corpus expects. Everything else is DROPPED --
-          ;; not fostered, not nested, gone.
-          (if (== tag (tag-svg))
-            (do (insert-foreign b nodes attrs text stack toks st (ns-svg))
-                (if (== (stg st (st-self)) 1)
-                  (pop-node stack))
-                (return 0)))
-          (if (== tag (tag-math))
-            (do (insert-foreign b nodes attrs text stack toks st (ns-mathml))
-                (if (== (stg st (st-self)) 1)
-                  (pop-node stack))
-                (return 0)))
-          ;; AND ANYTHING ELSE IS THE `in body` RULES. A `<select>` used to
-          ;; drop everything it did not recognise; it now takes content, and
-          ;; `<select><b><option>` nests the way it reads. Derived from the
-          ;; WPT corpus -- tests1.dat is explicit about `<b>` being inserted
-          ;; AND going on the formatting list, which only `in body` does.
-          (return (mode-in-body b nodes attrs text stack st afe toks))))
-    (if (== k (t-end))
-      (do (if (== tag (tag-optgroup))
-            (do (pop-optgroup nodes stack)
-                (return 0)))
-          (if (== tag (tag-option))
-            (do (pop-option nodes stack)
-                (return 0)))
-          (if (== tag (tag-select))
-            (do (leave-select nodes stack st)
-                (return 0)))
-          (if (== tag (tag-template))
-            (do (close-template nodes stack st afe)
-                (return 0)))
-          (return (mode-in-body b nodes attrs text stack st afe toks))))
-    (return 0)))
-
-(defn ^I32 select-table-part [^I32 tag]
-  (if (== tag (tag-caption)) (return 1))
-  (if (== tag (tag-table)) (return 1))
-  (if (== (is-section tag) 1) (return 1))
-  (if (== tag (tag-tr)) (return 1))
-  (if (== (is-cell tag) 1) (return 1))
-  (return 0))
-
-(defn ^I32 mode-in-select-in-table [^Blob b ^:mut ^Cells nodes
-                                    ^:mut ^Cells attrs ^:mut ^Cells text
-                                    ^:mut ^Cells stack ^:mut ^Cells st ^:mut ^Cells afe ^Cells toks]
-  (comment "A `<select>` inside a table, where the table parts reach IN and")
-  (comment "close it -- `<select><td>` ends the select, which is the one")
-  (comment "thing that can.")
-  (let [^I32 k (stg st (st-kind))
-        ^I32 tag (stg st (st-tag))]
-    (if (== k (t-start))
-      (if (== (select-table-part tag) 1)
-        (do (pop-through nodes stack (tag-select))
-            (reset-mode nodes stack st)
-            (return 1))))
-    (if (== k (t-end))
-      (if (== (select-table-part tag) 1)
-        (do (if (== (in-scope nodes stack tag (sc-table)) 0)
-              (return 0))
-            (pop-through nodes stack (tag-select))
-            (reset-mode nodes stack st)
-            (return 1))))
-    (return (mode-in-select b nodes attrs text stack st afe toks))))
-
-;; --------------------------------------------------------------- template
-;;
-;; A `<template>` is INERT: its children are not in the document, so they are
-;; not styled, not laid out and not matched by a selector until the template
-;; is cloned somewhere that is. Parsing it needs two things beyond that -- a
-;; content fragment for the children, and a STACK OF INSERTION MODES, because
-;; a template inside a table returns to a different mode than one inside a
-;; body and the parser has to remember which.
-
 (defn ^I32 mode-in-template [^Blob b ^:mut ^Cells nodes ^:mut ^Cells attrs
                              ^:mut ^Cells text ^:mut ^Cells stack
                              ^:mut ^Cells st ^:mut ^Cells afe ^Cells toks]
@@ -2734,10 +2665,6 @@
       (return (mode-in-caption b nodes attrs text stack st afe toks)))
     (if (== m (m-in-column-group))
       (return (mode-in-column-group b nodes attrs text stack st afe toks)))
-    (if (== m (m-in-select))
-      (return (mode-in-select b nodes attrs text stack st afe toks)))
-    (if (== m (m-in-select-in-table))
-      (return (mode-in-select-in-table b nodes attrs text stack st afe toks)))
     (if (== m (m-in-template))
       (return (mode-in-template b nodes attrs text stack st afe toks)))
     (if (== m (m-in-frameset))

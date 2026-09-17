@@ -164,12 +164,6 @@ pub fn m_in_row() -> i32 {
 pub fn m_in_cell() -> i32 {
     return 14;
 }
-pub fn m_in_select() -> i32 {
-    return 15;
-}
-pub fn m_in_select_in_table() -> i32 {
-    return 16;
-}
 pub fn m_in_template() -> i32 {
     return 17;
 }
@@ -1545,6 +1539,44 @@ pub(crate) fn mode_in_head(b: &[u8], mut nodes: &mut crate::port::Cells, mut att
     pop_node(stack);
     return anything_else_to(st, m_after_head());
 }
+pub(crate) fn back_in_head(tag: i32) -> i32 {
+    if tag == tag_base() {
+        return 1;
+    }
+    if tag == tag_basefont() {
+        return 1;
+    }
+    if tag == tag_bgsound() {
+        return 1;
+    }
+    if tag == tag_link() {
+        return 1;
+    }
+    if tag == tag_meta() {
+        return 1;
+    }
+    if tag == tag_noframes() {
+        return 1;
+    }
+    if tag == tag_script() {
+        return 1;
+    }
+    if tag == tag_style() {
+        return 1;
+    }
+    if tag == tag_title() {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn drop_head(nodes: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, head: i32) -> i32 {
+    // Take the head back off the stack, wherever `in head` left it.
+    let at: i32 = index_of(stack, head);
+    if at >= 0 {
+        remove_at(stack, at);
+    }
+    return 0;
+}
 pub(crate) fn mode_after_head(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut st: &mut crate::port::Cells, mut afe: &mut crate::port::Cells, toks: &mut crate::port::Cells) -> i32 {
     let k: i32 = stg(st, st_kind());
     let tag: i32 = stg(st, st_tag());
@@ -1578,6 +1610,13 @@ pub(crate) fn mode_after_head(b: &[u8], mut nodes: &mut crate::port::Cells, mut 
         }
         if tag == tag_template() {
             return open_template(b, nodes, attrs, text, stack, st, afe, toks);
+        }
+        if back_in_head(tag) == 1 {
+            let head: i32 = stg(st, st_head());
+            crate::port::cells_push(stack, head);
+            mode_in_head(b, nodes, attrs, text, stack, st, afe, toks);
+            drop_head(nodes, stack, head);
+            return 0;
         }
         if tag == tag_head() {
             return 0;
@@ -1975,26 +2014,6 @@ pub(crate) fn pop_optgroup(mut nodes: &mut crate::port::Cells, mut stack: &mut c
     }
     return 0;
 }
-pub(crate) fn select_mode_for(mode: i32) -> i32 {
-    // A `<select>` inside a table gets its own mode, so that a `<td>`
-    // can still reach in and close it.
-    if mode == m_in_table() {
-        return m_in_select_in_table();
-    }
-    if mode == m_in_caption() {
-        return m_in_select_in_table();
-    }
-    if mode == m_in_table_body() {
-        return m_in_select_in_table();
-    }
-    if mode == m_in_row() {
-        return m_in_select_in_table();
-    }
-    if mode == m_in_cell() {
-        return m_in_select_in_table();
-    }
-    return m_in_select();
-}
 pub(crate) fn ruby_part(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut st: &mut crate::port::Cells, mut afe: &mut crate::port::Cells, toks: &mut crate::port::Cells, but: i32) -> i32 {
     if in_scope(nodes, stack, tag_ruby(), sc_default()) == 1 {
         implied_end_tags(nodes, stack, but);
@@ -2002,14 +2021,43 @@ pub(crate) fn ruby_part(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs:
     insert_element(b, nodes, attrs, text, stack, toks, st);
     return 0;
 }
+pub(crate) fn merge_attrs(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, toks: &mut crate::port::Cells, st: &mut crate::port::Cells, el: i32) -> i32 {
+    // A SECOND `<html>` OR `<body>` MERGES ITS ATTRIBUTES onto the one
+    // that exists rather than being dropped. `add-attrs` already keeps
+    // the first of a repeated name, so merging is the same call.
+    if el < 0 {
+        return 0;
+    }
+    add_attrs(b, nodes, attrs, text, toks, el, stg(st, st_attrs()), stg(st, st_attrs_end()));
+    return 0;
+}
+pub(crate) fn open_body(nodes: &mut crate::port::Cells, stack: &mut crate::port::Cells) -> i32 {
+    // The `body` element, if one is open. Position 1 by construction --
+    // the root is 0 -- but checked, because a fragment has neither.
+    if crate::port::cells_len(stack) <= 1 {
+        return -1;
+    }
+    let el: i32 = crate::port::cells_at(stack, 1);
+    if node_at(nodes, el, nf_tag()) != tag_body() {
+        return -1;
+    }
+    return el;
+}
 pub(crate) fn body_start(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut st: &mut crate::port::Cells, mut afe: &mut crate::port::Cells, toks: &mut crate::port::Cells, tag: i32) -> i32 {
     if tag == tag_html() {
+        let root: i32 = stg(st, st_html());
+        merge_attrs(b, nodes, attrs, text, toks, st, root);
         return 0;
     }
     if tag == tag_body() {
+        let el: i32 = open_body(nodes, stack);
+        merge_attrs(b, nodes, attrs, text, toks, st, el);
         return 0;
     }
     if tag == tag_head() {
+        return 0;
+    }
+    if tag == tag_frame() {
         return 0;
     }
     if tag == tag_base() {
@@ -2147,20 +2195,33 @@ pub(crate) fn body_start(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs
         return 0;
     }
     if tag == tag_select() {
+        if in_scope(nodes, stack, tag_select(), sc_default()) == 1 {
+            pop_through(nodes, stack, tag_select());
+            return 0;
+        }
+        reconstruct_afe(nodes, attrs, text, stack, afe, st);
         insert_element(b, nodes, attrs, text, stack, toks, st);
         sts(st, st_frameset_ok(), 0);
-        let next: i32 = select_mode_for(stg(st, st_mode()));
-        sts(st, st_mode(), next);
         return 0;
     }
     if tag == tag_option() {
         pop_option(nodes, stack);
+        reconstruct_afe(nodes, attrs, text, stack, afe, st);
         insert_element(b, nodes, attrs, text, stack, toks, st);
         return 0;
     }
     if tag == tag_optgroup() {
         pop_optgroup(nodes, stack);
+        reconstruct_afe(nodes, attrs, text, stack, afe, st);
         insert_element(b, nodes, attrs, text, stack, toks, st);
+        return 0;
+    }
+    if tag == tag_hr() {
+        pop_optgroup(nodes, stack);
+        close_p_if_open_for(tag, nodes, stack);
+        insert_element(b, nodes, attrs, text, stack, toks, st);
+        pop_node(stack);
+        sts(st, st_frameset_ok(), 0);
         return 0;
     }
     if tag == tag_table() {
@@ -2229,6 +2290,20 @@ pub(crate) fn body_start(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs
 pub(crate) fn body_end(mut nodes: &mut crate::port::Cells, mut attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut st: &mut crate::port::Cells, mut afe: &mut crate::port::Cells, tag: i32) -> i32 {
     if tag == tag_template() {
         close_template(nodes, stack, st, afe);
+        return 0;
+    }
+    if tag == tag_option() {
+        pop_option(nodes, stack);
+        return 0;
+    }
+    if tag == tag_optgroup() {
+        pop_optgroup(nodes, stack);
+        return 0;
+    }
+    if tag == tag_select() {
+        if in_scope(nodes, stack, tag_select(), sc_default()) == 1 {
+            pop_through(nodes, stack, tag_select());
+        }
         return 0;
     }
     if tag_has(tag, flag_formatting()) == 1 {
@@ -2837,171 +2912,6 @@ pub(crate) fn mode_in_column_group(b: &[u8], mut nodes: &mut crate::port::Cells,
     sts(st, st_mode(), m_in_table());
     return 1;
 }
-pub(crate) fn in_select_scope(nodes: &mut crate::port::Cells, stack: &mut crate::port::Cells) -> i32 {
-    // "Has a select in select scope", which is the INVERTED form of
-    // every other scope test: everything is a boundary except `option`
-    // and `optgroup`. A select is either the current thing or it is not
-    // reachable at all.
-    let mut i: i32 = crate::port::cells_len(stack) - 1;
-    while i >= 0 {
-        let t: i32 = node_at(nodes, crate::port::cells_at(stack, i), nf_tag());
-        if t == tag_select() {
-            return 1;
-        }
-        if t != tag_option() {
-            if t != tag_optgroup() {
-                return 0;
-            }
-        }
-        i -= 1;
-    }
-    return 0;
-}
-pub(crate) fn leave_select(mut nodes: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut st: &mut crate::port::Cells) -> i32 {
-    if in_select_scope(nodes, stack) == 0 {
-        return 0;
-    }
-    pop_through(nodes, stack, tag_select());
-    reset_mode(nodes, stack, st);
-    return 1;
-}
-pub(crate) fn mode_in_select(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut st: &mut crate::port::Cells, mut afe: &mut crate::port::Cells, toks: &mut crate::port::Cells) -> i32 {
-    let k: i32 = stg(st, st_kind());
-    let tag: i32 = stg(st, st_tag());
-    if comment_like(k) == 1 {
-        insert_comment(b, nodes, text, stack, st, -1);
-        return 0;
-    }
-    if k == t_doctype() {
-        return 0;
-    }
-    if k == t_text() {
-        insert_chars(b, nodes, text, stack, st);
-        return 0;
-    }
-    if k == t_charref() {
-        insert_chars(b, nodes, text, stack, st);
-        return 0;
-    }
-    if k == t_start() {
-        if tag == tag_html() {
-            return 0;
-        }
-        if tag == tag_option() {
-            pop_option(nodes, stack);
-            insert_element(b, nodes, attrs, text, stack, toks, st);
-            return 0;
-        }
-        if tag == tag_optgroup() {
-            pop_optgroup(nodes, stack);
-            insert_element(b, nodes, attrs, text, stack, toks, st);
-            return 0;
-        }
-        if tag == tag_hr() {
-            pop_optgroup(nodes, stack);
-            insert_element(b, nodes, attrs, text, stack, toks, st);
-            pop_node(stack);
-            return 0;
-        }
-        if tag == tag_select() {
-            leave_select(nodes, stack, st);
-            return 0;
-        }
-        if tag == tag_input() {
-            return leave_select(nodes, stack, st);
-        }
-        if tag == tag_keygen() {
-            return leave_select(nodes, stack, st);
-        }
-        if tag == tag_textarea() {
-            return leave_select(nodes, stack, st);
-        }
-        if tag == tag_script() {
-            return head_raw_text(b, nodes, attrs, text, stack, st, afe, toks);
-        }
-        if tag == tag_template() {
-            return open_template(b, nodes, attrs, text, stack, st, afe, toks);
-        }
-        if tag == tag_svg() {
-            insert_foreign(b, nodes, attrs, text, stack, toks, st, ns_svg());
-            if stg(st, st_self()) == 1 {
-                pop_node(stack);
-            }
-            return 0;
-        }
-        if tag == tag_math() {
-            insert_foreign(b, nodes, attrs, text, stack, toks, st, ns_mathml());
-            if stg(st, st_self()) == 1 {
-                pop_node(stack);
-            }
-            return 0;
-        }
-        return mode_in_body(b, nodes, attrs, text, stack, st, afe, toks);
-    }
-    if k == t_end() {
-        if tag == tag_optgroup() {
-            pop_optgroup(nodes, stack);
-            return 0;
-        }
-        if tag == tag_option() {
-            pop_option(nodes, stack);
-            return 0;
-        }
-        if tag == tag_select() {
-            leave_select(nodes, stack, st);
-            return 0;
-        }
-        if tag == tag_template() {
-            close_template(nodes, stack, st, afe);
-            return 0;
-        }
-        return mode_in_body(b, nodes, attrs, text, stack, st, afe, toks);
-    }
-    return 0;
-}
-pub(crate) fn select_table_part(tag: i32) -> i32 {
-    if tag == tag_caption() {
-        return 1;
-    }
-    if tag == tag_table() {
-        return 1;
-    }
-    if is_section(tag) == 1 {
-        return 1;
-    }
-    if tag == tag_tr() {
-        return 1;
-    }
-    if is_cell(tag) == 1 {
-        return 1;
-    }
-    return 0;
-}
-pub(crate) fn mode_in_select_in_table(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut st: &mut crate::port::Cells, mut afe: &mut crate::port::Cells, toks: &mut crate::port::Cells) -> i32 {
-    // A `<select>` inside a table, where the table parts reach IN and
-    // close it -- `<select><td>` ends the select, which is the one
-    // thing that can.
-    let k: i32 = stg(st, st_kind());
-    let tag: i32 = stg(st, st_tag());
-    if k == t_start() {
-        if select_table_part(tag) == 1 {
-            pop_through(nodes, stack, tag_select());
-            reset_mode(nodes, stack, st);
-            return 1;
-        }
-    }
-    if k == t_end() {
-        if select_table_part(tag) == 1 {
-            if in_scope(nodes, stack, tag, sc_table()) == 0 {
-                return 0;
-            }
-            pop_through(nodes, stack, tag_select());
-            reset_mode(nodes, stack, st);
-            return 1;
-        }
-    }
-    return mode_in_select(b, nodes, attrs, text, stack, st, afe, toks);
-}
 pub(crate) fn mode_in_template(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut st: &mut crate::port::Cells, mut afe: &mut crate::port::Cells, toks: &mut crate::port::Cells) -> i32 {
     let k: i32 = stg(st, st_kind());
     let tag: i32 = stg(st, st_tag());
@@ -3327,12 +3237,6 @@ pub(crate) fn dispatch(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs: 
     }
     if m == m_in_column_group() {
         return mode_in_column_group(b, nodes, attrs, text, stack, st, afe, toks);
-    }
-    if m == m_in_select() {
-        return mode_in_select(b, nodes, attrs, text, stack, st, afe, toks);
-    }
-    if m == m_in_select_in_table() {
-        return mode_in_select_in_table(b, nodes, attrs, text, stack, st, afe, toks);
     }
     if m == m_in_template() {
         return mode_in_template(b, nodes, attrs, text, stack, st, afe, toks);
