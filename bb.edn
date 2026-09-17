@@ -41,6 +41,8 @@
          :task (apply shell "kin/scripts/media" (concat *command-line-args* ["" ""]))}
   urls {:doc "Does nome resolve a URL the way the URL Standard says?"
         :task (apply shell "kin/scripts/urls" (concat *command-line-args* ["" ""]))}
+  dataurl {:doc "Does nome read a `data:` URL the way Fetch says?"
+           :task (apply shell "kin/scripts/dataurl" (concat *command-line-args* ["" ""]))}
   props {:doc "Does nome read its property table correctly?"
          :task (apply shell "kin/scripts/props" (concat *command-line-args* ["" ""]))}
   tables {:doc "Is every generated table what its source data says?"

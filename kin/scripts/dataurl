@@ -1,0 +1,24 @@
+#!/bin/sh
+# Does nome read a `data:` URL the way Fetch says?
+#
+#     kin/scripts/dataurl            everything
+#     kin/scripts/dataurl base64 -v  only matching rows, with failures
+set -e
+cd "$(dirname "$0")/../.."
+repo=$(pwd)
+
+command -v go > /dev/null || { echo "  SKIP go not on PATH"; exit 0; }
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/nome-dataurl.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+
+./kin/scripts/emit > /dev/null
+for m in url base64 mime dataurl; do
+  mkdir -p "$work/$m"
+  cp "gen/go/$m/$m.go" "$work/$m/"
+done
+mkdir -p "$work/port"
+cp host/go/port/port.go "$work/port/"
+printf 'module nome\n\ngo 1.21\n' > "$work/go.mod"
+cp kin/scripts/dataurl.go "$work/main.go"
+cd "$work" && go run . "$repo/test/dataurl" "$1" "$2"

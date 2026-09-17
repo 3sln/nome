@@ -1,0 +1,106 @@
+;; P2.2: FORGIVING-BASE64 DECODE, from the Infra standard.
+;;
+;; "Forgiving" is the standard's own word and it means something precise:
+;; whitespace anywhere is ignored, padding is optional, and a trailing `=` is
+;; removed only when the length says it could be padding. Everything else is a
+;; failure -- a `=` in the middle, a stray character, a length that leaves one
+;; unit over.
+;;
+;; A `data:` URL is the reason nome has it, and it is why it is in kin rather
+;; than written four times: an image inlined in a document is decoded by every
+;; target, and a decoder that disagreed about `W%20A` would produce four
+;; different pictures.
+(ns nome.base64
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.port :refer [cells-push cells-len cells-at cells-drop]]
+            [kin.lang :refer [defn return let set while if comment do
+                              + - * < > <= >= == != quot rem]]))
+
+(defn ^I32 is-ws [^I32 c]
+  (comment "ASCII whitespace, which is Infra's list and not the C one: no")
+  (comment "vertical tab.")
+  (if (== c 9) (return 1))
+  (if (== c 10) (return 1))
+  (if (== c 12) (return 1))
+  (if (== c 13) (return 1))
+  (if (== c 32) (return 1))
+  (return 0))
+
+(defn ^I32 sextet [^I32 c]
+  (comment "The six bits a character stands for, or -1.")
+  (if (>= c 65) (if (<= c 90) (return (- c 65))))
+  (if (>= c 97) (if (<= c 122) (return (+ (- c 97) 26))))
+  (if (>= c 48) (if (<= c 57) (return (+ (- c 48) 52))))
+  (if (== c 43) (return 62))    ; +
+  (if (== c 47) (return 63))    ; /
+  (return -1))
+
+(defn ^I32 nth-live [^Cells in ^I32 at ^I32 end ^I32 k]
+  (comment "The `k`th non-whitespace code point's INDEX, or -1.")
+  (let [^:mut ^I32 i at
+        ^:mut ^I32 n 0]
+    (while (< i end)
+      (do (if (== (is-ws (cells-at in i)) 0)
+            (do (if (== n k) (return i))
+                (set n (+ n 1))))
+          (set i (+ i 1))))
+    (return -1)))
+
+(defn ^:pub ^I32 live-count [^Cells in ^I32 at ^I32 end]
+  (let [^:mut ^I32 i at
+        ^:mut ^I32 n 0]
+    (while (< i end)
+      (do (if (== (is-ws (cells-at in i)) 0) (set n (+ n 1)))
+          (set i (+ i 1))))
+    (return n)))
+
+(defn ^:pub ^I32 decode [^:mut ^Cells out ^Cells in ^I32 at ^I32 end]
+  (comment "Appends the bytes to `out`; answers 1, or 0 and leaves `out` as")
+  (comment "it found it.")
+  (let [^I32 mark (cells-len out)
+        ^I32 total (live-count in at end)
+        ^:mut ^I32 keep total]
+    ;; PADDING IS REMOVED ONLY WHEN THE LENGTH SAYS IT COULD BE PADDING, which
+    ;; is what makes `abcd===` a failure and `abcd=` one too: seven and five
+    ;; do not divide by four, so nothing is stripped and `=` is not a
+    ;; base64 character.
+    (if (== (rem total 4) 0)
+      (if (> total 0)
+        (let [^I32 last (nth-live in at end (- total 1))]
+          (if (== (cells-at in last) 61)
+            (do (set keep (- keep 1))
+                (if (> total 1)
+                  (let [^I32 prev (nth-live in at end (- total 2))]
+                    (if (== (cells-at in prev) 61)
+                      (set keep (- keep 1)))))))))) 
+    (if (== (rem keep 4) 1) (return 0))
+    (let [^:mut ^I32 k 0
+          ^:mut ^I32 bits 0
+          ^:mut ^I32 have 0]
+      (while (< k keep)
+        ;; BOUND FIRST, because Rust refuses a read of a value inside a
+        ;; call that also takes it -- the same shape `let` fixes everywhere
+        ;; else in this tree.
+        (let [^I32 idx (nth-live in at end k)
+              ^I32 c (cells-at in idx)
+              ^I32 v (sextet c)]
+          (if (< v 0)
+            (do (cells-drop out mark) (return 0)))
+          (set bits (+ (* bits 64) v))
+          (set have (+ have 6))
+          (if (== have 24)
+            (do (cells-push out (quot bits 65536))
+                (cells-push out (rem (quot bits 256) 256))
+                (cells-push out (rem bits 256))
+                (set bits 0)
+                (set have 0)))
+          (set k (+ k 1))))
+      ;; TWELVE BITS LEAVE ONE BYTE AND EIGHTEEN LEAVE TWO, with the spare
+      ;; bits discarded -- which is why `WA` decodes to one byte and not to
+      ;; a failure.
+      (if (== have 12)
+        (cells-push out (quot bits 16)))
+      (if (== have 18)
+        (do (cells-push out (quot bits 1024))
+            (cells-push out (rem (quot bits 4) 256))))
+      (return 1))))

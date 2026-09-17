@@ -1,0 +1,284 @@
+;; P2.2: MIME type parsing and serialization, from the MIME Sniffing standard.
+;;
+;; A `data:` URL carries one, a `Content-Type` header carries one, and both
+;; have to agree about what `text/plain;a=", ",X` means -- so it is in kin.
+;;
+;; THE PARAMETERS ARE AN ORDERED MAP AND FIRST WINS, which is the rule that
+;; makes `x/x;a=1;a=2` answer `1`. An arena holds them as runs of four cells,
+;; and `has-param` is a scan: a map with three entries is not worth a hash,
+;; and a hash would have to agree across four languages about iteration order.
+(ns nome.mime
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.port :refer [cells-push cells-len cells-at cells-set
+                               cells-drop]]
+            [kin.lang :refer [defn return let set while if comment do
+                              + - * < > <= >= == != quot rem]]))
+
+;; ------------------------------------------------------------- the record
+(defn ^:pub ^I32 mime-size [] (return 6))
+(defn ^:pub ^I32 mf-type-at [] (return 0))
+(defn ^:pub ^I32 mf-type-span [] (return 1))
+(defn ^:pub ^I32 mf-sub-at [] (return 2))
+(defn ^:pub ^I32 mf-sub-span [] (return 3))
+(defn ^:pub ^I32 mf-params-at [] (return 4))
+(defn ^:pub ^I32 mf-params-n [] (return 5))
+
+(defn ^:pub ^I32 field [^Cells mt ^I32 r ^I32 f] (return (cells-at mt (+ r f))))
+
+;; --------------------------------------------------------- code point sets
+(defn ^I32 lower [^I32 c]
+  (if (>= c 65) (if (<= c 90) (return (+ c 32))))
+  (return c))
+
+(defn ^I32 is-alnum [^I32 c]
+  (if (>= c 48) (if (<= c 57) (return 1)))
+  (if (>= c 65) (if (<= c 90) (return 1)))
+  (if (>= c 97) (if (<= c 122) (return 1)))
+  (return 0))
+
+(defn ^:pub ^I32 is-token [^I32 c]
+  (comment "An HTTP token code point. The punctuation list is the standard's,")
+  (comment "and it is shorter than the one people remember: no `(`, no `)`,")
+  (comment "no `/`, no `=`, no `\"`.")
+  (if (== (is-alnum c) 1) (return 1))
+  (if (== c 33) (return 1))    ; !
+  (if (== c 35) (return 1))    ; #
+  (if (== c 36) (return 1))    ; $
+  (if (== c 37) (return 1))    ; %
+  (if (== c 38) (return 1))    ; &
+  (if (== c 39) (return 1))    ; '
+  (if (== c 42) (return 1))    ; *
+  (if (== c 43) (return 1))    ; +
+  (if (== c 45) (return 1))    ; -
+  (if (== c 46) (return 1))    ; .
+  (if (== c 94) (return 1))    ; ^
+  (if (== c 95) (return 1))    ; _
+  (if (== c 96) (return 1))    ; `
+  (if (== c 124) (return 1))   ; |
+  (if (== c 126) (return 1))   ; ~
+  (return 0))
+
+(defn ^I32 is-qstring-token [^I32 c]
+  (comment "Tab, or anything from space up, except delete. On bytes that is")
+  (comment "the whole of the rule: every byte of a multi-byte code point is")
+  (comment "at least 0x80 and so is allowed.")
+  (if (== c 9) (return 1))
+  (if (== c 127) (return 0))
+  (if (>= c 32) (return 1))
+  (return 0))
+
+(defn ^I32 is-http-ws [^I32 c]
+  (if (== c 9) (return 1))
+  (if (== c 10) (return 1))
+  (if (== c 13) (return 1))
+  (if (== c 32) (return 1))
+  (return 0))
+
+(defn ^I32 all-token [^Cells out ^I32 at ^I32 span]
+  (if (<= span 0) (return 0))
+  (let [^:mut ^I32 i 0]
+    (while (< i span)
+      (do (if (== (is-token (cells-at out (+ at i))) 0) (return 0))
+          (set i (+ i 1))))
+    (return 1)))
+
+(defn ^I32 all-qstring [^Cells out ^I32 at ^I32 span]
+  (let [^:mut ^I32 i 0]
+    (while (< i span)
+      (do (if (== (is-qstring-token (cells-at out (+ at i))) 0) (return 0))
+          (set i (+ i 1))))
+    (return 1)))
+
+(defn ^I32 run-equal [^Cells out ^I32 a ^I32 an ^I32 c ^I32 cn]
+  (if (!= an cn) (return 0))
+  (let [^:mut ^I32 k 0]
+    (while (< k an)
+      (do (if (!= (cells-at out (+ a k)) (cells-at out (+ c k))) (return 0))
+          (set k (+ k 1))))
+    (return 1)))
+
+(defn ^I32 has-param [^Cells out ^Cells ps ^I32 from ^I32 n ^I32 at ^I32 span]
+  (let [^:mut ^I32 k 0]
+    (while (< k n)
+      (do (if (== (run-equal out (cells-at ps (+ from (* k 4)))
+                             (cells-at ps (+ from (+ (* k 4) 1)))
+                             at span) 1)
+            (return 1))
+          (set k (+ k 1))))
+    (return 0)))
+
+;; --------------------------------------------------------------- parsing
+(defn ^I32 trim-start [^Cells in ^I32 at ^I32 end]
+  (let [^:mut ^I32 i at]
+    (while (< i end)
+      (do (if (== (is-http-ws (cells-at in i)) 0) (return i))
+          (set i (+ i 1))))
+    (return end)))
+
+(defn ^I32 trim-end [^Cells in ^I32 at ^I32 end]
+  (let [^:mut ^I32 e end]
+    (while (> e at)
+      (do (if (== (is-http-ws (cells-at in (- e 1))) 0) (return e))
+          (set e (- e 1))))
+    (return at)))
+
+(defn ^I32 upto [^Cells in ^I32 at ^I32 end ^I32 a ^I32 c]
+  (comment "To the first of two code points, or to the end. `c` of -1 asks")
+  (comment "about one.")
+  (let [^:mut ^I32 i at]
+    (while (< i end)
+      (let [^I32 x (cells-at in i)]
+        (if (== x a) (return i))
+        (if (>= c 0) (if (== x c) (return i)))
+        (set i (+ i 1))))
+    (return end)))
+
+(defn ^I32 push-lower [^:mut ^Cells out ^Cells in ^I32 at ^I32 end]
+  (let [^:mut ^I32 i at]
+    (while (< i end)
+      (do (cells-push out (lower (cells-at in i)))
+          (set i (+ i 1)))))
+  (return 0))
+
+(defn ^I32 push-as-is [^:mut ^Cells out ^Cells in ^I32 at ^I32 end]
+  (let [^:mut ^I32 i at]
+    (while (< i end)
+      (do (cells-push out (cells-at in i))
+          (set i (+ i 1)))))
+  (return 0))
+
+(defn ^I32 quoted-string [^:mut ^Cells out ^Cells in ^I32 at ^I32 end]
+  (comment "Collect an HTTP quoted string with the EXTRACT-VALUE flag: the")
+  (comment "quotes go and `\\x` becomes `x`. Answers where it stopped, and the")
+  (comment "value is whatever was appended to `out`.")
+  (let [^:mut ^I32 i (+ at 1)
+        ^:mut ^I32 more 1]
+    (while (== more 1)
+      (if (>= i end)
+        (set more 0)
+        (let [^I32 c (cells-at in i)]
+          (if (== c 34)
+            (do (set i (+ i 1))
+                (set more 0))
+            (if (== c 92)
+              (do (set i (+ i 1))
+                  (if (>= i end)
+                    (do (cells-push out 92)
+                        (set more 0))
+                    (do (cells-push out (cells-at in i))
+                        (set i (+ i 1)))))
+              (do (cells-push out c)
+                  (set i (+ i 1))))))))
+    (return i)))
+
+(defn ^:pub ^I32 parse-type [^:mut ^Cells out ^:mut ^Cells mt ^:mut ^Cells ps
+                        ^Cells in ^I32 at0 ^I32 end0]
+  (comment "Answers the record's offset in `mt`, or -1.")
+  (let [^I32 end (trim-end in at0 end0)
+        ^I32 at (trim-start in at0 end)
+        ^I32 slash (upto in at end 47 -1)]
+    (if (>= slash end) (return -1))
+    (let [^I32 tat (cells-len out)]
+      (push-lower out in at slash)
+      (if (== (all-token out tat (- (cells-len out) tat)) 0)
+        (do (cells-drop out tat) (return -1)))
+      (let [^I32 semi (upto in (+ slash 1) end 59 -1)
+            ^I32 sub-end (trim-end in (+ slash 1) semi)
+            ^I32 sat (cells-len out)]
+        (push-lower out in (+ slash 1) sub-end)
+        (if (== (all-token out sat (- (cells-len out) sat)) 0)
+          (do (cells-drop out tat) (return -1)))
+        (let [^I32 r (cells-len mt)
+              ^I32 pfrom (cells-len ps)]
+          (cells-push mt tat)
+          (cells-push mt (- sat tat))
+          (cells-push mt sat)
+          (cells-push mt (- (cells-len out) sat))
+          (cells-push mt pfrom)
+          (cells-push mt 0)
+          ;; ---- the parameters
+          (let [^:mut ^I32 i semi
+                ^:mut ^I32 n 0]
+            (while (< i end)
+              (do (set i (+ i 1))                      ; past the `;`
+                  (set i (trim-start in i end))
+                  (let [^I32 nend (upto in i end 59 61)
+                        ^I32 nat (cells-len out)]
+                    (push-lower out in i nend)
+                    (set i nend)
+                    (let [^I32 nspan (- (cells-len out) nat)
+                          ^:mut ^I32 skip 0]
+                      (if (< i end)
+                        (if (== (cells-at in i) 59)
+                          (set skip 1)
+                          (set i (+ i 1))))            ; past the `=`
+                      (if (>= i end) (set skip 2))
+                      (if (== skip 0)
+                        (let [^I32 vat (cells-len out)
+                              ^:mut ^I32 quoted 0]
+                          (if (== (cells-at in i) 34)
+                            (do (set quoted 1)
+                                (set i (quoted-string out in i end))
+                                (set i (upto in i end 59 -1)))
+                            (let [^I32 vend (upto in i end 59 -1)
+                                  ^I32 vstop (trim-end in i vend)]
+                              (push-as-is out in i vstop)
+                              (set i vend)))
+                          (let [^I32 vspan (- (cells-len out) vat)]
+                            ;; AN EMPTY VALUE IS DROPPED ONLY WHEN IT WAS NOT
+                            ;; QUOTED. `a=""` keeps the parameter and `a=`
+                            ;; does not, which is the standard putting the
+                            ;; test in one branch and not the other.
+                            (if (== quoted 0)
+                              (if (== vspan 0)
+                                (set skip 1)))
+                            (if (== skip 0)
+                              (if (== (all-token out nat nspan) 1)
+                                (if (== (all-qstring out vat vspan) 1)
+                                  (if (== (has-param out ps pfrom n nat nspan) 0)
+                                    (do (cells-push ps nat)
+                                        (cells-push ps nspan)
+                                        (cells-push ps vat)
+                                        (cells-push ps vspan)
+                                        (set n (+ n 1)))))))))))) 
+                  (if (>= i end) (set i end))))
+            (cells-set mt (+ r (mf-params-n)) n))
+          (return r))))))
+
+;; ---------------------------------------------------------- serialization
+(defn ^:pub ^I32 serialize-type [^:mut ^Cells sink ^Cells out ^Cells mt ^Cells ps
+                            ^I32 r]
+  (comment "`type/subtype;name=value`, with a value QUOTED when it is empty")
+  (comment "or holds anything that is not a token code point -- which is why")
+  (comment "`;charset= x` comes back as `charset=\" x\"` and not as itself.")
+  (let [^I32 from (cells-at mt (+ r (mf-params-at)))
+        ^I32 n (cells-at mt (+ r (mf-params-n)))]
+    (push-as-is sink out (cells-at mt (+ r (mf-type-at)))
+                (+ (cells-at mt (+ r (mf-type-at)))
+                   (cells-at mt (+ r (mf-type-span)))))
+    (cells-push sink 47)
+    (push-as-is sink out (cells-at mt (+ r (mf-sub-at)))
+                (+ (cells-at mt (+ r (mf-sub-at)))
+                   (cells-at mt (+ r (mf-sub-span)))))
+    (let [^:mut ^I32 k 0]
+      (while (< k n)
+        (let [^I32 nat (cells-at ps (+ from (* k 4)))
+              ^I32 nspan (cells-at ps (+ from (+ (* k 4) 1)))
+              ^I32 vat (cells-at ps (+ from (+ (* k 4) 2)))
+              ^I32 vspan (cells-at ps (+ from (+ (* k 4) 3)))]
+          (cells-push sink 59)
+          (push-as-is sink out nat (+ nat nspan))
+          (cells-push sink 61)
+          (if (== (all-token out vat vspan) 1)
+            (push-as-is sink out vat (+ vat vspan))
+            (do (cells-push sink 34)
+                (let [^:mut ^I32 j 0]
+                  (while (< j vspan)
+                    (let [^I32 c (cells-at out (+ vat j))]
+                      (if (== c 34) (cells-push sink 92))
+                      (if (== c 92) (cells-push sink 92))
+                      (cells-push sink c)
+                      (set j (+ j 1)))))
+                (cells-push sink 34)))
+          (set k (+ k 1)))))
+    (return 0)))

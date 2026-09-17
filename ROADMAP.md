@@ -556,8 +556,37 @@ live with it.
       `uf-reason` says `rs-idna` when the parser refuses at the one place IDNA
       would have been used, so the harness counts them from what the parser
       said rather than from a list of names.
+  - [x] **`data:`, which is a DECODING and not a fetch.** SPEC §5.3 dispatches
+    by scheme, and `data:` is the one scheme with nothing to dispatch to — the
+    bytes are already there. So it sits in kin with the rest of the decoding:
+    an image inlined in a document is decoded by every target, and a decoder
+    that disagreed about `W%20A` would produce four different pictures.
+
+    **152 of 152** across WPT's two corpora, vendored verbatim: `base64.json`
+    (80 rows, the Infra standard's *forgiving-base64 decode* alone) and
+    `data-urls.json` (72 rows, Fetch's *data: URL processor* end to end). In
+    the identity gate as `2320` — four languages taking
+    `data:image/png ; CHARSET=x ;base64,iVBORw0KGgoAAAANSUhEUg==` through URL
+    parse, base64 decode, MIME parse and MIME serialize and agreeing, and
+    agreeing with a browser: `image/png;charset=x` and the PNG signature.
+
+    Three pieces, and the middle one is the one nobody expects:
+    - `kin/base64.kin` — *forgiving* is the standard's word and it is precise:
+      padding is stripped only when the length says it could be padding, so
+      `abcd===` is a failure.
+    - `kin/mime.kin` — the MIME Sniffing standard's parser AND serializer.
+      The `data:` rows are mostly a test of this: a parameter name is
+      lower-cased and its value is not, an empty value drops the parameter
+      unless it was quoted, a value needing quotes gets them back, and the
+      first of two same-named parameters wins.
+    - `kin/dataurl.kin` — the processor, which runs on a PARSED URL because
+      the standard says so and because it matters: `data:,X#X` carries one
+      byte and not three.
   - [ ] **Still to do**: a real registry (config-driven rather than a fixed
-    dispatch), `data:`, the per-run cache, and deny distinct from absent.
+    dispatch), the per-run cache, and deny distinct from absent. All three are
+    host-side — a registry is a map of closures, a cache is owned storage, and
+    a denial is a policy — so unlike the three above they are written four
+    times on purpose.
   - [x] **A port originates its failure the way its language does.** The ports
     used to fail by UNWINDING — a panic in Rust and Go, an exception in Java
     and C#. Java and C# would do that anyway; it was wrong for the other two,
@@ -1518,6 +1547,8 @@ would rather kin stayed still).
 | [ ] | D142 | The three BUFFERING states of the URL parser are rewritten as scans | Scheme, authority and host all accumulate text and decide what it was at a delimiter, and an append-only arena cannot un-append. Reading to the delimiter first and then reading the run once gives the same answer — the authority is the proof, where the standard's per-`@` `%40` prepending and one encode-to-the-last-`@` agree on `http://a:b@c:d@e/` |
 | [ ] | D143 | The path is stored as the standard SERIALIZES it — `/` then segment — rather than as a list of segments | *Shorten the path* becomes a truncation to the previous slash, and the serializer becomes a copy. A list would need allocation, which kin does not have, and a parallel array of offsets would be a second copy of a fact the text already carries |
 | [ ] | D144 | An IPv4 number that OVERFLOWS saturates; it does not fail | `0x100000000` is a perfectly good number, and the reason the address is refused is that it does not fit in four bytes. Failing in the number parser made `ends in a number` answer false, which made it a domain name — accepted, where the standard refuses it |
+| [ ] | D145 | `data:` is a DECODING and not a fetch, so it lives in kin and not in the registry | SPEC §5.3 dispatches by scheme and `data:` is the one scheme with nothing to dispatch to — the bytes are already in the URL. Putting it behind a resolver would mean four hand-written base64 decoders, and an image inlined in a document is decoded by every target |
+| [ ] | D146 | MIME type parsing and serialization are their own kin module, not part of the `data:` processor | A `Content-Type` header carries one too, and P2.20's resolve phase will want it. The `data:` corpus is mostly a test of it already: 72 rows, and the ones that fail first are about parameter quoting rather than about `data:` |
 | [ ] | D126 | The flattened tree answers a node's CHILDREN, not its successor | A flattened `next sibling` would have to know how the node was reached -- as a slot's assignment or as a plain child -- and there is nowhere to keep that. Children at a time needs no memory of the walk, and it is the shape layout wants: a box tree is built from a node's children |
 | [ ] | D125 | A slot's assignment is stored ONE WAY and derived the other | `slotof[n]` is the slot a node went to; a slot's list is the host's children whose `slotof` is that slot, in tree order. Storing the list as well would be storing the same fact twice, and two copies of a fact are a chance for them to disagree -- which is the bug an arena is supposed to make impossible |
 | [ ] | D124 | A pipeline's exit status is the gate, and reading its tail is not | The identity gate had been failing on the Rust arm for a commit, because `check … \| tail -3` shows three of four targets and the pipeline's status is `tail`'s. The rule is to read what the gate RETURNS; a gate whose output is skimmed is a gate that has been turned off |
