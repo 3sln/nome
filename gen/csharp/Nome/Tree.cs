@@ -396,16 +396,90 @@ public static class Tree {
         }
         return -1;
     }
+    internal static int IsCell(int tag) {
+        if (tag == Tags.TagTd()) {
+            return 1;
+        }
+        if (tag == Tags.TagTh()) {
+            return 1;
+        }
+        return 0;
+    }
+    internal static int IsSection(int tag) {
+        if (tag == Tags.TagTbody()) {
+            return 1;
+        }
+        if (tag == Tags.TagTfoot()) {
+            return 1;
+        }
+        if (tag == Tags.TagThead()) {
+            return 1;
+        }
+        return 0;
+    }
+    internal static int StartsARow(int tag) {
+        // The start tags that end whatever table part is open.
+        if (tag == Tags.TagCaption()) {
+            return 1;
+        }
+        if (tag == Tags.TagCol()) {
+            return 1;
+        }
+        if (tag == Tags.TagColgroup()) {
+            return 1;
+        }
+        if (IsSection(tag) == 1) {
+            return 1;
+        }
+        if (tag == Tags.TagTr()) {
+            return 1;
+        }
+        if (IsCell(tag) == 1) {
+            return 1;
+        }
+        return 0;
+    }
+    internal static int HoldsNoText(int tag) {
+        // The table parts that foster their children out.
+        if (tag == Tags.TagTable()) {
+            return 1;
+        }
+        if (IsSection(tag) == 1) {
+            return 1;
+        }
+        if (tag == Tags.TagTr()) {
+            return 1;
+        }
+        return 0;
+    }
+    internal static int Fostering(nome.Port.Cells nodes, nome.Port.Cells stack, nome.Port.Cells st) {
+        // FOSTER PARENTING TAKES TWO CONDITIONS, not one. The flag says the
+        // parser is in a mode that fosters; the CURRENT NODE has to be a
+        // table part as well.
+        // 
+        // Missing the second made `<table><math><mi>foo` put the `foo`
+        // outside the table -- the mode was `in table`, so the flag was on,
+        // but the thing being inserted into was an `<mi>`, which holds text
+        // perfectly well.
+        if (Stg(st, StFoster()) != 1) {
+            return 0;
+        }
+        int cur = Current(stack);
+        if (cur < 0) {
+            return 0;
+        }
+        return HoldsNoText(Dom.NodeAt(nodes, cur, Dom.NfTag()));
+    }
     public static int InsertParent(nome.Port.Cells nodes, nome.Port.Cells stack, nome.Port.Cells st) {
-        // "The appropriate place for inserting a node" -- which is the
-        // current node unless foster parenting says otherwise.
-        if (Stg(st, StFoster()) == 1) {
+        // "The appropriate place for inserting a node" -- the current node
+        // unless foster parenting says otherwise.
+        if (Fostering(nodes, stack, st) == 1) {
             return FosterInto(nodes, stack);
         }
         return Current(stack);
     }
     public static int InsertMark(nome.Port.Cells nodes, nome.Port.Cells stack, nome.Port.Cells st) {
-        if (Stg(st, StFoster()) == 1) {
+        if (Fostering(nodes, stack, st) == 1) {
             return FosterMark(nodes, stack);
         }
         return -1;
@@ -765,49 +839,6 @@ public static class Tree {
         }
         return 1;
     }
-    internal static int IsCell(int tag) {
-        if (tag == Tags.TagTd()) {
-            return 1;
-        }
-        if (tag == Tags.TagTh()) {
-            return 1;
-        }
-        return 0;
-    }
-    internal static int IsSection(int tag) {
-        if (tag == Tags.TagTbody()) {
-            return 1;
-        }
-        if (tag == Tags.TagTfoot()) {
-            return 1;
-        }
-        if (tag == Tags.TagThead()) {
-            return 1;
-        }
-        return 0;
-    }
-    internal static int StartsARow(int tag) {
-        // The start tags that end whatever table part is open.
-        if (tag == Tags.TagCaption()) {
-            return 1;
-        }
-        if (tag == Tags.TagCol()) {
-            return 1;
-        }
-        if (tag == Tags.TagColgroup()) {
-            return 1;
-        }
-        if (IsSection(tag) == 1) {
-            return 1;
-        }
-        if (tag == Tags.TagTr()) {
-            return 1;
-        }
-        if (IsCell(tag) == 1) {
-            return 1;
-        }
-        return 0;
-    }
     internal static int CloseP(nome.Port.Cells nodes, nome.Port.Cells stack) {
         // "Close a p element" -- implied end tags except for `p`, then pop
         // through it.
@@ -842,6 +873,216 @@ public static class Tree {
         }
         if (tag == Tags.TagH6()) {
             return 1;
+        }
+        return 0;
+    }
+    internal static int HtmlPoint(nome.Port.Cells nodes, int el) {
+        // Is this element a place where HTML resumes? `annotation-xml` is
+        // one only when its `encoding` says so, which is a check on an
+        // attribute VALUE and the only one in the dispatcher.
+        int space = Dom.NodeAt(nodes, el, Dom.NfNs());
+        int tag = Dom.NodeAt(nodes, el, Dom.NfTag());
+        if (space == Dom.NsSvg()) {
+            if (tag == Tags.TagForeignobject()) {
+                return 1;
+            }
+            if (tag == Tags.TagDesc()) {
+                return 1;
+            }
+            if (tag == Tags.TagTitle()) {
+                return 1;
+            }
+            return 0;
+        }
+        return 0;
+    }
+    internal static int MathmlTextPoint(nome.Port.Cells nodes, int el) {
+        if (Dom.NodeAt(nodes, el, Dom.NfNs()) != Dom.NsMathml()) {
+            return 0;
+        }
+        return Tags.TagHas(Dom.NodeAt(nodes, el, Dom.NfTag()), Tags.FlagMathmlText());
+    }
+    public static int UseForeign(nome.Port.Cells nodes, nome.Port.Cells stack, nome.Port.Cells st) {
+        // Do the foreign rules apply to the token in hand?
+        int cur = Current(stack);
+        if (cur < 0) {
+            return 0;
+        }
+        if (Dom.NodeAt(nodes, cur, Dom.NfNs()) == Dom.NsHtml()) {
+            return 0;
+        }
+        int k = Stg(st, StKind());
+        int tag = Stg(st, StTag());
+        if (k == TEof()) {
+            return 0;
+        }
+        if (MathmlTextPoint(nodes, cur) == 1) {
+            if (k == TText()) {
+                return 0;
+            }
+            if (k == TCharref()) {
+                return 0;
+            }
+            if (k == TStart()) {
+                if (tag == Tags.TagMglyph()) {
+                    return 1;
+                }
+                if (tag == Tags.TagMalignmark()) {
+                    return 1;
+                }
+                return 0;
+            }
+        }
+        if (Dom.NodeAt(nodes, cur, Dom.NfTag()) == Tags.TagAnnotationXml()) {
+            if (k == TStart()) {
+                if (tag == Tags.TagSvg()) {
+                    return 0;
+                }
+            }
+        }
+        if (HtmlPoint(nodes, cur) == 1) {
+            if (k == TStart()) {
+                return 0;
+            }
+            if (k == TText()) {
+                return 0;
+            }
+            if (k == TCharref()) {
+                return 0;
+            }
+        }
+        return 1;
+    }
+    internal static int ForeignName(nome.Port.Cells text, int tag, int space, int fallback, int span) {
+        // The name to give a foreign element: SVG's spelling where SVG has
+        // one of its own, and the token's otherwise.
+        if (space != Dom.NsSvg()) {
+            return fallback;
+        }
+        int n = Tags.SvgCaseLen(tag);
+        if (n <= 0) {
+            return fallback;
+        }
+        int at = nome.Port.CellsLen(text);
+        int k = 0;
+        while (k < n) {
+            Dom.TextPush(text, Tags.SvgCaseByteAt(tag, k));
+            k += 1;
+        }
+        return at;
+    }
+    internal static int ForeignNameSpan(int tag, int space, int fallback) {
+        if (space != Dom.NsSvg()) {
+            return fallback;
+        }
+        int n = Tags.SvgCaseLen(tag);
+        if (n <= 0) {
+            return fallback;
+        }
+        return n;
+    }
+    internal static int InsertForeign(byte[] b, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells toks, nome.Port.Cells st, int space) {
+        int lower = Dom.TextSpan(text, b, Stg(st, StA()), Stg(st, StB()), 1);
+        int lspan = Dom.TextLen(text, lower);
+        int tag = Stg(st, StTag());
+        int at = ForeignName(text, tag, space, lower, lspan);
+        int span = ForeignNameSpan(tag, space, lspan);
+        int el = Dom.NewElement(nodes, at, span, tag, space);
+        int parent = InsertParent(nodes, stack, st);
+        int mark = InsertMark(nodes, stack, st);
+        if (parent >= 0) {
+            Dom.InsertBefore(nodes, parent, el, mark);
+        }
+        AddAttrs(b, nodes, attrs, text, toks, el, Stg(st, StAttrs()), Stg(st, StAttrsEnd()));
+        nome.Port.CellsPush(stack, el);
+        return el;
+    }
+    internal static int BreaksOut(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int tag) {
+        // `<font>` breaks out only when it carries a presentational
+        // attribute, which is the spec's own oddity and not ours.
+        if (Tags.TagHas(tag, Tags.FlagBreakout()) == 1) {
+            return 1;
+        }
+        return 0;
+    }
+    internal static int PopToHtml(nome.Port.Cells nodes, nome.Port.Cells stack) {
+        // Back out of foreign content until an HTML element or an
+        // integration point is current.
+        int more = 1;
+        while (more == 1) {
+            int cur = Current(stack);
+            if (cur < 0) {
+                more = 0;
+            } else if (Dom.NodeAt(nodes, cur, Dom.NfNs()) == Dom.NsHtml()) {
+                more = 0;
+            } else if (HtmlPoint(nodes, cur) == 1) {
+                more = 0;
+            } else if (MathmlTextPoint(nodes, cur) == 1) {
+                more = 0;
+            } else {
+                PopNode(stack);
+            }
+        }
+        return 0;
+    }
+    internal static int ForeignEnd(nome.Port.Cells nodes, nome.Port.Cells stack, int tag) {
+        // An end tag in foreign content: walk down for a node of that name
+        // and pop to it. No implied end tags, no scope -- foreign content
+        // has neither.
+        int i = nome.Port.CellsLen(stack) - 1;
+        while (i >= 0) {
+            if (Dom.NodeAt(nodes, nome.Port.CellsAt(stack, i), Dom.NfTag()) == tag) {
+                nome.Port.CellsDrop(stack, i);
+                return 0;
+            }
+            if (Dom.NodeAt(nodes, nome.Port.CellsAt(stack, i), Dom.NfNs()) == Dom.NsHtml()) {
+                return 0;
+            }
+            i -= 1;
+        }
+        return 0;
+    }
+    internal static int ModeForeign(byte[] b, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells st, nome.Port.Cells afe, nome.Port.Cells toks) {
+        int k = Stg(st, StKind());
+        int tag = Stg(st, StTag());
+        if (k == TComment()) {
+            InsertComment(b, nodes, text, stack, st, -1);
+            return 0;
+        }
+        if (k == TDoctype()) {
+            return 0;
+        }
+        if (k == TText()) {
+            if (WsOnly(b, Stg(st, StA()), Stg(st, StB())) == 0) {
+                Sts(st, StFramesetOk(), 0);
+            }
+            InsertChars(b, nodes, text, stack, st);
+            return 0;
+        }
+        if (k == TCharref()) {
+            InsertChars(b, nodes, text, stack, st);
+            return 0;
+        }
+        if (k == TCdata()) {
+            InsertChars(b, nodes, text, stack, st);
+            return 0;
+        }
+        if (k == TStart()) {
+            if (BreaksOut(nodes, attrs, text, tag) == 1) {
+                PopToHtml(nodes, stack);
+                return 1;
+            }
+            int cur = Current(stack);
+            int space = Dom.NodeAt(nodes, cur, Dom.NfNs());
+            InsertForeign(b, nodes, attrs, text, stack, toks, st, space);
+            if (Stg(st, StSelf()) == 1) {
+                PopNode(stack);
+            }
+            return 0;
+        }
+        if (k == TEnd()) {
+            ForeignEnd(nodes, stack, tag);
+            return 0;
         }
         return 0;
     }
@@ -1063,19 +1304,6 @@ public static class Tree {
                 Dom.Detach(nodes, c);
                 Dom.AppendChild(nodes, to, c);
             }
-        }
-        return 0;
-    }
-    internal static int HoldsNoText(int tag) {
-        // The table parts that foster their children out.
-        if (tag == Tags.TagTable()) {
-            return 1;
-        }
-        if (IsSection(tag) == 1) {
-            return 1;
-        }
-        if (tag == Tags.TagTr()) {
-            return 1;
         }
         return 0;
     }
@@ -1436,6 +1664,22 @@ public static class Tree {
             InsertElement(b, nodes, attrs, text, stack, toks, st);
             AfeMarkerPush(afe);
             Sts(st, StFramesetOk(), 0);
+            return 0;
+        }
+        if (tag == Tags.TagSvg()) {
+            ReconstructAfe(nodes, attrs, text, stack, afe, st);
+            InsertForeign(b, nodes, attrs, text, stack, toks, st, Dom.NsSvg());
+            if (Stg(st, StSelf()) == 1) {
+                PopNode(stack);
+            }
+            return 0;
+        }
+        if (tag == Tags.TagMath()) {
+            ReconstructAfe(nodes, attrs, text, stack, afe, st);
+            InsertForeign(b, nodes, attrs, text, stack, toks, st, Dom.NsMathml());
+            if (Stg(st, StSelf()) == 1) {
+                PopNode(stack);
+            }
             return 0;
         }
         if (tag == Tags.TagSelect()) {
@@ -2254,6 +2498,20 @@ public static class Tree {
             if (tag == Tags.TagScript()) {
                 return HeadRawText(b, nodes, attrs, text, stack, st, afe, toks);
             }
+            if (tag == Tags.TagSvg()) {
+                InsertForeign(b, nodes, attrs, text, stack, toks, st, Dom.NsSvg());
+                if (Stg(st, StSelf()) == 1) {
+                    PopNode(stack);
+                }
+                return 0;
+            }
+            if (tag == Tags.TagMath()) {
+                InsertForeign(b, nodes, attrs, text, stack, toks, st, Dom.NsMathml());
+                if (Stg(st, StSelf()) == 1) {
+                    PopNode(stack);
+                }
+                return 0;
+            }
             return 0;
         }
         if (k == TEnd()) {
@@ -2368,6 +2626,9 @@ public static class Tree {
     }
     internal static int Dispatch(byte[] b, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells st, nome.Port.Cells afe, nome.Port.Cells toks) {
         // One token, in whatever mode is current. Answers reprocess.
+        if (UseForeign(nodes, stack, st) == 1) {
+            return ModeForeign(b, nodes, attrs, text, stack, st, afe, toks);
+        }
         int m = Stg(st, StMode());
         if (m == MInitial()) {
             return ModeInitial(b, nodes, attrs, text, stack, st, afe, toks);

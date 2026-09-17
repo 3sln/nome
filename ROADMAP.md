@@ -528,8 +528,8 @@ live with it.
   - [~] **P2.7c** — the insertion modes. Seventeen of twenty-three are
     written; what is missing is `<template>`, the two frameset modes and
     `in head noscript`.
-    **1020 of 1753 WPT tree-construction tests pass (58.2%)**; `bb treeconf`.
-    Four languages build the same tree (`1911766532`).
+    **1153 of 1753 WPT tree-construction tests pass (65.8%)**; `bb treeconf`.
+    Four languages build the same tree (`328805632`).
     - [x] `<table>` and its six modes, and with them **foster parenting** —
       "the appropriate place for inserting a node", which is now two probes
       over the stack, one answering which parent and one which sibling to go
@@ -554,8 +554,18 @@ live with it.
       `adoption01.dat` is 12 of 18.
     - [ ] The remaining six are formatting *inside a table*, where the rebuilt
       subtree has to be fostered out as it is reparented.
-  - [ ] **P2.7e** — foreign content: MathML and SVG, the integration points,
-    and the CDATA door `tokenize-in` mode 5 already opens.
+  - [~] **P2.7e** — foreign content: MathML and SVG. Nearly a different
+    parser — no implied end tags, no formatting list, no insertion modes —
+    and chosen by looking at the CURRENT NODE rather than at a mode, so it
+    turns on and off as the tree moves. INTEGRATION POINTS put HTML back
+    inside it (`<foreignObject>` in SVG, `<mtext>` in MathML), so the two
+    nest arbitrarily deep. SVG's case table is carried by tag id rather than
+    by name. `tests10` 41/54, `tests9` 13/27.
+    - [ ] Attribute adjustment: `viewBox`, `definitionURL`, and the
+      `xlink:`/`xml:`/`xmlns:` families.
+    - [ ] The CDATA door `tokenize-in` mode 5 already opens.
+    - [ ] Fragment parsing, which is what the 205 unrun `#document-fragment`
+      tests need — and what `svg.dat` and `math.dat` are entirely made of.
   - [ ] **P2.7f** — html5lib's `tree-construction` corpus as a gate, on the
     same terms P2.6e settled: vendored verbatim, and a gate only once green.
 - [ ] **P2.8 — Declarative shadow roots**, `<template shadowrootmode>`, slot
@@ -829,6 +839,8 @@ would rather kin stayed still).
 | [ ] | D42 | A probe that decides whether to emit must not itself emit | `a&amp;b` came out `charref, "a", "b"`: deciding whether to flush the pending text requires knowing whether this is a reference, and finding that out had already emitted one. The parse functions are pure and the caller emits |
 | [ ] | D40 | Go's unit is `{:name <package> :qualified <import path>}` on the target, not a kin change | kin already carries both: `unit-import` reads `:qualified` for a header, `default-cross-unit` reads `:name` for a reference. The target describes its own language, as `:reserved` and `:local-name` do |
 | [ ] | D41 | `emit` always emits every source, never one | A namespace resolves a reference against what another EXPORTS, and a generated namespace's exports exist only once it is analysed. `emit-all!` walks the DAG and is atomic over the batch |
+| [ ] | D62 | SVG and MathML are allowed inside a `<select>` | Recent, and what the WPT corpus expects; the older rule dropped them. Everything else in a select is still dropped outright rather than fostered |
+| [ ] | D61 | Foster parenting takes TWO conditions: the mode flag AND the current node being a table part | Missing the second made `<table><math><mi>foo` put the `foo` outside the table -- the mode was `in table` so the flag was on, but the thing being inserted into was an `<mi>`, which holds text perfectly well. Worth 22 tests on its own |
 | [ ] | D60 | The adoption agency's bookmark needs `insert-at`/`remove-at` on a `Cells`, so those live in `nome.cells` | The algorithm puts a rebuilt element back at exactly the position the old one held, which is the only way the formatting list keeps the order the document implied. A push-only list cannot express it |
 | [ ] | D59 | Table scope is a SMALLER boundary set than default scope, not a larger one | Only `html`, `table` and `template`. That is what lets `</table>` reach past a `<p>` the default scope would stop at -- reading it as "default plus table" silently breaks every unclosed tag inside a table |
 | [ ] | D58 | An element is its own token: `clone-element` rebuilds from the node, not from a saved token | "Create an element for the token" happens long after the token is gone, and everything it said -- name, namespace, attributes -- is on the element it made. Keeping tokens alive for the adoption agency would mean keeping the whole stream alive |

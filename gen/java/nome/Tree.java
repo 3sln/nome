@@ -396,16 +396,90 @@ public final class Tree {
         }
         return -1;
     }
+    public static int isCell(int tag) {
+        if (tag == Tags.tagTd()) {
+            return 1;
+        }
+        if (tag == Tags.tagTh()) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int isSection(int tag) {
+        if (tag == Tags.tagTbody()) {
+            return 1;
+        }
+        if (tag == Tags.tagTfoot()) {
+            return 1;
+        }
+        if (tag == Tags.tagThead()) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int startsARow(int tag) {
+        // The start tags that end whatever table part is open.
+        if (tag == Tags.tagCaption()) {
+            return 1;
+        }
+        if (tag == Tags.tagCol()) {
+            return 1;
+        }
+        if (tag == Tags.tagColgroup()) {
+            return 1;
+        }
+        if (isSection(tag) == 1) {
+            return 1;
+        }
+        if (tag == Tags.tagTr()) {
+            return 1;
+        }
+        if (isCell(tag) == 1) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int holdsNoText(int tag) {
+        // The table parts that foster their children out.
+        if (tag == Tags.tagTable()) {
+            return 1;
+        }
+        if (isSection(tag) == 1) {
+            return 1;
+        }
+        if (tag == Tags.tagTr()) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int fostering(nome.Port.Cells nodes, nome.Port.Cells stack, nome.Port.Cells st) {
+        // FOSTER PARENTING TAKES TWO CONDITIONS, not one. The flag says the
+        // parser is in a mode that fosters; the CURRENT NODE has to be a
+        // table part as well.
+        // 
+        // Missing the second made `<table><math><mi>foo` put the `foo`
+        // outside the table -- the mode was `in table`, so the flag was on,
+        // but the thing being inserted into was an `<mi>`, which holds text
+        // perfectly well.
+        if (stg(st, stFoster()) != 1) {
+            return 0;
+        }
+        int cur = current(stack);
+        if (cur < 0) {
+            return 0;
+        }
+        return holdsNoText(Dom.nodeAt(nodes, cur, Dom.nfTag()));
+    }
     public static int insertParent(nome.Port.Cells nodes, nome.Port.Cells stack, nome.Port.Cells st) {
-        // "The appropriate place for inserting a node" -- which is the
-        // current node unless foster parenting says otherwise.
-        if (stg(st, stFoster()) == 1) {
+        // "The appropriate place for inserting a node" -- the current node
+        // unless foster parenting says otherwise.
+        if (fostering(nodes, stack, st) == 1) {
             return fosterInto(nodes, stack);
         }
         return current(stack);
     }
     public static int insertMark(nome.Port.Cells nodes, nome.Port.Cells stack, nome.Port.Cells st) {
-        if (stg(st, stFoster()) == 1) {
+        if (fostering(nodes, stack, st) == 1) {
             return fosterMark(nodes, stack);
         }
         return -1;
@@ -765,49 +839,6 @@ public final class Tree {
         }
         return 1;
     }
-    public static int isCell(int tag) {
-        if (tag == Tags.tagTd()) {
-            return 1;
-        }
-        if (tag == Tags.tagTh()) {
-            return 1;
-        }
-        return 0;
-    }
-    public static int isSection(int tag) {
-        if (tag == Tags.tagTbody()) {
-            return 1;
-        }
-        if (tag == Tags.tagTfoot()) {
-            return 1;
-        }
-        if (tag == Tags.tagThead()) {
-            return 1;
-        }
-        return 0;
-    }
-    public static int startsARow(int tag) {
-        // The start tags that end whatever table part is open.
-        if (tag == Tags.tagCaption()) {
-            return 1;
-        }
-        if (tag == Tags.tagCol()) {
-            return 1;
-        }
-        if (tag == Tags.tagColgroup()) {
-            return 1;
-        }
-        if (isSection(tag) == 1) {
-            return 1;
-        }
-        if (tag == Tags.tagTr()) {
-            return 1;
-        }
-        if (isCell(tag) == 1) {
-            return 1;
-        }
-        return 0;
-    }
     public static int closeP(nome.Port.Cells nodes, nome.Port.Cells stack) {
         // "Close a p element" -- implied end tags except for `p`, then pop
         // through it.
@@ -842,6 +873,216 @@ public final class Tree {
         }
         if (tag == Tags.tagH6()) {
             return 1;
+        }
+        return 0;
+    }
+    public static int htmlPoint(nome.Port.Cells nodes, int el) {
+        // Is this element a place where HTML resumes? `annotation-xml` is
+        // one only when its `encoding` says so, which is a check on an
+        // attribute VALUE and the only one in the dispatcher.
+        int space = Dom.nodeAt(nodes, el, Dom.nfNs());
+        int tag = Dom.nodeAt(nodes, el, Dom.nfTag());
+        if (space == Dom.nsSvg()) {
+            if (tag == Tags.tagForeignobject()) {
+                return 1;
+            }
+            if (tag == Tags.tagDesc()) {
+                return 1;
+            }
+            if (tag == Tags.tagTitle()) {
+                return 1;
+            }
+            return 0;
+        }
+        return 0;
+    }
+    public static int mathmlTextPoint(nome.Port.Cells nodes, int el) {
+        if (Dom.nodeAt(nodes, el, Dom.nfNs()) != Dom.nsMathml()) {
+            return 0;
+        }
+        return Tags.tagHas(Dom.nodeAt(nodes, el, Dom.nfTag()), Tags.flagMathmlText());
+    }
+    public static int useForeign(nome.Port.Cells nodes, nome.Port.Cells stack, nome.Port.Cells st) {
+        // Do the foreign rules apply to the token in hand?
+        int cur = current(stack);
+        if (cur < 0) {
+            return 0;
+        }
+        if (Dom.nodeAt(nodes, cur, Dom.nfNs()) == Dom.nsHtml()) {
+            return 0;
+        }
+        int k = stg(st, stKind());
+        int tag = stg(st, stTag());
+        if (k == tEof()) {
+            return 0;
+        }
+        if (mathmlTextPoint(nodes, cur) == 1) {
+            if (k == tText()) {
+                return 0;
+            }
+            if (k == tCharref()) {
+                return 0;
+            }
+            if (k == tStart()) {
+                if (tag == Tags.tagMglyph()) {
+                    return 1;
+                }
+                if (tag == Tags.tagMalignmark()) {
+                    return 1;
+                }
+                return 0;
+            }
+        }
+        if (Dom.nodeAt(nodes, cur, Dom.nfTag()) == Tags.tagAnnotationXml()) {
+            if (k == tStart()) {
+                if (tag == Tags.tagSvg()) {
+                    return 0;
+                }
+            }
+        }
+        if (htmlPoint(nodes, cur) == 1) {
+            if (k == tStart()) {
+                return 0;
+            }
+            if (k == tText()) {
+                return 0;
+            }
+            if (k == tCharref()) {
+                return 0;
+            }
+        }
+        return 1;
+    }
+    public static int foreignName(nome.Port.Cells text, int tag, int space, int fallback, int span) {
+        // The name to give a foreign element: SVG's spelling where SVG has
+        // one of its own, and the token's otherwise.
+        if (space != Dom.nsSvg()) {
+            return fallback;
+        }
+        int n = Tags.svgCaseLen(tag);
+        if (n <= 0) {
+            return fallback;
+        }
+        int at = nome.Port.cellsLen(text);
+        int k = 0;
+        while (k < n) {
+            Dom.textPush(text, Tags.svgCaseByteAt(tag, k));
+            k += 1;
+        }
+        return at;
+    }
+    public static int foreignNameSpan(int tag, int space, int fallback) {
+        if (space != Dom.nsSvg()) {
+            return fallback;
+        }
+        int n = Tags.svgCaseLen(tag);
+        if (n <= 0) {
+            return fallback;
+        }
+        return n;
+    }
+    public static int insertForeign(byte[] b, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells toks, nome.Port.Cells st, int space) {
+        int lower = Dom.textSpan(text, b, stg(st, stA()), stg(st, stB()), 1);
+        int lspan = Dom.textLen(text, lower);
+        int tag = stg(st, stTag());
+        int at = foreignName(text, tag, space, lower, lspan);
+        int span = foreignNameSpan(tag, space, lspan);
+        int el = Dom.newElement(nodes, at, span, tag, space);
+        int parent = insertParent(nodes, stack, st);
+        int mark = insertMark(nodes, stack, st);
+        if (parent >= 0) {
+            Dom.insertBefore(nodes, parent, el, mark);
+        }
+        addAttrs(b, nodes, attrs, text, toks, el, stg(st, stAttrs()), stg(st, stAttrsEnd()));
+        nome.Port.cellsPush(stack, el);
+        return el;
+    }
+    public static int breaksOut(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int tag) {
+        // `<font>` breaks out only when it carries a presentational
+        // attribute, which is the spec's own oddity and not ours.
+        if (Tags.tagHas(tag, Tags.flagBreakout()) == 1) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int popToHtml(nome.Port.Cells nodes, nome.Port.Cells stack) {
+        // Back out of foreign content until an HTML element or an
+        // integration point is current.
+        int more = 1;
+        while (more == 1) {
+            int cur = current(stack);
+            if (cur < 0) {
+                more = 0;
+            } else if (Dom.nodeAt(nodes, cur, Dom.nfNs()) == Dom.nsHtml()) {
+                more = 0;
+            } else if (htmlPoint(nodes, cur) == 1) {
+                more = 0;
+            } else if (mathmlTextPoint(nodes, cur) == 1) {
+                more = 0;
+            } else {
+                popNode(stack);
+            }
+        }
+        return 0;
+    }
+    public static int foreignEnd(nome.Port.Cells nodes, nome.Port.Cells stack, int tag) {
+        // An end tag in foreign content: walk down for a node of that name
+        // and pop to it. No implied end tags, no scope -- foreign content
+        // has neither.
+        int i = nome.Port.cellsLen(stack) - 1;
+        while (i >= 0) {
+            if (Dom.nodeAt(nodes, nome.Port.cellsAt(stack, i), Dom.nfTag()) == tag) {
+                nome.Port.cellsDrop(stack, i);
+                return 0;
+            }
+            if (Dom.nodeAt(nodes, nome.Port.cellsAt(stack, i), Dom.nfNs()) == Dom.nsHtml()) {
+                return 0;
+            }
+            i -= 1;
+        }
+        return 0;
+    }
+    public static int modeForeign(byte[] b, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells st, nome.Port.Cells afe, nome.Port.Cells toks) {
+        int k = stg(st, stKind());
+        int tag = stg(st, stTag());
+        if (k == tComment()) {
+            insertComment(b, nodes, text, stack, st, -1);
+            return 0;
+        }
+        if (k == tDoctype()) {
+            return 0;
+        }
+        if (k == tText()) {
+            if (wsOnly(b, stg(st, stA()), stg(st, stB())) == 0) {
+                sts(st, stFramesetOk(), 0);
+            }
+            insertChars(b, nodes, text, stack, st);
+            return 0;
+        }
+        if (k == tCharref()) {
+            insertChars(b, nodes, text, stack, st);
+            return 0;
+        }
+        if (k == tCdata()) {
+            insertChars(b, nodes, text, stack, st);
+            return 0;
+        }
+        if (k == tStart()) {
+            if (breaksOut(nodes, attrs, text, tag) == 1) {
+                popToHtml(nodes, stack);
+                return 1;
+            }
+            int cur = current(stack);
+            int space = Dom.nodeAt(nodes, cur, Dom.nfNs());
+            insertForeign(b, nodes, attrs, text, stack, toks, st, space);
+            if (stg(st, stSelf()) == 1) {
+                popNode(stack);
+            }
+            return 0;
+        }
+        if (k == tEnd()) {
+            foreignEnd(nodes, stack, tag);
+            return 0;
         }
         return 0;
     }
@@ -1063,19 +1304,6 @@ public final class Tree {
                 Dom.detach(nodes, c);
                 Dom.appendChild(nodes, to, c);
             }
-        }
-        return 0;
-    }
-    public static int holdsNoText(int tag) {
-        // The table parts that foster their children out.
-        if (tag == Tags.tagTable()) {
-            return 1;
-        }
-        if (isSection(tag) == 1) {
-            return 1;
-        }
-        if (tag == Tags.tagTr()) {
-            return 1;
         }
         return 0;
     }
@@ -1436,6 +1664,22 @@ public final class Tree {
             insertElement(b, nodes, attrs, text, stack, toks, st);
             afeMarkerPush(afe);
             sts(st, stFramesetOk(), 0);
+            return 0;
+        }
+        if (tag == Tags.tagSvg()) {
+            reconstructAfe(nodes, attrs, text, stack, afe, st);
+            insertForeign(b, nodes, attrs, text, stack, toks, st, Dom.nsSvg());
+            if (stg(st, stSelf()) == 1) {
+                popNode(stack);
+            }
+            return 0;
+        }
+        if (tag == Tags.tagMath()) {
+            reconstructAfe(nodes, attrs, text, stack, afe, st);
+            insertForeign(b, nodes, attrs, text, stack, toks, st, Dom.nsMathml());
+            if (stg(st, stSelf()) == 1) {
+                popNode(stack);
+            }
             return 0;
         }
         if (tag == Tags.tagSelect()) {
@@ -2254,6 +2498,20 @@ public final class Tree {
             if (tag == Tags.tagScript()) {
                 return headRawText(b, nodes, attrs, text, stack, st, afe, toks);
             }
+            if (tag == Tags.tagSvg()) {
+                insertForeign(b, nodes, attrs, text, stack, toks, st, Dom.nsSvg());
+                if (stg(st, stSelf()) == 1) {
+                    popNode(stack);
+                }
+                return 0;
+            }
+            if (tag == Tags.tagMath()) {
+                insertForeign(b, nodes, attrs, text, stack, toks, st, Dom.nsMathml());
+                if (stg(st, stSelf()) == 1) {
+                    popNode(stack);
+                }
+                return 0;
+            }
             return 0;
         }
         if (k == tEnd()) {
@@ -2368,6 +2626,9 @@ public final class Tree {
     }
     public static int dispatch(byte[] b, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells st, nome.Port.Cells afe, nome.Port.Cells toks) {
         // One token, in whatever mode is current. Answers reprocess.
+        if (useForeign(nodes, stack, st) == 1) {
+            return modeForeign(b, nodes, attrs, text, stack, st, afe, toks);
+        }
         int m = stg(st, stMode());
         if (m == mInitial()) {
             return modeInitial(b, nodes, attrs, text, stack, st, afe, toks);

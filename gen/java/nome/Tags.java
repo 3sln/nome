@@ -5,184 +5,248 @@ package nome;
 
 public final class Tags {
     public static final int[] TAG_NAME_BYTES = {
-        97, 97, 98, 98, 114, 97, 100, 100, 114, 101, 115, 115, 97, 110, 110, 111,
-        116, 97, 116, 105, 111, 110, 45, 120, 109, 108, 97, 112, 112, 108, 101, 116,
-        97, 114, 101, 97, 97, 114, 116, 105, 99, 108, 101, 97, 115, 105, 100, 101,
-        97, 117, 100, 105, 111, 98, 98, 97, 115, 101, 98, 97, 115, 101, 102, 111,
-        110, 116, 98, 103, 115, 111, 117, 110, 100, 98, 105, 103, 98, 108, 111, 99,
-        107, 113, 117, 111, 116, 101, 98, 111, 100, 121, 98, 114, 98, 117, 116, 116,
-        111, 110, 99, 97, 110, 118, 97, 115, 99, 97, 112, 116, 105, 111, 110, 99,
-        101, 110, 116, 101, 114, 99, 111, 100, 101, 99, 111, 108, 99, 111, 108, 103,
+        97, 97, 98, 98, 114, 97, 100, 100, 114, 101, 115, 115, 97, 108, 116, 103,
+        108, 121, 112, 104, 97, 108, 116, 103, 108, 121, 112, 104, 100, 101, 102, 97,
+        108, 116, 103, 108, 121, 112, 104, 105, 116, 101, 109, 97, 110, 105, 109, 97,
+        116, 101, 99, 111, 108, 111, 114, 97, 110, 105, 109, 97, 116, 101, 109, 111,
+        116, 105, 111, 110, 97, 110, 105, 109, 97, 116, 101, 116, 114, 97, 110, 115,
+        102, 111, 114, 109, 97, 110, 110, 111, 116, 97, 116, 105, 111, 110, 45, 120,
+        109, 108, 97, 112, 112, 108, 101, 116, 97, 114, 101, 97, 97, 114, 116, 105,
+        99, 108, 101, 97, 115, 105, 100, 101, 97, 117, 100, 105, 111, 98, 98, 97,
+        115, 101, 98, 97, 115, 101, 102, 111, 110, 116, 98, 103, 115, 111, 117, 110,
+        100, 98, 105, 103, 98, 108, 111, 99, 107, 113, 117, 111, 116, 101, 98, 111,
+        100, 121, 98, 114, 98, 117, 116, 116, 111, 110, 99, 97, 110, 118, 97, 115,
+        99, 97, 112, 116, 105, 111, 110, 99, 101, 110, 116, 101, 114, 99, 108, 105,
+        112, 112, 97, 116, 104, 99, 111, 100, 101, 99, 111, 108, 99, 111, 108, 103,
         114, 111, 117, 112, 100, 100, 100, 101, 115, 99, 100, 101, 116, 97, 105, 108,
         115, 100, 105, 97, 108, 111, 103, 100, 105, 114, 100, 105, 118, 100, 108, 100,
-        116, 101, 109, 101, 109, 98, 101, 100, 102, 105, 101, 108, 100, 115, 101, 116,
-        102, 105, 103, 99, 97, 112, 116, 105, 111, 110, 102, 105, 103, 117, 114, 101,
-        102, 111, 110, 116, 102, 111, 111, 116, 101, 114, 102, 111, 114, 101, 105, 103,
-        110, 111, 98, 106, 101, 99, 116, 102, 111, 114, 109, 102, 114, 97, 109, 101,
-        102, 114, 97, 109, 101, 115, 101, 116, 104, 49, 104, 50, 104, 51, 104, 52,
-        104, 53, 104, 54, 104, 101, 97, 100, 104, 101, 97, 100, 101, 114, 104, 103,
-        114, 111, 117, 112, 104, 114, 104, 116, 109, 108, 105, 105, 102, 114, 97, 109,
-        101, 105, 109, 97, 103, 101, 105, 109, 103, 105, 110, 112, 117, 116, 105, 115,
-        105, 110, 100, 101, 120, 107, 101, 121, 103, 101, 110, 108, 105, 108, 105, 110,
-        107, 108, 105, 115, 116, 105, 110, 103, 109, 97, 105, 110, 109, 97, 108, 105,
-        103, 110, 109, 97, 114, 107, 109, 97, 114, 113, 117, 101, 101, 109, 97, 116,
-        104, 109, 101, 110, 117, 109, 101, 116, 97, 109, 103, 108, 121, 112, 104, 109,
-        105, 109, 110, 109, 111, 109, 115, 109, 116, 101, 120, 116, 110, 97, 118, 110,
-        111, 98, 114, 110, 111, 101, 109, 98, 101, 100, 110, 111, 102, 114, 97, 109,
-        101, 115, 110, 111, 115, 99, 114, 105, 112, 116, 111, 98, 106, 101, 99, 116,
-        111, 108, 111, 112, 116, 103, 114, 111, 117, 112, 111, 112, 116, 105, 111, 110,
-        111, 117, 116, 112, 117, 116, 112, 112, 97, 114, 97, 109, 112, 108, 97, 105,
-        110, 116, 101, 120, 116, 112, 114, 101, 114, 98, 114, 112, 114, 116, 114, 116,
-        99, 114, 117, 98, 121, 115, 115, 99, 114, 105, 112, 116, 115, 101, 97, 114,
-        99, 104, 115, 101, 99, 116, 105, 111, 110, 115, 101, 108, 101, 99, 116, 115,
-        109, 97, 108, 108, 115, 111, 117, 114, 99, 101, 115, 112, 97, 110, 115, 116,
-        114, 105, 107, 101, 115, 116, 114, 111, 110, 103, 115, 116, 121, 108, 101, 115,
-        117, 98, 115, 117, 109, 109, 97, 114, 121, 115, 117, 112, 115, 118, 103, 116,
-        97, 98, 108, 101, 116, 98, 111, 100, 121, 116, 100, 116, 101, 109, 112, 108,
-        97, 116, 101, 116, 101, 120, 116, 97, 114, 101, 97, 116, 102, 111, 111, 116,
-        116, 104, 116, 104, 101, 97, 100, 116, 105, 116, 108, 101, 116, 114, 116, 114,
-        97, 99, 107, 116, 116, 117, 117, 108, 118, 97, 114, 118, 105, 100, 101, 111,
-        119, 98, 114, 120, 109, 112
+        116, 101, 109, 101, 109, 98, 101, 100, 102, 101, 98, 108, 101, 110, 100, 102,
+        101, 99, 111, 108, 111, 114, 109, 97, 116, 114, 105, 120, 102, 101, 99, 111,
+        109, 112, 111, 110, 101, 110, 116, 116, 114, 97, 110, 115, 102, 101, 114, 102,
+        101, 99, 111, 109, 112, 111, 115, 105, 116, 101, 102, 101, 99, 111, 110, 118,
+        111, 108, 118, 101, 109, 97, 116, 114, 105, 120, 102, 101, 100, 105, 102, 102,
+        117, 115, 101, 108, 105, 103, 104, 116, 105, 110, 103, 102, 101, 100, 105, 115,
+        112, 108, 97, 99, 101, 109, 101, 110, 116, 109, 97, 112, 102, 101, 100, 105,
+        115, 116, 97, 110, 116, 108, 105, 103, 104, 116, 102, 101, 100, 114, 111, 112,
+        115, 104, 97, 100, 111, 119, 102, 101, 102, 108, 111, 111, 100, 102, 101, 102,
+        117, 110, 99, 97, 102, 101, 102, 117, 110, 99, 98, 102, 101, 102, 117, 110,
+        99, 103, 102, 101, 102, 117, 110, 99, 114, 102, 101, 103, 97, 117, 115, 115,
+        105, 97, 110, 98, 108, 117, 114, 102, 101, 105, 109, 97, 103, 101, 102, 101,
+        109, 101, 114, 103, 101, 102, 101, 109, 101, 114, 103, 101, 110, 111, 100, 101,
+        102, 101, 109, 111, 114, 112, 104, 111, 108, 111, 103, 121, 102, 101, 111, 102,
+        102, 115, 101, 116, 102, 101, 112, 111, 105, 110, 116, 108, 105, 103, 104, 116,
+        102, 101, 115, 112, 101, 99, 117, 108, 97, 114, 108, 105, 103, 104, 116, 105,
+        110, 103, 102, 101, 115, 112, 111, 116, 108, 105, 103, 104, 116, 102, 101, 116,
+        105, 108, 101, 102, 101, 116, 117, 114, 98, 117, 108, 101, 110, 99, 101, 102,
+        105, 101, 108, 100, 115, 101, 116, 102, 105, 103, 99, 97, 112, 116, 105, 111,
+        110, 102, 105, 103, 117, 114, 101, 102, 111, 110, 116, 102, 111, 111, 116, 101,
+        114, 102, 111, 114, 101, 105, 103, 110, 111, 98, 106, 101, 99, 116, 102, 111,
+        114, 109, 102, 114, 97, 109, 101, 102, 114, 97, 109, 101, 115, 101, 116, 103,
+        108, 121, 112, 104, 114, 101, 102, 104, 49, 104, 50, 104, 51, 104, 52, 104,
+        53, 104, 54, 104, 101, 97, 100, 104, 101, 97, 100, 101, 114, 104, 103, 114,
+        111, 117, 112, 104, 114, 104, 116, 109, 108, 105, 105, 102, 114, 97, 109, 101,
+        105, 109, 97, 103, 101, 105, 109, 103, 105, 110, 112, 117, 116, 105, 115, 105,
+        110, 100, 101, 120, 107, 101, 121, 103, 101, 110, 108, 105, 108, 105, 110, 101,
+        97, 114, 103, 114, 97, 100, 105, 101, 110, 116, 108, 105, 110, 107, 108, 105,
+        115, 116, 105, 110, 103, 109, 97, 105, 110, 109, 97, 108, 105, 103, 110, 109,
+        97, 114, 107, 109, 97, 114, 113, 117, 101, 101, 109, 97, 116, 104, 109, 101,
+        110, 117, 109, 101, 116, 97, 109, 103, 108, 121, 112, 104, 109, 105, 109, 110,
+        109, 111, 109, 115, 109, 116, 101, 120, 116, 110, 97, 118, 110, 111, 98, 114,
+        110, 111, 101, 109, 98, 101, 100, 110, 111, 102, 114, 97, 109, 101, 115, 110,
+        111, 115, 99, 114, 105, 112, 116, 111, 98, 106, 101, 99, 116, 111, 108, 111,
+        112, 116, 103, 114, 111, 117, 112, 111, 112, 116, 105, 111, 110, 111, 117, 116,
+        112, 117, 116, 112, 112, 97, 114, 97, 109, 112, 108, 97, 105, 110, 116, 101,
+        120, 116, 112, 114, 101, 114, 97, 100, 105, 97, 108, 103, 114, 97, 100, 105,
+        101, 110, 116, 114, 98, 114, 112, 114, 116, 114, 116, 99, 114, 117, 98, 121,
+        115, 115, 99, 114, 105, 112, 116, 115, 101, 97, 114, 99, 104, 115, 101, 99,
+        116, 105, 111, 110, 115, 101, 108, 101, 99, 116, 115, 109, 97, 108, 108, 115,
+        111, 117, 114, 99, 101, 115, 112, 97, 110, 115, 116, 114, 105, 107, 101, 115,
+        116, 114, 111, 110, 103, 115, 116, 121, 108, 101, 115, 117, 98, 115, 117, 109,
+        109, 97, 114, 121, 115, 117, 112, 115, 118, 103, 116, 97, 98, 108, 101, 116,
+        98, 111, 100, 121, 116, 100, 116, 101, 109, 112, 108, 97, 116, 101, 116, 101,
+        120, 116, 97, 114, 101, 97, 116, 101, 120, 116, 112, 97, 116, 104, 116, 102,
+        111, 111, 116, 116, 104, 116, 104, 101, 97, 100, 116, 105, 116, 108, 101, 116,
+        114, 116, 114, 97, 99, 107, 116, 116, 117, 117, 108, 118, 97, 114, 118, 105,
+        100, 101, 111, 119, 98, 114, 120, 109, 112
     };
     public static final int[] TAG_ROWS = {
         0, 1,
         1, 4,
         5, 7,
-        12, 14,
-        26, 6,
-        32, 4,
-        36, 7,
-        43, 5,
-        48, 5,
-        53, 1,
-        54, 4,
-        58, 8,
-        66, 7,
-        73, 3,
-        76, 10,
-        86, 4,
-        90, 2,
-        92, 6,
+        12, 8,
+        20, 11,
+        31, 12,
+        43, 12,
+        55, 13,
+        68, 16,
+        84, 14,
         98, 6,
-        104, 7,
-        111, 6,
-        117, 4,
-        121, 3,
-        124, 8,
-        132, 2,
-        134, 4,
+        104, 4,
+        108, 7,
+        115, 5,
+        120, 5,
+        125, 1,
+        126, 4,
+        130, 8,
         138, 7,
-        145, 6,
-        151, 3,
-        154, 3,
-        157, 2,
-        159, 2,
-        161, 2,
-        163, 5,
-        168, 8,
-        176, 10,
-        186, 6,
-        192, 4,
-        196, 6,
-        202, 13,
-        215, 4,
-        219, 5,
-        224, 8,
-        232, 2,
-        234, 2,
-        236, 2,
-        238, 2,
-        240, 2,
-        242, 2,
-        244, 4,
-        248, 6,
-        254, 6,
-        260, 2,
-        262, 4,
-        266, 1,
-        267, 6,
-        273, 5,
-        278, 3,
-        281, 5,
-        286, 7,
-        293, 6,
-        299, 2,
-        301, 4,
-        305, 7,
-        312, 4,
-        316, 10,
-        326, 7,
-        333, 4,
-        337, 4,
-        341, 4,
-        345, 6,
-        351, 2,
-        353, 2,
-        355, 2,
-        357, 2,
-        359, 5,
-        364, 3,
-        367, 4,
-        371, 7,
-        378, 8,
-        386, 8,
-        394, 6,
-        400, 2,
-        402, 8,
-        410, 6,
-        416, 6,
-        422, 1,
-        423, 5,
-        428, 9,
-        437, 3,
-        440, 2,
-        442, 2,
-        444, 2,
-        446, 3,
-        449, 4,
-        453, 1,
-        454, 6,
-        460, 6,
-        466, 7,
-        473, 6,
-        479, 5,
-        484, 6,
-        490, 4,
-        494, 6,
-        500, 6,
-        506, 5,
-        511, 3,
-        514, 7,
-        521, 3,
-        524, 3,
-        527, 5,
-        532, 5,
-        537, 2,
-        539, 8,
-        547, 8,
-        555, 5,
-        560, 2,
-        562, 5,
-        567, 5,
-        572, 2,
-        574, 5,
-        579, 2,
-        581, 1,
-        582, 2,
-        584, 3,
-        587, 5,
-        592, 3,
-        595, 3
+        145, 3,
+        148, 10,
+        158, 4,
+        162, 2,
+        164, 6,
+        170, 6,
+        176, 7,
+        183, 6,
+        189, 8,
+        197, 4,
+        201, 3,
+        204, 8,
+        212, 2,
+        214, 4,
+        218, 7,
+        225, 6,
+        231, 3,
+        234, 3,
+        237, 2,
+        239, 2,
+        241, 2,
+        243, 5,
+        248, 7,
+        255, 13,
+        268, 19,
+        287, 11,
+        298, 16,
+        314, 17,
+        331, 17,
+        348, 14,
+        362, 12,
+        374, 7,
+        381, 7,
+        388, 7,
+        395, 7,
+        402, 7,
+        409, 14,
+        423, 7,
+        430, 7,
+        437, 11,
+        448, 12,
+        460, 8,
+        468, 12,
+        480, 18,
+        498, 11,
+        509, 6,
+        515, 12,
+        527, 8,
+        535, 10,
+        545, 6,
+        551, 4,
+        555, 6,
+        561, 13,
+        574, 4,
+        578, 5,
+        583, 8,
+        591, 8,
+        599, 2,
+        601, 2,
+        603, 2,
+        605, 2,
+        607, 2,
+        609, 2,
+        611, 4,
+        615, 6,
+        621, 6,
+        627, 2,
+        629, 4,
+        633, 1,
+        634, 6,
+        640, 5,
+        645, 3,
+        648, 5,
+        653, 7,
+        660, 6,
+        666, 2,
+        668, 14,
+        682, 4,
+        686, 7,
+        693, 4,
+        697, 10,
+        707, 7,
+        714, 4,
+        718, 4,
+        722, 4,
+        726, 6,
+        732, 2,
+        734, 2,
+        736, 2,
+        738, 2,
+        740, 5,
+        745, 3,
+        748, 4,
+        752, 7,
+        759, 8,
+        767, 8,
+        775, 6,
+        781, 2,
+        783, 8,
+        791, 6,
+        797, 6,
+        803, 1,
+        804, 5,
+        809, 9,
+        818, 3,
+        821, 14,
+        835, 2,
+        837, 2,
+        839, 2,
+        841, 3,
+        844, 4,
+        848, 1,
+        849, 6,
+        855, 6,
+        861, 7,
+        868, 6,
+        874, 5,
+        879, 6,
+        885, 4,
+        889, 6,
+        895, 6,
+        901, 5,
+        906, 3,
+        909, 7,
+        916, 3,
+        919, 3,
+        922, 5,
+        927, 5,
+        932, 2,
+        934, 8,
+        942, 8,
+        950, 8,
+        958, 5,
+        963, 2,
+        965, 5,
+        970, 5,
+        975, 2,
+        977, 5,
+        982, 2,
+        984, 1,
+        985, 2,
+        987, 3,
+        990, 5,
+        995, 3,
+        998, 3
     };
     public static final int[] TAG_FLAG_BITS = {
-        2, 0, 1, 5, 5, 9, 1, 1, 0, 2, 9, 9, 9, 2, 1, 1,
-        9, 1, 0, 5, 1, 2, 9, 1, 17, 5, 1, 0, 1, 1, 1, 17,
-        2, 9, 1, 1, 1, 2, 1, 5, 1, 9, 1, 1, 1, 1, 1, 1,
-        1, 1, 1, 1, 9, 5, 2, 1, 0, 9, 9, 0, 9, 17, 9, 1,
-        1, 0, 5, 0, 1, 9, 0, 5, 5, 5, 5, 5, 1, 2, 1, 1,
-        1, 5, 1, 16, 16, 0, 17, 9, 1, 1, 16, 16, 16, 16, 0, 2,
-        1, 1, 1, 1, 2, 9, 0, 2, 2, 1, 0, 1, 0, 0, 5, 1,
-        5, 5, 1, 1, 5, 1, 5, 1, 9, 2, 2, 1, 0, 0, 9, 1
+        2, 0, 1, 0, 0, 0, 0, 0, 0, 133, 5, 9, 1, 1, 0, 34,
+        9, 9, 9, 34, 33, 33, 41, 1, 0, 5, 33, 0, 34, 9, 1, 49,
+        133, 1, 0, 1, 33, 33, 49, 34, 41, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 1, 1, 1, 2, 1, 133, 1, 9, 1, 0, 33, 33, 33, 33,
+        33, 33, 33, 1, 1, 41, 5, 34, 1, 0, 41, 9, 0, 9, 49, 0,
+        9, 33, 1, 0, 5, 0, 33, 41, 0, 69, 69, 69, 69, 69, 1, 34,
+        1, 1, 1, 5, 33, 16, 16, 0, 49, 9, 1, 33, 0, 16, 16, 16,
+        16, 32, 34, 1, 1, 1, 1, 34, 9, 32, 34, 34, 1, 32, 1, 32,
+        0, 37, 1, 5, 5, 1, 0, 1, 5, 1, 133, 1, 9, 34, 34, 33,
+        32, 0, 9, 1
     };
     public static int flagSpecial() {
         return 1;
@@ -199,6 +263,15 @@ public final class Tags {
     public static int flagImplied() {
         return 16;
     }
+    public static int flagBreakout() {
+        return 32;
+    }
+    public static int flagMathmlText() {
+        return 64;
+    }
+    public static int flagHtmlPoint() {
+        return 128;
+    }
     public static int tagHas(int tag, int flag) {
         // Is `tag` in the category `flag` names? A tag of -1 -- a custom
         // element -- is in none of them, which is exactly right: the
@@ -214,6 +287,213 @@ public final class Tags {
     }
     public static int tagNameLen(int tag) {
         return TAG_ROWS[tag * 2 + 1];
+    }
+    public static final int[] SVG_CASE_BYTES = {
+        97, 108, 116, 71, 108, 121, 112, 104, 97, 108, 116, 71, 108, 121, 112, 104,
+        68, 101, 102, 97, 108, 116, 71, 108, 121, 112, 104, 73, 116, 101, 109, 97,
+        110, 105, 109, 97, 116, 101, 67, 111, 108, 111, 114, 97, 110, 105, 109, 97,
+        116, 101, 77, 111, 116, 105, 111, 110, 97, 110, 105, 109, 97, 116, 101, 84,
+        114, 97, 110, 115, 102, 111, 114, 109, 99, 108, 105, 112, 80, 97, 116, 104,
+        102, 101, 66, 108, 101, 110, 100, 102, 101, 67, 111, 108, 111, 114, 77, 97,
+        116, 114, 105, 120, 102, 101, 67, 111, 109, 112, 111, 110, 101, 110, 116, 84,
+        114, 97, 110, 115, 102, 101, 114, 102, 101, 67, 111, 109, 112, 111, 115, 105,
+        116, 101, 102, 101, 67, 111, 110, 118, 111, 108, 118, 101, 77, 97, 116, 114,
+        105, 120, 102, 101, 68, 105, 102, 102, 117, 115, 101, 76, 105, 103, 104, 116,
+        105, 110, 103, 102, 101, 68, 105, 115, 112, 108, 97, 99, 101, 109, 101, 110,
+        116, 77, 97, 112, 102, 101, 68, 105, 115, 116, 97, 110, 116, 76, 105, 103,
+        104, 116, 102, 101, 68, 114, 111, 112, 83, 104, 97, 100, 111, 119, 102, 101,
+        70, 108, 111, 111, 100, 102, 101, 70, 117, 110, 99, 65, 102, 101, 70, 117,
+        110, 99, 66, 102, 101, 70, 117, 110, 99, 71, 102, 101, 70, 117, 110, 99,
+        82, 102, 101, 71, 97, 117, 115, 115, 105, 97, 110, 66, 108, 117, 114, 102,
+        101, 73, 109, 97, 103, 101, 102, 101, 77, 101, 114, 103, 101, 102, 101, 77,
+        101, 114, 103, 101, 78, 111, 100, 101, 102, 101, 77, 111, 114, 112, 104, 111,
+        108, 111, 103, 121, 102, 101, 79, 102, 102, 115, 101, 116, 102, 101, 80, 111,
+        105, 110, 116, 76, 105, 103, 104, 116, 102, 101, 83, 112, 101, 99, 117, 108,
+        97, 114, 76, 105, 103, 104, 116, 105, 110, 103, 102, 101, 83, 112, 111, 116,
+        76, 105, 103, 104, 116, 102, 101, 84, 105, 108, 101, 102, 101, 84, 117, 114,
+        98, 117, 108, 101, 110, 99, 101, 102, 111, 114, 101, 105, 103, 110, 79, 98,
+        106, 101, 99, 116, 103, 108, 121, 112, 104, 82, 101, 102, 108, 105, 110, 101,
+        97, 114, 71, 114, 97, 100, 105, 101, 110, 116, 114, 97, 100, 105, 97, 108,
+        71, 114, 97, 100, 105, 101, 110, 116, 116, 101, 120, 116, 80, 97, 116, 104
+    };
+    public static final int[] SVG_CASE_ROWS = {
+        0, 0,
+        0, 0,
+        0, 0,
+        0, 8,
+        8, 11,
+        19, 12,
+        31, 12,
+        43, 13,
+        56, 16,
+        0, 0,
+        0, 0,
+        0, 0,
+        0, 0,
+        0, 0,
+        0, 0,
+        0, 0,
+        0, 0,
+        0, 0,
+        0, 0,
+        0, 0,
+        0, 0,
+        0, 0,
+        0, 0,
+        0, 0,
+        0, 0,
+        0, 0,
+        0, 0,
+        72, 8,
+        0, 0,
+        0, 0,
+        0, 0,
+        0, 0,
+        0, 0,
+        0, 0,
+        0, 0,
+        0, 0,
+        0, 0,
+        0, 0,
+        0, 0,
+        0, 0,
+        0, 0,
+        80, 7,
+        87, 13,
+        100, 19,
+        119, 11,
+        130, 16,
+        146, 17,
+        163, 17,
+        180, 14,
+        194, 12,
+        206, 7,
+        213, 7,
+        220, 7,
+        227, 7,
+        234, 7,
+        241, 14,
+        255, 7,
+        262, 7,
+        269, 11,
+        280, 12,
+        292, 8,
+        300, 12,
+        312, 18,
+        330, 11,
+        341, 6,
+        347, 12,
+        0, 0,
+        0, 0,
+        0, 0,
+        0, 0,
+        0, 0,
+        359, 13,
+        0, 0,
+        0, 0,
+        0, 0,
+        372, 8,
+        0, 0,
+        0, 0,
+        0, 0,
+        0, 0,
+        0, 0,
+        0, 0,
+        0, 0,
+        0, 0,
+        0, 0,
+        0, 0,
+        0, 0,
+        0, 0,
+        0, 0,
+        0, 0,
+        0, 0,
+        0, 0,
+        0, 0,
+        0, 0,
+        0, 0,
+        380, 14,
+        0, 0,
+        0, 0,
+        0, 0,
+        0, 0,
+        0, 0,
+        0, 0,
+        0, 0,
+        0, 0,
+        0, 0,
+        0, 0,
+        0, 0,
+        0, 0,
+        0, 0,
+        0, 0,
+        0, 0,
+        0, 0,
+        0, 0,
+        0, 0,
+        0, 0,
+        0, 0,
+        0, 0,
+        0, 0,
+        0, 0,
+        0, 0,
+        0, 0,
+        0, 0,
+        0, 0,
+        0, 0,
+        394, 14,
+        0, 0,
+        0, 0,
+        0, 0,
+        0, 0,
+        0, 0,
+        0, 0,
+        0, 0,
+        0, 0,
+        0, 0,
+        0, 0,
+        0, 0,
+        0, 0,
+        0, 0,
+        0, 0,
+        0, 0,
+        0, 0,
+        0, 0,
+        0, 0,
+        0, 0,
+        0, 0,
+        0, 0,
+        0, 0,
+        0, 0,
+        0, 0,
+        0, 0,
+        408, 8,
+        0, 0,
+        0, 0,
+        0, 0,
+        0, 0,
+        0, 0,
+        0, 0,
+        0, 0,
+        0, 0,
+        0, 0,
+        0, 0,
+        0, 0,
+        0, 0,
+        0, 0
+    };
+    public static int svgCaseLen(int tag) {
+        // How long `tag`'s SVG spelling is, or 0 where HTML's lowercase is
+        // already right. SVG is case-sensitive and the HTML tokenizer
+        // lowercases, so the parser puts the case back -- `foreignobject`
+        // on the wire is `foreignObject` in the tree.
+        if (tag < 0) {
+            return 0;
+        }
+        return SVG_CASE_ROWS[tag * 2 + 1];
+    }
+    public static int svgCaseByteAt(int tag, int k) {
+        return SVG_CASE_BYTES[SVG_CASE_ROWS[tag * 2 + 0] + k];
     }
     public static int tagNameAt(int tag, int k) {
         // Byte `k` of a tag's own name. What it is for is the elements the
@@ -273,7 +553,7 @@ public final class Tags {
     public static int tagIdBlob(byte[] b, int at, int span) {
         // The id of the element name spelled at `at` in the input.
         int lo = 0;
-        int hi = 128;
+        int hi = 164;
         while (lo < hi) {
             int mid = lo + ((hi - lo) / 2);
             int c = blobCmp(b, at, span, mid);
@@ -320,7 +600,7 @@ public final class Tags {
         // not one of the spec's -- a custom element, which behaves like an
         // ordinary one and needs no id to do it.
         int lo = 0;
-        int hi = 128;
+        int hi = 164;
         while (lo < hi) {
             int mid = lo + ((hi - lo) / 2);
             int c = tagCmp(text, at, span, mid);
@@ -344,379 +624,487 @@ public final class Tags {
     public static int tagAddress() {
         return 2;
     }
-    public static int tagAnnotationXml() {
+    public static int tagAltglyph() {
         return 3;
     }
-    public static int tagApplet() {
+    public static int tagAltglyphdef() {
         return 4;
     }
-    public static int tagArea() {
+    public static int tagAltglyphitem() {
         return 5;
     }
-    public static int tagArticle() {
+    public static int tagAnimatecolor() {
         return 6;
     }
-    public static int tagAside() {
+    public static int tagAnimatemotion() {
         return 7;
     }
-    public static int tagAudio() {
+    public static int tagAnimatetransform() {
         return 8;
     }
-    public static int tagB() {
+    public static int tagAnnotationXml() {
         return 9;
     }
-    public static int tagBase() {
+    public static int tagApplet() {
         return 10;
     }
-    public static int tagBasefont() {
+    public static int tagArea() {
         return 11;
     }
-    public static int tagBgsound() {
+    public static int tagArticle() {
         return 12;
     }
-    public static int tagBig() {
+    public static int tagAside() {
         return 13;
     }
-    public static int tagBlockquote() {
+    public static int tagAudio() {
         return 14;
     }
-    public static int tagBody() {
+    public static int tagB() {
         return 15;
     }
-    public static int tagBr() {
+    public static int tagBase() {
         return 16;
     }
-    public static int tagButton() {
+    public static int tagBasefont() {
         return 17;
     }
-    public static int tagCanvas() {
+    public static int tagBgsound() {
         return 18;
     }
-    public static int tagCaption() {
+    public static int tagBig() {
         return 19;
     }
-    public static int tagCenter() {
+    public static int tagBlockquote() {
         return 20;
     }
-    public static int tagCode() {
+    public static int tagBody() {
         return 21;
     }
-    public static int tagCol() {
+    public static int tagBr() {
         return 22;
     }
-    public static int tagColgroup() {
+    public static int tagButton() {
         return 23;
     }
-    public static int tagDd() {
+    public static int tagCanvas() {
         return 24;
     }
-    public static int tagDesc() {
+    public static int tagCaption() {
         return 25;
     }
-    public static int tagDetails() {
+    public static int tagCenter() {
         return 26;
     }
-    public static int tagDialog() {
+    public static int tagClippath() {
         return 27;
     }
-    public static int tagDir() {
+    public static int tagCode() {
         return 28;
     }
-    public static int tagDiv() {
+    public static int tagCol() {
         return 29;
     }
-    public static int tagDl() {
+    public static int tagColgroup() {
         return 30;
     }
-    public static int tagDt() {
+    public static int tagDd() {
         return 31;
     }
-    public static int tagEm() {
+    public static int tagDesc() {
         return 32;
     }
-    public static int tagEmbed() {
+    public static int tagDetails() {
         return 33;
     }
-    public static int tagFieldset() {
+    public static int tagDialog() {
         return 34;
     }
-    public static int tagFigcaption() {
+    public static int tagDir() {
         return 35;
     }
-    public static int tagFigure() {
+    public static int tagDiv() {
         return 36;
     }
-    public static int tagFont() {
+    public static int tagDl() {
         return 37;
     }
-    public static int tagFooter() {
+    public static int tagDt() {
         return 38;
     }
-    public static int tagForeignobject() {
+    public static int tagEm() {
         return 39;
     }
-    public static int tagForm() {
+    public static int tagEmbed() {
         return 40;
     }
-    public static int tagFrame() {
+    public static int tagFeblend() {
         return 41;
     }
-    public static int tagFrameset() {
+    public static int tagFecolormatrix() {
         return 42;
     }
-    public static int tagH1() {
+    public static int tagFecomponenttransfer() {
         return 43;
     }
-    public static int tagH2() {
+    public static int tagFecomposite() {
         return 44;
     }
-    public static int tagH3() {
+    public static int tagFeconvolvematrix() {
         return 45;
     }
-    public static int tagH4() {
+    public static int tagFediffuselighting() {
         return 46;
     }
-    public static int tagH5() {
+    public static int tagFedisplacementmap() {
         return 47;
     }
-    public static int tagH6() {
+    public static int tagFedistantlight() {
         return 48;
     }
-    public static int tagHead() {
+    public static int tagFedropshadow() {
         return 49;
     }
-    public static int tagHeader() {
+    public static int tagFeflood() {
         return 50;
     }
-    public static int tagHgroup() {
+    public static int tagFefunca() {
         return 51;
     }
-    public static int tagHr() {
+    public static int tagFefuncb() {
         return 52;
     }
-    public static int tagHtml() {
+    public static int tagFefuncg() {
         return 53;
     }
-    public static int tagI() {
+    public static int tagFefuncr() {
         return 54;
     }
-    public static int tagIframe() {
+    public static int tagFegaussianblur() {
         return 55;
     }
-    public static int tagImage() {
+    public static int tagFeimage() {
         return 56;
     }
-    public static int tagImg() {
+    public static int tagFemerge() {
         return 57;
     }
-    public static int tagInput() {
+    public static int tagFemergenode() {
         return 58;
     }
-    public static int tagIsindex() {
+    public static int tagFemorphology() {
         return 59;
     }
-    public static int tagKeygen() {
+    public static int tagFeoffset() {
         return 60;
     }
-    public static int tagLi() {
+    public static int tagFepointlight() {
         return 61;
     }
-    public static int tagLink() {
+    public static int tagFespecularlighting() {
         return 62;
     }
-    public static int tagListing() {
+    public static int tagFespotlight() {
         return 63;
     }
-    public static int tagMain() {
+    public static int tagFetile() {
         return 64;
     }
-    public static int tagMalignmark() {
+    public static int tagFeturbulence() {
         return 65;
     }
-    public static int tagMarquee() {
+    public static int tagFieldset() {
         return 66;
     }
-    public static int tagMath() {
+    public static int tagFigcaption() {
         return 67;
     }
-    public static int tagMenu() {
+    public static int tagFigure() {
         return 68;
     }
-    public static int tagMeta() {
+    public static int tagFont() {
         return 69;
     }
-    public static int tagMglyph() {
+    public static int tagFooter() {
         return 70;
     }
-    public static int tagMi() {
+    public static int tagForeignobject() {
         return 71;
     }
-    public static int tagMn() {
+    public static int tagForm() {
         return 72;
     }
-    public static int tagMo() {
+    public static int tagFrame() {
         return 73;
     }
-    public static int tagMs() {
+    public static int tagFrameset() {
         return 74;
     }
-    public static int tagMtext() {
+    public static int tagGlyphref() {
         return 75;
     }
-    public static int tagNav() {
+    public static int tagH1() {
         return 76;
     }
-    public static int tagNobr() {
+    public static int tagH2() {
         return 77;
     }
-    public static int tagNoembed() {
+    public static int tagH3() {
         return 78;
     }
-    public static int tagNoframes() {
+    public static int tagH4() {
         return 79;
     }
-    public static int tagNoscript() {
+    public static int tagH5() {
         return 80;
     }
-    public static int tagObject() {
+    public static int tagH6() {
         return 81;
     }
-    public static int tagOl() {
+    public static int tagHead() {
         return 82;
     }
-    public static int tagOptgroup() {
+    public static int tagHeader() {
         return 83;
     }
-    public static int tagOption() {
+    public static int tagHgroup() {
         return 84;
     }
-    public static int tagOutput() {
+    public static int tagHr() {
         return 85;
     }
-    public static int tagP() {
+    public static int tagHtml() {
         return 86;
     }
-    public static int tagParam() {
+    public static int tagI() {
         return 87;
     }
-    public static int tagPlaintext() {
+    public static int tagIframe() {
         return 88;
     }
-    public static int tagPre() {
+    public static int tagImage() {
         return 89;
     }
-    public static int tagRb() {
+    public static int tagImg() {
         return 90;
     }
-    public static int tagRp() {
+    public static int tagInput() {
         return 91;
     }
-    public static int tagRt() {
+    public static int tagIsindex() {
         return 92;
     }
-    public static int tagRtc() {
+    public static int tagKeygen() {
         return 93;
     }
-    public static int tagRuby() {
+    public static int tagLi() {
         return 94;
     }
-    public static int tagS() {
+    public static int tagLineargradient() {
         return 95;
     }
-    public static int tagScript() {
+    public static int tagLink() {
         return 96;
     }
-    public static int tagSearch() {
+    public static int tagListing() {
         return 97;
     }
-    public static int tagSection() {
+    public static int tagMain() {
         return 98;
     }
-    public static int tagSelect() {
+    public static int tagMalignmark() {
         return 99;
     }
-    public static int tagSmall() {
+    public static int tagMarquee() {
         return 100;
     }
-    public static int tagSource() {
+    public static int tagMath() {
         return 101;
     }
-    public static int tagSpan() {
+    public static int tagMenu() {
         return 102;
     }
-    public static int tagStrike() {
+    public static int tagMeta() {
         return 103;
     }
-    public static int tagStrong() {
+    public static int tagMglyph() {
         return 104;
     }
-    public static int tagStyle() {
+    public static int tagMi() {
         return 105;
     }
-    public static int tagSub() {
+    public static int tagMn() {
         return 106;
     }
-    public static int tagSummary() {
+    public static int tagMo() {
         return 107;
     }
-    public static int tagSup() {
+    public static int tagMs() {
         return 108;
     }
-    public static int tagSvg() {
+    public static int tagMtext() {
         return 109;
     }
-    public static int tagTable() {
+    public static int tagNav() {
         return 110;
     }
-    public static int tagTbody() {
+    public static int tagNobr() {
         return 111;
     }
-    public static int tagTd() {
+    public static int tagNoembed() {
         return 112;
     }
-    public static int tagTemplate() {
+    public static int tagNoframes() {
         return 113;
     }
-    public static int tagTextarea() {
+    public static int tagNoscript() {
         return 114;
     }
-    public static int tagTfoot() {
+    public static int tagObject() {
         return 115;
     }
-    public static int tagTh() {
+    public static int tagOl() {
         return 116;
     }
-    public static int tagThead() {
+    public static int tagOptgroup() {
         return 117;
     }
-    public static int tagTitle() {
+    public static int tagOption() {
         return 118;
     }
-    public static int tagTr() {
+    public static int tagOutput() {
         return 119;
     }
-    public static int tagTrack() {
+    public static int tagP() {
         return 120;
     }
-    public static int tagTt() {
+    public static int tagParam() {
         return 121;
     }
-    public static int tagU() {
+    public static int tagPlaintext() {
         return 122;
     }
-    public static int tagUl() {
+    public static int tagPre() {
         return 123;
     }
-    public static int tagVar() {
+    public static int tagRadialgradient() {
         return 124;
     }
-    public static int tagVideo() {
+    public static int tagRb() {
         return 125;
     }
-    public static int tagWbr() {
+    public static int tagRp() {
         return 126;
     }
-    public static int tagXmp() {
+    public static int tagRt() {
         return 127;
+    }
+    public static int tagRtc() {
+        return 128;
+    }
+    public static int tagRuby() {
+        return 129;
+    }
+    public static int tagS() {
+        return 130;
+    }
+    public static int tagScript() {
+        return 131;
+    }
+    public static int tagSearch() {
+        return 132;
+    }
+    public static int tagSection() {
+        return 133;
+    }
+    public static int tagSelect() {
+        return 134;
+    }
+    public static int tagSmall() {
+        return 135;
+    }
+    public static int tagSource() {
+        return 136;
+    }
+    public static int tagSpan() {
+        return 137;
+    }
+    public static int tagStrike() {
+        return 138;
+    }
+    public static int tagStrong() {
+        return 139;
+    }
+    public static int tagStyle() {
+        return 140;
+    }
+    public static int tagSub() {
+        return 141;
+    }
+    public static int tagSummary() {
+        return 142;
+    }
+    public static int tagSup() {
+        return 143;
+    }
+    public static int tagSvg() {
+        return 144;
+    }
+    public static int tagTable() {
+        return 145;
+    }
+    public static int tagTbody() {
+        return 146;
+    }
+    public static int tagTd() {
+        return 147;
+    }
+    public static int tagTemplate() {
+        return 148;
+    }
+    public static int tagTextarea() {
+        return 149;
+    }
+    public static int tagTextpath() {
+        return 150;
+    }
+    public static int tagTfoot() {
+        return 151;
+    }
+    public static int tagTh() {
+        return 152;
+    }
+    public static int tagThead() {
+        return 153;
+    }
+    public static int tagTitle() {
+        return 154;
+    }
+    public static int tagTr() {
+        return 155;
+    }
+    public static int tagTrack() {
+        return 156;
+    }
+    public static int tagTt() {
+        return 157;
+    }
+    public static int tagU() {
+        return 158;
+    }
+    public static int tagUl() {
+        return 159;
+    }
+    public static int tagVar() {
+        return 160;
+    }
+    public static int tagVideo() {
+        return 161;
+    }
+    public static int tagWbr() {
+        return 162;
+    }
+    public static int tagXmp() {
+        return 163;
     }
 }

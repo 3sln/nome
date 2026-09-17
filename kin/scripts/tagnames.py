@@ -33,7 +33,39 @@ u ul
 var video
 wbr
 xmp
+altglyph altglyphdef altglyphitem animatecolor animatemotion animatetransform
+clippath feblend fecolormatrix fecomponenttransfer fecomposite feconvolvematrix
+fediffuselighting fedisplacementmap fedistantlight fedropshadow feflood fefunca
+fefuncb fefuncg fefuncr fegaussianblur feimage femerge femergenode
+femorphology feoffset fepointlight fespecularlighting fespotlight fetile
+feturbulence glyphref lineargradient radialgradient textpath
 """.split()
+
+# SVG is case-sensitive and HTML tokenizes lowercase, so the parser puts the
+# case back. The spec carries this table by name; here it is carried by id.
+SVG_CASE = {
+    "altglyph": "altGlyph", "altglyphdef": "altGlyphDef",
+    "altglyphitem": "altGlyphItem", "animatecolor": "animateColor",
+    "animatemotion": "animateMotion", "animatetransform": "animateTransform",
+    "clippath": "clipPath", "feblend": "feBlend",
+    "fecolormatrix": "feColorMatrix",
+    "fecomponenttransfer": "feComponentTransfer",
+    "fecomposite": "feComposite", "feconvolvematrix": "feConvolveMatrix",
+    "fediffuselighting": "feDiffuseLighting",
+    "fedisplacementmap": "feDisplacementMap",
+    "fedistantlight": "feDistantLight", "fedropshadow": "feDropShadow",
+    "feflood": "feFlood", "fefunca": "feFuncA", "fefuncb": "feFuncB",
+    "fefuncg": "feFuncG", "fefuncr": "feFuncR",
+    "fegaussianblur": "feGaussianBlur", "feimage": "feImage",
+    "femerge": "feMerge", "femergenode": "feMergeNode",
+    "femorphology": "feMorphology", "feoffset": "feOffset",
+    "fepointlight": "fePointLight",
+    "fespecularlighting": "feSpecularLighting", "fespotlight": "feSpotLight",
+    "fetile": "feTile", "feturbulence": "feTurbulence",
+    "foreignobject": "foreignObject", "glyphref": "glyphRef",
+    "lineargradient": "linearGradient", "radialgradient": "radialGradient",
+    "textpath": "textPath",
+}
 
 names = sorted(set(NAMES))
 assert len(names) == len(NAMES), "duplicate in the list"
@@ -68,6 +100,19 @@ param source track wbr
 
 IMPLIED = set("dd dt li optgroup option p rb rp rt rtc".split())
 
+# The start tags that BREAK OUT of foreign content: seeing one inside an <svg>
+# or a <math> pops back to HTML rather than nesting. `font` is conditional on
+# its attributes and is handled in the source.
+BREAKOUT = set("""
+b big blockquote body br center code dd div dl dt em embed h1 h2 h3 h4 h5 h6
+head hr i img li listing menu meta nobr ol p pre ruby s small span strong
+strike sub sup table tt u ul var
+""".split())
+
+# Where HTML resumes inside foreign content.
+MATHML_TEXT = set("mi mo mn ms mtext".split())
+HTML_POINT = set("foreignobject desc title annotation-xml".split())
+
 def flags(n):
     f = 0
     if n in SPECIAL: f |= 1
@@ -75,9 +120,13 @@ def flags(n):
     if n in SCOPE: f |= 4
     if n in VOID: f |= 8
     if n in IMPLIED: f |= 16
+    if n in BREAKOUT: f |= 32
+    if n in MATHML_TEXT: f |= 64
+    if n in HTML_POINT: f |= 128
     return f
 
-for group in (SPECIAL, FORMATTING, SCOPE, VOID, IMPLIED):
+for group in (SPECIAL, FORMATTING, SCOPE, VOID, IMPLIED, BREAKOUT,
+              MATHML_TEXT, HTML_POINT, set(SVG_CASE)):
     missing = group - set(names)
     assert not missing, f"not in the name list: {sorted(missing)}"
 
@@ -85,6 +134,17 @@ blob, rows = [], []
 for n in names:
     rows.append((len(blob), len(n)))
     blob.extend(n.encode("ascii"))
+
+svgblob, svgrows = [], []
+for n in names:
+    adj = SVG_CASE.get(n)
+    if adj is None:
+        svgrows.append((0, 0))
+    else:
+        svgrows.append((len(svgblob), len(adj)))
+        svgblob.extend(adj.encode("ascii"))
+if not svgblob:
+    svgblob = [0]
 
 
 def flat(xs, per=16, ind="         "):
@@ -147,6 +207,9 @@ print(f''';; The element names tree construction names -- all {len(names)} of th
 (defn ^:pub ^I32 flag-scope [] (return 4))
 (defn ^:pub ^I32 flag-void [] (return 8))
 (defn ^:pub ^I32 flag-implied [] (return 16))
+(defn ^:pub ^I32 flag-breakout [] (return 32))
+(defn ^:pub ^I32 flag-mathml-text [] (return 64))
+(defn ^:pub ^I32 flag-html-point [] (return 128))
 
 (defn ^:pub ^I32 tag-has [^I32 tag ^I32 flag]
   (comment "Is `tag` in the category `flag` names? A tag of -1 -- a custom")
@@ -161,6 +224,31 @@ print(f''';; The element names tree construction names -- all {len(names)} of th
 
 (defn ^:pub ^I32 tag-name-len [^I32 tag]
   (return (tag-at 0 tag 1)))
+
+(defdata ^:pub svg-case-bytes
+  :emitter kin.lang/flat-array
+  :data [{flat(svgblob)}]
+  :accessors {{^I32 svg-case-byte-count [^I32 ignored]
+              ^I32 svg-case-byte [^I32 ignored ^I32 i]}})
+
+(defdata ^:pub svg-case-rows
+  :emitter kin.lang/flat-array
+  :stride 2
+  :data [{flat([x for r in svgrows for x in r], per=16)}]
+  :accessors {{^I32 svg-case-count [^I32 ignored]
+              ^I32 svg-case-at [^I32 ignored ^I32 i ^I32 f]}})
+
+(defn ^:pub ^I32 svg-case-len [^I32 tag]
+  (comment "How long `tag`'s SVG spelling is, or 0 where HTML's lowercase is")
+  (comment "already right. SVG is case-sensitive and the HTML tokenizer")
+  (comment "lowercases, so the parser puts the case back -- `foreignobject`")
+  (comment "on the wire is `foreignObject` in the tree.")
+  (if (< tag 0)
+    (return 0))
+  (return (svg-case-at 0 tag 1)))
+
+(defn ^:pub ^I32 svg-case-byte-at [^I32 tag ^I32 k]
+  (return (svg-case-byte 0 (+ (svg-case-at 0 tag 0) k))))
 
 (defn ^:pub ^I32 tag-name-at [^I32 tag ^I32 k]
   (comment "Byte `k` of a tag's own name. What it is for is the elements the")

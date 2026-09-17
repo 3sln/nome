@@ -67,6 +67,13 @@ func (d doc) self(n, depth int32, out *strings.Builder) {
 	name := d.str(d.field(n, dom.NfStart()), d.field(n, dom.NfSpan()))
 	switch d.field(n, dom.NfKind()) {
 	case dom.NkElement():
+		// html5lib prints a foreign element with its namespace prefix.
+		switch d.field(n, dom.NfNs()) {
+		case dom.NsMathml():
+			name = "math " + name
+		case dom.NsSvg():
+			name = "svg " + name
+		}
 		fmt.Fprintf(out, "%s<%s>\n", pad, name)
 		var as []string
 		for a := d.field(n, dom.NfAttrs()); a >= 0; a = dom.AttrAt(d.attrs, a, dom.AfNext()) {

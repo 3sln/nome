@@ -7,187 +7,251 @@ import (
 	"nome/port"
 )
 
-var TagNameBytes [598]int32 = [598]int32{
-	97, 97, 98, 98, 114, 97, 100, 100, 114, 101, 115, 115, 97, 110, 110, 111,
-	116, 97, 116, 105, 111, 110, 45, 120, 109, 108, 97, 112, 112, 108, 101, 116,
-	97, 114, 101, 97, 97, 114, 116, 105, 99, 108, 101, 97, 115, 105, 100, 101,
-	97, 117, 100, 105, 111, 98, 98, 97, 115, 101, 98, 97, 115, 101, 102, 111,
-	110, 116, 98, 103, 115, 111, 117, 110, 100, 98, 105, 103, 98, 108, 111, 99,
-	107, 113, 117, 111, 116, 101, 98, 111, 100, 121, 98, 114, 98, 117, 116, 116,
-	111, 110, 99, 97, 110, 118, 97, 115, 99, 97, 112, 116, 105, 111, 110, 99,
-	101, 110, 116, 101, 114, 99, 111, 100, 101, 99, 111, 108, 99, 111, 108, 103,
+var TagNameBytes [1001]int32 = [1001]int32{
+	97, 97, 98, 98, 114, 97, 100, 100, 114, 101, 115, 115, 97, 108, 116, 103,
+	108, 121, 112, 104, 97, 108, 116, 103, 108, 121, 112, 104, 100, 101, 102, 97,
+	108, 116, 103, 108, 121, 112, 104, 105, 116, 101, 109, 97, 110, 105, 109, 97,
+	116, 101, 99, 111, 108, 111, 114, 97, 110, 105, 109, 97, 116, 101, 109, 111,
+	116, 105, 111, 110, 97, 110, 105, 109, 97, 116, 101, 116, 114, 97, 110, 115,
+	102, 111, 114, 109, 97, 110, 110, 111, 116, 97, 116, 105, 111, 110, 45, 120,
+	109, 108, 97, 112, 112, 108, 101, 116, 97, 114, 101, 97, 97, 114, 116, 105,
+	99, 108, 101, 97, 115, 105, 100, 101, 97, 117, 100, 105, 111, 98, 98, 97,
+	115, 101, 98, 97, 115, 101, 102, 111, 110, 116, 98, 103, 115, 111, 117, 110,
+	100, 98, 105, 103, 98, 108, 111, 99, 107, 113, 117, 111, 116, 101, 98, 111,
+	100, 121, 98, 114, 98, 117, 116, 116, 111, 110, 99, 97, 110, 118, 97, 115,
+	99, 97, 112, 116, 105, 111, 110, 99, 101, 110, 116, 101, 114, 99, 108, 105,
+	112, 112, 97, 116, 104, 99, 111, 100, 101, 99, 111, 108, 99, 111, 108, 103,
 	114, 111, 117, 112, 100, 100, 100, 101, 115, 99, 100, 101, 116, 97, 105, 108,
 	115, 100, 105, 97, 108, 111, 103, 100, 105, 114, 100, 105, 118, 100, 108, 100,
-	116, 101, 109, 101, 109, 98, 101, 100, 102, 105, 101, 108, 100, 115, 101, 116,
-	102, 105, 103, 99, 97, 112, 116, 105, 111, 110, 102, 105, 103, 117, 114, 101,
-	102, 111, 110, 116, 102, 111, 111, 116, 101, 114, 102, 111, 114, 101, 105, 103,
-	110, 111, 98, 106, 101, 99, 116, 102, 111, 114, 109, 102, 114, 97, 109, 101,
-	102, 114, 97, 109, 101, 115, 101, 116, 104, 49, 104, 50, 104, 51, 104, 52,
-	104, 53, 104, 54, 104, 101, 97, 100, 104, 101, 97, 100, 101, 114, 104, 103,
-	114, 111, 117, 112, 104, 114, 104, 116, 109, 108, 105, 105, 102, 114, 97, 109,
-	101, 105, 109, 97, 103, 101, 105, 109, 103, 105, 110, 112, 117, 116, 105, 115,
-	105, 110, 100, 101, 120, 107, 101, 121, 103, 101, 110, 108, 105, 108, 105, 110,
-	107, 108, 105, 115, 116, 105, 110, 103, 109, 97, 105, 110, 109, 97, 108, 105,
-	103, 110, 109, 97, 114, 107, 109, 97, 114, 113, 117, 101, 101, 109, 97, 116,
-	104, 109, 101, 110, 117, 109, 101, 116, 97, 109, 103, 108, 121, 112, 104, 109,
-	105, 109, 110, 109, 111, 109, 115, 109, 116, 101, 120, 116, 110, 97, 118, 110,
-	111, 98, 114, 110, 111, 101, 109, 98, 101, 100, 110, 111, 102, 114, 97, 109,
-	101, 115, 110, 111, 115, 99, 114, 105, 112, 116, 111, 98, 106, 101, 99, 116,
-	111, 108, 111, 112, 116, 103, 114, 111, 117, 112, 111, 112, 116, 105, 111, 110,
-	111, 117, 116, 112, 117, 116, 112, 112, 97, 114, 97, 109, 112, 108, 97, 105,
-	110, 116, 101, 120, 116, 112, 114, 101, 114, 98, 114, 112, 114, 116, 114, 116,
-	99, 114, 117, 98, 121, 115, 115, 99, 114, 105, 112, 116, 115, 101, 97, 114,
-	99, 104, 115, 101, 99, 116, 105, 111, 110, 115, 101, 108, 101, 99, 116, 115,
-	109, 97, 108, 108, 115, 111, 117, 114, 99, 101, 115, 112, 97, 110, 115, 116,
-	114, 105, 107, 101, 115, 116, 114, 111, 110, 103, 115, 116, 121, 108, 101, 115,
-	117, 98, 115, 117, 109, 109, 97, 114, 121, 115, 117, 112, 115, 118, 103, 116,
-	97, 98, 108, 101, 116, 98, 111, 100, 121, 116, 100, 116, 101, 109, 112, 108,
-	97, 116, 101, 116, 101, 120, 116, 97, 114, 101, 97, 116, 102, 111, 111, 116,
-	116, 104, 116, 104, 101, 97, 100, 116, 105, 116, 108, 101, 116, 114, 116, 114,
-	97, 99, 107, 116, 116, 117, 117, 108, 118, 97, 114, 118, 105, 100, 101, 111,
-	119, 98, 114, 120, 109, 112,
+	116, 101, 109, 101, 109, 98, 101, 100, 102, 101, 98, 108, 101, 110, 100, 102,
+	101, 99, 111, 108, 111, 114, 109, 97, 116, 114, 105, 120, 102, 101, 99, 111,
+	109, 112, 111, 110, 101, 110, 116, 116, 114, 97, 110, 115, 102, 101, 114, 102,
+	101, 99, 111, 109, 112, 111, 115, 105, 116, 101, 102, 101, 99, 111, 110, 118,
+	111, 108, 118, 101, 109, 97, 116, 114, 105, 120, 102, 101, 100, 105, 102, 102,
+	117, 115, 101, 108, 105, 103, 104, 116, 105, 110, 103, 102, 101, 100, 105, 115,
+	112, 108, 97, 99, 101, 109, 101, 110, 116, 109, 97, 112, 102, 101, 100, 105,
+	115, 116, 97, 110, 116, 108, 105, 103, 104, 116, 102, 101, 100, 114, 111, 112,
+	115, 104, 97, 100, 111, 119, 102, 101, 102, 108, 111, 111, 100, 102, 101, 102,
+	117, 110, 99, 97, 102, 101, 102, 117, 110, 99, 98, 102, 101, 102, 117, 110,
+	99, 103, 102, 101, 102, 117, 110, 99, 114, 102, 101, 103, 97, 117, 115, 115,
+	105, 97, 110, 98, 108, 117, 114, 102, 101, 105, 109, 97, 103, 101, 102, 101,
+	109, 101, 114, 103, 101, 102, 101, 109, 101, 114, 103, 101, 110, 111, 100, 101,
+	102, 101, 109, 111, 114, 112, 104, 111, 108, 111, 103, 121, 102, 101, 111, 102,
+	102, 115, 101, 116, 102, 101, 112, 111, 105, 110, 116, 108, 105, 103, 104, 116,
+	102, 101, 115, 112, 101, 99, 117, 108, 97, 114, 108, 105, 103, 104, 116, 105,
+	110, 103, 102, 101, 115, 112, 111, 116, 108, 105, 103, 104, 116, 102, 101, 116,
+	105, 108, 101, 102, 101, 116, 117, 114, 98, 117, 108, 101, 110, 99, 101, 102,
+	105, 101, 108, 100, 115, 101, 116, 102, 105, 103, 99, 97, 112, 116, 105, 111,
+	110, 102, 105, 103, 117, 114, 101, 102, 111, 110, 116, 102, 111, 111, 116, 101,
+	114, 102, 111, 114, 101, 105, 103, 110, 111, 98, 106, 101, 99, 116, 102, 111,
+	114, 109, 102, 114, 97, 109, 101, 102, 114, 97, 109, 101, 115, 101, 116, 103,
+	108, 121, 112, 104, 114, 101, 102, 104, 49, 104, 50, 104, 51, 104, 52, 104,
+	53, 104, 54, 104, 101, 97, 100, 104, 101, 97, 100, 101, 114, 104, 103, 114,
+	111, 117, 112, 104, 114, 104, 116, 109, 108, 105, 105, 102, 114, 97, 109, 101,
+	105, 109, 97, 103, 101, 105, 109, 103, 105, 110, 112, 117, 116, 105, 115, 105,
+	110, 100, 101, 120, 107, 101, 121, 103, 101, 110, 108, 105, 108, 105, 110, 101,
+	97, 114, 103, 114, 97, 100, 105, 101, 110, 116, 108, 105, 110, 107, 108, 105,
+	115, 116, 105, 110, 103, 109, 97, 105, 110, 109, 97, 108, 105, 103, 110, 109,
+	97, 114, 107, 109, 97, 114, 113, 117, 101, 101, 109, 97, 116, 104, 109, 101,
+	110, 117, 109, 101, 116, 97, 109, 103, 108, 121, 112, 104, 109, 105, 109, 110,
+	109, 111, 109, 115, 109, 116, 101, 120, 116, 110, 97, 118, 110, 111, 98, 114,
+	110, 111, 101, 109, 98, 101, 100, 110, 111, 102, 114, 97, 109, 101, 115, 110,
+	111, 115, 99, 114, 105, 112, 116, 111, 98, 106, 101, 99, 116, 111, 108, 111,
+	112, 116, 103, 114, 111, 117, 112, 111, 112, 116, 105, 111, 110, 111, 117, 116,
+	112, 117, 116, 112, 112, 97, 114, 97, 109, 112, 108, 97, 105, 110, 116, 101,
+	120, 116, 112, 114, 101, 114, 97, 100, 105, 97, 108, 103, 114, 97, 100, 105,
+	101, 110, 116, 114, 98, 114, 112, 114, 116, 114, 116, 99, 114, 117, 98, 121,
+	115, 115, 99, 114, 105, 112, 116, 115, 101, 97, 114, 99, 104, 115, 101, 99,
+	116, 105, 111, 110, 115, 101, 108, 101, 99, 116, 115, 109, 97, 108, 108, 115,
+	111, 117, 114, 99, 101, 115, 112, 97, 110, 115, 116, 114, 105, 107, 101, 115,
+	116, 114, 111, 110, 103, 115, 116, 121, 108, 101, 115, 117, 98, 115, 117, 109,
+	109, 97, 114, 121, 115, 117, 112, 115, 118, 103, 116, 97, 98, 108, 101, 116,
+	98, 111, 100, 121, 116, 100, 116, 101, 109, 112, 108, 97, 116, 101, 116, 101,
+	120, 116, 97, 114, 101, 97, 116, 101, 120, 116, 112, 97, 116, 104, 116, 102,
+	111, 111, 116, 116, 104, 116, 104, 101, 97, 100, 116, 105, 116, 108, 101, 116,
+	114, 116, 114, 97, 99, 107, 116, 116, 117, 117, 108, 118, 97, 114, 118, 105,
+	100, 101, 111, 119, 98, 114, 120, 109, 112,
 }
 
-var TagRows [256]int32 = [256]int32{
+var TagRows [328]int32 = [328]int32{
 	0, 1,
 	1, 4,
 	5, 7,
-	12, 14,
-	26, 6,
-	32, 4,
-	36, 7,
-	43, 5,
-	48, 5,
-	53, 1,
-	54, 4,
-	58, 8,
-	66, 7,
-	73, 3,
-	76, 10,
-	86, 4,
-	90, 2,
-	92, 6,
+	12, 8,
+	20, 11,
+	31, 12,
+	43, 12,
+	55, 13,
+	68, 16,
+	84, 14,
 	98, 6,
-	104, 7,
-	111, 6,
-	117, 4,
-	121, 3,
-	124, 8,
-	132, 2,
-	134, 4,
+	104, 4,
+	108, 7,
+	115, 5,
+	120, 5,
+	125, 1,
+	126, 4,
+	130, 8,
 	138, 7,
-	145, 6,
-	151, 3,
-	154, 3,
-	157, 2,
-	159, 2,
-	161, 2,
-	163, 5,
-	168, 8,
-	176, 10,
-	186, 6,
-	192, 4,
-	196, 6,
-	202, 13,
-	215, 4,
-	219, 5,
-	224, 8,
-	232, 2,
-	234, 2,
-	236, 2,
-	238, 2,
-	240, 2,
-	242, 2,
-	244, 4,
-	248, 6,
-	254, 6,
-	260, 2,
-	262, 4,
-	266, 1,
-	267, 6,
-	273, 5,
-	278, 3,
-	281, 5,
-	286, 7,
-	293, 6,
-	299, 2,
-	301, 4,
-	305, 7,
-	312, 4,
-	316, 10,
-	326, 7,
-	333, 4,
-	337, 4,
-	341, 4,
-	345, 6,
-	351, 2,
-	353, 2,
-	355, 2,
-	357, 2,
-	359, 5,
-	364, 3,
-	367, 4,
-	371, 7,
-	378, 8,
-	386, 8,
-	394, 6,
-	400, 2,
-	402, 8,
-	410, 6,
-	416, 6,
-	422, 1,
-	423, 5,
-	428, 9,
-	437, 3,
-	440, 2,
-	442, 2,
-	444, 2,
-	446, 3,
-	449, 4,
-	453, 1,
-	454, 6,
-	460, 6,
-	466, 7,
-	473, 6,
-	479, 5,
-	484, 6,
-	490, 4,
-	494, 6,
-	500, 6,
-	506, 5,
-	511, 3,
-	514, 7,
-	521, 3,
-	524, 3,
-	527, 5,
-	532, 5,
-	537, 2,
-	539, 8,
-	547, 8,
-	555, 5,
-	560, 2,
-	562, 5,
-	567, 5,
-	572, 2,
-	574, 5,
-	579, 2,
-	581, 1,
-	582, 2,
-	584, 3,
-	587, 5,
-	592, 3,
-	595, 3,
+	145, 3,
+	148, 10,
+	158, 4,
+	162, 2,
+	164, 6,
+	170, 6,
+	176, 7,
+	183, 6,
+	189, 8,
+	197, 4,
+	201, 3,
+	204, 8,
+	212, 2,
+	214, 4,
+	218, 7,
+	225, 6,
+	231, 3,
+	234, 3,
+	237, 2,
+	239, 2,
+	241, 2,
+	243, 5,
+	248, 7,
+	255, 13,
+	268, 19,
+	287, 11,
+	298, 16,
+	314, 17,
+	331, 17,
+	348, 14,
+	362, 12,
+	374, 7,
+	381, 7,
+	388, 7,
+	395, 7,
+	402, 7,
+	409, 14,
+	423, 7,
+	430, 7,
+	437, 11,
+	448, 12,
+	460, 8,
+	468, 12,
+	480, 18,
+	498, 11,
+	509, 6,
+	515, 12,
+	527, 8,
+	535, 10,
+	545, 6,
+	551, 4,
+	555, 6,
+	561, 13,
+	574, 4,
+	578, 5,
+	583, 8,
+	591, 8,
+	599, 2,
+	601, 2,
+	603, 2,
+	605, 2,
+	607, 2,
+	609, 2,
+	611, 4,
+	615, 6,
+	621, 6,
+	627, 2,
+	629, 4,
+	633, 1,
+	634, 6,
+	640, 5,
+	645, 3,
+	648, 5,
+	653, 7,
+	660, 6,
+	666, 2,
+	668, 14,
+	682, 4,
+	686, 7,
+	693, 4,
+	697, 10,
+	707, 7,
+	714, 4,
+	718, 4,
+	722, 4,
+	726, 6,
+	732, 2,
+	734, 2,
+	736, 2,
+	738, 2,
+	740, 5,
+	745, 3,
+	748, 4,
+	752, 7,
+	759, 8,
+	767, 8,
+	775, 6,
+	781, 2,
+	783, 8,
+	791, 6,
+	797, 6,
+	803, 1,
+	804, 5,
+	809, 9,
+	818, 3,
+	821, 14,
+	835, 2,
+	837, 2,
+	839, 2,
+	841, 3,
+	844, 4,
+	848, 1,
+	849, 6,
+	855, 6,
+	861, 7,
+	868, 6,
+	874, 5,
+	879, 6,
+	885, 4,
+	889, 6,
+	895, 6,
+	901, 5,
+	906, 3,
+	909, 7,
+	916, 3,
+	919, 3,
+	922, 5,
+	927, 5,
+	932, 2,
+	934, 8,
+	942, 8,
+	950, 8,
+	958, 5,
+	963, 2,
+	965, 5,
+	970, 5,
+	975, 2,
+	977, 5,
+	982, 2,
+	984, 1,
+	985, 2,
+	987, 3,
+	990, 5,
+	995, 3,
+	998, 3,
 }
 
-var TagFlagBits [128]int32 = [128]int32{
-	2, 0, 1, 5, 5, 9, 1, 1, 0, 2, 9, 9, 9, 2, 1, 1,
-	9, 1, 0, 5, 1, 2, 9, 1, 17, 5, 1, 0, 1, 1, 1, 17,
-	2, 9, 1, 1, 1, 2, 1, 5, 1, 9, 1, 1, 1, 1, 1, 1,
-	1, 1, 1, 1, 9, 5, 2, 1, 0, 9, 9, 0, 9, 17, 9, 1,
-	1, 0, 5, 0, 1, 9, 0, 5, 5, 5, 5, 5, 1, 2, 1, 1,
-	1, 5, 1, 16, 16, 0, 17, 9, 1, 1, 16, 16, 16, 16, 0, 2,
-	1, 1, 1, 1, 2, 9, 0, 2, 2, 1, 0, 1, 0, 0, 5, 1,
-	5, 5, 1, 1, 5, 1, 5, 1, 9, 2, 2, 1, 0, 0, 9, 1,
+var TagFlagBits [164]int32 = [164]int32{
+	2, 0, 1, 0, 0, 0, 0, 0, 0, 133, 5, 9, 1, 1, 0, 34,
+	9, 9, 9, 34, 33, 33, 41, 1, 0, 5, 33, 0, 34, 9, 1, 49,
+	133, 1, 0, 1, 33, 33, 49, 34, 41, 0, 0, 0, 0, 0, 0, 0,
+	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+	0, 0, 1, 1, 1, 2, 1, 133, 1, 9, 1, 0, 33, 33, 33, 33,
+	33, 33, 33, 1, 1, 41, 5, 34, 1, 0, 41, 9, 0, 9, 49, 0,
+	9, 33, 1, 0, 5, 0, 33, 41, 0, 69, 69, 69, 69, 69, 1, 34,
+	1, 1, 1, 5, 33, 16, 16, 0, 49, 9, 1, 33, 0, 16, 16, 16,
+	16, 32, 34, 1, 1, 1, 1, 34, 9, 32, 34, 34, 1, 32, 1, 32,
+	0, 37, 1, 5, 5, 1, 0, 1, 5, 1, 133, 1, 9, 34, 34, 33,
+	32, 0, 9, 1,
 }
 
 func FlagSpecial() int32 {
@@ -210,6 +274,18 @@ func FlagImplied() int32 {
 	return 16
 }
 
+func FlagBreakout() int32 {
+	return 32
+}
+
+func FlagMathmlText() int32 {
+	return 64
+}
+
+func FlagHtmlPoint() int32 {
+	return 128
+}
+
 func TagHas(tag int32, flag int32) int32 {
 	// Is `tag` in the category `flag` names? A tag of -1 -- a custom
 	// element -- is in none of them, which is exactly right: the
@@ -226,6 +302,217 @@ func TagHas(tag int32, flag int32) int32 {
 
 func TagNameLen(tag int32) int32 {
 	return TagRows[tag*2+1]
+}
+
+var SvgCaseBytes [416]int32 = [416]int32{
+	97, 108, 116, 71, 108, 121, 112, 104, 97, 108, 116, 71, 108, 121, 112, 104,
+	68, 101, 102, 97, 108, 116, 71, 108, 121, 112, 104, 73, 116, 101, 109, 97,
+	110, 105, 109, 97, 116, 101, 67, 111, 108, 111, 114, 97, 110, 105, 109, 97,
+	116, 101, 77, 111, 116, 105, 111, 110, 97, 110, 105, 109, 97, 116, 101, 84,
+	114, 97, 110, 115, 102, 111, 114, 109, 99, 108, 105, 112, 80, 97, 116, 104,
+	102, 101, 66, 108, 101, 110, 100, 102, 101, 67, 111, 108, 111, 114, 77, 97,
+	116, 114, 105, 120, 102, 101, 67, 111, 109, 112, 111, 110, 101, 110, 116, 84,
+	114, 97, 110, 115, 102, 101, 114, 102, 101, 67, 111, 109, 112, 111, 115, 105,
+	116, 101, 102, 101, 67, 111, 110, 118, 111, 108, 118, 101, 77, 97, 116, 114,
+	105, 120, 102, 101, 68, 105, 102, 102, 117, 115, 101, 76, 105, 103, 104, 116,
+	105, 110, 103, 102, 101, 68, 105, 115, 112, 108, 97, 99, 101, 109, 101, 110,
+	116, 77, 97, 112, 102, 101, 68, 105, 115, 116, 97, 110, 116, 76, 105, 103,
+	104, 116, 102, 101, 68, 114, 111, 112, 83, 104, 97, 100, 111, 119, 102, 101,
+	70, 108, 111, 111, 100, 102, 101, 70, 117, 110, 99, 65, 102, 101, 70, 117,
+	110, 99, 66, 102, 101, 70, 117, 110, 99, 71, 102, 101, 70, 117, 110, 99,
+	82, 102, 101, 71, 97, 117, 115, 115, 105, 97, 110, 66, 108, 117, 114, 102,
+	101, 73, 109, 97, 103, 101, 102, 101, 77, 101, 114, 103, 101, 102, 101, 77,
+	101, 114, 103, 101, 78, 111, 100, 101, 102, 101, 77, 111, 114, 112, 104, 111,
+	108, 111, 103, 121, 102, 101, 79, 102, 102, 115, 101, 116, 102, 101, 80, 111,
+	105, 110, 116, 76, 105, 103, 104, 116, 102, 101, 83, 112, 101, 99, 117, 108,
+	97, 114, 76, 105, 103, 104, 116, 105, 110, 103, 102, 101, 83, 112, 111, 116,
+	76, 105, 103, 104, 116, 102, 101, 84, 105, 108, 101, 102, 101, 84, 117, 114,
+	98, 117, 108, 101, 110, 99, 101, 102, 111, 114, 101, 105, 103, 110, 79, 98,
+	106, 101, 99, 116, 103, 108, 121, 112, 104, 82, 101, 102, 108, 105, 110, 101,
+	97, 114, 71, 114, 97, 100, 105, 101, 110, 116, 114, 97, 100, 105, 97, 108,
+	71, 114, 97, 100, 105, 101, 110, 116, 116, 101, 120, 116, 80, 97, 116, 104,
+}
+
+var SvgCaseRows [328]int32 = [328]int32{
+	0, 0,
+	0, 0,
+	0, 0,
+	0, 8,
+	8, 11,
+	19, 12,
+	31, 12,
+	43, 13,
+	56, 16,
+	0, 0,
+	0, 0,
+	0, 0,
+	0, 0,
+	0, 0,
+	0, 0,
+	0, 0,
+	0, 0,
+	0, 0,
+	0, 0,
+	0, 0,
+	0, 0,
+	0, 0,
+	0, 0,
+	0, 0,
+	0, 0,
+	0, 0,
+	0, 0,
+	72, 8,
+	0, 0,
+	0, 0,
+	0, 0,
+	0, 0,
+	0, 0,
+	0, 0,
+	0, 0,
+	0, 0,
+	0, 0,
+	0, 0,
+	0, 0,
+	0, 0,
+	0, 0,
+	80, 7,
+	87, 13,
+	100, 19,
+	119, 11,
+	130, 16,
+	146, 17,
+	163, 17,
+	180, 14,
+	194, 12,
+	206, 7,
+	213, 7,
+	220, 7,
+	227, 7,
+	234, 7,
+	241, 14,
+	255, 7,
+	262, 7,
+	269, 11,
+	280, 12,
+	292, 8,
+	300, 12,
+	312, 18,
+	330, 11,
+	341, 6,
+	347, 12,
+	0, 0,
+	0, 0,
+	0, 0,
+	0, 0,
+	0, 0,
+	359, 13,
+	0, 0,
+	0, 0,
+	0, 0,
+	372, 8,
+	0, 0,
+	0, 0,
+	0, 0,
+	0, 0,
+	0, 0,
+	0, 0,
+	0, 0,
+	0, 0,
+	0, 0,
+	0, 0,
+	0, 0,
+	0, 0,
+	0, 0,
+	0, 0,
+	0, 0,
+	0, 0,
+	0, 0,
+	0, 0,
+	0, 0,
+	380, 14,
+	0, 0,
+	0, 0,
+	0, 0,
+	0, 0,
+	0, 0,
+	0, 0,
+	0, 0,
+	0, 0,
+	0, 0,
+	0, 0,
+	0, 0,
+	0, 0,
+	0, 0,
+	0, 0,
+	0, 0,
+	0, 0,
+	0, 0,
+	0, 0,
+	0, 0,
+	0, 0,
+	0, 0,
+	0, 0,
+	0, 0,
+	0, 0,
+	0, 0,
+	0, 0,
+	0, 0,
+	0, 0,
+	394, 14,
+	0, 0,
+	0, 0,
+	0, 0,
+	0, 0,
+	0, 0,
+	0, 0,
+	0, 0,
+	0, 0,
+	0, 0,
+	0, 0,
+	0, 0,
+	0, 0,
+	0, 0,
+	0, 0,
+	0, 0,
+	0, 0,
+	0, 0,
+	0, 0,
+	0, 0,
+	0, 0,
+	0, 0,
+	0, 0,
+	0, 0,
+	0, 0,
+	0, 0,
+	408, 8,
+	0, 0,
+	0, 0,
+	0, 0,
+	0, 0,
+	0, 0,
+	0, 0,
+	0, 0,
+	0, 0,
+	0, 0,
+	0, 0,
+	0, 0,
+	0, 0,
+	0, 0,
+}
+
+func SvgCaseLen(tag int32) int32 {
+	// How long `tag`'s SVG spelling is, or 0 where HTML's lowercase is
+	// already right. SVG is case-sensitive and the HTML tokenizer
+	// lowercases, so the parser puts the case back -- `foreignobject`
+	// on the wire is `foreignObject` in the tree.
+	if tag < 0 {
+		return 0
+	}
+	return SvgCaseRows[tag*2+1]
+}
+
+func SvgCaseByteAt(tag int32, k int32) int32 {
+	return SvgCaseBytes[SvgCaseRows[tag*2+0]+k]
 }
 
 func TagNameAt(tag int32, k int32) int32 {
@@ -289,7 +576,7 @@ func blobCmp(b []byte, at int32, span int32, row int32) int32 {
 func TagIdBlob(b []byte, at int32, span int32) int32 {
 	// The id of the element name spelled at `at` in the input.
 	var lo int32 = 0
-	var hi int32 = 128
+	var hi int32 = 164
 	for lo < hi {
 		var mid int32 = lo + ((hi - lo) / 2)
 		var c int32 = blobCmp(b, at, span, mid)
@@ -338,7 +625,7 @@ func TagId(text *port.Cells, at int32, span int32) int32 {
 	// not one of the spec's -- a custom element, which behaves like an
 	// ordinary one and needs no id to do it.
 	var lo int32 = 0
-	var hi int32 = 128
+	var hi int32 = 164
 	for lo < hi {
 		var mid int32 = lo + ((hi - lo) / 2)
 		var c int32 = tagCmp(text, at, span, mid)
@@ -366,502 +653,646 @@ func TagAddress() int32 {
 	return 2
 }
 
-func TagAnnotationXml() int32 {
+func TagAltglyph() int32 {
 	return 3
 }
 
-func TagApplet() int32 {
+func TagAltglyphdef() int32 {
 	return 4
 }
 
-func TagArea() int32 {
+func TagAltglyphitem() int32 {
 	return 5
 }
 
-func TagArticle() int32 {
+func TagAnimatecolor() int32 {
 	return 6
 }
 
-func TagAside() int32 {
+func TagAnimatemotion() int32 {
 	return 7
 }
 
-func TagAudio() int32 {
+func TagAnimatetransform() int32 {
 	return 8
 }
 
-func TagB() int32 {
+func TagAnnotationXml() int32 {
 	return 9
 }
 
-func TagBase() int32 {
+func TagApplet() int32 {
 	return 10
 }
 
-func TagBasefont() int32 {
+func TagArea() int32 {
 	return 11
 }
 
-func TagBgsound() int32 {
+func TagArticle() int32 {
 	return 12
 }
 
-func TagBig() int32 {
+func TagAside() int32 {
 	return 13
 }
 
-func TagBlockquote() int32 {
+func TagAudio() int32 {
 	return 14
 }
 
-func TagBody() int32 {
+func TagB() int32 {
 	return 15
 }
 
-func TagBr() int32 {
+func TagBase() int32 {
 	return 16
 }
 
-func TagButton() int32 {
+func TagBasefont() int32 {
 	return 17
 }
 
-func TagCanvas() int32 {
+func TagBgsound() int32 {
 	return 18
 }
 
-func TagCaption() int32 {
+func TagBig() int32 {
 	return 19
 }
 
-func TagCenter() int32 {
+func TagBlockquote() int32 {
 	return 20
 }
 
-func TagCode() int32 {
+func TagBody() int32 {
 	return 21
 }
 
-func TagCol() int32 {
+func TagBr() int32 {
 	return 22
 }
 
-func TagColgroup() int32 {
+func TagButton() int32 {
 	return 23
 }
 
-func TagDd() int32 {
+func TagCanvas() int32 {
 	return 24
 }
 
-func TagDesc() int32 {
+func TagCaption() int32 {
 	return 25
 }
 
-func TagDetails() int32 {
+func TagCenter() int32 {
 	return 26
 }
 
-func TagDialog() int32 {
+func TagClippath() int32 {
 	return 27
 }
 
-func TagDir() int32 {
+func TagCode() int32 {
 	return 28
 }
 
-func TagDiv() int32 {
+func TagCol() int32 {
 	return 29
 }
 
-func TagDl() int32 {
+func TagColgroup() int32 {
 	return 30
 }
 
-func TagDt() int32 {
+func TagDd() int32 {
 	return 31
 }
 
-func TagEm() int32 {
+func TagDesc() int32 {
 	return 32
 }
 
-func TagEmbed() int32 {
+func TagDetails() int32 {
 	return 33
 }
 
-func TagFieldset() int32 {
+func TagDialog() int32 {
 	return 34
 }
 
-func TagFigcaption() int32 {
+func TagDir() int32 {
 	return 35
 }
 
-func TagFigure() int32 {
+func TagDiv() int32 {
 	return 36
 }
 
-func TagFont() int32 {
+func TagDl() int32 {
 	return 37
 }
 
-func TagFooter() int32 {
+func TagDt() int32 {
 	return 38
 }
 
-func TagForeignobject() int32 {
+func TagEm() int32 {
 	return 39
 }
 
-func TagForm() int32 {
+func TagEmbed() int32 {
 	return 40
 }
 
-func TagFrame() int32 {
+func TagFeblend() int32 {
 	return 41
 }
 
-func TagFrameset() int32 {
+func TagFecolormatrix() int32 {
 	return 42
 }
 
-func TagH1() int32 {
+func TagFecomponenttransfer() int32 {
 	return 43
 }
 
-func TagH2() int32 {
+func TagFecomposite() int32 {
 	return 44
 }
 
-func TagH3() int32 {
+func TagFeconvolvematrix() int32 {
 	return 45
 }
 
-func TagH4() int32 {
+func TagFediffuselighting() int32 {
 	return 46
 }
 
-func TagH5() int32 {
+func TagFedisplacementmap() int32 {
 	return 47
 }
 
-func TagH6() int32 {
+func TagFedistantlight() int32 {
 	return 48
 }
 
-func TagHead() int32 {
+func TagFedropshadow() int32 {
 	return 49
 }
 
-func TagHeader() int32 {
+func TagFeflood() int32 {
 	return 50
 }
 
-func TagHgroup() int32 {
+func TagFefunca() int32 {
 	return 51
 }
 
-func TagHr() int32 {
+func TagFefuncb() int32 {
 	return 52
 }
 
-func TagHtml() int32 {
+func TagFefuncg() int32 {
 	return 53
 }
 
-func TagI() int32 {
+func TagFefuncr() int32 {
 	return 54
 }
 
-func TagIframe() int32 {
+func TagFegaussianblur() int32 {
 	return 55
 }
 
-func TagImage() int32 {
+func TagFeimage() int32 {
 	return 56
 }
 
-func TagImg() int32 {
+func TagFemerge() int32 {
 	return 57
 }
 
-func TagInput() int32 {
+func TagFemergenode() int32 {
 	return 58
 }
 
-func TagIsindex() int32 {
+func TagFemorphology() int32 {
 	return 59
 }
 
-func TagKeygen() int32 {
+func TagFeoffset() int32 {
 	return 60
 }
 
-func TagLi() int32 {
+func TagFepointlight() int32 {
 	return 61
 }
 
-func TagLink() int32 {
+func TagFespecularlighting() int32 {
 	return 62
 }
 
-func TagListing() int32 {
+func TagFespotlight() int32 {
 	return 63
 }
 
-func TagMain() int32 {
+func TagFetile() int32 {
 	return 64
 }
 
-func TagMalignmark() int32 {
+func TagFeturbulence() int32 {
 	return 65
 }
 
-func TagMarquee() int32 {
+func TagFieldset() int32 {
 	return 66
 }
 
-func TagMath() int32 {
+func TagFigcaption() int32 {
 	return 67
 }
 
-func TagMenu() int32 {
+func TagFigure() int32 {
 	return 68
 }
 
-func TagMeta() int32 {
+func TagFont() int32 {
 	return 69
 }
 
-func TagMglyph() int32 {
+func TagFooter() int32 {
 	return 70
 }
 
-func TagMi() int32 {
+func TagForeignobject() int32 {
 	return 71
 }
 
-func TagMn() int32 {
+func TagForm() int32 {
 	return 72
 }
 
-func TagMo() int32 {
+func TagFrame() int32 {
 	return 73
 }
 
-func TagMs() int32 {
+func TagFrameset() int32 {
 	return 74
 }
 
-func TagMtext() int32 {
+func TagGlyphref() int32 {
 	return 75
 }
 
-func TagNav() int32 {
+func TagH1() int32 {
 	return 76
 }
 
-func TagNobr() int32 {
+func TagH2() int32 {
 	return 77
 }
 
-func TagNoembed() int32 {
+func TagH3() int32 {
 	return 78
 }
 
-func TagNoframes() int32 {
+func TagH4() int32 {
 	return 79
 }
 
-func TagNoscript() int32 {
+func TagH5() int32 {
 	return 80
 }
 
-func TagObject() int32 {
+func TagH6() int32 {
 	return 81
 }
 
-func TagOl() int32 {
+func TagHead() int32 {
 	return 82
 }
 
-func TagOptgroup() int32 {
+func TagHeader() int32 {
 	return 83
 }
 
-func TagOption() int32 {
+func TagHgroup() int32 {
 	return 84
 }
 
-func TagOutput() int32 {
+func TagHr() int32 {
 	return 85
 }
 
-func TagP() int32 {
+func TagHtml() int32 {
 	return 86
 }
 
-func TagParam() int32 {
+func TagI() int32 {
 	return 87
 }
 
-func TagPlaintext() int32 {
+func TagIframe() int32 {
 	return 88
 }
 
-func TagPre() int32 {
+func TagImage() int32 {
 	return 89
 }
 
-func TagRb() int32 {
+func TagImg() int32 {
 	return 90
 }
 
-func TagRp() int32 {
+func TagInput() int32 {
 	return 91
 }
 
-func TagRt() int32 {
+func TagIsindex() int32 {
 	return 92
 }
 
-func TagRtc() int32 {
+func TagKeygen() int32 {
 	return 93
 }
 
-func TagRuby() int32 {
+func TagLi() int32 {
 	return 94
 }
 
-func TagS() int32 {
+func TagLineargradient() int32 {
 	return 95
 }
 
-func TagScript() int32 {
+func TagLink() int32 {
 	return 96
 }
 
-func TagSearch() int32 {
+func TagListing() int32 {
 	return 97
 }
 
-func TagSection() int32 {
+func TagMain() int32 {
 	return 98
 }
 
-func TagSelect() int32 {
+func TagMalignmark() int32 {
 	return 99
 }
 
-func TagSmall() int32 {
+func TagMarquee() int32 {
 	return 100
 }
 
-func TagSource() int32 {
+func TagMath() int32 {
 	return 101
 }
 
-func TagSpan() int32 {
+func TagMenu() int32 {
 	return 102
 }
 
-func TagStrike() int32 {
+func TagMeta() int32 {
 	return 103
 }
 
-func TagStrong() int32 {
+func TagMglyph() int32 {
 	return 104
 }
 
-func TagStyle() int32 {
+func TagMi() int32 {
 	return 105
 }
 
-func TagSub() int32 {
+func TagMn() int32 {
 	return 106
 }
 
-func TagSummary() int32 {
+func TagMo() int32 {
 	return 107
 }
 
-func TagSup() int32 {
+func TagMs() int32 {
 	return 108
 }
 
-func TagSvg() int32 {
+func TagMtext() int32 {
 	return 109
 }
 
-func TagTable() int32 {
+func TagNav() int32 {
 	return 110
 }
 
-func TagTbody() int32 {
+func TagNobr() int32 {
 	return 111
 }
 
-func TagTd() int32 {
+func TagNoembed() int32 {
 	return 112
 }
 
-func TagTemplate() int32 {
+func TagNoframes() int32 {
 	return 113
 }
 
-func TagTextarea() int32 {
+func TagNoscript() int32 {
 	return 114
 }
 
-func TagTfoot() int32 {
+func TagObject() int32 {
 	return 115
 }
 
-func TagTh() int32 {
+func TagOl() int32 {
 	return 116
 }
 
-func TagThead() int32 {
+func TagOptgroup() int32 {
 	return 117
 }
 
-func TagTitle() int32 {
+func TagOption() int32 {
 	return 118
 }
 
-func TagTr() int32 {
+func TagOutput() int32 {
 	return 119
 }
 
-func TagTrack() int32 {
+func TagP() int32 {
 	return 120
 }
 
-func TagTt() int32 {
+func TagParam() int32 {
 	return 121
 }
 
-func TagU() int32 {
+func TagPlaintext() int32 {
 	return 122
 }
 
-func TagUl() int32 {
+func TagPre() int32 {
 	return 123
 }
 
-func TagVar() int32 {
+func TagRadialgradient() int32 {
 	return 124
 }
 
-func TagVideo() int32 {
+func TagRb() int32 {
 	return 125
 }
 
-func TagWbr() int32 {
+func TagRp() int32 {
 	return 126
 }
 
-func TagXmp() int32 {
+func TagRt() int32 {
 	return 127
+}
+
+func TagRtc() int32 {
+	return 128
+}
+
+func TagRuby() int32 {
+	return 129
+}
+
+func TagS() int32 {
+	return 130
+}
+
+func TagScript() int32 {
+	return 131
+}
+
+func TagSearch() int32 {
+	return 132
+}
+
+func TagSection() int32 {
+	return 133
+}
+
+func TagSelect() int32 {
+	return 134
+}
+
+func TagSmall() int32 {
+	return 135
+}
+
+func TagSource() int32 {
+	return 136
+}
+
+func TagSpan() int32 {
+	return 137
+}
+
+func TagStrike() int32 {
+	return 138
+}
+
+func TagStrong() int32 {
+	return 139
+}
+
+func TagStyle() int32 {
+	return 140
+}
+
+func TagSub() int32 {
+	return 141
+}
+
+func TagSummary() int32 {
+	return 142
+}
+
+func TagSup() int32 {
+	return 143
+}
+
+func TagSvg() int32 {
+	return 144
+}
+
+func TagTable() int32 {
+	return 145
+}
+
+func TagTbody() int32 {
+	return 146
+}
+
+func TagTd() int32 {
+	return 147
+}
+
+func TagTemplate() int32 {
+	return 148
+}
+
+func TagTextarea() int32 {
+	return 149
+}
+
+func TagTextpath() int32 {
+	return 150
+}
+
+func TagTfoot() int32 {
+	return 151
+}
+
+func TagTh() int32 {
+	return 152
+}
+
+func TagThead() int32 {
+	return 153
+}
+
+func TagTitle() int32 {
+	return 154
+}
+
+func TagTr() int32 {
+	return 155
+}
+
+func TagTrack() int32 {
+	return 156
+}
+
+func TagTt() int32 {
+	return 157
+}
+
+func TagU() int32 {
+	return 158
+}
+
+func TagUl() int32 {
+	return 159
+}
+
+func TagVar() int32 {
+	return 160
+}
+
+func TagVideo() int32 {
+	return 161
+}
+
+func TagWbr() int32 {
+	return 162
+}
+
+func TagXmp() int32 {
+	return 163
 }
