@@ -5,7 +5,9 @@ package selectors
 
 import (
 	"nome/csstokens"
+	"nome/dom"
 	"nome/port"
+	"nome/tags"
 )
 
 func OpEnd() int32 {
@@ -323,7 +325,7 @@ func attrOp(b []byte, toks *port.Cells, i int32, n int32) int32 {
 	return -1
 }
 
-func opWidth(op int32) int32 {
+func attrOpTokens(op int32) int32 {
 	// How many tokens the operator took: one for `=`, two otherwise.
 	if op == AtEqual() {
 		return 1
@@ -451,7 +453,7 @@ func Attribute(out *port.Cells, b []byte, toks *port.Cells, i int32, n int32) in
 	if op < 0 {
 		return -1
 	}
-	var val int32 = nospace(toks, after+(3*opWidth(op)), n)
+	var val int32 = nospace(toks, after+(3*attrOpTokens(op)), n)
 	if val >= n {
 		return -1
 	}
@@ -1011,6 +1013,18 @@ func identStep(b []byte, toks *port.Cells, i int32) int32 {
 	return 0
 }
 
+func dimNumberSpan(toks *port.Cells, i int32) int32 {
+	// A dimension's NUMERIC part, which is the token's span less its
+	// unit's. `4n-1` spans four characters and its number is one --
+	// reading the whole span for digits gives 41, because `digits-value`
+	// skips the letters and keeps accumulating.
+	var u int32 = i + 3
+	if port.CellsAt(toks, u) != 27 {
+		return port.CellsAt(toks, i+2)
+	}
+	return port.CellsAt(toks, i+2) - port.CellsAt(toks, u+2)
+}
+
 func unitNdash(b []byte, toks *port.Cells, i int32) int32 {
 	// If a dimension's unit is `n-` and then digits, those digits.
 	// Zero otherwise. `4n-1` has unit `n-1`, and the 1 is the B.
@@ -1109,12 +1123,12 @@ func nthArg(out *port.Cells, b []byte, toks *port.Cells, i int32, shut int32, co
 			if nospace(toks, firstAt+3, shut) != shut {
 				return -1
 			}
-			return emitNth(out, code, digitsValue(b, port.CellsAt(toks, firstAt+1), port.CellsAt(toks, firstAt+2)), 0-nd, shut)
+			return emitNth(out, code, digitsValue(b, port.CellsAt(toks, firstAt+1), dimNumberSpan(toks, firstAt)), 0-nd, shut)
 		}
 		if unitIsN(b, toks, firstAt) == 0 {
 			return -1
 		}
-		return emitNth(out, code, digitsValue(b, port.CellsAt(toks, firstAt+1), port.CellsAt(toks, firstAt+2)), trailingB(b, toks, firstAt+3, shut), shut)
+		return emitNth(out, code, digitsValue(b, port.CellsAt(toks, firstAt+1), dimNumberSpan(toks, firstAt)), trailingB(b, toks, firstAt+3, shut), shut)
 	}
 	return -1
 }
@@ -1263,4 +1277,894 @@ func Probe(out *port.Cells, b []byte, toks *port.Cells) int32 {
 		i += 1
 	}
 	return (acc * 2) + size
+}
+
+func opWidth(prog *port.Cells, at int32) int32 {
+	// How many cells the instruction at `at` occupies.
+	var op int32 = port.CellsAt(prog, at)
+	if op == OpUniversal() {
+		return 1
+	}
+	if op == OpEnd() {
+		return 1
+	}
+	if op == OpDescendant() {
+		return 1
+	}
+	if op == OpChild() {
+		return 1
+	}
+	if op == OpNext() {
+		return 1
+	}
+	if op == OpLater() {
+		return 1
+	}
+	if op == OpOr() {
+		return 1
+	}
+	if op == OpAttr() {
+		return 5
+	}
+	if op == OpNth() {
+		return 4
+	}
+	if op == OpSub() {
+		return 3 + port.CellsAt(prog, at+2)
+	}
+	return 2
+}
+
+func isCombinator(op int32) int32 {
+	if op == OpDescendant() {
+		return 1
+	}
+	if op == OpChild() {
+		return 1
+	}
+	if op == OpNext() {
+		return 1
+	}
+	if op == OpLater() {
+		return 1
+	}
+	return 0
+}
+
+func ScanCompounds(bounds *port.Cells, prog *port.Cells, at int32) int32 {
+	// The compound boundaries of the complex selector starting at `at`,
+	// as pairs: the combinator that precedes each compound, and where
+	// the compound's instructions begin. Answers how many there are.
+	var i int32 = at
+	var count int32 = 0
+	var more int32 = 1
+	port.CellsPush(bounds, -1)
+	port.CellsPush(bounds, at)
+	count = 1
+	for more == 1 {
+		var op int32 = port.CellsAt(prog, i)
+		if op == OpEnd() {
+			more = 0
+		} else if op == OpOr() {
+			more = 0
+		} else if isCombinator(op) == 1 {
+			port.CellsPush(bounds, op)
+			port.CellsPush(bounds, i+1)
+			count += 1
+			i += 1
+		} else {
+			i += opWidth(prog, i)
+		}
+	}
+	return count
+}
+
+func tokTextAt(toks *port.Cells, t int32) int32 {
+	// Where a token's TEXT starts, which is not where the token does:
+	// a hash spans its `#` and a string spans its quotes.
+	var k int32 = port.CellsAt(toks, t)
+	var at int32 = port.CellsAt(toks, t+1)
+	if k == csstokens.CtHash() {
+		return at + 1
+	}
+	if k == csstokens.CtString() {
+		return at + 1
+	}
+	return at
+}
+
+func tokTextEnd(toks *port.Cells, t int32) int32 {
+	var k int32 = port.CellsAt(toks, t)
+	var at int32 = port.CellsAt(toks, t+1)
+	var span int32 = port.CellsAt(toks, t+2)
+	if k == csstokens.CtString() {
+		return (at + span) - 1
+	}
+	return at + span
+}
+
+func TextMatches(text *port.Cells, at int32, span int32, b []byte, toks *port.Cells, t int32, fold int32) int32 {
+	// Does the arena run at `at` equal the token's text? `fold` folds
+	// ASCII case, which is what an HTML type selector and an `i` flag
+	// both want.
+	var from int32 = tokTextAt(toks, t)
+	var to int32 = tokTextEnd(toks, t)
+	var j int32 = from
+	var k int32 = 0
+	for j < to {
+		if k >= span {
+			return 0
+		}
+		var a int32 = foldIf(port.CellsAt(text, at+k), fold)
+		var c int32 = foldIf(csstokens.NameCp(b, j, to), fold)
+		if a != c {
+			return 0
+		}
+		j = csstokens.NameNext(b, j, to)
+		k += 1
+	}
+	if k != span {
+		return 0
+	}
+	return 1
+}
+
+func foldIf(c int32, fold int32) int32 {
+	if fold == 0 {
+		return c
+	}
+	return lower(c)
+}
+
+func FindAttr(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte, toks *port.Cells, el int32, t int32) int32 {
+	// The attribute record whose name is the token's text, or -1.
+	// ASCII case-insensitive, which is right for HTML and would not be
+	// for XML -- nome parses HTML.
+	var a int32 = dom.NodeAt(nodes, el, dom.NfAttrs())
+	for a >= 0 {
+		if TextMatches(text, dom.AttrAt(attrs, a, dom.AfName()), dom.AttrAt(attrs, a, dom.AfNameSpan()), b, toks, t, 1) == 1 {
+			return a
+		}
+		a = dom.AttrAt(attrs, a, dom.AfNext())
+	}
+	return -1
+}
+
+func wordAt(text *port.Cells, at int32, span int32, from int32) int32 {
+	// Past a whitespace-separated word starting at `from`.
+	var j int32 = from
+	for j < span {
+		var c int32 = port.CellsAt(text, at+j)
+		if c == 32 {
+			return j
+		}
+		if c == 9 {
+			return j
+		}
+		if c == 10 {
+			return j
+		}
+		if c == 12 {
+			return j
+		}
+		if c == 13 {
+			return j
+		}
+		j += 1
+	}
+	return span
+}
+
+func wordStart(text *port.Cells, at int32, span int32, from int32) int32 {
+	var j int32 = from
+	for j < span {
+		var c int32 = port.CellsAt(text, at+j)
+		if c != 32 {
+			if c != 9 {
+				if c != 10 {
+					if c != 12 {
+						if c != 13 {
+							return j
+						}
+					}
+				}
+			}
+		}
+		j += 1
+	}
+	return span
+}
+
+func HasWord(text *port.Cells, at int32, span int32, b []byte, toks *port.Cells, t int32, fold int32) int32 {
+	// Is the token's text one of the whitespace-separated words in the
+	// run? What `.cls` and `[a~=v]` both ask.
+	var j int32 = wordStart(text, at, span, 0)
+	for j < span {
+		var e int32 = wordAt(text, at, span, j)
+		if TextMatches(text, at+j, e-j, b, toks, t, fold) == 1 {
+			return 1
+		}
+		j = wordStart(text, at, span, e)
+	}
+	return 0
+}
+
+func attrValueMatches(text *port.Cells, at int32, span int32, b []byte, toks *port.Cells, t int32, op int32, fold int32) int32 {
+	// An attribute's value against the selector's, by operator.
+	//
+	// AN EMPTY VALUE NEVER MATCHES `^=`, `$=` or `*=`, which the spec
+	// says explicitly -- without it `[a^=\
+	// \
+	// ]` would match everything
+	// and the rule would be a universal selector in disguise.
+	if op == AtEqual() {
+		return TextMatches(text, at, span, b, toks, t, fold)
+	}
+	if op == AtIncludes() {
+		return HasWord(text, at, span, b, toks, t, fold)
+	}
+	if op == AtDash() {
+		if TextMatches(text, at, span, b, toks, t, fold) == 1 {
+			return 1
+		}
+		return dashPrefix(text, at, span, b, toks, t, fold)
+	}
+	var tlen int32 = tokenLength(b, toks, t)
+	if tlen <= 0 {
+		return 0
+	}
+	if op == AtPrefix() {
+		return runAt(text, at, span, b, toks, t, 0, tlen, fold)
+	}
+	if op == AtSuffix() {
+		return runAt(text, at, span, b, toks, t, span-tlen, tlen, fold)
+	}
+	if op == AtSubstring() {
+		var k int32 = 0
+		for (k + tlen) <= span {
+			if runAt(text, at, span, b, toks, t, k, tlen, fold) == 1 {
+				return 1
+			}
+			k += 1
+		}
+		return 0
+	}
+	return 0
+}
+
+func tokenLength(b []byte, toks *port.Cells, t int32) int32 {
+	// How many CHARACTERS a token's text is -- not bytes, and not the
+	// span, because an escape is more bytes than what it denotes.
+	var to int32 = tokTextEnd(toks, t)
+	var j int32 = tokTextAt(toks, t)
+	var k int32 = 0
+	for j < to {
+		k += 1
+		j = csstokens.NameNext(b, j, to)
+	}
+	return k
+}
+
+func runAt(text *port.Cells, at int32, span int32, b []byte, toks *port.Cells, t int32, off int32, tlen int32, fold int32) int32 {
+	// Does the token's text sit at `off` in the run?
+	if off < 0 {
+		return 0
+	}
+	if (off + tlen) > span {
+		return 0
+	}
+	return TextMatches(text, at+off, tlen, b, toks, t, fold)
+}
+
+func dashPrefix(text *port.Cells, at int32, span int32, b []byte, toks *port.Cells, t int32, fold int32) int32 {
+	// `[lang|=\
+	// en
+	// \
+	// ]` also matches `en-GB`: the value, a hyphen, and
+	// anything. Which is the whole of language matching in CSS.
+	var tlen int32 = tokenLength(b, toks, t)
+	if (tlen + 1) >= (span + 1) {
+		return 0
+	}
+	if port.CellsAt(text, at+tlen) != 45 {
+		return 0
+	}
+	return runAt(text, at, span, b, toks, t, 0, tlen, fold)
+}
+
+func nextElement(nodes *port.Cells, el int32) int32 {
+	var s int32 = dom.NodeAt(nodes, el, dom.NfNext())
+	for s >= 0 {
+		if dom.NodeAt(nodes, s, dom.NfKind()) == dom.NkElement() {
+			return s
+		}
+		s = dom.NodeAt(nodes, s, dom.NfNext())
+	}
+	return -1
+}
+
+func prevElement(nodes *port.Cells, el int32) int32 {
+	var s int32 = dom.NodeAt(nodes, el, dom.NfPrev())
+	for s >= 0 {
+		if dom.NodeAt(nodes, s, dom.NfKind()) == dom.NkElement() {
+			return s
+		}
+		s = dom.NodeAt(nodes, s, dom.NfPrev())
+	}
+	return -1
+}
+
+func firstElement(nodes *port.Cells, parent int32) int32 {
+	var c int32 = dom.FirstChild(nodes, parent)
+	for c >= 0 {
+		if dom.NodeAt(nodes, c, dom.NfKind()) == dom.NkElement() {
+			return c
+		}
+		c = dom.NodeAt(nodes, c, dom.NfNext())
+	}
+	return -1
+}
+
+func siblingIndex(nodes *port.Cells, el int32, sameType int32, fromEnd int32) int32 {
+	// The element's one-based position among its siblings, counting
+	// only elements -- and only those of its own type when
+	// `same-type`. Counting from the end is `:nth-last-child`.
+	var tag int32 = dom.NodeAt(nodes, el, dom.NfTag())
+	var s int32 = startSide(nodes, el, fromEnd)
+	var k int32 = 1
+	for s >= 0 {
+		if sameType == 0 {
+			k += 1
+		} else if dom.NodeAt(nodes, s, dom.NfTag()) == tag {
+			k += 1
+		}
+		s = stepSide(nodes, s, fromEnd)
+	}
+	return k
+}
+
+func startSide(nodes *port.Cells, el int32, fromEnd int32) int32 {
+	if fromEnd == 1 {
+		return nextElement(nodes, el)
+	}
+	return prevElement(nodes, el)
+}
+
+func stepSide(nodes *port.Cells, s int32, fromEnd int32) int32 {
+	if fromEnd == 1 {
+		return nextElement(nodes, s)
+	}
+	return prevElement(nodes, s)
+}
+
+func nthMatches(a int32, bb int32, index int32) int32 {
+	// Does `index` satisfy An+B? With A zero it is an equality; with A
+	// non-zero, `(index - B)` must be a non-negative multiple.
+	if a == 0 {
+		if index == bb {
+			return 1
+		}
+		return 0
+	}
+	var d int32 = index - bb
+	if remOf(d, a) == 0 {
+		if (d / a) >= 0 {
+			return 1
+		}
+	}
+	return 0
+}
+
+func remOf(d int32, a int32) int32 {
+	return d - (a * (d / a))
+}
+
+func hasElementChild(nodes *port.Cells, el int32) int32 {
+	if firstElement(nodes, el) >= 0 {
+		return 1
+	}
+	return 0
+}
+
+func isEmpty(nodes *port.Cells, el int32) int32 {
+	// `:empty` -- no element children and no TEXT, not even whitespace.
+	// Comments do not count, which is the part people get wrong.
+	var c int32 = dom.FirstChild(nodes, el)
+	for c >= 0 {
+		var k int32 = dom.NodeAt(nodes, c, dom.NfKind())
+		if k == dom.NkElement() {
+			return 0
+		}
+		if k == 2 {
+			if dom.NodeAt(nodes, c, dom.NfSpan()) > 0 {
+				return 0
+			}
+		}
+		c = dom.NodeAt(nodes, c, dom.NfNext())
+	}
+	return 1
+}
+
+func pseudoMatches(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte, toks *port.Cells, el int32, code int32, root int32) int32 {
+	// A pseudo-class with no argument.
+	//
+	// `:hover`, `:focus`, `:active`, `:target` and `:visited` answer
+	// NEVER, and that is a fact about print rather than a gap: there
+	// is no pointer, no focus ring and no history in a PDF. SPEC 4
+	// makes the boundary explicit; this is where it has a shape.
+	if code == PsRoot() {
+		if el == root {
+			return 1
+		}
+		return 0
+	}
+	if code == PsEmpty() {
+		return isEmpty(nodes, el)
+	}
+	if code == PsFirstChild() {
+		if prevElement(nodes, el) < 0 {
+			return 1
+		}
+		return 0
+	}
+	if code == PsLastChild() {
+		if nextElement(nodes, el) < 0 {
+			return 1
+		}
+		return 0
+	}
+	if code == PsOnlyChild() {
+		if prevElement(nodes, el) < 0 {
+			if nextElement(nodes, el) < 0 {
+				return 1
+			}
+		}
+		return 0
+	}
+	if code == PsFirstOfType() {
+		if siblingIndex(nodes, el, 1, 0) == 1 {
+			return 1
+		}
+		return 0
+	}
+	if code == PsLastOfType() {
+		if siblingIndex(nodes, el, 1, 1) == 1 {
+			return 1
+		}
+		return 0
+	}
+	if code == PsOnlyOfType() {
+		if siblingIndex(nodes, el, 1, 0) == 1 {
+			if siblingIndex(nodes, el, 1, 1) == 1 {
+				return 1
+			}
+		}
+		return 0
+	}
+	if code == PsNever() {
+		return 0
+	}
+	if code >= PsBefore() {
+		return 0
+	}
+	if code == PsLink() {
+		return isLink(nodes, attrs, text, el)
+	}
+	if code == PsAnyLink() {
+		return isLink(nodes, attrs, text, el)
+	}
+	if code == PsEnabled() {
+		return enabledIsh(nodes, attrs, text, el, 1)
+	}
+	if code == PsDisabled() {
+		return enabledIsh(nodes, attrs, text, el, 0)
+	}
+	if code == PsChecked() {
+		return hasPlainAttr(nodes, attrs, text, el, 99, 104, 101, 99, 107, 101, 100, -1)
+	}
+	if code == PsScope() {
+		if el == root {
+			return 1
+		}
+		return 0
+	}
+	return 0
+}
+
+func hasPlainAttr(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, a int32, c int32, d int32, e int32, f int32, g int32, h int32, j int32) int32 {
+	// Is an attribute of this literal name present? Up to seven bytes,
+	// which covers `href`, `checked` and `disabled`.
+	var at int32 = dom.NodeAt(nodes, el, dom.NfAttrs())
+	for at >= 0 {
+		if arenaNameIs(text, dom.AttrAt(attrs, at, dom.AfName()), dom.AttrAt(attrs, at, dom.AfNameSpan()), a, c, d, e, f, g, h, j) == 1 {
+			return 1
+		}
+		at = dom.AttrAt(attrs, at, dom.AfNext())
+	}
+	return 0
+}
+
+func arenaByteEq(text *port.Cells, at int32, span int32, k int32, want int32) int32 {
+	// Byte `k` of the run, against `want`. Out of range is a mismatch,
+	// and `want` of -1 is a padding slot that must be past the end.
+	if want < 0 {
+		if k >= span {
+			return 1
+		}
+		return 0
+	}
+	if k >= span {
+		return 0
+	}
+	if port.CellsAt(text, at+k) != want {
+		return 0
+	}
+	return 1
+}
+
+func arenaNameIs(text *port.Cells, at int32, span int32, a int32, c int32, d int32, e int32, f int32, g int32, h int32, j int32) int32 {
+	// Is the arena run this literal name? Up to EIGHT bytes, padded
+	// with -1, and the padding is checked as "past the end" rather
+	// than ignored.
+	//
+	// The first version inferred the length from which arguments were
+	// -1 and only spanned four to seven, so `id` could not be written
+	// at all and `disabled` did not fit. Every id selector silently
+	// matched nothing.
+	if arenaByteEq(text, at, span, 0, a) == 0 {
+		return 0
+	}
+	if arenaByteEq(text, at, span, 1, c) == 0 {
+		return 0
+	}
+	if arenaByteEq(text, at, span, 2, d) == 0 {
+		return 0
+	}
+	if arenaByteEq(text, at, span, 3, e) == 0 {
+		return 0
+	}
+	if arenaByteEq(text, at, span, 4, f) == 0 {
+		return 0
+	}
+	if arenaByteEq(text, at, span, 5, g) == 0 {
+		return 0
+	}
+	if arenaByteEq(text, at, span, 6, h) == 0 {
+		return 0
+	}
+	if arenaByteEq(text, at, span, 7, j) == 0 {
+		return 0
+	}
+	if span > 8 {
+		return 0
+	}
+	return 1
+}
+
+func isLink(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32) int32 {
+	// AN `a` OR AN `area` WITH AN `href`, and nothing else. A `<link>`
+	// in the head has an href and is not one -- `:link` matches the
+	// source anchor of a hyperlink, which a `<link>` is not.
+	//
+	// `:link` and `:any-link` agree here, because `:visited` can never
+	// be true in print: a document has no history.
+	var tag int32 = dom.NodeAt(nodes, el, dom.NfTag())
+	if tag != tags.TagA() {
+		if tag != tags.TagArea() {
+			return 0
+		}
+	}
+	return hasPlainAttr(nodes, attrs, text, el, 104, 114, 101, 102, -1, -1, -1, -1)
+}
+
+func isFormControl(tag int32) int32 {
+	// The elements `:enabled` and `:disabled` apply to. An anchor is
+	// not one of them -- it can be neither enabled nor disabled, so
+	// both pseudo-classes are false for it rather than one being true.
+	if tag == tags.TagButton() {
+		return 1
+	}
+	if tag == tags.TagInput() {
+		return 1
+	}
+	if tag == tags.TagSelect() {
+		return 1
+	}
+	if tag == tags.TagTextarea() {
+		return 1
+	}
+	if tag == tags.TagOptgroup() {
+		return 1
+	}
+	if tag == tags.TagOption() {
+		return 1
+	}
+	if tag == tags.TagFieldset() {
+		return 1
+	}
+	return 0
+}
+
+func enabledIsh(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, want int32) int32 {
+	if isFormControl(dom.NodeAt(nodes, el, dom.NfTag())) == 0 {
+		return 0
+	}
+	var dis int32 = hasPlainAttr(nodes, attrs, text, el, 100, 105, 115, 97, 98, 108, 101, 100)
+	if want == 1 {
+		if dis == 0 {
+			return 1
+		}
+		return 0
+	}
+	return dis
+}
+
+func MatchCompound(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte, toks *port.Cells, prog *port.Cells, bounds *port.Cells, at int32, el int32, root int32) int32 {
+	// Every simple selector of one compound, against one element.
+	var i int32 = at
+	var more int32 = 1
+	for more == 1 {
+		var op int32 = port.CellsAt(prog, i)
+		if op == OpEnd() {
+			more = 0
+		} else if op == OpOr() {
+			more = 0
+		} else if isCombinator(op) == 1 {
+			more = 0
+		} else {
+			if simpleMatches(nodes, attrs, text, b, toks, prog, bounds, i, el, root) == 0 {
+				return 0
+			}
+			i += opWidth(prog, i)
+		}
+	}
+	return 1
+}
+
+func simpleMatches(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte, toks *port.Cells, prog *port.Cells, bounds *port.Cells, i int32, el int32, root int32) int32 {
+	var op int32 = port.CellsAt(prog, i)
+	if op == OpUniversal() {
+		return 1
+	}
+	if op == OpType() {
+		return TextMatches(text, dom.NodeAt(nodes, el, dom.NfStart()), dom.NodeAt(nodes, el, dom.NfSpan()), b, toks, port.CellsAt(prog, i+1), 1)
+	}
+	if op == OpId() {
+		var a int32 = findAttrNamed(nodes, attrs, text, el, 105, 100, -1, -1, -1, -1, -1, -1)
+		if a < 0 {
+			return 0
+		}
+		return TextMatches(text, dom.AttrAt(attrs, a, dom.AfValue()), dom.AttrAt(attrs, a, dom.AfValueSpan()), b, toks, port.CellsAt(prog, i+1), 0)
+	}
+	if op == OpClass() {
+		var a int32 = findAttrNamed(nodes, attrs, text, el, 99, 108, 97, 115, 115, -1, -1, -1)
+		if a < 0 {
+			return 0
+		}
+		return HasWord(text, dom.AttrAt(attrs, a, dom.AfValue()), dom.AttrAt(attrs, a, dom.AfValueSpan()), b, toks, port.CellsAt(prog, i+1), 0)
+	}
+	if op == OpAttr() {
+		var a int32 = FindAttr(nodes, attrs, text, b, toks, el, port.CellsAt(prog, i+1))
+		if a < 0 {
+			return 0
+		}
+		if port.CellsAt(prog, i+2) == AtExists() {
+			return 1
+		}
+		return attrValueMatches(text, dom.AttrAt(attrs, a, dom.AfValue()), dom.AttrAt(attrs, a, dom.AfValueSpan()), b, toks, port.CellsAt(prog, i+3), port.CellsAt(prog, i+2), flagFold(port.CellsAt(prog, i+4)))
+	}
+	if op == OpPseudo() {
+		return pseudoMatches(nodes, attrs, text, b, toks, el, port.CellsAt(prog, i+1), root)
+	}
+	if op == OpNth() {
+		return nthOp(nodes, prog, i, el)
+	}
+	if op == OpLang() {
+		return langMatches(nodes, attrs, text, b, toks, el, port.CellsAt(prog, i+1))
+	}
+	if op == OpSub() {
+		return subMatches(nodes, attrs, text, b, toks, prog, bounds, i, el, root)
+	}
+	return 0
+}
+
+func flagFold(flag int32) int32 {
+	// The `i` flag folds ASCII case; `s` and absence do not. HTML has
+	// attributes that fold by default and nome does not model them --
+	// the corpus's cases all say `i` when they mean it.
+	if flag == 1 {
+		return 1
+	}
+	return 0
+}
+
+func findAttrNamed(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, a int32, c int32, d int32, e int32, f int32, g int32, h int32, j int32) int32 {
+	var at int32 = dom.NodeAt(nodes, el, dom.NfAttrs())
+	for at >= 0 {
+		if arenaNameIs(text, dom.AttrAt(attrs, at, dom.AfName()), dom.AttrAt(attrs, at, dom.AfNameSpan()), a, c, d, e, f, g, h, j) == 1 {
+			return at
+		}
+		at = dom.AttrAt(attrs, at, dom.AfNext())
+	}
+	return -1
+}
+
+func nthOp(nodes *port.Cells, prog *port.Cells, i int32, el int32) int32 {
+	var code int32 = port.CellsAt(prog, i+1)
+	var a int32 = port.CellsAt(prog, i+2)
+	var bb int32 = port.CellsAt(prog, i+3)
+	if code == PsNthChild() {
+		return nthMatches(a, bb, siblingIndex(nodes, el, 0, 0))
+	}
+	if code == PsNthLastChild() {
+		return nthMatches(a, bb, siblingIndex(nodes, el, 0, 1))
+	}
+	if code == PsNthOfType() {
+		return nthMatches(a, bb, siblingIndex(nodes, el, 1, 0))
+	}
+	return nthMatches(a, bb, siblingIndex(nodes, el, 1, 1))
+}
+
+func langMatches(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte, toks *port.Cells, el int32, t int32) int32 {
+	// `:lang(en)` matches `en` and `en-GB`, and INHERITS -- an element
+	// with no `lang` takes its nearest ancestor's, which is the whole
+	// reason the attribute exists.
+	var e int32 = el
+	for e >= 0 {
+		var a int32 = findAttrNamed(nodes, attrs, text, e, 108, 97, 110, 103, -1, -1, -1, -1)
+		if a >= 0 {
+			if TextMatches(text, dom.AttrAt(attrs, a, dom.AfValue()), dom.AttrAt(attrs, a, dom.AfValueSpan()), b, toks, t, 1) == 1 {
+				return 1
+			}
+			return dashPrefix(text, dom.AttrAt(attrs, a, dom.AfValue()), dom.AttrAt(attrs, a, dom.AfValueSpan()), b, toks, t, 1)
+		}
+		e = dom.NodeAt(nodes, e, dom.NfParent())
+	}
+	return 0
+}
+
+func matchFrom(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte, toks *port.Cells, prog *port.Cells, bounds *port.Cells, base int32, k int32, el int32, root int32) int32 {
+	// Compound `k` against `el`, and everything to its LEFT against
+	// whatever the combinator allows.
+	//
+	// The descendant and sibling cases BACKTRACK -- `a b` must try
+	// every ancestor, because the first `a` found need not be the one
+	// that satisfies the rest. That is the only backtracking in
+	// selector matching, and it is why the walk is a recursion rather
+	// than a loop.
+	var start int32 = port.CellsAt(bounds, base+((k*2)+1))
+	if MatchCompound(nodes, attrs, text, b, toks, prog, bounds, start, el, root) == 0 {
+		return 0
+	}
+	if k == 0 {
+		return 1
+	}
+	var comb int32 = port.CellsAt(bounds, base+(k*2))
+	if comb == OpChild() {
+		var p int32 = dom.NodeAt(nodes, el, dom.NfParent())
+		if p < 0 {
+			return 0
+		}
+		if dom.NodeAt(nodes, p, dom.NfKind()) != dom.NkElement() {
+			return 0
+		}
+		return matchFrom(nodes, attrs, text, b, toks, prog, bounds, base, k-1, p, root)
+	}
+	if comb == OpNext() {
+		var s int32 = prevElement(nodes, el)
+		if s < 0 {
+			return 0
+		}
+		return matchFrom(nodes, attrs, text, b, toks, prog, bounds, base, k-1, s, root)
+	}
+	if comb == OpLater() {
+		var s int32 = prevElement(nodes, el)
+		for s >= 0 {
+			if matchFrom(nodes, attrs, text, b, toks, prog, bounds, base, k-1, s, root) == 1 {
+				return 1
+			}
+			s = prevElement(nodes, s)
+		}
+		return 0
+	}
+	var anc int32 = dom.NodeAt(nodes, el, dom.NfParent())
+	for anc >= 0 {
+		if dom.NodeAt(nodes, anc, dom.NfKind()) == dom.NkElement() {
+			if matchFrom(nodes, attrs, text, b, toks, prog, bounds, base, k-1, anc, root) == 1 {
+				return 1
+			}
+		}
+		anc = dom.NodeAt(nodes, anc, dom.NfParent())
+	}
+	return 0
+}
+
+func MatchComplex(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte, toks *port.Cells, prog *port.Cells, bounds *port.Cells, at int32, el int32, root int32) int32 {
+	var base int32 = port.CellsLen(bounds)
+	var count int32 = ScanCompounds(bounds, prog, at)
+	var r int32 = matchFrom(nodes, attrs, text, b, toks, prog, bounds, base, count-1, el, root)
+	port.CellsDrop(bounds, base)
+	return r
+}
+
+func MatchList(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte, toks *port.Cells, prog *port.Cells, bounds *port.Cells, at int32, stop int32, el int32, root int32) int32 {
+	// A comma-separated list: any one matching is a match.
+	var i int32 = at
+	var more int32 = 1
+	for more == 1 {
+		if MatchComplex(nodes, attrs, text, b, toks, prog, bounds, i, el, root) == 1 {
+			return 1
+		}
+		var nxt int32 = nextAlternative(prog, i, stop)
+		if nxt < 0 {
+			more = 0
+		} else {
+			i = nxt
+		}
+	}
+	return 0
+}
+
+func nextAlternative(prog *port.Cells, at int32, stop int32) int32 {
+	var i int32 = at
+	for i < stop {
+		var op int32 = port.CellsAt(prog, i)
+		if op == OpEnd() {
+			return -1
+		}
+		if op == OpOr() {
+			return i + 1
+		}
+		i += opWidth(prog, i)
+	}
+	return -1
+}
+
+func subMatches(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte, toks *port.Cells, prog *port.Cells, bounds *port.Cells, i int32, el int32, root int32) int32 {
+	// `:not(…)`, `:is(…)`, `:where(…)`, `:has(…)`. The nested program
+	// sits INLINE after its length, so this is a match against a
+	// sub-range of the same run.
+	var code int32 = port.CellsAt(prog, i+1)
+	var sublen int32 = port.CellsAt(prog, i+2)
+	var from int32 = i + 3
+	var stop int32 = (i + 3) + sublen
+	if code == PsHas() {
+		return hasMatches(nodes, attrs, text, b, toks, prog, bounds, from, stop, el, root)
+	}
+	var r int32 = MatchList(nodes, attrs, text, b, toks, prog, bounds, from, stop, el, root)
+	if code == PsNot() {
+		if r == 1 {
+			return 0
+		}
+		return 1
+	}
+	return r
+}
+
+func hasMatches(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte, toks *port.Cells, prog *port.Cells, bounds *port.Cells, from int32, stop int32, el int32, root int32) int32 {
+	// `:has(x)` -- does any DESCENDANT match? The argument is relative,
+	// and nome reads it as a descendant search, which is the common
+	// case and the only one the corpus asks for.
+	//
+	// This is the one selector that looks DOWN, and the reason `:has`
+	// was resisted for twenty years: a matcher that is right-to-left
+	// everywhere else has to walk a subtree here.
+	var c int32 = dom.FirstChild(nodes, el)
+	for c >= 0 {
+		if dom.NodeAt(nodes, c, dom.NfKind()) == dom.NkElement() {
+			if MatchList(nodes, attrs, text, b, toks, prog, bounds, from, stop, c, root) == 1 {
+				return 1
+			}
+			if hasMatches(nodes, attrs, text, b, toks, prog, bounds, from, stop, c, root) == 1 {
+				return 1
+			}
+		}
+		c = dom.NodeAt(nodes, c, dom.NfNext())
+	}
+	return 0
+}
+
+func Matches(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte, toks *port.Cells, prog *port.Cells, bounds *port.Cells, el int32, root int32) int32 {
+	// Does this element match the compiled selector? The entry point.
+	return MatchList(nodes, attrs, text, b, toks, prog, bounds, 0, port.CellsLen(prog), el, root)
 }

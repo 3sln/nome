@@ -258,7 +258,7 @@ public static class Selectors {
         }
         return -1;
     }
-    internal static int OpWidth(int op) {
+    internal static int AttrOpTokens(int op) {
         // How many tokens the operator took: one for `=`, two otherwise.
         if (op == AtEqual()) {
             return 1;
@@ -380,7 +380,7 @@ public static class Selectors {
         if (op < 0) {
             return -1;
         }
-        int val = Nospace(toks, after + (3 * OpWidth(op)), n);
+        int val = Nospace(toks, after + (3 * AttrOpTokens(op)), n);
         if (val >= n) {
             return -1;
         }
@@ -921,6 +921,17 @@ public static class Selectors {
         }
         return 0;
     }
+    internal static int DimNumberSpan(nome.Port.Cells toks, int i) {
+        // A dimension's NUMERIC part, which is the token's span less its
+        // unit's. `4n-1` spans four characters and its number is one --
+        // reading the whole span for digits gives 41, because `digits-value`
+        // skips the letters and keeps accumulating.
+        int u = i + 3;
+        if (nome.Port.CellsAt(toks, u) != 27) {
+            return nome.Port.CellsAt(toks, i + 2);
+        }
+        return nome.Port.CellsAt(toks, i + 2) - nome.Port.CellsAt(toks, u + 2);
+    }
     internal static int UnitNdash(byte[] b, nome.Port.Cells toks, int i) {
         // If a dimension's unit is `n-` and then digits, those digits.
         // Zero otherwise. `4n-1` has unit `n-1`, and the 1 is the B.
@@ -1016,12 +1027,12 @@ public static class Selectors {
                 if (Nospace(toks, firstAt + 3, shut) != shut) {
                     return -1;
                 }
-                return EmitNth(@out, code, DigitsValue(b, nome.Port.CellsAt(toks, firstAt + 1), nome.Port.CellsAt(toks, firstAt + 2)), 0 - nd, shut);
+                return EmitNth(@out, code, DigitsValue(b, nome.Port.CellsAt(toks, firstAt + 1), DimNumberSpan(toks, firstAt)), 0 - nd, shut);
             }
             if (UnitIsN(b, toks, firstAt) == 0) {
                 return -1;
             }
-            return EmitNth(@out, code, DigitsValue(b, nome.Port.CellsAt(toks, firstAt + 1), nome.Port.CellsAt(toks, firstAt + 2)), TrailingB(b, toks, firstAt + 3, shut), shut);
+            return EmitNth(@out, code, DigitsValue(b, nome.Port.CellsAt(toks, firstAt + 1), DimNumberSpan(toks, firstAt)), TrailingB(b, toks, firstAt + 3, shut), shut);
         }
         return -1;
     }
@@ -1164,5 +1175,850 @@ public static class Selectors {
             i += 1;
         }
         return (acc * 2) + size;
+    }
+    internal static int OpWidth(nome.Port.Cells prog, int at) {
+        // How many cells the instruction at `at` occupies.
+        int op = nome.Port.CellsAt(prog, at);
+        if (op == OpUniversal()) {
+            return 1;
+        }
+        if (op == OpEnd()) {
+            return 1;
+        }
+        if (op == OpDescendant()) {
+            return 1;
+        }
+        if (op == OpChild()) {
+            return 1;
+        }
+        if (op == OpNext()) {
+            return 1;
+        }
+        if (op == OpLater()) {
+            return 1;
+        }
+        if (op == OpOr()) {
+            return 1;
+        }
+        if (op == OpAttr()) {
+            return 5;
+        }
+        if (op == OpNth()) {
+            return 4;
+        }
+        if (op == OpSub()) {
+            return 3 + nome.Port.CellsAt(prog, at + 2);
+        }
+        return 2;
+    }
+    internal static int IsCombinator(int op) {
+        if (op == OpDescendant()) {
+            return 1;
+        }
+        if (op == OpChild()) {
+            return 1;
+        }
+        if (op == OpNext()) {
+            return 1;
+        }
+        if (op == OpLater()) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int ScanCompounds(nome.Port.Cells bounds, nome.Port.Cells prog, int at) {
+        // The compound boundaries of the complex selector starting at `at`,
+        // as pairs: the combinator that precedes each compound, and where
+        // the compound's instructions begin. Answers how many there are.
+        int i = at;
+        int count = 0;
+        int more = 1;
+        nome.Port.CellsPush(bounds, -1);
+        nome.Port.CellsPush(bounds, at);
+        count = 1;
+        while (more == 1) {
+            int op = nome.Port.CellsAt(prog, i);
+            if (op == OpEnd()) {
+                more = 0;
+            } else if (op == OpOr()) {
+                more = 0;
+            } else if (IsCombinator(op) == 1) {
+                nome.Port.CellsPush(bounds, op);
+                nome.Port.CellsPush(bounds, i + 1);
+                count += 1;
+                i += 1;
+            } else {
+                i += OpWidth(prog, i);
+            }
+        }
+        return count;
+    }
+    internal static int TokTextAt(nome.Port.Cells toks, int t) {
+        // Where a token's TEXT starts, which is not where the token does:
+        // a hash spans its `#` and a string spans its quotes.
+        int k = nome.Port.CellsAt(toks, t);
+        int at = nome.Port.CellsAt(toks, t + 1);
+        if (k == Csstokens.CtHash()) {
+            return at + 1;
+        }
+        if (k == Csstokens.CtString()) {
+            return at + 1;
+        }
+        return at;
+    }
+    internal static int TokTextEnd(nome.Port.Cells toks, int t) {
+        int k = nome.Port.CellsAt(toks, t);
+        int at = nome.Port.CellsAt(toks, t + 1);
+        int span = nome.Port.CellsAt(toks, t + 2);
+        if (k == Csstokens.CtString()) {
+            return (at + span) - 1;
+        }
+        return at + span;
+    }
+    public static int TextMatches(nome.Port.Cells text, int at, int span, byte[] b, nome.Port.Cells toks, int t, int fold) {
+        // Does the arena run at `at` equal the token's text? `fold` folds
+        // ASCII case, which is what an HTML type selector and an `i` flag
+        // both want.
+        int from = TokTextAt(toks, t);
+        int to = TokTextEnd(toks, t);
+        int j = from;
+        int k = 0;
+        while (j < to) {
+            if (k >= span) {
+                return 0;
+            }
+            int a = FoldIf(nome.Port.CellsAt(text, at + k), fold);
+            int c = FoldIf(Csstokens.NameCp(b, j, to), fold);
+            if (a != c) {
+                return 0;
+            }
+            j = Csstokens.NameNext(b, j, to);
+            k += 1;
+        }
+        if (k != span) {
+            return 0;
+        }
+        return 1;
+    }
+    internal static int FoldIf(int c, int fold) {
+        if (fold == 0) {
+            return c;
+        }
+        return Lower(c);
+    }
+    public static int FindAttr(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] b, nome.Port.Cells toks, int el, int t) {
+        // The attribute record whose name is the token's text, or -1.
+        // ASCII case-insensitive, which is right for HTML and would not be
+        // for XML -- nome parses HTML.
+        int a = Dom.NodeAt(nodes, el, Dom.NfAttrs());
+        while (a >= 0) {
+            if (TextMatches(text, Dom.AttrAt(attrs, a, Dom.AfName()), Dom.AttrAt(attrs, a, Dom.AfNameSpan()), b, toks, t, 1) == 1) {
+                return a;
+            }
+            a = Dom.AttrAt(attrs, a, Dom.AfNext());
+        }
+        return -1;
+    }
+    internal static int WordAt(nome.Port.Cells text, int at, int span, int from) {
+        // Past a whitespace-separated word starting at `from`.
+        int j = from;
+        while (j < span) {
+            int c = nome.Port.CellsAt(text, at + j);
+            if (c == 32) {
+                return j;
+            }
+            if (c == 9) {
+                return j;
+            }
+            if (c == 10) {
+                return j;
+            }
+            if (c == 12) {
+                return j;
+            }
+            if (c == 13) {
+                return j;
+            }
+            j += 1;
+        }
+        return span;
+    }
+    internal static int WordStart(nome.Port.Cells text, int at, int span, int from) {
+        int j = from;
+        while (j < span) {
+            int c = nome.Port.CellsAt(text, at + j);
+            if (c != 32) {
+                if (c != 9) {
+                    if (c != 10) {
+                        if (c != 12) {
+                            if (c != 13) {
+                                return j;
+                            }
+                        }
+                    }
+                }
+            }
+            j += 1;
+        }
+        return span;
+    }
+    public static int HasWord(nome.Port.Cells text, int at, int span, byte[] b, nome.Port.Cells toks, int t, int fold) {
+        // Is the token's text one of the whitespace-separated words in the
+        // run? What `.cls` and `[a~=v]` both ask.
+        int j = WordStart(text, at, span, 0);
+        while (j < span) {
+            int e = WordAt(text, at, span, j);
+            if (TextMatches(text, at + j, e - j, b, toks, t, fold) == 1) {
+                return 1;
+            }
+            j = WordStart(text, at, span, e);
+        }
+        return 0;
+    }
+    internal static int AttrValueMatches(nome.Port.Cells text, int at, int span, byte[] b, nome.Port.Cells toks, int t, int op, int fold) {
+        // An attribute's value against the selector's, by operator.
+        // 
+        // AN EMPTY VALUE NEVER MATCHES `^=`, `$=` or `*=`, which the spec
+        // says explicitly -- without it `[a^=\
+        // \
+        // ]` would match everything
+        // and the rule would be a universal selector in disguise.
+        if (op == AtEqual()) {
+            return TextMatches(text, at, span, b, toks, t, fold);
+        }
+        if (op == AtIncludes()) {
+            return HasWord(text, at, span, b, toks, t, fold);
+        }
+        if (op == AtDash()) {
+            if (TextMatches(text, at, span, b, toks, t, fold) == 1) {
+                return 1;
+            }
+            return DashPrefix(text, at, span, b, toks, t, fold);
+        }
+        int tlen = TokenLength(b, toks, t);
+        if (tlen <= 0) {
+            return 0;
+        }
+        if (op == AtPrefix()) {
+            return RunAt(text, at, span, b, toks, t, 0, tlen, fold);
+        }
+        if (op == AtSuffix()) {
+            return RunAt(text, at, span, b, toks, t, span - tlen, tlen, fold);
+        }
+        if (op == AtSubstring()) {
+            int k = 0;
+            while ((k + tlen) <= span) {
+                if (RunAt(text, at, span, b, toks, t, k, tlen, fold) == 1) {
+                    return 1;
+                }
+                k += 1;
+            }
+            return 0;
+        }
+        return 0;
+    }
+    internal static int TokenLength(byte[] b, nome.Port.Cells toks, int t) {
+        // How many CHARACTERS a token's text is -- not bytes, and not the
+        // span, because an escape is more bytes than what it denotes.
+        int to = TokTextEnd(toks, t);
+        int j = TokTextAt(toks, t);
+        int k = 0;
+        while (j < to) {
+            k += 1;
+            j = Csstokens.NameNext(b, j, to);
+        }
+        return k;
+    }
+    internal static int RunAt(nome.Port.Cells text, int at, int span, byte[] b, nome.Port.Cells toks, int t, int off, int tlen, int fold) {
+        // Does the token's text sit at `off` in the run?
+        if (off < 0) {
+            return 0;
+        }
+        if ((off + tlen) > span) {
+            return 0;
+        }
+        return TextMatches(text, at + off, tlen, b, toks, t, fold);
+    }
+    internal static int DashPrefix(nome.Port.Cells text, int at, int span, byte[] b, nome.Port.Cells toks, int t, int fold) {
+        // `[lang|=\
+        // en
+        // \
+        // ]` also matches `en-GB`: the value, a hyphen, and
+        // anything. Which is the whole of language matching in CSS.
+        int tlen = TokenLength(b, toks, t);
+        if ((tlen + 1) >= (span + 1)) {
+            return 0;
+        }
+        if (nome.Port.CellsAt(text, at + tlen) != 45) {
+            return 0;
+        }
+        return RunAt(text, at, span, b, toks, t, 0, tlen, fold);
+    }
+    internal static int NextElement(nome.Port.Cells nodes, int el) {
+        int s = Dom.NodeAt(nodes, el, Dom.NfNext());
+        while (s >= 0) {
+            if (Dom.NodeAt(nodes, s, Dom.NfKind()) == Dom.NkElement()) {
+                return s;
+            }
+            s = Dom.NodeAt(nodes, s, Dom.NfNext());
+        }
+        return -1;
+    }
+    internal static int PrevElement(nome.Port.Cells nodes, int el) {
+        int s = Dom.NodeAt(nodes, el, Dom.NfPrev());
+        while (s >= 0) {
+            if (Dom.NodeAt(nodes, s, Dom.NfKind()) == Dom.NkElement()) {
+                return s;
+            }
+            s = Dom.NodeAt(nodes, s, Dom.NfPrev());
+        }
+        return -1;
+    }
+    internal static int FirstElement(nome.Port.Cells nodes, int parent) {
+        int c = Dom.FirstChild(nodes, parent);
+        while (c >= 0) {
+            if (Dom.NodeAt(nodes, c, Dom.NfKind()) == Dom.NkElement()) {
+                return c;
+            }
+            c = Dom.NodeAt(nodes, c, Dom.NfNext());
+        }
+        return -1;
+    }
+    internal static int SiblingIndex(nome.Port.Cells nodes, int el, int sameType, int fromEnd) {
+        // The element's one-based position among its siblings, counting
+        // only elements -- and only those of its own type when
+        // `same-type`. Counting from the end is `:nth-last-child`.
+        int tag = Dom.NodeAt(nodes, el, Dom.NfTag());
+        int s = StartSide(nodes, el, fromEnd);
+        int k = 1;
+        while (s >= 0) {
+            if (sameType == 0) {
+                k += 1;
+            } else if (Dom.NodeAt(nodes, s, Dom.NfTag()) == tag) {
+                k += 1;
+            }
+            s = StepSide(nodes, s, fromEnd);
+        }
+        return k;
+    }
+    internal static int StartSide(nome.Port.Cells nodes, int el, int fromEnd) {
+        if (fromEnd == 1) {
+            return NextElement(nodes, el);
+        }
+        return PrevElement(nodes, el);
+    }
+    internal static int StepSide(nome.Port.Cells nodes, int s, int fromEnd) {
+        if (fromEnd == 1) {
+            return NextElement(nodes, s);
+        }
+        return PrevElement(nodes, s);
+    }
+    internal static int NthMatches(int a, int bb, int index) {
+        // Does `index` satisfy An+B? With A zero it is an equality; with A
+        // non-zero, `(index - B)` must be a non-negative multiple.
+        if (a == 0) {
+            if (index == bb) {
+                return 1;
+            }
+            return 0;
+        }
+        int d = index - bb;
+        if (RemOf(d, a) == 0) {
+            if ((d / a) >= 0) {
+                return 1;
+            }
+        }
+        return 0;
+    }
+    internal static int RemOf(int d, int a) {
+        return d - (a * (d / a));
+    }
+    internal static int HasElementChild(nome.Port.Cells nodes, int el) {
+        if (FirstElement(nodes, el) >= 0) {
+            return 1;
+        }
+        return 0;
+    }
+    internal static int IsEmpty(nome.Port.Cells nodes, int el) {
+        // `:empty` -- no element children and no TEXT, not even whitespace.
+        // Comments do not count, which is the part people get wrong.
+        int c = Dom.FirstChild(nodes, el);
+        while (c >= 0) {
+            int k = Dom.NodeAt(nodes, c, Dom.NfKind());
+            if (k == Dom.NkElement()) {
+                return 0;
+            }
+            if (k == 2) {
+                if (Dom.NodeAt(nodes, c, Dom.NfSpan()) > 0) {
+                    return 0;
+                }
+            }
+            c = Dom.NodeAt(nodes, c, Dom.NfNext());
+        }
+        return 1;
+    }
+    internal static int PseudoMatches(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] b, nome.Port.Cells toks, int el, int code, int root) {
+        // A pseudo-class with no argument.
+        // 
+        // `:hover`, `:focus`, `:active`, `:target` and `:visited` answer
+        // NEVER, and that is a fact about print rather than a gap: there
+        // is no pointer, no focus ring and no history in a PDF. SPEC 4
+        // makes the boundary explicit; this is where it has a shape.
+        if (code == PsRoot()) {
+            if (el == root) {
+                return 1;
+            }
+            return 0;
+        }
+        if (code == PsEmpty()) {
+            return IsEmpty(nodes, el);
+        }
+        if (code == PsFirstChild()) {
+            if (PrevElement(nodes, el) < 0) {
+                return 1;
+            }
+            return 0;
+        }
+        if (code == PsLastChild()) {
+            if (NextElement(nodes, el) < 0) {
+                return 1;
+            }
+            return 0;
+        }
+        if (code == PsOnlyChild()) {
+            if (PrevElement(nodes, el) < 0) {
+                if (NextElement(nodes, el) < 0) {
+                    return 1;
+                }
+            }
+            return 0;
+        }
+        if (code == PsFirstOfType()) {
+            if (SiblingIndex(nodes, el, 1, 0) == 1) {
+                return 1;
+            }
+            return 0;
+        }
+        if (code == PsLastOfType()) {
+            if (SiblingIndex(nodes, el, 1, 1) == 1) {
+                return 1;
+            }
+            return 0;
+        }
+        if (code == PsOnlyOfType()) {
+            if (SiblingIndex(nodes, el, 1, 0) == 1) {
+                if (SiblingIndex(nodes, el, 1, 1) == 1) {
+                    return 1;
+                }
+            }
+            return 0;
+        }
+        if (code == PsNever()) {
+            return 0;
+        }
+        if (code >= PsBefore()) {
+            return 0;
+        }
+        if (code == PsLink()) {
+            return IsLink(nodes, attrs, text, el);
+        }
+        if (code == PsAnyLink()) {
+            return IsLink(nodes, attrs, text, el);
+        }
+        if (code == PsEnabled()) {
+            return EnabledIsh(nodes, attrs, text, el, 1);
+        }
+        if (code == PsDisabled()) {
+            return EnabledIsh(nodes, attrs, text, el, 0);
+        }
+        if (code == PsChecked()) {
+            return HasPlainAttr(nodes, attrs, text, el, 99, 104, 101, 99, 107, 101, 100, -1);
+        }
+        if (code == PsScope()) {
+            if (el == root) {
+                return 1;
+            }
+            return 0;
+        }
+        return 0;
+    }
+    internal static int HasPlainAttr(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el, int a, int c, int d, int e, int f, int g, int h, int j) {
+        // Is an attribute of this literal name present? Up to seven bytes,
+        // which covers `href`, `checked` and `disabled`.
+        int at = Dom.NodeAt(nodes, el, Dom.NfAttrs());
+        while (at >= 0) {
+            if (ArenaNameIs(text, Dom.AttrAt(attrs, at, Dom.AfName()), Dom.AttrAt(attrs, at, Dom.AfNameSpan()), a, c, d, e, f, g, h, j) == 1) {
+                return 1;
+            }
+            at = Dom.AttrAt(attrs, at, Dom.AfNext());
+        }
+        return 0;
+    }
+    internal static int ArenaByteEq(nome.Port.Cells text, int at, int span, int k, int want) {
+        // Byte `k` of the run, against `want`. Out of range is a mismatch,
+        // and `want` of -1 is a padding slot that must be past the end.
+        if (want < 0) {
+            if (k >= span) {
+                return 1;
+            }
+            return 0;
+        }
+        if (k >= span) {
+            return 0;
+        }
+        if (nome.Port.CellsAt(text, at + k) != want) {
+            return 0;
+        }
+        return 1;
+    }
+    internal static int ArenaNameIs(nome.Port.Cells text, int at, int span, int a, int c, int d, int e, int f, int g, int h, int j) {
+        // Is the arena run this literal name? Up to EIGHT bytes, padded
+        // with -1, and the padding is checked as "past the end" rather
+        // than ignored.
+        // 
+        // The first version inferred the length from which arguments were
+        // -1 and only spanned four to seven, so `id` could not be written
+        // at all and `disabled` did not fit. Every id selector silently
+        // matched nothing.
+        if (ArenaByteEq(text, at, span, 0, a) == 0) {
+            return 0;
+        }
+        if (ArenaByteEq(text, at, span, 1, c) == 0) {
+            return 0;
+        }
+        if (ArenaByteEq(text, at, span, 2, d) == 0) {
+            return 0;
+        }
+        if (ArenaByteEq(text, at, span, 3, e) == 0) {
+            return 0;
+        }
+        if (ArenaByteEq(text, at, span, 4, f) == 0) {
+            return 0;
+        }
+        if (ArenaByteEq(text, at, span, 5, g) == 0) {
+            return 0;
+        }
+        if (ArenaByteEq(text, at, span, 6, h) == 0) {
+            return 0;
+        }
+        if (ArenaByteEq(text, at, span, 7, j) == 0) {
+            return 0;
+        }
+        if (span > 8) {
+            return 0;
+        }
+        return 1;
+    }
+    internal static int IsLink(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el) {
+        // AN `a` OR AN `area` WITH AN `href`, and nothing else. A `<link>`
+        // in the head has an href and is not one -- `:link` matches the
+        // source anchor of a hyperlink, which a `<link>` is not.
+        // 
+        // `:link` and `:any-link` agree here, because `:visited` can never
+        // be true in print: a document has no history.
+        int tag = Dom.NodeAt(nodes, el, Dom.NfTag());
+        if (tag != Tags.TagA()) {
+            if (tag != Tags.TagArea()) {
+                return 0;
+            }
+        }
+        return HasPlainAttr(nodes, attrs, text, el, 104, 114, 101, 102, -1, -1, -1, -1);
+    }
+    internal static int IsFormControl(int tag) {
+        // The elements `:enabled` and `:disabled` apply to. An anchor is
+        // not one of them -- it can be neither enabled nor disabled, so
+        // both pseudo-classes are false for it rather than one being true.
+        if (tag == Tags.TagButton()) {
+            return 1;
+        }
+        if (tag == Tags.TagInput()) {
+            return 1;
+        }
+        if (tag == Tags.TagSelect()) {
+            return 1;
+        }
+        if (tag == Tags.TagTextarea()) {
+            return 1;
+        }
+        if (tag == Tags.TagOptgroup()) {
+            return 1;
+        }
+        if (tag == Tags.TagOption()) {
+            return 1;
+        }
+        if (tag == Tags.TagFieldset()) {
+            return 1;
+        }
+        return 0;
+    }
+    internal static int EnabledIsh(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el, int want) {
+        if (IsFormControl(Dom.NodeAt(nodes, el, Dom.NfTag())) == 0) {
+            return 0;
+        }
+        int dis = HasPlainAttr(nodes, attrs, text, el, 100, 105, 115, 97, 98, 108, 101, 100);
+        if (want == 1) {
+            if (dis == 0) {
+                return 1;
+            }
+            return 0;
+        }
+        return dis;
+    }
+    public static int MatchCompound(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] b, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells bounds, int at, int el, int root) {
+        // Every simple selector of one compound, against one element.
+        int i = at;
+        int more = 1;
+        while (more == 1) {
+            int op = nome.Port.CellsAt(prog, i);
+            if (op == OpEnd()) {
+                more = 0;
+            } else if (op == OpOr()) {
+                more = 0;
+            } else if (IsCombinator(op) == 1) {
+                more = 0;
+            } else {
+                if (SimpleMatches(nodes, attrs, text, b, toks, prog, bounds, i, el, root) == 0) {
+                    return 0;
+                }
+                i += OpWidth(prog, i);
+            }
+        }
+        return 1;
+    }
+    internal static int SimpleMatches(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] b, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells bounds, int i, int el, int root) {
+        int op = nome.Port.CellsAt(prog, i);
+        if (op == OpUniversal()) {
+            return 1;
+        }
+        if (op == OpType()) {
+            return TextMatches(text, Dom.NodeAt(nodes, el, Dom.NfStart()), Dom.NodeAt(nodes, el, Dom.NfSpan()), b, toks, nome.Port.CellsAt(prog, i + 1), 1);
+        }
+        if (op == OpId()) {
+            int a = FindAttrNamed(nodes, attrs, text, el, 105, 100, -1, -1, -1, -1, -1, -1);
+            if (a < 0) {
+                return 0;
+            }
+            return TextMatches(text, Dom.AttrAt(attrs, a, Dom.AfValue()), Dom.AttrAt(attrs, a, Dom.AfValueSpan()), b, toks, nome.Port.CellsAt(prog, i + 1), 0);
+        }
+        if (op == OpClass()) {
+            int a = FindAttrNamed(nodes, attrs, text, el, 99, 108, 97, 115, 115, -1, -1, -1);
+            if (a < 0) {
+                return 0;
+            }
+            return HasWord(text, Dom.AttrAt(attrs, a, Dom.AfValue()), Dom.AttrAt(attrs, a, Dom.AfValueSpan()), b, toks, nome.Port.CellsAt(prog, i + 1), 0);
+        }
+        if (op == OpAttr()) {
+            int a = FindAttr(nodes, attrs, text, b, toks, el, nome.Port.CellsAt(prog, i + 1));
+            if (a < 0) {
+                return 0;
+            }
+            if (nome.Port.CellsAt(prog, i + 2) == AtExists()) {
+                return 1;
+            }
+            return AttrValueMatches(text, Dom.AttrAt(attrs, a, Dom.AfValue()), Dom.AttrAt(attrs, a, Dom.AfValueSpan()), b, toks, nome.Port.CellsAt(prog, i + 3), nome.Port.CellsAt(prog, i + 2), FlagFold(nome.Port.CellsAt(prog, i + 4)));
+        }
+        if (op == OpPseudo()) {
+            return PseudoMatches(nodes, attrs, text, b, toks, el, nome.Port.CellsAt(prog, i + 1), root);
+        }
+        if (op == OpNth()) {
+            return NthOp(nodes, prog, i, el);
+        }
+        if (op == OpLang()) {
+            return LangMatches(nodes, attrs, text, b, toks, el, nome.Port.CellsAt(prog, i + 1));
+        }
+        if (op == OpSub()) {
+            return SubMatches(nodes, attrs, text, b, toks, prog, bounds, i, el, root);
+        }
+        return 0;
+    }
+    internal static int FlagFold(int flag) {
+        // The `i` flag folds ASCII case; `s` and absence do not. HTML has
+        // attributes that fold by default and nome does not model them --
+        // the corpus's cases all say `i` when they mean it.
+        if (flag == 1) {
+            return 1;
+        }
+        return 0;
+    }
+    internal static int FindAttrNamed(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el, int a, int c, int d, int e, int f, int g, int h, int j) {
+        int at = Dom.NodeAt(nodes, el, Dom.NfAttrs());
+        while (at >= 0) {
+            if (ArenaNameIs(text, Dom.AttrAt(attrs, at, Dom.AfName()), Dom.AttrAt(attrs, at, Dom.AfNameSpan()), a, c, d, e, f, g, h, j) == 1) {
+                return at;
+            }
+            at = Dom.AttrAt(attrs, at, Dom.AfNext());
+        }
+        return -1;
+    }
+    internal static int NthOp(nome.Port.Cells nodes, nome.Port.Cells prog, int i, int el) {
+        int code = nome.Port.CellsAt(prog, i + 1);
+        int a = nome.Port.CellsAt(prog, i + 2);
+        int bb = nome.Port.CellsAt(prog, i + 3);
+        if (code == PsNthChild()) {
+            return NthMatches(a, bb, SiblingIndex(nodes, el, 0, 0));
+        }
+        if (code == PsNthLastChild()) {
+            return NthMatches(a, bb, SiblingIndex(nodes, el, 0, 1));
+        }
+        if (code == PsNthOfType()) {
+            return NthMatches(a, bb, SiblingIndex(nodes, el, 1, 0));
+        }
+        return NthMatches(a, bb, SiblingIndex(nodes, el, 1, 1));
+    }
+    internal static int LangMatches(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] b, nome.Port.Cells toks, int el, int t) {
+        // `:lang(en)` matches `en` and `en-GB`, and INHERITS -- an element
+        // with no `lang` takes its nearest ancestor's, which is the whole
+        // reason the attribute exists.
+        int e = el;
+        while (e >= 0) {
+            int a = FindAttrNamed(nodes, attrs, text, e, 108, 97, 110, 103, -1, -1, -1, -1);
+            if (a >= 0) {
+                if (TextMatches(text, Dom.AttrAt(attrs, a, Dom.AfValue()), Dom.AttrAt(attrs, a, Dom.AfValueSpan()), b, toks, t, 1) == 1) {
+                    return 1;
+                }
+                return DashPrefix(text, Dom.AttrAt(attrs, a, Dom.AfValue()), Dom.AttrAt(attrs, a, Dom.AfValueSpan()), b, toks, t, 1);
+            }
+            e = Dom.NodeAt(nodes, e, Dom.NfParent());
+        }
+        return 0;
+    }
+    internal static int MatchFrom(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] b, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells bounds, int @base, int k, int el, int root) {
+        // Compound `k` against `el`, and everything to its LEFT against
+        // whatever the combinator allows.
+        // 
+        // The descendant and sibling cases BACKTRACK -- `a b` must try
+        // every ancestor, because the first `a` found need not be the one
+        // that satisfies the rest. That is the only backtracking in
+        // selector matching, and it is why the walk is a recursion rather
+        // than a loop.
+        int start = nome.Port.CellsAt(bounds, @base + ((k * 2) + 1));
+        if (MatchCompound(nodes, attrs, text, b, toks, prog, bounds, start, el, root) == 0) {
+            return 0;
+        }
+        if (k == 0) {
+            return 1;
+        }
+        int comb = nome.Port.CellsAt(bounds, @base + (k * 2));
+        if (comb == OpChild()) {
+            int p = Dom.NodeAt(nodes, el, Dom.NfParent());
+            if (p < 0) {
+                return 0;
+            }
+            if (Dom.NodeAt(nodes, p, Dom.NfKind()) != Dom.NkElement()) {
+                return 0;
+            }
+            return MatchFrom(nodes, attrs, text, b, toks, prog, bounds, @base, k - 1, p, root);
+        }
+        if (comb == OpNext()) {
+            int s = PrevElement(nodes, el);
+            if (s < 0) {
+                return 0;
+            }
+            return MatchFrom(nodes, attrs, text, b, toks, prog, bounds, @base, k - 1, s, root);
+        }
+        if (comb == OpLater()) {
+            int s = PrevElement(nodes, el);
+            while (s >= 0) {
+                if (MatchFrom(nodes, attrs, text, b, toks, prog, bounds, @base, k - 1, s, root) == 1) {
+                    return 1;
+                }
+                s = PrevElement(nodes, s);
+            }
+            return 0;
+        }
+        int anc = Dom.NodeAt(nodes, el, Dom.NfParent());
+        while (anc >= 0) {
+            if (Dom.NodeAt(nodes, anc, Dom.NfKind()) == Dom.NkElement()) {
+                if (MatchFrom(nodes, attrs, text, b, toks, prog, bounds, @base, k - 1, anc, root) == 1) {
+                    return 1;
+                }
+            }
+            anc = Dom.NodeAt(nodes, anc, Dom.NfParent());
+        }
+        return 0;
+    }
+    public static int MatchComplex(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] b, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells bounds, int at, int el, int root) {
+        int @base = nome.Port.CellsLen(bounds);
+        int count = ScanCompounds(bounds, prog, at);
+        int r = MatchFrom(nodes, attrs, text, b, toks, prog, bounds, @base, count - 1, el, root);
+        nome.Port.CellsDrop(bounds, @base);
+        return r;
+    }
+    public static int MatchList(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] b, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells bounds, int at, int stop, int el, int root) {
+        // A comma-separated list: any one matching is a match.
+        int i = at;
+        int more = 1;
+        while (more == 1) {
+            if (MatchComplex(nodes, attrs, text, b, toks, prog, bounds, i, el, root) == 1) {
+                return 1;
+            }
+            int nxt = NextAlternative(prog, i, stop);
+            if (nxt < 0) {
+                more = 0;
+            } else {
+                i = nxt;
+            }
+        }
+        return 0;
+    }
+    internal static int NextAlternative(nome.Port.Cells prog, int at, int stop) {
+        int i = at;
+        while (i < stop) {
+            int op = nome.Port.CellsAt(prog, i);
+            if (op == OpEnd()) {
+                return -1;
+            }
+            if (op == OpOr()) {
+                return i + 1;
+            }
+            i += OpWidth(prog, i);
+        }
+        return -1;
+    }
+    internal static int SubMatches(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] b, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells bounds, int i, int el, int root) {
+        // `:not(…)`, `:is(…)`, `:where(…)`, `:has(…)`. The nested program
+        // sits INLINE after its length, so this is a match against a
+        // sub-range of the same run.
+        int code = nome.Port.CellsAt(prog, i + 1);
+        int sublen = nome.Port.CellsAt(prog, i + 2);
+        int from = i + 3;
+        int stop = (i + 3) + sublen;
+        if (code == PsHas()) {
+            return HasMatches(nodes, attrs, text, b, toks, prog, bounds, from, stop, el, root);
+        }
+        int r = MatchList(nodes, attrs, text, b, toks, prog, bounds, from, stop, el, root);
+        if (code == PsNot()) {
+            if (r == 1) {
+                return 0;
+            }
+            return 1;
+        }
+        return r;
+    }
+    internal static int HasMatches(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] b, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells bounds, int from, int stop, int el, int root) {
+        // `:has(x)` -- does any DESCENDANT match? The argument is relative,
+        // and nome reads it as a descendant search, which is the common
+        // case and the only one the corpus asks for.
+        // 
+        // This is the one selector that looks DOWN, and the reason `:has`
+        // was resisted for twenty years: a matcher that is right-to-left
+        // everywhere else has to walk a subtree here.
+        int c = Dom.FirstChild(nodes, el);
+        while (c >= 0) {
+            if (Dom.NodeAt(nodes, c, Dom.NfKind()) == Dom.NkElement()) {
+                if (MatchList(nodes, attrs, text, b, toks, prog, bounds, from, stop, c, root) == 1) {
+                    return 1;
+                }
+                if (HasMatches(nodes, attrs, text, b, toks, prog, bounds, from, stop, c, root) == 1) {
+                    return 1;
+                }
+            }
+            c = Dom.NodeAt(nodes, c, Dom.NfNext());
+        }
+        return 0;
+    }
+    public static int Matches(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] b, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells bounds, int el, int root) {
+        // Does this element match the compiled selector? The entry point.
+        return MatchList(nodes, attrs, text, b, toks, prog, bounds, 0, nome.Port.CellsLen(prog), el, root);
     }
 }

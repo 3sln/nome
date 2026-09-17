@@ -14,7 +14,16 @@
   (:require [nome.lang :refer [I32 Blob Cells]]
             [nome.port :refer [blob-u8 cells-len cells-at cells-push
                                cells-drop cells-set]]
-            [nome.csstokens :refer [ct-ident ct-function ct-hash ct-string
+            [nome.dom :refer [nk-element nf-kind nf-start nf-span nf-parent
+                              nf-first nf-last nf-next nf-prev nf-attrs
+                              nf-tag nf-ns ns-html node-at attr-at af-name
+                              af-name-span af-value af-value-span af-next
+                              first-child]]
+            [nome.tags :refer [tag-a tag-area tag-button tag-input tag-select
+                               tag-textarea tag-optgroup tag-option
+                               tag-fieldset]]
+            [nome.csstokens :refer [name-cp name-next
+                                    ct-ident ct-function ct-hash ct-string
                                     ct-delim ct-number ct-dimension
                                     ct-whitespace ct-colon ct-comma
                                     ct-lbracket ct-rbracket ct-rparen
@@ -34,6 +43,7 @@
 (declarefn compound)
 (declarefn lang-arg)
 (declarefn unit-ndash)
+(declarefn dim-number-span)
 (declarefn attr-name-at)
 (declarefn element-code)
 (declarefn pseudo-code-or-element)
@@ -41,6 +51,36 @@
 (declarefn past-bar)
 (declarefn slotted-arg)
 (declarefn balanced-end)
+(declarefn fold-if)
+(declarefn word-at)
+(declarefn word-start)
+(declarefn tok-text-at)
+(declarefn tok-text-end)
+(declarefn token-length)
+(declarefn run-at)
+(declarefn dash-prefix)
+(declarefn start-side)
+(declarefn step-side)
+(declarefn rem-of)
+(declarefn next-element)
+(declarefn prev-element)
+(declarefn first-element)
+(declarefn has-plain-attr)
+(declarefn arena-name-is)
+(declarefn arena-byte-eq)
+(declarefn is-link)
+(declarefn enabled-ish)
+(declarefn is-form-control)
+(declarefn is-empty)
+(declarefn sibling-index)
+(declarefn simple-matches)
+(declarefn flag-fold)
+(declarefn find-attr-named)
+(declarefn nth-op)
+(declarefn lang-matches)
+(declarefn sub-matches)
+(declarefn nth-matches)
+(declarefn pseudo-matches)
 
 ;; ------------------------------------------------------------- the opcodes
 ;;
@@ -196,7 +236,7 @@
     (if (== (delim-is b toks i 42) 1) (return (at-substring)))
     (return -1)))
 
-(defn ^I32 op-width [^I32 op]
+(defn ^I32 attr-op-tokens [^I32 op]
   (comment "How many tokens the operator took: one for `=`, two otherwise.")
   (if (== op (at-equal))
     (return 1))
@@ -290,7 +330,7 @@
       (let [^I32 op (attr-op b toks after n)]
         (if (< op 0)
           (return -1))
-        (let [^I32 val (nospace toks (+ after (* 3 (op-width op))) n)]
+        (let [^I32 val (nospace toks (+ after (* 3 (attr-op-tokens op))) n)]
           (if (>= val n)
             (return -1))
           (if (== (value-ok (cells-at toks val)) 0)
@@ -687,6 +727,16 @@
     (return -1))
   (return 0))
 
+(defn ^I32 dim-number-span [^Cells toks ^I32 i]
+  (comment "A dimension's NUMERIC part, which is the token's span less its")
+  (comment "unit's. `4n-1` spans four characters and its number is one --")
+  (comment "reading the whole span for digits gives 41, because `digits-value`")
+  (comment "skips the letters and keeps accumulating.")
+  (let [^I32 u (+ i 3)]
+    (if (!= (cells-at toks u) 27)
+      (return (cells-at toks (+ i 2))))
+    (return (- (cells-at toks (+ i 2)) (cells-at toks (+ u 2))))))
+
 (defn ^I32 unit-ndash [^Blob b ^Cells toks ^I32 i]
   (comment "If a dimension's unit is `n-` and then digits, those digits.")
   (comment "Zero otherwise. `4n-1` has unit `n-1`, and the 1 is the B.")
@@ -777,13 +827,13 @@
                     (return (emit-nth out code
                                       (digits-value b
                                         (cells-at toks (+ first-at 1))
-                                        (cells-at toks (+ first-at 2)))
+                                        (dim-number-span toks first-at))
                                       (- 0 nd) shut)))))
             (if (== (unit-is-n b toks first-at) 0)
               (return -1))
             (return (emit-nth out code
                               (digits-value b (cells-at toks (+ first-at 1))
-                                            (cells-at toks (+ first-at 2)))
+                                            (dim-number-span toks first-at))
                               (trailing-b b toks (+ first-at 3) shut)
                               shut))))
       (return -1))))
@@ -915,3 +965,727 @@
       (do (set acc (+ (* acc 31) (cells-at out i)))
           (set i (+ i 1))))
     (return (+ (* acc 2) size))))
+
+;; ============================================================ the matching
+;;
+;; Right to left, which is the whole reason a browser can style a large
+;; document: `div p` asks "is this a `p`?" first and looks for a `div`
+;; ancestor only if it is. Left to right would ask every `div` to search its
+;; subtree.
+;;
+;; The compiled program is emitted left to right, so the matcher SCANS THE
+;; COMPOUND BOUNDARIES once into a `Cells` and then walks that backwards. A
+;; variable-width instruction stream cannot be read backwards without knowing
+;; where the instructions start.
+
+(defn ^I32 op-width [^Cells prog ^I32 at]
+  (comment "How many cells the instruction at `at` occupies.")
+  (let [^I32 op (cells-at prog at)]
+    (if (== op (op-universal)) (return 1))
+    (if (== op (op-end)) (return 1))
+    (if (== op (op-descendant)) (return 1))
+    (if (== op (op-child)) (return 1))
+    (if (== op (op-next)) (return 1))
+    (if (== op (op-later)) (return 1))
+    (if (== op (op-or)) (return 1))
+    (if (== op (op-attr)) (return 5))
+    (if (== op (op-nth)) (return 4))
+    (if (== op (op-sub)) (return (+ 3 (cells-at prog (+ at 2)))))
+    (return 2)))
+
+(defn ^I32 is-combinator [^I32 op]
+  (if (== op (op-descendant)) (return 1))
+  (if (== op (op-child)) (return 1))
+  (if (== op (op-next)) (return 1))
+  (if (== op (op-later)) (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 scan-compounds [^:mut ^Cells bounds ^Cells prog ^I32 at]
+  (comment "The compound boundaries of the complex selector starting at `at`,")
+  (comment "as pairs: the combinator that precedes each compound, and where")
+  (comment "the compound's instructions begin. Answers how many there are.")
+  (let [^:mut ^I32 i at
+        ^:mut ^I32 count 0
+        ^:mut ^I32 more 1]
+    (cells-push bounds -1)
+    (cells-push bounds at)
+    (set count 1)
+    (while (== more 1)
+      (let [^I32 op (cells-at prog i)]
+        (if (== op (op-end))
+          (set more 0)
+          (if (== op (op-or))
+            (set more 0)
+            (if (== (is-combinator op) 1)
+              (do (cells-push bounds op)
+                  (cells-push bounds (+ i 1))
+                  (set count (+ count 1))
+                  (set i (+ i 1)))
+              (set i (+ i (op-width prog i))))))))
+    (return count)))
+
+;; ------------------------------------------------- comparing text to a token
+;;
+;; A DOM string is codepoints in the text arena; a selector's is a span of CSS
+;; source with escapes still in it. So the comparison decodes one side as it
+;; goes rather than materialising either -- which is the same reason the
+;; tokenizer hands out spans in the first place.
+
+(defn ^I32 tok-text-at [^Cells toks ^I32 t]
+  (comment "Where a token's TEXT starts, which is not where the token does:")
+  (comment "a hash spans its `#` and a string spans its quotes.")
+  (let [^I32 k (cells-at toks t)
+        ^I32 at (cells-at toks (+ t 1))]
+    (if (== k (ct-hash))
+      (return (+ at 1)))
+    (if (== k (ct-string))
+      (return (+ at 1)))
+    (return at)))
+
+(defn ^I32 tok-text-end [^Cells toks ^I32 t]
+  (let [^I32 k (cells-at toks t)
+        ^I32 at (cells-at toks (+ t 1))
+        ^I32 span (cells-at toks (+ t 2))]
+    (if (== k (ct-string))
+      (return (- (+ at span) 1)))
+    (return (+ at span))))
+
+(defn ^:pub ^I32 text-matches [^Cells text ^I32 at ^I32 span ^Blob b
+                               ^Cells toks ^I32 t ^I32 fold]
+  (comment "Does the arena run at `at` equal the token's text? `fold` folds")
+  (comment "ASCII case, which is what an HTML type selector and an `i` flag")
+  (comment "both want.")
+  (let [^I32 from (tok-text-at toks t)
+        ^I32 to (tok-text-end toks t)
+        ^:mut ^I32 j from
+        ^:mut ^I32 k 0]
+    (while (< j to)
+      (do (if (>= k span)
+            (return 0))
+          (let [^I32 a (fold-if (cells-at text (+ at k)) fold)
+                ^I32 c (fold-if (name-cp b j to) fold)]
+            (if (!= a c)
+              (return 0)))
+          (set j (name-next b j to))
+          (set k (+ k 1))))
+    (if (!= k span)
+      (return 0))
+    (return 1)))
+
+(defn ^I32 fold-if [^I32 c ^I32 fold]
+  (if (== fold 0)
+    (return c))
+  (return (lower c)))
+
+;; ------------------------------------------------------------- attributes
+
+(defn ^:pub ^I32 find-attr [^Cells nodes ^Cells attrs ^Cells text ^Blob b
+                            ^Cells toks ^I32 el ^I32 t]
+  (comment "The attribute record whose name is the token's text, or -1.")
+  (comment "ASCII case-insensitive, which is right for HTML and would not be")
+  (comment "for XML -- nome parses HTML.")
+  (let [^:mut ^I32 a (node-at nodes el (nf-attrs))]
+    (while (>= a 0)
+      (do (if (== (text-matches text (attr-at attrs a (af-name))
+                                (attr-at attrs a (af-name-span))
+                                b toks t 1) 1)
+            (return a))
+          (set a (attr-at attrs a (af-next)))))
+    (return -1)))
+
+(defn ^I32 word-at [^Cells text ^I32 at ^I32 span ^I32 from]
+  (comment "Past a whitespace-separated word starting at `from`.")
+  (let [^:mut ^I32 j from]
+    (while (< j span)
+      (do (let [^I32 c (cells-at text (+ at j))]
+            (if (== c 32) (return j))
+            (if (== c 9) (return j))
+            (if (== c 10) (return j))
+            (if (== c 12) (return j))
+            (if (== c 13) (return j)))
+          (set j (+ j 1))))
+    (return span)))
+
+(defn ^I32 word-start [^Cells text ^I32 at ^I32 span ^I32 from]
+  (let [^:mut ^I32 j from]
+    (while (< j span)
+      (do (let [^I32 c (cells-at text (+ at j))]
+            (if (!= c 32)
+              (if (!= c 9)
+                (if (!= c 10)
+                  (if (!= c 12)
+                    (if (!= c 13)
+                      (return j)))))))
+          (set j (+ j 1))))
+    (return span)))
+
+(defn ^:pub ^I32 has-word [^Cells text ^I32 at ^I32 span ^Blob b ^Cells toks
+                           ^I32 t ^I32 fold]
+  (comment "Is the token's text one of the whitespace-separated words in the")
+  (comment "run? What `.cls` and `[a~=v]` both ask.")
+  (let [^:mut ^I32 j (word-start text at span 0)]
+    (while (< j span)
+      (let [^I32 e (word-at text at span j)]
+        (if (== (text-matches text (+ at j) (- e j) b toks t fold) 1)
+          (return 1))
+        (set j (word-start text at span e))))
+    (return 0)))
+
+;; ---------------------------------------------------- the simple selectors
+
+(defn ^I32 attr-value-matches [^Cells text ^I32 at ^I32 span ^Blob b
+                               ^Cells toks ^I32 t ^I32 op ^I32 fold]
+  (comment "An attribute's value against the selector's, by operator.")
+  (comment "")
+  (comment "AN EMPTY VALUE NEVER MATCHES `^=`, `$=` or `*=`, which the spec")
+  (comment "says explicitly -- without it `[a^=\\"\\"]` would match everything")
+  (comment "and the rule would be a universal selector in disguise.")
+  (if (== op (at-equal))
+    (return (text-matches text at span b toks t fold)))
+  (if (== op (at-includes))
+    (return (has-word text at span b toks t fold)))
+  (if (== op (at-dash))
+    (do (if (== (text-matches text at span b toks t fold) 1)
+          (return 1))
+        (return (dash-prefix text at span b toks t fold))))
+  (let [^I32 tlen (token-length b toks t)]
+    (if (<= tlen 0)
+      (return 0))
+    (if (== op (at-prefix))
+      (return (run-at text at span b toks t 0 tlen fold)))
+    (if (== op (at-suffix))
+      (return (run-at text at span b toks t (- span tlen) tlen fold)))
+    (if (== op (at-substring))
+      (let [^:mut ^I32 k 0]
+        (while (<= (+ k tlen) span)
+          (do (if (== (run-at text at span b toks t k tlen fold) 1)
+                (return 1))
+              (set k (+ k 1))))
+        (return 0)))
+    (return 0)))
+
+(defn ^I32 token-length [^Blob b ^Cells toks ^I32 t]
+  (comment "How many CHARACTERS a token's text is -- not bytes, and not the")
+  (comment "span, because an escape is more bytes than what it denotes.")
+  (let [^I32 to (tok-text-end toks t)
+        ^:mut ^I32 j (tok-text-at toks t)
+        ^:mut ^I32 k 0]
+    (while (< j to)
+      (do (set k (+ k 1))
+          (set j (name-next b j to))))
+    (return k)))
+
+(defn ^I32 run-at [^Cells text ^I32 at ^I32 span ^Blob b ^Cells toks ^I32 t
+                   ^I32 off ^I32 tlen ^I32 fold]
+  (comment "Does the token's text sit at `off` in the run?")
+  (if (< off 0)
+    (return 0))
+  (if (> (+ off tlen) span)
+    (return 0))
+  (return (text-matches text (+ at off) tlen b toks t fold)))
+
+(defn ^I32 dash-prefix [^Cells text ^I32 at ^I32 span ^Blob b ^Cells toks
+                        ^I32 t ^I32 fold]
+  (comment "`[lang|=\\"en\\"]` also matches `en-GB`: the value, a hyphen, and")
+  (comment "anything. Which is the whole of language matching in CSS.")
+  (let [^I32 tlen (token-length b toks t)]
+    (if (>= (+ tlen 1) (+ span 1))
+      (return 0))
+    (if (!= (cells-at text (+ at tlen)) 45)
+      (return 0))
+    (return (run-at text at span b toks t 0 tlen fold))))
+
+;; ------------------------------------------------------- the tree questions
+
+(defn ^I32 next-element [^Cells nodes ^I32 el]
+  (let [^:mut ^I32 s (node-at nodes el (nf-next))]
+    (while (>= s 0)
+      (do (if (== (node-at nodes s (nf-kind)) (nk-element))
+            (return s))
+          (set s (node-at nodes s (nf-next)))))
+    (return -1)))
+
+(defn ^I32 prev-element [^Cells nodes ^I32 el]
+  (let [^:mut ^I32 s (node-at nodes el (nf-prev))]
+    (while (>= s 0)
+      (do (if (== (node-at nodes s (nf-kind)) (nk-element))
+            (return s))
+          (set s (node-at nodes s (nf-prev)))))
+    (return -1)))
+
+(defn ^I32 first-element [^Cells nodes ^I32 parent]
+  (let [^:mut ^I32 c (first-child nodes parent)]
+    (while (>= c 0)
+      (do (if (== (node-at nodes c (nf-kind)) (nk-element))
+            (return c))
+          (set c (node-at nodes c (nf-next)))))
+    (return -1)))
+
+(defn ^I32 sibling-index [^Cells nodes ^I32 el ^I32 same-type ^I32 from-end]
+  (comment "The element's one-based position among its siblings, counting")
+  (comment "only elements -- and only those of its own type when")
+  (comment "`same-type`. Counting from the end is `:nth-last-child`.")
+  (let [^I32 tag (node-at nodes el (nf-tag))
+        ^:mut ^I32 s (start-side nodes el from-end)
+        ^:mut ^I32 k 1]
+    (while (>= s 0)
+      (do (if (== same-type 0)
+            (set k (+ k 1))
+            (if (== (node-at nodes s (nf-tag)) tag)
+              (set k (+ k 1))))
+          (set s (step-side nodes s from-end))))
+    (return k)))
+
+(defn ^I32 start-side [^Cells nodes ^I32 el ^I32 from-end]
+  (if (== from-end 1)
+    (return (next-element nodes el)))
+  (return (prev-element nodes el)))
+
+(defn ^I32 step-side [^Cells nodes ^I32 s ^I32 from-end]
+  (if (== from-end 1)
+    (return (next-element nodes s)))
+  (return (prev-element nodes s)))
+
+(defn ^I32 nth-matches [^I32 a ^I32 bb ^I32 index]
+  (comment "Does `index` satisfy An+B? With A zero it is an equality; with A")
+  (comment "non-zero, `(index - B)` must be a non-negative multiple.")
+  (if (== a 0)
+    (do (if (== index bb) (return 1))
+        (return 0)))
+  (let [^I32 d (- index bb)]
+    (if (== (rem-of d a) 0)
+      (do (if (>= (quot d a) 0)
+            (return 1))))
+    (return 0)))
+
+(defn ^I32 rem-of [^I32 d ^I32 a]
+  (return (- d (* a (quot d a)))))
+
+(defn ^I32 has-element-child [^Cells nodes ^I32 el]
+  (if (>= (first-element nodes el) 0)
+    (return 1))
+  (return 0))
+
+(defn ^I32 is-empty [^Cells nodes ^I32 el]
+  (comment "`:empty` -- no element children and no TEXT, not even whitespace.")
+  (comment "Comments do not count, which is the part people get wrong.")
+  (let [^:mut ^I32 c (first-child nodes el)]
+    (while (>= c 0)
+      (do (let [^I32 k (node-at nodes c (nf-kind))]
+            (if (== k (nk-element))
+              (return 0))
+            (if (== k 2)
+              (if (> (node-at nodes c (nf-span)) 0)
+                (return 0))))
+          (set c (node-at nodes c (nf-next)))))
+    (return 1)))
+
+;; --------------------------------------------------------- one compound
+
+(declarefn match-complex)
+(declarefn next-alternative)
+(declarefn has-matches)
+(declarefn match-from)
+(declarefn match-list)
+
+(defn ^I32 pseudo-matches [^Cells nodes ^Cells attrs ^Cells text ^Blob b
+                           ^Cells toks ^I32 el ^I32 code ^I32 root]
+  (comment "A pseudo-class with no argument.")
+  (comment "")
+  (comment "`:hover`, `:focus`, `:active`, `:target` and `:visited` answer")
+  (comment "NEVER, and that is a fact about print rather than a gap: there")
+  (comment "is no pointer, no focus ring and no history in a PDF. SPEC 4")
+  (comment "makes the boundary explicit; this is where it has a shape.")
+  (if (== code (ps-root))
+    (do (if (== el root) (return 1))
+        (return 0)))
+  (if (== code (ps-empty))
+    (return (is-empty nodes el)))
+  (if (== code (ps-first-child))
+    (do (if (< (prev-element nodes el) 0) (return 1))
+        (return 0)))
+  (if (== code (ps-last-child))
+    (do (if (< (next-element nodes el) 0) (return 1))
+        (return 0)))
+  (if (== code (ps-only-child))
+    (do (if (< (prev-element nodes el) 0)
+          (if (< (next-element nodes el) 0)
+            (return 1)))
+        (return 0)))
+  (if (== code (ps-first-of-type))
+    (do (if (== (sibling-index nodes el 1 0) 1) (return 1))
+        (return 0)))
+  (if (== code (ps-last-of-type))
+    (do (if (== (sibling-index nodes el 1 1) 1) (return 1))
+        (return 0)))
+  (if (== code (ps-only-of-type))
+    (do (if (== (sibling-index nodes el 1 0) 1)
+          (if (== (sibling-index nodes el 1 1) 1)
+            (return 1)))
+        (return 0)))
+  (if (== code (ps-never))
+    (return 0))
+  ;; A pseudo-ELEMENT selects no element, so a selector ending in one
+  ;; matches nothing -- which is not the same as being ignored.
+  (if (>= code (ps-before))
+    (return 0))
+  (if (== code (ps-link))
+    (return (is-link nodes attrs text el)))
+  (if (== code (ps-any-link))
+    (return (is-link nodes attrs text el)))
+  (if (== code (ps-enabled))
+    (return (enabled-ish nodes attrs text el 1)))
+  (if (== code (ps-disabled))
+    (return (enabled-ish nodes attrs text el 0)))
+  (if (== code (ps-checked))
+    (return (has-plain-attr nodes attrs text el 99 104 101 99 107 101 100 -1)))
+  (if (== code (ps-scope))
+    (do (if (== el root) (return 1))
+        (return 0)))
+  (return 0))
+
+(defn ^I32 has-plain-attr [^Cells nodes ^Cells attrs ^Cells text ^I32 el
+                           ^I32 a ^I32 c ^I32 d ^I32 e ^I32 f ^I32 g ^I32 h
+                           ^I32 j]
+  (comment "Is an attribute of this literal name present? Up to seven bytes,")
+  (comment "which covers `href`, `checked` and `disabled`.")
+  (let [^:mut ^I32 at (node-at nodes el (nf-attrs))]
+    (while (>= at 0)
+      (do (if (== (arena-name-is text (attr-at attrs at (af-name))
+                                (attr-at attrs at (af-name-span))
+                                a c d e f g h j) 1)
+            (return 1))
+          (set at (attr-at attrs at (af-next)))))
+    (return 0)))
+
+(defn ^I32 arena-byte-eq [^Cells text ^I32 at ^I32 span ^I32 k ^I32 want]
+  (comment "Byte `k` of the run, against `want`. Out of range is a mismatch,")
+  (comment "and `want` of -1 is a padding slot that must be past the end.")
+  (if (< want 0)
+    (do (if (>= k span) (return 1))
+        (return 0)))
+  (if (>= k span)
+    (return 0))
+  (if (!= (cells-at text (+ at k)) want)
+    (return 0))
+  (return 1))
+
+(defn ^I32 arena-name-is [^Cells text ^I32 at ^I32 span ^I32 a ^I32 c ^I32 d
+                          ^I32 e ^I32 f ^I32 g ^I32 h ^I32 j]
+  (comment "Is the arena run this literal name? Up to EIGHT bytes, padded")
+  (comment "with -1, and the padding is checked as \"past the end\" rather")
+  (comment "than ignored.")
+  (comment "")
+  (comment "The first version inferred the length from which arguments were")
+  (comment "-1 and only spanned four to seven, so `id` could not be written")
+  (comment "at all and `disabled` did not fit. Every id selector silently")
+  (comment "matched nothing.")
+  (if (== (arena-byte-eq text at span 0 a) 0) (return 0))
+  (if (== (arena-byte-eq text at span 1 c) 0) (return 0))
+  (if (== (arena-byte-eq text at span 2 d) 0) (return 0))
+  (if (== (arena-byte-eq text at span 3 e) 0) (return 0))
+  (if (== (arena-byte-eq text at span 4 f) 0) (return 0))
+  (if (== (arena-byte-eq text at span 5 g) 0) (return 0))
+  (if (== (arena-byte-eq text at span 6 h) 0) (return 0))
+  (if (== (arena-byte-eq text at span 7 j) 0) (return 0))
+  (if (> span 8) (return 0))
+  (return 1))
+
+(defn ^I32 is-link [^Cells nodes ^Cells attrs ^Cells text ^I32 el]
+  (comment "AN `a` OR AN `area` WITH AN `href`, and nothing else. A `<link>`")
+  (comment "in the head has an href and is not one -- `:link` matches the")
+  (comment "source anchor of a hyperlink, which a `<link>` is not.")
+  (comment "")
+  (comment "`:link` and `:any-link` agree here, because `:visited` can never")
+  (comment "be true in print: a document has no history.")
+  (let [^I32 tag (node-at nodes el (nf-tag))]
+    (if (!= tag (tag-a))
+      (if (!= tag (tag-area))
+        (return 0))))
+  (return (has-plain-attr nodes attrs text el 104 114 101 102 -1 -1 -1 -1)))
+
+(defn ^I32 is-form-control [^I32 tag]
+  (comment "The elements `:enabled` and `:disabled` apply to. An anchor is")
+  (comment "not one of them -- it can be neither enabled nor disabled, so")
+  (comment "both pseudo-classes are false for it rather than one being true.")
+  (if (== tag (tag-button)) (return 1))
+  (if (== tag (tag-input)) (return 1))
+  (if (== tag (tag-select)) (return 1))
+  (if (== tag (tag-textarea)) (return 1))
+  (if (== tag (tag-optgroup)) (return 1))
+  (if (== tag (tag-option)) (return 1))
+  (if (== tag (tag-fieldset)) (return 1))
+  (return 0))
+
+(defn ^I32 enabled-ish [^Cells nodes ^Cells attrs ^Cells text ^I32 el
+                        ^I32 want]
+  (if (== (is-form-control (node-at nodes el (nf-tag))) 0)
+    (return 0))
+  (let [^I32 dis (has-plain-attr nodes attrs text el 100 105 115 97 98 108 101 100)]
+    (if (== want 1)
+      (do (if (== dis 0) (return 1))
+          (return 0)))
+    (return dis)))
+
+(defn ^:pub ^I32 match-compound [^Cells nodes ^Cells attrs ^Cells text
+                                 ^Blob b ^Cells toks ^Cells prog
+                                 ^:mut ^Cells bounds ^I32 at
+                                 ^I32 el ^I32 root]
+  (comment "Every simple selector of one compound, against one element.")
+  (let [^:mut ^I32 i at
+        ^:mut ^I32 more 1]
+    (while (== more 1)
+      (let [^I32 op (cells-at prog i)]
+        (if (== op (op-end))
+          (set more 0)
+          (if (== op (op-or))
+            (set more 0)
+            (if (== (is-combinator op) 1)
+              (set more 0)
+              (do (if (== (simple-matches nodes attrs text b toks prog bounds
+                                          i el root) 0)
+                    (return 0))
+                  (set i (+ i (op-width prog i)))))))))
+    (return 1)))
+
+(defn ^I32 simple-matches [^Cells nodes ^Cells attrs ^Cells text ^Blob b
+                           ^Cells toks ^Cells prog ^:mut ^Cells bounds
+                           ^I32 i ^I32 el ^I32 root]
+  (let [^I32 op (cells-at prog i)]
+    (if (== op (op-universal))
+      (return 1))
+    (if (== op (op-type))
+      ;; CASE-INSENSITIVE, because nome parses HTML and HTML folds a tag
+      ;; name. An XML document would not, and nome does not parse one.
+      (return (text-matches text (node-at nodes el (nf-start))
+                            (node-at nodes el (nf-span))
+                            b toks (cells-at prog (+ i 1)) 1)))
+    (if (== op (op-id))
+      (let [^I32 a (find-attr-named nodes attrs text el 105 100 -1 -1 -1 -1 -1 -1)]
+        (if (< a 0)
+          (return 0))
+        (return (text-matches text (attr-at attrs a (af-value))
+                              (attr-at attrs a (af-value-span))
+                              b toks (cells-at prog (+ i 1)) 0))))
+    (if (== op (op-class))
+      (let [^I32 a (find-attr-named nodes attrs text el 99 108 97 115 115 -1 -1 -1)]
+        (if (< a 0)
+          (return 0))
+        (return (has-word text (attr-at attrs a (af-value))
+                          (attr-at attrs a (af-value-span))
+                          b toks (cells-at prog (+ i 1)) 0))))
+    (if (== op (op-attr))
+      (let [^I32 a (find-attr nodes attrs text b toks el (cells-at prog (+ i 1)))]
+        (if (< a 0)
+          (return 0))
+        (if (== (cells-at prog (+ i 2)) (at-exists))
+          (return 1))
+        (return (attr-value-matches text (attr-at attrs a (af-value))
+                                    (attr-at attrs a (af-value-span))
+                                    b toks (cells-at prog (+ i 3))
+                                    (cells-at prog (+ i 2))
+                                    (flag-fold (cells-at prog (+ i 4)))))))
+    (if (== op (op-pseudo))
+      (return (pseudo-matches nodes attrs text b toks el
+                              (cells-at prog (+ i 1)) root)))
+    (if (== op (op-nth))
+      (return (nth-op nodes prog i el)))
+    (if (== op (op-lang))
+      (return (lang-matches nodes attrs text b toks el
+                            (cells-at prog (+ i 1)))))
+    (if (== op (op-sub))
+      (return (sub-matches nodes attrs text b toks prog bounds i el root)))
+    (return 0)))
+
+(defn ^I32 flag-fold [^I32 flag]
+  (comment "The `i` flag folds ASCII case; `s` and absence do not. HTML has")
+  (comment "attributes that fold by default and nome does not model them --")
+  (comment "the corpus's cases all say `i` when they mean it.")
+  (if (== flag 1)
+    (return 1))
+  (return 0))
+
+(defn ^I32 find-attr-named [^Cells nodes ^Cells attrs ^Cells text ^I32 el
+                            ^I32 a ^I32 c ^I32 d ^I32 e ^I32 f ^I32 g ^I32 h
+                            ^I32 j]
+  (let [^:mut ^I32 at (node-at nodes el (nf-attrs))]
+    (while (>= at 0)
+      (do (if (== (arena-name-is text (attr-at attrs at (af-name))
+                                (attr-at attrs at (af-name-span))
+                                a c d e f g h j) 1)
+            (return at))
+          (set at (attr-at attrs at (af-next)))))
+    (return -1)))
+
+(defn ^I32 nth-op [^Cells nodes ^Cells prog ^I32 i ^I32 el]
+  (let [^I32 code (cells-at prog (+ i 1))
+        ^I32 a (cells-at prog (+ i 2))
+        ^I32 bb (cells-at prog (+ i 3))]
+    (if (== code (ps-nth-child))
+      (return (nth-matches a bb (sibling-index nodes el 0 0))))
+    (if (== code (ps-nth-last-child))
+      (return (nth-matches a bb (sibling-index nodes el 0 1))))
+    (if (== code (ps-nth-of-type))
+      (return (nth-matches a bb (sibling-index nodes el 1 0))))
+    (return (nth-matches a bb (sibling-index nodes el 1 1)))))
+
+(defn ^I32 lang-matches [^Cells nodes ^Cells attrs ^Cells text ^Blob b
+                         ^Cells toks ^I32 el ^I32 t]
+  (comment "`:lang(en)` matches `en` and `en-GB`, and INHERITS -- an element")
+  (comment "with no `lang` takes its nearest ancestor's, which is the whole")
+  (comment "reason the attribute exists.")
+  (let [^:mut ^I32 e el]
+    (while (>= e 0)
+      (do (let [^I32 a (find-attr-named nodes attrs text e 108 97 110 103 -1 -1 -1 -1)]
+            (if (>= a 0)
+              (do (if (== (text-matches text (attr-at attrs a (af-value))
+                                        (attr-at attrs a (af-value-span))
+                                        b toks t 1) 1)
+                    (return 1))
+                  (return (dash-prefix text (attr-at attrs a (af-value))
+                                       (attr-at attrs a (af-value-span))
+                                       b toks t 1)))))
+          (set e (node-at nodes e (nf-parent)))))
+    (return 0)))
+
+;; ------------------------------------------------------ right to left
+
+(defn ^I32 match-from [^Cells nodes ^Cells attrs ^Cells text ^Blob b
+                       ^Cells toks ^Cells prog ^Cells bounds ^I32 base
+                       ^I32 k ^I32 el ^I32 root]
+  (comment "Compound `k` against `el`, and everything to its LEFT against")
+  (comment "whatever the combinator allows.")
+  (comment "")
+  (comment "The descendant and sibling cases BACKTRACK -- `a b` must try")
+  (comment "every ancestor, because the first `a` found need not be the one")
+  (comment "that satisfies the rest. That is the only backtracking in")
+  (comment "selector matching, and it is why the walk is a recursion rather")
+  (comment "than a loop.")
+  (let [^I32 start (cells-at bounds (+ base (+ (* k 2) 1)))]
+    (if (== (match-compound nodes attrs text b toks prog bounds start el root) 0)
+      (return 0)))
+  (if (== k 0)
+    (return 1))
+  (let [^I32 comb (cells-at bounds (+ base (* k 2)))]
+    (if (== comb (op-child))
+      (let [^I32 p (node-at nodes el (nf-parent))]
+        (if (< p 0)
+          (return 0))
+        (if (!= (node-at nodes p (nf-kind)) (nk-element))
+          (return 0))
+        (return (match-from nodes attrs text b toks prog bounds base
+                            (- k 1) p root))))
+    (if (== comb (op-next))
+      (let [^I32 s (prev-element nodes el)]
+        (if (< s 0)
+          (return 0))
+        (return (match-from nodes attrs text b toks prog bounds base
+                            (- k 1) s root))))
+    (if (== comb (op-later))
+      (let [^:mut ^I32 s (prev-element nodes el)]
+        (while (>= s 0)
+          (do (if (== (match-from nodes attrs text b toks prog bounds base
+                                  (- k 1) s root) 1)
+                (return 1))
+              (set s (prev-element nodes s))))
+        (return 0)))
+    ;; Descendant. A distinct name from the `child` branch above, which C#
+    ;; refuses to shadow though the other three allow it.
+    (let [^:mut ^I32 anc (node-at nodes el (nf-parent))]
+      (while (>= anc 0)
+        (do (if (== (node-at nodes anc (nf-kind)) (nk-element))
+              (if (== (match-from nodes attrs text b toks prog bounds base
+                                  (- k 1) anc root) 1)
+                (return 1)))
+            (set anc (node-at nodes anc (nf-parent)))))
+      (return 0))))
+
+(defn ^:pub ^I32 match-complex [^Cells nodes ^Cells attrs ^Cells text ^Blob b
+                                ^Cells toks ^Cells prog ^:mut ^Cells bounds
+                                ^I32 at ^I32 el ^I32 root]
+  (let [^I32 base (cells-len bounds)
+        ^I32 count (scan-compounds bounds prog at)
+        ^I32 r (match-from nodes attrs text b toks prog bounds base
+                           (- count 1) el root)]
+    (cells-drop bounds base)
+    (return r)))
+
+(defn ^:pub ^I32 match-list [^Cells nodes ^Cells attrs ^Cells text ^Blob b
+                             ^Cells toks ^Cells prog ^:mut ^Cells bounds
+                             ^I32 at ^I32 stop ^I32 el ^I32 root]
+  (comment "A comma-separated list: any one matching is a match.")
+  (let [^:mut ^I32 i at
+        ^:mut ^I32 more 1]
+    (while (== more 1)
+      (do (if (== (match-complex nodes attrs text b toks prog bounds i el root) 1)
+            (return 1))
+          ;; Past this complex selector to the next `op-or`.
+          (let [^I32 nxt (next-alternative prog i stop)]
+            (if (< nxt 0)
+              (set more 0)
+              (set i nxt)))))
+    (return 0)))
+
+(defn ^I32 next-alternative [^Cells prog ^I32 at ^I32 stop]
+  (let [^:mut ^I32 i at]
+    (while (< i stop)
+      (let [^I32 op (cells-at prog i)]
+        (if (== op (op-end))
+          (return -1))
+        (if (== op (op-or))
+          (return (+ i 1)))
+        (set i (+ i (op-width prog i)))))
+    (return -1)))
+
+(defn ^I32 sub-matches [^Cells nodes ^Cells attrs ^Cells text ^Blob b
+                        ^Cells toks ^Cells prog ^:mut ^Cells bounds
+                        ^I32 i ^I32 el ^I32 root]
+  (comment "`:not(…)`, `:is(…)`, `:where(…)`, `:has(…)`. The nested program")
+  (comment "sits INLINE after its length, so this is a match against a")
+  (comment "sub-range of the same run.")
+  (let [^I32 code (cells-at prog (+ i 1))
+        ^I32 sublen (cells-at prog (+ i 2))
+        ^I32 from (+ i 3)
+        ^I32 stop (+ (+ i 3) sublen)]
+    ;; THE SAME SCRATCH `Cells`, used above the caller's mark. A nested
+    ;; match pushes its own compound boundaries and drops them again, so one
+    ;; buffer serves every depth -- which is what makes `:not(:not(…))` cost
+    ;; no allocation.
+    (if (== code (ps-has))
+      (return (has-matches nodes attrs text b toks prog bounds from stop el
+                           root)))
+    (let [^I32 r (match-list nodes attrs text b toks prog bounds from stop
+                             el root)]
+      (if (== code (ps-not))
+        (do (if (== r 1) (return 0))
+            (return 1)))
+      (return r))))
+
+(defn ^I32 has-matches [^Cells nodes ^Cells attrs ^Cells text ^Blob b
+                        ^Cells toks ^Cells prog ^:mut ^Cells bounds
+                        ^I32 from ^I32 stop ^I32 el ^I32 root]
+  (comment "`:has(x)` -- does any DESCENDANT match? The argument is relative,")
+  (comment "and nome reads it as a descendant search, which is the common")
+  (comment "case and the only one the corpus asks for.")
+  (comment "")
+  (comment "This is the one selector that looks DOWN, and the reason `:has`")
+  (comment "was resisted for twenty years: a matcher that is right-to-left")
+  (comment "everywhere else has to walk a subtree here.")
+  (let [^:mut ^I32 c (first-child nodes el)]
+    (while (>= c 0)
+      (do (if (== (node-at nodes c (nf-kind)) (nk-element))
+            (do (if (== (match-list nodes attrs text b toks prog bounds from
+                                    stop c root) 1)
+                  (return 1))
+                (if (== (has-matches nodes attrs text b toks prog bounds from
+                                     stop c root) 1)
+                  (return 1))))
+          (set c (node-at nodes c (nf-next)))))
+    (return 0)))
+
+(defn ^:pub ^I32 matches [^Cells nodes ^Cells attrs ^Cells text ^Blob b
+                          ^Cells toks ^Cells prog ^:mut ^Cells bounds
+                          ^I32 el ^I32 root]
+  (comment "Does this element match the compiled selector? The entry point.")
+  (return (match-list nodes attrs text b toks prog bounds 0
+                      (cells-len prog) el root)))

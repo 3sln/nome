@@ -258,7 +258,7 @@ public final class Selectors {
         }
         return -1;
     }
-    public static int opWidth(int op) {
+    public static int attrOpTokens(int op) {
         // How many tokens the operator took: one for `=`, two otherwise.
         if (op == atEqual()) {
             return 1;
@@ -380,7 +380,7 @@ public final class Selectors {
         if (op < 0) {
             return -1;
         }
-        int val = nospace(toks, after + (3 * opWidth(op)), n);
+        int val = nospace(toks, after + (3 * attrOpTokens(op)), n);
         if (val >= n) {
             return -1;
         }
@@ -921,6 +921,17 @@ public final class Selectors {
         }
         return 0;
     }
+    public static int dimNumberSpan(nome.Port.Cells toks, int i) {
+        // A dimension's NUMERIC part, which is the token's span less its
+        // unit's. `4n-1` spans four characters and its number is one --
+        // reading the whole span for digits gives 41, because `digits-value`
+        // skips the letters and keeps accumulating.
+        int u = i + 3;
+        if (nome.Port.cellsAt(toks, u) != 27) {
+            return nome.Port.cellsAt(toks, i + 2);
+        }
+        return nome.Port.cellsAt(toks, i + 2) - nome.Port.cellsAt(toks, u + 2);
+    }
     public static int unitNdash(byte[] b, nome.Port.Cells toks, int i) {
         // If a dimension's unit is `n-` and then digits, those digits.
         // Zero otherwise. `4n-1` has unit `n-1`, and the 1 is the B.
@@ -1016,12 +1027,12 @@ public final class Selectors {
                 if (nospace(toks, firstAt + 3, shut) != shut) {
                     return -1;
                 }
-                return emitNth(out, code, digitsValue(b, nome.Port.cellsAt(toks, firstAt + 1), nome.Port.cellsAt(toks, firstAt + 2)), 0 - nd, shut);
+                return emitNth(out, code, digitsValue(b, nome.Port.cellsAt(toks, firstAt + 1), dimNumberSpan(toks, firstAt)), 0 - nd, shut);
             }
             if (unitIsN(b, toks, firstAt) == 0) {
                 return -1;
             }
-            return emitNth(out, code, digitsValue(b, nome.Port.cellsAt(toks, firstAt + 1), nome.Port.cellsAt(toks, firstAt + 2)), trailingB(b, toks, firstAt + 3, shut), shut);
+            return emitNth(out, code, digitsValue(b, nome.Port.cellsAt(toks, firstAt + 1), dimNumberSpan(toks, firstAt)), trailingB(b, toks, firstAt + 3, shut), shut);
         }
         return -1;
     }
@@ -1164,5 +1175,850 @@ public final class Selectors {
             i += 1;
         }
         return (acc * 2) + size;
+    }
+    public static int opWidth(nome.Port.Cells prog, int at) {
+        // How many cells the instruction at `at` occupies.
+        int op = nome.Port.cellsAt(prog, at);
+        if (op == opUniversal()) {
+            return 1;
+        }
+        if (op == opEnd()) {
+            return 1;
+        }
+        if (op == opDescendant()) {
+            return 1;
+        }
+        if (op == opChild()) {
+            return 1;
+        }
+        if (op == opNext()) {
+            return 1;
+        }
+        if (op == opLater()) {
+            return 1;
+        }
+        if (op == opOr()) {
+            return 1;
+        }
+        if (op == opAttr()) {
+            return 5;
+        }
+        if (op == opNth()) {
+            return 4;
+        }
+        if (op == opSub()) {
+            return 3 + nome.Port.cellsAt(prog, at + 2);
+        }
+        return 2;
+    }
+    public static int isCombinator(int op) {
+        if (op == opDescendant()) {
+            return 1;
+        }
+        if (op == opChild()) {
+            return 1;
+        }
+        if (op == opNext()) {
+            return 1;
+        }
+        if (op == opLater()) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int scanCompounds(nome.Port.Cells bounds, nome.Port.Cells prog, int at) {
+        // The compound boundaries of the complex selector starting at `at`,
+        // as pairs: the combinator that precedes each compound, and where
+        // the compound's instructions begin. Answers how many there are.
+        int i = at;
+        int count = 0;
+        int more = 1;
+        nome.Port.cellsPush(bounds, -1);
+        nome.Port.cellsPush(bounds, at);
+        count = 1;
+        while (more == 1) {
+            int op = nome.Port.cellsAt(prog, i);
+            if (op == opEnd()) {
+                more = 0;
+            } else if (op == opOr()) {
+                more = 0;
+            } else if (isCombinator(op) == 1) {
+                nome.Port.cellsPush(bounds, op);
+                nome.Port.cellsPush(bounds, i + 1);
+                count += 1;
+                i += 1;
+            } else {
+                i += opWidth(prog, i);
+            }
+        }
+        return count;
+    }
+    public static int tokTextAt(nome.Port.Cells toks, int t) {
+        // Where a token's TEXT starts, which is not where the token does:
+        // a hash spans its `#` and a string spans its quotes.
+        int k = nome.Port.cellsAt(toks, t);
+        int at = nome.Port.cellsAt(toks, t + 1);
+        if (k == Csstokens.ctHash()) {
+            return at + 1;
+        }
+        if (k == Csstokens.ctString()) {
+            return at + 1;
+        }
+        return at;
+    }
+    public static int tokTextEnd(nome.Port.Cells toks, int t) {
+        int k = nome.Port.cellsAt(toks, t);
+        int at = nome.Port.cellsAt(toks, t + 1);
+        int span = nome.Port.cellsAt(toks, t + 2);
+        if (k == Csstokens.ctString()) {
+            return (at + span) - 1;
+        }
+        return at + span;
+    }
+    public static int textMatches(nome.Port.Cells text, int at, int span, byte[] b, nome.Port.Cells toks, int t, int fold) {
+        // Does the arena run at `at` equal the token's text? `fold` folds
+        // ASCII case, which is what an HTML type selector and an `i` flag
+        // both want.
+        int from = tokTextAt(toks, t);
+        int to = tokTextEnd(toks, t);
+        int j = from;
+        int k = 0;
+        while (j < to) {
+            if (k >= span) {
+                return 0;
+            }
+            int a = foldIf(nome.Port.cellsAt(text, at + k), fold);
+            int c = foldIf(Csstokens.nameCp(b, j, to), fold);
+            if (a != c) {
+                return 0;
+            }
+            j = Csstokens.nameNext(b, j, to);
+            k += 1;
+        }
+        if (k != span) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int foldIf(int c, int fold) {
+        if (fold == 0) {
+            return c;
+        }
+        return lower(c);
+    }
+    public static int findAttr(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] b, nome.Port.Cells toks, int el, int t) {
+        // The attribute record whose name is the token's text, or -1.
+        // ASCII case-insensitive, which is right for HTML and would not be
+        // for XML -- nome parses HTML.
+        int a = Dom.nodeAt(nodes, el, Dom.nfAttrs());
+        while (a >= 0) {
+            if (textMatches(text, Dom.attrAt(attrs, a, Dom.afName()), Dom.attrAt(attrs, a, Dom.afNameSpan()), b, toks, t, 1) == 1) {
+                return a;
+            }
+            a = Dom.attrAt(attrs, a, Dom.afNext());
+        }
+        return -1;
+    }
+    public static int wordAt(nome.Port.Cells text, int at, int span, int from) {
+        // Past a whitespace-separated word starting at `from`.
+        int j = from;
+        while (j < span) {
+            int c = nome.Port.cellsAt(text, at + j);
+            if (c == 32) {
+                return j;
+            }
+            if (c == 9) {
+                return j;
+            }
+            if (c == 10) {
+                return j;
+            }
+            if (c == 12) {
+                return j;
+            }
+            if (c == 13) {
+                return j;
+            }
+            j += 1;
+        }
+        return span;
+    }
+    public static int wordStart(nome.Port.Cells text, int at, int span, int from) {
+        int j = from;
+        while (j < span) {
+            int c = nome.Port.cellsAt(text, at + j);
+            if (c != 32) {
+                if (c != 9) {
+                    if (c != 10) {
+                        if (c != 12) {
+                            if (c != 13) {
+                                return j;
+                            }
+                        }
+                    }
+                }
+            }
+            j += 1;
+        }
+        return span;
+    }
+    public static int hasWord(nome.Port.Cells text, int at, int span, byte[] b, nome.Port.Cells toks, int t, int fold) {
+        // Is the token's text one of the whitespace-separated words in the
+        // run? What `.cls` and `[a~=v]` both ask.
+        int j = wordStart(text, at, span, 0);
+        while (j < span) {
+            int e = wordAt(text, at, span, j);
+            if (textMatches(text, at + j, e - j, b, toks, t, fold) == 1) {
+                return 1;
+            }
+            j = wordStart(text, at, span, e);
+        }
+        return 0;
+    }
+    public static int attrValueMatches(nome.Port.Cells text, int at, int span, byte[] b, nome.Port.Cells toks, int t, int op, int fold) {
+        // An attribute's value against the selector's, by operator.
+        // 
+        // AN EMPTY VALUE NEVER MATCHES `^=`, `$=` or `*=`, which the spec
+        // says explicitly -- without it `[a^=\
+        // \
+        // ]` would match everything
+        // and the rule would be a universal selector in disguise.
+        if (op == atEqual()) {
+            return textMatches(text, at, span, b, toks, t, fold);
+        }
+        if (op == atIncludes()) {
+            return hasWord(text, at, span, b, toks, t, fold);
+        }
+        if (op == atDash()) {
+            if (textMatches(text, at, span, b, toks, t, fold) == 1) {
+                return 1;
+            }
+            return dashPrefix(text, at, span, b, toks, t, fold);
+        }
+        int tlen = tokenLength(b, toks, t);
+        if (tlen <= 0) {
+            return 0;
+        }
+        if (op == atPrefix()) {
+            return runAt(text, at, span, b, toks, t, 0, tlen, fold);
+        }
+        if (op == atSuffix()) {
+            return runAt(text, at, span, b, toks, t, span - tlen, tlen, fold);
+        }
+        if (op == atSubstring()) {
+            int k = 0;
+            while ((k + tlen) <= span) {
+                if (runAt(text, at, span, b, toks, t, k, tlen, fold) == 1) {
+                    return 1;
+                }
+                k += 1;
+            }
+            return 0;
+        }
+        return 0;
+    }
+    public static int tokenLength(byte[] b, nome.Port.Cells toks, int t) {
+        // How many CHARACTERS a token's text is -- not bytes, and not the
+        // span, because an escape is more bytes than what it denotes.
+        int to = tokTextEnd(toks, t);
+        int j = tokTextAt(toks, t);
+        int k = 0;
+        while (j < to) {
+            k += 1;
+            j = Csstokens.nameNext(b, j, to);
+        }
+        return k;
+    }
+    public static int runAt(nome.Port.Cells text, int at, int span, byte[] b, nome.Port.Cells toks, int t, int off, int tlen, int fold) {
+        // Does the token's text sit at `off` in the run?
+        if (off < 0) {
+            return 0;
+        }
+        if ((off + tlen) > span) {
+            return 0;
+        }
+        return textMatches(text, at + off, tlen, b, toks, t, fold);
+    }
+    public static int dashPrefix(nome.Port.Cells text, int at, int span, byte[] b, nome.Port.Cells toks, int t, int fold) {
+        // `[lang|=\
+        // en
+        // \
+        // ]` also matches `en-GB`: the value, a hyphen, and
+        // anything. Which is the whole of language matching in CSS.
+        int tlen = tokenLength(b, toks, t);
+        if ((tlen + 1) >= (span + 1)) {
+            return 0;
+        }
+        if (nome.Port.cellsAt(text, at + tlen) != 45) {
+            return 0;
+        }
+        return runAt(text, at, span, b, toks, t, 0, tlen, fold);
+    }
+    public static int nextElement(nome.Port.Cells nodes, int el) {
+        int s = Dom.nodeAt(nodes, el, Dom.nfNext());
+        while (s >= 0) {
+            if (Dom.nodeAt(nodes, s, Dom.nfKind()) == Dom.nkElement()) {
+                return s;
+            }
+            s = Dom.nodeAt(nodes, s, Dom.nfNext());
+        }
+        return -1;
+    }
+    public static int prevElement(nome.Port.Cells nodes, int el) {
+        int s = Dom.nodeAt(nodes, el, Dom.nfPrev());
+        while (s >= 0) {
+            if (Dom.nodeAt(nodes, s, Dom.nfKind()) == Dom.nkElement()) {
+                return s;
+            }
+            s = Dom.nodeAt(nodes, s, Dom.nfPrev());
+        }
+        return -1;
+    }
+    public static int firstElement(nome.Port.Cells nodes, int parent) {
+        int c = Dom.firstChild(nodes, parent);
+        while (c >= 0) {
+            if (Dom.nodeAt(nodes, c, Dom.nfKind()) == Dom.nkElement()) {
+                return c;
+            }
+            c = Dom.nodeAt(nodes, c, Dom.nfNext());
+        }
+        return -1;
+    }
+    public static int siblingIndex(nome.Port.Cells nodes, int el, int sameType, int fromEnd) {
+        // The element's one-based position among its siblings, counting
+        // only elements -- and only those of its own type when
+        // `same-type`. Counting from the end is `:nth-last-child`.
+        int tag = Dom.nodeAt(nodes, el, Dom.nfTag());
+        int s = startSide(nodes, el, fromEnd);
+        int k = 1;
+        while (s >= 0) {
+            if (sameType == 0) {
+                k += 1;
+            } else if (Dom.nodeAt(nodes, s, Dom.nfTag()) == tag) {
+                k += 1;
+            }
+            s = stepSide(nodes, s, fromEnd);
+        }
+        return k;
+    }
+    public static int startSide(nome.Port.Cells nodes, int el, int fromEnd) {
+        if (fromEnd == 1) {
+            return nextElement(nodes, el);
+        }
+        return prevElement(nodes, el);
+    }
+    public static int stepSide(nome.Port.Cells nodes, int s, int fromEnd) {
+        if (fromEnd == 1) {
+            return nextElement(nodes, s);
+        }
+        return prevElement(nodes, s);
+    }
+    public static int nthMatches(int a, int bb, int index) {
+        // Does `index` satisfy An+B? With A zero it is an equality; with A
+        // non-zero, `(index - B)` must be a non-negative multiple.
+        if (a == 0) {
+            if (index == bb) {
+                return 1;
+            }
+            return 0;
+        }
+        int d = index - bb;
+        if (remOf(d, a) == 0) {
+            if ((d / a) >= 0) {
+                return 1;
+            }
+        }
+        return 0;
+    }
+    public static int remOf(int d, int a) {
+        return d - (a * (d / a));
+    }
+    public static int hasElementChild(nome.Port.Cells nodes, int el) {
+        if (firstElement(nodes, el) >= 0) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int isEmpty(nome.Port.Cells nodes, int el) {
+        // `:empty` -- no element children and no TEXT, not even whitespace.
+        // Comments do not count, which is the part people get wrong.
+        int c = Dom.firstChild(nodes, el);
+        while (c >= 0) {
+            int k = Dom.nodeAt(nodes, c, Dom.nfKind());
+            if (k == Dom.nkElement()) {
+                return 0;
+            }
+            if (k == 2) {
+                if (Dom.nodeAt(nodes, c, Dom.nfSpan()) > 0) {
+                    return 0;
+                }
+            }
+            c = Dom.nodeAt(nodes, c, Dom.nfNext());
+        }
+        return 1;
+    }
+    public static int pseudoMatches(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] b, nome.Port.Cells toks, int el, int code, int root) {
+        // A pseudo-class with no argument.
+        // 
+        // `:hover`, `:focus`, `:active`, `:target` and `:visited` answer
+        // NEVER, and that is a fact about print rather than a gap: there
+        // is no pointer, no focus ring and no history in a PDF. SPEC 4
+        // makes the boundary explicit; this is where it has a shape.
+        if (code == psRoot()) {
+            if (el == root) {
+                return 1;
+            }
+            return 0;
+        }
+        if (code == psEmpty()) {
+            return isEmpty(nodes, el);
+        }
+        if (code == psFirstChild()) {
+            if (prevElement(nodes, el) < 0) {
+                return 1;
+            }
+            return 0;
+        }
+        if (code == psLastChild()) {
+            if (nextElement(nodes, el) < 0) {
+                return 1;
+            }
+            return 0;
+        }
+        if (code == psOnlyChild()) {
+            if (prevElement(nodes, el) < 0) {
+                if (nextElement(nodes, el) < 0) {
+                    return 1;
+                }
+            }
+            return 0;
+        }
+        if (code == psFirstOfType()) {
+            if (siblingIndex(nodes, el, 1, 0) == 1) {
+                return 1;
+            }
+            return 0;
+        }
+        if (code == psLastOfType()) {
+            if (siblingIndex(nodes, el, 1, 1) == 1) {
+                return 1;
+            }
+            return 0;
+        }
+        if (code == psOnlyOfType()) {
+            if (siblingIndex(nodes, el, 1, 0) == 1) {
+                if (siblingIndex(nodes, el, 1, 1) == 1) {
+                    return 1;
+                }
+            }
+            return 0;
+        }
+        if (code == psNever()) {
+            return 0;
+        }
+        if (code >= psBefore()) {
+            return 0;
+        }
+        if (code == psLink()) {
+            return isLink(nodes, attrs, text, el);
+        }
+        if (code == psAnyLink()) {
+            return isLink(nodes, attrs, text, el);
+        }
+        if (code == psEnabled()) {
+            return enabledIsh(nodes, attrs, text, el, 1);
+        }
+        if (code == psDisabled()) {
+            return enabledIsh(nodes, attrs, text, el, 0);
+        }
+        if (code == psChecked()) {
+            return hasPlainAttr(nodes, attrs, text, el, 99, 104, 101, 99, 107, 101, 100, -1);
+        }
+        if (code == psScope()) {
+            if (el == root) {
+                return 1;
+            }
+            return 0;
+        }
+        return 0;
+    }
+    public static int hasPlainAttr(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el, int a, int c, int d, int e, int f, int g, int h, int j) {
+        // Is an attribute of this literal name present? Up to seven bytes,
+        // which covers `href`, `checked` and `disabled`.
+        int at = Dom.nodeAt(nodes, el, Dom.nfAttrs());
+        while (at >= 0) {
+            if (arenaNameIs(text, Dom.attrAt(attrs, at, Dom.afName()), Dom.attrAt(attrs, at, Dom.afNameSpan()), a, c, d, e, f, g, h, j) == 1) {
+                return 1;
+            }
+            at = Dom.attrAt(attrs, at, Dom.afNext());
+        }
+        return 0;
+    }
+    public static int arenaByteEq(nome.Port.Cells text, int at, int span, int k, int want) {
+        // Byte `k` of the run, against `want`. Out of range is a mismatch,
+        // and `want` of -1 is a padding slot that must be past the end.
+        if (want < 0) {
+            if (k >= span) {
+                return 1;
+            }
+            return 0;
+        }
+        if (k >= span) {
+            return 0;
+        }
+        if (nome.Port.cellsAt(text, at + k) != want) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int arenaNameIs(nome.Port.Cells text, int at, int span, int a, int c, int d, int e, int f, int g, int h, int j) {
+        // Is the arena run this literal name? Up to EIGHT bytes, padded
+        // with -1, and the padding is checked as "past the end" rather
+        // than ignored.
+        // 
+        // The first version inferred the length from which arguments were
+        // -1 and only spanned four to seven, so `id` could not be written
+        // at all and `disabled` did not fit. Every id selector silently
+        // matched nothing.
+        if (arenaByteEq(text, at, span, 0, a) == 0) {
+            return 0;
+        }
+        if (arenaByteEq(text, at, span, 1, c) == 0) {
+            return 0;
+        }
+        if (arenaByteEq(text, at, span, 2, d) == 0) {
+            return 0;
+        }
+        if (arenaByteEq(text, at, span, 3, e) == 0) {
+            return 0;
+        }
+        if (arenaByteEq(text, at, span, 4, f) == 0) {
+            return 0;
+        }
+        if (arenaByteEq(text, at, span, 5, g) == 0) {
+            return 0;
+        }
+        if (arenaByteEq(text, at, span, 6, h) == 0) {
+            return 0;
+        }
+        if (arenaByteEq(text, at, span, 7, j) == 0) {
+            return 0;
+        }
+        if (span > 8) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int isLink(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el) {
+        // AN `a` OR AN `area` WITH AN `href`, and nothing else. A `<link>`
+        // in the head has an href and is not one -- `:link` matches the
+        // source anchor of a hyperlink, which a `<link>` is not.
+        // 
+        // `:link` and `:any-link` agree here, because `:visited` can never
+        // be true in print: a document has no history.
+        int tag = Dom.nodeAt(nodes, el, Dom.nfTag());
+        if (tag != Tags.tagA()) {
+            if (tag != Tags.tagArea()) {
+                return 0;
+            }
+        }
+        return hasPlainAttr(nodes, attrs, text, el, 104, 114, 101, 102, -1, -1, -1, -1);
+    }
+    public static int isFormControl(int tag) {
+        // The elements `:enabled` and `:disabled` apply to. An anchor is
+        // not one of them -- it can be neither enabled nor disabled, so
+        // both pseudo-classes are false for it rather than one being true.
+        if (tag == Tags.tagButton()) {
+            return 1;
+        }
+        if (tag == Tags.tagInput()) {
+            return 1;
+        }
+        if (tag == Tags.tagSelect()) {
+            return 1;
+        }
+        if (tag == Tags.tagTextarea()) {
+            return 1;
+        }
+        if (tag == Tags.tagOptgroup()) {
+            return 1;
+        }
+        if (tag == Tags.tagOption()) {
+            return 1;
+        }
+        if (tag == Tags.tagFieldset()) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int enabledIsh(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el, int want) {
+        if (isFormControl(Dom.nodeAt(nodes, el, Dom.nfTag())) == 0) {
+            return 0;
+        }
+        int dis = hasPlainAttr(nodes, attrs, text, el, 100, 105, 115, 97, 98, 108, 101, 100);
+        if (want == 1) {
+            if (dis == 0) {
+                return 1;
+            }
+            return 0;
+        }
+        return dis;
+    }
+    public static int matchCompound(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] b, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells bounds, int at, int el, int root) {
+        // Every simple selector of one compound, against one element.
+        int i = at;
+        int more = 1;
+        while (more == 1) {
+            int op = nome.Port.cellsAt(prog, i);
+            if (op == opEnd()) {
+                more = 0;
+            } else if (op == opOr()) {
+                more = 0;
+            } else if (isCombinator(op) == 1) {
+                more = 0;
+            } else {
+                if (simpleMatches(nodes, attrs, text, b, toks, prog, bounds, i, el, root) == 0) {
+                    return 0;
+                }
+                i += opWidth(prog, i);
+            }
+        }
+        return 1;
+    }
+    public static int simpleMatches(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] b, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells bounds, int i, int el, int root) {
+        int op = nome.Port.cellsAt(prog, i);
+        if (op == opUniversal()) {
+            return 1;
+        }
+        if (op == opType()) {
+            return textMatches(text, Dom.nodeAt(nodes, el, Dom.nfStart()), Dom.nodeAt(nodes, el, Dom.nfSpan()), b, toks, nome.Port.cellsAt(prog, i + 1), 1);
+        }
+        if (op == opId()) {
+            int a = findAttrNamed(nodes, attrs, text, el, 105, 100, -1, -1, -1, -1, -1, -1);
+            if (a < 0) {
+                return 0;
+            }
+            return textMatches(text, Dom.attrAt(attrs, a, Dom.afValue()), Dom.attrAt(attrs, a, Dom.afValueSpan()), b, toks, nome.Port.cellsAt(prog, i + 1), 0);
+        }
+        if (op == opClass()) {
+            int a = findAttrNamed(nodes, attrs, text, el, 99, 108, 97, 115, 115, -1, -1, -1);
+            if (a < 0) {
+                return 0;
+            }
+            return hasWord(text, Dom.attrAt(attrs, a, Dom.afValue()), Dom.attrAt(attrs, a, Dom.afValueSpan()), b, toks, nome.Port.cellsAt(prog, i + 1), 0);
+        }
+        if (op == opAttr()) {
+            int a = findAttr(nodes, attrs, text, b, toks, el, nome.Port.cellsAt(prog, i + 1));
+            if (a < 0) {
+                return 0;
+            }
+            if (nome.Port.cellsAt(prog, i + 2) == atExists()) {
+                return 1;
+            }
+            return attrValueMatches(text, Dom.attrAt(attrs, a, Dom.afValue()), Dom.attrAt(attrs, a, Dom.afValueSpan()), b, toks, nome.Port.cellsAt(prog, i + 3), nome.Port.cellsAt(prog, i + 2), flagFold(nome.Port.cellsAt(prog, i + 4)));
+        }
+        if (op == opPseudo()) {
+            return pseudoMatches(nodes, attrs, text, b, toks, el, nome.Port.cellsAt(prog, i + 1), root);
+        }
+        if (op == opNth()) {
+            return nthOp(nodes, prog, i, el);
+        }
+        if (op == opLang()) {
+            return langMatches(nodes, attrs, text, b, toks, el, nome.Port.cellsAt(prog, i + 1));
+        }
+        if (op == opSub()) {
+            return subMatches(nodes, attrs, text, b, toks, prog, bounds, i, el, root);
+        }
+        return 0;
+    }
+    public static int flagFold(int flag) {
+        // The `i` flag folds ASCII case; `s` and absence do not. HTML has
+        // attributes that fold by default and nome does not model them --
+        // the corpus's cases all say `i` when they mean it.
+        if (flag == 1) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int findAttrNamed(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el, int a, int c, int d, int e, int f, int g, int h, int j) {
+        int at = Dom.nodeAt(nodes, el, Dom.nfAttrs());
+        while (at >= 0) {
+            if (arenaNameIs(text, Dom.attrAt(attrs, at, Dom.afName()), Dom.attrAt(attrs, at, Dom.afNameSpan()), a, c, d, e, f, g, h, j) == 1) {
+                return at;
+            }
+            at = Dom.attrAt(attrs, at, Dom.afNext());
+        }
+        return -1;
+    }
+    public static int nthOp(nome.Port.Cells nodes, nome.Port.Cells prog, int i, int el) {
+        int code = nome.Port.cellsAt(prog, i + 1);
+        int a = nome.Port.cellsAt(prog, i + 2);
+        int bb = nome.Port.cellsAt(prog, i + 3);
+        if (code == psNthChild()) {
+            return nthMatches(a, bb, siblingIndex(nodes, el, 0, 0));
+        }
+        if (code == psNthLastChild()) {
+            return nthMatches(a, bb, siblingIndex(nodes, el, 0, 1));
+        }
+        if (code == psNthOfType()) {
+            return nthMatches(a, bb, siblingIndex(nodes, el, 1, 0));
+        }
+        return nthMatches(a, bb, siblingIndex(nodes, el, 1, 1));
+    }
+    public static int langMatches(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] b, nome.Port.Cells toks, int el, int t) {
+        // `:lang(en)` matches `en` and `en-GB`, and INHERITS -- an element
+        // with no `lang` takes its nearest ancestor's, which is the whole
+        // reason the attribute exists.
+        int e = el;
+        while (e >= 0) {
+            int a = findAttrNamed(nodes, attrs, text, e, 108, 97, 110, 103, -1, -1, -1, -1);
+            if (a >= 0) {
+                if (textMatches(text, Dom.attrAt(attrs, a, Dom.afValue()), Dom.attrAt(attrs, a, Dom.afValueSpan()), b, toks, t, 1) == 1) {
+                    return 1;
+                }
+                return dashPrefix(text, Dom.attrAt(attrs, a, Dom.afValue()), Dom.attrAt(attrs, a, Dom.afValueSpan()), b, toks, t, 1);
+            }
+            e = Dom.nodeAt(nodes, e, Dom.nfParent());
+        }
+        return 0;
+    }
+    public static int matchFrom(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] b, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells bounds, int base, int k, int el, int root) {
+        // Compound `k` against `el`, and everything to its LEFT against
+        // whatever the combinator allows.
+        // 
+        // The descendant and sibling cases BACKTRACK -- `a b` must try
+        // every ancestor, because the first `a` found need not be the one
+        // that satisfies the rest. That is the only backtracking in
+        // selector matching, and it is why the walk is a recursion rather
+        // than a loop.
+        int start = nome.Port.cellsAt(bounds, base + ((k * 2) + 1));
+        if (matchCompound(nodes, attrs, text, b, toks, prog, bounds, start, el, root) == 0) {
+            return 0;
+        }
+        if (k == 0) {
+            return 1;
+        }
+        int comb = nome.Port.cellsAt(bounds, base + (k * 2));
+        if (comb == opChild()) {
+            int p = Dom.nodeAt(nodes, el, Dom.nfParent());
+            if (p < 0) {
+                return 0;
+            }
+            if (Dom.nodeAt(nodes, p, Dom.nfKind()) != Dom.nkElement()) {
+                return 0;
+            }
+            return matchFrom(nodes, attrs, text, b, toks, prog, bounds, base, k - 1, p, root);
+        }
+        if (comb == opNext()) {
+            int s = prevElement(nodes, el);
+            if (s < 0) {
+                return 0;
+            }
+            return matchFrom(nodes, attrs, text, b, toks, prog, bounds, base, k - 1, s, root);
+        }
+        if (comb == opLater()) {
+            int s = prevElement(nodes, el);
+            while (s >= 0) {
+                if (matchFrom(nodes, attrs, text, b, toks, prog, bounds, base, k - 1, s, root) == 1) {
+                    return 1;
+                }
+                s = prevElement(nodes, s);
+            }
+            return 0;
+        }
+        int anc = Dom.nodeAt(nodes, el, Dom.nfParent());
+        while (anc >= 0) {
+            if (Dom.nodeAt(nodes, anc, Dom.nfKind()) == Dom.nkElement()) {
+                if (matchFrom(nodes, attrs, text, b, toks, prog, bounds, base, k - 1, anc, root) == 1) {
+                    return 1;
+                }
+            }
+            anc = Dom.nodeAt(nodes, anc, Dom.nfParent());
+        }
+        return 0;
+    }
+    public static int matchComplex(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] b, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells bounds, int at, int el, int root) {
+        int base = nome.Port.cellsLen(bounds);
+        int count = scanCompounds(bounds, prog, at);
+        int r = matchFrom(nodes, attrs, text, b, toks, prog, bounds, base, count - 1, el, root);
+        nome.Port.cellsDrop(bounds, base);
+        return r;
+    }
+    public static int matchList(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] b, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells bounds, int at, int stop, int el, int root) {
+        // A comma-separated list: any one matching is a match.
+        int i = at;
+        int more = 1;
+        while (more == 1) {
+            if (matchComplex(nodes, attrs, text, b, toks, prog, bounds, i, el, root) == 1) {
+                return 1;
+            }
+            int nxt = nextAlternative(prog, i, stop);
+            if (nxt < 0) {
+                more = 0;
+            } else {
+                i = nxt;
+            }
+        }
+        return 0;
+    }
+    public static int nextAlternative(nome.Port.Cells prog, int at, int stop) {
+        int i = at;
+        while (i < stop) {
+            int op = nome.Port.cellsAt(prog, i);
+            if (op == opEnd()) {
+                return -1;
+            }
+            if (op == opOr()) {
+                return i + 1;
+            }
+            i += opWidth(prog, i);
+        }
+        return -1;
+    }
+    public static int subMatches(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] b, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells bounds, int i, int el, int root) {
+        // `:not(…)`, `:is(…)`, `:where(…)`, `:has(…)`. The nested program
+        // sits INLINE after its length, so this is a match against a
+        // sub-range of the same run.
+        int code = nome.Port.cellsAt(prog, i + 1);
+        int sublen = nome.Port.cellsAt(prog, i + 2);
+        int from = i + 3;
+        int stop = (i + 3) + sublen;
+        if (code == psHas()) {
+            return hasMatches(nodes, attrs, text, b, toks, prog, bounds, from, stop, el, root);
+        }
+        int r = matchList(nodes, attrs, text, b, toks, prog, bounds, from, stop, el, root);
+        if (code == psNot()) {
+            if (r == 1) {
+                return 0;
+            }
+            return 1;
+        }
+        return r;
+    }
+    public static int hasMatches(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] b, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells bounds, int from, int stop, int el, int root) {
+        // `:has(x)` -- does any DESCENDANT match? The argument is relative,
+        // and nome reads it as a descendant search, which is the common
+        // case and the only one the corpus asks for.
+        // 
+        // This is the one selector that looks DOWN, and the reason `:has`
+        // was resisted for twenty years: a matcher that is right-to-left
+        // everywhere else has to walk a subtree here.
+        int c = Dom.firstChild(nodes, el);
+        while (c >= 0) {
+            if (Dom.nodeAt(nodes, c, Dom.nfKind()) == Dom.nkElement()) {
+                if (matchList(nodes, attrs, text, b, toks, prog, bounds, from, stop, c, root) == 1) {
+                    return 1;
+                }
+                if (hasMatches(nodes, attrs, text, b, toks, prog, bounds, from, stop, c, root) == 1) {
+                    return 1;
+                }
+            }
+            c = Dom.nodeAt(nodes, c, Dom.nfNext());
+        }
+        return 0;
+    }
+    public static int matches(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] b, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells bounds, int el, int root) {
+        // Does this element match the compiled selector? The entry point.
+        return matchList(nodes, attrs, text, b, toks, prog, bounds, 0, nome.Port.cellsLen(prog), el, root);
     }
 }

@@ -546,13 +546,13 @@
           (return 65533)))
       (return v))))
 
-(defn ^I32 name-cp [^Blob b ^I32 j ^I32 n]
+(defn ^:pub ^I32 name-cp [^Blob b ^I32 j ^I32 n]
   (comment "The code point a name yields at `j`, escape or not.")
   (if (== (valid-escape b j n) 1)
     (return (escape-value b j n)))
   (return (at b j n)))
 
-(defn ^I32 name-next [^Blob b ^I32 j ^I32 n]
+(defn ^:pub ^I32 name-next [^Blob b ^I32 j ^I32 n]
   (if (== (valid-escape b j n) 1)
     (return (escape-end b j n)))
   (return (+ j (wide b j n))))

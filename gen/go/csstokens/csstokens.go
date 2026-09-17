@@ -898,7 +898,7 @@ func EscapeValue(b []byte, i int32, n int32) int32 {
 	return v
 }
 
-func nameCp(b []byte, j int32, n int32) int32 {
+func NameCp(b []byte, j int32, n int32) int32 {
 	// The code point a name yields at `j`, escape or not.
 	if ValidEscape(b, j, n) == 1 {
 		return EscapeValue(b, j, n)
@@ -906,7 +906,7 @@ func nameCp(b []byte, j int32, n int32) int32 {
 	return at(b, j, n)
 }
 
-func nameNext(b []byte, j int32, n int32) int32 {
+func NameNext(b []byte, j int32, n int32) int32 {
 	if ValidEscape(b, j, n) == 1 {
 		return EscapeEnd(b, j, n)
 	}
@@ -937,10 +937,10 @@ func isUrlName(b []byte, i int32, e int32) int32 {
 		if k >= 3 {
 			return 0
 		}
-		if lowerAscii(nameCp(b, j, e)) != urlChar(k) {
+		if lowerAscii(NameCp(b, j, e)) != urlChar(k) {
 			return 0
 		}
-		j = nameNext(b, j, e)
+		j = NameNext(b, j, e)
 		k += 1
 	}
 	if k != 3 {

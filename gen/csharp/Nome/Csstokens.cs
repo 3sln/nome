@@ -806,14 +806,14 @@ public static class Csstokens {
         }
         return v;
     }
-    internal static int NameCp(byte[] b, int j, int n) {
+    public static int NameCp(byte[] b, int j, int n) {
         // The code point a name yields at `j`, escape or not.
         if (ValidEscape(b, j, n) == 1) {
             return EscapeValue(b, j, n);
         }
         return At(b, j, n);
     }
-    internal static int NameNext(byte[] b, int j, int n) {
+    public static int NameNext(byte[] b, int j, int n) {
         if (ValidEscape(b, j, n) == 1) {
             return EscapeEnd(b, j, n);
         }

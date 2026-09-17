@@ -24,10 +24,19 @@ its result is the artefact.
     bb selectors nth -v      # and the first few failures
     bb selectors =div\\>p     # compile one selector and print its result
 
-**Parsing only so far**, and the harness says so on every run: a valid
-selector currently scores on whether it *parses*, not on what it matches. That
-is a weaker claim than the corpus can support, and the number will mean more
-once matching lands — which is the point of reporting which of the two is
-being measured rather than one blended figure.
+**227 of 227, and a gate.** Two filters and one exclusions file, all three
+stated on every run:
 
-**Not a gate yet**, on the terms `test/html5lib/README.md` sets out.
+  - **`testType` is a bitmask.** `0x01` is a `querySelectorAll` row, whose
+    `expect` is the complete match list. `0x10` is a `matches()` row, whose
+    `expect` is a *sample* of elements that match and not an exhaustive list —
+    reading one as a query would fail every time, and reading it as a pass
+    would measure nothing.
+  - **`exclude` names contexts and document types.** This harness queries the
+    whole document, so a row excluding `"document"` is for the element,
+    fragment or detached context; a row excluding `"html"` is the XHTML half
+    of a case-sensitivity pair.
+  - **`exclusions.txt`** holds five selectors that depend on elements WPT's
+    runner builds *by script* — `createElementNS` subtrees, a namespaced
+    attribute — plus `:target`, which names the URL fragment and a parse has
+    no URL. Each entry says which.

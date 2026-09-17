@@ -804,14 +804,14 @@ pub fn escape_value(b: &[u8], i: i32, n: i32) -> i32 {
     }
     return v;
 }
-pub(crate) fn name_cp(b: &[u8], j: i32, n: i32) -> i32 {
+pub fn name_cp(b: &[u8], j: i32, n: i32) -> i32 {
     // The code point a name yields at `j`, escape or not.
     if valid_escape(b, j, n) == 1 {
         return escape_value(b, j, n);
     }
     return at(b, j, n);
 }
-pub(crate) fn name_next(b: &[u8], j: i32, n: i32) -> i32 {
+pub fn name_next(b: &[u8], j: i32, n: i32) -> i32 {
     if valid_escape(b, j, n) == 1 {
         return escape_end(b, j, n);
     }

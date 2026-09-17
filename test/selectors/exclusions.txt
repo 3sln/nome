@@ -1,0 +1,22 @@
+# Rows in WPT's selectors corpus that depend on something this harness does
+# not provide, with what it is. Same rule as the other exclusions files: every
+# entry names a reason, and the count prints on every run.
+#
+# Format: `## <reason>`, then one JSON-quoted selector per line.
+
+## THE RUNNER BUILDS ELEMENTS BY SCRIPT. `ParentNode-querySelector-All.js`
+## has a `setupSpecialElements` that calls `createElementNS` to make the
+## `#any-namespace` and `#no-namespace` subtrees, and `setAttributeNS` to put
+## a namespaced `title` on `#attr-presence-i1`. None of that is in
+## `content.html`, and nome parses HTML rather than running script -- so
+## these rows are asking about elements that do not exist here.
+"#attr-presence [*|TiTlE]"
+"#any-namespace *|div"
+"#no-namespace |div"
+"#no-namespace |*"
+
+## `:target` MATCHES THE ELEMENT NAMED BY THE URL FRAGMENT, and a parse has
+## no URL. WPT loads the document with `#target` in the address bar; nome is
+## given bytes. When a `Document` carries its own URL this becomes answerable
+## and the entry goes away.
+":target"
