@@ -404,41 +404,60 @@ func ScTable() int32 {
 	return 3
 }
 
-func scopeStops(t int32, kind int32) int32 {
-	// Does `t` end a scope walk of this kind?
+func scopeStops(t int32, space int32, kind int32) int32 {
+	// Does this element end a scope walk of this kind?
 	//
 	// TABLE SCOPE IS NOT THE DEFAULT ONE WITH SOMETHING ADDED, it is a
 	// much SMALLER set -- only `html`, `table` and `template` -- which
 	// is what lets `</table>` reach past a `<p>` that the default scope
 	// would have stopped at. The other three are the default plus one
 	// or two elements each.
+	//
+	// AND IT IS NAMESPACE-AWARE. The spec's list names elements and not
+	// tag names: an HTML `<title>` stops nothing, an SVG one stops
+	// everything, and the two are spelt the same. The foreign scoping
+	// elements are exactly the integration points -- which is not a
+	// coincidence, they are the places HTML resumes.
 	if kind == ScTable() {
-		if t == tags.TagHtml() {
-			return 1
-		}
-		if t == tags.TagTable() {
-			return 1
-		}
-		if t == tags.TagTemplate() {
-			return 1
+		if space == dom.NsHtml() {
+			if t == tags.TagHtml() {
+				return 1
+			}
+			if t == tags.TagTable() {
+				return 1
+			}
+			if t == tags.TagTemplate() {
+				return 1
+			}
 		}
 		return 0
 	}
-	if tags.TagHas(t, tags.FlagScope()) == 1 {
+	if space == dom.NsHtml() {
+		if tags.TagHas(t, tags.FlagScope()) == 1 {
+			return 1
+		}
+		if kind == ScButton() {
+			if t == tags.TagButton() {
+				return 1
+			}
+		}
+		if kind == ScList() {
+			if t == tags.TagOl() {
+				return 1
+			}
+			if t == tags.TagUl() {
+				return 1
+			}
+		}
+		return 0
+	}
+	if space == dom.NsMathml() {
+		if tags.TagHas(t, tags.FlagMathmlText()) == 1 {
+			return 1
+		}
+	}
+	if tags.TagHas(t, tags.FlagHtmlPoint()) == 1 {
 		return 1
-	}
-	if kind == ScButton() {
-		if t == tags.TagButton() {
-			return 1
-		}
-	}
-	if kind == ScList() {
-		if t == tags.TagOl() {
-			return 1
-		}
-		if t == tags.TagUl() {
-			return 1
-		}
 	}
 	return 0
 }
@@ -448,13 +467,22 @@ func InScope(nodes *port.Cells, stack *port.Cells, tag int32, kind int32) int32 
 	// stops at the first SCOPING element -- which is why the walk is
 	// not simply a search: `<table><p>` does not put the `p` in the
 	// table's scope, and closing a `p` there must not reach past it.
+	//
+	// THE TARGET IS AN HTML ELEMENT, always: every question the tree
+	// builder asks of scope is about one. An `<svg td>` is not a `td`,
+	// which is what keeps `<svg><tr><td><title><tr>` from closing a
+	// cell that was never open.
 	var i int32 = port.CellsLen(stack) - 1
 	for i >= 0 {
-		var t int32 = dom.NodeAt(nodes, port.CellsAt(stack, i), dom.NfTag())
-		if t == tag {
-			return 1
+		var el int32 = port.CellsAt(stack, i)
+		var t int32 = dom.NodeAt(nodes, el, dom.NfTag())
+		var space int32 = dom.NodeAt(nodes, el, dom.NfNs())
+		if space == dom.NsHtml() {
+			if t == tag {
+				return 1
+			}
 		}
-		if scopeStops(t, kind) == 1 {
+		if scopeStops(t, space, kind) == 1 {
 			return 0
 		}
 		i -= 1
@@ -2550,9 +2578,41 @@ func insertForeign(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Ce
 	return el
 }
 
-func breaksOut(nodes *port.Cells, attrs *port.Cells, text *port.Cells, tag int32) int32 {
-	// `<font>` breaks out only when it carries a presentational
-	// attribute, which is the spec's own oddity and not ours.
+func presentational(b []byte, toks *port.Cells, from int32, to int32) int32 {
+	// Does this token carry `color`, `face` or `size`?
+	var i int32 = from
+	for i < to {
+		if port.CellsAt(toks, i) == tAttr() {
+			var at int32 = port.CellsAt(toks, i+1)
+			var span int32 = port.CellsAt(toks, i+2)
+			if spanIs(b, at, span, 5, 99, 111, 108, 111, 114, -1) == 1 {
+				return 1
+			}
+			if spanIs(b, at, span, 4, 102, 97, 99, 101, -1, -1) == 1 {
+				return 1
+			}
+			if spanIs(b, at, span, 4, 115, 105, 122, 101, -1, -1) == 1 {
+				return 1
+			}
+		}
+		i += 3
+	}
+	return 0
+}
+
+func breaksOut(b []byte, toks *port.Cells, from int32, to int32, tag int32) int32 {
+	// Which HTML start tags give up on foreign content and put the
+	// parser back where it came from.
+	//
+	// `<font>` BREAKS OUT ONLY WHEN IT CARRIES A PRESENTATIONAL
+	// ATTRIBUTE -- `color`, `face` or `size` -- which is the spec's own
+	// oddity and not ours: a bare `<font>` inside an `<svg>` is an SVG
+	// font element, and one with a colour is a document that meant
+	// HTML. So the test is on the TOKEN's attributes and cannot be a
+	// flag on the tag.
+	if tag == tags.TagFont() {
+		return presentational(b, toks, from, to)
+	}
 	if tags.TagHas(tag, tags.FlagBreakout()) == 1 {
 		return 1
 	}
@@ -2632,7 +2692,7 @@ func modeForeign(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cell
 		return 0
 	}
 	if k == tStart() {
-		if breaksOut(nodes, attrs, text, tag) == 1 {
+		if breaksOut(b, toks, Stg(st, StAttrs()), Stg(st, StAttrsEnd()), tag) == 1 {
 			popToHtml(nodes, stack)
 			Sts(st, StForceHtml(), 1)
 			return 1
@@ -2646,6 +2706,16 @@ func modeForeign(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cell
 		return 0
 	}
 	if k == tEnd() {
+		if tag == tags.TagBr() {
+			popToHtml(nodes, stack)
+			Sts(st, StForceHtml(), 1)
+			return 1
+		}
+		if tag == tags.TagP() {
+			popToHtml(nodes, stack)
+			Sts(st, StForceHtml(), 1)
+			return 1
+		}
 		foreignEnd(nodes, stack, tag)
 		return 0
 	}

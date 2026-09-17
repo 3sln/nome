@@ -85,12 +85,15 @@ mi mo mn ms mtext annotation-xml foreignobject desc
 
 FORMATTING = set("a b big code em font i nobr s small strike strong tt u".split())
 
-# "Has an element in scope" stops at these. The MathML and SVG ones are in the
-# list too; namespace-aware scope is P2.7e's, and until then a `<desc>` in an
-# HTML document is rare enough that stopping at it is the safer error.
+# "Has an element in scope" stops at these -- the HTML ones ONLY. The MathML
+# and SVG scoping elements are the integration points and are carried by
+# `MATHML_TEXT` and `HTML_POINT`, because scope is NAMESPACE-AWARE: an HTML
+# `<title>` stops nothing and an SVG one stops everything. The two lists were
+# one until the SVG corpus asked for `<svg><tr><td><title><tr>`, where the
+# SVG `title` is an HTML integration point and the `tr` inside it has no HTML
+# `td` in table scope -- so it is ignored rather than closing a cell.
 SCOPE = set("""
 applet caption html table td th marquee object template
-mi mo mn ms mtext annotation-xml foreignobject desc title
 """.split())
 
 VOID = set("""

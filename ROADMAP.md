@@ -779,7 +779,7 @@ live with it.
   - [x] **P2.7c** — every insertion mode the spec now has. That is **21**,
     not 23: "in select" and "in select in table" were REMOVED, and the current
     enumerated list in the spec has neither. Their rules live in `in body`.
-    **1869 of 1960 WPT tree-construction tests pass (95.4%)**, fragments
+    **1888 of 1960 WPT tree-construction tests pass (96.3%)**, fragments
     included; `bb treeconf`. A further 14 are `#script-on`, which asks what a
     parser does when it runs script — not applicable rather than failing, by
     SPEC §4.
@@ -823,10 +823,26 @@ live with it.
       target", and the template step is the last one in that algorithm —
       `<template><i><menu>Foo</i>` put the rebuilt `menu` on the template
       element, beside its content rather than in it.
-  - [x] **Twenty systematic bugs, found by reading the biggest failing bucket
-    rather than the first failing test.** Together they were worth 98 tests,
-    and almost none was in the mode it showed up in. Eight more, after the
-    twelve below:
+  - [x] **Twenty-three systematic bugs, found by reading the biggest failing
+    bucket rather than the first failing test.** Together they were worth 117
+    tests, and almost none was in the mode it showed up in. Three more, after
+    the twenty below:
+    - **SCOPE IS NAMESPACE-AWARE**, which the tag-name table could not express.
+      The spec's scope lists name ELEMENTS and not tag names: an HTML `<title>`
+      stops nothing and an SVG one stops everything, and the two are spelt the
+      same. The foreign scoping elements turn out to be exactly the
+      integration points — not a coincidence, they are the places HTML
+      resumes. The target of a scope question is always an HTML element too,
+      which is what keeps `<svg><tr><td><title><tr>` from closing a cell that
+      was never open.
+    - **`<font>` breaks out of foreign content only when it carries `color`,
+      `face` or `size`** — the spec's own oddity. A bare `<font>` inside an
+      `<svg>` is an SVG font element and one with a colour is a document that
+      meant HTML, so the test is on the TOKEN's attributes and cannot be a
+      flag on the tag.
+    - **`</br>` and `</p>` break OUT of foreign content**, which is the one
+      place an end tag does. They are in the spec's list beside the start tags
+      that do, and for the same reason.
     - **TWO CHARACTER TOKENS IN A ROW ARE ONE TEXT NODE**, however many tokens
       the tokenizer split them into. The arena made the usual case free — the
       runs are contiguous, so extending is changing a length — and the first
@@ -1738,6 +1754,7 @@ would rather kin stayed still).
 | [ ] | D157 | The form element pointer is parser state, and `</form>` closes what it names rather than what is on top | HTML has no nested forms and the parser is where that is enforced. A `<table><form>` inserts the form and pops it in one step, so there is nothing on the stack to close and the pointer is the only record that one was opened. A `<template>` on the stack suspends the rule, because a template is a document of its own |
 | [ ] | D158 | Two character tokens in a row are ONE text node, and the arena copies when it has to | The spec appends to the preceding Text node's data. Contiguous runs extend for free, which is the usual case — but an element's NAME goes into the same arena, so anything between two runs separates them. Copying both to the arena's end costs the older run's length once per interruption, where skipping the merge cost correctness |
 | [ ] | D159 | A character RUN is split at its first non-whitespace character in the modes around the head | The spec processes characters one at a time and nome hands over runs. The two agree everywhere except where a non-whitespace character CHANGES THE MODE — `<html> a <frameset>` has to ignore the space, open the body, and then insert `a ` |
+| [ ] | D160 | "Has an element in scope" is NAMESPACE-AWARE, and the foreign scoping elements are the integration points | The spec's lists name elements, not tag names: an HTML `<title>` stops nothing and an SVG one stops everything. The generator's scope list held both until the SVG corpus asked for `<svg><tr><td><title><tr>`, where the SVG `title` is an integration point and the `tr` inside it has no HTML `td` in table scope — so it is ignored rather than closing a cell |
 | [ ] | D126 | The flattened tree answers a node's CHILDREN, not its successor | A flattened `next sibling` would have to know how the node was reached -- as a slot's assignment or as a plain child -- and there is nowhere to keep that. Children at a time needs no memory of the walk, and it is the shape layout wants: a box tree is built from a node's children |
 | [ ] | D125 | A slot's assignment is stored ONE WAY and derived the other | `slotof[n]` is the slot a node went to; a slot's list is the host's children whose `slotof` is that slot, in tree order. Storing the list as well would be storing the same fact twice, and two copies of a fact are a chance for them to disagree -- which is the bug an arena is supposed to make impossible |
 | [ ] | D124 | A pipeline's exit status is the gate, and reading its tail is not | The identity gate had been failing on the Rust arm for a commit, because `check … \| tail -3` shows three of four targets and the pipeline's status is `tail`'s. The rule is to read what the gate RETURNS; a gate whose output is skimmed is a gate that has been turned off |

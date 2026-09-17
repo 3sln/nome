@@ -315,41 +315,60 @@ public static class Tree {
     public static int ScTable() {
         return 3;
     }
-    internal static int ScopeStops(int t, int kind) {
-        // Does `t` end a scope walk of this kind?
+    internal static int ScopeStops(int t, int space, int kind) {
+        // Does this element end a scope walk of this kind?
         // 
         // TABLE SCOPE IS NOT THE DEFAULT ONE WITH SOMETHING ADDED, it is a
         // much SMALLER set -- only `html`, `table` and `template` -- which
         // is what lets `</table>` reach past a `<p>` that the default scope
         // would have stopped at. The other three are the default plus one
         // or two elements each.
+        // 
+        // AND IT IS NAMESPACE-AWARE. The spec's list names elements and not
+        // tag names: an HTML `<title>` stops nothing, an SVG one stops
+        // everything, and the two are spelt the same. The foreign scoping
+        // elements are exactly the integration points -- which is not a
+        // coincidence, they are the places HTML resumes.
         if (kind == ScTable()) {
-            if (t == Tags.TagHtml()) {
-                return 1;
-            }
-            if (t == Tags.TagTable()) {
-                return 1;
-            }
-            if (t == Tags.TagTemplate()) {
-                return 1;
+            if (space == Dom.NsHtml()) {
+                if (t == Tags.TagHtml()) {
+                    return 1;
+                }
+                if (t == Tags.TagTable()) {
+                    return 1;
+                }
+                if (t == Tags.TagTemplate()) {
+                    return 1;
+                }
             }
             return 0;
         }
-        if (Tags.TagHas(t, Tags.FlagScope()) == 1) {
+        if (space == Dom.NsHtml()) {
+            if (Tags.TagHas(t, Tags.FlagScope()) == 1) {
+                return 1;
+            }
+            if (kind == ScButton()) {
+                if (t == Tags.TagButton()) {
+                    return 1;
+                }
+            }
+            if (kind == ScList()) {
+                if (t == Tags.TagOl()) {
+                    return 1;
+                }
+                if (t == Tags.TagUl()) {
+                    return 1;
+                }
+            }
+            return 0;
+        }
+        if (space == Dom.NsMathml()) {
+            if (Tags.TagHas(t, Tags.FlagMathmlText()) == 1) {
+                return 1;
+            }
+        }
+        if (Tags.TagHas(t, Tags.FlagHtmlPoint()) == 1) {
             return 1;
-        }
-        if (kind == ScButton()) {
-            if (t == Tags.TagButton()) {
-                return 1;
-            }
-        }
-        if (kind == ScList()) {
-            if (t == Tags.TagOl()) {
-                return 1;
-            }
-            if (t == Tags.TagUl()) {
-                return 1;
-            }
         }
         return 0;
     }
@@ -358,13 +377,22 @@ public static class Tree {
         // stops at the first SCOPING element -- which is why the walk is
         // not simply a search: `<table><p>` does not put the `p` in the
         // table's scope, and closing a `p` there must not reach past it.
+        // 
+        // THE TARGET IS AN HTML ELEMENT, always: every question the tree
+        // builder asks of scope is about one. An `<svg td>` is not a `td`,
+        // which is what keeps `<svg><tr><td><title><tr>` from closing a
+        // cell that was never open.
         int i = nome.Port.CellsLen(stack) - 1;
         while (i >= 0) {
-            int t = Dom.NodeAt(nodes, nome.Port.CellsAt(stack, i), Dom.NfTag());
-            if (t == tag) {
-                return 1;
+            int el = nome.Port.CellsAt(stack, i);
+            int t = Dom.NodeAt(nodes, el, Dom.NfTag());
+            int space = Dom.NodeAt(nodes, el, Dom.NfNs());
+            if (space == Dom.NsHtml()) {
+                if (t == tag) {
+                    return 1;
+                }
             }
-            if (ScopeStops(t, kind) == 1) {
+            if (ScopeStops(t, space, kind) == 1) {
                 return 0;
             }
             i -= 1;
@@ -2357,9 +2385,40 @@ public static class Tree {
         nome.Port.CellsPush(stack, el);
         return el;
     }
-    internal static int BreaksOut(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int tag) {
-        // `<font>` breaks out only when it carries a presentational
-        // attribute, which is the spec's own oddity and not ours.
+    internal static int Presentational(byte[] b, nome.Port.Cells toks, int from, int to) {
+        // Does this token carry `color`, `face` or `size`?
+        int i = from;
+        while (i < to) {
+            if (nome.Port.CellsAt(toks, i) == TAttr()) {
+                int at = nome.Port.CellsAt(toks, i + 1);
+                int span = nome.Port.CellsAt(toks, i + 2);
+                if (SpanIs(b, at, span, 5, 99, 111, 108, 111, 114, -1) == 1) {
+                    return 1;
+                }
+                if (SpanIs(b, at, span, 4, 102, 97, 99, 101, -1, -1) == 1) {
+                    return 1;
+                }
+                if (SpanIs(b, at, span, 4, 115, 105, 122, 101, -1, -1) == 1) {
+                    return 1;
+                }
+            }
+            i += 3;
+        }
+        return 0;
+    }
+    internal static int BreaksOut(byte[] b, nome.Port.Cells toks, int from, int to, int tag) {
+        // Which HTML start tags give up on foreign content and put the
+        // parser back where it came from.
+        // 
+        // `<font>` BREAKS OUT ONLY WHEN IT CARRIES A PRESENTATIONAL
+        // ATTRIBUTE -- `color`, `face` or `size` -- which is the spec's own
+        // oddity and not ours: a bare `<font>` inside an `<svg>` is an SVG
+        // font element, and one with a colour is a document that meant
+        // HTML. So the test is on the TOKEN's attributes and cannot be a
+        // flag on the tag.
+        if (tag == Tags.TagFont()) {
+            return Presentational(b, toks, from, to);
+        }
         if (Tags.TagHas(tag, Tags.FlagBreakout()) == 1) {
             return 1;
         }
@@ -2436,7 +2495,7 @@ public static class Tree {
             return 0;
         }
         if (k == TStart()) {
-            if (BreaksOut(nodes, attrs, text, tag) == 1) {
+            if (BreaksOut(b, toks, Stg(st, StAttrs()), Stg(st, StAttrsEnd()), tag) == 1) {
                 PopToHtml(nodes, stack);
                 Sts(st, StForceHtml(), 1);
                 return 1;
@@ -2450,6 +2509,16 @@ public static class Tree {
             return 0;
         }
         if (k == TEnd()) {
+            if (tag == Tags.TagBr()) {
+                PopToHtml(nodes, stack);
+                Sts(st, StForceHtml(), 1);
+                return 1;
+            }
+            if (tag == Tags.TagP()) {
+                PopToHtml(nodes, stack);
+                Sts(st, StForceHtml(), 1);
+                return 1;
+            }
             ForeignEnd(nodes, stack, tag);
             return 0;
         }

@@ -316,41 +316,60 @@ pub fn sc_list() -> i32 {
 pub fn sc_table() -> i32 {
     return 3;
 }
-pub(crate) fn scope_stops(t: i32, kind: i32) -> i32 {
-    // Does `t` end a scope walk of this kind?
+pub(crate) fn scope_stops(t: i32, space: i32, kind: i32) -> i32 {
+    // Does this element end a scope walk of this kind?
     // 
     // TABLE SCOPE IS NOT THE DEFAULT ONE WITH SOMETHING ADDED, it is a
     // much SMALLER set -- only `html`, `table` and `template` -- which
     // is what lets `</table>` reach past a `<p>` that the default scope
     // would have stopped at. The other three are the default plus one
     // or two elements each.
+    // 
+    // AND IT IS NAMESPACE-AWARE. The spec's list names elements and not
+    // tag names: an HTML `<title>` stops nothing, an SVG one stops
+    // everything, and the two are spelt the same. The foreign scoping
+    // elements are exactly the integration points -- which is not a
+    // coincidence, they are the places HTML resumes.
     if kind == sc_table() {
-        if t == tag_html() {
-            return 1;
-        }
-        if t == tag_table() {
-            return 1;
-        }
-        if t == tag_template() {
-            return 1;
+        if space == ns_html() {
+            if t == tag_html() {
+                return 1;
+            }
+            if t == tag_table() {
+                return 1;
+            }
+            if t == tag_template() {
+                return 1;
+            }
         }
         return 0;
     }
-    if tag_has(t, flag_scope()) == 1 {
+    if space == ns_html() {
+        if tag_has(t, flag_scope()) == 1 {
+            return 1;
+        }
+        if kind == sc_button() {
+            if t == tag_button() {
+                return 1;
+            }
+        }
+        if kind == sc_list() {
+            if t == tag_ol() {
+                return 1;
+            }
+            if t == tag_ul() {
+                return 1;
+            }
+        }
+        return 0;
+    }
+    if space == ns_mathml() {
+        if tag_has(t, flag_mathml_text()) == 1 {
+            return 1;
+        }
+    }
+    if tag_has(t, flag_html_point()) == 1 {
         return 1;
-    }
-    if kind == sc_button() {
-        if t == tag_button() {
-            return 1;
-        }
-    }
-    if kind == sc_list() {
-        if t == tag_ol() {
-            return 1;
-        }
-        if t == tag_ul() {
-            return 1;
-        }
     }
     return 0;
 }
@@ -359,13 +378,22 @@ pub fn in_scope(nodes: &mut crate::port::Cells, stack: &mut crate::port::Cells, 
     // stops at the first SCOPING element -- which is why the walk is
     // not simply a search: `<table><p>` does not put the `p` in the
     // table's scope, and closing a `p` there must not reach past it.
+    // 
+    // THE TARGET IS AN HTML ELEMENT, always: every question the tree
+    // builder asks of scope is about one. An `<svg td>` is not a `td`,
+    // which is what keeps `<svg><tr><td><title><tr>` from closing a
+    // cell that was never open.
     let mut i: i32 = crate::port::cells_len(stack) - 1;
     while i >= 0 {
-        let t: i32 = node_at(nodes, crate::port::cells_at(stack, i), nf_tag());
-        if t == tag {
-            return 1;
+        let el: i32 = crate::port::cells_at(stack, i);
+        let t: i32 = node_at(nodes, el, nf_tag());
+        let space: i32 = node_at(nodes, el, nf_ns());
+        if space == ns_html() {
+            if t == tag {
+                return 1;
+            }
         }
-        if scope_stops(t, kind) == 1 {
+        if scope_stops(t, space, kind) == 1 {
             return 0;
         }
         i -= 1;
@@ -2358,9 +2386,40 @@ pub(crate) fn insert_foreign(b: &[u8], mut nodes: &mut crate::port::Cells, mut a
     crate::port::cells_push(stack, el);
     return el;
 }
-pub(crate) fn breaks_out(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, tag: i32) -> i32 {
-    // `<font>` breaks out only when it carries a presentational
-    // attribute, which is the spec's own oddity and not ours.
+pub(crate) fn presentational(b: &[u8], toks: &mut crate::port::Cells, from: i32, to: i32) -> i32 {
+    // Does this token carry `color`, `face` or `size`?
+    let mut i: i32 = from;
+    while i < to {
+        if crate::port::cells_at(toks, i) == t_attr() {
+            let at: i32 = crate::port::cells_at(toks, i + 1);
+            let span: i32 = crate::port::cells_at(toks, i + 2);
+            if span_is(b, at, span, 5, 99, 111, 108, 111, 114, -1) == 1 {
+                return 1;
+            }
+            if span_is(b, at, span, 4, 102, 97, 99, 101, -1, -1) == 1 {
+                return 1;
+            }
+            if span_is(b, at, span, 4, 115, 105, 122, 101, -1, -1) == 1 {
+                return 1;
+            }
+        }
+        i += 3;
+    }
+    return 0;
+}
+pub(crate) fn breaks_out(b: &[u8], toks: &mut crate::port::Cells, from: i32, to: i32, tag: i32) -> i32 {
+    // Which HTML start tags give up on foreign content and put the
+    // parser back where it came from.
+    // 
+    // `<font>` BREAKS OUT ONLY WHEN IT CARRIES A PRESENTATIONAL
+    // ATTRIBUTE -- `color`, `face` or `size` -- which is the spec's own
+    // oddity and not ours: a bare `<font>` inside an `<svg>` is an SVG
+    // font element, and one with a colour is a document that meant
+    // HTML. So the test is on the TOKEN's attributes and cannot be a
+    // flag on the tag.
+    if tag == tag_font() {
+        return presentational(b, toks, from, to);
+    }
     if tag_has(tag, flag_breakout()) == 1 {
         return 1;
     }
@@ -2437,7 +2496,7 @@ pub(crate) fn mode_foreign(b: &[u8], mut nodes: &mut crate::port::Cells, mut att
         return 0;
     }
     if k == t_start() {
-        if breaks_out(nodes, attrs, text, tag) == 1 {
+        if breaks_out(b, toks, stg(st, st_attrs()), stg(st, st_attrs_end()), tag) == 1 {
             pop_to_html(nodes, stack);
             sts(st, st_force_html(), 1);
             return 1;
@@ -2451,6 +2510,16 @@ pub(crate) fn mode_foreign(b: &[u8], mut nodes: &mut crate::port::Cells, mut att
         return 0;
     }
     if k == t_end() {
+        if tag == tag_br() {
+            pop_to_html(nodes, stack);
+            sts(st, st_force_html(), 1);
+            return 1;
+        }
+        if tag == tag_p() {
+            pop_to_html(nodes, stack);
+            sts(st, st_force_html(), 1);
+            return 1;
+        }
         foreign_end(nodes, stack, tag);
         return 0;
     }
