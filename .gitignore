@@ -8,3 +8,7 @@ bin/
 obj/
 /test/corpus/**/actual/
 .DS_Store
+# The table generators are Python and Python caches its imports. What they
+# PRODUCE -- `kin/tags.kin` and the rest -- is committed like everything else
+# kin reads; this is the interpreter's own scratch.
+__pycache__/
