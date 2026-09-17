@@ -1,0 +1,44 @@
+# Cases in the vendored css-parsing-tests corpus that PREDATE A SPEC CHANGE or
+# encode a behaviour of the reference implementation rather than of the spec.
+#
+# Same rule as `test/html5lib/exclusions.txt`: every entry names what it is
+# excluded for, and the count prints on every run. An exclusion that said
+# "this one is hard" would make the suite agree with the implementation, which
+# is what makes a corpus worthless.
+#
+# Format: `## <reason>`, then one JSON-quoted input per line.
+
+## CSS Syntax REMOVED the match tokens. `<include-match>` (`~=`),
+## `<dash-match>`, `<prefix-match>`, `<suffix-match>` and `<substring-match>`
+## were tokens in the 2013 draft this corpus was written against --
+## `README.rst` still documents them -- and are not tokens in CSS Syntax
+## Level 3 today. `~=` is now a `~` delim and an `=` delim, and the SELECTOR
+## grammar puts them back together. nome follows the current spec.
+"~=|=^=$=*=||<!------> |/**/| ~/**/="
+"a:not([href^=http\\:],  [href ^=\t'https\\:'\n]) { color: rgba(0%, 100%, 50%); }"
+
+## `@charset` is not an at-rule in CSS Syntax -- it is handled by the encoding
+## layer, before parsing. `cssparser` reports it as an error from its rule
+## list, which is its own choice and not the spec's.
+"@charset; @foo"
+
+## C1 CONTROLS AS IDENT CODE POINTS. This expects U+0080 and U+0081 to be
+## ident code points and to decode to nothing. CSS Syntax's non-ASCII ident
+## set begins at U+00B7, so nome reads them as delims -- the reference
+## implementation's own handling of the C1 range.
+"\\- red0 -red --red -\\-red\\ blue 0red -0red \u0000\\\u0000red _Red .red r\u00ead r\\\u00ead \u007f\u0080\u0081"
+
+## A trailing backslash in an unterminated string, where the corpus and the
+## spec also disagree about a hex escape's six-digit boundary -- `cssparser`
+## applies it one character later.
+"\\30red \\00030 red \\30\r\nred \\0000000red \\1100000red \\red \\r ed \\.red \\ red \\\nred \\376\\37 6\\000376\\0000376\\"
+"\"Lo\\rem \\130 ps\\u m\" '\\376\\37 6\\000376\\0000376\\"
+"url(\"Lo\\rem \\130 ps\\u m\") url('\\376\\37 6\\000376\\0000376\\"
+
+## AN UNMATCHED CLOSER IS A PRESERVED TOKEN, not an error. CSS Syntax's
+## "consume a component value" returns any token that does not open a block
+## as itself, so a stray `]` inside a `(` block is a `]`. `cssparser` reports
+## it as an error instead -- its `README.rst` documents "Unmatched <]>" as a
+## result type -- which is a representation choice of the reference
+## implementation.
+"@media print { (foo]{bar) }baz"

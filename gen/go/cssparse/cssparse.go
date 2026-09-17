@@ -329,6 +329,90 @@ func AtRule(out *port.Cells, stack *port.Cells, toks *port.Cells, i int32, n int
 	return b + 3
 }
 
+func pastStop(toks *port.Cells, e int32, n int32) int32 {
+	// Past the `;` a dropped nested rule stopped at, so the block's
+	// next declaration is still read.
+	if e >= n {
+		return n
+	}
+	if port.CellsAt(toks, e) == csstokens.CtSemicolon() {
+		return e + 3
+	}
+	return e
+}
+
+func ranOut(toks *port.Cells, e int32, n int32) int32 {
+	// Did the prelude end without a `{`? Either the input ran out or a
+	// nested rule hit its `;`, and both mean the rule is dropped.
+	if e >= n {
+		return 1
+	}
+	if port.CellsAt(toks, e) == csstokens.CtLbrace() {
+		return 0
+	}
+	return 1
+}
+
+func preludeTo(out *port.Cells, stack *port.Cells, toks *port.Cells, i int32, n int32, nested int32) int32 {
+	// A qualified rule's prelude. NESTED, it also stops at a `;`: a
+	// rule inside a declaration block cannot span one, which is what
+	// keeps `z;a:b` from losing the `a:b` when the `z` turns out not
+	// to be a declaration.
+	if nested == 1 {
+		return valuesToEither(out, stack, toks, i, n)
+	}
+	return ValuesTo(out, stack, toks, i, n, csstokens.CtLbrace())
+}
+
+func QualifiedRule(out *port.Cells, stack *port.Cells, toks *port.Cells, i int32, n int32, nested int32) int32 {
+	// A qualified rule: a prelude and a block, and NO OTHER ENDING.
+	// A prelude that runs out of input is an error and the rule is
+	// dropped -- which is why `div > p` alone contributes nothing to a
+	// stylesheet while `@foo` alone is a rule.
+	var mark int32 = port.CellsLen(out)
+	emit2(out, PeQualified(), 0)
+	emit2(out, PePrelude(), 0)
+	var e int32 = preludeTo(out, stack, toks, i, n, nested)
+	emit2(out, PeClose(), 0)
+	if ranOut(toks, e, n) == 1 {
+		port.CellsDrop(out, mark)
+		emit2(out, PeError(), 0)
+		return pastStop(toks, e, n)
+	}
+	emit2(out, PeBody(), csstokens.CtLbrace())
+	var b int32 = ValuesTo(out, stack, toks, e+3, n, csstokens.CtRbrace())
+	emit2(out, PeClose(), 0)
+	emit2(out, PeClose(), 0)
+	if b >= n {
+		return n
+	}
+	return b + 3
+}
+
+func emittedError(out *port.Cells, mark int32) int32 {
+	// Did the events since `mark` begin with an error?
+	if mark >= port.CellsLen(out) {
+		return 0
+	}
+	if port.CellsAt(out, mark) == PeError() {
+		return 1
+	}
+	return 0
+}
+
+func declOrRule(out *port.Cells, stack *port.Cells, toks *port.Cells, j int32, n int32) int32 {
+	// A declaration if it is one, a qualified rule otherwise. Both have
+	// to be TRIED, because what distinguishes them -- a `:` before the
+	// first `{` -- is not visible without parsing to one or the other.
+	var mark int32 = port.CellsLen(out)
+	var e int32 = Declaration(out, stack, toks, j, n, csstokens.CtSemicolon())
+	if emittedError(out, mark) == 0 {
+		return e
+	}
+	port.CellsDrop(out, mark)
+	return QualifiedRule(out, stack, toks, j, n, 1)
+}
+
 func DeclarationList(out *port.Cells, stack *port.Cells, toks *port.Cells, i int32, n int32) int32 {
 	// A block's declarations. A `;` separates them, whitespace between
 	// them is dropped, and an at-rule may appear among them.
@@ -341,36 +425,11 @@ func DeclarationList(out *port.Cells, stack *port.Cells, toks *port.Cells, i int
 			var e int32 = AtRule(out, stack, toks, j, n)
 			j = skipSpace(toks, e, n)
 		} else {
-			var e int32 = Declaration(out, stack, toks, j, n, csstokens.CtSemicolon())
+			var e int32 = declOrRule(out, stack, toks, j, n)
 			j = skipSpace(toks, e, n)
 		}
 	}
 	return n
-}
-
-func QualifiedRule(out *port.Cells, stack *port.Cells, toks *port.Cells, i int32, n int32) int32 {
-	// A qualified rule: a prelude and a block, and NO OTHER ENDING.
-	// A prelude that runs out of input is an error and the rule is
-	// dropped -- which is why `div > p` alone contributes nothing to a
-	// stylesheet while `@foo` alone is a rule.
-	var mark int32 = port.CellsLen(out)
-	emit2(out, PeQualified(), 0)
-	emit2(out, PePrelude(), 0)
-	var e int32 = ValuesTo(out, stack, toks, i, n, csstokens.CtLbrace())
-	emit2(out, PeClose(), 0)
-	if e >= n {
-		port.CellsDrop(out, mark)
-		emit2(out, PeError(), 0)
-		return n
-	}
-	emit2(out, PeBody(), csstokens.CtLbrace())
-	var b int32 = ValuesTo(out, stack, toks, e+3, n, csstokens.CtRbrace())
-	emit2(out, PeClose(), 0)
-	emit2(out, PeClose(), 0)
-	if b >= n {
-		return n
-	}
-	return b + 3
 }
 
 func ruleAt(out *port.Cells, stack *port.Cells, toks *port.Cells, j int32, n int32) int32 {
@@ -379,7 +438,7 @@ func ruleAt(out *port.Cells, stack *port.Cells, toks *port.Cells, j int32, n int
 		var e int32 = AtRule(out, stack, toks, j, n)
 		return skipSpace(toks, e, n)
 	}
-	var e int32 = QualifiedRule(out, stack, toks, j, n)
+	var e int32 = QualifiedRule(out, stack, toks, j, n, 0)
 	return skipSpace(toks, e, n)
 }
 

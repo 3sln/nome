@@ -41,4 +41,13 @@ Two normalisations, both stated:
     bb cssparse declaration_list       # one file
     bb cssparse declaration_list -v    # and the first few failures
 
-**Not a gate yet**, on the terms `test/html5lib/README.md` sets out.
+**61 of 61, and a gate**, with 8 excluded — `exclusions.txt`, and each entry
+names what puts it out of scope. Three kinds: the corpus predates a spec change
+(the `~=` family were *tokens* in the 2013 draft and are not now), it encodes a
+choice of the reference implementation rather than the spec (`@charset`; an
+unmatched closer, which CSS Syntax makes a preserved token and `cssparser`
+calls an error), or it depends on `cssparser`'s own handling of the C1 range.
+
+The count prints on every run. An exclusion that said "this one is hard" would
+make the suite agree with the implementation, which is the thing this file
+argues against.

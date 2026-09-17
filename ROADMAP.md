@@ -653,7 +653,8 @@ live with it.
     - **`url` is compared DECODED**: `\75 rl(` is a url token. Comparing the
       raw span is the obvious reading and wrong, and a stylesheet that could
       escape its way past a url check would be a way past a resource policy.
-  - [~] **The parser. 60 of 69 (87.0%)**; `bb cssparse`. Corpus from
+  - [x] **The parser. 61 of 61, and a gate**, with 8 excluded and each
+    naming a reason; `bb cssparse`. Corpus from
     [servo/rust-cssparser](https://github.com/servo/rust-cssparser/tree/main/src/css-parsing-tests),
     CC0 — the canonical one for Syntax L3, by the author of `cssparser`.
 
@@ -667,10 +668,20 @@ live with it.
     targets and CSS Syntax puts no bound on nesting, so the depth lives in a
     `Cells` of the closers still expected — the same primitive the tree
     builder's stack of open elements is.
-    - [ ] The last 9: mostly `component_value_list` edges around U+0080-ish
-      code points, and `@charset` in a rule list, which `cssparser` treats
-      specially.
+    **Nested rules are in**: CSS Nesting put qualified rules inside
+    declaration blocks, so `consume a block's contents` tries a declaration
+    and falls back to a rule — and the fallback stops at a `;`, which is what
+    keeps `z;a:b` from losing the `a:b` when `z` turns out not to be a
+    declaration.
+
+    The 8 exclusions are all corpus-predates-spec or reference-implementation
+    choice, and each says which: the `~=` family were **tokens** in the 2013
+    draft and are not tokens now; `@charset` is the encoding layer's, not the
+    parser's; an unmatched closer is a **preserved token** and `cssparser`
+    calls it an error; and two are its handling of the C1 range.
   - [ ] `@media`/`@supports` condition grammar, and the `one_*` entry points.
+  - [ ] A stylesheet the rest of the pipeline can hold: rules into an arena,
+    which is what P2.17's cascade will walk repeatedly.
 - [ ] **P2.10 — Selector parsing** and matching, including shadow-crossing
   selectors (`:host`, `::slotted`, `::part`).
 - [ ] **P2.11 — Value parsing** per property grammar.
@@ -939,6 +950,7 @@ would rather kin stayed still).
 | [ ] | D42 | A probe that decides whether to emit must not itself emit | `a&amp;b` came out `charref, "a", "b"`: deciding whether to flush the pending text requires knowing whether this is a reference, and finding that out had already emitted one. The parse functions are pure and the caller emits |
 | [ ] | D40 | Go's unit is `{:name <package> :qualified <import path>}` on the target, not a kin change | kin already carries both: `unit-import` reads `:qualified` for a header, `default-cross-unit` reads `:name` for a reference. The target describes its own language, as `:reserved` and `:local-name` do |
 | [ ] | D41 | `emit` always emits every source, never one | A namespace resolves a reference against what another EXPORTS, and a generated namespace's exports exist only once it is analysed. `emit-all!` walks the DAG and is atomic over the batch |
+| [ ] | D85 | A corpus may be excluded from where it PREDATES the spec or encodes the reference implementation's choices -- never from where it is inconvenient | Eight entries in `test/css-parse/exclusions.txt`, each naming which. The `~=` family were tokens in 2013 and are not now; an unmatched closer is a preserved token and `cssparser` calls it an error. Same rule as the html5lib exclusions, and the count prints on every run |
 | [ ] | D84 | A parse event refers to a token BY INDEX and never copies it | A selector parser wants the token range of a prelude; a value parser wants the range of a declaration's value. Neither wants a copy, so a rule is described as positions in the token stream that is still sitting there -- the same decision the tokenizer made about the input |
 | [ ] | D83 | `consume a component value` uses an explicit `Cells` of expected closers, not recursion | A recursive descent over `((((…` a million deep overflows the stack in every language kin targets, and CSS Syntax bounds nesting nowhere -- so the depth has to live where a document cannot exhaust it. My first attempt hand-rolled three slots, which is shallower than `@media (min-width: calc(1px + 2px))` |
 | [ ] | D82 | `url` is matched against the DECODED name, and NUL becomes U+FFFD at the point a code point is read | Both are spec, and both are the reading that is not obvious. The url one has teeth beyond conformance: a name that could escape its way past a `url` check would be a way past a resource policy. The NUL one is input preprocessing done lazily, because a pass would move every offset in the file |

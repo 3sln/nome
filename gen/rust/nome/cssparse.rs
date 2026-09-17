@@ -298,6 +298,84 @@ pub fn at_rule(mut out: &mut crate::port::Cells, mut stack: &mut crate::port::Ce
     }
     return b + 3;
 }
+pub(crate) fn past_stop(toks: &mut crate::port::Cells, e: i32, n: i32) -> i32 {
+    // Past the `;` a dropped nested rule stopped at, so the block's
+    // next declaration is still read.
+    if e >= n {
+        return n;
+    }
+    if crate::port::cells_at(toks, e) == ct_semicolon() {
+        return e + 3;
+    }
+    return e;
+}
+pub(crate) fn ran_out(toks: &mut crate::port::Cells, e: i32, n: i32) -> i32 {
+    // Did the prelude end without a `{`? Either the input ran out or a
+    // nested rule hit its `;`, and both mean the rule is dropped.
+    if e >= n {
+        return 1;
+    }
+    if crate::port::cells_at(toks, e) == ct_lbrace() {
+        return 0;
+    }
+    return 1;
+}
+pub(crate) fn prelude_to(mut out: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, toks: &mut crate::port::Cells, i: i32, n: i32, nested: i32) -> i32 {
+    // A qualified rule's prelude. NESTED, it also stops at a `;`: a
+    // rule inside a declaration block cannot span one, which is what
+    // keeps `z;a:b` from losing the `a:b` when the `z` turns out not
+    // to be a declaration.
+    if nested == 1 {
+        return values_to_either(out, stack, toks, i, n);
+    }
+    return values_to(out, stack, toks, i, n, ct_lbrace());
+}
+pub fn qualified_rule(mut out: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, toks: &mut crate::port::Cells, i: i32, n: i32, nested: i32) -> i32 {
+    // A qualified rule: a prelude and a block, and NO OTHER ENDING.
+    // A prelude that runs out of input is an error and the rule is
+    // dropped -- which is why `div > p` alone contributes nothing to a
+    // stylesheet while `@foo` alone is a rule.
+    let mark: i32 = crate::port::cells_len(out);
+    emit2(out, pe_qualified(), 0);
+    emit2(out, pe_prelude(), 0);
+    let e: i32 = prelude_to(out, stack, toks, i, n, nested);
+    emit2(out, pe_close(), 0);
+    if ran_out(toks, e, n) == 1 {
+        crate::port::cells_drop(out, mark);
+        emit2(out, pe_error(), 0);
+        return past_stop(toks, e, n);
+    }
+    emit2(out, pe_body(), ct_lbrace());
+    let b: i32 = values_to(out, stack, toks, e + 3, n, ct_rbrace());
+    emit2(out, pe_close(), 0);
+    emit2(out, pe_close(), 0);
+    if b >= n {
+        return n;
+    }
+    return b + 3;
+}
+pub(crate) fn emitted_error(out: &mut crate::port::Cells, mark: i32) -> i32 {
+    // Did the events since `mark` begin with an error?
+    if mark >= crate::port::cells_len(out) {
+        return 0;
+    }
+    if crate::port::cells_at(out, mark) == pe_error() {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn decl_or_rule(mut out: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, toks: &mut crate::port::Cells, j: i32, n: i32) -> i32 {
+    // A declaration if it is one, a qualified rule otherwise. Both have
+    // to be TRIED, because what distinguishes them -- a `:` before the
+    // first `{` -- is not visible without parsing to one or the other.
+    let mark: i32 = crate::port::cells_len(out);
+    let e: i32 = declaration(out, stack, toks, j, n, ct_semicolon());
+    if emitted_error(out, mark) == 0 {
+        return e;
+    }
+    crate::port::cells_drop(out, mark);
+    return qualified_rule(out, stack, toks, j, n, 1);
+}
 pub fn declaration_list(mut out: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, toks: &mut crate::port::Cells, i: i32, n: i32) -> i32 {
     // A block's declarations. A `;` separates them, whitespace between
     // them is dropped, and an at-rule may appear among them.
@@ -310,35 +388,11 @@ pub fn declaration_list(mut out: &mut crate::port::Cells, mut stack: &mut crate:
             let e: i32 = at_rule(out, stack, toks, j, n);
             j = skip_space(toks, e, n);
         } else {
-            let e: i32 = declaration(out, stack, toks, j, n, ct_semicolon());
+            let e: i32 = decl_or_rule(out, stack, toks, j, n);
             j = skip_space(toks, e, n);
         }
     }
     return n;
-}
-pub fn qualified_rule(mut out: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, toks: &mut crate::port::Cells, i: i32, n: i32) -> i32 {
-    // A qualified rule: a prelude and a block, and NO OTHER ENDING.
-    // A prelude that runs out of input is an error and the rule is
-    // dropped -- which is why `div > p` alone contributes nothing to a
-    // stylesheet while `@foo` alone is a rule.
-    let mark: i32 = crate::port::cells_len(out);
-    emit2(out, pe_qualified(), 0);
-    emit2(out, pe_prelude(), 0);
-    let e: i32 = values_to(out, stack, toks, i, n, ct_lbrace());
-    emit2(out, pe_close(), 0);
-    if e >= n {
-        crate::port::cells_drop(out, mark);
-        emit2(out, pe_error(), 0);
-        return n;
-    }
-    emit2(out, pe_body(), ct_lbrace());
-    let b: i32 = values_to(out, stack, toks, e + 3, n, ct_rbrace());
-    emit2(out, pe_close(), 0);
-    emit2(out, pe_close(), 0);
-    if b >= n {
-        return n;
-    }
-    return b + 3;
 }
 pub(crate) fn rule_at(mut out: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, toks: &mut crate::port::Cells, j: i32, n: i32) -> i32 {
     // One rule, at-rule or qualified, and where the next one starts.
@@ -346,7 +400,7 @@ pub(crate) fn rule_at(mut out: &mut crate::port::Cells, mut stack: &mut crate::p
         let e: i32 = at_rule(out, stack, toks, j, n);
         return skip_space(toks, e, n);
     }
-    let e: i32 = qualified_rule(out, stack, toks, j, n);
+    let e: i32 = qualified_rule(out, stack, toks, j, n, 0);
     return skip_space(toks, e, n);
 }
 pub fn rule_list(mut out: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, toks: &mut crate::port::Cells, i: i32, n: i32, top: i32) -> i32 {

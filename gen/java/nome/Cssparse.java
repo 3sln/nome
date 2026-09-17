@@ -300,6 +300,84 @@ public final class Cssparse {
         }
         return b + 3;
     }
+    public static int pastStop(nome.Port.Cells toks, int e, int n) {
+        // Past the `;` a dropped nested rule stopped at, so the block's
+        // next declaration is still read.
+        if (e >= n) {
+            return n;
+        }
+        if (nome.Port.cellsAt(toks, e) == Csstokens.ctSemicolon()) {
+            return e + 3;
+        }
+        return e;
+    }
+    public static int ranOut(nome.Port.Cells toks, int e, int n) {
+        // Did the prelude end without a `{`? Either the input ran out or a
+        // nested rule hit its `;`, and both mean the rule is dropped.
+        if (e >= n) {
+            return 1;
+        }
+        if (nome.Port.cellsAt(toks, e) == Csstokens.ctLbrace()) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int preludeTo(nome.Port.Cells out, nome.Port.Cells stack, nome.Port.Cells toks, int i, int n, int nested) {
+        // A qualified rule's prelude. NESTED, it also stops at a `;`: a
+        // rule inside a declaration block cannot span one, which is what
+        // keeps `z;a:b` from losing the `a:b` when the `z` turns out not
+        // to be a declaration.
+        if (nested == 1) {
+            return valuesToEither(out, stack, toks, i, n);
+        }
+        return valuesTo(out, stack, toks, i, n, Csstokens.ctLbrace());
+    }
+    public static int qualifiedRule(nome.Port.Cells out, nome.Port.Cells stack, nome.Port.Cells toks, int i, int n, int nested) {
+        // A qualified rule: a prelude and a block, and NO OTHER ENDING.
+        // A prelude that runs out of input is an error and the rule is
+        // dropped -- which is why `div > p` alone contributes nothing to a
+        // stylesheet while `@foo` alone is a rule.
+        int mark = nome.Port.cellsLen(out);
+        emit2(out, peQualified(), 0);
+        emit2(out, pePrelude(), 0);
+        int e = preludeTo(out, stack, toks, i, n, nested);
+        emit2(out, peClose(), 0);
+        if (ranOut(toks, e, n) == 1) {
+            nome.Port.cellsDrop(out, mark);
+            emit2(out, peError(), 0);
+            return pastStop(toks, e, n);
+        }
+        emit2(out, peBody(), Csstokens.ctLbrace());
+        int b = valuesTo(out, stack, toks, e + 3, n, Csstokens.ctRbrace());
+        emit2(out, peClose(), 0);
+        emit2(out, peClose(), 0);
+        if (b >= n) {
+            return n;
+        }
+        return b + 3;
+    }
+    public static int emittedError(nome.Port.Cells out, int mark) {
+        // Did the events since `mark` begin with an error?
+        if (mark >= nome.Port.cellsLen(out)) {
+            return 0;
+        }
+        if (nome.Port.cellsAt(out, mark) == peError()) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int declOrRule(nome.Port.Cells out, nome.Port.Cells stack, nome.Port.Cells toks, int j, int n) {
+        // A declaration if it is one, a qualified rule otherwise. Both have
+        // to be TRIED, because what distinguishes them -- a `:` before the
+        // first `{` -- is not visible without parsing to one or the other.
+        int mark = nome.Port.cellsLen(out);
+        int e = declaration(out, stack, toks, j, n, Csstokens.ctSemicolon());
+        if (emittedError(out, mark) == 0) {
+            return e;
+        }
+        nome.Port.cellsDrop(out, mark);
+        return qualifiedRule(out, stack, toks, j, n, 1);
+    }
     public static int declarationList(nome.Port.Cells out, nome.Port.Cells stack, nome.Port.Cells toks, int i, int n) {
         // A block's declarations. A `;` separates them, whitespace between
         // them is dropped, and an at-rule may appear among them.
@@ -312,35 +390,11 @@ public final class Cssparse {
                 int e = atRule(out, stack, toks, j, n);
                 j = skipSpace(toks, e, n);
             } else {
-                int e = declaration(out, stack, toks, j, n, Csstokens.ctSemicolon());
+                int e = declOrRule(out, stack, toks, j, n);
                 j = skipSpace(toks, e, n);
             }
         }
         return n;
-    }
-    public static int qualifiedRule(nome.Port.Cells out, nome.Port.Cells stack, nome.Port.Cells toks, int i, int n) {
-        // A qualified rule: a prelude and a block, and NO OTHER ENDING.
-        // A prelude that runs out of input is an error and the rule is
-        // dropped -- which is why `div > p` alone contributes nothing to a
-        // stylesheet while `@foo` alone is a rule.
-        int mark = nome.Port.cellsLen(out);
-        emit2(out, peQualified(), 0);
-        emit2(out, pePrelude(), 0);
-        int e = valuesTo(out, stack, toks, i, n, Csstokens.ctLbrace());
-        emit2(out, peClose(), 0);
-        if (e >= n) {
-            nome.Port.cellsDrop(out, mark);
-            emit2(out, peError(), 0);
-            return n;
-        }
-        emit2(out, peBody(), Csstokens.ctLbrace());
-        int b = valuesTo(out, stack, toks, e + 3, n, Csstokens.ctRbrace());
-        emit2(out, peClose(), 0);
-        emit2(out, peClose(), 0);
-        if (b >= n) {
-            return n;
-        }
-        return b + 3;
     }
     public static int ruleAt(nome.Port.Cells out, nome.Port.Cells stack, nome.Port.Cells toks, int j, int n) {
         // One rule, at-rule or qualified, and where the next one starts.
@@ -348,7 +402,7 @@ public final class Cssparse {
             int e = atRule(out, stack, toks, j, n);
             return skipSpace(toks, e, n);
         }
-        int e = qualifiedRule(out, stack, toks, j, n);
+        int e = qualifiedRule(out, stack, toks, j, n, 0);
         return skipSpace(toks, e, n);
     }
     public static int ruleList(nome.Port.Cells out, nome.Port.Cells stack, nome.Port.Cells toks, int i, int n, int top) {

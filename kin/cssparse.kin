@@ -283,6 +283,80 @@
         (return n))
       (return (+ b 3)))))
 
+(defn ^I32 past-stop [^Cells toks ^I32 e ^I32 n]
+  (comment "Past the `;` a dropped nested rule stopped at, so the block's")
+  (comment "next declaration is still read.")
+  (if (>= e n)
+    (return n))
+  (if (== (cells-at toks e) (ct-semicolon))
+    (return (+ e 3)))
+  (return e))
+
+(defn ^I32 ran-out [^Cells toks ^I32 e ^I32 n]
+  (comment "Did the prelude end without a `{`? Either the input ran out or a")
+  (comment "nested rule hit its `;`, and both mean the rule is dropped.")
+  (if (>= e n)
+    (return 1))
+  (if (== (cells-at toks e) (ct-lbrace))
+    (return 0))
+  (return 1))
+
+(defn ^I32 prelude-to [^:mut ^Cells out ^:mut ^Cells stack ^Cells toks
+                       ^I32 i ^I32 n ^I32 nested]
+  (comment "A qualified rule's prelude. NESTED, it also stops at a `;`: a")
+  (comment "rule inside a declaration block cannot span one, which is what")
+  (comment "keeps `z;a:b` from losing the `a:b` when the `z` turns out not")
+  (comment "to be a declaration.")
+  (if (== nested 1)
+    (return (values-to-either out stack toks i n)))
+  (return (values-to out stack toks i n (ct-lbrace))))
+
+(defn ^:pub ^I32 qualified-rule [^:mut ^Cells out ^:mut ^Cells stack
+                                 ^Cells toks ^I32 i ^I32 n ^I32 nested]
+  (comment "A qualified rule: a prelude and a block, and NO OTHER ENDING.")
+  (comment "A prelude that runs out of input is an error and the rule is")
+  (comment "dropped -- which is why `div > p` alone contributes nothing to a")
+  (comment "stylesheet while `@foo` alone is a rule.")
+  (let [^I32 mark (cells-len out)]
+    (emit2 out (pe-qualified) 0)
+    (emit2 out (pe-prelude) 0)
+    (let [^I32 e (prelude-to out stack toks i n nested)]
+      (emit2 out (pe-close) 0)
+      (if (== (ran-out toks e n) 1)
+        ;; UNWIND: take the events back and report an error instead. The
+        ;; prelude had to be parsed to find that out, and a `Cells` can be
+        ;; truncated, so nothing is lost by finding out late.
+        (do (cells-drop out mark)
+            (emit2 out (pe-error) 0)
+            (return (past-stop toks e n))))
+      (emit2 out (pe-body) (ct-lbrace))
+      (let [^I32 b (values-to out stack toks (+ e 3) n (ct-rbrace))]
+        (emit2 out (pe-close) 0)
+        (emit2 out (pe-close) 0)
+        (if (>= b n)
+          (return n))
+        (return (+ b 3))))))
+
+(defn ^I32 emitted-error [^Cells out ^I32 mark]
+  (comment "Did the events since `mark` begin with an error?")
+  (if (>= mark (cells-len out))
+    (return 0))
+  (if (== (cells-at out mark) (pe-error))
+    (return 1))
+  (return 0))
+
+(defn ^I32 decl-or-rule [^:mut ^Cells out ^:mut ^Cells stack ^Cells toks
+                         ^I32 j ^I32 n]
+  (comment "A declaration if it is one, a qualified rule otherwise. Both have")
+  (comment "to be TRIED, because what distinguishes them -- a `:` before the")
+  (comment "first `{` -- is not visible without parsing to one or the other.")
+  (let [^I32 mark (cells-len out)
+        ^I32 e (declaration out stack toks j n (ct-semicolon))]
+    (if (== (emitted-error out mark) 0)
+      (return e))
+    (cells-drop out mark)
+    (return (qualified-rule out stack toks j n 1))))
+
 (defn ^:pub ^I32 declaration-list [^:mut ^Cells out ^:mut ^Cells stack
                                    ^Cells toks ^I32 i ^I32 n]
   (comment "A block's declarations. A `;` separates them, whitespace between")
@@ -295,37 +369,15 @@
           (if (== k (ct-at-keyword))
             (let [^I32 e (at-rule out stack toks j n)]
               (set j (skip-space toks e n)))
-            (let [^I32 e (declaration out stack toks j n (ct-semicolon))]
+            ;; A DECLARATION OR A NESTED RULE. CSS Nesting put qualified
+            ;; rules inside declaration blocks, so `consume a block's
+            ;; contents` tries a declaration and falls back to a rule --
+            ;; which is the same unwind `bad-declaration` does, one level up.
+            (let [^I32 e (decl-or-rule out stack toks j n)]
               (set j (skip-space toks e n)))))))
     (return n)))
 
 ;; ========================================================== the rule lists
-
-(defn ^:pub ^I32 qualified-rule [^:mut ^Cells out ^:mut ^Cells stack
-                                 ^Cells toks ^I32 i ^I32 n]
-  (comment "A qualified rule: a prelude and a block, and NO OTHER ENDING.")
-  (comment "A prelude that runs out of input is an error and the rule is")
-  (comment "dropped -- which is why `div > p` alone contributes nothing to a")
-  (comment "stylesheet while `@foo` alone is a rule.")
-  (let [^I32 mark (cells-len out)]
-    (emit2 out (pe-qualified) 0)
-    (emit2 out (pe-prelude) 0)
-    (let [^I32 e (values-to out stack toks i n (ct-lbrace))]
-      (emit2 out (pe-close) 0)
-      (if (>= e n)
-        ;; UNWIND: take the events back and report an error instead. The
-        ;; prelude had to be parsed to find that out, and a `Cells` can be
-        ;; truncated, so nothing is lost by finding out late.
-        (do (cells-drop out mark)
-            (emit2 out (pe-error) 0)
-            (return n)))
-      (emit2 out (pe-body) (ct-lbrace))
-      (let [^I32 b (values-to out stack toks (+ e 3) n (ct-rbrace))]
-        (emit2 out (pe-close) 0)
-        (emit2 out (pe-close) 0)
-        (if (>= b n)
-          (return n))
-        (return (+ b 3))))))
 
 (defn ^I32 rule-at [^:mut ^Cells out ^:mut ^Cells stack ^Cells toks
                     ^I32 j ^I32 n]
@@ -333,7 +385,7 @@
   (if (== (cells-at toks j) (ct-at-keyword))
     (let [^I32 e (at-rule out stack toks j n)]
       (return (skip-space toks e n))))
-  (let [^I32 e (qualified-rule out stack toks j n)]
+  (let [^I32 e (qualified-rule out stack toks j n 0)]
     (return (skip-space toks e n))))
 
 (defn ^:pub ^I32 rule-list [^:mut ^Cells out ^:mut ^Cells stack ^Cells toks
