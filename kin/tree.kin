@@ -47,6 +47,7 @@
                                tag-td tag-tfoot tag-th tag-thead tag-tr
                                tag-input tag-frame tag-select tag-option
                                tag-optgroup tag-hr tag-keygen tag-noscript
+                               tag-ruby tag-rb tag-rt tag-rp tag-rtc
                                tag-a tag-nobr tag-applet tag-marquee
                                tag-object tag-math tag-svg tag-font
                                tag-mglyph tag-malignmark tag-annotation-xml
@@ -186,13 +187,17 @@
 (defn ^I32 t-cdata [] (return 9))
 (defn ^I32 t-pi [] (return 13))
 (defn ^I32 t-pi-data [] (return 14))
+(defn ^I32 t-cdata-decl [] (return 15))
 
 (defn ^I32 comment-like [^I32 k]
   (comment "A processing instruction goes wherever a comment goes, and")
-  (comment "differs only in what the node it makes holds.")
+  (comment "differs only in what the node it makes holds. So does a")
+  (comment "`<![CDATA[…]]>` -- outside foreign content, where it is text.")
   (if (== k (t-comment))
     (return 1))
   (if (== k (t-pi))
+    (return 1))
+  (if (== k (t-cdata-decl))
     (return 1))
   (return 0))
 (defn ^I32 t-eof [] (return -1))
@@ -1526,6 +1531,15 @@
                          ^:mut ^Cells afe ^Cells toks]
   (let [^I32 k (stg st (st-kind))
         ^I32 tag (stg st (st-tag))]
+    (if (== k (t-cdata-decl))
+      ;; INSIDE FOREIGN CONTENT IT IS A REAL CDATA SECTION, and its content
+      ;; is the source text less `[CDATA[` and `]]`.
+      (let [^I32 at (text-span text b (+ (stg st (st-a)) 7)
+                               (- (stg st (st-b)) 9) 0)
+            ^I32 parent (insert-parent nodes stack st)
+            ^I32 mark (insert-mark nodes stack st)]
+        (insert-run nodes stack at (text-len text at) parent mark)
+        (return 0)))
     (if (== (comment-like k) 1)
       (do (insert-comment b nodes text stack st -1)
           (return 0)))
@@ -1625,6 +1639,14 @@
   (if (== mode (m-in-row)) (return (m-in-select-in-table)))
   (if (== mode (m-in-cell)) (return (m-in-select-in-table)))
   (return (m-in-select)))
+
+(defn ^I32 ruby-part [^Blob b ^:mut ^Cells nodes ^:mut ^Cells attrs
+                      ^:mut ^Cells text ^:mut ^Cells stack ^:mut ^Cells st
+                      ^:mut ^Cells afe ^Cells toks ^I32 but]
+  (if (== (in-scope nodes stack (tag-ruby) (sc-default)) 1)
+    (implied-end-tags nodes stack but))
+  (insert-element b nodes attrs text stack toks st)
+  (return 0))
 
 (defn ^I32 body-start [^Blob b ^:mut ^Cells nodes ^:mut ^Cells attrs
                        ^:mut ^Cells text ^:mut ^Cells stack ^:mut ^Cells st
@@ -1771,6 +1793,17 @@
   (if (== (is-section tag) 1) (return 0))
   (if (== (is-cell tag) 1) (return 0))
   (if (== tag (tag-tr)) (return 0))
+  ;; RUBY: `<rb>` and `<rtc>` close everything implied, `<rt>` and `<rp>`
+  ;; close everything but an `<rtc>`, which is the one place the exception
+  ;; is not `p` or `li`.
+  (if (== tag (tag-rb))
+    (return (ruby-part b nodes attrs text stack st afe toks -1)))
+  (if (== tag (tag-rtc))
+    (return (ruby-part b nodes attrs text stack st afe toks -1)))
+  (if (== tag (tag-rt))
+    (return (ruby-part b nodes attrs text stack st afe toks (tag-rtc))))
+  (if (== tag (tag-rp))
+    (return (ruby-part b nodes attrs text stack st afe toks (tag-rtc))))
   (if (== tag (tag-button))
     (do (if (== (in-scope nodes stack (tag-button) (sc-default)) 1)
           (do (implied-end-tags nodes stack -1)

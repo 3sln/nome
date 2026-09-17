@@ -227,13 +227,20 @@ pub(crate) fn t_pi() -> i32 {
 pub(crate) fn t_pi_data() -> i32 {
     return 14;
 }
+pub(crate) fn t_cdata_decl() -> i32 {
+    return 15;
+}
 pub(crate) fn comment_like(k: i32) -> i32 {
     // A processing instruction goes wherever a comment goes, and
-    // differs only in what the node it makes holds.
+    // differs only in what the node it makes holds. So does a
+    // `<![CDATA[…]]>` -- outside foreign content, where it is text.
     if k == t_comment() {
         return 1;
     }
     if k == t_pi() {
+        return 1;
+    }
+    if k == t_cdata_decl() {
         return 1;
     }
     return 0;
@@ -1782,6 +1789,13 @@ pub(crate) fn foreign_end(nodes: &mut crate::port::Cells, mut stack: &mut crate:
 pub(crate) fn mode_foreign(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut st: &mut crate::port::Cells, mut afe: &mut crate::port::Cells, toks: &mut crate::port::Cells) -> i32 {
     let k: i32 = stg(st, st_kind());
     let tag: i32 = stg(st, st_tag());
+    if k == t_cdata_decl() {
+        let at: i32 = text_span(text, b, stg(st, st_a()) + 7, stg(st, st_b()) - 9, 0);
+        let parent: i32 = insert_parent(nodes, stack, st);
+        let mark: i32 = insert_mark(nodes, stack, st);
+        insert_run(nodes, stack, at, text_len(text, at), parent, mark);
+        return 0;
+    }
     if comment_like(k) == 1 {
         insert_comment(b, nodes, text, stack, st, -1);
         return 0;
@@ -1919,6 +1933,13 @@ pub(crate) fn select_mode_for(mode: i32) -> i32 {
         return m_in_select_in_table();
     }
     return m_in_select();
+}
+pub(crate) fn ruby_part(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut st: &mut crate::port::Cells, mut afe: &mut crate::port::Cells, toks: &mut crate::port::Cells, but: i32) -> i32 {
+    if in_scope(nodes, stack, tag_ruby(), sc_default()) == 1 {
+        implied_end_tags(nodes, stack, but);
+    }
+    insert_element(b, nodes, attrs, text, stack, toks, st);
+    return 0;
 }
 pub(crate) fn body_start(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut st: &mut crate::port::Cells, mut afe: &mut crate::port::Cells, toks: &mut crate::port::Cells, tag: i32) -> i32 {
     if tag == tag_html() {
@@ -2108,6 +2129,18 @@ pub(crate) fn body_start(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs
     }
     if tag == tag_tr() {
         return 0;
+    }
+    if tag == tag_rb() {
+        return ruby_part(b, nodes, attrs, text, stack, st, afe, toks, -1);
+    }
+    if tag == tag_rtc() {
+        return ruby_part(b, nodes, attrs, text, stack, st, afe, toks, -1);
+    }
+    if tag == tag_rt() {
+        return ruby_part(b, nodes, attrs, text, stack, st, afe, toks, tag_rtc());
+    }
+    if tag == tag_rp() {
+        return ruby_part(b, nodes, attrs, text, stack, st, afe, toks, tag_rtc());
     }
     if tag == tag_button() {
         if in_scope(nodes, stack, tag_button(), sc_default()) == 1 {

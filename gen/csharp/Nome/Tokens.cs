@@ -50,6 +50,9 @@ public static class Tokens {
     internal static int TkPiData() {
         return 14;
     }
+    internal static int TkCdataDecl() {
+        return 15;
+    }
     internal static int ChAmp() {
         return 38;
     }
@@ -744,6 +747,7 @@ public static class Tokens {
     }
     public static readonly int[] KeywordTable = new int[] {
         68, 79, 67, 84, 89, 80, 69, 0, 0, 0, 0, 0, 0, 0, 0, 7,
+        91, 67, 68, 65, 84, 65, 91, 0, 0, 0, 0, 0, 0, 0, 0, 7,
         80, 85, 66, 76, 73, 67, 0, 0, 0, 0, 0, 0, 0, 0, 0, 6,
         83, 89, 83, 84, 69, 77, 0, 0, 0, 0, 0, 0, 0, 0, 0, 6,
         88, 77, 76, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3,
@@ -752,17 +756,20 @@ public static class Tokens {
     internal static int KwDoctype() {
         return 0;
     }
-    internal static int KwPublic() {
+    internal static int KwCdata() {
         return 1;
     }
-    internal static int KwSystem() {
+    internal static int KwPublic() {
         return 2;
     }
-    internal static int KwXml() {
+    internal static int KwSystem() {
         return 3;
     }
-    internal static int KwXmlStylesheet() {
+    internal static int KwXml() {
         return 4;
+    }
+    internal static int KwXmlStylesheet() {
+        return 5;
     }
     public static int WordAt(byte[] b, int from, int n, int r) {
         // Does keyword row `r` sit at `from`, ignoring case?
@@ -1211,17 +1218,14 @@ public static class Tokens {
         if (WordAt(b, from, n, KwDoctype()) == 1) {
             return DoctypeDecl(s, b, from + 7, n);
         }
-        // AND `<![CDATA[` IS A BOGUS COMMENT HERE, which looks like a gap
-        // and is the spec. A CDATA section is only a CDATA section inside
-        // foreign content -- inside MathML or SVG -- and whether we are
-        // there is a fact about the TREE, which the tokenizer does not
-        // have. In HTML content `<![CDATA[foo]]>` is a comment whose data
-        // is `[CDATA[foo]]`, and that is what every browser produces.
-        // 
-        // The tree builder reaches the real thing through `tokenize-in`
-        // with mode 5, which is the same door the content-model states use
-        // and for the same reason: it knows something the input does not
-        // say.
+        if (WordAt(b, from, n, KwCdata()) == 1) {
+            int e = ScanClose(b, from + 7, n, ChRbrack(), ChGt());
+            Emit3(s, TkCdataDecl(), from, (e + 2) - from);
+            if (e >= n) {
+                return n;
+            }
+            return e + 3;
+        }
         return BogusComment(s, b, from, n);
     }
     public static readonly int[] SpecialTable = new int[] {

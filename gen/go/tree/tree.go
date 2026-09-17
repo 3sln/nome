@@ -299,13 +299,21 @@ func tPiData() int32 {
 	return 14
 }
 
+func tCdataDecl() int32 {
+	return 15
+}
+
 func commentLike(k int32) int32 {
 	// A processing instruction goes wherever a comment goes, and
-	// differs only in what the node it makes holds.
+	// differs only in what the node it makes holds. So does a
+	// `<![CDATA[…]]>` -- outside foreign content, where it is text.
 	if k == tComment() {
 		return 1
 	}
 	if k == tPi() {
+		return 1
+	}
+	if k == tCdataDecl() {
 		return 1
 	}
 	return 0
@@ -1945,6 +1953,13 @@ func foreignEnd(nodes *port.Cells, stack *port.Cells, tag int32) int32 {
 func modeForeign(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, afe *port.Cells, toks *port.Cells) int32 {
 	var k int32 = Stg(st, StKind())
 	var tag int32 = Stg(st, StTag())
+	if k == tCdataDecl() {
+		var at int32 = dom.TextSpan(text, b, Stg(st, StA())+7, Stg(st, StB())-9, 0)
+		var parent int32 = InsertParent(nodes, stack, st)
+		var mark int32 = InsertMark(nodes, stack, st)
+		InsertRun(nodes, stack, at, dom.TextLen(text, at), parent, mark)
+		return 0
+	}
 	if commentLike(k) == 1 {
 		InsertComment(b, nodes, text, stack, st, -1)
 		return 0
@@ -2089,6 +2104,14 @@ func selectModeFor(mode int32) int32 {
 		return MInSelectInTable()
 	}
 	return MInSelect()
+}
+
+func rubyPart(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, afe *port.Cells, toks *port.Cells, but int32) int32 {
+	if InScope(nodes, stack, tags.TagRuby(), ScDefault()) == 1 {
+		ImpliedEndTags(nodes, stack, but)
+	}
+	InsertElement(b, nodes, attrs, text, stack, toks, st)
+	return 0
 }
 
 func bodyStart(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, afe *port.Cells, toks *port.Cells, tag int32) int32 {
@@ -2279,6 +2302,18 @@ func bodyStart(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells,
 	}
 	if tag == tags.TagTr() {
 		return 0
+	}
+	if tag == tags.TagRb() {
+		return rubyPart(b, nodes, attrs, text, stack, st, afe, toks, -1)
+	}
+	if tag == tags.TagRtc() {
+		return rubyPart(b, nodes, attrs, text, stack, st, afe, toks, -1)
+	}
+	if tag == tags.TagRt() {
+		return rubyPart(b, nodes, attrs, text, stack, st, afe, toks, tags.TagRtc())
+	}
+	if tag == tags.TagRp() {
+		return rubyPart(b, nodes, attrs, text, stack, st, afe, toks, tags.TagRtc())
 	}
 	if tag == tags.TagButton() {
 		if InScope(nodes, stack, tags.TagButton(), ScDefault()) == 1 {

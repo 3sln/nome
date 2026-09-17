@@ -134,6 +134,10 @@ func run(src string, mode int32, tag string) []any {
 			}
 			flush()
 			out = append(out, []any{"Character", string(rune(st))})
+		case 15:
+			// `<![CDATA[…]]>` as written -- a comment, in HTML content.
+			flush()
+			out = append(out, []any{"Comment", fix(src[st : st+sp])})
 		case 7:
 			flush()
 			out = append(out, []any{"Comment", fix(src[st : st+sp])})

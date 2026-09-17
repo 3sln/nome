@@ -526,7 +526,7 @@ live with it.
       is not always the current node — `<table>` foster parenting sends text
       to the table's parent instead.
   - [x] **P2.7c** — all twenty-three insertion modes.
-    **1575 of 1958 WPT tree-construction tests pass (80.4%)** — all of them,
+    **1678 of 1958 WPT tree-construction tests pass (85.7%)** — all of them,
     fragments included; `bb treeconf`.
     Four languages build the same tree (`328805632`).
     - [x] `<table>` and its six modes, and with them **foster parenting** —
@@ -571,7 +571,12 @@ live with it.
     by name. `tests10` 41/54, `tests9` 13/27.
     - [ ] Attribute adjustment: `viewBox`, `definitionURL`, and the
       `xlink:`/`xml:`/`xmlns:` families.
-    - [ ] The CDATA door `tokenize-in` mode 5 already opens.
+    - [x] CDATA. `<![CDATA[…]]>` is now a token carrying its SOURCE TEXT,
+      brackets and all, and the tree builder decides: character data inside an
+      `<svg>` or a `<math>`, and a comment spelled `[CDATA[…]]` anywhere else.
+      The tokenizer cannot decide it — whether we are in foreign content is a
+      fact about the tree — and a comment token alone could not carry it,
+      because `<!--[CDATA[x]]-->` produces the same data.
     - [x] Fragment parsing. `build-fragment` takes a context element and
       parses as if inside it; the token loop is shared with a document parse,
       which is the whole reason the spec's fragment algorithm is short. The
@@ -861,6 +866,8 @@ would rather kin stayed still).
 | [ ] | D42 | A probe that decides whether to emit must not itself emit | `a&amp;b` came out `charref, "a", "b"`: deciding whether to flush the pending text requires knowing whether this is a reference, and finding that out had already emitted one. The parse functions are pure and the caller emits |
 | [ ] | D40 | Go's unit is `{:name <package> :qualified <import path>}` on the target, not a kin change | kin already carries both: `unit-import` reads `:qualified` for a header, `default-cross-unit` reads `:name` for a reference. The target describes its own language, as `:reserved` and `:local-name` do |
 | [ ] | D41 | `emit` always emits every source, never one | A namespace resolves a reference against what another EXPORTS, and a generated namespace's exports exist only once it is analysed. `emit-all!` walks the DAG and is atomic over the batch |
+| [ ] | D71 | `<![CDATA[…]]>` is a token carrying its SOURCE TEXT, and the tree builder decides what it means | A CDATA section is only one inside foreign content, which is a fact about the tree. A comment token could not carry the decision either, because `<!--[CDATA[x]]-->` produces identical data -- so the token keeps the brackets and the consumer reads them |
+| [ ] | D70 | A NUL always gets a token of its own, even in the data state where it keeps its value | The tree builder IGNORES a NUL character and cannot ignore part of a span, so `\0filler` has to arrive as two tokens. Dropping it in the driver beats saying so in every mode |
 | [ ] | D69 | A fragment's context element is NOT on the stack; `adjusted-current` and `reset-mode` substitute it at the bottom | That is the spec's own shape, and it is what makes `innerHTML` on a `<td>` parse its content as a cell's and on an SVG element parse it as SVG. Putting the context on the stack instead would make every scope test reach through it |
 | [ ] | D68 | A breakout from foreign content forces HTML rules for that one token rather than re-asking | The spec says to reprocess "in HTML content", explicitly. In a document parse the two come to the same thing; in a FRAGMENT parse with an SVG context they do not, and asking again loops until the spin bound catches it |
 | [ ] | D67 | Anything that walks children goes through `first-child`, never `nf-first` | Fields 4 and 5 are a union -- a doctype's public identifier, a processing instruction's data -- so reading `nf-first` on one of those gets a TEXT OFFSET and walks off into the arena. It is the cost of the union, paid in one place |

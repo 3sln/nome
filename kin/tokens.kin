@@ -68,6 +68,13 @@
 (defn ^I32 tk-pi [] (return 13))
 (defn ^I32 tk-pi-data [] (return 14))
 
+;; `<![CDATA[ ... ]]>` AS WRITTEN, brackets and all. A CDATA section is only a
+;; CDATA section inside foreign content, and whether we are there is a fact
+;; about the TREE -- so the token carries the source text and the tree builder
+;; decides: character data inside an `<svg>`, and a comment spelled
+;; `[CDATA[...]]` anywhere else, which is what every browser produces.
+(defn ^I32 tk-cdata-decl [] (return 15))
+
 (defn ^I32 ch-amp [] (return 38))       ; &
 (defn ^I32 ch-hash [] (return 35))      ; #
 (defn ^I32 ch-semi [] (return 59))      ; ;
@@ -622,6 +629,7 @@
   :emitter kin.lang/flat-array
   :stride 16
   :data [68 79 67 84 89 80 69 0 0 0 0 0 0 0 0 7        ; DOCTYPE
+         91 67 68 65 84 65 91 0 0 0 0 0 0 0 0 7        ; [CDATA[
          80 85 66 76 73 67 0 0 0 0 0 0 0 0 0 6         ; PUBLIC
          83 89 83 84 69 77 0 0 0 0 0 0 0 0 0 6         ; SYSTEM
          88 77 76 0 0 0 0 0 0 0 0 0 0 0 0 3            ; XML
@@ -630,10 +638,11 @@
               ^I32 keyword-at [^I32 ignored ^I32 i ^I32 f]})
 
 (defn ^I32 kw-doctype [] (return 0))
-(defn ^I32 kw-public [] (return 1))
-(defn ^I32 kw-system [] (return 2))
-(defn ^I32 kw-xml [] (return 3))
-(defn ^I32 kw-xml-stylesheet [] (return 4))
+(defn ^I32 kw-cdata [] (return 1))
+(defn ^I32 kw-public [] (return 2))
+(defn ^I32 kw-system [] (return 3))
+(defn ^I32 kw-xml [] (return 4))
+(defn ^I32 kw-xml-stylesheet [] (return 5))
 
 (defn ^:pub ^I32 word-at [^Blob b ^I32 from ^I32 n ^I32 r]
   (comment "Does keyword row `r` sit at `from`, ignoring case?")
@@ -1024,17 +1033,15 @@
         (return (comment-decl s b (+ from 2) n)))))
   (if (== (word-at b from n (kw-doctype)) 1)
     (return (doctype-decl s b (+ from 7) n)))
-  (comment "AND `<![CDATA[` IS A BOGUS COMMENT HERE, which looks like a gap")
-  (comment "and is the spec. A CDATA section is only a CDATA section inside")
-  (comment "foreign content -- inside MathML or SVG -- and whether we are")
-  (comment "there is a fact about the TREE, which the tokenizer does not")
-  (comment "have. In HTML content `<![CDATA[foo]]>` is a comment whose data")
-  (comment "is `[CDATA[foo]]`, and that is what every browser produces.")
-  (comment "")
-  (comment "The tree builder reaches the real thing through `tokenize-in`")
-  (comment "with mode 5, which is the same door the content-model states use")
-  (comment "and for the same reason: it knows something the input does not")
-  (comment "say.")
+  ;; `<![CDATA[` IS THE TREE'S DECISION, not the tokenizer's: a CDATA
+  ;; section is only a CDATA section inside foreign content. The token
+  ;; carries the source text and `nome.tree` reads it either way.
+  (if (== (word-at b from n (kw-cdata)) 1)
+    (let [^I32 e (scan-close b (+ from 7) n (ch-rbrack) (ch-gt))]
+      (emit3 s (tk-cdata-decl) from (- (+ e 2) from))
+      (if (>= e n)
+        (return n))
+      (return (+ e 3))))
   (return (bogus-comment s b from n)))
 
 ;; ------------------------------------------------- the content-model states

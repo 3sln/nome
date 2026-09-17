@@ -50,6 +50,9 @@ public final class Tokens {
     public static int tkPiData() {
         return 14;
     }
+    public static int tkCdataDecl() {
+        return 15;
+    }
     public static int chAmp() {
         return 38;
     }
@@ -744,6 +747,7 @@ public final class Tokens {
     }
     public static final int[] KEYWORD_TABLE = {
         68, 79, 67, 84, 89, 80, 69, 0, 0, 0, 0, 0, 0, 0, 0, 7,
+        91, 67, 68, 65, 84, 65, 91, 0, 0, 0, 0, 0, 0, 0, 0, 7,
         80, 85, 66, 76, 73, 67, 0, 0, 0, 0, 0, 0, 0, 0, 0, 6,
         83, 89, 83, 84, 69, 77, 0, 0, 0, 0, 0, 0, 0, 0, 0, 6,
         88, 77, 76, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3,
@@ -752,17 +756,20 @@ public final class Tokens {
     public static int kwDoctype() {
         return 0;
     }
-    public static int kwPublic() {
+    public static int kwCdata() {
         return 1;
     }
-    public static int kwSystem() {
+    public static int kwPublic() {
         return 2;
     }
-    public static int kwXml() {
+    public static int kwSystem() {
         return 3;
     }
-    public static int kwXmlStylesheet() {
+    public static int kwXml() {
         return 4;
+    }
+    public static int kwXmlStylesheet() {
+        return 5;
     }
     public static int wordAt(byte[] b, int from, int n, int r) {
         // Does keyword row `r` sit at `from`, ignoring case?
@@ -1211,17 +1218,14 @@ public final class Tokens {
         if (wordAt(b, from, n, kwDoctype()) == 1) {
             return doctypeDecl(s, b, from + 7, n);
         }
-        // AND `<![CDATA[` IS A BOGUS COMMENT HERE, which looks like a gap
-        // and is the spec. A CDATA section is only a CDATA section inside
-        // foreign content -- inside MathML or SVG -- and whether we are
-        // there is a fact about the TREE, which the tokenizer does not
-        // have. In HTML content `<![CDATA[foo]]>` is a comment whose data
-        // is `[CDATA[foo]]`, and that is what every browser produces.
-        // 
-        // The tree builder reaches the real thing through `tokenize-in`
-        // with mode 5, which is the same door the content-model states use
-        // and for the same reason: it knows something the input does not
-        // say.
+        if (wordAt(b, from, n, kwCdata()) == 1) {
+            int e = scanClose(b, from + 7, n, chRbrack(), chGt());
+            emit3(s, tkCdataDecl(), from, (e + 2) - from);
+            if (e >= n) {
+                return n;
+            }
+            return e + 3;
+        }
         return bogusComment(s, b, from, n);
     }
     public static final int[] SPECIAL_TABLE = {

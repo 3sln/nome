@@ -68,6 +68,10 @@ func tkPiData() int32 {
 	return 14
 }
 
+func tkCdataDecl() int32 {
+	return 15
+}
+
 func chAmp() int32 {
 	return 38
 }
@@ -805,8 +809,9 @@ func Attributes(s *port.Cells, b []byte, from int32, n int32) int32 {
 	return i
 }
 
-var KeywordTable [80]int32 = [80]int32{
+var KeywordTable [96]int32 = [96]int32{
 	68, 79, 67, 84, 89, 80, 69, 0, 0, 0, 0, 0, 0, 0, 0, 7,
+	91, 67, 68, 65, 84, 65, 91, 0, 0, 0, 0, 0, 0, 0, 0, 7,
 	80, 85, 66, 76, 73, 67, 0, 0, 0, 0, 0, 0, 0, 0, 0, 6,
 	83, 89, 83, 84, 69, 77, 0, 0, 0, 0, 0, 0, 0, 0, 0, 6,
 	88, 77, 76, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3,
@@ -817,20 +822,24 @@ func kwDoctype() int32 {
 	return 0
 }
 
-func kwPublic() int32 {
+func kwCdata() int32 {
 	return 1
 }
 
-func kwSystem() int32 {
+func kwPublic() int32 {
 	return 2
 }
 
-func kwXml() int32 {
+func kwSystem() int32 {
 	return 3
 }
 
-func kwXmlStylesheet() int32 {
+func kwXml() int32 {
 	return 4
+}
+
+func kwXmlStylesheet() int32 {
+	return 5
 }
 
 func WordAt(b []byte, from int32, n int32, r int32) int32 {
@@ -1304,17 +1313,14 @@ func MarkupDecl(s *port.Cells, b []byte, from int32, n int32) int32 {
 	if WordAt(b, from, n, kwDoctype()) == 1 {
 		return DoctypeDecl(s, b, from+7, n)
 	}
-	// AND `<![CDATA[` IS A BOGUS COMMENT HERE, which looks like a gap
-	// and is the spec. A CDATA section is only a CDATA section inside
-	// foreign content -- inside MathML or SVG -- and whether we are
-	// there is a fact about the TREE, which the tokenizer does not
-	// have. In HTML content `<![CDATA[foo]]>` is a comment whose data
-	// is `[CDATA[foo]]`, and that is what every browser produces.
-	//
-	// The tree builder reaches the real thing through `tokenize-in`
-	// with mode 5, which is the same door the content-model states use
-	// and for the same reason: it knows something the input does not
-	// say.
+	if WordAt(b, from, n, kwCdata()) == 1 {
+		var e int32 = ScanClose(b, from+7, n, chRbrack(), chGt())
+		emit3(s, tkCdataDecl(), from, (e+2)-from)
+		if e >= n {
+			return n
+		}
+		return e + 3
+	}
 	return BogusComment(s, b, from, n)
 }
 

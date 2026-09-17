@@ -227,13 +227,20 @@ public final class Tree {
     public static int tPiData() {
         return 14;
     }
+    public static int tCdataDecl() {
+        return 15;
+    }
     public static int commentLike(int k) {
         // A processing instruction goes wherever a comment goes, and
-        // differs only in what the node it makes holds.
+        // differs only in what the node it makes holds. So does a
+        // `<![CDATA[…]]>` -- outside foreign content, where it is text.
         if (k == tComment()) {
             return 1;
         }
         if (k == tPi()) {
+            return 1;
+        }
+        if (k == tCdataDecl()) {
             return 1;
         }
         return 0;
@@ -1782,6 +1789,13 @@ public final class Tree {
     public static int modeForeign(byte[] b, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells st, nome.Port.Cells afe, nome.Port.Cells toks) {
         int k = stg(st, stKind());
         int tag = stg(st, stTag());
+        if (k == tCdataDecl()) {
+            int at = Dom.textSpan(text, b, stg(st, stA()) + 7, stg(st, stB()) - 9, 0);
+            int parent = insertParent(nodes, stack, st);
+            int mark = insertMark(nodes, stack, st);
+            insertRun(nodes, stack, at, Dom.textLen(text, at), parent, mark);
+            return 0;
+        }
         if (commentLike(k) == 1) {
             insertComment(b, nodes, text, stack, st, -1);
             return 0;
@@ -1919,6 +1933,13 @@ public final class Tree {
             return mInSelectInTable();
         }
         return mInSelect();
+    }
+    public static int rubyPart(byte[] b, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells st, nome.Port.Cells afe, nome.Port.Cells toks, int but) {
+        if (inScope(nodes, stack, Tags.tagRuby(), scDefault()) == 1) {
+            impliedEndTags(nodes, stack, but);
+        }
+        insertElement(b, nodes, attrs, text, stack, toks, st);
+        return 0;
     }
     public static int bodyStart(byte[] b, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells st, nome.Port.Cells afe, nome.Port.Cells toks, int tag) {
         if (tag == Tags.tagHtml()) {
@@ -2108,6 +2129,18 @@ public final class Tree {
         }
         if (tag == Tags.tagTr()) {
             return 0;
+        }
+        if (tag == Tags.tagRb()) {
+            return rubyPart(b, nodes, attrs, text, stack, st, afe, toks, -1);
+        }
+        if (tag == Tags.tagRtc()) {
+            return rubyPart(b, nodes, attrs, text, stack, st, afe, toks, -1);
+        }
+        if (tag == Tags.tagRt()) {
+            return rubyPart(b, nodes, attrs, text, stack, st, afe, toks, Tags.tagRtc());
+        }
+        if (tag == Tags.tagRp()) {
+            return rubyPart(b, nodes, attrs, text, stack, st, afe, toks, Tags.tagRtc());
         }
         if (tag == Tags.tagButton()) {
             if (inScope(nodes, stack, Tags.tagButton(), scDefault()) == 1) {

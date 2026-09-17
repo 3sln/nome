@@ -48,6 +48,9 @@ pub(crate) fn tk_pi() -> i32 {
 pub(crate) fn tk_pi_data() -> i32 {
     return 14;
 }
+pub(crate) fn tk_cdata_decl() -> i32 {
+    return 15;
+}
 pub(crate) fn ch_amp() -> i32 {
     return 38;
 }
@@ -740,8 +743,9 @@ pub fn attributes(mut s: &mut crate::port::Cells, b: &[u8], from: i32, n: i32) -
     }
     return i;
 }
-pub static KEYWORD_TABLE: [i32; 80] = [
+pub static KEYWORD_TABLE: [i32; 96] = [
     68, 79, 67, 84, 89, 80, 69, 0, 0, 0, 0, 0, 0, 0, 0, 7,
+    91, 67, 68, 65, 84, 65, 91, 0, 0, 0, 0, 0, 0, 0, 0, 7,
     80, 85, 66, 76, 73, 67, 0, 0, 0, 0, 0, 0, 0, 0, 0, 6,
     83, 89, 83, 84, 69, 77, 0, 0, 0, 0, 0, 0, 0, 0, 0, 6,
     88, 77, 76, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3,
@@ -750,17 +754,20 @@ pub static KEYWORD_TABLE: [i32; 80] = [
 pub(crate) fn kw_doctype() -> i32 {
     return 0;
 }
-pub(crate) fn kw_public() -> i32 {
+pub(crate) fn kw_cdata() -> i32 {
     return 1;
 }
-pub(crate) fn kw_system() -> i32 {
+pub(crate) fn kw_public() -> i32 {
     return 2;
 }
-pub(crate) fn kw_xml() -> i32 {
+pub(crate) fn kw_system() -> i32 {
     return 3;
 }
-pub(crate) fn kw_xml_stylesheet() -> i32 {
+pub(crate) fn kw_xml() -> i32 {
     return 4;
+}
+pub(crate) fn kw_xml_stylesheet() -> i32 {
+    return 5;
 }
 pub fn word_at(b: &[u8], from: i32, n: i32, r: i32) -> i32 {
     // Does keyword row `r` sit at `from`, ignoring case?
@@ -1209,17 +1216,14 @@ pub fn markup_decl(mut s: &mut crate::port::Cells, b: &[u8], from: i32, n: i32) 
     if word_at(b, from, n, kw_doctype()) == 1 {
         return doctype_decl(s, b, from + 7, n);
     }
-    // AND `<![CDATA[` IS A BOGUS COMMENT HERE, which looks like a gap
-    // and is the spec. A CDATA section is only a CDATA section inside
-    // foreign content -- inside MathML or SVG -- and whether we are
-    // there is a fact about the TREE, which the tokenizer does not
-    // have. In HTML content `<![CDATA[foo]]>` is a comment whose data
-    // is `[CDATA[foo]]`, and that is what every browser produces.
-    // 
-    // The tree builder reaches the real thing through `tokenize-in`
-    // with mode 5, which is the same door the content-model states use
-    // and for the same reason: it knows something the input does not
-    // say.
+    if word_at(b, from, n, kw_cdata()) == 1 {
+        let e: i32 = scan_close(b, from + 7, n, ch_rbrack(), ch_gt());
+        emit3(s, tk_cdata_decl(), from, (e + 2) - from);
+        if e >= n {
+            return n;
+        }
+        return e + 3;
+    }
     return bogus_comment(s, b, from, n);
 }
 pub static SPECIAL_TABLE: [i32; 108] = [
