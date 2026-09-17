@@ -53,11 +53,20 @@ pub fn st_data() -> i32 {
 pub fn st_data_span() -> i32 {
     return 16;
 }
+pub fn st_context() -> i32 {
+    return 17;
+}
+pub fn st_context_ns() -> i32 {
+    return 18;
+}
+pub fn st_force_html() -> i32 {
+    return 19;
+}
 pub fn st_foster() -> i32 {
     return 14;
 }
 pub fn state_size() -> i32 {
-    return 17;
+    return 20;
 }
 pub fn stg(st: &mut crate::port::Cells, f: i32) -> i32 {
     return crate::port::cells_at(st, f);
@@ -97,6 +106,8 @@ pub fn state_init(mut st: &mut crate::port::Cells) -> i32 {
     crate::port::cells_set(st, st_mode(), 0);
     crate::port::cells_set(st, st_frameset_ok(), 1);
     crate::port::cells_set(st, st_foster(), 0);
+    crate::port::cells_set(st, st_force_html(), 0);
+    crate::port::cells_set(st, st_context(), -1);
     return 0;
 }
 pub fn m_initial() -> i32 {
@@ -500,14 +511,40 @@ pub(crate) fn clear_to(mut nodes: &mut crate::port::Cells, mut stack: &mut crate
     }
     return 0;
 }
+pub(crate) fn if_last(i: i32) -> i32 {
+    if i == 0 {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn stack_or_context(nodes: &mut crate::port::Cells, stack: &mut crate::port::Cells, st: &mut crate::port::Cells, i: i32) -> i32 {
+    // The node at `i`, or -- at the bottom of a fragment's stack -- the
+    // context element standing in for it.
+    if i > 0 {
+        return crate::port::cells_at(stack, i);
+    }
+    let ctx: i32 = stg(st, st_context());
+    if ctx >= 0 {
+        return ctx;
+    }
+    return crate::port::cells_at(stack, i);
+}
 pub fn reset_mode(nodes: &mut crate::port::Cells, stack: &mut crate::port::Cells, mut st: &mut crate::port::Cells) -> i32 {
     // "Reset the insertion mode appropriately": read the mode back OFF
     // the stack. Every path out of a table ends here, because where a
     // `</table>` leaves the parser depends entirely on what it was
     // nested in -- which the stack is the only record of.
+    // 
+    // AT THE BOTTOM OF THE STACK, A FRAGMENT SUBSTITUTES ITS CONTEXT.
+    // That is what makes `innerHTML` on a `<td>` parse its content as a
+    // cell's, and it is also why a fragment never reaches the `html`
+    // case below: the spec replaces the node AND sets `last`, so the
+    // walk ends at "in body" instead of at "before head".
     let mut i: i32 = crate::port::cells_len(stack) - 1;
     while i >= 0 {
-        let t: i32 = node_at(nodes, crate::port::cells_at(stack, i), nf_tag());
+        let last: i32 = if_last(i);
+        let node: i32 = stack_or_context(nodes, stack, st, i);
+        let t: i32 = node_at(nodes, node, nf_tag());
         if is_cell(t) == 1 {
             sts(st, st_mode(), m_in_cell());
             return 0;
@@ -540,8 +577,10 @@ pub fn reset_mode(nodes: &mut crate::port::Cells, stack: &mut crate::port::Cells
             return 0;
         }
         if t == tag_head() {
-            sts(st, st_mode(), m_in_head());
-            return 0;
+            if last == 0 {
+                sts(st, st_mode(), m_in_head());
+                return 0;
+            }
         }
         if t == tag_body() {
             sts(st, st_mode(), m_in_body());
@@ -552,11 +591,17 @@ pub fn reset_mode(nodes: &mut crate::port::Cells, stack: &mut crate::port::Cells
             return 0;
         }
         if t == tag_html() {
-            if stg(st, st_head()) < 0 {
-                sts(st, st_mode(), m_before_head());
-            } else {
-                sts(st, st_mode(), m_after_head());
+            if last == 0 {
+                if stg(st, st_head()) < 0 {
+                    sts(st, st_mode(), m_before_head());
+                } else {
+                    sts(st, st_mode(), m_after_head());
+                }
+                return 0;
             }
+        }
+        if last == 1 {
+            sts(st, st_mode(), m_in_body());
             return 0;
         }
         i -= 1;
@@ -1534,9 +1579,25 @@ pub(crate) fn mathml_text_point(nodes: &mut crate::port::Cells, el: i32) -> i32 
     }
     return tag_has(node_at(nodes, el, nf_tag()), flag_mathml_text());
 }
+pub fn adjusted_current(nodes: &mut crate::port::Cells, stack: &mut crate::port::Cells, st: &mut crate::port::Cells) -> i32 {
+    // "The adjusted current node": the CONTEXT element when a fragment
+    // parse has nothing but its root on the stack, and the current node
+    // otherwise. The whole of what makes `innerHTML` on an SVG element
+    // parse its content as SVG.
+    if crate::port::cells_len(stack) == 1 {
+        let ctx: i32 = stg(st, st_context());
+        if ctx >= 0 {
+            return ctx;
+        }
+    }
+    return current(stack);
+}
 pub fn use_foreign(nodes: &mut crate::port::Cells, stack: &mut crate::port::Cells, st: &mut crate::port::Cells) -> i32 {
     // Do the foreign rules apply to the token in hand?
-    let cur: i32 = current(stack);
+    if stg(st, st_force_html()) == 1 {
+        return 0;
+    }
+    let cur: i32 = adjusted_current(nodes, stack, st);
     if cur < 0 {
         return 0;
     }
@@ -1702,9 +1763,10 @@ pub(crate) fn mode_foreign(b: &[u8], mut nodes: &mut crate::port::Cells, mut att
     if k == t_start() {
         if breaks_out(nodes, attrs, text, tag) == 1 {
             pop_to_html(nodes, stack);
+            sts(st, st_force_html(), 1);
             return 1;
         }
-        let cur: i32 = current(stack);
+        let cur: i32 = adjusted_current(nodes, stack, st);
         let space: i32 = node_at(nodes, cur, nf_ns());
         insert_foreign(b, nodes, attrs, text, stack, toks, st, space);
         if stg(st, st_self()) == 1 {
@@ -3143,6 +3205,7 @@ pub(crate) fn run_token(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs:
     // guarantees terminates and a BUG here would not -- and a parser
     // that hangs on a malformed document is worse than one that gets it
     // wrong.
+    sts(st, st_force_html(), 0);
     let mut spins: i32 = 0;
     let mut again: i32 = 1;
     while again == 1 {
@@ -3154,14 +3217,37 @@ pub(crate) fn run_token(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs:
     }
     return 0;
 }
-pub fn build(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut st: &mut crate::port::Cells, mut afe: &mut crate::port::Cells, toks: &mut crate::port::Cells) -> i32 {
-    // A token stream into a document. Answers the Document node, which
-    // is always node 0 because it is made first.
+pub fn fragment_root(b: &[u8], mut nodes: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut st: &mut crate::port::Cells, ctx_tag: i32, ctx_ns: i32) -> i32 {
+    // Set a fragment parse up: a Document, an `html` root under it, and
+    // a CONTEXT element that is NOT on the stack but that the algorithm
+    // keeps asking about. Answers the root.
+    // 
+    // `innerHTML` is the obvious caller; `<template>` and declarative
+    // shadow roots are the ones nome needs.
     state_init(st);
     let doc: i32 = new_node(nodes, nk_document(), 0, 0);
+    let hn: i32 = synth_name(text, tag_html());
+    let root: i32 = new_element(nodes, hn, tag_name_len(tag_html()), tag_html(), ns_html());
+    let cn: i32 = synth_name(text, ctx_tag);
+    let ctx: i32 = new_element(nodes, cn, tag_name_len(ctx_tag), ctx_tag, ctx_ns);
+    sts(st, st_doc(), doc);
+    append_child(nodes, doc, root);
+    crate::port::cells_push(stack, root);
+    sts(st, st_html(), root);
+    sts(st, st_context(), ctx);
+    sts(st, st_context_ns(), ctx_ns);
+    if ctx_tag == tag_template() {
+        tms_push(st, m_in_template());
+    }
+    reset_mode(nodes, stack, st);
+    return root;
+}
+pub fn run_tokens(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut st: &mut crate::port::Cells, mut afe: &mut crate::port::Cells, toks: &mut crate::port::Cells) -> i32 {
+    // The token loop. Shared by a document parse and a fragment one --
+    // they differ in the SETUP and in nothing else, which is the whole
+    // reason the fragment algorithm is short.
     let n: i32 = crate::port::cells_len(toks);
     let mut i: i32 = 0;
-    sts(st, st_doc(), doc);
     while i < n {
         let k: i32 = crate::port::cells_at(toks, i);
         sts(st, st_kind(), k);
@@ -3211,7 +3297,23 @@ pub fn build(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs: &mut crate
     sts(st, st_attrs(), 0);
     sts(st, st_attrs_end(), 0);
     run_token(b, nodes, attrs, text, stack, st, afe, toks);
+    return 0;
+}
+pub fn build(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut st: &mut crate::port::Cells, mut afe: &mut crate::port::Cells, toks: &mut crate::port::Cells) -> i32 {
+    // A token stream into a document. Answers the Document node, which
+    // is always node 0 because it is made first.
+    state_init(st);
+    let doc: i32 = new_node(nodes, nk_document(), 0, 0);
+    sts(st, st_doc(), doc);
+    run_tokens(b, nodes, attrs, text, stack, st, afe, toks);
     return doc;
+}
+pub fn build_fragment(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut st: &mut crate::port::Cells, mut afe: &mut crate::port::Cells, toks: &mut crate::port::Cells, ctx_tag: i32, ctx_ns: i32) -> i32 {
+    // A token stream into a fragment, parsed AS IF inside `ctx-tag`.
+    // Answers the root element; the fragment is its children.
+    let root: i32 = fragment_root(b, nodes, text, stack, st, ctx_tag, ctx_ns);
+    run_tokens(b, nodes, attrs, text, stack, st, afe, toks);
+    return root;
 }
 pub fn checksum(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, root: i32, depth: i32) -> i32 {
     // The tree walked in document order, mixed into one integer. Depth

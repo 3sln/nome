@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"nome/dom"
 	"nome/port"
+	"nome/tags"
 	"nome/tokens"
 	"nome/tree"
 	"os"
@@ -28,13 +29,63 @@ type doc struct {
 	root               int32
 }
 
-func parse(src string) doc {
+// context turns a `#document-fragment` line into the tag id and namespace the
+// fragment algorithm wants. `svg path` and `math mi` name a namespace; a bare
+// name is HTML.
+func context(spec string) (int32, int32) {
+	space := dom.NsHtml()
+	name := spec
+	if a, b, ok := strings.Cut(spec, " "); ok {
+		name = b
+		switch a {
+		case "svg":
+			space = dom.NsSvg()
+		case "math":
+			space = dom.NsMathml()
+		}
+	}
+	return tags.TagIdBlob([]byte(name), 0, int32(len(name))), space
+}
+
+// mode picks the tokenizer state a context element implies -- `innerHTML` on a
+// <title> reads RCDATA, on a <script> script data. Same door tokenize-in
+// already opens for the tokenizer suite.
+func modeFor(tag int32, space int32) int32 {
+	if space != dom.NsHtml() {
+		return 0
+	}
+	switch tag {
+	case tags.TagTitle(), tags.TagTextarea():
+		return 1
+	case tags.TagStyle(), tags.TagXmp(), tags.TagIframe(), tags.TagNoembed(),
+		tags.TagNoframes():
+		return 2
+	case tags.TagScript():
+		return 3
+	case tags.TagPlaintext():
+		return 4
+	}
+	return 0
+}
+
+func parseIn(src string, ctx string) doc {
 	b := []byte(src)
 	toks := port.NewCells()
-	tokens.Tokenize(toks, b)
 	d := doc{port.NewCells(), port.NewCells(), port.NewCells(), 0}
 	stack, st, afe := port.NewCells(), port.NewCells(), port.NewCells()
-	d.root = tree.Build(b, d.nodes, d.attrs, d.text, stack, st, afe, toks)
+	if ctx == "" {
+		tokens.Tokenize(toks, b)
+		d.root = tree.Build(b, d.nodes, d.attrs, d.text, stack, st, afe, toks)
+		return d
+	}
+	tag, space := context(ctx)
+	name := ctx
+	if _, after, ok := strings.Cut(ctx, " "); ok {
+		name = after
+	}
+	tokens.TokenizeIn(toks, b, modeFor(tag, space), []byte(name))
+	d.root = tree.BuildFragment(b, d.nodes, d.attrs, d.text, stack, st, afe,
+		toks, tag, space)
 	return d
 }
 
@@ -102,7 +153,7 @@ func (d doc) self(n, depth int32, out *strings.Builder) {
 
 type tcase struct {
 	data, want string
-	fragment   bool
+	fragment   string
 }
 
 func cases(src string) []tcase {
@@ -114,7 +165,10 @@ func cases(src string) []tcase {
 			continue
 		}
 		t := tcase{data: block[:di]}
-		t.fragment = strings.Contains(block, "#document-fragment")
+		if k := strings.Index(block, "\n#document-fragment\n"); k >= 0 {
+			rest := block[k+len("\n#document-fragment\n"):]
+			t.fragment, _, _ = strings.Cut(rest, "\n")
+		}
 		if k := strings.Index(block, "\n#document\n"); k >= 0 {
 			t.want = strings.TrimRight(block[k+len("\n#document\n"):], "\n")
 		}
@@ -140,10 +194,7 @@ func main() {
 			continue
 		}
 		for _, t := range cases(string(raw)) {
-			if t.fragment {
-				skip++
-				continue
-			}
+
 			var got strings.Builder
 			func() {
 				defer func() {
@@ -151,8 +202,16 @@ func main() {
 						got.WriteString(fmt.Sprintf("PANIC %v\n", r))
 					}
 				}()
-				d := parse(t.data)
-				d.walk(d.root, 0, &got)
+				d := parseIn(t.data, t.fragment)
+				if t.fragment == "" {
+					d.walk(d.root, 0, &got)
+				} else {
+					// A fragment's #document is the CHILDREN of the root, at
+					// depth zero -- the root itself is scaffolding.
+					for c := dom.FirstChild(d.nodes, d.root); c >= 0; c = d.field(c, dom.NfNext()) {
+						d.walk(c, 0, &got)
+					}
+				}
 			}()
 			g := strings.TrimRight(got.String(), "\n")
 			if g == t.want {
@@ -163,8 +222,12 @@ func main() {
 			worst[base]++
 			if verbose == "-v" && shown < 8 {
 				shown++
-				fmt.Printf("    %s: %q\n      want\n%s\n      got\n%s\n",
-					base, t.data, indent(t.want), indent(g))
+				where := ""
+				if t.fragment != "" {
+					where = " [in " + t.fragment + "]"
+				}
+				fmt.Printf("    %s: %q%s\n      want\n%s\n      got\n%s\n",
+					base, t.data, where, indent(t.want), indent(g))
 			}
 		}
 	}

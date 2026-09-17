@@ -53,11 +53,20 @@ public final class Tree {
     public static int stDataSpan() {
         return 16;
     }
+    public static int stContext() {
+        return 17;
+    }
+    public static int stContextNs() {
+        return 18;
+    }
+    public static int stForceHtml() {
+        return 19;
+    }
     public static int stFoster() {
         return 14;
     }
     public static int stateSize() {
-        return 17;
+        return 20;
     }
     public static int stg(nome.Port.Cells st, int f) {
         return nome.Port.cellsAt(st, f);
@@ -97,6 +106,8 @@ public final class Tree {
         nome.Port.cellsSet(st, stMode(), 0);
         nome.Port.cellsSet(st, stFramesetOk(), 1);
         nome.Port.cellsSet(st, stFoster(), 0);
+        nome.Port.cellsSet(st, stForceHtml(), 0);
+        nome.Port.cellsSet(st, stContext(), -1);
         return 0;
     }
     public static int mInitial() {
@@ -500,14 +511,40 @@ public final class Tree {
         }
         return 0;
     }
+    public static int ifLast(int i) {
+        if (i == 0) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int stackOrContext(nome.Port.Cells nodes, nome.Port.Cells stack, nome.Port.Cells st, int i) {
+        // The node at `i`, or -- at the bottom of a fragment's stack -- the
+        // context element standing in for it.
+        if (i > 0) {
+            return nome.Port.cellsAt(stack, i);
+        }
+        int ctx = stg(st, stContext());
+        if (ctx >= 0) {
+            return ctx;
+        }
+        return nome.Port.cellsAt(stack, i);
+    }
     public static int resetMode(nome.Port.Cells nodes, nome.Port.Cells stack, nome.Port.Cells st) {
         // "Reset the insertion mode appropriately": read the mode back OFF
         // the stack. Every path out of a table ends here, because where a
         // `</table>` leaves the parser depends entirely on what it was
         // nested in -- which the stack is the only record of.
+        // 
+        // AT THE BOTTOM OF THE STACK, A FRAGMENT SUBSTITUTES ITS CONTEXT.
+        // That is what makes `innerHTML` on a `<td>` parse its content as a
+        // cell's, and it is also why a fragment never reaches the `html`
+        // case below: the spec replaces the node AND sets `last`, so the
+        // walk ends at "in body" instead of at "before head".
         int i = nome.Port.cellsLen(stack) - 1;
         while (i >= 0) {
-            int t = Dom.nodeAt(nodes, nome.Port.cellsAt(stack, i), Dom.nfTag());
+            int last = ifLast(i);
+            int node = stackOrContext(nodes, stack, st, i);
+            int t = Dom.nodeAt(nodes, node, Dom.nfTag());
             if (isCell(t) == 1) {
                 sts(st, stMode(), mInCell());
                 return 0;
@@ -540,8 +577,10 @@ public final class Tree {
                 return 0;
             }
             if (t == Tags.tagHead()) {
-                sts(st, stMode(), mInHead());
-                return 0;
+                if (last == 0) {
+                    sts(st, stMode(), mInHead());
+                    return 0;
+                }
             }
             if (t == Tags.tagBody()) {
                 sts(st, stMode(), mInBody());
@@ -552,11 +591,17 @@ public final class Tree {
                 return 0;
             }
             if (t == Tags.tagHtml()) {
-                if (stg(st, stHead()) < 0) {
-                    sts(st, stMode(), mBeforeHead());
-                } else {
-                    sts(st, stMode(), mAfterHead());
+                if (last == 0) {
+                    if (stg(st, stHead()) < 0) {
+                        sts(st, stMode(), mBeforeHead());
+                    } else {
+                        sts(st, stMode(), mAfterHead());
+                    }
+                    return 0;
                 }
+            }
+            if (last == 1) {
+                sts(st, stMode(), mInBody());
                 return 0;
             }
             i -= 1;
@@ -1534,9 +1579,25 @@ public final class Tree {
         }
         return Tags.tagHas(Dom.nodeAt(nodes, el, Dom.nfTag()), Tags.flagMathmlText());
     }
+    public static int adjustedCurrent(nome.Port.Cells nodes, nome.Port.Cells stack, nome.Port.Cells st) {
+        // "The adjusted current node": the CONTEXT element when a fragment
+        // parse has nothing but its root on the stack, and the current node
+        // otherwise. The whole of what makes `innerHTML` on an SVG element
+        // parse its content as SVG.
+        if (nome.Port.cellsLen(stack) == 1) {
+            int ctx = stg(st, stContext());
+            if (ctx >= 0) {
+                return ctx;
+            }
+        }
+        return current(stack);
+    }
     public static int useForeign(nome.Port.Cells nodes, nome.Port.Cells stack, nome.Port.Cells st) {
         // Do the foreign rules apply to the token in hand?
-        int cur = current(stack);
+        if (stg(st, stForceHtml()) == 1) {
+            return 0;
+        }
+        int cur = adjustedCurrent(nodes, stack, st);
         if (cur < 0) {
             return 0;
         }
@@ -1702,9 +1763,10 @@ public final class Tree {
         if (k == tStart()) {
             if (breaksOut(nodes, attrs, text, tag) == 1) {
                 popToHtml(nodes, stack);
+                sts(st, stForceHtml(), 1);
                 return 1;
             }
-            int cur = current(stack);
+            int cur = adjustedCurrent(nodes, stack, st);
             int space = Dom.nodeAt(nodes, cur, Dom.nfNs());
             insertForeign(b, nodes, attrs, text, stack, toks, st, space);
             if (stg(st, stSelf()) == 1) {
@@ -3143,6 +3205,7 @@ public final class Tree {
         // guarantees terminates and a BUG here would not -- and a parser
         // that hangs on a malformed document is worse than one that gets it
         // wrong.
+        sts(st, stForceHtml(), 0);
         int spins = 0;
         int again = 1;
         while (again == 1) {
@@ -3154,14 +3217,37 @@ public final class Tree {
         }
         return 0;
     }
-    public static int build(byte[] b, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells st, nome.Port.Cells afe, nome.Port.Cells toks) {
-        // A token stream into a document. Answers the Document node, which
-        // is always node 0 because it is made first.
+    public static int fragmentRoot(byte[] b, nome.Port.Cells nodes, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells st, int ctxTag, int ctxNs) {
+        // Set a fragment parse up: a Document, an `html` root under it, and
+        // a CONTEXT element that is NOT on the stack but that the algorithm
+        // keeps asking about. Answers the root.
+        // 
+        // `innerHTML` is the obvious caller; `<template>` and declarative
+        // shadow roots are the ones nome needs.
         stateInit(st);
         int doc = Dom.newNode(nodes, Dom.nkDocument(), 0, 0);
+        int hn = synthName(text, Tags.tagHtml());
+        int root = Dom.newElement(nodes, hn, Tags.tagNameLen(Tags.tagHtml()), Tags.tagHtml(), Dom.nsHtml());
+        int cn = synthName(text, ctxTag);
+        int ctx = Dom.newElement(nodes, cn, Tags.tagNameLen(ctxTag), ctxTag, ctxNs);
+        sts(st, stDoc(), doc);
+        Dom.appendChild(nodes, doc, root);
+        nome.Port.cellsPush(stack, root);
+        sts(st, stHtml(), root);
+        sts(st, stContext(), ctx);
+        sts(st, stContextNs(), ctxNs);
+        if (ctxTag == Tags.tagTemplate()) {
+            tmsPush(st, mInTemplate());
+        }
+        resetMode(nodes, stack, st);
+        return root;
+    }
+    public static int runTokens(byte[] b, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells st, nome.Port.Cells afe, nome.Port.Cells toks) {
+        // The token loop. Shared by a document parse and a fragment one --
+        // they differ in the SETUP and in nothing else, which is the whole
+        // reason the fragment algorithm is short.
         int n = nome.Port.cellsLen(toks);
         int i = 0;
-        sts(st, stDoc(), doc);
         while (i < n) {
             int k = nome.Port.cellsAt(toks, i);
             sts(st, stKind(), k);
@@ -3211,7 +3297,23 @@ public final class Tree {
         sts(st, stAttrs(), 0);
         sts(st, stAttrsEnd(), 0);
         runToken(b, nodes, attrs, text, stack, st, afe, toks);
+        return 0;
+    }
+    public static int build(byte[] b, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells st, nome.Port.Cells afe, nome.Port.Cells toks) {
+        // A token stream into a document. Answers the Document node, which
+        // is always node 0 because it is made first.
+        stateInit(st);
+        int doc = Dom.newNode(nodes, Dom.nkDocument(), 0, 0);
+        sts(st, stDoc(), doc);
+        runTokens(b, nodes, attrs, text, stack, st, afe, toks);
         return doc;
+    }
+    public static int buildFragment(byte[] b, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells stack, nome.Port.Cells st, nome.Port.Cells afe, nome.Port.Cells toks, int ctxTag, int ctxNs) {
+        // A token stream into a fragment, parsed AS IF inside `ctx-tag`.
+        // Answers the root element; the fragment is its children.
+        int root = fragmentRoot(b, nodes, text, stack, st, ctxTag, ctxNs);
+        runTokens(b, nodes, attrs, text, stack, st, afe, toks);
+        return root;
     }
     public static int checksum(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int root, int depth) {
         // The tree walked in document order, mixed into one integer. Depth

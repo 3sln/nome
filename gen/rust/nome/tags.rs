@@ -283,6 +283,13 @@ pub fn tag_has(tag: i32, flag: i32) -> i32 {
     return 1;
 }
 pub fn tag_name_len(tag: i32) -> i32 {
+    // Zero for -1, which is a name this table does not have -- a custom
+    // element, or an SVG one like `path`. A fragment can be parsed in
+    // the context of any element at all, so -1 has to be a value that
+    // works rather than one that indexes off the front of the table.
+    if tag < 0 {
+        return 0;
+    }
     return TAG_ROWS[(tag * 2 + 1) as usize];
 }
 pub static SVG_CASE_BYTES: [i32; 416] = [

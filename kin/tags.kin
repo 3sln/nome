@@ -152,6 +152,12 @@
   (return 1))
 
 (defn ^:pub ^I32 tag-name-len [^I32 tag]
+  (comment "Zero for -1, which is a name this table does not have -- a custom")
+  (comment "element, or an SVG one like `path`. A fragment can be parsed in")
+  (comment "the context of any element at all, so -1 has to be a value that")
+  (comment "works rather than one that indexes off the front of the table.")
+  (if (< tag 0)
+    (return 0))
   (return (tag-at 0 tag 1)))
 
 (defdata ^:pub svg-case-bytes

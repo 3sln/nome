@@ -526,7 +526,8 @@ live with it.
       is not always the current node — `<table>` foster parenting sends text
       to the table's parent instead.
   - [x] **P2.7c** — all twenty-three insertion modes.
-    **1408 of 1753 WPT tree-construction tests pass (80.3%)**; `bb treeconf`.
+    **1575 of 1958 WPT tree-construction tests pass (80.4%)** — all of them,
+    fragments included; `bb treeconf`.
     Four languages build the same tree (`328805632`).
     - [x] `<table>` and its six modes, and with them **foster parenting** —
       "the appropriate place for inserting a node", which is now two probes
@@ -571,8 +572,22 @@ live with it.
     - [ ] Attribute adjustment: `viewBox`, `definitionURL`, and the
       `xlink:`/`xml:`/`xmlns:` families.
     - [ ] The CDATA door `tokenize-in` mode 5 already opens.
-    - [ ] Fragment parsing, which is what the 205 unrun `#document-fragment`
-      tests need — and what `svg.dat` and `math.dat` are entirely made of.
+    - [x] Fragment parsing. `build-fragment` takes a context element and
+      parses as if inside it; the token loop is shared with a document parse,
+      which is the whole reason the spec's fragment algorithm is short. The
+      context is NOT on the stack — "the adjusted current node" is what asks
+      about it — and at the bottom of the stack `reset-mode` substitutes it,
+      which is what makes `innerHTML` on a `<td>` parse its content as a
+      cell's. All 1958 tests now run; `foreign-fragment` 59/66,
+      `tests_innerHTML_1` 72/80.
+    - [ ] **The tokenizer's content-model switching is wrong inside foreign
+      content**, and it is architectural rather than a bug. `special-mode`
+      picks RCDATA/RAWTEXT from the tag name alone, so `<svg><title>x</title>`
+      reads the `x` as raw text — but in the spec the tokenizer only ever
+      changes state because tree construction *told* it to, and no foreign
+      insertion mode ever does. Fixing it properly means the tree builder
+      DRIVING the tokenizer instead of consuming a stream produced up front.
+      See the parking lot; it is also what streaming would want.
   - [ ] **P2.7f** — html5lib's `tree-construction` corpus as a gate, on the
     same terms P2.6e settled: vendored verbatim, and a gate only once green.
 - [ ] **P2.8 — Declarative shadow roots**, `<template shadowrootmode>`, slot
@@ -846,6 +861,8 @@ would rather kin stayed still).
 | [ ] | D42 | A probe that decides whether to emit must not itself emit | `a&amp;b` came out `charref, "a", "b"`: deciding whether to flush the pending text requires knowing whether this is a reference, and finding that out had already emitted one. The parse functions are pure and the caller emits |
 | [ ] | D40 | Go's unit is `{:name <package> :qualified <import path>}` on the target, not a kin change | kin already carries both: `unit-import` reads `:qualified` for a header, `default-cross-unit` reads `:name` for a reference. The target describes its own language, as `:reserved` and `:local-name` do |
 | [ ] | D41 | `emit` always emits every source, never one | A namespace resolves a reference against what another EXPORTS, and a generated namespace's exports exist only once it is analysed. `emit-all!` walks the DAG and is atomic over the batch |
+| [ ] | D69 | A fragment's context element is NOT on the stack; `adjusted-current` and `reset-mode` substitute it at the bottom | That is the spec's own shape, and it is what makes `innerHTML` on a `<td>` parse its content as a cell's and on an SVG element parse it as SVG. Putting the context on the stack instead would make every scope test reach through it |
+| [ ] | D68 | A breakout from foreign content forces HTML rules for that one token rather than re-asking | The spec says to reprocess "in HTML content", explicitly. In a document parse the two come to the same thing; in a FRAGMENT parse with an SVG context they do not, and asking again loops until the spin bound catches it |
 | [ ] | D67 | Anything that walks children goes through `first-child`, never `nf-first` | Fields 4 and 5 are a union -- a doctype's public identifier, a processing instruction's data -- so reading `nf-first` on one of those gets a TEXT OFFSET and walks off into the arena. It is the cost of the union, paid in one place |
 | [ ] | D66 | A stale corpus test may be excluded ONLY by naming a spec change with its number and date | `test/html5lib/exclusions.txt`, and the count is printed on every run so it is never invisible. An exclusion that said "this one is hard" would be a suite chosen to agree with the implementation, which is exactly what makes a corpus worthless |
 | [ ] | D65 | `<?x>` is a ProcessingInstruction, per whatwg/html#12118 (merged 2026-06-25), not a bogus comment | The two corpora disagreed; the spec settles it. The tokenizer gets a token of its own and the tree builder a node kind. The eleven html5lib tokenizer tests that predate the change are excluded by name, and go away when that suite catches up |
@@ -937,6 +954,16 @@ issues if nome ever needs them.
 ---
 
 ## Parking lot
+
+- **The tree builder should drive the tokenizer, not consume a stream produced
+  up front.** nome tokenizes the whole input, then parses. The spec has the
+  tokenizer change state only when tree construction tells it to — and the two
+  disagree exactly where a content-model element appears in foreign content:
+  `<svg><title>x</title>` reads `x` as raw text here and as markup in the spec,
+  because no foreign insertion mode ever asks for RCDATA. It also costs a
+  fragment parse the ability to start inside foreign content. The same change
+  is what streaming would want, and what would let the token `Cells` stop
+  holding a whole document at once (P8.8). Found 2026-09-16, P2.7e.
 
 Ideas raised and deliberately not scheduled. Kept so they are not re-derived.
 

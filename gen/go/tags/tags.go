@@ -301,6 +301,13 @@ func TagHas(tag int32, flag int32) int32 {
 }
 
 func TagNameLen(tag int32) int32 {
+	// Zero for -1, which is a name this table does not have -- a custom
+	// element, or an SVG one like `path`. A fragment can be parsed in
+	// the context of any element at all, so -1 has to be a value that
+	// works rather than one that indexes off the front of the table.
+	if tag < 0 {
+		return 0
+	}
 	return TagRows[tag*2+1]
 }
 

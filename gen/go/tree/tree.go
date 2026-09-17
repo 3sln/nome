@@ -74,12 +74,24 @@ func StDataSpan() int32 {
 	return 16
 }
 
+func StContext() int32 {
+	return 17
+}
+
+func StContextNs() int32 {
+	return 18
+}
+
+func StForceHtml() int32 {
+	return 19
+}
+
 func StFoster() int32 {
 	return 14
 }
 
 func StateSize() int32 {
-	return 17
+	return 20
 }
 
 func Stg(st *port.Cells, f int32) int32 {
@@ -126,6 +138,8 @@ func StateInit(st *port.Cells) int32 {
 	port.CellsSet(st, StMode(), 0)
 	port.CellsSet(st, StFramesetOk(), 1)
 	port.CellsSet(st, StFoster(), 0)
+	port.CellsSet(st, StForceHtml(), 0)
+	port.CellsSet(st, StContext(), -1)
 	return 0
 }
 
@@ -586,14 +600,42 @@ func clearTo(nodes *port.Cells, stack *port.Cells, kind int32) int32 {
 	return 0
 }
 
+func ifLast(i int32) int32 {
+	if i == 0 {
+		return 1
+	}
+	return 0
+}
+
+func stackOrContext(nodes *port.Cells, stack *port.Cells, st *port.Cells, i int32) int32 {
+	// The node at `i`, or -- at the bottom of a fragment's stack -- the
+	// context element standing in for it.
+	if i > 0 {
+		return port.CellsAt(stack, i)
+	}
+	var ctx int32 = Stg(st, StContext())
+	if ctx >= 0 {
+		return ctx
+	}
+	return port.CellsAt(stack, i)
+}
+
 func ResetMode(nodes *port.Cells, stack *port.Cells, st *port.Cells) int32 {
 	// "Reset the insertion mode appropriately": read the mode back OFF
 	// the stack. Every path out of a table ends here, because where a
 	// `</table>` leaves the parser depends entirely on what it was
 	// nested in -- which the stack is the only record of.
+	//
+	// AT THE BOTTOM OF THE STACK, A FRAGMENT SUBSTITUTES ITS CONTEXT.
+	// That is what makes `innerHTML` on a `<td>` parse its content as a
+	// cell's, and it is also why a fragment never reaches the `html`
+	// case below: the spec replaces the node AND sets `last`, so the
+	// walk ends at "in body" instead of at "before head".
 	var i int32 = port.CellsLen(stack) - 1
 	for i >= 0 {
-		var t int32 = dom.NodeAt(nodes, port.CellsAt(stack, i), dom.NfTag())
+		var last int32 = ifLast(i)
+		var node int32 = stackOrContext(nodes, stack, st, i)
+		var t int32 = dom.NodeAt(nodes, node, dom.NfTag())
 		if isCell(t) == 1 {
 			Sts(st, StMode(), MInCell())
 			return 0
@@ -626,8 +668,10 @@ func ResetMode(nodes *port.Cells, stack *port.Cells, st *port.Cells) int32 {
 			return 0
 		}
 		if t == tags.TagHead() {
-			Sts(st, StMode(), MInHead())
-			return 0
+			if last == 0 {
+				Sts(st, StMode(), MInHead())
+				return 0
+			}
 		}
 		if t == tags.TagBody() {
 			Sts(st, StMode(), MInBody())
@@ -638,11 +682,17 @@ func ResetMode(nodes *port.Cells, stack *port.Cells, st *port.Cells) int32 {
 			return 0
 		}
 		if t == tags.TagHtml() {
-			if Stg(st, StHead()) < 0 {
-				Sts(st, StMode(), MBeforeHead())
-			} else {
-				Sts(st, StMode(), MAfterHead())
+			if last == 0 {
+				if Stg(st, StHead()) < 0 {
+					Sts(st, StMode(), MBeforeHead())
+				} else {
+					Sts(st, StMode(), MAfterHead())
+				}
+				return 0
 			}
+		}
+		if last == 1 {
+			Sts(st, StMode(), MInBody())
 			return 0
 		}
 		i -= 1
@@ -1674,9 +1724,26 @@ func mathmlTextPoint(nodes *port.Cells, el int32) int32 {
 	return tags.TagHas(dom.NodeAt(nodes, el, dom.NfTag()), tags.FlagMathmlText())
 }
 
+func AdjustedCurrent(nodes *port.Cells, stack *port.Cells, st *port.Cells) int32 {
+	// "The adjusted current node": the CONTEXT element when a fragment
+	// parse has nothing but its root on the stack, and the current node
+	// otherwise. The whole of what makes `innerHTML` on an SVG element
+	// parse its content as SVG.
+	if port.CellsLen(stack) == 1 {
+		var ctx int32 = Stg(st, StContext())
+		if ctx >= 0 {
+			return ctx
+		}
+	}
+	return Current(stack)
+}
+
 func UseForeign(nodes *port.Cells, stack *port.Cells, st *port.Cells) int32 {
 	// Do the foreign rules apply to the token in hand?
-	var cur int32 = Current(stack)
+	if Stg(st, StForceHtml()) == 1 {
+		return 0
+	}
+	var cur int32 = AdjustedCurrent(nodes, stack, st)
 	if cur < 0 {
 		return 0
 	}
@@ -1849,9 +1916,10 @@ func modeForeign(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cell
 	if k == tStart() {
 		if breaksOut(nodes, attrs, text, tag) == 1 {
 			popToHtml(nodes, stack)
+			Sts(st, StForceHtml(), 1)
 			return 1
 		}
-		var cur int32 = Current(stack)
+		var cur int32 = AdjustedCurrent(nodes, stack, st)
 		var space int32 = dom.NodeAt(nodes, cur, dom.NfNs())
 		insertForeign(b, nodes, attrs, text, stack, toks, st, space)
 		if Stg(st, StSelf()) == 1 {
@@ -3329,6 +3397,7 @@ func runToken(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, 
 	// guarantees terminates and a BUG here would not -- and a parser
 	// that hangs on a malformed document is worse than one that gets it
 	// wrong.
+	Sts(st, StForceHtml(), 0)
 	var spins int32 = 0
 	var again int32 = 1
 	for again == 1 {
@@ -3341,14 +3410,38 @@ func runToken(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, 
 	return 0
 }
 
-func Build(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, afe *port.Cells, toks *port.Cells) int32 {
-	// A token stream into a document. Answers the Document node, which
-	// is always node 0 because it is made first.
+func FragmentRoot(b []byte, nodes *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, ctxTag int32, ctxNs int32) int32 {
+	// Set a fragment parse up: a Document, an `html` root under it, and
+	// a CONTEXT element that is NOT on the stack but that the algorithm
+	// keeps asking about. Answers the root.
+	//
+	// `innerHTML` is the obvious caller; `<template>` and declarative
+	// shadow roots are the ones nome needs.
 	StateInit(st)
 	var doc int32 = dom.NewNode(nodes, dom.NkDocument(), 0, 0)
+	var hn int32 = SynthName(text, tags.TagHtml())
+	var root int32 = dom.NewElement(nodes, hn, tags.TagNameLen(tags.TagHtml()), tags.TagHtml(), dom.NsHtml())
+	var cn int32 = SynthName(text, ctxTag)
+	var ctx int32 = dom.NewElement(nodes, cn, tags.TagNameLen(ctxTag), ctxTag, ctxNs)
+	Sts(st, StDoc(), doc)
+	dom.AppendChild(nodes, doc, root)
+	port.CellsPush(stack, root)
+	Sts(st, StHtml(), root)
+	Sts(st, StContext(), ctx)
+	Sts(st, StContextNs(), ctxNs)
+	if ctxTag == tags.TagTemplate() {
+		TmsPush(st, MInTemplate())
+	}
+	ResetMode(nodes, stack, st)
+	return root
+}
+
+func RunTokens(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, afe *port.Cells, toks *port.Cells) int32 {
+	// The token loop. Shared by a document parse and a fragment one --
+	// they differ in the SETUP and in nothing else, which is the whole
+	// reason the fragment algorithm is short.
 	var n int32 = port.CellsLen(toks)
 	var i int32 = 0
-	Sts(st, StDoc(), doc)
 	for i < n {
 		var k int32 = port.CellsAt(toks, i)
 		Sts(st, StKind(), k)
@@ -3398,7 +3491,25 @@ func Build(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, sta
 	Sts(st, StAttrs(), 0)
 	Sts(st, StAttrsEnd(), 0)
 	runToken(b, nodes, attrs, text, stack, st, afe, toks)
+	return 0
+}
+
+func Build(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, afe *port.Cells, toks *port.Cells) int32 {
+	// A token stream into a document. Answers the Document node, which
+	// is always node 0 because it is made first.
+	StateInit(st)
+	var doc int32 = dom.NewNode(nodes, dom.NkDocument(), 0, 0)
+	Sts(st, StDoc(), doc)
+	RunTokens(b, nodes, attrs, text, stack, st, afe, toks)
 	return doc
+}
+
+func BuildFragment(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, stack *port.Cells, st *port.Cells, afe *port.Cells, toks *port.Cells, ctxTag int32, ctxNs int32) int32 {
+	// A token stream into a fragment, parsed AS IF inside `ctx-tag`.
+	// Answers the root element; the fragment is its children.
+	var root int32 = FragmentRoot(b, nodes, text, stack, st, ctxTag, ctxNs)
+	RunTokens(b, nodes, attrs, text, stack, st, afe, toks)
+	return root
 }
 
 func Checksum(nodes *port.Cells, attrs *port.Cells, text *port.Cells, root int32, depth int32) int32 {
