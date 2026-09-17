@@ -394,7 +394,8 @@ public final class Supports {
                     if (nome.Port.cellsLen(levels) <= 4) {
                         return -1;
                     }
-                    valueDone(levels, levelClose(levels));
+                    int inner = levelClose(levels);
+                    valueDone(levels, inner);
                     i = noSpace(toks, i + 3, to);
                 } else {
                     if (k != Csstokens.ctIdent()) {
@@ -427,7 +428,8 @@ public final class Supports {
             return -1;
         }
         while (nome.Port.cellsLen(levels) > 4) {
-            valueDone(levels, levelClose(levels));
+            int inner = levelClose(levels);
+            valueDone(levels, inner);
         }
         return levelClose(levels);
     }

@@ -660,34 +660,53 @@ pub(crate) fn balanced_end(toks: &mut crate::port::Cells, i: i32, n: i32) -> i32
     }
     return -1;
 }
-pub(crate) fn past_bar(b: &[u8], toks: &mut crate::port::Cells, i: i32, n: i32) -> i32 {
-    if i >= n {
-        return i;
-    }
-    if delim_is(b, toks, i, 124) == 0 {
-        return i;
-    }
-    return usable(toks, i + 3, n);
+pub fn nsq_default() -> i32 {
+    return 0;
 }
-pub(crate) fn past_star_bar(b: &[u8], toks: &mut crate::port::Cells, i: i32, n: i32) -> i32 {
-    // Past a `|*` following a `*`, if there is one.
+pub fn nsq_none() -> i32 {
+    return 1;
+}
+pub fn nsq_any() -> i32 {
+    return 2;
+}
+pub fn nsq_named() -> i32 {
+    return 3;
+}
+pub(crate) fn prefix_kind(b: &[u8], toks: &mut crate::port::Cells, i: i32, n: i32) -> i32 {
+    // Which namespace prefix, if any, stands at `i`. A prefix is
+    // whatever is followed by a `|` that is not a `|=`, so this looks
+    // one token past before deciding.
     if i >= n {
+        return nsq_default();
+    }
+    if delim_is(b, toks, i, 124) == 1 {
+        return nsq_none();
+    }
+    let nx: i32 = usable(toks, i + 3, n);
+    if nx >= n {
+        return nsq_default();
+    }
+    if delim_is(b, toks, nx, 124) == 0 {
+        return nsq_default();
+    }
+    if delim_is(b, toks, i, 42) == 1 {
+        return nsq_any();
+    }
+    if crate::port::cells_at(toks, i) == ct_ident() {
+        return nsq_named();
+    }
+    return nsq_default();
+}
+pub(crate) fn past_prefix(b: &[u8], toks: &mut crate::port::Cells, i: i32, n: i32, kind: i32) -> i32 {
+    // Past the prefix, to what it qualifies.
+    if kind == nsq_default() {
         return i;
     }
-    if delim_is(b, toks, i, 124) == 0 {
-        return i;
+    if kind == nsq_none() {
+        return usable(toks, i + 3, n);
     }
-    let star: i32 = usable(toks, i + 3, n);
-    if star >= n {
-        return i;
-    }
-    if delim_is(b, toks, star, 42) == 1 {
-        return usable(toks, star + 3, n);
-    }
-    if crate::port::cells_at(toks, star) == ct_ident() {
-        return usable(toks, star + 3, n);
-    }
-    return i;
+    let bar: i32 = usable(toks, i + 3, n);
+    return usable(toks, bar + 3, n);
 }
 pub fn compound(mut out: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, i: i32, n: i32, depth: i32) -> i32 {
     // One compound selector -- `div#a.b[c]:hover` -- with no
@@ -698,9 +717,13 @@ pub fn compound(mut out: &mut crate::port::Cells, b: &[u8], toks: &mut crate::po
     // and `>*` invalid: the grammar has somewhere for a compound and
     // there is not one.
     let head: i32 = usable(toks, i, n);
-    let mut j: i32 = past_bar(b, toks, head, n);
+    let nsq: i32 = prefix_kind(b, toks, head, n);
+    let mut j: i32 = past_prefix(b, toks, head, n, nsq);
     let mut parts: i32 = 0;
     let mut more: i32 = 1;
+    if nsq == nsq_named() {
+        return -1;
+    }
     while more == 1 {
         if j >= n {
             more = 0;
@@ -712,6 +735,7 @@ pub fn compound(mut out: &mut crate::port::Cells, b: &[u8], toks: &mut crate::po
                 }
                 crate::port::cells_push(out, op_type());
                 crate::port::cells_push(out, j);
+                crate::port::cells_push(out, nsq);
                 parts += 1;
                 j = usable(toks, j + 3, n);
             } else if k == ct_hash() {
@@ -743,9 +767,9 @@ pub fn compound(mut out: &mut crate::port::Cells, b: &[u8], toks: &mut crate::po
                     return -1;
                 }
                 crate::port::cells_push(out, op_universal());
+                crate::port::cells_push(out, nsq);
                 parts += 1;
-                let nx: i32 = usable(toks, j + 3, n);
-                j = past_star_bar(b, toks, nx, n);
+                j = usable(toks, j + 3, n);
             } else if k == ct_colon() {
                 let at: i32 = usable(toks, j + 3, n);
                 let e: i32 = pseudo(out, b, toks, at, n, depth);
@@ -1414,7 +1438,10 @@ pub(crate) fn op_width(prog: &mut crate::port::Cells, at: i32) -> i32 {
     // How many cells the instruction at `at` occupies.
     let op: i32 = crate::port::cells_at(prog, at);
     if op == op_universal() {
-        return 1;
+        return 2;
+    }
+    if op == op_type() {
+        return 3;
     }
     if op == op_end() {
         return 1;
@@ -2019,12 +2046,32 @@ pub fn match_compound(nodes: &mut crate::port::Cells, attrs: &mut crate::port::C
     }
     return 1;
 }
+pub(crate) fn ns_allows(nodes: &mut crate::port::Cells, el: i32, nsq: i32) -> i32 {
+    // Does the element's namespace satisfy the selector's prefix?
+    // 
+    // `|div` MATCHES NOTHING HERE, and that is an answer rather than a
+    // gap: it asks for an element in NO namespace, and parsing HTML
+    // never makes one -- every element the tree builder inserts is in
+    // HTML, SVG or MathML. `createElementNS(null, 'div')` makes one and
+    // nome does not run script.
+    // 
+    // `div` WITH NO PREFIX MATCHES ANY NAMESPACE, which is Selectors 4's
+    // rule where no default namespace has been declared -- and none can
+    // be until `@namespace` lands.
+    if nsq == nsq_none() {
+        return 0;
+    }
+    return 1;
+}
 pub(crate) fn simple_matches(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, prog: &mut crate::port::Cells, mut bounds: &mut crate::port::Cells, i: i32, el: i32, root: i32) -> i32 {
     let op: i32 = crate::port::cells_at(prog, i);
     if op == op_universal() {
-        return 1;
+        return ns_allows(nodes, el, crate::port::cells_at(prog, i + 1));
     }
     if op == op_type() {
+        if ns_allows(nodes, el, crate::port::cells_at(prog, i + 2)) == 0 {
+            return 0;
+        }
         return text_matches(text, node_at(nodes, el, nf_start()), node_at(nodes, el, nf_span()), b, toks, crate::port::cells_at(prog, i + 1), 1);
     }
     if op == op_id() {

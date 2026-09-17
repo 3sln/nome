@@ -428,7 +428,8 @@ func SupportsCondition(levels *port.Cells, ev *port.Cells, pstack *port.Cells, w
 				if port.CellsLen(levels) <= 4 {
 					return -1
 				}
-				valueDone(levels, levelClose(levels))
+				var inner int32 = levelClose(levels)
+				valueDone(levels, inner)
 				i = noSpace(toks, i+3, to)
 			} else {
 				if k != csstokens.CtIdent() {
@@ -461,7 +462,8 @@ func SupportsCondition(levels *port.Cells, ev *port.Cells, pstack *port.Cells, w
 		return -1
 	}
 	for port.CellsLen(levels) > 4 {
-		valueDone(levels, levelClose(levels))
+		var inner int32 = levelClose(levels)
+		valueDone(levels, inner)
 	}
 	return levelClose(levels)
 }

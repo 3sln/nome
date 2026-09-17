@@ -10,6 +10,11 @@
 ## a namespaced `title` on `#attr-presence-i1`. None of that is in
 ## `content.html`, and nome parses HTML rather than running script -- so
 ## these rows are asking about elements that do not exist here.
+##
+## THE SELECTOR SIDE IS WRITTEN: `*|div` matches a `div` in any namespace,
+## `|div` one in none -- which parsing HTML never produces, so it matches
+## nothing and that is an answer rather than a gap. What is missing is the
+## ELEMENTS, and only a script could make them.
 "#attr-presence [*|TiTlE]"
 "#any-namespace *|div"
 "#no-namespace |div"

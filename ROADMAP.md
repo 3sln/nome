@@ -822,9 +822,19 @@ live with it.
     else has to walk a subtree for it.
   - [~] Shadow-crossing selectors: `:host`, `::slotted(…)` and `::part(…)`
     parse. They match once slot assignment lands.
-  - [ ] Namespaced elements in a selector (`*|div`, `|div`) match nothing
-    yet — the corpus's cases for them are built by script, so there is no
-    oracle here. They want the `nf-ns` field the arena already has.
+  - [x] **Namespace prefixes.** `*|div` is a TYPE selector, and the first
+    version read the `*` as a universal and then ate the `|div` — so `*|div`
+    matched every element rather than every `div`. The prefix rides in the
+    compiled instruction now: `div` matches any namespace (Selectors 4's rule
+    where no default has been declared, and none can be until `@namespace`),
+    `*|div` any, `|div` none — which parsing HTML never produces, so it
+    matches nothing and that is an answer rather than a gap. An undeclared
+    named prefix is a refusal, which is what the spec asks for.
+
+    **The corpus could not see the bug.** WPT builds the namespaced elements
+    with `createElementNS` and nome does not run script, so those four rows
+    are excluded and the bug sat under them. The evidence here is the
+    identity gate, which now carries `*|r, |s`.
 - [~] **P2.11 — Value parsing** per property grammar.
   - [x] Numbers as fixed point. `number-value` reads a CSS number at a scale of
     a million, accumulating the fraction *at scale* so `0.1` is exactly 100000,
@@ -1216,6 +1226,8 @@ would rather kin stayed still).
 | [ ] | D42 | A probe that decides whether to emit must not itself emit | `a&amp;b` came out `charref, "a", "b"`: deciding whether to flush the pending text requires knowing whether this is a reference, and finding that out had already emitted one. The parse functions are pure and the caller emits |
 | [ ] | D40 | Go's unit is `{:name <package> :qualified <import path>}` on the target, not a kin change | kin already carries both: `unit-import` reads `:qualified` for a header, `default-cross-unit` reads `:name` for a reference. The target describes its own language, as `:reserved` and `:local-name` do |
 | [ ] | D41 | `emit` always emits every source, never one | A namespace resolves a reference against what another EXPORTS, and a generated namespace's exports exist only once it is analysed. `emit-all!` walks the DAG and is atomic over the batch |
+| [ ] | D124 | A pipeline's exit status is the gate, and reading its tail is not | The identity gate had been failing on the Rust arm for a commit, because `check … \| tail -3` shows three of four targets and the pipeline's status is `tail`'s. The rule is to read what the gate RETURNS; a gate whose output is skimmed is a gate that has been turned off |
+| [ ] | D123 | `*\|div` is a type selector and reading the `*` as a universal made it match everything | The prefix has to ride in the compiled instruction, not be consumed and forgotten. The corpus could not catch it: WPT builds its namespaced elements with `createElementNS`, nome does not run script, and the four rows that would have failed were already excluded for want of the elements |
 | [ ] | D122 | A row that passes for the wrong reason is excluded, not counted | Seven of the nine `font-tech()` rows answer correctly because nome reads an unknown function as a general-enclosed, which is not the rule the corpus is testing. Counting them would make the gate report on something else, and would make the number move when the font layer lands for no reason anybody could name |
 | [ ] | D121 | `@supports` has two truth values where `@media` has three, and the difference is the question | Media Queries gives an unrecognised feature UNKNOWN so a stylesheet can ask whether it exists; CSS Conditional says a general-enclosed is FALSE, so `not (foobar)` is true. The same grammar shape, and collapsing them into one implementation would have meant getting one of the two answers wrong |
 | [ ] | D120 | A gate's exclusions may all be one reason, and then the heading is the reason | All 42 are the vendored spec data being older than the test -- `<self-position>` without `flow-start`, `<baseline-position>` still written with `&&`. Re-vendoring moves them and nothing in the engine does, so each heading names the GRAMMAR rather than the value, and the file says which side is behind |

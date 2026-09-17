@@ -394,7 +394,8 @@ public static class Supports {
                     if (nome.Port.CellsLen(levels) <= 4) {
                         return -1;
                     }
-                    ValueDone(levels, LevelClose(levels));
+                    int inner = LevelClose(levels);
+                    ValueDone(levels, inner);
                     i = NoSpace(toks, i + 3, to);
                 } else {
                     if (k != Csstokens.CtIdent()) {
@@ -427,7 +428,8 @@ public static class Supports {
             return -1;
         }
         while (nome.Port.CellsLen(levels) > 4) {
-            ValueDone(levels, LevelClose(levels));
+            int inner = LevelClose(levels);
+            ValueDone(levels, inner);
         }
         return LevelClose(levels);
     }

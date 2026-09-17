@@ -742,35 +742,58 @@ func balancedEnd(toks *port.Cells, i int32, n int32) int32 {
 	return -1
 }
 
-func pastBar(b []byte, toks *port.Cells, i int32, n int32) int32 {
-	if i >= n {
-		return i
-	}
-	if delimIs(b, toks, i, 124) == 0 {
-		return i
-	}
-	return usable(toks, i+3, n)
+func NsqDefault() int32 {
+	return 0
 }
 
-func pastStarBar(b []byte, toks *port.Cells, i int32, n int32) int32 {
-	// Past a `|*` following a `*`, if there is one.
+func NsqNone() int32 {
+	return 1
+}
+
+func NsqAny() int32 {
+	return 2
+}
+
+func NsqNamed() int32 {
+	return 3
+}
+
+func prefixKind(b []byte, toks *port.Cells, i int32, n int32) int32 {
+	// Which namespace prefix, if any, stands at `i`. A prefix is
+	// whatever is followed by a `|` that is not a `|=`, so this looks
+	// one token past before deciding.
 	if i >= n {
+		return NsqDefault()
+	}
+	if delimIs(b, toks, i, 124) == 1 {
+		return NsqNone()
+	}
+	var nx int32 = usable(toks, i+3, n)
+	if nx >= n {
+		return NsqDefault()
+	}
+	if delimIs(b, toks, nx, 124) == 0 {
+		return NsqDefault()
+	}
+	if delimIs(b, toks, i, 42) == 1 {
+		return NsqAny()
+	}
+	if port.CellsAt(toks, i) == csstokens.CtIdent() {
+		return NsqNamed()
+	}
+	return NsqDefault()
+}
+
+func pastPrefix(b []byte, toks *port.Cells, i int32, n int32, kind int32) int32 {
+	// Past the prefix, to what it qualifies.
+	if kind == NsqDefault() {
 		return i
 	}
-	if delimIs(b, toks, i, 124) == 0 {
-		return i
+	if kind == NsqNone() {
+		return usable(toks, i+3, n)
 	}
-	var star int32 = usable(toks, i+3, n)
-	if star >= n {
-		return i
-	}
-	if delimIs(b, toks, star, 42) == 1 {
-		return usable(toks, star+3, n)
-	}
-	if port.CellsAt(toks, star) == csstokens.CtIdent() {
-		return usable(toks, star+3, n)
-	}
-	return i
+	var bar int32 = usable(toks, i+3, n)
+	return usable(toks, bar+3, n)
 }
 
 func Compound(out *port.Cells, b []byte, toks *port.Cells, i int32, n int32, depth int32) int32 {
@@ -782,9 +805,13 @@ func Compound(out *port.Cells, b []byte, toks *port.Cells, i int32, n int32, dep
 	// and `>*` invalid: the grammar has somewhere for a compound and
 	// there is not one.
 	var head int32 = usable(toks, i, n)
-	var j int32 = pastBar(b, toks, head, n)
+	var nsq int32 = prefixKind(b, toks, head, n)
+	var j int32 = pastPrefix(b, toks, head, n, nsq)
 	var parts int32 = 0
 	var more int32 = 1
+	if nsq == NsqNamed() {
+		return -1
+	}
 	for more == 1 {
 		if j >= n {
 			more = 0
@@ -796,6 +823,7 @@ func Compound(out *port.Cells, b []byte, toks *port.Cells, i int32, n int32, dep
 				}
 				port.CellsPush(out, OpType())
 				port.CellsPush(out, j)
+				port.CellsPush(out, nsq)
 				parts += 1
 				j = usable(toks, j+3, n)
 			} else if k == csstokens.CtHash() {
@@ -827,9 +855,9 @@ func Compound(out *port.Cells, b []byte, toks *port.Cells, i int32, n int32, dep
 					return -1
 				}
 				port.CellsPush(out, OpUniversal())
+				port.CellsPush(out, nsq)
 				parts += 1
-				var nx int32 = usable(toks, j+3, n)
-				j = pastStarBar(b, toks, nx, n)
+				j = usable(toks, j+3, n)
 			} else if k == csstokens.CtColon() {
 				var at int32 = usable(toks, j+3, n)
 				var e int32 = Pseudo(out, b, toks, at, n, depth)
@@ -1525,7 +1553,10 @@ func opWidth(prog *port.Cells, at int32) int32 {
 	// How many cells the instruction at `at` occupies.
 	var op int32 = port.CellsAt(prog, at)
 	if op == OpUniversal() {
-		return 1
+		return 2
+	}
+	if op == OpType() {
+		return 3
 	}
 	if op == OpEnd() {
 		return 1
@@ -2163,12 +2194,33 @@ func MatchCompound(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []b
 	return 1
 }
 
+func nsAllows(nodes *port.Cells, el int32, nsq int32) int32 {
+	// Does the element's namespace satisfy the selector's prefix?
+	//
+	// `|div` MATCHES NOTHING HERE, and that is an answer rather than a
+	// gap: it asks for an element in NO namespace, and parsing HTML
+	// never makes one -- every element the tree builder inserts is in
+	// HTML, SVG or MathML. `createElementNS(null, 'div')` makes one and
+	// nome does not run script.
+	//
+	// `div` WITH NO PREFIX MATCHES ANY NAMESPACE, which is Selectors 4's
+	// rule where no default namespace has been declared -- and none can
+	// be until `@namespace` lands.
+	if nsq == NsqNone() {
+		return 0
+	}
+	return 1
+}
+
 func simpleMatches(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte, toks *port.Cells, prog *port.Cells, bounds *port.Cells, i int32, el int32, root int32) int32 {
 	var op int32 = port.CellsAt(prog, i)
 	if op == OpUniversal() {
-		return 1
+		return nsAllows(nodes, el, port.CellsAt(prog, i+1))
 	}
 	if op == OpType() {
+		if nsAllows(nodes, el, port.CellsAt(prog, i+2)) == 0 {
+			return 0
+		}
 		return TextMatches(text, dom.NodeAt(nodes, el, dom.NfStart()), dom.NodeAt(nodes, el, dom.NfSpan()), b, toks, port.CellsAt(prog, i+1), 1)
 	}
 	if op == OpId() {

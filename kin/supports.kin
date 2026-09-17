@@ -356,7 +356,10 @@
                             (set want 1))))))))
           (do (if (== k (ct-rparen))
                 (do (if (<= (cells-len levels) 4) (return -1))
-                    (value-done levels (level-close levels))
+                    ;; Bound first: a read of `levels` inside a call that
+                    ;; also takes it is the one thing Rust refuses.
+                    (let [^I32 inner (level-close levels)]
+                      (value-done levels inner))
                     (set i (no-space toks (+ i 3) to)))
                 (do (if (!= k (ct-ident))
                       (return -1))
@@ -375,7 +378,8 @@
       (return -1))
     ;; END OF INPUT CLOSES WHAT IS OPEN, the same rule the tokenizer follows.
     (while (> (cells-len levels) 4)
-      (do (value-done levels (level-close levels))))
+      (do (let [^I32 inner (level-close levels)]
+            (value-done levels inner))))
     (return (level-close levels))))
 
 (defn ^I32 feature-value [^:mut ^Cells ev ^:mut ^Cells pstack

@@ -660,34 +660,53 @@ public static class Selectors {
         }
         return -1;
     }
-    internal static int PastBar(byte[] b, nome.Port.Cells toks, int i, int n) {
-        if (i >= n) {
-            return i;
-        }
-        if (DelimIs(b, toks, i, 124) == 0) {
-            return i;
-        }
-        return Usable(toks, i + 3, n);
+    public static int NsqDefault() {
+        return 0;
     }
-    internal static int PastStarBar(byte[] b, nome.Port.Cells toks, int i, int n) {
-        // Past a `|*` following a `*`, if there is one.
+    public static int NsqNone() {
+        return 1;
+    }
+    public static int NsqAny() {
+        return 2;
+    }
+    public static int NsqNamed() {
+        return 3;
+    }
+    internal static int PrefixKind(byte[] b, nome.Port.Cells toks, int i, int n) {
+        // Which namespace prefix, if any, stands at `i`. A prefix is
+        // whatever is followed by a `|` that is not a `|=`, so this looks
+        // one token past before deciding.
         if (i >= n) {
+            return NsqDefault();
+        }
+        if (DelimIs(b, toks, i, 124) == 1) {
+            return NsqNone();
+        }
+        int nx = Usable(toks, i + 3, n);
+        if (nx >= n) {
+            return NsqDefault();
+        }
+        if (DelimIs(b, toks, nx, 124) == 0) {
+            return NsqDefault();
+        }
+        if (DelimIs(b, toks, i, 42) == 1) {
+            return NsqAny();
+        }
+        if (nome.Port.CellsAt(toks, i) == Csstokens.CtIdent()) {
+            return NsqNamed();
+        }
+        return NsqDefault();
+    }
+    internal static int PastPrefix(byte[] b, nome.Port.Cells toks, int i, int n, int kind) {
+        // Past the prefix, to what it qualifies.
+        if (kind == NsqDefault()) {
             return i;
         }
-        if (DelimIs(b, toks, i, 124) == 0) {
-            return i;
+        if (kind == NsqNone()) {
+            return Usable(toks, i + 3, n);
         }
-        int star = Usable(toks, i + 3, n);
-        if (star >= n) {
-            return i;
-        }
-        if (DelimIs(b, toks, star, 42) == 1) {
-            return Usable(toks, star + 3, n);
-        }
-        if (nome.Port.CellsAt(toks, star) == Csstokens.CtIdent()) {
-            return Usable(toks, star + 3, n);
-        }
-        return i;
+        int bar = Usable(toks, i + 3, n);
+        return Usable(toks, bar + 3, n);
     }
     public static int Compound(nome.Port.Cells @out, byte[] b, nome.Port.Cells toks, int i, int n, int depth) {
         // One compound selector -- `div#a.b[c]:hover` -- with no
@@ -698,9 +717,13 @@ public static class Selectors {
         // and `>*` invalid: the grammar has somewhere for a compound and
         // there is not one.
         int head = Usable(toks, i, n);
-        int j = PastBar(b, toks, head, n);
+        int nsq = PrefixKind(b, toks, head, n);
+        int j = PastPrefix(b, toks, head, n, nsq);
         int parts = 0;
         int more = 1;
+        if (nsq == NsqNamed()) {
+            return -1;
+        }
         while (more == 1) {
             if (j >= n) {
                 more = 0;
@@ -712,6 +735,7 @@ public static class Selectors {
                     }
                     nome.Port.CellsPush(@out, OpType());
                     nome.Port.CellsPush(@out, j);
+                    nome.Port.CellsPush(@out, nsq);
                     parts += 1;
                     j = Usable(toks, j + 3, n);
                 } else if (k == Csstokens.CtHash()) {
@@ -743,9 +767,9 @@ public static class Selectors {
                         return -1;
                     }
                     nome.Port.CellsPush(@out, OpUniversal());
+                    nome.Port.CellsPush(@out, nsq);
                     parts += 1;
-                    int nx = Usable(toks, j + 3, n);
-                    j = PastStarBar(b, toks, nx, n);
+                    j = Usable(toks, j + 3, n);
                 } else if (k == Csstokens.CtColon()) {
                     int at = Usable(toks, j + 3, n);
                     int e = Pseudo(@out, b, toks, at, n, depth);
@@ -1414,7 +1438,10 @@ public static class Selectors {
         // How many cells the instruction at `at` occupies.
         int op = nome.Port.CellsAt(prog, at);
         if (op == OpUniversal()) {
-            return 1;
+            return 2;
+        }
+        if (op == OpType()) {
+            return 3;
         }
         if (op == OpEnd()) {
             return 1;
@@ -2019,12 +2046,32 @@ public static class Selectors {
         }
         return 1;
     }
+    internal static int NsAllows(nome.Port.Cells nodes, int el, int nsq) {
+        // Does the element's namespace satisfy the selector's prefix?
+        // 
+        // `|div` MATCHES NOTHING HERE, and that is an answer rather than a
+        // gap: it asks for an element in NO namespace, and parsing HTML
+        // never makes one -- every element the tree builder inserts is in
+        // HTML, SVG or MathML. `createElementNS(null, 'div')` makes one and
+        // nome does not run script.
+        // 
+        // `div` WITH NO PREFIX MATCHES ANY NAMESPACE, which is Selectors 4's
+        // rule where no default namespace has been declared -- and none can
+        // be until `@namespace` lands.
+        if (nsq == NsqNone()) {
+            return 0;
+        }
+        return 1;
+    }
     internal static int SimpleMatches(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] b, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells bounds, int i, int el, int root) {
         int op = nome.Port.CellsAt(prog, i);
         if (op == OpUniversal()) {
-            return 1;
+            return NsAllows(nodes, el, nome.Port.CellsAt(prog, i + 1));
         }
         if (op == OpType()) {
+            if (NsAllows(nodes, el, nome.Port.CellsAt(prog, i + 2)) == 0) {
+                return 0;
+            }
             return TextMatches(text, Dom.NodeAt(nodes, el, Dom.NfStart()), Dom.NodeAt(nodes, el, Dom.NfSpan()), b, toks, nome.Port.CellsAt(prog, i + 1), 1);
         }
         if (op == OpId()) {

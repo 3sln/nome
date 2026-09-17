@@ -396,7 +396,8 @@ pub fn supports_condition(mut levels: &mut crate::port::Cells, mut ev: &mut crat
                 if crate::port::cells_len(levels) <= 4 {
                     return -1;
                 }
-                value_done(levels, level_close(levels));
+                let inner: i32 = level_close(levels);
+                value_done(levels, inner);
                 i = no_space(toks, i + 3, to);
             } else {
                 if k != ct_ident() {
@@ -429,7 +430,8 @@ pub fn supports_condition(mut levels: &mut crate::port::Cells, mut ev: &mut crat
         return -1;
     }
     while crate::port::cells_len(levels) > 4 {
-        value_done(levels, level_close(levels));
+        let inner: i32 = level_close(levels);
+        value_done(levels, inner);
     }
     return level_close(levels);
 }
