@@ -1,0 +1,230 @@
+;; P2.22: a `Document` as one self-contained thing.
+;;
+;; SPEC 5's promise is that `project(doc, medium)` opens nothing and reads
+;; nothing, and SPEC 9.1 wants to ship ONE serialized document to four targets
+;; and compare what comes out. Both need a bundle: the DOM, the stylesheets,
+;; the computed styles and the parsed faces in a single value that can be
+;; written down and read back.
+;;
+;; IT IS THE FORMAT THE REST OF THE ENGINE ALREADY USES -- space-separated
+;; decimal integers, which is what `cells/dump` writes and what every `.ir`
+;; fixture holds. A binary container would be smaller and would need a second
+;; agreement between four languages about byte order and signedness; this
+;; needs none, because `sink-i32` is the only writer and it already agrees.
+;;
+;; THE READER TAKES A `Cells`, NOT A `Blob`. Turning `12 7 0 1 ...` into
+;; integers is the host's, for the same reason D190 gives about the expansion
+;; loop and D215 about `var()`: splitting on whitespace is trivial in every
+;; target and knowing what the integers MEAN is not. kin owns the structure.
+;;
+;; WHAT TRAVELS AND WHAT IS RE-DERIVED is SPEC 5's line and this file does not
+;; redraw it: every section here is an arena kin owns. A decoded image surface
+;; is host-native and is not a section; its ENCODED BYTES are, as cells, which
+;; is what SPEC 5 says survives.
+(ns nome.bundle
+  (:require [nome.lang :refer [I32 Cells Sink]]
+            [nome.port :refer [cells-len cells-at cells-push cells-drop
+                               sink-i32]]
+            [kin.lang :refer [defn declarefn return let set while if comment do
+                              + - * < > <= >= == != quot]]))
+
+(declarefn section-at)
+(declarefn bn-magic)
+(declarefn bn-version)
+(declarefn bn-ok)
+(declarefn sc-nodes)
+(declarefn sc-attrs)
+
+;; ------------------------------------------------------------- the header
+;;
+;; Two integers before anything else. The magic is not a guard against
+;; corruption -- a text file of integers has no checksum and is not trying to
+;; -- it is a guard against reading a `.ir` fragment as a bundle, which is the
+;; mistake a person makes and not the one a disk does.
+
+(defn ^:pub ^I32 bn-magic [] (return 7699109))
+(defn ^:pub ^I32 bn-version [] (return 1))
+
+;; The sections. A kind is stable once written down: a reader that does not
+;; know a kind SKIPS it, so adding one does not break a reader, and renumbering
+;; one does.
+(defn ^:pub ^I32 sc-nodes [] (return 0))
+(defn ^:pub ^I32 sc-attrs [] (return 1))
+(defn ^:pub ^I32 sc-text [] (return 2))
+(defn ^:pub ^I32 sc-slotof [] (return 3))
+(defn ^:pub ^I32 sc-rules [] (return 4))
+(defn ^:pub ^I32 sc-decls [] (return 5))
+(defn ^:pub ^I32 sc-sels [] (return 6))
+(defn ^:pub ^I32 sc-toks [] (return 7))
+;; THE SHEET'S SOURCE, as one cell per byte. A stylesheet's arenas hold token
+;; RANGES into its bytes, so the bytes have to travel or every declaration
+;; becomes an offset into nothing.
+(defn ^:pub ^I32 sc-source [] (return 8))
+(defn ^:pub ^I32 sc-style [] (return 9))
+(defn ^:pub ^I32 sc-metrics [] (return 10))
+;; A FONT'S BYTES, for the same reason as a sheet's: SPEC 5 says a parsed face
+;; travels so that a serialized document renders on a machine that does not
+;; have the font installed.
+(defn ^:pub ^I32 sc-font [] (return 11))
+
+;; ------------------------------------------------------------- writing
+
+(defn ^:pub ^I32 bn-begin [^:mut ^Sink s ^I32 sections]
+  (comment "The header. The section count is written even though a reader")
+  (comment "could count them, because a reader that knows how many can say")
+  (comment "`this bundle is short` instead of `this bundle ended`.")
+  (sink-i32 s (bn-magic))
+  (sink-i32 s (bn-version))
+  (sink-i32 s sections)
+  (return 0))
+
+(defn ^:pub ^I32 bn-section [^:mut ^Sink s ^I32 kind ^Cells c]
+  (comment "One section: its kind, how many cells, and the cells.")
+  (comment "")
+  (comment "THE LENGTH COMES BEFORE THE CELLS so that a reader that does not")
+  (comment "know the kind can step over it without understanding it. That is")
+  (comment "the whole of forward compatibility here and it costs one integer.")
+  (let [^I32 n (cells-len c)
+        ^:mut ^I32 i 0]
+    (sink-i32 s kind)
+    (sink-i32 s n)
+    (while (< i n)
+      (do (sink-i32 s (cells-at c i))
+          (set i (+ i 1))))
+    (return n)))
+
+;; ------------------------------------------------------------- reading
+
+(defn ^:pub ^I32 bn-ok [^Cells in]
+  (comment "Is this a bundle this build can read? The magic AND the version,")
+  (comment "because a future version may reuse a kind and a reader that")
+  (comment "skipped unknown kinds would then read a known one wrongly --")
+  (comment "which is worse than refusing, since it answers rather than")
+  (comment "stopping.")
+  (if (< (cells-len in) 3)
+    (return 0))
+  (if (!= (cells-at in 0) (bn-magic))
+    (return 0))
+  (if (!= (cells-at in 1) (bn-version))
+    (return 0))
+  (return 1))
+
+(defn ^:pub ^I32 bn-sections [^Cells in]
+  (if (== (bn-ok in) 0)
+    (return -1))
+  (return (cells-at in 2)))
+
+(defn ^I32 section-at [^Cells in ^I32 want ^I32 nth]
+  (comment "Where the `nth` section of this kind starts -- at its KIND cell,")
+  (comment "so the length is one past and the payload two. -1 for one that")
+  (comment "is not there.")
+  (comment "")
+  (comment "A KIND MAY REPEAT, which is why this counts: a document with")
+  (comment "three stylesheets has three of every sheet section, and they are")
+  (comment "told apart by ORDER and nothing else -- so a writer must emit")
+  (comment "each sheet's sections together and in the same order every time.")
+  (let [^I32 n (cells-len in)
+        ^:mut ^I32 i 3
+        ^:mut ^I32 seen 0]
+    (while (< i n)
+      (do (let [^I32 kind (cells-at in i)
+                ^I32 span (cells-at in (+ i 1))]
+            (if (< (+ (+ i 2) span) 0)
+              (return -1))
+            (if (== kind want)
+              (do (if (== seen nth)
+                    (return i))
+                  (set seen (+ seen 1))))
+            (set i (+ (+ i 2) span)))))
+    (return -1)))
+
+(defn ^:pub ^I32 bn-span [^Cells in ^I32 kind ^I32 nth]
+  (comment "How many cells that section holds, or -1.")
+  (let [^I32 at (section-at in kind nth)]
+    (if (< at 0)
+      (return -1))
+    (return (cells-at in (+ at 1)))))
+
+(defn ^:pub ^I32 bn-count [^Cells in ^I32 kind]
+  (comment "How many sections of one kind. Zero is a real answer -- a")
+  (comment "document with no stylesheets has no sheet sections.")
+  (comment "")
+  (comment "ONE WALK, NOT ONE PER SECTION. Calling `section-at` with a")
+  (comment "rising `nth` until it answers -1 is the obvious shape and is")
+  (comment "wrong twice over: it is quadratic, and it TERMINATES ONLY IF")
+  (comment "`section-at` honours `nth` -- so a bug there became an infinite")
+  (comment "loop here rather than a wrong count, which a gate cannot report.")
+  (let [^I32 n (cells-len in)
+        ^:mut ^I32 i 3
+        ^:mut ^I32 seen 0]
+    (if (== (bn-ok in) 0)
+      (return 0))
+    (while (< i n)
+      (do (let [^I32 k (cells-at in i)
+                ^I32 span (cells-at in (+ i 1))]
+            (if (< span 0)
+              (set i n)
+              (do (if (== k kind)
+                    (set seen (+ seen 1)))
+                  (set i (+ (+ i 2) span)))))))
+    (return seen)))
+
+(defn ^:pub ^I32 bn-load [^:mut ^Cells out ^Cells in ^I32 kind ^I32 nth]
+  (comment "One section into an arena, which is EMPTIED first. Answers how")
+  (comment "many cells, or -1 for a section that is not there -- which is")
+  (comment "different from one that is there and empty, and a caller that")
+  (comment "conflated them would read a document with no stylesheets as one")
+  (comment "whose stylesheet is blank.")
+  (let [^I32 at (section-at in kind nth)]
+    (if (< at 0)
+      (return -1))
+    (cells-drop out 0)
+    (let [^I32 span (cells-at in (+ at 1))
+          ^:mut ^I32 i 0]
+      (while (< i span)
+        (do (cells-push out (cells-at in (+ (+ at 2) i)))
+            (set i (+ i 1))))
+      (return span))))
+
+;; ------------------------------------------------------------- the probe
+
+(defn ^:pub ^I32 probe [^:mut ^Cells in ^:mut ^Cells out]
+  (comment "Through the identity gate: a bundle built by hand, walked, and")
+  (comment "one section loaded back.")
+  (comment "")
+  (comment "BUILT BY HAND rather than written through a `Sink`, because a")
+  (comment "`Sink` is a host type and the probe has to run in four")
+  (comment "languages without one. What it tests is the READER, which is")
+  (comment "where every rule in this file lives -- the writer is three")
+  (comment "`sink-i32` calls.")
+  (cells-drop in 0)
+  (cells-push in (bn-magic))
+  (cells-push in (bn-version))
+  (cells-push in 3)
+  ;; nodes: three cells
+  (cells-push in (sc-nodes))
+  (cells-push in 3)
+  (cells-push in 11)
+  (cells-push in 22)
+  (cells-push in 33)
+  ;; an unknown kind, which a reader steps over
+  (cells-push in 99)
+  (cells-push in 2)
+  (cells-push in 7)
+  (cells-push in 8)
+  ;; a second nodes section, told apart by order
+  (cells-push in (sc-nodes))
+  (cells-push in 1)
+  (cells-push in 44)
+  (let [^:mut ^I32 acc 47]
+    (set acc (+ (* acc 31) (bn-ok in)))
+    (set acc (+ (* acc 31) (bn-sections in)))
+    (set acc (+ (* acc 31) (bn-count in (sc-nodes))))
+    (set acc (+ (* acc 31) (bn-count in (sc-attrs))))
+    (set acc (+ (* acc 31) (+ (bn-span in (sc-nodes) 0) 2)))
+    (set acc (+ (* acc 31) (+ (bn-span in (sc-nodes) 1) 2)))
+    (set acc (+ (* acc 31) (+ (bn-span in (sc-nodes) 2) 2)))
+    (set acc (+ (* acc 31) (+ (bn-load out in (sc-nodes) 1) 2)))
+    (set acc (+ (* acc 31) (cells-at out 0)))
+    (set acc (+ (* acc 31) (+ (bn-load out in (sc-attrs) 0) 2)))
+    (return acc)))

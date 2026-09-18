@@ -2332,9 +2332,31 @@ live with it.
     outline half.
   - [ ] **Anything USING `ur-covers`.** It exists and nothing calls it:
     choosing a face by coverage is font matching, which wants the closure.
-- [ ] **P2.22 — `Document` serialization.** The bundle: DOM, stylesheets,
+- [~] **P2.22 — `Document` serialization.** The bundle: DOM, stylesheets,
   computed values, parsed faces, encoded images. What kin owns travels; what a
   host port owns is re-derived.
+  - [x] **The container.** `kin/bundle.kin`, `bb bundle` — 17 checks, a real
+    document and stylesheet round-tripped cell for cell. See D223.
+    - [x] **The format is the engine's existing one** — space-separated
+      decimal integers, what `cells/dump` writes and every `.ir` fixture
+      holds. A binary container would be smaller and would need a SECOND
+      agreement between four languages about byte order and signedness.
+    - [x] **A length before every section**, so a reader steps over a kind
+      it does not know. Forward compatibility for one integer per section.
+    - [x] **A missing section and an empty one are different answers**, -1
+      and 0 — a caller that conflated them would read a document with no
+      stylesheets as one whose stylesheet is blank.
+    - [x] **The reader takes a `Cells`, not a `Blob`**, for D190's reason.
+    - [x] **`bn-count` walks once** rather than calling `section-at` with a
+      rising `nth`: the obvious shape is quadratic AND terminates only if
+      `section-at` honours `nth`, so a bug there hung the gate instead of
+      reddening it. Progress should not depend on the thing being tested.
+  - [ ] **The computed styles and parsed faces as sections.** The kinds are
+    defined and the DOM and a stylesheet round-trip; what a `Document`
+    actually CONTAINS wants the resolve phase to have produced it (P2.20).
+  - [ ] **Size.** A text format of decimal integers is several times a packed
+    one. A deliberate trade for having no second byte-order agreement, worth
+    revisiting when there is something big enough to measure.
 - [ ] **P2.23 — Go host layer.** Ports 2.1–2.5 in Go.
 - [ ] **P2.24 — Identity gate live.** Rust and Go produce byte-identical
   `Document`s from the same input.
@@ -2661,6 +2683,7 @@ would rather kin stayed still).
 | [ ] | D220 | A DECLARATION INSIDE AN AT-RULE IS A DESCRIPTOR, and every one of them was being dropped | `values/decl-keeps` kept a custom property, dropped a name with no row in the property table, and grammar-checked the rest. `src` has no row -- it is not a property -- so it was read as an unknown property and dropped, and so were `unicode-range`, `ascent-override`, `size-adjust`, `system` and `inherits`. EVERY `@font-face` IN EVERY STYLESHEET NOME HAD EVER PARSED WAS EMPTY, and nothing noticed because nothing had yet asked one for anything. The rule is the owner rule's KIND and nothing finer: every at-rule in CSS whose body is declarations carries descriptors, and a style rule nested inside `@media` is still `rk-style`, so its declarations are still properties. Which descriptor grammar applies is the at-rule's own question and nome does not ask it yet -- so this is the same `cannot say is kept` rule the file already had, reached one step earlier. THE IDENTITY GATE CAUGHT THE CHANGE: `test/ir/sheet.ir` moved by two cells, the `@font-face` rule's last declaration going 5 to 6, because the committed fixture had recorded the bug |
 | [ ] | D221 | An unrecognised `format()` is RECORDED rather than dropped, because `unrecognised` is the caller's word and it changes | CSS Fonts says a `format()` naming something the engine does not know makes that source invalid, and the whole point of the hint is PRUNING BEFORE THE FETCH -- a `url(a.woff2) format("woff2")` may be skipped without downloading it. But what nome can decode is a fact about nome and it moves: P2.21b is where WOFF2 arrives. A parser that decided it here would have to be edited every time the engine learned a format, and the decision would be in the wrong file to be audited. So `format-code` answers a CODE and the caller matches it against what it can decode. The same reasoning makes `tech()` recorded as present rather than as which technology: nothing decides anything by it yet, and inventing a taxonomy nothing consumes is inventing something to get wrong |
 | [ ] | D222 | `<urange>` is parsed from the SOURCE BYTES, which nothing else in the engine does, and one bad range drops the whole descriptor | CSS Syntax defines `<urange>` as a procedure over the REPRESENTATIONS of a run of tokens, and the reason is visible the moment you tokenize one: `U+0-7F` comes out as an ident `U`, a number `+0` and a dimension `-7F` whose unit is `F`, and `U+30A0-30FF` as an ident and a dimension whose unit is `A0-30FF`. Reassembling those would be a second hexadecimal parser written in terms of a first one that got it wrong. A byte scan is safe HERE and nowhere else, because a `unicode-range` has no strings, no functions and no nested blocks -- so a comma in the source is a separator and nothing can quote one -- and the exception is written into the file rather than left to be noticed. AND ONE BAD RANGE IS FATAL TO THE DESCRIPTOR, which is the opposite of `src`, where a bad component is skipped: a missing source has another to fall back on, and a wrong coverage claim has nothing -- a face that says it covers Latin when it does not will be chosen for Latin and render boxes |
+| [ ] | D223 | A `Document` bundle is SPACE-SEPARATED DECIMAL INTEGERS, the format the engine already writes, and every section carries its length | SPEC §5 promises a `Document` is self-contained and offline and §9.1 wants one shipped to four targets, so it has to be written down and read back exactly. A binary container would be smaller and would need a SECOND agreement between four languages about byte order and signedness -- which is the agreement `sink-i32` already is, and having two of them is how they come to disagree. THE LENGTH BEFORE THE CELLS is what makes a reader able to step over a kind it does not know, which is the whole of forward compatibility here and costs one integer per section; the VERSION is checked anyway, because a later version may REUSE a kind and a reader that skipped unknowns would then read a known one wrongly -- which is worse than refusing, since it answers rather than stopping. AND A MISSING SECTION IS NOT AN EMPTY ONE: -1 and 0, because a caller that conflated them would read a document with no stylesheets as one whose stylesheet is blank |
 | [ ] | D126 | The flattened tree answers a node's CHILDREN, not its successor | A flattened `next sibling` would have to know how the node was reached -- as a slot's assignment or as a plain child -- and there is nowhere to keep that. Children at a time needs no memory of the walk, and it is the shape layout wants: a box tree is built from a node's children |
 | [ ] | D125 | A slot's assignment is stored ONE WAY and derived the other | `slotof[n]` is the slot a node went to; a slot's list is the host's children whose `slotof` is that slot, in tree order. Storing the list as well would be storing the same fact twice, and two copies of a fact are a chance for them to disagree -- which is the bug an arena is supposed to make impossible |
 | [ ] | D124 | A pipeline's exit status is the gate, and reading its tail is not | The identity gate had been failing on the Rust arm for a commit, because `check … \| tail -3` shows three of four targets and the pipeline's status is `tail`'s. The rule is to read what the gate RETURNS; a gate whose output is skimmed is a gate that has been turned off |
