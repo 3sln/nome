@@ -1,0 +1,46 @@
+#!/bin/sh
+# Does nome hyphenate where Liang's algorithm says?
+#
+#     kin/scripts/hyphen          everything
+#     kin/scripts/hyphen "" -v    and the first failures in detail
+#
+# A gate: it exits non-zero on any failure. THE ORACLE IS `pyphen`, RUN RATHER
+# THAN TRANSCRIBED -- an independent implementation of the same algorithm over
+# the same dictionary, so what is compared is the reading of the patterns and
+# not a list of answers recorded on the day this was written.
+
+set -e
+cd "$(dirname "$0")/../.."
+repo=$(pwd)
+
+command -v go > /dev/null || { echo "  SKIP go not on PATH"; exit 0; }
+py=/tmp/nome-fonttools/bin/python
+[ -x "$py" ] || py=python3
+"$py" -c "import pyphen" 2>/dev/null || { echo "  SKIP pyphen not installed"; exit 0; }
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/nome-hyphen.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+
+./kin/scripts/emit > /dev/null
+for m in hyphen hyphtable cells limits; do
+  mkdir -p "$work/$m"
+  cp "gen/go/$m/$m.go" "$work/$m/"
+done
+mkdir -p "$work/port"
+cp host/go/port/port.go "$work/port/"
+printf 'module nome\n\ngo 1.21\n' > "$work/go.mod"
+cp kin/scripts/hyphen.go "$work/main.go"
+
+# the oracle, run over the same word list
+"$py" - "$repo/test/hyphen/words.txt" "$repo/test/hyphen/hyph_en_US.dic" \
+      > "$work/oracle.txt" <<'PY'
+import sys, pyphen
+words = [w.strip() for w in open(sys.argv[1], encoding="utf-8")
+         if w.strip() and not w.startswith("#")]
+d = pyphen.Pyphen(filename=sys.argv[2], left=2, right=3)
+for w in words:
+    print("%s %s" % (w, ",".join(str(p) for p in d.positions(w)
+                                 if 2 <= p <= len(w) - 3)))
+PY
+
+cd "$work" && go run . "$repo" "$work/oracle.txt" "$1" "$2"

@@ -81,6 +81,8 @@
          :task (apply shell "kin/scripts/lines" (concat *command-line-args* ["" ""]))}
   linebox {:doc "Is a line box as tall as CSS 2.1 10.8 says?"
            :task (apply shell "kin/scripts/linebox" (concat *command-line-args* ["" ""]))}
+  hyphen {:doc "Does nome hyphenate where Liang's algorithm says?"
+          :task (apply shell "kin/scripts/hyphen" (concat *command-line-args* ["" ""]))}
   script {:doc "Does nome cut text into script runs the way Blink does?"
           :task (apply shell "kin/scripts/script" (concat *command-line-args* ["" ""]))}
   identity {:doc "Do Rust and Go produce byte-identical Documents?"
