@@ -723,8 +723,18 @@ This stage owns:
   differently would be answering a question nothing asked. `vi` and `vb` stay
   distinct from `vw` and `vh`, because which axis they name depends on
   `writing-mode`, which is a computed value.
-* **Text** — segmentation, bidi resolution (UAX #9), line breaking (UAX #14),
-  script and font itemization, shaping (GSUB/GPOS), and line layout.
+* **Text** — normalization (UAX #15), segmentation, bidi resolution (UAX #9),
+  line breaking (UAX #14), script and font itemization, shaping (GSUB/GPOS),
+  and line layout.
+
+  **Normalization comes first and it is not optional.** HarfBuzz normalizes a
+  buffer before it applies a single lookup, so `e` followed by U+0301 shapes as
+  the one glyph `eacute`; a shaper that skipped it would disagree with every
+  other engine on any text with a combining mark. The same operation is what
+  CSS means by matching an identifier or a `font-family` name, and what a
+  search over the document tree needs to compare strings a reader considers
+  equal. See D293 — it was found by starting the shaper, not by reading a
+  specification.
 * **Layout** — block and inline flow, floats, absolute and fixed positioning,
   flexbox, grid, tables, multi-column. The model is LayoutNG's: a pure
   `layout(node, constraint-space, break-token) → fragment`, whose immutability

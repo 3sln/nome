@@ -1,0 +1,349 @@
+;; P3.8d: Unicode normalization, UAX #15.
+;;
+;; WHY IT IS HERE, and it is not where the roadmap expected it: HarfBuzz
+;; normalizes the buffer before it applies a single lookup, so `e` followed by
+;; U+0301 shapes as the one glyph `eacute`. Shaping parity is therefore
+;; normalization parity, and nome had no normalizer. It is also what CSS means
+;; by matching an identifier or a `font-family` name.
+;;
+;; FOUR FORMS OUT OF TWO ALGORITHMS. NFD is decompose-then-order; NFC is NFD
+;; then compose. NFKD and NFKC are the same two with the compatibility
+;; mappings folded in as well. Nothing else differs, which is why the
+;; compatibility flag is an argument rather than a second implementation.
+;;
+;; THE ORDER OF THE TWO STEPS IS NOT NEGOTIABLE and it is where a naive
+;; implementation goes wrong: composing before ordering gives a different
+;; answer for `q + U+0307 + U+0323`, because the two marks are not in
+;; canonical order and the dot below has to move in front of the dot above
+;; before anything can compose with the q.
+(ns nome.normalize
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.port :refer [cells-len cells-at cells-push cells-set
+                               cells-drop]]
+            [nome.nztable :refer [nz-ccc-count nz-ccc-at nz-dec-count nz-dec-at
+                                  nz-pool-len nz-pool-at nz-comp-count
+                                  nz-comp-at]]
+            [kin.lang :refer [defn return let set while if comment do
+                              + - * < > <= >= == != quot]]))
+
+;; ------------------------------------------------------------- Hangul
+;;
+;; 11172 syllables, in neither table, because the arithmetic in UAX #15 is
+;; shorter than the rows would be.
+
+(defn ^:pub ^I32 nz-s-base [] (return 44032))
+(defn ^:pub ^I32 nz-l-base [] (return 4352))
+(defn ^:pub ^I32 nz-v-base [] (return 4449))
+(defn ^:pub ^I32 nz-t-base [] (return 4519))
+(defn ^:pub ^I32 nz-l-count [] (return 19))
+(defn ^:pub ^I32 nz-v-count [] (return 21))
+(defn ^:pub ^I32 nz-t-count [] (return 28))
+(defn ^:pub ^I32 nz-n-count [] (return 588))
+(defn ^:pub ^I32 nz-s-count [] (return 11172))
+
+(defn ^I32 nz-hangul-syllable [^I32 cp]
+  (if (< cp (nz-s-base)) (return 0))
+  (if (>= cp (+ (nz-s-base) (nz-s-count))) (return 0))
+  (return 1))
+
+;; ------------------------------------------------------------- the lookups
+
+(defn ^:pub ^I32 nz-ccc-of [^I32 cp]
+  (comment "Canonical_Combining_Class, which is 0 for almost everything --")
+  (comment "which is why the table is ranges and the default needs no row.")
+  (let [^:mut ^I32 lo 0
+        ^:mut ^I32 hi (- (nz-ccc-count 0) 1)
+        ^:mut ^I32 found 0]
+    (while (<= lo hi)
+      (do (let [^I32 mid (+ lo (quot (- hi lo) 2))
+                ^I32 first (nz-ccc-at 0 mid 0)
+                ^I32 last (nz-ccc-at 0 mid 1)]
+            (if (< cp first)
+              (set hi (- mid 1))
+              (if (> cp last)
+                (set lo (+ mid 1))
+                (do (set found (nz-ccc-at 0 mid 2))
+                    (set lo (+ hi 1))))))))
+    (return found)))
+
+(defn ^I32 nz-dec-row [^I32 cp]
+  (comment "The decomposition row for a code point, or -1. One row per code")
+  (comment "point rather than a range, because no two neighbours share a")
+  (comment "mapping.")
+  (let [^:mut ^I32 lo 0
+        ^:mut ^I32 hi (- (nz-dec-count 0) 1)
+        ^:mut ^I32 found -1]
+    (while (<= lo hi)
+      (do (let [^I32 mid (+ lo (quot (- hi lo) 2))
+                ^I32 here (nz-dec-at 0 mid 0)]
+            (if (< cp here)
+              (set hi (- mid 1))
+              (if (> cp here)
+                (set lo (+ mid 1))
+                (do (set found mid)
+                    (set lo (+ hi 1))))))))
+    (return found)))
+
+(defn ^:pub ^I32 nz-composite [^I32 a ^I32 b]
+  (comment "The primary composite of a starter and what follows it, or -1.")
+  (comment "Hangul first, because it is not in the table at all.")
+  (if (>= a (nz-l-base))
+    (if (< a (+ (nz-l-base) (nz-l-count)))
+      (if (>= b (nz-v-base))
+        (if (< b (+ (nz-v-base) (nz-v-count)))
+          (let [^I32 li (- a (nz-l-base))
+                ^I32 vi (- b (nz-v-base))]
+            (return (+ (nz-s-base)
+                       (* (+ (* li (nz-v-count)) vi) (nz-t-count)))))))))
+  (if (== (nz-hangul-syllable a) 1)
+    (if (== (- (- a (nz-s-base))
+               (* (nz-t-count) (quot (- a (nz-s-base)) (nz-t-count)))) 0)
+      (if (> b (nz-t-base))
+        (if (< b (+ (nz-t-base) (nz-t-count)))
+          (return (+ a (- b (nz-t-base))))))))
+  (let [^:mut ^I32 lo 0
+        ^:mut ^I32 hi (- (nz-comp-count 0) 1)
+        ^:mut ^I32 found -1]
+    (while (<= lo hi)
+      (do (let [^I32 mid (+ lo (quot (- hi lo) 2))
+                ^I32 sa (nz-comp-at 0 mid 0)
+                ^I32 sb (nz-comp-at 0 mid 1)]
+            (if (< a sa)
+              (set hi (- mid 1))
+              (if (> a sa)
+                (set lo (+ mid 1))
+                (if (< b sb)
+                  (set hi (- mid 1))
+                  (if (> b sb)
+                    (set lo (+ mid 1))
+                    (do (set found (nz-comp-at 0 mid 2))
+                        (set lo (+ hi 1))))))))))
+    (return found)))
+
+;; ------------------------------------------------------------- decomposition
+
+(defn ^I32 nz-expand-one [^I32 cp ^:mut ^Cells out ^I32 compat]
+  (comment "One step of decomposition, appended to `out`. Answers 1 when the")
+  (comment "code point expanded into something else and 0 when it stands for")
+  (comment "itself -- which is what lets the caller stop.")
+  (if (== (nz-hangul-syllable cp) 1)
+    (do (let [^I32 si (- cp (nz-s-base))
+              ^I32 ti (- si (* (nz-t-count) (quot si (nz-t-count))))]
+          (cells-push out (+ (nz-l-base) (quot si (nz-n-count))))
+          (cells-push out (+ (nz-v-base)
+                             (quot (- si (* (nz-n-count)
+                                            (quot si (nz-n-count))))
+                                   (nz-t-count))))
+          (if (> ti 0)
+            (cells-push out (+ (nz-t-base) ti))))
+        (return 1)))
+  (let [^I32 row (nz-dec-row cp)]
+    (if (< row 0)
+      (do (cells-push out cp)
+          (return 0)))
+    (if (== (nz-dec-at 0 row 1) 1)
+      (if (== compat 0)
+        (do (cells-push out cp)
+            (return 0))))
+    (let [^I32 off (nz-dec-at 0 row 2)
+          ^I32 n (nz-dec-at 0 row 3)
+          ^:mut ^I32 i 0]
+      (while (< i n)
+        (do (let [^I32 v (nz-pool-at 0 (+ off i))]
+              (cells-push out v))
+            (set i (+ i 1))))))
+  (return 1))
+
+(defn ^I32 nz-copy [^:mut ^Cells dst ^Cells src]
+  (let [^I32 n (cells-len src)
+        ^:mut ^I32 i 0]
+    (cells-drop dst 0)
+    (while (< i n)
+      (do (let [^I32 v (cells-at src i)]
+            (cells-push dst v))
+          (set i (+ i 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 nz-order [^:mut ^Cells buf]
+  (comment "The canonical ordering algorithm: while any pair of adjacent")
+  (comment "characters is out of order by combining class, swap it. Only")
+  (comment "characters with a NON-ZERO class move, and a starter never does,")
+  (comment "which is what keeps the sort stable without saying so.")
+  (let [^I32 n (cells-len buf)
+        ^:mut ^I32 going 1]
+    (while (== going 1)
+      (do (set going 0)
+          (let [^:mut ^I32 i 1]
+            (while (< i n)
+              (do (let [^I32 a (cells-at buf (- i 1))
+                        ^I32 b (cells-at buf i)]
+                    (let [^I32 ca (nz-ccc-of a)
+                          ^I32 cb (nz-ccc-of b)]
+                      (if (> cb 0)
+                        (if (> ca cb)
+                          (do (cells-set buf (- i 1) b)
+                              (cells-set buf i a)
+                              (set going 1))))))
+                  (set i (+ i 1))))))))
+  (return 0))
+
+(defn ^:pub ^I32 nz-decompose [^Cells in ^:mut ^Cells out ^:mut ^Cells tmp
+                               ^I32 compat]
+  (comment "Fully decomposed and canonically ordered -- NFD when `compat` is")
+  (comment "0 and NFKD when it is 1.")
+  (comment "")
+  (comment "THE EXPANSION IS A FIXPOINT rather than a recursion: a mapping")
+  (comment "may name a character that itself decomposes, and kin has no")
+  (comment "stack to recurse on. Each pass expands every character once and")
+  (comment "the loop stops when a pass changes nothing. The deepest chain in")
+  (comment "Unicode is four, so the cap is generous and is there to turn a")
+  (comment "cyclic table into a wrong answer rather than a hang.")
+  (nz-copy out in)
+  (let [^:mut ^I32 rounds 0
+        ^:mut ^I32 going 1]
+    (while (== going 1)
+      (do (set going 0)
+          (set rounds (+ rounds 1))
+          (if (> rounds 16)
+            (set going 0)
+            (do (cells-drop tmp 0)
+                (let [^I32 n (cells-len out)
+                      ^:mut ^I32 i 0
+                      ^:mut ^I32 moved 0]
+                  (while (< i n)
+                    (do (let [^I32 cp (cells-at out i)]
+                          (if (== (nz-expand-one cp tmp compat) 1)
+                            (set moved 1)))
+                        (set i (+ i 1))))
+                  (if (== moved 1)
+                    (do (nz-copy out tmp)
+                        (set going 1)))))))))
+  (nz-order out)
+  (return 0))
+
+;; ------------------------------------------------------------- composition
+
+(defn ^:pub ^I32 nz-compose [^:mut ^Cells buf]
+  (comment "Canonical composition over an ALREADY DECOMPOSED AND ORDERED")
+  (comment "buffer, in place. UAX #15's algorithm exactly:")
+  (comment "")
+  (comment "A character composes with the last starter unless something")
+  (comment "BLOCKS it -- and blocking is what the combining classes are for.")
+  (comment "`lastClass < thisClass` means nothing in between belongs to the")
+  (comment "same position on the glyph, so the two can join; equal classes")
+  (comment "block, because two marks at the same position are ordered by the")
+  (comment "text and not by the table. A starter run with no marks between")
+  (comment "them has `lastClass == 0` and always composes if it can.")
+  (comment "")
+  (comment "THE LEADING NON-STARTER: a buffer beginning with a combining")
+  (comment "mark has no starter to compose with, so the first class is set to")
+  (comment "a value no real class can reach rather than to its own.")
+  (comment "")
+  (comment "AND IT CANNOT CHANGE AN ANSWER, which a mutation found and which")
+  (comment "is kept anyway. A decomposition whose first character is a")
+  (comment "non-starter is ALWAYS a composition exclusion, so no row of the")
+  (comment "primary-composites table has one, so `nz-composite` of a mark and")
+  (comment "anything is -1 and the guard is never reached. That is an")
+  (comment "invariant rather than an excuse and `bb normalize` checks it")
+  (comment "against the UCD. The line stays because UAX #15 states it and the")
+  (comment "invariant is Unicode's to change.")
+  (let [^I32 n (cells-len buf)]
+    (if (< n 2)
+      (return 0))
+    (let [^:mut ^I32 starter 0
+          ^:mut ^I32 starter-cp (cells-at buf 0)
+          ^:mut ^I32 write 1
+          ^:mut ^I32 last-class (nz-ccc-of (cells-at buf 0))
+          ^:mut ^I32 i 1]
+      (if (!= last-class 0)
+        (set last-class 256))
+      (while (< i n)
+        (do (let [^I32 cp (cells-at buf i)]
+              (let [^I32 cls (nz-ccc-of cp)
+                    ^I32 made (nz-composite starter-cp cp)
+                    ^:mut ^I32 joined 0]
+                (if (>= made 0)
+                  (if (< last-class cls)
+                    (set joined 1)))
+                (if (>= made 0)
+                  (if (== last-class 0)
+                    (set joined 1)))
+                (if (== joined 1)
+                  (do (cells-set buf starter made)
+                      (set starter-cp made))
+                  (do (if (== cls 0)
+                        (do (set starter write)
+                            (set starter-cp cp)))
+                      (set last-class cls)
+                      (cells-set buf write cp)
+                      (set write (+ write 1))))))
+            (set i (+ i 1))))
+      (cells-drop buf write)))
+  (return 0))
+
+;; ------------------------------------------------------------- the four forms
+
+(defn ^:pub ^I32 nz-nfd [^Cells in ^:mut ^Cells out ^:mut ^Cells tmp]
+  (nz-decompose in out tmp 0)
+  (return 0))
+
+(defn ^:pub ^I32 nz-nfkd [^Cells in ^:mut ^Cells out ^:mut ^Cells tmp]
+  (nz-decompose in out tmp 1)
+  (return 0))
+
+(defn ^:pub ^I32 nz-nfc [^Cells in ^:mut ^Cells out ^:mut ^Cells tmp]
+  (nz-decompose in out tmp 0)
+  (nz-compose out)
+  (return 0))
+
+(defn ^:pub ^I32 nz-nfkc [^Cells in ^:mut ^Cells out ^:mut ^Cells tmp]
+  (nz-decompose in out tmp 1)
+  (nz-compose out)
+  (return 0))
+
+;; ------------------------------------------------------------- the probe
+
+(defn ^I32 nz-probe-cp [^I32 i]
+  (comment "A sweep with a precomposed letter, the same letter decomposed,")
+  (comment "two marks in the wrong canonical order, a singleton, an")
+  (comment "exclusion, a compatibility form and a Hangul syllable.")
+  (if (== i 0) (return 233))       ; e-acute, precomposed
+  (if (== i 1) (return 101))       ; e
+  (if (== i 2) (return 769))       ; COMBINING ACUTE
+  (if (== i 3) (return 113))       ; q
+  (if (== i 4) (return 803))       ; DOT BELOW, class 220
+  (if (== i 5) (return 775))       ; DOT ABOVE, class 230 -- out of order
+  (if (== i 6) (return 8491))      ; ANGSTROM SIGN, a singleton
+  (if (== i 7) (return 2392))      ; DEVANAGARI QA, a composition exclusion
+  (if (== i 8) (return 64256))     ; the ff ligature, compatibility only
+  (if (== i 9) (return 44032))     ; HANGUL GA
+  (if (== i 10) (return 4370))     ; JAMO T
+  (return 12288))                  ; IDEOGRAPHIC SPACE, compatibility
+
+(defn ^:pub ^I32 probe [^:mut ^Cells in ^:mut ^Cells out ^:mut ^Cells tmp]
+  (comment "Through the identity gate: the class and decomposition of each")
+  (comment "code point in the sweep, then all four forms of the whole of it.")
+  (let [^:mut ^I32 acc 149
+        ^:mut ^I32 a 0
+        ^:mut ^I32 b 0]
+    (cells-drop in 0)
+    (while (< a 12)
+      (do (let [^I32 cp (nz-probe-cp a)]
+            (cells-push in cp)
+            (set acc (+ (* acc 31) (+ (nz-ccc-of cp) 1)))
+            (set acc (+ (* acc 31) (+ (nz-composite cp 769) 2))))
+          (set a (+ a 1))))
+    (set b 0)
+    (while (< b 4)
+      (do (if (== b 0) (nz-nfd in out tmp))
+          (if (== b 1) (nz-nfc in out tmp))
+          (if (== b 2) (nz-nfkd in out tmp))
+          (if (== b 3) (nz-nfkc in out tmp))
+          (let [^I32 n (cells-len out)
+                ^:mut ^I32 k 0]
+            (set acc (+ (* acc 31) (+ n 1)))
+            (while (< k n)
+              (do (set acc (+ (* acc 31) (+ (cells-at out k) 1)))
+                  (set k (+ k 1)))))
+          (set b (+ b 1))))
+    (return (+ (* acc 31) (+ (nz-comp-count 0) (nz-dec-count 0))))))
