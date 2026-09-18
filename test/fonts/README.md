@@ -24,3 +24,41 @@ Chosen because it carries what the shaping spike needs and little else:
   now is cheaper than assuming it.
 
 `hb-shape` (14.3.1 here) is the oracle for all of the above.
+
+## Metrics
+
+`bb metrics` — 38 rows, and **the oracle is `hb-info`, run rather than
+transcribed**. Transcribing its numbers into a fixture would make them a
+record of what nome answered the day the file was written; running it makes
+the comparison live, and a newer HarfBuzz that disagreed would show up as a
+failure rather than as silence.
+
+`hb-info --list-metrics` reports the metrics HarfBuzz *itself would use*, so
+`hasc` answers "which ascender" and not "what does `hhea` say" — which is
+exactly the question worth checking against another implementation, because a
+font carries two sets and they disagree. This one says **1854** in `hhea` and
+**1491** in `OS/2`'s `sTypoAscender`.
+
+The fields HarfBuzz does not report — the `head` bounding box,
+`numberOfHMetrics`, `OS/2`'s raw fields — are read by a **second reader** in
+the harness, written straight from the spec's offsets. That is weaker evidence
+and is recorded as such: two readers written by the same hand can be wrong
+together. What it does catch is a kin bug a Go transcription of the same
+offsets does not share.
+
+### Two branches this font cannot reach
+
+It does not set `USE_TYPO_METRICS`, and it gives every glyph its own `hmtx`
+record. So `ascender`'s `sTypo` branch and `advance`'s shared-advance tail are
+both unreachable with it as it stands, and the gate says so on every run
+rather than leaving it implied.
+
+Seven rows reach them on **edited copies** — one byte for the `fsSelection`
+bit, two for `numberOfHMetrics`. That is a synthetic *input*, not a synthetic
+oracle: what is under test is still nome reading a font, and the font it reads
+is one a foundry could have shipped. Mutation confirms both: ignoring the typo
+bit turns three rows red, indexing the tail past the first array turns two.
+
+One row exists only to keep the others honest — if the two ascenders ever
+agreed in this font, `ascender-switches-to-typo` would say nothing, and the
+gate prints a note instead of passing quietly.

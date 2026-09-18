@@ -2223,8 +2223,38 @@ live with it.
       attribute turning every URL in the document wrong.
     - [ ] **Anything actually resolving against the answer.** This produces
       the base; the fetch that uses it is the rest of this phase.
-- [ ] **P2.21 — Font parsing in kin.** `sfnt`, `cmap`, `glyf`, `CFF`, metrics.
+- [~] **P2.21 — Font parsing in kin.** `sfnt`, `cmap`, `glyf`, `CFF`, metrics.
   Produces the portable `Font` the resource table carries.
+  - [x] **`sfnt` table directory and `cmap` format 4**, from P1.3b.
+  - [x] **`GSUB` LigatureSubst and `GPOS` PairPos**, from P1.3c and P1.3d.
+  - [x] **METRICS**: `head`, `hhea`, `hmtx`, `OS/2`, `post`, `maxp`.
+    `kin/metrics.kin`, `bb metrics` — 38 rows against `hb-info` run live.
+    See D218.
+    - [x] **Which ascender is a real question**, answered by `fsSelection`
+      bit 7. A font carries two sets and they disagree — this one says 1854
+      in `hhea` and 1491 in `sTypoAscender` — so a parser that picked one
+      unconditionally would be right about half the fonts in the world and
+      would not know which half.
+    - [x] **`hmtx`'s shared-advance tail**, which is how a monospaced font
+      stores one number once and where a parser that indexes past the first
+      array reads a bearing as a width.
+    - [x] **Everything stays in FONT UNITS.** Converting here would mean
+      choosing a rounding, and SPEC §7 says rounding happens in one named
+      place — which is the consumer that has the font size, not this.
+    - [ ] **`glyf` and `loca`**, the outlines. Needed for rendering (phase 6)
+      rather than for layout; `index-to-loc-format` is read and waiting.
+    - [ ] **`CFF`**, the other outline format.
+    - [ ] **Vertical metrics** (`vhea`, `vmtx`), which vertical writing modes
+      need and P3.2 will ask for.
+    - [ ] **The portable `Font` record** the resource table carries — this is
+      the reading, not yet the thing that travels. P2.22's serialization is
+      where its shape gets decided.
+  - [ ] **Joining the metrics to `cssvalues/ctx-fill`**, whose `cap` and `lh`
+    parameters exist precisely because there were no font metrics to derive
+    them from. `cap-height` now answers, and `ex`/`ch`/`ic` could come from
+    the font rather than from CSS Values 4's fallbacks — which is a CHANGE IN
+    ANSWER, not just a fill-in, so it wants its own corpus rows before it
+    lands.
 - [ ] **P2.21a — `@font-face` and webfont loading.** `src` descriptor lists with
   fallback, `format()`/`tech()` pruning before fetch, `local()` to `FontSource`
   and `url()` to `Resource` — so a webfont may use **any registered scheme**
@@ -2559,6 +2589,7 @@ would rather kin stayed still).
 | [ ] | D215 | `var()` SUBSTITUTION IS TEXT SURGERY AND IT IS THE HOST'S; kin says which `var()`, what it names, and where its fallback is | A `var()` in one sheet may name a custom property declared in another, so the replacement tokens come from a different `Blob` -- and a token record is a byte offset into ONE blob, so a spliced stream would have to carry a blob tag on every token. `nome.lang` cannot build a blob from an arena either (D190). So the split is D190's and D208's: kin owns the analysis and the ORDER, the host owns the splice and re-tokenizes. THE DEPTH IS BOUNDED BY THE HOST because `--a: var(--b)` with `--b: var(--a)` is legal CSS to write and an engine that followed it would not stop -- CSS Variables calls that invalid at computed-value time, which is a third answer beside valid and dropped |
 | [ ] | D216 | An at-rule condition MARKS its subtree rather than pruning it, because SPEC §5.3 rule 7 caches the PARSED sheet and a medium is not a property of a sheet | Unlinking a false at-rule's subtree from the rule tree is the obvious implementation and needs nothing downstream told. It bakes one medium's answer into an arena that rule 7 says is shared -- the same parsed stylesheet is asked about a page and a screen, and a print engine renders both. So `cd-mark` writes one cell per rule and `cc-collect` reads it, which costs a cell per rule per medium and keeps the sheet a sheet. THE MARK PROPAGATES DOWN IN ONE COMPARISON because the walk is in document order: a parent is always marked before its children, so a child reads its parent's answer instead of walking up. And `@container` is deliberately NOT evaluated -- its condition needs layout, and answering `false` would silently drop content that belongs on the page, where leaving it in shows too much rather than too little. An unmarked rule applies, so a caller that passes an empty arena gets everything, which is the same direction |
 | [ ] | D217 | The document base is LOCATED in kin and RESOLVED through the URL parser, and an unparsable `<base href>` is ignored | HTML's rule is one sentence with two halves that are each easy to drop: the FIRST `<base>` element THAT HAS an `href`. Dropping the first half makes a later `<base>` win; dropping the second makes `<base target=_blank>` set an empty base and block the real one. Both are single rows in the corpus and both mutations were seen red. The walk is the LIGHT TREE ONLY -- a `<base>` in a shadow root is in a different tree, which is why this is not `expand`'s boundary-crossing walk. AND AN UNPARSABLE HREF IS IGNORED rather than used: the branch is nearly unreachable, because once there is a base almost any string parses as a relative path and the corpus needed a malformed host to reach it at all -- but what it guards against is one bad attribute turning EVERY url in the document wrong, which is not a failure a print engine may have |
+| [ ] | D218 | Font metrics stay in FONT UNITS, and WHICH ASCENDER is a bit in `OS/2` rather than a choice | Converting to pixels in the font layer would mean choosing a rounding, and SPEC §7 says rounding happens in one named place -- the consumer that has the font size is the only one that can name it, so `metrics` answers the table's own numbers and nothing else. AND THE ASCENDER IS NOT ONE NUMBER: a font carries `hhea`'s and `OS/2`'s `sTypo*`, and Liberation Sans Bold says 1854 in one and 1491 in the other. `fsSelection` bit 7, `USE_TYPO_METRICS`, is the designer saying which they meant; HarfBuzz and every browser read it, and a parser that picked one unconditionally would be right about half the fonts in the world without knowing which half. THE ORACLE IS RUN, NOT TRANSCRIBED -- `hb-info` is invoked by the gate, so the comparison is live and a HarfBuzz that disagreed would fail rather than go unnoticed; the fields it does not report are checked against a second reader in the harness, which is weaker and is recorded as weaker |
 | [ ] | D126 | The flattened tree answers a node's CHILDREN, not its successor | A flattened `next sibling` would have to know how the node was reached -- as a slot's assignment or as a plain child -- and there is nowhere to keep that. Children at a time needs no memory of the walk, and it is the shape layout wants: a box tree is built from a node's children |
 | [ ] | D125 | A slot's assignment is stored ONE WAY and derived the other | `slotof[n]` is the slot a node went to; a slot's list is the host's children whose `slotof` is that slot, in tree order. Storing the list as well would be storing the same fact twice, and two copies of a fact are a chance for them to disagree -- which is the bug an arena is supposed to make impossible |
 | [ ] | D124 | A pipeline's exit status is the gate, and reading its tail is not | The identity gate had been failing on the Rust arm for a commit, because `check … \| tail -3` shows three of four targets and the pipeline's status is `tail`'s. The rule is to read what the gate RETURNS; a gate whose output is skimmed is a gate that has been turned off |

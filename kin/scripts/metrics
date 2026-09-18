@@ -1,0 +1,34 @@
+#!/bin/sh
+# Does nome read a font's metrics the way HarfBuzz does?
+#
+#     kin/scripts/metrics              everything
+#     kin/scripts/metrics ascender     only rows whose name contains that
+#     kin/scripts/metrics ascender -v  and what they wanted
+#
+# A gate: it exits non-zero on any failure.
+#
+# THE ORACLE IS `hb-info`, run here rather than transcribed, so the numbers
+# are not a record of what nome answered the day the file was written. Every
+# row it can answer is checked against it; the handful it cannot -- the `head`
+# bounding box, `numberOfHMetrics`, `OS/2`'s raw fields -- are checked against
+# values read out of the font by a second, independent reader in the harness
+# itself, which is weaker evidence and `test/fonts/README.md` says so.
+set -e
+cd "$(dirname "$0")/../.."
+repo=$(pwd)
+
+command -v go > /dev/null || { echo "  SKIP go not on PATH"; exit 0; }
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/nome-metrics.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+
+./kin/scripts/emit > /dev/null
+for m in metrics cmap cells; do
+  mkdir -p "$work/$m"
+  cp "gen/go/$m/$m.go" "$work/$m/"
+done
+mkdir -p "$work/port"
+cp host/go/port/port.go "$work/port/"
+printf 'module nome\n\ngo 1.21\n' > "$work/go.mod"
+cp kin/scripts/metrics.go "$work/main.go"
+cd "$work" && go run . "$repo/test/fonts" "$1" "$2"

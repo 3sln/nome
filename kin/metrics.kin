@@ -1,0 +1,293 @@
+;; P2.21: a font's METRICS -- the numbers layout needs before it needs an
+;; outline.
+;;
+;; `cmap` answers which glyph, `GSUB` and `GPOS` answer which glyphs and how
+;; far apart. None of them answers how TALL a line is, how wide a glyph is on
+;; its own, or what an `ex` is worth -- and those come from four small tables
+;; that are almost entirely fixed-offset scalars: `head`, `hhea`, `hmtx`,
+;; `OS/2`, with `post` for the underline.
+;;
+;; EVERYTHING IS IN FONT UNITS, and `units-per-em` is the scale. A caller
+;; converts by multiplying by the font size and dividing by the em; doing it
+;; here would mean choosing a rounding, and SPEC 7 says where rounding happens
+;; has to be one place and a named one. The consumer that has the font size is
+;; the one that can name it.
+;;
+;; WHICH ASCENDER IS A REAL QUESTION and the answer is a bit in `OS/2`. A font
+;; carries two sets -- `hhea`'s and `OS/2`'s `sTypo*` -- and they disagree:
+;; this project's Liberation Sans Bold says 1854 in one and 1491 in the other.
+;; `fsSelection` bit 7, `USE_TYPO_METRICS`, says which the designer meant, and
+;; HarfBuzz and every browser read it. A parser that picked one unconditionally
+;; would be right about half the fonts in the world and would not know which
+;; half.
+(ns nome.metrics
+  (:require [nome.lang :refer [I32 Blob]]
+            [nome.port :refer [blob-u8 blob-u16 blob-i16]]
+            [nome.cmap :refer [table-offset]]
+            [kin.lang :refer [defn declarefn return let set while if comment do
+                              + - * < > <= >= == != quot bit-and]]))
+
+(declarefn head-off)
+(declarefn hhea-off)
+(declarefn os2-off)
+
+;; --------------------------------------------------------------- the tags
+;;
+;; A tag is its four bytes read as one big-endian word, which is what
+;; `cmap/table-offset` compares -- so they are spelled out here rather than
+;; computed, because kin has no string literal and a computed one would be
+;; four calls to say a constant.
+
+(defn ^:pub ^I32 tag-head [] (return 1751474532))
+(defn ^:pub ^I32 tag-hhea [] (return 1751672161))
+(defn ^:pub ^I32 tag-hmtx [] (return 1752003704))
+(defn ^:pub ^I32 tag-os2 [] (return 1330851634))
+(defn ^:pub ^I32 tag-post [] (return 1886352244))
+(defn ^:pub ^I32 tag-maxp [] (return 1835104368))
+
+;; ---------------------------------------------------------------- `head`
+
+(defn ^I32 head-off [^Blob b] (return (table-offset b (tag-head))))
+(defn ^I32 hhea-off [^Blob b] (return (table-offset b (tag-hhea))))
+(defn ^I32 os2-off [^Blob b] (return (table-offset b (tag-os2))))
+
+(defn ^:pub ^I32 units-per-em [^Blob b]
+  (comment "The em square, in font units. 0 for a font with no `head`, which")
+  (comment "is not a font -- and answering 0 rather than guessing 1000 means")
+  (comment "a caller's division by it fails loudly instead of quietly")
+  (comment "scaling everything by the wrong number.")
+  (let [^I32 h (head-off b)]
+    (if (< h 0)
+      (return 0))
+    (return (blob-u16 b (+ h 18)))))
+
+(defn ^:pub ^I32 index-to-loc-format [^Blob b]
+  (comment "0 for short `loca` offsets, 1 for long. `glyf` needs it; nothing")
+  (comment "here does, and it is read because it is the one field of `head`")
+  (comment "past the metrics that a later stage cannot get anywhere else.")
+  (let [^I32 h (head-off b)]
+    (if (< h 0)
+      (return -1))
+    (return (blob-i16 b (+ h 50)))))
+
+(defn ^:pub ^I32 bbox-x-min [^Blob b]
+  (let [^I32 h (head-off b)]
+    (if (< h 0) (return 0))
+    (return (blob-i16 b (+ h 36)))))
+
+(defn ^:pub ^I32 bbox-y-min [^Blob b]
+  (let [^I32 h (head-off b)]
+    (if (< h 0) (return 0))
+    (return (blob-i16 b (+ h 38)))))
+
+(defn ^:pub ^I32 bbox-x-max [^Blob b]
+  (let [^I32 h (head-off b)]
+    (if (< h 0) (return 0))
+    (return (blob-i16 b (+ h 40)))))
+
+(defn ^:pub ^I32 bbox-y-max [^Blob b]
+  (let [^I32 h (head-off b)]
+    (if (< h 0) (return 0))
+    (return (blob-i16 b (+ h 42)))))
+
+;; ---------------------------------------------------------------- `hhea`
+
+(defn ^:pub ^I32 hhea-ascender [^Blob b]
+  (let [^I32 h (hhea-off b)]
+    (if (< h 0) (return 0))
+    (return (blob-i16 b (+ h 4)))))
+
+(defn ^:pub ^I32 hhea-descender [^Blob b]
+  (let [^I32 h (hhea-off b)]
+    (if (< h 0) (return 0))
+    (return (blob-i16 b (+ h 6)))))
+
+(defn ^:pub ^I32 hhea-line-gap [^Blob b]
+  (let [^I32 h (hhea-off b)]
+    (if (< h 0) (return 0))
+    (return (blob-i16 b (+ h 8)))))
+
+(defn ^:pub ^I32 num-h-metrics [^Blob b]
+  (comment "How many `hmtx` records carry their own advance. The rest share")
+  (comment "the last one's -- see `advance`.")
+  (let [^I32 h (hhea-off b)]
+    (if (< h 0) (return 0))
+    (return (blob-u16 b (+ h 34)))))
+
+;; ---------------------------------------------------------------- `OS/2`
+
+(defn ^:pub ^I32 os2-version [^Blob b]
+  (let [^I32 o (os2-off b)]
+    (if (< o 0) (return -1))
+    (return (blob-u16 b o))))
+
+(defn ^:pub ^I32 fs-selection [^Blob b]
+  (let [^I32 o (os2-off b)]
+    (if (< o 0) (return 0))
+    (return (blob-u16 b (+ o 62)))))
+
+(defn ^:pub ^I32 use-typo-metrics [^Blob b]
+  (comment "Bit 7 of `fsSelection`. The designer saying `my sTypo numbers are")
+  (comment "the ones I meant`.")
+  (if (== (bit-and (fs-selection b) 128) 128)
+    (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 typo-ascender [^Blob b]
+  (let [^I32 o (os2-off b)]
+    (if (< o 0) (return 0))
+    (return (blob-i16 b (+ o 68)))))
+
+(defn ^:pub ^I32 typo-descender [^Blob b]
+  (let [^I32 o (os2-off b)]
+    (if (< o 0) (return 0))
+    (return (blob-i16 b (+ o 70)))))
+
+(defn ^:pub ^I32 typo-line-gap [^Blob b]
+  (let [^I32 o (os2-off b)]
+    (if (< o 0) (return 0))
+    (return (blob-i16 b (+ o 72)))))
+
+(defn ^:pub ^I32 x-height [^Blob b]
+  (comment "`sxHeight`, which exists only from `OS/2` version 2 -- so a v0 or")
+  (comment "v1 font answers 0 and a caller falls back to half an em, which")
+  (comment "is what CSS Values 4 says to assume when the x-height cannot be")
+  (comment "determined. The fallback belongs to the caller because it is a")
+  (comment "CSS rule, not a font one.")
+  (let [^I32 o (os2-off b)]
+    (if (< o 0) (return 0))
+    (if (< (blob-u16 b o) 2) (return 0))
+    (return (blob-i16 b (+ o 86)))))
+
+(defn ^:pub ^I32 cap-height [^Blob b]
+  (comment "`sCapHeight`, version 2 and up, and 0 when there is none -- for")
+  (comment "which CSS Values 4's fallback is the font's ASCENT rather than a")
+  (comment "ratio, which is why `cssvalues/ctx-fill` takes `cap` as a")
+  (comment "parameter instead of deriving it.")
+  (let [^I32 o (os2-off b)]
+    (if (< o 0) (return 0))
+    (if (< (blob-u16 b o) 2) (return 0))
+    (return (blob-i16 b (+ o 88)))))
+
+;; ------------------------------------------------------- which set to use
+
+(defn ^:pub ^I32 ascender [^Blob b]
+  (comment "The ascender a layout engine should use: `OS/2`'s when the font")
+  (comment "asked for it, `hhea`'s otherwise. See the header.")
+  (if (== (use-typo-metrics b) 1)
+    (return (typo-ascender b)))
+  (return (hhea-ascender b)))
+
+(defn ^:pub ^I32 descender [^Blob b]
+  (comment "And the descender, from the same set. NEGATIVE, as both tables")
+  (comment "store it -- a caller that wants a height adds the ascender and")
+  (comment "SUBTRACTS this.")
+  (if (== (use-typo-metrics b) 1)
+    (return (typo-descender b)))
+  (return (hhea-descender b)))
+
+(defn ^:pub ^I32 line-gap [^Blob b]
+  (if (== (use-typo-metrics b) 1)
+    (return (typo-line-gap b)))
+  (return (hhea-line-gap b)))
+
+(defn ^:pub ^I32 line-height [^Blob b]
+  (comment "Ascender minus descender plus the gap, in font units: the")
+  (comment "font's own idea of a line. CSS `line-height: normal` is this,")
+  (comment "and it is the only place a font gets to choose it.")
+  (return (+ (- (ascender b) (descender b)) (line-gap b))))
+
+;; ---------------------------------------------------------------- `hmtx`
+
+(defn ^:pub ^I32 advance [^Blob b ^I32 glyph]
+  (comment "A glyph's advance width in font units.")
+  (comment "")
+  (comment "THE TABLE IS TWO ARRAYS AND THE SECOND HAS NO ADVANCES. The")
+  (comment "first `numberOfHMetrics` entries are four bytes -- advance and")
+  (comment "left side bearing -- and every glyph past them shares THE LAST")
+  (comment "ONE'S ADVANCE, carrying only its own bearing. That is how a")
+  (comment "monospaced font stores 3000 identical numbers once, and a")
+  (comment "parser that indexes past the first array reads a bearing as a")
+  (comment "width.")
+  (let [^I32 m (table-offset b (tag-hmtx))
+        ^I32 n (num-h-metrics b)]
+    (if (< m 0) (return 0))
+    (if (<= n 0) (return 0))
+    (if (< glyph 0) (return 0))
+    (if (< glyph n)
+      (return (blob-u16 b (+ m (* glyph 4)))))
+    (return (blob-u16 b (+ m (* (- n 1) 4))))))
+
+(defn ^:pub ^I32 left-side-bearing [^Blob b ^I32 glyph]
+  (comment "And its bearing, which the tail array does carry -- one i16 per")
+  (comment "glyph, starting where the four-byte records stop.")
+  (let [^I32 m (table-offset b (tag-hmtx))
+        ^I32 n (num-h-metrics b)]
+    (if (< m 0) (return 0))
+    (if (<= n 0) (return 0))
+    (if (< glyph 0) (return 0))
+    (if (< glyph n)
+      (return (blob-i16 b (+ (+ m (* glyph 4)) 2))))
+    (return (blob-i16 b (+ (+ m (* n 4)) (* (- glyph n) 2))))))
+
+;; ---------------------------------------------------------------- `post`
+
+(defn ^:pub ^I32 underline-position [^Blob b]
+  (let [^I32 p (table-offset b (tag-post))]
+    (if (< p 0) (return 0))
+    (return (blob-i16 b (+ p 8)))))
+
+(defn ^:pub ^I32 underline-thickness [^Blob b]
+  (let [^I32 p (table-offset b (tag-post))]
+    (if (< p 0) (return 0))
+    (return (blob-i16 b (+ p 10)))))
+
+;; ---------------------------------------------------------------- `maxp`
+
+(defn ^:pub ^I32 glyph-count [^Blob b]
+  (let [^I32 m (table-offset b (tag-maxp))]
+    (if (< m 0) (return 0))
+    (return (blob-u16 b (+ m 4)))))
+
+;; ------------------------------------------------------------- the probe
+
+(defn ^:pub ^I32 probe [^Blob b]
+  (comment "Through the identity gate: every scalar, and four advances.")
+  (comment "")
+  (comment "THE ADVANCES ARE CHOSEN EITHER SIDE OF `numberOfHMetrics`. This")
+  (comment "font has one record per glyph so the tail is empty, which means")
+  (comment "the tail branch is NOT exercised here -- `bb metrics` says so")
+  (comment "rather than leaving it implied.")
+  (let [^:mut ^I32 acc 31]
+    (set acc (+ (* acc 33) (units-per-em b)))
+    (set acc (+ (* acc 33) (index-to-loc-format b)))
+    (set acc (+ (* acc 33) (bbox-x-min b)))
+    (set acc (+ (* acc 33) (bbox-y-min b)))
+    (set acc (+ (* acc 33) (bbox-x-max b)))
+    (set acc (+ (* acc 33) (bbox-y-max b)))
+    (set acc (+ (* acc 33) (hhea-ascender b)))
+    (set acc (+ (* acc 33) (hhea-descender b)))
+    (set acc (+ (* acc 33) (hhea-line-gap b)))
+    (set acc (+ (* acc 33) (num-h-metrics b)))
+    (set acc (+ (* acc 33) (os2-version b)))
+    (set acc (+ (* acc 33) (fs-selection b)))
+    (set acc (+ (* acc 33) (use-typo-metrics b)))
+    (set acc (+ (* acc 33) (typo-ascender b)))
+    (set acc (+ (* acc 33) (typo-descender b)))
+    (set acc (+ (* acc 33) (typo-line-gap b)))
+    (set acc (+ (* acc 33) (x-height b)))
+    (set acc (+ (* acc 33) (cap-height b)))
+    (set acc (+ (* acc 33) (ascender b)))
+    (set acc (+ (* acc 33) (descender b)))
+    (set acc (+ (* acc 33) (line-gap b)))
+    (set acc (+ (* acc 33) (line-height b)))
+    (set acc (+ (* acc 33) (underline-position b)))
+    (set acc (+ (* acc 33) (underline-thickness b)))
+    (set acc (+ (* acc 33) (glyph-count b)))
+    (set acc (+ (* acc 33) (advance b 36)))
+    (set acc (+ (* acc 33) (advance b 57)))
+    (set acc (+ (* acc 33) (advance b 73)))
+    (set acc (+ (* acc 33) (advance b 76)))
+    (set acc (+ (* acc 33) (left-side-bearing b 36)))
+    (set acc (+ (* acc 33) (left-side-bearing b 76)))
+    (return acc)))
