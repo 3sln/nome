@@ -40,9 +40,13 @@ fails=0
 before=$(mktemp); trap 'rm -f "$before"' EXIT
 git ls-files gen/ | sort | xargs shasum > "$before" 2>/dev/null || true
 
-for src in kin/*.kin; do
-  ./kin/scripts/emit "$src" > /dev/null
-done
+# ONCE, NOT ONCE PER SOURCE. `kin/scripts/emit` writes every module whatever
+# it is handed -- it says so in its own first line, because a namespace can
+# only be resolved against what its siblings EXPORT, so the emitter walks the
+# whole dependency DAG or none of it. This loop used to run it once per `.kin`
+# file, which did the identical work eighty times and took half an hour; the
+# gate now costs what emitting costs. See D308.
+./kin/scripts/emit > /dev/null
 
 # 1a. Did emitting CHANGE anything in the working tree? Then the tree held
 #     content the sources do not produce -- a hand edit, or a source that was
