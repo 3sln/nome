@@ -1625,7 +1625,7 @@ pub fn probe(mut work: &mut crate::port::Cells, mut accs: &mut crate::port::Cell
     let row: i32 = property_row(nm, 0, nlen);
     return check_value(work, accs, vals, flags, mprog, mops, mstack, mctx, b, toks, 0, crate::port::cells_len(toks), row);
 }
-pub(crate) fn decl_keeps(mut work: &mut crate::port::Cells, mut accs: &mut crate::port::Cells, mut vals: &mut crate::port::Cells, mut flags: &mut crate::port::Cells, mut mprog: &mut crate::port::Cells, mut mops: &mut crate::port::Cells, mut mstack: &mut crate::port::Cells, mut mctx: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, decls: &mut crate::port::Cells, d: i32) -> i32 {
+pub(crate) fn decl_keeps(rules: &mut crate::port::Cells, mut work: &mut crate::port::Cells, mut accs: &mut crate::port::Cells, mut vals: &mut crate::port::Cells, mut flags: &mut crate::port::Cells, mut mprog: &mut crate::port::Cells, mut mops: &mut crate::port::Cells, mut mstack: &mut crate::port::Cells, mut mctx: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, decls: &mut crate::port::Cells, d: i32) -> i32 {
     // Is this a declaration the engine keeps? The same three questions
     // a support query asks, in the same order -- and that is not a
     // coincidence, it is the definition: `@supports (p: v)` is true
@@ -1636,12 +1636,31 @@ pub(crate) fn decl_keeps(mut work: &mut crate::port::Cells, mut accs: &mut crate
     // with no row is a name CSS has not got, and the two cases have to
     // be told apart or every `--foo` would go with them.
     // 
+    // AND A DESCRIPTOR IS KEPT, which is the third case and was
+    // missing. A declaration inside an AT-RULE is not a property at
+    // all -- `src`, `unicode-range`, `ascent-override`, `size-adjust`,
+    // `system`, `inherits` are descriptors, and the property table has
+    // none of them because they are not properties. So every one was
+    // read as an unknown property and dropped, which emptied every
+    // `@font-face` in every stylesheet nome has ever parsed.
+    // 
+    // THE RULE IS THE OWNER'S KIND and nothing finer: every at-rule in
+    // CSS whose body is declarations carries descriptors, and a style
+    // rule nested inside `@media` is still `rk-style`, so its
+    // declarations are still properties. Which descriptor grammar
+    // applies is the at-rule's own question and nome does not ask it
+    // yet -- so this is the same `cannot say is kept` rule as below,
+    // reached one step earlier.
+    // 
     // AND `cannot say` IS KEPT. `vr-unknown` means the grammar reached
     // a terminal nome cannot decide, or the value has a `var()` in it
     // and has no value yet. Dropping a declaration nome cannot fault
     // would be nome deciding it by silence.
     let name: i32 = decl_at(decls, d, df_name());
     if dashed(b, toks, name) == 1 {
+        return 1;
+    }
+    if rule_at(rules, decl_at(decls, d, df_owner()), rf_kind()) == rk_at() {
         return 1;
     }
     let row: i32 = decl_at(decls, d, df_prop());
@@ -1672,7 +1691,7 @@ pub fn check_sheet(mut work: &mut crate::port::Cells, mut accs: &mut crate::port
     let n: i32 = decl_count(decls);
     let mut d: i32 = 0;
     while d < n {
-        crate::port::cells_push(keep, decl_keeps(work, accs, vals, flags, mprog, mops, mstack, mctx, b, toks, decls, d));
+        crate::port::cells_push(keep, decl_keeps(rules, work, accs, vals, flags, mprog, mops, mstack, mctx, b, toks, decls, d));
         d += 1;
     }
     prune(rules, decls, keep);

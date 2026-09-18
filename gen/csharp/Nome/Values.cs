@@ -1623,7 +1623,7 @@ public static class Values {
         int row = Propname.PropertyRow(nm, 0, nlen);
         return CheckValue(work, accs, vals, flags, mprog, mops, mstack, mctx, b, toks, 0, nome.Port.CellsLen(toks), row);
     }
-    internal static int DeclKeeps(nome.Port.Cells work, nome.Port.Cells accs, nome.Port.Cells vals, nome.Port.Cells flags, nome.Port.Cells mprog, nome.Port.Cells mops, nome.Port.Cells mstack, nome.Port.Cells mctx, byte[] b, nome.Port.Cells toks, nome.Port.Cells decls, int d) {
+    internal static int DeclKeeps(nome.Port.Cells rules, nome.Port.Cells work, nome.Port.Cells accs, nome.Port.Cells vals, nome.Port.Cells flags, nome.Port.Cells mprog, nome.Port.Cells mops, nome.Port.Cells mstack, nome.Port.Cells mctx, byte[] b, nome.Port.Cells toks, nome.Port.Cells decls, int d) {
         // Is this a declaration the engine keeps? The same three questions
         // a support query asks, in the same order -- and that is not a
         // coincidence, it is the definition: `@supports (p: v)` is true
@@ -1634,12 +1634,31 @@ public static class Values {
         // with no row is a name CSS has not got, and the two cases have to
         // be told apart or every `--foo` would go with them.
         // 
+        // AND A DESCRIPTOR IS KEPT, which is the third case and was
+        // missing. A declaration inside an AT-RULE is not a property at
+        // all -- `src`, `unicode-range`, `ascent-override`, `size-adjust`,
+        // `system`, `inherits` are descriptors, and the property table has
+        // none of them because they are not properties. So every one was
+        // read as an unknown property and dropped, which emptied every
+        // `@font-face` in every stylesheet nome has ever parsed.
+        // 
+        // THE RULE IS THE OWNER'S KIND and nothing finer: every at-rule in
+        // CSS whose body is declarations carries descriptors, and a style
+        // rule nested inside `@media` is still `rk-style`, so its
+        // declarations are still properties. Which descriptor grammar
+        // applies is the at-rule's own question and nome does not ask it
+        // yet -- so this is the same `cannot say is kept` rule as below,
+        // reached one step earlier.
+        // 
         // AND `cannot say` IS KEPT. `vr-unknown` means the grammar reached
         // a terminal nome cannot decide, or the value has a `var()` in it
         // and has no value yet. Dropping a declaration nome cannot fault
         // would be nome deciding it by silence.
         int name = Sheet.DeclAt(decls, d, Sheet.DfName());
         if (Propname.Dashed(b, toks, name) == 1) {
+            return 1;
+        }
+        if (Sheet.RuleAt(rules, Sheet.DeclAt(decls, d, Sheet.DfOwner()), Sheet.RfKind()) == Sheet.RkAt()) {
             return 1;
         }
         int row = Sheet.DeclAt(decls, d, Sheet.DfProp());
@@ -1670,7 +1689,7 @@ public static class Values {
         int n = Sheet.DeclCount(decls);
         int d = 0;
         while (d < n) {
-            nome.Port.CellsPush(keep, DeclKeeps(work, accs, vals, flags, mprog, mops, mstack, mctx, b, toks, decls, d));
+            nome.Port.CellsPush(keep, DeclKeeps(rules, work, accs, vals, flags, mprog, mops, mstack, mctx, b, toks, decls, d));
             d += 1;
         }
         Sheet.Prune(rules, decls, keep);

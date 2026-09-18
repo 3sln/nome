@@ -1,0 +1,343 @@
+;; P2.21a: the `src` descriptor of an `@font-face`, taken apart.
+;;
+;;     src: local("Acme"),
+;;          url(acme.woff2) format("woff2") tech(variations),
+;;          url(acme.ttf);
+;;
+;; A comma-separated list of SOURCES, tried in order until one loads. Each is
+;; either a `local()` naming a face the host might already have, or a `url()`
+;; with optional `format()` and `tech()` hints.
+;;
+;; THE HINTS ARE FOR PRUNING BEFORE THE FETCH, which is the whole reason they
+;; exist: a `url(a.woff2) format("woff2")` may be skipped without downloading
+;; it, by an engine that cannot unwrap WOFF2. That is a fact about the ENGINE
+;; and it changes -- P2.21b is where WOFF2 arrives -- so this file records
+;; which format was named and does not decide what to do about it. `ff-format`
+;; answers a code; the caller matches it against what it can decode.
+;;
+;; A SOURCE WITH AN UNKNOWN FORMAT IS RECORDED, NOT DROPPED, for the same
+;; reason. CSS Fonts says a `format()` naming something unrecognised makes
+;; that source invalid -- but "unrecognised" is the caller's word, not this
+;; file's, and a parser that decided it here would have to be edited every
+;; time the engine learned a format.
+(ns nome.fontface
+  (:require [nome.lang :refer [I32 Blob Cells]]
+            [nome.port :refer [cells-len cells-at cells-push cells-drop]]
+            [nome.csstokens :refer [ct-ident ct-function ct-comma ct-string
+                                    ct-url ct-whitespace ct-comment ct-rparen
+                                    name-cp name-next]]
+            [nome.sheet :refer [block-end]]
+            [kin.lang :refer [defn declarefn return let set while if comment do
+                              + - * < > <= >= == != quot]]))
+
+(declarefn fn-is)
+(declarefn fold)
+(declarefn word-byte)
+(declarefn next-real)
+(declarefn first-arg)
+(declarefn spelled)
+(declarefn src-count)
+
+;; ---------------------------------------------------------- the records
+;;
+;; One row per source, in the order they were written -- which is the order
+;; they are tried, so the row index is the preference and nothing else has to
+;; record it. The same trick D196 uses for the cascade.
+
+(defn ^:pub ^I32 src-stride [] (return 5))
+(defn ^:pub ^I32 sf-kind [] (return 0))
+;; WHERE THE NAME OR URL IS, as a token index -- not copied. A descriptor's
+;; text lives in the sheet that declared it and the caller has that sheet;
+;; copying it here would be a second place for it to be.
+(defn ^:pub ^I32 sf-at [] (return 1))
+(defn ^:pub ^I32 sf-format [] (return 2))
+(defn ^:pub ^I32 sf-tech [] (return 3))
+;; WHETHER THE SOURCE PARSED. CSS Fonts says an unparsable component makes the
+;; whole `src` invalid; recording it per source lets a caller see WHICH one,
+;; which is the difference between a diagnosable stylesheet and a silent one.
+(defn ^:pub ^I32 sf-ok [] (return 4))
+
+(defn ^:pub ^I32 sk-none [] (return 0))
+(defn ^:pub ^I32 sk-local [] (return 1))
+(defn ^:pub ^I32 sk-url [] (return 2))
+
+;; The formats CSS Fonts names. A code rather than a string, because the
+;; caller compares it against what it can decode and a comparison of two
+;; integers is one instruction.
+(defn ^:pub ^I32 fmt-none [] (return 0))
+(defn ^:pub ^I32 fmt-unknown [] (return 1))
+(defn ^:pub ^I32 fmt-truetype [] (return 2))
+(defn ^:pub ^I32 fmt-opentype [] (return 3))
+(defn ^:pub ^I32 fmt-woff [] (return 4))
+(defn ^:pub ^I32 fmt-woff2 [] (return 5))
+(defn ^:pub ^I32 fmt-collection [] (return 6))
+(defn ^:pub ^I32 fmt-embedded [] (return 7))
+(defn ^:pub ^I32 fmt-svg [] (return 8))
+
+(defn ^:pub ^I32 src-count [^Cells src]
+  (return (quot (cells-len src) (src-stride))))
+
+(defn ^:pub ^I32 src-at [^Cells src ^I32 i ^I32 f]
+  (return (cells-at src (+ (* i (src-stride)) f))))
+
+(defn ^:pub ^I32 text-at [^Cells toks ^I32 t]
+  (comment "Where the TEXT of a source's name or url starts, stripped of")
+  (comment "whatever wraps it.")
+  (comment "")
+  (comment "THREE TOKENS CAN BE HERE and each wraps its text differently: a")
+  (comment "`ct-url` is the whole `url(a.ttf)` with the function and the")
+  (comment "paren inside its own span, a `ct-string` carries its quotes, and")
+  (comment "a `ct-ident` carries nothing. A caller that read the span raw")
+  (comment "would fetch `url(a.ttf)` as a relative URL, which is a real")
+  (comment "path and would not obviously be wrong.")
+  (if (< t 0)
+    (return -1))
+  (let [^I32 k (cells-at toks t)
+        ^I32 at (cells-at toks (+ t 1))]
+    (if (== k (ct-url))
+      (return (+ at 4)))
+    (if (== k (ct-string))
+      (return (+ at 1)))
+    (return at)))
+
+(defn ^:pub ^I32 text-span [^Cells toks ^I32 t]
+  (comment "And how long it is. See `text-at`.")
+  (if (< t 0)
+    (return 0))
+  (let [^I32 k (cells-at toks t)
+        ^I32 span (cells-at toks (+ t 2))]
+    (if (== k (ct-url))
+      (return (- span 5)))
+    (if (== k (ct-string))
+      (return (- span 2)))
+    (return span)))
+
+;; ---------------------------------------------------------------- naming
+
+(defn ^I32 fold [^I32 c]
+  (if (>= c 65)
+    (if (<= c 90)
+      (return (+ c 32))))
+  (return c))
+
+(defn ^I32 word-byte [^I32 which ^I32 k]
+  (comment "The spelled-out words this file compares against, as one table.")
+  (comment "`local` 0, `format` 1, `tech` 2, `url` 3.")
+  (if (== which 0)
+    (do (if (== k 0) (return 108))
+        (if (== k 1) (return 111))
+        (if (== k 2) (return 99))
+        (if (== k 3) (return 97))
+        (return 108)))
+  (if (== which 1)
+    (do (if (== k 0) (return 102))
+        (if (== k 1) (return 111))
+        (if (== k 2) (return 114))
+        (if (== k 3) (return 109))
+        (if (== k 4) (return 97))
+        (return 116)))
+  (if (== which 2)
+    (do (if (== k 0) (return 116))
+        (if (== k 1) (return 101))
+        (if (== k 2) (return 99))
+        (return 104)))
+  (if (== k 0) (return 117))
+  (if (== k 1) (return 114))
+  (return 108))
+
+(defn ^I32 fn-is [^Blob b ^Cells toks ^I32 j ^I32 which ^I32 size]
+  (comment "Is the function token at `j` this word? ASCII-FOLDED, because a")
+  (comment "function name is case insensitive -- `LOCAL(\"x\")` is a local")
+  (comment "source -- and decoded, because `\\6C ocal(` is the same name.")
+  (comment "")
+  (comment "The span of a function token INCLUDES its `(`, which is why the")
+  (comment "end is one short.")
+  (let [^I32 at (cells-at toks (+ j 1))
+        ^I32 end (- (+ at (cells-at toks (+ j 2))) 1)
+        ^:mut ^I32 p at
+        ^:mut ^I32 k 0]
+    (while (< p end)
+      (do (if (>= k size)
+            (return 0))
+          (if (!= (fold (name-cp b p end)) (word-byte which k))
+            (return 0))
+          (set p (name-next b p end))
+          (set k (+ k 1))))
+    (if (!= k size)
+      (return 0))
+    (return 1)))
+
+(defn ^:pub ^I32 format-code [^Blob b ^Cells toks ^I32 t]
+  (comment "Which format a `format()`'s argument names, or `fmt-unknown`.")
+  (comment "")
+  (comment "BOTH SPELLINGS ARE TAKEN. CSS Fonts 4 allows a bare keyword --")
+  (comment "`format(woff2)` -- beside the string CSS Fonts 3 required, and a")
+  (comment "stylesheet in the wild has either. The token kind is the only")
+  (comment "difference and neither is more correct.")
+  (let [^I32 k (cells-at toks t)]
+    (if (!= k (ct-ident))
+      (if (!= k (ct-string))
+        (return (fmt-unknown))))
+    (let [^:mut ^I32 at (cells-at toks (+ t 1))
+          ^:mut ^I32 end (+ at (cells-at toks (+ t 2)))]
+      ;; A STRING'S QUOTES ARE PART OF ITS TOKEN and not of its value.
+      (if (== k (ct-string))
+        (do (set at (+ at 1))
+            (set end (- end 1))))
+      (if (== (spelled b at end 8 116 114 117 101) 1) (return (fmt-truetype)))
+      (if (== (spelled b at end 8 111 112 101 110) 1) (return (fmt-opentype)))
+      (if (== (spelled b at end 5 119 111 102 102) 1) (return (fmt-woff2)))
+      (if (== (spelled b at end 4 119 111 102 102) 1) (return (fmt-woff)))
+      (if (== (spelled b at end 10 99 111 108 108) 1) (return (fmt-collection)))
+      (if (== (spelled b at end 17 101 109 98 101) 1) (return (fmt-embedded)))
+      (if (== (spelled b at end 3 115 118 103 -1) 1) (return (fmt-svg)))
+      (return (fmt-unknown)))))
+
+(defn ^I32 spelled [^Blob b ^I32 at ^I32 end ^I32 size ^I32 a ^I32 c ^I32 d
+                    ^I32 e]
+  (comment "A run against a LENGTH and its FIRST FOUR code points, which is")
+  (comment "enough to tell every format name apart: `woff` and `woff2`")
+  (comment "differ in length, `truetype` and `collection` in their first")
+  (comment "letter. Spelling all sixteen of `embedded-opentype` to")
+  (comment "distinguish it from nothing would be sixteen chances to mistype")
+  (comment "one.")
+  (let [^:mut ^I32 p at
+        ^:mut ^I32 k 0]
+    (while (< p end)
+      (do (let [^I32 cp (fold (name-cp b p end))]
+            (if (== k 0) (if (!= cp a) (return 0)))
+            (if (== k 1) (if (!= cp c) (return 0)))
+            (if (== k 2) (if (!= cp d) (return 0)))
+            (if (== k 3)
+              (if (>= e 0)
+                (if (!= cp e) (return 0)))))
+          (set p (name-next b p end))
+          (set k (+ k 1))))
+    (if (!= k size)
+      (return 0))
+    (return 1)))
+
+;; --------------------------------------------------------------- walking
+
+(defn ^I32 next-real [^Cells toks ^I32 j ^I32 to]
+  (comment "The next token that is not whitespace or a comment.")
+  (let [^:mut ^I32 p j]
+    (while (< p to)
+      (do (let [^I32 k (cells-at toks p)]
+            (if (!= k (ct-whitespace))
+              (if (!= k (ct-comment))
+                (return p))))
+          (set p (+ p 3))))
+    (return to)))
+
+(defn ^I32 first-arg [^Cells toks ^I32 j ^I32 to]
+  (comment "The first real token inside a function, or -1 for an empty one.")
+  (let [^I32 shut (block-end toks j to)
+        ^I32 p (next-real toks (+ j 3) shut)]
+    (if (>= p shut)
+      (return -1))
+    (return p)))
+
+(defn ^:pub ^I32 ff-src [^:mut ^Cells src ^Blob b ^Cells toks ^I32 from
+                         ^I32 to]
+  (comment "A `src` descriptor's value, as one row per source. Answers how")
+  (comment "many were found.")
+  (comment "")
+  (comment "COMMAS SEPARATE SOURCES AT THE TOP LEVEL ONLY -- a comma inside")
+  (comment "a `format()` or a `local()` belongs to it -- which is why this")
+  (comment "skips a function whole rather than scanning token by token.")
+  (cells-drop src 0)
+  (let [^:mut ^I32 j (next-real toks from to)
+        ^:mut ^I32 kind (sk-none)
+        ^:mut ^I32 at -1
+        ^:mut ^I32 fmt (fmt-none)
+        ^:mut ^I32 tech 0
+        ^:mut ^I32 ok 1
+        ^:mut ^I32 started 0]
+    (while (<= j to)
+      (do (let [^:mut ^I32 cut 0]
+            (if (>= j to)
+              (set cut 1)
+              (if (== (cells-at toks j) (ct-comma))
+                (set cut 1)))
+            (if (== cut 1)
+              (do (if (== started 1)
+                    (do (cells-push src kind)
+                        (cells-push src at)
+                        (cells-push src fmt)
+                        (cells-push src tech)
+                        (cells-push src ok)))
+                  (set kind (sk-none))
+                  (set at -1)
+                  (set fmt (fmt-none))
+                  (set tech 0)
+                  (set ok 1)
+                  (set started 0)
+                  ;; PAST THE END RATHER THAN AT IT. The last turn of this
+                  ;; loop has `j` equal to `to`, and `next-real` answers
+                  ;; `to` for a range that is already empty -- so setting
+                  ;; `j` from it left the condition true and the loop ran
+                  ;; forever. It did not fail the gate, it HUNG it.
+                  (if (>= j to)
+                    (set j (+ to 3))
+                    (set j (next-real toks (+ j 3) to))))
+              (do (set started 1)
+                  (let [^I32 k (cells-at toks j)]
+                    (if (== k (ct-url))
+                      (do ;; `url(a.ttf)` with no quotes is one token.
+                          ;; A SECOND SOURCE IN ONE COMPONENT KEEPS THE
+                          ;; FIRST and marks the component bad, so a caller
+                          ;; reporting the error can still say which url it
+                          ;; was about.
+                          (if (!= kind (sk-none))
+                            (set ok 0)
+                            (do (set kind (sk-url))
+                                (set at j)))
+                          (set j (next-real toks (+ j 3) to)))
+                      (if (== k (ct-function))
+                        (let [^I32 shut (block-end toks j to)
+                              ^I32 arg (first-arg toks j to)]
+                          (if (== (fn-is b toks j 0 5) 1)
+                            (do (if (!= kind (sk-none))
+                                  (set ok 0)
+                                  (do (set kind (sk-local))
+                                      (set at arg)))
+                                (if (< arg 0) (set ok 0)))
+                            (if (== (fn-is b toks j 3 3) 1)
+                              (do ;; `url("a.ttf")` is a function token.
+                                  (if (!= kind (sk-none))
+                                    (set ok 0)
+                                    (do (set kind (sk-url))
+                                        (set at arg)))
+                                  (if (< arg 0) (set ok 0)))
+                              (if (== (fn-is b toks j 1 6) 1)
+                                (do (if (< arg 0)
+                                      (set ok 0)
+                                      (set fmt (format-code b toks arg))))
+                                (if (== (fn-is b toks j 2 4) 1)
+                                  (do (set tech 1)
+                                      (if (< arg 0) (set ok 0)))
+                                  ;; Anything else in a source is a syntax
+                                  ;; error for that source and not for the
+                                  ;; list -- CSS Fonts 4 says a bad component
+                                  ;; is skipped, which is what `sf-ok` 0 lets
+                                  ;; a caller do.
+                                  (set ok 0)))))
+                          (set j (next-real toks (+ shut 3) to)))
+                        (do (set ok 0)
+                            (set j (next-real toks (+ j 3) to)))))))))))
+    (return (src-count src))))
+
+;; ------------------------------------------------------------- the probe
+
+(defn ^:pub ^I32 probe [^:mut ^Cells src ^Blob b ^Cells toks]
+  (comment "Through the identity gate: one `src` list taken apart, every")
+  (comment "cell of every row.")
+  (let [^I32 n (ff-src src b toks 0 (cells-len toks))
+        ^I32 cells (cells-len src)
+        ^:mut ^I32 acc 41
+        ^:mut ^I32 i 0]
+    (while (< i cells)
+      (do (set acc (+ (* acc 31) (+ (cells-at src i) 2)))
+          (set i (+ i 1))))
+    (return (+ (* acc 8) n))))

@@ -29,6 +29,8 @@
            :task (shell "kin/scripts/shaping")}
   bench {:doc "Does going through kin cost anything? SPEC 10's third rule."
          :task (shell "kin/scripts/bench")}
+  fontface {:doc "Does nome take an @font-face src descriptor apart?"
+            :task (apply shell "kin/scripts/fontface" (concat *command-line-args* ["" ""]))}
   metrics {:doc "Does nome read a font's metrics the way HarfBuzz does?"
            :task (apply shell "kin/scripts/metrics" (concat *command-line-args* ["" ""]))}
   docurl {:doc "Does nome find the document's base URL the way HTML says?"

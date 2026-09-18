@@ -2269,10 +2269,37 @@ live with it.
     - [ ] **Choosing** a font. One face is loaded for every element in
       `bb absolute`; `font-family` matching and the font set closure are
       P2.20's and P2.21a's, and the gate says it is a placeholder.
-- [ ] **P2.21a — `@font-face` and webfont loading.** `src` descriptor lists with
+- [~] **P2.21a — `@font-face` and webfont loading.** `src` descriptor lists with
   fallback, `format()`/`tech()` pruning before fetch, `local()` to `FontSource`
   and `url()` to `Resource` — so a webfont may use **any registered scheme**
   (`org://fonts/acme.woff2`) and `data:` URLs work by the same path.
+  - [x] **A DESCRIPTOR IS NOT A PROPERTY, and every one was being dropped.**
+    `values/decl-keeps` read `src` as an unknown property because the
+    property table has no row for it — nor for `unicode-range`,
+    `ascent-override`, `size-adjust`, `system` or `inherits` — so **every
+    `@font-face` in every stylesheet nome had ever parsed was empty.** The
+    rule is now the owner rule's kind: a declaration inside an at-rule is a
+    descriptor. See D220. The identity gate caught the change —
+    `test/ir/sheet.ir` moved by two cells, because the fixture had recorded
+    the bug.
+  - [x] **The `src` list parsed.** `kin/fontface.kin`, `bb fontface` — 18 of
+    18. One row per source in written order, which IS the preference order,
+    so nothing records it separately (D196's trick again).
+    - [x] Both `format()` spellings — the Fonts 3 string and the Fonts 4
+      bare keyword — and both foldings.
+    - [x] **An unrecognised format is RECORDED, not dropped**, because
+      "unrecognised" is the caller's word and it changes: P2.21b is where
+      WOFF2 arrives. See D221.
+    - [x] **`text-at` / `text-span`**, because a `ct-url` token's span
+      includes `url(` and `)` and a string's includes its quotes — a caller
+      that read the span raw would fetch `url(a.ttf)` as a relative URL,
+      which is a real path and would not obviously be wrong.
+    - [x] Errors per source, not per descriptor, which CSS Fonts 4 asks for.
+  - [ ] **`local()` to a `FontSource` and `url()` to a `Resource`**, which is
+    the fetch — P2.20's registry and P2.23's host layer.
+  - [ ] **The pruning itself**, which needs a caller that knows what it can
+    decode. `format-code` answers a code and nothing yet matches it against
+    anything.
 - [ ] **P2.21b — WOFF and WOFF2 unwrapping.** zlib and Brotli decompression
   through the `Compression` port; the WOFF2 `glyf`/`loca` transform reversed in
   kin, like the rest of font parsing.
@@ -2605,6 +2632,8 @@ would rather kin stayed still).
 | [ ] | D217 | The document base is LOCATED in kin and RESOLVED through the URL parser, and an unparsable `<base href>` is ignored | HTML's rule is one sentence with two halves that are each easy to drop: the FIRST `<base>` element THAT HAS an `href`. Dropping the first half makes a later `<base>` win; dropping the second makes `<base target=_blank>` set an empty base and block the real one. Both are single rows in the corpus and both mutations were seen red. The walk is the LIGHT TREE ONLY -- a `<base>` in a shadow root is in a different tree, which is why this is not `expand`'s boundary-crossing walk. AND AN UNPARSABLE HREF IS IGNORED rather than used: the branch is nearly unreachable, because once there is a base almost any string parses as a relative path and the corpus needed a malformed host to reach it at all -- but what it guards against is one bad attribute turning EVERY url in the document wrong, which is not a failure a print engine may have |
 | [ ] | D218 | Font metrics stay in FONT UNITS, and WHICH ASCENDER is a bit in `OS/2` rather than a choice | Converting to pixels in the font layer would mean choosing a rounding, and SPEC §7 says rounding happens in one named place -- the consumer that has the font size is the only one that can name it, so `metrics` answers the table's own numbers and nothing else. AND THE ASCENDER IS NOT ONE NUMBER: a font carries `hhea`'s and `OS/2`'s `sTypo*`, and Liberation Sans Bold says 1854 in one and 1491 in the other. `fsSelection` bit 7, `USE_TYPO_METRICS`, is the designer saying which they meant; HarfBuzz and every browser read it, and a parser that picked one unconditionally would be right about half the fonts in the world without knowing which half. THE ORACLE IS RUN, NOT TRANSCRIBED -- `hb-info` is invoked by the gate, so the comparison is live and a HarfBuzz that disagreed would fail rather than go unnoticed; the fields it does not report are checked against a second reader in the harness, which is weaker and is recorded as weaker |
 | [ ] | D219 | The font-to-length-context join is ITS OWN MODULE, and every CSS fallback is keyed off a metric of ZERO | `nome.metrics` reads sfnt tables and `nome.cssvalues` reads CSS values; neither has any other reason to know the other exists, and making one require the other would drag a font's table directory into the value layer or the whole grammar into the font layer. `nome.fontctx` is the edge, and it is forty lines. WHAT IT BUYS BESIDES SEPARATION is that CSS Values 4's fallbacks stay in one place and apply PER METRIC: the spec states half an em for `ex` and `ch` and one em for `ic` for exactly the case where the metric cannot be determined, so keying off zero means a font missing `sxHeight` but carrying `sCapHeight` gets the ratio for one and the real number for the other, and a caller with no font at all passes an unfilled arena and gets the old behaviour without any branch saying so. `cap` and `lh` have no ratio to fall back to -- the spec gives `cap` the font's ASCENT and `lh` is a cascade answer -- so with no font they are zero, which is visibly wrong rather than invisibly guessed |
+| [ ] | D220 | A DECLARATION INSIDE AN AT-RULE IS A DESCRIPTOR, and every one of them was being dropped | `values/decl-keeps` kept a custom property, dropped a name with no row in the property table, and grammar-checked the rest. `src` has no row -- it is not a property -- so it was read as an unknown property and dropped, and so were `unicode-range`, `ascent-override`, `size-adjust`, `system` and `inherits`. EVERY `@font-face` IN EVERY STYLESHEET NOME HAD EVER PARSED WAS EMPTY, and nothing noticed because nothing had yet asked one for anything. The rule is the owner rule's KIND and nothing finer: every at-rule in CSS whose body is declarations carries descriptors, and a style rule nested inside `@media` is still `rk-style`, so its declarations are still properties. Which descriptor grammar applies is the at-rule's own question and nome does not ask it yet -- so this is the same `cannot say is kept` rule the file already had, reached one step earlier. THE IDENTITY GATE CAUGHT THE CHANGE: `test/ir/sheet.ir` moved by two cells, the `@font-face` rule's last declaration going 5 to 6, because the committed fixture had recorded the bug |
+| [ ] | D221 | An unrecognised `format()` is RECORDED rather than dropped, because `unrecognised` is the caller's word and it changes | CSS Fonts says a `format()` naming something the engine does not know makes that source invalid, and the whole point of the hint is PRUNING BEFORE THE FETCH -- a `url(a.woff2) format("woff2")` may be skipped without downloading it. But what nome can decode is a fact about nome and it moves: P2.21b is where WOFF2 arrives. A parser that decided it here would have to be edited every time the engine learned a format, and the decision would be in the wrong file to be audited. So `format-code` answers a CODE and the caller matches it against what it can decode. The same reasoning makes `tech()` recorded as present rather than as which technology: nothing decides anything by it yet, and inventing a taxonomy nothing consumes is inventing something to get wrong |
 | [ ] | D126 | The flattened tree answers a node's CHILDREN, not its successor | A flattened `next sibling` would have to know how the node was reached -- as a slot's assignment or as a plain child -- and there is nowhere to keep that. Children at a time needs no memory of the walk, and it is the shape layout wants: a box tree is built from a node's children |
 | [ ] | D125 | A slot's assignment is stored ONE WAY and derived the other | `slotof[n]` is the slot a node went to; a slot's list is the host's children whose `slotof` is that slot, in tree order. Storing the list as well would be storing the same fact twice, and two copies of a fact are a chance for them to disagree -- which is the bug an arena is supposed to make impossible |
 | [ ] | D124 | A pipeline's exit status is the gate, and reading its tail is not | The identity gate had been failing on the Rust arm for a commit, because `check … \| tail -3` shows three of four targets and the pipeline's status is `tail`'s. The rule is to read what the gate RETURNS; a gate whose output is skimmed is a gate that has been turned off |

@@ -1734,7 +1734,7 @@ func Probe(work *port.Cells, accs *port.Cells, vals *port.Cells, flags *port.Cel
 	return CheckValue(work, accs, vals, flags, mprog, mops, mstack, mctx, b, toks, 0, port.CellsLen(toks), row)
 }
 
-func declKeeps(work *port.Cells, accs *port.Cells, vals *port.Cells, flags *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *port.Cells, b []byte, toks *port.Cells, decls *port.Cells, d int32) int32 {
+func declKeeps(rules *port.Cells, work *port.Cells, accs *port.Cells, vals *port.Cells, flags *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *port.Cells, b []byte, toks *port.Cells, decls *port.Cells, d int32) int32 {
 	// Is this a declaration the engine keeps? The same three questions
 	// a support query asks, in the same order -- and that is not a
 	// coincidence, it is the definition: `@supports (p: v)` is true
@@ -1745,12 +1745,31 @@ func declKeeps(work *port.Cells, accs *port.Cells, vals *port.Cells, flags *port
 	// with no row is a name CSS has not got, and the two cases have to
 	// be told apart or every `--foo` would go with them.
 	//
+	// AND A DESCRIPTOR IS KEPT, which is the third case and was
+	// missing. A declaration inside an AT-RULE is not a property at
+	// all -- `src`, `unicode-range`, `ascent-override`, `size-adjust`,
+	// `system`, `inherits` are descriptors, and the property table has
+	// none of them because they are not properties. So every one was
+	// read as an unknown property and dropped, which emptied every
+	// `@font-face` in every stylesheet nome has ever parsed.
+	//
+	// THE RULE IS THE OWNER'S KIND and nothing finer: every at-rule in
+	// CSS whose body is declarations carries descriptors, and a style
+	// rule nested inside `@media` is still `rk-style`, so its
+	// declarations are still properties. Which descriptor grammar
+	// applies is the at-rule's own question and nome does not ask it
+	// yet -- so this is the same `cannot say is kept` rule as below,
+	// reached one step earlier.
+	//
 	// AND `cannot say` IS KEPT. `vr-unknown` means the grammar reached
 	// a terminal nome cannot decide, or the value has a `var()` in it
 	// and has no value yet. Dropping a declaration nome cannot fault
 	// would be nome deciding it by silence.
 	var name int32 = sheet.DeclAt(decls, d, sheet.DfName())
 	if propname.Dashed(b, toks, name) == 1 {
+		return 1
+	}
+	if sheet.RuleAt(rules, sheet.DeclAt(decls, d, sheet.DfOwner()), sheet.RfKind()) == sheet.RkAt() {
 		return 1
 	}
 	var row int32 = sheet.DeclAt(decls, d, sheet.DfProp())
@@ -1782,7 +1801,7 @@ func CheckSheet(work *port.Cells, accs *port.Cells, vals *port.Cells, flags *por
 	var n int32 = sheet.DeclCount(decls)
 	var d int32 = 0
 	for d < n {
-		port.CellsPush(keep, declKeeps(work, accs, vals, flags, mprog, mops, mstack, mctx, b, toks, decls, d))
+		port.CellsPush(keep, declKeeps(rules, work, accs, vals, flags, mprog, mops, mstack, mctx, b, toks, decls, d))
 		d += 1
 	}
 	sheet.Prune(rules, decls, keep)

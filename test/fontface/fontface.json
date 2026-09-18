@@ -1,0 +1,141 @@
+{
+ "cases": [
+  {
+   "name": "a bare url",
+   "css": "src: url(a.ttf)",
+   "want": [
+    "url a.ttf - 0 1"
+   ]
+  },
+  {
+   "name": "a quoted url",
+   "css": "src: url(\"a.ttf\")",
+   "want": [
+    "url a.ttf - 0 1"
+   ]
+  },
+  {
+   "name": "a local by name",
+   "css": "src: local(\"Acme\")",
+   "want": [
+    "local Acme - 0 1"
+   ]
+  },
+  {
+   "name": "a local by bare ident",
+   "css": "src: local(Acme)",
+   "want": [
+    "local Acme - 0 1"
+   ]
+  },
+  {
+   "name": "a url with a format string",
+   "css": "src: url(a.woff2) format(\"woff2\")",
+   "want": [
+    "url a.woff2 woff2 0 1"
+   ]
+  },
+  {
+   "name": "a url with a bare format keyword",
+   "css": "src: url(a.woff2) format(woff2)",
+   "want": [
+    "url a.woff2 woff2 0 1"
+   ]
+  },
+  {
+   "name": "every format name",
+   "css": "src: url(a) format(\"truetype\"), url(b) format(\"opentype\"), url(c) format(\"woff\"), url(d) format(\"woff2\"), url(e) format(\"collection\"), url(f) format(\"embedded-opentype\"), url(g) format(\"svg\")",
+   "want": [
+    "url a truetype 0 1",
+    "url b opentype 0 1",
+    "url c woff 0 1",
+    "url d woff2 0 1",
+    "url e collection 0 1",
+    "url f embedded 0 1",
+    "url g svg 0 1"
+   ]
+  },
+  {
+   "name": "an unrecognised format is recorded, not dropped",
+   "css": "src: url(a) format(\"bananas\")",
+   "want": [
+    "url a unknown 0 1"
+   ]
+  },
+  {
+   "name": "a tech hint is noted",
+   "css": "src: url(a) format(woff2) tech(variations)",
+   "want": [
+    "url a woff2 1 1"
+   ]
+  },
+  {
+   "name": "a list is in written order",
+   "css": "src: local(\"A\"), url(b.woff2) format(woff2), url(c.ttf)",
+   "want": [
+    "local A - 0 1",
+    "url b.woff2 woff2 0 1",
+    "url c.ttf - 0 1"
+   ]
+  },
+  {
+   "name": "format is case insensitive",
+   "css": "src: url(a) format(\"WOFF2\")",
+   "want": [
+    "url a woff2 0 1"
+   ]
+  },
+  {
+   "name": "the function name is case insensitive",
+   "css": "src: LOCAL(\"A\")",
+   "want": [
+    "local A - 0 1"
+   ]
+  },
+  {
+   "name": "a comma inside a local does not split the list",
+   "css": "src: local(\"A, B\"), url(c)",
+   "want": [
+    "local A, B - 0 1",
+    "url c - 0 1"
+   ]
+  },
+  {
+   "name": "an empty local is not a source",
+   "css": "src: local()",
+   "want": [
+    "local - - 0 0"
+   ]
+  },
+  {
+   "name": "two urls in one source is an error for that source",
+   "css": "src: url(a) url(b)",
+   "want": [
+    "url a - 0 0"
+   ]
+  },
+  {
+   "name": "a bare keyword where a source goes is an error",
+   "css": "src: nonsense",
+   "want": [
+    "none - - 0 0"
+   ]
+  },
+  {
+   "name": "and only for that source",
+   "css": "src: nonsense, url(b)",
+   "want": [
+    "none - - 0 0",
+    "url b - 0 1"
+   ]
+  },
+  {
+   "name": "woff and woff2 are told apart by length",
+   "css": "src: url(a) format(\"woff\"), url(b) format(\"woff2\")",
+   "want": [
+    "url a woff 0 1",
+    "url b woff2 0 1"
+   ]
+  }
+ ]
+}

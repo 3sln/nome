@@ -27,7 +27,7 @@
                                     ct-integer name-cp name-next]]
             [nome.propname :refer [property-row dashed]]
             [nome.sheet :refer [decl-at decl-count df-name df-prop df-value
-                                df-value-end prune]]
+                                df-value-end prune rf-kind rk-at rule-at df-owner]]
             [nome.grammar :refer [gram-at gram-name-byte gram-entry gram-term
                                   gram-range prop-grammar-at]]
             [nome.cssvalues :refer [one number-value unit-kind lk-none
@@ -1254,7 +1254,7 @@
     (return (check-value work accs vals flags mprog mops mstack mctx b toks 0
                          (cells-len toks) row))))
 
-(defn ^I32 decl-keeps [^:mut ^Cells work ^:mut ^Cells accs ^:mut ^Cells vals
+(defn ^I32 decl-keeps [^Cells rules ^:mut ^Cells work ^:mut ^Cells accs ^:mut ^Cells vals
                        ^:mut ^Cells flags ^:mut ^Cells mprog ^:mut ^Cells mops
                        ^:mut ^Cells mstack ^:mut ^Cells mctx ^Blob b
                        ^Cells toks ^Cells decls ^I32 d]
@@ -1268,12 +1268,30 @@
   (comment "with no row is a name CSS has not got, and the two cases have to")
   (comment "be told apart or every `--foo` would go with them.")
   (comment "")
+  (comment "AND A DESCRIPTOR IS KEPT, which is the third case and was")
+  (comment "missing. A declaration inside an AT-RULE is not a property at")
+  (comment "all -- `src`, `unicode-range`, `ascent-override`, `size-adjust`,")
+  (comment "`system`, `inherits` are descriptors, and the property table has")
+  (comment "none of them because they are not properties. So every one was")
+  (comment "read as an unknown property and dropped, which emptied every")
+  (comment "`@font-face` in every stylesheet nome has ever parsed.")
+  (comment "")
+  (comment "THE RULE IS THE OWNER'S KIND and nothing finer: every at-rule in")
+  (comment "CSS whose body is declarations carries descriptors, and a style")
+  (comment "rule nested inside `@media` is still `rk-style`, so its")
+  (comment "declarations are still properties. Which descriptor grammar")
+  (comment "applies is the at-rule's own question and nome does not ask it")
+  (comment "yet -- so this is the same `cannot say is kept` rule as below,")
+  (comment "reached one step earlier.")
+  (comment "")
   (comment "AND `cannot say` IS KEPT. `vr-unknown` means the grammar reached")
   (comment "a terminal nome cannot decide, or the value has a `var()` in it")
   (comment "and has no value yet. Dropping a declaration nome cannot fault")
   (comment "would be nome deciding it by silence.")
   (let [^I32 name (decl-at decls d (df-name))]
     (if (== (dashed b toks name) 1)
+      (return 1))
+    (if (== (rule-at rules (decl-at decls d (df-owner)) (rf-kind)) (rk-at))
       (return 1))
     (let [^I32 row (decl-at decls d (df-prop))]
       (if (< row 0)
@@ -1307,8 +1325,8 @@
   (let [^I32 n (decl-count decls)
         ^:mut ^I32 d 0]
     (while (< d n)
-      (do (cells-push keep (decl-keeps work accs vals flags mprog mops mstack
-                                       mctx b toks decls d))
+      (do (cells-push keep (decl-keeps rules work accs vals flags mprog mops
+                                       mstack mctx b toks decls d))
           (set d (+ d 1)))))
   (prune rules decls keep)
   (return 0))
