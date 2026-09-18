@@ -373,6 +373,20 @@
   :accessors {^I32 attr-case-count [^I32 ignored]
               ^I32 attr-case-at [^I32 ignored ^I32 i ^I32 f]})
 
+(defdata ^:pub heading-attr-bytes
+  :emitter kin.lang/flat-array
+  :data [104 101 97 100 105 110 103 111 102 102 115 101 116 104 101 97
+         100 105 110 103 114 101 115 101 116]
+  :accessors {^I32 heading-attr-byte-count [^I32 ignored]
+              ^I32 heading-attr-raw [^I32 ignored ^I32 i]})
+
+(defdata ^:pub heading-attr-rows
+  :emitter kin.lang/flat-array
+  :stride 2
+  :data [0 13 13 12]
+  :accessors {^I32 heading-attr-count [^I32 ignored]
+              ^I32 heading-attr-at [^I32 ignored ^I32 i ^I32 f]})
+
 (defdata ^:pub shadow-attr-bytes
   :emitter kin.lang/flat-array
   :data [115 104 97 100 111 119 114 111 111 116 109 111 100 101 115 104
@@ -459,6 +473,35 @@
         (if (< c 0)
           (set hi mid)
           (set lo (+ mid 1)))))
+    (return -1)))
+
+(defn ^:pub ^I32 ha-offset [] (return 0))
+(defn ^:pub ^I32 ha-reset [] (return 1))
+
+(defn ^:pub ^I32 heading-attr-id [^Cells text ^I32 at ^I32 span]
+  (comment "Which of HTML's two heading-level attributes this ARENA name is,")
+  (comment "or -1. A linear scan over two rows, like `shadow-attr-id` over")
+  (comment "six -- but over a `Cells` rather than a `Blob`, because a")
+  (comment "selector is asked about a parsed document and not about input.")
+  (comment "")
+  (comment "LOWERCASED ON BOTH SIDES, as `attr-case-cmp` is: the parser")
+  (comment "lowercases an HTML attribute name already, and a comparison that")
+  (comment "relied on that would be a comparison that breaks the day")
+  (comment "something else puts a name in the arena.")
+  (let [^:mut ^I32 r 0]
+    (while (< r 2)
+      (do (if (== (heading-attr-at 0 r 1) span)
+            (let [^I32 off (heading-attr-at 0 r 0)
+                  ^:mut ^I32 k 0
+                  ^:mut ^I32 same 1]
+              (while (< k span)
+                (do (if (!= (ascii-lower (cells-at text (+ at k)))
+                            (heading-attr-raw 0 (+ off k)))
+                      (set same 0))
+                    (set k (+ k 1))))
+              (if (== same 1)
+                (return r))))
+          (set r (+ r 1))))
     (return -1)))
 
 (defn ^:pub ^I32 tag-name-at [^I32 tag ^I32 k]

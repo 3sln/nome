@@ -741,6 +741,16 @@ var AttrCaseRows [118]int32 = [118]int32{
 	689, 10,
 }
 
+var HeadingAttrBytes [25]int32 = [25]int32{
+	104, 101, 97, 100, 105, 110, 103, 111, 102, 102, 115, 101, 116, 104, 101, 97,
+	100, 105, 110, 103, 114, 101, 115, 101, 116,
+}
+
+var HeadingAttrRows [4]int32 = [4]int32{
+	0, 13,
+	13, 12,
+}
+
 var ShadowAttrBytes [133]int32 = [133]int32{
 	115, 104, 97, 100, 111, 119, 114, 111, 111, 116, 109, 111, 100, 101, 115, 104,
 	97, 100, 111, 119, 114, 111, 111, 116, 100, 101, 108, 101, 103, 97, 116, 101,
@@ -859,6 +869,45 @@ func AttrCaseFind(text *port.Cells, at int32, span int32) int32 {
 		} else {
 			lo = mid + 1
 		}
+	}
+	return -1
+}
+
+func HaOffset() int32 {
+	return 0
+}
+
+func HaReset() int32 {
+	return 1
+}
+
+func HeadingAttrId(text *port.Cells, at int32, span int32) int32 {
+	// Which of HTML's two heading-level attributes this ARENA name is,
+	// or -1. A linear scan over two rows, like `shadow-attr-id` over
+	// six -- but over a `Cells` rather than a `Blob`, because a
+	// selector is asked about a parsed document and not about input.
+	//
+	// LOWERCASED ON BOTH SIDES, as `attr-case-cmp` is: the parser
+	// lowercases an HTML attribute name already, and a comparison that
+	// relied on that would be a comparison that breaks the day
+	// something else puts a name in the arena.
+	var r int32 = 0
+	for r < 2 {
+		if HeadingAttrRows[r*2+1] == span {
+			var off int32 = HeadingAttrRows[r*2+0]
+			var k int32 = 0
+			var same int32 = 1
+			for k < span {
+				if asciiLower(port.CellsAt(text, at+k)) != HeadingAttrBytes[off+k] {
+					same = 0
+				}
+				k += 1
+			}
+			if same == 1 {
+				return r
+			}
+		}
+		r += 1
 	}
 	return -1
 }

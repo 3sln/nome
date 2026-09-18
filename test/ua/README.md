@@ -6,7 +6,7 @@ renders, `<div>` is inline, `<li>` is not a list item, and the box tree is
 one long run of text. Every other gap in this engine makes an answer worse;
 this one made it meaningless, which is why the roadmap put it first in P3.
 
-`bb ua` exits non-zero on any failure. 13 cases and 19 accounted deferrals.
+`bb ua` exits non-zero on any failure. 22 cases and 10 accounted deferrals.
 
 ## Where the sheet comes from
 
@@ -67,7 +67,7 @@ would report eighteen dropped at-rules the spec never wrote.
 
 **The shape**, printed every run: the sheet's size, its rule and declaration
 counts, and how many of its style rules carry a selector nome could not
-compile. 10086 bytes, 122 rules, 119 of them style rules, 19 unparsed, 182
+compile. 10086 bytes, 122 rules, 119 of them style rules, 10 unparsed, 182
 declarations.
 
 A style rule nome could not compile a selector for has `rf-sel` of -1 and
@@ -81,36 +81,69 @@ than believed.
 list is a new gap and fails; a listed selector that parses is a deferral that
 has been fixed and also fails, so that the list cannot outlive its causes.
 
-**The cascade**: thirteen documents built from a default config, each row
-every element's computed `display`. That is the plumbing question — a sheet
-that did not arrive looks exactly like a sheet that arrived and said nothing,
-and `display` is the property whose absence is loudest.
+**The cascade**: twenty-two documents built from a default config, each row
+every element's computed value for one property. That is the plumbing
+question — a sheet that did not arrive looks exactly like a sheet that
+arrived and said nothing — and the property is `display` for most of them,
+because `display`'s absence is the loudest.
 
-## The one deferral that changes an ordinary document
+**Two rows are about the sheet's ORIGIN and not its content**, and they exist
+because a gate without them cannot tell a user-agent sheet from an author
+sheet that happens to come first: every rule in it wins against nothing
+either way. The sheet says `marquee { overflow: hidden !important }`, an
+author says `marquee { overflow: visible !important }`, and only the origin
+decides — user-agent important beats author important, so `hidden` wins.
+Moving the sheet to the author origin flips it, which is exactly the mutation
+the row is for.
 
-`:heading`. It appears in `article, aside, :heading, hgroup, nav, section {
-display: block }`, and because an invalid selector in a list invalidates the
-whole list, `<section>`, `<article>`, `<aside>`, `<nav>` and `<hgroup>` lose
-their `display: block` along with the headings. The corpus records that
-plainly — `section=inline article=inline … h1=inline` — rather than leaving it
-out, because a row that states the gap flips to `block` the day the gap
-closes and a missing row does not.
+## Heading levels, which are the sheet's own arithmetic
 
-Selectors 5 defines `:heading` and `:heading(<An+B>#)`; HTML defines the
-level, as the digit in `h1`–`h6` plus a `headingoffset`/`headingreset`
-ancestor walk, clamped to 9. `:heading(6, 7, 8, 9)` needs the list form,
-which no op in `nome.selectors` has a shape for yet. P3.1 has the item.
+`:heading` and `:heading(<level>#)` are Selectors 5 §8; the LEVEL is HTML's,
+and it is not the digit in the name. `getting an element's computed heading
+level` is the digit in `h1`–`h6` plus `getting an element's computed heading
+offset` — a walk of the inclusive ancestors adding each `headingoffset` and
+stopping at the first `headingreset` — clamped to nine. An element that is
+not one of those six has no level at all, which `heading-level` answers as 0,
+and a level is never 0, so `:heading` and `:heading(n)` are both false for it
+without a case of their own.
 
-The other seventeen are pseudo-classes and pseudo-elements a print engine
-cannot answer at all — `:modal`, `:popover-open`, `:autofill`,
-`:focus-visible`, `::backdrop`, `::file-selector-button` — plus `:dir()`,
-which needs a directionality nome computes nowhere and which P3.6 is where it
-would be computed. `unicode-bidi: isolate` is lost with it and nothing reads
-`unicode-bidi` yet.
+Six cases read `font-size`, because the sheet's own rules are the readout:
+`:heading(1)` sets `2.00em`, `:heading(2)` `1.50em`, down to
+`:heading(6, 7, 8, 9)` at `0.67em`. So the level a document computes comes
+back as a length, through the sheet, and the whole path is under test at
+once:
+
+| markup | level | `font-size` |
+| --- | --- | --- |
+| `<h2>` | 2 | `1.50em` |
+| `<article headingoffset=1><h1>` | 2 | `1.50em` |
+| `<article headingoffset=1><section headingoffset=1><h1>` | 3 | `1.17em` |
+| `<article headingoffset=1><div headingreset><h1>` | 1 | `2.00em` |
+| `<div headingoffset=8><h6>` | 9 (from 14) | `0.67em` |
+| `<article headingoffset=x><h1>` | 1 | `2.00em` |
+
+The clamp row is the one worth reading twice: without the clamp the level is
+14, which `:heading(6, 7, 8, 9)` does not list, so the `<h6>` would come back
+`medium` and not `0.67em`. The row proves the clamp rather than merely
+agreeing with it.
+
+**The shadow boundary needs no case.** HTML says to step from a node whose
+parent is a shadow root to that root's *host*; in this arena a shadow root's
+parent IS its host, so a plain parent walk crosses the boundary already and
+the root contributes nothing because it is not an element.
 
 ## What this found
 
-`<dl><dt>t</dt><dd>d</dd></dl>` lost its `<dd>`. nome had a handler for
+Three things, none of them about the sheet.
+
+**`:is(table, thead, tbody, tfoot, tr) > form` beat an author's
+`table > form`** whichever order the two were written in. A functional
+pseudo's argument is compiled inline after its length and the specificity
+walk stopped at an `op-end`, so it counted everything after the pseudo twice
+— see `test/selectors/README.md`. The sheet is full of that shape and
+§17's own examples have none of it.
+
+**`<dl><dt>t</dt><dd>d</dd></dl>` lost its `<dd>`.** nome had a handler for
 `</li>` and none for `</dd>` and `</dt>`, so those two fell through to the
 generic special-element branch, which generates implied end tags with a `but`
 of -1 — and `dd` and `dt` are themselves implied-end-tag elements, so `</dt>`
@@ -122,12 +155,17 @@ there. That emptied the stack down past the `dl`.
 it: 1960 WPT tree-construction rows and 7021 html5lib tokenizer rows, and the
 shape that breaks is the one a person writes by hand.
 
+**An engine-gate fixture had recorded the sheet's absence as a fact.** It
+asked for a `<p>`'s `display` and wanted `inline`, which was the right answer
+only while nothing declared one. It asks for `visibility` now — a property
+the sheet does not mention on a `p` — so it asks what it meant to ask.
+
 ## What it does not cover
 
-- **What the declarations mean.** `bb ua` reads `display` and no other
-  property, because `display` is the only one anything downstream consumes
-  yet. The sheet carries 182 declarations and the box tree reads about
-  twenty of them.
+- **What most of the declarations mean.** `bb ua` reads `display`,
+  `font-size` and `overflow`, because those are the ones something
+  downstream consumes or the ones that read a level back. The sheet carries
+  182 declarations and the box tree reads about twenty.
 - **The quirks sheet, the hints and the shadow sheets**, above.
 - **`@media (scripting)`**, which the sheet uses to hide `<noscript>`. SPEC
   4 has no script, so the condition is false and `<noscript>` renders — which

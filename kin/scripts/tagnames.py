@@ -213,10 +213,21 @@ SHADOW_ATTRS = [
     "shadowrootcustomelementregistry",
 ]
 
+# The two attributes HTML's heading level reads. A table for the same reason
+# the six above are a table, and for one more: they are 13 and 12 bytes, and
+# the literal comparison every other attribute name in this project uses
+# takes eight.
+HEADING_ATTRS = ["headingoffset", "headingreset"]
+
 shblob, shrows = [], []
 for a in SHADOW_ATTRS:
     shrows.append((len(shblob), len(a)))
     shblob.extend(a.encode("ascii"))
+
+hdblob, hdrows = [], []
+for a in HEADING_ATTRS:
+    hdrows.append((len(hdblob), len(a)))
+    hdblob.extend(a.encode("ascii"))
 
 attrblob, attrrows = [], []
 for a in ATTR_CASE:
@@ -560,6 +571,19 @@ print(f''';; The element names tree construction names -- all {len(names)} of th
   :accessors {{^I32 attr-case-count [^I32 ignored]
               ^I32 attr-case-at [^I32 ignored ^I32 i ^I32 f]}})
 
+(defdata ^:pub heading-attr-bytes
+  :emitter kin.lang/flat-array
+  :data [{flat(hdblob)}]
+  :accessors {{^I32 heading-attr-byte-count [^I32 ignored]
+              ^I32 heading-attr-raw [^I32 ignored ^I32 i]}})
+
+(defdata ^:pub heading-attr-rows
+  :emitter kin.lang/flat-array
+  :stride 2
+  :data [{flat([x for r in hdrows for x in r], per=16)}]
+  :accessors {{^I32 heading-attr-count [^I32 ignored]
+              ^I32 heading-attr-at [^I32 ignored ^I32 i ^I32 f]}})
+
 (defdata ^:pub shadow-attr-bytes
   :emitter kin.lang/flat-array
   :data [{flat(shblob)}]
@@ -638,6 +662,35 @@ print(f''';; The element names tree construction names -- all {len(names)} of th
         (if (< c 0)
           (set hi mid)
           (set lo (+ mid 1)))))
+    (return -1)))
+
+(defn ^:pub ^I32 ha-offset [] (return 0))
+(defn ^:pub ^I32 ha-reset [] (return 1))
+
+(defn ^:pub ^I32 heading-attr-id [^Cells text ^I32 at ^I32 span]
+  (comment "Which of HTML's two heading-level attributes this ARENA name is,")
+  (comment "or -1. A linear scan over two rows, like `shadow-attr-id` over")
+  (comment "six -- but over a `Cells` rather than a `Blob`, because a")
+  (comment "selector is asked about a parsed document and not about input.")
+  (comment "")
+  (comment "LOWERCASED ON BOTH SIDES, as `attr-case-cmp` is: the parser")
+  (comment "lowercases an HTML attribute name already, and a comparison that")
+  (comment "relied on that would be a comparison that breaks the day")
+  (comment "something else puts a name in the arena.")
+  (let [^:mut ^I32 r 0]
+    (while (< r 2)
+      (do (if (== (heading-attr-at 0 r 1) span)
+            (let [^I32 off (heading-attr-at 0 r 0)
+                  ^:mut ^I32 k 0
+                  ^:mut ^I32 same 1]
+              (while (< k span)
+                (do (if (!= (ascii-lower (cells-at text (+ at k)))
+                            (heading-attr-raw 0 (+ off k)))
+                      (set same 0))
+                    (set k (+ k 1))))
+              (if (== same 1)
+                (return r))))
+          (set r (+ r 1))))
     (return -1)))
 
 (defn ^:pub ^I32 tag-name-at [^I32 tag ^I32 k]

@@ -53,6 +53,9 @@ public final class Selectors {
     public static int opPart() {
         return 15;
     }
+    public static int opLevels() {
+        return 16;
+    }
     public static int atExists() {
         return 0;
     }
@@ -173,6 +176,9 @@ public final class Selectors {
     public static int psDefined() {
         return 33;
     }
+    public static int psHeading() {
+        return 34;
+    }
     public static int opWidth(nome.Port.Cells prog, int at) {
         // How many cells the instruction at `at` occupies.
         int op = nome.Port.cellsAt(prog, at);
@@ -210,6 +216,9 @@ public final class Selectors {
             return 3 + nome.Port.cellsAt(prog, at + 2);
         }
         if (op == opPart()) {
+            return 2 + nome.Port.cellsAt(prog, at + 1);
+        }
+        if (op == opLevels()) {
             return 2 + nome.Port.cellsAt(prog, at + 1);
         }
         return 2;
@@ -660,6 +669,9 @@ public final class Selectors {
         if (nameIs(b, toks, i, 4, 108, 97, 110, 103, -1, -1, -1, -1) == 1) {
             return psLang();
         }
+        if (nameIs(b, toks, i, 7, 104, 101, 97, 100, 105, 110, 103, -1) == 1) {
+            return psHeading();
+        }
         return 0;
     }
     public static int elementCode(byte[] b, nome.Port.Cells toks, int i) {
@@ -1008,7 +1020,58 @@ public final class Selectors {
         if (fcode == psLang()) {
             return langArg(out, toks, i + 3, shut);
         }
+        if (fcode == psHeading()) {
+            return levelsArg(out, b, toks, i + 3, shut);
+        }
         return -1;
+    }
+    public static int levelsArg(nome.Port.Cells out, byte[] b, nome.Port.Cells toks, int i, int shut) {
+        // `:heading(<level>#)` -- one or more INTEGERS separated by commas,
+        // where Selectors 5 8 spells a level as a number token whose type
+        // flag is integer. So `:heading(1.5)` and `:heading(n)` are
+        // refusals, and `:heading()` is one too.
+        // 
+        // A COMMA-SEPARATED LIST, unlike `::part(a b)`'s whitespace-
+        // separated one: the two have the same arena shape and different
+        // grammars, and reading either with the other's separator accepts
+        // what the spec refuses.
+        nome.Port.cellsPush(out, opLevels());
+        int slot = nome.Port.cellsLen(out);
+        int count = 0;
+        int at = nospace(toks, i, shut);
+        int want = 1;
+        nome.Port.cellsPush(out, 0);
+        while (at < shut) {
+            if (want == 0) {
+                if (nome.Port.cellsAt(toks, at) != Csstokens.ctComma()) {
+                    return -1;
+                }
+                want = 1;
+                at = nospace(toks, at + 3, shut);
+            } else {
+                if (nome.Port.cellsAt(toks, at) != Csstokens.ctNumber()) {
+                    return -1;
+                }
+                if (isIntegerTok(toks, at, shut) == 0) {
+                    return -1;
+                }
+                nome.Port.cellsPush(out, digitsValue(b, nome.Port.cellsAt(toks, at + 1), nome.Port.cellsAt(toks, at + 2)));
+                count += 1;
+                want = 0;
+                at = nospace(toks, at + 3, shut);
+            }
+        }
+        if (want == 1) {
+            return -1;
+        }
+        if (count == 0) {
+            return -1;
+        }
+        nome.Port.cellsSet(out, slot, count);
+        if (shut >= nome.Port.cellsLen(toks)) {
+            return shut;
+        }
+        return shut + 3;
     }
     public static int partArg(nome.Port.Cells out, nome.Port.Cells toks, int i, int shut) {
         // `::part(a b)` -- one or more identifiers, and NOT a selector.
@@ -2029,6 +2092,12 @@ public final class Selectors {
         if (code == psDefined()) {
             return Registry.defined(reg, nodes, text, el);
         }
+        if (code == psHeading()) {
+            if (headingLevel(nodes, attrs, text, el) > 0) {
+                return 1;
+            }
+            return 0;
+        }
         if (code == psEmpty()) {
             return isEmpty(nodes, el);
         }
@@ -2103,6 +2172,180 @@ public final class Selectors {
             return 0;
         }
         return 0;
+    }
+    public static int headingLevel(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el) {
+        // HTML's COMPUTED HEADING LEVEL: the digit in `h1`-`h6`, plus the
+        // computed heading offset, clamped to nine. Answers 0 for an
+        // element that has no level at all, which is every element that is
+        // not one of those six -- HTML asserts the level is non-zero
+        // before it adds the offset, and 0 is the answer that makes
+        // `:heading` and `:heading(n)` both false without a case of their
+        // own, since a level is never 0.
+        int base = headingBase(nodes, el);
+        if (base == 0) {
+            return 0;
+        }
+        int lv = base + headingOffset(nodes, attrs, text, el);
+        if (lv > 9) {
+            return 9;
+        }
+        return lv;
+    }
+    public static int headingBase(nome.Port.Cells nodes, int el) {
+        // The digit in the name, for an HTML `h1` through `h6`, or 0.
+        if (htmlElement(nodes, el) == 0) {
+            return 0;
+        }
+        int t = Dom.nodeAt(nodes, el, Dom.nfTag());
+        if (t == Tags.tagH1()) {
+            return 1;
+        }
+        if (t == Tags.tagH2()) {
+            return 2;
+        }
+        if (t == Tags.tagH3()) {
+            return 3;
+        }
+        if (t == Tags.tagH4()) {
+            return 4;
+        }
+        if (t == Tags.tagH5()) {
+            return 5;
+        }
+        if (t == Tags.tagH6()) {
+            return 6;
+        }
+        return 0;
+    }
+    public static int headingOffset(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el) {
+        // HTML's COMPUTED HEADING OFFSET: walk the inclusive ancestors,
+        // adding each `headingoffset` and stopping at the first
+        // `headingreset`. Never negative.
+        // 
+        // THE SHADOW BOUNDARY NEEDS NO CASE HERE. HTML says to step from a
+        // node whose parent is a shadow root to that root's HOST, and in
+        // this arena a shadow root's parent IS its host -- so a plain
+        // parent walk crosses the boundary already, and the root itself
+        // contributes nothing because it is not an element. Writing the
+        // case would be writing it twice.
+        int at = el;
+        int total = 0;
+        int more = 1;
+        while (more == 1) {
+            if (at < 0) {
+                more = 0;
+            } else {
+                if (htmlElement(nodes, at) == 1) {
+                    int v = headingAttrValue(nodes, attrs, text, at, Tags.haOffset());
+                    if (v >= 0) {
+                        total += v;
+                    }
+                    if (hasHeadingAttr(nodes, attrs, text, at, Tags.haReset()) == 1) {
+                        more = 0;
+                    }
+                }
+                if (more == 1) {
+                    at = Dom.nodeAt(nodes, at, Dom.nfParent());
+                }
+            }
+        }
+        return total;
+    }
+    public static int htmlElement(nome.Port.Cells nodes, int n) {
+        // An element in the HTML namespace, which is what HTML's algorithms
+        // mean by "is an HTML element" -- and the qualification matters
+        // twice here: an `<svg h1>` is not a heading, and a `headingoffset`
+        // on a foreign element is not read. The tag table is shared between
+        // the namespaces, so the tag alone cannot say.
+        if (Dom.nodeAt(nodes, n, Dom.nfKind()) != Dom.nkElement()) {
+            return 0;
+        }
+        if (Dom.nodeAt(nodes, n, Dom.nfNs()) != Dom.nsHtml()) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int hasHeadingAttr(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el, int which) {
+        // Is that heading attribute present? `headingreset` is a BOOLEAN
+        // attribute, so its presence is the whole answer and its value is
+        // not read at all.
+        int at = Dom.nodeAt(nodes, el, Dom.nfAttrs());
+        while (at >= 0) {
+            if (Tags.headingAttrId(text, Dom.attrAt(attrs, at, Dom.afName()), Dom.attrAt(attrs, at, Dom.afNameSpan())) == which) {
+                return 1;
+            }
+            at = Dom.attrAt(attrs, at, Dom.afNext());
+        }
+        return 0;
+    }
+    public static int headingAttrValue(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el, int which) {
+        // That attribute's value by HTML's RULES FOR PARSING NON-NEGATIVE
+        // INTEGERS, or -1 for absent and for a value those rules refuse.
+        // 
+        // -1 AND NOT 0, because the two are different: HTML says to leave
+        // the running offset alone when the parse fails, and adding zero
+        // is only the same answer by accident of this being addition.
+        int at = Dom.nodeAt(nodes, el, Dom.nfAttrs());
+        while (at >= 0) {
+            if (Tags.headingAttrId(text, Dom.attrAt(attrs, at, Dom.afName()), Dom.attrAt(attrs, at, Dom.afNameSpan())) == which) {
+                return nonNegativeInteger(text, Dom.attrAt(attrs, at, Dom.afValue()), Dom.attrAt(attrs, at, Dom.afValueSpan()));
+            }
+            at = Dom.attrAt(attrs, at, Dom.afNext());
+        }
+        return -1;
+    }
+    public static int nonNegativeInteger(nome.Port.Cells text, int at, int span) {
+        // HTML's rules for parsing non-negative integers, as much of them
+        // as an attribute in this arena can need: leading ASCII
+        // whitespace, then one or more digits. No digits is an error, and
+        // so is a sign -- the rules allow `+` for the SIGNED form and a
+        // non-negative one has none.
+        // 
+        // A TRAILING TAIL IS NOT AN ERROR: the rules stop at the first
+        // non-digit and answer what they have, so `3px` is three. Refusing
+        // it would be inventing a rule.
+        // 
+        // AND IT SATURATES rather than overflowing. A level is clamped to
+        // nine a moment later, so a `headingoffset` of ten digits is the
+        // same answer as one of two -- but an i32 that wrapped could make
+        // it NEGATIVE, and a negative offset would lower a level, which is
+        // the one thing the algorithm's "non-negative integer" forbids.
+        int end = at + span;
+        int i = at;
+        int seen = 0;
+        int v = 0;
+        int more = 1;
+        while (more == 1) {
+            if (i >= end) {
+                more = 0;
+            } else if (Csstokens.csSpace(nome.Port.cellsAt(text, i)) == 1) {
+                i += 1;
+            } else {
+                more = 0;
+            }
+        }
+        more = 1;
+        while (more == 1) {
+            if (i >= end) {
+                more = 0;
+            } else {
+                int c = nome.Port.cellsAt(text, i);
+                if (Csstokens.csDigit(c) == 1) {
+                    v = (v * 10) + (c - 48);
+                    if (v > 1000000) {
+                        v = 1000000;
+                    }
+                    seen = 1;
+                    i += 1;
+                } else {
+                    more = 0;
+                }
+            }
+        }
+        if (seen == 0) {
+            return -1;
+        }
+        return v;
     }
     public static int hasPlainAttr(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el, int a, int c, int d, int e, int f, int g, int h, int j) {
         // Is an attribute of this literal name present? Up to seven bytes,
@@ -2724,8 +2967,27 @@ public final class Selectors {
         if (op == opLang()) {
             return langMatches(nodes, attrs, text, b, toks, el, nome.Port.cellsAt(prog, i + 1));
         }
+        if (op == opLevels()) {
+            return levelsOp(nodes, attrs, text, prog, i, el);
+        }
         if (op == opSub()) {
             return subMatches(nodes, attrs, text, b, toks, prog, bounds, i, el, root, slotof, reg, scope);
+        }
+        return 0;
+    }
+    public static int levelsOp(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells prog, int i, int el) {
+        // `:heading(1, 2, 3)`: the element's heading level among the
+        // listed integers. An element with NO level matches none of them,
+        // which falls out of the comparison -- `heading-level` answers 0
+        // and a level is never 0 -- rather than needing a case.
+        int want = headingLevel(nodes, attrs, text, el);
+        int count = nome.Port.cellsAt(prog, i + 1);
+        int k = 0;
+        while (k < count) {
+            if (nome.Port.cellsAt(prog, (i + 2) + k) == want) {
+                return 1;
+            }
+            k += 1;
         }
         return 0;
     }
@@ -3044,6 +3306,9 @@ public final class Selectors {
                     }
                     if (op == opPart()) {
                         types += 1;
+                    }
+                    if (op == opLevels()) {
+                        classes += 1;
                     }
                     if (op == opPseudo()) {
                         if (isElementPseudo(nome.Port.cellsAt(prog, i + 1)) == 1) {

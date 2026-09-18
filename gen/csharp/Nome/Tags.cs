@@ -713,6 +713,14 @@ public static class Tags {
         673, 16,
         689, 10
     };
+    public static readonly int[] HeadingAttrBytes = new int[] {
+        104, 101, 97, 100, 105, 110, 103, 111, 102, 102, 115, 101, 116, 104, 101, 97,
+        100, 105, 110, 103, 114, 101, 115, 101, 116
+    };
+    public static readonly int[] HeadingAttrRows = new int[] {
+        0, 13,
+        13, 12
+    };
     public static readonly int[] ShadowAttrBytes = new int[] {
         115, 104, 97, 100, 111, 119, 114, 111, 111, 116, 109, 111, 100, 101, 115, 104,
         97, 100, 111, 119, 114, 111, 111, 116, 100, 101, 108, 101, 103, 97, 116, 101,
@@ -820,6 +828,42 @@ public static class Tags {
             } else {
                 lo = mid + 1;
             }
+        }
+        return -1;
+    }
+    public static int HaOffset() {
+        return 0;
+    }
+    public static int HaReset() {
+        return 1;
+    }
+    public static int HeadingAttrId(nome.Port.Cells text, int at, int span) {
+        // Which of HTML's two heading-level attributes this ARENA name is,
+        // or -1. A linear scan over two rows, like `shadow-attr-id` over
+        // six -- but over a `Cells` rather than a `Blob`, because a
+        // selector is asked about a parsed document and not about input.
+        // 
+        // LOWERCASED ON BOTH SIDES, as `attr-case-cmp` is: the parser
+        // lowercases an HTML attribute name already, and a comparison that
+        // relied on that would be a comparison that breaks the day
+        // something else puts a name in the arena.
+        int r = 0;
+        while (r < 2) {
+            if (HeadingAttrRows[r * 2 + 1] == span) {
+                int off = HeadingAttrRows[r * 2 + 0];
+                int k = 0;
+                int same = 1;
+                while (k < span) {
+                    if (AsciiLower(nome.Port.CellsAt(text, at + k)) != HeadingAttrBytes[off + k]) {
+                        same = 0;
+                    }
+                    k += 1;
+                }
+                if (same == 1) {
+                    return r;
+                }
+            }
+            r += 1;
         }
         return -1;
     }

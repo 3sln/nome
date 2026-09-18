@@ -710,6 +710,14 @@ pub static ATTR_CASE_ROWS: [i32; 118] = [
     673, 16,
     689, 10
 ];
+pub static HEADING_ATTR_BYTES: [i32; 25] = [
+    104, 101, 97, 100, 105, 110, 103, 111, 102, 102, 115, 101, 116, 104, 101, 97,
+    100, 105, 110, 103, 114, 101, 115, 101, 116
+];
+pub static HEADING_ATTR_ROWS: [i32; 4] = [
+    0, 13,
+    13, 12
+];
 pub static SHADOW_ATTR_BYTES: [i32; 133] = [
     115, 104, 97, 100, 111, 119, 114, 111, 111, 116, 109, 111, 100, 101, 115, 104,
     97, 100, 111, 119, 114, 111, 111, 116, 100, 101, 108, 101, 103, 97, 116, 101,
@@ -817,6 +825,42 @@ pub fn attr_case_find(text: &mut crate::port::Cells, at: i32, span: i32) -> i32 
         } else {
             lo = mid + 1;
         }
+    }
+    return -1;
+}
+pub fn ha_offset() -> i32 {
+    return 0;
+}
+pub fn ha_reset() -> i32 {
+    return 1;
+}
+pub fn heading_attr_id(text: &mut crate::port::Cells, at: i32, span: i32) -> i32 {
+    // Which of HTML's two heading-level attributes this ARENA name is,
+    // or -1. A linear scan over two rows, like `shadow-attr-id` over
+    // six -- but over a `Cells` rather than a `Blob`, because a
+    // selector is asked about a parsed document and not about input.
+    // 
+    // LOWERCASED ON BOTH SIDES, as `attr-case-cmp` is: the parser
+    // lowercases an HTML attribute name already, and a comparison that
+    // relied on that would be a comparison that breaks the day
+    // something else puts a name in the arena.
+    let mut r: i32 = 0;
+    while r < 2 {
+        if HEADING_ATTR_ROWS[(r * 2 + 1) as usize] == span {
+            let off: i32 = HEADING_ATTR_ROWS[(r * 2 + 0) as usize];
+            let mut k: i32 = 0;
+            let mut same: i32 = 1;
+            while k < span {
+                if ascii_lower(crate::port::cells_at(text, at + k)) != HEADING_ATTR_BYTES[(off + k) as usize] {
+                    same = 0;
+                }
+                k += 1;
+            }
+            if same == 1 {
+                return r;
+            }
+        }
+        r += 1;
     }
     return -1;
 }

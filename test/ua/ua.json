@@ -80,48 +80,48 @@
       "want": "html=block head=none style=none body=block marquee=inline-block meter=inline progress=inline"
     },
     {
-      "name": "sections and headings are inline, which is the :heading deferral",
+      "name": "sections and headings are blocks, which :heading is what makes true",
       "html": "<section><article>a</article><aside>s</aside><nav>n</nav><hgroup><h1>h</h1></hgroup></section><h6>6</h6>",
-      "want": "html=block head=none style=none body=block section=inline article=inline aside=inline nav=inline hgroup=inline h1=inline h6=inline"
+      "want": "html=block head=none style=none body=block section=block article=block aside=block nav=block hgroup=block h1=block h6=block"
+    },
+    {
+      "name": "a heading's level is the digit in its name",
+      "html": "<h1>1</h1><h2>2</h2><h3>3</h3><h4>4</h4><h5>5</h5><h6>6</h6>",
+      "prop": "font-size",
+      "want": "html=medium head=medium style=medium body=medium h1=2.00em h2=1.50em h3=1.17em h4=1.00em h5=0.83em h6=0.67em"
+    },
+    {
+      "name": "headingoffset raises the level of every descendant heading",
+      "html": "<article headingoffset=1><h1>a</h1></article>",
+      "prop": "font-size",
+      "want": "html=medium head=medium style=medium body=medium article=medium h1=1.50em"
+    },
+    {
+      "name": "and two of them add up",
+      "html": "<article headingoffset=1><section headingoffset=1><h1>a</h1></section></article>",
+      "prop": "font-size",
+      "want": "html=medium head=medium style=medium body=medium article=medium section=medium h1=1.17em"
+    },
+    {
+      "name": "headingreset stops the walk at itself",
+      "html": "<article headingoffset=1><div headingreset><h1>a</h1></div></article>",
+      "prop": "font-size",
+      "want": "html=medium head=medium style=medium body=medium article=medium div=medium h1=2.00em"
+    },
+    {
+      "name": "a level is clamped to nine",
+      "html": "<div headingoffset=8><h6>a</h6></div>",
+      "prop": "font-size",
+      "want": "html=medium head=medium style=medium body=medium div=medium h6=0.67em"
+    },
+    {
+      "name": "an unparseable headingoffset is ignored, not zero",
+      "html": "<article headingoffset=x><h1>a</h1></article><article headingoffset><h2>b</h2></article>",
+      "prop": "font-size",
+      "want": "html=medium head=medium style=medium body=medium article=medium h1=2.00em article=medium h2=1.50em"
     }
   ],
   "unparsed": [
-    {
-      "selector": "article, aside, :heading, hgroup, nav, section",
-      "because": "`:heading` -- `nome.selectors` has no code for it, so `pseudo-code` answers 0 and the whole selector list is invalid. This is the ONE unparsed rule that changes an ordinary document: without it `<section>` and `<h1>` are inline boxes. Selectors 5 defines `:heading` and `:heading(<An+B>#)`; HTML defines the level, by tag digit plus a `headingoffset`/`headingreset` walk. P3.1 has the item"
-    },
-    {
-      "selector": ":heading",
-      "because": "as above -- this rule is `font-weight: bold` on every heading"
-    },
-    {
-      "selector": ":heading(1)",
-      "because": "as above -- heading margins and font sizes"
-    },
-    {
-      "selector": ":heading(2)",
-      "because": "as above"
-    },
-    {
-      "selector": ":heading(3)",
-      "because": "as above"
-    },
-    {
-      "selector": ":heading(4)",
-      "because": "as above"
-    },
-    {
-      "selector": ":heading(5)",
-      "because": "as above"
-    },
-    {
-      "selector": ":heading(6, 7, 8, 9)",
-      "because": "as above, and this one needs the LIST form: `:heading(<An+B>#)` is a comma-separated list, which no op in `nome.selectors` has a shape for"
-    },
-    {
-      "selector": "address, blockquote, center, div, figure, figcaption, footer, form, header, hr, legend, listing, main, p, plaintext, pre, summary, xmp, article, aside, :heading, hgroup, nav, search, section, table, caption, colgroup, col, thead, tbody, tfoot, tr, td, th, dir, dd, dl, dt, menu, ol, ul, li, bdi, output, [dir=ltr i], [dir=rtl i], [dir=auto i]",
-      "because": "`:heading` again, in the rule that sets `unicode-bidi: isolate`. Nothing reads `unicode-bidi` yet -- P3.6 is bidi -- so this rule's loss is not visible in a box tree, and it will be"
-    },
     {
       "selector": "[dir]:dir(ltr), bdi:dir(ltr), input[type=tel i]:dir(ltr)",
       "because": "`:dir()` -- an element's directionality is a computed thing HTML defines from the `dir` attribute, the `auto` heuristic and inheritance, and nome computes it nowhere. P3.6 is where it would be computed"

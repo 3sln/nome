@@ -76,6 +76,10 @@ func OpPart() int32 {
 	return 15
 }
 
+func OpLevels() int32 {
+	return 16
+}
+
 func AtExists() int32 {
 	return 0
 }
@@ -236,6 +240,10 @@ func PsDefined() int32 {
 	return 33
 }
 
+func PsHeading() int32 {
+	return 34
+}
+
 func opWidth(prog *port.Cells, at int32) int32 {
 	// How many cells the instruction at `at` occupies.
 	var op int32 = port.CellsAt(prog, at)
@@ -273,6 +281,9 @@ func opWidth(prog *port.Cells, at int32) int32 {
 		return 3 + port.CellsAt(prog, at+2)
 	}
 	if op == OpPart() {
+		return 2 + port.CellsAt(prog, at+1)
+	}
+	if op == OpLevels() {
 		return 2 + port.CellsAt(prog, at+1)
 	}
 	return 2
@@ -745,6 +756,9 @@ func PseudoCode(b []byte, toks *port.Cells, i int32) int32 {
 	if nameIs(b, toks, i, 4, 108, 97, 110, 103, -1, -1, -1, -1) == 1 {
 		return PsLang()
 	}
+	if nameIs(b, toks, i, 7, 104, 101, 97, 100, 105, 110, 103, -1) == 1 {
+		return PsHeading()
+	}
 	return 0
 }
 
@@ -1108,7 +1122,59 @@ func Pseudo(out *port.Cells, b []byte, toks *port.Cells, i int32, n int32, depth
 	if fcode == PsLang() {
 		return langArg(out, toks, i+3, shut)
 	}
+	if fcode == PsHeading() {
+		return levelsArg(out, b, toks, i+3, shut)
+	}
 	return -1
+}
+
+func levelsArg(out *port.Cells, b []byte, toks *port.Cells, i int32, shut int32) int32 {
+	// `:heading(<level>#)` -- one or more INTEGERS separated by commas,
+	// where Selectors 5 8 spells a level as a number token whose type
+	// flag is integer. So `:heading(1.5)` and `:heading(n)` are
+	// refusals, and `:heading()` is one too.
+	//
+	// A COMMA-SEPARATED LIST, unlike `::part(a b)`'s whitespace-
+	// separated one: the two have the same arena shape and different
+	// grammars, and reading either with the other's separator accepts
+	// what the spec refuses.
+	port.CellsPush(out, OpLevels())
+	var slot int32 = port.CellsLen(out)
+	var count int32 = 0
+	var at int32 = nospace(toks, i, shut)
+	var want int32 = 1
+	port.CellsPush(out, 0)
+	for at < shut {
+		if want == 0 {
+			if port.CellsAt(toks, at) != csstokens.CtComma() {
+				return -1
+			}
+			want = 1
+			at = nospace(toks, at+3, shut)
+		} else {
+			if port.CellsAt(toks, at) != csstokens.CtNumber() {
+				return -1
+			}
+			if isIntegerTok(toks, at, shut) == 0 {
+				return -1
+			}
+			port.CellsPush(out, digitsValue(b, port.CellsAt(toks, at+1), port.CellsAt(toks, at+2)))
+			count += 1
+			want = 0
+			at = nospace(toks, at+3, shut)
+		}
+	}
+	if want == 1 {
+		return -1
+	}
+	if count == 0 {
+		return -1
+	}
+	port.CellsSet(out, slot, count)
+	if shut >= port.CellsLen(toks) {
+		return shut
+	}
+	return shut + 3
 }
 
 func partArg(out *port.Cells, toks *port.Cells, i int32, shut int32) int32 {
@@ -2180,6 +2246,12 @@ func pseudoMatches(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []b
 	if code == PsDefined() {
 		return registry.Defined(reg, nodes, text, el)
 	}
+	if code == PsHeading() {
+		if HeadingLevel(nodes, attrs, text, el) > 0 {
+			return 1
+		}
+		return 0
+	}
 	if code == PsEmpty() {
 		return isEmpty(nodes, el)
 	}
@@ -2254,6 +2326,187 @@ func pseudoMatches(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []b
 		return 0
 	}
 	return 0
+}
+
+func HeadingLevel(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32) int32 {
+	// HTML's COMPUTED HEADING LEVEL: the digit in `h1`-`h6`, plus the
+	// computed heading offset, clamped to nine. Answers 0 for an
+	// element that has no level at all, which is every element that is
+	// not one of those six -- HTML asserts the level is non-zero
+	// before it adds the offset, and 0 is the answer that makes
+	// `:heading` and `:heading(n)` both false without a case of their
+	// own, since a level is never 0.
+	var base int32 = headingBase(nodes, el)
+	if base == 0 {
+		return 0
+	}
+	var lv int32 = base + headingOffset(nodes, attrs, text, el)
+	if lv > 9 {
+		return 9
+	}
+	return lv
+}
+
+func headingBase(nodes *port.Cells, el int32) int32 {
+	// The digit in the name, for an HTML `h1` through `h6`, or 0.
+	if htmlElement(nodes, el) == 0 {
+		return 0
+	}
+	var t int32 = dom.NodeAt(nodes, el, dom.NfTag())
+	if t == tags.TagH1() {
+		return 1
+	}
+	if t == tags.TagH2() {
+		return 2
+	}
+	if t == tags.TagH3() {
+		return 3
+	}
+	if t == tags.TagH4() {
+		return 4
+	}
+	if t == tags.TagH5() {
+		return 5
+	}
+	if t == tags.TagH6() {
+		return 6
+	}
+	return 0
+}
+
+func headingOffset(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32) int32 {
+	// HTML's COMPUTED HEADING OFFSET: walk the inclusive ancestors,
+	// adding each `headingoffset` and stopping at the first
+	// `headingreset`. Never negative.
+	//
+	// THE SHADOW BOUNDARY NEEDS NO CASE HERE. HTML says to step from a
+	// node whose parent is a shadow root to that root's HOST, and in
+	// this arena a shadow root's parent IS its host -- so a plain
+	// parent walk crosses the boundary already, and the root itself
+	// contributes nothing because it is not an element. Writing the
+	// case would be writing it twice.
+	var at int32 = el
+	var total int32 = 0
+	var more int32 = 1
+	for more == 1 {
+		if at < 0 {
+			more = 0
+		} else {
+			if htmlElement(nodes, at) == 1 {
+				var v int32 = headingAttrValue(nodes, attrs, text, at, tags.HaOffset())
+				if v >= 0 {
+					total += v
+				}
+				if hasHeadingAttr(nodes, attrs, text, at, tags.HaReset()) == 1 {
+					more = 0
+				}
+			}
+			if more == 1 {
+				at = dom.NodeAt(nodes, at, dom.NfParent())
+			}
+		}
+	}
+	return total
+}
+
+func htmlElement(nodes *port.Cells, n int32) int32 {
+	// An element in the HTML namespace, which is what HTML's algorithms
+	// mean by "is an HTML element" -- and the qualification matters
+	// twice here: an `<svg h1>` is not a heading, and a `headingoffset`
+	// on a foreign element is not read. The tag table is shared between
+	// the namespaces, so the tag alone cannot say.
+	if dom.NodeAt(nodes, n, dom.NfKind()) != dom.NkElement() {
+		return 0
+	}
+	if dom.NodeAt(nodes, n, dom.NfNs()) != dom.NsHtml() {
+		return 0
+	}
+	return 1
+}
+
+func hasHeadingAttr(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, which int32) int32 {
+	// Is that heading attribute present? `headingreset` is a BOOLEAN
+	// attribute, so its presence is the whole answer and its value is
+	// not read at all.
+	var at int32 = dom.NodeAt(nodes, el, dom.NfAttrs())
+	for at >= 0 {
+		if tags.HeadingAttrId(text, dom.AttrAt(attrs, at, dom.AfName()), dom.AttrAt(attrs, at, dom.AfNameSpan())) == which {
+			return 1
+		}
+		at = dom.AttrAt(attrs, at, dom.AfNext())
+	}
+	return 0
+}
+
+func headingAttrValue(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, which int32) int32 {
+	// That attribute's value by HTML's RULES FOR PARSING NON-NEGATIVE
+	// INTEGERS, or -1 for absent and for a value those rules refuse.
+	//
+	// -1 AND NOT 0, because the two are different: HTML says to leave
+	// the running offset alone when the parse fails, and adding zero
+	// is only the same answer by accident of this being addition.
+	var at int32 = dom.NodeAt(nodes, el, dom.NfAttrs())
+	for at >= 0 {
+		if tags.HeadingAttrId(text, dom.AttrAt(attrs, at, dom.AfName()), dom.AttrAt(attrs, at, dom.AfNameSpan())) == which {
+			return nonNegativeInteger(text, dom.AttrAt(attrs, at, dom.AfValue()), dom.AttrAt(attrs, at, dom.AfValueSpan()))
+		}
+		at = dom.AttrAt(attrs, at, dom.AfNext())
+	}
+	return -1
+}
+
+func nonNegativeInteger(text *port.Cells, at int32, span int32) int32 {
+	// HTML's rules for parsing non-negative integers, as much of them
+	// as an attribute in this arena can need: leading ASCII
+	// whitespace, then one or more digits. No digits is an error, and
+	// so is a sign -- the rules allow `+` for the SIGNED form and a
+	// non-negative one has none.
+	//
+	// A TRAILING TAIL IS NOT AN ERROR: the rules stop at the first
+	// non-digit and answer what they have, so `3px` is three. Refusing
+	// it would be inventing a rule.
+	//
+	// AND IT SATURATES rather than overflowing. A level is clamped to
+	// nine a moment later, so a `headingoffset` of ten digits is the
+	// same answer as one of two -- but an i32 that wrapped could make
+	// it NEGATIVE, and a negative offset would lower a level, which is
+	// the one thing the algorithm's "non-negative integer" forbids.
+	var end int32 = at + span
+	var i int32 = at
+	var seen int32 = 0
+	var v int32 = 0
+	var more int32 = 1
+	for more == 1 {
+		if i >= end {
+			more = 0
+		} else if csstokens.CsSpace(port.CellsAt(text, i)) == 1 {
+			i += 1
+		} else {
+			more = 0
+		}
+	}
+	more = 1
+	for more == 1 {
+		if i >= end {
+			more = 0
+		} else {
+			var c int32 = port.CellsAt(text, i)
+			if csstokens.CsDigit(c) == 1 {
+				v = (v * 10) + (c - 48)
+				if v > 1000000 {
+					v = 1000000
+				}
+				seen = 1
+				i += 1
+			} else {
+				more = 0
+			}
+		}
+	}
+	if seen == 0 {
+		return -1
+	}
+	return v
 }
 
 func hasPlainAttr(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, a int32, c int32, d int32, e int32, f int32, g int32, h int32, j int32) int32 {
@@ -2905,8 +3158,28 @@ func simpleMatches(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []b
 	if op == OpLang() {
 		return langMatches(nodes, attrs, text, b, toks, el, port.CellsAt(prog, i+1))
 	}
+	if op == OpLevels() {
+		return levelsOp(nodes, attrs, text, prog, i, el)
+	}
 	if op == OpSub() {
 		return subMatches(nodes, attrs, text, b, toks, prog, bounds, i, el, root, slotof, reg, scope)
+	}
+	return 0
+}
+
+func levelsOp(nodes *port.Cells, attrs *port.Cells, text *port.Cells, prog *port.Cells, i int32, el int32) int32 {
+	// `:heading(1, 2, 3)`: the element's heading level among the
+	// listed integers. An element with NO level matches none of them,
+	// which falls out of the comparison -- `heading-level` answers 0
+	// and a level is never 0 -- rather than needing a case.
+	var want int32 = HeadingLevel(nodes, attrs, text, el)
+	var count int32 = port.CellsAt(prog, i+1)
+	var k int32 = 0
+	for k < count {
+		if port.CellsAt(prog, (i+2)+k) == want {
+			return 1
+		}
+		k += 1
 	}
 	return 0
 }
@@ -3242,6 +3515,9 @@ func specificityTo(prog *port.Cells, at int32, stop int32) int32 {
 				}
 				if op == OpPart() {
 					types += 1
+				}
+				if op == OpLevels() {
+					classes += 1
 				}
 				if op == OpPseudo() {
 					if IsElementPseudo(port.CellsAt(prog, i+1)) == 1 {

@@ -381,10 +381,47 @@ func specificityPass(dir, filter, verbose string) (int, int) {
 		{":nth-child(even)", 0, 1, 0, "and so is `even`"},
 		{":nth-child(even) > p", 0, 1, 1,
 			"and nothing after the argument leaks into it either"},
+		// `:heading` AND `:heading()` ARE BOTH A CLASS, which Selectors 5
+		// §8 states for each of them separately -- so the levels the
+		// functional form lists add nothing, the way `::part()`'s names
+		// do not. `h1:heading(3)` is the spec's own example of the two
+		// halves being independent.
+		{":heading", 0, 1, 0, "the bare form is a class"},
+		{":heading(1)", 0, 1, 0, "and so is the functional one"},
+		{":heading(6, 7, 8, 9)", 0, 1, 0, "however many levels it lists"},
+		{"h1:heading(3)", 0, 1, 1, "a type and a class, and §8's example"},
+		{":heading > p", 0, 1, 1,
+			"and it is a class before a combinator too, which is D232's shape"},
 	} {
 		rows = append(rows, r)
 	}
+	// SHAPES THE GRAMMAR REFUSES, which the specificity pass is the only
+	// place that can ask about `:heading()`: WPT's corpus predates the
+	// pseudo-class and §17 does not work it. `<level>` is a number token
+	// whose type flag is integer and the list is comma-separated, so each
+	// of these breaks one of those two clauses.
+	refuse := []string{
+		":heading()", ":heading(1.5)", ":heading(n)", ":heading(1,)",
+		":heading(1 2)", ":heading(,1)",
+	}
 	pass, fail, held := 0, 0, 0
+	for _, sel := range refuse {
+		if filter != "" && !strings.Contains(sel, filter) {
+			continue
+		}
+		b := []byte(sel)
+		t := port.NewCells()
+		csstokens.CssTokenize(t, b)
+		if selectors.ParseSelector(port.NewCells(), b, t) < 0 {
+			pass++
+			continue
+		}
+		fail++
+		if verbose == "-v" {
+			fmt.Printf("    specificity: %q accepted, and the grammar refuses it\n",
+				sel)
+		}
+	}
 	for _, r := range rows {
 		if filter != "" && !strings.Contains(r.sel, filter) {
 			continue

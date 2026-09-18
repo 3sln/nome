@@ -55,6 +55,9 @@ pub fn op_lang() -> i32 {
 pub fn op_part() -> i32 {
     return 15;
 }
+pub fn op_levels() -> i32 {
+    return 16;
+}
 pub fn at_exists() -> i32 {
     return 0;
 }
@@ -175,6 +178,9 @@ pub fn ps_user_action() -> i32 {
 pub fn ps_defined() -> i32 {
     return 33;
 }
+pub fn ps_heading() -> i32 {
+    return 34;
+}
 pub(crate) fn op_width(prog: &mut crate::port::Cells, at: i32) -> i32 {
     // How many cells the instruction at `at` occupies.
     let op: i32 = crate::port::cells_at(prog, at);
@@ -212,6 +218,9 @@ pub(crate) fn op_width(prog: &mut crate::port::Cells, at: i32) -> i32 {
         return 3 + crate::port::cells_at(prog, at + 2);
     }
     if op == op_part() {
+        return 2 + crate::port::cells_at(prog, at + 1);
+    }
+    if op == op_levels() {
         return 2 + crate::port::cells_at(prog, at + 1);
     }
     return 2;
@@ -662,6 +671,9 @@ pub fn pseudo_code(b: &[u8], toks: &mut crate::port::Cells, i: i32) -> i32 {
     if name_is(b, toks, i, 4, 108, 97, 110, 103, -1, -1, -1, -1) == 1 {
         return ps_lang();
     }
+    if name_is(b, toks, i, 7, 104, 101, 97, 100, 105, 110, 103, -1) == 1 {
+        return ps_heading();
+    }
     return 0;
 }
 pub(crate) fn element_code(b: &[u8], toks: &mut crate::port::Cells, i: i32) -> i32 {
@@ -1010,7 +1022,58 @@ pub fn pseudo(mut out: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port
     if fcode == ps_lang() {
         return lang_arg(out, toks, i + 3, shut);
     }
+    if fcode == ps_heading() {
+        return levels_arg(out, b, toks, i + 3, shut);
+    }
     return -1;
+}
+pub(crate) fn levels_arg(mut out: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, i: i32, shut: i32) -> i32 {
+    // `:heading(<level>#)` -- one or more INTEGERS separated by commas,
+    // where Selectors 5 8 spells a level as a number token whose type
+    // flag is integer. So `:heading(1.5)` and `:heading(n)` are
+    // refusals, and `:heading()` is one too.
+    // 
+    // A COMMA-SEPARATED LIST, unlike `::part(a b)`'s whitespace-
+    // separated one: the two have the same arena shape and different
+    // grammars, and reading either with the other's separator accepts
+    // what the spec refuses.
+    crate::port::cells_push(out, op_levels());
+    let slot: i32 = crate::port::cells_len(out);
+    let mut count: i32 = 0;
+    let mut at: i32 = nospace(toks, i, shut);
+    let mut want: i32 = 1;
+    crate::port::cells_push(out, 0);
+    while at < shut {
+        if want == 0 {
+            if crate::port::cells_at(toks, at) != ct_comma() {
+                return -1;
+            }
+            want = 1;
+            at = nospace(toks, at + 3, shut);
+        } else {
+            if crate::port::cells_at(toks, at) != ct_number() {
+                return -1;
+            }
+            if is_integer_tok(toks, at, shut) == 0 {
+                return -1;
+            }
+            crate::port::cells_push(out, digits_value(b, crate::port::cells_at(toks, at + 1), crate::port::cells_at(toks, at + 2)));
+            count += 1;
+            want = 0;
+            at = nospace(toks, at + 3, shut);
+        }
+    }
+    if want == 1 {
+        return -1;
+    }
+    if count == 0 {
+        return -1;
+    }
+    crate::port::cells_set(out, slot, count);
+    if shut >= crate::port::cells_len(toks) {
+        return shut;
+    }
+    return shut + 3;
 }
 pub(crate) fn part_arg(mut out: &mut crate::port::Cells, toks: &mut crate::port::Cells, i: i32, shut: i32) -> i32 {
     // `::part(a b)` -- one or more identifiers, and NOT a selector.
@@ -2031,6 +2094,12 @@ pub(crate) fn pseudo_matches(nodes: &mut crate::port::Cells, attrs: &mut crate::
     if code == ps_defined() {
         return defined(reg, nodes, text, el);
     }
+    if code == ps_heading() {
+        if heading_level(nodes, attrs, text, el) > 0 {
+            return 1;
+        }
+        return 0;
+    }
     if code == ps_empty() {
         return is_empty(nodes, el);
     }
@@ -2105,6 +2174,180 @@ pub(crate) fn pseudo_matches(nodes: &mut crate::port::Cells, attrs: &mut crate::
         return 0;
     }
     return 0;
+}
+pub fn heading_level(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32) -> i32 {
+    // HTML's COMPUTED HEADING LEVEL: the digit in `h1`-`h6`, plus the
+    // computed heading offset, clamped to nine. Answers 0 for an
+    // element that has no level at all, which is every element that is
+    // not one of those six -- HTML asserts the level is non-zero
+    // before it adds the offset, and 0 is the answer that makes
+    // `:heading` and `:heading(n)` both false without a case of their
+    // own, since a level is never 0.
+    let base: i32 = heading_base(nodes, el);
+    if base == 0 {
+        return 0;
+    }
+    let lv: i32 = base + heading_offset(nodes, attrs, text, el);
+    if lv > 9 {
+        return 9;
+    }
+    return lv;
+}
+pub(crate) fn heading_base(nodes: &mut crate::port::Cells, el: i32) -> i32 {
+    // The digit in the name, for an HTML `h1` through `h6`, or 0.
+    if html_element(nodes, el) == 0 {
+        return 0;
+    }
+    let t: i32 = node_at(nodes, el, nf_tag());
+    if t == tag_h1() {
+        return 1;
+    }
+    if t == tag_h2() {
+        return 2;
+    }
+    if t == tag_h3() {
+        return 3;
+    }
+    if t == tag_h4() {
+        return 4;
+    }
+    if t == tag_h5() {
+        return 5;
+    }
+    if t == tag_h6() {
+        return 6;
+    }
+    return 0;
+}
+pub(crate) fn heading_offset(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32) -> i32 {
+    // HTML's COMPUTED HEADING OFFSET: walk the inclusive ancestors,
+    // adding each `headingoffset` and stopping at the first
+    // `headingreset`. Never negative.
+    // 
+    // THE SHADOW BOUNDARY NEEDS NO CASE HERE. HTML says to step from a
+    // node whose parent is a shadow root to that root's HOST, and in
+    // this arena a shadow root's parent IS its host -- so a plain
+    // parent walk crosses the boundary already, and the root itself
+    // contributes nothing because it is not an element. Writing the
+    // case would be writing it twice.
+    let mut at: i32 = el;
+    let mut total: i32 = 0;
+    let mut more: i32 = 1;
+    while more == 1 {
+        if at < 0 {
+            more = 0;
+        } else {
+            if html_element(nodes, at) == 1 {
+                let v: i32 = heading_attr_value(nodes, attrs, text, at, ha_offset());
+                if v >= 0 {
+                    total += v;
+                }
+                if has_heading_attr(nodes, attrs, text, at, ha_reset()) == 1 {
+                    more = 0;
+                }
+            }
+            if more == 1 {
+                at = node_at(nodes, at, nf_parent());
+            }
+        }
+    }
+    return total;
+}
+pub(crate) fn html_element(nodes: &mut crate::port::Cells, n: i32) -> i32 {
+    // An element in the HTML namespace, which is what HTML's algorithms
+    // mean by "is an HTML element" -- and the qualification matters
+    // twice here: an `<svg h1>` is not a heading, and a `headingoffset`
+    // on a foreign element is not read. The tag table is shared between
+    // the namespaces, so the tag alone cannot say.
+    if node_at(nodes, n, nf_kind()) != nk_element() {
+        return 0;
+    }
+    if node_at(nodes, n, nf_ns()) != ns_html() {
+        return 0;
+    }
+    return 1;
+}
+pub(crate) fn has_heading_attr(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32, which: i32) -> i32 {
+    // Is that heading attribute present? `headingreset` is a BOOLEAN
+    // attribute, so its presence is the whole answer and its value is
+    // not read at all.
+    let mut at: i32 = node_at(nodes, el, nf_attrs());
+    while at >= 0 {
+        if heading_attr_id(text, attr_at(attrs, at, af_name()), attr_at(attrs, at, af_name_span())) == which {
+            return 1;
+        }
+        at = attr_at(attrs, at, af_next());
+    }
+    return 0;
+}
+pub(crate) fn heading_attr_value(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32, which: i32) -> i32 {
+    // That attribute's value by HTML's RULES FOR PARSING NON-NEGATIVE
+    // INTEGERS, or -1 for absent and for a value those rules refuse.
+    // 
+    // -1 AND NOT 0, because the two are different: HTML says to leave
+    // the running offset alone when the parse fails, and adding zero
+    // is only the same answer by accident of this being addition.
+    let mut at: i32 = node_at(nodes, el, nf_attrs());
+    while at >= 0 {
+        if heading_attr_id(text, attr_at(attrs, at, af_name()), attr_at(attrs, at, af_name_span())) == which {
+            return non_negative_integer(text, attr_at(attrs, at, af_value()), attr_at(attrs, at, af_value_span()));
+        }
+        at = attr_at(attrs, at, af_next());
+    }
+    return -1;
+}
+pub(crate) fn non_negative_integer(text: &mut crate::port::Cells, at: i32, span: i32) -> i32 {
+    // HTML's rules for parsing non-negative integers, as much of them
+    // as an attribute in this arena can need: leading ASCII
+    // whitespace, then one or more digits. No digits is an error, and
+    // so is a sign -- the rules allow `+` for the SIGNED form and a
+    // non-negative one has none.
+    // 
+    // A TRAILING TAIL IS NOT AN ERROR: the rules stop at the first
+    // non-digit and answer what they have, so `3px` is three. Refusing
+    // it would be inventing a rule.
+    // 
+    // AND IT SATURATES rather than overflowing. A level is clamped to
+    // nine a moment later, so a `headingoffset` of ten digits is the
+    // same answer as one of two -- but an i32 that wrapped could make
+    // it NEGATIVE, and a negative offset would lower a level, which is
+    // the one thing the algorithm's "non-negative integer" forbids.
+    let end: i32 = at + span;
+    let mut i: i32 = at;
+    let mut seen: i32 = 0;
+    let mut v: i32 = 0;
+    let mut more: i32 = 1;
+    while more == 1 {
+        if i >= end {
+            more = 0;
+        } else if cs_space(crate::port::cells_at(text, i)) == 1 {
+            i += 1;
+        } else {
+            more = 0;
+        }
+    }
+    more = 1;
+    while more == 1 {
+        if i >= end {
+            more = 0;
+        } else {
+            let c: i32 = crate::port::cells_at(text, i);
+            if cs_digit(c) == 1 {
+                v = (v * 10) + (c - 48);
+                if v > 1000000 {
+                    v = 1000000;
+                }
+                seen = 1;
+                i += 1;
+            } else {
+                more = 0;
+            }
+        }
+    }
+    if seen == 0 {
+        return -1;
+    }
+    return v;
 }
 pub(crate) fn has_plain_attr(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32, a: i32, c: i32, d: i32, e: i32, f: i32, g: i32, h: i32, j: i32) -> i32 {
     // Is an attribute of this literal name present? Up to seven bytes,
@@ -2726,8 +2969,27 @@ pub(crate) fn simple_matches(nodes: &mut crate::port::Cells, attrs: &mut crate::
     if op == op_lang() {
         return lang_matches(nodes, attrs, text, b, toks, el, crate::port::cells_at(prog, i + 1));
     }
+    if op == op_levels() {
+        return levels_op(nodes, attrs, text, prog, i, el);
+    }
     if op == op_sub() {
         return sub_matches(nodes, attrs, text, b, toks, prog, bounds, i, el, root, slotof, reg, scope);
+    }
+    return 0;
+}
+pub(crate) fn levels_op(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, prog: &mut crate::port::Cells, i: i32, el: i32) -> i32 {
+    // `:heading(1, 2, 3)`: the element's heading level among the
+    // listed integers. An element with NO level matches none of them,
+    // which falls out of the comparison -- `heading-level` answers 0
+    // and a level is never 0 -- rather than needing a case.
+    let want: i32 = heading_level(nodes, attrs, text, el);
+    let count: i32 = crate::port::cells_at(prog, i + 1);
+    let mut k: i32 = 0;
+    while k < count {
+        if crate::port::cells_at(prog, (i + 2) + k) == want {
+            return 1;
+        }
+        k += 1;
     }
     return 0;
 }
@@ -3046,6 +3308,9 @@ pub(crate) fn specificity_to(prog: &mut crate::port::Cells, at: i32, stop: i32) 
                 }
                 if op == op_part() {
                     types += 1;
+                }
+                if op == op_levels() {
+                    classes += 1;
                 }
                 if op == op_pseudo() {
                     if is_element_pseudo(crate::port::cells_at(prog, i + 1)) == 1 {
