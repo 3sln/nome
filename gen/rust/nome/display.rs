@@ -13,6 +13,9 @@ pub fn dp_marker() -> i32 {
     return 2;
 }
 pub fn dp_size() -> i32 {
+    return 4;
+}
+pub fn dp_replaced() -> i32 {
     return 3;
 }
 pub fn ot_none() -> i32 {
@@ -616,6 +619,7 @@ pub fn dp_parse(mut out: &mut crate::port::Cells, b: &[u8], toks: &mut crate::po
     crate::port::cells_push(out, ot_block());
     crate::port::cells_push(out, it_flow());
     crate::port::cells_push(out, 0);
+    crate::port::cells_push(out, 0);
     let mut j: i32 = from;
     let mut words: i32 = 0;
     let mut outer: i32 = -1;
@@ -670,12 +674,14 @@ pub fn dp_parse(mut out: &mut crate::port::Cells, b: &[u8], toks: &mut crate::po
         crate::port::cells_push(out, ot_none());
         crate::port::cells_push(out, it_none());
         crate::port::cells_push(out, 0);
+        crate::port::cells_push(out, 0);
         return 1;
     }
     if outer == ot_contents() {
         crate::port::cells_drop(out, 0);
         crate::port::cells_push(out, ot_contents());
         crate::port::cells_push(out, it_none());
+        crate::port::cells_push(out, 0);
         crate::port::cells_push(out, 0);
         return 1;
     }
@@ -689,6 +695,7 @@ pub fn dp_parse(mut out: &mut crate::port::Cells, b: &[u8], toks: &mut crate::po
     crate::port::cells_push(out, outer);
     crate::port::cells_push(out, inner);
     crate::port::cells_push(out, marker);
+    crate::port::cells_push(out, 0);
     return 1;
 }
 pub(crate) fn inner_word(b: &[u8], toks: &mut crate::port::Cells, j: i32, ok: i32) -> i32 {

@@ -41,13 +41,14 @@
             [nome.dom :refer [nf-kind nf-start nf-span nk-element nk-text
                               node-at node-count]]
             [nome.flat :refer [flat-children]]
+            [nome.tags :refer [un-none un-unusual un-replaced]]
             [nome.display :refer [ot-none ot-contents ot-block ot-inline
                                   it-flow it-flow-root it-table it-table-row
                                   it-table-cell it-table-row-group
                                   it-table-header-group it-table-footer-group
                                   it-table-column it-table-column-group
                                   it-table-caption dp-outer dp-inner
-                                  dp-marker dp-size]]
+                                  dp-marker dp-replaced dp-size]]
             [kin.lang :refer [defn declarefn return let set while if comment do
                               + - * < > <= >= == != quot rem]]))
 
@@ -89,6 +90,10 @@
 (declarefn table-kids)
 (declarefn probe-outer)
 (declarefn probe-inner)
+(declarefn probe-unusual)
+(declarefn raw-outer)
+(declarefn raw-inner)
+(declarefn unusual-of-node)
 
 ;; ------------------------------------------------------------- the boxes
 ;;
@@ -201,17 +206,64 @@
               root b)
       (return b))))
 
-(defn ^I32 outer-of [^Cells disp ^I32 n]
+(defn ^I32 raw-outer [^Cells disp ^I32 n]
   (let [^I32 at (* n (dp-size))]
     (if (< n 0) (return (ot-block)))
     (if (>= (+ at (dp-size)) (+ (cells-len disp) 1)) (return (ot-block)))
     (return (cells-at disp (+ at (dp-outer))))))
 
-(defn ^I32 inner-of [^Cells disp ^I32 n]
+(defn ^I32 outer-of [^Cells disp ^I32 n]
+  (comment "The outer type, AFTER the two adjustments an unusual element")
+  (comment "asks for. CSS Display 3 Appendix B: `display: contents` computes")
+  (comment "to `none` on every element in its list, because removing only")
+  (comment "the principal box of something whose rendering CSS does not")
+  (comment "wholly control is a more-or-less undefined operation. And 2.4:")
+  (comment "a LAYOUT-INTERNAL display on a replaced element is used as")
+  (comment "`inline`, \"as if they never had a layout-internal display value")
+  (comment "applied to them\" -- so `img { display: table-cell }` is an")
+  (comment "inline box and the table fixup never sees it.")
+  (comment "")
+  (comment "THEY LIVE HERE AND NOT IN `dp-parse` because they are about the")
+  (comment "ELEMENT and not about the value: the same declaration computes")
+  (comment "differently on an `<img>` and on a `<div>`, and `dp-parse` is")
+  (comment "handed a token range with no element attached.")
+  (let [^I32 raw (raw-outer disp n)
+        ^I32 un (unusual-of-node disp n)]
+    (if (== raw (ot-contents))
+      (do (if (>= un (un-unusual)) (return (ot-none)))
+          (return (ot-contents))))
+    (if (>= un (un-replaced))
+      (if (== (tb-non-root (raw-inner disp n)) 1)
+        (return (ot-inline))))
+    (return raw)))
+
+(defn ^I32 raw-inner [^Cells disp ^I32 n]
   (let [^I32 at (* n (dp-size))]
     (if (< n 0) (return (it-flow)))
     (if (>= (+ at (dp-size)) (+ (cells-len disp) 1)) (return (it-flow)))
     (return (cells-at disp (+ at (dp-inner))))))
+
+(defn ^I32 inner-of [^Cells disp ^I32 n]
+  (comment "The inner type, and a REPLACED element has none that means")
+  (comment "anything: CSS Display 3 says the inner display of a replaced")
+  (comment "element is outside the scope of CSS, so whatever the cascade")
+  (comment "said, the box establishes no formatting context for children it")
+  (comment "does not have. `flow-root` is the answer that says so -- an")
+  (comment "atomic box whose contents are not CSS's.")
+  (let [^I32 un (unusual-of-node disp n)]
+    (if (>= un (un-replaced))
+      (return (it-flow-root)))
+    (return (raw-inner disp n))))
+
+(defn ^I32 unusual-of-node [^Cells disp ^I32 n]
+  (comment "Which kind of unusual element this node is, as the host wrote it")
+  (comment "beside the display triple. Out of range is `un-none`, for the")
+  (comment "reason `outer-of` answers `block`: a caller may pass an empty")
+  (comment "arena and still get a tree.")
+  (let [^I32 at (* n (dp-size))]
+    (if (< n 0) (return (un-none)))
+    (if (>= (+ at (dp-size)) (+ (cells-len disp) 1)) (return (un-none)))
+    (return (cells-at disp (+ at (dp-replaced))))))
 
 (defn ^I32 marker-of [^Cells disp ^I32 n]
   (let [^I32 at (* n (dp-size))]
@@ -273,6 +325,13 @@
 
 (defn ^I32 tb-non-root [^I32 inner]
   (comment "A table-non-root box: a proper table child, or a table-cell.")
+  (comment "")
+  (comment "AND THE LAYOUT-INTERNAL DISPLAY VALUES, which is the same eight")
+  (comment "under another name: CSS Display 3 2.4 calls them")
+  (comment "\"layout-internal\" and Tables 3 2.1 calls them")
+  (comment "\"table-non-root\", and both mean the eight `table-*` keywords")
+  (comment "that are not `table` itself. One predicate, because two would")
+  (comment "be two places for the list to drift.")
   (if (== (tb-proper-child inner) 1) (return 1))
   (if (== (tb-cell inner) 1) (return 1))
   (return 0))
@@ -902,7 +961,20 @@
                       ;; NO BOX, AND ITS CHILDREN TAKE ITS PLACE.
                       (kids-of boxes kids scratch fkids fstack nodes
                                slotof text disp c)
-                      (if (== (splits-around disp c) 1)
+                      (if (>= (unusual-of-node disp c) (un-replaced))
+                        ;; A REPLACED ELEMENT'S CHILDREN ARE NOT ITS BOX'S.
+                        ;; HTML 15.4 names the eight elements that can be
+                        ;; replaced, and what replaces them is not CSS's:
+                        ;; the contents of an `<img>` are its image, and the
+                        ;; markup inside an `<object>` is fallback the
+                        ;; element is not using. So the subtree is not
+                        ;; visited -- the same shape `display: none` has,
+                        ;; for a different reason.
+                        (cells-push scratch
+                                    (bx-add boxes c (outer-of disp c)
+                                            (inner-of disp c)
+                                            (marker-of disp c)))
+                        (if (== (splits-around disp c) 1)
                         ;; AN INLINE BOX MAY BECOME SEVERAL. Its first
                         ;; fragment is allocated here, before its children,
                         ;; so the element's own box keeps document order --
@@ -964,7 +1036,7 @@
                                                (marker-of disp c))]
                             (cells-push scratch b)
                             (gather boxes kids scratch fkids fstack nodes
-                                    slotof text disp c b))))))))))
+                                    slotof text disp c b)))))))))))
           (set i (+ i 1))))
     (cells-drop fkids fmark)
     (return 0)))
@@ -999,6 +1071,18 @@
   (if (== r 9) (return (it-table-cell)))
   (return (it-flow)))
 
+(defn ^I32 probe-unusual [^I32 r]
+  (comment "And whether it is an unusual element, on a cycle of FIVE against")
+  (comment "the display pattern's eleven -- so every combination of the two")
+  (comment "comes up over fifty-five nodes and the two patterns cannot hide")
+  (comment "each other. It reaches all three rules: a replaced element's")
+  (comment "children are left out, its inner type is ignored, a")
+  (comment "layout-internal outer type is used as inline, and `contents`")
+  (comment "becomes `none` for both kinds.")
+  (if (== r 1) (return (un-replaced)))
+  (if (== r 3) (return (un-unusual)))
+  (return (un-none)))
+
 (defn ^:pub ^I32 probe [^:mut ^Cells boxes ^:mut ^Cells kids
                         ^:mut ^Cells scratch ^:mut ^Cells fkids
                         ^:mut ^Cells fstack ^:mut ^Cells disp
@@ -1029,6 +1113,7 @@
       (do (cells-push disp (probe-outer (rem i 11)))
           (cells-push disp (probe-inner (rem i 11)))
           (cells-push disp (rem i 2))
+          (cells-push disp (probe-unusual (rem i 5)))
           (set i (+ i 1)))))
   (let [^I32 b (bt-build boxes kids scratch fkids fstack nodes slotof text
                          disp root)

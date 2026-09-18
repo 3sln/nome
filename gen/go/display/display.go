@@ -21,6 +21,10 @@ func DpMarker() int32 {
 }
 
 func DpSize() int32 {
+	return 4
+}
+
+func DpReplaced() int32 {
 	return 3
 }
 
@@ -674,6 +678,7 @@ func DpParse(out *port.Cells, b []byte, toks *port.Cells, from int32, to int32) 
 	port.CellsPush(out, OtBlock())
 	port.CellsPush(out, ItFlow())
 	port.CellsPush(out, 0)
+	port.CellsPush(out, 0)
 	var j int32 = from
 	var words int32 = 0
 	var outer int32 = -1
@@ -728,12 +733,14 @@ func DpParse(out *port.Cells, b []byte, toks *port.Cells, from int32, to int32) 
 		port.CellsPush(out, OtNone())
 		port.CellsPush(out, ItNone())
 		port.CellsPush(out, 0)
+		port.CellsPush(out, 0)
 		return 1
 	}
 	if outer == OtContents() {
 		port.CellsDrop(out, 0)
 		port.CellsPush(out, OtContents())
 		port.CellsPush(out, ItNone())
+		port.CellsPush(out, 0)
 		port.CellsPush(out, 0)
 		return 1
 	}
@@ -747,6 +754,7 @@ func DpParse(out *port.Cells, b []byte, toks *port.Cells, from int32, to int32) 
 	port.CellsPush(out, outer)
 	port.CellsPush(out, inner)
 	port.CellsPush(out, marker)
+	port.CellsPush(out, 0)
 	return 1
 }
 

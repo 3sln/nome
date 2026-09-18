@@ -1,13 +1,17 @@
 #!/usr/bin/env python3
 """Regenerate kin/tags.kin -- the element names tree construction names.
 
-    kin/scripts/tagnames.py > kin/tags.kin
+    kin/scripts/tagnames.py test/ua/rendering.html \
+        test/boxtree/css-display-3.html > kin/tags.kin
 
 Every name the WHATWG tree construction algorithm mentions by name, which is
 what makes interning worth it: once a name is an id, every one of the spec's
 hundred "if the current node is a `td`, `th` or `tr`" checks is an integer
 comparison instead of a string one.
 """
+import html
+import re
+import sys
 
 # The special category (spec 13.2.4.2), the formatting elements, and every
 # other name the algorithm tests for.
@@ -370,6 +374,62 @@ for n in RESERVED:
     resblob.extend(n.encode("ascii"))
 
 
+# ------------------------------------------------- the unusual elements
+#
+# CSS Display 3 Appendix B lists the HTML elements whose rendering is not
+# entirely controlled by CSS, and HTML 15.4 lists the subset that can be
+# REPLACED elements. Both are read off the vendored specs, for D229's reason:
+# a list typed alongside the implementation is a list that agrees with the
+# implementation.
+#
+# THEY ARE NOT PARSER NAMES, like `RESERVED` above and for the same reason --
+# `meter` and `progress` are not names tree construction tests for, so they
+# have no id in `NAMES` and a table keyed by id could not hold them. This is
+# a table keyed by NAME, and the box tree's host asks it once per element,
+# which is the cost `tag-id` already pays while parsing.
+UN_NONE, UN_UNUSUAL, UN_REPLACED = 0, 1, 2
+
+
+def unusual_lists(render_path, display_path):
+    render = open(render_path, encoding="utf-8").read()
+    display = open(display_path, encoding="utf-8").read()
+
+    def flat_text(s):
+        return re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", s)))
+
+    # HTML 15.4: "The following elements can be replaced elements: audio,
+    # canvas, embed, iframe, img, input, object, and video."
+    t = flat_text(render)
+    m = re.search(r"can be replaced elements\s*:\s*([^.]*)\.", t)
+    if m is None:
+        sys.exit("tagnames: HTML 15.4 does not name the replaced elements")
+    replaced = [w for w in re.split(r"[,\s]+", m.group(1))
+                if w and w != "and"]
+
+    # Display 3 Appendix B's first row: the element names, then the effect.
+    d = flat_text(display[display.index('id="unbox"'):])
+    m = re.search(r"HTML Elements\s+(.*?)\s+display: contents computes to", d)
+    if m is None:
+        sys.exit("tagnames: Display 3 Appendix B has no HTML element row")
+    unusual = m.group(1).split()
+
+    if not set(replaced) <= set(unusual):
+        sys.exit("tagnames: a replaced element is not in Appendix B's row: "
+                 + " ".join(sorted(set(replaced) - set(unusual))))
+    return replaced, unusual
+
+
+REPLACED, UNUSUAL = unusual_lists(sys.argv[1], sys.argv[2])
+UN_KIND = {n: UN_UNUSUAL for n in UNUSUAL}
+for n in REPLACED:
+    UN_KIND[n] = UN_REPLACED
+
+unblob, unrows = [], []
+for n in sorted(UN_KIND):
+    unrows.append((len(unblob), len(n), UN_KIND[n]))
+    unblob.extend(n.encode("ascii"))
+
+
 def flat(xs, per=16, ind="         "):
     out = [ind + " ".join(str(x) for x in xs[i:i + per])
            for i in range(0, len(xs), per)]
@@ -664,6 +724,59 @@ print(f''';; The element names tree construction names -- all {len(names)} of th
           (set lo (+ mid 1)))))
     (return -1)))
 
+(defdata ^:pub unusual-bytes
+  :emitter kin.lang/flat-array
+  :data [{flat(unblob)}]
+  :accessors {{^I32 unusual-byte-count [^I32 ignored]
+              ^I32 unusual-raw [^I32 ignored ^I32 i]}})
+
+(defdata ^:pub unusual-rows
+  :emitter kin.lang/flat-array
+  :stride 3
+  :data [{flat([x for r in unrows for x in r], per=15)}]
+  :accessors {{^I32 unusual-count [^I32 ignored]
+              ^I32 unusual-at [^I32 ignored ^I32 i ^I32 f]}})
+
+;; ------------------------------------------------- the unusual elements
+;;
+;; CSS Display 3 Appendix B's list of HTML elements whose rendering is not
+;; entirely controlled by CSS, and HTML 15.4's subset of them that can be
+;; REPLACED elements. Both are read off the vendored specs by the generator.
+;;
+;; THREE ANSWERS AND NOT TWO, because the two rules they carry are different:
+;; every element in Appendix B's row turns `display: contents` into `none`,
+;; and only a replaced one also has its children left out of the box tree and
+;; its inner display type ignored. `un-replaced` is greater than `un-unusual`
+;; so the weaker question is a `>=` and never a pair of comparisons.
+(defn ^:pub ^I32 un-none [] (return 0))
+(defn ^:pub ^I32 un-unusual [] (return 1))
+(defn ^:pub ^I32 un-replaced [] (return 2))
+
+(defn ^:pub ^I32 unusual-of [^Cells text ^I32 at ^I32 span]
+  (comment "Which kind of unusual element this ARENA name is, or `un-none`.")
+  (comment "")
+  (comment "BY NAME AND NOT BY TAG ID, because two of the names -- `meter`")
+  (comment "and `progress` -- are not names tree construction tests for and")
+  (comment "so have no id at all. A linear scan over sixteen rows, asked")
+  (comment "once per element by the box tree's host, which is the cost")
+  (comment "`tag-id` already pays for every element while parsing.")
+  (let [^:mut ^I32 r 0
+        ^I32 n UNUSUALCOUNT]
+    (while (< r n)
+      (do (if (== (unusual-at 0 r 1) span)
+            (let [^I32 off (unusual-at 0 r 0)
+                  ^:mut ^I32 k 0
+                  ^:mut ^I32 same 1]
+              (while (< k span)
+                (do (if (!= (ascii-lower (cells-at text (+ at k)))
+                            (unusual-raw 0 (+ off k)))
+                      (set same 0))
+                    (set k (+ k 1))))
+              (if (== same 1)
+                (return (unusual-at 0 r 2)))))
+          (set r (+ r 1))))
+    (return (un-none))))
+
 (defn ^:pub ^I32 ha-offset [] (return 0))
 (defn ^:pub ^I32 ha-reset [] (return 1))
 
@@ -715,7 +828,8 @@ print(f''';; The element names tree construction names -- all {len(names)} of th
           (set hi mid)
           (set lo (+ mid 1)))))
     (return -1)))
-'''.replace("TAGCOUNT", str(len(names))).replace("ATTRCOUNT", str(len(ATTR_CASE))))
+'''.replace("TAGCOUNT", str(len(names))).replace("ATTRCOUNT", str(len(ATTR_CASE)))
+      .replace("UNUSUALCOUNT", str(len(unrows))))
 
 for i, n in enumerate(names):
     print(f"(defn ^:pub ^I32 tag-{slug(n)} [] (return {i}))")

@@ -8,6 +8,7 @@ import (
 	"nome/dom"
 	"nome/flat"
 	"nome/port"
+	"nome/tags"
 )
 
 func BoxStride() int32 {
@@ -111,7 +112,7 @@ func BtBuild(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *po
 	return b
 }
 
-func outerOf(disp *port.Cells, n int32) int32 {
+func rawOuter(disp *port.Cells, n int32) int32 {
 	var at int32 = n * display.DpSize()
 	if n < 0 {
 		return display.OtBlock()
@@ -122,7 +123,38 @@ func outerOf(disp *port.Cells, n int32) int32 {
 	return port.CellsAt(disp, at+display.DpOuter())
 }
 
-func innerOf(disp *port.Cells, n int32) int32 {
+func outerOf(disp *port.Cells, n int32) int32 {
+	// The outer type, AFTER the two adjustments an unusual element
+	// asks for. CSS Display 3 Appendix B: `display: contents` computes
+	// to `none` on every element in its list, because removing only
+	// the principal box of something whose rendering CSS does not
+	// wholly control is a more-or-less undefined operation. And 2.4:
+	// a LAYOUT-INTERNAL display on a replaced element is used as
+	// `inline`, "as if they never had a layout-internal display value
+	// applied to them" -- so `img { display: table-cell }` is an
+	// inline box and the table fixup never sees it.
+	//
+	// THEY LIVE HERE AND NOT IN `dp-parse` because they are about the
+	// ELEMENT and not about the value: the same declaration computes
+	// differently on an `<img>` and on a `<div>`, and `dp-parse` is
+	// handed a token range with no element attached.
+	var raw int32 = rawOuter(disp, n)
+	var un int32 = unusualOfNode(disp, n)
+	if raw == display.OtContents() {
+		if un >= tags.UnUnusual() {
+			return display.OtNone()
+		}
+		return display.OtContents()
+	}
+	if un >= tags.UnReplaced() {
+		if tbNonRoot(rawInner(disp, n)) == 1 {
+			return display.OtInline()
+		}
+	}
+	return raw
+}
+
+func rawInner(disp *port.Cells, n int32) int32 {
 	var at int32 = n * display.DpSize()
 	if n < 0 {
 		return display.ItFlow()
@@ -131,6 +163,35 @@ func innerOf(disp *port.Cells, n int32) int32 {
 		return display.ItFlow()
 	}
 	return port.CellsAt(disp, at+display.DpInner())
+}
+
+func innerOf(disp *port.Cells, n int32) int32 {
+	// The inner type, and a REPLACED element has none that means
+	// anything: CSS Display 3 says the inner display of a replaced
+	// element is outside the scope of CSS, so whatever the cascade
+	// said, the box establishes no formatting context for children it
+	// does not have. `flow-root` is the answer that says so -- an
+	// atomic box whose contents are not CSS's.
+	var un int32 = unusualOfNode(disp, n)
+	if un >= tags.UnReplaced() {
+		return display.ItFlowRoot()
+	}
+	return rawInner(disp, n)
+}
+
+func unusualOfNode(disp *port.Cells, n int32) int32 {
+	// Which kind of unusual element this node is, as the host wrote it
+	// beside the display triple. Out of range is `un-none`, for the
+	// reason `outer-of` answers `block`: a caller may pass an empty
+	// arena and still get a tree.
+	var at int32 = n * display.DpSize()
+	if n < 0 {
+		return tags.UnNone()
+	}
+	if (at + display.DpSize()) >= (port.CellsLen(disp) + 1) {
+		return tags.UnNone()
+	}
+	return port.CellsAt(disp, at+display.DpReplaced())
 }
 
 func markerOf(disp *port.Cells, n int32) int32 {
@@ -219,6 +280,13 @@ func tbProperChild(inner int32) int32 {
 
 func tbNonRoot(inner int32) int32 {
 	// A table-non-root box: a proper table child, or a table-cell.
+	//
+	// AND THE LAYOUT-INTERNAL DISPLAY VALUES, which is the same eight
+	// under another name: CSS Display 3 2.4 calls them
+	// "layout-internal" and Tables 3 2.1 calls them
+	// "table-non-root", and both mean the eight `table-*` keywords
+	// that are not `table` itself. One predicate, because two would
+	// be two places for the list to drift.
 	if tbProperChild(inner) == 1 {
 		return 1
 	}
@@ -861,6 +929,8 @@ func kidsOf(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *por
 			if outer != display.OtNone() {
 				if outer == display.OtContents() {
 					kidsOf(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, c)
+				} else if unusualOfNode(disp, c) >= tags.UnReplaced() {
+					port.CellsPush(scratch, bxAdd(boxes, c, outerOf(disp, c), innerOf(disp, c), markerOf(disp, c)))
 				} else if splitsAround(disp, c) == 1 {
 					var head int32 = bxAdd(boxes, c, display.OtInline(), innerOf(disp, c), markerOf(disp, c))
 					var kmark int32 = port.CellsLen(scratch)
@@ -945,6 +1015,23 @@ func probeInner(r int32) int32 {
 	return display.ItFlow()
 }
 
+func probeUnusual(r int32) int32 {
+	// And whether it is an unusual element, on a cycle of FIVE against
+	// the display pattern's eleven -- so every combination of the two
+	// comes up over fifty-five nodes and the two patterns cannot hide
+	// each other. It reaches all three rules: a replaced element's
+	// children are left out, its inner type is ignored, a
+	// layout-internal outer type is used as inline, and `contents`
+	// becomes `none` for both kinds.
+	if r == 1 {
+		return tags.UnReplaced()
+	}
+	if r == 3 {
+		return tags.UnUnusual()
+	}
+	return tags.UnNone()
+}
+
 func Probe(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *port.Cells, fstack *port.Cells, disp *port.Cells, nodes *port.Cells, slotof *port.Cells, text *port.Cells, root int32) int32 {
 	// Through the identity gate: a whole box tree, built from a
 	// document the harness parsed and a `display` per node this
@@ -972,6 +1059,7 @@ func Probe(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *port
 		port.CellsPush(disp, probeOuter(i%11))
 		port.CellsPush(disp, probeInner(i%11))
 		port.CellsPush(disp, i%2)
+		port.CellsPush(disp, probeUnusual(i%5))
 		i += 1
 	}
 	var b int32 = BtBuild(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root)

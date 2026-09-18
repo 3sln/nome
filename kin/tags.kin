@@ -475,6 +475,67 @@
           (set lo (+ mid 1)))))
     (return -1)))
 
+(defdata ^:pub unusual-bytes
+  :emitter kin.lang/flat-array
+  :data [97 117 100 105 111 98 114 99 97 110 118 97 115 101 109 98
+         101 100 102 114 97 109 101 102 114 97 109 101 115 101 116 105
+         102 114 97 109 101 105 109 103 105 110 112 117 116 109 101 116
+         101 114 111 98 106 101 99 116 112 114 111 103 114 101 115 115
+         115 101 108 101 99 116 116 101 120 116 97 114 101 97 118 105
+         100 101 111 119 98 114]
+  :accessors {^I32 unusual-byte-count [^I32 ignored]
+              ^I32 unusual-raw [^I32 ignored ^I32 i]})
+
+(defdata ^:pub unusual-rows
+  :emitter kin.lang/flat-array
+  :stride 3
+  :data [0 5 2 5 2 1 7 6 2 13 5 2 18 5 1
+         23 8 1 31 6 2 37 3 2 40 5 2 45 5 1
+         50 6 2 56 8 1 64 6 1 70 8 1 78 5 2
+         83 3 1]
+  :accessors {^I32 unusual-count [^I32 ignored]
+              ^I32 unusual-at [^I32 ignored ^I32 i ^I32 f]})
+
+;; ------------------------------------------------- the unusual elements
+;;
+;; CSS Display 3 Appendix B's list of HTML elements whose rendering is not
+;; entirely controlled by CSS, and HTML 15.4's subset of them that can be
+;; REPLACED elements. Both are read off the vendored specs by the generator.
+;;
+;; THREE ANSWERS AND NOT TWO, because the two rules they carry are different:
+;; every element in Appendix B's row turns `display: contents` into `none`,
+;; and only a replaced one also has its children left out of the box tree and
+;; its inner display type ignored. `un-replaced` is greater than `un-unusual`
+;; so the weaker question is a `>=` and never a pair of comparisons.
+(defn ^:pub ^I32 un-none [] (return 0))
+(defn ^:pub ^I32 un-unusual [] (return 1))
+(defn ^:pub ^I32 un-replaced [] (return 2))
+
+(defn ^:pub ^I32 unusual-of [^Cells text ^I32 at ^I32 span]
+  (comment "Which kind of unusual element this ARENA name is, or `un-none`.")
+  (comment "")
+  (comment "BY NAME AND NOT BY TAG ID, because two of the names -- `meter`")
+  (comment "and `progress` -- are not names tree construction tests for and")
+  (comment "so have no id at all. A linear scan over sixteen rows, asked")
+  (comment "once per element by the box tree's host, which is the cost")
+  (comment "`tag-id` already pays for every element while parsing.")
+  (let [^:mut ^I32 r 0
+        ^I32 n 16]
+    (while (< r n)
+      (do (if (== (unusual-at 0 r 1) span)
+            (let [^I32 off (unusual-at 0 r 0)
+                  ^:mut ^I32 k 0
+                  ^:mut ^I32 same 1]
+              (while (< k span)
+                (do (if (!= (ascii-lower (cells-at text (+ at k)))
+                            (unusual-raw 0 (+ off k)))
+                      (set same 0))
+                    (set k (+ k 1))))
+              (if (== same 1)
+                (return (unusual-at 0 r 2)))))
+          (set r (+ r 1))))
+    (return (un-none))))
+
 (defn ^:pub ^I32 ha-offset [] (return 0))
 (defn ^:pub ^I32 ha-reset [] (return 1))
 

@@ -4,7 +4,7 @@ The tree layout walks. It is built from the **flattened** tree (`nome.flat`) —
 a shadow host lays out as its shadow tree, a `<slot>` as what was assigned to
 it — and it is not the same shape as either, because `display` moves things.
 
-`bb boxtree` exits non-zero on any failure. 40 cases.
+`bb boxtree` exits non-zero on any failure. 52 cases.
 
 A row is written as `name[child|child]`, terse on purpose: what is under test
 is the **shape**, and a notation long enough to read as prose would be long
@@ -198,6 +198,56 @@ children loses two, a column in a column group called misparented loses one,
 one box per child instead of per run loses three, a caption left in the grid
 loses one, and a generated table always block-level loses one.
 
+## Replaced elements, and the unusual ones
+
+`css-display-3.html` is the CSS Display Level 3 editor's draft as published,
+vendored verbatim — 5 June 2026, `https://drafts.csswg.org/css-display-3/`,
+`sha256 5861b1ae8f9784153de36ad6e6871924da7dc8b0c81acb25f84ef20f0af361cf`.
+
+Two lists come out of two vendored specs, mechanically, and
+`kin/scripts/tagnames.py` emits them into `nome.tags`:
+
+- **HTML §15.4**: *the following elements can be replaced elements: `audio`,
+  `canvas`, `embed`, `iframe`, `img`, `input`, `object`, `video`*.
+- **Display 3 Appendix B**, the elements whose rendering is not entirely
+  controlled by CSS: those eight plus `br`, `wbr`, `meter`, `progress`,
+  `frame`, `frameset`, `textarea`, `select`.
+
+The generator asserts the first list is a subset of the second, so
+`un-replaced` can be *greater* than `un-unusual` and the weaker question is a
+`>=` rather than a pair of comparisons. They are keyed **by name and not by
+tag id**, because `meter` and `progress` are not names tree construction
+tests for and so have no id at all.
+
+Three rules, and each is about the ELEMENT rather than the value — the same
+declaration computes differently on an `<img>` and on a `<div>`, and
+`dp-parse` is handed a token range with no element attached:
+
+| row | what it says |
+| --- | --- |
+| `a replaced element's children are not its box's` | what replaces an `<object>` is not CSS's, and the markup inside it is fallback the element is not using — so the subtree is not visited, the shape `display: none` has for a different reason |
+| `and it is an inline box among inline siblings` | outer types do reach replaced elements |
+| `an outer display type still reaches a replaced element` | `img { display: block }` is block-level |
+| `a layout-internal one does not: it is used as inline` | §2.4: `img { display: table-cell }` is an inline box *as if it never had a layout-internal value*, so the table fixup never sees it |
+| `and table is not layout-internal, so it is left alone and still atomic` | `table` is an ordinary inner type with a formatting context of its own, so `img { display: table }` stays block-level and grows anonymous blocks around its inline siblings — and its inner type is outside CSS's scope, so the box is atomic and gets no wrapper |
+| `contents on a replaced element computes to none` | Appendix B, because removing only the principal box of something CSS does not wholly control is a more-or-less undefined operation |
+| `and on an unusual element that is not replaced` | `br` is in the list and is not replaced |
+| `and on a form control, which is the same list` | |
+| `but a legend reacts to contents normally` | Appendix B says so outright — a legend with `display: contents` is not a *rendered legend*, so it has no magical behaviour to keep |
+| `and a button does too` | Appendix B: `button`, `details` and `fieldset` have no special behaviour |
+| `an unusual element that is not replaced keeps its children` | which is what separates the two answers |
+
+**`table-non-root` and `layout-internal` are one predicate.** Tables 3 §2.1
+calls the eight `table-*` keywords that are not `table` itself
+*table-non-root*, and Display 3 §2.4 calls the same eight *layout-internal*.
+Two names for one set, from two specs; two predicates would be two places for
+the list to drift, and mutation testing is what noticed — the second one's
+body was character-for-character the first's.
+
+`bb check`'s probe cycles the unusual kinds over **five** against the display
+pattern's eleven, so every combination comes up over fifty-five nodes and
+neither pattern can hide the other.
+
 ## What it does not cover
 
 - **Collapsible whitespace between blocks.** §9.2.1.1 says the break spans
@@ -210,6 +260,18 @@ loses one, and a generated table always block-level loses one.
   lets out-of-flow elements separate a group. `bf-outer` does not record
   out-of-flow, because nothing in the box tree reads `float` or `position`
   yet, so every block-level box here is in flow.
+- **Whether an element actually IS replaced.** HTML says those eight *can
+  be*: an `<img>` is replaced when it represents an image, a `<canvas>` when
+  it represents embedded content, an `<object>` when it is not showing its
+  fallback. Each of those is a question about a RESOURCE, and nome answers
+  from the element name alone — so `<object>` never shows its fallback here
+  and an `<img>` with no `src` is still an empty replaced box. The resource
+  table exists (SPEC §5) and the answer belongs to whatever asks it; the
+  roadmap has the item.
+- **`<br>` and `<wbr>` as line breaks.** They are in Appendix B's list and
+  get its `contents` rule, and HTML's sheet gives them `display-outside:
+  newline` and `break-opportunity` — a property nome does not have. A forced
+  line break is P3.9's, not the box tree's.
 - **Cells that span, and the row/column grid.** §3.3 derives the columns
   from the cells and §3.4 fills in missing ones; the fixup builds the tree
   and the grid is layout's.

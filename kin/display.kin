@@ -72,7 +72,14 @@
 ;; outer and an inner -- `display: inline list-item` is a thing -- so it is
 ;; the one part of the value that is not one of the two.
 (defn ^:pub ^I32 dp-marker [] (return 2))
-(defn ^:pub ^I32 dp-size [] (return 3))
+(defn ^:pub ^I32 dp-size [] (return 4))
+;; WHETHER THE ELEMENT IS AN UNUSUAL ONE, from `nome.tags`. It is not part of
+;; the `display` value and is not parsed from one -- the HOST fills it beside
+;; the triple, because the box tree needs it in the same place and at the same
+;; time, and `nome.display` is where the box tree looks. `dp-parse` writes
+;; `un-none` so that a caller parsing a declaration and asking nothing about
+;; the element gets the ordinary answer.
+(defn ^:pub ^I32 dp-replaced [] (return 3))
 
 ;; The outer types. `ot-none` is the one that is not a type: it says the
 ;; element has no box, and `dp-inner` means nothing beside it.
@@ -338,6 +345,7 @@
   (cells-push out (ot-block))
   (cells-push out (it-flow))
   (cells-push out 0)
+  (cells-push out 0)
   (let [^:mut ^I32 j from
         ^:mut ^I32 words 0
         ^:mut ^I32 outer -1
@@ -389,11 +397,13 @@
           (cells-push out (ot-none))
           (cells-push out (it-none))
           (cells-push out 0)
+          (cells-push out 0)
           (return 1)))
     (if (== outer (ot-contents))
       (do (cells-drop out 0)
           (cells-push out (ot-contents))
           (cells-push out (it-none))
+          (cells-push out 0)
           (cells-push out 0)
           (return 1)))
     ;; THE DEFAULTS CSS DISPLAY 3 NAMES: a value with only an inner type has
@@ -406,6 +416,7 @@
     (cells-push out outer)
     (cells-push out inner)
     (cells-push out marker)
+    (cells-push out 0)
     (return 1)))
 
 (defn ^I32 inner-word [^Blob b ^Cells toks ^I32 j ^I32 ok]

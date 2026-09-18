@@ -15,6 +15,9 @@ public final class Display {
         return 2;
     }
     public static int dpSize() {
+        return 4;
+    }
+    public static int dpReplaced() {
         return 3;
     }
     public static int otNone() {
@@ -618,6 +621,7 @@ public final class Display {
         nome.Port.cellsPush(out, otBlock());
         nome.Port.cellsPush(out, itFlow());
         nome.Port.cellsPush(out, 0);
+        nome.Port.cellsPush(out, 0);
         int j = from;
         int words = 0;
         int outer = -1;
@@ -672,12 +676,14 @@ public final class Display {
             nome.Port.cellsPush(out, otNone());
             nome.Port.cellsPush(out, itNone());
             nome.Port.cellsPush(out, 0);
+            nome.Port.cellsPush(out, 0);
             return 1;
         }
         if (outer == otContents()) {
             nome.Port.cellsDrop(out, 0);
             nome.Port.cellsPush(out, otContents());
             nome.Port.cellsPush(out, itNone());
+            nome.Port.cellsPush(out, 0);
             nome.Port.cellsPush(out, 0);
             return 1;
         }
@@ -691,6 +697,7 @@ public final class Display {
         nome.Port.cellsPush(out, outer);
         nome.Port.cellsPush(out, inner);
         nome.Port.cellsPush(out, marker);
+        nome.Port.cellsPush(out, 0);
         return 1;
     }
     public static int innerWord(byte[] b, nome.Port.Cells toks, int j, int ok) {

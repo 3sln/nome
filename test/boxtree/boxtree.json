@@ -239,6 +239,78 @@
    "html": "<p>x</p>",
    "css": "html{display:table}",
    "want": "anon-wrap[html[anon-row[anon-cell[body[p['x']]]]]]"
+  },
+  {
+   "name": "a replaced element's children are not its box's",
+   "html": "<div><object><p>fallback</p></object></div>",
+   "css": "",
+   "want": "html[body[div[object[]]]]"
+  },
+  {
+   "name": "and it is an inline box among inline siblings",
+   "html": "<div><img src=x alt=y><p>after</p></div>",
+   "css": "",
+   "want": "html[body[div[anon[img[]]|p['after']]]]"
+  },
+  {
+   "name": "an outer display type still reaches a replaced element",
+   "html": "<div><img src=x></div>",
+   "css": "img{display:block}",
+   "want": "html[body[div[img[]]]]"
+  },
+  {
+   "name": "a layout-internal one does not: it is used as inline",
+   "html": "<div>a<img src=x>b</div>",
+   "css": "img{display:table-cell}",
+   "want": "html[body[div['a'|img[]|'b']]]"
+  },
+  {
+   "name": "and `table` is not layout-internal, so it is left alone and still atomic",
+   "html": "<div>a<img src=x>b</div>",
+   "css": "img{display:table}",
+   "want": "html[body[div[anon['a']|img[]|anon['b']]]]"
+  },
+  {
+   "name": "contents on a replaced element computes to none",
+   "html": "<div><img src=x></div>",
+   "css": "img{display:contents}",
+   "want": "html[body[div[]]]"
+  },
+  {
+   "name": "and on an unusual element that is not replaced",
+   "html": "<div>a<br>b</div>",
+   "css": "br{display:contents}",
+   "want": "html[body[div['a'|'b']]]"
+  },
+  {
+   "name": "and on a form control, which is the same list",
+   "html": "<div><textarea>t</textarea></div>",
+   "css": "textarea{display:contents}",
+   "want": "html[body[div[]]]"
+  },
+  {
+   "name": "but a legend reacts to contents normally, which Appendix B says outright",
+   "html": "<fieldset><legend>L</legend></fieldset>",
+   "css": "legend{display:contents}",
+   "want": "html[body[fieldset['L']]]"
+  },
+  {
+   "name": "and a button does too",
+   "html": "<div><button><b>k</b></button></div>",
+   "css": "button{display:contents}",
+   "want": "html[body[div[b['k']]]]"
+  },
+  {
+   "name": "an unusual element that is not replaced keeps its children",
+   "html": "<div><progress>x</progress></div>",
+   "css": "",
+   "want": "html[body[div[progress['x']]]]"
+  },
+  {
+   "name": "a select is unusual and not replaced, so its options are boxes -- and it splits around them",
+   "html": "<select><option>a</option></select>",
+   "css": "",
+   "want": "html[body[anon[select[]]|option['a']|anon[select'[]]]]"
   }
  ]
 }

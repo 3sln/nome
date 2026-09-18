@@ -873,6 +873,76 @@ func AttrCaseFind(text *port.Cells, at int32, span int32) int32 {
 	return -1
 }
 
+var UnusualBytes [86]int32 = [86]int32{
+	97, 117, 100, 105, 111, 98, 114, 99, 97, 110, 118, 97, 115, 101, 109, 98,
+	101, 100, 102, 114, 97, 109, 101, 102, 114, 97, 109, 101, 115, 101, 116, 105,
+	102, 114, 97, 109, 101, 105, 109, 103, 105, 110, 112, 117, 116, 109, 101, 116,
+	101, 114, 111, 98, 106, 101, 99, 116, 112, 114, 111, 103, 114, 101, 115, 115,
+	115, 101, 108, 101, 99, 116, 116, 101, 120, 116, 97, 114, 101, 97, 118, 105,
+	100, 101, 111, 119, 98, 114,
+}
+
+var UnusualRows [48]int32 = [48]int32{
+	0, 5, 2,
+	5, 2, 1,
+	7, 6, 2,
+	13, 5, 2,
+	18, 5, 1,
+	23, 8, 1,
+	31, 6, 2,
+	37, 3, 2,
+	40, 5, 2,
+	45, 5, 1,
+	50, 6, 2,
+	56, 8, 1,
+	64, 6, 1,
+	70, 8, 1,
+	78, 5, 2,
+	83, 3, 1,
+}
+
+func UnNone() int32 {
+	return 0
+}
+
+func UnUnusual() int32 {
+	return 1
+}
+
+func UnReplaced() int32 {
+	return 2
+}
+
+func UnusualOf(text *port.Cells, at int32, span int32) int32 {
+	// Which kind of unusual element this ARENA name is, or `un-none`.
+	//
+	// BY NAME AND NOT BY TAG ID, because two of the names -- `meter`
+	// and `progress` -- are not names tree construction tests for and
+	// so have no id at all. A linear scan over sixteen rows, asked
+	// once per element by the box tree's host, which is the cost
+	// `tag-id` already pays for every element while parsing.
+	var r int32 = 0
+	var n int32 = 16
+	for r < n {
+		if UnusualRows[r*3+1] == span {
+			var off int32 = UnusualRows[r*3+0]
+			var k int32 = 0
+			var same int32 = 1
+			for k < span {
+				if asciiLower(port.CellsAt(text, at+k)) != UnusualBytes[off+k] {
+					same = 0
+				}
+				k += 1
+			}
+			if same == 1 {
+				return UnusualRows[r*3+2]
+			}
+		}
+		r += 1
+	}
+	return UnNone()
+}
+
 func HaOffset() int32 {
 	return 0
 }

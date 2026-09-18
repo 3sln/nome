@@ -24,6 +24,7 @@ import (
 	"nome/dom"
 	nomeapi "nome/nome"
 	"nome/port"
+	"nome/tags"
 )
 
 type corpus struct {
@@ -83,6 +84,7 @@ func main() {
 			port.CellsPush(disp, display.OtBlock())
 			port.CellsPush(disp, display.ItFlow())
 			port.CellsPush(disp, 0)
+			port.CellsPush(disp, tags.UnNone())
 		}
 		out := port.NewCells()
 		for _, el := range els {
@@ -100,6 +102,17 @@ func main() {
 				port.CellsSet(disp, el*display.DpSize()+f,
 					port.CellsAt(out, f))
 			}
+			// WHICH KIND OF UNUSUAL ELEMENT, which is the host's to say
+			// because it is about the element and `dp-parse` is handed a
+			// token range. `nome.tags` holds the table; the name comes out
+			// of the document's own arena.
+			nb := []byte(d.TagName(el))
+			nt := port.NewCells()
+			for _, ch := range nb {
+				port.CellsPush(nt, int32(ch))
+			}
+			port.CellsSet(disp, el*display.DpSize()+display.DpReplaced(),
+				tags.UnusualOf(nt, 0, int32(len(nb))))
 		}
 
 		boxes, kids := port.NewCells(), port.NewCells()

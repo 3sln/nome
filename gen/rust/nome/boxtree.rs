@@ -4,6 +4,7 @@
 use crate::nome::display::*;
 use crate::nome::dom::*;
 use crate::nome::flat::*;
+use crate::nome::tags::*;
 
 pub fn box_stride() -> i32 {
     return 7;
@@ -91,7 +92,7 @@ pub fn bt_build(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::
     gather(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root, b);
     return b;
 }
-pub(crate) fn outer_of(disp: &mut crate::port::Cells, n: i32) -> i32 {
+pub(crate) fn raw_outer(disp: &mut crate::port::Cells, n: i32) -> i32 {
     let at: i32 = n * dp_size();
     if n < 0 {
         return ot_block();
@@ -101,7 +102,37 @@ pub(crate) fn outer_of(disp: &mut crate::port::Cells, n: i32) -> i32 {
     }
     return crate::port::cells_at(disp, at + dp_outer());
 }
-pub(crate) fn inner_of(disp: &mut crate::port::Cells, n: i32) -> i32 {
+pub(crate) fn outer_of(disp: &mut crate::port::Cells, n: i32) -> i32 {
+    // The outer type, AFTER the two adjustments an unusual element
+    // asks for. CSS Display 3 Appendix B: `display: contents` computes
+    // to `none` on every element in its list, because removing only
+    // the principal box of something whose rendering CSS does not
+    // wholly control is a more-or-less undefined operation. And 2.4:
+    // a LAYOUT-INTERNAL display on a replaced element is used as
+    // `inline`, "as if they never had a layout-internal display value
+    // applied to them" -- so `img { display: table-cell }` is an
+    // inline box and the table fixup never sees it.
+    // 
+    // THEY LIVE HERE AND NOT IN `dp-parse` because they are about the
+    // ELEMENT and not about the value: the same declaration computes
+    // differently on an `<img>` and on a `<div>`, and `dp-parse` is
+    // handed a token range with no element attached.
+    let raw: i32 = raw_outer(disp, n);
+    let un: i32 = unusual_of_node(disp, n);
+    if raw == ot_contents() {
+        if un >= un_unusual() {
+            return ot_none();
+        }
+        return ot_contents();
+    }
+    if un >= un_replaced() {
+        if tb_non_root(raw_inner(disp, n)) == 1 {
+            return ot_inline();
+        }
+    }
+    return raw;
+}
+pub(crate) fn raw_inner(disp: &mut crate::port::Cells, n: i32) -> i32 {
     let at: i32 = n * dp_size();
     if n < 0 {
         return it_flow();
@@ -110,6 +141,33 @@ pub(crate) fn inner_of(disp: &mut crate::port::Cells, n: i32) -> i32 {
         return it_flow();
     }
     return crate::port::cells_at(disp, at + dp_inner());
+}
+pub(crate) fn inner_of(disp: &mut crate::port::Cells, n: i32) -> i32 {
+    // The inner type, and a REPLACED element has none that means
+    // anything: CSS Display 3 says the inner display of a replaced
+    // element is outside the scope of CSS, so whatever the cascade
+    // said, the box establishes no formatting context for children it
+    // does not have. `flow-root` is the answer that says so -- an
+    // atomic box whose contents are not CSS's.
+    let un: i32 = unusual_of_node(disp, n);
+    if un >= un_replaced() {
+        return it_flow_root();
+    }
+    return raw_inner(disp, n);
+}
+pub(crate) fn unusual_of_node(disp: &mut crate::port::Cells, n: i32) -> i32 {
+    // Which kind of unusual element this node is, as the host wrote it
+    // beside the display triple. Out of range is `un-none`, for the
+    // reason `outer-of` answers `block`: a caller may pass an empty
+    // arena and still get a tree.
+    let at: i32 = n * dp_size();
+    if n < 0 {
+        return un_none();
+    }
+    if (at + dp_size()) >= (crate::port::cells_len(disp) + 1) {
+        return un_none();
+    }
+    return crate::port::cells_at(disp, at + dp_replaced());
 }
 pub(crate) fn marker_of(disp: &mut crate::port::Cells, n: i32) -> i32 {
     let at: i32 = n * dp_size();
@@ -189,6 +247,13 @@ pub(crate) fn tb_proper_child(inner: i32) -> i32 {
 }
 pub(crate) fn tb_non_root(inner: i32) -> i32 {
     // A table-non-root box: a proper table child, or a table-cell.
+    // 
+    // AND THE LAYOUT-INTERNAL DISPLAY VALUES, which is the same eight
+    // under another name: CSS Display 3 2.4 calls them
+    // "layout-internal" and Tables 3 2.1 calls them
+    // "table-non-root", and both mean the eight `table-*` keywords
+    // that are not `table` itself. One predicate, because two would
+    // be two places for the list to drift.
     if tb_proper_child(inner) == 1 {
         return 1;
     }
@@ -810,6 +875,8 @@ pub(crate) fn kids_of(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::
             if outer != ot_none() {
                 if outer == ot_contents() {
                     kids_of(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, c);
+                } else if unusual_of_node(disp, c) >= un_replaced() {
+                    crate::port::cells_push(scratch, bx_add(boxes, c, outer_of(disp, c), inner_of(disp, c), marker_of(disp, c)));
                 } else if splits_around(disp, c) == 1 {
                     let head: i32 = bx_add(boxes, c, ot_inline(), inner_of(disp, c), marker_of(disp, c));
                     let kmark: i32 = crate::port::cells_len(scratch);
@@ -891,6 +958,22 @@ pub(crate) fn probe_inner(r: i32) -> i32 {
     }
     return it_flow();
 }
+pub(crate) fn probe_unusual(r: i32) -> i32 {
+    // And whether it is an unusual element, on a cycle of FIVE against
+    // the display pattern's eleven -- so every combination of the two
+    // comes up over fifty-five nodes and the two patterns cannot hide
+    // each other. It reaches all three rules: a replaced element's
+    // children are left out, its inner type is ignored, a
+    // layout-internal outer type is used as inline, and `contents`
+    // becomes `none` for both kinds.
+    if r == 1 {
+        return un_replaced();
+    }
+    if r == 3 {
+        return un_unusual();
+    }
+    return un_none();
+}
 pub fn probe(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cells, mut scratch: &mut crate::port::Cells, mut fkids: &mut crate::port::Cells, mut fstack: &mut crate::port::Cells, mut disp: &mut crate::port::Cells, nodes: &mut crate::port::Cells, slotof: &mut crate::port::Cells, text: &mut crate::port::Cells, root: i32) -> i32 {
     // Through the identity gate: a whole box tree, built from a
     // document the harness parsed and a `display` per node this
@@ -918,6 +1001,7 @@ pub fn probe(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cel
         crate::port::cells_push(disp, probe_outer(i % 11));
         crate::port::cells_push(disp, probe_inner(i % 11));
         crate::port::cells_push(disp, i % 2);
+        crate::port::cells_push(disp, probe_unusual(i % 5));
         i += 1;
     }
     let b: i32 = bt_build(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root);

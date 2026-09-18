@@ -91,7 +91,7 @@ public static class Boxtree {
         Gather(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root, b);
         return b;
     }
-    internal static int OuterOf(nome.Port.Cells disp, int n) {
+    internal static int RawOuter(nome.Port.Cells disp, int n) {
         int at = n * Display.DpSize();
         if (n < 0) {
             return Display.OtBlock();
@@ -101,7 +101,37 @@ public static class Boxtree {
         }
         return nome.Port.CellsAt(disp, at + Display.DpOuter());
     }
-    internal static int InnerOf(nome.Port.Cells disp, int n) {
+    internal static int OuterOf(nome.Port.Cells disp, int n) {
+        // The outer type, AFTER the two adjustments an unusual element
+        // asks for. CSS Display 3 Appendix B: `display: contents` computes
+        // to `none` on every element in its list, because removing only
+        // the principal box of something whose rendering CSS does not
+        // wholly control is a more-or-less undefined operation. And 2.4:
+        // a LAYOUT-INTERNAL display on a replaced element is used as
+        // `inline`, "as if they never had a layout-internal display value
+        // applied to them" -- so `img { display: table-cell }` is an
+        // inline box and the table fixup never sees it.
+        // 
+        // THEY LIVE HERE AND NOT IN `dp-parse` because they are about the
+        // ELEMENT and not about the value: the same declaration computes
+        // differently on an `<img>` and on a `<div>`, and `dp-parse` is
+        // handed a token range with no element attached.
+        int raw = RawOuter(disp, n);
+        int un = UnusualOfNode(disp, n);
+        if (raw == Display.OtContents()) {
+            if (un >= Tags.UnUnusual()) {
+                return Display.OtNone();
+            }
+            return Display.OtContents();
+        }
+        if (un >= Tags.UnReplaced()) {
+            if (TbNonRoot(RawInner(disp, n)) == 1) {
+                return Display.OtInline();
+            }
+        }
+        return raw;
+    }
+    internal static int RawInner(nome.Port.Cells disp, int n) {
         int at = n * Display.DpSize();
         if (n < 0) {
             return Display.ItFlow();
@@ -110,6 +140,33 @@ public static class Boxtree {
             return Display.ItFlow();
         }
         return nome.Port.CellsAt(disp, at + Display.DpInner());
+    }
+    internal static int InnerOf(nome.Port.Cells disp, int n) {
+        // The inner type, and a REPLACED element has none that means
+        // anything: CSS Display 3 says the inner display of a replaced
+        // element is outside the scope of CSS, so whatever the cascade
+        // said, the box establishes no formatting context for children it
+        // does not have. `flow-root` is the answer that says so -- an
+        // atomic box whose contents are not CSS's.
+        int un = UnusualOfNode(disp, n);
+        if (un >= Tags.UnReplaced()) {
+            return Display.ItFlowRoot();
+        }
+        return RawInner(disp, n);
+    }
+    internal static int UnusualOfNode(nome.Port.Cells disp, int n) {
+        // Which kind of unusual element this node is, as the host wrote it
+        // beside the display triple. Out of range is `un-none`, for the
+        // reason `outer-of` answers `block`: a caller may pass an empty
+        // arena and still get a tree.
+        int at = n * Display.DpSize();
+        if (n < 0) {
+            return Tags.UnNone();
+        }
+        if ((at + Display.DpSize()) >= (nome.Port.CellsLen(disp) + 1)) {
+            return Tags.UnNone();
+        }
+        return nome.Port.CellsAt(disp, at + Display.DpReplaced());
     }
     internal static int MarkerOf(nome.Port.Cells disp, int n) {
         int at = n * Display.DpSize();
@@ -189,6 +246,13 @@ public static class Boxtree {
     }
     internal static int TbNonRoot(int inner) {
         // A table-non-root box: a proper table child, or a table-cell.
+        // 
+        // AND THE LAYOUT-INTERNAL DISPLAY VALUES, which is the same eight
+        // under another name: CSS Display 3 2.4 calls them
+        // "layout-internal" and Tables 3 2.1 calls them
+        // "table-non-root", and both mean the eight `table-*` keywords
+        // that are not `table` itself. One predicate, because two would
+        // be two places for the list to drift.
         if (TbProperChild(inner) == 1) {
             return 1;
         }
@@ -810,6 +874,8 @@ public static class Boxtree {
                 if (outer != Display.OtNone()) {
                     if (outer == Display.OtContents()) {
                         KidsOf(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, c);
+                    } else if (UnusualOfNode(disp, c) >= Tags.UnReplaced()) {
+                        nome.Port.CellsPush(scratch, BxAdd(boxes, c, OuterOf(disp, c), InnerOf(disp, c), MarkerOf(disp, c)));
                     } else if (SplitsAround(disp, c) == 1) {
                         int head = BxAdd(boxes, c, Display.OtInline(), InnerOf(disp, c), MarkerOf(disp, c));
                         int kmark = nome.Port.CellsLen(scratch);
@@ -891,6 +957,22 @@ public static class Boxtree {
         }
         return Display.ItFlow();
     }
+    internal static int ProbeUnusual(int r) {
+        // And whether it is an unusual element, on a cycle of FIVE against
+        // the display pattern's eleven -- so every combination of the two
+        // comes up over fifty-five nodes and the two patterns cannot hide
+        // each other. It reaches all three rules: a replaced element's
+        // children are left out, its inner type is ignored, a
+        // layout-internal outer type is used as inline, and `contents`
+        // becomes `none` for both kinds.
+        if (r == 1) {
+            return Tags.UnReplaced();
+        }
+        if (r == 3) {
+            return Tags.UnUnusual();
+        }
+        return Tags.UnNone();
+    }
     public static int Probe(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells scratch, nome.Port.Cells fkids, nome.Port.Cells fstack, nome.Port.Cells disp, nome.Port.Cells nodes, nome.Port.Cells slotof, nome.Port.Cells text, int root) {
         // Through the identity gate: a whole box tree, built from a
         // document the harness parsed and a `display` per node this
@@ -918,6 +1000,7 @@ public static class Boxtree {
             nome.Port.CellsPush(disp, ProbeOuter(i % 11));
             nome.Port.CellsPush(disp, ProbeInner(i % 11));
             nome.Port.CellsPush(disp, i % 2);
+            nome.Port.CellsPush(disp, ProbeUnusual(i % 5));
             i += 1;
         }
         int b = BtBuild(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root);

@@ -15,6 +15,9 @@ public static class Display {
         return 2;
     }
     public static int DpSize() {
+        return 4;
+    }
+    public static int DpReplaced() {
         return 3;
     }
     public static int OtNone() {
@@ -618,6 +621,7 @@ public static class Display {
         nome.Port.CellsPush(@out, OtBlock());
         nome.Port.CellsPush(@out, ItFlow());
         nome.Port.CellsPush(@out, 0);
+        nome.Port.CellsPush(@out, 0);
         int j = from;
         int words = 0;
         int outer = -1;
@@ -672,12 +676,14 @@ public static class Display {
             nome.Port.CellsPush(@out, OtNone());
             nome.Port.CellsPush(@out, ItNone());
             nome.Port.CellsPush(@out, 0);
+            nome.Port.CellsPush(@out, 0);
             return 1;
         }
         if (outer == OtContents()) {
             nome.Port.CellsDrop(@out, 0);
             nome.Port.CellsPush(@out, OtContents());
             nome.Port.CellsPush(@out, ItNone());
+            nome.Port.CellsPush(@out, 0);
             nome.Port.CellsPush(@out, 0);
             return 1;
         }
@@ -691,6 +697,7 @@ public static class Display {
         nome.Port.CellsPush(@out, outer);
         nome.Port.CellsPush(@out, inner);
         nome.Port.CellsPush(@out, marker);
+        nome.Port.CellsPush(@out, 0);
         return 1;
     }
     internal static int InnerWord(byte[] b, nome.Port.Cells toks, int j, int ok) {
