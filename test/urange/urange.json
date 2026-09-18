@@ -1,0 +1,214 @@
+{
+ "cases": [
+  {
+   "name": "a single code point",
+   "value": "U+26",
+   "want": [
+    "26-26"
+   ],
+   "covers": [
+    38
+   ],
+   "misses": [
+    37,
+    39
+   ]
+  },
+  {
+   "name": "a lower case u",
+   "value": "u+26",
+   "want": [
+    "26-26"
+   ]
+  },
+  {
+   "name": "a range",
+   "value": "U+0-7F",
+   "want": [
+    "0-7F"
+   ],
+   "covers": [
+    0,
+    127
+   ],
+   "misses": [
+    128
+   ]
+  },
+  {
+   "name": "a six digit range",
+   "value": "U+10000-10FFFF",
+   "want": [
+    "10000-10FFFF"
+   ],
+   "covers": [
+    65536,
+    1114111
+   ]
+  },
+  {
+   "name": "lower case hex",
+   "value": "U+00ff",
+   "want": [
+    "FF-FF"
+   ]
+  },
+  {
+   "name": "mixed case hex",
+   "value": "U+00aF",
+   "want": [
+    "AF-AF"
+   ]
+  },
+  {
+   "name": "one wildcard",
+   "value": "U+4??",
+   "want": [
+    "400-4FF"
+   ],
+   "covers": [
+    1024,
+    1279
+   ],
+   "misses": [
+    1023,
+    1280
+   ]
+  },
+  {
+   "name": "six wildcards runs past the last code point",
+   "value": "U+??????",
+   "bad": true
+  },
+  {
+   "name": "five wildcards does not",
+   "value": "U+?????",
+   "want": [
+    "0-FFFFF"
+   ],
+   "covers": [
+    0,
+    1048575
+   ],
+   "misses": [
+    1048576
+   ]
+  },
+  {
+   "name": "a wildcard with no digits",
+   "value": "U+?",
+   "want": [
+    "0-F"
+   ]
+  },
+  {
+   "name": "a list",
+   "value": "U+0025-00FF, U+4??",
+   "want": [
+    "25-FF",
+    "400-4FF"
+   ],
+   "covers": [
+    37,
+    255,
+    1024
+   ],
+   "misses": [
+    36,
+    256
+   ]
+  },
+  {
+   "name": "a list with no spaces",
+   "value": "U+0-7F,U+80-FF",
+   "want": [
+    "0-7F",
+    "80-FF"
+   ]
+  },
+  {
+   "name": "overlapping ranges are kept as written",
+   "value": "U+0-FF, U+80-1FF",
+   "want": [
+    "0-FF",
+    "80-1FF"
+   ],
+   "covers": [
+    128,
+    511
+   ]
+  },
+  {
+   "name": "the last code point there is",
+   "value": "U+10FFFF",
+   "want": [
+    "10FFFF-10FFFF"
+   ]
+  },
+  {
+   "name": "past the last code point",
+   "value": "U+110000",
+   "bad": true
+  },
+  {
+   "name": "a range past the last code point",
+   "value": "U+0-110000",
+   "bad": true
+  },
+  {
+   "name": "seven digits",
+   "value": "U+1234567",
+   "bad": true
+  },
+  {
+   "name": "seven with wildcards",
+   "value": "U+1?????? ",
+   "bad": true
+  },
+  {
+   "name": "nothing after the plus",
+   "value": "U+",
+   "bad": true
+  },
+  {
+   "name": "no plus",
+   "value": "U26",
+   "bad": true
+  },
+  {
+   "name": "not a u",
+   "value": "V+26",
+   "bad": true
+  },
+  {
+   "name": "a digit after a wildcard",
+   "value": "U+?4",
+   "bad": true
+  },
+  {
+   "name": "a wildcard in a range",
+   "value": "U+4??-5??",
+   "bad": true
+  },
+  {
+   "name": "a backwards range",
+   "value": "U+7F-0",
+   "bad": true
+  },
+  {
+   "name": "an empty second half",
+   "value": "U+0-",
+   "bad": true
+  },
+  {
+   "name": "junk after the range",
+   "value": "U+0-7F!",
+   "bad": true
+  },
+  {
+   "name": "one bad range invalidates the list",
+   "value": "U+0-7F, U+??4",
+   "bad": true
+  }
+ ]
+}

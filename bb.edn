@@ -29,6 +29,8 @@
            :task (shell "kin/scripts/shaping")}
   bench {:doc "Does going through kin cost anything? SPEC 10's third rule."
          :task (shell "kin/scripts/bench")}
+  urange {:doc "Does nome read a unicode-range the way CSS Fonts says?"
+          :task (apply shell "kin/scripts/urange" (concat *command-line-args* ["" ""]))}
   fontface {:doc "Does nome take an @font-face src descriptor apart?"
             :task (apply shell "kin/scripts/fontface" (concat *command-line-args* ["" ""]))}
   metrics {:doc "Does nome read a font's metrics the way HarfBuzz does?"

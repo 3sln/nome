@@ -1,0 +1,224 @@
+;; P2.21c: `unicode-range`, which decides which characters a face covers.
+;;
+;;     unicode-range: U+0-7F, U+4??, U+30A0-30FF;
+;;
+;; THE TOKENIZER CANNOT HELP HERE, and CSS Syntax says so in as many words:
+;; `<urange>` is defined as a procedure over the REPRESENTATIONS of a run of
+;; tokens, because the tokenizer has already cut them the wrong way.
+;; `U+0-7F` comes out as an ident `U`, a number `+0` and a dimension `-7F`
+;; whose unit is `F`; `U+4??` comes out as an ident, a number and two delims.
+;; Reassembling those into a range would be a second parser for hexadecimal
+;; written in terms of a first one that got it wrong.
+;;
+;; SO THIS SCANS THE BYTES, from the first token's start to the last one's
+;; end. That is safe here in a way it would not be for a general value: a
+;; `unicode-range` has no strings, no functions and no nested blocks, so a
+;; comma in the source IS a separator and nothing can quote one. Every other
+;; descriptor in this engine is parsed through tokens, and the comment is here
+;; because the exception has to be justified rather than noticed.
+(ns nome.urange
+  (:require [nome.lang :refer [I32 Blob Cells]]
+            [nome.port :refer [blob-u8 cells-len cells-at cells-push
+                               cells-drop]]
+            [kin.lang :refer [defn declarefn return let set while if comment do
+                              + - * < > <= >= == != quot]]))
+
+(declarefn hex-of)
+(declarefn scan-one)
+(declarefn trim-front)
+(declarefn trim-back)
+(declarefn white)
+(declarefn ur-count)
+(declarefn ur-at)
+(declarefn ur-covers)
+
+;; One row per range: the first code point and the last, inclusive.
+(defn ^:pub ^I32 ur-stride [] (return 2))
+(defn ^:pub ^I32 uf-first [] (return 0))
+(defn ^:pub ^I32 uf-last [] (return 1))
+
+(defn ^:pub ^I32 ur-count [^Cells out]
+  (return (quot (cells-len out) (ur-stride))))
+
+(defn ^:pub ^I32 ur-at [^Cells out ^I32 i ^I32 f]
+  (return (cells-at out (+ (* i (ur-stride)) f))))
+
+;; THE LAST CODE POINT THERE IS. A range above it is invalid rather than
+;; clamped -- CSS Fonts says a `unicode-range` with an out-of-range value is
+;; dropped, and dropping it makes the face cover nothing rather than covering
+;; something nobody asked for.
+(defn ^:pub ^I32 max-code [] (return 1114111))
+
+(defn ^I32 hex-of [^I32 c]
+  (comment "A hexadecimal digit's value, or -1. Both cases, because")
+  (comment "`U+00ff` and `U+00FF` are the same range.")
+  (if (>= c 48) (if (<= c 57) (return (- c 48))))
+  (if (>= c 97) (if (<= c 102) (return (- c 87))))
+  (if (>= c 65) (if (<= c 70) (return (- c 55))))
+  (return -1))
+
+(defn ^I32 scan-one [^:mut ^Cells out ^Blob b ^I32 at ^I32 end]
+  (comment "One `<urange>` from a byte range, appended to `out`. 1 if it")
+  (comment "parsed, 0 if it did not -- and a caller that gets 0 drops the")
+  (comment "WHOLE descriptor, because CSS Fonts says one bad range")
+  (comment "invalidates `unicode-range` rather than being skipped. That is")
+  (comment "the opposite of `src`, where a bad component is skipped, and the")
+  (comment "two really do differ: a missing source has another to fall back")
+  (comment "on and a wrong coverage claim has nothing.")
+  (comment "")
+  (comment "THE `?` WILDCARDS MUST BE TRAILING, which is the rule that makes")
+  (comment "`U+4??` mean 0x400 to 0x4FF and `U+?4?` mean nothing at all.")
+  (let [^:mut ^I32 i at]
+    ;; `u` or `U`
+    (if (>= i end) (return 0))
+    (let [^I32 c0 (blob-u8 b i)]
+      (if (!= c0 117)
+        (if (!= c0 85)
+          (return 0))))
+    (set i (+ i 1))
+    ;; `+`
+    (if (>= i end) (return 0))
+    (if (!= (blob-u8 b i) 43) (return 0))
+    (set i (+ i 1))
+    ;; hex digits, then optional `?`s
+    (let [^:mut ^I32 lo 0
+          ^:mut ^I32 hi 0
+          ^:mut ^I32 digits 0
+          ^:mut ^I32 marks 0]
+      (while (< i end)
+        (let [^I32 c (blob-u8 b i)
+              ^I32 h (hex-of c)]
+          (if (>= h 0)
+            (do ;; A DIGIT AFTER A `?` IS AN ERROR, not a digit.
+                (if (> marks 0)
+                  (return 0))
+                (set lo (+ (* lo 16) h))
+                (set hi (+ (* hi 16) h))
+                (set digits (+ digits 1))
+                (set i (+ i 1)))
+            (if (== c 63)
+              (do (set lo (* lo 16))
+                  (set hi (+ (* hi 16) 15))
+                  (set marks (+ marks 1))
+                  (set i (+ i 1)))
+              (set i end)))))
+      ;; One to six, counting the wildcards -- `U+` alone is not a range and
+      ;; `U+1234567` is not one either.
+      (if (== (+ digits marks) 0) (return 0))
+      (if (> (+ digits marks) 6) (return 0))
+      (let [^:mut ^I32 j (+ (+ at 2) (+ digits marks))]
+        ;; A wildcard range is complete -- `U+4??-5??` is not a thing.
+        (if (> marks 0)
+          (do (if (< j end) (return 0))
+              (if (> hi (max-code)) (return 0))
+              (cells-push out lo)
+              (cells-push out hi)
+              (return 1)))
+        (if (>= j end)
+          (do (if (> lo (max-code)) (return 0))
+              (cells-push out lo)
+              (cells-push out lo)
+              (return 1)))
+        ;; `-` and a second number
+        (if (!= (blob-u8 b j) 45) (return 0))
+        (set j (+ j 1))
+        (let [^:mut ^I32 second 0
+              ^:mut ^I32 n 0]
+          (while (< j end)
+            (let [^I32 h (hex-of (blob-u8 b j))]
+              (if (< h 0)
+                (return 0))
+              (set second (+ (* second 16) h))
+              (set n (+ n 1))
+              (set j (+ j 1))))
+          (if (== n 0) (return 0))
+          (if (> n 6) (return 0))
+          (if (> second (max-code)) (return 0))
+          (if (> lo second) (return 0))
+          (cells-push out lo)
+          (cells-push out second)
+          (return 1))))))
+
+(defn ^:pub ^I32 ur-parse [^:mut ^Cells out ^Blob b ^I32 at ^I32 end]
+  (comment "A whole `unicode-range` value from a byte range. Answers how")
+  (comment "many ranges, or -1 for a value that does not parse -- which is")
+  (comment "the whole descriptor dropped, not one range skipped.")
+  (comment "")
+  (comment "THE RANGES ARE KEPT IN WRITTEN ORDER and are not merged or")
+  (comment "sorted. Overlapping ranges are legal and mean what the union")
+  (comment "means; sorting them here would lose the order a diagnostic wants")
+  (comment "and gain nothing, since a coverage test is a scan either way.")
+  (cells-drop out 0)
+  (let [^:mut ^I32 i at
+        ^:mut ^I32 start at]
+    (while (<= i end)
+      (do (let [^:mut ^I32 cut 0]
+            (if (>= i end)
+              (set cut 1)
+              (if (== (blob-u8 b i) 44)
+                (set cut 1)))
+            (if (== cut 1)
+              (do (let [^I32 a (trim-front b start i)
+                        ^I32 z (trim-back b a i)]
+                    (if (== (scan-one out b a z) 0)
+                      (return -1)))
+                  (set start (+ i 1))))
+            (set i (+ i 1)))))
+    (return (ur-count out))))
+
+(defn ^I32 trim-front [^Blob b ^I32 at ^I32 end]
+  (let [^:mut ^I32 i at]
+    (while (< i end)
+      (do (if (== (white (blob-u8 b i)) 0)
+            (return i))
+          (set i (+ i 1))))
+    (return end)))
+
+(defn ^I32 trim-back [^Blob b ^I32 at ^I32 end]
+  (let [^:mut ^I32 i end]
+    (while (> i at)
+      (do (if (== (white (blob-u8 b (- i 1))) 0)
+            (return i))
+          (set i (- i 1))))
+    (return at)))
+
+(defn ^I32 white [^I32 c]
+  (if (== c 32) (return 1))
+  (if (== c 9) (return 1))
+  (if (== c 10) (return 1))
+  (if (== c 13) (return 1))
+  (if (== c 12) (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 ur-covers [^Cells out ^I32 cp]
+  (comment "Does this face claim the code point? A SCAN, because the ranges")
+  (comment "are few -- a `unicode-range` with a hundred ranges is a large")
+  (comment "one -- and a sorted structure would have to be built per face")
+  (comment "to save a comparison per character.")
+  (let [^I32 n (ur-count out)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (if (>= cp (ur-at out i (uf-first)))
+            (if (<= cp (ur-at out i (uf-last)))
+              (return 1)))
+          (set i (+ i 1))))
+    (return 0)))
+
+;; ------------------------------------------------------------- the probe
+
+(defn ^:pub ^I32 probe [^:mut ^Cells out ^Blob b ^I32 n]
+  (comment "Through the identity gate: one list parsed, every bound, and")
+  (comment "four coverage questions either side of its edges.")
+  (let [^I32 got (ur-parse out b 0 n)
+        ^I32 cells (cells-len out)
+        ^:mut ^I32 acc 43
+        ^:mut ^I32 i 0]
+    (while (< i cells)
+      (do (set acc (+ (* acc 31) (cells-at out i)))
+          (set i (+ i 1))))
+    (return (+ (* acc 64)
+               (+ (* (+ got 1) 16)
+                  (+ (* (ur-covers out 65) 8)
+                     (+ (* (ur-covers out 128) 4)
+                        (+ (* (ur-covers out 1024) 2)
+                           (ur-covers out 1280)))))))))

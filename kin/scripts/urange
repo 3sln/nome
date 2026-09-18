@@ -1,0 +1,30 @@
+#!/bin/sh
+# Does nome read a `unicode-range` the way CSS Fonts says?
+#
+#     kin/scripts/urange                everything
+#     kin/scripts/urange wildcard       only cases whose name contains that
+#     kin/scripts/urange wildcard -v    and what they wanted
+#
+# A gate: it exits non-zero on any failure. `<urange>` is the one production
+# CSS Syntax defines over token REPRESENTATIONS rather than over tokens, and
+# `test/urange/README.md` says why that means this scans bytes.
+
+set -e
+cd "$(dirname "$0")/../.."
+repo=$(pwd)
+
+command -v go > /dev/null || { echo "  SKIP go not on PATH"; exit 0; }
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/nome-urange.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+
+./kin/scripts/emit > /dev/null
+for m in urange cells; do
+  mkdir -p "$work/$m"
+  cp "gen/go/$m/$m.go" "$work/$m/"
+done
+mkdir -p "$work/port"
+cp host/go/port/port.go "$work/port/"
+printf 'module nome\n\ngo 1.21\n' > "$work/go.mod"
+cp kin/scripts/urange.go "$work/main.go"
+cd "$work" && go run . "$repo/test/urange" "$1" "$2"

@@ -2303,9 +2303,35 @@ live with it.
 - [ ] **P2.21b — WOFF and WOFF2 unwrapping.** zlib and Brotli decompression
   through the `Compression` port; the WOFF2 `glyf`/`loca` transform reversed in
   kin, like the rest of font parsing.
-- [ ] **P2.21c — `@font-face` descriptors** that affect matching:
+- [~] **P2.21c — `@font-face` descriptors** that affect matching:
   `unicode-range`, `font-weight`/`style`/`stretch` ranges, `font-display`
   (degenerate here — there is no progressive paint), and variable-font axes.
+  - [x] **`unicode-range`.** `kin/urange.kin`, `bb urange` — 27 of 27. See
+    D222.
+    - [x] **It scans BYTES, and it is the only thing in the engine that
+      does.** CSS Syntax defines `<urange>` over the REPRESENTATIONS of a
+      run of tokens because the tokenizer cuts them wrong — `U+0-7F` comes
+      out as an ident, a number and a dimension whose unit is `F`. Safe here
+      and nowhere else: a `unicode-range` has no strings, no functions and
+      no nested blocks, so a comma in the source IS a separator.
+    - [x] **One bad range drops the WHOLE descriptor**, which is the
+      opposite of `src` and the difference is real: a missing source has
+      another to fall back on, a wrong coverage claim has nothing.
+    - [x] The wildcards must be trailing, the total is one to six, and an
+      end value above the last code point is a failure rather than a clamp.
+  - [ ] **`font-weight` / `font-style` / `font-stretch` as RANGES**, which
+    is the Fonts 4 form: `font-weight: 100 900` on a face, matched against a
+    used value. Parsing is small; what it needs first is something that
+    matches, which is the font set closure.
+  - [ ] **`font-display`**, degenerate here — there is no progressive paint,
+    so every value behaves as `block` with an infinite block period. Worth
+    writing down rather than ignoring, because a stylesheet that says `swap`
+    is not wrong, it is just not observable.
+  - [ ] **Variable-font axes** (`font-variation-settings`, `@font-face`
+    `font-weight` driving `wght`), which need the `fvar` table — P2.21's
+    outline half.
+  - [ ] **Anything USING `ur-covers`.** It exists and nothing calls it:
+    choosing a face by coverage is font matching, which wants the closure.
 - [ ] **P2.22 — `Document` serialization.** The bundle: DOM, stylesheets,
   computed values, parsed faces, encoded images. What kin owns travels; what a
   host port owns is re-derived.
@@ -2634,6 +2660,7 @@ would rather kin stayed still).
 | [ ] | D219 | The font-to-length-context join is ITS OWN MODULE, and every CSS fallback is keyed off a metric of ZERO | `nome.metrics` reads sfnt tables and `nome.cssvalues` reads CSS values; neither has any other reason to know the other exists, and making one require the other would drag a font's table directory into the value layer or the whole grammar into the font layer. `nome.fontctx` is the edge, and it is forty lines. WHAT IT BUYS BESIDES SEPARATION is that CSS Values 4's fallbacks stay in one place and apply PER METRIC: the spec states half an em for `ex` and `ch` and one em for `ic` for exactly the case where the metric cannot be determined, so keying off zero means a font missing `sxHeight` but carrying `sCapHeight` gets the ratio for one and the real number for the other, and a caller with no font at all passes an unfilled arena and gets the old behaviour without any branch saying so. `cap` and `lh` have no ratio to fall back to -- the spec gives `cap` the font's ASCENT and `lh` is a cascade answer -- so with no font they are zero, which is visibly wrong rather than invisibly guessed |
 | [ ] | D220 | A DECLARATION INSIDE AN AT-RULE IS A DESCRIPTOR, and every one of them was being dropped | `values/decl-keeps` kept a custom property, dropped a name with no row in the property table, and grammar-checked the rest. `src` has no row -- it is not a property -- so it was read as an unknown property and dropped, and so were `unicode-range`, `ascent-override`, `size-adjust`, `system` and `inherits`. EVERY `@font-face` IN EVERY STYLESHEET NOME HAD EVER PARSED WAS EMPTY, and nothing noticed because nothing had yet asked one for anything. The rule is the owner rule's KIND and nothing finer: every at-rule in CSS whose body is declarations carries descriptors, and a style rule nested inside `@media` is still `rk-style`, so its declarations are still properties. Which descriptor grammar applies is the at-rule's own question and nome does not ask it yet -- so this is the same `cannot say is kept` rule the file already had, reached one step earlier. THE IDENTITY GATE CAUGHT THE CHANGE: `test/ir/sheet.ir` moved by two cells, the `@font-face` rule's last declaration going 5 to 6, because the committed fixture had recorded the bug |
 | [ ] | D221 | An unrecognised `format()` is RECORDED rather than dropped, because `unrecognised` is the caller's word and it changes | CSS Fonts says a `format()` naming something the engine does not know makes that source invalid, and the whole point of the hint is PRUNING BEFORE THE FETCH -- a `url(a.woff2) format("woff2")` may be skipped without downloading it. But what nome can decode is a fact about nome and it moves: P2.21b is where WOFF2 arrives. A parser that decided it here would have to be edited every time the engine learned a format, and the decision would be in the wrong file to be audited. So `format-code` answers a CODE and the caller matches it against what it can decode. The same reasoning makes `tech()` recorded as present rather than as which technology: nothing decides anything by it yet, and inventing a taxonomy nothing consumes is inventing something to get wrong |
+| [ ] | D222 | `<urange>` is parsed from the SOURCE BYTES, which nothing else in the engine does, and one bad range drops the whole descriptor | CSS Syntax defines `<urange>` as a procedure over the REPRESENTATIONS of a run of tokens, and the reason is visible the moment you tokenize one: `U+0-7F` comes out as an ident `U`, a number `+0` and a dimension `-7F` whose unit is `F`, and `U+30A0-30FF` as an ident and a dimension whose unit is `A0-30FF`. Reassembling those would be a second hexadecimal parser written in terms of a first one that got it wrong. A byte scan is safe HERE and nowhere else, because a `unicode-range` has no strings, no functions and no nested blocks -- so a comma in the source is a separator and nothing can quote one -- and the exception is written into the file rather than left to be noticed. AND ONE BAD RANGE IS FATAL TO THE DESCRIPTOR, which is the opposite of `src`, where a bad component is skipped: a missing source has another to fall back on, and a wrong coverage claim has nothing -- a face that says it covers Latin when it does not will be chosen for Latin and render boxes |
 | [ ] | D126 | The flattened tree answers a node's CHILDREN, not its successor | A flattened `next sibling` would have to know how the node was reached -- as a slot's assignment or as a plain child -- and there is nowhere to keep that. Children at a time needs no memory of the walk, and it is the shape layout wants: a box tree is built from a node's children |
 | [ ] | D125 | A slot's assignment is stored ONE WAY and derived the other | `slotof[n]` is the slot a node went to; a slot's list is the host's children whose `slotof` is that slot, in tree order. Storing the list as well would be storing the same fact twice, and two copies of a fact are a chance for them to disagree -- which is the bug an arena is supposed to make impossible |
 | [ ] | D124 | A pipeline's exit status is the gate, and reading its tail is not | The identity gate had been failing on the Rust arm for a commit, because `check … \| tail -3` shows three of four targets and the pipeline's status is `tail`'s. The rule is to read what the gate RETURNS; a gate whose output is skimmed is a gate that has been turned off |
