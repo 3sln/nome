@@ -1,0 +1,29 @@
+#!/bin/sh
+# Rebuild test/fonts/SubsetLatin.ttf.
+#
+#     kin/scripts/subset
+#
+# A FONT THAT DOES NOT HAVE EVERYTHING, which is the only way to test the
+# half of shaping that asks the font what it has. LiberationSansBold's Latin,
+# Greek, Cyrillic and Hebrew coverage is complete -- every composite Unicode
+# can form in those scripts, it has -- so `decompose only what the font lacks`
+# and `compose only what it has` are both unfalsifiable against it, and two
+# mutations walk straight through (D296).
+#
+# So this keeps ASCII, a handful of combining marks, and EXACTLY ONE
+# precomposed letter: `eacute`. Then
+#
+#     e + U+0301   composes, because the font has U+00E9
+#     a + U+0300   does not, because it has no U+00E0
+#     U+00E0       decomposes, because it has `a` and the grave separately
+#
+# and the three rules are three different answers instead of one.
+set -e
+cd "$(dirname "$0")/../.."
+command -v hb-subset > /dev/null || { echo "  hb-subset not on PATH"; exit 1; }
+hb-subset \
+  --unicodes="0020-007E,00E9,0300-0304,0306-0308,030A,030C,0323,0327,0328" \
+  --output-file=test/fonts/SubsetLatin.ttf \
+  test/fonts/LiberationSansBold.ttf
+echo "  wrote test/fonts/SubsetLatin.ttf"
+shasum -a 256 test/fonts/SubsetLatin.ttf

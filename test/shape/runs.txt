@@ -979,3 +979,33 @@ Hebr dflt - 05D0 05B7 05D1 05B8 05D2
 Hebr dflt +dlig 05D0 05DC 05BC
 Hebr dflt +dlig 05D0 05DC 05B8 05D1
 Hebr dflt +dlig 05D1 05D0 05DC 05BC 05D2
+
+@font SubsetLatin.ttf
+
+# A FONT THAT DOES NOT HAVE EVERYTHING. This one keeps ASCII, a handful of
+# combining marks, and exactly one precomposed letter -- so the three rules
+# that ask the font what it has give three different answers.
+
+# e and an acute compose, because the font has U+00E9
+Latn dflt - 0065 0301
+Latn dflt - 00E9
+Latn dflt - 0065 0301 0065 0301
+# a and a grave do not, because it has no U+00E0
+Latn dflt - 0061 0300
+Latn dflt - 0061 0308
+Latn dflt - 006F 0302
+Latn dflt - 0075 030A
+# and a precomposed letter the font lacks decomposes into the parts it has
+Latn dflt - 00E0
+Latn dflt - 00E4
+Latn dflt - 00F4
+Latn dflt - 00C9
+Latn dflt - 0041 00E0 0042
+Latn dflt - 00E9 00E0 00E9
+# a character it has no glyph for at all, and no decomposition either
+Latn dflt - 05D0
+Latn dflt - 0041 05D0 0042
+# plain text still works
+Latn dflt - 0057 0061 0076 0065
+Latn dflt - 0041 0056 0041 0057 0041
+Latn dflt - 0054 006F 0020 0057 0061 0076 0065

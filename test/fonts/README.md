@@ -62,3 +62,36 @@ bit turns three rows red, indexing the tail past the first array turns two.
 One row exists only to keep the others honest — if the two ascenders ever
 agreed in this font, `ascender-switches-to-typo` would say nothing, and the
 gate prints a note instead of passing quietly.
+
+## SubsetLatin.ttf
+
+Built from `LiberationSansBold.ttf` by `kin/scripts/subset`, which is the only
+thing that should ever write it, and covered by the same SIL Open Font License
+as its parent.
+
+**A font that does not have everything**, which is the only way to test the
+half of shaping that asks the font what it has. LiberationSansBold's Latin,
+Greek, Cyrillic and Hebrew coverage is complete — every composite Unicode can
+form in those scripts, it has — so two rules are unfalsifiable against it and
+two mutations walked straight through the corpus (D296):
+
+* decompose a character only when the font has no glyph for it;
+* recompose a pair only when the font has a glyph for the composite.
+
+So this keeps ASCII, a handful of combining marks, and **exactly one**
+precomposed letter, `eacute`. Then
+
+    e + U+0301   composes,        because the font has U+00E9
+    a + U+0300   does not,        because it has no U+00E0
+    U+00E0       decomposes,      because it has `a` and the grave separately
+    U+05D0       is glyph 0,      because it has neither the letter nor parts
+
+— four rules, four different answers, where the parent font gives one.
+
+| file | sha256 |
+| --- | --- |
+| `SubsetLatin.ttf` | `bc64c02dcc057cdd95b35963b7b92560c7091df53001e614ae8edf7997e5b9f6` |
+
+Rebuilt with `hb-subset` 14.3.1. It is committed rather than generated at gate
+time because a corpus that depends on a tool's version is a corpus that fails
+on someone else's machine for a reason that has nothing to do with nome.

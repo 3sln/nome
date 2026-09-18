@@ -26,6 +26,7 @@ import (
 
 type caseRow struct {
 	name     string
+	font     string // the file under test/fonts, switched by an `@font` line
 	script   string // the ISO 15924 tag, as hb-shape wants it
 	lang     string
 	features string
@@ -59,6 +60,7 @@ func readCases(path string) ([]caseRow, error) {
 	defer f.Close()
 	var out []caseRow
 	name := ""
+	font := "LiberationSansBold.ttf"
 	sc := bufio.NewScanner(f)
 	line := 0
 	for sc.Scan() {
@@ -68,6 +70,13 @@ func readCases(path string) ([]caseRow, error) {
 			name = strings.TrimSpace(strings.TrimPrefix(s, "#"))
 			continue
 		}
+		// A FONT IS PART OF A CASE. The rules that ask the font what it has
+		// cannot be tested against a font that has everything, so the corpus
+		// switches fonts partway through.
+		if rest, ok := strings.CutPrefix(s, "@font "); ok {
+			font = strings.TrimSpace(rest)
+			continue
+		}
 		if s == "" {
 			continue
 		}
@@ -75,8 +84,8 @@ func readCases(path string) ([]caseRow, error) {
 		if len(fields) < 4 {
 			return nil, fmt.Errorf("line %d: %q has too few fields", line, s)
 		}
-		row := caseRow{name: name, script: fields[0], lang: fields[1],
-			features: fields[2], line: line}
+		row := caseRow{name: name, font: font, script: fields[0],
+			lang: fields[1], features: fields[2], line: line}
 		for _, w := range fields[3:] {
 			v, err := strconv.ParseInt(w, 16, 32)
 			if err != nil {
@@ -217,8 +226,8 @@ func show(v []int32) string {
 }
 
 func main() {
-	repo, font := os.Args[1], os.Args[2]
-	verbose := len(os.Args) > 4 && os.Args[4] == "-v"
+	repo := os.Args[1]
+	verbose := len(os.Args) > 3 && os.Args[3] == "-v"
 	pass, fail := 0, 0
 	var shown []string
 	note := func(what string) {
@@ -228,11 +237,20 @@ func main() {
 		}
 	}
 
-	blob, err := os.ReadFile(font)
-	if err != nil {
-		fmt.Printf("  FAIL cannot read %s: %v\n", font, err)
-		os.Exit(1)
+	fonts := map[string][]byte{}
+	load := func(name string) []byte {
+		if b, seen := fonts[name]; seen {
+			return b
+		}
+		b, err := os.ReadFile(filepath.Join(repo, "test", "fonts", name))
+		if err != nil {
+			fmt.Printf("  FAIL cannot read %s: %v\n", name, err)
+			os.Exit(1)
+		}
+		fonts[name] = b
+		return b
 	}
+	blob := load("LiberationSansBold.ttf")
 	rows, err := readCases(filepath.Join(repo, "test", "shape", "runs.txt"))
 	if err != nil {
 		fmt.Printf("  FAIL %v\n", err)
@@ -393,7 +411,7 @@ func main() {
 	var keys []string
 	groups := map[string][]caseRow{}
 	for _, row := range rows {
-		k := row.script + "|" + row.lang + "|" + row.features
+		k := row.font + "|" + row.script + "|" + row.lang + "|" + row.features
 		if _, seen := groups[k]; !seen {
 			keys = append(keys, k)
 		}
@@ -401,7 +419,9 @@ func main() {
 	}
 	for _, k := range keys {
 		batch := groups[k]
-		theirs, err := harfbuzz(font, dir, k, batch)
+		blob := load(batch[0].font)
+		theirs, err := harfbuzz(filepath.Join(repo, "test", "fonts",
+			batch[0].font), dir, k, batch)
 		if err != nil {
 			note(fmt.Sprintf("%v", err))
 			continue

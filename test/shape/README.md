@@ -3,15 +3,16 @@
 Characters to glyphs, glyphs to positions, and both back to the text they
 came from. P3.9a, P3.9b and the cluster half of P3.9c.
 
-`bb shape` exits non-zero on any failure. **1,115,048 assertions**: both
+`bb shape` exits non-zero on any failure. **1,115,066 assertions**: both
 columns of the shaper's property table against the UCD for every one of the
-1,114,112 code points, and 904 cases shaped twice — once by nome and once by
+1,114,112 code points, and 922 cases shaped twice — once by nome and once by
 `hb-shape` — whose **glyphs, clusters, advances and offsets** must all be
 equal, five numbers a glyph.
 
-The font is `test/fonts/LiberationSansBold.ttf` (SIL OFL), committed with the
-repository because TESTING.md requires a corpus to bundle its fonts. The
-oracle is `hb-shape` 14.3.1.
+The fonts are `test/fonts/LiberationSansBold.ttf` and the deliberately
+incomplete `SubsetLatin.ttf` built from it, both committed with the repository
+because TESTING.md requires a corpus to bundle its fonts. The corpus switches
+between them with an `@font` line. The oracle is `hb-shape` 14.3.1.
 
 ## A shaper is three things in order
 
@@ -136,10 +137,10 @@ backwards it is short by everything from the glyph after the base up to the
 mark itself. Getting this wrong puts a Hebrew point a whole letter to the
 left, which is how it was found.
 
-## Forty-five mutations, and what one font cannot reach
+## Forty-five mutations, and what no font here can reach
 
 Each mutation is a single edit to `kin/shape.kin` or `kin/igtable.kin`, run
-against the whole gate. Thirty-six of forty-five are caught. The nine that
+against the whole gate. Thirty-eight of forty-five are caught. The seven that
 survive are worth listing, because **every one of them names a thing this font or this corpus
 cannot express** — which is a sharper statement of the limits than prose.
 
@@ -148,18 +149,18 @@ cannot express** — which is a sharper statement of the limits than prose.
 | M1 | the script falls back to `DFLT` before trying its own tag | the font has no `DFLT` script |
 | M2 | a language system ignores the required feature | the font makes no feature required |
 | M5 | a lookup named twice runs twice | no two enabled features share a lookup |
-| M8 | composition does not ask whether the font has the composite | the font's coverage is **complete** — every composite Unicode can form, it has |
-| M9 | glyph 0 counts as a glyph the font has | the same completeness, from the other side |
 | M17 | a chaining substitution consumes nothing when it matches | the nested lookup has already done the work; re-examining the position changes nothing here |
 | M20 | an extension subtable is taken at face value | the font has no type 7 lookup |
 | M29 | the mark attachment class filter is ignored | the lookups' own coverages already exclude the other class |
 | M37 | a class pair table is indexed by the wrong stride | the font kerns by glyph pairs, never by classes |
 
-M8 and M9 are the interesting pair. The font-aware half of normalization —
-decompose only what the font lacks, compose only what it has — **cannot be
-tested with a font that has everything**. Closing them needs a subset font
-built for the purpose, which is P3.9c's, and until then the rule is written
-from HarfBuzz's source rather than from a passing test.
+Two more used to be on that list and are not: the font-aware half of
+normalization — decompose only what the font lacks, compose only what it has —
+**cannot be tested with a font that has everything**, and Liberation has
+everything. `SubsetLatin.ttf` keeps ASCII, a handful of marks and exactly one
+precomposed letter, so `e + U+0301` composes, `a + U+0300` does not, `U+00E0`
+decomposes and `U+05D0` is glyph 0. Four rules, four different answers, where
+the parent font gives one.
 
 Five survivors were closed by adding cases rather than excusing them, and each
 one is a case nobody would have thought to write:
