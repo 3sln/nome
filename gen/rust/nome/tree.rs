@@ -3022,6 +3022,17 @@ pub(crate) fn list_item_match(t: i32, tag: i32) -> i32 {
     }
     return 0;
 }
+pub(crate) fn list_item_end(tag: i32) -> i32 {
+    // The two names whose END tag closes them the way `</li>` does.
+    // `li` is not here: it has its own scope and its own branch.
+    if tag == tag_dd() {
+        return 1;
+    }
+    if tag == tag_dt() {
+        return 1;
+    }
+    return 0;
+}
 pub(crate) fn close_list_item(mut nodes: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, tag: i32) -> i32 {
     // The `li`/`dd`/`dt` loop: walk down closing an open one, and stop
     // at a special element -- EXCEPT `address`, `div` and `p`, which
@@ -3492,6 +3503,13 @@ pub(crate) fn body_end(b: &[u8], mut nodes: &mut crate::port::Cells, mut attrs: 
         if in_scope(nodes, stack, tag_li(), sc_list()) == 1 {
             implied_end_tags(nodes, stack, tag_li());
             pop_through(nodes, stack, tag_li());
+        }
+        return 0;
+    }
+    if list_item_end(tag) == 1 {
+        if in_scope(nodes, stack, tag, sc_default()) == 1 {
+            implied_end_tags(nodes, stack, tag);
+            pop_through(nodes, stack, tag);
         }
         return 0;
     }

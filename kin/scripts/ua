@@ -1,0 +1,39 @@
+#!/bin/sh
+# Does HTML's user-agent sheet reach the cascade, and how much of it does
+# nome understand?
+#
+#     kin/scripts/ua                everything
+#     kin/scripts/ua table          only cases whose name contains that
+#     kin/scripts/ua table -v       and what they wanted, and every
+#                                   unparsed selector with its cause
+#
+# A gate: it exits non-zero on any failure. It prints the sheet's size, its
+# rule and declaration counts and how many of its rules carry a selector nome
+# could not compile -- every run, because that last number is the distance
+# between this engine and the spec's sheet and a distance nobody prints is a
+# distance nobody watches.
+
+set -e
+cd "$(dirname "$0")/../.."
+repo=$(pwd)
+
+command -v go > /dev/null || { echo "  SKIP go not on PATH"; exit 0; }
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/nome-ua.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+
+./kin/scripts/emit > /dev/null
+for m in ua display flat bundle cascade computed conds custom expand layers registry \
+         shorthand sheet slots values grammar propname props media \
+         mediafeatures csstokens cssparse annot base64 selectors cssvalues \
+         colornames dom tags tree tokens entities cells limits supports \
+         fixpoint ua uasheet; do
+  mkdir -p "$work/$m"
+  cp "gen/go/$m/$m.go" "$work/$m/"
+done
+mkdir -p "$work/port" "$work/nome"
+cp host/go/port/port.go "$work/port/"
+cp host/go/nome/*.go "$work/nome/"
+printf 'module nome\n\ngo 1.21\n' > "$work/go.mod"
+cp kin/scripts/ua.go "$work/main.go"
+cd "$work" && go run . "$repo/test/ua" "$1" "$2"

@@ -1,0 +1,168 @@
+#!/usr/bin/env python3
+"""Regenerate kin/uasheet.kin from HTML's rendering section.
+
+    kin/scripts/uasheet.py test/ua/rendering.html > kin/uasheet.kin
+
+THE SHEET COMES FROM THE SPEC, not from a list typed here, which is the
+argument every other table in this project makes -- and it is a sharper
+argument for this one than for most, because a user-agent sheet is the
+difference between an unstyled document that looks like a document and one
+where `<head>` renders. A sheet written alongside the implementation is a
+sheet that agrees with it.
+
+The source is HTML's rendering section as published, vendored verbatim under
+`test/ua/`. Its CSS lives in `<pre><code class=css>` blocks and nowhere else,
+so extraction is one regex; what is NOT one regex is deciding which blocks
+belong in a user-agent sheet, because the section holds six kinds of CSS and
+only one of them is that sheet.
+
+WHICH BLOCKS: a LOCKSTEP TABLE, one row per block in document order, each
+row a phrase that must appear in the prose introducing that block and the
+category that phrase establishes. Walking the table and the blocks together
+means a block inserted, removed or reworded ANYWHERE fails the generator by
+name and line, which is the only failure mode worth having: the alternative
+is a default, and a default is what silently swept the ISO-8859-8 rules --
+`unicode-bidi: bidi-override` on `*|*` -- into a sheet meant for every
+document. A conditional sheet that loses its condition is worse than a
+missing one.
+"""
+import html
+import re
+import sys
+
+# --- the lockstep table ----------------------------------------------------
+#
+# `ua` is the sheet. Every other category names a CONDITION nome cannot ask,
+# and the cause is readable off the code in each case -- see `test/ua/README.md`
+# for which, and the roadmap for the items that would lift them.
+#
+#   hints     presentational hints, which are an attribute-to-declaration
+#             mapping per element and not a stylesheet at all
+#   quirks    the document's quirks mode, which `nome.tree` decides into
+#             `st-doc-quirks` -- a PARSER state cell that no node field
+#             preserves, so nothing downstream can ask it
+#   encoding  conditional on the document's character encoding, which nome
+#             records nowhere: `encoding` in `nome.tree` is MathML's attribute
+#   shadow    a user-agent shadow tree's scoped sheet; nome attaches no
+#             user-agent shadow trees -- `nome.slots` serves author roots
+#   select    the same, plus `appearance`, whose values name platform widgets
+#
+BLOCKS = [
+    ("ua",       "15.3.1 Hidden elements"),
+    ("ua",       "15.3.2 The page"),
+    ("ua",       "15.3.3 Flow content"),
+    ("hints",    "expected to apply, as presentational hints:"),
+    ("quirks",   "In quirks mode, the following rules are also expected to apply:"),
+    ("ua",       "15.3.4 Phrasing content"),
+    ("hints",    "expected to apply, as presentational hints:"),
+    ("ua",       "15.3.5 Bidirectional text"),
+    ("encoding", "additionally expected to apply, following those above: [ENCODING]"),
+    ("ua",       "15.3.6 Sections and headings"),
+    ("ua",       "15.3.7 Lists"),
+    ("hints",    "expected to apply, as presentational hints:"),
+    ("quirks",   "In quirks mode, the following rules are also expected to apply:"),
+    ("ua",       "15.3.8 Tables"),
+    ("hints",    "expected to apply, as presentational hints:"),
+    ("quirks",   "In quirks mode, the following rules are also expected to apply:"),
+    ("ua",       "In HTML documents, the following rules are also expected to apply:"),
+    ("ua",       "15.3.10 Form controls"),
+    ("quirks",   "In quirks mode, the following rules are also expected to apply:"),
+    ("ua",       "15.3.11 The hr element"),
+    ("hints",    "expected to apply, as presentational hints:"),
+    ("ua",       "15.3.12 The fieldset and legend elements"),
+    ("ua",       "The following CSS rules are expected to apply:"),
+    ("ua",       "The following CSS rules are expected to apply:"),
+    ("quirks",   "expected to apply when the Document is in quirks mode:"),
+    ("hints",    "expected to apply as presentational hints:"),
+    ("ua",       "15.5.5 The details and summary elements"),
+    ("shadow",   "with the following styles for the default summary:"),
+    ("ua",       "15.5.13 The marquee element"),
+    ("ua",       "15.5.14 The meter element"),
+    ("ua",       "15.5.15 The progress element"),
+    ("ua",       "Need to detail the native appearance and primitive appearance."),
+    ("select",   "being rendered as a drop-down box:"),
+    ("select",   "being rendered with native appearance or primitive appearance:"),
+    ("select",   "drop-down box with native appearance or primitive appearance:"),
+    ("select",   "being rendered with base appearance:"),
+    ("select",   "drop-down box with base appearance:"),
+    ("select",   "list box with base appearance:"),
+]
+
+# The prose that introduces a block is the text immediately before it. Six
+# hundred characters is enough for the longest lead here, and it is a belt to
+# the lockstep table's braces rather than a guarantee of its own: widening it
+# to the whole document changes nothing, which mutation testing says outright.
+# The first version of this script read the last `<p>` ANYWHERE before a
+# block instead, and classified five blocks by a sentence that belonged to
+# one of them -- so what a narrow window buys is that a wrong row is caught
+# by its own phrase and not by a neighbour's.
+LEAD = 600
+
+NS = '@namespace "http://www.w3.org/1999/xhtml";'
+
+
+def flatten(fragment):
+    """Spec markup to text: drop the syntax-highlight spans, unescape."""
+    return html.unescape(re.sub(r"<[^>]+>", "", fragment))
+
+
+def main():
+    src = open(sys.argv[1], encoding="utf-8").read()
+    blocks = list(re.finditer(r"<pre><code class='css'>(.*?)</code></pre>", src, re.S))
+    if len(blocks) != len(BLOCKS):
+        sys.exit(f"uasheet: {len(blocks)} css blocks against {len(BLOCKS)} table rows")
+
+    counts = {}
+    taken = []
+    for (cat, phrase), m in zip(BLOCKS, blocks):
+        line = src[: m.start()].count("\n") + 1
+        lead = re.sub(r"\s+", " ", flatten(src[max(0, m.start() - LEAD):m.start()]))
+        if phrase not in lead:
+            sys.exit(f"uasheet: line {line} does not say {phrase!r}\n  lead: ...{lead[-160:]!r}")
+        counts[cat] = counts.get(cat, 0) + 1
+        if cat == "ua":
+            taken.append(flatten(m.group(1)))
+
+    # EVERY BLOCK REPEATS THE NAMESPACE PROLOGUE, because every block in the
+    # spec has to stand alone. One sheet needs it once. Keeping all nineteen
+    # would report eighteen dropped at-rules that the spec never wrote.
+    body = "\n".join(l for l in "\n".join(taken).splitlines() if l.strip() != NS)
+    css = NS + "\n" + body.strip() + "\n"
+
+    bs = css.encode("utf-8")
+    order = " ".join(f"{k} {counts[k]}" for k in sorted(counts))
+    print(f"uasheet: {len(bs)} bytes from {counts['ua']} blocks; {order}", file=sys.stderr)
+
+    out = sys.stdout
+    out.write(f""";; HTML's user-agent stylesheet -- {len(bs)} bytes from {counts['ua']} of the
+;; {len(BLOCKS)} CSS blocks in the rendering section.
+;;
+;; Generated by `kin/scripts/uasheet.py` from `test/ua/rendering.html`, and
+;; committed. The generator's docstring says which blocks and why; the short
+;; version is that the section holds six kinds of CSS -- the sheet,
+;; presentational hints, two conditional sheets and two scoped ones -- and
+;; only the first is a sheet every document gets.
+;;
+;; The bytes are UTF-8 and are handed to `sheet/build` like any other sheet,
+;; at origin 0. Nothing here is interpreted: a selector nome cannot parse
+;; invalidates its rule and a property nome does not know is dropped, both by
+;; the rules CSS already states for a sheet from anywhere. `bb ua` counts
+;; what survives, so the gap is a number and not a belief.
+(ns nome.uasheet
+  (:require [nome.lang :refer [I32]]
+            [kin.lang :refer [defdata]]))
+
+(defdata ^:pub ua-sheet-bytes
+  :emitter kin.lang/flat-array
+  :data [""")
+    for i in range(0, len(bs), 16):
+        pad = "" if i == 0 else "         "
+        out.write(pad + " ".join(str(b) for b in bs[i:i + 16]))
+        out.write("]" if i + 16 >= len(bs) else "\n")
+    out.write("""
+  :accessors {^I32 ua-sheet-len [^I32 ignored]
+              ^I32 ua-sheet-byte [^I32 ignored ^I32 i]})
+""")
+
+
+main()

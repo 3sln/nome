@@ -3021,6 +3021,17 @@ public final class Tree {
         }
         return 0;
     }
+    public static int listItemEnd(int tag) {
+        // The two names whose END tag closes them the way `</li>` does.
+        // `li` is not here: it has its own scope and its own branch.
+        if (tag == Tags.tagDd()) {
+            return 1;
+        }
+        if (tag == Tags.tagDt()) {
+            return 1;
+        }
+        return 0;
+    }
     public static int closeListItem(nome.Port.Cells nodes, nome.Port.Cells stack, int tag) {
         // The `li`/`dd`/`dt` loop: walk down closing an open one, and stop
         // at a special element -- EXCEPT `address`, `div` and `p`, which
@@ -3491,6 +3502,13 @@ public final class Tree {
             if (inScope(nodes, stack, Tags.tagLi(), scList()) == 1) {
                 impliedEndTags(nodes, stack, Tags.tagLi());
                 popThrough(nodes, stack, Tags.tagLi());
+            }
+            return 0;
+        }
+        if (listItemEnd(tag) == 1) {
+            if (inScope(nodes, stack, tag, scDefault()) == 1) {
+                impliedEndTags(nodes, stack, tag);
+                popThrough(nodes, stack, tag);
             }
             return 0;
         }

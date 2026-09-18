@@ -1,0 +1,166 @@
+{
+  "cases": [
+    {
+      "name": "an author rule beats the sheet",
+      "css": "div { display: inline } li { display: block }",
+      "html": "<div>a</div><ul><li>b</li></ul>",
+      "want": "html=block head=none style=none body=block div=inline ul=block li=block"
+    },
+    {
+      "name": "an important user-agent rule beats an important author one",
+      "css": "marquee { overflow: visible !important }",
+      "html": "<marquee>m</marquee>",
+      "prop": "overflow",
+      "want": "html=visible head=visible style=visible body=visible marquee=hidden"
+    },
+    {
+      "name": "and a normal author rule beats a normal user-agent one",
+      "css": "marquee { display: block }",
+      "html": "<marquee>m</marquee>",
+      "want": "html=block head=none style=none body=block marquee=block"
+    },
+    {
+      "name": "the page is two blocks and a hidden head",
+      "html": "<p>t</p>",
+      "want": "html=block head=none style=none body=block p=block"
+    },
+    {
+      "name": "the hidden elements",
+      "html": "<template><i>t</i></template><script>s</script><style>b{}</style><span hidden>x</span><span hidden=until-found>y</span><span>z</span>",
+      "want": "html=block head=none style=none body=block template=none i=inline script=none style=none span=none span=inline span=inline"
+    },
+    {
+      "name": "flow content is block",
+      "html": "<address>a</address><blockquote>b</blockquote><center>c</center><figure>f</figure><figcaption>g</figcaption><footer>o</footer><form>y</form><header>h</header><hr><legend>l</legend><listing>i</listing><main>m</main><pre>p</pre><search>s</search><xmp>x</xmp><plaintext>t</plaintext>",
+      "want": "html=block head=none style=none body=block address=block blockquote=block center=block figure=block figcaption=block footer=block form=block header=block hr=block legend=block listing=block main=block pre=block search=block xmp=block plaintext=block"
+    },
+    {
+      "name": "a dialog is none until it is open",
+      "html": "<dialog>a</dialog><dialog open>b</dialog>",
+      "want": "html=block head=none style=none body=block dialog=none dialog=block"
+    },
+    {
+      "name": "a slot is contents",
+      "html": "<slot>a</slot>",
+      "want": "html=block head=none style=none body=block slot=contents"
+    },
+    {
+      "name": "phrasing content keeps the initial value",
+      "html": "<em>e</em><strong>s</strong><code>c</code><big>b</big><small>m</small><sub>u</sub><sup>o</sup><br><wbr><nobr>n</nobr><q>q</q><abbr title=a>a</abbr><ins>i</ins><del>d</del><mark>k</mark><cite>t</cite><var>v</var>",
+      "want": "html=block head=none style=none body=block em=inline strong=inline code=inline big=inline small=inline sub=inline sup=inline br=inline wbr=inline nobr=inline q=inline abbr=inline ins=inline del=inline mark=inline cite=inline var=inline"
+    },
+    {
+      "name": "ruby",
+      "html": "<ruby>r<rt>t</rt></ruby>",
+      "want": "html=block head=none style=none body=block ruby=ruby rt=ruby-text"
+    },
+    {
+      "name": "lists",
+      "html": "<ul><li>a</li></ul><ol><li>b</li></ol><menu><li>c</li></menu><dir><li>d</li></dir><dl><dt>t</dt><dd>e</dd></dl>",
+      "want": "html=block head=none style=none body=block ul=block li=list-item ol=block li=list-item menu=block li=list-item dir=block li=list-item dl=block dt=block dd=block"
+    },
+    {
+      "name": "tables",
+      "html": "<table><caption>c</caption><colgroup><col></colgroup><thead><tr><th>h</th></tr></thead><tbody><tr><td>d</td></tr></tbody><tfoot><tr><td>f</td></tr></tfoot></table>",
+      "want": "html=block head=none style=none body=block table=table caption=table-caption colgroup=table-column-group col=table-column thead=table-header-group tr=table-row th=table-cell tbody=table-row-group tr=table-row td=table-cell tfoot=table-footer-group tr=table-row td=table-cell"
+    },
+    {
+      "name": "details and summary",
+      "html": "<details><summary>s</summary>t</details><details open><summary>u</summary>v</details>",
+      "want": "html=block head=none style=none body=block details=block summary=list-item details=block summary=list-item"
+    },
+    {
+      "name": "form controls",
+      "html": "<input><button>b</button><textarea>t</textarea><select><option>o</option><optgroup label=g></optgroup></select><fieldset><legend>l</legend></fieldset><output>p</output>",
+      "want": "html=block head=none style=none body=block input=inline-block button=inline-block textarea=inline select=inline option=block optgroup=block fieldset=block legend=block output=inline"
+    },
+    {
+      "name": "the marquee, the meter and the progress",
+      "html": "<marquee>m</marquee><meter>1</meter><progress></progress>",
+      "want": "html=block head=none style=none body=block marquee=inline-block meter=inline progress=inline"
+    },
+    {
+      "name": "sections and headings are inline, which is the :heading deferral",
+      "html": "<section><article>a</article><aside>s</aside><nav>n</nav><hgroup><h1>h</h1></hgroup></section><h6>6</h6>",
+      "want": "html=block head=none style=none body=block section=inline article=inline aside=inline nav=inline hgroup=inline h1=inline h6=inline"
+    }
+  ],
+  "unparsed": [
+    {
+      "selector": "article, aside, :heading, hgroup, nav, section",
+      "because": "`:heading` -- `nome.selectors` has no code for it, so `pseudo-code` answers 0 and the whole selector list is invalid. This is the ONE unparsed rule that changes an ordinary document: without it `<section>` and `<h1>` are inline boxes. Selectors 5 defines `:heading` and `:heading(<An+B>#)`; HTML defines the level, by tag digit plus a `headingoffset`/`headingreset` walk. P3.1 has the item"
+    },
+    {
+      "selector": ":heading",
+      "because": "as above -- this rule is `font-weight: bold` on every heading"
+    },
+    {
+      "selector": ":heading(1)",
+      "because": "as above -- heading margins and font sizes"
+    },
+    {
+      "selector": ":heading(2)",
+      "because": "as above"
+    },
+    {
+      "selector": ":heading(3)",
+      "because": "as above"
+    },
+    {
+      "selector": ":heading(4)",
+      "because": "as above"
+    },
+    {
+      "selector": ":heading(5)",
+      "because": "as above"
+    },
+    {
+      "selector": ":heading(6, 7, 8, 9)",
+      "because": "as above, and this one needs the LIST form: `:heading(<An+B>#)` is a comma-separated list, which no op in `nome.selectors` has a shape for"
+    },
+    {
+      "selector": "address, blockquote, center, div, figure, figcaption, footer, form, header, hr, legend, listing, main, p, plaintext, pre, summary, xmp, article, aside, :heading, hgroup, nav, search, section, table, caption, colgroup, col, thead, tbody, tfoot, tr, td, th, dir, dd, dl, dt, menu, ol, ul, li, bdi, output, [dir=ltr i], [dir=rtl i], [dir=auto i]",
+      "because": "`:heading` again, in the rule that sets `unicode-bidi: isolate`. Nothing reads `unicode-bidi` yet -- P3.6 is bidi -- so this rule's loss is not visible in a box tree, and it will be"
+    },
+    {
+      "selector": "[dir]:dir(ltr), bdi:dir(ltr), input[type=tel i]:dir(ltr)",
+      "because": "`:dir()` -- an element's directionality is a computed thing HTML defines from the `dir` attribute, the `auto` heuristic and inheritance, and nome computes it nowhere. P3.6 is where it would be computed"
+    },
+    {
+      "selector": "[dir]:dir(rtl), bdi:dir(rtl)",
+      "because": "`:dir()`, as above"
+    },
+    {
+      "selector": "dialog:modal",
+      "because": "`:modal` -- a dialog is modal because `showModal()` was called on it, and SPEC 4 has no script, so no dialog in a nome document can ever be one. `ps-never` is the code for a pseudo-class that is false by construction; this is a candidate for it and is not one yet"
+    },
+    {
+      "selector": "dialog::backdrop",
+      "because": "`::backdrop` -- a pseudo-element `nome.selectors` does not have. A backdrop is painted behind a top-layer box and nome has no top layer"
+    },
+    {
+      "selector": "dialog:popover-open",
+      "because": "`:popover-open` -- the popover API is script and attribute driven and nome runs no script"
+    },
+    {
+      "selector": "[popover]:not(:popover-open):not(dialog[open])",
+      "because": "`:popover-open`, as above"
+    },
+    {
+      "selector": ":popover-open::backdrop",
+      "because": "`:popover-open` and `::backdrop`, both as above"
+    },
+    {
+      "selector": ":autofill",
+      "because": "`:autofill` -- a form control the user agent filled in, which needs a user agent that fills things in"
+    },
+    {
+      "selector": ":focus-visible",
+      "because": "`:focus-visible` -- focus can never be true in print, which is what `ps-never` exists for; `:focus` and `:hover` already map to it and this name does not yet"
+    },
+    {
+      "selector": "button, ::file-selector-button, input:is([type=color i], [type=reset i], [type=button i], [type=submit i])",
+      "because": "`::file-selector-button` -- a pseudo-element for a widget inside a file input's shadow tree, which nome does not build"
+    }
+  ]
+}

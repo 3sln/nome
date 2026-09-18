@@ -31,6 +31,7 @@ import (
 	"nome/dom"
 	"nome/port"
 	"nome/registry"
+	"nome/ua"
 )
 
 // An Expander is what the embedder registers against a tag name. It is handed
@@ -124,13 +125,36 @@ type cfgSheet struct {
 	origin int32
 }
 
-// NewConfig is the default set: a screen-sized viewport and a 16px root.
+// NewConfig is the default set: a screen-sized viewport, a 16px root and
+// HTML's user-agent stylesheet.
+//
+// THE USER-AGENT SHEET IS IN THE DEFAULTS because `display`'s initial value
+// is `inline`: a document cascaded without one has no blocks in it, `<head>`
+// renders and `<li>` is not a list item, so a config that omitted it would
+// answer nonsense rather than answer less. An embedder that wants its own
+// builds a `Config` literal instead, which is the only way to get none.
 func NewConfig() *Config {
-	return &Config{
+	c := &Config{
 		ViewportWidth:  800 * 64,
 		ViewportHeight: 600 * 64,
 		RootFontSize:   16 * 64,
 	}
+	return c.Sheet(UserAgentSheet(), 0)
+}
+
+// UserAgentSheet is HTML's rendering section as CSS text — the bytes
+// `nome.uasheet` holds, which every arm shares so that four cascades can be
+// compared. It is exported because an embedder replacing it wants to read it
+// first, and because a test that wants a document with no sheet at all has
+// to be able to say so by not asking for this one.
+func UserAgentSheet() string {
+	cs := port.NewCells()
+	n := ua.UaFill(cs)
+	b := make([]byte, n)
+	for i := int32(0); i < n; i++ {
+		b[i] = byte(port.CellsAt(cs, i))
+	}
+	return string(b)
 }
 
 // Expander registers one, with an optional version token.
@@ -241,11 +265,11 @@ func (e *Engine) registryComment() string {
 // Sheet supplies a stylesheet at an origin — 0 for a user-agent sheet, 1 for
 // a user sheet. An author sheet comes from the document.
 //
-// nome HAS NO DEFAULT USER-AGENT SHEET, which is a real gap and not a
-// decision: `head { display: none }`, `div { display: block }` and the rest
-// of HTML's rendering section are what makes an unstyled document look like
-// anything, and until they exist every embedder supplies them or gets a
-// document where `<head>` renders. The roadmap says so under P3.1.
+// A CONFIG FROM NewConfig ALREADY HAS ONE at origin 0: HTML's rendering
+// section, generated into `nome.uasheet` from the vendored spec. A sheet
+// added here follows it and, at the same origin, wins the ties — which is
+// what an embedder replacing one of its rules wants and is document order
+// doing the work, not a special case.
 func (c *Config) Sheet(css string, origin int32) *Config {
 	c.sheets = append(c.sheets, cfgSheet{css, origin})
 	return c

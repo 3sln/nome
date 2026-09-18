@@ -47,7 +47,7 @@ for m in bundle cascade computed conds custom expand layers registry \
          shorthand sheet slots values grammar propname props media \
          mediafeatures csstokens cssparse annot base64 selectors cssvalues \
          colornames dom tags tree tokens entities cells limits supports \
-         fixpoint; do
+         fixpoint ua uasheet; do
   mkdir -p "$work/go/$m"
   cp "gen/go/$m/$m.go" "$work/go/$m/"
 done

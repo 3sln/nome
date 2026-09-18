@@ -31,6 +31,8 @@
          :task (shell "kin/scripts/bench")}
   boxtree {:doc "Does nome build the box tree CSS Display 3 describes?"
            :task (apply shell "kin/scripts/boxtree" (concat *command-line-args* ["" ""]))}
+  ua {:doc "Does HTML's user-agent sheet reach the cascade, and how much of it parses?"
+      :task (apply shell "kin/scripts/ua" (concat *command-line-args* ["" ""]))}
   identity {:doc "Do Rust and Go produce byte-identical Documents?"
             :task (apply shell "kin/scripts/identity" *command-line-args*)}
   engine {:doc "Does the embedder-facing API do what SPEC 8 says?"

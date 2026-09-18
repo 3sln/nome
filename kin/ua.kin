@@ -1,0 +1,41 @@
+;; P3.1: the user-agent sheet, handed to a host as bytes.
+;;
+;; `display`'s initial value is `inline`, so a document cascaded against no
+;; user-agent sheet is a document with no blocks in it -- `<head>` renders,
+;; `<div>` is inline, `<li>` is not a list item and the box tree is one long
+;; run. Every other gap in this engine makes something WORSE; this one makes
+;; the answer meaningless, which is why the roadmap put it first in P3.
+;;
+;; THE SHEET IS DATA AND THIS IS THE DOOR. `nome.uasheet` holds HTML's
+;; rendering section as UTF-8 bytes, generated from the vendored spec by
+;; `kin/scripts/uasheet.py`; the one thing a host needs is those bytes in a
+;; `Cells` so `sheet/build` can have them, and the one thing it must not need
+;; is its own copy of them. Four arms sharing a byte table is what makes the
+;; identity gate able to say the four cascades agree.
+;;
+;; IT IS NOT PARSED HERE. A host calls `ua-fill` and then `sheet/build` at
+;; `or-ua`, exactly as it would for a sheet an embedder supplied -- the sheet
+;; gets no privilege beyond its origin, and a selector nome cannot parse
+;; invalidates its rule here as it would anywhere. `bb ua` counts what
+;; survives so that the shortfall is a number.
+(ns nome.ua
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.port :refer [cells-push]]
+            [nome.uasheet :refer [ua-sheet-len ua-sheet-byte]]
+            [kin.lang :refer [defn return let set while comment do + <]]))
+
+(defn ^:pub ^I32 ua-fill [^:mut ^Cells out]
+  (comment "Append the sheet's bytes to `out`, one byte per cell, and answer")
+  (comment "how many -- which is the shape every other byte source in this")
+  (comment "engine already has, so a caller that can hand `sheet/build` an")
+  (comment "embedder's CSS can hand it this with the same two lines.")
+  (comment "")
+  (comment "APPENDS rather than replaces. A caller with a user sheet to add")
+  (comment "after it needs the arena to still hold this one, and a caller")
+  (comment "that wanted an empty arena had one.")
+  (let [^I32 n (ua-sheet-len 0)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (cells-push out (ua-sheet-byte 0 i))
+          (set i (+ i 1))))
+    (return n)))

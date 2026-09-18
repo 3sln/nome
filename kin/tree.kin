@@ -2552,6 +2552,13 @@
       (return 1)))
   (return 0))
 
+(defn ^I32 list-item-end [^I32 tag]
+  (comment "The two names whose END tag closes them the way `</li>` does.")
+  (comment "`li` is not here: it has its own scope and its own branch.")
+  (if (== tag (tag-dd)) (return 1))
+  (if (== tag (tag-dt)) (return 1))
+  (return 0))
+
 (defn ^I32 close-list-item [^:mut ^Cells nodes ^:mut ^Cells stack ^I32 tag]
   (comment "The `li`/`dd`/`dt` loop: walk down closing an open one, and stop")
   (comment "at a special element -- EXCEPT `address`, `div` and `p`, which")
@@ -3028,6 +3035,22 @@
     (do (if (== (in-scope nodes stack (tag-li) (sc-list)) 1)
           (do (implied-end-tags nodes stack (tag-li))
               (pop-through nodes stack (tag-li))))
+        (return 0)))
+  ;; `</dd>` AND `</dt>` ARE THE SAME RULE AS `</li>` WITH A DIFFERENT
+  ;; SCOPE -- the spec says "an element in scope" for these two and "an li
+  ;; element in list item scope" for that one -- and they need their own
+  ;; branch for the reason the branch below cannot serve: it generates
+  ;; implied end tags with `but` of -1, and `dd` and `dt` are THEMSELVES
+  ;; implied-end-tag elements, so `</dt>` popped the `dt` and then asked
+  ;; `pop-through` for a `dt` that was no longer there. That emptied the
+  ;; stack down past `dl`, and the `<dd>` after it went nowhere:
+  ;; `<dl><dt>t</dt><dd>d</dd></dl>` lost its definition. `<dl><dt>t<dd>d`
+  ;; did not, because an implied end closes through `close-list-item`,
+  ;; which passes the right `but` -- which is why no fixture caught it.
+  (if (== (list-item-end tag) 1)
+    (do (if (== (in-scope nodes stack tag (sc-default)) 1)
+          (do (implied-end-tags nodes stack tag)
+              (pop-through nodes stack tag)))
         (return 0)))
   ;; `</dialog>` IS ON THE SPEC'S BLOCK LIST AND IS NOT SPECIAL, the only
   ;; name for which those two disagree -- so the branch below, which stands in

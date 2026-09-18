@@ -1327,7 +1327,35 @@ live with it.
     nothing about whether the shape is right. The conformance evidence for
     this arrives with the cascade, which is the first thing that can be
     scored against a browser's answer.
-- [x] **P2.10 — Selector parsing** and matching.
+- [~] **P2.10 — Selector parsing** and matching.
+  - [ ] **A FUNCTIONAL PSEUDO IN A NON-RIGHTMOST COMPOUND OVERCOUNTS
+    SPECIFICITY**, by one for every compound to its right — found by the
+    user-agent sheet, which is full of them, and measured directly against
+    `selectors/specificity`:
+
+    | selector | nome | Selectors 4 |
+    | --- | --- | --- |
+    | `:is(table)` | 0,0,1 | 0,0,1 |
+    | `form:is(table)` | 0,0,2 | 0,0,2 |
+    | `td > :is(table)` | 0,0,2 | 0,0,2 |
+    | `:is(table) > form` | **0,0,3** | 0,0,2 |
+    | `:is(table) form` | **0,0,3** | 0,0,2 |
+    | `:is(table) > td > form` | **0,0,5** | 0,0,3 |
+    | `:is(a) > b > c > d` | **0,0,7** | 0,0,4 |
+    | `:not(table) > form` | **0,0,3** | 0,0,2 |
+    | `:has(table) > form` | **0,0,3** | 0,0,2 |
+    | `:where(table) > form` | 0,0,1 | 0,0,1 |
+
+    The rightmost compound is right and `:where()` is right, so it is not
+    `sub-best` — which takes the maximum argument, as §17 says — and it is
+    not `specificity`'s op walk, which adds only `sub-ids`/`sub-classes`/
+    `sub-types` for `op-sub`. The overcount tracks the number of compounds
+    to the RIGHT of the functional pseudo, and compilation is rightmost
+    first, so the suspect is the walk's step across `op-sub` re-reading
+    what it already counted. **The consequence is a wrong cascade**:
+    `:is(table, thead, tbody, tfoot, tr) > form` in HTML's sheet beats an
+    author's `table > form` whichever order they are written in, which is
+    how this surfaced. THE NEXT THING after `:heading`.
   - [x] **The parser. 241 of 241**, and a gate — every valid selector parses
     and every invalid one is refused; `bb selectors`, and in the
     identity gate (`-1728246378`). Corpus is WPT's `dom/nodes/selectors.js`,
@@ -2410,7 +2438,8 @@ The core of the engine, and the part that must be right before anything visual
 is worth looking at.
 
 - [~] **P3.1 — Box tree construction.** `kin/display.kin`, `kin/boxtree.kin`,
-  `bb boxtree` — 16 of 16. See D227, D228.
+  `kin/ua.kin`, `kin/uasheet.kin`, `bb boxtree` — 16 of 16, `bb ua` — 15 of
+  15. See D227–D231.
   - [x] **`display` as a PAIR**, outer and inner, plus the `list-item` flag —
     CSS Display 3's own model, and both syntaxes (`block flow` beside
     `block`). Every rule in box tree construction is about one half and
@@ -2423,11 +2452,33 @@ is worth looking at.
     some sibling is block-level. See D228.
   - [x] **The root is blockified**, because there is no formatting context
     above it for an inline to take part in.
-  - [ ] **A USER-AGENT SHEET**, which nome does not have — and the initial
-    value of `display` is `inline`, so without one every element is an
-    inline box. `bb boxtree` supplies a minimal one and says so; HTML's
-    rendering section is what a real one is. THIS IS THE NEXT THING PHASE 3
-    NEEDS, because nothing below it means anything without it.
+  - [x] **A USER-AGENT SHEET** — HTML's rendering section, vendored verbatim
+    into `test/ua/rendering.html`, generated into `kin/uasheet.kin` by
+    `kin/scripts/uasheet.py`, and carried by `NewConfig` at origin 0.
+    `kin/ua.kin`, `bb ua` — 15 of 15, 19 accounted deferrals. See D229, D230,
+    D231. The initial value of `display` is `inline`, so before this every
+    element was an inline box and nothing below it meant anything.
+    - [ ] **`:heading` and `:heading(<An+B>#)`**, which is the ONE unparsed
+      selector that changes an ordinary document: it appears in `article,
+      aside, :heading, hgroup, nav, section { display: block }`, and an
+      invalid selector in a list invalidates the whole list — so `<section>`,
+      `<article>`, `<aside>`, `<nav>`, `<hgroup>` and every heading are
+      inline boxes. Selectors 5 defines the pseudo-class and the list form;
+      HTML defines the level as the digit in `h1`–`h6` plus a
+      `headingoffset`/`headingreset` ancestor walk, clamped to 9. THE NEXT
+      THING, because the sheet's central rule is the one being dropped.
+    - [ ] **The QUIRKS-MODE sheet**, five blocks the generator classifies and
+      declines: `nome.tree` decides quirks mode into `st-doc-quirks`, a
+      PARSER state cell that no node field preserves, so nothing downstream
+      can ask it. A node field and the blocks go in together.
+    - [ ] **Presentational hints**, six blocks — an attribute-to-declaration
+      mapping per element and not a stylesheet, with an origin of its own in
+      CSS Cascade. There is no such mechanism anywhere in `kin/`.
+    - [ ] **The user-agent SHADOW sheets**, seven blocks: `<details>`'s
+      default summary and `<select>`'s six appearance-conditional ones. nome
+      attaches no user-agent shadow trees and has no `appearance`.
+    - [ ] **The ISO-8859-8 sheet**, one block, conditional on a document
+      character encoding nome records nowhere.
   - [ ] **Block-in-inline splitting**: an inline box containing a
     block-level one is split around it. The hardest rule in box tree
     construction.
@@ -2757,6 +2808,9 @@ would rather kin stayed still).
 | [ ] | D225 | An engine MUST write the registry comment into the document, or the fixpoint never terminates | SPEC §2.0.1 makes staleness a comparison between the registry a document WAS expanded under and the one in force now, and a document carrying `nome:expanded` annotations with no registry comment reads as STALE -- correctly, because nothing says what it was expanded under. So an engine that annotates without recording re-offers every element it has just expanded, for ever. THE EXPANSIONS LIMIT IS WHAT CAUGHT IT, at 100001 expansions of one `<x-card>`, which is SPEC §5.5 doing exactly what it exists for -- and it is why removing the comment fails loudly instead of hanging, unlike the four earlier cases this session where no bound was in place. The comment is PREPENDED TO THE SOURCE rather than spliced into the tree, because a comment is a node and the parser already builds one correctly, and because it then travels with the document -- which is the whole reason it is a comment and not a field |
 | [ ] | D226 | The live identity gate compares a WHOLE SERIALIZED DOCUMENT, not a hash, and prints the first differing INTEGER | `bb check` already compares four languages on a hash of many small probes, and that is a different question from this one: a probe agrees because the FUNCTION agrees, and a document agrees only if every stage agreed IN THE SAME ORDER. A hash also tells you only that something differs -- so this prints the first differing integer with its index and six either side, because a byte offset into a stream of decimal integers says nothing a person can act on. WRITING THE RUST HALF IS WHAT MADE THE COMPARISON WORTH ANYTHING, and it taught one thing three times: kin emits `&mut Cells` for a read-only parameter too, so every accessor takes `&mut self`, no two arena reads nest in one call, and a sheet has to be destructured into disjoint field borrows before six of its arenas can be passed at once. None of that is a Rust complaint -- it is ownership making the arena model visible, the same way it made a design error visible in P2.2, and a `&mut` that is only read is a lie the other three languages let pass |
 | [ ] | D227 | `display` is parsed as a PAIR -- outer and inner -- plus a `list-item` flag, and the keywords are read ONE AT A TIME | CSS Display 3 makes a display value an OUTER type, how the box takes part in its parent's formatting context, and an INNER type, what context it establishes for its children: `inline-block` is `inline flow-root` and `flex` is `block flex`. Answering it as one code would make every rule in box tree construction ask about a LIST OF KEYWORDS instead of a field -- and every one of those rules is about one half and almost none about both: whether an anonymous block is needed is a question about outer, whether children may be block-level is a question about inner. READING THE KEYWORDS ONE AT A TIME is what makes both syntaxes one parser: `block flow` and `block` differ only in how many words contribute, and `flow-root list-item` and `list-item flow-root` are the same value without a rule saying so. `none` and `contents` are neither type, because asking whether something with no box is inline is a question with no answer |
+| [ ] | D229 | THE USER-AGENT SHEET IS GENERATED FROM HTML'S RENDERING SECTION, vendored verbatim, and the generator walks a LOCKSTEP TABLE of one phrase per CSS block | `display`'s initial value is `inline`, so a document with no user-agent sheet has no blocks in it -- `<head>` renders, `<div>` is inline, `<li>` is not a list item -- which makes this the one gap in the engine that made an answer meaningless rather than worse, and the roadmap put it first in P3 for that. It comes from the spec for the reason every table here comes from its data: a sheet written alongside the implementation is a sheet that agrees with it. The section holds SIX KINDS of CSS in thirty-eight `<pre><code class=css>` blocks -- the sheet, presentational hints, a quirks sheet, an encoding-conditional sheet and two shadow-scoped ones -- and only nineteen of them are a sheet every document gets, so extraction is one regex and CLASSIFICATION is the work. It is a lockstep table rather than a phrase search because a table walked in step with the blocks fails by name and line when one is inserted, removed or reworded, and the alternative is a default: the first draft defaulted to `ua` and swept the ISO-8859-8 block in, putting `unicode-bidi: bidi-override` on `*|*` in a sheet meant for every document. A CONDITIONAL SHEET THAT LOSES ITS CONDITION IS WORSE THAN A MISSING ONE and looks exactly like a working one |
+| [ ] | D230 | The sheet is BYTES IN KIN and a door in `nome.ua`, handed to `sheet/build` at origin 0 with no privilege beyond its origin | Four arms sharing a byte table is what lets `bb identity` say the four cascades agree; four host files holding the same CSS is four places for them to stop agreeing. And it is not parsed in kin: a host calls `ua-fill` and then `sheet/build`, exactly as it would for an embedder's sheet, so a selector nome cannot compile invalidates its rule here as it would anywhere -- which is what CSS says to do with a rule from anywhere and is why NINETEEN of the sheet's 119 style rules are dropped. `bb ua` prints that number every run and the corpus names every one of the nineteen with a cause, checked BOTH WAYS: an unparsed selector the corpus does not list fails, and a listed selector that parses fails, so the list cannot outlive its causes. `NewConfig` carries the sheet because a config that omitted it would answer nonsense rather than answer less; a `Config` literal is how an embedder gets none |
+| [ ] | D231 | `</dd>` AND `</dt>` NEEDED THEIR OWN END-TAG BRANCH, which the user-agent sheet's list corpus is what found | nome had a branch for `</li>` and none for these two, so they fell through to the generic special-element branch -- which generates implied end tags with a `but` of -1, and `dd` and `dt` are THEMSELVES implied-end-tag elements. `</dt>` popped the `dt` and then asked `pop-through` for a `dt` that was no longer there, which emptied the stack down past the `dl`: `<dl><dt>t</dt><dd>d</dd></dl>` lost its definition. `<dl><dt>t<dd>d` was always right, because an implied end goes through `close-list-item`, which passes the right `but` -- and that is why 1960 WPT tree-construction rows and 7021 html5lib tokenizer rows never caught it. The spec's rule is `</li>`'s with a different scope, DEFAULT rather than list-item, which is the only thing the two branches do not share |
 | [ ] | D228 | An anonymous block is created PER RUN of inline children and only when a sibling is block-level, and the parent's child count is its OWN | `a<b>c</b>d<div/>e` is two anonymous blocks and not five: the three inlines before the `div` are one inline formatting context. Counting runs rather than children is the whole rule. And a block container whose children are ALL inline gets no anonymous box at all -- it already IS an inline formatting context -- which is why the wrapping pass runs only after every child has been seen, since whether a sibling is block-level is not known from any one of them. THE BUG THIS SHAPE INVITES: a box's children are a contiguous run in one arena, so an anonymous box's children go AFTER the parent's run -- and measuring the arena to get the parent's count gives it its grandchildren as well. The first version did that and every mixed-content row showed the run twice, so `wrap-run` answers the parent's own count rather than the caller measuring |
 | [ ] | D126 | The flattened tree answers a node's CHILDREN, not its successor | A flattened `next sibling` would have to know how the node was reached -- as a slot's assignment or as a plain child -- and there is nowhere to keep that. Children at a time needs no memory of the walk, and it is the shape layout wants: a box tree is built from a node's children |
 | [ ] | D125 | A slot's assignment is stored ONE WAY and derived the other | `slotof[n]` is the slot a node went to; a slot's list is the host's children whose `slotof` is that slot, in tree order. Storing the list as well would be storing the same fact twice, and two copies of a fact are a chance for them to disagree -- which is the bug an arena is supposed to make impossible |

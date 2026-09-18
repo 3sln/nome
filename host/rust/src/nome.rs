@@ -32,6 +32,7 @@ use crate::nome::sheet;
 use crate::nome::shorthand;
 use crate::nome::slots;
 use crate::nome::tree;
+use crate::nome::ua;
 use crate::nome::values;
 use crate::port;
 
@@ -93,6 +94,10 @@ pub struct Config {
     pub viewport_width: i32,
     pub viewport_height: i32,
     pub root_font_size: i32,
+    /// SHEETS SUPPLIED HERE, before the document's own, so that a user-agent
+    /// sheet is in the cascade before an author's and loses to it on origin.
+    /// `add_sheet` on a finished `Document` deliberately does not re-run it.
+    sheets: Vec<(String, i32)>,
 }
 
 impl Default for Config {
@@ -102,13 +107,35 @@ impl Default for Config {
             viewport_width: 800 * 64,
             viewport_height: 600 * 64,
             root_font_size: 16 * 64,
+            sheets: Vec::new(),
         }
     }
 }
 
 impl Config {
+    /// The default set: a screen-sized viewport, a 16px root and HTML's
+    /// user-agent stylesheet.
+    ///
+    /// THE USER-AGENT SHEET IS IN THE DEFAULTS because `display`'s initial
+    /// value is `inline`: a document cascaded without one has no blocks in
+    /// it, `<head>` renders and `<li>` is not a list item, so a config that
+    /// omitted it would answer nonsense rather than answer less.
+    /// `Config::default()` is how an embedder gets none.
     pub fn new() -> Config {
-        Config::default()
+        let mut c = Config::default();
+        c.sheet(&user_agent_sheet(), cascade::or_ua());
+        c
+    }
+
+    /// Supplies a stylesheet at an origin — 0 for a user-agent sheet, 1 for
+    /// a user sheet. An author sheet comes from the document.
+    ///
+    /// A config from `Config::new` already has one at origin 0. A sheet
+    /// added here follows it and, at the same origin, wins the ties — which
+    /// is what an embedder replacing one of its rules wants, and is document
+    /// order doing the work rather than a special case.
+    pub fn sheet(&mut self, css: &str, origin: i32) {
+        self.sheets.push((css.to_string(), origin));
     }
 
     /// Registers an expander, with an optional version token. A second
@@ -400,6 +427,11 @@ impl Engine {
         );
         self.run_fixpoint(&mut d);
         slots::assign(&mut d.slot_of, &mut d.nodes, &mut d.attrs, &mut d.text);
+        // THE CONFIG'S SHEETS FIRST, so that a user-agent sheet is in the
+        // cascade before the document's own and loses to it on origin.
+        for (css, origin) in self.cfg.sheets.clone() {
+            add_sheet(&mut d, css.as_bytes(), origin, 0);
+        }
         self.collect_sheets(&mut d);
         self.cascade(&mut d);
         d
@@ -499,6 +531,21 @@ impl Engine {
             add_sheet(d, s.as_bytes(), cascade::or_author(), 0);
         }
     }
+}
+
+/// HTML's rendering section as CSS text — the bytes `nome::uasheet` holds,
+/// which every arm shares so that four cascades can be compared. It is
+/// public because an embedder replacing it wants to read it first, and
+/// because a test that wants a document with no sheet at all has to be able
+/// to say so by not asking for this one.
+pub fn user_agent_sheet() -> String {
+    let mut cs = port::Cells::new();
+    let n = ua::ua_fill(&mut cs);
+    let mut b = Vec::with_capacity(n as usize);
+    for i in 0..n {
+        b.push(port::cells_at(&mut cs, i) as u8);
+    }
+    String::from_utf8(b).unwrap()
 }
 
 /// Parses a stylesheet into the document at a given origin.

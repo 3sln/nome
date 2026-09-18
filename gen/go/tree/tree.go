@@ -3235,6 +3235,18 @@ func listItemMatch(t int32, tag int32) int32 {
 	return 0
 }
 
+func listItemEnd(tag int32) int32 {
+	// The two names whose END tag closes them the way `</li>` does.
+	// `li` is not here: it has its own scope and its own branch.
+	if tag == tags.TagDd() {
+		return 1
+	}
+	if tag == tags.TagDt() {
+		return 1
+	}
+	return 0
+}
+
 func closeListItem(nodes *port.Cells, stack *port.Cells, tag int32) int32 {
 	// The `li`/`dd`/`dt` loop: walk down closing an open one, and stop
 	// at a special element -- EXCEPT `address`, `div` and `p`, which
@@ -3713,6 +3725,13 @@ func bodyEnd(b []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cells, s
 		if InScope(nodes, stack, tags.TagLi(), ScList()) == 1 {
 			ImpliedEndTags(nodes, stack, tags.TagLi())
 			PopThrough(nodes, stack, tags.TagLi())
+		}
+		return 0
+	}
+	if listItemEnd(tag) == 1 {
+		if InScope(nodes, stack, tag, ScDefault()) == 1 {
+			ImpliedEndTags(nodes, stack, tag)
+			PopThrough(nodes, stack, tag)
 		}
 		return 0
 	}

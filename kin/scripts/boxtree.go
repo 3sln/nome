@@ -47,19 +47,18 @@ func main() {
 		fmt.Println("  SKIP boxtree.json unreadable")
 		return
 	}
-	// A MINIMAL USER-AGENT SHEET. nome has none of its own yet, and the
-	// initial value of `display` is `inline` — so without this every
+	// HTML'S USER-AGENT SHEET, which `NewConfig` now carries — this gate
+	// used to supply four rules of its own because nome had none, and the
+	// initial value of `display` is `inline`, so without a sheet every
 	// element in every one of these documents is an inline box and the
-	// whole corpus tests nothing. `head { display: none }` is here for the
-	// same reason: otherwise every tree carries a `<style>` element's text.
+	// whole corpus tests nothing.
 	//
-	// MINIMAL ON PURPOSE. What is under test is the box tree; a fuller
-	// sheet would put HTML's rendering section under test as well, and that
-	// sheet does not exist yet — which is a real gap and is in the roadmap.
-	cfg := nomeapi.NewConfig()
-	cfg.Sheet("head{display:none}\n"+
-		"html,body,div,p{display:block}", 0)
-	eng := nomeapi.New(cfg)
+	// The corpus did not change when the real sheet replaced the stand-in,
+	// and that is worth one sentence: the stand-in said `html, body, div,
+	// p { display: block }` and `head { display: none }`, and HTML's sheet
+	// says both of those among four hundred other things. A row that moved
+	// would have meant the stand-in was wrong, not that the sheet is.
+	eng := nomeapi.New(nomeapi.NewConfig())
 	pass, fail := 0, 0
 	for _, cs := range c.Cases {
 		if filter != "" && !strings.Contains(cs.Name, filter) {

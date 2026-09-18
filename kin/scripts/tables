@@ -42,6 +42,7 @@ one colornames kin/colornames.kin    kin/scripts/colornames.py test/css-parse/co
 one features   kin/mediafeatures.kin kin/scripts/mediafeatures.py test/media/mediaqueries-5.json
 one props      kin/props.kin         kin/scripts/properties.py test/props/properties.json
 one grammar    kin/grammar.kin       kin/scripts/valuegrammar.py test/props
+one uasheet    kin/uasheet.kin       kin/scripts/uasheet.py test/ua/rendering.html
 
 # THE TWO PROPERTY TABLES MUST AGREE ROW FOR ROW. `props.kin` and
 # `grammar.kin` are written by different scripts that derive the same property

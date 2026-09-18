@@ -574,6 +574,22 @@ Input: expanded HTML, plus stylesheets. Output: a `Document`.
   Transitions and animations are origins in §6.1 and nome has neither, because
   §4 has no script. They are **absent rather than unimplemented**: there is no
   code path that could produce such a declaration.
+* **A user-agent stylesheet, supplied by default.** HTML's rendering section,
+  at the user-agent origin, carried by the default config — because
+  `display`'s initial value is `inline`, so a document cascaded without one
+  has no blocks in it: `<head>` renders and `<li>` is not a list item. An
+  embedder replacing it builds a config without it; an embedder adding to it
+  supplies a sheet at the same origin, which follows and so wins the ties.
+
+  It gets **no privilege beyond its origin**. It is parsed by the same parser
+  as an author's sheet, so a selector nome cannot compile invalidates its rule
+  exactly as it would anywhere, and the count of rules that happens to is
+  published rather than assumed.
+
+  The section's conditional and scoped sheets are **not** supplied: the
+  quirks-mode rules, the presentational hints, the ISO-8859-8 rules and the
+  user-agent shadow trees each need a thing nome does not have, and each is
+  named in the roadmap with which thing.
 
 A `Document` holds computed values. It does *not* know the page size, because
 it does not yet know the medium.
