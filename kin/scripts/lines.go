@@ -273,6 +273,81 @@ func main() {
 			}
 			pass++
 		}
+		// TEXT-ALIGN: the line's width becomes a position. Three of the four
+		// values are an offset and the fourth is a stretch, so they are
+		// checked differently -- the offsets against arithmetic written out
+		// here, and `justify` against the only thing that makes it justify:
+		// the stretched line reaches the far margin EXACTLY.
+		for i := int32(0); i < n; i++ {
+			from, to := lines.LnLineStart(out, i), lines.LnLineEnd(out, i)
+			w := lines.LnLineWidth(out, i)
+			for _, c := range []struct {
+				align, want int32
+			}{
+				{lines.LnStart(), 0},
+				{lines.LnEnd(), row.avail - w},
+				{lines.LnCenter(), (row.avail - w) / 2},
+				{lines.LnJustify(), 0},
+			} {
+				if got := lines.LnOffset(c.align, row.avail, w); got != c.want {
+					note(fmt.Sprintf("%s (line %d): line %d aligned %d "+
+						"offsets %d, expected %d", row.name, row.line, i,
+						c.align, got, c.want))
+					break
+				}
+				pass++
+			}
+			// the spaces a justified line can stretch at are the ones INSIDE
+			// it, counted here without asking the module where the line ends
+			opp := int32(0)
+			e := to
+			for e > from {
+				cp := port.CellsAt(text, e-1)
+				if cp != 32 && cp != 9 && cp != 10 && cp != 13 {
+					break
+				}
+				e--
+			}
+			for k := from; k < e; k++ {
+				switch port.CellsAt(text, k) {
+				case 32, 160, 4961, 65792, 65793, 66463, 67871:
+					opp++
+				}
+			}
+			if got := lines.LnOpportunities(text, from, to); got != opp {
+				note(fmt.Sprintf("%s (line %d): line %d has %d expansion "+
+					"opportunities, counted %d", row.name, row.line, i, got, opp))
+				continue
+			}
+			pass++
+			// AND THE SUM IS EXACT. A justified line whose expansions did not
+			// add up to the slack would stop short of the margin, by up to
+			// one unit per space -- which is visible at the edge of a page.
+			// a line with no room does not stretch: every expansion is zero
+			if opp > 0 && w >= row.avail {
+				for k := int32(0); k < opp; k++ {
+					if e := lines.LnExpansion(row.avail, w, opp, k); e != 0 {
+						note(fmt.Sprintf("%s (line %d): line %d has no room "+
+							"and stretches by %d", row.name, row.line, i, e))
+						break
+					}
+				}
+				pass++
+			}
+			if opp > 0 && w < row.avail {
+				sum := w
+				for k := int32(0); k < opp; k++ {
+					sum += lines.LnExpansion(row.avail, w, opp, k)
+				}
+				if sum != row.avail {
+					note(fmt.Sprintf("%s (line %d): line %d justifies to %d "+
+						"of %d", row.name, row.line, i, sum, row.avail))
+					continue
+				}
+				pass++
+			}
+		}
+
 		if cover != int32(len(row.text)) {
 			note(fmt.Sprintf("%s (line %d): the lines cover %d of %d",
 				row.name, row.line, cover, len(row.text)))

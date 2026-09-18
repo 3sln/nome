@@ -67,3 +67,14 @@
 # a paragraph of one character and a hard break after it
 20480 | x\n
 -> x
+# a line that overflows with a no-break space inside it to stretch at
+4000 | The quick brown fox
+-> The | quick brown | fox
+# a tab INSIDE a line, which is not a word separator to stretch at
+200000 | The quick\tbrown fox
+-> The quick	brown fox
+# the word separators CSS Text names that are not the space, all of
+# them inside one line: an Ethiopic wordspace, the two Aegean ones,
+# the Ugaritic divider and the Phoenician separator
+200000 | w0፡w1𐄀w2𐄁w3𐎟w4𐤟w5
+-> w0፡w1𐄀w2𐄁w3𐎟w4𐤟w5

@@ -115,6 +115,136 @@ public static class Lines {
     public static int LnLineWidth(nome.Port.Cells @out, int i) {
         return nome.Port.CellsAt(@out, (i * 3) + 2);
     }
+    public static int LnStart() {
+        return 0;
+    }
+    public static int LnEnd() {
+        return 1;
+    }
+    public static int LnCenter() {
+        return 2;
+    }
+    public static int LnJustify() {
+        return 3;
+    }
+    public static int LnOffset(int align, int avail, int width) {
+        // Where the line begins, measured from the START EDGE of the
+        // column -- so this answer is LOGICAL and the direction is not a
+        // parameter. `start` is zero in right-to-left text as much as in
+        // left-to-right; which physical edge that is, and which way the
+        // offset then points, is `nome.geom`'s to say, and it takes the
+        // writing mode this module would have to be told (D258).
+        // 
+        // `text-align: left` and `right` ARE physical, and they resolve to
+        // `start` or `end` in the cascade, where the direction is known.
+        // 
+        // A LINE WIDER THAN THE COLUMN STILL GETS AN ANSWER, and it is
+        // negative for `end` and for `center`: the overflow hangs out of
+        // the column rather than being clamped, which is what a browser
+        // draws and what `overflow` is then asked about. The division
+        // truncates toward zero, so an odd overflow hangs one unit further
+        // at the end than at the start -- stated because determinism means
+        // the rounding is part of the answer.
+        int slack = avail - width;
+        if (align == LnCenter()) {
+            return slack / 2;
+        }
+        if (align == LnEnd()) {
+            return slack;
+        }
+        return 0;
+    }
+    public static int LnWordSeparator(int cp) {
+        // Is this one of the characters CSS Text calls a WORD SEPARATOR?
+        // The list is the specification's and is shorter than `is this a
+        // space`: the ordinary space and the no-break space, the Ethiopic
+        // word space, the two Aegean ones and the Ugaritic divider. A tab
+        // is not on it, and neither is a line feed.
+        // 
+        // IT IS THE SAME SET `word-spacing` APPLIES TO, which is why it is
+        // a predicate rather than a condition inside the count: two
+        // properties that must agree about what a word is should not be
+        // able to disagree.
+        if (cp == 32) {
+            return 1;
+        }
+        if (cp == 160) {
+            return 1;
+        }
+        if (cp == 4961) {
+            return 1;
+        }
+        if (cp == 65792) {
+            return 1;
+        }
+        if (cp == 65793) {
+            return 1;
+        }
+        if (cp == 66463) {
+            return 1;
+        }
+        if (cp == 67871) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int LnOpportunities(nome.Port.Cells text, int start, int end) {
+        // How many places a justified line can be stretched at: the word
+        // separators INSIDE it, which is not the ones in it -- the space
+        // that hangs off the end is not between anything and cannot be
+        // widened.
+        // 
+        // INTER-WORD ONLY. CSS Text §7.3 classifies expansion
+        // opportunities by script: inter-character for CJK and kashida for
+        // Arabic, which are different answers to the same question and
+        // belong with the scripts that need them.
+        // 
+        // A NO-BREAK SPACE IS ONE OF THEM, which is not a quibble: it is
+        // the only way a line can both overflow its column and have
+        // something inside it to stretch, because every other separator is
+        // a place the line would have broken instead.
+        int e = LnVisibleEnd(text, start, end);
+        int i = start;
+        int n = 0;
+        while (i < e) {
+            if (LnWordSeparator(nome.Port.CellsAt(text, i)) == 1) {
+                n += 1;
+            }
+            i += 1;
+        }
+        return n;
+    }
+    public static int LnExpansion(int avail, int width, int opportunities, int which) {
+        // How much wider the `which`th opportunity of a justified line
+        // gets: the slack divided among them, and THE REMAINDER GOES TO
+        // THE FIRST ONES, one unit each.
+        // 
+        // Dividing and dropping the remainder would leave a justified line
+        // short of the margin by up to one unit per space, which is
+        // visible at the right edge of a page. Giving the remainder away
+        // in whole units keeps the sum exact, and giving it to the first
+        // ones rather than spreading it makes the answer a function of the
+        // input rather than of an iteration order (SPEC §7).
+        int slack = avail - width;
+        if (opportunities <= 0) {
+            return 0;
+        }
+        // A LINE WITH NO ROOM DOES NOT STRETCH, and the test is `less
+        // than` rather than `at most`: a slack of nothing divides into
+        // nothing by itself, so only a NEGATIVE slack needs turning away
+        // -- it would hand every space a negative width and pull the
+        // line in on itself. A mutation said the zero was redundant and
+        // it was right.
+        if (slack < 0) {
+            return 0;
+        }
+        int each = slack / opportunities;
+        int extra = slack - (each * opportunities);
+        if (which < extra) {
+            return each + 1;
+        }
+        return each;
+    }
     internal static int LnProbeCp(int i) {
         // `The quick brown fox jumps over the lazy dog`, which is the one
         // sentence every typesetter has already read.
@@ -206,9 +336,17 @@ public static class Lines {
             int i = 0;
             acc = (acc * 31) + (n + 1);
             while (i < n) {
-                acc = (acc * 31) + (LnLineStart(@out, i) + 1);
-                acc = (acc * 31) + (LnLineEnd(@out, i) + 1);
-                acc = (acc * 31) + (LnLineWidth(@out, i) + 1);
+                int from = LnLineStart(@out, i);
+                int to = LnLineEnd(@out, i);
+                int lw = LnLineWidth(@out, i);
+                acc = (acc * 31) + (from + 1);
+                acc = (acc * 31) + (to + 1);
+                acc = (acc * 31) + (lw + 1);
+                acc = (acc * 31) + (LnOffset(LnCenter(), avail, lw) + 1);
+                acc = (acc * 31) + (LnOffset(LnEnd(), avail, lw) + 1);
+                int opp = LnOpportunities(text, from, to);
+                acc = (acc * 31) + (opp + 1);
+                acc = (acc * 31) + (LnExpansion(avail, lw, opp, 0) + 1);
                 i += 1;
             }
             w += 1;

@@ -117,6 +117,117 @@
 (defn ^:pub ^I32 ln-line-width [^Cells out ^I32 i]
   (return (cells-at out (+ (* i 3) 2))))
 
+;; ------------------------------------------------------------- the alignment
+;;
+;; A LINE'S WIDTH BECOMES A POSITION. Everything above answers `where does
+;; this line end`; this answers `where does it start`, which is the whole of
+;; `text-align` for three of its four values -- and for the fourth it is not a
+;; position at all but a stretch, because `justify` moves the line's insides
+;; rather than the line.
+
+(defn ^:pub ^I32 ln-start [] (return 0))
+(defn ^:pub ^I32 ln-end [] (return 1))
+(defn ^:pub ^I32 ln-center [] (return 2))
+(defn ^:pub ^I32 ln-justify [] (return 3))
+
+(defn ^:pub ^I32 ln-offset [^I32 align ^I32 avail ^I32 width]
+  (comment "Where the line begins, measured from the START EDGE of the")
+  (comment "column -- so this answer is LOGICAL and the direction is not a")
+  (comment "parameter. `start` is zero in right-to-left text as much as in")
+  (comment "left-to-right; which physical edge that is, and which way the")
+  (comment "offset then points, is `nome.geom`'s to say, and it takes the")
+  (comment "writing mode this module would have to be told (D258).")
+  (comment "")
+  (comment "`text-align: left` and `right` ARE physical, and they resolve to")
+  (comment "`start` or `end` in the cascade, where the direction is known.")
+  (comment "")
+  (comment "A LINE WIDER THAN THE COLUMN STILL GETS AN ANSWER, and it is")
+  (comment "negative for `end` and for `center`: the overflow hangs out of")
+  (comment "the column rather than being clamped, which is what a browser")
+  (comment "draws and what `overflow` is then asked about. The division")
+  (comment "truncates toward zero, so an odd overflow hangs one unit further")
+  (comment "at the end than at the start -- stated because determinism means")
+  (comment "the rounding is part of the answer.")
+  (let [^I32 slack (- avail width)]
+    (if (== align (ln-center))
+      (return (quot slack 2)))
+    (if (== align (ln-end))
+      (return slack))
+    (return 0)))
+
+(defn ^:pub ^I32 ln-word-separator [^I32 cp]
+  (comment "Is this one of the characters CSS Text calls a WORD SEPARATOR?")
+  (comment "The list is the specification's and is shorter than `is this a")
+  (comment "space`: the ordinary space and the no-break space, the Ethiopic")
+  (comment "word space, the two Aegean ones and the Ugaritic divider. A tab")
+  (comment "is not on it, and neither is a line feed.")
+  (comment "")
+  (comment "IT IS THE SAME SET `word-spacing` APPLIES TO, which is why it is")
+  (comment "a predicate rather than a condition inside the count: two")
+  (comment "properties that must agree about what a word is should not be")
+  (comment "able to disagree.")
+  (if (== cp 32) (return 1))        ; SPACE
+  (if (== cp 160) (return 1))       ; NO-BREAK SPACE
+  (if (== cp 4961) (return 1))      ; ETHIOPIC WORDSPACE
+  (if (== cp 65792) (return 1))     ; AEGEAN WORD SEPARATOR LINE
+  (if (== cp 65793) (return 1))     ; AEGEAN WORD SEPARATOR DOT
+  (if (== cp 66463) (return 1))     ; UGARITIC WORD DIVIDER
+  (if (== cp 67871) (return 1))     ; PHOENICIAN WORD SEPARATOR
+  (return 0))
+
+(defn ^:pub ^I32 ln-opportunities [^Cells text ^I32 start ^I32 end]
+  (comment "How many places a justified line can be stretched at: the word")
+  (comment "separators INSIDE it, which is not the ones in it -- the space")
+  (comment "that hangs off the end is not between anything and cannot be")
+  (comment "widened.")
+  (comment "")
+  (comment "INTER-WORD ONLY. CSS Text §7.3 classifies expansion")
+  (comment "opportunities by script: inter-character for CJK and kashida for")
+  (comment "Arabic, which are different answers to the same question and")
+  (comment "belong with the scripts that need them.")
+  (comment "")
+  (comment "A NO-BREAK SPACE IS ONE OF THEM, which is not a quibble: it is")
+  (comment "the only way a line can both overflow its column and have")
+  (comment "something inside it to stretch, because every other separator is")
+  (comment "a place the line would have broken instead.")
+  (let [^I32 e (ln-visible-end text start end)
+        ^:mut ^I32 i start
+        ^:mut ^I32 n 0]
+    (while (< i e)
+      (do (if (== (ln-word-separator (cells-at text i)) 1)
+            (set n (+ n 1)))
+          (set i (+ i 1))))
+    (return n)))
+
+(defn ^:pub ^I32 ln-expansion [^I32 avail ^I32 width ^I32 opportunities
+                               ^I32 which]
+  (comment "How much wider the `which`th opportunity of a justified line")
+  (comment "gets: the slack divided among them, and THE REMAINDER GOES TO")
+  (comment "THE FIRST ONES, one unit each.")
+  (comment "")
+  (comment "Dividing and dropping the remainder would leave a justified line")
+  (comment "short of the margin by up to one unit per space, which is")
+  (comment "visible at the right edge of a page. Giving the remainder away")
+  (comment "in whole units keeps the sum exact, and giving it to the first")
+  (comment "ones rather than spreading it makes the answer a function of the")
+  (comment "input rather than of an iteration order (SPEC §7).")
+  (let [^I32 slack (- avail width)]
+    (if (<= opportunities 0)
+      (return 0))
+    (comment "A LINE WITH NO ROOM DOES NOT STRETCH, and the test is `less")
+    (comment "than` rather than `at most`: a slack of nothing divides into")
+    (comment "nothing by itself, so only a NEGATIVE slack needs turning away")
+    (comment "-- it would hand every space a negative width and pull the")
+    (comment "line in on itself. A mutation said the zero was redundant and")
+    (comment "it was right.")
+    (if (< slack 0)
+      (return 0))
+    (let [^I32 each (quot slack opportunities)
+          ^I32 extra (- slack (* each opportunities))]
+      (if (< which extra)
+        (return (+ each 1)))
+      (return each))))
+
 ;; ------------------------------------------------------------- the probe
 
 (defn ^I32 ln-probe-cp [^I32 i]
@@ -172,9 +283,22 @@
                     ^:mut ^I32 i 0]
                 (set acc (+ (* acc 31) (+ n 1)))
                 (while (< i n)
-                  (do (set acc (+ (* acc 31) (+ (ln-line-start out i) 1)))
-                      (set acc (+ (* acc 31) (+ (ln-line-end out i) 1)))
-                      (set acc (+ (* acc 31) (+ (ln-line-width out i) 1)))
+                  (do (let [^I32 from (ln-line-start out i)
+                            ^I32 to (ln-line-end out i)
+                            ^I32 lw (ln-line-width out i)]
+                        (set acc (+ (* acc 31) (+ from 1)))
+                        (set acc (+ (* acc 31) (+ to 1)))
+                        (set acc (+ (* acc 31) (+ lw 1)))
+                        ;; and where the line then goes, which is the half of
+                        ;; this module that has no arena to leave a trace in
+                        (set acc (+ (* acc 31)
+                                    (+ (ln-offset (ln-center) avail lw) 1)))
+                        (set acc (+ (* acc 31)
+                                    (+ (ln-offset (ln-end) avail lw) 1)))
+                        (let [^I32 opp (ln-opportunities text from to)]
+                          (set acc (+ (* acc 31) (+ opp 1)))
+                          (set acc (+ (* acc 31)
+                                      (+ (ln-expansion avail lw opp 0) 1)))))
                       (set i (+ i 1))))))
             (set w (+ w 1)))))
     (return acc)))

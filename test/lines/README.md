@@ -55,7 +55,7 @@ A line feed is left out of the measurement too, for a different reason: it is
 both, because both are about the end of a line and neither is about the middle
 of one.
 
-## Nine mutations, and what the three that lived through the first pass meant
+## Nineteen mutations, and what the survivors meant
 
 Each is a single edit to `kin/lines.kin`, run against the whole gate. All nine
 turn it red — but three did not on the first pass, and none of the three was a
@@ -75,6 +75,15 @@ bug in the module:
 Two corpus holes and one tautology. That is the usual proportion: a survivor
 is more often a statement about the test than about the code (D276).
 
+Ten more cover the alignment, and they went the same way. Three were corpus
+holes — a line that overflows with a no-break space inside it to stretch at, a
+tab INSIDE a line rather than at the end of one where it is trimmed and proves
+nothing, and a line holding the five word separators past the Basic
+Multilingual Plane. One was right: the guard said a line with a slack of `at
+most zero` does not stretch, where zero divides into zero perfectly well, so
+only a NEGATIVE slack ever needed turning away. That guard is now `< 0` and
+the mutation has nothing left to say.
+
 ## The boundary the last gate could not express
 
 The corpus has a paragraph with **nothing in it**, because a blank line
@@ -86,6 +95,34 @@ read before the start of the arena.
 Nothing in the shaper's 1,116,734 assertions had found it, because every case
 in `test/shape/runs.txt` has at least one character in it. The hole was in the
 corpus rather than in the reasoning, and the next gate walked straight into it.
+
+## A line's width becomes a position
+
+Three of `text-align`'s four values are an offset and the fourth is not a
+position at all: `justify` moves the line's insides rather than the line. So
+`ln-offset` answers start, end and center, and `ln-expansion` answers the
+fourth.
+
+**The offset is measured from the column's START edge**, so the answer is
+logical and the direction is not a parameter: `start` is zero in right-to-left
+text as much as in left-to-right. Which physical edge that is belongs to
+`nome.geom`, which takes the writing mode this module would otherwise have to
+be told (D258). `text-align: left` and `right` are physical and resolve to
+`start` or `end` in the cascade, where the direction is known.
+
+**A justified line reaches the far margin exactly.** Dividing the slack among
+the spaces and dropping the remainder leaves the line short by up to one unit
+per space, which is visible at the edge of a page — so the remainder is given
+away in whole units, to the first opportunities. That makes the answer a
+function of the input rather than of an iteration order, which SPEC §7 asks
+for, and the gate checks the sum rather than the division.
+
+**A no-break space is an expansion opportunity**, and it is not a quibble:
+CSS Text §8's word-separator set is the same one `word-spacing` applies to,
+and the NBSP is the only way a line can both overflow its column and still
+have something inside it to stretch — every other separator is a place the
+line would have broken instead. The corpus has that line, because without it
+the rule that a line with no room does not stretch had nothing to fail on.
 
 ## The widths are font units, not pixels
 
