@@ -1,0 +1,19 @@
+# Cases of nome's own, in LineBreakTest.txt's format.
+#
+# Unicode's file is generated from pairs and from triples with a combining
+# mark inserted, so a rule whose pattern is four characters long can have no
+# case at all. A mutation pass found one: LB25's
+#
+#     PO x OP IS NU
+#     PR x OP IS NU
+#
+# is the only rule in the annex that looks two characters PAST the boundary,
+# and removing the lookahead passes all 19346 of Unicode's cases.
+#
+# `12%(.5` and `$(.5` are what the rule is for: a number in brackets whose
+# decimal mark has no leading zero.
+
+× 0025 × 0028 × 002E × 0035 ÷	# PERCENT SIGN (PO) x LEFT PARENTHESIS (OP) x FULL STOP (IS) x DIGIT FIVE (NU)
+× 0024 × 0028 × 002E × 0035 ÷	# DOLLAR SIGN (PR) x LEFT PARENTHESIS (OP) x FULL STOP (IS) x DIGIT FIVE (NU)
+× 0025 × 0028 × 0035 ÷	# and the three-character form, PO x OP NU
+× 0024 × 0028 × 0035 ÷	# PR x OP NU

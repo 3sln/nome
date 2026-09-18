@@ -119,8 +119,13 @@ Pipeline:
    integers, so a numbering of our own would give different glyphs (D288).
 4. **Shape** each run — GSUB/GPOS against the font tables. Cache aggressively;
    shaping the same run twice is the default performance bug here.
-5. **Break** into lines — UAX #14 pair table plus CSS tailoring
-   (`line-break`, `word-break`, `overflow-wrap`, `hyphens`).
+5. **Break** into lines — UAX #14 plus CSS tailoring (`line-break`,
+   `word-break`, `overflow-wrap`, `hyphens`). Not a pair table: LB9 collapses
+   a combining mark onto its base and half the remaining rules scan a run
+   (`OP SP* ×`, `NU (SY | IS)* × PO`), so the rules are applied in order
+   against the text rather than looked up by class pair. What it produces is
+   break *opportunities*; choosing among them is this pipeline's last step,
+   not this one.
 6. **Position** — baseline alignment, `vertical-align`, atomic inlines,
    `text-align` including `justify` with expansion opportunities.
 

@@ -1,0 +1,806 @@
+;; P3.10: line breaking, UAX #14.
+;;
+;; What it produces is BREAK OPPORTUNITIES, not lines. Choosing which
+;; opportunities to take is the line layout's job, because only it knows the
+;; available width -- UAX #14 says so itself, and the split matters: a
+;; paragraph is segmented once and measured many times.
+;;
+;; THE RULES ARE IN TWO HALVES AND THE ORDER IS THE ALGORITHM. LB1 to LB8a
+;; run on the RAW classes; LB9 then says that a combining mark takes the class
+;; of its base and is thereafter invisible, LB10 says a mark with no base is a
+;; letter, and LB11 to LB31 see that collapsed stream. Reading the rules as an
+;; unordered set gives the wrong answer for every text with a mark in it.
+;;
+;; LB9's exclusion list is the subtle part: `X (CM | ZWJ)* -> X` where X is
+;; anything EXCEPT BK, CR, LF, NL, SP and ZW. So a mark after a space has no
+;; base, and LB10 turns it into AL -- which is why `SP CM` breaks where
+;; `A CM` does not.
+(ns nome.linebreak
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.port :refer [cells-len cells-at cells-push cells-drop]]
+            [nome.lbtable :refer [lb-range-count lb-range-at]]
+            [kin.lang :refer [defn return let set while if comment do
+                              + - * < > <= >= == != quot]]))
+
+;; --------------------------------------------------------------- the classes
+;;
+;; In `kin/lbtable.kin`'s order, which is alphabetical with XX at 0 because a
+;; code point in no range is XX.
+
+(defn ^:pub ^I32 lb-xx [] (return 0))
+(defn ^:pub ^I32 lb-ai [] (return 1))
+(defn ^:pub ^I32 lb-ak [] (return 2))
+(defn ^:pub ^I32 lb-al [] (return 3))
+(defn ^:pub ^I32 lb-ap [] (return 4))
+(defn ^:pub ^I32 lb-as [] (return 5))
+(defn ^:pub ^I32 lb-b2 [] (return 6))
+(defn ^:pub ^I32 lb-ba [] (return 7))
+(defn ^:pub ^I32 lb-bb [] (return 8))
+(defn ^:pub ^I32 lb-bk [] (return 9))
+(defn ^:pub ^I32 lb-cb [] (return 10))
+(defn ^:pub ^I32 lb-cj [] (return 11))
+(defn ^:pub ^I32 lb-cl [] (return 12))
+(defn ^:pub ^I32 lb-cm [] (return 13))
+(defn ^:pub ^I32 lb-cp [] (return 14))
+(defn ^:pub ^I32 lb-cr [] (return 15))
+(defn ^:pub ^I32 lb-eb [] (return 16))
+(defn ^:pub ^I32 lb-em [] (return 17))
+(defn ^:pub ^I32 lb-ex [] (return 18))
+(defn ^:pub ^I32 lb-gl [] (return 19))
+(defn ^:pub ^I32 lb-h2 [] (return 20))
+(defn ^:pub ^I32 lb-h3 [] (return 21))
+(defn ^:pub ^I32 lb-hh [] (return 22))
+(defn ^:pub ^I32 lb-hl [] (return 23))
+(defn ^:pub ^I32 lb-hy [] (return 24))
+(defn ^:pub ^I32 lb-id [] (return 25))
+(defn ^:pub ^I32 lb-in [] (return 26))
+(defn ^:pub ^I32 lb-is [] (return 27))
+(defn ^:pub ^I32 lb-jl [] (return 28))
+(defn ^:pub ^I32 lb-jt [] (return 29))
+(defn ^:pub ^I32 lb-jv [] (return 30))
+(defn ^:pub ^I32 lb-lf [] (return 31))
+(defn ^:pub ^I32 lb-nl [] (return 32))
+(defn ^:pub ^I32 lb-ns [] (return 33))
+(defn ^:pub ^I32 lb-nu [] (return 34))
+(defn ^:pub ^I32 lb-op [] (return 35))
+(defn ^:pub ^I32 lb-po [] (return 36))
+(defn ^:pub ^I32 lb-pr [] (return 37))
+(defn ^:pub ^I32 lb-qu [] (return 38))
+(defn ^:pub ^I32 lb-ri [] (return 39))
+(defn ^:pub ^I32 lb-sa [] (return 40))
+(defn ^:pub ^I32 lb-sg [] (return 41))
+(defn ^:pub ^I32 lb-sp [] (return 42))
+(defn ^:pub ^I32 lb-sy [] (return 43))
+(defn ^:pub ^I32 lb-vf [] (return 44))
+(defn ^:pub ^I32 lb-vi [] (return 45))
+(defn ^:pub ^I32 lb-wj [] (return 46))
+(defn ^:pub ^I32 lb-zw [] (return 47))
+(defn ^:pub ^I32 lb-zwj [] (return 48))
+
+(defn ^:pub ^I32 lb-dotted-circle [] (return 9676))
+
+;; The three answers. A mandatory break is still a break, but the consumer
+;; needs to tell them apart: a line layout may ignore an opportunity and must
+;; not ignore a `<br>`.
+(defn ^:pub ^I32 lb-no-break [] (return 0))
+(defn ^:pub ^I32 lb-opportunity [] (return 1))
+(defn ^:pub ^I32 lb-mandatory [] (return 2))
+
+;; ------------------------------------------------------------- the lookup
+
+(defn ^I32 lb-row [^I32 cp]
+  (comment "The row covering a code point, or -1. One search answers both the")
+  (comment "class and the flags, which is why they share a table.")
+  (let [^:mut ^I32 lo 0
+        ^:mut ^I32 hi (- (lb-range-count 0) 1)
+        ^:mut ^I32 found -1]
+    (while (<= lo hi)
+      (do (let [^I32 mid (+ lo (quot (- hi lo) 2))
+                ^I32 first (lb-range-at 0 mid 0)
+                ^I32 last (lb-range-at 0 mid 1)]
+            (if (< cp first)
+              (set hi (- mid 1))
+              (if (> cp last)
+                (set lo (+ mid 1))
+                (do (set found mid)
+                    (set lo (+ hi 1))))))))
+    (return found)))
+
+(defn ^:pub ^I32 lb-raw-class [^I32 cp]
+  (comment "The Line_Break property as the file states it, unresolved.")
+  (let [^I32 row (lb-row cp)]
+    (if (< row 0)
+      (return (lb-xx)))
+    (return (lb-range-at 0 row 2))))
+
+(defn ^:pub ^I32 lb-flags [^I32 cp]
+  (comment "1 Mn or Mc, 2 Pi, 4 Pf, 8 Extended_Pictographic and Cn, 16 East")
+  (comment "Asian -- the four other properties the rules read.")
+  (let [^I32 row (lb-row cp)]
+    (if (< row 0)
+      (return 0))
+    (return (lb-range-at 0 row 3))))
+
+(defn ^I32 lb-has-flag [^I32 fl ^I32 bit]
+  (comment "kin has no bitwise operators, and these are the only five bits")
+  (comment "there will ever be, so the test is arithmetic.")
+  (if (>= (- (quot fl bit) (* 2 (quot fl (* bit 2)))) 1)
+    (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 lb-class [^I32 cp]
+  (comment "LB1: the class a code point actually breaks as. AI, SG and XX")
+  (comment "are AL, CJ is NS, and SA is CM when it is a combining mark and AL")
+  (comment "when it is not -- which is what makes a Thai vowel sign attach to")
+  (comment "its consonant under LB9 rather than stand alone.")
+  (comment "")
+  (comment "THE TABLE HOLDS THE UNRESOLVED CLASS so that a tailoring can")
+  (comment "differ: `line-break: loose` wants CJ as ID, and `AI` depends on")
+  (comment "the language of the run. Neither exists yet; the seam does.")
+  (let [^I32 c (lb-raw-class cp)]
+    (if (== c (lb-ai)) (return (lb-al)))
+    (if (== c (lb-sg)) (return (lb-al)))
+    (if (== c (lb-xx)) (return (lb-al)))
+    (if (== c (lb-cj)) (return (lb-ns)))
+    (if (== c (lb-sa))
+      (do (let [^I32 fl (lb-flags cp)]
+            (if (== (lb-has-flag fl 1) 1)
+              (return (lb-cm))))
+          (return (lb-al))))
+    (return c)))
+
+;; ------------------------------------------------------------- LB9 and LB10
+
+(defn ^I32 lb-markish [^I32 c]
+  (comment "LB9's `(CM | ZWJ)`.")
+  (if (== c (lb-cm)) (return 1))
+  (if (== c (lb-zwj)) (return 1))
+  (return 0))
+
+(defn ^I32 lb-no-base [^I32 c]
+  (comment "LB9's exclusion list -- the classes a combining mark cannot")
+  (comment "attach to. A mark after one of these is left for LB10.")
+  (if (== c (lb-bk)) (return 1))
+  (if (== c (lb-cr)) (return 1))
+  (if (== c (lb-lf)) (return 1))
+  (if (== c (lb-nl)) (return 1))
+  (if (== c (lb-sp)) (return 1))
+  (if (== c (lb-zw)) (return 1))
+  (return 0))
+
+(defn ^I32 lb-at-raw [^Cells text ^I32 i]
+  (comment "The resolved class at an index, or XX outside the text.")
+  (if (< i 0)
+    (return (lb-xx)))
+  (if (>= i (cells-len text))
+    (return (lb-xx)))
+  (return (lb-class (cells-at text i))))
+
+(defn ^:pub ^I32 lb-base-index [^Cells text ^I32 i]
+  (comment "The index of the character index `i` attaches to under LB9, or -1")
+  (comment "when it attaches to nothing -- because it is not a mark, because")
+  (comment "it starts the text, or because what precedes it is in LB9's")
+  (comment "exclusion list.")
+  (if (== (lb-markish (lb-at-raw text i)) 0)
+    (return -1))
+  (let [^:mut ^I32 j (- i 1)
+        ^:mut ^I32 going 1
+        ^:mut ^I32 answer -1]
+    (while (== going 1)
+      (do (if (< j 0)
+            (set going 0)
+            (let [^I32 c (lb-at-raw text j)]
+              (if (== (lb-markish c) 1)
+                (set j (- j 1))
+                (do (if (== (lb-no-base c) 0)
+                      (set answer j))
+                    (set going 0)))))))
+    (return answer)))
+
+(defn ^:pub ^I32 lb-attached [^Cells text ^I32 i]
+  (comment "1 when LB9 makes index `i` invisible to the later rules.")
+  (if (>= (lb-base-index text i) 0)
+    (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 lb-at [^Cells text ^I32 i]
+  (comment "The class index `i` presents to LB11 and after: its base's class")
+  (comment "if LB9 attached it, AL if it is an unattached mark (LB10), and")
+  (comment "its own otherwise.")
+  (let [^I32 c (lb-at-raw text i)]
+    (if (== (lb-markish c) 0)
+      (return c))
+    (let [^I32 b (lb-base-index text i)]
+      (if (< b 0)
+        (return (lb-al)))
+      (return (lb-at-raw text b)))))
+
+(defn ^I32 lb-cp-at [^Cells text ^I32 i]
+  (comment "The code point a position presents, following LB9 to the base --")
+  (comment "LB28a's `[◌]` is a code point rather than a class.")
+  (if (< i 0)
+    (return -1))
+  (if (>= i (cells-len text))
+    (return -1))
+  (let [^I32 b (lb-base-index text i)]
+    (if (< b 0)
+      (return (cells-at text i)))
+    (return (cells-at text b))))
+
+(defn ^I32 lb-unit [^Cells text ^I32 i]
+  (comment "The index that OWNS position `i` after LB9 -- itself, or the base")
+  (comment "it attached to. Every backward scan starts here rather than at")
+  (comment "`i`, because the marks and their base are one unit and a scan")
+  (comment "that started inside it would find the base as its own predecessor.")
+  (let [^I32 b (lb-base-index text i)]
+    (if (< b 0)
+      (return i))
+    (return b)))
+
+(defn ^I32 lb-back [^Cells text ^I32 i]
+  (comment "The previous index the later rules can see, skipping what LB9")
+  (comment "attached, or -1.")
+  (let [^:mut ^I32 j (- i 1)
+        ^:mut ^I32 going 1
+        ^:mut ^I32 answer -1]
+    (while (== going 1)
+      (do (if (< j 0)
+            (set going 0)
+            (if (== (lb-attached text j) 1)
+              (set j (- j 1))
+              (do (set answer j)
+                  (set going 0))))))
+    (return answer)))
+
+(defn ^I32 lb-fwd [^Cells text ^I32 i]
+  (comment "And the next one, or -1 at the end of the text.")
+  (let [^I32 n (cells-len text)
+        ^:mut ^I32 j (+ i 1)
+        ^:mut ^I32 going 1
+        ^:mut ^I32 answer -1]
+    (while (== going 1)
+      (do (if (>= j n)
+            (set going 0)
+            (if (== (lb-attached text j) 1)
+              (set j (+ j 1))
+              (do (set answer j)
+                  (set going 0))))))
+    (return answer)))
+
+;; ------------------------------------------------------------- the run scans
+;;
+;; Several rules are written with a starred class between the two ends --
+;; `OP SP* ×`, `NU (SY | IS)* × PO`, `ZW SP* ÷`. Each is a walk backwards over
+;; the star, and each walks the LB9-collapsed stream rather than the text.
+
+(defn ^I32 lb-skip-sp [^Cells text ^I32 i]
+  (comment "Back over a run of spaces, answering the first index that is not")
+  (comment "one, or -1.")
+  (let [^:mut ^I32 j i
+        ^:mut ^I32 going 1]
+    (while (== going 1)
+      (do (if (< j 0)
+            (set going 0)
+            (if (== (lb-at text j) (lb-sp))
+              (set j (lb-back text j))
+              (set going 0)))))
+    (return j)))
+
+(defn ^I32 lb-skip-syis [^Cells text ^I32 i]
+  (comment "Back over LB25's `(SY | IS)*`.")
+  (let [^:mut ^I32 j i
+        ^:mut ^I32 going 1]
+    (while (== going 1)
+      (do (if (< j 0)
+            (set going 0)
+            (let [^I32 c (lb-at text j)]
+              (if (== c (lb-sy))
+                (set j (lb-back text j))
+                (if (== c (lb-is))
+                  (set j (lb-back text j))
+                  (set going 0)))))))
+    (return j)))
+
+(defn ^I32 lb-ri-run [^Cells text ^I32 at]
+  (comment "How many regional indicators run backwards from `at`. LB30a")
+  (comment "pairs them, so an odd run joins and an even one breaks.")
+  (let [^:mut ^I32 j at
+        ^:mut ^I32 n 0
+        ^:mut ^I32 going 1]
+    (while (== going 1)
+      (do (if (< j 0)
+            (set going 0)
+            (if (== (lb-at text j) (lb-ri))
+              (do (set n (+ n 1))
+                  (set j (lb-back text j)))
+              (set going 0)))))
+    (return n)))
+
+(defn ^I32 lb-odd [^I32 n]
+  (return (- n (* 2 (quot n 2)))))
+
+;; ------------------------------------------------------------- the macros
+
+(defn ^I32 lb-alhl [^I32 c]
+  (comment "The `(AL | HL)` that eight rules share.")
+  (if (== c (lb-al)) (return 1))
+  (if (== c (lb-hl)) (return 1))
+  (return 0))
+
+(defn ^I32 lb-hyphen [^I32 c]
+  (comment "LB20a and LB21a's `(HY | HH)`.")
+  (if (== c (lb-hy)) (return 1))
+  (if (== c (lb-hh)) (return 1))
+  (return 0))
+
+(defn ^I32 lb-hard [^I32 c]
+  (comment "LB6's `(BK | CR | LF | NL)`.")
+  (if (== c (lb-bk)) (return 1))
+  (if (== c (lb-cr)) (return 1))
+  (if (== c (lb-lf)) (return 1))
+  (if (== c (lb-nl)) (return 1))
+  (return 0))
+
+(defn ^I32 lb-ideo [^I32 c]
+  (comment "LB23a's `(ID | EB | EM)`.")
+  (if (== c (lb-id)) (return 1))
+  (if (== c (lb-eb)) (return 1))
+  (if (== c (lb-em)) (return 1))
+  (return 0))
+
+(defn ^I32 lb-jamo [^I32 c]
+  (comment "LB27's `(JL | JV | JT | H2 | H3)` -- a Korean syllable block,")
+  (comment "which breaks like an ideograph.")
+  (if (== c (lb-jl)) (return 1))
+  (if (== c (lb-jv)) (return 1))
+  (if (== c (lb-jt)) (return 1))
+  (if (== c (lb-h2)) (return 1))
+  (if (== c (lb-h3)) (return 1))
+  (return 0))
+
+(defn ^I32 lb-prpo [^I32 c]
+  (if (== c (lb-pr)) (return 1))
+  (if (== c (lb-po)) (return 1))
+  (return 0))
+
+(defn ^I32 lb-east-asian [^Cells text ^I32 i]
+  (comment "LB19a and LB30's `$EastAsian`: East_Asian_Width W, F or H. An")
+  (comment "index outside the text is not East Asian.")
+  (if (< i 0)
+    (return 0))
+  (if (>= i (cells-len text))
+    (return 0))
+  (return (lb-has-flag (lb-flags (lb-cp-at text i)) 16)))
+
+(defn ^I32 lb-quote-pi [^Cells text ^I32 i]
+  (comment "LB15a's `[\\p{Pi} & QU]` -- an unresolved INITIAL quotation mark.")
+  (if (!= (lb-at text i) (lb-qu))
+    (return 0))
+  (return (lb-has-flag (lb-flags (lb-cp-at text i)) 2)))
+
+(defn ^I32 lb-quote-pf [^Cells text ^I32 i]
+  (comment "LB15b's `[\\p{Pf} & QU]`, the final one.")
+  (if (!= (lb-at text i) (lb-qu))
+    (return 0))
+  (return (lb-has-flag (lb-flags (lb-cp-at text i)) 4)))
+
+(defn ^I32 lb-akish [^Cells text ^I32 i]
+  (comment "LB28a's `(AK | [◌] | AS)` -- the orthographic syllable of a")
+  (comment "Brahmic script, where the dotted circle stands in for a missing")
+  (comment "consonant and is therefore named as a CODE POINT rather than a")
+  (comment "class.")
+  (if (< i 0)
+    (return 0))
+  (let [^I32 c (lb-at text i)]
+    (if (== c (lb-ak)) (return 1))
+    (if (== c (lb-as)) (return 1))
+    (if (== (lb-cp-at text i) (lb-dotted-circle))
+      (return 1)))
+  (return 0))
+
+(defn ^I32 lb-ak-or-circle [^Cells text ^I32 i]
+  (comment "And `(AK | [◌])` without AS, which two of LB28a's four want.")
+  (if (< i 0)
+    (return 0))
+  (if (== (lb-at text i) (lb-ak))
+    (return 1))
+  (if (== (lb-cp-at text i) (lb-dotted-circle))
+    (return 1))
+  (return 0))
+
+(defn ^I32 lb-15b-follower [^I32 c]
+  (comment "LB15b's trailing set, which is every class that cannot start a")
+  (comment "line after a final quote.")
+  (if (== c (lb-sp)) (return 1))
+  (if (== c (lb-gl)) (return 1))
+  (if (== c (lb-wj)) (return 1))
+  (if (== c (lb-cl)) (return 1))
+  (if (== c (lb-qu)) (return 1))
+  (if (== c (lb-cp)) (return 1))
+  (if (== c (lb-ex)) (return 1))
+  (if (== c (lb-is)) (return 1))
+  (if (== c (lb-sy)) (return 1))
+  (if (== c (lb-bk)) (return 1))
+  (if (== c (lb-cr)) (return 1))
+  (if (== c (lb-lf)) (return 1))
+  (if (== c (lb-nl)) (return 1))
+  (if (== c (lb-zw)) (return 1))
+  (return 0))
+
+(defn ^I32 lb-15a-leader [^I32 c]
+  (comment "LB15a's leading set. `sot` is handled by the caller, because an")
+  (comment "index of -1 has no class.")
+  (if (== c (lb-bk)) (return 1))
+  (if (== c (lb-cr)) (return 1))
+  (if (== c (lb-lf)) (return 1))
+  (if (== c (lb-nl)) (return 1))
+  (if (== c (lb-op)) (return 1))
+  (if (== c (lb-qu)) (return 1))
+  (if (== c (lb-gl)) (return 1))
+  (if (== c (lb-sp)) (return 1))
+  (if (== c (lb-zw)) (return 1))
+  (return 0))
+
+(defn ^I32 lb-20a-leader [^I32 c]
+  (comment "LB20a's `(sot | BK | CR | LF | NL | SP | ZW | CB | GL)` -- the")
+  (comment "positions that make a hyphen word-initial.")
+  (if (== c (lb-bk)) (return 1))
+  (if (== c (lb-cr)) (return 1))
+  (if (== c (lb-lf)) (return 1))
+  (if (== c (lb-nl)) (return 1))
+  (if (== c (lb-sp)) (return 1))
+  (if (== c (lb-zw)) (return 1))
+  (if (== c (lb-cb)) (return 1))
+  (if (== c (lb-gl)) (return 1))
+  (return 0))
+
+;; ------------------------------------------------------------- the rules
+
+(defn ^:pub ^I32 lb-break-between [^Cells text ^I32 at]
+  (comment "Is there a break opportunity between `at` and `at + 1`, and is it")
+  (comment "mandatory? UAX #14's rules IN ORDER, first match winning --")
+  (comment "0 for no break, 1 for an opportunity, 2 for a hard break.")
+  (comment "")
+  (comment "`at` of -1 is the position before the first character, which is")
+  (comment "the `sot` the rules name, and `at` of n-1 is `eot`.")
+  (let [^I32 n (cells-len text)]
+    ;; LB2: sot x
+    (if (< at 0)
+      (return (lb-no-break)))
+    ;; LB3: ! eot
+    (if (>= (+ at 1) n)
+      (return (lb-mandatory)))
+    ;; LB4 to LB9 read the RAW classes: LB9 has not collapsed anything yet.
+    (let [^I32 ra (lb-at-raw text at)
+          ^I32 rb (lb-at-raw text (+ at 1))]
+      ;; LB4: BK !
+      (if (== ra (lb-bk))
+        (return (lb-mandatory)))
+      ;; LB5: CR x LF, and CR ! LF ! NL !
+      (if (== ra (lb-cr))
+        (do (if (== rb (lb-lf))
+              (return (lb-no-break)))
+            (return (lb-mandatory))))
+      (if (== ra (lb-lf))
+        (return (lb-mandatory)))
+      (if (== ra (lb-nl))
+        (return (lb-mandatory)))
+      ;; LB6: x ( BK | CR | LF | NL )
+      (if (== (lb-hard rb) 1)
+        (return (lb-no-break)))
+      ;; LB7: x SP, x ZW
+      (if (== rb (lb-sp))
+        (return (lb-no-break)))
+      (if (== rb (lb-zw))
+        (return (lb-no-break)))
+      ;; LB8: ZW SP* /
+      (let [^I32 zj (lb-skip-sp text at)]
+        (if (>= zj 0)
+          (if (== (lb-at text zj) (lb-zw))
+            (return (lb-opportunity)))))
+      ;; LB8a: ZWJ x
+      (if (== ra (lb-zwj))
+        (return (lb-no-break)))
+      ;; LB9: X (CM | ZWJ)* -> X, for X outside the exclusion list.
+      (if (== (lb-markish rb) 1)
+        (if (== (lb-no-base ra) 0)
+          (return (lb-no-break)))))
+    ;; From here the stream is collapsed: `lb-at` answers a mark's base, or
+    ;; AL for a mark with no base, which is LB10.
+    (let [^I32 ua (lb-unit text at)
+          ^I32 a (lb-at text at)
+          ^I32 b (lb-at text (+ at 1))
+          ^I32 pa (lb-back text ua)
+          ^I32 fb (lb-fwd text (+ at 1))]
+      ;; LB11: x WJ, WJ x
+      (if (== b (lb-wj)) (return (lb-no-break)))
+      (if (== a (lb-wj)) (return (lb-no-break)))
+      ;; LB12: GL x
+      (if (== a (lb-gl)) (return (lb-no-break)))
+      ;; LB12a: [^SP HY HH] x GL
+      (if (== b (lb-gl))
+        (if (!= a (lb-sp))
+          (if (== (lb-hyphen a) 0)
+            (return (lb-no-break)))))
+      ;; LB13: x CL, x CP, x EX, x SY
+      (if (== b (lb-cl)) (return (lb-no-break)))
+      (if (== b (lb-cp)) (return (lb-no-break)))
+      (if (== b (lb-ex)) (return (lb-no-break)))
+      (if (== b (lb-sy)) (return (lb-no-break)))
+      ;; LB14: OP SP* x
+      (let [^I32 oj (lb-skip-sp text ua)]
+        (if (>= oj 0)
+          (if (== (lb-at text oj) (lb-op))
+            (return (lb-no-break)))))
+      ;; LB15a: (sot | BK | CR | LF | NL | OP | QU | GL | SP | ZW)
+      ;;        [\p{Pi} & QU] SP* x
+      (let [^I32 qj (lb-skip-sp text ua)]
+        (if (>= qj 0)
+          (if (== (lb-quote-pi text qj) 1)
+            (let [^I32 qk (lb-back text qj)]
+              (if (< qk 0)
+                (return (lb-no-break)))
+              (if (== (lb-15a-leader (lb-at text qk)) 1)
+                (return (lb-no-break)))))))
+      ;; LB15b: x [\p{Pf} & QU] ( SP | GL | WJ | CL | QU | CP | EX | IS | SY
+      ;;                          | BK | CR | LF | NL | ZW | eot )
+      (if (== (lb-quote-pf text (+ at 1)) 1)
+        (do (if (< fb 0)
+              (return (lb-no-break)))
+            (if (== (lb-15b-follower (lb-at text fb)) 1)
+              (return (lb-no-break)))))
+      ;; LB15c: SP / IS NU
+      (if (== a (lb-sp))
+        (if (== b (lb-is))
+          (if (>= fb 0)
+            (if (== (lb-at text fb) (lb-nu))
+              (return (lb-opportunity))))))
+      ;; LB15d: x IS
+      (if (== b (lb-is)) (return (lb-no-break)))
+      ;; LB16: (CL | CP) SP* x NS
+      (if (== b (lb-ns))
+        (let [^I32 nj (lb-skip-sp text ua)]
+          (if (>= nj 0)
+            (do (let [^I32 nc (lb-at text nj)]
+                  (if (== nc (lb-cl)) (return (lb-no-break)))
+                  (if (== nc (lb-cp)) (return (lb-no-break))))))))
+      ;; LB17: B2 SP* x B2
+      (if (== b (lb-b2))
+        (let [^I32 bj (lb-skip-sp text ua)]
+          (if (>= bj 0)
+            (if (== (lb-at text bj) (lb-b2))
+              (return (lb-no-break))))))
+      ;; LB18: SP /
+      (if (== a (lb-sp)) (return (lb-opportunity)))
+      ;; LB19: x [ QU - \p{Pi} ], [ QU - \p{Pf} ] x
+      (if (== b (lb-qu))
+        (if (== (lb-quote-pi text (+ at 1)) 0)
+          (return (lb-no-break))))
+      (if (== a (lb-qu))
+        (if (== (lb-quote-pf text at) 0)
+          (return (lb-no-break))))
+      ;; LB19a: a quote joins unless East Asian text is on both sides.
+      (if (== b (lb-qu))
+        (do (if (== (lb-east-asian text at) 0)
+              (return (lb-no-break)))
+            (if (< fb 0)
+              (return (lb-no-break)))
+            (if (== (lb-east-asian text fb) 0)
+              (return (lb-no-break)))))
+      (if (== a (lb-qu))
+        (do (if (== (lb-east-asian text (+ at 1)) 0)
+              (return (lb-no-break)))
+            (if (< pa 0)
+              (return (lb-no-break)))
+            (if (== (lb-east-asian text pa) 0)
+              (return (lb-no-break)))))
+      ;; LB20: / CB, CB /
+      (if (== b (lb-cb)) (return (lb-opportunity)))
+      (if (== a (lb-cb)) (return (lb-opportunity)))
+      ;; LB20a: a word-initial hyphen holds on to its word.
+      (if (== (lb-hyphen a) 1)
+        (if (== (lb-alhl b) 1)
+          (do (if (< pa 0)
+                (return (lb-no-break)))
+              (if (== (lb-20a-leader (lb-at text pa)) 1)
+                (return (lb-no-break))))))
+      ;; LB21: x BA, x HH, x HY, x NS, BB x
+      (if (== b (lb-ba)) (return (lb-no-break)))
+      (if (== b (lb-hh)) (return (lb-no-break)))
+      (if (== b (lb-hy)) (return (lb-no-break)))
+      (if (== b (lb-ns)) (return (lb-no-break)))
+      (if (== a (lb-bb)) (return (lb-no-break)))
+      ;; LB21a: HL (HY | HH) x [^HL]
+      (if (== (lb-hyphen a) 1)
+        (if (!= b (lb-hl))
+          (if (>= pa 0)
+            (if (== (lb-at text pa) (lb-hl))
+              (return (lb-no-break))))))
+      ;; LB21b: SY x HL
+      (if (== a (lb-sy))
+        (if (== b (lb-hl))
+          (return (lb-no-break))))
+      ;; LB22: x IN
+      (if (== b (lb-in)) (return (lb-no-break)))
+      ;; LB23: (AL | HL) x NU, NU x (AL | HL)
+      (if (== (lb-alhl a) 1)
+        (if (== b (lb-nu))
+          (return (lb-no-break))))
+      (if (== a (lb-nu))
+        (if (== (lb-alhl b) 1)
+          (return (lb-no-break))))
+      ;; LB23a: PR x (ID | EB | EM), (ID | EB | EM) x PO
+      (if (== a (lb-pr))
+        (if (== (lb-ideo b) 1)
+          (return (lb-no-break))))
+      (if (== (lb-ideo a) 1)
+        (if (== b (lb-po))
+          (return (lb-no-break))))
+      ;; LB24: (PR | PO) x (AL | HL), (AL | HL) x (PR | PO)
+      (if (== (lb-prpo a) 1)
+        (if (== (lb-alhl b) 1)
+          (return (lb-no-break))))
+      (if (== (lb-alhl a) 1)
+        (if (== (lb-prpo b) 1)
+          (return (lb-no-break))))
+      ;; LB25: do not break numbers. The first group walks back over
+      ;; `(SY | IS)*` and an optional closer to find the NU that started it.
+      (if (== (lb-prpo b) 1)
+        (let [^:mut ^I32 mj ua]
+          (let [^I32 mc (lb-at text mj)]
+            (if (== mc (lb-cl))
+              (set mj (lb-back text mj)))
+            (if (== mc (lb-cp))
+              (set mj (lb-back text mj))))
+          (set mj (lb-skip-syis text mj))
+          (if (>= mj 0)
+            (if (== (lb-at text mj) (lb-nu))
+              (return (lb-no-break))))))
+      (if (== (lb-prpo a) 1)
+        (do (if (== b (lb-op))
+              (if (>= fb 0)
+                (do (if (== (lb-at text fb) (lb-nu))
+                      (return (lb-no-break)))
+                    (if (== (lb-at text fb) (lb-is))
+                      (let [^I32 f2 (lb-fwd text fb)]
+                        (if (>= f2 0)
+                          (if (== (lb-at text f2) (lb-nu))
+                            (return (lb-no-break)))))))))
+            (if (== b (lb-nu))
+              (return (lb-no-break)))))
+      (if (== a (lb-hy))
+        (if (== b (lb-nu))
+          (return (lb-no-break))))
+      (if (== a (lb-is))
+        (if (== b (lb-nu))
+          (return (lb-no-break))))
+      (if (== b (lb-nu))
+        (let [^I32 uj (lb-skip-syis text ua)]
+          (if (>= uj 0)
+            (if (== (lb-at text uj) (lb-nu))
+              (return (lb-no-break))))))
+      ;; LB26: a Korean syllable block is one unit.
+      (if (== a (lb-jl))
+        (do (if (== b (lb-jl)) (return (lb-no-break)))
+            (if (== b (lb-jv)) (return (lb-no-break)))
+            (if (== b (lb-h2)) (return (lb-no-break)))
+            (if (== b (lb-h3)) (return (lb-no-break)))))
+      (if (== a (lb-jv))
+        (do (if (== b (lb-jv)) (return (lb-no-break)))
+            (if (== b (lb-jt)) (return (lb-no-break)))))
+      (if (== a (lb-h2))
+        (do (if (== b (lb-jv)) (return (lb-no-break)))
+            (if (== b (lb-jt)) (return (lb-no-break)))))
+      (if (== a (lb-jt))
+        (if (== b (lb-jt)) (return (lb-no-break))))
+      (if (== a (lb-h3))
+        (if (== b (lb-jt)) (return (lb-no-break))))
+      ;; LB27: and it breaks like an ideograph.
+      (if (== (lb-jamo a) 1)
+        (if (== b (lb-po))
+          (return (lb-no-break))))
+      (if (== a (lb-pr))
+        (if (== (lb-jamo b) 1)
+          (return (lb-no-break))))
+      ;; LB28: (AL | HL) x (AL | HL)
+      (if (== (lb-alhl a) 1)
+        (if (== (lb-alhl b) 1)
+          (return (lb-no-break))))
+      ;; LB28a: the orthographic syllables of the Brahmic scripts.
+      (if (== a (lb-ap))
+        (if (== (lb-akish text (+ at 1)) 1)
+          (return (lb-no-break))))
+      (if (== (lb-akish text at) 1)
+        (do (if (== b (lb-vf)) (return (lb-no-break)))
+            (if (== b (lb-vi)) (return (lb-no-break)))))
+      (if (== a (lb-vi))
+        (if (== (lb-ak-or-circle text (+ at 1)) 1)
+          (if (>= pa 0)
+            (if (== (lb-akish text pa) 1)
+              (return (lb-no-break))))))
+      (if (== (lb-akish text at) 1)
+        (if (== (lb-akish text (+ at 1)) 1)
+          (if (>= fb 0)
+            (if (== (lb-at text fb) (lb-vf))
+              (return (lb-no-break))))))
+      ;; LB29: IS x (AL | HL)
+      (if (== a (lb-is))
+        (if (== (lb-alhl b) 1)
+          (return (lb-no-break))))
+      ;; LB30: a word between parentheses, unless they are East Asian.
+      (if (== b (lb-op))
+        (if (== (lb-east-asian text (+ at 1)) 0)
+          (do (if (== (lb-alhl a) 1) (return (lb-no-break)))
+              (if (== a (lb-nu)) (return (lb-no-break))))))
+      (if (== a (lb-cp))
+        (if (== (lb-east-asian text at) 0)
+          (do (if (== (lb-alhl b) 1) (return (lb-no-break)))
+              (if (== b (lb-nu)) (return (lb-no-break))))))
+      ;; LB30a: regional indicators pair up.
+      (if (== a (lb-ri))
+        (if (== b (lb-ri))
+          (if (== (lb-odd (lb-ri-run text ua)) 1)
+            (return (lb-no-break)))))
+      ;; LB30b: an emoji base keeps its modifier.
+      (if (== b (lb-em))
+        (do (if (== a (lb-eb))
+              (return (lb-no-break)))
+            (if (== (lb-has-flag (lb-flags (lb-cp-at text at)) 8) 1)
+              (return (lb-no-break)))))
+      ;; LB31: break everywhere else.
+      (return (lb-opportunity)))))
+
+;; ------------------------------------------------------------- the probe
+
+(defn ^I32 lb-probe-cp [^I32 i]
+  (comment "A sweep that makes every family of rules do something: a space")
+  (comment "and a hard break, a number with its separators, a quote pair, a")
+  (comment "hyphen at the start of a word, an ideograph, a Korean syllable,")
+  (comment "a combining mark, a regional indicator and an emoji modifier.")
+  (if (== i 0) (return 65))        ; A         AL
+  (if (== i 1) (return 45))        ; -         HY
+  (if (== i 2) (return 66))        ; B         AL
+  (if (== i 3) (return 32))        ; SPACE     SP
+  (if (== i 4) (return 36))        ; $         PR
+  (if (== i 5) (return 49))        ; 1         NU
+  (if (== i 6) (return 44))        ; ,         IS
+  (if (== i 7) (return 50))        ; 2         NU
+  (if (== i 8) (return 41))        ; )         CP
+  (if (== i 9) (return 37))        ; %         PO
+  (if (== i 10) (return 8220))     ; "         QU, Pi
+  (if (== i 11) (return 22269))    ; the ideograph
+  (if (== i 12) (return 8221))     ; "         QU, Pf
+  (if (== i 13) (return 776))      ; DIAERESIS CM
+  (if (== i 14) (return 10))       ; LF        LF
+  (if (== i 15) (return 4352))     ; JAMO      JL
+  (if (== i 16) (return 4449))     ; JAMO      JV
+  (if (== i 17) (return 127462))   ; RI
+  (if (== i 18) (return 127463))   ; RI
+  (if (== i 19) (return 128075))   ; WAVING HAND   EB
+  (return 127995))                 ; SKIN TONE     EM
+
+(defn ^:pub ^I32 probe [^:mut ^Cells text]
+  (comment "Through the identity gate: the class and flags of the sweep, the")
+  (comment "collapsed class at each position, and the break decision at every")
+  (comment "boundary including the two outside the text.")
+  (let [^:mut ^I32 acc 137
+        ^:mut ^I32 a 0
+        ^:mut ^I32 b 0
+        ^:mut ^I32 c 0]
+    (cells-drop text 0)
+    (while (< a 21)
+      (do (let [^I32 cp (lb-probe-cp a)]
+            (cells-push text cp)
+            (set acc (+ (* acc 31) (+ (lb-raw-class cp) 1)))
+            (set acc (+ (* acc 31) (+ (lb-flags cp) 1)))
+            (set acc (+ (* acc 31) (+ (lb-class cp) 1))))
+          (set a (+ a 1))))
+    (while (< b 21)
+      (do (set acc (+ (* acc 31) (+ (lb-at text b) 1)))
+          (set acc (+ (* acc 31) (+ (lb-attached text b) 1)))
+          (set b (+ b 1))))
+    (set c -1)
+    (while (< c 21)
+      (do (set acc (+ (* acc 31) (+ (lb-break-between text c) 1)))
+          (set c (+ c 1))))
+    (return (+ (* acc 31) (+ (lb-range-count 0) 1)))))
