@@ -78,18 +78,49 @@ public final class Boxtree {
         nome.Port.cellsDrop(boxes, 0);
         nome.Port.cellsDrop(kids, 0);
         int outer = outerOf(disp, root);
+        int inner = rootInner(disp, root);
         if (outer == Display.otNone()) {
             return -1;
         }
-        if (tbRoot(innerOf(disp, root)) == 1) {
+        if (tbRoot(inner) == 1) {
             int wrap = bxAdd(boxes, -1, Display.otBlock(), Display.itFlowRoot(), 0);
             int grid = bxAdd(boxes, root, Display.otBlock(), Display.itTable(), markerOf(disp, root));
             tableKids(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root, grid, wrap);
             return wrap;
         }
-        int b = bxAdd(boxes, root, Display.otBlock(), innerOf(disp, root), markerOf(disp, root));
+        int b = bxAdd(boxes, root, Display.otBlock(), inner, markerOf(disp, root));
         gather(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root, b);
         return b;
+    }
+    public static int rootInner(nome.Port.Cells disp, int root) {
+        // The ROOT element's inner type, which CSS Display 3 2.8 gives
+        // three rules of its own -- and all three are about this one box,
+        // so they are here and not in `inner-of`.
+        // 
+        // ITS PRINCIPAL BOX ALWAYS ESTABLISHES AN INDEPENDENT FORMATTING
+        // CONTEXT, which for a `flow` inner is `flow-root`: there is no
+        // formatting context above the root to take part in, so the
+        // distinction the two draw does not exist for it. `table`, `flex`
+        // and `grid` establish one already and are left alone.
+        // 
+        // AND `contents` COMPUTES TO `block` HERE, which 2.8 says outright
+        // -- a root with no box would leave the document with no box, so
+        // the value that removes one is the one value the root may not
+        // have. `dp-parse` writes `it-none` beside `contents` because a
+        // box that does not exist establishes nothing; the root's does.
+        if (rawOuter(disp, root) == Display.otContents()) {
+            return Display.itFlowRoot();
+        }
+        return independent(innerOf(disp, root));
+    }
+    public static int independent(int inner) {
+        // The inner type that establishes an independent formatting
+        // context, given one that may not: `flow` becomes `flow-root` and
+        // everything else already is one.
+        if (inner == Display.itFlow()) {
+            return Display.itFlowRoot();
+        }
+        return inner;
     }
     public static int rawOuter(nome.Port.Cells disp, int n) {
         int at = n * Display.dpSize();

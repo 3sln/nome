@@ -78,18 +78,49 @@ public static class Boxtree {
         nome.Port.CellsDrop(boxes, 0);
         nome.Port.CellsDrop(kids, 0);
         int outer = OuterOf(disp, root);
+        int inner = RootInner(disp, root);
         if (outer == Display.OtNone()) {
             return -1;
         }
-        if (TbRoot(InnerOf(disp, root)) == 1) {
+        if (TbRoot(inner) == 1) {
             int wrap = BxAdd(boxes, -1, Display.OtBlock(), Display.ItFlowRoot(), 0);
             int grid = BxAdd(boxes, root, Display.OtBlock(), Display.ItTable(), MarkerOf(disp, root));
             TableKids(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root, grid, wrap);
             return wrap;
         }
-        int b = BxAdd(boxes, root, Display.OtBlock(), InnerOf(disp, root), MarkerOf(disp, root));
+        int b = BxAdd(boxes, root, Display.OtBlock(), inner, MarkerOf(disp, root));
         Gather(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root, b);
         return b;
+    }
+    internal static int RootInner(nome.Port.Cells disp, int root) {
+        // The ROOT element's inner type, which CSS Display 3 2.8 gives
+        // three rules of its own -- and all three are about this one box,
+        // so they are here and not in `inner-of`.
+        // 
+        // ITS PRINCIPAL BOX ALWAYS ESTABLISHES AN INDEPENDENT FORMATTING
+        // CONTEXT, which for a `flow` inner is `flow-root`: there is no
+        // formatting context above the root to take part in, so the
+        // distinction the two draw does not exist for it. `table`, `flex`
+        // and `grid` establish one already and are left alone.
+        // 
+        // AND `contents` COMPUTES TO `block` HERE, which 2.8 says outright
+        // -- a root with no box would leave the document with no box, so
+        // the value that removes one is the one value the root may not
+        // have. `dp-parse` writes `it-none` beside `contents` because a
+        // box that does not exist establishes nothing; the root's does.
+        if (RawOuter(disp, root) == Display.OtContents()) {
+            return Display.ItFlowRoot();
+        }
+        return Independent(InnerOf(disp, root));
+    }
+    internal static int Independent(int inner) {
+        // The inner type that establishes an independent formatting
+        // context, given one that may not: `flow` becomes `flow-root` and
+        // everything else already is one.
+        if (inner == Display.ItFlow()) {
+            return Display.ItFlowRoot();
+        }
+        return inner;
     }
     internal static int RawOuter(nome.Port.Cells disp, int n) {
         int at = n * Display.DpSize();

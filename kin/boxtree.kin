@@ -93,6 +93,8 @@
 (declarefn probe-unusual)
 (declarefn marker-first)
 (declarefn marks-this)
+(declarefn root-inner)
+(declarefn independent)
 (declarefn bx-marker)
 (declarefn raw-outer)
 (declarefn raw-inner)
@@ -191,7 +193,8 @@
   (comment "tree.")
   (cells-drop boxes 0)
   (cells-drop kids 0)
-  (let [^I32 outer (outer-of disp root)]
+  (let [^I32 outer (outer-of disp root)
+        ^I32 inner (root-inner disp root)]
     (if (== outer (ot-none))
       (return -1))
     ;; THE ROOT IS ALWAYS A BLOCK BOX, whatever it says. CSS Display 3: the
@@ -203,7 +206,7 @@
     ;; blockifying `table` leaves it a table, so the rule that generates a
     ;; wrapper around every table-root has no exception to make here. The
     ;; wrapper is the outermost box and so it is the one answered.
-    (if (== (tb-root (inner-of disp root)) 1)
+    (if (== (tb-root inner) 1)
       ;; A distinct name from the box below: C# refuses a local that shadows
       ;; one in a sibling scope, where the other three allow it.
       (let [^I32 wrap (bx-add boxes -1 (ot-block) (it-flow-root) 0)
@@ -212,11 +215,38 @@
         (table-kids boxes kids scratch fkids fstack nodes slotof text disp
                     root grid wrap)
         (return wrap)))
-    (let [^I32 b (bx-add boxes root (ot-block)
-                         (inner-of disp root) (marker-of disp root))]
+    (let [^I32 b (bx-add boxes root (ot-block) inner (marker-of disp root))]
       (gather boxes kids scratch fkids fstack nodes slotof text disp
               root b)
       (return b))))
+
+(defn ^I32 root-inner [^Cells disp ^I32 root]
+  (comment "The ROOT element's inner type, which CSS Display 3 2.8 gives")
+  (comment "three rules of its own -- and all three are about this one box,")
+  (comment "so they are here and not in `inner-of`.")
+  (comment "")
+  (comment "ITS PRINCIPAL BOX ALWAYS ESTABLISHES AN INDEPENDENT FORMATTING")
+  (comment "CONTEXT, which for a `flow` inner is `flow-root`: there is no")
+  (comment "formatting context above the root to take part in, so the")
+  (comment "distinction the two draw does not exist for it. `table`, `flex`")
+  (comment "and `grid` establish one already and are left alone.")
+  (comment "")
+  (comment "AND `contents` COMPUTES TO `block` HERE, which 2.8 says outright")
+  (comment "-- a root with no box would leave the document with no box, so")
+  (comment "the value that removes one is the one value the root may not")
+  (comment "have. `dp-parse` writes `it-none` beside `contents` because a")
+  (comment "box that does not exist establishes nothing; the root's does.")
+  (if (== (raw-outer disp root) (ot-contents))
+    (return (it-flow-root)))
+  (return (independent (inner-of disp root))))
+
+(defn ^I32 independent [^I32 inner]
+  (comment "The inner type that establishes an independent formatting")
+  (comment "context, given one that may not: `flow` becomes `flow-root` and")
+  (comment "everything else already is one.")
+  (if (== inner (it-flow))
+    (return (it-flow-root)))
+  (return inner))
 
 (defn ^I32 raw-outer [^Cells disp ^I32 n]
   (let [^I32 at (* n (dp-size))]

@@ -4,7 +4,7 @@ The tree layout walks. It is built from the **flattened** tree (`nome.flat`) —
 a shadow host lays out as its shadow tree, a `<slot>` as what was assigned to
 it — and it is not the same shape as either, because `display` moves things.
 
-`bb boxtree` exits non-zero on any failure. 60 cases.
+`bb boxtree` exits non-zero on any failure. 64 cases.
 
 A row is written as `name[child|child]`, terse on purpose: what is under test
 is the **shape**, and a notation long enough to read as prose would be long
@@ -282,6 +282,33 @@ Four mutations, each killed by named rows: a block list item getting none
 loses five, every fragment getting one loses one, an inline list item with no
 block inside getting none loses one, and a marker made but never counted
 loses seven.
+
+## The root element's box, and the flex passthrough that is not a rule
+
+CSS Display 3 §2.8 gives the root three rules, and they are about **one
+box's display type** rather than about the tree — so a case that is about
+them says so in a `root` field of `"outer/inner"`, rather than the shape
+notation growing a mark that all sixty-odd rows would then carry.
+
+| row | what it says |
+| --- | --- |
+| `the root's box always establishes an independent formatting context` | `block/flow-root` — there is no formatting context above the root to take part in, so the distinction `flow` and `flow-root` draw does not exist for it |
+| `and contents on the root computes to block, not to nothing` | §2.8 says so outright: a root with no box would leave the document with no box, so the one value that removes a box is the one value the root may not have |
+| `and an inline root is blockified` | which the gate checked before by its shape and now checks by its type |
+
+**The flex/grid passthrough for `display: contents` is not a rule, and the
+roadmap had it wrong.** The entry said `contents` on a flex item is *ignored*,
+because a flex container's children are its items and one that vanished would
+change the item list. That was true of the January 2017 Working Draft and was
+removed: the current spec has no such exception, and `contents` on a flex or
+grid item lifts its children into the container, where they become the items.
+The spec's own stylesheet does it — `.wpt-test { display: contents }` inside
+a `display: grid` list, so the grandchildren are the grid items.
+
+So `a flex container's child with contents lifts its children into the
+container` is the row, and it passed the day it was written: `kids-of`
+already lifts, and nothing about a flex container makes it not. There was
+nothing to implement, and what the item needed was a reader who checked.
 
 ## What it does not cover
 

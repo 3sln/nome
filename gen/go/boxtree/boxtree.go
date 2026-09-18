@@ -98,18 +98,51 @@ func BtBuild(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *po
 	port.CellsDrop(boxes, 0)
 	port.CellsDrop(kids, 0)
 	var outer int32 = outerOf(disp, root)
+	var inner int32 = rootInner(disp, root)
 	if outer == display.OtNone() {
 		return -1
 	}
-	if tbRoot(innerOf(disp, root)) == 1 {
+	if tbRoot(inner) == 1 {
 		var wrap int32 = bxAdd(boxes, -1, display.OtBlock(), display.ItFlowRoot(), 0)
 		var grid int32 = bxAdd(boxes, root, display.OtBlock(), display.ItTable(), markerOf(disp, root))
 		tableKids(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root, grid, wrap)
 		return wrap
 	}
-	var b int32 = bxAdd(boxes, root, display.OtBlock(), innerOf(disp, root), markerOf(disp, root))
+	var b int32 = bxAdd(boxes, root, display.OtBlock(), inner, markerOf(disp, root))
 	gather(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root, b)
 	return b
+}
+
+func rootInner(disp *port.Cells, root int32) int32 {
+	// The ROOT element's inner type, which CSS Display 3 2.8 gives
+	// three rules of its own -- and all three are about this one box,
+	// so they are here and not in `inner-of`.
+	//
+	// ITS PRINCIPAL BOX ALWAYS ESTABLISHES AN INDEPENDENT FORMATTING
+	// CONTEXT, which for a `flow` inner is `flow-root`: there is no
+	// formatting context above the root to take part in, so the
+	// distinction the two draw does not exist for it. `table`, `flex`
+	// and `grid` establish one already and are left alone.
+	//
+	// AND `contents` COMPUTES TO `block` HERE, which 2.8 says outright
+	// -- a root with no box would leave the document with no box, so
+	// the value that removes one is the one value the root may not
+	// have. `dp-parse` writes `it-none` beside `contents` because a
+	// box that does not exist establishes nothing; the root's does.
+	if rawOuter(disp, root) == display.OtContents() {
+		return display.ItFlowRoot()
+	}
+	return independent(innerOf(disp, root))
+}
+
+func independent(inner int32) int32 {
+	// The inner type that establishes an independent formatting
+	// context, given one that may not: `flow` becomes `flow-root` and
+	// everything else already is one.
+	if inner == display.ItFlow() {
+		return display.ItFlowRoot()
+	}
+	return inner
 }
 
 func rawOuter(disp *port.Cells, n int32) int32 {

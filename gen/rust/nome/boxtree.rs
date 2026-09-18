@@ -79,18 +79,49 @@ pub fn bt_build(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::
     crate::port::cells_drop(boxes, 0);
     crate::port::cells_drop(kids, 0);
     let outer: i32 = outer_of(disp, root);
+    let inner: i32 = root_inner(disp, root);
     if outer == ot_none() {
         return -1;
     }
-    if tb_root(inner_of(disp, root)) == 1 {
+    if tb_root(inner) == 1 {
         let wrap: i32 = bx_add(boxes, -1, ot_block(), it_flow_root(), 0);
         let grid: i32 = bx_add(boxes, root, ot_block(), it_table(), marker_of(disp, root));
         table_kids(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root, grid, wrap);
         return wrap;
     }
-    let b: i32 = bx_add(boxes, root, ot_block(), inner_of(disp, root), marker_of(disp, root));
+    let b: i32 = bx_add(boxes, root, ot_block(), inner, marker_of(disp, root));
     gather(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root, b);
     return b;
+}
+pub(crate) fn root_inner(disp: &mut crate::port::Cells, root: i32) -> i32 {
+    // The ROOT element's inner type, which CSS Display 3 2.8 gives
+    // three rules of its own -- and all three are about this one box,
+    // so they are here and not in `inner-of`.
+    // 
+    // ITS PRINCIPAL BOX ALWAYS ESTABLISHES AN INDEPENDENT FORMATTING
+    // CONTEXT, which for a `flow` inner is `flow-root`: there is no
+    // formatting context above the root to take part in, so the
+    // distinction the two draw does not exist for it. `table`, `flex`
+    // and `grid` establish one already and are left alone.
+    // 
+    // AND `contents` COMPUTES TO `block` HERE, which 2.8 says outright
+    // -- a root with no box would leave the document with no box, so
+    // the value that removes one is the one value the root may not
+    // have. `dp-parse` writes `it-none` beside `contents` because a
+    // box that does not exist establishes nothing; the root's does.
+    if raw_outer(disp, root) == ot_contents() {
+        return it_flow_root();
+    }
+    return independent(inner_of(disp, root));
+}
+pub(crate) fn independent(inner: i32) -> i32 {
+    // The inner type that establishes an independent formatting
+    // context, given one that may not: `flow` becomes `flow-root` and
+    // everything else already is one.
+    if inner == it_flow() {
+        return it_flow_root();
+    }
+    return inner;
 }
 pub(crate) fn raw_outer(disp: &mut crate::port::Cells, n: i32) -> i32 {
     let at: i32 = n * dp_size();

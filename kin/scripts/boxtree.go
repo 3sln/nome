@@ -32,6 +32,7 @@ type corpus struct {
 		Name string `json:"name"`
 		HTML string `json:"html"`
 		CSS  string `json:"css"`
+		Root string `json:"root"`
 		Want string `json:"want"`
 	} `json:"cases"`
 }
@@ -120,6 +121,24 @@ func main() {
 			port.NewCells(), port.NewCells(), d.Nodes, d.SlotOf, d.Text,
 			disp, d.DocumentElement())
 		got := show(d, boxes, kids, root)
+		// THE ROOT BOX'S OWN DISPLAY, when a case asks for it. CSS Display
+		// 3 §2.8 gives the root three rules that the shape notation cannot
+		// show — they are about one box's outer and inner types and not
+		// about the tree — so a case that is about them says so in a field
+		// of its own rather than the notation growing a mark every row
+		// would have to carry.
+		if cs.Root != "" {
+			o := boxtree.BxAt(boxes, root, boxtree.BfOuter())
+			i := boxtree.BxAt(boxes, root, boxtree.BfInner())
+			if g := outerName(o) + "/" + innerName(i); g != cs.Root {
+				fail++
+				if verbose == "-v" {
+					fmt.Printf("    %s\n      root want %s\n      root got  %s\n",
+						cs.Name, cs.Root, g)
+				}
+				continue
+			}
+		}
 		if got == cs.Want {
 			pass++
 			continue
@@ -136,6 +155,38 @@ func main() {
 	if fail > 0 {
 		os.Exit(1)
 	}
+}
+
+func outerName(o int32) string {
+	switch o {
+	case display.OtBlock():
+		return "block"
+	case display.OtInline():
+		return "inline"
+	case display.OtContents():
+		return "contents"
+	case display.OtNone():
+		return "none"
+	}
+	return "?"
+}
+
+func innerName(i int32) string {
+	switch i {
+	case display.ItFlow():
+		return "flow"
+	case display.ItFlowRoot():
+		return "flow-root"
+	case display.ItNone():
+		return "none"
+	case display.ItTable():
+		return "table"
+	case display.ItFlex():
+		return "flex"
+	case display.ItGrid():
+		return "grid"
+	}
+	return "?"
 }
 
 // anonName is what an anonymous box is called in a row. `anon` on its own
