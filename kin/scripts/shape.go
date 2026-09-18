@@ -1,0 +1,367 @@
+package main
+
+// Does nome turn characters into the same glyphs HarfBuzz does?
+//
+// THE ORACLE IS `hb-shape` AND THE QUESTION IS GLYPH IDS. Positions are P3.9b;
+// this asks only what glyphs come out, which is already three things at once:
+// `cmap`, the font-aware normalization, and the GSUB plan.
+//
+// Every case runs twice -- once through nome and once through `hb-shape` with
+// the same script, language and features -- and the two lists must be equal.
+// A corpus of strings is not a proof, so the gate also asserts that every
+// lookup the plan selects is one this shaper can actually run: a limitation
+// that is checked is a limitation, and one that is assumed is a bug waiting.
+import (
+	"bufio"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+
+	"nome/port"
+	"nome/shape"
+)
+
+type caseRow struct {
+	name     string
+	script   string // the ISO 15924 tag, as hb-shape wants it
+	lang     string
+	features string
+	cps      []int32
+	line     int
+}
+
+func tag(s string) int32 {
+	var v int32
+	for i := 0; i < 4; i++ {
+		c := byte(' ')
+		if i < len(s) {
+			c = s[i]
+		}
+		v = v*256 + int32(c)
+	}
+	return v
+}
+
+// otScript is the OpenType tag for an ISO 15924 script code, which for every
+// script this font has is the same four letters in lower case.
+func otScript(iso string) int32 {
+	return tag(strings.ToLower(iso))
+}
+
+func readCases(path string) ([]caseRow, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	var out []caseRow
+	name := ""
+	sc := bufio.NewScanner(f)
+	line := 0
+	for sc.Scan() {
+		line++
+		s := strings.TrimSpace(sc.Text())
+		if strings.HasPrefix(s, "#") {
+			name = strings.TrimSpace(strings.TrimPrefix(s, "#"))
+			continue
+		}
+		if s == "" {
+			continue
+		}
+		fields := strings.Fields(s)
+		if len(fields) < 4 {
+			return nil, fmt.Errorf("line %d: %q has too few fields", line, s)
+		}
+		row := caseRow{name: name, script: fields[0], lang: fields[1],
+			features: fields[2], line: line}
+		for _, w := range fields[3:] {
+			v, err := strconv.ParseInt(w, 16, 32)
+			if err != nil {
+				return nil, fmt.Errorf("line %d: %q is not hex", line, w)
+			}
+			row.cps = append(row.cps, int32(v))
+		}
+		out = append(out, row)
+	}
+	return out, sc.Err()
+}
+
+// wanted turns the default feature set plus the case's `+tag`/`-tag` list into
+// the set nome's plan asks for. The same string goes to hb-shape unchanged,
+// so the two cannot drift.
+func wanted(features string, out *port.Cells) {
+	shape.ShDefaultFeatures(out)
+	if features == "-" {
+		return
+	}
+	for _, f := range strings.Split(features, ",") {
+		if f == "" {
+			continue
+		}
+		on := f[0] != '-'
+		name := strings.TrimLeft(f, "+-")
+		t := tag(name)
+		if on {
+			found := false
+			for i := int32(0); i < port.CellsLen(out); i++ {
+				if port.CellsAt(out, i) == t {
+					found = true
+				}
+			}
+			if !found {
+				port.CellsPush(out, t)
+			}
+			continue
+		}
+		var keep []int32
+		for i := int32(0); i < port.CellsLen(out); i++ {
+			if port.CellsAt(out, i) != t {
+				keep = append(keep, port.CellsAt(out, i))
+			}
+		}
+		port.CellsDrop(out, 0)
+		for _, v := range keep {
+			port.CellsPush(out, v)
+		}
+	}
+}
+
+// harfbuzz shapes a whole GROUP of cases in one process. `hb-shape` reads a
+// text file a line at a time and prints one answer per line, so a corpus of
+// hundreds of cases costs one fork rather than hundreds -- which is what makes
+// it affordable to sweep whole Unicode blocks instead of picking samples.
+func harfbuzz(font string, dir string, key string, rows []caseRow) ([][]int32,
+	error) {
+	first := rows[0]
+	path := filepath.Join(dir, "text.txt")
+	f, err := os.Create(path)
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		var runes []rune
+		for _, cp := range row.cps {
+			runes = append(runes, rune(cp))
+		}
+		fmt.Fprintln(f, string(runes))
+	}
+	f.Close()
+
+	args := []string{"--no-glyph-names", "--no-positions", "--no-clusters",
+		"--script=" + first.script, "--language=" + first.lang,
+		"--text-file=" + path, font}
+	if first.features != "-" {
+		args = append([]string{"--features=" + first.features}, args...)
+	}
+	out, err := exec.Command("hb-shape", args...).Output()
+	if err != nil {
+		return nil, fmt.Errorf("hb-shape %s: %v", key, err)
+	}
+	lines := strings.Split(strings.TrimRight(string(out), "\n"), "\n")
+	if len(lines) != len(rows) {
+		return nil, fmt.Errorf("hb-shape %s answered %d lines for %d cases",
+			key, len(lines), len(rows))
+	}
+	answers := make([][]int32, len(rows))
+	for i, line := range lines {
+		s := strings.TrimSpace(line)
+		s = strings.TrimPrefix(s, "[")
+		s = strings.TrimSuffix(s, "]")
+		if s == "" {
+			continue
+		}
+		for _, w := range strings.Split(s, "|") {
+			v, err := strconv.Atoi(w)
+			if err != nil {
+				return nil, fmt.Errorf("hb-shape said %q", line)
+			}
+			answers[i] = append(answers[i], int32(v))
+		}
+	}
+	return answers, nil
+}
+
+func show(v []int32) string {
+	var parts []string
+	for _, g := range v {
+		parts = append(parts, strconv.Itoa(int(g)))
+	}
+	return strings.Join(parts, " ")
+}
+
+func main() {
+	repo, font := os.Args[1], os.Args[2]
+	verbose := len(os.Args) > 4 && os.Args[4] == "-v"
+	pass, fail := 0, 0
+	var shown []string
+	note := func(what string) {
+		fail++
+		if verbose && len(shown) < 20 {
+			shown = append(shown, "    "+what)
+		}
+	}
+
+	blob, err := os.ReadFile(font)
+	if err != nil {
+		fmt.Printf("  FAIL cannot read %s: %v\n", font, err)
+		os.Exit(1)
+	}
+	rows, err := readCases(filepath.Join(repo, "test", "shape", "runs.txt"))
+	if err != nil {
+		fmt.Printf("  FAIL %v\n", err)
+		os.Exit(1)
+	}
+
+	want := port.NewCells()
+	buf, norm, work, plan := port.NewCells(), port.NewCells(),
+		port.NewCells(), port.NewCells()
+	gsub := shape.ShTable(blob, shape.ShTagGsub())
+
+	// --- the ignorables table, against the UCD ------------------------------
+	//
+	// Seventeen ranges is small enough to be tempting to write out by hand,
+	// and that is exactly the kind of table that is wrong two Unicode
+	// versions later without anyone noticing.
+	{
+		want := make([]bool, 0x110000)
+		f, err := os.Open(filepath.Join(repo, "test", "shape",
+			"DerivedCoreProperties.txt"))
+		if err != nil {
+			fmt.Printf("  FAIL %v\n", err)
+			os.Exit(1)
+		}
+		sc := bufio.NewScanner(f)
+		sc.Buffer(make([]byte, 1<<20), 1<<20)
+		for sc.Scan() {
+			line := sc.Text()
+			if i := strings.Index(line, "#"); i >= 0 {
+				line = line[:i]
+			}
+			p := strings.Split(line, ";")
+			if len(p) < 2 ||
+				strings.TrimSpace(p[1]) != "Default_Ignorable_Code_Point" {
+				continue
+			}
+			r := strings.TrimSpace(p[0])
+			lo, hi := r, r
+			if i := strings.Index(r, ".."); i >= 0 {
+				lo, hi = r[:i], r[i+2:]
+			}
+			a, e1 := strconv.ParseInt(lo, 16, 32)
+			b, e2 := strconv.ParseInt(hi, 16, 32)
+			if e1 != nil || e2 != nil {
+				continue
+			}
+			for cp := a; cp <= b; cp++ {
+				want[cp] = true
+			}
+		}
+		f.Close()
+		bad := 0
+		for cp := int32(0); cp < 0x110000; cp++ {
+			got := shape.ShIgnorable(cp) == 1
+			if got == want[cp] {
+				pass++
+			} else if bad++; bad <= 4 {
+				note(fmt.Sprintf("U+%04X: ignorable %v, want %v", cp, got,
+					want[cp]))
+			}
+		}
+		if bad > 4 {
+			note(fmt.Sprintf("... and %d more", bad-4))
+		}
+		fmt.Printf("  %d code points against DerivedCoreProperties.txt\n",
+			0x110000)
+	}
+
+	// --- every lookup the plans reach is one this shaper runs ---------------
+	//
+	// The ignore bits and the mark attachment class need GDEF and are P3.9b.
+	// If a plan selected a lookup with one set, the shaper would quietly do
+	// the wrong thing, so it is an assertion rather than a comment.
+	seen := map[int32]bool{}
+	for _, row := range rows {
+		wanted(row.features, want)
+		shape.ShPlan(blob, gsub, otScript(row.script), tag(row.lang), want, plan)
+		for i := int32(0); i < port.CellsLen(plan); i++ {
+			idx := port.CellsAt(plan, i)
+			if seen[idx] {
+				continue
+			}
+			seen[idx] = true
+			flags := shape.ShLookupFlags(blob, gsub, idx)
+			if flags&0xFF1E != 0 {
+				note(fmt.Sprintf("GSUB lookup %d has flags %#x, which need "+
+					"GDEF and are P3.9b", idx, flags))
+			} else {
+				pass++
+			}
+		}
+	}
+	fmt.Printf("  %d GSUB lookups reached, all runnable\n", len(seen))
+
+	// One hb-shape per (script, language, features) rather than per case.
+	dir, err := os.MkdirTemp("", "nome-shape")
+	if err != nil {
+		fmt.Printf("  FAIL %v\n", err)
+		os.Exit(1)
+	}
+	defer os.RemoveAll(dir)
+	var keys []string
+	groups := map[string][]caseRow{}
+	for _, row := range rows {
+		k := row.script + "|" + row.lang + "|" + row.features
+		if _, seen := groups[k]; !seen {
+			keys = append(keys, k)
+		}
+		groups[k] = append(groups[k], row)
+	}
+	for _, k := range keys {
+		batch := groups[k]
+		theirs, err := harfbuzz(font, dir, k, batch)
+		if err != nil {
+			note(fmt.Sprintf("%v", err))
+			continue
+		}
+		for i, row := range batch {
+			wanted(row.features, want)
+			cps := port.NewCells()
+			for _, cp := range row.cps {
+				port.CellsPush(cps, cp)
+			}
+			rtl := int32(0)
+			if row.script == "Hebr" || row.script == "Arab" {
+				rtl = 1
+			}
+			shape.ShShape(blob, cps, otScript(row.script), tag(row.lang),
+				want, buf, norm, work, plan, rtl)
+			var got []int32
+			for j := int32(0); j < shape.ShBufferLen(buf); j++ {
+				got = append(got, shape.ShGlyphAt(buf, j))
+			}
+			if show(got) != show(theirs[i]) {
+				note(fmt.Sprintf("%s (line %d): %s, HarfBuzz says %s",
+					row.name, row.line, show(got), show(theirs[i])))
+				continue
+			}
+			pass++
+		}
+	}
+	fmt.Printf("  %d cases against hb-shape\n", len(rows))
+	if len(rows) < 20 {
+		fmt.Printf("  FAIL only %d cases\n", len(rows))
+		fail++
+	}
+	for _, sh := range shown {
+		fmt.Println(sh)
+	}
+	total := pass + fail
+	fmt.Printf("  shape: %d of %d (%.1f%%)\n", pass, total,
+		100*float64(pass)/float64(total))
+	if fail > 0 {
+		os.Exit(1)
+	}
+}

@@ -1,0 +1,31 @@
+#!/bin/sh
+# Does nome turn characters into the same glyphs HarfBuzz does?
+#
+#     kin/scripts/shape          everything
+#     kin/scripts/shape "" -v    and the first failures in detail
+#
+# A gate: it exits non-zero on any failure. `hb-shape` is the oracle and
+# `test/fonts/LiberationSansBold.ttf` is the font. THE QUESTION IS GLYPH IDS;
+# positions are P3.9b.
+
+set -e
+cd "$(dirname "$0")/../.."
+repo=$(pwd)
+font="$repo/test/fonts/LiberationSansBold.ttf"
+
+command -v go > /dev/null || { echo "  SKIP go not on PATH"; exit 0; }
+command -v hb-shape > /dev/null || { echo "  SKIP hb-shape not on PATH"; exit 0; }
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/nome-shape.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+
+./kin/scripts/emit > /dev/null
+for m in shape cmap normalize nztable igtable cells limits; do
+  mkdir -p "$work/$m"
+  cp "gen/go/$m/$m.go" "$work/$m/"
+done
+mkdir -p "$work/port"
+cp host/go/port/port.go "$work/port/"
+printf 'module nome\n\ngo 1.21\n' > "$work/go.mod"
+cp kin/scripts/shape.go "$work/main.go"
+cd "$work" && go run . "$repo" "$font" "$1" "$2"

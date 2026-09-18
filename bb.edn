@@ -71,6 +71,8 @@
 
   bidi {:doc "Does nome resolve bidirectional text the way UAX 9 says?"
         :task (apply shell "kin/scripts/bidi" (concat *command-line-args* ["" ""]))}
+  shape {:doc "Does nome turn characters into the same glyphs HarfBuzz does?"
+         :task (apply shell "kin/scripts/shape" (concat *command-line-args* ["" ""]))}
   normalize {:doc "Does nome normalize the way UAX 15 says?"
              :task (apply shell "kin/scripts/normalize" (concat *command-line-args* ["" ""]))}
   linebreak {:doc "Does nome find line breaks where UAX 14 says?"

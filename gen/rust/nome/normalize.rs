@@ -161,6 +161,16 @@ pub(crate) fn nz_expand_one(cp: i32, mut out: &mut crate::port::Cells, compat: i
     }
     return 1;
 }
+pub fn nz_decompose_one(cp: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // ONE step of canonical decomposition, appended to `out`, answering
+    // 1 when the code point expanded and 0 when it stands for itself.
+    // 
+    // A shaper needs this rather than `nz-decompose`, because HarfBuzz's
+    // normalization is FONT-AWARE: it decomposes only what the font has
+    // no glyph for, and recomposes only what the font has a glyph for.
+    // So the caller drives the recursion and asks the font at each step.
+    return nz_expand_one(cp, out, 0);
+}
 pub(crate) fn nz_copy(mut dst: &mut crate::port::Cells, src: &mut crate::port::Cells) -> i32 {
     let n: i32 = crate::port::cells_len(src);
     let mut i: i32 = 0;

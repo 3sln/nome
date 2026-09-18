@@ -180,6 +180,17 @@ func nzExpandOne(cp int32, out *port.Cells, compat int32) int32 {
 	return 1
 }
 
+func NzDecomposeOne(cp int32, out *port.Cells) int32 {
+	// ONE step of canonical decomposition, appended to `out`, answering
+	// 1 when the code point expanded and 0 when it stands for itself.
+	//
+	// A shaper needs this rather than `nz-decompose`, because HarfBuzz's
+	// normalization is FONT-AWARE: it decomposes only what the font has
+	// no glyph for, and recomposes only what the font has a glyph for.
+	// So the caller drives the recursion and asks the font at each step.
+	return nzExpandOne(cp, out, 0)
+}
+
 func nzCopy(dst *port.Cells, src *port.Cells) int32 {
 	var n int32 = port.CellsLen(src)
 	var i int32 = 0

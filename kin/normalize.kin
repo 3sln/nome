@@ -154,6 +154,16 @@
             (set i (+ i 1))))))
   (return 1))
 
+(defn ^:pub ^I32 nz-decompose-one [^I32 cp ^:mut ^Cells out]
+  (comment "ONE step of canonical decomposition, appended to `out`, answering")
+  (comment "1 when the code point expanded and 0 when it stands for itself.")
+  (comment "")
+  (comment "A shaper needs this rather than `nz-decompose`, because HarfBuzz's")
+  (comment "normalization is FONT-AWARE: it decomposes only what the font has")
+  (comment "no glyph for, and recomposes only what the font has a glyph for.")
+  (comment "So the caller drives the recursion and asks the font at each step.")
+  (return (nz-expand-one cp out 0)))
+
 (defn ^I32 nz-copy [^:mut ^Cells dst ^Cells src]
   (let [^I32 n (cells-len src)
         ^:mut ^I32 i 0]

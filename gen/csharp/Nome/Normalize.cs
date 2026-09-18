@@ -163,6 +163,16 @@ public static class Normalize {
         }
         return 1;
     }
+    public static int NzDecomposeOne(int cp, nome.Port.Cells @out) {
+        // ONE step of canonical decomposition, appended to `out`, answering
+        // 1 when the code point expanded and 0 when it stands for itself.
+        // 
+        // A shaper needs this rather than `nz-decompose`, because HarfBuzz's
+        // normalization is FONT-AWARE: it decomposes only what the font has
+        // no glyph for, and recomposes only what the font has a glyph for.
+        // So the caller drives the recursion and asks the font at each step.
+        return NzExpandOne(cp, @out, 0);
+    }
     internal static int NzCopy(nome.Port.Cells dst, nome.Port.Cells src) {
         int n = nome.Port.CellsLen(src);
         int i = 0;
