@@ -47,6 +47,9 @@
 
   ortho {:doc "Does an orthogonal flow use each writing mode for its own phase?"
          :task (apply shell "kin/scripts/ortho" (concat *command-line-args* ["" ""]))}
+
+  strut {:doc "Does the margin strut collapse margins the way CSS 2.1 8.3.1 says?"
+         :task (apply shell "kin/scripts/strut" (concat *command-line-args* ["" ""]))}
   identity {:doc "Do Rust and Go produce byte-identical Documents?"
             :task (apply shell "kin/scripts/identity" *command-line-args*)}
   engine {:doc "Does the embedder-facing API do what SPEC 8 says?"

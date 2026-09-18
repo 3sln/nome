@@ -1,0 +1,259 @@
+;; P3.5a: the margin strut.
+;;
+;; CSS 2.1 8.3.1. Two adjoining vertical margins do not add: they COLLAPSE
+;; into one, and the rule is stated as three cases -- if both are positive
+;; the larger wins, if both are negative the more negative wins, and if they
+;; are mixed the result is the sum of the largest positive and the most
+;; negative.
+;;
+;; THOSE THREE CASES ARE ONE SUM. Keep the running maximum of the positive
+;; parts and the running minimum of the negative parts, and the collapsed
+;; value is the two added together: (10, 20) gives 20 + 0, (-10, -20) gives
+;; 0 + -20, and (10, -20) gives 10 + -20. No branch distinguishes them.
+;;
+;; COLLAPSING IS N-ARY AND NOT A BINARY OPERATION FOLDED, which is the whole
+;; reason a STRUT is a thing. 8.3.1 says "when two or more margins collapse"
+;; and then describes one computation over the WHOLE SET of adjoining
+;; margins: the maximum of the absolute values of the negative ones deducted
+;; from the maximum of the positive ones. Folding a two-margin rule pairwise
+;; gives a different answer, and the smallest case that shows it is
+;; {-320, +320, -320}:
+;;
+;;   as a set   max positive 320, max negative -320  ->  0
+;;   folded     collapse(collapse(-320, 320), -320)  ->  -320
+;;
+;; because collapsing -320 with +320 to 0 LOSES the fact that a positive of
+;; 320 was ever seen. That is exactly what ALGORITHMS.md 2.1 means by "carry
+;; a margin strut rather than a number": a number cannot hold a positive and
+;; a negative maximum at once, so it cannot be folded into. Two numbers can,
+;; and the fold over them IS associative -- a max and a min separately are --
+;; which is what lets a walk meet adjoining margins one at a time, down
+;; through empty blocks and back up out of them, and never remember which.
+;;
+;; So `st-collapse` below is 8.3.1's TWO-MARGIN case and nothing more. It is
+;; there because that is how the specification's prose reads and a corpus
+;; should be able to ask the specification's question; it must not be folded
+;; over a run, and the strut is what folds.
+;;
+;; A STRUT WHOSE VALUE IS ZERO IS NOT AN EMPTY STRUT. A strut holding +10 and
+;; -10 collapses to 0 and is not empty; an empty strut is one no margin has
+;; been contributed to at all. The difference decides whether a block's own
+;; position is still open -- LayoutNG resolves a BFC offset on the first
+;; thing that cannot collapse through, and "has anything been contributed
+;; yet" is that question -- so emptiness is a field and not a comparison.
+(ns nome.strut
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.port :refer [cells-len cells-at cells-push cells-set
+                               cells-drop]]
+            [nome.lu :refer [lu-clamp lu-min lu-max lu-add]]
+            [kin.lang :refer [defn declarefn return let set while if comment do
+                              + - * < > <= >= == != quot]]))
+
+(declarefn st-stride)
+(declarefn st-count)
+(declarefn st-at)
+(declarefn st-set)
+(declarefn st-empty)
+(declarefn st-value)
+(declarefn probe-margin)
+
+;; --------------------------------------------------------------- the row
+
+(defn ^:pub ^I32 st-stride [] (return 3))
+
+;; The running maxima. `sr-positive` is never below zero and `sr-negative`
+;; never above it, which is what makes their sum the collapsed value without
+;; a case distinction.
+(defn ^:pub ^I32 sr-positive [] (return 0))
+(defn ^:pub ^I32 sr-negative [] (return 1))
+;; HOW MANY MARGINS HAVE BEEN CONTRIBUTED, and not a flag -- because a walk
+;; asks two different questions of it. "Is this strut open at all" decides
+;; whether a BFC offset is still unresolved, and "did exactly one margin
+;; reach it" is how a self-collapsing block is told from a block whose top
+;; and bottom margins collapsed together. A flag answers the first and not
+;; the second.
+(defn ^:pub ^I32 sr-seen [] (return 2))
+
+;; -------------------------------------------------- the collapse, on its own
+;;
+;; Asked of two margins rather than of a strut, because that is how 8.3.1 is
+;; written and a corpus should be able to ask the specification's question
+;; directly.
+
+(defn ^:pub ^I32 st-collapse [^I32 a ^I32 b]
+  (comment "Two adjoining margins, collapsed. 8.3.1's three cases as one")
+  (comment "sum: the larger positive part plus the more negative part.")
+  (comment "")
+  (comment "DO NOT FOLD THIS OVER A RUN. 8.3.1's rule is over the whole set")
+  (comment "of adjoining margins and folding a binary rule is not the same")
+  (comment "computation -- see the header. Append to a strut instead.")
+  (let [^I32 x (lu-clamp a)
+        ^I32 y (lu-clamp b)]
+    (return (lu-add (lu-max (lu-max x 0) (lu-max y 0))
+                    (lu-min (lu-min x 0) (lu-min y 0))))))
+
+;; ------------------------------------------------------------- building one
+
+(defn ^:pub ^I32 st-push [^:mut ^Cells struts]
+  (comment "An empty strut, appended. Answers its row.")
+  (comment "")
+  (comment "EMPTY IS NOT ZERO-VALUED, and this is where the two part")
+  (comment "company: both maxima start at zero, which is the identity for")
+  (comment "the sum, and `sr-seen` starts at zero, which is what makes the")
+  (comment "strut empty. A margin of 0 contributed to it changes the second")
+  (comment "and not the first.")
+  (let [^I32 row (st-count struts)]
+    (cells-push struts 0)
+    (cells-push struts 0)
+    (cells-push struts 0)
+    (return row)))
+
+(defn ^:pub ^I32 st-append [^:mut ^Cells struts ^I32 row ^I32 margin]
+  (comment "One margin, contributed. Answers the strut's new value.")
+  (comment "")
+  (comment "THE ORDER MARGINS ARRIVE IN CANNOT MATTER, because the two")
+  (comment "updates are a max and a min and both are order-independent.")
+  (comment "That is the property the whole design rests on: a walk meets")
+  (comment "adjoining margins one at a time, down through empty blocks and")
+  (comment "up out of them, and never has to remember which.")
+  (comment "")
+  (comment "AND IT IS THE STRUT THAT IS ASSOCIATIVE, not the collapse. The")
+  (comment "two fields are folded independently, so appending a run in any")
+  (comment "order or in any grouping gives the same pair -- which is what")
+  (comment "folding `st-collapse` pairwise does not give.")
+  (let [^I32 m (lu-clamp margin)
+        ^I32 p (st-at struts row (sr-positive))
+        ^I32 n (st-at struts row (sr-negative))
+        ^I32 s (st-at struts row (sr-seen))]
+    ;; THE THREE READS COME FIRST because Rust refuses to borrow the arena
+    ;; mutably while an immutable borrow of it is still an argument.
+    (st-set struts row (sr-positive) (lu-max p (lu-max m 0)))
+    (st-set struts row (sr-negative) (lu-min n (lu-min m 0)))
+    (st-set struts row (sr-seen) (+ s 1))
+    (return (st-value struts row))))
+
+(defn ^:pub ^I32 st-join [^:mut ^Cells struts ^I32 into ^I32 from]
+  (comment "One strut folded into another, which is what happens when a")
+  (comment "child's strut reaches its parent's -- the margins adjoining")
+  (comment "through an empty block are adjoining to whatever the parent had")
+  (comment "already collected.")
+  (comment "")
+  (comment "IT IS THE SAME TWO UPDATES as `st-append`, because a strut IS")
+  (comment "the collapse of everything in it: folding a strut in is folding")
+  (comment "in its two maxima, and a strut of one margin is that margin.")
+  (let [^I32 p (st-at struts from (sr-positive))
+        ^I32 n (st-at struts from (sr-negative))
+        ^I32 s (st-at struts from (sr-seen))
+        ^I32 ip (st-at struts into (sr-positive))
+        ^I32 inn (st-at struts into (sr-negative))
+        ^I32 isn (st-at struts into (sr-seen))]
+    (st-set struts into (sr-positive) (lu-max ip p))
+    (st-set struts into (sr-negative) (lu-min inn n))
+    (st-set struts into (sr-seen) (+ isn s))
+    (return (st-value struts into))))
+
+(defn ^:pub ^I32 st-reset [^:mut ^Cells struts ^I32 row]
+  (comment "Back to empty, which is what a border, a padding edge or a")
+  (comment "clearance does: it INTERRUPTS the run of adjoining margins, so")
+  (comment "what came before is settled and what comes after starts over.")
+  (comment "CSS 2.1 8.3.1's adjoining conditions are all conditions on")
+  (comment "there being nothing in between.")
+  (st-set struts row (sr-positive) 0)
+  (st-set struts row (sr-negative) 0)
+  (st-set struts row (sr-seen) 0)
+  (return 0))
+
+(defn ^:pub ^I32 st-copy [^:mut ^Cells struts ^I32 row]
+  (comment "A duplicate, appended -- for the speculative layout")
+  (comment "ALGORITHMS.md 2.1 says is unavoidable: a walk that may have to")
+  (comment "go back needs the strut it had before it guessed.")
+  (let [^I32 p (st-at struts row (sr-positive))
+        ^I32 n (st-at struts row (sr-negative))
+        ^I32 s (st-at struts row (sr-seen))
+        ^I32 to (st-count struts)]
+    (cells-push struts p)
+    (cells-push struts n)
+    (cells-push struts s)
+    (return to)))
+
+;; ------------------------------------------------------------- reading one
+
+(defn ^:pub ^I32 st-count [^Cells struts]
+  (return (quot (cells-len struts) (st-stride))))
+
+(defn ^:pub ^I32 st-at [^Cells struts ^I32 row ^I32 field]
+  (return (cells-at struts (+ (* row (st-stride)) field))))
+
+(defn ^I32 st-set [^:mut ^Cells struts ^I32 row ^I32 field ^I32 v]
+  (cells-set struts (+ (* row (st-stride)) field) v)
+  (return 0))
+
+(defn ^:pub ^I32 st-value [^Cells struts ^I32 row]
+  (comment "The collapsed margin. The sum of the two maxima, with no case")
+  (comment "distinction anywhere -- 8.3.1's three cases are this addition.")
+  (return (lu-add (st-at struts row (sr-positive))
+                  (st-at struts row (sr-negative)))))
+
+(defn ^:pub ^I32 st-empty [^Cells struts ^I32 row]
+  (comment "Has nothing been contributed? NOT the same as a value of zero:")
+  (comment "a strut holding +10 and -10 is worth nothing and is not empty,")
+  (comment "and a strut holding a single margin of 0 is worth nothing and")
+  (comment "is not empty either. What this answers is whether the block's")
+  (comment "position is still open, which is the question LayoutNG resolves")
+  (comment "a BFC offset on.")
+  (if (== (st-at struts row (sr-seen)) 0)
+    (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 st-drop-to [^:mut ^Cells struts ^I32 row]
+  (cells-drop struts (* row (st-stride)))
+  (return 0))
+
+;; ------------------------------------------------------------- the probe
+
+(defn ^:pub ^I32 probe [^:mut ^Cells struts]
+  (comment "Through the identity gate: 8.3.1's three cases over a sweep of")
+  (comment "margins, then a strut built a margin at a time and folded into")
+  (comment "another, with emptiness asked at every step.")
+  (cells-drop struts 0)
+  (let [^:mut ^I32 acc 83
+        ^:mut ^I32 i 0]
+    (while (< i 7)
+      (do (let [^:mut ^I32 j 0]
+            (while (< j 7)
+              (do (set acc (+ (* acc 31)
+                              (+ (st-collapse (probe-margin i)
+                                              (probe-margin j)) 1)))
+                  (set j (+ j 1)))))
+          (set i (+ i 1))))
+    (let [^I32 a (st-push struts)
+          ^I32 b (st-push struts)]
+      (set acc (+ (* acc 31) (+ (st-empty struts a) 1)))
+      (let [^:mut ^I32 k 0]
+        (while (< k 7)
+          (do (set acc (+ (* acc 31)
+                          (+ (st-append struts a (probe-margin k)) 1)))
+              (set acc (+ (* acc 31) (+ (st-empty struts a) 1)))
+              (set acc (+ (* acc 31) (+ (st-at struts a (sr-seen)) 1)))
+              (set k (+ k 1)))))
+      (set acc (+ (* acc 31) (+ (st-append struts b -640) 1)))
+      (set acc (+ (* acc 31) (+ (st-join struts b a) 1)))
+      (set acc (+ (* acc 31) (+ (st-value struts b) 1)))
+      (let [^I32 c (st-copy struts b)]
+        (st-reset struts b)
+        (set acc (+ (* acc 31) (+ (st-empty struts b) 1)))
+        (set acc (+ (* acc 31) (+ (st-value struts b) 1)))
+        (set acc (+ (* acc 31) (+ (st-value struts c) 1)))
+        (set acc (+ (* acc 31) (+ (st-empty struts c) 1)))))
+    (return (+ (* acc 31) (+ (st-count struts) (st-stride))))))
+
+(defn ^I32 probe-margin [^I32 i]
+  (comment "A sweep that crosses zero in both directions, so every one of")
+  (comment "8.3.1's three cases appears in the fold.")
+  (if (== i 0) (return 0))
+  (if (== i 1) (return 64))
+  (if (== i 2) (return 640))
+  (if (== i 3) (return -64))
+  (if (== i 4) (return -640))
+  (if (== i 5) (return 1))
+  (return -1))

@@ -75,6 +75,22 @@ The algorithm is small; the corner cases are not. What actually costs time:
   parents with no border/padding, and self-collapsing blocks collapse their own
   top and bottom together. Carry a *margin strut* (the set of adjoining margins
   seen so far, positive and negative maxima) rather than a number.
+
+  **The reason it cannot be a number** is that CSS 2.1 §8.3.1 defines the
+  collapse over the whole *set* of adjoining margins, not as a binary rule
+  applied repeatedly, and the two disagree. The smallest case is
+  `{-320, +320, -320}`: over the set it is 0, and folded pairwise it is −320,
+  because collapsing −320 with +320 to 0 destroys the fact that a positive of
+  320 was ever seen. A single running total cannot hold a positive and a
+  negative maximum at once, so there is nothing for the next margin to collapse
+  *against*. Two numbers can, and the fold over the pair is associative and
+  commutative because a max and a min separately are. `nome.strut`, `bb strut`.
+
+  **A strut worth zero is not an empty strut** — three distinct states share
+  the value 0 (nothing contributed, one margin of 0, `+10` with `−10`), and
+  which of them holds is what decides whether a block's own position is still
+  open. So the strut carries a contribution *count*, which also tells a
+  self-collapsing block from one whose top and bottom collapsed together.
 * **BFC block offset resolved late.** A block's own position may not be known
   until a child forces it (clearance, a float, a non-collapsing edge). LayoutNG's
   trick is to leave it unresolved and resolve on first need, re-laying-out the

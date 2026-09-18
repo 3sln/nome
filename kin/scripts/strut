@@ -1,0 +1,32 @@
+#!/bin/sh
+# Does the margin strut collapse margins the way CSS 2.1 8.3.1 says?
+#
+#     kin/scripts/strut              everything
+#     kin/scripts/strut commutative  only checks whose name contains that
+#     kin/scripts/strut empty -v     and what they wanted
+#
+# A gate: it exits non-zero on any failure. 8.3.1 states the rule as three
+# cases and the strut keeps two running maxima whose sum reproduces all three
+# with no branch -- so the checks are the specification's three cases asked
+# directly, the commutativity and associativity that make two numbers enough,
+# and the fact that a strut worth zero is not an empty strut.
+
+set -e
+cd "$(dirname "$0")/../.."
+repo=$(pwd)
+
+command -v go > /dev/null || { echo "  SKIP go not on PATH"; exit 0; }
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/nome-strut.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+
+./kin/scripts/emit > /dev/null
+for m in strut lu cells limits; do
+  mkdir -p "$work/$m"
+  cp "gen/go/$m/$m.go" "$work/$m/"
+done
+mkdir -p "$work/port"
+cp host/go/port/port.go "$work/port/"
+printf 'module nome\n\ngo 1.21\n' > "$work/go.mod"
+cp kin/scripts/strut.go "$work/main.go"
+cd "$work" && go run . "$repo" "$1" "$2"
