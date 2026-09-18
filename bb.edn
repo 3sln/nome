@@ -39,6 +39,8 @@
       :task (apply shell "kin/scripts/lu" (concat *command-line-args* ["" ""]))}
   geom {:doc "Does a logical size and offset convert to a physical one? (Writing Modes 4 6)"
         :task (apply shell "kin/scripts/geom" (concat *command-line-args* ["" ""]))}
+  cspace {:doc "Does the constraint space hold what a layout algorithm reads?"
+          :task (apply shell "kin/scripts/cspace" (concat *command-line-args* ["" ""]))}
   identity {:doc "Do Rust and Go produce byte-identical Documents?"
             :task (apply shell "kin/scripts/identity" *command-line-args*)}
   engine {:doc "Does the embedder-facing API do what SPEC 8 says?"

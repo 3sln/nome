@@ -1,0 +1,196 @@
+;; P3.4b: the constraint space.
+;;
+;; LayoutNG's central claim is that layout is a PURE FUNCTION of a node and a
+;; constraint space -- which is the property SPEC 7 wants for the whole
+;; engine, arrived at from the other direction. It is what makes a layout
+;; result cacheable, what makes two runs agree, and what makes a layout
+;; algorithm testable without a document around it.
+;;
+;; The claim only holds if the space holds EVERYTHING the algorithm may read
+;; and NOTHING it may not. So this file is a record with named fields and no
+;; behaviour beyond the two questions a field cannot answer for itself: what
+;; an indefinite size is, and what the used direction is.
+;;
+;; A ROW IN AN ARENA, because a kin function answers one integer and a record
+;; with nine fields cannot be passed as nine arguments through a layout tree.
+;; The arena grows with the depth of that tree and not with its size -- a
+;; space is pushed on the way down and the region is dropped on the way back
+;; up, the same discipline `nome.boxtree`'s `scratch` keeps.
+(ns nome.cspace
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.port :refer [cells-len cells-at cells-push cells-set
+                               cells-drop]]
+            [nome.lu :refer [lu-limit lu-clamp]]
+            [nome.wm :refer [wm-used-dir wm-vertical]]
+            [kin.lang :refer [defn declarefn return let set while if comment do
+                              + - * < > <= >= == != quot]]))
+
+(declarefn cs-indefinite)
+(declarefn cs-at)
+(declarefn cs-count)
+(declarefn clamp-size)
+(declarefn cs-stride)
+
+;; --------------------------------------------------------------- the row
+
+(defn ^:pub ^I32 cs-stride [] (return 9))
+
+;; The AVAILABLE size: how much room the parent is offering, in the child's
+;; own logical terms. Either may be `cs-indefinite`.
+(defn ^:pub ^I32 cf-avail-inline [] (return 0))
+(defn ^:pub ^I32 cf-avail-block [] (return 1))
+;; The PERCENTAGE RESOLUTION size, which is not always the available one and
+;; is the reason both are fields. A percentage inside a block whose height is
+;; auto resolves against the block's own percentage basis and not against the
+;; space it was given, so an algorithm that used the available size for both
+;; would be right whenever they agreed and silently wrong when they did not.
+(defn ^:pub ^I32 cf-pct-inline [] (return 2))
+(defn ^:pub ^I32 cf-pct-block [] (return 3))
+;; The writing mode and the COMPUTED direction. The used direction is asked
+;; for, never stored -- see `cs-used-dir`.
+(defn ^:pub ^I32 cf-mode [] (return 4))
+(defn ^:pub ^I32 cf-dir [] (return 5))
+(defn ^:pub ^I32 cf-orient [] (return 6))
+;; FIXED means the size is not a maximum to fit into but a value to take:
+;; a stretched flex item is given its size rather than asked for one.
+(defn ^:pub ^I32 cf-fixed-inline [] (return 7))
+(defn ^:pub ^I32 cf-fixed-block [] (return 8))
+
+;; ------------------------------------------------------- the indefinite size
+;;
+;; An available block size of `auto` is not a number, and CSS has no number
+;; for it: a block container given no height offers its children a block
+;; dimension that is not yet decided.
+;;
+;; THE SENTINEL IS ONE PAST THE ENGINE'S LIMIT, and that is why the limit
+;; earns its keep twice: every real length is clamped into plus or minus the
+;; limit, so a value one further out cannot be a length. -1 would not do --
+;; an available inline size can legitimately be negative, which is what an
+;; over-constrained box has -- and neither would 0, which is what an empty
+;; one has.
+
+(defn ^:pub ^I32 cs-indefinite []
+  (return (- (- 0 (lu-limit)) 1)))
+
+(defn ^:pub ^I32 cs-definite [^I32 size]
+  (comment "Is this a size at all? Asked of a field, not of a space, because")
+  (comment "an algorithm asks it of whatever it is holding.")
+  (if (== size (cs-indefinite))
+    (return 0))
+  (return 1))
+
+;; ------------------------------------------------------------- building one
+
+(defn ^:pub ^I32 cs-push [^:mut ^Cells spaces ^I32 avail-inline
+                          ^I32 avail-block ^I32 pct-inline ^I32 pct-block
+                          ^I32 mode ^I32 dir ^I32 orient
+                          ^I32 fixed-inline ^I32 fixed-block]
+  (comment "A space, appended. Answers its row.")
+  (comment "")
+  (comment "SIZES ARE CLAMPED AND THE SENTINEL IS NOT, which is the one")
+  (comment "place the two have to be told apart on the way in: clamping an")
+  (comment "indefinite size would turn it into minus the limit, which is a")
+  (comment "length, and the space would then offer a child a definite size")
+  (comment "nobody chose.")
+  (let [^I32 row (cs-count spaces)]
+    (cells-push spaces (clamp-size avail-inline))
+    (cells-push spaces (clamp-size avail-block))
+    (cells-push spaces (clamp-size pct-inline))
+    (cells-push spaces (clamp-size pct-block))
+    (cells-push spaces mode)
+    (cells-push spaces dir)
+    (cells-push spaces orient)
+    (cells-push spaces fixed-inline)
+    (cells-push spaces fixed-block)
+    (return row)))
+
+(defn ^I32 clamp-size [^I32 v]
+  (comment "A size into range, leaving the indefinite sentinel alone.")
+  (if (== v (cs-indefinite))
+    (return v))
+  (return (lu-clamp v)))
+
+(defn ^:pub ^I32 cs-count [^Cells spaces]
+  (return (quot (cells-len spaces) (cs-stride))))
+
+(defn ^:pub ^I32 cs-at [^Cells spaces ^I32 row ^I32 field]
+  (return (cells-at spaces (+ (* row (cs-stride)) field))))
+
+;; ------------------------------------------------------------- the questions
+
+(defn ^:pub ^I32 cs-used-dir [^Cells spaces ^I32 row]
+  (comment "The USED direction, which is what every mapping in `nome.wm`")
+  (comment "wants and is not what the cascade computed: a vertical writing")
+  (comment "mode with `text-orientation: upright` uses `ltr` whatever")
+  (comment "`direction` said.")
+  (comment "")
+  (comment "IT IS ASKED AND NEVER STORED, which is the point of putting it")
+  (comment "here: a stored used-direction is a field that can disagree with")
+  (comment "the three it is derived from, and a layout algorithm that")
+  (comment "reached for `cf-dir` directly would read the computed value and")
+  (comment "be wrong for every upright box. There is nothing to reach for.")
+  (return (wm-used-dir (cs-at spaces row (cf-mode))
+                       (cs-at spaces row (cf-dir))
+                       (cs-at spaces row (cf-orient)))))
+
+(defn ^:pub ^I32 cs-vertical [^Cells spaces ^I32 row]
+  (comment "Is this space's writing mode a vertical one?")
+  (return (wm-vertical (cs-at spaces row (cf-mode)))))
+
+(defn ^:pub ^I32 cs-avail [^Cells spaces ^I32 row ^I32 block]
+  (comment "The available size along one axis: the block one when `block`")
+  (comment "is 1 and the inline one otherwise. A parameter rather than two")
+  (comment "functions, because an algorithm that walks both axes wants to")
+  (comment "ask the same question twice with a different argument.")
+  (if (== block 1)
+    (return (cs-at spaces row (cf-avail-block))))
+  (return (cs-at spaces row (cf-avail-inline))))
+
+(defn ^:pub ^I32 cs-pct [^Cells spaces ^I32 row ^I32 block]
+  (comment "And the percentage resolution size along one axis.")
+  (if (== block 1)
+    (return (cs-at spaces row (cf-pct-block))))
+  (return (cs-at spaces row (cf-pct-inline))))
+
+(defn ^:pub ^I32 cs-fixed [^Cells spaces ^I32 row ^I32 block]
+  (if (== block 1)
+    (return (cs-at spaces row (cf-fixed-block))))
+  (return (cs-at spaces row (cf-fixed-inline))))
+
+(defn ^:pub ^I32 cs-drop-to [^:mut ^Cells spaces ^I32 row]
+  (comment "Back to `row` spaces, which is how a walk gives up the spaces it")
+  (comment "pushed on the way down. The arena grows with the DEPTH of the")
+  (comment "layout tree and not with its size.")
+  (cells-drop spaces (* row (cs-stride)))
+  (return 0))
+
+;; ------------------------------------------------------------- the probe
+
+(defn ^:pub ^I32 probe [^:mut ^Cells spaces]
+  (comment "Through the identity gate: a space per writing mode and")
+  (comment "direction, read back field by field, with the derived questions")
+  (comment "asked of each. The arena is the caller's, as every arena is.")
+  (cells-drop spaces 0)
+  (let [^:mut ^I32 acc 71
+        ^:mut ^I32 mode 0]
+    (while (< mode 5)
+      (do (let [^:mut ^I32 d 0]
+            (while (< d 2)
+              (do (let [^I32 row (cs-push spaces 6400 (cs-indefinite)
+                                          3200 1600 mode d 1 0 1)
+                        ^:mut ^I32 f 0]
+                    (while (< f (cs-stride))
+                      (do (set acc (+ (* acc 31) (+ (cs-at spaces row f) 2)))
+                          (set f (+ f 1))))
+                    (set acc (+ (* acc 31) (+ (cs-used-dir spaces row) 1)))
+                    (set acc (+ (* acc 31) (+ (cs-vertical spaces row) 1)))
+                    (set acc (+ (* acc 31) (+ (cs-avail spaces row 0) 2)))
+                    (set acc (+ (* acc 31) (+ (cs-avail spaces row 1) 2)))
+                    (set acc (+ (* acc 31) (+ (cs-pct spaces row 1) 2)))
+                    (set acc (+ (* acc 31)
+                                (+ (cs-definite (cs-avail spaces row 1)) 1)))
+                    (set acc (+ (* acc 31)
+                                (+ (cs-definite (cs-avail spaces row 0)) 1))))
+                  (set d (+ d 1)))))
+          (set mode (+ mode 1))))
+    (return (+ (* acc 31) (+ (cs-count spaces) (cs-stride))))))
