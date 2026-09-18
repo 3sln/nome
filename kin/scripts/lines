@@ -1,0 +1,32 @@
+#!/bin/sh
+# Does nome break a paragraph into the lines greedy first fit asks for?
+#
+#     kin/scripts/lines          everything
+#     kin/scripts/lines "" -v    and the first failures in detail
+#
+# A gate: it exits non-zero on any failure. THERE IS NO EXTERNAL ORACLE here
+# -- no browser to ask -- so the gate is the RULE stated three ways: the
+# corpus records the lines a reader can check by eye, a second implementation
+# in the harness re-derives them from the same widths, and six invariants say
+# what greedy first fit means whatever the text is.
+
+set -e
+cd "$(dirname "$0")/../.."
+repo=$(pwd)
+
+command -v go > /dev/null || { echo "  SKIP go not on PATH"; exit 0; }
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/nome-lines.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+
+./kin/scripts/emit > /dev/null
+for m in lines linebreak lbtable shape cmap metrics normalize nztable \
+         igtable jntable cells limits; do
+  mkdir -p "$work/$m"
+  cp "gen/go/$m/$m.go" "$work/$m/"
+done
+mkdir -p "$work/port"
+cp host/go/port/port.go "$work/port/"
+printf 'module nome\n\ngo 1.21\n' > "$work/go.mod"
+cp kin/scripts/lines.go "$work/main.go"
+cd "$work" && go run . "$repo" "$1" "$2"

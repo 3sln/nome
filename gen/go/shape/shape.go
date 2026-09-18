@@ -2898,8 +2898,18 @@ func ShPropagate(buf *port.Cells, rtl int32) int32 {
 	// differs between the two. A mark hangs from something BEFORE it,
 	// so marks resolve forwards; a cursive glyph in left-to-right text
 	// hangs from the one AFTER it, so those resolve backwards.
+	//
+	// AN EMPTY BUFFER IS A PARAGRAPH WITH NOTHING IN IT, which is not a
+	// mistake and has to be said out loud: the left-to-right walk
+	// starts at the last glyph, and `last` of nothing is -1, which is a
+	// read before the start of the arena. An empty line is ordinary --
+	// a blank line between two paragraphs is one -- so this returns
+	// rather than complains.
 	var n int32 = ShBufferLen(buf)
 	var c int32 = 0
+	if n == 0 {
+		return 0
+	}
 	c = n - 1
 	if rtl == 1 {
 		c = 0

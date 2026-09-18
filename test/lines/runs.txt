@@ -1,0 +1,69 @@
+# The corpus for `bb lines`: a paragraph, an available width in FONT UNITS
+# (Liberation Sans Bold is 2048 per em, so 20480 is ten ems), and the lines
+# greedy first fit puts it on.
+#
+#     <width> | <the text>
+#     -> the first line | the second | the third
+#
+# The expected lines are written out so a reader can check them BY EYE, which
+# is the one check a machine cannot do here -- there is no browser to ask.
+# `\n` is a line feed, `\t` a tab and `\uXXXX` any character that would be
+# invisible or ambiguous in this file; `|` cannot appear in a text.
+#
+# A line's trailing space HANGS -- CSS Text §6.2, it is not measured against
+# the available width -- so `a b ` fits wherever `a b` does, and the expected
+# lines are written without it.
+
+@font LiberationSansBold.ttf
+
+# a paragraph that breaks at spaces
+20480 | The quick brown fox jumps over the lazy dog
+-> The quick brown fox | jumps over the lazy | dog
+# the same one in a narrower column
+12000 | The quick brown fox jumps over the lazy dog
+-> The quick | brown fox | jumps over | the lazy dog
+# a column wide enough for the whole of it
+200000 | The quick brown fox jumps over the lazy dog
+-> The quick brown fox jumps over the lazy dog
+# a word longer than the line overflows rather than looping forever
+4000 | extraordinarily long
+-> extraordinarily | long
+# and a long word after a short one still starts its own line
+9000 | an extraordinarily long word
+-> an | extraordinarily | long | word
+# a hard break ends its line whatever the width
+200000 | one\ntwo
+-> one | two
+# two hard breaks in a row, and the line between them is empty
+200000 | one\n\ntwo
+-> one |  | two
+# a hyphen is a break opportunity and stays on the first line
+12000 | a well-considered decision
+-> a well- | considered | decision
+# a run of spaces before a break hangs entirely
+12000 | The quick    brown fox
+-> The quick | brown fox
+# punctuation does not start a line
+12000 | Hello, world! Goodbye, world!
+-> Hello, | world! | Goodbye, | world!
+# a no-break space does not break
+12000 | The quick brown fox
+-> The | quick brown | fox
+# a number keeps its separators
+12000 | The answer is 3,141.59 exactly
+-> The answer | is 3,141.59 | exactly
+# a paragraph of one long word and nothing else
+200000 | antidisestablishmentarianism
+-> antidisestablishmentarianism
+# an empty paragraph is no lines at all
+20480 | 
+->
+# a tab hangs at the end of a line the way a space does
+12000 | The quick\tbrown fox
+-> The quick | brown fox
+# a paragraph of one character
+20480 | x
+-> x
+# a paragraph of one character and a hard break after it
+20480 | x\n
+-> x

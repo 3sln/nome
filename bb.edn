@@ -77,6 +77,8 @@
              :task (apply shell "kin/scripts/normalize" (concat *command-line-args* ["" ""]))}
   linebreak {:doc "Does nome find line breaks where UAX 14 says?"
              :task (apply shell "kin/scripts/linebreak" (concat *command-line-args* ["" ""]))}
+  lines {:doc "Does nome break a paragraph into the lines greedy first fit asks for?"
+         :task (apply shell "kin/scripts/lines" (concat *command-line-args* ["" ""]))}
   script {:doc "Does nome cut text into script runs the way Blink does?"
           :task (apply shell "kin/scripts/script" (concat *command-line-args* ["" ""]))}
   identity {:doc "Do Rust and Go produce byte-identical Documents?"

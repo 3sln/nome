@@ -1,0 +1,356 @@
+// Does nome break a paragraph into the lines greedy first fit asks for?
+//
+// THERE IS NO BROWSER HERE TO ASK, so the rule is stated three ways and the
+// gate checks that all three agree:
+//
+//  1. the corpus records the lines, written out as text a reader can check;
+//  2. a SECOND IMPLEMENTATION in this harness re-derives them from the same
+//     shaped widths, written straight from the CSS rule;
+//  3. six INVARIANTS say what greedy first fit means for any text at all --
+//     that the lines cover the paragraph in order, that every break is an
+//     opportunity UAX #14 allows, that no line could have taken one more,
+//     that a line only overflows when nothing fits, that a mandatory break
+//     ends its line, and that the width is the shaper's.
+//
+// (1) is a regression test, (2) catches a kin bug a Go transcription does not
+// share, and (3) is the only one of the three that is a specification.
+package main
+
+import (
+	"bufio"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+
+	"nome/linebreak"
+	"nome/lines"
+	"nome/port"
+	"nome/shape"
+)
+
+// unescape reads `\n`, `\t` and `\uXXXX`, which is how the corpus writes a
+// character that would be invisible or ambiguous in a text file.
+func unescape(s string) ([]rune, error) {
+	var out []rune
+	rs := []rune(s)
+	for i := 0; i < len(rs); i++ {
+		if rs[i] != '\\' || i+1 >= len(rs) {
+			out = append(out, rs[i])
+			continue
+		}
+		i++
+		switch rs[i] {
+		case 'n':
+			out = append(out, '\n')
+		case 't':
+			out = append(out, '\t')
+		case '\\':
+			out = append(out, '\\')
+		case 'u':
+			if i+4 >= len(rs) {
+				return nil, fmt.Errorf("a short \\u escape")
+			}
+			v, err := strconv.ParseInt(string(rs[i+1:i+5]), 16, 32)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, rune(v))
+			i += 4
+		default:
+			return nil, fmt.Errorf("unknown escape \\%c", rs[i])
+		}
+	}
+	return out, nil
+}
+
+// tag turns a four-letter OpenType tag into the integer the shaper wants.
+func tag(s string) int32 {
+	var v int32
+	for i := 0; i < 4; i++ {
+		v = v*256 + int32(s[i])
+	}
+	return v
+}
+
+type caseRow struct {
+	name  string
+	line  int
+	font  string
+	avail int32
+	text  []rune
+	want  []string // the expected lines, or nil when the corpus does not say
+}
+
+func readCases(path string) ([]caseRow, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	var rows []caseRow
+	font, name := "LiberationSansBold.ttf", ""
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 1<<20), 1<<20)
+	for n := 1; sc.Scan(); n++ {
+		s := strings.TrimRight(sc.Text(), " \t")
+		if s == "" {
+			continue
+		}
+		if strings.HasPrefix(s, "@font ") {
+			font = strings.TrimSpace(s[6:])
+			continue
+		}
+		if strings.HasPrefix(s, "#") {
+			name = strings.TrimSpace(strings.TrimPrefix(s, "#"))
+			continue
+		}
+		if strings.HasPrefix(s, "->") {
+			if len(rows) == 0 {
+				return nil, fmt.Errorf("%s:%d: an answer with no case", path, n)
+			}
+			want := []string{}
+			if body := strings.TrimSpace(s[2:]); body != "" {
+				for _, part := range strings.Split(body, "|") {
+					want = append(want, strings.TrimSpace(part))
+				}
+			}
+			rows[len(rows)-1].want = want
+			continue
+		}
+		head, text, ok := strings.Cut(s, "|")
+		if !ok {
+			return nil, fmt.Errorf("%s:%d: expected `<width> | <text>`", path, n)
+		}
+		avail, err := strconv.Atoi(strings.TrimSpace(head))
+		if err != nil {
+			return nil, fmt.Errorf("%s:%d: %v", path, n, err)
+		}
+		body, err := unescape(strings.TrimPrefix(text, " "))
+		if err != nil {
+			return nil, fmt.Errorf("%s:%d: %v", path, n, err)
+		}
+		rows = append(rows, caseRow{name: name, line: n, font: font,
+			avail: int32(avail), text: body})
+	}
+	return rows, sc.Err()
+}
+
+func main() {
+	repo := os.Args[1]
+	verbose := len(os.Args) > 3 && os.Args[3] == "-v"
+	pass, fail := 0, 0
+	var shown []string
+	note := func(what string) {
+		fail++
+		if verbose && len(shown) < 20 {
+			shown = append(shown, "    "+what)
+		}
+	}
+
+	fonts := map[string][]byte{}
+	load := func(name string) []byte {
+		if b, seen := fonts[name]; seen {
+			return b
+		}
+		b, err := os.ReadFile(filepath.Join(repo, "test", "fonts", name))
+		if err != nil {
+			fmt.Printf("  FAIL cannot read %s: %v\n", name, err)
+			os.Exit(1)
+		}
+		fonts[name] = b
+		return b
+	}
+	rows, err := readCases(filepath.Join(repo, "test", "lines", "runs.txt"))
+	if err != nil {
+		fmt.Printf("  FAIL %v\n", err)
+		os.Exit(1)
+	}
+
+	text := port.NewCells()
+	buf, norm, work, plan := port.NewCells(), port.NewCells(),
+		port.NewCells(), port.NewCells()
+	want := port.NewCells()
+	out := port.NewCells()
+
+	for _, row := range rows {
+		blob := load(row.font)
+		port.CellsDrop(text, 0)
+		for _, r := range row.text {
+			port.CellsPush(text, int32(r))
+		}
+		shape.ShDefaultFeatures(want)
+		shape.ShShape(blob, text, tag("latn"), tag("dflt"), want, buf, norm,
+			work, plan, 0)
+		lines.LnFit(text, buf, row.avail, out)
+		n := lines.LnLineCount(out)
+
+		// (1) the corpus, if it says
+		var got []string
+		for i := int32(0); i < n; i++ {
+			from, to := lines.LnLineStart(out, i), lines.LnLineEnd(out, i)
+			got = append(got, strings.TrimRight(string(row.text[from:to]),
+				" \t\n\r"))
+		}
+		if row.want == nil {
+			note(fmt.Sprintf("%s (line %d): no expected lines recorded -- "+
+				"nome answers `-> %s`", row.name, row.line,
+				strings.Join(got, " | ")))
+		}
+		if row.want != nil {
+			if strings.Join(got, " | ") != strings.Join(row.want, " | ") {
+				note(fmt.Sprintf("%s (line %d): %q, the corpus says %q",
+					row.name, row.line, strings.Join(got, " | "),
+					strings.Join(row.want, " | ")))
+				continue
+			}
+			pass++
+		}
+
+		// (2) the same rule, written again
+		theirs := fit(text, buf, row.avail, int32(len(row.text)))
+		var mine []int32
+		for i := int32(0); i < n; i++ {
+			mine = append(mine, lines.LnLineEnd(out, i))
+		}
+		if fmt.Sprint(mine) != fmt.Sprint(theirs) {
+			note(fmt.Sprintf("%s (line %d): breaks at %v, the harness says %v",
+				row.name, row.line, mine, theirs))
+			continue
+		}
+		pass++
+
+		// (3) the invariants
+		cover := int32(0)
+		for i := int32(0); i < n; i++ {
+			from, to := lines.LnLineStart(out, i), lines.LnLineEnd(out, i)
+			if from != cover || to <= from {
+				note(fmt.Sprintf("%s (line %d): line %d is [%d,%d) after %d",
+					row.name, row.line, i, from, to, cover))
+				break
+			}
+			cover = to
+			if to < int32(len(row.text)) && linebreak.LbBreakBetween(text, to-1) == 0 {
+				note(fmt.Sprintf("%s (line %d): line %d breaks at %d, which is "+
+					"not an opportunity", row.name, row.line, i, to))
+				break
+			}
+			// the width is measured by the HARNESS, not by the module: what
+			// hangs off the end of a line is a rule, and a rule checked
+			// against itself is a tautology.
+			if lines.LnLineWidth(out, i) != width(text, buf, from, to) {
+				note(fmt.Sprintf("%s (line %d): line %d says %d, measures %d",
+					row.name, row.line, i, lines.LnLineWidth(out, i),
+					width(text, buf, from, to)))
+				break
+			}
+			// no line could have taken one more opportunity
+			if next := nextOpportunity(text, to, int32(len(row.text))); next > 0 {
+				if lines.LnWidth(text, buf, from, next) <= row.avail &&
+					linebreak.LbBreakBetween(text, to-1) != 2 {
+					note(fmt.Sprintf("%s (line %d): line %d stopped at %d but "+
+						"%d would have fitted", row.name, row.line, i, to, next))
+					break
+				}
+			}
+			// a line only overflows when not one opportunity fitted
+			if lines.LnLineWidth(out, i) > row.avail {
+				if first := nextOpportunity(text, from, int32(len(row.text))); first != to {
+					note(fmt.Sprintf("%s (line %d): line %d overflows at %d "+
+						"though it could have stopped at %d", row.name,
+						row.line, i, to, first))
+					break
+				}
+			}
+			// a mandatory break ends its line
+			for k := from; k+1 < to; k++ {
+				if linebreak.LbBreakBetween(text, k) == 2 {
+					note(fmt.Sprintf("%s (line %d): line %d spans the hard "+
+						"break at %d", row.name, row.line, i, k))
+					break
+				}
+			}
+			pass++
+		}
+		if cover != int32(len(row.text)) {
+			note(fmt.Sprintf("%s (line %d): the lines cover %d of %d",
+				row.name, row.line, cover, len(row.text)))
+		}
+	}
+
+	fmt.Printf("  %d paragraphs broken into lines\n", len(rows))
+	if len(rows) < 10 {
+		fmt.Printf("  FAIL only %d paragraphs\n", len(rows))
+		fail++
+	}
+	for _, sh := range shown {
+		fmt.Println(sh)
+	}
+	total := pass + fail
+	fmt.Printf("  lines: %d of %d (%.1f%%)\n", pass, total,
+		100*float64(pass)/float64(total))
+	if fail > 0 {
+		os.Exit(1)
+	}
+}
+
+// nextOpportunity is the first break UAX #14 allows after `from`, or -1.
+func nextOpportunity(text *port.Cells, from, n int32) int32 {
+	for i := from; i < n; i++ {
+		if linebreak.LbBreakBetween(text, i) > 0 {
+			return i + 1
+		}
+	}
+	return -1
+}
+
+// width is the second implementation's own measurement: the shaped advances
+// of the clusters a line covers, less the spaces that hang past its end. It
+// goes through `sh-slice-width`, which is gated against HarfBuzz, and trims
+// the trailing spaces here rather than calling `ln-visible-end`, so the two
+// implementations share the shaper and nothing else.
+func width(text *port.Cells, buf *port.Cells, from, to int32) int32 {
+	e := to
+	for e > from {
+		cp := port.CellsAt(text, e-1)
+		if cp != 32 && cp != 9 && cp != 10 && cp != 13 {
+			break
+		}
+		e--
+	}
+	return shape.ShSliceWidth(buf, from, e)
+}
+
+// fit is the second implementation: the CSS rule written straight out.
+func fit(text *port.Cells, buf *port.Cells, avail, n int32) []int32 {
+	var ends []int32
+	start := int32(0)
+	for start < n {
+		best := int32(-1)
+		for i := start; i < n; i++ {
+			b := linebreak.LbBreakBetween(text, i)
+			if b == 0 {
+				continue
+			}
+			end := i + 1
+			if width(text, buf, start, end) <= avail {
+				best = end
+				if b == 2 {
+					break
+				}
+				continue
+			}
+			if best < 0 {
+				best = end
+			}
+			break
+		}
+		if best < 0 {
+			best = n
+		}
+		ends = append(ends, best)
+		start = best
+	}
+	return ends
+}
