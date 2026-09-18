@@ -1,0 +1,40 @@
+#!/bin/sh
+# Which margins are adjoining, per CSS 2.1 8.3.1?
+#
+#     kin/scripts/adjoin              everything
+#     kin/scripts/adjoin "5."         only checks whose name contains that
+#     kin/scripts/adjoin through -v   and what they wanted
+#
+# A gate: it exits non-zero on any failure. 8.3.1 IS A DEFINITION AND THEN ITS
+# CONSEQUENCES -- three conditions and four vertically-adjacent pairs, and then
+# seven rules it says those imply. `nome.adjoin` implements the definition and
+# this checks the seven, because a consequence checked against an independent
+# implementation of itself is a tautology and one checked against the
+# definition is a test.
+
+set -e
+cd "$(dirname "$0")/../.."
+repo=$(pwd)
+
+command -v go > /dev/null || { echo "  SKIP go not on PATH"; exit 0; }
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/nome-adjoin.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+
+./kin/scripts/emit > /dev/null
+# `nome.adjoin` needs only `nome.boxtree`, but a box tree's Go package pulls
+# in the cascade that fills its `disp` argument -- so the module list is
+# `bb boxtree`'s plus this one.
+for m in adjoin boxtree display flat bundle cascade computed conds custom \
+         expand layers registry shorthand sheet slots values grammar \
+         propname props media mediafeatures csstokens cssparse annot base64 \
+         selectors cssvalues lu colornames dom tags tree tokens entities \
+         cells limits supports fixpoint ua uasheet; do
+  mkdir -p "$work/$m"
+  cp "gen/go/$m/$m.go" "$work/$m/"
+done
+mkdir -p "$work/port"
+cp host/go/port/port.go "$work/port/"
+printf 'module nome\n\ngo 1.21\n' > "$work/go.mod"
+cp kin/scripts/adjoin.go "$work/main.go"
+cd "$work" && go run . "$repo" "$1" "$2"

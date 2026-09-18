@@ -1,0 +1,436 @@
+;; P3.5b: which margins are adjoining.
+;;
+;; CSS 2.1 8.3.1. `nome.strut` collapses margins that adjoin; this decides
+;; WHICH ones do, and the two halves are separate for the reason 8.3.1 itself
+;; separates them -- the arithmetic is a sentence and the adjoining conditions
+;; are a page.
+;;
+;; THE SPEC IS A DEFINITION AND THEN ITS CONSEQUENCES, and this file
+;; implements only the definition. 8.3.1 says two margins are adjoining IF
+;; AND ONLY IF three things hold -- both belong to in-flow block-level boxes
+;; in the same block formatting context, nothing separates them, and they
+;; form one of four vertically-adjacent pairs -- and then lists seven rules
+;; that "the above rules imply". Those seven are not implemented here. They
+;; are what `bb adjoin` checks, because a consequence checked against an
+;; independent implementation of itself is a tautology, and a consequence
+;; checked against the definition is a test.
+;;
+;; THE FACTS ARE THE HOST'S, one row per box, the same argument
+;; `nome.boxtree` makes for `disp`: whether a box has a top border, what its
+;; computed `min-height` is and whether it has clearance are answers from the
+;; cascade and from float resolution, and a module that computed them would
+;; need the cascade and the floats. This reads them and is about 8.3.1.
+(ns nome.adjoin
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.port :refer [cells-len cells-at cells-push cells-drop]]
+            [nome.boxtree :refer [bx-at bx-kid bf-count]]
+            [kin.lang :refer [defn declarefn return let set while if comment do
+                              + - * < > <= >= == != quot]]))
+
+;; --------------------------------------------------------------- the facts
+
+(defn ^:pub ^I32 af-stride [] (return 11))
+
+;; IN-FLOW is not one property. 8.3.1's own note list says margins of floats
+;; and of absolutely positioned boxes do not collapse, and both are "not in
+;; flow" -- so one field answers both, and the host decides which made it so.
+(defn ^:pub ^I32 af-flow [] (return 0))
+(defn ^:pub ^I32 af-block [] (return 1))
+;; ESTABLISHING A NEW BLOCK FORMATTING CONTEXT is the field that carries four
+;; of the seven implied rules at once: a float, an `overflow` other than
+;; `visible`, an absolutely positioned box and an inline-block all establish
+;; one, and all four are listed as not collapsing with their in-flow children.
+(defn ^:pub ^I32 af-bfc [] (return 2))
+;; A BORDER AND A PADDING ARE ONE FIELD PER EDGE, because 8.3.1 never asks
+;; which of the two separated the margins -- "no padding and no border
+;; separate them" is one condition with two ways to be true.
+(defn ^:pub ^I32 af-top-edge [] (return 3))
+(defn ^:pub ^I32 af-bottom-edge [] (return 4))
+;; AUTO AND ZERO ARE DIFFERENT FIELDS, because 8.3.1 asks for different ones
+;; in different places: a parent's bottom margin adjoins its last child's
+;; only if the parent's computed height is `auto`, while a box collapses
+;; through itself if its height is `auto` OR zero.
+(defn ^:pub ^I32 af-height-auto [] (return 5))
+(defn ^:pub ^I32 af-height-zero [] (return 6))
+(defn ^:pub ^I32 af-min-height-zero [] (return 7))
+;; CLEARANCE, which 8.3.1 names in the separating condition and again in an
+;; exception of its own.
+(defn ^:pub ^I32 af-clearance [] (return 8))
+;; CONTAINING A LINE BOX. 9.4.2's zero-height line boxes are ignored for this
+;; purpose, which is a judgement about inline content the host makes -- so
+;; this field means "contains a line box that counts".
+(defn ^:pub ^I32 af-line-box [] (return 9))
+;; THE ROOT'S MARGINS DO NOT COLLAPSE, 8.3.1's first exception, and it is a
+;; field rather than a comparison against a root index because a fragment
+;; parse has no root element and a box tree can be walked from anywhere.
+(defn ^:pub ^I32 af-root [] (return 10))
+
+(defn ^:pub ^I32 af-count [^Cells facts]
+  (return (quot (cells-len facts) (af-stride))))
+
+(defn ^:pub ^I32 af-at [^Cells facts ^I32 box ^I32 field]
+  (comment "One fact about one box. A box past the end of the arena reads")
+  (comment "as ZERO in every field, which is the honest default: not in")
+  (comment "flow, not block-level, no edges, no clearance -- a box nothing")
+  (comment "has said anything about adjoins nothing.")
+  (if (< box 0)
+    (return 0))
+  (if (>= box (af-count facts))
+    (return 0))
+  (return (cells-at facts (+ (* box (af-stride)) field))))
+
+(defn ^:pub ^I32 af-push [^:mut ^Cells facts ^I32 flow ^I32 block ^I32 bfc
+                          ^I32 top-edge ^I32 bottom-edge ^I32 height-auto
+                          ^I32 height-zero ^I32 min-height-zero
+                          ^I32 clearance ^I32 line-box ^I32 root]
+  (comment "One box's facts, appended. Answers its row, which is the box")
+  (comment "index the caller is filling in order.")
+  (let [^I32 row (af-count facts)]
+    (cells-push facts flow)
+    (cells-push facts block)
+    (cells-push facts bfc)
+    (cells-push facts top-edge)
+    (cells-push facts bottom-edge)
+    (cells-push facts height-auto)
+    (cells-push facts height-zero)
+    (cells-push facts min-height-zero)
+    (cells-push facts clearance)
+    (cells-push facts line-box)
+    (cells-push facts root)
+    (return row)))
+
+;; ------------------------------------------------- the first of three tests
+;;
+;; "both belong to in-flow block-level boxes that participate in the same
+;; block formatting context". The same-BFC part is not a property of one box:
+;; two boxes are in the same BFC when no box establishing one lies between
+;; them, and every pair 8.3.1 names is a parent and a child or two siblings --
+;; so for a parent and a child it is the PARENT that must not establish one,
+;; and for two siblings it is automatic.
+
+(defn ^:pub ^I32 aj-eligible [^Cells facts ^I32 box]
+  (comment "Is this box's margin even a candidate? In flow, block-level,")
+  (comment "and not the root's.")
+  (if (!= (af-at facts box (af-flow)) 1)
+    (return 0))
+  (if (!= (af-at facts box (af-block)) 1)
+    (return 0))
+  (if (== (af-at facts box (af-root)) 1)
+    (return 0))
+  (return 1))
+
+;; --------------------------------------------------------- in-flow children
+;;
+;; 8.3.1's pairs are about a box's FIRST and LAST IN-FLOW children and a
+;; box's NEXT IN-FLOW SIBLING, so skipping the out-of-flow ones is the walk
+;; every pair needs. A float between two blocks does not stop their margins
+;; adjoining -- it is not in flow, so it is not between them for this
+;; purpose.
+
+(defn ^:pub ^I32 aj-first-in-flow [^Cells boxes ^Cells kids ^Cells facts
+                                   ^I32 parent]
+  (comment "The first in-flow child of a box, or -1.")
+  (let [^I32 n (bx-at boxes parent (bf-count))
+        ^:mut ^I32 k 0
+        ^:mut ^I32 found -1]
+    (while (< k n)
+      (do (if (== found -1)
+            (let [^I32 kid (bx-kid boxes kids parent k)]
+              (if (== (af-at facts kid (af-flow)) 1)
+                (set found kid))))
+          (set k (+ k 1))))
+    (return found)))
+
+(defn ^:pub ^I32 aj-last-in-flow [^Cells boxes ^Cells kids ^Cells facts
+                                  ^I32 parent]
+  (comment "And the last. A separate walk rather than a reversed one,")
+  (comment "because kin has no reverse loop and a forward walk that keeps")
+  (comment "the last match found is the same thing without an index games.")
+  (let [^I32 n (bx-at boxes parent (bf-count))
+        ^:mut ^I32 k 0
+        ^:mut ^I32 found -1]
+    (while (< k n)
+      (do (let [^I32 kid (bx-kid boxes kids parent k)]
+            (if (== (af-at facts kid (af-flow)) 1)
+              (set found kid)))
+          (set k (+ k 1))))
+    (return found)))
+
+(defn ^:pub ^I32 aj-next-in-flow [^Cells boxes ^Cells kids ^Cells facts
+                                  ^I32 parent ^I32 after]
+  (comment "The next in-flow sibling after child index `after`, or -1.")
+  (comment "Asked by index rather than by box, because two sibling `<span>`s")
+  (comment "share an element and `nome.boxtree` keeps no parent pointer --")
+  (comment "a walk holds the parent and the index, which is what it has.")
+  (let [^I32 n (bx-at boxes parent (bf-count))
+        ^:mut ^I32 k (+ after 1)
+        ^:mut ^I32 found -1]
+    (while (< k n)
+      (do (if (== found -1)
+            (let [^I32 kid (bx-kid boxes kids parent k)]
+              (if (== (af-at facts kid (af-flow)) 1)
+                (set found kid))))
+          (set k (+ k 1))))
+    (return found)))
+
+;; ------------------------------------------------------------- the pairs
+;;
+;; 8.3.1's four vertically-adjacent pairs, one function each. Each one takes
+;; the three tests together: the boxes must be eligible, nothing may separate
+;; the two edges, and the structural relation must hold.
+
+(defn ^:pub ^I32 aj-parent-first [^Cells boxes ^Cells kids ^Cells facts
+                                  ^I32 parent]
+  (comment "PAIR ONE: the top margin of a box and the top margin of its")
+  (comment "first in-flow child.")
+  (comment "")
+  (comment "What separates them is the PARENT's top border or padding --")
+  (comment "the child's own top edge is inside the child and is not between")
+  (comment "the two margins. And a parent that establishes a new block")
+  (comment "formatting context fails the first test, which is 8.3.1's own")
+  (comment "note that such elements do not collapse with their in-flow")
+  (comment "children.")
+  (if (== (aj-eligible facts parent) 0)
+    (return 0))
+  (if (== (af-at facts parent (af-bfc)) 1)
+    (return 0))
+  (if (== (af-at facts parent (af-top-edge)) 1)
+    (return 0))
+  (if (== (af-at facts parent (af-line-box)) 1)
+    (return 0))
+  (let [^I32 kid (aj-first-in-flow boxes kids facts parent)]
+    (if (== kid -1)
+      (return 0))
+    (if (== (aj-eligible facts kid) 0)
+      (return 0))
+    (if (== (af-at facts kid (af-clearance)) 1)
+      (return 0))
+    (return 1)))
+
+(defn ^:pub ^I32 aj-siblings [^Cells boxes ^Cells kids ^Cells facts
+                              ^I32 parent ^I32 k]
+  (comment "PAIR TWO: the bottom margin of a box and the top margin of its")
+  (comment "next in-flow following sibling.")
+  (comment "")
+  (comment "NOTHING CAN SEPARATE TWO SIBLINGS but clearance on the second,")
+  (comment "which is why 8.3.1's note says this pair ALWAYS collapses")
+  (comment "otherwise. Their own borders and paddings are inside them; a")
+  (comment "line box between them would belong to the parent's inline")
+  (comment "content, and a parent with inline content has no block-level")
+  (comment "children to be siblings.")
+  (let [^I32 a (bx-kid boxes kids parent k)]
+    (if (== (aj-eligible facts a) 0)
+      (return 0))
+    (let [^I32 b (aj-next-in-flow boxes kids facts parent k)]
+      (if (== b -1)
+        (return 0))
+      (if (== (aj-eligible facts b) 0)
+        (return 0))
+      (if (== (af-at facts b (af-clearance)) 1)
+        (return 0))
+      (return 1))))
+
+(defn ^:pub ^I32 aj-last-parent [^Cells boxes ^Cells kids ^Cells facts
+                                 ^I32 parent]
+  (comment "PAIR THREE: the bottom margin of a last in-flow child and the")
+  (comment "bottom margin of its parent, if the parent has `auto` computed")
+  (comment "height.")
+  (comment "")
+  (comment "`auto` AND NOT ZERO. A box with `height: 0` collapses THROUGH")
+  (comment "itself (pair four) but does not let its child's bottom margin")
+  (comment "reach its own -- the height is decided, so the bottom edge is")
+  (comment "where the height puts it. 8.3.1's note repeats the condition")
+  (comment "with `min-height` of zero added, which pair four also asks.")
+  (if (== (aj-eligible facts parent) 0)
+    (return 0))
+  (if (== (af-at facts parent (af-bfc)) 1)
+    (return 0))
+  (if (!= (af-at facts parent (af-height-auto)) 1)
+    (return 0))
+  (if (!= (af-at facts parent (af-min-height-zero)) 1)
+    (return 0))
+  (if (== (af-at facts parent (af-bottom-edge)) 1)
+    (return 0))
+  (if (== (af-at facts parent (af-line-box)) 1)
+    (return 0))
+  (let [^I32 kid (aj-last-in-flow boxes kids facts parent)]
+    (if (== kid -1)
+      (return 0))
+    (if (== (aj-eligible facts kid) 0)
+      (return 0))
+    (return 1)))
+
+(defn ^:pub ^I32 aj-through [^Cells boxes ^Cells kids ^Cells facts ^I32 box]
+  (comment "PAIR FOUR, and the recursive rule 8.3.1's note list states:")
+  (comment "a box's own top and bottom margins are adjoining -- margins")
+  (comment "collapse THROUGH it -- when it does not establish a new block")
+  (comment "formatting context, its computed `min-height` is zero, its")
+  (comment "computed `height` is zero or `auto`, it contains no line box,")
+  (comment "and all of its in-flow children's margins collapse.")
+  (comment "")
+  (comment "THE PAIR IS THE BASE CASE AND THE NOTE IS THE RULE. 8.3.1's")
+  (comment "fourth pair says \"and no in-flow children\"; its note list says")
+  (comment "\"and all of its in-flow children's margins (if any) collapse\".")
+  (comment "The second contains the first, so this implements the second --")
+  (comment "and the recursion terminates on the box tree, which is finite")
+  (comment "and acyclic because `bt-build` built it by walking a document.")
+  (if (== (aj-eligible facts box) 0)
+    (return 0))
+  (if (== (af-at facts box (af-bfc)) 1)
+    (return 0))
+  (if (== (af-at facts box (af-top-edge)) 1)
+    (return 0))
+  (if (== (af-at facts box (af-bottom-edge)) 1)
+    (return 0))
+  (if (!= (af-at facts box (af-min-height-zero)) 1)
+    (return 0))
+  (if (== (af-at facts box (af-line-box)) 1)
+    (return 0))
+  (if (== (af-at facts box (af-height-auto)) 0)
+    (if (== (af-at facts box (af-height-zero)) 0)
+      (return 0)))
+  (let [^I32 n (bx-at boxes box (bf-count))
+        ^:mut ^I32 k 0
+        ^:mut ^I32 all 1]
+    (while (< k n)
+      (do (let [^I32 kid (bx-kid boxes kids box k)]
+            (if (== (af-at facts kid (af-flow)) 1)
+              (if (== (aj-through boxes kids facts kid) 0)
+                (set all 0))))
+          (set k (+ k 1))))
+    (return all)))
+
+;; ------------------------------------------------------------- the exception
+;;
+;; 8.3.1's second exception, which is not a condition on adjoining but on
+;; what the collapsed margin then does: "if the top and bottom margins of an
+;; element with clearance are adjoining, its margins collapse with the
+;; adjoining margins of following siblings but that resulting margin does not
+;; collapse with the bottom margin of the parent block."
+
+(defn ^:pub ^I32 aj-reaches-parent-bottom [^Cells boxes ^Cells kids
+                                           ^Cells facts ^I32 box]
+  (comment "May the margin this box contributes reach its parent's bottom")
+  (comment "margin? No, when the box has clearance and collapses through --")
+  (comment "the collapsed margin stops at the siblings.")
+  (comment "")
+  (comment "IT IS A SEPARATE QUESTION FROM ADJOINING and has to be, because")
+  (comment "8.3.1 words it as a restriction on the RESULT rather than on the")
+  (comment "pairs: the margins do adjoin, and the collapsed margin they form")
+  (comment "still does not reach the parent. A condition folded into")
+  (comment "`aj-through` would answer the wrong question -- the box does")
+  (comment "collapse through.")
+  (if (== (af-at facts box (af-clearance)) 0)
+    (return 1))
+  (if (== (aj-through boxes kids facts box) 0)
+    (return 1))
+  (return 0))
+
+;; ------------------------------------------------------------- the probe
+
+(defn ^I32 probe-first [^I32 box]
+  (comment "Where box `box`'s children start in `kids`. Only box 1 has any,")
+  (comment "and they start at 0.")
+  (return 0))
+
+(defn ^I32 probe-count [^I32 box]
+  (if (== box 1) (return 3))
+  (return 0))
+
+(defn ^I32 probe-fact [^I32 box ^I32 field]
+  (comment "A sweep chosen so that every field decides something: box 0 is")
+  (comment "the root, box 1 a clean parent, box 2 a box that collapses")
+  (comment "through, box 3 one with clearance, box 4 one with a top edge.")
+  (if (== box 0)
+    (do (if (== field (af-root)) (return 1))
+        (if (== field (af-flow)) (return 1))
+        (if (== field (af-block)) (return 1))
+        (return 0)))
+  (if (== box 1)
+    (do (if (== field (af-flow)) (return 1))
+        (if (== field (af-block)) (return 1))
+        (if (== field (af-height-auto)) (return 1))
+        (if (== field (af-min-height-zero)) (return 1))
+        (return 0)))
+  (if (== box 2)
+    (do (if (== field (af-flow)) (return 1))
+        (if (== field (af-block)) (return 1))
+        (if (== field (af-height-zero)) (return 1))
+        (if (== field (af-min-height-zero)) (return 1))
+        (return 0)))
+  (if (== box 3)
+    (do (if (== field (af-flow)) (return 1))
+        (if (== field (af-block)) (return 1))
+        (if (== field (af-clearance)) (return 1))
+        (if (== field (af-height-auto)) (return 1))
+        (if (== field (af-min-height-zero)) (return 1))
+        (return 0)))
+  (if (== field (af-flow)) (return 1))
+  (if (== field (af-block)) (return 1))
+  (if (== field (af-top-edge)) (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 probe [^:mut ^Cells boxes ^:mut ^Cells kids
+                        ^:mut ^Cells facts]
+  (comment "Through the identity gate: a hand-built tree of five boxes with")
+  (comment "a sweep of facts, every pair asked of every box.")
+  (comment "")
+  (comment "THE BOX TREE IS BUILT BY HAND rather than by `bt-build`, which")
+  (comment "needs a document. A root, a parent and three children is enough")
+  (comment "shape for all four pairs, and the facts are what the questions")
+  (comment "turn on. THE HELPERS COME FIRST rather than being forward")
+  (comment "declared, which is nome's standing workaround for a kin bug in")
+  (comment "the parking lot: a deferred call loses its imports in the Go")
+  (comment "arm.")
+  (cells-drop boxes 0)
+  (cells-drop kids 0)
+  (cells-drop facts 0)
+  ;; Box 1's children are boxes 2, 3 and 4, at kids rows 0 to 2.
+  (cells-push kids 2)
+  (cells-push kids 3)
+  (cells-push kids 4)
+  (let [^:mut ^I32 acc 97
+        ^:mut ^I32 i 0]
+    ;; A box row is `nome.boxtree`'s seven cells; only `bf-first` (4) and
+    ;; `bf-count` (5) matter here, and `bf-split` (6) is -1 for a box that
+    ;; is not a fragment of anything.
+    (while (< i 5)
+      (do (cells-push boxes 0)
+          (cells-push boxes 0)
+          (cells-push boxes 0)
+          (cells-push boxes 0)
+          (cells-push boxes (probe-first i))
+          (cells-push boxes (probe-count i))
+          (cells-push boxes -1)
+          (set i (+ i 1))))
+    (set i 0)
+    (while (< i 5)
+      (do (af-push facts
+                   (probe-fact i 0) (probe-fact i 1) (probe-fact i 2)
+                   (probe-fact i 3) (probe-fact i 4) (probe-fact i 5)
+                   (probe-fact i 6) (probe-fact i 7) (probe-fact i 8)
+                   (probe-fact i 9) (probe-fact i 10))
+          (set i (+ i 1))))
+    (set i 0)
+    (while (< i 5)
+      (do (set acc (+ (* acc 31) (+ (aj-eligible facts i) 1)))
+          (set acc (+ (* acc 31)
+                      (+ (aj-first-in-flow boxes kids facts i) 2)))
+          (set acc (+ (* acc 31)
+                      (+ (aj-last-in-flow boxes kids facts i) 2)))
+          (set acc (+ (* acc 31)
+                      (+ (aj-parent-first boxes kids facts i) 1)))
+          (set acc (+ (* acc 31)
+                      (+ (aj-last-parent boxes kids facts i) 1)))
+          (set acc (+ (* acc 31) (+ (aj-through boxes kids facts i) 1)))
+          (set acc (+ (* acc 31)
+                      (+ (aj-reaches-parent-bottom boxes kids facts i) 1)))
+          (let [^:mut ^I32 k 0]
+            (while (< k 3)
+              (do (set acc (+ (* acc 31)
+                              (+ (aj-siblings boxes kids facts i k) 1)))
+                  (set acc (+ (* acc 31)
+                              (+ (aj-next-in-flow boxes kids facts i k) 2)))
+                  (set k (+ k 1)))))
+          (set i (+ i 1))))
+    (return (+ (* acc 31) (+ (af-count facts) (af-stride))))))

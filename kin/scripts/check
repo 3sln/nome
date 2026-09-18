@@ -15,7 +15,7 @@
 set -e
 cd "$(dirname "$0")/../.."
 
-expected="6 21 6 88 2 99577 749 -1759767365 2027595992 2296 -152 5 1700000000 586868382 315 952767 328805632 147169987 1356364675 -707775976 366908691 1430472573 2002578316 -1171882252 -114094404 411140527 1624994248 705157657 2172128 3422823 1018947 2880 67276608 -287844332 120108 -1960967737 333301 33 -215244400 -1635964844 1781385445 1909969964 901848528 -1248031100 -1801694630 -544673820 713 -588552269 -1896003696 -1365107933 265110570 425140819 -1120952211 1 1 37629 2320"
+expected="6 21 6 88 2 99577 749 -1759767365 2027595992 2296 -152 5 1700000000 586868382 315 952767 328805632 147169987 1356364675 -707775976 366908691 1430472573 -1854438600 2002578316 -1171882252 -114094404 411140527 1624994248 705157657 2172128 3422823 1018947 2880 67276608 -287844332 120108 -1960967737 333301 33 -215244400 -1635964844 1781385445 1909969964 901848528 -1248031100 -1801694630 -544673820 713 -588552269 -1896003696 -1365107933 265110570 425140819 -1120952211 1 1 37629 2320"
 work=$(mktemp -d "${TMPDIR:-/tmp}/nome-check.XXXXXX")
 # THE FONT IS AN ARGUMENT, not a path each language guesses at. Every target
 # runs from its own directory under $work, so a relative path would mean four
@@ -120,6 +120,7 @@ cp host/rust/src/port.rs "$work/rust/port.rs"
   echo "pub mod ortho;"
   echo "pub mod strut;"
   echo "pub mod logical;"
+  echo "pub mod adjoin;"
   echo "pub mod logicaltable;"
   echo "pub mod wm;"
   echo "pub mod wmtable;"
@@ -208,7 +209,7 @@ const DATAURL: &[u8] = b"data:image/png ; CHARSET=x ;base64,iVBORw0KGgoAAAANSUhE
 const SHEET: &[u8] = b"@import url(a.css);#x .y, a > b{color:red;margin:0 !important;color:not-a-colour;frobnicate:1;--k:anything}@media print{p{font-size:12pt;.k{color:blue;width:red}}}@font-face{font-family:F;src:url(f.woff)}";
 const MATH: &[u8] = b"calc(round(up, mod(-18px, 7px), 3px) + abs(sign(-3)) * clamp(1em, 2.54cm / 3 + 10%, 90px))";
 const PARSE: &[u8] = b"<!DOCTYPE html><p id=a>x<b>y</p>z<li>1<li>2<br>&amp;<!--c-->";
-use nome::{annot, boxtree, wm, lu, geom, cspace, fragment, ortho, strut, logical, bundle, display, bytes, cascade, cells, cmap, urange, url, dataurl, csstokens, cssvalues, custom, docurl, dom, computed, expand, flat, fontctx, fontface, layers, media, metrics, propname, registry, selectors, sheet, shorthand, slots, supports, tree, values, fixpoint, pagespike, gsub, hello, ir, stamp, tokens, tracks};
+use nome::{annot, boxtree, wm, lu, geom, cspace, fragment, ortho, strut, logical, adjoin, bundle, display, bytes, cascade, cells, cmap, urange, url, dataurl, csstokens, cssvalues, custom, docurl, dom, computed, expand, flat, fontctx, fontface, layers, media, metrics, propname, registry, selectors, sheet, shorthand, slots, supports, tree, values, fixpoint, pagespike, gsub, hello, ir, stamp, tokens, tracks};
 fn main() {
     let font = std::fs::read(std::env::args().nth(1).unwrap()).unwrap();
     let mut cs = port::Cells::new();
@@ -230,7 +231,7 @@ fn main() {
         tree::build(SLOTS, &mut sn, &mut sa, &mut stx, &mut k1, &mut k2,
                     &mut k3, &mut k4);
     }
-    println!("{} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {}",
+    println!("{} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {}",
              hello::gcd(12, 18), hello::gcd(42, 63),
              hello::label_bytes(), pagespike::paginate(100), fixpoint::settle(100),
              bytes::probe(&[0x00, 0x01, 0x80, 0xFF, 0x12, 0x34, 0xFF, 0xFE]),
@@ -258,6 +259,9 @@ fn main() {
              ortho::probe(),
              strut::probe(&mut port::Cells::new()),
              logical::probe(),
+             adjoin::probe(&mut port::Cells::new(),
+                           &mut port::Cells::new(),
+                           &mut port::Cells::new()),
              cspace::probe(&mut port::Cells::new()),
              fragment::probe(&mut port::Cells::new(),
                              &mut port::Cells::new()),
@@ -571,6 +575,8 @@ cp gen/go/lu/lu.go "$work/go/lu/lu.go"
 cp gen/go/geom/geom.go "$work/go/geom/geom.go"
 mkdir -p "$work/go/cspace"
 cp gen/go/cspace/cspace.go "$work/go/cspace/cspace.go"
+mkdir -p "$work/go/adjoin"
+cp gen/go/adjoin/adjoin.go "$work/go/adjoin/adjoin.go"
 mkdir -p "$work/go/logical"
 cp gen/go/logical/logical.go "$work/go/logical/logical.go"
 mkdir -p "$work/go/logicaltable"
@@ -657,6 +663,7 @@ import (
 	"nome/ortho"
 	"nome/strut"
 	"nome/logical"
+	"nome/adjoin"
 	"nome/geom"
 	"nome/lu"
 	"nome/wm"
@@ -984,6 +991,7 @@ func main() {
 		ortho.Probe(),
 		strut.Probe(port.NewCells()),
 		logical.Probe(),
+		adjoin.Probe(port.NewCells(), port.NewCells(), port.NewCells()),
 		cspace.Probe(port.NewCells()),
 		fragment.Probe(port.NewCells(), port.NewCells()),
 		wm.Probe(port.NewCells()),
@@ -1051,7 +1059,7 @@ JDK="${NOME_JDK:-/opt/homebrew/opt/openjdk}"
 [ -x "$JDK/bin/javac" ] || JDK=$(/usr/libexec/java_home 2>/dev/null || true)
 if [ -x "$JDK/bin/javac" ]; then
   mkdir -p "$work/java/nome"
-  cp gen/java/nome/Flat.java gen/java/nome/Slots.java gen/java/nome/Supports.java gen/java/nome/Grammar.java gen/java/nome/Values.java gen/java/nome/Props.java gen/java/nome/Propname.java gen/java/nome/Media.java gen/java/nome/Mediafeatures.java gen/java/nome/Cssparse.java gen/java/nome/Sheet.java gen/java/nome/Cssvalues.java gen/java/nome/Colornames.java gen/java/nome/Annot.java gen/java/nome/Cascade.java gen/java/nome/Layers.java gen/java/nome/Computed.java gen/java/nome/Shorthand.java gen/java/nome/Custom.java gen/java/nome/Conds.java gen/java/nome/Docurl.java gen/java/nome/Metrics.java gen/java/nome/Fontctx.java gen/java/nome/Fontface.java gen/java/nome/Urange.java gen/java/nome/Bundle.java gen/java/nome/Display.java gen/java/nome/Boxtree.java gen/java/nome/Lu.java gen/java/nome/Geom.java gen/java/nome/Ortho.java gen/java/nome/Strut.java gen/java/nome/Logical.java gen/java/nome/Logicaltable.java gen/java/nome/Cspace.java gen/java/nome/Fragment.java gen/java/nome/Wm.java gen/java/nome/Wmtable.java gen/java/nome/Expand.java gen/java/nome/Registry.java gen/java/nome/Selectors.java gen/java/nome/Csstokens.java gen/java/nome/Tags.java gen/java/nome/Tree.java gen/java/nome/Dom.java gen/java/nome/Cells.java gen/java/nome/Entities.java gen/java/nome/Hello.java gen/java/nome/Pagespike.java gen/java/nome/Fixpoint.java gen/java/nome/Bytes.java gen/java/nome/Limits.java gen/java/nome/Cmap.java gen/java/nome/Url.java gen/java/nome/Base64.java gen/java/nome/Mime.java gen/java/nome/Dataurl.java gen/java/nome/Gsub.java gen/java/nome/Gpos.java gen/java/nome/Ir.java gen/java/nome/Tracks.java gen/java/nome/Stamp.java gen/java/nome/Tokens.java host/java/nome/Port.java "$work/java/nome/"
+  cp gen/java/nome/Flat.java gen/java/nome/Slots.java gen/java/nome/Supports.java gen/java/nome/Grammar.java gen/java/nome/Values.java gen/java/nome/Props.java gen/java/nome/Propname.java gen/java/nome/Media.java gen/java/nome/Mediafeatures.java gen/java/nome/Cssparse.java gen/java/nome/Sheet.java gen/java/nome/Cssvalues.java gen/java/nome/Colornames.java gen/java/nome/Annot.java gen/java/nome/Cascade.java gen/java/nome/Layers.java gen/java/nome/Computed.java gen/java/nome/Shorthand.java gen/java/nome/Custom.java gen/java/nome/Conds.java gen/java/nome/Docurl.java gen/java/nome/Metrics.java gen/java/nome/Fontctx.java gen/java/nome/Fontface.java gen/java/nome/Urange.java gen/java/nome/Bundle.java gen/java/nome/Display.java gen/java/nome/Boxtree.java gen/java/nome/Lu.java gen/java/nome/Geom.java gen/java/nome/Ortho.java gen/java/nome/Strut.java gen/java/nome/Logical.java gen/java/nome/Adjoin.java gen/java/nome/Logicaltable.java gen/java/nome/Cspace.java gen/java/nome/Fragment.java gen/java/nome/Wm.java gen/java/nome/Wmtable.java gen/java/nome/Expand.java gen/java/nome/Registry.java gen/java/nome/Selectors.java gen/java/nome/Csstokens.java gen/java/nome/Tags.java gen/java/nome/Tree.java gen/java/nome/Dom.java gen/java/nome/Cells.java gen/java/nome/Entities.java gen/java/nome/Hello.java gen/java/nome/Pagespike.java gen/java/nome/Fixpoint.java gen/java/nome/Bytes.java gen/java/nome/Limits.java gen/java/nome/Cmap.java gen/java/nome/Url.java gen/java/nome/Base64.java gen/java/nome/Mime.java gen/java/nome/Dataurl.java gen/java/nome/Gsub.java gen/java/nome/Gpos.java gen/java/nome/Ir.java gen/java/nome/Tracks.java gen/java/nome/Stamp.java gen/java/nome/Tokens.java host/java/nome/Port.java "$work/java/nome/"
   cat > "$work/java/Main.java" <<'MAIN'
 public class Main {
     static final String DISP = "inline flow-root list-item";
@@ -1376,6 +1384,9 @@ public class Main {
                            + " " + nome.Ortho.probe()
                            + " " + nome.Strut.probe(nome.Port.newCells())
                            + " " + nome.Logical.probe()
+                           + " " + nome.Adjoin.probe(nome.Port.newCells(),
+                                                     nome.Port.newCells(),
+                                                     nome.Port.newCells())
                            + " " + nome.Cspace.probe(nome.Port.newCells())
                            + " " + nome.Fragment.probe(nome.Port.newCells(),
                                                        nome.Port.newCells())
@@ -1460,7 +1471,7 @@ fi
 # --- C# ---------------------------------------------------------------------
 if command -v dotnet > /dev/null 2>&1; then
   mkdir -p "$work/cs"
-  cp gen/csharp/Nome/Flat.cs gen/csharp/Nome/Slots.cs gen/csharp/Nome/Supports.cs gen/csharp/Nome/Grammar.cs gen/csharp/Nome/Values.cs gen/csharp/Nome/Props.cs gen/csharp/Nome/Propname.cs gen/csharp/Nome/Media.cs gen/csharp/Nome/Mediafeatures.cs gen/csharp/Nome/Cssparse.cs gen/csharp/Nome/Sheet.cs gen/csharp/Nome/Cssvalues.cs gen/csharp/Nome/Colornames.cs gen/csharp/Nome/Annot.cs gen/csharp/Nome/Cascade.cs gen/csharp/Nome/Layers.cs gen/csharp/Nome/Computed.cs gen/csharp/Nome/Shorthand.cs gen/csharp/Nome/Custom.cs gen/csharp/Nome/Conds.cs gen/csharp/Nome/Docurl.cs gen/csharp/Nome/Metrics.cs gen/csharp/Nome/Fontctx.cs gen/csharp/Nome/Fontface.cs gen/csharp/Nome/Urange.cs gen/csharp/Nome/Bundle.cs gen/csharp/Nome/Display.cs gen/csharp/Nome/Boxtree.cs gen/csharp/Nome/Lu.cs gen/csharp/Nome/Geom.cs gen/csharp/Nome/Ortho.cs gen/csharp/Nome/Strut.cs gen/csharp/Nome/Logical.cs gen/csharp/Nome/Logicaltable.cs gen/csharp/Nome/Cspace.cs gen/csharp/Nome/Fragment.cs gen/csharp/Nome/Wm.cs gen/csharp/Nome/Wmtable.cs gen/csharp/Nome/Expand.cs gen/csharp/Nome/Registry.cs gen/csharp/Nome/Selectors.cs gen/csharp/Nome/Csstokens.cs gen/csharp/Nome/Tags.cs gen/csharp/Nome/Tree.cs gen/csharp/Nome/Dom.cs gen/csharp/Nome/Cells.cs gen/csharp/Nome/Entities.cs gen/csharp/Nome/Hello.cs gen/csharp/Nome/Pagespike.cs gen/csharp/Nome/Fixpoint.cs gen/csharp/Nome/Bytes.cs gen/csharp/Nome/Limits.cs gen/csharp/Nome/Cmap.cs gen/csharp/Nome/Url.cs gen/csharp/Nome/Base64.cs gen/csharp/Nome/Mime.cs gen/csharp/Nome/Dataurl.cs gen/csharp/Nome/Gsub.cs gen/csharp/Nome/Gpos.cs gen/csharp/Nome/Ir.cs gen/csharp/Nome/Tracks.cs gen/csharp/Nome/Stamp.cs gen/csharp/Nome/Tokens.cs host/csharp/Nome/Port.cs "$work/cs/"
+  cp gen/csharp/Nome/Flat.cs gen/csharp/Nome/Slots.cs gen/csharp/Nome/Supports.cs gen/csharp/Nome/Grammar.cs gen/csharp/Nome/Values.cs gen/csharp/Nome/Props.cs gen/csharp/Nome/Propname.cs gen/csharp/Nome/Media.cs gen/csharp/Nome/Mediafeatures.cs gen/csharp/Nome/Cssparse.cs gen/csharp/Nome/Sheet.cs gen/csharp/Nome/Cssvalues.cs gen/csharp/Nome/Colornames.cs gen/csharp/Nome/Annot.cs gen/csharp/Nome/Cascade.cs gen/csharp/Nome/Layers.cs gen/csharp/Nome/Computed.cs gen/csharp/Nome/Shorthand.cs gen/csharp/Nome/Custom.cs gen/csharp/Nome/Conds.cs gen/csharp/Nome/Docurl.cs gen/csharp/Nome/Metrics.cs gen/csharp/Nome/Fontctx.cs gen/csharp/Nome/Fontface.cs gen/csharp/Nome/Urange.cs gen/csharp/Nome/Bundle.cs gen/csharp/Nome/Display.cs gen/csharp/Nome/Boxtree.cs gen/csharp/Nome/Lu.cs gen/csharp/Nome/Geom.cs gen/csharp/Nome/Ortho.cs gen/csharp/Nome/Strut.cs gen/csharp/Nome/Logical.cs gen/csharp/Nome/Adjoin.cs gen/csharp/Nome/Logicaltable.cs gen/csharp/Nome/Cspace.cs gen/csharp/Nome/Fragment.cs gen/csharp/Nome/Wm.cs gen/csharp/Nome/Wmtable.cs gen/csharp/Nome/Expand.cs gen/csharp/Nome/Registry.cs gen/csharp/Nome/Selectors.cs gen/csharp/Nome/Csstokens.cs gen/csharp/Nome/Tags.cs gen/csharp/Nome/Tree.cs gen/csharp/Nome/Dom.cs gen/csharp/Nome/Cells.cs gen/csharp/Nome/Entities.cs gen/csharp/Nome/Hello.cs gen/csharp/Nome/Pagespike.cs gen/csharp/Nome/Fixpoint.cs gen/csharp/Nome/Bytes.cs gen/csharp/Nome/Limits.cs gen/csharp/Nome/Cmap.cs gen/csharp/Nome/Url.cs gen/csharp/Nome/Base64.cs gen/csharp/Nome/Mime.cs gen/csharp/Nome/Dataurl.cs gen/csharp/Nome/Gsub.cs gen/csharp/Nome/Gpos.cs gen/csharp/Nome/Ir.cs gen/csharp/Nome/Tracks.cs gen/csharp/Nome/Stamp.cs gen/csharp/Nome/Tokens.cs host/csharp/Nome/Port.cs "$work/cs/"
   cat > "$work/cs/Program.cs" <<'MAIN'
 const string SheetSrc = "@import url(a.css);#x .y, a > b{color:red;margin:0 !important;color:not-a-colour;frobnicate:1;--k:anything}@media print{p{font-size:12pt;.k{color:blue;width:red}}}@font-face{font-family:F;src:url(f.woff)}";
 byte[] font = System.IO.File.ReadAllBytes(args[0]);
@@ -1492,6 +1503,9 @@ System.Console.WriteLine(nome.Hello.Gcd(12, 18) + " " + nome.Hello.Gcd(42, 63)
                          + " " + nome.Ortho.Probe()
                          + " " + nome.Strut.Probe(nome.Port.NewCells())
                          + " " + nome.Logical.Probe()
+                         + " " + nome.Adjoin.Probe(nome.Port.NewCells(),
+                                                   nome.Port.NewCells(),
+                                                   nome.Port.NewCells())
                          + " " + nome.Cspace.Probe(nome.Port.NewCells())
                          + " " + nome.Fragment.Probe(nome.Port.NewCells(),
                                                      nome.Port.NewCells())
