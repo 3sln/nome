@@ -1,0 +1,111 @@
+# The corpus for `bb linebox`. A line box is a list of INLINE-LEVEL BOXES and
+# the strut, and the questions are how tall the line is and where its baseline
+# sits. Everything is in the same units -- 1/64 of a CSS pixel in the engine,
+# whole numbers here.
+#
+#     # a name
+#     strut <ascent> <descent> <line-height> <x-height>
+#     box   <ascent> <descent> <line-height> <align> <shift>
+#     -> height <h> baseline <b>
+#
+# `align` is one of baseline sub super text-top middle text-bottom length top
+# bottom. The strut is a box too -- it is row 0 and its alignment is always
+# baseline -- and it is also the PARENT every other box's alignment is
+# measured against, which is what CSS 2.1 10.8 means by "the strut of a parent
+# block container element".
+
+# A LINE WITH NOTHING ON IT IS AS TALL AS THE STRUT, which is the whole reason
+# the strut exists: an empty paragraph still takes room.
+# an empty line is the strut's height
+strut 800 200 1000 500
+-> height 1000 baseline 800
+
+# the strut alone with leading to spare
+strut 800 200 1400 500
+-> height 1400 baseline 1000
+
+# the strut alone with NEGATIVE leading, which 10.8.1 says is ordinary --
+# A' = 800 + (-400/2) = 600 and D' = 600 - 600 = 0, so the descender hangs
+# out of the line box entirely
+strut 800 200 600 500
+-> height 600 baseline 600
+
+# one box the same size as the strut changes nothing
+strut 800 200 1000 500
+box 800 200 1000 baseline 0
+-> height 1000 baseline 800
+
+# a taller box grows the line on both sides of the baseline
+strut 800 200 1000 500
+box 1600 400 2000 baseline 0
+-> height 2000 baseline 1600
+
+# TWO BOXES OF THE SAME HEIGHT AT DIFFERENT OFFSETS MAKE A TALLER LINE THAN
+# EITHER, which is 10.8's first paragraph and the reason the height is not
+# the maximum of anything.
+strut 800 200 1000 500
+box 800 200 1000 length 300
+box 800 200 1000 length -300
+-> height 1600 baseline 1100
+
+# a superscript raises the box and the line grows above
+strut 800 200 1000 500
+box 800 200 1000 super 400
+-> height 1400 baseline 1200
+
+# a subscript lowers it and the line grows below
+strut 800 200 1000 500
+box 800 200 1000 sub 400
+-> height 1400 baseline 800
+
+# text-top puts the box's top at the strut's content top
+strut 800 200 1000 500
+box 400 100 500 text-top 0
+-> height 1000 baseline 800
+
+# text-bottom puts its bottom at the strut's content bottom
+strut 800 200 1000 500
+box 400 100 500 text-bottom 0
+-> height 1000 baseline 800
+
+# middle centres the box on half the strut's x-height
+strut 800 200 1000 500
+box 400 100 500 middle 0
+-> height 1000 baseline 800
+
+# a `top` box taller than the line grows it DOWNWARD, leaving the baseline
+strut 800 200 1000 500
+box 1500 500 2000 top 0
+-> height 2000 baseline 800
+
+# a `bottom` box taller than the line grows it UPWARD, moving the baseline
+strut 800 200 1000 500
+box 1500 500 2000 bottom 0
+-> height 2000 baseline 1800
+
+# a `top` box shorter than the line does not shrink it
+strut 800 200 1000 500
+box 200 100 300 top 0
+-> height 1000 baseline 800
+
+# AN ODD LEADING CANNOT BE SPLIT EVENLY, and 10.8.1 says the inline box is
+# exactly 'line-height' tall -- so one half takes the remainder and the two
+# are not computed separately. L = 1 here: A' = 800 and D' = 201.
+strut 800 200 1001 500
+-> height 1001 baseline 800
+
+# and an odd NEGATIVE leading, where the division truncates toward zero
+strut 800 200 999 500
+-> height 999 baseline 800
+
+# text-top names the parent's CONTENT area and the box's own line-height box,
+# which are different boxes as soon as either has leading: the box is 500 of
+# content in 700 of line-height, so its top is 100 above its ascender
+strut 800 200 1000 500
+box 400 100 700 text-top 0
+-> height 1000 baseline 800
+
+# and text-bottom the same way, from the other end
+strut 800 200 1000 500
+box 400 100 700 text-bottom 0
+-> height 1000 baseline 800
