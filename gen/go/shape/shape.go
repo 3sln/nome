@@ -707,6 +707,14 @@ func ShArabicJoining(cps *port.Cells, actions *port.Cells) int32 {
 	// takes, or 7 for none. A transparent character -- a mark -- takes
 	// none and does not advance the machine, which is what lets a
 	// vowel sit between two letters without breaking their join.
+	//
+	// PLUS 8 WHEN THE TEXT MAY NOT BE SPLIT IN FRONT OF IT. An entry
+	// that rewrites the PREVIOUS character makes the boundary between
+	// the two unsafe -- the letter before only became `initial` because
+	// of this one, so shaping the two halves separately would give two
+	// isolated letters. It rides in the same cell because the action is
+	// the reason for it: 0 to 7 is the form, 8 to 15 is the form and a
+	// boundary that cannot be cut.
 	var n int32 = port.CellsLen(cps)
 	var i int32 = 0
 	port.CellsDrop(actions, 0)
@@ -726,10 +734,17 @@ func ShArabicJoining(cps *port.Cells, actions *port.Cells) int32 {
 			var nx int32 = shJoinEntry(state, col, 2)
 			if pa != 7 {
 				if prev >= 0 {
-					port.CellsSet(actions, prev, pa)
+					port.CellsSet(actions, prev, pa+(8*(port.CellsAt(actions, prev)/8)))
+					var u int32 = prev + 1
+					for u <= k {
+						if port.CellsAt(actions, u) < 8 {
+							port.CellsSet(actions, u, port.CellsAt(actions, u)+8)
+						}
+						u += 1
+					}
 				}
 			}
-			port.CellsSet(actions, k, ca)
+			port.CellsSet(actions, k, ca+(8*(port.CellsAt(actions, k)/8)))
 			prev = k
 			state = nx
 		}
@@ -976,38 +991,38 @@ func ShPlanArabic(b []byte, tbl int32, lang int32, want *port.Cells, out *port.C
 }
 
 func ShBufferLen(buf *port.Cells) int32 {
-	return port.CellsLen(buf) / 11
+	return port.CellsLen(buf) / 12
 }
 
 func ShGlyphAt(buf *port.Cells, i int32) int32 {
-	return port.CellsAt(buf, i*11)
+	return port.CellsAt(buf, i*12)
 }
 
 func ShClusterAt(buf *port.Cells, i int32) int32 {
-	return port.CellsAt(buf, (i*11)+1)
+	return port.CellsAt(buf, (i*12)+1)
 }
 
 func ShHiddenAt(buf *port.Cells, i int32) int32 {
 	// 1 when the character this glyph came from was
 	// Default_Ignorable_Code_Point and the shaper must not draw it.
-	return port.CellsAt(buf, (i*11)+2)
+	return port.CellsAt(buf, (i*12)+2)
 }
 
 func ShAdvanceAt(buf *port.Cells, i int32) int32 {
-	return port.CellsAt(buf, (i*11)+3)
+	return port.CellsAt(buf, (i*12)+3)
 }
 
 func ShXOffsetAt(buf *port.Cells, i int32) int32 {
-	return port.CellsAt(buf, (i*11)+4)
+	return port.CellsAt(buf, (i*12)+4)
 }
 
 func ShYOffsetAt(buf *port.Cells, i int32) int32 {
-	return port.CellsAt(buf, (i*11)+5)
+	return port.CellsAt(buf, (i*12)+5)
 }
 
 func ShAttachType(buf *port.Cells, i int32) int32 {
 	// 0 nothing, 1 a mark on what it hangs from, 2 a cursive join.
-	return port.CellsAt(buf, (i*11)+7)
+	return port.CellsAt(buf, (i*12)+7)
 }
 
 func ShLigId(buf *port.Cells, i int32) int32 {
@@ -1015,11 +1030,11 @@ func ShLigId(buf *port.Cells, i int32) int32 {
 	// SWALLOWED by a ligature keeps the id and the component number of
 	// the place it was, which is the only way a later lookup can know
 	// which half of an `fi` an accent belongs over.
-	return port.CellsAt(buf, (i*11)+8)
+	return port.CellsAt(buf, (i*12)+8)
 }
 
 func ShLigComp(buf *port.Cells, i int32) int32 {
-	return port.CellsAt(buf, (i*11)+9)
+	return port.CellsAt(buf, (i*12)+9)
 }
 
 func ShMaskAt(buf *port.Cells, i int32) int32 {
@@ -1028,7 +1043,7 @@ func ShMaskAt(buf *port.Cells, i int32) int32 {
 	// the field exists: `init` must apply to the first letter of a word
 	// and `fina` to the last, and a lookup cannot be told that by a
 	// plan that runs every lookup over every glyph.
-	return port.CellsAt(buf, (i*11)+10)
+	return port.CellsAt(buf, (i*12)+10)
 }
 
 func ShAttachedTo(buf *port.Cells, i int32) int32 {
@@ -1036,34 +1051,107 @@ func ShAttachedTo(buf *port.Cells, i int32) int32 {
 	// it and the ANCHOR DIFFERENCE, and the offsets are added up at the
 	// end -- because a mark on a mark on a base has to inherit both,
 	// and the pen has moved in between.
-	return port.CellsAt(buf, (i*11)+6)
+	return port.CellsAt(buf, (i*12)+6)
 }
 
 func shSetRow(buf *port.Cells, i int32, g int32, cl int32, h int32, adv int32, xo int32, yo int32) int32 {
 	// Everything but the attachment, which only a mark lookup writes.
-	port.CellsSet(buf, i*11, g)
-	port.CellsSet(buf, (i*11)+1, cl)
-	port.CellsSet(buf, (i*11)+2, h)
-	port.CellsSet(buf, (i*11)+3, adv)
-	port.CellsSet(buf, (i*11)+4, xo)
-	port.CellsSet(buf, (i*11)+5, yo)
+	port.CellsSet(buf, i*12, g)
+	port.CellsSet(buf, (i*12)+1, cl)
+	port.CellsSet(buf, (i*12)+2, h)
+	port.CellsSet(buf, (i*12)+3, adv)
+	port.CellsSet(buf, (i*12)+4, xo)
+	port.CellsSet(buf, (i*12)+5, yo)
 	return 0
 }
 
 func shSetAttach(buf *port.Cells, i int32, parent int32, kind int32) int32 {
-	port.CellsSet(buf, (i*11)+6, parent)
-	port.CellsSet(buf, (i*11)+7, kind)
+	port.CellsSet(buf, (i*12)+6, parent)
+	port.CellsSet(buf, (i*12)+7, kind)
 	return 0
 }
 
 func shSetLig(buf *port.Cells, i int32, id int32, comp int32) int32 {
-	port.CellsSet(buf, (i*11)+8, id)
-	port.CellsSet(buf, (i*11)+9, comp)
+	port.CellsSet(buf, (i*12)+8, id)
+	port.CellsSet(buf, (i*12)+9, comp)
 	return 0
 }
 
 func shSetMask(buf *port.Cells, i int32, mask int32) int32 {
-	port.CellsSet(buf, (i*11)+10, mask)
+	port.CellsSet(buf, (i*12)+10, mask)
+	return 0
+}
+
+func ShUnsafeAt(buf *port.Cells, i int32) int32 {
+	// 1 when SPLITTING THE TEXT IN FRONT OF THIS GLYPH and shaping the
+	// two halves would not give what shaping the whole gives -- because
+	// a kern, a ligature or a joining form spans the boundary.
+	//
+	// This is what makes shaping once per paragraph correct rather than
+	// merely fast: a line takes a SLICE of the shaped run, and a line
+	// breaker that lands on one of these has to reshape that stretch
+	// instead. HarfBuzz calls it `unsafe-to-break` and reports it per
+	// glyph, which is how the gate can compare it.
+	//
+	// NEVER THE FIRST GLYPH: the break in front of everything is the
+	// start of the text, and no lookup spans that.
+	return port.CellsAt(buf, (i*12)+11)
+}
+
+func shSetUnsafe(buf *port.Cells, i int32, v int32) int32 {
+	port.CellsSet(buf, (i*12)+11, v)
+	return 0
+}
+
+func shMarkUnsafe(buf *port.Cells, from int32, to int32) int32 {
+	// A lookup matched over `from` to `to` exclusive, so every boundary
+	// INSIDE that range is unsafe. The one in front of `from` is not:
+	// the match would still be there if the text started here.
+	//
+	// A BOUNDARY IS BETWEEN CLUSTERS, NOT BETWEEN GLYPHS, which is the
+	// whole of the subtlety. A mark lookup matches a base and its mark,
+	// and they are ONE cluster -- there is no break between them to
+	// make unsafe, so nothing is flagged. A kern matches two letters,
+	// which are two clusters, and the second one's glyphs are flagged.
+	//
+	// THE FIRST GLYPH IS NOT A SPECIAL CASE, it is a consequence: its
+	// cluster IS the head, so the same comparison excludes it, and a
+	// loop that started one later would be saying it twice.
+	//
+	// AND THE FLAG IS PER CLUSTER, so it goes on every glyph of one,
+	// including the ones past the end of the match -- a decomposed
+	// letter is several glyphs of one cluster and they answer alike.
+	var n int32 = ShBufferLen(buf)
+	var head int32 = ShClusterAt(buf, from)
+	var i int32 = from
+	for i < to {
+		if i < n {
+			if ShClusterAt(buf, i) != head {
+				shSetUnsafe(buf, i, 1)
+			}
+		}
+		i += 1
+	}
+	if to < n {
+		if to > (from + 1) {
+			var tail int32 = ShClusterAt(buf, to-1)
+			var j int32 = to
+			var going int32 = 1
+			if ShUnsafeAt(buf, to-1) == 0 {
+				going = 0
+			}
+			for going == 1 {
+				if j >= n {
+					going = 0
+				} else if ShClusterAt(buf, j) == tail {
+					shSetUnsafe(buf, j, 1)
+					j += 1
+				} else {
+					going = 0
+				}
+			}
+		}
+	}
 	return 0
 }
 
@@ -1646,9 +1734,9 @@ func shLookupAt(b []byte, tbl int32, idx int32) int32 {
 
 func shCopyRow(buf *port.Cells, to int32, from int32) int32 {
 	var f int32 = 0
-	for f < 11 {
-		var v int32 = port.CellsAt(buf, (from*11)+f)
-		port.CellsSet(buf, (to*11)+f, v)
+	for f < 12 {
+		var v int32 = port.CellsAt(buf, (from*12)+f)
+		port.CellsSet(buf, (to*12)+f, v)
 		f += 1
 	}
 	return 0
@@ -1696,7 +1784,7 @@ func shMergeClusters(buf *port.Cells, from int32, to int32) int32 {
 	}
 	i = start
 	for i < end {
-		port.CellsSet(buf, (i*11)+1, low)
+		port.CellsSet(buf, (i*12)+1, low)
 		i += 1
 	}
 	return 0
@@ -1750,7 +1838,8 @@ func shLigature(b []byte, flags int32, st int32, buf *port.Cells, at int32) int3
 			}
 			if ok == 1 {
 				shMergeClusters(buf, at, p+1)
-				port.CellsSet(buf, at*11, made)
+				shMarkUnsafe(buf, at, p+1)
+				port.CellsSet(buf, at*12, made)
 				shSetLig(buf, at, at+1, 0)
 				var src int32 = at + 1
 				var dst int32 = at + 1
@@ -1773,7 +1862,7 @@ func shLigature(b []byte, flags int32, st int32, buf *port.Cells, at int32) int3
 					src += 1
 					dst += 1
 				}
-				port.CellsDrop(buf, dst*11)
+				port.CellsDrop(buf, dst*12)
 				took = 1
 			}
 		}
@@ -1804,7 +1893,7 @@ func shSingleSubst(b []byte, st int32, buf *port.Cells, at int32) int32 {
 	if made < 0 {
 		return 0
 	}
-	port.CellsSet(buf, at*11, made)
+	port.CellsSet(buf, at*12, made)
 	return 1
 }
 
@@ -1822,7 +1911,7 @@ func shAlternateSubst(b []byte, st int32, buf *port.Cells, at int32) int32 {
 	if port.BlobU16(b, setOff) == 0 {
 		return 0
 	}
-	port.CellsSet(buf, at*11, port.BlobU16(b, setOff+2))
+	port.CellsSet(buf, at*12, port.BlobU16(b, setOff+2))
 	return 1
 }
 
@@ -1845,19 +1934,20 @@ func shMultipleSubst(b []byte, st int32, buf *port.Cells, at int32) int32 {
 	var cl int32 = ShClusterAt(buf, at)
 	var h int32 = ShHiddenAt(buf, at)
 	var msk int32 = ShMaskAt(buf, at)
+	var uns int32 = ShUnsafeAt(buf, at)
 	if count == 0 {
 		var gone int32 = at + 1
 		for gone < n {
 			shCopyRow(buf, gone-1, gone)
 			gone += 1
 		}
-		port.CellsDrop(buf, (n-1)*11)
+		port.CellsDrop(buf, (n-1)*12)
 		return 0
 	}
 	var grow int32 = 0
 	for grow < (count - 1) {
 		var f int32 = 0
-		for f < 11 {
+		for f < 12 {
 			port.CellsPush(buf, 0)
 			f += 1
 		}
@@ -1875,6 +1965,7 @@ func shMultipleSubst(b []byte, st int32, buf *port.Cells, at int32) int32 {
 		shSetAttach(buf, at+fill, -1, 0)
 		shSetLig(buf, at+fill, 0, 0)
 		shSetMask(buf, at+fill, msk)
+		shSetUnsafe(buf, at+fill, uns)
 		fill += 1
 	}
 	return count
@@ -1935,6 +2026,8 @@ func shChain1(b []byte, tbl int32, st int32, buf *port.Cells, at int32) int32 {
 				}
 			}
 			if ok == 1 {
+				shMarkUnsafe(buf, at-back, (at+input)+ahead)
+				var before int32 = ShBufferLen(buf)
 				var recs int32 = port.BlobU16(b, recOff)
 				var q int32 = 0
 				for q < recs {
@@ -1944,7 +2037,7 @@ func shChain1(b []byte, tbl int32, st int32, buf *port.Cells, at int32) int32 {
 					shApplyAt(b, tbl, which, buf, at+seq)
 					q += 1
 				}
-				took = input
+				took = input + (ShBufferLen(buf) - before)
 			}
 		}
 		r += 1
@@ -1975,6 +2068,8 @@ func shContext3(b []byte, tbl int32, st int32, buf *port.Cells, at int32) int32 
 	if ok == 0 {
 		return 0
 	}
+	shMarkUnsafe(buf, at, at+input)
+	var before int32 = ShBufferLen(buf)
 	var recOff int32 = (st + 6) + (input * 2)
 	var r int32 = 0
 	for r < recs {
@@ -1984,7 +2079,7 @@ func shContext3(b []byte, tbl int32, st int32, buf *port.Cells, at int32) int32 
 		shApplyAt(b, tbl, which, buf, at+seq)
 		r += 1
 	}
-	return input
+	return input + (ShBufferLen(buf) - before)
 }
 
 func shChain3(b []byte, tbl int32, st int32, buf *port.Cells, at int32) int32 {
@@ -2034,6 +2129,8 @@ func shChain3(b []byte, tbl int32, st int32, buf *port.Cells, at int32) int32 {
 	if ok == 0 {
 		return 0
 	}
+	shMarkUnsafe(buf, at-back, (at+input)+ahead)
+	var before int32 = ShBufferLen(buf)
 	var recs int32 = port.BlobU16(b, recOff)
 	var r int32 = 0
 	for r < recs {
@@ -2043,7 +2140,7 @@ func shChain3(b []byte, tbl int32, st int32, buf *port.Cells, at int32) int32 {
 		shApplyAt(b, tbl, which, buf, at+seq)
 		r += 1
 	}
-	return input
+	return input + (ShBufferLen(buf) - before)
 }
 
 func shApplyAt(b []byte, tbl int32, idx int32, buf *port.Cells, at int32) int32 {
@@ -2243,6 +2340,7 @@ func shPairPos(b []byte, flags int32, st int32, buf *port.Cells, at int32) int32
 				if port.BlobU16(b, rec) == g2 {
 					shApplyValue(b, rec+2, vf1, buf, at)
 					shApplyValue(b, (rec+2)+w1, vf2, buf, second)
+					shMarkUnsafe(buf, at, second+1)
 					took = 1
 				}
 			}
@@ -2265,6 +2363,7 @@ func shPairPos(b []byte, flags int32, st int32, buf *port.Cells, at int32) int32
 		var rec int32 = (st + 16) + (((c1 * n2) + c2) * (w1 + w2))
 		shApplyValue(b, rec, vf1, buf, at)
 		shApplyValue(b, rec+w1, vf2, buf, second)
+		shMarkUnsafe(buf, at, second+1)
 		if w2 > 0 {
 			return (second - at) + 1
 		}
@@ -2315,6 +2414,7 @@ func shMarkBase(b []byte, st int32, buf *port.Cells, at int32) int32 {
 	var adv int32 = ShAdvanceAt(buf, at)
 	shSetRow(buf, at, g, cl, h, adv, x, y)
 	shSetAttach(buf, at, base, 1)
+	shMarkUnsafe(buf, base, at+1)
 	return 1
 }
 
@@ -2359,6 +2459,7 @@ func shMarkMark(b []byte, flags int32, st int32, buf *port.Cells, at int32) int3
 	var adv int32 = ShAdvanceAt(buf, at)
 	shSetRow(buf, at, g, cl, h, adv, x, y)
 	shSetAttach(buf, at, prev, 1)
+	shMarkUnsafe(buf, prev, at+1)
 	return 1
 }
 
@@ -2435,6 +2536,7 @@ func shCursive(b []byte, flags int32, st int32, buf *port.Cells, at int32, rtl i
 		shSetAttach(buf, at, j, 2)
 		shSetRow(buf, at, g, cl, h, adv, xo, ny-ey)
 	}
+	shMarkUnsafe(buf, at, j+1)
 	return 1
 }
 
@@ -2498,6 +2600,7 @@ func shMarkLig(b []byte, st int32, buf *port.Cells, at int32) int32 {
 	var adv int32 = ShAdvanceAt(buf, at)
 	shSetRow(buf, at, g, cl, h, adv, x, y)
 	shSetAttach(buf, at, lig, 1)
+	shMarkUnsafe(buf, lig, at+1)
 	return 1
 }
 
@@ -2530,6 +2633,7 @@ func shPosContext3(b []byte, tbl int32, st int32, buf *port.Cells, at int32, rtl
 		shPosAt(b, tbl, which, buf, at+seq, rtl)
 		r += 1
 	}
+	shMarkUnsafe(buf, at, at+input)
 	return input
 }
 
@@ -2587,6 +2691,7 @@ func shPosChain1(b []byte, tbl int32, st int32, buf *port.Cells, at int32, rtl i
 				}
 			}
 			if ok == 1 {
+				shMarkUnsafe(buf, at-back, (at+input)+ahead)
 				var recs int32 = port.BlobU16(b, recOff)
 				var q int32 = 0
 				for q < recs {
@@ -2648,6 +2753,7 @@ func shChainPos(b []byte, tbl int32, flags int32, st int32, buf *port.Cells, at 
 	if ok == 0 {
 		return 0
 	}
+	shMarkUnsafe(buf, at-back, (at+input)+ahead)
 	var recs int32 = port.BlobU16(b, recOff)
 	var r int32 = 0
 	for r < recs {
@@ -2911,7 +3017,8 @@ func ShReverseSubst(b []byte, tbl int32, plan *port.Cells, buf *port.Cells) int3
 							}
 							if ok == 1 {
 								var made int32 = port.BlobU16(b, (substOff+2)+(ci*2))
-								port.CellsSet(buf, at*11, made)
+								shMarkUnsafe(buf, at-back, (at+1)+ahead)
+								port.CellsSet(buf, at*12, made)
 							}
 						}
 						at -= 1
@@ -2959,7 +3066,7 @@ func shHide(b []byte, buf *port.Cells) int32 {
 		}
 		i += 1
 	}
-	port.CellsDrop(buf, write*11)
+	port.CellsDrop(buf, write*12)
 	return 0
 }
 
@@ -2968,6 +3075,11 @@ func shReverse(buf *port.Cells) int32 {
 	// logical order -- the lookups are written that way -- and reversed
 	// at the very end, which is what `hb-shape` prints and what a
 	// renderer draws.
+	//
+	// ONLY WHAT SURVIVES THE REVERSAL IS SWAPPED. The mask and the
+	// attachment are spent by now -- GSUB is over and the offsets have
+	// been summed -- but the unsafe flag is an ANSWER, and it belongs
+	// to its glyph wherever the glyph ends up.
 	var n int32 = ShBufferLen(buf)
 	var i int32 = 0
 	for i < (n / 2) {
@@ -2988,10 +3100,14 @@ func shReverse(buf *port.Cells) int32 {
 		var lca int32 = ShLigComp(buf, i)
 		var lib int32 = ShLigId(buf, j)
 		var lcb int32 = ShLigComp(buf, j)
+		var ua int32 = ShUnsafeAt(buf, i)
+		var ub int32 = ShUnsafeAt(buf, j)
 		shSetRow(buf, i, gb, cb, hb, ab, xb, yb)
 		shSetLig(buf, i, lib, lcb)
+		shSetUnsafe(buf, i, ub)
 		shSetRow(buf, j, ga, ca, ha, aa, xa, ya)
 		shSetLig(buf, j, lia, lca)
+		shSetUnsafe(buf, j, ua)
 		i += 1
 	}
 	return 0
@@ -3019,6 +3135,7 @@ func ShShape(b []byte, cps *port.Cells, script int32, lang int32, want *port.Cel
 		port.CellsPush(buf, 0)
 		port.CellsPush(buf, 0)
 		port.CellsPush(buf, 1)
+		port.CellsPush(buf, 0)
 		i += 1
 	}
 	if script == ShTagArab() {
@@ -3029,7 +3146,10 @@ func ShShape(b []byte, cps *port.Cells, script int32, lang int32, want *port.Cel
 			var cl int32 = ShClusterAt(buf, ji)
 			if cl < port.CellsLen(work) {
 				var a int32 = port.CellsAt(work, cl)
-				shSetMask(buf, ji, ShMaskGlobal()+shMaskForAction(a))
+				shSetMask(buf, ji, ShMaskGlobal()+shMaskForAction(a%8))
+				if a >= 8 {
+					shSetUnsafe(buf, ji, 1)
+				}
 			}
 			ji += 1
 		}
@@ -3061,6 +3181,97 @@ func ShShape(b []byte, cps *port.Cells, script int32, lang int32, want *port.Cel
 		shReverse(buf)
 	}
 	return 0
+}
+
+func ShCutSafe(buf *port.Cells, cluster int32) int32 {
+	// May the text be cut in front of this cluster? 1 yes, 0 no.
+	//
+	// TWO WAYS TO ANSWER NO, and they are different questions wearing
+	// one answer. The cut may land INSIDE a cluster -- between a letter
+	// and its accent, or inside a ligature -- in which case it is not a
+	// boundary at all and no glyph carries that cluster. Or it may be a
+	// boundary a lookup reached across, which is the flag.
+	var n int32 = ShBufferLen(buf)
+	var i int32 = 0
+	var found int32 = 0
+	var unsafe int32 = 0
+	if cluster == 0 {
+		return 1
+	}
+	for i < n {
+		if ShClusterAt(buf, i) == cluster {
+			found = 1
+			if ShUnsafeAt(buf, i) == 1 {
+				unsafe = 1
+			}
+		}
+		i += 1
+	}
+	if found == 0 {
+		return 0
+	}
+	if unsafe == 1 {
+		return 0
+	}
+	return 1
+}
+
+func ShSliceFirst(buf *port.Cells, from int32, to int32) int32 {
+	// The first glyph of the slice that covers clusters `from` up to
+	// `to`, or -1 when the slice is empty. The glyphs of one run of one
+	// direction are contiguous whichever way they are ordered, which is
+	// why a slice is a RANGE rather than a list.
+	var n int32 = ShBufferLen(buf)
+	var i int32 = 0
+	var found int32 = -1
+	for i < n {
+		var c int32 = ShClusterAt(buf, i)
+		if c >= from {
+			if c < to {
+				if found == -1 {
+					found = i
+				}
+			}
+		}
+		i += 1
+	}
+	return found
+}
+
+func ShSliceLast(buf *port.Cells, from int32, to int32) int32 {
+	// One past the last glyph of the slice, or -1 when it is empty.
+	var n int32 = ShBufferLen(buf)
+	var i int32 = 0
+	var found int32 = -1
+	for i < n {
+		var c int32 = ShClusterAt(buf, i)
+		if c >= from {
+			if c < to {
+				found = i + 1
+			}
+		}
+		i += 1
+	}
+	return found
+}
+
+func ShSliceWidth(buf *port.Cells, from int32, to int32) int32 {
+	// What the slice measures, in font units: the advances of its
+	// glyphs. The OFFSETS are not in it -- a mark sits where its base
+	// puts it and moves no pen -- which is why this adds one field and
+	// not three.
+	var first int32 = ShSliceFirst(buf, from, to)
+	var last int32 = ShSliceLast(buf, from, to)
+	var w int32 = 0
+	if first < 0 {
+		return 0
+	}
+	var i int32 = first
+	for i < last {
+		w += ShAdvanceAt(buf, i)
+		i += 1
+	}
+	return w
 }
 
 func shProbeCp(i int32) int32 {
@@ -3144,6 +3355,7 @@ func Probe(b []byte, cps *port.Cells, buf *port.Cells, norm *port.Cells, work *p
 		for gk < gn {
 			acc = (acc * 31) + (ShGlyphAt(buf, gk) + 1)
 			acc = (acc * 31) + (ShClusterAt(buf, gk) + 1)
+			acc = (acc * 31) + (ShUnsafeAt(buf, gk) + 1)
 			gk += 1
 		}
 		d += 1

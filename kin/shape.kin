@@ -29,7 +29,7 @@
             [nome.igtable :refer [ig-range-count ig-range-at]]
             [nome.jntable :refer [jn-range-count jn-range-at]]
             [kin.lang :refer [defn declarefn return let set while if comment do
-                              + - * < > <= >= == != quot]]))
+                              + - * < > <= >= == != quot rem]]))
 
 ;; --------------------------------------------------------------- the tags
 
@@ -339,6 +339,14 @@
   (comment "takes, or 7 for none. A transparent character -- a mark -- takes")
   (comment "none and does not advance the machine, which is what lets a")
   (comment "vowel sit between two letters without breaking their join.")
+  (comment "")
+  (comment "PLUS 8 WHEN THE TEXT MAY NOT BE SPLIT IN FRONT OF IT. An entry")
+  (comment "that rewrites the PREVIOUS character makes the boundary between")
+  (comment "the two unsafe -- the letter before only became `initial` because")
+  (comment "of this one, so shaping the two halves separately would give two")
+  (comment "isolated letters. It rides in the same cell because the action is")
+  (comment "the reason for it: 0 to 7 is the form, 8 to 15 is the form and a")
+  (comment "boundary that cannot be cut.")
   (let [^I32 n (cells-len cps)
         ^:mut ^I32 i 0]
     (cells-drop actions 0)
@@ -357,8 +365,16 @@
                         ^I32 nx (sh-join-entry state col 2)]
                     (if (!= pa 7)
                       (if (>= prev 0)
-                        (cells-set actions prev pa)))
-                    (cells-set actions k ca)
+                        (do (cells-set actions prev
+                                       (+ pa (* 8 (quot (cells-at actions prev) 8))))
+                            (let [^:mut ^I32 u (+ prev 1)]
+                              (while (<= u k)
+                                (do (if (< (cells-at actions u) 8)
+                                      (cells-set actions u
+                                                 (+ (cells-at actions u) 8)))
+                                    (set u (+ u 1))))))))
+                    (cells-set actions k
+                               (+ ca (* 8 (quot (cells-at actions k) 8))))
                     (set prev k)
                     (set state nx)))))
             (set k (+ k 1))))))
@@ -580,46 +596,48 @@
 ;; smallest cluster of the glyphs it replaced, which is how a shaper says
 ;; "these characters are now one thing" without losing where they were.
 
-;; A ROW IS SIX CELLS: the glyph, the cluster it came from, whether it is a
-;; character the shaper must not draw, and the three numbers positioning
-;; produces -- how far the pen moves after it, and how far the glyph itself is
-;; drawn from where the pen is.
+;; A ROW IS TWELVE CELLS: the glyph, the cluster it came from, whether it is a
+;; character the shaper must not draw, the three numbers positioning produces
+;; -- how far the pen moves after it, and how far the glyph itself is drawn
+;; from where the pen is -- what it is attached to and how, which ligature it
+;; belongs to and where in it, which features may touch it, and whether the
+;; text may be split in front of it.
 (defn ^:pub ^I32 sh-buffer-len [^Cells buf]
-  (return (quot (cells-len buf) 11)))
+  (return (quot (cells-len buf) 12)))
 
 (defn ^:pub ^I32 sh-glyph-at [^Cells buf ^I32 i]
-  (return (cells-at buf (* i 11))))
+  (return (cells-at buf (* i 12))))
 
 (defn ^:pub ^I32 sh-cluster-at [^Cells buf ^I32 i]
-  (return (cells-at buf (+ (* i 11) 1))))
+  (return (cells-at buf (+ (* i 12) 1))))
 
 (defn ^:pub ^I32 sh-hidden-at [^Cells buf ^I32 i]
   (comment "1 when the character this glyph came from was")
   (comment "Default_Ignorable_Code_Point and the shaper must not draw it.")
-  (return (cells-at buf (+ (* i 11) 2))))
+  (return (cells-at buf (+ (* i 12) 2))))
 
 (defn ^:pub ^I32 sh-advance-at [^Cells buf ^I32 i]
-  (return (cells-at buf (+ (* i 11) 3))))
+  (return (cells-at buf (+ (* i 12) 3))))
 
 (defn ^:pub ^I32 sh-x-offset-at [^Cells buf ^I32 i]
-  (return (cells-at buf (+ (* i 11) 4))))
+  (return (cells-at buf (+ (* i 12) 4))))
 
 (defn ^:pub ^I32 sh-y-offset-at [^Cells buf ^I32 i]
-  (return (cells-at buf (+ (* i 11) 5))))
+  (return (cells-at buf (+ (* i 12) 5))))
 
 (defn ^:pub ^I32 sh-attach-type [^Cells buf ^I32 i]
   (comment "0 nothing, 1 a mark on what it hangs from, 2 a cursive join.")
-  (return (cells-at buf (+ (* i 11) 7))))
+  (return (cells-at buf (+ (* i 12) 7))))
 
 (defn ^:pub ^I32 sh-lig-id [^Cells buf ^I32 i]
   (comment "Which ligature this glyph belongs to, or 0. A mark that was")
   (comment "SWALLOWED by a ligature keeps the id and the component number of")
   (comment "the place it was, which is the only way a later lookup can know")
   (comment "which half of an `fi` an accent belongs over.")
-  (return (cells-at buf (+ (* i 11) 8))))
+  (return (cells-at buf (+ (* i 12) 8))))
 
 (defn ^:pub ^I32 sh-lig-comp [^Cells buf ^I32 i]
-  (return (cells-at buf (+ (* i 11) 9))))
+  (return (cells-at buf (+ (* i 12) 9))))
 
 (defn ^:pub ^I32 sh-mask-at [^Cells buf ^I32 i]
   (comment "WHICH FEATURES APPLY TO THIS GLYPH. For most text the answer is")
@@ -627,38 +645,100 @@
   (comment "the field exists: `init` must apply to the first letter of a word")
   (comment "and `fina` to the last, and a lookup cannot be told that by a")
   (comment "plan that runs every lookup over every glyph.")
-  (return (cells-at buf (+ (* i 11) 10))))
+  (return (cells-at buf (+ (* i 12) 10))))
 
 (defn ^:pub ^I32 sh-attached-to [^Cells buf ^I32 i]
   (comment "The glyph this one is attached to, or -1. A mark lookup records")
   (comment "it and the ANCHOR DIFFERENCE, and the offsets are added up at the")
   (comment "end -- because a mark on a mark on a base has to inherit both,")
   (comment "and the pen has moved in between.")
-  (return (cells-at buf (+ (* i 11) 6))))
+  (return (cells-at buf (+ (* i 12) 6))))
 
 (defn ^I32 sh-set-row [^:mut ^Cells buf ^I32 i ^I32 g ^I32 cl ^I32 h
                        ^I32 adv ^I32 xo ^I32 yo]
   (comment "Everything but the attachment, which only a mark lookup writes.")
-  (cells-set buf (* i 11) g)
-  (cells-set buf (+ (* i 11) 1) cl)
-  (cells-set buf (+ (* i 11) 2) h)
-  (cells-set buf (+ (* i 11) 3) adv)
-  (cells-set buf (+ (* i 11) 4) xo)
-  (cells-set buf (+ (* i 11) 5) yo)
+  (cells-set buf (* i 12) g)
+  (cells-set buf (+ (* i 12) 1) cl)
+  (cells-set buf (+ (* i 12) 2) h)
+  (cells-set buf (+ (* i 12) 3) adv)
+  (cells-set buf (+ (* i 12) 4) xo)
+  (cells-set buf (+ (* i 12) 5) yo)
   (return 0))
 
 (defn ^I32 sh-set-attach [^:mut ^Cells buf ^I32 i ^I32 parent ^I32 kind]
-  (cells-set buf (+ (* i 11) 6) parent)
-  (cells-set buf (+ (* i 11) 7) kind)
+  (cells-set buf (+ (* i 12) 6) parent)
+  (cells-set buf (+ (* i 12) 7) kind)
   (return 0))
 
 (defn ^I32 sh-set-lig [^:mut ^Cells buf ^I32 i ^I32 id ^I32 comp]
-  (cells-set buf (+ (* i 11) 8) id)
-  (cells-set buf (+ (* i 11) 9) comp)
+  (cells-set buf (+ (* i 12) 8) id)
+  (cells-set buf (+ (* i 12) 9) comp)
   (return 0))
 
 (defn ^I32 sh-set-mask [^:mut ^Cells buf ^I32 i ^I32 mask]
-  (cells-set buf (+ (* i 11) 10) mask)
+  (cells-set buf (+ (* i 12) 10) mask)
+  (return 0))
+
+(defn ^:pub ^I32 sh-unsafe-at [^Cells buf ^I32 i]
+  (comment "1 when SPLITTING THE TEXT IN FRONT OF THIS GLYPH and shaping the")
+  (comment "two halves would not give what shaping the whole gives -- because")
+  (comment "a kern, a ligature or a joining form spans the boundary.")
+  (comment "")
+  (comment "This is what makes shaping once per paragraph correct rather than")
+  (comment "merely fast: a line takes a SLICE of the shaped run, and a line")
+  (comment "breaker that lands on one of these has to reshape that stretch")
+  (comment "instead. HarfBuzz calls it `unsafe-to-break` and reports it per")
+  (comment "glyph, which is how the gate can compare it.")
+  (comment "")
+  (comment "NEVER THE FIRST GLYPH: the break in front of everything is the")
+  (comment "start of the text, and no lookup spans that.")
+  (return (cells-at buf (+ (* i 12) 11))))
+
+(defn ^I32 sh-set-unsafe [^:mut ^Cells buf ^I32 i ^I32 v]
+  (cells-set buf (+ (* i 12) 11) v)
+  (return 0))
+
+(defn ^I32 sh-mark-unsafe [^:mut ^Cells buf ^I32 from ^I32 to]
+  (comment "A lookup matched over `from` to `to` exclusive, so every boundary")
+  (comment "INSIDE that range is unsafe. The one in front of `from` is not:")
+  (comment "the match would still be there if the text started here.")
+  (comment "")
+  (comment "A BOUNDARY IS BETWEEN CLUSTERS, NOT BETWEEN GLYPHS, which is the")
+  (comment "whole of the subtlety. A mark lookup matches a base and its mark,")
+  (comment "and they are ONE cluster -- there is no break between them to")
+  (comment "make unsafe, so nothing is flagged. A kern matches two letters,")
+  (comment "which are two clusters, and the second one's glyphs are flagged.")
+  (comment "")
+  (comment "THE FIRST GLYPH IS NOT A SPECIAL CASE, it is a consequence: its")
+  (comment "cluster IS the head, so the same comparison excludes it, and a")
+  (comment "loop that started one later would be saying it twice.")
+  (comment "")
+  (comment "AND THE FLAG IS PER CLUSTER, so it goes on every glyph of one,")
+  (comment "including the ones past the end of the match -- a decomposed")
+  (comment "letter is several glyphs of one cluster and they answer alike.")
+  (let [^I32 n (sh-buffer-len buf)
+        ^I32 head (sh-cluster-at buf from)
+        ^:mut ^I32 i from]
+    (while (< i to)
+      (do (if (< i n)
+            (if (!= (sh-cluster-at buf i) head)
+              (sh-set-unsafe buf i 1)))
+          (set i (+ i 1))))
+    ;; the last cluster the range touched may continue past its end
+    (if (< to n)
+      (if (> to (+ from 1))
+        (let [^I32 tail (sh-cluster-at buf (- to 1))
+              ^:mut ^I32 j to
+              ^:mut ^I32 going 1]
+          (if (== (sh-unsafe-at buf (- to 1)) 0)
+            (set going 0))
+          (while (== going 1)
+            (do (if (>= j n)
+                  (set going 0)
+                  (if (== (sh-cluster-at buf j) tail)
+                    (do (sh-set-unsafe buf j 1)
+                        (set j (+ j 1)))
+                    (set going 0))))))))) 
   (return 0))
 
 (defn ^I32 sh-props [^I32 cp]
@@ -1128,9 +1208,9 @@
 
 (defn ^I32 sh-copy-row [^:mut ^Cells buf ^I32 to ^I32 from]
   (let [^:mut ^I32 f 0]
-    (while (< f 11)
-      (do (let [^I32 v (cells-at buf (+ (* from 11) f))]
-            (cells-set buf (+ (* to 11) f) v))
+    (while (< f 12)
+      (do (let [^I32 v (cells-at buf (+ (* from 12) f))]
+            (cells-set buf (+ (* to 12) f) v))
           (set f (+ f 1)))))
   (return 0))
 
@@ -1170,7 +1250,7 @@
                 (set going 0))))))
     (set i start)
     (while (< i end)
-      (do (cells-set buf (+ (* i 11) 1) low)
+      (do (cells-set buf (+ (* i 12) 1) low)
           (set i (+ i 1)))))
   (return 0))
 
@@ -1221,7 +1301,8 @@
                         ;; and everything that shared one with its last
                         ;; component comes with it
                         (sh-merge-clusters buf at (+ p 1))
-                        (cells-set buf (* at 11) made)
+                        (sh-mark-unsafe buf at (+ p 1))
+                        (cells-set buf (* at 12) made)
                         (sh-set-lig buf at (+ at 1) 0)
                         ;; second pass: the components go, the skipped glyphs
                         ;; stay and are stamped with the component they follow
@@ -1242,7 +1323,7 @@
                               (do (sh-copy-row buf dst src)
                                   (set src (+ src 1))
                                   (set dst (+ dst 1))))
-                            (cells-drop buf (* dst 11))))
+                            (cells-drop buf (* dst 12))))
                         (set took 1))))))
             (set i (+ i 1))))
       (return took))))
@@ -1265,7 +1346,7 @@
         (set made (blob-u16 b (+ (+ st 6) (* ci 2)))))
       (if (< made 0)
         (return 0))
-      (cells-set buf (* at 11) made)))
+      (cells-set buf (* at 12) made)))
   (return 1))
 
 (defn ^I32 sh-alternate-subst [^Blob b ^I32 st ^:mut ^Cells buf ^I32 at]
@@ -1280,7 +1361,7 @@
     (let [^I32 set-off (+ st (blob-u16 b (+ (+ st 6) (* ci 2))))]
       (if (== (blob-u16 b set-off) 0)
         (return 0))
-      (cells-set buf (* at 11) (blob-u16 b (+ set-off 2)))))
+      (cells-set buf (* at 12) (blob-u16 b (+ set-off 2)))))
   (return 1))
 
 (defn ^I32 sh-multiple-subst [^Blob b ^I32 st ^:mut ^Cells buf ^I32 at]
@@ -1300,18 +1381,19 @@
           ^I32 n (sh-buffer-len buf)
           ^I32 cl (sh-cluster-at buf at)
           ^I32 h (sh-hidden-at buf at)
-          ^I32 msk (sh-mask-at buf at)]
+          ^I32 msk (sh-mask-at buf at)
+          ^I32 uns (sh-unsafe-at buf at)]
       (if (== count 0)
         (do (let [^:mut ^I32 gone (+ at 1)]
               (while (< gone n)
                 (do (sh-copy-row buf (- gone 1) gone)
                     (set gone (+ gone 1))))
-              (cells-drop buf (* (- n 1) 11)))
+              (cells-drop buf (* (- n 1) 12)))
             (return 0)))
       (let [^:mut ^I32 grow 0]
         (while (< grow (- count 1))
           (do (let [^:mut ^I32 f 0]
-                (while (< f 11)
+                (while (< f 12)
                   (do (cells-push buf 0)
                       (set f (+ f 1)))))
               (set grow (+ grow 1)))))
@@ -1325,7 +1407,8 @@
                 (sh-set-row buf (+ at fill) g cl h 0 0 0)
                 (sh-set-attach buf (+ at fill) -1 0)
                 (sh-set-lig buf (+ at fill) 0 0)
-                (sh-set-mask buf (+ at fill) msk))
+                (sh-set-mask buf (+ at fill) msk)
+                (sh-set-unsafe buf (+ at fill) uns))
               (set fill (+ fill 1)))))
       (return count))))
 
@@ -1377,15 +1460,19 @@
                                         (set ok 0))
                                       (set i (+ i 1))))))
                           (if (== ok 1)
-                            (do (let [^I32 recs (blob-u16 b rec-off)
-                                      ^:mut ^I32 q 0]
-                                  (while (< q recs)
-                                    (do (let [^I32 rec (+ (+ rec-off 2) (* q 4))
-                                              ^I32 seq (blob-u16 b rec)
-                                              ^I32 which (blob-u16 b (+ rec 2))]
-                                          (sh-apply-at b tbl which buf (+ at seq)))
-                                        (set q (+ q 1)))))
-                                (set took input))))))))))
+                            (do (sh-mark-unsafe buf (- at back)
+                                                (+ (+ at input) ahead))
+                                (let [^I32 before (sh-buffer-len buf)]
+                                  (let [^I32 recs (blob-u16 b rec-off)
+                                        ^:mut ^I32 q 0]
+                                    (while (< q recs)
+                                      (do (let [^I32 rec (+ (+ rec-off 2) (* q 4))
+                                                ^I32 seq (blob-u16 b rec)
+                                                ^I32 which (blob-u16 b (+ rec 2))]
+                                            (sh-apply-at b tbl which buf (+ at seq)))
+                                          (set q (+ q 1)))))
+                                  (set took (+ input (- (sh-buffer-len buf)
+                                                        before)))))))))))))
             (set r (+ r 1))))
       (return took))))
 
@@ -1408,15 +1495,17 @@
             (set i (+ i 1))))
       (if (== ok 0)
         (return 0))
-      (let [^I32 rec-off (+ (+ st 6) (* input 2))
-            ^:mut ^I32 r 0]
-        (while (< r recs)
-          (do (let [^I32 rec (+ rec-off (* r 4))
-                    ^I32 seq (blob-u16 b rec)
-                    ^I32 which (blob-u16 b (+ rec 2))]
-                (sh-apply-at b tbl which buf (+ at seq)))
-              (set r (+ r 1)))))
-      (return input))))
+      (sh-mark-unsafe buf at (+ at input))
+      (let [^I32 before (sh-buffer-len buf)]
+        (let [^I32 rec-off (+ (+ st 6) (* input 2))
+              ^:mut ^I32 r 0]
+          (while (< r recs)
+            (do (let [^I32 rec (+ rec-off (* r 4))
+                      ^I32 seq (blob-u16 b rec)
+                      ^I32 which (blob-u16 b (+ rec 2))]
+                  (sh-apply-at b tbl which buf (+ at seq)))
+                (set r (+ r 1)))))
+        (return (+ input (- (sh-buffer-len buf) before)))))))
 
 (defn ^I32 sh-chain3 [^Blob b ^I32 tbl ^I32 st ^:mut ^Cells buf ^I32 at]
   (comment "ChainContextSubst, type 6 format 3: three lists of coverage")
@@ -1458,15 +1547,17 @@
                 (set i (+ i 1))))
           (if (== ok 0)
             (return 0))
-          (let [^I32 recs (blob-u16 b rec-off)
-                ^:mut ^I32 r 0]
-            (while (< r recs)
-              (do (let [^I32 rec (+ (+ rec-off 2) (* r 4))
-                        ^I32 seq (blob-u16 b rec)
-                        ^I32 which (blob-u16 b (+ rec 2))]
-                    (sh-apply-at b tbl which buf (+ at seq)))
-                  (set r (+ r 1)))))
-          (return input))))))
+          (sh-mark-unsafe buf (- at back) (+ (+ at input) ahead))
+          (let [^I32 before (sh-buffer-len buf)]
+            (let [^I32 recs (blob-u16 b rec-off)
+                  ^:mut ^I32 r 0]
+              (while (< r recs)
+                (do (let [^I32 rec (+ (+ rec-off 2) (* r 4))
+                          ^I32 seq (blob-u16 b rec)
+                          ^I32 which (blob-u16 b (+ rec 2))]
+                      (sh-apply-at b tbl which buf (+ at seq)))
+                    (set r (+ r 1)))))
+            (return (+ input (- (sh-buffer-len buf) before)))))))))
 
 (defn ^I32 sh-apply-at [^Blob b ^I32 tbl ^I32 idx ^:mut ^Cells buf ^I32 at]
   (comment "One lookup at one position. Answers how many glyphs of the buffer")
@@ -1640,6 +1731,7 @@
                     (if (== (blob-u16 b rec) g2)
                       (do (sh-apply-value b (+ rec 2) vf1 buf at)
                           (sh-apply-value b (+ (+ rec 2) w1) vf2 buf second)
+                          (sh-mark-unsafe buf at (+ second 1))
                           (set took 1)))))
                 (set i (+ i 1))))
           (if (== took 1)
@@ -1656,6 +1748,7 @@
           (let [^I32 rec (+ (+ st 16) (* (+ (* c1 n2) c2) (+ w1 w2)))]
             (sh-apply-value b rec vf1 buf at)
             (sh-apply-value b (+ rec w1) vf2 buf second))
+          (sh-mark-unsafe buf at (+ second 1))
           (if (> w2 0)
             (return (+ (- second at) 1)))
           (return (- second at))))))
@@ -1699,7 +1792,8 @@
                   ^I32 h (sh-hidden-at buf at)
                   ^I32 adv (sh-advance-at buf at)]
               (sh-set-row buf at g cl h adv x y))
-            (sh-set-attach buf at base 1))
+            (sh-set-attach buf at base 1)
+            (sh-mark-unsafe buf base (+ at 1)))
           (return 1))))))
 
 (defn ^I32 sh-mark-mark [^Blob b ^I32 flags ^I32 st ^:mut ^Cells buf ^I32 at]
@@ -1738,7 +1832,8 @@
                   ^I32 h (sh-hidden-at buf at)
                   ^I32 adv (sh-advance-at buf at)]
               (sh-set-row buf at g cl h adv x y))
-            (sh-set-attach buf at prev 1))
+            (sh-set-attach buf at prev 1)
+            (sh-mark-unsafe buf prev (+ at 1)))
           (return 1))))))
 
 (defn ^I32 sh-cursive [^Blob b ^I32 flags ^I32 st ^:mut ^Cells buf ^I32 at
@@ -1809,7 +1904,8 @@
                         ^I32 adv (sh-advance-at buf at)
                         ^I32 xo (sh-x-offset-at buf at)]
                     (sh-set-attach buf at j 2)
-                    (sh-set-row buf at g cl h adv xo (- ny ey)))))))))
+                    (sh-set-row buf at g cl h adv xo (- ny ey))))
+                (sh-mark-unsafe buf at (+ j 1)))))))
       (return 1))))
 
 (defn ^I32 sh-mark-lig [^Blob b ^I32 st ^:mut ^Cells buf ^I32 at]
@@ -1865,7 +1961,8 @@
                     ^I32 h (sh-hidden-at buf at)
                     ^I32 adv (sh-advance-at buf at)]
                 (sh-set-row buf at g cl h adv x y)
-                (sh-set-attach buf at lig 1))
+                (sh-set-attach buf at lig 1)
+                (sh-mark-unsafe buf lig (+ at 1)))
               (return 1))))))))
 
 (defn ^I32 sh-pos-context3 [^Blob b ^I32 tbl ^I32 st ^:mut ^Cells buf ^I32 at
@@ -1893,6 +1990,7 @@
                     ^I32 which (blob-u16 b (+ rec 2))]
                 (sh-pos-at b tbl which buf (+ at seq) rtl))
               (set r (+ r 1)))))
+      (sh-mark-unsafe buf at (+ at input))
       (return input))))
 
 (defn ^I32 sh-pos-chain1 [^Blob b ^I32 tbl ^I32 st ^:mut ^Cells buf ^I32 at
@@ -1943,7 +2041,9 @@
                                         (set ok 0))
                                       (set i (+ i 1))))))
                           (if (== ok 1)
-                            (do (let [^I32 recs (blob-u16 b rec-off)
+                            (do (sh-mark-unsafe buf (- at back)
+                                                (+ (+ at input) ahead))
+                                (let [^I32 recs (blob-u16 b rec-off)
                                       ^:mut ^I32 q 0]
                                   (while (< q recs)
                                     (do (let [^I32 rec (+ (+ rec-off 2) (* q 4))
@@ -1991,6 +2091,7 @@
                 (set i (+ i 1))))
           (if (== ok 0)
             (return 0))
+          (sh-mark-unsafe buf (- at back) (+ (+ at input) ahead))
           (let [^I32 recs (blob-u16 b rec-off)
                 ^:mut ^I32 r 0]
             (while (< r recs)
@@ -2211,7 +2312,9 @@
                                                           (set i (+ i 1))))))
                                               (if (== ok 1)
                                                 (let [^I32 made (blob-u16 b (+ (+ subst-off 2) (* ci 2)))]
-                                                  (cells-set buf (* at 11) made))))))
+                                                  (sh-mark-unsafe buf (- at back)
+                                                                  (+ (+ at 1) ahead))
+                                                  (cells-set buf (* at 12) made))))))
                                         (set at (- at 1))))))))))
                       (set j (+ j 1))))))
             (set p (+ p 1))))))
@@ -2247,7 +2350,7 @@
                 (sh-set-lig buf write li lc)
                 (set write (+ write 1)))))
           (set i (+ i 1))))
-    (cells-drop buf (* write 11)))
+    (cells-drop buf (* write 12)))
   (return 0))
 
 (defn ^I32 sh-reverse [^:mut ^Cells buf]
@@ -2255,6 +2358,11 @@
   (comment "logical order -- the lookups are written that way -- and reversed")
   (comment "at the very end, which is what `hb-shape` prints and what a")
   (comment "renderer draws.")
+  (comment "")
+  (comment "ONLY WHAT SURVIVES THE REVERSAL IS SWAPPED. The mask and the")
+  (comment "attachment are spent by now -- GSUB is over and the offsets have")
+  (comment "been summed -- but the unsafe flag is an ANSWER, and it belongs")
+  (comment "to its glyph wherever the glyph ends up.")
   (let [^I32 n (sh-buffer-len buf)
         ^:mut ^I32 i 0]
     (while (< i (quot n 2))
@@ -2274,11 +2382,15 @@
             (let [^I32 lia (sh-lig-id buf i)
                   ^I32 lca (sh-lig-comp buf i)
                   ^I32 lib (sh-lig-id buf j)
-                  ^I32 lcb (sh-lig-comp buf j)]
+                  ^I32 lcb (sh-lig-comp buf j)
+                  ^I32 ua (sh-unsafe-at buf i)
+                  ^I32 ub (sh-unsafe-at buf j)]
               (sh-set-row buf i gb cb hb ab xb yb)
               (sh-set-lig buf i lib lcb)
+              (sh-set-unsafe buf i ub)
               (sh-set-row buf j ga ca ha aa xa ya)
-              (sh-set-lig buf j lia lca)))
+              (sh-set-lig buf j lia lca)
+              (sh-set-unsafe buf j ua)))
           (set i (+ i 1)))))
   (return 0))
 
@@ -2306,7 +2418,8 @@
             (cells-push buf 0)
             (cells-push buf 0)
             (cells-push buf 0)
-            (cells-push buf 1))
+            (cells-push buf 1)
+            (cells-push buf 0))
           (set i (+ i 1)))))
   ;; A JOINING SCRIPT NEEDS A DIFFERENT PLAN AND A MASK PER GLYPH. The
   ;; joining actions are computed over the CHARACTERS, before any
@@ -2321,7 +2434,9 @@
                   (if (< cl (cells-len work))
                     (let [^I32 a (cells-at work cl)]
                       (sh-set-mask buf ji (+ (sh-mask-global)
-                                             (sh-mask-for-action a))))))
+                                             (sh-mask-for-action (rem a 8))))
+                      (if (>= a 8)
+                        (sh-set-unsafe buf ji 1)))))
                 (set ji (+ ji 1)))))))
   (let [^I32 gsub (sh-table b (sh-tag-gsub))]
     (if (== script (sh-tag-arab))
@@ -2350,6 +2465,86 @@
   (return 0))
 
 ;; ------------------------------------------------------------- the probe
+
+;; ------------------------------------------------------------- the slice
+;;
+;; SHAPE ONCE PER PARAGRAPH, SLICE PER LINE. A line breaker that reshaped each
+;; candidate line would shape the same text once per break it tried, and would
+;; be wrong as well as slow: a shaped run is not the concatenation of its
+;; halves. So a line takes a slice of the shaped paragraph, and the flag says
+;; where that is allowed.
+
+(defn ^:pub ^I32 sh-cut-safe [^Cells buf ^I32 cluster]
+  (comment "May the text be cut in front of this cluster? 1 yes, 0 no.")
+  (comment "")
+  (comment "TWO WAYS TO ANSWER NO, and they are different questions wearing")
+  (comment "one answer. The cut may land INSIDE a cluster -- between a letter")
+  (comment "and its accent, or inside a ligature -- in which case it is not a")
+  (comment "boundary at all and no glyph carries that cluster. Or it may be a")
+  (comment "boundary a lookup reached across, which is the flag.")
+  (let [^I32 n (sh-buffer-len buf)
+        ^:mut ^I32 i 0
+        ^:mut ^I32 found 0
+        ^:mut ^I32 unsafe 0]
+    (if (== cluster 0)
+      (return 1))
+    (while (< i n)
+      (do (if (== (sh-cluster-at buf i) cluster)
+            (do (set found 1)
+                (if (== (sh-unsafe-at buf i) 1)
+                  (set unsafe 1))))
+          (set i (+ i 1))))
+    (if (== found 0)
+      (return 0))
+    (if (== unsafe 1)
+      (return 0))
+    (return 1)))
+
+(defn ^:pub ^I32 sh-slice-first [^Cells buf ^I32 from ^I32 to]
+  (comment "The first glyph of the slice that covers clusters `from` up to")
+  (comment "`to`, or -1 when the slice is empty. The glyphs of one run of one")
+  (comment "direction are contiguous whichever way they are ordered, which is")
+  (comment "why a slice is a RANGE rather than a list.")
+  (let [^I32 n (sh-buffer-len buf)
+        ^:mut ^I32 i 0
+        ^:mut ^I32 found -1]
+    (while (< i n)
+      (do (let [^I32 c (sh-cluster-at buf i)]
+            (if (>= c from)
+              (if (< c to)
+                (if (== found -1)
+                  (set found i)))))
+          (set i (+ i 1))))
+    (return found)))
+
+(defn ^:pub ^I32 sh-slice-last [^Cells buf ^I32 from ^I32 to]
+  (comment "One past the last glyph of the slice, or -1 when it is empty.")
+  (let [^I32 n (sh-buffer-len buf)
+        ^:mut ^I32 i 0
+        ^:mut ^I32 found -1]
+    (while (< i n)
+      (do (let [^I32 c (sh-cluster-at buf i)]
+            (if (>= c from)
+              (if (< c to)
+                (set found (+ i 1)))))
+          (set i (+ i 1))))
+    (return found)))
+
+(defn ^:pub ^I32 sh-slice-width [^Cells buf ^I32 from ^I32 to]
+  (comment "What the slice measures, in font units: the advances of its")
+  (comment "glyphs. The OFFSETS are not in it -- a mark sits where its base")
+  (comment "puts it and moves no pen -- which is why this adds one field and")
+  (comment "not three.")
+  (let [^I32 first (sh-slice-first buf from to)
+        ^I32 last (sh-slice-last buf from to)
+        ^:mut ^I32 w 0]
+    (if (< first 0)
+      (return 0))
+    (let [^:mut ^I32 i first]
+      (while (< i last)
+        (do (set w (+ w (sh-advance-at buf i)))
+            (set i (+ i 1)))))
+    (return w)))
 
 (defn ^I32 sh-probe-cp [^I32 i]
   (comment "A sweep with a letter, a precomposed vowel, the same vowel")
@@ -2409,6 +2604,7 @@
             (while (< gk gn)
               (do (set acc (+ (* acc 31) (+ (sh-glyph-at buf gk) 1)))
                   (set acc (+ (* acc 31) (+ (sh-cluster-at buf gk) 1)))
+                  (set acc (+ (* acc 31) (+ (sh-unsafe-at buf gk) 1)))
                   (set gk (+ gk 1)))))
           (set d (+ d 1))))
     (return acc)))

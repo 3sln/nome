@@ -160,7 +160,7 @@ func harfbuzz(font string, dir string, key string, rows []caseRow) ([][]int32,
 	}
 	f.Close()
 
-	args := []string{"--no-glyph-names",
+	args := []string{"--no-glyph-names", "--show-flags",
 		"--script=" + first.script, "--language=" + first.lang,
 		"--text-file=" + path, font}
 	if first.features != "-" {
@@ -184,9 +184,16 @@ func harfbuzz(font string, dir string, key string, rows []caseRow) ([][]int32,
 			continue
 		}
 		for _, w := range strings.Split(s, "|") {
-			// `glyph=cluster[@xoffset,yoffset]+advance`, with the offsets
-			// printed only when they are not zero. The cluster is an index
-			// into the input CODE POINTS, which is what nome counts in too.
+			// `glyph=cluster[@xoffset,yoffset]+advance[#flags]`, with the
+			// offsets printed only when they are not zero. The cluster is an
+			// index into the input CODE POINTS, which is what nome counts in
+			// too, and `#1` is UNSAFE TO BREAK: shaping the text split in
+			// front of this glyph would not give what shaping the whole gives.
+			unsafe := "0"
+			if head, tail, has := strings.Cut(w, "#"); has {
+				w = head
+				unsafe = tail
+			}
 			g, rest, ok := strings.Cut(w, "=")
 			if !ok {
 				return nil, fmt.Errorf("hb-shape said %q", line)
@@ -200,24 +207,25 @@ func harfbuzz(font string, dir string, key string, rows []caseRow) ([][]int32,
 				cl = head
 				xo, yo, _ = strings.Cut(tail, ",")
 			}
-			var five [5]int32
-			for k, field := range []string{g, cl, rest, xo, yo} {
+			var six [6]int32
+			for k, field := range []string{g, cl, rest, xo, yo, unsafe} {
 				v, err := strconv.Atoi(field)
 				if err != nil {
 					return nil, fmt.Errorf("hb-shape said %q", line)
 				}
-				five[k] = int32(v)
+				six[k] = int32(v)
 			}
-			answers[i] = append(answers[i], five[0], five[1], five[2],
-				five[3], five[4])
+			answers[i] = append(answers[i], six[0], six[1], six[2],
+				six[3], six[4], six[5])
 		}
 	}
 	return answers, nil
 }
 
-// show prints a buffer as `glyph=cluster+advance@x,y`, five numbers a glyph,
-// which is what both sides are compared as.
-func show(v []int32) string {
+// show5 is show without the flag, for comparing a slice with a reshape --
+// the flag is not expected to survive a cut, because the lookup that set it
+// is exactly the one the cut removed.
+func show5(v []int32) string {
 	var parts []string
 	for i := 0; i+4 < len(v); i += 5 {
 		parts = append(parts, fmt.Sprintf("%d=%d+%d@%d,%d", v[i], v[i+1],
@@ -226,10 +234,21 @@ func show(v []int32) string {
 	return strings.Join(parts, " ")
 }
 
+// show prints a buffer as `glyph=cluster+advance@x,y#unsafe`, six numbers a
+// glyph, which is what both sides are compared as.
+func show(v []int32) string {
+	var parts []string
+	for i := 0; i+5 < len(v); i += 6 {
+		parts = append(parts, fmt.Sprintf("%d=%d+%d@%d,%d#%d", v[i], v[i+1],
+			v[i+2], v[i+3], v[i+4], v[i+5]))
+	}
+	return strings.Join(parts, " ")
+}
+
 func main() {
 	repo := os.Args[1]
 	verbose := len(os.Args) > 3 && os.Args[3] == "-v"
-	pass, fail := 0, 0
+	pass, fail, cuts, held := 0, 0, 0, 0
 	var shown []string
 	note := func(what string) {
 		fail++
@@ -264,6 +283,11 @@ func main() {
 	}
 
 	want := port.NewCells()
+	lbuf, lnorm, lwork, lplan := port.NewCells(), port.NewCells(),
+		port.NewCells(), port.NewCells()
+	rbuf, rnorm, rwork, rplan := port.NewCells(), port.NewCells(),
+		port.NewCells(), port.NewCells()
+	half := port.NewCells()
 	buf, norm, work, plan := port.NewCells(), port.NewCells(),
 		port.NewCells(), port.NewCells()
 	gsub := shape.ShTable(blob, shape.ShTagGsub())
@@ -510,7 +534,8 @@ func main() {
 			for j := int32(0); j < shape.ShBufferLen(buf); j++ {
 				got = append(got, shape.ShGlyphAt(buf, j),
 					shape.ShClusterAt(buf, j), shape.ShAdvanceAt(buf, j),
-					shape.ShXOffsetAt(buf, j), shape.ShYOffsetAt(buf, j))
+					shape.ShXOffsetAt(buf, j), shape.ShYOffsetAt(buf, j),
+					shape.ShUnsafeAt(buf, j))
 			}
 			if show(got) != show(theirs[i]) {
 				note(fmt.Sprintf("%s (line %d): %s, HarfBuzz says %s",
@@ -518,9 +543,88 @@ func main() {
 				continue
 			}
 			pass++
+
+			// SHAPE ONCE, SLICE PER LINE -- and the flag says where that is
+			// allowed. So for every cut the shaper calls SAFE, shaping the
+			// two halves has to give what slicing the whole gives; that is
+			// what the flag MEANS, and it is checked rather than assumed.
+			for k := int32(1); k < int32(len(row.cps)); k++ {
+				if shape.ShCutSafe(buf, k) != 1 {
+					held++
+					continue
+				}
+				fill := func(cells *port.Cells, from, to int) {
+					port.CellsDrop(cells, 0)
+					for _, cp := range row.cps[from:to] {
+						port.CellsPush(cells, cp)
+					}
+				}
+				fill(half, 0, int(k))
+				shape.ShShape(blob, half, otScript(row.script), tag(row.lang),
+					want, lbuf, lnorm, lwork, lplan, rtl)
+				var left []int32
+				for j := int32(0); j < shape.ShBufferLen(lbuf); j++ {
+					left = append(left, shape.ShGlyphAt(lbuf, j),
+						shape.ShClusterAt(lbuf, j), shape.ShAdvanceAt(lbuf, j),
+						shape.ShXOffsetAt(lbuf, j), shape.ShYOffsetAt(lbuf, j))
+				}
+				fill(half, int(k), len(row.cps))
+				shape.ShShape(blob, half, otScript(row.script), tag(row.lang),
+					want, rbuf, rnorm, rwork, rplan, rtl)
+				var right []int32
+				for j := int32(0); j < shape.ShBufferLen(rbuf); j++ {
+					right = append(right, shape.ShGlyphAt(rbuf, j),
+						shape.ShClusterAt(rbuf, j)+k,
+						shape.ShAdvanceAt(rbuf, j),
+						shape.ShXOffsetAt(rbuf, j), shape.ShYOffsetAt(rbuf, j))
+				}
+				// the whole, split by cluster and keeping the order it has:
+				// a right-to-left run puts the later clusters first and the
+				// two halves are each ordered the same way.
+				var lo, hi []int32
+				for j := 0; j+5 < len(got); j += 6 {
+					five := got[j : j+5 : j+5]
+					if five[1] < k {
+						lo = append(lo, five...)
+					} else {
+						hi = append(hi, five...)
+					}
+				}
+				if show5(lo) != show5(left) || show5(hi) != show5(right) {
+					note(fmt.Sprintf("%s (line %d): a safe cut at %d does not "+
+						"slice -- whole %s | %s, halves %s | %s", row.name,
+						row.line, k, show5(lo), show5(hi), show5(left),
+						show5(right)))
+					continue
+				}
+				// and the slice's WIDTH, which is what a line breaker asks
+				// for -- computed here by adding up the halves the long way,
+				// so `sh-slice-first`, `sh-slice-last` and the advances are
+				// checked against something that did not use them.
+				sum := func(v []int32) int32 {
+					var w int32
+					for j := 2; j < len(v); j += 5 {
+						w += v[j]
+					}
+					return w
+				}
+				n := int32(len(row.cps))
+				if shape.ShSliceWidth(buf, 0, k) != sum(lo) ||
+					shape.ShSliceWidth(buf, k, n) != sum(hi) {
+					note(fmt.Sprintf("%s (line %d): the slice at %d measures "+
+						"%d and %d, the glyphs measure %d and %d", row.name,
+						row.line, k, shape.ShSliceWidth(buf, 0, k),
+						shape.ShSliceWidth(buf, k, n), sum(lo), sum(hi)))
+					continue
+				}
+				cuts++
+				pass += 2
+			}
 		}
 	}
 	fmt.Printf("  %d cases against hb-shape\n", len(rows))
+	fmt.Printf("  %d safe cuts sliced and reshaped, %d the flag held back\n",
+		cuts, held)
 	if len(rows) < 20 {
 		fmt.Printf("  FAIL only %d cases\n", len(rows))
 		fail++

@@ -677,6 +677,14 @@ pub fn sh_arabic_joining(cps: &mut crate::port::Cells, mut actions: &mut crate::
     // takes, or 7 for none. A transparent character -- a mark -- takes
     // none and does not advance the machine, which is what lets a
     // vowel sit between two letters without breaking their join.
+    // 
+    // PLUS 8 WHEN THE TEXT MAY NOT BE SPLIT IN FRONT OF IT. An entry
+    // that rewrites the PREVIOUS character makes the boundary between
+    // the two unsafe -- the letter before only became `initial` because
+    // of this one, so shaping the two halves separately would give two
+    // isolated letters. It rides in the same cell because the action is
+    // the reason for it: 0 to 7 is the form, 8 to 15 is the form and a
+    // boundary that cannot be cut.
     let n: i32 = crate::port::cells_len(cps);
     let mut i: i32 = 0;
     crate::port::cells_drop(actions, 0);
@@ -696,10 +704,17 @@ pub fn sh_arabic_joining(cps: &mut crate::port::Cells, mut actions: &mut crate::
             let nx: i32 = sh_join_entry(state, col, 2);
             if pa != 7 {
                 if prev >= 0 {
-                    crate::port::cells_set(actions, prev, pa);
+                    crate::port::cells_set(actions, prev, pa + (8 * (crate::port::cells_at(actions, prev) / 8)));
+                    let mut u: i32 = prev + 1;
+                    while u <= k {
+                        if crate::port::cells_at(actions, u) < 8 {
+                            crate::port::cells_set(actions, u, crate::port::cells_at(actions, u) + 8);
+                        }
+                        u += 1;
+                    }
                 }
             }
-            crate::port::cells_set(actions, k, ca);
+            crate::port::cells_set(actions, k, ca + (8 * (crate::port::cells_at(actions, k) / 8)));
             prev = k;
             state = nx;
         }
@@ -933,41 +948,41 @@ pub fn sh_plan_arabic(b: &[u8], tbl: i32, lang: i32, want: &mut crate::port::Cel
     return 0;
 }
 pub fn sh_buffer_len(buf: &mut crate::port::Cells) -> i32 {
-    return crate::port::cells_len(buf) / 11;
+    return crate::port::cells_len(buf) / 12;
 }
 pub fn sh_glyph_at(buf: &mut crate::port::Cells, i: i32) -> i32 {
-    return crate::port::cells_at(buf, i * 11);
+    return crate::port::cells_at(buf, i * 12);
 }
 pub fn sh_cluster_at(buf: &mut crate::port::Cells, i: i32) -> i32 {
-    return crate::port::cells_at(buf, (i * 11) + 1);
+    return crate::port::cells_at(buf, (i * 12) + 1);
 }
 pub fn sh_hidden_at(buf: &mut crate::port::Cells, i: i32) -> i32 {
     // 1 when the character this glyph came from was
     // Default_Ignorable_Code_Point and the shaper must not draw it.
-    return crate::port::cells_at(buf, (i * 11) + 2);
+    return crate::port::cells_at(buf, (i * 12) + 2);
 }
 pub fn sh_advance_at(buf: &mut crate::port::Cells, i: i32) -> i32 {
-    return crate::port::cells_at(buf, (i * 11) + 3);
+    return crate::port::cells_at(buf, (i * 12) + 3);
 }
 pub fn sh_x_offset_at(buf: &mut crate::port::Cells, i: i32) -> i32 {
-    return crate::port::cells_at(buf, (i * 11) + 4);
+    return crate::port::cells_at(buf, (i * 12) + 4);
 }
 pub fn sh_y_offset_at(buf: &mut crate::port::Cells, i: i32) -> i32 {
-    return crate::port::cells_at(buf, (i * 11) + 5);
+    return crate::port::cells_at(buf, (i * 12) + 5);
 }
 pub fn sh_attach_type(buf: &mut crate::port::Cells, i: i32) -> i32 {
     // 0 nothing, 1 a mark on what it hangs from, 2 a cursive join.
-    return crate::port::cells_at(buf, (i * 11) + 7);
+    return crate::port::cells_at(buf, (i * 12) + 7);
 }
 pub fn sh_lig_id(buf: &mut crate::port::Cells, i: i32) -> i32 {
     // Which ligature this glyph belongs to, or 0. A mark that was
     // SWALLOWED by a ligature keeps the id and the component number of
     // the place it was, which is the only way a later lookup can know
     // which half of an `fi` an accent belongs over.
-    return crate::port::cells_at(buf, (i * 11) + 8);
+    return crate::port::cells_at(buf, (i * 12) + 8);
 }
 pub fn sh_lig_comp(buf: &mut crate::port::Cells, i: i32) -> i32 {
-    return crate::port::cells_at(buf, (i * 11) + 9);
+    return crate::port::cells_at(buf, (i * 12) + 9);
 }
 pub fn sh_mask_at(buf: &mut crate::port::Cells, i: i32) -> i32 {
     // WHICH FEATURES APPLY TO THIS GLYPH. For most text the answer is
@@ -975,37 +990,107 @@ pub fn sh_mask_at(buf: &mut crate::port::Cells, i: i32) -> i32 {
     // the field exists: `init` must apply to the first letter of a word
     // and `fina` to the last, and a lookup cannot be told that by a
     // plan that runs every lookup over every glyph.
-    return crate::port::cells_at(buf, (i * 11) + 10);
+    return crate::port::cells_at(buf, (i * 12) + 10);
 }
 pub fn sh_attached_to(buf: &mut crate::port::Cells, i: i32) -> i32 {
     // The glyph this one is attached to, or -1. A mark lookup records
     // it and the ANCHOR DIFFERENCE, and the offsets are added up at the
     // end -- because a mark on a mark on a base has to inherit both,
     // and the pen has moved in between.
-    return crate::port::cells_at(buf, (i * 11) + 6);
+    return crate::port::cells_at(buf, (i * 12) + 6);
 }
 pub(crate) fn sh_set_row(mut buf: &mut crate::port::Cells, i: i32, g: i32, cl: i32, h: i32, adv: i32, xo: i32, yo: i32) -> i32 {
     // Everything but the attachment, which only a mark lookup writes.
-    crate::port::cells_set(buf, i * 11, g);
-    crate::port::cells_set(buf, (i * 11) + 1, cl);
-    crate::port::cells_set(buf, (i * 11) + 2, h);
-    crate::port::cells_set(buf, (i * 11) + 3, adv);
-    crate::port::cells_set(buf, (i * 11) + 4, xo);
-    crate::port::cells_set(buf, (i * 11) + 5, yo);
+    crate::port::cells_set(buf, i * 12, g);
+    crate::port::cells_set(buf, (i * 12) + 1, cl);
+    crate::port::cells_set(buf, (i * 12) + 2, h);
+    crate::port::cells_set(buf, (i * 12) + 3, adv);
+    crate::port::cells_set(buf, (i * 12) + 4, xo);
+    crate::port::cells_set(buf, (i * 12) + 5, yo);
     return 0;
 }
 pub(crate) fn sh_set_attach(mut buf: &mut crate::port::Cells, i: i32, parent: i32, kind: i32) -> i32 {
-    crate::port::cells_set(buf, (i * 11) + 6, parent);
-    crate::port::cells_set(buf, (i * 11) + 7, kind);
+    crate::port::cells_set(buf, (i * 12) + 6, parent);
+    crate::port::cells_set(buf, (i * 12) + 7, kind);
     return 0;
 }
 pub(crate) fn sh_set_lig(mut buf: &mut crate::port::Cells, i: i32, id: i32, comp: i32) -> i32 {
-    crate::port::cells_set(buf, (i * 11) + 8, id);
-    crate::port::cells_set(buf, (i * 11) + 9, comp);
+    crate::port::cells_set(buf, (i * 12) + 8, id);
+    crate::port::cells_set(buf, (i * 12) + 9, comp);
     return 0;
 }
 pub(crate) fn sh_set_mask(mut buf: &mut crate::port::Cells, i: i32, mask: i32) -> i32 {
-    crate::port::cells_set(buf, (i * 11) + 10, mask);
+    crate::port::cells_set(buf, (i * 12) + 10, mask);
+    return 0;
+}
+pub fn sh_unsafe_at(buf: &mut crate::port::Cells, i: i32) -> i32 {
+    // 1 when SPLITTING THE TEXT IN FRONT OF THIS GLYPH and shaping the
+    // two halves would not give what shaping the whole gives -- because
+    // a kern, a ligature or a joining form spans the boundary.
+    // 
+    // This is what makes shaping once per paragraph correct rather than
+    // merely fast: a line takes a SLICE of the shaped run, and a line
+    // breaker that lands on one of these has to reshape that stretch
+    // instead. HarfBuzz calls it `unsafe-to-break` and reports it per
+    // glyph, which is how the gate can compare it.
+    // 
+    // NEVER THE FIRST GLYPH: the break in front of everything is the
+    // start of the text, and no lookup spans that.
+    return crate::port::cells_at(buf, (i * 12) + 11);
+}
+pub(crate) fn sh_set_unsafe(mut buf: &mut crate::port::Cells, i: i32, v: i32) -> i32 {
+    crate::port::cells_set(buf, (i * 12) + 11, v);
+    return 0;
+}
+pub(crate) fn sh_mark_unsafe(mut buf: &mut crate::port::Cells, from: i32, to: i32) -> i32 {
+    // A lookup matched over `from` to `to` exclusive, so every boundary
+    // INSIDE that range is unsafe. The one in front of `from` is not:
+    // the match would still be there if the text started here.
+    // 
+    // A BOUNDARY IS BETWEEN CLUSTERS, NOT BETWEEN GLYPHS, which is the
+    // whole of the subtlety. A mark lookup matches a base and its mark,
+    // and they are ONE cluster -- there is no break between them to
+    // make unsafe, so nothing is flagged. A kern matches two letters,
+    // which are two clusters, and the second one's glyphs are flagged.
+    // 
+    // THE FIRST GLYPH IS NOT A SPECIAL CASE, it is a consequence: its
+    // cluster IS the head, so the same comparison excludes it, and a
+    // loop that started one later would be saying it twice.
+    // 
+    // AND THE FLAG IS PER CLUSTER, so it goes on every glyph of one,
+    // including the ones past the end of the match -- a decomposed
+    // letter is several glyphs of one cluster and they answer alike.
+    let n: i32 = sh_buffer_len(buf);
+    let head: i32 = sh_cluster_at(buf, from);
+    let mut i: i32 = from;
+    while i < to {
+        if i < n {
+            if sh_cluster_at(buf, i) != head {
+                sh_set_unsafe(buf, i, 1);
+            }
+        }
+        i += 1;
+    }
+    if to < n {
+        if to > (from + 1) {
+            let tail: i32 = sh_cluster_at(buf, to - 1);
+            let mut j: i32 = to;
+            let mut going: i32 = 1;
+            if sh_unsafe_at(buf, to - 1) == 0 {
+                going = 0;
+            }
+            while going == 1 {
+                if j >= n {
+                    going = 0;
+                } else if sh_cluster_at(buf, j) == tail {
+                    sh_set_unsafe(buf, j, 1);
+                    j += 1;
+                } else {
+                    going = 0;
+                }
+            }
+        }
+    }
     return 0;
 }
 pub(crate) fn sh_props(cp: i32) -> i32 {
@@ -1568,9 +1653,9 @@ pub(crate) fn sh_lookup_at(b: &[u8], tbl: i32, idx: i32) -> i32 {
 }
 pub(crate) fn sh_copy_row(mut buf: &mut crate::port::Cells, to: i32, from: i32) -> i32 {
     let mut f: i32 = 0;
-    while f < 11 {
-        let v: i32 = crate::port::cells_at(buf, (from * 11) + f);
-        crate::port::cells_set(buf, (to * 11) + f, v);
+    while f < 12 {
+        let v: i32 = crate::port::cells_at(buf, (from * 12) + f);
+        crate::port::cells_set(buf, (to * 12) + f, v);
         f += 1;
     }
     return 0;
@@ -1617,7 +1702,7 @@ pub(crate) fn sh_merge_clusters(mut buf: &mut crate::port::Cells, from: i32, to:
     }
     i = start;
     while i < end {
-        crate::port::cells_set(buf, (i * 11) + 1, low);
+        crate::port::cells_set(buf, (i * 12) + 1, low);
         i += 1;
     }
     return 0;
@@ -1670,7 +1755,8 @@ pub(crate) fn sh_ligature(b: &[u8], flags: i32, st: i32, mut buf: &mut crate::po
             }
             if ok == 1 {
                 sh_merge_clusters(buf, at, p + 1);
-                crate::port::cells_set(buf, at * 11, made);
+                sh_mark_unsafe(buf, at, p + 1);
+                crate::port::cells_set(buf, at * 12, made);
                 sh_set_lig(buf, at, at + 1, 0);
                 let mut src: i32 = at + 1;
                 let mut dst: i32 = at + 1;
@@ -1693,7 +1779,7 @@ pub(crate) fn sh_ligature(b: &[u8], flags: i32, st: i32, mut buf: &mut crate::po
                     src += 1;
                     dst += 1;
                 }
-                crate::port::cells_drop(buf, dst * 11);
+                crate::port::cells_drop(buf, dst * 12);
                 took = 1;
             }
         }
@@ -1723,7 +1809,7 @@ pub(crate) fn sh_single_subst(b: &[u8], st: i32, mut buf: &mut crate::port::Cell
     if made < 0 {
         return 0;
     }
-    crate::port::cells_set(buf, at * 11, made);
+    crate::port::cells_set(buf, at * 12, made);
     return 1;
 }
 pub(crate) fn sh_alternate_subst(b: &[u8], st: i32, mut buf: &mut crate::port::Cells, at: i32) -> i32 {
@@ -1740,7 +1826,7 @@ pub(crate) fn sh_alternate_subst(b: &[u8], st: i32, mut buf: &mut crate::port::C
     if crate::port::blob_u16(b, set_off) == 0 {
         return 0;
     }
-    crate::port::cells_set(buf, at * 11, crate::port::blob_u16(b, set_off + 2));
+    crate::port::cells_set(buf, at * 12, crate::port::blob_u16(b, set_off + 2));
     return 1;
 }
 pub(crate) fn sh_multiple_subst(b: &[u8], st: i32, mut buf: &mut crate::port::Cells, at: i32) -> i32 {
@@ -1762,19 +1848,20 @@ pub(crate) fn sh_multiple_subst(b: &[u8], st: i32, mut buf: &mut crate::port::Ce
     let cl: i32 = sh_cluster_at(buf, at);
     let h: i32 = sh_hidden_at(buf, at);
     let msk: i32 = sh_mask_at(buf, at);
+    let uns: i32 = sh_unsafe_at(buf, at);
     if count == 0 {
         let mut gone: i32 = at + 1;
         while gone < n {
             sh_copy_row(buf, gone - 1, gone);
             gone += 1;
         }
-        crate::port::cells_drop(buf, (n - 1) * 11);
+        crate::port::cells_drop(buf, (n - 1) * 12);
         return 0;
     }
     let mut grow: i32 = 0;
     while grow < (count - 1) {
         let mut f: i32 = 0;
-        while f < 11 {
+        while f < 12 {
             crate::port::cells_push(buf, 0);
             f += 1;
         }
@@ -1792,6 +1879,7 @@ pub(crate) fn sh_multiple_subst(b: &[u8], st: i32, mut buf: &mut crate::port::Ce
         sh_set_attach(buf, at + fill, -1, 0);
         sh_set_lig(buf, at + fill, 0, 0);
         sh_set_mask(buf, at + fill, msk);
+        sh_set_unsafe(buf, at + fill, uns);
         fill += 1;
     }
     return count;
@@ -1851,6 +1939,8 @@ pub(crate) fn sh_chain1(b: &[u8], tbl: i32, st: i32, mut buf: &mut crate::port::
                 }
             }
             if ok == 1 {
+                sh_mark_unsafe(buf, at - back, (at + input) + ahead);
+                let before: i32 = sh_buffer_len(buf);
                 let recs: i32 = crate::port::blob_u16(b, rec_off);
                 let mut q: i32 = 0;
                 while q < recs {
@@ -1860,7 +1950,7 @@ pub(crate) fn sh_chain1(b: &[u8], tbl: i32, st: i32, mut buf: &mut crate::port::
                     sh_apply_at(b, tbl, which, buf, at + seq);
                     q += 1;
                 }
-                took = input;
+                took = input + (sh_buffer_len(buf) - before);
             }
         }
         r += 1;
@@ -1890,6 +1980,8 @@ pub(crate) fn sh_context3(b: &[u8], tbl: i32, st: i32, mut buf: &mut crate::port
     if ok == 0 {
         return 0;
     }
+    sh_mark_unsafe(buf, at, at + input);
+    let before: i32 = sh_buffer_len(buf);
     let rec_off: i32 = (st + 6) + (input * 2);
     let mut r: i32 = 0;
     while r < recs {
@@ -1899,7 +1991,7 @@ pub(crate) fn sh_context3(b: &[u8], tbl: i32, st: i32, mut buf: &mut crate::port
         sh_apply_at(b, tbl, which, buf, at + seq);
         r += 1;
     }
-    return input;
+    return input + (sh_buffer_len(buf) - before);
 }
 pub(crate) fn sh_chain3(b: &[u8], tbl: i32, st: i32, mut buf: &mut crate::port::Cells, at: i32) -> i32 {
     // ChainContextSubst, type 6 format 3: three lists of coverage
@@ -1948,6 +2040,8 @@ pub(crate) fn sh_chain3(b: &[u8], tbl: i32, st: i32, mut buf: &mut crate::port::
     if ok == 0 {
         return 0;
     }
+    sh_mark_unsafe(buf, at - back, (at + input) + ahead);
+    let before: i32 = sh_buffer_len(buf);
     let recs: i32 = crate::port::blob_u16(b, rec_off);
     let mut r: i32 = 0;
     while r < recs {
@@ -1957,7 +2051,7 @@ pub(crate) fn sh_chain3(b: &[u8], tbl: i32, st: i32, mut buf: &mut crate::port::
         sh_apply_at(b, tbl, which, buf, at + seq);
         r += 1;
     }
-    return input;
+    return input + (sh_buffer_len(buf) - before);
 }
 pub(crate) fn sh_apply_at(b: &[u8], tbl: i32, idx: i32, mut buf: &mut crate::port::Cells, at: i32) -> i32 {
     // One lookup at one position. Answers how many glyphs of the buffer
@@ -2148,6 +2242,7 @@ pub(crate) fn sh_pair_pos(b: &[u8], flags: i32, st: i32, mut buf: &mut crate::po
                 if crate::port::blob_u16(b, rec) == g2 {
                     sh_apply_value(b, rec + 2, vf1, buf, at);
                     sh_apply_value(b, (rec + 2) + w1, vf2, buf, second);
+                    sh_mark_unsafe(buf, at, second + 1);
                     took = 1;
                 }
             }
@@ -2170,6 +2265,7 @@ pub(crate) fn sh_pair_pos(b: &[u8], flags: i32, st: i32, mut buf: &mut crate::po
         let rec: i32 = (st + 16) + (((c1 * n2) + c2) * (w1 + w2));
         sh_apply_value(b, rec, vf1, buf, at);
         sh_apply_value(b, rec + w1, vf2, buf, second);
+        sh_mark_unsafe(buf, at, second + 1);
         if w2 > 0 {
             return (second - at) + 1;
         }
@@ -2219,6 +2315,7 @@ pub(crate) fn sh_mark_base(b: &[u8], st: i32, mut buf: &mut crate::port::Cells, 
     let adv: i32 = sh_advance_at(buf, at);
     sh_set_row(buf, at, g, cl, h, adv, x, y);
     sh_set_attach(buf, at, base, 1);
+    sh_mark_unsafe(buf, base, at + 1);
     return 1;
 }
 pub(crate) fn sh_mark_mark(b: &[u8], flags: i32, st: i32, mut buf: &mut crate::port::Cells, at: i32) -> i32 {
@@ -2262,6 +2359,7 @@ pub(crate) fn sh_mark_mark(b: &[u8], flags: i32, st: i32, mut buf: &mut crate::p
     let adv: i32 = sh_advance_at(buf, at);
     sh_set_row(buf, at, g, cl, h, adv, x, y);
     sh_set_attach(buf, at, prev, 1);
+    sh_mark_unsafe(buf, prev, at + 1);
     return 1;
 }
 pub(crate) fn sh_cursive(b: &[u8], flags: i32, st: i32, mut buf: &mut crate::port::Cells, at: i32, rtl: i32) -> i32 {
@@ -2337,6 +2435,7 @@ pub(crate) fn sh_cursive(b: &[u8], flags: i32, st: i32, mut buf: &mut crate::por
         sh_set_attach(buf, at, j, 2);
         sh_set_row(buf, at, g, cl, h, adv, xo, ny - ey);
     }
+    sh_mark_unsafe(buf, at, j + 1);
     return 1;
 }
 pub(crate) fn sh_mark_lig(b: &[u8], st: i32, mut buf: &mut crate::port::Cells, at: i32) -> i32 {
@@ -2399,6 +2498,7 @@ pub(crate) fn sh_mark_lig(b: &[u8], st: i32, mut buf: &mut crate::port::Cells, a
     let adv: i32 = sh_advance_at(buf, at);
     sh_set_row(buf, at, g, cl, h, adv, x, y);
     sh_set_attach(buf, at, lig, 1);
+    sh_mark_unsafe(buf, lig, at + 1);
     return 1;
 }
 pub(crate) fn sh_pos_context3(b: &[u8], tbl: i32, st: i32, mut buf: &mut crate::port::Cells, at: i32, rtl: i32) -> i32 {
@@ -2430,6 +2530,7 @@ pub(crate) fn sh_pos_context3(b: &[u8], tbl: i32, st: i32, mut buf: &mut crate::
         sh_pos_at(b, tbl, which, buf, at + seq, rtl);
         r += 1;
     }
+    sh_mark_unsafe(buf, at, at + input);
     return input;
 }
 pub(crate) fn sh_pos_chain1(b: &[u8], tbl: i32, st: i32, mut buf: &mut crate::port::Cells, at: i32, rtl: i32) -> i32 {
@@ -2486,6 +2587,7 @@ pub(crate) fn sh_pos_chain1(b: &[u8], tbl: i32, st: i32, mut buf: &mut crate::po
                 }
             }
             if ok == 1 {
+                sh_mark_unsafe(buf, at - back, (at + input) + ahead);
                 let recs: i32 = crate::port::blob_u16(b, rec_off);
                 let mut q: i32 = 0;
                 while q < recs {
@@ -2546,6 +2648,7 @@ pub(crate) fn sh_chain_pos(b: &[u8], tbl: i32, flags: i32, st: i32, mut buf: &mu
     if ok == 0 {
         return 0;
     }
+    sh_mark_unsafe(buf, at - back, (at + input) + ahead);
     let recs: i32 = crate::port::blob_u16(b, rec_off);
     let mut r: i32 = 0;
     while r < recs {
@@ -2804,7 +2907,8 @@ pub fn sh_reverse_subst(b: &[u8], tbl: i32, plan: &mut crate::port::Cells, mut b
                             }
                             if ok == 1 {
                                 let made: i32 = crate::port::blob_u16(b, (subst_off + 2) + (ci * 2));
-                                crate::port::cells_set(buf, at * 11, made);
+                                sh_mark_unsafe(buf, at - back, (at + 1) + ahead);
+                                crate::port::cells_set(buf, at * 12, made);
                             }
                         }
                         at -= 1;
@@ -2851,7 +2955,7 @@ pub(crate) fn sh_hide(b: &[u8], mut buf: &mut crate::port::Cells) -> i32 {
         }
         i += 1;
     }
-    crate::port::cells_drop(buf, write * 11);
+    crate::port::cells_drop(buf, write * 12);
     return 0;
 }
 pub(crate) fn sh_reverse(mut buf: &mut crate::port::Cells) -> i32 {
@@ -2859,6 +2963,11 @@ pub(crate) fn sh_reverse(mut buf: &mut crate::port::Cells) -> i32 {
     // logical order -- the lookups are written that way -- and reversed
     // at the very end, which is what `hb-shape` prints and what a
     // renderer draws.
+    // 
+    // ONLY WHAT SURVIVES THE REVERSAL IS SWAPPED. The mask and the
+    // attachment are spent by now -- GSUB is over and the offsets have
+    // been summed -- but the unsafe flag is an ANSWER, and it belongs
+    // to its glyph wherever the glyph ends up.
     let n: i32 = sh_buffer_len(buf);
     let mut i: i32 = 0;
     while i < (n / 2) {
@@ -2879,10 +2988,14 @@ pub(crate) fn sh_reverse(mut buf: &mut crate::port::Cells) -> i32 {
         let lca: i32 = sh_lig_comp(buf, i);
         let lib: i32 = sh_lig_id(buf, j);
         let lcb: i32 = sh_lig_comp(buf, j);
+        let ua: i32 = sh_unsafe_at(buf, i);
+        let ub: i32 = sh_unsafe_at(buf, j);
         sh_set_row(buf, i, gb, cb, hb, ab, xb, yb);
         sh_set_lig(buf, i, lib, lcb);
+        sh_set_unsafe(buf, i, ub);
         sh_set_row(buf, j, ga, ca, ha, aa, xa, ya);
         sh_set_lig(buf, j, lia, lca);
+        sh_set_unsafe(buf, j, ua);
         i += 1;
     }
     return 0;
@@ -2909,6 +3022,7 @@ pub fn sh_shape(b: &[u8], cps: &mut crate::port::Cells, script: i32, lang: i32, 
         crate::port::cells_push(buf, 0);
         crate::port::cells_push(buf, 0);
         crate::port::cells_push(buf, 1);
+        crate::port::cells_push(buf, 0);
         i += 1;
     }
     if script == sh_tag_arab() {
@@ -2919,7 +3033,10 @@ pub fn sh_shape(b: &[u8], cps: &mut crate::port::Cells, script: i32, lang: i32, 
             let cl: i32 = sh_cluster_at(buf, ji);
             if cl < crate::port::cells_len(work) {
                 let a: i32 = crate::port::cells_at(work, cl);
-                sh_set_mask(buf, ji, sh_mask_global() + sh_mask_for_action(a));
+                sh_set_mask(buf, ji, sh_mask_global() + sh_mask_for_action(a % 8));
+                if a >= 8 {
+                    sh_set_unsafe(buf, ji, 1);
+                }
             }
             ji += 1;
         }
@@ -2951,6 +3068,93 @@ pub fn sh_shape(b: &[u8], cps: &mut crate::port::Cells, script: i32, lang: i32, 
         sh_reverse(buf);
     }
     return 0;
+}
+pub fn sh_cut_safe(buf: &mut crate::port::Cells, cluster: i32) -> i32 {
+    // May the text be cut in front of this cluster? 1 yes, 0 no.
+    // 
+    // TWO WAYS TO ANSWER NO, and they are different questions wearing
+    // one answer. The cut may land INSIDE a cluster -- between a letter
+    // and its accent, or inside a ligature -- in which case it is not a
+    // boundary at all and no glyph carries that cluster. Or it may be a
+    // boundary a lookup reached across, which is the flag.
+    let n: i32 = sh_buffer_len(buf);
+    let mut i: i32 = 0;
+    let mut found: i32 = 0;
+    let mut r#unsafe: i32 = 0;
+    if cluster == 0 {
+        return 1;
+    }
+    while i < n {
+        if sh_cluster_at(buf, i) == cluster {
+            found = 1;
+            if sh_unsafe_at(buf, i) == 1 {
+                r#unsafe = 1;
+            }
+        }
+        i += 1;
+    }
+    if found == 0 {
+        return 0;
+    }
+    if r#unsafe == 1 {
+        return 0;
+    }
+    return 1;
+}
+pub fn sh_slice_first(buf: &mut crate::port::Cells, from: i32, to: i32) -> i32 {
+    // The first glyph of the slice that covers clusters `from` up to
+    // `to`, or -1 when the slice is empty. The glyphs of one run of one
+    // direction are contiguous whichever way they are ordered, which is
+    // why a slice is a RANGE rather than a list.
+    let n: i32 = sh_buffer_len(buf);
+    let mut i: i32 = 0;
+    let mut found: i32 = -1;
+    while i < n {
+        let c: i32 = sh_cluster_at(buf, i);
+        if c >= from {
+            if c < to {
+                if found == -1 {
+                    found = i;
+                }
+            }
+        }
+        i += 1;
+    }
+    return found;
+}
+pub fn sh_slice_last(buf: &mut crate::port::Cells, from: i32, to: i32) -> i32 {
+    // One past the last glyph of the slice, or -1 when it is empty.
+    let n: i32 = sh_buffer_len(buf);
+    let mut i: i32 = 0;
+    let mut found: i32 = -1;
+    while i < n {
+        let c: i32 = sh_cluster_at(buf, i);
+        if c >= from {
+            if c < to {
+                found = i + 1;
+            }
+        }
+        i += 1;
+    }
+    return found;
+}
+pub fn sh_slice_width(buf: &mut crate::port::Cells, from: i32, to: i32) -> i32 {
+    // What the slice measures, in font units: the advances of its
+    // glyphs. The OFFSETS are not in it -- a mark sits where its base
+    // puts it and moves no pen -- which is why this adds one field and
+    // not three.
+    let first: i32 = sh_slice_first(buf, from, to);
+    let last: i32 = sh_slice_last(buf, from, to);
+    let mut w: i32 = 0;
+    if first < 0 {
+        return 0;
+    }
+    let mut i: i32 = first;
+    while i < last {
+        w += sh_advance_at(buf, i);
+        i += 1;
+    }
+    return w;
 }
 pub(crate) fn sh_probe_cp(i: i32) -> i32 {
     // A sweep with a letter, a precomposed vowel, the same vowel
@@ -3032,6 +3236,7 @@ pub fn probe(b: &[u8], mut cps: &mut crate::port::Cells, mut buf: &mut crate::po
         while gk < gn {
             acc = (acc * 31) + (sh_glyph_at(buf, gk) + 1);
             acc = (acc * 31) + (sh_cluster_at(buf, gk) + 1);
+            acc = (acc * 31) + (sh_unsafe_at(buf, gk) + 1);
             gk += 1;
         }
         d += 1;

@@ -675,6 +675,14 @@ public static class Shape {
         // takes, or 7 for none. A transparent character -- a mark -- takes
         // none and does not advance the machine, which is what lets a
         // vowel sit between two letters without breaking their join.
+        // 
+        // PLUS 8 WHEN THE TEXT MAY NOT BE SPLIT IN FRONT OF IT. An entry
+        // that rewrites the PREVIOUS character makes the boundary between
+        // the two unsafe -- the letter before only became `initial` because
+        // of this one, so shaping the two halves separately would give two
+        // isolated letters. It rides in the same cell because the action is
+        // the reason for it: 0 to 7 is the form, 8 to 15 is the form and a
+        // boundary that cannot be cut.
         int n = nome.Port.CellsLen(cps);
         int i = 0;
         nome.Port.CellsDrop(actions, 0);
@@ -694,10 +702,17 @@ public static class Shape {
                 int nx = ShJoinEntry(state, col, 2);
                 if (pa != 7) {
                     if (prev >= 0) {
-                        nome.Port.CellsSet(actions, prev, pa);
+                        nome.Port.CellsSet(actions, prev, pa + (8 * (nome.Port.CellsAt(actions, prev) / 8)));
+                        int u = prev + 1;
+                        while (u <= k) {
+                            if (nome.Port.CellsAt(actions, u) < 8) {
+                                nome.Port.CellsSet(actions, u, nome.Port.CellsAt(actions, u) + 8);
+                            }
+                            u += 1;
+                        }
                     }
                 }
-                nome.Port.CellsSet(actions, k, ca);
+                nome.Port.CellsSet(actions, k, ca + (8 * (nome.Port.CellsAt(actions, k) / 8)));
                 prev = k;
                 state = nx;
             }
@@ -931,41 +946,41 @@ public static class Shape {
         return 0;
     }
     public static int ShBufferLen(nome.Port.Cells buf) {
-        return nome.Port.CellsLen(buf) / 11;
+        return nome.Port.CellsLen(buf) / 12;
     }
     public static int ShGlyphAt(nome.Port.Cells buf, int i) {
-        return nome.Port.CellsAt(buf, i * 11);
+        return nome.Port.CellsAt(buf, i * 12);
     }
     public static int ShClusterAt(nome.Port.Cells buf, int i) {
-        return nome.Port.CellsAt(buf, (i * 11) + 1);
+        return nome.Port.CellsAt(buf, (i * 12) + 1);
     }
     public static int ShHiddenAt(nome.Port.Cells buf, int i) {
         // 1 when the character this glyph came from was
         // Default_Ignorable_Code_Point and the shaper must not draw it.
-        return nome.Port.CellsAt(buf, (i * 11) + 2);
+        return nome.Port.CellsAt(buf, (i * 12) + 2);
     }
     public static int ShAdvanceAt(nome.Port.Cells buf, int i) {
-        return nome.Port.CellsAt(buf, (i * 11) + 3);
+        return nome.Port.CellsAt(buf, (i * 12) + 3);
     }
     public static int ShXOffsetAt(nome.Port.Cells buf, int i) {
-        return nome.Port.CellsAt(buf, (i * 11) + 4);
+        return nome.Port.CellsAt(buf, (i * 12) + 4);
     }
     public static int ShYOffsetAt(nome.Port.Cells buf, int i) {
-        return nome.Port.CellsAt(buf, (i * 11) + 5);
+        return nome.Port.CellsAt(buf, (i * 12) + 5);
     }
     public static int ShAttachType(nome.Port.Cells buf, int i) {
         // 0 nothing, 1 a mark on what it hangs from, 2 a cursive join.
-        return nome.Port.CellsAt(buf, (i * 11) + 7);
+        return nome.Port.CellsAt(buf, (i * 12) + 7);
     }
     public static int ShLigId(nome.Port.Cells buf, int i) {
         // Which ligature this glyph belongs to, or 0. A mark that was
         // SWALLOWED by a ligature keeps the id and the component number of
         // the place it was, which is the only way a later lookup can know
         // which half of an `fi` an accent belongs over.
-        return nome.Port.CellsAt(buf, (i * 11) + 8);
+        return nome.Port.CellsAt(buf, (i * 12) + 8);
     }
     public static int ShLigComp(nome.Port.Cells buf, int i) {
-        return nome.Port.CellsAt(buf, (i * 11) + 9);
+        return nome.Port.CellsAt(buf, (i * 12) + 9);
     }
     public static int ShMaskAt(nome.Port.Cells buf, int i) {
         // WHICH FEATURES APPLY TO THIS GLYPH. For most text the answer is
@@ -973,37 +988,107 @@ public static class Shape {
         // the field exists: `init` must apply to the first letter of a word
         // and `fina` to the last, and a lookup cannot be told that by a
         // plan that runs every lookup over every glyph.
-        return nome.Port.CellsAt(buf, (i * 11) + 10);
+        return nome.Port.CellsAt(buf, (i * 12) + 10);
     }
     public static int ShAttachedTo(nome.Port.Cells buf, int i) {
         // The glyph this one is attached to, or -1. A mark lookup records
         // it and the ANCHOR DIFFERENCE, and the offsets are added up at the
         // end -- because a mark on a mark on a base has to inherit both,
         // and the pen has moved in between.
-        return nome.Port.CellsAt(buf, (i * 11) + 6);
+        return nome.Port.CellsAt(buf, (i * 12) + 6);
     }
     internal static int ShSetRow(nome.Port.Cells buf, int i, int g, int cl, int h, int adv, int xo, int yo) {
         // Everything but the attachment, which only a mark lookup writes.
-        nome.Port.CellsSet(buf, i * 11, g);
-        nome.Port.CellsSet(buf, (i * 11) + 1, cl);
-        nome.Port.CellsSet(buf, (i * 11) + 2, h);
-        nome.Port.CellsSet(buf, (i * 11) + 3, adv);
-        nome.Port.CellsSet(buf, (i * 11) + 4, xo);
-        nome.Port.CellsSet(buf, (i * 11) + 5, yo);
+        nome.Port.CellsSet(buf, i * 12, g);
+        nome.Port.CellsSet(buf, (i * 12) + 1, cl);
+        nome.Port.CellsSet(buf, (i * 12) + 2, h);
+        nome.Port.CellsSet(buf, (i * 12) + 3, adv);
+        nome.Port.CellsSet(buf, (i * 12) + 4, xo);
+        nome.Port.CellsSet(buf, (i * 12) + 5, yo);
         return 0;
     }
     internal static int ShSetAttach(nome.Port.Cells buf, int i, int parent, int kind) {
-        nome.Port.CellsSet(buf, (i * 11) + 6, parent);
-        nome.Port.CellsSet(buf, (i * 11) + 7, kind);
+        nome.Port.CellsSet(buf, (i * 12) + 6, parent);
+        nome.Port.CellsSet(buf, (i * 12) + 7, kind);
         return 0;
     }
     internal static int ShSetLig(nome.Port.Cells buf, int i, int id, int comp) {
-        nome.Port.CellsSet(buf, (i * 11) + 8, id);
-        nome.Port.CellsSet(buf, (i * 11) + 9, comp);
+        nome.Port.CellsSet(buf, (i * 12) + 8, id);
+        nome.Port.CellsSet(buf, (i * 12) + 9, comp);
         return 0;
     }
     internal static int ShSetMask(nome.Port.Cells buf, int i, int mask) {
-        nome.Port.CellsSet(buf, (i * 11) + 10, mask);
+        nome.Port.CellsSet(buf, (i * 12) + 10, mask);
+        return 0;
+    }
+    public static int ShUnsafeAt(nome.Port.Cells buf, int i) {
+        // 1 when SPLITTING THE TEXT IN FRONT OF THIS GLYPH and shaping the
+        // two halves would not give what shaping the whole gives -- because
+        // a kern, a ligature or a joining form spans the boundary.
+        // 
+        // This is what makes shaping once per paragraph correct rather than
+        // merely fast: a line takes a SLICE of the shaped run, and a line
+        // breaker that lands on one of these has to reshape that stretch
+        // instead. HarfBuzz calls it `unsafe-to-break` and reports it per
+        // glyph, which is how the gate can compare it.
+        // 
+        // NEVER THE FIRST GLYPH: the break in front of everything is the
+        // start of the text, and no lookup spans that.
+        return nome.Port.CellsAt(buf, (i * 12) + 11);
+    }
+    internal static int ShSetUnsafe(nome.Port.Cells buf, int i, int v) {
+        nome.Port.CellsSet(buf, (i * 12) + 11, v);
+        return 0;
+    }
+    internal static int ShMarkUnsafe(nome.Port.Cells buf, int from, int to) {
+        // A lookup matched over `from` to `to` exclusive, so every boundary
+        // INSIDE that range is unsafe. The one in front of `from` is not:
+        // the match would still be there if the text started here.
+        // 
+        // A BOUNDARY IS BETWEEN CLUSTERS, NOT BETWEEN GLYPHS, which is the
+        // whole of the subtlety. A mark lookup matches a base and its mark,
+        // and they are ONE cluster -- there is no break between them to
+        // make unsafe, so nothing is flagged. A kern matches two letters,
+        // which are two clusters, and the second one's glyphs are flagged.
+        // 
+        // THE FIRST GLYPH IS NOT A SPECIAL CASE, it is a consequence: its
+        // cluster IS the head, so the same comparison excludes it, and a
+        // loop that started one later would be saying it twice.
+        // 
+        // AND THE FLAG IS PER CLUSTER, so it goes on every glyph of one,
+        // including the ones past the end of the match -- a decomposed
+        // letter is several glyphs of one cluster and they answer alike.
+        int n = ShBufferLen(buf);
+        int head = ShClusterAt(buf, from);
+        int i = from;
+        while (i < to) {
+            if (i < n) {
+                if (ShClusterAt(buf, i) != head) {
+                    ShSetUnsafe(buf, i, 1);
+                }
+            }
+            i += 1;
+        }
+        if (to < n) {
+            if (to > (from + 1)) {
+                int tail = ShClusterAt(buf, to - 1);
+                int j = to;
+                int going = 1;
+                if (ShUnsafeAt(buf, to - 1) == 0) {
+                    going = 0;
+                }
+                while (going == 1) {
+                    if (j >= n) {
+                        going = 0;
+                    } else if (ShClusterAt(buf, j) == tail) {
+                        ShSetUnsafe(buf, j, 1);
+                        j += 1;
+                    } else {
+                        going = 0;
+                    }
+                }
+            }
+        }
         return 0;
     }
     internal static int ShProps(int cp) {
@@ -1566,9 +1651,9 @@ public static class Shape {
     }
     internal static int ShCopyRow(nome.Port.Cells buf, int to, int from) {
         int f = 0;
-        while (f < 11) {
-            int v = nome.Port.CellsAt(buf, (from * 11) + f);
-            nome.Port.CellsSet(buf, (to * 11) + f, v);
+        while (f < 12) {
+            int v = nome.Port.CellsAt(buf, (from * 12) + f);
+            nome.Port.CellsSet(buf, (to * 12) + f, v);
             f += 1;
         }
         return 0;
@@ -1615,7 +1700,7 @@ public static class Shape {
         }
         i = start;
         while (i < end) {
-            nome.Port.CellsSet(buf, (i * 11) + 1, low);
+            nome.Port.CellsSet(buf, (i * 12) + 1, low);
             i += 1;
         }
         return 0;
@@ -1668,7 +1753,8 @@ public static class Shape {
                 }
                 if (ok == 1) {
                     ShMergeClusters(buf, at, p + 1);
-                    nome.Port.CellsSet(buf, at * 11, made);
+                    ShMarkUnsafe(buf, at, p + 1);
+                    nome.Port.CellsSet(buf, at * 12, made);
                     ShSetLig(buf, at, at + 1, 0);
                     int src = at + 1;
                     int dst = at + 1;
@@ -1691,7 +1777,7 @@ public static class Shape {
                         src += 1;
                         dst += 1;
                     }
-                    nome.Port.CellsDrop(buf, dst * 11);
+                    nome.Port.CellsDrop(buf, dst * 12);
                     took = 1;
                 }
             }
@@ -1721,7 +1807,7 @@ public static class Shape {
         if (made < 0) {
             return 0;
         }
-        nome.Port.CellsSet(buf, at * 11, made);
+        nome.Port.CellsSet(buf, at * 12, made);
         return 1;
     }
     internal static int ShAlternateSubst(byte[] b, int st, nome.Port.Cells buf, int at) {
@@ -1738,7 +1824,7 @@ public static class Shape {
         if (nome.Port.BlobU16(b, setOff) == 0) {
             return 0;
         }
-        nome.Port.CellsSet(buf, at * 11, nome.Port.BlobU16(b, setOff + 2));
+        nome.Port.CellsSet(buf, at * 12, nome.Port.BlobU16(b, setOff + 2));
         return 1;
     }
     internal static int ShMultipleSubst(byte[] b, int st, nome.Port.Cells buf, int at) {
@@ -1760,19 +1846,20 @@ public static class Shape {
         int cl = ShClusterAt(buf, at);
         int h = ShHiddenAt(buf, at);
         int msk = ShMaskAt(buf, at);
+        int uns = ShUnsafeAt(buf, at);
         if (count == 0) {
             int gone = at + 1;
             while (gone < n) {
                 ShCopyRow(buf, gone - 1, gone);
                 gone += 1;
             }
-            nome.Port.CellsDrop(buf, (n - 1) * 11);
+            nome.Port.CellsDrop(buf, (n - 1) * 12);
             return 0;
         }
         int grow = 0;
         while (grow < (count - 1)) {
             int f = 0;
-            while (f < 11) {
+            while (f < 12) {
                 nome.Port.CellsPush(buf, 0);
                 f += 1;
             }
@@ -1790,6 +1877,7 @@ public static class Shape {
             ShSetAttach(buf, at + fill, -1, 0);
             ShSetLig(buf, at + fill, 0, 0);
             ShSetMask(buf, at + fill, msk);
+            ShSetUnsafe(buf, at + fill, uns);
             fill += 1;
         }
         return count;
@@ -1849,6 +1937,8 @@ public static class Shape {
                     }
                 }
                 if (ok == 1) {
+                    ShMarkUnsafe(buf, at - back, (at + input) + ahead);
+                    int before = ShBufferLen(buf);
                     int recs = nome.Port.BlobU16(b, recOff);
                     int q = 0;
                     while (q < recs) {
@@ -1858,7 +1948,7 @@ public static class Shape {
                         ShApplyAt(b, tbl, which, buf, at + seq);
                         q += 1;
                     }
-                    took = input;
+                    took = input + (ShBufferLen(buf) - before);
                 }
             }
             r += 1;
@@ -1888,6 +1978,8 @@ public static class Shape {
         if (ok == 0) {
             return 0;
         }
+        ShMarkUnsafe(buf, at, at + input);
+        int before = ShBufferLen(buf);
         int recOff = (st + 6) + (input * 2);
         int r = 0;
         while (r < recs) {
@@ -1897,7 +1989,7 @@ public static class Shape {
             ShApplyAt(b, tbl, which, buf, at + seq);
             r += 1;
         }
-        return input;
+        return input + (ShBufferLen(buf) - before);
     }
     internal static int ShChain3(byte[] b, int tbl, int st, nome.Port.Cells buf, int at) {
         // ChainContextSubst, type 6 format 3: three lists of coverage
@@ -1946,6 +2038,8 @@ public static class Shape {
         if (ok == 0) {
             return 0;
         }
+        ShMarkUnsafe(buf, at - back, (at + input) + ahead);
+        int before = ShBufferLen(buf);
         int recs = nome.Port.BlobU16(b, recOff);
         int r = 0;
         while (r < recs) {
@@ -1955,7 +2049,7 @@ public static class Shape {
             ShApplyAt(b, tbl, which, buf, at + seq);
             r += 1;
         }
-        return input;
+        return input + (ShBufferLen(buf) - before);
     }
     internal static int ShApplyAt(byte[] b, int tbl, int idx, nome.Port.Cells buf, int at) {
         // One lookup at one position. Answers how many glyphs of the buffer
@@ -2146,6 +2240,7 @@ public static class Shape {
                     if (nome.Port.BlobU16(b, rec) == g2) {
                         ShApplyValue(b, rec + 2, vf1, buf, at);
                         ShApplyValue(b, (rec + 2) + w1, vf2, buf, second);
+                        ShMarkUnsafe(buf, at, second + 1);
                         took = 1;
                     }
                 }
@@ -2168,6 +2263,7 @@ public static class Shape {
             int rec = (st + 16) + (((c1 * n2) + c2) * (w1 + w2));
             ShApplyValue(b, rec, vf1, buf, at);
             ShApplyValue(b, rec + w1, vf2, buf, second);
+            ShMarkUnsafe(buf, at, second + 1);
             if (w2 > 0) {
                 return (second - at) + 1;
             }
@@ -2217,6 +2313,7 @@ public static class Shape {
         int adv = ShAdvanceAt(buf, at);
         ShSetRow(buf, at, g, cl, h, adv, x, y);
         ShSetAttach(buf, at, @base, 1);
+        ShMarkUnsafe(buf, @base, at + 1);
         return 1;
     }
     internal static int ShMarkMark(byte[] b, int flags, int st, nome.Port.Cells buf, int at) {
@@ -2260,6 +2357,7 @@ public static class Shape {
         int adv = ShAdvanceAt(buf, at);
         ShSetRow(buf, at, g, cl, h, adv, x, y);
         ShSetAttach(buf, at, prev, 1);
+        ShMarkUnsafe(buf, prev, at + 1);
         return 1;
     }
     internal static int ShCursive(byte[] b, int flags, int st, nome.Port.Cells buf, int at, int rtl) {
@@ -2335,6 +2433,7 @@ public static class Shape {
             ShSetAttach(buf, at, j, 2);
             ShSetRow(buf, at, g, cl, h, adv, xo, ny - ey);
         }
+        ShMarkUnsafe(buf, at, j + 1);
         return 1;
     }
     internal static int ShMarkLig(byte[] b, int st, nome.Port.Cells buf, int at) {
@@ -2397,6 +2496,7 @@ public static class Shape {
         int adv = ShAdvanceAt(buf, at);
         ShSetRow(buf, at, g, cl, h, adv, x, y);
         ShSetAttach(buf, at, lig, 1);
+        ShMarkUnsafe(buf, lig, at + 1);
         return 1;
     }
     internal static int ShPosContext3(byte[] b, int tbl, int st, nome.Port.Cells buf, int at, int rtl) {
@@ -2428,6 +2528,7 @@ public static class Shape {
             ShPosAt(b, tbl, which, buf, at + seq, rtl);
             r += 1;
         }
+        ShMarkUnsafe(buf, at, at + input);
         return input;
     }
     internal static int ShPosChain1(byte[] b, int tbl, int st, nome.Port.Cells buf, int at, int rtl) {
@@ -2484,6 +2585,7 @@ public static class Shape {
                     }
                 }
                 if (ok == 1) {
+                    ShMarkUnsafe(buf, at - back, (at + input) + ahead);
                     int recs = nome.Port.BlobU16(b, recOff);
                     int q = 0;
                     while (q < recs) {
@@ -2544,6 +2646,7 @@ public static class Shape {
         if (ok == 0) {
             return 0;
         }
+        ShMarkUnsafe(buf, at - back, (at + input) + ahead);
         int recs = nome.Port.BlobU16(b, recOff);
         int r = 0;
         while (r < recs) {
@@ -2802,7 +2905,8 @@ public static class Shape {
                                 }
                                 if (ok == 1) {
                                     int made = nome.Port.BlobU16(b, (substOff + 2) + (ci * 2));
-                                    nome.Port.CellsSet(buf, at * 11, made);
+                                    ShMarkUnsafe(buf, at - back, (at + 1) + ahead);
+                                    nome.Port.CellsSet(buf, at * 12, made);
                                 }
                             }
                             at -= 1;
@@ -2849,7 +2953,7 @@ public static class Shape {
             }
             i += 1;
         }
-        nome.Port.CellsDrop(buf, write * 11);
+        nome.Port.CellsDrop(buf, write * 12);
         return 0;
     }
     internal static int ShReverse(nome.Port.Cells buf) {
@@ -2857,6 +2961,11 @@ public static class Shape {
         // logical order -- the lookups are written that way -- and reversed
         // at the very end, which is what `hb-shape` prints and what a
         // renderer draws.
+        // 
+        // ONLY WHAT SURVIVES THE REVERSAL IS SWAPPED. The mask and the
+        // attachment are spent by now -- GSUB is over and the offsets have
+        // been summed -- but the unsafe flag is an ANSWER, and it belongs
+        // to its glyph wherever the glyph ends up.
         int n = ShBufferLen(buf);
         int i = 0;
         while (i < (n / 2)) {
@@ -2877,10 +2986,14 @@ public static class Shape {
             int lca = ShLigComp(buf, i);
             int lib = ShLigId(buf, j);
             int lcb = ShLigComp(buf, j);
+            int ua = ShUnsafeAt(buf, i);
+            int ub = ShUnsafeAt(buf, j);
             ShSetRow(buf, i, gb, cb, hb, ab, xb, yb);
             ShSetLig(buf, i, lib, lcb);
+            ShSetUnsafe(buf, i, ub);
             ShSetRow(buf, j, ga, ca, ha, aa, xa, ya);
             ShSetLig(buf, j, lia, lca);
+            ShSetUnsafe(buf, j, ua);
             i += 1;
         }
         return 0;
@@ -2907,6 +3020,7 @@ public static class Shape {
             nome.Port.CellsPush(buf, 0);
             nome.Port.CellsPush(buf, 0);
             nome.Port.CellsPush(buf, 1);
+            nome.Port.CellsPush(buf, 0);
             i += 1;
         }
         if (script == ShTagArab()) {
@@ -2917,7 +3031,10 @@ public static class Shape {
                 int cl = ShClusterAt(buf, ji);
                 if (cl < nome.Port.CellsLen(work)) {
                     int a = nome.Port.CellsAt(work, cl);
-                    ShSetMask(buf, ji, ShMaskGlobal() + ShMaskForAction(a));
+                    ShSetMask(buf, ji, ShMaskGlobal() + ShMaskForAction(a % 8));
+                    if (a >= 8) {
+                        ShSetUnsafe(buf, ji, 1);
+                    }
                 }
                 ji += 1;
             }
@@ -2949,6 +3066,93 @@ public static class Shape {
             ShReverse(buf);
         }
         return 0;
+    }
+    public static int ShCutSafe(nome.Port.Cells buf, int cluster) {
+        // May the text be cut in front of this cluster? 1 yes, 0 no.
+        // 
+        // TWO WAYS TO ANSWER NO, and they are different questions wearing
+        // one answer. The cut may land INSIDE a cluster -- between a letter
+        // and its accent, or inside a ligature -- in which case it is not a
+        // boundary at all and no glyph carries that cluster. Or it may be a
+        // boundary a lookup reached across, which is the flag.
+        int n = ShBufferLen(buf);
+        int i = 0;
+        int found = 0;
+        int @unsafe = 0;
+        if (cluster == 0) {
+            return 1;
+        }
+        while (i < n) {
+            if (ShClusterAt(buf, i) == cluster) {
+                found = 1;
+                if (ShUnsafeAt(buf, i) == 1) {
+                    @unsafe = 1;
+                }
+            }
+            i += 1;
+        }
+        if (found == 0) {
+            return 0;
+        }
+        if (@unsafe == 1) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int ShSliceFirst(nome.Port.Cells buf, int from, int to) {
+        // The first glyph of the slice that covers clusters `from` up to
+        // `to`, or -1 when the slice is empty. The glyphs of one run of one
+        // direction are contiguous whichever way they are ordered, which is
+        // why a slice is a RANGE rather than a list.
+        int n = ShBufferLen(buf);
+        int i = 0;
+        int found = -1;
+        while (i < n) {
+            int c = ShClusterAt(buf, i);
+            if (c >= from) {
+                if (c < to) {
+                    if (found == -1) {
+                        found = i;
+                    }
+                }
+            }
+            i += 1;
+        }
+        return found;
+    }
+    public static int ShSliceLast(nome.Port.Cells buf, int from, int to) {
+        // One past the last glyph of the slice, or -1 when it is empty.
+        int n = ShBufferLen(buf);
+        int i = 0;
+        int found = -1;
+        while (i < n) {
+            int c = ShClusterAt(buf, i);
+            if (c >= from) {
+                if (c < to) {
+                    found = i + 1;
+                }
+            }
+            i += 1;
+        }
+        return found;
+    }
+    public static int ShSliceWidth(nome.Port.Cells buf, int from, int to) {
+        // What the slice measures, in font units: the advances of its
+        // glyphs. The OFFSETS are not in it -- a mark sits where its base
+        // puts it and moves no pen -- which is why this adds one field and
+        // not three.
+        int first = ShSliceFirst(buf, from, to);
+        int last = ShSliceLast(buf, from, to);
+        int w = 0;
+        if (first < 0) {
+            return 0;
+        }
+        int i = first;
+        while (i < last) {
+            w += ShAdvanceAt(buf, i);
+            i += 1;
+        }
+        return w;
     }
     internal static int ShProbeCp(int i) {
         // A sweep with a letter, a precomposed vowel, the same vowel
@@ -3030,6 +3234,7 @@ public static class Shape {
             while (gk < gn) {
                 acc = (acc * 31) + (ShGlyphAt(buf, gk) + 1);
                 acc = (acc * 31) + (ShClusterAt(buf, gk) + 1);
+                acc = (acc * 31) + (ShUnsafeAt(buf, gk) + 1);
                 gk += 1;
             }
             d += 1;

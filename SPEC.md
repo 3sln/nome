@@ -727,6 +727,17 @@ This stage owns:
   line breaking (UAX #14), script and font itemization, shaping (GSUB/GPOS),
   and line layout.
 
+  **Shaping is per PARAGRAPH, not per line.** A line breaker that reshaped
+  each candidate line would shape the same text once per break it tried, which
+  is the single most expensive thing a text engine can do; and it would be
+  wrong as well as slow, because a shaped run is not the concatenation of its
+  halves -- a kern, a ligature or a joining form spans the boundary. So the
+  paragraph is shaped once and a line takes a SLICE of the result. The
+  boundaries where that is not allowed are marked: HarfBuzz calls them
+  `unsafe-to-break`, nome carries the same flag per glyph, and a line breaker
+  that lands on one reshapes that stretch rather than slicing it. See
+  `test/shape/README.md`.
+
   **Normalization comes first and it is not optional.** HarfBuzz normalizes a
   buffer before it applies a single lookup, so `e` followed by U+0301 shapes as
   the one glyph `eacute`; a shaper that skipped it would disagree with every

@@ -4,11 +4,12 @@ Characters to glyphs, glyphs to positions, and both back to the text they
 came from — for text where a letter's shape does not depend on its
 neighbours, and for text where it does. P3.9a through P3.9d.
 
-`bb shape` exits non-zero on any failure. **1,115,164 assertions**: both
+`bb shape` exits non-zero on any failure. **1,116,734 assertions**: both
 columns of the shaper's property table against the UCD for every one of the
-1,114,112 code points, and 1019 cases shaped twice — once by nome and once by
-`hb-shape` — whose **glyphs, clusters, advances and offsets** must all be
-equal, five numbers a glyph.
+1,114,112 code points, 1019 cases shaped twice — once by nome and once by
+`hb-shape` — whose **glyphs, clusters, advances, offsets and unsafe-to-break
+flags** must all be equal, six numbers a glyph, and 785 safe cuts sliced out
+of a shaped paragraph and shaped again to prove the cut was safe.
 
 Five fonts, all committed with the repository because TESTING.md requires a
 corpus to bundle its fonts, and the corpus switches between them with an
@@ -285,6 +286,75 @@ own is the font's business rather than the state machine's. And **each entry
 rewrites the previous glyph as well as the current one**, which is the whole
 reason a state machine is needed: a letter is only *initial* once you have
 seen what follows it.
+
+## Shape once per paragraph, and the flag that says where a line may cut
+
+A line breaker that reshaped each candidate line would shape the same text
+once per break it tried. It would also be **wrong**: a shaped run is not the
+concatenation of its halves, because a kern, a ligature or a joining form
+spans the boundary. So the paragraph is shaped once and a line takes a slice —
+SPEC §2 says so as of D303, and this is where it is made true.
+
+**The flag is HarfBuzz's `unsafe-to-break`**, one bit a glyph, and it is
+compared the way the other five numbers are: `hb-shape --show-flags` prints
+`#1` on a glyph the text may not be split in front of. Every lookup that
+matches across a boundary sets it — a ligature over its components, a pair
+over its two glyphs, a context over its backtrack, input and lookahead
+together, a mark over the base it hangs from, and the Arabic state machine
+over the letter it reached back to rewrite.
+
+**A boundary is between CLUSTERS, not between glyphs**, which is the whole of
+the subtlety. A mark lookup matches a base and its mark and they are one
+cluster: there is no break between them to make unsafe, so nothing is flagged
+— and a shaper that flagged it would disagree with HarfBuzz on almost every
+line of Latin text with an accent in it. A kern matches two letters, which are
+two clusters, and the second one's glyphs are flagged. The flag is per cluster,
+so it goes on **every** glyph of one, including a decomposed letter's dots.
+
+**And the flag has to survive the reversal.** A right-to-left run is shaped in
+logical order and reversed at the end; the mask and the attachment are spent
+by then, but the flag is an answer and belongs to its glyph wherever the glyph
+lands. Fifty Hebrew cases said so.
+
+### What the flag found: a chain advances by what it LEAVES
+
+Liberation's Hebrew `ccmp` is a chaining context — input `[alef…][patah…]`,
+lookahead `[a Hebrew letter]` — that runs a ligature at position 0. When it
+fires, the buffer gets shorter by one, and nome's chain returned the length it
+MATCHED rather than the length that is now there. So the cursor landed one
+glyph too far, and the next letter was never tried as the start of a chain.
+
+Every glyph came out right, because the chain that was skipped had no ligature
+for that pair anyway. The flag is what noticed: the skipped match would have
+marked the following letter unsafe, and HarfBuzz marked it. A chain now
+returns `input + (len after - len before)`.
+
+Fourteen mutations over the flag and the slice. Twelve turn the gate red. Of
+the two that do not:
+
+* one said the first glyph of a matched range is flagged too — and it is not,
+  because its cluster is the head and the same comparison excludes it. The
+  loop that started one glyph later was saying it twice, and the second saying
+  is **gone** rather than documented;
+* one removes the marking a mark-to-base attachment does, and changes no
+  answer at all, because **a base and its mark are always one cluster** here.
+  It would take a font whose mark lookup reaches back past another base — the
+  attachment-class filter makes that possible — and no corpus font has one.
+  The call stays, because it is right and one line; the survivor is the note
+  that nothing here can prove it.
+
+### A safe cut is checked by taking it
+
+The flag is worth nothing if it is merely recorded. So for every cut the
+shaper calls safe, the gate **shapes both halves and compares them with the
+slice**: 785 of them, against 1164 the flag held back. `sh-slice-first`,
+`sh-slice-last` and `sh-slice-width` are checked against the same glyphs added
+up the long way, so the slice API is measured rather than assumed.
+
+`sh-cut-safe` answers no for two different reasons wearing one answer: the cut
+may land inside a cluster — between a letter and its accent, or inside a
+ligature — where it is not a boundary at all and no glyph carries that
+cluster; or it may be a boundary a lookup reached across.
 
 ## One hb-shape per group, not per case
 
