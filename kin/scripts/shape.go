@@ -17,6 +17,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -252,6 +253,11 @@ func main() {
 	}
 	blob := load("LiberationSansBold.ttf")
 	rows, err := readCases(filepath.Join(repo, "test", "shape", "runs.txt"))
+	if err == nil {
+		for _, row := range rows {
+			load(row.font)
+		}
+	}
 	if err != nil {
 		fmt.Printf("  FAIL %v\n", err)
 		os.Exit(1)
@@ -400,6 +406,68 @@ func main() {
 		}
 	}
 	fmt.Printf("  %d lookups reached, all runnable\n", len(seen))
+
+	// --- every subtable format in every font is one the shaper implements ---
+	//
+	// The flags check above asks what the PLAN reaches; this asks what the
+	// font contains, because a chaining lookup runs other lookups the plan
+	// never names. An unimplemented format is a silent wrong answer, so it
+	// is an assertion rather than a comment.
+	implemented := map[string]bool{
+		"GSUB1.1": true, "GSUB1.2": true, "GSUB2.1": true, "GSUB3.1": true,
+		"GSUB4.1": true, "GSUB5.3": true, "GSUB6.1": true, "GSUB6.3": true,
+		"GSUB8.1": true,
+		"GPOS1.1": true, "GPOS1.2": true, "GPOS2.1": true, "GPOS2.2": true,
+		"GPOS3.1": true, "GPOS4.1": true, "GPOS5.1": true, "GPOS6.1": true,
+		"GPOS7.3": true, "GPOS8.1": true, "GPOS8.3": true,
+	}
+	kinds := map[string]bool{}
+	for name := range fonts {
+		b := fonts[name]
+		u16 := func(o int32) int32 {
+			return int32(b[o])<<8 | int32(b[o+1])
+		}
+		for _, which := range []struct {
+			label string
+			tag   int32
+		}{{"GSUB", shape.ShTagGsub()}, {"GPOS", shape.ShTagGpos()}} {
+			base := shape.ShTable(b, which.tag)
+			if base < 0 {
+				continue
+			}
+			ll := base + u16(base+8)
+			for i := int32(0); i < u16(ll); i++ {
+				lk := ll + u16(ll+2+i*2)
+				ty := u16(lk)
+				for j := int32(0); j < u16(lk+4); j++ {
+					st := lk + u16(lk+6+j*2)
+					t, o := ty, st
+					if (which.label == "GSUB" && t == 7) ||
+						(which.label == "GPOS" && t == 9) {
+						t = u16(o + 2)
+						o += int32(b[o+4])<<24 | int32(b[o+5])<<16 |
+							int32(b[o+6])<<8 | int32(b[o+7])
+					}
+					kinds[fmt.Sprintf("%s%d.%d", which.label, t, u16(o))] = true
+				}
+			}
+		}
+	}
+	var unimplemented []string
+	for k := range kinds {
+		if !implemented[k] {
+			unimplemented = append(unimplemented, k)
+		}
+	}
+	sort.Strings(unimplemented)
+	if len(unimplemented) > 0 {
+		note(fmt.Sprintf("the corpus fonts use %v, which the shaper does not "+
+			"implement", unimplemented))
+	} else {
+		pass++
+	}
+	fmt.Printf("  %d subtable kinds in the corpus fonts, all implemented\n",
+		len(kinds))
 
 	// One hb-shape per (script, language, features) rather than per case.
 	dir, err := os.MkdirTemp("", "nome-shape")

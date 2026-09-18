@@ -3,16 +3,23 @@
 Characters to glyphs, glyphs to positions, and both back to the text they
 came from. P3.9a, P3.9b and the cluster half of P3.9c.
 
-`bb shape` exits non-zero on any failure. **1,115,066 assertions**: both
+`bb shape` exits non-zero on any failure. **1,115,094 assertions**: both
 columns of the shaper's property table against the UCD for every one of the
-1,114,112 code points, and 922 cases shaped twice — once by nome and once by
+1,114,112 code points, and 949 cases shaped twice — once by nome and once by
 `hb-shape` — whose **glyphs, clusters, advances and offsets** must all be
 equal, five numbers a glyph.
 
-The fonts are `test/fonts/LiberationSansBold.ttf` and the deliberately
-incomplete `SubsetLatin.ttf` built from it, both committed with the repository
-because TESTING.md requires a corpus to bundle its fonts. The corpus switches
-between them with an `@font` line. The oracle is `hb-shape` 14.3.1.
+Three fonts, all committed with the repository because TESTING.md requires a
+corpus to bundle its fonts, and the corpus switches between them with an
+`@font` line:
+
+| font | what it is for |
+| --- | --- |
+| `LiberationSansBold.ttf` | real text — ligatures, kerning, mark attachment, Hebrew |
+| `SubsetLatin.ttf` | a repertoire with **holes**, so the rules that ask the font what it has can fail |
+| `LookupsLatin.ttf` | the lookup **types** no Latin font uses |
+
+The oracle is `hb-shape` 14.3.1.
 
 ## A shaper is three things in order
 
@@ -74,21 +81,49 @@ and they are deleted instead.
 
 One font covers more than it looks:
 
-| table | lookup types this font uses |
+| table | lookup types |
 | --- | --- |
-| GSUB | 4 (ligature), 6 (chaining context, format 3) |
-| GPOS | 1, 2, 4 (mark-to-base), 6 (mark-to-mark), 8 (chaining) |
+| GSUB | 1 single, 2 multiple, 3 alternate, 4 ligature, 5 context, 6 chaining, 7 extension, 8 reverse chaining |
+| GPOS | 1 single, 2 pair, 3 cursive, 4 mark-to-base, 5 mark-to-ligature, 6 mark-to-mark, 7 context, 8 chaining, 9 extension |
 
-All of them are implemented, with Extension subtables unwrapped and GDEF's
-glyph classes and mark attachment classes behind the lookup flags. **The gate
-asserts that every lookup the plans reach is one the shaper can actually
-run** — the mark *filtering set* is the one flag left, and a plan that
-selected a lookup using it is a failure rather than a silent wrong answer. A
-limitation that is checked is a limitation; one that is assumed is a bug
-waiting.
+**Every type, and every subtable format the corpus fonts contain.** Two
+assertions keep that honest rather than hopeful: every lookup the plans reach
+is one whose *flags* the shaper can obey — the mark filtering set is the one
+left — and every *subtable format* in every corpus font is one the shaper
+implements. The second matters more than it sounds: a chaining lookup runs
+other lookups the plan never names, and an unimplemented format would be a
+silent wrong answer rather than a failure.
 
-GSUB types 1, 2, 3, 5 and 8 and GPOS 3, 5 and 7 need a second font, and are
-P3.9c.
+The class-based context formats (GSUB 5.1, 5.2, 6.2 and GPOS 7.1, 7.2, 8.2)
+are not implemented, and no corpus font has one. The assertion is what will
+say so when one arrives.
+
+## A font built for the lookup types nobody's Latin font uses
+
+Single, multiple, alternate, plain contextual and reverse-chaining
+substitution; cursive attachment, mark-to-ligature and plain contextual
+positioning. Every real font that has them is either proprietary or Arabic —
+proprietary ones cannot be committed, and Arabic ones need a complex shaper
+before `hb-shape` and nome would agree about anything at all.
+
+So `LookupsLatin.ttf` is **built**, out of Liberation's outlines and a feature
+file, with every lookup under a feature the default shaper turns on. The
+glyphs are nonsense — `q` becomes `Q`, `w` becomes two `v`s — because the
+point is the table format and not the typography.
+
+Two of its rules exist to reach halves of the algorithm nothing else does:
+
+* its ligature lookup **ignores marks**, so `f ´ i` still ligates and the
+  accent becomes component 1 of the ligature — the only way to reach the half
+  of mark-to-ligature positioning that uses a component index at all;
+* plain context, GSUB 5 and GPOS 7, is what chaining context replaced, and
+  **no feature file can ask for it** — feaLib compiles every contextual rule
+  as chaining — so those two subtables are written by hand in the builder.
+
+One thing the font taught: a language system lists feature *indices* and a
+shaper takes the **first** whose tag matches, so a second `ccmp` feature
+appended to the list is never reached. The hand-built lookups had to go under
+tags the font did not already use.
 
 ## A cluster says where a glyph came from, and two rules decide it
 
@@ -137,10 +172,10 @@ backwards it is short by everything from the glyph after the base up to the
 mark itself. Getting this wrong puts a Hebrew point a whole letter to the
 left, which is how it was found.
 
-## Forty-five mutations, and what no font here can reach
+## Fifty-eight mutations, and what no font here can reach
 
 Each mutation is a single edit to `kin/shape.kin` or `kin/igtable.kin`, run
-against the whole gate. Thirty-eight of forty-five are caught. The seven that
+against the whole gate. Fifty-one of fifty-eight are caught. The seven that
 survive are worth listing, because **every one of them names a thing this font or this corpus
 cannot express** — which is a sharper statement of the limits than prose.
 
@@ -163,7 +198,8 @@ decomposes and `U+05D0` is glyph 0. Four rules, four different answers, where
 the parent font gives one.
 
 Five survivors were closed by adding cases rather than excusing them, and each
-one is a case nobody would have thought to write:
+one is a case nobody would have thought to write. Two more were closed by
+building a font that could express them at all:
 
 * **Blocking.** `a` followed by COMBINING GRAVE BELOW and COMBINING DOT BELOW
   — two marks of the *same* combining class, so the second is blocked from

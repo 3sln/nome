@@ -1009,3 +1009,47 @@ Latn dflt - 0041 05D0 0042
 Latn dflt - 0057 0061 0076 0065
 Latn dflt - 0041 0056 0041 0057 0041
 Latn dflt - 0054 006F 0020 0057 0061 0076 0065
+
+@font LookupsLatin.ttf
+
+# A FONT BUILT FOR THE LOOKUP TYPES NOBODY'S LATIN FONT USES. The glyphs are
+# nonsense -- `q` becomes `Q`, `w` becomes two `v`s -- because the point is
+# the table format and not the typography.
+
+# GSUB 1, single substitution
+Latn dflt - 0071
+Latn dflt - 0061 0071 0062
+# GSUB 2, multiple substitution -- one glyph becomes two
+Latn dflt - 0077
+Latn dflt - 0061 0077 0062
+Latn dflt - 0077 0077
+# GSUB 3, alternate, which only runs when the feature is asked for
+Latn dflt - 0078
+Latn dflt +salt 0078
+Latn dflt +salt 0061 0078 0062
+# GSUB 5, plain context
+Latn dflt - 006E 006F 0070
+Latn dflt - 006F 0070
+Latn dflt - 006E 006F
+# GSUB 6, chaining context, format 1
+Latn dflt - 0061 0062 0063
+Latn dflt - 0062 0063
+# GSUB 8, reverse chaining
+Latn dflt - 0064 0065 0066
+Latn dflt - 0065 0066
+# GPOS 3, cursive attachment
+Latn dflt - 0067 0068
+Latn dflt - 0067 0068 0067 0068
+# GPOS 7, plain contextual positioning
+Latn dflt - 0072 0073 0074
+Latn dflt - 0073 0074
+# GPOS 8, chaining contextual positioning, format 1
+Latn dflt - 0069 006A 006B
+Latn dflt - 0069 006A
+# GPOS 4 and 5, mark to base and mark to ligature
+Latn dflt - 006D 0301
+Latn dflt - 006D 0323
+Latn dflt - 0066 0069
+Latn dflt - 0066 0069 0301
+Latn dflt - 0066 0301 0069
+Latn dflt - 0066 0301 0069 0301

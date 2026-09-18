@@ -1,0 +1,78 @@
+markClass [acutecomb] <anchor 0 700> @TOP;
+markClass [dotbelowcomb] <anchor 0 -200> @BOT;
+
+# GSUB 1, single substitution
+lookup single1 {
+    sub q by Q;
+} single1;
+
+# GSUB 2, multiple substitution -- one glyph becomes several
+lookup multiple1 {
+    sub w by v v;
+} multiple1;
+
+# GSUB 3, alternate substitution
+lookup alt1 {
+    sub x from [X y];
+} alt1;
+
+# GSUB 5, plain contextual substitution (no backtrack, no lookahead)
+lookup ctxsub {
+    sub a b' c by B;
+} ctxsub;
+
+# GSUB 8, reverse chaining single substitution
+lookup rev1 {
+    rsub d e' f by E;
+} rev1;
+
+feature ccmp {
+    lookup single1;
+    lookup multiple1;
+    lookup ctxsub;
+} ccmp;
+
+feature rclt {
+    lookup rev1;
+} rclt;
+
+feature salt {
+    lookup alt1;
+} salt;
+
+# GPOS 3, cursive attachment
+feature curs {
+    lookup cursive1 {
+        pos cursive g <anchor 100 0> <anchor 500 0>;
+        pos cursive h <anchor 120 0> <anchor 480 0>;
+    } cursive1;
+} curs;
+
+# GPOS 7, plain contextual positioning
+feature kern {
+    lookup ctxpos {
+        pos i j' 120 k;
+    } ctxpos;
+} kern;
+
+# GPOS 5, mark to ligature
+feature mark {
+    lookup markbase1 {
+        pos base m <anchor 300 800> mark @TOP;
+    } markbase1;
+    lookup marklig1 {
+        pos ligature f_i <anchor 200 800> mark @TOP
+                 ligComponent <anchor 700 800> mark @TOP;
+    } marklig1;
+} mark;
+
+# and a ligature to attach them to
+# IgnoreMarks, so that `f acute i` still ligates and the acute becomes
+# component 1 of the ligature -- which is the only way to reach the half of
+# mark-to-ligature positioning that uses a component index at all.
+feature liga {
+    lookup liga1 {
+        lookupflag IgnoreMarks;
+        sub f i by f_i;
+    } liga1;
+} liga;
