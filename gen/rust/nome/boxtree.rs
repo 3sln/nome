@@ -6,7 +6,7 @@ use crate::nome::dom::*;
 use crate::nome::flat::*;
 
 pub fn box_stride() -> i32 {
-    return 6;
+    return 7;
 }
 pub fn bf_el() -> i32 {
     return 0;
@@ -25,6 +25,9 @@ pub fn bf_first() -> i32 {
 }
 pub fn bf_count() -> i32 {
     return 5;
+}
+pub fn bf_split() -> i32 {
+    return 6;
 }
 pub fn bx_text() -> i32 {
     return -2;
@@ -47,6 +50,7 @@ pub(crate) fn bx_add(mut boxes: &mut crate::port::Cells, el: i32, outer: i32, in
     crate::port::cells_push(boxes, marker);
     crate::port::cells_push(boxes, -1);
     crate::port::cells_push(boxes, 0);
+    crate::port::cells_push(boxes, -1);
     return i;
 }
 pub fn bx_kid(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, i: i32, k: i32) -> i32 {
@@ -110,6 +114,49 @@ pub(crate) fn marker_of(disp: &mut crate::port::Cells, n: i32) -> i32 {
         return 0;
     }
     return crate::port::cells_at(disp, at + dp_marker());
+}
+pub(crate) fn any_block(boxes: &mut crate::port::Cells, scratch: &mut crate::port::Cells, from: i32, n: i32) -> i32 {
+    // Is any of those `n` boxes block-level?
+    let mut i: i32 = 0;
+    while i < n {
+        if bx_at(boxes, crate::port::cells_at(scratch, from + i), bf_outer()) == ot_block() {
+            return 1;
+        }
+        i += 1;
+    }
+    return 0;
+}
+pub(crate) fn attach_run(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cells, scratch: &mut crate::port::Cells, from: i32, n: i32, r#box: i32) -> i32 {
+    // Those `n` boxes become `box`'s children, as one contiguous run.
+    // An EMPTY run is a real answer and not a no-op: a fragment on the
+    // far side of a block may have no content at all, and CSS2
+    // 9.2.1.1 says the split happens "even if either side is empty".
+    let first: i32 = crate::port::cells_len(kids);
+    let mut i: i32 = 0;
+    while i < n {
+        crate::port::cells_push(kids, crate::port::cells_at(scratch, from + i));
+        i += 1;
+    }
+    bx_set(boxes, r#box, bf_first(), first);
+    bx_set(boxes, r#box, bf_count(), n);
+    return 0;
+}
+pub(crate) fn splits_around(disp: &mut crate::port::Cells, n: i32) -> i32 {
+    // Does a block-level child BREAK this box rather than sit inside
+    // it? Only a real inline box -- outer inline and inner flow.
+    // 
+    // AN `inline-block` IS NOT ONE, and that is the whole distinction:
+    // its inner type is `flow-root`, so it IS a block container and a
+    // block inside it is an ordinary child that gets an anonymous
+    // sibling if it needs one. An atomic inline takes part in its
+    // parent's line as one opaque box and has nothing to break.
+    if outer_of(disp, n) != ot_inline() {
+        return 0;
+    }
+    if inner_of(disp, n) != it_flow() {
+        return 0;
+    }
+    return 1;
 }
 pub(crate) fn gather(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cells, mut scratch: &mut crate::port::Cells, mut fkids: &mut crate::port::Cells, mut fstack: &mut crate::port::Cells, nodes: &mut crate::port::Cells, slotof: &mut crate::port::Cells, disp: &mut crate::port::Cells, node: i32, r#box: i32) -> i32 {
     // One box's children, built and attached.
@@ -225,6 +272,74 @@ pub(crate) fn wrap_run(mut boxes: &mut crate::port::Cells, mut kids: &mut crate:
     crate::port::cells_drop(scratch, runs);
     return own;
 }
+pub(crate) fn split_inline(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cells, mut scratch: &mut crate::port::Cells, mark: i32, n: i32, head: i32, el: i32, inner: i32, marker: i32) -> i32 {
+    // CSS2 9.2.1.1: an inline box containing an in-flow block-level
+    // box is BROKEN AROUND IT, splitting into two boxes -- even if
+    // either side is empty -- and the block becomes their sibling.
+    // 
+    // CONSECUTIVE BLOCKS ARE ONE GROUP, because the spec breaks around
+    // "the block-level box and any block-level siblings that are
+    // consecutive": a break between two of them would make a
+    // fragment nothing asked for. Two groups separated by real inline
+    // content are two breaks, so an element may become more than two
+    // boxes.
+    // 
+    // THE ELEMENT'S CHILDREN ARRIVE AT `mark` AND ARE REPLACED THERE,
+    // because this element's place in its parent's list is where all
+    // of its boxes go -- one element contributing several is the
+    // contract `kids-of` already has for `display: contents`. They are
+    // built above the children and moved down after, since a child is
+    // still needed while it is being attached.
+    // 
+    // `head` IS THE FIRST FRAGMENT and was allocated before the
+    // children, so the element's own box keeps its document order.
+    // Every later fragment comes after its contents, for the reason an
+    // anonymous block does: until a descendant turned out to be
+    // block-level, there was nothing to allocate.
+    let out: i32 = mark + n;
+    let mut i: i32 = 0;
+    let mut frag: i32 = head;
+    let mut from: i32 = 0;
+    let mut open: i32 = 1;
+    let mut more: i32 = 1;
+    while more == 1 {
+        if i >= n {
+            if open == 0 {
+                frag = bx_add(boxes, el, ot_inline(), inner, marker);
+                from = n;
+                open = 1;
+            }
+            attach_run(boxes, kids, scratch, mark + from, i - from, frag);
+            bx_set(boxes, frag, bf_split(), head);
+            crate::port::cells_push(scratch, frag);
+            more = 0;
+        } else if bx_at(boxes, crate::port::cells_at(scratch, mark + i), bf_outer()) == ot_block() {
+            if open == 1 {
+                attach_run(boxes, kids, scratch, mark + from, i - from, frag);
+                bx_set(boxes, frag, bf_split(), head);
+                crate::port::cells_push(scratch, frag);
+                open = 0;
+            }
+            crate::port::cells_push(scratch, crate::port::cells_at(scratch, mark + i));
+            i += 1;
+        } else {
+            if open == 0 {
+                frag = bx_add(boxes, el, ot_inline(), inner, marker);
+                from = i;
+                open = 1;
+            }
+            i += 1;
+        }
+    }
+    let m: i32 = crate::port::cells_len(scratch) - out;
+    let mut k: i32 = 0;
+    while k < m {
+        crate::port::cells_set(scratch, mark + k, crate::port::cells_at(scratch, out + k));
+        k += 1;
+    }
+    crate::port::cells_drop(scratch, mark + m);
+    return 0;
+}
 pub(crate) fn kids_of(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cells, mut scratch: &mut crate::port::Cells, mut fkids: &mut crate::port::Cells, mut fstack: &mut crate::port::Cells, nodes: &mut crate::port::Cells, slotof: &mut crate::port::Cells, disp: &mut crate::port::Cells, node: i32) -> i32 {
     // Every box one node contributes, pushed onto `scratch`.
     // 
@@ -245,6 +360,18 @@ pub(crate) fn kids_of(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::
             if outer != ot_none() {
                 if outer == ot_contents() {
                     kids_of(boxes, kids, scratch, fkids, fstack, nodes, slotof, disp, c);
+                } else if splits_around(disp, c) == 1 {
+                    let head: i32 = bx_add(boxes, c, ot_inline(), inner_of(disp, c), marker_of(disp, c));
+                    let kmark: i32 = crate::port::cells_len(scratch);
+                    kids_of(boxes, kids, scratch, fkids, fstack, nodes, slotof, disp, c);
+                    let kn: i32 = crate::port::cells_len(scratch) - kmark;
+                    if any_block(boxes, scratch, kmark, kn) == 1 {
+                        split_inline(boxes, kids, scratch, kmark, kn, head, c, inner_of(disp, c), marker_of(disp, c));
+                    } else {
+                        attach_run(boxes, kids, scratch, kmark, kn, head);
+                        crate::port::cells_drop(scratch, kmark);
+                        crate::port::cells_push(scratch, head);
+                    }
                 } else {
                     let b: i32 = bx_add(boxes, c, outer, inner_of(disp, c), marker_of(disp, c));
                     crate::port::cells_push(scratch, b);
@@ -257,17 +384,69 @@ pub(crate) fn kids_of(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::
     crate::port::cells_drop(fkids, fmark);
     return 0;
 }
-pub fn probe(boxes: &mut crate::port::Cells) -> i32 {
-    // Through the identity gate: every cell of a box tree the caller
-    // built. The tree itself is the harness's, because building one
-    // needs a parsed document and four languages do not share one
-    // here -- `bb boxtree` is where the shapes are checked.
-    let n: i32 = crate::port::cells_len(boxes);
-    let mut acc: i32 = 53;
+pub fn probe(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cells, mut scratch: &mut crate::port::Cells, mut fkids: &mut crate::port::Cells, mut fstack: &mut crate::port::Cells, mut disp: &mut crate::port::Cells, nodes: &mut crate::port::Cells, slotof: &mut crate::port::Cells, root: i32) -> i32 {
+    // Through the identity gate: a whole box tree, built from a
+    // document the harness parsed and a `display` per node this
+    // function makes up.
+    // 
+    // IT MAKES THE DISPLAYS UP because it must. The real ones come
+    // from the cascade, which needs a collection of stylesheets kin
+    // cannot hold (D208) -- so a probe that waited for them would be
+    // a probe the four languages could not share. A pattern keyed on
+    // the NODE INDEX is the same pattern in all four, and it is
+    // chosen to reach every move the walk makes: `none` prunes a
+    // subtree, `contents` lifts children into their grandparent's
+    // list, a block among inline siblings grows anonymous boxes, and
+    // an inline with a block descendant is broken around it.
+    // 
+    // This was a probe over a box tree THE CALLER BUILT, which is to
+    // say it was a hash of a `Cells` nothing in four languages ever
+    // filled -- so `bb check` referenced `box-stride` to keep the
+    // module compiled and checked none of the walk. A probe that
+    // cannot be reached is worse than no probe: it reads as coverage.
+    crate::port::cells_drop(disp, 0);
+    let n: i32 = node_count(nodes);
     let mut i: i32 = 0;
     while i < n {
-        acc = (acc * 31) + (crate::port::cells_at(boxes, i) + 3);
+        let r: i32 = i % 7;
+        if r == 0 {
+            crate::port::cells_push(disp, ot_block());
+            crate::port::cells_push(disp, it_flow());
+        } else if r == 1 {
+            crate::port::cells_push(disp, ot_inline());
+            crate::port::cells_push(disp, it_flow());
+        } else if r == 2 {
+            crate::port::cells_push(disp, ot_block());
+            crate::port::cells_push(disp, it_flow());
+        } else if r == 3 {
+            crate::port::cells_push(disp, ot_inline());
+            crate::port::cells_push(disp, it_flow_root());
+        } else if r == 4 {
+            crate::port::cells_push(disp, ot_contents());
+            crate::port::cells_push(disp, it_flow());
+        } else if r == 5 {
+            crate::port::cells_push(disp, ot_inline());
+            crate::port::cells_push(disp, it_flow());
+        } else {
+            crate::port::cells_push(disp, ot_none());
+            crate::port::cells_push(disp, it_flow());
+        }
+        crate::port::cells_push(disp, i % 2);
         i += 1;
     }
-    return acc;
+    let b: i32 = bt_build(boxes, kids, scratch, fkids, fstack, nodes, slotof, disp, root);
+    let nb: i32 = crate::port::cells_len(boxes);
+    let nk: i32 = crate::port::cells_len(kids);
+    let mut acc: i32 = 53;
+    let mut k: i32 = 0;
+    while k < nb {
+        acc = (acc * 31) + (crate::port::cells_at(boxes, k) + 3);
+        k += 1;
+    }
+    k = 0;
+    while k < nk {
+        acc = (acc * 31) + (crate::port::cells_at(kids, k) + 3);
+        k += 1;
+    }
+    return (acc * 31) + b;
 }

@@ -6,7 +6,7 @@ namespace nome;
 
 public static class Boxtree {
     public static int BoxStride() {
-        return 6;
+        return 7;
     }
     public static int BfEl() {
         return 0;
@@ -25,6 +25,9 @@ public static class Boxtree {
     }
     public static int BfCount() {
         return 5;
+    }
+    public static int BfSplit() {
+        return 6;
     }
     public static int BxText() {
         return -2;
@@ -47,6 +50,7 @@ public static class Boxtree {
         nome.Port.CellsPush(boxes, marker);
         nome.Port.CellsPush(boxes, -1);
         nome.Port.CellsPush(boxes, 0);
+        nome.Port.CellsPush(boxes, -1);
         return i;
     }
     public static int BxKid(nome.Port.Cells boxes, nome.Port.Cells kids, int i, int k) {
@@ -110,6 +114,49 @@ public static class Boxtree {
             return 0;
         }
         return nome.Port.CellsAt(disp, at + Display.DpMarker());
+    }
+    internal static int AnyBlock(nome.Port.Cells boxes, nome.Port.Cells scratch, int from, int n) {
+        // Is any of those `n` boxes block-level?
+        int i = 0;
+        while (i < n) {
+            if (BxAt(boxes, nome.Port.CellsAt(scratch, from + i), BfOuter()) == Display.OtBlock()) {
+                return 1;
+            }
+            i += 1;
+        }
+        return 0;
+    }
+    internal static int AttachRun(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells scratch, int from, int n, int box) {
+        // Those `n` boxes become `box`'s children, as one contiguous run.
+        // An EMPTY run is a real answer and not a no-op: a fragment on the
+        // far side of a block may have no content at all, and CSS2
+        // 9.2.1.1 says the split happens "even if either side is empty".
+        int first = nome.Port.CellsLen(kids);
+        int i = 0;
+        while (i < n) {
+            nome.Port.CellsPush(kids, nome.Port.CellsAt(scratch, from + i));
+            i += 1;
+        }
+        BxSet(boxes, box, BfFirst(), first);
+        BxSet(boxes, box, BfCount(), n);
+        return 0;
+    }
+    internal static int SplitsAround(nome.Port.Cells disp, int n) {
+        // Does a block-level child BREAK this box rather than sit inside
+        // it? Only a real inline box -- outer inline and inner flow.
+        // 
+        // AN `inline-block` IS NOT ONE, and that is the whole distinction:
+        // its inner type is `flow-root`, so it IS a block container and a
+        // block inside it is an ordinary child that gets an anonymous
+        // sibling if it needs one. An atomic inline takes part in its
+        // parent's line as one opaque box and has nothing to break.
+        if (OuterOf(disp, n) != Display.OtInline()) {
+            return 0;
+        }
+        if (InnerOf(disp, n) != Display.ItFlow()) {
+            return 0;
+        }
+        return 1;
     }
     internal static int Gather(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells scratch, nome.Port.Cells fkids, nome.Port.Cells fstack, nome.Port.Cells nodes, nome.Port.Cells slotof, nome.Port.Cells disp, int node, int box) {
         // One box's children, built and attached.
@@ -225,6 +272,74 @@ public static class Boxtree {
         nome.Port.CellsDrop(scratch, runs);
         return own;
     }
+    internal static int SplitInline(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells scratch, int mark, int n, int head, int el, int inner, int marker) {
+        // CSS2 9.2.1.1: an inline box containing an in-flow block-level
+        // box is BROKEN AROUND IT, splitting into two boxes -- even if
+        // either side is empty -- and the block becomes their sibling.
+        // 
+        // CONSECUTIVE BLOCKS ARE ONE GROUP, because the spec breaks around
+        // "the block-level box and any block-level siblings that are
+        // consecutive": a break between two of them would make a
+        // fragment nothing asked for. Two groups separated by real inline
+        // content are two breaks, so an element may become more than two
+        // boxes.
+        // 
+        // THE ELEMENT'S CHILDREN ARRIVE AT `mark` AND ARE REPLACED THERE,
+        // because this element's place in its parent's list is where all
+        // of its boxes go -- one element contributing several is the
+        // contract `kids-of` already has for `display: contents`. They are
+        // built above the children and moved down after, since a child is
+        // still needed while it is being attached.
+        // 
+        // `head` IS THE FIRST FRAGMENT and was allocated before the
+        // children, so the element's own box keeps its document order.
+        // Every later fragment comes after its contents, for the reason an
+        // anonymous block does: until a descendant turned out to be
+        // block-level, there was nothing to allocate.
+        int @out = mark + n;
+        int i = 0;
+        int frag = head;
+        int from = 0;
+        int open = 1;
+        int more = 1;
+        while (more == 1) {
+            if (i >= n) {
+                if (open == 0) {
+                    frag = BxAdd(boxes, el, Display.OtInline(), inner, marker);
+                    from = n;
+                    open = 1;
+                }
+                AttachRun(boxes, kids, scratch, mark + from, i - from, frag);
+                BxSet(boxes, frag, BfSplit(), head);
+                nome.Port.CellsPush(scratch, frag);
+                more = 0;
+            } else if (BxAt(boxes, nome.Port.CellsAt(scratch, mark + i), BfOuter()) == Display.OtBlock()) {
+                if (open == 1) {
+                    AttachRun(boxes, kids, scratch, mark + from, i - from, frag);
+                    BxSet(boxes, frag, BfSplit(), head);
+                    nome.Port.CellsPush(scratch, frag);
+                    open = 0;
+                }
+                nome.Port.CellsPush(scratch, nome.Port.CellsAt(scratch, mark + i));
+                i += 1;
+            } else {
+                if (open == 0) {
+                    frag = BxAdd(boxes, el, Display.OtInline(), inner, marker);
+                    from = i;
+                    open = 1;
+                }
+                i += 1;
+            }
+        }
+        int m = nome.Port.CellsLen(scratch) - @out;
+        int k = 0;
+        while (k < m) {
+            nome.Port.CellsSet(scratch, mark + k, nome.Port.CellsAt(scratch, @out + k));
+            k += 1;
+        }
+        nome.Port.CellsDrop(scratch, mark + m);
+        return 0;
+    }
     internal static int KidsOf(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells scratch, nome.Port.Cells fkids, nome.Port.Cells fstack, nome.Port.Cells nodes, nome.Port.Cells slotof, nome.Port.Cells disp, int node) {
         // Every box one node contributes, pushed onto `scratch`.
         // 
@@ -245,6 +360,18 @@ public static class Boxtree {
                 if (outer != Display.OtNone()) {
                     if (outer == Display.OtContents()) {
                         KidsOf(boxes, kids, scratch, fkids, fstack, nodes, slotof, disp, c);
+                    } else if (SplitsAround(disp, c) == 1) {
+                        int head = BxAdd(boxes, c, Display.OtInline(), InnerOf(disp, c), MarkerOf(disp, c));
+                        int kmark = nome.Port.CellsLen(scratch);
+                        KidsOf(boxes, kids, scratch, fkids, fstack, nodes, slotof, disp, c);
+                        int kn = nome.Port.CellsLen(scratch) - kmark;
+                        if (AnyBlock(boxes, scratch, kmark, kn) == 1) {
+                            SplitInline(boxes, kids, scratch, kmark, kn, head, c, InnerOf(disp, c), MarkerOf(disp, c));
+                        } else {
+                            AttachRun(boxes, kids, scratch, kmark, kn, head);
+                            nome.Port.CellsDrop(scratch, kmark);
+                            nome.Port.CellsPush(scratch, head);
+                        }
                     } else {
                         int b = BxAdd(boxes, c, outer, InnerOf(disp, c), MarkerOf(disp, c));
                         nome.Port.CellsPush(scratch, b);
@@ -257,18 +384,70 @@ public static class Boxtree {
         nome.Port.CellsDrop(fkids, fmark);
         return 0;
     }
-    public static int Probe(nome.Port.Cells boxes) {
-        // Through the identity gate: every cell of a box tree the caller
-        // built. The tree itself is the harness's, because building one
-        // needs a parsed document and four languages do not share one
-        // here -- `bb boxtree` is where the shapes are checked.
-        int n = nome.Port.CellsLen(boxes);
-        int acc = 53;
+    public static int Probe(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells scratch, nome.Port.Cells fkids, nome.Port.Cells fstack, nome.Port.Cells disp, nome.Port.Cells nodes, nome.Port.Cells slotof, int root) {
+        // Through the identity gate: a whole box tree, built from a
+        // document the harness parsed and a `display` per node this
+        // function makes up.
+        // 
+        // IT MAKES THE DISPLAYS UP because it must. The real ones come
+        // from the cascade, which needs a collection of stylesheets kin
+        // cannot hold (D208) -- so a probe that waited for them would be
+        // a probe the four languages could not share. A pattern keyed on
+        // the NODE INDEX is the same pattern in all four, and it is
+        // chosen to reach every move the walk makes: `none` prunes a
+        // subtree, `contents` lifts children into their grandparent's
+        // list, a block among inline siblings grows anonymous boxes, and
+        // an inline with a block descendant is broken around it.
+        // 
+        // This was a probe over a box tree THE CALLER BUILT, which is to
+        // say it was a hash of a `Cells` nothing in four languages ever
+        // filled -- so `bb check` referenced `box-stride` to keep the
+        // module compiled and checked none of the walk. A probe that
+        // cannot be reached is worse than no probe: it reads as coverage.
+        nome.Port.CellsDrop(disp, 0);
+        int n = Dom.NodeCount(nodes);
         int i = 0;
         while (i < n) {
-            acc = (acc * 31) + (nome.Port.CellsAt(boxes, i) + 3);
+            int r = i % 7;
+            if (r == 0) {
+                nome.Port.CellsPush(disp, Display.OtBlock());
+                nome.Port.CellsPush(disp, Display.ItFlow());
+            } else if (r == 1) {
+                nome.Port.CellsPush(disp, Display.OtInline());
+                nome.Port.CellsPush(disp, Display.ItFlow());
+            } else if (r == 2) {
+                nome.Port.CellsPush(disp, Display.OtBlock());
+                nome.Port.CellsPush(disp, Display.ItFlow());
+            } else if (r == 3) {
+                nome.Port.CellsPush(disp, Display.OtInline());
+                nome.Port.CellsPush(disp, Display.ItFlowRoot());
+            } else if (r == 4) {
+                nome.Port.CellsPush(disp, Display.OtContents());
+                nome.Port.CellsPush(disp, Display.ItFlow());
+            } else if (r == 5) {
+                nome.Port.CellsPush(disp, Display.OtInline());
+                nome.Port.CellsPush(disp, Display.ItFlow());
+            } else {
+                nome.Port.CellsPush(disp, Display.OtNone());
+                nome.Port.CellsPush(disp, Display.ItFlow());
+            }
+            nome.Port.CellsPush(disp, i % 2);
             i += 1;
         }
-        return acc;
+        int b = BtBuild(boxes, kids, scratch, fkids, fstack, nodes, slotof, disp, root);
+        int nb = nome.Port.CellsLen(boxes);
+        int nk = nome.Port.CellsLen(kids);
+        int acc = 53;
+        int k = 0;
+        while (k < nb) {
+            acc = (acc * 31) + (nome.Port.CellsAt(boxes, k) + 3);
+            k += 1;
+        }
+        k = 0;
+        while (k < nk) {
+            acc = (acc * 31) + (nome.Port.CellsAt(kids, k) + 3);
+            k += 1;
+        }
+        return (acc * 31) + b;
     }
 }

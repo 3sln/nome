@@ -142,6 +142,13 @@ func show(d *nomeapi.Document, boxes, kids *port.Cells, b int32) string {
 			return "'" + t + "'"
 		}
 		name = d.TagName(el)
+		// A CONTINUATION FRAGMENT gets a prime. Without it `span[…] p[…]
+		// span[…]` reads as two sibling spans, which is a different tree
+		// from one span broken around a block — and the notation exists to
+		// tell trees apart.
+		if sp := boxtree.BxAt(boxes, b, boxtree.BfSplit()); sp >= 0 && sp != b {
+			name = name + "'"
+		}
 	}
 	n := boxtree.BxAt(boxes, b, boxtree.BfCount())
 	var parts []string

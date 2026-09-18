@@ -13,12 +13,22 @@
 ;;   * A block container with both block-level and inline-level children
 ;;     wraps each run of inline ones in an ANONYMOUS BLOCK, because a
 ;;     formatting context is one or the other and never both.
+;;   * An INLINE box containing a block-level one is broken around it
+;;     (CSS2 9.2.1.1) -- so one element becomes SEVERAL boxes, the block
+;;     becomes their sibling, and the element's own inline ancestors break
+;;     with it.
 ;;
-;; THE BOX ARENA IS FILLED IN DOCUMENT ORDER, so a box's index is its order
-;; and nothing records it -- the same property D196 gives the cascade's
-;; candidates. What that costs is that an anonymous box cannot be inserted
-;; after the fact without renumbering, which is why the anonymous pass runs
-;; as the children are gathered rather than over a finished tree.
+;; AN ELEMENT'S OWN BOX IS ADDED BEFORE ITS CHILDREN'S, so for the boxes the
+;; document asked for, a box's index is its document order and nothing
+;; records it -- the same property D196 gives the cascade's candidates.
+;;
+;; THE BOXES IT DID NOT ASK FOR COME AFTER THEIR CONTENTS, and both kinds do
+;; for one reason: an anonymous block exists only if some sibling turned out
+;; to be block-level, and a continuation fragment only if some descendant
+;; did, so neither can be allocated until the children have been seen. A box
+;; index is therefore a document order over element boxes and an allocation
+;; order over the rest, and a reader that needs tree order should walk the
+;; tree.
 ;;
 ;; WHAT DECIDES A BOX'S DISPLAY IS THE CALLER'S. kin cannot hold a collection
 ;; of stylesheets (D208) and a computed value is text until something parses
@@ -28,13 +38,14 @@
   (:require [nome.lang :refer [I32 Cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-set
                                cells-drop]]
-            [nome.dom :refer [nf-kind nk-element nk-text node-at]]
+            [nome.dom :refer [nf-kind nk-element nk-text node-at
+                              node-count]]
             [nome.flat :refer [flat-children]]
             [nome.display :refer [ot-none ot-contents ot-block ot-inline
                                   it-flow it-flow-root dp-outer dp-inner
                                   dp-marker dp-size]]
             [kin.lang :refer [defn declarefn return let set while if comment do
-                              + - * < > <= >= == != quot]]))
+                              + - * < > <= >= == != quot rem]]))
 
 (declarefn bx-add)
 (declarefn bx-at)
@@ -46,6 +57,10 @@
 (declarefn marker-of)
 (declarefn kids-of)
 (declarefn bx-set)
+(declarefn any-block)
+(declarefn attach-run)
+(declarefn split-inline)
+(declarefn splits-around)
 
 ;; ------------------------------------------------------------- the boxes
 ;;
@@ -54,7 +69,7 @@
 ;; would cost a cell per box to save nothing, since nothing inserts into a
 ;; finished box tree.
 
-(defn ^:pub ^I32 box-stride [] (return 6))
+(defn ^:pub ^I32 box-stride [] (return 7))
 ;; WHICH ELEMENT, or -1 for an ANONYMOUS box, which has no element by
 ;; definition -- it exists because the tree needed one, not because the
 ;; document asked for one.
@@ -64,6 +79,19 @@
 (defn ^:pub ^I32 bf-marker [] (return 3))
 (defn ^:pub ^I32 bf-first [] (return 4))
 (defn ^:pub ^I32 bf-count [] (return 5))
+;; WHICH SPLIT THIS BOX IS A FRAGMENT OF: -1 for a box that is not one, and
+;; otherwise the index of the FIRST fragment -- so the first fragment holds
+;; its own index and two boxes are fragments of one element exactly when
+;; this field agrees.
+;;
+;; IT IS NOT A FLAG, because "is this a continuation" and "are these the same
+;; box" are different questions and layout asks both: a border on a split
+;; inline is open at the end of the first fragment and open at the start of
+;; the second (CSS2 9.2.1.1's note), which needs to know which end, and a
+;; percentage resolved against the inline needs to know they are one box.
+;; `bf-el` cannot answer either, because two sibling `<span>`s share an
+;; element only when the document repeated it.
+(defn ^:pub ^I32 bf-split [] (return 6))
 
 ;; A TEXT BOX, which is what a text node becomes. Its element field holds the
 ;; NODE, which is not an element -- so `bf-el` is really `which node`, and a
@@ -90,6 +118,7 @@
     (cells-push boxes marker)
     (cells-push boxes -1)
     (cells-push boxes 0)
+    (cells-push boxes -1)
     (return i)))
 
 (defn ^:pub ^I32 bx-kid [^Cells boxes ^Cells kids ^I32 i ^I32 k]
@@ -145,6 +174,46 @@
     (if (< n 0) (return 0))
     (if (>= (+ at (dp-size)) (+ (cells-len disp) 1)) (return 0))
     (return (cells-at disp (+ at (dp-marker))))))
+
+(defn ^I32 any-block [^Cells boxes ^Cells scratch ^I32 from ^I32 n]
+  (comment "Is any of those `n` boxes block-level?")
+  (let [^:mut ^I32 i 0]
+    (while (< i n)
+      (do (if (== (bx-at boxes (cells-at scratch (+ from i)) (bf-outer))
+                  (ot-block))
+            (return 1))
+          (set i (+ i 1))))
+    (return 0)))
+
+(defn ^I32 attach-run [^:mut ^Cells boxes ^:mut ^Cells kids ^Cells scratch
+                       ^I32 from ^I32 n ^I32 box]
+  (comment "Those `n` boxes become `box`'s children, as one contiguous run.")
+  (comment "An EMPTY run is a real answer and not a no-op: a fragment on the")
+  (comment "far side of a block may have no content at all, and CSS2")
+  (comment "9.2.1.1 says the split happens \"even if either side is empty\".")
+  (let [^I32 first (cells-len kids)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (cells-push kids (cells-at scratch (+ from i)))
+          (set i (+ i 1))))
+    (bx-set boxes box (bf-first) first)
+    (bx-set boxes box (bf-count) n))
+  (return 0))
+
+(defn ^I32 splits-around [^Cells disp ^I32 n]
+  (comment "Does a block-level child BREAK this box rather than sit inside")
+  (comment "it? Only a real inline box -- outer inline and inner flow.")
+  (comment "")
+  (comment "AN `inline-block` IS NOT ONE, and that is the whole distinction:")
+  (comment "its inner type is `flow-root`, so it IS a block container and a")
+  (comment "block inside it is an ordinary child that gets an anonymous")
+  (comment "sibling if it needs one. An atomic inline takes part in its")
+  (comment "parent's line as one opaque box and has nothing to break.")
+  (if (!= (outer-of disp n) (ot-inline))
+    (return 0))
+  (if (!= (inner-of disp n) (it-flow))
+    (return 0))
+  (return 1))
 
 (defn ^I32 gather [^:mut ^Cells boxes ^:mut ^Cells kids ^:mut ^Cells scratch
                    ^:mut ^Cells fkids ^:mut ^Cells fstack ^Cells nodes ^Cells slotof ^Cells disp
@@ -264,6 +333,75 @@
       (cells-drop scratch runs))
     (return own)))
 
+(defn ^I32 split-inline [^:mut ^Cells boxes ^:mut ^Cells kids
+                        ^:mut ^Cells scratch ^I32 mark ^I32 n ^I32 head
+                        ^I32 el ^I32 inner ^I32 marker]
+  (comment "CSS2 9.2.1.1: an inline box containing an in-flow block-level")
+  (comment "box is BROKEN AROUND IT, splitting into two boxes -- even if")
+  (comment "either side is empty -- and the block becomes their sibling.")
+  (comment "")
+  (comment "CONSECUTIVE BLOCKS ARE ONE GROUP, because the spec breaks around")
+  (comment "\"the block-level box and any block-level siblings that are")
+  (comment "consecutive\": a break between two of them would make a")
+  (comment "fragment nothing asked for. Two groups separated by real inline")
+  (comment "content are two breaks, so an element may become more than two")
+  (comment "boxes.")
+  (comment "")
+  (comment "THE ELEMENT'S CHILDREN ARRIVE AT `mark` AND ARE REPLACED THERE,")
+  (comment "because this element's place in its parent's list is where all")
+  (comment "of its boxes go -- one element contributing several is the")
+  (comment "contract `kids-of` already has for `display: contents`. They are")
+  (comment "built above the children and moved down after, since a child is")
+  (comment "still needed while it is being attached.")
+  (comment "")
+  (comment "`head` IS THE FIRST FRAGMENT and was allocated before the")
+  (comment "children, so the element's own box keeps its document order.")
+  (comment "Every later fragment comes after its contents, for the reason an")
+  (comment "anonymous block does: until a descendant turned out to be")
+  (comment "block-level, there was nothing to allocate.")
+  (let [^I32 out (+ mark n)
+        ^:mut ^I32 i 0
+        ^:mut ^I32 frag head
+        ^:mut ^I32 from 0
+        ^:mut ^I32 open 1
+        ^:mut ^I32 more 1]
+    (while (== more 1)
+      (if (>= i n)
+        ;; THE LAST CHILD WAS A BLOCK, so a fragment still owes the far side
+        ;; of that break -- empty, and the spec asks for it anyway.
+        (do (if (== open 0)
+              (do (set frag (bx-add boxes el (ot-inline) inner marker))
+                  (set from n)
+                  (set open 1)))
+            (attach-run boxes kids scratch (+ mark from) (- i from) frag)
+            (bx-set boxes frag (bf-split) head)
+            (cells-push scratch frag)
+            (set more 0))
+        (if (== (bx-at boxes (cells-at scratch (+ mark i)) (bf-outer))
+                (ot-block))
+          (do (if (== open 1)
+                (do (attach-run boxes kids scratch (+ mark from)
+                                (- i from) frag)
+                    (bx-set boxes frag (bf-split) head)
+                    (cells-push scratch frag)
+                    (set open 0)))
+              (cells-push scratch (cells-at scratch (+ mark i)))
+              (set i (+ i 1)))
+          (do (if (== open 0)
+                (do (set frag (bx-add boxes el (ot-inline) inner marker))
+                    (set from i)
+                    (set open 1)))
+              (set i (+ i 1))))))
+    ;; The outputs sit above the children; move them into the children's
+    ;; place, which is this element's place in its parent's list.
+    (let [^I32 m (- (cells-len scratch) out)
+          ^:mut ^I32 k 0]
+      (while (< k m)
+        (do (cells-set scratch (+ mark k) (cells-at scratch (+ out k)))
+            (set k (+ k 1))))
+      (cells-drop scratch (+ mark m)))
+    (return 0)))
+
 (defn ^I32 kids-of [^:mut ^Cells boxes ^:mut ^Cells kids ^:mut ^Cells scratch
                     ^:mut ^Cells fkids ^:mut ^Cells fstack ^Cells nodes ^Cells slotof ^Cells disp
                     ^I32 node]
@@ -291,26 +429,102 @@
                       ;; NO BOX, AND ITS CHILDREN TAKE ITS PLACE.
                       (kids-of boxes kids scratch fkids fstack nodes
                                slotof disp c)
-                      (let [^I32 b (bx-add boxes c outer (inner-of disp c)
-                                           (marker-of disp c))]
-                        (cells-push scratch b)
-                        (gather boxes kids scratch fkids fstack nodes
-                                slotof disp c b))))))))
+                      (if (== (splits-around disp c) 1)
+                        ;; AN INLINE BOX MAY BECOME SEVERAL. Its first
+                        ;; fragment is allocated here, before its children,
+                        ;; so the element's own box keeps document order --
+                        ;; and then the children decide whether there is
+                        ;; anything to break around.
+                        (let [^I32 head (bx-add boxes c (ot-inline)
+                                                (inner-of disp c)
+                                                (marker-of disp c))
+                              ^I32 kmark (cells-len scratch)]
+                          (kids-of boxes kids scratch fkids fstack nodes
+                                   slotof disp c)
+                          (let [^I32 kn (- (cells-len scratch) kmark)]
+                            (if (== (any-block boxes scratch kmark kn) 1)
+                              (split-inline boxes kids scratch kmark kn head
+                                            c (inner-of disp c)
+                                            (marker-of disp c))
+                              ;; NOTHING TO BREAK AROUND, so one box, and
+                              ;; no anonymous wrapping either: an inline
+                              ;; box's children are an inline formatting
+                              ;; context by construction.
+                              (do (attach-run boxes kids scratch kmark kn
+                                              head)
+                                  (cells-drop scratch kmark)
+                                  (cells-push scratch head)))))
+                        (let [^I32 b (bx-add boxes c outer (inner-of disp c)
+                                             (marker-of disp c))]
+                          (cells-push scratch b)
+                          (gather boxes kids scratch fkids fstack nodes
+                                  slotof disp c b)))))))))
           (set i (+ i 1))))
     (cells-drop fkids fmark)
     (return 0)))
 
 ;; ------------------------------------------------------------- the probe
 
-(defn ^:pub ^I32 probe [^Cells boxes]
-  (comment "Through the identity gate: every cell of a box tree the caller")
-  (comment "built. The tree itself is the harness's, because building one")
-  (comment "needs a parsed document and four languages do not share one")
-  (comment "here -- `bb boxtree` is where the shapes are checked.")
-  (let [^I32 n (cells-len boxes)
-        ^:mut ^I32 acc 53
+(defn ^:pub ^I32 probe [^:mut ^Cells boxes ^:mut ^Cells kids
+                        ^:mut ^Cells scratch ^:mut ^Cells fkids
+                        ^:mut ^Cells fstack ^:mut ^Cells disp
+                        ^Cells nodes ^Cells slotof ^I32 root]
+  (comment "Through the identity gate: a whole box tree, built from a")
+  (comment "document the harness parsed and a `display` per node this")
+  (comment "function makes up.")
+  (comment "")
+  (comment "IT MAKES THE DISPLAYS UP because it must. The real ones come")
+  (comment "from the cascade, which needs a collection of stylesheets kin")
+  (comment "cannot hold (D208) -- so a probe that waited for them would be")
+  (comment "a probe the four languages could not share. A pattern keyed on")
+  (comment "the NODE INDEX is the same pattern in all four, and it is")
+  (comment "chosen to reach every move the walk makes: `none` prunes a")
+  (comment "subtree, `contents` lifts children into their grandparent's")
+  (comment "list, a block among inline siblings grows anonymous boxes, and")
+  (comment "an inline with a block descendant is broken around it.")
+  (comment "")
+  (comment "This was a probe over a box tree THE CALLER BUILT, which is to")
+  (comment "say it was a hash of a `Cells` nothing in four languages ever")
+  (comment "filled -- so `bb check` referenced `box-stride` to keep the")
+  (comment "module compiled and checked none of the walk. A probe that")
+  (comment "cannot be reached is worse than no probe: it reads as coverage.")
+  (cells-drop disp 0)
+  (let [^I32 n (node-count nodes)
         ^:mut ^I32 i 0]
     (while (< i n)
-      (do (set acc (+ (* acc 31) (+ (cells-at boxes i) 3)))
-          (set i (+ i 1))))
-    (return acc)))
+      (do (let [^I32 r (rem i 7)]
+            ;; Six patterns over seven nodes, so the cycle does not line up
+            ;; with any regular structure in the document.
+            (if (== r 0)
+              (do (cells-push disp (ot-block)) (cells-push disp (it-flow)))
+              (if (== r 1)
+                (do (cells-push disp (ot-inline)) (cells-push disp (it-flow)))
+                (if (== r 2)
+                  (do (cells-push disp (ot-block)) (cells-push disp (it-flow)))
+                  (if (== r 3)
+                    (do (cells-push disp (ot-inline))
+                        (cells-push disp (it-flow-root)))
+                    (if (== r 4)
+                      (do (cells-push disp (ot-contents))
+                          (cells-push disp (it-flow)))
+                      (if (== r 5)
+                        (do (cells-push disp (ot-inline))
+                            (cells-push disp (it-flow)))
+                        (do (cells-push disp (ot-none))
+                            (cells-push disp (it-flow)))))))))
+            (cells-push disp (rem i 2)))
+          (set i (+ i 1)))))
+  (let [^I32 b (bt-build boxes kids scratch fkids fstack nodes slotof disp
+                         root)
+        ^I32 nb (cells-len boxes)
+        ^I32 nk (cells-len kids)
+        ^:mut ^I32 acc 53
+        ^:mut ^I32 k 0]
+    (while (< k nb)
+      (do (set acc (+ (* acc 31) (+ (cells-at boxes k) 3)))
+          (set k (+ k 1))))
+    (set k 0)
+    (while (< k nk)
+      (do (set acc (+ (* acc 31) (+ (cells-at kids k) 3)))
+          (set k (+ k 1))))
+    (return (+ (* acc 31) b))))

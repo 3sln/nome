@@ -11,7 +11,7 @@ import (
 )
 
 func BoxStride() int32 {
-	return 6
+	return 7
 }
 
 func BfEl() int32 {
@@ -36,6 +36,10 @@ func BfFirst() int32 {
 
 func BfCount() int32 {
 	return 5
+}
+
+func BfSplit() int32 {
+	return 6
 }
 
 func BxText() int32 {
@@ -63,6 +67,7 @@ func bxAdd(boxes *port.Cells, el int32, outer int32, inner int32, marker int32) 
 	port.CellsPush(boxes, marker)
 	port.CellsPush(boxes, -1)
 	port.CellsPush(boxes, 0)
+	port.CellsPush(boxes, -1)
 	return i
 }
 
@@ -131,6 +136,52 @@ func markerOf(disp *port.Cells, n int32) int32 {
 		return 0
 	}
 	return port.CellsAt(disp, at+display.DpMarker())
+}
+
+func anyBlock(boxes *port.Cells, scratch *port.Cells, from int32, n int32) int32 {
+	// Is any of those `n` boxes block-level?
+	var i int32 = 0
+	for i < n {
+		if BxAt(boxes, port.CellsAt(scratch, from+i), BfOuter()) == display.OtBlock() {
+			return 1
+		}
+		i += 1
+	}
+	return 0
+}
+
+func attachRun(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, from int32, n int32, box int32) int32 {
+	// Those `n` boxes become `box`'s children, as one contiguous run.
+	// An EMPTY run is a real answer and not a no-op: a fragment on the
+	// far side of a block may have no content at all, and CSS2
+	// 9.2.1.1 says the split happens "even if either side is empty".
+	var first int32 = port.CellsLen(kids)
+	var i int32 = 0
+	for i < n {
+		port.CellsPush(kids, port.CellsAt(scratch, from+i))
+		i += 1
+	}
+	bxSet(boxes, box, BfFirst(), first)
+	bxSet(boxes, box, BfCount(), n)
+	return 0
+}
+
+func splitsAround(disp *port.Cells, n int32) int32 {
+	// Does a block-level child BREAK this box rather than sit inside
+	// it? Only a real inline box -- outer inline and inner flow.
+	//
+	// AN `inline-block` IS NOT ONE, and that is the whole distinction:
+	// its inner type is `flow-root`, so it IS a block container and a
+	// block inside it is an ordinary child that gets an anonymous
+	// sibling if it needs one. An atomic inline takes part in its
+	// parent's line as one opaque box and has nothing to break.
+	if outerOf(disp, n) != display.OtInline() {
+		return 0
+	}
+	if innerOf(disp, n) != display.ItFlow() {
+		return 0
+	}
+	return 1
 }
 
 func gather(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *port.Cells, fstack *port.Cells, nodes *port.Cells, slotof *port.Cells, disp *port.Cells, node int32, box int32) int32 {
@@ -249,6 +300,75 @@ func wrapRun(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, mark int3
 	return own
 }
 
+func splitInline(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, mark int32, n int32, head int32, el int32, inner int32, marker int32) int32 {
+	// CSS2 9.2.1.1: an inline box containing an in-flow block-level
+	// box is BROKEN AROUND IT, splitting into two boxes -- even if
+	// either side is empty -- and the block becomes their sibling.
+	//
+	// CONSECUTIVE BLOCKS ARE ONE GROUP, because the spec breaks around
+	// "the block-level box and any block-level siblings that are
+	// consecutive": a break between two of them would make a
+	// fragment nothing asked for. Two groups separated by real inline
+	// content are two breaks, so an element may become more than two
+	// boxes.
+	//
+	// THE ELEMENT'S CHILDREN ARRIVE AT `mark` AND ARE REPLACED THERE,
+	// because this element's place in its parent's list is where all
+	// of its boxes go -- one element contributing several is the
+	// contract `kids-of` already has for `display: contents`. They are
+	// built above the children and moved down after, since a child is
+	// still needed while it is being attached.
+	//
+	// `head` IS THE FIRST FRAGMENT and was allocated before the
+	// children, so the element's own box keeps its document order.
+	// Every later fragment comes after its contents, for the reason an
+	// anonymous block does: until a descendant turned out to be
+	// block-level, there was nothing to allocate.
+	var out int32 = mark + n
+	var i int32 = 0
+	var frag int32 = head
+	var from int32 = 0
+	var open int32 = 1
+	var more int32 = 1
+	for more == 1 {
+		if i >= n {
+			if open == 0 {
+				frag = bxAdd(boxes, el, display.OtInline(), inner, marker)
+				from = n
+				open = 1
+			}
+			attachRun(boxes, kids, scratch, mark+from, i-from, frag)
+			bxSet(boxes, frag, BfSplit(), head)
+			port.CellsPush(scratch, frag)
+			more = 0
+		} else if BxAt(boxes, port.CellsAt(scratch, mark+i), BfOuter()) == display.OtBlock() {
+			if open == 1 {
+				attachRun(boxes, kids, scratch, mark+from, i-from, frag)
+				bxSet(boxes, frag, BfSplit(), head)
+				port.CellsPush(scratch, frag)
+				open = 0
+			}
+			port.CellsPush(scratch, port.CellsAt(scratch, mark+i))
+			i += 1
+		} else {
+			if open == 0 {
+				frag = bxAdd(boxes, el, display.OtInline(), inner, marker)
+				from = i
+				open = 1
+			}
+			i += 1
+		}
+	}
+	var m int32 = port.CellsLen(scratch) - out
+	var k int32 = 0
+	for k < m {
+		port.CellsSet(scratch, mark+k, port.CellsAt(scratch, out+k))
+		k += 1
+	}
+	port.CellsDrop(scratch, mark+m)
+	return 0
+}
+
 func kidsOf(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *port.Cells, fstack *port.Cells, nodes *port.Cells, slotof *port.Cells, disp *port.Cells, node int32) int32 {
 	// Every box one node contributes, pushed onto `scratch`.
 	//
@@ -269,6 +389,18 @@ func kidsOf(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *por
 			if outer != display.OtNone() {
 				if outer == display.OtContents() {
 					kidsOf(boxes, kids, scratch, fkids, fstack, nodes, slotof, disp, c)
+				} else if splitsAround(disp, c) == 1 {
+					var head int32 = bxAdd(boxes, c, display.OtInline(), innerOf(disp, c), markerOf(disp, c))
+					var kmark int32 = port.CellsLen(scratch)
+					kidsOf(boxes, kids, scratch, fkids, fstack, nodes, slotof, disp, c)
+					var kn int32 = port.CellsLen(scratch) - kmark
+					if anyBlock(boxes, scratch, kmark, kn) == 1 {
+						splitInline(boxes, kids, scratch, kmark, kn, head, c, innerOf(disp, c), markerOf(disp, c))
+					} else {
+						attachRun(boxes, kids, scratch, kmark, kn, head)
+						port.CellsDrop(scratch, kmark)
+						port.CellsPush(scratch, head)
+					}
 				} else {
 					var b int32 = bxAdd(boxes, c, outer, innerOf(disp, c), markerOf(disp, c))
 					port.CellsPush(scratch, b)
@@ -282,17 +414,69 @@ func kidsOf(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *por
 	return 0
 }
 
-func Probe(boxes *port.Cells) int32 {
-	// Through the identity gate: every cell of a box tree the caller
-	// built. The tree itself is the harness's, because building one
-	// needs a parsed document and four languages do not share one
-	// here -- `bb boxtree` is where the shapes are checked.
-	var n int32 = port.CellsLen(boxes)
-	var acc int32 = 53
+func Probe(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *port.Cells, fstack *port.Cells, disp *port.Cells, nodes *port.Cells, slotof *port.Cells, root int32) int32 {
+	// Through the identity gate: a whole box tree, built from a
+	// document the harness parsed and a `display` per node this
+	// function makes up.
+	//
+	// IT MAKES THE DISPLAYS UP because it must. The real ones come
+	// from the cascade, which needs a collection of stylesheets kin
+	// cannot hold (D208) -- so a probe that waited for them would be
+	// a probe the four languages could not share. A pattern keyed on
+	// the NODE INDEX is the same pattern in all four, and it is
+	// chosen to reach every move the walk makes: `none` prunes a
+	// subtree, `contents` lifts children into their grandparent's
+	// list, a block among inline siblings grows anonymous boxes, and
+	// an inline with a block descendant is broken around it.
+	//
+	// This was a probe over a box tree THE CALLER BUILT, which is to
+	// say it was a hash of a `Cells` nothing in four languages ever
+	// filled -- so `bb check` referenced `box-stride` to keep the
+	// module compiled and checked none of the walk. A probe that
+	// cannot be reached is worse than no probe: it reads as coverage.
+	port.CellsDrop(disp, 0)
+	var n int32 = dom.NodeCount(nodes)
 	var i int32 = 0
 	for i < n {
-		acc = (acc * 31) + (port.CellsAt(boxes, i) + 3)
+		var r int32 = i % 7
+		if r == 0 {
+			port.CellsPush(disp, display.OtBlock())
+			port.CellsPush(disp, display.ItFlow())
+		} else if r == 1 {
+			port.CellsPush(disp, display.OtInline())
+			port.CellsPush(disp, display.ItFlow())
+		} else if r == 2 {
+			port.CellsPush(disp, display.OtBlock())
+			port.CellsPush(disp, display.ItFlow())
+		} else if r == 3 {
+			port.CellsPush(disp, display.OtInline())
+			port.CellsPush(disp, display.ItFlowRoot())
+		} else if r == 4 {
+			port.CellsPush(disp, display.OtContents())
+			port.CellsPush(disp, display.ItFlow())
+		} else if r == 5 {
+			port.CellsPush(disp, display.OtInline())
+			port.CellsPush(disp, display.ItFlow())
+		} else {
+			port.CellsPush(disp, display.OtNone())
+			port.CellsPush(disp, display.ItFlow())
+		}
+		port.CellsPush(disp, i%2)
 		i += 1
 	}
-	return acc
+	var b int32 = BtBuild(boxes, kids, scratch, fkids, fstack, nodes, slotof, disp, root)
+	var nb int32 = port.CellsLen(boxes)
+	var nk int32 = port.CellsLen(kids)
+	var acc int32 = 53
+	var k int32 = 0
+	for k < nb {
+		acc = (acc * 31) + (port.CellsAt(boxes, k) + 3)
+		k += 1
+	}
+	k = 0
+	for k < nk {
+		acc = (acc * 31) + (port.CellsAt(kids, k) + 3)
+		k += 1
+	}
+	return (acc * 31) + b
 }

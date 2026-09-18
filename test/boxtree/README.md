@@ -4,7 +4,7 @@ The tree layout walks. It is built from the **flattened** tree (`nome.flat`) —
 a shadow host lays out as its shadow tree, a `<slot>` as what was assigned to
 it — and it is not the same shape as either, because `display` moves things.
 
-`bb boxtree` exits non-zero on any failure. 16 cases.
+`bb boxtree` exits non-zero on any failure. 25 cases.
 
 A row is written as `name[child|child]`, terse on purpose: what is under test
 is the **shape**, and a notation long enough to read as prose would be long
@@ -35,7 +35,7 @@ field.
 **tree** rather than the box. They get a kind of their own, because asking "is
 this inline?" of something with no box is a question with no answer.
 
-## The three rules
+## The first three rules
 
 | case | what it says |
 | --- | --- |
@@ -54,24 +54,76 @@ Four mutations, each killed by named rows: `none` generating a box loses five,
 `contents` generating one loses three, `inline-block` being block-outside
 loses one, and one anonymous box per child instead of per run loses two.
 
-## The gate supplies a user-agent sheet, and that is a gap
+## HTML's user-agent sheet, which this gate used to stand in for
 
-The initial value of `display` is **`inline`**. Without a user-agent sheet
+The initial value of `display` is **`inline`**, so without a user-agent sheet
 every element in every one of these documents is an inline box and the whole
-corpus tests nothing — which is what the first run of it did.
+corpus tests nothing — which is what the first run of it did. The gate
+supplied four rules of its own for a while; `NewConfig` now carries HTML's
+rendering section and the gate asks for nothing.
 
-So the gate supplies `head{display:none}` and
-`html,body,div,p{display:block}`, minimal on purpose: what is under test is
-the box tree, and a fuller sheet would put HTML's rendering section under test
-as well. **nome has no user-agent sheet of its own**, which is a real gap and
-not a decision — it is in the roadmap under P3.1, and until it exists every
-embedder supplies one or gets a document where `<head>` renders.
+**No row moved when the real sheet replaced the stand-in**, and that is worth
+a sentence: the stand-in said `html, body, div, p { display: block }` and
+`head { display: none }`, and HTML's sheet says both among four hundred other
+things. A row that moved would have meant the stand-in was wrong, not that
+the sheet is. See `test/ua/`.
+
+## Block-in-inline, which is the fourth rule
+
+CSS2 §9.2.1.1: *when an inline box contains an in-flow block-level box, the
+inline box (and its inline ancestors within the same line box) is broken
+around the block-level box (and any block-level siblings that are consecutive
+or separated only by collapsible whitespace and/or out-of-flow elements),
+splitting the inline box into two boxes (even if either side is empty), one on
+each side of the block-level box(es).*
+
+So **one element becomes several boxes**, and the notation has to say so: a
+continuation fragment gets a prime. Without it `span[…] p[…] span[…]` reads as
+two sibling spans, which is a different tree from one span broken around a
+block.
+
+The spec's own example, `<div>a<span>b<p>c</p>d</span>e</div>`:
+
+```
+html[body[div[anon['a'|span['b']]|p['c']|anon[span'['d']|'e']]]]
+```
+
+| row | what it says |
+| --- | --- |
+| `CSS2 9.2.1.1's own example` | the shape above |
+| `even if either side is empty` | `<span><p>c</p></span>` is two empty fragments with the block between them, which is what the spec asks for in those words |
+| `a trailing block still owes a fragment on its far side` | and a leading one on its near side |
+| `the inline ANCESTORS break with it` | `<span>a<em>b<p/>d</em>e</span>` breaks both, which falls out of the split being recursive rather than being written twice |
+| `consecutive blocks are one group and one break` | a break between two of them would make a fragment nothing asked for |
+| `two groups apart are two breaks and three fragments` | so "two boxes" is the rule for one group and not a cap |
+| `an inline-block is not broken` | its inner type is `flow-root`, so it **is** a block container and the block is an ordinary child with anonymous siblings |
+| `an inline with no block inside is one box` | and gets no anonymous child either — an inline box's children are an inline formatting context by construction |
+
+Five mutations, each killed by named rows: nothing splitting loses eight, an
+`inline-block` splitting loses one, no fragment on the far side of a trailing
+block loses three, a break between consecutive blocks loses one, and a
+fragment that does not record its split loses eight.
+
+**`bf-split` is an index and not a flag.** It holds the first fragment's box
+index, so the first fragment holds its own — which answers two questions
+layout actually asks. A border on a split inline is open at the end of the
+first fragment and open at the start of the second, which needs to know *which
+end*; a percentage resolved against the inline needs to know the fragments are
+one box. `bf-el` can answer neither, because two sibling `<span>`s share an
+element only when the document repeated it.
 
 ## What it does not cover
 
-- **Block-in-inline splitting.** An inline box containing a block-level one
-  has to be *split* around it, which is the hardest rule in box tree
-  construction and is not here. Named in the roadmap.
+- **Collapsible whitespace between blocks.** §9.2.1.1 says the break spans
+  block siblings *separated only by collapsible whitespace*, and nome does
+  not collapse whitespace yet — the text box is still there, so
+  `<span>a<p/> <p/>b</span>` gets an anonymous block holding one space
+  between the two blocks. P3.7 is text segmentation; the row is not in the
+  corpus because it would be recording the gap as the answer.
+- **Out-of-flow.** §9.2.1.1 says *in-flow* block-level, and the parenthetical
+  lets out-of-flow elements separate a group. `bf-outer` does not record
+  out-of-flow, because nothing in the box tree reads `float` or `position`
+  yet, so every block-level box here is in flow.
 - **Tables.** The internal table displays parse and are carried, and nothing
   builds the anonymous table boxes CSS Tables requires.
 - **Replaced elements and the unusual-elements list** — `<br>`, `<img>`,

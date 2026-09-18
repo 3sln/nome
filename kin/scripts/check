@@ -15,7 +15,7 @@
 set -e
 cd "$(dirname "$0")/../.."
 
-expected="6 21 6 88 2 99577 749 -1759767365 2027595992 2296 -152 5 1700000000 586868382 315 952767 328805632 1624994248 705157657 2172128 3422823 1018947 2880 67276608 -287844332 120108 -1960967737 333301 33 -215244400 -1635964844 1781385445 1909969964 901848528 -1248031100 -1801694630 -544673820 713 -588552269 -1896003696 -1365107933 265110570 425140819 -1120952211 1 1 37629 2320"
+expected="6 21 6 88 2 99577 749 -1759767365 2027595992 2296 -152 5 1700000000 586868382 315 952767 328805632 971114200 1624994248 705157657 2172128 3422823 1018947 2880 67276608 -287844332 120108 -1960967737 333301 33 -215244400 -1635964844 1781385445 1909969964 901848528 -1248031100 -1801694630 -544673820 713 -588552269 -1896003696 -1365107933 265110570 425140819 -1120952211 1 1 37629 2320"
 work=$(mktemp -d "${TMPDIR:-/tmp}/nome-check.XXXXXX")
 # THE FONT IS AN ARGUMENT, not a path each language guesses at. Every target
 # runs from its own directory under $work, so a relative path would mean four
@@ -220,7 +220,7 @@ fn main() {
         tree::build(SLOTS, &mut sn, &mut sa, &mut stx, &mut k1, &mut k2,
                     &mut k3, &mut k4);
     }
-    println!("{} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {}",
+    println!("{} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {}",
              hello::gcd(12, 18), hello::gcd(42, 63),
              hello::label_bytes(), fragment::paginate(100), fixpoint::settle(100),
              bytes::probe(&[0x00, 0x01, 0x80, 0xFF, 0x12, 0x34, 0xFF, 0xFE]),
@@ -243,6 +243,29 @@ fn main() {
                         "A\u{DC}\u{2192}\u{1D11E}Z".as_bytes()),
              tree::probe(PARSE, &mut tn, &mut ta, &mut tt, &mut tsk, &mut tst,
                          &mut tfe, &mut ttk),
+             // A WHOLE BOX TREE over the document `PARSE` describes.
+             // `boxtree::probe` makes the `display` of each node up from its
+             // index, because the real ones come from a cascade kin cannot
+             // hold -- see its comment. The root is what `tree::build`
+             // answers, so nothing here assumes which node it is.
+             {
+                 let mut bk = port::Cells::new();
+                 let mut bt = port::Cells::new();
+                 tokens::tokenize(&mut bt, PARSE);
+                 let root = tree::build(PARSE, &mut bk,
+                                        &mut port::Cells::new(),
+                                        &mut port::Cells::new(),
+                                        &mut port::Cells::new(),
+                                        &mut port::Cells::new(),
+                                        &mut port::Cells::new(), &mut bt);
+                 boxtree::probe(&mut port::Cells::new(),
+                                &mut port::Cells::new(),
+                                &mut port::Cells::new(),
+                                &mut port::Cells::new(),
+                                &mut port::Cells::new(),
+                                &mut port::Cells::new(),
+                                &mut bk, &mut port::Cells::new(), root)
+             },
              csstokens::probe(&mut port::Cells::new(), CSS),
              {
                  let mut st = port::Cells::new();
@@ -877,6 +900,22 @@ func treeProbe() int32 {
 		port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), tk)
 }
 
+// boxtreeProbe builds a box tree over the document `parseSrc` describes.
+// The `display` of each node is made up from its index by `boxtree.Probe`,
+// because the real ones come from a cascade kin cannot hold — see its
+// comment. The root is what `tree.Build` answers.
+func boxtreeProbe() int32 {
+	tk := port.NewCells()
+	tokens.Tokenize(tk, []byte(parseSrc))
+	nodes := port.NewCells()
+	root := tree.Build([]byte(parseSrc), nodes, port.NewCells(),
+		port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(),
+		tk)
+	return boxtree.Probe(port.NewCells(), port.NewCells(), port.NewCells(),
+		port.NewCells(), port.NewCells(), port.NewCells(),
+		nodes, port.NewCells(), root)
+}
+
 func main() {
 	font, _ := os.ReadFile(os.Args[1])
 	fmt.Println(hello.Gcd(12, 18), hello.Gcd(42, 63), hello.LabelBytes(),
@@ -894,6 +933,7 @@ func main() {
 		dom.Probe(port.NewCells(), port.NewCells(), port.NewCells(),
 			[]byte("A\u00dc\u2192\U0001D11EZ")),
 		treeProbe(),
+		boxtreeProbe(),
 		csstokens.Probe(port.NewCells(), []byte(cssSrc)),
 		selProbe(),
 		colorProbe(),
@@ -1234,6 +1274,22 @@ public class Main {
             nome.Port.newCells(), tk);
     }
 
+    // A WHOLE BOX TREE over the document PARSE describes. The displays are
+    // made up from the node index by Boxtree.probe, because the real ones
+    // come from a cascade kin cannot hold; the root is what Tree.build says.
+    static int boxtreeProbe() {
+        byte[] b = PARSE.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        nome.Port.Cells tk = nome.Port.newCells();
+        nome.Tokens.tokenize(tk, b);
+        nome.Port.Cells nodes = nome.Port.newCells();
+        int root = nome.Tree.build(b, nodes, nome.Port.newCells(),
+            nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
+            nome.Port.newCells(), tk);
+        return nome.Boxtree.probe(nome.Port.newCells(), nome.Port.newCells(),
+            nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
+            nome.Port.newCells(), nodes, nome.Port.newCells(), root);
+    }
+
     public static void main(String[] a) throws Exception {
         byte[] font = java.nio.file.Files.readAllBytes(java.nio.file.Path.of(a[0]));
         System.out.println(nome.Hello.gcd(12, 18) + " " + nome.Hello.gcd(42, 63)
@@ -1260,6 +1316,7 @@ public class Main {
                                        "A\u00dc\u2192\uD834\uDD1EZ".getBytes(
                                            java.nio.charset.StandardCharsets.UTF_8))
                            + " " + treeProbe()
+                           + " " + boxtreeProbe()
                            + " " + nome.Csstokens.probe(nome.Port.newCells(),
                                  CSS.getBytes(java.nio.charset.StandardCharsets.UTF_8))
                            + " " + selProbe()
@@ -1366,6 +1423,7 @@ System.Console.WriteLine(nome.Hello.Gcd(12, 18) + " " + nome.Hello.Gcd(42, 63)
                                      System.Text.Encoding.UTF8.GetBytes(
                                          "A\u00dc\u2192\U0001D11EZ"))
                          + " " + TreeProbe()
+                         + " " + BoxtreeProbe()
                          + " " + nome.Csstokens.Probe(nome.Port.NewCells(),
                                System.Text.Encoding.UTF8.GetBytes(
                                    "a.b#c{--x:1e5 10px 50% url(u) \"s\" @m /*c*/ !}"))
@@ -1613,6 +1671,23 @@ static int TreeProbe() {
     return nome.Tree.Probe(pb, nome.Port.NewCells(), nome.Port.NewCells(),
         nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
         nome.Port.NewCells(), pt);
+}
+
+// A WHOLE BOX TREE over the same document. The displays are made up from the
+// node index by Boxtree.Probe, because the real ones come from a cascade kin
+// cannot hold; the root is what Tree.Build answers.
+static int BoxtreeProbe() {
+    const string parse = "<!DOCTYPE html><p id=a>x<b>y</p>z<li>1<li>2<br>&amp;<!--c-->";
+    var pb = System.Text.Encoding.UTF8.GetBytes(parse);
+    var pt = nome.Port.NewCells();
+    nome.Tokens.Tokenize(pt, pb);
+    var nodes = nome.Port.NewCells();
+    int root = nome.Tree.Build(pb, nodes, nome.Port.NewCells(),
+        nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
+        nome.Port.NewCells(), pt);
+    return nome.Boxtree.Probe(nome.Port.NewCells(), nome.Port.NewCells(),
+        nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
+        nome.Port.NewCells(), nodes, nome.Port.NewCells(), root);
 }
 
 var tkc = nome.Port.NewCells();

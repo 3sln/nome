@@ -95,6 +95,60 @@
    "html": "<p>x</p>",
    "css": "html{display:inline}",
    "want": "html[body[p['x']]]"
+  },
+  {
+   "name": "an inline is broken around a block, which is CSS2 9.2.1.1's own example",
+   "html": "<div>a<span>b<p>c</p>d</span>e</div>",
+   "css": "span{display:inline} p{display:block}",
+   "want": "html[body[div[anon['a'|span['b']]|p['c']|anon[span'['d']|'e']]]]"
+  },
+  {
+   "name": "and the break happens even if either side is empty",
+   "html": "<div><span><p>c</p></span></div>",
+   "css": "span{display:inline} p{display:block}",
+   "want": "html[body[div[anon[span[]]|p['c']|anon[span'[]]]]]"
+  },
+  {
+   "name": "a trailing block still owes a fragment on its far side",
+   "html": "<div><span>a<p>c</p></span></div>",
+   "css": "span{display:inline} p{display:block}",
+   "want": "html[body[div[anon[span['a']]|p['c']|anon[span'[]]]]]"
+  },
+  {
+   "name": "a leading block too, on the near side",
+   "html": "<div><span><p>c</p>d</span></div>",
+   "css": "span{display:inline} p{display:block}",
+   "want": "html[body[div[anon[span[]]|p['c']|anon[span'['d']]]]]"
+  },
+  {
+   "name": "the inline ANCESTORS break with it",
+   "html": "<div><span>a<em>b<p>c</p>d</em>e</span></div>",
+   "css": "span{display:inline} em{display:inline} p{display:block}",
+   "want": "html[body[div[anon[span['a'|em['b']]]|p['c']|anon[span'[em'['d']|'e']]]]]"
+  },
+  {
+   "name": "consecutive blocks are one group and one break",
+   "html": "<div><span>a<p>c</p><p>d</p>e</span></div>",
+   "css": "span{display:inline} p{display:block}",
+   "want": "html[body[div[anon[span['a']]|p['c']|p['d']|anon[span'['e']]]]]"
+  },
+  {
+   "name": "two groups apart are two breaks and three fragments",
+   "html": "<div><span>a<p>c</p>d<p>e</p>f</span></div>",
+   "css": "span{display:inline} p{display:block}",
+   "want": "html[body[div[anon[span['a']]|p['c']|anon[span'['d']]|p['e']|anon[span'['f']]]]]"
+  },
+  {
+   "name": "an inline-block is not broken, because it IS a block container",
+   "html": "<div><span>a<p>c</p>d</span></div>",
+   "css": "span{display:inline-block} p{display:block}",
+   "want": "html[body[div[span[anon['a']|p['c']|anon['d']]]]]"
+  },
+  {
+   "name": "an inline with no block inside is one box and gets no anonymous child",
+   "html": "<div><span>ab</span></div>",
+   "css": "span{display:inline} p{display:block}",
+   "want": "html[body[div[span['ab']]]]"
   }
  ]
 }
