@@ -3204,6 +3204,28 @@ Ideas raised and deliberately not scheduled. Kept so they are not re-derived.
   under a parity goal.
 * **Expander answers a built subtree** rather than markup, to skip a parse
   (SPEC §13.2).
+* **A kin bug: a deferred call's imports are lost in the Go arm.** A
+  cross-namespace call nested as an *argument to a forward-declared function's
+  call* emits `port.BlobU8` with no `import "nome/port"`, and the generated Go
+  does not compile. Minimal repro, the four one-bit-apart variants that
+  isolate it, the root cause and three candidate fixes are in the session
+  scratchpad's `kinbug/repro.md`.
+
+  The cause: `kin/target.cljc`'s `unit-frame` computes the header from
+  `@needs` immediately after the body renders, but a deferred call's arguments
+  are rendered later, when `kin.cljc`'s `output` settles promises — so the
+  `need!` arrives after the header is written and is dropped. The anchor's
+  *position* is late; its *content* is not.
+
+  **Not fixed**, deliberately. nome works around it by defining callees before
+  callers, which is what `kin/logical.kin` now does, and `bb check` compiles
+  all four arms so the symptom cannot reach a commit unnoticed — that is how
+  it was found. The fix belongs in `~/Projects/@3sln/kin` and the preferred
+  shape is to register the need eagerly and defer only the spelling, since a
+  deferred call already knows its home unit. Worth doing before a module needs
+  a genuine mutual recursion across a namespace boundary, because the
+  workaround is unavailable there.
+
 * **A generic/template specialisation system for kin** — flint gathered the
   guiding cases in `doc/kin-specialisation-cases.md`. nome will have the same
   shape of duplication eventually.
