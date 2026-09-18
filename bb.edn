@@ -37,6 +37,8 @@
       :task (apply shell "kin/scripts/wm" (concat *command-line-args* ["" ""]))}
   lu {:doc "Does the layout unit's arithmetic hold, and saturate where SPEC 7 says?"
       :task (apply shell "kin/scripts/lu" (concat *command-line-args* ["" ""]))}
+  geom {:doc "Does a logical size and offset convert to a physical one? (Writing Modes 4 6)"
+        :task (apply shell "kin/scripts/geom" (concat *command-line-args* ["" ""]))}
   identity {:doc "Do Rust and Go produce byte-identical Documents?"
             :task (apply shell "kin/scripts/identity" *command-line-args*)}
   engine {:doc "Does the embedder-facing API do what SPEC 8 says?"

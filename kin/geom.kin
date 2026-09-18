@@ -1,0 +1,166 @@
+;; P3.4a: the geometry above the unit.
+;;
+;; `nome.lu` is a length and `nome.wm` is which way the axes point. This is
+;; what you can say with both: a SIZE has an inline and a block extent, an
+;; OFFSET is measured from the block-start and inline-start sides, and a
+;; physical size and position are what a page wants. Layout is written in the
+;; logical terms and painted in the physical ones, so the conversion is the
+;; edge between the two halves of the engine and is the whole of this file.
+;;
+;; THERE ARE NO SIZE OR OFFSET RECORDS HERE, and that is not an omission: a
+;; kin function answers one integer, so a pair has to live in an arena or be
+;; passed as two arguments, and an arena row for every intermediate size
+;; would be an allocation per layout step in an engine that allocates
+;; nothing. So a size is two arguments and a conversion answers one
+;; component, which is also what makes each conversion a function a corpus
+;; can ask about directly.
+;;
+;; THE OFFSET CONVERSION IS ONE RULE OVER 6.4's TABLE, not four cases per
+;; writing mode. Chromium writes it as a switch with a branch for each mode
+;; and the offsets spelled out in each; the rule underneath is that a block
+;; offset is measured from whichever physical side `block-start` maps to and
+;; an inline offset from whichever side `inline-start` maps to -- so asking
+;; the table which side that is, and then measuring from that side, produces
+;; every one of those branches without any of them being written.
+(ns nome.geom
+  (:require [nome.lang :refer [I32]]
+            [nome.lu :refer [lu-sub]]
+            [nome.wm :refer [wm-vertical wm-physical px-top px-right px-bottom
+                             px-left lg-block-start lg-inline-start]]
+            [kin.lang :refer [defn declarefn return let set while if comment
+                              do + - * < > <= >= == !=]]))
+
+(declarefn gm-from-side)
+(declarefn horizontal-side)
+
+;; --------------------------------------------------------------- the sizes
+;;
+;; 6.1: the block dimension is the vertical one in horizontal writing modes
+;; and the horizontal one in vertical modes, and the inline dimension is the
+;; other. That is the whole of the size conversion -- it does not depend on
+;; `direction`, because a direction reverses an axis and does not rotate one.
+
+(defn ^:pub ^I32 gm-width [^I32 inline-size ^I32 block-size ^I32 mode]
+  (comment "The physical width of a logical size.")
+  (if (== (wm-vertical mode) 1)
+    (return block-size))
+  (return inline-size))
+
+(defn ^:pub ^I32 gm-height [^I32 inline-size ^I32 block-size ^I32 mode]
+  (comment "And its physical height.")
+  (if (== (wm-vertical mode) 1)
+    (return inline-size))
+  (return block-size))
+
+(defn ^:pub ^I32 gm-inline-size [^I32 width ^I32 height ^I32 mode]
+  (comment "Back the other way: the inline extent of a physical size.")
+  (if (== (wm-vertical mode) 1)
+    (return height))
+  (return width))
+
+(defn ^:pub ^I32 gm-block-size [^I32 width ^I32 height ^I32 mode]
+  (if (== (wm-vertical mode) 1)
+    (return width))
+  (return height))
+
+;; ------------------------------------------------------------- the offsets
+;;
+;; An offset is a position INSIDE a container, so converting one needs both
+;; sizes: the container's, because an offset from a far side is measured
+;; inwards from it, and the box's own, because what is placed is its near
+;; edge and the far side measures to its far edge.
+
+(defn ^I32 gm-from-side [^I32 side ^I32 offset ^I32 outer ^I32 inner]
+  (comment "The physical coordinate of a box whose near edge is `offset`")
+  (comment "from `side`, along that side's axis.")
+  (comment "")
+  (comment "TWO SIDES MEASURE FORWARD AND TWO MEASURE BACK, which is the")
+  (comment "only thing this needs to know: `top` and `left` are the origin")
+  (comment "of their axes, so an offset from them IS the coordinate, and")
+  (comment "`bottom` and `right` are the far ends, so the coordinate is")
+  (comment "what is left after the offset and the box itself are taken off.")
+  (if (== side (px-top))
+    (return offset))
+  (if (== side (px-left))
+    (return offset))
+  (return (lu-sub (lu-sub outer offset) inner)))
+
+(defn ^:pub ^I32 gm-x [^I32 inline-offset ^I32 block-offset ^I32 mode
+                       ^I32 used-dir ^I32 outer-w ^I32 outer-h
+                       ^I32 inner-w ^I32 inner-h]
+  (comment "The physical x of a logical offset inside a container.")
+  (comment "")
+  (comment "EXACTLY ONE OF THE TWO LOGICAL AXES IS HORIZONTAL in every")
+  (comment "writing mode, so asking which of `block-start` and")
+  (comment "`inline-start` maps to a horizontal side decides which offset")
+  (comment "is the x -- and then `gm-from-side` decides which way it")
+  (comment "measures. No case distinguishes the modes; the table does.")
+  (let [^I32 bs (wm-physical (lg-block-start) mode used-dir)]
+    (if (== (horizontal-side bs) 1)
+      (return (gm-from-side bs block-offset outer-w inner-w)))
+    (return (gm-from-side (wm-physical (lg-inline-start) mode used-dir)
+                          inline-offset outer-w inner-w))))
+
+(defn ^:pub ^I32 gm-y [^I32 inline-offset ^I32 block-offset ^I32 mode
+                       ^I32 used-dir ^I32 outer-w ^I32 outer-h
+                       ^I32 inner-w ^I32 inner-h]
+  (comment "And its physical y, by the other half of the same question.")
+  (let [^I32 bs (wm-physical (lg-block-start) mode used-dir)]
+    (if (== (horizontal-side bs) 0)
+      (return (gm-from-side bs block-offset outer-h inner-h)))
+    (return (gm-from-side (wm-physical (lg-inline-start) mode used-dir)
+                          inline-offset outer-h inner-h))))
+
+(defn ^I32 horizontal-side [^I32 side]
+  (comment "Is this side on the horizontal axis? `left` and `right` are.")
+  (if (== side (px-left)) (return 1))
+  (if (== side (px-right)) (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 gm-inline-offset [^I32 x ^I32 y ^I32 mode ^I32 used-dir
+                                   ^I32 outer-w ^I32 outer-h
+                                   ^I32 inner-w ^I32 inner-h]
+  (comment "Back the other way. The inverse of `gm-from-side` is itself --")
+  (comment "`outer - (outer - offset - inner) - inner` is `offset` -- so")
+  (comment "the same function serves, asked with the coordinate where the")
+  (comment "offset was.")
+  (let [^I32 is (wm-physical (lg-inline-start) mode used-dir)]
+    (if (== (horizontal-side is) 1)
+      (return (gm-from-side is x outer-w inner-w)))
+    (return (gm-from-side is y outer-h inner-h))))
+
+(defn ^:pub ^I32 gm-block-offset [^I32 x ^I32 y ^I32 mode ^I32 used-dir
+                                  ^I32 outer-w ^I32 outer-h
+                                  ^I32 inner-w ^I32 inner-h]
+  (let [^I32 bs (wm-physical (lg-block-start) mode used-dir)]
+    (if (== (horizontal-side bs) 1)
+      (return (gm-from-side bs x outer-w inner-w)))
+    (return (gm-from-side bs y outer-h inner-h))))
+
+;; ------------------------------------------------------------- the probe
+
+(defn ^:pub ^I32 probe []
+  (comment "Through the identity gate: every conversion for every writing")
+  (comment "mode and direction, over a fixed set of sizes and offsets.")
+  (let [^:mut ^I32 acc 67
+        ^:mut ^I32 mode 0]
+    (while (< mode 5)
+      (do (let [^:mut ^I32 d 0]
+            (while (< d 2)
+              (do (set acc (+ (* acc 31) (+ (gm-width 640 320 mode) 1)))
+                  (set acc (+ (* acc 31) (+ (gm-height 640 320 mode) 1)))
+                  (set acc (+ (* acc 31) (+ (gm-inline-size 640 320 mode) 1)))
+                  (set acc (+ (* acc 31) (+ (gm-block-size 640 320 mode) 1)))
+                  (set acc (+ (* acc 31)
+                              (+ (gm-x 64 128 mode d 640 320 32 16) 1)))
+                  (set acc (+ (* acc 31)
+                              (+ (gm-y 64 128 mode d 640 320 32 16) 1)))
+                  (set acc (+ (* acc 31)
+                              (+ (gm-inline-offset 64 128 mode d 640 320 32 16)
+                                 1)))
+                  (set acc (+ (* acc 31)
+                              (+ (gm-block-offset 64 128 mode d 640 320 32 16)
+                                 1)))
+                  (set d (+ d 1)))))
+          (set mode (+ mode 1))))
+    (return acc)))

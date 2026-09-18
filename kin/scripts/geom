@@ -1,0 +1,33 @@
+#!/bin/sh
+# Does nome convert a logical size and offset to a physical one the way CSS
+# Writing Modes 4 6 says?
+#
+#     kin/scripts/geom              everything
+#     kin/scripts/geom vertical-lr  only checks whose name contains that
+#     kin/scripts/geom corner -v    and what they wanted
+#
+# A gate: it exits non-zero on any failure. THE CHECKS ARE PROPERTIES AND ONE
+# ANCHOR, deliberately -- the conversion is one rule over 6.4's table, and a
+# corpus that re-derived the same rule would be the implementation restated.
+# So: the `horizontal-tb ltr` case CSS2.1 states in prose, the round trip in
+# every mode and direction, and the two corners.
+
+set -e
+cd "$(dirname "$0")/../.."
+repo=$(pwd)
+
+command -v go > /dev/null || { echo "  SKIP go not on PATH"; exit 0; }
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/nome-wm.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+
+./kin/scripts/emit > /dev/null
+for m in geom wm wmtable lu cells limits; do
+  mkdir -p "$work/$m"
+  cp "gen/go/$m/$m.go" "$work/$m/"
+done
+mkdir -p "$work/port"
+cp host/go/port/port.go "$work/port/"
+printf 'module nome\n\ngo 1.21\n' > "$work/go.mod"
+cp kin/scripts/geom.go "$work/main.go"
+cd "$work" && go run . "$repo" "$1" "$2"
