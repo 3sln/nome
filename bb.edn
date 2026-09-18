@@ -56,6 +56,9 @@
 
   adjoin {:doc "Which margins are adjoining, per CSS 2.1 8.3.1?"
           :task (apply shell "kin/scripts/adjoin" (concat *command-line-args* ["" ""]))}
+
+  sizing {:doc "Does nome resolve an inline size the way CSS 2.1 10.3.3 says?"
+          :task (apply shell "kin/scripts/sizing" (concat *command-line-args* ["" ""]))}
   identity {:doc "Do Rust and Go produce byte-identical Documents?"
             :task (apply shell "kin/scripts/identity" *command-line-args*)}
   engine {:doc "Does the embedder-facing API do what SPEC 8 says?"

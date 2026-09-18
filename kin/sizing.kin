@@ -1,0 +1,231 @@
+;; P3.5c: resolving the inline size, CSS 2.1 10.3.3.
+;;
+;; A block-level, non-replaced box in normal flow has one equality to satisfy:
+;;
+;;   margin-start + border-start + padding-start + inline-size
+;;     + padding-end + border-end + margin-end = containing block's size
+;;
+;; and up to three of those seven are `auto`. 10.3.3 resolves it with five
+;; rules in a stated ORDER, and the order is the whole difficulty: the rules
+;; overlap, and applying them in another order gives different answers for
+;; cases that occur constantly.
+;;
+;; ONE FUNCTION, THREE ANSWERS, chosen by a `which` argument -- the same shape
+;; `nome.cspace`'s `cs-avail` takes for its axis. Three functions would be the
+;; rule written three times, and three implementations of an ordered rule set
+;; is three places for the order to drift.
+;;
+;; `auto` IS `nome.lu`'s NOT-A-LENGTH, its third user after `cs-indefinite`
+;; and `fr-no-baseline`. A margin of zero and a margin of `auto` behave
+;; completely differently here -- one satisfies the equality and the other is
+;; solved for -- and a negative margin is ordinary, so no in-range value could
+;; mean `auto`.
+;;
+;; THIS IS THE LOGICAL FORM OF 10.3.3 and the spec's is the physical one. 7.2
+;; says the computation is the same with the logical substitutions, which is
+;; why nothing here mentions left or right: `dir` decides which margin is
+;; ignored when the box is over-constrained, and that is the only place
+;; direction enters.
+(ns nome.sizing
+  (:require [nome.lang :refer [I32]]
+            [nome.lu :refer [lu-none lu-clamp lu-add lu-sub lu-div]]
+            [nome.wm :refer [wm-ltr]]
+            [kin.lang :refer [defn declarefn return let set while if comment do
+                              + - * < > <= >= == != quot]]))
+
+(defn ^:pub ^I32 sz-auto []
+  (comment "What an `auto` margin or size arrives as. `nome.lu`'s")
+  (comment "not-a-length, which is outside every length's range -- so a")
+  (comment "margin of 0, a negative margin and `auto` are three things.")
+  (return (lu-none)))
+
+(defn ^:pub ^I32 sz-is-auto [^I32 v]
+  (if (== v (sz-auto))
+    (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 sz-size [] (return 0))
+(defn ^:pub ^I32 sz-margin-start [] (return 1))
+(defn ^:pub ^I32 sz-margin-end [] (return 2))
+
+(defn ^I32 or-zero [^I32 v]
+  (comment "A value, with `auto` read as nothing. Used only where 10.3.3")
+  (comment "says an `auto` is \"treated as zero\".")
+  (if (== (sz-is-auto v) 1)
+    (return 0))
+  (return v))
+
+;; ----------------------------------------------------------- the resolution
+
+(defn ^:pub ^I32 sz-inline [^I32 avail ^I32 margin-start ^I32 margin-end
+                            ^I32 edges-start ^I32 edges-end ^I32 size
+                            ^I32 dir ^I32 which]
+  (comment "10.3.3's equality, solved. `which` picks the answer: 0 the used")
+  (comment "inline size, 1 the used margin-start, 2 the used margin-end.")
+  (comment "")
+  (comment "`edges-start` and `edges-end` are the border and the padding")
+  (comment "TOGETHER, because 10.3.3 never asks which of the two it was --")
+  (comment "they appear only as a sum, and neither can be `auto`.")
+  (comment "")
+  (comment "THE ORDER OF THE FIVE RULES IS THE ALGORITHM. Each `if` below")
+  (comment "is one of them, in the order 10.3.3 states them, and the")
+  (comment "comments name which.")
+  (let [^I32 fixed (lu-add (lu-clamp edges-start) (lu-clamp edges-end))
+        ^:mut ^I32 ms margin-start
+        ^:mut ^I32 me margin-end
+        ^:mut ^I32 sz size]
+    ;; RULE ONE. "If `width` is not `auto` and the borders, padding and
+    ;; width plus any non-auto margin is larger than the containing block,
+    ;; then any `auto` values for the margins are, FOR THE FOLLOWING RULES,
+    ;; treated as zero."
+    ;;
+    ;; It protects rule five: without it a box wider than its container with
+    ;; two `auto` margins would be centred on a NEGATIVE free space and get
+    ;; two equal negative margins, which is not what an overflowing box does.
+    (if (== (sz-is-auto sz) 0)
+      (do (let [^I32 outer (lu-add (lu-add fixed (lu-clamp sz))
+                                   (lu-add (or-zero ms) (or-zero me)))]
+            (if (> outer (lu-clamp avail))
+              (do (set ms (or-zero ms))
+                  (set me (or-zero me)))))))
+    ;; RULE FOUR, taken before rule five because rule five is worded for a
+    ;; box whose size is known. "If `width` is set to `auto`, any other
+    ;; `auto` values become 0 and `width` follows from the resulting
+    ;; equality."
+    (if (== (sz-is-auto sz) 1)
+      (do (set ms (or-zero ms))
+          (set me (or-zero me))
+          (set sz (lu-sub (lu-sub (lu-sub (lu-clamp avail) fixed) ms) me))))
+    ;; RULE FIVE. "If both margins are `auto`, their used values are equal.
+    ;; This centers the element."
+    ;;
+    ;; THE EQUALITY IS SATISFIED EXACTLY AND THE ODD UNIT GOES TO THE START
+    ;; MARGIN. Free space is a whole number of 64ths and half of an odd one
+    ;; is not, so something takes the remainder -- and the start margin does,
+    ;; because `lu-div` is the project's one rounding rule and rounds half
+    ;; away from zero. Choosing by the unit's rule rather than by taste is
+    ;; the point: D245 argued for one definition of rounding, and a second
+    ;; one here would be the drift that argument exists to stop.
+    ;;
+    ;; FREE SPACE IS NEVER NEGATIVE HERE, which is rule one's doing: it
+    ;; zeroes the auto margins exactly when the border box is wider than the
+    ;; container, so a box reaching this line has room to be centred in. A
+    ;; box that EXACTLY fills its container reaches it with zero free space,
+    ;; because rule one asks for strictly larger.
+    ;;
+    ;; `me` is then the remainder rather than a second halving, so the sum is
+    ;; exact whatever the rounding did -- which is what SPEC 7 needs.
+    (if (== (sz-is-auto ms) 1)
+      (if (== (sz-is-auto me) 1)
+        (do (let [^I32 free (lu-sub (lu-sub (lu-clamp avail) fixed)
+                                    (lu-clamp sz))]
+              (set ms (lu-div free 2))
+              (set me (lu-sub free ms))))))
+    ;; RULE THREE, twice: "if there is exactly one value specified as
+    ;; `auto`, its used value follows from the equality." By here the size
+    ;; is known and at most one margin is still `auto`.
+    (if (== (sz-is-auto ms) 1)
+      (set ms (lu-sub (lu-sub (lu-sub (lu-clamp avail) fixed)
+                              (lu-clamp sz))
+                      me)))
+    (if (== (sz-is-auto me) 1)
+      (set me (lu-sub (lu-sub (lu-sub (lu-clamp avail) fixed)
+                              (lu-clamp sz))
+                      ms)))
+    ;; RULE TWO, last because it is the case where nothing was `auto` at
+    ;; all -- and by here nothing is. "If all of the above have a computed
+    ;; value other than `auto`, the values are OVER-CONSTRAINED and one of
+    ;; the used values will have to differ. If `direction` is `ltr`, the
+    ;; specified value of `margin-right` is ignored and calculated so as to
+    ;; make the equality true; if `rtl`, `margin-left` instead."
+    ;;
+    ;; IT IS UNCONDITIONAL AND THAT IS CORRECT. When the equality already
+    ;; holds, recomputing the ignored margin answers the value it already
+    ;; had -- so there is no "is it over-constrained" test to get wrong, and
+    ;; no case where a box is over-constrained and nobody noticed.
+    (if (== dir (wm-ltr))
+      (set me (lu-sub (lu-sub (lu-sub (lu-clamp avail) fixed)
+                              (lu-clamp sz))
+                      ms))
+      (set ms (lu-sub (lu-sub (lu-sub (lu-clamp avail) fixed)
+                              (lu-clamp sz))
+                      me)))
+    (if (== which (sz-margin-start))
+      (return ms))
+    (if (== which (sz-margin-end))
+      (return me))
+    (return (lu-clamp sz))))
+
+(defn ^:pub ^I32 sz-outer [^I32 avail ^I32 margin-start ^I32 margin-end
+                           ^I32 edges-start ^I32 edges-end ^I32 size
+                           ^I32 dir]
+  (comment "The whole margin box, which is what the equality says equals the")
+  (comment "containing block's inline size -- so this answers `avail` for")
+  (comment "every input that is not over-constrained, and a corpus can ask")
+  (comment "it rather than adding four numbers itself.")
+  (let [^I32 ms (sz-inline avail margin-start margin-end edges-start
+                           edges-end size dir (sz-margin-start))
+        ^I32 me (sz-inline avail margin-start margin-end edges-start
+                           edges-end size dir (sz-margin-end))
+        ^I32 sz (sz-inline avail margin-start margin-end edges-start
+                           edges-end size dir (sz-size))]
+    (return (lu-add (lu-add ms me)
+                    (lu-add (lu-add (lu-clamp edges-start)
+                                    (lu-clamp edges-end))
+                            sz)))))
+
+;; ------------------------------------------------------------- the probe
+
+(defn ^I32 probe-value [^I32 i]
+  (comment "A sweep that includes `auto`, zero, a negative and two")
+  (comment "positives, so every rule fires somewhere in the fold.")
+  (if (== i 0) (return (sz-auto)))
+  (if (== i 1) (return 0))
+  (if (== i 2) (return 640))
+  (if (== i 3) (return -320))
+  (return 6400))
+
+(defn ^:pub ^I32 probe []
+  (comment "Through the identity gate: every combination of margins and")
+  (comment "size over the sweep, in both directions, with the outer size")
+  (comment "folded alongside so the equality is covered too.")
+  (let [^:mut ^I32 acc 101
+        ^:mut ^I32 a 0]
+    (while (< a 5)
+      (do (let [^:mut ^I32 b 0]
+            (while (< b 5)
+              (do (let [^:mut ^I32 c 0]
+                    (while (< c 5)
+                      (do (let [^:mut ^I32 d 0]
+                            (while (< d 2)
+                              (do (let [^I32 ms (probe-value a)
+                                        ^I32 me (probe-value b)
+                                        ^I32 sz (probe-value c)
+                                        ^I32 dir d]
+                                    (set acc
+                                         (+ (* acc 31)
+                                            (+ (sz-inline 12800 ms me 64 128
+                                                          sz dir (sz-size))
+                                               1)))
+                                    (set acc
+                                         (+ (* acc 31)
+                                            (+ (sz-inline 12800 ms me 64 128
+                                                          sz dir
+                                                          (sz-margin-start))
+                                               1)))
+                                    (set acc
+                                         (+ (* acc 31)
+                                            (+ (sz-inline 12800 ms me 64 128
+                                                          sz dir
+                                                          (sz-margin-end))
+                                               1)))
+                                    (set acc
+                                         (+ (* acc 31)
+                                            (+ (sz-outer 12800 ms me 64 128
+                                                         sz dir)
+                                               1))))
+                                  (set d (+ d 1)))))
+                          (set c (+ c 1)))))
+                  (set b (+ b 1)))))
+          (set a (+ a 1))))
+    (return (+ (* acc 31) (+ (sz-is-auto (sz-auto)) 7)))))
