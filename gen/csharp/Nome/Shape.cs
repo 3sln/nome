@@ -230,18 +230,44 @@ public static class Shape {
         return 0;
     }
     public static int ShBufferLen(nome.Port.Cells buf) {
-        return nome.Port.CellsLen(buf) / 3;
+        return nome.Port.CellsLen(buf) / 7;
     }
     public static int ShGlyphAt(nome.Port.Cells buf, int i) {
-        return nome.Port.CellsAt(buf, i * 3);
+        return nome.Port.CellsAt(buf, i * 7);
     }
     public static int ShClusterAt(nome.Port.Cells buf, int i) {
-        return nome.Port.CellsAt(buf, (i * 3) + 1);
+        return nome.Port.CellsAt(buf, (i * 7) + 1);
     }
     public static int ShHiddenAt(nome.Port.Cells buf, int i) {
         // 1 when the character this glyph came from was
         // Default_Ignorable_Code_Point and the shaper must not draw it.
-        return nome.Port.CellsAt(buf, (i * 3) + 2);
+        return nome.Port.CellsAt(buf, (i * 7) + 2);
+    }
+    public static int ShAdvanceAt(nome.Port.Cells buf, int i) {
+        return nome.Port.CellsAt(buf, (i * 7) + 3);
+    }
+    public static int ShXOffsetAt(nome.Port.Cells buf, int i) {
+        return nome.Port.CellsAt(buf, (i * 7) + 4);
+    }
+    public static int ShYOffsetAt(nome.Port.Cells buf, int i) {
+        return nome.Port.CellsAt(buf, (i * 7) + 5);
+    }
+    public static int ShAttachedTo(nome.Port.Cells buf, int i) {
+        // The glyph this one is attached to, or -1. A mark lookup records
+        // it and the ANCHOR DIFFERENCE, and the offsets are added up at the
+        // end -- because a mark on a mark on a base has to inherit both,
+        // and the pen has moved in between.
+        return nome.Port.CellsAt(buf, (i * 7) + 6);
+    }
+    internal static int ShSetRow(nome.Port.Cells buf, int i, int g, int cl, int h, int adv, int xo, int yo) {
+        // Everything but the attachment, which only a mark lookup writes.
+        nome.Port.CellsSet(buf, i * 7, g);
+        nome.Port.CellsSet(buf, (i * 7) + 1, cl);
+        nome.Port.CellsSet(buf, (i * 7) + 2, h);
+        nome.Port.CellsSet(buf, (i * 7) + 3, adv);
+        nome.Port.CellsSet(buf, (i * 7) + 4, xo);
+        nome.Port.CellsSet(buf, (i * 7) + 5, yo);
+        return 0;
     }
     public static int ShIgnorable(int cp) {
         // Default_Ignorable_Code_Point, by binary search over ranges.
@@ -641,21 +667,21 @@ public static class Shape {
                             }
                             j += 1;
                         }
-                        nome.Port.CellsSet(buf, at * 3, made);
-                        nome.Port.CellsSet(buf, (at * 3) + 1, cl);
+                        nome.Port.CellsSet(buf, at * 7, made);
+                        nome.Port.CellsSet(buf, (at * 7) + 1, cl);
                         int src = at + parts;
                         int dst = at + 1;
                         while (src < n) {
                             int gg = ShGlyphAt(buf, src);
                             int cc = ShClusterAt(buf, src);
                             int hh = ShHiddenAt(buf, src);
-                            nome.Port.CellsSet(buf, dst * 3, gg);
-                            nome.Port.CellsSet(buf, (dst * 3) + 1, cc);
-                            nome.Port.CellsSet(buf, (dst * 3) + 2, hh);
+                            int aa = ShAdvanceAt(buf, src);
+                            ShSetRow(buf, dst, gg, cc, hh, aa, 0, 0);
+                            nome.Port.CellsSet(buf, (dst * 7) + 6, -1);
                             src += 1;
                             dst += 1;
                         }
-                        nome.Port.CellsDrop(buf, dst * 3);
+                        nome.Port.CellsDrop(buf, dst * 7);
                         took = 1;
                     }
                 }
@@ -779,6 +805,573 @@ public static class Shape {
         }
         return 0;
     }
+    public static int ShClassOf(byte[] b, int cd, int g) {
+        // A ClassDef, both formats. Class 0 is `everything else` and needs
+        // no entry, which is why a glyph outside the table is 0 rather than
+        // an error.
+        if (cd <= 0) {
+            return 0;
+        }
+        int fmt = nome.Port.BlobU16(b, cd);
+        if (fmt == 1) {
+            int first = nome.Port.BlobU16(b, cd + 2);
+            int n = nome.Port.BlobU16(b, cd + 4);
+            if (g < first) {
+                return 0;
+            }
+            if (g >= (first + n)) {
+                return 0;
+            }
+            return nome.Port.BlobU16(b, (cd + 6) + ((g - first) * 2));
+        }
+        if (fmt == 2) {
+            int n = nome.Port.BlobU16(b, cd + 2);
+            int lo = 0;
+            int hi = n - 1;
+            int found = 0;
+            while (lo <= hi) {
+                int mid = lo + ((hi - lo) / 2);
+                int rec = (cd + 4) + (mid * 6);
+                int first = nome.Port.BlobU16(b, rec);
+                int last = nome.Port.BlobU16(b, rec + 2);
+                if (g < first) {
+                    hi = mid - 1;
+                } else if (g > last) {
+                    lo = mid + 1;
+                } else {
+                    found = nome.Port.BlobU16(b, rec + 4);
+                    lo = hi + 1;
+                }
+            }
+            return found;
+        }
+        return 0;
+    }
+    public static int ShGlyphClass(byte[] b, int g) {
+        // GDEF's Glyph Class: 1 base, 2 ligature, 3 mark, 4 component.
+        int gdef = ShTable(b, ShTagGdef());
+        if (gdef < 0) {
+            return 0;
+        }
+        int off = nome.Port.BlobU16(b, gdef + 4);
+        if (off == 0) {
+            return 0;
+        }
+        return ShClassOf(b, gdef + off, g);
+    }
+    public static int ShMarkAttachClass(byte[] b, int g) {
+        // GDEF's Mark Attachment Class, which a lookup flag names to mean
+        // `skip every mark except the ones attached like this`.
+        int gdef = ShTable(b, ShTagGdef());
+        if (gdef < 0) {
+            return 0;
+        }
+        int off = nome.Port.BlobU16(b, gdef + 10);
+        if (off == 0) {
+            return 0;
+        }
+        return ShClassOf(b, gdef + off, g);
+    }
+    public static int ShSkipped(byte[] b, int flags, int g) {
+        // Does a lookup with these flags walk past this glyph?
+        // 
+        // THE MARK ATTACHMENT CLASS IS A FILTER, NOT A SKIP LIST: a lookup
+        // that names class 2 skips every mark that is NOT class 2, which is
+        // how a font positions one row of marks without the other row
+        // getting in the way.
+        int cls = ShGlyphClass(b, g);
+        if (cls == 1) {
+            if (((flags / 2) - (2 * (flags / 4))) >= 1) {
+                return 1;
+            }
+        }
+        if (cls == 2) {
+            if (((flags / 4) - (2 * (flags / 8))) >= 1) {
+                return 1;
+            }
+        }
+        if (cls == 3) {
+            if (((flags / 8) - (2 * (flags / 16))) >= 1) {
+                return 1;
+            }
+            int want = flags / 256;
+            if (want > 0) {
+                if (ShMarkAttachClass(b, g) != want) {
+                    return 1;
+                }
+            }
+        }
+        return 0;
+    }
+    internal static int ShPrevUnskipped(byte[] b, nome.Port.Cells buf, int flags, int i) {
+        // The nearest glyph before `i` that a lookup with these flags can
+        // see, or -1.
+        int j = i - 1;
+        int going = 1;
+        int answer = -1;
+        while (going == 1) {
+            if (j < 0) {
+                going = 0;
+            } else if (ShSkipped(b, flags, ShGlyphAt(buf, j)) == 1) {
+                j -= 1;
+            } else {
+                answer = j;
+                going = 0;
+            }
+        }
+        return answer;
+    }
+    internal static int ShNextUnskipped(byte[] b, nome.Port.Cells buf, int flags, int i) {
+        int n = ShBufferLen(buf);
+        int j = i + 1;
+        int going = 1;
+        int answer = -1;
+        while (going == 1) {
+            if (j >= n) {
+                going = 0;
+            } else if (ShSkipped(b, flags, ShGlyphAt(buf, j)) == 1) {
+                j += 1;
+            } else {
+                answer = j;
+                going = 0;
+            }
+        }
+        return answer;
+    }
+    internal static int ShS16(byte[] b, int i) {
+        // A signed 16-bit field. Every number in a value record and every
+        // anchor coordinate is signed, and reading one unsigned puts a mark
+        // sixty thousand units to the right instead of a little to the
+        // left.
+        int v = nome.Port.BlobU16(b, i);
+        if (v >= 32768) {
+            return v - 65536;
+        }
+        return v;
+    }
+    internal static int ShBit(int v, int bit) {
+        if (((v / bit) - (2 * (v / (bit * 2)))) >= 1) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int ShValueSize(int vf) {
+        // A value record is as wide as its format has bits set, two bytes
+        // a field -- and the fields appear IN BIT ORDER, so where the
+        // advance sits depends on how many lower bits are set. A hardcoded
+        // offset reads the right number from one subtable and a placement
+        // from the next, which is what P1.3d found in this very font.
+        int n = 0;
+        int bit = 1;
+        while (bit <= 128) {
+            n += ShBit(vf, bit);
+            bit *= 2;
+        }
+        return n * 2;
+    }
+    internal static int ShValueField(byte[] b, int at, int vf, int which) {
+        // One field of a value record, or 0 when the format omits it.
+        // `which` is the field's own bit.
+        if (ShBit(vf, which) == 0) {
+            return 0;
+        }
+        int off = 0;
+        int bit = 1;
+        while (bit < which) {
+            off += 2 * ShBit(vf, bit);
+            bit *= 2;
+        }
+        return ShS16(b, at + off);
+    }
+    internal static int ShApplyValue(byte[] b, int at, int vf, nome.Port.Cells buf, int i) {
+        // A value record onto a glyph's position. The device tables are
+        // ignored, which is right at font-unit scale: they exist to nudge
+        // a number at a particular pixel size and there is no pixel size
+        // here.
+        if (vf == 0) {
+            return 0;
+        }
+        int xp = ShValueField(b, at, vf, 1);
+        int yp = ShValueField(b, at, vf, 2);
+        int xa = ShValueField(b, at, vf, 4);
+        int g = ShGlyphAt(buf, i);
+        int cl = ShClusterAt(buf, i);
+        int h = ShHiddenAt(buf, i);
+        int adv = ShAdvanceAt(buf, i);
+        int xo = ShXOffsetAt(buf, i);
+        int yo = ShYOffsetAt(buf, i);
+        ShSetRow(buf, i, g, cl, h, adv + xa, xo + xp, yo + yp);
+        return 0;
+    }
+    internal static int ShAnchorX(byte[] b, int a) {
+        // An anchor's coordinates. Formats 2 and 3 add a contour point and
+        // device tables after the same two numbers, and both are read as
+        // format 1 -- the contour point is a hinting refinement and the
+        // device tables need a pixel size.
+        return ShS16(b, a + 2);
+    }
+    internal static int ShAnchorY(byte[] b, int a) {
+        return ShS16(b, a + 4);
+    }
+    internal static int ShSinglePos(byte[] b, int st, nome.Port.Cells buf, int at) {
+        int fmt = nome.Port.BlobU16(b, st);
+        int cov = st + nome.Port.BlobU16(b, st + 2);
+        int vf = nome.Port.BlobU16(b, st + 4);
+        int ci = ShCoverage(b, cov, ShGlyphAt(buf, at));
+        if (ci < 0) {
+            return 0;
+        }
+        if (fmt == 1) {
+            ShApplyValue(b, st + 6, vf, buf, at);
+            return 1;
+        }
+        if (fmt == 2) {
+            ShApplyValue(b, (st + 8) + (ci * ShValueSize(vf)), vf, buf, at);
+            return 1;
+        }
+        return 0;
+    }
+    internal static int ShPairPos(byte[] b, int flags, int st, nome.Port.Cells buf, int at) {
+        // A pair, which is kerning and its relatives. THE SECOND GLYPH IS
+        // THE NEXT ONE THE LOOKUP CAN SEE, not the next one in the buffer:
+        // a kerning lookup that ignores marks kerns `A` against `V` through
+        // an accent between them.
+        int fmt = nome.Port.BlobU16(b, st);
+        int cov = st + nome.Port.BlobU16(b, st + 2);
+        int vf1 = nome.Port.BlobU16(b, st + 4);
+        int vf2 = nome.Port.BlobU16(b, st + 6);
+        int ci = ShCoverage(b, cov, ShGlyphAt(buf, at));
+        int second = ShNextUnskipped(b, buf, flags, at);
+        if (ci < 0) {
+            return 0;
+        }
+        if (second < 0) {
+            return 0;
+        }
+        int g2 = ShGlyphAt(buf, second);
+        int w1 = ShValueSize(vf1);
+        int w2 = ShValueSize(vf2);
+        if (fmt == 1) {
+            int setOff = st + nome.Port.BlobU16(b, (st + 10) + (ci * 2));
+            int n = nome.Port.BlobU16(b, setOff);
+            int i = 0;
+            int took = 0;
+            while (i < n) {
+                if (took == 0) {
+                    int rec = (setOff + 2) + (i * ((2 + w1) + w2));
+                    if (nome.Port.BlobU16(b, rec) == g2) {
+                        ShApplyValue(b, rec + 2, vf1, buf, at);
+                        ShApplyValue(b, (rec + 2) + w1, vf2, buf, second);
+                        took = 1;
+                    }
+                }
+                i += 1;
+            }
+            if (took == 1) {
+                if (w2 > 0) {
+                    return (second - at) + 1;
+                }
+                return second - at;
+            }
+            return 0;
+        }
+        if (fmt == 2) {
+            int cd1 = st + nome.Port.BlobU16(b, st + 8);
+            int cd2 = st + nome.Port.BlobU16(b, st + 10);
+            int n2 = nome.Port.BlobU16(b, st + 14);
+            int c1 = ShClassOf(b, cd1, ShGlyphAt(buf, at));
+            int c2 = ShClassOf(b, cd2, g2);
+            int rec = (st + 16) + (((c1 * n2) + c2) * (w1 + w2));
+            ShApplyValue(b, rec, vf1, buf, at);
+            ShApplyValue(b, rec + w1, vf2, buf, second);
+            if (w2 > 0) {
+                return (second - at) + 1;
+            }
+            return second - at;
+        }
+        return 0;
+    }
+    internal static int ShMarkBase(byte[] b, int st, nome.Port.Cells buf, int at) {
+        // MarkBasePos: a mark is drawn where the base says, not where the
+        // pen is. The base carries an anchor per mark class and the mark
+        // carries one of its own, and the mark's offset is the difference.
+        // 
+        // THE BASE IS FOUND BY IGNORING MARKS, whatever the lookup's own
+        // flags say -- HarfBuzz looks back with `IgnoreMarks` and does not
+        // check GDEF's class, because a font that marks its bases wrongly
+        // is commoner than a font that means something else by it.
+        int mcov = st + nome.Port.BlobU16(b, st + 2);
+        int bcov = st + nome.Port.BlobU16(b, st + 4);
+        int classes = nome.Port.BlobU16(b, st + 6);
+        int marray = st + nome.Port.BlobU16(b, st + 8);
+        int barray = st + nome.Port.BlobU16(b, st + 10);
+        int mi = ShCoverage(b, mcov, ShGlyphAt(buf, at));
+        if (mi < 0) {
+            return 0;
+        }
+        int @base = ShPrevUnskipped(b, buf, 8, at);
+        if (@base < 0) {
+            return 0;
+        }
+        int bi = ShCoverage(b, bcov, ShGlyphAt(buf, @base));
+        if (bi < 0) {
+            return 0;
+        }
+        int rec = (marray + 2) + (mi * 4);
+        int cls = nome.Port.BlobU16(b, rec);
+        int manchor = marray + nome.Port.BlobU16(b, rec + 2);
+        int boff = nome.Port.BlobU16(b, ((barray + 2) + (bi * (classes * 2))) + (cls * 2));
+        if (boff == 0) {
+            return 0;
+        }
+        int banchor = barray + boff;
+        int x = ShAnchorX(b, banchor) - ShAnchorX(b, manchor);
+        int y = ShAnchorY(b, banchor) - ShAnchorY(b, manchor);
+        int g = ShGlyphAt(buf, at);
+        int cl = ShClusterAt(buf, at);
+        int h = ShHiddenAt(buf, at);
+        int adv = ShAdvanceAt(buf, at);
+        ShSetRow(buf, at, g, cl, h, adv, x, y);
+        nome.Port.CellsSet(buf, (at * 7) + 6, @base);
+        return 1;
+    }
+    internal static int ShMarkMark(byte[] b, int flags, int st, nome.Port.Cells buf, int at) {
+        // MarkMarkPos, which stacks one mark on another. The glyph it
+        // attaches to is the previous one the lookup can see, and it has to
+        // BE a mark -- otherwise a lookup meant to stack two accents would
+        // put the second one on the letter.
+        int m1cov = st + nome.Port.BlobU16(b, st + 2);
+        int m2cov = st + nome.Port.BlobU16(b, st + 4);
+        int classes = nome.Port.BlobU16(b, st + 6);
+        int m1array = st + nome.Port.BlobU16(b, st + 8);
+        int m2array = st + nome.Port.BlobU16(b, st + 10);
+        int mi = ShCoverage(b, m1cov, ShGlyphAt(buf, at));
+        if (mi < 0) {
+            return 0;
+        }
+        int prev = ShPrevUnskipped(b, buf, flags, at);
+        if (prev < 0) {
+            return 0;
+        }
+        if (ShGlyphClass(b, ShGlyphAt(buf, prev)) != 3) {
+            return 0;
+        }
+        int bi = ShCoverage(b, m2cov, ShGlyphAt(buf, prev));
+        if (bi < 0) {
+            return 0;
+        }
+        int rec = (m1array + 2) + (mi * 4);
+        int cls = nome.Port.BlobU16(b, rec);
+        int manchor = m1array + nome.Port.BlobU16(b, rec + 2);
+        int boff = nome.Port.BlobU16(b, ((m2array + 2) + (bi * (classes * 2))) + (cls * 2));
+        if (boff == 0) {
+            return 0;
+        }
+        int banchor = m2array + boff;
+        int x = ShAnchorX(b, banchor) - ShAnchorX(b, manchor);
+        int y = ShAnchorY(b, banchor) - ShAnchorY(b, manchor);
+        int g = ShGlyphAt(buf, at);
+        int cl = ShClusterAt(buf, at);
+        int h = ShHiddenAt(buf, at);
+        int adv = ShAdvanceAt(buf, at);
+        ShSetRow(buf, at, g, cl, h, adv, x, y);
+        nome.Port.CellsSet(buf, (at * 7) + 6, prev);
+        return 1;
+    }
+    internal static int ShChainPos(byte[] b, int tbl, int flags, int st, nome.Port.Cells buf, int at) {
+        // ChainContextPos format 3 -- the same three windows as the
+        // substitution one, running position lookups instead.
+        int n = ShBufferLen(buf);
+        int back = nome.Port.BlobU16(b, st + 2);
+        int inOff = (st + 4) + (back * 2);
+        int input = nome.Port.BlobU16(b, inOff);
+        int aheadOff = (inOff + 2) + (nome.Port.BlobU16(b, inOff) * 2);
+        int ahead = nome.Port.BlobU16(b, aheadOff);
+        int recOff = (aheadOff + 2) + (nome.Port.BlobU16(b, aheadOff) * 2);
+        if ((at - back) < 0) {
+            return 0;
+        }
+        if (((at + input) + ahead) > n) {
+            return 0;
+        }
+        int i = 0;
+        int ok = 1;
+        while (i < back) {
+            int cov = st + nome.Port.BlobU16(b, (st + 4) + (i * 2));
+            if (ShCoverage(b, cov, ShGlyphAt(buf, (at - 1) - i)) < 0) {
+                ok = 0;
+            }
+            i += 1;
+        }
+        i = 0;
+        while (i < input) {
+            int cov = st + nome.Port.BlobU16(b, (inOff + 2) + (i * 2));
+            if (ShCoverage(b, cov, ShGlyphAt(buf, at + i)) < 0) {
+                ok = 0;
+            }
+            i += 1;
+        }
+        i = 0;
+        while (i < ahead) {
+            int cov = st + nome.Port.BlobU16(b, (aheadOff + 2) + (i * 2));
+            if (ShCoverage(b, cov, ShGlyphAt(buf, (at + input) + i)) < 0) {
+                ok = 0;
+            }
+            i += 1;
+        }
+        if (ok == 0) {
+            return 0;
+        }
+        int recs = nome.Port.BlobU16(b, recOff);
+        int r = 0;
+        while (r < recs) {
+            int rec = (recOff + 2) + (r * 4);
+            int seq = nome.Port.BlobU16(b, rec);
+            int which = nome.Port.BlobU16(b, rec + 2);
+            ShPosAt(b, tbl, which, buf, at + seq);
+            r += 1;
+        }
+        return input;
+    }
+    internal static int ShPosAt(byte[] b, int tbl, int idx, nome.Port.Cells buf, int at) {
+        // One positioning lookup at one position.
+        int lk = ShLookupAt(b, tbl, idx);
+        int flags = nome.Port.BlobU16(b, lk + 2);
+        int subs = nome.Port.BlobU16(b, lk + 4);
+        int j = 0;
+        int took = 0;
+        while (j < subs) {
+            if (took == 0) {
+                int ty = nome.Port.BlobU16(b, lk);
+                int st = lk + nome.Port.BlobU16(b, (lk + 6) + (j * 2));
+                if (ty == 9) {
+                    ty = nome.Port.BlobU16(b, st + 2);
+                    st += ShU32(b, st + 4);
+                }
+                if (ty == 1) {
+                    took = ShSinglePos(b, st, buf, at);
+                }
+                if (ty == 2) {
+                    took = ShPairPos(b, flags, st, buf, at);
+                }
+                if (ty == 4) {
+                    took = ShMarkBase(b, st, buf, at);
+                }
+                if (ty == 6) {
+                    took = ShMarkMark(b, flags, st, buf, at);
+                }
+                if (ty == 8) {
+                    if (nome.Port.BlobU16(b, st) == 3) {
+                        took = ShChainPos(b, tbl, flags, st, buf, at);
+                    }
+                }
+            }
+            j += 1;
+        }
+        return took;
+    }
+    public static int ShPosition(byte[] b, nome.Port.Cells plan, nome.Port.Cells buf) {
+        // Every positioning lookup in the plan over the whole buffer.
+        // 
+        // A LOOKUP THAT DOES NOT APPLY STILL ADVANCES THE CURSOR BY ONE,
+        // and one that does advances past what it consumed -- which for a
+        // pair is both glyphs when the second got a value and only the
+        // first when it did not.
+        int gpos = ShTable(b, ShTagGpos());
+        if (gpos < 0) {
+            return 0;
+        }
+        int n = nome.Port.CellsLen(plan);
+        int i = 0;
+        while (i < n) {
+            int idx = nome.Port.CellsAt(plan, i);
+            int at = 0;
+            while (at < ShBufferLen(buf)) {
+                int took = ShPosAt(b, gpos, idx, buf, at);
+                if (took > 0) {
+                    at += took;
+                } else {
+                    at += 1;
+                }
+            }
+            i += 1;
+        }
+        return 0;
+    }
+    public static int ShZeroMarks(byte[] b, nome.Port.Cells buf) {
+        // A MARK HAS NO ADVANCE, whatever `hmtx` says. Some fonts give a
+        // combining mark a real width -- Liberation gives one Hebrew point
+        // 682 units -- and a shaper that believed it would push the rest of
+        // the word along.
+        // 
+        // THE OFFSET IS LEFT ALONE. HarfBuzz has a variant that moves the
+        // width into the offset as well, for the shapers that zero marks
+        // EARLY; the default shaper zeroes them late and only takes the
+        // width. A point with a 682-unit advance and no offset is what
+        // `hb-shape` prints, and that is the one that matters.
+        int n = ShBufferLen(buf);
+        int i = 0;
+        while (i < n) {
+            int g = ShGlyphAt(buf, i);
+            int cl = ShClusterAt(buf, i);
+            int h = ShHiddenAt(buf, i);
+            int xo = ShXOffsetAt(buf, i);
+            int yo = ShYOffsetAt(buf, i);
+            if (ShGlyphClass(b, g) == 3) {
+                ShSetRow(buf, i, g, cl, h, 0, xo, yo);
+            }
+            i += 1;
+        }
+        return 0;
+    }
+    public static int ShPropagate(nome.Port.Cells buf, int rtl) {
+        // The attachment offsets, added up. A mark's offset is measured
+        // from its base, and the base may itself be attached to something,
+        // and the pen has moved between them -- so the sum is the base's
+        // own offset plus the anchor difference, less the advances in
+        // between.
+        // 
+        // AND `IN BETWEEN` DEPENDS ON THE DIRECTION. Going forwards the pen
+        // is past the base by everything from the base up to the glyph
+        // before; going backwards it is short by everything from the glyph
+        // after the base up to the mark itself. Getting this wrong puts a
+        // Hebrew point a whole letter to the left, which is how it was
+        // found.
+        // 
+        // THE ORDER IS ASCENDING and that is what makes one pass enough: a
+        // mark always attaches to something before it, so its base is
+        // already final by the time it is read.
+        int n = ShBufferLen(buf);
+        int i = 0;
+        while (i < n) {
+            int j = ShAttachedTo(buf, i);
+            if (j >= 0) {
+                int x = ShXOffsetAt(buf, i) + ShXOffsetAt(buf, j);
+                int y = ShYOffsetAt(buf, i) + ShYOffsetAt(buf, j);
+                int k = 0;
+                if (rtl == 1) {
+                    k = j + 1;
+                    while (k <= i) {
+                        x += ShAdvanceAt(buf, k);
+                        k += 1;
+                    }
+                } else {
+                    k = j;
+                    while (k < i) {
+                        x -= ShAdvanceAt(buf, k);
+                        k += 1;
+                    }
+                }
+                int g = ShGlyphAt(buf, i);
+                int cl = ShClusterAt(buf, i);
+                int h = ShHiddenAt(buf, i);
+                int adv = ShAdvanceAt(buf, i);
+                ShSetRow(buf, i, g, cl, h, adv, x, y);
+            }
+            i += 1;
+        }
+        return 0;
+    }
     internal static int ShHide(byte[] b, nome.Port.Cells buf) {
         // A DEFAULT-IGNORABLE CHARACTER IS NOT DRAWN, and the way a shaper
         // says so is to put the space glyph in its place rather than to
@@ -798,20 +1391,19 @@ public static class Shape {
             int h = ShHiddenAt(buf, i);
             if (h == 1) {
                 if (space > 0) {
-                    nome.Port.CellsSet(buf, write * 3, space);
-                    nome.Port.CellsSet(buf, (write * 3) + 1, c);
-                    nome.Port.CellsSet(buf, (write * 3) + 2, h);
+                    ShSetRow(buf, write, space, c, h, 0, 0, 0);
                     write += 1;
                 }
             } else {
-                nome.Port.CellsSet(buf, write * 3, g);
-                nome.Port.CellsSet(buf, (write * 3) + 1, c);
-                nome.Port.CellsSet(buf, (write * 3) + 2, h);
+                int adv = ShAdvanceAt(buf, i);
+                int xo = ShXOffsetAt(buf, i);
+                int yo = ShYOffsetAt(buf, i);
+                ShSetRow(buf, write, g, c, h, adv, xo, yo);
                 write += 1;
             }
             i += 1;
         }
-        nome.Port.CellsDrop(buf, write * 3);
+        nome.Port.CellsDrop(buf, write * 7);
         return 0;
     }
     internal static int ShReverse(nome.Port.Cells buf) {
@@ -826,15 +1418,17 @@ public static class Shape {
             int ga = ShGlyphAt(buf, i);
             int ca = ShClusterAt(buf, i);
             int ha = ShHiddenAt(buf, i);
+            int aa = ShAdvanceAt(buf, i);
+            int xa = ShXOffsetAt(buf, i);
+            int ya = ShYOffsetAt(buf, i);
             int gb = ShGlyphAt(buf, j);
             int cb = ShClusterAt(buf, j);
             int hb = ShHiddenAt(buf, j);
-            nome.Port.CellsSet(buf, i * 3, gb);
-            nome.Port.CellsSet(buf, (i * 3) + 1, cb);
-            nome.Port.CellsSet(buf, (i * 3) + 2, hb);
-            nome.Port.CellsSet(buf, j * 3, ga);
-            nome.Port.CellsSet(buf, (j * 3) + 1, ca);
-            nome.Port.CellsSet(buf, (j * 3) + 2, ha);
+            int ab = ShAdvanceAt(buf, j);
+            int xb = ShXOffsetAt(buf, j);
+            int yb = ShYOffsetAt(buf, j);
+            ShSetRow(buf, i, gb, cb, hb, ab, xb, yb);
+            ShSetRow(buf, j, ga, ca, ha, aa, xa, ya);
             i += 1;
         }
         return 0;
@@ -853,11 +1447,29 @@ public static class Shape {
             nome.Port.CellsPush(buf, Cmap.GlyphFor(b, cp));
             nome.Port.CellsPush(buf, cl);
             nome.Port.CellsPush(buf, ShIgnorable(cp));
+            nome.Port.CellsPush(buf, 0);
+            nome.Port.CellsPush(buf, 0);
+            nome.Port.CellsPush(buf, 0);
+            nome.Port.CellsPush(buf, -1);
             i += 1;
         }
         int gsub = ShTable(b, ShTagGsub());
         ShPlan(b, gsub, script, lang, want, plan);
         ShApply(b, gsub, plan, buf);
+        int gn = ShBufferLen(buf);
+        int gi = 0;
+        while (gi < gn) {
+            int g = ShGlyphAt(buf, gi);
+            int cl = ShClusterAt(buf, gi);
+            int h = ShHiddenAt(buf, gi);
+            ShSetRow(buf, gi, g, cl, h, Metrics.Advance(b, g), 0, 0);
+            gi += 1;
+        }
+        int gpos = ShTable(b, ShTagGpos());
+        ShPlan(b, gpos, script, lang, want, plan);
+        ShPosition(b, plan, buf);
+        ShZeroMarks(b, buf);
+        ShPropagate(buf, rtl);
         ShHide(b, buf);
         if (rtl == 1) {
             ShReverse(buf);

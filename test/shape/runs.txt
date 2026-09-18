@@ -916,3 +916,47 @@ Hebr dflt +dlig 05D0 05DC 05BC
 Hebr dflt +dlig 05D0 05BC 05DC
 Hebr dflt +dlig 05DC 05BC 05D0 05DC
 Hebr dflt +dlig 05D0 05DC 05B8
+
+# kerning pairs, which are GPOS type 2 and where a missed lookup reports
+# silence -- the same number a font with no pair reports
+Latn dflt - 0041 0056 0041 0057 0041 0059 0041 0054
+Latn dflt - 0056 0041 0057 0041 0059 0041 0054 0041
+Latn dflt - 0050 002E 0046 002C 0054 002E 004C 0027
+Latn dflt - 0072 002E 0076 002C 0079 002E 0077 002C
+Latn dflt - 0041 0076 0065 0072 0061 0067 0065
+Latn dflt - 0054 006F 0020 0057 0061 0076 0065
+Latn dflt - 0059 006F 0075 0020 0041 0072 0065
+Cyrl dflt - 0410 0423 0413 0410 0423
+Grek dflt - 0393 0391 03A4 0391
+
+# kerning with a mark in between, which is what the `ignore marks` flag is for
+Latn dflt - 0041 0300 0056
+Latn dflt - 0041 0308 0056
+Latn dflt - 0041 0300 0308 0056
+Latn dflt - 0054 0323 006F
+
+# marks stacked on marks, which is GPOS type 6
+Latn dflt - 0061 0323 0304
+Latn dflt - 0065 0327 0304
+Latn dflt - 006F 0323 0301
+Latn dflt - 0075 0325 0308
+Hebr dflt - 05D0 05B7 05C1
+Hebr dflt - 05E9 05B0 05BC
+
+# Hebrew cantillation, which is what reaches the chaining POSITION lookups --
+# a meteg after a hiriq changes where the mark after them goes, through a
+# single-adjustment subtable of the second format
+Hebr dflt - 05D0 05B4 05BD 05A5
+Hebr dflt - 05D1 05B4 05BD 05A3
+Hebr dflt - 05D2 05B5 05BD 05A4
+Hebr dflt - 05D3 05B4 05BD 0591
+Hebr dflt - 05E2 05B9 05A4 05A5
+Hebr dflt - 05D0 05B0 05BD 05A5
+
+# two metegs, which is the only input where the single-adjustment table's
+# second format gives a different number from its first row -- five of its
+# six glyphs move by 540 units and the meteg by 400
+Hebr dflt - 05D0 05B8 05BD 05BD
+Hebr dflt - 05D0 05B4 05BD 05BD
+Hebr dflt - 05D1 05B5 05BD 05BD
+Hebr dflt - 05D2 05B6 05A3 05BD

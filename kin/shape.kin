@@ -24,6 +24,7 @@
             [nome.port :refer [blob-u16 cells-len cells-at cells-push cells-set
                                cells-drop]]
             [nome.cmap :refer [table-offset glyph-for]]
+            [nome.metrics :refer [advance]]
             [nome.normalize :refer [nz-ccc-of nz-composite nz-decompose-one]]
             [nome.igtable :refer [ig-range-count ig-range-at]]
             [kin.lang :refer [defn declarefn return let set while if comment do
@@ -223,19 +224,50 @@
 ;; smallest cluster of the glyphs it replaced, which is how a shaper says
 ;; "these characters are now one thing" without losing where they were.
 
+;; A ROW IS SIX CELLS: the glyph, the cluster it came from, whether it is a
+;; character the shaper must not draw, and the three numbers positioning
+;; produces -- how far the pen moves after it, and how far the glyph itself is
+;; drawn from where the pen is.
 (defn ^:pub ^I32 sh-buffer-len [^Cells buf]
-  (return (quot (cells-len buf) 3)))
+  (return (quot (cells-len buf) 7)))
 
 (defn ^:pub ^I32 sh-glyph-at [^Cells buf ^I32 i]
-  (return (cells-at buf (* i 3))))
+  (return (cells-at buf (* i 7))))
 
 (defn ^:pub ^I32 sh-cluster-at [^Cells buf ^I32 i]
-  (return (cells-at buf (+ (* i 3) 1))))
+  (return (cells-at buf (+ (* i 7) 1))))
 
 (defn ^:pub ^I32 sh-hidden-at [^Cells buf ^I32 i]
   (comment "1 when the character this glyph came from was")
   (comment "Default_Ignorable_Code_Point and the shaper must not draw it.")
-  (return (cells-at buf (+ (* i 3) 2))))
+  (return (cells-at buf (+ (* i 7) 2))))
+
+(defn ^:pub ^I32 sh-advance-at [^Cells buf ^I32 i]
+  (return (cells-at buf (+ (* i 7) 3))))
+
+(defn ^:pub ^I32 sh-x-offset-at [^Cells buf ^I32 i]
+  (return (cells-at buf (+ (* i 7) 4))))
+
+(defn ^:pub ^I32 sh-y-offset-at [^Cells buf ^I32 i]
+  (return (cells-at buf (+ (* i 7) 5))))
+
+(defn ^:pub ^I32 sh-attached-to [^Cells buf ^I32 i]
+  (comment "The glyph this one is attached to, or -1. A mark lookup records")
+  (comment "it and the ANCHOR DIFFERENCE, and the offsets are added up at the")
+  (comment "end -- because a mark on a mark on a base has to inherit both,")
+  (comment "and the pen has moved in between.")
+  (return (cells-at buf (+ (* i 7) 6))))
+
+(defn ^I32 sh-set-row [^:mut ^Cells buf ^I32 i ^I32 g ^I32 cl ^I32 h
+                       ^I32 adv ^I32 xo ^I32 yo]
+  (comment "Everything but the attachment, which only a mark lookup writes.")
+  (cells-set buf (* i 7) g)
+  (cells-set buf (+ (* i 7) 1) cl)
+  (cells-set buf (+ (* i 7) 2) h)
+  (cells-set buf (+ (* i 7) 3) adv)
+  (cells-set buf (+ (* i 7) 4) xo)
+  (cells-set buf (+ (* i 7) 5) yo)
+  (return 0))
 
 (defn ^:pub ^I32 sh-ignorable [^I32 cp]
   (comment "Default_Ignorable_Code_Point, by binary search over ranges.")
@@ -567,21 +599,21 @@
                                     (if (< c cl)
                                       (set cl c)))
                                   (set j (+ j 1))))
-                            (cells-set buf (* at 3) made)
-                            (cells-set buf (+ (* at 3) 1) cl))
+                            (cells-set buf (* at 7) made)
+                            (cells-set buf (+ (* at 7) 1) cl))
                           ;; close the gap the components left
                           (let [^:mut ^I32 src (+ at parts)
                                 ^:mut ^I32 dst (+ at 1)]
                             (while (< src n)
                               (do (let [^I32 gg (sh-glyph-at buf src)
                                         ^I32 cc (sh-cluster-at buf src)
-                                        ^I32 hh (sh-hidden-at buf src)]
-                                    (cells-set buf (* dst 3) gg)
-                                    (cells-set buf (+ (* dst 3) 1) cc)
-                                    (cells-set buf (+ (* dst 3) 2) hh))
+                                        ^I32 hh (sh-hidden-at buf src)
+                                        ^I32 aa (sh-advance-at buf src)]
+                                    (sh-set-row buf dst gg cc hh aa 0 0)
+                                    (cells-set buf (+ (* dst 7) 6) -1))
                                   (set src (+ src 1))
                                   (set dst (+ dst 1))))
-                            (cells-drop buf (* dst 3)))
+                            (cells-drop buf (* dst 7)))
                           (set took 1)))))))
             (set i (+ i 1))))
       (return took))))
@@ -683,6 +715,506 @@
           (set i (+ i 1)))))
   (return 0))
 
+;; ------------------------------------------------------------- GDEF
+;;
+;; GDEF says what each glyph IS -- a base, a ligature, a mark, or a component
+;; of one -- and which attachment class a mark belongs to. Two rules read it:
+;; a lookup's flags can say "skip the marks" or "skip every mark but this
+;; class", and mark positioning needs to find the base a mark belongs to.
+
+(defn ^:pub ^I32 sh-class-of [^Blob b ^I32 cd ^I32 g]
+  (comment "A ClassDef, both formats. Class 0 is `everything else` and needs")
+  (comment "no entry, which is why a glyph outside the table is 0 rather than")
+  (comment "an error.")
+  (if (<= cd 0)
+    (return 0))
+  (let [^I32 fmt (blob-u16 b cd)]
+    (if (== fmt 1)
+      (let [^I32 first (blob-u16 b (+ cd 2))
+            ^I32 n (blob-u16 b (+ cd 4))]
+        (if (< g first)
+          (return 0))
+        (if (>= g (+ first n))
+          (return 0))
+        (return (blob-u16 b (+ (+ cd 6) (* (- g first) 2))))))
+    (if (== fmt 2)
+      (let [^I32 n (blob-u16 b (+ cd 2))
+            ^:mut ^I32 lo 0
+            ^:mut ^I32 hi (- n 1)
+            ^:mut ^I32 found 0]
+        (while (<= lo hi)
+          (do (let [^I32 mid (+ lo (quot (- hi lo) 2))
+                    ^I32 rec (+ (+ cd 4) (* mid 6))
+                    ^I32 first (blob-u16 b rec)
+                    ^I32 last (blob-u16 b (+ rec 2))]
+                (if (< g first)
+                  (set hi (- mid 1))
+                  (if (> g last)
+                    (set lo (+ mid 1))
+                    (do (set found (blob-u16 b (+ rec 4)))
+                        (set lo (+ hi 1))))))))
+        (return found))))
+  (return 0))
+
+(defn ^:pub ^I32 sh-glyph-class [^Blob b ^I32 g]
+  (comment "GDEF's Glyph Class: 1 base, 2 ligature, 3 mark, 4 component.")
+  (let [^I32 gdef (sh-table b (sh-tag-gdef))]
+    (if (< gdef 0)
+      (return 0))
+    (let [^I32 off (blob-u16 b (+ gdef 4))]
+      (if (== off 0)
+        (return 0))
+      (return (sh-class-of b (+ gdef off) g)))))
+
+(defn ^:pub ^I32 sh-mark-attach-class [^Blob b ^I32 g]
+  (comment "GDEF's Mark Attachment Class, which a lookup flag names to mean")
+  (comment "`skip every mark except the ones attached like this`.")
+  (let [^I32 gdef (sh-table b (sh-tag-gdef))]
+    (if (< gdef 0)
+      (return 0))
+    (let [^I32 off (blob-u16 b (+ gdef 10))]
+      (if (== off 0)
+        (return 0))
+      (return (sh-class-of b (+ gdef off) g)))))
+
+(defn ^:pub ^I32 sh-skipped [^Blob b ^I32 flags ^I32 g]
+  (comment "Does a lookup with these flags walk past this glyph?")
+  (comment "")
+  (comment "THE MARK ATTACHMENT CLASS IS A FILTER, NOT A SKIP LIST: a lookup")
+  (comment "that names class 2 skips every mark that is NOT class 2, which is")
+  (comment "how a font positions one row of marks without the other row")
+  (comment "getting in the way.")
+  (let [^I32 cls (sh-glyph-class b g)]
+    (if (== cls 1)
+      (if (>= (- (quot flags 2) (* 2 (quot flags 4))) 1)
+        (return 1)))
+    (if (== cls 2)
+      (if (>= (- (quot flags 4) (* 2 (quot flags 8))) 1)
+        (return 1)))
+    (if (== cls 3)
+      (do (if (>= (- (quot flags 8) (* 2 (quot flags 16))) 1)
+            (return 1))
+          (let [^I32 want (quot flags 256)]
+            (if (> want 0)
+              (if (!= (sh-mark-attach-class b g) want)
+                (return 1)))))))
+  (return 0))
+
+(defn ^I32 sh-prev-unskipped [^Blob b ^Cells buf ^I32 flags ^I32 i]
+  (comment "The nearest glyph before `i` that a lookup with these flags can")
+  (comment "see, or -1.")
+  (let [^:mut ^I32 j (- i 1)
+        ^:mut ^I32 going 1
+        ^:mut ^I32 answer -1]
+    (while (== going 1)
+      (do (if (< j 0)
+            (set going 0)
+            (if (== (sh-skipped b flags (sh-glyph-at buf j)) 1)
+              (set j (- j 1))
+              (do (set answer j)
+                  (set going 0))))))
+    (return answer)))
+
+(defn ^I32 sh-next-unskipped [^Blob b ^Cells buf ^I32 flags ^I32 i]
+  (let [^I32 n (sh-buffer-len buf)
+        ^:mut ^I32 j (+ i 1)
+        ^:mut ^I32 going 1
+        ^:mut ^I32 answer -1]
+    (while (== going 1)
+      (do (if (>= j n)
+            (set going 0)
+            (if (== (sh-skipped b flags (sh-glyph-at buf j)) 1)
+              (set j (+ j 1))
+              (do (set answer j)
+                  (set going 0))))))
+    (return answer)))
+
+;; ------------------------------------------------------------- GPOS
+;;
+;; Positioning does not change which glyphs are there; it changes where they
+;; go. Three numbers per glyph: how far the pen moves after it, and how far
+;; the glyph itself is drawn from the pen.
+
+(declarefn sh-pos-at)
+
+(defn ^I32 sh-s16 [^Blob b ^I32 i]
+  (comment "A signed 16-bit field. Every number in a value record and every")
+  (comment "anchor coordinate is signed, and reading one unsigned puts a mark")
+  (comment "sixty thousand units to the right instead of a little to the")
+  (comment "left.")
+  (let [^I32 v (blob-u16 b i)]
+    (if (>= v 32768)
+      (return (- v 65536)))
+    (return v)))
+
+(defn ^I32 sh-bit [^I32 v ^I32 bit]
+  (if (>= (- (quot v bit) (* 2 (quot v (* bit 2)))) 1)
+    (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 sh-value-size [^I32 vf]
+  (comment "A value record is as wide as its format has bits set, two bytes")
+  (comment "a field -- and the fields appear IN BIT ORDER, so where the")
+  (comment "advance sits depends on how many lower bits are set. A hardcoded")
+  (comment "offset reads the right number from one subtable and a placement")
+  (comment "from the next, which is what P1.3d found in this very font.")
+  (let [^:mut ^I32 n 0
+        ^:mut ^I32 bit 1]
+    (while (<= bit 128)
+      (do (set n (+ n (sh-bit vf bit)))
+          (set bit (* bit 2))))
+    (return (* n 2))))
+
+(defn ^I32 sh-value-field [^Blob b ^I32 at ^I32 vf ^I32 which]
+  (comment "One field of a value record, or 0 when the format omits it.")
+  (comment "`which` is the field's own bit.")
+  (if (== (sh-bit vf which) 0)
+    (return 0))
+  (let [^:mut ^I32 off 0
+        ^:mut ^I32 bit 1]
+    (while (< bit which)
+      (do (set off (+ off (* 2 (sh-bit vf bit))))
+          (set bit (* bit 2))))
+    (return (sh-s16 b (+ at off)))))
+
+(defn ^I32 sh-apply-value [^Blob b ^I32 at ^I32 vf ^:mut ^Cells buf ^I32 i]
+  (comment "A value record onto a glyph's position. The device tables are")
+  (comment "ignored, which is right at font-unit scale: they exist to nudge")
+  (comment "a number at a particular pixel size and there is no pixel size")
+  (comment "here.")
+  (if (== vf 0)
+    (return 0))
+  (let [^I32 xp (sh-value-field b at vf 1)
+        ^I32 yp (sh-value-field b at vf 2)
+        ^I32 xa (sh-value-field b at vf 4)
+        ^I32 g (sh-glyph-at buf i)
+        ^I32 cl (sh-cluster-at buf i)
+        ^I32 h (sh-hidden-at buf i)
+        ^I32 adv (sh-advance-at buf i)
+        ^I32 xo (sh-x-offset-at buf i)
+        ^I32 yo (sh-y-offset-at buf i)]
+    (sh-set-row buf i g cl h (+ adv xa) (+ xo xp) (+ yo yp)))
+  (return 0))
+
+(defn ^I32 sh-anchor-x [^Blob b ^I32 a]
+  (comment "An anchor's coordinates. Formats 2 and 3 add a contour point and")
+  (comment "device tables after the same two numbers, and both are read as")
+  (comment "format 1 -- the contour point is a hinting refinement and the")
+  (comment "device tables need a pixel size.")
+  (return (sh-s16 b (+ a 2))))
+
+(defn ^I32 sh-anchor-y [^Blob b ^I32 a]
+  (return (sh-s16 b (+ a 4))))
+
+(defn ^I32 sh-single-pos [^Blob b ^I32 st ^:mut ^Cells buf ^I32 at]
+  (let [^I32 fmt (blob-u16 b st)
+        ^I32 cov (+ st (blob-u16 b (+ st 2)))
+        ^I32 vf (blob-u16 b (+ st 4))
+        ^I32 ci (sh-coverage b cov (sh-glyph-at buf at))]
+    (if (< ci 0)
+      (return 0))
+    (if (== fmt 1)
+      (do (sh-apply-value b (+ st 6) vf buf at)
+          (return 1)))
+    (if (== fmt 2)
+      (do (sh-apply-value b (+ (+ st 8) (* ci (sh-value-size vf))) vf buf at)
+          (return 1))))
+  (return 0))
+
+(defn ^I32 sh-pair-pos [^Blob b ^I32 flags ^I32 st ^:mut ^Cells buf ^I32 at]
+  (comment "A pair, which is kerning and its relatives. THE SECOND GLYPH IS")
+  (comment "THE NEXT ONE THE LOOKUP CAN SEE, not the next one in the buffer:")
+  (comment "a kerning lookup that ignores marks kerns `A` against `V` through")
+  (comment "an accent between them.")
+  (let [^I32 fmt (blob-u16 b st)
+        ^I32 cov (+ st (blob-u16 b (+ st 2)))
+        ^I32 vf1 (blob-u16 b (+ st 4))
+        ^I32 vf2 (blob-u16 b (+ st 6))
+        ^I32 ci (sh-coverage b cov (sh-glyph-at buf at))
+        ^I32 second (sh-next-unskipped b buf flags at)]
+    (if (< ci 0)
+      (return 0))
+    (if (< second 0)
+      (return 0))
+    (let [^I32 g2 (sh-glyph-at buf second)
+          ^I32 w1 (sh-value-size vf1)
+          ^I32 w2 (sh-value-size vf2)]
+      (if (== fmt 1)
+        (let [^I32 set-off (+ st (blob-u16 b (+ (+ st 10) (* ci 2))))
+              ^I32 n (blob-u16 b set-off)
+              ^:mut ^I32 i 0
+              ^:mut ^I32 took 0]
+          (while (< i n)
+            (do (if (== took 0)
+                  (let [^I32 rec (+ (+ set-off 2) (* i (+ (+ 2 w1) w2)))]
+                    (if (== (blob-u16 b rec) g2)
+                      (do (sh-apply-value b (+ rec 2) vf1 buf at)
+                          (sh-apply-value b (+ (+ rec 2) w1) vf2 buf second)
+                          (set took 1)))))
+                (set i (+ i 1))))
+          (if (== took 1)
+            (do (if (> w2 0)
+                  (return (+ (- second at) 1)))
+                (return (- second at))))
+          (return 0)))
+      (if (== fmt 2)
+        (let [^I32 cd1 (+ st (blob-u16 b (+ st 8)))
+              ^I32 cd2 (+ st (blob-u16 b (+ st 10)))
+              ^I32 n2 (blob-u16 b (+ st 14))
+              ^I32 c1 (sh-class-of b cd1 (sh-glyph-at buf at))
+              ^I32 c2 (sh-class-of b cd2 g2)]
+          (let [^I32 rec (+ (+ st 16) (* (+ (* c1 n2) c2) (+ w1 w2)))]
+            (sh-apply-value b rec vf1 buf at)
+            (sh-apply-value b (+ rec w1) vf2 buf second))
+          (if (> w2 0)
+            (return (+ (- second at) 1)))
+          (return (- second at))))))
+  (return 0))
+
+(defn ^I32 sh-mark-base [^Blob b ^I32 st ^:mut ^Cells buf ^I32 at]
+  (comment "MarkBasePos: a mark is drawn where the base says, not where the")
+  (comment "pen is. The base carries an anchor per mark class and the mark")
+  (comment "carries one of its own, and the mark's offset is the difference.")
+  (comment "")
+  (comment "THE BASE IS FOUND BY IGNORING MARKS, whatever the lookup's own")
+  (comment "flags say -- HarfBuzz looks back with `IgnoreMarks` and does not")
+  (comment "check GDEF's class, because a font that marks its bases wrongly")
+  (comment "is commoner than a font that means something else by it.")
+  (let [^I32 mcov (+ st (blob-u16 b (+ st 2)))
+        ^I32 bcov (+ st (blob-u16 b (+ st 4)))
+        ^I32 classes (blob-u16 b (+ st 6))
+        ^I32 marray (+ st (blob-u16 b (+ st 8)))
+        ^I32 barray (+ st (blob-u16 b (+ st 10)))
+        ^I32 mi (sh-coverage b mcov (sh-glyph-at buf at))]
+    (if (< mi 0)
+      (return 0))
+    (let [^I32 base (sh-prev-unskipped b buf 8 at)]
+      (if (< base 0)
+        (return 0))
+      (let [^I32 bi (sh-coverage b bcov (sh-glyph-at buf base))]
+        (if (< bi 0)
+          (return 0))
+        (let [^I32 rec (+ (+ marray 2) (* mi 4))
+              ^I32 cls (blob-u16 b rec)
+              ^I32 manchor (+ marray (blob-u16 b (+ rec 2)))
+              ^I32 boff (blob-u16 b (+ (+ (+ barray 2) (* bi (* classes 2)))
+                                       (* cls 2)))]
+          (if (== boff 0)
+            (return 0))
+          (let [^I32 banchor (+ barray boff)
+                ^I32 x (- (sh-anchor-x b banchor) (sh-anchor-x b manchor))
+                ^I32 y (- (sh-anchor-y b banchor) (sh-anchor-y b manchor))]
+            (let [^I32 g (sh-glyph-at buf at)
+                  ^I32 cl (sh-cluster-at buf at)
+                  ^I32 h (sh-hidden-at buf at)
+                  ^I32 adv (sh-advance-at buf at)]
+              (sh-set-row buf at g cl h adv x y))
+            (cells-set buf (+ (* at 7) 6) base))
+          (return 1))))))
+
+(defn ^I32 sh-mark-mark [^Blob b ^I32 flags ^I32 st ^:mut ^Cells buf ^I32 at]
+  (comment "MarkMarkPos, which stacks one mark on another. The glyph it")
+  (comment "attaches to is the previous one the lookup can see, and it has to")
+  (comment "BE a mark -- otherwise a lookup meant to stack two accents would")
+  (comment "put the second one on the letter.")
+  (let [^I32 m1cov (+ st (blob-u16 b (+ st 2)))
+        ^I32 m2cov (+ st (blob-u16 b (+ st 4)))
+        ^I32 classes (blob-u16 b (+ st 6))
+        ^I32 m1array (+ st (blob-u16 b (+ st 8)))
+        ^I32 m2array (+ st (blob-u16 b (+ st 10)))
+        ^I32 mi (sh-coverage b m1cov (sh-glyph-at buf at))]
+    (if (< mi 0)
+      (return 0))
+    (let [^I32 prev (sh-prev-unskipped b buf flags at)]
+      (if (< prev 0)
+        (return 0))
+      (if (!= (sh-glyph-class b (sh-glyph-at buf prev)) 3)
+        (return 0))
+      (let [^I32 bi (sh-coverage b m2cov (sh-glyph-at buf prev))]
+        (if (< bi 0)
+          (return 0))
+        (let [^I32 rec (+ (+ m1array 2) (* mi 4))
+              ^I32 cls (blob-u16 b rec)
+              ^I32 manchor (+ m1array (blob-u16 b (+ rec 2)))
+              ^I32 boff (blob-u16 b (+ (+ (+ m2array 2) (* bi (* classes 2)))
+                                       (* cls 2)))]
+          (if (== boff 0)
+            (return 0))
+          (let [^I32 banchor (+ m2array boff)
+                ^I32 x (- (sh-anchor-x b banchor) (sh-anchor-x b manchor))
+                ^I32 y (- (sh-anchor-y b banchor) (sh-anchor-y b manchor))]
+            (let [^I32 g (sh-glyph-at buf at)
+                  ^I32 cl (sh-cluster-at buf at)
+                  ^I32 h (sh-hidden-at buf at)
+                  ^I32 adv (sh-advance-at buf at)]
+              (sh-set-row buf at g cl h adv x y))
+            (cells-set buf (+ (* at 7) 6) prev))
+          (return 1))))))
+
+(defn ^I32 sh-chain-pos [^Blob b ^I32 tbl ^I32 flags ^I32 st ^:mut ^Cells buf
+                         ^I32 at]
+  (comment "ChainContextPos format 3 -- the same three windows as the")
+  (comment "substitution one, running position lookups instead.")
+  (let [^I32 n (sh-buffer-len buf)
+        ^I32 back (blob-u16 b (+ st 2))
+        ^I32 in-off (+ (+ st 4) (* back 2))]
+    (let [^I32 input (blob-u16 b in-off)
+          ^I32 ahead-off (+ (+ in-off 2) (* (blob-u16 b in-off) 2))]
+      (let [^I32 ahead (blob-u16 b ahead-off)
+            ^I32 rec-off (+ (+ ahead-off 2) (* (blob-u16 b ahead-off) 2))]
+        (if (< (- at back) 0)
+          (return 0))
+        (if (> (+ (+ at input) ahead) n)
+          (return 0))
+        (let [^:mut ^I32 i 0
+              ^:mut ^I32 ok 1]
+          (while (< i back)
+            (do (let [^I32 cov (+ st (blob-u16 b (+ (+ st 4) (* i 2))))]
+                  (if (< (sh-coverage b cov (sh-glyph-at buf (- (- at 1) i))) 0)
+                    (set ok 0)))
+                (set i (+ i 1))))
+          (set i 0)
+          (while (< i input)
+            (do (let [^I32 cov (+ st (blob-u16 b (+ (+ in-off 2) (* i 2))))]
+                  (if (< (sh-coverage b cov (sh-glyph-at buf (+ at i))) 0)
+                    (set ok 0)))
+                (set i (+ i 1))))
+          (set i 0)
+          (while (< i ahead)
+            (do (let [^I32 cov (+ st (blob-u16 b (+ (+ ahead-off 2) (* i 2))))]
+                  (if (< (sh-coverage b cov (sh-glyph-at buf (+ (+ at input) i))) 0)
+                    (set ok 0)))
+                (set i (+ i 1))))
+          (if (== ok 0)
+            (return 0))
+          (let [^I32 recs (blob-u16 b rec-off)
+                ^:mut ^I32 r 0]
+            (while (< r recs)
+              (do (let [^I32 rec (+ (+ rec-off 2) (* r 4))
+                        ^I32 seq (blob-u16 b rec)
+                        ^I32 which (blob-u16 b (+ rec 2))]
+                    (sh-pos-at b tbl which buf (+ at seq)))
+                  (set r (+ r 1)))))
+          (return input))))))
+
+(defn ^I32 sh-pos-at [^Blob b ^I32 tbl ^I32 idx ^:mut ^Cells buf ^I32 at]
+  (comment "One positioning lookup at one position.")
+  (let [^I32 lk (sh-lookup-at b tbl idx)
+        ^I32 flags (blob-u16 b (+ lk 2))
+        ^I32 subs (blob-u16 b (+ lk 4))
+        ^:mut ^I32 j 0
+        ^:mut ^I32 took 0]
+    (while (< j subs)
+      (do (if (== took 0)
+            (let [^:mut ^I32 ty (blob-u16 b lk)
+                  ^:mut ^I32 st (+ lk (blob-u16 b (+ (+ lk 6) (* j 2))))]
+              (if (== ty 9)
+                (do (set ty (blob-u16 b (+ st 2)))
+                    (set st (+ st (sh-u32 b (+ st 4))))))
+              (if (== ty 1)
+                (set took (sh-single-pos b st buf at)))
+              (if (== ty 2)
+                (set took (sh-pair-pos b flags st buf at)))
+              (if (== ty 4)
+                (set took (sh-mark-base b st buf at)))
+              (if (== ty 6)
+                (set took (sh-mark-mark b flags st buf at)))
+              (if (== ty 8)
+                (if (== (blob-u16 b st) 3)
+                  (set took (sh-chain-pos b tbl flags st buf at))))))
+          (set j (+ j 1))))
+    (return took)))
+
+(defn ^:pub ^I32 sh-position [^Blob b ^Cells plan ^:mut ^Cells buf]
+  (comment "Every positioning lookup in the plan over the whole buffer.")
+  (comment "")
+  (comment "A LOOKUP THAT DOES NOT APPLY STILL ADVANCES THE CURSOR BY ONE,")
+  (comment "and one that does advances past what it consumed -- which for a")
+  (comment "pair is both glyphs when the second got a value and only the")
+  (comment "first when it did not.")
+  (let [^I32 gpos (sh-table b (sh-tag-gpos))]
+    (if (< gpos 0)
+      (return 0))
+    (let [^I32 n (cells-len plan)
+          ^:mut ^I32 i 0]
+      (while (< i n)
+        (do (let [^I32 idx (cells-at plan i)
+                  ^:mut ^I32 at 0]
+              (while (< at (sh-buffer-len buf))
+                (do (let [^I32 took (sh-pos-at b gpos idx buf at)]
+                      (if (> took 0)
+                        (set at (+ at took))
+                        (set at (+ at 1)))))))
+            (set i (+ i 1))))))
+  (return 0))
+
+(defn ^:pub ^I32 sh-zero-marks [^Blob b ^:mut ^Cells buf]
+  (comment "A MARK HAS NO ADVANCE, whatever `hmtx` says. Some fonts give a")
+  (comment "combining mark a real width -- Liberation gives one Hebrew point")
+  (comment "682 units -- and a shaper that believed it would push the rest of")
+  (comment "the word along.")
+  (comment "")
+  (comment "THE OFFSET IS LEFT ALONE. HarfBuzz has a variant that moves the")
+  (comment "width into the offset as well, for the shapers that zero marks")
+  (comment "EARLY; the default shaper zeroes them late and only takes the")
+  (comment "width. A point with a 682-unit advance and no offset is what")
+  (comment "`hb-shape` prints, and that is the one that matters.")
+  (let [^I32 n (sh-buffer-len buf)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (let [^I32 g (sh-glyph-at buf i)
+                ^I32 cl (sh-cluster-at buf i)
+                ^I32 h (sh-hidden-at buf i)
+                ^I32 xo (sh-x-offset-at buf i)
+                ^I32 yo (sh-y-offset-at buf i)]
+            (if (== (sh-glyph-class b g) 3)
+              (sh-set-row buf i g cl h 0 xo yo)))
+          (set i (+ i 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 sh-propagate [^:mut ^Cells buf ^I32 rtl]
+  (comment "The attachment offsets, added up. A mark's offset is measured")
+  (comment "from its base, and the base may itself be attached to something,")
+  (comment "and the pen has moved between them -- so the sum is the base's")
+  (comment "own offset plus the anchor difference, less the advances in")
+  (comment "between.")
+  (comment "")
+  (comment "AND `IN BETWEEN` DEPENDS ON THE DIRECTION. Going forwards the pen")
+  (comment "is past the base by everything from the base up to the glyph")
+  (comment "before; going backwards it is short by everything from the glyph")
+  (comment "after the base up to the mark itself. Getting this wrong puts a")
+  (comment "Hebrew point a whole letter to the left, which is how it was")
+  (comment "found.")
+  (comment "")
+  (comment "THE ORDER IS ASCENDING and that is what makes one pass enough: a")
+  (comment "mark always attaches to something before it, so its base is")
+  (comment "already final by the time it is read.")
+  (let [^I32 n (sh-buffer-len buf)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (let [^I32 j (sh-attached-to buf i)]
+            (if (>= j 0)
+              (let [^:mut ^I32 x (+ (sh-x-offset-at buf i)
+                                    (sh-x-offset-at buf j))
+                    ^I32 y (+ (sh-y-offset-at buf i) (sh-y-offset-at buf j))
+                    ^:mut ^I32 k 0]
+                (if (== rtl 1)
+                  (do (set k (+ j 1))
+                      (while (<= k i)
+                        (do (set x (+ x (sh-advance-at buf k)))
+                            (set k (+ k 1)))))
+                  (do (set k j)
+                      (while (< k i)
+                        (do (set x (- x (sh-advance-at buf k)))
+                            (set k (+ k 1))))))
+                (let [^I32 g (sh-glyph-at buf i)
+                      ^I32 cl (sh-cluster-at buf i)
+                      ^I32 h (sh-hidden-at buf i)
+                      ^I32 adv (sh-advance-at buf i)]
+                  (sh-set-row buf i g cl h adv x y)))))
+          (set i (+ i 1)))))
+  (return 0))
+
 (defn ^I32 sh-hide [^Blob b ^:mut ^Cells buf]
   (comment "A DEFAULT-IGNORABLE CHARACTER IS NOT DRAWN, and the way a shaper")
   (comment "says so is to put the space glyph in its place rather than to")
@@ -702,16 +1234,15 @@
                 ^I32 h (sh-hidden-at buf i)]
             (if (== h 1)
               (if (> space 0)
-                (do (cells-set buf (* write 3) space)
-                    (cells-set buf (+ (* write 3) 1) c)
-                    (cells-set buf (+ (* write 3) 2) h)
+                (do (sh-set-row buf write space c h 0 0 0)
                     (set write (+ write 1))))
-              (do (cells-set buf (* write 3) g)
-                  (cells-set buf (+ (* write 3) 1) c)
-                  (cells-set buf (+ (* write 3) 2) h)
-                  (set write (+ write 1)))))
+              (let [^I32 adv (sh-advance-at buf i)
+                    ^I32 xo (sh-x-offset-at buf i)
+                    ^I32 yo (sh-y-offset-at buf i)]
+                (sh-set-row buf write g c h adv xo yo)
+                (set write (+ write 1)))))
           (set i (+ i 1))))
-    (cells-drop buf (* write 3)))
+    (cells-drop buf (* write 7)))
   (return 0))
 
 (defn ^I32 sh-reverse [^:mut ^Cells buf]
@@ -726,17 +1257,20 @@
                 ^I32 ga (sh-glyph-at buf i)
                 ^I32 ca (sh-cluster-at buf i)
                 ^I32 ha (sh-hidden-at buf i)
+                ^I32 aa (sh-advance-at buf i)
+                ^I32 xa (sh-x-offset-at buf i)
+                ^I32 ya (sh-y-offset-at buf i)
                 ^I32 gb (sh-glyph-at buf j)
                 ^I32 cb (sh-cluster-at buf j)
-                ^I32 hb (sh-hidden-at buf j)]
-            (cells-set buf (* i 3) gb)
-            (cells-set buf (+ (* i 3) 1) cb)
-            (cells-set buf (+ (* i 3) 2) hb)
-            (cells-set buf (* j 3) ga)
-            (cells-set buf (+ (* j 3) 1) ca)
-            (cells-set buf (+ (* j 3) 2) ha))
+                ^I32 hb (sh-hidden-at buf j)
+                ^I32 ab (sh-advance-at buf j)
+                ^I32 xb (sh-x-offset-at buf j)
+                ^I32 yb (sh-y-offset-at buf j)]
+            (sh-set-row buf i gb cb hb ab xb yb)
+            (sh-set-row buf j ga ca ha aa xa ya))
           (set i (+ i 1)))))
   (return 0))
+
 
 (defn ^:pub ^I32 sh-shape [^Blob b ^Cells cps ^I32 script ^I32 lang
                            ^Cells want ^:mut ^Cells buf ^:mut ^Cells norm
@@ -753,11 +1287,30 @@
                 ^I32 cl (cells-at norm (+ (* i 2) 1))]
             (cells-push buf (glyph-for b cp))
             (cells-push buf cl)
-            (cells-push buf (sh-ignorable cp)))
+            (cells-push buf (sh-ignorable cp))
+            (cells-push buf 0)
+            (cells-push buf 0)
+            (cells-push buf 0)
+            (cells-push buf -1))
           (set i (+ i 1)))))
   (let [^I32 gsub (sh-table b (sh-tag-gsub))]
     (sh-plan b gsub script lang want plan)
     (sh-apply b gsub plan buf))
+  ;; THE ADVANCES COME FROM `hmtx` AND THEY COME AFTER SUBSTITUTION, because
+  ;; a ligature's advance is the ligature's, not the sum of its parts.
+  (let [^I32 gn (sh-buffer-len buf)
+        ^:mut ^I32 gi 0]
+    (while (< gi gn)
+      (do (let [^I32 g (sh-glyph-at buf gi)
+                ^I32 cl (sh-cluster-at buf gi)
+                ^I32 h (sh-hidden-at buf gi)]
+            (sh-set-row buf gi g cl h (advance b g) 0 0))
+          (set gi (+ gi 1)))))
+  (let [^I32 gpos (sh-table b (sh-tag-gpos))]
+    (sh-plan b gpos script lang want plan)
+    (sh-position b plan buf))
+  (sh-zero-marks b buf)
+  (sh-propagate buf rtl)
   (sh-hide b buf)
   (if (== rtl 1)
     (sh-reverse buf))

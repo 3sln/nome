@@ -1,11 +1,12 @@
 # Shaping
 
-Characters to glyphs. This is P3.9a — **glyph ids only**; positions are P3.9b.
+Characters to glyphs, and glyphs to positions. P3.9a and P3.9b.
 
-`bb shape` exits non-zero on any failure. **1,114,976 assertions**: the
+`bb shape` exits non-zero on any failure. **1,115,033 assertions**: the
 default-ignorable table against the UCD for every one of the 1,114,112 code
-points, and 860 cases shaped twice — once by nome and once by `hb-shape` —
-whose glyph lists must be equal.
+points, and 889 cases shaped twice — once by nome and once by `hb-shape` —
+whose **glyphs, advances and offsets** must all be equal, four numbers a
+glyph.
 
 The font is `test/fonts/LiberationSansBold.ttf` (SIL OFL), committed with the
 repository because TESTING.md requires a corpus to bundle its fonts. The
@@ -76,32 +77,55 @@ One font covers more than it looks:
 | GSUB | 4 (ligature), 6 (chaining context, format 3) |
 | GPOS | 1, 2, 4 (mark-to-base), 6 (mark-to-mark), 8 (chaining) |
 
-P3.9a implements the GSUB half plus extension unwrapping. **The gate asserts
-that every lookup the plans reach is one the shaper can actually run**: the
-lookup flags' ignore bits and the mark attachment class need GDEF and are
-P3.9b, so a plan that selected such a lookup is a failure rather than a
-silent wrong answer. A limitation that is checked is a limitation; one that is
-assumed is a bug waiting.
+All of them are implemented, with Extension subtables unwrapped and GDEF's
+glyph classes and mark attachment classes behind the lookup flags. **The gate
+asserts that every lookup the plans reach is one the shaper can actually
+run** — the mark *filtering set* is the one flag left, and a plan that
+selected a lookup using it is a failure rather than a silent wrong answer. A
+limitation that is checked is a limitation; one that is assumed is a bug
+waiting.
 
 GSUB types 1, 2, 3, 5 and 8 and GPOS 3, 5 and 7 need a second font, and are
 P3.9c.
 
-## Twenty-four mutations, and what one font cannot reach
+## Three rules about positions that are not in the font
+
+**A mark has no advance, whatever `hmtx` says.** Liberation gives one Hebrew
+point 682 units of width, and a shaper that believed it would push the rest of
+the word along. HarfBuzz zeroes the advance of every glyph GDEF calls a mark —
+and leaves the offset alone, which is the variant the default shaper uses.
+
+**A mark's offset is measured from its base, and the sum is done at the end.**
+A mark lookup records the anchor difference and *which glyph* the mark is
+attached to; the offsets are added up afterwards, in ascending order, so a
+mark on a mark on a base inherits both. The pen has moved in between, so the
+advances between them come off the total.
+
+**And "in between" depends on the direction.** Going forwards the pen is past
+the base by everything from the base up to the glyph before the mark; going
+backwards it is short by everything from the glyph after the base up to the
+mark itself. Getting this wrong puts a Hebrew point a whole letter to the
+left, which is how it was found.
+
+## Forty mutations, and what one font cannot reach
 
 Each mutation is a single edit to `kin/shape.kin` or `kin/igtable.kin`, run
-against the whole gate. Seventeen are caught. The seven that survive are worth
-listing, because **every one of them names a thing this font cannot express**
-— which is a sharper statement of the corpus's limits than any prose could be.
+against the whole gate. Thirty are caught. The ten that survive are worth
+listing, because **every one of them names a thing this font or this corpus
+cannot express** — which is a sharper statement of the limits than prose.
 
 | # | mutation | why it survives |
 | --- | --- | --- |
 | M1 | the script falls back to `DFLT` before trying its own tag | the font has no `DFLT` script |
 | M2 | a language system ignores the required feature | the font makes no feature required |
 | M5 | a lookup named twice runs twice | no two enabled features share a lookup |
-| M8 | composition does not ask whether the font has the composite | the font's Latin, Greek, Cyrillic and Hebrew coverage is **complete** — every composite Unicode can form, it has |
+| M8 | composition does not ask whether the font has the composite | the font's coverage is **complete** — every composite Unicode can form, it has |
 | M9 | glyph 0 counts as a glyph the font has | the same completeness, from the other side |
+| M17 | a chaining substitution consumes nothing when it matches | the nested lookup has already done the work; re-examining the position changes nothing here |
 | M20 | an extension subtable is taken at face value | the font has no type 7 lookup |
-| M23 | a ligature takes the cluster it starts at rather than the smallest | P3.9a compares glyph ids, not clusters |
+| M23 | a ligature takes the cluster it starts at rather than the smallest | clusters are not compared yet |
+| M29 | the mark attachment class filter is ignored | the lookups' own coverages already exclude the other class |
+| M37 | a class pair table is indexed by the wrong stride | the font kerns by glyph pairs, never by classes |
 
 M8 and M9 are the interesting pair. The font-aware half of normalization —
 decompose only what the font lacks, compose only what it has — **cannot be
@@ -109,17 +133,24 @@ tested with a font that has everything**. Closing them needs a subset font
 built for the purpose, which is P3.9c's, and until then the rule is written
 from HarfBuzz's source rather than from a passing test.
 
-Two survivors were closed by adding cases rather than excusing them:
+Four survivors were closed by adding cases rather than excusing them, and each
+one is a case nobody would have thought to write:
 
 * **Blocking.** `a` followed by COMBINING GRAVE BELOW and COMBINING DOT BELOW
   — two marks of the *same* combining class, so the second is blocked from
   composing with the base. An implementation that ignores blocking composes
-  the dot below into U+1EA1 and loses a glyph. HarfBuzz keeps three.
+  the dot below into U+1EA1 and loses a glyph.
 * **Lookup order.** A Hebrew word with `+dlig` on, where the discretionary
   ligature is lookup 0 and `ccmp` is lookups 1 and 2: the features name them
   in the order `ccmp, dlig`, and running them that way lets `ccmp` eat a glyph
-  the ligature needed. Lookups run in **index** order, which is the one thing
-  about the plan the OpenType specification states outright.
+  the ligature needed. Lookups run in **index** order.
+* **A pair advances past both glyphs only when the second got a value.** This
+  font's kerning has an empty second value record, so `AVA` kerns twice — and
+  a shaper that stepped over the `V` regardless would kern it once.
+* **The single-adjustment table's second format.** Six glyphs, five of which
+  move by 540 units and the sixth — the meteg — by 400. The only input that
+  tells the two formats apart is a meteg preceded by a meteg preceded by a
+  vowel, which is `05D0 05B8 05BD 05BD`.
 
 ## One hb-shape per group, not per case
 

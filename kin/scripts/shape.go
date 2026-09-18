@@ -150,7 +150,7 @@ func harfbuzz(font string, dir string, key string, rows []caseRow) ([][]int32,
 	}
 	f.Close()
 
-	args := []string{"--no-glyph-names", "--no-positions", "--no-clusters",
+	args := []string{"--no-glyph-names", "--no-clusters",
 		"--script=" + first.script, "--language=" + first.lang,
 		"--text-file=" + path, font}
 	if first.features != "-" {
@@ -174,20 +174,38 @@ func harfbuzz(font string, dir string, key string, rows []caseRow) ([][]int32,
 			continue
 		}
 		for _, w := range strings.Split(s, "|") {
-			v, err := strconv.Atoi(w)
-			if err != nil {
+			// `glyph[@xoffset,yoffset]+advance`, with the offsets printed
+			// only when they are not zero.
+			g, rest, ok := strings.Cut(w, "+")
+			if !ok {
 				return nil, fmt.Errorf("hb-shape said %q", line)
 			}
-			answers[i] = append(answers[i], int32(v))
+			xo, yo := "0", "0"
+			if head, tail, has := strings.Cut(g, "@"); has {
+				g = head
+				xo, yo, _ = strings.Cut(tail, ",")
+			}
+			var four [4]int32
+			for k, field := range []string{g, rest, xo, yo} {
+				v, err := strconv.Atoi(field)
+				if err != nil {
+					return nil, fmt.Errorf("hb-shape said %q", line)
+				}
+				four[k] = int32(v)
+			}
+			answers[i] = append(answers[i], four[0], four[1], four[2], four[3])
 		}
 	}
 	return answers, nil
 }
 
+// show prints a buffer as `glyph+advance@x,y`, four numbers a glyph, which is
+// what both sides are compared as.
 func show(v []int32) string {
 	var parts []string
-	for _, g := range v {
-		parts = append(parts, strconv.Itoa(int(g)))
+	for i := 0; i+3 < len(v); i += 4 {
+		parts = append(parts, fmt.Sprintf("%d+%d@%d,%d", v[i], v[i+1], v[i+2],
+			v[i+3]))
 	}
 	return strings.Join(parts, " ")
 }
@@ -282,26 +300,35 @@ func main() {
 	// The ignore bits and the mark attachment class need GDEF and are P3.9b.
 	// If a plan selected a lookup with one set, the shaper would quietly do
 	// the wrong thing, so it is an assertion rather than a comment.
-	seen := map[int32]bool{}
+	gpos := shape.ShTable(blob, shape.ShTagGpos())
+	seen := map[string]bool{}
 	for _, row := range rows {
 		wanted(row.features, want)
-		shape.ShPlan(blob, gsub, otScript(row.script), tag(row.lang), want, plan)
-		for i := int32(0); i < port.CellsLen(plan); i++ {
-			idx := port.CellsAt(plan, i)
-			if seen[idx] {
-				continue
-			}
-			seen[idx] = true
-			flags := shape.ShLookupFlags(blob, gsub, idx)
-			if flags&0xFF1E != 0 {
-				note(fmt.Sprintf("GSUB lookup %d has flags %#x, which need "+
-					"GDEF and are P3.9b", idx, flags))
-			} else {
-				pass++
+		for _, t := range []struct {
+			name  string
+			table int32
+		}{{"GSUB", gsub}, {"GPOS", gpos}} {
+			shape.ShPlan(blob, t.table, otScript(row.script), tag(row.lang),
+				want, plan)
+			for i := int32(0); i < port.CellsLen(plan); i++ {
+				idx := port.CellsAt(plan, i)
+				key := fmt.Sprintf("%s %d", t.name, idx)
+				if seen[key] {
+					continue
+				}
+				seen[key] = true
+				flags := shape.ShLookupFlags(blob, t.table, idx)
+				if flags&0x10 != 0 {
+					note(fmt.Sprintf("%s lookup %d has flags %#x, and the "+
+						"mark filtering set is not implemented", t.name, idx,
+						flags))
+				} else {
+					pass++
+				}
 			}
 		}
 	}
-	fmt.Printf("  %d GSUB lookups reached, all runnable\n", len(seen))
+	fmt.Printf("  %d lookups reached, all runnable\n", len(seen))
 
 	// One hb-shape per (script, language, features) rather than per case.
 	dir, err := os.MkdirTemp("", "nome-shape")
@@ -340,7 +367,9 @@ func main() {
 				want, buf, norm, work, plan, rtl)
 			var got []int32
 			for j := int32(0); j < shape.ShBufferLen(buf); j++ {
-				got = append(got, shape.ShGlyphAt(buf, j))
+				got = append(got, shape.ShGlyphAt(buf, j),
+					shape.ShAdvanceAt(buf, j), shape.ShXOffsetAt(buf, j),
+					shape.ShYOffsetAt(buf, j))
 			}
 			if show(got) != show(theirs[i]) {
 				note(fmt.Sprintf("%s (line %d): %s, HarfBuzz says %s",
