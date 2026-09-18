@@ -44,6 +44,9 @@
 
   fragment {:doc "Is a fragment the immutable output SPEC 7 says it is?"
             :task (apply shell "kin/scripts/fragment" (concat *command-line-args* ["" ""]))}
+
+  ortho {:doc "Does an orthogonal flow use each writing mode for its own phase?"
+         :task (apply shell "kin/scripts/ortho" (concat *command-line-args* ["" ""]))}
   identity {:doc "Do Rust and Go produce byte-identical Documents?"
             :task (apply shell "kin/scripts/identity" *command-line-args*)}
   engine {:doc "Does the embedder-facing API do what SPEC 8 says?"

@@ -1,0 +1,194 @@
+;; P3.4d: orthogonal flows, CSS Writing Modes 4 7.3.
+;;
+;; `nome.geom`'s conversions take ONE writing mode, which was right while
+;; every box shared its container's. A box whose `writing-mode` is
+;; perpendicular to its containing block's establishes an ORTHOGONAL FLOW,
+;; and then two modes are in play at once. This file is where they meet, and
+;; `nome.geom` stays single-mode on purpose: each of its conversions takes
+;; exactly the one mode its phase uses, and this file decides which.
+;;
+;; 7.3 DIVIDES LAYOUT INTO TWO PHASES and that division is the whole idea:
+;;
+;;   SIZING -- the width and height of the box -- uses the writing mode of
+;;   THE BOX establishing the orthogonal flow. The containing block's
+;;   dimensions are mapped into the box's own inline and block axes, so a
+;;   vertical child in a horizontal parent takes the parent's physical HEIGHT
+;;   as its available INLINE size.
+;;
+;;   POSITIONING -- the offsets, margins, borders and padding -- uses the
+;;   writing mode of THE CONTAINING BLOCK (7.4 says so again for the box
+;;   properties). So the vertical child's vertical margins collapse with its
+;;   horizontal parent's, even though they are in the child's inline axis.
+;;
+;; THE MISTAKE THE SECTION EXISTS TO PREVENT is using one mode for both, and
+;; it is not a mistake a reader makes carelessly -- it is what you get by
+;; writing the obvious thing. So the two-mode conversions here take both
+;; modes and use each for exactly one phase, which makes a call site that got
+;; it wrong visible at the call site.
+(ns nome.ortho
+  (:require [nome.lang :refer [I32]]
+            [nome.lu :refer [lu-none lu-clamp lu-min]]
+            [nome.wm :refer [wm-vertical]]
+            [nome.geom :refer [gm-width gm-height gm-x gm-y]]
+            [kin.lang :refer [defn declarefn return let set while if comment do
+                              + - * < > <= >= == != quot]]))
+
+(declarefn or-perpendicular)
+
+;; ------------------------------------------------------- parallel or not
+;;
+;; 7.3: two writing modes are either PARALLEL (`vertical-rl` and
+;; `vertical-lr`) or PERPENDICULAR (`horizontal-tb` and `vertical-rl`). It is
+;; not a comparison of the modes themselves -- five modes make twenty-five
+;; pairs and only the axis matters, so the question is whether they agree
+;; about which axis is the block one.
+;;
+;; DIRECTION DOES NOT ENTER INTO IT. `horizontal-tb ltr` and `horizontal-tb
+;; rtl` are parallel: a direction reverses an axis and does not rotate one,
+;; which is the same reason `nome.geom`'s size conversion ignores it.
+
+(defn ^:pub ^I32 or-perpendicular [^I32 box-mode ^I32 cb-mode]
+  (comment "Does this box establish an orthogonal flow in that container?")
+  (if (== (wm-vertical box-mode) (wm-vertical cb-mode))
+    (return 0))
+  (return 1))
+
+(defn ^:pub ^I32 or-parallel [^I32 box-mode ^I32 cb-mode]
+  (if (== (or-perpendicular box-mode cb-mode) 1)
+    (return 0))
+  (return 1))
+
+;; --------------------------------------------------- the available space
+;;
+;; 7.3.1. The usual case in CSS is a containing block with a definite inline
+;; size and an indefinite block size -- an `auto` height, whose block size
+;; depends on its contents. Putting a box in an orthogonal flow PRODUCES THE
+;; OPPOSITE: the box's available block space is definite and its available
+;; inline space is not.
+;;
+;; That is the whole reason the swap needs a function rather than a comment.
+;; `nome.lu`'s not-a-length travels through it untouched, so an indefinite
+;; containing-block block size arrives as the box's indefinite INLINE size
+;; and a percentage of it cannot be resolved -- which is what `or-fallback`
+;; is for.
+
+(defn ^:pub ^I32 or-avail [^I32 cb-avail-inline ^I32 cb-avail-block
+                           ^I32 box-mode ^I32 cb-mode ^I32 block]
+  (comment "The box's available size along one of ITS OWN axes: the block")
+  (comment "one when `block` is 1 and the inline one otherwise.")
+  (comment "")
+  (comment "A PARALLEL BOX PASSES THROUGH and a perpendicular one swaps,")
+  (comment "because the container's block axis is the box's inline axis.")
+  (comment "The sentinel is never touched either way, which is how the")
+  (comment "definiteness swaps with the axes.")
+  (if (== (or-perpendicular box-mode cb-mode) 1)
+    (do (if (== block 1)
+          (return cb-avail-inline))
+        (return cb-avail-block)))
+  (if (== block 1)
+    (return cb-avail-block))
+  (return cb-avail-inline))
+
+(defn ^:pub ^I32 or-indefinite [^I32 cb-avail-inline ^I32 cb-avail-block
+                                ^I32 box-mode ^I32 cb-mode ^I32 block]
+  (comment "Is that available size the one nobody has decided yet?")
+  (if (== (or-avail cb-avail-inline cb-avail-block box-mode cb-mode block)
+          (lu-none))
+    (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 or-fallback [^I32 cb ^I32 scrollport ^I32 icb]
+  (comment "7.3.1's fallback for an indefinite available inline size: the")
+  (comment "SMALLEST of the containing block's fixed inner size, the")
+  (comment "nearest ancestor scrollport's, and the initial containing")
+  (comment "block's.")
+  (comment "")
+  (comment "EACH CANDIDATE IS `lu-none` WHEN IT IS NOT FIXED, except the")
+  (comment "initial containing block, which always is -- and that is what")
+  (comment "makes this total. A calculation that needs a definite inline")
+  (comment "size always gets one, which is the point of the section: an")
+  (comment "orthogonal box does not fail to lay out, it lays out against a")
+  (comment "stated fallback.")
+  (comment "")
+  (comment "THE FLOORING AND CAPPING IS THE CALLER'S. 7.3.1 words each")
+  (comment "candidate as an inner max size floored by an inner min size,")
+  (comment "and resolving min and max against a percentage basis is P3.5's")
+  (comment "job -- so a candidate arrives here already resolved, or as the")
+  (comment "not-a-length.")
+  (let [^:mut ^I32 best (lu-clamp icb)]
+    (if (!= cb (lu-none))
+      (set best (lu-min best cb)))
+    (if (!= scrollport (lu-none))
+      (set best (lu-min best scrollport)))
+    (return best)))
+
+;; ------------------------------------------------------- placing the box
+;;
+;; The two-mode conversions. A box's SIZE is in its own mode and its OFFSET
+;; is in its container's, so converting a placement to physical coordinates
+;; uses both -- and using either one twice is 7.3's mistake.
+
+(defn ^:pub ^I32 or-place-x [^I32 inline-size ^I32 block-size ^I32 box-mode
+                             ^I32 inline-offset ^I32 block-offset
+                             ^I32 cb-mode ^I32 cb-used-dir
+                             ^I32 outer-w ^I32 outer-h]
+  (comment "The physical x of a box placed at a logical offset inside its")
+  (comment "containing block, where the two may disagree about the axes.")
+  (comment "")
+  (comment "THE SIZE IS CONVERTED IN THE BOX'S MODE and the offset in the")
+  (comment "container's, which is 7.3's two phases in one expression. When")
+  (comment "the two modes are equal this is exactly `gm-x`, which is the")
+  (comment "compatibility statement worth having: the orthogonal case is")
+  (comment "the general one and the old one is a special case of it.")
+  (return (gm-x inline-offset block-offset cb-mode cb-used-dir
+                outer-w outer-h
+                (gm-width inline-size block-size box-mode)
+                (gm-height inline-size block-size box-mode))))
+
+(defn ^:pub ^I32 or-place-y [^I32 inline-size ^I32 block-size ^I32 box-mode
+                             ^I32 inline-offset ^I32 block-offset
+                             ^I32 cb-mode ^I32 cb-used-dir
+                             ^I32 outer-w ^I32 outer-h]
+  (comment "And the physical y, by the other half of the same question.")
+  (return (gm-y inline-offset block-offset cb-mode cb-used-dir
+                outer-w outer-h
+                (gm-width inline-size block-size box-mode)
+                (gm-height inline-size block-size box-mode))))
+
+;; ------------------------------------------------------------- the probe
+
+(defn ^:pub ^I32 probe []
+  (comment "Through the identity gate: every pair of writing modes, with")
+  (comment "the classification, the available-space swap in both axes and")
+  (comment "the placement in both coordinates.")
+  (let [^:mut ^I32 acc 79
+        ^:mut ^I32 b 0]
+    (while (< b 5)
+      (do (let [^:mut ^I32 c 0]
+            (while (< c 5)
+              (do (set acc (+ (* acc 31) (+ (or-perpendicular b c) 1)))
+                  (set acc (+ (* acc 31) (+ (or-parallel b c) 1)))
+                  (set acc (+ (* acc 31)
+                              (+ (or-avail 6400 (lu-none) b c 0) 2)))
+                  (set acc (+ (* acc 31)
+                              (+ (or-avail 6400 (lu-none) b c 1) 2)))
+                  (set acc (+ (* acc 31)
+                              (+ (or-indefinite 6400 (lu-none) b c 0) 1)))
+                  (set acc (+ (* acc 31)
+                              (+ (or-indefinite 6400 (lu-none) b c 1) 1)))
+                  (let [^:mut ^I32 d 0]
+                    (while (< d 2)
+                      (do (set acc (+ (* acc 31)
+                                      (+ (or-place-x 320 160 b 64 128 c d
+                                                     1280 640) 1)))
+                          (set acc (+ (* acc 31)
+                                      (+ (or-place-y 320 160 b 64 128 c d
+                                                     1280 640) 1)))
+                          (set d (+ d 1)))))
+                  (set c (+ c 1)))))
+          (set b (+ b 1))))
+    (set acc (+ (* acc 31) (+ (or-fallback (lu-none) (lu-none) 51200) 1)))
+    (set acc (+ (* acc 31) (+ (or-fallback 6400 (lu-none) 51200) 1)))
+    (set acc (+ (* acc 31) (+ (or-fallback (lu-none) 3200 51200) 1)))
+    (set acc (+ (* acc 31) (+ (or-fallback 6400 3200 51200) 1)))
+    (return acc)))
