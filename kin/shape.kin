@@ -27,6 +27,7 @@
             [nome.metrics :refer [advance]]
             [nome.normalize :refer [nz-ccc-of nz-composite nz-decompose-one]]
             [nome.igtable :refer [ig-range-count ig-range-at]]
+            [nome.jntable :refer [jn-range-count jn-range-at]]
             [kin.lang :refer [defn declarefn return let set while if comment do
                               + - * < > <= >= == != quot]]))
 
@@ -93,6 +94,276 @@
   (comment "A table's offset, or -1.")
   (return (table-offset b tag)))
 
+;; ------------------------------------------------------------- the masks
+;;
+;; A PLAN IS NOT A LIST OF LOOKUPS, it is a list of (stage, lookup, mask), and
+;; the two extra fields are what a joining script needs.
+;;
+;; THE MASK is which glyphs a lookup may touch. For most text every lookup
+;; touches everything and the mask is 1; Arabic gives each of `isol`, `fina`,
+;; `fin2`, `fin3`, `medi`, `med2` and `init` a bit of its own, and each letter
+;; exactly one of them, so `init` reaches the first letter of a word and `fina`
+;; the last without either lookup knowing what a word is.
+;;
+;; THE STAGE is a barrier. HarfBuzz puts a pause after each of those seven
+;; features, which means `apply everything so far before starting the next` --
+;; so the order is by stage first and by lookup index only within one. Sorting
+;; every lookup together gives the right answer for most fonts and the wrong
+;; one for a font that orders its lookups by anything but feature.
+
+(defn ^:pub ^I32 sh-mask-global [] (return 1))
+
+(defn ^I32 sh-mask-for-action [^I32 action]
+  (comment "The bit for one of the seven joining features, or none for a")
+  (comment "glyph that is not part of a join. HarfBuzz's action order is")
+  (comment "isol, fina, fin2, fin3, medi, med2, init, none.")
+  (if (>= action 7)
+    (return 0))
+  (let [^:mut ^I32 bit 2
+        ^:mut ^I32 i 0]
+    (while (< i action)
+      (do (set bit (* bit 2))
+          (set i (+ i 1))))
+    (return bit)))
+
+(defn ^:pub ^I32 sh-mask-match [^I32 lookup-mask ^I32 glyph-mask]
+  (comment "Do a lookup's mask and a glyph's have a bit in common? kin has no")
+  (comment "bitwise operators and there are only eight bits, so the test is")
+  (comment "eight comparisons rather than one instruction -- and the masks")
+  (comment "are sums of distinct powers of two, so adding them is the same as")
+  (comment "or-ing them.")
+  (let [^:mut ^I32 bit 1
+        ^:mut ^I32 hit 0]
+    (while (<= bit 128)
+      (do (if (== (sh-bit lookup-mask bit) 1)
+            (if (== (sh-bit glyph-mask bit) 1)
+              (set hit 1)))
+          (set bit (* bit 2))))
+    (return hit)))
+
+(defn ^I32 sh-find-feature [^Blob b ^I32 tbl ^I32 ls ^I32 tag]
+  (comment "The feature index a language system gives this tag, or -1.")
+  (comment "")
+  (comment "THE FIRST MATCH WINS, which is not an optimisation: a font with")
+  (comment "two features of the same tag in one language system has a second")
+  (comment "one nothing will ever reach, and a reader that collected both")
+  (comment "would apply lookups HarfBuzz does not.")
+  (let [^I32 fl (+ tbl (blob-u16 b (+ tbl 6)))
+        ^I32 n (blob-u16 b (+ ls 4))
+        ^:mut ^I32 i 0
+        ^:mut ^I32 found -1]
+    (while (< i n)
+      (do (if (== found -1)
+            (let [^I32 idx (blob-u16 b (+ (+ ls 6) (* i 2)))]
+              (if (== (sh-u32 b (+ (+ fl 2) (* idx 6))) tag)
+                (set found idx))))
+          (set i (+ i 1))))
+    (return found)))
+
+(defn ^I32 sh-add-staged [^Blob b ^I32 tbl ^I32 ls ^I32 tag ^I32 stage
+                          ^I32 mask ^:mut ^Cells out]
+  (comment "One feature's lookups, at one stage and with one mask. A lookup")
+  (comment "two features name at the same stage gets BOTH masks, which is how")
+  (comment "a font can share one lookup between `medi` and `fina`.")
+  (let [^I32 idx (sh-find-feature b tbl ls tag)]
+    (if (< idx 0)
+      (return 0))
+    (let [^I32 fl (+ tbl (blob-u16 b (+ tbl 6)))]
+      (let [^I32 ft (+ fl (blob-u16 b (+ (+ (+ fl 2) (* idx 6)) 4)))]
+        (let [^I32 n (blob-u16 b (+ ft 2))
+              ^:mut ^I32 i 0]
+          (while (< i n)
+            (do (let [^I32 lk (blob-u16 b (+ (+ ft 4) (* i 2)))
+                      ^I32 rows (quot (cells-len out) 3)
+                      ^:mut ^I32 seen -1
+                      ^:mut ^I32 r 0]
+                  (while (< r rows)
+                    (do (if (== seen -1)
+                          (if (== (cells-at out (* r 3)) stage)
+                            (if (== (cells-at out (+ (* r 3) 1)) lk)
+                              (set seen r))))
+                        (set r (+ r 1))))
+                  (if (>= seen 0)
+                    (let [^I32 had (cells-at out (+ (* seen 3) 2))]
+                      (if (== (sh-mask-match had mask) 0)
+                        (cells-set out (+ (* seen 3) 2) (+ had mask))))
+                    (do (cells-push out stage)
+                        (cells-push out lk)
+                        (cells-push out mask))))
+                (set i (+ i 1))))))))
+  (return 0))
+
+(defn ^I32 sh-sort-plan [^:mut ^Cells out]
+  (comment "By stage, then by lookup index -- an insertion sort over triples.")
+  (let [^I32 n (quot (cells-len out) 3)
+        ^:mut ^I32 i 1]
+    (while (< i n)
+      (do (let [^I32 sv (cells-at out (* i 3))
+                ^I32 lv (cells-at out (+ (* i 3) 1))
+                ^I32 mv (cells-at out (+ (* i 3) 2))
+                ^:mut ^I32 j i
+                ^:mut ^I32 going 1]
+            (while (== going 1)
+              (do (if (== j 0)
+                    (set going 0)
+                    (let [^I32 ps (cells-at out (* (- j 1) 3))
+                          ^I32 pl (cells-at out (+ (* (- j 1) 3) 1))
+                          ^:mut ^I32 after 0]
+                      (if (> ps sv)
+                        (set after 1))
+                      (if (== ps sv)
+                        (if (> pl lv)
+                          (set after 1)))
+                      (if (== after 1)
+                        (do (let [^I32 pm (cells-at out (+ (* (- j 1) 3) 2))]
+                              (cells-set out (* j 3) ps)
+                              (cells-set out (+ (* j 3) 1) pl)
+                              (cells-set out (+ (* j 3) 2) pm))
+                            (set j (- j 1)))
+                        (set going 0))))))
+            (cells-set out (* j 3) sv)
+            (cells-set out (+ (* j 3) 1) lv)
+            (cells-set out (+ (* j 3) 2) mv))
+          (set i (+ i 1)))))
+  (return 0))
+
+;; ------------------------------------------------------------- the joining
+;;
+;; A JOINING SCRIPT'S LETTERS CHANGE SHAPE ACCORDING TO THEIR NEIGHBOURS, and
+;; which shape is a seven-state machine over the joining types. The table is
+;; HarfBuzz's, and it is a table rather than a chain of conditions because the
+;; Syriac cases -- ALAPH and DALATH RISH -- have behaviour no joining type
+;; describes.
+;;
+;; EACH ENTRY REWRITES THE PREVIOUS GLYPH AS WELL AS THIS ONE, which is the
+;; whole reason a state machine is needed: a letter is only `initial` once you
+;; have seen what follows it.
+
+(defn ^:pub ^I32 sh-joining [^I32 cp]
+  (comment "The joining type: 0 U, 1 R, 2 D, 3 C, 4 L, 5 T, 6 ALAPH,")
+  (comment "7 DALATH RISH.")
+  (let [^:mut ^I32 lo 0
+        ^:mut ^I32 hi (- (jn-range-count 0) 1)
+        ^:mut ^I32 found 0]
+    (while (<= lo hi)
+      (do (let [^I32 mid (+ lo (quot (- hi lo) 2))
+                ^I32 first (jn-range-at 0 mid 0)
+                ^I32 last (jn-range-at 0 mid 1)]
+            (if (< cp first)
+              (set hi (- mid 1))
+              (if (> cp last)
+                (set lo (+ mid 1))
+                (do (set found (jn-range-at 0 mid 2))
+                    (set lo (+ hi 1))))))))
+    (return found)))
+
+(defn ^I32 sh-join-column [^I32 jt]
+  (comment "The state table's columns are U, L, R, D, ALAPH, DALATH RISH --")
+  (comment "and C, the join-causing type, takes D's column: a tatweel or a")
+  (comment "zero-width joiner joins on both sides, which is what D means, and")
+  (comment "having no forms of its own is the font's business rather than the")
+  (comment "state machine's. A transparent character never reaches here.")
+  (if (== jt 0) (return 0))
+  (if (== jt 4) (return 1))
+  (if (== jt 1) (return 2))
+  (if (== jt 2) (return 3))
+  (if (== jt 3) (return 3))
+  (if (== jt 6) (return 4))
+  (if (== jt 7) (return 5))
+  (return 0))
+
+(defn ^I32 sh-join-entry [^I32 state ^I32 col ^I32 field]
+  (comment "HarfBuzz's `arabic_state_table`, transcribed. `field` 0 is what")
+  (comment "the PREVIOUS glyph becomes, 1 is what this one becomes, and 2 is")
+  (comment "the next state. 7 means `none`.")
+  (comment "")
+  (comment "The states, in HarfBuzz's words: 0 the previous was U and not")
+  (comment "willing to join; 1 it was R or an isolated ALAPH; 2 it was D or L")
+  (comment "in isolated form and willing to join; 3 it was D in final form")
+  (comment "and willing to join; 4 it was a final ALAPH; 5 it was a FIN2 or")
+  (comment "FIN3 ALAPH; 6 it was DALATH or RISH.")
+  (let [^I32 i (+ (* (+ (* state 6) col) 3) field)]
+    ;; state 0
+    (if (== i 0) (return 7)) (if (== i 1) (return 7)) (if (== i 2) (return 0))
+    (if (== i 3) (return 7)) (if (== i 4) (return 0)) (if (== i 5) (return 2))
+    (if (== i 6) (return 7)) (if (== i 7) (return 0)) (if (== i 8) (return 1))
+    (if (== i 9) (return 7)) (if (== i 10) (return 0)) (if (== i 11) (return 2))
+    (if (== i 12) (return 7)) (if (== i 13) (return 0)) (if (== i 14) (return 1))
+    (if (== i 15) (return 7)) (if (== i 16) (return 0)) (if (== i 17) (return 6))
+    ;; state 1
+    (if (== i 18) (return 7)) (if (== i 19) (return 7)) (if (== i 20) (return 0))
+    (if (== i 21) (return 7)) (if (== i 22) (return 0)) (if (== i 23) (return 2))
+    (if (== i 24) (return 7)) (if (== i 25) (return 0)) (if (== i 26) (return 1))
+    (if (== i 27) (return 7)) (if (== i 28) (return 0)) (if (== i 29) (return 2))
+    (if (== i 30) (return 7)) (if (== i 31) (return 0)) (if (== i 32) (return 1))
+    (if (== i 33) (return 7)) (if (== i 34) (return 0)) (if (== i 35) (return 6))
+    ;; state 2
+    (if (== i 36) (return 7)) (if (== i 37) (return 7)) (if (== i 38) (return 0))
+    (if (== i 39) (return 7)) (if (== i 40) (return 0)) (if (== i 41) (return 2))
+    (if (== i 42) (return 6)) (if (== i 43) (return 1)) (if (== i 44) (return 1))
+    (if (== i 45) (return 6)) (if (== i 46) (return 1)) (if (== i 47) (return 3))
+    (if (== i 48) (return 6)) (if (== i 49) (return 1)) (if (== i 50) (return 4))
+    (if (== i 51) (return 6)) (if (== i 52) (return 1)) (if (== i 53) (return 6))
+    ;; state 3
+    (if (== i 54) (return 7)) (if (== i 55) (return 7)) (if (== i 56) (return 0))
+    (if (== i 57) (return 7)) (if (== i 58) (return 0)) (if (== i 59) (return 2))
+    (if (== i 60) (return 4)) (if (== i 61) (return 1)) (if (== i 62) (return 1))
+    (if (== i 63) (return 4)) (if (== i 64) (return 1)) (if (== i 65) (return 3))
+    (if (== i 66) (return 4)) (if (== i 67) (return 1)) (if (== i 68) (return 4))
+    (if (== i 69) (return 4)) (if (== i 70) (return 1)) (if (== i 71) (return 6))
+    ;; state 4
+    (if (== i 72) (return 7)) (if (== i 73) (return 7)) (if (== i 74) (return 0))
+    (if (== i 75) (return 7)) (if (== i 76) (return 0)) (if (== i 77) (return 2))
+    (if (== i 78) (return 5)) (if (== i 79) (return 0)) (if (== i 80) (return 1))
+    (if (== i 81) (return 5)) (if (== i 82) (return 0)) (if (== i 83) (return 2))
+    (if (== i 84) (return 5)) (if (== i 85) (return 2)) (if (== i 86) (return 5))
+    (if (== i 87) (return 5)) (if (== i 88) (return 0)) (if (== i 89) (return 6))
+    ;; state 5
+    (if (== i 90) (return 7)) (if (== i 91) (return 7)) (if (== i 92) (return 0))
+    (if (== i 93) (return 7)) (if (== i 94) (return 0)) (if (== i 95) (return 2))
+    (if (== i 96) (return 0)) (if (== i 97) (return 0)) (if (== i 98) (return 1))
+    (if (== i 99) (return 0)) (if (== i 100) (return 0)) (if (== i 101) (return 2))
+    (if (== i 102) (return 0)) (if (== i 103) (return 2)) (if (== i 104) (return 5))
+    (if (== i 105) (return 0)) (if (== i 106) (return 0)) (if (== i 107) (return 6))
+    ;; state 6
+    (if (== i 108) (return 7)) (if (== i 109) (return 7)) (if (== i 110) (return 0))
+    (if (== i 111) (return 7)) (if (== i 112) (return 0)) (if (== i 113) (return 2))
+    (if (== i 114) (return 7)) (if (== i 115) (return 0)) (if (== i 116) (return 1))
+    (if (== i 117) (return 7)) (if (== i 118) (return 0)) (if (== i 119) (return 2))
+    (if (== i 120) (return 7)) (if (== i 121) (return 3)) (if (== i 122) (return 5))
+    (if (== i 123) (return 7)) (if (== i 124) (return 0)) (if (== i 125) (return 6))
+    (return 7)))
+
+(defn ^:pub ^I32 sh-arabic-joining [^Cells cps ^:mut ^Cells actions]
+  (comment "One joining action per character: which of the seven forms it")
+  (comment "takes, or 7 for none. A transparent character -- a mark -- takes")
+  (comment "none and does not advance the machine, which is what lets a")
+  (comment "vowel sit between two letters without breaking their join.")
+  (let [^I32 n (cells-len cps)
+        ^:mut ^I32 i 0]
+    (cells-drop actions 0)
+    (while (< i n)
+      (do (cells-push actions 7)
+          (set i (+ i 1))))
+    (let [^:mut ^I32 state 0
+          ^:mut ^I32 prev -1
+          ^:mut ^I32 k 0]
+      (while (< k n)
+        (do (let [^I32 jt (sh-joining (cells-at cps k))]
+              (if (!= jt 5)
+                (let [^I32 col (sh-join-column jt)]
+                  (let [^I32 pa (sh-join-entry state col 0)
+                        ^I32 ca (sh-join-entry state col 1)
+                        ^I32 nx (sh-join-entry state col 2)]
+                    (if (!= pa 7)
+                      (if (>= prev 0)
+                        (cells-set actions prev pa)))
+                    (cells-set actions k ca)
+                    (set prev k)
+                    (set state nx)))))
+            (set k (+ k 1))))))
+  (return 0))
+
 ;; ------------------------------------------------------------- the plan
 
 (defn ^I32 sh-script-table [^Blob b ^I32 tbl ^I32 script]
@@ -149,15 +420,20 @@
 (defn ^I32 sh-push-once [^:mut ^Cells out ^I32 v]
   (comment "A lookup may be named by more than one feature and must still run")
   (comment "once. The list is small, so the test is linear.")
-  (let [^I32 n (cells-len out)
+  (comment "")
+  (comment "Stage 0 and the global mask, which is what the default shaper")
+  (comment "wants for everything.")
+  (let [^I32 n (quot (cells-len out) 3)
         ^:mut ^I32 i 0
         ^:mut ^I32 seen 0]
     (while (< i n)
-      (do (if (== (cells-at out i) v)
+      (do (if (== (cells-at out (+ (* i 3) 1)) v)
             (set seen 1))
           (set i (+ i 1))))
     (if (== seen 0)
-      (cells-push out v)))
+      (do (cells-push out 0)
+          (cells-push out v)
+          (cells-push out 1))))
   (return 0))
 
 (defn ^I32 sh-add-feature [^Blob b ^I32 tbl ^I32 index ^Cells want
@@ -181,36 +457,25 @@
             (set i (+ i 1))))))
   (return 0))
 
-(defn ^I32 sh-sort [^:mut ^Cells out]
-  (comment "Lookups run in INDEX order, not in the order the features name")
-  (comment "them -- which is the one thing about the plan that is stated")
-  (comment "outright in the OpenType specification.")
-  (let [^I32 n (cells-len out)
-        ^:mut ^I32 i 1]
-    (while (< i n)
-      (do (let [^I32 v (cells-at out i)
-                ^:mut ^I32 j i
-                ^:mut ^I32 going 1]
-            ;; THE STOP IS ITS OWN FLAG. Setting the cursor to zero to leave
-            ;; the loop early is the same statement as `this element belongs
-            ;; at the front`, and an insertion sort written that way moves
-            ;; every element it should have left alone.
-            (while (== going 1)
-              (do (if (== j 0)
-                    (set going 0)
-                    (let [^I32 p (cells-at out (- j 1))]
-                      (if (> p v)
-                        (do (cells-set out j p)
-                            (set j (- j 1)))
-                        (set going 0))))))
-            (cells-set out j v))
-          (set i (+ i 1)))))
-  (return 0))
+(defn ^I32 sh-plan-len [^Cells plan]
+  (return (quot (cells-len plan) 3)))
+
+(defn ^I32 sh-plan-lookup [^Cells plan ^I32 i]
+  (return (cells-at plan (+ (* i 3) 1))))
+
+(defn ^I32 sh-plan-mask [^Cells plan ^I32 i]
+  (return (cells-at plan (+ (* i 3) 2))))
 
 (defn ^:pub ^I32 sh-plan [^Blob b ^I32 tbl ^I32 script ^I32 lang ^Cells want
                           ^:mut ^Cells out]
-  (comment "The ordered lookup indices a script, a language and a set of")
-  (comment "feature tags select from one of GSUB and GPOS.")
+  (comment "The plan for a script, a language and a set of feature tags, as")
+  (comment "(stage, lookup, mask) triples.")
+  (comment "")
+  (comment "THE DEFAULT SHAPER HAS ONE STAGE AND ONE MASK. It asks for a set")
+  (comment "of features and applies every lookup they name to every glyph, in")
+  (comment "index order, which is what `sh-sort-plan` leaves. A joining")
+  (comment "script needs both fields and `sh-plan-arabic` is where they earn")
+  (comment "their keep.")
   (cells-drop out 0)
   (if (< tbl 0)
     (return 0))
@@ -229,7 +494,83 @@
           (do (let [^I32 idx (blob-u16 b (+ (+ ls 6) (* i 2)))]
                 (sh-add-feature b tbl idx want out 0))
               (set i (+ i 1)))))))
-  (sh-sort out)
+  (sh-sort-plan out)
+  (return 0))
+
+(defn ^:pub ^I32 sh-tag-arab [] (return 1634885986))
+
+(defn ^I32 sh-add-common [^Blob b ^I32 tbl ^I32 ls ^I32 tag ^I32 stage
+                          ^Cells want ^:mut ^Cells out]
+  (comment "A feature the CALLER asked for, at the last stage. The joining")
+  (comment "features are the shaper's own and go in whatever the caller")
+  (comment "wants; `kern` and its relatives are the caller's to turn off.")
+  (if (== (sh-wanted want tag) 1)
+    (sh-add-staged b tbl ls tag stage (sh-mask-global) out))
+  (return 0))
+
+(defn ^:pub ^I32 sh-plan-arabic [^Blob b ^I32 tbl ^I32 lang ^Cells want
+                                 ^:mut ^Cells out]
+  (comment "The GSUB plan for a joining script, which is not the default")
+  (comment "shaper's plan with extra features in it -- it is the same")
+  (comment "features in a different SHAPE.")
+  (comment "")
+  (comment "EACH OF THE SEVEN JOINING FEATURES GETS A STAGE AND A MASK OF ITS")
+  (comment "OWN. The mask is why `init` reaches the first letter of a word")
+  (comment "and nothing else; the stage is why `isol` has finished before")
+  (comment "`fina` starts. HarfBuzz puts a pause after each of them, and a")
+  (comment "pause is a barrier -- sorting all the lookups together gives the")
+  (comment "right answer for a font whose lookups happen to be in feature")
+  (comment "order and the wrong one for any other.")
+  (comment "")
+  (comment "`stch`, the Syriac abbreviation mark, and `mset` are named here")
+  (comment "and not implemented: this reads the features a font offers rather")
+  (comment "than inventing them, so a font without them costs one search.")
+  (cells-drop out 0)
+  (if (< tbl 0)
+    (return 0))
+  (let [^I32 st (sh-script-table b tbl (sh-tag-arab))]
+    (if (< st 0)
+      (return 0))
+    (let [^I32 ls (sh-langsys b st lang)]
+      (if (< ls 0)
+        (return 0))
+      (let [^I32 req (blob-u16 b (+ ls 2))]
+        (if (!= req 65535)
+          (sh-add-feature b tbl req want out 1)))
+      ;; stage 0 and 1: the ones every shaper gets, before the joining work
+      (sh-add-staged b tbl ls 1920365166 0 (sh-mask-global) out)   ; rvrn
+      (sh-add-staged b tbl ls 1920232545 1 (sh-mask-global) out)   ; rtla
+      (sh-add-staged b tbl ls 1920232557 1 (sh-mask-global) out)   ; rtlm
+      (sh-add-staged b tbl ls 1937007464 1 (sh-mask-global) out)   ; stch
+      ;; stage 2: the ones that must run before anything looks at shapes
+      (sh-add-staged b tbl ls 1667460464 2 (sh-mask-global) out)   ; ccmp
+      (sh-add-staged b tbl ls 1819239276 2 (sh-mask-global) out)   ; locl
+      ;; stages 3 to 9: one joining feature each, in HarfBuzz's order, each
+      ;; with the bit its own glyphs carry
+      (sh-add-staged b tbl ls 1769172844 3 (sh-mask-for-action 0) out)  ; isol
+      (sh-add-staged b tbl ls 1718185569 4 (sh-mask-for-action 1) out)  ; fina
+      (sh-add-staged b tbl ls 1718185522 5 (sh-mask-for-action 2) out)  ; fin2
+      (sh-add-staged b tbl ls 1718185523 6 (sh-mask-for-action 3) out)  ; fin3
+      (sh-add-staged b tbl ls 1835361385 7 (sh-mask-for-action 4) out)  ; medi
+      (sh-add-staged b tbl ls 1835361330 8 (sh-mask-for-action 5) out)  ; med2
+      (sh-add-staged b tbl ls 1768843636 9 (sh-mask-for-action 6) out)  ; init
+      ;; stage 10 and 11: the contextual ones, after the shapes are settled
+      (sh-add-staged b tbl ls 1919707495 10 (sh-mask-global) out)  ; rlig
+      (sh-add-staged b tbl ls 1919118452 11 (sh-mask-global) out)  ; rclt
+      (sh-add-staged b tbl ls 1667329140 11 (sh-mask-global) out)  ; calt
+      ;; stage 12: everything the caller asked for that is not the above
+      (sh-add-staged b tbl ls 1836279156 12 (sh-mask-global) out)  ; mset
+      (sh-add-common b tbl ls 1633842797 12 want out)              ; abvm
+      (sh-add-common b tbl ls 1651275629 12 want out)              ; blwm
+      (sh-add-common b tbl ls 1835102827 12 want out)              ; mark
+      (sh-add-common b tbl ls 1835756907 12 want out)              ; mkmk
+      (sh-add-common b tbl ls 1668049255 12 want out)              ; clig
+      (sh-add-common b tbl ls 1668641395 12 want out)              ; curs
+      (sh-add-common b tbl ls 1684632436 12 want out)              ; dist
+      (sh-add-common b tbl ls 1801810542 12 want out)              ; kern
+      (sh-add-common b tbl ls 1818847073 12 want out)              ; liga
+      (sh-add-common b tbl ls 1684826471 12 want out)))            ; dlig
+  (sh-sort-plan out)
   (return 0))
 
 ;; ------------------------------------------------------------- the buffer
@@ -244,68 +585,80 @@
 ;; produces -- how far the pen moves after it, and how far the glyph itself is
 ;; drawn from where the pen is.
 (defn ^:pub ^I32 sh-buffer-len [^Cells buf]
-  (return (quot (cells-len buf) 10)))
+  (return (quot (cells-len buf) 11)))
 
 (defn ^:pub ^I32 sh-glyph-at [^Cells buf ^I32 i]
-  (return (cells-at buf (* i 10))))
+  (return (cells-at buf (* i 11))))
 
 (defn ^:pub ^I32 sh-cluster-at [^Cells buf ^I32 i]
-  (return (cells-at buf (+ (* i 10) 1))))
+  (return (cells-at buf (+ (* i 11) 1))))
 
 (defn ^:pub ^I32 sh-hidden-at [^Cells buf ^I32 i]
   (comment "1 when the character this glyph came from was")
   (comment "Default_Ignorable_Code_Point and the shaper must not draw it.")
-  (return (cells-at buf (+ (* i 10) 2))))
+  (return (cells-at buf (+ (* i 11) 2))))
 
 (defn ^:pub ^I32 sh-advance-at [^Cells buf ^I32 i]
-  (return (cells-at buf (+ (* i 10) 3))))
+  (return (cells-at buf (+ (* i 11) 3))))
 
 (defn ^:pub ^I32 sh-x-offset-at [^Cells buf ^I32 i]
-  (return (cells-at buf (+ (* i 10) 4))))
+  (return (cells-at buf (+ (* i 11) 4))))
 
 (defn ^:pub ^I32 sh-y-offset-at [^Cells buf ^I32 i]
-  (return (cells-at buf (+ (* i 10) 5))))
+  (return (cells-at buf (+ (* i 11) 5))))
 
 (defn ^:pub ^I32 sh-attach-type [^Cells buf ^I32 i]
   (comment "0 nothing, 1 a mark on what it hangs from, 2 a cursive join.")
-  (return (cells-at buf (+ (* i 10) 7))))
+  (return (cells-at buf (+ (* i 11) 7))))
 
 (defn ^:pub ^I32 sh-lig-id [^Cells buf ^I32 i]
   (comment "Which ligature this glyph belongs to, or 0. A mark that was")
   (comment "SWALLOWED by a ligature keeps the id and the component number of")
   (comment "the place it was, which is the only way a later lookup can know")
   (comment "which half of an `fi` an accent belongs over.")
-  (return (cells-at buf (+ (* i 10) 8))))
+  (return (cells-at buf (+ (* i 11) 8))))
 
 (defn ^:pub ^I32 sh-lig-comp [^Cells buf ^I32 i]
-  (return (cells-at buf (+ (* i 10) 9))))
+  (return (cells-at buf (+ (* i 11) 9))))
+
+(defn ^:pub ^I32 sh-mask-at [^Cells buf ^I32 i]
+  (comment "WHICH FEATURES APPLY TO THIS GLYPH. For most text the answer is")
+  (comment "`all of them` and the mask is 1. A joining script is the reason")
+  (comment "the field exists: `init` must apply to the first letter of a word")
+  (comment "and `fina` to the last, and a lookup cannot be told that by a")
+  (comment "plan that runs every lookup over every glyph.")
+  (return (cells-at buf (+ (* i 11) 10))))
 
 (defn ^:pub ^I32 sh-attached-to [^Cells buf ^I32 i]
   (comment "The glyph this one is attached to, or -1. A mark lookup records")
   (comment "it and the ANCHOR DIFFERENCE, and the offsets are added up at the")
   (comment "end -- because a mark on a mark on a base has to inherit both,")
   (comment "and the pen has moved in between.")
-  (return (cells-at buf (+ (* i 10) 6))))
+  (return (cells-at buf (+ (* i 11) 6))))
 
 (defn ^I32 sh-set-row [^:mut ^Cells buf ^I32 i ^I32 g ^I32 cl ^I32 h
                        ^I32 adv ^I32 xo ^I32 yo]
   (comment "Everything but the attachment, which only a mark lookup writes.")
-  (cells-set buf (* i 10) g)
-  (cells-set buf (+ (* i 10) 1) cl)
-  (cells-set buf (+ (* i 10) 2) h)
-  (cells-set buf (+ (* i 10) 3) adv)
-  (cells-set buf (+ (* i 10) 4) xo)
-  (cells-set buf (+ (* i 10) 5) yo)
+  (cells-set buf (* i 11) g)
+  (cells-set buf (+ (* i 11) 1) cl)
+  (cells-set buf (+ (* i 11) 2) h)
+  (cells-set buf (+ (* i 11) 3) adv)
+  (cells-set buf (+ (* i 11) 4) xo)
+  (cells-set buf (+ (* i 11) 5) yo)
   (return 0))
 
 (defn ^I32 sh-set-attach [^:mut ^Cells buf ^I32 i ^I32 parent ^I32 kind]
-  (cells-set buf (+ (* i 10) 6) parent)
-  (cells-set buf (+ (* i 10) 7) kind)
+  (cells-set buf (+ (* i 11) 6) parent)
+  (cells-set buf (+ (* i 11) 7) kind)
   (return 0))
 
 (defn ^I32 sh-set-lig [^:mut ^Cells buf ^I32 i ^I32 id ^I32 comp]
-  (cells-set buf (+ (* i 10) 8) id)
-  (cells-set buf (+ (* i 10) 9) comp)
+  (cells-set buf (+ (* i 11) 8) id)
+  (cells-set buf (+ (* i 11) 9) comp)
+  (return 0))
+
+(defn ^I32 sh-set-mask [^:mut ^Cells buf ^I32 i ^I32 mask]
+  (cells-set buf (+ (* i 11) 10) mask)
   (return 0))
 
 (defn ^I32 sh-props [^I32 cp]
@@ -775,9 +1128,9 @@
 
 (defn ^I32 sh-copy-row [^:mut ^Cells buf ^I32 to ^I32 from]
   (let [^:mut ^I32 f 0]
-    (while (< f 10)
-      (do (let [^I32 v (cells-at buf (+ (* from 10) f))]
-            (cells-set buf (+ (* to 10) f) v))
+    (while (< f 11)
+      (do (let [^I32 v (cells-at buf (+ (* from 11) f))]
+            (cells-set buf (+ (* to 11) f) v))
           (set f (+ f 1)))))
   (return 0))
 
@@ -817,7 +1170,7 @@
                 (set going 0))))))
     (set i start)
     (while (< i end)
-      (do (cells-set buf (+ (* i 10) 1) low)
+      (do (cells-set buf (+ (* i 11) 1) low)
           (set i (+ i 1)))))
   (return 0))
 
@@ -868,7 +1221,7 @@
                         ;; and everything that shared one with its last
                         ;; component comes with it
                         (sh-merge-clusters buf at (+ p 1))
-                        (cells-set buf (* at 10) made)
+                        (cells-set buf (* at 11) made)
                         (sh-set-lig buf at (+ at 1) 0)
                         ;; second pass: the components go, the skipped glyphs
                         ;; stay and are stamped with the component they follow
@@ -889,7 +1242,7 @@
                               (do (sh-copy-row buf dst src)
                                   (set src (+ src 1))
                                   (set dst (+ dst 1))))
-                            (cells-drop buf (* dst 10))))
+                            (cells-drop buf (* dst 11))))
                         (set took 1))))))
             (set i (+ i 1))))
       (return took))))
@@ -912,7 +1265,7 @@
         (set made (blob-u16 b (+ (+ st 6) (* ci 2)))))
       (if (< made 0)
         (return 0))
-      (cells-set buf (* at 10) made)))
+      (cells-set buf (* at 11) made)))
   (return 1))
 
 (defn ^I32 sh-alternate-subst [^Blob b ^I32 st ^:mut ^Cells buf ^I32 at]
@@ -927,7 +1280,7 @@
     (let [^I32 set-off (+ st (blob-u16 b (+ (+ st 6) (* ci 2))))]
       (if (== (blob-u16 b set-off) 0)
         (return 0))
-      (cells-set buf (* at 10) (blob-u16 b (+ set-off 2)))))
+      (cells-set buf (* at 11) (blob-u16 b (+ set-off 2)))))
   (return 1))
 
 (defn ^I32 sh-multiple-subst [^Blob b ^I32 st ^:mut ^Cells buf ^I32 at]
@@ -946,18 +1299,19 @@
           ^I32 count (blob-u16 b seq-off)
           ^I32 n (sh-buffer-len buf)
           ^I32 cl (sh-cluster-at buf at)
-          ^I32 h (sh-hidden-at buf at)]
+          ^I32 h (sh-hidden-at buf at)
+          ^I32 msk (sh-mask-at buf at)]
       (if (== count 0)
         (do (let [^:mut ^I32 gone (+ at 1)]
               (while (< gone n)
                 (do (sh-copy-row buf (- gone 1) gone)
                     (set gone (+ gone 1))))
-              (cells-drop buf (* (- n 1) 10)))
+              (cells-drop buf (* (- n 1) 11)))
             (return 0)))
       (let [^:mut ^I32 grow 0]
         (while (< grow (- count 1))
           (do (let [^:mut ^I32 f 0]
-                (while (< f 10)
+                (while (< f 11)
                   (do (cells-push buf 0)
                       (set f (+ f 1)))))
               (set grow (+ grow 1)))))
@@ -970,7 +1324,8 @@
           (do (let [^I32 g (blob-u16 b (+ (+ seq-off 2) (* fill 2)))]
                 (sh-set-row buf (+ at fill) g cl h 0 0 0)
                 (sh-set-attach buf (+ at fill) -1 0)
-                (sh-set-lig buf (+ at fill) 0 0))
+                (sh-set-lig buf (+ at fill) 0 0)
+                (sh-set-mask buf (+ at fill) msk))
               (set fill (+ fill 1)))))
       (return count))))
 
@@ -1159,17 +1514,20 @@
   (comment "substitutes may make the buffer shorter, and the next lookup must")
   (comment "see the result of the last one over the WHOLE run rather than")
   (comment "over the tail of it.")
-  (let [^I32 n (cells-len plan)
+  (let [^I32 n (sh-plan-len plan)
         ^:mut ^I32 i 0]
     (while (< i n)
-      (do (let [^I32 idx (cells-at plan i)
+      (do (let [^I32 idx (sh-plan-lookup plan i)
+                ^I32 mask (sh-plan-mask plan i)
                 ^I32 lk (sh-lookup-at b tbl idx)]
             ;; THE REVERSE ONE IS NOT RUN HERE. It walks the buffer backwards
             ;; and `sh-reverse-subst` does it in its own pass.
             (if (!= (blob-u16 b lk) 8)
               (let [^:mut ^I32 at 0]
                 (while (< at (sh-buffer-len buf))
-                  (do (let [^I32 took (sh-apply-at b tbl idx buf at)]
+                  (do (let [^:mut ^I32 took 0]
+                        (if (== (sh-mask-match mask (sh-mask-at buf at)) 1)
+                          (set took (sh-apply-at b tbl idx buf at)))
                         (if (> took 0)
                           (set at (+ at took))
                           (set at (+ at 1)))))))))
@@ -1691,13 +2049,16 @@
   (let [^I32 gpos (sh-table b (sh-tag-gpos))]
     (if (< gpos 0)
       (return 0))
-    (let [^I32 n (cells-len plan)
+    (let [^I32 n (sh-plan-len plan)
           ^:mut ^I32 i 0]
       (while (< i n)
-        (do (let [^I32 idx (cells-at plan i)
+        (do (let [^I32 idx (sh-plan-lookup plan i)
+                  ^I32 mask (sh-plan-mask plan i)
                   ^:mut ^I32 at 0]
               (while (< at (sh-buffer-len buf))
-                (do (let [^I32 took (sh-pos-at b gpos idx buf at rtl)]
+                (do (let [^:mut ^I32 took 0]
+                      (if (== (sh-mask-match mask (sh-mask-at buf at)) 1)
+                        (set took (sh-pos-at b gpos idx buf at rtl)))
                       (if (> took 0)
                         (set at (+ at took))
                         (set at (+ at 1)))))))
@@ -1807,10 +2168,10 @@
   (comment "")
   (comment "It also substitutes exactly one glyph, never a run, so the")
   (comment "backwards walk needs no bookkeeping beyond the index.")
-  (let [^I32 n (cells-len plan)
+  (let [^I32 n (sh-plan-len plan)
         ^:mut ^I32 p 0]
     (while (< p n)
-      (do (let [^I32 idx (cells-at plan p)
+      (do (let [^I32 idx (sh-plan-lookup plan p)
                 ^I32 lk (sh-lookup-at b tbl idx)]
             (if (== (blob-u16 b lk) 8)
               (let [^I32 subs (blob-u16 b (+ lk 4))
@@ -1850,7 +2211,7 @@
                                                           (set i (+ i 1))))))
                                               (if (== ok 1)
                                                 (let [^I32 made (blob-u16 b (+ (+ subst-off 2) (* ci 2)))]
-                                                  (cells-set buf (* at 10) made))))))
+                                                  (cells-set buf (* at 11) made))))))
                                         (set at (- at 1))))))))))
                       (set j (+ j 1))))))
             (set p (+ p 1))))))
@@ -1886,7 +2247,7 @@
                 (sh-set-lig buf write li lc)
                 (set write (+ write 1)))))
           (set i (+ i 1))))
-    (cells-drop buf (* write 10)))
+    (cells-drop buf (* write 11)))
   (return 0))
 
 (defn ^I32 sh-reverse [^:mut ^Cells buf]
@@ -1944,10 +2305,28 @@
             (cells-push buf -1)
             (cells-push buf 0)
             (cells-push buf 0)
-            (cells-push buf 0))
+            (cells-push buf 0)
+            (cells-push buf 1))
           (set i (+ i 1)))))
+  ;; A JOINING SCRIPT NEEDS A DIFFERENT PLAN AND A MASK PER GLYPH. The
+  ;; joining actions are computed over the CHARACTERS, before any
+  ;; substitution, because that is what the state machine is about -- and the
+  ;; buffer still matches them one for one at this point.
+  (if (== script (sh-tag-arab))
+    (do (sh-arabic-joining cps work)
+        (let [^I32 jn (sh-buffer-len buf)
+              ^:mut ^I32 ji 0]
+          (while (< ji jn)
+            (do (let [^I32 cl (sh-cluster-at buf ji)]
+                  (if (< cl (cells-len work))
+                    (let [^I32 a (cells-at work cl)]
+                      (sh-set-mask buf ji (+ (sh-mask-global)
+                                             (sh-mask-for-action a))))))
+                (set ji (+ ji 1)))))))
   (let [^I32 gsub (sh-table b (sh-tag-gsub))]
-    (sh-plan b gsub script lang want plan)
+    (if (== script (sh-tag-arab))
+      (sh-plan-arabic b gsub lang want plan)
+      (sh-plan b gsub script lang want plan))
     (sh-apply b gsub plan buf)
     (sh-reverse-subst b gsub plan buf))
   ;; THE ADVANCES COME FROM `hmtx` AND THEY COME AFTER SUBSTITUTION, because

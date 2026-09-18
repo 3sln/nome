@@ -1053,3 +1053,98 @@ Latn dflt - 0066 0069
 Latn dflt - 0066 0069 0301
 Latn dflt - 0066 0301 0069
 Latn dflt - 0066 0301 0069 0301
+
+@font NotoSansArabicSubset.ttf
+
+# ARABIC, which is the default shaper's opposite: a letter's shape depends on
+# its neighbours, so `init` must reach the first letter of a word and `fina`
+# the last -- and a plan that runs every lookup over every glyph cannot say
+# that. Noto Sans Arabic is SIL OFL, subset to the Arabic block.
+
+# two dual-joining letters: initial then final
+Arab dflt - 0628 0628
+Arab dflt - 0628 0628 0628
+Arab dflt - 0628 0628 0628 0628
+# a right-joining letter stops the join after it
+Arab dflt - 0627 0628
+Arab dflt - 0628 0627
+Arab dflt - 0628 0627 0628
+Arab dflt - 0628 0628 0627 0628 0628
+# a non-joining character breaks it on both sides
+Arab dflt - 0628 0020 0628
+Arab dflt - 0628 0021 0628
+# words
+Arab dflt - 0633 0644 0627 0645
+Arab dflt - 0628 0633 0645
+Arab dflt - 0627 0644 0644 0647
+Arab dflt - 0643 062A 0628
+Arab dflt - 0645 062F 0631 0633 0629
+Arab dflt - 0639 0631 0628 064A
+Arab dflt - 0627 0644 0639 0631 0628 064A 0629
+# join-causing: tatweel and the zero-width joiner join on both sides
+Arab dflt - 0628 0640 0628
+Arab dflt - 0627 0640 0628
+Arab dflt - 0628 200D 0628
+Arab dflt - 0628 200C 0628
+Arab dflt - 200D 0628
+Arab dflt - 0628 200D
+# a transparent mark does not break a join
+Arab dflt - 0628 064E 0628
+Arab dflt - 0628 0628 064E
+Arab dflt - 0628 064E 0628 064F 0628
+Arab dflt - 0633 064E 0644 0627 0645
+# vowels and shadda on their own
+Arab dflt - 0628 064B
+Arab dflt - 0628 064C
+Arab dflt - 0628 0650
+Arab dflt - 0628 0651
+Arab dflt - 0644 0627
+# digits, which are non-joining
+Arab dflt - 0660 0661 0662
+Arab dflt - 0628 0660 0628
+# Latin in an Arabic run
+Arab dflt - 0041 0628 0042
+Arab dflt - 0628 0041 0628
+
+@font JoinOrderArabic.ttf
+
+# THE SAME FONT WITH ITS LOOKUPS IN A DIFFERENT ORDER. `rlig` is moved in
+# front of the joining features in the lookup list and every reference to it
+# remapped, which HarfBuzz does not notice -- it goes by STAGES -- and a
+# shaper that ordered its plan by lookup index does. Same expectations as
+# above, deliberately: the answer is what must not change.
+Arab dflt - 0628 0628
+Arab dflt - 0628 0628 0628
+Arab dflt - 0628 0628 0628 0628
+Arab dflt - 0627 0628
+Arab dflt - 0628 0627
+Arab dflt - 0628 0627 0628
+Arab dflt - 0628 0628 0627 0628 0628
+Arab dflt - 0628 0020 0628
+Arab dflt - 0628 0021 0628
+Arab dflt - 0633 0644 0627 0645
+Arab dflt - 0628 0633 0645
+Arab dflt - 0627 0644 0644 0647
+Arab dflt - 0643 062A 0628
+Arab dflt - 0645 062F 0631 0633 0629
+Arab dflt - 0639 0631 0628 064A
+Arab dflt - 0627 0644 0639 0631 0628 064A 0629
+Arab dflt - 0628 0640 0628
+Arab dflt - 0627 0640 0628
+Arab dflt - 0628 200D 0628
+Arab dflt - 0628 200C 0628
+Arab dflt - 200D 0628
+Arab dflt - 0628 200D
+Arab dflt - 0628 064E 0628
+Arab dflt - 0628 0628 064E
+Arab dflt - 0628 064E 0628 064F 0628
+Arab dflt - 0633 064E 0644 0627 0645
+Arab dflt - 0628 064B
+Arab dflt - 0628 064C
+Arab dflt - 0628 0650
+Arab dflt - 0628 0651
+Arab dflt - 0644 0627
+Arab dflt - 0660 0661 0662
+Arab dflt - 0628 0660 0628
+Arab dflt - 0041 0628 0042
+Arab dflt - 0628 0041 0628

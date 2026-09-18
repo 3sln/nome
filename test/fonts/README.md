@@ -95,3 +95,52 @@ precomposed letter, `eacute`. Then
 Rebuilt with `hb-subset` 14.3.1. It is committed rather than generated at gate
 time because a corpus that depends on a tool's version is a corpus that fails
 on someone else's machine for a reason that has nothing to do with nome.
+
+## NotoSansArabicSubset.ttf
+
+Noto Sans Arabic Regular, SIL Open Font License 1.1, subset with `hb-subset`
+to the Arabic block plus ASCII and the two zero-width joiners:
+
+    hb-subset --layout-features='*' \
+      --unicodes="0020-007E,0600-065F,0670-06FF,200C,200D" \
+      --output-file=test/fonts/NotoSansArabicSubset.ttf NotoSansArabic-Regular.ttf
+
+**A JOINING SCRIPT IS THE ONLY WAY TO TEST A JOINING SHAPER**, and no font
+nome could otherwise commit has one: every Arabic face on this machine is
+Apple's or Microsoft's. This one carries exactly the features the Arabic
+shaper reaches for — `ccmp`, `locl`, `init`, `medi`, `fina`, `rlig`, and
+`kern`, `mark` and `mkmk` on the GPOS side — and it decomposes its letters
+into skeleton plus dots through `ccmp`, so a run of three letters is six or
+seven glyphs and a mistake in the joining shows up as the wrong skeleton
+rather than a missing dot.
+
+It also brought the class-based pair kerning (GPOS 2.2) that Liberation does
+not have, which closed a mutation that had survived since P3.9b.
+
+| file | sha256 |
+| --- | --- |
+| `NotoSansArabicSubset.ttf` | `2b567b6812766f95cb824b44e5db904cdc0c925c58e490b3e2e4a62ee9bd3193` |
+
+## JoinOrderArabic.ttf
+
+`NotoSansArabicSubset.ttf` with its GSUB lookup list **permuted** by
+`kin/scripts/joinorder.py`, which is the only thing that should ever write it,
+and under the same licence as its parent.
+
+**A PLAN IS (STAGE, LOOKUP, MASK) AND THE STAGE IS A BARRIER** -- `rlig` runs
+after the seven joining features because HarfBuzz pauses between them, not
+because its lookups happen to come later in the font. In every real font they
+do come later, so a shaper that sorted its plan by lookup index alone gives
+the same answer and nothing in the corpus can tell the two apart.
+
+So this font moves the ten `rlig` lookups in front of the joining ones and
+remaps every reference to them -- the feature records and the nested
+`SubstLookupRecord`s inside the chaining subtables. **HarfBuzz does not
+notice**: its answers are identical to the parent font's, which is why the 35
+cases are repeated verbatim rather than re-recorded. A shaper that ordered by
+index runs `rlig` over letters that have not taken their joined forms yet, and
+35 cases go red.
+
+| file | sha256 |
+| --- | --- |
+| `JoinOrderArabic.ttf` | `2f9c6c352315acf5e883220d0da2b97bf3def742c3b96a7211e2c3c0b3b64750` |

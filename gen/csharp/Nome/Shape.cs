@@ -87,6 +87,624 @@ public static class Shape {
         // A table's offset, or -1.
         return Cmap.TableOffset(b, tag);
     }
+    public static int ShMaskGlobal() {
+        return 1;
+    }
+    internal static int ShMaskForAction(int action) {
+        // The bit for one of the seven joining features, or none for a
+        // glyph that is not part of a join. HarfBuzz's action order is
+        // isol, fina, fin2, fin3, medi, med2, init, none.
+        if (action >= 7) {
+            return 0;
+        }
+        int bit = 2;
+        int i = 0;
+        while (i < action) {
+            bit *= 2;
+            i += 1;
+        }
+        return bit;
+    }
+    public static int ShMaskMatch(int lookupMask, int glyphMask) {
+        // Do a lookup's mask and a glyph's have a bit in common? kin has no
+        // bitwise operators and there are only eight bits, so the test is
+        // eight comparisons rather than one instruction -- and the masks
+        // are sums of distinct powers of two, so adding them is the same as
+        // or-ing them.
+        int bit = 1;
+        int hit = 0;
+        while (bit <= 128) {
+            if (ShBit(lookupMask, bit) == 1) {
+                if (ShBit(glyphMask, bit) == 1) {
+                    hit = 1;
+                }
+            }
+            bit *= 2;
+        }
+        return hit;
+    }
+    internal static int ShFindFeature(byte[] b, int tbl, int ls, int tag) {
+        // The feature index a language system gives this tag, or -1.
+        // 
+        // THE FIRST MATCH WINS, which is not an optimisation: a font with
+        // two features of the same tag in one language system has a second
+        // one nothing will ever reach, and a reader that collected both
+        // would apply lookups HarfBuzz does not.
+        int fl = tbl + nome.Port.BlobU16(b, tbl + 6);
+        int n = nome.Port.BlobU16(b, ls + 4);
+        int i = 0;
+        int found = -1;
+        while (i < n) {
+            if (found == -1) {
+                int idx = nome.Port.BlobU16(b, (ls + 6) + (i * 2));
+                if (ShU32(b, (fl + 2) + (idx * 6)) == tag) {
+                    found = idx;
+                }
+            }
+            i += 1;
+        }
+        return found;
+    }
+    internal static int ShAddStaged(byte[] b, int tbl, int ls, int tag, int stage, int mask, nome.Port.Cells @out) {
+        // One feature's lookups, at one stage and with one mask. A lookup
+        // two features name at the same stage gets BOTH masks, which is how
+        // a font can share one lookup between `medi` and `fina`.
+        int idx = ShFindFeature(b, tbl, ls, tag);
+        if (idx < 0) {
+            return 0;
+        }
+        int fl = tbl + nome.Port.BlobU16(b, tbl + 6);
+        int ft = fl + nome.Port.BlobU16(b, ((fl + 2) + (idx * 6)) + 4);
+        int n = nome.Port.BlobU16(b, ft + 2);
+        int i = 0;
+        while (i < n) {
+            int lk = nome.Port.BlobU16(b, (ft + 4) + (i * 2));
+            int rows = nome.Port.CellsLen(@out) / 3;
+            int seen = -1;
+            int r = 0;
+            while (r < rows) {
+                if (seen == -1) {
+                    if (nome.Port.CellsAt(@out, r * 3) == stage) {
+                        if (nome.Port.CellsAt(@out, (r * 3) + 1) == lk) {
+                            seen = r;
+                        }
+                    }
+                }
+                r += 1;
+            }
+            if (seen >= 0) {
+                int had = nome.Port.CellsAt(@out, (seen * 3) + 2);
+                if (ShMaskMatch(had, mask) == 0) {
+                    nome.Port.CellsSet(@out, (seen * 3) + 2, had + mask);
+                }
+            } else {
+                nome.Port.CellsPush(@out, stage);
+                nome.Port.CellsPush(@out, lk);
+                nome.Port.CellsPush(@out, mask);
+            }
+            i += 1;
+        }
+        return 0;
+    }
+    internal static int ShSortPlan(nome.Port.Cells @out) {
+        // By stage, then by lookup index -- an insertion sort over triples.
+        int n = nome.Port.CellsLen(@out) / 3;
+        int i = 1;
+        while (i < n) {
+            int sv = nome.Port.CellsAt(@out, i * 3);
+            int lv = nome.Port.CellsAt(@out, (i * 3) + 1);
+            int mv = nome.Port.CellsAt(@out, (i * 3) + 2);
+            int j = i;
+            int going = 1;
+            while (going == 1) {
+                if (j == 0) {
+                    going = 0;
+                } else {
+                    int ps = nome.Port.CellsAt(@out, (j - 1) * 3);
+                    int pl = nome.Port.CellsAt(@out, ((j - 1) * 3) + 1);
+                    int after = 0;
+                    if (ps > sv) {
+                        after = 1;
+                    }
+                    if (ps == sv) {
+                        if (pl > lv) {
+                            after = 1;
+                        }
+                    }
+                    if (after == 1) {
+                        int pm = nome.Port.CellsAt(@out, ((j - 1) * 3) + 2);
+                        nome.Port.CellsSet(@out, j * 3, ps);
+                        nome.Port.CellsSet(@out, (j * 3) + 1, pl);
+                        nome.Port.CellsSet(@out, (j * 3) + 2, pm);
+                        j -= 1;
+                    } else {
+                        going = 0;
+                    }
+                }
+            }
+            nome.Port.CellsSet(@out, j * 3, sv);
+            nome.Port.CellsSet(@out, (j * 3) + 1, lv);
+            nome.Port.CellsSet(@out, (j * 3) + 2, mv);
+            i += 1;
+        }
+        return 0;
+    }
+    public static int ShJoining(int cp) {
+        // The joining type: 0 U, 1 R, 2 D, 3 C, 4 L, 5 T, 6 ALAPH,
+        // 7 DALATH RISH.
+        int lo = 0;
+        int hi = 534 - 1;
+        int found = 0;
+        while (lo <= hi) {
+            int mid = lo + ((hi - lo) / 2);
+            int first = Jntable.JnRanges[mid * 3 + 0];
+            int last = Jntable.JnRanges[mid * 3 + 1];
+            if (cp < first) {
+                hi = mid - 1;
+            } else if (cp > last) {
+                lo = mid + 1;
+            } else {
+                found = Jntable.JnRanges[mid * 3 + 2];
+                lo = hi + 1;
+            }
+        }
+        return found;
+    }
+    internal static int ShJoinColumn(int jt) {
+        // The state table's columns are U, L, R, D, ALAPH, DALATH RISH --
+        // and C, the join-causing type, takes D's column: a tatweel or a
+        // zero-width joiner joins on both sides, which is what D means, and
+        // having no forms of its own is the font's business rather than the
+        // state machine's. A transparent character never reaches here.
+        if (jt == 0) {
+            return 0;
+        }
+        if (jt == 4) {
+            return 1;
+        }
+        if (jt == 1) {
+            return 2;
+        }
+        if (jt == 2) {
+            return 3;
+        }
+        if (jt == 3) {
+            return 3;
+        }
+        if (jt == 6) {
+            return 4;
+        }
+        if (jt == 7) {
+            return 5;
+        }
+        return 0;
+    }
+    internal static int ShJoinEntry(int state, int col, int field) {
+        // HarfBuzz's `arabic_state_table`, transcribed. `field` 0 is what
+        // the PREVIOUS glyph becomes, 1 is what this one becomes, and 2 is
+        // the next state. 7 means `none`.
+        // 
+        // The states, in HarfBuzz's words: 0 the previous was U and not
+        // willing to join; 1 it was R or an isolated ALAPH; 2 it was D or L
+        // in isolated form and willing to join; 3 it was D in final form
+        // and willing to join; 4 it was a final ALAPH; 5 it was a FIN2 or
+        // FIN3 ALAPH; 6 it was DALATH or RISH.
+        int i = (((state * 6) + col) * 3) + field;
+        if (i == 0) {
+            return 7;
+        }
+        if (i == 1) {
+            return 7;
+        }
+        if (i == 2) {
+            return 0;
+        }
+        if (i == 3) {
+            return 7;
+        }
+        if (i == 4) {
+            return 0;
+        }
+        if (i == 5) {
+            return 2;
+        }
+        if (i == 6) {
+            return 7;
+        }
+        if (i == 7) {
+            return 0;
+        }
+        if (i == 8) {
+            return 1;
+        }
+        if (i == 9) {
+            return 7;
+        }
+        if (i == 10) {
+            return 0;
+        }
+        if (i == 11) {
+            return 2;
+        }
+        if (i == 12) {
+            return 7;
+        }
+        if (i == 13) {
+            return 0;
+        }
+        if (i == 14) {
+            return 1;
+        }
+        if (i == 15) {
+            return 7;
+        }
+        if (i == 16) {
+            return 0;
+        }
+        if (i == 17) {
+            return 6;
+        }
+        if (i == 18) {
+            return 7;
+        }
+        if (i == 19) {
+            return 7;
+        }
+        if (i == 20) {
+            return 0;
+        }
+        if (i == 21) {
+            return 7;
+        }
+        if (i == 22) {
+            return 0;
+        }
+        if (i == 23) {
+            return 2;
+        }
+        if (i == 24) {
+            return 7;
+        }
+        if (i == 25) {
+            return 0;
+        }
+        if (i == 26) {
+            return 1;
+        }
+        if (i == 27) {
+            return 7;
+        }
+        if (i == 28) {
+            return 0;
+        }
+        if (i == 29) {
+            return 2;
+        }
+        if (i == 30) {
+            return 7;
+        }
+        if (i == 31) {
+            return 0;
+        }
+        if (i == 32) {
+            return 1;
+        }
+        if (i == 33) {
+            return 7;
+        }
+        if (i == 34) {
+            return 0;
+        }
+        if (i == 35) {
+            return 6;
+        }
+        if (i == 36) {
+            return 7;
+        }
+        if (i == 37) {
+            return 7;
+        }
+        if (i == 38) {
+            return 0;
+        }
+        if (i == 39) {
+            return 7;
+        }
+        if (i == 40) {
+            return 0;
+        }
+        if (i == 41) {
+            return 2;
+        }
+        if (i == 42) {
+            return 6;
+        }
+        if (i == 43) {
+            return 1;
+        }
+        if (i == 44) {
+            return 1;
+        }
+        if (i == 45) {
+            return 6;
+        }
+        if (i == 46) {
+            return 1;
+        }
+        if (i == 47) {
+            return 3;
+        }
+        if (i == 48) {
+            return 6;
+        }
+        if (i == 49) {
+            return 1;
+        }
+        if (i == 50) {
+            return 4;
+        }
+        if (i == 51) {
+            return 6;
+        }
+        if (i == 52) {
+            return 1;
+        }
+        if (i == 53) {
+            return 6;
+        }
+        if (i == 54) {
+            return 7;
+        }
+        if (i == 55) {
+            return 7;
+        }
+        if (i == 56) {
+            return 0;
+        }
+        if (i == 57) {
+            return 7;
+        }
+        if (i == 58) {
+            return 0;
+        }
+        if (i == 59) {
+            return 2;
+        }
+        if (i == 60) {
+            return 4;
+        }
+        if (i == 61) {
+            return 1;
+        }
+        if (i == 62) {
+            return 1;
+        }
+        if (i == 63) {
+            return 4;
+        }
+        if (i == 64) {
+            return 1;
+        }
+        if (i == 65) {
+            return 3;
+        }
+        if (i == 66) {
+            return 4;
+        }
+        if (i == 67) {
+            return 1;
+        }
+        if (i == 68) {
+            return 4;
+        }
+        if (i == 69) {
+            return 4;
+        }
+        if (i == 70) {
+            return 1;
+        }
+        if (i == 71) {
+            return 6;
+        }
+        if (i == 72) {
+            return 7;
+        }
+        if (i == 73) {
+            return 7;
+        }
+        if (i == 74) {
+            return 0;
+        }
+        if (i == 75) {
+            return 7;
+        }
+        if (i == 76) {
+            return 0;
+        }
+        if (i == 77) {
+            return 2;
+        }
+        if (i == 78) {
+            return 5;
+        }
+        if (i == 79) {
+            return 0;
+        }
+        if (i == 80) {
+            return 1;
+        }
+        if (i == 81) {
+            return 5;
+        }
+        if (i == 82) {
+            return 0;
+        }
+        if (i == 83) {
+            return 2;
+        }
+        if (i == 84) {
+            return 5;
+        }
+        if (i == 85) {
+            return 2;
+        }
+        if (i == 86) {
+            return 5;
+        }
+        if (i == 87) {
+            return 5;
+        }
+        if (i == 88) {
+            return 0;
+        }
+        if (i == 89) {
+            return 6;
+        }
+        if (i == 90) {
+            return 7;
+        }
+        if (i == 91) {
+            return 7;
+        }
+        if (i == 92) {
+            return 0;
+        }
+        if (i == 93) {
+            return 7;
+        }
+        if (i == 94) {
+            return 0;
+        }
+        if (i == 95) {
+            return 2;
+        }
+        if (i == 96) {
+            return 0;
+        }
+        if (i == 97) {
+            return 0;
+        }
+        if (i == 98) {
+            return 1;
+        }
+        if (i == 99) {
+            return 0;
+        }
+        if (i == 100) {
+            return 0;
+        }
+        if (i == 101) {
+            return 2;
+        }
+        if (i == 102) {
+            return 0;
+        }
+        if (i == 103) {
+            return 2;
+        }
+        if (i == 104) {
+            return 5;
+        }
+        if (i == 105) {
+            return 0;
+        }
+        if (i == 106) {
+            return 0;
+        }
+        if (i == 107) {
+            return 6;
+        }
+        if (i == 108) {
+            return 7;
+        }
+        if (i == 109) {
+            return 7;
+        }
+        if (i == 110) {
+            return 0;
+        }
+        if (i == 111) {
+            return 7;
+        }
+        if (i == 112) {
+            return 0;
+        }
+        if (i == 113) {
+            return 2;
+        }
+        if (i == 114) {
+            return 7;
+        }
+        if (i == 115) {
+            return 0;
+        }
+        if (i == 116) {
+            return 1;
+        }
+        if (i == 117) {
+            return 7;
+        }
+        if (i == 118) {
+            return 0;
+        }
+        if (i == 119) {
+            return 2;
+        }
+        if (i == 120) {
+            return 7;
+        }
+        if (i == 121) {
+            return 3;
+        }
+        if (i == 122) {
+            return 5;
+        }
+        if (i == 123) {
+            return 7;
+        }
+        if (i == 124) {
+            return 0;
+        }
+        if (i == 125) {
+            return 6;
+        }
+        return 7;
+    }
+    public static int ShArabicJoining(nome.Port.Cells cps, nome.Port.Cells actions) {
+        // One joining action per character: which of the seven forms it
+        // takes, or 7 for none. A transparent character -- a mark -- takes
+        // none and does not advance the machine, which is what lets a
+        // vowel sit between two letters without breaking their join.
+        int n = nome.Port.CellsLen(cps);
+        int i = 0;
+        nome.Port.CellsDrop(actions, 0);
+        while (i < n) {
+            nome.Port.CellsPush(actions, 7);
+            i += 1;
+        }
+        int state = 0;
+        int prev = -1;
+        int k = 0;
+        while (k < n) {
+            int jt = ShJoining(nome.Port.CellsAt(cps, k));
+            if (jt != 5) {
+                int col = ShJoinColumn(jt);
+                int pa = ShJoinEntry(state, col, 0);
+                int ca = ShJoinEntry(state, col, 1);
+                int nx = ShJoinEntry(state, col, 2);
+                if (pa != 7) {
+                    if (prev >= 0) {
+                        nome.Port.CellsSet(actions, prev, pa);
+                    }
+                }
+                nome.Port.CellsSet(actions, k, ca);
+                prev = k;
+                state = nx;
+            }
+            k += 1;
+        }
+        return 0;
+    }
     internal static int ShScriptTable(byte[] b, int tbl, int script) {
         // The Script table for a tag, falling back to `DFLT` -- which is
         // what a font uses to say `everything else`. A font with neither is
@@ -152,17 +770,22 @@ public static class Shape {
     internal static int ShPushOnce(nome.Port.Cells @out, int v) {
         // A lookup may be named by more than one feature and must still run
         // once. The list is small, so the test is linear.
-        int n = nome.Port.CellsLen(@out);
+        // 
+        // Stage 0 and the global mask, which is what the default shaper
+        // wants for everything.
+        int n = nome.Port.CellsLen(@out) / 3;
         int i = 0;
         int seen = 0;
         while (i < n) {
-            if (nome.Port.CellsAt(@out, i) == v) {
+            if (nome.Port.CellsAt(@out, (i * 3) + 1) == v) {
                 seen = 1;
             }
             i += 1;
         }
         if (seen == 0) {
+            nome.Port.CellsPush(@out, 0);
             nome.Port.CellsPush(@out, v);
+            nome.Port.CellsPush(@out, 1);
         }
         return 0;
     }
@@ -189,37 +812,24 @@ public static class Shape {
         }
         return 0;
     }
-    internal static int ShSort(nome.Port.Cells @out) {
-        // Lookups run in INDEX order, not in the order the features name
-        // them -- which is the one thing about the plan that is stated
-        // outright in the OpenType specification.
-        int n = nome.Port.CellsLen(@out);
-        int i = 1;
-        while (i < n) {
-            int v = nome.Port.CellsAt(@out, i);
-            int j = i;
-            int going = 1;
-            while (going == 1) {
-                if (j == 0) {
-                    going = 0;
-                } else {
-                    int p = nome.Port.CellsAt(@out, j - 1);
-                    if (p > v) {
-                        nome.Port.CellsSet(@out, j, p);
-                        j -= 1;
-                    } else {
-                        going = 0;
-                    }
-                }
-            }
-            nome.Port.CellsSet(@out, j, v);
-            i += 1;
-        }
-        return 0;
+    internal static int ShPlanLen(nome.Port.Cells plan) {
+        return nome.Port.CellsLen(plan) / 3;
+    }
+    internal static int ShPlanLookup(nome.Port.Cells plan, int i) {
+        return nome.Port.CellsAt(plan, (i * 3) + 1);
+    }
+    internal static int ShPlanMask(nome.Port.Cells plan, int i) {
+        return nome.Port.CellsAt(plan, (i * 3) + 2);
     }
     public static int ShPlan(byte[] b, int tbl, int script, int lang, nome.Port.Cells want, nome.Port.Cells @out) {
-        // The ordered lookup indices a script, a language and a set of
-        // feature tags select from one of GSUB and GPOS.
+        // The plan for a script, a language and a set of feature tags, as
+        // (stage, lookup, mask) triples.
+        // 
+        // THE DEFAULT SHAPER HAS ONE STAGE AND ONE MASK. It asks for a set
+        // of features and applies every lookup they name to every glyph, in
+        // index order, which is what `sh-sort-plan` leaves. A joining
+        // script needs both fields and `sh-plan-arabic` is where they earn
+        // their keep.
         nome.Port.CellsDrop(@out, 0);
         if (tbl < 0) {
             return 0;
@@ -243,71 +853,157 @@ public static class Shape {
             ShAddFeature(b, tbl, idx, want, @out, 0);
             i += 1;
         }
-        ShSort(@out);
+        ShSortPlan(@out);
+        return 0;
+    }
+    public static int ShTagArab() {
+        return 1634885986;
+    }
+    internal static int ShAddCommon(byte[] b, int tbl, int ls, int tag, int stage, nome.Port.Cells want, nome.Port.Cells @out) {
+        // A feature the CALLER asked for, at the last stage. The joining
+        // features are the shaper's own and go in whatever the caller
+        // wants; `kern` and its relatives are the caller's to turn off.
+        if (ShWanted(want, tag) == 1) {
+            ShAddStaged(b, tbl, ls, tag, stage, ShMaskGlobal(), @out);
+        }
+        return 0;
+    }
+    public static int ShPlanArabic(byte[] b, int tbl, int lang, nome.Port.Cells want, nome.Port.Cells @out) {
+        // The GSUB plan for a joining script, which is not the default
+        // shaper's plan with extra features in it -- it is the same
+        // features in a different SHAPE.
+        // 
+        // EACH OF THE SEVEN JOINING FEATURES GETS A STAGE AND A MASK OF ITS
+        // OWN. The mask is why `init` reaches the first letter of a word
+        // and nothing else; the stage is why `isol` has finished before
+        // `fina` starts. HarfBuzz puts a pause after each of them, and a
+        // pause is a barrier -- sorting all the lookups together gives the
+        // right answer for a font whose lookups happen to be in feature
+        // order and the wrong one for any other.
+        // 
+        // `stch`, the Syriac abbreviation mark, and `mset` are named here
+        // and not implemented: this reads the features a font offers rather
+        // than inventing them, so a font without them costs one search.
+        nome.Port.CellsDrop(@out, 0);
+        if (tbl < 0) {
+            return 0;
+        }
+        int st = ShScriptTable(b, tbl, ShTagArab());
+        if (st < 0) {
+            return 0;
+        }
+        int ls = ShLangsys(b, st, lang);
+        if (ls < 0) {
+            return 0;
+        }
+        int req = nome.Port.BlobU16(b, ls + 2);
+        if (req != 65535) {
+            ShAddFeature(b, tbl, req, want, @out, 1);
+        }
+        ShAddStaged(b, tbl, ls, 1920365166, 0, ShMaskGlobal(), @out);
+        ShAddStaged(b, tbl, ls, 1920232545, 1, ShMaskGlobal(), @out);
+        ShAddStaged(b, tbl, ls, 1920232557, 1, ShMaskGlobal(), @out);
+        ShAddStaged(b, tbl, ls, 1937007464, 1, ShMaskGlobal(), @out);
+        ShAddStaged(b, tbl, ls, 1667460464, 2, ShMaskGlobal(), @out);
+        ShAddStaged(b, tbl, ls, 1819239276, 2, ShMaskGlobal(), @out);
+        ShAddStaged(b, tbl, ls, 1769172844, 3, ShMaskForAction(0), @out);
+        ShAddStaged(b, tbl, ls, 1718185569, 4, ShMaskForAction(1), @out);
+        ShAddStaged(b, tbl, ls, 1718185522, 5, ShMaskForAction(2), @out);
+        ShAddStaged(b, tbl, ls, 1718185523, 6, ShMaskForAction(3), @out);
+        ShAddStaged(b, tbl, ls, 1835361385, 7, ShMaskForAction(4), @out);
+        ShAddStaged(b, tbl, ls, 1835361330, 8, ShMaskForAction(5), @out);
+        ShAddStaged(b, tbl, ls, 1768843636, 9, ShMaskForAction(6), @out);
+        ShAddStaged(b, tbl, ls, 1919707495, 10, ShMaskGlobal(), @out);
+        ShAddStaged(b, tbl, ls, 1919118452, 11, ShMaskGlobal(), @out);
+        ShAddStaged(b, tbl, ls, 1667329140, 11, ShMaskGlobal(), @out);
+        ShAddStaged(b, tbl, ls, 1836279156, 12, ShMaskGlobal(), @out);
+        ShAddCommon(b, tbl, ls, 1633842797, 12, want, @out);
+        ShAddCommon(b, tbl, ls, 1651275629, 12, want, @out);
+        ShAddCommon(b, tbl, ls, 1835102827, 12, want, @out);
+        ShAddCommon(b, tbl, ls, 1835756907, 12, want, @out);
+        ShAddCommon(b, tbl, ls, 1668049255, 12, want, @out);
+        ShAddCommon(b, tbl, ls, 1668641395, 12, want, @out);
+        ShAddCommon(b, tbl, ls, 1684632436, 12, want, @out);
+        ShAddCommon(b, tbl, ls, 1801810542, 12, want, @out);
+        ShAddCommon(b, tbl, ls, 1818847073, 12, want, @out);
+        ShAddCommon(b, tbl, ls, 1684826471, 12, want, @out);
+        ShSortPlan(@out);
         return 0;
     }
     public static int ShBufferLen(nome.Port.Cells buf) {
-        return nome.Port.CellsLen(buf) / 10;
+        return nome.Port.CellsLen(buf) / 11;
     }
     public static int ShGlyphAt(nome.Port.Cells buf, int i) {
-        return nome.Port.CellsAt(buf, i * 10);
+        return nome.Port.CellsAt(buf, i * 11);
     }
     public static int ShClusterAt(nome.Port.Cells buf, int i) {
-        return nome.Port.CellsAt(buf, (i * 10) + 1);
+        return nome.Port.CellsAt(buf, (i * 11) + 1);
     }
     public static int ShHiddenAt(nome.Port.Cells buf, int i) {
         // 1 when the character this glyph came from was
         // Default_Ignorable_Code_Point and the shaper must not draw it.
-        return nome.Port.CellsAt(buf, (i * 10) + 2);
+        return nome.Port.CellsAt(buf, (i * 11) + 2);
     }
     public static int ShAdvanceAt(nome.Port.Cells buf, int i) {
-        return nome.Port.CellsAt(buf, (i * 10) + 3);
+        return nome.Port.CellsAt(buf, (i * 11) + 3);
     }
     public static int ShXOffsetAt(nome.Port.Cells buf, int i) {
-        return nome.Port.CellsAt(buf, (i * 10) + 4);
+        return nome.Port.CellsAt(buf, (i * 11) + 4);
     }
     public static int ShYOffsetAt(nome.Port.Cells buf, int i) {
-        return nome.Port.CellsAt(buf, (i * 10) + 5);
+        return nome.Port.CellsAt(buf, (i * 11) + 5);
     }
     public static int ShAttachType(nome.Port.Cells buf, int i) {
         // 0 nothing, 1 a mark on what it hangs from, 2 a cursive join.
-        return nome.Port.CellsAt(buf, (i * 10) + 7);
+        return nome.Port.CellsAt(buf, (i * 11) + 7);
     }
     public static int ShLigId(nome.Port.Cells buf, int i) {
         // Which ligature this glyph belongs to, or 0. A mark that was
         // SWALLOWED by a ligature keeps the id and the component number of
         // the place it was, which is the only way a later lookup can know
         // which half of an `fi` an accent belongs over.
-        return nome.Port.CellsAt(buf, (i * 10) + 8);
+        return nome.Port.CellsAt(buf, (i * 11) + 8);
     }
     public static int ShLigComp(nome.Port.Cells buf, int i) {
-        return nome.Port.CellsAt(buf, (i * 10) + 9);
+        return nome.Port.CellsAt(buf, (i * 11) + 9);
+    }
+    public static int ShMaskAt(nome.Port.Cells buf, int i) {
+        // WHICH FEATURES APPLY TO THIS GLYPH. For most text the answer is
+        // `all of them` and the mask is 1. A joining script is the reason
+        // the field exists: `init` must apply to the first letter of a word
+        // and `fina` to the last, and a lookup cannot be told that by a
+        // plan that runs every lookup over every glyph.
+        return nome.Port.CellsAt(buf, (i * 11) + 10);
     }
     public static int ShAttachedTo(nome.Port.Cells buf, int i) {
         // The glyph this one is attached to, or -1. A mark lookup records
         // it and the ANCHOR DIFFERENCE, and the offsets are added up at the
         // end -- because a mark on a mark on a base has to inherit both,
         // and the pen has moved in between.
-        return nome.Port.CellsAt(buf, (i * 10) + 6);
+        return nome.Port.CellsAt(buf, (i * 11) + 6);
     }
     internal static int ShSetRow(nome.Port.Cells buf, int i, int g, int cl, int h, int adv, int xo, int yo) {
         // Everything but the attachment, which only a mark lookup writes.
-        nome.Port.CellsSet(buf, i * 10, g);
-        nome.Port.CellsSet(buf, (i * 10) + 1, cl);
-        nome.Port.CellsSet(buf, (i * 10) + 2, h);
-        nome.Port.CellsSet(buf, (i * 10) + 3, adv);
-        nome.Port.CellsSet(buf, (i * 10) + 4, xo);
-        nome.Port.CellsSet(buf, (i * 10) + 5, yo);
+        nome.Port.CellsSet(buf, i * 11, g);
+        nome.Port.CellsSet(buf, (i * 11) + 1, cl);
+        nome.Port.CellsSet(buf, (i * 11) + 2, h);
+        nome.Port.CellsSet(buf, (i * 11) + 3, adv);
+        nome.Port.CellsSet(buf, (i * 11) + 4, xo);
+        nome.Port.CellsSet(buf, (i * 11) + 5, yo);
         return 0;
     }
     internal static int ShSetAttach(nome.Port.Cells buf, int i, int parent, int kind) {
-        nome.Port.CellsSet(buf, (i * 10) + 6, parent);
-        nome.Port.CellsSet(buf, (i * 10) + 7, kind);
+        nome.Port.CellsSet(buf, (i * 11) + 6, parent);
+        nome.Port.CellsSet(buf, (i * 11) + 7, kind);
         return 0;
     }
     internal static int ShSetLig(nome.Port.Cells buf, int i, int id, int comp) {
-        nome.Port.CellsSet(buf, (i * 10) + 8, id);
-        nome.Port.CellsSet(buf, (i * 10) + 9, comp);
+        nome.Port.CellsSet(buf, (i * 11) + 8, id);
+        nome.Port.CellsSet(buf, (i * 11) + 9, comp);
+        return 0;
+    }
+    internal static int ShSetMask(nome.Port.Cells buf, int i, int mask) {
+        nome.Port.CellsSet(buf, (i * 11) + 10, mask);
         return 0;
     }
     internal static int ShProps(int cp) {
@@ -870,9 +1566,9 @@ public static class Shape {
     }
     internal static int ShCopyRow(nome.Port.Cells buf, int to, int from) {
         int f = 0;
-        while (f < 10) {
-            int v = nome.Port.CellsAt(buf, (from * 10) + f);
-            nome.Port.CellsSet(buf, (to * 10) + f, v);
+        while (f < 11) {
+            int v = nome.Port.CellsAt(buf, (from * 11) + f);
+            nome.Port.CellsSet(buf, (to * 11) + f, v);
             f += 1;
         }
         return 0;
@@ -919,7 +1615,7 @@ public static class Shape {
         }
         i = start;
         while (i < end) {
-            nome.Port.CellsSet(buf, (i * 10) + 1, low);
+            nome.Port.CellsSet(buf, (i * 11) + 1, low);
             i += 1;
         }
         return 0;
@@ -972,7 +1668,7 @@ public static class Shape {
                 }
                 if (ok == 1) {
                     ShMergeClusters(buf, at, p + 1);
-                    nome.Port.CellsSet(buf, at * 10, made);
+                    nome.Port.CellsSet(buf, at * 11, made);
                     ShSetLig(buf, at, at + 1, 0);
                     int src = at + 1;
                     int dst = at + 1;
@@ -995,7 +1691,7 @@ public static class Shape {
                         src += 1;
                         dst += 1;
                     }
-                    nome.Port.CellsDrop(buf, dst * 10);
+                    nome.Port.CellsDrop(buf, dst * 11);
                     took = 1;
                 }
             }
@@ -1025,7 +1721,7 @@ public static class Shape {
         if (made < 0) {
             return 0;
         }
-        nome.Port.CellsSet(buf, at * 10, made);
+        nome.Port.CellsSet(buf, at * 11, made);
         return 1;
     }
     internal static int ShAlternateSubst(byte[] b, int st, nome.Port.Cells buf, int at) {
@@ -1042,7 +1738,7 @@ public static class Shape {
         if (nome.Port.BlobU16(b, setOff) == 0) {
             return 0;
         }
-        nome.Port.CellsSet(buf, at * 10, nome.Port.BlobU16(b, setOff + 2));
+        nome.Port.CellsSet(buf, at * 11, nome.Port.BlobU16(b, setOff + 2));
         return 1;
     }
     internal static int ShMultipleSubst(byte[] b, int st, nome.Port.Cells buf, int at) {
@@ -1063,19 +1759,20 @@ public static class Shape {
         int n = ShBufferLen(buf);
         int cl = ShClusterAt(buf, at);
         int h = ShHiddenAt(buf, at);
+        int msk = ShMaskAt(buf, at);
         if (count == 0) {
             int gone = at + 1;
             while (gone < n) {
                 ShCopyRow(buf, gone - 1, gone);
                 gone += 1;
             }
-            nome.Port.CellsDrop(buf, (n - 1) * 10);
+            nome.Port.CellsDrop(buf, (n - 1) * 11);
             return 0;
         }
         int grow = 0;
         while (grow < (count - 1)) {
             int f = 0;
-            while (f < 10) {
+            while (f < 11) {
                 nome.Port.CellsPush(buf, 0);
                 f += 1;
             }
@@ -1092,6 +1789,7 @@ public static class Shape {
             ShSetRow(buf, at + fill, g, cl, h, 0, 0, 0);
             ShSetAttach(buf, at + fill, -1, 0);
             ShSetLig(buf, at + fill, 0, 0);
+            ShSetMask(buf, at + fill, msk);
             fill += 1;
         }
         return count;
@@ -1317,15 +2015,19 @@ public static class Shape {
         // substitutes may make the buffer shorter, and the next lookup must
         // see the result of the last one over the WHOLE run rather than
         // over the tail of it.
-        int n = nome.Port.CellsLen(plan);
+        int n = ShPlanLen(plan);
         int i = 0;
         while (i < n) {
-            int idx = nome.Port.CellsAt(plan, i);
+            int idx = ShPlanLookup(plan, i);
+            int mask = ShPlanMask(plan, i);
             int lk = ShLookupAt(b, tbl, idx);
             if (nome.Port.BlobU16(b, lk) != 8) {
                 int at = 0;
                 while (at < ShBufferLen(buf)) {
-                    int took = ShApplyAt(b, tbl, idx, buf, at);
+                    int took = 0;
+                    if (ShMaskMatch(mask, ShMaskAt(buf, at)) == 1) {
+                        took = ShApplyAt(b, tbl, idx, buf, at);
+                    }
                     if (took > 0) {
                         at += took;
                     } else {
@@ -1915,13 +2617,17 @@ public static class Shape {
         if (gpos < 0) {
             return 0;
         }
-        int n = nome.Port.CellsLen(plan);
+        int n = ShPlanLen(plan);
         int i = 0;
         while (i < n) {
-            int idx = nome.Port.CellsAt(plan, i);
+            int idx = ShPlanLookup(plan, i);
+            int mask = ShPlanMask(plan, i);
             int at = 0;
             while (at < ShBufferLen(buf)) {
-                int took = ShPosAt(b, gpos, idx, buf, at, rtl);
+                int took = 0;
+                if (ShMaskMatch(mask, ShMaskAt(buf, at)) == 1) {
+                    took = ShPosAt(b, gpos, idx, buf, at, rtl);
+                }
                 if (took > 0) {
                     at += took;
                 } else {
@@ -2049,10 +2755,10 @@ public static class Shape {
         // 
         // It also substitutes exactly one glyph, never a run, so the
         // backwards walk needs no bookkeeping beyond the index.
-        int n = nome.Port.CellsLen(plan);
+        int n = ShPlanLen(plan);
         int p = 0;
         while (p < n) {
-            int idx = nome.Port.CellsAt(plan, p);
+            int idx = ShPlanLookup(plan, p);
             int lk = ShLookupAt(b, tbl, idx);
             if (nome.Port.BlobU16(b, lk) == 8) {
                 int subs = nome.Port.BlobU16(b, lk + 4);
@@ -2096,7 +2802,7 @@ public static class Shape {
                                 }
                                 if (ok == 1) {
                                     int made = nome.Port.BlobU16(b, (substOff + 2) + (ci * 2));
-                                    nome.Port.CellsSet(buf, at * 10, made);
+                                    nome.Port.CellsSet(buf, at * 11, made);
                                 }
                             }
                             at -= 1;
@@ -2143,7 +2849,7 @@ public static class Shape {
             }
             i += 1;
         }
-        nome.Port.CellsDrop(buf, write * 10);
+        nome.Port.CellsDrop(buf, write * 11);
         return 0;
     }
     internal static int ShReverse(nome.Port.Cells buf) {
@@ -2200,10 +2906,28 @@ public static class Shape {
             nome.Port.CellsPush(buf, 0);
             nome.Port.CellsPush(buf, 0);
             nome.Port.CellsPush(buf, 0);
+            nome.Port.CellsPush(buf, 1);
             i += 1;
         }
+        if (script == ShTagArab()) {
+            ShArabicJoining(cps, work);
+            int jn = ShBufferLen(buf);
+            int ji = 0;
+            while (ji < jn) {
+                int cl = ShClusterAt(buf, ji);
+                if (cl < nome.Port.CellsLen(work)) {
+                    int a = nome.Port.CellsAt(work, cl);
+                    ShSetMask(buf, ji, ShMaskGlobal() + ShMaskForAction(a));
+                }
+                ji += 1;
+            }
+        }
         int gsub = ShTable(b, ShTagGsub());
-        ShPlan(b, gsub, script, lang, want, plan);
+        if (script == ShTagArab()) {
+            ShPlanArabic(b, gsub, lang, want, plan);
+        } else {
+            ShPlan(b, gsub, script, lang, want, plan);
+        }
         ShApply(b, gsub, plan, buf);
         ShReverseSubst(b, gsub, plan, buf);
         int gn = ShBufferLen(buf);

@@ -387,8 +387,8 @@ func main() {
 		}{{"GSUB", gsub}, {"GPOS", gpos}} {
 			shape.ShPlan(blob, t.table, otScript(row.script), tag(row.lang),
 				want, plan)
-			for i := int32(0); i < port.CellsLen(plan); i++ {
-				idx := port.CellsAt(plan, i)
+			for i := int32(0); i < port.CellsLen(plan)/3; i++ {
+				idx := port.CellsAt(plan, i*3+1)
 				key := fmt.Sprintf("%s %d", t.name, idx)
 				if seen[key] {
 					continue

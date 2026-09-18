@@ -1,15 +1,16 @@
 # Shaping
 
 Characters to glyphs, glyphs to positions, and both back to the text they
-came from. P3.9a, P3.9b and the cluster half of P3.9c.
+came from — for text where a letter's shape does not depend on its
+neighbours, and for text where it does. P3.9a through P3.9d.
 
-`bb shape` exits non-zero on any failure. **1,115,094 assertions**: both
+`bb shape` exits non-zero on any failure. **1,115,164 assertions**: both
 columns of the shaper's property table against the UCD for every one of the
-1,114,112 code points, and 949 cases shaped twice — once by nome and once by
+1,114,112 code points, and 1019 cases shaped twice — once by nome and once by
 `hb-shape` — whose **glyphs, clusters, advances and offsets** must all be
 equal, five numbers a glyph.
 
-Three fonts, all committed with the repository because TESTING.md requires a
+Five fonts, all committed with the repository because TESTING.md requires a
 corpus to bundle its fonts, and the corpus switches between them with an
 `@font` line:
 
@@ -18,6 +19,8 @@ corpus to bundle its fonts, and the corpus switches between them with an
 | `LiberationSansBold.ttf` | real text — ligatures, kerning, mark attachment, Hebrew |
 | `SubsetLatin.ttf` | a repertoire with **holes**, so the rules that ask the font what it has can fail |
 | `LookupsLatin.ttf` | the lookup **types** no Latin font uses |
+| `NotoSansArabicSubset.ttf` | a **joining** script, which no Latin font can be |
+| `JoinOrderArabic.ttf` | the same font with its lookups **out of feature order** |
 
 The oracle is `hb-shape` 14.3.1.
 
@@ -172,12 +175,14 @@ backwards it is short by everything from the glyph after the base up to the
 mark itself. Getting this wrong puts a Hebrew point a whole letter to the
 left, which is how it was found.
 
-## Fifty-eight mutations, and what no font here can reach
+## Fifty-five mutations, and what no font here can reach
 
 Each mutation is a single edit to `kin/shape.kin` or `kin/igtable.kin`, run
-against the whole gate. Fifty-one of fifty-eight are caught. The seven that
-survive are worth listing, because **every one of them names a thing this font or this corpus
-cannot express** — which is a sharper statement of the limits than prose.
+against the whole gate: forty-five over the shaper the four Latin and Hebrew
+fonts reach, and ten more over the joining shaper. Forty-seven of fifty-five
+are caught. The eight that survive are worth listing, because **every one of
+them names a thing this font or this corpus cannot express** — which is a
+sharper statement of the limits than prose.
 
 | # | mutation | why it survives |
 | --- | --- | --- |
@@ -188,6 +193,7 @@ cannot express** — which is a sharper statement of the limits than prose.
 | M20 | an extension subtable is taken at face value | the font has no type 7 lookup |
 | M29 | the mark attachment class filter is ignored | the lookups' own coverages already exclude the other class |
 | M37 | a class pair table is indexed by the wrong stride | the font kerns by glyph pairs, never by classes |
+| A7 | the seven joining features share one stage | no corpus font makes one joining feature's output the input of another's — that is what Syriac's `fin2` and `fin3` are for |
 
 Two more used to be on that list and are not: the font-aware half of
 normalization — decompose only what the font lacks, compose only what it has —
@@ -219,6 +225,66 @@ building a font that could express them at all:
 * **A ligature merges the clusters of everything that shared one with its
   last component.** `05D0 05DC 05BC` with `+dlig` on: the dagesh sits on the
   lamed, the ligature swallows the lamed, and the dagesh has to come with it.
+
+## A joining script is a different shape of plan, not more features
+
+Arabic is the default shaper's opposite. A letter's form depends on its
+neighbours: `init` must reach the first letter of a word, `fina` the last,
+`medi` the ones between, and `isol` the ones that join nothing — and a plan
+that runs every lookup over every glyph cannot say any of that.
+
+So a plan stopped being a list of lookups and became a list of **(stage,
+lookup, mask)**.
+
+**The mask is which glyphs a lookup may touch.** Each of the seven joining
+features gets a bit of its own; the joining state machine gives each letter
+exactly one of them; a lookup runs at a glyph only where the two masks meet.
+For every other script every mask is 1 and nothing changes — which is how the
+refactor landed without moving a single existing answer.
+
+**The stage is a barrier.** HarfBuzz puts a pause after each of the seven,
+meaning *apply everything so far before starting the next*, so the order is by
+stage first and by lookup index only within one. Sorting every lookup together
+gives the right answer for a font whose lookups happen to be in feature order
+and the wrong one for any other.
+
+Every real font is in feature order, Noto included — so that sentence was
+unfalsifiable and a mutation that sorted the plan by lookup index alone walked
+through 984 cases. `JoinOrderArabic.ttf` is the same font with its `rlig`
+lookups moved in front of the joining ones and every reference remapped:
+**HarfBuzz's answers do not change**, because HarfBuzz goes by stages, so the
+35 cases are repeated verbatim and the mutation now turns all of them red.
+
+kin has no bitwise operators, so `sh-mask-match` is eight comparisons rather
+than one instruction — and because the masks are sums of distinct powers of
+two, adding them is the same as or-ing them.
+
+## The joining types, and the default that is prose again
+
+`ArabicShaping.txt` gives five joining types — U joins nothing, R joins to its
+right, L to its left, D to both, C causes joining without having forms of its
+own — and T, transparent: a mark that neither joins nor interrupts a join
+across it. The state machine is HarfBuzz's seven-state table, transcribed,
+with two extra columns for the Syriac joining *groups* ALAPH and DALATH RISH,
+whose behaviour no joining type describes.
+
+The defaults are in the prose, and this time they are not a range:
+
+> Those that are not explicitly listed and that are of General_Category Mn,
+> Me, or Cf are Joining_Type=T. All others not explicitly listed are
+> Joining_Type=U.
+
+2,251 code points get T that way. A shaper that forgot it would let a
+combining mark break a join — the difference between Arabic text and a row of
+isolated letters — so the generator resolves the rule rather than leaving it
+to the reader.
+
+Two details worth keeping. **C takes D's column**: a tatweel or a zero-width
+joiner joins on both sides, which is what D means, and having no forms of its
+own is the font's business rather than the state machine's. And **each entry
+rewrites the previous glyph as well as the current one**, which is the whole
+reason a state machine is needed: a letter is only *initial* once you have
+seen what follows it.
 
 ## One hb-shape per group, not per case
 

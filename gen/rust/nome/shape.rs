@@ -3,6 +3,7 @@
 
 use crate::nome::cmap::*;
 use crate::nome::igtable::*;
+use crate::nome::jntable::*;
 use crate::nome::metrics::*;
 use crate::nome::normalize::*;
 
@@ -88,6 +89,624 @@ pub fn sh_table(b: &[u8], tag: i32) -> i32 {
     // A table's offset, or -1.
     return table_offset(b, tag);
 }
+pub fn sh_mask_global() -> i32 {
+    return 1;
+}
+pub(crate) fn sh_mask_for_action(action: i32) -> i32 {
+    // The bit for one of the seven joining features, or none for a
+    // glyph that is not part of a join. HarfBuzz's action order is
+    // isol, fina, fin2, fin3, medi, med2, init, none.
+    if action >= 7 {
+        return 0;
+    }
+    let mut bit: i32 = 2;
+    let mut i: i32 = 0;
+    while i < action {
+        bit *= 2;
+        i += 1;
+    }
+    return bit;
+}
+pub fn sh_mask_match(lookup_mask: i32, glyph_mask: i32) -> i32 {
+    // Do a lookup's mask and a glyph's have a bit in common? kin has no
+    // bitwise operators and there are only eight bits, so the test is
+    // eight comparisons rather than one instruction -- and the masks
+    // are sums of distinct powers of two, so adding them is the same as
+    // or-ing them.
+    let mut bit: i32 = 1;
+    let mut hit: i32 = 0;
+    while bit <= 128 {
+        if sh_bit(lookup_mask, bit) == 1 {
+            if sh_bit(glyph_mask, bit) == 1 {
+                hit = 1;
+            }
+        }
+        bit *= 2;
+    }
+    return hit;
+}
+pub(crate) fn sh_find_feature(b: &[u8], tbl: i32, ls: i32, tag: i32) -> i32 {
+    // The feature index a language system gives this tag, or -1.
+    // 
+    // THE FIRST MATCH WINS, which is not an optimisation: a font with
+    // two features of the same tag in one language system has a second
+    // one nothing will ever reach, and a reader that collected both
+    // would apply lookups HarfBuzz does not.
+    let fl: i32 = tbl + crate::port::blob_u16(b, tbl + 6);
+    let n: i32 = crate::port::blob_u16(b, ls + 4);
+    let mut i: i32 = 0;
+    let mut found: i32 = -1;
+    while i < n {
+        if found == -1 {
+            let idx: i32 = crate::port::blob_u16(b, (ls + 6) + (i * 2));
+            if sh_u32(b, (fl + 2) + (idx * 6)) == tag {
+                found = idx;
+            }
+        }
+        i += 1;
+    }
+    return found;
+}
+pub(crate) fn sh_add_staged(b: &[u8], tbl: i32, ls: i32, tag: i32, stage: i32, mask: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // One feature's lookups, at one stage and with one mask. A lookup
+    // two features name at the same stage gets BOTH masks, which is how
+    // a font can share one lookup between `medi` and `fina`.
+    let idx: i32 = sh_find_feature(b, tbl, ls, tag);
+    if idx < 0 {
+        return 0;
+    }
+    let fl: i32 = tbl + crate::port::blob_u16(b, tbl + 6);
+    let ft: i32 = fl + crate::port::blob_u16(b, ((fl + 2) + (idx * 6)) + 4);
+    let n: i32 = crate::port::blob_u16(b, ft + 2);
+    let mut i: i32 = 0;
+    while i < n {
+        let lk: i32 = crate::port::blob_u16(b, (ft + 4) + (i * 2));
+        let rows: i32 = crate::port::cells_len(out) / 3;
+        let mut seen: i32 = -1;
+        let mut r: i32 = 0;
+        while r < rows {
+            if seen == -1 {
+                if crate::port::cells_at(out, r * 3) == stage {
+                    if crate::port::cells_at(out, (r * 3) + 1) == lk {
+                        seen = r;
+                    }
+                }
+            }
+            r += 1;
+        }
+        if seen >= 0 {
+            let had: i32 = crate::port::cells_at(out, (seen * 3) + 2);
+            if sh_mask_match(had, mask) == 0 {
+                crate::port::cells_set(out, (seen * 3) + 2, had + mask);
+            }
+        } else {
+            crate::port::cells_push(out, stage);
+            crate::port::cells_push(out, lk);
+            crate::port::cells_push(out, mask);
+        }
+        i += 1;
+    }
+    return 0;
+}
+pub(crate) fn sh_sort_plan(mut out: &mut crate::port::Cells) -> i32 {
+    // By stage, then by lookup index -- an insertion sort over triples.
+    let n: i32 = crate::port::cells_len(out) / 3;
+    let mut i: i32 = 1;
+    while i < n {
+        let sv: i32 = crate::port::cells_at(out, i * 3);
+        let lv: i32 = crate::port::cells_at(out, (i * 3) + 1);
+        let mv: i32 = crate::port::cells_at(out, (i * 3) + 2);
+        let mut j: i32 = i;
+        let mut going: i32 = 1;
+        while going == 1 {
+            if j == 0 {
+                going = 0;
+            } else {
+                let ps: i32 = crate::port::cells_at(out, (j - 1) * 3);
+                let pl: i32 = crate::port::cells_at(out, ((j - 1) * 3) + 1);
+                let mut after: i32 = 0;
+                if ps > sv {
+                    after = 1;
+                }
+                if ps == sv {
+                    if pl > lv {
+                        after = 1;
+                    }
+                }
+                if after == 1 {
+                    let pm: i32 = crate::port::cells_at(out, ((j - 1) * 3) + 2);
+                    crate::port::cells_set(out, j * 3, ps);
+                    crate::port::cells_set(out, (j * 3) + 1, pl);
+                    crate::port::cells_set(out, (j * 3) + 2, pm);
+                    j -= 1;
+                } else {
+                    going = 0;
+                }
+            }
+        }
+        crate::port::cells_set(out, j * 3, sv);
+        crate::port::cells_set(out, (j * 3) + 1, lv);
+        crate::port::cells_set(out, (j * 3) + 2, mv);
+        i += 1;
+    }
+    return 0;
+}
+pub fn sh_joining(cp: i32) -> i32 {
+    // The joining type: 0 U, 1 R, 2 D, 3 C, 4 L, 5 T, 6 ALAPH,
+    // 7 DALATH RISH.
+    let mut lo: i32 = 0;
+    let mut hi: i32 = 534 - 1;
+    let mut found: i32 = 0;
+    while lo <= hi {
+        let mid: i32 = lo + ((hi - lo) / 2);
+        let first: i32 = JN_RANGES[(mid * 3 + 0) as usize];
+        let last: i32 = JN_RANGES[(mid * 3 + 1) as usize];
+        if cp < first {
+            hi = mid - 1;
+        } else if cp > last {
+            lo = mid + 1;
+        } else {
+            found = JN_RANGES[(mid * 3 + 2) as usize];
+            lo = hi + 1;
+        }
+    }
+    return found;
+}
+pub(crate) fn sh_join_column(jt: i32) -> i32 {
+    // The state table's columns are U, L, R, D, ALAPH, DALATH RISH --
+    // and C, the join-causing type, takes D's column: a tatweel or a
+    // zero-width joiner joins on both sides, which is what D means, and
+    // having no forms of its own is the font's business rather than the
+    // state machine's. A transparent character never reaches here.
+    if jt == 0 {
+        return 0;
+    }
+    if jt == 4 {
+        return 1;
+    }
+    if jt == 1 {
+        return 2;
+    }
+    if jt == 2 {
+        return 3;
+    }
+    if jt == 3 {
+        return 3;
+    }
+    if jt == 6 {
+        return 4;
+    }
+    if jt == 7 {
+        return 5;
+    }
+    return 0;
+}
+pub(crate) fn sh_join_entry(state: i32, col: i32, field: i32) -> i32 {
+    // HarfBuzz's `arabic_state_table`, transcribed. `field` 0 is what
+    // the PREVIOUS glyph becomes, 1 is what this one becomes, and 2 is
+    // the next state. 7 means `none`.
+    // 
+    // The states, in HarfBuzz's words: 0 the previous was U and not
+    // willing to join; 1 it was R or an isolated ALAPH; 2 it was D or L
+    // in isolated form and willing to join; 3 it was D in final form
+    // and willing to join; 4 it was a final ALAPH; 5 it was a FIN2 or
+    // FIN3 ALAPH; 6 it was DALATH or RISH.
+    let i: i32 = (((state * 6) + col) * 3) + field;
+    if i == 0 {
+        return 7;
+    }
+    if i == 1 {
+        return 7;
+    }
+    if i == 2 {
+        return 0;
+    }
+    if i == 3 {
+        return 7;
+    }
+    if i == 4 {
+        return 0;
+    }
+    if i == 5 {
+        return 2;
+    }
+    if i == 6 {
+        return 7;
+    }
+    if i == 7 {
+        return 0;
+    }
+    if i == 8 {
+        return 1;
+    }
+    if i == 9 {
+        return 7;
+    }
+    if i == 10 {
+        return 0;
+    }
+    if i == 11 {
+        return 2;
+    }
+    if i == 12 {
+        return 7;
+    }
+    if i == 13 {
+        return 0;
+    }
+    if i == 14 {
+        return 1;
+    }
+    if i == 15 {
+        return 7;
+    }
+    if i == 16 {
+        return 0;
+    }
+    if i == 17 {
+        return 6;
+    }
+    if i == 18 {
+        return 7;
+    }
+    if i == 19 {
+        return 7;
+    }
+    if i == 20 {
+        return 0;
+    }
+    if i == 21 {
+        return 7;
+    }
+    if i == 22 {
+        return 0;
+    }
+    if i == 23 {
+        return 2;
+    }
+    if i == 24 {
+        return 7;
+    }
+    if i == 25 {
+        return 0;
+    }
+    if i == 26 {
+        return 1;
+    }
+    if i == 27 {
+        return 7;
+    }
+    if i == 28 {
+        return 0;
+    }
+    if i == 29 {
+        return 2;
+    }
+    if i == 30 {
+        return 7;
+    }
+    if i == 31 {
+        return 0;
+    }
+    if i == 32 {
+        return 1;
+    }
+    if i == 33 {
+        return 7;
+    }
+    if i == 34 {
+        return 0;
+    }
+    if i == 35 {
+        return 6;
+    }
+    if i == 36 {
+        return 7;
+    }
+    if i == 37 {
+        return 7;
+    }
+    if i == 38 {
+        return 0;
+    }
+    if i == 39 {
+        return 7;
+    }
+    if i == 40 {
+        return 0;
+    }
+    if i == 41 {
+        return 2;
+    }
+    if i == 42 {
+        return 6;
+    }
+    if i == 43 {
+        return 1;
+    }
+    if i == 44 {
+        return 1;
+    }
+    if i == 45 {
+        return 6;
+    }
+    if i == 46 {
+        return 1;
+    }
+    if i == 47 {
+        return 3;
+    }
+    if i == 48 {
+        return 6;
+    }
+    if i == 49 {
+        return 1;
+    }
+    if i == 50 {
+        return 4;
+    }
+    if i == 51 {
+        return 6;
+    }
+    if i == 52 {
+        return 1;
+    }
+    if i == 53 {
+        return 6;
+    }
+    if i == 54 {
+        return 7;
+    }
+    if i == 55 {
+        return 7;
+    }
+    if i == 56 {
+        return 0;
+    }
+    if i == 57 {
+        return 7;
+    }
+    if i == 58 {
+        return 0;
+    }
+    if i == 59 {
+        return 2;
+    }
+    if i == 60 {
+        return 4;
+    }
+    if i == 61 {
+        return 1;
+    }
+    if i == 62 {
+        return 1;
+    }
+    if i == 63 {
+        return 4;
+    }
+    if i == 64 {
+        return 1;
+    }
+    if i == 65 {
+        return 3;
+    }
+    if i == 66 {
+        return 4;
+    }
+    if i == 67 {
+        return 1;
+    }
+    if i == 68 {
+        return 4;
+    }
+    if i == 69 {
+        return 4;
+    }
+    if i == 70 {
+        return 1;
+    }
+    if i == 71 {
+        return 6;
+    }
+    if i == 72 {
+        return 7;
+    }
+    if i == 73 {
+        return 7;
+    }
+    if i == 74 {
+        return 0;
+    }
+    if i == 75 {
+        return 7;
+    }
+    if i == 76 {
+        return 0;
+    }
+    if i == 77 {
+        return 2;
+    }
+    if i == 78 {
+        return 5;
+    }
+    if i == 79 {
+        return 0;
+    }
+    if i == 80 {
+        return 1;
+    }
+    if i == 81 {
+        return 5;
+    }
+    if i == 82 {
+        return 0;
+    }
+    if i == 83 {
+        return 2;
+    }
+    if i == 84 {
+        return 5;
+    }
+    if i == 85 {
+        return 2;
+    }
+    if i == 86 {
+        return 5;
+    }
+    if i == 87 {
+        return 5;
+    }
+    if i == 88 {
+        return 0;
+    }
+    if i == 89 {
+        return 6;
+    }
+    if i == 90 {
+        return 7;
+    }
+    if i == 91 {
+        return 7;
+    }
+    if i == 92 {
+        return 0;
+    }
+    if i == 93 {
+        return 7;
+    }
+    if i == 94 {
+        return 0;
+    }
+    if i == 95 {
+        return 2;
+    }
+    if i == 96 {
+        return 0;
+    }
+    if i == 97 {
+        return 0;
+    }
+    if i == 98 {
+        return 1;
+    }
+    if i == 99 {
+        return 0;
+    }
+    if i == 100 {
+        return 0;
+    }
+    if i == 101 {
+        return 2;
+    }
+    if i == 102 {
+        return 0;
+    }
+    if i == 103 {
+        return 2;
+    }
+    if i == 104 {
+        return 5;
+    }
+    if i == 105 {
+        return 0;
+    }
+    if i == 106 {
+        return 0;
+    }
+    if i == 107 {
+        return 6;
+    }
+    if i == 108 {
+        return 7;
+    }
+    if i == 109 {
+        return 7;
+    }
+    if i == 110 {
+        return 0;
+    }
+    if i == 111 {
+        return 7;
+    }
+    if i == 112 {
+        return 0;
+    }
+    if i == 113 {
+        return 2;
+    }
+    if i == 114 {
+        return 7;
+    }
+    if i == 115 {
+        return 0;
+    }
+    if i == 116 {
+        return 1;
+    }
+    if i == 117 {
+        return 7;
+    }
+    if i == 118 {
+        return 0;
+    }
+    if i == 119 {
+        return 2;
+    }
+    if i == 120 {
+        return 7;
+    }
+    if i == 121 {
+        return 3;
+    }
+    if i == 122 {
+        return 5;
+    }
+    if i == 123 {
+        return 7;
+    }
+    if i == 124 {
+        return 0;
+    }
+    if i == 125 {
+        return 6;
+    }
+    return 7;
+}
+pub fn sh_arabic_joining(cps: &mut crate::port::Cells, mut actions: &mut crate::port::Cells) -> i32 {
+    // One joining action per character: which of the seven forms it
+    // takes, or 7 for none. A transparent character -- a mark -- takes
+    // none and does not advance the machine, which is what lets a
+    // vowel sit between two letters without breaking their join.
+    let n: i32 = crate::port::cells_len(cps);
+    let mut i: i32 = 0;
+    crate::port::cells_drop(actions, 0);
+    while i < n {
+        crate::port::cells_push(actions, 7);
+        i += 1;
+    }
+    let mut state: i32 = 0;
+    let mut prev: i32 = -1;
+    let mut k: i32 = 0;
+    while k < n {
+        let jt: i32 = sh_joining(crate::port::cells_at(cps, k));
+        if jt != 5 {
+            let col: i32 = sh_join_column(jt);
+            let pa: i32 = sh_join_entry(state, col, 0);
+            let ca: i32 = sh_join_entry(state, col, 1);
+            let nx: i32 = sh_join_entry(state, col, 2);
+            if pa != 7 {
+                if prev >= 0 {
+                    crate::port::cells_set(actions, prev, pa);
+                }
+            }
+            crate::port::cells_set(actions, k, ca);
+            prev = k;
+            state = nx;
+        }
+        k += 1;
+    }
+    return 0;
+}
 pub(crate) fn sh_script_table(b: &[u8], tbl: i32, script: i32) -> i32 {
     // The Script table for a tag, falling back to `DFLT` -- which is
     // what a font uses to say `everything else`. A font with neither is
@@ -153,17 +772,22 @@ pub(crate) fn sh_wanted(want: &mut crate::port::Cells, tag: i32) -> i32 {
 pub(crate) fn sh_push_once(mut out: &mut crate::port::Cells, v: i32) -> i32 {
     // A lookup may be named by more than one feature and must still run
     // once. The list is small, so the test is linear.
-    let n: i32 = crate::port::cells_len(out);
+    // 
+    // Stage 0 and the global mask, which is what the default shaper
+    // wants for everything.
+    let n: i32 = crate::port::cells_len(out) / 3;
     let mut i: i32 = 0;
     let mut seen: i32 = 0;
     while i < n {
-        if crate::port::cells_at(out, i) == v {
+        if crate::port::cells_at(out, (i * 3) + 1) == v {
             seen = 1;
         }
         i += 1;
     }
     if seen == 0 {
+        crate::port::cells_push(out, 0);
         crate::port::cells_push(out, v);
+        crate::port::cells_push(out, 1);
     }
     return 0;
 }
@@ -190,37 +814,24 @@ pub(crate) fn sh_add_feature(b: &[u8], tbl: i32, index: i32, want: &mut crate::p
     }
     return 0;
 }
-pub(crate) fn sh_sort(mut out: &mut crate::port::Cells) -> i32 {
-    // Lookups run in INDEX order, not in the order the features name
-    // them -- which is the one thing about the plan that is stated
-    // outright in the OpenType specification.
-    let n: i32 = crate::port::cells_len(out);
-    let mut i: i32 = 1;
-    while i < n {
-        let v: i32 = crate::port::cells_at(out, i);
-        let mut j: i32 = i;
-        let mut going: i32 = 1;
-        while going == 1 {
-            if j == 0 {
-                going = 0;
-            } else {
-                let p: i32 = crate::port::cells_at(out, j - 1);
-                if p > v {
-                    crate::port::cells_set(out, j, p);
-                    j -= 1;
-                } else {
-                    going = 0;
-                }
-            }
-        }
-        crate::port::cells_set(out, j, v);
-        i += 1;
-    }
-    return 0;
+pub(crate) fn sh_plan_len(plan: &mut crate::port::Cells) -> i32 {
+    return crate::port::cells_len(plan) / 3;
+}
+pub(crate) fn sh_plan_lookup(plan: &mut crate::port::Cells, i: i32) -> i32 {
+    return crate::port::cells_at(plan, (i * 3) + 1);
+}
+pub(crate) fn sh_plan_mask(plan: &mut crate::port::Cells, i: i32) -> i32 {
+    return crate::port::cells_at(plan, (i * 3) + 2);
 }
 pub fn sh_plan(b: &[u8], tbl: i32, script: i32, lang: i32, want: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
-    // The ordered lookup indices a script, a language and a set of
-    // feature tags select from one of GSUB and GPOS.
+    // The plan for a script, a language and a set of feature tags, as
+    // (stage, lookup, mask) triples.
+    // 
+    // THE DEFAULT SHAPER HAS ONE STAGE AND ONE MASK. It asks for a set
+    // of features and applies every lookup they name to every glyph, in
+    // index order, which is what `sh-sort-plan` leaves. A joining
+    // script needs both fields and `sh-plan-arabic` is where they earn
+    // their keep.
     crate::port::cells_drop(out, 0);
     if tbl < 0 {
         return 0;
@@ -244,71 +855,157 @@ pub fn sh_plan(b: &[u8], tbl: i32, script: i32, lang: i32, want: &mut crate::por
         sh_add_feature(b, tbl, idx, want, out, 0);
         i += 1;
     }
-    sh_sort(out);
+    sh_sort_plan(out);
+    return 0;
+}
+pub fn sh_tag_arab() -> i32 {
+    return 1634885986;
+}
+pub(crate) fn sh_add_common(b: &[u8], tbl: i32, ls: i32, tag: i32, stage: i32, want: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    // A feature the CALLER asked for, at the last stage. The joining
+    // features are the shaper's own and go in whatever the caller
+    // wants; `kern` and its relatives are the caller's to turn off.
+    if sh_wanted(want, tag) == 1 {
+        sh_add_staged(b, tbl, ls, tag, stage, sh_mask_global(), out);
+    }
+    return 0;
+}
+pub fn sh_plan_arabic(b: &[u8], tbl: i32, lang: i32, want: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    // The GSUB plan for a joining script, which is not the default
+    // shaper's plan with extra features in it -- it is the same
+    // features in a different SHAPE.
+    // 
+    // EACH OF THE SEVEN JOINING FEATURES GETS A STAGE AND A MASK OF ITS
+    // OWN. The mask is why `init` reaches the first letter of a word
+    // and nothing else; the stage is why `isol` has finished before
+    // `fina` starts. HarfBuzz puts a pause after each of them, and a
+    // pause is a barrier -- sorting all the lookups together gives the
+    // right answer for a font whose lookups happen to be in feature
+    // order and the wrong one for any other.
+    // 
+    // `stch`, the Syriac abbreviation mark, and `mset` are named here
+    // and not implemented: this reads the features a font offers rather
+    // than inventing them, so a font without them costs one search.
+    crate::port::cells_drop(out, 0);
+    if tbl < 0 {
+        return 0;
+    }
+    let st: i32 = sh_script_table(b, tbl, sh_tag_arab());
+    if st < 0 {
+        return 0;
+    }
+    let ls: i32 = sh_langsys(b, st, lang);
+    if ls < 0 {
+        return 0;
+    }
+    let req: i32 = crate::port::blob_u16(b, ls + 2);
+    if req != 65535 {
+        sh_add_feature(b, tbl, req, want, out, 1);
+    }
+    sh_add_staged(b, tbl, ls, 1920365166, 0, sh_mask_global(), out);
+    sh_add_staged(b, tbl, ls, 1920232545, 1, sh_mask_global(), out);
+    sh_add_staged(b, tbl, ls, 1920232557, 1, sh_mask_global(), out);
+    sh_add_staged(b, tbl, ls, 1937007464, 1, sh_mask_global(), out);
+    sh_add_staged(b, tbl, ls, 1667460464, 2, sh_mask_global(), out);
+    sh_add_staged(b, tbl, ls, 1819239276, 2, sh_mask_global(), out);
+    sh_add_staged(b, tbl, ls, 1769172844, 3, sh_mask_for_action(0), out);
+    sh_add_staged(b, tbl, ls, 1718185569, 4, sh_mask_for_action(1), out);
+    sh_add_staged(b, tbl, ls, 1718185522, 5, sh_mask_for_action(2), out);
+    sh_add_staged(b, tbl, ls, 1718185523, 6, sh_mask_for_action(3), out);
+    sh_add_staged(b, tbl, ls, 1835361385, 7, sh_mask_for_action(4), out);
+    sh_add_staged(b, tbl, ls, 1835361330, 8, sh_mask_for_action(5), out);
+    sh_add_staged(b, tbl, ls, 1768843636, 9, sh_mask_for_action(6), out);
+    sh_add_staged(b, tbl, ls, 1919707495, 10, sh_mask_global(), out);
+    sh_add_staged(b, tbl, ls, 1919118452, 11, sh_mask_global(), out);
+    sh_add_staged(b, tbl, ls, 1667329140, 11, sh_mask_global(), out);
+    sh_add_staged(b, tbl, ls, 1836279156, 12, sh_mask_global(), out);
+    sh_add_common(b, tbl, ls, 1633842797, 12, want, out);
+    sh_add_common(b, tbl, ls, 1651275629, 12, want, out);
+    sh_add_common(b, tbl, ls, 1835102827, 12, want, out);
+    sh_add_common(b, tbl, ls, 1835756907, 12, want, out);
+    sh_add_common(b, tbl, ls, 1668049255, 12, want, out);
+    sh_add_common(b, tbl, ls, 1668641395, 12, want, out);
+    sh_add_common(b, tbl, ls, 1684632436, 12, want, out);
+    sh_add_common(b, tbl, ls, 1801810542, 12, want, out);
+    sh_add_common(b, tbl, ls, 1818847073, 12, want, out);
+    sh_add_common(b, tbl, ls, 1684826471, 12, want, out);
+    sh_sort_plan(out);
     return 0;
 }
 pub fn sh_buffer_len(buf: &mut crate::port::Cells) -> i32 {
-    return crate::port::cells_len(buf) / 10;
+    return crate::port::cells_len(buf) / 11;
 }
 pub fn sh_glyph_at(buf: &mut crate::port::Cells, i: i32) -> i32 {
-    return crate::port::cells_at(buf, i * 10);
+    return crate::port::cells_at(buf, i * 11);
 }
 pub fn sh_cluster_at(buf: &mut crate::port::Cells, i: i32) -> i32 {
-    return crate::port::cells_at(buf, (i * 10) + 1);
+    return crate::port::cells_at(buf, (i * 11) + 1);
 }
 pub fn sh_hidden_at(buf: &mut crate::port::Cells, i: i32) -> i32 {
     // 1 when the character this glyph came from was
     // Default_Ignorable_Code_Point and the shaper must not draw it.
-    return crate::port::cells_at(buf, (i * 10) + 2);
+    return crate::port::cells_at(buf, (i * 11) + 2);
 }
 pub fn sh_advance_at(buf: &mut crate::port::Cells, i: i32) -> i32 {
-    return crate::port::cells_at(buf, (i * 10) + 3);
+    return crate::port::cells_at(buf, (i * 11) + 3);
 }
 pub fn sh_x_offset_at(buf: &mut crate::port::Cells, i: i32) -> i32 {
-    return crate::port::cells_at(buf, (i * 10) + 4);
+    return crate::port::cells_at(buf, (i * 11) + 4);
 }
 pub fn sh_y_offset_at(buf: &mut crate::port::Cells, i: i32) -> i32 {
-    return crate::port::cells_at(buf, (i * 10) + 5);
+    return crate::port::cells_at(buf, (i * 11) + 5);
 }
 pub fn sh_attach_type(buf: &mut crate::port::Cells, i: i32) -> i32 {
     // 0 nothing, 1 a mark on what it hangs from, 2 a cursive join.
-    return crate::port::cells_at(buf, (i * 10) + 7);
+    return crate::port::cells_at(buf, (i * 11) + 7);
 }
 pub fn sh_lig_id(buf: &mut crate::port::Cells, i: i32) -> i32 {
     // Which ligature this glyph belongs to, or 0. A mark that was
     // SWALLOWED by a ligature keeps the id and the component number of
     // the place it was, which is the only way a later lookup can know
     // which half of an `fi` an accent belongs over.
-    return crate::port::cells_at(buf, (i * 10) + 8);
+    return crate::port::cells_at(buf, (i * 11) + 8);
 }
 pub fn sh_lig_comp(buf: &mut crate::port::Cells, i: i32) -> i32 {
-    return crate::port::cells_at(buf, (i * 10) + 9);
+    return crate::port::cells_at(buf, (i * 11) + 9);
+}
+pub fn sh_mask_at(buf: &mut crate::port::Cells, i: i32) -> i32 {
+    // WHICH FEATURES APPLY TO THIS GLYPH. For most text the answer is
+    // `all of them` and the mask is 1. A joining script is the reason
+    // the field exists: `init` must apply to the first letter of a word
+    // and `fina` to the last, and a lookup cannot be told that by a
+    // plan that runs every lookup over every glyph.
+    return crate::port::cells_at(buf, (i * 11) + 10);
 }
 pub fn sh_attached_to(buf: &mut crate::port::Cells, i: i32) -> i32 {
     // The glyph this one is attached to, or -1. A mark lookup records
     // it and the ANCHOR DIFFERENCE, and the offsets are added up at the
     // end -- because a mark on a mark on a base has to inherit both,
     // and the pen has moved in between.
-    return crate::port::cells_at(buf, (i * 10) + 6);
+    return crate::port::cells_at(buf, (i * 11) + 6);
 }
 pub(crate) fn sh_set_row(mut buf: &mut crate::port::Cells, i: i32, g: i32, cl: i32, h: i32, adv: i32, xo: i32, yo: i32) -> i32 {
     // Everything but the attachment, which only a mark lookup writes.
-    crate::port::cells_set(buf, i * 10, g);
-    crate::port::cells_set(buf, (i * 10) + 1, cl);
-    crate::port::cells_set(buf, (i * 10) + 2, h);
-    crate::port::cells_set(buf, (i * 10) + 3, adv);
-    crate::port::cells_set(buf, (i * 10) + 4, xo);
-    crate::port::cells_set(buf, (i * 10) + 5, yo);
+    crate::port::cells_set(buf, i * 11, g);
+    crate::port::cells_set(buf, (i * 11) + 1, cl);
+    crate::port::cells_set(buf, (i * 11) + 2, h);
+    crate::port::cells_set(buf, (i * 11) + 3, adv);
+    crate::port::cells_set(buf, (i * 11) + 4, xo);
+    crate::port::cells_set(buf, (i * 11) + 5, yo);
     return 0;
 }
 pub(crate) fn sh_set_attach(mut buf: &mut crate::port::Cells, i: i32, parent: i32, kind: i32) -> i32 {
-    crate::port::cells_set(buf, (i * 10) + 6, parent);
-    crate::port::cells_set(buf, (i * 10) + 7, kind);
+    crate::port::cells_set(buf, (i * 11) + 6, parent);
+    crate::port::cells_set(buf, (i * 11) + 7, kind);
     return 0;
 }
 pub(crate) fn sh_set_lig(mut buf: &mut crate::port::Cells, i: i32, id: i32, comp: i32) -> i32 {
-    crate::port::cells_set(buf, (i * 10) + 8, id);
-    crate::port::cells_set(buf, (i * 10) + 9, comp);
+    crate::port::cells_set(buf, (i * 11) + 8, id);
+    crate::port::cells_set(buf, (i * 11) + 9, comp);
+    return 0;
+}
+pub(crate) fn sh_set_mask(mut buf: &mut crate::port::Cells, i: i32, mask: i32) -> i32 {
+    crate::port::cells_set(buf, (i * 11) + 10, mask);
     return 0;
 }
 pub(crate) fn sh_props(cp: i32) -> i32 {
@@ -871,9 +1568,9 @@ pub(crate) fn sh_lookup_at(b: &[u8], tbl: i32, idx: i32) -> i32 {
 }
 pub(crate) fn sh_copy_row(mut buf: &mut crate::port::Cells, to: i32, from: i32) -> i32 {
     let mut f: i32 = 0;
-    while f < 10 {
-        let v: i32 = crate::port::cells_at(buf, (from * 10) + f);
-        crate::port::cells_set(buf, (to * 10) + f, v);
+    while f < 11 {
+        let v: i32 = crate::port::cells_at(buf, (from * 11) + f);
+        crate::port::cells_set(buf, (to * 11) + f, v);
         f += 1;
     }
     return 0;
@@ -920,7 +1617,7 @@ pub(crate) fn sh_merge_clusters(mut buf: &mut crate::port::Cells, from: i32, to:
     }
     i = start;
     while i < end {
-        crate::port::cells_set(buf, (i * 10) + 1, low);
+        crate::port::cells_set(buf, (i * 11) + 1, low);
         i += 1;
     }
     return 0;
@@ -973,7 +1670,7 @@ pub(crate) fn sh_ligature(b: &[u8], flags: i32, st: i32, mut buf: &mut crate::po
             }
             if ok == 1 {
                 sh_merge_clusters(buf, at, p + 1);
-                crate::port::cells_set(buf, at * 10, made);
+                crate::port::cells_set(buf, at * 11, made);
                 sh_set_lig(buf, at, at + 1, 0);
                 let mut src: i32 = at + 1;
                 let mut dst: i32 = at + 1;
@@ -996,7 +1693,7 @@ pub(crate) fn sh_ligature(b: &[u8], flags: i32, st: i32, mut buf: &mut crate::po
                     src += 1;
                     dst += 1;
                 }
-                crate::port::cells_drop(buf, dst * 10);
+                crate::port::cells_drop(buf, dst * 11);
                 took = 1;
             }
         }
@@ -1026,7 +1723,7 @@ pub(crate) fn sh_single_subst(b: &[u8], st: i32, mut buf: &mut crate::port::Cell
     if made < 0 {
         return 0;
     }
-    crate::port::cells_set(buf, at * 10, made);
+    crate::port::cells_set(buf, at * 11, made);
     return 1;
 }
 pub(crate) fn sh_alternate_subst(b: &[u8], st: i32, mut buf: &mut crate::port::Cells, at: i32) -> i32 {
@@ -1043,7 +1740,7 @@ pub(crate) fn sh_alternate_subst(b: &[u8], st: i32, mut buf: &mut crate::port::C
     if crate::port::blob_u16(b, set_off) == 0 {
         return 0;
     }
-    crate::port::cells_set(buf, at * 10, crate::port::blob_u16(b, set_off + 2));
+    crate::port::cells_set(buf, at * 11, crate::port::blob_u16(b, set_off + 2));
     return 1;
 }
 pub(crate) fn sh_multiple_subst(b: &[u8], st: i32, mut buf: &mut crate::port::Cells, at: i32) -> i32 {
@@ -1064,19 +1761,20 @@ pub(crate) fn sh_multiple_subst(b: &[u8], st: i32, mut buf: &mut crate::port::Ce
     let n: i32 = sh_buffer_len(buf);
     let cl: i32 = sh_cluster_at(buf, at);
     let h: i32 = sh_hidden_at(buf, at);
+    let msk: i32 = sh_mask_at(buf, at);
     if count == 0 {
         let mut gone: i32 = at + 1;
         while gone < n {
             sh_copy_row(buf, gone - 1, gone);
             gone += 1;
         }
-        crate::port::cells_drop(buf, (n - 1) * 10);
+        crate::port::cells_drop(buf, (n - 1) * 11);
         return 0;
     }
     let mut grow: i32 = 0;
     while grow < (count - 1) {
         let mut f: i32 = 0;
-        while f < 10 {
+        while f < 11 {
             crate::port::cells_push(buf, 0);
             f += 1;
         }
@@ -1093,6 +1791,7 @@ pub(crate) fn sh_multiple_subst(b: &[u8], st: i32, mut buf: &mut crate::port::Ce
         sh_set_row(buf, at + fill, g, cl, h, 0, 0, 0);
         sh_set_attach(buf, at + fill, -1, 0);
         sh_set_lig(buf, at + fill, 0, 0);
+        sh_set_mask(buf, at + fill, msk);
         fill += 1;
     }
     return count;
@@ -1318,15 +2017,19 @@ pub fn sh_apply(b: &[u8], tbl: i32, plan: &mut crate::port::Cells, mut buf: &mut
     // substitutes may make the buffer shorter, and the next lookup must
     // see the result of the last one over the WHOLE run rather than
     // over the tail of it.
-    let n: i32 = crate::port::cells_len(plan);
+    let n: i32 = sh_plan_len(plan);
     let mut i: i32 = 0;
     while i < n {
-        let idx: i32 = crate::port::cells_at(plan, i);
+        let idx: i32 = sh_plan_lookup(plan, i);
+        let mask: i32 = sh_plan_mask(plan, i);
         let lk: i32 = sh_lookup_at(b, tbl, idx);
         if crate::port::blob_u16(b, lk) != 8 {
             let mut at: i32 = 0;
             while at < sh_buffer_len(buf) {
-                let took: i32 = sh_apply_at(b, tbl, idx, buf, at);
+                let mut took: i32 = 0;
+                if sh_mask_match(mask, sh_mask_at(buf, at)) == 1 {
+                    took = sh_apply_at(b, tbl, idx, buf, at);
+                }
                 if took > 0 {
                     at += took;
                 } else {
@@ -1916,13 +2619,17 @@ pub fn sh_position(b: &[u8], plan: &mut crate::port::Cells, mut buf: &mut crate:
     if gpos < 0 {
         return 0;
     }
-    let n: i32 = crate::port::cells_len(plan);
+    let n: i32 = sh_plan_len(plan);
     let mut i: i32 = 0;
     while i < n {
-        let idx: i32 = crate::port::cells_at(plan, i);
+        let idx: i32 = sh_plan_lookup(plan, i);
+        let mask: i32 = sh_plan_mask(plan, i);
         let mut at: i32 = 0;
         while at < sh_buffer_len(buf) {
-            let took: i32 = sh_pos_at(b, gpos, idx, buf, at, rtl);
+            let mut took: i32 = 0;
+            if sh_mask_match(mask, sh_mask_at(buf, at)) == 1 {
+                took = sh_pos_at(b, gpos, idx, buf, at, rtl);
+            }
             if took > 0 {
                 at += took;
             } else {
@@ -2050,10 +2757,10 @@ pub fn sh_reverse_subst(b: &[u8], tbl: i32, plan: &mut crate::port::Cells, mut b
     // 
     // It also substitutes exactly one glyph, never a run, so the
     // backwards walk needs no bookkeeping beyond the index.
-    let n: i32 = crate::port::cells_len(plan);
+    let n: i32 = sh_plan_len(plan);
     let mut p: i32 = 0;
     while p < n {
-        let idx: i32 = crate::port::cells_at(plan, p);
+        let idx: i32 = sh_plan_lookup(plan, p);
         let lk: i32 = sh_lookup_at(b, tbl, idx);
         if crate::port::blob_u16(b, lk) == 8 {
             let subs: i32 = crate::port::blob_u16(b, lk + 4);
@@ -2097,7 +2804,7 @@ pub fn sh_reverse_subst(b: &[u8], tbl: i32, plan: &mut crate::port::Cells, mut b
                             }
                             if ok == 1 {
                                 let made: i32 = crate::port::blob_u16(b, (subst_off + 2) + (ci * 2));
-                                crate::port::cells_set(buf, at * 10, made);
+                                crate::port::cells_set(buf, at * 11, made);
                             }
                         }
                         at -= 1;
@@ -2144,7 +2851,7 @@ pub(crate) fn sh_hide(b: &[u8], mut buf: &mut crate::port::Cells) -> i32 {
         }
         i += 1;
     }
-    crate::port::cells_drop(buf, write * 10);
+    crate::port::cells_drop(buf, write * 11);
     return 0;
 }
 pub(crate) fn sh_reverse(mut buf: &mut crate::port::Cells) -> i32 {
@@ -2201,10 +2908,28 @@ pub fn sh_shape(b: &[u8], cps: &mut crate::port::Cells, script: i32, lang: i32, 
         crate::port::cells_push(buf, 0);
         crate::port::cells_push(buf, 0);
         crate::port::cells_push(buf, 0);
+        crate::port::cells_push(buf, 1);
         i += 1;
     }
+    if script == sh_tag_arab() {
+        sh_arabic_joining(cps, work);
+        let jn: i32 = sh_buffer_len(buf);
+        let mut ji: i32 = 0;
+        while ji < jn {
+            let cl: i32 = sh_cluster_at(buf, ji);
+            if cl < crate::port::cells_len(work) {
+                let a: i32 = crate::port::cells_at(work, cl);
+                sh_set_mask(buf, ji, sh_mask_global() + sh_mask_for_action(a));
+            }
+            ji += 1;
+        }
+    }
     let gsub: i32 = sh_table(b, sh_tag_gsub());
-    sh_plan(b, gsub, script, lang, want, plan);
+    if script == sh_tag_arab() {
+        sh_plan_arabic(b, gsub, lang, want, plan);
+    } else {
+        sh_plan(b, gsub, script, lang, want, plan);
+    }
     sh_apply(b, gsub, plan, buf);
     sh_reverse_subst(b, gsub, plan, buf);
     let gn: i32 = sh_buffer_len(buf);

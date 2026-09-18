@@ -6,6 +6,7 @@ package shape
 import (
 	"nome/cmap"
 	"nome/igtable"
+	"nome/jntable"
 	"nome/metrics"
 	"nome/normalize"
 	"nome/port"
@@ -109,6 +110,634 @@ func ShTable(b []byte, tag int32) int32 {
 	return cmap.TableOffset(b, tag)
 }
 
+func ShMaskGlobal() int32 {
+	return 1
+}
+
+func shMaskForAction(action int32) int32 {
+	// The bit for one of the seven joining features, or none for a
+	// glyph that is not part of a join. HarfBuzz's action order is
+	// isol, fina, fin2, fin3, medi, med2, init, none.
+	if action >= 7 {
+		return 0
+	}
+	var bit int32 = 2
+	var i int32 = 0
+	for i < action {
+		bit *= 2
+		i += 1
+	}
+	return bit
+}
+
+func ShMaskMatch(lookupMask int32, glyphMask int32) int32 {
+	// Do a lookup's mask and a glyph's have a bit in common? kin has no
+	// bitwise operators and there are only eight bits, so the test is
+	// eight comparisons rather than one instruction -- and the masks
+	// are sums of distinct powers of two, so adding them is the same as
+	// or-ing them.
+	var bit int32 = 1
+	var hit int32 = 0
+	for bit <= 128 {
+		if shBit(lookupMask, bit) == 1 {
+			if shBit(glyphMask, bit) == 1 {
+				hit = 1
+			}
+		}
+		bit *= 2
+	}
+	return hit
+}
+
+func shFindFeature(b []byte, tbl int32, ls int32, tag int32) int32 {
+	// The feature index a language system gives this tag, or -1.
+	//
+	// THE FIRST MATCH WINS, which is not an optimisation: a font with
+	// two features of the same tag in one language system has a second
+	// one nothing will ever reach, and a reader that collected both
+	// would apply lookups HarfBuzz does not.
+	var fl int32 = tbl + port.BlobU16(b, tbl+6)
+	var n int32 = port.BlobU16(b, ls+4)
+	var i int32 = 0
+	var found int32 = -1
+	for i < n {
+		if found == -1 {
+			var idx int32 = port.BlobU16(b, (ls+6)+(i*2))
+			if shU32(b, (fl+2)+(idx*6)) == tag {
+				found = idx
+			}
+		}
+		i += 1
+	}
+	return found
+}
+
+func shAddStaged(b []byte, tbl int32, ls int32, tag int32, stage int32, mask int32, out *port.Cells) int32 {
+	// One feature's lookups, at one stage and with one mask. A lookup
+	// two features name at the same stage gets BOTH masks, which is how
+	// a font can share one lookup between `medi` and `fina`.
+	var idx int32 = shFindFeature(b, tbl, ls, tag)
+	if idx < 0 {
+		return 0
+	}
+	var fl int32 = tbl + port.BlobU16(b, tbl+6)
+	var ft int32 = fl + port.BlobU16(b, ((fl+2)+(idx*6))+4)
+	var n int32 = port.BlobU16(b, ft+2)
+	var i int32 = 0
+	for i < n {
+		var lk int32 = port.BlobU16(b, (ft+4)+(i*2))
+		var rows int32 = port.CellsLen(out) / 3
+		var seen int32 = -1
+		var r int32 = 0
+		for r < rows {
+			if seen == -1 {
+				if port.CellsAt(out, r*3) == stage {
+					if port.CellsAt(out, (r*3)+1) == lk {
+						seen = r
+					}
+				}
+			}
+			r += 1
+		}
+		if seen >= 0 {
+			var had int32 = port.CellsAt(out, (seen*3)+2)
+			if ShMaskMatch(had, mask) == 0 {
+				port.CellsSet(out, (seen*3)+2, had+mask)
+			}
+		} else {
+			port.CellsPush(out, stage)
+			port.CellsPush(out, lk)
+			port.CellsPush(out, mask)
+		}
+		i += 1
+	}
+	return 0
+}
+
+func shSortPlan(out *port.Cells) int32 {
+	// By stage, then by lookup index -- an insertion sort over triples.
+	var n int32 = port.CellsLen(out) / 3
+	var i int32 = 1
+	for i < n {
+		var sv int32 = port.CellsAt(out, i*3)
+		var lv int32 = port.CellsAt(out, (i*3)+1)
+		var mv int32 = port.CellsAt(out, (i*3)+2)
+		var j int32 = i
+		var going int32 = 1
+		for going == 1 {
+			if j == 0 {
+				going = 0
+			} else {
+				var ps int32 = port.CellsAt(out, (j-1)*3)
+				var pl int32 = port.CellsAt(out, ((j-1)*3)+1)
+				var after int32 = 0
+				if ps > sv {
+					after = 1
+				}
+				if ps == sv {
+					if pl > lv {
+						after = 1
+					}
+				}
+				if after == 1 {
+					var pm int32 = port.CellsAt(out, ((j-1)*3)+2)
+					port.CellsSet(out, j*3, ps)
+					port.CellsSet(out, (j*3)+1, pl)
+					port.CellsSet(out, (j*3)+2, pm)
+					j -= 1
+				} else {
+					going = 0
+				}
+			}
+		}
+		port.CellsSet(out, j*3, sv)
+		port.CellsSet(out, (j*3)+1, lv)
+		port.CellsSet(out, (j*3)+2, mv)
+		i += 1
+	}
+	return 0
+}
+
+func ShJoining(cp int32) int32 {
+	// The joining type: 0 U, 1 R, 2 D, 3 C, 4 L, 5 T, 6 ALAPH,
+	// 7 DALATH RISH.
+	var lo int32 = 0
+	var hi int32 = 534 - 1
+	var found int32 = 0
+	for lo <= hi {
+		var mid int32 = lo + ((hi - lo) / 2)
+		var first int32 = jntable.JnRanges[mid*3+0]
+		var last int32 = jntable.JnRanges[mid*3+1]
+		if cp < first {
+			hi = mid - 1
+		} else if cp > last {
+			lo = mid + 1
+		} else {
+			found = jntable.JnRanges[mid*3+2]
+			lo = hi + 1
+		}
+	}
+	return found
+}
+
+func shJoinColumn(jt int32) int32 {
+	// The state table's columns are U, L, R, D, ALAPH, DALATH RISH --
+	// and C, the join-causing type, takes D's column: a tatweel or a
+	// zero-width joiner joins on both sides, which is what D means, and
+	// having no forms of its own is the font's business rather than the
+	// state machine's. A transparent character never reaches here.
+	if jt == 0 {
+		return 0
+	}
+	if jt == 4 {
+		return 1
+	}
+	if jt == 1 {
+		return 2
+	}
+	if jt == 2 {
+		return 3
+	}
+	if jt == 3 {
+		return 3
+	}
+	if jt == 6 {
+		return 4
+	}
+	if jt == 7 {
+		return 5
+	}
+	return 0
+}
+
+func shJoinEntry(state int32, col int32, field int32) int32 {
+	// HarfBuzz's `arabic_state_table`, transcribed. `field` 0 is what
+	// the PREVIOUS glyph becomes, 1 is what this one becomes, and 2 is
+	// the next state. 7 means `none`.
+	//
+	// The states, in HarfBuzz's words: 0 the previous was U and not
+	// willing to join; 1 it was R or an isolated ALAPH; 2 it was D or L
+	// in isolated form and willing to join; 3 it was D in final form
+	// and willing to join; 4 it was a final ALAPH; 5 it was a FIN2 or
+	// FIN3 ALAPH; 6 it was DALATH or RISH.
+	var i int32 = (((state * 6) + col) * 3) + field
+	if i == 0 {
+		return 7
+	}
+	if i == 1 {
+		return 7
+	}
+	if i == 2 {
+		return 0
+	}
+	if i == 3 {
+		return 7
+	}
+	if i == 4 {
+		return 0
+	}
+	if i == 5 {
+		return 2
+	}
+	if i == 6 {
+		return 7
+	}
+	if i == 7 {
+		return 0
+	}
+	if i == 8 {
+		return 1
+	}
+	if i == 9 {
+		return 7
+	}
+	if i == 10 {
+		return 0
+	}
+	if i == 11 {
+		return 2
+	}
+	if i == 12 {
+		return 7
+	}
+	if i == 13 {
+		return 0
+	}
+	if i == 14 {
+		return 1
+	}
+	if i == 15 {
+		return 7
+	}
+	if i == 16 {
+		return 0
+	}
+	if i == 17 {
+		return 6
+	}
+	if i == 18 {
+		return 7
+	}
+	if i == 19 {
+		return 7
+	}
+	if i == 20 {
+		return 0
+	}
+	if i == 21 {
+		return 7
+	}
+	if i == 22 {
+		return 0
+	}
+	if i == 23 {
+		return 2
+	}
+	if i == 24 {
+		return 7
+	}
+	if i == 25 {
+		return 0
+	}
+	if i == 26 {
+		return 1
+	}
+	if i == 27 {
+		return 7
+	}
+	if i == 28 {
+		return 0
+	}
+	if i == 29 {
+		return 2
+	}
+	if i == 30 {
+		return 7
+	}
+	if i == 31 {
+		return 0
+	}
+	if i == 32 {
+		return 1
+	}
+	if i == 33 {
+		return 7
+	}
+	if i == 34 {
+		return 0
+	}
+	if i == 35 {
+		return 6
+	}
+	if i == 36 {
+		return 7
+	}
+	if i == 37 {
+		return 7
+	}
+	if i == 38 {
+		return 0
+	}
+	if i == 39 {
+		return 7
+	}
+	if i == 40 {
+		return 0
+	}
+	if i == 41 {
+		return 2
+	}
+	if i == 42 {
+		return 6
+	}
+	if i == 43 {
+		return 1
+	}
+	if i == 44 {
+		return 1
+	}
+	if i == 45 {
+		return 6
+	}
+	if i == 46 {
+		return 1
+	}
+	if i == 47 {
+		return 3
+	}
+	if i == 48 {
+		return 6
+	}
+	if i == 49 {
+		return 1
+	}
+	if i == 50 {
+		return 4
+	}
+	if i == 51 {
+		return 6
+	}
+	if i == 52 {
+		return 1
+	}
+	if i == 53 {
+		return 6
+	}
+	if i == 54 {
+		return 7
+	}
+	if i == 55 {
+		return 7
+	}
+	if i == 56 {
+		return 0
+	}
+	if i == 57 {
+		return 7
+	}
+	if i == 58 {
+		return 0
+	}
+	if i == 59 {
+		return 2
+	}
+	if i == 60 {
+		return 4
+	}
+	if i == 61 {
+		return 1
+	}
+	if i == 62 {
+		return 1
+	}
+	if i == 63 {
+		return 4
+	}
+	if i == 64 {
+		return 1
+	}
+	if i == 65 {
+		return 3
+	}
+	if i == 66 {
+		return 4
+	}
+	if i == 67 {
+		return 1
+	}
+	if i == 68 {
+		return 4
+	}
+	if i == 69 {
+		return 4
+	}
+	if i == 70 {
+		return 1
+	}
+	if i == 71 {
+		return 6
+	}
+	if i == 72 {
+		return 7
+	}
+	if i == 73 {
+		return 7
+	}
+	if i == 74 {
+		return 0
+	}
+	if i == 75 {
+		return 7
+	}
+	if i == 76 {
+		return 0
+	}
+	if i == 77 {
+		return 2
+	}
+	if i == 78 {
+		return 5
+	}
+	if i == 79 {
+		return 0
+	}
+	if i == 80 {
+		return 1
+	}
+	if i == 81 {
+		return 5
+	}
+	if i == 82 {
+		return 0
+	}
+	if i == 83 {
+		return 2
+	}
+	if i == 84 {
+		return 5
+	}
+	if i == 85 {
+		return 2
+	}
+	if i == 86 {
+		return 5
+	}
+	if i == 87 {
+		return 5
+	}
+	if i == 88 {
+		return 0
+	}
+	if i == 89 {
+		return 6
+	}
+	if i == 90 {
+		return 7
+	}
+	if i == 91 {
+		return 7
+	}
+	if i == 92 {
+		return 0
+	}
+	if i == 93 {
+		return 7
+	}
+	if i == 94 {
+		return 0
+	}
+	if i == 95 {
+		return 2
+	}
+	if i == 96 {
+		return 0
+	}
+	if i == 97 {
+		return 0
+	}
+	if i == 98 {
+		return 1
+	}
+	if i == 99 {
+		return 0
+	}
+	if i == 100 {
+		return 0
+	}
+	if i == 101 {
+		return 2
+	}
+	if i == 102 {
+		return 0
+	}
+	if i == 103 {
+		return 2
+	}
+	if i == 104 {
+		return 5
+	}
+	if i == 105 {
+		return 0
+	}
+	if i == 106 {
+		return 0
+	}
+	if i == 107 {
+		return 6
+	}
+	if i == 108 {
+		return 7
+	}
+	if i == 109 {
+		return 7
+	}
+	if i == 110 {
+		return 0
+	}
+	if i == 111 {
+		return 7
+	}
+	if i == 112 {
+		return 0
+	}
+	if i == 113 {
+		return 2
+	}
+	if i == 114 {
+		return 7
+	}
+	if i == 115 {
+		return 0
+	}
+	if i == 116 {
+		return 1
+	}
+	if i == 117 {
+		return 7
+	}
+	if i == 118 {
+		return 0
+	}
+	if i == 119 {
+		return 2
+	}
+	if i == 120 {
+		return 7
+	}
+	if i == 121 {
+		return 3
+	}
+	if i == 122 {
+		return 5
+	}
+	if i == 123 {
+		return 7
+	}
+	if i == 124 {
+		return 0
+	}
+	if i == 125 {
+		return 6
+	}
+	return 7
+}
+
+func ShArabicJoining(cps *port.Cells, actions *port.Cells) int32 {
+	// One joining action per character: which of the seven forms it
+	// takes, or 7 for none. A transparent character -- a mark -- takes
+	// none and does not advance the machine, which is what lets a
+	// vowel sit between two letters without breaking their join.
+	var n int32 = port.CellsLen(cps)
+	var i int32 = 0
+	port.CellsDrop(actions, 0)
+	for i < n {
+		port.CellsPush(actions, 7)
+		i += 1
+	}
+	var state int32 = 0
+	var prev int32 = -1
+	var k int32 = 0
+	for k < n {
+		var jt int32 = ShJoining(port.CellsAt(cps, k))
+		if jt != 5 {
+			var col int32 = shJoinColumn(jt)
+			var pa int32 = shJoinEntry(state, col, 0)
+			var ca int32 = shJoinEntry(state, col, 1)
+			var nx int32 = shJoinEntry(state, col, 2)
+			if pa != 7 {
+				if prev >= 0 {
+					port.CellsSet(actions, prev, pa)
+				}
+			}
+			port.CellsSet(actions, k, ca)
+			prev = k
+			state = nx
+		}
+		k += 1
+	}
+	return 0
+}
+
 func shScriptTable(b []byte, tbl int32, script int32) int32 {
 	// The Script table for a tag, falling back to `DFLT` -- which is
 	// what a font uses to say `everything else`. A font with neither is
@@ -177,17 +806,22 @@ func shWanted(want *port.Cells, tag int32) int32 {
 func shPushOnce(out *port.Cells, v int32) int32 {
 	// A lookup may be named by more than one feature and must still run
 	// once. The list is small, so the test is linear.
-	var n int32 = port.CellsLen(out)
+	//
+	// Stage 0 and the global mask, which is what the default shaper
+	// wants for everything.
+	var n int32 = port.CellsLen(out) / 3
 	var i int32 = 0
 	var seen int32 = 0
 	for i < n {
-		if port.CellsAt(out, i) == v {
+		if port.CellsAt(out, (i*3)+1) == v {
 			seen = 1
 		}
 		i += 1
 	}
 	if seen == 0 {
+		port.CellsPush(out, 0)
 		port.CellsPush(out, v)
+		port.CellsPush(out, 1)
 	}
 	return 0
 }
@@ -216,38 +850,27 @@ func shAddFeature(b []byte, tbl int32, index int32, want *port.Cells, out *port.
 	return 0
 }
 
-func shSort(out *port.Cells) int32 {
-	// Lookups run in INDEX order, not in the order the features name
-	// them -- which is the one thing about the plan that is stated
-	// outright in the OpenType specification.
-	var n int32 = port.CellsLen(out)
-	var i int32 = 1
-	for i < n {
-		var v int32 = port.CellsAt(out, i)
-		var j int32 = i
-		var going int32 = 1
-		for going == 1 {
-			if j == 0 {
-				going = 0
-			} else {
-				var p int32 = port.CellsAt(out, j-1)
-				if p > v {
-					port.CellsSet(out, j, p)
-					j -= 1
-				} else {
-					going = 0
-				}
-			}
-		}
-		port.CellsSet(out, j, v)
-		i += 1
-	}
-	return 0
+func shPlanLen(plan *port.Cells) int32 {
+	return port.CellsLen(plan) / 3
+}
+
+func shPlanLookup(plan *port.Cells, i int32) int32 {
+	return port.CellsAt(plan, (i*3)+1)
+}
+
+func shPlanMask(plan *port.Cells, i int32) int32 {
+	return port.CellsAt(plan, (i*3)+2)
 }
 
 func ShPlan(b []byte, tbl int32, script int32, lang int32, want *port.Cells, out *port.Cells) int32 {
-	// The ordered lookup indices a script, a language and a set of
-	// feature tags select from one of GSUB and GPOS.
+	// The plan for a script, a language and a set of feature tags, as
+	// (stage, lookup, mask) triples.
+	//
+	// THE DEFAULT SHAPER HAS ONE STAGE AND ONE MASK. It asks for a set
+	// of features and applies every lookup they name to every glyph, in
+	// index order, which is what `sh-sort-plan` leaves. A joining
+	// script needs both fields and `sh-plan-arabic` is where they earn
+	// their keep.
 	port.CellsDrop(out, 0)
 	if tbl < 0 {
 		return 0
@@ -271,43 +894,120 @@ func ShPlan(b []byte, tbl int32, script int32, lang int32, want *port.Cells, out
 		shAddFeature(b, tbl, idx, want, out, 0)
 		i += 1
 	}
-	shSort(out)
+	shSortPlan(out)
+	return 0
+}
+
+func ShTagArab() int32 {
+	return 1634885986
+}
+
+func shAddCommon(b []byte, tbl int32, ls int32, tag int32, stage int32, want *port.Cells, out *port.Cells) int32 {
+	// A feature the CALLER asked for, at the last stage. The joining
+	// features are the shaper's own and go in whatever the caller
+	// wants; `kern` and its relatives are the caller's to turn off.
+	if shWanted(want, tag) == 1 {
+		shAddStaged(b, tbl, ls, tag, stage, ShMaskGlobal(), out)
+	}
+	return 0
+}
+
+func ShPlanArabic(b []byte, tbl int32, lang int32, want *port.Cells, out *port.Cells) int32 {
+	// The GSUB plan for a joining script, which is not the default
+	// shaper's plan with extra features in it -- it is the same
+	// features in a different SHAPE.
+	//
+	// EACH OF THE SEVEN JOINING FEATURES GETS A STAGE AND A MASK OF ITS
+	// OWN. The mask is why `init` reaches the first letter of a word
+	// and nothing else; the stage is why `isol` has finished before
+	// `fina` starts. HarfBuzz puts a pause after each of them, and a
+	// pause is a barrier -- sorting all the lookups together gives the
+	// right answer for a font whose lookups happen to be in feature
+	// order and the wrong one for any other.
+	//
+	// `stch`, the Syriac abbreviation mark, and `mset` are named here
+	// and not implemented: this reads the features a font offers rather
+	// than inventing them, so a font without them costs one search.
+	port.CellsDrop(out, 0)
+	if tbl < 0 {
+		return 0
+	}
+	var st int32 = shScriptTable(b, tbl, ShTagArab())
+	if st < 0 {
+		return 0
+	}
+	var ls int32 = shLangsys(b, st, lang)
+	if ls < 0 {
+		return 0
+	}
+	var req int32 = port.BlobU16(b, ls+2)
+	if req != 65535 {
+		shAddFeature(b, tbl, req, want, out, 1)
+	}
+	shAddStaged(b, tbl, ls, 1920365166, 0, ShMaskGlobal(), out)
+	shAddStaged(b, tbl, ls, 1920232545, 1, ShMaskGlobal(), out)
+	shAddStaged(b, tbl, ls, 1920232557, 1, ShMaskGlobal(), out)
+	shAddStaged(b, tbl, ls, 1937007464, 1, ShMaskGlobal(), out)
+	shAddStaged(b, tbl, ls, 1667460464, 2, ShMaskGlobal(), out)
+	shAddStaged(b, tbl, ls, 1819239276, 2, ShMaskGlobal(), out)
+	shAddStaged(b, tbl, ls, 1769172844, 3, shMaskForAction(0), out)
+	shAddStaged(b, tbl, ls, 1718185569, 4, shMaskForAction(1), out)
+	shAddStaged(b, tbl, ls, 1718185522, 5, shMaskForAction(2), out)
+	shAddStaged(b, tbl, ls, 1718185523, 6, shMaskForAction(3), out)
+	shAddStaged(b, tbl, ls, 1835361385, 7, shMaskForAction(4), out)
+	shAddStaged(b, tbl, ls, 1835361330, 8, shMaskForAction(5), out)
+	shAddStaged(b, tbl, ls, 1768843636, 9, shMaskForAction(6), out)
+	shAddStaged(b, tbl, ls, 1919707495, 10, ShMaskGlobal(), out)
+	shAddStaged(b, tbl, ls, 1919118452, 11, ShMaskGlobal(), out)
+	shAddStaged(b, tbl, ls, 1667329140, 11, ShMaskGlobal(), out)
+	shAddStaged(b, tbl, ls, 1836279156, 12, ShMaskGlobal(), out)
+	shAddCommon(b, tbl, ls, 1633842797, 12, want, out)
+	shAddCommon(b, tbl, ls, 1651275629, 12, want, out)
+	shAddCommon(b, tbl, ls, 1835102827, 12, want, out)
+	shAddCommon(b, tbl, ls, 1835756907, 12, want, out)
+	shAddCommon(b, tbl, ls, 1668049255, 12, want, out)
+	shAddCommon(b, tbl, ls, 1668641395, 12, want, out)
+	shAddCommon(b, tbl, ls, 1684632436, 12, want, out)
+	shAddCommon(b, tbl, ls, 1801810542, 12, want, out)
+	shAddCommon(b, tbl, ls, 1818847073, 12, want, out)
+	shAddCommon(b, tbl, ls, 1684826471, 12, want, out)
+	shSortPlan(out)
 	return 0
 }
 
 func ShBufferLen(buf *port.Cells) int32 {
-	return port.CellsLen(buf) / 10
+	return port.CellsLen(buf) / 11
 }
 
 func ShGlyphAt(buf *port.Cells, i int32) int32 {
-	return port.CellsAt(buf, i*10)
+	return port.CellsAt(buf, i*11)
 }
 
 func ShClusterAt(buf *port.Cells, i int32) int32 {
-	return port.CellsAt(buf, (i*10)+1)
+	return port.CellsAt(buf, (i*11)+1)
 }
 
 func ShHiddenAt(buf *port.Cells, i int32) int32 {
 	// 1 when the character this glyph came from was
 	// Default_Ignorable_Code_Point and the shaper must not draw it.
-	return port.CellsAt(buf, (i*10)+2)
+	return port.CellsAt(buf, (i*11)+2)
 }
 
 func ShAdvanceAt(buf *port.Cells, i int32) int32 {
-	return port.CellsAt(buf, (i*10)+3)
+	return port.CellsAt(buf, (i*11)+3)
 }
 
 func ShXOffsetAt(buf *port.Cells, i int32) int32 {
-	return port.CellsAt(buf, (i*10)+4)
+	return port.CellsAt(buf, (i*11)+4)
 }
 
 func ShYOffsetAt(buf *port.Cells, i int32) int32 {
-	return port.CellsAt(buf, (i*10)+5)
+	return port.CellsAt(buf, (i*11)+5)
 }
 
 func ShAttachType(buf *port.Cells, i int32) int32 {
 	// 0 nothing, 1 a mark on what it hangs from, 2 a cursive join.
-	return port.CellsAt(buf, (i*10)+7)
+	return port.CellsAt(buf, (i*11)+7)
 }
 
 func ShLigId(buf *port.Cells, i int32) int32 {
@@ -315,11 +1015,20 @@ func ShLigId(buf *port.Cells, i int32) int32 {
 	// SWALLOWED by a ligature keeps the id and the component number of
 	// the place it was, which is the only way a later lookup can know
 	// which half of an `fi` an accent belongs over.
-	return port.CellsAt(buf, (i*10)+8)
+	return port.CellsAt(buf, (i*11)+8)
 }
 
 func ShLigComp(buf *port.Cells, i int32) int32 {
-	return port.CellsAt(buf, (i*10)+9)
+	return port.CellsAt(buf, (i*11)+9)
+}
+
+func ShMaskAt(buf *port.Cells, i int32) int32 {
+	// WHICH FEATURES APPLY TO THIS GLYPH. For most text the answer is
+	// `all of them` and the mask is 1. A joining script is the reason
+	// the field exists: `init` must apply to the first letter of a word
+	// and `fina` to the last, and a lookup cannot be told that by a
+	// plan that runs every lookup over every glyph.
+	return port.CellsAt(buf, (i*11)+10)
 }
 
 func ShAttachedTo(buf *port.Cells, i int32) int32 {
@@ -327,29 +1036,34 @@ func ShAttachedTo(buf *port.Cells, i int32) int32 {
 	// it and the ANCHOR DIFFERENCE, and the offsets are added up at the
 	// end -- because a mark on a mark on a base has to inherit both,
 	// and the pen has moved in between.
-	return port.CellsAt(buf, (i*10)+6)
+	return port.CellsAt(buf, (i*11)+6)
 }
 
 func shSetRow(buf *port.Cells, i int32, g int32, cl int32, h int32, adv int32, xo int32, yo int32) int32 {
 	// Everything but the attachment, which only a mark lookup writes.
-	port.CellsSet(buf, i*10, g)
-	port.CellsSet(buf, (i*10)+1, cl)
-	port.CellsSet(buf, (i*10)+2, h)
-	port.CellsSet(buf, (i*10)+3, adv)
-	port.CellsSet(buf, (i*10)+4, xo)
-	port.CellsSet(buf, (i*10)+5, yo)
+	port.CellsSet(buf, i*11, g)
+	port.CellsSet(buf, (i*11)+1, cl)
+	port.CellsSet(buf, (i*11)+2, h)
+	port.CellsSet(buf, (i*11)+3, adv)
+	port.CellsSet(buf, (i*11)+4, xo)
+	port.CellsSet(buf, (i*11)+5, yo)
 	return 0
 }
 
 func shSetAttach(buf *port.Cells, i int32, parent int32, kind int32) int32 {
-	port.CellsSet(buf, (i*10)+6, parent)
-	port.CellsSet(buf, (i*10)+7, kind)
+	port.CellsSet(buf, (i*11)+6, parent)
+	port.CellsSet(buf, (i*11)+7, kind)
 	return 0
 }
 
 func shSetLig(buf *port.Cells, i int32, id int32, comp int32) int32 {
-	port.CellsSet(buf, (i*10)+8, id)
-	port.CellsSet(buf, (i*10)+9, comp)
+	port.CellsSet(buf, (i*11)+8, id)
+	port.CellsSet(buf, (i*11)+9, comp)
+	return 0
+}
+
+func shSetMask(buf *port.Cells, i int32, mask int32) int32 {
+	port.CellsSet(buf, (i*11)+10, mask)
 	return 0
 }
 
@@ -932,9 +1646,9 @@ func shLookupAt(b []byte, tbl int32, idx int32) int32 {
 
 func shCopyRow(buf *port.Cells, to int32, from int32) int32 {
 	var f int32 = 0
-	for f < 10 {
-		var v int32 = port.CellsAt(buf, (from*10)+f)
-		port.CellsSet(buf, (to*10)+f, v)
+	for f < 11 {
+		var v int32 = port.CellsAt(buf, (from*11)+f)
+		port.CellsSet(buf, (to*11)+f, v)
 		f += 1
 	}
 	return 0
@@ -982,7 +1696,7 @@ func shMergeClusters(buf *port.Cells, from int32, to int32) int32 {
 	}
 	i = start
 	for i < end {
-		port.CellsSet(buf, (i*10)+1, low)
+		port.CellsSet(buf, (i*11)+1, low)
 		i += 1
 	}
 	return 0
@@ -1036,7 +1750,7 @@ func shLigature(b []byte, flags int32, st int32, buf *port.Cells, at int32) int3
 			}
 			if ok == 1 {
 				shMergeClusters(buf, at, p+1)
-				port.CellsSet(buf, at*10, made)
+				port.CellsSet(buf, at*11, made)
 				shSetLig(buf, at, at+1, 0)
 				var src int32 = at + 1
 				var dst int32 = at + 1
@@ -1059,7 +1773,7 @@ func shLigature(b []byte, flags int32, st int32, buf *port.Cells, at int32) int3
 					src += 1
 					dst += 1
 				}
-				port.CellsDrop(buf, dst*10)
+				port.CellsDrop(buf, dst*11)
 				took = 1
 			}
 		}
@@ -1090,7 +1804,7 @@ func shSingleSubst(b []byte, st int32, buf *port.Cells, at int32) int32 {
 	if made < 0 {
 		return 0
 	}
-	port.CellsSet(buf, at*10, made)
+	port.CellsSet(buf, at*11, made)
 	return 1
 }
 
@@ -1108,7 +1822,7 @@ func shAlternateSubst(b []byte, st int32, buf *port.Cells, at int32) int32 {
 	if port.BlobU16(b, setOff) == 0 {
 		return 0
 	}
-	port.CellsSet(buf, at*10, port.BlobU16(b, setOff+2))
+	port.CellsSet(buf, at*11, port.BlobU16(b, setOff+2))
 	return 1
 }
 
@@ -1130,19 +1844,20 @@ func shMultipleSubst(b []byte, st int32, buf *port.Cells, at int32) int32 {
 	var n int32 = ShBufferLen(buf)
 	var cl int32 = ShClusterAt(buf, at)
 	var h int32 = ShHiddenAt(buf, at)
+	var msk int32 = ShMaskAt(buf, at)
 	if count == 0 {
 		var gone int32 = at + 1
 		for gone < n {
 			shCopyRow(buf, gone-1, gone)
 			gone += 1
 		}
-		port.CellsDrop(buf, (n-1)*10)
+		port.CellsDrop(buf, (n-1)*11)
 		return 0
 	}
 	var grow int32 = 0
 	for grow < (count - 1) {
 		var f int32 = 0
-		for f < 10 {
+		for f < 11 {
 			port.CellsPush(buf, 0)
 			f += 1
 		}
@@ -1159,6 +1874,7 @@ func shMultipleSubst(b []byte, st int32, buf *port.Cells, at int32) int32 {
 		shSetRow(buf, at+fill, g, cl, h, 0, 0, 0)
 		shSetAttach(buf, at+fill, -1, 0)
 		shSetLig(buf, at+fill, 0, 0)
+		shSetMask(buf, at+fill, msk)
 		fill += 1
 	}
 	return count
@@ -1389,15 +2105,19 @@ func ShApply(b []byte, tbl int32, plan *port.Cells, buf *port.Cells) int32 {
 	// substitutes may make the buffer shorter, and the next lookup must
 	// see the result of the last one over the WHOLE run rather than
 	// over the tail of it.
-	var n int32 = port.CellsLen(plan)
+	var n int32 = shPlanLen(plan)
 	var i int32 = 0
 	for i < n {
-		var idx int32 = port.CellsAt(plan, i)
+		var idx int32 = shPlanLookup(plan, i)
+		var mask int32 = shPlanMask(plan, i)
 		var lk int32 = shLookupAt(b, tbl, idx)
 		if port.BlobU16(b, lk) != 8 {
 			var at int32 = 0
 			for at < ShBufferLen(buf) {
-				var took int32 = shApplyAt(b, tbl, idx, buf, at)
+				var took int32 = 0
+				if ShMaskMatch(mask, ShMaskAt(buf, at)) == 1 {
+					took = shApplyAt(b, tbl, idx, buf, at)
+				}
 				if took > 0 {
 					at += took
 				} else {
@@ -2003,13 +2723,17 @@ func ShPosition(b []byte, plan *port.Cells, buf *port.Cells, rtl int32) int32 {
 	if gpos < 0 {
 		return 0
 	}
-	var n int32 = port.CellsLen(plan)
+	var n int32 = shPlanLen(plan)
 	var i int32 = 0
 	for i < n {
-		var idx int32 = port.CellsAt(plan, i)
+		var idx int32 = shPlanLookup(plan, i)
+		var mask int32 = shPlanMask(plan, i)
 		var at int32 = 0
 		for at < ShBufferLen(buf) {
-			var took int32 = shPosAt(b, gpos, idx, buf, at, rtl)
+			var took int32 = 0
+			if ShMaskMatch(mask, ShMaskAt(buf, at)) == 1 {
+				took = shPosAt(b, gpos, idx, buf, at, rtl)
+			}
 			if took > 0 {
 				at += took
 			} else {
@@ -2140,10 +2864,10 @@ func ShReverseSubst(b []byte, tbl int32, plan *port.Cells, buf *port.Cells) int3
 	//
 	// It also substitutes exactly one glyph, never a run, so the
 	// backwards walk needs no bookkeeping beyond the index.
-	var n int32 = port.CellsLen(plan)
+	var n int32 = shPlanLen(plan)
 	var p int32 = 0
 	for p < n {
-		var idx int32 = port.CellsAt(plan, p)
+		var idx int32 = shPlanLookup(plan, p)
 		var lk int32 = shLookupAt(b, tbl, idx)
 		if port.BlobU16(b, lk) == 8 {
 			var subs int32 = port.BlobU16(b, lk+4)
@@ -2187,7 +2911,7 @@ func ShReverseSubst(b []byte, tbl int32, plan *port.Cells, buf *port.Cells) int3
 							}
 							if ok == 1 {
 								var made int32 = port.BlobU16(b, (substOff+2)+(ci*2))
-								port.CellsSet(buf, at*10, made)
+								port.CellsSet(buf, at*11, made)
 							}
 						}
 						at -= 1
@@ -2235,7 +2959,7 @@ func shHide(b []byte, buf *port.Cells) int32 {
 		}
 		i += 1
 	}
-	port.CellsDrop(buf, write*10)
+	port.CellsDrop(buf, write*11)
 	return 0
 }
 
@@ -2294,10 +3018,28 @@ func ShShape(b []byte, cps *port.Cells, script int32, lang int32, want *port.Cel
 		port.CellsPush(buf, 0)
 		port.CellsPush(buf, 0)
 		port.CellsPush(buf, 0)
+		port.CellsPush(buf, 1)
 		i += 1
 	}
+	if script == ShTagArab() {
+		ShArabicJoining(cps, work)
+		var jn int32 = ShBufferLen(buf)
+		var ji int32 = 0
+		for ji < jn {
+			var cl int32 = ShClusterAt(buf, ji)
+			if cl < port.CellsLen(work) {
+				var a int32 = port.CellsAt(work, cl)
+				shSetMask(buf, ji, ShMaskGlobal()+shMaskForAction(a))
+			}
+			ji += 1
+		}
+	}
 	var gsub int32 = ShTable(b, ShTagGsub())
-	ShPlan(b, gsub, script, lang, want, plan)
+	if script == ShTagArab() {
+		ShPlanArabic(b, gsub, lang, want, plan)
+	} else {
+		ShPlan(b, gsub, script, lang, want, plan)
+	}
 	ShApply(b, gsub, plan, buf)
 	ShReverseSubst(b, gsub, plan, buf)
 	var gn int32 = ShBufferLen(buf)
