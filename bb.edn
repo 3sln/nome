@@ -33,6 +33,8 @@
            :task (apply shell "kin/scripts/boxtree" (concat *command-line-args* ["" ""]))}
   ua {:doc "Does HTML's user-agent sheet reach the cascade, and how much of it parses?"
       :task (apply shell "kin/scripts/ua" (concat *command-line-args* ["" ""]))}
+  wm {:doc "Does nome map abstract box terms onto physical ones? (Writing Modes 4 6.4)"
+      :task (apply shell "kin/scripts/wm" (concat *command-line-args* ["" ""]))}
   identity {:doc "Do Rust and Go produce byte-identical Documents?"
             :task (apply shell "kin/scripts/identity" *command-line-args*)}
   engine {:doc "Does the embedder-facing API do what SPEC 8 says?"

@@ -44,6 +44,8 @@ one props      kin/props.kin         kin/scripts/properties.py test/props/proper
 one grammar    kin/grammar.kin       kin/scripts/valuegrammar.py test/props
 one uasheet    kin/uasheet.kin       kin/scripts/uasheet.py test/ua/rendering.html
 one specificity test/selectors/specificity.json kin/scripts/specificity.py test/selectors/selectors-4.html
+one wmtable    kin/wmtable.kin       kin/scripts/writingmodes.py test/wm/css-writing-modes-4.html
+one wmcorpus   test/wm/mapping.json  kin/scripts/wm.py test/wm/css-writing-modes-4.html
 
 # THE TWO PROPERTY TABLES MUST AGREE ROW FOR ROW. `props.kin` and
 # `grammar.kin` are written by different scripts that derive the same property

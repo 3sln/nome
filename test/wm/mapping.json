@@ -1,0 +1,604 @@
+{
+ "rows": [
+  {
+   "term": "block-size",
+   "mode": "horizontal-tb",
+   "dir": "ltr",
+   "want": "height"
+  },
+  {
+   "term": "block-size",
+   "mode": "horizontal-tb",
+   "dir": "rtl",
+   "want": "height"
+  },
+  {
+   "term": "block-size",
+   "mode": "vertical-rl",
+   "dir": "ltr",
+   "want": "width"
+  },
+  {
+   "term": "block-size",
+   "mode": "vertical-rl",
+   "dir": "rtl",
+   "want": "width"
+  },
+  {
+   "term": "block-size",
+   "mode": "sideways-rl",
+   "dir": "ltr",
+   "want": "width"
+  },
+  {
+   "term": "block-size",
+   "mode": "sideways-rl",
+   "dir": "rtl",
+   "want": "width"
+  },
+  {
+   "term": "block-size",
+   "mode": "vertical-lr",
+   "dir": "ltr",
+   "want": "width"
+  },
+  {
+   "term": "block-size",
+   "mode": "vertical-lr",
+   "dir": "rtl",
+   "want": "width"
+  },
+  {
+   "term": "block-size",
+   "mode": "sideways-lr",
+   "dir": "ltr",
+   "want": "width"
+  },
+  {
+   "term": "block-size",
+   "mode": "sideways-lr",
+   "dir": "rtl",
+   "want": "width"
+  },
+  {
+   "term": "inline-size",
+   "mode": "horizontal-tb",
+   "dir": "ltr",
+   "want": "width"
+  },
+  {
+   "term": "inline-size",
+   "mode": "horizontal-tb",
+   "dir": "rtl",
+   "want": "width"
+  },
+  {
+   "term": "inline-size",
+   "mode": "vertical-rl",
+   "dir": "ltr",
+   "want": "height"
+  },
+  {
+   "term": "inline-size",
+   "mode": "vertical-rl",
+   "dir": "rtl",
+   "want": "height"
+  },
+  {
+   "term": "inline-size",
+   "mode": "sideways-rl",
+   "dir": "ltr",
+   "want": "height"
+  },
+  {
+   "term": "inline-size",
+   "mode": "sideways-rl",
+   "dir": "rtl",
+   "want": "height"
+  },
+  {
+   "term": "inline-size",
+   "mode": "vertical-lr",
+   "dir": "ltr",
+   "want": "height"
+  },
+  {
+   "term": "inline-size",
+   "mode": "vertical-lr",
+   "dir": "rtl",
+   "want": "height"
+  },
+  {
+   "term": "inline-size",
+   "mode": "sideways-lr",
+   "dir": "ltr",
+   "want": "height"
+  },
+  {
+   "term": "inline-size",
+   "mode": "sideways-lr",
+   "dir": "rtl",
+   "want": "height"
+  },
+  {
+   "term": "block-start",
+   "mode": "horizontal-tb",
+   "dir": "ltr",
+   "want": "top"
+  },
+  {
+   "term": "block-start",
+   "mode": "horizontal-tb",
+   "dir": "rtl",
+   "want": "top"
+  },
+  {
+   "term": "block-start",
+   "mode": "vertical-rl",
+   "dir": "ltr",
+   "want": "right"
+  },
+  {
+   "term": "block-start",
+   "mode": "vertical-rl",
+   "dir": "rtl",
+   "want": "right"
+  },
+  {
+   "term": "block-start",
+   "mode": "sideways-rl",
+   "dir": "ltr",
+   "want": "right"
+  },
+  {
+   "term": "block-start",
+   "mode": "sideways-rl",
+   "dir": "rtl",
+   "want": "right"
+  },
+  {
+   "term": "block-start",
+   "mode": "vertical-lr",
+   "dir": "ltr",
+   "want": "left"
+  },
+  {
+   "term": "block-start",
+   "mode": "vertical-lr",
+   "dir": "rtl",
+   "want": "left"
+  },
+  {
+   "term": "block-start",
+   "mode": "sideways-lr",
+   "dir": "ltr",
+   "want": "left"
+  },
+  {
+   "term": "block-start",
+   "mode": "sideways-lr",
+   "dir": "rtl",
+   "want": "left"
+  },
+  {
+   "term": "block-end",
+   "mode": "horizontal-tb",
+   "dir": "ltr",
+   "want": "bottom"
+  },
+  {
+   "term": "block-end",
+   "mode": "horizontal-tb",
+   "dir": "rtl",
+   "want": "bottom"
+  },
+  {
+   "term": "block-end",
+   "mode": "vertical-rl",
+   "dir": "ltr",
+   "want": "left"
+  },
+  {
+   "term": "block-end",
+   "mode": "vertical-rl",
+   "dir": "rtl",
+   "want": "left"
+  },
+  {
+   "term": "block-end",
+   "mode": "sideways-rl",
+   "dir": "ltr",
+   "want": "left"
+  },
+  {
+   "term": "block-end",
+   "mode": "sideways-rl",
+   "dir": "rtl",
+   "want": "left"
+  },
+  {
+   "term": "block-end",
+   "mode": "vertical-lr",
+   "dir": "ltr",
+   "want": "right"
+  },
+  {
+   "term": "block-end",
+   "mode": "vertical-lr",
+   "dir": "rtl",
+   "want": "right"
+  },
+  {
+   "term": "block-end",
+   "mode": "sideways-lr",
+   "dir": "ltr",
+   "want": "right"
+  },
+  {
+   "term": "block-end",
+   "mode": "sideways-lr",
+   "dir": "rtl",
+   "want": "right"
+  },
+  {
+   "term": "inline-start",
+   "mode": "horizontal-tb",
+   "dir": "ltr",
+   "want": "left"
+  },
+  {
+   "term": "inline-start",
+   "mode": "horizontal-tb",
+   "dir": "rtl",
+   "want": "right"
+  },
+  {
+   "term": "inline-start",
+   "mode": "vertical-rl",
+   "dir": "ltr",
+   "want": "top"
+  },
+  {
+   "term": "inline-start",
+   "mode": "vertical-rl",
+   "dir": "rtl",
+   "want": "bottom"
+  },
+  {
+   "term": "inline-start",
+   "mode": "sideways-rl",
+   "dir": "ltr",
+   "want": "top"
+  },
+  {
+   "term": "inline-start",
+   "mode": "sideways-rl",
+   "dir": "rtl",
+   "want": "bottom"
+  },
+  {
+   "term": "inline-start",
+   "mode": "vertical-lr",
+   "dir": "ltr",
+   "want": "top"
+  },
+  {
+   "term": "inline-start",
+   "mode": "vertical-lr",
+   "dir": "rtl",
+   "want": "bottom"
+  },
+  {
+   "term": "inline-start",
+   "mode": "sideways-lr",
+   "dir": "ltr",
+   "want": "bottom"
+  },
+  {
+   "term": "inline-start",
+   "mode": "sideways-lr",
+   "dir": "rtl",
+   "want": "top"
+  },
+  {
+   "term": "inline-end",
+   "mode": "horizontal-tb",
+   "dir": "ltr",
+   "want": "right"
+  },
+  {
+   "term": "inline-end",
+   "mode": "horizontal-tb",
+   "dir": "rtl",
+   "want": "left"
+  },
+  {
+   "term": "inline-end",
+   "mode": "vertical-rl",
+   "dir": "ltr",
+   "want": "bottom"
+  },
+  {
+   "term": "inline-end",
+   "mode": "vertical-rl",
+   "dir": "rtl",
+   "want": "top"
+  },
+  {
+   "term": "inline-end",
+   "mode": "sideways-rl",
+   "dir": "ltr",
+   "want": "bottom"
+  },
+  {
+   "term": "inline-end",
+   "mode": "sideways-rl",
+   "dir": "rtl",
+   "want": "top"
+  },
+  {
+   "term": "inline-end",
+   "mode": "vertical-lr",
+   "dir": "ltr",
+   "want": "bottom"
+  },
+  {
+   "term": "inline-end",
+   "mode": "vertical-lr",
+   "dir": "rtl",
+   "want": "top"
+  },
+  {
+   "term": "inline-end",
+   "mode": "sideways-lr",
+   "dir": "ltr",
+   "want": "top"
+  },
+  {
+   "term": "inline-end",
+   "mode": "sideways-lr",
+   "dir": "rtl",
+   "want": "bottom"
+  },
+  {
+   "term": "over",
+   "mode": "horizontal-tb",
+   "dir": "ltr",
+   "want": "top"
+  },
+  {
+   "term": "over",
+   "mode": "horizontal-tb",
+   "dir": "rtl",
+   "want": "top"
+  },
+  {
+   "term": "over",
+   "mode": "vertical-rl",
+   "dir": "ltr",
+   "want": "right"
+  },
+  {
+   "term": "over",
+   "mode": "vertical-rl",
+   "dir": "rtl",
+   "want": "right"
+  },
+  {
+   "term": "over",
+   "mode": "sideways-rl",
+   "dir": "ltr",
+   "want": "right"
+  },
+  {
+   "term": "over",
+   "mode": "sideways-rl",
+   "dir": "rtl",
+   "want": "right"
+  },
+  {
+   "term": "over",
+   "mode": "vertical-lr",
+   "dir": "ltr",
+   "want": "right"
+  },
+  {
+   "term": "over",
+   "mode": "vertical-lr",
+   "dir": "rtl",
+   "want": "right"
+  },
+  {
+   "term": "over",
+   "mode": "sideways-lr",
+   "dir": "ltr",
+   "want": "left"
+  },
+  {
+   "term": "over",
+   "mode": "sideways-lr",
+   "dir": "rtl",
+   "want": "left"
+  },
+  {
+   "term": "under",
+   "mode": "horizontal-tb",
+   "dir": "ltr",
+   "want": "bottom"
+  },
+  {
+   "term": "under",
+   "mode": "horizontal-tb",
+   "dir": "rtl",
+   "want": "bottom"
+  },
+  {
+   "term": "under",
+   "mode": "vertical-rl",
+   "dir": "ltr",
+   "want": "left"
+  },
+  {
+   "term": "under",
+   "mode": "vertical-rl",
+   "dir": "rtl",
+   "want": "left"
+  },
+  {
+   "term": "under",
+   "mode": "sideways-rl",
+   "dir": "ltr",
+   "want": "left"
+  },
+  {
+   "term": "under",
+   "mode": "sideways-rl",
+   "dir": "rtl",
+   "want": "left"
+  },
+  {
+   "term": "under",
+   "mode": "vertical-lr",
+   "dir": "ltr",
+   "want": "left"
+  },
+  {
+   "term": "under",
+   "mode": "vertical-lr",
+   "dir": "rtl",
+   "want": "left"
+  },
+  {
+   "term": "under",
+   "mode": "sideways-lr",
+   "dir": "ltr",
+   "want": "right"
+  },
+  {
+   "term": "under",
+   "mode": "sideways-lr",
+   "dir": "rtl",
+   "want": "right"
+  },
+  {
+   "term": "line-left",
+   "mode": "horizontal-tb",
+   "dir": "ltr",
+   "want": "left"
+  },
+  {
+   "term": "line-left",
+   "mode": "horizontal-tb",
+   "dir": "rtl",
+   "want": "left"
+  },
+  {
+   "term": "line-left",
+   "mode": "vertical-rl",
+   "dir": "ltr",
+   "want": "top"
+  },
+  {
+   "term": "line-left",
+   "mode": "vertical-rl",
+   "dir": "rtl",
+   "want": "top"
+  },
+  {
+   "term": "line-left",
+   "mode": "sideways-rl",
+   "dir": "ltr",
+   "want": "top"
+  },
+  {
+   "term": "line-left",
+   "mode": "sideways-rl",
+   "dir": "rtl",
+   "want": "top"
+  },
+  {
+   "term": "line-left",
+   "mode": "vertical-lr",
+   "dir": "ltr",
+   "want": "top"
+  },
+  {
+   "term": "line-left",
+   "mode": "vertical-lr",
+   "dir": "rtl",
+   "want": "top"
+  },
+  {
+   "term": "line-left",
+   "mode": "sideways-lr",
+   "dir": "ltr",
+   "want": "bottom"
+  },
+  {
+   "term": "line-left",
+   "mode": "sideways-lr",
+   "dir": "rtl",
+   "want": "bottom"
+  },
+  {
+   "term": "line-right",
+   "mode": "horizontal-tb",
+   "dir": "ltr",
+   "want": "right"
+  },
+  {
+   "term": "line-right",
+   "mode": "horizontal-tb",
+   "dir": "rtl",
+   "want": "right"
+  },
+  {
+   "term": "line-right",
+   "mode": "vertical-rl",
+   "dir": "ltr",
+   "want": "bottom"
+  },
+  {
+   "term": "line-right",
+   "mode": "vertical-rl",
+   "dir": "rtl",
+   "want": "bottom"
+  },
+  {
+   "term": "line-right",
+   "mode": "sideways-rl",
+   "dir": "ltr",
+   "want": "bottom"
+  },
+  {
+   "term": "line-right",
+   "mode": "sideways-rl",
+   "dir": "rtl",
+   "want": "bottom"
+  },
+  {
+   "term": "line-right",
+   "mode": "vertical-lr",
+   "dir": "ltr",
+   "want": "bottom"
+  },
+  {
+   "term": "line-right",
+   "mode": "vertical-lr",
+   "dir": "rtl",
+   "want": "bottom"
+  },
+  {
+   "term": "line-right",
+   "mode": "sideways-lr",
+   "dir": "ltr",
+   "want": "top"
+  },
+  {
+   "term": "line-right",
+   "mode": "sideways-lr",
+   "dir": "rtl",
+   "want": "top"
+  }
+ ]
+}
