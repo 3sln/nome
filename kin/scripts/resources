@@ -54,7 +54,7 @@ mkdir -p "$work/rust/nome"
 cp gen/rust/nome/*.rs "$work/rust/nome/"
 cp host/rust/src/port.rs "$work/rust/port.rs"
 cp host/rust/src/resources.rs "$work/rust/resources.rs"
-( for m in bytes cells csstokens cssvalues sheet media props grammar values \
+( for m in bytes cells csstokens cssvalues lu sheet media props grammar values \
            supports slots flat propname mediafeatures cssparse colornames \
            registry selectors cmap url base64 mime dataurl limits tree tags dom \
            entities fixpoint fragment gpos gsub hello ir stamp tokens tracks; do

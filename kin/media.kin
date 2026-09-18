@@ -25,7 +25,8 @@
                                         keyword-byte keyword-at]]
             [nome.cssvalues :refer [one number-value milli-value div-one
                                     dimension-kind resolve-dim lk-none
-                                    lk-number lk-px round-div]]
+                                    lk-number lk-px]]
+            [nome.lu :refer [round-div]]
             [kin.lang :refer [defn declarefn return let set while if comment
                               do + - * < > <= >= == != quot rem]]))
 

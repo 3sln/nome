@@ -212,14 +212,6 @@ public final class Cssvalues {
         }
         return x;
     }
-    public static int roundDiv(int v, int d) {
-        // `v / d`, rounded half away from zero, in integers. `12.5%` of 255
-        // is 31.875 and must come out 32 in every language.
-        if (v < 0) {
-            return 0 - (((0 - v) + (d / 2)) / d);
-        }
-        return (v + (d / 2)) / d;
-    }
     public static int fold(int c) {
         if (c >= 65) {
             if (c <= 90) {
@@ -275,7 +267,7 @@ public final class Cssvalues {
         int bh = b / 1000;
         int bl = b % 1000;
         int mid = (ah * bl) + (al * bh);
-        return ((ah * bh) + (mid / 1000)) + roundDiv(((mid % 1000) * 1000) + (al * bl), one());
+        return ((ah * bh) + (mid / 1000)) + Lu.roundDiv(((mid % 1000) * 1000) + (al * bl), one());
     }
     public static int lkNone() {
         return 0;
@@ -373,12 +365,6 @@ public final class Cssvalues {
         }
         return 0;
     }
-    public static int pxOne() {
-        return 64;
-    }
-    public static int pxLimit() {
-        return 1200000000;
-    }
     public static int fracMulDiv(int r, int b, int d) {
         // `r * b / d`, rounded, for `0 <= r < d`. Split at a thousand so
         // neither partial product needs 64 bits, with the remainder of
@@ -386,7 +372,7 @@ public final class Cssvalues {
         int rh = r / 1000;
         int rl = r % 1000;
         int x = rh * b;
-        return ((x / d) * 1000) + roundDiv(((x % d) * 1000) + (rl * b), d);
+        return ((x / d) * 1000) + Lu.roundDiv(((x % d) * 1000) + (rl * b), d);
     }
     public static int mulDiv(int a, int b, int d) {
         // `a * b / d`, rounded, exact, for nonnegative operands.
@@ -396,15 +382,6 @@ public final class Cssvalues {
         // what `frac-mul-div` needs to finish it without overflowing.
         // `4800` times a centimetre is not an i32; this is.
         return ((a / d) * b) + fracMulDiv(a % d, b, d);
-    }
-    public static int clampPx(int v) {
-        if (v < (0 - pxLimit())) {
-            return 0 - pxLimit();
-        }
-        if (v > pxLimit()) {
-            return pxLimit();
-        }
-        return v;
     }
     public static int clampDeg(int v) {
         if (v < (0 - degLimit())) {
@@ -531,7 +508,7 @@ public final class Cssvalues {
                 }
             }
         }
-        return clampPx(sign * scaleBy(mulDiv((whole * den) + num, pxOne() * rnum, den * rden), exponentOf(b, at, end)));
+        return Lu.luClamp(sign * scaleBy(mulDiv((whole * den) + num, Lu.luOne() * rnum, den * rden), exponentOf(b, at, end)));
     }
     public static int unitLen(byte[] b, int at, int end) {
         // How many code points a unit is, decoded.
@@ -766,7 +743,7 @@ public final class Cssvalues {
         // them, so the multiplier is divided by a hundred before it
         // multiplies the box rather than after, which keeps both operands
         // inside what `mul-one` can hold.
-        int p = roundDiv(v, 100);
+        int p = Lu.roundDiv(v, 100);
         if (kind == lkVw()) {
             return mulOne(p, vw);
         }
@@ -894,7 +871,7 @@ public final class Cssvalues {
             return lkNumber();
         }
         if (k == Csstokens.ctPercentage()) {
-            nome.Port.cellsPush(out, roundDiv(numberValue(b, at, span - 1), 100));
+            nome.Port.cellsPush(out, Lu.roundDiv(numberValue(b, at, span - 1), 100));
             return lkPercent();
         }
         if (k != Csstokens.ctDimension()) {
@@ -1247,12 +1224,12 @@ public final class Cssvalues {
             return v;
         }
         if (kind == lkPercent()) {
-            return clampPx(mulOneSigned(v, nome.Port.cellsAt(ctx, cxBasis())));
+            return Lu.luClamp(mulOneSigned(v, nome.Port.cellsAt(ctx, cxBasis())));
         }
         if (isViewport(kind) == 1) {
             return resolveViewport(kind, v, nome.Port.cellsAt(ctx, cxVw()), nome.Port.cellsAt(ctx, cxVh()), nome.Port.cellsAt(ctx, cxVertical()));
         }
-        return clampPx(mulOneSigned(v, unitMetric(ctx, kind)));
+        return Lu.luClamp(mulOneSigned(v, unitMetric(ctx, kind)));
     }
     public static int mathName(byte[] b, nome.Port.Cells toks, int i) {
         // Which math function a function token names, or -1.
@@ -1516,10 +1493,10 @@ public final class Cssvalues {
             return 3141593;
         }
         if (kind == 3) {
-            return pxLimit();
+            return Lu.luLimit();
         }
         if (kind == 4) {
-            return 0 - pxLimit();
+            return 0 - Lu.luLimit();
         }
         return 0;
     }
@@ -1824,9 +1801,9 @@ public final class Cssvalues {
         }
         int q = aa / bb;
         if (q > 1200) {
-            return sign * pxLimit();
+            return sign * Lu.luLimit();
         }
-        return sign * clampPx((q * one()) + scaledQuot(aa % bb, bb));
+        return sign * Lu.luClamp((q * one()) + scaledQuot(aa % bb, bb));
     }
     public static int stSort(nome.Port.Cells stack, int depth) {
         // The sort of the entry `depth` from the top, counting from one.
@@ -1871,7 +1848,7 @@ public final class Cssvalues {
         // clamping one at the pixel limit would be applying a bound from
         // the wrong dimension.
         if (sort == evLength()) {
-            return clampPx(v);
+            return Lu.luClamp(v);
         }
         if (sort == evAngle()) {
             return clampDeg(v);
@@ -2342,7 +2319,7 @@ public final class Cssvalues {
     }
     public static int channelFromNumber(int v) {
         // An rgb() channel written as a number: already 0..255, rounded.
-        return clamp255(roundDiv(v, one()));
+        return clamp255(Lu.roundDiv(v, one()));
     }
     public static int channelFromPercent(int v) {
         // And as a percentage: `100%` is 255, and the rounding is the same
@@ -2357,12 +2334,12 @@ public final class Cssvalues {
         // thing to write and `14 * one * 255` is not an i32. Clamping the
         // fraction first makes the overflow unreachable rather than
         // unlikely.
-        return clamp255(roundDiv(clampOne(roundDiv(v, 100)) * 255, one()));
+        return clamp255(Lu.roundDiv(clampOne(Lu.roundDiv(v, 100)) * 255, one()));
     }
     public static int alphaFromNumber(int v) {
         // `one` over `alpha-one` is ten, and dividing by it directly is
         // what fits: `v * alpha-one` overflows an i32 above 0.02.
-        int a = roundDiv(v, one() / alphaOne());
+        int a = Lu.roundDiv(v, one() / alphaOne());
         if (a < 0) {
             return 0;
         }
@@ -2373,7 +2350,7 @@ public final class Cssvalues {
     }
     public static int alphaFromPercent(int v) {
         // Likewise: a percentage at `one` is a thousand times an alpha.
-        int a = roundDiv(v, 100 * (one() / alphaOne()));
+        int a = Lu.roundDiv(v, 100 * (one() / alphaOne()));
         if (a < 0) {
             return 0;
         }
@@ -2485,13 +2462,13 @@ public final class Cssvalues {
             return pushRgba(out, hex1(b, at, 0), hex1(b, at, 1), hex1(b, at, 2), alphaOne());
         }
         if (span == 4) {
-            return pushRgba(out, hex1(b, at, 0), hex1(b, at, 1), hex1(b, at, 2), roundDiv(hex1(b, at, 3) * alphaOne(), 255));
+            return pushRgba(out, hex1(b, at, 0), hex1(b, at, 1), hex1(b, at, 2), Lu.roundDiv(hex1(b, at, 3) * alphaOne(), 255));
         }
         if (span == 6) {
             return pushRgba(out, hex2(b, at, 0), hex2(b, at, 1), hex2(b, at, 2), alphaOne());
         }
         if (span == 8) {
-            return pushRgba(out, hex2(b, at, 0), hex2(b, at, 1), hex2(b, at, 2), roundDiv(hex2(b, at, 3) * alphaOne(), 255));
+            return pushRgba(out, hex2(b, at, 0), hex2(b, at, 1), hex2(b, at, 2), Lu.roundDiv(hex2(b, at, 3) * alphaOne(), 255));
         }
         return ckNone();
     }
@@ -3016,7 +2993,7 @@ public final class Cssvalues {
             return wrapTo(v, one()) * 360;
         }
         if (unitIs(b, toks, j, 4, 103, 114, 97, 100) == 1) {
-            return roundDiv(wrapTo(v, 400000000), 10) * 9;
+            return Lu.roundDiv(wrapTo(v, 400000000), 10) * 9;
         }
         if (unitIs(b, toks, j, 3, 114, 97, 100, -1) == 1) {
             int num = wrapTo(v, 6283185) * 180;
@@ -3092,7 +3069,7 @@ public final class Cssvalues {
         if (chanKind(mprog, mops, mstack, mctx, b, toks, a2, n) != 1) {
             return ckNone();
         }
-        int sat = clampOne(roundDiv(chanValue(mprog, mops, mstack, mctx, b, toks, a2, n), 100));
+        int sat = clampOne(Lu.roundDiv(chanValue(mprog, mops, mstack, mctx, b, toks, a2, n), 100));
         int e2 = compEnd(toks, a2, n);
         int sep2 = commaAt(toks, e2, n);
         int a3 = nextChannel(toks, e2, n, sep2, 0);
@@ -3105,7 +3082,7 @@ public final class Cssvalues {
         if (bothOrNeither(sep1, sep2) != 1) {
             return ckNone();
         }
-        int light = clampOne(roundDiv(chanValue(mprog, mops, mstack, mctx, b, toks, a3, n), 100));
+        int light = clampOne(Lu.roundDiv(chanValue(mprog, mops, mstack, mctx, b, toks, a3, n), 100));
         int e3 = compEnd(toks, a3, n);
         int alpha = tailAlpha(mprog, mops, mstack, mctx, b, toks, e3, n, sep1);
         if (alpha < 0) {
@@ -3125,7 +3102,7 @@ public final class Cssvalues {
     public static int hslChan(int m1, int m2, int h) {
         // A channel is a fraction of one, and `channel-from-number` wants
         // a number of 255ths, so the scale changes here and only here.
-        return clamp255(roundDiv(hueChannel(m1, m2, h) * 255, one()));
+        return clamp255(Lu.roundDiv(hueChannel(m1, m2, h) * 255, one()));
     }
     public static int hwbAmount(nome.Port.Cells mprog, nome.Port.Cells mops, nome.Port.Cells mstack, nome.Port.Cells mctx, byte[] b, nome.Port.Cells toks, int j, int n) {
         // A white or black amount as a fraction of one, or -1.
@@ -3146,7 +3123,7 @@ public final class Cssvalues {
         if (kind < 0) {
             return -2;
         }
-        return roundDiv(chanValue(mprog, mops, mstack, mctx, b, toks, j, n), 100);
+        return Lu.roundDiv(chanValue(mprog, mops, mstack, mctx, b, toks, j, n), 100);
     }
     public static int hwbFunction(nome.Port.Cells out, nome.Port.Cells mprog, nome.Port.Cells mops, nome.Port.Cells mstack, nome.Port.Cells mctx, byte[] b, nome.Port.Cells toks, int i, int n) {
         int a1 = noSpace(toks, i, n);
@@ -3189,7 +3166,7 @@ public final class Cssvalues {
             return ckNone();
         }
         if ((w + bk) >= one()) {
-            int grey = clamp255(roundDiv(divOne(w, w + bk) * 255, one()));
+            int grey = clamp255(Lu.roundDiv(divOne(w, w + bk) * 255, one()));
             return pushRgba(out, grey, grey, grey, alpha);
         } else {
             return pushRgba(out, hwbChan(w, bk, hue + 120000000), hwbChan(w, bk, hue), hwbChan(w, bk, hue - 120000000), alpha);
@@ -3202,7 +3179,7 @@ public final class Cssvalues {
         // answers it directly.
         int pure = hueChannel(0, one(), h);
         int room = one() - (w + bk);
-        return clamp255(roundDiv((mulOne(pure, room) + w) * 255, one()));
+        return clamp255(Lu.roundDiv((mulOne(pure, room) + w) * 255, one()));
     }
     public static int probe(nome.Port.Cells out, nome.Port.Cells mprog, nome.Port.Cells mops, nome.Port.Cells mstack, nome.Port.Cells mctx, byte[] b, nome.Port.Cells toks) {
         // One number for the identity gate: the kind and all four channels

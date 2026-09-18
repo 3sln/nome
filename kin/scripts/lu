@@ -1,0 +1,33 @@
+#!/bin/sh
+# Does the layout unit's arithmetic hold, and does it saturate where SPEC 7
+# says it does?
+#
+#     kin/scripts/lu                everything
+#     kin/scripts/lu saturat        only checks whose name contains that
+#     kin/scripts/lu floor -v       and what they wanted
+#
+# A gate: it exits non-zero on any failure. There is no corpus file and no
+# spec table to extract -- 1/64 of a CSS pixel in an i32 is nome's decision
+# and not CSS's, so what a gate can check is that the decision is KEPT. Every
+# check is an identity or a boundary, because the middle of the range is
+# where integer arithmetic is uninteresting.
+
+set -e
+cd "$(dirname "$0")/../.."
+repo=$(pwd)
+
+command -v go > /dev/null || { echo "  SKIP go not on PATH"; exit 0; }
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/nome-wm.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+
+./kin/scripts/emit > /dev/null
+for m in wm lu cells limits; do
+  mkdir -p "$work/$m"
+  cp "gen/go/$m/$m.go" "$work/$m/"
+done
+mkdir -p "$work/port"
+cp host/go/port/port.go "$work/port/"
+printf 'module nome\n\ngo 1.21\n' > "$work/go.mod"
+cp kin/scripts/lu.go "$work/main.go"
+cd "$work" && go run . "$repo" "$1" "$2"

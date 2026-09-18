@@ -1,0 +1,274 @@
+;; P3.3: the layout unit.
+;;
+;; SPEC 7 is the whole of this file's argument: identical input gives
+;; byte-identical output, and what that costs is that layout arithmetic is
+;; FIXED POINT. Geometry is carried in 1/64 of a CSS pixel as a 32-bit
+;; integer, as Chromium's `LayoutUnit` does, because four languages agree
+;; exactly on integer arithmetic and do not agree on floating point -- libm
+;; differs, FMA contraction differs, and the rounding of transcendentals is
+;; not specified anywhere the four agree.
+;;
+;; THE UNIT WAS ALREADY IN USE AND HAD NO HOME. `nome.cssvalues` has read
+;; lengths at 1/64 since P2.11 and held the scale, the limit and the rounding
+;; rule as its own -- which was right while the only thing that needed them
+;; was the value parser, and is wrong now: layout is about to add two lengths
+;; together, and a layout module that required the CSS value parser to do it
+;; would have the dependency backwards. So the unit lives here and
+;; `nome.cssvalues` refers it, which also means there is ONE definition of
+;; 64 and one of the limit rather than two that could drift apart.
+;;
+;; EVERY OPERATION SATURATES, which SPEC 7 states as a divergence and not as
+;; an accident: an i32 has no infinity, so a result that would be infinite
+;; stops at the engine's limit. The alternative is a float in the middle of
+;; every length, which would cost the identity gate. What saturation is NOT
+;; is silence -- the limit is far outside any page and a value that reaches
+;; it is a value a stylesheet asked for.
+(ns nome.lu
+  (:require [nome.lang :refer [I32]]
+            [kin.lang :refer [defn declarefn return let set while if comment
+                              do + - * < > <= >= == != quot rem]]))
+
+(declarefn lu-clamp)
+(declarefn round-div)
+(declarefn lu-abs)
+(declarefn lu-mul)
+(declarefn lu-scale)
+(declarefn frac-scale)
+(declarefn lu-floor)
+(declarefn probe-operand)
+
+;; ------------------------------------------------------------- the unit
+
+(defn ^:pub ^I32 lu-one [] (return 64))
+
+;; THE ENGINE'S LIMIT, which is `nome.cssvalues`' old `px-limit` unchanged --
+;; so no length that parsed before parses differently now. It is 18.75
+;; million CSS pixels, past any page anyone will set.
+;;
+;; IT IS A WHOLE NUMBER OF PIXELS, exactly 18,750,000 of them, and that is
+;; worth knowing rather than discovering: `lu-floor` and `lu-ceil` of the
+;; limit are the limit, so the two functions that round to a pixel have no
+;; special case at the end of the range.
+;;
+;; WHAT IT IS NOT is small enough for `limit + limit` to be an i32 -- twice
+;; it is 2,400,000,000 against a ceiling of 2,147,483,647. The first version
+;; of `lu-add` assumed otherwise; see its comment.
+(defn ^:pub ^I32 lu-limit [] (return 1200000000))
+
+(defn ^:pub ^I32 lu-clamp [^I32 v]
+  (comment "Into range, saturating at the limit both ways.")
+  (if (< v (- 0 (lu-limit))) (return (- 0 (lu-limit))))
+  (if (> v (lu-limit)) (return (lu-limit)))
+  (return v))
+
+;; --------------------------------------------------------- the rounding
+;;
+;; ONE ROUNDING RULE FOR THE WHOLE ENGINE, and it is half away from zero.
+;; That is the rule `nome.cssvalues` has used since P2.11 -- `12.5%` of 255
+;; is 31.875 and must come out 32 in every language -- and geometry gets the
+;; same one so that a length rounded while it was a value and a length
+;; rounded while it was a position agree. It is also the rule that makes
+;; rounding symmetric about zero, which a coordinate system wants: Chromium
+;; rounds half toward positive infinity and so answers -2 for -2.5 and 3 for
+;; 2.5, and a mirrored layout under that rule is not a mirror.
+
+(defn ^:pub ^I32 round-div [^I32 v ^I32 d]
+  (comment "`v / d`, rounded half away from zero, in integers.")
+  (if (== d 0)
+    (return 0))
+  (if (< v 0)
+    (return (- 0 (quot (+ (- 0 v) (quot d 2)) d))))
+  (return (quot (+ v (quot d 2)) d)))
+
+;; ------------------------------------------------------- the arithmetic
+
+(defn ^:pub ^I32 lu-add [^I32 a ^I32 b]
+  (comment "Saturating, and IT CHECKS BEFORE IT ADDS.")
+  (comment "")
+  (comment "The first version was `lu-clamp` of the sum, under a comment")
+  (comment "saying both operands are in range so the sum is at most twice")
+  (comment "the limit and cannot overflow before the clamp sees it. Twice")
+  (comment "the limit is 2,400,000,000 and an i32 stops at 2,147,483,647,")
+  (comment "so `limit + limit` wrapped to a NEGATIVE number and the clamp")
+  (comment "answered the wrong end -- the comment claimed a property the")
+  (comment "arithmetic did not have, and the gate's boundary row is what")
+  (comment "said so on the first run.")
+  (comment "")
+  (comment "THE TESTS CANNOT OVERFLOW EITHER, which is the part to get")
+  (comment "right: `limit - b` is asked only where `b` is positive, so it")
+  (comment "is between zero and the limit, and `-limit - b` only where `b`")
+  (comment "is negative. Operands of opposite sign cannot overflow at all,")
+  (comment "because the sum is no further from zero than the further of")
+  (comment "the two.")
+  (let [^I32 x (lu-clamp a)
+        ^I32 y (lu-clamp b)]
+    (if (> y 0)
+      (if (> x (- (lu-limit) y))
+        (return (lu-limit))))
+    (if (< y 0)
+      (if (< x (- (- 0 (lu-limit)) y))
+        (return (- 0 (lu-limit)))))
+    (return (+ x y))))
+
+(defn ^:pub ^I32 lu-sub [^I32 a ^I32 b]
+  (comment "`a - b`, saturating. Negating first is safe where negating is")
+  (comment "the whole danger elsewhere: the limit is symmetric, so the")
+  (comment "negative of an in-range length is in range.")
+  (return (lu-add a (- 0 (lu-clamp b)))))
+
+(defn ^:pub ^I32 lu-neg [^I32 a]
+  (return (- 0 a)))
+
+(defn ^:pub ^I32 lu-min [^I32 a ^I32 b]
+  (if (< a b) (return a))
+  (return b))
+
+(defn ^:pub ^I32 lu-max [^I32 a ^I32 b]
+  (if (> a b) (return a))
+  (return b))
+
+(defn ^:pub ^I32 lu-abs [^I32 a]
+  (if (< a 0) (return (- 0 a)))
+  (return a))
+
+(defn ^:pub ^I32 lu-mul [^I32 a ^I32 n]
+  (comment "A length times a whole number, saturating -- a repeated column,")
+  (comment "a border drawn four times, a page's worth of a fixed row.")
+  (comment "")
+  (comment "IT CHECKS BEFORE IT MULTIPLIES, because an i32 that has already")
+  (comment "overflowed says nothing about which way it went: `limit * 3`")
+  (comment "wraps to a negative number, and clamping that answers the")
+  (comment "opposite end. The quotient test is the same test done in")
+  (comment "advance.")
+  (if (== n 0)
+    (return 0))
+  (let [^I32 room (quot (lu-limit) (lu-abs n))]
+    (if (> (lu-abs a) room)
+      (do (if (< a 0)
+            (do (if (< n 0) (return (lu-limit)))
+                (return (- 0 (lu-limit)))))
+          (if (< n 0) (return (- 0 (lu-limit))))
+          (return (lu-limit))))
+    (return (lu-clamp (* a n)))))
+
+(defn ^:pub ^I32 lu-div [^I32 a ^I32 n]
+  (comment "A length divided by a whole number, rounded by the engine's")
+  (comment "rule. Dividing by zero answers zero rather than saturating,")
+  (comment "because a count of zero is a caller asking for no parts and not")
+  (comment "a caller asking for infinitely small ones.")
+  (return (round-div a n)))
+
+(defn ^:pub ^I32 lu-scale [^I32 a ^I32 num ^I32 den]
+  (comment "`a * num / den`, rounded, without overflowing on the way --")
+  (comment "which is what a percentage of a length is, and a font size times")
+  (comment "a line-height ratio, and a column's share of a track.")
+  (comment "")
+  (comment "SPLIT ON THE DIVISOR FIRST: `a/den` times `num` is the part that")
+  (comment "cannot round, and what is left is smaller than `den`, which is")
+  (comment "what makes the second half fit. Multiplying first is what does")
+  (comment "not fit -- a centimetre times forty-eight hundred is not an")
+  (comment "i32.")
+  (if (== den 0)
+    (return 0))
+  (if (< a 0)
+    (return (- 0 (lu-scale (- 0 a) num den))))
+  (if (< num 0)
+    (return (- 0 (lu-scale a (- 0 num) den))))
+  (if (< den 0)
+    (return (- 0 (lu-scale a num (- 0 den)))))
+  (let [^I32 whole (quot a den)
+        ^I32 rest (rem a den)]
+    (return (lu-clamp (+ (lu-mul whole num)
+                         (frac-scale rest num den))))))
+
+(defn ^I32 frac-scale [^I32 r ^I32 num ^I32 den]
+  (comment "`r * num / den`, rounded, for `0 <= r < den`. Split at a")
+  (comment "thousand so neither partial product needs 64 bits, with the")
+  (comment "remainder of the first division carried into the second.")
+  (let [^I32 rh (quot r 1000)
+        ^I32 rl (rem r 1000)
+        ^I32 x (* rh num)]
+    (return (+ (* (quot x den) 1000)
+               (round-div (+ (* (rem x den) 1000) (* rl num)) den)))))
+
+;; ----------------------------------------------------- whole pixels
+;;
+;; Layout is done in units and painted in pixels, so the three ways of
+;; getting from one to the other are named rather than written out: a border
+;; is SNAPPED so it does not vanish, a background is FLOORED and CEILED so
+;; two adjacent ones do not leave a gap, and a position is ROUNDED.
+
+(defn ^:pub ^I32 lu-from-px [^I32 px]
+  (comment "Whole CSS pixels as a length, saturating.")
+  (return (lu-mul px (lu-one))))
+
+(defn ^:pub ^I32 lu-round [^I32 v]
+  (comment "To the nearest whole pixel, still a length.")
+  (return (lu-mul (round-div v (lu-one)) (lu-one))))
+
+(defn ^:pub ^I32 lu-floor [^I32 v]
+  (comment "Down to a whole pixel, still a length. DOWN AND NOT TOWARD")
+  (comment "ZERO: a floor that flipped direction at the origin would make")
+  (comment "the pixel at -0.5 and the pixel at 0.5 the same pixel.")
+  (if (>= v 0)
+    (return (* (quot v (lu-one)) (lu-one))))
+  (let [^I32 q (quot (- 0 v) (lu-one))
+        ^I32 r (rem (- 0 v) (lu-one))]
+    (if (== r 0)
+      (return v))
+    (return (- 0 (* (+ q 1) (lu-one))))))
+
+(defn ^:pub ^I32 lu-ceil [^I32 v]
+  (comment "Up to a whole pixel, still a length.")
+  (return (- 0 (lu-floor (- 0 v)))))
+
+(defn ^:pub ^I32 lu-px [^I32 v]
+  (comment "The whole pixel a length is nearest, as a NUMBER of pixels --")
+  (comment "which is what a device wants and is not a length any more.")
+  (return (round-div v (lu-one))))
+
+;; ------------------------------------------------------------- the probe
+
+(defn ^:pub ^I32 probe []
+  (comment "Through the identity gate. Every operation over a fixed sweep of")
+  (comment "operands, chosen to cross zero, the limit and the unit: four")
+  (comment "languages agreeing on integer arithmetic is the premise of SPEC")
+  (comment "7 and not something to take on trust.")
+  (let [^:mut ^I32 acc 61
+        ^:mut ^I32 i 0]
+    (while (< i 9)
+      (do (let [^I32 a (probe-operand i)
+                ^:mut ^I32 j 0]
+            (while (< j 9)
+              (do (let [^I32 b (probe-operand j)]
+                    (set acc (+ (* acc 31) (+ (lu-add a b) 3)))
+                    (set acc (+ (* acc 31) (+ (lu-sub a b) 3)))
+                    (set acc (+ (* acc 31) (+ (lu-mul a (quot b 64)) 3)))
+                    (set acc (+ (* acc 31) (+ (lu-div a (quot b 64)) 3)))
+                    (set acc (+ (* acc 31) (+ (lu-scale a b 1000) 3)))
+                    (set acc (+ (* acc 31) (+ (lu-min a b) 3)))
+                    (set acc (+ (* acc 31) (+ (lu-max a b) 3))))
+                  (set j (+ j 1))))
+            (set acc (+ (* acc 31) (+ (lu-round a) 3)))
+            (set acc (+ (* acc 31) (+ (lu-floor a) 3)))
+            (set acc (+ (* acc 31) (+ (lu-ceil a) 3)))
+            (set acc (+ (* acc 31) (+ (lu-px a) 3)))
+            (set acc (+ (* acc 31) (+ (lu-from-px (quot a 64)) 3)))
+            (set acc (+ (* acc 31) (+ (lu-abs a) 3))))
+          (set i (+ i 1))))
+    (return (+ (* acc 31) (+ (lu-one) (lu-limit))))))
+
+(defn ^I32 probe-operand [^I32 i]
+  (comment "Nine operands: zero, either side of it by less than a pixel,")
+  (comment "either side by more, a whole pixel, a half, and the limit both")
+  (comment "ways. Half a pixel is the operand every rounding rule disagrees")
+  (comment "about and so is the one worth carrying.")
+  (if (== i 0) (return 0))
+  (if (== i 1) (return 1))
+  (if (== i 2) (return -1))
+  (if (== i 3) (return 32))
+  (if (== i 4) (return -32))
+  (if (== i 5) (return 64))
+  (if (== i 6) (return -96))
+  (if (== i 7) (return (lu-limit)))
+  (return (- 0 (lu-limit))))

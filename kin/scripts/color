@@ -24,7 +24,7 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/nome-color.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
 ./kin/scripts/emit > /dev/null
-for m in csstokens cssvalues colornames dom tags tree tokens entities cells cssparse selectors registry slots limits; do
+for m in csstokens cssvalues lu colornames dom tags tree tokens entities cells cssparse selectors registry slots limits; do
   mkdir -p "$work/$m"
   cp "gen/go/$m/$m.go" "$work/$m/"
 done

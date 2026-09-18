@@ -457,16 +457,16 @@ public final class Media {
         int nspan = nome.Port.cellsAt(toks, j + 4) - at;
         int v = Cssvalues.numberValue(b, at, nspan);
         if (unitIs(b, toks, j, 4, 100, 112, 112, 120) == 1) {
-            return Cssvalues.roundDiv((v / 1000) * 1024, 1000);
+            return Lu.roundDiv((v / 1000) * 1024, 1000);
         }
         if (unitIs(b, toks, j, 1, 120, -1, -1, -1) == 1) {
-            return Cssvalues.roundDiv((v / 1000) * 1024, 1000);
+            return Lu.roundDiv((v / 1000) * 1024, 1000);
         }
         if (unitIs(b, toks, j, 3, 100, 112, 105, -1) == 1) {
-            return Cssvalues.roundDiv((v / 1000) * 1024, 96000);
+            return Lu.roundDiv((v / 1000) * 1024, 96000);
         }
         if (unitIs(b, toks, j, 4, 100, 112, 99, 109) == 1) {
-            return Cssvalues.roundDiv(((v / 1000) * 1024) * 254, 9600000);
+            return Lu.roundDiv(((v / 1000) * 1024) * 254, 9600000);
         }
         return -1;
     }

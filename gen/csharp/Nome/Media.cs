@@ -457,16 +457,16 @@ public static class Media {
         int nspan = nome.Port.CellsAt(toks, j + 4) - at;
         int v = Cssvalues.NumberValue(b, at, nspan);
         if (UnitIs(b, toks, j, 4, 100, 112, 112, 120) == 1) {
-            return Cssvalues.RoundDiv((v / 1000) * 1024, 1000);
+            return Lu.RoundDiv((v / 1000) * 1024, 1000);
         }
         if (UnitIs(b, toks, j, 1, 120, -1, -1, -1) == 1) {
-            return Cssvalues.RoundDiv((v / 1000) * 1024, 1000);
+            return Lu.RoundDiv((v / 1000) * 1024, 1000);
         }
         if (UnitIs(b, toks, j, 3, 100, 112, 105, -1) == 1) {
-            return Cssvalues.RoundDiv((v / 1000) * 1024, 96000);
+            return Lu.RoundDiv((v / 1000) * 1024, 96000);
         }
         if (UnitIs(b, toks, j, 4, 100, 112, 99, 109) == 1) {
-            return Cssvalues.RoundDiv(((v / 1000) * 1024) * 254, 9600000);
+            return Lu.RoundDiv(((v / 1000) * 1024) * 254, 9600000);
         }
         return -1;
     }

@@ -6,6 +6,7 @@ package media
 import (
 	"nome/csstokens"
 	"nome/cssvalues"
+	"nome/lu"
 	"nome/mediafeatures"
 	"nome/port"
 )
@@ -522,16 +523,16 @@ func resDppx(b []byte, toks *port.Cells, j int32) int32 {
 	var nspan int32 = port.CellsAt(toks, j+4) - at
 	var v int32 = cssvalues.NumberValue(b, at, nspan)
 	if unitIs(b, toks, j, 4, 100, 112, 112, 120) == 1 {
-		return cssvalues.RoundDiv((v/1000)*1024, 1000)
+		return lu.RoundDiv((v/1000)*1024, 1000)
 	}
 	if unitIs(b, toks, j, 1, 120, -1, -1, -1) == 1 {
-		return cssvalues.RoundDiv((v/1000)*1024, 1000)
+		return lu.RoundDiv((v/1000)*1024, 1000)
 	}
 	if unitIs(b, toks, j, 3, 100, 112, 105, -1) == 1 {
-		return cssvalues.RoundDiv((v/1000)*1024, 96000)
+		return lu.RoundDiv((v/1000)*1024, 96000)
 	}
 	if unitIs(b, toks, j, 4, 100, 112, 99, 109) == 1 {
-		return cssvalues.RoundDiv(((v/1000)*1024)*254, 9600000)
+		return lu.RoundDiv(((v/1000)*1024)*254, 9600000)
 	}
 	return -1
 }

@@ -25,7 +25,7 @@ trap 'rm -rf "$work"' EXIT
 
 ./kin/scripts/emit > /dev/null
 
-mods="bytes cells csstokens cssvalues sheet media props grammar values \
+mods="bytes cells csstokens cssvalues lu sheet media props grammar values \
 supports slots flat propname mediafeatures cssparse colornames registry \
 annot expand selectors \
 cmap url base64 mime dataurl limits tree tags dom entities fixpoint fragment \

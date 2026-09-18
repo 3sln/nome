@@ -14,6 +14,7 @@
             [nome.port :refer [blob-u8 cells-len cells-at cells-push cells-set
                                cells-drop]]
             [nome.colornames :refer [color-byte color-at color-count]]
+            [nome.lu :refer [lu-one lu-limit lu-clamp round-div]]
             [nome.csstokens :refer [name-cp name-next
                                     ct-ident ct-function ct-hash ct-number
                                     ct-percentage ct-delim ct-whitespace
@@ -31,7 +32,6 @@
 (declarefn fold)
 (declarefn push-rgba)
 (declarefn clamp255)
-(declarefn round-div)
 (declarefn hexval)
 (declarefn hex1)
 (declarefn hex2)
@@ -113,7 +113,6 @@
 (declarefn scaled-quot)
 (declarefn small-quot)
 (declarefn mul-div)
-(declarefn clamp-px)
 (declarefn is-angle)
 (declarefn unit-is4)
 (declarefn rad-deg)
@@ -304,12 +303,9 @@
 ;; colour half moved below it and these came out of the colour half to stay
 ;; above both.
 
-(defn ^:pub ^I32 round-div [^I32 v ^I32 d]
-  (comment "`v / d`, rounded half away from zero, in integers. `12.5%` of 255")
-  (comment "is 31.875 and must come out 32 in every language.")
-  (if (< v 0)
-    (return (- 0 (quot (+ (- 0 v) (quot d 2)) d))))
-  (return (quot (+ v (quot d 2)) d)))
+;; `round-div` is `nome.lu`'s too: half away from zero is the engine's one
+;; rounding rule and belongs with the unit it rounds to. `nome.media` refers
+;; it through here no longer -- it refers it from `nome.lu` as well.
 
 (defn ^I32 fold [^I32 c]
   (if (>= c 65)
@@ -430,9 +426,10 @@
   (if (== kind (lk-turn)) (return 1))
   (return 0))
 
-(defn ^:pub ^I32 px-one [] (return 64))
-
-(defn ^:pub ^I32 px-limit [] (return 1200000000))
+;; THE UNIT AND THE LIMIT ARE `nome.lu`'S, and were this file's until layout
+;; needed them: SPEC 7's LayoutUnit is geometry's and a value parser is only
+;; its first caller. One definition of 64 and one of the limit, rather than
+;; two that could drift apart.
 
 (defn ^I32 frac-mul-div [^I32 r ^I32 b ^I32 d]
   (comment "`r * b / d`, rounded, for `0 <= r < d`. Split at a thousand so")
@@ -454,10 +451,8 @@
   (return (+ (* (quot a d) b)
              (frac-mul-div (rem a d) b d))))
 
-(defn ^I32 clamp-px [^I32 v]
-  (if (< v (- 0 (px-limit))) (return (- 0 (px-limit))))
-  (if (> v (px-limit)) (return (px-limit)))
-  (return v))
+;; `clamp-px` is `lu-clamp`, which is the same three lines against the same
+;; limit -- so it is that function and not a copy of it.
 
 (defn ^I32 clamp-deg [^I32 v]
   (if (< v (- 0 (deg-limit))) (return (- 0 (deg-limit))))
@@ -559,9 +554,9 @@
                       (do (set num (+ (* num 10) d))
                           (set den (* den 10))))
                     (set i (+ i 1))))))))
-    (return (clamp-px
+    (return (lu-clamp
               (* sign (scale-by (mul-div (+ (* whole den) num)
-                                         (* (px-one) rnum)
+                                         (* (lu-one) rnum)
                                          (* den rden))
                                 (exponent-of b at end)))))))
 
@@ -1068,12 +1063,12 @@
   (if (== kind (lk-px))
     (return v))
   (if (== kind (lk-percent))
-    (return (clamp-px (mul-one-signed v (cells-at ctx (cx-basis))))))
+    (return (lu-clamp (mul-one-signed v (cells-at ctx (cx-basis))))))
   (if (== (is-viewport kind) 1)
     (return (resolve-viewport kind v (cells-at ctx (cx-vw))
                               (cells-at ctx (cx-vh))
                               (cells-at ctx (cx-vertical)))))
-  (return (clamp-px (mul-one-signed v (unit-metric ctx kind)))))
+  (return (lu-clamp (mul-one-signed v (unit-metric ctx kind)))))
 
 ;; ---- parsing: shunting-yard into a postfix program -------------------------
 
@@ -1212,8 +1207,8 @@
   (comment "infinity arrived at by dividing agree.")
   (if (== kind 1) (return 2718282))
   (if (== kind 2) (return 3141593))
-  (if (== kind 3) (return (px-limit)))
-  (if (== kind 4) (return (- 0 (px-limit))))
+  (if (== kind 3) (return (lu-limit)))
+  (if (== kind 4) (return (- 0 (lu-limit))))
   (return 0))
 
 (defn ^I32 word-is [^Blob b ^Cells toks ^I32 i ^I32 size ^I32 which]
@@ -1457,8 +1452,8 @@
           (set sign (- 0 sign))))
     (let [^I32 q (quot aa bb)]
       (if (> q 1200)
-        (return (* sign (px-limit))))
-      (return (* sign (clamp-px (+ (* q (one))
+        (return (* sign (lu-limit))))
+      (return (* sign (lu-clamp (+ (* q (one))
                                    (scaled-quot (rem aa bb) bb))))))))
 
 (defn ^I32 st-sort [^Cells stack ^I32 depth]
@@ -1505,7 +1500,7 @@
   (comment "clamping one at the pixel limit would be applying a bound from")
   (comment "the wrong dimension.")
   (if (== sort (ev-length))
-    (return (clamp-px v)))
+    (return (lu-clamp v)))
   (if (== sort (ev-angle))
     (return (clamp-deg v)))
   (return v))

@@ -3,6 +3,7 @@
 
 use crate::nome::colornames::*;
 use crate::nome::csstokens::*;
+use crate::nome::lu::*;
 
 pub fn one() -> i32 {
     return 1000000;
@@ -211,14 +212,6 @@ pub(crate) fn scale_by(v: i32, expo: i32) -> i32 {
     }
     return x;
 }
-pub fn round_div(v: i32, d: i32) -> i32 {
-    // `v / d`, rounded half away from zero, in integers. `12.5%` of 255
-    // is 31.875 and must come out 32 in every language.
-    if v < 0 {
-        return 0 - (((0 - v) + (d / 2)) / d);
-    }
-    return (v + (d / 2)) / d;
-}
 pub(crate) fn fold(c: i32) -> i32 {
     if c >= 65 {
         if c <= 90 {
@@ -372,12 +365,6 @@ pub fn is_angle(kind: i32) -> i32 {
     }
     return 0;
 }
-pub fn px_one() -> i32 {
-    return 64;
-}
-pub fn px_limit() -> i32 {
-    return 1200000000;
-}
 pub(crate) fn frac_mul_div(r: i32, b: i32, d: i32) -> i32 {
     // `r * b / d`, rounded, for `0 <= r < d`. Split at a thousand so
     // neither partial product needs 64 bits, with the remainder of
@@ -395,15 +382,6 @@ pub fn mul_div(a: i32, b: i32, d: i32) -> i32 {
     // what `frac-mul-div` needs to finish it without overflowing.
     // `4800` times a centimetre is not an i32; this is.
     return ((a / d) * b) + frac_mul_div(a % d, b, d);
-}
-pub(crate) fn clamp_px(v: i32) -> i32 {
-    if v < (0 - px_limit()) {
-        return 0 - px_limit();
-    }
-    if v > px_limit() {
-        return px_limit();
-    }
-    return v;
 }
 pub(crate) fn clamp_deg(v: i32) -> i32 {
     if v < (0 - deg_limit()) {
@@ -530,7 +508,7 @@ pub fn length_px(b: &[u8], at: i32, span: i32, rnum: i32, rden: i32) -> i32 {
             }
         }
     }
-    return clamp_px(sign * scale_by(mul_div((whole * den) + num, px_one() * rnum, den * rden), exponent_of(b, at, end)));
+    return lu_clamp(sign * scale_by(mul_div((whole * den) + num, lu_one() * rnum, den * rden), exponent_of(b, at, end)));
 }
 pub(crate) fn unit_len(b: &[u8], at: i32, end: i32) -> i32 {
     // How many code points a unit is, decoded.
@@ -1246,12 +1224,12 @@ pub fn resolve_dim(ctx: &mut crate::port::Cells, kind: i32, v: i32) -> i32 {
         return v;
     }
     if kind == lk_percent() {
-        return clamp_px(mul_one_signed(v, crate::port::cells_at(ctx, cx_basis())));
+        return lu_clamp(mul_one_signed(v, crate::port::cells_at(ctx, cx_basis())));
     }
     if is_viewport(kind) == 1 {
         return resolve_viewport(kind, v, crate::port::cells_at(ctx, cx_vw()), crate::port::cells_at(ctx, cx_vh()), crate::port::cells_at(ctx, cx_vertical()));
     }
-    return clamp_px(mul_one_signed(v, unit_metric(ctx, kind)));
+    return lu_clamp(mul_one_signed(v, unit_metric(ctx, kind)));
 }
 pub(crate) fn math_name(b: &[u8], toks: &mut crate::port::Cells, i: i32) -> i32 {
     // Which math function a function token names, or -1.
@@ -1515,10 +1493,10 @@ pub(crate) fn const_value(kind: i32) -> i32 {
         return 3141593;
     }
     if kind == 3 {
-        return px_limit();
+        return lu_limit();
     }
     if kind == 4 {
-        return 0 - px_limit();
+        return 0 - lu_limit();
     }
     return 0;
 }
@@ -1823,9 +1801,9 @@ pub fn div_one(a: i32, b: i32) -> i32 {
     }
     let q: i32 = aa / bb;
     if q > 1200 {
-        return sign * px_limit();
+        return sign * lu_limit();
     }
-    return sign * clamp_px((q * one()) + scaled_quot(aa % bb, bb));
+    return sign * lu_clamp((q * one()) + scaled_quot(aa % bb, bb));
 }
 pub(crate) fn st_sort(stack: &mut crate::port::Cells, depth: i32) -> i32 {
     // The sort of the entry `depth` from the top, counting from one.
@@ -1870,7 +1848,7 @@ pub(crate) fn clamp_sort(sort: i32, v: i32) -> i32 {
     // clamping one at the pixel limit would be applying a bound from
     // the wrong dimension.
     if sort == ev_length() {
-        return clamp_px(v);
+        return lu_clamp(v);
     }
     if sort == ev_angle() {
         return clamp_deg(v);
