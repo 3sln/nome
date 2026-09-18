@@ -1,0 +1,100 @@
+{
+ "cases": [
+  {
+   "name": "a plain block tree",
+   "html": "<div><p>x</p></div>",
+   "css": "",
+   "want": "html[body[div[p['x']]]]"
+  },
+  {
+   "name": "display none removes the element",
+   "html": "<div><p>x</p></div>",
+   "css": "p{display:none}",
+   "want": "html[body[div[]]]"
+  },
+  {
+   "name": "and everything under it",
+   "html": "<div id=o><p>x</p></div>",
+   "css": "#o{display:none}",
+   "want": "html[body[]]"
+  },
+  {
+   "name": "display contents removes the box and keeps the children",
+   "html": "<div id=o><p>x</p></div>",
+   "css": "#o{display:contents}",
+   "want": "html[body[p['x']]]"
+  },
+  {
+   "name": "contents nested twice",
+   "html": "<div id=o><span id=i><p>x</p></span></div>",
+   "css": "#o{display:contents} #i{display:contents}",
+   "want": "html[body[p['x']]]"
+  },
+  {
+   "name": "an inline child of a block is not wrapped alone",
+   "html": "<div><span>x</span></div>",
+   "css": "",
+   "want": "html[body[div[span['x']]]]"
+  },
+  {
+   "name": "mixed children grow one anonymous block per run",
+   "html": "<div>a<span>b</span>c<p>P</p>d</div>",
+   "css": "",
+   "want": "html[body[div[anon['a'|span['b']|'c']|p['P']|anon['d']]]]"
+  },
+  {
+   "name": "a run before a block",
+   "html": "<div>a<p>P</p></div>",
+   "css": "",
+   "want": "html[body[div[anon['a']|p['P']]]]"
+  },
+  {
+   "name": "a run after a block",
+   "html": "<div><p>P</p>a</div>",
+   "css": "",
+   "want": "html[body[div[p['P']|anon['a']]]]"
+  },
+  {
+   "name": "two blocks with no inline between them",
+   "html": "<div><p>A</p><p>B</p></div>",
+   "css": "",
+   "want": "html[body[div[p['A']|p['B']]]]"
+  },
+  {
+   "name": "inline-block is inline outside and a flow root inside",
+   "html": "<div><span id=s>x</span>y</div>",
+   "css": "#s{display:inline-block}",
+   "want": "html[body[div[span['x']|'y']]]"
+  },
+  {
+   "name": "a block made inline joins the inline run",
+   "html": "<div>a<p id=p>P</p>b</div>",
+   "css": "#p{display:inline}",
+   "want": "html[body[div['a'|p['P']|'b']]]"
+  },
+  {
+   "name": "an inline made block splits the run",
+   "html": "<div>a<span id=s>S</span>b</div>",
+   "css": "#s{display:block}",
+   "want": "html[body[div[anon['a']|span['S']|anon['b']]]]"
+  },
+  {
+   "name": "contents on an element with mixed children",
+   "html": "<div>a<span id=o>b<p>P</p>c</span>d</div>",
+   "css": "#o{display:contents}",
+   "want": "html[body[div[anon['a'|'b']|p['P']|anon['c'|'d']]]]"
+  },
+  {
+   "name": "flex is block outside",
+   "html": "<div id=f><span>x</span></div>",
+   "css": "#f{display:flex}",
+   "want": "html[body[div[span['x']]]]"
+  },
+  {
+   "name": "the root is blockified",
+   "html": "<p>x</p>",
+   "css": "html{display:inline}",
+   "want": "html[body[p['x']]]"
+  }
+ ]
+}

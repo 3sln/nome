@@ -1,0 +1,156 @@
+package main
+
+// Does nome build the box tree CSS Display 3 describes?
+//
+// A case is a document and the box tree it should become, written as nested
+// parentheses so that a row reads as a shape rather than as arena indices:
+//
+//     block(html) > block(body) > [ block(div), anon > inline(#text) ]
+//
+// is written `html[body[div[]|anon[t]]]`. Terse on purpose — what is under
+// test is the SHAPE, and a notation long enough to be readable as prose would
+// be long enough to hide the shape in.
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"nome/boxtree"
+	"nome/csstokens"
+	"nome/display"
+	"nome/dom"
+	nomeapi "nome/nome"
+	"nome/port"
+)
+
+type corpus struct {
+	Cases []struct {
+		Name string `json:"name"`
+		HTML string `json:"html"`
+		CSS  string `json:"css"`
+		Want string `json:"want"`
+	} `json:"cases"`
+}
+
+func main() {
+	dir, filter, verbose := os.Args[1], os.Args[2], os.Args[3]
+	raw, err := os.ReadFile(filepath.Join(dir, "boxtree.json"))
+	if err != nil {
+		fmt.Println("  SKIP boxtree.json missing")
+		return
+	}
+	var c corpus
+	if json.Unmarshal(raw, &c) != nil {
+		fmt.Println("  SKIP boxtree.json unreadable")
+		return
+	}
+	// A MINIMAL USER-AGENT SHEET. nome has none of its own yet, and the
+	// initial value of `display` is `inline` — so without this every
+	// element in every one of these documents is an inline box and the
+	// whole corpus tests nothing. `head { display: none }` is here for the
+	// same reason: otherwise every tree carries a `<style>` element's text.
+	//
+	// MINIMAL ON PURPOSE. What is under test is the box tree; a fuller
+	// sheet would put HTML's rendering section under test as well, and that
+	// sheet does not exist yet — which is a real gap and is in the roadmap.
+	cfg := nomeapi.NewConfig()
+	cfg.Sheet("head{display:none}\n"+
+		"html,body,div,p{display:block}", 0)
+	eng := nomeapi.New(cfg)
+	pass, fail := 0, 0
+	for _, cs := range c.Cases {
+		if filter != "" && !strings.Contains(cs.Name, filter) {
+			continue
+		}
+		src := "<html><head><style>" + cs.CSS + "</style></head><body>" +
+			cs.HTML + "</body></html>"
+		d := eng.Expand(src)
+
+		// THE DISPLAY ARENA IS THE HOST'S, three cells per node — kin cannot
+		// hold a collection of stylesheets and a computed value is text
+		// until something parses it (D208).
+		disp := port.NewCells()
+		els := d.Elements()
+		max := int32(0)
+		for _, el := range els {
+			if el > max {
+				max = el
+			}
+		}
+		for i := int32(0); i <= max; i++ {
+			port.CellsPush(disp, display.OtBlock())
+			port.CellsPush(disp, display.ItFlow())
+			port.CellsPush(disp, 0)
+		}
+		out := port.NewCells()
+		for _, el := range els {
+			v := d.Value(el, "display")
+			if v == "" {
+				continue
+			}
+			vb := []byte(v)
+			toks := port.NewCells()
+			csstokens.CssTokenize(toks, vb)
+			if display.DpParse(out, vb, toks, 0, port.CellsLen(toks)) != 1 {
+				continue
+			}
+			for f := int32(0); f < display.DpSize(); f++ {
+				port.CellsSet(disp, el*display.DpSize()+f,
+					port.CellsAt(out, f))
+			}
+		}
+
+		boxes, kids := port.NewCells(), port.NewCells()
+		root := boxtree.BtBuild(boxes, kids, port.NewCells(),
+			port.NewCells(), port.NewCells(), d.Nodes, d.SlotOf, disp, d.DocumentElement())
+		got := show(d, boxes, kids, root)
+		if got == cs.Want {
+			pass++
+			continue
+		}
+		fail++
+		if verbose == "-v" {
+			fmt.Printf("    %s\n      want %s\n      got  %s\n",
+				cs.Name, cs.Want, got)
+		}
+	}
+	total := pass + fail
+	fmt.Printf("  boxtree: %d of %d (%.1f%%)\n", pass, total,
+		100*float64(pass)/float64(total))
+	if fail > 0 {
+		os.Exit(1)
+	}
+}
+
+// show writes a box tree as `name[child|child]`. A text box is its text with
+// whitespace squeezed out, because what is under test is the tree and not the
+// parser's whitespace handling — which `bb treeconf` already stands over.
+func show(d *nomeapi.Document, boxes, kids *port.Cells, b int32) string {
+	if b < 0 {
+		return "-"
+	}
+	el := boxtree.BxAt(boxes, b, boxtree.BfEl())
+	name := "anon"
+	if el >= 0 {
+		if dom.NodeAt(d.Nodes, el, dom.NfKind()) == dom.NkText() {
+			t := strings.Join(strings.Fields(d.ChildTextOf(el)), "")
+			if t == "" {
+				return ""
+			}
+			return "'" + t + "'"
+		}
+		name = d.TagName(el)
+	}
+	n := boxtree.BxAt(boxes, b, boxtree.BfCount())
+	var parts []string
+	for k := int32(0); k < n; k++ {
+		s := show(d, boxes, kids, boxtree.BxKid(boxes, kids, b, k))
+		if s != "" {
+			parts = append(parts, s)
+		}
+	}
+	return name + "[" + strings.Join(parts, "|") + "]"
+}

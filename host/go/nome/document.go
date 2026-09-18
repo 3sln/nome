@@ -64,6 +64,18 @@ func (d *Document) text(at, span int32) string {
 	return sb.String()
 }
 
+// DocumentElement is the root ELEMENT — `<html>` — as distinct from the
+// document node, which is what `Root` is. A box tree starts here, because a
+// document node is not an element and has no `display`.
+func (d *Document) DocumentElement() int32 {
+	for c := dom.FirstChild(d.Nodes, d.Root); c >= 0; c = dom.NodeAt(d.Nodes, c, dom.NfNext()) {
+		if dom.NodeAt(d.Nodes, c, dom.NfKind()) == dom.NkElement() {
+			return c
+		}
+	}
+	return d.Root
+}
+
 // Elements is every element in the document, shadow trees included, in
 // document order -- which is the order a cascade walks them in.
 func (d *Document) Elements() []int32 {
@@ -125,6 +137,11 @@ func (e *Engine) Expand(source string) *Document {
 
 	e.runFixpoint(d)
 	slots.Assign(d.SlotOf, d.Nodes, d.Attrs, d.Text)
+	// THE CONFIG'S SHEETS FIRST, so that a user-agent sheet is in the
+	// cascade before the document's own and loses to it on origin.
+	for _, cs := range e.cfg.sheets {
+		d.addSheet(e, []byte(cs.css), cs.origin, 0)
+	}
 	e.collectSheets(d)
 	e.cascade(d)
 	return d
@@ -557,4 +574,11 @@ func (d *Document) RegistryComment() string {
 		return ""
 	}
 	return d.text(annot.CommentAt(d.Nodes, rc), annot.CommentLen(d.Nodes, rc))
+}
+
+// ChildTextOf is a node's own text, for a text node. Exposed because a box
+// tree's leaves are text nodes and an arena index is not a usable answer.
+func (d *Document) ChildTextOf(n int32) string {
+	return d.text(dom.NodeAt(d.Nodes, n, dom.NfStart()),
+		dom.NodeAt(d.Nodes, n, dom.NfSpan()))
 }

@@ -112,6 +112,16 @@ type Config struct {
 	ViewportWidth  int32
 	ViewportHeight int32
 	RootFontSize   int32
+	// SHEETS SUPPLIED HERE, before the document's own. A user-agent sheet
+	// is the case that needs it: `head { display: none }` has to be in the
+	// cascade when the cascade runs, and `AddSheet` on a finished Document
+	// deliberately does not re-run it.
+	sheets []cfgSheet
+}
+
+type cfgSheet struct {
+	css    string
+	origin int32
 }
 
 // NewConfig is the default set: a screen-sized viewport and a 16px root.
@@ -226,4 +236,17 @@ func (e *Engine) registryComment() string {
 	}
 	sb.WriteString("-->")
 	return sb.String()
+}
+
+// Sheet supplies a stylesheet at an origin — 0 for a user-agent sheet, 1 for
+// a user sheet. An author sheet comes from the document.
+//
+// nome HAS NO DEFAULT USER-AGENT SHEET, which is a real gap and not a
+// decision: `head { display: none }`, `div { display: block }` and the rest
+// of HTML's rendering section are what makes an unstyled document look like
+// anything, and until they exist every embedder supplies them or gets a
+// document where `<head>` renders. The roadmap says so under P3.1.
+func (c *Config) Sheet(css string, origin int32) *Config {
+	c.sheets = append(c.sheets, cfgSheet{css, origin})
+	return c
 }

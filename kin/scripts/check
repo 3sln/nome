@@ -15,7 +15,7 @@
 set -e
 cd "$(dirname "$0")/../.."
 
-expected="6 21 6 88 2 99577 749 -1759767365 2027595992 2296 -152 5 1700000000 586868382 315 952767 328805632 1624994248 -301233445 2172128 3422823 1018947 2880 67276608 -287844332 120108 -1960967737 333301 33 -215244400 -1635964844 1781385445 1909969964 901848528 -1248031100 -1801694630 -544673820 -588552269 -1896003696 -1365107933 265110570 425140819 -1120952211 1 1 37629 2320"
+expected="6 21 6 88 2 99577 749 -1759767365 2027595992 2296 -152 5 1700000000 586868382 315 952767 328805632 1624994248 -301233445 2172128 3422823 1018947 2880 67276608 -287844332 120108 -1960967737 333301 33 -215244400 -1635964844 1781385445 1909969964 901848528 -1248031100 -1801694630 -544673820 713 -588552269 -1896003696 -1365107933 265110570 425140819 -1120952211 1 1 37629 2320"
 work=$(mktemp -d "${TMPDIR:-/tmp}/nome-check.XXXXXX")
 # THE FONT IS AN ARGUMENT, not a path each language guesses at. Every target
 # runs from its own directory under $work, so a relative path would mean four
@@ -111,6 +111,8 @@ cp host/rust/src/port.rs "$work/rust/port.rs"
   echo "pub mod fontface;"
   echo "pub mod urange;"
   echo "pub mod bundle;"
+  echo "pub mod display;"
+  echo "pub mod boxtree;"
   echo "pub mod expand;"
   echo "pub mod registry;"
   echo "pub mod sheet;"
@@ -177,6 +179,7 @@ const XREG: &[u8] = b"x-cardv9";
 const SLOTS: &[u8] = b"<div><template shadowrootmode=open><slot name=a></slot><slot></slot></template><b slot=a>A</b>t</div>";
 const VPROP: &[u8] = b"margin";
 const SUP: &[u8] = b"(color: red) and (not (foobar)) and selector(div > .c)";
+const DISP: &[u8] = b"inline flow-root list-item";
 const URANGE: &[u8] = b"U+0-7F, U+4??, U+30A0-30FF, U+26";
 const URANGE_N: i32 = 32;
 const FACE: &[u8] = b"local(A), url(a.woff2) format(woff2) tech(variations), url(b.ttf), nonsense";
@@ -195,7 +198,7 @@ const DATAURL: &[u8] = b"data:image/png ; CHARSET=x ;base64,iVBORw0KGgoAAAANSUhE
 const SHEET: &[u8] = b"@import url(a.css);#x .y, a > b{color:red;margin:0 !important;color:not-a-colour;frobnicate:1;--k:anything}@media print{p{font-size:12pt;.k{color:blue;width:red}}}@font-face{font-family:F;src:url(f.woff)}";
 const MATH: &[u8] = b"calc(round(up, mod(-18px, 7px), 3px) + abs(sign(-3)) * clamp(1em, 2.54cm / 3 + 10%, 90px))";
 const PARSE: &[u8] = b"<!DOCTYPE html><p id=a>x<b>y</p>z<li>1<li>2<br>&amp;<!--c-->";
-use nome::{annot, bundle, bytes, cascade, cells, cmap, urange, url, dataurl, csstokens, cssvalues, custom, docurl, dom, computed, expand, flat, fontctx, fontface, layers, media, metrics, propname, registry, selectors, sheet, shorthand, slots, supports, tree, values, fixpoint, fragment, gsub, hello, ir, stamp, tokens, tracks};
+use nome::{annot, boxtree, bundle, display, bytes, cascade, cells, cmap, urange, url, dataurl, csstokens, cssvalues, custom, docurl, dom, computed, expand, flat, fontctx, fontface, layers, media, metrics, propname, registry, selectors, sheet, shorthand, slots, supports, tree, values, fixpoint, fragment, gsub, hello, ir, stamp, tokens, tracks};
 fn main() {
     let font = std::fs::read(std::env::args().nth(1).unwrap()).unwrap();
     let mut cs = port::Cells::new();
@@ -217,7 +220,7 @@ fn main() {
         tree::build(SLOTS, &mut sn, &mut sa, &mut stx, &mut k1, &mut k2,
                     &mut k3, &mut k4);
     }
-    println!("{} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {}",
+    println!("{} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {}",
              hello::gcd(12, 18), hello::gcd(42, 63),
              hello::label_bytes(), fragment::paginate(100), fixpoint::settle(100),
              bytes::probe(&[0x00, 0x01, 0x80, 0xFF, 0x12, 0x34, 0xFF, 0xFE]),
@@ -326,6 +329,12 @@ fn main() {
              },
              urange::probe(&mut port::Cells::new(), URANGE, URANGE_N),
              bundle::probe(&mut port::Cells::new(), &mut port::Cells::new()),
+             {
+                 let mut dt = port::Cells::new();
+                 csstokens::css_tokenize(&mut dt, DISP);
+                 let n = port::cells_len(&mut dt);
+                 display::probe(&mut port::Cells::new(), DISP, &mut dt, n)
+             },
              {
                  let mut ct = port::Cells::new();
                  csstokens::css_tokenize(&mut ct, CUST);
@@ -509,6 +518,10 @@ mkdir -p "$work/go/media"
 cp gen/go/media/media.go "$work/go/media/media.go"
 mkdir -p "$work/go/mediafeatures"
 cp gen/go/mediafeatures/mediafeatures.go "$work/go/mediafeatures/mediafeatures.go"
+mkdir -p "$work/go/display"
+cp gen/go/display/display.go "$work/go/display/display.go"
+mkdir -p "$work/go/boxtree"
+cp gen/go/boxtree/boxtree.go "$work/go/boxtree/boxtree.go"
 mkdir -p "$work/go/bundle"
 cp gen/go/bundle/bundle.go "$work/go/bundle/bundle.go"
 mkdir -p "$work/go/urange"
@@ -576,7 +589,9 @@ import (
 	"nome/docurl"
 	"nome/fontctx"
 	"nome/fontface"
+	"nome/boxtree"
 	"nome/bundle"
+	"nome/display"
 	"nome/urange"
 	"nome/metrics"
 	"nome/dom"
@@ -608,6 +623,17 @@ import (
 	"nome/fragment"
 	"nome/hello"
 )
+
+const dispSrc = "inline flow-root list-item"
+
+func dispProbe() int32 {
+	dt := port.NewCells()
+	csstokens.CssTokenize(dt, []byte(dispSrc))
+	return display.Probe(port.NewCells(), []byte(dispSrc), dt,
+		port.CellsLen(dt))
+}
+
+var _ = boxtree.BoxStride
 
 const urangeSrc = "U+0-7F, U+4??, U+30A0-30FF, U+26"
 
@@ -889,6 +915,7 @@ func main() {
 		urange.Probe(port.NewCells(), []byte(urangeSrc),
 			int32(len(urangeSrc))),
 		bundle.Probe(port.NewCells(), port.NewCells()),
+		dispProbe(),
 		custProbe(),
 		propname.ShapeProbe(),
 		absProbe(),
@@ -930,9 +957,19 @@ JDK="${NOME_JDK:-/opt/homebrew/opt/openjdk}"
 [ -x "$JDK/bin/javac" ] || JDK=$(/usr/libexec/java_home 2>/dev/null || true)
 if [ -x "$JDK/bin/javac" ]; then
   mkdir -p "$work/java/nome"
-  cp gen/java/nome/Flat.java gen/java/nome/Slots.java gen/java/nome/Supports.java gen/java/nome/Grammar.java gen/java/nome/Values.java gen/java/nome/Props.java gen/java/nome/Propname.java gen/java/nome/Media.java gen/java/nome/Mediafeatures.java gen/java/nome/Cssparse.java gen/java/nome/Sheet.java gen/java/nome/Cssvalues.java gen/java/nome/Colornames.java gen/java/nome/Annot.java gen/java/nome/Cascade.java gen/java/nome/Layers.java gen/java/nome/Computed.java gen/java/nome/Shorthand.java gen/java/nome/Custom.java gen/java/nome/Conds.java gen/java/nome/Docurl.java gen/java/nome/Metrics.java gen/java/nome/Fontctx.java gen/java/nome/Fontface.java gen/java/nome/Urange.java gen/java/nome/Bundle.java gen/java/nome/Expand.java gen/java/nome/Registry.java gen/java/nome/Selectors.java gen/java/nome/Csstokens.java gen/java/nome/Tags.java gen/java/nome/Tree.java gen/java/nome/Dom.java gen/java/nome/Cells.java gen/java/nome/Entities.java gen/java/nome/Hello.java gen/java/nome/Fragment.java gen/java/nome/Fixpoint.java gen/java/nome/Bytes.java gen/java/nome/Limits.java gen/java/nome/Cmap.java gen/java/nome/Url.java gen/java/nome/Base64.java gen/java/nome/Mime.java gen/java/nome/Dataurl.java gen/java/nome/Gsub.java gen/java/nome/Gpos.java gen/java/nome/Ir.java gen/java/nome/Tracks.java gen/java/nome/Stamp.java gen/java/nome/Tokens.java host/java/nome/Port.java "$work/java/nome/"
+  cp gen/java/nome/Flat.java gen/java/nome/Slots.java gen/java/nome/Supports.java gen/java/nome/Grammar.java gen/java/nome/Values.java gen/java/nome/Props.java gen/java/nome/Propname.java gen/java/nome/Media.java gen/java/nome/Mediafeatures.java gen/java/nome/Cssparse.java gen/java/nome/Sheet.java gen/java/nome/Cssvalues.java gen/java/nome/Colornames.java gen/java/nome/Annot.java gen/java/nome/Cascade.java gen/java/nome/Layers.java gen/java/nome/Computed.java gen/java/nome/Shorthand.java gen/java/nome/Custom.java gen/java/nome/Conds.java gen/java/nome/Docurl.java gen/java/nome/Metrics.java gen/java/nome/Fontctx.java gen/java/nome/Fontface.java gen/java/nome/Urange.java gen/java/nome/Bundle.java gen/java/nome/Display.java gen/java/nome/Boxtree.java gen/java/nome/Expand.java gen/java/nome/Registry.java gen/java/nome/Selectors.java gen/java/nome/Csstokens.java gen/java/nome/Tags.java gen/java/nome/Tree.java gen/java/nome/Dom.java gen/java/nome/Cells.java gen/java/nome/Entities.java gen/java/nome/Hello.java gen/java/nome/Fragment.java gen/java/nome/Fixpoint.java gen/java/nome/Bytes.java gen/java/nome/Limits.java gen/java/nome/Cmap.java gen/java/nome/Url.java gen/java/nome/Base64.java gen/java/nome/Mime.java gen/java/nome/Dataurl.java gen/java/nome/Gsub.java gen/java/nome/Gpos.java gen/java/nome/Ir.java gen/java/nome/Tracks.java gen/java/nome/Stamp.java gen/java/nome/Tokens.java host/java/nome/Port.java "$work/java/nome/"
   cat > "$work/java/Main.java" <<'MAIN'
 public class Main {
+    static final String DISP = "inline flow-root list-item";
+
+    static int dispProbe() {
+        byte[] db = DISP.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        nome.Port.Cells dt = nome.Port.newCells();
+        nome.Csstokens.cssTokenize(dt, db);
+        return nome.Display.probe(nome.Port.newCells(), db, dt,
+            nome.Port.cellsLen(dt));
+    }
+
     static final String URANGE = "U+0-7F, U+4??, U+30A0-30FF, U+26";
 
     static int urangeProbe() {
@@ -1248,6 +1285,7 @@ public class Main {
                            + " " + urangeProbe()
                            + " " + nome.Bundle.probe(nome.Port.newCells(),
                                  nome.Port.newCells())
+                           + " " + dispProbe()
                            + " " + custProbe()
                            + " " + nome.Propname.shapeProbe()
                            + " " + absProbe()
@@ -1288,7 +1326,7 @@ public class Main {
     }
 }
 MAIN
-  if out=$(cd "$work/java" && "$JDK/bin/javac" -d . nome/Flat.java nome/Slots.java nome/Supports.java nome/Grammar.java nome/Values.java nome/Props.java nome/Propname.java nome/Media.java nome/Mediafeatures.java nome/Cssparse.java nome/Sheet.java nome/Cssvalues.java nome/Colornames.java nome/Annot.java nome/Cascade.java nome/Layers.java nome/Computed.java nome/Shorthand.java nome/Custom.java nome/Conds.java nome/Docurl.java nome/Metrics.java nome/Fontctx.java nome/Fontface.java nome/Urange.java nome/Bundle.java nome/Expand.java nome/Registry.java nome/Selectors.java nome/Csstokens.java nome/Tags.java nome/Tree.java nome/Dom.java nome/Cells.java nome/Entities.java nome/Hello.java nome/Fragment.java nome/Fixpoint.java nome/Bytes.java nome/Limits.java nome/Cmap.java nome/Url.java nome/Base64.java nome/Mime.java nome/Dataurl.java nome/Gsub.java nome/Gpos.java nome/Ir.java nome/Tracks.java nome/Stamp.java nome/Tokens.java nome/Port.java Main.java 2>&1 \
+  if out=$(cd "$work/java" && "$JDK/bin/javac" -d . nome/Flat.java nome/Slots.java nome/Supports.java nome/Grammar.java nome/Values.java nome/Props.java nome/Propname.java nome/Media.java nome/Mediafeatures.java nome/Cssparse.java nome/Sheet.java nome/Cssvalues.java nome/Colornames.java nome/Annot.java nome/Cascade.java nome/Layers.java nome/Computed.java nome/Shorthand.java nome/Custom.java nome/Conds.java nome/Docurl.java nome/Metrics.java nome/Fontctx.java nome/Fontface.java nome/Urange.java nome/Bundle.java nome/Display.java nome/Boxtree.java nome/Expand.java nome/Registry.java nome/Selectors.java nome/Csstokens.java nome/Tags.java nome/Tree.java nome/Dom.java nome/Cells.java nome/Entities.java nome/Hello.java nome/Fragment.java nome/Fixpoint.java nome/Bytes.java nome/Limits.java nome/Cmap.java nome/Url.java nome/Base64.java nome/Mime.java nome/Dataurl.java nome/Gsub.java nome/Gpos.java nome/Ir.java nome/Tracks.java nome/Stamp.java nome/Tokens.java nome/Port.java Main.java 2>&1 \
              && "$JDK/bin/java" Main "$font" 2>&1); then
     report "java   " "$out"
   else
@@ -1301,7 +1339,7 @@ fi
 # --- C# ---------------------------------------------------------------------
 if command -v dotnet > /dev/null 2>&1; then
   mkdir -p "$work/cs"
-  cp gen/csharp/Nome/Flat.cs gen/csharp/Nome/Slots.cs gen/csharp/Nome/Supports.cs gen/csharp/Nome/Grammar.cs gen/csharp/Nome/Values.cs gen/csharp/Nome/Props.cs gen/csharp/Nome/Propname.cs gen/csharp/Nome/Media.cs gen/csharp/Nome/Mediafeatures.cs gen/csharp/Nome/Cssparse.cs gen/csharp/Nome/Sheet.cs gen/csharp/Nome/Cssvalues.cs gen/csharp/Nome/Colornames.cs gen/csharp/Nome/Annot.cs gen/csharp/Nome/Cascade.cs gen/csharp/Nome/Layers.cs gen/csharp/Nome/Computed.cs gen/csharp/Nome/Shorthand.cs gen/csharp/Nome/Custom.cs gen/csharp/Nome/Conds.cs gen/csharp/Nome/Docurl.cs gen/csharp/Nome/Metrics.cs gen/csharp/Nome/Fontctx.cs gen/csharp/Nome/Fontface.cs gen/csharp/Nome/Urange.cs gen/csharp/Nome/Bundle.cs gen/csharp/Nome/Expand.cs gen/csharp/Nome/Registry.cs gen/csharp/Nome/Selectors.cs gen/csharp/Nome/Csstokens.cs gen/csharp/Nome/Tags.cs gen/csharp/Nome/Tree.cs gen/csharp/Nome/Dom.cs gen/csharp/Nome/Cells.cs gen/csharp/Nome/Entities.cs gen/csharp/Nome/Hello.cs gen/csharp/Nome/Fragment.cs gen/csharp/Nome/Fixpoint.cs gen/csharp/Nome/Bytes.cs gen/csharp/Nome/Limits.cs gen/csharp/Nome/Cmap.cs gen/csharp/Nome/Url.cs gen/csharp/Nome/Base64.cs gen/csharp/Nome/Mime.cs gen/csharp/Nome/Dataurl.cs gen/csharp/Nome/Gsub.cs gen/csharp/Nome/Gpos.cs gen/csharp/Nome/Ir.cs gen/csharp/Nome/Tracks.cs gen/csharp/Nome/Stamp.cs gen/csharp/Nome/Tokens.cs host/csharp/Nome/Port.cs "$work/cs/"
+  cp gen/csharp/Nome/Flat.cs gen/csharp/Nome/Slots.cs gen/csharp/Nome/Supports.cs gen/csharp/Nome/Grammar.cs gen/csharp/Nome/Values.cs gen/csharp/Nome/Props.cs gen/csharp/Nome/Propname.cs gen/csharp/Nome/Media.cs gen/csharp/Nome/Mediafeatures.cs gen/csharp/Nome/Cssparse.cs gen/csharp/Nome/Sheet.cs gen/csharp/Nome/Cssvalues.cs gen/csharp/Nome/Colornames.cs gen/csharp/Nome/Annot.cs gen/csharp/Nome/Cascade.cs gen/csharp/Nome/Layers.cs gen/csharp/Nome/Computed.cs gen/csharp/Nome/Shorthand.cs gen/csharp/Nome/Custom.cs gen/csharp/Nome/Conds.cs gen/csharp/Nome/Docurl.cs gen/csharp/Nome/Metrics.cs gen/csharp/Nome/Fontctx.cs gen/csharp/Nome/Fontface.cs gen/csharp/Nome/Urange.cs gen/csharp/Nome/Bundle.cs gen/csharp/Nome/Display.cs gen/csharp/Nome/Boxtree.cs gen/csharp/Nome/Expand.cs gen/csharp/Nome/Registry.cs gen/csharp/Nome/Selectors.cs gen/csharp/Nome/Csstokens.cs gen/csharp/Nome/Tags.cs gen/csharp/Nome/Tree.cs gen/csharp/Nome/Dom.cs gen/csharp/Nome/Cells.cs gen/csharp/Nome/Entities.cs gen/csharp/Nome/Hello.cs gen/csharp/Nome/Fragment.cs gen/csharp/Nome/Fixpoint.cs gen/csharp/Nome/Bytes.cs gen/csharp/Nome/Limits.cs gen/csharp/Nome/Cmap.cs gen/csharp/Nome/Url.cs gen/csharp/Nome/Base64.cs gen/csharp/Nome/Mime.cs gen/csharp/Nome/Dataurl.cs gen/csharp/Nome/Gsub.cs gen/csharp/Nome/Gpos.cs gen/csharp/Nome/Ir.cs gen/csharp/Nome/Tracks.cs gen/csharp/Nome/Stamp.cs gen/csharp/Nome/Tokens.cs host/csharp/Nome/Port.cs "$work/cs/"
   cat > "$work/cs/Program.cs" <<'MAIN'
 const string SheetSrc = "@import url(a.css);#x .y, a > b{color:red;margin:0 !important;color:not-a-colour;frobnicate:1;--k:anything}@media print{p{font-size:12pt;.k{color:blue;width:red}}}@font-face{font-family:F;src:url(f.woff)}";
 byte[] font = System.IO.File.ReadAllBytes(args[0]);
@@ -1354,6 +1392,7 @@ System.Console.WriteLine(nome.Hello.Gcd(12, 18) + " " + nome.Hello.Gcd(42, 63)
                          + " " + UrangeProbe()
                          + " " + nome.Bundle.Probe(nome.Port.NewCells(),
                                nome.Port.NewCells())
+                         + " " + DispProbe()
                          + " " + CustProbe()
                          + " " + nome.Propname.ShapeProbe()
                          + " " + AbsProbe()
@@ -1495,6 +1534,13 @@ static int ColorProbe2() {
     return nome.Cssvalues.Probe(nome.Port.NewCells(), nome.Port.NewCells(),
         nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
         cb, ct);
+}
+static int DispProbe() {
+    var db = System.Text.Encoding.UTF8.GetBytes("inline flow-root list-item");
+    var dt = nome.Port.NewCells();
+    nome.Csstokens.CssTokenize(dt, db);
+    return nome.Display.Probe(nome.Port.NewCells(), db, dt,
+        nome.Port.CellsLen(dt));
 }
 static int UrangeProbe() {
     var ub = System.Text.Encoding.UTF8.GetBytes("U+0-7F, U+4??, U+30A0-30FF, U+26");

@@ -2409,10 +2409,38 @@ live with it.
 The core of the engine, and the part that must be right before anything visual
 is worth looking at.
 
-- [ ] **P3.1 — Box tree construction.** Outer/inner display, anonymous boxes,
-  **`display: contents`** including the flex/grid passthrough, the
-  unusual-elements list, and the rule that the box tree loses it while the
-  structure tree does not.
+- [~] **P3.1 — Box tree construction.** `kin/display.kin`, `kin/boxtree.kin`,
+  `bb boxtree` — 16 of 16. See D227, D228.
+  - [x] **`display` as a PAIR**, outer and inner, plus the `list-item` flag —
+    CSS Display 3's own model, and both syntaxes (`block flow` beside
+    `block`). Every rule in box tree construction is about one half and
+    almost none about both. See D227.
+  - [x] **`display: none`** removes the element and everything under it, and
+    **`display: contents`** removes one box and keeps its children — so a
+    box's parent may be an element's grandparent, and the box tree loses it
+    while the structure tree does not.
+  - [x] **Anonymous blocks, one per RUN** of inline children, and only when
+    some sibling is block-level. See D228.
+  - [x] **The root is blockified**, because there is no formatting context
+    above it for an inline to take part in.
+  - [ ] **A USER-AGENT SHEET**, which nome does not have — and the initial
+    value of `display` is `inline`, so without one every element is an
+    inline box. `bb boxtree` supplies a minimal one and says so; HTML's
+    rendering section is what a real one is. THIS IS THE NEXT THING PHASE 3
+    NEEDS, because nothing below it means anything without it.
+  - [ ] **Block-in-inline splitting**: an inline box containing a
+    block-level one is split around it. The hardest rule in box tree
+    construction.
+  - [ ] **The anonymous TABLE boxes** CSS Tables requires. The internal
+    table displays parse and are carried; nothing builds a table.
+  - [ ] **Replaced elements and the unusual-elements list** — `<br>`,
+    `<img>`, form controls.
+  - [ ] **Markers.** `list-item` is carried as a flag and generates no
+    marker box.
+  - [ ] **The flex/grid passthrough for `display: contents`**, which the
+    original entry named: `contents` on a flex item is ignored, because a
+    flex container's children are its items and one that vanished would
+    change the item list.
 - [ ] **P3.2 — Logical/physical geometry** and writing modes. Done now, or
   retrofitted into everything later.
 - [ ] **P3.3 — Fixed-point `LayoutUnit`** — 1/64 px, `i32`. The determinism
@@ -2728,6 +2756,8 @@ would rather kin stayed still).
 | [ ] | D224 | The expander registry is interned into the DOCUMENT'S text arena, not the engine's, so it cannot be built at construction | `nome.registry` says a row is a RUN IN THE CALLER'S TEXT ARENA -- the same one the DOM interns tag names into -- so that comparing a registration against an element is comparing two runs and nothing is copied twice. An `Engine` is built before any document exists, so a registry built there has an arena of its own and compares against NOTHING: every expander was registered and none was ever reached, silently, because an unregistered tag is simply not pending. It is built per document now, which costs one intern per expander per document and is the price of the arena model's one real rule -- a run means nothing without the arena it is a run in |
 | [ ] | D225 | An engine MUST write the registry comment into the document, or the fixpoint never terminates | SPEC §2.0.1 makes staleness a comparison between the registry a document WAS expanded under and the one in force now, and a document carrying `nome:expanded` annotations with no registry comment reads as STALE -- correctly, because nothing says what it was expanded under. So an engine that annotates without recording re-offers every element it has just expanded, for ever. THE EXPANSIONS LIMIT IS WHAT CAUGHT IT, at 100001 expansions of one `<x-card>`, which is SPEC §5.5 doing exactly what it exists for -- and it is why removing the comment fails loudly instead of hanging, unlike the four earlier cases this session where no bound was in place. The comment is PREPENDED TO THE SOURCE rather than spliced into the tree, because a comment is a node and the parser already builds one correctly, and because it then travels with the document -- which is the whole reason it is a comment and not a field |
 | [ ] | D226 | The live identity gate compares a WHOLE SERIALIZED DOCUMENT, not a hash, and prints the first differing INTEGER | `bb check` already compares four languages on a hash of many small probes, and that is a different question from this one: a probe agrees because the FUNCTION agrees, and a document agrees only if every stage agreed IN THE SAME ORDER. A hash also tells you only that something differs -- so this prints the first differing integer with its index and six either side, because a byte offset into a stream of decimal integers says nothing a person can act on. WRITING THE RUST HALF IS WHAT MADE THE COMPARISON WORTH ANYTHING, and it taught one thing three times: kin emits `&mut Cells` for a read-only parameter too, so every accessor takes `&mut self`, no two arena reads nest in one call, and a sheet has to be destructured into disjoint field borrows before six of its arenas can be passed at once. None of that is a Rust complaint -- it is ownership making the arena model visible, the same way it made a design error visible in P2.2, and a `&mut` that is only read is a lie the other three languages let pass |
+| [ ] | D227 | `display` is parsed as a PAIR -- outer and inner -- plus a `list-item` flag, and the keywords are read ONE AT A TIME | CSS Display 3 makes a display value an OUTER type, how the box takes part in its parent's formatting context, and an INNER type, what context it establishes for its children: `inline-block` is `inline flow-root` and `flex` is `block flex`. Answering it as one code would make every rule in box tree construction ask about a LIST OF KEYWORDS instead of a field -- and every one of those rules is about one half and almost none about both: whether an anonymous block is needed is a question about outer, whether children may be block-level is a question about inner. READING THE KEYWORDS ONE AT A TIME is what makes both syntaxes one parser: `block flow` and `block` differ only in how many words contribute, and `flow-root list-item` and `list-item flow-root` are the same value without a rule saying so. `none` and `contents` are neither type, because asking whether something with no box is inline is a question with no answer |
+| [ ] | D228 | An anonymous block is created PER RUN of inline children and only when a sibling is block-level, and the parent's child count is its OWN | `a<b>c</b>d<div/>e` is two anonymous blocks and not five: the three inlines before the `div` are one inline formatting context. Counting runs rather than children is the whole rule. And a block container whose children are ALL inline gets no anonymous box at all -- it already IS an inline formatting context -- which is why the wrapping pass runs only after every child has been seen, since whether a sibling is block-level is not known from any one of them. THE BUG THIS SHAPE INVITES: a box's children are a contiguous run in one arena, so an anonymous box's children go AFTER the parent's run -- and measuring the arena to get the parent's count gives it its grandchildren as well. The first version did that and every mixed-content row showed the run twice, so `wrap-run` answers the parent's own count rather than the caller measuring |
 | [ ] | D126 | The flattened tree answers a node's CHILDREN, not its successor | A flattened `next sibling` would have to know how the node was reached -- as a slot's assignment or as a plain child -- and there is nowhere to keep that. Children at a time needs no memory of the walk, and it is the shape layout wants: a box tree is built from a node's children |
 | [ ] | D125 | A slot's assignment is stored ONE WAY and derived the other | `slotof[n]` is the slot a node went to; a slot's list is the host's children whose `slotof` is that slot, in tree order. Storing the list as well would be storing the same fact twice, and two copies of a fact are a chance for them to disagree -- which is the bug an arena is supposed to make impossible |
 | [ ] | D124 | A pipeline's exit status is the gate, and reading its tail is not | The identity gate had been failing on the Rust arm for a commit, because `check … \| tail -3` shows three of four targets and the pipeline's status is `tail`'s. The rule is to read what the gate RETURNS; a gate whose output is skimmed is a gate that has been turned off |

@@ -1,0 +1,316 @@
+;; P3.1: the box tree.
+;;
+;; The tree layout walks. It is built from the FLATTENED tree (`nome.flat`,
+;; P2.8c) rather than from the DOM, because a shadow host lays out as its
+;; shadow tree and a `<slot>` as what was assigned to it -- and it is not the
+;; same shape as either, because `display` moves things:
+;;
+;;   * `display: none` generates no box AND NO DESCENDANTS' BOXES. The
+;;     subtree is not visited.
+;;   * `display: contents` generates no box of its own and its children take
+;;     its place -- so a box's parent may be an element's GRANDPARENT, and
+;;     the box tree loses the element while the structure tree keeps it.
+;;   * A block container with both block-level and inline-level children
+;;     wraps each run of inline ones in an ANONYMOUS BLOCK, because a
+;;     formatting context is one or the other and never both.
+;;
+;; THE BOX ARENA IS FILLED IN DOCUMENT ORDER, so a box's index is its order
+;; and nothing records it -- the same property D196 gives the cascade's
+;; candidates. What that costs is that an anonymous box cannot be inserted
+;; after the fact without renumbering, which is why the anonymous pass runs
+;; as the children are gathered rather than over a finished tree.
+;;
+;; WHAT DECIDES A BOX'S DISPLAY IS THE CALLER'S. kin cannot hold a collection
+;; of stylesheets (D208) and a computed value is text until something parses
+;; it, so the host hands in one `display` triple per element, already parsed
+;; by `nome.display`. The walk owns the tree; the cascade owns the value.
+(ns nome.boxtree
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.port :refer [cells-len cells-at cells-push cells-set
+                               cells-drop]]
+            [nome.dom :refer [nf-kind nk-element nk-text node-at]]
+            [nome.flat :refer [flat-children]]
+            [nome.display :refer [ot-none ot-contents ot-block ot-inline
+                                  it-flow it-flow-root dp-outer dp-inner
+                                  dp-marker dp-size]]
+            [kin.lang :refer [defn declarefn return let set while if comment do
+                              + - * < > <= >= == != quot]]))
+
+(declarefn bx-add)
+(declarefn bx-at)
+(declarefn bx-count)
+(declarefn gather)
+(declarefn wrap-run)
+(declarefn outer-of)
+(declarefn inner-of)
+(declarefn marker-of)
+(declarefn kids-of)
+(declarefn bx-set)
+
+;; ------------------------------------------------------------- the boxes
+;;
+;; One row per box. A box's CHILDREN are a contiguous run in a second arena,
+;; because a box tree is built once and walked many times -- a linked list
+;; would cost a cell per box to save nothing, since nothing inserts into a
+;; finished box tree.
+
+(defn ^:pub ^I32 box-stride [] (return 6))
+;; WHICH ELEMENT, or -1 for an ANONYMOUS box, which has no element by
+;; definition -- it exists because the tree needed one, not because the
+;; document asked for one.
+(defn ^:pub ^I32 bf-el [] (return 0))
+(defn ^:pub ^I32 bf-outer [] (return 1))
+(defn ^:pub ^I32 bf-inner [] (return 2))
+(defn ^:pub ^I32 bf-marker [] (return 3))
+(defn ^:pub ^I32 bf-first [] (return 4))
+(defn ^:pub ^I32 bf-count [] (return 5))
+
+;; A TEXT BOX, which is what a text node becomes. Its element field holds the
+;; NODE, which is not an element -- so `bf-el` is really `which node`, and a
+;; reader tells them apart by the outer type being inline and the node's kind
+;; being text.
+(defn ^:pub ^I32 bx-text [] (return -2))
+
+(defn ^:pub ^I32 bx-count [^Cells boxes]
+  (return (quot (cells-len boxes) (box-stride))))
+
+(defn ^:pub ^I32 bx-at [^Cells boxes ^I32 i ^I32 f]
+  (return (cells-at boxes (+ (* i (box-stride)) f))))
+
+(defn ^I32 bx-set [^:mut ^Cells boxes ^I32 i ^I32 f ^I32 v]
+  (cells-set boxes (+ (* i (box-stride)) f) v)
+  (return 0))
+
+(defn ^I32 bx-add [^:mut ^Cells boxes ^I32 el ^I32 outer ^I32 inner
+                   ^I32 marker]
+  (let [^I32 i (bx-count boxes)]
+    (cells-push boxes el)
+    (cells-push boxes outer)
+    (cells-push boxes inner)
+    (cells-push boxes marker)
+    (cells-push boxes -1)
+    (cells-push boxes 0)
+    (return i)))
+
+(defn ^:pub ^I32 bx-kid [^Cells boxes ^Cells kids ^I32 i ^I32 k]
+  (comment "The `k`th child of a box, or -1.")
+  (let [^I32 n (bx-at boxes i (bf-count))]
+    (if (< k 0) (return -1))
+    (if (>= k n) (return -1))
+    (return (cells-at kids (+ (bx-at boxes i (bf-first)) k)))))
+
+;; ------------------------------------------------------------- the walk
+
+(defn ^:pub ^I32 bt-build [^:mut ^Cells boxes ^:mut ^Cells kids
+                           ^:mut ^Cells scratch ^:mut ^Cells fkids
+                           ^:mut ^Cells fstack ^Cells nodes ^Cells slotof ^Cells disp ^I32 root]
+  (comment "The box tree for a document. Answers the root box, or -1 when")
+  (comment "the root generates none.")
+  (comment "")
+  (comment "`disp` IS THREE CELLS PER NODE, indexed by node, holding what")
+  (comment "`nome.display` answered for it. The host fills it because the")
+  (comment "host has the stylesheets; this reads it because the tree is")
+  (comment "what it is about. A node past the end of `disp` reads as")
+  (comment "`block flow`, which is what a document with no stylesheet gets")
+  (comment "-- and is why a caller may pass an empty arena and still get a")
+  (comment "tree.")
+  (cells-drop boxes 0)
+  (cells-drop kids 0)
+  (let [^I32 outer (outer-of disp root)]
+    (if (== outer (ot-none))
+      (return -1))
+    ;; THE ROOT IS ALWAYS A BLOCK BOX, whatever it says. CSS Display 3: the
+    ;; root element's `display` is blockified, because there is no
+    ;; formatting context above it for an inline to take part in.
+    (let [^I32 b (bx-add boxes root (ot-block)
+                         (inner-of disp root) (marker-of disp root))]
+      (gather boxes kids scratch fkids fstack nodes slotof disp
+              root b)
+      (return b))))
+
+(defn ^I32 outer-of [^Cells disp ^I32 n]
+  (let [^I32 at (* n (dp-size))]
+    (if (< n 0) (return (ot-block)))
+    (if (>= (+ at (dp-size)) (+ (cells-len disp) 1)) (return (ot-block)))
+    (return (cells-at disp (+ at (dp-outer))))))
+
+(defn ^I32 inner-of [^Cells disp ^I32 n]
+  (let [^I32 at (* n (dp-size))]
+    (if (< n 0) (return (it-flow)))
+    (if (>= (+ at (dp-size)) (+ (cells-len disp) 1)) (return (it-flow)))
+    (return (cells-at disp (+ at (dp-inner))))))
+
+(defn ^I32 marker-of [^Cells disp ^I32 n]
+  (let [^I32 at (* n (dp-size))]
+    (if (< n 0) (return 0))
+    (if (>= (+ at (dp-size)) (+ (cells-len disp) 1)) (return 0))
+    (return (cells-at disp (+ at (dp-marker))))))
+
+(defn ^I32 gather [^:mut ^Cells boxes ^:mut ^Cells kids ^:mut ^Cells scratch
+                   ^:mut ^Cells fkids ^:mut ^Cells fstack ^Cells nodes ^Cells slotof ^Cells disp
+                   ^I32 node ^I32 box]
+  (comment "One box's children, built and attached.")
+  (comment "")
+  (comment "TWO PASSES OVER THE CHILDREN, and the first is why: a run of")
+  (comment "inline children needs an anonymous block around it ONLY IF some")
+  (comment "sibling is block-level, and that is not known until every child")
+  (comment "has been seen. So the first pass builds every child box and")
+  (comment "remembers them; the second groups them.")
+  (comment "")
+  (comment "`scratch` IS THE CHILD LIST UNDER CONSTRUCTION and it is the")
+  (comment "caller's arena, reused down the recursion -- so the mark is")
+  (comment "taken first and dropped to at the end, which is how one arena")
+  (comment "serves a whole tree without an allocation per level.")
+  (let [^I32 mark (cells-len scratch)]
+    (kids-of boxes kids scratch fkids fstack nodes slotof disp
+             node)
+    (let [^I32 n (- (cells-len scratch) mark)
+          ^:mut ^I32 blocks 0
+          ^:mut ^I32 i 0]
+      (while (< i n)
+        (do (if (== (bx-at boxes (cells-at scratch (+ mark i)) (bf-outer))
+                    (ot-block))
+              (set blocks (+ blocks 1)))
+            (set i (+ i 1))))
+      (let [^I32 first (cells-len kids)
+            ^:mut ^I32 own 0]
+        (if (== blocks 0)
+          ;; NO BLOCK SIBLING, so nothing is wrapped: a block container whose
+          ;; children are all inline is an inline formatting context and
+          ;; wants no anonymous box at all.
+          (do (set i 0)
+              (while (< i n)
+                (do (cells-push kids (cells-at scratch (+ mark i)))
+                    (set i (+ i 1))))
+              (set own n))
+          (set own (wrap-run boxes kids scratch mark n)))
+        (bx-set boxes box (bf-first) first)
+        ;; THE PARENT'S OWN COUNT, which is what `wrap-run` answers and is
+        ;; NOT the number of cells it appended: an anonymous box's children
+        ;; go into the same arena, after the parent's run, so measuring the
+        ;; arena would give the parent its grandchildren as well. That is
+        ;; what the first version did, and every mixed-content row showed
+        ;; the run twice.
+        (bx-set boxes box (bf-count) own)))
+    (cells-drop scratch mark)
+    (return box)))
+
+(defn ^I32 wrap-run [^:mut ^Cells boxes ^:mut ^Cells kids
+                     ^:mut ^Cells scratch ^I32 mark ^I32 n]
+  (comment "Each run of inline children wrapped in one anonymous block.")
+  (comment "")
+  (comment "ONE BOX PER RUN, not one per child: `a<b>c</b>d<div/>e` is two")
+  (comment "anonymous blocks and not five, because the three inlines before")
+  (comment "the `div` are one inline formatting context. Counting runs")
+  (comment "rather than children is the whole of the rule.")
+  (comment "")
+  (comment "TWO PASSES, because a box's children are a CONTIGUOUS RUN in")
+  (comment "`kids` and the parent's run has to be finished before any")
+  (comment "anonymous box's can start. The first pass writes the parent's")
+  (comment "list and remembers where each anonymous box's run begins and")
+  (comment "ends in `scratch`; the second appends them.")
+  (let [^I32 runs (cells-len scratch)
+        ^I32 base (cells-len kids)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (let [^I32 kid (cells-at scratch (+ mark i))]
+            (if (== (bx-at boxes kid (bf-outer)) (ot-block))
+              (do (cells-push kids kid)
+                  (set i (+ i 1)))
+              (let [^I32 from i
+                    ^:mut ^I32 j i]
+                (while (< j n)
+                  (do (if (== (bx-at boxes (cells-at scratch (+ mark j))
+                                     (bf-outer))
+                              (ot-block))
+                        (set j n)
+                        (set j (+ j 1)))))
+                ;; `j` stopped either at `n` or by being set to it, and the
+                ;; two are told apart by whether the child there is a block.
+                (let [^:mut ^I32 stop j]
+                  (if (< j n)
+                    (set stop j)
+                    (do (set stop n)
+                        (let [^:mut ^I32 k from]
+                          (while (< k n)
+                            (do (if (== (bx-at boxes
+                                               (cells-at scratch (+ mark k))
+                                               (bf-outer))
+                                        (ot-block))
+                                  (do (set stop k)
+                                      (set k n))
+                                  (set k (+ k 1)))))))) 
+                  (cells-push kids (bx-add boxes -1 (ot-block) (it-flow) 0))
+                  (cells-push scratch from)
+                  (cells-push scratch stop)
+                  (set i stop))))))) 
+    ;; The parent's list is complete; now each anonymous box's.
+    (let [^I32 own (- (cells-len kids) base)
+          ^I32 got (- (cells-len scratch) runs)
+          ^:mut ^I32 r 0
+          ^:mut ^I32 anon (- (bx-count boxes) (quot got 2))]
+      (while (< r got)
+        (do (let [^I32 from (cells-at scratch (+ runs r))
+                  ^I32 stop (cells-at scratch (+ runs (+ r 1)))
+                  ^I32 first (cells-len kids)
+                  ^:mut ^I32 k from]
+              (while (< k stop)
+                (do (cells-push kids (cells-at scratch (+ mark k)))
+                    (set k (+ k 1))))
+              (bx-set boxes anon (bf-first) first)
+              (bx-set boxes anon (bf-count) (- stop from))
+              (set anon (+ anon 1)))
+            (set r (+ r 2))))
+      (cells-drop scratch runs))
+    (return own)))
+
+(defn ^I32 kids-of [^:mut ^Cells boxes ^:mut ^Cells kids ^:mut ^Cells scratch
+                    ^:mut ^Cells fkids ^:mut ^Cells fstack ^Cells nodes ^Cells slotof ^Cells disp
+                    ^I32 node]
+  (comment "Every box one node contributes, pushed onto `scratch`.")
+  (comment "")
+  (comment "`display: contents` IS WHY THIS RECURSES rather than looping:")
+  (comment "an element with it contributes its CHILDREN'S boxes in its own")
+  (comment "place, so one node may contribute any number, and the number is")
+  (comment "not known from the node.")
+  (let [^I32 fmark (cells-len fkids)
+        ^I32 n (flat-children fkids fstack nodes slotof node)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (let [^I32 c (cells-at fkids (+ fmark i))
+                ^I32 kind (node-at nodes c (nf-kind))]
+            (if (== kind (nk-text))
+              ;; A TEXT NODE IS AN INLINE BOX and has no `display` -- the
+              ;; property applies to elements, and text takes part in its
+              ;; parent's formatting context whatever that is.
+              (cells-push scratch (bx-add boxes c (ot-inline) (it-flow) 0))
+              (if (== kind (nk-element))
+                (let [^I32 outer (outer-of disp c)]
+                  (if (!= outer (ot-none))
+                    (if (== outer (ot-contents))
+                      ;; NO BOX, AND ITS CHILDREN TAKE ITS PLACE.
+                      (kids-of boxes kids scratch fkids fstack nodes
+                               slotof disp c)
+                      (let [^I32 b (bx-add boxes c outer (inner-of disp c)
+                                           (marker-of disp c))]
+                        (cells-push scratch b)
+                        (gather boxes kids scratch fkids fstack nodes
+                                slotof disp c b))))))))
+          (set i (+ i 1))))
+    (cells-drop fkids fmark)
+    (return 0)))
+
+;; ------------------------------------------------------------- the probe
+
+(defn ^:pub ^I32 probe [^Cells boxes]
+  (comment "Through the identity gate: every cell of a box tree the caller")
+  (comment "built. The tree itself is the harness's, because building one")
+  (comment "needs a parsed document and four languages do not share one")
+  (comment "here -- `bb boxtree` is where the shapes are checked.")
+  (let [^I32 n (cells-len boxes)
+        ^:mut ^I32 acc 53
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (set acc (+ (* acc 31) (+ (cells-at boxes i) 3)))
+          (set i (+ i 1))))
+    (return acc)))
