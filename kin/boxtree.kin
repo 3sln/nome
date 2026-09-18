@@ -38,11 +38,15 @@
   (:require [nome.lang :refer [I32 Cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-set
                                cells-drop]]
-            [nome.dom :refer [nf-kind nk-element nk-text node-at
-                              node-count]]
+            [nome.dom :refer [nf-kind nf-start nf-span nk-element nk-text
+                              node-at node-count]]
             [nome.flat :refer [flat-children]]
             [nome.display :refer [ot-none ot-contents ot-block ot-inline
-                                  it-flow it-flow-root dp-outer dp-inner
+                                  it-flow it-flow-root it-table it-table-row
+                                  it-table-cell it-table-row-group
+                                  it-table-header-group it-table-footer-group
+                                  it-table-column it-table-column-group
+                                  it-table-caption dp-outer dp-inner
                                   dp-marker dp-size]]
             [kin.lang :refer [defn declarefn return let set while if comment do
                               + - * < > <= >= == != quot rem]]))
@@ -61,6 +65,30 @@
 (declarefn attach-run)
 (declarefn split-inline)
 (declarefn splits-around)
+(declarefn tb-root)
+(declarefn tb-track)
+(declarefn tb-track-group)
+(declarefn tb-proper-child)
+(declarefn tb-non-root)
+(declarefn tb-row-parent)
+(declarefn tb-container)
+(declarefn tb-cell)
+(declarefn tb-column)
+(declarefn tb-column-group)
+(declarefn inner-box)
+(declarefn only-space)
+(declarefn drop-irrelevant)
+(declarefn keeps)
+(declarefn wrap-missing)
+(declarefn wrap-into)
+(declarefn table-fix)
+(declarefn needs-wrap)
+(declarefn prev-nonspace)
+(declarefn next-nonspace)
+(declarefn if-inline-table)
+(declarefn table-kids)
+(declarefn probe-outer)
+(declarefn probe-inner)
 
 ;; ------------------------------------------------------------- the boxes
 ;;
@@ -132,7 +160,8 @@
 
 (defn ^:pub ^I32 bt-build [^:mut ^Cells boxes ^:mut ^Cells kids
                            ^:mut ^Cells scratch ^:mut ^Cells fkids
-                           ^:mut ^Cells fstack ^Cells nodes ^Cells slotof ^Cells disp ^I32 root]
+                           ^:mut ^Cells fstack ^Cells nodes ^Cells slotof
+                           ^Cells text ^Cells disp ^I32 root]
   (comment "The box tree for a document. Answers the root box, or -1 when")
   (comment "the root generates none.")
   (comment "")
@@ -151,9 +180,24 @@
     ;; THE ROOT IS ALWAYS A BLOCK BOX, whatever it says. CSS Display 3: the
     ;; root element's `display` is blockified, because there is no
     ;; formatting context above it for an inline to take part in.
+    ;;
+    ;; AND A TABLE ROOT STILL GETS ITS WRAPPER, which makes this function
+    ;; answer an ANONYMOUS box: `html { display: table }` is legal CSS and
+    ;; blockifying `table` leaves it a table, so the rule that generates a
+    ;; wrapper around every table-root has no exception to make here. The
+    ;; wrapper is the outermost box and so it is the one answered.
+    (if (== (tb-root (inner-of disp root)) 1)
+      ;; A distinct name from the box below: C# refuses a local that shadows
+      ;; one in a sibling scope, where the other three allow it.
+      (let [^I32 wrap (bx-add boxes -1 (ot-block) (it-flow-root) 0)
+            ^I32 grid (bx-add boxes root (ot-block) (it-table)
+                              (marker-of disp root))]
+        (table-kids boxes kids scratch fkids fstack nodes slotof text disp
+                    root grid wrap)
+        (return wrap)))
     (let [^I32 b (bx-add boxes root (ot-block)
                          (inner-of disp root) (marker-of disp root))]
-      (gather boxes kids scratch fkids fstack nodes slotof disp
+      (gather boxes kids scratch fkids fstack nodes slotof text disp
               root b)
       (return b))))
 
@@ -174,6 +218,365 @@
     (if (< n 0) (return 0))
     (if (>= (+ at (dp-size)) (+ (cells-len disp) 1)) (return 0))
     (return (cells-at disp (+ at (dp-marker))))))
+
+;; ---------------------------------------------- the table terminology
+;;
+;; CSS Tables 3 2.1 names eight overlapping categories and the fixup rules
+;; are written in them, so they are written here too rather than expanded at
+;; each use: `a proper table child that is misparented` is one rule in the
+;; spec and would be three comparisons in four places without these.
+;;
+;; THEY ASK THE INNER TYPE. `display: table-cell` is outer `block` and inner
+;; `table-cell` in this engine (D227), because the internal table displays
+;; are neither an outer nor an inner type in CSS Display 3's sense and the
+;; box tree only ever asks about them the way an inner type is asked.
+
+(defn ^I32 tb-root [^I32 inner]
+  (comment "A table-root: inner display type `table`.")
+  (if (== inner (it-table)) (return 1))
+  (return 0))
+
+(defn ^I32 tb-cell [^I32 inner]
+  (if (== inner (it-table-cell)) (return 1))
+  (return 0))
+
+(defn ^I32 tb-column [^I32 inner]
+  (if (== inner (it-table-column)) (return 1))
+  (return 0))
+
+(defn ^I32 tb-column-group [^I32 inner]
+  (if (== inner (it-table-column-group)) (return 1))
+  (return 0))
+
+(defn ^I32 tb-track [^I32 inner]
+  (comment "A table-track: a table-row or a table-column.")
+  (if (== inner (it-table-row)) (return 1))
+  (if (== inner (it-table-column)) (return 1))
+  (return 0))
+
+(defn ^I32 tb-track-group [^I32 inner]
+  (comment "A table-track-group: a table-row-group or a table-column-group.")
+  (comment "The header and footer groups ARE row groups -- 2.1 says mentions")
+  (comment "of table-row-group encompass them unless it says otherwise.")
+  (if (== inner (it-table-row-group)) (return 1))
+  (if (== inner (it-table-header-group)) (return 1))
+  (if (== inner (it-table-footer-group)) (return 1))
+  (if (== inner (it-table-column-group)) (return 1))
+  (return 0))
+
+(defn ^I32 tb-proper-child [^I32 inner]
+  (comment "A proper table child: a track group, a track, or a caption.")
+  (if (== (tb-track-group inner) 1) (return 1))
+  (if (== (tb-track inner) 1) (return 1))
+  (if (== inner (it-table-caption)) (return 1))
+  (return 0))
+
+(defn ^I32 tb-non-root [^I32 inner]
+  (comment "A table-non-root box: a proper table child, or a table-cell.")
+  (if (== (tb-proper-child inner) 1) (return 1))
+  (if (== (tb-cell inner) 1) (return 1))
+  (return 0))
+
+(defn ^I32 tb-row-parent [^I32 inner]
+  (comment "A proper table-row parent: a table-root or a row group.")
+  (if (== (tb-root inner) 1) (return 1))
+  (if (== inner (it-table-row-group)) (return 1))
+  (if (== inner (it-table-header-group)) (return 1))
+  (if (== inner (it-table-footer-group)) (return 1))
+  (return 0))
+
+(defn ^I32 tb-container [^I32 inner]
+  (comment "A tabular container: a table-row or a proper table-row parent.")
+  (if (== inner (it-table-row)) (return 1))
+  (return (tb-row-parent inner)))
+
+(defn ^I32 inner-box [^Cells boxes ^I32 b]
+  (comment "A BOX's inner type, which is not `inner-of`'s question: that one")
+  (comment "asks a node and this one asks a box, and an anonymous box has no")
+  (comment "node to ask.")
+  (return (bx-at boxes b (bf-inner))))
+
+;; ------------------------------------------------------- the table fixup
+;;
+;; CSS Tables 3 2.2.1, in the three stages it names. It runs over a parent's
+;; CHILD LIST while that list is still in `scratch`, which is the only place
+;; it can run: every rule is about a run of siblings, and once a run is
+;; committed to `kids` it is a contiguous span nothing can be inserted into.
+
+(defn ^I32 only-space [^Cells boxes ^Cells text ^Cells nodes ^I32 b]
+  (comment "Is this box an anonymous inline containing only white space?")
+  (comment "")
+  (comment "IN THIS ENGINE A TEXT BOX *IS* THE ANONYMOUS INLINE. CSS 2.2")
+  (comment "9.2.2.1 wraps text directly inside a block container in an")
+  (comment "anonymous inline box, and nome does not make that box -- a text")
+  (comment "node becomes an inline box and a wrapper would hold exactly one")
+  (comment "child for ever. So the rules written about anonymous inlines are")
+  (comment "asked of text boxes.")
+  (let [^I32 el (bx-at boxes b (bf-el))]
+    (if (< el 0)
+      (return 0))
+    (if (!= (node-at nodes el (nf-kind)) (nk-text))
+      (return 0))
+    (let [^I32 at (node-at nodes el (nf-start))
+          ^I32 span (node-at nodes el (nf-span))
+          ^:mut ^I32 i 0]
+      (while (< i span)
+        (do (let [^I32 c (cells-at text (+ at i))]
+              (if (!= c 32)
+                (if (!= c 9)
+                  (if (!= c 10)
+                    (if (!= c 13)
+                      (if (!= c 12)
+                        (return 0)))))))
+            (set i (+ i 1))))
+      (return 1))))
+
+(defn ^I32 prev-nonspace [^Cells boxes ^Cells text ^Cells nodes
+                          ^Cells scratch ^I32 mark ^I32 i]
+  (comment "The nearest earlier sibling that is not a whitespace-only text")
+  (comment "box, or -1. Tables 3 2.1 defines `consecutive` to look through")
+  (comment "those, so every neighbour question here does.")
+  (let [^:mut ^I32 j (- i 1)]
+    (while (>= j 0)
+      (do (let [^I32 b (cells-at scratch (+ mark j))]
+            (if (== (only-space boxes text nodes b) 0)
+              (return b)))
+          (set j (- j 1))))
+    (return -1)))
+
+(defn ^I32 next-nonspace [^Cells boxes ^Cells text ^Cells nodes
+                          ^Cells scratch ^I32 mark ^I32 n ^I32 i]
+  (let [^:mut ^I32 j (+ i 1)]
+    (while (< j n)
+      (do (let [^I32 b (cells-at scratch (+ mark j))]
+            (if (== (only-space boxes text nodes b) 0)
+              (return b)))
+          (set j (+ j 1))))
+    (return -1)))
+
+(defn ^I32 keeps [^Cells boxes ^Cells scratch ^Cells text ^Cells nodes
+                  ^I32 mark ^I32 n ^I32 i ^I32 inner]
+  (comment "Does child `i` survive stage one? Tables 3 2.2.1 discards four")
+  (comment "kinds of box AS IF THEY WERE `display: none`.")
+  (comment "")
+  (comment "A COLUMN'S CHILDREN GO WHATEVER THEY ARE, and a column group's")
+  (comment "go unless they are columns: a column describes a column of cells")
+  (comment "and has no content of its own, so what is written inside one is")
+  (comment "not content that was misplaced, it is content that cannot be.")
+  (if (== (tb-column inner) 1)
+    (return 0))
+  (if (== (tb-column-group inner) 1)
+    (do (if (== (tb-column (inner-box boxes (cells-at scratch (+ mark i)))) 1)
+          (return 1))
+        (return 0)))
+  ;; THE TWO WHITESPACE RULES, which are halves of one idea: white space
+  ;; written between table boxes for the sake of the source's shape is not
+  ;; content and must not become a row. `<table>\n<tr>` is the common case,
+  ;; and it is every hand-written table there is.
+  (if (== (only-space boxes text nodes (cells-at scratch (+ mark i))) 0)
+    (return 1))
+  (let [^I32 before (prev-nonspace boxes text nodes scratch mark i)
+        ^I32 after (next-nonspace boxes text nodes scratch mark n i)]
+    ;; Between two table-non-root siblings.
+    (if (>= before 0)
+      (if (>= after 0)
+        (if (== (tb-non-root (inner-box boxes before)) 1)
+          (if (== (tb-non-root (inner-box boxes after)) 1)
+            (return 0)))))
+    ;; Or first or last in a tabular container, with a table-non-root
+    ;; sibling on the side where there is one.
+    (if (== (tb-container inner) 1)
+      (do (if (< before 0)
+            (do (if (< after 0)
+                  (return 0))
+                (if (== (tb-non-root (inner-box boxes after)) 1)
+                  (return 0))))
+          (if (< after 0)
+            (if (== (tb-non-root (inner-box boxes before)) 1)
+              (return 0))))))
+  (return 1))
+
+(defn ^I32 drop-irrelevant [^:mut ^Cells scratch ^Cells boxes ^Cells text
+                            ^Cells nodes ^I32 mark ^I32 n ^I32 inner]
+  (comment "Stage one: the survivors, compacted back into place. Answers how")
+  (comment "many there are.")
+  (comment "")
+  (comment "IT COMPACTS RATHER THAN MARKING, because every later stage walks")
+  (comment "runs of siblings, and a run with holes in it is a run every rule")
+  (comment "would have to know about.")
+  (let [^I32 out (+ mark n)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (if (== (keeps boxes scratch text nodes mark n i inner) 1)
+            (cells-push scratch (cells-at scratch (+ mark i))))
+          (set i (+ i 1))))
+    (let [^I32 m (- (cells-len scratch) out)
+          ^:mut ^I32 k 0]
+      (while (< k m)
+        (do (cells-set scratch (+ mark k) (cells-at scratch (+ out k)))
+            (set k (+ k 1))))
+      (cells-drop scratch (+ mark m))
+      (return m))))
+
+(defn ^I32 needs-wrap [^Cells boxes ^I32 b ^I32 inner]
+  (comment "Does this child need an anonymous box around it, given its")
+  (comment "parent's inner type? Tables 3 2.2.1's stages two and three are")
+  (comment "six rules and this is all six, because each names ONE kind of")
+  (comment "parent and asks one question of the child. Answers the inner")
+  (comment "type of the box to wrap it in, or -1 for a child that is")
+  (comment "already where it belongs.")
+  (let [^I32 k (inner-box boxes b)]
+    ;; STAGE TWO -- missing child wrappers. The parent is a table box and
+    ;; the child is not the kind that may sit in it.
+    (if (== (tb-root inner) 1)
+      (do (if (== (tb-proper-child k) 1) (return -1))
+          (return (it-table-row))))
+    (if (== (tb-row-parent inner) 1)
+      (do (if (== k (it-table-row)) (return -1))
+          (return (it-table-row))))
+    (if (== inner (it-table-row))
+      (do (if (== (tb-cell k) 1) (return -1))
+          (return (it-table-cell))))
+    ;; STAGE THREE -- missing parents. The parent is NOT a table-root, a row
+    ;; group or a row, and the child is a box that cannot stand there. A cell
+    ;; wants a ROW first, and the row it gets is then misparented itself and
+    ;; wants a table -- which is why the two rules run in that order and not
+    ;; at once.
+    (if (== (tb-cell k) 1)
+      (return (it-table-row)))
+    ;; A COLUMN'S OTHER PROPER PARENT IS A COLUMN GROUP, and that is the one
+    ;; kind of parent left that is not misparenting: 2.2.1 spells the rule
+    ;; per kind -- "a table-column box is misparented if its parent is
+    ;; neither a table-column-group box nor a table-root box" -- and a
+    ;; column group is neither a tabular container nor a table-root, so it
+    ;; reaches this far. Without this a `<colgroup><col>` grew a table
+    ;; inside the column group.
+    (if (== (tb-column k) 1)
+      (do (if (== (tb-column-group inner) 1) (return -1))
+          (return (it-table))))
+    (if (== (tb-proper-child k) 1)
+      (return (it-table)))
+    (return -1)))
+
+(defn ^I32 wrap-into [^:mut ^Cells boxes ^:mut ^Cells kids
+                      ^:mut ^Cells scratch ^Cells text ^Cells nodes
+                      ^I32 mark ^I32 from ^I32 stop ^I32 want
+                      ^I32 tbl-outer]
+  (comment "One anonymous box of inner type `want` around children")
+  (comment "`from`..`stop` of the region at `mark`, whose own children are")
+  (comment "fixed up first. Answers the box.")
+  (comment "")
+  (comment "THE RUN IS COPIED TO THE TOP OF `scratch` BEFORE IT IS FIXED UP,")
+  (comment "and that is not tidiness. `table-fix` rewrites a region in place")
+  (comment "and drops the arena to the end of what it wrote -- so fixing a")
+  (comment "sub-region in place truncated the arena below the outputs the")
+  (comment "caller had already pushed above it, and the caller then read box")
+  (comment "indices out of cells that had been reused. A nested pass works")
+  (comment "above the top or it works on its caller's memory.")
+  (comment "")
+  (comment "THE OUTER TYPE IS `block` for all of them but one, and Tables 3")
+  (comment "2.2.2 is why: an anonymous fixup box gets no styling beyond its")
+  (comment "display type, and the internal table displays are block-level in")
+  (comment "this engine (D227) as `display: table-cell` is. THE ONE is the")
+  (comment "generated table itself, which 2.2.1 says is an INLINE-table when")
+  (comment "the parent would inlinify its children -- so the caller hands")
+  (comment "down which, because only the caller knows its own outer type.")
+  (let [^I32 top (cells-len scratch)
+        ^:mut ^I32 i from]
+    (while (< i stop)
+      (do (cells-push scratch (cells-at scratch (+ mark i)))
+          (set i (+ i 1))))
+    (let [^I32 outer (if-inline-table want tbl-outer)
+          ^I32 b (bx-add boxes -1 outer want 0)
+          ^I32 m (table-fix boxes kids scratch text nodes top (- stop from)
+                            want (ot-block))]
+      (attach-run boxes kids scratch top m b)
+      (cells-drop scratch top)
+      (return b))))
+
+(defn ^I32 if-inline-table [^I32 want ^I32 tbl-outer]
+  (comment "The outer type of a generated fixup box: the caller's answer for")
+  (comment "a table and `block` for everything else.")
+  (if (== want (it-table))
+    (return tbl-outer))
+  (return (ot-block)))
+
+(defn ^I32 wrap-missing [^:mut ^Cells boxes ^:mut ^Cells kids
+                         ^:mut ^Cells scratch ^Cells text ^Cells nodes
+                         ^I32 mark ^I32 n ^I32 inner ^I32 tbl-outer]
+  (comment "Stages two and three: each run of consecutive children that")
+  (comment "need the same anonymous box gets one. Answers the new count.")
+  (comment "")
+  (comment "A RUN AND NOT A CHILD, which is the whole shape of the rules:")
+  (comment "three cells in a row-less div are ONE anonymous row, not three,")
+  (comment "and the spec says `each sequence of consecutive children` six")
+  (comment "times over.")
+  (comment "")
+  (comment "WHITESPACE DOES NOT BREAK A RUN. Tables 3 2.1: two siblings are")
+  (comment "consecutive if nothing stands between them but an anonymous")
+  (comment "inline of white space -- so the space that stage one left")
+  (comment "behind, because its neighbours were not both table boxes, is")
+  (comment "carried into the run rather than ending it.")
+  (let [^I32 out (+ mark n)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (let [^I32 kid (cells-at scratch (+ mark i))
+                ^I32 want (needs-wrap boxes kid inner)]
+            (if (< want 0)
+              (do (cells-push scratch kid)
+                  (set i (+ i 1)))
+              ;; The run is every following child that wants the same box,
+              ;; plus the white space between any two of them.
+              (let [^:mut ^I32 j (+ i 1)
+                    ^:mut ^I32 stop (+ i 1)]
+                (while (< j n)
+                  (do (let [^I32 c (cells-at scratch (+ mark j))]
+                        (if (== (only-space boxes text nodes c) 1)
+                          (set j (+ j 1))
+                          (if (== (needs-wrap boxes c inner) want)
+                            (do (set j (+ j 1))
+                                (set stop j))
+                            (set j n))))))
+                ;; `wrap-into` fixes the run up as its own child list and
+                ;; leaves the region `mark+i`..`mark+stop` rewritten, so the
+                ;; box it answers is pushed and the region is stepped over.
+                ;; Bound before the call that also takes `scratch`: Rust
+                ;; refuses the nesting, which this project has said three
+                ;; times already.
+                (let [^I32 made (wrap-into boxes kids scratch text nodes
+                                           mark i stop want tbl-outer)]
+                  (cells-push scratch made))
+                (set i stop))))))
+    (let [^I32 m (- (cells-len scratch) out)
+          ^:mut ^I32 k 0]
+      (while (< k m)
+        (do (cells-set scratch (+ mark k) (cells-at scratch (+ out k)))
+            (set k (+ k 1))))
+      (cells-drop scratch (+ mark m))
+      (return m))))
+
+(defn ^I32 table-fix [^:mut ^Cells boxes ^:mut ^Cells kids
+                      ^:mut ^Cells scratch ^Cells text ^Cells nodes
+                      ^I32 mark ^I32 n ^I32 inner ^I32 tbl-outer]
+  (comment "The whole of Tables 3 2.2.1 over one child list. Answers the new")
+  (comment "count, written back at `mark + at`.")
+  (comment "")
+  (comment "TWO WRAPPING PASSES, AND EXACTLY TWO. Stage three is two rules")
+  (comment "in order and the second sees the first's results: a cell in a")
+  (comment "`<div>` gets a row, and that row is then misparented itself and")
+  (comment "gets a table. `cell -> row -> table` is the longest chain there")
+  (comment "is, because a generated table is properly parented anywhere -- a")
+  (comment "table box is not a proper table child, so nothing wraps it.")
+  (comment "")
+  (comment "A LOOP UNTIL NOTHING NEEDS WRAPPING would be the same answer and")
+  (comment "a worse failure: it would spin rather than answer wrongly if")
+  (comment "`needs-wrap` were ever wrong, and a mutation that hangs says")
+  (comment "less than one that fails.")
+  (let [^I32 m (drop-irrelevant scratch boxes text nodes mark n inner)
+        ^I32 once (wrap-missing boxes kids scratch text nodes mark m inner
+                                tbl-outer)]
+    (return (wrap-missing boxes kids scratch text nodes mark once inner
+                          tbl-outer))))
 
 (defn ^I32 any-block [^Cells boxes ^Cells scratch ^I32 from ^I32 n]
   (comment "Is any of those `n` boxes block-level?")
@@ -216,7 +619,8 @@
   (return 1))
 
 (defn ^I32 gather [^:mut ^Cells boxes ^:mut ^Cells kids ^:mut ^Cells scratch
-                   ^:mut ^Cells fkids ^:mut ^Cells fstack ^Cells nodes ^Cells slotof ^Cells disp
+                   ^:mut ^Cells fkids ^:mut ^Cells fstack ^Cells nodes
+                   ^Cells slotof ^Cells text ^Cells disp
                    ^I32 node ^I32 box]
   (comment "One box's children, built and attached.")
   (comment "")
@@ -231,9 +635,16 @@
   (comment "taken first and dropped to at the end, which is how one arena")
   (comment "serves a whole tree without an allocation per level.")
   (let [^I32 mark (cells-len scratch)]
-    (kids-of boxes kids scratch fkids fstack nodes slotof disp
+    (kids-of boxes kids scratch fkids fstack nodes slotof text disp
              node)
-    (let [^I32 n (- (cells-len scratch) mark)
+    ;; THE TABLE FIXUP FIRST, because it decides what the children ARE and
+    ;; the anonymous-block pass decides how to group them. A `<div>` holding
+    ;; three `table-cell`s has one child after fixup -- an anonymous table --
+    ;; and asking whether its children are mixed before that would group
+    ;; three cells as an inline run.
+    (let [^I32 n (table-fix boxes kids scratch text nodes mark
+                            (- (cells-len scratch) mark)
+                            (inner-of disp node) (ot-block))
           ^:mut ^I32 blocks 0
           ^:mut ^I32 i 0]
       (while (< i n)
@@ -402,8 +813,70 @@
       (cells-drop scratch (+ mark m)))
     (return 0)))
 
+(defn ^I32 table-kids [^:mut ^Cells boxes ^:mut ^Cells kids
+                       ^:mut ^Cells scratch ^:mut ^Cells fkids
+                       ^:mut ^Cells fstack ^Cells nodes ^Cells slotof
+                       ^Cells text ^Cells disp ^I32 node ^I32 grid
+                       ^I32 wrap]
+  (comment "A table-root's children, split between the GRID and its WRAPPER.")
+  (comment "")
+  (comment "CSS 2.2 17.4: the wrapper box \"contains the table box itself and")
+  (comment "any caption boxes\", and Tables 3 2.1 says the same from the other")
+  (comment "side -- the table grid box holds the table-internal boxes")
+  (comment "\"excluding its captions\". So a caption is a child of the table")
+  (comment "ELEMENT and a child of the WRAPPER box, which is the one place in")
+  (comment "the box tree where fixup moves a box rather than adding one.")
+  (comment "")
+  (comment "THE GRID GOES WHERE THE FIRST NON-CAPTION WAS. A caption may sit")
+  (comment "between two rows and the grid is one box, so document order can")
+  (comment "only be kept for the captions on either side of it -- which is")
+  (comment "all `caption-side` needs later, since it puts every caption at")
+  (comment "one end or the other regardless.")
+  (let [^I32 mark (cells-len scratch)]
+    (kids-of boxes kids scratch fkids fstack nodes slotof text disp node)
+    (let [^I32 n (table-fix boxes kids scratch text nodes mark
+                            (- (cells-len scratch) mark)
+                            (it-table) (ot-block))
+          ^I32 gfirst (cells-len kids)
+          ^:mut ^I32 inner-count 0
+          ^:mut ^I32 i 0]
+      ;; The grid's run first, so it is contiguous.
+      (while (< i n)
+        (do (let [^I32 kid (cells-at scratch (+ mark i))]
+              (if (!= (inner-box boxes kid) (it-table-caption))
+                (do (cells-push kids kid)
+                    (set inner-count (+ inner-count 1)))))
+            (set i (+ i 1))))
+      (bx-set boxes grid (bf-first) gfirst)
+      (bx-set boxes grid (bf-count) inner-count)
+      ;; Then the wrapper's: leading captions, the grid, trailing captions.
+      (let [^I32 wfirst (cells-len kids)
+            ^:mut ^I32 own 0
+            ^:mut ^I32 placed 0
+            ^:mut ^I32 j 0]
+        (while (< j n)
+          (do (let [^I32 kid (cells-at scratch (+ mark j))]
+                (if (== (inner-box boxes kid) (it-table-caption))
+                  (do (cells-push kids kid)
+                      (set own (+ own 1)))
+                  (if (== placed 0)
+                    (do (cells-push kids grid)
+                        (set own (+ own 1))
+                        (set placed 1)))))
+              (set j (+ j 1))))
+        ;; A TABLE OF NOTHING BUT CAPTIONS still has a grid, because the
+        ;; element said `display: table` and the grid is its box.
+        (if (== placed 0)
+          (do (cells-push kids grid)
+              (set own (+ own 1))))
+        (bx-set boxes wrap (bf-first) wfirst)
+        (bx-set boxes wrap (bf-count) own))
+      (cells-drop scratch mark))
+    (return 0)))
+
 (defn ^I32 kids-of [^:mut ^Cells boxes ^:mut ^Cells kids ^:mut ^Cells scratch
-                    ^:mut ^Cells fkids ^:mut ^Cells fstack ^Cells nodes ^Cells slotof ^Cells disp
+                    ^:mut ^Cells fkids ^:mut ^Cells fstack ^Cells nodes
+                    ^Cells slotof ^Cells text ^Cells disp
                     ^I32 node]
   (comment "Every box one node contributes, pushed onto `scratch`.")
   (comment "")
@@ -428,7 +901,7 @@
                     (if (== outer (ot-contents))
                       ;; NO BOX, AND ITS CHILDREN TAKE ITS PLACE.
                       (kids-of boxes kids scratch fkids fstack nodes
-                               slotof disp c)
+                               slotof text disp c)
                       (if (== (splits-around disp c) 1)
                         ;; AN INLINE BOX MAY BECOME SEVERAL. Its first
                         ;; fragment is allocated here, before its children,
@@ -440,8 +913,18 @@
                                                 (marker-of disp c))
                               ^I32 kmark (cells-len scratch)]
                           (kids-of boxes kids scratch fkids fstack nodes
-                                   slotof disp c)
-                          (let [^I32 kn (- (cells-len scratch) kmark)]
+                                   slotof text disp c)
+                          ;; THE FIXUP RUNS HERE TOO, and with `inline` as
+                          ;; the outer to give a generated table: Tables 3
+                          ;; 2.2.1 says a misparented proper table child
+                          ;; under an inline box becomes an INLINE-table, so
+                          ;; the inline is not broken around a block it
+                          ;; never contained.
+                          (let [^I32 kn (table-fix boxes kids scratch text
+                                                   nodes kmark
+                                                   (- (cells-len scratch)
+                                                      kmark)
+                                                   (it-flow) (ot-inline))]
                             (if (== (any-block boxes scratch kmark kn) 1)
                               (split-inline boxes kids scratch kmark kn head
                                             c (inner-of disp c)
@@ -454,21 +937,72 @@
                                               head)
                                   (cells-drop scratch kmark)
                                   (cells-push scratch head)))))
-                        (let [^I32 b (bx-add boxes c outer (inner-of disp c)
-                                             (marker-of disp c))]
-                          (cells-push scratch b)
-                          (gather boxes kids scratch fkids fstack nodes
-                                  slotof disp c b)))))))))
+                        (if (== (tb-root (inner-of disp c)) 1)
+                          ;; A TABLE-ROOT COMES WITH A WRAPPER. Tables 3
+                          ;; 2.2.1: an anonymous table-wrapper box is
+                          ;; generated around each table-root, `block` for a
+                          ;; table and `inline-block` for an inline-table,
+                          ;; and it establishes a block formatting context.
+                          ;; It exists to hold the captions, which sit
+                          ;; between the table's margins and its borders and
+                          ;; so cannot live in the grid.
+                          ;;
+                          ;; THE ELEMENT'S BOX IS THE TABLE-ROOT and the
+                          ;; wrapper is the anonymous one, which is why the
+                          ;; wrapper takes the element's OUTER type and the
+                          ;; grid inside it is block-level whatever the
+                          ;; element said: "table grid box: a block-level
+                          ;; box containing the table-internal boxes".
+                          (let [^I32 wrap (bx-add boxes -1 outer
+                                                  (it-flow-root) 0)
+                                ^I32 b (bx-add boxes c (ot-block) (it-table)
+                                               (marker-of disp c))]
+                            (cells-push scratch wrap)
+                            (table-kids boxes kids scratch fkids fstack nodes
+                                        slotof text disp c b wrap))
+                          (let [^I32 b (bx-add boxes c outer (inner-of disp c)
+                                               (marker-of disp c))]
+                            (cells-push scratch b)
+                            (gather boxes kids scratch fkids fstack nodes
+                                    slotof text disp c b))))))))))
           (set i (+ i 1))))
     (cells-drop fkids fmark)
     (return 0)))
 
 ;; ------------------------------------------------------------- the probe
 
+(defn ^I32 probe-outer [^I32 r]
+  (comment "The probe's made-up outer type for a node, by index modulo")
+  (comment "eleven -- a prime, so the cycle lines up with no regular")
+  (comment "structure in the document.")
+  (if (== r 1) (return (ot-inline)))
+  (if (== r 5) (return (ot-inline)))
+  (if (== r 6) (return (ot-contents)))
+  (if (== r 8) (return (ot-inline)))
+  (if (== r 10) (return (ot-none)))
+  (return (ot-block)))
+
+(defn ^I32 probe-inner [^I32 r]
+  (comment "And its inner type. ELEVEN PATTERNS, chosen to reach every move")
+  (comment "the walk makes: `none` prunes a subtree, `contents` lifts")
+  (comment "children into their grandparent's list, a block among inline")
+  (comment "siblings grows anonymous boxes, an inline with a block")
+  (comment "descendant is broken around it, and the table displays reach all")
+  (comment "three stages of the fixup -- a root gets a wrapper, a misparented")
+  (comment "cell gets a row and a table, and a column's children go.")
+  (if (== r 2) (return (it-table)))
+  (if (== r 3) (return (it-table-row)))
+  (if (== r 4) (return (it-table-cell)))
+  (if (== r 5) (return (it-flow-root)))
+  (if (== r 7) (return (it-table-column-group)))
+  (if (== r 8) (return (it-table-column)))
+  (if (== r 9) (return (it-table-cell)))
+  (return (it-flow)))
+
 (defn ^:pub ^I32 probe [^:mut ^Cells boxes ^:mut ^Cells kids
                         ^:mut ^Cells scratch ^:mut ^Cells fkids
                         ^:mut ^Cells fstack ^:mut ^Cells disp
-                        ^Cells nodes ^Cells slotof ^I32 root]
+                        ^Cells nodes ^Cells slotof ^Cells text ^I32 root]
   (comment "Through the identity gate: a whole box tree, built from a")
   (comment "document the harness parsed and a `display` per node this")
   (comment "function makes up.")
@@ -492,30 +1026,12 @@
   (let [^I32 n (node-count nodes)
         ^:mut ^I32 i 0]
     (while (< i n)
-      (do (let [^I32 r (rem i 7)]
-            ;; Six patterns over seven nodes, so the cycle does not line up
-            ;; with any regular structure in the document.
-            (if (== r 0)
-              (do (cells-push disp (ot-block)) (cells-push disp (it-flow)))
-              (if (== r 1)
-                (do (cells-push disp (ot-inline)) (cells-push disp (it-flow)))
-                (if (== r 2)
-                  (do (cells-push disp (ot-block)) (cells-push disp (it-flow)))
-                  (if (== r 3)
-                    (do (cells-push disp (ot-inline))
-                        (cells-push disp (it-flow-root)))
-                    (if (== r 4)
-                      (do (cells-push disp (ot-contents))
-                          (cells-push disp (it-flow)))
-                      (if (== r 5)
-                        (do (cells-push disp (ot-inline))
-                            (cells-push disp (it-flow)))
-                        (do (cells-push disp (ot-none))
-                            (cells-push disp (it-flow)))))))))
-            (cells-push disp (rem i 2)))
+      (do (cells-push disp (probe-outer (rem i 11)))
+          (cells-push disp (probe-inner (rem i 11)))
+          (cells-push disp (rem i 2))
           (set i (+ i 1)))))
-  (let [^I32 b (bt-build boxes kids scratch fkids fstack nodes slotof disp
-                         root)
+  (let [^I32 b (bt-build boxes kids scratch fkids fstack nodes slotof text
+                         disp root)
         ^I32 nb (cells-len boxes)
         ^I32 nk (cells-len kids)
         ^:mut ^I32 acc 53

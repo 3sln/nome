@@ -15,7 +15,7 @@
 set -e
 cd "$(dirname "$0")/../.."
 
-expected="6 21 6 88 2 99577 749 -1759767365 2027595992 2296 -152 5 1700000000 586868382 315 952767 328805632 971114200 1624994248 705157657 2172128 3422823 1018947 2880 67276608 -287844332 120108 -1960967737 333301 33 -215244400 -1635964844 1781385445 1909969964 901848528 -1248031100 -1801694630 -544673820 713 -588552269 -1896003696 -1365107933 265110570 425140819 -1120952211 1 1 37629 2320"
+expected="6 21 6 88 2 99577 749 -1759767365 2027595992 2296 -152 5 1700000000 586868382 315 952767 328805632 -1227944090 1624994248 705157657 2172128 3422823 1018947 2880 67276608 -287844332 120108 -1960967737 333301 33 -215244400 -1635964844 1781385445 1909969964 901848528 -1248031100 -1801694630 -544673820 713 -588552269 -1896003696 -1365107933 265110570 425140819 -1120952211 1 1 37629 2320"
 work=$(mktemp -d "${TMPDIR:-/tmp}/nome-check.XXXXXX")
 # THE FONT IS AN ARGUMENT, not a path each language guesses at. Every target
 # runs from its own directory under $work, so a relative path would mean four
@@ -250,11 +250,12 @@ fn main() {
              // answers, so nothing here assumes which node it is.
              {
                  let mut bk = port::Cells::new();
+                 let mut btx = port::Cells::new();
                  let mut bt = port::Cells::new();
                  tokens::tokenize(&mut bt, PARSE);
                  let root = tree::build(PARSE, &mut bk,
                                         &mut port::Cells::new(),
-                                        &mut port::Cells::new(),
+                                        &mut btx,
                                         &mut port::Cells::new(),
                                         &mut port::Cells::new(),
                                         &mut port::Cells::new(), &mut bt);
@@ -264,7 +265,8 @@ fn main() {
                                 &mut port::Cells::new(),
                                 &mut port::Cells::new(),
                                 &mut port::Cells::new(),
-                                &mut bk, &mut port::Cells::new(), root)
+                                &mut bk, &mut port::Cells::new(),
+                                &mut btx, root)
              },
              csstokens::probe(&mut port::Cells::new(), CSS),
              {
@@ -907,13 +909,12 @@ func treeProbe() int32 {
 func boxtreeProbe() int32 {
 	tk := port.NewCells()
 	tokens.Tokenize(tk, []byte(parseSrc))
-	nodes := port.NewCells()
-	root := tree.Build([]byte(parseSrc), nodes, port.NewCells(),
-		port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(),
-		tk)
+	nodes, text := port.NewCells(), port.NewCells()
+	root := tree.Build([]byte(parseSrc), nodes, port.NewCells(), text,
+		port.NewCells(), port.NewCells(), port.NewCells(), tk)
 	return boxtree.Probe(port.NewCells(), port.NewCells(), port.NewCells(),
 		port.NewCells(), port.NewCells(), port.NewCells(),
-		nodes, port.NewCells(), root)
+		nodes, port.NewCells(), text, root)
 }
 
 func main() {
@@ -1282,12 +1283,13 @@ public class Main {
         nome.Port.Cells tk = nome.Port.newCells();
         nome.Tokens.tokenize(tk, b);
         nome.Port.Cells nodes = nome.Port.newCells();
-        int root = nome.Tree.build(b, nodes, nome.Port.newCells(),
+        nome.Port.Cells text = nome.Port.newCells();
+        int root = nome.Tree.build(b, nodes, nome.Port.newCells(), text,
             nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
-            nome.Port.newCells(), tk);
+            tk);
         return nome.Boxtree.probe(nome.Port.newCells(), nome.Port.newCells(),
             nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
-            nome.Port.newCells(), nodes, nome.Port.newCells(), root);
+            nome.Port.newCells(), nodes, nome.Port.newCells(), text, root);
     }
 
     public static void main(String[] a) throws Exception {
@@ -1682,12 +1684,12 @@ static int BoxtreeProbe() {
     var pt = nome.Port.NewCells();
     nome.Tokens.Tokenize(pt, pb);
     var nodes = nome.Port.NewCells();
-    int root = nome.Tree.Build(pb, nodes, nome.Port.NewCells(),
-        nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
-        nome.Port.NewCells(), pt);
+    var text = nome.Port.NewCells();
+    int root = nome.Tree.Build(pb, nodes, nome.Port.NewCells(), text,
+        nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), pt);
     return nome.Boxtree.Probe(nome.Port.NewCells(), nome.Port.NewCells(),
         nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
-        nome.Port.NewCells(), nodes, nome.Port.NewCells(), root);
+        nome.Port.NewCells(), nodes, nome.Port.NewCells(), text, root);
 }
 
 var tkc = nome.Port.NewCells();

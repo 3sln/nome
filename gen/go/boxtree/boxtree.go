@@ -83,7 +83,7 @@ func BxKid(boxes *port.Cells, kids *port.Cells, i int32, k int32) int32 {
 	return port.CellsAt(kids, BxAt(boxes, i, BfFirst())+k)
 }
 
-func BtBuild(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *port.Cells, fstack *port.Cells, nodes *port.Cells, slotof *port.Cells, disp *port.Cells, root int32) int32 {
+func BtBuild(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *port.Cells, fstack *port.Cells, nodes *port.Cells, slotof *port.Cells, text *port.Cells, disp *port.Cells, root int32) int32 {
 	// The box tree for a document. Answers the root box, or -1 when
 	// the root generates none.
 	//
@@ -100,8 +100,14 @@ func BtBuild(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *po
 	if outer == display.OtNone() {
 		return -1
 	}
+	if tbRoot(innerOf(disp, root)) == 1 {
+		var wrap int32 = bxAdd(boxes, -1, display.OtBlock(), display.ItFlowRoot(), 0)
+		var grid int32 = bxAdd(boxes, root, display.OtBlock(), display.ItTable(), markerOf(disp, root))
+		tableKids(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root, grid, wrap)
+		return wrap
+	}
 	var b int32 = bxAdd(boxes, root, display.OtBlock(), innerOf(disp, root), markerOf(disp, root))
-	gather(boxes, kids, scratch, fkids, fstack, nodes, slotof, disp, root, b)
+	gather(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root, b)
 	return b
 }
 
@@ -136,6 +142,415 @@ func markerOf(disp *port.Cells, n int32) int32 {
 		return 0
 	}
 	return port.CellsAt(disp, at+display.DpMarker())
+}
+
+func tbRoot(inner int32) int32 {
+	// A table-root: inner display type `table`.
+	if inner == display.ItTable() {
+		return 1
+	}
+	return 0
+}
+
+func tbCell(inner int32) int32 {
+	if inner == display.ItTableCell() {
+		return 1
+	}
+	return 0
+}
+
+func tbColumn(inner int32) int32 {
+	if inner == display.ItTableColumn() {
+		return 1
+	}
+	return 0
+}
+
+func tbColumnGroup(inner int32) int32 {
+	if inner == display.ItTableColumnGroup() {
+		return 1
+	}
+	return 0
+}
+
+func tbTrack(inner int32) int32 {
+	// A table-track: a table-row or a table-column.
+	if inner == display.ItTableRow() {
+		return 1
+	}
+	if inner == display.ItTableColumn() {
+		return 1
+	}
+	return 0
+}
+
+func tbTrackGroup(inner int32) int32 {
+	// A table-track-group: a table-row-group or a table-column-group.
+	// The header and footer groups ARE row groups -- 2.1 says mentions
+	// of table-row-group encompass them unless it says otherwise.
+	if inner == display.ItTableRowGroup() {
+		return 1
+	}
+	if inner == display.ItTableHeaderGroup() {
+		return 1
+	}
+	if inner == display.ItTableFooterGroup() {
+		return 1
+	}
+	if inner == display.ItTableColumnGroup() {
+		return 1
+	}
+	return 0
+}
+
+func tbProperChild(inner int32) int32 {
+	// A proper table child: a track group, a track, or a caption.
+	if tbTrackGroup(inner) == 1 {
+		return 1
+	}
+	if tbTrack(inner) == 1 {
+		return 1
+	}
+	if inner == display.ItTableCaption() {
+		return 1
+	}
+	return 0
+}
+
+func tbNonRoot(inner int32) int32 {
+	// A table-non-root box: a proper table child, or a table-cell.
+	if tbProperChild(inner) == 1 {
+		return 1
+	}
+	if tbCell(inner) == 1 {
+		return 1
+	}
+	return 0
+}
+
+func tbRowParent(inner int32) int32 {
+	// A proper table-row parent: a table-root or a row group.
+	if tbRoot(inner) == 1 {
+		return 1
+	}
+	if inner == display.ItTableRowGroup() {
+		return 1
+	}
+	if inner == display.ItTableHeaderGroup() {
+		return 1
+	}
+	if inner == display.ItTableFooterGroup() {
+		return 1
+	}
+	return 0
+}
+
+func tbContainer(inner int32) int32 {
+	// A tabular container: a table-row or a proper table-row parent.
+	if inner == display.ItTableRow() {
+		return 1
+	}
+	return tbRowParent(inner)
+}
+
+func innerBox(boxes *port.Cells, b int32) int32 {
+	// A BOX's inner type, which is not `inner-of`'s question: that one
+	// asks a node and this one asks a box, and an anonymous box has no
+	// node to ask.
+	return BxAt(boxes, b, BfInner())
+}
+
+func onlySpace(boxes *port.Cells, text *port.Cells, nodes *port.Cells, b int32) int32 {
+	// Is this box an anonymous inline containing only white space?
+	//
+	// IN THIS ENGINE A TEXT BOX *IS* THE ANONYMOUS INLINE. CSS 2.2
+	// 9.2.2.1 wraps text directly inside a block container in an
+	// anonymous inline box, and nome does not make that box -- a text
+	// node becomes an inline box and a wrapper would hold exactly one
+	// child for ever. So the rules written about anonymous inlines are
+	// asked of text boxes.
+	var el int32 = BxAt(boxes, b, BfEl())
+	if el < 0 {
+		return 0
+	}
+	if dom.NodeAt(nodes, el, dom.NfKind()) != dom.NkText() {
+		return 0
+	}
+	var at int32 = dom.NodeAt(nodes, el, dom.NfStart())
+	var span int32 = dom.NodeAt(nodes, el, dom.NfSpan())
+	var i int32 = 0
+	for i < span {
+		var c int32 = port.CellsAt(text, at+i)
+		if c != 32 {
+			if c != 9 {
+				if c != 10 {
+					if c != 13 {
+						if c != 12 {
+							return 0
+						}
+					}
+				}
+			}
+		}
+		i += 1
+	}
+	return 1
+}
+
+func prevNonspace(boxes *port.Cells, text *port.Cells, nodes *port.Cells, scratch *port.Cells, mark int32, i int32) int32 {
+	// The nearest earlier sibling that is not a whitespace-only text
+	// box, or -1. Tables 3 2.1 defines `consecutive` to look through
+	// those, so every neighbour question here does.
+	var j int32 = i - 1
+	for j >= 0 {
+		var b int32 = port.CellsAt(scratch, mark+j)
+		if onlySpace(boxes, text, nodes, b) == 0 {
+			return b
+		}
+		j -= 1
+	}
+	return -1
+}
+
+func nextNonspace(boxes *port.Cells, text *port.Cells, nodes *port.Cells, scratch *port.Cells, mark int32, n int32, i int32) int32 {
+	var j int32 = i + 1
+	for j < n {
+		var b int32 = port.CellsAt(scratch, mark+j)
+		if onlySpace(boxes, text, nodes, b) == 0 {
+			return b
+		}
+		j += 1
+	}
+	return -1
+}
+
+func keeps(boxes *port.Cells, scratch *port.Cells, text *port.Cells, nodes *port.Cells, mark int32, n int32, i int32, inner int32) int32 {
+	// Does child `i` survive stage one? Tables 3 2.2.1 discards four
+	// kinds of box AS IF THEY WERE `display: none`.
+	//
+	// A COLUMN'S CHILDREN GO WHATEVER THEY ARE, and a column group's
+	// go unless they are columns: a column describes a column of cells
+	// and has no content of its own, so what is written inside one is
+	// not content that was misplaced, it is content that cannot be.
+	if tbColumn(inner) == 1 {
+		return 0
+	}
+	if tbColumnGroup(inner) == 1 {
+		if tbColumn(innerBox(boxes, port.CellsAt(scratch, mark+i))) == 1 {
+			return 1
+		}
+		return 0
+	}
+	if onlySpace(boxes, text, nodes, port.CellsAt(scratch, mark+i)) == 0 {
+		return 1
+	}
+	var before int32 = prevNonspace(boxes, text, nodes, scratch, mark, i)
+	var after int32 = nextNonspace(boxes, text, nodes, scratch, mark, n, i)
+	if before >= 0 {
+		if after >= 0 {
+			if tbNonRoot(innerBox(boxes, before)) == 1 {
+				if tbNonRoot(innerBox(boxes, after)) == 1 {
+					return 0
+				}
+			}
+		}
+	}
+	if tbContainer(inner) == 1 {
+		if before < 0 {
+			if after < 0 {
+				return 0
+			}
+			if tbNonRoot(innerBox(boxes, after)) == 1 {
+				return 0
+			}
+		}
+		if after < 0 {
+			if tbNonRoot(innerBox(boxes, before)) == 1 {
+				return 0
+			}
+		}
+	}
+	return 1
+}
+
+func dropIrrelevant(scratch *port.Cells, boxes *port.Cells, text *port.Cells, nodes *port.Cells, mark int32, n int32, inner int32) int32 {
+	// Stage one: the survivors, compacted back into place. Answers how
+	// many there are.
+	//
+	// IT COMPACTS RATHER THAN MARKING, because every later stage walks
+	// runs of siblings, and a run with holes in it is a run every rule
+	// would have to know about.
+	var out int32 = mark + n
+	var i int32 = 0
+	for i < n {
+		if keeps(boxes, scratch, text, nodes, mark, n, i, inner) == 1 {
+			port.CellsPush(scratch, port.CellsAt(scratch, mark+i))
+		}
+		i += 1
+	}
+	var m int32 = port.CellsLen(scratch) - out
+	var k int32 = 0
+	for k < m {
+		port.CellsSet(scratch, mark+k, port.CellsAt(scratch, out+k))
+		k += 1
+	}
+	port.CellsDrop(scratch, mark+m)
+	return m
+}
+
+func needsWrap(boxes *port.Cells, b int32, inner int32) int32 {
+	// Does this child need an anonymous box around it, given its
+	// parent's inner type? Tables 3 2.2.1's stages two and three are
+	// six rules and this is all six, because each names ONE kind of
+	// parent and asks one question of the child. Answers the inner
+	// type of the box to wrap it in, or -1 for a child that is
+	// already where it belongs.
+	var k int32 = innerBox(boxes, b)
+	if tbRoot(inner) == 1 {
+		if tbProperChild(k) == 1 {
+			return -1
+		}
+		return display.ItTableRow()
+	}
+	if tbRowParent(inner) == 1 {
+		if k == display.ItTableRow() {
+			return -1
+		}
+		return display.ItTableRow()
+	}
+	if inner == display.ItTableRow() {
+		if tbCell(k) == 1 {
+			return -1
+		}
+		return display.ItTableCell()
+	}
+	if tbCell(k) == 1 {
+		return display.ItTableRow()
+	}
+	if tbColumn(k) == 1 {
+		if tbColumnGroup(inner) == 1 {
+			return -1
+		}
+		return display.ItTable()
+	}
+	if tbProperChild(k) == 1 {
+		return display.ItTable()
+	}
+	return -1
+}
+
+func wrapInto(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, text *port.Cells, nodes *port.Cells, mark int32, from int32, stop int32, want int32, tblOuter int32) int32 {
+	// One anonymous box of inner type `want` around children
+	// `from`..`stop` of the region at `mark`, whose own children are
+	// fixed up first. Answers the box.
+	//
+	// THE RUN IS COPIED TO THE TOP OF `scratch` BEFORE IT IS FIXED UP,
+	// and that is not tidiness. `table-fix` rewrites a region in place
+	// and drops the arena to the end of what it wrote -- so fixing a
+	// sub-region in place truncated the arena below the outputs the
+	// caller had already pushed above it, and the caller then read box
+	// indices out of cells that had been reused. A nested pass works
+	// above the top or it works on its caller's memory.
+	//
+	// THE OUTER TYPE IS `block` for all of them but one, and Tables 3
+	// 2.2.2 is why: an anonymous fixup box gets no styling beyond its
+	// display type, and the internal table displays are block-level in
+	// this engine (D227) as `display: table-cell` is. THE ONE is the
+	// generated table itself, which 2.2.1 says is an INLINE-table when
+	// the parent would inlinify its children -- so the caller hands
+	// down which, because only the caller knows its own outer type.
+	var top int32 = port.CellsLen(scratch)
+	var i int32 = from
+	for i < stop {
+		port.CellsPush(scratch, port.CellsAt(scratch, mark+i))
+		i += 1
+	}
+	var outer int32 = ifInlineTable(want, tblOuter)
+	var b int32 = bxAdd(boxes, -1, outer, want, 0)
+	var m int32 = tableFix(boxes, kids, scratch, text, nodes, top, stop-from, want, display.OtBlock())
+	attachRun(boxes, kids, scratch, top, m, b)
+	port.CellsDrop(scratch, top)
+	return b
+}
+
+func ifInlineTable(want int32, tblOuter int32) int32 {
+	// The outer type of a generated fixup box: the caller's answer for
+	// a table and `block` for everything else.
+	if want == display.ItTable() {
+		return tblOuter
+	}
+	return display.OtBlock()
+}
+
+func wrapMissing(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, text *port.Cells, nodes *port.Cells, mark int32, n int32, inner int32, tblOuter int32) int32 {
+	// Stages two and three: each run of consecutive children that
+	// need the same anonymous box gets one. Answers the new count.
+	//
+	// A RUN AND NOT A CHILD, which is the whole shape of the rules:
+	// three cells in a row-less div are ONE anonymous row, not three,
+	// and the spec says `each sequence of consecutive children` six
+	// times over.
+	//
+	// WHITESPACE DOES NOT BREAK A RUN. Tables 3 2.1: two siblings are
+	// consecutive if nothing stands between them but an anonymous
+	// inline of white space -- so the space that stage one left
+	// behind, because its neighbours were not both table boxes, is
+	// carried into the run rather than ending it.
+	var out int32 = mark + n
+	var i int32 = 0
+	for i < n {
+		var kid int32 = port.CellsAt(scratch, mark+i)
+		var want int32 = needsWrap(boxes, kid, inner)
+		if want < 0 {
+			port.CellsPush(scratch, kid)
+			i += 1
+		} else {
+			var j int32 = i + 1
+			var stop int32 = i + 1
+			for j < n {
+				var c int32 = port.CellsAt(scratch, mark+j)
+				if onlySpace(boxes, text, nodes, c) == 1 {
+					j += 1
+				} else if needsWrap(boxes, c, inner) == want {
+					j += 1
+					stop = j
+				} else {
+					j = n
+				}
+			}
+			var made int32 = wrapInto(boxes, kids, scratch, text, nodes, mark, i, stop, want, tblOuter)
+			port.CellsPush(scratch, made)
+			i = stop
+		}
+	}
+	var m int32 = port.CellsLen(scratch) - out
+	var k int32 = 0
+	for k < m {
+		port.CellsSet(scratch, mark+k, port.CellsAt(scratch, out+k))
+		k += 1
+	}
+	port.CellsDrop(scratch, mark+m)
+	return m
+}
+
+func tableFix(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, text *port.Cells, nodes *port.Cells, mark int32, n int32, inner int32, tblOuter int32) int32 {
+	// The whole of Tables 3 2.2.1 over one child list. Answers the new
+	// count, written back at `mark + at`.
+	//
+	// TWO WRAPPING PASSES, AND EXACTLY TWO. Stage three is two rules
+	// in order and the second sees the first's results: a cell in a
+	// `<div>` gets a row, and that row is then misparented itself and
+	// gets a table. `cell -> row -> table` is the longest chain there
+	// is, because a generated table is properly parented anywhere -- a
+	// table box is not a proper table child, so nothing wraps it.
+	//
+	// A LOOP UNTIL NOTHING NEEDS WRAPPING would be the same answer and
+	// a worse failure: it would spin rather than answer wrongly if
+	// `needs-wrap` were ever wrong, and a mutation that hangs says
+	// less than one that fails.
+	var m int32 = dropIrrelevant(scratch, boxes, text, nodes, mark, n, inner)
+	var once int32 = wrapMissing(boxes, kids, scratch, text, nodes, mark, m, inner, tblOuter)
+	return wrapMissing(boxes, kids, scratch, text, nodes, mark, once, inner, tblOuter)
 }
 
 func anyBlock(boxes *port.Cells, scratch *port.Cells, from int32, n int32) int32 {
@@ -184,7 +599,7 @@ func splitsAround(disp *port.Cells, n int32) int32 {
 	return 1
 }
 
-func gather(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *port.Cells, fstack *port.Cells, nodes *port.Cells, slotof *port.Cells, disp *port.Cells, node int32, box int32) int32 {
+func gather(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *port.Cells, fstack *port.Cells, nodes *port.Cells, slotof *port.Cells, text *port.Cells, disp *port.Cells, node int32, box int32) int32 {
 	// One box's children, built and attached.
 	//
 	// TWO PASSES OVER THE CHILDREN, and the first is why: a run of
@@ -198,8 +613,8 @@ func gather(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *por
 	// taken first and dropped to at the end, which is how one arena
 	// serves a whole tree without an allocation per level.
 	var mark int32 = port.CellsLen(scratch)
-	kidsOf(boxes, kids, scratch, fkids, fstack, nodes, slotof, disp, node)
-	var n int32 = port.CellsLen(scratch) - mark
+	kidsOf(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, node)
+	var n int32 = tableFix(boxes, kids, scratch, text, nodes, mark, port.CellsLen(scratch)-mark, innerOf(disp, node), display.OtBlock())
 	var blocks int32 = 0
 	var i int32 = 0
 	for i < n {
@@ -369,7 +784,64 @@ func splitInline(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, mark 
 	return 0
 }
 
-func kidsOf(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *port.Cells, fstack *port.Cells, nodes *port.Cells, slotof *port.Cells, disp *port.Cells, node int32) int32 {
+func tableKids(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *port.Cells, fstack *port.Cells, nodes *port.Cells, slotof *port.Cells, text *port.Cells, disp *port.Cells, node int32, grid int32, wrap int32) int32 {
+	// A table-root's children, split between the GRID and its WRAPPER.
+	//
+	// CSS 2.2 17.4: the wrapper box "contains the table box itself and
+	// any caption boxes", and Tables 3 2.1 says the same from the other
+	// side -- the table grid box holds the table-internal boxes
+	// "excluding its captions". So a caption is a child of the table
+	// ELEMENT and a child of the WRAPPER box, which is the one place in
+	// the box tree where fixup moves a box rather than adding one.
+	//
+	// THE GRID GOES WHERE THE FIRST NON-CAPTION WAS. A caption may sit
+	// between two rows and the grid is one box, so document order can
+	// only be kept for the captions on either side of it -- which is
+	// all `caption-side` needs later, since it puts every caption at
+	// one end or the other regardless.
+	var mark int32 = port.CellsLen(scratch)
+	kidsOf(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, node)
+	var n int32 = tableFix(boxes, kids, scratch, text, nodes, mark, port.CellsLen(scratch)-mark, display.ItTable(), display.OtBlock())
+	var gfirst int32 = port.CellsLen(kids)
+	var innerCount int32 = 0
+	var i int32 = 0
+	for i < n {
+		var kid int32 = port.CellsAt(scratch, mark+i)
+		if innerBox(boxes, kid) != display.ItTableCaption() {
+			port.CellsPush(kids, kid)
+			innerCount += 1
+		}
+		i += 1
+	}
+	bxSet(boxes, grid, BfFirst(), gfirst)
+	bxSet(boxes, grid, BfCount(), innerCount)
+	var wfirst int32 = port.CellsLen(kids)
+	var own int32 = 0
+	var placed int32 = 0
+	var j int32 = 0
+	for j < n {
+		var kid int32 = port.CellsAt(scratch, mark+j)
+		if innerBox(boxes, kid) == display.ItTableCaption() {
+			port.CellsPush(kids, kid)
+			own += 1
+		} else if placed == 0 {
+			port.CellsPush(kids, grid)
+			own += 1
+			placed = 1
+		}
+		j += 1
+	}
+	if placed == 0 {
+		port.CellsPush(kids, grid)
+		own += 1
+	}
+	bxSet(boxes, wrap, BfFirst(), wfirst)
+	bxSet(boxes, wrap, BfCount(), own)
+	port.CellsDrop(scratch, mark)
+	return 0
+}
+
+func kidsOf(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *port.Cells, fstack *port.Cells, nodes *port.Cells, slotof *port.Cells, text *port.Cells, disp *port.Cells, node int32) int32 {
 	// Every box one node contributes, pushed onto `scratch`.
 	//
 	// `display: contents` IS WHY THIS RECURSES rather than looping:
@@ -388,12 +860,12 @@ func kidsOf(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *por
 			var outer int32 = outerOf(disp, c)
 			if outer != display.OtNone() {
 				if outer == display.OtContents() {
-					kidsOf(boxes, kids, scratch, fkids, fstack, nodes, slotof, disp, c)
+					kidsOf(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, c)
 				} else if splitsAround(disp, c) == 1 {
 					var head int32 = bxAdd(boxes, c, display.OtInline(), innerOf(disp, c), markerOf(disp, c))
 					var kmark int32 = port.CellsLen(scratch)
-					kidsOf(boxes, kids, scratch, fkids, fstack, nodes, slotof, disp, c)
-					var kn int32 = port.CellsLen(scratch) - kmark
+					kidsOf(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, c)
+					var kn int32 = tableFix(boxes, kids, scratch, text, nodes, kmark, port.CellsLen(scratch)-kmark, display.ItFlow(), display.OtInline())
 					if anyBlock(boxes, scratch, kmark, kn) == 1 {
 						splitInline(boxes, kids, scratch, kmark, kn, head, c, innerOf(disp, c), markerOf(disp, c))
 					} else {
@@ -401,10 +873,15 @@ func kidsOf(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *por
 						port.CellsDrop(scratch, kmark)
 						port.CellsPush(scratch, head)
 					}
+				} else if tbRoot(innerOf(disp, c)) == 1 {
+					var wrap int32 = bxAdd(boxes, -1, outer, display.ItFlowRoot(), 0)
+					var b int32 = bxAdd(boxes, c, display.OtBlock(), display.ItTable(), markerOf(disp, c))
+					port.CellsPush(scratch, wrap)
+					tableKids(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, c, b, wrap)
 				} else {
 					var b int32 = bxAdd(boxes, c, outer, innerOf(disp, c), markerOf(disp, c))
 					port.CellsPush(scratch, b)
-					gather(boxes, kids, scratch, fkids, fstack, nodes, slotof, disp, c, b)
+					gather(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, c, b)
 				}
 			}
 		}
@@ -414,7 +891,61 @@ func kidsOf(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *por
 	return 0
 }
 
-func Probe(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *port.Cells, fstack *port.Cells, disp *port.Cells, nodes *port.Cells, slotof *port.Cells, root int32) int32 {
+func probeOuter(r int32) int32 {
+	// The probe's made-up outer type for a node, by index modulo
+	// eleven -- a prime, so the cycle lines up with no regular
+	// structure in the document.
+	if r == 1 {
+		return display.OtInline()
+	}
+	if r == 5 {
+		return display.OtInline()
+	}
+	if r == 6 {
+		return display.OtContents()
+	}
+	if r == 8 {
+		return display.OtInline()
+	}
+	if r == 10 {
+		return display.OtNone()
+	}
+	return display.OtBlock()
+}
+
+func probeInner(r int32) int32 {
+	// And its inner type. ELEVEN PATTERNS, chosen to reach every move
+	// the walk makes: `none` prunes a subtree, `contents` lifts
+	// children into their grandparent's list, a block among inline
+	// siblings grows anonymous boxes, an inline with a block
+	// descendant is broken around it, and the table displays reach all
+	// three stages of the fixup -- a root gets a wrapper, a misparented
+	// cell gets a row and a table, and a column's children go.
+	if r == 2 {
+		return display.ItTable()
+	}
+	if r == 3 {
+		return display.ItTableRow()
+	}
+	if r == 4 {
+		return display.ItTableCell()
+	}
+	if r == 5 {
+		return display.ItFlowRoot()
+	}
+	if r == 7 {
+		return display.ItTableColumnGroup()
+	}
+	if r == 8 {
+		return display.ItTableColumn()
+	}
+	if r == 9 {
+		return display.ItTableCell()
+	}
+	return display.ItFlow()
+}
+
+func Probe(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *port.Cells, fstack *port.Cells, disp *port.Cells, nodes *port.Cells, slotof *port.Cells, text *port.Cells, root int32) int32 {
 	// Through the identity gate: a whole box tree, built from a
 	// document the harness parsed and a `display` per node this
 	// function makes up.
@@ -438,33 +969,12 @@ func Probe(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *port
 	var n int32 = dom.NodeCount(nodes)
 	var i int32 = 0
 	for i < n {
-		var r int32 = i % 7
-		if r == 0 {
-			port.CellsPush(disp, display.OtBlock())
-			port.CellsPush(disp, display.ItFlow())
-		} else if r == 1 {
-			port.CellsPush(disp, display.OtInline())
-			port.CellsPush(disp, display.ItFlow())
-		} else if r == 2 {
-			port.CellsPush(disp, display.OtBlock())
-			port.CellsPush(disp, display.ItFlow())
-		} else if r == 3 {
-			port.CellsPush(disp, display.OtInline())
-			port.CellsPush(disp, display.ItFlowRoot())
-		} else if r == 4 {
-			port.CellsPush(disp, display.OtContents())
-			port.CellsPush(disp, display.ItFlow())
-		} else if r == 5 {
-			port.CellsPush(disp, display.OtInline())
-			port.CellsPush(disp, display.ItFlow())
-		} else {
-			port.CellsPush(disp, display.OtNone())
-			port.CellsPush(disp, display.ItFlow())
-		}
+		port.CellsPush(disp, probeOuter(i%11))
+		port.CellsPush(disp, probeInner(i%11))
 		port.CellsPush(disp, i%2)
 		i += 1
 	}
-	var b int32 = BtBuild(boxes, kids, scratch, fkids, fstack, nodes, slotof, disp, root)
+	var b int32 = BtBuild(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root)
 	var nb int32 = port.CellsLen(boxes)
 	var nk int32 = port.CellsLen(kids)
 	var acc int32 = 53

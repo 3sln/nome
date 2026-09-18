@@ -4,7 +4,7 @@ The tree layout walks. It is built from the **flattened** tree (`nome.flat`) —
 a shadow host lays out as its shadow tree, a `<slot>` as what was assigned to
 it — and it is not the same shape as either, because `display` moves things.
 
-`bb boxtree` exits non-zero on any failure. 25 cases.
+`bb boxtree` exits non-zero on any failure. 40 cases.
 
 A row is written as `name[child|child]`, terse on purpose: what is under test
 is the **shape**, and a notation long enough to read as prose would be long
@@ -112,6 +112,92 @@ end*; a percentage resolved against the inline needs to know the fragments are
 one box. `bf-el` can answer neither, because two sibling `<span>`s share an
 element only when the document repeated it.
 
+## The table fixup, which is the fifth rule and the largest
+
+CSS Tables 3 §2.2.1, in the three stages it names. It runs over a parent's
+child list **while that list is still in `scratch`** — the only place it can
+run, because every rule is about a run of siblings and a run committed to
+`kids` is a contiguous span nothing can be inserted into.
+
+An anonymous box is named in a row by what it is, because the fixup makes
+five kinds and `anon[anon[anon[…]]]` says nothing about which rule made which:
+`anon-wrap`, `anon-table`, `anon-row`, `anon-cell`, and plain `anon` for the
+block from the rule above.
+
+### Stage one — remove irrelevant boxes
+
+| row | what it says |
+| --- | --- |
+| `a column's children are discarded whatever they are` | a column describes a column of cells and has no content, so what is written inside one is not content misplaced, it is content that cannot be |
+| `and a column group's are, unless they are columns` | |
+| `white space written between table boxes is discarded, not made a row` | `<table>\n<tr>` is every hand-written table there is; without this each newline becomes a row and a cell |
+| `and between two cells of a row` | the other half of the same rule |
+
+### Stages two and three — the missing boxes
+
+Six rules, one function: each names **one kind of parent** and asks one
+question of the child, so `needs-wrap` answers which anonymous box a child
+needs or -1 for a child already where it belongs.
+
+| row | what it says |
+| --- | --- |
+| `a table-root's non-table children get a row and a cell` | stage two, and the row's own fixup then makes the cell |
+| `and a trailing run of them, after a real row` | either end |
+| `cells with no row and no table get both, in that order` | stage three, where a cell wants a row and the row it gets is misparented itself |
+| `a run and not a child, so three cells are one row` | `each sequence of consecutive children`, which the spec says six times |
+| `a misparented row group gets a table` | and `a misparented caption gets one too` |
+| `a column in a column group is where it belongs` | §2.2.1 spells misparenting per kind, and a column group is neither a tabular container nor a table-root — so it reaches stage three and the exemption has to be written |
+| `a cell inside an inline gets an INLINE table, so the inline is not broken` | §2.2.1: the generated table is an `inline-table` when the parent would inlinify its children, which is the one place the fixup asks the parent's *outer* type |
+
+**Two wrapping passes, and exactly two.** Stage three is two rules in order
+and the second sees the first's results: `cell → row → table` is the longest
+chain there is, because a generated table is properly parented anywhere. A
+loop until nothing needs wrapping would give the same answer and a worse
+failure — it would *spin* rather than answer wrongly if `needs-wrap` were
+ever wrong, and a mutation that hangs says less than one that fails.
+
+### The wrapper, and the caption that moves
+
+CSS 2.2 §17.4: the table wrapper box *contains the table box itself and any
+caption boxes*, and Tables 3 says the same from the other side — the table
+grid box holds the table-internal boxes *excluding its captions*. So a
+caption is a child of the table **element** and a child of the **wrapper**
+box, which is the one place in the box tree where fixup *moves* a box rather
+than adding one.
+
+The grid goes where the first non-caption child was. A caption may sit
+between two rows and the grid is one box, so document order can only be kept
+for the captions on either side — which is all `caption-side` needs later,
+since it puts every caption at one end or the other regardless.
+
+### What a nested pass may not do
+
+`table-fix` rewrites a region in place and drops the arena to the end of what
+it wrote. A sub-region fixed up *in place* therefore truncated the arena
+below the outputs its caller had already pushed above it, and the caller then
+read box indices out of cells that had been reused — which showed up as
+unbounded recursion, not as a wrong tree. **A nested pass works above the top
+or it works on its caller's memory**, so `wrap-into` copies the run to the
+top of `scratch`, fixes it there, attaches it and drops back.
+
+`bb check`'s box-tree probe reaches all three stages too. It builds a tree
+over a document the harness parsed, with a `display` per node made up from
+the node index modulo eleven — and three of those eleven are table displays,
+so a root gets a wrapper, a misparented cell gets a row and a table, and a
+column's children go, in all four languages. Reverting any of it moves the
+recorded identity line.
+
+`html { display: table }` gets a wrapper like any other table-root, which
+makes `bt-build` answer an anonymous box — the wrapper is the outermost one.
+Blockifying `table` leaves it a table, so the rule has no exception to make
+there.
+
+Seven mutations, each killed by named rows: one wrapping pass instead of two
+loses one, white space never discarded loses two, a column keeping its
+children loses two, a column in a column group called misparented loses one,
+one box per child instead of per run loses three, a caption left in the grid
+loses one, and a generated table always block-level loses one.
+
 ## What it does not cover
 
 - **Collapsible whitespace between blocks.** §9.2.1.1 says the break spans
@@ -124,8 +210,13 @@ element only when the document repeated it.
   lets out-of-flow elements separate a group. `bf-outer` does not record
   out-of-flow, because nothing in the box tree reads `float` or `position`
   yet, so every block-level box here is in flow.
-- **Tables.** The internal table displays parse and are carried, and nothing
-  builds the anonymous table boxes CSS Tables requires.
+- **Cells that span, and the row/column grid.** §3.3 derives the columns
+  from the cells and §3.4 fills in missing ones; the fixup builds the tree
+  and the grid is layout's.
+- **The header and footer groups' ORDER.** §2.1 moves the first
+  `table-header-group` before every other row group and the first
+  `table-footer-group` after — which is a layout ordering and not a tree
+  one, so the tree keeps document order.
 - **Replaced elements and the unusual-elements list** — `<br>`, `<img>`,
   form controls.
 - **Markers.** `list-item` is carried as a flag and generates no marker box.

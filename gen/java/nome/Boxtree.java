@@ -64,7 +64,7 @@ public final class Boxtree {
         }
         return nome.Port.cellsAt(kids, bxAt(boxes, i, bfFirst()) + k);
     }
-    public static int btBuild(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells scratch, nome.Port.Cells fkids, nome.Port.Cells fstack, nome.Port.Cells nodes, nome.Port.Cells slotof, nome.Port.Cells disp, int root) {
+    public static int btBuild(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells scratch, nome.Port.Cells fkids, nome.Port.Cells fstack, nome.Port.Cells nodes, nome.Port.Cells slotof, nome.Port.Cells text, nome.Port.Cells disp, int root) {
         // The box tree for a document. Answers the root box, or -1 when
         // the root generates none.
         // 
@@ -81,8 +81,14 @@ public final class Boxtree {
         if (outer == Display.otNone()) {
             return -1;
         }
+        if (tbRoot(innerOf(disp, root)) == 1) {
+            int wrap = bxAdd(boxes, -1, Display.otBlock(), Display.itFlowRoot(), 0);
+            int grid = bxAdd(boxes, root, Display.otBlock(), Display.itTable(), markerOf(disp, root));
+            tableKids(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root, grid, wrap);
+            return wrap;
+        }
         int b = bxAdd(boxes, root, Display.otBlock(), innerOf(disp, root), markerOf(disp, root));
-        gather(boxes, kids, scratch, fkids, fstack, nodes, slotof, disp, root, b);
+        gather(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root, b);
         return b;
     }
     public static int outerOf(nome.Port.Cells disp, int n) {
@@ -114,6 +120,394 @@ public final class Boxtree {
             return 0;
         }
         return nome.Port.cellsAt(disp, at + Display.dpMarker());
+    }
+    public static int tbRoot(int inner) {
+        // A table-root: inner display type `table`.
+        if (inner == Display.itTable()) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int tbCell(int inner) {
+        if (inner == Display.itTableCell()) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int tbColumn(int inner) {
+        if (inner == Display.itTableColumn()) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int tbColumnGroup(int inner) {
+        if (inner == Display.itTableColumnGroup()) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int tbTrack(int inner) {
+        // A table-track: a table-row or a table-column.
+        if (inner == Display.itTableRow()) {
+            return 1;
+        }
+        if (inner == Display.itTableColumn()) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int tbTrackGroup(int inner) {
+        // A table-track-group: a table-row-group or a table-column-group.
+        // The header and footer groups ARE row groups -- 2.1 says mentions
+        // of table-row-group encompass them unless it says otherwise.
+        if (inner == Display.itTableRowGroup()) {
+            return 1;
+        }
+        if (inner == Display.itTableHeaderGroup()) {
+            return 1;
+        }
+        if (inner == Display.itTableFooterGroup()) {
+            return 1;
+        }
+        if (inner == Display.itTableColumnGroup()) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int tbProperChild(int inner) {
+        // A proper table child: a track group, a track, or a caption.
+        if (tbTrackGroup(inner) == 1) {
+            return 1;
+        }
+        if (tbTrack(inner) == 1) {
+            return 1;
+        }
+        if (inner == Display.itTableCaption()) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int tbNonRoot(int inner) {
+        // A table-non-root box: a proper table child, or a table-cell.
+        if (tbProperChild(inner) == 1) {
+            return 1;
+        }
+        if (tbCell(inner) == 1) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int tbRowParent(int inner) {
+        // A proper table-row parent: a table-root or a row group.
+        if (tbRoot(inner) == 1) {
+            return 1;
+        }
+        if (inner == Display.itTableRowGroup()) {
+            return 1;
+        }
+        if (inner == Display.itTableHeaderGroup()) {
+            return 1;
+        }
+        if (inner == Display.itTableFooterGroup()) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int tbContainer(int inner) {
+        // A tabular container: a table-row or a proper table-row parent.
+        if (inner == Display.itTableRow()) {
+            return 1;
+        }
+        return tbRowParent(inner);
+    }
+    public static int innerBox(nome.Port.Cells boxes, int b) {
+        // A BOX's inner type, which is not `inner-of`'s question: that one
+        // asks a node and this one asks a box, and an anonymous box has no
+        // node to ask.
+        return bxAt(boxes, b, bfInner());
+    }
+    public static int onlySpace(nome.Port.Cells boxes, nome.Port.Cells text, nome.Port.Cells nodes, int b) {
+        // Is this box an anonymous inline containing only white space?
+        // 
+        // IN THIS ENGINE A TEXT BOX *IS* THE ANONYMOUS INLINE. CSS 2.2
+        // 9.2.2.1 wraps text directly inside a block container in an
+        // anonymous inline box, and nome does not make that box -- a text
+        // node becomes an inline box and a wrapper would hold exactly one
+        // child for ever. So the rules written about anonymous inlines are
+        // asked of text boxes.
+        int el = bxAt(boxes, b, bfEl());
+        if (el < 0) {
+            return 0;
+        }
+        if (Dom.nodeAt(nodes, el, Dom.nfKind()) != Dom.nkText()) {
+            return 0;
+        }
+        int at = Dom.nodeAt(nodes, el, Dom.nfStart());
+        int span = Dom.nodeAt(nodes, el, Dom.nfSpan());
+        int i = 0;
+        while (i < span) {
+            int c = nome.Port.cellsAt(text, at + i);
+            if (c != 32) {
+                if (c != 9) {
+                    if (c != 10) {
+                        if (c != 13) {
+                            if (c != 12) {
+                                return 0;
+                            }
+                        }
+                    }
+                }
+            }
+            i += 1;
+        }
+        return 1;
+    }
+    public static int prevNonspace(nome.Port.Cells boxes, nome.Port.Cells text, nome.Port.Cells nodes, nome.Port.Cells scratch, int mark, int i) {
+        // The nearest earlier sibling that is not a whitespace-only text
+        // box, or -1. Tables 3 2.1 defines `consecutive` to look through
+        // those, so every neighbour question here does.
+        int j = i - 1;
+        while (j >= 0) {
+            int b = nome.Port.cellsAt(scratch, mark + j);
+            if (onlySpace(boxes, text, nodes, b) == 0) {
+                return b;
+            }
+            j -= 1;
+        }
+        return -1;
+    }
+    public static int nextNonspace(nome.Port.Cells boxes, nome.Port.Cells text, nome.Port.Cells nodes, nome.Port.Cells scratch, int mark, int n, int i) {
+        int j = i + 1;
+        while (j < n) {
+            int b = nome.Port.cellsAt(scratch, mark + j);
+            if (onlySpace(boxes, text, nodes, b) == 0) {
+                return b;
+            }
+            j += 1;
+        }
+        return -1;
+    }
+    public static int keeps(nome.Port.Cells boxes, nome.Port.Cells scratch, nome.Port.Cells text, nome.Port.Cells nodes, int mark, int n, int i, int inner) {
+        // Does child `i` survive stage one? Tables 3 2.2.1 discards four
+        // kinds of box AS IF THEY WERE `display: none`.
+        // 
+        // A COLUMN'S CHILDREN GO WHATEVER THEY ARE, and a column group's
+        // go unless they are columns: a column describes a column of cells
+        // and has no content of its own, so what is written inside one is
+        // not content that was misplaced, it is content that cannot be.
+        if (tbColumn(inner) == 1) {
+            return 0;
+        }
+        if (tbColumnGroup(inner) == 1) {
+            if (tbColumn(innerBox(boxes, nome.Port.cellsAt(scratch, mark + i))) == 1) {
+                return 1;
+            }
+            return 0;
+        }
+        if (onlySpace(boxes, text, nodes, nome.Port.cellsAt(scratch, mark + i)) == 0) {
+            return 1;
+        }
+        int before = prevNonspace(boxes, text, nodes, scratch, mark, i);
+        int after = nextNonspace(boxes, text, nodes, scratch, mark, n, i);
+        if (before >= 0) {
+            if (after >= 0) {
+                if (tbNonRoot(innerBox(boxes, before)) == 1) {
+                    if (tbNonRoot(innerBox(boxes, after)) == 1) {
+                        return 0;
+                    }
+                }
+            }
+        }
+        if (tbContainer(inner) == 1) {
+            if (before < 0) {
+                if (after < 0) {
+                    return 0;
+                }
+                if (tbNonRoot(innerBox(boxes, after)) == 1) {
+                    return 0;
+                }
+            }
+            if (after < 0) {
+                if (tbNonRoot(innerBox(boxes, before)) == 1) {
+                    return 0;
+                }
+            }
+        }
+        return 1;
+    }
+    public static int dropIrrelevant(nome.Port.Cells scratch, nome.Port.Cells boxes, nome.Port.Cells text, nome.Port.Cells nodes, int mark, int n, int inner) {
+        // Stage one: the survivors, compacted back into place. Answers how
+        // many there are.
+        // 
+        // IT COMPACTS RATHER THAN MARKING, because every later stage walks
+        // runs of siblings, and a run with holes in it is a run every rule
+        // would have to know about.
+        int out = mark + n;
+        int i = 0;
+        while (i < n) {
+            if (keeps(boxes, scratch, text, nodes, mark, n, i, inner) == 1) {
+                nome.Port.cellsPush(scratch, nome.Port.cellsAt(scratch, mark + i));
+            }
+            i += 1;
+        }
+        int m = nome.Port.cellsLen(scratch) - out;
+        int k = 0;
+        while (k < m) {
+            nome.Port.cellsSet(scratch, mark + k, nome.Port.cellsAt(scratch, out + k));
+            k += 1;
+        }
+        nome.Port.cellsDrop(scratch, mark + m);
+        return m;
+    }
+    public static int needsWrap(nome.Port.Cells boxes, int b, int inner) {
+        // Does this child need an anonymous box around it, given its
+        // parent's inner type? Tables 3 2.2.1's stages two and three are
+        // six rules and this is all six, because each names ONE kind of
+        // parent and asks one question of the child. Answers the inner
+        // type of the box to wrap it in, or -1 for a child that is
+        // already where it belongs.
+        int k = innerBox(boxes, b);
+        if (tbRoot(inner) == 1) {
+            if (tbProperChild(k) == 1) {
+                return -1;
+            }
+            return Display.itTableRow();
+        }
+        if (tbRowParent(inner) == 1) {
+            if (k == Display.itTableRow()) {
+                return -1;
+            }
+            return Display.itTableRow();
+        }
+        if (inner == Display.itTableRow()) {
+            if (tbCell(k) == 1) {
+                return -1;
+            }
+            return Display.itTableCell();
+        }
+        if (tbCell(k) == 1) {
+            return Display.itTableRow();
+        }
+        if (tbColumn(k) == 1) {
+            if (tbColumnGroup(inner) == 1) {
+                return -1;
+            }
+            return Display.itTable();
+        }
+        if (tbProperChild(k) == 1) {
+            return Display.itTable();
+        }
+        return -1;
+    }
+    public static int wrapInto(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells scratch, nome.Port.Cells text, nome.Port.Cells nodes, int mark, int from, int stop, int want, int tblOuter) {
+        // One anonymous box of inner type `want` around children
+        // `from`..`stop` of the region at `mark`, whose own children are
+        // fixed up first. Answers the box.
+        // 
+        // THE RUN IS COPIED TO THE TOP OF `scratch` BEFORE IT IS FIXED UP,
+        // and that is not tidiness. `table-fix` rewrites a region in place
+        // and drops the arena to the end of what it wrote -- so fixing a
+        // sub-region in place truncated the arena below the outputs the
+        // caller had already pushed above it, and the caller then read box
+        // indices out of cells that had been reused. A nested pass works
+        // above the top or it works on its caller's memory.
+        // 
+        // THE OUTER TYPE IS `block` for all of them but one, and Tables 3
+        // 2.2.2 is why: an anonymous fixup box gets no styling beyond its
+        // display type, and the internal table displays are block-level in
+        // this engine (D227) as `display: table-cell` is. THE ONE is the
+        // generated table itself, which 2.2.1 says is an INLINE-table when
+        // the parent would inlinify its children -- so the caller hands
+        // down which, because only the caller knows its own outer type.
+        int top = nome.Port.cellsLen(scratch);
+        int i = from;
+        while (i < stop) {
+            nome.Port.cellsPush(scratch, nome.Port.cellsAt(scratch, mark + i));
+            i += 1;
+        }
+        int outer = ifInlineTable(want, tblOuter);
+        int b = bxAdd(boxes, -1, outer, want, 0);
+        int m = tableFix(boxes, kids, scratch, text, nodes, top, stop - from, want, Display.otBlock());
+        attachRun(boxes, kids, scratch, top, m, b);
+        nome.Port.cellsDrop(scratch, top);
+        return b;
+    }
+    public static int ifInlineTable(int want, int tblOuter) {
+        // The outer type of a generated fixup box: the caller's answer for
+        // a table and `block` for everything else.
+        if (want == Display.itTable()) {
+            return tblOuter;
+        }
+        return Display.otBlock();
+    }
+    public static int wrapMissing(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells scratch, nome.Port.Cells text, nome.Port.Cells nodes, int mark, int n, int inner, int tblOuter) {
+        // Stages two and three: each run of consecutive children that
+        // need the same anonymous box gets one. Answers the new count.
+        // 
+        // A RUN AND NOT A CHILD, which is the whole shape of the rules:
+        // three cells in a row-less div are ONE anonymous row, not three,
+        // and the spec says `each sequence of consecutive children` six
+        // times over.
+        // 
+        // WHITESPACE DOES NOT BREAK A RUN. Tables 3 2.1: two siblings are
+        // consecutive if nothing stands between them but an anonymous
+        // inline of white space -- so the space that stage one left
+        // behind, because its neighbours were not both table boxes, is
+        // carried into the run rather than ending it.
+        int out = mark + n;
+        int i = 0;
+        while (i < n) {
+            int kid = nome.Port.cellsAt(scratch, mark + i);
+            int want = needsWrap(boxes, kid, inner);
+            if (want < 0) {
+                nome.Port.cellsPush(scratch, kid);
+                i += 1;
+            } else {
+                int j = i + 1;
+                int stop = i + 1;
+                while (j < n) {
+                    int c = nome.Port.cellsAt(scratch, mark + j);
+                    if (onlySpace(boxes, text, nodes, c) == 1) {
+                        j += 1;
+                    } else if (needsWrap(boxes, c, inner) == want) {
+                        j += 1;
+                        stop = j;
+                    } else {
+                        j = n;
+                    }
+                }
+                int made = wrapInto(boxes, kids, scratch, text, nodes, mark, i, stop, want, tblOuter);
+                nome.Port.cellsPush(scratch, made);
+                i = stop;
+            }
+        }
+        int m = nome.Port.cellsLen(scratch) - out;
+        int k = 0;
+        while (k < m) {
+            nome.Port.cellsSet(scratch, mark + k, nome.Port.cellsAt(scratch, out + k));
+            k += 1;
+        }
+        nome.Port.cellsDrop(scratch, mark + m);
+        return m;
+    }
+    public static int tableFix(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells scratch, nome.Port.Cells text, nome.Port.Cells nodes, int mark, int n, int inner, int tblOuter) {
+        // The whole of Tables 3 2.2.1 over one child list. Answers the new
+        // count, written back at `mark + at`.
+        // 
+        // TWO WRAPPING PASSES, AND EXACTLY TWO. Stage three is two rules
+        // in order and the second sees the first's results: a cell in a
+        // `<div>` gets a row, and that row is then misparented itself and
+        // gets a table. `cell -> row -> table` is the longest chain there
+        // is, because a generated table is properly parented anywhere -- a
+        // table box is not a proper table child, so nothing wraps it.
+        // 
+        // A LOOP UNTIL NOTHING NEEDS WRAPPING would be the same answer and
+        // a worse failure: it would spin rather than answer wrongly if
+        // `needs-wrap` were ever wrong, and a mutation that hangs says
+        // less than one that fails.
+        int m = dropIrrelevant(scratch, boxes, text, nodes, mark, n, inner);
+        int once = wrapMissing(boxes, kids, scratch, text, nodes, mark, m, inner, tblOuter);
+        return wrapMissing(boxes, kids, scratch, text, nodes, mark, once, inner, tblOuter);
     }
     public static int anyBlock(nome.Port.Cells boxes, nome.Port.Cells scratch, int from, int n) {
         // Is any of those `n` boxes block-level?
@@ -158,7 +552,7 @@ public final class Boxtree {
         }
         return 1;
     }
-    public static int gather(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells scratch, nome.Port.Cells fkids, nome.Port.Cells fstack, nome.Port.Cells nodes, nome.Port.Cells slotof, nome.Port.Cells disp, int node, int box) {
+    public static int gather(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells scratch, nome.Port.Cells fkids, nome.Port.Cells fstack, nome.Port.Cells nodes, nome.Port.Cells slotof, nome.Port.Cells text, nome.Port.Cells disp, int node, int box) {
         // One box's children, built and attached.
         // 
         // TWO PASSES OVER THE CHILDREN, and the first is why: a run of
@@ -172,8 +566,8 @@ public final class Boxtree {
         // taken first and dropped to at the end, which is how one arena
         // serves a whole tree without an allocation per level.
         int mark = nome.Port.cellsLen(scratch);
-        kidsOf(boxes, kids, scratch, fkids, fstack, nodes, slotof, disp, node);
-        int n = nome.Port.cellsLen(scratch) - mark;
+        kidsOf(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, node);
+        int n = tableFix(boxes, kids, scratch, text, nodes, mark, nome.Port.cellsLen(scratch) - mark, innerOf(disp, node), Display.otBlock());
         int blocks = 0;
         int i = 0;
         while (i < n) {
@@ -340,7 +734,63 @@ public final class Boxtree {
         nome.Port.cellsDrop(scratch, mark + m);
         return 0;
     }
-    public static int kidsOf(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells scratch, nome.Port.Cells fkids, nome.Port.Cells fstack, nome.Port.Cells nodes, nome.Port.Cells slotof, nome.Port.Cells disp, int node) {
+    public static int tableKids(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells scratch, nome.Port.Cells fkids, nome.Port.Cells fstack, nome.Port.Cells nodes, nome.Port.Cells slotof, nome.Port.Cells text, nome.Port.Cells disp, int node, int grid, int wrap) {
+        // A table-root's children, split between the GRID and its WRAPPER.
+        // 
+        // CSS 2.2 17.4: the wrapper box "contains the table box itself and
+        // any caption boxes", and Tables 3 2.1 says the same from the other
+        // side -- the table grid box holds the table-internal boxes
+        // "excluding its captions". So a caption is a child of the table
+        // ELEMENT and a child of the WRAPPER box, which is the one place in
+        // the box tree where fixup moves a box rather than adding one.
+        // 
+        // THE GRID GOES WHERE THE FIRST NON-CAPTION WAS. A caption may sit
+        // between two rows and the grid is one box, so document order can
+        // only be kept for the captions on either side of it -- which is
+        // all `caption-side` needs later, since it puts every caption at
+        // one end or the other regardless.
+        int mark = nome.Port.cellsLen(scratch);
+        kidsOf(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, node);
+        int n = tableFix(boxes, kids, scratch, text, nodes, mark, nome.Port.cellsLen(scratch) - mark, Display.itTable(), Display.otBlock());
+        int gfirst = nome.Port.cellsLen(kids);
+        int innerCount = 0;
+        int i = 0;
+        while (i < n) {
+            int kid = nome.Port.cellsAt(scratch, mark + i);
+            if (innerBox(boxes, kid) != Display.itTableCaption()) {
+                nome.Port.cellsPush(kids, kid);
+                innerCount += 1;
+            }
+            i += 1;
+        }
+        bxSet(boxes, grid, bfFirst(), gfirst);
+        bxSet(boxes, grid, bfCount(), innerCount);
+        int wfirst = nome.Port.cellsLen(kids);
+        int own = 0;
+        int placed = 0;
+        int j = 0;
+        while (j < n) {
+            int kid = nome.Port.cellsAt(scratch, mark + j);
+            if (innerBox(boxes, kid) == Display.itTableCaption()) {
+                nome.Port.cellsPush(kids, kid);
+                own += 1;
+            } else if (placed == 0) {
+                nome.Port.cellsPush(kids, grid);
+                own += 1;
+                placed = 1;
+            }
+            j += 1;
+        }
+        if (placed == 0) {
+            nome.Port.cellsPush(kids, grid);
+            own += 1;
+        }
+        bxSet(boxes, wrap, bfFirst(), wfirst);
+        bxSet(boxes, wrap, bfCount(), own);
+        nome.Port.cellsDrop(scratch, mark);
+        return 0;
+    }
+    public static int kidsOf(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells scratch, nome.Port.Cells fkids, nome.Port.Cells fstack, nome.Port.Cells nodes, nome.Port.Cells slotof, nome.Port.Cells text, nome.Port.Cells disp, int node) {
         // Every box one node contributes, pushed onto `scratch`.
         // 
         // `display: contents` IS WHY THIS RECURSES rather than looping:
@@ -359,12 +809,12 @@ public final class Boxtree {
                 int outer = outerOf(disp, c);
                 if (outer != Display.otNone()) {
                     if (outer == Display.otContents()) {
-                        kidsOf(boxes, kids, scratch, fkids, fstack, nodes, slotof, disp, c);
+                        kidsOf(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, c);
                     } else if (splitsAround(disp, c) == 1) {
                         int head = bxAdd(boxes, c, Display.otInline(), innerOf(disp, c), markerOf(disp, c));
                         int kmark = nome.Port.cellsLen(scratch);
-                        kidsOf(boxes, kids, scratch, fkids, fstack, nodes, slotof, disp, c);
-                        int kn = nome.Port.cellsLen(scratch) - kmark;
+                        kidsOf(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, c);
+                        int kn = tableFix(boxes, kids, scratch, text, nodes, kmark, nome.Port.cellsLen(scratch) - kmark, Display.itFlow(), Display.otInline());
                         if (anyBlock(boxes, scratch, kmark, kn) == 1) {
                             splitInline(boxes, kids, scratch, kmark, kn, head, c, innerOf(disp, c), markerOf(disp, c));
                         } else {
@@ -372,10 +822,15 @@ public final class Boxtree {
                             nome.Port.cellsDrop(scratch, kmark);
                             nome.Port.cellsPush(scratch, head);
                         }
+                    } else if (tbRoot(innerOf(disp, c)) == 1) {
+                        int wrap = bxAdd(boxes, -1, outer, Display.itFlowRoot(), 0);
+                        int b = bxAdd(boxes, c, Display.otBlock(), Display.itTable(), markerOf(disp, c));
+                        nome.Port.cellsPush(scratch, wrap);
+                        tableKids(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, c, b, wrap);
                     } else {
                         int b = bxAdd(boxes, c, outer, innerOf(disp, c), markerOf(disp, c));
                         nome.Port.cellsPush(scratch, b);
-                        gather(boxes, kids, scratch, fkids, fstack, nodes, slotof, disp, c, b);
+                        gather(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, c, b);
                     }
                 }
             }
@@ -384,7 +839,59 @@ public final class Boxtree {
         nome.Port.cellsDrop(fkids, fmark);
         return 0;
     }
-    public static int probe(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells scratch, nome.Port.Cells fkids, nome.Port.Cells fstack, nome.Port.Cells disp, nome.Port.Cells nodes, nome.Port.Cells slotof, int root) {
+    public static int probeOuter(int r) {
+        // The probe's made-up outer type for a node, by index modulo
+        // eleven -- a prime, so the cycle lines up with no regular
+        // structure in the document.
+        if (r == 1) {
+            return Display.otInline();
+        }
+        if (r == 5) {
+            return Display.otInline();
+        }
+        if (r == 6) {
+            return Display.otContents();
+        }
+        if (r == 8) {
+            return Display.otInline();
+        }
+        if (r == 10) {
+            return Display.otNone();
+        }
+        return Display.otBlock();
+    }
+    public static int probeInner(int r) {
+        // And its inner type. ELEVEN PATTERNS, chosen to reach every move
+        // the walk makes: `none` prunes a subtree, `contents` lifts
+        // children into their grandparent's list, a block among inline
+        // siblings grows anonymous boxes, an inline with a block
+        // descendant is broken around it, and the table displays reach all
+        // three stages of the fixup -- a root gets a wrapper, a misparented
+        // cell gets a row and a table, and a column's children go.
+        if (r == 2) {
+            return Display.itTable();
+        }
+        if (r == 3) {
+            return Display.itTableRow();
+        }
+        if (r == 4) {
+            return Display.itTableCell();
+        }
+        if (r == 5) {
+            return Display.itFlowRoot();
+        }
+        if (r == 7) {
+            return Display.itTableColumnGroup();
+        }
+        if (r == 8) {
+            return Display.itTableColumn();
+        }
+        if (r == 9) {
+            return Display.itTableCell();
+        }
+        return Display.itFlow();
+    }
+    public static int probe(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells scratch, nome.Port.Cells fkids, nome.Port.Cells fstack, nome.Port.Cells disp, nome.Port.Cells nodes, nome.Port.Cells slotof, nome.Port.Cells text, int root) {
         // Through the identity gate: a whole box tree, built from a
         // document the harness parsed and a `display` per node this
         // function makes up.
@@ -408,33 +915,12 @@ public final class Boxtree {
         int n = Dom.nodeCount(nodes);
         int i = 0;
         while (i < n) {
-            int r = i % 7;
-            if (r == 0) {
-                nome.Port.cellsPush(disp, Display.otBlock());
-                nome.Port.cellsPush(disp, Display.itFlow());
-            } else if (r == 1) {
-                nome.Port.cellsPush(disp, Display.otInline());
-                nome.Port.cellsPush(disp, Display.itFlow());
-            } else if (r == 2) {
-                nome.Port.cellsPush(disp, Display.otBlock());
-                nome.Port.cellsPush(disp, Display.itFlow());
-            } else if (r == 3) {
-                nome.Port.cellsPush(disp, Display.otInline());
-                nome.Port.cellsPush(disp, Display.itFlowRoot());
-            } else if (r == 4) {
-                nome.Port.cellsPush(disp, Display.otContents());
-                nome.Port.cellsPush(disp, Display.itFlow());
-            } else if (r == 5) {
-                nome.Port.cellsPush(disp, Display.otInline());
-                nome.Port.cellsPush(disp, Display.itFlow());
-            } else {
-                nome.Port.cellsPush(disp, Display.otNone());
-                nome.Port.cellsPush(disp, Display.itFlow());
-            }
+            nome.Port.cellsPush(disp, probeOuter(i % 11));
+            nome.Port.cellsPush(disp, probeInner(i % 11));
             nome.Port.cellsPush(disp, i % 2);
             i += 1;
         }
-        int b = btBuild(boxes, kids, scratch, fkids, fstack, nodes, slotof, disp, root);
+        int b = btBuild(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, root);
         int nb = nome.Port.cellsLen(boxes);
         int nk = nome.Port.cellsLen(kids);
         int acc = 53;

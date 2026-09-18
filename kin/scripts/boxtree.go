@@ -104,7 +104,8 @@ func main() {
 
 		boxes, kids := port.NewCells(), port.NewCells()
 		root := boxtree.BtBuild(boxes, kids, port.NewCells(),
-			port.NewCells(), port.NewCells(), d.Nodes, d.SlotOf, disp, d.DocumentElement())
+			port.NewCells(), port.NewCells(), d.Nodes, d.SlotOf, d.Text,
+			disp, d.DocumentElement())
 		got := show(d, boxes, kids, root)
 		if got == cs.Want {
 			pass++
@@ -124,6 +125,23 @@ func main() {
 	}
 }
 
+// anonName is what an anonymous box is called in a row. `anon` on its own
+// is a block, which is the one that was here first and the one that reads
+// best unqualified.
+func anonName(inner int32) string {
+	switch inner {
+	case display.ItTable():
+		return "anon-table"
+	case display.ItTableRow():
+		return "anon-row"
+	case display.ItTableCell():
+		return "anon-cell"
+	case display.ItFlowRoot():
+		return "anon-wrap"
+	}
+	return "anon"
+}
+
 // show writes a box tree as `name[child|child]`. A text box is its text with
 // whitespace squeezed out, because what is under test is the tree and not the
 // parser's whitespace handling — which `bb treeconf` already stands over.
@@ -132,7 +150,10 @@ func show(d *nomeapi.Document, boxes, kids *port.Cells, b int32) string {
 		return "-"
 	}
 	el := boxtree.BxAt(boxes, b, boxtree.BfEl())
-	name := "anon"
+	// AN ANONYMOUS BOX IS NAMED BY ITS INNER TYPE, because the table fixup
+	// makes five different ones and a tree of `anon[anon[anon[…]]]` says
+	// nothing about which rule made which.
+	name := anonName(boxtree.BxAt(boxes, b, boxtree.BfInner()))
 	if el >= 0 {
 		if dom.NodeAt(d.Nodes, el, dom.NfKind()) == dom.NkText() {
 			t := strings.Join(strings.Fields(d.ChildTextOf(el)), "")

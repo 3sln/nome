@@ -149,6 +149,96 @@
    "html": "<div><span>ab</span></div>",
    "css": "span{display:inline} p{display:block}",
    "want": "html[body[div[span['ab']]]]"
+  },
+  {
+   "name": "an HTML table is a wrapper around a grid",
+   "html": "<table><tr><td>a</td><td>b</td></tr></table>",
+   "css": "",
+   "want": "html[body[anon-wrap[table[tbody[tr[td['a']|td['b']]]]]]]"
+  },
+  {
+   "name": "white space written between table boxes is discarded, not made a row",
+   "html": "<table>\n <tr><td>a</td></tr>\n</table>",
+   "css": "",
+   "want": "html[body[anon-wrap[table[tbody[tr[td['a']]]]]]]"
+  },
+  {
+   "name": "and between two cells of a row",
+   "html": "<div class=r><div class=c>a</div> <div class=c>b</div></div>",
+   "css": ".c{display:table-cell} .r{display:table-row}",
+   "want": "html[body[anon-table[div[div['a']|div['b']]]]]"
+  },
+  {
+   "name": "a caption is the WRAPPER's child and not the grid's",
+   "html": "<table><caption>c</caption><tbody><tr><td>a</td></tr></tbody></table>",
+   "css": "",
+   "want": "html[body[anon-wrap[caption['c']|table[tbody[tr[td['a']]]]]]]"
+  },
+  {
+   "name": "cells with no row and no table get both, in that order",
+   "html": "<div><div class=c>a</div><div class=c>b</div></div>",
+   "css": ".c{display:table-cell}",
+   "want": "html[body[div[anon-table[anon-row[div['a']|div['b']]]]]]"
+  },
+  {
+   "name": "a run and not a child, so three cells are one row",
+   "html": "<div><div class=c>a</div><div class=c>b</div><div class=c>d</div></div>",
+   "css": ".c{display:table-cell}",
+   "want": "html[body[div[anon-table[anon-row[div['a']|div['b']|div['d']]]]]]"
+  },
+  {
+   "name": "a misparented row group gets a table",
+   "html": "<div><div class=g><div class=r><div class=c>a</div></div></div></div>",
+   "css": ".g{display:table-row-group} .r{display:table-row} .c{display:table-cell}",
+   "want": "html[body[div[anon-table[div[div[div['a']]]]]]]"
+  },
+  {
+   "name": "a misparented caption gets one too",
+   "html": "<div><div class=cap>c</div></div>",
+   "css": ".cap{display:table-caption}",
+   "want": "html[body[div[anon-table[div['c']]]]]"
+  },
+  {
+   "name": "a table-root's non-table children get a row and a cell",
+   "html": "<div class=t>x</div>",
+   "css": ".t{display:table}",
+   "want": "html[body[anon-wrap[div[anon-row[anon-cell['x']]]]]]"
+  },
+  {
+   "name": "and a trailing run of them, after a real row",
+   "html": "<div class=t><div class=r><div class=c>a</div></div>tail</div>",
+   "css": ".t{display:table} .r{display:table-row} .c{display:table-cell}",
+   "want": "html[body[anon-wrap[div[div[div['a']]|anon-row[anon-cell['tail']]]]]]"
+  },
+  {
+   "name": "a cell inside an inline gets an INLINE table, so the inline is not broken",
+   "html": "<div><span>a<i class=c>b</i>c</span></div>",
+   "css": ".c{display:table-cell} span{display:inline}",
+   "want": "html[body[div[span['a'|anon-table[anon-row[i['b']]]|'c']]]]"
+  },
+  {
+   "name": "a column's children are discarded whatever they are",
+   "html": "<div class=col><p>x</p>text</div>",
+   "css": ".col{display:table-column}",
+   "want": "html[body[anon-table[div[]]]]"
+  },
+  {
+   "name": "and a column group's are, unless they are columns",
+   "html": "<div class=cg><div class=col></div><p>x</p></div>",
+   "css": ".cg{display:table-column-group} .col{display:table-column}",
+   "want": "html[body[anon-table[div[div[]]]]]"
+  },
+  {
+   "name": "a column in a column group is where it belongs",
+   "html": "<table><colgroup><col></colgroup><tr><td>a</td></tr></table>",
+   "css": "",
+   "want": "html[body[anon-wrap[table[colgroup[col[]]|tbody[tr[td['a']]]]]]]"
+  },
+  {
+   "name": "a table root is blockified and still gets its wrapper",
+   "html": "<p>x</p>",
+   "css": "html{display:table}",
+   "want": "anon-wrap[html[anon-row[anon-cell[body[p['x']]]]]]"
   }
  ]
 }
