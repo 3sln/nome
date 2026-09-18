@@ -167,6 +167,9 @@ func show(d *nomeapi.Document, boxes, kids *port.Cells, b int32) string {
 	// makes five different ones and a tree of `anon[anon[anon[…]]]` says
 	// nothing about which rule made which.
 	name := anonName(boxtree.BxAt(boxes, b, boxtree.BfInner()))
+	if el == boxtree.BxMarker() {
+		return "marker"
+	}
 	if el >= 0 {
 		if dom.NodeAt(d.Nodes, el, dom.NfKind()) == dom.NkText() {
 			t := strings.Join(strings.Fields(d.ChildTextOf(el)), "")

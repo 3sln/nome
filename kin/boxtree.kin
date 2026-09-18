@@ -91,6 +91,9 @@
 (declarefn probe-outer)
 (declarefn probe-inner)
 (declarefn probe-unusual)
+(declarefn marker-first)
+(declarefn marks-this)
+(declarefn bx-marker)
 (declarefn raw-outer)
 (declarefn raw-inner)
 (declarefn unusual-of-node)
@@ -126,11 +129,20 @@
 ;; element only when the document repeated it.
 (defn ^:pub ^I32 bf-split [] (return 6))
 
-;; A TEXT BOX, which is what a text node becomes. Its element field holds the
-;; NODE, which is not an element -- so `bf-el` is really `which node`, and a
-;; reader tells them apart by the outer type being inline and the node's kind
-;; being text.
-(defn ^:pub ^I32 bx-text [] (return -2))
+;; A TEXT BOX, which is what a text node becomes, holds the NODE in `bf-el`
+;; -- so that field is really `which node`, and a reader tells a text box
+;; from an element box by the node's kind. There was a `bx-text` constant of
+;; -2 here saying otherwise and nothing used it: the comment beside it said
+;; the field holds the node, so the constant was a signpost pointing the
+;; wrong way.
+;;
+;; A MARKER BOX IS -2, and this one is real. CSS Lists 3 3.1 generates it
+;; from the `::marker` pseudo-element of a list item, so it has no element of
+;; its own -- but it is not an anonymous box either: an anonymous block
+;; exists because a formatting context needed one, and a marker exists
+;; because the document asked for a list item. A reader that conflated them
+;; would style a marker by inheriting through the wrong parentage.
+(defn ^:pub ^I32 bx-marker [] (return -2))
 
 (defn ^:pub ^I32 bx-count [^Cells boxes]
   (return (quot (cells-len boxes) (box-stride))))
@@ -549,7 +561,7 @@
           ^I32 b (bx-add boxes -1 outer want 0)
           ^I32 m (table-fix boxes kids scratch text nodes top (- stop from)
                             want (ot-block))]
-      (attach-run boxes kids scratch top m b)
+      (attach-run boxes kids scratch top m b 0)
       (cells-drop scratch top)
       (return b))))
 
@@ -648,18 +660,29 @@
     (return 0)))
 
 (defn ^I32 attach-run [^:mut ^Cells boxes ^:mut ^Cells kids ^Cells scratch
-                       ^I32 from ^I32 n ^I32 box]
-  (comment "Those `n` boxes become `box`'s children, as one contiguous run.")
+                       ^I32 from ^I32 n ^I32 box ^I32 marks]
+  (comment "Those `n` boxes become `box`'s children, as one contiguous run,")
+  (comment "with a MARKER BOX before them when `marks` is 1.")
   (comment "An EMPTY run is a real answer and not a no-op: a fragment on the")
   (comment "far side of a block may have no content at all, and CSS2")
   (comment "9.2.1.1 says the split happens \"even if either side is empty\".")
+  (comment "")
+  (comment "`marks` IS A PARAMETER AND NOT A LOOKUP, because four callers")
+  (comment "want four answers: an anonymous fixup box never has a marker, a")
+  (comment "continuation fragment never has one either -- a split inline is")
+  (comment "one box in several fragments and one box has one marker -- and")
+  (comment "only the element's own first box does.")
   (let [^I32 first (cells-len kids)
+        ^:mut ^I32 own 0
         ^:mut ^I32 i 0]
+    (if (== marks 1)
+      (do (cells-push kids (bx-add boxes (bx-marker) (ot-block) (it-flow) 0))
+          (set own 1)))
     (while (< i n)
       (do (cells-push kids (cells-at scratch (+ from i)))
           (set i (+ i 1))))
     (bx-set boxes box (bf-first) first)
-    (bx-set boxes box (bf-count) n))
+    (bx-set boxes box (bf-count) (+ own n)))
   (return 0))
 
 (defn ^I32 splits-around [^Cells disp ^I32 n]
@@ -712,7 +735,7 @@
               (set blocks (+ blocks 1)))
             (set i (+ i 1))))
       (let [^I32 first (cells-len kids)
-            ^:mut ^I32 own 0]
+            ^:mut ^I32 own (marker-first boxes kids disp node)]
         (if (== blocks 0)
           ;; NO BLOCK SIBLING, so nothing is wrapped: a block container whose
           ;; children are all inline is an inline formatting context and
@@ -721,8 +744,8 @@
               (while (< i n)
                 (do (cells-push kids (cells-at scratch (+ mark i)))
                     (set i (+ i 1))))
-              (set own n))
-          (set own (wrap-run boxes kids scratch mark n)))
+              (set own (+ own n)))
+          (set own (+ own (wrap-run boxes kids scratch mark n))))
         (bx-set boxes box (bf-first) first)
         ;; THE PARENT'S OWN COUNT, which is what `wrap-run` answers and is
         ;; NOT the number of cells it appended: an anonymous box's children
@@ -733,6 +756,46 @@
         (bx-set boxes box (bf-count) own)))
     (cells-drop scratch mark)
     (return box)))
+
+(defn ^I32 marks-this [^I32 frag ^I32 head ^I32 marker]
+  (comment "Does THIS fragment of a split inline carry the marker? The first")
+  (comment "one does and no other: an element split around a block is one")
+  (comment "box in several fragments, and one box has one marker.")
+  (if (!= frag head)
+    (return 0))
+  (if (!= marker 1)
+    (return 0))
+  (return 1))
+
+(defn ^I32 marker-first [^:mut ^Cells boxes ^:mut ^Cells kids ^Cells disp
+                         ^I32 node]
+  (comment "A list item's MARKER BOX, pushed as its first child. Answers 1")
+  (comment "when there was one and 0 otherwise, so the caller adds it to its")
+  (comment "own count rather than knowing the rule.")
+  (comment "")
+  (comment "CSS Lists 3 3.1: the marker box is generated by the `::marker`")
+  (comment "pseudo-element of a list item AS THE LIST ITEM'S FIRST CHILD,")
+  (comment "and marker boxes exist for list items and for nothing else --")
+  (comment "on any other element `::marker`'s content computes to `none`.")
+  (comment "")
+  (comment "FIRST AND OUTSIDE THE GROUPING. `list-style-position`'s initial")
+  (comment "value is `outside`, and 3.5 says an outside marker is placed")
+  (comment "outside the principal block box -- so it is not part of the")
+  (comment "content the anonymous-block pass groups, which is why it is")
+  (comment "pushed before that pass runs and not handed to it. An `inside`")
+  (comment "marker WOULD be part of it, as an inline box at the start of the")
+  (comment "contents, and nome has no `inside` marker to make: the only rule")
+  (comment "that sets it is in HTML's QUIRKS-MODE block, which the sheet")
+  (comment "declines because the quirks flag does not survive parsing.")
+  (comment "")
+  (comment "BEFORE `::before`, which the spec also says. nome generates no")
+  (comment "pseudo-element boxes yet, so there is nothing for it to be")
+  (comment "before -- the ordering is recorded here so that whoever adds")
+  (comment "them has it.")
+  (if (!= (marker-of disp node) 1)
+    (return 0))
+  (cells-push kids (bx-add boxes (bx-marker) (ot-block) (it-flow) 0))
+  (return 1))
 
 (defn ^I32 wrap-run [^:mut ^Cells boxes ^:mut ^Cells kids
                      ^:mut ^Cells scratch ^I32 mark ^I32 n]
@@ -843,7 +906,8 @@
               (do (set frag (bx-add boxes el (ot-inline) inner marker))
                   (set from n)
                   (set open 1)))
-            (attach-run boxes kids scratch (+ mark from) (- i from) frag)
+            (attach-run boxes kids scratch (+ mark from) (- i from) frag
+                        (marks-this frag head marker))
             (bx-set boxes frag (bf-split) head)
             (cells-push scratch frag)
             (set more 0))
@@ -851,7 +915,8 @@
                 (ot-block))
           (do (if (== open 1)
                 (do (attach-run boxes kids scratch (+ mark from)
-                                (- i from) frag)
+                                (- i from) frag
+                                (marks-this frag head marker))
                     (bx-set boxes frag (bf-split) head)
                     (cells-push scratch frag)
                     (set open 0)))
@@ -1006,7 +1071,8 @@
                               ;; box's children are an inline formatting
                               ;; context by construction.
                               (do (attach-run boxes kids scratch kmark kn
-                                              head)
+                                              head
+                                              (marker-of disp c))
                                   (cells-drop scratch kmark)
                                   (cells-push scratch head)))))
                         (if (== (tb-root (inner-of disp c)) 1)

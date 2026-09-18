@@ -311,6 +311,54 @@
    "html": "<select><option>a</option></select>",
    "css": "",
    "want": "html[body[anon[select[]]|option['a']|anon[select'[]]]]"
+  },
+  {
+   "name": "a list item gets a marker box as its first child",
+   "html": "<ul><li>a</li><li>b</li></ul>",
+   "css": "",
+   "want": "html[body[ul[li[marker|'a']|li[marker|'b']]]]"
+  },
+  {
+   "name": "and nothing else does",
+   "html": "<div>plain</div>",
+   "css": "",
+   "want": "html[body[div['plain']]]"
+  },
+  {
+   "name": "the flag is what asks, not the element",
+   "html": "<div class=m>x</div>",
+   "css": ".m{display:list-item}",
+   "want": "html[body[div[marker|'x']]]"
+  },
+  {
+   "name": "an INLINE list item has one too",
+   "html": "<div><span class=m>x</span></div>",
+   "css": ".m{display:inline list-item}",
+   "want": "html[body[div[span[marker|'x']]]]"
+  },
+  {
+   "name": "an outside marker is not part of the content the anonymous pass groups",
+   "html": "<ul><li><p>a</p>b</li></ul>",
+   "css": "",
+   "want": "html[body[ul[li[marker|p['a']|anon['b']]]]]"
+  },
+  {
+   "name": "an empty list item still has a marker",
+   "html": "<div class=m></div>",
+   "css": ".m{display:list-item}",
+   "want": "html[body[div[marker]]]"
+  },
+  {
+   "name": "a summary is a list item, which is where the disclosure triangle comes from",
+   "html": "<details><summary>s</summary>t</details>",
+   "css": "",
+   "want": "html[body[details[summary[marker|'s']|anon['t']]]]"
+  },
+  {
+   "name": "a split inline list item has ONE marker, on the first fragment",
+   "html": "<div><span class=m>a<p>b</p>c</span></div>",
+   "css": ".m{display:inline list-item} p{display:block}",
+   "want": "html[body[div[anon[span[marker|'a']]|p['b']|anon[span'['c']]]]]"
   }
  ]
 }
