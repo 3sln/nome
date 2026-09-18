@@ -10,6 +10,9 @@ public final class Lu {
     public static int luLimit() {
         return 1200000000;
     }
+    public static int luNone() {
+        return (0 - luLimit()) - 1;
+    }
     public static int luClamp(int v) {
         // Into range, saturating at the limit both ways.
         if (v < (0 - luLimit())) {
@@ -218,7 +221,7 @@ public final class Lu {
             acc = (acc * 31) + (luAbs(a) + 3);
             i += 1;
         }
-        return (acc * 31) + (luOne() + luLimit());
+        return (acc * 31) + (luOne() + (luLimit() + luNone()));
     }
     public static int probeOperand(int i) {
         // Nine operands: zero, either side of it by less than a pixel,

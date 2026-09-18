@@ -11,6 +11,10 @@ func LuLimit() int32 {
 	return 1200000000
 }
 
+func LuNone() int32 {
+	return (0 - LuLimit()) - 1
+}
+
 func LuClamp(v int32) int32 {
 	// Into range, saturating at the limit both ways.
 	if v < (0 - LuLimit()) {
@@ -236,7 +240,7 @@ func Probe() int32 {
 		acc = (acc * 31) + (LuAbs(a) + 3)
 		i += 1
 	}
-	return (acc * 31) + (LuOne() + LuLimit())
+	return (acc * 31) + (LuOne() + (LuLimit() + LuNone()))
 }
 
 func probeOperand(i int32) int32 {

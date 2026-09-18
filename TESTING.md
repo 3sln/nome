@@ -209,6 +209,13 @@ Designed in SPEC §9 and §10; noted here so the harness covers them in one plac
 * **Determinism.** Every corpus document rendered serial and parallel, and twice
   in a row: byte-identical each time.
 * **kin drift.** Re-emit every source, compare against what is committed.
+  IT IS A POST-COMMIT GATE and the only one: three of its five checks ask
+  what `git` tracks, so a new module fails them until the commit that adds
+  it exists. Every other gate can be run before a commit and should be; this
+  one runs after, and a commit that adds a module is not done until it has.
+  What it catches is the mistake nothing else can see: `gen/` is committed,
+  so a module whose four generated arms were never `git add`ed builds
+  perfectly in a working tree and not at all in a fresh clone.
 * **The cost of going through kin** (`bb bench`, SPEC §10). One representative
   function per BET is written by hand in Rust and kept as a comparator, and the
   two are measured against each other as a library. The corpus discipline

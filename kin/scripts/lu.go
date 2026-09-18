@@ -104,10 +104,40 @@ func main() {
 	check("clamp lets a real length through", lu.LuClamp(64), 64)
 	check("and stops an unreal one", lu.LuClamp(lim+1000), lim)
 
+	// --- the not-a-length -------------------------------------------------
+	//
+	// One past the limit, which is the whole of why it works: `lu-clamp` is
+	// total, so every length that reaches layout is inside the limit and a
+	// value one further out is unreachable by any arithmetic here. What the
+	// gate has to say is that the values a caller might reach for INSTEAD are
+	// all real lengths — 0 is an empty box and -1 is a box pulled up by a
+	// negative margin — because that is the reason it is not one of them.
+	check("the not-a-length is one past the limit", lu.LuNone(), -lim-1)
+	check("it is outside the range every length is clamped into",
+		boolOf(lu.LuNone() < -lim || lu.LuNone() > lim), 1)
+	check("zero is a length", boolOf(0 >= -lim && 0 <= lim), 1)
+	check("minus one is a length", boolOf(-1 >= -lim && -1 <= lim), 1)
+	check("minus the limit is a length, and is not the not-a-length",
+		boolOf(-lim != lu.LuNone()), 1)
+	check("no arithmetic here can produce it: not the sum of two limits",
+		boolOf(lu.LuAdd(-lim, -lim) != lu.LuNone()), 1)
+	check("nor the difference", boolOf(lu.LuSub(-lim, lim) != lu.LuNone()), 1)
+	check("and a clamp of it is minus the limit, a real length -- which is",
+		lu.LuClamp(lu.LuNone()), -lim)
+	check("why nothing may clamp a not-a-length",
+		boolOf(lu.LuClamp(lu.LuNone()) != lu.LuNone()), 1)
+
 	total := pass + fail
 	fmt.Printf("  lu: %d of %d (%.1f%%)\n", pass, total,
 		100*float64(pass)/float64(total))
 	if fail > 0 {
 		os.Exit(1)
 	}
+}
+
+func boolOf(b bool) int32 {
+	if b {
+		return 1
+	}
+	return 0
 }

@@ -20,7 +20,7 @@
   (:require [nome.lang :refer [I32 Cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-set
                                cells-drop]]
-            [nome.lu :refer [lu-limit lu-clamp]]
+            [nome.lu :refer [lu-none lu-clamp]]
             [nome.wm :refer [wm-used-dir wm-vertical]]
             [kin.lang :refer [defn declarefn return let set while if comment do
                               + - * < > <= >= == != quot]]))
@@ -62,15 +62,20 @@
 ;; for it: a block container given no height offers its children a block
 ;; dimension that is not yet decided.
 ;;
-;; THE SENTINEL IS ONE PAST THE ENGINE'S LIMIT, and that is why the limit
-;; earns its keep twice: every real length is clamped into plus or minus the
-;; limit, so a value one further out cannot be a length. -1 would not do --
-;; an available inline size can legitimately be negative, which is what an
-;; over-constrained box has -- and neither would 0, which is what an empty
-;; one has.
+;; THE SENTINEL IS `nome.lu`'s NOT-A-LENGTH, which is one past the engine's
+;; limit -- and that is why the limit earns its keep twice: every real length
+;; is clamped into plus or minus the limit, so a value one further out cannot
+;; be a length. -1 would not do (an available inline size can legitimately be
+;; negative, which is what an over-constrained box has) and neither would 0
+;; (which is what an empty one has).
+;;
+;; IT IS NAMED HERE AND ENCODED THERE. `nome.fragment` needs the same
+;; encoding for a different concept -- a fragment with no baseline -- and a
+;; second literal `-limit - 1` in this repository is a second place to get it
+;; wrong. The concepts stay separate because the names do.
 
 (defn ^:pub ^I32 cs-indefinite []
-  (return (- (- 0 (lu-limit)) 1)))
+  (return (lu-none)))
 
 (defn ^:pub ^I32 cs-definite [^I32 size]
   (comment "Is this a size at all? Asked of a field, not of a space, because")

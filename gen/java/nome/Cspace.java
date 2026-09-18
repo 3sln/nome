@@ -36,7 +36,7 @@ public final class Cspace {
         return 8;
     }
     public static int csIndefinite() {
-        return (0 - Lu.luLimit()) - 1;
+        return Lu.luNone();
     }
     public static int csDefinite(int size) {
         // Is this a size at all? Asked of a field, not of a space, because

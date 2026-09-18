@@ -50,7 +50,7 @@ func CfFixedBlock() int32 {
 }
 
 func CsIndefinite() int32 {
-	return (0 - lu.LuLimit()) - 1
+	return lu.LuNone()
 }
 
 func CsDefinite(size int32) int32 {

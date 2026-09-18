@@ -41,6 +41,9 @@
         :task (apply shell "kin/scripts/geom" (concat *command-line-args* ["" ""]))}
   cspace {:doc "Does the constraint space hold what a layout algorithm reads?"
           :task (apply shell "kin/scripts/cspace" (concat *command-line-args* ["" ""]))}
+
+  fragment {:doc "Is a fragment the immutable output SPEC 7 says it is?"
+            :task (apply shell "kin/scripts/fragment" (concat *command-line-args* ["" ""]))}
   identity {:doc "Do Rust and Go produce byte-identical Documents?"
             :task (apply shell "kin/scripts/identity" *command-line-args*)}
   engine {:doc "Does the embedder-facing API do what SPEC 8 says?"

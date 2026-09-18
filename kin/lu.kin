@@ -55,6 +55,25 @@
 ;; of `lu-add` assumed otherwise; see its comment.
 (defn ^:pub ^I32 lu-limit [] (return 1200000000))
 
+;; NOT A LENGTH: one past the limit, in the negative direction.
+;;
+;; Layout needs a value that cannot be a length and has to be told apart from
+;; every length there is, and it needs one more than once -- a constraint
+;; space's available block size when the parent has no height, a fragment with
+;; no baseline to align on. Those are different concepts and each names it for
+;; itself; what they share is the ENCODING, and the encoding belongs here
+;; because this file owns the limit.
+;;
+;; IT WORKS BECAUSE `lu-clamp` IS TOTAL: every length that reaches layout has
+;; been clamped into plus or minus the limit, so a value one further out is
+;; unreachable by any arithmetic here. NEITHER 0 NOR -1 COULD SERVE -- 0 is
+;; what an empty box measures and -1 is a real length, which is what a box
+;; pulled up by a negative margin has.
+;;
+;; The cost is stated rather than hidden: a caller who computes this value by
+;; hand and means a length gets the not-a-length.
+(defn ^:pub ^I32 lu-none [] (return (- (- 0 (lu-limit)) 1)))
+
 (defn ^:pub ^I32 lu-clamp [^I32 v]
   (comment "Into range, saturating at the limit both ways.")
   (if (< v (- 0 (lu-limit))) (return (- 0 (lu-limit))))
@@ -256,7 +275,7 @@
             (set acc (+ (* acc 31) (+ (lu-from-px (quot a 64)) 3)))
             (set acc (+ (* acc 31) (+ (lu-abs a) 3))))
           (set i (+ i 1))))
-    (return (+ (* acc 31) (+ (lu-one) (lu-limit))))))
+    (return (+ (* acc 31) (+ (lu-one) (+ (lu-limit) (lu-none)))))))
 
 (defn ^I32 probe-operand [^I32 i]
   (comment "Nine operands: zero, either side of it by less than a pixel,")

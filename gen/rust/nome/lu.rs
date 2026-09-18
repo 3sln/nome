@@ -7,6 +7,9 @@ pub fn lu_one() -> i32 {
 pub fn lu_limit() -> i32 {
     return 1200000000;
 }
+pub fn lu_none() -> i32 {
+    return (0 - lu_limit()) - 1;
+}
 pub fn lu_clamp(v: i32) -> i32 {
     // Into range, saturating at the limit both ways.
     if v < (0 - lu_limit()) {
@@ -215,7 +218,7 @@ pub fn probe() -> i32 {
         acc = (acc * 31) + (lu_abs(a) + 3);
         i += 1;
     }
-    return (acc * 31) + (lu_one() + lu_limit());
+    return (acc * 31) + (lu_one() + (lu_limit() + lu_none()));
 }
 pub(crate) fn probe_operand(i: i32) -> i32 {
     // Nine operands: zero, either side of it by less than a pixel,

@@ -35,7 +35,7 @@ pub fn cf_fixed_block() -> i32 {
     return 8;
 }
 pub fn cs_indefinite() -> i32 {
-    return (0 - lu_limit()) - 1;
+    return lu_none();
 }
 pub fn cs_definite(size: i32) -> i32 {
     // Is this a size at all? Asked of a field, not of a space, because

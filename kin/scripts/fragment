@@ -1,0 +1,31 @@
+#!/bin/sh
+# Is a fragment the immutable output SPEC 7 says it is?
+#
+#     kin/scripts/fragment              everything
+#     kin/scripts/fragment baseline     only checks whose name contains that
+#     kin/scripts/fragment break -v     and what they wanted
+#
+# A gate: it exits non-zero on any failure. There is no layout yet to produce
+# a fragment, so what is checked is the record's own invariants -- the two
+# sentinels, the child span, the break token, and immutability as seen from
+# outside the module.
+
+set -e
+cd "$(dirname "$0")/../.."
+repo=$(pwd)
+
+command -v go > /dev/null || { echo "  SKIP go not on PATH"; exit 0; }
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/nome-frag.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+
+./kin/scripts/emit > /dev/null
+for m in fragment lu wm wmtable cells limits; do
+  mkdir -p "$work/$m"
+  cp "gen/go/$m/$m.go" "$work/$m/"
+done
+mkdir -p "$work/port"
+cp host/go/port/port.go "$work/port/"
+printf 'module nome\n\ngo 1.21\n' > "$work/go.mod"
+cp kin/scripts/fragment.go "$work/main.go"
+cd "$work" && go run . "$repo" "$1" "$2"

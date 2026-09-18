@@ -36,7 +36,7 @@ public static class Cspace {
         return 8;
     }
     public static int CsIndefinite() {
-        return (0 - Lu.LuLimit()) - 1;
+        return Lu.LuNone();
     }
     public static int CsDefinite(int size) {
         // Is this a size at all? Asked of a field, not of a space, because

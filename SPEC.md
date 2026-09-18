@@ -730,6 +730,18 @@ This stage owns:
   `layout(node, constraint-space, break-token) → fragment`, whose immutability
   is what makes the IR, the determinism and the fork/join decomposition of §6
   the same fact rather than three. `ALGORITHMS.md` §0.
+
+  **The break token is both an argument and a field of the answer**, which is
+  how this stays a function rather than a coroutine: a fragment carries the
+  *outgoing* token, and producing the next fragment of the same node means
+  calling `layout` again with it. Nothing resumes; the second call is as pure
+  as the first.
+
+  **Immutability is affordable because layout is bottom-up.** A parent's size
+  depends on its children's, so every child is complete before its parent
+  exists — which means a fragment's fields can all be final at the moment it
+  is made, and no part of the engine needs to reach back into one. It is a
+  property of the evaluation order, not a discipline imposed on top of it.
 * **Fragmentation** — the part a browser treats as an afterthought and a
   document engine cannot: page breaks, `break-before` / `-after` / `-inside`,
   orphans and widows, repeated table headers, `@page` and its margin boxes,
