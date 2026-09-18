@@ -305,25 +305,57 @@ func shSetRow(buf *port.Cells, i int32, g int32, cl int32, h int32, adv int32, x
 	return 0
 }
 
-func ShIgnorable(cp int32) int32 {
-	// Default_Ignorable_Code_Point, by binary search over ranges.
+func shProps(cp int32) int32 {
+	// The shaper's two per-code-point flags: 1 default-ignorable,
+	// 2 a combining mark above U+007F.
 	var lo int32 = 0
-	var hi int32 = 17 - 1
+	var hi int32 = 351 - 1
 	var found int32 = 0
 	for lo <= hi {
 		var mid int32 = lo + ((hi - lo) / 2)
-		var first int32 = igtable.IgRanges[mid*2+0]
-		var last int32 = igtable.IgRanges[mid*2+1]
+		var first int32 = igtable.IgRanges[mid*3+0]
+		var last int32 = igtable.IgRanges[mid*3+1]
 		if cp < first {
 			hi = mid - 1
 		} else if cp > last {
 			lo = mid + 1
 		} else {
-			found = 1
+			found = igtable.IgRanges[mid*3+2]
 			lo = hi + 1
 		}
 	}
 	return found
+}
+
+func ShIgnorable(cp int32) int32 {
+	// Default_Ignorable_Code_Point.
+	var p int32 = shProps(cp)
+	if (p - (2 * (p / 2))) >= 1 {
+		return 1
+	}
+	return 0
+}
+
+func ShContinues(cp int32) int32 {
+	// Does this character continue the cluster of the one before it?
+	//
+	// EVERY COMBINING MARK DOES, INCLUDING THE IGNORABLE ONES. A
+	// variation selector and the combining grapheme joiner are both
+	// `Mn` and both `Default_Ignorable`, and both belong to the
+	// character they follow -- being hidden is about what is DRAWN.
+	//
+	// AND THE ZERO-WIDTH JOINER DOES, ALONE AMONG THE FORMAT
+	// CHARACTERS. It is `Cf`, like the zero-width space and the soft
+	// hyphen and the bidi controls, and unlike all of them it joins
+	// what it sits between -- an emoji sequence is one cluster.
+	if cp == 8205 {
+		return 1
+	}
+	var p int32 = shProps(cp)
+	if ((p / 2) - (2 * (p / 4))) >= 1 {
+		return 1
+	}
+	return 0
 }
 
 func shHasGlyph(b []byte, cp int32) int32 {
@@ -596,6 +628,46 @@ func shRecompose(b []byte, buf *port.Cells) int32 {
 	return 0
 }
 
+func shFormClusters(buf *port.Cells) int32 {
+	// HarfBuzz's default cluster level puts a mark in the cluster of
+	// the character before it, so a letter and its accent report ONE
+	// position in the text whether or not they compose -- which is what
+	// a caller mapping a glyph back to what the reader typed depends
+	// on.
+	//
+	// THE RUN TAKES THE SMALLEST CLUSTER IN IT, not the first: the
+	// marks may have been reordered by combining class before this
+	// runs, so the base is not necessarily the one with the lowest
+	// number.
+	var n int32 = port.CellsLen(buf) / 2
+	var i int32 = 0
+	for i < n {
+		var end int32 = i + 1
+		var going int32 = 1
+		var low int32 = port.CellsAt(buf, (i*2)+1)
+		for going == 1 {
+			if end >= n {
+				going = 0
+			} else if ShContinues(port.CellsAt(buf, end*2)) == 1 {
+				var c int32 = port.CellsAt(buf, (end*2)+1)
+				if c < low {
+					low = c
+				}
+				end += 1
+			} else {
+				going = 0
+			}
+		}
+		var k int32 = i
+		for k < end {
+			port.CellsSet(buf, (k*2)+1, low)
+			k += 1
+		}
+		i = end
+	}
+	return 0
+}
+
 func ShNormalize(b []byte, cps *port.Cells, out *port.Cells, work *port.Cells) int32 {
 	// The text, font-aware normalized, as (code point, cluster) pairs.
 	port.CellsDrop(out, 0)
@@ -607,6 +679,7 @@ func ShNormalize(b []byte, cps *port.Cells, out *port.Cells, work *port.Cells) i
 		i += 1
 	}
 	shOrder(out)
+	shFormClusters(out)
 	shRecompose(b, out)
 	return 0
 }
@@ -670,6 +743,54 @@ func shLookupAt(b []byte, tbl int32, idx int32) int32 {
 	return ll + port.BlobU16(b, (ll+2)+(idx*2))
 }
 
+func shMergeClusters(buf *port.Cells, from int32, to int32) int32 {
+	// Everything between `from` and `to` reports the same position in
+	// the text -- the smallest of the ones it had.
+	//
+	// AND THE RANGE GROWS TO FIT. If the glyph after the range already
+	// shares the cluster of the last glyph IN it, it is part of the
+	// same thing and has to come along: a Hebrew ligature of two
+	// letters, with a point on the second, would otherwise leave the
+	// point pointing at a letter that is no longer there.
+	//
+	// IT DOES NOT GROW BACKWARDS, although HarfBuzz's version has that
+	// half too -- bounded by the buffer's read cursor, which for every
+	// caller here is the start of the range. A mutation that deleted
+	// the backward half changed no answer, and code that cannot run is
+	// worse than code that is absent.
+	var n int32 = ShBufferLen(buf)
+	var start int32 = from
+	var end int32 = to
+	var low int32 = ShClusterAt(buf, from)
+	var i int32 = from
+	for i < to {
+		var c int32 = ShClusterAt(buf, i)
+		if c < low {
+			low = c
+		}
+		i += 1
+	}
+	var going int32 = 1
+	if ShClusterAt(buf, end-1) == low {
+		going = 0
+	}
+	for going == 1 {
+		if end >= n {
+			going = 0
+		} else if ShClusterAt(buf, end-1) == ShClusterAt(buf, end) {
+			end += 1
+		} else {
+			going = 0
+		}
+	}
+	i = start
+	for i < end {
+		port.CellsSet(buf, (i*7)+1, low)
+		i += 1
+	}
+	return 0
+}
+
 func shLigature(b []byte, st int32, buf *port.Cells, at int32) int32 {
 	// LigatureSubst, type 4 format 1: the glyph at `at` starts a set of
 	// ligatures, and one of them may match what follows.
@@ -704,17 +825,8 @@ func shLigature(b []byte, st int32, buf *port.Cells, at int32) int32 {
 					k += 1
 				}
 				if ok == 1 {
-					var cl int32 = ShClusterAt(buf, at)
-					var j int32 = 1
-					for j < parts {
-						var c int32 = ShClusterAt(buf, at+j)
-						if c < cl {
-							cl = c
-						}
-						j += 1
-					}
+					shMergeClusters(buf, at, at+parts)
 					port.CellsSet(buf, at*7, made)
-					port.CellsSet(buf, (at*7)+1, cl)
 					var src int32 = at + parts
 					var dst int32 = at + 1
 					for src < n {

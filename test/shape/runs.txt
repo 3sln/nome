@@ -960,3 +960,22 @@ Hebr dflt - 05D0 05B8 05BD 05BD
 Hebr dflt - 05D0 05B4 05BD 05BD
 Hebr dflt - 05D1 05B5 05BD 05BD
 Hebr dflt - 05D2 05B6 05A3 05BD
+
+# clusters. A mark joins the character before it whether or not it composes,
+# a zero-width joiner joins what it sits between, and every other format
+# character stands alone -- so these differ only in the cluster numbers
+Latn dflt - 0041 0301 0042
+Latn dflt - 0041 0301 0308 0042
+Latn dflt - 0041 200D 0042
+Latn dflt - 0041 200C 0042
+Latn dflt - 0041 FE0F 0042
+Latn dflt - 0041 034F 0042
+Latn dflt - 0041 200B 0042
+Latn dflt - 0041 2060 0042
+Latn dflt - 0301 0041
+Latn dflt - 0301 0308 0041 0301
+Hebr dflt - 05D0 05B7 05D1
+Hebr dflt - 05D0 05B7 05D1 05B8 05D2
+Hebr dflt +dlig 05D0 05DC 05BC
+Hebr dflt +dlig 05D0 05DC 05B8 05D1
+Hebr dflt +dlig 05D1 05D0 05DC 05BC 05D2

@@ -150,7 +150,7 @@ func harfbuzz(font string, dir string, key string, rows []caseRow) ([][]int32,
 	}
 	f.Close()
 
-	args := []string{"--no-glyph-names", "--no-clusters",
+	args := []string{"--no-glyph-names",
 		"--script=" + first.script, "--language=" + first.lang,
 		"--text-file=" + path, font}
 	if first.features != "-" {
@@ -174,38 +174,44 @@ func harfbuzz(font string, dir string, key string, rows []caseRow) ([][]int32,
 			continue
 		}
 		for _, w := range strings.Split(s, "|") {
-			// `glyph[@xoffset,yoffset]+advance`, with the offsets printed
-			// only when they are not zero.
-			g, rest, ok := strings.Cut(w, "+")
+			// `glyph=cluster[@xoffset,yoffset]+advance`, with the offsets
+			// printed only when they are not zero. The cluster is an index
+			// into the input CODE POINTS, which is what nome counts in too.
+			g, rest, ok := strings.Cut(w, "=")
+			if !ok {
+				return nil, fmt.Errorf("hb-shape said %q", line)
+			}
+			cl, rest, ok := strings.Cut(rest, "+")
 			if !ok {
 				return nil, fmt.Errorf("hb-shape said %q", line)
 			}
 			xo, yo := "0", "0"
-			if head, tail, has := strings.Cut(g, "@"); has {
-				g = head
+			if head, tail, has := strings.Cut(cl, "@"); has {
+				cl = head
 				xo, yo, _ = strings.Cut(tail, ",")
 			}
-			var four [4]int32
-			for k, field := range []string{g, rest, xo, yo} {
+			var five [5]int32
+			for k, field := range []string{g, cl, rest, xo, yo} {
 				v, err := strconv.Atoi(field)
 				if err != nil {
 					return nil, fmt.Errorf("hb-shape said %q", line)
 				}
-				four[k] = int32(v)
+				five[k] = int32(v)
 			}
-			answers[i] = append(answers[i], four[0], four[1], four[2], four[3])
+			answers[i] = append(answers[i], five[0], five[1], five[2],
+				five[3], five[4])
 		}
 	}
 	return answers, nil
 }
 
-// show prints a buffer as `glyph+advance@x,y`, four numbers a glyph, which is
-// what both sides are compared as.
+// show prints a buffer as `glyph=cluster+advance@x,y`, five numbers a glyph,
+// which is what both sides are compared as.
 func show(v []int32) string {
 	var parts []string
-	for i := 0; i+3 < len(v); i += 4 {
-		parts = append(parts, fmt.Sprintf("%d+%d@%d,%d", v[i], v[i+1], v[i+2],
-			v[i+3]))
+	for i := 0; i+4 < len(v); i += 5 {
+		parts = append(parts, fmt.Sprintf("%d=%d+%d@%d,%d", v[i], v[i+1],
+			v[i+2], v[i+3], v[i+4]))
 	}
 	return strings.Join(parts, " ")
 }
@@ -278,21 +284,68 @@ func main() {
 			}
 		}
 		f.Close()
+		// And the other column: a mark above U+007F continues a cluster,
+		// and so does the zero-width joiner, alone among the format
+		// characters.
+		mark := make([]bool, 0x110000)
+		f2, err := os.Open(filepath.Join(repo, "test", "shape",
+			"DerivedGeneralCategory.txt"))
+		if err != nil {
+			fmt.Printf("  FAIL %v\n", err)
+			os.Exit(1)
+		}
+		sc2 := bufio.NewScanner(f2)
+		sc2.Buffer(make([]byte, 1<<20), 1<<20)
+		for sc2.Scan() {
+			line := sc2.Text()
+			if i := strings.Index(line, "#"); i >= 0 {
+				line = line[:i]
+			}
+			p := strings.Split(line, ";")
+			if len(p) < 2 {
+				continue
+			}
+			switch strings.TrimSpace(p[1]) {
+			case "Mn", "Mc", "Me":
+			default:
+				continue
+			}
+			r := strings.TrimSpace(p[0])
+			lo, hi := r, r
+			if i := strings.Index(r, ".."); i >= 0 {
+				lo, hi = r[:i], r[i+2:]
+			}
+			a, e1 := strconv.ParseInt(lo, 16, 32)
+			b, e2 := strconv.ParseInt(hi, 16, 32)
+			if e1 != nil || e2 != nil {
+				continue
+			}
+			for cp := a; cp <= b; cp++ {
+				if cp >= 0x80 {
+					mark[cp] = true
+				}
+			}
+		}
+		f2.Close()
+		mark[0x200D] = true
+
 		bad := 0
 		for cp := int32(0); cp < 0x110000; cp++ {
-			got := shape.ShIgnorable(cp) == 1
-			if got == want[cp] {
+			gotIgnorable := shape.ShIgnorable(cp) == 1
+			gotContinues := shape.ShContinues(cp) == 1
+			if gotIgnorable == want[cp] && gotContinues == mark[cp] {
 				pass++
 			} else if bad++; bad <= 4 {
-				note(fmt.Sprintf("U+%04X: ignorable %v, want %v", cp, got,
-					want[cp]))
+				note(fmt.Sprintf("U+%04X: ignorable %v continues %v, want "+
+					"%v and %v", cp, gotIgnorable, gotContinues, want[cp],
+					mark[cp]))
 			}
 		}
 		if bad > 4 {
 			note(fmt.Sprintf("... and %d more", bad-4))
 		}
-		fmt.Printf("  %d code points against DerivedCoreProperties.txt\n",
-			0x110000)
+		fmt.Printf("  %d code points against DerivedCoreProperties.txt and "+
+			"DerivedGeneralCategory.txt\n", 0x110000)
 	}
 
 	// --- every lookup the plans reach is one this shaper runs ---------------
@@ -368,8 +421,8 @@ func main() {
 			var got []int32
 			for j := int32(0); j < shape.ShBufferLen(buf); j++ {
 				got = append(got, shape.ShGlyphAt(buf, j),
-					shape.ShAdvanceAt(buf, j), shape.ShXOffsetAt(buf, j),
-					shape.ShYOffsetAt(buf, j))
+					shape.ShClusterAt(buf, j), shape.ShAdvanceAt(buf, j),
+					shape.ShXOffsetAt(buf, j), shape.ShYOffsetAt(buf, j))
 			}
 			if show(got) != show(theirs[i]) {
 				note(fmt.Sprintf("%s (line %d): %s, HarfBuzz says %s",

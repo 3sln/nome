@@ -269,25 +269,55 @@ public static class Shape {
         nome.Port.CellsSet(buf, (i * 7) + 5, yo);
         return 0;
     }
-    public static int ShIgnorable(int cp) {
-        // Default_Ignorable_Code_Point, by binary search over ranges.
+    internal static int ShProps(int cp) {
+        // The shaper's two per-code-point flags: 1 default-ignorable,
+        // 2 a combining mark above U+007F.
         int lo = 0;
-        int hi = 17 - 1;
+        int hi = 351 - 1;
         int found = 0;
         while (lo <= hi) {
             int mid = lo + ((hi - lo) / 2);
-            int first = Igtable.IgRanges[mid * 2 + 0];
-            int last = Igtable.IgRanges[mid * 2 + 1];
+            int first = Igtable.IgRanges[mid * 3 + 0];
+            int last = Igtable.IgRanges[mid * 3 + 1];
             if (cp < first) {
                 hi = mid - 1;
             } else if (cp > last) {
                 lo = mid + 1;
             } else {
-                found = 1;
+                found = Igtable.IgRanges[mid * 3 + 2];
                 lo = hi + 1;
             }
         }
         return found;
+    }
+    public static int ShIgnorable(int cp) {
+        // Default_Ignorable_Code_Point.
+        int p = ShProps(cp);
+        if ((p - (2 * (p / 2))) >= 1) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int ShContinues(int cp) {
+        // Does this character continue the cluster of the one before it?
+        // 
+        // EVERY COMBINING MARK DOES, INCLUDING THE IGNORABLE ONES. A
+        // variation selector and the combining grapheme joiner are both
+        // `Mn` and both `Default_Ignorable`, and both belong to the
+        // character they follow -- being hidden is about what is DRAWN.
+        // 
+        // AND THE ZERO-WIDTH JOINER DOES, ALONE AMONG THE FORMAT
+        // CHARACTERS. It is `Cf`, like the zero-width space and the soft
+        // hyphen and the bidi controls, and unlike all of them it joins
+        // what it sits between -- an emoji sequence is one cluster.
+        if (cp == 8205) {
+            return 1;
+        }
+        int p = ShProps(cp);
+        if (((p / 2) - (2 * (p / 4))) >= 1) {
+            return 1;
+        }
+        return 0;
     }
     internal static int ShHasGlyph(byte[] b, int cp) {
         // Does the font have a glyph for this code point? Glyph 0 is
@@ -554,6 +584,45 @@ public static class Shape {
         nome.Port.CellsDrop(buf, write * 2);
         return 0;
     }
+    internal static int ShFormClusters(nome.Port.Cells buf) {
+        // HarfBuzz's default cluster level puts a mark in the cluster of
+        // the character before it, so a letter and its accent report ONE
+        // position in the text whether or not they compose -- which is what
+        // a caller mapping a glyph back to what the reader typed depends
+        // on.
+        // 
+        // THE RUN TAKES THE SMALLEST CLUSTER IN IT, not the first: the
+        // marks may have been reordered by combining class before this
+        // runs, so the base is not necessarily the one with the lowest
+        // number.
+        int n = nome.Port.CellsLen(buf) / 2;
+        int i = 0;
+        while (i < n) {
+            int end = i + 1;
+            int going = 1;
+            int low = nome.Port.CellsAt(buf, (i * 2) + 1);
+            while (going == 1) {
+                if (end >= n) {
+                    going = 0;
+                } else if (ShContinues(nome.Port.CellsAt(buf, end * 2)) == 1) {
+                    int c = nome.Port.CellsAt(buf, (end * 2) + 1);
+                    if (c < low) {
+                        low = c;
+                    }
+                    end += 1;
+                } else {
+                    going = 0;
+                }
+            }
+            int k = i;
+            while (k < end) {
+                nome.Port.CellsSet(buf, (k * 2) + 1, low);
+                k += 1;
+            }
+            i = end;
+        }
+        return 0;
+    }
     public static int ShNormalize(byte[] b, nome.Port.Cells cps, nome.Port.Cells @out, nome.Port.Cells work) {
         // The text, font-aware normalized, as (code point, cluster) pairs.
         nome.Port.CellsDrop(@out, 0);
@@ -565,6 +634,7 @@ public static class Shape {
             i += 1;
         }
         ShOrder(@out);
+        ShFormClusters(@out);
         ShRecompose(b, @out);
         return 0;
     }
@@ -624,6 +694,53 @@ public static class Shape {
         int ll = tbl + nome.Port.BlobU16(b, tbl + 8);
         return ll + nome.Port.BlobU16(b, (ll + 2) + (idx * 2));
     }
+    internal static int ShMergeClusters(nome.Port.Cells buf, int from, int to) {
+        // Everything between `from` and `to` reports the same position in
+        // the text -- the smallest of the ones it had.
+        // 
+        // AND THE RANGE GROWS TO FIT. If the glyph after the range already
+        // shares the cluster of the last glyph IN it, it is part of the
+        // same thing and has to come along: a Hebrew ligature of two
+        // letters, with a point on the second, would otherwise leave the
+        // point pointing at a letter that is no longer there.
+        // 
+        // IT DOES NOT GROW BACKWARDS, although HarfBuzz's version has that
+        // half too -- bounded by the buffer's read cursor, which for every
+        // caller here is the start of the range. A mutation that deleted
+        // the backward half changed no answer, and code that cannot run is
+        // worse than code that is absent.
+        int n = ShBufferLen(buf);
+        int start = from;
+        int end = to;
+        int low = ShClusterAt(buf, from);
+        int i = from;
+        while (i < to) {
+            int c = ShClusterAt(buf, i);
+            if (c < low) {
+                low = c;
+            }
+            i += 1;
+        }
+        int going = 1;
+        if (ShClusterAt(buf, end - 1) == low) {
+            going = 0;
+        }
+        while (going == 1) {
+            if (end >= n) {
+                going = 0;
+            } else if (ShClusterAt(buf, end - 1) == ShClusterAt(buf, end)) {
+                end += 1;
+            } else {
+                going = 0;
+            }
+        }
+        i = start;
+        while (i < end) {
+            nome.Port.CellsSet(buf, (i * 7) + 1, low);
+            i += 1;
+        }
+        return 0;
+    }
     internal static int ShLigature(byte[] b, int st, nome.Port.Cells buf, int at) {
         // LigatureSubst, type 4 format 1: the glyph at `at` starts a set of
         // ligatures, and one of them may match what follows.
@@ -658,17 +775,8 @@ public static class Shape {
                         k += 1;
                     }
                     if (ok == 1) {
-                        int cl = ShClusterAt(buf, at);
-                        int j = 1;
-                        while (j < parts) {
-                            int c = ShClusterAt(buf, at + j);
-                            if (c < cl) {
-                                cl = c;
-                            }
-                            j += 1;
-                        }
+                        ShMergeClusters(buf, at, at + parts);
                         nome.Port.CellsSet(buf, at * 7, made);
-                        nome.Port.CellsSet(buf, (at * 7) + 1, cl);
                         int src = at + parts;
                         int dst = at + 1;
                         while (src < n) {

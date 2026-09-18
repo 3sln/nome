@@ -1,12 +1,13 @@
 # Shaping
 
-Characters to glyphs, and glyphs to positions. P3.9a and P3.9b.
+Characters to glyphs, glyphs to positions, and both back to the text they
+came from. P3.9a, P3.9b and the cluster half of P3.9c.
 
-`bb shape` exits non-zero on any failure. **1,115,033 assertions**: the
-default-ignorable table against the UCD for every one of the 1,114,112 code
-points, and 889 cases shaped twice — once by nome and once by `hb-shape` —
-whose **glyphs, advances and offsets** must all be equal, four numbers a
-glyph.
+`bb shape` exits non-zero on any failure. **1,115,048 assertions**: both
+columns of the shaper's property table against the UCD for every one of the
+1,114,112 code points, and 904 cases shaped twice — once by nome and once by
+`hb-shape` — whose **glyphs, clusters, advances and offsets** must all be
+equal, five numbers a glyph.
 
 The font is `test/fonts/LiberationSansBold.ttf` (SIL OFL), committed with the
 repository because TESTING.md requires a corpus to bundle its fonts. The
@@ -88,6 +89,34 @@ waiting.
 GSUB types 1, 2, 3, 5 and 8 and GPOS 3, 5 and 7 need a second font, and are
 P3.9c.
 
+## A cluster says where a glyph came from, and two rules decide it
+
+A cluster is an index into the text. HarfBuzz's default level merges each mark
+into the cluster of the character before it, so a letter and its accent report
+**one** position whether or not they compose — which is what a caller mapping
+a glyph back to what the reader typed depends on.
+
+**Every combining mark continues a cluster, including the ignorable ones.** A
+variation selector and the combining grapheme joiner are both `Mn` and both
+`Default_Ignorable`, and both belong to the character they follow; being
+hidden is about what is *drawn*.
+
+**And the zero-width joiner continues one too, alone among the format
+characters.** It is `Cf`, like the zero-width space and the soft hyphen and
+the bidi controls, and unlike all of them it joins what it sits between — an
+emoji sequence is one cluster. U+200B, U+200C, U+00AD, U+2060, U+180E and
+U+FEFF all stand alone; U+200D does not. That list was derived by asking
+`hb-shape`, one character at a time.
+
+**Merging a range grows it.** If the glyph after the range already shares the
+cluster of the last glyph *in* it, it is part of the same thing and comes
+along: a Hebrew ligature of two letters with a point on the second would
+otherwise leave the point pointing at a letter that is no longer there.
+HarfBuzz has a backward half as well, bounded by the buffer's read cursor —
+which for every caller here *is* the start of the range, so it cannot run, and
+a mutation that deleted it changed no answer. It is absent rather than
+unreachable.
+
 ## Three rules about positions that are not in the font
 
 **A mark has no advance, whatever `hmtx` says.** Liberation gives one Hebrew
@@ -107,11 +136,11 @@ backwards it is short by everything from the glyph after the base up to the
 mark itself. Getting this wrong puts a Hebrew point a whole letter to the
 left, which is how it was found.
 
-## Forty mutations, and what one font cannot reach
+## Forty-five mutations, and what one font cannot reach
 
 Each mutation is a single edit to `kin/shape.kin` or `kin/igtable.kin`, run
-against the whole gate. Thirty are caught. The ten that survive are worth
-listing, because **every one of them names a thing this font or this corpus
+against the whole gate. Thirty-six of forty-five are caught. The nine that
+survive are worth listing, because **every one of them names a thing this font or this corpus
 cannot express** — which is a sharper statement of the limits than prose.
 
 | # | mutation | why it survives |
@@ -123,7 +152,6 @@ cannot express** — which is a sharper statement of the limits than prose.
 | M9 | glyph 0 counts as a glyph the font has | the same completeness, from the other side |
 | M17 | a chaining substitution consumes nothing when it matches | the nested lookup has already done the work; re-examining the position changes nothing here |
 | M20 | an extension subtable is taken at face value | the font has no type 7 lookup |
-| M23 | a ligature takes the cluster it starts at rather than the smallest | clusters are not compared yet |
 | M29 | the mark attachment class filter is ignored | the lookups' own coverages already exclude the other class |
 | M37 | a class pair table is indexed by the wrong stride | the font kerns by glyph pairs, never by classes |
 
@@ -133,7 +161,7 @@ tested with a font that has everything**. Closing them needs a subset font
 built for the purpose, which is P3.9c's, and until then the rule is written
 from HarfBuzz's source rather than from a passing test.
 
-Four survivors were closed by adding cases rather than excusing them, and each
+Five survivors were closed by adding cases rather than excusing them, and each
 one is a case nobody would have thought to write:
 
 * **Blocking.** `a` followed by COMBINING GRAVE BELOW and COMBINING DOT BELOW
@@ -151,6 +179,9 @@ one is a case nobody would have thought to write:
   move by 540 units and the sixth — the meteg — by 400. The only input that
   tells the two formats apart is a meteg preceded by a meteg preceded by a
   vowel, which is `05D0 05B8 05BD 05BD`.
+* **A ligature merges the clusters of everything that shared one with its
+  last component.** `05D0 05DC 05BC` with `+dlig` on: the dagesh sits on the
+  lamed, the ligature swallows the lamed, and the dagesh has to come with it.
 
 ## One hb-shape per group, not per case
 

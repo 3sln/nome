@@ -269,8 +269,9 @@
   (cells-set buf (+ (* i 7) 5) yo)
   (return 0))
 
-(defn ^:pub ^I32 sh-ignorable [^I32 cp]
-  (comment "Default_Ignorable_Code_Point, by binary search over ranges.")
+(defn ^I32 sh-props [^I32 cp]
+  (comment "The shaper's two per-code-point flags: 1 default-ignorable,")
+  (comment "2 a combining mark above U+007F.")
   (let [^:mut ^I32 lo 0
         ^:mut ^I32 hi (- (ig-range-count 0) 1)
         ^:mut ^I32 found 0]
@@ -282,9 +283,35 @@
               (set hi (- mid 1))
               (if (> cp last)
                 (set lo (+ mid 1))
-                (do (set found 1)
+                (do (set found (ig-range-at 0 mid 2))
                     (set lo (+ hi 1))))))))
     (return found)))
+
+(defn ^:pub ^I32 sh-ignorable [^I32 cp]
+  (comment "Default_Ignorable_Code_Point.")
+  (let [^I32 p (sh-props cp)]
+    (if (>= (- p (* 2 (quot p 2))) 1)
+      (return 1)))
+  (return 0))
+
+(defn ^:pub ^I32 sh-continues [^I32 cp]
+  (comment "Does this character continue the cluster of the one before it?")
+  (comment "")
+  (comment "EVERY COMBINING MARK DOES, INCLUDING THE IGNORABLE ONES. A")
+  (comment "variation selector and the combining grapheme joiner are both")
+  (comment "`Mn` and both `Default_Ignorable`, and both belong to the")
+  (comment "character they follow -- being hidden is about what is DRAWN.")
+  (comment "")
+  (comment "AND THE ZERO-WIDTH JOINER DOES, ALONE AMONG THE FORMAT")
+  (comment "CHARACTERS. It is `Cf`, like the zero-width space and the soft")
+  (comment "hyphen and the bidi controls, and unlike all of them it joins")
+  (comment "what it sits between -- an emoji sequence is one cluster.")
+  (if (== cp 8205)
+    (return 1))
+  (let [^I32 p (sh-props cp)]
+    (if (>= (- (quot p 2) (* 2 (quot p 4))) 1)
+      (return 1)))
+  (return 0))
 
 (defn ^I32 sh-has-glyph [^Blob b ^I32 cp]
   (comment "Does the font have a glyph for this code point? Glyph 0 is")
@@ -491,6 +518,39 @@
       (cells-drop buf (* write 2))))
   (return 0))
 
+(defn ^I32 sh-form-clusters [^:mut ^Cells buf]
+  (comment "HarfBuzz's default cluster level puts a mark in the cluster of")
+  (comment "the character before it, so a letter and its accent report ONE")
+  (comment "position in the text whether or not they compose -- which is what")
+  (comment "a caller mapping a glyph back to what the reader typed depends")
+  (comment "on.")
+  (comment "")
+  (comment "THE RUN TAKES THE SMALLEST CLUSTER IN IT, not the first: the")
+  (comment "marks may have been reordered by combining class before this")
+  (comment "runs, so the base is not necessarily the one with the lowest")
+  (comment "number.")
+  (let [^I32 n (quot (cells-len buf) 2)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (let [^:mut ^I32 end (+ i 1)
+                ^:mut ^I32 going 1
+                ^:mut ^I32 low (cells-at buf (+ (* i 2) 1))]
+            (while (== going 1)
+              (do (if (>= end n)
+                    (set going 0)
+                    (if (== (sh-continues (cells-at buf (* end 2))) 1)
+                      (do (let [^I32 c (cells-at buf (+ (* end 2) 1))]
+                            (if (< c low)
+                              (set low c)))
+                          (set end (+ end 1)))
+                      (set going 0)))))
+            (let [^:mut ^I32 k i]
+              (while (< k end)
+                (do (cells-set buf (+ (* k 2) 1) low)
+                    (set k (+ k 1)))))
+            (set i end))))
+    (return 0)))
+
 (defn ^:pub ^I32 sh-normalize [^Blob b ^Cells cps ^:mut ^Cells out
                                ^:mut ^Cells work]
   (comment "The text, font-aware normalized, as (code point, cluster) pairs.")
@@ -502,6 +562,7 @@
             (sh-decompose-into b cp i out work))
           (set i (+ i 1)))))
   (sh-order out)
+  (sh-form-clusters out)
   (sh-recompose b out)
   (return 0))
 
@@ -559,6 +620,46 @@
   (let [^I32 ll (+ tbl (blob-u16 b (+ tbl 8)))]
     (return (+ ll (blob-u16 b (+ (+ ll 2) (* idx 2)))))))
 
+(defn ^I32 sh-merge-clusters [^:mut ^Cells buf ^I32 from ^I32 to]
+  (comment "Everything between `from` and `to` reports the same position in")
+  (comment "the text -- the smallest of the ones it had.")
+  (comment "")
+  (comment "AND THE RANGE GROWS TO FIT. If the glyph after the range already")
+  (comment "shares the cluster of the last glyph IN it, it is part of the")
+  (comment "same thing and has to come along: a Hebrew ligature of two")
+  (comment "letters, with a point on the second, would otherwise leave the")
+  (comment "point pointing at a letter that is no longer there.")
+  (comment "")
+  (comment "IT DOES NOT GROW BACKWARDS, although HarfBuzz's version has that")
+  (comment "half too -- bounded by the buffer's read cursor, which for every")
+  (comment "caller here is the start of the range. A mutation that deleted")
+  (comment "the backward half changed no answer, and code that cannot run is")
+  (comment "worse than code that is absent.")
+  (let [^I32 n (sh-buffer-len buf)
+        ^I32 start from
+        ^:mut ^I32 end to
+        ^:mut ^I32 low (sh-cluster-at buf from)
+        ^:mut ^I32 i from]
+    (while (< i to)
+      (do (let [^I32 c (sh-cluster-at buf i)]
+            (if (< c low)
+              (set low c)))
+          (set i (+ i 1))))
+    (let [^:mut ^I32 going 1]
+      (if (== (sh-cluster-at buf (- end 1)) low)
+        (set going 0))
+      (while (== going 1)
+        (do (if (>= end n)
+              (set going 0)
+              (if (== (sh-cluster-at buf (- end 1)) (sh-cluster-at buf end))
+                (set end (+ end 1))
+                (set going 0))))))
+    (set i start)
+    (while (< i end)
+      (do (cells-set buf (+ (* i 7) 1) low)
+          (set i (+ i 1)))))
+  (return 0))
+
 (defn ^I32 sh-ligature [^Blob b ^I32 st ^:mut ^Cells buf ^I32 at]
   (comment "LigatureSubst, type 4 format 1: the glyph at `at` starts a set of")
   (comment "ligatures, and one of them may match what follows.")
@@ -591,16 +692,11 @@
                             (set ok 0))
                           (set k (+ k 1))))
                     (if (== ok 1)
-                      (do ;; the ligature takes the smallest cluster it covers
-                          (let [^:mut ^I32 cl (sh-cluster-at buf at)
-                                ^:mut ^I32 j 1]
-                            (while (< j parts)
-                              (do (let [^I32 c (sh-cluster-at buf (+ at j))]
-                                    (if (< c cl)
-                                      (set cl c)))
-                                  (set j (+ j 1))))
-                            (cells-set buf (* at 7) made)
-                            (cells-set buf (+ (* at 7) 1) cl))
+                      (do ;; the ligature takes the smallest cluster it
+                          ;; covers, and everything that shared one with its
+                          ;; last component comes with it
+                          (sh-merge-clusters buf at (+ at parts))
+                          (cells-set buf (* at 7) made)
                           ;; close the gap the components left
                           (let [^:mut ^I32 src (+ at parts)
                                 ^:mut ^I32 dst (+ at 1)]

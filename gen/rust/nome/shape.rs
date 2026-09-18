@@ -270,25 +270,55 @@ pub(crate) fn sh_set_row(mut buf: &mut crate::port::Cells, i: i32, g: i32, cl: i
     crate::port::cells_set(buf, (i * 7) + 5, yo);
     return 0;
 }
-pub fn sh_ignorable(cp: i32) -> i32 {
-    // Default_Ignorable_Code_Point, by binary search over ranges.
+pub(crate) fn sh_props(cp: i32) -> i32 {
+    // The shaper's two per-code-point flags: 1 default-ignorable,
+    // 2 a combining mark above U+007F.
     let mut lo: i32 = 0;
-    let mut hi: i32 = 17 - 1;
+    let mut hi: i32 = 351 - 1;
     let mut found: i32 = 0;
     while lo <= hi {
         let mid: i32 = lo + ((hi - lo) / 2);
-        let first: i32 = IG_RANGES[(mid * 2 + 0) as usize];
-        let last: i32 = IG_RANGES[(mid * 2 + 1) as usize];
+        let first: i32 = IG_RANGES[(mid * 3 + 0) as usize];
+        let last: i32 = IG_RANGES[(mid * 3 + 1) as usize];
         if cp < first {
             hi = mid - 1;
         } else if cp > last {
             lo = mid + 1;
         } else {
-            found = 1;
+            found = IG_RANGES[(mid * 3 + 2) as usize];
             lo = hi + 1;
         }
     }
     return found;
+}
+pub fn sh_ignorable(cp: i32) -> i32 {
+    // Default_Ignorable_Code_Point.
+    let p: i32 = sh_props(cp);
+    if (p - (2 * (p / 2))) >= 1 {
+        return 1;
+    }
+    return 0;
+}
+pub fn sh_continues(cp: i32) -> i32 {
+    // Does this character continue the cluster of the one before it?
+    // 
+    // EVERY COMBINING MARK DOES, INCLUDING THE IGNORABLE ONES. A
+    // variation selector and the combining grapheme joiner are both
+    // `Mn` and both `Default_Ignorable`, and both belong to the
+    // character they follow -- being hidden is about what is DRAWN.
+    // 
+    // AND THE ZERO-WIDTH JOINER DOES, ALONE AMONG THE FORMAT
+    // CHARACTERS. It is `Cf`, like the zero-width space and the soft
+    // hyphen and the bidi controls, and unlike all of them it joins
+    // what it sits between -- an emoji sequence is one cluster.
+    if cp == 8205 {
+        return 1;
+    }
+    let p: i32 = sh_props(cp);
+    if ((p / 2) - (2 * (p / 4))) >= 1 {
+        return 1;
+    }
+    return 0;
 }
 pub(crate) fn sh_has_glyph(b: &[u8], cp: i32) -> i32 {
     // Does the font have a glyph for this code point? Glyph 0 is
@@ -555,6 +585,45 @@ pub(crate) fn sh_recompose(b: &[u8], mut buf: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(buf, write * 2);
     return 0;
 }
+pub(crate) fn sh_form_clusters(mut buf: &mut crate::port::Cells) -> i32 {
+    // HarfBuzz's default cluster level puts a mark in the cluster of
+    // the character before it, so a letter and its accent report ONE
+    // position in the text whether or not they compose -- which is what
+    // a caller mapping a glyph back to what the reader typed depends
+    // on.
+    // 
+    // THE RUN TAKES THE SMALLEST CLUSTER IN IT, not the first: the
+    // marks may have been reordered by combining class before this
+    // runs, so the base is not necessarily the one with the lowest
+    // number.
+    let n: i32 = crate::port::cells_len(buf) / 2;
+    let mut i: i32 = 0;
+    while i < n {
+        let mut end: i32 = i + 1;
+        let mut going: i32 = 1;
+        let mut low: i32 = crate::port::cells_at(buf, (i * 2) + 1);
+        while going == 1 {
+            if end >= n {
+                going = 0;
+            } else if sh_continues(crate::port::cells_at(buf, end * 2)) == 1 {
+                let c: i32 = crate::port::cells_at(buf, (end * 2) + 1);
+                if c < low {
+                    low = c;
+                }
+                end += 1;
+            } else {
+                going = 0;
+            }
+        }
+        let mut k: i32 = i;
+        while k < end {
+            crate::port::cells_set(buf, (k * 2) + 1, low);
+            k += 1;
+        }
+        i = end;
+    }
+    return 0;
+}
 pub fn sh_normalize(b: &[u8], cps: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut work: &mut crate::port::Cells) -> i32 {
     // The text, font-aware normalized, as (code point, cluster) pairs.
     crate::port::cells_drop(out, 0);
@@ -566,6 +635,7 @@ pub fn sh_normalize(b: &[u8], cps: &mut crate::port::Cells, mut out: &mut crate:
         i += 1;
     }
     sh_order(out);
+    sh_form_clusters(out);
     sh_recompose(b, out);
     return 0;
 }
@@ -625,6 +695,53 @@ pub(crate) fn sh_lookup_at(b: &[u8], tbl: i32, idx: i32) -> i32 {
     let ll: i32 = tbl + crate::port::blob_u16(b, tbl + 8);
     return ll + crate::port::blob_u16(b, (ll + 2) + (idx * 2));
 }
+pub(crate) fn sh_merge_clusters(mut buf: &mut crate::port::Cells, from: i32, to: i32) -> i32 {
+    // Everything between `from` and `to` reports the same position in
+    // the text -- the smallest of the ones it had.
+    // 
+    // AND THE RANGE GROWS TO FIT. If the glyph after the range already
+    // shares the cluster of the last glyph IN it, it is part of the
+    // same thing and has to come along: a Hebrew ligature of two
+    // letters, with a point on the second, would otherwise leave the
+    // point pointing at a letter that is no longer there.
+    // 
+    // IT DOES NOT GROW BACKWARDS, although HarfBuzz's version has that
+    // half too -- bounded by the buffer's read cursor, which for every
+    // caller here is the start of the range. A mutation that deleted
+    // the backward half changed no answer, and code that cannot run is
+    // worse than code that is absent.
+    let n: i32 = sh_buffer_len(buf);
+    let start: i32 = from;
+    let mut end: i32 = to;
+    let mut low: i32 = sh_cluster_at(buf, from);
+    let mut i: i32 = from;
+    while i < to {
+        let c: i32 = sh_cluster_at(buf, i);
+        if c < low {
+            low = c;
+        }
+        i += 1;
+    }
+    let mut going: i32 = 1;
+    if sh_cluster_at(buf, end - 1) == low {
+        going = 0;
+    }
+    while going == 1 {
+        if end >= n {
+            going = 0;
+        } else if sh_cluster_at(buf, end - 1) == sh_cluster_at(buf, end) {
+            end += 1;
+        } else {
+            going = 0;
+        }
+    }
+    i = start;
+    while i < end {
+        crate::port::cells_set(buf, (i * 7) + 1, low);
+        i += 1;
+    }
+    return 0;
+}
 pub(crate) fn sh_ligature(b: &[u8], st: i32, mut buf: &mut crate::port::Cells, at: i32) -> i32 {
     // LigatureSubst, type 4 format 1: the glyph at `at` starts a set of
     // ligatures, and one of them may match what follows.
@@ -659,17 +776,8 @@ pub(crate) fn sh_ligature(b: &[u8], st: i32, mut buf: &mut crate::port::Cells, a
                     k += 1;
                 }
                 if ok == 1 {
-                    let mut cl: i32 = sh_cluster_at(buf, at);
-                    let mut j: i32 = 1;
-                    while j < parts {
-                        let c: i32 = sh_cluster_at(buf, at + j);
-                        if c < cl {
-                            cl = c;
-                        }
-                        j += 1;
-                    }
+                    sh_merge_clusters(buf, at, at + parts);
                     crate::port::cells_set(buf, at * 7, made);
-                    crate::port::cells_set(buf, (at * 7) + 1, cl);
                     let mut src: i32 = at + parts;
                     let mut dst: i32 = at + 1;
                     while src < n {
