@@ -1,0 +1,37 @@
+#!/bin/sh
+# Does the embedder-facing API do what SPEC 8 says?
+#
+#     kin/scripts/engine                everything
+#     kin/scripts/engine expander       only checks whose name contains that
+#     kin/scripts/engine expander -v    and what they wanted
+#
+# A gate: it exits non-zero on any failure.
+#
+# THIS IS THE FIRST THING THAT LOOKS LIKE A LIBRARY. Every other gate reaches
+# into kin directly and wires the stages itself; this one calls `nome.New` and
+# `engine.Expand` the way an embedder would, which is the only way to find out
+# whether the pieces compose.
+set -e
+cd "$(dirname "$0")/../.."
+repo=$(pwd)
+
+command -v go > /dev/null || { echo "  SKIP go not on PATH"; exit 0; }
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/nome-engine.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+
+./kin/scripts/emit > /dev/null
+for m in bundle cascade computed conds custom expand layers registry \
+         shorthand sheet slots values grammar propname props media \
+         mediafeatures csstokens cssparse annot base64 selectors cssvalues \
+         colornames dom tags tree tokens entities cells limits supports \
+         fixpoint; do
+  mkdir -p "$work/$m"
+  cp "gen/go/$m/$m.go" "$work/$m/"
+done
+mkdir -p "$work/port" "$work/nome"
+cp host/go/port/port.go "$work/port/"
+cp host/go/nome/*.go "$work/nome/"
+printf 'module nome\n\ngo 1.21\n' > "$work/go.mod"
+cp kin/scripts/engine.go "$work/main.go"
+cd "$work" && go run . "$repo/test/engine" "$1" "$2"

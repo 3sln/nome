@@ -29,6 +29,8 @@
            :task (shell "kin/scripts/shaping")}
   bench {:doc "Does going through kin cost anything? SPEC 10's third rule."
          :task (shell "kin/scripts/bench")}
+  engine {:doc "Does the embedder-facing API do what SPEC 8 says?"
+          :task (apply shell "kin/scripts/engine" (concat *command-line-args* ["" ""]))}
   bundle {:doc "Does a Document survive being written down and read back?"
           :task (apply shell "kin/scripts/bundle" (concat *command-line-args* ["" ""]))}
   urange {:doc "Does nome read a unicode-range the way CSS Fonts says?"

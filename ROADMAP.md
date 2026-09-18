@@ -2357,7 +2357,33 @@ live with it.
   - [ ] **Size.** A text format of decimal integers is several times a packed
     one. A deliberate trade for having no second byte-order agreement, worth
     revisiting when there is something big enough to measure.
-- [ ] **P2.23 — Go host layer.** Ports 2.1–2.5 in Go.
+- [~] **P2.23 — Go host layer.** Ports 2.1–2.5 in Go — which were already
+  there — plus the embedder-facing API SPEC §8 names. `host/go/nome/`,
+  `bb engine` — 12 checks. See D224, D225.
+  - [x] **`Engine`, `Config`, `Expander`, `Document`**, and `Expand(source)`
+    = stage 0 + stage 1. THE FIRST THING THAT LOOKS LIKE A LIBRARY, and
+    composing the pieces is what found two bugs no gate had.
+  - [x] **The registry is interned into the DOCUMENT'S text arena**, not the
+    engine's. A registry row is a run in the caller's arena — the same one
+    the DOM interns tag names into — so an engine-owned one compared against
+    nothing and no expander was ever reached. See D224.
+  - [x] **The registry comment goes into the document**, or every element the
+    engine annotates reads as stale and is re-offered for ever. The
+    EXPANSIONS limit is what caught it. See D225.
+  - [x] **A config is copied into the engine.** The expander map shields the
+    func; the TOKEN is not shielded and reaches the document through the
+    registry comment, which is what SPEC §2.0.1 compares.
+  - [ ] **Ports on the config.** SPEC §8 says ports are supplied there with a
+    default set per language; they are still package-level in `nome/port`.
+    Moving them is mechanical and wants the Rust arm done at the same time,
+    so the two agree about what a config IS.
+  - [ ] **`project` and `emit`**, which are phases 3–6.
+  - [ ] **`<link rel=stylesheet>`**, which names a resource — and an engine
+    that fetched in `Expand` would make stage 1 do I/O, which SPEC §2.1 says
+    it must not. The resolve phase's.
+  - [ ] **`ctx.acquire`** (P2.3's `Provider`) and the disconnection result
+    shape, which P2.12/P2.13/P2.16 have been waiting on. The context exists
+    now; these are the parts of it that are still empty.
 - [ ] **P2.24 — Identity gate live.** Rust and Go produce byte-identical
   `Document`s from the same input.
 
@@ -2684,6 +2710,8 @@ would rather kin stayed still).
 | [ ] | D221 | An unrecognised `format()` is RECORDED rather than dropped, because `unrecognised` is the caller's word and it changes | CSS Fonts says a `format()` naming something the engine does not know makes that source invalid, and the whole point of the hint is PRUNING BEFORE THE FETCH -- a `url(a.woff2) format("woff2")` may be skipped without downloading it. But what nome can decode is a fact about nome and it moves: P2.21b is where WOFF2 arrives. A parser that decided it here would have to be edited every time the engine learned a format, and the decision would be in the wrong file to be audited. So `format-code` answers a CODE and the caller matches it against what it can decode. The same reasoning makes `tech()` recorded as present rather than as which technology: nothing decides anything by it yet, and inventing a taxonomy nothing consumes is inventing something to get wrong |
 | [ ] | D222 | `<urange>` is parsed from the SOURCE BYTES, which nothing else in the engine does, and one bad range drops the whole descriptor | CSS Syntax defines `<urange>` as a procedure over the REPRESENTATIONS of a run of tokens, and the reason is visible the moment you tokenize one: `U+0-7F` comes out as an ident `U`, a number `+0` and a dimension `-7F` whose unit is `F`, and `U+30A0-30FF` as an ident and a dimension whose unit is `A0-30FF`. Reassembling those would be a second hexadecimal parser written in terms of a first one that got it wrong. A byte scan is safe HERE and nowhere else, because a `unicode-range` has no strings, no functions and no nested blocks -- so a comma in the source is a separator and nothing can quote one -- and the exception is written into the file rather than left to be noticed. AND ONE BAD RANGE IS FATAL TO THE DESCRIPTOR, which is the opposite of `src`, where a bad component is skipped: a missing source has another to fall back on, and a wrong coverage claim has nothing -- a face that says it covers Latin when it does not will be chosen for Latin and render boxes |
 | [ ] | D223 | A `Document` bundle is SPACE-SEPARATED DECIMAL INTEGERS, the format the engine already writes, and every section carries its length | SPEC §5 promises a `Document` is self-contained and offline and §9.1 wants one shipped to four targets, so it has to be written down and read back exactly. A binary container would be smaller and would need a SECOND agreement between four languages about byte order and signedness -- which is the agreement `sink-i32` already is, and having two of them is how they come to disagree. THE LENGTH BEFORE THE CELLS is what makes a reader able to step over a kind it does not know, which is the whole of forward compatibility here and costs one integer per section; the VERSION is checked anyway, because a later version may REUSE a kind and a reader that skipped unknowns would then read a known one wrongly -- which is worse than refusing, since it answers rather than stopping. AND A MISSING SECTION IS NOT AN EMPTY ONE: -1 and 0, because a caller that conflated them would read a document with no stylesheets as one whose stylesheet is blank |
+| [ ] | D224 | The expander registry is interned into the DOCUMENT'S text arena, not the engine's, so it cannot be built at construction | `nome.registry` says a row is a RUN IN THE CALLER'S TEXT ARENA -- the same one the DOM interns tag names into -- so that comparing a registration against an element is comparing two runs and nothing is copied twice. An `Engine` is built before any document exists, so a registry built there has an arena of its own and compares against NOTHING: every expander was registered and none was ever reached, silently, because an unregistered tag is simply not pending. It is built per document now, which costs one intern per expander per document and is the price of the arena model's one real rule -- a run means nothing without the arena it is a run in |
+| [ ] | D225 | An engine MUST write the registry comment into the document, or the fixpoint never terminates | SPEC §2.0.1 makes staleness a comparison between the registry a document WAS expanded under and the one in force now, and a document carrying `nome:expanded` annotations with no registry comment reads as STALE -- correctly, because nothing says what it was expanded under. So an engine that annotates without recording re-offers every element it has just expanded, for ever. THE EXPANSIONS LIMIT IS WHAT CAUGHT IT, at 100001 expansions of one `<x-card>`, which is SPEC §5.5 doing exactly what it exists for -- and it is why removing the comment fails loudly instead of hanging, unlike the four earlier cases this session where no bound was in place. The comment is PREPENDED TO THE SOURCE rather than spliced into the tree, because a comment is a node and the parser already builds one correctly, and because it then travels with the document -- which is the whole reason it is a comment and not a field |
 | [ ] | D126 | The flattened tree answers a node's CHILDREN, not its successor | A flattened `next sibling` would have to know how the node was reached -- as a slot's assignment or as a plain child -- and there is nowhere to keep that. Children at a time needs no memory of the walk, and it is the shape layout wants: a box tree is built from a node's children |
 | [ ] | D125 | A slot's assignment is stored ONE WAY and derived the other | `slotof[n]` is the slot a node went to; a slot's list is the host's children whose `slotof` is that slot, in tree order. Storing the list as well would be storing the same fact twice, and two copies of a fact are a chance for them to disagree -- which is the bug an arena is supposed to make impossible |
 | [ ] | D124 | A pipeline's exit status is the gate, and reading its tail is not | The identity gate had been failing on the Rust arm for a commit, because `check … \| tail -3` shows three of four targets and the pipeline's status is `tail`'s. The rule is to read what the gate RETURNS; a gate whose output is skimmed is a gate that has been turned off |
