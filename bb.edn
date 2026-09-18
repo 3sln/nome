@@ -65,6 +65,9 @@
 
   graphemes {:doc "Does nome find grapheme cluster boundaries where UAX 29 says?"
              :task (apply shell "kin/scripts/graphemes" (concat *command-line-args* ["" ""]))}
+
+  words {:doc "Does nome find word boundaries where UAX 29 says?"
+         :task (apply shell "kin/scripts/words" (concat *command-line-args* ["" ""]))}
   identity {:doc "Do Rust and Go produce byte-identical Documents?"
             :task (apply shell "kin/scripts/identity" *command-line-args*)}
   engine {:doc "Does the embedder-facing API do what SPEC 8 says?"
