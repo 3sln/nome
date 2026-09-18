@@ -1,0 +1,215 @@
+;; P3.2b: the logical properties.
+;;
+;; CSS Logical Properties and Values 1. `margin-block-start`,
+;; `inset-inline-end`, `padding-block-end` and the rest are the SAME
+;; PROPERTIES as their physical counterparts, chosen by the writing mode --
+;; and HTML's user-agent sheet is full of them, so nothing can cascade a real
+;; document without knowing which pairs with which.
+;;
+;; WHAT WAS MISSING WAS THE PAIRING, not a rule. CSS Logical states it in
+;; prose and `mdn/data` does not record it, so `kin/scripts/logical.py`
+;; derives it from the naming convention the specification uses and asserts
+;; every physical name it produces against mdn's standard-property list.
+;; `kin/logicaltable.kin` is the result: 44 longhands, each with the four
+;; physical properties it could be (or the two, for an axis mapping).
+;;
+;; THIS FILE KNOWS NOTHING ABOUT WRITING MODES AND THE TABLE KNOWS NOTHING
+;; ABOUT PROPERTIES, which is the division that makes both testable. 6.4's
+;; mapping from a flow-relative side to a physical one is `nome.wm`'s and is
+;; already checked over 204 cases; the table is a naming fact checked against
+;; a published list. This is the one line that puts them together, and it is
+;; one line.
+(ns nome.logical
+  (:require [nome.lang :refer [I32 Blob]]
+            [nome.port :refer [blob-u8]]
+            [nome.logicaltable :refer [logical-at logical-name-byte
+                                       logical-count logical-blob-len]]
+            [nome.wm :refer [wm-physical wm-vertical px-top px-right px-bottom
+                             px-left lg-block-start lg-block-end
+                             lg-inline-start lg-inline-end]]
+            [kin.lang :refer [defn declarefn return let set while if comment do
+                              + - * < > <= >= == != quot]]))
+
+(declarefn lg-at)
+(declarefn side-slot)
+(declarefn logical-side)
+
+;; --------------------------------------------------------------- the row
+
+(defn ^:pub ^I32 lf-name [] (return 0))
+(defn ^:pub ^I32 lf-name-len [] (return 1))
+;; 0 for a SIDE mapping and 1 for an AXIS mapping, and the distinction is not
+;; cosmetic: a side depends on `direction` as well as `writing-mode` (6.4's
+;; table), and an axis does not -- a direction reverses an axis and does not
+;; rotate one. So an axis mapping asks a strictly smaller question.
+(defn ^:pub ^I32 lf-kind [] (return 2))
+(defn ^:pub ^I32 lf-code [] (return 3))
+;; The four physical candidates, as (offset, length) into the name blob. For
+;; a side mapping they are top, right, bottom, left; for an axis mapping the
+;; block one and the inline one, repeated so the stride does not change.
+(defn ^:pub ^I32 lf-top [] (return 4))
+(defn ^:pub ^I32 lf-top-len [] (return 5))
+(defn ^:pub ^I32 lf-right [] (return 6))
+(defn ^:pub ^I32 lf-right-len [] (return 7))
+(defn ^:pub ^I32 lf-bottom [] (return 8))
+(defn ^:pub ^I32 lf-bottom-len [] (return 9))
+(defn ^:pub ^I32 lf-left [] (return 10))
+(defn ^:pub ^I32 lf-left-len [] (return 11))
+
+(defn ^:pub ^I32 lg-kind-side [] (return 0))
+(defn ^:pub ^I32 lg-kind-axis [] (return 1))
+
+(defn ^:pub ^I32 lg-count [] (return (logical-count 0)))
+
+(defn ^I32 lg-at [^I32 row ^I32 field]
+  (comment "THE STRIDE IS THE TABLE'S, not this file's: a `defdata`")
+  (comment "accessor already indexes by row and field, so there is no")
+  (comment "arithmetic here to get wrong.")
+  (return (logical-at 0 row field)))
+
+(defn ^:pub ^I32 lg-field [^I32 row ^I32 field]
+  (comment "A row's field. Public because a corpus asks for every one.")
+  (return (lg-at row field)))
+
+(defn ^:pub ^I32 lg-blob-len []
+  (comment "How long the name blob is. Public because a `defdata` accessor")
+  (comment "is INLINED AT ITS CALL SITE rather than emitted as a function,")
+  (comment "so nothing outside this file can ask the table directly -- and")
+  (comment "a corpus has to be able to ask where the blob ends.")
+  (return (logical-blob-len 0)))
+
+(defn ^:pub ^I32 lg-name-byte [^I32 at]
+  (comment "One byte of the name blob, which is where every property name")
+  (comment "in the table lives -- once each, shared between rows.")
+  (if (< at 0)
+    (return -1))
+  (if (>= at (logical-blob-len 0))
+    (return -1))
+  (return (logical-name-byte 0 at)))
+
+;; ------------------------------------------------------------- looking up
+;;
+;; A LINEAR WALK OVER 44 ROWS, and that is deliberate. `nome.propname`
+;; already binary-searches the full property table by name, and this is asked
+;; only for a property that table has already identified as logical -- so the
+;; cost is 44 comparisons on a path that has just done a search over 600.
+;; A second sorted table would be a second thing to keep sorted.
+
+(defn ^I32 fold [^I32 c]
+  (if (< c 65) (return c))
+  (if (> c 90) (return c))
+  (return (+ c 32)))
+
+(defn ^I32 name-eq [^Blob src ^I32 at ^I32 nb ^I32 off]
+  (comment "Case-insensitive bytes against the blob.")
+  (let [^:mut ^I32 i 0
+        ^:mut ^I32 same 1]
+    (while (< i nb)
+      (do (if (!= (fold (blob-u8 src (+ at i)))
+                  (fold (logical-name-byte 0 (+ off i))))
+            (set same 0))
+          (set i (+ i 1))))
+    (return same)))
+
+(defn ^:pub ^I32 lg-find [^Blob src ^I32 at ^I32 nb]
+  (comment "The row for a property name, or -1. ASCII case-insensitive,")
+  (comment "like every property-name comparison -- see `nome.propname`.")
+  (let [^:mut ^I32 row 0
+        ^:mut ^I32 found -1]
+    (while (< row (logical-count 0))
+      (do (if (== found -1)
+            (if (== (lg-at row (lf-name-len)) nb)
+              (if (== (name-eq src at nb (lg-at row (lf-name))) 1)
+                (set found row))))
+          (set row (+ row 1))))
+    (return found)))
+
+
+;; --------------------------------------------- which physical property it is
+;;
+;; The one line this file exists for.
+
+(defn ^:pub ^I32 lg-physical-slot [^I32 row ^I32 mode ^I32 used-dir]
+  (comment "Which of the row's four candidates this writing mode picks:")
+  (comment "0 top, 1 right, 2 bottom, 3 left for a side mapping, and 0 or 1")
+  (comment "for an axis one.")
+  (comment "")
+  (comment "A SIDE ASKS 6.4's TABLE AND AN AXIS ASKS ONLY 6.1. That is the")
+  (comment "whole difference between the two kinds: `margin-block-start` is")
+  (comment "a different physical property in `horizontal-tb` than in")
+  (comment "`vertical-rl`, and `inline-size` is a different one in a")
+  (comment "vertical mode than a horizontal one but the SAME one in `ltr`")
+  (comment "and `rtl`.")
+  (if (== (lg-at row (lf-kind)) (lg-kind-axis))
+    (do (if (== (lg-at row (lf-code)) 0)
+          (do (if (== (wm-vertical mode) 1)
+                (return 1))
+              (return 0)))
+        (if (== (wm-vertical mode) 1)
+          (return 0))
+        (return 1)))
+  (return (side-slot (wm-physical (logical-side (lg-at row (lf-code)))
+                                  mode used-dir))))
+
+(defn ^I32 logical-side [^I32 code]
+  (comment "The table's side code as `nome.wm`'s. Two enumerations that")
+  (comment "must agree, so the gate checks they do rather than this")
+  (comment "asserting it -- a table whose codes drifted from the module")
+  (comment "that reads them would be a table read wrongly.")
+  (if (== code 0) (return (lg-block-start)))
+  (if (== code 1) (return (lg-block-end)))
+  (if (== code 2) (return (lg-inline-start)))
+  (return (lg-inline-end)))
+
+(defn ^I32 side-slot [^I32 side]
+  (if (== side (px-top)) (return 0))
+  (if (== side (px-right)) (return 1))
+  (if (== side (px-bottom)) (return 2))
+  (return 3))
+
+(defn ^:pub ^I32 lg-physical-name [^I32 row ^I32 mode ^I32 used-dir]
+  (comment "Where that property's name starts in the blob.")
+  (let [^I32 slot (lg-physical-slot row mode used-dir)]
+    (if (== slot 0) (return (lg-at row (lf-top))))
+    (if (== slot 1) (return (lg-at row (lf-right))))
+    (if (== slot 2) (return (lg-at row (lf-bottom))))
+    (return (lg-at row (lf-left)))))
+
+(defn ^:pub ^I32 lg-physical-len [^I32 row ^I32 mode ^I32 used-dir]
+  (let [^I32 slot (lg-physical-slot row mode used-dir)]
+    (if (== slot 0) (return (lg-at row (lf-top-len))))
+    (if (== slot 1) (return (lg-at row (lf-right-len))))
+    (if (== slot 2) (return (lg-at row (lf-bottom-len))))
+    (return (lg-at row (lf-left-len)))))
+
+;; ------------------------------------------------------------- the probe
+
+(defn ^:pub ^I32 probe []
+  (comment "Through the identity gate: every row resolved in every writing")
+  (comment "mode and direction, folding the chosen name's bytes -- so the")
+  (comment "fold covers the table, the 6.4 mapping and the blob at once.")
+  (let [^:mut ^I32 acc 89
+        ^:mut ^I32 row 0]
+    (while (< row (logical-count 0))
+      (do (set acc (+ (* acc 31) (+ (lg-at row (lf-kind)) 1)))
+          (set acc (+ (* acc 31) (+ (lg-at row (lf-code)) 1)))
+          (set acc (+ (* acc 31) (+ (lg-at row (lf-name-len)) 1)))
+          (let [^:mut ^I32 mode 0]
+            (while (< mode 5)
+              (do (let [^:mut ^I32 d 0]
+                    (while (< d 2)
+                      (do (set acc (+ (* acc 31)
+                                      (+ (lg-physical-slot row mode d) 1)))
+                          (let [^I32 off (lg-physical-name row mode d)
+                                ^I32 nb (lg-physical-len row mode d)
+                                ^:mut ^I32 i 0]
+                            (set acc (+ (* acc 31) (+ nb 1)))
+                            (while (< i nb)
+                              (do (set acc (+ (* acc 31)
+                                              (+ (logical-name-byte 0 (+ off i))
+                                                 1)))
+                                  (set i (+ i 1)))))
+                          (set d (+ d 1)))))
+                  (set mode (+ mode 1)))))
+          (set row (+ row 1))))
+    (return (+ (* acc 31) (+ (logical-count 0) (logical-blob-len 0))))))

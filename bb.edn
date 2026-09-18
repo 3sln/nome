@@ -50,6 +50,9 @@
 
   strut {:doc "Does the margin strut collapse margins the way CSS 2.1 8.3.1 says?"
          :task (apply shell "kin/scripts/strut" (concat *command-line-args* ["" ""]))}
+
+  logical {:doc "Does nome know which physical property each logical one is?"
+           :task (apply shell "kin/scripts/logical" (concat *command-line-args* ["" ""]))}
   identity {:doc "Do Rust and Go produce byte-identical Documents?"
             :task (apply shell "kin/scripts/identity" *command-line-args*)}
   engine {:doc "Does the embedder-facing API do what SPEC 8 says?"
