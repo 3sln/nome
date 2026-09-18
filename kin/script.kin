@@ -1,0 +1,665 @@
+;; P3.8a: script itemization, UAX #24.
+;;
+;; What itemization is FOR: a shaper shapes one script at a time, and a font
+;; is chosen per script. So the text has to be cut into runs before anything
+;; can be shaped, and where the cuts fall decides which glyphs come out.
+;;
+;; UAX #24 DOES NOT GIVE AN ALGORITHM. It defines the Script and
+;; Script_Extensions properties and then says, of the characters whose script
+;; is Common or Inherited, only that "programs must resolve any of the special
+;; Script property values ... based on the context of the surrounding
+;; characters" and that "paired punctuation ... belongs to the enclosing or
+;; outer level of the text". The procedure is left to the implementation.
+;;
+;; SO THE PROCEDURE HERE IS BLINK'S, ported rule for rule from
+;; `third_party/blink/renderer/platform/fonts/script_run_iterator.cc`, because
+;; nome's goal is parity with Chromium and this is one of the places where a
+;; defensible algorithm of our own would give different glyphs for the same
+;; text. Two consequences worth naming:
+;;
+;;   THE SCRIPT NUMBERS ARE ICU'S. The tie-break between two candidate
+;;   scripts compares them as integers, so the numbering is part of the
+;;   answer. `kin/sctable.kin` reads them out of a vendored `uscript.h`.
+;;
+;;   THE FAST PATH IS NOT PORTED. Blink keeps a per-script bitmap of code
+;;   points that cannot end a run, to skip the set arithmetic for long stretches
+;;   of one script. It is an optimisation with no effect on the answer -- its
+;;   own comment says so -- and it carries a subtlety about inherited
+;;   characters that only exists because of the skipping. What is here is the
+;;   slow path, which is the definition.
+;;
+;; The shape of it: a run is a maximal stretch of text whose characters have a
+;; script in common, where "a character's scripts" is its Script_Extensions
+;; set, Common and Inherited match anything, and paired brackets take the
+;; script of the text that encloses them -- which is known only once the run
+;; ends, so the open brackets are FIXED UP retroactively.
+(ns nome.script
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.port :refer [cells-len cells-at cells-push cells-set
+                               cells-drop]]
+            [nome.sctable :refer [sc-range-count sc-range-at
+                                  sx-range-count sx-range-at
+                                  sx-pool-len sx-pool-at
+                                  eaw-range-count eaw-range-at]]
+            [nome.bidi :refer [bp-kind bp-raw-pair]]
+            [kin.lang :refer [defn return let set while if comment do
+                              + - * < > <= >= == != quot]]))
+
+;; ------------------------------------------------------------- the constants
+;;
+;; ICU's `UScriptCode` values. Common is 0 and Inherited is 1, which the merge
+;; rule depends on: it tests `<= INHERITED` to mean "matches anything".
+
+(defn ^:pub ^I32 sc-common [] (return 0))
+(defn ^:pub ^I32 sc-inherited [] (return 1))
+(defn ^:pub ^I32 sc-bopomofo [] (return 5))
+(defn ^:pub ^I32 sc-han [] (return 17))
+(defn ^:pub ^I32 sc-hiragana [] (return 20))
+(defn ^:pub ^I32 sc-katakana [] (return 22))
+(defn ^:pub ^I32 sc-latin [] (return 25))
+(defn ^:pub ^I32 sc-hrkt [] (return 54))
+(defn ^:pub ^I32 sc-unknown [] (return 103))
+
+(defn ^:pub ^I32 sc-max-brackets [] (return 32))
+
+(defn ^:pub ^I32 sc-corner-bracket [] (return 12300))
+
+;; ------------------------------------------------------------- the lookups
+
+(defn ^:pub ^I32 sc-script [^I32 cp]
+  (comment "The Script property of a code point, by binary search over ranges.")
+  (comment "A code point in no range is Unknown -- this table does not use the")
+  (comment "`class 0 is the default` convention the others do, because its")
+  (comment "default is 103 and the numbering is ICU's rather than ours.")
+  (let [^:mut ^I32 lo 0
+        ^:mut ^I32 hi (- (sc-range-count 0) 1)
+        ^:mut ^I32 found (sc-unknown)]
+    (while (<= lo hi)
+      (do (let [^I32 mid (+ lo (quot (- hi lo) 2))
+                ^I32 first (sc-range-at 0 mid 0)
+                ^I32 last (sc-range-at 0 mid 1)]
+            (if (< cp first)
+              (set hi (- mid 1))
+              (if (> cp last)
+                (set lo (+ mid 1))
+                (do (set found (sc-range-at 0 mid 2))
+                    (set lo (+ hi 1))))))))
+    (return found)))
+
+(defn ^:pub ^I32 sc-ot-script [^I32 cp]
+  (comment "The script a SHAPER would ask for. Hiragana and Katakana are one")
+  (comment "OpenType script tag, `kana`, so Blink normalises Katakana onto")
+  (comment "Hiragana before anything else -- which also stops a run splitting")
+  (comment "between the two.")
+  (let [^I32 s (sc-script cp)]
+    (if (== s (sc-katakana))
+      (return (sc-hiragana)))
+    (if (== s (sc-hrkt))
+      (return (sc-hiragana)))
+    (return s)))
+
+(defn ^I32 sc-ext-offset [^I32 cp]
+  (comment "Where this code point's Script_Extensions set starts in the pool,")
+  (comment "or -1 when it has no explicit set.")
+  (let [^:mut ^I32 lo 0
+        ^:mut ^I32 hi (- (sx-range-count 0) 1)
+        ^:mut ^I32 found -1]
+    (while (<= lo hi)
+      (do (let [^I32 mid (+ lo (quot (- hi lo) 2))
+                ^I32 first (sx-range-at 0 mid 0)
+                ^I32 last (sx-range-at 0 mid 1)]
+            (if (< cp first)
+              (set hi (- mid 1))
+              (if (> cp last)
+                (set lo (+ mid 1))
+                (do (set found (sx-range-at 0 mid 2))
+                    (set lo (+ hi 1))))))))
+    (return found)))
+
+(defn ^:pub ^I32 sc-wide [^I32 cp]
+  (comment "1 when East_Asian_Width is W, F or H. One rule reads it: an")
+  (comment "opening bracket whose only script is Common takes the Han")
+  (comment "extensions if it is an East Asian character, so that a fullwidth")
+  (comment "bracket does not split a run of CJK punctuation.")
+  (let [^:mut ^I32 lo 0
+        ^:mut ^I32 hi (- (eaw-range-count 0) 1)
+        ^:mut ^I32 found 0]
+    (while (<= lo hi)
+      (do (let [^I32 mid (+ lo (quot (- hi lo) 2))
+                ^I32 first (eaw-range-at 0 mid 0)
+                ^I32 last (eaw-range-at 0 mid 1)]
+            (if (< cp first)
+              (set hi (- mid 1))
+              (if (> cp last)
+                (set lo (+ mid 1))
+                (do (set found 1)
+                    (set lo (+ hi 1))))))))
+    (return found)))
+
+;; ------------------------------------------------------------- the sets
+;;
+;; A script set is a `Cells` of script numbers IN PRIORITY ORDER: the first is
+;; the one the run resolves to if it survives. That order is not the sorted
+;; order the table holds, and `sc-scripts` is the rule that makes it.
+
+(defn ^I32 sc-find [^Cells ss ^I32 from ^I32 want]
+  (comment "The index of `want` at or after `from`, or -1.")
+  (let [^I32 n (cells-len ss)
+        ^:mut ^I32 i from
+        ^:mut ^I32 at -1]
+    (while (< i n)
+      (do (if (== at -1)
+            (if (== (cells-at ss i) want)
+              (set at i)))
+          (set i (+ i 1))))
+    (return at)))
+
+(defn ^I32 sc-swap [^:mut ^Cells ss ^I32 i ^I32 j]
+  (let [^I32 a (cells-at ss i)
+        ^I32 b (cells-at ss j)]
+    (cells-set ss i b)
+    (cells-set ss j a))
+  (return 0))
+
+(defn ^I32 sc-copy [^:mut ^Cells dst ^Cells src]
+  (let [^I32 n (cells-len src)
+        ^:mut ^I32 i 0]
+    (cells-drop dst 0)
+    (while (< i n)
+      (do (let [^I32 v (cells-at src i)]
+            (cells-push dst v))
+          (set i (+ i 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 sc-fill-scx [^I32 cp ^:mut ^Cells out]
+  (comment "The Script_Extensions set of a code point, sorted by script")
+  (comment "number, which is what ICU answers. A code point with no explicit")
+  (comment "set has one containing just its Script value.")
+  (cells-drop out 0)
+  (let [^I32 off (sc-ext-offset cp)]
+    (if (< off 0)
+      (do (let [^I32 s (sc-script cp)]
+            (cells-push out s))
+          (return 0)))
+    (let [^I32 n (sx-pool-at 0 off)
+          ^:mut ^I32 i 0]
+      (while (< i n)
+        (do (let [^I32 s (sx-pool-at 0 (+ (+ off 1) i))]
+              (cells-push out s))
+            (set i (+ i 1))))))
+  (return 0))
+
+(defn ^:pub ^I32 sc-scripts [^I32 cp ^:mut ^Cells out]
+  (comment "The scripts of a code point, IN PRIORITY ORDER -- Blink's")
+  (comment "`GetScripts`. The Script_Extensions set says WHICH scripts a")
+  (comment "character can belong to; this says which one it would rather be,")
+  (comment "and the difference decides what a run resolves to.")
+  (comment "")
+  (comment "The rules, in order: Katakana is already Hiragana by now and a")
+  (comment "Hiragana character has only itself, so it answers at once. A real")
+  (comment "primary script goes to the front of its own extensions. A Common")
+  (comment "primary with one extension keeps Common at the front -- it still")
+  (comment "matches anything, but says what it prefers. A Common primary with")
+  (comment "several drops Common and promotes the lowest-numbered script,")
+  (comment "except that Latin is always the last resort. An Inherited primary")
+  (comment "keeps Inherited in front and promotes one of the rest behind it.")
+  (let [^I32 primary (sc-ot-script cp)]
+    (if (== primary (sc-hiragana))
+      (do (cells-drop out 0)
+          (cells-push out (sc-hiragana))
+          (return 0)))
+    (sc-fill-scx cp out)
+    (let [^I32 head (cells-at out 0)]
+      (if (== primary head)
+        (return 0)))
+    (if (!= primary (sc-inherited))
+      (if (!= primary (sc-common))
+        (do (let [^I32 at (sc-find out 1 primary)]
+              (if (< at 0)
+                (do (cells-push out primary)
+                    (let [^I32 grown (cells-len out)]
+                      (sc-swap out 0 (- grown 1))))
+                (sc-swap out 0 at)))
+            (return 0))))
+    (if (== primary (sc-common))
+      (do (let [^I32 only-one (cells-len out)]
+            (if (== only-one 1)
+              (do (let [^I32 only (cells-at out 0)]
+                    (cells-push out only))
+                  (cells-set out 0 (sc-common))
+                  (return 0))))
+          (let [^I32 cn (cells-len out)
+                ^:mut ^I32 ci 1]
+            (while (< ci cn)
+              (do (let [^I32 best (cells-at out 0)
+                        ^I32 here (cells-at out ci)]
+                    (if (== best (sc-latin))
+                      (sc-swap out 0 ci)
+                      (if (< here best)
+                        (sc-swap out 0 ci))))
+                  (set ci (+ ci 1)))))
+          (return 0)))
+    (let [^I32 first-of (cells-at out 0)]
+      (cells-push out first-of))
+    (cells-set out 0 primary)
+    (let [^I32 in (cells-len out)
+          ^:mut ^I32 ii 2]
+      (while (< ii in)
+        (do (let [^I32 second (cells-at out 1)
+                  ^I32 there (cells-at out ii)]
+              (if (== second (sc-latin))
+                (sc-swap out 1 ii)
+                (if (< there second)
+                  (sc-swap out 1 ii))))
+            (set ii (+ ii 1))))))
+  (return 0))
+
+(defn ^I32 sc-is-han [^I32 s]
+  (comment "The three scripts CJK punctuation is shared between.")
+  (if (== s (sc-han)) (return 1))
+  (if (== s (sc-hiragana)) (return 1))
+  (if (== s (sc-bopomofo)) (return 1))
+  (return 0))
+
+(defn ^I32 sc-first-han [^Cells ss]
+  (let [^I32 n (cells-len ss)
+        ^:mut ^I32 i 0
+        ^:mut ^I32 at -1]
+    (while (< i n)
+      (do (if (== at -1)
+            (let [^I32 s (cells-at ss i)]
+              (if (== (sc-is-han s) 1)
+                (set at s))))
+          (set i (+ i 1))))
+    (return at)))
+
+;; ------------------------------------------------------------- the merge
+;;
+;; `st` is the two pieces of state that outlive a single character:
+;;
+;;   st[0]  the common preferred script
+;;   st[1]  the bracket fixup depth
+;;
+;; THE COMMON PREFERRED SCRIPT OUTLIVES THE RUN, which is deliberate rather
+;; than an accident of Blink's structure: it is a member of the iterator, set
+;; the first time a Common character says what it prefers, and read by every
+;; later run that resolves to Common.
+
+(defn ^I32 sc-merge [^:mut ^Cells cur ^Cells nxt ^:mut ^Cells st]
+  (comment "Keep the members of `cur` that are in `nxt`. 0 when the two are")
+  (comment "disjoint -- which is where a run ends -- and then `cur` is left")
+  (comment "alone, because the caller still needs it to name the run that just")
+  (comment "finished.")
+  (comment "")
+  (comment "THE FIRST MEMBER IS THE PRIORITY and the intersection keeps it in")
+  (comment "front if it survives; otherwise the priority of `nxt` moves in.")
+  (let [^I32 cn (cells-len cur)
+        ^I32 nn (cells-len nxt)]
+    (if (== cn 0) (return 0))
+    (if (== nn 0) (return 0))
+    (let [^:mut ^I32 ci 1
+          ^:mut ^I32 priority (cells-at cur 0)
+          ^I32 nhead (cells-at nxt 0)]
+      ;; Common or Inherited next: the run continues whatever it is, and the
+      ;; only thing that can change is which script a Common run prefers.
+      (if (<= nhead (sc-inherited))
+        (do (if (== nn 2)
+              (if (<= priority (sc-inherited))
+                (if (== (cells-at st 0) (sc-common))
+                  (let [^I32 want (cells-at nxt 1)]
+                    (cells-set st 0 want)))))
+            (return 1)))
+      ;; Common or Inherited so far: take the next character's scripts whole.
+      (if (<= priority (sc-inherited))
+        (do (sc-copy cur nxt)
+            (return 1)))
+      (let [^:mut ^I32 have 0
+            ^:mut ^I32 ni 0
+            ^:mut ^I32 wi 0]
+        (if (>= (sc-find nxt 0 priority) 0)
+          (set have 1))
+        ;; The common case by far: one script so far, and the question is just
+        ;; whether the next character allows it.
+        (if (== ci cn)
+          (return have))
+        (if (== have 0)
+          (do (set priority (cells-at nxt 0))
+              (set ni 1)
+              (if (>= (sc-find cur ci priority) 0)
+                (set have 1))))
+        (if (== have 1)
+          (do (cells-set cur wi priority)
+              (set wi (+ wi 1))))
+        (if (!= ni nn)
+          (while (< ci cn)
+            (do (let [^I32 s (cells-at cur ci)]
+                  (if (>= (sc-find nxt ni s) 0)
+                    (do (cells-set cur wi s)
+                        (set wi (+ wi 1)))))
+                (set ci (+ ci 1)))))
+        (if (> wi 0)
+          (do (cells-drop cur wi)
+              (return 1)))
+        (return 0)))))
+
+(defn ^I32 sc-resolve [^Cells cur ^Cells st]
+  (comment "What the run that just ended is. A run still holding Common")
+  (comment "resolves to whatever a Common character earlier in the text said")
+  (comment "it preferred, which may be Common itself.")
+  (let [^I32 head (cells-at cur 0)]
+    (if (== head (sc-common))
+      (return (cells-at st 0)))
+    (return head)))
+
+;; ------------------------------------------------------------- the brackets
+;;
+;; A bracket belongs to the text around it, not to itself, and what that text
+;; is is not known until the run ends. So an opening bracket is pushed with no
+;; script and FIXED UP afterwards -- `st[1]` counts how many entries on the
+;; stack are still waiting for one.
+
+(defn ^I32 sc-open-bracket [^I32 cp ^I32 wide ^:mut ^Cells nxt
+                            ^Cells hanset ^:mut ^Cells brackets
+                            ^:mut ^Cells st]
+  (comment "AN EAST ASIAN BRACKET IS GIVEN THE HAN SCRIPTS. Most CJK")
+  (comment "punctuation carries them in its Script_Extensions already, but the")
+  (comment "halfwidth and fullwidth forms must match their canonical")
+  (comment "equivalents, which are not East Asian -- so they arrive as plain")
+  (comment "Common and would split a run of CJK punctuation in the middle.")
+  (comment "Blink patches that here, from the East_Asian_Width property.")
+  (let [^I32 d (quot (cells-len brackets) 2)]
+    (if (>= d (sc-max-brackets))
+      (do (let [^:mut ^I32 i 2
+                ^I32 n (cells-len brackets)]
+            (while (< i n)
+              (do (let [^I32 v (cells-at brackets i)]
+                    (cells-set brackets (- i 2) v))
+                  (set i (+ i 1))))
+            (cells-drop brackets (- n 2)))
+          (if (== (cells-at st 1) (sc-max-brackets))
+            (let [^I32 depth (cells-at st 1)]
+              (cells-set st 1 (- depth 1)))))))
+  (if (== (cells-len nxt) 1)
+    (if (== (cells-at nxt 0) (sc-common))
+      (if (== wide 1)
+        (sc-copy nxt hanset))))
+  (cells-push brackets cp)
+  (cells-push brackets (sc-common))
+  (let [^I32 b (cells-at st 1)]
+    (cells-set st 1 (+ b 1)))
+  (return 0))
+
+(defn ^I32 sc-close-bracket [^I32 target ^Cells cur ^:mut ^Cells nxt
+                             ^:mut ^Cells brackets ^:mut ^Cells st]
+  (comment "The matching opener's script becomes the next character's whole")
+  (comment "set, so the closer joins the run its opener did. Everything above")
+  (comment "the match is popped; THE MATCH ITSELF STAYS, which is Blink's")
+  (comment "behaviour and not obviously intended, so it is kept deliberately.")
+  (comment "")
+  (comment "A closer whose opener resolved to a Han script does not insist on")
+  (comment "that exact one if the current run offers another -- Han, Hiragana")
+  (comment "and Bopomofo share their punctuation, and insisting would break")
+  (comment "the run for no gain.")
+  (let [^I32 d (quot (cells-len brackets) 2)
+        ^:mut ^I32 hit -1
+        ^:mut ^I32 j 0]
+    (set j (- d 1))
+    (while (>= j 0)
+      (do (if (== hit -1)
+            (if (== (cells-at brackets (* j 2)) target)
+              (set hit j)))
+          (set j (- j 1))))
+    (if (== hit -1)
+      (return 0))
+    (let [^:mut ^I32 s (cells-at brackets (+ (* hit 2) 1))]
+      (if (== (sc-is-han s) 1)
+        (let [^I32 h (sc-first-han cur)]
+          (if (!= h -1)
+            (set s h))))
+      (if (!= s (sc-common))
+        (do (cells-drop nxt 0)
+            (cells-push nxt s))))
+    (let [^I32 popped (- (- d 1) hit)
+          ^I32 b (cells-at st 1)]
+      (cells-drop brackets (* (+ hit 1) 2))
+      (if (< (- b popped) 0)
+        (cells-set st 1 0)
+        (cells-set st 1 (- b popped)))))
+  (return 0))
+
+(defn ^I32 sc-fixup [^:mut ^Cells brackets ^:mut ^Cells st ^I32 script
+                     ^I32 exclude]
+  (comment "The run has resolved, so every opening bracket pushed since it")
+  (comment "started now knows what it is. `exclude` holds back the last one:")
+  (comment "an opening bracket that ENDED the run belongs to the next one.")
+  (let [^I32 size (quot (cells-len brackets) 2)
+        ^:mut ^I32 count (cells-at st 1)
+        ^:mut ^I32 idx 0]
+    (if (<= count 0)
+      (return 0))
+    (if (> count size)
+      (set count size))
+    (set idx (- size 1))
+    (if (== exclude 1)
+      (do (set idx (- idx 1))
+          (set count (- count 1))
+          (cells-set st 1 1))
+      (cells-set st 1 0))
+    (while (> count 0)
+      (do (cells-set brackets (+ (* idx 2) 1) script)
+          (set idx (- idx 1))
+          (set count (- count 1)))))
+  (return 0))
+
+;; ------------------------------------------------------------- the iterator
+
+(defn ^I32 sc-load [^:mut ^Cells out ^Cells setoff ^Cells setpool ^I32 i]
+  (comment "Character `i`'s script set, out of the pool the caller filled.")
+  (cells-drop out 0)
+  (let [^I32 off (cells-at setoff i)
+        ^I32 n (cells-at setpool off)
+        ^:mut ^I32 k 0]
+    (while (< k n)
+      (do (let [^I32 v (cells-at setpool (+ (+ off 1) k))]
+            (cells-push out v))
+          (set k (+ k 1)))))
+  (return 0))
+
+(defn ^I32 sc-drop-head [^:mut ^Cells dst ^Cells src]
+  (comment "`src` without its first member.")
+  (let [^I32 n (cells-len src)
+        ^:mut ^I32 i 1]
+    (cells-drop dst 0)
+    (while (< i n)
+      (do (let [^I32 v (cells-at src i)]
+            (cells-push dst v))
+          (set i (+ i 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 sc-itemize [^Cells cps ^Cells meta ^Cells setoff
+                             ^Cells setpool ^Cells hanset
+                             ^:mut ^Cells cur ^:mut ^Cells nxt
+                             ^:mut ^Cells ahd ^:mut ^Cells brackets
+                             ^:mut ^Cells st ^:mut ^Cells runs]
+  (comment "The text into script runs. `runs` comes back holding pairs -- the")
+  (comment "index one past the last character of the run, and the script.")
+  (comment "")
+  (comment "THE SCRIPT DATA IS AN INPUT rather than a lookup, which is what")
+  (comment "lets the gate drive the algorithm with sets of its own instead of")
+  (comment "Unicode's: `meta` is the bracket kind, the unfolded paired code")
+  (comment "point and the East Asian flag per character, and `setoff` indexes")
+  (comment "`setpool`, which holds a count and then that many script numbers")
+  (comment "in priority order. `sc-runs` is the one that fills them from the")
+  (comment "tables.")
+  (comment "")
+  (comment "IT LOOKS ONE CHARACTER AHEAD, and that is not for convenience. A")
+  (comment "combining mark whose Script_Extensions do not contain the current")
+  (comment "script must be able to stop the character BEFORE it from joining")
+  (comment "the run -- a Latin run, then a digit, then a mark that is only")
+  (comment "Indic, and the digit belongs with the mark. So the lookahead")
+  (comment "pushes an Inherited character's scripts back onto a Common one.")
+  (let [^I32 n (cells-len cps)]
+    (cells-drop runs 0)
+    (cells-drop brackets 0)
+    (cells-drop cur 0)
+    (cells-drop nxt 0)
+    (cells-drop ahd 0)
+    (cells-drop st 0)
+    (cells-push st (sc-common))
+    (cells-push st 0)
+    (if (== n 0)
+      (return 0))
+    ;; Primed with Common so that the first merge simply takes the first
+    ;; character's scripts.
+    (cells-push cur (sc-common))
+    (sc-load ahd setoff setpool 0)
+    (let [^:mut ^I32 apos 1
+          ^:mut ^I32 ach (cells-at cps 0)
+          ^:mut ^I32 going 1]
+      (while (== going 1)
+        (do (if (> apos n)
+              (set going 0)
+              (do (let [^I32 pos (- apos 1)
+                        ^I32 ch ach]
+                    (sc-copy nxt ahd)
+                    (if (== apos n)
+                      (set apos (+ apos 1))
+                      (do (let [^I32 c (cells-at cps apos)]
+                            (set ach c))
+                          (sc-load ahd setoff setpool apos)
+                          (set apos (+ apos 1))
+                          (if (== (cells-at ahd 0) (sc-inherited))
+                            (if (> (cells-len ahd) 1)
+                              (do (if (== (cells-at nxt 0) (sc-common))
+                                    (sc-drop-head nxt ahd))
+                                  (cells-drop ahd 1))))))
+                    (let [^I32 kind (cells-at meta (* pos 3))
+                          ^I32 target (cells-at meta (+ (* pos 3) 1))
+                          ^I32 wide (cells-at meta (+ (* pos 3) 2))]
+                      (if (== kind 1)
+                        (sc-open-bracket ch wide nxt hanset brackets st))
+                      (if (== kind 2)
+                        (sc-close-bracket target cur nxt brackets st))
+                      (if (== (sc-merge cur nxt st) 0)
+                        (let [^I32 ended (sc-resolve cur st)]
+                          (if (== kind 1)
+                            (sc-fixup brackets st ended 1)
+                            (sc-fixup brackets st ended 0))
+                          (sc-copy cur nxt)
+                          (cells-push runs pos)
+                          (cells-push runs ended)))))))))
+      (let [^I32 tail (sc-resolve cur st)]
+        (cells-push runs n)
+        (cells-push runs tail))))
+  (return 0))
+
+(defn ^:pub ^I32 sc-runs [^Cells cps ^:mut ^Cells meta ^:mut ^Cells setoff
+                          ^:mut ^Cells setpool ^:mut ^Cells hanset
+                          ^:mut ^Cells cur ^:mut ^Cells nxt ^:mut ^Cells ahd
+                          ^:mut ^Cells brackets ^:mut ^Cells st
+                          ^:mut ^Cells runs]
+  (comment "Itemization from the tables: the script data for each code point,")
+  (comment "then the algorithm.")
+  (let [^I32 n (cells-len cps)
+        ^:mut ^I32 i 0]
+    (cells-drop meta 0)
+    (cells-drop setoff 0)
+    (cells-drop setpool 0)
+    (sc-fill-scx (sc-corner-bracket) hanset)
+    (while (< i n)
+      (do (let [^I32 cp (cells-at cps i)
+                ^I32 kind (bp-kind cp)
+                ^I32 target (bp-raw-pair cp)
+                ^I32 wide (sc-wide cp)
+                ^I32 off (cells-len setpool)]
+            (cells-push meta kind)
+            (cells-push meta target)
+            (cells-push meta wide)
+            (cells-push setoff off)
+            (sc-scripts cp cur)
+            (let [^I32 m (cells-len cur)
+                  ^:mut ^I32 k 0]
+              (cells-push setpool m)
+              (while (< k m)
+                (do (let [^I32 v (cells-at cur k)]
+                      (cells-push setpool v))
+                    (set k (+ k 1))))))
+          (set i (+ i 1)))))
+  (sc-itemize cps meta setoff setpool hanset cur nxt ahd brackets st runs)
+  (return 0))
+
+;; ------------------------------------------------------------- the probe
+
+(defn ^I32 sc-probe-cp [^I32 i]
+  (comment "A sweep that makes every rule do something: Latin, Han, a paren")
+  (comment "pair, Hiragana, a CJK corner bracket, a digit, a dotted circle")
+  (comment "and an udatta, the Arabic tatweel and fathatan, and a katakana.")
+  (if (== i 0) (return 65))        ; A                  Latin
+  (if (== i 1) (return 32))        ; SPACE              Common
+  (if (== i 2) (return 33836))     ; 萬                 Han
+  (if (== i 3) (return 40))        ; (                  Common, bracket
+  (if (== i 4) (return 12354))     ; HIRAGANA A         Hiragana
+  (if (== i 5) (return 41))        ; )                  Common, bracket
+  (if (== i 6) (return 12300))     ; LEFT CORNER        Common, East Asian
+  (if (== i 7) (return 22269))     ; 国                 Han
+  (if (== i 8) (return 12301))     ; RIGHT CORNER
+  (if (== i 9) (return 49))        ; 1                  Common
+  (if (== i 10) (return 9676))     ; DOTTED CIRCLE      Common
+  (if (== i 11) (return 2385))     ; UDATTA             Inherited
+  (if (== i 12) (return 1600))     ; ARABIC TATWEEL     Common
+  (if (== i 13) (return 1611))     ; ARABIC FATHATAN    Inherited
+  (if (== i 14) (return 12450))    ; KATAKANA A         Katakana
+  (return 66))                     ; B                  Latin
+
+(defn ^:pub ^I32 probe [^:mut ^Cells cps ^:mut ^Cells meta
+                        ^:mut ^Cells setoff ^:mut ^Cells setpool
+                        ^:mut ^Cells hanset ^:mut ^Cells cur
+                        ^:mut ^Cells nxt ^:mut ^Cells ahd
+                        ^:mut ^Cells brackets ^:mut ^Cells st
+                        ^:mut ^Cells runs]
+  (comment "Through the identity gate: the three table lookups over the")
+  (comment "sweep, the priority order each code point resolves to, and the")
+  (comment "runs the whole of it makes.")
+  (comment "")
+  (comment "EACH LOOP HAS ITS OWN COUNTER NAME, because Java and C# refuse a")
+  (comment "local that shadows one in a sibling scope and Go refuses a")
+  (comment "redeclared one.")
+  (let [^:mut ^I32 acc 101
+        ^:mut ^I32 a 0
+        ^:mut ^I32 b 0
+        ^:mut ^I32 c 0]
+    (cells-drop cps 0)
+    (while (< a 16)
+      (do (let [^I32 cp (sc-probe-cp a)]
+            (cells-push cps cp)
+            (set acc (+ (* acc 31) (+ (sc-script cp) 1)))
+            (set acc (+ (* acc 31) (+ (sc-ot-script cp) 1)))
+            (set acc (+ (* acc 31) (+ (sc-wide cp) 1)))
+            (sc-scripts cp cur)
+            (let [^I32 m (cells-len cur)
+                  ^:mut ^I32 k 0]
+              (set acc (+ (* acc 31) (+ m 1)))
+              (while (< k m)
+                (do (set acc (+ (* acc 31) (+ (cells-at cur k) 1)))
+                    (set k (+ k 1))))))
+          (set a (+ a 1))))
+    (sc-runs cps meta setoff setpool hanset cur nxt ahd brackets st runs)
+    (let [^I32 n (cells-len runs)]
+      (set acc (+ (* acc 31) (+ n 1)))
+      (set b 0)
+      (while (< b n)
+        (do (set acc (+ (* acc 31) (+ (cells-at runs b) 1)))
+            (set b (+ b 1)))))
+    ;; And the same text one character at a time, which must give one run
+    ;; per character or fewer -- a cheap check that the iterator is not
+    ;; carrying state it should not.
+    (set c 0)
+    (while (< c 16)
+      (do (let [^I32 cp (sc-probe-cp c)]
+            (cells-drop cps 0)
+            (cells-push cps cp)
+            (sc-runs cps meta setoff setpool hanset cur nxt ahd brackets st
+                     runs)
+            (set acc (+ (* acc 31) (+ (cells-at runs 1) 1))))
+          (set c (+ c 1))))
+    (return (+ (* acc 31) (+ (sc-range-count 0) (sx-range-count 0))))))

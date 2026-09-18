@@ -247,8 +247,9 @@ func checkTables(repo string, pass *int, note func(string)) {
 	kind := make([]int32, maxCP)
 	folded := make([]int32, maxCP)
 	pair := make([]int32, maxCP)
+	raw := make([]int32, maxCP)
 	for cp := int32(0); cp < maxCP; cp++ {
-		folded[cp], pair[cp] = cp, -1
+		folded[cp], pair[cp], raw[cp] = cp, -1, -1
 	}
 	brackets := 0
 	path = filepath.Join(repo, "test", "bidi", "BidiBrackets.txt")
@@ -272,6 +273,7 @@ func checkTables(repo string, pass *int, note func(string)) {
 		}
 		brackets++
 		kind[a], folded[a], pair[a] = k, fold(a), fold(int32(other))
+		raw[a] = int32(other)
 	}, nil)
 	if err != nil {
 		note(fmt.Sprintf("cannot read %s: %v", path, err))
@@ -285,13 +287,13 @@ func checkTables(repo string, pass *int, note func(string)) {
 	bad = 0
 	for cp := int32(0); cp < maxCP; cp++ {
 		if bidi.BpKind(cp) == kind[cp] && bidi.BpFolded(cp) == folded[cp] &&
-			bidi.BpPair(cp) == pair[cp] {
+			bidi.BpPair(cp) == pair[cp] && bidi.BpRawPair(cp) == raw[cp] {
 			*pass++
 		} else if bad++; bad <= 4 {
 			note(fmt.Sprintf(
-				"U+%04X: bracket %d/%04X/%04X, want %d/%04X/%04X", cp,
+				"U+%04X: bracket %d/%04X/%04X/%04X, want %d/%04X/%04X/%04X", cp,
 				bidi.BpKind(cp), bidi.BpFolded(cp), bidi.BpPair(cp),
-				kind[cp], folded[cp], pair[cp]))
+				bidi.BpRawPair(cp), kind[cp], folded[cp], pair[cp], raw[cp]))
 		}
 	}
 	if bad > 4 {

@@ -1027,6 +1027,16 @@
       (return -1))
     (return (bp-at 0 row 2))))
 
+(defn ^:pub ^I32 bp-raw-pair [^I32 cp]
+  (comment "`Bidi_Paired_Bracket` as the file states it, with no fold, or -1.")
+  (comment "BD16 wants the fold and nothing here does; SCRIPT ITEMIZATION")
+  (comment "wants this one, because Blink matches brackets on ICU's raw")
+  (comment "property and nome's itemizer follows Blink.")
+  (let [^I32 row (bp-find cp)]
+    (if (< row 0)
+      (return -1))
+    (return (bp-at 0 row 4))))
+
 (defn ^I32 bd-resolve-pair [^:mut ^Cells types ^Cells original ^Cells seq
                             ^I32 open ^I32 shut ^I32 m ^I32 sos ^I32 e
                             ^I32 o]

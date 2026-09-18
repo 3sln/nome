@@ -109,6 +109,14 @@ Pipeline:
 2. **Bidi** — UAX #9 resolution to levels, then reordering per line *after*
    breaking, not before.
 3. **Itemize** by script (UAX #24), by font fallback, and by style run.
+   UAX #24 defines the Script and Script_Extensions properties and then leaves
+   the procedure to the implementation — "programs must resolve any of the
+   special Script property values … based on the context of the surrounding
+   characters" is the whole of the guidance, and there is no conformance file.
+   So the script half is a port of Blink's `ScriptRunIterator`, and Chromium's
+   tests for it are the corpus. The script *numbers* are ICU's for the same
+   reason: the rule that picks between two candidates compares them as
+   integers, so a numbering of our own would give different glyphs (D288).
 4. **Shape** each run — GSUB/GPOS against the font tables. Cache aggressively;
    shaping the same run twice is the default performance bug here.
 5. **Break** into lines — UAX #14 pair table plus CSS tailoring

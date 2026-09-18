@@ -1108,7 +1108,7 @@ func bpFind(cp int32) int32 {
 	var found int32 = -1
 	for lo <= hi {
 		var mid int32 = lo + ((hi - lo) / 2)
-		var here int32 = bptable.BpRows[mid*4+0]
+		var here int32 = bptable.BpRows[mid*5+0]
 		if cp < here {
 			hi = mid - 1
 		} else if cp > here {
@@ -1228,7 +1228,7 @@ func BpKind(cp int32) int32 {
 	if row < 0 {
 		return 0
 	}
-	return bptable.BpRows[row*4+3]
+	return bptable.BpRows[row*5+3]
 }
 
 func BpFolded(cp int32) int32 {
@@ -1238,7 +1238,7 @@ func BpFolded(cp int32) int32 {
 	if row < 0 {
 		return cp
 	}
-	return bptable.BpRows[row*4+1]
+	return bptable.BpRows[row*5+1]
 }
 
 func BpPair(cp int32) int32 {
@@ -1247,7 +1247,19 @@ func BpPair(cp int32) int32 {
 	if row < 0 {
 		return -1
 	}
-	return bptable.BpRows[row*4+2]
+	return bptable.BpRows[row*5+2]
+}
+
+func BpRawPair(cp int32) int32 {
+	// `Bidi_Paired_Bracket` as the file states it, with no fold, or -1.
+	// BD16 wants the fold and nothing here does; SCRIPT ITEMIZATION
+	// wants this one, because Blink matches brackets on ICU's raw
+	// property and nome's itemizer follows Blink.
+	var row int32 = bpFind(cp)
+	if row < 0 {
+		return -1
+	}
+	return bptable.BpRows[row*5+4]
 }
 
 func bdResolvePair(types *port.Cells, original *port.Cells, seq *port.Cells, open int32, shut int32, m int32, sos int32, e int32, o int32) int32 {

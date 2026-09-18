@@ -1,0 +1,435 @@
+# Script itemization: the runs Blink's ScriptRunIterator produces.
+#
+# Ported from Chromium's script_run_iterator_test.cc. Each block is one case:
+# a `# name` line, then one line per expected RUN, `Script "text"`. The runs
+# are concatenated to make the text, and the expected limits are the running
+# totals -- so a case is read exactly as Blink's own CheckRuns reads it.
+#
+# `#mock name` blocks use Blink's MockScriptData string language instead of
+# real text, because the cases that pin the set arithmetic down cannot be
+# written with real characters. In it a character is `l`, `h` or `g` for
+# Latin, Han or Greek, `c` for Common, `i` for Inherited, `?` for Unknown,
+# `(`, `)`, `[`, `]` for brackets, and `<...>` for a character with several
+# scripts -- `<lh>` is Latin then Han, `<(lg>` an open bracket that is Latin
+# then Greek.
+#
+# Escapes in a quoted text: \t, \", \\ and \u{XXXX}.
+
+# Whitespace
+Common " \t "
+
+# Common
+Common " ... !?"
+
+# CombiningCircle
+Latin "◌́◌̀◌̈◌̂◌̄◌̊"
+
+# Latin
+Latin "latin"
+
+# Chinese
+Han "萬國碼"
+
+# UnbalancedParens1 -- a close bracket with no opener is ignored
+Han "(萬"
+Latin "a]"
+Han ")"
+
+# UnbalancedParens2 -- an unmatched opener inside a matched pair is popped
+Han "(萬"
+Latin "a["
+Han ")]"
+
+# LatinHan -- a space goes with the leading script
+Latin "Unicode "
+Han "萬國碼"
+
+# HanLatin
+Han "萬國碼 "
+Latin "Unicode"
+
+# ParenEmptyParen
+Common "()"
+
+# ParenChineseParen
+Han "(萬國碼)"
+
+# ParenLatinParen
+Latin "(Unicode)"
+
+# LatinParenChineseParen -- an open paren gets the leading script
+Latin "Unicode ("
+Han "萬國碼"
+Latin ")"
+
+# ParenChineseParenLatin -- with no leading script, the first trailing one
+Han "(萬國碼) "
+Latin "Unicode"
+
+# QuoteParenChineseParenLatinQuote
+Han "\"(萬國碼) "
+Latin "Unicode\""
+
+# CJKConsecutiveParens1
+Hiragana "「あ"
+Han "国。」"
+
+# CJKConsecutiveParens2
+Hiragana "あ「あ"
+Han "国（国）」"
+
+# CJKConsecutiveParens3
+Han "国「国"
+Hiragana "ア（"
+Latin "A"
+Hiragana "）」"
+
+# CJKConsecutiveParens4 -- CJK punctuation after non-CJK resolves to Bopomofo
+Latin "A"
+Bopomofo "「"
+Latin "A"
+Hiragana "あ（"
+Han "国）」"
+
+# CJKConsecutiveParens5
+Hiragana "「あ"
+Han "国"
+Latin "A"
+Hiragana "」"
+
+# CJKConsecutiveParens6
+Latin "A"
+Bopomofo "「"
+Latin "A"
+Hiragana "あ（"
+Han "国）"
+Latin "A"
+Bopomofo "」"
+
+# CJKConsecutiveParens7
+Hiragana "「あ"
+Han "国1」"
+
+# CJKConsecutiveParens8
+Latin "A"
+Bopomofo "「"
+Latin "A"
+Hiragana "あ（"
+Han "国）1」"
+
+# CJKConsecutiveParens9
+Hiragana "「あ"
+Han "国"
+Latin "A1"
+Hiragana "」"
+
+# CJKConsecutiveParens10
+Latin "A"
+Bopomofo "「"
+Latin "A"
+Hiragana "あ（"
+Han "国）"
+Latin "A1"
+Bopomofo "」"
+
+# CJKConsecutiveParensLatin1
+Bopomofo "「"
+Latin "A"
+Bopomofo "「"
+Latin "A"
+Bopomofo "」」"
+
+# CJKConsecutiveParensLatin2
+Bopomofo "「"
+Latin "A"
+Bopomofo "（"
+Latin "A"
+Bopomofo "）」"
+
+# CJKConsecutiveParensLatin3
+Bopomofo "「"
+Latin "A"
+Han "（国）」"
+
+# EmojiCommon -- emoji resolve to the leading script
+Han "百家姓🌱🌲🌳🌴"
+
+# UnmatchedClose -- an unmatched close brace gets the leading context
+Latin "Unicode ("
+Han "萬國碼] "
+Latin ") Unicode\""
+
+# Match32Brackets
+Han "[萬國碼 "
+Latin "Unicode (((((((((((((((((((((((((((((((!)))))))))))))))))))))))))))))))"
+Han "]"
+
+# Match32MostRecentBrackets -- beyond 32, the surrounding script wins
+Han "((([萬國碼 "
+Latin "Unicode ((((((((((((((((((((((((((((((("
+Han "萬國碼!"
+Latin ")))))))))))))))))))))))))))))))"
+Han "]"
+Latin "But )))"
+
+# LatinDottedCircleUdatta
+Latin "Latin \u{25CC}\u{0951}"
+
+# HanDottedCircleUdatta -- the udatta captures the dotted circle
+Han "萬國碼 "
+Bengali "\u{25CC}\u{0951}"
+
+# LatinTatweelFathatan
+Latin "Latin "
+Arabic "\u{0640}\u{064B}"
+
+# SyriacTatweelFathatan
+Syriac "\u{0722}\u{0640}\u{064B}"
+
+# HanUdatta -- inherited shares a run with anything that is not common
+Han "萬國碼\u{0951}"
+
+# HanSpaceUdatta -- and captures the space, which is common
+Han "萬國碼"
+Bengali " \u{0951}"
+
+# Hangul
+Hangul "키스의 고유조건은"
+
+# HiraganaMixedPunctuation
+Hiragana "いろはに.…¡ほへと"
+
+# LeadingInheritedHan
+Han "\u{0951}萬國碼"
+
+# LeadingInheritedHan2
+Han "\u{0951}\u{064B}萬國碼"
+
+# OddLatinString
+Latin "ç̈"
+
+# CommonMalayalam
+Malayalam "100-ാം"
+
+# IdeographicCommaDoesNotCountAsLatin
+Han "也："
+Latin "ABC"
+Bopomofo "、"
+Latin "DEF"
+
+#mock ExtensionsPreferLeadingContext
+Han "h<lh>"
+Latin "l"
+
+#mock ExtensionsMatchTrailingContext
+Han "h"
+Latin "<gl>l"
+
+#mock ExtensionsRetainFirstPriorityScript
+Greek "<lhg><gh><hgl>"
+
+#mock ExtensionsParens
+Greek "<gl><(lg>"
+Han "h<[hl>"
+Latin "l"
+Han "<]hl>"
+Greek "<)lg>"
+
+#mock ExtensionsParens2
+Greek "<(lhg><gh><)lhg>"
+
+#mock CommonWithPriority
+Han "<ch>"
+
+#mock CommonWithPriority2
+Latin "<ch><lh>"
+
+#mock CommonWithPriority3
+Han "<ch><cl><cg>"
+
+#mock MockHanInheritedGL
+Han "h<igl>"
+
+#mock MockHanCommonInheritedGL
+Han "h"
+Greek "c<igl>"
+
+#mock MockLeadingInherited
+Common "<igl>"
+
+#mock MockLeadingInherited2
+Common "<igl><ih>"
+
+# JapaneseMixedScript: Katakana normalises onto Hiragana, and a
+# character shared between the CJK scripts joins whichever of them
+# surrounds it.
+
+# JapaneseMixedScript1 alone
+Hiragana "あ"
+
+# JapaneseMixedScript1 hira-before
+Hiragana "かあ"
+
+# JapaneseMixedScript1 hira-after
+Hiragana "あか"
+
+# JapaneseMixedScript1 kana-before
+Hiragana "カあ"
+
+# JapaneseMixedScript1 kana-after
+Hiragana "あカ"
+
+# JapaneseMixedScript1 hira-kana
+Hiragana "かあカ"
+
+# JapaneseMixedScript1 kana-hira
+Hiragana "カあか"
+
+# JapaneseMixedScript2 alone
+Hiragana "ア"
+
+# JapaneseMixedScript2 hira-before
+Hiragana "かア"
+
+# JapaneseMixedScript2 hira-after
+Hiragana "アか"
+
+# JapaneseMixedScript2 kana-before
+Hiragana "カア"
+
+# JapaneseMixedScript2 kana-after
+Hiragana "アカ"
+
+# JapaneseMixedScript2 hira-kana
+Hiragana "かアカ"
+
+# JapaneseMixedScript2 kana-hira
+Hiragana "カアか"
+
+# JapaneseMixedScript3 alone
+Hiragana "\u{30FC}"
+
+# JapaneseMixedScript3 hira-before
+Hiragana "か\u{30FC}"
+
+# JapaneseMixedScript3 hira-after
+Hiragana "\u{30FC}か"
+
+# JapaneseMixedScript3 kana-before
+Hiragana "カ\u{30FC}"
+
+# JapaneseMixedScript3 kana-after
+Hiragana "\u{30FC}カ"
+
+# JapaneseMixedScript3 hira-kana
+Hiragana "か\u{30FC}カ"
+
+# JapaneseMixedScript3 kana-hira
+Hiragana "カ\u{30FC}か"
+
+# JapaneseMixedScript4 alone
+Han "\u{303C}"
+
+# JapaneseMixedScript4 hira-before
+Hiragana "か\u{303C}"
+
+# JapaneseMixedScript4 hira-after
+Hiragana "\u{303C}か"
+
+# JapaneseMixedScript4 kana-before
+Hiragana "カ\u{303C}"
+
+# JapaneseMixedScript4 kana-after
+Hiragana "\u{303C}カ"
+
+# JapaneseMixedScript4 hira-kana
+Hiragana "か\u{303C}カ"
+
+# JapaneseMixedScript4 kana-hira
+Hiragana "カ\u{303C}か"
+
+# JapaneseMixedScript5 alone
+Bopomofo "\u{3003}"
+
+# JapaneseMixedScript5 hira-before
+Hiragana "か\u{3003}"
+
+# JapaneseMixedScript5 hira-after
+Hiragana "\u{3003}か"
+
+# JapaneseMixedScript5 kana-before
+Hiragana "カ\u{3003}"
+
+# JapaneseMixedScript5 kana-after
+Hiragana "\u{3003}カ"
+
+# JapaneseMixedScript5 hira-kana
+Hiragana "か\u{3003}カ"
+
+# JapaneseMixedScript5 kana-hira
+Hiragana "カ\u{3003}か"
+
+# JapaneseMixedScript6 alone
+Bopomofo "\u{3001}"
+
+# JapaneseMixedScript6 hira-before
+Hiragana "か\u{3001}"
+
+# JapaneseMixedScript6 hira-after
+Hiragana "\u{3001}か"
+
+# JapaneseMixedScript6 kana-before
+Hiragana "カ\u{3001}"
+
+# JapaneseMixedScript6 kana-after
+Hiragana "\u{3001}カ"
+
+# JapaneseMixedScript6 hira-kana
+Hiragana "か\u{3001}カ"
+
+# JapaneseMixedScript6 kana-hira
+Hiragana "カ\u{3001}か"
+
+# The cases below are nome's, not Blink's: each is a mutation that survived
+# Chromium's own suite, which covers the rules it was written against rather
+# than the rules that exist.
+
+# PrimaryScriptGoesToTheFront -- U+0375 is Greek with Script_Extensions
+# Coptic and Greek. Coptic is 7 and Greek is 14, so without the rule that
+# moves a real primary script to the front of its own extensions this would
+# come out Coptic.
+Greek "\u{0375}"
+
+# PrimaryScriptGoesToTheFront2 -- U+0B83 is Tamil (35) among Kannada (21),
+# Malayalam (26) and Telugu (36).
+Tamil "\u{0B83}"
+
+# LatinIsTheLastResort -- U+02CD is Common with Script_Extensions Latin and
+# Lisu. Lowest number wins, which would be Latin at 25 against Lisu at 131 --
+# except that Latin always loses.
+Lisu "\u{02CD}"
+
+# LatinIsTheLastResort2 -- U+02D7, Latin and Thai.
+Thai "\u{02D7}"
+
+#mock IntersectionKeepsOnlyWhatBothHave
+Greek "<lhg><gh><lg>"
+Han "h"
+
+#mock ACloserMatchesTheNewestOpener
+Han "h("
+Latin "l("
+Greek "g"
+Latin ")"
+
+#mock TheMatchedOpenerStaysOnTheStack
+Han "h("
+Latin "l"
+Han ")"
+Greek "g"
+Han ")"
+
+# CommonWithOneExtensionStillMatchesAnything -- U+16EB is Common with
+# Script_Extensions Runic. Keeping Common at the front of its list is what
+# lets it join a run of anything; it says what it prefers without insisting.
+Latin "A\u{16EB}A"

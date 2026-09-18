@@ -1031,7 +1031,7 @@ pub(crate) fn bp_find(cp: i32) -> i32 {
     let mut found: i32 = -1;
     while lo <= hi {
         let mid: i32 = lo + ((hi - lo) / 2);
-        let here: i32 = BP_ROWS[(mid * 4 + 0) as usize];
+        let here: i32 = BP_ROWS[(mid * 5 + 0) as usize];
         if cp < here {
             hi = mid - 1;
         } else if cp > here {
@@ -1145,7 +1145,7 @@ pub fn bp_kind(cp: i32) -> i32 {
     if row < 0 {
         return 0;
     }
-    return BP_ROWS[(row * 4 + 3) as usize];
+    return BP_ROWS[(row * 5 + 3) as usize];
 }
 pub fn bp_folded(cp: i32) -> i32 {
     // The code point with its canonical equivalent folded in, so that
@@ -1154,7 +1154,7 @@ pub fn bp_folded(cp: i32) -> i32 {
     if row < 0 {
         return cp;
     }
-    return BP_ROWS[(row * 4 + 1) as usize];
+    return BP_ROWS[(row * 5 + 1) as usize];
 }
 pub fn bp_pair(cp: i32) -> i32 {
     // The folded code point this bracket pairs with, or -1.
@@ -1162,7 +1162,18 @@ pub fn bp_pair(cp: i32) -> i32 {
     if row < 0 {
         return -1;
     }
-    return BP_ROWS[(row * 4 + 2) as usize];
+    return BP_ROWS[(row * 5 + 2) as usize];
+}
+pub fn bp_raw_pair(cp: i32) -> i32 {
+    // `Bidi_Paired_Bracket` as the file states it, with no fold, or -1.
+    // BD16 wants the fold and nothing here does; SCRIPT ITEMIZATION
+    // wants this one, because Blink matches brackets on ICU's raw
+    // property and nome's itemizer follows Blink.
+    let row: i32 = bp_find(cp);
+    if row < 0 {
+        return -1;
+    }
+    return BP_ROWS[(row * 5 + 4) as usize];
 }
 pub(crate) fn bd_resolve_pair(mut types: &mut crate::port::Cells, original: &mut crate::port::Cells, seq: &mut crate::port::Cells, open: i32, shut: i32, m: i32, sos: i32, e: i32, o: i32) -> i32 {
     // N0 for one pair, in the logical order of the OPENING brackets --

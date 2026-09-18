@@ -1032,7 +1032,7 @@ public final class Bidi {
         int found = -1;
         while (lo <= hi) {
             int mid = lo + ((hi - lo) / 2);
-            int here = Bptable.BP_ROWS[mid * 4 + 0];
+            int here = Bptable.BP_ROWS[mid * 5 + 0];
             if (cp < here) {
                 hi = mid - 1;
             } else if (cp > here) {
@@ -1146,7 +1146,7 @@ public final class Bidi {
         if (row < 0) {
             return 0;
         }
-        return Bptable.BP_ROWS[row * 4 + 3];
+        return Bptable.BP_ROWS[row * 5 + 3];
     }
     public static int bpFolded(int cp) {
         // The code point with its canonical equivalent folded in, so that
@@ -1155,7 +1155,7 @@ public final class Bidi {
         if (row < 0) {
             return cp;
         }
-        return Bptable.BP_ROWS[row * 4 + 1];
+        return Bptable.BP_ROWS[row * 5 + 1];
     }
     public static int bpPair(int cp) {
         // The folded code point this bracket pairs with, or -1.
@@ -1163,7 +1163,18 @@ public final class Bidi {
         if (row < 0) {
             return -1;
         }
-        return Bptable.BP_ROWS[row * 4 + 2];
+        return Bptable.BP_ROWS[row * 5 + 2];
+    }
+    public static int bpRawPair(int cp) {
+        // `Bidi_Paired_Bracket` as the file states it, with no fold, or -1.
+        // BD16 wants the fold and nothing here does; SCRIPT ITEMIZATION
+        // wants this one, because Blink matches brackets on ICU's raw
+        // property and nome's itemizer follows Blink.
+        int row = bpFind(cp);
+        if (row < 0) {
+            return -1;
+        }
+        return Bptable.BP_ROWS[row * 5 + 4];
     }
     public static int bdResolvePair(nome.Port.Cells types, nome.Port.Cells original, nome.Port.Cells seq, int open, int shut, int m, int sos, int e, int o) {
         // N0 for one pair, in the logical order of the OPENING brackets --

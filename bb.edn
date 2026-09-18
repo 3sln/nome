@@ -71,6 +71,8 @@
 
   bidi {:doc "Does nome resolve bidirectional text the way UAX 9 says?"
         :task (apply shell "kin/scripts/bidi" (concat *command-line-args* ["" ""]))}
+  script {:doc "Does nome cut text into script runs the way Blink does?"
+          :task (apply shell "kin/scripts/script" (concat *command-line-args* ["" ""]))}
   identity {:doc "Do Rust and Go produce byte-identical Documents?"
             :task (apply shell "kin/scripts/identity" *command-line-args*)}
   engine {:doc "Does the embedder-facing API do what SPEC 8 says?"
