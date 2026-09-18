@@ -2249,12 +2249,26 @@ live with it.
     - [ ] **The portable `Font` record** the resource table carries — this is
       the reading, not yet the thing that travels. P2.22's serialization is
       where its shape gets decided.
-  - [ ] **Joining the metrics to `cssvalues/ctx-fill`**, whose `cap` and `lh`
-    parameters exist precisely because there were no font metrics to derive
-    them from. `cap-height` now answers, and `ex`/`ch`/`ic` could come from
-    the font rather than from CSS Values 4's fallbacks — which is a CHANGE IN
-    ANSWER, not just a fill-in, so it wants its own corpus rows before it
-    lands.
+  - [x] **Joining the metrics to the length context.** `kin/fontctx.kin`,
+    covered by `bb absolute` — 41 of 41. A separate module because it is the
+    only edge between `nome.metrics` and `nome.cssvalues`, and making either
+    require the other would drag a table directory into the value layer or
+    the whole grammar into the font layer. See D219.
+    - [x] **Every fallback is keyed off a metric of ZERO**, so "no font" is
+      not a special case in the code — it is the same rule with nothing to
+      read, and a font with `sCapHeight` but no `sxHeight` gets the real
+      number for one and the ratio for the other. Which is what the spec
+      describes: per metric, not per font.
+    - [x] **`fc-fill` takes TWO fonts**, the element's and the root's,
+      because `rex` is the root's x-height measured in the ROOT'S FACE and
+      not the element's metrics at the root's size.
+    - [x] **Glyph 0 reads as ABSENT** — a bug the corpus caught. `cmap`
+      answers 0 for a character the font lacks, and 0 is `.notdef`, which
+      has a real advance; taking it made `ic` in a Latin font 15px where CSS
+      says 20px.
+    - [ ] **Choosing** a font. One face is loaded for every element in
+      `bb absolute`; `font-family` matching and the font set closure are
+      P2.20's and P2.21a's, and the gate says it is a placeholder.
 - [ ] **P2.21a — `@font-face` and webfont loading.** `src` descriptor lists with
   fallback, `format()`/`tech()` pruning before fetch, `local()` to `FontSource`
   and `url()` to `Resource` — so a webfont may use **any registered scheme**
@@ -2590,6 +2604,7 @@ would rather kin stayed still).
 | [ ] | D216 | An at-rule condition MARKS its subtree rather than pruning it, because SPEC §5.3 rule 7 caches the PARSED sheet and a medium is not a property of a sheet | Unlinking a false at-rule's subtree from the rule tree is the obvious implementation and needs nothing downstream told. It bakes one medium's answer into an arena that rule 7 says is shared -- the same parsed stylesheet is asked about a page and a screen, and a print engine renders both. So `cd-mark` writes one cell per rule and `cc-collect` reads it, which costs a cell per rule per medium and keeps the sheet a sheet. THE MARK PROPAGATES DOWN IN ONE COMPARISON because the walk is in document order: a parent is always marked before its children, so a child reads its parent's answer instead of walking up. And `@container` is deliberately NOT evaluated -- its condition needs layout, and answering `false` would silently drop content that belongs on the page, where leaving it in shows too much rather than too little. An unmarked rule applies, so a caller that passes an empty arena gets everything, which is the same direction |
 | [ ] | D217 | The document base is LOCATED in kin and RESOLVED through the URL parser, and an unparsable `<base href>` is ignored | HTML's rule is one sentence with two halves that are each easy to drop: the FIRST `<base>` element THAT HAS an `href`. Dropping the first half makes a later `<base>` win; dropping the second makes `<base target=_blank>` set an empty base and block the real one. Both are single rows in the corpus and both mutations were seen red. The walk is the LIGHT TREE ONLY -- a `<base>` in a shadow root is in a different tree, which is why this is not `expand`'s boundary-crossing walk. AND AN UNPARSABLE HREF IS IGNORED rather than used: the branch is nearly unreachable, because once there is a base almost any string parses as a relative path and the corpus needed a malformed host to reach it at all -- but what it guards against is one bad attribute turning EVERY url in the document wrong, which is not a failure a print engine may have |
 | [ ] | D218 | Font metrics stay in FONT UNITS, and WHICH ASCENDER is a bit in `OS/2` rather than a choice | Converting to pixels in the font layer would mean choosing a rounding, and SPEC §7 says rounding happens in one named place -- the consumer that has the font size is the only one that can name it, so `metrics` answers the table's own numbers and nothing else. AND THE ASCENDER IS NOT ONE NUMBER: a font carries `hhea`'s and `OS/2`'s `sTypo*`, and Liberation Sans Bold says 1854 in one and 1491 in the other. `fsSelection` bit 7, `USE_TYPO_METRICS`, is the designer saying which they meant; HarfBuzz and every browser read it, and a parser that picked one unconditionally would be right about half the fonts in the world without knowing which half. THE ORACLE IS RUN, NOT TRANSCRIBED -- `hb-info` is invoked by the gate, so the comparison is live and a HarfBuzz that disagreed would fail rather than go unnoticed; the fields it does not report are checked against a second reader in the harness, which is weaker and is recorded as weaker |
+| [ ] | D219 | The font-to-length-context join is ITS OWN MODULE, and every CSS fallback is keyed off a metric of ZERO | `nome.metrics` reads sfnt tables and `nome.cssvalues` reads CSS values; neither has any other reason to know the other exists, and making one require the other would drag a font's table directory into the value layer or the whole grammar into the font layer. `nome.fontctx` is the edge, and it is forty lines. WHAT IT BUYS BESIDES SEPARATION is that CSS Values 4's fallbacks stay in one place and apply PER METRIC: the spec states half an em for `ex` and `ch` and one em for `ic` for exactly the case where the metric cannot be determined, so keying off zero means a font missing `sxHeight` but carrying `sCapHeight` gets the ratio for one and the real number for the other, and a caller with no font at all passes an unfilled arena and gets the old behaviour without any branch saying so. `cap` and `lh` have no ratio to fall back to -- the spec gives `cap` the font's ASCENT and `lh` is a cascade answer -- so with no font they are zero, which is visibly wrong rather than invisibly guessed |
 | [ ] | D126 | The flattened tree answers a node's CHILDREN, not its successor | A flattened `next sibling` would have to know how the node was reached -- as a slot's assignment or as a plain child -- and there is nowhere to keep that. Children at a time needs no memory of the walk, and it is the shape layout wants: a box tree is built from a node's children |
 | [ ] | D125 | A slot's assignment is stored ONE WAY and derived the other | `slotof[n]` is the slot a node went to; a slot's list is the host's children whose `slotof` is that slot, in tree order. Storing the list as well would be storing the same fact twice, and two copies of a fact are a chance for them to disagree -- which is the bug an arena is supposed to make impossible |
 | [ ] | D124 | A pipeline's exit status is the gate, and reading its tail is not | The identity gate had been failing on the Rust arm for a commit, because `check … \| tail -3` shows three of four targets and the pipeline's status is `tail`'s. The rule is to read what the gate RETURNS; a gate whose output is skimmed is a gate that has been turned off |

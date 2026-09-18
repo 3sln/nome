@@ -317,6 +317,88 @@ func GlyphCount(b []byte) int32 {
 	return port.BlobU16(b, m+4)
 }
 
+func FmSize() int32 {
+	return 8
+}
+
+func FmUpem() int32 {
+	return 0
+}
+
+func FmAscender() int32 {
+	return 1
+}
+
+func FmDescender() int32 {
+	return 2
+}
+
+func FmLineGap() int32 {
+	return 3
+}
+
+func FmXHeight() int32 {
+	return 4
+}
+
+func FmCapHeight() int32 {
+	return 5
+}
+
+func FmZeroAdvance() int32 {
+	return 6
+}
+
+func FmIcAdvance() int32 {
+	return 7
+}
+
+func FmRead(fm *port.Cells, b []byte, zeroGlyph int32, icGlyph int32) int32 {
+	// Every metric a length context wants, in FONT units. The two
+	// glyph ids are the caller's because finding them is `cmap`'s
+	// job, not this module's -- and a caller that has no `cmap` passes
+	// -1 and gets zeroes, which the context turns into CSS's stated
+	// fallbacks.
+	//
+	// GLYPH 0 COUNTS AS ABSENT, and that is not a convenience. `cmap`
+	// answers 0 for a character the font does not have, and 0 is
+	// `.notdef` -- which has a real advance, usually the width of the
+	// missing-glyph box. Taking it would make `ic` in a Latin font the
+	// width of a box rather than one em, which is what this answered
+	// before the corpus caught it: 15px where CSS says 20.
+	port.CellsDrop(fm, 0)
+	port.CellsPush(fm, UnitsPerEm(b))
+	port.CellsPush(fm, Ascender(b))
+	port.CellsPush(fm, Descender(b))
+	port.CellsPush(fm, LineGap(b))
+	port.CellsPush(fm, XHeight(b))
+	port.CellsPush(fm, CapHeight(b))
+	if zeroGlyph <= 0 {
+		port.CellsPush(fm, 0)
+	} else {
+		port.CellsPush(fm, Advance(b, zeroGlyph))
+	}
+	if icGlyph <= 0 {
+		port.CellsPush(fm, 0)
+	} else {
+		port.CellsPush(fm, Advance(b, icGlyph))
+	}
+	return FmSize()
+}
+
+func FmAt(fm *port.Cells, f int32) int32 {
+	// One metric, or 0 for an arena that was never filled -- which is
+	// what a caller with no font has, and 0 is what every fallback
+	// below keys off.
+	if f < 0 {
+		return 0
+	}
+	if f >= port.CellsLen(fm) {
+		return 0
+	}
+	return port.CellsAt(fm, f)
+}
+
 func Probe(b []byte) int32 {
 	// Through the identity gate: every scalar, and four advances.
 	//

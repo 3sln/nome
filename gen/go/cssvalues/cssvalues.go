@@ -439,7 +439,7 @@ func fracMulDiv(r int32, b int32, d int32) int32 {
 	return ((x / d) * 1000) + RoundDiv(((x%d)*1000)+(rl*b), d)
 }
 
-func mulDiv(a int32, b int32, d int32) int32 {
+func MulDiv(a int32, b int32, d int32) int32 {
 	// `a * b / d`, rounded, exact, for nonnegative operands.
 	//
 	// SPLIT ON THE DIVISOR FIRST: `a/d` times `b` is the part that
@@ -483,9 +483,9 @@ func signedMulDiv(v int32, b int32, d int32) int32 {
 	// `mul-div` with a sign, which it cannot have: its split on the
 	// divisor is a statement about magnitudes.
 	if v < 0 {
-		return 0 - mulDiv(0-v, b, d)
+		return 0 - MulDiv(0-v, b, d)
 	}
-	return mulDiv(v, b, d)
+	return MulDiv(v, b, d)
 }
 
 func AngleOf(kind int32, v int32) int32 {
@@ -589,7 +589,7 @@ func LengthPx(b []byte, at int32, span int32, rnum int32, rden int32) int32 {
 			}
 		}
 	}
-	return clampPx(sign * scaleBy(mulDiv((whole*den)+num, PxOne()*rnum, den*rden), exponentOf(b, at, end)))
+	return clampPx(sign * scaleBy(MulDiv((whole*den)+num, PxOne()*rnum, den*rden), exponentOf(b, at, end)))
 }
 
 func unitLen(b []byte, at int32, end int32) int32 {
@@ -1946,9 +1946,9 @@ func runMath(prog *port.Cells, ops *port.Cells, b []byte, toks *port.Cells, from
 func mulDivSigned(a int32, b int32, d int32) int32 {
 	// `mul-div` with signs, which its base-thousand split cannot hold.
 	if a < 0 {
-		return 0 - mulDiv(0-a, b, d)
+		return 0 - MulDiv(0-a, b, d)
 	}
-	return mulDiv(a, b, d)
+	return MulDiv(a, b, d)
 }
 
 func DivOne(a int32, b int32) int32 {

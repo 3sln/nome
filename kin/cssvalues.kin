@@ -444,7 +444,7 @@
     (return (+ (* (quot x d) 1000)
                (round-div (+ (* (rem x d) 1000) (* rl b)) d)))))
 
-(defn ^I32 mul-div [^I32 a ^I32 b ^I32 d]
+(defn ^:pub ^I32 mul-div [^I32 a ^I32 b ^I32 d]
   (comment "`a * b / d`, rounded, exact, for nonnegative operands.")
   (comment "")
   (comment "SPLIT ON THE DIVISOR FIRST: `a/d` times `b` is the part that")

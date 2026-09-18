@@ -276,6 +276,77 @@ pub fn glyph_count(b: &[u8]) -> i32 {
     }
     return crate::port::blob_u16(b, m + 4);
 }
+pub fn fm_size() -> i32 {
+    return 8;
+}
+pub fn fm_upem() -> i32 {
+    return 0;
+}
+pub fn fm_ascender() -> i32 {
+    return 1;
+}
+pub fn fm_descender() -> i32 {
+    return 2;
+}
+pub fn fm_line_gap() -> i32 {
+    return 3;
+}
+pub fn fm_x_height() -> i32 {
+    return 4;
+}
+pub fn fm_cap_height() -> i32 {
+    return 5;
+}
+pub fn fm_zero_advance() -> i32 {
+    return 6;
+}
+pub fn fm_ic_advance() -> i32 {
+    return 7;
+}
+pub fn fm_read(mut fm: &mut crate::port::Cells, b: &[u8], zero_glyph: i32, ic_glyph: i32) -> i32 {
+    // Every metric a length context wants, in FONT units. The two
+    // glyph ids are the caller's because finding them is `cmap`'s
+    // job, not this module's -- and a caller that has no `cmap` passes
+    // -1 and gets zeroes, which the context turns into CSS's stated
+    // fallbacks.
+    // 
+    // GLYPH 0 COUNTS AS ABSENT, and that is not a convenience. `cmap`
+    // answers 0 for a character the font does not have, and 0 is
+    // `.notdef` -- which has a real advance, usually the width of the
+    // missing-glyph box. Taking it would make `ic` in a Latin font the
+    // width of a box rather than one em, which is what this answered
+    // before the corpus caught it: 15px where CSS says 20.
+    crate::port::cells_drop(fm, 0);
+    crate::port::cells_push(fm, units_per_em(b));
+    crate::port::cells_push(fm, ascender(b));
+    crate::port::cells_push(fm, descender(b));
+    crate::port::cells_push(fm, line_gap(b));
+    crate::port::cells_push(fm, x_height(b));
+    crate::port::cells_push(fm, cap_height(b));
+    if zero_glyph <= 0 {
+        crate::port::cells_push(fm, 0);
+    } else {
+        crate::port::cells_push(fm, advance(b, zero_glyph));
+    }
+    if ic_glyph <= 0 {
+        crate::port::cells_push(fm, 0);
+    } else {
+        crate::port::cells_push(fm, advance(b, ic_glyph));
+    }
+    return fm_size();
+}
+pub fn fm_at(fm: &mut crate::port::Cells, f: i32) -> i32 {
+    // One metric, or 0 for an arena that was never filled -- which is
+    // what a caller with no font has, and 0 is what every fallback
+    // below keys off.
+    if f < 0 {
+        return 0;
+    }
+    if f >= crate::port::cells_len(fm) {
+        return 0;
+    }
+    return crate::port::cells_at(fm, f);
+}
 pub fn probe(b: &[u8]) -> i32 {
     // Through the identity gate: every scalar, and four advances.
     // 

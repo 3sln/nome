@@ -278,6 +278,77 @@ public static class Metrics {
         }
         return nome.Port.BlobU16(b, m + 4);
     }
+    public static int FmSize() {
+        return 8;
+    }
+    public static int FmUpem() {
+        return 0;
+    }
+    public static int FmAscender() {
+        return 1;
+    }
+    public static int FmDescender() {
+        return 2;
+    }
+    public static int FmLineGap() {
+        return 3;
+    }
+    public static int FmXHeight() {
+        return 4;
+    }
+    public static int FmCapHeight() {
+        return 5;
+    }
+    public static int FmZeroAdvance() {
+        return 6;
+    }
+    public static int FmIcAdvance() {
+        return 7;
+    }
+    public static int FmRead(nome.Port.Cells fm, byte[] b, int zeroGlyph, int icGlyph) {
+        // Every metric a length context wants, in FONT units. The two
+        // glyph ids are the caller's because finding them is `cmap`'s
+        // job, not this module's -- and a caller that has no `cmap` passes
+        // -1 and gets zeroes, which the context turns into CSS's stated
+        // fallbacks.
+        // 
+        // GLYPH 0 COUNTS AS ABSENT, and that is not a convenience. `cmap`
+        // answers 0 for a character the font does not have, and 0 is
+        // `.notdef` -- which has a real advance, usually the width of the
+        // missing-glyph box. Taking it would make `ic` in a Latin font the
+        // width of a box rather than one em, which is what this answered
+        // before the corpus caught it: 15px where CSS says 20.
+        nome.Port.CellsDrop(fm, 0);
+        nome.Port.CellsPush(fm, UnitsPerEm(b));
+        nome.Port.CellsPush(fm, Ascender(b));
+        nome.Port.CellsPush(fm, Descender(b));
+        nome.Port.CellsPush(fm, LineGap(b));
+        nome.Port.CellsPush(fm, XHeight(b));
+        nome.Port.CellsPush(fm, CapHeight(b));
+        if (zeroGlyph <= 0) {
+            nome.Port.CellsPush(fm, 0);
+        } else {
+            nome.Port.CellsPush(fm, Advance(b, zeroGlyph));
+        }
+        if (icGlyph <= 0) {
+            nome.Port.CellsPush(fm, 0);
+        } else {
+            nome.Port.CellsPush(fm, Advance(b, icGlyph));
+        }
+        return FmSize();
+    }
+    public static int FmAt(nome.Port.Cells fm, int f) {
+        // One metric, or 0 for an arena that was never filled -- which is
+        // what a caller with no font has, and 0 is what every fallback
+        // below keys off.
+        if (f < 0) {
+            return 0;
+        }
+        if (f >= nome.Port.CellsLen(fm)) {
+            return 0;
+        }
+        return nome.Port.CellsAt(fm, f);
+    }
     public static int Probe(byte[] b) {
         // Through the identity gate: every scalar, and four advances.
         // 

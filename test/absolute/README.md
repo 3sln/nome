@@ -16,7 +16,7 @@ here as the wrong number.
   "on": "c", "vw": 51200, "vh": 38400, "want": { "width": "40.000px" } }
 ```
 
-`bb absolute` exits non-zero on any failure. 30 cases, 33 assertions.
+`bb absolute` exits non-zero on any failure. 38 cases, 41 assertions.
 
 The viewport is in **1/64 of a pixel**, which is the engine's unit throughout,
 so `51200` is 800px. Answers are printed to three decimal places — enough to
@@ -30,19 +30,43 @@ and `a point is four thirds of a pixel` — the last printing `1.328px`, which i
 85/64 rather than 85.33/64, because the unit is a sixty-fourth and the gate
 says so rather than hiding it.
 
-## The font-relative units, and the three with a stated fallback
+## The font-relative units, measured in a real font
 
-`ex is half an em when there is no font to ask`, `ch is half an em for the same
-reason` and `ic is one em for the same reason`. Those three ratios are not
-guesses: CSS Values 4 states each of them for exactly the case where there is
-no font to measure, and `cssvalues/ctx-fill` derives them so that every caller
-derives them identically.
+The bundled Liberation Sans Bold is loaded and every element measures in it.
+Nothing here picks a font — there is no `font-family` matching and no font set
+closure — so this is honestly a placeholder for P2.21a, and it is enough to
+make `ex`, `ch`, `cap` and `lh` mean something.
 
-`cap` and `lh` are **not** derived, and that is the difference worth noting.
-The spec's fallback for `cap` is the font's *ascent*, which is a metric rather
-than a ratio, and `lh` is the computed `line-height`, which is a cascade
-answer. Both are parameters; a caller with neither passes zero and gets a
-visibly wrong answer rather than an invisibly guessed one.
+| case | what it says |
+| --- | --- |
+| `ex is the font's x-height` | `sxHeight` 1082 at 20px is `10.562px` |
+| `ch is the advance of the font's zero` | 1139 units, `11.125px` |
+| `cap is the font's cap height` | `sCapHeight` 1409, `13.765px` |
+| `lh is the font's own idea of a line` | ascent − descent + gap, `23.000px` |
+| `rem is the root's font, not the element's` | measured at the root's size, in the root's face |
+
+CSS Values 4 states a fallback for three of these — half an em for `ex` and
+`ch`, one em for `ic` — and it states them for exactly one case: when the
+metric *cannot be determined*. Five rows marked `"nofont": true` are that case,
+and they exist because otherwise the ratios would never be exercised again:
+
+| case | what it says |
+| --- | --- |
+| `with no font ex is half an em` | and `ch` likewise, and `ic` is one em |
+| `with no font cap is zero, because it has no ratio to fall back to` | the spec's fallback for `cap` is the font's *ascent*, which is a metric and not a ratio |
+| `and lh is zero for the same reason` | `lh` is the computed `line-height`, which no ratio supplies either |
+
+The fallbacks are applied **per metric**, keyed off a metric of zero, which is
+what the spec describes: a font that has `sCapHeight` but no `sxHeight` gets
+the real number for one and the ratio for the other. An unfilled arena makes
+every metric zero, so "no font" is not a special case in the code — it is the
+same rule with nothing to read.
+
+`ic falls back to one em when the font has no water ideograph` is the row that
+found a bug. `cmap` answers **glyph 0** for a character a font does not have,
+and glyph 0 is `.notdef`, which has a real advance — usually the width of the
+missing-glyph box. Taking it made `ic` in a Latin font `15px` where CSS says
+`20px`. Glyph 0 now reads as absent.
 
 ## Font size comes first, and it comes top-down
 
@@ -121,5 +145,7 @@ than a length and this gate deliberately does not pretend otherwise.
   as computable when a basis is supplied, which is the used-value question
   asked early; it is the right number for the wrong stage, and the stage
   boundary is P2.20's.
-- **Font metrics**, so `cap` and `lh` are zero and anything measured in them
-  is zero.
+- **Choosing** a font. One face is loaded for every element; `font-family`
+  matching and the font set closure are P2.20's and P2.21a's.
+- **Vertical metrics**, so `ic` uses the horizontal advance of the water
+  ideograph and there is no `vhea` to ask.

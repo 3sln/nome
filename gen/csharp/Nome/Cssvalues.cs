@@ -388,7 +388,7 @@ public static class Cssvalues {
         int x = rh * b;
         return ((x / d) * 1000) + RoundDiv(((x % d) * 1000) + (rl * b), d);
     }
-    internal static int MulDiv(int a, int b, int d) {
+    public static int MulDiv(int a, int b, int d) {
         // `a * b / d`, rounded, exact, for nonnegative operands.
         // 
         // SPLIT ON THE DIVISOR FIRST: `a/d` times `b` is the part that

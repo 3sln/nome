@@ -31,7 +31,10 @@ import (
 	"nome/csstokens"
 	"nome/cssvalues"
 	"nome/conds"
+	"nome/cmap"
 	"nome/dom"
+	"nome/fontctx"
+	"nome/metrics"
 	"nome/layers"
 	"nome/media"
 	"nome/port"
@@ -53,6 +56,10 @@ type corpus struct {
 			Ctx    int32  `json:"ctx"`
 		} `json:"sheets"`
 		On    string            `json:"on"`
+		// NO FONT, so that the fallback path has rows of its own. Without
+		// it every row measures in the bundled face and CSS Values 4's
+		// stated ratios are never exercised.
+		NoFont bool             `json:"nofont"`
 		Vw    int32             `json:"vw"`
 		Vh    int32             `json:"vh"`
 		Basis int32             `json:"basis"`
@@ -175,6 +182,7 @@ func main() {
 		fmt.Println("  SKIP absolute.json unreadable")
 		return
 	}
+	loadFont(dir)
 	pass, fail := 0, 0
 	for _, cs := range c.Cases {
 		if filter != "" && !strings.Contains(cs.Name, filter) {
@@ -322,8 +330,15 @@ func main() {
 		// only has to be asked.
 		ctxOf := func(e int32) *port.Cells {
 			c := port.NewCells()
-			cssvalues.CtxFill(c, fontOf[e], rootPx, 0, 0, 0, 0,
-				cs.Vw, cs.Vh, 0)
+			// THE FONT'S OWN METRICS when there is a font, and CSS Values 4's
+			// fallbacks per metric when there is not -- `fontctx/fc-fill`
+			// keys off a metric of zero, so an unread arena gives exactly the
+			// behaviour `ctx-fill` gave before it existed.
+			fm := theMetrics
+			if cs.NoFont {
+				fm = port.NewCells()
+			}
+			fontctx.FcFill(c, fm, fm, fontOf[e], rootPx, cs.Vw, cs.Vh, 0)
 			if cs.Basis != 0 {
 				port.CellsSet(c, cssvalues.CxBasis(), cs.Basis)
 				port.CellsSet(c, cssvalues.CxBasisOk(), 1)
@@ -415,6 +430,26 @@ func lengthContext() *port.Cells {
 	c := port.NewCells()
 	cssvalues.CtxFill(c, 16*64, 16*64, 0, 0, 0, 0, 0, 0, 0)
 	return c
+}
+
+// theFont is the bundled face, read once. Nothing here picks a font -- there
+// is no `font-family` matching yet and no font set closure -- so every element
+// measures in the same one, which is enough to make `ex`, `ch`, `cap` and `lh`
+// mean something and is honest about being a placeholder for P2.21a.
+var theFont []byte
+var theMetrics = port.NewCells()
+
+func loadFont(dir string) {
+	b, err := os.ReadFile(filepath.Join(dir, "..", "fonts",
+		"LiberationSansBold.ttf"))
+	if err != nil {
+		return
+	}
+	theFont = b
+	// THE TWO GLYPH IDS COME FROM `cmap`, because a `ch` is the advance of
+	// the glyph the font maps `0` to and an `ic` is the one it maps the water
+	// ideograph to -- neither is a table lookup by name.
+	metrics.FmRead(theMetrics, b, cmap.GlyphFor(b, '0'), cmap.GlyphFor(b, 0x6C34))
 }
 
 // mark is `nome.conds` with its dozen scratch arenas supplied.

@@ -1,0 +1,133 @@
+;; P2.21: a length context built from a FONT rather than from a guess.
+;;
+;; `cssvalues/ctx-fill` derives `ex`, `ch` and `ic` from the font size, using
+;; the ratios CSS Values 4 states -- and it states them for exactly one case:
+;; when the metric "cannot be determined". It can be determined now, so this
+;; is the door that determines it.
+;;
+;; A SEPARATE MODULE BECAUSE IT IS THE ONLY EDGE BETWEEN THEM. `nome.metrics`
+;; reads sfnt tables and `nome.cssvalues` reads CSS values; neither has any
+;; other reason to know the other exists, and making one require the other
+;; would drag a font's table directory into the value layer or the whole
+;; grammar into the font layer. This file is the join, and it is forty lines.
+;;
+;; EVERY FALLBACK IS STILL IN ONE PLACE -- here, keyed off a metric of zero.
+;; A caller with no font passes an unfilled arena, every metric reads 0, and
+;; every fallback applies; a caller with a font that happens to lack `sxHeight`
+;; gets the fallback for that one and the real number for the rest. Which is
+;; the behaviour the spec describes, per metric rather than per font.
+(ns nome.fontctx
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.port :refer [cells-at cells-set]]
+            [nome.metrics :refer [fm-at fm-upem fm-ascender fm-descender
+                                  fm-line-gap fm-x-height fm-cap-height
+                                  fm-zero-advance fm-ic-advance]]
+            [nome.cssvalues :refer [ctx-fill mul-div cx-ex cx-rex cx-ch cx-rch
+                                    cx-cap cx-rcap cx-ic cx-ric cx-lh cx-rlh]]
+            [kin.lang :refer [defn declarefn return let set while if comment do
+                              + - * < > <= >= == != quot]]))
+
+(declarefn scaled)
+(declarefn or-half)
+(declarefn or-full)
+(declarefn or-else)
+(declarefn line-of)
+
+(defn ^I32 scaled [^Cells fm ^I32 field ^I32 size]
+  (comment "One metric in 1/64 of a pixel: the font's number times the font")
+  (comment "size over the em square. 0 when the font has no such metric, or")
+  (comment "no em square to divide by -- which is what every fallback below")
+  (comment "keys off.")
+  (comment "")
+  (comment "`mul-div` RATHER THAN A MULTIPLY: an ascender of 1854 times a")
+  (comment "200px font size in 1/64ths is 23,731,200, which fits, and a")
+  (comment "1000px one does not. Splitting on the divisor first makes the")
+  (comment "overflow unreachable instead of unlikely.")
+  (let [^I32 upem (fm-at fm (fm-upem))
+        ^I32 v (fm-at fm field)]
+    (if (<= upem 0)
+      (return 0))
+    (if (< v 0)
+      (return (- 0 (mul-div (- 0 v) size upem))))
+    (return (mul-div v size upem))))
+
+(defn ^:pub ^I32 fc-fill [^:mut ^Cells ctx ^Cells fm ^Cells rfm ^I32 font
+                          ^I32 root ^I32 vw ^I32 vh ^I32 vertical]
+  (comment "A length context from two fonts: the element's and the root's.")
+  (comment "")
+  (comment "TWO, BECAUSE `rem` AND `rex` ARE THE ROOT'S. They are not the")
+  (comment "element's metrics at the root's size -- a document whose root is")
+  (comment "a serif and whose paragraph is a sans has two x-heights, and")
+  (comment "`ex` and `rex` are each measured in their own face. A caller")
+  (comment "with one font passes it twice and loses nothing.")
+  (comment "")
+  (comment "THE FALLBACKS ARE CSS VALUES 4'S, applied per metric: half an em")
+  (comment "for `ex` and `ch`, one em for `ic`, and THE FONT'S ASCENT for")
+  (comment "`cap` -- which is the one that is not a ratio, and the reason")
+  (comment "`ctx-fill` could not derive it and had to be handed it.")
+  (ctx-fill ctx font root 0 0 0 0 vw vh vertical)
+  (cells-set ctx (cx-ex) (or-half (scaled fm (fm-x-height) font) font))
+  (cells-set ctx (cx-rex) (or-half (scaled rfm (fm-x-height) root) root))
+  (cells-set ctx (cx-ch) (or-half (scaled fm (fm-zero-advance) font) font))
+  (cells-set ctx (cx-rch) (or-half (scaled rfm (fm-zero-advance) root) root))
+  (cells-set ctx (cx-ic) (or-full (scaled fm (fm-ic-advance) font) font))
+  (cells-set ctx (cx-ric) (or-full (scaled rfm (fm-ic-advance) root) root))
+  (cells-set ctx (cx-cap)
+             (or-else (scaled fm (fm-cap-height) font)
+                      (scaled fm (fm-ascender) font)))
+  (cells-set ctx (cx-rcap)
+             (or-else (scaled rfm (fm-cap-height) root)
+                      (scaled rfm (fm-ascender) root)))
+  (cells-set ctx (cx-lh) (line-of fm font))
+  (cells-set ctx (cx-rlh) (line-of rfm root))
+  (return 0))
+
+(defn ^I32 or-half [^I32 v ^I32 size]
+  (comment "The metric, or half an em when there is none.")
+  (if (> v 0)
+    (return v))
+  (return (quot size 2)))
+
+(defn ^I32 or-full [^I32 v ^I32 size]
+  (comment "The metric, or one em when there is none.")
+  (if (> v 0)
+    (return v))
+  (return size))
+
+(defn ^I32 or-else [^I32 v ^I32 other]
+  (comment "The metric, or the other one -- which for `cap` is the ascent,")
+  (comment "and for a font with neither is zero. Zero is the honest answer")
+  (comment "there: `cap` has no ratio to fall back to, so a caller that")
+  (comment "measures in it with no font gets a visibly wrong number rather")
+  (comment "than an invisibly guessed one.")
+  (if (> v 0)
+    (return v))
+  (return other))
+
+(defn ^I32 line-of [^Cells fm ^I32 size]
+  (comment "`line-height: normal`, in 1/64 of a pixel: ascent minus descent")
+  (comment "plus the gap. 0 for no font, which is what `lh` was before this")
+  (comment "file existed -- so a document with no font measures zero in `lh`")
+  (comment "rather than guessing a ratio nobody wrote down.")
+  (let [^I32 a (scaled fm (fm-ascender) size)
+        ^I32 d (scaled fm (fm-descender) size)
+        ^I32 g (scaled fm (fm-line-gap) size)]
+    (if (== (fm-at fm (fm-upem)) 0)
+      (return 0))
+    (return (+ (- a d) g))))
+
+;; ------------------------------------------------------------- the probe
+
+(defn ^:pub ^I32 probe [^:mut ^Cells ctx ^Cells fm ^Cells rfm]
+  (comment "Through the identity gate: a context built from a real font for")
+  (comment "the element and an EMPTY arena for the root, so that the metric")
+  (comment "path and the fallback path are both hashed -- and so that the")
+  (comment "two are visibly NOT the same font, which is the whole reason")
+  (comment "`fc-fill` takes two.")
+  (let [^:mut ^I32 acc 37
+        ^:mut ^I32 i 0]
+    (fc-fill ctx fm rfm 1280 1024 51200 38400 0)
+    (while (< i 17)
+      (do (set acc (+ (* acc 31) (cells-at ctx i)))
+          (set i (+ i 1))))
+    (return acc)))

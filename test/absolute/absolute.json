@@ -205,7 +205,7 @@
    }
   },
   {
-   "name": "ex is half an em when there is no font to ask",
+   "name": "ex is the font's x-height",
    "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
    "sheets": [
     {
@@ -218,11 +218,11 @@
    "vw": 51200,
    "vh": 38400,
    "want": {
-    "width": "10.000px"
+    "width": "10.562px"
    }
   },
   {
-   "name": "ch is half an em for the same reason",
+   "name": "ch is the advance of the font's zero",
    "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
    "sheets": [
     {
@@ -235,11 +235,11 @@
    "vw": 51200,
    "vh": 38400,
    "want": {
-    "width": "10.000px"
+    "width": "11.125px"
    }
   },
   {
-   "name": "ic is one em for the same reason",
+   "name": "ic falls back to one em when the font has no water ideograph",
    "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
    "sheets": [
     {
@@ -512,6 +512,147 @@
    "vh": 38400,
    "want": {
     "width": "20.000px"
+   }
+  },
+  {
+   "name": "with no font ex is half an em",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { font-size: 20px; width: 1ex }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "vw": 51200,
+   "vh": 38400,
+   "nofont": true,
+   "want": {
+    "width": "10.000px"
+   }
+  },
+  {
+   "name": "with no font ch is half an em",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { font-size: 20px; width: 1ch }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "vw": 51200,
+   "vh": 38400,
+   "nofont": true,
+   "want": {
+    "width": "10.000px"
+   }
+  },
+  {
+   "name": "with no font ic is one em",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { font-size: 20px; width: 1ic }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "vw": 51200,
+   "vh": 38400,
+   "nofont": true,
+   "want": {
+    "width": "20.000px"
+   }
+  },
+  {
+   "name": "with no font cap is zero, because it has no ratio to fall back to",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { font-size: 20px; width: 1cap }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "vw": 51200,
+   "vh": 38400,
+   "nofont": true,
+   "want": {
+    "width": "0.000px"
+   }
+  },
+  {
+   "name": "and lh is zero for the same reason",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { font-size: 20px; width: 1lh }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "vw": 51200,
+   "vh": 38400,
+   "nofont": true,
+   "want": {
+    "width": "0.000px"
+   }
+  },
+  {
+   "name": "cap is the font's cap height",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { font-size: 20px; width: 1cap }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "vw": 51200,
+   "vh": 38400,
+   "want": {
+    "width": "13.765px"
+   }
+  },
+  {
+   "name": "lh is the font's own idea of a line",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { font-size: 20px; width: 1lh }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "vw": 51200,
+   "vh": 38400,
+   "want": {
+    "width": "23.000px"
+   }
+  },
+  {
+   "name": "rem is the root's font, not the element's",
+   "html": "<html><body><div id=a><div id=b><p id=c>t</p></div></div></body></html>",
+   "sheets": [
+    {
+     "css": "#c { font-size: 40px; width: 1rex }",
+     "origin": "author",
+     "ctx": 0
+    }
+   ],
+   "on": "c",
+   "vw": 51200,
+   "vh": 38400,
+   "want": {
+    "width": "8.453px"
    }
   }
  ]

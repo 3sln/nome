@@ -387,7 +387,7 @@ pub(crate) fn frac_mul_div(r: i32, b: i32, d: i32) -> i32 {
     let x: i32 = rh * b;
     return ((x / d) * 1000) + round_div(((x % d) * 1000) + (rl * b), d);
 }
-pub(crate) fn mul_div(a: i32, b: i32, d: i32) -> i32 {
+pub fn mul_div(a: i32, b: i32, d: i32) -> i32 {
     // `a * b / d`, rounded, exact, for nonnegative operands.
     // 
     // SPLIT ON THE DIVISOR FIRST: `a/d` times `b` is the part that

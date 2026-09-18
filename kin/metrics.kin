@@ -21,8 +21,9 @@
 ;; would be right about half the fonts in the world and would not know which
 ;; half.
 (ns nome.metrics
-  (:require [nome.lang :refer [I32 Blob]]
-            [nome.port :refer [blob-u8 blob-u16 blob-i16]]
+  (:require [nome.lang :refer [I32 Blob Cells]]
+            [nome.port :refer [blob-u8 blob-u16 blob-i16 cells-len cells-at
+                               cells-push cells-drop]]
             [nome.cmap :refer [table-offset]]
             [kin.lang :refer [defn declarefn return let set while if comment do
                               + - * < > <= >= == != quot bit-and]]))
@@ -248,6 +249,66 @@
   (let [^I32 m (table-offset b (tag-maxp))]
     (if (< m 0) (return 0))
     (return (blob-u16 b (+ m 4)))))
+
+;; ------------------------------------------------- the metrics, gathered
+;;
+;; One arena of scalars, read once, so a caller that wants all of them does
+;; not walk the table directory six times. The reading is cheap; the DIRECTORY
+;; SCAN is not, which `kin/scripts/bench` measured when `cmap/table-offset`
+;; was first written -- it was 42% of a lookup.
+
+(defn ^:pub ^I32 fm-size [] (return 8))
+(defn ^:pub ^I32 fm-upem [] (return 0))
+(defn ^:pub ^I32 fm-ascender [] (return 1))
+(defn ^:pub ^I32 fm-descender [] (return 2))
+(defn ^:pub ^I32 fm-line-gap [] (return 3))
+(defn ^:pub ^I32 fm-x-height [] (return 4))
+(defn ^:pub ^I32 fm-cap-height [] (return 5))
+;; THE ADVANCE OF `0`, which is what a `ch` is. Zero when the font has no
+;; such glyph, which is a real case -- a symbol font has no digits -- and is
+;; why this is read here rather than assumed to exist.
+(defn ^:pub ^I32 fm-zero-advance [] (return 6))
+;; And of the water ideograph U+6C34, which is what an `ic` is.
+(defn ^:pub ^I32 fm-ic-advance [] (return 7))
+
+(defn ^:pub ^I32 fm-read [^:mut ^Cells fm ^Blob b ^I32 zero-glyph
+                          ^I32 ic-glyph]
+  (comment "Every metric a length context wants, in FONT units. The two")
+  (comment "glyph ids are the caller's because finding them is `cmap`'s")
+  (comment "job, not this module's -- and a caller that has no `cmap` passes")
+  (comment "-1 and gets zeroes, which the context turns into CSS's stated")
+  (comment "fallbacks.")
+  (comment "")
+  (comment "GLYPH 0 COUNTS AS ABSENT, and that is not a convenience. `cmap`")
+  (comment "answers 0 for a character the font does not have, and 0 is")
+  (comment "`.notdef` -- which has a real advance, usually the width of the")
+  (comment "missing-glyph box. Taking it would make `ic` in a Latin font the")
+  (comment "width of a box rather than one em, which is what this answered")
+  (comment "before the corpus caught it: 15px where CSS says 20.")
+  (cells-drop fm 0)
+  (cells-push fm (units-per-em b))
+  (cells-push fm (ascender b))
+  (cells-push fm (descender b))
+  (cells-push fm (line-gap b))
+  (cells-push fm (x-height b))
+  (cells-push fm (cap-height b))
+  (if (<= zero-glyph 0)
+    (cells-push fm 0)
+    (cells-push fm (advance b zero-glyph)))
+  (if (<= ic-glyph 0)
+    (cells-push fm 0)
+    (cells-push fm (advance b ic-glyph)))
+  (return (fm-size)))
+
+(defn ^:pub ^I32 fm-at [^Cells fm ^I32 f]
+  (comment "One metric, or 0 for an arena that was never filled -- which is")
+  (comment "what a caller with no font has, and 0 is what every fallback")
+  (comment "below keys off.")
+  (if (< f 0)
+    (return 0))
+  (if (>= f (cells-len fm))
+    (return 0))
+  (return (cells-at fm f)))
 
 ;; ------------------------------------------------------------- the probe
 
