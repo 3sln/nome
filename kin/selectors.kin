@@ -47,6 +47,9 @@
 (declarefn sub-types)
 (declarefn past-one)
 (declarefn specificity)
+(declarefn specificity-to)
+(declarefn selector-at)
+(declarefn selector-count)
 (declarefn pseudo)
 (declarefn selector-list)
 (declarefn nth-arg)
@@ -1133,12 +1136,26 @@
               (return (finish-negated out b toks (+ nm 3) shut code sg)))
             (return -1)))))
     (let [^I32 k (cells-at toks first-at)]
-      ;; `odd` and `even`.
+      ;; `odd` and `even`, AND NOTHING AFTER THEM -- the check every other
+      ;; branch here makes and these two did not. Without it
+      ;; `:nth-child(even of li, .item)` parsed as plain `:nth-child(even)`
+      ;; with the `of` clause dropped on the floor, which is not a coarse
+      ;; answer but a WRONG MATCH: the selector picks every second element
+      ;; among those matching `li, .item` and nome picked every second
+      ;; child. An An+B with an `of` clause is valid Selectors 4 and nome
+      ;; has nowhere to put the list -- `op-nth` is `[code a b]` -- so
+      ;; refusing it is right and dropping it is not. Selectors says an
+      ;; unsupported argument makes the selector invalid, which loses the
+      ;; rule; ignoring the argument loses the author's meaning instead.
       (if (== k (ct-ident))
         (do (if (== (name-is b toks first-at 3 111 100 100 -1 -1 -1 -1 -1) 1)
-              (return (emit-nth out code 2 1 shut)))
+              (do (if (!= (nospace toks (+ first-at 3) shut) shut)
+                    (return -1))
+                  (return (emit-nth out code 2 1 shut))))
             (if (== (name-is b toks first-at 4 101 118 101 110 -1 -1 -1 -1) 1)
-              (return (emit-nth out code 2 0 shut)))
+              (do (if (!= (nospace toks (+ first-at 3) shut) shut)
+                    (return -1))
+                  (return (emit-nth out code 2 0 shut))))
             ;; `n`, `-n`, `n+3`, `-n+3`, and the one-token forms `n-1` and
             ;; `-n-1`, which are identifiers because a name may hold a
             ;; hyphen and digits.
@@ -1350,6 +1367,14 @@
   (comment "integers, so its checksum catches any way four languages could")
   (comment "compile the same selector differently -- an operator code, a")
   (comment "token index, an An+B sign.")
+  (comment "")
+  (comment "AND EVERY MEMBER'S SPECIFICITY, which the program's checksum")
+  (comment "does not cover: specificity is a COMPUTATION over the program")
+  (comment "and not a part of it, so four languages could compile one run")
+  (comment "of integers and count it four ways. The probe's own selector")
+  (comment "already holds `:not(.x) ~ q` -- a functional pseudo before a")
+  (comment "combinator, which is exactly the shape D232's overcount lived")
+  (comment "in -- and the hash was blind to it for want of this loop.")
   (let [^I32 size (parse-selector out b toks)
         ^I32 n (cells-len out)
         ^:mut ^I32 acc 0
@@ -1357,6 +1382,14 @@
     (while (< i n)
       (do (set acc (+ (* acc 31) (cells-at out i)))
           (set i (+ i 1))))
+    (let [^I32 members (selector-count out 0)
+          ^:mut ^I32 k 0]
+      (while (< k members)
+        ;; Bound before the call that also takes `out`: Rust refuses the
+        ;; nesting, which this file has said twice already.
+        (do (let [^I32 at (selector-at out 0 k)]
+              (set acc (+ (* acc 31) (specificity out at))))
+            (set k (+ k 1)))))
     (return (+ (* acc 2) size))))
 
 ;; ============================================================ the matching
@@ -2574,12 +2607,29 @@
 
 (defn ^:pub ^I32 specificity [^Cells prog ^I32 at]
   (comment "The packed specificity of the complex selector at `at`.")
+  (return (specificity-to prog at (cells-len prog))))
+
+(defn ^I32 specificity-to [^Cells prog ^I32 at ^I32 stop]
+  (comment "The same, bounded -- and the bound is the whole reason this")
+  (comment "function is separate. A TOP-LEVEL complex selector ends at an")
+  (comment "`op-end` or an `op-or`; A FUNCTIONAL PSEUDO'S ARGUMENT ENDS AT")
+  (comment "ITS LENGTH, because the argument is written inline and nothing")
+  (comment "terminates it. So `sub-best` asking for the specificity of one")
+  (comment "argument walked off the end of it and carried on counting the")
+  (comment "ops that follow the pseudo in the OUTER program:")
+  (comment "`:is(table) > form` came back 0,0,3 -- the `:is` plus `table`")
+  (comment "plus `form` -- and beat an author's `table > form` whichever")
+  (comment "order the two were written in. It was right whenever the pseudo")
+  (comment "was in the RIGHTMOST compound, which is where the outer")
+  (comment "`op-end` happens to sit immediately after the argument.")
   (let [^:mut ^I32 i at
         ^:mut ^I32 ids 0
         ^:mut ^I32 classes 0
         ^:mut ^I32 types 0
         ^:mut ^I32 more 1]
     (while (== more 1)
+      (if (>= i stop)
+        (set more 0)
       (let [^I32 op (cells-at prog i)]
         (if (== op (op-end))
           (set more 0)
@@ -2602,7 +2652,7 @@
                   (do (set ids (+ ids (sub-ids prog i)))
                       (set classes (+ classes (sub-classes prog i)))
                       (set types (+ types (sub-types prog i)))))
-                (set i (+ i (op-width prog i))))))))
+                (set i (+ i (op-width prog i)))))))))
     (return (spec-pack ids classes types))))
 
 (defn ^I32 sub-best [^Cells prog ^I32 i]
@@ -2618,7 +2668,7 @@
     (let [^:mut ^I32 j from
           ^:mut ^I32 best 0]
       (while (< j stop)
-        (do (let [^I32 s (specificity prog j)]
+        (do (let [^I32 s (specificity-to prog j stop)]
               (if (> s best)
                 (set best s)))
             (set j (past-one prog j stop))))

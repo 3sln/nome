@@ -1510,9 +1510,15 @@ func nthArg(out *port.Cells, b []byte, toks *port.Cells, i int32, shut int32, co
 	var k int32 = port.CellsAt(toks, firstAt)
 	if k == csstokens.CtIdent() {
 		if nameIs(b, toks, firstAt, 3, 111, 100, 100, -1, -1, -1, -1, -1) == 1 {
+			if nospace(toks, firstAt+3, shut) != shut {
+				return -1
+			}
 			return emitNth(out, code, 2, 1, shut)
 		}
 		if nameIs(b, toks, firstAt, 4, 101, 118, 101, 110, -1, -1, -1, -1) == 1 {
+			if nospace(toks, firstAt+3, shut) != shut {
+				return -1
+			}
 			return emitNth(out, code, 2, 0, shut)
 		}
 		var nd int32 = nameNdash(b, toks, firstAt)
@@ -1744,6 +1750,14 @@ func Probe(out *port.Cells, b []byte, toks *port.Cells) int32 {
 	// integers, so its checksum catches any way four languages could
 	// compile the same selector differently -- an operator code, a
 	// token index, an An+B sign.
+	//
+	// AND EVERY MEMBER'S SPECIFICITY, which the program's checksum
+	// does not cover: specificity is a COMPUTATION over the program
+	// and not a part of it, so four languages could compile one run
+	// of integers and count it four ways. The probe's own selector
+	// already holds `:not(.x) ~ q` -- a functional pseudo before a
+	// combinator, which is exactly the shape D232's overcount lived
+	// in -- and the hash was blind to it for want of this loop.
 	var size int32 = ParseSelector(out, b, toks)
 	var n int32 = port.CellsLen(out)
 	var acc int32 = 0
@@ -1751,6 +1765,13 @@ func Probe(out *port.Cells, b []byte, toks *port.Cells) int32 {
 	for i < n {
 		acc = (acc * 31) + port.CellsAt(out, i)
 		i += 1
+	}
+	var members int32 = SelectorCount(out, 0)
+	var k int32 = 0
+	for k < members {
+		var at int32 = SelectorAt(out, 0, k)
+		acc = (acc * 31) + Specificity(out, at)
+		k += 1
 	}
 	return (acc * 2) + size
 }
@@ -3170,52 +3191,72 @@ func SelectorCount(prog *port.Cells, base int32) int32 {
 
 func Specificity(prog *port.Cells, at int32) int32 {
 	// The packed specificity of the complex selector at `at`.
+	return specificityTo(prog, at, port.CellsLen(prog))
+}
+
+func specificityTo(prog *port.Cells, at int32, stop int32) int32 {
+	// The same, bounded -- and the bound is the whole reason this
+	// function is separate. A TOP-LEVEL complex selector ends at an
+	// `op-end` or an `op-or`; A FUNCTIONAL PSEUDO'S ARGUMENT ENDS AT
+	// ITS LENGTH, because the argument is written inline and nothing
+	// terminates it. So `sub-best` asking for the specificity of one
+	// argument walked off the end of it and carried on counting the
+	// ops that follow the pseudo in the OUTER program:
+	// `:is(table) > form` came back 0,0,3 -- the `:is` plus `table`
+	// plus `form` -- and beat an author's `table > form` whichever
+	// order the two were written in. It was right whenever the pseudo
+	// was in the RIGHTMOST compound, which is where the outer
+	// `op-end` happens to sit immediately after the argument.
 	var i int32 = at
 	var ids int32 = 0
 	var classes int32 = 0
 	var types int32 = 0
 	var more int32 = 1
 	for more == 1 {
-		var op int32 = port.CellsAt(prog, i)
-		if op == OpEnd() {
-			more = 0
-		} else if op == OpOr() {
+		if i >= stop {
 			more = 0
 		} else {
-			if op == OpId() {
-				ids += 1
-			}
-			if op == OpClass() {
-				classes += 1
-			}
-			if op == OpAttr() {
-				classes += 1
-			}
-			if op == OpLang() {
-				classes += 1
-			}
-			if op == OpNth() {
-				classes += 1
-			}
-			if op == OpType() {
-				types += 1
-			}
-			if op == OpPart() {
-				types += 1
-			}
-			if op == OpPseudo() {
-				if IsElementPseudo(port.CellsAt(prog, i+1)) == 1 {
-					types += 1
-				} else {
+			var op int32 = port.CellsAt(prog, i)
+			if op == OpEnd() {
+				more = 0
+			} else if op == OpOr() {
+				more = 0
+			} else {
+				if op == OpId() {
+					ids += 1
+				}
+				if op == OpClass() {
 					classes += 1
 				}
+				if op == OpAttr() {
+					classes += 1
+				}
+				if op == OpLang() {
+					classes += 1
+				}
+				if op == OpNth() {
+					classes += 1
+				}
+				if op == OpType() {
+					types += 1
+				}
+				if op == OpPart() {
+					types += 1
+				}
+				if op == OpPseudo() {
+					if IsElementPseudo(port.CellsAt(prog, i+1)) == 1 {
+						types += 1
+					} else {
+						classes += 1
+					}
+				}
+				if op == OpSub() {
+					ids += subIds(prog, i)
+					classes += subClasses(prog, i)
+					types += subTypes(prog, i)
+				}
+				i += opWidth(prog, i)
 			}
-			if op == OpSub() {
-				ids += subIds(prog, i)
-				classes += subClasses(prog, i)
-				types += subTypes(prog, i)
-			}
-			i += opWidth(prog, i)
 		}
 	}
 	return SpecPack(ids, classes, types)
@@ -3235,7 +3276,7 @@ func subBest(prog *port.Cells, i int32) int32 {
 	var j int32 = from
 	var best int32 = 0
 	for j < stop {
-		var s int32 = Specificity(prog, j)
+		var s int32 = specificityTo(prog, j, stop)
 		if s > best {
 			best = s
 		}

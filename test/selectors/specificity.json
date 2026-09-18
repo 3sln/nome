@@ -1,0 +1,88 @@
+{
+  "rows": [
+    {
+      "selector": ":is(em, #foo)",
+      "a": 1,
+      "b": 0,
+      "c": 0
+    },
+    {
+      "selector": ".qux:where(em, #foo#bar#baz)",
+      "a": 0,
+      "b": 1,
+      "c": 0
+    },
+    {
+      "selector": ":nth-child(even of li, .item)",
+      "a": 0,
+      "b": 2,
+      "c": 0
+    },
+    {
+      "selector": ":not(em, strong#foo)",
+      "a": 1,
+      "b": 0,
+      "c": 1
+    },
+    {
+      "selector": "*",
+      "a": 0,
+      "b": 0,
+      "c": 0
+    },
+    {
+      "selector": "LI",
+      "a": 0,
+      "b": 0,
+      "c": 1
+    },
+    {
+      "selector": "UL LI",
+      "a": 0,
+      "b": 0,
+      "c": 2
+    },
+    {
+      "selector": "UL OL+LI",
+      "a": 0,
+      "b": 0,
+      "c": 3
+    },
+    {
+      "selector": "H1 + *[REL=up]",
+      "a": 0,
+      "b": 1,
+      "c": 1
+    },
+    {
+      "selector": "UL OL LI.red",
+      "a": 0,
+      "b": 1,
+      "c": 3
+    },
+    {
+      "selector": "LI.red.level",
+      "a": 0,
+      "b": 2,
+      "c": 1
+    },
+    {
+      "selector": "#x34y",
+      "a": 1,
+      "b": 0,
+      "c": 0
+    },
+    {
+      "selector": "#s12:not(FOO)",
+      "a": 1,
+      "b": 0,
+      "c": 1
+    },
+    {
+      "selector": ".foo :is(.bar, #baz)",
+      "a": 1,
+      "b": 1,
+      "c": 0
+    }
+  ]
+}

@@ -298,6 +298,149 @@ type corpus struct {
 	} `json:"valid"`
 }
 
+// Selectors 4 §17's fourteen worked examples, extracted from the vendored
+// spec by `kin/scripts/specificity.py`. A separate file and a separate pass
+// because it asks a different question of the same parser: not what a
+// selector matches, but what it COUNTS.
+type specCorpus struct {
+	Rows []struct {
+		Selector string `json:"selector"`
+		A        int32  `json:"a"`
+		B        int32  `json:"b"`
+		C        int32  `json:"c"`
+	} `json:"rows"`
+}
+
+// specificity runs §17's table. Every row that nome's parser accepts must
+// count the way the spec counts; a row it refuses is reported as refused and
+// is a failure, because §17's examples are all valid selectors.
+//
+// AND THEN THE SHAPE §17 DOES NOT HAVE. Every functional pseudo in the
+// spec's own examples sits in the LAST compound — `#s12:not(FOO)`,
+// `.foo :is(.bar, #baz)` — and that is exactly the position in which the bug
+// this pass was written for did not show: an argument's specificity is
+// bounded by the argument's LENGTH and `specificity` stopped at an `op-end`,
+// so the walk ran on into whatever followed the pseudo in the outer program.
+// With the pseudo last, what follows is the outer `op-end` and the answer is
+// right by accident. So the extra rows put one before a combinator, and they
+// are nome's own: the spec states the rule they check and does not work them.
+func specificityPass(dir, filter, verbose string) (int, int) {
+	raw, err := os.ReadFile(filepath.Join(dir, "specificity.json"))
+	if err != nil {
+		fmt.Println("  SKIP specificity.json missing")
+		return 0, 0
+	}
+	var sc specCorpus
+	if json.Unmarshal(raw, &sc) != nil {
+		fmt.Println("  SKIP specificity.json unreadable")
+		return 0, 0
+	}
+	// SELECTORS §17 WORKS AN EXAMPLE NOME REFUSES, and refusing it is the
+	// right answer: `An+B of S` is valid Selectors 4 and `op-nth` is
+	// `[code a b]` with nowhere to put the list, so the selector is
+	// invalid and its rule is lost -- which is what Selectors asks of an
+	// unsupported argument. Ignoring the `of` clause, which nome did until
+	// this pass was written, loses the author's meaning instead.
+	//
+	// Listed BOTH WAYS, as in `bb ua`: a refused row that is not listed
+	// fails, and a listed row that parses fails, so the list cannot
+	// outlive its cause.
+	deferred := map[string]string{
+		":nth-child(even of li, .item)": "`An+B of S` -- `op-nth` is " +
+			"`[code a b]` and has nowhere to put a selector list",
+	}
+	type row struct {
+		sel     string
+		a, b, c int32
+		why     string
+	}
+	var rows []row
+	for _, r := range sc.Rows {
+		rows = append(rows, row{r.Selector, r.A, r.B, r.C, ""})
+	}
+	for _, r := range []row{
+		{":is(table) > form", 0, 0, 2,
+			"the argument's count must not leak past the pseudo"},
+		{":is(table) form", 0, 0, 2, "a descendant combinator, the same"},
+		{":is(a) > b > c > d", 0, 0, 4,
+			"and it leaked once per compound to the right"},
+		{":not(em) > strong", 0, 0, 2, ":not() the same"},
+		{":has(em) > strong", 0, 0, 2, ":has() the same"},
+		{":where(em) > strong", 0, 0, 1,
+			":where() is replaced by zero wherever it sits"},
+		{":is(#a) > form", 1, 0, 1, "the id in the argument still counts"},
+		{":is(a .x, #b) > c", 1, 0, 1,
+			"the most specific ARGUMENT, not the sum of them"},
+		// AND THAT `odd` AND `even` ARE STILL ACCEPTED. Mutation testing
+		// asked for these: making the `odd`/`even` branch refuse
+		// everything changed nothing anywhere -- WPT's corpus has no
+		// `:nth-child(even)` row, and §17's only one carries an `of`
+		// clause nome defers. A branch nothing reaches both ways is a
+		// branch a fix can break in silence.
+		{":nth-child(odd)", 0, 1, 0, "`odd` is an An+B and is accepted"},
+		{":nth-child(even)", 0, 1, 0, "and so is `even`"},
+		{":nth-child(even) > p", 0, 1, 1,
+			"and nothing after the argument leaks into it either"},
+	} {
+		rows = append(rows, r)
+	}
+	pass, fail, held := 0, 0, 0
+	for _, r := range rows {
+		if filter != "" && !strings.Contains(r.sel, filter) {
+			continue
+		}
+		b := []byte(r.sel)
+		t := port.NewCells()
+		csstokens.CssTokenize(t, b)
+		prog := port.NewCells()
+		why, isDeferred := deferred[r.sel]
+		if selectors.ParseSelector(prog, b, t) < 0 {
+			if isDeferred {
+				held++
+				if verbose == "-v" {
+					fmt.Printf("    specificity: %q deferred -- %s\n",
+						r.sel, why)
+				}
+				continue
+			}
+			fail++
+			if verbose == "-v" {
+				fmt.Printf("    specificity: %q refused\n", r.sel)
+			}
+			continue
+		}
+		if isDeferred {
+			fail++
+			if verbose == "-v" {
+				fmt.Printf("    specificity: %q parses now, drop the deferral\n",
+					r.sel)
+			}
+			continue
+		}
+		sp := selectors.Specificity(prog, 0)
+		a, bb, cc := sp/1048576, (sp/1024)%1024, sp%1024
+		if a == r.a && bb == r.b && cc == r.c {
+			pass++
+			continue
+		}
+		fail++
+		if verbose == "-v" {
+			fmt.Printf("    specificity: %q want %d,%d,%d got %d,%d,%d  %s\n",
+				r.sel, r.a, r.b, r.c, a, bb, cc, r.why)
+		}
+	}
+	total := pass + fail + held
+	if total > 0 {
+		fmt.Printf("  specificity: %d of %d (%.1f%%)\n", pass, pass+fail,
+			100*float64(pass)/float64(pass+fail))
+	}
+	if held > 0 {
+		fmt.Printf("    %d of §17's %d rows deferred, cause named in the gate\n",
+			held, total)
+	}
+	return pass, fail
+}
+
 // compile answers the program length, or -1 for a refused selector.
 func compile(sel string) int32 {
 	t := port.NewCells()
@@ -522,6 +665,8 @@ func main() {
 	total := pass + fail
 	fmt.Printf("  selectors: %d of %d (%.1f%%)\n", pass, total,
 		100*float64(pass)/float64(total))
+	_, sf := specificityPass(dir, filter, verbose)
+	fail += sf
 	if ownRows > 0 {
 		fmt.Printf("    %d of those are nome's own fixtures -- transcribed, see README.md\n",
 			ownRows)

@@ -1392,9 +1392,15 @@ public static class Selectors {
         int k = nome.Port.CellsAt(toks, firstAt);
         if (k == Csstokens.CtIdent()) {
             if (NameIs(b, toks, firstAt, 3, 111, 100, 100, -1, -1, -1, -1, -1) == 1) {
+                if (Nospace(toks, firstAt + 3, shut) != shut) {
+                    return -1;
+                }
                 return EmitNth(@out, code, 2, 1, shut);
             }
             if (NameIs(b, toks, firstAt, 4, 101, 118, 101, 110, -1, -1, -1, -1) == 1) {
+                if (Nospace(toks, firstAt + 3, shut) != shut) {
+                    return -1;
+                }
                 return EmitNth(@out, code, 2, 0, shut);
             }
             int nd = NameNdash(b, toks, firstAt);
@@ -1618,6 +1624,14 @@ public static class Selectors {
         // integers, so its checksum catches any way four languages could
         // compile the same selector differently -- an operator code, a
         // token index, an An+B sign.
+        // 
+        // AND EVERY MEMBER'S SPECIFICITY, which the program's checksum
+        // does not cover: specificity is a COMPUTATION over the program
+        // and not a part of it, so four languages could compile one run
+        // of integers and count it four ways. The probe's own selector
+        // already holds `:not(.x) ~ q` -- a functional pseudo before a
+        // combinator, which is exactly the shape D232's overcount lived
+        // in -- and the hash was blind to it for want of this loop.
         int size = ParseSelector(@out, b, toks);
         int n = nome.Port.CellsLen(@out);
         int acc = 0;
@@ -1625,6 +1639,13 @@ public static class Selectors {
         while (i < n) {
             acc = (acc * 31) + nome.Port.CellsAt(@out, i);
             i += 1;
+        }
+        int members = SelectorCount(@out, 0);
+        int k = 0;
+        while (k < members) {
+            int at = SelectorAt(@out, 0, k);
+            acc = (acc * 31) + Specificity(@out, at);
+            k += 1;
         }
         return (acc * 2) + size;
     }
@@ -2973,52 +2994,71 @@ public static class Selectors {
     }
     public static int Specificity(nome.Port.Cells prog, int at) {
         // The packed specificity of the complex selector at `at`.
+        return SpecificityTo(prog, at, nome.Port.CellsLen(prog));
+    }
+    internal static int SpecificityTo(nome.Port.Cells prog, int at, int stop) {
+        // The same, bounded -- and the bound is the whole reason this
+        // function is separate. A TOP-LEVEL complex selector ends at an
+        // `op-end` or an `op-or`; A FUNCTIONAL PSEUDO'S ARGUMENT ENDS AT
+        // ITS LENGTH, because the argument is written inline and nothing
+        // terminates it. So `sub-best` asking for the specificity of one
+        // argument walked off the end of it and carried on counting the
+        // ops that follow the pseudo in the OUTER program:
+        // `:is(table) > form` came back 0,0,3 -- the `:is` plus `table`
+        // plus `form` -- and beat an author's `table > form` whichever
+        // order the two were written in. It was right whenever the pseudo
+        // was in the RIGHTMOST compound, which is where the outer
+        // `op-end` happens to sit immediately after the argument.
         int i = at;
         int ids = 0;
         int classes = 0;
         int types = 0;
         int more = 1;
         while (more == 1) {
-            int op = nome.Port.CellsAt(prog, i);
-            if (op == OpEnd()) {
-                more = 0;
-            } else if (op == OpOr()) {
+            if (i >= stop) {
                 more = 0;
             } else {
-                if (op == OpId()) {
-                    ids += 1;
-                }
-                if (op == OpClass()) {
-                    classes += 1;
-                }
-                if (op == OpAttr()) {
-                    classes += 1;
-                }
-                if (op == OpLang()) {
-                    classes += 1;
-                }
-                if (op == OpNth()) {
-                    classes += 1;
-                }
-                if (op == OpType()) {
-                    types += 1;
-                }
-                if (op == OpPart()) {
-                    types += 1;
-                }
-                if (op == OpPseudo()) {
-                    if (IsElementPseudo(nome.Port.CellsAt(prog, i + 1)) == 1) {
-                        types += 1;
-                    } else {
+                int op = nome.Port.CellsAt(prog, i);
+                if (op == OpEnd()) {
+                    more = 0;
+                } else if (op == OpOr()) {
+                    more = 0;
+                } else {
+                    if (op == OpId()) {
+                        ids += 1;
+                    }
+                    if (op == OpClass()) {
                         classes += 1;
                     }
+                    if (op == OpAttr()) {
+                        classes += 1;
+                    }
+                    if (op == OpLang()) {
+                        classes += 1;
+                    }
+                    if (op == OpNth()) {
+                        classes += 1;
+                    }
+                    if (op == OpType()) {
+                        types += 1;
+                    }
+                    if (op == OpPart()) {
+                        types += 1;
+                    }
+                    if (op == OpPseudo()) {
+                        if (IsElementPseudo(nome.Port.CellsAt(prog, i + 1)) == 1) {
+                            types += 1;
+                        } else {
+                            classes += 1;
+                        }
+                    }
+                    if (op == OpSub()) {
+                        ids += SubIds(prog, i);
+                        classes += SubClasses(prog, i);
+                        types += SubTypes(prog, i);
+                    }
+                    i += OpWidth(prog, i);
                 }
-                if (op == OpSub()) {
-                    ids += SubIds(prog, i);
-                    classes += SubClasses(prog, i);
-                    types += SubTypes(prog, i);
-                }
-                i += OpWidth(prog, i);
             }
         }
         return SpecPack(ids, classes, types);
@@ -3037,7 +3077,7 @@ public static class Selectors {
         int j = from;
         int best = 0;
         while (j < stop) {
-            int s = Specificity(prog, j);
+            int s = SpecificityTo(prog, j, stop);
             if (s > best) {
                 best = s;
             }

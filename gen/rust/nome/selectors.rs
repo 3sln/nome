@@ -1394,9 +1394,15 @@ pub(crate) fn nth_arg(mut out: &mut crate::port::Cells, b: &[u8], toks: &mut cra
     let k: i32 = crate::port::cells_at(toks, first_at);
     if k == ct_ident() {
         if name_is(b, toks, first_at, 3, 111, 100, 100, -1, -1, -1, -1, -1) == 1 {
+            if nospace(toks, first_at + 3, shut) != shut {
+                return -1;
+            }
             return emit_nth(out, code, 2, 1, shut);
         }
         if name_is(b, toks, first_at, 4, 101, 118, 101, 110, -1, -1, -1, -1) == 1 {
+            if nospace(toks, first_at + 3, shut) != shut {
+                return -1;
+            }
             return emit_nth(out, code, 2, 0, shut);
         }
         let nd: i32 = name_ndash(b, toks, first_at);
@@ -1620,6 +1626,14 @@ pub fn probe(mut out: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port:
     // integers, so its checksum catches any way four languages could
     // compile the same selector differently -- an operator code, a
     // token index, an An+B sign.
+    // 
+    // AND EVERY MEMBER'S SPECIFICITY, which the program's checksum
+    // does not cover: specificity is a COMPUTATION over the program
+    // and not a part of it, so four languages could compile one run
+    // of integers and count it four ways. The probe's own selector
+    // already holds `:not(.x) ~ q` -- a functional pseudo before a
+    // combinator, which is exactly the shape D232's overcount lived
+    // in -- and the hash was blind to it for want of this loop.
     let size: i32 = parse_selector(out, b, toks);
     let n: i32 = crate::port::cells_len(out);
     let mut acc: i32 = 0;
@@ -1627,6 +1641,13 @@ pub fn probe(mut out: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port:
     while i < n {
         acc = (acc * 31) + crate::port::cells_at(out, i);
         i += 1;
+    }
+    let members: i32 = selector_count(out, 0);
+    let mut k: i32 = 0;
+    while k < members {
+        let at: i32 = selector_at(out, 0, k);
+        acc = (acc * 31) + specificity(out, at);
+        k += 1;
     }
     return (acc * 2) + size;
 }
@@ -2975,52 +2996,71 @@ pub fn selector_count(prog: &mut crate::port::Cells, base: i32) -> i32 {
 }
 pub fn specificity(prog: &mut crate::port::Cells, at: i32) -> i32 {
     // The packed specificity of the complex selector at `at`.
+    return specificity_to(prog, at, crate::port::cells_len(prog));
+}
+pub(crate) fn specificity_to(prog: &mut crate::port::Cells, at: i32, stop: i32) -> i32 {
+    // The same, bounded -- and the bound is the whole reason this
+    // function is separate. A TOP-LEVEL complex selector ends at an
+    // `op-end` or an `op-or`; A FUNCTIONAL PSEUDO'S ARGUMENT ENDS AT
+    // ITS LENGTH, because the argument is written inline and nothing
+    // terminates it. So `sub-best` asking for the specificity of one
+    // argument walked off the end of it and carried on counting the
+    // ops that follow the pseudo in the OUTER program:
+    // `:is(table) > form` came back 0,0,3 -- the `:is` plus `table`
+    // plus `form` -- and beat an author's `table > form` whichever
+    // order the two were written in. It was right whenever the pseudo
+    // was in the RIGHTMOST compound, which is where the outer
+    // `op-end` happens to sit immediately after the argument.
     let mut i: i32 = at;
     let mut ids: i32 = 0;
     let mut classes: i32 = 0;
     let mut types: i32 = 0;
     let mut more: i32 = 1;
     while more == 1 {
-        let op: i32 = crate::port::cells_at(prog, i);
-        if op == op_end() {
-            more = 0;
-        } else if op == op_or() {
+        if i >= stop {
             more = 0;
         } else {
-            if op == op_id() {
-                ids += 1;
-            }
-            if op == op_class() {
-                classes += 1;
-            }
-            if op == op_attr() {
-                classes += 1;
-            }
-            if op == op_lang() {
-                classes += 1;
-            }
-            if op == op_nth() {
-                classes += 1;
-            }
-            if op == op_type() {
-                types += 1;
-            }
-            if op == op_part() {
-                types += 1;
-            }
-            if op == op_pseudo() {
-                if is_element_pseudo(crate::port::cells_at(prog, i + 1)) == 1 {
-                    types += 1;
-                } else {
+            let op: i32 = crate::port::cells_at(prog, i);
+            if op == op_end() {
+                more = 0;
+            } else if op == op_or() {
+                more = 0;
+            } else {
+                if op == op_id() {
+                    ids += 1;
+                }
+                if op == op_class() {
                     classes += 1;
                 }
+                if op == op_attr() {
+                    classes += 1;
+                }
+                if op == op_lang() {
+                    classes += 1;
+                }
+                if op == op_nth() {
+                    classes += 1;
+                }
+                if op == op_type() {
+                    types += 1;
+                }
+                if op == op_part() {
+                    types += 1;
+                }
+                if op == op_pseudo() {
+                    if is_element_pseudo(crate::port::cells_at(prog, i + 1)) == 1 {
+                        types += 1;
+                    } else {
+                        classes += 1;
+                    }
+                }
+                if op == op_sub() {
+                    ids += sub_ids(prog, i);
+                    classes += sub_classes(prog, i);
+                    types += sub_types(prog, i);
+                }
+                i += op_width(prog, i);
             }
-            if op == op_sub() {
-                ids += sub_ids(prog, i);
-                classes += sub_classes(prog, i);
-                types += sub_types(prog, i);
-            }
-            i += op_width(prog, i);
         }
     }
     return spec_pack(ids, classes, types);
@@ -3039,7 +3079,7 @@ pub(crate) fn sub_best(prog: &mut crate::port::Cells, i: i32) -> i32 {
     let mut j: i32 = from;
     let mut best: i32 = 0;
     while j < stop {
-        let s: i32 = specificity(prog, j);
+        let s: i32 = specificity_to(prog, j, stop);
         if s > best {
             best = s;
         }

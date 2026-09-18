@@ -40,8 +40,14 @@ func main() {
 	el := byID(d, "t")
 	check("a document cascades an inline style sheet",
 		d.Value(el, "color"), "red")
+	// `visibility` RATHER THAN `display`, and the swap is the point: this
+	// row asked for `display` and wanted `inline` until `NewConfig` began
+	// carrying HTML's user-agent sheet, which declares `block` on every `p`
+	// there is. The fixture had recorded the ABSENCE of that sheet as a
+	// fact about initial values. `visibility` is a property the sheet does
+	// not mention on a `p`, so the row asks what it meant to ask.
 	check("and answers the initial value for what nothing declared",
-		d.Value(el, "display"), "inline")
+		d.Value(el, "visibility"), "visible")
 
 	// --- inheritance across the tree
 	d = eng.Expand(`<html><head><style>body{color:blue}</style></head>` +

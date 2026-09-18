@@ -24,8 +24,9 @@ its result is the artefact.
     bb selectors nth -v      # and the first few failures
     bb selectors =div\\>p     # compile one selector and print its result
 
-**307 of 307, and a gate**, 80 of them nome's own (below). Two filters and
-one exclusions file, all three stated on every run:
+**348 of 348, and a gate**, 121 of them nome's own (below), plus **24 of 24
+specificity rows** — Selectors 4 §17's fourteen and ten of nome's own. Two filters and one exclusions file,
+all three stated on every run:
 
   - **`testType` is a bitmask.** `0x01` is a `querySelectorAll` row, whose
     `expect` is the complete match list. `0x10` is a `matches()` row, whose
@@ -153,3 +154,84 @@ is that element's generated content.
 
 WPT's invalid list does not reach any of this. The twelve refusals here were
 each checked against nome before the rule was written, and all twelve parsed.
+
+---
+
+## Specificity — Selectors 4 §17
+
+`selectors-4.html` is the Selectors Level 4 editor's draft as published,
+vendored verbatim — 30 July 2026, `https://drafts.csswg.org/selectors-4/`,
+`sha256 444adbb7fd57f841a9201e59243e52ff180f85a87f105f58a51b54ff19b6655a`.
+
+`kin/scripts/specificity.py` extracts §17's fourteen worked examples into
+`specificity.json`, and `bb tables` proves the committed file is what the
+vendored draft says. They come in two shapes and both are extracted rather
+than typed:
+
+  - **ten in a `<pre>`**, each selector followed by `/* a=0 b=1 c=1 */`. Split
+    on the comment rather than read line by line, because the last row wraps:
+    `.foo :is(.bar, #baz)` is on one line and its comment on the next, so the
+    selector is "everything since the last comment".
+  - **four in prose**, `X has a specificity of (1,0,0)` — the ones whose point
+    is a pseudo-class with an evaluation context: `:is()`, `:where()`,
+    `:nth-child(… of …)`, `:not()`.
+
+### The shape §17 does not work, and the bug that lived in it
+
+Every functional pseudo in §17's examples sits in the **last** compound —
+`#s12:not(FOO)`, `.foo :is(.bar, #baz)` — and that is precisely the position
+in which the bug this pass was written for does not show.
+
+A functional pseudo's argument is compiled **inline after its length**, so it
+has no terminator; `specificity` stopped at an `op-end`. With the pseudo last,
+the next `op-end` is the outer one and the answer is right by accident. With
+anything after it, the walk ran on and counted the rest of the selector twice:
+
+| selector | before | §17 |
+| --- | --- | --- |
+| `:is(table) > form` | 0,0,3 | 0,0,2 |
+| `:is(table) > td > form` | 0,0,5 | 0,0,3 |
+| `:is(a) > b > c > d` | 0,0,7 | 0,0,4 |
+
+One extra per compound to the right.
+
+**The file already knew.** `scan-compounds`, twenty lines below the
+specificity walk, carries the comment "`stop` IS NOT OPTIONAL, because a
+NESTED program has no `op-end` of its own" — the matcher had learned the
+invariant and the specificity walk had not. An invariant stated next to one
+of its readers is an invariant the next reader does not get.
+
+**It was a wrong cascade, not a wrong number**: `:is(table, thead, tbody, tfoot, tr) > form` in HTML's user-agent
+sheet beat an author's `table > form` whichever order the two were written in,
+which is how it surfaced. So eight rows put a functional pseudo before a
+combinator, and they are nome's own — §17 states the rule they check and does
+not work it.
+
+### The one row nome refuses
+
+`:nth-child(even of li, .item)`, deferred with its cause in the gate:
+`op-nth` is `[code a b]` and has nowhere to put a selector list.
+
+**Refusing it is the answer; ignoring the `of` clause was not.** nome parsed
+that selector as plain `:nth-child(even)` until this pass — every other An+B
+branch checked that nothing followed the argument and `odd`/`even` did not —
+and that is a wrong *match*, not a coarse one: the selector picks every second
+element among those matching `li, .item`, and nome picked every second child.
+Selectors says an unsupported argument makes the selector invalid, which loses
+the rule and is visible; dropping the argument loses the author's meaning and
+is not.
+
+The deferral is checked **both ways**, as in `test/ua`: a refused row the gate
+does not list fails, and a listed row that parses fails.
+
+And three rows exist because mutation testing asked for them: making the
+`odd`/`even` branch refuse *everything* changed nothing anywhere, because
+WPT's corpus has no `:nth-child(even)` row and §17's only one carries the
+`of` clause. **A branch nothing reaches from either side is a branch a later
+fix can break in silence.**
+
+`bb check`'s selector probe now folds every member's specificity into its
+checksum as well as the compiled program. Its selector already held
+`:not(.x) ~ q` — the exact shape — and the hash was blind to it, because
+specificity is a computation *over* the program and not a part of it, so four
+languages could compile one run of integers and count it four ways.
