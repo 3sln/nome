@@ -2384,8 +2384,23 @@ live with it.
   - [ ] **`ctx.acquire`** (P2.3's `Provider`) and the disconnection result
     shape, which P2.12/P2.13/P2.16 have been waiting on. The context exists
     now; these are the parts of it that are still empty.
-- [ ] **P2.24 — Identity gate live.** Rust and Go produce byte-identical
-  `Document`s from the same input.
+- [~] **P2.24 — Identity gate live.** Rust and Go produce byte-identical
+  `Document`s from the same input. `host/rust/src/nome.rs`, `bb identity` —
+  **5044 bytes, agreed**. See D226.
+  - [x] **The Rust host layer**, the same shape as the Go one allowing for
+    spelling — which is not a nicety: the gate is only a test of nome if the
+    two do the same things in the same order.
+  - [x] **The gate prints the first differing INTEGER**, with its index and
+    six either side. A byte offset into a stream of decimal integers says
+    nothing a person can act on.
+  - [ ] **Java and C#**, which have no host layer. The gate is written so
+    that adding one is adding a block.
+  - [ ] **A corpus of documents** rather than one. SPEC §9.1 wants serialized
+    `Document`s as the corpus; this has one HTML string, which is enough to
+    find a difference in the stages and not enough to find one in a feature
+    nothing exercises.
+  - [ ] **The IR and the PDF**, which are what §9.1 actually names. Phases
+    3–6.
 
 ---
 
@@ -2712,6 +2727,7 @@ would rather kin stayed still).
 | [ ] | D223 | A `Document` bundle is SPACE-SEPARATED DECIMAL INTEGERS, the format the engine already writes, and every section carries its length | SPEC §5 promises a `Document` is self-contained and offline and §9.1 wants one shipped to four targets, so it has to be written down and read back exactly. A binary container would be smaller and would need a SECOND agreement between four languages about byte order and signedness -- which is the agreement `sink-i32` already is, and having two of them is how they come to disagree. THE LENGTH BEFORE THE CELLS is what makes a reader able to step over a kind it does not know, which is the whole of forward compatibility here and costs one integer per section; the VERSION is checked anyway, because a later version may REUSE a kind and a reader that skipped unknowns would then read a known one wrongly -- which is worse than refusing, since it answers rather than stopping. AND A MISSING SECTION IS NOT AN EMPTY ONE: -1 and 0, because a caller that conflated them would read a document with no stylesheets as one whose stylesheet is blank |
 | [ ] | D224 | The expander registry is interned into the DOCUMENT'S text arena, not the engine's, so it cannot be built at construction | `nome.registry` says a row is a RUN IN THE CALLER'S TEXT ARENA -- the same one the DOM interns tag names into -- so that comparing a registration against an element is comparing two runs and nothing is copied twice. An `Engine` is built before any document exists, so a registry built there has an arena of its own and compares against NOTHING: every expander was registered and none was ever reached, silently, because an unregistered tag is simply not pending. It is built per document now, which costs one intern per expander per document and is the price of the arena model's one real rule -- a run means nothing without the arena it is a run in |
 | [ ] | D225 | An engine MUST write the registry comment into the document, or the fixpoint never terminates | SPEC §2.0.1 makes staleness a comparison between the registry a document WAS expanded under and the one in force now, and a document carrying `nome:expanded` annotations with no registry comment reads as STALE -- correctly, because nothing says what it was expanded under. So an engine that annotates without recording re-offers every element it has just expanded, for ever. THE EXPANSIONS LIMIT IS WHAT CAUGHT IT, at 100001 expansions of one `<x-card>`, which is SPEC §5.5 doing exactly what it exists for -- and it is why removing the comment fails loudly instead of hanging, unlike the four earlier cases this session where no bound was in place. The comment is PREPENDED TO THE SOURCE rather than spliced into the tree, because a comment is a node and the parser already builds one correctly, and because it then travels with the document -- which is the whole reason it is a comment and not a field |
+| [ ] | D226 | The live identity gate compares a WHOLE SERIALIZED DOCUMENT, not a hash, and prints the first differing INTEGER | `bb check` already compares four languages on a hash of many small probes, and that is a different question from this one: a probe agrees because the FUNCTION agrees, and a document agrees only if every stage agreed IN THE SAME ORDER. A hash also tells you only that something differs -- so this prints the first differing integer with its index and six either side, because a byte offset into a stream of decimal integers says nothing a person can act on. WRITING THE RUST HALF IS WHAT MADE THE COMPARISON WORTH ANYTHING, and it taught one thing three times: kin emits `&mut Cells` for a read-only parameter too, so every accessor takes `&mut self`, no two arena reads nest in one call, and a sheet has to be destructured into disjoint field borrows before six of its arenas can be passed at once. None of that is a Rust complaint -- it is ownership making the arena model visible, the same way it made a design error visible in P2.2, and a `&mut` that is only read is a lie the other three languages let pass |
 | [ ] | D126 | The flattened tree answers a node's CHILDREN, not its successor | A flattened `next sibling` would have to know how the node was reached -- as a slot's assignment or as a plain child -- and there is nowhere to keep that. Children at a time needs no memory of the walk, and it is the shape layout wants: a box tree is built from a node's children |
 | [ ] | D125 | A slot's assignment is stored ONE WAY and derived the other | `slotof[n]` is the slot a node went to; a slot's list is the host's children whose `slotof` is that slot, in tree order. Storing the list as well would be storing the same fact twice, and two copies of a fact are a chance for them to disagree -- which is the bug an arena is supposed to make impossible |
 | [ ] | D124 | A pipeline's exit status is the gate, and reading its tail is not | The identity gate had been failing on the Rust arm for a commit, because `check … \| tail -3` shows three of four targets and the pipeline's status is `tail`'s. The rule is to read what the gate RETURNS; a gate whose output is skimmed is a gate that has been turned off |

@@ -1,0 +1,132 @@
+#!/bin/sh
+# Do Rust and Go produce byte-identical Documents from the same input?
+#
+#     kin/scripts/identity
+#
+# A gate: it exits non-zero on any difference.
+#
+# SPEC 9.1's first gate, and the one that makes "one source, four languages" a
+# claim rather than a hope. `bb check` already compares four languages on a
+# hash of many small probes; this compares two on a WHOLE SERIALIZED DOCUMENT,
+# which is a different question -- a probe agrees because the function agrees,
+# and a document agrees only if every stage agreed in the same order.
+#
+# TWO LANGUAGES, NOT FOUR, and the roadmap says why: Java and C# have no host
+# layer yet. The gate is written so that adding one is adding a line.
+set -e
+cd "$(dirname "$0")/../.."
+repo=$(pwd)
+
+command -v go > /dev/null || { echo "  SKIP go not on PATH"; exit 0; }
+command -v rustc > /dev/null || { echo "  SKIP rustc not on PATH"; exit 0; }
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/nome-identity.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+
+./kin/scripts/emit > /dev/null
+
+# --- the document both are given. One string, in one place, so that a
+# difference cannot be a difference in the input.
+cat > "$work/doc.html" <<'HTML'
+<!doctype html><html><head><style>
+@layer base, theme;
+@layer theme { p { color: blue } }
+@layer base { p { color: red } }
+#a .x, p > b { margin: 1px 2px; --k: 3px }
+@media print { i { color: green } }
+@media screen { u { color: teal } }
+p { width: calc(var(--k) + 1px); font-size: 12pt }
+</style></head><body>
+<div id=a class="x y"><p>hello <b>there</b></p><i>i</i><u>u</u></div>
+</body></html>
+HTML
+
+# --- Go
+mkdir -p "$work/go"
+for m in bundle cascade computed conds custom expand layers registry \
+         shorthand sheet slots values grammar propname props media \
+         mediafeatures csstokens cssparse annot base64 selectors cssvalues \
+         colornames dom tags tree tokens entities cells limits supports \
+         fixpoint; do
+  mkdir -p "$work/go/$m"
+  cp "gen/go/$m/$m.go" "$work/go/$m/"
+done
+mkdir -p "$work/go/port" "$work/go/nome"
+cp host/go/port/port.go "$work/go/port/"
+cp host/go/nome/*.go "$work/go/nome/"
+printf 'module nome\n\ngo 1.21\n' > "$work/go/go.mod"
+cat > "$work/go/main.go" <<'GO'
+package main
+
+import (
+	"fmt"
+	"os"
+
+	nomeapi "nome/nome"
+)
+
+func main() {
+	src, err := os.ReadFile(os.Args[1])
+	if err != nil {
+		panic(err)
+	}
+	fmt.Print(nomeapi.New(nil).Expand(string(src)).Marshal())
+}
+GO
+(cd "$work/go" && go run . "$work/doc.html" > "$work/go.bundle")
+
+# --- Rust
+mkdir -p "$work/rust/nome"
+cp gen/rust/nome/*.rs "$work/rust/nome/"
+cp host/rust/src/port.rs "$work/rust/port.rs"
+cp host/rust/src/nome.rs "$work/rust/nome_api.rs"
+( echo "#![allow(dead_code, unused_mut, unused_variables, unused_parens)]"
+  echo "pub mod port;"
+  echo "pub mod nome_api;"
+  echo "pub mod nome {"
+  for f in gen/rust/nome/*.rs; do
+    echo "  pub mod $(basename "$f" .rs);"
+  done
+  echo "}"
+  cat <<'RS'
+fn main() {
+    let path = std::env::args().nth(1).unwrap();
+    let src = std::fs::read_to_string(path).unwrap();
+    let cfg = nome_api::Config::new();
+    let eng = nome_api::Engine::new(&cfg);
+    print!("{}", eng.expand(&src).marshal());
+}
+RS
+) > "$work/rust/main.rs"
+(cd "$work/rust" && rustc --edition 2021 -O -o ident main.rs 2> rustc.log \
+  || { echo "  FAIL rust refused the host layer:"; sed 's/^/    /' rustc.log | head -25; exit 1; })
+"$work/rust/ident" "$work/doc.html" > "$work/rust.bundle"
+
+# --- compare
+gosz=$(wc -c < "$work/go.bundle" | tr -d ' ')
+rssz=$(wc -c < "$work/rust.bundle" | tr -d ' ')
+if cmp -s "$work/go.bundle" "$work/rust.bundle"; then
+  echo "  ok   rust and go agree on a $gosz byte Document"
+  exit 0
+fi
+echo "  FAIL the two Documents differ"
+echo "    go   $gosz bytes"
+echo "    rust $rssz bytes"
+# THE FIRST DIFFERING INTEGER, with its index, because a byte offset into a
+# stream of decimal integers says nothing a person can act on.
+python3 - "$work/go.bundle" "$work/rust.bundle" <<'PY'
+import sys
+a = open(sys.argv[1]).read().split()
+b = open(sys.argv[2]).read().split()
+for i, (x, y) in enumerate(zip(a, b)):
+    if x != y:
+        lo = max(0, i - 6)
+        print("    first difference at integer %d" % i)
+        print("      go   … %s" % " ".join(a[lo:i + 7]))
+        print("      rust … %s" % " ".join(b[lo:i + 7]))
+        break
+else:
+    print("    one is a prefix of the other: %d vs %d integers"
+          % (len(a), len(b)))
+PY
+exit 1

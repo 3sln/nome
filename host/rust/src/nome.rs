@@ -1,0 +1,799 @@
+//! The embedder-facing API: SPEC §8's `Engine`, its `Config`, and the
+//! `Document` that stage 1 produces.
+//!
+//! THE SAME SHAPE AS THE GO HALF, allowing for spelling, and that is not a
+//! nicety: SPEC §9.1's gate ships one source to both and compares the
+//! serialized `Document` byte for byte, which is only a test of nome if the
+//! two layers do the same things in the same order. Where one has a comment
+//! explaining a decision, the other has the same decision and points at it
+//! rather than restating it.
+//!
+//! WHAT IS HERE THAT IS NOT IN KIN is the list `host/go/nome/nome.go` gives:
+//! the expansion loop (D190), the expander registry, the stylesheet walk
+//! (D208), and the ports (SPEC §5.2).
+
+use std::collections::HashMap;
+
+use crate::nome::annot;
+use crate::nome::bundle;
+use crate::nome::cascade;
+use crate::nome::computed;
+use crate::nome::conds;
+use crate::nome::csstokens;
+use crate::nome::cssvalues;
+use crate::nome::custom;
+use crate::nome::dom;
+use crate::nome::expand;
+use crate::nome::layers;
+use crate::nome::media;
+use crate::nome::propname;
+use crate::nome::registry;
+use crate::nome::sheet;
+use crate::nome::shorthand;
+use crate::nome::slots;
+use crate::nome::tree;
+use crate::nome::values;
+use crate::port;
+
+/// What an expander gives back. Any part may be empty.
+#[derive(Default, Clone)]
+pub struct Answer {
+    /// The shadow root's HTML, or empty to decline one. A declined shadow
+    /// root is not a failure — the element's light children render.
+    pub shadow: String,
+    /// Replaces the element's light children, or empty to leave them.
+    pub children: String,
+    /// The payload written into the element's `nome:expanded` annotation.
+    pub state: String,
+}
+
+/// What an expander may ask about the element it is expanding. A narrow
+/// window by design: an expander that could reach anything could depend on
+/// anything, and SPEC §7 needs expansion to be a pure function of what it
+/// was given.
+pub struct Context {
+    el: i32,
+    tag: String,
+    attrs: Vec<(String, String)>,
+}
+
+impl Context {
+    pub fn element(&self) -> i32 {
+        self.el
+    }
+    pub fn tag_name(&self) -> String {
+        self.tag.clone()
+    }
+    pub fn attr(&self, name: &str) -> String {
+        for (k, v) in self.attrs.iter() {
+            if k == name {
+                return v.clone();
+            }
+        }
+        String::new()
+    }
+}
+
+pub type Expander = fn(&Context) -> Answer;
+
+#[derive(Clone)]
+struct Registration {
+    name: String,
+    token: String,
+    // Distinguishes `expander(name, fn)` from `expander(name, fn, "")`.
+    // SPEC §2.0.1: no token is itself a token value.
+    has_token: bool,
+    f: Expander,
+}
+
+/// What an engine is built from.
+#[derive(Clone)]
+pub struct Config {
+    expanders: Vec<Registration>,
+    pub viewport_width: i32,
+    pub viewport_height: i32,
+    pub root_font_size: i32,
+}
+
+impl Default for Config {
+    fn default() -> Config {
+        Config {
+            expanders: Vec::new(),
+            viewport_width: 800 * 64,
+            viewport_height: 600 * 64,
+            root_font_size: 16 * 64,
+        }
+    }
+}
+
+impl Config {
+    pub fn new() -> Config {
+        Config::default()
+    }
+
+    /// Registers an expander, with an optional version token. A second
+    /// registration of one name REPLACES the first, because a config is
+    /// built up and the last word is the embedder's.
+    pub fn expander(&mut self, name: &str, f: Expander, token: Option<&str>) {
+        let r = Registration {
+            name: name.to_string(),
+            token: token.unwrap_or("").to_string(),
+            has_token: token.is_some(),
+            f,
+        };
+        for e in self.expanders.iter_mut() {
+            if e.name == r.name {
+                *e = r;
+                return;
+            }
+        }
+        self.expanders.push(r);
+    }
+}
+
+/// Holds the ports and the registry. A value: its registry does not change
+/// after construction.
+pub struct Engine {
+    cfg: Config,
+    by_name: HashMap<String, Expander>,
+}
+
+impl Engine {
+    pub fn new(cfg: &Config) -> Engine {
+        // COPIED, for the reason the Go half gives: the func is shielded by
+        // the map below, and the TOKEN is not — it reaches the document
+        // through the registry comment, which is what staleness compares.
+        let cfg = cfg.clone();
+        let mut by_name = HashMap::new();
+        for r in cfg.expanders.iter() {
+            by_name.insert(r.name.clone(), r.f);
+        }
+        Engine { cfg, by_name }
+    }
+}
+
+/// One stylesheet, with the arenas that hold it. They travel together
+/// because a declaration is a token range into the source.
+pub struct Sheet {
+    pub src: Vec<u8>,
+    pub rules: port::Cells,
+    pub decls: port::Cells,
+    pub sels: port::Cells,
+    pub toks: port::Cells,
+    pub owner: port::Cells,
+    pub applies: port::Cells,
+    pub origin: i32,
+    pub ctx: i32,
+}
+
+/// Stage 1's value: the DOM, the stylesheets, and the cascade's answers.
+pub struct Document {
+    pub nodes: port::Cells,
+    pub attrs: port::Cells,
+    pub text: port::Cells,
+    pub slot_of: port::Cells,
+    pub root: i32,
+    sheets: Vec<Sheet>,
+    style: port::Cells,
+    cnames: port::Cells,
+    ctext: port::Cells,
+    lys: Vec<(i32, port::Cells)>,
+    ords: Vec<(i32, port::Cells)>,
+    cfg: Config,
+}
+
+fn cells_of(b: &[u8]) -> port::Cells {
+    let mut c = port::Cells::new();
+    for &x in b {
+        port::cells_push(&mut c, x as i32);
+    }
+    c
+}
+
+impl Document {
+    fn empty(cfg: Config) -> Document {
+        Document {
+            nodes: port::Cells::new(),
+            attrs: port::Cells::new(),
+            text: port::Cells::new(),
+            slot_of: port::Cells::new(),
+            root: 0,
+            sheets: Vec::new(),
+            style: port::Cells::new(),
+            cnames: port::Cells::new(),
+            ctext: port::Cells::new(),
+            lys: Vec::new(),
+            ords: Vec::new(),
+            cfg,
+        }
+    }
+
+    fn str_at(&mut self, at: i32, span: i32) -> String {
+        let mut s = String::new();
+        for i in at..at + span {
+            if let Some(c) = char::from_u32(port::cells_at(&mut self.text, i) as u32) {
+                s.push(c);
+            }
+        }
+        s
+    }
+
+    pub fn tag_name(&mut self, el: i32) -> String {
+        // BOUND FIRST, because both arguments borrow `nodes` mutably and
+        // Rust will not have two at once. The same shape the generated code
+        // uses wherever kin nests two arena reads in one call.
+        let at = dom::node_at(&mut self.nodes, el, dom::nf_start());
+        let span = dom::node_at(&mut self.nodes, el, dom::nf_span());
+        self.str_at(at, span)
+    }
+
+    pub fn attr(&mut self, el: i32, name: &str) -> String {
+        let mut a = dom::node_at(&mut self.nodes, el, dom::nf_attrs());
+        while a >= 0 {
+            // EVERY READ BOUND BEFORE THE NEXT, for the reason `tag_name`
+            // gives: kin emits `&mut` for a read and Rust allows one at a
+            // time.
+            let nat = dom::attr_at(&mut self.attrs, a, dom::af_name());
+            let nsp = dom::attr_at(&mut self.attrs, a, dom::af_name_span());
+            let vat = dom::attr_at(&mut self.attrs, a, dom::af_value());
+            let vsp = dom::attr_at(&mut self.attrs, a, dom::af_value_span());
+            let nx = dom::attr_at(&mut self.attrs, a, dom::af_next());
+            if self.str_at(nat, nsp) == name {
+                return self.str_at(vat, vsp);
+            }
+            a = nx;
+        }
+        String::new()
+    }
+
+    /// Every element, shadow trees included, in document order — the order a
+    /// cascade walks them in.
+    pub fn elements(&mut self) -> Vec<i32> {
+        let mut out = Vec::new();
+        let mut stack = vec![self.root];
+        // AN EXPLICIT STACK rather than recursion, and the order is the Go
+        // half's: self, then the shadow root's children, then the light
+        // children. Pushing in reverse is what keeps a stack in that order.
+        while let Some(n) = stack.pop() {
+            if dom::node_at(&mut self.nodes, n, dom::nf_kind()) == dom::nk_element() {
+                out.push(n);
+            }
+            let mut kids: Vec<i32> = Vec::new();
+            let sh = dom::node_at(&mut self.nodes, n, dom::nf_shadow());
+            if sh >= 0 {
+                let mut c = dom::first_child(&mut self.nodes, sh);
+                while c >= 0 {
+                    kids.push(c);
+                    c = dom::node_at(&mut self.nodes, c, dom::nf_next());
+                }
+            }
+            let mut c = dom::first_child(&mut self.nodes, n);
+            while c >= 0 {
+                kids.push(c);
+                c = dom::node_at(&mut self.nodes, c, dom::nf_next());
+            }
+            for k in kids.into_iter().rev() {
+                stack.push(k);
+            }
+        }
+        out
+    }
+
+    fn ord_for(&mut self, origin: i32) -> usize {
+        if let Some(i) = self.lys.iter().position(|(o, _)| *o == origin) {
+            return i;
+        }
+        self.lys.push((origin, port::Cells::new()));
+        self.ords.push((origin, port::Cells::new()));
+        self.lys.len() - 1
+    }
+
+    fn medium(&mut self) -> port::Cells {
+        let mut c = port::Cells::new();
+        for _ in 0..media::media_size() {
+            port::cells_push(&mut c, 0);
+        }
+        let mut set = |name: &str, v: i32| {
+            let nb = name.as_bytes();
+            let r = media::feature_row(nb, 0, nb.len() as i32);
+            if r >= 0 {
+                port::cells_set(&mut c, r * media::mc_stride(), v);
+            }
+        };
+        set("width", self.cfg.viewport_width);
+        set("height", self.cfg.viewport_height);
+        set("device-width", self.cfg.viewport_width);
+        set("device-height", self.cfg.viewport_height);
+        port::cells_set(&mut c, media::media_type_slot(), media::mc_print());
+        c
+    }
+
+    fn length_context(&mut self) -> port::Cells {
+        let mut c = port::Cells::new();
+        cssvalues::ctx_fill(
+            &mut c,
+            self.cfg.root_font_size,
+            self.cfg.root_font_size,
+            0,
+            0,
+            0,
+            0,
+            self.cfg.viewport_width,
+            self.cfg.viewport_height,
+            0,
+        );
+        c
+    }
+}
+
+impl Engine {
+    /// The registry comment recording what this engine's registry is, or
+    /// empty when nothing is registered. Built through
+    /// `annot/write-registry` rather than by joining strings, because a name
+    /// or token may need escaping (D183, D184).
+    fn registry_comment(&self) -> String {
+        if self.cfg.expanders.is_empty() {
+            return String::new();
+        }
+        let mut reg = port::Cells::new();
+        let mut text = port::Cells::new();
+        for r in self.cfg.expanders.iter() {
+            let mut nb = r.name.as_bytes().to_vec();
+            let (tat, tspan) = if r.has_token {
+                let at = nb.len() as i32;
+                nb.extend_from_slice(r.token.as_bytes());
+                (at, r.token.len() as i32)
+            } else {
+                (0, -1)
+            };
+            registry::register(&mut reg, &mut text, &nb, 0,
+                               r.name.len() as i32, tat, tspan);
+        }
+        let mut out = port::Cells::new();
+        annot::write_registry(&mut out, &mut reg, &mut text);
+        let mut s = String::from("<!--");
+        for i in 0..port::cells_len(&out) {
+            if let Some(c) = char::from_u32(port::cells_at(&mut out, i) as u32) {
+                s.push(c);
+            }
+        }
+        s.push_str("-->");
+        s
+    }
+
+    /// Interns the registrations into a DOCUMENT'S text arena. Per document,
+    /// not per engine — D224.
+    fn registry_for(&self, d: &mut Document) -> port::Cells {
+        let mut reg = port::Cells::new();
+        for r in self.cfg.expanders.iter() {
+            let mut nb = r.name.as_bytes().to_vec();
+            let (tat, tspan) = if r.has_token {
+                let at = nb.len() as i32;
+                nb.extend_from_slice(r.token.as_bytes());
+                (at, r.token.len() as i32)
+            } else {
+                (0, -1)
+            };
+            registry::register(&mut reg, &mut d.text, &nb, 0,
+                               r.name.len() as i32, tat, tspan);
+        }
+        reg
+    }
+
+    /// SPEC §8's stage 0 plus stage 1.
+    pub fn expand(&self, source: &str) -> Document {
+        // THE REGISTRY COMMENT GOES INTO THE DOCUMENT — D225. Without it
+        // every element the engine annotates reads as stale and is offered
+        // again, for ever.
+        let full = format!("{}{}", self.registry_comment(), source);
+        let b = full.as_bytes().to_vec();
+        let mut d = Document::empty(self.cfg.clone());
+        d.root = tree::build(
+            &b,
+            &mut d.nodes,
+            &mut d.attrs,
+            &mut d.text,
+            &mut port::Cells::new(),
+            &mut port::Cells::new(),
+            &mut port::Cells::new(),
+            &mut port::Cells::new(),
+        );
+        self.run_fixpoint(&mut d);
+        slots::assign(&mut d.slot_of, &mut d.nodes, &mut d.attrs, &mut d.text);
+        self.collect_sheets(&mut d);
+        self.cascade(&mut d);
+        d
+    }
+
+    fn run_fixpoint(&self, d: &mut Document) {
+        if self.by_name.is_empty() {
+            return;
+        }
+        let mut reg = self.registry_for(d);
+        let mut was = port::Cells::new();
+        let rc = annot::first_registry(&mut d.nodes, &mut d.text, d.root);
+        if rc >= 0 {
+            let at = annot::comment_at(&mut d.nodes, rc);
+            let span = annot::comment_len(&mut d.nodes, rc);
+            let pat = annot::payload_at(&mut d.text, at, span);
+            let plen = annot::payload_len(span);
+            annot::read_registry(&mut was, &mut port::Cells::new(),
+                                 &mut d.text, pat, plen);
+        }
+        let mut state = port::Cells::new();
+        expand::xd_init(&mut state, d.root);
+        loop {
+            let el = expand::xd_next(&mut state, &mut reg, &mut was, &mut d.nodes, &mut d.text);
+            if el < 0 {
+                return;
+            }
+            // THE CONTEXT IS BUILT BEFORE THE CALL and owns what it
+            // answers. kin emits `&mut Cells` for a read-only parameter
+            // too, so nothing can read the document through a shared
+            // borrow — which the Go half never has to think about, and
+            // which does not change what an expander sees.
+            let ctx = context_for(d, el);
+            let a = match self.by_name.get(&ctx.tag) {
+                Some(f) => f(&ctx),
+                // AN UNREGISTERED TAG IS NOT PENDING, so this branch is
+                // unreachable — and answering an empty expansion rather
+                // than panicking keeps it that way if it ever is.
+                None => Answer::default(),
+            };
+            let mut flags = 0;
+            if !a.shadow.is_empty() {
+                flags |= expand::xa_shadow();
+            }
+            if !a.children.is_empty() {
+                flags |= expand::xa_children();
+            }
+            if !a.state.is_empty() {
+                flags |= expand::xa_state();
+            }
+            let (sh, kd, st) = (
+                a.shadow.as_bytes().to_vec(),
+                a.children.as_bytes().to_vec(),
+                a.state.as_bytes().to_vec(),
+            );
+            expand::xd_apply(
+                &mut state,
+                &mut d.nodes,
+                &mut d.attrs,
+                &mut d.text,
+                &mut port::Cells::new(),
+                &mut port::Cells::new(),
+                &mut port::Cells::new(),
+                &mut port::Cells::new(),
+                &mut port::Cells::new(),
+                el,
+                flags,
+                &sh,
+                &kd,
+                &st,
+            );
+        }
+    }
+
+    /// Walks the document for `<style>` elements. ONLY INLINE `<style>`:
+    /// a `<link>` names a resource, and fetching one would make stage 1 do
+    /// I/O, which SPEC §2.1 says it must not.
+    fn collect_sheets(&self, d: &mut Document) {
+        let mut srcs: Vec<String> = Vec::new();
+        for el in d.elements() {
+            if d.tag_name(el) != "style" {
+                continue;
+            }
+            let mut s = String::new();
+            let mut c = dom::first_child(&mut d.nodes, el);
+            while c >= 0 {
+                if dom::node_at(&mut d.nodes, c, dom::nf_kind()) == dom::nk_text() {
+                    let at = dom::node_at(&mut d.nodes, c, dom::nf_start());
+                    let span = dom::node_at(&mut d.nodes, c, dom::nf_span());
+                    s.push_str(&d.str_at(at, span));
+                }
+                c = dom::node_at(&mut d.nodes, c, dom::nf_next());
+            }
+            srcs.push(s);
+        }
+        for s in srcs {
+            add_sheet(d, s.as_bytes(), cascade::or_author(), 0);
+        }
+    }
+}
+
+/// Parses a stylesheet into the document at a given origin.
+pub fn add_sheet(d: &mut Document, src: &[u8], origin: i32, ctx: i32) {
+    let mut s = Sheet {
+        src: src.to_vec(),
+        rules: port::Cells::new(),
+        decls: port::Cells::new(),
+        sels: port::Cells::new(),
+        toks: port::Cells::new(),
+        owner: port::Cells::new(),
+        applies: port::Cells::new(),
+        origin,
+        ctx,
+    };
+    csstokens::css_tokenize(&mut s.toks, src);
+    sheet::build(
+        &mut s.rules,
+        &mut s.decls,
+        &mut s.sels,
+        &mut port::Cells::new(),
+        &mut port::Cells::new(),
+        &mut port::Cells::new(),
+        src,
+        &mut s.toks,
+    );
+    // THE ORDER OF THESE FOUR IS LOAD-BEARING and is the Go half's: prune,
+    // then key the custom properties, then expand the shorthands, then mark
+    // the conditions.
+    values::check_sheet(
+        &mut port::Cells::new(), &mut port::Cells::new(),
+        &mut port::Cells::new(), &mut port::Cells::new(),
+        &mut port::Cells::new(), &mut port::Cells::new(),
+        &mut port::Cells::new(), &mut port::Cells::new(),
+        &mut port::Cells::new(),
+        &mut s.rules, &mut s.decls, src, &mut s.toks,
+    );
+    custom::cp_scan(&mut d.cnames, &mut d.ctext, &mut s.decls, &mut s.rules,
+                    src, &mut s.toks);
+    shorthand::sh_expand(&mut s.rules, &mut s.decls,
+                         &mut port::Cells::new(), &mut s.toks);
+    let mut medium = d.medium();
+    let mut lctx = d.length_context();
+    conds::cd_mark(
+        &mut s.applies, &mut s.rules, src, &mut s.toks,
+        &mut port::Cells::new(), &mut port::Cells::new(),
+        &mut port::Cells::new(), &mut port::Cells::new(),
+        &mut medium, &mut lctx,
+        &mut port::Cells::new(), &mut port::Cells::new(),
+        &mut port::Cells::new(), &mut port::Cells::new(),
+        &mut port::Cells::new(), &mut port::Cells::new(),
+        &mut port::Cells::new(), &mut port::Cells::new(),
+        &mut port::Cells::new(), &mut port::Cells::new(),
+        &mut port::Cells::new(),
+    );
+    let i = d.ord_for(origin);
+    layers::ly_scan(&mut d.lys[i].1, &mut port::Cells::new(), &mut s.owner,
+                    &mut s.rules, src, &mut s.toks);
+    d.sheets.push(s);
+}
+
+impl Engine {
+    /// Fills the style arena for every element and every property any sheet
+    /// declares. Every element, because inheritance reads across them.
+    fn cascade(&self, d: &mut Document) {
+        for i in 0..d.lys.len() {
+            let mut ord = port::Cells::new();
+            layers::ly_order(&mut d.lys[i].1, &mut ord);
+            d.ords[i].1 = ord;
+        }
+        let mut doc_el = d.root;
+        let mut c = dom::first_child(&mut d.nodes, d.root);
+        while c >= 0 {
+            if dom::node_at(&mut d.nodes, c, dom::nf_kind()) == dom::nk_element() {
+                doc_el = c;
+                break;
+            }
+            c = dom::node_at(&mut d.nodes, c, dom::nf_next());
+        }
+        let props = declared_properties(d);
+        let mut reg = port::Cells::new();
+        let els = d.elements();
+        // THE ROWS ARE GATHERED FIRST AND PUSHED AFTER, because collecting
+        // borrows the sheets and pushing borrows the style arena, and Rust
+        // will not have both at once. The Go half does the same thing and
+        // does not have to say so — which is the one place the two layers
+        // differ in shape rather than in spelling.
+        let mut rows: Vec<(i32, i32, i32, i32, i32, i32)> = Vec::new();
+        for el in els {
+            let mut cand = port::Cells::new();
+            for i in 0..d.sheets.len() {
+                // DESTRUCTURED INTO DISJOINT FIELD BORROWS, because
+                // `cc_collect` wants six of a sheet's arenas at once and kin
+                // emits every one of them as `&mut`. Indexing six times
+                // would be six overlapping borrows of `d.sheets`; taking the
+                // struct apart once is what tells the compiler they do not
+                // overlap. The Go half indexes and never has to say so.
+                let Sheet {
+                    src, rules, decls, sels, toks, owner, applies, origin, ctx,
+                } = &mut d.sheets[i];
+                let oi = d.ords.iter().position(|(o, _)| o == origin).unwrap();
+                cascade::cc_collect(
+                    &mut cand, rules, decls, sels, &mut d.nodes,
+                    &mut d.attrs, &mut d.text, src, toks,
+                    &mut port::Cells::new(), owner, &mut d.ords[oi].1,
+                    applies, el, doc_el, &mut d.slot_of, &mut reg, -1,
+                    i as i32, *origin, *ctx,
+                );
+            }
+            for &row in props.iter() {
+                let w = cascade::cc_winner(&mut cand, row);
+                if w >= 0 {
+                    rows.push((
+                        el, row,
+                        cascade::cand_at(&mut cand, w, cascade::cf_origin()), 1,
+                        cascade::cand_at(&mut cand, w, cascade::cf_sheet()),
+                        cascade::cand_at(&mut cand, w, cascade::cf_decl()),
+                    ));
+                }
+                for o in 0..=cascade::or_author() {
+                    let w = cascade::cc_winner_in(&mut cand, row, o);
+                    if w >= 0 {
+                        rows.push((
+                            el, row, o, 0,
+                            cascade::cand_at(&mut cand, w, cascade::cf_sheet()),
+                            cascade::cand_at(&mut cand, w, cascade::cf_decl()),
+                        ));
+                    }
+                }
+            }
+            let _ = &mut reg;
+        }
+        for (el, row, origin, overall, which, decl) in rows {
+            let wide = wide_of(d, which, decl);
+            computed::sv_add(&mut d.style, el, row, origin, overall, which,
+                             decl, wide);
+        }
+    }
+}
+
+/// Every property key any sheet mentions. Collecting only what is declared
+/// keeps the style arena the size of the stylesheets rather than the size of
+/// the property table times the document.
+fn declared_properties(d: &mut Document) -> Vec<i32> {
+    let mut seen: Vec<i32> = Vec::new();
+    for s in d.sheets.iter_mut() {
+        let n = sheet::decl_count(&mut s.decls);
+        for i in 0..n {
+            let p = sheet::decl_at(&mut s.decls, i, sheet::df_prop());
+            if p == -1 || seen.contains(&p) {
+                continue;
+            }
+            seen.push(p);
+        }
+    }
+    seen
+}
+
+fn wide_of(d: &mut Document, which: i32, decl: i32) -> i32 {
+    let s = &mut d.sheets[which as usize];
+    let from = sheet::decl_at(&mut s.decls, decl, sheet::df_value());
+    let to = sheet::decl_at(&mut s.decls, decl, sheet::df_value_end());
+    let (mut first, mut count) = (-1, 0);
+    let mut i = from;
+    while i < to {
+        let k = port::cells_at(&mut s.toks, i);
+        if k != csstokens::ct_whitespace() && k != csstokens::ct_comment() {
+            if first < 0 {
+                first = i;
+            }
+            count += 1;
+        }
+        i += 3;
+    }
+    if first < 0 || count != 1 {
+        return -1;
+    }
+    values::which_wide(&mut s.src, &mut s.toks, first)
+}
+
+impl Document {
+    fn decl_text(&mut self, which: i32, decl: i32) -> String {
+        let s = &mut self.sheets[which as usize];
+        let from = sheet::decl_at(&mut s.decls, decl, sheet::df_value());
+        let to = sheet::decl_at(&mut s.decls, decl, sheet::df_value_end());
+        if from >= to {
+            return String::new();
+        }
+        let start = port::cells_at(&mut s.toks, from + 1);
+        let mut end = start;
+        let mut i = from;
+        while i < to {
+            if port::cells_at(&mut s.toks, i) < 25 {
+                let e = port::cells_at(&mut s.toks, i + 1)
+                    + port::cells_at(&mut s.toks, i + 2);
+                if e > end {
+                    end = e;
+                }
+            }
+            i += 3;
+        }
+        String::from_utf8_lossy(&mut s.src[start as usize..end as usize])
+            .trim()
+            .to_string()
+    }
+
+    /// The specified value of a property on an element, as the CSS that was
+    /// written — or the property's initial value when nothing declared it.
+    pub fn value(&mut self, el: i32, property: &str) -> String {
+        let nb = property.as_bytes();
+        let row = if property.starts_with("--") {
+            let i = custom::cn_find(&mut self.cnames, &mut self.ctext, nb, 0,
+                                    nb.len() as i32);
+            if i < 0 {
+                return String::new();
+            }
+            custom::cp_key(i)
+        } else {
+            let r = propname::property_row(nb, 0, nb.len() as i32);
+            if r < 0 {
+                return String::new();
+            }
+            r
+        };
+        let r = computed::cv_specified(&mut self.style, &mut self.nodes, el, row);
+        if r == computed::cv_initial() {
+            if custom::cp_is_custom(row) == 1 {
+                return String::new();
+            }
+            let at = propname::initial_at(row);
+            let span = propname::initial_len(row);
+            let mut s = String::new();
+            for i in at..at + span {
+                s.push(propname::initial_char(i) as u8 as char);
+            }
+            return s;
+        }
+        if r < 0 {
+            return String::new();
+        }
+        let which = computed::sv_at(&mut self.style, r, computed::vf_sheet());
+        let decl = computed::sv_at(&mut self.style, r, computed::vf_decl());
+        self.decl_text(which, decl)
+    }
+
+    /// What the document records about the registry it was expanded under.
+    pub fn registry_comment(&mut self) -> String {
+        let rc = annot::first_registry(&mut self.nodes, &mut self.text, self.root);
+        if rc < 0 {
+            return String::new();
+        }
+        let at = annot::comment_at(&mut self.nodes, rc);
+        let span = annot::comment_len(&mut self.nodes, rc);
+        self.str_at(at, span)
+    }
+
+    /// Writes the document as SPEC §9.1's bundle.
+    ///
+    /// THE SECTIONS AND THEIR ORDER ARE THE GO HALF'S EXACTLY, because the
+    /// gate compares the two byte for byte — a different order here would
+    /// report a difference that is not one.
+    pub fn marshal(&mut self) -> String {
+        let mut s = String::new();
+        let sections = 4 + 5 * self.sheets.len() as i32;
+        bundle::bn_begin(&mut s, sections);
+        bundle::bn_section(&mut s, bundle::sc_nodes(), &mut self.nodes);
+        bundle::bn_section(&mut s, bundle::sc_attrs(), &mut self.attrs);
+        bundle::bn_section(&mut s, bundle::sc_text(), &mut self.text);
+        bundle::bn_section(&mut s, bundle::sc_style(), &mut self.style);
+        for sh in self.sheets.iter_mut() {
+            let mut src = cells_of(&sh.src);
+            bundle::bn_section(&mut s, bundle::sc_source(), &mut src);
+            bundle::bn_section(&mut s, bundle::sc_toks(), &mut sh.toks);
+            bundle::bn_section(&mut s, bundle::sc_rules(), &mut sh.rules);
+            bundle::bn_section(&mut s, bundle::sc_decls(), &mut sh.decls);
+            bundle::bn_section(&mut s, bundle::sc_sels(), &mut sh.sels);
+        }
+        s
+    }
+}
+
+fn context_for(d: &mut Document, el: i32) -> Context {
+    let tag = d.tag_name(el);
+    let mut attrs = Vec::new();
+    let mut a = dom::node_at(&mut d.nodes, el, dom::nf_attrs());
+    while a >= 0 {
+        let nat = dom::attr_at(&mut d.attrs, a, dom::af_name());
+        let nsp = dom::attr_at(&mut d.attrs, a, dom::af_name_span());
+        let vat = dom::attr_at(&mut d.attrs, a, dom::af_value());
+        let vsp = dom::attr_at(&mut d.attrs, a, dom::af_value_span());
+        let nx = dom::attr_at(&mut d.attrs, a, dom::af_next());
+        let k = d.str_at(nat, nsp);
+        let v = d.str_at(vat, vsp);
+        attrs.push((k, v));
+        a = nx;
+    }
+    Context { el, tag, attrs }
+}
