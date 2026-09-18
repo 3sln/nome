@@ -1,0 +1,368 @@
+;; P3.6a: grapheme cluster boundaries, UAX #29.
+;;
+;; A GRAPHEME CLUSTER IS WHAT A READER CALLS A CHARACTER, and almost nothing
+;; in a text engine wants a code point instead: a cursor moves by clusters,
+;; `text-transform` capitalises by clusters, a shaper may not break one apart,
+;; and `text-overflow: ellipsis` truncates at one. UAX #29 defines them with
+;; thirteen rules over a per-code-point class, and this is those rules.
+;;
+;; THE RULES ARE ORDERED AND THE FIRST MATCH WINS, which is the whole shape of
+;; `gr-break-between`: each `if` below is one rule, in UAX #29's order, and
+;; the last is GB999 -- break everywhere else. Reordering them is not a
+;; refactor, it is a different algorithm.
+;;
+;; TWO RULES NEED MORE THAN THE TWO ADJACENT CODE POINTS, and they are why
+;; this takes a whole string rather than a pair:
+;;
+;;   GB12/GB13  an odd number of Regional_Indicators before the boundary
+;;              joins, an even number breaks -- so a flag emoji made of two
+;;              RIs is one cluster and three RIs is two.
+;;   GB9c       an Indic conjunct: an InCB=Linker, then any number of
+;;              InCB=Extend, joins to a following InCB=Consonant -- so the
+;;              rule reaches back past the Extends to find the Linker.
+;;
+;; A pairwise table cannot express either, which is why UAX #29 stopped being
+;; one in Unicode 15.1.
+(ns nome.graphemes
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.port :refer [cells-len cells-at cells-push cells-drop]]
+            [nome.gbtable :refer [gb-range-count gb-range-at]]
+            [kin.lang :refer [defn declarefn return let set while if comment do
+                              + - * < > <= >= == != quot]]))
+
+;; --------------------------------------------------------------- the classes
+;;
+;; In `kin/gbtable.kin`'s order, which is the order its generator lists them.
+
+(defn ^:pub ^I32 gc-other [] (return 0))
+(defn ^:pub ^I32 gc-cr [] (return 1))
+(defn ^:pub ^I32 gc-lf [] (return 2))
+(defn ^:pub ^I32 gc-control [] (return 3))
+(defn ^:pub ^I32 gc-extend [] (return 4))
+(defn ^:pub ^I32 gc-zwj [] (return 5))
+(defn ^:pub ^I32 gc-ri [] (return 6))
+(defn ^:pub ^I32 gc-prepend [] (return 7))
+(defn ^:pub ^I32 gc-spacingmark [] (return 8))
+(defn ^:pub ^I32 gc-l [] (return 9))
+(defn ^:pub ^I32 gc-v [] (return 10))
+(defn ^:pub ^I32 gc-t [] (return 11))
+(defn ^:pub ^I32 gc-lv [] (return 12))
+(defn ^:pub ^I32 gc-lvt [] (return 13))
+(defn ^:pub ^I32 gc-extpict [] (return 14))
+(defn ^:pub ^I32 gc-consonant [] (return 15))
+(defn ^:pub ^I32 gc-extend-incb [] (return 16))
+(defn ^:pub ^I32 gc-zwj-incb [] (return 17))
+(defn ^:pub ^I32 gc-linker [] (return 18))
+(defn ^:pub ^I32 gc-linker-other [] (return 19))
+
+;; ----------------------------------------------- projecting a class back
+;;
+;; The rules ask about one property at a time and a class carries three, so
+;; these are the three projections. Written as predicates rather than as a
+;; second table, because each is a handful of classes and a table would be a
+;; second thing to keep in step with the first.
+
+(defn ^:pub ^I32 gc-is-extend [^I32 c]
+  (comment "Grapheme_Cluster_Break=Extend, which GB9 and GB11 ask about.")
+  (comment "A ZWJ is NOT an Extend -- UAX #29 split them in Unicode 11 so")
+  (comment "that GB11's emoji sequence could name the ZWJ specifically.")
+  (if (== c (gc-extend)) (return 1))
+  (if (== c (gc-extend-incb)) (return 1))
+  (if (== c (gc-linker)) (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 gc-is-zwj [^I32 c]
+  (if (== c (gc-zwj)) (return 1))
+  (if (== c (gc-zwj-incb)) (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 gc-is-control [^I32 c]
+  (comment "GB4 and GB5's `Control | CR | LF`, as one question.")
+  (if (== c (gc-control)) (return 1))
+  (if (== c (gc-cr)) (return 1))
+  (if (== c (gc-lf)) (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 gc-incb-extend [^I32 c]
+  (comment "InCB=Extend, which GB9c's run allows. A ZWJ carries it too --")
+  (comment "the one code point that is both GCB=ZWJ and InCB=Extend.")
+  (if (== c (gc-extend-incb)) (return 1))
+  (if (== c (gc-zwj-incb)) (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 gc-incb-linker [^I32 c]
+  (comment "InCB=Linker. THREE OF THESE ARE GCB=Other in Unicode 18, which")
+  (comment "is why the class table lists combinations instead of deriving")
+  (comment "them -- folding them onto Extend would change how they break")
+  (comment "under every rule but GB9c.")
+  (if (== c (gc-linker)) (return 1))
+  (if (== c (gc-linker-other)) (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 gc-incb-consonant [^I32 c]
+  (if (== c (gc-consonant)) (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 gc-is-extpict [^I32 c]
+  (if (== c (gc-extpict)) (return 1))
+  (return 0))
+
+;; ------------------------------------------------------------- the lookup
+
+(defn ^:pub ^I32 gc-class [^I32 cp]
+  (comment "The class of a code point. A BINARY SEARCH over ranges: 1.1")
+  (comment "million code points, 1641 ranges, and `Other` is class 0 so")
+  (comment "every code point with no entry needs none.")
+  (let [^:mut ^I32 lo 0
+        ^:mut ^I32 hi (- (gb-range-count 0) 1)
+        ^:mut ^I32 found 0]
+    (while (<= lo hi)
+      (do (let [^I32 mid (+ lo (quot (- hi lo) 2))
+                ^I32 first (gb-range-at 0 mid 0)
+                ^I32 last (gb-range-at 0 mid 1)]
+            (if (< cp first)
+              (set hi (- mid 1))
+              (if (> cp last)
+                (set lo (+ mid 1))
+                (do (set found (gb-range-at 0 mid 2))
+                    (set lo (+ hi 1))))))))
+    (return found)))
+
+;; ------------------------------------------------- the two backward walks
+;;
+;; GB12/GB13 and GB9c both ask about what came BEFORE the boundary, and
+;; neither can be answered from the two adjacent code points.
+
+(defn ^I32 gr-ri-run [^Cells text ^I32 at]
+  (comment "How many Regional_Indicators run backwards from `at`, which is")
+  (comment "the last index before the boundary. GB12/GB13 join only when")
+  (comment "that count is ODD: a flag is two RIs, so the boundary after an")
+  (comment "even-length run starts a new flag.")
+  (let [^:mut ^I32 i at
+        ^:mut ^I32 n 0]
+    (while (>= i 0)
+      (do (if (== (gc-class (cells-at text i)) (gc-ri))
+            (do (set n (+ n 1))
+                (set i (- i 1)))
+            (set i -1))))
+    (return n)))
+
+(defn ^I32 gr-incb-before [^Cells text ^I32 at]
+  (comment "GB9c's left half, ending at `at`:")
+  (comment "")
+  (comment "  InCB=Linker InCB=Extend* x InCB=Consonant")
+  (comment "")
+  (comment "so walking back from `at`, skip any InCB=Extend and the first")
+  (comment "thing that is not one must be an InCB=Linker.")
+  (comment "")
+  (comment "THERE IS NO LEADING CONSONANT IN THIS RULE, and the first")
+  (comment "version of this file had one. UAX #29 stated GB9c as")
+  (comment "`Consonant [Extend Linker]* Linker [Extend Linker]* x")
+  (comment "Consonant` through Unicode 15.1 and simplified it since; the")
+  (comment "longer form was written here from memory and is WRONG for a")
+  (comment "bare `Linker x Consonant`. Unicode's own conformance file")
+  (comment "caught it in twenty cases, which is the whole argument for")
+  (comment "vendoring their corpus rather than writing one.")
+  (let [^:mut ^I32 i at
+        ^:mut ^I32 answer 0
+        ^:mut ^I32 going 1]
+    (while (== going 1)
+      (do (if (< i 0)
+            (set going 0)
+            (let [^I32 c (gc-class (cells-at text i))]
+              (if (== (gc-incb-extend c) 1)
+                (set i (- i 1))
+                (do (if (== (gc-incb-linker c) 1)
+                      (set answer 1))
+                    (set going 0)))))))
+    (return answer)))
+
+;; ------------------------------------------------------------- the rules
+
+(defn ^I32 gr-odd [^I32 n]
+  (return (- n (* 2 (quot n 2)))))
+
+(defn ^I32 gc-lv-or-v [^I32 c]
+  (if (== c (gc-lv)) (return 1))
+  (if (== c (gc-v)) (return 1))
+  (return 0))
+
+(defn ^I32 gc-lvt-or-t [^I32 c]
+  (if (== c (gc-lvt)) (return 1))
+  (if (== c (gc-t)) (return 1))
+  (return 0))
+
+(defn ^I32 gr-pict-before [^Cells text ^I32 at]
+  (comment "GB11's left half: an Extended_Pictographic followed by any")
+  (comment "number of Extends, ending at `at`. Walked backwards from just")
+  (comment "before the ZWJ.")
+  (let [^:mut ^I32 i at
+        ^:mut ^I32 answer 0
+        ^:mut ^I32 going 1]
+    (while (== going 1)
+      (do (if (< i 0)
+            (set going 0)
+            (let [^I32 c (gc-class (cells-at text i))]
+              (if (== (gc-is-extend c) 1)
+                (set i (- i 1))
+                (do (if (== (gc-is-extpict c) 1)
+                      (set answer 1))
+                    (set going 0)))))))
+    (return answer)))
+
+
+(defn ^:pub ^I32 gr-break-between [^Cells text ^I32 at]
+  (comment "Is there a cluster boundary between code point `at` and code")
+  (comment "point `at + 1`? UAX #29's thirteen rules, IN ORDER, first match")
+  (comment "winning -- each `if` below is one rule and the comment names it.")
+  (comment "")
+  (comment "Reordering them is not a refactor, it is a different algorithm.")
+  (let [^I32 n (cells-len text)]
+    ;; GB1 and GB2: break at the start and end of text. A caller asking
+    ;; about a boundary outside the string gets a break, which is what makes
+    ;; a walk that starts at -1 and ends at n-1 produce exactly the clusters.
+    (if (< at 0)
+      (return 1))
+    (if (>= (+ at 1) n)
+      (return 1))
+    (let [^I32 a (gc-class (cells-at text at))
+          ^I32 b (gc-class (cells-at text (+ at 1)))]
+      ;; GB3: CR x LF -- the one pair that never breaks.
+      (if (== a (gc-cr))
+        (if (== b (gc-lf))
+          (return 0)))
+      ;; GB4: (Control | CR | LF) /
+      (if (== (gc-is-control a) 1)
+        (return 1))
+      ;; GB5: / (Control | CR | LF)
+      (if (== (gc-is-control b) 1)
+        (return 1))
+      ;; GB6: L x (L | V | LV | LVT)
+      (if (== a (gc-l))
+        (do (if (== b (gc-l)) (return 0))
+            (if (== b (gc-v)) (return 0))
+            (if (== b (gc-lv)) (return 0))
+            (if (== b (gc-lvt)) (return 0))))
+      ;; GB7: (LV | V) x (V | T)
+      (if (== (gc-lv-or-v a) 1)
+        (do (if (== b (gc-v)) (return 0))
+            (if (== b (gc-t)) (return 0))))
+      ;; GB8: (LVT | T) x T
+      (if (== (gc-lvt-or-t a) 1)
+        (if (== b (gc-t)) (return 0)))
+      ;; GB9: x (Extend | ZWJ)
+      (if (== (gc-is-extend b) 1)
+        (return 0))
+      (if (== (gc-is-zwj b) 1)
+        (return 0))
+      ;; GB9a: x SpacingMark
+      (if (== b (gc-spacingmark))
+        (return 0))
+      ;; GB9b: Prepend x
+      (if (== a (gc-prepend))
+        (return 0))
+      ;; GB9c: Linker Extend* x Consonant -- which needs the run behind
+      ;; `at`, not just the code point at it.
+      (if (== (gc-incb-consonant b) 1)
+        (if (== (gr-incb-before text at) 1)
+          (return 0)))
+      ;; GB11: ExtPict Extend* ZWJ x ExtPict
+      (if (== (gc-is-zwj a) 1)
+        (if (== (gc-is-extpict b) 1)
+          (if (== (gr-pict-before text (- at 1)) 1)
+            (return 0))))
+      ;; GB12 and GB13: RI RI x RI, only when the run behind is odd.
+      (if (== a (gc-ri))
+        (if (== b (gc-ri))
+          (if (== (gr-odd (gr-ri-run text at)) 1)
+            (return 0))))
+      ;; GB999: break everywhere else.
+      (return 1))))
+
+;; ------------------------------------------------------------- the walk
+
+(defn ^:pub ^I32 gr-next [^Cells text ^I32 from]
+  (comment "The index one past the cluster starting at `from`, which is")
+  (comment "what a walk wants: start at 0 and keep asking until the answer")
+  (comment "is the length.")
+  (let [^I32 n (cells-len text)
+        ^:mut ^I32 i from
+        ^:mut ^I32 going 1]
+    (if (>= from n)
+      (return n))
+    (while (== going 1)
+      (do (if (>= (+ i 1) n)
+            (do (set i n)
+                (set going 0))
+            (if (== (gr-break-between text i) 1)
+              (do (set i (+ i 1))
+                  (set going 0))
+              (set i (+ i 1))))))
+    (return i)))
+
+(defn ^:pub ^I32 gr-count [^Cells text]
+  (comment "How many clusters the text has. Empty text has none.")
+  (let [^I32 n (cells-len text)
+        ^:mut ^I32 at 0
+        ^:mut ^I32 k 0]
+    (while (< at n)
+      (do (set at (gr-next text at))
+          (set k (+ k 1))))
+    (return k)))
+
+;; ------------------------------------------------------------- the probe
+
+(defn ^I32 probe-cp [^I32 i]
+  (comment "A sweep that touches every class: a flag pair, an emoji ZWJ")
+  (comment "sequence, a Hangul syllable spelled out, a CRLF, and an Indic")
+  (comment "conjunct -- so every rule fires somewhere in the fold.")
+  (if (== i 0) (return 127463))   ; REGIONAL INDICATOR SYMBOL LETTER B
+  (if (== i 1) (return 127466))   ; REGIONAL INDICATOR SYMBOL LETTER E
+  (if (== i 2) (return 127463))
+  (if (== i 3) (return 128104))   ; MAN
+  (if (== i 4) (return 8205))     ; ZERO WIDTH JOINER
+  (if (== i 5) (return 128105))   ; WOMAN
+  (if (== i 6) (return 8205))
+  (if (== i 7) (return 128102))   ; BOY
+  (if (== i 8) (return 13))       ; CR
+  (if (== i 9) (return 10))       ; LF
+  (if (== i 10) (return 4352))    ; HANGUL CHOSEONG KIYEOK (L)
+  (if (== i 11) (return 4449))    ; HANGUL JUNGSEONG A (V)
+  (if (== i 12) (return 4520))    ; HANGUL JONGSEONG KIYEOK (T)
+  (if (== i 13) (return 44032))   ; HANGUL SYLLABLE GA (LV)
+  (if (== i 14) (return 4520))
+  (if (== i 15) (return 2325))    ; DEVANAGARI LETTER KA (InCB=Consonant)
+  (if (== i 16) (return 2381))    ; DEVANAGARI SIGN VIRAMA (InCB=Linker)
+  (if (== i 17) (return 2359))    ; DEVANAGARI LETTER SSA (InCB=Consonant)
+  (if (== i 18) (return 97))      ; LATIN SMALL LETTER A
+  (if (== i 19) (return 776))     ; COMBINING DIAERESIS (Extend)
+  (if (== i 20) (return 2307))    ; DEVANAGARI SIGN VISARGA (SpacingMark)
+  (if (== i 21) (return 1536))    ; ARABIC NUMBER SIGN (Prepend)
+  (if (== i 22) (return 7))       ; BELL (Control)
+  (return 65))                    ; LATIN CAPITAL LETTER A
+
+(defn ^:pub ^I32 probe [^:mut ^Cells text]
+  (comment "Through the identity gate: the class of every code point in the")
+  (comment "sweep, a stride through the range table, and every boundary in")
+  (comment "the string the sweep spells.")
+  (cells-drop text 0)
+  (let [^:mut ^I32 acc 107
+        ^:mut ^I32 i 0]
+    (while (< i (gb-range-count 0))
+      (do (set acc (+ (* acc 31) (+ (gb-range-at 0 i 2) 1)))
+          (set acc (+ (* acc 31) (+ (gb-range-at 0 i 0) 1)))
+          (set i (+ i 97))))
+    (set i 0)
+    (while (< i 24)
+      (do (set acc (+ (* acc 31) (+ (gc-class (probe-cp i)) 1)))
+          (cells-push text (probe-cp i))
+          (set i (+ i 1))))
+    (set i -1)
+    (while (< i 25)
+      (do (set acc (+ (* acc 31) (+ (gr-break-between text i) 1)))
+          (set i (+ i 1))))
+    (set i 0)
+    (while (< i 24)
+      (do (set acc (+ (* acc 31) (+ (gr-next text i) 1)))
+          (set i (+ i 1))))
+    (return (+ (* acc 31) (+ (gr-count text) (gb-range-count 0))))))
