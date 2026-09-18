@@ -3,9 +3,8 @@
 
     kin/scripts/words.py test > kin/wbtable.kin
 
-The same shape as `kin/scripts/graphemes.py` and deliberately so: a class per
-code point, as RANGES, with the combinations LISTED rather than derived and the
-generator refusing to run on one it does not know. Two files feed it:
+Two files feed it, and `kin/scripts/ucd.py` is the shape it shares with every
+other generated Unicode table:
 
     words/WordBreakProperty.txt    Word_Break, the main property
     graphemes/emoji-data.txt       Extended_Pictographic, which WB3c needs
@@ -17,110 +16,45 @@ them to letters, and a table that picked one property would lose the other.
 import sys
 import os
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import ucd
+
 root = sys.argv[1]
 
+#          class name       Word_Break            Extended_Pictographic
+COMBOS = [("Other",         "Other",              False),
+          ("CR",            "CR",                 False),
+          ("LF",            "LF",                 False),
+          ("Newline",       "Newline",            False),
+          ("Extend",        "Extend",             False),
+          ("Format",        "Format",             False),
+          ("ZWJ",           "ZWJ",                False),
+          ("RI",            "Regional_Indicator", False),
+          ("Katakana",      "Katakana",           False),
+          ("HebrewLetter",  "Hebrew_Letter",      False),
+          ("ALetter",       "ALetter",            False),
+          ("SingleQuote",   "Single_Quote",       False),
+          ("DoubleQuote",   "Double_Quote",       False),
+          ("MidNumLet",     "MidNumLet",          False),
+          ("MidLetter",     "MidLetter",          False),
+          ("MidNum",        "MidNum",             False),
+          ("Numeric",       "Numeric",            False),
+          ("ExtendNumLet",  "ExtendNumLet",       False),
+          ("WSegSpace",     "WSegSpace",          False),
+          ("ExtPict",       "Other",              True),
+          ("ALetterPict",   "ALetter",            True)]
 
-def ranges(path, field=1, want=None):
-    for line in open(os.path.join(root, path), encoding="utf-8"):
-        line = line.split("#", 1)[0].strip()
-        if not line:
-            continue
-        p = [x.strip() for x in line.split(";")]
-        if len(p) <= field:
-            continue
-        v = p[field]
-        if want and v not in want:
-            continue
-        cps = p[0]
-        a, b = cps.split("..") if ".." in cps else (cps, cps)
-        yield int(a, 16), int(b, 16), v
+wb = ucd.read_map(root, "words/WordBreakProperty.txt")
+pict = ucd.read_set(root, "graphemes/emoji-data.txt", "Extended_Pictographic")
 
+points = {cp: (wb.get(cp, "Other"), cp in pict) for cp in set(wb) | pict}
+cls = ucd.classify(points, COMBOS, "words.py")
+names = [c[0] for c in COMBOS]
 
-#   class name       Word_Break            Extended_Pictographic
-COMBOS = [
-    ("Other",        "Other",              False),
-    ("CR",           "CR",                 False),
-    ("LF",           "LF",                 False),
-    ("Newline",      "Newline",            False),
-    ("Extend",       "Extend",             False),
-    ("Format",       "Format",             False),
-    ("ZWJ",          "ZWJ",                False),
-    ("RI",           "Regional_Indicator", False),
-    ("Katakana",     "Katakana",           False),
-    ("HebrewLetter", "Hebrew_Letter",      False),
-    ("ALetter",      "ALetter",            False),
-    ("SingleQuote",  "Single_Quote",       False),
-    ("DoubleQuote",  "Double_Quote",       False),
-    ("MidNumLet",    "MidNumLet",          False),
-    ("MidLetter",    "MidLetter",          False),
-    ("MidNum",       "MidNum",             False),
-    ("Numeric",      "Numeric",            False),
-    ("ExtendNumLet", "ExtendNumLet",       False),
-    ("WSegSpace",    "WSegSpace",          False),
-    ("ExtPict",      "Other",              True),
-    ("ALetterPict",  "ALetter",            True),
-]
-CLASSES = [c[0] for c in COMBOS]
-BY_COMBO = {(w, p): n for n, w, p in COMBOS}
-
-wb = {}
-for a, b, v in ranges("words/WordBreakProperty.txt"):
-    for cp in range(a, b + 1):
-        wb[cp] = v
-
-pict = set()
-for a, b, _ in ranges("graphemes/emoji-data.txt",
-                      want={"Extended_Pictographic"}):
-    pict.update(range(a, b + 1))
-
-cls = {}
-for cp in set(wb) | pict:
-    combo = (wb.get(cp, "Other"), cp in pict)
-    if combo not in BY_COMBO:
-        raise SystemExit(
-            "words.py: U+%04X has the combination (Word_Break=%s, "
-            "Extended_Pictographic=%s), which this generator does not know. "
-            "Add it to COMBOS after checking what UAX #29 says about it -- "
-            "do not fold it onto a neighbour." % (cp, combo[0], combo[1]))
-    name = BY_COMBO[combo]
-    if name != "Other":
-        cls[cp] = name
-
-rows = []
-for cp in sorted(cls):
-    c = CLASSES.index(cls[cp])
-    if rows and rows[-1][1] == cp - 1 and rows[-1][2] == c:
-        rows[-1][1] = cp
-    else:
-        rows.append([cp, cp, c])
-
-print(";; GENERATED by kin/scripts/words.py -- do not edit.")
-print(";;")
-print(";; UAX #29's Word_Break class per code point, as RANGES -- the same")
-print(";; shape `kin/gbtable.kin` has, and deliberately so: %d ranges over" % len(rows))
-print(";; 1.1 million code points, binary-searched, with `Other` as class 0 so")
-print(";; that the code points with no entry are the ones that need none.")
-print(";;")
-print(";; THE COMBINATIONS ARE LISTED AND NOT DERIVED, and the generator")
-print(";; refuses to run on one it does not know. SIX CODE POINTS ARE BOTH")
-print(";; `ALetter` AND `Extended_Pictographic`: WB3c joins a ZWJ to them and")
-print(";; WB5 joins them to letters, so a table that picked one property would")
-print(";; lose the other.")
-print(";;")
-print(";; The classes, in order, as (Word_Break, Extended_Pictographic):")
-for i, (n, w, p) in enumerate(COMBOS):
-    print(";;   %2d %-14s %-20s %s" % (i, n, w, p))
-print("(ns nome.wbtable")
-print("  (:require [nome.lang :refer [I32]]")
-print("            [kin.lang :refer [defdata]]))")
-print()
-print(";; first, last, class")
-print("(defdata ^:pub wb-ranges")
-print("  :emitter kin.lang/flat-array")
-print("  :stride 3")
-print("  :data [", end="")
-for i, (a, b, c) in enumerate(rows):
-    print(("\n         " if i else "") + "%d %d %d" % (a, b, c), end="")
-print("]")
-print("  :accessors {^I32 wb-range-count [^I32 ignored]")
-print("              ^I32 wb-range-at [^I32 ignored ^I32 row ^I32 field]})")
+ucd.emit("nome.wbtable", "wb", ucd.to_ranges(cls, names), COMBOS,
+         ["UAX #29's Word_Break class per code point, as RANGES.",
+          "",
+          "SIX CODE POINTS ARE BOTH `ALetter` AND `Extended_Pictographic`:",
+          "WB3c joins a ZWJ to them and WB5 joins them to letters, so a table",
+          "that picked one property would lose the other."],
+         "kin/scripts/words.py")

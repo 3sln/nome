@@ -1,0 +1,1388 @@
+(ns nome.bidi
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.port :refer [cells-len cells-at cells-push cells-set
+                               cells-drop]]
+            [nome.bctable :refer [bc-range-count bc-range-at]]
+            [nome.bptable :refer [bp-count bp-at]]
+            [kin.lang :refer [defn declarefn return let set while if comment do
+                              + - * < > <= >= == != quot]]))
+
+;; --------------------------------------------------------------- the classes
+;;
+;; In `kin/bctable.kin`'s order.
+
+(defn ^:pub ^I32 bc-l [] (return 0))
+(defn ^:pub ^I32 bc-r [] (return 1))
+(defn ^:pub ^I32 bc-al [] (return 2))
+(defn ^:pub ^I32 bc-en [] (return 3))
+(defn ^:pub ^I32 bc-es [] (return 4))
+(defn ^:pub ^I32 bc-et [] (return 5))
+(defn ^:pub ^I32 bc-an [] (return 6))
+(defn ^:pub ^I32 bc-cs [] (return 7))
+(defn ^:pub ^I32 bc-nsm [] (return 8))
+(defn ^:pub ^I32 bc-bn [] (return 9))
+(defn ^:pub ^I32 bc-b [] (return 10))
+(defn ^:pub ^I32 bc-s [] (return 11))
+(defn ^:pub ^I32 bc-ws [] (return 12))
+(defn ^:pub ^I32 bc-on [] (return 13))
+(defn ^:pub ^I32 bc-lre [] (return 14))
+(defn ^:pub ^I32 bc-lro [] (return 15))
+(defn ^:pub ^I32 bc-rle [] (return 16))
+(defn ^:pub ^I32 bc-rlo [] (return 17))
+(defn ^:pub ^I32 bc-pdf [] (return 18))
+(defn ^:pub ^I32 bc-lri [] (return 19))
+(defn ^:pub ^I32 bc-rli [] (return 20))
+(defn ^:pub ^I32 bc-fsi [] (return 21))
+(defn ^:pub ^I32 bc-pdi [] (return 22))
+
+(defn ^:pub ^I32 bd-max-depth [] (return 125))
+
+(defn ^:pub ^I32 bc-class [^I32 cp]
+  (comment "The Bidi_Class of a code point, by binary search over ranges.")
+  (let [^:mut ^I32 lo 0
+        ^:mut ^I32 hi (- (bc-range-count 0) 1)
+        ^:mut ^I32 found 0]
+    (while (<= lo hi)
+      (do (let [^I32 mid (+ lo (quot (- hi lo) 2))
+                ^I32 first (bc-range-at 0 mid 0)
+                ^I32 last (bc-range-at 0 mid 1)]
+            (if (< cp first)
+              (set hi (- mid 1))
+              (if (> cp last)
+                (set lo (+ mid 1))
+                (do (set found (bc-range-at 0 mid 2))
+                    (set lo (+ hi 1))))))))
+    (return found)))
+
+;; ------------------------------------------------------------- the predicates
+
+(defn ^:pub ^I32 bc-isolate-initiator [^I32 t]
+  (comment "BD8: LRI, RLI and FSI open an isolate.")
+  (if (== t (bc-lri)) (return 1))
+  (if (== t (bc-rli)) (return 1))
+  (if (== t (bc-fsi)) (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 bc-isolate-boundary [^I32 t]
+  (comment "W1's `isolate initiator or PDI` -- the characters after which an")
+  (comment "NSM has nothing to copy and becomes ON instead.")
+  (comment "")
+  (comment "NEITHER HALF CHANGES AN ANSWER, and both are kept anyway.")
+  (comment "BD13 puts an isolate initiator either last in its isolating run")
+  (comment "sequence or immediately before its matching PDI, so no NSM ever")
+  (comment "follows an initiator WITHIN a sequence: made to write a strong R")
+  (comment "instead, that half moved nothing across 1815603 assertions. And")
+  (comment "the PDI half is invisible for a different reason -- ON and PDI")
+  (comment "are both `NI`, and after W1 nothing distinguishes the members of")
+  (comment "that set, so an NSM left holding PDI resolves exactly as one")
+  (comment "holding ON. The invariant that makes it so is `bd-neutral`,")
+  (comment "which the corpus does hold to: drop the isolates from `NI` and")
+  (comment "the conformance files object at once.")
+  (comment "")
+  (comment "W1 says it, so nome does it -- the resolved types are an output")
+  (comment "in their own right, and a shaper reading them should see what")
+  (comment "UAX #9 describes rather than what N1 happens not to mind.")
+  (if (== (bc-isolate-initiator t) 1) (return 1))
+  (if (== t (bc-pdi)) (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 bc-embedding-or-override [^I32 t]
+  (comment "X1's LRE, RLE, LRO and RLO -- the formatting codes that are not")
+  (comment "isolates.")
+  (if (== t (bc-lre)) (return 1))
+  (if (== t (bc-rle)) (return 1))
+  (if (== t (bc-lro)) (return 1))
+  (if (== t (bc-rlo)) (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 bc-removed-by-x9 [^I32 t]
+  (comment "X9: the embedding and override initiators, the PDFs and the BNs")
+  (comment "are removed from the algorithm's view.")
+  (comment "")
+  (comment "REMOVED IS NOT DELETED. UAX #9 offers two ways to satisfy X9 and")
+  (comment "nome takes the second: the characters stay in the arrays and are")
+  (comment "TREATED AS BN, so every index a caller holds still means the")
+  (comment "same character. Deleting them would renumber the text, and the")
+  (comment "conformance files report levels per ORIGINAL index.")
+  (if (== (bc-embedding-or-override t) 1) (return 1))
+  (if (== t (bc-pdf)) (return 1))
+  (if (== t (bc-bn)) (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 bc-strong [^I32 t]
+  (if (== t (bc-l)) (return 1))
+  (if (== t (bc-r)) (return 1))
+  (if (== t (bc-al)) (return 1))
+  (return 0))
+
+(defn ^I32 bd-odd [^I32 n]
+  (return (- n (* 2 (quot n 2)))))
+
+(defn ^I32 bd-next-odd [^I32 n]
+  (comment "The least odd level greater than `n` -- X2, X4 and X6a's")
+  (comment "right-to-left step.")
+  (if (== (bd-odd n) 1)
+    (return (+ n 2)))
+  (return (+ n 1)))
+
+(defn ^I32 bd-next-even [^I32 n]
+  (if (== (bd-odd n) 1)
+    (return (+ n 1)))
+  (return (+ n 2)))
+
+;; ------------------------------------------------------- P2 and P3
+;;
+;; The paragraph's embedding level: 1 if the first strong character is R or
+;; AL, and 0 otherwise -- SKIPPING any characters between an isolate
+;; initiator and its matching PDI, because an isolate's content does not
+;; determine the paragraph's direction.
+
+(defn ^:pub ^I32 bd-matching-pdi [^Cells types ^I32 at]
+  (comment "BD9: the index of the PDI matching the isolate initiator at")
+  (comment "`at`, or the length of the text if there is none.")
+  (let [^I32 n (cells-len types)
+        ^:mut ^I32 depth 1
+        ^:mut ^I32 i (+ at 1)
+        ^:mut ^I32 answer n]
+    (while (< i n)
+      (do (let [^I32 t (cells-at types i)]
+            (if (== (bc-isolate-initiator t) 1)
+              (set depth (+ depth 1))
+              (if (== t (bc-pdi))
+                (do (set depth (- depth 1))
+                    (if (== depth 0)
+                      (do (set answer i)
+                          (set i n)))))))
+          (set i (+ i 1))))
+    (return answer)))
+
+(defn ^:pub ^I32 bd-paragraph-level [^Cells types ^I32 from ^I32 to]
+  (comment "P2 and P3 over `[from, to)`. Answers 0 or 1.")
+  (comment "")
+  (comment "AN ISOLATE'S CONTENT IS SKIPPED ENTIRELY, which is P2's own")
+  (comment "wording and the reason this is not just `find the first strong`.")
+  (comment "The same walk serves X5c, where an FSI's direction comes from")
+  (comment "the first strong character inside it.")
+  (let [^:mut ^I32 i from
+        ^:mut ^I32 answer 0
+        ^:mut ^I32 going 1]
+    (while (== going 1)
+      (do (if (>= i to)
+            (set going 0)
+            (let [^I32 t (cells-at types i)]
+              (if (== (bc-isolate-initiator t) 1)
+                (set i (+ (bd-matching-pdi types i) 1))
+                (if (== t (bc-l))
+                  (do (set answer 0)
+                      (set going 0))
+                  (if (== t (bc-r))
+                    (do (set answer 1)
+                        (set going 0))
+                    (if (== t (bc-al))
+                      (do (set answer 1)
+                          (set going 0))
+                      (set i (+ i 1))))))))))
+    (return answer)))
+
+;; ------------------------------------------------------- X1 to X8: the stack
+;;
+;; The directional status stack, three cells per entry: the embedding level,
+;; the override status (a class, or -1 for neutral) and whether the entry is
+;; an isolate. X1 walks the text pushing and popping it.
+;;
+;; THREE COUNTERS RIDE ALONGSIDE, and they are the part that is easy to get
+;; subtly wrong: the overflow ISOLATE count, the overflow EMBEDDING count and
+;; the valid isolate count. An initiator that would exceed the depth limit
+;; increments an overflow counter instead of pushing, and a PDI decrements
+;; the isolate overflow before it considers popping -- so overflow is
+;; remembered rather than silently dropped.
+
+(defn ^I32 bd-push [^:mut ^Cells stack ^I32 level ^I32 ovr ^I32 isolate]
+  (cells-push stack level)
+  (cells-push stack ovr)
+  (cells-push stack isolate)
+  (return 0))
+
+(defn ^I32 bd-depth [^Cells stack]
+  (return (quot (cells-len stack) 3)))
+
+(defn ^I32 bd-top [^Cells stack ^I32 field]
+  (let [^I32 d (bd-depth stack)]
+    (if (== d 0)
+      (return 0))
+    (return (cells-at stack (+ (* (- d 1) 3) field)))))
+
+(defn ^I32 bd-pop [^:mut ^Cells stack]
+  (let [^I32 d (bd-depth stack)]
+    (if (> d 0)
+      (cells-drop stack (* (- d 1) 3)))
+    (return 0)))
+
+;; The five helpers X1's body leans on. THEY COME FIRST because a callee
+;; defined after its caller loses its cross-namespace imports in the Go arm --
+;; nome's standing workaround for a kin bug in the parking lot.
+
+(defn ^I32 bd-override-for [^I32 t]
+  (comment "X2 to X5: an override sets the status, an embedding clears it.")
+  (if (== t (bc-lro)) (return (bc-l)))
+  (if (== t (bc-rlo)) (return (bc-r)))
+  (return -1))
+
+(defn ^I32 bd-apply-override [^:mut ^Cells types ^Cells stack ^I32 at]
+  (comment "The directional override status, applied to one character. -1 is")
+  (comment "neutral and changes nothing.")
+  (let [^I32 o (bd-top stack 1)]
+    (if (!= o -1)
+      (cells-set types at o))
+    (return 0)))
+
+(defn ^I32 bd-level-for [^Cells types ^Cells stack ^I32 at ^I32 t]
+  (comment "The level an embedding or override wants: the next odd one up")
+  (comment "for RLE and RLO, the next even one for LRE and LRO.")
+  (let [^I32 cur (bd-top stack 0)]
+    (if (== t (bc-rle)) (return (bd-next-odd cur)))
+    (if (== t (bc-rlo)) (return (bd-next-odd cur)))
+    (return (bd-next-even cur))))
+
+(defn ^I32 bd-isolate-direction [^Cells types ^I32 at ^I32 t]
+  (comment "X5a, X5b and X5c: RLI wants odd, LRI wants even, and an FSI")
+  (comment "wants whatever the first strong character inside it says --")
+  (comment "which is P2 and P3 run over the isolate's contents.")
+  (if (== t (bc-rli)) (return 1))
+  (if (== t (bc-lri)) (return 0))
+  ;; The matching PDI is bound first: Rust refuses to borrow the text twice
+  ;; in one call.
+  (let [^I32 stop (bd-matching-pdi types at)]
+    (return (bd-paragraph-level types (+ at 1) stop))))
+
+(defn ^I32 bd-isolate-level [^Cells stack ^I32 want]
+  (let [^I32 cur (bd-top stack 0)]
+    (if (== want 1)
+      (return (bd-next-odd cur)))
+    (return (bd-next-even cur))))
+
+(defn ^I32 bd-can-push [^Cells stack ^I32 want ^I32 overflow-isolate
+                        ^I32 overflow-embedding]
+  (comment "X2 to X5c's shared condition: the new level must be at most the")
+  (comment "maximum depth, and neither overflow counter may be set.")
+  (if (> want (bd-max-depth))
+    (return 0))
+  (if (> overflow-isolate 0)
+    (return 0))
+  (if (> overflow-embedding 0)
+    (return 0))
+  (return 1))
+
+(defn ^I32 bd-pop-to-isolate [^:mut ^Cells stack]
+  (comment "X6a: pop until the top entry is an isolate, which is then the")
+  (comment "one the PDI closes.")
+  (let [^:mut ^I32 going 1]
+    (while (== going 1)
+      (do (if (<= (bd-depth stack) 1)
+            (set going 0)
+            (if (== (bd-top stack 2) 1)
+              (set going 0)
+              (bd-pop stack)))))
+    (return 0)))
+
+(defn ^:pub ^I32 bd-explicit [^:mut ^Cells types ^:mut ^Cells levels
+                              ^:mut ^Cells stack ^I32 para]
+  (comment "X1 through X8, in place: `levels` gets each character's explicit")
+  (comment "embedding level and `types` gets any override applied.")
+  (comment "")
+  (comment "X9 IS SATISFIED BY TREATING, NOT DELETING. The formatting")
+  (comment "characters keep their indices and become BN, so every level a")
+  (comment "caller reads is indexed by the ORIGINAL character -- which is")
+  (comment "what both conformance files report.")
+  (comment "")
+  (comment "AND A REMOVED CHARACTER TAKES THE LEVEL OF THE ONE BEFORE IT,")
+  (comment "which is 5.2's rule for exactly this approach and not an")
+  (comment "optimisation. Giving it the stack's current level instead SPLITS")
+  (comment "A LEVEL RUN: `R LRE PDF NSM` put the PDF at level 2 between two")
+  (comment "characters at level 0, so the NSM became its own isolating run")
+  (comment "sequence, W1 found no preceding character and took sos instead")
+  (comment "of the R. The levels of removed characters are never reported --")
+  (comment "which is exactly why getting them wrong is invisible until it")
+  (comment "moves a boundary.")
+  (let [^I32 n (cells-len types)
+        ^:mut ^I32 overflow-isolate 0
+        ^:mut ^I32 overflow-embedding 0
+        ^:mut ^I32 valid-isolate 0
+        ^:mut ^I32 prev para
+        ^:mut ^I32 i 0]
+    (cells-drop stack 0)
+    (bd-push stack para -1 0)
+    (while (< i n)
+      (do (let [^I32 t (cells-at types i)]
+            (if (== (bc-embedding-or-override t) 1)
+              ;; X2 to X5: an embedding or override.
+              ;;
+              ;; THE OVERRIDE IS NOT APPLIED TO THESE CHARACTERS. X2 to X5
+              ;; say nothing about resetting their type, and X6 -- which
+              ;; does -- excludes them explicitly. The first version applied
+              ;; it anyway and turned an RLE inside an RLO into an R, after
+              ;; which X9 no longer recognised it as removed: `bd-outside`
+              ;; then read its level instead of skipping it, and eos came
+              ;; out R where it should have been L. 154 of the conformance
+              ;; file's assertions objected.
+              ;;
+              ;; The isolate initiators are the other way round: X5a, X5b
+              ;; and X5c say in as many words to reset RLI, LRI or FSI to L
+              ;; or R when the override is not neutral, which is why the
+              ;; branch below does apply it.
+              (do (cells-set levels i prev)
+                  (let [^I32 want (bd-level-for types stack i t)]
+                    (if (== (bd-can-push stack want overflow-isolate
+                                         overflow-embedding) 1)
+                      (bd-push stack want (bd-override-for t) 0)
+                      (if (== overflow-isolate 0)
+                        (set overflow-embedding (+ overflow-embedding 1))))))
+              (if (== (bc-isolate-initiator t) 1)
+                ;; X5a, X5b, X5c: an isolate initiator.
+                (do (let [^I32 eff (bd-isolate-direction types i t)]
+                      (cells-set levels i (bd-top stack 0))
+                      (set prev (bd-top stack 0))
+                      (bd-apply-override types stack i)
+                      (let [^I32 want (bd-isolate-level stack eff)]
+                        (if (== (bd-can-push stack want overflow-isolate
+                                             overflow-embedding) 1)
+                          (do (set valid-isolate (+ valid-isolate 1))
+                              (bd-push stack want -1 1))
+                          (set overflow-isolate (+ overflow-isolate 1))))))
+                (if (== t (bc-pdi))
+                  ;; X6a: a PDI.
+                  (do (if (> overflow-isolate 0)
+                        (set overflow-isolate (- overflow-isolate 1))
+                        (if (> valid-isolate 0)
+                          (do (set overflow-embedding 0)
+                              (bd-pop-to-isolate stack)
+                              (bd-pop stack)
+                              (set valid-isolate (- valid-isolate 1)))))
+                      (cells-set levels i (bd-top stack 0))
+                      (set prev (bd-top stack 0))
+                      (bd-apply-override types stack i))
+                  (if (== t (bc-pdf))
+                    ;; X7: a PDF.
+                    ;; X7. THE GUARD IS INVERTED RATHER THAN GIVEN AN
+                    ;; EMPTY BRANCH: the first version wrote `(set i i)` to
+                    ;; mean "do nothing when an isolate has overflowed", and
+                    ;; C# warns CS1717 on an assignment to the same
+                    ;; variable -- which landed in the identity line and
+                    ;; made the C# arm disagree with the other three.
+                    (do (cells-set levels i prev)
+                        (if (== overflow-isolate 0)
+                          (if (> overflow-embedding 0)
+                            (set overflow-embedding (- overflow-embedding 1))
+                            (if (== (bd-top stack 2) 0)
+                              (if (> (bd-depth stack) 1)
+                                (bd-pop stack))))))
+                    (if (== t (bc-b))
+                      ;; X8: a paragraph separator takes the paragraph level
+                      ;; and resets everything.
+                      (do (cells-drop stack 0)
+                          (bd-push stack para -1 0)
+                          (set overflow-isolate 0)
+                          (set overflow-embedding 0)
+                          (set valid-isolate 0)
+                          (cells-set levels i para)
+                          (set prev para))
+                      ;; X6: anything else. A BN is removed by X9 and so
+                      ;; takes the preceding level like the rest of them.
+                      (do (if (== t (bc-bn))
+                            (cells-set levels i prev)
+                            (do (cells-set levels i (bd-top stack 0))
+                                (set prev (bd-top stack 0))
+                                (bd-apply-override types stack i))))))))))
+          (set i (+ i 1))))
+    (return 0)))
+
+;; ------------------------------------------- BD13: isolating run sequences
+;;
+;; THE REST OF THE ALGORITHM RUNS INSIDE ONE OF THESE, not over the
+;; paragraph, and that is the structural fact a reader most often misses. A
+;; LEVEL RUN is a maximal stretch at one level. An ISOLATING RUN SEQUENCE is
+;; a chain of level runs: start at a run whose first character is not a PDI
+;; matching an earlier initiator, and while the run's last character is an
+;; isolate initiator with a matching PDI, continue with the run that PDI
+;; begins.
+;;
+;; `seq` collects the character indices of one sequence, in order, with the
+;; X9-removed characters left in -- W and N skip them by class rather than by
+;; absence, so every index still means its own character.
+
+(defn ^I32 bd-level-of [^Cells levels ^I32 i]
+  (return (cells-at levels i)))
+
+(defn ^I32 bd-run-end [^Cells types ^Cells levels ^I32 from]
+  (comment "One past the end of the level run starting at `from`.")
+  (let [^I32 n (cells-len types)
+        ^I32 lvl (cells-at levels from)
+        ^:mut ^I32 i (+ from 1)
+        ^:mut ^I32 going 1]
+    (while (== going 1)
+      (do (if (>= i n)
+            (set going 0)
+            (if (!= (cells-at levels i) lvl)
+              (set going 0)
+              (set i (+ i 1))))))
+    (return i)))
+
+(defn ^I32 bd-last-real [^Cells types ^I32 from ^I32 stop]
+  (comment "The last index in `[from, stop)` that X9 did not remove, or the")
+  (comment "last index when they all were.")
+  (let [^:mut ^I32 i (- stop 1)
+        ^:mut ^I32 answer (- stop 1)
+        ^:mut ^I32 going 1]
+    (while (== going 1)
+      (do (if (< i from)
+            (set going 0)
+            (if (== (bc-removed-by-x9 (cells-at types i)) 1)
+              (set i (- i 1))
+              (do (set answer i)
+                  (set going 0))))))
+    (return answer)))
+
+(defn ^:pub ^I32 bd-sequence [^:mut ^Cells seq ^Cells types ^Cells levels
+                              ^I32 from]
+  (comment "Fill `seq` with the indices of the isolating run sequence that")
+  (comment "starts at the level run beginning at `from`. Answers how many.")
+  (let [^I32 n (cells-len types)
+        ^:mut ^I32 start from
+        ^:mut ^I32 count 0
+        ^:mut ^I32 going 1]
+    (cells-drop seq 0)
+    (while (== going 1)
+      (do (let [^I32 stop (bd-run-end types levels start)
+                ^:mut ^I32 i start]
+            (while (< i stop)
+              (do (cells-push seq i)
+                  (set count (+ count 1))
+                  (set i (+ i 1))))
+            ;; Continue through a matching PDI when the run ends on an
+            ;; isolate initiator that has one -- and "ends on" skips the
+            ;; characters X9 removed, for the same reason `if-index` does.
+            (let [^I32 last (bd-last-real types start stop)]
+              (if (== (bc-isolate-initiator (cells-at types last)) 1)
+                (let [^I32 pdi (bd-matching-pdi types last)]
+                  (if (< pdi n)
+                    (set start pdi)
+                    (set going 0)))
+                (set going 0))))))
+    (return count)))
+
+(defn ^I32 bd-outside [^Cells types ^Cells levels ^I32 edge ^I32 which]
+  (comment "The level of the character just outside one end of a sequence,")
+  (comment "skipping the ones X9 removed -- or -1 when there is none, which")
+  (comment "the caller reads as the paragraph level.")
+  (comment "")
+  (comment "`step` IS A NUMBER RATHER THAN A BRANCH because kin's `if` is a")
+  (comment "STATEMENT and not an expression -- the first version used one")
+  (comment "as a `let` initialiser and emitted Go that did not compile.")
+  (let [^I32 n (cells-len types)
+        ^:mut ^I32 step 1
+        ^:mut ^I32 i (+ edge 1)
+        ^:mut ^I32 answer -1
+        ^:mut ^I32 going 1]
+    (if (== which 0)
+      (do (set step -1)
+          (set i (- edge 1))))
+    (while (== going 1)
+      (do (if (< i 0)
+            (set going 0)
+            (if (>= i n)
+              (set going 0)
+              (if (== (bc-removed-by-x9 (cells-at types i)) 1)
+                (set i (+ i step))
+                (do (set answer (cells-at levels i))
+                    (set going 0)))))))
+    (return answer)))
+
+(defn ^I32 if-index [^Cells types ^Cells seq ^I32 which ^I32 m]
+  (comment "The first or last character of a sequence, SKIPPING THE ONES X9")
+  (comment "REMOVED -- because the retained BNs are not characters of the")
+  (comment "sequence as far as UAX #9 is concerned, and X10's rules about")
+  (comment "the sequence's ends mean the real ones.")
+  (comment "")
+  (comment "`R RLI BN CS` is the case that says so: its sequence ends on the")
+  (comment "BN, so X10's exception for a sequence ending in an isolate")
+  (comment "initiator with no matching PDI never fired, eos came out R")
+  (comment "instead of the paragraph direction, and the RLI resolved to")
+  (comment "level 1 instead of 0.")
+  (let [^:mut ^I32 i 0
+        ^:mut ^I32 step 1
+        ^:mut ^I32 answer (cells-at seq 0)
+        ^:mut ^I32 going 1]
+    (if (== which 1)
+      (do (set i (- m 1))
+          (set step -1)
+          (set answer (cells-at seq (- m 1)))))
+    (while (== going 1)
+      (do (if (< i 0)
+            (set going 0)
+            (if (>= i m)
+              (set going 0)
+              (let [^I32 idx (cells-at seq i)]
+                (if (== (bc-removed-by-x9 (cells-at types idx)) 1)
+                  (set i (+ i step))
+                  (do (set answer idx)
+                      (set going 0))))))))
+    (return answer)))
+
+(defn ^I32 bd-higher [^I32 a ^I32 b]
+  (if (> a b) (return a))
+  (return b))
+
+(defn ^I32 bd-dir-of [^I32 level]
+  (if (== (bd-odd level) 1)
+    (return (bc-r)))
+  (return (bc-l)))
+
+(defn ^:pub ^I32 bd-sos [^Cells types ^Cells levels ^Cells seq ^I32 para
+                         ^I32 which]
+  (comment "X10's sos and eos: the direction at each end of a sequence, from")
+  (comment "the higher of the sequence's level and the level of the")
+  (comment "character beyond that end -- or the paragraph level where there")
+  (comment "is none. `which` is 0 for sos and 1 for eos.")
+  (comment "")
+  (comment "EOS IS THE PARAGRAPH LEVEL WHEN THE SEQUENCE ENDS ON AN ISOLATE")
+  (comment "INITIATOR WITH NO MATCHING PDI, which is X10's own exception and")
+  (comment "not a consequence of the general rule.")
+  (let [^I32 n (cells-len types)
+        ^I32 m (cells-len seq)]
+    (if (== m 0)
+      (return para))
+    (let [^I32 edge (if-index types seq which m)
+          ^I32 lvl (cells-at levels edge)]
+      (if (== which 1)
+        (if (== (bc-isolate-initiator (cells-at types edge)) 1)
+          (if (>= (bd-matching-pdi types edge) n)
+            (return (bd-dir-of (bd-higher lvl para))))))
+      ;; NO ADJACENT CHARACTER MEANS THE PARAGRAPH LEVEL, which X10 says
+      ;; and `bd-outside` reports as -1.
+      (let [^:mut ^I32 outside (bd-outside types levels edge which)]
+        (if (== outside -1)
+          (set outside para))
+        (return (bd-dir-of (bd-higher lvl outside)))))))
+
+;; ------------------------------------------------------- W1 to W7
+;;
+;; The weak types, resolved LEFT TO RIGHT within one isolating run sequence.
+;; Each rule sees what the previous ones wrote, so they are seven passes and
+;; not seven cases of one pass -- W4 must not see the ENs that W7 will make
+;; into Ls, and W5 must see the ENs that W4 made.
+;;
+;; `at` reads the sequence's k-th character's working type and `put` writes
+;; it, so nothing below indexes the text directly.
+
+(defn ^I32 bd-at [^Cells types ^Cells seq ^I32 k]
+  (return (cells-at types (cells-at seq k))))
+
+(defn ^I32 bd-put [^:mut ^Cells types ^Cells seq ^I32 k ^I32 v]
+  (cells-set types (cells-at seq k) v)
+  (return 0))
+
+(defn ^I32 bd-prev-strong [^Cells types ^Cells seq ^I32 k ^I32 sos]
+  (comment "The last L, R or AL before `k` in the sequence, or `sos`.")
+  (comment "Skips the X9-removed, which W rules treat as not there.")
+  (let [^:mut ^I32 i (- k 1)
+        ^:mut ^I32 answer sos
+        ^:mut ^I32 going 1]
+    (while (== going 1)
+      (do (if (< i 0)
+            (set going 0)
+            (let [^I32 t (bd-at types seq i)]
+              (if (== (bc-removed-by-x9 t) 1)
+                (set i (- i 1))
+                (if (== (bc-strong t) 1)
+                  (do (set answer t)
+                      (set going 0))
+                  (set i (- i 1)))))))) 
+    (return answer)))
+
+(defn ^I32 bd-prev-real [^Cells types ^Cells seq ^I32 k]
+  (comment "The index in the sequence of the previous character X9 did not")
+  (comment "remove, or -1.")
+  (let [^:mut ^I32 i (- k 1)
+        ^:mut ^I32 answer -1
+        ^:mut ^I32 going 1]
+    (while (== going 1)
+      (do (if (< i 0)
+            (set going 0)
+            (if (== (bc-removed-by-x9 (bd-at types seq i)) 1)
+              (set i (- i 1))
+              (do (set answer i)
+                  (set going 0))))))
+    (return answer)))
+
+(defn ^I32 bd-next-real [^Cells types ^Cells seq ^I32 k ^I32 m]
+  (let [^:mut ^I32 i (+ k 1)
+        ^:mut ^I32 answer -1
+        ^:mut ^I32 going 1]
+    (while (== going 1)
+      (do (if (>= i m)
+            (set going 0)
+            (if (== (bc-removed-by-x9 (bd-at types seq i)) 1)
+              (set i (+ i 1))
+              (do (set answer i)
+                  (set going 0))))))
+    (return answer)))
+
+(defn ^I32 bd-separator [^I32 t]
+  (comment "W4 and W6's `ES | CS`.")
+  (if (== t (bc-es)) (return 1))
+  (if (== t (bc-cs)) (return 1))
+  (return 0))
+
+(defn ^I32 bd-et-run [^:mut ^Cells types ^Cells seq ^I32 k ^I32 m]
+  (comment "W5: a RUN of European terminators next to a European number")
+  (comment "becomes European numbers, which is why this cannot be a rule")
+  (comment "about one character in isolation: the EN may be at the FAR END")
+  (comment "of the run, and `ET ET EN` makes both ETs numbers. So the run is")
+  (comment "scanned forward from `k` to find the character past it.")
+  (comment "")
+  (comment "ONLY `k` IS CONVERTED HERE, and converting the whole run was")
+  (comment "dead code that a mutation caught. W5's caller walks every")
+  (comment "position left to right, so each ET of a run arrives here with the")
+  (comment "same run end and the same character past it; and once the first")
+  (comment "has become an EN, the next one's PRECEDING character is an EN.")
+  (comment "Either way every ET of a run that touches converts, and every ET")
+  (comment "of a run that does not touch stays.")
+  (let [^:mut ^I32 end k
+        ^:mut ^I32 going 1]
+    (while (== going 1)
+      (do (let [^I32 nxt (bd-next-real types seq end m)]
+            (if (< nxt 0)
+              (set going 0)
+              (if (== (bd-at types seq nxt) (bc-et))
+                (set end nxt)
+                (set going 0))))))
+    (let [^I32 before (bd-prev-real types seq k)
+          ^I32 after (bd-next-real types seq end m)
+          ^:mut ^I32 touches 0]
+      (if (>= before 0)
+        (if (== (bd-at types seq before) (bc-en))
+          (set touches 1)))
+      (if (>= after 0)
+        (if (== (bd-at types seq after) (bc-en))
+          (set touches 1)))
+      (if (== touches 1)
+        (bd-put types seq k (bc-en)))
+      (return 0))))
+
+(defn ^:pub ^I32 bd-weak [^:mut ^Cells types ^Cells seq ^I32 m ^I32 sos]
+  (comment "W1 to W7 over one isolating run sequence.")
+  (let [^:mut ^I32 k 0]
+    ;; W1: an NSM takes the type of the previous character, or sos at the
+    ;; start. An NSM after an isolate initiator or a PDI becomes ON.
+    (set k 0)
+    (while (< k m)
+      (do (if (== (bd-at types seq k) (bc-nsm))
+            (let [^I32 p (bd-prev-real types seq k)]
+              (if (< p 0)
+                (bd-put types seq k sos)
+                (let [^I32 t (bd-at types seq p)]
+                  (if (== (bc-isolate-boundary t) 1)
+                    (bd-put types seq k (bc-on))
+                    (bd-put types seq k t))))))
+          (set k (+ k 1))))
+    ;; W2: an EN becomes AN when the last strong type before it is AL.
+    (set k 0)
+    (while (< k m)
+      (do (if (== (bd-at types seq k) (bc-en))
+            (if (== (bd-prev-strong types seq k sos) (bc-al))
+              (bd-put types seq k (bc-an))))
+          (set k (+ k 1))))
+    ;; W3: every AL becomes R.
+    (set k 0)
+    (while (< k m)
+      (do (if (== (bd-at types seq k) (bc-al))
+            (bd-put types seq k (bc-r)))
+          (set k (+ k 1))))
+    ;; W4: a single ES between two ENs becomes EN; a single CS between two
+    ;; numbers of the same type becomes that type.
+    (set k 0)
+    (while (< k m)
+      (do (let [^I32 t (bd-at types seq k)]
+            (if (== (bd-separator t) 1)
+              (let [^I32 p (bd-prev-real types seq k)
+                    ^I32 q (bd-next-real types seq k m)]
+                (if (>= p 0)
+                  (if (>= q 0)
+                    (let [^I32 a (bd-at types seq p)
+                          ^I32 b (bd-at types seq q)]
+                      (if (== a b)
+                        (do (if (== a (bc-en))
+                              (bd-put types seq k (bc-en)))
+                            (if (== a (bc-an))
+                              (if (== t (bc-cs))
+                                (bd-put types seq k (bc-an)))))))))))) 
+          (set k (+ k 1))))
+    ;; W5: a run of ETs adjacent to an EN becomes EN.
+    (set k 0)
+    (while (< k m)
+      (do (if (== (bd-at types seq k) (bc-et))
+            (bd-et-run types seq k m))
+          (set k (+ k 1))))
+    ;; W6: every remaining separator and terminator becomes ON.
+    (set k 0)
+    (while (< k m)
+      (do (let [^I32 t (bd-at types seq k)]
+            (if (== (bd-separator t) 1)
+              (bd-put types seq k (bc-on)))
+            (if (== t (bc-et))
+              (bd-put types seq k (bc-on))))
+          (set k (+ k 1))))
+    ;; W7: an EN becomes L when the last strong type before it is L.
+    (set k 0)
+    (while (< k m)
+      (do (if (== (bd-at types seq k) (bc-en))
+            (if (== (bd-prev-strong types seq k sos) (bc-l))
+              (bd-put types seq k (bc-l))))
+          (set k (+ k 1))))
+    (return 0)))
+
+;; ------------------------------------------------------- N0 to N2
+;;
+;; The neutrals. N0 handles PAIRED BRACKETS and is the rule Unicode added in
+;; 6.3 to stop `(a)` reading backwards around a strong character; N1 and N2
+;; resolve the rest.
+;;
+;; A NUMBER COUNTS AS R FOR THIS PURPOSE. N1 says "European and Arabic
+;; numbers act as if they were R" -- so `bd-as-strong` maps EN and AN onto R
+;; and that one line is most of what N1 and N0 need.
+
+(defn ^I32 bd-as-strong [^I32 t]
+  (comment "N0 and N1: L is L, and R, EN and AN are all R. Anything else is")
+  (comment "-1, meaning not strong for this purpose.")
+  (if (== t (bc-l)) (return (bc-l)))
+  (if (== t (bc-r)) (return (bc-r)))
+  (if (== t (bc-en)) (return (bc-r)))
+  (if (== t (bc-an)) (return (bc-r)))
+  (return -1))
+
+(defn ^I32 bd-neutral [^I32 t]
+  (comment "N1 and N2's `NI`: the neutrals and the isolate formatting")
+  (comment "characters together.")
+  (if (== t (bc-b)) (return 1))
+  (if (== t (bc-s)) (return 1))
+  (if (== t (bc-ws)) (return 1))
+  (if (== t (bc-on)) (return 1))
+  (if (== t (bc-fsi)) (return 1))
+  (if (== t (bc-lri)) (return 1))
+  (if (== t (bc-rli)) (return 1))
+  (if (== t (bc-pdi)) (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 bd-neutrals [^:mut ^Cells types ^Cells seq ^I32 m ^I32 sos
+                              ^I32 eos ^I32 level]
+  (comment "N1 and N2 over one sequence. N0's brackets are a separate pass")
+  (comment "the caller runs first.")
+  (comment "")
+  (comment "N1: a run of neutrals between two strongs of the SAME direction")
+  (comment "takes that direction, with sos and eos standing in at the ends.")
+  (comment "N2: anything left takes the embedding direction.")
+  (let [^I32 e (bd-dir-of level)
+        ^:mut ^I32 k 0]
+    (while (< k m)
+      (do (let [^I32 t (bd-at types seq k)]
+            (if (== (bd-neutral t) 1)
+              (let [^:mut ^I32 end k
+                    ^:mut ^I32 going 1]
+                ;; The whole run of neutrals.
+                (while (== going 1)
+                  (do (let [^I32 nxt (bd-next-real types seq end m)]
+                        (if (< nxt 0)
+                          (set going 0)
+                          (if (== (bd-neutral (bd-at types seq nxt)) 1)
+                            (set end nxt)
+                            (set going 0))))))
+                (let [^I32 before (bd-prev-real types seq k)
+                      ^I32 after (bd-next-real types seq end m)
+                      ^:mut ^I32 lhs sos
+                      ^:mut ^I32 rhs eos
+                      ^:mut ^I32 take e]
+                  (if (>= before 0)
+                    (set lhs (bd-as-strong (bd-at types seq before))))
+                  (if (>= after 0)
+                    (set rhs (bd-as-strong (bd-at types seq after))))
+                  (if (== lhs rhs)
+                    (if (!= lhs -1)
+                      (set take lhs)))
+                  (let [^:mut ^I32 i k]
+                    (while (<= i end)
+                      (do (if (== (bd-neutral (bd-at types seq i)) 1)
+                            (bd-put types seq i take))
+                          (set i (+ i 1)))))
+                  (set k end)))))
+          (set k (+ k 1))))
+    (return 0)))
+
+;; ------------------------------------------------------- I1 and I2
+;;
+;; The implicit levels. At an EVEN level R goes up one and AN and EN go up
+;; two; at an ODD level L, EN and AN all go up one. Nothing else moves.
+
+(defn ^:pub ^I32 bd-implicit [^Cells types ^:mut ^Cells levels ^Cells seq
+                              ^I32 m ^I32 level]
+  (let [^:mut ^I32 k 0]
+    (while (< k m)
+      (do (let [^I32 idx (cells-at seq k)
+                ^I32 t (cells-at types idx)]
+            (if (== (bc-removed-by-x9 t) 0)
+              (if (== (bd-odd level) 0)
+                (do (if (== t (bc-r))
+                      (cells-set levels idx (+ level 1)))
+                    (if (== t (bc-an))
+                      (cells-set levels idx (+ level 2)))
+                    (if (== t (bc-en))
+                      (cells-set levels idx (+ level 2))))
+                (do (if (== t (bc-l))
+                      (cells-set levels idx (+ level 1)))
+                    (if (== t (bc-an))
+                      (cells-set levels idx (+ level 1)))
+                    (if (== t (bc-en))
+                      (cells-set levels idx (+ level 1)))))))
+          (set k (+ k 1))))
+    (return 0)))
+
+;; ------------------------------------------------------- L1
+;;
+;; Segment and paragraph separators, and any run of whitespace or isolate
+;; formatting before one or at the end of the line, go back to the paragraph
+;; level. L1 works on the ORIGINAL types and not the resolved ones, which is
+;; the trap: by now `types` holds what W and N made, so the original classes
+;; have to be kept.
+
+(defn ^I32 bd-resettable [^I32 t]
+  (if (== t (bc-ws)) (return 1))
+  (if (== (bc-isolate-initiator t) 1) (return 1))
+  (if (== t (bc-pdi)) (return 1))
+  (if (== (bc-removed-by-x9 t) 1) (return 1))
+  (return 0))
+
+(defn ^I32 bd-reset-run [^Cells original ^:mut ^Cells levels ^I32 from
+                         ^I32 to ^I32 para]
+  (comment "The run `[from, to)` back to the paragraph level, for L1.")
+  (let [^:mut ^I32 i from]
+    (while (< i to)
+      (do (cells-set levels i para)
+          (set i (+ i 1))))
+    (return 0)))
+
+(defn ^:pub ^I32 bd-l1 [^Cells original ^:mut ^Cells levels ^I32 para]
+  (comment "L1, over the ORIGINAL types. A separator resets itself and the")
+  (comment "run before it; the end of the line resets the run before it.")
+  (let [^I32 n (cells-len original)
+        ^:mut ^I32 i 0
+        ^:mut ^I32 run-start 0]
+    (while (< i n)
+      (do (let [^I32 t (cells-at original i)]
+            (if (== t (bc-b))
+              (do (cells-set levels i para)
+                  (bd-reset-run original levels run-start i para)
+                  (set run-start (+ i 1)))
+              (if (== t (bc-s))
+                (do (cells-set levels i para)
+                    (bd-reset-run original levels run-start i para)
+                    (set run-start (+ i 1)))
+                (if (== (bd-resettable t) 0)
+                  (set run-start (+ i 1))))))
+          (set i (+ i 1))))
+    (bd-reset-run original levels run-start n para)
+    (return 0)))
+
+;; ------------------------------------------------------- BD16 and N0
+;;
+;; PAIRED BRACKETS. Unicode 6.3 added N0 to stop `(a)` reading backwards
+;; around a strong character: without it the closing bracket resolves from
+;; whatever follows the text rather than from what the pair contains.
+;;
+;; BD16 finds the pairs with a stack of at most 63 openers -- a stack that
+;; overflows stops the scan entirely, which is the spec's own wording and not
+;; a shortcut. N0 then resolves each pair in order of its opening position.
+
+(defn ^I32 bd-cp-at [^Cells cps ^I32 i]
+  (comment "A code point, or -1 when the caller supplied none.")
+  (if (>= i (cells-len cps))
+    (return -1))
+  (return (cells-at cps i)))
+
+(defn ^I32 bp-find [^I32 cp]
+  (comment "The bracket table row for a code point, or -1. 130 brackets,")
+  (comment "binary-searched.")
+  (let [^:mut ^I32 lo 0
+        ^:mut ^I32 hi (- (bp-count 0) 1)
+        ^:mut ^I32 found -1]
+    (while (<= lo hi)
+      (do (let [^I32 mid (+ lo (quot (- hi lo) 2))
+                ^I32 here (bp-at 0 mid 0)]
+            (if (< cp here)
+              (set hi (- mid 1))
+              (if (> cp here)
+                (set lo (+ mid 1))
+                (do (set found mid)
+                    (set lo (+ hi 1))))))))
+    (return found)))
+
+(defn ^I32 bd-opposite [^I32 dir]
+  (if (== dir (bc-l)) (return (bc-r)))
+  (return (bc-l)))
+
+(defn ^I32 bd-strong-inside [^Cells types ^Cells seq ^I32 from ^I32 to
+                             ^I32 want]
+  (comment "Is there a strong type `want` strictly between two positions?")
+  (comment "N0 asks this twice, once for each direction, and a number counts")
+  (comment "as R -- which is what `bd-as-strong` already says.")
+  (let [^:mut ^I32 i (+ from 1)
+        ^:mut ^I32 answer 0]
+    (while (< i to)
+      (do (if (== (bd-as-strong (cells-at types (cells-at seq i))) want)
+            (set answer 1))
+          (set i (+ i 1))))
+    (return answer)))
+
+(defn ^I32 bd-strong-before [^Cells types ^Cells seq ^I32 from ^I32 sos]
+  (comment "N0 clause c: the first strong type before the opening bracket,")
+  (comment "or sos when there is none.")
+  (let [^:mut ^I32 i (- from 1)
+        ^:mut ^I32 answer sos
+        ^:mut ^I32 going 1]
+    (while (== going 1)
+      (do (if (< i 0)
+            (set going 0)
+            (let [^I32 s (bd-as-strong (cells-at types (cells-at seq i)))]
+              (if (== s -1)
+                (set i (- i 1))
+                (do (set answer s)
+                    (set going 0)))))))
+    (return answer)))
+
+(defn ^I32 bd-set-bracket [^:mut ^Cells types ^Cells original ^Cells seq
+                           ^I32 k ^I32 m ^I32 dir]
+  (comment "One bracket set to `dir`, and with it any run of characters that")
+  (comment "were NSM before W1 ran -- N0's closing note, which needs the")
+  (comment "ORIGINAL types because W1 has long since overwritten them.")
+  (comment "")
+  (comment "\"IMMEDIATELY FOLLOW\" SKIPS THE CHARACTERS X9 REMOVED, because")
+  (comment "to UAX #9 they are not there at all -- a ZWJ between a closing")
+  (comment "bracket and a combining mark does not separate them. The first")
+  (comment "version stopped at the ZWJ and left the mark at the wrong level,")
+  (comment "which three of the conformance file's lines objected to.")
+  (cells-set types (cells-at seq k) dir)
+  (let [^:mut ^I32 i (+ k 1)
+        ^:mut ^I32 going 1]
+    (while (== going 1)
+      (do (if (>= i m)
+            (set going 0)
+            (let [^I32 idx (cells-at seq i)]
+              (if (== (bc-removed-by-x9 (cells-at original idx)) 1)
+                (set i (+ i 1))
+                (if (== (cells-at original idx) (bc-nsm))
+                  (do (cells-set types idx dir)
+                      (set i (+ i 1)))
+                  (set going 0)))))))
+    (return 0)))
+
+(defn ^I32 bd-close-bracket [^Cells cps ^:mut ^Cells bstack
+                             ^:mut ^Cells pairs ^I32 folded ^I32 k]
+  (comment "A closing bracket: find its opener on the stack and RECORD the")
+  (comment "pair, popping everything above it. Resolving happens in a second")
+  (comment "pass, because N0 takes the pairs in the logical order of their")
+  (comment "OPENING brackets and the closers do not arrive in that order.")
+  (let [^I32 d (quot (cells-len bstack) 2)
+        ^:mut ^I32 hit -1
+        ^:mut ^I32 j (- d 1)]
+    (while (>= j 0)
+      (do (if (== hit -1)
+            (if (== (cells-at bstack (* j 2)) folded)
+              (set hit j)))
+          (set j (- j 1))))
+    (if (== hit -1)
+      (return 0))
+    (let [^I32 open (cells-at bstack (+ (* hit 2) 1))]
+      (cells-drop bstack (* hit 2))
+      (cells-push pairs open)
+      (cells-push pairs k))
+    (return 0)))
+
+(defn ^:pub ^I32 bp-kind [^I32 cp]
+  (comment "1 for an opening bracket, 2 for a closing one, 0 otherwise.")
+  (let [^I32 row (bp-find cp)]
+    (if (< row 0)
+      (return 0))
+    (return (bp-at 0 row 3))))
+
+(defn ^:pub ^I32 bp-folded [^I32 cp]
+  (comment "The code point with its canonical equivalent folded in, so that")
+  (comment "matching is an integer comparison.")
+  (let [^I32 row (bp-find cp)]
+    (if (< row 0)
+      (return cp))
+    (return (bp-at 0 row 1))))
+
+(defn ^:pub ^I32 bp-pair [^I32 cp]
+  (comment "The folded code point this bracket pairs with, or -1.")
+  (let [^I32 row (bp-find cp)]
+    (if (< row 0)
+      (return -1))
+    (return (bp-at 0 row 2))))
+
+(defn ^I32 bd-resolve-pair [^:mut ^Cells types ^Cells original ^Cells seq
+                            ^I32 open ^I32 shut ^I32 m ^I32 sos ^I32 e
+                            ^I32 o]
+  (comment "N0 for one pair, in the logical order of the OPENING brackets --")
+  (comment "which is the order the spec states and not the order closers")
+  (comment "arrive in. `a ( ( b ) DIE ALEF )` at an RTL paragraph level is")
+  (comment "the case that says so: the outer pair resolves to R because it")
+  (comment "contains a strong R, and the inner pair then sees that R as its")
+  (comment "preceding context and resolves to R too. Resolving the inner")
+  (comment "pair first makes its context the plain `a` and it comes out L.")
+  (comment "")
+  (comment "N0's three outcomes: a strong type matching the embedding")
+  (comment "direction inside sets both brackets to it; otherwise a strong")
+  (comment "type OPPOSITE the embedding direction inside makes the answer")
+  (comment "depend on what came BEFORE the opener; and a pair with no strong")
+  (comment "type inside is left for N1 and N2.")
+  (if (== (bd-strong-inside types seq open shut e) 1)
+    (do (bd-set-bracket types original seq open m e)
+        (bd-set-bracket types original seq shut m e)
+        (return 0)))
+  (if (== (bd-strong-inside types seq open shut o) 1)
+    (do (let [^I32 before (bd-strong-before types seq open sos)]
+          (if (== before o)
+            (do (bd-set-bracket types original seq open m o)
+                (bd-set-bracket types original seq shut m o))
+            (do (bd-set-bracket types original seq open m e)
+                (bd-set-bracket types original seq shut m e))))
+        (return 0)))
+  (return 0))
+
+(defn ^I32 bd-sort-pairs [^:mut ^Cells pairs]
+  (comment "The pairs into the logical order of their opening brackets. A")
+  (comment "selection sort, because there are at most 63 of them and a")
+  (comment "stable order has to be exactly the spec's.")
+  (let [^I32 n (quot (cells-len pairs) 2)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (let [^:mut ^I32 best i
+                ^:mut ^I32 j (+ i 1)]
+            (while (< j n)
+              (do (if (< (cells-at pairs (* j 2))
+                         (cells-at pairs (* best 2)))
+                    (set best j))
+                  (set j (+ j 1))))
+            (if (!= best i)
+              (let [^I32 a0 (cells-at pairs (* i 2))
+                    ^I32 a1 (cells-at pairs (+ (* i 2) 1))
+                    ^I32 b0 (cells-at pairs (* best 2))
+                    ^I32 b1 (cells-at pairs (+ (* best 2) 1))]
+                (cells-set pairs (* i 2) b0)
+                (cells-set pairs (+ (* i 2) 1) b1)
+                (cells-set pairs (* best 2) a0)
+                (cells-set pairs (+ (* best 2) 1) a1))))
+          (set i (+ i 1))))
+    (return 0)))
+
+;; P3.7: the Unicode Bidirectional Algorithm, UAX #9.
+;;
+;; The largest algorithm in nome so far, and the one with the most conformance
+;; data behind it: 490845 lines of `BidiTest.txt` and 91707 of
+;; `BidiCharacterTest.txt`, which between them are about a million and a half
+;; assertions.
+;;
+;; SIX PHASES, in order, each reading what the last wrote:
+;;
+;;   P2, P3    the paragraph's embedding level, from its first strong type
+;;   X1..X10   explicit levels and directional overrides, over a stack
+;;   W1..W7    weak types resolved, left to right within each run
+;;   N0..N2    neutral and isolate types, including bracket pairs
+;;   I1, I2    implicit levels from the resolved types
+;;   L1, L2    the levels lowered at the ends, then the reorder
+;;
+;; THE ALGORITHM IS WRITTEN OVER ISOLATING RUN SEQUENCES and not over the
+;; paragraph, which is the thing a reader gets wrong: W, N and I all operate
+;; within one sequence, and a sequence is a chain of level runs linked through
+;; matching isolate initiators and PDIs. BD13 builds them and nothing in W, N
+;; or I looks outside the one it was given.
+;;
+;; THE ARENAS ARE THE CALLER'S, as everywhere: `types` holds the working
+;; class per character, `levels` the level per character, and the rest are
+;; scratch the algorithm gives back.
+
+(defn ^:pub ^I32 bd-brackets [^:mut ^Cells types ^Cells original ^Cells cps
+                              ^Cells seq ^:mut ^Cells bstack
+                              ^:mut ^Cells pairs ^I32 m ^I32 sos ^I32 level]
+  (comment "BD16 and N0 over one isolating run sequence.")
+  (comment "")
+  (comment "TWO PASSES, and they cannot be one. BD16 finds the pairs with a")
+  (comment "stack of openers -- each entry the closing code point it wants")
+  (comment "and its position -- and a stack that would exceed 63 entries")
+  (comment "STOPS THE SCAN, which is BD16's own wording. N0 then resolves")
+  (comment "them in the logical order of their OPENING brackets, which is")
+  (comment "not the order the closers arrived in.")
+  (comment "")
+  (comment "AN EMPTY `cps` MEANS NO BRACKETS, which is what a caller with")
+  (comment "only Bidi_Class values has -- `BidiTest.txt` names classes and")
+  (comment "not characters, so N0 cannot apply to it.")
+  (let [^I32 e (bd-dir-of level)
+        ^I32 o (bd-opposite e)
+        ^:mut ^I32 k 0
+        ^:mut ^I32 going 1]
+    (cells-drop bstack 0)
+    (cells-drop pairs 0)
+    (while (== going 1)
+      (do (if (>= k m)
+            (set going 0)
+            (do (let [^I32 idx (cells-at seq k)
+                      ^I32 t (cells-at types idx)]
+                  (if (== t (bc-on))
+                    (let [^I32 cp (bd-cp-at cps idx)
+                          ^I32 kind (bp-kind cp)]
+                      (if (== kind 1)
+                        (do (if (>= (quot (cells-len bstack) 2) 63)
+                              (set going 0)
+                              (do (cells-push bstack (bp-pair cp))
+                                  (cells-push bstack k))))
+                        (if (== kind 2)
+                          (bd-close-bracket cps bstack pairs (bp-folded cp)
+                                            k))))))
+                (set k (+ k 1))))))
+    (bd-sort-pairs pairs)
+    (let [^I32 np (quot (cells-len pairs) 2)
+          ^:mut ^I32 i 0]
+      (while (< i np)
+        (do (bd-resolve-pair types original seq (cells-at pairs (* i 2))
+                             (cells-at pairs (+ (* i 2) 1)) m sos e o)
+            (set i (+ i 1)))))
+    (return 0)))
+
+;; ------------------------------------------------------- the whole algorithm
+
+(defn ^I32 bd-unmatched-pdi [^Cells types ^I32 at]
+  (comment "1 when the PDI at `at` matches no initiator before it. Counted")
+  (comment "backwards: an initiator with no PDI yet claims this one.")
+  (let [^:mut ^I32 i (- at 1)
+        ^:mut ^I32 depth 0
+        ^:mut ^I32 answer 1
+        ^:mut ^I32 going 1]
+    (while (== going 1)
+      (do (if (< i 0)
+            (set going 0)
+            (let [^I32 t (cells-at types i)]
+              (if (== t (bc-pdi))
+                (do (set depth (+ depth 1))
+                    (set i (- i 1)))
+                (if (== (bc-isolate-initiator t) 1)
+                  (if (== depth 0)
+                    (do (set answer 0)
+                        (set going 0))
+                    (do (set depth (- depth 1))
+                        (set i (- i 1))))
+                  (set i (- i 1))))))))
+    (return answer)))
+
+(defn ^I32 bd-starts-sequence [^Cells types ^Cells levels ^I32 at]
+  (comment "BD13: a level run starts an isolating run sequence unless its")
+  (comment "first character is a PDI that matches an earlier isolate")
+  (comment "initiator -- such a run was already swallowed by the sequence")
+  (comment "that initiator started.")
+  (if (!= (cells-at types at) (bc-pdi))
+    (return 1))
+  (return (bd-unmatched-pdi types at)))
+
+(defn ^I32 bd-reverse [^:mut ^Cells order ^I32 from ^I32 to]
+  (comment "One reversal of `order[from..to]`, inclusive.")
+  (let [^:mut ^I32 a from
+        ^:mut ^I32 b to]
+    (while (< a b)
+      (do (let [^I32 x (cells-at order a)
+                ^I32 y (cells-at order b)]
+            (cells-set order a y)
+            (cells-set order b x))
+          (set a (+ a 1))
+          (set b (- b 1))))
+    (return 0)))
+
+(defn ^:pub ^I32 bd-resolve [^:mut ^Cells types ^:mut ^Cells levels
+                             ^:mut ^Cells original ^:mut ^Cells explicit
+                             ^:mut ^Cells stack ^:mut ^Cells seq
+                             ^:mut ^Cells pairs ^Cells cps ^I32 para]
+  (comment "The Unicode Bidirectional Algorithm, P2 through L1, in place.")
+  (comment "")
+  (comment "`types` arrives holding each character's Bidi_Class and leaves")
+  (comment "holding its resolved type; `levels` leaves holding its level;")
+  (comment "`original` is a copy of the incoming types, which L1 needs")
+  (comment "because by then `types` no longer says what the text was.")
+  (comment "")
+  (comment "EVERY PHASE AFTER X RUNS PER ISOLATING RUN SEQUENCE, which is")
+  (comment "why the loop below is over sequences and not over characters:")
+  (comment "W, N and I each see one sequence and its own sos and eos.")
+  (comment "")
+  (comment "THE SEQUENCES ARE FOUND AGAINST THE EXPLICIT LEVELS, held in")
+  (comment "their own arena. `bd-implicit` RAISES levels as it goes, and the")
+  (comment "first version walked the same array it was writing -- so a")
+  (comment "character whose level went up started a new level run and was")
+  (comment "processed a second time, raising it again. `L AN` came out")
+  (comment "(0, 4) instead of (0, 2), which is what 62682 of the")
+  (comment "conformance file's assertions objected to.")
+  (let [^I32 n (cells-len types)
+        ^:mut ^I32 i 0]
+    (cells-drop original 0)
+    (while (< i n)
+      (do (cells-push original (cells-at types i))
+          (set i (+ i 1))))
+    (bd-explicit types levels stack para)
+    ;; The explicit levels, kept as they are now.
+    (cells-drop explicit 0)
+    (set i 0)
+    (while (< i n)
+      (do (cells-push explicit (cells-at levels i))
+          (set i (+ i 1))))
+    ;; The sequences, found by walking level runs and skipping any that a
+    ;; previous sequence already swallowed through a matching PDI.
+    (set i 0)
+    (while (< i n)
+      (do (if (== (bd-starts-sequence types explicit i) 1)
+            (let [^I32 m (bd-sequence seq types explicit i)]
+              (if (> m 0)
+                (let [^I32 sos (bd-sos types explicit seq para 0)
+                      ^I32 eos (bd-sos types explicit seq para 1)
+                      ^I32 level (cells-at explicit (cells-at seq 0))]
+                  (bd-weak types seq m sos)
+                  ;; N0 BEFORE N1 AND N2, which is the order UAX #9 states
+                  ;; and not an implementation choice: a bracket the pair
+                  ;; rule resolved is a strong type by the time N1 looks at
+                  ;; the run of neutrals around it.
+                  (bd-brackets types original cps seq stack pairs m sos level)
+                  (bd-neutrals types seq m sos eos level)
+                  (bd-implicit types levels seq m level)))))
+          (set i (bd-run-end types explicit i))))
+    (bd-l1 original levels para)
+    (return 0)))
+
+(defn ^:pub ^I32 bd-reorder [^Cells levels ^:mut ^Cells order ^I32 from
+                             ^I32 to]
+  (comment "L2: reverse any contiguous run at each level, from the highest")
+  (comment "level down to the lowest odd one. Fills `order` with the")
+  (comment "positions of the characters in display order.")
+  (comment "")
+  (comment "IT IS A SEQUENCE OF REVERSALS AND NOT A SORT, which is what")
+  (comment "makes it its own inverse level by level -- and why a stable")
+  (comment "sort by level would give a different answer.")
+  (let [^:mut ^I32 i from
+        ^:mut ^I32 highest 0
+        ^:mut ^I32 lowest-odd 127]
+    (cells-drop order 0)
+    (while (< i to)
+      (do (cells-push order i)
+          (let [^I32 l (cells-at levels i)]
+            (if (> l highest)
+              (set highest l))
+            (if (== (bd-odd l) 1)
+              (if (< l lowest-odd)
+                (set lowest-odd l))))
+          (set i (+ i 1))))
+    (let [^I32 m (- to from)
+          ^:mut ^I32 level highest]
+      (while (>= level lowest-odd)
+        (do (let [^:mut ^I32 k 0]
+              (while (< k m)
+                (do (if (>= (cells-at levels (cells-at order k)) level)
+                      ;; THE RUN'S END IS FOUND WITH ITS OWN FLAG, not by
+                      ;; assigning a sentinel past the array: the first
+                      ;; version set `end` to `m` to leave the loop and then
+                      ;; reversed up to it, reading one past the end.
+                      (let [^:mut ^I32 end k
+                            ^:mut ^I32 scanning 1]
+                        (while (== scanning 1)
+                          (do (if (>= (+ end 1) m)
+                                (set scanning 0)
+                                (if (>= (cells-at levels
+                                                  (cells-at order (+ end 1)))
+                                        level)
+                                  (set end (+ end 1))
+                                  (set scanning 0)))))
+                        (bd-reverse order k end)
+                        (set k end)))
+                    (set k (+ k 1)))))
+            (set level (- level 1))))
+      (return m))))
+
+;; ------------------------------------------------------------- the probe
+
+(defn ^I32 probe-cp [^I32 i]
+  (comment "A sweep with both directions, a bracket pair around a strong")
+  (comment "character, an isolate, an embedding, a number and a combining")
+  (comment "mark -- so every phase does something in the fold.")
+  (if (== i 0) (return 65))       ; A            L
+  (if (== i 1) (return 1488))     ; ALEF         R
+  (if (== i 2) (return 40))       ; (            ON
+  (if (== i 3) (return 1489))     ; BET          R
+  (if (== i 4) (return 41))       ; )            ON
+  (if (== i 5) (return 49))       ; 1            EN
+  (if (== i 6) (return 44))       ; ,            CS
+  (if (== i 7) (return 50))       ; 2            EN
+  (if (== i 8) (return 8235))     ; RLE
+  (if (== i 9) (return 66))       ; B            L
+  (if (== i 10) (return 8236))    ; PDF
+  (if (== i 11) (return 8294))    ; LRI
+  (if (== i 12) (return 1490))    ; GIMEL        R
+  (if (== i 13) (return 8297))    ; PDI
+  (if (== i 14) (return 1632))    ; ARABIC ZERO  AN
+  (if (== i 15) (return 1571))    ; ARABIC ALEF  AL
+  (if (== i 16) (return 32))      ; SPACE        WS
+  (if (== i 17) (return 776))     ; DIAERESIS    NSM
+  (if (== i 18) (return 8237))    ; LRO
+  (if (== i 19) (return 1491))    ; DALET        R
+  (if (== i 20) (return 8236))    ; PDF
+  (if (== i 21) (return 10))      ; LF           B
+  (if (== i 22) (return 9))       ; TAB          S
+  (return 67))                    ; C            L
+
+(defn ^:pub ^I32 probe [^:mut ^Cells types ^:mut ^Cells levels
+                        ^:mut ^Cells original ^:mut ^Cells explicit
+                        ^:mut ^Cells stack ^:mut ^Cells seq
+                        ^:mut ^Cells pairs ^:mut ^Cells cps
+                        ^:mut ^Cells order]
+  (comment "Through the identity gate: the class of the sweep, the whole")
+  (comment "algorithm over it at both paragraph levels, and the reorder.")
+  (comment "")
+  (comment "EACH LOOP HAS ITS OWN COUNTER NAME. Java and C# refuse a local")
+  (comment "that shadows one in a sibling scope, and Go refuses a redeclared")
+  (comment "one -- so four loops in one body need four names.")
+  (let [^:mut ^I32 acc 113
+        ^:mut ^I32 para 0
+        ^:mut ^I32 a 0
+        ^:mut ^I32 b 0
+        ^:mut ^I32 c 0
+        ^:mut ^I32 d 0]
+    (while (< para 2)
+      (do (cells-drop types 0)
+          (cells-drop levels 0)
+          (cells-drop cps 0)
+          (set a 0)
+          (while (< a 24)
+            (do (let [^I32 cp (probe-cp a)]
+                  (cells-push cps cp)
+                  (cells-push types (bc-class cp))
+                  (cells-push levels para)
+                  (set acc (+ (* acc 31) (+ (bc-class cp) 1))))
+                (set a (+ a 1))))
+          (bd-resolve types levels original explicit stack seq pairs cps para)
+          (set b 0)
+          (while (< b 24)
+            (do (set acc (+ (* acc 31) (+ (cells-at levels b) 1)))
+                (set acc (+ (* acc 31) (+ (cells-at types b) 1)))
+                (set b (+ b 1))))
+          (let [^I32 m (bd-reorder levels order 0 24)]
+            (set acc (+ (* acc 31) (+ m 1)))
+            (set c 0)
+            (while (< c m)
+              (do (set acc (+ (* acc 31) (+ (cells-at order c) 1)))
+                  (set c (+ c 1)))))
+          (set para (+ para 1))))
+    (set d 0)
+    (while (< d 24)
+      (do (set acc (+ (* acc 31) (+ (bp-kind (probe-cp d)) 1)))
+          (set d (+ d 1))))
+    (return (+ (* acc 31) (+ (bc-range-count 0) (bp-count 0))))))
