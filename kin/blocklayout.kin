@@ -1,0 +1,488 @@
+;; P3.5d: block layout.
+;;
+;; The first thing in nome that LAYS SOMETHING OUT. Every part it needs was
+;; built separately and none of them knew about each other:
+;;
+;;   `nome.cspace`   what the parent offers        the input
+;;   `nome.fragment` what a box answers            the output
+;;   `nome.sizing`   10.3.3's inline equality
+;;   `nome.strut`    8.3.1's collapsing arithmetic
+;;   `nome.adjoin`   8.3.1's adjoining relation
+;;   `nome.lu`       the unit
+;;
+;; THE RECURSION IS THE ALGORITHM. A parent's block size depends on its
+;; children's, so children are laid out first and the parent's size follows --
+;; the same bottom-up order that makes `nome.fragment` immutable (D254),
+;; arrived at from the other end. Nothing here patches a fragment after
+;; pushing it, because nothing needs to.
+;;
+;; THE ONE THING THAT WAS MISSING IS THE ESCAPING MARGIN, and working out what
+;; it was is most of this file's design. A box's top margin may collapse with
+;; its first child's and end up ABOVE the box's own border edge -- so the box's
+;; own layout cannot place it, and its caller has to know what came out. That
+;; is not a fragment field: a fragment holds what PAINT needs, and an escaping
+;; margin is what the CALLER's layout needs, consumed immediately and never
+;; looked at again. So it lives in a third arena of layout's own, `results`,
+;; one row per fragment.
+;;
+;; WHAT IT DOES NOT DO, stated here rather than discovered: no inline content
+;; and so no line boxes, which is 10.6.3's first case and P3.11's; no floats,
+;; so no exclusion space and no clearance arriving from anywhere (P3.13); no
+;; fragmentation, so every fragment is complete (P3.14); no out-of-flow
+;; children beyond skipping them (P3.16); and no speculative BFC-offset
+;; resolution, because without floats nothing can force a guess to be wrong.
+(ns nome.blocklayout
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.port :refer [cells-len cells-at cells-push cells-drop]]
+            [nome.lu :refer [lu-add lu-sub lu-clamp]]
+            [nome.boxtree :refer [bx-at bx-kid bf-count]]
+            [nome.adjoin :refer [af-at af-flow af-push aj-through aj-parent-first
+                                 aj-last-parent aj-last-in-flow]]
+            [nome.sizing :refer [sz-inline sz-auto sz-is-auto sz-size
+                                 sz-margin-start]]
+            [nome.strut :refer [st-push st-append st-value st-reset
+                                st-drop-to st-count]]
+            [nome.fragment :refer [fr-push fr-attach fr-complete
+                                   fr-no-baseline fr-count fl-count fr-at
+                                   fr-child fr-child-block ff-block-size]]
+            [kin.lang :refer [defn declarefn return let set while if comment do
+                              + - * < > <= >= == != quot]]))
+
+
+;; ------------------------------------------------------- the box model row
+;;
+;; A SECOND HOST-SUPPLIED ARENA beside `nome.adjoin`'s facts, and the split is
+;; not arbitrary: the facts are 8.3.1's vocabulary -- has this box a top edge,
+;; is its height `auto` -- and these are 10.3.3's and 10.6.3's, the lengths
+;; themselves. The two OVERLAP: `af-top-edge` is true exactly when
+;; `bm-edges-block-start` is non-zero. Keeping them consistent is the host's
+;; job; the gate builds both from one description so it cannot get it wrong,
+;; and a host that let them disagree would get a box whose margins collapse by
+;; one rule and whose size is computed by another.
+
+(defn ^:pub ^I32 bm-stride [] (return 9))
+
+;; Margins, which may be `auto` -- `nome.sizing`'s not-a-length.
+(defn ^:pub ^I32 bm-margin-block-start [] (return 0))
+(defn ^:pub ^I32 bm-margin-block-end [] (return 1))
+(defn ^:pub ^I32 bm-margin-inline-start [] (return 2))
+(defn ^:pub ^I32 bm-margin-inline-end [] (return 3))
+;; BORDER AND PADDING TOGETHER, one number per edge, for the reason
+;; `nome.adjoin` gives: 10.3.3 and 10.6.3 never ask which of the two it was.
+(defn ^:pub ^I32 bm-edges-block-start [] (return 4))
+(defn ^:pub ^I32 bm-edges-block-end [] (return 5))
+(defn ^:pub ^I32 bm-edges-inline-start [] (return 6))
+(defn ^:pub ^I32 bm-edges-inline-end [] (return 7))
+;; The computed block size, or `auto`.
+(defn ^:pub ^I32 bm-block-size [] (return 8))
+
+(defn ^:pub ^I32 bm-count [^Cells model]
+  (return (quot (cells-len model) (bm-stride))))
+
+(defn ^:pub ^I32 bm-at [^Cells model ^I32 box ^I32 field]
+  (comment "One box-model value. A box past the end reads as zero -- a box")
+  (comment "with no margins and no edges -- which is the same honest")
+  (comment "default `af-at` gives, and for the same reason. A block size of")
+  (comment "zero rather than `auto` is the safe half of that default: it")
+  (comment "adds nothing rather than absorbing its children.")
+  (if (< box 0)
+    (return 0))
+  (if (>= box (bm-count model))
+    (return 0))
+  (return (cells-at model (+ (* box (bm-stride)) field))))
+
+(defn ^:pub ^I32 bm-push [^:mut ^Cells model ^I32 mbs ^I32 mbe ^I32 mis
+                          ^I32 mie ^I32 ebs ^I32 ebe ^I32 eis ^I32 eie
+                          ^I32 bsize]
+  (let [^I32 row (bm-count model)]
+    (cells-push model mbs)
+    (cells-push model mbe)
+    (cells-push model mis)
+    (cells-push model mie)
+    (cells-push model ebs)
+    (cells-push model ebe)
+    (cells-push model eis)
+    (cells-push model eie)
+    (cells-push model bsize)
+    (return row)))
+
+;; ------------------------------------------------------- the result row
+;;
+;; One per fragment, in the same order, so a fragment row indexes it.
+
+(defn ^:pub ^I32 br-stride [] (return 3))
+
+;; The collapsed margin that ended up ABOVE this fragment's block-start
+;; border edge, and the one below its block-end edge. The caller adds them to
+;; its own strut.
+(defn ^:pub ^I32 br-margin-start [] (return 0))
+(defn ^:pub ^I32 br-margin-end [] (return 1))
+;; DID THE WHOLE BOX COLLAPSE THROUGH? Then its two margins are ONE margin
+;; and a caller that added both would count it twice. `br-margin-start` holds
+;; it and `br-margin-end` is zero, so a caller can add both unconditionally --
+;; but the flag is here because 8.3.1's clearance exception asks it, and
+;; because a zero margin and no margin are different things (D263).
+(defn ^:pub ^I32 br-through [] (return 2))
+
+(defn ^:pub ^I32 br-count [^Cells results]
+  (return (quot (cells-len results) (br-stride))))
+
+(defn ^:pub ^I32 br-at [^Cells results ^I32 row ^I32 field]
+  (if (< row 0)
+    (return 0))
+  (if (>= row (br-count results))
+    (return 0))
+  (return (cells-at results (+ (* row (br-stride)) field))))
+
+(defn ^I32 br-set [^:mut ^Cells results ^I32 row ^I32 start ^I32 end
+                   ^I32 through]
+  (comment "Append this fragment's result. Appended rather than written,")
+  (comment "because `bl-layout` pushes the fragment and the result together")
+  (comment "and in the same order -- so the row index is the same and there")
+  (comment "is nothing to keep in step.")
+  (cells-push results start)
+  (cells-push results end)
+  (cells-push results through)
+  (return row))
+
+;; ------------------------------------------------------------- the sizes
+
+(defn ^:pub ^I32 bl-inline-size [^Cells model ^I32 box ^I32 avail ^I32 dir]
+  (comment "The box's BORDER BOX on the inline axis.")
+  (comment "")
+  (comment "10.3.3's `width` is the CONTENT width, and a fragment's size is")
+  (comment "its border box -- as it already is on the block axis, where")
+  (comment "10.6.3 likewise measures content and `bl-block-size` adds the")
+  (comment "edges back. The first version returned 10.3.3's answer unchanged")
+  (comment "and so had a fragment whose two axes meant different things,")
+  (comment "which the first fixture with inline padding caught.")
+  (return (lu-add (lu-add (sz-inline avail
+                     (bm-at model box (bm-margin-inline-start))
+                     (bm-at model box (bm-margin-inline-end))
+                     (bm-at model box (bm-edges-inline-start))
+                     (bm-at model box (bm-edges-inline-end))
+                     (sz-auto) dir (sz-size))
+                          (lu-clamp (bm-at model box (bm-edges-inline-start))))
+                  (lu-clamp (bm-at model box (bm-edges-inline-end))))))
+
+(defn ^:pub ^I32 bl-inline-offset [^Cells model ^I32 box ^I32 avail ^I32 dir]
+  (comment "Where the box's border box starts on the inline axis: the used")
+  (comment "margin-start, which 10.3.3 may have solved for or centred.")
+  (return (sz-inline avail
+                     (bm-at model box (bm-margin-inline-start))
+                     (bm-at model box (bm-margin-inline-end))
+                     (bm-at model box (bm-edges-inline-start))
+                     (bm-at model box (bm-edges-inline-end))
+                     (sz-auto) dir (sz-margin-start))))
+
+(defn ^:pub ^I32 bl-margin [^I32 v]
+  (comment "A block-axis margin's used value. 10.6.3's first sentence: an")
+  (comment "`auto` block margin is ZERO -- which is the whole difference")
+  (comment "from the inline axis, where there is an equality to solve and")
+  (comment "so something for `auto` to mean.")
+  (if (== (sz-is-auto v) 1)
+    (return 0))
+  (return (lu-clamp v)))
+
+;; ------------------------------------------------------------- the walk
+
+(defn ^I32 bl-content-avail [^Cells model ^I32 box ^I32 isize]
+  (comment "What a box offers its children on the inline axis: its own used")
+  (comment "inline size less its inline edges -- the content box.")
+  (return (lu-sub (lu-sub isize
+                          (lu-clamp (bm-at model box (bm-edges-inline-start))))
+                  (lu-clamp (bm-at model box (bm-edges-inline-end))))))
+
+(defn ^I32 bl-block-size [^Cells boxes ^Cells kids ^Cells facts ^Cells model
+                          ^I32 box ^I32 content ^I32 lastborder
+                          ^I32 lastbottom ^I32 bottom-edge ^I32 escaping]
+  (comment "The used block size: the computed one when it is not `auto`,")
+  (comment "and otherwise 10.6.3's rule.")
+  (comment "")
+  (comment "10.6.3: \"the distance from its top content edge to the FIRST")
+  (comment "APPLICABLE of the following\" -- and first applicable is the")
+  (comment "rule, not whichever fits. Case one is the bottom of the last")
+  (comment "line box and is P3.11's, so this is two, three and four:")
+  (comment "")
+  (comment "  2. the bottom edge of the bottom (possibly collapsed) margin")
+  (comment "     of its last in-flow child, IF that margin does not")
+  (comment "     collapse with this box's own bottom margin")
+  (comment "  3. the bottom border edge of the last in-flow child whose top")
+  (comment "     margin does not collapse with this box's bottom margin")
+  (comment "  4. zero, otherwise")
+  (comment "")
+  (comment "THE BORDER BOX IS WHAT A FRAGMENT HOLDS, so the two edges are")
+  (comment "added back on at the end -- 10.6.3 measures the CONTENT height")
+  (comment "and a fragment's size is its border box.")
+  (let [^I32 computed (bm-at model box (bm-block-size))]
+    (if (== (sz-is-auto computed) 0)
+      (return (lu-add (lu-add (lu-clamp computed)
+                              (lu-clamp (bm-at model box
+                                               (bm-edges-block-start))))
+                      bottom-edge)))
+    (if (== (aj-last-in-flow boxes kids facts box) -1)
+      (return (lu-add (lu-clamp (bm-at model box (bm-edges-block-start)))
+                      bottom-edge)))
+    ;; CASE TWO. The last child's bottom margin did not escape, so `inner`
+    ;; was still holding it when the walk ended and `lastbottom` is where it
+    ;; reached.
+    (if (== (aj-last-parent boxes kids facts box) 0)
+      (do (if (== lastbottom -1)
+            (return (lu-add (lu-clamp (bm-at model box
+                                             (bm-edges-block-start)))
+                            bottom-edge)))
+          (return (lu-add lastbottom bottom-edge))))
+    ;; CASE THREE. It escaped, so measure to the last child's bottom BORDER
+    ;; edge -- and `lastborder` is exactly that, because it was set only by
+    ;; children that did not collapse through. A box all of whose children
+    ;; collapsed through leaves it at -1, which is case four.
+    (if (== lastborder -1)
+      (return (lu-add (lu-clamp (bm-at model box (bm-edges-block-start)))
+                      bottom-edge)))
+    (return (lu-add lastborder bottom-edge))))
+
+
+(defn ^:pub ^I32 bl-layout [^:mut ^Cells frags ^:mut ^Cells links
+                            ^:mut ^Cells results ^:mut ^Cells struts
+                            ^Cells boxes ^Cells kids ^Cells facts
+                            ^Cells model ^I32 box ^I32 avail ^I32 mode
+                            ^I32 dir]
+  (comment "Lay `box` out against an available inline size, and answer its")
+  (comment "fragment row. Its escaping margins land in `results` at the")
+  (comment "same row.")
+  (comment "")
+  (comment "THE STRUTS ARE PUSHED AND DROPPED AROUND THE WALK, so that")
+  (comment "arena grows with the DEPTH of the tree -- `nome.cspace`'s")
+  (comment "discipline, for the same reason -- while `frags`, `links` and")
+  (comment "`results` grow with its SIZE, because they are the output.")
+  (let [^I32 isize (bl-inline-size model box avail dir)
+        ^I32 top-edge (lu-clamp (bm-at model box (bm-edges-block-start)))
+        ^I32 bottom-edge (lu-clamp (bm-at model box (bm-edges-block-end)))
+        ^I32 own-start (bl-margin (bm-at model box (bm-margin-block-start)))
+        ^I32 own-end (bl-margin (bm-at model box (bm-margin-block-end)))
+        ^I32 mark (st-count struts)
+        ;; THREE STRUTS, and the first two are not one. `ostart` holds what
+        ;; escapes above this box's block-start border edge -- its own top
+        ;; margin, and any that collapsed up out of its first children --
+        ;; and `oend` what escapes below. A single strut for both would
+        ;; report a box's top margin as its bottom one as well, which is
+        ;; what the first version of this file did: a leaf with
+        ;; `margin-top: 20px` told its parent it had 20px above AND below.
+        ;; They are one margin only when the box collapses through, and
+        ;; then they are joined deliberately.
+        ^I32 ostart (st-push struts)
+        ^I32 oend (st-push struts)
+        ^I32 inner (st-push struts)
+        ^I32 span (fl-count links)
+        ^I32 n (bx-at boxes box (bf-count))
+        ^:mut ^I32 content top-edge
+        ^:mut ^I32 attached 0
+        ^:mut ^I32 escaping (aj-parent-first boxes kids facts box)
+        ^:mut ^I32 lastborder -1
+        ^:mut ^I32 lastbottom -1
+        ^:mut ^I32 k 0]
+    ;; A BOX THAT COLLAPSES THROUGH HAS ONE MARGIN AND NO SIZE. 8.3.1: its
+    ;; own two margins and every descendant's are adjoining, so they are one
+    ;; collapsed margin, and the box contributes nothing to its parent's
+    ;; height. Its descendants are still laid out -- their positions are
+    ;; needed for their own descendants, which is exactly what 8.3.1's last
+    ;; note says -- but they are all at the same offset.
+    (st-append struts ostart own-start)
+    (st-append struts oend own-end)
+    ;; The children, in order.
+    (while (< k n)
+      (do (let [^I32 kid (bx-kid boxes kids box k)]
+            ;; ONLY CHILDREN IN THE NORMAL FLOW -- 10.6.3's own words:
+            ;; floating and absolutely positioned boxes are ignored.
+            (if (== (af-at facts kid (af-flow)) 1)
+              ;; THE CONTENT WIDTH IS A LOCAL because Rust refuses to borrow
+              ;; the arena twice in one call -- `bl-content-avail` reads
+              ;; `model` and so does `bl-layout`.
+              (do (let [^I32 inner-avail (bl-content-avail model box isize)]
+                  (let [^I32 kidfrag (bl-layout frags links results struts
+                                                boxes kids facts model kid
+                                                inner-avail mode dir)]
+                    (let [^I32 kstart (br-at results kidfrag
+                                             (br-margin-start))
+                          ^I32 kend (br-at results kidfrag (br-margin-end))
+                          ^I32 kthrough (br-at results kidfrag (br-through))
+                          ^I32 ksize (fr-at frags kidfrag (ff-block-size))
+                          ^I32 koff (bl-inline-offset model kid inner-avail
+                                                      dir)]
+                      ;; The child's escaping top margin joins whichever
+                      ;; strut is live: the OUTER one while the run of
+                      ;; margins is still escaping past this box's own top
+                      ;; border edge, and the INNER one once something has
+                      ;; been placed.
+                      (if (== escaping 1)
+                        (do (st-append struts ostart kstart)
+                            (if (== kthrough 1)
+                              ;; 8.3.1: "if the element's margins are
+                              ;; collapsed with its parent's top margin, the
+                              ;; top border edge of the box is defined to be
+                              ;; the same as the parent's." Its BOTTOM margin
+                              ;; joins the same escaping run.
+                              (do (fr-attach links kidfrag koff content)
+                                  (set attached (+ attached 1))
+                                  (st-append struts ostart kend))
+                              ;; NO RESET HERE, and its absence is the
+                              ;; statement: while the run of margins is
+                              ;; still escaping, nothing has been appended
+                              ;; to `inner` at all -- the escaping branch
+                              ;; appends only to `ostart`. A reset would be
+                              ;; dead code, and a mutation pass reported
+                              ;; removing it as a survivor, which is how it
+                              ;; was found.
+                              (do (set escaping 0)
+                                  (fr-attach links kidfrag koff content)
+                                  (set attached (+ attached 1))
+                                  (set content (lu-add content ksize))
+                                  (set lastborder content)
+                                  (st-append struts inner kend)
+                                  (set lastbottom
+                                       (lu-add content
+                                               (st-value struts inner))))))
+                        (do (st-append struts inner kstart)
+                            (if (== kthrough 1)
+                              ;; 8.3.1: "otherwise ... the position of the
+                              ;; element's top border edge is the same as it
+                              ;; would have been if the element had a
+                              ;; non-zero bottom border" -- so the strut
+                              ;; above it resolves WITHOUT its own bottom
+                              ;; margin, the box sits there, and its bottom
+                              ;; margin then joins the run.
+                              (do (fr-attach links kidfrag koff
+                                             (lu-add content
+                                                     (st-value struts inner)))
+                                  (set attached (+ attached 1))
+                                  (st-append struts inner kend))
+                              (do (set content
+                                       (lu-add content (st-value struts inner)))
+                                  (fr-attach links kidfrag koff content)
+                                  (set attached (+ attached 1))
+                                  (set content (lu-add content ksize))
+                                  (set lastborder content)
+                                  (st-reset struts inner)
+                                  (st-append struts inner kend)
+                                  (set lastbottom
+                                       (lu-add content
+                                               (st-value struts inner))))))))))))
+            (set k (+ k 1)))))
+    ;; THE LAST CHILD'S BOTTOM MARGIN GOES ONE OF TWO WAYS. 8.3.1's pair
+    ;; three: it reaches this box's own bottom margin when the box has an
+    ;; `auto` height, a zero `min-height` and no bottom edge -- and then it
+    ;; ESCAPES rather than extending the height. Otherwise it stays inside
+    ;; and 10.6.3's second case measures to it.
+    (if (== (aj-last-parent boxes kids facts box) 1)
+      ;; Bound to a local: `st-append` borrows the arena mutably and
+      ;; `st-value` borrows it again, which Rust refuses in one call.
+      (let [^I32 left (st-value struts inner)]
+        (st-append struts oend left)))
+    (let [^I32 bsize (bl-block-size boxes kids facts model box content
+                                    lastborder lastbottom bottom-edge
+                                    escaping)
+          ^I32 through (aj-through boxes kids facts box)
+          ^I32 frag (fr-push frags box isize bsize mode span attached
+                             (fr-no-baseline) (fr-no-baseline)
+                             (fr-complete))]
+      ;; A COLLAPSED-THROUGH BOX REPORTS ONE MARGIN, not two. Its own top and
+      ;; bottom margins and every descendant's are adjoining, so `outer`
+      ;; already holds their single collapsed value -- reporting it twice
+      ;; would count it twice in the caller's strut.
+      ;; THE TWO MARGINS ARE ALWAYS REPORTED SEPARATELY, even when the box
+      ;; collapses through and they are adjoining to each other. Merging them
+      ;; here loses the TOP one, and 8.3.1 needs it: a collapsed-through box
+      ;; is positioned where it "would have been if the element had a
+      ;; non-zero bottom border" -- which is below its top margin alone, not
+      ;; below the merger of its two.
+      ;;
+      ;; NOTHING IS LOST BY NOT MERGING, because a strut's fold is a max and
+      ;; a min: appending both margins to the caller's strut gives exactly
+      ;; what appending their collapsed value would. So the caller positions
+      ;; with the start margin and continues with both, and `br-through` is
+      ;; only what tells it to do that.
+      (let [^I32 above (st-value struts ostart)
+            ^I32 below (st-value struts oend)]
+        (br-set results frag above below through))
+      (st-drop-to struts mark)
+      (return frag))))
+
+;; ------------------------------------------------------------- the probe
+
+(defn ^I32 probe-box [^:mut ^Cells boxes ^I32 first ^I32 count]
+  (comment "One `nome.boxtree` row, by hand: only the child span matters")
+  (comment "here, and `bf-split` is -1 for a box that is not a fragment of")
+  (comment "anything.")
+  (cells-push boxes 0)
+  (cells-push boxes 0)
+  (cells-push boxes 0)
+  (cells-push boxes 0)
+  (cells-push boxes first)
+  (cells-push boxes count)
+  (cells-push boxes -1)
+  (return 0))
+
+(defn ^:pub ^I32 probe [^:mut ^Cells frags ^:mut ^Cells links
+                        ^:mut ^Cells results ^:mut ^Cells struts
+                        ^:mut ^Cells boxes ^:mut ^Cells kids
+                        ^:mut ^Cells facts ^:mut ^Cells model]
+  (comment "Through the identity gate: a four-box document laid out, with")
+  (comment "every fragment field and every escaping margin folded.")
+  (comment "")
+  (comment "THE SHAPE IS THE ONE THAT EXERCISES ALL OF 8.3.1: a parent with")
+  (comment "a top edge and no bottom edge, a sized first child, an empty")
+  (comment "middle child that collapses through, and a sized last child --")
+  (comment "so a margin escapes the bottom, one collapses through, and two")
+  (comment "siblings collapse against each other.")
+  (cells-drop frags 0)
+  (cells-drop links 0)
+  (cells-drop results 0)
+  (cells-drop struts 0)
+  (cells-drop boxes 0)
+  (cells-drop kids 0)
+  (cells-drop facts 0)
+  (cells-drop model 0)
+  (cells-push kids 1)
+  (cells-push kids 2)
+  (cells-push kids 3)
+  (probe-box boxes 0 3)
+  (probe-box boxes 0 0)
+  (probe-box boxes 0 0)
+  (probe-box boxes 0 0)
+  ;; flow block bfc top-edge bottom-edge h-auto h-zero min-zero clear line root
+  (af-push facts 1 1 0 1 0 1 0 1 0 0 0)
+  (af-push facts 1 1 0 0 0 0 0 1 0 0 0)
+  (af-push facts 1 1 0 0 0 1 0 1 0 0 0)
+  (af-push facts 1 1 0 0 0 0 0 1 0 0 0)
+  ;; mbs mbe mis mie ebs ebe eis eie block-size
+  (bm-push model 0 0 0 0 64 0 0 0 (sz-auto))
+  (bm-push model 640 1280 0 0 0 0 0 0 6400)
+  (bm-push model 1280 1920 0 0 0 0 0 0 (sz-auto))
+  (bm-push model 320 640 0 0 0 0 0 0 6400)
+  (let [^I32 root (bl-layout frags links results struts boxes kids facts
+                             model 0 12800 0 0)
+        ^:mut ^I32 acc 103
+        ^:mut ^I32 f 0]
+    (while (< f (fr-count frags))
+      (do (let [^:mut ^I32 i 0]
+            (while (< i 9)
+              (do (set acc (+ (* acc 31) (+ (fr-at frags f i) 2)))
+                  (set i (+ i 1)))))
+          (set acc (+ (* acc 31) (+ (br-at results f (br-margin-start)) 2)))
+          (set acc (+ (* acc 31) (+ (br-at results f (br-margin-end)) 2)))
+          (set acc (+ (* acc 31) (+ (br-at results f (br-through)) 1)))
+          ;; ONLY `fr-child` CAN REFUSE AN INDEX (D256), so the offset is
+          ;; asked for only inside the range it answered. The first version
+          ;; asked for three offsets unconditionally and Go's bounds check
+          ;; caught it -- which is the asymmetry `nome.fragment` documents,
+          ;; demonstrated on its own author.
+          (let [^:mut ^I32 k 0]
+            (while (< k 3)
+              (do (let [^I32 kid (fr-child frags links f k)]
+                    (set acc (+ (* acc 31) (+ kid 2)))
+                    (if (!= kid -1)
+                      (set acc (+ (* acc 31)
+                                  (+ (fr-child-block frags links f k) 2)))))
+                  (set k (+ k 1)))))
+          (set f (+ f 1))))
+    (return (+ (* acc 31) (+ root (+ (fr-count frags) (br-count results)))))))
