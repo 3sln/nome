@@ -28,7 +28,7 @@ trap 'rm -rf "$work"' EXIT
 mods="bytes cells csstokens cssvalues lu sheet media props grammar values \
 supports slots flat propname mediafeatures cssparse colornames registry \
 annot expand selectors \
-cmap url base64 mime dataurl limits tree tags dom entities fixpoint fragment \
+cmap url base64 mime dataurl limits tree tags dom entities fixpoint pagespike \
 gpos gsub hello ir stamp tokens tracks"
 
 # --- build each target once -------------------------------------------------

@@ -1,5 +1,14 @@
 ;; SPIKE P1.1: fragmentation with backtracking, on block layout alone.
 ;;
+;; NAMED `pagespike` AND NOT `fragment` because it is not one. SPEC 7's
+;; fragment is the immutable output of laying a box out -- a size, the
+;; children with their offsets, the baselines, the break token -- and that
+;; is `nome.fragment`, written in P3.4c. This is the throwaway that asked
+;; whether the backtracking SHAPE was expressible in kin, and it is kept
+;; only because its answer is still checked: a field of the identity line,
+;; and the one thing that breaches `lk-pages` for the limits gate. The real
+;; pagination is P3.14 and will not be this code.
+;;
 ;; The question this exists to answer is not "does pagination work" -- it is
 ;; whether the BACKTRACKING SHAPE is expressible in kin at all, because every
 ;; later layout algorithm inherits it. `break-inside: avoid`, orphans and
@@ -20,7 +29,7 @@
 ;; break contributes `page * (index + 1)`, so two different paginations
 ;; cannot collide by accident -- and one integer is exactly what four
 ;; languages can be compared on.
-(ns nome.fragment
+(ns nome.pagespike
   (:require [nome.lang :refer [I32]]
             [nome.port :refer [limit-of limit-breach]]
             [nome.limits :refer [lk-pages]]

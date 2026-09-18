@@ -6,7 +6,7 @@ import (
 	"nome/dom"
 	"nome/expand"
 	"nome/fixpoint"
-	"nome/fragment"
+	"nome/pagespike"
 	"nome/port"
 	"nome/registry"
 	"nome/resources"
@@ -56,7 +56,7 @@ func main() {
 			}
 		})
 	case "pages":
-		msg = caught(func() { fragment.Paginate(1) })
+		msg = caught(func() { pagespike.Paginate(1) })
 	case "bytes", "resource":
 		msg = caught(func() {
 			r := resources.New("")

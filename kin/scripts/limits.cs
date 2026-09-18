@@ -54,7 +54,7 @@ switch (which) {
         });
         break;
     case "pages":
-        msg = Caught(() => nome.Fragment.Paginate(1));
+        msg = Caught(() => nome.Pagespike.Paginate(1));
         break;
     case "bytes":
     case "resource":

@@ -57,7 +57,7 @@ cp host/rust/src/resources.rs "$work/rust/resources.rs"
 ( for m in bytes cells csstokens cssvalues lu sheet media props grammar values \
            supports slots flat propname mediafeatures cssparse colornames \
            registry selectors cmap url base64 mime dataurl limits tree tags dom \
-           entities fixpoint fragment gpos gsub hello ir stamp tokens tracks; do
+           entities fixpoint pagespike gpos gsub hello ir stamp tokens tracks; do
     echo "pub mod $m;"
   done ) > "$work/rust/nome.rs"
 cp kin/scripts/resources.rs "$work/rust/main.rs"

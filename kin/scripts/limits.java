@@ -58,7 +58,7 @@ public class Main {
                 });
                 break;
             case "pages":
-                msg = caught(() -> nome.Fragment.paginate(1));
+                msg = caught(() -> nome.Pagespike.paginate(1));
                 break;
             case "bytes":
             case "resource":

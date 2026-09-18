@@ -360,7 +360,7 @@ these are answered**, because four of the five change interfaces that everything
 else is written against.
 
 - [x] **P1.1 — Fragmentation with backtracking**, on block layout alone.
-  **ANSWERS YES** — nome `e5bf028`. `kin/fragment.kin`: atomic boxes, some
+  **ANSWERS YES** — nome `e5bf028`. `kin/pagespike.kin`: atomic boxes, some
   saying keep-with-next, laid into pages with retreat to the last legal break.
   All four targets answer **88**, and so does an independent Python
   implementation of the same algorithm — two claims, checked separately.
@@ -689,7 +689,7 @@ live with it.
     | --- | --- | --- |
     | layout iterations | `fixpoint/settle` | P2.5's first half |
     | document nodes | `dom/new-node` | every node in every tree comes through it |
-    | pages | `fragment/paginate` | a page ends in exactly one place |
+    | pages | `pagespike/paginate` | a page ends in exactly one place |
     | expansion depth | `expand/xd-push` | the one place the expansion path gets longer |
     | expansion count | `expand/xd-apply` | the one place the number of expansions grows |
     | run total bytes | the registry's `charge` | resolution is where every byte enters |

@@ -81,7 +81,7 @@ fn main() {
         }),
         // A page ends in exactly one place.
         "pages" => caught(|| {
-            nome::fragment::paginate(1);
+            nome::pagespike::paginate(1);
         }),
         // The registry, which is where every byte enters.
         "bytes" | "resource" => caught(|| {
