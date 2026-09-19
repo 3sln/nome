@@ -1,0 +1,420 @@
+;; P3.15: the page selectors -- which `@page` rules match a given page.
+;;
+;; css-page-3 §4.2 to §4.4, vendored at `test/pagebox/css-page-3.html`. This
+;; is CASCADE WORK RATHER THAN LAYOUT WORK: `nome.pagebox` sizes the boxes a
+;; page has, and this says which rules made them.
+;;
+;; A PAGE SELECTOR IS A COMPOUND SELECTOR WITH TWO KINDS OF COMPONENT and no
+;; combinators at all:
+;;
+;;   <page-selector-list> = <page-selector>#
+;;   <page-selector> = [ <ident-token>? <pseudo-page>* ]!
+;;   <pseudo-page> = ':' [ left | right | first | blank ]
+;;
+;; The `!` is load-bearing: `@page { }` has no selector at all and matches
+;; every page, but `@page , x { }` has an EMPTY one in the list and is
+;; invalid. And `no whitespace is allowed between the productions`, so
+;; `@page :first :left` is not `@page :first:left` -- it is a syntax error,
+;; which is the same rule compound selectors have and the same mistake.
+;;
+;; THE TYPE NAME IS CASE-SENSITIVE AND THE PSEUDO-CLASSES ARE NOT. §4.2: `a
+;; page type selector is a CASE-SENSITIVE CSS identifier`, and `a page
+;; pseudo-class is ASCII CASE-INSENSITIVE`. One sentence apart, opposite
+;; rules, and a reader that folded both would match `@page Chapter` against a
+;; page named `chapter`.
+;;
+;; AND `auto` IS A NAME THAT NEVER MATCHES: `a page type name of auto (ASCII
+;; case-insensitive) does not make the rule invalid, but must never match`.
+;; Not an error and not a wildcard -- a rule that is parsed, cascaded and
+;; never used.
+;;
+;; SPECIFICITY IS THREE COUNTS AND THEY ARE NOT THE SELECTOR'S THREE. §4.4:
+;; `f` counts page type names and can only be 0 or 1; `g` counts `:first`
+;; and `:blank`; `h` counts `:left` and `:right`. `:blank` is grouped with
+;; `:first` and not with the spread pseudo-classes, which is what makes
+;; `@page :blank` beat `@page :right` -- the specification spends a whole
+;; example on that being the point.
+;;
+;; `REPEATED OCCURRENCES OF THE SAME PSEUDO-CLASSES ARE ALLOWED AND DO
+;; INCREASE SPECIFICITY`, so `:first:first` beats `:first`. That is stated
+;; rather than implied, because a reader who deduplicated would be writing a
+;; different specification.
+(ns nome.pagesel
+  (:require [nome.lang :refer [I32 Blob Cells]]
+            [nome.port :refer [cells-len cells-at cells-push cells-drop
+                               cells-set]]
+            [nome.csstokens :refer [ct-ident ct-colon ct-comma ct-whitespace
+                                    ct-comment name-cp name-next
+                                    css-tokenize]]
+            [kin.lang :refer [defn return let set while if comment do
+                              + - * < > <= >= == != quot rem bit-and bit-or]]))
+
+;; A selector is SIX CELLS: where its type name starts and ends in the
+;; source (-1 for none), the three specificity counts, and the flags.
+
+(defn ^:pub ^I32 pm-row [] (return 6))
+(defn ^:pub ^I32 pm-first [] (return 1))
+(defn ^:pub ^I32 pm-blank [] (return 2))
+(defn ^:pub ^I32 pm-left [] (return 4))
+(defn ^:pub ^I32 pm-right [] (return 8))
+(defn ^:pub ^I32 pm-never []
+  (comment "The type name is `auto`, which `must never match`.")
+  (return 16))
+
+(defn ^:pub ^I32 pm-limit []
+  (comment "§4.4: `implementations may have limitations on the size of f, g")
+  (comment "or h. If so, values higher than the limit must be CLAMPED to")
+  (comment "that limit, and not overflow.` So the limit is named and the")
+  (comment "clamp is written down, rather than a multiply wrapping quietly")
+  (comment "at two billion and making a very specific selector lose.")
+  (return 255))
+
+(defn ^:pub ^I32 pm-count [^Cells sels]
+  (return (quot (cells-len sels) (pm-row))))
+
+(defn ^:pub ^I32 pm-name-start [^Cells sels ^I32 i]
+  (return (cells-at sels (* i (pm-row)))))
+
+(defn ^:pub ^I32 pm-name-end [^Cells sels ^I32 i]
+  (return (cells-at sels (+ (* i (pm-row)) 1))))
+
+(defn ^:pub ^I32 pm-f [^Cells sels ^I32 i]
+  (return (cells-at sels (+ (* i (pm-row)) 2))))
+
+(defn ^:pub ^I32 pm-g [^Cells sels ^I32 i]
+  (return (cells-at sels (+ (* i (pm-row)) 3))))
+
+(defn ^:pub ^I32 pm-h [^Cells sels ^I32 i]
+  (return (cells-at sels (+ (* i (pm-row)) 4))))
+
+(defn ^:pub ^I32 pm-flags [^Cells sels ^I32 i]
+  (return (cells-at sels (+ (* i (pm-row)) 5))))
+
+;; ------------------------------------------------------------- the words
+
+(defn ^I32 pm-fold [^I32 c]
+  (if (>= c 65)
+    (if (<= c 90)
+      (return (+ c 32))))
+  (return c))
+
+(defn ^I32 pm-word [^I32 which ^I32 k]
+  (comment "`left`, `right`, `first`, `blank` and `auto`, spelled out")
+  (comment "because kin has no string literal.")
+  (if (== which 0)
+    (do (if (== k 0) (return 108))
+        (if (== k 1) (return 101))
+        (if (== k 2) (return 102))
+        (return 116)))
+  (if (== which 1)
+    (do (if (== k 0) (return 114))
+        (if (== k 1) (return 105))
+        (if (== k 2) (return 103))
+        (if (== k 3) (return 104))
+        (return 116)))
+  (if (== which 2)
+    (do (if (== k 0) (return 102))
+        (if (== k 1) (return 105))
+        (if (== k 2) (return 114))
+        (if (== k 3) (return 115))
+        (return 116)))
+  (if (== which 3)
+    (do (if (== k 0) (return 98))
+        (if (== k 1) (return 108))
+        (if (== k 2) (return 97))
+        (if (== k 3) (return 110))
+        (return 107)))
+  (if (== k 0) (return 97))
+  (if (== k 1) (return 117))
+  (if (== k 2) (return 116))
+  (return 111))
+
+(defn ^I32 pm-word-size [^I32 which]
+  (if (== which 0) (return 4))
+  (if (== which 1) (return 5))
+  (if (== which 2) (return 5))
+  (if (== which 3) (return 5))
+  (return 4))
+
+(defn ^I32 pm-name-is [^Blob b ^I32 at ^I32 end ^I32 which]
+  (comment "A name's DECODED code points against one of the words, folded")
+  (comment "to lower case -- because `\\66 irst` is `first` and `:FIRST` is")
+  (comment "`:first`. The decoding is `nome.csstokens`' and not a second")
+  (comment "copy of it.")
+  (let [^I32 size (pm-word-size which)
+        ^:mut ^I32 j at
+        ^:mut ^I32 k 0]
+    (while (< j end)
+      (do (if (>= k size)
+            (return 0))
+          (if (!= (pm-fold (name-cp b j end)) (pm-word which k))
+            (return 0))
+          (set j (name-next b j end))
+          (set k (+ k 1))))
+    (if (!= k size)
+      (return 0))
+    (return 1)))
+
+(defn ^:pub ^I32 pm-same-name [^Blob b ^I32 afrom ^I32 ato
+                               ^Blob c ^I32 cfrom ^I32 cto]
+  (comment "Two page type names, compared by DECODED code point and WITHOUT")
+  (comment "folding: §4.2 says a page type selector is `a case-sensitive")
+  (comment "CSS identifier`. The decoding still happens -- `\\43 hapter` and")
+  (comment "`Chapter` are the same name -- which is the part a byte")
+  (comment "comparison would get wrong in the other direction.")
+  (let [^:mut ^I32 j afrom
+        ^:mut ^I32 k cfrom]
+    (while (< j ato)
+      (do (if (>= k cto)
+            (return 0))
+          (if (!= (name-cp b j ato) (name-cp c k cto))
+            (return 0))
+          (set j (name-next b j ato))
+          (set k (name-next c k cto))))
+    (if (< k cto)
+      (return 0))
+    (return 1)))
+
+;; ------------------------------------------------------------ compiling
+
+(defn ^I32 pm-kind [^Cells toks ^I32 j]
+  (return (cells-at toks j)))
+
+(defn ^I32 pm-start [^Cells toks ^I32 j]
+  (return (cells-at toks (+ j 1))))
+
+(defn ^I32 pm-end [^Cells toks ^I32 j]
+  (return (+ (cells-at toks (+ j 1)) (cells-at toks (+ j 2)))))
+
+(defn ^I32 pm-skip [^Cells toks ^I32 j ^I32 to]
+  (comment "Past whitespace and comments, which are allowed AROUND a")
+  (comment "selector and forbidden inside one.")
+  (let [^:mut ^I32 p j]
+    (while (< p to)
+      (do (let [^I32 k (pm-kind toks p)]
+            (if (!= k (ct-whitespace))
+              (if (!= k (ct-comment))
+                (return p))))
+          (set p (+ p 3))))
+    (return to)))
+
+(defn ^I32 pm-bump [^I32 v]
+  (if (>= v (pm-limit))
+    (return (pm-limit)))
+  (return (+ v 1)))
+
+(defn ^:pub ^I32 pm-compile [^Blob b ^Cells toks ^I32 from ^I32 to
+                             ^:mut ^Cells sels]
+  (comment "An `@page` prelude into a list of selectors, or -1 if it is not")
+  (comment "one. AN EMPTY PRELUDE IS A LIST OF NOTHING and matches every")
+  (comment "page; an empty selector INSIDE a list is a syntax error, which")
+  (comment "is what the `!` in `[ <ident-token>? <pseudo-page>* ]!` says.")
+  (cells-drop sels 0)
+  (let [^:mut ^I32 j (pm-skip toks from to)]
+    (if (>= j to)
+      (return 0))
+    (let [^:mut ^I32 going 1]
+      (while (== going 1)
+        (do (let [^:mut ^I32 nstart -1
+                  ^:mut ^I32 nend -1
+                  ^:mut ^I32 f 0
+                  ^:mut ^I32 g 0
+                  ^:mut ^I32 h 0
+                  ^:mut ^I32 flags 0
+                  ^:mut ^I32 parts 0]
+              (comment "The optional type name, which must come first.")
+              (if (< j to)
+                (if (== (pm-kind toks j) (ct-ident))
+                  (do (set nstart (pm-start toks j))
+                      (set nend (pm-end toks j))
+                      (set f 1)
+                      (set parts 1)
+                      (if (== (pm-name-is b nstart nend 4) 1)
+                        (set flags (bit-or flags (pm-never))))
+                      (set j (+ j 3)))))
+              (comment "Then the pseudo-classes, each a colon and a name")
+              (comment "with nothing between them and nothing between one")
+              (comment "and the next.")
+              (let [^:mut ^I32 more 1]
+                (while (== more 1)
+                  (do (if (>= j to)
+                        (set more 0)
+                        (if (!= (pm-kind toks j) (ct-colon))
+                          (set more 0)
+                          (do (set j (+ j 3))
+                              (if (>= j to)
+                                (return -1))
+                              (if (!= (pm-kind toks j) (ct-ident))
+                                (return -1))
+                              (let [^I32 s (pm-start toks j)
+                                    ^I32 e (pm-end toks j)]
+                                (if (== (pm-name-is b s e 0) 1)
+                                  (do (set h (pm-bump h))
+                                      (set flags
+                                           (bit-or flags (pm-left))))
+                                  (if (== (pm-name-is b s e 1) 1)
+                                    (do (set h (pm-bump h))
+                                        (set flags
+                                             (bit-or flags (pm-right))))
+                                    (if (== (pm-name-is b s e 2) 1)
+                                      (do (set g (pm-bump g))
+                                          (set flags
+                                               (bit-or flags (pm-first))))
+                                      (if (== (pm-name-is b s e 3) 1)
+                                        (do (set g (pm-bump g))
+                                            (set flags
+                                                 (bit-or flags
+                                                         (pm-blank))))
+                                        (return -1))))))
+                              (set parts (+ parts 1))
+                              (set j (+ j 3))))))))
+              (if (== parts 0)
+                (return -1))
+              (cells-push sels nstart)
+              (cells-push sels nend)
+              (cells-push sels f)
+              (cells-push sels g)
+              (cells-push sels h)
+              (cells-push sels flags))
+            (comment "A selector ends at a comma or at the end, and")
+            (comment "anything else in between is a syntax error -- which")
+            (comment "is how `@page :first :left` is refused: the space")
+            (comment "between the two is a token and the token is not a")
+            (comment "comma.")
+            (set j (pm-skip toks j to))
+            (if (>= j to)
+              (set going 0)
+              (do (if (!= (pm-kind toks j) (ct-comma))
+                    (return -1))
+                  (comment "A TRAILING COMMA NEEDS NO TEST OF ITS OWN.")
+                  (comment "The loop starts another selector, finds")
+                  (comment "neither a name nor a colon, and refuses the")
+                  (comment "empty one -- which is the same refusal `, x`")
+                  (comment "gets and the same sentence of the grammar.")
+                  (set j (pm-skip toks (+ j 3) to)))))))
+    (return (pm-count sels))))
+
+;; ------------------------------------------------------------- matching
+
+(defn ^:pub ^I32 pm-matches [^Blob b ^Cells sels ^I32 i
+                             ^Blob pb ^I32 pfrom ^I32 pto
+                             ^I32 first ^I32 blank ^I32 left ^I32 right]
+  (comment "§4.2: `a page selector is said to match a given page if and")
+  (comment "only if ALL of its components match the page.` The page is")
+  (comment "given as its type name -- an empty range for a page with none")
+  (comment "-- and four facts about where it falls.")
+  (let [^I32 flags (pm-flags sels i)]
+    (if (!= (bit-and flags (pm-never)) 0)
+      (return 0))
+    (if (== (pm-f sels i) 1)
+      (do (if (>= pfrom pto)
+            (return 0))
+          (if (== (pm-same-name b (pm-name-start sels i)
+                                (pm-name-end sels i) pb pfrom pto) 0)
+            (return 0))))
+    (if (!= (bit-and flags (pm-first)) 0)
+      (if (!= first 1)
+        (return 0)))
+    (if (!= (bit-and flags (pm-blank)) 0)
+      (if (!= blank 1)
+        (return 0)))
+    (if (!= (bit-and flags (pm-left)) 0)
+      (if (!= left 1)
+        (return 0)))
+    (if (!= (bit-and flags (pm-right)) 0)
+      (if (!= right 1)
+        (return 0))))
+  (return 1))
+
+(defn ^:pub ^I32 pm-beats [^Cells sels ^I32 i ^I32 j]
+  (comment "§4.4: `specificities are compared by comparing the three")
+  (comment "components in order (f, g, h)`. 1 when i wins outright, 0 when")
+  (comment "it does not -- a tie is not a win, because a tie is broken by")
+  (comment "order of appearance and that belongs to the caller's cascade.")
+  (if (> (pm-f sels i) (pm-f sels j)) (return 1))
+  (if (< (pm-f sels i) (pm-f sels j)) (return 0))
+  (if (> (pm-g sels i) (pm-g sels j)) (return 1))
+  (if (< (pm-g sels i) (pm-g sels j)) (return 0))
+  (if (> (pm-h sels i) (pm-h sels j)) (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 pm-best [^Blob b ^Cells sels ^Blob pb ^I32 pfrom ^I32 pto
+                          ^I32 first ^I32 blank ^I32 left ^I32 right]
+  (comment "The winning selector for a page, or -1 if none matches. A TIE")
+  (comment "GOES TO THE LATER ONE, which is the cascade's order-of-")
+  (comment "appearance step and the reason this walks forwards and takes")
+  (comment "`>=` rather than `>`.")
+  (let [^I32 n (pm-count sels)
+        ^:mut ^I32 best -1
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (if (== (pm-matches b sels i pb pfrom pto first blank left right)
+                  1)
+            (do (if (== best -1)
+                  (set best i)
+                  (if (== (pm-beats sels best i) 0)
+                    (set best i)))))
+          (set i (+ i 1))))
+    (return best)))
+
+;; ------------------------------------------------------------- the probe
+
+(defn ^:pub ^I32 probe [^Blob b ^:mut ^Cells toks ^:mut ^Cells sels]
+  (comment "Through the identity gate on one prelude that carries every")
+  (comment "shape: a named page with a pseudo-class, two pseudo-classes")
+  (comment "together, the name that never matches, and a bare spread")
+  (comment "class. The FIRST FOURTEEN BYTES of that source are the name")
+  (comment "`LandscapeTable`, which is also the page the matches are run")
+  (comment "against -- so the name comparison is made against a real")
+  (comment "range of a real blob rather than against itself.")
+  (let [^:mut ^I32 acc 5431]
+    (css-tokenize toks b)
+    (set acc (+ (* acc 31)
+                (+ (pm-compile b toks 0 (cells-len toks) sels) 1)))
+    (let [^I32 n (pm-count sels)
+          ^:mut ^I32 i 0]
+      (while (< i n)
+        (do (set acc (+ (* acc 31) (+ (pm-name-start sels i) 1)))
+            (set acc (+ (* acc 31) (+ (pm-name-end sels i) 1)))
+            (set acc (+ (* acc 31) (+ (pm-f sels i) 1)))
+            (set acc (+ (* acc 31) (+ (pm-g sels i) 1)))
+            (set acc (+ (* acc 31) (+ (pm-h sels i) 1)))
+            (set acc (+ (* acc 31) (+ (pm-flags sels i) 1)))
+            (let [^:mut ^I32 j 0]
+              (while (< j n)
+                (do (set acc (+ (* acc 31) (+ (pm-beats sels i j) 1)))
+                    (set j (+ j 1)))))
+            (set i (+ i 1)))))
+    (comment "Every page the four facts can describe, named and unnamed.")
+    (let [^:mut ^I32 bits 0]
+      (while (< bits 16)
+        (do (let [^I32 f (rem bits 2)
+                  ^I32 bl (rem (quot bits 2) 2)
+                  ^I32 l (rem (quot bits 4) 2)
+                  ^I32 r (quot bits 8)]
+              (set acc (+ (* acc 31)
+                          (+ (pm-best b sels b 0 14 f bl l r) 1)))
+              (set acc (+ (* acc 31)
+                          (+ (pm-best b sels b 0 0 f bl l r) 1)))
+              (let [^I32 n2 (pm-count sels)
+                    ^:mut ^I32 k 0]
+                (while (< k n2)
+                  (do (set acc (+ (* acc 31)
+                                  (+ (pm-matches b sels k b 0 14 f bl l r)
+                                     1)))
+                      (set k (+ k 1))))))
+            (set bits (+ bits 1)))))
+    (comment "And the refusals, which are half of what this module does:")
+    (comment "every sub-range of the source that is not a selector list")
+    (comment "has to be refused in the same place by all four arms.")
+    (let [^I32 total (cells-len toks)
+          ^:mut ^I32 at 0]
+      (while (< at total)
+        (do (set acc (+ (* acc 31)
+                        (+ (pm-compile b toks at total sels) 1)))
+            (set acc (+ (* acc 31)
+                        (+ (pm-compile b toks 0 at sels) 1)))
+            (set at (+ at 3))))) 
+    (set acc (+ (* acc 31) (+ (pm-limit) 1)))
+    (set acc (+ (* acc 31) (+ (pm-row) 1)))
+    (return acc)))

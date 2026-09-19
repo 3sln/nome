@@ -161,6 +161,9 @@
   cff {:doc "CFF and Type 2 charstrings, against fontTools"
        :task (apply shell "kin/scripts/cff" (concat *command-line-args* ["" ""]))}
 
+  pagesel {:doc "Which @page rules match a page, css-page-3 4.2 to 4.4"
+           :task (apply shell "kin/scripts/pagesel" (concat *command-line-args* ["" ""]))}
+
   automin {:doc "A flex item's automatic minimum size, 4.5"
            :task (apply shell "kin/scripts/automin" (concat *command-line-args* ["" ""]))}
 

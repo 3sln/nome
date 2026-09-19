@@ -1,0 +1,263 @@
+# The corpus for `bb pagesel`. css-page-3 §4.2 to §4.4, vendored at
+# ../pagebox/css-page-3.html.
+#
+#     prelude <the text after `@page`, up to the `{`>
+#     valid <n>                    n selectors compiled
+#     invalid                      not a page-selector-list at all
+#     spec <i> <f> <g> <h> <flags> selector i's specificity and flags
+#     name <i> <text|->            and its page type name
+#     match <page|-> <first> <blank> <left> <right> -> <winner|->
+#
+# `flags` is 1 first, 2 blank, 4 left, 8 right, 16 never -- added together.
+# A page is given by its type name and four facts; `-` is a page with no
+# name. The winner is the index of the most specific matching selector, and
+# a tie goes to the later one, which is the cascade's order-of-appearance
+# step.
+
+# AN EMPTY PRELUDE IS A LIST OF NOTHING, and a rule with one applies to
+# every page. That is not the same as a selector that matches everything --
+# there is no selector, so there is nothing to be more specific than.
+prelude
+valid 0
+
+# §4.4's own examples, one for one
+prelude :left
+valid 1
+spec 0 0 0 1 4
+name 0 -
+match - 0 0 1 0 -> 0
+match - 0 0 0 1 -> -
+match - 1 0 1 0 -> 0
+
+prelude :first
+valid 1
+spec 0 0 1 0 1
+match - 1 0 1 0 -> 0
+match - 0 0 1 0 -> -
+
+prelude :blank:left
+valid 1
+spec 0 0 1 1 6
+match - 0 1 1 0 -> 0
+match - 0 1 0 1 -> -
+match - 0 0 1 0 -> -
+
+prelude artsy
+valid 1
+spec 0 1 0 0 0
+name 0 artsy
+match artsy 0 0 1 0 -> 0
+match other 0 0 1 0 -> -
+match - 0 0 1 0 -> -
+
+prelude artsy:left
+valid 1
+spec 0 1 0 1 4
+name 0 artsy
+match artsy 0 0 1 0 -> 0
+match artsy 0 0 0 1 -> -
+
+prelude artsy:first
+valid 1
+spec 0 1 1 0 1
+name 0 artsy
+match artsy 1 0 0 1 -> 0
+
+# `@page toc, index` -- two selectors, and the list is the rule's
+prelude toc, index
+valid 2
+spec 0 1 0 0 0
+spec 1 1 0 0 0
+name 0 toc
+name 1 index
+match toc 0 0 1 0 -> 0
+match index 0 0 1 0 -> 1
+match other 0 0 1 0 -> -
+
+# REPEATED PSEUDO-CLASSES INCREASE SPECIFICITY, which §4.4 states outright
+# because a reader who deduplicated would be writing a different
+# specification.
+prelude :first:first
+valid 1
+spec 0 0 2 0 1
+
+prelude :blank:first
+valid 1
+spec 0 0 2 0 3
+match - 1 1 1 0 -> 0
+match - 1 0 1 0 -> -
+
+# `:blank` COUNTS WITH `:first` AND NOT WITH THE SPREAD PSEUDO-CLASSES,
+# which is the whole of §4.2.3's example: a blank right page is matched by
+# both, and the blank rule wins.
+prelude :blank, :right
+valid 2
+spec 0 0 1 0 2
+spec 1 0 0 1 8
+match - 0 1 0 1 -> 0
+match - 0 0 0 1 -> 1
+
+# A TIE GOES TO THE LATER SELECTOR. Both of these are (0,1,0) and both
+# match a first blank page.
+prelude :first, :blank
+valid 2
+match - 1 1 1 0 -> 1
+match - 1 0 1 0 -> 0
+match - 0 1 1 0 -> 1
+
+# `auto` IS A NAME THAT NEVER MATCHES: `a page type name of auto does not
+# make the rule invalid, but must never match`. Not an error and not a
+# wildcard.
+prelude auto
+valid 1
+spec 0 1 0 0 16
+name 0 auto
+match auto 0 0 1 0 -> -
+match - 0 0 1 0 -> -
+
+# and the test is ASCII case-insensitive
+prelude AUTO
+valid 1
+spec 0 1 0 0 16
+match AUTO 0 0 1 0 -> -
+
+# THE PSEUDO-CLASSES ARE CASE-INSENSITIVE AND THE TYPE NAME IS NOT, one
+# sentence apart in §4.2.
+prelude :FIRST
+valid 1
+spec 0 0 1 0 1
+match - 1 0 1 0 -> 0
+
+prelude Chapter
+valid 1
+spec 0 1 0 0 0
+match Chapter 0 0 1 0 -> 0
+match chapter 0 0 1 0 -> -
+
+# AN ESCAPE IS PART OF THE NAME AND NOT OF THE SPELLING. `\43 hapter` is
+# `Chapter`, in the selector and in the page's own name.
+prelude \43 hapter
+valid 1
+name 0 Chapter
+match Chapter 0 0 1 0 -> 0
+match chapter 0 0 1 0 -> -
+
+prelude :\66 irst
+valid 1
+spec 0 0 1 0 1
+match - 1 0 1 0 -> 0
+
+# NO WHITESPACE IS ALLOWED BETWEEN THE PRODUCTIONS, which is the compound
+# selector rule and the same mistake. `@page :first :left` is a syntax
+# error and not `@page :first:left`.
+prelude :first :left
+invalid
+
+prelude artsy :left
+invalid
+
+prelude artsy toc
+invalid
+
+# an empty selector inside a list, which is what the `!` forbids
+prelude , x
+invalid
+
+prelude x,
+invalid
+
+prelude x, , y
+invalid
+
+# a pseudo-class that is not one of the four
+prelude :middle
+invalid
+
+# a pseudo-ELEMENT, which the grammar spells with one colon and not two
+prelude ::first
+invalid
+
+# a colon with nothing after it
+prelude :
+invalid
+
+# the type name has to come first
+prelude :first artsy
+invalid
+
+prelude :firstartsy
+invalid
+
+# and a prelude that is not a selector at all
+prelude 3
+invalid
+
+prelude (x)
+invalid
+
+# A TYPE NAME IS THE WHOLE NAME AND NOT A PREFIX OF IT. `@page toc` does not
+# match a page named `tocx`, and `@page tocx` does not match one named `toc`.
+prelude toc
+valid 1
+match toc 0 0 1 0 -> 0
+match tocx 0 0 1 0 -> -
+match to 0 0 1 0 -> -
+
+prelude tocx
+valid 1
+match toc 0 0 1 0 -> -
+match tocx 0 0 1 0 -> 0
+
+# AND NEITHER IS A PSEUDO-CLASS NAME. `:firs` is four letters of `first` and
+# is not `:first`; `:blan`, `:le` and `:righ` are the same mistake.
+prelude :firs
+invalid
+
+prelude :blan
+invalid
+
+prelude :le
+invalid
+
+prelude :righ
+invalid
+
+# `aut` IS NOT `auto`, so it is an ordinary page type name that matches a
+# page called `aut` -- the never-match flag is off.
+prelude aut
+valid 1
+spec 0 1 0 0 0
+match aut 0 0 1 0 -> 0
+
+# f IS COMPARED BEFORE g, which is the order §4.4 states and which nothing
+# else in this corpus pins: a named page beats `:first` on a page that is
+# both, because a type name outranks any number of pseudo-classes.
+prelude artsy, :first
+valid 2
+spec 0 1 0 0 0
+spec 1 0 1 0 1
+match artsy 1 0 1 0 -> 0
+match other 1 0 1 0 -> 1
+
+# and g is compared before h, for the same reason
+prelude :first, :left:left:left
+valid 2
+spec 0 0 1 0 1
+spec 1 0 0 3 4
+match - 1 0 1 0 -> 0
+
+# A PRELUDE THAT IS ONE TOKEN AND NOT AN IDENT. `3` and `(x)` are refused
+# whatever a reader does with their first token -- a number carries an
+# integer flag in the token after it and a paren has its contents behind it,
+# so either way something that is not a comma follows. A DELIM DOES NOT: it
+# is one token and then the end, so a reader that took `anything but a colon`
+# for a page type name would accept `@page *` and nothing else would notice.
+prelude *
+invalid
+
+prelude "s"
+invalid
+
+prelude 10px
+invalid
+
