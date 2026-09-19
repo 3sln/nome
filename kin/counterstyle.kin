@@ -23,7 +23,8 @@
 ;; output is written by walking those in reverse.
 (ns nome.counterstyle
   (:require [nome.lang :refer [I32 Cells]]
-            [nome.port :refer [cells-len cells-at cells-push cells-drop]]
+            [nome.port :refer [cells-len cells-at cells-push cells-drop
+                               cells-set]]
             [kin.lang :refer [defn return let set while if comment do
                               + - * < > <= >= == != quot rem]]))
 
@@ -219,6 +220,204 @@
         (cs-emit symbols rows neg-after out))))
   (return 1))
 
+
+;; ------------------------------------------------- the decorations
+;;
+;; §§3.5-3.7 wrap a representation rather than making one, and they are what
+;; turns six numbering systems into the styles an author writes: a range the
+;; style is defined over, a width it pads out to, and a style to fall back on
+;; where it cannot answer.
+;;
+;; PREFIX AND SUFFIX ARE NOT HERE, because they are concatenation and nothing
+;; else. What IS worth saying about them is the ORDER, which §3.9's algorithm
+;; fixes and which a reader guesses wrong: the negative sign goes INSIDE
+;; them, so a negative value under `prefix: "("` and `suffix: ")"` comes out
+;; `(-5)` and never `-(5)`. `cs-format` already puts the negative around the
+;; representation, so a caller that concatenates the prefix and suffix on the
+;; outside gets that for free.
+
+(defn ^:pub ^I32 cs-in-auto-range [^I32 system ^I32 value]
+  (comment "§3.5's `auto` range, which depends on the system: `for cyclic,")
+  (comment "numeric, and fixed systems, the range is negative infinity to")
+  (comment "positive infinity. For alphabetic and symbolic systems, the")
+  (comment "range is 1 to positive infinity. For additive systems, the")
+  (comment "range is 0 to positive infinity.`")
+  (comment "")
+  (comment "It is a PREDICATE and not a pair of bounds, because two of the")
+  (comment "three answers have an infinity in them and this engine has no")
+  (comment "number for one. Asking `is this value in range` needs no such")
+  (comment "number; answering `what is the range` would need two.")
+  (if (== system (cs-symbolic))
+    (do (if (>= value 1) (return 1))
+        (return 0)))
+  (if (== system (cs-alphabetic))
+    (do (if (>= value 1) (return 1))
+        (return 0)))
+  (if (== system (cs-additive))
+    (do (if (>= value 0) (return 1))
+        (return 0)))
+  (return 1))
+
+;; A range is FOUR CELLS: its lower bound, whether that bound is infinite,
+;; its upper bound, and whether THAT one is. `infinite` means negative
+;; infinity in the first position and positive infinity in the second, which
+;; is §3.5's rule and the reason one flag will not do for both.
+
+(defn ^:pub ^I32 cs-range-count [^Cells ranges]
+  (return (quot (cells-len ranges) 4)))
+
+(defn ^:pub ^I32 cs-range-low [^Cells ranges ^I32 i]
+  (return (cells-at ranges (* i 4))))
+
+(defn ^:pub ^I32 cs-range-low-infinite [^Cells ranges ^I32 i]
+  (return (cells-at ranges (+ (* i 4) 1))))
+
+(defn ^:pub ^I32 cs-range-high [^Cells ranges ^I32 i]
+  (return (cells-at ranges (+ (* i 4) 2))))
+
+(defn ^:pub ^I32 cs-range-high-infinite [^Cells ranges ^I32 i]
+  (return (cells-at ranges (+ (* i 4) 3))))
+
+(defn ^:pub ^I32 cs-ranges-valid [^Cells ranges]
+  (comment "`If the lower bound of any range is higher than the upper")
+  (comment "bound, THE ENTIRE DESCRIPTOR is invalid and must be ignored.`")
+  (comment "")
+  (comment "The entire descriptor, not the offending range -- so one")
+  (comment "backwards pair in a list of five throws away the other four and")
+  (comment "the style falls back to `auto`. A reader who dropped only the")
+  (comment "bad pair would give the style a range the author never wrote")
+  (comment "and never sees a diagnostic for.")
+  (comment "")
+  (comment "Only a pair with two finite bounds can be backwards: an")
+  (comment "infinite lower bound is below everything and an infinite upper")
+  (comment "bound above everything.")
+  (let [^I32 n (cs-range-count ranges)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (if (== (cs-range-low-infinite ranges i) 0)
+            (if (== (cs-range-high-infinite ranges i) 0)
+              (if (> (cs-range-low ranges i) (cs-range-high ranges i))
+                (return 0))))
+          (set i (+ i 1))))
+    (return 1)))
+
+(defn ^:pub ^I32 cs-in-ranges [^Cells ranges ^I32 value]
+  (comment "`The range of the counter style is the UNION of all the ranges")
+  (comment "defined in the list`, and each is inclusive at both ends.")
+  (let [^I32 n (cs-range-count ranges)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (let [^:mut ^I32 inside 1]
+            (do (if (== (cs-range-low-infinite ranges i) 0)
+                  (if (< value (cs-range-low ranges i))
+                    (set inside 0)))
+                (if (== (cs-range-high-infinite ranges i) 0)
+                  (if (> value (cs-range-high ranges i))
+                    (set inside 0)))
+                (if (== inside 1)
+                  (return 1))))
+          (set i (+ i 1))))
+    (return 0)))
+
+(defn ^:pub ^I32 cs-in-range [^I32 system ^Cells ranges ^I32 value]
+  (comment "Whether the style is defined over this value at all -- the")
+  (comment "explicit ranges where there are valid ones, and `auto`")
+  (comment "otherwise.")
+  (comment "")
+  (comment "An EMPTY list is `auto` because that is what `range: auto`")
+  (comment "parses to and what a style with no `range` descriptor has; an")
+  (comment "INVALID list is `auto` because §3.5 says to ignore it, and")
+  (comment "ignoring a descriptor leaves its initial value.")
+  (if (== (cs-range-count ranges) 0)
+    (return (cs-in-auto-range system value)))
+  (if (== (cs-ranges-valid ranges) 0)
+    (return (cs-in-auto-range system value)))
+  (return (cs-in-ranges ranges value)))
+
+(defn ^:pub ^I32 cs-pad-copies [^I32 width ^I32 clusters ^I32 value
+                                ^I32 uses-negative ^I32 sign-clusters]
+  (comment "§3.6: how many copies of the pad symbol go in front.")
+  (comment "")
+  (comment "`Let difference be the provided integer minus the number of")
+  (comment "grapheme clusters in the INITIAL representation for the counter")
+  (comment "value` -- initial, so before prefixes, suffixes and negatives --")
+  (comment "`If the counter value is negative and the counter style uses a")
+  (comment "negative sign, FURTHER REDUCE difference by the number of")
+  (comment "grapheme clusters in the negative descriptor's symbols.`")
+  (comment "")
+  (comment "THE SIGN IS PART OF THE WIDTH, which is the half a reader")
+  (comment "drops: the specification's own example has `pad: 3 \"0\"` giving")
+  (comment "`-05` for -5, three characters wide counting the minus. A pad")
+  (comment "that ignored the sign would give `-005` and the column would")
+  (comment "not line up, which is the entire point of the descriptor.")
+  (let [^:mut ^I32 difference (- width clusters)]
+    (if (< value 0)
+      (if (== uses-negative 1)
+        (set difference (- difference sign-clusters))))
+    (if (< difference 0)
+      (return 0))
+    (return difference)))
+
+;; A style in a fallback chain is TWO CELLS: the style it falls back to, as
+;; an index, and whether it can represent THE VALUE BEING ASKED ABOUT -- which
+;; the caller has already asked `cs-format` and `cs-in-range`. The walk needs
+;; no more than that, and asking it to carry every style's symbols would make
+;; it a second copy of the formatter.
+
+(defn ^:pub ^I32 cs-chain-count [^Cells styles]
+  (return (quot (cells-len styles) 2)))
+
+(defn ^:pub ^I32 cs-chain-fallback [^Cells styles ^I32 i]
+  (return (cells-at styles (* i 2))))
+
+(defn ^:pub ^I32 cs-chain-can [^Cells styles ^I32 i]
+  (return (cells-at styles (+ (* i 2) 1))))
+
+(defn ^:pub ^I32 cs-fallback-for [^Cells styles ^I32 start ^:mut ^Cells seen]
+  (comment "Which style actually represents the value, or -1 for `decimal`.")
+  (comment "")
+  (comment "`If the value of the fallback descriptor isn't the name of any")
+  (comment "defined counter style, the used value of the fallback")
+  (comment "descriptor is decimal instead. Similarly, while following")
+  (comment "fallbacks to find a counter style that can render the given")
+  (comment "counter value, IF A LOOP IN THE SPECIFIED FALLBACKS IS")
+  (comment "DETECTED, the decimal style must be used instead.`")
+  (comment "")
+  (comment "THE LOOP IS DETECTED PER VALUE AND NOT IN THE GRAPH, which the")
+  (comment "specification is at pains to say: `it is not necessarily an")
+  (comment "error to specify fallback loops [...] if an author desires a")
+  (comment "counter style with significantly different representations for")
+  (comment "even and odd counter values, they may find it easiest to define")
+  (comment "one style that can only represent odd values and one that can")
+  (comment "only represent even values, and specify each as the fallback")
+  (comment "for the other one. Though the fallback graph is circular, at no")
+  (comment "point do you encounter a loop while following these fallbacks.`")
+  (comment "")
+  (comment "So a checker that refused a circular fallback graph would")
+  (comment "refuse a technique the specification recommends. The walk marks")
+  (comment "what it has visited FOR THIS VALUE and gives up only when it")
+  (comment "arrives somewhere twice.")
+  (cells-drop seen 0)
+  (let [^I32 n (cs-chain-count styles)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (cells-push seen 0)
+          (set i (+ i 1))))
+    (let [^:mut ^I32 at start
+          ^:mut ^I32 going 1]
+      (while (== going 1)
+        (do (if (< at 0)
+              (set going 0)
+              (if (>= at n)
+                (set going 0)
+                (if (== (cells-at seen at) 1)
+                  (set going 0)
+                  (do (cells-set seen at 1)
+                      (if (== (cs-chain-can styles at) 1)
+                        (return at)
+                        (set at (cs-chain-fallback styles at)))))))))
+      (return -1))))
+
 ;; ------------------------------------------------------------- the probe
 
 (defn ^:pub ^I32 probe [^:mut ^Cells symbols ^:mut ^Cells rows
@@ -282,4 +481,78 @@
                 (do (set acc (+ (* acc 31) (+ (cells-at out k) 1)))
                     (set k (+ k 1)))))
             (set year (+ year 10)))))
+    ;; and the decorations: `auto` over every system against a sweep of
+    ;; values, `pad` over every width against every representation length on
+    ;; both sides of zero, a range list built from the sweep, and a fallback
+    ;; chain that is circular without ever looping for a value
+    (let [^:mut ^I32 sys 0]
+      (while (<= sys 5)
+        (do (let [^:mut ^I32 each -6]
+              (while (<= each 6)
+                (do (set acc (+ (* acc 31) (+ (cs-in-auto-range sys each) 1)))
+                    (set each (+ each 1)))))
+            (set sys (+ sys 1)))))
+    (let [^:mut ^I32 width 0]
+      (while (<= width 5)
+        (do (let [^:mut ^I32 wide 0]
+              (while (<= wide 5)
+                (do (set acc (+ (* acc 31)
+                                (+ (cs-pad-copies width wide 7 0 0) 1)))
+                    (set acc (+ (* acc 31)
+                                (+ (cs-pad-copies width wide -7 1 1) 1)))
+                    (set acc (+ (* acc 31)
+                                (+ (cs-pad-copies width wide -7 1 2) 1)))
+                    (set acc (+ (* acc 31)
+                                (+ (cs-pad-copies width wide -7 0 1) 1)))
+                    (set wide (+ wide 1)))))
+            (set width (+ width 1)))))
+    (cells-drop out 0)
+    (cells-push out 1) (cells-push out 0)
+    (cells-push out 3) (cells-push out 0)
+    (cells-push out 0) (cells-push out 1)
+    (cells-push out 9) (cells-push out 0)
+    (cells-push out 20) (cells-push out 0)
+    (cells-push out 0) (cells-push out 1)
+    (set acc (+ (* acc 31) (+ (cs-range-count out) 1)))
+    (set acc (+ (* acc 31) (+ (cs-ranges-valid out) 1)))
+    (set acc (+ (* acc 31) (+ (cs-range-low out 0) 1)))
+    (set acc (+ (* acc 31) (+ (cs-range-low-infinite out 1) 1)))
+    (set acc (+ (* acc 31) (+ (cs-range-high out 2) 1)))
+    (set acc (+ (* acc 31) (+ (cs-range-high-infinite out 2) 1)))
+    (let [^:mut ^I32 probed -6]
+      (while (<= probed 30)
+        (do (set acc (+ (* acc 31) (+ (cs-in-ranges out probed) 1)))
+            (set acc (+ (* acc 31) (+ (cs-in-range 2 out probed) 1)))
+            (set acc (+ (* acc 31) (+ (cs-in-range 5 out probed) 1)))
+            (set probed (+ probed 3)))))
+    ;; a backwards pair, which throws the whole descriptor away
+    (cells-push out 9) (cells-push out 0)
+    (cells-push out 7) (cells-push out 0)
+    (set acc (+ (* acc 31) (+ (cs-ranges-valid out) 1)))
+    (set acc (+ (* acc 31) (+ (cs-in-range 3 out 5) 1)))
+    ;; the odd-and-even pair, whose graph is circular and whose walks are not
+    (let [^:mut ^I32 odd 0]
+      (while (<= odd 1)
+        (do (cells-drop out 0)
+            (cells-push out 1) (cells-push out odd)
+            (cells-push out 0) (cells-push out (- 1 odd))
+            (set acc (+ (* acc 31) (+ (cs-fallback-for out 0 stack) 2)))
+            (set acc (+ (* acc 31) (+ (cs-fallback-for out 1 stack) 2)))
+            (set odd (+ odd 1)))))
+    ;; a true loop, a missing style, and a chain that answers
+    (cells-drop out 0)
+    (cells-push out 1) (cells-push out 0)
+    (cells-push out 0) (cells-push out 0)
+    (set acc (+ (* acc 31) (+ (cs-fallback-for out 0 stack) 2)))
+    (set acc (+ (* acc 31) (+ (cs-chain-count out) 1)))
+    (set acc (+ (* acc 31) (+ (cs-chain-fallback out 0) 2)))
+    (set acc (+ (* acc 31) (+ (cs-chain-can out 1) 1)))
+    (cells-drop out 0)
+    (cells-push out 7) (cells-push out 0)
+    (set acc (+ (* acc 31) (+ (cs-fallback-for out 0 stack) 2)))
+    (cells-drop out 0)
+    (cells-push out 1) (cells-push out 0)
+    (cells-push out 2) (cells-push out 0)
+    (cells-push out -1) (cells-push out 1)
+    (set acc (+ (* acc 31) (+ (cs-fallback-for out 0 stack) 2)))
     (return acc)))

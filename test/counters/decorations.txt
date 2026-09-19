@@ -1,0 +1,152 @@
+# The decorations: css-counter-styles-3 3.5-3.7. A range the style is
+# defined over, a width it pads out to, and a style to fall back on where it
+# cannot answer.
+#
+#   auto  <system> <value> -> 0|1
+#   pad   <width> <clusters> <value> <uses a sign?> <sign clusters> -> <copies>
+#   ranges <name> / rng <low> <high> / valid -> 0|1 / in <value> -> 0|1 /
+#          under <system> <value> -> 0|1
+#   chain <name> / style <fallback> <can it?> / from <start> -> <answer>
+#
+# `inf` is the specification's `infinite`: negative infinity as a lower bound
+# and positive infinity as an upper one.
+
+# `auto` depends on the system, and only three of the six start at a bound.
+auto cyclic 0 -> 1
+auto cyclic -5 -> 1
+auto numeric -5 -> 1
+auto fixed -5 -> 1
+auto symbolic 0 -> 0
+auto symbolic 1 -> 1
+auto alphabetic 0 -> 0
+auto alphabetic 1 -> 1
+auto additive -1 -> 0
+auto additive 0 -> 1
+
+# 3.6's own worked example, `pad: 3 "0"`: 1 becomes 001, 20 becomes 020, 300
+# stays 300, 4000 stays 4000, and -5 becomes -05.
+pad 3 1 1 0 0 -> 2
+pad 3 2 20 0 0 -> 1
+pad 3 3 300 0 0 -> 0
+pad 3 4 4000 0 0 -> 0
+pad 3 1 -5 1 1 -> 1
+
+# THE SIGN IS PART OF THE WIDTH. A style that does not use a negative sign
+# has nothing to take off, so the same value pads one wider.
+pad 3 1 -5 0 1 -> 2
+
+# a two-character sign takes two off
+pad 5 1 -5 1 2 -> 2
+
+# and no padding asked for is no padding done
+pad 0 3 7 0 0 -> 0
+pad 2 9 7 0 0 -> 0
+
+# a single finite range, inclusive at both ends
+ranges plain
+rng 1 10
+valid -> 1
+in 0 -> 0
+in 1 -> 1
+in 10 -> 1
+in 11 -> 0
+
+# `infinite` as the lower bound is negative infinity
+ranges open-below
+rng inf 10
+valid -> 1
+in -100 -> 1
+in 10 -> 1
+in 11 -> 0
+
+# and as the upper bound, positive infinity
+ranges open-above
+rng 5 inf
+valid -> 1
+in 4 -> 0
+in 5 -> 1
+in 1000000 -> 1
+
+# both at once is every value
+ranges everything
+rng inf inf
+valid -> 1
+in -5 -> 1
+in 0 -> 1
+
+# THE RANGE IS THE UNION of the list, so a value between two of them is out
+ranges two-pieces
+rng 1 3
+rng 7 9
+valid -> 1
+in 2 -> 1
+in 5 -> 0
+in 8 -> 1
+
+# ONE BACKWARDS PAIR INVALIDATES THE WHOLE DESCRIPTOR -- not just itself --
+# so the style falls back to `auto`, which for a symbolic system is 1 and up.
+# A reader who dropped only the bad pair would give the style a range the
+# author never wrote, with no diagnostic anywhere.
+ranges one-backwards
+rng 1 3
+rng 9 7
+valid -> 0
+in 5 -> 0
+under symbolic 5 -> 1
+under symbolic 0 -> 0
+
+# an empty list is `auto` too, because that is what a style with no `range`
+# descriptor has
+ranges none
+valid -> 1
+under additive -1 -> 0
+under additive 0 -> 1
+
+# a style that can represent the value uses itself
+chain self
+style 1 1
+style -1 1
+from 0 -> 0
+
+# one hop to a style that can
+chain one-hop
+style 1 0
+style -1 1
+from 0 -> 1
+
+# a fallback that is not a defined style is `decimal`
+chain undefined
+style 5 0
+from 0 -> -1
+
+# and so is a loop
+chain loop
+style 1 0
+style 0 0
+from 0 -> -1
+
+# THE SPECIFICATION'S OWN EXAMPLE, and the reason the loop is detected per
+# VALUE rather than in the graph: two styles that each fall back to the
+# other, one representing odd values and one even. The graph is circular and
+# no walk ever goes round it.
+chain odd-value
+style 1 1
+style 0 0
+from 0 -> 0
+
+chain even-value
+style 1 0
+style 0 1
+from 0 -> 1
+
+# three steps and then an answer
+chain three
+style 1 0
+style 2 0
+style -1 1
+from 0 -> 2
+
+# starting nowhere is `decimal`
+chain nowhere
+style -1 1
+from 9 -> -1

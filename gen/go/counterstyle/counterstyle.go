@@ -248,6 +248,220 @@ func CsFormat(system int32, symbols *port.Cells, rows *port.Cells, nsym int32, v
 	return 1
 }
 
+func CsInAutoRange(system int32, value int32) int32 {
+	// §3.5's `auto` range, which depends on the system: `for cyclic,
+	// numeric, and fixed systems, the range is negative infinity to
+	// positive infinity. For alphabetic and symbolic systems, the
+	// range is 1 to positive infinity. For additive systems, the
+	// range is 0 to positive infinity.`
+	//
+	// It is a PREDICATE and not a pair of bounds, because two of the
+	// three answers have an infinity in them and this engine has no
+	// number for one. Asking `is this value in range` needs no such
+	// number; answering `what is the range` would need two.
+	if system == CsSymbolic() {
+		if value >= 1 {
+			return 1
+		}
+		return 0
+	}
+	if system == CsAlphabetic() {
+		if value >= 1 {
+			return 1
+		}
+		return 0
+	}
+	if system == CsAdditive() {
+		if value >= 0 {
+			return 1
+		}
+		return 0
+	}
+	return 1
+}
+
+func CsRangeCount(ranges *port.Cells) int32 {
+	return port.CellsLen(ranges) / 4
+}
+
+func CsRangeLow(ranges *port.Cells, i int32) int32 {
+	return port.CellsAt(ranges, i*4)
+}
+
+func CsRangeLowInfinite(ranges *port.Cells, i int32) int32 {
+	return port.CellsAt(ranges, (i*4)+1)
+}
+
+func CsRangeHigh(ranges *port.Cells, i int32) int32 {
+	return port.CellsAt(ranges, (i*4)+2)
+}
+
+func CsRangeHighInfinite(ranges *port.Cells, i int32) int32 {
+	return port.CellsAt(ranges, (i*4)+3)
+}
+
+func CsRangesValid(ranges *port.Cells) int32 {
+	// `If the lower bound of any range is higher than the upper
+	// bound, THE ENTIRE DESCRIPTOR is invalid and must be ignored.`
+	//
+	// The entire descriptor, not the offending range -- so one
+	// backwards pair in a list of five throws away the other four and
+	// the style falls back to `auto`. A reader who dropped only the
+	// bad pair would give the style a range the author never wrote
+	// and never sees a diagnostic for.
+	//
+	// Only a pair with two finite bounds can be backwards: an
+	// infinite lower bound is below everything and an infinite upper
+	// bound above everything.
+	var n int32 = CsRangeCount(ranges)
+	var i int32 = 0
+	for i < n {
+		if CsRangeLowInfinite(ranges, i) == 0 {
+			if CsRangeHighInfinite(ranges, i) == 0 {
+				if CsRangeLow(ranges, i) > CsRangeHigh(ranges, i) {
+					return 0
+				}
+			}
+		}
+		i += 1
+	}
+	return 1
+}
+
+func CsInRanges(ranges *port.Cells, value int32) int32 {
+	// `The range of the counter style is the UNION of all the ranges
+	// defined in the list`, and each is inclusive at both ends.
+	var n int32 = CsRangeCount(ranges)
+	var i int32 = 0
+	for i < n {
+		var inside int32 = 1
+		if CsRangeLowInfinite(ranges, i) == 0 {
+			if value < CsRangeLow(ranges, i) {
+				inside = 0
+			}
+		}
+		if CsRangeHighInfinite(ranges, i) == 0 {
+			if value > CsRangeHigh(ranges, i) {
+				inside = 0
+			}
+		}
+		if inside == 1 {
+			return 1
+		}
+		i += 1
+	}
+	return 0
+}
+
+func CsInRange(system int32, ranges *port.Cells, value int32) int32 {
+	// Whether the style is defined over this value at all -- the
+	// explicit ranges where there are valid ones, and `auto`
+	// otherwise.
+	//
+	// An EMPTY list is `auto` because that is what `range: auto`
+	// parses to and what a style with no `range` descriptor has; an
+	// INVALID list is `auto` because §3.5 says to ignore it, and
+	// ignoring a descriptor leaves its initial value.
+	if CsRangeCount(ranges) == 0 {
+		return CsInAutoRange(system, value)
+	}
+	if CsRangesValid(ranges) == 0 {
+		return CsInAutoRange(system, value)
+	}
+	return CsInRanges(ranges, value)
+}
+
+func CsPadCopies(width int32, clusters int32, value int32, usesNegative int32, signClusters int32) int32 {
+	// §3.6: how many copies of the pad symbol go in front.
+	//
+	// `Let difference be the provided integer minus the number of
+	// grapheme clusters in the INITIAL representation for the counter
+	// value` -- initial, so before prefixes, suffixes and negatives --
+	// `If the counter value is negative and the counter style uses a
+	// negative sign, FURTHER REDUCE difference by the number of
+	// grapheme clusters in the negative descriptor's symbols.`
+	//
+	// THE SIGN IS PART OF THE WIDTH, which is the half a reader
+	// drops: the specification's own example has `pad: 3 "0"` giving
+	// `-05` for -5, three characters wide counting the minus. A pad
+	// that ignored the sign would give `-005` and the column would
+	// not line up, which is the entire point of the descriptor.
+	var difference int32 = width - clusters
+	if value < 0 {
+		if usesNegative == 1 {
+			difference -= signClusters
+		}
+	}
+	if difference < 0 {
+		return 0
+	}
+	return difference
+}
+
+func CsChainCount(styles *port.Cells) int32 {
+	return port.CellsLen(styles) / 2
+}
+
+func CsChainFallback(styles *port.Cells, i int32) int32 {
+	return port.CellsAt(styles, i*2)
+}
+
+func CsChainCan(styles *port.Cells, i int32) int32 {
+	return port.CellsAt(styles, (i*2)+1)
+}
+
+func CsFallbackFor(styles *port.Cells, start int32, seen *port.Cells) int32 {
+	// Which style actually represents the value, or -1 for `decimal`.
+	//
+	// `If the value of the fallback descriptor isn't the name of any
+	// defined counter style, the used value of the fallback
+	// descriptor is decimal instead. Similarly, while following
+	// fallbacks to find a counter style that can render the given
+	// counter value, IF A LOOP IN THE SPECIFIED FALLBACKS IS
+	// DETECTED, the decimal style must be used instead.`
+	//
+	// THE LOOP IS DETECTED PER VALUE AND NOT IN THE GRAPH, which the
+	// specification is at pains to say: `it is not necessarily an
+	// error to specify fallback loops [...] if an author desires a
+	// counter style with significantly different representations for
+	// even and odd counter values, they may find it easiest to define
+	// one style that can only represent odd values and one that can
+	// only represent even values, and specify each as the fallback
+	// for the other one. Though the fallback graph is circular, at no
+	// point do you encounter a loop while following these fallbacks.`
+	//
+	// So a checker that refused a circular fallback graph would
+	// refuse a technique the specification recommends. The walk marks
+	// what it has visited FOR THIS VALUE and gives up only when it
+	// arrives somewhere twice.
+	port.CellsDrop(seen, 0)
+	var n int32 = CsChainCount(styles)
+	var i int32 = 0
+	for i < n {
+		port.CellsPush(seen, 0)
+		i += 1
+	}
+	var at int32 = start
+	var going int32 = 1
+	for going == 1 {
+		if at < 0 {
+			going = 0
+		} else if at >= n {
+			going = 0
+		} else if port.CellsAt(seen, at) == 1 {
+			going = 0
+		} else {
+			port.CellsSet(seen, at, 1)
+			if CsChainCan(styles, at) == 1 {
+				return at
+			} else {
+				at = CsChainFallback(styles, at)
+			}
+		}
+	}
+	return -1
+}
+
 func Probe(symbols *port.Cells, rows *port.Cells, out *port.Cells, stack *port.Cells) int32 {
 	// Through the identity gate: Roman numerals, which are the
 	// additive system and the one every arm could get subtly wrong --
@@ -343,5 +557,90 @@ func Probe(symbols *port.Cells, rows *port.Cells, out *port.Cells, stack *port.C
 		}
 		year += 10
 	}
+	var sys int32 = 0
+	for sys <= 5 {
+		var each int32 = -6
+		for each <= 6 {
+			acc = (acc * 31) + (CsInAutoRange(sys, each) + 1)
+			each += 1
+		}
+		sys += 1
+	}
+	var width int32 = 0
+	for width <= 5 {
+		var wide int32 = 0
+		for wide <= 5 {
+			acc = (acc * 31) + (CsPadCopies(width, wide, 7, 0, 0) + 1)
+			acc = (acc * 31) + (CsPadCopies(width, wide, -7, 1, 1) + 1)
+			acc = (acc * 31) + (CsPadCopies(width, wide, -7, 1, 2) + 1)
+			acc = (acc * 31) + (CsPadCopies(width, wide, -7, 0, 1) + 1)
+			wide += 1
+		}
+		width += 1
+	}
+	port.CellsDrop(out, 0)
+	port.CellsPush(out, 1)
+	port.CellsPush(out, 0)
+	port.CellsPush(out, 3)
+	port.CellsPush(out, 0)
+	port.CellsPush(out, 0)
+	port.CellsPush(out, 1)
+	port.CellsPush(out, 9)
+	port.CellsPush(out, 0)
+	port.CellsPush(out, 20)
+	port.CellsPush(out, 0)
+	port.CellsPush(out, 0)
+	port.CellsPush(out, 1)
+	acc = (acc * 31) + (CsRangeCount(out) + 1)
+	acc = (acc * 31) + (CsRangesValid(out) + 1)
+	acc = (acc * 31) + (CsRangeLow(out, 0) + 1)
+	acc = (acc * 31) + (CsRangeLowInfinite(out, 1) + 1)
+	acc = (acc * 31) + (CsRangeHigh(out, 2) + 1)
+	acc = (acc * 31) + (CsRangeHighInfinite(out, 2) + 1)
+	var probed int32 = -6
+	for probed <= 30 {
+		acc = (acc * 31) + (CsInRanges(out, probed) + 1)
+		acc = (acc * 31) + (CsInRange(2, out, probed) + 1)
+		acc = (acc * 31) + (CsInRange(5, out, probed) + 1)
+		probed += 3
+	}
+	port.CellsPush(out, 9)
+	port.CellsPush(out, 0)
+	port.CellsPush(out, 7)
+	port.CellsPush(out, 0)
+	acc = (acc * 31) + (CsRangesValid(out) + 1)
+	acc = (acc * 31) + (CsInRange(3, out, 5) + 1)
+	var odd int32 = 0
+	for odd <= 1 {
+		port.CellsDrop(out, 0)
+		port.CellsPush(out, 1)
+		port.CellsPush(out, odd)
+		port.CellsPush(out, 0)
+		port.CellsPush(out, 1-odd)
+		acc = (acc * 31) + (CsFallbackFor(out, 0, stack) + 2)
+		acc = (acc * 31) + (CsFallbackFor(out, 1, stack) + 2)
+		odd += 1
+	}
+	port.CellsDrop(out, 0)
+	port.CellsPush(out, 1)
+	port.CellsPush(out, 0)
+	port.CellsPush(out, 0)
+	port.CellsPush(out, 0)
+	acc = (acc * 31) + (CsFallbackFor(out, 0, stack) + 2)
+	acc = (acc * 31) + (CsChainCount(out) + 1)
+	acc = (acc * 31) + (CsChainFallback(out, 0) + 2)
+	acc = (acc * 31) + (CsChainCan(out, 1) + 1)
+	port.CellsDrop(out, 0)
+	port.CellsPush(out, 7)
+	port.CellsPush(out, 0)
+	acc = (acc * 31) + (CsFallbackFor(out, 0, stack) + 2)
+	port.CellsDrop(out, 0)
+	port.CellsPush(out, 1)
+	port.CellsPush(out, 0)
+	port.CellsPush(out, 2)
+	port.CellsPush(out, 0)
+	port.CellsPush(out, -1)
+	port.CellsPush(out, 1)
+	acc = (acc * 31) + (CsFallbackFor(out, 0, stack) + 2)
 	return acc
 }

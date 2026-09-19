@@ -229,6 +229,206 @@ public final class Counterstyle {
         }
         return 1;
     }
+    public static int csInAutoRange(int system, int value) {
+        // §3.5's `auto` range, which depends on the system: `for cyclic,
+        // numeric, and fixed systems, the range is negative infinity to
+        // positive infinity. For alphabetic and symbolic systems, the
+        // range is 1 to positive infinity. For additive systems, the
+        // range is 0 to positive infinity.`
+        // 
+        // It is a PREDICATE and not a pair of bounds, because two of the
+        // three answers have an infinity in them and this engine has no
+        // number for one. Asking `is this value in range` needs no such
+        // number; answering `what is the range` would need two.
+        if (system == csSymbolic()) {
+            if (value >= 1) {
+                return 1;
+            }
+            return 0;
+        }
+        if (system == csAlphabetic()) {
+            if (value >= 1) {
+                return 1;
+            }
+            return 0;
+        }
+        if (system == csAdditive()) {
+            if (value >= 0) {
+                return 1;
+            }
+            return 0;
+        }
+        return 1;
+    }
+    public static int csRangeCount(nome.Port.Cells ranges) {
+        return nome.Port.cellsLen(ranges) / 4;
+    }
+    public static int csRangeLow(nome.Port.Cells ranges, int i) {
+        return nome.Port.cellsAt(ranges, i * 4);
+    }
+    public static int csRangeLowInfinite(nome.Port.Cells ranges, int i) {
+        return nome.Port.cellsAt(ranges, (i * 4) + 1);
+    }
+    public static int csRangeHigh(nome.Port.Cells ranges, int i) {
+        return nome.Port.cellsAt(ranges, (i * 4) + 2);
+    }
+    public static int csRangeHighInfinite(nome.Port.Cells ranges, int i) {
+        return nome.Port.cellsAt(ranges, (i * 4) + 3);
+    }
+    public static int csRangesValid(nome.Port.Cells ranges) {
+        // `If the lower bound of any range is higher than the upper
+        // bound, THE ENTIRE DESCRIPTOR is invalid and must be ignored.`
+        // 
+        // The entire descriptor, not the offending range -- so one
+        // backwards pair in a list of five throws away the other four and
+        // the style falls back to `auto`. A reader who dropped only the
+        // bad pair would give the style a range the author never wrote
+        // and never sees a diagnostic for.
+        // 
+        // Only a pair with two finite bounds can be backwards: an
+        // infinite lower bound is below everything and an infinite upper
+        // bound above everything.
+        int n = csRangeCount(ranges);
+        int i = 0;
+        while (i < n) {
+            if (csRangeLowInfinite(ranges, i) == 0) {
+                if (csRangeHighInfinite(ranges, i) == 0) {
+                    if (csRangeLow(ranges, i) > csRangeHigh(ranges, i)) {
+                        return 0;
+                    }
+                }
+            }
+            i += 1;
+        }
+        return 1;
+    }
+    public static int csInRanges(nome.Port.Cells ranges, int value) {
+        // `The range of the counter style is the UNION of all the ranges
+        // defined in the list`, and each is inclusive at both ends.
+        int n = csRangeCount(ranges);
+        int i = 0;
+        while (i < n) {
+            int inside = 1;
+            if (csRangeLowInfinite(ranges, i) == 0) {
+                if (value < csRangeLow(ranges, i)) {
+                    inside = 0;
+                }
+            }
+            if (csRangeHighInfinite(ranges, i) == 0) {
+                if (value > csRangeHigh(ranges, i)) {
+                    inside = 0;
+                }
+            }
+            if (inside == 1) {
+                return 1;
+            }
+            i += 1;
+        }
+        return 0;
+    }
+    public static int csInRange(int system, nome.Port.Cells ranges, int value) {
+        // Whether the style is defined over this value at all -- the
+        // explicit ranges where there are valid ones, and `auto`
+        // otherwise.
+        // 
+        // An EMPTY list is `auto` because that is what `range: auto`
+        // parses to and what a style with no `range` descriptor has; an
+        // INVALID list is `auto` because §3.5 says to ignore it, and
+        // ignoring a descriptor leaves its initial value.
+        if (csRangeCount(ranges) == 0) {
+            return csInAutoRange(system, value);
+        }
+        if (csRangesValid(ranges) == 0) {
+            return csInAutoRange(system, value);
+        }
+        return csInRanges(ranges, value);
+    }
+    public static int csPadCopies(int width, int clusters, int value, int usesNegative, int signClusters) {
+        // §3.6: how many copies of the pad symbol go in front.
+        // 
+        // `Let difference be the provided integer minus the number of
+        // grapheme clusters in the INITIAL representation for the counter
+        // value` -- initial, so before prefixes, suffixes and negatives --
+        // `If the counter value is negative and the counter style uses a
+        // negative sign, FURTHER REDUCE difference by the number of
+        // grapheme clusters in the negative descriptor's symbols.`
+        // 
+        // THE SIGN IS PART OF THE WIDTH, which is the half a reader
+        // drops: the specification's own example has `pad: 3 "0"` giving
+        // `-05` for -5, three characters wide counting the minus. A pad
+        // that ignored the sign would give `-005` and the column would
+        // not line up, which is the entire point of the descriptor.
+        int difference = width - clusters;
+        if (value < 0) {
+            if (usesNegative == 1) {
+                difference -= signClusters;
+            }
+        }
+        if (difference < 0) {
+            return 0;
+        }
+        return difference;
+    }
+    public static int csChainCount(nome.Port.Cells styles) {
+        return nome.Port.cellsLen(styles) / 2;
+    }
+    public static int csChainFallback(nome.Port.Cells styles, int i) {
+        return nome.Port.cellsAt(styles, i * 2);
+    }
+    public static int csChainCan(nome.Port.Cells styles, int i) {
+        return nome.Port.cellsAt(styles, (i * 2) + 1);
+    }
+    public static int csFallbackFor(nome.Port.Cells styles, int start, nome.Port.Cells seen) {
+        // Which style actually represents the value, or -1 for `decimal`.
+        // 
+        // `If the value of the fallback descriptor isn't the name of any
+        // defined counter style, the used value of the fallback
+        // descriptor is decimal instead. Similarly, while following
+        // fallbacks to find a counter style that can render the given
+        // counter value, IF A LOOP IN THE SPECIFIED FALLBACKS IS
+        // DETECTED, the decimal style must be used instead.`
+        // 
+        // THE LOOP IS DETECTED PER VALUE AND NOT IN THE GRAPH, which the
+        // specification is at pains to say: `it is not necessarily an
+        // error to specify fallback loops [...] if an author desires a
+        // counter style with significantly different representations for
+        // even and odd counter values, they may find it easiest to define
+        // one style that can only represent odd values and one that can
+        // only represent even values, and specify each as the fallback
+        // for the other one. Though the fallback graph is circular, at no
+        // point do you encounter a loop while following these fallbacks.`
+        // 
+        // So a checker that refused a circular fallback graph would
+        // refuse a technique the specification recommends. The walk marks
+        // what it has visited FOR THIS VALUE and gives up only when it
+        // arrives somewhere twice.
+        nome.Port.cellsDrop(seen, 0);
+        int n = csChainCount(styles);
+        int i = 0;
+        while (i < n) {
+            nome.Port.cellsPush(seen, 0);
+            i += 1;
+        }
+        int at = start;
+        int going = 1;
+        while (going == 1) {
+            if (at < 0) {
+                going = 0;
+            } else if (at >= n) {
+                going = 0;
+            } else if (nome.Port.cellsAt(seen, at) == 1) {
+                going = 0;
+            } else {
+                nome.Port.cellsSet(seen, at, 1);
+                if (csChainCan(styles, at) == 1) {
+                    return at;
+                } else {
+                    at = csChainFallback(styles, at);
+                }
+            }
+        }
+        return -1;
+    }
     public static int probe(nome.Port.Cells symbols, nome.Port.Cells rows, nome.Port.Cells out, nome.Port.Cells stack) {
         // Through the identity gate: Roman numerals, which are the
         // additive system and the one every arm could get subtly wrong --
@@ -324,6 +524,91 @@ public final class Counterstyle {
             }
             year += 10;
         }
+        int sys = 0;
+        while (sys <= 5) {
+            int each = -6;
+            while (each <= 6) {
+                acc = (acc * 31) + (csInAutoRange(sys, each) + 1);
+                each += 1;
+            }
+            sys += 1;
+        }
+        int width = 0;
+        while (width <= 5) {
+            int wide = 0;
+            while (wide <= 5) {
+                acc = (acc * 31) + (csPadCopies(width, wide, 7, 0, 0) + 1);
+                acc = (acc * 31) + (csPadCopies(width, wide, -7, 1, 1) + 1);
+                acc = (acc * 31) + (csPadCopies(width, wide, -7, 1, 2) + 1);
+                acc = (acc * 31) + (csPadCopies(width, wide, -7, 0, 1) + 1);
+                wide += 1;
+            }
+            width += 1;
+        }
+        nome.Port.cellsDrop(out, 0);
+        nome.Port.cellsPush(out, 1);
+        nome.Port.cellsPush(out, 0);
+        nome.Port.cellsPush(out, 3);
+        nome.Port.cellsPush(out, 0);
+        nome.Port.cellsPush(out, 0);
+        nome.Port.cellsPush(out, 1);
+        nome.Port.cellsPush(out, 9);
+        nome.Port.cellsPush(out, 0);
+        nome.Port.cellsPush(out, 20);
+        nome.Port.cellsPush(out, 0);
+        nome.Port.cellsPush(out, 0);
+        nome.Port.cellsPush(out, 1);
+        acc = (acc * 31) + (csRangeCount(out) + 1);
+        acc = (acc * 31) + (csRangesValid(out) + 1);
+        acc = (acc * 31) + (csRangeLow(out, 0) + 1);
+        acc = (acc * 31) + (csRangeLowInfinite(out, 1) + 1);
+        acc = (acc * 31) + (csRangeHigh(out, 2) + 1);
+        acc = (acc * 31) + (csRangeHighInfinite(out, 2) + 1);
+        int probed = -6;
+        while (probed <= 30) {
+            acc = (acc * 31) + (csInRanges(out, probed) + 1);
+            acc = (acc * 31) + (csInRange(2, out, probed) + 1);
+            acc = (acc * 31) + (csInRange(5, out, probed) + 1);
+            probed += 3;
+        }
+        nome.Port.cellsPush(out, 9);
+        nome.Port.cellsPush(out, 0);
+        nome.Port.cellsPush(out, 7);
+        nome.Port.cellsPush(out, 0);
+        acc = (acc * 31) + (csRangesValid(out) + 1);
+        acc = (acc * 31) + (csInRange(3, out, 5) + 1);
+        int odd = 0;
+        while (odd <= 1) {
+            nome.Port.cellsDrop(out, 0);
+            nome.Port.cellsPush(out, 1);
+            nome.Port.cellsPush(out, odd);
+            nome.Port.cellsPush(out, 0);
+            nome.Port.cellsPush(out, 1 - odd);
+            acc = (acc * 31) + (csFallbackFor(out, 0, stack) + 2);
+            acc = (acc * 31) + (csFallbackFor(out, 1, stack) + 2);
+            odd += 1;
+        }
+        nome.Port.cellsDrop(out, 0);
+        nome.Port.cellsPush(out, 1);
+        nome.Port.cellsPush(out, 0);
+        nome.Port.cellsPush(out, 0);
+        nome.Port.cellsPush(out, 0);
+        acc = (acc * 31) + (csFallbackFor(out, 0, stack) + 2);
+        acc = (acc * 31) + (csChainCount(out) + 1);
+        acc = (acc * 31) + (csChainFallback(out, 0) + 2);
+        acc = (acc * 31) + (csChainCan(out, 1) + 1);
+        nome.Port.cellsDrop(out, 0);
+        nome.Port.cellsPush(out, 7);
+        nome.Port.cellsPush(out, 0);
+        acc = (acc * 31) + (csFallbackFor(out, 0, stack) + 2);
+        nome.Port.cellsDrop(out, 0);
+        nome.Port.cellsPush(out, 1);
+        nome.Port.cellsPush(out, 0);
+        nome.Port.cellsPush(out, 2);
+        nome.Port.cellsPush(out, 0);
+        nome.Port.cellsPush(out, -1);
+        nome.Port.cellsPush(out, 1);
+        acc = (acc * 31) + (csFallbackFor(out, 0, stack) + 2);
         return acc;
     }
 }

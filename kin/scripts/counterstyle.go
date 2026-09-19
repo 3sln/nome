@@ -300,8 +300,159 @@ func main() {
 		pass++
 	}
 
-	fmt.Printf("  %d styles, %d values, and decimal against strconv\n",
-		len(rows), values)
+	// ------------------------------------------------- the decorations
+	//
+	// 3.5-3.7 wrap a representation rather than making one. There is no
+	// oracle for them either, so the corpus records the answers -- the pad
+	// cases are the specification's own worked example -- and the gate
+	// asserts what the descriptors promise:
+	//
+	//   - THE RANGE IS A UNION and each piece is inclusive, so a value is
+	//     in range exactly when some piece contains it. Checked against a
+	//     second implementation over a sweep of values.
+	//   - AN INVALID RANGE LIST BEHAVES EXACTLY LIKE AN ABSENT ONE, because
+	//     ignoring a descriptor leaves its initial value, which is `auto`.
+	//   - PADDING NEVER SHRINKS a representation and never goes negative.
+	//   - AND A FALLBACK WALK ALWAYS TERMINATES, whatever the graph: the
+	//     answer is either a style that can represent the value or -1, and
+	//     it is never a style that cannot.
+	decos, err := readDecorations(filepath.Join(repo, "test", "counters",
+		"decorations.txt"))
+	if err != nil {
+		fmt.Printf("  FAIL %v\n", err)
+		os.Exit(1)
+	}
+	for _, d := range decos {
+		switch d.kind {
+		case "auto":
+			got := counterstyle.CsInAutoRange(d.a, d.b)
+			if got != d.want {
+				note(fmt.Sprintf("auto %d %d is %d, the corpus says %d",
+					d.a, d.b, got, d.want))
+			} else {
+				pass++
+			}
+		case "pad":
+			got := counterstyle.CsPadCopies(d.a, d.b, d.c, d.e, d.f)
+			if got != d.want {
+				note(fmt.Sprintf("pad %d %d %d %d %d is %d, the corpus says "+
+					"%d", d.a, d.b, d.c, d.e, d.f, got, d.want))
+			} else if got < 0 {
+				note("a pad of a negative number of copies")
+			} else {
+				pass++
+			}
+		}
+	}
+	for _, r := range rangeCases {
+		cells := port.NewCells()
+		for _, x := range r.pieces {
+			for _, v := range []int32{x.low, x.lowInf, x.high, x.highInf} {
+				port.CellsPush(cells, v)
+			}
+		}
+		for _, q := range r.asks {
+			var got int32
+			switch q.kind {
+			case "valid":
+				got = counterstyle.CsRangesValid(cells)
+			case "in":
+				got = counterstyle.CsInRanges(cells, q.a)
+			default:
+				got = counterstyle.CsInRange(q.sys, cells, q.a)
+			}
+			if got != q.want {
+				note(fmt.Sprintf("%s: %s %d is %d, the corpus says %d",
+					r.name, q.kind, q.a, got, q.want))
+			} else {
+				pass++
+			}
+		}
+
+		// a second implementation of the union, over a sweep
+		bad := ""
+		for v := int32(-20); v <= 20 && bad == ""; v++ {
+			want := int32(0)
+			for _, x := range r.pieces {
+				if (x.lowInf == 1 || v >= x.low) &&
+					(x.highInf == 1 || v <= x.high) {
+					want = 1
+				}
+			}
+			if counterstyle.CsInRanges(cells, v) != want {
+				bad = fmt.Sprintf("%d is %d and the union says %d", v,
+					counterstyle.CsInRanges(cells, v), want)
+			}
+		}
+		// AN INVALID LIST BEHAVES LIKE AN ABSENT ONE
+		if bad == "" && counterstyle.CsRangesValid(cells) == 0 {
+			empty := port.NewCells()
+			for sys := int32(0); sys <= 5 && bad == ""; sys++ {
+				for v := int32(-5); v <= 5; v++ {
+					if counterstyle.CsInRange(sys, cells, v) !=
+						counterstyle.CsInRange(sys, empty, v) {
+						bad = fmt.Sprintf("an invalid list differs from an "+
+							"absent one at system %d value %d", sys, v)
+					}
+				}
+			}
+		}
+		if bad != "" {
+			note(r.name + ": " + bad)
+		} else {
+			pass++
+		}
+	}
+	for _, c := range chainCases {
+		cells, seen := port.NewCells(), port.NewCells()
+		for _, st := range c.styles {
+			port.CellsPush(cells, st.fallback)
+			port.CellsPush(cells, st.can)
+		}
+		got := counterstyle.CsFallbackFor(cells, c.start, seen)
+		// BOUNDS FIRST: a broken walk answers a style that is not there,
+		// and a gate that indexed past the end would crash instead of
+		// saying which style it named
+		if got < -1 || got >= int32(len(c.styles)) {
+			note(fmt.Sprintf("%s: from %d answered style %d and there are "+
+				"%d", c.name, c.start, got, len(c.styles)))
+		} else if got != c.want {
+			note(fmt.Sprintf("%s: from %d is %d, the corpus says %d", c.name,
+				c.start, got, c.want))
+		} else if got >= 0 && c.styles[got].can != 1 {
+			note(fmt.Sprintf("%s: chose style %d, which cannot represent the "+
+				"value", c.name, got))
+		} else {
+			pass++
+		}
+
+		// THE WALK ALWAYS TERMINATES, from every style in the chain
+		reached := true
+		for i := range c.styles {
+			r := counterstyle.CsFallbackFor(cells, int32(i), seen)
+			if r < -1 || r >= int32(len(c.styles)) {
+				reached = false
+				continue
+			}
+			if r >= 0 && c.styles[r].can != 1 {
+				reached = false
+			}
+		}
+		if !reached {
+			note(c.name + ": a walk answered a style that cannot represent " +
+				"the value")
+		} else {
+			pass++
+		}
+	}
+
+	fmt.Printf("  %d styles, %d values, %d sums, %d ranges, %d chains\n",
+		len(rows), values, len(decos), len(rangeCases), len(chainCases))
+	if len(decos) < 15 || len(rangeCases) < 6 || len(chainCases) < 6 {
+		fmt.Printf("  FAIL only %d, %d and %d\n", len(decos),
+			len(rangeCases), len(chainCases))
+		fail++
+	}
 	if len(rows) < 8 {
 		fmt.Printf("  FAIL only %d styles\n", len(rows))
 		fail++
@@ -315,4 +466,179 @@ func main() {
 	if fail > 0 {
 		os.Exit(1)
 	}
+}
+
+type decoCase struct {
+	kind              string
+	a, b, c, e, f     int32
+	want              int32
+}
+
+type piece struct{ low, lowInf, high, highInf int32 }
+
+type rangeAsk struct {
+	kind string
+	sys  int32
+	a    int32
+	want int32
+}
+
+type rangeCase struct {
+	name   string
+	pieces []piece
+	asks   []rangeAsk
+}
+
+type chainStyle struct{ fallback, can int32 }
+
+type chainCase struct {
+	name        string
+	styles      []chainStyle
+	start, want int32
+}
+
+var rangeCases []rangeCase
+var chainCases []chainCase
+
+func readDecorations(path string) ([]decoCase, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	var out []decoCase
+	sc := bufio.NewScanner(f)
+	for n := 1; sc.Scan(); n++ {
+		s := strings.TrimSpace(sc.Text())
+		if s == "" || strings.HasPrefix(s, "#") {
+			continue
+		}
+		fs := strings.Fields(s)
+		fail := func(e string) error {
+			return fmt.Errorf("%s:%d: %s", path, n, e)
+		}
+		num := func(k int) (int32, error) {
+			if fs[k] == "inf" {
+				return -1, nil
+			}
+			v, err := strconv.Atoi(fs[k])
+			return int32(v), err
+		}
+		arrow := func() (int32, error) {
+			for i, w := range fs {
+				if w == "->" {
+					v, err := strconv.Atoi(fs[i+1])
+					return int32(v), err
+				}
+			}
+			return 0, fmt.Errorf("no -> in %q", s)
+		}
+		switch fs[0] {
+		case "auto":
+			sys, ok := systems[fs[1]]
+			if !ok {
+				return nil, fail(fs[1] + " is not a system")
+			}
+			v, err := num(2)
+			if err != nil {
+				return nil, fail(err.Error())
+			}
+			w, err := arrow()
+			if err != nil {
+				return nil, fail(err.Error())
+			}
+			out = append(out, decoCase{kind: "auto", a: sys, b: v, want: w})
+		case "pad":
+			var v [5]int32
+			for i := 0; i < 5; i++ {
+				x, err := num(i + 1)
+				if err != nil {
+					return nil, fail(err.Error())
+				}
+				v[i] = x
+			}
+			w, err := arrow()
+			if err != nil {
+				return nil, fail(err.Error())
+			}
+			out = append(out, decoCase{kind: "pad", a: v[0], b: v[1],
+				c: v[2], e: v[3], f: v[4], want: w})
+		case "ranges":
+			rangeCases = append(rangeCases, rangeCase{name: fs[1]})
+		case "rng":
+			var p piece
+			if fs[1] == "inf" {
+				p.lowInf = 1
+			} else {
+				x, err := strconv.Atoi(fs[1])
+				if err != nil {
+					return nil, fail(err.Error())
+				}
+				p.low = int32(x)
+			}
+			if fs[2] == "inf" {
+				p.highInf = 1
+			} else {
+				x, err := strconv.Atoi(fs[2])
+				if err != nil {
+					return nil, fail(err.Error())
+				}
+				p.high = int32(x)
+			}
+			r := &rangeCases[len(rangeCases)-1]
+			r.pieces = append(r.pieces, p)
+		case "valid", "in", "under":
+			w, err := arrow()
+			if err != nil {
+				return nil, fail(err.Error())
+			}
+			r := &rangeCases[len(rangeCases)-1]
+			ask := rangeAsk{kind: fs[0], want: w}
+			if fs[0] == "in" {
+				x, err := num(1)
+				if err != nil {
+					return nil, fail(err.Error())
+				}
+				ask.a = x
+			} else if fs[0] == "under" {
+				sys, ok := systems[fs[1]]
+				if !ok {
+					return nil, fail(fs[1] + " is not a system")
+				}
+				x, err := num(2)
+				if err != nil {
+					return nil, fail(err.Error())
+				}
+				ask.sys, ask.a = sys, x
+			}
+			r.asks = append(r.asks, ask)
+		case "chain":
+			chainCases = append(chainCases, chainCase{name: fs[1]})
+		case "style":
+			var v [2]int32
+			for i := 0; i < 2; i++ {
+				x, err := strconv.Atoi(fs[i+1])
+				if err != nil {
+					return nil, fail(err.Error())
+				}
+				v[i] = int32(x)
+			}
+			c := &chainCases[len(chainCases)-1]
+			c.styles = append(c.styles, chainStyle{v[0], v[1]})
+		case "from":
+			x, err := strconv.Atoi(fs[1])
+			if err != nil {
+				return nil, fail(err.Error())
+			}
+			w, err := arrow()
+			if err != nil {
+				return nil, fail(err.Error())
+			}
+			c := &chainCases[len(chainCases)-1]
+			c.start, c.want = int32(x), w
+		default:
+			return nil, fail(fs[0] + " is not a decoration record")
+		}
+	}
+	return out, sc.Err()
 }

@@ -130,3 +130,90 @@ module: it is true by construction.
 incremented to 3"*, *"item 2 is created, set to 0, nested in item 1"* — so the
 corpus is transcribed from it rather than derived. That is the strongest a
 corpus gets when the answer is a tree walk.
+
+---
+
+# The decorations
+
+`pad`, `range` and `fallback` — §§3.5–3.7, which wrap a representation rather
+than making one.
+
+## `prefix` and `suffix` are not here
+
+They are concatenation and nothing else. What *is* worth saying about them is
+the **order**, which §3.9's algorithm fixes and which a reader guesses wrong:
+the negative sign goes **inside** them, so a negative value under `prefix:
+"("` and `suffix: ")"` comes out `(-5)` and never `-(5)`. `cs-format` already
+puts the negative around the representation, so a caller that concatenates the
+prefix and suffix on the outside gets that for free.
+
+## `auto` is a predicate, not a pair of bounds
+
+> For cyclic, numeric, and fixed systems, the range is negative infinity to
+> positive infinity. For alphabetic and symbolic systems, the range is 1 to
+> positive infinity. For additive systems, the range is 0 to positive
+> infinity.
+
+Two of the three answers have an infinity in them and this engine has no
+number for one. Asking "is this value in range" needs no such number;
+answering "what is the range" would need two.
+
+## One backwards pair throws away the whole descriptor
+
+> If the lower bound of any range is higher than the upper bound, **the
+> entire descriptor is invalid and must be ignored.**
+
+The entire descriptor, not the offending range — so one backwards pair in a
+list of five throws away the other four and the style falls back to `auto`. A
+reader who dropped only the bad pair would give the style a range the author
+never wrote and never sees a diagnostic for. The gate checks the consequence
+directly: an invalid list behaves **identically** to an absent one, at every
+system and every value.
+
+Only a pair with two finite bounds can be backwards, since an infinite lower
+bound is below everything and an infinite upper bound above everything.
+
+## The pad counts the sign
+
+> If the counter value is negative and the counter style uses a negative
+> sign, **further reduce** difference by the number of grapheme clusters in
+> the counter style's negative descriptor's `<symbol>`(s).
+
+This is the half a reader drops. The specification's own example has `pad: 3
+"0"` giving `-05` for −5 — three characters wide *counting the minus*. A pad
+that ignored the sign would give `-005`, and the column would not line up,
+which is the entire point of the descriptor. All five of the worked example's
+values are in `decorations.txt`.
+
+## A fallback loop is detected per value, not in the graph
+
+§3.7 says "if a loop in the specified fallbacks is detected, the decimal style
+must be used instead", and then spends a paragraph saying the opposite of what
+a reader takes from that:
+
+> Note that it is **not necessarily an error** to specify fallback loops. For
+> example, if an author desires a counter style with significantly different
+> representations for even and odd counter values, they may find it easiest to
+> define one style that can only represent odd values and one that can only
+> represent even values, and specify each as the fallback for the other one.
+> **Though the fallback graph is circular, at no point do you encounter a loop
+> while following these fallbacks** — every counter value is represented by
+> one or the other counter style.
+
+So a checker that refused a circular fallback *graph* would refuse a technique
+the specification recommends. The walk marks what it has visited **for this
+value** and gives up only when it arrives somewhere twice. The spec's own
+even/odd pair is in the corpus, once for each parity.
+
+## Sixteen mutations, none surviving, and two that did not fail politely
+
+One **does not terminate**: take the loop detection out and the walk goes
+round for ever. Unlike this project's earlier hangs it allocates nothing, so
+it costs a timeout and no memory.
+
+One **reads past its arena**: let the walk step into a style index that is not
+there and `cells-at` panics inside the module. The gate exits non-zero either
+way, and the distinction is worth drawing — that crash is the mutant's, not
+the harness's, which is the opposite of what happened in `bb fragmentainer`.
+The chain checks now bounds-check before indexing all the same, so a future
+broken walk is *named* rather than merely fatal.
