@@ -1,0 +1,99 @@
+# The corpus for `bb pagesize`. css-page-3 §3 and §7.1, vendored at
+# ../pagebox/css-page-3.html.
+#
+#     size <name> <portrait|landscape> -> <width> <height>
+#     name <text> -> <index|->
+#     box <avail> <bs> <ps> <pe> <be> <size|auto> <ms|auto> <me|auto>
+#     -> <margin-start> <size> <margin-end> <containing block>
+#
+# Lengths are in the engine's unit, 1/64 of a CSS pixel. The named sizes are
+# the specification's own measurements -- seven in millimetres and three in
+# inches -- put through `nome.lu`'s scaling, which is where every length in
+# the engine is rounded.
+
+# §7.1's ten media names, portrait. A4 is 793.70 x 1122.52 CSS pixels and
+# letter is 816 x 1056, which are the numbers every browser prints.
+size A5 portrait -> 35800 50797
+size A4 portrait -> 50797 71841
+size A3 portrait -> 71841 101594
+size B5 portrait -> 42573 60472
+size B4 portrait -> 60472 85387
+size JIS-B5 portrait -> 44024 62166
+size JIS-B4 portrait -> 62166 88048
+size letter portrait -> 52224 67584
+size legal portrait -> 52224 86016
+size ledger portrait -> 67584 104448
+
+# LANDSCAPE IS NOT A ROTATION, it is a choice of which measurement is which:
+# `the longer sides of the page box are horizontal`. §7.1's own example says
+# `size: A4 landscape` is 297mm wide and 210mm high.
+size A4 landscape -> 71841 50797
+size letter landscape -> 67584 52224
+size JIS-B4 landscape -> 88048 62166
+
+# the names, folded and decoded
+name A4 -> 1
+name a4 -> 1
+name A5 -> 0
+name JIS-B5 -> 5
+name jis-b5 -> 5
+name JIS-B4 -> 6
+name letter -> 7
+name LETTER -> 7
+name legal -> 8
+name ledger -> 9
+name \41 4 -> 1
+name A6 -> -
+name lette -> -
+name letterx -> -
+name a -> -
+name jisb5 -> -
+
+# ---------------------------------------------------------------------------
+# §3's page box. `The containing block of the page box is specified using the
+# size property ... the width and horizontal margins of the page box are then
+# calculated exactly as for a non-replaced block element in normal flow.`
+
+# everything auto: the page box fills its containing block
+box 1000 0 0 0 0 auto auto auto -> 0 1000 0 1000
+
+# a fixed size with auto margins is centred
+box 1000 0 0 0 0 400 auto auto -> 300 400 300 1000
+
+# one auto margin follows from the equality
+box 1000 0 0 0 0 400 100 auto -> 100 400 500 1000
+
+# AND HERE IS THE RUNG THAT IS NOT §10.3.3'S. All three are specified, so an
+# element would drop a margin; a page keeps both and `the containing block is
+# resized to coincide with the margin edges of the page box`. Seven hundred
+# units of page on a thousand-unit sheet makes the sheet seven hundred.
+box 1000 0 0 0 0 400 100 200 -> 100 400 200 700
+
+# the same rule when the page is LARGER than the sheet it was given
+box 500 0 0 0 0 400 100 200 -> 100 400 200 700
+
+# an overflowing box zeroes its auto margins first -- and a box with no autos
+# left is over-constrained, so the containing block moves to meet it
+box 300 0 0 0 0 400 auto auto -> 0 400 0 400
+
+# borders and padding are part of the equality
+box 1000 10 20 30 40 auto 50 60 -> 50 790 60 1000
+
+# AN AUTO SIZE SWALLOWS AN AUTO MARGIN rather than sharing with it
+box 1000 0 0 0 0 auto 50 auto -> 50 950 0 1000
+
+# everything auto, with a frame
+box 1000 10 20 30 40 auto auto auto -> 0 900 0 1000
+
+# A4 portrait as the containing block, margins of ten pixels each
+box 50797 0 0 0 0 auto 640 640 -> 640 49517 640 50797
+
+# and a page that overflows a sheet it cannot fit on at all
+box 100 0 0 0 0 400 auto auto -> 0 400 0 400
+
+# THE RESIZED BLOCK IS THE MARGIN EDGES AND THE MARGIN EDGES INCLUDE THE
+# FRAME. Every other over-constrained case here has no border or padding, so
+# a reader that summed only the size and the margins would agree with them
+# all and disagree with this one.
+box 1000 10 20 30 40 400 100 200 -> 100 400 200 800
+

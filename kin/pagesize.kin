@@ -1,0 +1,359 @@
+;; P3.15: the page box itself -- `size`, the page area, and the margins the
+;; sixteen margin boxes live in.
+;;
+;; css-page-3 §3 and §7.1, vendored at `test/pagebox/css-page-3.html`.
+;; `nome.pagebox` sizes the boxes in the margin and `nome.pagesel` says which
+;; rules made them; this says how big the margin IS.
+;;
+;; THE `size` PROPERTY IS THE CONTAINING BLOCK AND NOT THE PAGE BOX. §3 says
+;; it in one sentence and it is the sentence a reader skips:
+;;
+;;   The containing block of the page box is specified using the `size`
+;;   property in the page context. The width and horizontal margins of the
+;;   page box are THEN CALCULATED EXACTLY AS FOR A NON-REPLACED BLOCK ELEMENT
+;;   IN NORMAL FLOW.
+;;
+;; So `size: A4` does not set the page box's width -- it sets what the page
+;; box's width resolves against, and `@page { size: A4; width: 100mm }` is a
+;; hundred-millimetre page box on an A4 sheet with the rest as margin.
+;;
+;; AND THE OVER-CONSTRAINED CASE IS REVERSED, which is the one place this
+;; differs from CSS 2.1 §10.3.3:
+;;
+;;   In both cases if the values are over-constrained, instead of ignoring
+;;   any margins, THE CONTAINING BLOCK IS RESIZED to coincide with the margin
+;;   edges of the page box.
+;;
+;; An element that is over-constrained loses a margin. A page that is
+;; over-constrained keeps both and grows the sheet, because there is no
+;; parent to be inconsistent with -- the sheet is whatever the page needs.
+;; A reader that reached for §10.3.3's rule would silently drop a margin on
+;; the one box where the margin is the point.
+;;
+;; THE NAMED SIZES ARE THE SPECIFICATION'S OWN NUMBERS in the specification's
+;; own units: seven of them are given in millimetres and three in inches, and
+;; they are stored that way rather than converted here, because a table of
+;; pre-converted layout units would be a table of this file's rounding rather
+;; than of the specification's measurements.
+(ns nome.pagesize
+  (:require [nome.lang :refer [I32 Blob Cells]]
+            [nome.port :refer [cells-len cells-at cells-push cells-drop
+                               cells-set blob-len]]
+            [nome.csstokens :refer [name-cp name-next]]
+            [nome.lu :refer [lu-scale lu-from-px]]
+            [kin.lang :refer [defn return let set while if comment do
+                              + - * < > <= >= == != quot]]))
+
+;; -------------------------------------------------------- the ten sizes
+
+(defn ^:pub ^I32 pz-sizes [] (return 10))
+(defn ^:pub ^I32 pz-auto []
+  (comment "`auto` for a length, and the index no named size has.")
+  (return -1))
+
+(defn ^I32 pz-mm [] (return 0))
+(defn ^I32 pz-tenth [] (return 1))
+
+(defn ^:pub ^I32 pz-size-unit [^I32 i]
+  (comment "Which unit §7.1 gives this size in. `The definition of the")
+  (comment "media names comes from Media Standardized Names`, and that")
+  (comment "standard gives the ISO sizes in millimetres and the North")
+  (comment "American ones in inches -- so the table keeps both rather than")
+  (comment "converting one into the other and losing a digit.")
+  (if (< i 7)
+    (return (pz-mm)))
+  (return (pz-tenth)))
+
+(defn ^:pub ^I32 pz-size-short [^I32 i]
+  (comment "The shorter side, in the size's own unit -- 148 for A5's")
+  (comment "millimetres, 85 for letter's tenths of an inch.")
+  (if (== i 0) (return 148))
+  (if (== i 1) (return 210))
+  (if (== i 2) (return 297))
+  (if (== i 3) (return 176))
+  (if (== i 4) (return 250))
+  (if (== i 5) (return 182))
+  (if (== i 6) (return 257))
+  (if (== i 7) (return 85))
+  (if (== i 8) (return 85))
+  (if (== i 9) (return 110))
+  (return 0))
+
+(defn ^:pub ^I32 pz-size-long [^I32 i]
+  (if (== i 0) (return 210))
+  (if (== i 1) (return 297))
+  (if (== i 2) (return 420))
+  (if (== i 3) (return 250))
+  (if (== i 4) (return 353))
+  (if (== i 5) (return 257))
+  (if (== i 6) (return 364))
+  (if (== i 7) (return 110))
+  (if (== i 8) (return 140))
+  (if (== i 9) (return 170))
+  (return 0))
+
+(defn ^:pub ^I32 pz-to-units [^I32 v ^I32 unit]
+  (comment "Into the engine's 1/64 of a CSS pixel, through `nome.lu`'s own")
+  (comment "scaling and rounding rather than a second one written here.")
+  (comment "")
+  (comment "A millimetre is 96/25.4 pixels and an inch is 96, so a tenth")
+  (comment "of an inch is 96/10 -- and NEITHER LANDS ON A WHOLE UNIT. A4")
+  (comment "is 793.70 pixels and the engine can hold 793.70; what it")
+  (comment "cannot hold is 793.7007874015748, and `lu-scale` is where")
+  (comment "that is decided for every length in the engine.")
+  (if (== unit (pz-mm))
+    (return (lu-scale (lu-from-px v) 960 254)))
+  (return (lu-scale (lu-from-px v) 96 10)))
+
+(defn ^:pub ^I32 pz-width [^I32 i ^I32 landscape]
+  (comment "§7.1: `landscape ... the LONGER sides of the page box are")
+  (comment "horizontal`. So orientation is not a rotation of a given")
+  (comment "width and height -- it is a choice of which measurement is")
+  (comment "which, and a size named with no orientation is portrait.")
+  (comment "")
+  (comment "AN INDEX THE TABLE DOES NOT HAVE IS ZERO, and it is the TABLE")
+  (comment "that says so: `pz-size-short` and `pz-size-long` end in a")
+  (comment "`return 0`, so a guard here would be a second place answering")
+  (comment "the same question and either could be deleted without a")
+  (comment "failure (D374).")
+  (if (== landscape 1)
+    (return (pz-to-units (pz-size-long i) (pz-size-unit i))))
+  (return (pz-to-units (pz-size-short i) (pz-size-unit i))))
+
+(defn ^:pub ^I32 pz-height [^I32 i ^I32 landscape]
+  (if (== landscape 1)
+    (return (pz-to-units (pz-size-short i) (pz-size-unit i))))
+  (return (pz-to-units (pz-size-long i) (pz-size-unit i))))
+
+;; ------------------------------------------------------------ the names
+
+(defn ^I32 pz-fold [^I32 c]
+  (if (>= c 65)
+    (if (<= c 90)
+      (return (+ c 32))))
+  (return c))
+
+(defn ^:pub ^I32 pz-name-size [^I32 i]
+  (if (< i 5) (return 2))
+  (if (< i 7) (return 6))
+  (if (== i 7) (return 6))
+  (if (== i 8) (return 5))
+  (return 6))
+
+(defn ^:pub ^I32 pz-name-byte [^I32 i ^I32 k]
+  (comment "The ten media names, spelled out in lower case because kin has")
+  (comment "no string literal and a keyword is ASCII case-insensitive.")
+  (if (< i 5)
+    (do (if (== k 0)
+          (do (if (< i 3) (return 97))
+              (return 98)))
+        (if (== i 0) (return 53))
+        (if (== i 1) (return 52))
+        (if (== i 2) (return 51))
+        (if (== i 3) (return 53))
+        (return 52)))
+  (if (< i 7)
+    (do (if (== k 0) (return 106))
+        (if (== k 1) (return 105))
+        (if (== k 2) (return 115))
+        (if (== k 3) (return 45))
+        (if (== k 4) (return 98))
+        (if (== i 5) (return 53))
+        (return 52)))
+  (if (== i 7)
+    (do (if (== k 0) (return 108))
+        (if (== k 1) (return 101))
+        (if (== k 2) (return 116))
+        (if (== k 3) (return 116))
+        (if (== k 4) (return 101))
+        (return 114)))
+  (if (== i 8)
+    (do (if (== k 0) (return 108))
+        (if (== k 1) (return 101))
+        (if (== k 2) (return 103))
+        (if (== k 3) (return 97))
+        (return 108)))
+  (if (== k 0) (return 108))
+  (if (== k 1) (return 101))
+  (if (== k 2) (return 100))
+  (if (== k 3) (return 103))
+  (if (== k 4) (return 101))
+  (return 114))
+
+(defn ^:pub ^I32 pz-name-index [^Blob b ^I32 from ^I32 to]
+  (comment "Which named size a range of source spells, or -1. Decoded and")
+  (comment "folded, because `\\41 4` is `A4` and `A4` is `a4`.")
+  (let [^:mut ^I32 i 0]
+    (while (< i (pz-sizes))
+      (do (let [^I32 size (pz-name-size i)
+                ^:mut ^I32 j from
+                ^:mut ^I32 k 0
+                ^:mut ^I32 ok 1]
+            (while (< j to)
+              (do (if (>= k size)
+                    (set ok 0))
+                  (if (== ok 1)
+                    (if (!= (pz-fold (name-cp b j to)) (pz-name-byte i k))
+                      (set ok 0)))
+                  (set j (name-next b j to))
+                  (set k (+ k 1))))
+            (if (!= k size)
+              (set ok 0))
+            (if (== ok 1)
+              (return i)))
+          (set i (+ i 1))))
+    (return -1)))
+
+;; ------------------------------------------------------- the page box
+;;
+;; §3's ladder is CSS 2.1 §10.3.3's, with one rung replaced. `out` is four
+;; cells: the two margins, the used size, and THE CONTAINING BLOCK IT WAS
+;; RESOLVED AGAINST -- which is an output and not only an input, because the
+;; over-constrained case moves it.
+
+(defn ^:pub ^I32 pz-margin-start [^Cells out] (return (cells-at out 0)))
+(defn ^:pub ^I32 pz-used-size [^Cells out] (return (cells-at out 1)))
+(defn ^:pub ^I32 pz-margin-end [^Cells out] (return (cells-at out 2)))
+(defn ^:pub ^I32 pz-block [^Cells out] (return (cells-at out 3)))
+
+(defn ^:pub ^I32 pz-resolve [^I32 avail ^I32 bstart ^I32 pstart ^I32 pend
+                             ^I32 bend ^I32 size ^I32 mstart ^I32 mend
+                             ^:mut ^Cells out]
+  (comment "One axis of the page box against its containing block.")
+  (let [^I32 frame (+ (+ bstart pstart) (+ pend bend))
+        ^:mut ^I32 h size
+        ^:mut ^I32 ms mstart
+        ^:mut ^I32 me mend
+        ^:mut ^I32 block avail]
+    (comment "§10.3.3's first rung: a box that already overflows has its")
+    (comment "auto margins treated as zero.")
+    (if (!= h (pz-auto))
+      (do (let [^:mut ^I32 known (+ frame h)]
+            (if (!= ms (pz-auto))
+              (set known (+ known ms)))
+            (if (!= me (pz-auto))
+              (set known (+ known me)))
+            (if (> known block)
+              (do (if (== ms (pz-auto))
+                    (set ms 0))
+                  (if (== me (pz-auto))
+                    (set me 0)))))))
+    (comment "AND THE RUNG THAT IS NOT §10.3.3'S. An element loses a")
+    (comment "margin here; a page grows its sheet instead.")
+    (if (!= h (pz-auto))
+      (if (!= ms (pz-auto))
+        (if (!= me (pz-auto))
+          (set block (+ (+ frame h) (+ ms me))))))
+    (let [^:mut ^I32 autos 0]
+      (if (== h (pz-auto))
+        (set autos (+ autos 1)))
+      (if (== ms (pz-auto))
+        (set autos (+ autos 1)))
+      (if (== me (pz-auto))
+        (set autos (+ autos 1)))
+      (if (== autos 1)
+        (do (if (== h (pz-auto))
+              (set h (- (- block frame) (+ ms me))))
+            (if (== ms (pz-auto))
+              (set ms (- (- block frame) (+ h me))))
+            (if (== me (pz-auto))
+              (set me (- (- block frame) (+ h ms))))))
+      (if (> autos 1)
+        (if (== h (pz-auto))
+          (do (if (== ms (pz-auto))
+                (set ms 0))
+              (if (== me (pz-auto))
+                (set me 0))
+              (set h (- (- block frame) (+ ms me))))
+          (do (let [^I32 rest (- (- block frame) h)]
+                (set ms (quot rest 2))
+                (set me (- rest (quot rest 2))))))))
+    (cells-drop out 0)
+    (cells-push out ms)
+    (cells-push out h)
+    (cells-push out me)
+    (cells-push out block))
+  (return 0))
+
+(defn ^:pub ^I32 pz-area-start [^Cells out ^I32 bstart ^I32 pstart]
+  (comment "Where the page area begins, measured from the page box's own")
+  (comment "edge: past the margin, the border and the padding. §3: `the")
+  (comment "CONTENT AREA of a page box is called the page area`.")
+  (return (+ (pz-margin-start out) (+ bstart pstart))))
+
+;; ------------------------------------------------------------- the probe
+
+(defn ^:pub ^I32 probe [^Blob b ^:mut ^Cells out]
+  (comment "Through the identity gate: the whole table both ways round,")
+  (comment "the name spelling byte by byte, the scan over every range of")
+  (comment "the blob the gate happens to hand it, and the ladder.")
+  (comment "")
+  (comment "THE SPELLING IS ACCUMULATED AND NOT ONLY THE LOOKUP, because")
+  (comment "a lookup only proves the names the blob contains -- and the")
+  (comment "blob is a page selector rather than a list of paper sizes.")
+  (let [^:mut ^I32 acc 7411
+        ^:mut ^I32 i 0]
+    (while (< i (pz-sizes))
+      (do (set acc (+ (* acc 31) (+ (pz-size-unit i) 1)))
+          (set acc (+ (* acc 31) (+ (pz-size-short i) 1)))
+          (set acc (+ (* acc 31) (+ (pz-size-long i) 1)))
+          (set acc (+ (* acc 31) (+ (pz-width i 0) 1)))
+          (set acc (+ (* acc 31) (+ (pz-height i 0) 1)))
+          (set acc (+ (* acc 31) (+ (pz-width i 1) 1)))
+          (set acc (+ (* acc 31) (+ (pz-height i 1) 1)))
+          (set acc (+ (* acc 31) (+ (pz-name-size i) 1)))
+          (let [^:mut ^I32 k 0]
+            (while (< k (pz-name-size i))
+              (do (set acc (+ (* acc 31) (+ (pz-name-byte i k) 1)))
+                  (set k (+ k 1)))))
+          (set i (+ i 1))))
+    (set acc (+ (* acc 31) (+ (pz-width -1 0) 1)))
+    (set acc (+ (* acc 31) (+ (pz-height (pz-sizes) 0) 1)))
+    (comment "The scan over every range of the blob, which pins the")
+    (comment "decoder and the fold as well as the table.")
+    (let [^I32 n (blob-len b)
+          ^:mut ^I32 from 0]
+      (while (< from n)
+        (do (let [^:mut ^I32 to from]
+              (while (<= to n)
+                (do (set acc (+ (* acc 31)
+                                (+ (pz-name-index b from to) 1)))
+                    (set to (+ to 1)))))
+            (set from (+ from 1)))))
+    (comment "And the ladder, over every shape it has: everything auto, a")
+    (comment "fixed size centred, one auto margin, the over-constrained")
+    (comment "case that moves the containing block, and an overflow that")
+    (comment "zeroes the margins and then over-constrains.")
+    (let [^:mut ^I32 c 0]
+      (while (< c 8)
+        (do (let [^:mut ^I32 avail 1000
+                  ^:mut ^I32 size (pz-auto)
+                  ^:mut ^I32 ms (pz-auto)
+                  ^:mut ^I32 me (pz-auto)]
+              (if (== c 1)
+                (set size 400))
+              (if (== c 2)
+                (do (set size 400) (set ms 100)))
+              (if (== c 3)
+                (do (set size 400) (set ms 100) (set me 200)))
+              (if (== c 4)
+                (do (set avail 500) (set size 400) (set ms 100)
+                    (set me 200)))
+              (if (== c 5)
+                (do (set avail 300) (set size 400)))
+              (if (== c 6)
+                (set ms 50))
+              (if (== c 7)
+                (do (set avail 50797) (set ms 640) (set me 640)))
+              (pz-resolve avail 10 20 30 40 size ms me out)
+              (set acc (+ (* acc 31) (+ (pz-margin-start out) 1)))
+              (set acc (+ (* acc 31) (+ (pz-used-size out) 1)))
+              (set acc (+ (* acc 31) (+ (pz-margin-end out) 1)))
+              (set acc (+ (* acc 31) (+ (pz-block out) 1)))
+              (set acc (+ (* acc 31) (+ (pz-area-start out 10 20) 1))))
+            (set c (+ c 1)))))
+    (set acc (+ (* acc 31) (+ (pz-to-units 210 0) 1)))
+    (set acc (+ (* acc 31) (+ (pz-to-units 85 1) 1)))
+    (set acc (+ (* acc 31) (+ (pz-sizes) 1)))
+    (set acc (+ (* acc 31) (+ (pz-auto) 1)))
+    (return acc)))
