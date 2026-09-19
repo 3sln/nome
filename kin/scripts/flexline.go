@@ -324,7 +324,83 @@ func main() {
 		pass++
 	}
 
-	fmt.Printf("  %d flex lines\n", len(rows))
+	// ------------------------------------------------- collecting into lines
+	//
+	// 9.3 step 5, which comes before everything above. The fill is
+	// `nome.fragmentainer`'s and the specification is what joins them -- its
+	// parenthesis points at 10 for the forced breaks -- so what this checks
+	// is the two things flex adds: `nowrap` takes everything, and the
+	// comparison is `would not fit` rather than `would fill`.
+	collected, err := readLines(filepath.Join(repo, "test", "flex",
+		"lines.txt"))
+	if err != nil {
+		fmt.Printf("  FAIL %v\n", err)
+		os.Exit(1)
+	}
+	for _, c := range collected {
+		cells, out := port.NewCells(), port.NewCells()
+		for _, it := range c.items {
+			port.CellsPush(cells, it.size)
+			port.CellsPush(cells, it.brk)
+		}
+		n := flexline.FxCollect(cells, c.single, c.room, out)
+		var got []string
+		for i := int32(0); i < n; i++ {
+			got = append(got, fmt.Sprintf("%d/%d/%d",
+				port.CellsAt(out, i*3), port.CellsAt(out, i*3+1),
+				port.CellsAt(out, i*3+2)))
+		}
+		if strings.Join(got, " ") != strings.Join(c.want, " ") {
+			note(fmt.Sprintf("%s (line %d): %s, the corpus says %s", c.name,
+				c.line, strings.Join(got, " "), strings.Join(c.want, " ")))
+			continue
+		}
+
+		// EVERY ITEM ON EXACTLY ONE LINE, and every line with something on
+		// it unless there is nothing at all
+		at, bad := int32(0), ""
+		for i := int32(0); i < n; i++ {
+			if port.CellsAt(out, i*3) != at {
+				bad = fmt.Sprintf("line %d starts at %d and %d items are "+
+					"done", i, port.CellsAt(out, i*3), at)
+				break
+			}
+			count := port.CellsAt(out, i*3+1)
+			if count == 0 && len(c.items) > 0 {
+				bad = fmt.Sprintf("line %d is empty", i)
+				break
+			}
+			var span int32
+			for k := int32(0); k < count; k++ {
+				span += c.items[at+k].size
+			}
+			if span != port.CellsAt(out, i*3+2) {
+				bad = fmt.Sprintf("line %d says %d and its items come to %d",
+					i, port.CellsAt(out, i*3+2), span)
+				break
+			}
+			at += count
+		}
+		if bad == "" && at != int32(len(c.items)) {
+			bad = fmt.Sprintf("%d items of %d collected", at, len(c.items))
+		}
+		// AND `nowrap` IS ALWAYS ONE LINE
+		if bad == "" && c.single == flexline.FxSingleLine() && n != 1 {
+			bad = fmt.Sprintf("a single-line container came out %d lines", n)
+		}
+		if bad != "" {
+			note(fmt.Sprintf("%s (line %d): %s", c.name, c.line, bad))
+		} else {
+			pass++
+		}
+	}
+
+	fmt.Printf("  %d flex lines, %d containers collected\n", len(rows),
+		len(collected))
+	if len(collected) < 8 {
+		fmt.Printf("  FAIL only %d containers\n", len(collected))
+		fail++
+	}
 	if len(rows) < 10 {
 		fmt.Printf("  FAIL only %d lines\n", len(rows))
 		fail++
@@ -338,4 +414,78 @@ func main() {
 	if fail > 0 {
 		os.Exit(1)
 	}
+}
+
+type collectItem struct{ size, brk int32 }
+
+type collectRow struct {
+	name   string
+	line   int
+	single int32
+	room   int32
+	items  []collectItem
+	want   []string
+}
+
+func readLines(path string) ([]collectRow, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	var out []collectRow
+	name := ""
+	sc := bufio.NewScanner(f)
+	for n := 1; sc.Scan(); n++ {
+		s := strings.TrimSpace(sc.Text())
+		if s == "" {
+			continue
+		}
+		if strings.HasPrefix(s, "#") {
+			name = strings.TrimSpace(strings.TrimPrefix(s, "#"))
+			continue
+		}
+		fs := strings.Fields(s)
+		fail := func(e string) error {
+			return fmt.Errorf("%s:%d: %s", path, n, e)
+		}
+		switch fs[0] {
+		case "collect":
+			var single int32
+			switch fs[1] {
+			case "single":
+				single = flexline.FxSingleLine()
+			case "wrap":
+				single = flexline.FxMultiLine()
+			default:
+				return nil, fail(fs[1] + " is not single or wrap")
+			}
+			room, err := strconv.Atoi(fs[2])
+			if err != nil {
+				return nil, fail(err.Error())
+			}
+			out = append(out, collectRow{name: name, line: n, single: single,
+				room: int32(room)})
+		case "it":
+			v, err := strconv.Atoi(fs[1])
+			if err != nil {
+				return nil, fail(err.Error())
+			}
+			b := int32(0)
+			if len(fs) > 2 {
+				if fs[2] != "break" {
+					return nil, fail(fs[2] + " is not `break`")
+				}
+				b = 1
+			}
+			r := &out[len(out)-1]
+			r.items = append(r.items, collectItem{int32(v), b})
+		case "->":
+			r := &out[len(out)-1]
+			r.want = append(r.want, fs[1:]...)
+		default:
+			return nil, fail(fs[0] + " is not collect, it or ->")
+		}
+	}
+	return out, sc.Err()
 }

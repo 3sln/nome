@@ -17,7 +17,7 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/nome-flexline.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
 ./kin/scripts/emit > /dev/null
-for m in flexline cells limits; do
+for m in flexline fragmentainer cells limits; do
   mkdir -p "$work/$m"
   cp "gen/go/$m/$m.go" "$work/$m/"
 done

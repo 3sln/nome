@@ -23,6 +23,7 @@
   (:require [nome.lang :refer [I32 Cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop
                                cells-set]]
+            [nome.fragmentainer :refer [fg-fill fg-span fg-block-count]]
             [kin.lang :refer [defn return let set while if comment do
                               + - * < > <= >= == != quot]]))
 
@@ -256,6 +257,67 @@
                           (set k (+ k 1))))))))))))
   (return 0))
 
+
+;; ------------------------------------------------- collecting into lines
+;;
+;; §9.3 step 5, which comes before everything above: the items have to be in
+;; a line before a line's free space means anything.
+;;
+;;   If the flex container is SINGLE-LINE, collect all the flex items into a
+;;   single flex line.
+;;
+;;   Otherwise, starting from the first uncollected item, collect consecutive
+;;   items one by one until the first time that the next collected item would
+;;   not fit into the flex container's inner main size (OR UNTIL A FORCED
+;;   BREAK IS ENCOUNTERED, see §10 Fragmenting Flex Layout). If the very
+;;   first uncollected item wouldn't fit, collect just it into the line.
+;;
+;; WHICH IS `nome.fragmentainer`'s FILL, and the specification is what says
+;; so: the parenthesis points at §10 for the forced breaks, so line
+;; collection and fragmentation are joined in the source and not only in this
+;; implementation. Greedy, atomic items, at least one a line, and a forced
+;; break ends one -- written once there and used here.
+;;
+;; THE COMPARISON IS `WOULD NOT FIT` AND NOT `WOULD FILL`, which the
+;; specification spends a note on: `the collect as many line will collect
+;; ZERO-SIZED flex items onto the end of the previous line even if the last
+;; non-zero item exactly filled up the line`. An item of no size fits in no
+;; space, and `fg-fit`'s `used + h > room` says that without a special case.
+;;
+;; AND AN ITEM'S SIZE CAN BE NEGATIVE -- the specification notes it in
+;; parentheses -- because an outer hypothetical main size includes margins
+;; and a margin may be negative. Nothing here treats a size as a magnitude,
+;; so a negative one simply leaves more room for the next item, which is what
+;; a negative margin is for.
+
+(defn ^:pub ^I32 fx-single-line []
+  (comment "`flex-wrap: nowrap`, which is the initial value.")
+  (return 1))
+
+(defn ^:pub ^I32 fx-multi-line []
+  (comment "`wrap` and `wrap-reverse`. The difference between those two is")
+  (comment "the ORDER OF THE LINES in the cross axis and not which items")
+  (comment "are on them, so it is the cross axis's business and not this")
+  (comment "function's.")
+  (return 0))
+
+(defn ^:pub ^I32 fx-collect [^Cells items ^I32 single ^I32 room
+                             ^:mut ^Cells out]
+  (comment "Collect the items into lines, into `out` -- three cells a line,")
+  (comment "as `fg-fill` leaves them: the item it starts at, how many it")
+  (comment "takes, and their outer hypothetical main sizes between them.")
+  (comment "")
+  (comment "`items` is two cells each: the outer hypothetical main size,")
+  (comment "and whether a forced break falls before this item.")
+  (cells-drop out 0)
+  (if (== single (fx-single-line))
+    (let [^I32 n (fg-block-count items)]
+      (do (cells-push out 0)
+          (cells-push out n)
+          (cells-push out (fg-span items 0 n))
+          (return 1))))
+  (return (fg-fill items room room out)))
+
 ;; ------------------------------------------------------------- the probe
 
 (defn ^I32 fx-push [^:mut ^Cells items ^I32 base ^I32 hyp ^I32 grow
@@ -290,4 +352,39 @@
                   (set acc (+ (* acc 31) (+ (cells-at frozen i) 1)))
                   (set i (+ i 1)))))
           (set inner (+ inner 100))))
+    ;; and 9.3's collection: every wrapping mode over every room, with a
+    ;; zero-sized item after one that exactly fills the line, a negative
+    ;; size, and a forced break
+    (let [^:mut ^I32 single 0]
+      (while (<= single 1)
+        (do (let [^:mut ^I32 room 0]
+              (while (<= room 200)
+                (do (cells-drop items 0)
+                    (cells-push items 60) (cells-push items 0)
+                    (cells-push items 40) (cells-push items 0)
+                    (cells-push items 0) (cells-push items 0)
+                    (cells-push items -20) (cells-push items 0)
+                    (cells-push items 50) (cells-push items 1)
+                    (cells-push items 30) (cells-push items 0)
+                    (set acc (+ (* acc 31)
+                                (+ (fx-collect items single room target) 1)))
+                    (let [^I32 lines (quot (cells-len target) 3)
+                          ^:mut ^I32 k 0]
+                      (while (< k lines)
+                        (do (set acc (+ (* acc 31)
+                                        (+ (cells-at target (* k 3)) 1)))
+                            (set acc (+ (* acc 31)
+                                        (+ (cells-at target (+ (* k 3) 1))
+                                           1)))
+                            (set acc (+ (* acc 31)
+                                        (+ (cells-at target (+ (* k 3) 2))
+                                           1)))
+                            (set k (+ k 1)))))
+                    (set room (+ room 27)))))
+            (set single (+ single 1)))))
+    (cells-drop items 0)
+    (set acc (+ (* acc 31) (+ (fx-collect items 0 100 target) 1)))
+    (set acc (+ (* acc 31) (+ (fx-collect items 1 100 target) 1)))
+    (set acc (+ (* acc 31) (+ (fx-single-line) 1)))
+    (set acc (+ (* acc 31) (+ (fx-multi-line) 1)))
     (return acc)))

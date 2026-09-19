@@ -3,6 +3,7 @@
 
 package nome;
 
+
 public final class Flexline {
     public static int fxCount(nome.Port.Cells items) {
         return nome.Port.cellsLen(items) / 7;
@@ -242,6 +243,34 @@ public final class Flexline {
         }
         return 0;
     }
+    public static int fxSingleLine() {
+        // `flex-wrap: nowrap`, which is the initial value.
+        return 1;
+    }
+    public static int fxMultiLine() {
+        // `wrap` and `wrap-reverse`. The difference between those two is
+        // the ORDER OF THE LINES in the cross axis and not which items
+        // are on them, so it is the cross axis's business and not this
+        // function's.
+        return 0;
+    }
+    public static int fxCollect(nome.Port.Cells items, int single, int room, nome.Port.Cells out) {
+        // Collect the items into lines, into `out` -- three cells a line,
+        // as `fg-fill` leaves them: the item it starts at, how many it
+        // takes, and their outer hypothetical main sizes between them.
+        // 
+        // `items` is two cells each: the outer hypothetical main size,
+        // and whether a forced break falls before this item.
+        nome.Port.cellsDrop(out, 0);
+        if (single == fxSingleLine()) {
+            int n = Fragmentainer.fgBlockCount(items);
+            nome.Port.cellsPush(out, 0);
+            nome.Port.cellsPush(out, n);
+            nome.Port.cellsPush(out, Fragmentainer.fgSpan(items, 0, n));
+            return 1;
+        }
+        return Fragmentainer.fgFill(items, room, room, out);
+    }
     public static int fxPush(nome.Port.Cells items, int base, int hyp, int grow, int shrink, int lo, int hi, int extra) {
         nome.Port.cellsPush(items, base);
         nome.Port.cellsPush(items, hyp);
@@ -278,6 +307,41 @@ public final class Flexline {
             }
             inner += 100;
         }
+        int single = 0;
+        while (single <= 1) {
+            int room = 0;
+            while (room <= 200) {
+                nome.Port.cellsDrop(items, 0);
+                nome.Port.cellsPush(items, 60);
+                nome.Port.cellsPush(items, 0);
+                nome.Port.cellsPush(items, 40);
+                nome.Port.cellsPush(items, 0);
+                nome.Port.cellsPush(items, 0);
+                nome.Port.cellsPush(items, 0);
+                nome.Port.cellsPush(items, -20);
+                nome.Port.cellsPush(items, 0);
+                nome.Port.cellsPush(items, 50);
+                nome.Port.cellsPush(items, 1);
+                nome.Port.cellsPush(items, 30);
+                nome.Port.cellsPush(items, 0);
+                acc = (acc * 31) + (fxCollect(items, single, room, target) + 1);
+                int lines = nome.Port.cellsLen(target) / 3;
+                int k = 0;
+                while (k < lines) {
+                    acc = (acc * 31) + (nome.Port.cellsAt(target, k * 3) + 1);
+                    acc = (acc * 31) + (nome.Port.cellsAt(target, (k * 3) + 1) + 1);
+                    acc = (acc * 31) + (nome.Port.cellsAt(target, (k * 3) + 2) + 1);
+                    k += 1;
+                }
+                room += 27;
+            }
+            single += 1;
+        }
+        nome.Port.cellsDrop(items, 0);
+        acc = (acc * 31) + (fxCollect(items, 0, 100, target) + 1);
+        acc = (acc * 31) + (fxCollect(items, 1, 100, target) + 1);
+        acc = (acc * 31) + (fxSingleLine() + 1);
+        acc = (acc * 31) + (fxMultiLine() + 1);
         return acc;
     }
 }

@@ -215,3 +215,57 @@ Then a sweep of 112,500 input shapes — scrollable and not, replaced and not,
 with a ratio and without, and each of the four optional sizes present and
 absent — checking that the answer is never negative, never exceeds a definite
 maximum main size, and is always zero for a scroll container.
+
+---
+
+# Collecting flex items into lines
+
+css-flexbox-1 §9.3 step 5, which comes before resolving any flexible length:
+the items have to be in a line before a line's free space means anything.
+`bb flexline`.
+
+## It is `nome.fragmentainer`'s fill, and the specification says so
+
+> Otherwise, starting from the first uncollected item, collect consecutive
+> items one by one until the first time that the next collected item would
+> not fit into the flex container's inner main size (**or until a forced
+> break is encountered, see § 10 Fragmenting Flex Layout**). If the very
+> first uncollected item wouldn't fit, collect just it into the line.
+
+Greedy, atomic items, at least one a line, and a forced break ends one — the
+same four rules `fg-fill` was written for, and the parenthesis is the
+specification joining them rather than this implementation doing so.
+
+What flex adds is two things: `nowrap` takes everything onto one line
+however little room there is, and the sizes are outer hypothetical main sizes
+rather than block heights.
+
+## "Would not fit", not "would fill"
+
+> Note that the "collect as many" line will collect **zero-sized flex items
+> onto the end of the previous line even if the last non-zero item exactly
+> "filled up" the line**.
+
+An item of no size fits in no space. `fg-fit`'s `used + h > room` says that
+without a special case — and `>=` would not. The corpus has the note's own
+shape: 60 and 40 exactly filling 100, then two zero-sized items joining them.
+
+## An item's size can be negative
+
+The specification notes it in parentheses, because an outer hypothetical main
+size includes margins and a margin may be negative. Nothing in the fill
+treats a size as a magnitude, so a negative one simply leaves more room for
+the next item — which is what a negative margin is for.
+
+## `wrap` and `wrap-reverse` collect the same items
+
+The difference between them is the **order of the lines in the cross axis**,
+not which items are on them. So `fx-collect` takes a single-line flag rather
+than a `flex-wrap` value, and the reversal is the cross axis's business.
+
+## And `nowrap` takes no notice of a forced break
+
+§10's Class A break opportunities are **between** flex lines, and a single
+line has no such gap. The break value propagates outward instead, which is
+`nome.linefrag`'s job — so the two modules agree about a case neither of them
+handles alone.

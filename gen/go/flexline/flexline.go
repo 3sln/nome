@@ -4,6 +4,7 @@
 package flexline
 
 import (
+	"nome/fragmentainer"
 	"nome/port"
 )
 
@@ -260,6 +261,37 @@ func FxResolve(items *port.Cells, inner int32, target *port.Cells, frozen *port.
 	return 0
 }
 
+func FxSingleLine() int32 {
+	// `flex-wrap: nowrap`, which is the initial value.
+	return 1
+}
+
+func FxMultiLine() int32 {
+	// `wrap` and `wrap-reverse`. The difference between those two is
+	// the ORDER OF THE LINES in the cross axis and not which items
+	// are on them, so it is the cross axis's business and not this
+	// function's.
+	return 0
+}
+
+func FxCollect(items *port.Cells, single int32, room int32, out *port.Cells) int32 {
+	// Collect the items into lines, into `out` -- three cells a line,
+	// as `fg-fill` leaves them: the item it starts at, how many it
+	// takes, and their outer hypothetical main sizes between them.
+	//
+	// `items` is two cells each: the outer hypothetical main size,
+	// and whether a forced break falls before this item.
+	port.CellsDrop(out, 0)
+	if single == FxSingleLine() {
+		var n int32 = fragmentainer.FgBlockCount(items)
+		port.CellsPush(out, 0)
+		port.CellsPush(out, n)
+		port.CellsPush(out, fragmentainer.FgSpan(items, 0, n))
+		return 1
+	}
+	return fragmentainer.FgFill(items, room, room, out)
+}
+
 func fxPush(items *port.Cells, base int32, hyp int32, grow int32, shrink int32, lo int32, hi int32, extra int32) int32 {
 	port.CellsPush(items, base)
 	port.CellsPush(items, hyp)
@@ -297,5 +329,40 @@ func Probe(items *port.Cells, target *port.Cells, frozen *port.Cells, viol *port
 		}
 		inner += 100
 	}
+	var single int32 = 0
+	for single <= 1 {
+		var room int32 = 0
+		for room <= 200 {
+			port.CellsDrop(items, 0)
+			port.CellsPush(items, 60)
+			port.CellsPush(items, 0)
+			port.CellsPush(items, 40)
+			port.CellsPush(items, 0)
+			port.CellsPush(items, 0)
+			port.CellsPush(items, 0)
+			port.CellsPush(items, -20)
+			port.CellsPush(items, 0)
+			port.CellsPush(items, 50)
+			port.CellsPush(items, 1)
+			port.CellsPush(items, 30)
+			port.CellsPush(items, 0)
+			acc = (acc * 31) + (FxCollect(items, single, room, target) + 1)
+			var lines int32 = port.CellsLen(target) / 3
+			var k int32 = 0
+			for k < lines {
+				acc = (acc * 31) + (port.CellsAt(target, k*3) + 1)
+				acc = (acc * 31) + (port.CellsAt(target, (k*3)+1) + 1)
+				acc = (acc * 31) + (port.CellsAt(target, (k*3)+2) + 1)
+				k += 1
+			}
+			room += 27
+		}
+		single += 1
+	}
+	port.CellsDrop(items, 0)
+	acc = (acc * 31) + (FxCollect(items, 0, 100, target) + 1)
+	acc = (acc * 31) + (FxCollect(items, 1, 100, target) + 1)
+	acc = (acc * 31) + (FxSingleLine() + 1)
+	acc = (acc * 31) + (FxMultiLine() + 1)
 	return acc
 }

@@ -1,0 +1,73 @@
+# Collecting flex items into flex lines -- css-flexbox-1 9.3 step 5, which
+# comes before resolving any flexible length: the items have to be in a line
+# before a line's free space means anything.
+#
+#   collect single|wrap <the container's inner main size>
+#   it      <outer hypothetical main size> [break]
+#   ->      <start>/<items>/<their sizes together> …
+
+# `nowrap` puts everything on one line, however little room there is
+collect single 100
+it 40
+it 40
+it 40
+-> 0/3/120
+
+# and `wrap` collects until the next item would not fit
+collect wrap 100
+it 40
+it 40
+it 40
+-> 0/2/80 2/1/40
+
+# `If the very first uncollected item wouldn't fit, collect just it into the
+# line` -- so a line always takes something and the loop always advances
+collect wrap 30
+it 40
+it 10
+-> 0/1/40 1/1/10
+
+# THE SPECIFICATION'S OWN NOTE: `the collect as many line will collect
+# ZERO-SIZED flex items onto the end of the previous line even if the last
+# non-zero item exactly filled up the line`. An item of no size fits in no
+# space, which is what `would not fit` means and what `would fill` would not.
+collect wrap 100
+it 60
+it 40
+it 0
+it 0
+it 10
+-> 0/4/100 4/1/10
+
+# a forced break ends a line, which 9.3 points at 10 for
+collect wrap 1000
+it 10
+it 10 break
+it 10
+-> 0/1/10 1/2/20
+
+# AN ITEM'S SIZE CAN BE NEGATIVE -- an outer hypothetical main size includes
+# margins and a margin may be negative -- and a negative one leaves more room
+# for the next item, which is what a negative margin is for
+collect wrap 100
+it 60
+it -20
+it 50
+it 20
+-> 0/3/90 3/1/20
+
+# a container with no items still has a line
+collect wrap 100
+-> 0/0/0
+
+collect single 100
+-> 0/0/0
+
+# and `nowrap` takes no notice of a forced break, because 10's Class A break
+# opportunities are BETWEEN lines and a single line has no such gap; the
+# value propagates outward instead
+collect single 100
+it 10
+it 10 break
+it 10
+-> 0/3/30
