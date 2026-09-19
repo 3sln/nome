@@ -236,3 +236,126 @@ the table width they are relative to, which is the answer. **Row heights**,
 which is §17.5.3 and the other axis. And `border-collapse`, which is P4.6:
 everything here is the separated border model, where the spacing is a number
 the caller passes.
+
+---
+
+# Border conflict resolution
+
+Which border wins where two cells meet. P4.6, `bb tableborder`.
+
+## One border, six opinions
+
+In the collapsing border model there is **one** border at each edge, and up
+to six elements may have set it: the two cells, their rows, their row groups,
+their columns, their column groups and the table. So the model is not "draw
+both borders" — it is "decide which border this is".
+
+> The rule of thumb is that at each edge the most "eye catching" border style
+> is chosen, except that any occurrence of the style 'hidden' unconditionally
+> turns the border off.
+
+## The four rules are one comparison, and the style codes are the rules
+
+`hidden` above everything, `none` below everything, and between them the
+specification's own list read from the top:
+
+> …styles are preferred in this order: 'double', 'solid', 'dashed',
+> 'dotted', 'ridge', 'outset', 'groove', and the lowest: 'inset'.
+
+Numbering the styles in that order — `none` 0, `inset` 1 … `double` 8,
+`hidden` 9 — makes rules 2 and 3 the same `>` and leaves rule 1 as the only
+special case. Nothing about the numbering is a choice; it is the list.
+
+What remains is rule 4, which reads as though it were about colour:
+
+> If border styles differ only in color, then a style set on a cell wins over
+> one on a row, which wins over a row group, column, column group and,
+> lastly, table.
+
+"Differ only in color" means "everything the earlier rules compare is equal",
+and colour is not modelled here at all — the winning *element* is the answer,
+and its colour comes with it. So rule 4 is implemented as what it does:
+nearest element first, then further up, then further toward the start.
+
+## The direction appears exactly once
+
+> …the one further to the left (if the table's 'direction' is 'ltr'; right,
+> if it is 'rtl') and further to the top wins.
+
+That is the only place in the whole algorithm where the writing direction
+appears, and it appears because the rule is about which element came *first*,
+not about which side of the page it is on.
+
+Two elements of the same kind meeting at one edge can differ in only one
+coordinate — two cells at a vertical edge differ in column, two rows at a
+horizontal edge differ in row — so whether the row or the column is compared
+first is unobservable. Row first, here, because the sentence has to be read
+in some order and a tie the corpus cannot show is not a decision worth
+inventing.
+
+## Two hidden borders, and two none borders, are still ordered
+
+Rules 1 and 2 stop the comparison, and stopping it makes two `hidden`
+candidates — or two `none` candidates — **incomparable**. Nothing is drawn
+either way, so it changes no picture; what it costs is that the resolution
+then depends on the order the candidates arrived in, which the gate noticed
+on the all-`none` case immediately.
+
+So both rules fall through to the rest of the comparison when both sides are
+the same kind. That makes `bc-beats` a **total order**, which is what lets a
+caller gather the six candidates in whatever order the box tree hands them
+over. The gate asserts it from both sides: the winner beats every other
+candidate, no other candidate beats the winner, and reversing and rotating
+the candidate list picks the same border.
+
+## An odd border has no halves
+
+§17.6.2 centres the collapsed border on the grid line, and CSS 2.1 does no
+arithmetic in integers, so an odd width has to give its extra unit to one
+side by decision (SPEC §7). It goes to the **end** side — below a horizontal
+edge, after a vertical one — so that a table's own border, which is the start
+side of its first edge and the end side of its last, is not systematically
+thicker at the top and left than at the bottom and right. The two halves sum
+to the width at every width from 0 to 64, which the gate checks, because a
+border that lost a unit would put every row below it half a pixel out.
+
+## The specification's own examples are the first four cases
+
+The worked example in §17.6.2.1 — a 5px yellow table, a 3px black first
+column, 1px red cells, and two 5px cells in the middle row — decides four
+different edges by four different rules, and all four are in `borders.txt`.
+The hidden example after it is the next two.
+
+## Sixteen mutations, and six that were the gate's fault
+
+Six survived the first pass, in two groups, and neither group was about the
+module.
+
+**Three mutated a constant the harness had copied.** The Go side held its own
+`styles` and `origins` maps with the numbers written out again, so moving
+`solid` down a rank, or swapping `ridge` and `outset`, or letting a row group
+outrank a row, changed the module and left the corpus reading the old
+numbering — a mutation nothing could see. The harness now takes every code
+from the module, which fixes the drift but cannot catch a *swap*, because
+swapping two constants moves the corpus with them. What catches a swap is
+naming the two rankings in the specification's own order and asserting the
+module's codes run strictly down them, which is what the gate does now.
+
+**Three needed a candidate CSS itself would never build**: a `hidden` or a
+`none` carrying a non-zero width. CSS computes the width of both to zero, so
+every corpus case had one — and rule 2, and the two guards in
+`bc-used-width`, were all invisible behind that. The module says in as many
+words that it does not depend on the caller having zeroed them, so the corpus
+has to contain what the module claims to survive. The last three cases in
+`borders.txt` are those, and the first is the trap the specification flags
+itself: "note that 'none' is the default value for the border style", so
+`border-width: 10px` alone is a **wide none**, and an implementation
+comparing only widths draws it.
+
+## What is not here
+
+The **geometry** of the collapsed model beyond halving — that a table in this
+model has no padding, and that its width includes half its own border — which
+belongs with the table box rather than with the edge. And `empty-cells`,
+which is about whether a cell's borders are drawn at all and not about which
+border wins.

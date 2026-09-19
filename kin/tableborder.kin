@@ -1,0 +1,263 @@
+;; P4.6: which border wins where two cells meet.
+;;
+;; CSS 2.1 §17.6.2.1, vendored at `test/tables/css2-tables.html`. In the
+;; collapsing border model there is ONE border at each edge and up to six
+;; elements with an opinion about it -- the two cells, their rows, their row
+;; groups, their columns, their column groups and the table -- so the model
+;; is not `draw both borders`, it is `decide which border this is`.
+;;
+;;   The rule of thumb is that at each edge the most "eye catching" border
+;;   style is chosen, except that any occurrence of the style 'hidden'
+;;   unconditionally turns the border off.
+;;
+;; THE FOUR RULES ARE ONE COMPARISON. `hidden` above everything and `none`
+;; below everything; between them the wider border wins; at equal widths the
+;; more eye-catching style wins, in the order the specification lists; and
+;; where those are equal, the element closest to the cell wins, then the one
+;; further up and further toward the start.
+;;
+;; So the style codes below are RANKED, and rules 2 and 3 are then the same
+;; `>`. Nothing about the order is arbitrary: it is the specification's list
+;; read from the top, with `none` under it and `hidden` over it.
+(ns nome.tableborder
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.port :refer [cells-len cells-at cells-push cells-drop]]
+            [kin.lang :refer [defn return let set while if comment do
+                              + - * < > <= >= == != quot]]))
+
+;; The styles, least eye-catching first. `none` is under all of them and
+;; `hidden` over all of them, which is rules 2 and 1 written as numbers.
+(defn ^:pub ^I32 bc-none [] (return 0))
+(defn ^:pub ^I32 bc-inset [] (return 1))
+(defn ^:pub ^I32 bc-groove [] (return 2))
+(defn ^:pub ^I32 bc-outset [] (return 3))
+(defn ^:pub ^I32 bc-ridge [] (return 4))
+(defn ^:pub ^I32 bc-dotted [] (return 5))
+(defn ^:pub ^I32 bc-dashed [] (return 6))
+(defn ^:pub ^I32 bc-solid [] (return 7))
+(defn ^:pub ^I32 bc-double [] (return 8))
+(defn ^:pub ^I32 bc-hidden [] (return 9))
+
+;; And the elements the border may have been set on, furthest from the edge
+;; first: `a style set on a cell wins over one on a row, which wins over a
+;; row group, column, column group and, lastly, table`.
+(defn ^:pub ^I32 bc-at-table [] (return 0))
+(defn ^:pub ^I32 bc-at-colgroup [] (return 1))
+(defn ^:pub ^I32 bc-at-column [] (return 2))
+(defn ^:pub ^I32 bc-at-rowgroup [] (return 3))
+(defn ^:pub ^I32 bc-at-row [] (return 4))
+(defn ^:pub ^I32 bc-at-cell [] (return 5))
+
+;; A candidate is FIVE CELLS: its style, its width, the kind of element it
+;; was set on, and that element's row and column in the table grid.
+
+(defn ^:pub ^I32 bc-count [^Cells cells]
+  (return (quot (cells-len cells) 5)))
+
+(defn ^:pub ^I32 bc-style [^Cells cells ^I32 i]
+  (return (cells-at cells (* i 5))))
+
+(defn ^:pub ^I32 bc-width [^Cells cells ^I32 i]
+  (return (cells-at cells (+ (* i 5) 1))))
+
+(defn ^:pub ^I32 bc-origin [^Cells cells ^I32 i]
+  (return (cells-at cells (+ (* i 5) 2))))
+
+(defn ^:pub ^I32 bc-row [^Cells cells ^I32 i]
+  (return (cells-at cells (+ (* i 5) 3))))
+
+(defn ^:pub ^I32 bc-column [^Cells cells ^I32 i]
+  (return (cells-at cells (+ (* i 5) 4))))
+
+(defn ^:pub ^I32 bc-beats [^Cells cells ^I32 a ^I32 b ^I32 ltr]
+  (comment "Does candidate `a` win over candidate `b`?")
+  (comment "")
+  (comment "The four rules in order, and the order is the specification's.")
+  (comment "`ltr` is the table's direction: 1 for left-to-right, where the")
+  (comment "element further to the LEFT wins, and 0 for right-to-left,")
+  (comment "where it is the one further to the right. That is the only")
+  (comment "place in the whole algorithm where the writing direction")
+  (comment "appears, and it appears because the rule is about which element")
+  (comment "came first and not about which side of the page it is on.")
+  (let [^I32 sa (bc-style cells a)
+        ^I32 sb (bc-style cells b)]
+    ;; 1. hidden turns the border off, whatever it is up against -- and
+    ;;    TWO hidden borders fall through to the rest of the comparison
+    ;;    rather than stopping here. Nothing is drawn either way, so it
+    ;;    changes no picture; what it buys is that `bc-beats` is a TOTAL
+    ;;    order, and a resolution that leaves two candidates incomparable
+    ;;    would depend on the order they arrived in.
+    (if (== sa (bc-hidden))
+      (if (!= sb (bc-hidden))
+        (return 1)))
+    (if (== sb (bc-hidden))
+      (if (!= sa (bc-hidden))
+        (return 0)))
+    ;; 2. and none loses to anything that is not none, whatever its width --
+    ;;    with the same reservation, since `all of the elements meeting at
+    ;;    this edge are none` is the ordinary case for most edges of most
+    ;;    tables and the rules below still order them.
+    (if (== sa (bc-none))
+      (if (!= sb (bc-none))
+        (return 0)))
+    (if (== sb (bc-none))
+      (if (!= sa (bc-none))
+        (return 1)))
+    ;; 3. the wider wins, and at equal widths the more eye-catching style
+    (let [^I32 wa (bc-width cells a)
+          ^I32 wb (bc-width cells b)]
+      (if (> wa wb) (return 1))
+      (if (> wb wa) (return 0))
+      (if (> sa sb) (return 1))
+      (if (> sb sa) (return 0)))
+    ;; 4. `if border styles differ only in color` -- which is to say, where
+    ;;    everything above is equal. The element nearest the cell wins, and
+    ;;    then the one further to the top and toward the start.
+    (let [^I32 oa (bc-origin cells a)
+          ^I32 ob (bc-origin cells b)]
+      (if (> oa ob) (return 1))
+      (if (> ob oa) (return 0)))
+    (let [^I32 ra (bc-row cells a)
+          ^I32 rb (bc-row cells b)]
+      (if (< ra rb) (return 1))
+      (if (< rb ra) (return 0)))
+    (let [^I32 ca (bc-column cells a)
+          ^I32 cb (bc-column cells b)]
+      (if (== ltr 1)
+        (do (if (< ca cb) (return 1))
+            (if (< cb ca) (return 0)))
+        (do (if (> ca cb) (return 1))
+            (if (> cb ca) (return 0)))))
+    (return 0)))
+
+(defn ^:pub ^I32 bc-resolve [^Cells cells ^I32 ltr]
+  (comment "Which candidate the edge takes, or -1 where there are none.")
+  (comment "")
+  (comment "A single pass keeping the best so far, which is enough because")
+  (comment "`bc-beats` is a total order: every pair of candidates that are")
+  (comment "not identical in all five fields is decided by one of the four")
+  (comment "rules, and identical candidates are the same border.")
+  (let [^I32 n (bc-count cells)
+        ^:mut ^I32 best -1
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (if (< best 0)
+            (set best i)
+            (if (== (bc-beats cells i best ltr) 1)
+              (set best i)))
+          (set i (+ i 1))))
+    (return best)))
+
+(defn ^:pub ^I32 bc-used-width [^Cells cells ^I32 ltr]
+  (comment "How wide the edge is actually drawn.")
+  (comment "")
+  (comment "Zero where the winner is `hidden` -- which is rule 1's whole")
+  (comment "point -- and zero where it is `none`, whatever width came with")
+  (comment "it, because a border with no style has no width to give. A")
+  (comment "caller that computed the widths as CSS does will have sent a")
+  (comment "zero already; this does not depend on that.")
+  (let [^I32 at (bc-resolve cells ltr)]
+    (if (< at 0)
+      (return 0))
+    (let [^I32 s (bc-style cells at)]
+      (if (== s (bc-hidden))
+        (return 0))
+      (if (== s (bc-none))
+        (return 0))
+      (return (bc-width cells at)))))
+
+(defn ^:pub ^I32 bc-half-start [^I32 w]
+  (comment "The half of a collapsed border that falls on the start side of")
+  (comment "the grid line -- above a horizontal edge, before a vertical")
+  (comment "one.")
+  (comment "")
+  (comment "§17.6.2 centres the border on the grid line and CSS 2.1 does")
+  (comment "not do arithmetic in integers, so an ODD WIDTH HAS NO HALVES")
+  (comment "and the extra unit has to be given to one side by decision")
+  (comment "(SPEC §7). It goes to the END side, so that a table's own")
+  (comment "border -- which is the start side of the first edge and the end")
+  (comment "side of the last -- is not systematically thicker at the top")
+  (comment "and left than at the bottom and right.")
+  (return (quot w 2)))
+
+(defn ^:pub ^I32 bc-half-end [^I32 w]
+  (comment "And the half that falls on the end side, which is the wider of")
+  (comment "the two when the width is odd. The two always sum to the")
+  (comment "width, which is what makes a row of collapsed borders add up.")
+  (return (- w (quot w 2))))
+
+;; ------------------------------------------------------------- the probe
+
+(defn ^:pub ^I32 probe [^:mut ^Cells cells]
+  (comment "Through the identity gate: every pair of the ten styles, at")
+  (comment "three widths and from two different elements, resolved in both")
+  (comment "writing directions -- so rule 1's override, rule 2's floor,")
+  (comment "rule 3's two comparisons and rule 4's three are all in the")
+  (comment "fold, along with the halving.")
+  (let [^:mut ^I32 acc 1501
+        ^:mut ^I32 ltr 0]
+    (while (<= ltr 1)
+      (do (let [^:mut ^I32 sa 0]
+            (while (<= sa 9)
+              (do (let [^:mut ^I32 sb 0]
+                    (while (<= sb 9)
+                      (do (cells-drop cells 0)
+                          (cells-push cells sa) (cells-push cells 3)
+                          (cells-push cells (bc-at-cell))
+                          (cells-push cells 1) (cells-push cells 2)
+                          (cells-push cells sb)
+                          (cells-push cells (+ (* sa 2) 1))
+                          (cells-push cells (bc-at-row))
+                          (cells-push cells 1) (cells-push cells 1)
+                          (cells-push cells (bc-solid))
+                          (cells-push cells 3)
+                          (cells-push cells (bc-at-table))
+                          (cells-push cells 0) (cells-push cells 0)
+                          (set acc (+ (* acc 31)
+                                      (+ (bc-resolve cells ltr) 2)))
+                          (set acc (+ (* acc 31)
+                                      (+ (bc-used-width cells ltr) 1)))
+                          (set acc (+ (* acc 31)
+                                      (+ (bc-beats cells 0 1 ltr) 1)))
+                          (set acc (+ (* acc 31)
+                                      (+ (bc-beats cells 1 0 ltr) 1)))
+                          (set acc (+ (* acc 31)
+                                      (+ (bc-beats cells 2 1 ltr) 1)))
+                          (set sb (+ sb 1)))))
+                  (set sa (+ sa 1)))))
+          (set ltr (+ ltr 1))))
+    (cells-drop cells 0)
+    (set acc (+ (* acc 31) (+ (bc-resolve cells 1) 2)))
+    (set acc (+ (* acc 31) (+ (bc-used-width cells 1) 1)))
+    (set acc (+ (* acc 31) (+ (bc-count cells) 1)))
+    (let [^:mut ^I32 w 0]
+      (while (<= w 16)
+        (do (set acc (+ (* acc 31) (+ (bc-half-start w) 1)))
+            (set acc (+ (* acc 31) (+ (bc-half-end w) 1)))
+            (set w (+ w 1)))))
+    (set acc (+ (* acc 31) (+ (bc-none) 1)))
+    (set acc (+ (* acc 31) (+ (bc-inset) 1)))
+    (set acc (+ (* acc 31) (+ (bc-groove) 1)))
+    (set acc (+ (* acc 31) (+ (bc-outset) 1)))
+    (set acc (+ (* acc 31) (+ (bc-ridge) 1)))
+    (set acc (+ (* acc 31) (+ (bc-dotted) 1)))
+    (set acc (+ (* acc 31) (+ (bc-dashed) 1)))
+    (set acc (+ (* acc 31) (+ (bc-double) 1)))
+    (set acc (+ (* acc 31) (+ (bc-hidden) 1)))
+    (set acc (+ (* acc 31) (+ (bc-at-colgroup) 1)))
+    (set acc (+ (* acc 31) (+ (bc-at-column) 1)))
+    (set acc (+ (* acc 31) (+ (bc-at-rowgroup) 1)))
+    ;; and the readers, over a candidate put back for them -- the arena is
+    ;; empty above, and an accessor reading an empty arena is a question
+    ;; with no answer rather than an answer of zero
+    (cells-push cells (bc-double))
+    (cells-push cells 7)
+    (cells-push cells (bc-at-colgroup))
+    (cells-push cells 3)
+    (cells-push cells 4)
+    (set acc (+ (* acc 31) (+ (bc-style cells 0) 1)))
+    (set acc (+ (* acc 31) (+ (bc-width cells 0) 1)))
+    (set acc (+ (* acc 31) (+ (bc-origin cells 0) 1)))
+    (set acc (+ (* acc 31) (+ (bc-row cells 0) 1)))
+    (set acc (+ (* acc 31) (+ (bc-column cells 0) 1)))
+    (return acc)))

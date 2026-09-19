@@ -1,0 +1,201 @@
+# Border conflict resolution, CSS 2.1 17.6.2.1, worked against the vendored
+# specification in this directory. The first block of cases is the spec's own
+# worked example; the second is its hidden-border example; the rest are the
+# rules one at a time.
+#
+#   edge   <name>                        starts a case
+#   dir    ltr | rtl                      optional, ltr by default
+#   b      <style> <width> <element> <row> <column>
+#   ->     <the winning candidate, by its index from 0>
+#   drawn  <the width actually drawn>
+#
+# Styles: none inset groove outset ridge dotted dashed solid double hidden
+# Elements: table colgroup column rowgroup row cell
+
+# 17.6.2.1's example, the left edge of cell 1: the table's own 5px beats the
+# column's 3px and the cell's 1px
+edge example-left
+b solid 5 table 0 0
+b solid 3 column 0 0
+b solid 1 cell 0 0
+-> 0
+drawn 5
+
+# between cell 1 and cell 2: the first column's 3px black, the widest thing
+# with an opinion, since the second column has none
+edge example-col1-col2
+b solid 3 column 0 0
+b none 0 column 0 1
+b solid 1 cell 0 0
+b solid 1 cell 0 1
+-> 0
+drawn 3
+
+# between cell 5 and cell 6: both 5px, so the more eye-catching style wins
+# and solid beats dashed
+edge example-cell5-cell6
+b dashed 5 cell 1 1
+b solid 5 cell 1 2
+b none 0 column 0 1
+b none 0 column 0 2
+-> 1
+drawn 5
+
+# above cell 5: 5px dashed beats the 1px solid of the cell above it
+edge example-cell2-cell5
+b solid 1 cell 0 1
+b dashed 5 cell 1 1
+b none 0 row 0 0
+b none 0 row 1 0
+-> 1
+drawn 5
+
+# the hidden example: one cell says hidden and the edge is gone, though the
+# cell on the other side says solid
+edge hidden-wins
+b hidden 0 cell 0 0
+b solid 3 cell 0 1
+b solid 3 table 0 0
+-> 0
+drawn 0
+
+# and none loses: the cell beside it says solid and that is what is drawn
+edge none-loses
+b none 0 cell 1 0
+b solid 3 cell 1 1
+-> 1
+drawn 3
+
+# hidden beats a border wider than itself, which is rule 1 and not rule 3
+edge hidden-beats-wider
+b solid 20 cell 0 0
+b hidden 0 row 0 0
+-> 1
+drawn 0
+
+# every element says none, so there is no border
+edge all-none
+b none 0 cell 0 0
+b none 0 cell 0 1
+b none 0 row 0 0
+b none 0 table 0 0
+-> 0
+drawn 0
+
+# a zero-width solid still beats none, because none is lowest whatever the
+# widths are
+edge zero-solid-beats-none
+b none 0 cell 0 0
+b solid 0 cell 0 1
+-> 1
+drawn 0
+
+# the wider wins whatever the styles say
+edge wider-wins
+b dotted 4 cell 0 0
+b double 2 cell 0 1
+-> 0
+drawn 4
+
+# and at equal widths the order is double, solid, dashed, dotted, ridge,
+# outset, groove, inset
+edge style-order-double
+b double 3 cell 0 0
+b solid 3 cell 0 1
+-> 0
+drawn 3
+
+edge style-order-inset-is-lowest
+b inset 3 cell 0 0
+b groove 3 cell 0 1
+-> 1
+drawn 3
+
+edge style-order-ridge-over-outset
+b outset 3 cell 0 0
+b ridge 3 cell 0 1
+-> 1
+drawn 3
+
+# where style and width agree, the element nearest the cell wins
+edge cell-over-row
+b solid 3 row 0 0
+b solid 3 cell 0 0
+-> 1
+drawn 3
+
+edge row-over-rowgroup
+b solid 3 rowgroup 0 0
+b solid 3 row 0 0
+-> 1
+drawn 3
+
+edge rowgroup-over-column
+b solid 3 column 0 0
+b solid 3 rowgroup 0 0
+-> 1
+drawn 3
+
+edge column-over-colgroup
+b solid 3 colgroup 0 0
+b solid 3 column 0 0
+-> 1
+drawn 3
+
+edge colgroup-over-table
+b solid 3 table 0 0
+b solid 3 colgroup 0 0
+-> 1
+drawn 3
+
+# and between two elements of the same kind, the one further to the top
+edge further-up
+b solid 3 cell 2 0
+b solid 3 cell 1 0
+-> 1
+drawn 3
+
+# and then the one further to the left, in a left-to-right table
+edge further-left
+dir ltr
+b solid 3 cell 0 2
+b solid 3 cell 0 1
+-> 1
+drawn 3
+
+# which is the one further to the RIGHT when the table runs right-to-left
+edge further-right
+dir rtl
+b solid 3 cell 0 2
+b solid 3 cell 0 1
+-> 0
+drawn 3
+
+# an edge nobody has an opinion about
+edge nobody
+-> -1
+drawn 0
+
+# A WIDTH WITH NO STYLE IS `none`, which is the trap the specification itself
+# flags -- `but note that none is the default value for the border style` --
+# so a wide none still loses to a narrow solid, and an implementation that
+# compared only widths would draw the wrong border here.
+edge wide-none-loses
+b none 10 cell 0 0
+b solid 1 cell 0 1
+-> 1
+drawn 1
+
+# and a wide hidden turns the edge off rather than drawing itself
+edge wide-hidden-draws-nothing
+b hidden 8 cell 0 0
+b solid 3 cell 0 1
+-> 0
+drawn 0
+
+# a none that wins because nothing else is there is still not drawn
+edge wide-none-alone
+b none 10 cell 0 0
+b none 0 table 0 0
+-> 0
+drawn 0
