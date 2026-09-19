@@ -1,0 +1,102 @@
+# A forced break found deep in a subtree, carried up to where it can happen.
+# css-break-3 3.1.1. Breaks are only allowed BETWEEN SIBLINGS, so a value on
+# a first or last in-flow child has to travel outward until it reaches a gap.
+#
+#   box <parent> <break-before> <break-after> <first?> <last?>
+#       page|column|region|none <flow|reorder> => <effective before> <after>
+#
+# Boxes are in document order, every box after its parent. `first?` and
+# `last?` are 1 where the box is its parent's first or last IN-FLOW child.
+
+# a forced break on a first child travels out to where a break is allowed
+box -1 auto auto 0 0 page flow => auto auto
+box 0 auto auto 1 1 none flow => page auto
+box 1 page auto 1 1 none flow => page auto
+
+# and a break-after on a last child, the same way
+box -1 auto auto 0 0 page flow => auto auto
+box 0 auto auto 1 1 none flow => auto page
+box 1 auto page 1 1 none flow => auto page
+
+# a break on a child that is neither first nor last stays where it is,
+# because it is already between two siblings
+box -1 auto auto 0 0 page flow => auto auto
+box 0 auto auto 1 1 none flow => auto auto
+box 1 auto auto 1 0 none flow => auto auto
+box 1 page auto 0 1 none flow => page auto
+
+# A COLUMN BREAK INSIDE A MULTI-COLUMN CONTAINER STAYS INSIDE IT, where it
+# means something
+box -1 auto auto 0 0 page flow => auto auto
+box 0 auto auto 1 1 column flow => auto auto
+box 1 column auto 1 1 none flow => column auto
+
+# AND A PAGE BREAK TRAVELS PAST IT. `bk-forces` says a forced page break is
+# also a column break, which is true and is the wrong question: the value is
+# asking for a page, so it stops at the page and not at the first context it
+# could have broken.
+box -1 auto auto 0 0 page flow => auto auto
+box 0 auto auto 1 1 column flow => page auto
+box 1 page auto 1 1 none flow => page auto
+
+# a first child and a last child both reach the same parent
+box -1 auto auto 0 0 page flow => auto auto
+box 0 auto auto 1 1 none flow => page page
+box 1 page auto 1 0 none flow => page auto
+box 1 auto page 0 1 none flow => auto page
+
+# a column break with no column context anywhere above it reaches the root
+# and does nothing there, which is what a value asking for a fragmentainer
+# that does not exist should do
+box -1 auto auto 0 0 page flow => column auto
+box 0 column auto 1 1 none flow => column auto
+
+# a flex or grid container takes nothing from its children: 3.1.1 exempts
+# `layout modes which define more specific rules to account for reordering
+# and parallel layout` by name
+box -1 auto auto 0 0 page flow => auto auto
+box 0 auto auto 1 1 none reorder => auto auto
+box 1 page auto 1 1 none flow => page auto
+
+# a value arriving at a parent that has one of its own combines with it, and
+# a page beats a column
+box -1 auto auto 0 0 page flow => auto auto
+box 0 page auto 1 1 none flow => page auto
+box 1 column auto 1 1 none flow => column auto
+
+# `left` is a page break that also says which side, so it stops where a page
+# break stops
+box -1 auto auto 0 0 page flow => auto auto
+box 0 auto auto 1 1 none flow => left auto
+box 1 left auto 1 1 none flow => left auto
+
+# a region break stops at a region context
+box -1 auto auto 0 0 page flow => auto auto
+box 0 auto auto 1 1 region flow => auto auto
+box 1 region auto 1 1 none flow => region auto
+
+# a tree of one box has nothing to propagate
+box -1 page auto 0 0 page flow => page auto
+
+# AN AVOID DOES NOT PROPAGATE. It reaches a break point by the other road --
+# 4's rules ask whether any ANCESTOR says `break-inside: avoid` -- so it is
+# read downward from the break rather than carried upward from the box, and
+# `bk-combine`, which 3.1.1 points at, is defined for forced values only.
+box -1 auto auto 0 0 page flow => auto auto
+box 0 auto auto 1 1 none flow => auto auto
+box 1 avoid auto 1 1 none flow => avoid auto
+
+# a deep chain carries a break the whole way out in one pass
+box -1 auto auto 0 0 page flow => auto auto
+box 0 auto auto 1 1 none flow => page auto
+box 1 auto auto 1 1 none flow => page auto
+box 2 auto auto 1 1 none flow => page auto
+box 3 page auto 1 1 none flow => page auto
+
+# A BREAK-AFTER ON A CHILD THAT IS NOT THE LAST stays where it is, which is
+# the mirror of the third tree above. Both are needed: a corpus with only one
+# of them cannot tell `first` from `last`.
+box -1 auto auto 0 0 page flow => auto auto
+box 0 auto auto 1 1 none flow => auto auto
+box 1 auto page 1 0 none flow => auto page
+box 1 auto auto 0 1 none flow => auto auto

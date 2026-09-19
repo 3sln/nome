@@ -113,6 +113,9 @@
   tableborder {:doc "Which border wins where two cells meet, per 17.6.2.1?"
                :task (apply shell "kin/scripts/tableborder" (concat *command-line-args* ["" ""]))}
 
+  breakprop {:doc "A forced break carried up to where it can happen"
+             :task (apply shell "kin/scripts/breakprop" (concat *command-line-args* ["" ""]))}
+
   earlybreak {:doc "Which break to retreat to when the one you took is illegal"
               :task (apply shell "kin/scripts/earlybreak" (concat *command-line-args* ["" ""]))}
 

@@ -1,0 +1,244 @@
+;; P3.14: break propagation -- a forced break found deep in a subtree,
+;; carried up to where it can happen.
+;;
+;; css-break-3 §3.1.1, vendored at `test/breaks/css-break-3.html`, and the
+;; reason it exists is in its first sentence:
+;;
+;;   Since breaks are only allowed between siblings, not between a box and
+;;   its container [...] break values applied to children at the start/end of
+;;   a parent are propagated to the parent, WHERE THEY CAN TAKE EFFECT.
+;;
+;;   Specifically [...] a break-before value on a FIRST in-flow child box is
+;;   propagated to its container. Likewise a break-after value on a LAST
+;;   in-flow child box is propagated to its container. [...] This propagation
+;;   STOPS BEFORE IT BREAKS THROUGH THE NEAREST MATCHING FRAGMENTATION
+;;   CONTEXT.
+;;
+;; So `<div><p style="break-before: page">` asks for a break in a place where
+;; no break is allowed -- between a box and its container -- and the value
+;; has to travel outward until it reaches a gap between siblings. This module
+;; is that travelling, and it is a fact about the BOX TREE rather than about
+;; any break point: nothing here asks whether a break is legal, which is
+;; `nome.breaks`, or which one to take, which is `nome.earlybreak`.
+;;
+;; FORCED VALUES ONLY, and that is not a simplification. The avoids reach a
+;; break point by a different road: §4's rules ask each class whether any
+;; ANCESTOR says `break-inside: avoid`, so an avoid is read downward from the
+;; break point rather than carried upward from the box. A module that
+;; propagated both would say the same thing twice, and `bk-combine` -- which
+;; §3.1.1 points at for combining -- is defined for forced values only.
+;;
+;; AND THE STOP RULE IS ABOUT THE VALUE'S OWN KIND, not about what it happens
+;; to break through. `bk-forces` says a forced PAGE break is also a column
+;; break, which is true and is the wrong question here: a `break-before:
+;; page` inside a multi-column container must travel PAST the container, to
+;; the page, and stopping it at the first context it could break would leave
+;; it inside the columns. So `pr-target` answers what kind of fragmentainer
+;; a value is asking for, and propagation stops at a context of that kind and
+;; no other.
+(ns nome.breakprop
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.port :refer [cells-len cells-at cells-push cells-drop
+                               cells-set]]
+            [nome.breaks :refer [bk-auto bk-page bk-left bk-right bk-recto
+                                 bk-verso bk-column bk-region bk-combine
+                                 bk-type-page bk-type-column bk-type-region]]
+            [kin.lang :refer [defn return let set while if comment do
+                              + - * < > <= >= == != quot]]))
+
+(defn ^:pub ^I32 pr-no-context []
+  (comment "A box that establishes no fragmentation context of its own,")
+  (comment "which is almost every box there is.")
+  (return -1))
+
+(defn ^:pub ^I32 pr-target [^I32 value]
+  (comment "What kind of fragmentainer a break value is asking for, or")
+  (comment "`pr-no-context` for a value that asks for none.")
+  (comment "")
+  (comment "`left`, `right`, `recto` and `verso` are page breaks that also")
+  (comment "say which side to land on -- the side is a constraint on the")
+  (comment "page, not a different kind of break -- so all four target a")
+  (comment "page.")
+  (if (== value (bk-page)) (return (bk-type-page)))
+  (if (== value (bk-left)) (return (bk-type-page)))
+  (if (== value (bk-right)) (return (bk-type-page)))
+  (if (== value (bk-recto)) (return (bk-type-page)))
+  (if (== value (bk-verso)) (return (bk-type-page)))
+  (if (== value (bk-column)) (return (bk-type-column)))
+  (if (== value (bk-region)) (return (bk-type-region)))
+  (return (pr-no-context)))
+
+(defn ^:pub ^I32 pr-stops [^I32 value ^I32 context]
+  (comment "Does a value travelling outward stop at a box establishing")
+  (comment "`context`?")
+  (comment "")
+  (comment "`This propagation stops BEFORE it breaks through the nearest")
+  (comment "matching fragmentation context` -- so a column break inside a")
+  (comment "multi-column container stays inside it, where it means")
+  (comment "something, and does not become a break before the container in")
+  (comment "the page above.")
+  (if (== context (pr-no-context))
+    (return 0))
+  (if (== (pr-target value) context)
+    (return 1))
+  (return 0))
+
+;; A box is SEVEN CELLS, in document order -- every box after its parent,
+;; which is what lets one backward pass carry every value as far as it goes:
+;;
+;;   0  its parent, or -1 for the root
+;;   1  its own `break-before`
+;;   2  its own `break-after`
+;;   3  whether it is its parent's FIRST in-flow child
+;;   4  whether it is its parent's LAST in-flow child
+;;   5  the fragmentation context it establishes, or `pr-no-context`
+;;   6  whether it reorders its children -- flex and grid, which §3.1.1
+;;      exempts by name
+
+(defn ^:pub ^I32 pr-count [^Cells boxes]
+  (return (quot (cells-len boxes) 7)))
+
+(defn ^:pub ^I32 pr-parent [^Cells boxes ^I32 i]
+  (return (cells-at boxes (* i 7))))
+
+(defn ^:pub ^I32 pr-own-before [^Cells boxes ^I32 i]
+  (return (cells-at boxes (+ (* i 7) 1))))
+
+(defn ^:pub ^I32 pr-own-after [^Cells boxes ^I32 i]
+  (return (cells-at boxes (+ (* i 7) 2))))
+
+(defn ^:pub ^I32 pr-first [^Cells boxes ^I32 i]
+  (return (cells-at boxes (+ (* i 7) 3))))
+
+(defn ^:pub ^I32 pr-last [^Cells boxes ^I32 i]
+  (return (cells-at boxes (+ (* i 7) 4))))
+
+(defn ^:pub ^I32 pr-context [^Cells boxes ^I32 i]
+  (return (cells-at boxes (+ (* i 7) 5))))
+
+(defn ^:pub ^I32 pr-reorders [^Cells boxes ^I32 i]
+  (return (cells-at boxes (+ (* i 7) 6))))
+
+(defn ^:pub ^I32 pr-propagate [^Cells boxes ^:mut ^Cells before
+                               ^:mut ^Cells after]
+  (comment "Every box's effective `break-before` and `break-after` once the")
+  (comment "values from its descendants have been carried up.")
+  (comment "")
+  (comment "ONE BACKWARD PASS IS ENOUGH because the boxes are in document")
+  (comment "order, so a box is always seen after every one of its own")
+  (comment "descendants -- a value travels the whole way out in a single")
+  (comment "sweep rather than needing a walk per box.")
+  (comment "")
+  (comment "`Break propagation does not affect computed values; it is part")
+  (comment "of interpreting the elements' computed values for layout` --")
+  (comment "which is why the answers go into arenas of their own and the")
+  (comment "box's own values are left where they are.")
+  (cells-drop before 0)
+  (cells-drop after 0)
+  (let [^I32 n (pr-count boxes)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (cells-push before (pr-own-before boxes i))
+          (cells-push after (pr-own-after boxes i))
+          (set i (+ i 1))))
+    (if (< n 2)
+      (return n))
+    (let [^:mut ^I32 k (- n 1)]
+      (while (> k 0)
+        (do (let [^I32 p (pr-parent boxes k)]
+              (if (>= p 0)
+                ;; §3.1.1 exempts `layout modes which define more specific
+                ;; rules to account for reordering and parallel layout (e.g.
+                ;; in flex layout or grid layout)`, and those rules are
+                ;; P4.11's. A box that reorders its children takes nothing
+                ;; from them here rather than taking the wrong thing.
+                (if (== (pr-reorders boxes p) 0)
+                  (let [^I32 ctx (pr-context boxes p)]
+                    (do (if (== (pr-first boxes k) 1)
+                          (let [^I32 v (cells-at before k)]
+                            (if (== (pr-stops v ctx) 0)
+                              (let [^I32 had (cells-at before p)]
+                                (cells-set before p (bk-combine had v))))))
+                        (if (== (pr-last boxes k) 1)
+                          (let [^I32 w (cells-at after k)]
+                            (if (== (pr-stops w ctx) 0)
+                              (let [^I32 got (cells-at after p)]
+                                (cells-set after p (bk-combine got w)))))))))))
+            (set k (- k 1)))))
+    (return n)))
+
+;; ------------------------------------------------------------- the probe
+
+(defn ^:pub ^I32 probe [^:mut ^Cells boxes ^:mut ^Cells before
+                        ^:mut ^Cells after]
+  (comment "Through the identity gate: a chain of five boxes carrying every")
+  (comment "break value in turn at its deepest end, with the middle box")
+  (comment "establishing every kind of fragmentation context in turn and")
+  (comment "reordering or not -- so the travelling, the stop rule, the")
+  (comment "exemption and the combining are all in the fold.")
+  (let [^:mut ^I32 acc 2101
+        ^:mut ^I32 value 0]
+    (while (<= value 11)
+      (do (let [^:mut ^I32 ctx -1]
+            (while (<= ctx 2)
+              (do (let [^:mut ^I32 reorder 0]
+                    (while (<= reorder 1)
+                      (do (cells-drop boxes 0)
+                          ;; the root, a page context
+                          (cells-push boxes -1) (cells-push boxes 0)
+                          (cells-push boxes 0) (cells-push boxes 0)
+                          (cells-push boxes 0)
+                          (cells-push boxes (bk-type-page))
+                          (cells-push boxes 0)
+                          ;; an outer box with a value of its own
+                          (cells-push boxes 0)
+                          (cells-push boxes (bk-column))
+                          (cells-push boxes 0) (cells-push boxes 1)
+                          (cells-push boxes 1)
+                          (cells-push boxes (pr-no-context))
+                          (cells-push boxes 0)
+                          ;; the box under test: a context, and reordering
+                          (cells-push boxes 1) (cells-push boxes 0)
+                          (cells-push boxes 0) (cells-push boxes 1)
+                          (cells-push boxes 1)
+                          (cells-push boxes ctx)
+                          (cells-push boxes reorder)
+                          ;; a middle box
+                          (cells-push boxes 2) (cells-push boxes 0)
+                          (cells-push boxes 0) (cells-push boxes 1)
+                          (cells-push boxes 1)
+                          (cells-push boxes (pr-no-context))
+                          (cells-push boxes 0)
+                          ;; and the one carrying the value
+                          (cells-push boxes 3)
+                          (cells-push boxes value)
+                          (cells-push boxes value)
+                          (cells-push boxes 1) (cells-push boxes 1)
+                          (cells-push boxes (pr-no-context))
+                          (cells-push boxes 0)
+                          (set acc (+ (* acc 31)
+                                      (+ (pr-propagate boxes before after)
+                                         1)))
+                          (let [^I32 n (pr-count boxes)
+                                ^:mut ^I32 i 0]
+                            (while (< i n)
+                              (do (set acc (+ (* acc 31)
+                                              (+ (cells-at before i) 1)))
+                                  (set acc (+ (* acc 31)
+                                              (+ (cells-at after i) 1)))
+                                  (set i (+ i 1)))))
+                          (set acc (+ (* acc 31) (+ (pr-target value) 2)))
+                          (set acc (+ (* acc 31) (+ (pr-stops value ctx) 1)))
+                          (set reorder (+ reorder 1)))))
+                  (set ctx (+ ctx 1)))))
+          (set value (+ value 1))))
+    (set acc (+ (* acc 31) (+ (pr-no-context) 2)))
+    (set acc (+ (* acc 31) (+ (pr-count boxes) 1)))
+    (set acc (+ (* acc 31) (+ (pr-parent boxes 2) 2)))
+    (set acc (+ (* acc 31) (+ (pr-own-before boxes 1) 1)))
+    (set acc (+ (* acc 31) (+ (pr-own-after boxes 4) 1)))
+    (set acc (+ (* acc 31) (+ (pr-first boxes 1) 1)))
+    (set acc (+ (* acc 31) (+ (pr-last boxes 1) 1)))
+    (set acc (+ (* acc 31) (+ (pr-context boxes 0) 1)))
+    (set acc (+ (* acc 31) (+ (pr-reorders boxes 2) 1)))
+    (return acc)))
