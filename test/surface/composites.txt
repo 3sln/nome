@@ -1,0 +1,84 @@
+# The corpus for `bb surface`. CSS Compositing and Blending 1 §5.1,
+# vendored at compositing-1.html.
+#
+#     over <Cb r> <g> <b> <ab>   <Cs r> <g> <b> <as>   -> <co r> <g> <b> <ao>
+#
+# EVERY NUMBER IS A FRACTION OF ONE, as the specification writes them:
+# `note: all values are between 0 and 1 inclusive`. The backdrop and the
+# source are given NON-premultiplied (Cb, ab and Cs, as) and the answer is
+# the PREMULTIPLIED composite (co) and its alpha (ao), which is what §5.1's
+# two formulas produce:
+#
+#     co = Cs x as + Cb x ab x (1 - as)
+#     ao = as + ab x (1 - as)
+#
+# The engine works in bytes, so the gate scales each of these by 255 and
+# allows TWO LEVELS of difference -- which is what rounding an alpha of a
+# half into a byte costs, twice over: 0.5 becomes 128 and not 127.5, and the
+# error rides through the multiply.
+
+# --------------------------------------------------------------------------
+# §5.1.1's own four examples, in order.
+
+# `the empty background has no effect on the resultant composite`
+over 0 0 0 0   1 0 0 1   -> 1 0 0 1
+
+# `there is no transparency, but the 2 shapes intersect`
+over 1 0 0 1   0 0 1 1   -> 0 0 1 1
+
+# `the shape has some transparency, but the backdrop is fully opaque`
+over 1 0 0 1   0 0 1 0.5   -> 0.5 0 0.5 1
+
+# `both the shape and the backdrop are transparent`
+over 1 0 0 0.5   0 0 1 0.5   -> 0.25 0 0.5 0.75
+
+# --------------------------------------------------------------------------
+# And the corners of the formula, worked from the same two lines.
+
+# nothing over nothing is nothing
+over 0 0 0 0   0 0 0 0   -> 0 0 0 0
+
+# a transparent source leaves the backdrop exactly where it was, whatever
+# colour it claims to be
+over 1 0.5 0.25 1   0 1 0 0   -> 1 0.5 0.25 1
+over 0.2 0.4 0.6 0.5   1 1 1 0   -> 0.1 0.2 0.3 0.5
+
+# an opaque source replaces the backdrop exactly, whatever was under it
+over 1 0.5 0.25 1   0 1 0 1   -> 0 1 0 1
+over 0 0 0 0   0.25 0.5 0.75 1   -> 0.25 0.5 0.75 1
+
+# a quarter over a quarter
+over 1 1 1 0.25   0 0 0 0.25   -> 0.1875 0.1875 0.1875 0.4375
+
+# grey over grey, where the premultiplied answer is not the colour
+over 0.5 0.5 0.5 0.5   0.5 0.5 0.5 0.5   -> 0.375 0.375 0.375 0.75
+
+# and an opaque backdrop under a half-transparent white, which is the
+# ordinary case of drawing anti-aliased text
+over 0 0 0 1   1 1 1 0.5   -> 0.5 0.5 0.5 1
+over 1 1 1 1   0 0 0 0.5   -> 0.5 0.5 0.5 1
+
+# --------------------------------------------------------------------------
+# `a x b` IN BYTES, which is the rounding rule itself and not a reading of
+# §5.1. The specification works in fractions of one and says nothing about
+# how to hold them; SPEC §7 says the engine holds them in integers and SPEC
+# §13.3 says the choice is written down. It is `nome.lu`'s rounding, HALF
+# AWAY FROM ZERO, and these are the values that pins:
+#
+#     mul <a> <b> -> <round(a * b / 255)>
+#
+# The rows that matter are the ones where `a * b` is not a multiple of 255 --
+# everything else agrees with truncation and says nothing.
+mul 255 255 -> 255
+mul 255 128 -> 128
+mul 128 128 -> 64
+mul 137 7 -> 4
+mul 200 128 -> 100
+mul 1 1 -> 0
+mul 1 128 -> 1
+mul 127 127 -> 63
+mul 254 254 -> 253
+mul 3 100 -> 1
+mul 0 255 -> 0
+mul 255 0 -> 0
+

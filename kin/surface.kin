@@ -1,0 +1,284 @@
+;; P5.2: coverage into a pixel buffer.
+;;
+;; `nome.raster` answers how much of each pixel a path covers and stops
+;; there. This is the layer that turns that number into an image: a buffer,
+;; a colour model, and one compositing rule.
+;;
+;; THE RULE IS NOT A WRITTEN DECISION -- IT IS A SPECIFICATION. CSS
+;; Compositing and Blending 1 §5.1, vendored at
+;; `test/surface/compositing-1.html`:
+;;
+;;   co = Cs x as + Cb x ab x (1 - as)
+;;   ao = as + ab x (1 - as)
+;;
+;; and, when the buffer already holds premultiplied values,
+;;
+;;   co = cs + cb x (1 - as)
+;;
+;; What IS a written decision (SPEC §13.3) is everything around it:
+;;
+;;   * THE BUFFER IS PREMULTIPLIED, eight bits a channel, because
+;;     source-over in that form is one multiply and one add per channel with
+;;     NO DIVISION -- and the division the other form needs (`Co = co / ao`)
+;;     has no answer at all when `ao` is zero. A fully transparent pixel has
+;;     no colour, and a representation that insists on one has to invent it.
+;;   * EIGHT BITS BECAUSE THE COMPARISON IS EIGHT BITS. P5.2 exists so the
+;;     WPT and Chromium harnesses have something to compare, and what they
+;;     compare is a PNG.
+;;   * ONE ROUNDING RULE, `nome.lu`'s, half away from zero. `a * b / 255`
+;;     appears four times per pixel and four roundings that disagreed would
+;;     be four places for a channel to drift.
+;;   * AND A PREMULTIPLIED CHANNEL NEVER EXCEEDS ITS ALPHA. That is what
+;;     the representation means, and it is preserved exactly rather than
+;;     approximately: `round(255 * as / 255)` is `as`, so the composite of
+;;     two valid pixels is valid without a clamp. `su-set` clamps because a
+;;     caller can write anything; `su-over` does not, because it cannot
+;;     produce anything invalid.
+;;
+;; A BUFFER IS ITS OWN HEADER. Width and height are the first two cells and
+;; the pixels follow, because a caller that carried the size beside the
+;; arena would be a caller that could get them apart.
+(ns nome.surface
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.port :refer [cells-len cells-at cells-push cells-drop
+                               cells-set]]
+            [nome.lu :refer [round-div]]
+            [kin.lang :refer [defn return let set while if comment do
+                              + - * < > <= >= == != quot]]))
+
+(defn ^:pub ^I32 su-head []
+  (comment "Cells before the first pixel: the width and the height.")
+  (return 2))
+
+(defn ^:pub ^I32 su-channels [] (return 4))
+(defn ^:pub ^I32 su-opaque [] (return 255))
+
+(defn ^:pub ^I32 su-width [^Cells buf]
+  (if (< (cells-len buf) (su-head))
+    (return 0))
+  (return (cells-at buf 0)))
+
+(defn ^:pub ^I32 su-height [^Cells buf]
+  (if (< (cells-len buf) (su-head))
+    (return 0))
+  (return (cells-at buf 1)))
+
+(defn ^:pub ^I32 su-mul [^I32 a ^I32 b]
+  (comment "`a * b / 255` -- which is how a fraction of 255 is taken, and")
+  (comment "the only arithmetic in this file. 255 times 255 over 255 is")
+  (comment "255 EXACTLY, which is what makes an opaque source replace the")
+  (comment "backdrop rather than nearly replace it.")
+  (return (round-div (* a b) 255)))
+
+(defn ^:pub ^I32 su-new [^:mut ^Cells buf ^I32 w ^I32 h]
+  (comment "A buffer of transparent black, which is what a page starts as")
+  (comment "-- not white, because white is a paint and this is a canvas.")
+  (cells-drop buf 0)
+  (cells-push buf w)
+  (cells-push buf h)
+  (if (< w 0)
+    (return 0))
+  (if (< h 0)
+    (return 0))
+  (let [^I32 n (* (* w h) (su-channels))
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (cells-push buf 0)
+          (set i (+ i 1)))))
+  (return 0))
+
+(defn ^I32 su-inside [^Cells buf ^I32 x ^I32 y]
+  (if (< x 0)
+    (return 0))
+  (if (< y 0)
+    (return 0))
+  (if (>= x (su-width buf))
+    (return 0))
+  (if (>= y (su-height buf))
+    (return 0))
+  (return 1))
+
+(defn ^I32 su-index [^Cells buf ^I32 x ^I32 y]
+  (return (+ (su-head)
+             (* (+ (* y (su-width buf)) x) (su-channels)))))
+
+(defn ^:pub ^I32 su-get [^Cells buf ^I32 x ^I32 y ^I32 c]
+  (comment "One channel of one pixel, PREMULTIPLIED. Outside the buffer")
+  (comment "is transparent black rather than an error, because a glyph")
+  (comment "that falls off the edge of a page is an ordinary thing and a")
+  (comment "caller that had to clip first would clip it twice.")
+  (if (== (su-inside buf x y) 0)
+    (return 0))
+  (if (< c 0)
+    (return 0))
+  (if (>= c (su-channels))
+    (return 0))
+  (let [^I32 at (su-index buf x y)]
+    (return (cells-at buf (+ at c)))))
+
+(defn ^I32 su-clamp [^I32 v ^I32 hi]
+  (if (< v 0)
+    (return 0))
+  (if (> v hi)
+    (return hi))
+  (return v))
+
+(defn ^:pub ^I32 su-set [^:mut ^Cells buf ^I32 x ^I32 y ^I32 r ^I32 g
+                         ^I32 b ^I32 a]
+  (comment "A pixel written outright, PREMULTIPLIED and clamped -- each")
+  (comment "channel to 0..255 and then to the alpha, because a channel")
+  (comment "above its own alpha is not a colour this representation has.")
+  (if (== (su-inside buf x y) 0)
+    (return 0))
+  (let [^I32 at (su-index buf x y)
+        ^I32 al (su-clamp a (su-opaque))]
+    (cells-set buf at (su-clamp (su-clamp r (su-opaque)) al))
+    (cells-set buf (+ at 1) (su-clamp (su-clamp g (su-opaque)) al))
+    (cells-set buf (+ at 2) (su-clamp (su-clamp b (su-opaque)) al))
+    (cells-set buf (+ at 3) al))
+  (return 0))
+
+(defn ^:pub ^I32 su-unpremul [^I32 c ^I32 a]
+  (comment "§5.1's last line: `to extract the color component of a")
+  (comment "pre-multiplied value, the formula is reversed: Co = co / ao`.")
+  (comment "")
+  (comment "AND `ao` MAY BE ZERO, which is the case the formula does not")
+  (comment "cover: a transparent pixel has no colour to extract. Zero is")
+  (comment "the answer here and it is a choice, not a reading -- the")
+  (comment "alternative is to leave it undefined, and SPEC §7 has no room")
+  (comment "for an undefined byte in an image.")
+  (comment "AND NO TEST FOR A ZERO ALPHA HERE: `round-div` answers zero")
+  (comment "for a divisor of zero, so the answer above is already the")
+  (comment "answer chosen. One place says what dividing by nothing means.")
+  (return (su-clamp (round-div (* c (su-opaque)) a) (su-opaque))))
+
+(defn ^:pub ^I32 su-over [^:mut ^Cells buf ^I32 x ^I32 y ^I32 r ^I32 g
+                          ^I32 b ^I32 a]
+  (comment "§5.1's `co = cs + cb x (1 - as)`, with the source given")
+  (comment "NON-premultiplied -- because that is how a colour arrives from")
+  (comment "the value layer, where it is three channels and an alpha.")
+  (if (== (su-inside buf x y) 0)
+    (return 0))
+  (let [^I32 at (su-index buf x y)
+        ^I32 as (su-clamp a (su-opaque))]
+    (comment "EVERY BACKDROP CHANNEL IS READ BEFORE ANY IS WRITTEN,")
+    (comment "which Rust requires -- it will not lend the arena for")
+    (comment "reading inside a call that is already writing it -- and")
+    (comment "which is also the honest order: the four channels compose")
+    (comment "against ONE backdrop pixel and not against each other.")
+    (let [^I32 inv (- (su-opaque) as)
+          ^I32 br (cells-at buf at)
+          ^I32 bg (cells-at buf (+ at 1))
+          ^I32 bb (cells-at buf (+ at 2))
+          ^I32 ba (cells-at buf (+ at 3))]
+      (cells-set buf at
+                 (+ (su-mul (su-clamp r (su-opaque)) as) (su-mul br inv)))
+      (cells-set buf (+ at 1)
+                 (+ (su-mul (su-clamp g (su-opaque)) as) (su-mul bg inv)))
+      (cells-set buf (+ at 2)
+                 (+ (su-mul (su-clamp b (su-opaque)) as) (su-mul bb inv)))
+      (cells-set buf (+ at 3)
+                 (+ as (su-mul ba inv)))))
+  (return 0))
+
+(defn ^:pub ^I32 su-row [^:mut ^Cells buf ^I32 py ^I32 left ^Cells cov
+                         ^I32 r ^I32 g ^I32 b ^I32 a]
+  (comment "A solid colour through one row of `nome.raster`'s coverage.")
+  (comment "That coverage is already 0..255, so it multiplies the source")
+  (comment "alpha and nothing else -- a partly covered pixel is a partly")
+  (comment "transparent source over the same backdrop.")
+  (comment "")
+  (comment "NO SHORTCUT FOR ZERO COVERAGE, and not from carelessness:")
+  (comment "`su-mul x 255` is `x` exactly, so compositing a source of no")
+  (comment "alpha leaves the backdrop where it was. A test for it would be")
+  (comment "a branch no input could distinguish.")
+  (let [^I32 n (cells-len cov)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (su-over buf (+ left i) py r g b
+                   (su-mul (su-clamp a (su-opaque)) (cells-at cov i)))
+          (set i (+ i 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 su-from-css-alpha [^I32 a ^I32 one]
+  (comment "An alpha as the value layer holds it -- a fraction of")
+  (comment "`alpha-one`, which is 100000 -- into the byte this file uses.")
+  (comment "The scale is passed in rather than imported, because")
+  (comment "`nome.cssvalues` is the value layer and a pixel buffer has no")
+  (comment "business depending on a CSS parser.")
+  (if (<= one 0)
+    (return 0))
+  (return (su-clamp (round-div (* (su-clamp a one) (su-opaque)) one)
+                    (su-opaque))))
+
+;; ------------------------------------------------------------- the probe
+
+(defn ^:pub ^I32 probe [^:mut ^Cells buf ^:mut ^Cells cov]
+  (comment "Through the identity gate: every backdrop against every source")
+  (comment "at a coarse step, EVERY CHANNEL IN THE ACCUMULATOR. The")
+  (comment "arithmetic is four multiplies and a rounding, and a rounding")
+  (comment "four languages did differently would move one byte in one")
+  (comment "pixel -- which is exactly what this is for.")
+  (let [^:mut ^I32 acc 9187
+        ^:mut ^I32 ab 0]
+    (while (<= ab 255)
+      (do (let [^:mut ^I32 as 0]
+            (while (<= as 255)
+              (do (su-new buf 1 1)
+                  (su-set buf 0 0 (su-mul 200 ab) (su-mul 40 ab)
+                          (su-mul 10 ab) ab)
+                  (su-over buf 0 0 10 200 40 as)
+                  (let [^:mut ^I32 c 0]
+                    (while (< c 4)
+                      (do (set acc (+ (* acc 31) (+ (su-get buf 0 0 c) 1)))
+                          (set c (+ c 1)))))
+                  (set as (+ as 15))))) 
+          (set ab (+ ab 15))))
+    (comment "And a row of coverage through a colour, which is the shape")
+    (comment "the rasteriser hands over.")
+    (cells-drop cov 0)
+    (let [^:mut ^I32 i 0]
+      (while (< i 16)
+        (do (cells-push cov (* i 17))
+            (set i (+ i 1)))))
+    (su-new buf 16 2)
+    (su-row buf 0 0 cov 255 128 64 255)
+    (su-row buf 1 0 cov 255 128 64 128)
+    (su-row buf 0 0 cov 0 0 255 200)
+    (let [^:mut ^I32 x 0]
+      (while (< x 16)
+        (do (let [^:mut ^I32 y 0]
+              (while (< y 2)
+                (do (let [^:mut ^I32 c 0]
+                      (while (< c 4)
+                        (do (set acc (+ (* acc 31)
+                                        (+ (su-get buf x y c) 1)))
+                            (set c (+ c 1)))))
+                    (set y (+ y 1)))))
+            (set x (+ x 1)))))
+    (comment "A row that starts off the left edge and runs off the right,")
+    (comment "which is the ordinary case for a glyph at the margin.")
+    (su-new buf 8 1)
+    (su-row buf 0 -4 cov 255 255 255 255)
+    (let [^:mut ^I32 x2 0]
+      (while (< x2 8)
+        (do (set acc (+ (* acc 31) (+ (su-get buf x2 0 3) 1)))
+            (set x2 (+ x2 1)))))
+    (comment "And the two conversions, over the range each is defined on.")
+    (let [^:mut ^I32 a 0]
+      (while (<= a 255)
+        (do (set acc (+ (* acc 31) (+ (su-unpremul (su-mul 137 a) a) 1)))
+            (set acc (+ (* acc 31) (+ (su-mul a 137) 1)))
+            (set a (+ a 7)))))
+    (let [^:mut ^I32 k 0]
+      (while (<= k 100000)
+        (do (set acc (+ (* acc 31) (+ (su-from-css-alpha k 100000) 1)))
+            (set k (+ k 3137)))))
+    (set acc (+ (* acc 31) (+ (su-from-css-alpha 50 0) 1)))
+    (set acc (+ (* acc 31) (+ (su-unpremul 200 0) 1)))
+    (set acc (+ (* acc 31) (+ (su-width buf) 1)))
+    (set acc (+ (* acc 31) (+ (su-height buf) 1)))
+    (set acc (+ (* acc 31) (+ (su-head) 1)))
+    (set acc (+ (* acc 31) (+ (su-channels) 1)))
+    (set acc (+ (* acc 31) (+ (su-opaque) 1)))
+    (return acc)))

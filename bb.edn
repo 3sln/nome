@@ -173,6 +173,9 @@
   glyphpath {:doc "A glyph's outline into the edges the rasteriser takes"
              :task (apply shell "kin/scripts/glyphpath" (concat *command-line-args* ["" ""]))}
 
+  surface {:doc "Coverage into a pixel buffer, CSS Compositing 1 5.1"
+           :task (apply shell "kin/scripts/surface" (concat *command-line-args* ["" ""]))}
+
   automin {:doc "A flex item's automatic minimum size, 4.5"
            :task (apply shell "kin/scripts/automin" (concat *command-line-args* ["" ""]))}
 

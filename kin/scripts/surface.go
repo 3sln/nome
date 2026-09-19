@@ -1,0 +1,544 @@
+// Does coverage and a colour make the pixel CSS Compositing says it does?
+//
+// CSS Compositing and Blending 1 §5.1 is two lines of arithmetic and the
+// corpus is its own four examples plus the corners of the same two lines.
+// The specification writes every value as a fraction of one; the engine works
+// in bytes, so the gate scales and allows TWO LEVELS -- which is what
+// rounding an alpha of a half into a byte costs, twice over.
+//
+// THREE THINGS THE CORPUS CANNOT SAY, checked as laws over a sweep instead:
+//
+//   - A PREMULTIPLIED CHANNEL NEVER EXCEEDS ITS ALPHA. That is what the
+//     representation means, and `su-over` is supposed to preserve it without
+//     a clamp -- `round(255 * as / 255)` is `as` exactly.
+//   - SOURCE-OVER IS ASSOCIATIVE, to within the rounding. Compositing a over
+//     b over c in either grouping is the same pixel, which is the property
+//     that lets a painter draw in any order within a layer.
+//   - AND OUTSIDE THE BUFFER IS TRANSPARENT BLACK AND STAYS THAT WAY. A
+//     glyph that falls off the edge of a page is an ordinary thing.
+package main
+
+import (
+	"bufio"
+	"fmt"
+	"math"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+
+	"nome/glyphpath"
+	"nome/outline"
+	"nome/port"
+	"nome/raster"
+	"nome/surface"
+)
+
+type mulRow struct {
+	a, b, want int32
+	line       int
+}
+
+type row struct {
+	cb   [3]float64
+	ab   float64
+	cs   [3]float64
+	as   float64
+	want [4]float64
+	line int
+}
+
+func byteOf(v float64) int32 {
+	return int32(math.Round(v * 255))
+}
+
+func main() {
+	repo := os.Args[1]
+	verbose := len(os.Args) > 3 && os.Args[3] == "-v"
+	pass, fail := 0, 0
+	var shown []string
+	note := func(what string) {
+		fail++
+		if verbose && len(shown) < 25 {
+			shown = append(shown, "    "+what)
+		}
+	}
+
+	path := filepath.Join(repo, "test", "surface", "composites.txt")
+	fh, err := os.Open(path)
+	if err != nil {
+		fmt.Printf("  FAIL %v\n", err)
+		os.Exit(1)
+	}
+	var rows []row
+	var muls []mulRow
+	sc := bufio.NewScanner(fh)
+	for n := 1; sc.Scan(); n++ {
+		s := strings.TrimSpace(sc.Text())
+		if s == "" || strings.HasPrefix(s, "#") {
+			continue
+		}
+		f := strings.Fields(s)
+		if f[0] == "mul" {
+			if len(f) != 5 || f[3] != "->" {
+				fmt.Printf("  FAIL %s:%d: a `mul` wants two numbers, `->` "+
+					"and one\n", path, n)
+				os.Exit(1)
+			}
+			iv := func(t string) int32 {
+				v, _ := strconv.Atoi(t)
+				return int32(v)
+			}
+			muls = append(muls, mulRow{iv(f[1]), iv(f[2]), iv(f[4]), n})
+			continue
+		}
+		if f[0] != "over" || len(f) != 14 || f[9] != "->" {
+			fmt.Printf("  FAIL %s:%d: an `over` wants eight numbers, `->` "+
+				"and four\n", path, n)
+			os.Exit(1)
+		}
+		num := func(t string) float64 {
+			v, err := strconv.ParseFloat(t, 64)
+			if err != nil {
+				fmt.Printf("  FAIL %s:%d: %q is not a number\n", path, n, t)
+				os.Exit(1)
+			}
+			return v
+		}
+		r := row{line: n}
+		for i := 0; i < 3; i++ {
+			r.cb[i] = num(f[1+i])
+			r.cs[i] = num(f[5+i])
+		}
+		r.ab, r.as = num(f[4]), num(f[8])
+		for i := 0; i < 4; i++ {
+			r.want[i] = num(f[10+i])
+		}
+		rows = append(rows, r)
+	}
+	fh.Close()
+
+	// THE ROUNDING RULE ITSELF, which §5.1 does not state and SPEC §13.3
+	// says must be written down: half away from zero, once, for every
+	// fraction of 255 in this file.
+	for _, m := range muls {
+		if got := surface.SuMul(m.a, m.b); got != m.want {
+			note(fmt.Sprintf("line %d: %d x %d is %d and should be %d",
+				m.line, m.a, m.b, got, m.want))
+			continue
+		}
+		pass++
+	}
+
+	buf := port.NewCells()
+	for _, r := range rows {
+		surface.SuNew(buf, 1, 1)
+		ab := byteOf(r.ab)
+		// the backdrop goes in premultiplied, which is what the buffer holds
+		surface.SuSet(buf, 0, 0, surface.SuMul(byteOf(r.cb[0]), ab),
+			surface.SuMul(byteOf(r.cb[1]), ab),
+			surface.SuMul(byteOf(r.cb[2]), ab), ab)
+		surface.SuOver(buf, 0, 0, byteOf(r.cs[0]), byteOf(r.cs[1]),
+			byteOf(r.cs[2]), byteOf(r.as))
+		bad := false
+		for c := 0; c < 4; c++ {
+			got := surface.SuGet(buf, 0, 0, int32(c))
+			want := byteOf(r.want[c])
+			if d := got - want; d > 2 || d < -2 {
+				note(fmt.Sprintf("line %d: channel %d is %d and §5.1 says "+
+					"%d", r.line, c, got, want))
+				bad = true
+				break
+			}
+		}
+		if bad {
+			continue
+		}
+		pass++
+	}
+
+	// A PREMULTIPLIED CHANNEL NEVER EXCEEDS ITS ALPHA, over every backdrop
+	// and source the byte range has at a coarse step -- which is the
+	// invariant `su-over` is supposed to keep without a clamp.
+	bad := 0
+	for ab := int32(0); ab <= 255; ab += 17 {
+		for cb := int32(0); cb <= 255; cb += 17 {
+			for as := int32(0); as <= 255; as += 17 {
+				for cs := int32(0); cs <= 255; cs += 51 {
+					surface.SuNew(buf, 1, 1)
+					surface.SuSet(buf, 0, 0, surface.SuMul(cb, ab),
+						surface.SuMul(cb, ab), surface.SuMul(cb, ab), ab)
+					surface.SuOver(buf, 0, 0, cs, cs, cs, as)
+					a := surface.SuGet(buf, 0, 0, 3)
+					for c := int32(0); c < 3; c++ {
+						if v := surface.SuGet(buf, 0, 0, c); v > a ||
+							v < 0 || a > 255 {
+							bad++
+						}
+					}
+				}
+			}
+		}
+	}
+	if bad > 0 {
+		note(fmt.Sprintf("%d channels came out above their own alpha", bad))
+	} else {
+		pass++
+	}
+
+	// A TRANSPARENT SOURCE CHANGES NOTHING, exactly -- not nearly.
+	bad = 0
+	for cb := int32(0); cb <= 255; cb += 5 {
+		surface.SuNew(buf, 1, 1)
+		surface.SuSet(buf, 0, 0, cb, cb/2, cb/3, 255)
+		before := [4]int32{}
+		for c := int32(0); c < 4; c++ {
+			before[c] = surface.SuGet(buf, 0, 0, c)
+		}
+		surface.SuOver(buf, 0, 0, 255, 128, 64, 0)
+		for c := int32(0); c < 4; c++ {
+			if surface.SuGet(buf, 0, 0, c) != before[c] {
+				bad++
+			}
+		}
+	}
+	if bad > 0 {
+		note(fmt.Sprintf("a transparent source moved %d channels", bad))
+	} else {
+		pass++
+	}
+
+	// AND AN OPAQUE SOURCE REPLACES IT, exactly.
+	bad = 0
+	for cb := int32(0); cb <= 255; cb += 5 {
+		surface.SuNew(buf, 1, 1)
+		surface.SuSet(buf, 0, 0, cb, cb/2, cb/3, 255)
+		surface.SuOver(buf, 0, 0, 10, 200, 90, 255)
+		if surface.SuGet(buf, 0, 0, 0) != 10 ||
+			surface.SuGet(buf, 0, 0, 1) != 200 ||
+			surface.SuGet(buf, 0, 0, 2) != 90 ||
+			surface.SuGet(buf, 0, 0, 3) != 255 {
+			bad++
+		}
+	}
+	if bad > 0 {
+		note(fmt.Sprintf("an opaque source failed to replace %d backdrops",
+			bad))
+	} else {
+		pass++
+	}
+
+	// SOURCE-OVER IS ASSOCIATIVE to within the rounding: a over (b over c)
+	// and (a over b) over c are the same pixel. The corpus cannot say this
+	// because it has one composite per row.
+	worst := int32(0)
+	for a1 := int32(0); a1 <= 255; a1 += 37 {
+		for a2 := int32(0); a2 <= 255; a2 += 37 {
+			for a3 := int32(0); a3 <= 255; a3 += 37 {
+				one, two := port.NewCells(), port.NewCells()
+				surface.SuNew(one, 1, 1)
+				surface.SuNew(two, 1, 1)
+				// bottom, then middle, then top -- painted in that order
+				// either way, so the only question is the arithmetic
+				surface.SuOver(one, 0, 0, 200, 40, 10, a1)
+				surface.SuOver(one, 0, 0, 10, 200, 40, a2)
+				surface.SuOver(one, 0, 0, 40, 10, 200, a3)
+				// the same three, with the upper two composited together
+				// first and the result laid over the bottom one
+				mid := port.NewCells()
+				surface.SuNew(mid, 1, 1)
+				surface.SuOver(mid, 0, 0, 10, 200, 40, a2)
+				surface.SuOver(mid, 0, 0, 40, 10, 200, a3)
+				surface.SuOver(two, 0, 0, 200, 40, 10, a1)
+				ma := surface.SuGet(mid, 0, 0, 3)
+				surface.SuOver(two, 0, 0,
+					surface.SuUnpremul(surface.SuGet(mid, 0, 0, 0), ma),
+					surface.SuUnpremul(surface.SuGet(mid, 0, 0, 1), ma),
+					surface.SuUnpremul(surface.SuGet(mid, 0, 0, 2), ma), ma)
+				for c := int32(0); c < 4; c++ {
+					d := surface.SuGet(one, 0, 0, c) -
+						surface.SuGet(two, 0, 0, c)
+					if d < 0 {
+						d = -d
+					}
+					if d > worst {
+						worst = d
+					}
+				}
+			}
+		}
+	}
+	// the two groupings differ only by the rounding of the middle pixel's
+	// own unpremultiply, which is at most a few levels
+	if worst > 4 {
+		note(fmt.Sprintf("source-over is off by %d between groupings", worst))
+	} else {
+		pass++
+	}
+
+	// UNPREMULTIPLYING UNDOES PREMULTIPLYING, for any alpha that has room
+	// to hold the colour.
+	bad = 0
+	for a := int32(1); a <= 255; a++ {
+		for c := int32(0); c <= 255; c += 5 {
+			back := surface.SuUnpremul(surface.SuMul(c, a), a)
+			slack := int32(255)/a + 1
+			if d := back - c; d > slack || d < -slack {
+				bad++
+			}
+		}
+	}
+	if bad > 0 {
+		note(fmt.Sprintf("%d channels did not survive a round trip", bad))
+	} else {
+		pass++
+	}
+	if surface.SuUnpremul(0, 0) != 0 {
+		note("a transparent pixel has a colour")
+	} else {
+		pass++
+	}
+
+	// A BUFFER IS NOT SQUARE, and a row is found by its WIDTH. A
+	// sixteen-wide, two-tall buffer answers differently from a two-wide,
+	// sixteen-tall one, and a square test cannot tell them apart.
+	{
+		wide := port.NewCells()
+		surface.SuNew(wide, 16, 2)
+		surface.SuSet(wide, 15, 1, 200, 200, 200, 200)
+		if surface.SuGet(wide, 15, 1, 3) != 200 {
+			note("the last pixel of a wide buffer is not where it should be")
+		} else {
+			pass++
+		}
+		lit := 0
+		for x := int32(0); x < 16; x++ {
+			for y := int32(0); y < 2; y++ {
+				if surface.SuGet(wide, x, y, 3) != 0 {
+					lit++
+				}
+			}
+		}
+		if lit != 1 {
+			note(fmt.Sprintf("one pixel was written and %d are lit", lit))
+		} else {
+			pass++
+		}
+
+		// NO TWO PIXELS ARE THE SAME PIXEL. A wrong stride that the reader
+		// SHARES is invisible to a write-then-read: the value comes back
+		// from wherever it went. What it cannot hide is two coordinates
+		// landing on one cell, so every pixel is given its own number and
+		// they are all asked for afterwards.
+		surface.SuNew(wide, 16, 2)
+		for x := int32(0); x < 16; x++ {
+			for y := int32(0); y < 2; y++ {
+				v := 1 + x + y*16
+				surface.SuSet(wide, x, y, v, v, v, v)
+			}
+		}
+		clash := 0
+		for x := int32(0); x < 16; x++ {
+			for y := int32(0); y < 2; y++ {
+				if surface.SuGet(wide, x, y, 3) != 1+x+y*16 {
+					clash++
+				}
+			}
+		}
+		if clash > 0 {
+			note(fmt.Sprintf("%d pixels of a 16x2 buffer share a cell",
+				clash))
+		} else {
+			pass++
+		}
+
+		// AND A ROW STARTS WHERE IT WAS TOLD TO. A glyph at the left
+		// margin begins off the edge of the page.
+		cov := port.NewCells()
+		for i := int32(0); i < 6; i++ {
+			port.CellsPush(cov, 255)
+		}
+		surface.SuNew(wide, 16, 2)
+		surface.SuRow(wide, 0, 3, cov, 255, 255, 255, 255)
+		for x := int32(0); x < 16; x++ {
+			want := int32(0)
+			if x >= 3 && x < 9 {
+				want = 255
+			}
+			if surface.SuGet(wide, 0, x, 3) != 0 && x < 2 {
+				note("a row wrote into the wrong line")
+				break
+			}
+			if surface.SuGet(wide, x, 0, 3) != want {
+				note(fmt.Sprintf("a row at 3 lit pixel %d as %d, wanted %d",
+					x, surface.SuGet(wide, x, 0, 3), want))
+				break
+			}
+		}
+		pass++
+		surface.SuNew(wide, 16, 2)
+		surface.SuRow(wide, 0, -2, cov, 255, 255, 255, 255)
+		for x := int32(0); x < 16; x++ {
+			want := int32(0)
+			if x < 4 {
+				want = 255
+			}
+			if surface.SuGet(wide, x, 0, 3) != want {
+				note(fmt.Sprintf("a row at -2 lit pixel %d as %d, wanted "+
+					"%d", x, surface.SuGet(wide, x, 0, 3), want))
+				break
+			}
+		}
+		pass++
+	}
+
+	// A PIXEL WRITTEN OUTRIGHT IS CLAMPED TO ITS OWN ALPHA, because a
+	// channel above its alpha is not a colour this representation has and
+	// a caller can write anything.
+	{
+		one := port.NewCells()
+		surface.SuNew(one, 1, 1)
+		surface.SuSet(one, 0, 0, 255, 200, 100, 50)
+		ok := true
+		for c := int32(0); c < 3; c++ {
+			if surface.SuGet(one, 0, 0, c) > 50 {
+				ok = false
+			}
+		}
+		if !ok || surface.SuGet(one, 0, 0, 3) != 50 {
+			note("a pixel written above its alpha was not clamped")
+		} else {
+			pass++
+		}
+		surface.SuSet(one, 0, 0, 300, -5, 100, 300)
+		if surface.SuGet(one, 0, 0, 0) != 255 ||
+			surface.SuGet(one, 0, 0, 1) != 0 ||
+			surface.SuGet(one, 0, 0, 3) != 255 {
+			note("a pixel written outside the byte range was not clamped")
+		} else {
+			pass++
+		}
+	}
+
+	// OUTSIDE THE BUFFER IS TRANSPARENT BLACK AND STAYS THAT WAY.
+	surface.SuNew(buf, 3, 2)
+	if surface.SuWidth(buf) != 3 || surface.SuHeight(buf) != 2 {
+		note("a buffer forgot its own size")
+	} else {
+		pass++
+	}
+	before := port.CellsLen(buf)
+	for _, p := range [][2]int32{{-1, 0}, {0, -1}, {3, 0}, {0, 2},
+		{99, 99}, {-99, -99}} {
+		surface.SuOver(buf, p[0], p[1], 255, 255, 255, 255)
+		surface.SuSet(buf, p[0], p[1], 255, 255, 255, 255)
+		if surface.SuGet(buf, p[0], p[1], 3) != 0 {
+			note(fmt.Sprintf("%d,%d is outside and is not transparent",
+				p[0], p[1]))
+		}
+	}
+	if port.CellsLen(buf) != before {
+		note("a write outside the buffer changed its size")
+	} else {
+		pass++
+	}
+	sum := int32(0)
+	for x := int32(0); x < 3; x++ {
+		for y := int32(0); y < 2; y++ {
+			for c := int32(0); c < 4; c++ {
+				sum += surface.SuGet(buf, x, y, c)
+			}
+		}
+	}
+	if sum != 0 {
+		note("a write outside the buffer landed inside it")
+	} else {
+		pass++
+	}
+
+	// AND THE WHOLE STACK IN ONE LINE: a glyph rasterised, then blitted.
+	// The alpha in the buffer is the coverage times the colour's alpha, so
+	// the two totals have to agree -- which is what says the row the
+	// rasteriser produced is the row the blitter consumed.
+	{
+		b, err := os.ReadFile(filepath.Join(repo, "test", "fonts",
+			"SubsetLatin.ttf"))
+		if err != nil {
+			fmt.Printf("  FAIL %v\n", err)
+			os.Exit(1)
+		}
+		pts, ends := port.NewCells(), port.NewCells()
+		flags, xs, ys := port.NewCells(), port.NewCells(), port.NewCells()
+		edges, acc, hits := port.NewCells(), port.NewCells(), port.NewCells()
+		page := port.NewCells()
+		surface.SuNew(page, 64, 64)
+		coverage, alpha := int32(0), int32(0)
+		drawn := 0
+		for gid := int32(1); gid < 40; gid++ {
+			if outline.OgOutline(b, gid, pts, ends, flags, xs,
+				ys) != outline.OgOk() {
+				continue
+			}
+			if port.CellsLen(ends) == 0 {
+				continue
+			}
+			drawn++
+			glyphpath.GyTruetype(pts, ends, 3072, 2048, 0, 48*256, edges)
+			surface.SuNew(page, 64, 64)
+			coverage, alpha = 0, 0
+			// A HALF-TRANSPARENT COLOUR, not an opaque one: `su-mul x 255`
+			// is `x`, so an opaque fill cannot tell the coverage from the
+			// alpha it is supposed to be multiplying.
+			for py := int32(0); py < 64; py++ {
+				raster.RaRow(edges, raster.RaNonzero(), py, 0, 64, acc, hits)
+				for x := int32(0); x < 64; x++ {
+					coverage += surface.SuMul(137, port.CellsAt(acc, x))
+				}
+				surface.SuRow(page, py, 0, acc, 0, 0, 0, 137)
+			}
+			for x := int32(0); x < 64; x++ {
+				for y := int32(0); y < 64; y++ {
+					alpha += surface.SuGet(page, x, y, 3)
+				}
+			}
+			if coverage != alpha {
+				note(fmt.Sprintf("glyph %d covers %d and inks %d", gid,
+					coverage, alpha))
+				break
+			}
+		}
+		if drawn == 0 {
+			note("no glyph was drawn")
+		} else {
+			pass++
+		}
+		// AND BLACK STAYS BLACK: an opaque black source leaves every
+		// colour channel at zero however much of the pixel it covers.
+		off := 0
+		for x := int32(0); x < 64; x++ {
+			for y := int32(0); y < 64; y++ {
+				for c := int32(0); c < 3; c++ {
+					if surface.SuGet(page, x, y, c) != 0 {
+						off++
+					}
+				}
+			}
+		}
+		if off > 0 {
+			note(fmt.Sprintf("black text left %d channels lit", off))
+		} else {
+			pass++
+		}
+	}
+
+	fmt.Printf("  %d composites from §5.1\n", len(rows))
+	for _, sh := range shown {
+		fmt.Println(sh)
+	}
+	total := pass + fail
+	fmt.Printf("  surface: %d of %d (%.1f%%)\n", pass, total,
+		100*float64(pass)/float64(total))
+	if fail > 0 {
+		os.Exit(1)
+	}
+}
