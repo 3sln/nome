@@ -1,0 +1,128 @@
+# Which break to retreat to when the one you took turns out to be illegal.
+# css-break-3 4's rules are a LADDER, and `nome.breaks` takes the rung as a
+# parameter, so retreating is: ask at the strictest rung, drop one, ask again.
+#
+#   break  page|column|region <limit>
+#   cand   <offset> a|b|c <before> <after> <orphans> <widows> <inside> <mono>
+#   ->     <chosen candidate, or -1> <the rung it needed, 3 for last resort>
+#
+# For class A, `before` is the earlier sibling's break-after and `after` the
+# later one's break-before, named. For class B they are line counts.
+
+# the last legal break at or before the limit, because retreating further
+# than you have to wastes the page
+break page 100
+cand 20 a auto auto 0 0 auto 0
+cand 50 a auto auto 0 0 auto 0
+cand 120 a auto auto 0 0 auto 0
+-> 1 0
+
+# a forced break is not a candidate, it is a certainty
+break page 100
+cand 20 a auto auto 0 0 auto 0
+cand 50 a page auto 0 0 auto 0
+cand 90 a auto auto 0 0 auto 0
+-> 1 0
+
+# and the EARLIEST forced break wins, because a fragment that ran past it
+# would contain a break it was told not to contain
+break page 100
+cand 30 a page auto 0 0 auto 0
+cand 70 a page auto 0 0 auto 0
+-> 0 0
+
+# a forced break inside monolithic content is not a break at all
+break page 100
+cand 30 a page auto 0 0 auto 1
+cand 60 a auto auto 0 0 auto 0
+-> 1 0
+
+# avoid on both sides leaves nothing legal until the avoids are dropped
+break page 100
+cand 30 a avoid auto 0 0 auto 0
+cand 60 a auto avoid 0 0 auto 0
+-> 1 2
+
+# ORPHANS AND WIDOWS GO BEFORE THE AVOIDS DO, which is rung 1
+break page 100
+cand 40 b 1 1 2 2 auto 0
+-> 0 1
+
+# a line break with lines enough on both sides is perfect
+break page 100
+cand 40 b 3 3 2 2 auto 0
+-> 0 0
+
+# and one under a `break-inside: avoid` waits for rung 2
+break page 100
+cand 40 b 3 3 2 2 avoid 0
+-> 0 2
+
+# nothing at or before the limit is the last resort
+break page 10
+cand 30 a auto auto 0 0 auto 0
+cand 60 a auto auto 0 0 auto 0
+-> -1 3
+
+# and neither is no candidate at all
+break page 100
+-> -1 3
+
+# `avoid-column` does not avoid a page break
+break page 100
+cand 30 a avoid-column auto 0 0 auto 0
+-> 0 0
+
+# but it does avoid a column one
+break column 100
+cand 30 a avoid-column auto 0 0 auto 0
+-> 0 2
+
+# `column` does not force a page break, so the later candidate still wins
+break page 100
+cand 30 a column auto 0 0 auto 0
+cand 60 a auto auto 0 0 auto 0
+-> 1 0
+
+# and it does force a column break
+break column 100
+cand 30 a column auto 0 0 auto 0
+cand 60 a auto auto 0 0 auto 0
+-> 0 0
+
+# a class C break, between a block's content edge and its child
+break page 100
+cand 40 c 0 0 0 0 auto 0
+-> 0 0
+
+# and the same under an avoid
+break page 100
+cand 40 c 0 0 0 0 avoid 0
+-> 0 2
+
+# a candidate exactly at the limit is at or before it
+break page 50
+cand 50 a auto auto 0 0 auto 0
+-> 0 0
+
+# A LESS-VIOLATING BREAK FURTHER BACK BEATS A WORSE ONE NEARER. The line
+# break at 20 only breaks orphans; the sibling break at 80 breaks an avoid.
+# Rung 1 reaches the first and not the second, so the page ends at 20.
+break page 100
+cand 20 b 1 5 2 2 auto 0
+cand 80 a avoid auto 0 0 auto 0
+-> 0 1
+
+# ORPHANS AND WIDOWS ARE NOT THE SAME NUMBER and are not interchangeable.
+# `orphans` is how many lines must stay at the BOTTOM of the block before the
+# break, `widows` how many must go to the TOP after it -- so a block that
+# needs one before and three after is legal here, and would not be if the two
+# were read the other way round.
+break page 100
+cand 40 b 1 3 1 3 auto 0
+-> 0 0
+
+# and the same asymmetry from the other side
+break page 100
+cand 40 b 3 1 3 1 auto 0
+-> 0 0

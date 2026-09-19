@@ -1,0 +1,272 @@
+;; P3.14b: the backtracking -- which of the breaks behind you is the one to
+;; retreat to.
+;;
+;; ALGORITHMS.md §2.8 calls this the centre of gravity, and it is: you
+;; discover at the bottom of a page that the break you took is illegal, and
+;; fragmentation stops being a single forward pass. Chromium's answer is to
+;; track EARLY BREAK CANDIDATES during layout and re-run the fragmentainer
+;; with a forced earlier break; the naive alternative is exponential.
+;;
+;; THIS MODULE IS THE `WHICH ONE` AND NOT THE SEARCH. Layout collects the
+;; candidates as it goes; this says which of them are legal and which to
+;; retreat to. Nothing here lays anything out, and nothing here decides where
+;; the page ends.
+;;
+;; AND IT NEEDS NO APPEAL ENUM, which is the thing worth saying. Chromium
+;; orders the ways a break can be bad -- perfect, violating orphans and
+;; widows, violating `break-inside: avoid`, last resort -- in an enumeration
+;; of its own invention. css-break-3 §4 ALREADY ORDERS THEM, normatively, as
+;; a ladder of rules to drop: rule 3 (orphans and widows) goes first, then
+;; rules 1, 2 and 4 (the avoids), and then a user agent may break anywhere.
+;; `nome.breaks` takes that ladder as a parameter, so the ordering is read
+;; from the specification rather than borrowed -- and the two agree, which is
+;; worth knowing about Chromium's enum rather than about this module.
+;;
+;; So retreating is: ask for a legal break at the strictest level; if there
+;; is none, drop a rung and ask again. Three rungs and a last resort, and one
+;; backward scan each.
+(ns nome.earlybreak
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.port :refer [cells-len cells-at cells-push cells-drop]]
+            [nome.breaks :refer [bk-class-a bk-class-b bk-class-c
+                                 bk-monolithic bk-no bk-yes bk-must]]
+            [kin.lang :refer [defn return let set while if comment do
+                              + - * < > <= >= == != quot]]))
+
+;; Which kind of break point a candidate is -- css-break-3 §4.1's three
+;; classes, and the module's whole vocabulary for where a break sits.
+(defn ^:pub ^I32 eb-class-a [] (return 0))
+(defn ^:pub ^I32 eb-class-b [] (return 1))
+(defn ^:pub ^I32 eb-class-c [] (return 2))
+
+;; The last resort, which is not a rung of the ladder but what is left when
+;; the ladder runs out: break where the content ran over and let whatever
+;; must overflow, overflow.
+(defn ^:pub ^I32 eb-last-resort [] (return 3))
+
+;; A candidate is NINE CELLS:
+;;
+;;   0  the offset in the fragmentainer where the break would fall
+;;   1  its class, A, B or C
+;;   2  for class A the earlier sibling's `break-after`; for class B the
+;;      number of lines between the break and the start of the block
+;;   3  for class A the later sibling's `break-before`; for class B the
+;;      number of lines between the break and the end
+;;   4  `orphans`, for class B
+;;   5  `widows`, for class B
+;;   6  the `break-inside` of the nearest ancestor that says anything
+;;   7  whether the break falls inside monolithic content
+;;   8  whether the candidate is inside content already known unbreakable
+;;      for a reason of its own -- reserved, and zero everywhere today
+;;
+;; Cells 2 and 3 mean different things for A and B because `bk-class-a` and
+;; `bk-class-b` take different things, and a row that carried both would
+;; carry four cells that are never all used at once.
+
+(defn ^:pub ^I32 eb-count [^Cells cands]
+  (return (quot (cells-len cands) 9)))
+
+(defn ^:pub ^I32 eb-offset [^Cells cands ^I32 i]
+  (return (cells-at cands (* i 9))))
+
+(defn ^:pub ^I32 eb-class [^Cells cands ^I32 i]
+  (return (cells-at cands (+ (* i 9) 1))))
+
+(defn ^:pub ^I32 eb-before [^Cells cands ^I32 i]
+  (return (cells-at cands (+ (* i 9) 2))))
+
+(defn ^:pub ^I32 eb-after [^Cells cands ^I32 i]
+  (return (cells-at cands (+ (* i 9) 3))))
+
+(defn ^:pub ^I32 eb-orphans [^Cells cands ^I32 i]
+  (return (cells-at cands (+ (* i 9) 4))))
+
+(defn ^:pub ^I32 eb-widows [^Cells cands ^I32 i]
+  (return (cells-at cands (+ (* i 9) 5))))
+
+(defn ^:pub ^I32 eb-inside [^Cells cands ^I32 i]
+  (return (cells-at cands (+ (* i 9) 6))))
+
+(defn ^:pub ^I32 eb-monolithic [^Cells cands ^I32 i]
+  (return (cells-at cands (+ (* i 9) 7))))
+
+(defn ^:pub ^I32 eb-allowed [^Cells cands ^I32 i ^I32 kind ^I32 relaxed]
+  (comment "May the flow break at candidate `i`? `bk-no`, `bk-yes` or")
+  (comment "`bk-must`.")
+  (comment "")
+  (comment "Which is `nome.breaks` asked the question its three class")
+  (comment "functions answer, with `bk-monolithic` having the last word --")
+  (comment "content that cannot be fragmented has no break points in it at")
+  (comment "all, so even a forced break inside it is not one.")
+  (let [^I32 c (eb-class cands i)
+        ^:mut ^I32 answer (bk-no)]
+    (do (if (== c (eb-class-a))
+          (set answer (bk-class-a (eb-before cands i) (eb-after cands i)
+                                  (eb-inside cands i) kind relaxed)))
+        (if (== c (eb-class-b))
+          (set answer (bk-class-b (eb-before cands i) (eb-after cands i)
+                                  (eb-orphans cands i) (eb-widows cands i)
+                                  (eb-inside cands i) kind relaxed)))
+        (if (== c (eb-class-c))
+          (set answer (bk-class-c (eb-inside cands i) kind relaxed)))
+        (return (bk-monolithic answer (eb-monolithic cands i))))))
+
+(defn ^:pub ^I32 eb-forced [^Cells cands ^I32 limit ^I32 kind]
+  (comment "The FIRST forced break at or before `limit`, or -1.")
+  (comment "")
+  (comment "A forced break is not a candidate, it is a certainty: the")
+  (comment "fragmentainer ends there whatever else is legal and however")
+  (comment "much room is left, so it is asked for first and separately. The")
+  (comment "EARLIEST one wins, because a fragmentainer that ran past it")
+  (comment "would contain a break it was told not to contain.")
+  (comment "")
+  (comment "Asked at relaxation zero, since relaxing only ever allows more")
+  (comment "breaks and cannot turn a forced break into an optional one.")
+  (let [^I32 n (eb-count cands)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (if (<= (eb-offset cands i) limit)
+            (if (== (eb-allowed cands i kind 0) (bk-must))
+              (return i)))
+          (set i (+ i 1))))
+    (return -1)))
+
+(defn ^:pub ^I32 eb-best [^Cells cands ^I32 limit ^I32 kind ^I32 relaxed]
+  (comment "The LAST legal break at or before `limit` at this relaxation,")
+  (comment "or -1.")
+  (comment "")
+  (comment "The last rather than the first, because retreating further than")
+  (comment "you have to wastes the page: every candidate behind the limit")
+  (comment "is legal by the same rules, and the one nearest the limit")
+  (comment "leaves the least white space at the bottom.")
+  (let [^I32 n (eb-count cands)
+        ^:mut ^I32 best -1
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (if (<= (eb-offset cands i) limit)
+            (if (!= (eb-allowed cands i kind relaxed) (bk-no))
+              (set best i)))
+          (set i (+ i 1))))
+    (return best)))
+
+(defn ^:pub ^I32 eb-retreat [^Cells cands ^I32 limit ^I32 kind
+                             ^:mut ^Cells out]
+  (comment "Where to break, and how much of §4 had to be given up to get")
+  (comment "there.")
+  (comment "")
+  (comment "TWO CELLS INTO `out`: the candidate, or -1, and the relaxation")
+  (comment "level it needed -- 0, 1, 2, or `eb-last-resort` where no")
+  (comment "candidate is legal at any level and the flow has to break where")
+  (comment "it ran over. The level is not decoration: a caller that got a")
+  (comment "break at level 2 has been told that the page it is about to set")
+  (comment "violates a `break-inside: avoid` somebody wrote, which is worth")
+  (comment "knowing and is invisible in the offset.")
+  (comment "")
+  (comment "THE LADDER IS CLIMBED ONLY AS FAR AS IT HAS TO BE. Each rung is")
+  (comment "one backward scan, so the whole retreat is three scans at")
+  (comment "worst -- which is the point of collecting candidates during")
+  (comment "layout rather than laying out again to find them.")
+  (cells-drop out 0)
+  (let [^I32 forced (eb-forced cands limit kind)]
+    (if (>= forced 0)
+      (do (cells-push out forced)
+          (cells-push out 0)
+          (return forced))))
+  (let [^:mut ^I32 level 0]
+    (while (<= level 2)
+      (do (let [^I32 at (eb-best cands limit kind level)]
+            (if (>= at 0)
+              (do (cells-push out at)
+                  (cells-push out level)
+                  (return at))))
+          (set level (+ level 1)))))
+  (cells-push out -1)
+  (cells-push out (eb-last-resort))
+  (return -1))
+
+(defn ^:pub ^I32 eb-chosen [^Cells out]
+  (return (cells-at out 0)))
+
+(defn ^:pub ^I32 eb-level [^Cells out]
+  (return (cells-at out 1)))
+
+;; ------------------------------------------------------------- the probe
+
+(defn ^:pub ^I32 probe [^:mut ^Cells cands ^:mut ^Cells out]
+  (comment "Through the identity gate: four candidates, one of every class")
+  (comment "and one monolithic, over every break value as the earlier")
+  (comment "sibling's `break-after`, in every kind of fragmentainer, at")
+  (comment "every limit from before the first candidate to past the last --")
+  (comment "so the forced break, the ladder's three rungs, the last resort")
+  (comment "and the limit itself are all in the fold.")
+  (let [^:mut ^I32 acc 2001
+        ^:mut ^I32 kind 0]
+    (while (<= kind 2)
+      (do (let [^:mut ^I32 value 0]
+            (while (<= value 11)
+              (do (let [^:mut ^I32 limit 0]
+                    (while (<= limit 120)
+                      (do (cells-drop cands 0)
+                          ;; a sibling break carrying the value under test
+                          (cells-push cands 20) (cells-push cands 0)
+                          (cells-push cands value) (cells-push cands 0)
+                          (cells-push cands 0) (cells-push cands 0)
+                          (cells-push cands 0) (cells-push cands 0)
+                          (cells-push cands 0)
+                          ;; a line break that breaks orphans
+                          (cells-push cands 50) (cells-push cands 1)
+                          (cells-push cands 1) (cells-push cands 4)
+                          (cells-push cands 2) (cells-push cands 2)
+                          (cells-push cands 0) (cells-push cands 0)
+                          (cells-push cands 0)
+                          ;; a class C break under an avoid
+                          (cells-push cands 80) (cells-push cands 2)
+                          (cells-push cands 0) (cells-push cands 0)
+                          (cells-push cands 0) (cells-push cands 0)
+                          (cells-push cands 1) (cells-push cands 0)
+                          (cells-push cands 0)
+                          ;; and a forced break inside monolithic content
+                          (cells-push cands 100) (cells-push cands 0)
+                          (cells-push cands 3) (cells-push cands 0)
+                          (cells-push cands 0) (cells-push cands 0)
+                          (cells-push cands 0) (cells-push cands 1)
+                          (cells-push cands 0)
+                          (set acc (+ (* acc 31)
+                                      (+ (eb-retreat cands limit kind out)
+                                         2)))
+                          (set acc (+ (* acc 31) (+ (eb-chosen out) 2)))
+                          (set acc (+ (* acc 31) (+ (eb-level out) 1)))
+                          (set acc (+ (* acc 31)
+                                      (+ (eb-forced cands limit kind) 2)))
+                          (let [^:mut ^I32 rung 0]
+                            (while (<= rung 2)
+                              (do (set acc (+ (* acc 31)
+                                              (+ (eb-best cands limit kind
+                                                          rung)
+                                                 2)))
+                                  (let [^:mut ^I32 c 0]
+                                    (while (< c 4)
+                                      (do (set acc
+                                               (+ (* acc 31)
+                                                  (+ (eb-allowed cands c kind
+                                                                 rung)
+                                                     1)))
+                                          (set c (+ c 1)))))
+                                  (set rung (+ rung 1)))))
+                          (set limit (+ limit 23)))))
+                  (set value (+ value 1)))))
+          (set kind (+ kind 1))))
+    (set acc (+ (* acc 31) (+ (eb-count cands) 1)))
+    (set acc (+ (* acc 31) (+ (eb-offset cands 0) 1)))
+    (set acc (+ (* acc 31) (+ (eb-class cands 1) 1)))
+    (set acc (+ (* acc 31) (+ (eb-before cands 1) 1)))
+    (set acc (+ (* acc 31) (+ (eb-after cands 1) 1)))
+    (set acc (+ (* acc 31) (+ (eb-orphans cands 1) 1)))
+    (set acc (+ (* acc 31) (+ (eb-widows cands 1) 1)))
+    (set acc (+ (* acc 31) (+ (eb-inside cands 2) 1)))
+    (set acc (+ (* acc 31) (+ (eb-monolithic cands 3) 1)))
+    (set acc (+ (* acc 31) (+ (eb-class-a) 1)))
+    (set acc (+ (* acc 31) (+ (eb-class-b) 1)))
+    (set acc (+ (* acc 31) (+ (eb-class-c) 1)))
+    (set acc (+ (* acc 31) (+ (eb-last-resort) 1)))
+    (return acc)))
