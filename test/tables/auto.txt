@@ -1,0 +1,213 @@
+# Automatic table layout, CSS 2.1 17.5.2.2, worked by hand against the
+# vendored specification in this directory. The section is non-normative and
+# disclaims itself; what these cases pin is the decisions in the module.
+#
+#   table  <border-spacing> auto|<width> <CAPMIN> <containing block>
+#   col    auto | <width>                     one a column, in order
+#   cell   <from> <span> <MCW> <max> auto|<width>
+#   ->     <column widths>
+#   min    <MIN, the columns at their minimum plus the spacing>
+#   max    <MAX, the columns at their maximum plus the spacing>
+#   width  <the table's used width>
+
+# a column is as wide as its widest cell wants and no wider
+table 0 auto 0 400
+col auto
+col auto
+cell 0 1 20 60 auto
+cell 1 1 30 90 auto
+-> 60 90
+min 50
+max 150
+width 150
+
+# a containing block too narrow leaves every column at its minimum
+table 0 auto 0 40
+col auto
+col auto
+cell 0 1 20 60 auto
+cell 1 1 30 90 auto
+-> 20 30
+min 50
+max 150
+width 50
+
+# between the minimum and the maximum, each column takes what it wants
+table 0 auto 0 100
+col auto
+col auto
+cell 0 1 20 60 auto
+cell 1 1 30 90 auto
+-> 40 60
+min 50
+max 150
+width 100
+
+# a width past the maximum spreads the rest equally, nobody wanting it more
+table 0 200 0 400
+col auto
+col auto
+cell 0 1 20 60 auto
+cell 1 1 30 90 auto
+-> 85 115
+min 50
+max 150
+width 200
+
+# a width below the minimum does not shrink the table
+table 0 10 0 400
+col auto
+col auto
+cell 0 1 20 60 auto
+cell 1 1 30 90 auto
+-> 20 30
+min 50
+max 150
+width 50
+
+# a cell's own width is a floor under its minimum and the remainder shows
+table 0 auto 0 100
+col auto
+col auto
+cell 0 1 20 60 50
+cell 1 1 30 90 auto
+-> 53 47
+min 80
+max 150
+width 100
+
+# a spanning cell widens the columns it crosses by the same amount each
+table 0 auto 0 400
+col auto
+col auto
+col auto
+cell 0 1 10 10 auto
+cell 1 1 10 10 auto
+cell 2 1 10 10 auto
+cell 0 3 100 100 auto
+-> 34 33 33
+min 100
+max 100
+width 100
+
+# a spanning cell narrower than what it crosses changes nothing
+table 0 auto 0 400
+col auto
+col auto
+cell 0 1 50 50 auto
+cell 1 1 50 50 auto
+cell 0 2 60 60 auto
+-> 50 50
+min 100
+max 100
+width 100
+
+# the spacing a cell crosses counts toward holding it
+table 10 auto 0 400
+col auto
+col auto
+cell 0 1 10 10 auto
+cell 1 1 10 10 auto
+cell 0 2 150 150 auto
+-> 70 70
+min 170
+max 170
+width 170
+
+# a column element's width is a floor under both, so that column wants none
+table 0 auto 0 140
+col 80
+col auto
+cell 0 1 20 60 auto
+cell 1 1 30 90 auto
+-> 80 60
+min 110
+max 170
+width 140
+
+# a caption can widen a table its columns did not
+table 0 auto 200 100
+col auto
+col auto
+cell 0 1 20 60 auto
+cell 1 1 30 90 auto
+-> 85 115
+min 50
+max 150
+width 200
+
+# a table with a width still cannot go below the caption
+table 0 60 120 400
+col auto
+col auto
+cell 0 1 20 60 auto
+cell 1 1 30 90 auto
+-> 48 72
+min 50
+max 150
+width 120
+
+# a table that cannot fit overflows by exactly what it cannot give up
+table 0 auto 0 30
+col auto
+col auto
+cell 0 1 50 50 auto
+cell 1 1 50 50 auto
+-> 50 50
+min 100
+max 100
+width 100
+
+# one column takes all of it
+table 0 auto 0 200
+col auto
+cell 0 1 10 50 auto
+-> 50
+min 10
+max 50
+width 50
+
+# a spanning cell spreads equally over columns that started unequal
+table 0 auto 0 400
+col 60
+col auto
+cell 0 1 10 10 auto
+cell 1 1 10 10 auto
+cell 0 2 200 200 auto
+-> 125 75
+min 200
+max 200
+width 200
+
+# a width narrower than the content does not make the cell narrower
+table 0 auto 0 30
+col auto
+cell 0 1 50 80 20
+-> 50
+min 50
+max 80
+width 50
+
+# a spanning cell's width floors its maximum as well as its minimum
+table 0 auto 0 400
+col auto
+col auto
+cell 0 1 10 150 auto
+cell 1 1 10 10 auto
+cell 0 2 10 20 200
+-> 170 100
+min 200
+max 270
+width 270
+
+# the remainder goes to a column with room for it, not to the first column
+table 0 auto 0 101
+col 50
+col auto
+col auto
+cell 1 1 10 40 auto
+cell 2 1 10 30 auto
+-> 50 29 22
+min 70
+max 120
+width 101

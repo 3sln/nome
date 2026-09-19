@@ -106,6 +106,9 @@
 
   tablefix {:doc "Does `table-layout: fixed` put the columns where 17.5.2.1 says?"
             :task (apply shell "kin/scripts/tablefix" (concat *command-line-args* ["" ""]))}
+
+  tableauto {:doc "Does automatic table layout decide what 17.5.2.2 declines to?"
+             :task (apply shell "kin/scripts/tableauto" (concat *command-line-args* ["" ""]))}
   script {:doc "Does nome cut text into script runs the way Blink does?"
           :task (apply shell "kin/scripts/script" (concat *command-line-args* ["" ""]))}
   identity {:doc "Do Rust and Go produce byte-identical Documents?"

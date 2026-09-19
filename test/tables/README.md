@@ -102,3 +102,137 @@ That section is explicitly under-specified —
 reading, and it is its own sub-item. `border-collapse` (P4.6) is separate
 again: this module is the separated border model, where the spacing is a
 number the caller passes.
+
+---
+
+# Automatic table layout
+
+The algorithm the specification declines to specify. P4.5b, `bb tableauto`.
+
+## Three disclaimers in one section
+
+§17.5.2.2 is the only section this engine implements that disowns itself
+three times:
+
+> This algorithm reflects the behavior of several popular HTML user agents at
+> the writing of this specification. UAs are not required to implement this
+> algorithm to determine the table layout in the case that 'table-layout' is
+> 'auto'; they can use any other algorithm even if it results in different
+> behavior.
+
+> The remainder of this section is non-normative.
+
+So what is here is **a decision and not a reading**, per SPEC §13.3. The
+shape is the specification's — a minimum and a maximum for every column,
+spanning cells widening what they cross, a used width chosen between those
+two, and the width given back to the columns — and every place the prose
+stops short is answered in the module, beside the code that answers it.
+
+One sentence in the section *is* normative, and it is the one that shapes the
+interface:
+
+> Input to the automatic table layout must only include the width of the
+> containing block and the content of, and any CSS properties set on, the
+> table and any of its descendants.
+
+A cell therefore arrives as the two numbers its content decides — its minimum
+content width and its maximum — and nothing here asks what the content was.
+Measuring is the caller's; choosing is this module's.
+
+## The sentence that does not work as written
+
+> If the 'table' or 'inline-table' element has 'width: auto', the used width
+> is the greater of the table's containing block width, CAPMIN, and MIN.
+> However, if **either** CAPMIN or the maximum width required by the columns
+> plus cell spacing or borders (MAX) is less than that of the containing
+> block, use max(MAX, CAPMIN).
+
+CAPMIN is zero for the great majority of tables, which have no caption. So
+"either ... is less than that of the containing block" is satisfied by almost
+every table there is, and the used width becomes `max(MAX, CAPMIN)` whatever
+MAX is — a table with wide content **overflows its containing block** even
+where its columns would have fitted inside it. The containing block is
+discarded by the sentence that was meant to respect it.
+
+`ta-used` implements **shrink-to-fit** instead, which is what the sentence is
+reaching for and what the rest of CSS 2.1 calls the same shape elsewhere:
+`min(MAX, containing block)`, floored at MIN and at CAPMIN. A table narrower
+than its containing block keeps its own width; a wider one fills it; one that
+cannot fit overflows by exactly what it cannot give up.
+
+## What else was decided here
+
+* **A cell's maximum is never below its minimum.** The prose gives the
+  maximum as the content unbroken and says nothing about the specified width,
+  but a cell whose `width` forces it wider than its own longest line *is*
+  wider. This is what makes the rest arithmetic rather than case analysis.
+* **A spanning cell widens the columns it crosses by equal amounts.** "If
+  possible, widen all spanned columns by approximately the same amount" says
+  so in as many words; browsers mostly widen in proportion to what the
+  columns already hold. The two readings differ and the corpus has the case
+  where they differ, with the spec's reading recorded.
+* **The spacing a spanning cell crosses counts toward holding it**, exactly
+  as in fixed layout above.
+* **The extra is shared in proportion to how much room each column still
+  wants** — its maximum less its minimum — and once every column is at its
+  maximum, anything left over is shared equally. Equal shares of the extra
+  would be the other reading and it is worse: two columns holding a word and
+  a paragraph would grow by the same number of pixels, and the word would end
+  up padded while the paragraph was still wrapping.
+
+## The remainder is one unit each, and that is a bound
+
+Integer division truncates, so the proportional shares come to a little less
+than the extra. Handing the whole remainder to the first column that wanted
+any **pushes that column past its own maximum** when its share was already
+nearly all it could take — which is what the first version did, and what a
+mutation and a new invariant both said.
+
+One unit to a column instead, to as many columns as there is remainder for.
+That is provably in bounds rather than merely better: a column that wants
+anything wants at least one unit more than its truncated share (the share is
+less than the gap because the extra is less than what the columns want
+between them), and the remainder is smaller than the number of such columns
+because each truncation loses less than a unit.
+
+## A second implementation, and where the two are allowed to differ
+
+As above, the harness divides by cumulative boundaries where the module
+divides by a truncated proportion or an equal share — and the spanning
+widening is divided too, so the **minima and maxima** are compared with the
+same rounding freedom as the answer. The two agree exactly on MIN, MAX, the
+used width and the sum of the columns.
+
+## The invariants are where the specification actually is
+
+* No column is ever below its own minimum. The table may overflow; what it
+  may not do is overflow by squeezing a column below its content.
+* No column is above its own maximum either, **until** every column is at its
+  maximum and the leftover has nowhere else to go.
+* The columns and the spacing come to the table exactly.
+* A wider containing block never makes a column narrower.
+
+## Fourteen mutations, one of them equivalent
+
+Three survivors were gaps and are closed by the last three tables in
+`auto.txt`: a cell whose specified `width` is *narrower* than its content, a
+spanning cell whose `width` floors its maximum as well as its minimum, and
+the remainder case above.
+
+One survivor is an **equivalent mutant** and is recorded rather than fixed. A
+column element's width is pushed into both the minimum and the maximum, and
+removing it from the maximum changes no answer — because the same width is
+still in the minimum, and the maximum is lifted to the minimum at the end of
+`ta-columns` anyway. The push stays because §17.5.2.2 states the floor for
+*both* ("or the column 'width', whichever is larger", twice), and leaving the
+maximum's floor to a normalising step would make a stated rule an accident of
+a different one.
+
+## What is not here
+
+**Percentage column widths**, which §17.5.2.2 describes as a constraint a user
+agent should try to satisfy and admits cannot always be satisfied; they need
+the table width they are relative to, which is the answer. **Row heights**,
+which is §17.5.3 and the other axis. And `border-collapse`, which is P4.6:
+everything here is the separated border model, where the spacing is a number
+the caller passes.
