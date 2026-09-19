@@ -546,6 +546,20 @@ pub fn cs_ext_descriptor(styles: &mut crate::port::Cells, i: i32, initial: i32) 
     }
     return initial;
 }
+pub fn cs_disclosure(open: i32, ltr: i32) -> i32 {
+    // The marker character for a disclosure style.
+    // 
+    // `open` is 1 for `disclosure-open` and 0 for
+    // `disclosure-closed`; `ltr` is 1 where the element's writing
+    // mode reads left to right.
+    if open == 1 {
+        return 9662;
+    }
+    if ltr == 1 {
+        return 9656;
+    }
+    return 9666;
+}
 pub fn probe(mut symbols: &mut crate::port::Cells, mut rows: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut stack: &mut crate::port::Cells) -> i32 {
     // Through the identity gate: Roman numerals, which are the
     // additive system and the one every arm could get subtly wrong --
@@ -726,6 +740,10 @@ pub fn probe(mut symbols: &mut crate::port::Cells, mut rows: &mut crate::port::C
     crate::port::cells_push(out, -1);
     crate::port::cells_push(out, 1);
     acc = (acc * 31) + (cs_fallback_for(out, 0, stack) + 2);
+    acc = (acc * 31) + (cs_disclosure(1, 1) + 1);
+    acc = (acc * 31) + (cs_disclosure(1, 0) + 1);
+    acc = (acc * 31) + (cs_disclosure(0, 1) + 1);
+    acc = (acc * 31) + (cs_disclosure(0, 0) + 1);
     let mut shape: i32 = 0;
     while shape <= 3 {
         crate::port::cells_drop(out, 0);

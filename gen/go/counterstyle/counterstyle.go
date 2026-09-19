@@ -593,6 +593,21 @@ func CsExtDescriptor(styles *port.Cells, i int32, initial int32) int32 {
 	return initial
 }
 
+func CsDisclosure(open int32, ltr int32) int32 {
+	// The marker character for a disclosure style.
+	//
+	// `open` is 1 for `disclosure-open` and 0 for
+	// `disclosure-closed`; `ltr` is 1 where the element's writing
+	// mode reads left to right.
+	if open == 1 {
+		return 9662
+	}
+	if ltr == 1 {
+		return 9656
+	}
+	return 9666
+}
+
 func Probe(symbols *port.Cells, rows *port.Cells, out *port.Cells, stack *port.Cells) int32 {
 	// Through the identity gate: Roman numerals, which are the
 	// additive system and the one every arm could get subtly wrong --
@@ -773,6 +788,10 @@ func Probe(symbols *port.Cells, rows *port.Cells, out *port.Cells, stack *port.C
 	port.CellsPush(out, -1)
 	port.CellsPush(out, 1)
 	acc = (acc * 31) + (CsFallbackFor(out, 0, stack) + 2)
+	acc = (acc * 31) + (CsDisclosure(1, 1) + 1)
+	acc = (acc * 31) + (CsDisclosure(1, 0) + 1)
+	acc = (acc * 31) + (CsDisclosure(0, 1) + 1)
+	acc = (acc * 31) + (CsDisclosure(0, 0) + 1)
 	var shape int32 = 0
 	for shape <= 3 {
 		port.CellsDrop(out, 0)

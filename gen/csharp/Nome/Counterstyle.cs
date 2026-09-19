@@ -549,6 +549,20 @@ public static class Counterstyle {
         }
         return initial;
     }
+    public static int CsDisclosure(int open, int ltr) {
+        // The marker character for a disclosure style.
+        // 
+        // `open` is 1 for `disclosure-open` and 0 for
+        // `disclosure-closed`; `ltr` is 1 where the element's writing
+        // mode reads left to right.
+        if (open == 1) {
+            return 9662;
+        }
+        if (ltr == 1) {
+            return 9656;
+        }
+        return 9666;
+    }
     public static int Probe(nome.Port.Cells symbols, nome.Port.Cells rows, nome.Port.Cells @out, nome.Port.Cells stack) {
         // Through the identity gate: Roman numerals, which are the
         // additive system and the one every arm could get subtly wrong --
@@ -729,6 +743,10 @@ public static class Counterstyle {
         nome.Port.CellsPush(@out, -1);
         nome.Port.CellsPush(@out, 1);
         acc = (acc * 31) + (CsFallbackFor(@out, 0, stack) + 2);
+        acc = (acc * 31) + (CsDisclosure(1, 1) + 1);
+        acc = (acc * 31) + (CsDisclosure(1, 0) + 1);
+        acc = (acc * 31) + (CsDisclosure(0, 1) + 1);
+        acc = (acc * 31) + (CsDisclosure(0, 0) + 1);
         int shape = 0;
         while (shape <= 3) {
             nome.Port.CellsDrop(@out, 0);

@@ -436,9 +436,22 @@ normative text below */`, and the normative text declines to fix them:
 "Might", and **direction-sensitive**: closed points right in a left-to-right
 writing mode and left in a right-to-left one. So they cannot live in a static
 table keyed by nothing but the style — the choice needs the writing mode, and
-it is a user-agent decision rather than data. The table leaves them empty and
-says so; supplying them is the host's, with the spec's own examples as the
-obvious choice.
+it is a user-agent decision rather than data. `kin/csdefs.kin` is generated
+from the specification and so holds only what the specification fixes; the
+table leaves them empty.
+
+**The decision is taken in `cs-disclosure` and not left to the host.** That
+is the point worth recording: leaving it there would mean four host layers
+each choosing, and four chances to choose differently, for a question whose
+answer is the same everywhere. SPEC §13.3 asks for a written decision, not
+for four unwritten ones. The characters are the specification's own examples,
+which is the least surprising answer available.
+
+And **closed is directional while open is not**: a closed marker points the
+way reading goes, an open one points down, and down is down in every writing
+mode this engine has. That asymmetry is already in the specification's
+example — two characters for closed and one for open — and it is the only
+reason the function takes a direction at all.
 
 ## "Complex" means "not in §6's list"
 

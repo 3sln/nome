@@ -559,6 +559,50 @@
           (set steps (+ steps 1))))
     (return initial)))
 
+
+;; ------------------------------------------------- the two with no symbols
+;;
+;; §6.3's `disclosure-open` and `disclosure-closed` carry `/* for symbols,
+;; see normative text below */`, and the normative text declines to fix them:
+;;
+;;   the marker MUST be an image or character suitable for indicating the
+;;   open and closed states of a disclosure widget, such as HTML's details
+;;   element. IF THE IMAGE IS DIRECTIONAL, IT MUST RESPOND TO THE WRITING
+;;   MODE of the element [...] For example, the disclosure-closed style MIGHT
+;;   use the characters U+25B8 BLACK RIGHT-POINTING SMALL TRIANGLE (▸) and
+;;   U+25C2 BLACK LEFT-POINTING SMALL TRIANGLE (◂), while the disclosure-open
+;;   style MIGHT use the character U+25BE BLACK DOWN-POINTING SMALL TRIANGLE
+;;   (▾).
+;;
+;; `Must be suitable` and `might use` -- so the characters are a user agent's
+;; decision and cannot come out of `nome.csdefs`, which is generated from the
+;; specification and so contains only what the specification fixes.
+;;
+;; THE DECISION IS TAKEN HERE AND NOT LEFT TO THE HOST, which is the point
+;; worth recording: leaving it there would mean four host layers each
+;; choosing, and four chances to choose differently, for a question whose
+;; answer is the same everywhere. SPEC §13.3 asks for a written decision, not
+;; for four unwritten ones. The characters are the specification's own
+;; examples, which is the least surprising answer available.
+;;
+;; AND CLOSED IS DIRECTIONAL WHILE OPEN IS NOT. A closed marker points the
+;; way reading goes; an open one points down, and down is down in every
+;; writing mode this engine has. That asymmetry is in the specification's
+;; example -- two characters for closed and one for open -- and it is the
+;; only reason this takes a direction at all.
+
+(defn ^:pub ^I32 cs-disclosure [^I32 open ^I32 ltr]
+  (comment "The marker character for a disclosure style.")
+  (comment "")
+  (comment "`open` is 1 for `disclosure-open` and 0 for")
+  (comment "`disclosure-closed`; `ltr` is 1 where the element's writing")
+  (comment "mode reads left to right.")
+  (if (== open 1)
+    (return 9662))
+  (if (== ltr 1)
+    (return 9656))
+  (return 9666))
+
 ;; ------------------------------------------------------------- the probe
 
 (defn ^:pub ^I32 probe [^:mut ^Cells symbols ^:mut ^Cells rows
@@ -696,6 +740,11 @@
     (cells-push out 2) (cells-push out 0)
     (cells-push out -1) (cells-push out 1)
     (set acc (+ (* acc 31) (+ (cs-fallback-for out 0 stack) 2)))
+    ;; the disclosure markers, which are a decision rather than data
+    (set acc (+ (* acc 31) (+ (cs-disclosure 1 1) 1)))
+    (set acc (+ (* acc 31) (+ (cs-disclosure 1 0) 1)))
+    (set acc (+ (* acc 31) (+ (cs-disclosure 0 1) 1)))
+    (set acc (+ (* acc 31) (+ (cs-disclosure 0 0) 1)))
     ;; and the `extends` system, over every shape of chain a four-style
     ;; table can make: a cycle of two with a style hanging off it, a name
     ;; that is not a style, and a run that ends at its own algorithm

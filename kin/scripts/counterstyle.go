@@ -517,6 +517,20 @@ func main() {
 		pass++
 	}
 
+	// THE DISCLOSURE MARKERS ARE A DECISION, so what the gate can check is
+	// that it is the decision written down: the specification's own example
+	// characters, with closed directional and open not.
+	if counterstyle.CsDisclosure(1, 1) != 0x25BE ||
+		counterstyle.CsDisclosure(1, 0) != 0x25BE {
+		note("the open disclosure marker is not U+25BE in both directions")
+	} else if counterstyle.CsDisclosure(0, 1) != 0x25B8 {
+		note("the closed disclosure marker is not U+25B8 left to right")
+	} else if counterstyle.CsDisclosure(0, 0) != 0x25C2 {
+		note("the closed disclosure marker is not U+25C2 right to left")
+	} else {
+		pass++
+	}
+
 	fmt.Printf("  %d styles, %d values, %d sums, %d ranges, %d chains, "+
 		"%d extends\n",
 		len(rows), values, len(decos), len(rangeCases), len(chainCases),
