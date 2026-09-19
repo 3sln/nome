@@ -1,0 +1,373 @@
+;; P3.16: absolutely positioned boxes -- the two ladders.
+;;
+;; CSS 2.1 §10.3.7 and §10.6.4, vendored at `test/sizing/css2-visudet.html`.
+;; `nome.blocklayout` lays out the boxes that are in flow; this resolves the
+;; ones that are not, against a containing block they were handed rather than
+;; one they sit in.
+;;
+;; IT IS HERE FOR `position: fixed` AND IT IS NOT ABOUT PAGES. A fixed box in
+;; paged media has the page area for a containing block and is drawn on every
+;; page, and neither of those facts is in this file: what is here is the
+;; arithmetic, which `position: absolute` needs in exactly the same shape.
+;; Writing it twice would be two places for §10.3.7's six rules to be counted
+;; wrongly.
+;;
+;; ONE CONSTRAINT AND NINE TERMS:
+;;
+;;   left + margin-left + border-left + padding-left + width + padding-right
+;;   + border-right + margin-right + right = width of containing block
+;;
+;; Nine terms and four of them may be `auto`, so the ladder is six rules deep
+;; and the specification numbers them. THE SIX ARE NOT A CASCADE OF
+;; FALLBACKS -- they are a partition on which of `left`, `width` and `right`
+;; is missing, and exactly one applies.
+;;
+;; THE TWO AXES ARE NOT THE SAME LADDER, which is the trap. Three differences
+;; and every one is a sentence:
+;;
+;;   * The inline axis SHRINKS TO FIT where the block axis takes the content
+;;     height. §10.3.7 spells the shrink-to-fit out; §10.6.4 says `the height
+;;     is based on the content per 10.6.7` and stops.
+;;   * An over-constrained inline box ignores `right` -- or `left` when the
+;;     containing block is right-to-left. An over-constrained block box
+;;     always ignores `bottom`. There is no vertical writing direction in
+;;     CSS 2.1 for it to depend on.
+;;   * Two auto inline margins that would come out NEGATIVE are not split;
+;;     the start one goes to zero and the end one takes the whole deficit
+;;     (the other way round in a right-to-left containing block). Two auto
+;;     block margins are split whatever their sign.
+;;
+;; `auto` IS NOT MINUS ONE HERE. `left` and `top` are offsets and an offset
+;; may be negative -- `left: -10px` is an ordinary declaration -- so the
+;; sentinel is `nome.lu`'s `lu-none`, which is outside the engine's range in
+;; a way -1 is not.
+(ns nome.positioned
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.port :refer [cells-at cells-push cells-drop]]
+            [nome.lu :refer [lu-none]]
+            [kin.lang :refer [defn return let set while if comment do
+                              + - * < > <= >= == != quot rem]]))
+
+(defn ^:pub ^I32 po-auto []
+  (comment "The sentinel for `auto`, which cannot be -1 because an offset")
+  (comment "may be minus one pixel and often is.")
+  (return (lu-none)))
+
+(defn ^:pub ^I32 po-start [^Cells out] (return (cells-at out 0)))
+(defn ^:pub ^I32 po-size [^Cells out] (return (cells-at out 1)))
+(defn ^:pub ^I32 po-end [^Cells out] (return (cells-at out 2)))
+(defn ^:pub ^I32 po-margin-start [^Cells out] (return (cells-at out 3)))
+(defn ^:pub ^I32 po-margin-end [^Cells out] (return (cells-at out 4)))
+
+(defn ^I32 po-emit [^:mut ^Cells out ^I32 s ^I32 w ^I32 e ^I32 ms ^I32 me]
+  (cells-drop out 0)
+  (cells-push out s)
+  (cells-push out w)
+  (cells-push out e)
+  (cells-push out ms)
+  (cells-push out me)
+  (return 0))
+
+(defn ^:pub ^I32 po-shrink-to-fit [^I32 available ^I32 minc ^I32 maxc]
+  (comment "§10.3.7: `min(max(preferred minimum width, available width),")
+  (comment "preferred width)` -- the same sentence the automatic table")
+  (comment "layout uses, and the reason the two agree.")
+  (comment "")
+  (comment "THE AVAILABLE WIDTH IS NOT THE CONTAINING BLOCK. It is `found")
+  (comment "by solving for width after setting left (in case 1) or right")
+  (comment "(in case 3) to 0`, so the margins, the frame and the OTHER")
+  (comment "offset are already taken out of it by the caller.")
+  (let [^:mut ^I32 v available]
+    (if (< v minc)
+      (set v minc))
+    (if (> v maxc)
+      (set v maxc))
+    (return v)))
+
+;; ------------------------------------------------------- the inline axis
+
+(defn ^:pub ^I32 po-inline [^I32 avail ^I32 bstart ^I32 pstart ^I32 pend
+                            ^I32 bend ^I32 size ^I32 start ^I32 end
+                            ^I32 mstart ^I32 mend ^I32 hypo ^I32 minc
+                            ^I32 maxc ^I32 rtl ^:mut ^Cells out]
+  (comment "§10.3.7. `hypo` is the STATIC POSITION -- named for the")
+  (comment "hypothetical box it is the position of, because `static` is a")
+  (comment "reserved word in Java and kin has no escape for one. It is")
+  (comment "the static position for `left` in a left-to-right containing")
+  (comment "block and for `right` in a right-to-left one, because those")
+  (comment "are the only two the specification ever sets it to.")
+  (let [^I32 frame (+ (+ bstart pstart) (+ pend bend))
+        ^:mut ^I32 w size
+        ^:mut ^I32 s start
+        ^:mut ^I32 e end
+        ^:mut ^I32 ms mstart
+        ^:mut ^I32 me mend]
+    (comment "Rule 1 of the outer three: all three missing. `First set any")
+    (comment "auto values for margin-left and margin-right to 0. Then, if")
+    (comment "the direction ... is ltr set left to the static position and")
+    (comment "apply rule number three below; otherwise, set right to the")
+    (comment "static position and apply rule number one below.`")
+    (if (== s (po-auto))
+      (if (== w (po-auto))
+        (if (== e (po-auto))
+          (do (comment "The margins are zeroed by the six-rule preamble")
+              (comment "below, which this always falls through to -- the")
+              (comment "width is still `auto` here, so `none is auto`")
+              (comment "cannot be true. §10.3.7 says `first set any auto")
+              (comment "values ... to 0` in both places; one is enough,")
+              (comment "and two would be two that could be deleted")
+              (comment "without a failure (D374).")
+              (if (== rtl 1)
+                (set e hypo)
+                (set s hypo))))))
+    (comment "Rule 2 of the outer three: none missing, so the margins")
+    (comment "absorb what is left over.")
+    (if (!= s (po-auto))
+      (if (!= w (po-auto))
+        (if (!= e (po-auto))
+          (do (comment "`rest` is what the two margins have between them:")
+              (comment "the containing block less every term of the")
+              (comment "equality that is not a margin. One auto margin")
+              (comment "takes it less the other; two share it.")
+              (let [^I32 rest (- avail (+ (+ s e) (+ frame w)))]
+                (if (== ms (po-auto))
+                  (if (== me (po-auto))
+                    (do (comment "`Solve the equation under the extra")
+                        (comment "constraint that the two margins get")
+                        (comment "equal values, UNLESS THIS WOULD MAKE")
+                        (comment "THEM NEGATIVE, in which case when")
+                        (comment "direction ... is ltr (rtl), set")
+                        (comment "margin-left (margin-right) to zero and")
+                        (comment "solve for the other.`")
+                        (if (< rest 0)
+                          (if (== rtl 1)
+                            (do (set me 0)
+                                (set ms rest))
+                            (do (set ms 0)
+                                (set me rest)))
+                          (do (set ms (quot rest 2))
+                              (set me (- rest (quot rest 2))))))
+                    (set ms (- rest me)))
+                  (if (== me (po-auto))
+                    (set me (- rest ms))
+                    (do (comment "Over-constrained: `ignore the value for")
+                        (comment "left (in case the direction ... is rtl)")
+                        (comment "or right (in case direction is ltr)`.")
+                        (if (== rtl 1)
+                          (set s (- avail (+ (+ ms me) (+ frame (+ w e)))))
+                          (set e (- avail
+                                    (+ (+ ms me) (+ frame (+ w s))))))))))
+              (po-emit out s w e ms me)
+              (return 0)))))
+    (comment "`Otherwise, set auto values for margin-left and margin-right")
+    (comment "to 0, and pick the one of the following six rules that")
+    (comment "applies.` The six are a partition on which of the three is")
+    (comment "missing, so exactly one runs and none of them is a fallback")
+    (comment "for another.")
+    (if (== ms (po-auto))
+      (set ms 0))
+    (if (== me (po-auto))
+      (set me 0))
+    (let [^I32 fixed (+ (+ ms me) frame)]
+      (if (== s (po-auto))
+        (do (if (== w (po-auto))
+              (do (comment "Rule one: the width shrinks to fit, and the")
+                  (comment "available width is what is left with `left`")
+                  (comment "at zero.")
+                  (set w (po-shrink-to-fit (- avail (+ fixed e)) minc maxc))
+                  (set s (- avail (+ fixed (+ w e))))
+                  (po-emit out s w e ms me)
+                  (return 0)))
+            (if (== e (po-auto))
+              (do (comment "Rule two: both offsets missing and a width")
+                  (comment "given, so one offset is the static position")
+                  (comment "and the other follows.")
+                  (if (== rtl 1)
+                    (do (set e hypo)
+                        (set s (- avail (+ fixed (+ w e)))))
+                    (do (set s hypo)
+                        (set e (- avail (+ fixed (+ w s))))))
+                  (po-emit out s w e ms me)
+                  (return 0)))
+            (do (comment "Rule four: only `left` is missing.")
+                (set s (- avail (+ fixed (+ w e))))
+                (po-emit out s w e ms me)
+                (return 0))))
+      (if (== w (po-auto))
+        (do (if (== e (po-auto))
+              (do (comment "Rule three: the width shrinks to fit, and the")
+                  (comment "available width is what is left with `right`")
+                  (comment "at zero.")
+                  (set w (po-shrink-to-fit (- avail (+ fixed s)) minc maxc))
+                  (set e (- avail (+ fixed (+ w s))))
+                  (po-emit out s w e ms me)
+                  (return 0)))
+            (comment "Rule five: only the width is missing.")
+            (set w (- avail (+ fixed (+ s e))))
+            (po-emit out s w e ms me)
+            (return 0)))
+      (comment "Rule six: only `right` is missing.")
+      (set e (- avail (+ fixed (+ w s))))
+      (po-emit out s w e ms me)))
+  (return 0))
+
+;; -------------------------------------------------------- the block axis
+
+(defn ^:pub ^I32 po-block [^I32 avail ^I32 bstart ^I32 pstart ^I32 pend
+                           ^I32 bend ^I32 size ^I32 start ^I32 end
+                           ^I32 mstart ^I32 mend ^I32 hypo ^I32 content
+                           ^:mut ^Cells out]
+  (comment "§10.6.4, which is §10.3.7 with three sentences different.")
+  (comment "`content` is the height 10.6.7 gives the box, which the caller")
+  (comment "has and this does not -- laying out the contents to find it is")
+  (comment "the caller's whole job.")
+  (let [^I32 frame (+ (+ bstart pstart) (+ pend bend))
+        ^:mut ^I32 h size
+        ^:mut ^I32 s start
+        ^:mut ^I32 e end
+        ^:mut ^I32 ms mstart
+        ^:mut ^I32 me mend]
+    (comment "`If all three of top, height, and bottom are auto, set top")
+    (comment "to the static position and apply rule number three below.`")
+    (comment "No direction to ask about, and no margin zeroing here --")
+    (comment "rule three does that.")
+    (if (== s (po-auto))
+      (if (== h (po-auto))
+        (if (== e (po-auto))
+          (set s hypo))))
+    (if (!= s (po-auto))
+      (if (!= h (po-auto))
+        (if (!= e (po-auto))
+          (do (let [^I32 rest (- avail (+ (+ s e) (+ frame h)))]
+                (if (== ms (po-auto))
+                  (if (== me (po-auto))
+                    (do (comment "Split whatever the sign. §10.6.4 has no")
+                        (comment "`unless this would make them negative`")
+                        (comment "clause, and adding one would be adding")
+                        (comment "a rule.")
+                        (set ms (quot rest 2))
+                        (set me (- rest (quot rest 2))))
+                    (set ms (- rest me)))
+                  (if (== me (po-auto))
+                    (set me (- rest ms))
+                    (do (comment "`If the values are over-constrained,")
+                        (comment "ignore the value for bottom and solve")
+                        (comment "for that value.` Always `bottom`.")
+                        (set e (- avail
+                                  (+ (+ ms me) (+ frame (+ h s)))))))))
+              (po-emit out s h e ms me)
+              (return 0)))))
+    (if (== ms (po-auto))
+      (set ms 0))
+    (if (== me (po-auto))
+      (set me 0))
+    (let [^I32 fixed (+ (+ ms me) frame)]
+      (if (== s (po-auto))
+        (do (if (== h (po-auto))
+              (do (comment "Rule one: the height is the content's and")
+                  (comment "`top` follows.")
+                  (set h content)
+                  (set s (- avail (+ fixed (+ h e))))
+                  (po-emit out s h e ms me)
+                  (return 0)))
+            (if (== e (po-auto))
+              (do (comment "Rule two: `top` is the static position.")
+                  (set s hypo)
+                  (set e (- avail (+ fixed (+ h s))))
+                  (po-emit out s h e ms me)
+                  (return 0)))
+            (do (set s (- avail (+ fixed (+ h e))))
+                (po-emit out s h e ms me)
+                (return 0))))
+      (if (== h (po-auto))
+        (do (if (== e (po-auto))
+              (do (comment "Rule three: the height is the content's and")
+                  (comment "`bottom` follows.")
+                  (set h content)
+                  (set e (- avail (+ fixed (+ h s))))
+                  (po-emit out s h e ms me)
+                  (return 0)))
+            (set h (- avail (+ fixed (+ s e))))
+            (po-emit out s h e ms me)
+            (return 0)))
+      (set e (- avail (+ fixed (+ h s))))
+      (po-emit out s h e ms me)))
+  (return 0))
+
+;; ------------------------------------------------------------- the probe
+
+(defn ^:pub ^I32 probe [^:mut ^Cells out]
+  (comment "Through the identity gate: every rung of both ladders, and")
+  (comment "both directions of the inline one. THE SHAPES ARE ENUMERATED")
+  (comment "RATHER THAN LISTED -- four of the nine terms may be `auto`, so")
+  (comment "the sixteen combinations of which are missing are walked and")
+  (comment "each is run at four sizes and both directions. A rung that")
+  (comment "four languages took differently would have to agree on all")
+  (comment "two hundred and fifty-six answers to hide.")
+  (let [^:mut ^I32 acc 6229
+        ^:mut ^I32 bits 0]
+    (while (< bits 16)
+      (do (let [^:mut ^I32 room 0]
+            (while (< room 4)
+              (do (let [^I32 avail (+ 200 (* room 300))
+                        ^:mut ^I32 w 400
+                        ^:mut ^I32 s 100
+                        ^:mut ^I32 e 200
+                        ^:mut ^I32 ms 10
+                        ^:mut ^I32 me 20]
+                    (if (== (rem bits 2) 1)
+                      (set w (po-auto)))
+                    (if (== (rem (quot bits 2) 2) 1)
+                      (set s (po-auto)))
+                    (if (== (rem (quot bits 4) 2) 1)
+                      (set e (po-auto)))
+                    (if (== (quot bits 8) 1)
+                      (do (set ms (po-auto))
+                          (set me (po-auto))))
+                    (po-inline avail 5 10 15 20 w s e ms me 70 100 300 0
+                               out)
+                    (set acc (+ (* acc 31) (+ (po-start out) 1)))
+                    (set acc (+ (* acc 31) (+ (po-size out) 1)))
+                    (set acc (+ (* acc 31) (+ (po-end out) 1)))
+                    (set acc (+ (* acc 31) (+ (po-margin-start out) 1)))
+                    (set acc (+ (* acc 31) (+ (po-margin-end out) 1)))
+                    (po-inline avail 5 10 15 20 w s e ms me 70 100 300 1
+                               out)
+                    (set acc (+ (* acc 31) (+ (po-start out) 1)))
+                    (set acc (+ (* acc 31) (+ (po-size out) 1)))
+                    (set acc (+ (* acc 31) (+ (po-end out) 1)))
+                    (set acc (+ (* acc 31) (+ (po-margin-start out) 1)))
+                    (set acc (+ (* acc 31) (+ (po-margin-end out) 1)))
+                    (po-block avail 5 10 15 20 w s e ms me 70 250 out)
+                    (set acc (+ (* acc 31) (+ (po-start out) 1)))
+                    (set acc (+ (* acc 31) (+ (po-size out) 1)))
+                    (set acc (+ (* acc 31) (+ (po-end out) 1)))
+                    (set acc (+ (* acc 31) (+ (po-margin-start out) 1)))
+                    (set acc (+ (* acc 31) (+ (po-margin-end out) 1))))
+                  (set room (+ room 1)))))
+          (set bits (+ bits 1))))
+    (comment "And one auto margin at a time, which the enumeration above")
+    (comment "takes in pairs and which is a rung of its own.")
+    (let [^:mut ^I32 k 0]
+      (while (< k 2)
+        (do (let [^:mut ^I32 ms 10
+                  ^:mut ^I32 me 20]
+              (if (== k 0)
+                (set ms (po-auto))
+                (set me (po-auto)))
+              (po-inline 1000 5 10 15 20 400 100 200 ms me 70 100 300 0 out)
+              (set acc (+ (* acc 31) (+ (po-margin-start out) 1)))
+              (set acc (+ (* acc 31) (+ (po-margin-end out) 1)))
+              (po-block 1000 5 10 15 20 400 100 200 ms me 70 250 out)
+              (set acc (+ (* acc 31) (+ (po-margin-start out) 1)))
+              (set acc (+ (* acc 31) (+ (po-margin-end out) 1))))
+            (set k (+ k 1)))))
+    (comment "And the clamp on its own, over the orderings the two rules")
+    (comment "that use it cannot all reach.")
+    (set acc (+ (* acc 31) (+ (po-shrink-to-fit 500 100 300) 1)))
+    (set acc (+ (* acc 31) (+ (po-shrink-to-fit 200 100 300) 1)))
+    (set acc (+ (* acc 31) (+ (po-shrink-to-fit 50 100 300) 1)))
+    (set acc (+ (* acc 31) (+ (po-shrink-to-fit 50 300 100) 1)))
+    (set acc (+ (* acc 31) (+ (po-shrink-to-fit -20 0 300) 1)))
+    (set acc (+ (* acc 31) (+ (po-auto) 1)))
+    (return acc)))

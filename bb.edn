@@ -167,6 +167,9 @@
   pagesize {:doc "The page box, the page area and the ten media names"
             :task (apply shell "kin/scripts/pagesize" (concat *command-line-args* ["" ""]))}
 
+  positioned {:doc "Absolutely positioned boxes, CSS 2.1 10.3.7 and 10.6.4"
+              :task (apply shell "kin/scripts/positioned" (concat *command-line-args* ["" ""]))}
+
   automin {:doc "A flex item's automatic minimum size, 4.5"
            :task (apply shell "kin/scripts/automin" (concat *command-line-args* ["" ""]))}
 

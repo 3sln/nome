@@ -1,0 +1,177 @@
+# The corpus for `bb positioned`. CSS 2.1 §10.3.7 and §10.6.4, vendored at
+# ../sizing/css2-visudet.html.
+#
+#   inline <avail> <bs> <ps> <pe> <be> <width> <left> <right> <ml> <mr>
+#          <static> <min-content> <max-content> <ltr|rtl>
+#   -> <left> <width> <right> <margin-left> <margin-right>
+#
+#   block <avail> <bs> <ps> <pe> <be> <height> <top> <bottom> <mt> <mb>
+#         <static> <content>
+#   -> <top> <height> <bottom> <margin-top> <margin-bottom>
+#
+# `auto` is spelled `auto`. Every other field is a number and MAY BE
+# NEGATIVE: `left: -10px` is an ordinary declaration, which is why `auto`
+# cannot be spelled -1 in the module either.
+
+# ---------------------------------------------------------------------------
+# §10.3.7's outer rule one: all three of left, width and right missing.
+# `First set any auto values for margin-left and margin-right to 0. Then, if
+# the direction ... is ltr set left to the static position and apply rule
+# number three below; otherwise, set right to the static position and apply
+# rule number one below.` So the two directions take DIFFERENT RULES and land
+# mirrored.
+inline 1000 0 0 0 0 auto auto auto auto auto 50 100 300 ltr
+-> 50 300 650 0 0
+inline 1000 0 0 0 0 auto auto auto auto auto 50 100 300 rtl
+-> 650 300 50 0 0
+
+# ---------------------------------------------------------------------------
+# Outer rule two: none of the three missing, so the margins take what is
+# left. Two auto margins share it.
+inline 1000 0 0 0 0 400 100 200 auto auto 0 0 0 ltr
+-> 100 400 200 150 150
+
+# AND THE SHARE TRUNCATES, so three hundred and one units do not halve; the
+# remainder goes to the end margin. The specification says `equal values` and
+# means it, and SPEC §7 wants one answer when they cannot be.
+inline 1001 0 0 0 0 400 100 200 auto auto 0 0 0 ltr
+-> 100 400 200 150 151
+
+# `UNLESS THIS WOULD MAKE THEM NEGATIVE, in which case when direction ... is
+# ltr (rtl), set margin-left (margin-right) to zero and solve for the other.`
+# Not halved, and which one goes to zero depends on the direction.
+inline 500 0 0 0 0 400 100 200 auto auto 0 0 0 ltr
+-> 100 400 200 0 -200
+inline 500 0 0 0 0 400 100 200 auto auto 0 0 0 rtl
+-> 100 400 200 -200 0
+
+# one auto margin takes what is left less the other
+inline 1000 0 0 0 0 400 100 200 50 auto 0 0 0 ltr
+-> 100 400 200 50 250
+inline 1000 0 0 0 0 400 100 200 auto 60 0 0 0 ltr
+-> 100 400 200 240 60
+
+# OVER-CONSTRAINED IGNORES `right` IN A LEFT-TO-RIGHT CONTAINING BLOCK AND
+# `left` IN A RIGHT-TO-LEFT ONE, which is the one place in §10.3.7 where the
+# direction changes the answer rather than the static position.
+inline 1000 0 0 0 0 400 100 200 50 60 0 0 0 ltr
+-> 100 400 390 50 60
+inline 1000 0 0 0 0 400 100 200 50 60 0 0 0 rtl
+-> 290 400 200 50 60
+
+# ---------------------------------------------------------------------------
+# The six rules. They are a PARTITION on which of left, width and right is
+# missing, so exactly one applies and none is a fallback for another.
+
+# rule one: left and width missing. The width shrinks to fit, and the
+# available width is what is left with `left` AT ZERO.
+inline 1000 0 0 0 0 auto auto 200 10 20 0 100 300 ltr
+-> 470 300 200 10 20
+
+# shrink-to-fit is min(max(min-content, available), max-content), so a box
+# whose content wants more than there is gets the available width
+inline 300 0 0 0 0 auto auto 0 0 0 0 100 500 ltr
+-> 0 300 0 0 0
+
+# and one whose MINIMUM is more than there is overflows rather than shrinking
+inline 50 0 0 0 0 auto auto 0 0 0 0 100 500 ltr
+-> -50 100 0 0 0
+
+# rule two: both offsets missing and a width given, so one offset is the
+# static position and the other follows -- mirrored by direction again
+inline 1000 0 0 0 0 400 auto auto 10 20 70 0 0 ltr
+-> 70 400 500 10 20
+inline 1000 0 0 0 0 400 auto auto 10 20 70 0 0 rtl
+-> 500 400 70 10 20
+
+# rule three: width and right missing, and the available width is what is
+# left with `right` at zero
+inline 1000 0 0 0 0 auto 100 auto 10 20 0 100 300 ltr
+-> 100 300 570 10 20
+
+# rules four, five and six: one of the three missing
+inline 1000 0 0 0 0 400 auto 200 10 20 0 0 0 ltr
+-> 370 400 200 10 20
+inline 1000 0 0 0 0 auto 100 200 10 20 0 0 0 ltr
+-> 100 670 200 10 20
+inline 1000 0 0 0 0 400 100 auto 10 20 0 0 0 ltr
+-> 100 400 470 10 20
+
+# borders and padding are nine terms of the equality like any other
+inline 1000 5 10 15 20 400 100 200 auto auto 0 0 0 ltr
+-> 100 400 200 125 125
+
+# AN AUTO MARGIN IN A SIX-RULE CASE IS ZERO AND NOT A SHARE. `Otherwise, set
+# auto values for margin-left and margin-right to 0` comes before the six,
+# so there is nothing left for them to absorb.
+inline 1000 0 0 0 0 400 auto 200 auto auto 0 0 0 ltr
+-> 400 400 200 0 0
+
+# ---------------------------------------------------------------------------
+# §10.6.4, which is the same ladder with three sentences different.
+
+# all three missing: `set top to the static position and apply rule number
+# three below` -- no direction to ask about, and the height comes from the
+# content rather than from a shrink-to-fit
+block 1000 0 0 0 0 auto auto auto auto auto 60 250
+-> 60 250 690 0 0
+
+# TWO AUTO MARGINS ARE SPLIT WHATEVER THE SIGN. §10.6.4 has no `unless this
+# would make them negative` clause, and adding one would be adding a rule.
+block 500 0 0 0 0 400 100 200 auto auto 0 0
+-> 100 400 200 -100 -100
+
+# and the split truncates TOWARDS ZERO, so an odd deficit leaves the start
+# margin the smaller one in magnitude
+block 501 0 0 0 0 400 100 200 auto auto 0 0
+-> 100 400 200 -99 -100
+
+# OVER-CONSTRAINED ALWAYS IGNORES `bottom`. There is no vertical writing
+# direction in CSS 2.1 for it to depend on.
+block 1000 0 0 0 0 400 100 200 10 20 0 0
+-> 100 400 470 10 20
+
+# one auto margin
+block 1000 0 0 0 0 400 100 200 50 auto 0 0
+-> 100 400 200 50 250
+
+# the six rules
+block 1000 0 0 0 0 auto auto 200 10 20 0 250
+-> 520 250 200 10 20
+block 1000 0 0 0 0 400 auto auto 10 20 70 0
+-> 70 400 500 10 20
+block 1000 0 0 0 0 auto 100 auto 10 20 0 250
+-> 100 250 620 10 20
+block 1000 0 0 0 0 400 auto 200 10 20 0 0
+-> 370 400 200 10 20
+block 1000 0 0 0 0 auto 100 200 10 20 0 0
+-> 100 670 200 10 20
+block 1000 0 0 0 0 400 100 auto 10 20 0 0
+-> 100 400 470 10 20
+
+# with a frame
+block 1000 5 10 15 20 auto 100 auto 10 20 0 250
+-> 100 250 570 10 20
+
+# A NEGATIVE OFFSET IS AN ORDINARY OFFSET, and it is why `auto` cannot be
+# spelled minus one: `top: -1` here must not be read as `top: auto`.
+block 1000 0 0 0 0 400 -1 auto 0 0 0 0
+-> -1 400 601 0 0
+inline 1000 0 0 0 0 400 -1 auto 0 0 0 0 0 ltr
+-> -1 400 601 0 0
+
+# THE AVAILABLE WIDTH IS NOT THE CONTAINING BLOCK, and the only cases that
+# can say so are the ones where the shrink-to-fit lands BETWEEN the two
+# content widths rather than on the maximum: with a four-hundred-unit answer
+# and a thousand-unit maximum, an available width that forgot the other
+# offset would give five hundred and push the box a hundred units out.
+inline 500 0 0 0 0 auto auto 100 0 0 0 50 1000 ltr
+-> 0 400 100 0 0
+inline 500 0 0 0 0 auto 100 auto 0 0 0 50 1000 ltr
+-> 100 400 0 0 0
+
+# a block box with the START margin auto, which the corpus otherwise only
+# has the other way round
+block 1000 0 0 0 0 400 100 200 auto 60 0 0
+-> 100 400 200 240 60
+
