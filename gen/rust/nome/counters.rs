@@ -2,37 +2,73 @@
 // source: nome.counters
 
 pub fn ct_stride() -> i32 {
-    return 9;
+    return 10;
 }
 pub fn ct_count(tree: &mut crate::port::Cells) -> i32 {
-    return crate::port::cells_len(tree) / 9;
+    return crate::port::cells_len(tree) / 10;
 }
 pub fn ct_parent(tree: &mut crate::port::Cells, e: i32) -> i32 {
-    return crate::port::cells_at(tree, e * 9);
+    return crate::port::cells_at(tree, e * 10);
 }
 pub fn ct_prev_sibling(tree: &mut crate::port::Cells, e: i32) -> i32 {
-    return crate::port::cells_at(tree, (e * 9) + 1);
+    return crate::port::cells_at(tree, (e * 10) + 1);
 }
 pub fn ct_boxed(tree: &mut crate::port::Cells, e: i32) -> i32 {
-    return crate::port::cells_at(tree, (e * 9) + 2);
+    return crate::port::cells_at(tree, (e * 10) + 2);
 }
 pub fn ct_has_reset(tree: &mut crate::port::Cells, e: i32) -> i32 {
-    return crate::port::cells_at(tree, (e * 9) + 3);
+    return crate::port::cells_at(tree, (e * 10) + 3);
 }
 pub fn ct_reset(tree: &mut crate::port::Cells, e: i32) -> i32 {
-    return crate::port::cells_at(tree, (e * 9) + 4);
+    return crate::port::cells_at(tree, (e * 10) + 4);
 }
 pub fn ct_has_increment(tree: &mut crate::port::Cells, e: i32) -> i32 {
-    return crate::port::cells_at(tree, (e * 9) + 5);
+    return crate::port::cells_at(tree, (e * 10) + 5);
 }
 pub fn ct_increment(tree: &mut crate::port::Cells, e: i32) -> i32 {
-    return crate::port::cells_at(tree, (e * 9) + 6);
+    return crate::port::cells_at(tree, (e * 10) + 6);
 }
 pub fn ct_has_set(tree: &mut crate::port::Cells, e: i32) -> i32 {
-    return crate::port::cells_at(tree, (e * 9) + 7);
+    return crate::port::cells_at(tree, (e * 10) + 7);
 }
 pub fn ct_set_to(tree: &mut crate::port::Cells, e: i32) -> i32 {
-    return crate::port::cells_at(tree, (e * 9) + 8);
+    return crate::port::cells_at(tree, (e * 10) + 8);
+}
+pub fn ct_list_item(tree: &mut crate::port::Cells, e: i32) -> i32 {
+    // Is this element a list item -- `display: list-item`? §4.6's
+    // implicit counter is the only thing that asks.
+    return crate::port::cells_at(tree, (e * 10) + 9);
+}
+pub fn ct_implicit() -> i32 {
+    return 1;
+}
+pub fn ct_not_implicit() -> i32 {
+    return 0;
+}
+pub fn ct_does_increment(tree: &mut crate::port::Cells, e: i32, implicit: i32) -> i32 {
+    // Does this element increment the counter this run is about?
+    if ct_has_increment(tree, e) == 1 {
+        return 1;
+    }
+    if implicit == ct_implicit() {
+        if ct_list_item(tree, e) == 1 {
+            return 1;
+        }
+    }
+    return 0;
+}
+pub fn ct_increment_by(tree: &mut crate::port::Cells, e: i32, implicit: i32) -> i32 {
+    // And by how much -- the explicit amount where there is one, and
+    // the appended 1 otherwise.
+    if ct_has_increment(tree, e) == 1 {
+        return ct_increment(tree, e);
+    }
+    if implicit == ct_implicit() {
+        if ct_list_item(tree, e) == 1 {
+            return 1;
+        }
+    }
+    return 0;
 }
 pub fn ct_depth(index: &mut crate::port::Cells, e: i32) -> i32 {
     // How many counters of the name are in scope at this element --
@@ -75,7 +111,7 @@ pub(crate) fn ct_is_ancestor_sibling(tree: &mut crate::port::Cells, creator: i32
     }
     return found;
 }
-pub fn ct_resolve(tree: &mut crate::port::Cells, mut sets: &mut crate::port::Cells, mut index: &mut crate::port::Cells) -> i32 {
+pub fn ct_resolve(tree: &mut crate::port::Cells, implicit: i32, mut sets: &mut crate::port::Cells, mut index: &mut crate::port::Cells) -> i32 {
     // Every element's counters set, in tree order.
     // 
     // THE ELEMENTS ARE GIVEN IN TREE ORDER and that is not a
@@ -143,7 +179,7 @@ pub fn ct_resolve(tree: &mut crate::port::Cells, mut sets: &mut crate::port::Cel
             }
             let before: i32 = (crate::port::cells_len(sets) / 2) - start;
             if before == 0 {
-                if (ct_has_increment(tree, e) + ct_has_set(tree, e)) > 0 {
+                if (ct_does_increment(tree, e, implicit) + ct_has_set(tree, e)) > 0 {
                     crate::port::cells_push(sets, e);
                     crate::port::cells_push(sets, 0);
                 }
@@ -151,8 +187,8 @@ pub fn ct_resolve(tree: &mut crate::port::Cells, mut sets: &mut crate::port::Cel
             let after: i32 = (crate::port::cells_len(sets) / 2) - start;
             if after > 0 {
                 let last: i32 = start + (after - 1);
-                if ct_has_increment(tree, e) == 1 {
-                    crate::port::cells_set(sets, (last * 2) + 1, crate::port::cells_at(sets, (last * 2) + 1) + ct_increment(tree, e));
+                if ct_does_increment(tree, e, implicit) == 1 {
+                    crate::port::cells_set(sets, (last * 2) + 1, crate::port::cells_at(sets, (last * 2) + 1) + ct_increment_by(tree, e, implicit));
                 }
                 if ct_has_set(tree, e) == 1 {
                     crate::port::cells_set(sets, (last * 2) + 1, ct_set_to(tree, e));
@@ -165,7 +201,7 @@ pub fn ct_resolve(tree: &mut crate::port::Cells, mut sets: &mut crate::port::Cel
     }
     return 0;
 }
-pub(crate) fn ct_push(mut tree: &mut crate::port::Cells, parent: i32, prev: i32, boxed: i32, hr: i32, r: i32, hi: i32, i: i32, hs: i32, s: i32) -> i32 {
+pub(crate) fn ct_push(mut tree: &mut crate::port::Cells, parent: i32, prev: i32, boxed: i32, hr: i32, r: i32, hi: i32, i: i32, hs: i32, s: i32, li: i32) -> i32 {
     crate::port::cells_push(tree, parent);
     crate::port::cells_push(tree, prev);
     crate::port::cells_push(tree, boxed);
@@ -175,6 +211,7 @@ pub(crate) fn ct_push(mut tree: &mut crate::port::Cells, parent: i32, prev: i32,
     crate::port::cells_push(tree, i);
     crate::port::cells_push(tree, hs);
     crate::port::cells_push(tree, s);
+    crate::port::cells_push(tree, li);
     return 0;
 }
 pub fn probe(mut tree: &mut crate::port::Cells, mut sets: &mut crate::port::Cells, mut index: &mut crate::port::Cells) -> i32 {
@@ -184,16 +221,16 @@ pub fn probe(mut tree: &mut crate::port::Cells, mut sets: &mut crate::port::Cell
     // the rule an arm could forget without the numbering looking odd.
     let mut acc: i32 = 809;
     crate::port::cells_drop(tree, 0);
-    ct_push(tree, -1, -1, 1, 1, 0, 0, 0, 0, 0);
-    ct_push(tree, 0, -1, 1, 0, 0, 1, 1, 0, 0);
-    ct_push(tree, 0, 1, 1, 0, 0, 1, 1, 0, 0);
-    ct_push(tree, 2, -1, 1, 1, 0, 0, 0, 0, 0);
-    ct_push(tree, 3, -1, 1, 0, 0, 1, 1, 0, 0);
-    ct_push(tree, 3, 4, 0, 0, 0, 1, 1, 0, 0);
-    ct_push(tree, 3, 5, 1, 0, 0, 1, 1, 0, 0);
-    ct_push(tree, 3, 6, 1, 0, 0, 0, 0, 1, 40);
-    ct_push(tree, 0, 2, 1, 0, 0, 1, 1, 0, 0);
-    ct_resolve(tree, sets, index);
+    ct_push(tree, -1, -1, 1, 1, 0, 0, 0, 0, 0, 0);
+    ct_push(tree, 0, -1, 1, 0, 0, 1, 1, 0, 0, 0);
+    ct_push(tree, 0, 1, 1, 0, 0, 1, 1, 0, 0, 0);
+    ct_push(tree, 2, -1, 1, 1, 0, 0, 0, 0, 0, 0);
+    ct_push(tree, 3, -1, 1, 0, 0, 1, 1, 0, 0, 0);
+    ct_push(tree, 3, 4, 0, 0, 0, 1, 1, 0, 0, 0);
+    ct_push(tree, 3, 5, 1, 0, 0, 1, 1, 0, 0, 0);
+    ct_push(tree, 3, 6, 1, 0, 0, 0, 0, 1, 40, 0);
+    ct_push(tree, 0, 2, 1, 0, 0, 1, 1, 0, 0, 0);
+    ct_resolve(tree, ct_not_implicit(), sets, index);
     let n: i32 = ct_count(tree);
     let mut e: i32 = 0;
     while e < n {
@@ -208,5 +245,31 @@ pub fn probe(mut tree: &mut crate::port::Cells, mut sets: &mut crate::port::Cell
         }
         e += 1;
     }
+    crate::port::cells_drop(tree, 0);
+    ct_push(tree, -1, -1, 1, 1, 0, 0, 0, 0, 0, 0);
+    ct_push(tree, 0, -1, 1, 0, 0, 0, 0, 0, 0, 1);
+    ct_push(tree, 0, 1, 1, 0, 0, 1, 2, 0, 0, 1);
+    ct_push(tree, 0, 2, 1, 0, 0, 1, 0, 0, 0, 1);
+    ct_push(tree, 0, 3, 1, 0, 0, 0, 0, 0, 0, 1);
+    ct_push(tree, 0, 4, 1, 0, 0, 0, 0, 1, 9, 1);
+    ct_push(tree, 0, 5, 1, 0, 0, 0, 0, 0, 0, 0);
+    let mut mode: i32 = 0;
+    while mode <= 1 {
+        ct_resolve(tree, mode, sets, index);
+        let m: i32 = ct_count(tree);
+        let mut g: i32 = 0;
+        while g < m {
+            acc = (acc * 31) + (ct_value(index, sets, g) + 1);
+            acc = (acc * 31) + (ct_depth(index, g) + 1);
+            acc = (acc * 31) + (ct_does_increment(tree, g, mode) + 1);
+            acc = (acc * 31) + (ct_increment_by(tree, g, mode) + 1);
+            acc = (acc * 31) + (ct_list_item(tree, g) + 1);
+            g += 1;
+        }
+        mode += 1;
+    }
+    acc = (acc * 31) + (ct_implicit() + 1);
+    acc = (acc * 31) + (ct_not_implicit() + 1);
+    acc = (acc * 31) + (ct_stride() + 1);
     return acc;
 }

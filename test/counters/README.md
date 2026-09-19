@@ -285,3 +285,82 @@ One was at first caught only by a Go compile error — dropping the range check
 on the extended style's index left `n` unused, which is not a catch. Re-run in
 a form that compiles, the corpus catches it: the `undefined` case names a
 style that is not there.
+
+---
+
+# The implicit `list-item` counter
+
+css-lists-3 §4.6, and the one place the one-name-per-run shape pays for
+itself.
+
+> List items automatically increment a special `list-item` counter … unless
+> the `counter-increment` property **explicitly specifies a different
+> increment for the `list-item` counter**, it must be incremented by 1 on
+> every list item, at the same time that counters are normally incremented
+> (exactly as if the list item had `list-item 1` **appended** to their
+> `counter-increment` value, including side-effects such as possibly
+> instantiating a new counter, etc).
+
+## Appended, but not unconditionally
+
+The specification spends a note on the difference, because "appended" read
+literally gives the wrong answer:
+
+> …since the automatic `list-item` increment does not happen if the list
+> item's `counter-increment` explicitly mentions the `list-item` counter,
+> `li { counter-increment: list-item 2; }` will increment `list-item` by 2 as
+> specified, **not by 3** as would happen if `list-item 1` were
+> unconditionally appended.
+
+And `counter-increment: list-item 0` therefore turns the automatic increment
+**off**, which is the only way to. Mentioning the counter at all is what
+suppresses the append, whatever is mentioned.
+
+## Mentioning a *different* counter does not suppress it
+
+> This protects the automatic `list-item` counter from inadvertently being
+> overridden by declarations intended to address other counters.
+
+So `counter-increment: itemnumber`, or even `counter-increment: none`, leaves
+the list item counting. This module runs **once per name**, so `has-increment`
+already means "this element's `counter-increment` mentions *this* counter" —
+and the two cases are told apart for free. It is the one place the
+one-name-per-run shape (D316) pays for itself rather than costing.
+
+## What still comes first
+
+§4.5's rule about boxes is unchanged: a list item that generates no box
+increments nothing, implicitly or otherwise. And a `counter-set` on a list
+item still increments first and is then set, because the automatic increment
+happens "at the same time that counters are normally incremented" — the
+corpus has the document where that is visible, at 1, then 9, then 10.
+
+## The other half: instantiating a counter
+
+> …including side-effects such as **possibly instantiating a new counter**,
+> etc.
+
+The automatic increment is an increment in every respect, so where no counter
+of the name is in scope it **makes one**, exactly as a written
+`counter-increment` would. A list with no `counter-reset` anywhere still
+numbers its items, because the first item creates the counter.
+
+**Three of eight mutations survived until those documents existed**, and all
+three for the same reason: every other case already had a counter in scope,
+so nothing could tell an increment of zero from no increment at all. The
+mutations that made every element count, or made the implicit increment
+happen in every run, changed only whether a counter got *instantiated* — and
+with one already there, that is invisible.
+
+The four documents at the end of `scope.txt` are the shape that was missing:
+a list item with nothing in scope, a non-item with nothing in scope, the same
+tree in an author's run where a list item makes nothing at all, and
+`list-item 0`, which suppresses the append rather than adding zero and so
+instantiates nothing either.
+
+## Saying which run this is
+
+A corpus document says `list-item-run` on its own line when it is the
+implicit counter's run rather than some author's. The last document in
+`scope.txt` is the same tree **without** the directive, counting nothing at
+all — because to an author's counter a list item is just an element.

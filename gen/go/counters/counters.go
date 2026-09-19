@@ -8,47 +8,88 @@ import (
 )
 
 func CtStride() int32 {
-	return 9
+	return 10
 }
 
 func CtCount(tree *port.Cells) int32 {
-	return port.CellsLen(tree) / 9
+	return port.CellsLen(tree) / 10
 }
 
 func CtParent(tree *port.Cells, e int32) int32 {
-	return port.CellsAt(tree, e*9)
+	return port.CellsAt(tree, e*10)
 }
 
 func CtPrevSibling(tree *port.Cells, e int32) int32 {
-	return port.CellsAt(tree, (e*9)+1)
+	return port.CellsAt(tree, (e*10)+1)
 }
 
 func CtBoxed(tree *port.Cells, e int32) int32 {
-	return port.CellsAt(tree, (e*9)+2)
+	return port.CellsAt(tree, (e*10)+2)
 }
 
 func CtHasReset(tree *port.Cells, e int32) int32 {
-	return port.CellsAt(tree, (e*9)+3)
+	return port.CellsAt(tree, (e*10)+3)
 }
 
 func CtReset(tree *port.Cells, e int32) int32 {
-	return port.CellsAt(tree, (e*9)+4)
+	return port.CellsAt(tree, (e*10)+4)
 }
 
 func CtHasIncrement(tree *port.Cells, e int32) int32 {
-	return port.CellsAt(tree, (e*9)+5)
+	return port.CellsAt(tree, (e*10)+5)
 }
 
 func CtIncrement(tree *port.Cells, e int32) int32 {
-	return port.CellsAt(tree, (e*9)+6)
+	return port.CellsAt(tree, (e*10)+6)
 }
 
 func CtHasSet(tree *port.Cells, e int32) int32 {
-	return port.CellsAt(tree, (e*9)+7)
+	return port.CellsAt(tree, (e*10)+7)
 }
 
 func CtSetTo(tree *port.Cells, e int32) int32 {
-	return port.CellsAt(tree, (e*9)+8)
+	return port.CellsAt(tree, (e*10)+8)
+}
+
+func CtListItem(tree *port.Cells, e int32) int32 {
+	// Is this element a list item -- `display: list-item`? §4.6's
+	// implicit counter is the only thing that asks.
+	return port.CellsAt(tree, (e*10)+9)
+}
+
+func CtImplicit() int32 {
+	return 1
+}
+
+func CtNotImplicit() int32 {
+	return 0
+}
+
+func CtDoesIncrement(tree *port.Cells, e int32, implicit int32) int32 {
+	// Does this element increment the counter this run is about?
+	if CtHasIncrement(tree, e) == 1 {
+		return 1
+	}
+	if implicit == CtImplicit() {
+		if CtListItem(tree, e) == 1 {
+			return 1
+		}
+	}
+	return 0
+}
+
+func CtIncrementBy(tree *port.Cells, e int32, implicit int32) int32 {
+	// And by how much -- the explicit amount where there is one, and
+	// the appended 1 otherwise.
+	if CtHasIncrement(tree, e) == 1 {
+		return CtIncrement(tree, e)
+	}
+	if implicit == CtImplicit() {
+		if CtListItem(tree, e) == 1 {
+			return 1
+		}
+	}
+	return 0
 }
 
 func CtDepth(index *port.Cells, e int32) int32 {
@@ -97,7 +138,7 @@ func ctIsAncestorSibling(tree *port.Cells, creator int32, e int32) int32 {
 	return found
 }
 
-func CtResolve(tree *port.Cells, sets *port.Cells, index *port.Cells) int32 {
+func CtResolve(tree *port.Cells, implicit int32, sets *port.Cells, index *port.Cells) int32 {
 	// Every element's counters set, in tree order.
 	//
 	// THE ELEMENTS ARE GIVEN IN TREE ORDER and that is not a
@@ -165,7 +206,7 @@ func CtResolve(tree *port.Cells, sets *port.Cells, index *port.Cells) int32 {
 			}
 			var before int32 = (port.CellsLen(sets) / 2) - start
 			if before == 0 {
-				if (CtHasIncrement(tree, e) + CtHasSet(tree, e)) > 0 {
+				if (CtDoesIncrement(tree, e, implicit) + CtHasSet(tree, e)) > 0 {
 					port.CellsPush(sets, e)
 					port.CellsPush(sets, 0)
 				}
@@ -173,8 +214,8 @@ func CtResolve(tree *port.Cells, sets *port.Cells, index *port.Cells) int32 {
 			var after int32 = (port.CellsLen(sets) / 2) - start
 			if after > 0 {
 				var last int32 = start + (after - 1)
-				if CtHasIncrement(tree, e) == 1 {
-					port.CellsSet(sets, (last*2)+1, port.CellsAt(sets, (last*2)+1)+CtIncrement(tree, e))
+				if CtDoesIncrement(tree, e, implicit) == 1 {
+					port.CellsSet(sets, (last*2)+1, port.CellsAt(sets, (last*2)+1)+CtIncrementBy(tree, e, implicit))
 				}
 				if CtHasSet(tree, e) == 1 {
 					port.CellsSet(sets, (last*2)+1, CtSetTo(tree, e))
@@ -188,7 +229,7 @@ func CtResolve(tree *port.Cells, sets *port.Cells, index *port.Cells) int32 {
 	return 0
 }
 
-func ctPush(tree *port.Cells, parent int32, prev int32, boxed int32, hr int32, r int32, hi int32, i int32, hs int32, s int32) int32 {
+func ctPush(tree *port.Cells, parent int32, prev int32, boxed int32, hr int32, r int32, hi int32, i int32, hs int32, s int32, li int32) int32 {
 	port.CellsPush(tree, parent)
 	port.CellsPush(tree, prev)
 	port.CellsPush(tree, boxed)
@@ -198,6 +239,7 @@ func ctPush(tree *port.Cells, parent int32, prev int32, boxed int32, hr int32, r
 	port.CellsPush(tree, i)
 	port.CellsPush(tree, hs)
 	port.CellsPush(tree, s)
+	port.CellsPush(tree, li)
 	return 0
 }
 
@@ -208,16 +250,16 @@ func Probe(tree *port.Cells, sets *port.Cells, index *port.Cells) int32 {
 	// the rule an arm could forget without the numbering looking odd.
 	var acc int32 = 809
 	port.CellsDrop(tree, 0)
-	ctPush(tree, -1, -1, 1, 1, 0, 0, 0, 0, 0)
-	ctPush(tree, 0, -1, 1, 0, 0, 1, 1, 0, 0)
-	ctPush(tree, 0, 1, 1, 0, 0, 1, 1, 0, 0)
-	ctPush(tree, 2, -1, 1, 1, 0, 0, 0, 0, 0)
-	ctPush(tree, 3, -1, 1, 0, 0, 1, 1, 0, 0)
-	ctPush(tree, 3, 4, 0, 0, 0, 1, 1, 0, 0)
-	ctPush(tree, 3, 5, 1, 0, 0, 1, 1, 0, 0)
-	ctPush(tree, 3, 6, 1, 0, 0, 0, 0, 1, 40)
-	ctPush(tree, 0, 2, 1, 0, 0, 1, 1, 0, 0)
-	CtResolve(tree, sets, index)
+	ctPush(tree, -1, -1, 1, 1, 0, 0, 0, 0, 0, 0)
+	ctPush(tree, 0, -1, 1, 0, 0, 1, 1, 0, 0, 0)
+	ctPush(tree, 0, 1, 1, 0, 0, 1, 1, 0, 0, 0)
+	ctPush(tree, 2, -1, 1, 1, 0, 0, 0, 0, 0, 0)
+	ctPush(tree, 3, -1, 1, 0, 0, 1, 1, 0, 0, 0)
+	ctPush(tree, 3, 4, 0, 0, 0, 1, 1, 0, 0, 0)
+	ctPush(tree, 3, 5, 1, 0, 0, 1, 1, 0, 0, 0)
+	ctPush(tree, 3, 6, 1, 0, 0, 0, 0, 1, 40, 0)
+	ctPush(tree, 0, 2, 1, 0, 0, 1, 1, 0, 0, 0)
+	CtResolve(tree, CtNotImplicit(), sets, index)
 	var n int32 = CtCount(tree)
 	var e int32 = 0
 	for e < n {
@@ -232,5 +274,31 @@ func Probe(tree *port.Cells, sets *port.Cells, index *port.Cells) int32 {
 		}
 		e += 1
 	}
+	port.CellsDrop(tree, 0)
+	ctPush(tree, -1, -1, 1, 1, 0, 0, 0, 0, 0, 0)
+	ctPush(tree, 0, -1, 1, 0, 0, 0, 0, 0, 0, 1)
+	ctPush(tree, 0, 1, 1, 0, 0, 1, 2, 0, 0, 1)
+	ctPush(tree, 0, 2, 1, 0, 0, 1, 0, 0, 0, 1)
+	ctPush(tree, 0, 3, 1, 0, 0, 0, 0, 0, 0, 1)
+	ctPush(tree, 0, 4, 1, 0, 0, 0, 0, 1, 9, 1)
+	ctPush(tree, 0, 5, 1, 0, 0, 0, 0, 0, 0, 0)
+	var mode int32 = 0
+	for mode <= 1 {
+		CtResolve(tree, mode, sets, index)
+		var m int32 = CtCount(tree)
+		var g int32 = 0
+		for g < m {
+			acc = (acc * 31) + (CtValue(index, sets, g) + 1)
+			acc = (acc * 31) + (CtDepth(index, g) + 1)
+			acc = (acc * 31) + (CtDoesIncrement(tree, g, mode) + 1)
+			acc = (acc * 31) + (CtIncrementBy(tree, g, mode) + 1)
+			acc = (acc * 31) + (CtListItem(tree, g) + 1)
+			g += 1
+		}
+		mode += 1
+	}
+	acc = (acc * 31) + (CtImplicit() + 1)
+	acc = (acc * 31) + (CtNotImplicit() + 1)
+	acc = (acc * 31) + (CtStride() + 1)
 	return acc
 }

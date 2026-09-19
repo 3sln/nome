@@ -32,37 +32,89 @@
 ;; reset, or increment a counter -- the counter properties are still valid on
 ;; such an element, but they must have no effect`.
 
-(defn ^:pub ^I32 ct-stride [] (return 9))
+(defn ^:pub ^I32 ct-stride [] (return 10))
 
 (defn ^:pub ^I32 ct-count [^Cells tree]
-  (return (quot (cells-len tree) 9)))
+  (return (quot (cells-len tree) 10)))
 
 (defn ^:pub ^I32 ct-parent [^Cells tree ^I32 e]
-  (return (cells-at tree (* e 9))))
+  (return (cells-at tree (* e 10))))
 
 (defn ^:pub ^I32 ct-prev-sibling [^Cells tree ^I32 e]
-  (return (cells-at tree (+ (* e 9) 1))))
+  (return (cells-at tree (+ (* e 10) 1))))
 
 (defn ^:pub ^I32 ct-boxed [^Cells tree ^I32 e]
-  (return (cells-at tree (+ (* e 9) 2))))
+  (return (cells-at tree (+ (* e 10) 2))))
 
 (defn ^:pub ^I32 ct-has-reset [^Cells tree ^I32 e]
-  (return (cells-at tree (+ (* e 9) 3))))
+  (return (cells-at tree (+ (* e 10) 3))))
 
 (defn ^:pub ^I32 ct-reset [^Cells tree ^I32 e]
-  (return (cells-at tree (+ (* e 9) 4))))
+  (return (cells-at tree (+ (* e 10) 4))))
 
 (defn ^:pub ^I32 ct-has-increment [^Cells tree ^I32 e]
-  (return (cells-at tree (+ (* e 9) 5))))
+  (return (cells-at tree (+ (* e 10) 5))))
 
 (defn ^:pub ^I32 ct-increment [^Cells tree ^I32 e]
-  (return (cells-at tree (+ (* e 9) 6))))
+  (return (cells-at tree (+ (* e 10) 6))))
 
 (defn ^:pub ^I32 ct-has-set [^Cells tree ^I32 e]
-  (return (cells-at tree (+ (* e 9) 7))))
+  (return (cells-at tree (+ (* e 10) 7))))
 
 (defn ^:pub ^I32 ct-set-to [^Cells tree ^I32 e]
-  (return (cells-at tree (+ (* e 9) 8))))
+  (return (cells-at tree (+ (* e 10) 8))))
+
+(defn ^:pub ^I32 ct-list-item [^Cells tree ^I32 e]
+  (comment "Is this element a list item -- `display: list-item`? §4.6's")
+  (comment "implicit counter is the only thing that asks.")
+  (return (cells-at tree (+ (* e 10) 9))))
+
+;; ------------------------------------------------- the implicit list-item
+;;
+;; §4.6: `list items automatically increment a special list-item counter
+;; [...] unless the counter-increment property EXPLICITLY SPECIFIES a
+;; different increment for the list-item counter, it must be incremented by 1
+;; on every list item, at the same time that counters are normally
+;; incremented (exactly as if the list item had list-item 1 APPENDED to their
+;; counter-increment value, including side-effects such as possibly
+;; instantiating a new counter, etc).`
+;;
+;; APPENDED, BUT NOT UNCONDITIONALLY, and the specification spends a note on
+;; the difference: `li { counter-increment: list-item 2 }` increments by TWO
+;; and not by three, and `counter-increment: list-item 0` turns the automatic
+;; increment off. Mentioning the counter at all is what suppresses the
+;; append, whatever is mentioned.
+;;
+;; AND MENTIONING A DIFFERENT COUNTER DOES NOT. `counter-increment:
+;; itemnumber`, or even `counter-increment: none`, still leaves the list item
+;; counting: `this protects the automatic list-item counter from
+;; inadvertently being overridden by declarations intended to address other
+;; counters`. Since this module runs once per NAME, `has-increment` already
+;; means `this element's counter-increment mentions THIS counter`, so the two
+;; cases are told apart for free -- which is the one place the
+;; one-name-per-run shape pays for itself rather than costing.
+
+(defn ^:pub ^I32 ct-implicit [] (return 1))
+(defn ^:pub ^I32 ct-not-implicit [] (return 0))
+
+(defn ^:pub ^I32 ct-does-increment [^Cells tree ^I32 e ^I32 implicit]
+  (comment "Does this element increment the counter this run is about?")
+  (if (== (ct-has-increment tree e) 1)
+    (return 1))
+  (if (== implicit (ct-implicit))
+    (if (== (ct-list-item tree e) 1)
+      (return 1)))
+  (return 0))
+
+(defn ^:pub ^I32 ct-increment-by [^Cells tree ^I32 e ^I32 implicit]
+  (comment "And by how much -- the explicit amount where there is one, and")
+  (comment "the appended 1 otherwise.")
+  (if (== (ct-has-increment tree e) 1)
+    (return (ct-increment tree e)))
+  (if (== implicit (ct-implicit))
+    (if (== (ct-list-item tree e) 1)
+      (return 1)))
+  (return 0))
 
 ;; The answer: `index` holds (start, count) per element into `sets`, which
 ;; holds (creator, value) pairs. The set is ordered OUTERMOST FIRST, which is
@@ -105,7 +157,7 @@
           (set p (ct-prev-sibling tree p))))
     (return found)))
 
-(defn ^:pub ^I32 ct-resolve [^Cells tree ^:mut ^Cells sets
+(defn ^:pub ^I32 ct-resolve [^Cells tree ^I32 implicit ^:mut ^Cells sets
                              ^:mut ^Cells index]
   (comment "Every element's counters set, in tree order.")
   (comment "")
@@ -180,17 +232,17 @@
                   ;; not on the element yet, which is §4.4.2 again
                   (let [^I32 before (- (quot (cells-len sets) 2) start)]
                     (if (== before 0)
-                      (if (> (+ (ct-has-increment tree e)
+                      (if (> (+ (ct-does-increment tree e implicit)
                                 (ct-has-set tree e)) 0)
                         (do (cells-push sets e)
                             (cells-push sets 0)))))
                   (let [^I32 after (- (quot (cells-len sets) 2) start)]
                     (if (> after 0)
                       (let [^I32 last (+ start (- after 1))]
-                        (if (== (ct-has-increment tree e) 1)
+                        (if (== (ct-does-increment tree e implicit) 1)
                           (cells-set sets (+ (* last 2) 1)
                                      (+ (cells-at sets (+ (* last 2) 1))
-                                        (ct-increment tree e))))
+                                        (ct-increment-by tree e implicit))))
                         (if (== (ct-has-set tree e) 1)
                           (cells-set sets (+ (* last 2) 1)
                                      (ct-set-to tree e))))))))
@@ -202,11 +254,12 @@
 ;; ------------------------------------------------------------- the probe
 
 (defn ^I32 ct-push [^:mut ^Cells tree ^I32 parent ^I32 prev ^I32 boxed
-                    ^I32 hr ^I32 r ^I32 hi ^I32 i ^I32 hs ^I32 s]
+                    ^I32 hr ^I32 r ^I32 hi ^I32 i ^I32 hs ^I32 s ^I32 li]
   (cells-push tree parent) (cells-push tree prev) (cells-push tree boxed)
   (cells-push tree hr) (cells-push tree r)
   (cells-push tree hi) (cells-push tree i)
   (cells-push tree hs) (cells-push tree s)
+  (cells-push tree li)
   (return 0))
 
 (defn ^:pub ^I32 probe [^:mut ^Cells tree ^:mut ^Cells sets
@@ -218,21 +271,21 @@
   (let [^:mut ^I32 acc 809]
     (cells-drop tree 0)
     ;; 0 ol reset 0
-    (ct-push tree -1 -1 1 1 0 0 0 0 0)
+    (ct-push tree -1 -1 1 1 0 0 0 0 0 0)
     ;; 1 li inc, 2 li inc
-    (ct-push tree 0 -1 1 0 0 1 1 0 0)
-    (ct-push tree 0 1 1 0 0 1 1 0 0)
+    (ct-push tree 0 -1 1 0 0 1 1 0 0 0)
+    (ct-push tree 0 1 1 0 0 1 1 0 0 0)
     ;; 3 ol reset 0 inside li 2
-    (ct-push tree 2 -1 1 1 0 0 0 0 0)
+    (ct-push tree 2 -1 1 1 0 0 0 0 0 0)
     ;; 4, 5 li inc inside it, 5 without a box
-    (ct-push tree 3 -1 1 0 0 1 1 0 0)
-    (ct-push tree 3 4 0 0 0 1 1 0 0)
+    (ct-push tree 3 -1 1 0 0 1 1 0 0 0)
+    (ct-push tree 3 4 0 0 0 1 1 0 0 0)
     ;; 6 li inc, 7 li set
-    (ct-push tree 3 5 1 0 0 1 1 0 0)
-    (ct-push tree 3 6 1 0 0 0 0 1 40)
+    (ct-push tree 3 5 1 0 0 1 1 0 0 0)
+    (ct-push tree 3 6 1 0 0 0 0 1 40 0)
     ;; 8 li inc back at the top level
-    (ct-push tree 0 2 1 0 0 1 1 0 0)
-    (ct-resolve tree sets index)
+    (ct-push tree 0 2 1 0 0 1 1 0 0 0)
+    (ct-resolve tree (ct-not-implicit) sets index)
     (let [^I32 n (ct-count tree)
           ^:mut ^I32 e 0]
       (while (< e n)
@@ -246,4 +299,34 @@
                                 (+ (ct-nth-creator index sets e k) 1)))
                     (set k (+ k 1)))))
             (set e (+ e 1)))))
+    ;; and §4.6's implicit counter: the same document read as the `list-item`
+    ;; run, with every `li` a list item -- so the append, the explicit
+    ;; amount that suppresses it and the `set` that never increments at all
+    ;; are in the fold
+    (cells-drop tree 0)
+    (ct-push tree -1 -1 1 1 0 0 0 0 0 0)
+    (ct-push tree 0 -1 1 0 0 0 0 0 0 1)
+    (ct-push tree 0 1 1 0 0 1 2 0 0 1)
+    (ct-push tree 0 2 1 0 0 1 0 0 0 1)
+    (ct-push tree 0 3 1 0 0 0 0 0 0 1)
+    (ct-push tree 0 4 1 0 0 0 0 1 9 1)
+    (ct-push tree 0 5 1 0 0 0 0 0 0 0)
+    (let [^:mut ^I32 mode 0]
+      (while (<= mode 1)
+        (do (ct-resolve tree mode sets index)
+            (let [^I32 m (ct-count tree)
+                  ^:mut ^I32 g 0]
+              (while (< g m)
+                (do (set acc (+ (* acc 31) (+ (ct-value index sets g) 1)))
+                    (set acc (+ (* acc 31) (+ (ct-depth index g) 1)))
+                    (set acc (+ (* acc 31)
+                                (+ (ct-does-increment tree g mode) 1)))
+                    (set acc (+ (* acc 31)
+                                (+ (ct-increment-by tree g mode) 1)))
+                    (set acc (+ (* acc 31) (+ (ct-list-item tree g) 1)))
+                    (set g (+ g 1)))))
+            (set mode (+ mode 1)))))
+    (set acc (+ (* acc 31) (+ (ct-implicit) 1)))
+    (set acc (+ (* acc 31) (+ (ct-not-implicit) 1)))
+    (set acc (+ (* acc 31) (+ (ct-stride) 1)))
     (return acc)))

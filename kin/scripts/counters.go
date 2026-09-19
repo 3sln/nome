@@ -34,6 +34,7 @@ type node struct {
 	parent, prev                 int32
 	boxed                        bool
 	hasReset, hasInc, hasSet     bool
+	listItem                     bool
 	reset, inc, setTo            int32
 	wantValue, wantDepth         int32
 	checked                      bool
@@ -41,9 +42,10 @@ type node struct {
 }
 
 type doc struct {
-	name  string
-	line  int
-	nodes []node
+	name     string
+	line     int
+	implicit bool
+	nodes    []node
 }
 
 func readCases(path string) ([]doc, error) {
@@ -54,6 +56,7 @@ func readCases(path string) ([]doc, error) {
 	defer f.Close()
 	var docs []doc
 	name := ""
+	pendingImplicit := false
 	sc := bufio.NewScanner(f)
 	for n := 1; sc.Scan(); n++ {
 		raw := sc.Text()
@@ -63,6 +66,13 @@ func readCases(path string) ([]doc, error) {
 		}
 		if strings.HasPrefix(s, "#") {
 			name = strings.TrimSpace(strings.TrimPrefix(s, "#"))
+			continue
+		}
+		// A DOCUMENT CAN SAY WHICH COUNTER THIS RUN IS ABOUT. Only one name
+		// matters to 4.6, so `list-item-run` on its own line marks the
+		// document as the implicit counter's run rather than some author's.
+		if s == "list-item-run" {
+			pendingImplicit = true
 			continue
 		}
 		depth := 0
@@ -78,7 +88,9 @@ func readCases(path string) ([]doc, error) {
 				return nil, fmt.Errorf("%s:%d: a child with no parent", path, n)
 			}
 			if len(docs) == 0 || len(docs[len(docs)-1].nodes) > 0 {
-				docs = append(docs, doc{name: name, line: n})
+				docs = append(docs, doc{name: name, line: n,
+					implicit: pendingImplicit})
+				pendingImplicit = false
 			}
 		}
 		d := &docs[len(docs)-1]
@@ -88,6 +100,8 @@ func readCases(path string) ([]doc, error) {
 			switch {
 			case f == "nobox":
 				nd.boxed = false
+			case f == "listitem":
+				nd.listItem = true
 			case f == "->":
 			case strings.HasPrefix(f, "reset="):
 				v, err := strconv.Atoi(strings.TrimPrefix(f, "reset="))
@@ -158,7 +172,7 @@ func indexOf(xs []string, want string) int {
 
 type counter struct{ creator, value int32 }
 
-func resolve(nodes []node) [][]counter {
+func resolve(nodes []node, implicit bool) [][]counter {
 	sets := make([][]counter, len(nodes))
 	for e := range nodes {
 		var mine []counter
@@ -186,12 +200,13 @@ func resolve(nodes []node) [][]counter {
 					}
 				}
 				mine = append(mine, counter{int32(e), nodes[e].reset})
-			} else if len(mine) == 0 && (nodes[e].hasInc || nodes[e].hasSet) {
+			} else if len(mine) == 0 && (incs(nodes[e], implicit) ||
+				nodes[e].hasSet) {
 				mine = append(mine, counter{int32(e), 0})
 			}
 			if len(mine) > 0 {
-				if nodes[e].hasInc {
-					mine[len(mine)-1].value += nodes[e].inc
+				if incs(nodes[e], implicit) {
+					mine[len(mine)-1].value += by(nodes[e], implicit)
 				}
 				if nodes[e].hasSet {
 					mine[len(mine)-1].value = nodes[e].setTo
@@ -253,9 +268,14 @@ func main() {
 			port.CellsPush(tree, nd.inc)
 			port.CellsPush(tree, b(nd.hasSet))
 			port.CellsPush(tree, nd.setTo)
+			port.CellsPush(tree, b(nd.listItem))
 		}
-		counters.CtResolve(tree, sets, index)
-		theirs := resolve(d.nodes)
+		mode := counters.CtNotImplicit()
+		if d.implicit {
+			mode = counters.CtImplicit()
+		}
+		counters.CtResolve(tree, mode, sets, index)
+		theirs := resolve(d.nodes, d.implicit)
 
 		for e, nd := range d.nodes {
 			elements++
@@ -337,4 +357,24 @@ func main() {
 	if fail > 0 {
 		os.Exit(1)
 	}
+}
+
+// 4.6: a list item increments the `list-item` counter by 1 unless its own
+// `counter-increment` mentions that counter -- appended, but not
+// unconditionally, so `list-item 2` increments by two and `list-item 0` by
+// nothing. Mentioning a DIFFERENT counter does not suppress it, and since
+// this module runs once per name, `hasInc` already means `mentions THIS
+// counter`.
+func incs(nd node, implicit bool) bool {
+	return nd.hasInc || (implicit && nd.listItem)
+}
+
+func by(nd node, implicit bool) int32 {
+	if nd.hasInc {
+		return nd.inc
+	}
+	if implicit && nd.listItem {
+		return 1
+	}
+	return 0
 }

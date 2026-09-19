@@ -5,37 +5,73 @@ namespace nome;
 
 public static class Counters {
     public static int CtStride() {
-        return 9;
+        return 10;
     }
     public static int CtCount(nome.Port.Cells tree) {
-        return nome.Port.CellsLen(tree) / 9;
+        return nome.Port.CellsLen(tree) / 10;
     }
     public static int CtParent(nome.Port.Cells tree, int e) {
-        return nome.Port.CellsAt(tree, e * 9);
+        return nome.Port.CellsAt(tree, e * 10);
     }
     public static int CtPrevSibling(nome.Port.Cells tree, int e) {
-        return nome.Port.CellsAt(tree, (e * 9) + 1);
+        return nome.Port.CellsAt(tree, (e * 10) + 1);
     }
     public static int CtBoxed(nome.Port.Cells tree, int e) {
-        return nome.Port.CellsAt(tree, (e * 9) + 2);
+        return nome.Port.CellsAt(tree, (e * 10) + 2);
     }
     public static int CtHasReset(nome.Port.Cells tree, int e) {
-        return nome.Port.CellsAt(tree, (e * 9) + 3);
+        return nome.Port.CellsAt(tree, (e * 10) + 3);
     }
     public static int CtReset(nome.Port.Cells tree, int e) {
-        return nome.Port.CellsAt(tree, (e * 9) + 4);
+        return nome.Port.CellsAt(tree, (e * 10) + 4);
     }
     public static int CtHasIncrement(nome.Port.Cells tree, int e) {
-        return nome.Port.CellsAt(tree, (e * 9) + 5);
+        return nome.Port.CellsAt(tree, (e * 10) + 5);
     }
     public static int CtIncrement(nome.Port.Cells tree, int e) {
-        return nome.Port.CellsAt(tree, (e * 9) + 6);
+        return nome.Port.CellsAt(tree, (e * 10) + 6);
     }
     public static int CtHasSet(nome.Port.Cells tree, int e) {
-        return nome.Port.CellsAt(tree, (e * 9) + 7);
+        return nome.Port.CellsAt(tree, (e * 10) + 7);
     }
     public static int CtSetTo(nome.Port.Cells tree, int e) {
-        return nome.Port.CellsAt(tree, (e * 9) + 8);
+        return nome.Port.CellsAt(tree, (e * 10) + 8);
+    }
+    public static int CtListItem(nome.Port.Cells tree, int e) {
+        // Is this element a list item -- `display: list-item`? §4.6's
+        // implicit counter is the only thing that asks.
+        return nome.Port.CellsAt(tree, (e * 10) + 9);
+    }
+    public static int CtImplicit() {
+        return 1;
+    }
+    public static int CtNotImplicit() {
+        return 0;
+    }
+    public static int CtDoesIncrement(nome.Port.Cells tree, int e, int @implicit) {
+        // Does this element increment the counter this run is about?
+        if (CtHasIncrement(tree, e) == 1) {
+            return 1;
+        }
+        if (@implicit == CtImplicit()) {
+            if (CtListItem(tree, e) == 1) {
+                return 1;
+            }
+        }
+        return 0;
+    }
+    public static int CtIncrementBy(nome.Port.Cells tree, int e, int @implicit) {
+        // And by how much -- the explicit amount where there is one, and
+        // the appended 1 otherwise.
+        if (CtHasIncrement(tree, e) == 1) {
+            return CtIncrement(tree, e);
+        }
+        if (@implicit == CtImplicit()) {
+            if (CtListItem(tree, e) == 1) {
+                return 1;
+            }
+        }
+        return 0;
     }
     public static int CtDepth(nome.Port.Cells index, int e) {
         // How many counters of the name are in scope at this element --
@@ -78,7 +114,7 @@ public static class Counters {
         }
         return found;
     }
-    public static int CtResolve(nome.Port.Cells tree, nome.Port.Cells sets, nome.Port.Cells index) {
+    public static int CtResolve(nome.Port.Cells tree, int @implicit, nome.Port.Cells sets, nome.Port.Cells index) {
         // Every element's counters set, in tree order.
         // 
         // THE ELEMENTS ARE GIVEN IN TREE ORDER and that is not a
@@ -146,7 +182,7 @@ public static class Counters {
                 }
                 int before = (nome.Port.CellsLen(sets) / 2) - start;
                 if (before == 0) {
-                    if ((CtHasIncrement(tree, e) + CtHasSet(tree, e)) > 0) {
+                    if ((CtDoesIncrement(tree, e, @implicit) + CtHasSet(tree, e)) > 0) {
                         nome.Port.CellsPush(sets, e);
                         nome.Port.CellsPush(sets, 0);
                     }
@@ -154,8 +190,8 @@ public static class Counters {
                 int after = (nome.Port.CellsLen(sets) / 2) - start;
                 if (after > 0) {
                     int last = start + (after - 1);
-                    if (CtHasIncrement(tree, e) == 1) {
-                        nome.Port.CellsSet(sets, (last * 2) + 1, nome.Port.CellsAt(sets, (last * 2) + 1) + CtIncrement(tree, e));
+                    if (CtDoesIncrement(tree, e, @implicit) == 1) {
+                        nome.Port.CellsSet(sets, (last * 2) + 1, nome.Port.CellsAt(sets, (last * 2) + 1) + CtIncrementBy(tree, e, @implicit));
                     }
                     if (CtHasSet(tree, e) == 1) {
                         nome.Port.CellsSet(sets, (last * 2) + 1, CtSetTo(tree, e));
@@ -168,7 +204,7 @@ public static class Counters {
         }
         return 0;
     }
-    internal static int CtPush(nome.Port.Cells tree, int parent, int prev, int boxed, int hr, int r, int hi, int i, int hs, int s) {
+    internal static int CtPush(nome.Port.Cells tree, int parent, int prev, int boxed, int hr, int r, int hi, int i, int hs, int s, int li) {
         nome.Port.CellsPush(tree, parent);
         nome.Port.CellsPush(tree, prev);
         nome.Port.CellsPush(tree, boxed);
@@ -178,6 +214,7 @@ public static class Counters {
         nome.Port.CellsPush(tree, i);
         nome.Port.CellsPush(tree, hs);
         nome.Port.CellsPush(tree, s);
+        nome.Port.CellsPush(tree, li);
         return 0;
     }
     public static int Probe(nome.Port.Cells tree, nome.Port.Cells sets, nome.Port.Cells index) {
@@ -187,16 +224,16 @@ public static class Counters {
         // the rule an arm could forget without the numbering looking odd.
         int acc = 809;
         nome.Port.CellsDrop(tree, 0);
-        CtPush(tree, -1, -1, 1, 1, 0, 0, 0, 0, 0);
-        CtPush(tree, 0, -1, 1, 0, 0, 1, 1, 0, 0);
-        CtPush(tree, 0, 1, 1, 0, 0, 1, 1, 0, 0);
-        CtPush(tree, 2, -1, 1, 1, 0, 0, 0, 0, 0);
-        CtPush(tree, 3, -1, 1, 0, 0, 1, 1, 0, 0);
-        CtPush(tree, 3, 4, 0, 0, 0, 1, 1, 0, 0);
-        CtPush(tree, 3, 5, 1, 0, 0, 1, 1, 0, 0);
-        CtPush(tree, 3, 6, 1, 0, 0, 0, 0, 1, 40);
-        CtPush(tree, 0, 2, 1, 0, 0, 1, 1, 0, 0);
-        CtResolve(tree, sets, index);
+        CtPush(tree, -1, -1, 1, 1, 0, 0, 0, 0, 0, 0);
+        CtPush(tree, 0, -1, 1, 0, 0, 1, 1, 0, 0, 0);
+        CtPush(tree, 0, 1, 1, 0, 0, 1, 1, 0, 0, 0);
+        CtPush(tree, 2, -1, 1, 1, 0, 0, 0, 0, 0, 0);
+        CtPush(tree, 3, -1, 1, 0, 0, 1, 1, 0, 0, 0);
+        CtPush(tree, 3, 4, 0, 0, 0, 1, 1, 0, 0, 0);
+        CtPush(tree, 3, 5, 1, 0, 0, 1, 1, 0, 0, 0);
+        CtPush(tree, 3, 6, 1, 0, 0, 0, 0, 1, 40, 0);
+        CtPush(tree, 0, 2, 1, 0, 0, 1, 1, 0, 0, 0);
+        CtResolve(tree, CtNotImplicit(), sets, index);
         int n = CtCount(tree);
         int e = 0;
         while (e < n) {
@@ -211,6 +248,32 @@ public static class Counters {
             }
             e += 1;
         }
+        nome.Port.CellsDrop(tree, 0);
+        CtPush(tree, -1, -1, 1, 1, 0, 0, 0, 0, 0, 0);
+        CtPush(tree, 0, -1, 1, 0, 0, 0, 0, 0, 0, 1);
+        CtPush(tree, 0, 1, 1, 0, 0, 1, 2, 0, 0, 1);
+        CtPush(tree, 0, 2, 1, 0, 0, 1, 0, 0, 0, 1);
+        CtPush(tree, 0, 3, 1, 0, 0, 0, 0, 0, 0, 1);
+        CtPush(tree, 0, 4, 1, 0, 0, 0, 0, 1, 9, 1);
+        CtPush(tree, 0, 5, 1, 0, 0, 0, 0, 0, 0, 0);
+        int mode = 0;
+        while (mode <= 1) {
+            CtResolve(tree, mode, sets, index);
+            int m = CtCount(tree);
+            int g = 0;
+            while (g < m) {
+                acc = (acc * 31) + (CtValue(index, sets, g) + 1);
+                acc = (acc * 31) + (CtDepth(index, g) + 1);
+                acc = (acc * 31) + (CtDoesIncrement(tree, g, mode) + 1);
+                acc = (acc * 31) + (CtIncrementBy(tree, g, mode) + 1);
+                acc = (acc * 31) + (CtListItem(tree, g) + 1);
+                g += 1;
+            }
+            mode += 1;
+        }
+        acc = (acc * 31) + (CtImplicit() + 1);
+        acc = (acc * 31) + (CtNotImplicit() + 1);
+        acc = (acc * 31) + (CtStride() + 1);
         return acc;
     }
 }
