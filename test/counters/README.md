@@ -369,8 +369,8 @@ all — because to an author's counter a list item is just an element.
 
 # The predefined styles
 
-css-counter-styles-3 §6's forty-four simple predefined counter styles, as a
-generated table. `bb csdefs`, and `bb tables` checks the table is what the
+css-counter-styles-3 §6's forty-four simple predefined counter styles **and
+§7.1's five longhand East Asian ones**, as a generated table. `bb csdefs`, and `bb tables` checks the table is what the
 generator says.
 
 ## The specification writes every symbol twice
@@ -383,7 +383,7 @@ emit if they do not.
 
 That satisfies D244's rule — a generated table's corpus must come through a
 second program — *inside the source*: the second program is the comment.
-Thirty-two of the forty-four rules carry such a listing.
+Thirty-seven of the forty-nine rules carry such a listing.
 
 ## Seventeen of those checks were quietly doing nothing
 
@@ -439,3 +439,39 @@ table keyed by nothing but the style — the choice needs the writing mode, and
 it is a user-agent decision rather than data. The table leaves them empty and
 says so; supplying them is the host's, with the spec's own examples as the
 obvious choice.
+
+## "Complex" means "not in §6's list"
+
+§7 is titled *Complex Predefined Counter Styles*, and the five Japanese and
+Korean longhand styles in §7.1 turn out to be **plain `additive` rules** —
+`system`, `range`, `additive-symbols`, `suffix`, `negative`, `fallback`, and
+nothing a reader of §3 has not already met. They are in the table for that
+reason.
+
+What is genuinely algorithmic in §7 — `simp-chinese-*`, `trad-chinese-*` and
+`ethiopic-numeric` — has no `@counter-style` rule to read, and is not here.
+The Chinese styles need an internal zero (`一百零一` for 101), which no
+`additive` list can express.
+
+## §7.1 works ten values for each style, and that is a third source
+
+The section opens with a table giving 0, 1, 2, 3, 10, 11, 99, 100, 101 and
+6001 for each longhand style. That is the specification stating the
+**answers** rather than the data, so the gate reads it and formats those
+values through `nome.counterstyle`: fifty checks that the table, the
+formatter and the specification's own worked examples all agree.
+
+Three of the table's eight rows are the Chinese styles, which have no rule
+here; the gate steps over them and stops where the table's rows do, because
+the document carries on with prose that mentions style names.
+
+## A space that the specification flags and the first parser ate
+
+`korean-hangul-formal`'s negative sign is `"\B9C8\C774\B108\C2A4  "` —
+**two** spaces, the first ending the escape and the second a literal part of
+the symbol. The spec flags it: `/* 마이너스 (followed by a space) */`.
+
+The generator stripped the content of quoted strings before unescaping, so it
+lost that space silently. The Go extraction did not, and the two disagreed —
+which is the whole reason for having two. A quoted string is no longer
+stripped.

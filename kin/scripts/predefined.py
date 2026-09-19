@@ -57,11 +57,21 @@ def strings_in(value):
     out = []
     for m in re.finditer(r'"([^"]*)"|\'([^\']*)\'|(\\[0-9A-Fa-f]{1,6}\s?|[^\s,;]+)',
                          value):
+        # A QUOTED STRING IS NOT STRIPPED. `korean-hangul-formal`'s negative
+        # sign is "\B9C8\C774\B108\C2A4  " -- two spaces, the first
+        # ending the escape and the second a literal part of the symbol, and
+        # the specification flags it in a comment because it is so easy to
+        # lose. Stripping the content of a quoted string loses it silently.
+        quoted = m.group(1) is not None or m.group(2) is not None
         s = m.group(1) if m.group(1) is not None else (
             m.group(2) if m.group(2) is not None else m.group(3))
-        if s is None or s.strip() == "":
+        if s is None:
             continue
-        out.append(unescape_css(s.strip()))
+        if not quoted:
+            s = s.strip()
+            if s == "":
+                continue
+        out.append(unescape_css(s))
     return out
 
 
@@ -71,14 +81,20 @@ def main(path):
     # THE HEADING APPEARS THREE TIMES -- twice in tables of contents and
     # once over the section itself -- so the section is found by its
     # CONTENT: it starts at the first rule and ends where §7 begins.
+    # §6's forty-four AND §7.1's five, which are `@counter-style` rules
+    # like any other -- `complex` in §7's title means `not in §6's list`,
+    # and the Japanese and Korean longhand styles are plain `additive` ones.
+    # What is genuinely algorithmic there -- the Chinese styles and
+    # `ethiopic-numeric` -- has no rule to read and is not here.
     start = text.index("@counter-style decimal {")
-    end = text.index("Complex Predefined Counter Styles", start)
+    # §7.1 ends where the Chinese styles begin, and those have no rule.
+    end = text.index("Simplified Chinese", start)
     section = text[start:end]
 
     blocks = re.findall(r"@counter-style\s+([a-z0-9-]+)\s*\{(.*?)\n\s*\}",
                         section, re.S)
-    if len(blocks) != 44:
-        sys.exit("expected 44 predefined styles, found %d" % len(blocks))
+    if len(blocks) != 49:
+        sys.exit("expected 49 predefined styles, found %d" % len(blocks))
 
     names = [n for n, _ in blocks]
     styles = []
@@ -99,6 +115,7 @@ def main(path):
 
         st = {"name": name, "fixed_first": 1, "pad_width": 0,
               "pad_symbol": -1, "suffix": -1, "extends": -1,
+              "neg_before": -1, "neg_after": -1, "fallback": -1,
               "range": None, "first": len(rows), "count": 0}
 
         system = decl["system"]
@@ -155,6 +172,16 @@ def main(path):
             checked += 1
             break
 
+        if "negative" in decl:
+            # `<symbol> <symbol>?` -- a sign before the representation and
+            # optionally another after it, which is how a parenthesised
+            # negative would be written.
+            got = strings_in(decl["negative"])
+            st["neg_before"] = add_symbol(got[0], 0)
+            if len(got) > 1:
+                st["neg_after"] = add_symbol(got[1], 0)
+        if "fallback" in decl:
+            st["fallback"] = decl["fallback"].strip()
         if "suffix" in decl:
             got = strings_in(decl["suffix"])
             st["suffix"] = add_symbol(got[0] if got else [], 0)
@@ -174,6 +201,11 @@ def main(path):
         styles.append(st)
 
     for st in styles:
+        if isinstance(st["fallback"], str):
+            if st["fallback"] not in names:
+                sys.exit("%s falls back to %s, which is not here"
+                         % (st["name"], st["fallback"]))
+            st["fallback"] = names.index(st["fallback"])
         if st["extends"] != -1:
             if st["extends"] not in names:
                 sys.exit("%s extends %s, which is not here"
@@ -202,6 +234,11 @@ def main(path):
       % checked)
     w(";; comment, so that many are checked against a second encoding written\n")
     w(";; by a different hand; the rest have symbols too plain to gloss.\n;;\n")
+    w(";; §7.1's five longhand East Asian styles are here too: `complex` in\n")
+    w(";; §7's title means `not in §6's list`, and the Japanese and Korean\n")
+    w(";; ones are plain `additive` rules. What is genuinely algorithmic\n")
+    w(";; there -- the Chinese styles and `ethiopic-numeric` -- has no rule\n")
+    w(";; to read and is not here.\n;;\n")
     w(";; %d styles, %d symbols over %d code points, %d ranges.\n"
       % (len(styles), len(rows), len(points), len(ranges)))
     w("(ns nome.csdefs\n  (:require [nome.lang :refer [I32]]\n")
@@ -233,10 +270,12 @@ def main(path):
          ranges, 12)
     emit("cd-styles",
          "system, first symbol row, how many, fixed-first, pad width, "
-         "pad symbol row, suffix row, extends, first range, how many", 10,
+         "pad symbol row, suffix row, extends, first range, how many, "
+         "negative before, negative after, fallback", 13,
          [(st["system"], st["first"], st["count"], st["fixed_first"],
            st["pad_width"], st["pad_symbol"], st["suffix"], st["extends"],
-           st["range_first"], st["range_count"]) for st in styles], 10)
+           st["range_first"], st["range_count"], st["neg_before"],
+           st["neg_after"], st["fallback"]) for st in styles], 13)
 
 
 if __name__ == "__main__":

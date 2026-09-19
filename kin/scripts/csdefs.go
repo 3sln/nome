@@ -34,16 +34,18 @@ import (
 )
 
 type style struct {
-	name    string
-	system  string
-	symbols [][]rune
-	weights []int32
-	ranges  [][4]int32
-	suffix  []rune
-	hasSuf  bool
-	padTo   int32
-	padSym  []rune
-	extends string
+	name     string
+	system   string
+	symbols  [][]rune
+	weights  []int32
+	ranges   [][4]int32
+	suffix   []rune
+	hasSuf   bool
+	padTo    int32
+	padSym   []rune
+	extends  string
+	negative [][]rune
+	fallback string
 }
 
 var tagRe = regexp.MustCompile(`<[^>]+>`)
@@ -142,9 +144,9 @@ func readSpec(path string) ([]style, error) {
 	}
 	text := html.UnescapeString(tagRe.ReplaceAllString(string(raw), ""))
 	start := strings.Index(text, "@counter-style decimal {")
-	end := strings.Index(text[start:], "Complex Predefined Counter Styles")
+	end := strings.Index(text[start:], "Simplified Chinese")
 	if start < 0 || end < 0 {
-		return nil, fmt.Errorf("6 is not where it was")
+		return nil, fmt.Errorf("6 and 7.1 are not where they were")
 	}
 	var out []style
 	for _, m := range ruleRe.FindAllStringSubmatch(text[start:start+end], -1) {
@@ -189,6 +191,10 @@ func readSpec(path string) ([]style, error) {
 				if len(got) > 0 {
 					st.suffix = got[0]
 				}
+			case "negative":
+				st.negative = quoted(value)
+			case "fallback":
+				st.fallback = strings.TrimSpace(value)
 			case "pad":
 				fields := strings.Fields(value)
 				v, err := strconv.Atoi(fields[0])
@@ -233,7 +239,7 @@ var systemCode = map[string]int32{
 // THE TABLE IS READ AS DATA, not through the accessors: those are kin-level
 // and inline into whatever module refers to them, so a Go reader sees the
 // flat arrays -- which is the right thing for a second opinion anyway.
-func styles(i, field int32) int32 { return csdefs.CdStyles[i*10+field] }
+func styles(i, field int32) int32 { return csdefs.CdStyles[i*13+field] }
 func rows(i, field int32) int32   { return csdefs.CdRows[i*3+field] }
 func ranges(i, field int32) int32 { return csdefs.CdRanges[i*4+field] }
 
@@ -303,7 +309,7 @@ func main() {
 		os.Exit(1)
 	}
 
-	n := int32(len(csdefs.CdStyles) / 10)
+	n := int32(len(csdefs.CdStyles) / 13)
 	if int(n) != len(spec) {
 		fmt.Printf("  FAIL the table has %d styles and the specification "+
 			"%d\n", n, len(spec))
@@ -367,6 +373,30 @@ func main() {
 		}
 		if bad != "" {
 			note(st.name + ": " + bad)
+			continue
+		}
+		if st.fallback != "" {
+			want := int32(-1)
+			for j, o := range spec {
+				if o.name == st.fallback {
+					want = int32(j)
+				}
+			}
+			if styles(i, 12) != want {
+				note(fmt.Sprintf("%s falls back to %d and should fall back "+
+					"to %s (%d)", st.name, styles(i, 12), st.fallback, want))
+				continue
+			}
+		}
+		if len(st.negative) > 0 {
+			if string(tableSymbol(styles(i, 10))) != string(st.negative[0]) {
+				note(fmt.Sprintf("%s: the negative sign is %q and %q",
+					st.name, string(tableSymbol(styles(i, 10))),
+					string(st.negative[0])))
+				continue
+			}
+		} else if styles(i, 10) != -1 {
+			note(st.name + ": a negative sign the specification does not give")
 			continue
 		}
 		if st.extends != "" {
@@ -487,8 +517,99 @@ func main() {
 		pass++
 	}
 
-	fmt.Printf("  %d styles, %d symbols, %d formatted values\n", n, symbols,
-		checked)
+	// 7.1 WORKS TEN VALUES FOR EACH LONGHAND STYLE in a table of its own --
+	// 0, 1, 2, 3, 10, 11, 99, 100, 101 and 6001 -- which is the
+	// specification stating the answers rather than the data, and so a
+	// third reading of it. Three of the eight rows are the Chinese styles,
+	// which are algorithmic and have no rule here; the five that do are
+	// checked value for value.
+	raw, _ := os.ReadFile(filepath.Join(repo, "test", "counters",
+		"css-counter-styles-3.html"))
+	plain := html.UnescapeString(tagRe.ReplaceAllString(string(raw), ""))
+	// `Counter Style` is also the start of the document's own title, so the
+	// table is found by its SHAPE: the header cell followed by ten numbers.
+	var all []string
+	for _, l := range strings.Split(plain, "\n") {
+		if t := strings.TrimSpace(l); t != "" {
+			all = append(all, t)
+		}
+	}
+	head := -1
+	for i := 0; i+10 < len(all); i++ {
+		if all[i] != "Counter Style" {
+			continue
+		}
+		ok := true
+		for k := 1; k <= 10; k++ {
+			if _, err := strconv.Atoi(all[i+k]); err != nil {
+				ok = false
+				break
+			}
+		}
+		// A DESCRIPTOR TABLE ELSEWHERE ALSO HAS TEN NUMBERS UNDER A
+		// `Counter Style` cell, so the row that follows has to be the one
+		// 7.1's table starts with.
+		if ok && all[i+11] != "japanese-informal" {
+			ok = false
+		}
+		if ok {
+			head = i
+			break
+		}
+	}
+	worked := 0
+	if head < 0 {
+		note("7.1's worked examples are not where they were")
+	} else {
+		lines := all[head:]
+		var header []int32
+		for _, t := range lines[1:] {
+			v, err := strconv.Atoi(t)
+			if err != nil {
+				break
+			}
+			header = append(header, int32(v))
+		}
+		if len(header) != 10 {
+			note(fmt.Sprintf("7.1's table has %d columns", len(header)))
+		}
+		// THE TABLE ENDS WHERE ITS ROWS DO. Three of the eight are the
+		// Chinese styles, which are algorithmic and have no rule here, so
+		// they are stepped over rather than stopping the walk -- and
+		// anything that is neither ends it, because the document carries on
+		// with prose that mentions style names.
+		chinese := map[string]bool{"simp-chinese-informal": true,
+			"simp-chinese-formal": true, "trad-chinese-informal": true,
+			"trad-chinese-formal": true}
+		for i := 1 + len(header); i+len(header) < len(lines); i += 1 + len(header) {
+			style := lines[i]
+			_, known := index[style]
+			if !known && !chinese[style] {
+				break
+			}
+			if !known {
+				continue
+			}
+			for k, v := range header {
+				want := lines[i+1+k]
+				if got := format(style, v); got != want {
+					note(fmt.Sprintf("7.1: %s of %d is %q and the "+
+						"specification says %q", style, v, got, want))
+				} else {
+					worked++
+				}
+			}
+		}
+	}
+	if worked == 50 {
+		pass++
+	} else {
+		note(fmt.Sprintf("7.1's table checked %d values and should check 50",
+			worked))
+	}
+
+	fmt.Printf("  %d styles, %d symbols, %d formatted values, %d worked by "+
+		"7.1\n", n, symbols, checked, worked)
 	if n < 40 || symbols < 600 {
 		fmt.Printf("  FAIL only %d and %d\n", n, symbols)
 		fail++
