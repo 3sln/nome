@@ -143,6 +143,9 @@
   raster {:doc "A polygon into coverage: the scanline rasteriser"
           :task (apply shell "kin/scripts/raster" (concat *command-line-args* ["" ""]))}
 
+  displaylist {:doc "The display list: the backend contract, SPEC 2.3"
+               :task (apply shell "kin/scripts/displaylist" (concat *command-line-args* ["" ""]))}
+
   automin {:doc "A flex item's automatic minimum size, 4.5"
            :task (apply shell "kin/scripts/automin" (concat *command-line-args* ["" ""]))}
 

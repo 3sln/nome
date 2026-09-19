@@ -1,0 +1,429 @@
+;; P5.14: the display list -- what a format writer consumes.
+;;
+;; SPEC §2.3 calls it the backend contract: `paint-order resolution produces a
+;; display list -- an ordered sequence of drawing commands with everything
+;; resolved -- and THAT, NOT THE FRAGMENT TREE, is what a format writer
+;; consumes.` It is an artefact rather than a step inside the PDF writer
+;; because it is what makes a second backend cheap, and it is written BEFORE
+;; the PDF writer so that the writer answers to it rather than defining it.
+;;
+;; THERE IS NO SPECIFICATION FOR THIS, so per SPEC §13.3 it is a written
+;; decision, and the decisions are these:
+;;
+;;   * IT IS A FLAT TAPE OF INTEGERS, not a tree. The ordering question was
+;;     answered by `nome.paint`; anything left that looks like nesting --
+;;     clipping -- is a PAIR OF COMMANDS rather than a container, because a
+;;     writer that streams cannot hold a tree and every backend named in
+;;     SPEC §2.3 streams.
+;;   * EVERY COMMAND CARRIES ITS OWN LENGTH, immediately after the opcode. A
+;;     reader can therefore walk a tape containing commands it does not
+;;     understand, which is what lets a display-list-to-display-list pass
+;;     (SPEC §2.3's flattening passes) be written against the commands it
+;;     cares about and copy the rest through untouched.
+;;   * EVERYTHING IS RESOLVED. A command names no box, no style and no
+;;     fragment -- only numbers, and ids for the resources (fonts, images)
+;;     the writer will embed. That is what `with everything resolved` has to
+;;     mean if the fragment tree is not to be a second input.
+;;
+;; WHAT IS NOT HERE, and each is its own roadmap item rather than an
+;; oversight: stroking (P5.8's borders are fills of a path until a border
+;; style needs otherwise), transforms (P5.9), filters and masks (P5.10), and
+;; the colour SPACES of P5.7 -- a colour here is an opaque word and a space
+;; id, because a display list that hard-coded sRGB would have to be revisited
+;; the first time an ICC profile arrived.
+(ns nome.displaylist
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.port :refer [cells-len cells-at cells-push cells-drop]]
+            [kin.lang :refer [defn return let set while if comment do
+                              + - * < > <= >= == != quot]]))
+
+;; The opcodes, numbered from one so that a zero in a tape is never a
+;; command -- a tape is built by pushing, and an accidental zero is far more
+;; likely than an accidental anything else.
+
+(defn ^:pub ^I32 dl-fill []
+  (comment "A path filled with one colour. The path is rings of points and")
+  (comment "the rule is `nome.raster`'s -- the two modules meet here, and")
+  (comment "the display list is where they agree.")
+  (return 1))
+
+(defn ^:pub ^I32 dl-glyphs []
+  (comment "A run of positioned glyphs in one font at one size. POSITIONED")
+  (comment "rather than laid out: shaping and line breaking are the")
+  (comment "projection's, and a writer that had to place a glyph would be")
+  (comment "a second layout engine.")
+  (return 2))
+
+(defn ^:pub ^I32 dl-image []
+  (comment "An image, by id, into a rectangle. The bytes are the")
+  (comment "resource's; this says where it goes.")
+  (return 3))
+
+(defn ^:pub ^I32 dl-clip-push []
+  (comment "A clip path, which applies until its pop. A PAIR AND NOT A")
+  (comment "CONTAINER, so a tape stays flat and a writer can stream it.")
+  (return 4))
+
+(defn ^:pub ^I32 dl-clip-pop [] (return 5))
+
+;; A command is: opcode, length, then `length` operands. The length counts
+;; the operands only -- not itself and not the opcode -- so the next command
+;; begins at `here + 2 + length`.
+
+(defn ^:pub ^I32 dl-op [^Cells tape ^I32 at]
+  (return (cells-at tape at)))
+
+(defn ^:pub ^I32 dl-len [^Cells tape ^I32 at]
+  (return (cells-at tape (+ at 1))))
+
+(defn ^:pub ^I32 dl-arg [^Cells tape ^I32 at ^I32 i]
+  (return (cells-at tape (+ (+ at 2) i))))
+
+(defn ^:pub ^I32 dl-next [^Cells tape ^I32 at]
+  (comment "Where the next command begins. THE WHOLE POINT OF THE LENGTH:")
+  (comment "this does not look at the opcode, so a tape carrying a command")
+  (comment "this reader has never heard of is still walkable.")
+  (return (+ (+ at 2) (dl-len tape at))))
+
+(defn ^:pub ^I32 dl-walkable [^Cells tape]
+  (comment "Does the tape walk exactly to its end? A command whose length")
+  (comment "runs past the end, or one that leaves a tail too short to hold")
+  (comment "another header, is a malformed tape -- and a reader that")
+  (comment "trusted the length would read whatever came after it.")
+  (comment "")
+  (comment "This is the one structural fact everything else assumes, so it")
+  (comment "is a question the tape can be ASKED rather than an assumption")
+  (comment "every reader makes separately.")
+  (let [^I32 n (cells-len tape)
+        ^:mut ^I32 at 0]
+    (while (< at n)
+      (do (if (> (+ at 2) n)
+            (return 0))
+          (comment "A LENGTH IS A COUNT AND COUNTS ARE NOT NEGATIVE. A")
+          (comment "mutation dropping this survives, because a walk that")
+          (comment "misaligns by one lands on something that is not an")
+          (comment "opcode and is refused a step later -- but that is an")
+          (comment "accident of where it lands, not the statement being")
+          (comment "made here, and the two part company the moment a")
+          (comment "tape's operands look enough like a header.")
+          (if (< (dl-len tape at) 0)
+            (return 0))
+          (if (< (dl-op tape at) 1)
+            (return 0))
+          (let [^I32 to (dl-next tape at)]
+            (if (> to n)
+              (return 0))
+            (comment "AND IT MUST ADVANCE. A length of -2 puts the next")
+            (comment "command exactly where this one began, and a walk")
+            (comment "that does not move is a walk that does not end.")
+            (comment "The check above catches such a length already --")
+            (comment "a count is not negative -- but termination should")
+            (comment "not rest on a test of the field's MEANING, because")
+            (comment "the next reader to relax that test would inherit a")
+            (comment "hang rather than a wrong answer.")
+            (if (<= to at)
+              (return 0))
+            (set at to)))))
+  (return 1))
+
+(defn ^:pub ^I32 dl-count [^Cells tape]
+  (comment "How many commands the tape holds, by walking it. Meaningless")
+  (comment "unless `dl-walkable` says so, which is why that is a question")
+  (comment "and not a comment.")
+  (let [^I32 n (cells-len tape)
+        ^:mut ^I32 at 0
+        ^:mut ^I32 seen 0]
+    (while (< at n)
+      (do (if (> (+ at 2) n)
+            (return seen))
+          (set seen (+ seen 1))
+          (let [^I32 to (dl-next tape at)]
+            (if (<= to at)
+              (return seen))
+            (set at to))))
+    (return seen)))
+
+(defn ^:pub ^I32 dl-clips [^Cells tape]
+  (comment "The clip depth at the end of the tape, or -1 if it ever went")
+  (comment "negative. A BALANCED TAPE ENDS AT ZERO: a writer streams the")
+  (comment "commands in order and has nowhere to put an unclosed clip, and")
+  (comment "a pop with no push asks it to restore a state nobody saved.")
+  (let [^I32 n (cells-len tape)
+        ^:mut ^I32 at 0
+        ^:mut ^I32 depth 0]
+    (while (< at n)
+      (do (if (== (dl-op tape at) (dl-clip-push))
+            (set depth (+ depth 1)))
+          (if (== (dl-op tape at) (dl-clip-pop))
+            (do (set depth (- depth 1))
+                (if (< depth 0)
+                  (return -1))))
+          (set at (dl-next tape at))))
+    (return depth)))
+
+;; ------------------------------------------------- putting commands on it
+;;
+;; A PATH IS RINGS OF POINTS and is spelled the same way wherever it appears
+;; -- in a fill and in a clip -- so the two share their operand layout:
+;;
+;;     rule, rings, then per ring: points, then x and y of each
+;;
+;; which `nome.raster` turns into edges by joining each ring's last point to
+;; its first. The display list does not store the closing edge, because a
+;; ring that had to carry it could be given one that did not close.
+
+(defn ^I32 dl-path-cells [^Cells path]
+  (comment "How many cells a path occupies, given its ring layout. The")
+  (comment "path arrives as a ready-made run of cells -- rings and points")
+  (comment "-- because a builder that took a ring at a time would need a")
+  (comment "command it could come back to.")
+  (return (cells-len path)))
+
+(defn ^I32 dl-copy [^Cells from ^:mut ^Cells tape]
+  (let [^I32 n (cells-len from)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (cells-push tape (cells-at from i))
+          (set i (+ i 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 dl-put-fill [^:mut ^Cells tape ^I32 rule ^I32 space
+                              ^I32 colour ^Cells path]
+  (comment "`fill rule, colour space, colour, path`. THE SPACE TRAVELS")
+  (comment "WITH THE COLOUR rather than being set by an earlier command,")
+  (comment "because a tape whose meaning depended on what came before it")
+  (comment "could not be cut in half -- and cutting one in half is exactly")
+  (comment "what a display-list-to-display-list pass does.")
+  (cells-push tape (dl-fill))
+  (cells-push tape (+ 3 (dl-path-cells path)))
+  (cells-push tape rule)
+  (cells-push tape space)
+  (cells-push tape colour)
+  (dl-copy path tape)
+  (return 0))
+
+(defn ^:pub ^I32 dl-put-clip [^:mut ^Cells tape ^I32 rule ^Cells path]
+  (cells-push tape (dl-clip-push))
+  (cells-push tape (+ 1 (dl-path-cells path)))
+  (cells-push tape rule)
+  (dl-copy path tape)
+  (return 0))
+
+(defn ^:pub ^I32 dl-put-unclip [^:mut ^Cells tape]
+  (cells-push tape (dl-clip-pop))
+  (cells-push tape 0)
+  (return 0))
+
+(defn ^:pub ^I32 dl-put-glyphs [^:mut ^Cells tape ^I32 font ^I32 size
+                                ^I32 space ^I32 colour ^Cells run]
+  (comment "`font, size, colour space, colour, then three cells a glyph`:")
+  (comment "the glyph id and where its origin goes. Three and not two")
+  (comment "because a glyph is placed in both axes -- a run is not a line,")
+  (comment "and a writer that assumed a shared baseline could not carry")
+  (comment "the results of vertical writing or of baseline shift.")
+  (cells-push tape (dl-glyphs))
+  (cells-push tape (+ 4 (cells-len run)))
+  (cells-push tape font)
+  (cells-push tape size)
+  (cells-push tape space)
+  (cells-push tape colour)
+  (dl-copy run tape)
+  (return 0))
+
+(defn ^:pub ^I32 dl-put-image [^:mut ^Cells tape ^I32 image ^I32 x ^I32 y
+                               ^I32 w ^I32 h]
+  (cells-push tape (dl-image))
+  (cells-push tape 5)
+  (cells-push tape image)
+  (cells-push tape x) (cells-push tape y)
+  (cells-push tape w) (cells-push tape h)
+  (return 0))
+
+;; ------------------------------------------------------- reading them back
+
+(defn ^:pub ^I32 dl-fill-rule [^Cells tape ^I32 at]
+  (return (dl-arg tape at 0)))
+
+(defn ^:pub ^I32 dl-fill-space [^Cells tape ^I32 at]
+  (return (dl-arg tape at 1)))
+
+(defn ^:pub ^I32 dl-fill-colour [^Cells tape ^I32 at]
+  (return (dl-arg tape at 2)))
+
+(defn ^:pub ^I32 dl-fill-path-at [^Cells tape ^I32 at]
+  (comment "Where the path's cells begin, so a writer can hand the run")
+  (comment "straight to a rasteriser without copying it.")
+  (return (+ at 5)))
+
+(defn ^:pub ^I32 dl-fill-path-len [^Cells tape ^I32 at]
+  (return (- (dl-len tape at) 3)))
+
+(defn ^:pub ^I32 dl-clip-rule [^Cells tape ^I32 at]
+  (return (dl-arg tape at 0)))
+
+(defn ^:pub ^I32 dl-clip-path-at [^Cells tape ^I32 at]
+  (return (+ at 3)))
+
+(defn ^:pub ^I32 dl-clip-path-len [^Cells tape ^I32 at]
+  (return (- (dl-len tape at) 1)))
+
+(defn ^:pub ^I32 dl-glyph-font [^Cells tape ^I32 at]
+  (return (dl-arg tape at 0)))
+
+(defn ^:pub ^I32 dl-glyph-size [^Cells tape ^I32 at]
+  (return (dl-arg tape at 1)))
+
+(defn ^:pub ^I32 dl-glyph-space [^Cells tape ^I32 at]
+  (return (dl-arg tape at 2)))
+
+(defn ^:pub ^I32 dl-glyph-colour [^Cells tape ^I32 at]
+  (return (dl-arg tape at 3)))
+
+(defn ^:pub ^I32 dl-glyph-count [^Cells tape ^I32 at]
+  (return (quot (- (dl-len tape at) 4) 3)))
+
+(defn ^:pub ^I32 dl-glyph-id [^Cells tape ^I32 at ^I32 i]
+  (return (dl-arg tape at (+ 4 (* i 3)))))
+
+(defn ^:pub ^I32 dl-glyph-x [^Cells tape ^I32 at ^I32 i]
+  (return (dl-arg tape at (+ 5 (* i 3)))))
+
+(defn ^:pub ^I32 dl-glyph-y [^Cells tape ^I32 at ^I32 i]
+  (return (dl-arg tape at (+ 6 (* i 3)))))
+
+(defn ^:pub ^I32 dl-image-id [^Cells tape ^I32 at]
+  (return (dl-arg tape at 0)))
+
+(defn ^:pub ^I32 dl-image-x [^Cells tape ^I32 at]
+  (return (dl-arg tape at 1)))
+
+(defn ^:pub ^I32 dl-image-y [^Cells tape ^I32 at]
+  (return (dl-arg tape at 2)))
+
+(defn ^:pub ^I32 dl-image-w [^Cells tape ^I32 at]
+  (return (dl-arg tape at 3)))
+
+(defn ^:pub ^I32 dl-image-h [^Cells tape ^I32 at]
+  (return (dl-arg tape at 4)))
+
+(defn ^:pub ^I32 dl-edges [^Cells tape ^I32 first ^I32 count
+                           ^:mut ^Cells edges]
+  (comment "A path's rings, as the edges `nome.raster` takes -- each ring")
+  (comment "closed by joining its last point to its first.")
+  (comment "")
+  (comment "THIS IS WHERE THE TWO MODULES MEET, and it is a function")
+  (comment "rather than a convention so that the closing edge is written")
+  (comment "once. A writer that built its own edges would eventually")
+  (comment "build a ring that did not close.")
+  (cells-drop edges 0)
+  (let [^I32 stop (+ first count)
+        ^:mut ^I32 at first]
+    (if (>= at stop)
+      (return 0))
+    (let [^I32 rings (cells-at tape at)
+          ^:mut ^I32 r 0]
+      (set at (+ at 1))
+      (while (< r rings)
+        (do (if (>= at stop)
+              (return 0))
+            (let [^I32 points (cells-at tape at)
+                  ^:mut ^I32 p 0]
+              (set at (+ at 1))
+              (while (< p points)
+                (do (let [^I32 nxt (- (+ p 1) (* (quot (+ p 1) points)
+                                                 points))]
+                      (cells-push edges (cells-at tape (+ at (* p 2))))
+                      (cells-push edges (cells-at tape (+ (+ at (* p 2)) 1)))
+                      (cells-push edges (cells-at tape (+ at (* nxt 2))))
+                      (cells-push edges (cells-at tape
+                                                  (+ (+ at (* nxt 2)) 1))))
+                    (set p (+ p 1))))
+              (set at (+ at (* points 2))))
+            (set r (+ r 1))))))
+  (return 0))
+
+;; ------------------------------------------------------------- the probe
+
+(defn ^:pub ^I32 probe [^:mut ^Cells tape ^:mut ^Cells path
+                        ^:mut ^Cells edges]
+  (comment "Through the identity gate: a tape carrying one of every")
+  (comment "command, a clip around some of them, and a command from the")
+  (comment "future that no reader here understands -- walked, counted,")
+  (comment "read back, and turned into edges.")
+  (let [^:mut ^I32 acc 6229]
+    (cells-drop tape 0)
+    (cells-drop path 0)
+    (comment "Two rings: a square and a hole in it.")
+    (cells-push path 2)
+    (cells-push path 4)
+    (cells-push path 0) (cells-push path 0)
+    (cells-push path 1280) (cells-push path 0)
+    (cells-push path 1280) (cells-push path 768)
+    (cells-push path 0) (cells-push path 768)
+    (cells-push path 4)
+    (cells-push path 300) (cells-push path 200)
+    (cells-push path 300) (cells-push path 560)
+    (cells-push path 900) (cells-push path 560)
+    (cells-push path 900) (cells-push path 200)
+    (dl-put-fill tape 0 1 1122867 path)
+    (dl-put-clip tape 1 path)
+    (cells-drop path 0)
+    (cells-push path 3) (cells-push path 100) (cells-push path 200)
+    (cells-push path 9) (cells-push path 340) (cells-push path 200)
+    (cells-push path 11) (cells-push path 580) (cells-push path 205)
+    (dl-put-glyphs tape 7 1600 1 4478566 path)
+    (dl-put-image tape 4 10 20 300 400)
+    (dl-put-unclip tape)
+    (comment "A command from the future, which nothing here defines and")
+    (comment "everything here must still walk past.")
+    (cells-push tape 99) (cells-push tape 3)
+    (cells-push tape 1) (cells-push tape 2) (cells-push tape 3)
+    (set acc (+ (* acc 31) (+ (dl-walkable tape) 1)))
+    (set acc (+ (* acc 31) (+ (dl-count tape) 1)))
+    (set acc (+ (* acc 31) (+ (dl-clips tape) 2)))
+    (let [^I32 n (cells-len tape)
+          ^:mut ^I32 at 0]
+      (while (< at n)
+        (do (set acc (+ (* acc 31) (+ (dl-op tape at) 1)))
+            (set acc (+ (* acc 31) (+ (dl-len tape at) 1)))
+            (if (== (dl-op tape at) (dl-fill))
+              (do (set acc (+ (* acc 31) (+ (dl-fill-rule tape at) 1)))
+                  (set acc (+ (* acc 31) (+ (dl-fill-space tape at) 1)))
+                  (set acc (+ (* acc 31) (+ (dl-fill-colour tape at) 1)))
+                  (let [^I32 from (dl-fill-path-at tape at)
+                        ^I32 many (dl-fill-path-len tape at)]
+                    (dl-edges tape from many edges))
+                  (let [^I32 m (cells-len edges)
+                        ^:mut ^I32 e 0]
+                    (while (< e m)
+                      (do (set acc (+ (* acc 31) (+ (cells-at edges e) 1)))
+                          (set e (+ e 1)))))))
+            (if (== (dl-op tape at) (dl-glyphs))
+              (do (set acc (+ (* acc 31) (+ (dl-glyph-font tape at) 1)))
+                  (set acc (+ (* acc 31) (+ (dl-glyph-size tape at) 1)))
+                  (set acc (+ (* acc 31) (+ (dl-glyph-count tape at) 1)))
+                  (let [^I32 g (dl-glyph-count tape at)
+                        ^:mut ^I32 k 0]
+                    (while (< k g)
+                      (do (set acc (+ (* acc 31)
+                                      (+ (dl-glyph-id tape at k) 1)))
+                          (set acc (+ (* acc 31)
+                                      (+ (dl-glyph-x tape at k) 1)))
+                          (set acc (+ (* acc 31)
+                                      (+ (dl-glyph-y tape at k) 1)))
+                          (set k (+ k 1)))))))
+            (if (== (dl-op tape at) (dl-image))
+              (do (set acc (+ (* acc 31) (+ (dl-image-id tape at) 1)))
+                  (set acc (+ (* acc 31) (+ (dl-image-x tape at) 1)))
+                  (set acc (+ (* acc 31) (+ (dl-image-h tape at) 1)))))
+            (if (== (dl-op tape at) (dl-clip-push))
+              (do (set acc (+ (* acc 31) (+ (dl-clip-rule tape at) 1)))
+                  (set acc (+ (* acc 31)
+                              (+ (dl-clip-path-len tape at) 1)))))
+            (set at (dl-next tape at)))))
+    (set acc (+ (* acc 31) (+ (dl-fill) 1)))
+    (set acc (+ (* acc 31) (+ (dl-glyphs) 1)))
+    (set acc (+ (* acc 31) (+ (dl-image) 1)))
+    (set acc (+ (* acc 31) (+ (dl-clip-push) 1)))
+    (set acc (+ (* acc 31) (+ (dl-clip-pop) 1)))
+    (return acc)))
