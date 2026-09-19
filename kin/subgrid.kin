@@ -1,0 +1,156 @@
+;; P4.4: subgrid -- a grid whose tracks are its parent's.
+;;
+;; css-grid-2 §9, vendored at `test/grid/css-grid-2.html`. A subgridded axis
+;; has no track sizing functions of its own: its tracks ARE the parent's
+;; tracks over the span it occupies. So the interesting question is not how a
+;; subgrid is sized -- it is not -- but what the PARENT sees.
+;;
+;; THE SUBGRID CONTRIBUTES NOTHING AND ITS ITEMS CONTRIBUTE EVERYTHING:
+;;
+;;   The subgrid itself lays out as an ordinary grid item in its parent grid,
+;;   but acts as if it was completely empty for track sizing purposes in the
+;;   subgridded dimension. The subgrid's own grid items participate in the
+;;   sizing of its parent grid in the subgridded dimension(s).
+;;
+;; So this module is a TRANSLATION: it takes the subgrid's items, in the
+;; subgrid's own track numbering, and answers the same items in the parent's
+;; numbering, ready to hand to `nome.gridtrack` along with the parent's own.
+;;
+;; AND THE SUBGRID'S EDGES BECOME MARGINS ON THE ITEMS AT THEM. A subgrid with
+;; 100px of padding gives the items in its first and last tracks 100px more to
+;; contribute, because that padding has to fit in the parent's track too. The
+;; specification says this `accumulates through multiple levels of subgrids`,
+;; which falls out of applying the translation twice.
+(ns nome.subgrid
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.port :refer [cells-len cells-at cells-push cells-drop]]
+            [kin.lang :refer [defn return let set while if comment do
+                              + - * < > <= >= == != quot]]))
+
+;; An item row is the same THREE CELLS `nome.gridtrack` takes: the track it
+;; sits in, its min-content contribution and its max-content contribution.
+;; That is deliberate -- the answer of this module is the input of that one.
+
+(defn ^:pub ^I32 sg-count [^Cells items]
+  (return (quot (cells-len items) 3)))
+
+(defn ^:pub ^I32 sg-track [^Cells items ^I32 i]
+  (return (cells-at items (* i 3))))
+
+(defn ^:pub ^I32 sg-min [^Cells items ^I32 i]
+  (return (cells-at items (+ (* i 3) 1))))
+
+(defn ^:pub ^I32 sg-max [^Cells items ^I32 i]
+  (return (cells-at items (+ (* i 3) 2))))
+
+(defn ^:pub ^I32 sg-tracks-of [^I32 span]
+  (comment "How many tracks a subgrid has in the subgridded axis: exactly")
+  (comment "the number it spans. §9.2 -- `the subgrid's own grid is always")
+  (comment "the same size as the area it spans` -- so a subgrid cannot have")
+  (comment "more tracks than it covers, and a `grid-template-columns` on it")
+  (comment "names lines rather than sizing tracks.")
+  (if (< span 1)
+    (return 1))
+  (return span))
+
+(defn ^:pub ^I32 sg-parent-track [^I32 start ^I32 span ^I32 local]
+  (comment "Which of the parent's tracks a subgrid track is. Grid lines are")
+  (comment "numbered from 1 and tracks from 0 here, so the subgrid's track")
+  (comment "0 is the parent's track `start - 1`.")
+  (comment "")
+  (comment "A LOCAL TRACK PAST THE SPAN IS CLAMPED rather than refused: an")
+  (comment "item placed outside a subgrid's own grid has already been")
+  (comment "clamped by the placement algorithm, and answering a track that")
+  (comment "does not exist would put a contribution into a parent track that")
+  (comment "the subgrid does not cover.")
+  (let [^I32 n (sg-tracks-of span)
+        ^:mut ^I32 at local]
+    (if (< at 0)
+      (set at 0))
+    (if (>= at n)
+      (set at (- n 1)))
+    (return (+ (- start 1) at))))
+
+(defn ^:pub ^I32 sg-edge-extra [^I32 span ^I32 local ^I32 lead ^I32 trail]
+  (comment "The extra an item contributes because of the subgrid's own")
+  (comment "edges: `the sum of the subgrid's margin, padding, scrollbar")
+  (comment "gutter, and border at each edge are applied as an extra layer of")
+  (comment "(potentially negative) margin to the items at those edges`.")
+  (comment "")
+  (comment "ONLY THE ITEMS AT THE EDGES. An item in the middle of a subgrid")
+  (comment "has the parent's track to itself; one in the first track has to")
+  (comment "share it with the subgrid's own leading edge. A subgrid of one")
+  (comment "track is at both edges at once and takes both.")
+  (let [^I32 n (sg-tracks-of span)
+        ^:mut ^I32 extra 0]
+    (if (== local 0)
+      (set extra (+ extra lead)))
+    (if (== local (- n 1))
+      (set extra (+ extra trail)))
+    (return extra)))
+
+(defn ^:pub ^I32 sg-translate [^Cells items ^I32 start ^I32 span ^I32 lead
+                               ^I32 trail ^:mut ^Cells out]
+  (comment "The subgrid's items as the PARENT sees them: the same")
+  (comment "contributions, in the parent's track numbering, with the")
+  (comment "subgrid's edges added to the items that sit against them.")
+  (comment "")
+  (comment "APPLYING THIS TWICE IS WHAT NESTING MEANS. A subgrid inside a")
+  (comment "subgrid translates into its parent, and that answer translates")
+  (comment "into the grandparent -- and the edge margins accumulate on the")
+  (comment "way, which is what the specification says happens and is not a")
+  (comment "special case in the code.")
+  (let [^I32 n (sg-count items)
+        ^:mut ^I32 i 0]
+    (cells-drop out 0)
+    (while (< i n)
+      (do (let [^I32 local (sg-track items i)
+                ^I32 extra (sg-edge-extra span (sg-track items i) lead trail)]
+            (cells-push out (sg-parent-track start span local))
+            (cells-push out (+ (sg-min items i) extra))
+            (cells-push out (+ (sg-max items i) extra)))
+          (set i (+ i 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 sg-own-contribution []
+  (comment "What the subgrid box ITSELF contributes to its parent's track")
+  (comment "sizing in the subgridded axis: nothing. `Acts as if it was")
+  (comment "completely empty for track sizing purposes in the subgridded")
+  (comment "dimension` -- so a caller that adds the subgrid to the parent's")
+  (comment "item list as well as its children has counted its contents")
+  (comment "twice, and this function exists to be the place that says so.")
+  (return 0))
+
+;; ------------------------------------------------------------- the probe
+
+(defn ^:pub ^I32 probe [^:mut ^Cells items ^:mut ^Cells out]
+  (comment "Through the identity gate: one subgrid's items translated at")
+  (comment "every start line and span a four-track parent allows, with")
+  (comment "edges on both sides -- so the clamping, the edge margins and")
+  (comment "the one-track subgrid that is at both edges at once are all in")
+  (comment "the fold.")
+  (let [^:mut ^I32 acc 1201
+        ^:mut ^I32 start 1]
+    (while (<= start 4)
+      (do (let [^:mut ^I32 span 1]
+            (while (<= span 3)
+              (do (cells-drop items 0)
+                  (cells-push items 0) (cells-push items 40)
+                  (cells-push items 60)
+                  (cells-push items 1) (cells-push items 10)
+                  (cells-push items 10)
+                  (cells-push items 2) (cells-push items 25)
+                  (cells-push items 25)
+                  (sg-translate items start span 7 13 out)
+                  (set acc (+ (* acc 31) (+ (sg-tracks-of span) 1)))
+                  (let [^I32 n (sg-count out)
+                        ^:mut ^I32 i 0]
+                    (while (< i n)
+                      (do (set acc (+ (* acc 31) (+ (sg-track out i) 1)))
+                          (set acc (+ (* acc 31) (+ (sg-min out i) 1)))
+                          (set acc (+ (* acc 31) (+ (sg-max out i) 1)))
+                          (set i (+ i 1)))))
+                  (set span (+ span 1)))))
+          (set start (+ start 1))))
+    (set acc (+ (* acc 31) (+ (sg-own-contribution) 1)))
+    (return acc)))

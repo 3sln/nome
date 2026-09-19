@@ -186,3 +186,72 @@ distinguishing from the usual case:
 Items that span several tracks (§12.5's second half), percentages,
 `fit-content()`, and the min-content and max-content constraints a grid is
 sized under when its own width is intrinsic. None of them changes the shape.
+
+---
+
+# Subgrid
+
+A grid whose tracks are its parent's. P4.4, `bb subgrid`.
+
+## The question is not "how big am I"
+
+A subgridded axis has **no track sizing functions of its own** — its tracks
+*are* the parent's tracks over the span it covers. So there is nothing to
+size, and the whole of the interesting behaviour is what the parent sees:
+
+> The subgrid itself lays out as an ordinary grid item in its parent grid, but
+> acts as if it was **completely empty** for track sizing purposes in the
+> subgridded dimension. The subgrid's own grid items participate in the sizing
+> of its parent grid in the subgridded dimension(s).
+
+So the module is a **translation**: the subgrid's items, in the subgrid's own
+track numbering, become the same items in the parent's numbering, ready to
+hand to `nome.gridtrack` alongside the parent's own. And the gate sizes the
+**parent**, because that is the only place the answer is visible.
+
+The specification's own example is the first case: a parent of `300px auto
+300px` with a subgrid covering the last two tracks, where an item in the
+subgrid's *first* track sizes the parent's *middle* one.
+
+## The edges become margins on the items against them
+
+> The sum of the subgrid's margin, padding, scrollbar gutter, and border at
+> each edge are applied as an extra layer of (potentially negative) margin to
+> the items at those edges.
+
+Only the items at the edges: one in the middle of a subgrid has the parent's
+track to itself. A subgrid of **one** track is at both edges at once and its
+item takes both.
+
+## Nesting is applying it twice
+
+> This extra layer of "margin" **accumulates** through multiple levels of
+> subgrids.
+
+That falls out rather than being written: translating through a subgrid inside
+a subgrid gives the same answer as one subgrid whose edges are the sum, and
+the gate asserts exactly that equality.
+
+## Eight mutations, and the stretch that hid four of them
+
+Four survived the first pass, and all four for one reason: **every case in the
+corpus used tracks with an `auto` maximum**, and §12.8 stretches those to fill
+the container whatever the items asked for. The edge margins, the clamping of
+an out-of-range item and the track count were all invisible behind it —
+the answers were right, and they would have been right for the wrong module.
+
+A track whose maximum is `max-content` does not stretch, so its size *is* the
+contribution. Two such cases make all four mutations observable, and they are
+the two at the end of the corpus.
+
+That is the same shape as the flex gate's `min-width` cases: a later step that
+normalises the answer hides the step before it, and the corpus has to reach
+past it.
+
+## Counting the subgrid twice
+
+`sg-own-contribution` answers zero and exists to be the place that says so. A
+caller that adds the subgrid box to its parent's item list *as well as* the
+subgrid's children has counted its contents twice — and the answer would look
+plausible, which is what makes it worth a named function rather than a
+comment.

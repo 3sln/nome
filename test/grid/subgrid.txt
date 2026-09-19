@@ -1,0 +1,116 @@
+# The corpus for `bb subgrid`. A parent grid, a subgrid placed in it, the
+# subgrid's own items, and the track sizes the parent comes out with.
+#
+#     # a name
+#     avail <the parent's inner size>
+#     track <min sizing function> <max sizing function>   (the parent's)
+#     sub <start line> <span> <leading edge> <trailing edge>
+#     item <subgrid track> <min-content> <max-content>
+#     own <parent track> <min-content> <max-content>      (the parent's own)
+#     -> <size> <size> ...
+#
+# The subgrid's items are in the SUBGRID's track numbering, counting from
+# zero; `sub 2 2 0 0` means it starts at the parent's line 2 and spans two
+# tracks, so its track 0 is the parent's track 1.
+#
+# The leading and trailing edges are the subgrid's own margin, border and
+# padding on that side, which the specification applies `as an extra layer of
+# (potentially negative) margin to the items at those edges`.
+
+# THE SPECIFICATION'S OWN EXAMPLE: a 3x3 parent of `300px auto 300px` with a
+# subgrid covering the last two tracks. An item in the subgrid's FIRST track
+# sizes the parent's MIDDLE track.
+avail 1000
+track len 300 len 300
+track auto auto
+track len 300 len 300
+sub 2 2 0 0
+item 0 40 40
+-> 300 400 300
+
+# and an item in the subgrid's second track lands in the parent's third,
+# which is fixed and does not care
+avail 1000
+track len 300 len 300
+track auto auto
+track len 300 len 300
+sub 2 2 0 0
+item 1 40 40
+-> 300 400 300
+
+# THE SUBGRID'S PADDING IS AN EXTRA MARGIN ON THE ITEMS AT ITS EDGES. The
+# specification's second example: 100px of padding means an item in the
+# subgrid's first track acts as if it had another 100px.
+avail 1000
+track len 300 len 300
+track auto auto
+track len 300 len 300
+sub 2 2 100 100
+item 0 40 40
+-> 300 400 300
+
+# with a narrow parent the same padding is what decides the auto track
+avail 300
+track auto auto
+track len 100 len 100
+sub 1 1 30 20
+item 0 40 40
+-> 200 100
+
+# an item in the middle of a subgrid gets no edge margin at all
+avail 400
+track auto auto
+track auto auto
+track auto auto
+sub 1 3 50 50
+item 1 40 40
+-> 120 160 120
+
+# A SUBGRID OF ONE TRACK IS AT BOTH EDGES AT ONCE and its item takes both
+avail 300
+track auto auto
+sub 1 1 30 20
+item 0 40 40
+-> 300
+
+# THE PARENT'S OWN ITEMS AND THE SUBGRID'S SHARE THE SAME TRACKS. The parent
+# holds 30 in its first track and the subgrid's item puts 80 in its second;
+# then 12.8 divides the 390 that is left EQUALLY -- 195 each -- rather than
+# levelling the two tracks.
+avail 500
+track auto auto
+track auto auto
+sub 2 1 0 0
+item 0 80 80
+own 0 30 30
+-> 225 275
+
+# a subgrid with no items leaves the parent's tracks to the parent
+avail 400
+track auto auto
+track auto auto
+own 0 50 50
+-> 225 175
+
+# A TRACK WHOSE MAXIMUM IS `max-content` DOES NOT STRETCH, so its size is the
+# contribution and nothing else -- which is the only way to see an edge
+# margin at all. Every case above has an `auto` maximum, and 12.8 fills those
+# to the container whatever the items asked for.
+#
+# This subgrid is one track wide, so it is at BOTH edges and takes both: 40
+# of content plus 30 and 20 of its own.
+avail 1000
+track auto max-content
+sub 1 1 30 20
+item 0 40 40
+-> 90
+
+# AN ITEM PAST THE END OF A SUBGRID IS CLAMPED INTO IT. Local track 5 of a
+# two-track subgrid is its last track, which is the parent's second -- and
+# not a track the subgrid does not cover.
+avail 1000
+track auto max-content
+track auto max-content
+sub 1 2 0 0
+item 5 60 60
+-> 0 60
