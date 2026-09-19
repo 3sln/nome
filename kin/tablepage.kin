@@ -9,8 +9,7 @@
 ;;   each page spanned by a table.
 ;;
 ;; A `may`, twice, and no algorithm at all -- so this is a written decision
-;; against what print engines do, per SPEC §13.3, and the decisions are
-;; these:
+;; against what print engines do, per SPEC §13.3.
 ;;
 ;; THE HEADER AND FOOTER ARE ON EVERY FRAGMENT, which means their height
 ;; comes off EVERY page and not just the first. A reader who turns the page
@@ -18,128 +17,52 @@
 ;; whole reason the feature exists; and a footer that appeared only at the
 ;; end would leave the first page's last row sitting on nothing.
 ;;
-;; A ROW IS ATOMIC HERE. Splitting a row across pages is a fragmentation
-;; question about its cells, not about the table, and it belongs with P4.9.
-;; A row that does not fit moves to the next page whole.
-;;
-;; EVERY FRAGMENT TAKES AT LEAST ONE ROW, even where the header, the footer
-;; and that row together overflow the page. A fragment with no rows makes no
-;; progress, and a table that never ends is not a document. So the overflow
-;; is reported and the table advances -- which is the only place this module
-;; answers something a page cannot hold.
-;;
-;; AND A FORCED BREAK BEFORE A ROW STARTS A FRAGMENT, whatever room is left.
-;; The flag comes from `nome.breaks`, which is where break values are read;
-;; this module only honours the answer.
+;; AND THAT IS THE WHOLE OF THIS MODULE. Where the rows go once the frame is
+;; paid for is `nome.fragmentainer`'s question -- a page and a column are the
+;; same box under css-break-3, and the rules about atomic blocks, about every
+;; box taking at least one, and about forced breaks are written there once.
 (ns nome.tablepage
   (:require [nome.lang :refer [I32 Cells]]
-            [nome.port :refer [cells-len cells-at cells-push cells-drop]]
+            [nome.port :refer [cells-at cells-set cells-push cells-drop]]
+            [nome.fragmentainer :refer [fg-fill fg-count fg-start fg-blocks
+                                        fg-height]]
             [kin.lang :refer [defn return let set while if comment do
                               + - * < > <= >= == != quot]]))
-
-;; A row is TWO CELLS: how tall it is, and whether a break is forced before
-;; it.
-
-(defn ^:pub ^I32 tp-row-count [^Cells rows]
-  (return (quot (cells-len rows) 2)))
-
-(defn ^:pub ^I32 tp-row-height [^Cells rows ^I32 i]
-  (return (cells-at rows (* i 2))))
-
-(defn ^:pub ^I32 tp-row-break [^Cells rows ^I32 i]
-  (return (cells-at rows (+ (* i 2) 1))))
-
-(defn ^:pub ^I32 tp-fit [^Cells rows ^I32 from ^I32 room]
-  (comment "How many rows starting at `from` fit in `room`.")
-  (comment "")
-  (comment "Zero is an answer: the first row on its own may be taller than")
-  (comment "the page. `tp-fragments` is what decides to take it anyway, so")
-  (comment "that the decision to overflow is made in one place and this one")
-  (comment "stays a measurement.")
-  (comment "")
-  (comment "A FORCED BREAK STOPS THE COUNT but never suppresses the first")
-  (comment "row, because a break before the row a fragment starts with has")
-  (comment "already happened.")
-  (let [^I32 n (tp-row-count rows)
-        ^:mut ^I32 k 0
-        ^:mut ^I32 used 0
-        ^:mut ^I32 going 1]
-    (while (== going 1)
-      (do (if (>= (+ from k) n)
-            (set going 0)
-            (if (> k 0)
-              (if (== (tp-row-break rows (+ from k)) 1)
-                (set going 0))))
-          (if (== going 1)
-            (let [^I32 h (tp-row-height rows (+ from k))]
-              (if (> (+ used h) room)
-                (set going 0)
-                (do (set used (+ used h))
-                    (set k (+ k 1))))))))
-    (return k)))
-
-(defn ^:pub ^I32 tp-span [^Cells rows ^I32 from ^I32 count]
-  (comment "How tall `count` rows from `from` are between them.")
-  (let [^:mut ^I32 total 0
-        ^:mut ^I32 i 0]
-    (while (< i count)
-      (do (set total (+ total (tp-row-height rows (+ from i))))
-          (set i (+ i 1))))
-    (return total)))
 
 (defn ^:pub ^I32 tp-fragments [^Cells rows ^I32 header ^I32 footer
                                ^I32 first-room ^I32 next-room
                                ^:mut ^Cells out]
   (comment "Break the table's rows over pages, into `out`.")
   (comment "")
-  (comment "Three cells a fragment: the row it starts at, how many rows it")
-  (comment "takes, and how tall it is WITH the header and footer -- which")
-  (comment "is the number a caller compares against the page, and the")
-  (comment "number that says the fragment overflowed.")
+  (comment "Three cells a fragment, as `fg-fill` leaves them, except that")
+  (comment "the height is the fragment's WITH the header and footer -- the")
+  (comment "number a caller compares against the page, and the number that")
+  (comment "says the fragment overflowed.")
   (comment "")
-  (comment "`first-room` is what is left on the page the table starts on")
-  (comment "and `next-room` what a whole page holds, because a table that")
-  (comment "begins half way down a page has less of the first one. They are")
-  (comment "the same number for a table that starts at the top.")
-  (comment "")
-  (comment "A TABLE WITH NO ROWS IS STILL ONE FRAGMENT. A header and a")
-  (comment "footer with nothing between them is a table that was written")
-  (comment "and draws; answering `no fragments` would lose it.")
-  (cells-drop out 0)
-  (let [^I32 n (tp-row-count rows)
-        ^I32 frame (+ header footer)
-        ^:mut ^I32 at 0
-        ^:mut ^I32 count 0]
-    (if (== n 0)
-      (do (cells-push out 0)
-          (cells-push out 0)
-          (cells-push out frame)
-          (return 1)))
-    (while (< at n)
-      (do (let [^:mut ^I32 room next-room]
-            (do (if (== count 0)
-                  (set room first-room))
-                (let [^:mut ^I32 k (tp-fit rows at (- room frame))]
-                  (do (if (== k 0)
-                        (set k 1))
-                      (cells-push out at)
-                      (cells-push out k)
-                      (cells-push out (+ frame (tp-span rows at k)))
-                      (set at (+ at k))))))
-          (set count (+ count 1))))
-    (return count)))
+  (comment "THE FRAME COMES OFF THE ROOM BEFORE THE ROWS SEE IT, on every")
+  (comment "page and not only the first, and goes back onto every")
+  (comment "fragment's height afterwards. That is the repeating, and it is")
+  (comment "two lines because the filling is somewhere else.")
+  (let [^I32 frame (+ header footer)
+        ^I32 n (fg-fill rows (- first-room frame) (- next-room frame) out)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (let [^I32 had (cells-at out (+ (* i 3) 2))]
+            (cells-set out (+ (* i 3) 2) (+ had frame)))
+          (set i (+ i 1))))
+    (return n)))
 
 (defn ^:pub ^I32 tp-count [^Cells out]
-  (return (quot (cells-len out) 3)))
+  (return (fg-count out)))
 
 (defn ^:pub ^I32 tp-start [^Cells out ^I32 i]
-  (return (cells-at out (* i 3))))
+  (return (fg-start out i)))
 
 (defn ^:pub ^I32 tp-rows [^Cells out ^I32 i]
-  (return (cells-at out (+ (* i 3) 1))))
+  (return (fg-blocks out i)))
 
 (defn ^:pub ^I32 tp-height [^Cells out ^I32 i]
-  (return (cells-at out (+ (* i 3) 2))))
+  (return (fg-height out i)))
 
 (defn ^:pub ^I32 tp-repeated [^I32 i]
   (comment "Is the header on fragment `i` a repeat rather than the one the")
@@ -160,9 +83,9 @@
   (comment "Through the identity gate: a table of rows of varying height")
   (comment "with a forced break in the middle, paginated over every page")
   (comment "size from too small to hold a row to large enough for all of")
-  (comment "them, with and without a header and footer -- so the overflow,")
-  (comment "the forced break, the shorter first page and the empty table")
-  (comment "are all in the fold.")
+  (comment "them, with and without a header and footer. The filling itself")
+  (comment "is `nome.fragmentainer`'s probe; what is folded here is the")
+  (comment "frame coming off and going back on.")
   (let [^:mut ^I32 acc 1601
         ^:mut ^I32 framed 0]
     (while (<= framed 1)
@@ -189,18 +112,12 @@
                           (set acc (+ (* acc 31) (+ (tp-height out i) 1)))
                           (set acc (+ (* acc 31) (+ (tp-repeated i) 1)))
                           (set i (+ i 1)))))
-                  (set acc (+ (* acc 31) (+ (tp-fit rows 0 room) 1)))
-                  (set acc (+ (* acc 31) (+ (tp-span rows 0 4) 1)))
                   (set room (+ room 13)))))
           (set framed (+ framed 1))))
-    ;; and a table with no rows at all
+    ;; and a table with no rows at all, which is one fragment holding the
+    ;; frame and nothing else
     (cells-drop rows 0)
     (set acc (+ (* acc 31) (+ (tp-fragments rows 12 8 100 100 out) 1)))
     (set acc (+ (* acc 31) (+ (tp-count out) 1)))
     (set acc (+ (* acc 31) (+ (tp-height out 0) 1)))
-    (set acc (+ (* acc 31) (+ (tp-row-count rows) 1)))
-    (cells-push rows 17)
-    (cells-push rows 1)
-    (set acc (+ (* acc 31) (+ (tp-row-height rows 0) 1)))
-    (set acc (+ (* acc 31) (+ (tp-row-break rows 0) 1)))
     (return acc)))

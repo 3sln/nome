@@ -4,127 +4,47 @@
 package tablepage
 
 import (
+	"nome/fragmentainer"
 	"nome/port"
 )
-
-func TpRowCount(rows *port.Cells) int32 {
-	return port.CellsLen(rows) / 2
-}
-
-func TpRowHeight(rows *port.Cells, i int32) int32 {
-	return port.CellsAt(rows, i*2)
-}
-
-func TpRowBreak(rows *port.Cells, i int32) int32 {
-	return port.CellsAt(rows, (i*2)+1)
-}
-
-func TpFit(rows *port.Cells, from int32, room int32) int32 {
-	// How many rows starting at `from` fit in `room`.
-	//
-	// Zero is an answer: the first row on its own may be taller than
-	// the page. `tp-fragments` is what decides to take it anyway, so
-	// that the decision to overflow is made in one place and this one
-	// stays a measurement.
-	//
-	// A FORCED BREAK STOPS THE COUNT but never suppresses the first
-	// row, because a break before the row a fragment starts with has
-	// already happened.
-	var n int32 = TpRowCount(rows)
-	var k int32 = 0
-	var used int32 = 0
-	var going int32 = 1
-	for going == 1 {
-		if (from + k) >= n {
-			going = 0
-		} else if k > 0 {
-			if TpRowBreak(rows, from+k) == 1 {
-				going = 0
-			}
-		}
-		if going == 1 {
-			var h int32 = TpRowHeight(rows, from+k)
-			if (used + h) > room {
-				going = 0
-			} else {
-				used += h
-				k += 1
-			}
-		}
-	}
-	return k
-}
-
-func TpSpan(rows *port.Cells, from int32, count int32) int32 {
-	// How tall `count` rows from `from` are between them.
-	var total int32 = 0
-	var i int32 = 0
-	for i < count {
-		total += TpRowHeight(rows, from+i)
-		i += 1
-	}
-	return total
-}
 
 func TpFragments(rows *port.Cells, header int32, footer int32, firstRoom int32, nextRoom int32, out *port.Cells) int32 {
 	// Break the table's rows over pages, into `out`.
 	//
-	// Three cells a fragment: the row it starts at, how many rows it
-	// takes, and how tall it is WITH the header and footer -- which
-	// is the number a caller compares against the page, and the
-	// number that says the fragment overflowed.
+	// Three cells a fragment, as `fg-fill` leaves them, except that
+	// the height is the fragment's WITH the header and footer -- the
+	// number a caller compares against the page, and the number that
+	// says the fragment overflowed.
 	//
-	// `first-room` is what is left on the page the table starts on
-	// and `next-room` what a whole page holds, because a table that
-	// begins half way down a page has less of the first one. They are
-	// the same number for a table that starts at the top.
-	//
-	// A TABLE WITH NO ROWS IS STILL ONE FRAGMENT. A header and a
-	// footer with nothing between them is a table that was written
-	// and draws; answering `no fragments` would lose it.
-	port.CellsDrop(out, 0)
-	var n int32 = TpRowCount(rows)
+	// THE FRAME COMES OFF THE ROOM BEFORE THE ROWS SEE IT, on every
+	// page and not only the first, and goes back onto every
+	// fragment's height afterwards. That is the repeating, and it is
+	// two lines because the filling is somewhere else.
 	var frame int32 = header + footer
-	var at int32 = 0
-	var count int32 = 0
-	if n == 0 {
-		port.CellsPush(out, 0)
-		port.CellsPush(out, 0)
-		port.CellsPush(out, frame)
-		return 1
+	var n int32 = fragmentainer.FgFill(rows, firstRoom-frame, nextRoom-frame, out)
+	var i int32 = 0
+	for i < n {
+		var had int32 = port.CellsAt(out, (i*3)+2)
+		port.CellsSet(out, (i*3)+2, had+frame)
+		i += 1
 	}
-	for at < n {
-		var room int32 = nextRoom
-		if count == 0 {
-			room = firstRoom
-		}
-		var k int32 = TpFit(rows, at, room-frame)
-		if k == 0 {
-			k = 1
-		}
-		port.CellsPush(out, at)
-		port.CellsPush(out, k)
-		port.CellsPush(out, frame+TpSpan(rows, at, k))
-		at += k
-		count += 1
-	}
-	return count
+	return n
 }
 
 func TpCount(out *port.Cells) int32 {
-	return port.CellsLen(out) / 3
+	return fragmentainer.FgCount(out)
 }
 
 func TpStart(out *port.Cells, i int32) int32 {
-	return port.CellsAt(out, i*3)
+	return fragmentainer.FgStart(out, i)
 }
 
 func TpRows(out *port.Cells, i int32) int32 {
-	return port.CellsAt(out, (i*3)+1)
+	return fragmentainer.FgBlocks(out, i)
 }
 
 func TpHeight(out *port.Cells, i int32) int32 {
-	return port.CellsAt(out, (i*3)+2)
+	return fragmentainer.FgHeight(out, i)
 }
 
 func TpRepeated(i int32) int32 {
@@ -146,9 +66,9 @@ func Probe(rows *port.Cells, out *port.Cells) int32 {
 	// Through the identity gate: a table of rows of varying height
 	// with a forced break in the middle, paginated over every page
 	// size from too small to hold a row to large enough for all of
-	// them, with and without a header and footer -- so the overflow,
-	// the forced break, the shorter first page and the empty table
-	// are all in the fold.
+	// them, with and without a header and footer. The filling itself
+	// is `nome.fragmentainer`'s probe; what is folded here is the
+	// frame coming off and going back on.
 	var acc int32 = 1601
 	var framed int32 = 0
 	for framed <= 1 {
@@ -175,8 +95,6 @@ func Probe(rows *port.Cells, out *port.Cells) int32 {
 				acc = (acc * 31) + (TpRepeated(i) + 1)
 				i += 1
 			}
-			acc = (acc * 31) + (TpFit(rows, 0, room) + 1)
-			acc = (acc * 31) + (TpSpan(rows, 0, 4) + 1)
 			room += 13
 		}
 		framed += 1
@@ -185,10 +103,5 @@ func Probe(rows *port.Cells, out *port.Cells) int32 {
 	acc = (acc * 31) + (TpFragments(rows, 12, 8, 100, 100, out) + 1)
 	acc = (acc * 31) + (TpCount(out) + 1)
 	acc = (acc * 31) + (TpHeight(out, 0) + 1)
-	acc = (acc * 31) + (TpRowCount(rows) + 1)
-	port.CellsPush(rows, 17)
-	port.CellsPush(rows, 1)
-	acc = (acc * 31) + (TpRowHeight(rows, 0) + 1)
-	acc = (acc * 31) + (TpRowBreak(rows, 0) + 1)
 	return acc
 }

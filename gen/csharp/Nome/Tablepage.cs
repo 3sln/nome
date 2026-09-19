@@ -3,116 +3,41 @@
 
 namespace nome;
 
+
 public static class Tablepage {
-    public static int TpRowCount(nome.Port.Cells rows) {
-        return nome.Port.CellsLen(rows) / 2;
-    }
-    public static int TpRowHeight(nome.Port.Cells rows, int i) {
-        return nome.Port.CellsAt(rows, i * 2);
-    }
-    public static int TpRowBreak(nome.Port.Cells rows, int i) {
-        return nome.Port.CellsAt(rows, (i * 2) + 1);
-    }
-    public static int TpFit(nome.Port.Cells rows, int from, int room) {
-        // How many rows starting at `from` fit in `room`.
-        // 
-        // Zero is an answer: the first row on its own may be taller than
-        // the page. `tp-fragments` is what decides to take it anyway, so
-        // that the decision to overflow is made in one place and this one
-        // stays a measurement.
-        // 
-        // A FORCED BREAK STOPS THE COUNT but never suppresses the first
-        // row, because a break before the row a fragment starts with has
-        // already happened.
-        int n = TpRowCount(rows);
-        int k = 0;
-        int used = 0;
-        int going = 1;
-        while (going == 1) {
-            if ((from + k) >= n) {
-                going = 0;
-            } else if (k > 0) {
-                if (TpRowBreak(rows, from + k) == 1) {
-                    going = 0;
-                }
-            }
-            if (going == 1) {
-                int h = TpRowHeight(rows, from + k);
-                if ((used + h) > room) {
-                    going = 0;
-                } else {
-                    used += h;
-                    k += 1;
-                }
-            }
-        }
-        return k;
-    }
-    public static int TpSpan(nome.Port.Cells rows, int from, int count) {
-        // How tall `count` rows from `from` are between them.
-        int total = 0;
-        int i = 0;
-        while (i < count) {
-            total += TpRowHeight(rows, from + i);
-            i += 1;
-        }
-        return total;
-    }
     public static int TpFragments(nome.Port.Cells rows, int header, int footer, int firstRoom, int nextRoom, nome.Port.Cells @out) {
         // Break the table's rows over pages, into `out`.
         // 
-        // Three cells a fragment: the row it starts at, how many rows it
-        // takes, and how tall it is WITH the header and footer -- which
-        // is the number a caller compares against the page, and the
-        // number that says the fragment overflowed.
+        // Three cells a fragment, as `fg-fill` leaves them, except that
+        // the height is the fragment's WITH the header and footer -- the
+        // number a caller compares against the page, and the number that
+        // says the fragment overflowed.
         // 
-        // `first-room` is what is left on the page the table starts on
-        // and `next-room` what a whole page holds, because a table that
-        // begins half way down a page has less of the first one. They are
-        // the same number for a table that starts at the top.
-        // 
-        // A TABLE WITH NO ROWS IS STILL ONE FRAGMENT. A header and a
-        // footer with nothing between them is a table that was written
-        // and draws; answering `no fragments` would lose it.
-        nome.Port.CellsDrop(@out, 0);
-        int n = TpRowCount(rows);
+        // THE FRAME COMES OFF THE ROOM BEFORE THE ROWS SEE IT, on every
+        // page and not only the first, and goes back onto every
+        // fragment's height afterwards. That is the repeating, and it is
+        // two lines because the filling is somewhere else.
         int frame = header + footer;
-        int at = 0;
-        int count = 0;
-        if (n == 0) {
-            nome.Port.CellsPush(@out, 0);
-            nome.Port.CellsPush(@out, 0);
-            nome.Port.CellsPush(@out, frame);
-            return 1;
+        int n = Fragmentainer.FgFill(rows, firstRoom - frame, nextRoom - frame, @out);
+        int i = 0;
+        while (i < n) {
+            int had = nome.Port.CellsAt(@out, (i * 3) + 2);
+            nome.Port.CellsSet(@out, (i * 3) + 2, had + frame);
+            i += 1;
         }
-        while (at < n) {
-            int room = nextRoom;
-            if (count == 0) {
-                room = firstRoom;
-            }
-            int k = TpFit(rows, at, room - frame);
-            if (k == 0) {
-                k = 1;
-            }
-            nome.Port.CellsPush(@out, at);
-            nome.Port.CellsPush(@out, k);
-            nome.Port.CellsPush(@out, frame + TpSpan(rows, at, k));
-            at += k;
-            count += 1;
-        }
-        return count;
+        return n;
     }
     public static int TpCount(nome.Port.Cells @out) {
-        return nome.Port.CellsLen(@out) / 3;
+        return Fragmentainer.FgCount(@out);
     }
     public static int TpStart(nome.Port.Cells @out, int i) {
-        return nome.Port.CellsAt(@out, i * 3);
+        return Fragmentainer.FgStart(@out, i);
     }
     public static int TpRows(nome.Port.Cells @out, int i) {
-        return nome.Port.CellsAt(@out, (i * 3) + 1);
+        return Fragmentainer.FgBlocks(@out, i);
     }
     public static int TpHeight(nome.Port.Cells @out, int i) {
-        return nome.Port.CellsAt(@out, (i * 3) + 2);
+        return Fragmentainer.FgHeight(@out, i);
     }
     public static int TpRepeated(int i) {
         // Is the header on fragment `i` a repeat rather than the one the
@@ -132,9 +57,9 @@ public static class Tablepage {
         // Through the identity gate: a table of rows of varying height
         // with a forced break in the middle, paginated over every page
         // size from too small to hold a row to large enough for all of
-        // them, with and without a header and footer -- so the overflow,
-        // the forced break, the shorter first page and the empty table
-        // are all in the fold.
+        // them, with and without a header and footer. The filling itself
+        // is `nome.fragmentainer`'s probe; what is folded here is the
+        // frame coming off and going back on.
         int acc = 1601;
         int framed = 0;
         while (framed <= 1) {
@@ -161,8 +86,6 @@ public static class Tablepage {
                     acc = (acc * 31) + (TpRepeated(i) + 1);
                     i += 1;
                 }
-                acc = (acc * 31) + (TpFit(rows, 0, room) + 1);
-                acc = (acc * 31) + (TpSpan(rows, 0, 4) + 1);
                 room += 13;
             }
             framed += 1;
@@ -171,11 +94,6 @@ public static class Tablepage {
         acc = (acc * 31) + (TpFragments(rows, 12, 8, 100, 100, @out) + 1);
         acc = (acc * 31) + (TpCount(@out) + 1);
         acc = (acc * 31) + (TpHeight(@out, 0) + 1);
-        acc = (acc * 31) + (TpRowCount(rows) + 1);
-        nome.Port.CellsPush(rows, 17);
-        nome.Port.CellsPush(rows, 1);
-        acc = (acc * 31) + (TpRowHeight(rows, 0) + 1);
-        acc = (acc * 31) + (TpRowBreak(rows, 0) + 1);
         return acc;
     }
 }

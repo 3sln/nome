@@ -1,0 +1,115 @@
+# css-multicol-1. Two questions with very different answers: 3.4's
+# pseudo-algorithm, which is written out as a program, and 7's balancing,
+# which is a `should` and a sentence.
+#
+#   count  <column-width|auto> <column-count|auto> <gap> <U>
+#   ->     <N> <W>
+#
+#   balance <columns allowed>
+#   block   <height> [break]
+#   =>      <balanced height> <columns it actually takes>
+
+# neither property set: not a multicol container at all
+count auto auto 20 600
+-> 0 0
+
+# column-count alone, and the truncation leaves two units at the end
+count auto 3 20 600
+-> 3 186
+
+# column-width alone: as many as fit
+count 100 auto 20 600
+-> 5 104
+
+# both, where the width allows fewer than the count asks
+count 100 8 20 600
+-> 5 104
+
+# both, where the count is the smaller
+count 100 3 20 600
+-> 3 186
+
+# a container too narrow for even one column still gets one
+count 500 auto 20 100
+-> 1 100
+
+# a zero column-width is floored to one layout unit so the division is
+# possible at all
+count 0 auto 20 600
+-> 29 1
+
+# no gap between the columns
+count 100 auto 0 600
+-> 6 100
+
+# a gap wider than the container
+count 50 auto 700 20
+-> 1 20
+
+# a container with no width
+count 100 auto 20 0
+-> 1 0
+
+# four equal blocks into two columns come out two and two
+balance 2
+block 10
+block 10
+block 10
+block 10
+=> 20 2
+
+# three into two: the short column is the price of atomic blocks
+balance 2
+block 10
+block 10
+block 10
+=> 20 2
+
+# A COLUMN IS NEVER SHORTER THAN ITS TALLEST BLOCK. Two columns of twenty
+# would hold these three, with the first block hanging out of its column --
+# which is not balance, it is overflow
+balance 2
+block 30
+block 10
+block 10
+=> 30 2
+
+# a forced break costs a column
+balance 2
+block 10
+block 10 break
+block 10
+=> 20 2
+
+# more forced breaks than columns allowed: the content overflows into
+# further columns and the container is as tall as the whole flow
+balance 2
+block 10
+block 10 break
+block 10 break
+=> 30 3
+
+# one column is the whole flow
+balance 1
+block 10
+block 20
+block 30
+=> 60 1
+
+# fewer blocks than columns: each takes its own and the height is the
+# tallest, not nothing
+balance 5
+block 10
+block 10
+=> 10 2
+
+# an empty flow balances to nothing and still has a column
+balance 3
+=> 0 1
+
+# A CONTAINER NARROWER THAN ITS OWN GAPS gives columns of nothing rather than
+# columns of a negative width. Three columns in ten units with twenty between
+# them is not a layout; it is a number that has to be clamped before anyone
+# tries to draw with it.
+count auto 3 20 10
+-> 3 0

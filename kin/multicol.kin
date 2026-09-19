@@ -1,0 +1,226 @@
+;; P4.8: how many columns, how wide, and how tall they have to be to come out
+;; even.
+;;
+;; css-multicol-1, vendored at `test/multicol/css-multicol-1.html`. Two
+;; questions with very different answers in it.
+;;
+;; THE FIRST IS WRITTEN OUT AS A PROGRAM. §3.4 gives the used `column-count`
+;; and `column-width` in eleven numbered lines, and this module's `mu-count`
+;; and `mu-width` are those lines. There is nothing to decide.
+;;
+;; THE SECOND IS A `SHOULD` AND A SENTENCE. §7:
+;;
+;;   If columns are balanced, user agents SHOULD try to minimize variations
+;;   in column height, while honoring forced breaks, widows and orphans, and
+;;   other properties that may affect column heights.
+;;
+;; So balancing is a written decision per SPEC §13.3, and the decision is:
+;; THE BALANCED HEIGHT IS THE SMALLEST HEIGHT AT WHICH THE CONTENT STILL FITS
+;; IN THE COLUMNS IT IS ALLOWED. `Minimise variations in column height` is
+;; not something to optimise directly -- columns hold atomic blocks, so their
+;; heights are whatever the blocks make them -- but a shorter column box
+;; makes every column shorter, and the shortest box that still fits is the
+;; one where the variation has been squeezed as far as the content allows.
+;;
+;; AND IT IS FOUND BY HALVING THE INTERVAL, which is exact and terminates,
+;; because more room never needs more columns (`nome.fragmentainer` asserts
+;; that over every room there is). An engine that guessed a height and
+;; iterated would need a rule for when to stop; this one has an answer.
+(ns nome.multicol
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.port :refer [cells-len]]
+            [nome.fragmentainer :refer [fg-fill fg-count fg-block-count
+                                        fg-block-height fg-span]]
+            [kin.lang :refer [defn return let set while if comment do
+                              + - * < > <= >= == != quot]]))
+
+(defn ^:pub ^I32 mu-auto [] (return -1))
+
+(defn ^:pub ^I32 mu-floor []
+  (comment "The narrowest a column may be taken to be when counting them.")
+  (comment "")
+  (comment "`For the purpose of finding the number of auto-repeated")
+  (comment "columns, the UA must floor the column size to a UA-specified")
+  (comment "value to avoid division by zero. It is suggested that this")
+  (comment "floor be 1px or less.` -- so this is one layout unit, a")
+  (comment "sixty-fourth of a CSS pixel (SPEC §7), which is the smallest")
+  (comment "number this engine can hold and so the least the floor can")
+  (comment "distort.")
+  (return 1))
+
+(defn ^:pub ^I32 mu-is-multicol [^I32 column-width ^I32 column-count]
+  (comment "§3.4 line 01: `if ((column-width = auto) and (column-count =")
+  (comment "auto)) then exit; /* not a multicol container */`")
+  (comment "")
+  (comment "Which is why this is a question and not an assumption: an")
+  (comment "element with neither property set is an ordinary block, and a")
+  (comment "caller that asked for its column count would get an answer to a")
+  (comment "question it should not have asked.")
+  (if (== column-width (mu-auto))
+    (if (== column-count (mu-auto))
+      (return 0)))
+  (return 1))
+
+(defn ^:pub ^I32 mu-count [^I32 column-width ^I32 column-count ^I32 gap
+                           ^I32 u]
+  (comment "§3.4 lines 01-10: the used `column-count`, N.")
+  (comment "")
+  (comment "  if column-width = auto then N := column-count")
+  (comment "  else if column-count = auto then")
+  (comment "      N := max(1, floor((U + column-gap)/(column-width +")
+  (comment "               column-gap)))")
+  (comment "  else N := min(column-count, max(1, floor(...)))")
+  (comment "")
+  (comment "`floor(X) returns the largest integer Y <= X` and both operands")
+  (comment "here are non-negative, so truncating division is that floor.")
+  (comment "Zero for an element that is not a multicol container at all.")
+  (if (== (mu-is-multicol column-width column-count) 0)
+    (return 0))
+  (if (== column-width (mu-auto))
+    (return column-count))
+  (let [^:mut ^I32 w column-width]
+    (if (< w (mu-floor))
+      (set w (mu-floor)))
+    (let [^:mut ^I32 fits (quot (+ u gap) (+ w gap))]
+      (if (< fits 1)
+        (set fits 1))
+      (if (== column-count (mu-auto))
+        (return fits))
+      (if (< column-count fits)
+        (return column-count))
+      (return fits))))
+
+(defn ^:pub ^I32 mu-width [^I32 u ^I32 gap ^I32 n]
+  (comment "§3.4 line 11: `W := max(0, ((U + column-gap)/N - column-gap))`.")
+  (comment "")
+  (comment "The division truncates, so the columns and the gaps between")
+  (comment "them can come to a unit or two less than the container. The")
+  (comment "specification does no arithmetic in integers and says nothing")
+  (comment "about it; SPEC §7 requires that it be said. The slack is at the")
+  (comment "end, where the last column's edge falls short of the container")
+  (comment "rather than every column being fattened by a fraction.")
+  (if (< n 1)
+    (return 0))
+  (let [^I32 w (- (quot (+ u gap) n) gap)]
+    (if (< w 0)
+      (return 0))
+    (return w)))
+
+(defn ^:pub ^I32 mu-columns-at [^Cells blocks ^I32 height ^:mut ^Cells out]
+  (comment "How many columns the content needs when a column is `height`")
+  (comment "tall -- which is `nome.fragmentainer` filling boxes that are")
+  (comment "all the same size, because columns are.")
+  (return (fg-fill blocks height height out)))
+
+(defn ^:pub ^I32 mu-total [^Cells blocks]
+  (comment "Every block's height, which is the tallest a single column ever")
+  (comment "has to be: at that height the content needs only as many")
+  (comment "columns as its forced breaks demand.")
+  (let [^I32 n (fg-block-count blocks)]
+    (return (fg-span blocks 0 n))))
+
+(defn ^:pub ^I32 mu-tallest [^Cells blocks]
+  (comment "The tallest single block, which is the LEAST a balanced column")
+  (comment "may be.")
+  (comment "")
+  (comment "Without this the search has a hole in it, and the hole gives")
+  (comment "the wrong answer for the commonest case there is: a flow with")
+  (comment "fewer blocks than it has columns. Filling always makes progress")
+  (comment "by overflowing a box rather than leaving it empty, so `does it")
+  (comment "fit in n columns` is true at a height of ZERO -- two blocks in")
+  (comment "five columns `fit` in two columns of no height at all, each")
+  (comment "hanging out of its own. A column shorter than its own content")
+  (comment "has not been balanced; it has overflowed, and a search that")
+  (comment "cannot tell the difference will always answer nothing.")
+  (let [^I32 n (fg-block-count blocks)
+        ^:mut ^I32 tall 0
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (let [^I32 h (fg-block-height blocks i)]
+            (if (> h tall)
+              (set tall h)))
+          (set i (+ i 1))))
+    (return tall)))
+
+(defn ^:pub ^I32 mu-balance [^Cells blocks ^I32 n ^:mut ^Cells out]
+  (comment "The balanced column height: THE SMALLEST HEIGHT AT WHICH THE")
+  (comment "CONTENT NEEDS NO MORE THAN `n` COLUMNS.")
+  (comment "")
+  (comment "Found by halving the interval between nothing and the whole")
+  (comment "flow. That is exact and it terminates, and both of those are")
+  (comment "because more room never needs more columns -- the property")
+  (comment "`bb fragmentainer` asserts over every room there is, and the")
+  (comment "reason this is a search rather than an iteration with a rule")
+  (comment "for giving up.")
+  (comment "")
+  (comment "WHERE NO HEIGHT WORKS, the answer is the whole flow. Forced")
+  (comment "breaks can demand more columns than `n`: the content then")
+  (comment "overflows into further columns, which is what css-multicol-1 §8")
+  (comment "describes, and the tallest the container need ever be is the")
+  (comment "flow itself. A caller learns the real column count by asking")
+  (comment "`mu-columns-at` with the height it got back.")
+  (comment "")
+  (comment "AND NEVER SHORTER THAN THE TALLEST BLOCK -- see `mu-tallest`,")
+  (comment "which is the floor the interval starts at rather than zero.")
+  (let [^I32 top (mu-total blocks)
+        ^:mut ^I32 lo (mu-tallest blocks)
+        ^:mut ^I32 hi top]
+    (if (> (mu-columns-at blocks top out) n)
+      (return top))
+    (while (< lo hi)
+      (let [^I32 mid (+ lo (quot (- hi lo) 2))]
+        (if (<= (mu-columns-at blocks mid out) n)
+          (set hi mid)
+          (set lo (+ mid 1)))))
+    (return lo)))
+
+(defn ^:pub ^I32 mu-fill-auto [^Cells blocks ^I32 height ^:mut ^Cells out]
+  (comment "`column-fill: auto` -- `fill columns sequentially`, §7.1. The")
+  (comment "columns are as tall as the container says and the content goes")
+  (comment "in until it runs out, so some columns end up partly filled or")
+  (comment "empty. No search: the height was given.")
+  (return (mu-columns-at blocks height out)))
+
+;; ------------------------------------------------------------- the probe
+
+(defn ^:pub ^I32 probe [^:mut ^Cells blocks ^:mut ^Cells out]
+  (comment "Through the identity gate: §3.4's three branches over every")
+  (comment "container width, and the balancer over every column count from")
+  (comment "one to six on a flow with a forced break in it -- so the")
+  (comment "floor, the clamp to one, the minimum against `column-count`,")
+  (comment "the truncating width and the search are all in the fold.")
+  (let [^:mut ^I32 acc 1801
+        ^:mut ^I32 u 0]
+    (while (<= u 600)
+      (do (let [^:mut ^I32 cw 0]
+            (while (<= cw 3)
+              (do (let [^:mut ^I32 cc 0]
+                    (while (<= cc 3)
+                      (do (let [^I32 w (- (* cw 60) 1)
+                                ^I32 c (- cc 1)
+                                ^I32 n (mu-count w c 20 u)]
+                            (do (set acc (+ (* acc 31) (+ n 1)))
+                                (set acc (+ (* acc 31)
+                                            (+ (mu-width u 20 n) 1)))
+                                (set acc (+ (* acc 31)
+                                            (+ (mu-is-multicol w c) 1)))))
+                          (set cc (+ cc 1)))))
+                  (set cw (+ cw 1)))))
+          (set u (+ u 37))))
+    (set acc (+ (* acc 31) (+ (mu-auto) 1)))
+    (set acc (+ (* acc 31) (+ (mu-floor) 1)))
+    (set acc (+ (* acc 31) (+ (mu-total blocks) 1)))
+    (let [^:mut ^I32 allow 1]
+      (while (<= allow 6)
+        (do (let [^I32 best (mu-balance blocks allow out)]
+              (do (set acc (+ (* acc 31) (+ best 1)))
+                  (set acc (+ (* acc 31)
+                              (+ (mu-columns-at blocks best out) 1)))
+                  (set acc (+ (* acc 31) (+ (fg-count out) 1)))))
+            (set allow (+ allow 1)))))
+    (let [^:mut ^I32 given 0]
+      (while (<= given 200)
+        (do (set acc (+ (* acc 31) (+ (mu-fill-auto blocks given out) 1)))
+            (set given (+ given 29)))))
+    (set acc (+ (* acc 31) (+ (cells-len blocks) 1)))
+    (return acc)))

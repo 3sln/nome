@@ -1,0 +1,101 @@
+# Blocks flowed into fragmentainers -- the one algorithm under pagination and
+# under multi-column layout both. css-break-3's own word for the box.
+#
+#   room   <the first fragmentainer> <every one after it>
+#   block  <height> [break]
+#   ->     <start>/<blocks>/<height> …
+
+# everything in one box
+room 200 200
+block 30
+block 30
+block 30
+-> 0/3/90
+
+# three at a time, and what is left over
+room 100 100
+block 30
+block 30
+block 30
+block 30
+block 30
+-> 0/3/90 3/2/60
+
+# a flow that begins part way down its first box
+room 60 100
+block 30
+block 30
+block 30
+block 30
+-> 0/2/60 2/2/60
+
+# a block taller than the box overflows rather than repeating for ever
+room 100 100
+block 30
+block 200
+block 30
+-> 0/1/30 1/1/200 2/1/30
+
+# and a block taller than the box, first
+room 50 50
+block 200
+block 20
+-> 0/1/200 1/1/20
+
+# a forced break starts a box whatever room is left
+room 200 200
+block 30
+block 30 break
+block 30
+-> 0/1/30 1/2/60
+
+# consecutive forced breaks give a box each
+room 200 200
+block 10
+block 10 break
+block 10 break
+block 10
+-> 0/1/10 1/1/10 2/2/20
+
+# a break before the very first block has already happened
+room 100 100
+block 20 break
+block 20
+-> 0/2/40
+
+# an empty flow is still one fragmentainer
+room 100 100
+-> 0/0/0
+
+# blocks that exactly fill the box fill it
+room 100 100
+block 50
+block 50
+block 50
+-> 0/2/100 2/1/50
+
+# one block at a time
+room 35 35
+block 30
+block 30
+block 30
+-> 0/1/30 1/1/30 2/1/30
+
+# blocks with no height at all
+room 100 100
+block 0
+block 0
+block 0
+-> 0/3/0
+
+# no room at all, so every block overflows its own box
+room 0 0
+block 10
+block 10
+-> 0/1/10 1/1/10
+
+# a forced break on a block that would have fitted anyway
+room 100 100
+block 10
+block 10 break
+-> 0/1/10 1/1/10

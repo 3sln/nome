@@ -1,0 +1,177 @@
+;; Blocks flowed into boxes of a given size, which is the one algorithm under
+;; pagination and under multi-column layout both.
+;;
+;; css-break-3 has a word for the box: a FRAGMENTAINER.
+;;
+;;   A fragmentation container (or "fragmentainer") is a box -- such as a
+;;   page box, column box, or region -- that contains a portion (or all) of a
+;;   fragmented flow.
+;;
+;; A page and a column differ in what surrounds them and in how their size is
+;; decided; what happens INSIDE them is the same thing, so it is written once
+;; here and the two callers add what is theirs. `nome.tablepage` adds a
+;; header and footer to every fragmentainer; `nome.multicol` makes them all
+;; the same height and then searches for the height.
+;;
+;; THE THREE RULES THAT MAKE IT AN ALGORITHM RATHER THAN A DIVISION:
+;;
+;;   - A BLOCK IS ATOMIC. Splitting one is a question about its own contents
+;;     and belongs to whatever is inside it.
+;;   - EVERY FRAGMENTAINER TAKES AT LEAST ONE BLOCK, even where that block
+;;     overflows it. A fragmentainer that takes none makes no progress, and a
+;;     flow that never ends is not a document -- this is the guarantee that
+;;     makes the loop below terminate, and it is load-bearing in the strongest
+;;     sense: remove it and the loop allocates until the machine stops.
+;;   - AND A FORCED BREAK STARTS ONE, whatever room is left. The flag comes
+;;     from `nome.breaks`, which is where break values are read.
+(ns nome.fragmentainer
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.port :refer [cells-len cells-at cells-push cells-drop]]
+            [kin.lang :refer [defn return let set while if comment do
+                              + - * < > <= >= == != quot]]))
+
+;; A block is TWO CELLS: how tall it is, and whether a break is forced before
+;; it.
+
+(defn ^:pub ^I32 fg-block-count [^Cells blocks]
+  (return (quot (cells-len blocks) 2)))
+
+(defn ^:pub ^I32 fg-block-height [^Cells blocks ^I32 i]
+  (return (cells-at blocks (* i 2))))
+
+(defn ^:pub ^I32 fg-block-break [^Cells blocks ^I32 i]
+  (return (cells-at blocks (+ (* i 2) 1))))
+
+(defn ^:pub ^I32 fg-fit [^Cells blocks ^I32 from ^I32 room]
+  (comment "How many blocks starting at `from` fit in `room`.")
+  (comment "")
+  (comment "Zero is an answer: the first block on its own may be taller")
+  (comment "than the fragmentainer. `fg-fill` is what decides to take it")
+  (comment "anyway, so the decision to overflow is made in one place and")
+  (comment "this one stays a measurement.")
+  (comment "")
+  (comment "A FORCED BREAK STOPS THE COUNT but never suppresses the first")
+  (comment "block, because a break before the block a fragmentainer starts")
+  (comment "with has already happened.")
+  (let [^I32 n (fg-block-count blocks)
+        ^:mut ^I32 k 0
+        ^:mut ^I32 used 0
+        ^:mut ^I32 going 1]
+    (while (== going 1)
+      (do (if (>= (+ from k) n)
+            (set going 0)
+            (if (> k 0)
+              (if (== (fg-block-break blocks (+ from k)) 1)
+                (set going 0))))
+          (if (== going 1)
+            (let [^I32 h (fg-block-height blocks (+ from k))]
+              (if (> (+ used h) room)
+                (set going 0)
+                (do (set used (+ used h))
+                    (set k (+ k 1))))))))
+    (return k)))
+
+(defn ^:pub ^I32 fg-span [^Cells blocks ^I32 from ^I32 count]
+  (comment "How tall `count` blocks from `from` are between them.")
+  (let [^:mut ^I32 total 0
+        ^:mut ^I32 i 0]
+    (while (< i count)
+      (do (set total (+ total (fg-block-height blocks (+ from i))))
+          (set i (+ i 1))))
+    (return total)))
+
+(defn ^:pub ^I32 fg-fill [^Cells blocks ^I32 first-room ^I32 next-room
+                          ^:mut ^Cells out]
+  (comment "Flow the blocks into fragmentainers, into `out`.")
+  (comment "")
+  (comment "Three cells each: the block it starts at, how many blocks it")
+  (comment "takes, and how tall those blocks are between them -- which is")
+  (comment "what a caller compares against the room, and what says the")
+  (comment "fragmentainer overflowed.")
+  (comment "")
+  (comment "`first-room` and `next-room` differ because a flow may begin")
+  (comment "part way down its first fragmentainer -- a table half way down")
+  (comment "a page -- and be given whole ones after that. They are the same")
+  (comment "number for a flow that starts at the top, and for columns.")
+  (comment "")
+  (comment "AN EMPTY FLOW IS STILL ONE FRAGMENTAINER. Something that was")
+  (comment "written and has a border, a header or a rule beside it draws")
+  (comment "even with nothing in it; answering `no fragmentainers` would")
+  (comment "lose it.")
+  (cells-drop out 0)
+  (let [^I32 n (fg-block-count blocks)
+        ^:mut ^I32 at 0
+        ^:mut ^I32 count 0]
+    (if (== n 0)
+      (do (cells-push out 0)
+          (cells-push out 0)
+          (cells-push out 0)
+          (return 1)))
+    (while (< at n)
+      (do (let [^:mut ^I32 room next-room]
+            (do (if (== count 0)
+                  (set room first-room))
+                (let [^:mut ^I32 k (fg-fit blocks at room)]
+                  (do (if (== k 0)
+                        (set k 1))
+                      (cells-push out at)
+                      (cells-push out k)
+                      (cells-push out (fg-span blocks at k))
+                      (set at (+ at k))))))
+          (set count (+ count 1))))
+    (return count)))
+
+(defn ^:pub ^I32 fg-count [^Cells out]
+  (return (quot (cells-len out) 3)))
+
+(defn ^:pub ^I32 fg-start [^Cells out ^I32 i]
+  (return (cells-at out (* i 3))))
+
+(defn ^:pub ^I32 fg-blocks [^Cells out ^I32 i]
+  (return (cells-at out (+ (* i 3) 1))))
+
+(defn ^:pub ^I32 fg-height [^Cells out ^I32 i]
+  (return (cells-at out (+ (* i 3) 2))))
+
+;; ------------------------------------------------------------- the probe
+
+(defn ^:pub ^I32 probe [^:mut ^Cells blocks ^:mut ^Cells out]
+  (comment "Through the identity gate: nine blocks of varying height with a")
+  (comment "forced break in the middle, flowed into every room from too")
+  (comment "small to hold one to large enough for all of them, with a first")
+  (comment "fragmentainer half the size of the rest -- so the overflow, the")
+  (comment "forced break, the short first box and the empty flow are all in")
+  (comment "the fold.")
+  (let [^:mut ^I32 acc 1701
+        ^:mut ^I32 room 10]
+    (while (<= room 200)
+      (do (cells-drop blocks 0)
+          (let [^:mut ^I32 r 0]
+            (while (< r 9)
+              (do (cells-push blocks (+ 10 (* r 7)))
+                  (if (== r 5)
+                    (cells-push blocks 1)
+                    (cells-push blocks 0))
+                  (set r (+ r 1)))))
+          (set acc (+ (* acc 31)
+                      (+ (fg-fill blocks (quot room 2) room out) 1)))
+          (let [^I32 n (fg-count out)
+                ^:mut ^I32 i 0]
+            (while (< i n)
+              (do (set acc (+ (* acc 31) (+ (fg-start out i) 1)))
+                  (set acc (+ (* acc 31) (+ (fg-blocks out i) 1)))
+                  (set acc (+ (* acc 31) (+ (fg-height out i) 1)))
+                  (set i (+ i 1)))))
+          (set acc (+ (* acc 31) (+ (fg-fit blocks 0 room) 1)))
+          (set acc (+ (* acc 31) (+ (fg-span blocks 0 4) 1)))
+          (set room (+ room 13))))
+    (cells-drop blocks 0)
+    (set acc (+ (* acc 31) (+ (fg-fill blocks 100 100 out) 1)))
+    (set acc (+ (* acc 31) (+ (fg-count out) 1)))
+    (set acc (+ (* acc 31) (+ (fg-height out 0) 1)))
+    (set acc (+ (* acc 31) (+ (fg-block-count blocks) 1)))
+    (cells-push blocks 17)
+    (cells-push blocks 1)
+    (set acc (+ (* acc 31) (+ (fg-block-height blocks 0) 1)))
+    (set acc (+ (* acc 31) (+ (fg-block-break blocks 0) 1)))
+    (return acc)))
