@@ -349,6 +349,51 @@ func main() {
 			for total := int32(0); total <= 60; total += 7 {
 				for container := int32(0); container <= 90; container += 11 {
 					if total > container {
+						// THE OVERFLOW SIDE, which the sweep used to skip
+						// and so never asked about. Nothing here restates
+						// the formula: these are the properties §8.4's
+						// prose promises when the slack is negative.
+						first := flexcross.CaContentOffset(count, total,
+							container, al, 0)
+						last := flexcross.CaContentOffset(count, total,
+							container, al, count-1)
+						switch al {
+						case flexcross.CaFlexEnd():
+							// the LAST line's cross-end edge lands exactly
+							if last+total != container {
+								bad = fmt.Sprintf("%d lines of %d overflow "+
+									"%d under flex-end and end at %d", count,
+									total, container, last+total)
+							}
+						case flexcross.CaCenter():
+							// `overflow EQUALLY in both directions`, which
+							// in whole numbers means within one
+							over := -first
+							under := first + total - container
+							if over-under > 1 || under-over > 1 {
+								bad = fmt.Sprintf("%d lines of %d overflow "+
+									"%d by %d at the start and %d at the "+
+									"end", count, total, container, over,
+									under)
+							}
+						default:
+							// every other value is SAFE, and safe under
+							// overflow is the start
+							if first != 0 || last != 0 {
+								bad = fmt.Sprintf("%d lines of %d overflow "+
+									"%d under %d and sit at %d..%d", count,
+									total, container, al, first, last)
+							}
+						}
+						// and nothing grows into space that is not there
+						for k := int32(0); k < count && bad == ""; k++ {
+							if g := flexcross.CaStretchLines(count, total,
+								container, al, k); g != 0 {
+								bad = fmt.Sprintf("line %d grew by %d while "+
+									"%d of lines overflowed %d", k, g, total,
+									container)
+							}
+						}
 						continue
 					}
 					last := flexcross.CaContentOffset(count, total, container,

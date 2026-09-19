@@ -354,6 +354,31 @@ line, not the size of one gap — because per-gap amounts do not divide evenly
 and the ends have to land exactly. Reading the running total off a single
 division puts the truncation where it cannot accumulate.
 
+## Two of the six values are not safe
+
+The slack can be **negative** — lines taller than the container — and §8.4
+does not treat the six values alike there:
+
+- `flex-end` still puts the **last** line's cross-end edge flush with the
+  container's, so the lines hang off the *start*;
+- `center` says it outright: "if the leftover free-space is negative, the
+  lines will **overflow equally in both directions**";
+- `space-between` falls back to **safe** `flex-start` and `space-around` to
+  **safe** `center`, and *safe* means "aligned as if the alignment mode were
+  `start`" once the content overflows — so both go to the start;
+- `stretch` falls back to `flex-start` and grows nothing.
+
+So the two distributing values are safe and the plain `center` is not: with
+lines overflowing, `space-around` packs to the start while `center` still
+straddles. An odd overflow cannot be halved, and truncating toward zero puts
+the extra unit at the cross-end.
+
+This was wrong when the module was first committed — every value returned
+zero once the slack went negative — because the corpus never asked and the
+sweep **skipped the overflow side entirely** (`if total > container {
+continue }`). The sweep now runs there and asserts the four behaviours
+above; putting the old line back turns three corpus cases and the sweep red.
+
 ## What the mutations said
 
 Two of sixteen mutations survived, and they are not the same kind of

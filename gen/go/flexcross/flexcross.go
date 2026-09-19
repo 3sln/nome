@@ -291,6 +291,18 @@ func CaContentOffset(count int32, total int32, container int32, align int32, whi
 	// A SINGLE LINE MAKES `space-between` START-ALIGNED, because
 	// there is no gap to put the space in; `space-around` centres it,
 	// because its one share still has two halves.
+	//
+	// THE SLACK CAN BE NEGATIVE, and the six values do not agree
+	// about what that means. `flex-end` still puts the LAST line's
+	// cross-end edge flush with the container's, so the lines hang
+	// off the start; `center` says in so many words `IF THE LEFTOVER
+	// FREE-SPACE IS NEGATIVE, THE LINES WILL OVERFLOW EQUALLY IN
+	// BOTH DIRECTIONS`. But `space-between` falls back to SAFE
+	// flex-start and `space-around` to SAFE center, and `safe` means
+	// `aligned as if the alignment mode were start` once the content
+	// overflows -- so those two, and `stretch`, go to the start
+	// while `center` does not. That is the asymmetry: the two
+	// distributing values are safe and the plain `center` is not.
 	if container == CaNone() {
 		return 0
 	}
@@ -298,14 +310,18 @@ func CaContentOffset(count int32, total int32, container int32, align int32, whi
 		return 0
 	}
 	var slack int32 = container - total
-	if slack < 0 {
-		return 0
-	}
 	if align == CaFlexEnd() {
 		return slack
 	}
 	if align == CaCenter() {
+		// Truncating toward zero, so an odd overflow puts the
+		// extra unit at the CROSS-END -- `equally` as closely as
+		// a whole number allows, the same rule as everywhere
+		// else in this engine (SPEC §7).
 		return slack / 2
+	}
+	if slack < 0 {
+		return 0
 	}
 	if align == CaSpaceBetween() {
 		if count <= 1 {

@@ -142,3 +142,37 @@ at 0 0
 # while `space-around` centres it, because its one share still has two halves
 content 1 20 30 space-around
 at 0 5
+
+# THE SLACK CAN BE NEGATIVE, and the six values disagree about it. `flex-end`
+# still puts the last line's cross-end edge flush with the container's, so
+# the lines hang off the START
+content 3 40 30 flex-end
+at 0 -10
+at 2 -10
+
+# and `center` overflows EQUALLY IN BOTH DIRECTIONS, which the specification
+# spells out -- so it is the one value that does not retreat to the start
+content 3 40 30 center
+at 0 -5
+
+# an odd overflow cannot be halved, and the extra unit goes to the cross-end
+content 3 41 30 center
+at 0 -5
+
+# but `space-between` falls back to SAFE flex-start, and `safe` means `as if
+# the alignment mode were start` once the content overflows
+content 3 40 30 space-between
+at 0 0
+at 1 0
+at 2 0
+
+# and `space-around` to SAFE center, which overflowing is start as well --
+# so the two distributing values are safe and the plain `center` is not
+content 3 40 30 space-around
+at 0 0
+at 2 0
+
+# `stretch` has nothing to share when the lines already overflow
+content 3 40 30 stretch
+grow 0 0
+at 0 0
