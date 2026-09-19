@@ -1,0 +1,185 @@
+;; P3.17a: `ethiopic-numeric`, the other algorithmic counter style.
+;;
+;; css-counter-styles-3 §7.2, in eight numbered steps. Ethiopic numerals
+;; group the decimal digits in PAIRS and mark the groups rather than the
+;; digits: ፻ after an odd-indexed group and ፼ after an even one, counting
+;; from the least significant pair as zero.
+;;
+;; THE TWO SEPARATOR RULES ARE NOT SYMMETRIC, and that asymmetry is the whole
+;; of what makes the style hard:
+;;
+;;   6. For each group with an ODD index [...] EXCEPT GROUPS WHICH ORIGINALLY
+;;      HAD A VALUE OF ZERO, append ፻.
+;;   7. For each group with an EVEN index [...] except the group with index
+;;      0, append ፼.
+;;
+;; Step 6 spares a zero group and step 7 does not. So a run of zero groups
+;; contributes nothing at its odd indices and a ፼ at each of its even ones,
+;; which is why 100000092 comes out ፼፼፺፪ with two separators and nothing
+;; between them. A reader who made the two rules agree would lose one of
+;; them, and the specification's own third example exists to show it.
+;;
+;; A GROUP CAN LOSE ITS DIGITS AND KEEP ITS PLACE. Step 4 removes the digits
+;; of a group that is zero, or that is the most significant and equal to one,
+;; or that has an odd index and equals one -- `but leave the group, so it
+;; still has a separator appended below`. That is why 100 is ፻ and not ፩፻:
+;; the leading one is implied by the separator.
+;;
+;; THE RANGE IS `1 infinite` AND THIS ENGINE'S COUNTERS ARE i32 (SPEC §7), so
+;; what is reachable here is 1 to 2147483647 -- five groups. §7.2's third
+;; worked example, 780100000092, needs six and cannot be represented at all;
+;; the shape it demonstrates is reached by 100000092, which can.
+(ns nome.ethiopic
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.port :refer [cells-len cells-at cells-push cells-drop]]
+            [nome.csdefs :refer [cd-ethiopic-at]]
+            [kin.lang :refer [defn return let set while if comment do
+                              + - * < > <= >= == != quot rem]]))
+
+(defn ^:pub ^I32 ez-unit [^I32 d]
+  (comment "The character for a units digit, 1 to 9.")
+  (return (cd-ethiopic-at 0 0 (- d 1))))
+
+(defn ^:pub ^I32 ez-ten [^I32 t]
+  (comment "The character for a tens digit, given as 1 to 9 meaning ten to")
+  (comment "ninety -- the specification's table lists them by value and")
+  (comment "they are nine characters either way.")
+  (return (cd-ethiopic-at 0 1 (- t 1))))
+
+(defn ^:pub ^I32 ez-hundred []
+  (comment "፻ U+137B, which step 6 appends after an odd-indexed group.")
+  (return (cd-ethiopic-at 0 2 0)))
+
+(defn ^:pub ^I32 ez-ten-thousand []
+  (comment "፼ U+137C, which step 7 appends after an even-indexed group")
+  (comment "other than the last.")
+  (return (cd-ethiopic-at 0 2 1)))
+
+(defn ^:pub ^I32 ez-groups [^I32 n]
+  (comment "How many two-digit groups `n` is written with -- step 2's")
+  (comment "`groups of two digits, starting with the least significant`.")
+  (let [^:mut ^I32 left n
+        ^:mut ^I32 count 0]
+    (while (> left 0)
+      (do (set left (quot left 100))
+          (set count (+ count 1))))
+    (if (== count 0)
+      (return 1))
+    (return count)))
+
+(defn ^:pub ^I32 ez-group [^I32 n ^I32 g]
+  (comment "The value of group `g`, counting from the least significant as")
+  (comment "zero.")
+  (let [^:mut ^I32 v n
+        ^:mut ^I32 i 0]
+    (while (< i g)
+      (do (set v (quot v 100))
+          (set i (+ i 1))))
+    (return (rem v 100))))
+
+(defn ^:pub ^I32 ez-format [^I32 value ^:mut ^Cells out]
+  (comment "The representation of `value`, into `out`. Answers 1 when the")
+  (comment "style could represent it and 0 otherwise.")
+  (comment "")
+  (comment "`The ethiopic-numeric counter style is defined for all POSITIVE")
+  (comment "NON-ZERO numbers` -- so zero and below are refused here rather")
+  (comment "than given a sign, which is the one place this style differs")
+  (comment "from every other in the specification.")
+  (cells-drop out 0)
+  (if (< value 1)
+    (return 0))
+  ;; 1. one is one character and nothing else happens
+  (if (== value 1)
+    (do (cells-push out (ez-unit 1))
+        (return 1)))
+  (let [^I32 groups (ez-groups value)
+        ^I32 top (- groups 1)
+        ^:mut ^I32 g top]
+    (while (>= g 0)
+      (do (let [^I32 v (ez-group value g)
+                ^I32 tens (quot v 10)
+                ^I32 units (rem v 10)
+                ^I32 odd (rem g 2)
+                ^:mut ^I32 bare 0]
+            (do ;; 4. the three ways a group loses its digits and keeps its
+                ;;    place
+                ;; A ZERO GROUP HAS NO DIGITS TO LOSE -- step 5 emits
+                ;; only non-zero digits, so this line changes no answer and
+                ;; a mutation survived to say so. It stays because §7.2
+                ;; lists three conditions and a reader should find three
+                ;; here; deriving this one from `a zero digit is not
+                ;; emitted` is a different statement about a different step.
+                (if (== v 0)
+                  (set bare 1))
+                (if (== g top)
+                  (if (== v 1)
+                    (set bare 1)))
+                (if (== odd 1)
+                  (if (== v 1)
+                    (set bare 1)))
+                ;; 5. and what is left becomes characters
+                (if (== bare 0)
+                  (do (if (> tens 0)
+                        (cells-push out (ez-ten tens)))
+                      (if (> units 0)
+                        (cells-push out (ez-unit units)))))
+                ;; 6. an odd group takes ፻ UNLESS IT WAS ZERO
+                (if (== odd 1)
+                  (if (!= v 0)
+                    (cells-push out (ez-hundred))))
+                ;; 7. and an even one takes ፼ unless it is the last -- with
+                ;;    no exception for zero, which is the asymmetry
+                (if (== odd 0)
+                  (if (> g 0)
+                    (cells-push out (ez-ten-thousand))))))
+          (set g (- g 1))))
+    (return 1)))
+
+;; ------------------------------------------------------------- the probe
+
+(defn ^:pub ^I32 probe [^:mut ^Cells out]
+  (comment "Through the identity gate: every value from below zero to past")
+  (comment "a hundred, then a sweep with every shape of group in it -- a")
+  (comment "zero group at an odd index and at an even one, a leading one, a")
+  (comment "one at an odd index, and the run of zeros that puts two ፼")
+  (comment "together.")
+  (let [^:mut ^I32 acc 2401
+        ^:mut ^I32 v -5]
+    (while (<= v 120)
+      (do (set acc (+ (* acc 31) (+ (ez-format v out) 1)))
+          (let [^I32 n (cells-len out)
+                ^:mut ^I32 i 0]
+            (while (< i n)
+              (do (set acc (+ (* acc 31) (+ (cells-at out i) 1)))
+                  (set i (+ i 1)))))
+          (set v (+ v 1))))
+    (let [^:mut ^I32 big 1]
+      (while (<= big 200000000)
+        (do (set acc (+ (* acc 31) (+ (ez-format big out) 1)))
+            (let [^I32 m (cells-len out)
+                  ^:mut ^I32 k 0]
+              (while (< k m)
+                (do (set acc (+ (* acc 31) (+ (cells-at out k) 1)))
+                    (set k (+ k 1)))))
+            (set acc (+ (* acc 31) (+ (ez-groups big) 1)))
+            (set acc (+ (* acc 31) (+ (ez-group big 0) 1)))
+            (set acc (+ (* acc 31) (+ (ez-group big 1) 1)))
+            (set acc (+ (* acc 31) (+ (ez-group big 2) 1)))
+            (set big (* big 7)))))
+    ;; the shapes the specification's own examples are about
+    (set acc (+ (* acc 31) (+ (ez-format 100 out) 1)))
+    (set acc (+ (* acc 31) (+ (ez-format 78010092 out) 1)))
+    (set acc (+ (* acc 31) (+ (ez-format 100000092 out) 1)))
+    (let [^I32 q (cells-len out)
+          ^:mut ^I32 z 0]
+      (while (< z q)
+        (do (set acc (+ (* acc 31) (+ (cells-at out z) 1)))
+            (set z (+ z 1)))))
+    (let [^:mut ^I32 d 1]
+      (while (<= d 9)
+        (do (set acc (+ (* acc 31) (+ (ez-unit d) 1)))
+            (set acc (+ (* acc 31) (+ (ez-ten d) 1)))
+            (set d (+ d 1)))))
+    (set acc (+ (* acc 31) (+ (ez-hundred) 1)))
+    (set acc (+ (* acc 31) (+ (ez-ten-thousand) 1)))
+    (return acc)))

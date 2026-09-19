@@ -20,6 +20,16 @@
   (:require [nome.lang :refer [I32]]
             [kin.lang :refer [defdata]]))
 
+;; units 1-9, then tens 10-90, then the group separators (hundred, ten-thousand) and seven unused
+(defdata ^:pub cd-ethiopic
+  :emitter kin.lang/flat-array
+  :stride 9
+  :data [4969 4970 4971 4972 4973 4974 4975 4976 4977
+         4978 4979 4980 4981 4982 4983 4984 4985 4986
+         4987 4988 0 0 0 0 0 0 0]
+  :accessors {^I32 cd-ethiopic-count [^I32 ignored]
+              ^I32 cd-ethiopic-at [^I32 ignored ^I32 row ^I32 field]})
+
 ;; simp-informal, simp-formal, trad-informal, trad-formal: digits 0-9, then the tens, hundreds and thousands markers and the negative sign
 (defdata ^:pub cd-cjk
   :emitter kin.lang/flat-array

@@ -285,6 +285,55 @@ def main(path):
                          % (ch, hexa))
         cjk.append(row)
 
+    # §7.2's Ethiopic numerals: nine units, nine tens and the two group
+    # separators, read the same way -- the character and its U+XXXX held
+    # against each other.
+    # The heading is in the tables of contents as well, so the section is
+    # the occurrence with the codepoint table under it.
+    eth, section = None, None
+    for m in re.finditer("Ethiopic Numeric Counter Style", text):
+        window = text[m.start():m.start() + 6000]
+        if "U+1372" in window:
+            section = window
+            # THE TABLE AND NOT THE PROSE AROUND IT. The worked examples
+            # below put a whole Ethiopic string in front of a run of
+            # codepoints, which would read as a character and its own code.
+            eth = window[:window.index("For each group with an odd index")]
+            break
+    if eth is None:
+        sys.exit("7.2's table is not where it was")
+    # The prose says `return "፩" (U+1369)`, so a bare `(` sits before a
+    # codepoint too -- the literal check is for characters in the Ethiopic
+    # block and the rest are read for their codepoints only.
+    pairs = re.findall(r"(\S)\s*U\+([0-9A-F]{4,6})", eth)
+    for (ch, hexa) in pairs:
+        if 0x1200 <= ord(ch) <= 0x137F and ord(ch) != int(hexa, 16):
+            sys.exit("the Ethiopic table spells %r and says U+%s"
+                     % (ch, hexa))
+    codes = [int(h, 16) for (_, h) in pairs]
+    tens = [c for c in codes if 0x1372 <= c <= 0x137A]
+    units = [c for c in codes if 0x1369 <= c <= 0x1371]
+    if len(set(tens)) != 9 or len(set(units)) != 9:
+        sys.exit("the Ethiopic table has %d tens and %d units"
+                 % (len(set(tens)), len(set(units))))
+    # The two group separators are named in steps 6 and 7 rather than in
+    # the table, so they come from the section and are checked the same way.
+    seps = {}
+    for (ch, hexa) in re.findall(r"(\S)\s*U\+(137[BC])", section):
+        if not (0x1200 <= ord(ch) <= 0x137F):
+            continue
+        if ord(ch) != int(hexa, 16):
+            sys.exit("the Ethiopic separator spells %r and says U+%s"
+                     % (ch, hexa))
+        seps[int(hexa, 16)] = True
+    if 0x137B not in seps or 0x137C not in seps:
+        sys.exit("the Ethiopic separators are missing")
+    ethiopic = [sorted(set(units)), sorted(set(tens)),
+                [0x137B, 0x137C] + [0] * 7]
+    emit("cd-ethiopic",
+         "units 1-9, then tens 10-90, then the group separators "
+         "(hundred, ten-thousand) and seven unused", 9, ethiopic, 9)
+
     emit("cd-cjk",
          "simp-informal, simp-formal, trad-informal, trad-formal: "
          "digits 0-9, then the tens, hundreds and thousands markers "

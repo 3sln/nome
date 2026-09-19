@@ -4,6 +4,11 @@
 namespace nome;
 
 public static class Csdefs {
+    public static readonly int[] CdEthiopic = new int[] {
+        4969, 4970, 4971, 4972, 4973, 4974, 4975, 4976, 4977,
+        4978, 4979, 4980, 4981, 4982, 4983, 4984, 4985, 4986,
+        4987, 4988, 0, 0, 0, 0, 0, 0, 0
+    };
     public static readonly int[] CdCjk = new int[] {
         38646, 38646, 38646, 38646,
         19968, 22777, 19968, 22777,

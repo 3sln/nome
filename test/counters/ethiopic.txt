@@ -1,0 +1,48 @@
+# `ethiopic-numeric`, css-counter-styles-3 7.2. The two examples the
+# specification works that fit in an i32 counter, and the cases that reach
+# the branches they do not.
+#
+#   <value> <representation>
+#
+# A value with no representation -- zero and below, which this style refuses
+# rather than signing -- is written with `-` in place of one.
+
+# 7.2's own worked examples. The third, 780100000092, needs six groups and so
+# a counter value beyond i32 (SPEC 7); the shape it shows is below.
+100 ፻
+78010092 ፸፰፻፩፼፺፪
+
+# step 1: one is one character
+1 ፩
+
+# the units and the tens, which are the table read straight
+2 ፪
+9 ፱
+10 ፲
+20 ፳
+90 ፺
+99 ፺፱
+
+# TWO SEPARATORS AND NOTHING BETWEEN THEM, which is what the asymmetry of
+# steps 6 and 7 produces: the zero group at index 3 contributes nothing
+# because step 6 spares a zero, and the zero group at index 2 contributes ፼
+# because step 7 does not.
+100000092 ፼፼፺፪
+
+# step 4's second case: the most significant group equal to one loses its
+# digits and keeps its place
+100 ፻
+10000 ፼
+1000000 ፻፼
+
+# step 4's third case: an odd-indexed group equal to one loses its digits
+# even when it is not the most significant
+20100 ፪፼፻
+
+# a group of zero in the middle keeps its ፼ at an even index
+10092 ፼፺፪
+
+# and the style refuses what it is not defined for
+0 -
+-1 -
+-100 -

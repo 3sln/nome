@@ -558,3 +558,64 @@ needs it. Kept, with the reason written beside it.
 
 So the table has four columns and the name is an alias, which is what the
 specification says in as many words.
+
+---
+
+# `ethiopic-numeric`
+
+§7.2, and the style whose two separator rules disagree on purpose. `bb
+ethiopic`.
+
+## The groups are marked, not the digits
+
+Ethiopic numerals split the decimal digits into **pairs** from the right,
+index the pairs from zero, and then mark the pairs:
+
+> 6. For each group with an **odd** index … **except groups which originally
+>    had a value of zero**, append ፻.
+> 7. For each group with an **even** index … except the group with index 0,
+>    append ፼.
+
+**Step 6 spares a zero group and step 7 does not.** That asymmetry is the
+whole of what makes the style hard: a run of zero groups contributes nothing
+at its odd indices and a ፼ at each of its even ones, which is why 100000092
+comes out ፼፼፺፪ — two separators with nothing between them. A reader who made
+the two rules agree would lose one of the ፼.
+
+## A group can lose its digits and keep its place
+
+> …then remove the digits (**but leave the group, so it still has a separator
+> appended below**).
+
+Three ways that happens: the group is zero, or it is the most significant and
+equals one, or it has an odd index and equals one. Which is why 100 is ፻ and
+not ፩፻ — the leading one is implied by the separator that follows it.
+
+## One of the specification's three examples does not fit
+
+§7.2 works 100, 78010092 and **780100000092**. The third needs six groups and
+so a counter value past i32, which SPEC §7 does not have; this style's range
+is "1 infinite" and what is reachable here is 1 to 2147483647.
+
+The gate reads all three out of the vendored source, checks the two that fit,
+and **reports that it skipped one**. So the day counters grow wider, the
+third stops being skipped silently rather than staying invisible. The shape
+it demonstrates — two ፼ in a row — is reached by 100000092, which does fit,
+and that case is in the corpus.
+
+## Fourteen mutations, one equivalent
+
+The survivor is step 4's first condition: a zero group loses its digits.
+Remove it and no answer changes, because step 5 emits only non-zero digits
+and a zero group has none. It stays because §7.2 lists **three** conditions
+and a reader should find three here — deriving this one from "a zero digit is
+not emitted" is a different statement about a different step.
+
+## And it refuses what it is not defined for
+
+> The `ethiopic-numeric` counter style is defined for all **positive
+> non-zero** numbers.
+
+So zero and below are refused rather than given a sign, which is the one
+place this style differs from every other in the specification. Checked from
+−200 to 0.
