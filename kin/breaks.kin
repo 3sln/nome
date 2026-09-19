@@ -1,0 +1,235 @@
+;; P3.14a: the breaking rules -- where a fragmented flow may break, and where
+;; it must.
+;;
+;; css-break-3 §4, vendored at `test/breaks/css-break-3.html`. The section is
+;; three classes of break point and four rules, and the four rules are a
+;; LADDER rather than a set: if they do not leave enough break points to keep
+;; the content inside the fragmentainer, rule 3 is dropped, and then rules 1,
+;; 2 and 4, and then the user agent may break anywhere at all. An
+;; implementation that treats them as a fixed set loses content off the bottom
+;; of the page rather than setting an ugly one, so the relaxation level is a
+;; parameter here and not an afterthought.
+;;
+;; THIS MODULE DECIDES NOTHING ABOUT WHERE THE PAGE ENDS. It answers `may the
+;; flow break here` and `must it`, which is the policy; finding the place is
+;; the layout's, and backtracking to an earlier candidate when the natural one
+;; turns out to be illegal is P3.14b's.
+(ns nome.breaks
+  (:require [nome.lang :refer [I32]]
+            [kin.lang :refer [defn return let set while if comment do
+                              + - * < > <= >= == !=]]))
+
+;; ---------------------------------------------------------- the values
+;;
+;; `break-before` and `break-after`, in the order the property lists them.
+;; `page-break-*` is a legacy shorthand for the same set, with `always`
+;; meaning `page`; the cascade resolves that and this never sees it.
+
+(defn ^:pub ^I32 bk-auto [] (return 0))
+(defn ^:pub ^I32 bk-avoid [] (return 1))
+(defn ^:pub ^I32 bk-avoid-page [] (return 2))
+(defn ^:pub ^I32 bk-page [] (return 3))
+(defn ^:pub ^I32 bk-left [] (return 4))
+(defn ^:pub ^I32 bk-right [] (return 5))
+(defn ^:pub ^I32 bk-recto [] (return 6))
+(defn ^:pub ^I32 bk-verso [] (return 7))
+(defn ^:pub ^I32 bk-avoid-column [] (return 8))
+(defn ^:pub ^I32 bk-column [] (return 9))
+(defn ^:pub ^I32 bk-avoid-region [] (return 10))
+(defn ^:pub ^I32 bk-region [] (return 11))
+
+;; The kind of fragmentainer being filled. A page contains columns, which is
+;; why the two are not independent below.
+
+(defn ^:pub ^I32 bk-type-page [] (return 0))
+(defn ^:pub ^I32 bk-type-column [] (return 1))
+(defn ^:pub ^I32 bk-type-region [] (return 2))
+
+;; ---------------------------------------------------------- forced and avoid
+
+(defn ^:pub ^I32 bk-forces [^I32 value ^I32 kind]
+  (comment "Does this value force a break of this kind?")
+  (comment "")
+  (comment "A FORCED PAGE BREAK IS ALSO A COLUMN BREAK. §4.3: a forced break")
+  (comment "`forces ensuing content into the next fragmentainer of the kind")
+  (comment "associated with the break, breaking through as many")
+  (comment "fragmentation contexts as necessary` -- and leaving the page")
+  (comment "necessarily leaves the column that was on it. The converse is")
+  (comment "not true, which is why this is a table and not a comparison.")
+  (if (== kind (bk-type-page))
+    (do (if (== value (bk-page)) (return 1))
+        (if (== value (bk-left)) (return 1))
+        (if (== value (bk-right)) (return 1))
+        (if (== value (bk-recto)) (return 1))
+        (if (== value (bk-verso)) (return 1))
+        (return 0)))
+  (if (== kind (bk-type-column))
+    (do (if (== value (bk-column)) (return 1))
+        (if (== value (bk-page)) (return 1))
+        (if (== value (bk-left)) (return 1))
+        (if (== value (bk-right)) (return 1))
+        (if (== value (bk-recto)) (return 1))
+        (if (== value (bk-verso)) (return 1))
+        (return 0)))
+  (if (== value (bk-region))
+    (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 bk-avoids [^I32 value ^I32 kind]
+  (comment "Does this value forbid a break of this kind? Plain `avoid`")
+  (comment "forbids every kind; the three qualified ones forbid their own.")
+  (if (== value (bk-avoid))
+    (return 1))
+  (if (== kind (bk-type-page))
+    (if (== value (bk-avoid-page))
+      (return 1)))
+  (if (== kind (bk-type-column))
+    (if (== value (bk-avoid-column))
+      (return 1)))
+  (if (== kind (bk-type-region))
+    (if (== value (bk-avoid-region))
+      (return 1)))
+  (return 0))
+
+(defn ^:pub ^I32 bk-combine [^I32 earlier ^I32 later]
+  (comment "Two forced break values at one point, combined. §4.3: `when")
+  (comment "multiple forced break values apply to a single break point, they")
+  (comment "combine such that all types of break are honored`, and when")
+  (comment "`left`, `right`, `recto` and `verso` are combined THE VALUE ON")
+  (comment "THE LATEST ELEMENT IN THE FLOW WINS.")
+  (comment "")
+  (comment "So a `column` before a `page` is a page break, and a `left`")
+  (comment "before a `right` is a right one -- the first because a page is")
+  (comment "the stronger of the two, the second because neither is stronger")
+  (comment "and the specification names a tie-break.")
+  (let [^:mut ^I32 side 0]
+    (if (>= earlier (bk-left))
+      (if (<= earlier (bk-verso))
+        (set side earlier)))
+    (if (>= later (bk-left))
+      (if (<= later (bk-verso))
+        (set side later)))
+    (if (!= side 0)
+      (return side))
+    (if (== earlier (bk-page))
+      (return (bk-page)))
+    (if (== later (bk-page))
+      (return (bk-page)))
+    (if (== earlier (bk-column))
+      (return (bk-column)))
+    (if (== later (bk-column))
+      (return (bk-column)))
+    (if (== earlier (bk-region))
+      (return (bk-region)))
+    (if (== later (bk-region))
+      (return (bk-region)))
+    (return (bk-auto))))
+
+;; ---------------------------------------------------------- the four rules
+;;
+;; The answers: 0 the flow may not break here, 1 it may, 2 it must.
+
+(defn ^:pub ^I32 bk-no [] (return 0))
+(defn ^:pub ^I32 bk-yes [] (return 1))
+(defn ^:pub ^I32 bk-must [] (return 2))
+
+(defn ^:pub ^I32 bk-class-a [^I32 before ^I32 after ^I32 inside ^I32 kind
+                             ^I32 relaxed]
+  (comment "Between two sibling boxes. RULE 1: allowed only if all the")
+  (comment "`break-after` and `break-before` values applicable here allow it")
+  (comment "-- which is when at least one FORCES a break, or when none")
+  (comment "forbid it. RULE 2: and if all of them are `auto` but a common")
+  (comment "ancestor says `break-inside: avoid`, then not.")
+  (comment "")
+  (comment "`before` is the earlier sibling's `break-after` and `after` is")
+  (comment "the later one's `break-before`, which reads backwards and is")
+  (comment "what the properties are called: the break is BETWEEN them.")
+  (if (== (bk-forces before kind) 1)
+    (return (bk-must)))
+  (if (== (bk-forces after kind) 1)
+    (return (bk-must)))
+  (if (>= relaxed 2)
+    (return (bk-yes)))
+  (if (== (bk-avoids before kind) 1)
+    (return (bk-no)))
+  (if (== (bk-avoids after kind) 1)
+    (return (bk-no)))
+  (if (== (bk-avoids inside kind) 1)
+    (return (bk-no)))
+  (return (bk-yes)))
+
+(defn ^:pub ^I32 bk-class-b [^I32 before ^I32 after ^I32 orphans ^I32 widows
+                             ^I32 inside ^I32 kind ^I32 relaxed]
+  (comment "Between two line boxes. RULE 3: allowed only if the number of")
+  (comment "lines between the break and the start of the block is `orphans`")
+  (comment "or more, and the number between the break and the end is")
+  (comment "`widows` or more. RULE 4: and only if `break-inside` is `auto`")
+  (comment "on every ancestor.")
+  (comment "")
+  (comment "RULE 3 IS THE FIRST TO BE DROPPED when the rules do not leave")
+  (comment "enough break points, which is why `relaxed` is a level and not a")
+  (comment "flag: at 1 the orphans and widows go, at 2 the avoids go too.")
+  (comment "A paragraph of three lines in a page with room for two has to")
+  (comment "break somewhere, and the specification would rather it looked")
+  (comment "wrong than went missing.")
+  (if (>= relaxed 2)
+    (return (bk-yes)))
+  (if (== (bk-avoids inside kind) 1)
+    (return (bk-no)))
+  (if (>= relaxed 1)
+    (return (bk-yes)))
+  (if (< before orphans)
+    (return (bk-no)))
+  (if (< after widows)
+    (return (bk-no)))
+  (return (bk-yes)))
+
+(defn ^:pub ^I32 bk-class-c [^I32 inside ^I32 kind ^I32 relaxed]
+  (comment "Between a block container's content edge and its child content,")
+  (comment "where there is a gap between them. RULE 4 and nothing else: the")
+  (comment "orphans and widows are about lines and there are none here.")
+  (if (>= relaxed 2)
+    (return (bk-yes)))
+  (if (== (bk-avoids inside kind) 1)
+    (return (bk-no)))
+  (return (bk-yes)))
+
+(defn ^:pub ^I32 bk-monolithic [^I32 allowed ^I32 monolithic]
+  (comment "Content that cannot be fragmented has NO break points in it at")
+  (comment "all -- §4.1 -- so a forced break inside a monolithic box is")
+  (comment "ignored by the box's own fragmentation context as well. This is")
+  (comment "the last word on any answer above.")
+  (if (== monolithic 1)
+    (return (bk-no)))
+  (return allowed))
+
+;; ------------------------------------------------------------- the probe
+
+(defn ^:pub ^I32 probe []
+  (comment "Through the identity gate: every value against every value in")
+  (comment "every kind of fragmentainer at every relaxation, folded. The")
+  (comment "module has no arena, so the probe takes no arguments -- the only")
+  (comment "one in the project that does not.")
+  (let [^:mut ^I32 acc 601
+        ^:mut ^I32 b 0]
+    (while (< b 12)
+      (do (let [^:mut ^I32 a 0]
+            (while (< a 12)
+              (do (let [^:mut ^I32 k 0]
+                    (while (< k 3)
+                      (do (let [^:mut ^I32 r 0]
+                            (while (< r 3)
+                              (do (set acc (+ (* acc 31)
+                                              (+ (bk-class-a b a a k r) 1)))
+                                  (set acc (+ (* acc 31)
+                                              (+ (bk-class-b b a 2 2 a k r) 1)))
+                                  (set acc (+ (* acc 31)
+                                              (+ (bk-class-c a k r) 1)))
+                                  (set r (+ r 1)))))
+                          (set acc (+ (* acc 31) (+ (bk-forces b k) 1)))
+                          (set acc (+ (* acc 31) (+ (bk-avoids b k) 1)))
+                          (set k (+ k 1)))))
+                  (set acc (+ (* acc 31) (+ (bk-combine b a) 1)))
+                  (set a (+ a 1)))))
+          (set b (+ b 1))))
+    (return acc)))
