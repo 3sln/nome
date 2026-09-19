@@ -259,6 +259,37 @@ def main(path):
         w("              ^I32 %s-at [^I32 ignored ^I32 row ^I32 field]})\n\n"
           % varname)
 
+    # §7.1.3's four Chinese styles are an ALGORITHM over a character table
+    # rather than an additive list, so the table comes out on its own: ten
+    # digits, three digit markers and a negative sign, for each of the four.
+    cjk_section = text[text.index("Simplified Chinese informal numbering"):]
+    cjk_section = cjk_section[:cjk_section.index("For reference, here are")]
+    labels = ["Digit %d" % d for d in range(10)] + [
+        "Tens Digit Marker", "Hundreds Digit Marker",
+        "Thousands Digit Marker", "Negative Sign"]
+    cjk = []
+    for label in labels:
+        at = cjk_section.index(label + " \n")
+        rest = cjk_section[at + len(label):]
+        found = re.findall(r"U\+([0-9A-F]{4,6})", rest[:400])
+        if len(found) < 4:
+            sys.exit("the Chinese table has %d columns for %r"
+                     % (len(found), label))
+        row = [int(h, 16) for h in found[:4]]
+        # THE CHARACTER IS GIVEN TWICE HERE TOO -- once literally and once
+        # as U+XXXX -- so the two are held against each other.
+        literal = re.findall(r"(\S)\s*U\+([0-9A-F]{4,6})", rest[:400])[:4]
+        for (ch, hexa) in literal:
+            if ord(ch) != int(hexa, 16):
+                sys.exit("the Chinese table spells %r and says U+%s"
+                         % (ch, hexa))
+        cjk.append(row)
+
+    emit("cd-cjk",
+         "simp-informal, simp-formal, trad-informal, trad-formal: "
+         "digits 0-9, then the tens, hundreds and thousands markers "
+         "and the negative sign", 4, cjk, 4)
+
     emit("cd-points", "every symbol's code points, end to end", 1,
          points, 16)
     emit("cd-rows", "offset into cd-points, how many, and the additive weight",

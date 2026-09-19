@@ -475,3 +475,86 @@ The generator stripped the content of quoted strings before unescaping, so it
 lost that space silently. The Go extraction did not, and the two disagreed —
 which is the whole reason for having two. A quoted string is no longer
 stripped.
+
+---
+
+# The Chinese longhand styles
+
+§7.1.3, and the reason they are not in the table. `bb cjknum`.
+
+## One character stops them being an additive list
+
+> simp-chinese-informal: 100 is 一百 and **101 is 一百零一**
+
+An `additive` system subtracts weights and appends symbols, so it can spell
+"one hundred" and "one hundred one" — but not "one hundred **zero** one". The
+零 is not a weight. It is a mark that a place was **skipped**, and nothing in
+§3's six systems has a notion of a skipped place.
+
+So §7.1.3 gives five numbered steps instead, and the module is them:
+
+1. zero is the character for zero, and nothing else happens;
+2. every digit takes its place's marker, unless the digit is 0 or the place
+   is the ones;
+3. the **informal** styles drop the *digit* of a leading ten, keeping the
+   marker — which is the whole of why 11 is 十一 and not 一十一;
+4. trailing zeros go, and a run of zeros becomes one — which is why 1001 is
+   一千零一 rather than 一千零零一, and 100 is 一百 rather than 一百零零;
+5. and the digits become characters.
+
+Steps 3 and 4 are the entire difference from a place-value transcription.
+
+## The specification states the answers twice, in two shapes
+
+* **§7.1's table** works ten values for each style — 0, 1, 2, 3, 10, 11, 99,
+  100, 101 and 6001 — chosen to show where the styles *differ*, which is
+  exactly where an implementation goes wrong. Forty of those forty values are
+  the four Chinese rows.
+* **§7.1.3 prints the first 120 values of `simp-chinese-informal` in full**,
+  which is a hundred and twenty *consecutive* answers rather than a
+  selection, and so catches what a selection cannot.
+
+Neither is a corpus written here; the gate reads both out of the vendored
+spec. Between them they reach every branch of the five steps.
+
+## Three invariants, because the examples stop at 120 and 6001
+
+* **Every value in range has a representation and no value outside it does.**
+  The range is −9999 to 9999 by the specification's decision rather than any
+  limit of the algorithm: "because opinions differ on how best to represent
+  numbers 10k or greater … but implementations may support a larger range".
+  A larger range is permitted and is not guessed at here.
+* **The negative sign appears exactly when the value is below zero**, and
+  what follows it is what the positive value would have been — checked over
+  every value in range, for all four styles.
+* **No representation contains two zero characters in a row, or ends in
+  one**, which is step 4's collapse stated as a property rather than as a
+  procedure.
+
+## Fourteen mutations, and three of the four survivors were the gate's or the code's
+
+**Two said the same thing twice.** The ones place's "no marker" rule was
+encoded when the tokens were built *and* enforced when they were emitted, so
+either could be broken while the other still gave the right answer. It is
+said once now, in the emitter, where step 2's last sentence is quoted.
+
+**One was the harness conflating refusal with silence.** Widen the range to
+10000 and `cj-format` accepts a value whose four digits are all zero,
+answering *success* with an empty string — which a reader that only looked at
+the string could not tell from the refusal it should have been. The gate now
+asks whether the module answered at all.
+
+**And one is unreachable within this range, and stays.** A non-zero digit
+ends a run of zeros; remove that and nothing changes, because a four-digit
+number cannot hold two *separate* runs of zeros each followed by something —
+its first digit is never zero, so there is no room. But §7.1.3 says
+implementations **may** support a larger range, and at five digits 10101
+needs it. Kept, with the reason written beside it.
+
+## `cjk-ideographic` is not a fifth style
+
+> This counter style is identical to `trad-chinese-informal`. (It exists for
+> legacy reasons.)
+
+So the table has four columns and the name is an alias, which is what the
+specification says in as many words.

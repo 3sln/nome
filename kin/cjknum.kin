@@ -1,0 +1,233 @@
+;; P3.17a: the Chinese longhand counter styles, which are an algorithm.
+;;
+;; css-counter-styles-3 §7.1.3. The other predefined styles are
+;; `@counter-style` rules and live in `nome.csdefs`; these four are not, and
+;; the reason is one character: 零.
+;;
+;;   simp-chinese-informal: 100 is 一百 and 101 is 一百零一
+;;
+;; An `additive` list cannot say that. Additive systems subtract weights and
+;; append symbols, so they can spell `one hundred` and `one hundred one`, but
+;; not `one hundred ZERO one` -- the zero is not a weight, it is a mark that
+;; a place was SKIPPED, and nothing in §3's six systems has a notion of a
+;; skipped place. So §7.1.3 gives five numbered steps instead, and this is
+;; them.
+;;
+;;   1. If the counter value is 0, the representation is the character for 0.
+;;   2. Initially represent the counter value as a decimal number. For each
+;;      digit that is not 0, append the appropriate digit marker to the
+;;      digit. The ones digit has no marker.
+;;   3. For the INFORMAL styles, if the counter value is between ten and
+;;      nineteen, remove the tens digit (leave the digit marker).
+;;   4. Drop any trailing zeros and collapse any remaining zeros into a
+;;      single zero digit.
+;;   5. Replace the digits 0-9 with the appropriate character.
+;;
+;; STEP 3 IS WHY 11 IS 十一 AND NOT 一十一, and step 4 is why 1001 is 一千零一
+;; rather than 一千零零一 and 100 is 一百 rather than 一百零零. Between them
+;; they are the whole difference from a place-value transcription.
+;;
+;; THE CHARACTERS ARE THE SPECIFICATION'S TABLE, generated into `nome.csdefs`
+;; beside the rest -- ten digits, three markers and a negative sign for each
+;; of the four styles. `cjk-ideographic` is trad-chinese-informal under
+;; another name, which §7.1.3 says in as many words and which is why there is
+;; no fifth column.
+(ns nome.cjknum
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.port :refer [cells-len cells-at cells-push cells-drop
+                               cells-set]]
+            [nome.csdefs :refer [cd-cjk-at]]
+            [kin.lang :refer [defn return let set while if comment do
+                              + - * < > <= >= == != quot rem]]))
+
+(defn ^:pub ^I32 cj-simp-informal [] (return 0))
+(defn ^:pub ^I32 cj-simp-formal [] (return 1))
+(defn ^:pub ^I32 cj-trad-informal [] (return 2))
+(defn ^:pub ^I32 cj-trad-formal [] (return 3))
+
+(defn ^:pub ^I32 cj-informal [^I32 style]
+  (comment "Is this one of the informal styles -- the ones step 3 applies")
+  (comment "to? The two informal styles are the first and third columns of")
+  (comment "the specification's table, which is the order this numbering")
+  (comment "follows.")
+  (if (== style (cj-simp-informal))
+    (return 1))
+  (if (== style (cj-trad-informal))
+    (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 cj-digit [^I32 style ^I32 d]
+  (comment "The character for a digit, 0 to 9.")
+  (return (cd-cjk-at 0 d style)))
+
+(defn ^:pub ^I32 cj-marker [^I32 style ^I32 power]
+  (comment "The marker for a place: 1 the tens, 2 the hundreds, 3 the")
+  (comment "thousands. The ones place has none, which is step 2's last")
+  (comment "sentence and is why this is never asked for power 0.")
+  (return (cd-cjk-at 0 (+ 9 power) style)))
+
+(defn ^:pub ^I32 cj-negative [^I32 style]
+  (comment "`the negative value is given in the table of symbols for each")
+  (comment "style` -- 负 for the simplified styles and 負 for the")
+  (comment "traditional ones.")
+  (return (cd-cjk-at 0 13 style)))
+
+(defn ^I32 cj-digit-of [^I32 n ^I32 power]
+  (comment "The decimal digit of `n` at 10^power.")
+  (let [^:mut ^I32 v n
+        ^:mut ^I32 i 0]
+    (while (< i power)
+      (do (set v (quot v 10))
+          (set i (+ i 1))))
+    (return (rem v 10))))
+
+(defn ^:pub ^I32 cj-places [^I32 n]
+  (comment "How many decimal digits `n` is written with -- which is where")
+  (comment "the markers come from, since the leftmost digit of a four-digit")
+  (comment "number is its thousands.")
+  (if (>= n 1000) (return 4))
+  (if (>= n 100) (return 3))
+  (if (>= n 10) (return 2))
+  (return 1))
+
+(defn ^:pub ^I32 cj-format [^I32 style ^I32 value ^:mut ^Cells scratch
+                            ^:mut ^Cells out]
+  (comment "The representation of `value`, into `out`. Answers 1 when the")
+  (comment "style could represent it and 0 when the caller must fall back")
+  (comment "-- which §7.1.3 says is `cjk-decimal`.")
+  (comment "")
+  (comment "THE RANGE IS -9999 TO 9999 and that is a decision the")
+  (comment "specification makes rather than a limit of the algorithm:")
+  (comment "`because opinions differ on how best to represent numbers 10k")
+  (comment "or greater using the longhand CJK styles, all of the counter")
+  (comment "styles defined in this section are defined to have a range of")
+  (comment "-9999 to 9999, but implementations may support a larger range`.")
+  (comment "So a larger range is permitted and is not guessed at here.")
+  (comment "")
+  (comment "`scratch` holds one token a decimal place: the digit, or -1")
+  (comment "where step 3 removed it, and the marker's power, or -1 for")
+  (comment "none.")
+  (cells-drop out 0)
+  (cells-drop scratch 0)
+  (if (> value 9999)
+    (return 0))
+  (if (< value -9999)
+    (return 0))
+  (let [^:mut ^I32 n value]
+    (if (< n 0)
+      (do (cells-push out (cj-negative style))
+          (set n (- 0 n))))
+    ;; 1. zero is the character for zero, and nothing else happens
+    (if (== n 0)
+      (do (cells-push out (cj-digit style 0))
+          (return 1)))
+    (let [^I32 places (cj-places n)]
+      ;; 2. every digit, with its place's marker where the digit is not 0
+      ;; EVERY TOKEN CARRIES ITS PLACE, and the ones place's marker is
+      ;; refused in ONE spot below rather than encoded away here. Two
+      ;; mutations survived the first pass because it was said twice --
+      ;; pushing -1 for the ones place AND refusing markers below 1 -- so
+      ;; either could be broken while the other still gave the right answer.
+      (let [^:mut ^I32 i 0]
+        (while (< i places)
+          (do (let [^I32 power (- places (+ i 1))]
+                (do (cells-push scratch (cj-digit-of n power))
+                    (cells-push scratch power)))
+              (set i (+ i 1)))))
+      ;; 3. the informal styles drop the DIGIT of a leading ten, not its
+      ;;    marker -- which is the whole of why 11 is 十一
+      (if (== (cj-informal style) 1)
+        (if (>= n 10)
+          (if (<= n 19)
+            (cells-set scratch 0 -1))))
+      ;; 4. trailing zeros go, and a run of them becomes one
+      (let [^:mut ^I32 end places
+            ^:mut ^I32 going 1]
+        (while (== going 1)
+          (do (set going 0)
+              (if (> end 0)
+                (if (== (cells-at scratch (* (- end 1) 2)) 0)
+                  (do (set end (- end 1))
+                      (set going 1))))))
+        ;; 5. and the digits become characters
+        (let [^:mut ^I32 zeroed 0
+              ^:mut ^I32 k 0]
+          (while (< k end)
+            (do (let [^I32 d (cells-at scratch (* k 2))
+                      ^I32 mk (cells-at scratch (+ (* k 2) 1))]
+                  (if (== d 0)
+                    (if (== zeroed 0)
+                      (do (cells-push out (cj-digit style 0))
+                          (set zeroed 1)))
+                    ;; A NON-ZERO DIGIT ENDS A RUN OF ZEROS. Within the
+                    ;; range this style is defined over that line can never
+                    ;; matter -- a four-digit number cannot hold two
+                    ;; separate runs of zeros each followed by something,
+                    ;; since its first digit is never zero -- and a
+                    ;; mutation survived to prove it. It stays because
+                    ;; §7.1.3 says implementations MAY support a larger
+                    ;; range, and at five digits 10101 needs it.
+                    (do (set zeroed 0)
+                        (if (>= d 1)
+                          (cells-push out (cj-digit style d)))
+                        ;; `The ones digit has no marker` -- step 2's last
+                        ;; sentence, and the only place it is said.
+                        (if (>= mk 1)
+                          (cells-push out (cj-marker style mk))))))
+                (set k (+ k 1))))))
+      (return 1))))
+
+;; ------------------------------------------------------------- the probe
+
+(defn ^:pub ^I32 probe [^:mut ^Cells scratch ^:mut ^Cells out]
+  (comment "Through the identity gate: all four styles over the values")
+  (comment "that make the five steps differ -- zero, the informal teens,")
+  (comment "the round hundreds and thousands whose trailing zeros go, and")
+  (comment "the numbers with a hole in the middle whose zeros collapse --")
+  (comment "and both signs of each.")
+  (let [^:mut ^I32 acc 2301
+        ^:mut ^I32 style 0]
+    (while (<= style 3)
+      (do (let [^:mut ^I32 v -20]
+            (while (<= v 130)
+              (do (set acc (+ (* acc 31) (+ (cj-format style v scratch out)
+                                            1)))
+                  (let [^I32 n (cells-len out)
+                        ^:mut ^I32 i 0]
+                    (while (< i n)
+                      (do (set acc (+ (* acc 31) (+ (cells-at out i) 1)))
+                          (set i (+ i 1)))))
+                  (set v (+ v 1)))))
+          ;; and the shapes that only appear further up
+          (let [^:mut ^I32 k 0]
+            (while (< k 12)
+              (do (let [^I32 ch (cd-cjk-at 0 k 0)]
+                    (set acc (+ (* acc 31) (+ ch 1))))
+                  (set k (+ k 1)))))
+          (let [^:mut ^I32 big 0]
+            (while (<= big 10001)
+              (do (set acc (+ (* acc 31)
+                              (+ (cj-format style big scratch out) 1)))
+                  (let [^I32 n (cells-len out)
+                        ^:mut ^I32 i 0]
+                    (while (< i n)
+                      (do (set acc (+ (* acc 31) (+ (cells-at out i) 1)))
+                          (set i (+ i 1)))))
+                  (set big (+ big 101)))))
+          (set acc (+ (* acc 31) (+ (cj-negative style) 1)))
+          (set acc (+ (* acc 31) (+ (cj-informal style) 1)))
+          (set acc (+ (* acc 31) (+ (cj-marker style 1) 1)))
+          (set acc (+ (* acc 31) (+ (cj-marker style 2) 1)))
+          (set acc (+ (* acc 31) (+ (cj-marker style 3) 1)))
+          (set acc (+ (* acc 31) (+ (cj-digit style 7) 1)))
+          (set style (+ style 1))))
+    (set acc (+ (* acc 31) (+ (cj-places 1) 1)))
+    (set acc (+ (* acc 31) (+ (cj-places 10) 1)))
+    (set acc (+ (* acc 31) (+ (cj-places 100) 1)))
+    (set acc (+ (* acc 31) (+ (cj-places 1000) 1)))
+    (set acc (+ (* acc 31) (+ (cj-places 9999) 1)))
+    (set acc (+ (* acc 31) (+ (cj-simp-informal) 1)))
+    (set acc (+ (* acc 31) (+ (cj-simp-formal) 1)))
+    (set acc (+ (* acc 31) (+ (cj-trad-informal) 1)))
+    (set acc (+ (* acc 31) (+ (cj-trad-formal) 1)))
+    (return acc)))

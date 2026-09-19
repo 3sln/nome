@@ -20,6 +20,27 @@
   (:require [nome.lang :refer [I32]]
             [kin.lang :refer [defdata]]))
 
+;; simp-informal, simp-formal, trad-informal, trad-formal: digits 0-9, then the tens, hundreds and thousands markers and the negative sign
+(defdata ^:pub cd-cjk
+  :emitter kin.lang/flat-array
+  :stride 4
+  :data [38646 38646 38646 38646
+         19968 22777 19968 22777
+         20108 36144 20108 36019
+         19977 21441 19977 21443
+         22235 32902 22235 32902
+         20116 20237 20116 20237
+         20845 38470 20845 38520
+         19971 26578 19971 26578
+         20843 25420 20843 25420
+         20061 29590 20061 29590
+         21313 25342 21313 25342
+         30334 20336 30334 20336
+         21315 20191 21315 20191
+         36127 36127 36000 36000]
+  :accessors {^I32 cd-cjk-count [^I32 ignored]
+              ^I32 cd-cjk-at [^I32 ignored ^I32 row ^I32 field]})
+
 ;; every symbol's code points, end to end
 (defdata ^:pub cd-points
   :emitter kin.lang/flat-array
