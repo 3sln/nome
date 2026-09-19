@@ -140,6 +140,9 @@
   inflate {:doc "DEFLATE decompression, RFC 1951"
            :task (apply shell "kin/scripts/inflate" (concat *command-line-args* ["" ""]))}
 
+  raster {:doc "A polygon into coverage: the scanline rasteriser"
+          :task (apply shell "kin/scripts/raster" (concat *command-line-args* ["" ""]))}
+
   automin {:doc "A flex item's automatic minimum size, 4.5"
            :task (apply shell "kin/scripts/automin" (concat *command-line-args* ["" ""]))}
 

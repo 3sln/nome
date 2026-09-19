@@ -10,7 +10,8 @@
   What belongs here is what is nome's: the tags, and in time the layout forms
   and the host linkage. The test for whether something belongs is whether
   another kin project would want it."
-  (:require [kin]))
+  (:require [kin]
+            [kin.lang :as kl]))
 
 ;; ---------------------------------------------------------------- the tags
 ;;
@@ -155,7 +156,41 @@
           'Bool Bool 'Str Str 'Blob Blob 'Sink Sink 'Cells Cells
           'LayoutUnit LayoutUnit}
    :names {}
-   :forms {}
+   ;; ---------------------------------------------------------- the casts
+   ;;
+   ;; TWO FORMS, AND THEY ARE nome'S RATHER THAN kin'S because a cast is
+   ;; the one arithmetic thing the four targets spell four ways. Everything
+   ;; else in `kin.lang` is generic over the tags -- `(* a b)` is `a * b`
+   ;; everywhere and the TYPES decide what it means -- but widening has no
+   ;; such spelling, so it needs a template per target and a template per
+   ;; target is what a vocabulary is for.
+   ;;
+   ;; WHY A 32-BIT ENGINE NEEDS 64 BITS AT ALL. SPEC 7 carries layout in
+   ;; integers because four languages agree exactly on integer arithmetic
+   ;; and do not agree on floats, and `I32` has been enough for every
+   ;; module so far. It stops being enough where an intermediate is the
+   ;; SQUARE of a coordinate: a rasteriser's edge intersection is
+   ;; `x0 + (y - y0) * (x1 - x0) / (y1 - y0)`, whose product needs twice
+   ;; the bits of its operands however small the answer is. Bounding the
+   ;; coordinates instead would bound the page, which is not a trade a
+   ;; print engine can make.
+   ;;
+   ;; NARROWING TRUNCATES AND IS NOT CHECKED. Rust's `as`, Go's
+   ;; conversion, Java's and C#'s casts all keep the low bits, and C#'s
+   ;; default `unchecked` context is what makes its cast agree with the
+   ;; other three rather than throwing. A caller that needs to know
+   ;; whether a value fits must ask before narrowing; this says nothing
+   ;; about it, which is the only behaviour all four share.
+   :forms {'i64 (kl/call {:rust "({0} as i64)"
+                          :go "int64({0})"
+                          :java "((long) {0})"
+                          :csharp "((long) {0})"}
+                         {:tag I64})
+           'i32 (kl/call {:rust "({0} as i32)"
+                          :go "int32({0})"
+                          :java "((int) {0})"
+                          :csharp "((int) {0})"}
+                         {:tag I32})}
    ;; AN UNANNOTATED INTEGER LITERAL IS AN `I32`. Said here rather than
    ;; assumed, because `kin.lang` ships no default tag and a source that
    ;; wrote `0` would otherwise have nothing to infer a local's type from.

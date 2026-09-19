@@ -1,0 +1,128 @@
+# The corpus for `bb raster`. A polygon, a pixel row, and the coverage of
+# each pixel in it.
+#
+#     # a name
+#     poly <rule> <x> <y> <x> <y> ...    a closed polygon, in SUBPIXELS
+#     row <py> <left> <width>            which pixel row and which pixels
+#     -> <coverage> ...                  0 to 255, one per pixel
+#
+# `<rule>` is nonzero or evenodd. A coordinate is in 1/256 of a pixel, so
+# 256 is the pixel boundary and 128 is halfway across a pixel. The polygon
+# closes itself: the last point joins the first.
+
+# A PIXEL-ALIGNED RECTANGLE IS EXACT. Three pixels wide and one tall, from
+# the top-left corner of pixel 0 -- every pixel it covers is covered wholly
+poly nonzero 0 0 768 0 768 256 0 256
+row 0 0 5
+-> 255 255 255 0 0
+
+# and the row below it is empty, the rectangle ending exactly at the
+# boundary rather than a subpixel past it
+row 1 0 5
+-> 0 0 0 0 0
+
+# HALF A PIXEL HORIZONTALLY IS HALF THE COVERAGE, because within a sample
+# row the span is measured exactly
+poly nonzero 128 0 384 0 384 256 128 256
+row 0 0 3
+-> 127 127 0
+
+# HALF A PIXEL VERTICALLY IS TWO SAMPLE ROWS OF FOUR. The rectangle covers
+# the top half of the pixel row, and two of the four sample centres -- 32
+# and 96 -- fall inside it
+poly nonzero 0 0 512 0 512 128 0 128
+row 0 0 3
+-> 127 127 0
+
+# A QUARTER OF A PIXEL VERTICALLY REACHES ONE SAMPLE ROW, the one at 32
+poly nonzero 0 0 256 0 256 64 0 64
+row 0 0 2
+-> 63 0
+
+# and an eighth of a pixel still reaches it, because the sample is at the
+# CENTRE of its quarter rather than at the top -- 32 is inside 0..32? no,
+# 32 is not below 32, so an eighth of a pixel covers nothing at all. The
+# first sample row a shape can reach starts above 32
+poly nonzero 0 0 256 0 256 32 0 32
+row 0 0 2
+-> 0 0
+
+# A TRIANGLE'S HYPOTENUSE IS WHAT ANTI-ALIASING IS FOR: the coverage falls
+# off across the row rather than stepping
+poly nonzero 0 0 1024 0 0 256
+row 0 0 5
+-> 223 159 95 31 0
+
+# A PLAIN RECTANGLE, for the three that follow to be read against
+poly nonzero 0 0 1280 0 1280 256 0 256
+row 0 0 5
+-> 255 255 255 255 255
+
+# A SECOND RING WOUND THE OTHER WAY IS A HOLE. It covers pixel 2 exactly,
+# and it spans half the pixel row vertically -- from 64 to 192 -- so two of
+# the four sample rows miss it and pixel 2 keeps half its coverage
+poly nonzero 0 0 1280 0 1280 256 0 256
+ring 512 64 512 192 768 192 768 64
+row 0 0 5
+-> 255 255 127 255 255
+
+# AND UNDER `evenodd` THE WINDING DOES NOT MATTER: a second ring is a hole
+# whichever way it goes round, because two crossings is an even number
+poly evenodd 0 0 1280 0 1280 256 0 256
+ring 512 64 768 64 768 192 512 192
+row 0 0 5
+-> 255 255 127 255 255
+
+# WHICH IS WHERE THE TWO RULES PART. The same ring wound the SAME way as
+# the outer one: `nonzero` adds the windings and fills it in
+poly nonzero 0 0 1280 0 1280 256 0 256
+ring 512 64 768 64 768 192 512 192
+row 0 0 5
+-> 255 255 255 255 255
+
+# A SHAPE ENTIRELY OUTSIDE THE WINDOW CONTRIBUTES NOTHING, and asking for a
+# row it does not reach is not an error
+poly nonzero 2560 0 2816 0 2816 256 2560 256
+row 0 0 4
+-> 0 0 0 0
+
+# and a shape that straddles the left edge is clipped rather than wrapped
+poly nonzero -512 0 256 0 256 256 -512 256
+row 0 0 3
+-> 255 0 0
+
+# A HORIZONTAL EDGE CROSSES NO SAMPLE LINE, so a degenerate polygon with no
+# height covers nothing
+poly nonzero 0 0 1024 0 1024 0 0 0
+row 0 0 4
+-> 0 0 0 0
+
+# A VERTEX EXACTLY ON A SAMPLE LINE is where the half-open crossing test
+# earns its keep. These edges begin at y=32 and end at y=224, the first and
+# last sample rows of pixel row 0: an edge owns the lines from its lower y
+# up to BUT NOT INCLUDING its higher one, so the row at 224 is not covered
+# and the coverage is three quarters
+poly nonzero 0 32 512 32 512 224 0 224
+row 0 0 3
+-> 191 191 0
+
+# AND ONE RING CANNOT SHOW THE WHOLE OF IT. A closed test would keep the
+# crossing at 224 for the DOWNWARD edge only -- the upward one fails a
+# different comparison -- so a single rectangle gains one unpaired crossing
+# at its right-hand edge, and a span that begins after the last crossing is
+# no span at all. It takes a SECOND ring further right for the spurious
+# crossing to land in the middle, where it opens a span that should not be
+# there: the short ring ends exactly at 224 and the tall one carries on, so
+# a closed test fills the gap between them
+poly nonzero 0 32 256 32 256 224 0 224
+ring 512 32 1280 32 1280 352 512 352
+row 0 0 5
+-> 191 0 255 255 255
+
+# AND THE DENOMINATOR IS 1024 AND NOT 1023. This shape covers pixel 0
+# wholly in the first three sample rows and all but one subpixel in the
+# fourth, which accumulates 1023 of 1024 -- the one value where dividing by
+# the wrong one of the two changes the answer
+poly nonzero 0 0 256 0 256 192 255 192 255 256 0 256
+row 0 0 2
+-> 254 0
