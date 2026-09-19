@@ -146,6 +146,9 @@
   displaylist {:doc "The display list: the backend contract, SPEC 2.3"
                :task (apply shell "kin/scripts/displaylist" (concat *command-line-args* ["" ""]))}
 
+  pdfwrite {:doc "PDF objects and file structure, ISO 32000-1 7.3 and 7.5"
+            :task (apply shell "kin/scripts/pdfwrite" (concat *command-line-args* ["" ""]))}
+
   automin {:doc "A flex item's automatic minimum size, 4.5"
            :task (apply shell "kin/scripts/automin" (concat *command-line-args* ["" ""]))}
 

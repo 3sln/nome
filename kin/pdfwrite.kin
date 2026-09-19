@@ -1,0 +1,558 @@
+;; P5.3: the PDF object model and the bytes it becomes.
+;;
+;; ISO 32000-1 (PDF 1.7) §7.3 and §7.5, the relevant pages extracted to
+;; `test/pdf/iso32000-extract.txt` by `kin/scripts/pdfspec.py`. The
+;; specification is itself a PDF, which is the one format this project cannot
+;; read as text without help, so the sections the writer answers to are
+;; extracted rather than vendored whole -- 756 pages to quote twenty would
+;; make the quotation unfindable.
+;;
+;; THIS WRITES BYTES AND NOTHING ELSE. It has no idea what a page is. The
+;; display list (P5.14) is what a writer consumes and a later item turns one
+;; into a page tree; this is the layer under that, and it is separate because
+;; the file format's rules are exact while the document model's are a matter
+;; of taste.
+;;
+;; THE CROSS-REFERENCE TABLE IS THE ONLY PART OF A PDF WITH A FIXED FORMAT,
+;; which the specification says outright and which decides the shape of
+;; everything here:
+;;
+;;   Each entry shall be exactly 20 BYTES long, including the end-of-line
+;;   marker. ... nnnnnnnnnn ggggg n eol ... The byte offset ... shall be a
+;;   10-digit number, PADDED WITH LEADING ZEROS if necessary ... The
+;;   generation number shall be a 5-digit number, also padded ... Thus, the
+;;   overall length of the entry shall always be exactly 20 bytes.
+;;
+;; So the writer has to know where every object started, to the byte, and a
+;; writer that buffered its objects and counted afterwards would be counting
+;; something it had already changed. Offsets are recorded AS THE BYTES ARE
+;; WRITTEN, which is why the output is one growing run and not a tree of
+;; pieces.
+;;
+;; AND OBJECT ZERO IS ALWAYS FREE, with a generation of 65535: `the first
+;; entry in the table (object number 0) shall always be free and shall have a
+;; generation number of 65,535; it is shall be the head of the linked list of
+;; free objects`. A table that started at object one would be twenty bytes
+;; short and every offset after it would be read from the wrong place.
+(ns nome.pdfwrite
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.port :refer [cells-len cells-at cells-push cells-drop
+                               cells-set]]
+            [kin.lang :refer [defn return let set while if comment do
+                              + - * < > <= >= == != quot rem]]))
+
+(defn ^:pub ^I32 pw-free-generation []
+  (comment "`A generation number of 65,535`, which object zero always has")
+  (comment "and which marks an entry that shall never be reused.")
+  (return 65535))
+
+(defn ^I32 pw-put [^:mut ^Cells out ^I32 b]
+  (cells-push out b)
+  (return 0))
+
+(defn ^I32 pw-eol [^:mut ^Cells out]
+  (comment "A line ending. The specification allows CR, LF or CRLF")
+  (comment "everywhere but the cross-reference entries, where it allows")
+  (comment "`SP CR, SP LF, or CR LF` and nothing else. One spelling")
+  (comment "everywhere is simpler to read and is what a byte-identical")
+  (comment "output across four languages needs (SPEC §7).")
+  (pw-put out 10)
+  (return 0))
+
+(defn ^:pub ^I32 pw-digits [^I32 v]
+  (comment "How many decimal digits a non-negative number takes. Zero")
+  (comment "takes one, which a loop that divided until nothing was left")
+  (comment "would make none.")
+  (let [^:mut ^I32 n 1
+        ^:mut ^I32 rest (quot v 10)]
+    (while (> rest 0)
+      (do (set n (+ n 1))
+          (set rest (quot rest 10))))
+    (return n)))
+
+(defn ^I32 pw-number [^:mut ^Cells out ^I32 v ^I32 width]
+  (comment "A non-negative integer, padded with leading zeros to `width`")
+  (comment "-- or to its own length when `width` is zero, which is every")
+  (comment "use but the cross-reference table's.")
+  (let [^I32 have (pw-digits v)
+        ^:mut ^I32 pad (- width (pw-digits v))]
+    (while (> pad 0)
+      (do (pw-put out 48)
+          (set pad (- pad 1))))
+    (let [^:mut ^I32 place 1
+          ^:mut ^I32 left (- have 1)]
+      (while (> left 0)
+        (do (set place (* place 10))
+            (set left (- left 1))))
+      (while (> place 0)
+        (do (pw-put out (+ 48 (rem (quot v place) 10)))
+            (set place (quot place 10))))))
+  (return 0))
+
+(defn ^:pub ^I32 pw-int [^:mut ^Cells out ^I32 v]
+  (comment "An integer object. §7.3.3: `an integer shall be written as one")
+  (comment "or more decimal digits optionally preceded by a sign`.")
+  (if (< v 0)
+    (do (pw-put out 45)
+        (pw-number out (- 0 v) 0)
+        (return 0)))
+  (pw-number out v 0)
+  (return 0))
+
+;; --------------------------------------------------------------- strings
+
+(defn ^I32 pw-octal [^:mut ^Cells out ^I32 b]
+  (comment "`\\ddd character code ddd (octal)` -- and always THREE digits,")
+  (comment "because `three octal digits shall be used, with leading zeros")
+  (comment "as needed, IF THE NEXT CHARACTER OF THE STRING IS ALSO A")
+  (comment "DIGIT`. Writing three every time obeys that without having to")
+  (comment "look ahead, and the specification's own example warns what")
+  (comment "looking ahead is for: `(\\0053)` is two characters and")
+  (comment "`(\\053)` is one.")
+  (pw-put out 92)
+  (pw-put out (+ 48 (quot b 64)))
+  (pw-put out (+ 48 (rem (quot b 8) 8)))
+  (pw-put out (+ 48 (rem b 8)))
+  (return 0))
+
+(defn ^:pub ^I32 pw-string [^:mut ^Cells out ^Cells bytes]
+  (comment "§7.3.4.2: a literal string, `an arbitrary number of characters")
+  (comment "enclosed in parentheses`, with the three that cannot appear")
+  (comment "raw escaped -- `unbalanced parentheses ... and the backslash`.")
+  (comment "")
+  (comment "BALANCED PARENTHESES NEED NO TREATMENT and this escapes them")
+  (comment "anyway. The specification permits both; escaping every one is")
+  (comment "the reading that needs no counting, and a writer that counted")
+  (comment "would have to be right about nesting in bytes it did not")
+  (comment "produce.")
+  (comment "")
+  (comment "Everything outside the printable range goes out as an octal")
+  (comment "escape, so the body of a PDF stays text however binary the")
+  (comment "document is -- which is what keeps a string from ending a line")
+  (comment "or a file transfer from mangling one.")
+  (pw-put out 40)
+  (let [^I32 n (cells-len bytes)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (let [^I32 b (cells-at bytes i)]
+            (if (== b 40)
+              (do (pw-put out 92) (pw-put out 40)))
+            (if (== b 41)
+              (do (pw-put out 92) (pw-put out 41)))
+            (if (== b 92)
+              (do (pw-put out 92) (pw-put out 92)))
+            (if (!= b 40)
+              (if (!= b 41)
+                (if (!= b 92)
+                  (do (if (< b 32)
+                        (pw-octal out b))
+                      (if (> b 126)
+                        (pw-octal out b))
+                      (if (>= b 32)
+                        (if (<= b 126)
+                          (pw-put out b))))))))
+          (set i (+ i 1)))))
+  (pw-put out 41)
+  (return 0))
+
+(defn ^I32 pw-hex-digit [^I32 v]
+  (if (< v 10)
+    (return (+ 48 v)))
+  (return (+ 65 (- v 10))))
+
+(defn ^:pub ^I32 pw-hex-string [^:mut ^Cells out ^Cells bytes]
+  (comment "§7.3.4.3: `strings may also be written in hexadecimal form ...")
+  (comment "enclosed within angle brackets`. Two digits a byte, so no")
+  (comment "odd-digit case arises -- the specification's rule that `if the")
+  (comment "final digit is missing ... it shall be assumed to be 0` is a")
+  (comment "READER'S rule, and a writer that needed it would be writing")
+  (comment "half a byte.")
+  (pw-put out 60)
+  (let [^I32 n (cells-len bytes)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (let [^I32 b (cells-at bytes i)]
+            (pw-put out (pw-hex-digit (quot b 16)))
+            (pw-put out (pw-hex-digit (rem b 16))))
+          (set i (+ i 1)))))
+  (pw-put out 62)
+  (return 0))
+
+(defn ^I32 pw-regular [^I32 b]
+  (comment "A regular character, in the sense §7.2 gives the word: not")
+  (comment "white space and not a delimiter. The delimiters are")
+  (comment "`( ) < > [ ] { } / %`.")
+  (if (<= b 32) (return 0))
+  (if (>= b 127) (return 0))
+  (if (== b 40) (return 0))
+  (if (== b 41) (return 0))
+  (if (== b 60) (return 0))
+  (if (== b 62) (return 0))
+  (if (== b 91) (return 0))
+  (if (== b 93) (return 0))
+  (if (== b 123) (return 0))
+  (if (== b 125) (return 0))
+  (if (== b 47) (return 0))
+  (if (== b 37) (return 0))
+  (return 1))
+
+(defn ^:pub ^I32 pw-name [^:mut ^Cells out ^Cells bytes]
+  (comment "§7.3.5: `a SOLIDUS (2Fh) (/) shall be used to introduce a")
+  (comment "name`, and then three rules:")
+  (comment "")
+  (comment "  a) A NUMBER SIGN (23h) (#) in a name SHALL be written by")
+  (comment "     using its 2-digit hexadecimal code (23), preceded by the")
+  (comment "     NUMBER SIGN.")
+  (comment "  b) Any character ... that is a REGULAR character (other than")
+  (comment "     NUMBER SIGN) shall be written AS ITSELF or by using its")
+  (comment "     2-digit hexadecimal code ...")
+  (comment "  c) Any character that is NOT a regular character shall be")
+  (comment "     written using its 2-digit hexadecimal code ... ONLY.")
+  (comment "")
+  (comment "THE THREE ARE NOT THE SAME KIND OF RULE. (a) and (c) are")
+  (comment "requirements and (b) is a choice, which the specification")
+  (comment "notes: `there is not a unique encoding of names into the PDF")
+  (comment "file because regular characters may be coded in either of two")
+  (comment "ways`. Writing a regular character as itself is the choice")
+  (comment "taken here, because SPEC §7 wants one spelling and the")
+  (comment "shortest is the one a reader recognises.")
+  (pw-put out 47)
+  (let [^I32 n (cells-len bytes)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (let [^I32 b (cells-at bytes i)]
+            (if (== b 35)
+              (do (pw-put out 35) (pw-put out 50) (pw-put out 51)))
+            (if (!= b 35)
+              (do (if (== (pw-regular b) 1)
+                    (pw-put out b))
+                  (if (== (pw-regular b) 0)
+                    (do (pw-put out 35)
+                        (pw-put out (pw-hex-digit (quot b 16)))
+                        (pw-put out (pw-hex-digit (rem b 16))))))))
+          (set i (+ i 1)))))
+  (return 0))
+
+;; ------------------------------------------------------- the file itself
+;;
+;; The xref arena is TWO CELLS AN OBJECT: whether it is in use, and where it
+;; starts. Object zero is there from the beginning and is always free, so
+;; the arena's index IS the object number and nothing has to be adjusted.
+
+(defn ^:pub ^I32 pw-objects [^Cells xref]
+  (return (quot (cells-len xref) 2)))
+
+(defn ^:pub ^I32 pw-in-use [^Cells xref ^I32 n]
+  (return (cells-at xref (* n 2))))
+
+(defn ^:pub ^I32 pw-offset [^Cells xref ^I32 n]
+  (return (cells-at xref (+ (* n 2) 1))))
+
+(defn ^:pub ^I32 pw-begin [^:mut ^Cells out ^:mut ^Cells xref]
+  (comment "§7.5.2: `the first line of a PDF file shall be a header")
+  (comment "consisting of the 5 characters %PDF- followed by a version")
+  (comment "number of the form 1.N`.")
+  (comment "")
+  (comment "AND THEN FOUR HIGH BYTES, which is not decoration: `if a PDF")
+  (comment "file contains binary data, as most do, the header line SHALL")
+  (comment "be immediately followed by a comment line containing at least")
+  (comment "four binary characters -- that is, characters whose codes are")
+  (comment "128 or greater. This ensures proper behaviour of file transfer")
+  (comment "applications that inspect data near the beginning of a file to")
+  (comment "determine whether to treat the file's contents as text or as")
+  (comment "binary.`")
+  (cells-drop out 0)
+  (cells-drop xref 0)
+  (pw-put out 37) (pw-put out 80) (pw-put out 68) (pw-put out 70)
+  (pw-put out 45) (pw-put out 49) (pw-put out 46) (pw-put out 55)
+  (pw-eol out)
+  (pw-put out 37)
+  (pw-put out 226) (pw-put out 227) (pw-put out 207) (pw-put out 211)
+  (pw-eol out)
+  (comment "Object zero, free, so that the arena's index is the object")
+  (comment "number for every object after it.")
+  (cells-push xref 0)
+  (cells-push xref 0)
+  (return 0))
+
+(defn ^:pub ^I32 pw-open [^:mut ^Cells out ^:mut ^Cells xref]
+  (comment "Start an indirect object and answer its number. §7.3.10: `the")
+  (comment "definition of an indirect object ... shall consist of its")
+  (comment "object number and generation number (separated by white")
+  (comment "space), followed by the value ... bracketed between the")
+  (comment "keywords obj and endobj.`")
+  (comment "")
+  (comment "THE OFFSET IS TAKEN NOW, before a byte of the object is")
+  (comment "written, because that is what the table means: `the byte")
+  (comment "offset of that object within the body of the file`, counted")
+  (comment "`from the beginning of the file to the beginning of the")
+  (comment "object`.")
+  (let [^I32 n (pw-objects xref)]
+    (cells-push xref 1)
+    (cells-push xref (cells-len out))
+    (pw-number out n 0)
+    (pw-put out 32)
+    (pw-put out 48)
+    (pw-put out 32)
+    (pw-put out 111) (pw-put out 98) (pw-put out 106)
+    (pw-eol out)
+    (return n)))
+
+(defn ^:pub ^I32 pw-close [^:mut ^Cells out]
+  (pw-eol out)
+  (pw-put out 101) (pw-put out 110) (pw-put out 100)
+  (pw-put out 111) (pw-put out 98) (pw-put out 106)
+  (pw-eol out)
+  (return 0))
+
+(defn ^:pub ^I32 pw-ref [^:mut ^Cells out ^I32 n]
+  (comment "`12 0 R` -- an indirect reference is the object number, the")
+  (comment "generation number, and the keyword R, `with white space")
+  (comment "separating each part`.")
+  (pw-number out n 0)
+  (pw-put out 32)
+  (pw-put out 48)
+  (pw-put out 32)
+  (pw-put out 82)
+  (return 0))
+
+(defn ^I32 pw-entry [^:mut ^Cells out ^I32 offset ^I32 gen ^I32 used]
+  (comment "One cross-reference entry, EXACTLY TWENTY BYTES: ten digits of")
+  (comment "offset, a space, five of generation, a space, the keyword, and")
+  (comment "a two-character end of line. The specification allows `SP CR,")
+  (comment "SP LF, or CR LF` for that ending; a space and a line feed is")
+  (comment "taken, so every line in the file ends the same way.")
+  (pw-number out offset 10)
+  (pw-put out 32)
+  (pw-number out gen 5)
+  (pw-put out 32)
+  (if (== used 1)
+    (pw-put out 110)
+    (pw-put out 102))
+  (pw-put out 32)
+  (pw-put out 10)
+  (return 0))
+
+(defn ^:pub ^I32 pw-dict-open [^:mut ^Cells out]
+  (pw-put out 60) (pw-put out 60)
+  (return 0))
+
+(defn ^:pub ^I32 pw-dict-close [^:mut ^Cells out]
+  (pw-put out 62) (pw-put out 62)
+  (return 0))
+
+(defn ^:pub ^I32 pw-array-open [^:mut ^Cells out]
+  (pw-put out 91)
+  (return 0))
+
+(defn ^:pub ^I32 pw-array-close [^:mut ^Cells out]
+  (pw-put out 93)
+  (return 0))
+
+(defn ^:pub ^I32 pw-space [^:mut ^Cells out]
+  (pw-put out 32)
+  (return 0))
+
+(defn ^:pub ^I32 pw-line [^:mut ^Cells out]
+  (pw-eol out)
+  (return 0))
+
+(defn ^:pub ^I32 pw-stream [^:mut ^Cells out ^Cells bytes]
+  (comment "§7.3.8: `a stream shall consist of a dictionary followed by")
+  (comment "zero or more bytes bracketed between the keywords stream")
+  (comment "(followed by newline) and endstream`. The caller writes the")
+  (comment "dictionary -- it is the caller who knows what filters and what")
+  (comment "subtype the stream has -- and this writes the brackets and the")
+  (comment "bytes.")
+  (comment "")
+  (comment "THE NEWLINE AFTER `stream` IS NOT OPTIONAL AND NOT ANY")
+  (comment "NEWLINE: it `shall be followed by an end-of-line marker")
+  (comment "consisting of either a CARRIAGE RETURN and a LINE FEED or")
+  (comment "just a LINE FEED, and NOT BY A CARRIAGE RETURN ALONE`. The")
+  (comment "specification explains why in a note, and the reason is that")
+  (comment "the format would otherwise be ambiguous: a lone carriage")
+  (comment "return could not be told from a carriage return that was the")
+  (comment "stream's own first byte.")
+  (comment "")
+  (comment "AND /Length COUNTS FROM AFTER THAT NEWLINE `to the last byte")
+  (comment "just before the keyword endstream` -- with `an additional EOL")
+  (comment "marker, preceding endstream, that is NOT INCLUDED in the count")
+  (comment "and is not logically part of the stream data`. So the newline")
+  (comment "this writes before `endstream` is outside the length, which is")
+  (comment "the one off-by-one the format invites.")
+  (pw-put out 115) (pw-put out 116) (pw-put out 114) (pw-put out 101)
+  (pw-put out 97) (pw-put out 109)
+  (pw-put out 10)
+  (let [^I32 n (cells-len bytes)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (pw-put out (cells-at bytes i))
+          (set i (+ i 1)))))
+  (pw-put out 10)
+  (pw-put out 101) (pw-put out 110) (pw-put out 100)
+  (pw-put out 115) (pw-put out 116) (pw-put out 114) (pw-put out 101)
+  (pw-put out 97) (pw-put out 109)
+  (return 0))
+
+(defn ^:pub ^I32 pw-xref [^:mut ^Cells out ^Cells xref]
+  (comment "§7.5.4. `Each cross-reference section shall begin with a line")
+  (comment "containing the keyword xref`, then a subsection line of `the")
+  (comment "object number of the first object in this subsection and the")
+  (comment "number of entries`, then the entries.")
+  (comment "")
+  (comment "ONE SUBSECTION, because `for a file that has never been")
+  (comment "incrementally updated, the cross-reference section shall")
+  (comment "contain only one subsection, whose object numbering begins at")
+  (comment "0` -- and nothing here writes an incremental update. Answers")
+  (comment "the offset of the `xref` keyword, which the trailer needs.")
+  (let [^I32 here (cells-len out)
+        ^I32 n (pw-objects xref)]
+    (pw-put out 120) (pw-put out 114) (pw-put out 101) (pw-put out 102)
+    (pw-eol out)
+    (pw-number out 0 0)
+    (pw-put out 32)
+    (pw-number out n 0)
+    (pw-eol out)
+    (let [^:mut ^I32 i 0]
+      (while (< i n)
+        (do (if (== (pw-in-use xref i) 1)
+              (pw-entry out (pw-offset xref i) 0 1)
+              (pw-entry out 0 (pw-free-generation) 0))
+            (set i (+ i 1)))))
+    (return here)))
+
+(defn ^:pub ^I32 pw-trailer [^:mut ^Cells out ^Cells xref ^I32 root
+                             ^I32 at]
+  (comment "§7.5.5. `The last line of the file shall contain only the")
+  (comment "end-of-file marker, %%EOF. The two preceding lines shall")
+  (comment "contain, one per line and in order, the keyword startxref and")
+  (comment "the byte offset ... to the beginning of the xref keyword`.")
+  (comment "")
+  (comment "`/Size` is `the total number of entries in the file's")
+  (comment "cross-reference table`, which counts object zero -- so it is")
+  (comment "one more than the number of objects the document has, and a")
+  (comment "writer that reported the objects it wrote would be one short.")
+  (pw-put out 116) (pw-put out 114) (pw-put out 97) (pw-put out 105)
+  (pw-put out 108) (pw-put out 101) (pw-put out 114)
+  (pw-eol out)
+  (pw-put out 60) (pw-put out 60)
+  (pw-put out 32)
+  (pw-put out 47) (pw-put out 83) (pw-put out 105) (pw-put out 122)
+  (pw-put out 101)
+  (pw-put out 32)
+  (pw-number out (pw-objects xref) 0)
+  (pw-put out 32)
+  (pw-put out 47) (pw-put out 82) (pw-put out 111) (pw-put out 111)
+  (pw-put out 116)
+  (pw-put out 32)
+  (pw-ref out root)
+  (pw-put out 32)
+  (pw-put out 62) (pw-put out 62)
+  (pw-eol out)
+  (pw-put out 115) (pw-put out 116) (pw-put out 97) (pw-put out 114)
+  (pw-put out 116) (pw-put out 120) (pw-put out 114) (pw-put out 101)
+  (pw-put out 102)
+  (pw-eol out)
+  (pw-number out at 0)
+  (pw-eol out)
+  (pw-put out 37) (pw-put out 37) (pw-put out 69) (pw-put out 79)
+  (pw-put out 70)
+  (pw-eol out)
+  (return 0))
+
+;; ------------------------------------------------------------- the probe
+
+(defn ^I32 pw-ascii [^:mut ^Cells buf ^I32 a ^I32 b ^I32 c ^I32 d]
+  (cells-drop buf 0)
+  (cells-push buf a) (cells-push buf b)
+  (cells-push buf c) (cells-push buf d)
+  (return 0))
+
+(defn ^:pub ^I32 probe [^:mut ^Cells out ^:mut ^Cells xref ^:mut ^Cells buf]
+  (comment "Through the identity gate: a whole small file -- a header, a")
+  (comment "stream, three dictionaries, a cross-reference table and a")
+  (comment "trailer -- plus every escape the string and name writers can")
+  (comment "produce. The accumulator is over the BYTES, so any of the four")
+  (comment "targets writing a different file says so here.")
+  (let [^:mut ^I32 acc 4093]
+    (pw-begin out xref)
+    (comment "An object whose stream holds the bytes that need escaping.")
+    (let [^I32 one (pw-open out xref)]
+      (pw-dict-open out)
+      (pw-space out)
+      (pw-ascii buf 76 101 110 103)
+      (pw-name out buf)
+      (pw-space out)
+      (pw-int out 4)
+      (pw-space out)
+      (pw-dict-close out)
+      (pw-line out)
+      (pw-ascii buf 65 66 67 68)
+      (pw-stream out buf)
+      (pw-close out)
+      (comment "A dictionary that refers to it.")
+      (let [^I32 two (pw-open out xref)]
+        (pw-dict-open out)
+        (pw-ascii buf 84 121 112 101)
+        (pw-name out buf)
+        (pw-space out)
+        (pw-ascii buf 80 97 103 101)
+        (pw-name out buf)
+        (pw-space out)
+        (pw-ref out one)
+        (pw-space out)
+        (pw-dict-close out)
+        (pw-close out)
+        (let [^I32 at (pw-xref out xref)]
+          (pw-trailer out xref two at)
+          (set acc (+ (* acc 31) (+ at 1)))))
+      (set acc (+ (* acc 31) (+ one 1))))
+    (let [^I32 n (cells-len out)
+          ^:mut ^I32 i 0]
+      (while (< i n)
+        (do (set acc (+ (* acc 31) (+ (cells-at out i) 1)))
+            (set i (+ i 1)))))
+    (set acc (+ (* acc 31) (+ (pw-objects xref) 1)))
+    (comment "Then the escapes, over every byte a string or a name can")
+    (comment "hold -- which is where the two writers differ most and")
+    (comment "where four languages would differ if they were going to.")
+    (let [^:mut ^I32 b 0]
+      (while (< b 256)
+        (do (cells-drop buf 0)
+            (cells-push buf b)
+            (cells-drop out 0)
+            (pw-string out buf)
+            (let [^I32 m (cells-len out)
+                  ^:mut ^I32 k 0]
+              (while (< k m)
+                (do (set acc (+ (* acc 31) (+ (cells-at out k) 1)))
+                    (set k (+ k 1)))))
+            (cells-drop out 0)
+            (pw-name out buf)
+            (let [^I32 q (cells-len out)
+                  ^:mut ^I32 j 0]
+              (while (< j q)
+                (do (set acc (+ (* acc 31) (+ (cells-at out j) 1)))
+                    (set j (+ j 1)))))
+            (cells-drop out 0)
+            (pw-hex-string out buf)
+            (let [^I32 z (cells-len out)
+                  ^:mut ^I32 y 0]
+              (while (< y z)
+                (do (set acc (+ (* acc 31) (+ (cells-at out y) 1)))
+                    (set y (+ y 1)))))
+            (set b (+ b 1)))))
+    (comment "And the numbers, including the widths the table needs.")
+    (let [^:mut ^I32 v 0]
+      (while (< v 12)
+        (do (cells-drop out 0)
+            (pw-int out (- (* v v v) 500))
+            (let [^I32 w (cells-len out)
+                  ^:mut ^I32 u 0]
+              (while (< u w)
+                (do (set acc (+ (* acc 31) (+ (cells-at out u) 1)))
+                    (set u (+ u 1)))))
+            (set acc (+ (* acc 31) (+ (pw-digits (* v v v)) 1)))
+            (set v (+ v 1)))))
+    (set acc (+ (* acc 31) (+ (pw-free-generation) 1)))
+    (return acc)))
