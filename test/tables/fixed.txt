@@ -1,0 +1,130 @@
+# Fixed table layout, CSS 2.1 17.5.2.1, worked by hand against the vendored
+# specification in this directory.
+#
+#   avail  <width> <border-spacing>
+#   col    auto | <width>            one a column, in order
+#   cell   <from> <span> auto|<width>      A CELL IN THE FIRST ROW ONLY
+#   ->     <column widths>
+#   width  <the table's own width>
+
+# a column element's width is the column's width
+avail 300 0
+col 100
+col auto
+col auto
+-> 100 100 100
+width 300
+
+# the first row decides what the column elements did not
+avail 300 0
+col auto
+col auto
+col auto
+cell 0 1 120
+-> 120 90 90
+width 300
+
+# a spanning cell is divided over the columns it spans
+avail 300 0
+col auto
+col auto
+col auto
+cell 0 2 150
+-> 75 75 150
+width 300
+
+# a spanning cell only fills what the column elements left
+avail 300 0
+col 100
+col auto
+col auto
+cell 0 2 150
+-> 100 50 150
+width 300
+
+# a spanning cell covers the spacing between its columns as well
+avail 320 5
+col auto
+col auto
+col auto
+cell 0 2 155
+-> 75 75 150
+width 320
+
+# a table wider than its columns spreads the extra over them
+avail 300 0
+col 50
+col 50
+col 50
+-> 100 100 100
+width 300
+
+# columns wider than the table overflow it rather than shrinking
+avail 200 0
+col 150
+col 150
+-> 150 150
+width 300
+
+# a remainder that will not divide goes to the first column
+avail 100 0
+col auto
+col auto
+col auto
+-> 34 33 33
+width 100
+
+# a cell narrower than what is already fixed leaves nothing
+avail 300 0
+col 200
+col auto
+cell 0 2 150
+-> 250 50
+width 300
+
+# border spacing is counted between the columns and at both ends
+avail 350 10
+col auto
+col auto
+col auto
+-> 104 103 103
+width 350
+
+# a cell spanning past the last column divides over the ones there are
+avail 300 0
+col auto
+col auto
+cell 1 3 80
+-> 220 80
+width 300
+
+# a later cell sees what an earlier one decided
+avail 300 0
+col auto
+col auto
+col auto
+cell 0 2 100
+cell 1 2 200
+-> 68 66 166
+width 300
+
+# one column takes the whole table
+avail 250 0
+col auto
+-> 250
+width 250
+
+# a table with no room gives columns with no width
+avail 0 0
+col auto
+col auto
+-> 0 0
+width 0
+
+# the remainder goes to the first AUTOMATIC column, not the first column
+avail 101 0
+col 10
+col auto
+col auto
+-> 10 46 45
+width 101

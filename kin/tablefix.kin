@@ -1,0 +1,223 @@
+;; P4.5a: fixed table layout -- the columns decided before the content is.
+;;
+;; CSS 2.1 §17.5.2.1, vendored at `test/tables/css2-tables.html`. The whole
+;; point of `table-layout: fixed` is in its first sentence:
+;;
+;;   With this (fast) algorithm, the horizontal layout of the table does not
+;;   depend on the contents of the cells; it only depends on the table's
+;;   width, the width of the columns, and borders or cell spacing.
+;;
+;; SO THE FIRST ROW DECIDES AND THE REST OF THE TABLE FOLLOWS. A renderer can
+;; start laying out as soon as the first row has arrived, which is what the
+;; algorithm is for; and a cell in a later row that is wider than its column
+;; overflows rather than widening it.
+;;
+;; THREE SOURCES IN ORDER, and the order is the algorithm: a column element's
+;; own width, then a first-row cell's width divided over the columns it spans,
+;; then an equal share of what is left for everything still automatic.
+;;
+;; WHAT THE SPECIFICATION LEAVES OPEN, and this module therefore states: how
+;; a spanning cell's width is divided when some of its columns are already
+;; fixed, and how the extra is distributed when the table is wider than its
+;; columns. Both are `divided over the columns` with no more detail, and both
+;; are equal shares here.
+(ns nome.tablefix
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.port :refer [cells-len cells-at cells-push cells-drop
+                               cells-set]]
+            [kin.lang :refer [defn return let set while if comment do
+                              + - * < > <= >= == != quot]]))
+
+(defn ^:pub ^I32 tf-auto [] (return -1))
+
+;; A cell row is THREE CELLS: the column it starts in, how many it spans, and
+;; its specified width or `auto`. Only the FIRST ROW's cells are here -- the
+;; others cannot affect a column and are not worth carrying.
+
+(defn ^:pub ^I32 tf-cell-count [^Cells cells]
+  (return (quot (cells-len cells) 3)))
+
+(defn ^:pub ^I32 tf-cell-column [^Cells cells ^I32 i]
+  (return (cells-at cells (* i 3))))
+
+(defn ^:pub ^I32 tf-cell-span [^Cells cells ^I32 i]
+  (return (cells-at cells (+ (* i 3) 1))))
+
+(defn ^:pub ^I32 tf-cell-width [^Cells cells ^I32 i]
+  (return (cells-at cells (+ (* i 3) 2))))
+
+(defn ^I32 tf-assigned [^Cells out ^I32 n]
+  (let [^:mut ^I32 sum 0
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (if (!= (cells-at out i) (tf-auto))
+            (set sum (+ sum (cells-at out i))))
+          (set i (+ i 1))))
+    (return sum)))
+
+(defn ^I32 tf-still-auto [^Cells out ^I32 n]
+  (let [^:mut ^I32 count 0
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (if (== (cells-at out i) (tf-auto))
+            (set count (+ count 1)))
+          (set i (+ i 1))))
+    (return count)))
+
+(defn ^:pub ^I32 tf-layout [^Cells cols ^Cells cells ^I32 avail ^I32 spacing
+                            ^:mut ^Cells out]
+  (comment "The width of every column, written into `out`.")
+  (comment "")
+  (comment "`cols` is one cell a column -- the column element's width, or")
+  (comment "`auto`. `spacing` is the border spacing BETWEEN and around the")
+  (comment "columns, counted once per gap and once at each end, which is")
+  (comment "what `minus borders or cell spacing` means for a table in the")
+  (comment "separated border model.")
+  (let [^I32 n (cells-len cols)
+        ^I32 gaps (* spacing (+ n 1))
+        ^I32 room (- avail gaps)]
+    (cells-drop out 0)
+    ;; 1. a column element's own width
+    (let [^:mut ^I32 i 0]
+      (while (< i n)
+        (do (cells-push out (cells-at cols i))
+            (set i (+ i 1)))))
+    ;; 2. A CELL IN THE FIRST ROW, divided over the columns it spans.
+    ;;
+    ;;    `If that cell has a width other than auto, the width is divided
+    ;;    over the columns it spans` -- and no more than that is said, so
+    ;;    three things are decided here and not there.
+    ;;
+    ;;    FIRST, A SPANNING CELL COVERS THE SPACING BETWEEN ITS COLUMNS AS
+    ;;    WELL AS THE COLUMNS, so that spacing comes off its width before
+    ;;    anything is divided; otherwise a cell asking for 150 across two
+    ;;    columns would end up 150 plus a gap wide.
+    ;;
+    ;;    SECOND, A COLUMN ELEMENT HAS ALREADY SPOKEN, so its width comes off
+    ;;    too and only the columns still automatic divide what is left. A
+    ;;    cell of 150 over a fixed 100 and an automatic column makes the
+    ;;    second one 50, not another 150.
+    ;;
+    ;;    THIRD, WHAT IS LEFT IS DIVIDED EQUALLY, the remainder going to the
+    ;;    first of them, and a cell narrower than what is already fixed
+    ;;    leaves nothing rather than going negative.
+    (let [^I32 m (tf-cell-count cells)
+          ^:mut ^I32 c 0]
+      (while (< c m)
+        (do (let [^I32 want (tf-cell-width cells c)]
+              (if (!= want (tf-auto))
+                (let [^I32 from (tf-cell-column cells c)
+                      ^I32 span (tf-cell-span cells c)
+                      ^:mut ^I32 free 0
+                      ^:mut ^I32 covered 0
+                      ^:mut ^I32 taken 0
+                      ^:mut ^I32 k 0]
+                  (while (< k span)
+                    (do (if (< (+ from k) n)
+                          (let [^I32 had (cells-at out (+ from k))]
+                            (do (set covered (+ covered 1))
+                                (if (== had (tf-auto))
+                                  (set free (+ free 1))
+                                  (set taken (+ taken had))))))
+                        (set k (+ k 1))))
+                  (if (> free 0)
+                    (let [^I32 inner (* spacing (- covered 1))
+                          ^:mut ^I32 share (- (- want inner) taken)]
+                      (if (< share 0) (set share 0))
+                      (let [^I32 cut (quot share free)
+                            ^I32 rest (- share (* cut free))
+                            ^:mut ^I32 done 0
+                            ^:mut ^I32 j 0]
+                        (while (< j span)
+                          (do (if (< (+ from j) n)
+                                (if (== (cells-at out (+ from j)) (tf-auto))
+                                  (do (if (== done 0)
+                                        (cells-set out (+ from j) (+ cut rest))
+                                        (cells-set out (+ from j) cut))
+                                      (set done (+ done 1)))))
+                              (set j (+ j 1))))))))))
+            (set c (+ c 1)))))
+    ;; 3. and everything still automatic divides what is left
+    (let [^I32 left (- room (tf-assigned out n))
+          ^I32 autos (tf-still-auto out n)]
+      (if (> autos 0)
+        (let [^:mut ^I32 part 0
+              ^:mut ^I32 odd 0]
+          (if (> left 0)
+            (do (set part (quot left autos))
+                (set odd (- left (* part autos)))))
+          (let [^:mut ^I32 first 0
+                ^:mut ^I32 p 0]
+            (while (< p n)
+              (do (if (== (cells-at out p) (tf-auto))
+                    (do (if (== first 0)
+                          (cells-set out p (+ part odd))
+                          (cells-set out p part))
+                        (set first (+ first 1))))
+                  (set p (+ p 1))))))))
+    ;; 4. IF THE TABLE IS WIDER THAN ITS COLUMNS, THE EXTRA IS SPREAD OVER
+    ;;    THEM. `The width of the table is then the greater of the value of
+    ;;    the width property for the table element and the sum of the column
+    ;;    widths` -- so a table told to be wide with narrow columns grows its
+    ;;    columns rather than leaving a gap at the end.
+    (let [^I32 slack (- room (tf-assigned out n))]
+      (if (> slack 0)
+        (if (> n 0)
+          (let [^I32 bit (quot slack n)
+                ^I32 over (- slack (* bit n))
+                ^:mut ^I32 q 0]
+            (while (< q n)
+              (do (let [^I32 had (cells-at out q)]
+                    (if (== q 0)
+                      (cells-set out q (+ had (+ bit over)))
+                      (cells-set out q (+ had bit))))
+                  (set q (+ q 1))))))))
+    (return (+ (tf-assigned out n) gaps))))
+
+;; ------------------------------------------------------------- the probe
+
+(defn ^:pub ^I32 probe [^:mut ^Cells cols ^:mut ^Cells cells
+                        ^:mut ^Cells out]
+  (comment "Through the identity gate: a three-column table laid out at")
+  (comment "every width from none to plenty, with and without a column")
+  (comment "element, with and without a spanning cell, and with spacing --")
+  (comment "so the overflow, the equal shares, the remainder, the spread")
+  (comment "and the spanning subtraction are all in the fold.")
+  (let [^:mut ^I32 acc 1301
+        ^:mut ^I32 fixed 0]
+    (while (<= fixed 1)
+      (do (let [^:mut ^I32 spanning 0]
+            (while (<= spanning 1)
+              (do (let [^:mut ^I32 avail 0]
+                    (while (<= avail 400)
+                      (do (cells-drop cols 0)
+                          (if (== fixed 1)
+                            (cells-push cols 100)
+                            (cells-push cols (tf-auto)))
+                          (cells-push cols (tf-auto))
+                          (cells-push cols (tf-auto))
+                          (cells-drop cells 0)
+                          (if (== spanning 1)
+                            (do (cells-push cells 0)
+                                (cells-push cells 2)
+                                (cells-push cells 150)))
+                          (set acc (+ (* acc 31)
+                                      (+ (tf-layout cols cells avail
+                                                    (* fixed 5) out)
+                                         1)))
+                          (let [^I32 n (cells-len out)
+                                ^:mut ^I32 i 0]
+                            (while (< i n)
+                              (do (set acc (+ (* acc 31)
+                                              (+ (cells-at out i) 1)))
+                                  (set i (+ i 1)))))
+                          (set avail (+ avail 37)))))
+                  (set spanning (+ spanning 1)))))
+          (set fixed (+ fixed 1))))
+    (set acc (+ (* acc 31) (+ (tf-auto) 1)))
+    (set acc (+ (* acc 31) (+ (tf-cell-count cells) 1)))
+    (if (> (tf-cell-count cells) 0)
+      (do (set acc (+ (* acc 31) (+ (tf-cell-column cells 0) 1)))
+          (set acc (+ (* acc 31) (+ (tf-cell-span cells 0) 1)))
+          (set acc (+ (* acc 31) (+ (tf-cell-width cells 0) 1)))))
+    (return acc)))
