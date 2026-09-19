@@ -113,6 +113,9 @@
   tableborder {:doc "Which border wins where two cells meet, per 17.6.2.1?"
                :task (apply shell "kin/scripts/tableborder" (concat *command-line-args* ["" ""]))}
 
+  flexcross {:doc "The cross axis: how tall a line is and where things sit"
+             :task (apply shell "kin/scripts/flexcross" (concat *command-line-args* ["" ""]))}
+
   automin {:doc "A flex item's automatic minimum size, 4.5"
            :task (apply shell "kin/scripts/automin" (concat *command-line-args* ["" ""]))}
 

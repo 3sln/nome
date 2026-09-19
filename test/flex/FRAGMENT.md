@@ -269,3 +269,114 @@ than a `flex-wrap` value, and the reversal is the cross axis's business.
 line has no such gap. The break value propagates outward instead, which is
 `nome.linefrag`'s job — so the two modules agree about a case neither of them
 handles alone.
+
+---
+
+# The cross axis
+
+css-flexbox-1 §9.4 and §9.6, `bb flexcross`. §9.7 decides how a line's items
+share the **main** axis; this is the other one, and it is three questions
+rather than one loop: how big is the line, how big is each item in it, and
+where does everything sit.
+
+## A line can be taller than its tallest item
+
+> Collect all the flex items whose inline-axis is parallel to the main-axis,
+> whose `align-self` is `baseline`, and whose cross-axis margins are both
+> non-auto. Find the largest of the distances between each item's baseline
+> and its hypothetical outer **cross-start** edge, and the largest of the
+> distances between each item's baseline and its hypothetical outer
+> **cross-end** edge, and **sum these two values**.
+
+The baseline group is measured from the baseline **outward**, in both
+directions, and the two largest distances are added. So a line holding one
+item 20 tall with its baseline in the middle and another 20 tall with its
+baseline at the top is **30** tall, not 20 — because the two baselines have
+to meet. That is the case a reader does not expect and the corpus leads with
+it.
+
+Everything else is measured whole, and the line is the larger of those two
+numbers **and zero**. The zero is not defensive: negative margins make
+negative outer cross sizes possible, and a line is a region of the page. It
+is spelled as the running maximum's **starting value**, which is what taking
+a maximum with zero is; a clamp afterwards as well would be one rule written
+twice, and a mutation removing the clamp survived to say so.
+
+## An auto cross margin takes an item out of the baseline group
+
+The collection rule has three conditions and the third is the one that gets
+missed: **both cross-axis margins non-auto**. An auto margin in the cross
+axis is going to absorb whatever is left over (§9.6 step 1), so the item
+cannot also be pinned to a shared baseline — it would be asking for two
+positions at once.
+
+The same condition appears again in §9.6 step 2: items are aligned per
+`align-self` **only if neither cross-axis margin is auto**.
+
+## Stretching has three conditions
+
+> If a flex item has `align-self: stretch`, **its computed cross size
+> property is `auto`**, and **neither of its cross-axis margins are auto**,
+> the used outer cross size is the used cross size of its flex line, clamped
+> according to the item's used min and max cross sizes.
+
+`align-self: stretch` on an item whose cross size is a length stretches
+nothing — the author said how tall it is. And where the clamps cross, the
+**minimum wins**, because a minimum is applied last: a minimum of 60 under a
+maximum of 25 gives 60.
+
+## Equal amounts that add up exactly
+
+> …increase the cross size of each flex line **by equal amounts** such that
+> the sum of their cross sizes **exactly equals** the flex container's inner
+> cross size.
+
+Integers cannot do both: three lines sharing ten units get four, three and
+three. The remainder goes to the first lines, so the sum is exact and the
+amounts differ by at most one — "equal" as closely as a whole number allows
+(SPEC §7). The gate checks the sum lands exactly, for every count and every
+container size.
+
+## Half a share at each end
+
+`space-between` puts nothing at the ends and divides the rest between the
+gaps. `space-around` gives every line an equal share and puts **half** of one
+at each end — so the outer gaps are half the inner ones, which is the
+difference between the two values and the thing a reader most often gets
+backwards.
+
+A single line makes `space-between` start-aligned, because there is no gap to
+put the space in; `space-around` **centres** it, because its one share still
+has two halves.
+
+The offsets are **cumulative** — how much space has been inserted before a
+line, not the size of one gap — because per-gap amounts do not divide evenly
+and the ends have to land exactly. Reading the running total off a single
+division puts the truncation where it cannot accumulate.
+
+## What the mutations said
+
+Two of sixteen mutations survived, and they are not the same kind of
+survivor. Each is a rule already implied by something else, but the *reason*
+it is implied differs, and that is what decides whether the line stays.
+
+**The zero floor is gone.** The running maximum starts at zero and the
+baseline distances are non-negative, so the result cannot be negative before
+the clamp ever runs. The clamp restated, four lines later and in the same
+function, what the initialiser had already said. Two statements of one rule
+in one function is one too many, so the clamp went and the initialiser
+carries a comment naming it as §9.4's "and zero".
+
+**The definite-size guard stays.** Removing `if the flex container has a
+definite cross size` from the stretch rule also survives, because `ca-none`
+is −1 and so makes the slack negative, which the `slack <= 0` test below
+already refuses. But that is a fact about the **sentinel's sign**, not about
+the specification: a sentinel chosen as a large positive number would turn
+the coincidence into a bug, and nothing in the stretch rule would have
+changed. The guard states a different fact from the one that happens to
+cover it, so it keeps its own line and a comment saying why a mutation
+survives there.
+
+The distinction is worth stating once, because it recurs: delete a survivor
+when the covering statement says the **same thing**, keep it when the
+covering statement says a **different thing** that currently agrees.

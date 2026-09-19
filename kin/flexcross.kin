@@ -1,0 +1,370 @@
+;; P4.1: the cross axis -- how tall a flex line is, how tall its items are,
+;; and where everything sits across it.
+;;
+;; css-flexbox-1 §9.4 and §9.6, vendored at `test/flex/css-flexbox-1.html`.
+;; §9.7 decides how the items share the MAIN axis (`nome.flexline`); this is
+;; the other one, and it is three questions rather than one loop.
+;;
+;;   1. how big is the line  (§9.4 step 8)
+;;   2. how big is each item in it  (§9.4 step 11)
+;;   3. and where do the items and the lines sit  (§9.6)
+;;
+;; A LINE'S CROSS SIZE IS TWO MEASUREMENTS AND A MAXIMUM, not one. The items
+;; aligned to a BASELINE are measured from the baseline outward -- the
+;; largest distance above it and the largest distance below it, SUMMED --
+;; while everything else is measured whole. A line holding one item 20 tall
+;; with its baseline in the middle and another 20 tall with its baseline at
+;; the top is 30 tall, not 20, because the two baselines have to meet.
+;;
+;; AND THE LARGEST OF THOSE TWO NUMBERS AND ZERO. The zero is not
+;; defensive: a line of items with negative outer cross sizes -- which
+;; negative margins allow -- would otherwise be negative, and a line is a
+;; region of the page.
+(ns nome.flexcross
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.port :refer [cells-len cells-at cells-push cells-drop]]
+            [kin.lang :refer [defn return let set while if comment do
+                              + - * < > <= >= == != quot]]))
+
+;; The `align-self` values, in the order css-flexbox-1 §4.2 lists them. The
+;; cross-axis ones only: `auto` is resolved against the parent's
+;; `align-items` before this module sees anything.
+(defn ^:pub ^I32 ca-flex-start [] (return 0))
+(defn ^:pub ^I32 ca-flex-end [] (return 1))
+(defn ^:pub ^I32 ca-center [] (return 2))
+(defn ^:pub ^I32 ca-baseline [] (return 3))
+(defn ^:pub ^I32 ca-stretch [] (return 4))
+
+;; And the two `align-content` adds, which distribute between lines rather
+;; than within one.
+(defn ^:pub ^I32 ca-space-between [] (return 5))
+(defn ^:pub ^I32 ca-space-around [] (return 6))
+
+(defn ^:pub ^I32 ca-none []
+  (comment "A size that is not definite -- a container with no cross size")
+  (comment "of its own, or an item with no minimum or maximum.")
+  (return -1))
+
+;; An item is FOUR CELLS: its outer hypothetical cross size, its `align-self`
+;; value, the distance from its outer cross-start edge to its baseline, and
+;; whether either of its cross-axis margins is `auto`.
+
+(defn ^:pub ^I32 ca-count [^Cells items]
+  (return (quot (cells-len items) 4)))
+
+(defn ^:pub ^I32 ca-outer [^Cells items ^I32 i]
+  (return (cells-at items (* i 4))))
+
+(defn ^:pub ^I32 ca-align [^Cells items ^I32 i]
+  (return (cells-at items (+ (* i 4) 1))))
+
+(defn ^:pub ^I32 ca-ascent [^Cells items ^I32 i]
+  (return (cells-at items (+ (* i 4) 2))))
+
+(defn ^:pub ^I32 ca-auto-margin [^Cells items ^I32 i]
+  (return (cells-at items (+ (* i 4) 3))))
+
+(defn ^:pub ^I32 ca-baselined [^Cells items ^I32 i]
+  (comment "Is this item in the baseline group?")
+  (comment "")
+  (comment "§9.4 step 8 collects the items `whose inline-axis is parallel")
+  (comment "to the main-axis, whose align-self is baseline, AND WHOSE")
+  (comment "CROSS-AXIS MARGINS ARE BOTH NON-AUTO`. The last condition is")
+  (comment "easy to miss and is the one that matters here: an auto margin")
+  (comment "in the cross axis is going to absorb whatever is left over")
+  (comment "(§9.6 step 1), so the item cannot also be pinned to a shared")
+  (comment "baseline -- it would be asking for two different positions.")
+  (comment "")
+  (comment "The parallel-axis condition is the caller's: an item in an")
+  (comment "orthogonal flow has no baseline to share, and whether the flow")
+  (comment "is orthogonal is `nome.ortho`'s question rather than this")
+  (comment "module's. Such an item arrives with some other `align-self`.")
+  (if (!= (ca-align items i) (ca-baseline))
+    (return 0))
+  (if (== (ca-auto-margin items i) 1)
+    (return 0))
+  (return 1))
+
+(defn ^:pub ^I32 ca-line-cross [^Cells items ^I32 single ^I32 container]
+  (comment "§9.4 step 8: the used cross size of a flex line.")
+  (comment "")
+  (comment "`If the flex container is single-line and has a DEFINITE cross")
+  (comment "size, the cross size of the flex line is the flex container's")
+  (comment "inner cross size` -- so a single line in a container that was")
+  (comment "told how tall to be simply is that tall, whatever is in it.")
+  (comment "")
+  (comment "Otherwise the two measurements: the baseline group, measured")
+  (comment "from the baseline OUTWARD in both directions and summed, and")
+  (comment "everything else measured whole -- then the largest of those two")
+  (comment "and zero.")
+  (if (== single 1)
+    (if (!= container (ca-none))
+      (return container)))
+  (comment "AND `whole` STARTS AT ZERO, which is §9.4's `and zero`. The")
+  (comment "sentence asks for the largest of three numbers and this is the")
+  (comment "third; a separate clamp afterwards would be the same rule")
+  (comment "written twice in one function, and a mutation said so.")
+  (let [^I32 n (ca-count items)
+        ^:mut ^I32 above 0
+        ^:mut ^I32 below 0
+        ^:mut ^I32 whole 0
+        ^:mut ^I32 any 0
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (if (== (ca-baselined items i) 1)
+            (let [^I32 up (ca-ascent items i)
+                  ^I32 down (- (ca-outer items i) (ca-ascent items i))]
+              (do (set any 1)
+                  (if (> up above) (set above up))
+                  (if (> down below) (set below down))))
+            (let [^I32 w (ca-outer items i)]
+              (if (> w whole) (set whole w))))
+          (set i (+ i 1))))
+    (let [^:mut ^I32 best whole]
+      (do (if (== any 1)
+            (if (> (+ above below) best)
+              (set best (+ above below))))
+          (return best)))))
+
+(defn ^:pub ^I32 ca-clamp [^I32 v ^I32 lo ^I32 hi]
+  (comment "A size held between a minimum and a maximum, either of which")
+  (comment "may not be definite. The maximum wins where the two cross,")
+  (comment "which is CSS's usual rule read the other way: a minimum is")
+  (comment "applied last.")
+  (let [^:mut ^I32 out v]
+    (if (!= hi (ca-none))
+      (if (> out hi)
+        (set out hi)))
+    (if (!= lo (ca-none))
+      (if (< out lo)
+        (set out lo)))
+    (return out)))
+
+(defn ^:pub ^I32 ca-item-cross [^Cells items ^I32 i ^I32 line ^I32 lo
+                                ^I32 hi ^I32 cross-auto]
+  (comment "§9.4 step 11: the used cross size of one item.")
+  (comment "")
+  (comment "`If a flex item has align-self: stretch, ITS COMPUTED CROSS")
+  (comment "SIZE PROPERTY IS AUTO, and neither of its cross-axis margins")
+  (comment "are auto, the used outer cross size is the used cross size of")
+  (comment "its flex line, clamped according to the item's used min and max")
+  (comment "cross sizes. Otherwise, the used cross size is the item's")
+  (comment "hypothetical cross size.`")
+  (comment "")
+  (comment "THREE CONDITIONS AND NOT ONE. `align-self: stretch` on an item")
+  (comment "whose cross size is a length stretches nothing -- the author")
+  (comment "said how tall it is -- and an auto margin takes the leftover")
+  (comment "instead (§9.6 step 1). `cross-auto` is whether the computed")
+  (comment "cross size property is `auto`, which only the cascade knows.")
+  (if (!= (ca-align items i) (ca-stretch))
+    (return (ca-outer items i)))
+  (if (!= cross-auto 1)
+    (return (ca-outer items i)))
+  (if (== (ca-auto-margin items i) 1)
+    (return (ca-outer items i)))
+  (return (ca-clamp line lo hi)))
+
+(defn ^:pub ^I32 ca-offset [^Cells items ^I32 i ^I32 line ^I32 used
+                            ^I32 line-ascent]
+  (comment "§9.6 step 2: where an item sits across its line, measured from")
+  (comment "the line's cross-start edge.")
+  (comment "")
+  (comment "`Align all flex items along the cross-axis per align-self, IF")
+  (comment "NEITHER OF THE ITEM'S CROSS-AXIS MARGINS ARE AUTO` -- an auto")
+  (comment "margin has already decided where the item goes, so alignment")
+  (comment "does not get a second say.")
+  (comment "")
+  (comment "`line-ascent` is the largest distance from a baselined item's")
+  (comment "outer cross-start edge to its baseline, which is what the")
+  (comment "baseline group was measured for: aligning to it is what makes")
+  (comment "the baselines meet.")
+  (if (== (ca-auto-margin items i) 1)
+    (return 0))
+  (let [^I32 align (ca-align items i)]
+    (if (== align (ca-flex-end))
+      (return (- line used)))
+    (if (== align (ca-center))
+      (return (quot (- line used) 2)))
+    (if (== align (ca-baseline))
+      (return (- line-ascent (ca-ascent items i))))
+    (return 0)))
+
+(defn ^:pub ^I32 ca-line-ascent [^Cells items]
+  (comment "The largest ascent among the baseline group, which is where")
+  (comment "the shared baseline falls in the line.")
+  (let [^I32 n (ca-count items)
+        ^:mut ^I32 best 0
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (if (== (ca-baselined items i) 1)
+            (if (> (ca-ascent items i) best)
+              (set best (ca-ascent items i))))
+          (set i (+ i 1))))
+    (return best)))
+
+(defn ^:pub ^I32 ca-stretch-lines [^I32 count ^I32 total ^I32 container
+                                   ^I32 align ^I32 which]
+  (comment "§9.4 step 9: how much taller line `which` gets under")
+  (comment "`align-content: stretch`.")
+  (comment "")
+  (comment "`If the flex container has a DEFINITE cross size, align-content")
+  (comment "is stretch, and the sum of the flex lines' cross sizes is LESS")
+  (comment "THAN the flex container's inner cross size, increase the cross")
+  (comment "size of each flex line BY EQUAL AMOUNTS such that the sum of")
+  (comment "their cross sizes exactly equals the flex container's inner")
+  (comment "cross size.`")
+  (comment "")
+  (comment "EQUAL AMOUNTS AND EXACTLY EQUALS, which integers cannot do both")
+  (comment "of: three lines sharing ten units get four, three and three.")
+  (comment "The remainder goes to the first lines, so the sum is exact and")
+  (comment "the amounts differ by at most one -- `equal` as closely as a")
+  (comment "whole number allows (SPEC §7).")
+  (if (!= align (ca-stretch))
+    (return 0))
+  ;; `IF THE FLEX CONTAINER HAS A DEFINITE CROSS SIZE` is its own condition
+  ;; and stays its own line. A mutation removing it survives, because
+  ;; `ca-none` is -1 and so makes the slack negative, which the test below
+  ;; already refuses -- but that is a fact about the SENTINEL'S SIGN and not
+  ;; about the specification. A sentinel chosen differently would turn the
+  ;; coincidence into a bug, and the reader should not have to work out
+  ;; which.
+  (if (== container (ca-none))
+    (return 0))
+  (if (< count 1)
+    (return 0))
+  (let [^I32 slack (- container total)]
+    (if (<= slack 0)
+      (return 0))
+    (let [^I32 each (quot slack count)
+          ^I32 extra (- slack (* each count))]
+      (if (< which extra)
+        (return (+ each 1)))
+      (return each))))
+
+(defn ^:pub ^I32 ca-content-offset [^I32 count ^I32 total ^I32 container
+                                    ^I32 align ^I32 which]
+  (comment "§9.6 step 4: how much SPACE HAS BEEN INSERTED BEFORE line")
+  (comment "`which` -- cumulative, so a caller adds it to the sizes of the")
+  (comment "lines above and has the line's position.")
+  (comment "")
+  (comment "Cumulative rather than per-gap because the per-gap amounts do")
+  (comment "not divide evenly and the ends have to land exactly: three")
+  (comment "lines sharing ten units of space between them get gaps of five")
+  (comment "and five, and asking for `ten divided by two` twice would give")
+  (comment "the same answer only by luck. Reading the running total off a")
+  (comment "single division puts the truncation where it cannot accumulate")
+  (comment "(SPEC §7).")
+  (comment "")
+  (comment "`space-between` puts no space at the ends and divides the rest")
+  (comment "between the gaps; `space-around` gives every line an equal")
+  (comment "share and puts HALF of one at each end -- so the outer gaps are")
+  (comment "half the inner ones, which is what distinguishes the two and")
+  (comment "what a reader most often gets backwards.")
+  (comment "")
+  (comment "A SINGLE LINE MAKES `space-between` START-ALIGNED, because")
+  (comment "there is no gap to put the space in; `space-around` centres it,")
+  (comment "because its one share still has two halves.")
+  (if (== container (ca-none))
+    (return 0))
+  (if (< count 1)
+    (return 0))
+  (let [^I32 slack (- container total)]
+    (if (< slack 0)
+      (return 0))
+    (if (== align (ca-flex-end))
+      (return slack))
+    (if (== align (ca-center))
+      (return (quot slack 2)))
+    (if (== align (ca-space-between))
+      (do (if (<= count 1)
+            (return 0))
+          (return (quot (* slack which) (- count 1)))))
+    (if (== align (ca-space-around))
+      (return (quot (* slack (+ (* which 2) 1)) (* count 2))))
+    (return 0)))
+
+;; ------------------------------------------------------------- the probe
+
+(defn ^:pub ^I32 probe [^:mut ^Cells items]
+  (comment "Through the identity gate: a line of four items carrying every")
+  (comment "`align-self` in turn, with and without a baseline and with and")
+  (comment "without an auto margin, measured as a single line and as one of")
+  (comment "many, against every container cross size from none to more than")
+  (comment "it needs -- and then every `align-content` over every count of")
+  (comment "lines, so the two distributions and their ends are in the fold.")
+  (let [^:mut ^I32 acc 2601
+        ^:mut ^I32 align 0]
+    (while (<= align 4)
+      (do (let [^:mut ^I32 single 0]
+            (while (<= single 1)
+              (do (let [^:mut ^I32 room -1]
+                    (while (<= room 60)
+                      (do (cells-drop items 0)
+                          (cells-push items 20) (cells-push items align)
+                          (cells-push items 10) (cells-push items 0)
+                          (cells-push items 20)
+                          (cells-push items (ca-baseline))
+                          (cells-push items 0) (cells-push items 0)
+                          (cells-push items 30) (cells-push items align)
+                          (cells-push items 5) (cells-push items 1)
+                          (cells-push items -10)
+                          (cells-push items (ca-flex-start))
+                          (cells-push items 0) (cells-push items 0)
+                          (let [^I32 cross (ca-line-cross items single room)
+                                ^I32 asc (ca-line-ascent items)]
+                            (do (set acc (+ (* acc 31) (+ cross 1)))
+                                (set acc (+ (* acc 31) (+ asc 1)))
+                                (let [^:mut ^I32 i 0]
+                                  (while (< i 4)
+                                    (do (let [^I32 used (ca-item-cross
+                                                         items i cross -1 25
+                                                         1)]
+                                          (do (set acc (+ (* acc 31)
+                                                          (+ used 1)))
+                                              (set acc
+                                                   (+ (* acc 31)
+                                                      (+ (ca-offset items i
+                                                                     cross
+                                                                     used asc)
+                                                         2)))))
+                                        (set acc (+ (* acc 31)
+                                                    (+ (ca-baselined items i)
+                                                       1)))
+                                        (set i (+ i 1)))))))
+                          (set room (+ room 13)))))
+                  (set single (+ single 1)))))
+          (set align (+ align 1))))
+    (let [^:mut ^I32 mode 0]
+      (while (<= mode 6)
+        (do (let [^:mut ^I32 count 1]
+              (while (<= count 4)
+                (do (let [^:mut ^I32 room -1]
+                      (while (<= room 70)
+                        (do (let [^:mut ^I32 k 0]
+                              (while (< k count)
+                                (do (set acc (+ (* acc 31)
+                                                (+ (ca-stretch-lines count 20
+                                                                     room mode
+                                                                     k)
+                                                   1)))
+                                    (set acc (+ (* acc 31)
+                                                (+ (ca-content-offset count 20
+                                                                     room mode
+                                                                     k)
+                                                   1)))
+                                    (set k (+ k 1)))))
+                            (set room (+ room 17)))))
+                    (set count (+ count 1)))))
+            (set mode (+ mode 1)))))
+    (set acc (+ (* acc 31) (+ (ca-clamp 50 10 40) 1)))
+    (set acc (+ (* acc 31) (+ (ca-clamp 50 60 40) 1)))
+    (set acc (+ (* acc 31) (+ (ca-clamp 50 -1 -1) 1)))
+    (set acc (+ (* acc 31) (+ (ca-none) 2)))
+    (set acc (+ (* acc 31) (+ (ca-count items) 1)))
+    (set acc (+ (* acc 31) (+ (ca-outer items 0) 1)))
+    (set acc (+ (* acc 31) (+ (ca-align items 1) 1)))
+    (set acc (+ (* acc 31) (+ (ca-ascent items 0) 1)))
+    (set acc (+ (* acc 31) (+ (ca-auto-margin items 2) 1)))
+    (set acc (+ (* acc 31) (+ (ca-space-between) 1)))
+    (set acc (+ (* acc 31) (+ (ca-space-around) 1)))
+    (return acc)))
