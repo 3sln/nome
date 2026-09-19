@@ -1,0 +1,120 @@
+# Columns inside pages: one fragmentation context nested in another.
+# css-multicol-1 8.2 moves the overflowing columns to the next page, and 7.1
+# says that in a fragmented context ONLY THE LAST FRAGMENT IS BALANCED.
+#
+#   page   <columns> auto|balance|balance-all <first page's room> <a page's room>
+#   block  <height> [break]
+#   ->     <start>/<blocks>/<column height>/<columns used> …
+
+# everything fits on one page, and that page is the last one, so it balances
+page 2 balance 100 100
+block 10
+block 10
+block 10
+block 10
+-> 0/4/20/2
+
+# ONLY THE LAST FRAGMENT IS BALANCED: the first page fills to its height,
+# because shortening it would only push content further along
+page 2 balance 20 20
+block 10
+block 10
+block 10
+block 10
+block 10
+block 10
+-> 0/4/20/2 4/2/10/2
+
+# `auto` balances nothing, so even the last page keeps the page's height and
+# leaves its second column empty
+page 2 auto 20 20
+block 10
+block 10
+block 10
+block 10
+block 10
+block 10
+-> 0/4/20/2 4/2/20/1
+
+# `balance` leaves a full fragment at the page height
+page 2 balance 25 25
+block 10
+block 10
+block 10
+block 10
+block 10
+block 10
+-> 0/4/25/2 4/2/10/2
+
+# and `balance-all` shortens it to the least that still holds what the page
+# holds -- shortening it further would move content to the next page, which
+# is a different fragmentation and not a balancing of this one
+page 2 balance-all 25 25
+block 10
+block 10
+block 10
+block 10
+block 10
+block 10
+-> 0/4/20/2 4/2/10/2
+
+# a forced break moves to the next column, not to the next page
+page 2 balance 100 100
+block 10
+block 10 break
+block 10
+-> 0/3/20/2
+
+# but more forced breaks than there are columns do spill onto the next page
+page 2 balance 100 100
+block 10
+block 10 break
+block 10 break
+-> 0/2/100/2 2/1/10/1
+
+# one column is ordinary pagination
+page 1 balance 20 20
+block 10
+block 10
+block 10
+block 10
+block 10
+-> 0/2/20/1 2/2/20/1 4/1/10/1
+
+# A BLOCK TALLER THAN THE PAGE overflows its column rather than making the
+# column taller than the page it is on
+page 2 balance 20 20
+block 50
+block 10
+-> 0/2/20/2
+
+# a container that starts part way down its first page
+page 2 balance 20 40
+block 10
+block 10
+block 10
+block 10
+block 10
+block 10
+-> 0/4/20/2 4/2/10/2
+
+# an empty container is one fragment with one column
+page 2 balance 100 100
+-> 0/0/0/1
+
+# three columns
+page 3 balance 20 20
+block 10
+block 10
+block 10
+block 10
+block 10
+block 10
+block 10
+-> 0/6/20/3 6/1/10/1
+
+# `auto` on a single page leaves the columns at the page's height
+page 3 auto 50 50
+block 10
+block 10
+-> 0/2/50/1

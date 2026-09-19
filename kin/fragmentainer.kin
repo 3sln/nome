@@ -80,6 +80,52 @@
           (set i (+ i 1))))
     (return total)))
 
+(defn ^:pub ^I32 fg-fill-from [^Cells blocks ^I32 from ^I32 first-room
+                               ^I32 next-room ^:mut ^Cells out]
+  (comment "Flow the blocks FROM `from` ONWARD into fragmentainers.")
+  (comment "")
+  (comment "A flow that has already been broken once -- a multi-column")
+  (comment "container continued on the next page -- carries on from where")
+  (comment "it stopped, and the blocks before that are somebody else's")
+  (comment "problem. `fg-fill` is this with `from` of zero.")
+  (comment "")
+  (comment "Three cells each: the block it starts at, how many blocks it")
+  (comment "takes, and how tall those blocks are between them -- which is")
+  (comment "what a caller compares against the room, and what says the")
+  (comment "fragmentainer overflowed.")
+  (comment "")
+  (comment "`first-room` and `next-room` differ because a flow may begin")
+  (comment "part way down its first fragmentainer -- a table half way down")
+  (comment "a page -- and be given whole ones after that. They are the same")
+  (comment "number for a flow that starts at the top, and for columns.")
+  (comment "")
+  (comment "AN EMPTY FLOW IS STILL ONE FRAGMENTAINER. Something that was")
+  (comment "written and has a border, a header or a rule beside it draws")
+  (comment "even with nothing in it; answering `no fragmentainers` would")
+  (comment "lose it.")
+  (cells-drop out 0)
+  (let [^I32 n (fg-block-count blocks)
+        ^:mut ^I32 at from
+        ^:mut ^I32 count 0]
+    (if (>= from n)
+      (do (cells-push out from)
+          (cells-push out 0)
+          (cells-push out 0)
+          (return 1)))
+    (while (< at n)
+      (do (let [^:mut ^I32 room next-room]
+            (do (if (== count 0)
+                  (set room first-room))
+                (let [^:mut ^I32 k (fg-fit blocks at room)]
+                  (do (if (== k 0)
+                        (set k 1))
+                      (cells-push out at)
+                      (cells-push out k)
+                      (cells-push out (fg-span blocks at k))
+                      (set at (+ at k))))))
+          (set count (+ count 1))))
+    (return count)))
+
 (defn ^:pub ^I32 fg-fill [^Cells blocks ^I32 first-room ^I32 next-room
                           ^:mut ^Cells out]
   (comment "Flow the blocks into fragmentainers, into `out`.")
@@ -98,28 +144,7 @@
   (comment "written and has a border, a header or a rule beside it draws")
   (comment "even with nothing in it; answering `no fragmentainers` would")
   (comment "lose it.")
-  (cells-drop out 0)
-  (let [^I32 n (fg-block-count blocks)
-        ^:mut ^I32 at 0
-        ^:mut ^I32 count 0]
-    (if (== n 0)
-      (do (cells-push out 0)
-          (cells-push out 0)
-          (cells-push out 0)
-          (return 1)))
-    (while (< at n)
-      (do (let [^:mut ^I32 room next-room]
-            (do (if (== count 0)
-                  (set room first-room))
-                (let [^:mut ^I32 k (fg-fit blocks at room)]
-                  (do (if (== k 0)
-                        (set k 1))
-                      (cells-push out at)
-                      (cells-push out k)
-                      (cells-push out (fg-span blocks at k))
-                      (set at (+ at k))))))
-          (set count (+ count 1))))
-    (return count)))
+  (return (fg-fill-from blocks 0 first-room next-room out)))
 
 (defn ^:pub ^I32 fg-count [^Cells out]
   (return (quot (cells-len out) 3)))

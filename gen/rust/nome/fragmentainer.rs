@@ -55,8 +55,13 @@ pub fn fg_span(blocks: &mut crate::port::Cells, from: i32, count: i32) -> i32 {
     }
     return total;
 }
-pub fn fg_fill(blocks: &mut crate::port::Cells, first_room: i32, next_room: i32, mut out: &mut crate::port::Cells) -> i32 {
-    // Flow the blocks into fragmentainers, into `out`.
+pub fn fg_fill_from(blocks: &mut crate::port::Cells, from: i32, first_room: i32, next_room: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // Flow the blocks FROM `from` ONWARD into fragmentainers.
+    // 
+    // A flow that has already been broken once -- a multi-column
+    // container continued on the next page -- carries on from where
+    // it stopped, and the blocks before that are somebody else's
+    // problem. `fg-fill` is this with `from` of zero.
     // 
     // Three cells each: the block it starts at, how many blocks it
     // takes, and how tall those blocks are between them -- which is
@@ -74,10 +79,10 @@ pub fn fg_fill(blocks: &mut crate::port::Cells, first_room: i32, next_room: i32,
     // lose it.
     crate::port::cells_drop(out, 0);
     let n: i32 = fg_block_count(blocks);
-    let mut at: i32 = 0;
+    let mut at: i32 = from;
     let mut count: i32 = 0;
-    if n == 0 {
-        crate::port::cells_push(out, 0);
+    if from >= n {
+        crate::port::cells_push(out, from);
         crate::port::cells_push(out, 0);
         crate::port::cells_push(out, 0);
         return 1;
@@ -98,6 +103,25 @@ pub fn fg_fill(blocks: &mut crate::port::Cells, first_room: i32, next_room: i32,
         count += 1;
     }
     return count;
+}
+pub fn fg_fill(blocks: &mut crate::port::Cells, first_room: i32, next_room: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // Flow the blocks into fragmentainers, into `out`.
+    // 
+    // Three cells each: the block it starts at, how many blocks it
+    // takes, and how tall those blocks are between them -- which is
+    // what a caller compares against the room, and what says the
+    // fragmentainer overflowed.
+    // 
+    // `first-room` and `next-room` differ because a flow may begin
+    // part way down its first fragmentainer -- a table half way down
+    // a page -- and be given whole ones after that. They are the same
+    // number for a flow that starts at the top, and for columns.
+    // 
+    // AN EMPTY FLOW IS STILL ONE FRAGMENTAINER. Something that was
+    // written and has a border, a header or a rule beside it draws
+    // even with nothing in it; answering `no fragmentainers` would
+    // lose it.
+    return fg_fill_from(blocks, 0, first_room, next_room, out);
 }
 pub fn fg_count(out: &mut crate::port::Cells) -> i32 {
     return crate::port::cells_len(out) / 3;

@@ -113,6 +113,9 @@
   tableborder {:doc "Which border wins where two cells meet, per 17.6.2.1?"
                :task (apply shell "kin/scripts/tableborder" (concat *command-line-args* ["" ""]))}
 
+  pagecol {:doc "Columns inside pages: one fragmentation context in another"
+           :task (apply shell "kin/scripts/pagecol" (concat *command-line-args* ["" ""]))}
+
   multicol {:doc "How many columns, how wide, and how tall to come out even"
             :task (apply shell "kin/scripts/multicol" (concat *command-line-args* ["" ""]))}
 

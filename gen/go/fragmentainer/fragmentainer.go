@@ -66,8 +66,13 @@ func FgSpan(blocks *port.Cells, from int32, count int32) int32 {
 	return total
 }
 
-func FgFill(blocks *port.Cells, firstRoom int32, nextRoom int32, out *port.Cells) int32 {
-	// Flow the blocks into fragmentainers, into `out`.
+func FgFillFrom(blocks *port.Cells, from int32, firstRoom int32, nextRoom int32, out *port.Cells) int32 {
+	// Flow the blocks FROM `from` ONWARD into fragmentainers.
+	//
+	// A flow that has already been broken once -- a multi-column
+	// container continued on the next page -- carries on from where
+	// it stopped, and the blocks before that are somebody else's
+	// problem. `fg-fill` is this with `from` of zero.
 	//
 	// Three cells each: the block it starts at, how many blocks it
 	// takes, and how tall those blocks are between them -- which is
@@ -85,10 +90,10 @@ func FgFill(blocks *port.Cells, firstRoom int32, nextRoom int32, out *port.Cells
 	// lose it.
 	port.CellsDrop(out, 0)
 	var n int32 = FgBlockCount(blocks)
-	var at int32 = 0
+	var at int32 = from
 	var count int32 = 0
-	if n == 0 {
-		port.CellsPush(out, 0)
+	if from >= n {
+		port.CellsPush(out, from)
 		port.CellsPush(out, 0)
 		port.CellsPush(out, 0)
 		return 1
@@ -109,6 +114,26 @@ func FgFill(blocks *port.Cells, firstRoom int32, nextRoom int32, out *port.Cells
 		count += 1
 	}
 	return count
+}
+
+func FgFill(blocks *port.Cells, firstRoom int32, nextRoom int32, out *port.Cells) int32 {
+	// Flow the blocks into fragmentainers, into `out`.
+	//
+	// Three cells each: the block it starts at, how many blocks it
+	// takes, and how tall those blocks are between them -- which is
+	// what a caller compares against the room, and what says the
+	// fragmentainer overflowed.
+	//
+	// `first-room` and `next-room` differ because a flow may begin
+	// part way down its first fragmentainer -- a table half way down
+	// a page -- and be given whole ones after that. They are the same
+	// number for a flow that starts at the top, and for columns.
+	//
+	// AN EMPTY FLOW IS STILL ONE FRAGMENTAINER. Something that was
+	// written and has a border, a header or a rule beside it draws
+	// even with nothing in it; answering `no fragmentainers` would
+	// lose it.
+	return FgFillFrom(blocks, 0, firstRoom, nextRoom, out)
 }
 
 func FgCount(out *port.Cells) int32 {

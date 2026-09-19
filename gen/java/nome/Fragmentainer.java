@@ -58,8 +58,13 @@ public final class Fragmentainer {
         }
         return total;
     }
-    public static int fgFill(nome.Port.Cells blocks, int firstRoom, int nextRoom, nome.Port.Cells out) {
-        // Flow the blocks into fragmentainers, into `out`.
+    public static int fgFillFrom(nome.Port.Cells blocks, int from, int firstRoom, int nextRoom, nome.Port.Cells out) {
+        // Flow the blocks FROM `from` ONWARD into fragmentainers.
+        // 
+        // A flow that has already been broken once -- a multi-column
+        // container continued on the next page -- carries on from where
+        // it stopped, and the blocks before that are somebody else's
+        // problem. `fg-fill` is this with `from` of zero.
         // 
         // Three cells each: the block it starts at, how many blocks it
         // takes, and how tall those blocks are between them -- which is
@@ -77,10 +82,10 @@ public final class Fragmentainer {
         // lose it.
         nome.Port.cellsDrop(out, 0);
         int n = fgBlockCount(blocks);
-        int at = 0;
+        int at = from;
         int count = 0;
-        if (n == 0) {
-            nome.Port.cellsPush(out, 0);
+        if (from >= n) {
+            nome.Port.cellsPush(out, from);
             nome.Port.cellsPush(out, 0);
             nome.Port.cellsPush(out, 0);
             return 1;
@@ -101,6 +106,25 @@ public final class Fragmentainer {
             count += 1;
         }
         return count;
+    }
+    public static int fgFill(nome.Port.Cells blocks, int firstRoom, int nextRoom, nome.Port.Cells out) {
+        // Flow the blocks into fragmentainers, into `out`.
+        // 
+        // Three cells each: the block it starts at, how many blocks it
+        // takes, and how tall those blocks are between them -- which is
+        // what a caller compares against the room, and what says the
+        // fragmentainer overflowed.
+        // 
+        // `first-room` and `next-room` differ because a flow may begin
+        // part way down its first fragmentainer -- a table half way down
+        // a page -- and be given whole ones after that. They are the same
+        // number for a flow that starts at the top, and for columns.
+        // 
+        // AN EMPTY FLOW IS STILL ONE FRAGMENTAINER. Something that was
+        // written and has a border, a header or a rule beside it draws
+        // even with nothing in it; answering `no fragmentainers` would
+        // lose it.
+        return fgFillFrom(blocks, 0, firstRoom, nextRoom, out);
     }
     public static int fgCount(nome.Port.Cells out) {
         return nome.Port.cellsLen(out) / 3;
