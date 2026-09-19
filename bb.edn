@@ -99,6 +99,8 @@
             :task (apply shell "kin/scripts/flexline" (concat *command-line-args* ["" ""]))}
   gridplace {:doc "Does nome place a grid item where css-grid-2 says?"
              :task (apply shell "kin/scripts/gridplace" (concat *command-line-args* ["" ""]))}
+  gridtrack {:doc "Does nome size a grid's tracks the way css-grid-2 says?"
+             :task (apply shell "kin/scripts/gridtrack" (concat *command-line-args* ["" ""]))}
   script {:doc "Does nome cut text into script runs the way Blink does?"
           :task (apply shell "kin/scripts/script" (concat *command-line-args* ["" ""]))}
   identity {:doc "Do Rust and Go produce byte-identical Documents?"

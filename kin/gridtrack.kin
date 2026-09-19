@@ -1,0 +1,424 @@
+;; P4.3: grid track sizing -- the largest single algorithm in the engine.
+;;
+;; css-grid-2 §12.4 to §12.7, vendored at `test/grid/css-grid-2.html`. The
+;; spike P1.5 answered whether kin could express this shape at all and left a
+;; slice behind: three track kinds, a hard-coded list, no `minmax()`. This is
+;; the algorithm over a track list the caller supplies.
+;;
+;; EVERY TRACK IS A PAIR OF SIZING FUNCTIONS and that is the whole trick to
+;; keeping this small. `minmax(a, b)` is the general form; `auto` is
+;; `minmax(auto, auto)`, `100px` is `minmax(100px, 100px)` and `1fr` is
+;; `minmax(auto, 1fr)`. A reader that special-cases the shorthands writes the
+;; algorithm five times.
+;;
+;; INFINITY IS -1. A growth limit can be infinite -- §12.4 says so for every
+;; intrinsic and flexible maximum -- and an engine with no floats needs a
+;; spelling for it. Every comparison against a growth limit therefore asks
+;; whether it is infinite FIRST, which is tedious and is the price of not
+;; having a number that behaves like one.
+;;
+;; WHAT IS NOT HERE, and none of it changes the shape: items that span several
+;; tracks (§12.5's second half), percentages, `fit-content()`, and the
+;; min-content and max-content CONSTRAINTS a grid is sized under when its own
+;; width is intrinsic. Those are more of the same.
+(ns nome.gridtrack
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.port :refer [cells-len cells-at cells-push cells-drop
+                               cells-set]]
+            [kin.lang :refer [defn return let set while if comment do
+                              + - * < > <= >= == != quot]]))
+
+;; The sizing functions. `flex` is only legal as a maximum, which the caller
+;; enforces -- css-grid's grammar does, and a module that re-checked it would
+;; be answering a question the parser already answered.
+
+(defn ^:pub ^I32 gt-length [] (return 0))
+(defn ^:pub ^I32 gt-auto [] (return 1))
+(defn ^:pub ^I32 gt-min-content [] (return 2))
+(defn ^:pub ^I32 gt-max-content [] (return 3))
+(defn ^:pub ^I32 gt-flex [] (return 4))
+
+(defn ^:pub ^I32 gt-infinite [] (return -1))
+
+;; A track row is FOUR CELLS: the minimum sizing function and its argument,
+;; then the maximum and its argument. An argument is a length for
+;; `gt-length`, a flex factor in THOUSANDTHS for `gt-flex` -- `1fr` is 1000 --
+;; and is ignored otherwise.
+
+(defn ^:pub ^I32 gt-count [^Cells tracks]
+  (return (quot (cells-len tracks) 4)))
+
+(defn ^:pub ^I32 gt-min-kind [^Cells tracks ^I32 i]
+  (return (cells-at tracks (* i 4))))
+
+(defn ^:pub ^I32 gt-min-arg [^Cells tracks ^I32 i]
+  (return (cells-at tracks (+ (* i 4) 1))))
+
+(defn ^:pub ^I32 gt-max-kind [^Cells tracks ^I32 i]
+  (return (cells-at tracks (+ (* i 4) 2))))
+
+(defn ^:pub ^I32 gt-max-arg [^Cells tracks ^I32 i]
+  (return (cells-at tracks (+ (* i 4) 3))))
+
+;; An item row is THREE CELLS: which track it is in, its min-content
+;; contribution and its max-content contribution. Only items wholly inside
+;; one track are here -- §12.5's first half.
+
+(defn ^:pub ^I32 gt-item-count [^Cells items]
+  (return (quot (cells-len items) 3)))
+
+(defn ^:pub ^I32 gt-item-track [^Cells items ^I32 i]
+  (return (cells-at items (* i 3))))
+
+(defn ^:pub ^I32 gt-item-min [^Cells items ^I32 i]
+  (return (cells-at items (+ (* i 3) 1))))
+
+(defn ^:pub ^I32 gt-item-max [^Cells items ^I32 i]
+  (return (cells-at items (+ (* i 3) 2))))
+
+;; The answer is two cells a track: the base size and the growth limit.
+
+(defn ^:pub ^I32 gt-base [^Cells sizes ^I32 i]
+  (return (cells-at sizes (* i 2))))
+
+(defn ^:pub ^I32 gt-limit [^Cells sizes ^I32 i]
+  (return (cells-at sizes (+ (* i 2) 1))))
+
+(defn ^I32 gt-intrinsic [^I32 kind]
+  (comment "Is this an intrinsic sizing function -- one that has to ask the")
+  (comment "content how big it is? `auto`, `min-content` and `max-content`")
+  (comment "are; a length is not; and a flex factor is not intrinsic but is")
+  (comment "not a length either, which is why §12.4 lists it separately and")
+  (comment "then gives it the same infinite growth limit.")
+  (if (== kind (gt-length))
+    (return 0))
+  (if (== kind (gt-flex))
+    (return 0))
+  (return 1))
+
+(defn ^:pub ^I32 gt-init [^Cells tracks ^:mut ^Cells sizes]
+  (comment "§12.4: a base size from the minimum sizing function and a growth")
+  (comment "limit from the maximum, and then -- `in all cases` -- the growth")
+  (comment "limit is raised to the base size if it is below it.")
+  (let [^I32 n (gt-count tracks)
+        ^:mut ^I32 i 0]
+    (cells-drop sizes 0)
+    (while (< i n)
+      (do (let [^I32 mink (gt-min-kind tracks i)
+                ^I32 maxk (gt-max-kind tracks i)
+                ^:mut ^I32 base 0
+                ^:mut ^I32 limit (gt-infinite)]
+            (if (== mink (gt-length))
+              (set base (gt-min-arg tracks i)))
+            (if (== maxk (gt-length))
+              (set limit (gt-max-arg tracks i)))
+            (if (!= limit (gt-infinite))
+              (if (< limit base)
+                (set limit base)))
+            (cells-push sizes base)
+            (cells-push sizes limit))
+          (set i (+ i 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 gt-intrinsic-sizes [^Cells tracks ^Cells items
+                                     ^:mut ^Cells sizes]
+  (comment "§12.5's first half: the items wholly inside one track.")
+  (comment "")
+  (comment "A TRACK'S MINIMUM TAKES THE CONTRIBUTION ITS OWN FUNCTION NAMES.")
+  (comment "`min-content` takes the min-content contribution; `auto` and")
+  (comment "`max-content` take the max-content one -- `remember that")
+  (comment "fit-content() and auto max track sizing functions are treated")
+  (comment "the same as max-content except where explicitly specified")
+  (comment "otherwise`. Reading `auto` as `the smallest thing that fits` is")
+  (comment "the mistake this paragraph exists to prevent.")
+  (let [^I32 n (gt-count tracks)
+        ^I32 m (gt-item-count items)
+        ^:mut ^I32 t 0]
+    (while (< t n)
+      (do (let [^I32 mink (gt-min-kind tracks t)
+                ^I32 maxk (gt-max-kind tracks t)
+                ^:mut ^I32 lo 0
+                ^:mut ^I32 hi 0
+                ^:mut ^I32 k 0]
+            (while (< k m)
+              (do (if (== (gt-item-track items k) t)
+                    (do (let [^I32 small (gt-item-min items k)]
+                          (if (> small lo)
+                            (set lo small)))
+                        (let [^I32 large (gt-item-max items k)]
+                          (if (> large hi)
+                            (set hi large)))))
+                  (set k (+ k 1))))
+            (if (== (gt-intrinsic mink) 1)
+              (let [^:mut ^I32 floor lo]
+                (if (!= mink (gt-min-content))
+                  (set floor hi))
+                (if (> floor (gt-base sizes t))
+                  (cells-set sizes (* t 2) floor))))
+            (if (== (gt-intrinsic maxk) 1)
+              (let [^:mut ^I32 ceiling hi]
+                (if (== maxk (gt-min-content))
+                  (set ceiling lo))
+                (cells-set sizes (+ (* t 2) 1) ceiling)))
+            ;; and §12.4's last sentence again, because a growth limit that
+            ;; was infinite has just become a number
+            (let [^I32 base (gt-base sizes t)
+                  ^I32 limit (gt-limit sizes t)]
+              (if (!= limit (gt-infinite))
+                (if (< limit base)
+                  (cells-set sizes (+ (* t 2) 1) base))))
+            ;; AND THE LAST SENTENCE OF §12.5, WHICH IS EASY TO MISS AND
+            ;; CHANGES EVERYTHING: `if any track still has an infinite growth
+            ;; limit (because, for example, it had no items placed in it or
+            ;; it is a flexible track), set its growth limit to its base
+            ;; size`. Without it, step 6 grows the flexible tracks equally
+            ;; and step 7 has nothing left to do -- a grid of `1fr 3fr` comes
+            ;; out half and half instead of a quarter and three quarters.
+            (let [^I32 settled (gt-base sizes t)]
+              (if (== (gt-limit sizes t) (gt-infinite))
+                (cells-set sizes (+ (* t 2) 1) settled))))
+          (set t (+ t 1)))))
+  (return 0))
+
+(defn ^I32 gt-used [^Cells sizes ^I32 n]
+  (let [^:mut ^I32 sum 0
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (set sum (+ sum (gt-base sizes i)))
+          (set i (+ i 1))))
+    (return sum)))
+
+(defn ^:pub ^I32 gt-maximise [^Cells tracks ^:mut ^Cells sizes ^I32 avail]
+  (comment "§12.6: the free space, distributed EQUALLY to the base sizes --")
+  (comment "not in proportion to anything -- and a track freezes when it")
+  (comment "reaches its growth limit while the others carry on.")
+  (comment "")
+  (comment "Equally is the word the specification uses and it is worth")
+  (comment "noticing: this is not flexbox, and a track with a bigger base")
+  (comment "does not get a bigger share of what is left over.")
+  (let [^I32 n (gt-count tracks)
+        ^:mut ^I32 going 1]
+    (while (== going 1)
+      (do (let [^I32 free (- avail (gt-used sizes n))
+                ^:mut ^I32 growable 0
+                ^:mut ^I32 i 0]
+            (if (<= free 0)
+              (set going 0)
+              (do (while (< i n)
+                    (do (let [^I32 limit (gt-limit sizes i)]
+                          (if (== limit (gt-infinite))
+                            (set growable (+ growable 1))
+                            (if (< (gt-base sizes i) limit)
+                              (set growable (+ growable 1)))))
+                        (set i (+ i 1))))
+                  (if (== growable 0)
+                    (set going 0)
+                    (let [^I32 share (quot free growable)
+                          ^:mut ^I32 moved 0
+                          ^:mut ^I32 k 0]
+                      ;; a share of nothing is a loop that never ends, so the
+                      ;; last few units go one at a time to the first tracks
+                      ;; that can take them
+                      (let [^:mut ^I32 each share]
+                        (if (== each 0)
+                          (set each 1))
+                        (while (< k n)
+                          (do (let [^I32 limit (gt-limit sizes k)
+                                    ^I32 base (gt-base sizes k)
+                                    ^:mut ^I32 room each]
+                                (if (> moved (- free 1))
+                                  (set room 0))
+                                (if (!= limit (gt-infinite))
+                                  (if (> (+ base room) limit)
+                                    (set room (- limit base))))
+                                (if (> room 0)
+                                  (do (cells-set sizes (* k 2) (+ base room))
+                                      (set moved (+ moved room)))))
+                              (set k (+ k 1))))
+                        (if (== moved 0)
+                          (set going 0)))))))))))
+  (return 0))
+
+(defn ^I32 gt-frozen [^I32 mask ^I32 i]
+  (comment "A bit per track, saying which flexible tracks have been found")
+  (comment "to be inflexible after all. A mask rather than an arena because")
+  (comment "`find the size of an fr` restarts, and an arena that survived a")
+  (comment "restart would be a second answer to the same question.")
+  (let [^:mut ^I32 bit 1
+        ^:mut ^I32 k 0]
+    (while (< k i)
+      (do (set bit (* bit 2))
+          (set k (+ k 1))))
+    (if (>= (- mask (* (quot mask (* bit 2)) (* bit 2))) bit)
+      (return 1))
+    (return 0)))
+
+(defn ^I32 gt-freeze [^I32 mask ^I32 i]
+  (if (== (gt-frozen mask i) 1)
+    (return mask))
+  (let [^:mut ^I32 bit 1
+        ^:mut ^I32 k 0]
+    (while (< k i)
+      (do (set bit (* bit 2))
+          (set k (+ k 1))))
+    (return (+ mask bit))))
+
+(defn ^:pub ^I32 gt-fr-size [^Cells tracks ^Cells sizes ^I32 space]
+  (comment "§12.7.1, `find the size of an fr`: the largest an fr can be")
+  (comment "without exceeding the space to fill.")
+  (comment "")
+  (comment "IT IS A LOOP AND NOT A FORMULA, which is the sub-algorithm's")
+  (comment "whole reason for existing: if a flexible track's share comes out")
+  (comment "BELOW its base size, that track is treated as inflexible -- its")
+  (comment "base is already bigger than its share -- and the rest are")
+  (comment "divided again. The spike P1.5 found this and it is the part an")
+  (comment "implementation written from the formula gets wrong.")
+  (comment "")
+  (comment "The answer is in THOUSANDTHS of a unit, because the flex factors")
+  (comment "are: a track of `1fr` takes the answer as it stands and one of")
+  (comment "`0.5fr` takes half of it.")
+  (let [^I32 n (gt-count tracks)
+        ^:mut ^I32 going 1
+        ^:mut ^I32 answer 0
+        ^:mut ^I32 inflexible 0]
+    (while (== going 1)
+      (do (let [^:mut ^I32 leftover space
+                ^:mut ^I32 factors 0
+                ^:mut ^I32 i 0]
+            (while (< i n)
+              (do (let [^I32 flexible (gt-max-kind tracks i)]
+                    (if (== flexible (gt-flex))
+                      (if (== (gt-frozen inflexible i) 1)
+                        (set leftover (- leftover (gt-base sizes i)))
+                        (set factors (+ factors (gt-max-arg tracks i))))
+                      (set leftover (- leftover (gt-base sizes i)))))
+                  (set i (+ i 1))))
+            (if (< factors 1000)
+              (set factors 1000))
+            (if (< leftover 0)
+              (set leftover 0))
+            (let [^I32 hypothetical (quot (* leftover 1000) factors)
+                  ^:mut ^I32 restart 0
+                  ^:mut ^I32 k 0]
+              (while (< k n)
+                (do (if (== (gt-max-kind tracks k) (gt-flex))
+                      (if (== (gt-frozen inflexible k) 0)
+                        (if (< (quot (* hypothetical (gt-max-arg tracks k))
+                                     1000)
+                               (gt-base sizes k))
+                          (do (set inflexible (gt-freeze inflexible k))
+                              (set restart 1)))))
+                    (set k (+ k 1))))
+              (set answer hypothetical)
+              (if (== restart 0)
+                (set going 0))))))
+    (return answer)))
+
+(defn ^:pub ^I32 gt-expand [^Cells tracks ^:mut ^Cells sizes ^I32 avail]
+  (comment "§12.7: every flexible track takes its share of an fr, and never")
+  (comment "less than the base size it already had.")
+  (let [^I32 n (gt-count tracks)
+        ^I32 fr (gt-fr-size tracks sizes avail)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (if (== (gt-max-kind tracks i) (gt-flex))
+            (let [^I32 want (quot (* fr (gt-max-arg tracks i)) 1000)]
+              (if (> want (gt-base sizes i))
+                (cells-set sizes (* i 2) want))))
+          (set i (+ i 1))))
+    (return fr)))
+
+(defn ^:pub ^I32 gt-stretch [^Cells tracks ^:mut ^Cells sizes ^I32 avail]
+  (comment "§12.8: `when the content-distribution property of the grid")
+  (comment "container is normal or stretch in this axis, this step expands")
+  (comment "tracks that have an auto MAX track sizing function by dividing")
+  (comment "any remaining positive, definite free space equally amongst")
+  (comment "them`.")
+  (comment "")
+  (comment "EQUALLY MEANS EQUAL SHARES AND NOT EQUAL SIZES. Two auto tracks")
+  (comment "holding content of 30 and 50 in a container of 600 come out at")
+  (comment "240 and 260, not at 250 each -- the free space is divided, not")
+  (comment "the container. A corpus written from the second reading is how")
+  (comment "this comment came to exist.")
+  (comment "")
+  (comment "`normal` is the initial value of `align-content` and behaves as")
+  (comment "`stretch` for a grid, so this step is the ordinary case rather")
+  (comment "than the exception, and a caller that never asks for it gets a")
+  (comment "grid whose tracks huddle at the start.")
+  (let [^I32 n (gt-count tracks)
+        ^:mut ^I32 count 0
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (if (== (gt-max-kind tracks i) (gt-auto))
+            (set count (+ count 1)))
+          (set i (+ i 1))))
+    (if (== count 0)
+      (return 0))
+    (let [^I32 free (- avail (gt-used sizes n))]
+      (if (<= free 0)
+        (return 0))
+      (let [^I32 share (quot free count)
+            ^:mut ^I32 k 0]
+        (while (< k n)
+          (do (let [^I32 had (gt-base sizes k)]
+                (if (== (gt-max-kind tracks k) (gt-auto))
+                  (cells-set sizes (* k 2) (+ had share))))
+              (set k (+ k 1)))))))
+  (return 0))
+
+(defn ^:pub ^I32 gt-size [^Cells tracks ^Cells items ^:mut ^Cells sizes
+                          ^I32 avail ^I32 stretch]
+  (comment "The whole of §12.4 to §12.7, in the order the specification puts")
+  (comment "them -- and the order is the algorithm: intrinsic sizes have to")
+  (comment "be resolved before free space means anything, and flexible")
+  (comment "tracks have to be expanded after the others have taken what they")
+  (comment "need rather than before.")
+  (gt-init tracks sizes)
+  (gt-intrinsic-sizes tracks items sizes)
+  (gt-maximise tracks sizes avail)
+  (gt-expand tracks sizes avail)
+  (if (== stretch 1)
+    (gt-stretch tracks sizes avail))
+  (return 0))
+
+;; ------------------------------------------------------------- the probe
+
+(defn ^I32 gt-push [^:mut ^Cells tracks ^I32 mink ^I32 mina ^I32 maxk
+                    ^I32 maxa]
+  (cells-push tracks mink) (cells-push tracks mina)
+  (cells-push tracks maxk) (cells-push tracks maxa)
+  (return 0))
+
+(defn ^:pub ^I32 probe [^:mut ^Cells tracks ^:mut ^Cells items
+                        ^:mut ^Cells sizes]
+  (comment "Through the identity gate: `100px auto 1fr 3fr auto` -- the")
+  (comment "spike P1.5's own track list, whose answer was checked against an")
+  (comment "independent implementation when the spike was written -- sized")
+  (comment "at eleven container widths, with and without the stretch step.")
+  (comment "The narrow ones are where a flexible track's share falls below")
+  (comment "its base and `find the size of an fr` has to restart.")
+  (let [^:mut ^I32 acc 1103
+        ^:mut ^I32 stretch 0]
+    (while (<= stretch 1)
+      (do (let [^:mut ^I32 avail 100]
+            (while (<= avail 1100)
+              (do (cells-drop tracks 0)
+                  (cells-drop items 0)
+                  (gt-push tracks (gt-length) 100 (gt-length) 100)
+                  (gt-push tracks (gt-auto) 0 (gt-auto) 0)
+                  (gt-push tracks (gt-auto) 0 (gt-flex) 1000)
+                  (gt-push tracks (gt-auto) 0 (gt-flex) 3000)
+                  (gt-push tracks (gt-auto) 0 (gt-auto) 0)
+                  (cells-push items 1) (cells-push items 30)
+                  (cells-push items 30)
+                  (cells-push items 4) (cells-push items 50)
+                  (cells-push items 50)
+                  (gt-size tracks items sizes avail stretch)
+                  (let [^:mut ^I32 i 0]
+                    (while (< i 5)
+                      (do (set acc (+ (* acc 31) (+ (gt-base sizes i) 1)))
+                          (set acc (+ (* acc 31) (+ (gt-limit sizes i) 1)))
+                          (set i (+ i 1)))))
+                  (set avail (+ avail 100)))))
+          (set stretch (+ stretch 1))))
+    (return acc)))

@@ -102,3 +102,87 @@ columns rather than clipping the item. Same for a definite position that ends
 past the last explicit line: the example in the specification is
 `grid-column: 4 / span 3` in a five-column grid needing a sixth column, and
 the corpus has its own version.
+
+---
+
+# Track sizing
+
+How big each track is. P4.3, `bb gridtrack`.
+
+The largest single algorithm in the engine. The spike P1.5 answered whether
+kin could express its shape at all and left a slice behind — three track
+kinds, a hard-coded list, no `minmax()`. This is the algorithm over a track
+list the caller supplies, and the spike's own verified answer (`100px auto 1fr
+3fr auto` in 600 resolving to `100 30 105 315 50`) is a case in the corpus.
+
+## Every track is a pair of sizing functions
+
+`minmax(a, b)` is the general form. `auto` is `minmax(auto, auto)`, `100px` is
+`minmax(100px, 100px)` and `1fr` is `minmax(auto, 1fr)`. A reader that
+special-cases the shorthands writes the algorithm five times.
+
+## Two rules the corpus caught before any mutation did
+
+**§12.5's last sentence.**
+
+> If any track still has an infinite growth limit (because, for example, it
+> had no items placed in it or it is a flexible track), set its growth limit
+> to its base size.
+
+Without it, step 12.6 grows the flexible tracks equally — their growth limit
+is infinite, so nothing stops it — and step 12.7 has nothing left to do. A
+grid of `1fr 3fr` comes out half and half instead of a quarter and three
+quarters. One sentence at the end of a long section, and it is the sentence
+that makes the two steps after it mean anything.
+
+**§12.8, stretch auto tracks**, which is the *ordinary* case rather than the
+exception: `normal` is `align-content`'s initial value and behaves as
+`stretch` for a grid. Without it the tracks huddle at the start of the
+container and the rest is empty.
+
+And one expectation of this corpus was wrong in the other direction:
+
+> …by dividing any remaining positive, definite free space **equally**
+> amongst them.
+
+Equal **shares**, not equal sizes. Two auto tracks holding 30 and 50 of
+content in a container of 600 come out at 240 and 260, not 250 each. The free
+space is divided; the container is not.
+
+## Infinity is −1
+
+A growth limit can be infinite and this engine has no floats, so every
+comparison against one asks whether it is infinite first. That is tedious, and
+it is the price of not having a number that behaves like one.
+
+## `find the size of an fr` is a loop
+
+If a flexible track's share comes out **below its base size**, that track is
+treated as inflexible — its base is already bigger than its share — and the
+rest are divided again. That re-entry is the whole reason the specification
+has a sub-algorithm here rather than a formula, and it is what the spike P1.5
+was written to find out.
+
+## Ten mutations, and two that were the mutation's fault
+
+Both survivors were weak mutations rather than thin tests, which is worth
+distinguishing from the usual case:
+
+* one made maximise's equal share **smaller** rather than proportional — and
+  the loop repeats until nothing moves, so a smaller share converges to the
+  same answer. A genuinely proportional distribution is what discriminates,
+  and the case that shows it has two tracks starting at 100 and 0 with the
+  same limit: equal shares reach the limit together, proportional shares give
+  the first one everything;
+* the other guards against growing past an **infinite** growth limit — a state
+  the whole pipeline never reaches, because §12.5's last sentence makes every
+  limit finite before maximise runs. So the gate now calls `gt-init` and
+  `gt-maximise` on their own, where that state does exist, and asserts what it
+  implies: a track with no growth limit absorbs all the free space, so the
+  tracks total the container exactly.
+
+## What is not here
+
+Items that span several tracks (§12.5's second half), percentages,
+`fit-content()`, and the min-content and max-content constraints a grid is
+sized under when its own width is intrinsic. None of them changes the shape.

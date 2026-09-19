@@ -1,0 +1,110 @@
+# The corpus for `bb gridtrack`. An available size, the tracks, the items
+# that sit in them, and the base size each track ends up with.
+#
+#     # a name
+#     avail <the grid's inner size along this axis>
+#     track <min sizing function> <max sizing function>
+#     item <track> <min-content> <max-content>
+#     -> <size> <size> ...
+#
+# A sizing function is `len N`, `auto`, `min-content`, `max-content` or
+# `flex N` -- and EVERY TRACK IS A PAIR of them. `minmax(a, b)` is the
+# general form: `auto` is `minmax(auto, auto)`, `100px` is `minmax(100px,
+# 100px)` and `1fr` is `minmax(auto, 1fr)`.
+#
+# Flex factors are in THOUSANDTHS, so `1fr` is `flex 1000`.
+
+# fixed tracks are what they say, whatever the space
+avail 600
+track len 100 len 100
+track len 200 len 200
+-> 100 200
+
+# AN AUTO TRACK TAKES ITS CONTENT and then takes an equal SHARE of the free
+# space -- 12.8 divides what is left over, not the container. The two auto
+# tracks hold 30 and 50 of content and 420 is left, so they come out at 240
+# and 260 rather than at 250 each.
+avail 600
+track len 100 len 100
+track auto auto
+track auto auto
+item 1 20 30
+item 2 40 50
+-> 100 240 260
+
+# 1fr takes what is left
+avail 600
+track len 100 len 100
+track auto flex 1000
+-> 100 500
+
+# and two flexible tracks split it by their factors
+avail 600
+track auto flex 1000
+track auto flex 3000
+-> 150 450
+
+# THE SPIKE'S OWN ANSWER, `100px auto 1fr 3fr auto` in 600, which was checked
+# against an independent implementation when P1.5 was written: the auto
+# tracks take their content and then the flexible ones divide the rest.
+avail 600
+track len 100 len 100
+track auto auto
+track auto flex 1000
+track auto flex 3000
+track auto auto
+item 1 30 30
+item 4 50 50
+-> 100 30 105 315 50
+
+# A FLEXIBLE TRACK WHOSE SHARE IS BELOW ITS BASE FREEZES THERE and the rest
+# are divided again -- which is why `find the size of an fr` is a loop. The
+# first track wants 400 and one fr of 300 would not cover it.
+avail 600
+track len 400 flex 1000
+track auto flex 1000
+-> 400 200
+
+# minmax with a floor and a ceiling: the track grows to its maximum and stops
+avail 600
+track len 50 len 150
+track auto auto
+-> 150 450
+
+# a growth limit stops a track before the free space runs out
+avail 1000
+track auto len 200
+track auto len 200
+-> 200 200
+
+# min-content and max-content take different contributions from the same item
+avail 1000
+track min-content min-content
+track max-content max-content
+item 0 30 90
+item 1 30 90
+-> 30 90
+
+# AN `auto` MINIMUM TAKES THE MAX-CONTENT CONTRIBUTION, not the min-content
+# one -- `fit-content() and auto max track sizing functions are treated the
+# same as max-content except where explicitly specified otherwise`
+avail 200
+track auto auto
+item 0 30 90
+-> 200
+
+# a track with no items and no length is zero until the free space reaches it
+avail 100
+track len 100 len 100
+track auto auto
+-> 100 0
+
+# FREEZING AT A GROWTH LIMIT AND CARRYING ON. The two tracks start at 100 and
+# 0 and both stop at 500; 12.6 gives them EQUAL SHARES of the 900 that is
+# free, so the first reaches its limit with 400 of its 450 and the second
+# takes the 50 that leaves over on the next pass. Distributing in proportion
+# to the bases instead would have given the first one all of it.
+avail 1000
+track len 100 len 500
+track len 0 len 500
+-> 500 500
