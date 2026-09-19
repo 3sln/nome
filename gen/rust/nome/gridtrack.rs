@@ -162,6 +162,17 @@ pub fn gt_intrinsic_sizes(tracks: &mut crate::port::Cells, items: &mut crate::po
             }
             k += 1;
         }
+        // AND NOT A FLEXIBLE ONE. The clause opens `for each
+        // track with an intrinsic track sizing function AND
+        // NOT A FLEXIBLE SIZING FUNCTION`, so a `1fr` track --
+        // which is `minmax(auto, 1fr)` and has an intrinsic
+        // MINIMUM -- is not sized here at all. Its items,
+        // however few tracks they span, belong to
+        // `gt-spanning-flex`, and the two steps are disjoint
+        // for exactly that reason.
+        if maxk == gt_flex() {
+            saw = 0;
+        }
         // A TRACK WITH NO ITEM OF ITS OWN IS NOT SET TO ZERO.
         // Every clause here begins `consider the items in it
         // with a span of 1`, and with no such items there is
@@ -401,11 +412,25 @@ pub(crate) fn gt_ceiling(tracks: &mut crate::port::Cells, sizes: &mut crate::por
     }
     return gt_limit(sizes, i);
 }
-pub(crate) fn gt_wanted(tracks: &mut crate::port::Cells, i: i32, phase: i32, want: i32, fallback: i32) -> i32 {
+pub(crate) fn gt_wanted(tracks: &mut crate::port::Cells, i: i32, phase: i32, want: i32, fallback: i32, flexy: i32) -> i32 {
     // Which of §12.5.1's three rounds a track takes part in: 0 the
     // affected tracks, 1 the non-affected ones the item also spans,
     // 2 the subset that may go beyond its limits.
-    let hit: i32 = gt_affects(tracks, i, phase);
+    // 
+    // `flexy` is the step for items crossing flexible tracks, where
+    // the affected set narrows to the flexible tracks alone:
+    // `DISTRIBUTING SPACE ONLY TO FLEXIBLE TRACKS (I.E. TREATING ALL
+    // OTHER TRACKS AS HAVING A FIXED SIZING FUNCTION)`. A fixed
+    // function is neither intrinsic nor max-content, so every other
+    // track falls out of every phase's test at once -- and lands in
+    // the non-affected round, which is where the specification
+    // means it to.
+    let mut hit: i32 = gt_affects(tracks, i, phase);
+    if flexy == 1 {
+        if gt_max_kind(tracks, i) != gt_flex() {
+            hit = 0;
+        }
+    }
     if want == 1 {
         if hit == 1 {
             return 0;
@@ -481,7 +506,7 @@ pub(crate) fn gt_scratch_room(mut scratch: &mut crate::port::Cells, n: i32) -> i
     }
     return 0;
 }
-pub(crate) fn gt_hand_out(tracks: &mut crate::port::Cells, sizes: &mut crate::port::Cells, mut scratch: &mut crate::port::Cells, first: i32, span: i32, phase: i32, growable: i32, want: i32, fallback: i32, space: i32, capped: i32) -> i32 {
+pub(crate) fn gt_hand_out(tracks: &mut crate::port::Cells, sizes: &mut crate::port::Cells, mut scratch: &mut crate::port::Cells, first: i32, span: i32, phase: i32, growable: i32, want: i32, fallback: i32, space: i32, capped: i32, flexy: i32) -> i32 {
     // `DISTRIBUTING THE SPACE EQUALLY AMONG THESE TRACKS, FREEZING A
     // TRACK'S ITEM-INCURRED INCREASE AS ITS AFFECTED SIZE +
     // ITEM-INCURRED INCREASE REACHES ITS LIMIT (AND CONTINUING TO
@@ -501,7 +526,7 @@ pub(crate) fn gt_hand_out(tracks: &mut crate::port::Cells, sizes: &mut crate::po
             let mut i: i32 = 0;
             while i < span {
                 let t: i32 = first + i;
-                if gt_wanted(tracks, t, phase, want, fallback) == 1 {
+                if gt_wanted(tracks, t, phase, want, fallback, flexy) == 1 {
                     if gt_stuck(scratch, t) == 0 {
                         takers += 1;
                     }
@@ -519,7 +544,7 @@ pub(crate) fn gt_hand_out(tracks: &mut crate::port::Cells, sizes: &mut crate::po
                 }
                 while k < span {
                     let t: i32 = first + k;
-                    if gt_wanted(tracks, t, phase, want, fallback) == 1 {
+                    if gt_wanted(tracks, t, phase, want, fallback, flexy) == 1 {
                         if gt_stuck(scratch, t) == 0 {
                             let had: i32 = gt_incr(scratch, t);
                             let at: i32 = gt_size_now(sizes, t, phase);
@@ -562,6 +587,139 @@ pub(crate) fn gt_hand_out(tracks: &mut crate::port::Cells, sizes: &mut crate::po
     }
     return left;
 }
+pub(crate) fn gt_flex_of(tracks: &mut crate::port::Cells, i: i32) -> i32 {
+    // A track's flex factor in thousandths, or nothing if its
+    // maximum is not flexible. `1fr` is 1000.
+    if gt_max_kind(tracks, i) == gt_flex() {
+        return gt_max_arg(tracks, i);
+    }
+    return 0;
+}
+pub(crate) fn gt_flex_total(tracks: &mut crate::port::Cells, first: i32, span: i32) -> i32 {
+    // `THE SUM OF THE FLEXIBLE SIZING FUNCTIONS OF ALL FLEXIBLE
+    // TRACKS SPANNED BY THE ITEM` -- over the whole span and fixed
+    // for the item, not recomputed as tracks freeze. It decides
+    // which of the two share rules applies and nothing else.
+    let mut sum: i32 = 0;
+    let mut i: i32 = 0;
+    while i < span {
+        sum += gt_flex_of(tracks, first + i);
+        i += 1;
+    }
+    return sum;
+}
+pub(crate) fn gt_hand_flex(tracks: &mut crate::port::Cells, sizes: &mut crate::port::Cells, mut scratch: &mut crate::port::Cells, first: i32, span: i32, phase: i32, growable: i32, want: i32, fallback: i32, space: i32, capped: i32, whole: i32) -> i32 {
+    // §12.5.1's distribution with the flexible step's share rule in
+    // place of `equally`:
+    // 
+    //   `IF THE SUM of the flexible sizing functions of all flexible
+    //    tracks spanned by the item IS GREATER THAN OR EQUAL TO ONE,
+    //    distributing space to such tracks ACCORDING TO THE RATIOS
+    //    of their flexible sizing functions rather than distributing
+    //    space equally; AND IF THE SUM IS LESS THAN ONE,
+    //    DISTRIBUTING THAT PROPORTION OF SPACE according to the
+    //    ratios of their flexible sizing functions AND THE REST
+    //    EQUALLY.`
+    // 
+    // THE SECOND RULE IS THE ONE THAT SURPRISES. Factors under one
+    // do not share everything between them in proportion: `0.5fr
+    // 0.25fr` takes three quarters of the space by ratio and splits
+    // the last quarter down the middle, because a flex factor below
+    // one means the track is asking for less than a full share and
+    // the shortfall has to go somewhere. It is the same reading as
+    // §12.7's `if the sum is less than one, the tracks take that
+    // fraction of the free space` -- the flexible tracks decline the
+    // rest rather than growing to fill it.
+    // 
+    // Both parts are CUMULATIVE so the shares land exactly (SPEC
+    // §7), and a span of `0fr` tracks has no ratio to share by, so
+    // it falls back to equal shares rather than dividing by zero.
+    let mut left: i32 = space;
+    let mut going: i32 = 1;
+    while going == 1 {
+        if left <= 0 {
+            going = 0;
+        } else {
+            let mut takers: i32 = 0;
+            let mut ratio: i32 = 0;
+            let mut i: i32 = 0;
+            while i < span {
+                let t: i32 = first + i;
+                if gt_wanted(tracks, t, phase, want, fallback, 1) == 1 {
+                    if gt_stuck(scratch, t) == 0 {
+                        takers += 1;
+                        ratio += gt_flex_of(tracks, t);
+                    }
+                }
+                i += 1;
+            }
+            if takers == 0 {
+                going = 0;
+            } else {
+                let mut byratio: i32 = left;
+                let mut moved: i32 = 0;
+                let mut runratio: i32 = 0;
+                let mut runcount: i32 = 0;
+                let mut k: i32 = 0;
+                if whole < 1000 {
+                    byratio = (left * whole) / 1000;
+                }
+                if ratio == 0 {
+                    byratio = 0;
+                }
+                let equally: i32 = left - byratio;
+                while k < span {
+                    let t: i32 = first + k;
+                    if gt_wanted(tracks, t, phase, want, fallback, 1) == 1 {
+                        if gt_stuck(scratch, t) == 0 {
+                            let factor: i32 = gt_flex_of(tracks, t);
+                            let had: i32 = gt_incr(scratch, t);
+                            let at: i32 = gt_size_now(sizes, t, phase);
+                            let top: i32 = gt_ceiling(tracks, sizes, t, phase, growable);
+                            let mut share: i32 = 0;
+                            if ratio > 0 {
+                                share = ((byratio * (runratio + factor)) / ratio) - ((byratio * runratio) / ratio);
+                            }
+                            share += ((equally * (runcount + 1)) / takers) - ((equally * runcount) / takers);
+                            runratio += factor;
+                            runcount += 1;
+                            if share > left {
+                                share = left;
+                            }
+                            if capped == 1 {
+                                if top != gt_infinite() {
+                                    if ((at + had) + share) > top {
+                                        share = top - (at + had);
+                                    }
+                                    if share < 0 {
+                                        share = 0;
+                                    }
+                                }
+                            }
+                            if share > 0 {
+                                crate::port::cells_set(scratch, (t * 4) + 1, had + share);
+                                left -= share;
+                                moved += share;
+                            }
+                            if capped == 1 {
+                                if top != gt_infinite() {
+                                    if (at + (had + share)) >= top {
+                                        crate::port::cells_set(scratch, (t * 4) + 2, 1);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    k += 1;
+                }
+                if moved == 0 {
+                    going = 0;
+                }
+            }
+        }
+    }
+    return left;
+}
 pub(crate) fn gt_thaw(mut scratch: &mut crate::port::Cells, first: i32, span: i32) -> i32 {
     // `UNFREEZE and continue to distribute space`, which the
     // beyond-limits round opens with.
@@ -585,11 +743,11 @@ pub(crate) fn gt_spanned_total(sizes: &mut crate::port::Cells, first: i32, span:
     }
     return sum;
 }
-pub(crate) fn gt_any_narrow(tracks: &mut crate::port::Cells, first: i32, span: i32, phase: i32) -> i32 {
+pub(crate) fn gt_any_narrow(tracks: &mut crate::port::Cells, first: i32, span: i32, phase: i32, flexy: i32) -> i32 {
     let mut i: i32 = 0;
     while i < span {
         let t: i32 = first + i;
-        if gt_affects(tracks, t, phase) == 1 {
+        if gt_wanted(tracks, t, phase, 0, 0, flexy) == 1 {
             if gt_narrow(tracks, t, phase) == 1 {
                 return 1;
             }
@@ -608,7 +766,7 @@ pub(crate) fn gt_crosses_flex(tracks: &mut crate::port::Cells, first: i32, span:
     }
     return 0;
 }
-pub(crate) fn gt_one_item(tracks: &mut crate::port::Cells, items: &mut crate::port::Cells, sizes: &mut crate::port::Cells, mut scratch: &mut crate::port::Cells, k: i32, phase: i32, growable: i32, n: i32) -> i32 {
+pub(crate) fn gt_one_item(tracks: &mut crate::port::Cells, items: &mut crate::port::Cells, sizes: &mut crate::port::Cells, mut scratch: &mut crate::port::Cells, k: i32, phase: i32, growable: i32, n: i32, flexy: i32) -> i32 {
     // §12.5.1 for one item: find the space, distribute it up to the
     // limits of the affected tracks, then into the non-affected
     // tracks the item also spans, then beyond limits -- and fold the
@@ -616,7 +774,7 @@ pub(crate) fn gt_one_item(tracks: &mut crate::port::Cells, items: &mut crate::po
     gt_scratch_clear(scratch, n, 0);
     let first: i32 = gt_item_track(items, k);
     let span: i32 = gt_item_span(items, k);
-    let fallback: i32 = 1 - gt_any_narrow(tracks, gt_item_track(items, k), gt_item_span(items, k), phase);
+    let fallback: i32 = 1 - gt_any_narrow(tracks, gt_item_track(items, k), gt_item_span(items, k), phase, flexy);
     let asked: i32 = gt_give(items, k, phase);
     let have: i32 = gt_spanned_total(sizes, first, span, phase);
     let mut left: i32 = 0;
@@ -625,11 +783,37 @@ pub(crate) fn gt_one_item(tracks: &mut crate::port::Cells, items: &mut crate::po
     if left < 0 {
         left = 0;
     }
-    left = gt_hand_out(tracks, sizes, scratch, first, span, phase, growable, 0, fallback, left, 1);
-    left = gt_hand_out(tracks, sizes, scratch, first, span, phase, growable, 1, fallback, left, 1);
-    if left > 0 {
-        gt_thaw(scratch, first, span);
-        left = gt_hand_out(tracks, sizes, scratch, first, span, phase, growable, 2, fallback, left, 0);
+    // Round 0 goes to the affected tracks, round 1 into the
+    // non-affected tracks the item also spans, and round 2
+    // beyond the limits. In the flexible step the first and
+    // last share BY RATIO instead of equally; the middle one
+    // does not, because it is going to the tracks the
+    // specification has just told us to treat AS HAVING A FIXED
+    // SIZING FUNCTION, and a fixed sizing function has no ratio.
+    // 
+    // A MUTATION SENDING ROUND 1 THROUGH THE RATIO SHARE
+    // SURVIVES, because a non-affected track in these grids has
+    // no flex factor, so the ratio sum is zero and the share
+    // rule degenerates to the equal one it replaced. That is an
+    // arithmetic accident -- a flexible track whose MINIMUM is a
+    // length is non-affected in phase 0 and does carry a factor,
+    // and then the two would part company over which tracks the
+    // sink strands space in. The call stays as it reads.
+    if flexy == 1 {
+        let whole: i32 = gt_flex_total(tracks, first, span);
+        left = gt_hand_flex(tracks, sizes, scratch, first, span, phase, growable, 0, fallback, left, 1, whole);
+        left = gt_hand_out(tracks, sizes, scratch, first, span, phase, growable, 1, fallback, left, 1, 1);
+        if left > 0 {
+            gt_thaw(scratch, first, span);
+            left = gt_hand_flex(tracks, sizes, scratch, first, span, phase, growable, 2, fallback, left, 0, whole);
+        }
+    } else {
+        left = gt_hand_out(tracks, sizes, scratch, first, span, phase, growable, 0, fallback, left, 1, 0);
+        left = gt_hand_out(tracks, sizes, scratch, first, span, phase, growable, 1, fallback, left, 1, 0);
+        if left > 0 {
+            gt_thaw(scratch, first, span);
+            left = gt_hand_out(tracks, sizes, scratch, first, span, phase, growable, 2, fallback, left, 0, 0);
+        }
     }
     // `IF THE TRACK'S ITEM-INCURRED INCREASE IS LARGER THAN THE
     // TRACK'S PLANNED INCREASE, SET THE PLANNED INCREASE TO THAT
@@ -641,7 +825,7 @@ pub(crate) fn gt_one_item(tracks: &mut crate::port::Cells, items: &mut crate::po
         let t: i32 = first + i;
         let got: i32 = gt_incr(scratch, first + i);
         let was: i32 = gt_planned(scratch, first + i);
-        if gt_affects(tracks, t, phase) == 1 {
+        if gt_wanted(tracks, t, phase, 0, 0, flexy) == 1 {
             crate::port::cells_set(scratch, (t * 4) + 3, 1);
             if got > was {
                 crate::port::cells_set(scratch, t * 4, got);
@@ -651,7 +835,7 @@ pub(crate) fn gt_one_item(tracks: &mut crate::port::Cells, items: &mut crate::po
     }
     return 0;
 }
-pub(crate) fn gt_apply(tracks: &mut crate::port::Cells, mut sizes: &mut crate::port::Cells, scratch: &mut crate::port::Cells, n: i32, phase: i32) -> i32 {
+pub(crate) fn gt_apply(tracks: &mut crate::port::Cells, mut sizes: &mut crate::port::Cells, scratch: &mut crate::port::Cells, n: i32, phase: i32, flexy: i32) -> i32 {
     // `UPDATE THE TRACKS' AFFECTED SIZES BY ADDING IN THE PLANNED
     // INCREASE ... (IF THE AFFECTED SIZE IS AN INFINITE GROWTH
     // LIMIT, SET IT TO THE TRACK'S BASE SIZE PLUS THE PLANNED
@@ -738,12 +922,12 @@ pub fn gt_spanning(tracks: &mut crate::port::Cells, items: &mut crate::port::Cel
             while k < m {
                 if gt_item_span(items, k) == span {
                     if gt_crosses_flex(tracks, gt_item_track(items, k), span) == 0 {
-                        gt_one_item(tracks, items, sizes, scratch, k, phase, growable, n);
+                        gt_one_item(tracks, items, sizes, scratch, k, phase, growable, n, 0);
                     }
                 }
                 k += 1;
             }
-            let born: i32 = gt_apply(tracks, sizes, scratch, n, phase);
+            let born: i32 = gt_apply(tracks, sizes, scratch, n, phase, 0);
             // `MARK ANY TRACKS WHOSE GROWTH LIMIT CHANGED
             // FROM INFINITE TO FINITE IN THIS STEP AS
             // INFINITELY GROWABLE FOR THE NEXT STEP` -- for
@@ -768,6 +952,47 @@ pub fn gt_spanning(tracks: &mut crate::port::Cells, items: &mut crate::port::Cel
             phase += 1;
         }
         span += 1;
+    }
+    return 0;
+}
+pub fn gt_spanning_flex(tracks: &mut crate::port::Cells, items: &mut crate::port::Cells, mut sizes: &mut crate::port::Cells, mut scratch: &mut crate::port::Cells) -> i32 {
+    // `INCREASE SIZES TO ACCOMMODATE SPANNING ITEMS CROSSING
+    // FLEXIBLE TRACKS: next, REPEAT THE PREVIOUS STEP instead
+    // considering (TOGETHER, RATHER THAN GROUPED BY SPAN SIZE) all
+    // items THAT DO SPAN A TRACK WITH A FLEXIBLE SIZING FUNCTION.`
+    // 
+    // TOGETHER, AND WITH NO SPAN FLOOR. The previous step began at
+    // a span of two because §12.5's first half had already dealt
+    // with the span-1 items -- but that half excludes flexible
+    // tracks, so an item sitting inside a single `1fr` track has
+    // not been looked at by anything yet and is this step's
+    // business. The two steps partition the items between them and
+    // neither sees the other's.
+    // 
+    // Grouping by span would be meaningless here anyway: the
+    // ascending order exists so a wide item can see what narrow
+    // ones established, and the planned increase is a maximum, so
+    // one pass over all of them gives each the same view.
+    let n: i32 = gt_count(tracks);
+    let m: i32 = gt_item_count(items);
+    let mut phase: i32 = 0;
+    let mut growable: i32 = 0;
+    gt_scratch_room(scratch, n);
+    while phase <= 4 {
+        if phase == 3 {
+            gt_raise_limits(tracks, sizes, n);
+        }
+        gt_scratch_clear(scratch, n, 1);
+        let mut k: i32 = 0;
+        while k < m {
+            if gt_crosses_flex(tracks, gt_item_track(items, k), gt_item_span(items, k)) == 1 {
+                gt_one_item(tracks, items, sizes, scratch, k, phase, growable, n, 1);
+            }
+            k += 1;
+        }
+        let born: i32 = gt_apply(tracks, sizes, scratch, n, phase, 1);
+        growable = born;
+        phase += 1;
     }
     return 0;
 }
@@ -997,6 +1222,7 @@ pub fn gt_size(tracks: &mut crate::port::Cells, items: &mut crate::port::Cells, 
     gt_init(tracks, sizes);
     gt_intrinsic_sizes(tracks, items, sizes);
     gt_spanning(tracks, items, sizes, scratch);
+    gt_spanning_flex(tracks, items, sizes, scratch);
     gt_settle_limits(tracks, sizes);
     gt_maximise(tracks, sizes, avail);
     gt_expand(tracks, sizes, avail);
@@ -1079,6 +1305,49 @@ pub fn probe(mut tracks: &mut crate::port::Cells, mut items: &mut crate::port::C
             k += 1;
         }
         room += 40;
+    }
+    // And a third list whose tracks are flexible, so §12.5's
+    // last step runs: an item inside a single `1fr` track -- which
+    // nothing else looks at -- and items spanning two and three of
+    // them, over factors that sum to more than one and to less.
+    let mut wide: i32 = 0;
+    while wide <= 400 {
+        crate::port::cells_drop(tracks, 0);
+        crate::port::cells_drop(items, 0);
+        gt_push(tracks, gt_auto(), 0, gt_flex(), 1000);
+        gt_push(tracks, gt_auto(), 0, gt_flex(), 3000);
+        gt_push(tracks, gt_min_content(), 0, gt_flex(), 0);
+        gt_push(tracks, gt_length(), 20, gt_length(), 40);
+        gt_item_push(items, 0, 1, 12, 15, 18);
+        gt_item_push(items, 0, 2, 40, 45, 90);
+        gt_item_push(items, 1, 3, 30, 60, 120);
+        gt_item_push(items, 2, 2, 25, 25, 25);
+        gt_size(tracks, items, sizes, scratch, wide, 0);
+        let mut q: i32 = 0;
+        while q < 4 {
+            acc = (acc * 31) + (gt_base(sizes, q) + 1);
+            acc = (acc * 31) + (gt_limit(sizes, q) + 1);
+            q += 1;
+        }
+        wide += 40;
+    }
+    let mut half: i32 = 0;
+    while half <= 300 {
+        crate::port::cells_drop(tracks, 0);
+        crate::port::cells_drop(items, 0);
+        gt_push(tracks, gt_auto(), 0, gt_flex(), 500);
+        gt_push(tracks, gt_auto(), 0, gt_flex(), 250);
+        gt_push(tracks, gt_auto(), 0, gt_auto(), 0);
+        gt_item_push(items, 0, 2, 41, 55, 70);
+        gt_item_push(items, 0, 3, 61, 61, 61);
+        gt_size(tracks, items, sizes, scratch, half, 0);
+        let mut z: i32 = 0;
+        while z < 3 {
+            acc = (acc * 31) + (gt_base(sizes, z) + 1);
+            acc = (acc * 31) + (gt_limit(sizes, z) + 1);
+            z += 1;
+        }
+        half += 60;
     }
     acc = (acc * 31) + (gt_item_span(items, 1) + 1);
     acc = (acc * 31) + (gt_item_minimum(items, 1) + 1);

@@ -165,6 +165,17 @@ public final class Gridtrack {
                 }
                 k += 1;
             }
+            // AND NOT A FLEXIBLE ONE. The clause opens `for each
+            // track with an intrinsic track sizing function AND
+            // NOT A FLEXIBLE SIZING FUNCTION`, so a `1fr` track --
+            // which is `minmax(auto, 1fr)` and has an intrinsic
+            // MINIMUM -- is not sized here at all. Its items,
+            // however few tracks they span, belong to
+            // `gt-spanning-flex`, and the two steps are disjoint
+            // for exactly that reason.
+            if (maxk == gtFlex()) {
+                saw = 0;
+            }
             // A TRACK WITH NO ITEM OF ITS OWN IS NOT SET TO ZERO.
             // Every clause here begins `consider the items in it
             // with a span of 1`, and with no such items there is
@@ -404,11 +415,25 @@ public final class Gridtrack {
         }
         return gtLimit(sizes, i);
     }
-    public static int gtWanted(nome.Port.Cells tracks, int i, int phase, int want, int fallback) {
+    public static int gtWanted(nome.Port.Cells tracks, int i, int phase, int want, int fallback, int flexy) {
         // Which of §12.5.1's three rounds a track takes part in: 0 the
         // affected tracks, 1 the non-affected ones the item also spans,
         // 2 the subset that may go beyond its limits.
+        // 
+        // `flexy` is the step for items crossing flexible tracks, where
+        // the affected set narrows to the flexible tracks alone:
+        // `DISTRIBUTING SPACE ONLY TO FLEXIBLE TRACKS (I.E. TREATING ALL
+        // OTHER TRACKS AS HAVING A FIXED SIZING FUNCTION)`. A fixed
+        // function is neither intrinsic nor max-content, so every other
+        // track falls out of every phase's test at once -- and lands in
+        // the non-affected round, which is where the specification
+        // means it to.
         int hit = gtAffects(tracks, i, phase);
+        if (flexy == 1) {
+            if (gtMaxKind(tracks, i) != gtFlex()) {
+                hit = 0;
+            }
+        }
         if (want == 1) {
             if (hit == 1) {
                 return 0;
@@ -484,7 +509,7 @@ public final class Gridtrack {
         }
         return 0;
     }
-    public static int gtHandOut(nome.Port.Cells tracks, nome.Port.Cells sizes, nome.Port.Cells scratch, int first, int span, int phase, int growable, int want, int fallback, int space, int capped) {
+    public static int gtHandOut(nome.Port.Cells tracks, nome.Port.Cells sizes, nome.Port.Cells scratch, int first, int span, int phase, int growable, int want, int fallback, int space, int capped, int flexy) {
         // `DISTRIBUTING THE SPACE EQUALLY AMONG THESE TRACKS, FREEZING A
         // TRACK'S ITEM-INCURRED INCREASE AS ITS AFFECTED SIZE +
         // ITEM-INCURRED INCREASE REACHES ITS LIMIT (AND CONTINUING TO
@@ -504,7 +529,7 @@ public final class Gridtrack {
                 int i = 0;
                 while (i < span) {
                     int t = first + i;
-                    if (gtWanted(tracks, t, phase, want, fallback) == 1) {
+                    if (gtWanted(tracks, t, phase, want, fallback, flexy) == 1) {
                         if (gtStuck(scratch, t) == 0) {
                             takers += 1;
                         }
@@ -522,7 +547,7 @@ public final class Gridtrack {
                     }
                     while (k < span) {
                         int t = first + k;
-                        if (gtWanted(tracks, t, phase, want, fallback) == 1) {
+                        if (gtWanted(tracks, t, phase, want, fallback, flexy) == 1) {
                             if (gtStuck(scratch, t) == 0) {
                                 int had = gtIncr(scratch, t);
                                 int at = gtSizeNow(sizes, t, phase);
@@ -565,6 +590,139 @@ public final class Gridtrack {
         }
         return left;
     }
+    public static int gtFlexOf(nome.Port.Cells tracks, int i) {
+        // A track's flex factor in thousandths, or nothing if its
+        // maximum is not flexible. `1fr` is 1000.
+        if (gtMaxKind(tracks, i) == gtFlex()) {
+            return gtMaxArg(tracks, i);
+        }
+        return 0;
+    }
+    public static int gtFlexTotal(nome.Port.Cells tracks, int first, int span) {
+        // `THE SUM OF THE FLEXIBLE SIZING FUNCTIONS OF ALL FLEXIBLE
+        // TRACKS SPANNED BY THE ITEM` -- over the whole span and fixed
+        // for the item, not recomputed as tracks freeze. It decides
+        // which of the two share rules applies and nothing else.
+        int sum = 0;
+        int i = 0;
+        while (i < span) {
+            sum += gtFlexOf(tracks, first + i);
+            i += 1;
+        }
+        return sum;
+    }
+    public static int gtHandFlex(nome.Port.Cells tracks, nome.Port.Cells sizes, nome.Port.Cells scratch, int first, int span, int phase, int growable, int want, int fallback, int space, int capped, int whole) {
+        // §12.5.1's distribution with the flexible step's share rule in
+        // place of `equally`:
+        // 
+        //   `IF THE SUM of the flexible sizing functions of all flexible
+        //    tracks spanned by the item IS GREATER THAN OR EQUAL TO ONE,
+        //    distributing space to such tracks ACCORDING TO THE RATIOS
+        //    of their flexible sizing functions rather than distributing
+        //    space equally; AND IF THE SUM IS LESS THAN ONE,
+        //    DISTRIBUTING THAT PROPORTION OF SPACE according to the
+        //    ratios of their flexible sizing functions AND THE REST
+        //    EQUALLY.`
+        // 
+        // THE SECOND RULE IS THE ONE THAT SURPRISES. Factors under one
+        // do not share everything between them in proportion: `0.5fr
+        // 0.25fr` takes three quarters of the space by ratio and splits
+        // the last quarter down the middle, because a flex factor below
+        // one means the track is asking for less than a full share and
+        // the shortfall has to go somewhere. It is the same reading as
+        // §12.7's `if the sum is less than one, the tracks take that
+        // fraction of the free space` -- the flexible tracks decline the
+        // rest rather than growing to fill it.
+        // 
+        // Both parts are CUMULATIVE so the shares land exactly (SPEC
+        // §7), and a span of `0fr` tracks has no ratio to share by, so
+        // it falls back to equal shares rather than dividing by zero.
+        int left = space;
+        int going = 1;
+        while (going == 1) {
+            if (left <= 0) {
+                going = 0;
+            } else {
+                int takers = 0;
+                int ratio = 0;
+                int i = 0;
+                while (i < span) {
+                    int t = first + i;
+                    if (gtWanted(tracks, t, phase, want, fallback, 1) == 1) {
+                        if (gtStuck(scratch, t) == 0) {
+                            takers += 1;
+                            ratio += gtFlexOf(tracks, t);
+                        }
+                    }
+                    i += 1;
+                }
+                if (takers == 0) {
+                    going = 0;
+                } else {
+                    int byratio = left;
+                    int moved = 0;
+                    int runratio = 0;
+                    int runcount = 0;
+                    int k = 0;
+                    if (whole < 1000) {
+                        byratio = (left * whole) / 1000;
+                    }
+                    if (ratio == 0) {
+                        byratio = 0;
+                    }
+                    int equally = left - byratio;
+                    while (k < span) {
+                        int t = first + k;
+                        if (gtWanted(tracks, t, phase, want, fallback, 1) == 1) {
+                            if (gtStuck(scratch, t) == 0) {
+                                int factor = gtFlexOf(tracks, t);
+                                int had = gtIncr(scratch, t);
+                                int at = gtSizeNow(sizes, t, phase);
+                                int top = gtCeiling(tracks, sizes, t, phase, growable);
+                                int share = 0;
+                                if (ratio > 0) {
+                                    share = ((byratio * (runratio + factor)) / ratio) - ((byratio * runratio) / ratio);
+                                }
+                                share += ((equally * (runcount + 1)) / takers) - ((equally * runcount) / takers);
+                                runratio += factor;
+                                runcount += 1;
+                                if (share > left) {
+                                    share = left;
+                                }
+                                if (capped == 1) {
+                                    if (top != gtInfinite()) {
+                                        if (((at + had) + share) > top) {
+                                            share = top - (at + had);
+                                        }
+                                        if (share < 0) {
+                                            share = 0;
+                                        }
+                                    }
+                                }
+                                if (share > 0) {
+                                    nome.Port.cellsSet(scratch, (t * 4) + 1, had + share);
+                                    left -= share;
+                                    moved += share;
+                                }
+                                if (capped == 1) {
+                                    if (top != gtInfinite()) {
+                                        if ((at + (had + share)) >= top) {
+                                            nome.Port.cellsSet(scratch, (t * 4) + 2, 1);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        k += 1;
+                    }
+                    if (moved == 0) {
+                        going = 0;
+                    }
+                }
+            }
+        }
+        return left;
+    }
     public static int gtThaw(nome.Port.Cells scratch, int first, int span) {
         // `UNFREEZE and continue to distribute space`, which the
         // beyond-limits round opens with.
@@ -588,11 +746,11 @@ public final class Gridtrack {
         }
         return sum;
     }
-    public static int gtAnyNarrow(nome.Port.Cells tracks, int first, int span, int phase) {
+    public static int gtAnyNarrow(nome.Port.Cells tracks, int first, int span, int phase, int flexy) {
         int i = 0;
         while (i < span) {
             int t = first + i;
-            if (gtAffects(tracks, t, phase) == 1) {
+            if (gtWanted(tracks, t, phase, 0, 0, flexy) == 1) {
                 if (gtNarrow(tracks, t, phase) == 1) {
                     return 1;
                 }
@@ -611,7 +769,7 @@ public final class Gridtrack {
         }
         return 0;
     }
-    public static int gtOneItem(nome.Port.Cells tracks, nome.Port.Cells items, nome.Port.Cells sizes, nome.Port.Cells scratch, int k, int phase, int growable, int n) {
+    public static int gtOneItem(nome.Port.Cells tracks, nome.Port.Cells items, nome.Port.Cells sizes, nome.Port.Cells scratch, int k, int phase, int growable, int n, int flexy) {
         // §12.5.1 for one item: find the space, distribute it up to the
         // limits of the affected tracks, then into the non-affected
         // tracks the item also spans, then beyond limits -- and fold the
@@ -619,7 +777,7 @@ public final class Gridtrack {
         gtScratchClear(scratch, n, 0);
         int first = gtItemTrack(items, k);
         int span = gtItemSpan(items, k);
-        int fallback = 1 - gtAnyNarrow(tracks, gtItemTrack(items, k), gtItemSpan(items, k), phase);
+        int fallback = 1 - gtAnyNarrow(tracks, gtItemTrack(items, k), gtItemSpan(items, k), phase, flexy);
         int asked = gtGive(items, k, phase);
         int have = gtSpannedTotal(sizes, first, span, phase);
         int left = 0;
@@ -628,11 +786,37 @@ public final class Gridtrack {
         if (left < 0) {
             left = 0;
         }
-        left = gtHandOut(tracks, sizes, scratch, first, span, phase, growable, 0, fallback, left, 1);
-        left = gtHandOut(tracks, sizes, scratch, first, span, phase, growable, 1, fallback, left, 1);
-        if (left > 0) {
-            gtThaw(scratch, first, span);
-            left = gtHandOut(tracks, sizes, scratch, first, span, phase, growable, 2, fallback, left, 0);
+        // Round 0 goes to the affected tracks, round 1 into the
+        // non-affected tracks the item also spans, and round 2
+        // beyond the limits. In the flexible step the first and
+        // last share BY RATIO instead of equally; the middle one
+        // does not, because it is going to the tracks the
+        // specification has just told us to treat AS HAVING A FIXED
+        // SIZING FUNCTION, and a fixed sizing function has no ratio.
+        // 
+        // A MUTATION SENDING ROUND 1 THROUGH THE RATIO SHARE
+        // SURVIVES, because a non-affected track in these grids has
+        // no flex factor, so the ratio sum is zero and the share
+        // rule degenerates to the equal one it replaced. That is an
+        // arithmetic accident -- a flexible track whose MINIMUM is a
+        // length is non-affected in phase 0 and does carry a factor,
+        // and then the two would part company over which tracks the
+        // sink strands space in. The call stays as it reads.
+        if (flexy == 1) {
+            int whole = gtFlexTotal(tracks, first, span);
+            left = gtHandFlex(tracks, sizes, scratch, first, span, phase, growable, 0, fallback, left, 1, whole);
+            left = gtHandOut(tracks, sizes, scratch, first, span, phase, growable, 1, fallback, left, 1, 1);
+            if (left > 0) {
+                gtThaw(scratch, first, span);
+                left = gtHandFlex(tracks, sizes, scratch, first, span, phase, growable, 2, fallback, left, 0, whole);
+            }
+        } else {
+            left = gtHandOut(tracks, sizes, scratch, first, span, phase, growable, 0, fallback, left, 1, 0);
+            left = gtHandOut(tracks, sizes, scratch, first, span, phase, growable, 1, fallback, left, 1, 0);
+            if (left > 0) {
+                gtThaw(scratch, first, span);
+                left = gtHandOut(tracks, sizes, scratch, first, span, phase, growable, 2, fallback, left, 0, 0);
+            }
         }
         // `IF THE TRACK'S ITEM-INCURRED INCREASE IS LARGER THAN THE
         // TRACK'S PLANNED INCREASE, SET THE PLANNED INCREASE TO THAT
@@ -644,7 +828,7 @@ public final class Gridtrack {
             int t = first + i;
             int got = gtIncr(scratch, first + i);
             int was = gtPlanned(scratch, first + i);
-            if (gtAffects(tracks, t, phase) == 1) {
+            if (gtWanted(tracks, t, phase, 0, 0, flexy) == 1) {
                 nome.Port.cellsSet(scratch, (t * 4) + 3, 1);
                 if (got > was) {
                     nome.Port.cellsSet(scratch, t * 4, got);
@@ -654,7 +838,7 @@ public final class Gridtrack {
         }
         return 0;
     }
-    public static int gtApply(nome.Port.Cells tracks, nome.Port.Cells sizes, nome.Port.Cells scratch, int n, int phase) {
+    public static int gtApply(nome.Port.Cells tracks, nome.Port.Cells sizes, nome.Port.Cells scratch, int n, int phase, int flexy) {
         // `UPDATE THE TRACKS' AFFECTED SIZES BY ADDING IN THE PLANNED
         // INCREASE ... (IF THE AFFECTED SIZE IS AN INFINITE GROWTH
         // LIMIT, SET IT TO THE TRACK'S BASE SIZE PLUS THE PLANNED
@@ -741,12 +925,12 @@ public final class Gridtrack {
                 while (k < m) {
                     if (gtItemSpan(items, k) == span) {
                         if (gtCrossesFlex(tracks, gtItemTrack(items, k), span) == 0) {
-                            gtOneItem(tracks, items, sizes, scratch, k, phase, growable, n);
+                            gtOneItem(tracks, items, sizes, scratch, k, phase, growable, n, 0);
                         }
                     }
                     k += 1;
                 }
-                int born = gtApply(tracks, sizes, scratch, n, phase);
+                int born = gtApply(tracks, sizes, scratch, n, phase, 0);
                 // `MARK ANY TRACKS WHOSE GROWTH LIMIT CHANGED
                 // FROM INFINITE TO FINITE IN THIS STEP AS
                 // INFINITELY GROWABLE FOR THE NEXT STEP` -- for
@@ -771,6 +955,47 @@ public final class Gridtrack {
                 phase += 1;
             }
             span += 1;
+        }
+        return 0;
+    }
+    public static int gtSpanningFlex(nome.Port.Cells tracks, nome.Port.Cells items, nome.Port.Cells sizes, nome.Port.Cells scratch) {
+        // `INCREASE SIZES TO ACCOMMODATE SPANNING ITEMS CROSSING
+        // FLEXIBLE TRACKS: next, REPEAT THE PREVIOUS STEP instead
+        // considering (TOGETHER, RATHER THAN GROUPED BY SPAN SIZE) all
+        // items THAT DO SPAN A TRACK WITH A FLEXIBLE SIZING FUNCTION.`
+        // 
+        // TOGETHER, AND WITH NO SPAN FLOOR. The previous step began at
+        // a span of two because §12.5's first half had already dealt
+        // with the span-1 items -- but that half excludes flexible
+        // tracks, so an item sitting inside a single `1fr` track has
+        // not been looked at by anything yet and is this step's
+        // business. The two steps partition the items between them and
+        // neither sees the other's.
+        // 
+        // Grouping by span would be meaningless here anyway: the
+        // ascending order exists so a wide item can see what narrow
+        // ones established, and the planned increase is a maximum, so
+        // one pass over all of them gives each the same view.
+        int n = gtCount(tracks);
+        int m = gtItemCount(items);
+        int phase = 0;
+        int growable = 0;
+        gtScratchRoom(scratch, n);
+        while (phase <= 4) {
+            if (phase == 3) {
+                gtRaiseLimits(tracks, sizes, n);
+            }
+            gtScratchClear(scratch, n, 1);
+            int k = 0;
+            while (k < m) {
+                if (gtCrossesFlex(tracks, gtItemTrack(items, k), gtItemSpan(items, k)) == 1) {
+                    gtOneItem(tracks, items, sizes, scratch, k, phase, growable, n, 1);
+                }
+                k += 1;
+            }
+            int born = gtApply(tracks, sizes, scratch, n, phase, 1);
+            growable = born;
+            phase += 1;
         }
         return 0;
     }
@@ -1000,6 +1225,7 @@ public final class Gridtrack {
         gtInit(tracks, sizes);
         gtIntrinsicSizes(tracks, items, sizes);
         gtSpanning(tracks, items, sizes, scratch);
+        gtSpanningFlex(tracks, items, sizes, scratch);
         gtSettleLimits(tracks, sizes);
         gtMaximise(tracks, sizes, avail);
         gtExpand(tracks, sizes, avail);
@@ -1082,6 +1308,49 @@ public final class Gridtrack {
                 k += 1;
             }
             room += 40;
+        }
+        // And a third list whose tracks are flexible, so §12.5's
+        // last step runs: an item inside a single `1fr` track -- which
+        // nothing else looks at -- and items spanning two and three of
+        // them, over factors that sum to more than one and to less.
+        int wide = 0;
+        while (wide <= 400) {
+            nome.Port.cellsDrop(tracks, 0);
+            nome.Port.cellsDrop(items, 0);
+            gtPush(tracks, gtAuto(), 0, gtFlex(), 1000);
+            gtPush(tracks, gtAuto(), 0, gtFlex(), 3000);
+            gtPush(tracks, gtMinContent(), 0, gtFlex(), 0);
+            gtPush(tracks, gtLength(), 20, gtLength(), 40);
+            gtItemPush(items, 0, 1, 12, 15, 18);
+            gtItemPush(items, 0, 2, 40, 45, 90);
+            gtItemPush(items, 1, 3, 30, 60, 120);
+            gtItemPush(items, 2, 2, 25, 25, 25);
+            gtSize(tracks, items, sizes, scratch, wide, 0);
+            int q = 0;
+            while (q < 4) {
+                acc = (acc * 31) + (gtBase(sizes, q) + 1);
+                acc = (acc * 31) + (gtLimit(sizes, q) + 1);
+                q += 1;
+            }
+            wide += 40;
+        }
+        int half = 0;
+        while (half <= 300) {
+            nome.Port.cellsDrop(tracks, 0);
+            nome.Port.cellsDrop(items, 0);
+            gtPush(tracks, gtAuto(), 0, gtFlex(), 500);
+            gtPush(tracks, gtAuto(), 0, gtFlex(), 250);
+            gtPush(tracks, gtAuto(), 0, gtAuto(), 0);
+            gtItemPush(items, 0, 2, 41, 55, 70);
+            gtItemPush(items, 0, 3, 61, 61, 61);
+            gtSize(tracks, items, sizes, scratch, half, 0);
+            int z = 0;
+            while (z < 3) {
+                acc = (acc * 31) + (gtBase(sizes, z) + 1);
+                acc = (acc * 31) + (gtLimit(sizes, z) + 1);
+                z += 1;
+            }
+            half += 60;
         }
         acc = (acc * 31) + (gtItemSpan(items, 1) + 1);
         acc = (acc * 31) + (gtItemMinimum(items, 1) + 1);

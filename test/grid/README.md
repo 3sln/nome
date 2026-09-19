@@ -184,11 +184,8 @@ distinguishing from the usual case:
 ## What is not here
 
 Percentages, `fit-content()`, and the min-content and max-content constraints
-a grid is sized under when its own width is intrinsic — the two phases those
-constraints add are named in the source where they would go. Nor is the step
-that follows the one below: items spanning a track with a **flexible** sizing
-function, which §12.5 handles together rather than grouped by span size and
-which shares space by flex ratio rather than equally.
+a grid is sized under when its own width is intrinsic. Every phase those
+constraints add is named in the source where it would go.
 
 ---
 
@@ -284,9 +281,61 @@ plus the planned increase", runs even when the planned increase is zero. And
 it must only touch tracks that some considered item actually spans, or one
 narrow item would finitise every growth limit in the grid.
 
-## Eighteen mutations, two equivalent
+## The step after: items crossing a flexible track
 
-Sixteen turn the gate red. Two survive and both keep their line:
+> Next, repeat the previous step instead considering (**together, rather than
+> grouped by span size**) all items that *do* span a track with a flexible
+> sizing function
+
+Three changes, and the first is the one that decides the shape. §12.5's first
+half is "for each track with an intrinsic track sizing function **and not a
+flexible sizing function**", so a `1fr` track is never sized there — and an
+item sitting inside a single `1fr` track has not been looked at by anything
+when this step begins. There is no span floor of two here. The two spanning
+steps partition the items between them and neither sees the other's.
+
+Grouping by span would be meaningless anyway: ascending order exists so a
+wide item can see what narrow ones established, and the planned increase is a
+maximum, so one pass over all of them gives each the same view.
+
+Space goes **only to the flexible tracks** — everything else is "treated as
+having a fixed sizing function", which is neither intrinsic nor max-content,
+so every other track falls out of every phase's test at once and lands in the
+non-affected round.
+
+## Factors under one do not share everything between them
+
+> If the sum of the flexible sizing functions of all flexible tracks spanned
+> by the item is greater than or equal to one, distributing space to such
+> tracks **according to the ratios** of their flexible sizing functions
+> rather than distributing space equally; and if the sum is less than one,
+> distributing **that proportion** of space according to the ratios of their
+> flexible sizing functions **and the rest equally**.
+
+`1fr` and `3fr` take a quarter and three quarters. But `0.5fr` and `0.25fr`
+sum to three quarters, so three quarters of the space goes by ratio — two
+thirds and one third of *that* — and the remaining quarter is split down the
+middle. A flex factor below one means the track is asking for less than a
+full share, and the shortfall has to go somewhere; it is the same reading as
+§12.7's "if the sum is less than one, the tracks take that fraction of the
+free space".
+
+A `0fr` span has no ratio to divide by, so the rule falls back to equal
+shares rather than dividing by zero. That is not defensive: `0fr` is legal,
+and a span whose *takers* all have a zero factor can arise even where the
+span's total is not zero, because a flexible track with a length minimum is
+not affected in the first phase while its factor still counts towards the sum
+that chooses the rule.
+
+The share here is read off a running total in one pass, so its odd units land
+on the **later** tracks — where the equal distribution in the previous step
+hands out a share at a time and re-rounds after each freeze, so its odd units
+land on the earliest tracks that can take them. Both are equal to within one
+and both add up exactly; they differ only in which end keeps the remainder.
+
+## Twenty-eight mutations, two equivalent
+
+Twenty-six turn the gate red. Two survive and both keep their line:
 
 - dropping the `fallback`'s base-size guard survives because phases 3 and 4
   choose their affected tracks by the same test the beyond-limits round uses,
@@ -297,6 +346,16 @@ Sixteen turn the gate red. Two survive and both keep their line:
   survives because the flag has exactly one reader and one writer, a phase
   apart, and is cleared for every span size. The lifetime is one phase wide,
   so keeping and replacing cannot be told apart.
+- sending the flexible step's non-affected round through the ratio share
+  survives because a non-affected track in these grids carries no flex
+  factor, so the ratio sum is zero and the rule degenerates into the equal
+  one it replaced. A flexible track with a *length* minimum is non-affected
+  in the first phase and does carry a factor, and there the two would part
+  company.
+
+Five of the flexible step's ten mutations survived the first pass, and four
+of the five were gaps rather than equivalences — each needed a grid built to
+separate two rules that agree on every ordinary one.
 
 Two others were first caught by a Go compile error — an unused local after
 the deletion — which is not a catch, and were rewritten to compile and

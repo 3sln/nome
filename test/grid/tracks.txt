@@ -212,14 +212,18 @@ span 0 2 20 20 20
 span 0 3 30 30 30
 -> 10 10 10
 
-# an item that spans a flexible track is not considered here at all -- it
-# belongs to the step after, which is not written yet, so it contributes
-# nothing and the flexible track is left to §12.7
+# an item that spans a flexible track is not considered by the step above at
+# all: it belongs to the one after, which takes such items TOGETHER rather
+# than grouped by span size and gives space only to the flexible tracks. So
+# the whole thirty lands on the second track, and §12.7 then expands it to
+# fill the container -- the base size shows in the growth limit, which §12.6
+# to §12.8 never touch
 avail 200
 track auto auto
 track auto flex 1000
 span 0 2 30 30 30
 -> 0 200
+limits 0 30
 
 # AN `auto` MINIMUM TAKES THE ITEM'S MINIMUM CONTRIBUTION, which is the
 # smallest of the three: `for auto minimums ... set the track's base size to
@@ -260,3 +264,105 @@ track auto auto
 span 0 2 40 40 40
 span 0 3 30 30 30
 -> 20 20 0
+
+# THE FLEXIBLE STEP SHARES BY RATIO, not equally: `if the sum of the flexible
+# sizing functions of all flexible tracks spanned by the item is greater than
+# or equal to one, distributing space to such tracks ACCORDING TO THE RATIOS
+# of their flexible sizing functions`. So 1fr and 3fr take a quarter and
+# three quarters of the forty the item asks for
+avail 0
+track auto flex 1000
+track auto flex 3000
+span 0 2 40 40 40
+-> 10 30
+limits 10 30
+
+# AND FACTORS UNDER ONE DO NOT SHARE EVERYTHING BETWEEN THEM. `If the sum is
+# less than one, distributing THAT PROPORTION of space according to the
+# ratios of their flexible sizing functions AND THE REST EQUALLY.` With
+# 0.5fr and 0.25fr the sum is three quarters, so thirty of the forty goes by
+# ratio -- twenty and ten -- and the remaining ten is split down the middle
+avail 0
+track auto flex 500
+track auto flex 250
+span 0 2 40 40 40
+-> 25 15
+limits 25 15
+
+# a `0fr` track has no ratio to share by, so the rule that would divide by
+# its factor falls back to equal shares and the space still lands exactly.
+# The odd unit goes to the LATER track, this share being read off a running
+# total in one pass -- where the equal distribution in the step above hands
+# out a share at a time and has to re-round after each freeze, so its odd
+# units land on the earliest tracks that can still take them. Both are equal
+# to within one and both add up exactly; they differ only in which end keeps
+# the remainder
+avail 0
+track auto flex 0
+track auto flex 0
+span 0 2 41 41 41
+-> 20 21
+limits 20 21
+
+# AN ITEM INSIDE A SINGLE FLEXIBLE TRACK IS THIS STEP'S BUSINESS TOO. §12.5's
+# first half is `for each track with an intrinsic track sizing function AND
+# NOT A FLEXIBLE SIZING FUNCTION`, so nothing has looked at this item before
+# now -- there is no span floor of two here
+avail 0
+track len 10 len 10
+track auto flex 1000
+item 1 20 20 20
+-> 10 20
+limits 10 20
+
+# A `0fr` TRACK IS STILL A FLEXIBLE TRACK, and it is the only one this phase
+# may give space to: the second track's minimum is a length, so it is not
+# affected, while its factor still counts towards the sum that chooses the
+# share rule. With the takers' factors adding to nothing there is no ratio to
+# divide by, and the whole thirty goes to the `0fr` track by equal shares
+avail 0
+track auto flex 0
+track len 10 flex 1000
+span 0 2 40 40 40
+-> 30 10
+limits 30 10
+
+# SPACE GOES ONLY TO THE FLEXIBLE TRACKS -- `treating all other tracks as
+# having a fixed sizing function`. Here the factors sum to less than one, so
+# part of the space is shared equally, and that equal part is what would
+# reach the `auto` track if the restriction were not there. All forty lands
+# on the flexible one
+avail 0
+track auto auto
+track auto flex 500
+span 0 2 40 40 40
+-> 0 40
+limits 0 40
+
+# AND THE FIRST HALF NEVER SIZED A FLEXIBLE TRACK, so an item sitting inside
+# one arrives here unaccounted for and the two items are weighed against each
+# other in the same pass. The span-1 item asks for twenty of the first track
+# and the span-2 item asks for thirty across both; the planned increase is
+# the larger of what each asked for, so the first track takes twenty and the
+# second fifteen. Sizing the first track in the first half instead would have
+# let the wider item see twenty already there and add only five
+avail 0
+track auto flex 1000
+track auto flex 1000
+item 0 20 20 20
+span 0 2 30 30 30
+-> 20 15
+limits 20 15
+
+# THE TWO SPANNING STEPS RUN IN ORDER AND THE FLEXIBLE ONE IS SECOND, so it
+# sees what the other established. The first item sizes the two `auto` tracks
+# to fifteen each; the second then finds fifteen of its forty already on the
+# track they share and asks the flexible track for the remaining twenty-five
+avail 0
+track auto auto
+track auto auto
+track auto flex 1000
+span 0 2 30 30 30
+span 1 2 40 40 40
+-> 15 15 25
+limits 15 15 25

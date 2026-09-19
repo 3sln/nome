@@ -191,6 +191,241 @@ func intrinsic(k int32) bool { return k != kindLength && k != kindFlex }
 // way to satisfy intrinsic sizing constraints when items span across
 // multiple tracks ... this algorithm embodies a number of heuristics` -- so
 // agreement between two transcriptions is the only check there can be.
+// §12.5's step after the one below: `increase sizes to accommodate spanning
+// items crossing flexible tracks`. It is `the previous step` with three
+// changes, and it takes all such items TOGETHER rather than grouped by span
+// size -- including items inside a single flexible track, which the first
+// half never looked at because that half is `for each track with an
+// intrinsic track sizing function AND NOT A FLEXIBLE SIZING FUNCTION`.
+func spanningFlex(tracks []track, items []gitem, base, limit []int32) {
+	n := len(tracks)
+	flexOf := func(i int) int32 {
+		if tracks[i].maxKind == kindFlex {
+			return tracks[i].maxArg
+		}
+		return 0
+	}
+	// `distributing space only to flexible tracks (i.e. treating all other
+	// tracks as having a fixed sizing function)`
+	affects := func(i, phase int) bool {
+		if tracks[i].maxKind != kindFlex {
+			return false
+		}
+		t := tracks[i]
+		switch phase {
+		case 0:
+			return intrinsic(t.minKind)
+		case 1:
+			return t.minKind == kindMinContent || t.minKind == kindMaxContent
+		case 2:
+			return t.minKind == kindMaxContent
+		case 3:
+			return intrinsic(t.maxKind)
+		}
+		return t.maxKind == kindMaxContent
+	}
+	narrow := func(i, phase int) bool {
+		if phase == 2 {
+			return tracks[i].maxKind == kindMaxContent
+		}
+		return intrinsic(tracks[i].maxKind)
+	}
+	gives := func(it gitem, phase int) int32 {
+		switch phase {
+		case 0:
+			return it.least
+		case 1, 3:
+			return it.min
+		}
+		return it.max
+	}
+	affected := func(i, phase int) int32 {
+		if phase <= 2 {
+			return base[i]
+		}
+		if limit[i] == infinite {
+			return base[i]
+		}
+		return limit[i]
+	}
+	crossesFlex := func(it gitem) bool {
+		for k := int32(0); k < it.span; k++ {
+			if tracks[it.track+k].maxKind == kindFlex {
+				return true
+			}
+		}
+		return false
+	}
+
+	growable := map[int]bool{}
+	for phase := 0; phase <= 4; phase++ {
+		if phase == 3 {
+			for i := range tracks {
+				if limit[i] != infinite && limit[i] < base[i] {
+					limit[i] = base[i]
+				}
+			}
+		}
+		planned := make([]int32, n)
+		seen := make([]bool, n)
+		for _, it := range items {
+			if !crossesFlex(it) {
+				continue
+			}
+			first := int(it.track)
+			span := int(it.span)
+			incr := make([]int32, n)
+			frozen := make([]bool, n)
+			anyNarrow := false
+			for k := 0; k < span; k++ {
+				if affects(first+k, phase) && narrow(first+k, phase) {
+					anyNarrow = true
+				}
+			}
+			takes := func(i, round int) bool {
+				hit := affects(i, phase)
+				if round == 1 {
+					return !hit
+				}
+				if !hit {
+					return false
+				}
+				if round == 0 || narrow(i, phase) {
+					return true
+				}
+				return !anyNarrow && phase <= 2
+			}
+			ceiling := func(i int) int32 {
+				if phase <= 2 {
+					return limit[i]
+				}
+				if growable[i] {
+					return infinite
+				}
+				return limit[i]
+			}
+			// `the sum of the flexible sizing functions of all flexible
+			// tracks spanned by the item`, fixed for the item
+			whole := int32(0)
+			for k := 0; k < span; k++ {
+				whole += flexOf(first + k)
+			}
+			give := func(round int, space int32, capped, byRatio bool) int32 {
+				for space > 0 {
+					takers, ratio := 0, int32(0)
+					for k := 0; k < span; k++ {
+						if takes(first+k, round) && !frozen[first+k] {
+							takers++
+							ratio += flexOf(first + k)
+						}
+					}
+					if takers == 0 {
+						break
+					}
+					// `if the sum ... is greater than or equal to one,
+					// according to the ratios ... and if the sum is less
+					// than one, that proportion by ratio and the rest
+					// equally`
+					share := space
+					if !byRatio || ratio == 0 {
+						share = 0
+					} else if whole < 1000 {
+						share = space * whole / 1000
+					}
+					flat := space - share
+					runRatio, runCount, moved := int32(0), int32(0), int32(0)
+					for k := 0; k < span; k++ {
+						t := first + k
+						if !takes(t, round) || frozen[t] {
+							continue
+						}
+						f := flexOf(t)
+						room := int32(0)
+						if ratio > 0 {
+							room = share*(runRatio+f)/ratio -
+								share*runRatio/ratio
+						}
+						room += flat*(runCount+1)/int32(takers) -
+							flat*runCount/int32(takers)
+						runRatio += f
+						runCount++
+						if room > space {
+							room = space
+						}
+						top := ceiling(t)
+						at := affected(t, phase) + incr[t]
+						if capped && top != infinite {
+							if at+room > top {
+								room = top - at
+							}
+							if room < 0 {
+								room = 0
+							}
+						}
+						incr[t] += room
+						space -= room
+						moved += room
+						if capped && top != infinite &&
+							affected(t, phase)+incr[t] >= top {
+							frozen[t] = true
+						}
+					}
+					if moved == 0 {
+						break
+					}
+				}
+				return space
+			}
+
+			var have int32
+			for k := 0; k < span; k++ {
+				have += affected(first+k, phase)
+			}
+			space := gives(it, phase) - have
+			if space < 0 {
+				space = 0
+			}
+			space = give(0, space, true, true)
+			// the non-affected round goes to tracks with no flex factor, so
+			// it is shared equally whatever the rule above says
+			space = give(1, space, true, false)
+			if space > 0 {
+				for k := range frozen {
+					frozen[k] = false
+				}
+				give(2, space, false, true)
+			}
+			for k := 0; k < span; k++ {
+				t := first + k
+				if !affects(t, phase) {
+					continue
+				}
+				seen[t] = true
+				if incr[t] > planned[t] {
+					planned[t] = incr[t]
+				}
+			}
+		}
+		born := map[int]bool{}
+		for i := range tracks {
+			if !seen[i] {
+				continue
+			}
+			if phase <= 2 {
+				base[i] += planned[i]
+				continue
+			}
+			if limit[i] == infinite {
+				limit[i] = base[i] + planned[i]
+				born[i] = true
+			} else {
+				limit[i] += planned[i]
+			}
+		}
+		growable = born
+	}
+}
+
 func spanning(tracks []track, items []gitem, base, limit []int32) {
 	n := len(tracks)
 
@@ -452,11 +687,13 @@ func size(tracks []track, items []gitem, avail int32) []int32 {
 				hi = it.max
 			}
 		}
-		// A TRACK WITH NO ITEM OF ITS OWN IS NOT SET TO ZERO: every clause
-		// begins `consider the items in it with a span of 1`, and with no
-		// such items there is nothing to take a maximum of, so the growth
-		// limit stays infinite.
-		if !saw {
+		// `AND NOT A FLEXIBLE SIZING FUNCTION`: a `1fr` track is not sized
+		// here at all, however few tracks its items span -- they belong to
+		// the flexible step. And A TRACK WITH NO ITEM OF ITS OWN IS NOT SET
+		// TO ZERO: every clause begins `consider the items in it with a
+		// span of 1`, and with no such items there is nothing to take a
+		// maximum of, so the growth limit stays infinite.
+		if !saw || t.maxKind == kindFlex {
 			continue
 		}
 		if intrinsic(t.minKind) {
@@ -483,6 +720,7 @@ func size(tracks []track, items []gitem, avail int32) []int32 {
 		}
 	}
 	spanning(tracks, items, base, limit)
+	spanningFlex(tracks, items, base, limit)
 	// §12.5's LAST sentence, and it is the last: a growth limit that is
 	// still infinite becomes the base size, which is what leaves the
 	// flexible tracks for §12.7 to expand instead of §12.6 to grow. Running

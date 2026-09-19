@@ -189,6 +189,17 @@ func GtIntrinsicSizes(tracks *port.Cells, items *port.Cells, sizes *port.Cells) 
 			}
 			k += 1
 		}
+		// AND NOT A FLEXIBLE ONE. The clause opens `for each
+		// track with an intrinsic track sizing function AND
+		// NOT A FLEXIBLE SIZING FUNCTION`, so a `1fr` track --
+		// which is `minmax(auto, 1fr)` and has an intrinsic
+		// MINIMUM -- is not sized here at all. Its items,
+		// however few tracks they span, belong to
+		// `gt-spanning-flex`, and the two steps are disjoint
+		// for exactly that reason.
+		if maxk == GtFlex() {
+			saw = 0
+		}
 		// A TRACK WITH NO ITEM OF ITS OWN IS NOT SET TO ZERO.
 		// Every clause here begins `consider the items in it
 		// with a span of 1`, and with no such items there is
@@ -439,11 +450,25 @@ func gtCeiling(tracks *port.Cells, sizes *port.Cells, i int32, phase int32, grow
 	return GtLimit(sizes, i)
 }
 
-func gtWanted(tracks *port.Cells, i int32, phase int32, want int32, fallback int32) int32 {
+func gtWanted(tracks *port.Cells, i int32, phase int32, want int32, fallback int32, flexy int32) int32 {
 	// Which of §12.5.1's three rounds a track takes part in: 0 the
 	// affected tracks, 1 the non-affected ones the item also spans,
 	// 2 the subset that may go beyond its limits.
+	//
+	// `flexy` is the step for items crossing flexible tracks, where
+	// the affected set narrows to the flexible tracks alone:
+	// `DISTRIBUTING SPACE ONLY TO FLEXIBLE TRACKS (I.E. TREATING ALL
+	// OTHER TRACKS AS HAVING A FIXED SIZING FUNCTION)`. A fixed
+	// function is neither intrinsic nor max-content, so every other
+	// track falls out of every phase's test at once -- and lands in
+	// the non-affected round, which is where the specification
+	// means it to.
 	var hit int32 = gtAffects(tracks, i, phase)
+	if flexy == 1 {
+		if GtMaxKind(tracks, i) != GtFlex() {
+			hit = 0
+		}
+	}
 	if want == 1 {
 		if hit == 1 {
 			return 0
@@ -526,7 +551,7 @@ func gtScratchRoom(scratch *port.Cells, n int32) int32 {
 	return 0
 }
 
-func gtHandOut(tracks *port.Cells, sizes *port.Cells, scratch *port.Cells, first int32, span int32, phase int32, growable int32, want int32, fallback int32, space int32, capped int32) int32 {
+func gtHandOut(tracks *port.Cells, sizes *port.Cells, scratch *port.Cells, first int32, span int32, phase int32, growable int32, want int32, fallback int32, space int32, capped int32, flexy int32) int32 {
 	// `DISTRIBUTING THE SPACE EQUALLY AMONG THESE TRACKS, FREEZING A
 	// TRACK'S ITEM-INCURRED INCREASE AS ITS AFFECTED SIZE +
 	// ITEM-INCURRED INCREASE REACHES ITS LIMIT (AND CONTINUING TO
@@ -546,7 +571,7 @@ func gtHandOut(tracks *port.Cells, sizes *port.Cells, scratch *port.Cells, first
 			var i int32 = 0
 			for i < span {
 				var t int32 = first + i
-				if gtWanted(tracks, t, phase, want, fallback) == 1 {
+				if gtWanted(tracks, t, phase, want, fallback, flexy) == 1 {
 					if gtStuck(scratch, t) == 0 {
 						takers += 1
 					}
@@ -564,7 +589,7 @@ func gtHandOut(tracks *port.Cells, sizes *port.Cells, scratch *port.Cells, first
 				}
 				for k < span {
 					var t int32 = first + k
-					if gtWanted(tracks, t, phase, want, fallback) == 1 {
+					if gtWanted(tracks, t, phase, want, fallback, flexy) == 1 {
 						if gtStuck(scratch, t) == 0 {
 							var had int32 = gtIncr(scratch, t)
 							var at int32 = gtSizeNow(sizes, t, phase)
@@ -608,6 +633,142 @@ func gtHandOut(tracks *port.Cells, sizes *port.Cells, scratch *port.Cells, first
 	return left
 }
 
+func gtFlexOf(tracks *port.Cells, i int32) int32 {
+	// A track's flex factor in thousandths, or nothing if its
+	// maximum is not flexible. `1fr` is 1000.
+	if GtMaxKind(tracks, i) == GtFlex() {
+		return GtMaxArg(tracks, i)
+	}
+	return 0
+}
+
+func gtFlexTotal(tracks *port.Cells, first int32, span int32) int32 {
+	// `THE SUM OF THE FLEXIBLE SIZING FUNCTIONS OF ALL FLEXIBLE
+	// TRACKS SPANNED BY THE ITEM` -- over the whole span and fixed
+	// for the item, not recomputed as tracks freeze. It decides
+	// which of the two share rules applies and nothing else.
+	var sum int32 = 0
+	var i int32 = 0
+	for i < span {
+		sum += gtFlexOf(tracks, first+i)
+		i += 1
+	}
+	return sum
+}
+
+func gtHandFlex(tracks *port.Cells, sizes *port.Cells, scratch *port.Cells, first int32, span int32, phase int32, growable int32, want int32, fallback int32, space int32, capped int32, whole int32) int32 {
+	// §12.5.1's distribution with the flexible step's share rule in
+	// place of `equally`:
+	//
+	//   `IF THE SUM of the flexible sizing functions of all flexible
+	//    tracks spanned by the item IS GREATER THAN OR EQUAL TO ONE,
+	//    distributing space to such tracks ACCORDING TO THE RATIOS
+	//    of their flexible sizing functions rather than distributing
+	//    space equally; AND IF THE SUM IS LESS THAN ONE,
+	//    DISTRIBUTING THAT PROPORTION OF SPACE according to the
+	//    ratios of their flexible sizing functions AND THE REST
+	//    EQUALLY.`
+	//
+	// THE SECOND RULE IS THE ONE THAT SURPRISES. Factors under one
+	// do not share everything between them in proportion: `0.5fr
+	// 0.25fr` takes three quarters of the space by ratio and splits
+	// the last quarter down the middle, because a flex factor below
+	// one means the track is asking for less than a full share and
+	// the shortfall has to go somewhere. It is the same reading as
+	// §12.7's `if the sum is less than one, the tracks take that
+	// fraction of the free space` -- the flexible tracks decline the
+	// rest rather than growing to fill it.
+	//
+	// Both parts are CUMULATIVE so the shares land exactly (SPEC
+	// §7), and a span of `0fr` tracks has no ratio to share by, so
+	// it falls back to equal shares rather than dividing by zero.
+	var left int32 = space
+	var going int32 = 1
+	for going == 1 {
+		if left <= 0 {
+			going = 0
+		} else {
+			var takers int32 = 0
+			var ratio int32 = 0
+			var i int32 = 0
+			for i < span {
+				var t int32 = first + i
+				if gtWanted(tracks, t, phase, want, fallback, 1) == 1 {
+					if gtStuck(scratch, t) == 0 {
+						takers += 1
+						ratio += gtFlexOf(tracks, t)
+					}
+				}
+				i += 1
+			}
+			if takers == 0 {
+				going = 0
+			} else {
+				var byratio int32 = left
+				var moved int32 = 0
+				var runratio int32 = 0
+				var runcount int32 = 0
+				var k int32 = 0
+				if whole < 1000 {
+					byratio = (left * whole) / 1000
+				}
+				if ratio == 0 {
+					byratio = 0
+				}
+				var equally int32 = left - byratio
+				for k < span {
+					var t int32 = first + k
+					if gtWanted(tracks, t, phase, want, fallback, 1) == 1 {
+						if gtStuck(scratch, t) == 0 {
+							var factor int32 = gtFlexOf(tracks, t)
+							var had int32 = gtIncr(scratch, t)
+							var at int32 = gtSizeNow(sizes, t, phase)
+							var top int32 = gtCeiling(tracks, sizes, t, phase, growable)
+							var share int32 = 0
+							if ratio > 0 {
+								share = ((byratio * (runratio + factor)) / ratio) - ((byratio * runratio) / ratio)
+							}
+							share += ((equally * (runcount + 1)) / takers) - ((equally * runcount) / takers)
+							runratio += factor
+							runcount += 1
+							if share > left {
+								share = left
+							}
+							if capped == 1 {
+								if top != GtInfinite() {
+									if ((at + had) + share) > top {
+										share = top - (at + had)
+									}
+									if share < 0 {
+										share = 0
+									}
+								}
+							}
+							if share > 0 {
+								port.CellsSet(scratch, (t*4)+1, had+share)
+								left -= share
+								moved += share
+							}
+							if capped == 1 {
+								if top != GtInfinite() {
+									if (at + (had + share)) >= top {
+										port.CellsSet(scratch, (t*4)+2, 1)
+									}
+								}
+							}
+						}
+					}
+					k += 1
+				}
+				if moved == 0 {
+					going = 0
+				}
+			}
+		}
+	}
+	return left
+}
+
 func gtThaw(scratch *port.Cells, first int32, span int32) int32 {
 	// `UNFREEZE and continue to distribute space`, which the
 	// beyond-limits round opens with.
@@ -633,11 +794,11 @@ func gtSpannedTotal(sizes *port.Cells, first int32, span int32, phase int32) int
 	return sum
 }
 
-func gtAnyNarrow(tracks *port.Cells, first int32, span int32, phase int32) int32 {
+func gtAnyNarrow(tracks *port.Cells, first int32, span int32, phase int32, flexy int32) int32 {
 	var i int32 = 0
 	for i < span {
 		var t int32 = first + i
-		if gtAffects(tracks, t, phase) == 1 {
+		if gtWanted(tracks, t, phase, 0, 0, flexy) == 1 {
 			if gtNarrow(tracks, t, phase) == 1 {
 				return 1
 			}
@@ -658,7 +819,7 @@ func gtCrossesFlex(tracks *port.Cells, first int32, span int32) int32 {
 	return 0
 }
 
-func gtOneItem(tracks *port.Cells, items *port.Cells, sizes *port.Cells, scratch *port.Cells, k int32, phase int32, growable int32, n int32) int32 {
+func gtOneItem(tracks *port.Cells, items *port.Cells, sizes *port.Cells, scratch *port.Cells, k int32, phase int32, growable int32, n int32, flexy int32) int32 {
 	// §12.5.1 for one item: find the space, distribute it up to the
 	// limits of the affected tracks, then into the non-affected
 	// tracks the item also spans, then beyond limits -- and fold the
@@ -666,7 +827,7 @@ func gtOneItem(tracks *port.Cells, items *port.Cells, sizes *port.Cells, scratch
 	gtScratchClear(scratch, n, 0)
 	var first int32 = GtItemTrack(items, k)
 	var span int32 = GtItemSpan(items, k)
-	var fallback int32 = 1 - gtAnyNarrow(tracks, GtItemTrack(items, k), GtItemSpan(items, k), phase)
+	var fallback int32 = 1 - gtAnyNarrow(tracks, GtItemTrack(items, k), GtItemSpan(items, k), phase, flexy)
 	var asked int32 = gtGive(items, k, phase)
 	var have int32 = gtSpannedTotal(sizes, first, span, phase)
 	var left int32 = 0
@@ -675,11 +836,37 @@ func gtOneItem(tracks *port.Cells, items *port.Cells, sizes *port.Cells, scratch
 	if left < 0 {
 		left = 0
 	}
-	left = gtHandOut(tracks, sizes, scratch, first, span, phase, growable, 0, fallback, left, 1)
-	left = gtHandOut(tracks, sizes, scratch, first, span, phase, growable, 1, fallback, left, 1)
-	if left > 0 {
-		gtThaw(scratch, first, span)
-		left = gtHandOut(tracks, sizes, scratch, first, span, phase, growable, 2, fallback, left, 0)
+	// Round 0 goes to the affected tracks, round 1 into the
+	// non-affected tracks the item also spans, and round 2
+	// beyond the limits. In the flexible step the first and
+	// last share BY RATIO instead of equally; the middle one
+	// does not, because it is going to the tracks the
+	// specification has just told us to treat AS HAVING A FIXED
+	// SIZING FUNCTION, and a fixed sizing function has no ratio.
+	//
+	// A MUTATION SENDING ROUND 1 THROUGH THE RATIO SHARE
+	// SURVIVES, because a non-affected track in these grids has
+	// no flex factor, so the ratio sum is zero and the share
+	// rule degenerates to the equal one it replaced. That is an
+	// arithmetic accident -- a flexible track whose MINIMUM is a
+	// length is non-affected in phase 0 and does carry a factor,
+	// and then the two would part company over which tracks the
+	// sink strands space in. The call stays as it reads.
+	if flexy == 1 {
+		var whole int32 = gtFlexTotal(tracks, first, span)
+		left = gtHandFlex(tracks, sizes, scratch, first, span, phase, growable, 0, fallback, left, 1, whole)
+		left = gtHandOut(tracks, sizes, scratch, first, span, phase, growable, 1, fallback, left, 1, 1)
+		if left > 0 {
+			gtThaw(scratch, first, span)
+			left = gtHandFlex(tracks, sizes, scratch, first, span, phase, growable, 2, fallback, left, 0, whole)
+		}
+	} else {
+		left = gtHandOut(tracks, sizes, scratch, first, span, phase, growable, 0, fallback, left, 1, 0)
+		left = gtHandOut(tracks, sizes, scratch, first, span, phase, growable, 1, fallback, left, 1, 0)
+		if left > 0 {
+			gtThaw(scratch, first, span)
+			left = gtHandOut(tracks, sizes, scratch, first, span, phase, growable, 2, fallback, left, 0, 0)
+		}
 	}
 	// `IF THE TRACK'S ITEM-INCURRED INCREASE IS LARGER THAN THE
 	// TRACK'S PLANNED INCREASE, SET THE PLANNED INCREASE TO THAT
@@ -691,7 +878,7 @@ func gtOneItem(tracks *port.Cells, items *port.Cells, sizes *port.Cells, scratch
 		var t int32 = first + i
 		var got int32 = gtIncr(scratch, first+i)
 		var was int32 = gtPlanned(scratch, first+i)
-		if gtAffects(tracks, t, phase) == 1 {
+		if gtWanted(tracks, t, phase, 0, 0, flexy) == 1 {
 			port.CellsSet(scratch, (t*4)+3, 1)
 			if got > was {
 				port.CellsSet(scratch, t*4, got)
@@ -702,7 +889,7 @@ func gtOneItem(tracks *port.Cells, items *port.Cells, sizes *port.Cells, scratch
 	return 0
 }
 
-func gtApply(tracks *port.Cells, sizes *port.Cells, scratch *port.Cells, n int32, phase int32) int32 {
+func gtApply(tracks *port.Cells, sizes *port.Cells, scratch *port.Cells, n int32, phase int32, flexy int32) int32 {
 	// `UPDATE THE TRACKS' AFFECTED SIZES BY ADDING IN THE PLANNED
 	// INCREASE ... (IF THE AFFECTED SIZE IS AN INFINITE GROWTH
 	// LIMIT, SET IT TO THE TRACK'S BASE SIZE PLUS THE PLANNED
@@ -791,12 +978,12 @@ func GtSpanning(tracks *port.Cells, items *port.Cells, sizes *port.Cells, scratc
 			for k < m {
 				if GtItemSpan(items, k) == span {
 					if gtCrossesFlex(tracks, GtItemTrack(items, k), span) == 0 {
-						gtOneItem(tracks, items, sizes, scratch, k, phase, growable, n)
+						gtOneItem(tracks, items, sizes, scratch, k, phase, growable, n, 0)
 					}
 				}
 				k += 1
 			}
-			var born int32 = gtApply(tracks, sizes, scratch, n, phase)
+			var born int32 = gtApply(tracks, sizes, scratch, n, phase, 0)
 			// `MARK ANY TRACKS WHOSE GROWTH LIMIT CHANGED
 			// FROM INFINITE TO FINITE IN THIS STEP AS
 			// INFINITELY GROWABLE FOR THE NEXT STEP` -- for
@@ -821,6 +1008,48 @@ func GtSpanning(tracks *port.Cells, items *port.Cells, sizes *port.Cells, scratc
 			phase += 1
 		}
 		span += 1
+	}
+	return 0
+}
+
+func GtSpanningFlex(tracks *port.Cells, items *port.Cells, sizes *port.Cells, scratch *port.Cells) int32 {
+	// `INCREASE SIZES TO ACCOMMODATE SPANNING ITEMS CROSSING
+	// FLEXIBLE TRACKS: next, REPEAT THE PREVIOUS STEP instead
+	// considering (TOGETHER, RATHER THAN GROUPED BY SPAN SIZE) all
+	// items THAT DO SPAN A TRACK WITH A FLEXIBLE SIZING FUNCTION.`
+	//
+	// TOGETHER, AND WITH NO SPAN FLOOR. The previous step began at
+	// a span of two because §12.5's first half had already dealt
+	// with the span-1 items -- but that half excludes flexible
+	// tracks, so an item sitting inside a single `1fr` track has
+	// not been looked at by anything yet and is this step's
+	// business. The two steps partition the items between them and
+	// neither sees the other's.
+	//
+	// Grouping by span would be meaningless here anyway: the
+	// ascending order exists so a wide item can see what narrow
+	// ones established, and the planned increase is a maximum, so
+	// one pass over all of them gives each the same view.
+	var n int32 = GtCount(tracks)
+	var m int32 = GtItemCount(items)
+	var phase int32 = 0
+	var growable int32 = 0
+	gtScratchRoom(scratch, n)
+	for phase <= 4 {
+		if phase == 3 {
+			gtRaiseLimits(tracks, sizes, n)
+		}
+		gtScratchClear(scratch, n, 1)
+		var k int32 = 0
+		for k < m {
+			if gtCrossesFlex(tracks, GtItemTrack(items, k), GtItemSpan(items, k)) == 1 {
+				gtOneItem(tracks, items, sizes, scratch, k, phase, growable, n, 1)
+			}
+			k += 1
+		}
+		var born int32 = gtApply(tracks, sizes, scratch, n, phase, 1)
+		growable = born
+		phase += 1
 	}
 	return 0
 }
@@ -1057,6 +1286,7 @@ func GtSize(tracks *port.Cells, items *port.Cells, sizes *port.Cells, scratch *p
 	GtInit(tracks, sizes)
 	GtIntrinsicSizes(tracks, items, sizes)
 	GtSpanning(tracks, items, sizes, scratch)
+	GtSpanningFlex(tracks, items, sizes, scratch)
 	GtSettleLimits(tracks, sizes)
 	GtMaximise(tracks, sizes, avail)
 	GtExpand(tracks, sizes, avail)
@@ -1142,6 +1372,49 @@ func Probe(tracks *port.Cells, items *port.Cells, sizes *port.Cells, scratch *po
 			k += 1
 		}
 		room += 40
+	}
+	// And a third list whose tracks are flexible, so §12.5's
+	// last step runs: an item inside a single `1fr` track -- which
+	// nothing else looks at -- and items spanning two and three of
+	// them, over factors that sum to more than one and to less.
+	var wide int32 = 0
+	for wide <= 400 {
+		port.CellsDrop(tracks, 0)
+		port.CellsDrop(items, 0)
+		gtPush(tracks, GtAuto(), 0, GtFlex(), 1000)
+		gtPush(tracks, GtAuto(), 0, GtFlex(), 3000)
+		gtPush(tracks, GtMinContent(), 0, GtFlex(), 0)
+		gtPush(tracks, GtLength(), 20, GtLength(), 40)
+		gtItemPush(items, 0, 1, 12, 15, 18)
+		gtItemPush(items, 0, 2, 40, 45, 90)
+		gtItemPush(items, 1, 3, 30, 60, 120)
+		gtItemPush(items, 2, 2, 25, 25, 25)
+		GtSize(tracks, items, sizes, scratch, wide, 0)
+		var q int32 = 0
+		for q < 4 {
+			acc = (acc * 31) + (GtBase(sizes, q) + 1)
+			acc = (acc * 31) + (GtLimit(sizes, q) + 1)
+			q += 1
+		}
+		wide += 40
+	}
+	var half int32 = 0
+	for half <= 300 {
+		port.CellsDrop(tracks, 0)
+		port.CellsDrop(items, 0)
+		gtPush(tracks, GtAuto(), 0, GtFlex(), 500)
+		gtPush(tracks, GtAuto(), 0, GtFlex(), 250)
+		gtPush(tracks, GtAuto(), 0, GtAuto(), 0)
+		gtItemPush(items, 0, 2, 41, 55, 70)
+		gtItemPush(items, 0, 3, 61, 61, 61)
+		GtSize(tracks, items, sizes, scratch, half, 0)
+		var z int32 = 0
+		for z < 3 {
+			acc = (acc * 31) + (GtBase(sizes, z) + 1)
+			acc = (acc * 31) + (GtLimit(sizes, z) + 1)
+			z += 1
+		}
+		half += 60
 	}
 	acc = (acc * 31) + (GtItemSpan(items, 1) + 1)
 	acc = (acc * 31) + (GtItemMinimum(items, 1) + 1)

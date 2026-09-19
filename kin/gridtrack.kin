@@ -196,6 +196,16 @@
                             (if (> large hi)
                               (set hi large))))))
                   (set k (+ k 1))))
+            (comment "AND NOT A FLEXIBLE ONE. The clause opens `for each")
+            (comment "track with an intrinsic track sizing function AND")
+            (comment "NOT A FLEXIBLE SIZING FUNCTION`, so a `1fr` track --")
+            (comment "which is `minmax(auto, 1fr)` and has an intrinsic")
+            (comment "MINIMUM -- is not sized here at all. Its items,")
+            (comment "however few tracks they span, belong to")
+            (comment "`gt-spanning-flex`, and the two steps are disjoint")
+            (comment "for exactly that reason.")
+            (if (== maxk (gt-flex))
+              (set saw 0))
             (comment "A TRACK WITH NO ITEM OF ITS OWN IS NOT SET TO ZERO.")
             (comment "Every clause here begins `consider the items in it")
             (comment "with a span of 1`, and with no such items there is")
@@ -425,11 +435,23 @@
   (return (gt-limit sizes i)))
 
 (defn ^I32 gt-wanted [^Cells tracks ^I32 i ^I32 phase ^I32 want
-                      ^I32 fallback]
+                      ^I32 fallback ^I32 flexy]
   (comment "Which of §12.5.1's three rounds a track takes part in: 0 the")
   (comment "affected tracks, 1 the non-affected ones the item also spans,")
   (comment "2 the subset that may go beyond its limits.")
-  (let [^I32 hit (gt-affects tracks i phase)]
+  (comment "")
+  (comment "`flexy` is the step for items crossing flexible tracks, where")
+  (comment "the affected set narrows to the flexible tracks alone:")
+  (comment "`DISTRIBUTING SPACE ONLY TO FLEXIBLE TRACKS (I.E. TREATING ALL")
+  (comment "OTHER TRACKS AS HAVING A FIXED SIZING FUNCTION)`. A fixed")
+  (comment "function is neither intrinsic nor max-content, so every other")
+  (comment "track falls out of every phase's test at once -- and lands in")
+  (comment "the non-affected round, which is where the specification")
+  (comment "means it to.")
+  (let [^:mut ^I32 hit (gt-affects tracks i phase)]
+    (if (== flexy 1)
+      (if (!= (gt-max-kind tracks i) (gt-flex))
+        (set hit 0)))
     (if (== want 1)
       (do (if (== hit 1) (return 0))
           (return 1)))
@@ -509,7 +531,8 @@
 
 (defn ^I32 gt-hand-out [^Cells tracks ^Cells sizes ^:mut ^Cells scratch
                         ^I32 first ^I32 span ^I32 phase ^I32 growable
-                        ^I32 want ^I32 fallback ^I32 space ^I32 capped]
+                        ^I32 want ^I32 fallback ^I32 space ^I32 capped
+                        ^I32 flexy]
   (comment "`DISTRIBUTING THE SPACE EQUALLY AMONG THESE TRACKS, FREEZING A")
   (comment "TRACK'S ITEM-INCURRED INCREASE AS ITS AFFECTED SIZE +")
   (comment "ITEM-INCURRED INCREASE REACHES ITS LIMIT (AND CONTINUING TO")
@@ -528,7 +551,7 @@
                       ^:mut ^I32 i 0]
                   (while (< i span)
                     (do (let [^I32 t (+ first i)]
-                          (if (== (gt-wanted tracks t phase want fallback) 1)
+                          (if (== (gt-wanted tracks t phase want fallback flexy) 1)
                             (if (== (gt-stuck scratch t) 0)
                               (set takers (+ takers 1)))))
                         (set i (+ i 1))))
@@ -542,7 +565,7 @@
                       (while (< k span)
                         (do (let [^I32 t (+ first k)]
                               (if (== (gt-wanted tracks t phase want
-                                                 fallback) 1)
+                                                 fallback flexy) 1)
                                 (if (== (gt-stuck scratch t) 0)
                                   (let [^I32 had (gt-incr scratch t)
                                         ^I32 at (gt-size-now sizes t phase)
@@ -573,6 +596,136 @@
                         (set going 0)))))))))
     (return left)))
 
+(defn ^I32 gt-flex-of [^Cells tracks ^I32 i]
+  (comment "A track's flex factor in thousandths, or nothing if its")
+  (comment "maximum is not flexible. `1fr` is 1000.")
+  (if (== (gt-max-kind tracks i) (gt-flex))
+    (return (gt-max-arg tracks i)))
+  (return 0))
+
+(defn ^I32 gt-flex-total [^Cells tracks ^I32 first ^I32 span]
+  (comment "`THE SUM OF THE FLEXIBLE SIZING FUNCTIONS OF ALL FLEXIBLE")
+  (comment "TRACKS SPANNED BY THE ITEM` -- over the whole span and fixed")
+  (comment "for the item, not recomputed as tracks freeze. It decides")
+  (comment "which of the two share rules applies and nothing else.")
+  (let [^:mut ^I32 sum 0
+        ^:mut ^I32 i 0]
+    (while (< i span)
+      (do (set sum (+ sum (gt-flex-of tracks (+ first i))))
+          (set i (+ i 1))))
+    (return sum)))
+
+(defn ^I32 gt-hand-flex [^Cells tracks ^Cells sizes ^:mut ^Cells scratch
+                         ^I32 first ^I32 span ^I32 phase ^I32 growable
+                         ^I32 want ^I32 fallback ^I32 space ^I32 capped
+                         ^I32 whole]
+  (comment "§12.5.1's distribution with the flexible step's share rule in")
+  (comment "place of `equally`:")
+  (comment "")
+  (comment "  `IF THE SUM of the flexible sizing functions of all flexible")
+  (comment "   tracks spanned by the item IS GREATER THAN OR EQUAL TO ONE,")
+  (comment "   distributing space to such tracks ACCORDING TO THE RATIOS")
+  (comment "   of their flexible sizing functions rather than distributing")
+  (comment "   space equally; AND IF THE SUM IS LESS THAN ONE,")
+  (comment "   DISTRIBUTING THAT PROPORTION OF SPACE according to the")
+  (comment "   ratios of their flexible sizing functions AND THE REST")
+  (comment "   EQUALLY.`")
+  (comment "")
+  (comment "THE SECOND RULE IS THE ONE THAT SURPRISES. Factors under one")
+  (comment "do not share everything between them in proportion: `0.5fr")
+  (comment "0.25fr` takes three quarters of the space by ratio and splits")
+  (comment "the last quarter down the middle, because a flex factor below")
+  (comment "one means the track is asking for less than a full share and")
+  (comment "the shortfall has to go somewhere. It is the same reading as")
+  (comment "§12.7's `if the sum is less than one, the tracks take that")
+  (comment "fraction of the free space` -- the flexible tracks decline the")
+  (comment "rest rather than growing to fill it.")
+  (comment "")
+  (comment "Both parts are CUMULATIVE so the shares land exactly (SPEC")
+  (comment "§7), and a span of `0fr` tracks has no ratio to share by, so")
+  (comment "it falls back to equal shares rather than dividing by zero.")
+  (let [^:mut ^I32 left space
+        ^:mut ^I32 going 1]
+    (while (== going 1)
+      (do (if (<= left 0)
+            (set going 0)
+            (do (let [^:mut ^I32 takers 0
+                      ^:mut ^I32 ratio 0
+                      ^:mut ^I32 i 0]
+                  (while (< i span)
+                    (do (let [^I32 t (+ first i)]
+                          (if (== (gt-wanted tracks t phase want fallback 1)
+                                  1)
+                            (if (== (gt-stuck scratch t) 0)
+                              (do (set takers (+ takers 1))
+                                  (set ratio (+ ratio
+                                                (gt-flex-of tracks t)))))))
+                        (set i (+ i 1))))
+                  (if (== takers 0)
+                    (set going 0)
+                    (let [^:mut ^I32 byratio left
+                          ^:mut ^I32 moved 0
+                          ^:mut ^I32 runratio 0
+                          ^:mut ^I32 runcount 0
+                          ^:mut ^I32 k 0]
+                      (if (< whole 1000)
+                        (set byratio (quot (* left whole) 1000)))
+                      (if (== ratio 0)
+                        (set byratio 0))
+                      (let [^I32 equally (- left byratio)]
+                        (while (< k span)
+                          (do (let [^I32 t (+ first k)]
+                                (if (== (gt-wanted tracks t phase want
+                                                   fallback 1) 1)
+                                  (if (== (gt-stuck scratch t) 0)
+                                    (let [^I32 factor (gt-flex-of tracks t)
+                                          ^I32 had (gt-incr scratch t)
+                                          ^I32 at (gt-size-now sizes t phase)
+                                          ^I32 top (gt-ceiling tracks sizes t
+                                                               phase
+                                                               growable)
+                                          ^:mut ^I32 share 0]
+                                      (if (> ratio 0)
+                                        (set share
+                                             (- (quot (* byratio
+                                                         (+ runratio factor))
+                                                      ratio)
+                                                (quot (* byratio runratio)
+                                                      ratio))))
+                                      (set share
+                                           (+ share
+                                              (- (quot (* equally
+                                                          (+ runcount 1))
+                                                       takers)
+                                                 (quot (* equally runcount)
+                                                       takers))))
+                                      (set runratio (+ runratio factor))
+                                      (set runcount (+ runcount 1))
+                                      (if (> share left)
+                                        (set share left))
+                                      (if (== capped 1)
+                                        (if (!= top (gt-infinite))
+                                          (do (if (> (+ (+ at had) share)
+                                                     top)
+                                                (set share (- top (+ at had))))
+                                              (if (< share 0)
+                                                (set share 0)))))
+                                      (if (> share 0)
+                                        (do (cells-set scratch
+                                                       (+ (* t 4) 1)
+                                                       (+ had share))
+                                            (set left (- left share))
+                                            (set moved (+ moved share))))
+                                      (if (== capped 1)
+                                        (if (!= top (gt-infinite))
+                                          (if (>= (+ at (+ had share)) top)
+                                            (cells-set scratch
+                                                       (+ (* t 4) 2) 1))))))))
+                              (set k (+ k 1)))))
+                      (if (== moved 0)
+                        (set going 0)))))))))
+    (return left)))
+
 (defn ^I32 gt-thaw [^:mut ^Cells scratch ^I32 first ^I32 span]
   (comment "`UNFREEZE and continue to distribute space`, which the")
   (comment "beyond-limits round opens with.")
@@ -594,11 +747,12 @@
           (set i (+ i 1))))
     (return sum)))
 
-(defn ^I32 gt-any-narrow [^Cells tracks ^I32 first ^I32 span ^I32 phase]
+(defn ^I32 gt-any-narrow [^Cells tracks ^I32 first ^I32 span ^I32 phase
+                          ^I32 flexy]
   (let [^:mut ^I32 i 0]
     (while (< i span)
       (do (let [^I32 t (+ first i)]
-            (if (== (gt-affects tracks t phase) 1)
+            (if (== (gt-wanted tracks t phase 0 0 flexy) 1)
               (if (== (gt-narrow tracks t phase) 1)
                 (return 1))))
           (set i (+ i 1))))
@@ -614,7 +768,7 @@
 
 (defn ^I32 gt-one-item [^Cells tracks ^Cells items ^Cells sizes
                         ^:mut ^Cells scratch ^I32 k ^I32 phase
-                        ^I32 growable ^I32 n]
+                        ^I32 growable ^I32 n ^I32 flexy]
   (comment "§12.5.1 for one item: find the space, distribute it up to the")
   (comment "limits of the affected tracks, then into the non-affected")
   (comment "tracks the item also spans, then beyond limits -- and fold the")
@@ -623,7 +777,8 @@
   (let [^I32 first (gt-item-track items k)
         ^I32 span (gt-item-span items k)
         ^I32 fallback (- 1 (gt-any-narrow tracks (gt-item-track items k)
-                                          (gt-item-span items k) phase))]
+                                          (gt-item-span items k) phase
+                                          flexy))]
     (let [^I32 asked (gt-give items k phase)
           ^I32 have (gt-spanned-total sizes first span phase)
           ^:mut ^I32 left 0]
@@ -631,14 +786,42 @@
       (set left (- asked have))
       (if (< left 0)
         (set left 0))
-      (set left (gt-hand-out tracks sizes scratch first span phase growable
-                             0 fallback left 1))
-      (set left (gt-hand-out tracks sizes scratch first span phase growable
-                             1 fallback left 1))
-      (if (> left 0)
-        (do (gt-thaw scratch first span)
+      (comment "Round 0 goes to the affected tracks, round 1 into the")
+      (comment "non-affected tracks the item also spans, and round 2")
+      (comment "beyond the limits. In the flexible step the first and")
+      (comment "last share BY RATIO instead of equally; the middle one")
+      (comment "does not, because it is going to the tracks the")
+      (comment "specification has just told us to treat AS HAVING A FIXED")
+      (comment "SIZING FUNCTION, and a fixed sizing function has no ratio.")
+      (comment "")
+      (comment "A MUTATION SENDING ROUND 1 THROUGH THE RATIO SHARE")
+      (comment "SURVIVES, because a non-affected track in these grids has")
+      (comment "no flex factor, so the ratio sum is zero and the share")
+      (comment "rule degenerates to the equal one it replaced. That is an")
+      (comment "arithmetic accident -- a flexible track whose MINIMUM is a")
+      (comment "length is non-affected in phase 0 and does carry a factor,")
+      (comment "and then the two would part company over which tracks the")
+      (comment "sink strands space in. The call stays as it reads.")
+      (if (== flexy 1)
+        (do (let [^I32 whole (gt-flex-total tracks first span)]
+              (set left (gt-hand-flex tracks sizes scratch first span phase
+                                      growable 0 fallback left 1 whole))
+              (set left (gt-hand-out tracks sizes scratch first span phase
+                                     growable 1 fallback left 1 1))
+              (if (> left 0)
+                (do (gt-thaw scratch first span)
+                    (set left (gt-hand-flex tracks sizes scratch first span
+                                            phase growable 2 fallback left 0
+                                            whole))))))
+        (do (set left (gt-hand-out tracks sizes scratch first span phase
+                                   growable 0 fallback left 1 0))
             (set left (gt-hand-out tracks sizes scratch first span phase
-                                   growable 2 fallback left 0))))
+                                   growable 1 fallback left 1 0))
+            (if (> left 0)
+              (do (gt-thaw scratch first span)
+                  (set left (gt-hand-out tracks sizes scratch first span
+                                         phase growable 2 fallback left 0
+                                         0))))))
       (comment "`IF THE TRACK'S ITEM-INCURRED INCREASE IS LARGER THAN THE")
       (comment "TRACK'S PLANNED INCREASE, SET THE PLANNED INCREASE TO THAT")
       (comment "VALUE` -- a maximum, so two items wanting ten each do not")
@@ -649,7 +832,7 @@
           (do (let [^I32 t (+ first i)
                     ^I32 got (gt-incr scratch (+ first i))
                     ^I32 was (gt-planned scratch (+ first i))]
-                (if (== (gt-affects tracks t phase) 1)
+                (if (== (gt-wanted tracks t phase 0 0 flexy) 1)
                   (do (cells-set scratch (+ (* t 4) 3) 1)
                       (if (> got was)
                         (cells-set scratch (* t 4) got)))))
@@ -657,7 +840,7 @@
   (return 0))
 
 (defn ^I32 gt-apply [^Cells tracks ^:mut ^Cells sizes ^Cells scratch
-                     ^I32 n ^I32 phase]
+                     ^I32 n ^I32 phase ^I32 flexy]
   (comment "`UPDATE THE TRACKS' AFFECTED SIZES BY ADDING IN THE PLANNED")
   (comment "INCREASE ... (IF THE AFFECTED SIZE IS AN INFINITE GROWTH")
   (comment "LIMIT, SET IT TO THE TRACK'S BASE SIZE PLUS THE PLANNED")
@@ -737,9 +920,9 @@
                                                      (gt-item-track items k)
                                                      span) 0)
                               (gt-one-item tracks items sizes scratch k
-                                           phase growable n)))
+                                           phase growable n 0)))
                           (set k (+ k 1)))))
-                  (let [^I32 born (gt-apply tracks sizes scratch n phase)]
+                  (let [^I32 born (gt-apply tracks sizes scratch n phase 0)]
                     (comment "`MARK ANY TRACKS WHOSE GROWTH LIMIT CHANGED")
                     (comment "FROM INFINITE TO FINITE IN THIS STEP AS")
                     (comment "INFINITELY GROWABLE FOR THE NEXT STEP` -- for")
@@ -763,6 +946,46 @@
                     (set growable born))
                   (set phase (+ phase 1)))))
           (set span (+ span 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 gt-spanning-flex [^Cells tracks ^Cells items
+                                   ^:mut ^Cells sizes ^:mut ^Cells scratch]
+  (comment "`INCREASE SIZES TO ACCOMMODATE SPANNING ITEMS CROSSING")
+  (comment "FLEXIBLE TRACKS: next, REPEAT THE PREVIOUS STEP instead")
+  (comment "considering (TOGETHER, RATHER THAN GROUPED BY SPAN SIZE) all")
+  (comment "items THAT DO SPAN A TRACK WITH A FLEXIBLE SIZING FUNCTION.`")
+  (comment "")
+  (comment "TOGETHER, AND WITH NO SPAN FLOOR. The previous step began at")
+  (comment "a span of two because §12.5's first half had already dealt")
+  (comment "with the span-1 items -- but that half excludes flexible")
+  (comment "tracks, so an item sitting inside a single `1fr` track has")
+  (comment "not been looked at by anything yet and is this step's")
+  (comment "business. The two steps partition the items between them and")
+  (comment "neither sees the other's.")
+  (comment "")
+  (comment "Grouping by span would be meaningless here anyway: the")
+  (comment "ascending order exists so a wide item can see what narrow")
+  (comment "ones established, and the planned increase is a maximum, so")
+  (comment "one pass over all of them gives each the same view.")
+  (let [^I32 n (gt-count tracks)
+        ^I32 m (gt-item-count items)
+        ^:mut ^I32 phase 0
+        ^:mut ^I32 growable 0]
+    (gt-scratch-room scratch n)
+    (while (<= phase 4)
+      (do (if (== phase 3)
+            (gt-raise-limits tracks sizes n))
+          (gt-scratch-clear scratch n 1)
+          (let [^:mut ^I32 k 0]
+            (while (< k m)
+              (do (if (== (gt-crosses-flex tracks (gt-item-track items k)
+                                           (gt-item-span items k)) 1)
+                    (gt-one-item tracks items sizes scratch k phase
+                                 growable n 1))
+                  (set k (+ k 1)))))
+          (let [^I32 born (gt-apply tracks sizes scratch n phase 1)]
+            (set growable born))
+          (set phase (+ phase 1)))))
   (return 0))
 
 (defn ^:pub ^I32 gt-maximise [^Cells tracks ^:mut ^Cells sizes ^I32 avail]
@@ -957,6 +1180,7 @@
   (gt-init tracks sizes)
   (gt-intrinsic-sizes tracks items sizes)
   (gt-spanning tracks items sizes scratch)
+  (gt-spanning-flex tracks items sizes scratch)
   (gt-settle-limits tracks sizes)
   (gt-maximise tracks sizes avail)
   (gt-expand tracks sizes avail)
@@ -1034,6 +1258,45 @@
                     (set acc (+ (* acc 31) (+ (gt-limit sizes k) 1)))
                     (set k (+ k 1)))))
             (set room (+ room 40)))))
+    (comment "And a third list whose tracks are flexible, so §12.5's")
+    (comment "last step runs: an item inside a single `1fr` track -- which")
+    (comment "nothing else looks at -- and items spanning two and three of")
+    (comment "them, over factors that sum to more than one and to less.")
+    (let [^:mut ^I32 wide 0]
+      (while (<= wide 400)
+        (do (cells-drop tracks 0)
+            (cells-drop items 0)
+            (gt-push tracks (gt-auto) 0 (gt-flex) 1000)
+            (gt-push tracks (gt-auto) 0 (gt-flex) 3000)
+            (gt-push tracks (gt-min-content) 0 (gt-flex) 0)
+            (gt-push tracks (gt-length) 20 (gt-length) 40)
+            (gt-item-push items 0 1 12 15 18)
+            (gt-item-push items 0 2 40 45 90)
+            (gt-item-push items 1 3 30 60 120)
+            (gt-item-push items 2 2 25 25 25)
+            (gt-size tracks items sizes scratch wide 0)
+            (let [^:mut ^I32 q 0]
+              (while (< q 4)
+                (do (set acc (+ (* acc 31) (+ (gt-base sizes q) 1)))
+                    (set acc (+ (* acc 31) (+ (gt-limit sizes q) 1)))
+                    (set q (+ q 1)))))
+            (set wide (+ wide 40)))))
+    (let [^:mut ^I32 half 0]
+      (while (<= half 300)
+        (do (cells-drop tracks 0)
+            (cells-drop items 0)
+            (gt-push tracks (gt-auto) 0 (gt-flex) 500)
+            (gt-push tracks (gt-auto) 0 (gt-flex) 250)
+            (gt-push tracks (gt-auto) 0 (gt-auto) 0)
+            (gt-item-push items 0 2 41 55 70)
+            (gt-item-push items 0 3 61 61 61)
+            (gt-size tracks items sizes scratch half 0)
+            (let [^:mut ^I32 z 0]
+              (while (< z 3)
+                (do (set acc (+ (* acc 31) (+ (gt-base sizes z) 1)))
+                    (set acc (+ (* acc 31) (+ (gt-limit sizes z) 1)))
+                    (set z (+ z 1)))))
+            (set half (+ half 60)))))
     (set acc (+ (* acc 31) (+ (gt-item-span items 1) 1)))
     (set acc (+ (* acc 31) (+ (gt-item-minimum items 1) 1)))
     (return acc)))
