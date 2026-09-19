@@ -1,0 +1,108 @@
+# The corpus for `bb gridgap`. css-grid-2 §11.1: `for the purpose of track
+# sizing, each gutter is treated as AN EXTRA, EMPTY, FIXED-SIZE TRACK of the
+# specified size, which is spanned by any grid items that span across its
+# corresponding grid line.`
+#
+#     # a name
+#     avail <the grid's inner size>
+#     gap <the gutter between every pair of tracks>
+#     track <min sizing function> <max sizing function>
+#     item <track> [<span>] <minimum> <min-content> <max-content>
+#     -> <size> <size> ...          the REAL tracks, gutters left out
+#     gutters <size> <size> ...     and the gutters between them
+#
+# So `nome.gridtrack` never learns about gaps: the list is expanded, the
+# spans are widened, and the answer is read back off the even positions.
+
+# fixed tracks are what they say and the gutter sits between them
+avail 600
+gap 20
+track len 100 len 100
+track len 200 len 200
+-> 100 200
+gutters 20
+
+# A GUTTER IS TAKEN OUT OF THE FREE SPACE BEFORE IT IS SHARED, because it is
+# a track with a base size like any other. Two auto tracks in 600 with a
+# gutter of 20 get 290 each rather than 300
+avail 600
+gap 20
+track auto auto
+track auto auto
+-> 290 290
+gutters 20
+
+# and with no gutter they get 300, which is the same arithmetic with nothing
+# in the middle
+avail 600
+gap 0
+track auto auto
+track auto auto
+-> 300 300
+gutters 0
+
+# A SPANNING ITEM'S CONTRIBUTION IS PARTLY ABSORBED BY THE GUTTERS IT
+# CROSSES, and this is what falls out of the transformation for free: §12.5
+# subtracts `the affected size of EVERY SPANNED TRACK -- not just the
+# affected tracks`, and a gutter is a track the item spans. An item wanting
+# fifty across two tracks with ten between them leaves twenty for each
+avail 0
+gap 10
+track auto auto
+track auto auto
+item 0 2 50 50 50
+-> 20 20
+gutters 10
+
+# with no gutter the same item leaves twenty-five each, the ten having gone
+# nowhere else
+avail 0
+gap 0
+track auto auto
+track auto auto
+item 0 2 50 50 50
+-> 25 25
+gutters 0
+
+# A FLEXIBLE TRACK DIVIDES WHAT IS LEFT AFTER THE GUTTERS, because §12.7
+# subtracts every track that is not flexible and a gutter is not
+avail 400
+gap 40
+track auto flex 1000
+track auto flex 1000
+-> 180 180
+gutters 40
+
+# ONE TRACK HAS NO GUTTERS, whatever the gap says
+avail 300
+gap 50
+track auto auto
+-> 300
+
+# three tracks have two gutters, and the middle one is crossed by an item
+# that spans the first two
+avail 500
+gap 10
+track auto auto
+track auto auto
+track auto auto
+item 0 2 90 90 90
+-> 173 173 133
+gutters 10 10
+
+# A GUTTER CANNOT GROW OR SHRINK. Both its sizing functions are the gap, so
+# it is out of every step that distributes anything -- it is not growable in
+# §12.6, not flexible in §12.7 and not `auto` in §12.8, and the item that
+# spans it finds no room there in §12.5.1's non-affected round. The item
+# spans a flexible track, so §12.5's last step gives the whole of what is
+# left of its four hundred to that track alone, and §12.7 then expands it to
+# fill the container -- leaving the `auto` track with nothing, which is what
+# `only to flexible tracks` means when the item crosses one
+avail 1000
+gap 30
+track len 50 len 50
+track auto auto
+track auto flex 2000
+item 1 2 400 400 400
+-> 50 0 890
+gutters 30 30

@@ -1,0 +1,197 @@
+;; P4.3: gutters -- `row-gap`, `column-gap` and the `gap` shorthand, for the
+;; purpose of track sizing.
+;;
+;; css-grid-2 §11.1, vendored at `test/grid/css-grid-2.html`. The whole rule
+;; is one sentence and it is a TRANSFORMATION rather than a change to the
+;; algorithm:
+;;
+;;   For the purpose of track sizing, each gutter is treated as AN EXTRA,
+;;   EMPTY, FIXED-SIZE TRACK of the specified size, which is spanned by any
+;;   grid items that span across its corresponding grid line.
+;;
+;; and §12.2 says it again in the imperative:
+;;
+;;   Remember that gutters are treated as fixed-size tracks -- tracks with
+;;   their min and max sizing functions both set to the gutter's used size --
+;;   for the purpose of the grid sizing algorithm. Their widths need to be
+;;   INCORPORATED INTO the track sizing algorithm's calculations accordingly.
+;;
+;; So `nome.gridtrack` does not learn about gaps. A track list of n tracks
+;; becomes one of 2n-1, every other one a fixed track of the gap's size, and
+;; every item's span widens to cover the gutters it crosses. The answer is
+;; read back off the even positions.
+;;
+;; THAT IS NOT A SHORTCUT, IT IS WHAT THE SPECIFICATION SAYS, and it is worth
+;; noticing how much it buys. §12.5's `subtract the affected size of EVERY
+;; SPANNED TRACK -- not just the affected tracks` already counts the gutters
+;; an item crosses, because they are tracks it spans. §12.6's free space
+;; already has them taken out, because they are tracks with a base size.
+;; §12.7 already subtracts them before dividing what is left among the
+;; flexible tracks, because they are not flexible. Every one of those would
+;; have been a separate rule in an implementation that modelled gaps as a
+;; number carried alongside the track list.
+;;
+;; A GUTTER TRACK IS NEVER AFFECTED BY ANYTHING, its sizing functions being
+;; fixed, so it cannot take space from an item's distribution either -- it
+;; sits in §12.5.1's non-affected round with no room to give.
+(ns nome.gridgap
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.port :refer [cells-len cells-at cells-push cells-drop]]
+            [kin.lang :refer [defn return let set while if comment do
+                              + - * < > <= >= == != quot]]))
+
+(defn ^:pub ^I32 gu-length []
+  (comment "`nome.gridtrack`'s `gt-length`, repeated rather than imported")
+  (comment "because a gutter is a fixed track and this module has to say")
+  (comment "so. The gate asserts the two agree.")
+  (return 0))
+
+(defn ^:pub ^I32 gu-count [^Cells tracks]
+  (return (quot (cells-len tracks) 4)))
+
+(defn ^:pub ^I32 gu-tracks [^I32 n]
+  (comment "How many tracks the expanded list has: a gutter between each")
+  (comment "pair, so n tracks and n-1 gutters. ONE TRACK HAS NO GUTTERS,")
+  (comment "and neither has none -- the count is not `2n` with a spare.")
+  (if (< n 1)
+    (return 0))
+  (return (- (* n 2) 1)))
+
+(defn ^:pub ^I32 gu-at [^I32 i]
+  (comment "Where real track `i` sits in the expanded list. The odd")
+  (comment "positions are the gutters.")
+  (return (* i 2)))
+
+(defn ^:pub ^I32 gu-span [^I32 span]
+  (comment "An item spanning `span` real tracks crosses `span - 1` gutters,")
+  (comment "so it spans `2 * span - 1` of the expanded ones. `WHICH IS")
+  (comment "SPANNED BY ANY GRID ITEMS THAT SPAN ACROSS ITS CORRESPONDING")
+  (comment "GRID LINE` -- a gutter is crossed when the item crosses the")
+  (comment "line it stands for, which is every line strictly inside the")
+  (comment "item, and never the two at its edges.")
+  (comment "")
+  (comment "A SPAN IS AT LEAST ONE BY THE TIME IT REACHES HERE, the")
+  (comment "grammar being `span <integer [1,∞]>`, so there is no floor:")
+  (comment "a mutation removing one survived because nothing can reach")
+  (comment "it. The gate asserts the precondition instead.")
+  (return (- (* span 2) 1)))
+
+(defn ^:pub ^I32 gu-gaps [^I32 n ^I32 gap]
+  (comment "What the gutters of an n-track grid come to in total, for a")
+  (comment "caller that has to fit them into a container.")
+  (if (< n 2)
+    (return 0))
+  (return (* (- n 1) gap)))
+
+(defn ^:pub ^I32 gu-expand [^Cells tracks ^I32 gap ^:mut ^Cells out]
+  (comment "The track list with its gutters in it: `AN EXTRA, EMPTY,")
+  (comment "FIXED-SIZE TRACK OF THE SPECIFIED SIZE` between each pair,")
+  (comment "with `their min and max sizing functions BOTH set to the")
+  (comment "gutter's used size`.")
+  (comment "")
+  (comment "BOTH, so the track cannot grow and cannot shrink, which is")
+  (comment "what keeps it out of every step that distributes anything.")
+  (let [^I32 n (gu-count tracks)
+        ^:mut ^I32 i 0]
+    (cells-drop out 0)
+    (while (< i n)
+      (do (if (> i 0)
+            (do (cells-push out (gu-length)) (cells-push out gap)
+                (cells-push out (gu-length)) (cells-push out gap)))
+          (cells-push out (cells-at tracks (* i 4)))
+          (cells-push out (cells-at tracks (+ (* i 4) 1)))
+          (cells-push out (cells-at tracks (+ (* i 4) 2)))
+          (cells-push out (cells-at tracks (+ (* i 4) 3)))
+          (set i (+ i 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 gu-items [^Cells items ^:mut ^Cells out]
+  (comment "The same items, in the expanded numbering: each one starts two")
+  (comment "positions along for every real track before it and reaches")
+  (comment "across the gutters inside it. The contributions are untouched,")
+  (comment "a gutter being something the item spans rather than something")
+  (comment "that changes its size.")
+  (let [^I32 n (quot (cells-len items) 5)
+        ^:mut ^I32 i 0]
+    (cells-drop out 0)
+    (while (< i n)
+      (do (cells-push out (gu-at (cells-at items (* i 5))))
+          (cells-push out (gu-span (cells-at items (+ (* i 5) 1))))
+          (cells-push out (cells-at items (+ (* i 5) 2)))
+          (cells-push out (cells-at items (+ (* i 5) 3)))
+          (cells-push out (cells-at items (+ (* i 5) 4)))
+          (set i (+ i 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 gu-base [^Cells sizes ^I32 i]
+  (comment "Real track `i`'s base size, read back off the expanded answer.")
+  (return (cells-at sizes (* (gu-at i) 2))))
+
+(defn ^:pub ^I32 gu-limit [^Cells sizes ^I32 i]
+  (return (cells-at sizes (+ (* (gu-at i) 2) 1))))
+
+(defn ^:pub ^I32 gu-gutter-at [^I32 i]
+  (comment "Where the gutter AFTER real track `i` sits. Named for the")
+  (comment "same reason `gu-at` is: an index a caller cannot see is one")
+  (comment "the gate cannot check, and a mutation that moved this one")
+  (comment "used to reach past the arena and take the process with it")
+  (comment "rather than being reported.")
+  (return (+ (gu-at i) 1)))
+
+(defn ^:pub ^I32 gu-gutter [^Cells sizes ^I32 i]
+  (comment "And the gutter after real track `i`, which a caller laying")
+  (comment "boxes out needs and which is the gap unless something has")
+  (comment "gone wrong -- the gate checks that it is.")
+  (return (cells-at sizes (* (gu-gutter-at i) 2))))
+
+;; ------------------------------------------------------------- the probe
+
+(defn ^:pub ^I32 probe [^:mut ^Cells tracks ^:mut ^Cells items
+                        ^:mut ^Cells out ^:mut ^Cells rows]
+  (comment "Through the identity gate: a four-track list expanded at every")
+  (comment "gap from none to twenty, with items of every span in it, so")
+  (comment "the numbering and the widened spans are in the fold.")
+  (let [^:mut ^I32 acc 4441
+        ^:mut ^I32 gap 0]
+    (while (<= gap 20)
+      (do (cells-drop tracks 0)
+          (cells-push tracks 0) (cells-push tracks 30)
+          (cells-push tracks 0) (cells-push tracks 30)
+          (cells-push tracks 1) (cells-push tracks 0)
+          (cells-push tracks 1) (cells-push tracks 0)
+          (cells-push tracks 2) (cells-push tracks 0)
+          (cells-push tracks 3) (cells-push tracks 0)
+          (cells-push tracks 1) (cells-push tracks 0)
+          (cells-push tracks 4) (cells-push tracks 1000)
+          (cells-drop items 0)
+          (cells-push items 0) (cells-push items 1)
+          (cells-push items 5) (cells-push items 10) (cells-push items 20)
+          (cells-push items 1) (cells-push items 2)
+          (cells-push items 15) (cells-push items 25) (cells-push items 40)
+          (cells-push items 0) (cells-push items 4)
+          (cells-push items 30) (cells-push items 50) (cells-push items 90)
+          (gu-expand tracks gap out)
+          (gu-items items rows)
+          (set acc (+ (* acc 31) (+ (gu-tracks (gu-count tracks)) 1)))
+          (set acc (+ (* acc 31) (+ (gu-gaps (gu-count tracks) gap) 1)))
+          (let [^I32 m (cells-len out)
+                ^:mut ^I32 i 0]
+            (while (< i m)
+              (do (set acc (+ (* acc 31) (+ (cells-at out i) 1)))
+                  (set i (+ i 1)))))
+          (let [^I32 k (cells-len rows)
+                ^:mut ^I32 j 0]
+            (while (< j k)
+              (do (set acc (+ (* acc 31) (+ (cells-at rows j) 1)))
+                  (set j (+ j 1)))))
+          (set gap (+ gap 4))))
+    (set acc (+ (* acc 31) (+ (gu-at 3) 1)))
+    (set acc (+ (* acc 31) (+ (gu-span 1) 1)))
+    (set acc (+ (* acc 31) (+ (gu-span 5) 1)))
+    (set acc (+ (* acc 31) (+ (gu-tracks 0) 1)))
+    (set acc (+ (* acc 31) (+ (gu-tracks 1) 1)))
+    (set acc (+ (* acc 31) (+ (gu-gaps 1 9) 1)))
+    (set acc (+ (* acc 31) (+ (gu-gutter-at 0) 1)))
+    (set acc (+ (* acc 31) (+ (gu-gutter-at 3) 1)))
+    (set acc (+ (* acc 31) (+ (gu-length) 1)))
+    (return acc)))

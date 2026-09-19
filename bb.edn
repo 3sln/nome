@@ -125,6 +125,9 @@
   gridline {:doc "A <grid-line> into a line number, 8.3"
             :task (apply shell "kin/scripts/gridline" (concat *command-line-args* ["" ""]))}
 
+  gridgap {:doc "A gutter as the extra fixed track it is, 11.1"
+           :task (apply shell "kin/scripts/gridgap" (concat *command-line-args* ["" ""]))}
+
   automin {:doc "A flex item's automatic minimum size, 4.5"
            :task (apply shell "kin/scripts/automin" (concat *command-line-args* ["" ""]))}
 

@@ -363,6 +363,80 @@ re-run.
 
 ---
 
+# Gutters
+
+css-grid-2 §11.1, `bb gridgap`. The whole rule is one sentence, and it is a
+**transformation** rather than a change to the algorithm:
+
+> For the purpose of track sizing, each gutter is treated as **an extra,
+> empty, fixed-size track of the specified size**, which is spanned by any
+> grid items that span across its corresponding grid line.
+
+and §12.2 says it again in the imperative: "gutters are treated as fixed-size
+tracks — tracks with their min and max sizing functions both set to the
+gutter's used size — for the purpose of the grid sizing algorithm."
+
+So `nome.gridtrack` never learns about gaps. A list of n tracks becomes one of
+2n−1, every other one a fixed track of the gap's size; every item's span
+widens to cover the gutters it crosses; the answer is read back off the even
+positions.
+
+## What the transformation buys
+
+Three rules come out of it that would each have been separate code in an
+implementation carrying the gap alongside the track list:
+
+- §12.5's "subtract the affected size of **every spanned track** — not just
+  the affected tracks" already counts the gutters an item crosses, because
+  they are tracks it spans. **A spanning item's contribution is partly
+  absorbed by the gutters under it**, which is easy to miss and is visible in
+  the corpus: an item wanting fifty across two tracks with ten between them
+  leaves twenty for each, not twenty-five.
+- §12.6's free space already has them taken out, because they are tracks with
+  a base size.
+- §12.7 already subtracts them before dividing what is left among the
+  flexible tracks, because they are not flexible.
+
+And a gutter can never take space from anything: both its sizing functions
+are fixed, so it is not intrinsic in §12.5, not growable in §12.6, not
+flexible in §12.7 and not `auto` in §12.8. It sits in §12.5.1's non-affected
+round with no room to give.
+
+## A gap of zero is a no-op, and that is the gate's spine
+
+Expanding with no gap and sizing gives exactly what sizing the unexpanded list
+gives, track for track and limit for limit. If that ever fails, the extra
+tracks are perturbing something they have no business touching. The sweep
+checks it on every shape.
+
+The companion property is narrower than it looks: **where nothing spans**, a
+gap of *g* in a container of *a* gives the same sizes as no gap in a container
+of *a* − (n−1)*g*. Where something does span, it does not — because the
+gutters absorb part of that item's contribution, which is the point.
+
+## Widening a gap can make a track one unit bigger
+
+Not because it was given more room. §12.7 divides the leftover by the flex
+factors with truncating division, and a narrower leftover can round
+differently, so the unit that used to vanish into the truncation reaches
+§12.8's stretch instead. The gate asserts the bound of one rather than
+monotonicity, which is simply false.
+
+## Twelve mutations, and two that took the process with them
+
+Both were caught by an index running past the arena — a crash, which is not a
+catch, because a gate that dies cannot say what was wrong. The harness now
+bounds-checks the expansion, the widened spans and the readback positions
+before reading any of them, and `gu-gutter` was given a named index function
+(`gu-gutter-at`) for the same reason `gu-at` has one: **an index a caller
+cannot see is one the gate cannot check.** Both are now caught by assertion.
+
+A thirteenth survived: a floor forcing a span to at least one. The grammar is
+`span <integer [1,∞]>`, so nothing can reach it; it went, and the gate asserts
+the precondition instead.
+
+---
+
 # Subgrid
 
 A grid whose tracks are its parent's. P4.4, `bb subgrid`.
