@@ -1,0 +1,289 @@
+;; P3.14 / P4.11: fragmenting a flex or grid container.
+;;
+;; SPEC §13.3 calls this the largest unknown in the project, and both
+;; specifications agree with it in the same words:
+;;
+;;   The exact layout of a fragmented flex container is not defined in this
+;;   level of Flexible Box Layout.  (css-flexbox-1 §10)
+;;   The exact layout of a fragmented grid container is not defined in this
+;;   level of Grid Layout.  (css-grid-2 §13)
+;;
+;; BUT THE RULES AROUND THAT LAYOUT ARE NORMATIVE AND PRECISE -- eight of
+;; them for flex and five for grid -- and they are nearly the same rules.
+;; What is undefined is how the tracks resize and where the content lands;
+;; what is defined is where the break opportunities are, how break values
+;; travel, and how much room the next fragment gets. This module is the
+;; defined part, so that the undefined part is a smaller question asked in
+;; one place rather than a fog over the whole of both layouts.
+;;
+;; THE WORDS `ROW` AND `COLUMN` DO NOT MEAN WHAT THEY USUALLY MEAN HERE, and
+;; the specification says so before it says anything else:
+;;
+;;   For readability, in this section the terms "row" and "column" refer to
+;;   the relative orientation of the flex container WITH RESPECT TO THE BLOCK
+;;   FLOW DIRECTION OF THE FRAGMENTATION CONTEXT, rather than to that of the
+;;   flex container itself.
+;;
+;; So a `row` container is one whose LINES stack along the direction the
+;; pages break in, and a `column` container is one whose ITEMS do. A grid is
+;; always the first kind: its rows stack in the block direction, which is why
+;; css-grid-2's five rules are css-flexbox-1's with the column cases removed.
+;;
+;; AND THIS IS THE RULE §3.1.1 DEFERRED TO. `nome.breakprop` exempts a box
+;; that reorders its children -- `except in layout modes which define more
+;; specific rules to account for reordering and parallel layout` -- and these
+;; are those rules. A flex item's break value does not go to its parent the
+;; way a block's does; it goes to its LINE, because a line is what a break
+;; can happen between.
+(ns nome.linefrag
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.port :refer [cells-len cells-at cells-push cells-drop]]
+            [nome.breaks :refer [bk-auto bk-combine]]
+            [nome.earlybreak :refer [eb-class-a eb-class-c]]
+            [kin.lang :refer [defn return let set while if comment do
+                              + - * < > <= >= == != quot]]))
+
+(defn ^:pub ^I32 lx-across-lines []
+  (comment "A container whose LINES stack along the fragmentation context's")
+  (comment "block direction -- css-flexbox-1's `row`, and every grid.")
+  (return 0))
+
+(defn ^:pub ^I32 lx-across-items []
+  (comment "A container whose ITEMS stack along it -- css-flexbox-1's")
+  (comment "`column`. Grid has no such case, which is why its rule list is")
+  (comment "shorter by exactly that.")
+  (return 1))
+
+;; An item is THREE CELLS: the line it is on, its `break-before` and its
+;; `break-after`. Items are in order-modified document order, which is the
+;; order the specification says to interpret these rules in.
+
+(defn ^:pub ^I32 lx-count [^Cells items]
+  (return (quot (cells-len items) 3)))
+
+(defn ^:pub ^I32 lx-line [^Cells items ^I32 i]
+  (return (cells-at items (* i 3))))
+
+(defn ^:pub ^I32 lx-before [^Cells items ^I32 i]
+  (return (cells-at items (+ (* i 3) 1))))
+
+(defn ^:pub ^I32 lx-after [^Cells items ^I32 i]
+  (return (cells-at items (+ (* i 3) 2))))
+
+(defn ^:pub ^I32 lx-lines [^Cells items]
+  (comment "How many lines the items are spread over -- one more than the")
+  (comment "highest line number, and zero for no items at all.")
+  (let [^I32 n (lx-count items)
+        ^:mut ^I32 top -1
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (let [^I32 at (lx-line items i)]
+            (if (> at top)
+              (set top at)))
+          (set i (+ i 1))))
+    (return (+ top 1))))
+
+(defn ^:pub ^I32 lx-line-before [^Cells items ^I32 line]
+  (comment "A flex line's `break-before`: css-flexbox-1 §10 rule 1, `the")
+  (comment "break-before and break-after values on flex items are")
+  (comment "propagated to the flex line`, and css-grid-2 §13 rule 1 the")
+  (comment "same for a grid row.")
+  (comment "")
+  (comment "EVERY ITEM ON THE LINE AND NOT JUST THE FIRST, because the")
+  (comment "items on a line sit beside one another: there is no break")
+  (comment "opportunity between them to carry a value, so any of them")
+  (comment "asking for a break is asking for it before the line.")
+  (let [^I32 n (lx-count items)
+        ^:mut ^I32 v (bk-auto)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (if (== (lx-line items i) line)
+            (set v (bk-combine v (lx-before items i))))
+          (set i (+ i 1))))
+    (return v)))
+
+(defn ^:pub ^I32 lx-line-after [^Cells items ^I32 line]
+  (comment "And a line's `break-after`, the same way.")
+  (let [^I32 n (lx-count items)
+        ^:mut ^I32 v (bk-auto)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (if (== (lx-line items i) line)
+            (set v (bk-combine v (lx-after items i))))
+          (set i (+ i 1))))
+    (return v)))
+
+(defn ^:pub ^I32 lx-container-before [^Cells items ^I32 kind]
+  (comment "What reaches the container itself.")
+  (comment "")
+  (comment "ACROSS LINES: `the break-before values on the FIRST LINE [...]")
+  (comment "are propagated to the flex container`. ACROSS ITEMS: `the")
+  (comment "break-before values on the FIRST ITEM [...] are propagated to")
+  (comment "the flex container`, and `forced breaks on other items are")
+  (comment "applied to the item itself` -- which is to say they stay where")
+  (comment "they are, as ordinary breaks between siblings.")
+  (comment "")
+  (comment "Both are §3.1.1's shape -- a value at the start of a parent")
+  (comment "goes to the parent -- with the flex line standing in the middle")
+  (comment "for the first, and nothing in the middle for the second.")
+  (let [^I32 n (lx-count items)]
+    (if (== n 0)
+      (return (bk-auto)))
+    (if (== kind (lx-across-items))
+      (return (lx-before items 0)))
+    (return (lx-line-before items 0))))
+
+(defn ^:pub ^I32 lx-container-after [^Cells items ^I32 kind]
+  (comment "And the other end: the LAST line's `break-after`, or the LAST")
+  (comment "item's.")
+  (let [^I32 n (lx-count items)]
+    (if (== n 0)
+      (return (bk-auto)))
+    (if (== kind (lx-across-items))
+      (return (lx-after items (- n 1))))
+    (let [^I32 lines (lx-lines items)]
+      (return (lx-line-after items (- lines 1))))))
+
+(defn ^:pub ^I32 lx-class-between []
+  (comment "What class of break opportunity sits between two of whatever")
+  (comment "stacks: `Class A break opportunities occur between sibling flex")
+  (comment "lines` across lines, `between sibling flex items` across items,")
+  (comment "and between grid rows for a grid.")
+  (comment "")
+  (comment "CLASS A FOR ALL THREE, and it takes no `kind` parameter")
+  (comment "because the answer not depending on the kind is the fact worth")
+  (comment "recording: in every case the break falls between two SIBLINGS,")
+  (comment "which is what Class A means. A function that branched on the")
+  (comment "kind and returned the same thing twice would suggest the")
+  (comment "agreement was a coincidence.")
+  (return (eb-class-a)))
+
+(defn ^:pub ^I32 lx-class-edge []
+  (comment "And at the container's own content edges: `Class C break")
+  (comment "opportunities occur between the first/last flex line and the")
+  (comment "flex container's content edges`.")
+  (return (eb-class-c)))
+
+(defn ^:pub ^I32 lx-available [^I32 room ^I32 consumed]
+  (comment "The room the next fragment of the container has.")
+  (comment "")
+  (comment "`When a flex container is continued after a break, the space")
+  (comment "available to its flex items [...] is reduced by the space")
+  (comment "consumed by flex container fragments on previous pages. [...]")
+  (comment "If as a result of this adjustment the available space becomes")
+  (comment "negative, IT IS SET TO ZERO.`")
+  (comment "")
+  (comment "The clamp is in the specification, in those words, and it is")
+  (comment "there because the container's own height is a number an author")
+  (comment "wrote: a container told to be 100 tall that has already spent")
+  (comment "120 across two pages has nothing left to give, and negative")
+  (comment "room would give it back.")
+  (let [^I32 left (- room consumed)]
+    (if (< left 0)
+      (return 0))
+    (return left)))
+
+(defn ^:pub ^I32 lx-move-whole [^I32 at-top ^I32 fits]
+  (comment "css-flexbox-1 §10's sixth rule, which has no counterpart in")
+  (comment "grid: `If the first fragment of the flex container is not at")
+  (comment "the top of the page, and NONE of its flex items fit in the")
+  (comment "remaining space on the page, the entire fragment is moved to")
+  (comment "the next page.`")
+  (comment "")
+  (comment "BOTH CONDITIONS, and the first is what makes it terminate: a")
+  (comment "fragment already at the top of a page has nowhere better to go,")
+  (comment "so it stays and overflows rather than being moved for ever.")
+  (if (== at-top 1)
+    (return 0))
+  (if (== fits 1)
+    (return 0))
+  (return 1))
+
+(defn ^:pub ^I32 lx-forced-reaches-siblings []
+  (comment "`A forced break inside a flex item effectively increases the")
+  (comment "size of its contents; IT DOES NOT TRIGGER A FORCED BREAK INSIDE")
+  (comment "SIBLING ITEMS.` -- css-flexbox-1 §10 rule 3, css-grid-2 §13")
+  (comment "rule 2, in the same words.")
+  (comment "")
+  (comment "Zero, and this exists to be the place that says so. Items on a")
+  (comment "line are laid out in parallel, so a break inside one of them is")
+  (comment "not a position in the others; a reader who expected a page")
+  (comment "break in the first column of a row to cut the second column too")
+  (comment "would be reasoning about a block container. The break makes its")
+  (comment "OWN item taller, and the line grows with it.")
+  (return 0))
+
+;; ------------------------------------------------------------- the probe
+
+(defn ^:pub ^I32 probe [^:mut ^Cells items]
+  (comment "Through the identity gate: six items over three lines carrying")
+  (comment "every break value in turn at three different places, read as")
+  (comment "both kinds of container -- so the line folding, the two")
+  (comment "container rules and the empty case are all in the fold, along")
+  (comment "with the room arithmetic over every room against every amount")
+  (comment "consumed.")
+  (let [^:mut ^I32 acc 2201
+        ^:mut ^I32 value 0]
+    (while (<= value 11)
+      (do (let [^:mut ^I32 where 0]
+            (while (<= where 2)
+              (do (cells-drop items 0)
+                  (let [^:mut ^I32 i 0]
+                    (while (< i 6)
+                      (do (cells-push items (quot i 2))
+                          (if (== i where)
+                            (cells-push items value)
+                            (cells-push items (bk-auto)))
+                          (if (== i (+ where 3))
+                            (cells-push items value)
+                            (cells-push items (bk-auto)))
+                          (set i (+ i 1)))))
+                  (let [^:mut ^I32 kind 0]
+                    (while (<= kind 1)
+                      (do (set acc (+ (* acc 31)
+                                      (+ (lx-container-before items kind) 1)))
+                          (set acc (+ (* acc 31)
+                                      (+ (lx-container-after items kind) 1)))
+                          (set kind (+ kind 1)))))
+                  (let [^:mut ^I32 line 0]
+                    (while (< line 3)
+                      (do (set acc (+ (* acc 31)
+                                      (+ (lx-line-before items line) 1)))
+                          (set acc (+ (* acc 31)
+                                      (+ (lx-line-after items line) 1)))
+                          (set line (+ line 1)))))
+                  (set acc (+ (* acc 31) (+ (lx-lines items) 1)))
+                  (set where (+ where 1)))))
+          (set value (+ value 1))))
+    ;; the empty container, which asks for nothing
+    (cells-drop items 0)
+    (set acc (+ (* acc 31) (+ (lx-container-before items 0) 1)))
+    (set acc (+ (* acc 31) (+ (lx-container-after items 1) 1)))
+    (set acc (+ (* acc 31) (+ (lx-lines items) 1)))
+    (set acc (+ (* acc 31) (+ (lx-count items) 1)))
+    (cells-push items 2) (cells-push items 3) (cells-push items 9)
+    (set acc (+ (* acc 31) (+ (lx-line items 0) 1)))
+    (set acc (+ (* acc 31) (+ (lx-before items 0) 1)))
+    (set acc (+ (* acc 31) (+ (lx-after items 0) 1)))
+    ;; the room, over every room against every amount consumed
+    (let [^:mut ^I32 room 0]
+      (while (<= room 200)
+        (do (let [^:mut ^I32 spent 0]
+              (while (<= spent 260)
+                (do (set acc (+ (* acc 31) (+ (lx-available room spent) 1)))
+                    (set spent (+ spent 23)))))
+            (set room (+ room 17)))))
+    ;; and the four ways a first fragment can be placed
+    (let [^:mut ^I32 top 0]
+      (while (<= top 1)
+        (do (let [^:mut ^I32 fits 0]
+              (while (<= fits 1)
+                (do (set acc (+ (* acc 31) (+ (lx-move-whole top fits) 1)))
+                    (set fits (+ fits 1)))))
+            (set top (+ top 1)))))
+    (set acc (+ (* acc 31) (+ (lx-across-lines) 1)))
+    (set acc (+ (* acc 31) (+ (lx-across-items) 1)))
+    (set acc (+ (* acc 31) (+ (lx-class-between) 1)))
+    (set acc (+ (* acc 31) (+ (lx-class-edge) 1)))
+    (set acc (+ (* acc 31) (+ (lx-forced-reaches-siblings) 1)))
+    (return acc)))

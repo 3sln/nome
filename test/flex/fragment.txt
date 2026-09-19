@@ -1,0 +1,127 @@
+# Fragmenting a flex or grid container. css-flexbox-1 10 and css-grid-2 13,
+# which are nearly the same five rules -- grid's list is flex's with the
+# column cases removed, because a grid's rows always stack in the block
+# direction.
+#
+# `lines` and `items` are the specification's `row` and `column`, which do
+# NOT mean the container's own axis: they name which of the two stacks along
+# the block flow direction OF THE FRAGMENTATION CONTEXT.
+#
+#   box    lines|items
+#   item   <line> <break-before> <break-after>
+#   =>     <the container's break-before> <its break-after>
+#   line   <n> <the line's break-before> <its break-after>
+#
+#   avail  <the container's room> <what earlier fragments consumed> -> <left>
+#   move   <at the top of a page?> <does anything fit?> -> <move it whole?>
+
+# an item's break-before goes to its line, and the first line's to the
+# container
+box lines
+item 0 page auto
+item 0 auto auto
+=> page auto
+line 0 page auto
+
+# EVERY ITEM ON THE LINE AND NOT JUST THE FIRST: the items on a line sit
+# beside one another, so there is no break opportunity between them to carry
+# a value, and any of them asking for a break is asking for it before the
+# line
+box lines
+item 0 auto auto
+item 0 page auto
+=> page auto
+line 0 page auto
+
+# the FIRST line reaches the container and a later one does not
+box lines
+item 0 auto auto
+item 1 page auto
+=> auto auto
+line 0 auto auto
+line 1 page auto
+
+# and the LAST line's break-after does
+box lines
+item 0 auto page
+item 1 auto column
+=> auto column
+line 0 auto page
+line 1 auto column
+
+# values on one line combine, and a page beats a column
+box lines
+item 0 column auto
+item 0 page auto
+=> page auto
+line 0 page auto
+
+# ACROSS ITEMS, only the first item's break-before reaches the container --
+# `forced breaks on other items are applied to the item itself`, which is to
+# say they stay where they are as ordinary breaks between siblings
+box items
+item 0 page auto
+item 0 column auto
+=> page auto
+
+# and only the last item's break-after
+box items
+item 0 auto page
+item 0 auto column
+=> auto column
+
+# a container with nothing in it asks for nothing
+box lines
+=> auto auto
+
+# one item, which is both first and last
+box lines
+item 0 page column
+=> page column
+line 0 page column
+
+# three lines, with the middle one shouting into the void
+box lines
+item 0 auto auto
+item 1 page page
+item 2 auto auto
+=> auto auto
+line 0 auto auto
+line 1 page page
+line 2 auto auto
+
+# The room the next fragment gets is reduced by what the earlier ones spent.
+avail 100 0 -> 100
+avail 100 40 -> 60
+
+# AND CLAMPED AT ZERO, in the specification's own words. A container told to
+# be 100 tall that has already spent 120 across two pages has nothing left
+# to give, and negative room would give it back.
+avail 100 120 -> 0
+avail 100 100 -> 0
+avail 0 0 -> 0
+
+# A first fragment that is not at the top of a page and holds nothing that
+# fits is moved whole to the next page.
+move 0 0 -> 1
+
+# BOTH CONDITIONS. A fragment already at the top of a page has nowhere
+# better to go, so it stays and overflows rather than being moved for ever.
+move 1 0 -> 0
+move 0 1 -> 0
+move 1 1 -> 0
+
+# ACROSS ITEMS, A LATER ITEM'S BREAK-BEFORE STAYS ON THAT ITEM -- `forced
+# breaks on other items are applied to the item itself`. The first item asks
+# for nothing, so the container asks for nothing, and the second item's page
+# break is an ordinary Class A break between the two of them.
+box items
+item 0 auto auto
+item 0 page auto
+=> auto auto
+
+# and the mirror: a break-after on an item that is not the last stays there
+box items
+item 0 auto page
+item 0 auto auto
+=> auto auto
