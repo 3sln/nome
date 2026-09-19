@@ -685,8 +685,9 @@ downloading a font it cannot use.
 
 Webfont containers are unwrapped here too. **WOFF** is zlib-compressed and
 **WOFF2** is Brotli-compressed with a reversible transform applied to `glyf` and
-`loca`. Decompression is a host port (§5.2); reversing the transform is pure
-table manipulation and is ported into kin, like the rest of font parsing.
+`loca`. WOFF's zlib is `nome.inflate`; WOFF2's Brotli is a host port (§5.2).
+Reversing the transform is pure table manipulation and is ported into kin,
+like the rest of font parsing.
 
 Stage 2 then resolves fallback by lookup in a set it already holds — already
 parsed, because the table holds faces rather than bytes. A face wanted after the
@@ -1035,13 +1036,28 @@ ports.
 | `Resource` | URL → `Blob`, dispatched by scheme (§5.3) | I/O, and the policy is the embedder's |
 | `Image` | encoded bytes → intrinsic size, colour model, decoded surface | four mature codec stacks already exist |
 | `FontSource` | system font enumeration and matching → font file `Blob` | fontconfig / DirectWrite / CoreText are the platform |
-| `Compression` | inflate/deflate, and Brotli decode for WOFF2 | zlib and brotli are everywhere and are not worth beating |
+| `Compression` | **Brotli decode for WOFF2 only** | brotli is everywhere and is not worth beating |
 | `Task` | fork / join (§6) | four unrelated concurrency models |
 | `Clock`, `Entropy` | time and randomness, injectable | determinism (§7) demands they be fakeable |
 | `Provider` | `acquire(key, options)` / `release(thing)` for expanders (§2.0.2) | config, data sources and the like are the embedder's entirely |
 
 Note what is **not** in the table: shaping, layout, and anything that decides
 where a glyph goes.
+
+**DEFLATE is not in the table either, and was.** `nome.inflate` and
+`nome.deflate` implement RFC 1951 and RFC 1950 in kin. The reason is §7:
+**compression is not decompression**. Every zlib on earth decompresses a
+stream to the same bytes, so an inflate port would be harmless — but two
+zlibs at different versions or different levels *compress* the same input to
+different bytes, and a PDF whose content streams differ by target is exactly
+what §7 forbids. A compressor's output is a choice (RFC 1951 §4: "a
+compressor need not follow it in order to be compliant"), and a choice made
+by the host is a choice nome does not control. Inflate follows deflate into
+kin rather than being split from it, because the two share §3.2.5's tables
+and a pair that disagreed would be worse than either alone.
+
+Brotli stays a port: nome needs to *decode* it for WOFF2 and never to encode
+it, so the ambiguity above does not arise.
 
 `Image` is deliberately thin. Layout needs only intrinsic dimensions and an
 aspect ratio; emission usually needs the *original encoded bytes*. Full decoding

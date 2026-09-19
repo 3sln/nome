@@ -2,6 +2,10 @@
 
 RFC 1951, vendored at `rfc1951.txt`. `bb inflate`.
 
+RFC 1950 — the zlib wrapper around a deflate stream, which is what PDF's
+`/FlateDecode` actually holds — is vendored here too, at `rfc1950.txt`, and
+is written by `nome.deflate` (`../deflate/README.md`).
+
 Two parts of this engine need DEFLATE and neither can be written without it:
 PDF's `FlateDecode`, which is every compressed stream nome will write or read,
 and WOFF webfonts, whose tables arrive deflated.

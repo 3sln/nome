@@ -149,6 +149,9 @@
   pdfwrite {:doc "PDF objects and file structure, ISO 32000-1 7.3 and 7.5"
             :task (apply shell "kin/scripts/pdfwrite" (concat *command-line-args* ["" ""]))}
 
+  deflate {:doc "DEFLATE compression, RFC 1951, and the RFC 1950 wrapper"
+           :task (apply shell "kin/scripts/deflate" (concat *command-line-args* ["" ""]))}
+
   automin {:doc "A flex item's automatic minimum size, 4.5"
            :task (apply shell "kin/scripts/automin" (concat *command-line-args* ["" ""]))}
 

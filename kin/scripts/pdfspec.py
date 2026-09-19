@@ -19,6 +19,7 @@ import logging
 import warnings
 
 RANGES = [(17, 33, "7.2 Lexical conventions and 7.3 Objects"),
+          (33, 45, "7.4 Filters"),
           (45, 53, "7.5 File structure")]
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, "..", "..", "test", "pdf", "iso32000-extract.txt")

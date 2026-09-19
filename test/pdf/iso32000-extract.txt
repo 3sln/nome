@@ -840,6 +840,684 @@ by new code
 45 45 258 45 45
 45 45 258 259 45 45 45
 ======================================================================
+7.4 Filters  (pages 33-45 of the PDF)
+======================================================================
+
+--- page 33 ---
+PDF 32000-1:2008
+26 © Adobe Systems Incorporated 2008 – All rights reserved
+Both of these methods compress either binary data or  ASCII text but (like all compression methods) always 
+produce binary data, even if the original data was text. 
+The LZW and Flate compression methods can discover and exploit many patterns in the input data, whether 
+th
+e data is text or images. As described later, both filters support optional transformation by a predictor 
+function, which improves the compression of sampled image data. 
+NOTE 1 Because of its cascaded adaptive Huffman coding, Fl ate-encoded output is usually much more compact than 
+LZW-encoded output for the same input. Flate and LZW decoding speeds are comparable, but Flate encoding 
+is considerably slower than LZW encoding. 
+NOTE 2 Usually, both Flate and LZW encodings compress thei r in put substantially. However, in the worst case (in 
+which no pair of adjacent bytes appears twice), Flate encoding expands its input by no more than 11 bytes or a 
+factor of 1.003 (whichever is larger), plus the effects of algorithm tags added by PNG predictors. For LZW 
+encoding, the best case (all zeros) provides a compression approaching 1365  : 1 for long files, but the worst-
+case exp
+ansion is at least a factor of 1.125, which ca n increase to nearly 1.5 in some implementations, plus 
+the effects of PNG tags as with Flate encoding. 
+7.4.4.2 Details of LZW Encoding
+Data encoded using the LZW compression method shall cons ist o f a sequence of codes that are 9 to 12 bits 
+long. Each code shall represent a single character of input data (0–255), a clear-table marker (256), an EOD 
+marker (257), or a table entry representing a mult iple-character sequence that has been encountered 
+previously in the input (258 or greater). 
+Initially, the code length shall be 9 bits and the LZW table shall contain only entries for the 258 fixed codes. As 
+encod
+ing proceeds, entries s hall be appended to the table, associating new codes with longer and longer 
+sequences of input characters. The encoder and the decoder shall maintain identical copies of this table. 
+Whenever both the encoder and the decoder independently ( but synchronously) realize that the current code 
+length is no longer sufficient to represent the number of entries in the table, they shall increase the number of 
+bits per code by 1. The first output code that is 10 bits long shall be the one following the creation of table entry 
+511, and similarly for 11 (1023) and 12 (2047) bits. Codes shall never be longer than 12 bits; therefore, entry 
+4095 is the last entry of the LZW table. 
+The encoder shall execute the following sequence of steps to generate each output code: 
+a) Accumulate a sequence of one or more input characters matchin g a sequence already present in the table. 
+For maximum compression, the encoder looks for the longest such sequence. 
+b) Emit the code corresponding to that sequence. 
+c) Create a new table entry for the first unused code. Its value is the sequence found in step (a) followed by 
+the next input character. 
+EXAMPLE 1 Suppose the input consists of the following sequence of ASCII character codes:  
+45 45 45 45 45 65 45 45 45 66 
+ 
+Starting with an empty table, the encoder proceeds as shown in Table 7. 
+Table 7 –  Typical LZW encoding sequence  
+Input 
+sequence
+Output 
+code
+Code added 
+to table
+Sequence 
+r
+epresented 
+by new code
+– 256 (clear-table) – –
+45 45 258 45 45
+45 45 258 259 45 45 45
+
+--- page 34 ---
+© Adobe Systems Incorporated 2008 – All rights reserved 27
+PDF 32000-1:2008
+Codes shall be packed into a continuous bit stream, high-ord er bit first. This stream shall then be divided into 
+bytes, high-order bit first. Thus, codes may straddle by te boundaries arbitrarily. After the EOD marker (code 
+value 257), any leftover bits in the final byte shall be set to 0. 
+In the example above, all the output codes are 9 bits long; they would pack into bytes as follows (represented in 
+hexadecimal): 
+EXAMPLE 2 80  0B 60 50 22 0C 0C 85 01
+To adapt to changing input sequences, the encoder ma y at any point issue a clear-table code, which causes 
+both the encoder and the decoder to restart with initial tables and a 9-bit code length. The encoder shall begin 
+by issuing a clear-table code. It shall issue a clear-table code when the table becomes full; it may do so sooner. 
+7.4.4.3 LZWDecode and FlateDecode Parameters
+The L ZWDecode and FlateDecode filters shall accept optional parameters to control the decoding process. 
+NOTE Most of these parameters are related to technique s that reduce the size of compressed sampled images 
+(rectangular arrays of colour values, described in 8.9, "Images"). For example, image data typically changes 
+very little from sample to sample. Therefore, subtract ing the  values of adjacent samples (a process called 
+differencing), and encoding the differences rather than the raw sample values, can reduce the size of the 
+output data. Furthermore, when the image data contains several colour components (red-green-blue or cyan-
+magenta-yellow-black) per sample, taking the difference between the values of corresponding components in 
+adjacent samples, rather than between different colour components in the same sample, often reduces the 
+output data size. 
+Table 8 shows the parameters that may optionally be specified for LZ WDecode and FlateDecode filters. 
+Except where otherwise noted, all values supplied to the decoding filter for any optional parameters shall match 
+th
+ose used when the data was encoded. 
+45 45 258 260 45 45 65
+65 65 261 65 45
+45 45 45 259 262 45 45 45 66
+66 66 – –
+– 257 (EOD) – –
+Table 8 –  Optional parameters for LZWDecode and FlateDecode filters  
+Key Type Value
+Predictor integer A code that selects the predictor algori thm, if any. If the value of this 
+entry is 1, the filter shall assume that the n ormal algorithm was used to 
+encode the data, without prediction. If  the value is greater than 1, the 
+filter shall assume that the data was differenced before being encoded, 
+and Predictor selects the predictor algorithm. For more information 
+regarding Predictor values greater than  1, see 7.4.4.4, "LZW and 
+Flate Predictor Functions." Default value: 1. 
+Colors integer (May be used only if Predictor is greater than 1)  T he number of 
+interleaved colour components per sample. Valid values are 1 to 4 
+(PDF 1.0) and 1 or greater (PDF 1.3). Default value: 1. 
+Table 7 –  Typical LZW encoding sequence  (continued)
+Input 
+sequence
+Output 
+code
+Code added 
+to table
+Sequence 
+represented 
+by new code
+
+--- page 35 ---
+PDF 32000-1:2008
+28 © Adobe Systems Incorporated 2008 – All rights reserved
+7.4.4.4 LZW and Flate Predictor Functions
+LZW and Flate encoding compress more compactly if the ir input data is highly predictable. One way of 
+increasing the predictability of many  continuous-tone sampled images is  to replace each sample with the 
+difference between that sample and a predictor function applied to earlier neighboring samples. If the predictor 
+function works well, the postprediction data clusters toward 0. 
+PDF supports two groups of predictor  functions. The first, the TIFF group, consists of the single function that is 
+Predictor 2 in the TIFF 6.0 specification. 
+NOTE 1 (In the TIFF 6.0 specification,  Predictor 2 applies only to LZW compression, but here it applies to Flate 
+compression as well.) TIFF Predictor 2 predicts that eac h colour component of a sample is the same as the 
+corresponding colour component of the sample immediately to its left.
+The second supported group of  predictor functions, the PNG group, consists of the filters of the World Wide 
+Web Consortium’s Portable Network Graphics recommend ation, documented in Internet RFC 2083, PNG 
+(Portable Network Graphics) Specification (see the Bibliography).
+The term predictors is used here inste ad of filters to avoid confusion.
+There are five basic PNG predictor algorithms (and a sixth that chooses the optimum predictor function 
+s
+eparately for each row).
+The predictor algorithm to be used, if any, shall be indicated by the Pr edictor filter parameter (see Table 8), 
+whose value shall be one of those listed in Table 10. 
+BitsPerComponent integer (May be used only if Predictor is grea ter than 1)  The number of bits 
+used to represent each colour component in a sample. Valid values 
+are 1, 2, 4, 8, and (PDF 1.5) 16. Default value: 8.
+Columns integer (May be used only if Predictor is greater than 1)  T he number of 
+samples in each row. Default value: 1. 
+EarlyChange integer (L ZWDecode  only) An indication of when to increase the code length. 
+If the value of this entry is 0, code length increases shall be postponed 
+as long as possible. If the value is 1, code length increases shall occur 
+one code early. This parameter is included because LZW sample code 
+distributed by some vendors increases the code length one code 
+earlier than necessary. Default value: 1. 
+Table 9 –  PNG predictor algorithms  
+PNG 
+Predictor 
+Algorithms
+Description
+None No prediction
+Sub Predicts the same as the sample to the left 
+Up Predicts the same as the sample above
+Average Predicts the average of the sample  to the left and the 
+sample above
+Paeth A nonlinear function of the sample above, the sample 
+to the lef
+t, and the sample to the upper left 
+Table 8 –  Optional parameters for LZWDecode and FlateDecode filters  (continued)
+Key Type Value
+
+--- page 36 ---
+© Adobe Systems Incorporated 2008 – All rights reserved 29
+PDF 32000-1:2008
+For LZWDecode and FlateDecode, a Predictor  value greater than or equal to 10 shall indicate that a PNG 
+predictor is in use; the specific pr edictor function used shall be explicitly encoded in the incoming data. The 
+value of Predictor supplied by the decoding filter need not match the value used when the data was encoded if 
+they are both greater than or equal to 10. 
+The two groups of predictor functions have some commonalities. Both mak e the following assumptions: 
+• Data shall be presented in order, from the top row to the bottom row and, within a row, from left to right. 
+• A row shall occupy a whole number of bytes, rounded up if necessary. 
+• Samples and their components shall be packed into bytes from high-order to low-order bits. 
+• All colour components of samples outside the image (which are necessary for predictions near the 
+bou
+ndaries) shall be 0. 
+The predictor function groups also differ in significant ways: 
+• The postprediction data for each PNG-predicted row s hall  begin with an explicit algorithm tag; therefore, 
+different rows can be predicted with different algorit hms to improve compression. TIFF Predictor 2 has no 
+such identifier; the same algorithm applies to all rows. 
+• The TIFF function group shall predict each colour co mpo nent from the prior instance of that component, 
+taking into account the number of bits per component and components per sample. In contrast, the PNG 
+function group shall predict each byte of data as a function of the corresponding byte of one or more 
+previous image samples, regardless of whether there are multiple colour components in a byte or whether 
+a single colour component spans multiple bytes. 
+NOTE 2 This can yield significantly better speed at the cost of somewhat worse compression. 
+7.4.5 RunLengthDecode Filter
+The Ru nLengthDecode  filter decodes data that has been encoded in  a simple byte-oriented format based on 
+run length. The encoded data shall be a sequence of runs, where each run shall consist of a length byte 
+followed by 1 to 128 bytes of data. If the length byte is in the range 0 to 127, the following length + 1 (1 to 128) 
+byte
+s shall be copied literally  during decompression. If length is in the range 129 to 255, the following single 
+byte shall be copied 257  - length (2 to 128) times during decompression. A length value of 128 shall denote 
+EOD. 
+Table 10 –  Predictor values  
+Value Meaning
+1 No prediction (the default value)
+2 TIFF Predictor 2
+10 PNG prediction (on encoding, PNG None on all rows)
+11 PNG prediction (on encoding, PNG Sub on all rows)
+12 PNG prediction (on encoding, PNG Up on all rows)
+13 PNG prediction (on encoding, PNG Average on all rows)
+14 PNG prediction (on encoding, PNG Paeth on all rows)
+15 PNG prediction (on encoding, PNG optimum)
+
+--- page 37 ---
+PDF 32000-1:2008
+30 © Adobe Systems Incorporated 2008 – All rights reserved
+NOTE The compression achieved by run-length encoding depend s on the input data. In the best case (all zeros), a 
+compression of approximately 64 : 1 is achieved for long files. The worst case (the hexadecimal sequence 00 
+alterna
+ting with FF) results in an expansion of 127 : 128. 
+7.4.6 CCITTFaxDecode Filter
+The CCIT TFaxDecode filter decodes image data that has been encoded using either Group 3 or Group 4 
+CCITT facsimile (fax) encoding. 
+NOTE 1 CCITT encoding is designed to achieve efficient co mpression of monochrome (1 bit per pixel) image data at 
+relatively low resolutions, and so is useful only for bitmap image data, not for colour images, grayscale images, 
+or general data. 
+NOTE 2 The CCITT encoding standard is defined by the Inte rn ational Telecommunications Union (ITU), formerly known 
+as the Comité Consultatif International Téléphonique et Télégraphique (International Coordinating Committee 
+for Telephony and Telegraphy). The encoding algorithm is  not described in detail in this standard but can be 
+found in ITU Recommendations T.4 and T.6 (see the Bibliography). For historical reason s, we refer to these 
+documents as the CCITT standard. 
+CCITT encoding is bit-oriented, not byte-oriented. Theref ore, in principle, encoded or decoded data need not 
+end at a byte boundary. This problem shall be dealt with in the following ways: 
+• Unencoded data shall be treated as complete scan lines , with unused bits inserted at the end of each scan 
+line to fill out the last byte. This approach is compatible with the PDF convention for sampled image data. 
+• Encoded data shall ordinarily be treated as a continuous, unbroken bit stream. The Encod edByteAlign
+parameter (described in Table 11) may be used to cause each encoded  scan line to be filled to a byte 
+boundary. 
+NOTE 3 Although this is not prescri bed by the CCITT standard and fax machines never do this, some software 
+packages find it convenient to encode data this way.
+• When a filter reaches EOD, it shall always skip to the next byte boundary following the encoded data. 
+The filter shall not perform any error correction or  resynchronization, except as noted for the 
+DamagedRowsBeforeError parameter in Table 11. 
+Table 11 lists the optional parameters that may be used to control the decoding. Except where noted otherwise, 
+all values supplied to the decoding filter by any of these p arameters shall match those used when the data was 
+encoded. 
+Table 11 –  Optional parameters for the CCITTFaxDecode filter  
+Key Type Value
+K integer A code identifying the encoding scheme used: 
+< 0 Pure two-dimensional encoding (Group 4) 
+=0 Pure one-dimensional encoding (Group 3, 1-D) 
+> 0 Mixed one- and two-dimensional encoding (Group 3, 
+2
+-D), in which a line encoded one-dimensionally may 
+be followed by at most K − 1 lines encoded two-
+d
+imensionally 
+The filter shall distinguish among nega tive, zero, and positive 
+values of K  to determine how to interpret the encoded data; 
+however, it shall not distinguish between different positive K
+values. Default value: 0. 
+
+--- page 38 ---
+© Adobe Systems Incorporated 2008 – All rights reserved 31
+PDF 32000-1:2008
+NOTE 4 The compression achieved using CCITT encoding depends on the data, as well as on the value of various 
+optional parameters. For Group 3 one-dimensional encoding, in the best case (all zeros), each scan line 
+compresses to 4 bytes, and the compression factor depends on the length of a scan line. If the scan line is 300 
+bytes long, a compression ratio of approximately 75  : 1 is achieved. The worst case, an image of alternating 
+one
+s and zeros, produces an expansion of 2 : 9. 
+7.4.7 JBIG2Decode Filter
+The JB IG2Decode  filter (PDF 1.4) decodes monochrome (1 bit per pixel) image data that has been encoded 
+using JBIG2 encoding. 
+NOTE 1 JBIG stands for the Joint Bi-Level Image Experts Grou p, a group within the International Organization for 
+Standardization (ISO) that developed the format. JBIG2 is the  second version of a standard originally released 
+as JBIG1.  
+ 
+JBIG2 encoding, which provides for both lossy and lossless co mpression, is useful only for monochrome 
+images, not for colour images, grayscale images, or general  data. The algorithms used by the encoder, and 
+EndOfLine boolean A flag indicating whether end-of-line bit patterns shall be 
+pr
+esent in the encoding. The CCITTFaxDecode filter shall 
+always accept end-of-line bit patterns. If EndOfLine is true
+end-of-line bit patterns shall be present.Default value: false. 
+EncodedByteAlign boolean A flag indicating whether the filter shall expect extra 0 bits 
+b
+efore each encoded line so that the line begins on a byte 
+boundary. If true, the filter shall skip over encoded bits to 
+begin decoding each line at a byte boundary. If false, the filter 
+shall not expect extra bits in the encoded representation. 
+Default value: false. 
+Columns integer The width of the image in pixels. If the value is not a multiple 
+o
+f 8, the filter shall adjust the width of the unencoded image 
+to the next multiple of 8 so that each line starts on a byte 
+boundary. Default value: 1728.
+Rows integer The height of the image in scan lines. If the value is 0 or 
+a
+bsent, the image’s height is  not predetermined, and the 
+encoded data shall be terminated by an end-of-block bit 
+pattern or by the end of the filter’s data. Default value: 0. 
+EndOfBlock boolean A flag indicating whether the f ilter shal l expect the encoded 
+data to be terminated by an end-of-block pattern, overriding 
+the Rows parameter. If false, the filter shall stop when it has 
+decoded the number of lines indicated by Rows  or when its 
+data has been exhausted, whichever occurs first. The end-of-
+block pattern shall be the CCITT end-of-facsimile-block 
+(EOFB) or return-to-contro l (RTC) appropriate for the K
+parameter. Default value: true. 
+BlackIs1 boolean A flag indicating whether 1 bits shall be interpreted as black 
+p
+ixels and 0 bits as white pixels, the reverse of the normal 
+PDF convention for image data. Default value: false. 
+DamagedRowsBeforeError integer The number of damaged rows of da ta that shall be tolerated 
+before an error occurs. This entry shall apply only if 
+EndOfLine is true and K is non-negative. Tolerating a 
+damaged row shall mean locating its end in the encoded data 
+by searching for an EndOfLine pattern and then substituting 
+decoded data from the previous  row if the previous row was 
+not damaged, or a white scan line if the previous row was 
+also damaged. Default value: 0. 
+Table 11 –  Optional parameters for the CCITTFaxDecode filter  (continued)
+Key Type Value
+
+--- page 39 ---
+PDF 32000-1:2008
+32 © Adobe Systems Incorporated 2008 – All rights reserved
+the details of the format, are not described here. See ISO/IEC 11544 published standard for the current JBIG2 
+specification. Additional informatio n ca n be found through the Web site  for the JBIG and JPEG (Joint 
+Photographic Experts Group ) committees at < http://www.jpeg.org >.  
+ 
+In general, JBIG2 provides considerably better compre ssion  than the existing CCITT standard (discussed in 
+7.4.6, "CCITTFaxDecode Filter"). The compression it achieves depends stro ngly on the nature of the image. 
+Images of pages containing text in any language compress p articularly well, with typical compression ratios of 
+20:1 to 50:1 for a page full of text.
+The JBIG2 encoder shall build a table of unique symbol bitmaps found in the image, and other symbols found 
+later in the image shall be matched against the table. Ma tching symbols shall be replaced by an index into the 
+table, and symbols that fail to match shall be added to the table. The table itself shall be compressed using 
+other means. 
+NOTE 2 This method results in high compression ratios for documents in which the same symbol is repeated often, as 
+is typical for images created by scanning text pages. It al so results in high compression of white space in the 
+image, which does not need to be encoded because it contains no symbols.  
+ 
+While best compression is achieved for images of te xt, the JBIG2 standard also includes algorithms for 
+compressing regions of an image that contain dithered halftone images (for example, photographs).
+The JBIG2 compression method may also be used for encoding multiple images into a single JBIG2 bit stream.
+NOTE 3 Typically, these images are scanned pages of a multiple-page document. Since a single table of symbol 
+bitmaps is used to match symbols across multiple pages, this type of encoding can result in higher 
+compression ratios than if each of the pages had been individually encoded using JBIG2.
+In general, an image may be specified in PDF as either an image XObject or an inline image (as described in 
+8.9, "Images"); however, the J BIG2Decode filter shall not be used with inline images.
+This filter addresses both single-page and multiple-pa g e JBIG2 bit streams by representing each JBIG2 page 
+as a PDF image, as follows: 
+• The filter shall use the embedded file organization of JB I G2. (The details of this and the other types of file 
+organization are provided in an annex of the ISO specification.) The optional 2-byte combination (marker) 
+mentioned in the specification shall not be used in PDF. JBIG2 bit streams in random-access organization 
+should be converted to the embedded file organization . Bit streams in sequential organization need no 
+reorganization, except for the mappings described below. 
+• The JBIG2 file header, end-of-page segments, and en d- of-file segment shall not be used in PDF. These 
+should be removed before the PDF objects described below are created. 
+• The image XObject to which the J BIG2Decode filter is applied shall contain all segments that are 
+associated with the JBIG2 page repr esented by that image; that is , all segments whose segment page 
+association field contains the page number of the JBIG2 page represented by the image. In the image 
+XObject, however, the segment’s page number should always be 1; that is, when each such segment is 
+written to the XObject, the value of its segment page association field should be set to 1. 
+• If the bit stream contains global segments (segments whose segment page association field contains 0), 
+th
+ese segments shall be placed in a separate PDF stream, and the filter parameter listed in Table 12
+should refer to that stream. The stream can be sh ared by multiple image XObjects whose JBIG2 
+encodings use the same global segments. 
+Table 12 –  Optional parameter for th e JBIG2Decode filter  
+Key Type Value
+JBIG2Globals stream A stream containing the JBIG2 global (page 0) segments. Global 
+seg
+ments shall be placed in this stream even if only a single JBIG2 
+image XObject refers to it. 
+
+--- page 40 ---
+© Adobe Systems Incorporated 2008 – All rights reserved 33
+PDF 32000-1:2008
+EXAMPLE 1 The following shows an image that was comp ressed using the JBIG2 compression method and then 
+encoded in ASCII hexadecimal repres entation. Since the JBIG2 bit stre am contains global segments, 
+these segments are placed in a separate PDF stream, as indicated by the JBIG2Globals filter parameter. 
+ 
+5 0 obj 
+<< /Type /XObject 
+/Subtype /Image 
+/Width 52 
+ /Height 66 
+/ColorSpace /DeviceGray 
+/BitsPerComponent 1 
+ /Length 224 
+ /Filter [ /ASCIIHexDecode /JBIG2Decode ] 
+ /DecodeParms [ null << /JBIG2Globals 6 0 R >> ] 
+>> 
+stream 
+000000013000010000001300000034000000420000000000 
+00000040000000000002062000010000001e000000340000 
+004200000000000000000200100000000231db51ce51ffac > 
+endstream 
+endobj 
+ 
+6 0 obj 
+<< /Length 126 
+ /Filter /ASCIIHexDecode 
+>> 
+stream 
+0000000000010000000032000003fffdff02fefefe000000 
+01000000012ae225aea9a5a538b4d9999c5c8e56ef0f872 
+7f2b53d4e37ef795cc5506dffac > 
+endstream 
+endobj
+The JBIG2 bit stream for this example is as follows: 
+EXAMPLE 2 97  4A 42 32 0D 0A 1A 0A 01 00 00 00 01 00 00 00 00 00 01 00 00 00 00 32 
+00 00 03 FF FD FF 02 FE FE FE 00 00 00 01 00 00 00 01 2A E2 25 AE A9 A5 
+A5 38 B4 D9 99 9C 5C 8E 56 EF 0F 87 27 F2 B5 3D 4E 37 EF 79 5C C5 50 6D 
+FF AC 00 00 00 01 30 00 01 00 00 00 13 00 00 00 34 00 00 00 42 00 00 00 
+00 00 00 00 00 40 00 00 00 00 00 02 06 20 00 01 00 00 00 1E 00 00 00 34 
+00 00 00 42 00 00 00 00 00 00 00 00 02 00 10 00 00 00 02 31 DB 51 CE 51 
+FF AC 00 00 00 03 31 00 01 00 00 00 00 00 00 00 04 33 01 00 00 00 00
+This bit stream is made up of the following parts (in the order listed): 
+a) The JBIG2 file header  
+ 
+97 4A 42 32 0D 0A 1A 0A 01 00 00 00 01 
+ 
+Since the JBIG2 file header shall not used in PDF, this h eader is not placed in the JBIG2 stream object and 
+is discarded. 
+b) The first JBIG2 segment (segment 0)—in this case, the symbol dictionary segment  
+ 
+00 00 00 00 00 01 00 00 00 00 32 00 00 03 FF FD FF 02 FE FE FE 00 00 00 
+01 00 00 00 01 2A E2 25 AE A9 A5 A5 38 B4 D9 99 9C 5C 8E 56 EF 0F 87 
+27 F2 B5 3D 4E 37 EF 79 5C C5 50 6D FF AC 
+ 
+This is a global segment (segment page association  = 0) and so shall be placed in the JB IG2Globals
+stream. 
+
+--- page 41 ---
+PDF 32000-1:2008
+34 © Adobe Systems Incorporated 2008 – All rights reserved
+c) The page information segment  
+ 
+00 00 00 01 30 00 01 00 00 00 13 00 00 00 34 00 00 00 42 00 00 00 00 
+00 00 00 00 40 00 00 
+ 
+and the immediate text region segment  
+ 
+00 00 00 02 06 20 00 01 00 00 00 1E 00 00 00 34 00 00 00 42 00 00 00 
+00 00 00 00 00 02 00 10 00 00 00 02 31 DB 51 CE 51 FF AC 
+ 
+These two segments constitute the contents of the JBIG2 p age and shall be placed in the PDF XObject 
+representing this image. 
+d) The end-of-page segment  
+ 
+00 00 00 03 31 00 01 00 00 00 00 
+ 
+and the end-of-file segment 
+ 
+00 00 00 04 33 01 00 00 00 00 
+ 
+Since these segments shall not be used in PDF , they are discarded. 
+The resulting PDF image object, then, contains the pa ge in formation segment and th e immediate text region 
+segment and refers to a JBIG2Globals stream that contains the symbol dictionary segment. 
+7.4.8 DCTDecode Filter
+The DCTD ecode filter decodes grayscale  or colour image data that has been encoded in the JPEG baseline 
+format. See Adobe Technical Note #5116 for additional information about the use of JPEG “markers.”
+NOTE 1 JPEG stands for the Joint Photographic Experts Group, a group within the Inte rnational Organization for 
+Standardization that developed the format; DCT stands for discrete cosine transform, the primary technique 
+used in the encoding. 
+ 
+JPEG encoding is a lossy compression method, designed spe cifically for compression of sampled continuous-
+tone images and not for general data compression. 
+Data to be encoded using JPEG shall consist of a stream of image samples, each consisting of one, two, three, 
+or four colour components. The colour component values  for a particular sample shall appear consecutively. 
+Each component value shall occupy a byte. 
+During encoding, several parameters shall control the algorithm and the information loss. The values of these 
+p
+arameters, which include the dimensions of the image and the number of components per sample, are entirely 
+under the control of the encoder and shall be stored in the encoded data. DCTDecode may obtain the 
+parameter values it requires directly from the encoded data. However, in one instance, the parameter need not 
+be present in the encoded data but shall be specified in the filter parameter dictionary; see Table 13. 
+NOTE 2 The details of the encoding algorithm are not pres ented here but are in the ISO standard and in JPEG: Still 
+Image Data Compression Standard, by Pennebaker and Mitchell (see the Bibliography). Briefly, the JPEG 
+algorithm breaks an image up into blocks that are 8 samples wide by  8 samples high. Each colour component 
+in an image is treated separately. A two-dimensional DCT is performed on each block. This operation produces 
+64 coefficients, which are then quantized. Each coefficient may be quantized with a different step size. It is this 
+quantization that results in the loss of information in the JPEG algorithm . The quantized coefficients are then 
+compressed.
+
+--- page 42 ---
+© Adobe Systems Incorporated 2008 – All rights reserved 35
+PDF 32000-1:2008
+NOTE 3 The encoding algorithm can reduce the information loss by making the step size in the quantization smaller at 
+the expense of reducing the amount of compression achieved by the algorithm. The compression achieved by 
+the JPEG algorithm depends on the image being compre ssed and the amount of loss that is acceptable. In 
+general, a compression of 15  : 1 can be achieved without perceptible loss of information, and 30  : 1 
+compressio
+n causes little impairment of the image. 
+NOTE 4 Better compression is often possib le  for colour spaces that treat luminance and chrominance separately than 
+for those that do not. The RGB-to-YUV conversion provided by the filters is one attempt to separate luminance 
+and chrominance; it conforms to CCIR recommendation  601-1. Other colour spaces, such as the CIE 1976 
+L*a*b* space, may also achieve this objective. The chrominance components can then be compressed more 
+than the luminance by using coarser sampling or quantization, with no degradation in quality. 
+In addition to the baseline JPEG format, beginning with PDF 1.3, the DCTDecode filter shall support the 
+progressive JPEG extension. This exte nsion does not add any entries to the DCTDecode parameter 
+dictionary; the distinction between baseline and progressive JPEG shall be represented in the encoded data. 
+NOTE 5 There is no benefit to using progressive JPEG for stream data that is embedded in a PDF file. Decoding 
+progressive JPEG is slower and consumes more memory  than baseline JPEG. The purpose of this feature is 
+to enable a stream to refer to an external file whose data happens to be already encoded in progressive JPEG. 
+7.4.9 JPXDecode Filter
+The JPXDecode fil ter (PDF 1.5)  decodes data that has been encoded using the JPEG2000 compression 
+method, an ISO standard for the compression and packaging of image data. 
+NOTE 1 JPEG2000 defines a wavelet-based method for image compression that gives somewhat better size reduction 
+than other methods such as regular JPEG or CCITT. Although the filter  can reproduce samples that are 
+losslessly compressed.
+Table 13 –  Optional parameter for th e DCTDecode filter  
+Key Type Value
+ColorTransform integer (Optional) A code specifying the transformation that shall be 
+performed on the sample values: 
+0 No transformation. 
+1 If the image has three colour components, RG B values shall be 
+transformed to YUV before encoding and from YUV to RGB after 
+decoding. If the image has four components, CMYK values shall 
+be transformed to YUVK before encoding and from YUVK to 
+CMYK after decoding. This option shall be ignored if the image has 
+one or two colour components.
+If the encoding algorithm has inserted the Adobe-defined marker a
+code in the encoded data indicating the ColorTransform value, then 
+the colours shall be transformed, or not, after the DCT decoding has 
+been performed according to the value provided in the encoded data 
+and the value of this dictionary entry shall be ignored. If the Adobe-
+defined marker code in the encoded data indicating the 
+ColorTransform value is not present then the value specified in this 
+dictionary entry will be used. If the Adobe-defined marker code in the 
+encoded data indicating the ColorTransform value is not present and 
+this dictionary entry is not presen t in the filter dictionary then the 
+default value of ColorTransform shall be 1 if the image has three 
+components and 0 otherwise.
+a Parameters that control the decoding process as well  as other metadata is embedded within the encoded data 
+stream using a notation referred to as “markers”. When it defined the use of JPEG images within PostScript data 
+streams, Adobe System Incorporated defined a particular  set of rules pertaining to which markers are to be 
+recognized, which are to be ignored and which are considered errors. A specific Adobe-defined marker was also 
+introduced. The exact rules for produc ing and consuming DCT encoded data within PostScript are provide in 
+Adobe Technical Note #5116 (reference). PDF DCT Encodi ng shall exactly follow those rules established by 
+Adobe for PostScript.
+
+--- page 43 ---
+PDF 32000-1:2008
+36 © Adobe Systems Incorporated 2008 – All rights reserved
+This filter shall only be applied to image XObjects, and not to inline images (see 8.9, "Images"). It is suitable 
+both for images that have a single colour component a nd for  those that have multiple colour components. The 
+colour components in an image may have different numbers of bits per sample. Any value from 1 to 38 shall be 
+allowed.
+NOTE 2 From a single JPEG2000 data stream, multiple versions of an image may be decoded. These different 
+versions form progressions along four degrees of freedom: sampling resolution , colour depth, band, and 
+location. For example, with a resolution progression, a thumbnail version of the image may be decoded from 
+the data, followed by a sequence of other versions of the image, each with approximately four times as many 
+samples (twice the width times twice the height) as the pr evious one. The last version is the full-resolution 
+image.
+NOTE 3 Viewing and printing applications may gain performanc e  benefits by using the resolution progression. If the 
+full-resolution image is densely sampled, the applicat ion may be able to select and decode only the data 
+making up a lower-resolution version, thereby spending less time decoding. Fewer bytes need be processed, a 
+particular benefit when viewing files over the Web. The tiling structure of the image may also provide benefits if 
+only certain areas of an image need to be displayed or printed.
+NOTE 4 Information on these progressions is encoded in the da ta; no decode parameters are needed to describe them. 
+The decoder deals with any progressions it encounters to deliver the correct image data. Progressions that are 
+of no interest may simply have performance consequences. 
+The JPEG2000 specifications define two widely used fo rmats, JP2 and JPX, for packaging the compressed 
+image data. JP2 is a subset of JPX. These packagings contain all the information needed to properly interpret 
+the image data, including the colour space, bits per component, and image dimensions. In other words, they 
+are complete descriptions of images (as opposed to im age data that require outside parameters for correct 
+interpretation). The JPXDecode filter shall expect to read a full JPX file structure—eith er internal to the PDF file 
+or as an external file. 
+NOTE 5 To promote interoperability, the specifications define a subset of JPX called JPX baseline (of which JP2 is also 
+a subset). The complete details of  the baseline set of JPX features are contained in ISO/IEC 15444-2, 
+Information Technology—JPEG 2000 Ima ge Coding System: Extensions (see the Bibliography). See also 
+<http://www.jpeg.org/jpe g2000/>.
+Data used in PDF image XObjects shall be limited to the JPX baseline set of features, except for enumerated 
+colour space 19 (CIEJab). In addition, enumerated colour space 12 (CMYK), which is part of JPX but not JPX 
+baseline, shall be supported in a PDF.
+A JPX file describes a collection of chan nels that are present in the image data. A channel may have one of 
+three types:
+•A n  or dinary  channel contains values that, when decoded , shall become samples for a specified colour 
+component.
+•A n  op acity  channel provides samples that shall be interpreted as raw opacity information.
+•A  pre multiplied opacity  channel shall provide samples that have been multiplied into the colour samples of 
+those channels with which it is associated. 
+Opacity and premultiplied opacity channels shall be associa ted with specific colour channels. There shall not 
+be more than one opacity channel (of either type) associated with a given colour channel. 
+EXAMPLE It is possible for one opacity channel to apply to the red samples and another to apply to the green and 
+blue colour channels of an RGB image.
+NOTE 6 The method by which the opacity information is to  be used  is explicitly not specified, although one possible 
+method shows a normal blending mode.
+In addition to using opacity channels for describing tr ansparency, JPX files also have the ability to specify 
+chroma-key transparency. A single colour may be specified by giving an array of values, one value for each 
+colour channel. Any image location that matches this colour shall be considered to be completely transparent.
+
+--- page 44 ---
+© Adobe Systems Incorporated 2008 – All rights reserved 37
+PDF 32000-1:2008
+Images in JPX files may have one of the following colour spaces: 
+• A predefined colour space, chosen from a list of e numerated colour spaces . (Two of these are actually 
+families of spaces and parameters are included.)
+• A restricted ICC profile. These are the only sort s of ICC profiles that are allowed in JP2 files.
+• An input ICC profile of any sort defined by ICC-1. 
+•A  ven dor-defined colour space. 
+More than one colour space may be specified for an  ima ge, with each space being tagged with a precedence 
+and an approximation value that indicates how well it re presents the preferred colour space. In addition, the 
+image’s colour space may serve as the foundation for a palette of colours that are selected using samples 
+coming from the image’s data channels: the equivalent of an Indexed colour space in PDF.
+There are other features in the JPX format beyond desc r ibing a simple image. These include provisions for 
+describing layering and giving instructions on composition, specifying simple animation, and including generic 
+XML metadata (along with JPEG2000-specific schemas for such data). Relevant metadata should be 
+replicated in the image dictionary’s Metadata stream in XMP format (see 14.3.2, "Metadata Streams").
+When using the JPXDecode filter with image XObjects, the followi ng changes to and constraints on some 
+entries in the image dictionary shall apply (see 8.9.5, "Image Dictionaries" for details on these entries):
+• Wid th  and Height shall match the corresponding width and height values in the JPEG2000 data. 
+• Co lorSpace  shall be optional since JPEG2000 data contain colour space specifications. If present, it shall 
+determine how the image samples are interpreted, and the colour space specifications in the JPEG2000 
+data shall be ignored. The number of colour channels  in the JPEG2000 data s hall match the number of 
+components in the colour space; a conforming writer shall ensure that the samples are consistent with the 
+colour space used.
+• Any colour space other than Pattern may be specified. If an Indexed colour space is used, it shall be 
+subject to the PDF limit of 256 colours. If the colour space does not match one of JPX’s enumerated colour 
+spaces (for example, if it has two colour components or more than four), it should be specified as a vendor 
+colour space in the JPX data.
+•I f  Colo rSpace is not present in the image dictionary, the colour space information in the JPEG2000 data 
+shall be used. A JPEG2000 image within a PDF shall have one of: the baseline JPX colorspaces; or 
+enumerated colorspace 19 (CIEJab) or enumerated colorspace 12 (CMYK); or at least one ICC profile that 
+is valid within PDF. Conforming PDF readers shall support the JPX baseline set of enumerated colour 
+spaces; they shall also be responsible for dealing wit h the interaction between the colour spaces and the 
+bit depth of samples. 
+• If multiple colour space specifications are give n in the  JPEG2000 data, a conforming reader should 
+attempt to use the one with the highest precedence an d best approximation value. If the colour space is 
+given by an unsupported ICC profile, the next lowe r colour space, in terms of precedence and 
+approximation value, shall be used. If no supported colour space is found, the colour space used shall be 
+DeviceGray, DeviceRGB, or DeviceCMYK, depending on the whether the number of channels in the 
+JPEG2000 data is 1,3, or 4.
+• SMas kInData  specifies whether soft-mask information packaged with the image samples shall be used 
+(see 11.6.5.3, "Soft-Mask Images" ); if it is, the SM ask entry shall not be present. If SMaskInData is 
+nonzero, there shall be only one opacity channel in t he JPEG2000 data and it shall apply to all colour 
+channels.
+• De code  shall be ignored, except in the case where the image is treated as a mask; that is, when 
+ImageMask is true. In this case, the JPEG2000 data shall provide a single colour channel with 1-bit 
+samples.
+
+--- page 45 ---
+PDF 32000-1:2008
+38 © Adobe Systems Incorporated 2008 – All rights reserved
+7.4.10 Crypt Filter
+The Crypt filter ( PDF 1.5)  allows the document-level security handler (see 7.6, "Encryption" ) to determine 
+which algorithms should be used to decrypt the input data. The Name p arameter in the decode parameters 
+dictionary for this filter (see Table 14) shall specify which of the named cr yp t filters in the document (see 7.6.5, 
+"Crypt Filters") shall be used. The Crypt filter shall be the first filter in the Filter array entry.
+In addition, the decode parameters dictionary may includ e en tries that are private to the security handler. 
+Security handlers may use information from both the cryp t filter decode parameters dictionary and the crypt 
+filter dictionaries (see Table 25) when decrypting data or providing a key to decrypt data. 
+NOTE When adding private data to the decode parameters dictionary, security handlers should name these entries in 
+conformance with the PDF name registry (see Annex E).
+If a stream specifies a crypt filter, th en the security handler does not apply "Algorithm 1: Encryption of data 
+using the RC4 or AES algorithms"  in 7.6.2, "General Encryption Algorithm,"  to the key prior to decrypting the 
+stream. Instead, the security handler shall decr ypt th e stream using the key as is. Sub-clause 7.4, "Filters,"
+explains how a stream specifies filters. 
+7.5 File Structure
+7.5.1 General
+This sub-clause describes how objects are organized in a PDF file for  efficient random access and incremental 
+update. A basic conforming PDF file shall be constructed of following four elements (see Figure 2): 
+• A one-line h eader identifying the version of the PDF specification to which the file conforms 
+•A  b ody  containing the objects that make up the document contained in the file 
+•A  cros s-reference table  containing information about the indirect objects in the file 
+•A  trailer giving the location of the cross-reference table and of certain special objects within the body of the 
+file 
+This initial structure may be modified by later updates, wh ich  append additional elements to the end of the file; 
+see 7.5.6, "Incremental Updates," for details. 
+Table 14 –  Optional parameters for Crypt filters  
+Key Type Value
+Type name (Optional) If pre sent, shall be CryptFilterDecodeParms for a Crypt
+filter decode parameter dictionary.
+Name name (Optional) Th e name of the crypt filter that shall be used to decrypt this 
+stream. The name shall correspond to an entry in the CF  entry of the 
+encryption dictionary (see Table 20) or one of the standard crypt filters 
+(see Table 26). 
+Default value: Identity. 
+======================================================================
 7.5 File structure  (pages 45-53 of the PDF)
 ======================================================================
 

@@ -1,0 +1,678 @@
+;; P5.4: DEFLATE compression -- the other direction.
+;;
+;; RFC 1951, vendored at `test/inflate/rfc1951.txt`. `nome.inflate` reads the
+;; format; this writes it, and reading one does not imply writing it. A
+;; decompressor has no choices: the stream says what it says. A compressor
+;; has almost nothing BUT choices, and RFC 1951 says so itself:
+;;
+;;   The material in this section is not part of the definition of the
+;;   specification per se, and A COMPRESSOR NEED NOT FOLLOW IT in order to
+;;   be compliant.
+;;
+;; So the FORMAT is normative and the STRATEGY is a written decision (SPEC
+;; §13.3). The decisions are these:
+;;
+;;   * FIXED HUFFMAN CODES, not dynamic. §3.2.6's two code tables are given
+;;     in the specification and need no header, which costs some ratio and
+;;     removes an entire class of bug: there is no tree to build, so there
+;;     is no tree to build wrongly.
+;;   * A CHAINED HASH TABLE ON THREE-BYTE SEQUENCES, which is what §4
+;;     recommends and is `known not to be patented per se`. The chains are
+;;     searched most-recent-first `to favor small distances and thus take
+;;     advantage of the Huffman encoding`, and truncated at a fixed depth
+;;     because §4 says to: `to avoid a worst-case situation, very long hash
+;;     chains are arbitrarily truncated`.
+;;   * AND EVERY BLOCK IS PRICED BEFORE IT IS WRITTEN. A fixed-Huffman block
+;;     can be LARGER than the bytes it encodes -- incompressible input has
+;;     no matches and pays nine bits for every byte above 143 -- so each
+;;     block is costed in bits first and written as a stored block instead
+;;     when that is shorter. That is what keeps §1.1's promise of `worst
+;;     case expansion ... 5 bytes per 32K-byte block`.
+;;
+;; THE DEPTH AND THE BLOCK SIZE ARE THE ONLY KNOBS, and both are fixed here
+;; rather than passed in, because SPEC §7 wants one output for one input on
+;; four languages and a knob is a way for two callers to disagree.
+(ns nome.deflate
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.port :refer [cells-len cells-at cells-push cells-drop
+                               cells-set]]
+            [kin.lang :refer [defn return let set while if comment do
+                              + - * < > <= >= == != quot rem bit-and]]))
+
+(defn ^I32 dz-pow2 [^I32 n]
+  (let [^:mut ^I32 v 1
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (set v (* v 2))
+          (set i (+ i 1))))
+    (return v)))
+
+(defn ^:pub ^I32 dz-window []
+  (comment "`The distance is drawn from (1..32,768)`, so a match may look")
+  (comment "back no further than this.")
+  (return 32768))
+
+(defn ^:pub ^I32 dz-min-match []
+  (comment "`The length is drawn from (3..258)`. Three is the shortest")
+  (comment "worth having and the shortest the format can express.")
+  (return 3))
+
+(defn ^:pub ^I32 dz-max-match [] (return 258))
+
+(defn ^:pub ^I32 dz-depth []
+  (comment "How far down a hash chain to look. §4: `to avoid a worst-case")
+  (comment "situation, very long hash chains are arbitrarily truncated at")
+  (comment "a certain length, determined by a run-time parameter` -- fixed")
+  (comment "here rather than run-time, because two callers with different")
+  (comment "parameters would produce different bytes for one input.")
+  (return 32))
+
+(defn ^:pub ^I32 dz-block []
+  (comment "`Non-compressible blocks are limited to 65,535 bytes`, so")
+  (comment "blocking at that size keeps the stored fallback available for")
+  (comment "every block rather than most of them.")
+  (return 65535))
+
+(defn ^:pub ^I32 dz-hash-bits [] (return 15))
+
+(defn ^:pub ^I32 dz-hash [^I32 a ^I32 b ^I32 c]
+  (comment "§4: `a hash function that operates on 3-byte sequences`. The")
+  (comment "function itself is unconstrained -- a collision costs a wasted")
+  (comment "comparison and never a wrong answer, because every candidate")
+  (comment "is checked against the actual bytes before it is used.")
+  (return (bit-and (+ (* (+ (* a 32) b) 32) c) 32767)))
+
+;; ---------------------------------------------------------- writing bits
+;;
+;; The bit state is TWO CELLS: the partly-filled byte and how many bits are
+;; in it. §3.1.1 again, from the other side -- everything goes out
+;; least-significant bit first EXCEPT a Huffman code, which goes out
+;; most-significant bit first and therefore has to be reversed on its way.
+
+(defn ^:pub ^I32 dz-start [^:mut ^Cells st]
+  (cells-drop st 0)
+  (cells-push st 0)
+  (cells-push st 0)
+  (return 0))
+
+(defn ^I32 dz-bit [^:mut ^Cells out ^:mut ^Cells st ^I32 b]
+  (let [^I32 acc (cells-at st 0)
+        ^I32 n (cells-at st 1)]
+    (cells-set st 0 (+ acc (* b (dz-pow2 n))))
+    (if (>= (+ n 1) 8)
+      (do (cells-push out (cells-at st 0))
+          (cells-set st 0 0)
+          (cells-set st 1 0))
+      (cells-set st 1 (+ n 1))))
+  (return 0))
+
+(defn ^:pub ^I32 dz-bits [^:mut ^Cells out ^:mut ^Cells st ^I32 v ^I32 n]
+  (comment "A value, least-significant bit first -- headers, extra bits,")
+  (comment "and the stored block's lengths.")
+  (let [^:mut ^I32 i 0]
+    (while (< i n)
+      (do (dz-bit out st (bit-and (quot v (dz-pow2 i)) 1))
+          (set i (+ i 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 dz-code [^:mut ^Cells out ^:mut ^Cells st ^I32 code
+                          ^I32 n]
+  (comment "A Huffman code, MOST-significant bit first. The same bits in")
+  (comment "the other order, which is the one asymmetry in the whole")
+  (comment "format and the one a writer is most likely to get backwards.")
+  (let [^:mut ^I32 i (- n 1)]
+    (while (>= i 0)
+      (do (dz-bit out st (bit-and (quot code (dz-pow2 i)) 1))
+          (set i (- i 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 dz-flush [^:mut ^Cells out ^:mut ^Cells st]
+  (comment "Pad to a byte boundary with zeros. A deflate stream ends on a")
+  (comment "byte and the bits after the last block are `skipped`, so what")
+  (comment "they are does not matter -- but they have to be SOMETHING, and")
+  (comment "zero is the answer that makes one input give one output.")
+  (if (> (cells-at st 1) 0)
+    (do (cells-push out (cells-at st 0))
+        (cells-set st 0 0)
+        (cells-set st 1 0)))
+  (return 0))
+
+;; ------------------------------------------------ the fixed Huffman codes
+;;
+;; §3.2.6 gives them outright, as codes and not only as lengths:
+;;
+;;     Lit Value    Bits        Codes
+;;       0 - 143     8          00110000 through 10111111
+;;     144 - 255     9          110010000 through 111111111
+;;     256 - 279     7          0000000 through 0010111
+;;     280 - 287     8          11000000 through 11000111
+;;
+;; `We show the codes in the table for added clarity` -- so transcribing
+;; them is transcription and not derivation, and the canonical construction
+;; that `nome.inflate` runs is the check on them rather than their source.
+
+(defn ^:pub ^I32 dz-lit-len [^I32 sym]
+  (if (< sym 144) (return 8))
+  (if (< sym 256) (return 9))
+  (if (< sym 280) (return 7))
+  (return 8))
+
+(defn ^:pub ^I32 dz-lit-code [^I32 sym]
+  (if (< sym 144) (return (+ 48 sym)))
+  (if (< sym 256) (return (+ 400 (- sym 144))))
+  (if (< sym 280) (return (- sym 256)))
+  (return (+ 192 (- sym 280))))
+
+(defn ^I32 dz-base [^I32 code]
+  (comment "§3.2.5's length bases, the same table `nome.inflate` reads.")
+  (let [^I32 i (- code 257)]
+    (if (< i 8) (return (+ 3 i)))
+    (if (== i 28) (return 258))
+    (let [^I32 group (quot (- i 8) 4)
+          ^I32 within (rem (- i 8) 4)
+          ^I32 span (dz-pow2 (+ group 1))]
+      (return (+ (+ 11 (* (- (dz-pow2 (+ group 2)) 4) 2))
+                 (* within span))))))
+
+(defn ^I32 dz-extra [^I32 code]
+  (let [^I32 i (- code 257)]
+    (if (< i 8) (return 0))
+    (if (== i 28) (return 0))
+    (return (+ 1 (quot (- i 8) 4)))))
+
+(defn ^I32 dz-dbase [^I32 code]
+  (if (< code 4) (return (+ code 1)))
+  (let [^I32 group (quot (- code 2) 2)
+        ^I32 within (rem code 2)
+        ^I32 span (dz-pow2 group)]
+    (return (+ (+ 1 (* span 2)) (* within span)))))
+
+(defn ^I32 dz-dextra [^I32 code]
+  (if (< code 4) (return 0))
+  (return (quot (- code 2) 2)))
+
+(defn ^:pub ^I32 dz-length-code [^I32 run]
+  (comment "Which of §3.2.5's twenty-nine length codes covers a run, found")
+  (comment "by walking them rather than by arithmetic -- the table has an")
+  (comment "exception at each end and a closed form would have to carry")
+  (comment "both. `nome.inflate` derives the bases and the gate checks the")
+  (comment "derivation against the transcribed table; this only has to")
+  (comment "find the row.")
+  (let [^:mut ^I32 code 285]
+    (while (> code 257)
+      (do (if (<= (dz-base code) run)
+            (return code))
+          (set code (- code 1))))
+    (return 257)))
+
+(defn ^:pub ^I32 dz-dist-code [^I32 back]
+  (let [^:mut ^I32 code 29]
+    (while (> code 0)
+      (do (if (<= (dz-dbase code) back)
+            (return code))
+          (set code (- code 1))))
+    (return 0)))
+
+;; ------------------------------------------------------- finding matches
+;;
+;; §4's chained hash table. `head` maps a hash to the most recent position
+;; with that hash; `prev` maps a position to the one before it in the same
+;; chain. There are `no deletions from the hash chains; the algorithm simply
+;; discards matches that are too old`, which is a test at use rather than a
+;; cost at insert.
+
+(defn ^I32 dz-same [^Cells src ^I32 a ^I32 b ^I32 stop]
+  (comment "How far two positions agree, up to the longest match the")
+  (comment "format can express.")
+  (let [^:mut ^I32 n 0]
+    (while (< n (dz-max-match))
+      (do (if (>= (+ b n) stop)
+            (return n))
+          (if (!= (cells-at src (+ a n)) (cells-at src (+ b n)))
+            (return n))
+          (set n (+ n 1))))
+    (return n)))
+
+(defn ^I32 dz-find [^Cells src ^Cells head ^Cells prev ^I32 at ^I32 stop
+                    ^:mut ^Cells best]
+  (comment "The longest match for the bytes at `at`, or none. §4: `the")
+  (comment "compressor compares all strings on the XYZ hash chain with the")
+  (comment "actual input data sequence starting at the current point, and")
+  (comment "SELECTS THE LONGEST MATCH` -- and searches `starting with the")
+  (comment "most recent strings, TO FAVOR SMALL DISTANCES and thus take")
+  (comment "advantage of the Huffman encoding`.")
+  (comment "")
+  (comment "MOST RECENT FIRST MATTERS EVEN WHEN THE LENGTHS TIE, which is")
+  (comment "why the comparison below is strictly greater: an equal match")
+  (comment "further back costs more extra bits for the same run.")
+  (cells-set best 0 0)
+  (cells-set best 1 0)
+  (if (> (+ at 2) (- stop 1))
+    (return 0))
+  (let [^I32 h (dz-hash (cells-at src at) (cells-at src (+ at 1))
+                        (cells-at src (+ at 2)))
+        ^:mut ^I32 tries 0
+        ^:mut ^I32 cand (cells-at head h)]
+    (while (< tries (dz-depth))
+      (do (if (< cand 0)
+            (return 0))
+          (if (<= (- at cand) 0)
+            (return 0))
+          (if (> (- at cand) (dz-window))
+            (return 0))
+          (let [^I32 n (dz-same src cand at stop)]
+            (if (>= n (dz-min-match))
+              (if (> n (cells-at best 0))
+                (do (cells-set best 0 n)
+                    (cells-set best 1 (- at cand))))))
+          (set cand (cells-at prev (rem cand (dz-window))))
+          (set tries (+ tries 1)))))
+  (return 0))
+
+(defn ^I32 dz-insert [^:mut ^Cells head ^:mut ^Cells prev ^Cells src
+                      ^I32 at ^I32 stop]
+  (if (> (+ at 2) (- stop 1))
+    (return 0))
+  (let [^I32 h (dz-hash (cells-at src at) (cells-at src (+ at 1))
+                        (cells-at src (+ at 2)))]
+    (cells-set prev (rem at (dz-window)) (cells-at head h))
+    (cells-set head h at))
+  (return 0))
+
+;; ------------------------------------------------------- pricing a block
+;;
+;; A token is THREE CELLS: a kind, and two numbers. Kind 0 is a literal and
+;; carries the byte; kind 1 is a match and carries the length and the
+;; distance. The tokens are found once and then priced and written from,
+;; because finding them twice would be the same work and a second chance to
+;; disagree with the first.
+
+(defn ^I32 dz-tokens [^Cells src ^I32 from ^I32 stop ^:mut ^Cells head
+                      ^:mut ^Cells prev ^:mut ^Cells best
+                      ^:mut ^Cells toks]
+  (cells-drop toks 0)
+  (let [^:mut ^I32 at from]
+    (while (< at stop)
+      (do (dz-find src head prev at stop best)
+          (let [^I32 run (cells-at best 0)
+                ^I32 back (cells-at best 1)]
+            (if (>= run (dz-min-match))
+              (do (cells-push toks 1)
+                  (cells-push toks run)
+                  (cells-push toks back)
+                  (let [^:mut ^I32 k 0]
+                    (while (< k run)
+                      (do (dz-insert head prev src (+ at k) stop)
+                          (set k (+ k 1)))))
+                  (set at (+ at run)))
+              (do (cells-push toks 0)
+                  (cells-push toks (cells-at src at))
+                  (cells-push toks 0)
+                  (dz-insert head prev src at stop)
+                  (set at (+ at 1))))))))
+  (return 0))
+
+(defn ^I32 dz-cost [^Cells toks]
+  (comment "What a fixed-Huffman block would cost, in bits, including the")
+  (comment "three header bits and the end-of-block code. Counted before")
+  (comment "anything is written, because the alternative -- writing it and")
+  (comment "measuring -- would have to be undone.")
+  (let [^I32 n (quot (cells-len toks) 3)
+        ^:mut ^I32 bits 3
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (if (== (cells-at toks (* i 3)) 0)
+            (set bits (+ bits (dz-lit-len (cells-at toks (+ (* i 3) 1)))))
+            (let [^I32 run (cells-at toks (+ (* i 3) 1))
+                  ^I32 back (cells-at toks (+ (* i 3) 2))]
+              (let [^I32 lc (dz-length-code run)
+                    ^I32 dc (dz-dist-code back)]
+                (set bits (+ bits (dz-lit-len lc)))
+                (set bits (+ bits (dz-extra lc)))
+                (set bits (+ bits 5))
+                (set bits (+ bits (dz-dextra dc))))))
+          (set i (+ i 1))))
+    (set bits (+ bits (dz-lit-len 256)))
+    (return bits)))
+
+;; -------------------------------------------------------- writing blocks
+
+(defn ^I32 dz-last [^I32 stop ^I32 n]
+  (if (>= stop n)
+    (return 1))
+  (return 0))
+
+(defn ^I32 dz-stored [^:mut ^Cells out ^:mut ^Cells st ^Cells src
+                      ^I32 from ^I32 stop ^I32 last]
+  (comment "§3.2.4. `Any bits of input up to the next byte boundary are")
+  (comment "ignored`, then LEN and NLEN as sixteen-bit values, then the")
+  (comment "bytes themselves.")
+  (dz-bits out st last 1)
+  (dz-bits out st 0 2)
+  (dz-flush out st)
+  (let [^I32 n (- stop from)]
+    (dz-bits out st (rem n 256) 8)
+    (dz-bits out st (quot n 256) 8)
+    (dz-bits out st (- 255 (rem n 256)) 8)
+    (dz-bits out st (- 255 (quot n 256)) 8)
+    (let [^:mut ^I32 i from]
+      (while (< i stop)
+        (do (cells-push out (cells-at src i))
+            (set i (+ i 1))))))
+  (return 0))
+
+(defn ^I32 dz-fixed [^:mut ^Cells out ^:mut ^Cells st ^Cells toks
+                     ^I32 last]
+  (comment "§3.2.6: BTYPE 01, and then the tokens, and then the")
+  (comment "end-of-block code 256 -- without which a decoder reads on into")
+  (comment "whatever follows.")
+  (dz-bits out st last 1)
+  (dz-bits out st 1 2)
+  (let [^I32 n (quot (cells-len toks) 3)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (if (== (cells-at toks (* i 3)) 0)
+            (let [^I32 b (cells-at toks (+ (* i 3) 1))]
+              (dz-code out st (dz-lit-code b) (dz-lit-len b)))
+            (let [^I32 run (cells-at toks (+ (* i 3) 1))
+                  ^I32 back (cells-at toks (+ (* i 3) 2))]
+              (let [^I32 lc (dz-length-code run)
+                    ^I32 dc (dz-dist-code back)]
+                (dz-code out st (dz-lit-code lc) (dz-lit-len lc))
+                (dz-bits out st (- run (dz-base lc)) (dz-extra lc))
+                (comment "`Distance codes 0-31 are represented by")
+                (comment "(fixed-length) 5-bit codes` -- so the code IS the")
+                (comment "number, five bits wide, most significant first")
+                (comment "like any other Huffman code.")
+                (dz-code out st dc 5)
+                (dz-bits out st (- back (dz-dbase dc)) (dz-dextra dc)))))
+          (set i (+ i 1)))))
+  (dz-code out st (dz-lit-code 256) (dz-lit-len 256))
+  (return 0))
+
+(defn ^I32 dz-reset [^:mut ^Cells head ^:mut ^Cells prev ^:mut ^Cells best]
+  (comment "An empty chain table: -1 is `no position`, and every slot must")
+  (comment "say so before the first insert. `prev` is indexed modulo the")
+  (comment "window because a position further back than the window is one")
+  (comment "the search rejects anyway.")
+  (cells-drop head 0)
+  (let [^:mut ^I32 h 0]
+    (while (< h 32768)
+      (do (cells-push head -1)
+          (set h (+ h 1)))))
+  (cells-drop prev 0)
+  (let [^:mut ^I32 p 0]
+    (while (< p (dz-window))
+      (do (cells-push prev -1)
+          (set p (+ p 1)))))
+  (cells-drop best 0)
+  (cells-push best 0)
+  (cells-push best 0)
+  (return 0))
+
+(defn ^:pub ^I32 dz-deflate [^Cells src ^:mut ^Cells out ^:mut ^Cells st
+                             ^:mut ^Cells head ^:mut ^Cells prev
+                             ^:mut ^Cells best ^:mut ^Cells toks]
+  (comment "The whole stream. Blocks of at most 65,535 bytes, each priced")
+  (comment "and then written the cheaper way.")
+  (comment "")
+  (comment "AN EMPTY INPUT IS STILL A STREAM. `BFINAL is set if and only")
+  (comment "if this is the last block of the data set`, so something has")
+  (comment "to carry that bit -- an empty fixed block, which is three")
+  (comment "header bits and an end-of-block code and comes to two bytes.")
+  (cells-drop out 0)
+  (dz-start st)
+  (dz-reset head prev best)
+  (let [^I32 n (cells-len src)
+        ^:mut ^I32 from 0]
+    (if (== n 0)
+      (do (dz-bits out st 1 1)
+          (dz-bits out st 1 2)
+          (dz-code out st (dz-lit-code 256) (dz-lit-len 256))
+          (dz-flush out st)
+          (return 0)))
+    (while (< from n)
+      (do (let [^:mut ^I32 stop (+ from (dz-block))]
+            (if (> stop n)
+              (set stop n))
+            (let [^I32 last (dz-last stop n)]
+              (dz-tokens src from stop head prev best toks)
+              (comment "A stored block costs its bytes, plus LEN and NLEN,")
+              (comment "plus a header, plus whatever padding the flush")
+              (comment "puts in -- seven bits at worst.")
+              (let [^I32 fixed (dz-cost toks)
+                    ^I32 plain (+ (* (- stop from) 8) 47)]
+                (if (<= fixed plain)
+                  (dz-fixed out st toks last)
+                  (dz-stored out st src from stop last))))
+            (set from stop)))))
+  (dz-flush out st)
+  (return 0))
+
+(defn ^:pub ^I32 dz-adler-s1 [^Cells src]
+  (comment "RFC 1950 §2.2: `s1 is the sum of all bytes ... modulo 65521`,")
+  (comment "initialized to 1. 65521 is `the largest prime smaller than")
+  (comment "65536`; §9 says that its being prime is `important to avoid a")
+  (comment "possible large class of two-byte errors`.")
+  (let [^I32 n (cells-len src)
+        ^:mut ^I32 s1 1
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (set s1 (rem (+ s1 (cells-at src i)) 65521))
+          (set i (+ i 1))))
+    (return s1)))
+
+(defn ^:pub ^I32 dz-adler-s2 [^Cells src]
+  (comment "`s2 is the sum of all s1 values`, also modulo 65521, starting")
+  (comment "at zero -- so it cannot be had without walking s1 alongside.")
+  (comment "")
+  (comment "The two are kept apart rather than combined into the single")
+  (comment "`s2*65536 + s1` the RFC stores, because that product reaches")
+  (comment "4,294,508,544 and an i32 stops at 2,147,483,647. The stream")
+  (comment "wants four bytes, not one number, and four bytes is what the")
+  (comment "two halves give.")
+  (let [^I32 n (cells-len src)
+        ^:mut ^I32 s1 1
+        ^:mut ^I32 s2 0
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (set s1 (rem (+ s1 (cells-at src i)) 65521))
+          (set s2 (rem (+ s2 s1) 65521))
+          (set i (+ i 1))))
+    (return s2)))
+
+(defn ^:pub ^I32 dz-cmf []
+  (comment "RFC 1950 §2.2. CM is bits 0-3 and `CM = 8 denotes the")
+  (comment "deflate compression method`; CINFO is bits 4-7 and is `the")
+  (comment "base-2 logarithm of the LZ77 window size, minus eight`, so a")
+  (comment "32K window -- `nome.deflate`'s window, and the largest the")
+  (comment "format allows -- is CINFO = 7. 7*16 + 8 = 120.")
+  (return 120))
+
+(defn ^:pub ^I32 dz-flg []
+  (comment "FLEVEL is bits 6-7 and 2 means `default algorithm`, which is")
+  (comment "what a fixed-Huffman greedy matcher is. FDICT is bit 5 and")
+  (comment "stays clear: there is no preset dictionary. FCHECK is bits")
+  (comment "0-4 and is not a choice at all --")
+  (comment "")
+  (comment "  The FCHECK value must be such that CMF and FLG, when viewed")
+  (comment "  as a 16-bit unsigned integer stored in MSB order (CMF*256 +")
+  (comment "  FLG), is a multiple of 31.")
+  (comment "")
+  (comment "-- so it is derived rather than written down. The derivation")
+  (comment "lands on 156, which is why every zlib stream in the world")
+  (comment "starts 0x78 0x9C.")
+  (let [^I32 base 128
+        ^I32 off (rem (+ (* (dz-cmf) 256) base) 31)]
+    (if (== off 0)
+      (return base))
+    (return (+ base (- 31 off)))))
+
+(defn ^:pub ^I32 dz-zlib [^Cells src ^:mut ^Cells out ^:mut ^Cells tmp
+                          ^:mut ^Cells st ^:mut ^Cells head ^:mut ^Cells prev
+                          ^:mut ^Cells best ^:mut ^Cells toks]
+  (comment "RFC 1950 §2.2's wrapper around §1951's stream: two header")
+  (comment "bytes, the deflate data, and an Adler-32 of the UNCOMPRESSED")
+  (comment "bytes `stored as s2*65536 + s1 in most-significant-byte first")
+  (comment "(network) order`.")
+  (comment "")
+  (comment "PDF WANTS THIS ONE, NOT THE RAW STREAM. ISO 32000-1 §7.4.4")
+  (comment "calls /FlateDecode `the public-domain zlib/deflate")
+  (comment "compression method` and says it is `fully defined in Internet")
+  (comment "RFCs 1950 ... and 1951`, both -- a raw deflate stream handed")
+  (comment "to a PDF reader is rejected for an unknown compression")
+  (comment "method, because the reader is looking at CMF's low nibble and")
+  (comment "finding the first byte of a deflate block there instead.")
+  (dz-deflate src tmp st head prev best toks)
+  (cells-drop out 0)
+  (cells-push out (dz-cmf))
+  (cells-push out (dz-flg))
+  (let [^I32 n (cells-len tmp)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (let [^I32 b (cells-at tmp i)]
+            (cells-push out b))
+          (set i (+ i 1)))))
+  (let [^I32 s1 (dz-adler-s1 src)
+        ^I32 s2 (dz-adler-s2 src)]
+    (cells-push out (quot s2 256))
+    (cells-push out (rem s2 256))
+    (cells-push out (quot s1 256))
+    (cells-push out (rem s1 256)))
+  (return 0))
+
+;; --------------------------------------------- showing the price working
+;;
+;; THE PRICE IS THE ONE NUMBER NOTHING ELSE CHECKS. Every other claim this
+;; module makes is checked by someone reading the bytes back; a block priced
+;; wrongly still decompresses, because the price only decides WHICH of two
+;; correct encodings gets written, and the corpus would have to hold a
+;; sample where that decision is close before the error showed.
+;;
+;; So the price is made checkable instead of hoping for a close sample:
+;; `dz-price` says what a fixed block would cost in bits and
+;; `dz-force-fixed` writes exactly that block, and a gate that compares the
+;; two catches any mis-pricing larger than the seven bits of padding
+;; between them. (D368.)
+
+(defn ^:pub ^I32 dz-price [^Cells src ^:mut ^Cells head ^:mut ^Cells prev
+                           ^:mut ^Cells best ^:mut ^Cells toks]
+  (dz-reset head prev best)
+  (dz-tokens src 0 (cells-len src) head prev best toks)
+  (return (dz-cost toks)))
+
+(defn ^:pub ^I32 dz-force-fixed [^Cells src ^:mut ^Cells out ^:mut ^Cells st
+                                 ^:mut ^Cells head ^:mut ^Cells prev
+                                 ^:mut ^Cells best ^:mut ^Cells toks]
+  (comment "One fixed-Huffman block over the whole input, whatever it")
+  (comment "costs -- not what `dz-deflate` would choose, and not meant to")
+  (comment "be: it is the thing the price is a prediction OF.")
+  (cells-drop out 0)
+  (dz-start st)
+  (dz-reset head prev best)
+  (dz-tokens src 0 (cells-len src) head prev best toks)
+  (dz-fixed out st toks 1)
+  (dz-flush out st)
+  (return 0))
+
+;; ------------------------------------------------------------- the probe
+
+(defn ^I32 dz-fill [^:mut ^Cells src ^I32 kind ^I32 n]
+  (comment "Six shapes of input, built rather than embedded, because the")
+  (comment "interesting ones are thousands of bytes long and a compressor")
+  (comment "has nothing to say about eight.")
+  (cells-drop src 0)
+  (let [^:mut ^I32 i 0]
+    (while (< i n)
+      (do (if (== kind 0)
+            (cells-push src 97))
+          (if (== kind 1)
+            (cells-push src (rem (* i 7) 251)))
+          (if (== kind 2)
+            (cells-push src (rem i 256)))
+          (if (== kind 3)
+            (cells-push src (+ 97 (rem (quot i 5) 4))))
+          (if (== kind 4)
+            (cells-push src (rem (+ (* i i) (* i 13)) 199)))
+          (if (== kind 5)
+            (cells-push src (rem (quot i 97) 256)))
+          (set i (+ i 1)))))
+  (return (cells-len src)))
+
+(defn ^:pub ^I32 probe [^:mut ^Cells src ^:mut ^Cells out ^:mut ^Cells tmp
+                        ^:mut ^Cells st ^:mut ^Cells head ^:mut ^Cells prev
+                        ^:mut ^Cells best ^:mut ^Cells toks]
+  (comment "Through the identity gate: four languages must emit the SAME")
+  (comment "COMPRESSED BYTES, which is a far stronger claim than four")
+  (comment "languages decompressing to the same plaintext. A compressor")
+  (comment "is all choices, and two arms that chose differently would")
+  (comment "still both round trip -- so the round trip cannot be what")
+  (comment "the identity gate watches. Every output byte is.")
+  (let [^:mut ^I32 acc 7919
+        ^:mut ^I32 kind 0]
+    (comment "The empty stream first: three header bits and an end-of-")
+    (comment "block code, which is the shortest legal DEFLATE stream and")
+    (comment "the one an off-by-one in the flush would break.")
+    (cells-drop src 0)
+    (dz-deflate src out st head prev best toks)
+    (set acc (+ (* acc 31) (+ (cells-len out) 1)))
+    (let [^I32 n0 (cells-len out) ^:mut ^I32 p0 0]
+      (while (< p0 n0)
+        (do (set acc (+ (* acc 31) (+ (cells-at out p0) 1)))
+            (set p0 (+ p0 1)))))
+    (while (< kind 6)
+      (do (dz-fill src kind 1500)
+          (dz-deflate src out st head prev best toks)
+          (set acc (+ (* acc 31) (+ (cells-len out) 1)))
+          (let [^I32 n (cells-len out) ^:mut ^I32 p 0]
+            (while (< p n)
+              (do (set acc (+ (* acc 31) (+ (cells-at out p) 1)))
+                  (set p (+ p 1)))))
+          (comment "And the same input through the RFC 1950 wrapper, so")
+          (comment "the two header bytes and the four checksum bytes are")
+          (comment "pinned across the arms as well.")
+          (dz-zlib src out tmp st head prev best toks)
+          (set acc (+ (* acc 31) (+ (cells-len out) 1)))
+          (let [^I32 m (cells-len out) ^:mut ^I32 q 0]
+            (while (< q m)
+              (do (set acc (+ (* acc 31) (+ (cells-at out q) 1)))
+                  (set q (+ q 1)))))
+          (set acc (+ (* acc 31) (+ (dz-adler-s1 src) 1)))
+          (set acc (+ (* acc 31) (+ (dz-adler-s2 src) 1)))
+          (comment "And the price, which is a number no reader would")
+          (comment "ever see and which decides what every reader gets.")
+          (set acc (+ (* acc 31) (+ (dz-price src head prev best toks) 1)))
+          (set kind (+ kind 1))))
+    (comment "A run longer than the longest match, so the 258 ceiling is")
+    (comment "crossed rather than approached.")
+    (dz-fill src 0 900)
+    (dz-deflate src out st head prev best toks)
+    (set acc (+ (* acc 31) (+ (cells-len out) 1)))
+    (let [^I32 nr (cells-len out) ^:mut ^I32 pr 0]
+      (while (< pr nr)
+        (do (set acc (+ (* acc 31) (+ (cells-at out pr) 1)))
+            (set pr (+ pr 1)))))
+    (comment "And the tables, so a transcription that drifted would show")
+    (comment "even where no sample happens to reach the code.")
+    (let [^:mut ^I32 s 0]
+      (while (< s 288)
+        (do (set acc (+ (* acc 31) (+ (dz-lit-code s) 1)))
+            (set acc (+ (* acc 31) (+ (dz-lit-len s) 1)))
+            (set s (+ s 1)))))
+    (let [^:mut ^I32 r 3]
+      (while (<= r 258)
+        (do (set acc (+ (* acc 31) (+ (dz-length-code r) 1)))
+            (set r (+ r 1)))))
+    (let [^:mut ^I32 d 1]
+      (while (<= d 32768)
+        (do (set acc (+ (* acc 31) (+ (dz-dist-code d) 1)))
+            (set d (* d 3)))))
+    (set acc (+ (* acc 31) (+ (dz-cmf) 1)))
+    (set acc (+ (* acc 31) (+ (dz-flg) 1)))
+    (set acc (+ (* acc 31) (+ (dz-window) 1)))
+    (set acc (+ (* acc 31) (+ (dz-min-match) 1)))
+    (set acc (+ (* acc 31) (+ (dz-max-match) 1)))
+    (set acc (+ (* acc 31) (+ (dz-depth) 1)))
+    (set acc (+ (* acc 31) (+ (dz-block) 1)))
+    (set acc (+ (* acc 31) (+ (dz-hash-bits) 1)))
+    (return acc)))
