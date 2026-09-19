@@ -1,0 +1,259 @@
+;; P3.13: floats and the exclusion space.
+;;
+;; CSS 2.1 §9.5, vendored at `test/floats/css2-visuren.html`. The section
+;; gives NINE RULES and then two sentences that decide everything: a floating
+;; box must be placed AS HIGH AS POSSIBLE, and then as far to its own side as
+;; possible -- "a higher position is preferred over one that is further to the
+;; left". Those two are an ordering on candidate positions, and the other
+;; seven rules say which candidates are legal.
+;;
+;; SO THE ALGORITHM IS: TRY EVERY SHELF. A float can only start at the top of
+;; the current flow or at the bottom edge of a float already placed -- no
+;; other block offset can be the highest legal one, because between two such
+;; edges nothing about the available width changes. Walk those offsets in
+;; order and take the first where the box fits.
+;;
+;; EVERYTHING HERE IS LOGICAL. `inline-start` is not `left`: in a right-to-left
+;; block a `float: left` is a float to the INLINE END, and `nome.geom` is
+;; where the two are reconciled. The rules below say `start` and `end` where
+;; the specification says left and right, and mean the same thing in a
+;; writing mode the specification did not have.
+(ns nome.floats
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.port :refer [cells-len cells-at cells-push cells-drop]]
+            [kin.lang :refer [defn return let set while if comment do
+                              + - * < > <= >= == != quot]]))
+
+(defn ^:pub ^I32 fl-side-start [] (return 0))
+(defn ^:pub ^I32 fl-side-end [] (return 1))
+
+;; A row is FIVE CELLS: the side, the inline start and end, and the block
+;; start and end. All four coordinates are OUTER edges -- the margin box --
+;; because every one of §9.5's rules is stated about outer edges and a module
+;; that stored content edges would add the margins back in nine places.
+
+(defn ^:pub ^I32 fl-count [^Cells floats]
+  (return (quot (cells-len floats) 5)))
+
+(defn ^:pub ^I32 fl-side [^Cells floats ^I32 i]
+  (return (cells-at floats (* i 5))))
+
+(defn ^:pub ^I32 fl-inline-start [^Cells floats ^I32 i]
+  (return (cells-at floats (+ (* i 5) 1))))
+
+(defn ^:pub ^I32 fl-inline-end [^Cells floats ^I32 i]
+  (return (cells-at floats (+ (* i 5) 2))))
+
+(defn ^:pub ^I32 fl-block-start [^Cells floats ^I32 i]
+  (return (cells-at floats (+ (* i 5) 3))))
+
+(defn ^:pub ^I32 fl-block-end [^Cells floats ^I32 i]
+  (return (cells-at floats (+ (* i 5) 4))))
+
+(defn ^:pub ^I32 fl-overlaps [^Cells floats ^I32 i ^I32 from ^I32 to]
+  (comment "Does this float occupy any of the block range [from, to)?")
+  (comment "")
+  (comment "STRICTLY, WHICH MATTERS AT BOTH ENDS. A float that ends exactly")
+  (comment "where a line begins does not narrow it -- that is the whole")
+  (comment "point of ending -- and a float of zero height narrows nothing at")
+  (comment "all, which is what an empty floated element is.")
+  (let [^I32 fs (fl-block-start floats i)
+        ^I32 fe (fl-block-end floats i)]
+    (if (<= fe from)
+      (return 0))
+    (if (>= fs to)
+      (return 0))
+    (if (== fs fe)
+      (return 0))
+    (return 1)))
+
+(defn ^:pub ^I32 fl-band-start [^Cells floats ^I32 from ^I32 to]
+  (comment "Where a line between these block offsets may begin: past the")
+  (comment "furthest end of any start-side float that overlaps it.")
+  (let [^I32 n (fl-count floats)
+        ^:mut ^I32 edge 0
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (if (== (fl-side floats i) (fl-side-start))
+            (if (== (fl-overlaps floats i from to) 1)
+              (if (> (fl-inline-end floats i) edge)
+                (set edge (fl-inline-end floats i)))))
+          (set i (+ i 1))))
+    (return edge)))
+
+(defn ^:pub ^I32 fl-band-end [^Cells floats ^I32 from ^I32 to ^I32 avail]
+  (comment "And where it must stop: before the nearest start of any end-side")
+  (comment "float that overlaps it.")
+  (let [^I32 n (fl-count floats)
+        ^:mut ^I32 edge avail
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (if (== (fl-side floats i) (fl-side-end))
+            (if (== (fl-overlaps floats i from to) 1)
+              (if (< (fl-inline-start floats i) edge)
+                (set edge (fl-inline-start floats i)))))
+          (set i (+ i 1))))
+    (return edge)))
+
+(defn ^:pub ^I32 fl-band-width [^Cells floats ^I32 from ^I32 to ^I32 avail]
+  (comment "How much room a line has there, never less than nothing: two")
+  (comment "floats wider than the container between them leave a negative")
+  (comment "band, and a caller measuring text against it wants zero.")
+  (let [^I32 w (- (fl-band-end floats from to avail)
+                  (fl-band-start floats from to))]
+    (if (< w 0)
+      (return 0))
+    (return w)))
+
+(defn ^:pub ^I32 fl-shelf [^Cells floats ^I32 which ^I32 top]
+  (comment "The `which`th block offset a float could start at, in ascending")
+  (comment "order and counting `top` as the first. A float can only begin at")
+  (comment "the current flow position or at the BOTTOM of a float already")
+  (comment "placed: between two such edges nothing about the available width")
+  (comment "changes, so no other offset can be the highest legal one.")
+  (comment "")
+  (comment "Answers -1 when there is no such shelf, which is how a caller")
+  (comment "walks them without being told how many there are.")
+  (let [^I32 n (fl-count floats)
+        ^:mut ^I32 seen 0
+        ^:mut ^I32 best -1
+        ^:mut ^I32 prev -1
+        ^:mut ^I32 round 0]
+    (if (== which 0)
+      (return top))
+    ;; the shelves above `top` are not shelves: a float may not be placed
+    ;; higher than the flow has reached
+    (set prev top)
+    (set round 1)
+    (while (<= round which)
+      (do (set best -1)
+          (set seen 0)
+          (let [^:mut ^I32 i 0]
+            (while (< i n)
+              (do (let [^I32 e (fl-block-end floats i)]
+                    (if (> e prev)
+                      (if (== seen 0)
+                        (do (set best e)
+                            (set seen 1))
+                        (if (< e best)
+                          (set best e)))))
+                  (set i (+ i 1)))))
+          (if (== seen 0)
+            (do (set round (+ which 1))
+                (set best -1))
+            (do (set prev best)
+                (set round (+ round 1))))))
+    (return best)))
+
+(defn ^:pub ^I32 fl-place-block [^Cells floats ^I32 side ^I32 width
+                                 ^I32 height ^I32 top ^I32 avail]
+  (comment "Where a float of this size goes: the HIGHEST shelf at or below")
+  (comment "`top` whose band is wide enough for it -- §9.5's `a floating box")
+  (comment "must be placed as high as possible`.")
+  (comment "")
+  (comment "A BOX WIDER THAN THE CONTAINER GOES ON THE FIRST SHELF AND")
+  (comment "OVERFLOWS, which is rule 7 read the other way round: a float")
+  (comment "that is already as far to its own side as it can go may stick")
+  (comment "out at the far edge. Without that a float wider than its")
+  (comment "container would walk down the page for ever looking for room")
+  (comment "that a bigger shelf cannot supply.")
+  (let [^:mut ^I32 which 0
+        ^:mut ^I32 answer top
+        ^:mut ^I32 going 1]
+    (while (== going 1)
+      (do (let [^I32 shelf (fl-shelf floats which top)]
+            (if (< shelf 0)
+              (set going 0)
+              (do (if (>= (fl-band-width floats shelf (+ shelf height) avail)
+                          width)
+                    (do (set answer shelf)
+                        (set going 0)))
+                  (set which (+ which 1))))))
+      )
+    (if (== going 0)
+      (return answer))
+    (return answer)))
+
+(defn ^:pub ^I32 fl-place-inline [^Cells floats ^I32 side ^I32 width
+                                  ^I32 at ^I32 height ^I32 avail]
+  (comment "And how far along: as far to its own side as the band allows,")
+  (comment "which is §9.5's second ordering rule and is one subtraction for")
+  (comment "an end-side float and nothing at all for a start-side one.")
+  (if (== side (fl-side-end))
+    (return (- (fl-band-end floats at (+ at height) avail) width)))
+  (return (fl-band-start floats at (+ at height))))
+
+(defn ^:pub ^I32 fl-add [^:mut ^Cells floats ^I32 side ^I32 width
+                         ^I32 height ^I32 top ^I32 avail]
+  (comment "Place a float and keep it. The two halves are separate functions")
+  (comment "because a caller sometimes wants to know where a float WOULD go")
+  (comment "-- speculative block-formatting-context placement asks exactly")
+  (comment "that -- and a function that answers by mutating cannot be asked.")
+  (let [^I32 at (fl-place-block floats side width height top avail)
+        ^I32 start (fl-place-inline floats side width at height avail)]
+    (cells-push floats side)
+    (cells-push floats start)
+    (cells-push floats (+ start width))
+    (cells-push floats at)
+    (cells-push floats (+ at height)))
+  (return 0))
+
+(defn ^:pub ^I32 fl-clear [^Cells floats ^I32 which ^I32 top]
+  (comment "Where a box with `clear` may begin: below every float on the")
+  (comment "side or sides it names. `which` is 0 for the start side, 1 for")
+  (comment "the end side and 2 for both.")
+  (let [^I32 n (fl-count floats)
+        ^:mut ^I32 answer top
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (let [^I32 side (fl-side floats i)
+                ^I32 bottom (fl-block-end floats i)]
+            ;; a float of no height clears nothing, the same reason it
+            ;; narrows nothing
+            (if (!= (fl-block-start floats i) bottom)
+              (if (== which 2)
+                (if (> bottom answer)
+                  (set answer bottom))
+                (if (== side which)
+                  (if (> bottom answer)
+                    (set answer bottom))))))
+          (set i (+ i 1))))
+    (return answer)))
+
+;; ------------------------------------------------------------- the probe
+
+(defn ^:pub ^I32 probe [^:mut ^Cells floats]
+  (comment "Through the identity gate: a container with floats on both")
+  (comment "sides, one of them wider than the room left, and the bands and")
+  (comment "clearances that come out. The over-wide one is deliberate --")
+  (comment "it is the case where the rules stop being satisfiable and the")
+  (comment "arms could differ about which rule to break.")
+  (let [^:mut ^I32 acc 523]
+    (cells-drop floats 0)
+    (fl-add floats (fl-side-start) 300 100 0 1000)
+    (fl-add floats (fl-side-end) 400 200 0 1000)
+    (fl-add floats (fl-side-start) 800 100 0 1000)
+    (fl-add floats (fl-side-end) 200 50 120 1000)
+    (let [^I32 n (fl-count floats)
+          ^:mut ^I32 i 0]
+      (set acc (+ (* acc 31) (+ n 1)))
+      (while (< i n)
+        (do (set acc (+ (* acc 31) (+ (fl-side floats i) 1)))
+            (set acc (+ (* acc 31) (+ (fl-inline-start floats i) 1)))
+            (set acc (+ (* acc 31) (+ (fl-inline-end floats i) 1)))
+            (set acc (+ (* acc 31) (+ (fl-block-start floats i) 1)))
+            (set acc (+ (* acc 31) (+ (fl-block-end floats i) 1)))
+            (set i (+ i 1)))))
+    (let [^:mut ^I32 at 0]
+      (while (< at 400)
+        (do (set acc (+ (* acc 31) (+ (fl-band-start floats at (+ at 20)) 1)))
+            (set acc (+ (* acc 31)
+                        (+ (fl-band-end floats at (+ at 20) 1000) 1)))
+            (set acc (+ (* acc 31)
+                        (+ (fl-band-width floats at (+ at 20) 1000) 1)))
+            (set at (+ at 50))))
+      (let [^:mut ^I32 w 0]
+        (while (<= w 2)
+          (do (set acc (+ (* acc 31) (+ (fl-clear floats w 0) 1)))
+              (set w (+ w 1))))))
+    (return acc)))

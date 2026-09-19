@@ -1,0 +1,116 @@
+# The corpus for `bb floats`. A container of a given inline size, then floats
+# added one at a time in source order, each with a side, a width, a height and
+# the block offset the flow had reached when it arrived.
+#
+#     # a name
+#     width <inline size of the containing block>
+#     float <start|end> <width> <height> <top>
+#     -> <side> <inline-start> <block-start> ...   one triple per float
+#
+# Everything is LOGICAL: `start` is the inline start edge, which is the left
+# in English and the right in Arabic. The specification says left and right
+# and means the same thing in the only writing mode it had.
+
+# one float sits at the start edge
+width 1000
+float start 200 100 0
+-> start 0 0
+
+# two start-side floats sit side by side while they fit
+width 1000
+float start 200 100 0
+float start 300 100 0
+-> start 0 0 start 200 0
+
+# a third that needs the whole width clears BOTH of the two above it, and so
+# goes below the lower of their two bottoms rather than below the first
+width 1000
+float start 200 100 0
+float start 300 150 0
+float start 600 100 0
+-> start 0 0 start 200 0 start 0 150
+
+# an end-side float sits at the end edge
+width 1000
+float end 200 100 0
+-> end 800 0
+
+# a start float and an end float ignore each other while there is room
+width 1000
+float start 300 100 0
+float end 400 100 0
+-> start 0 0 end 600 0
+
+# and when there is not, the later one goes below
+width 1000
+float start 600 100 0
+float end 500 100 0
+-> start 0 0 end 500 100
+
+# a float wider than its container overflows rather than walking down the page
+width 1000
+float start 1500 100 0
+-> start 0 0
+
+# and the next float clears it
+width 1000
+float start 1500 100 0
+float start 200 100 0
+-> start 0 0 start 0 100
+
+# a float arriving lower down starts there, not at the top
+width 1000
+float start 200 100 0
+float start 300 100 400
+-> start 0 0 start 0 400
+
+# a float of zero height narrows nothing
+width 1000
+float start 400 0 0
+float start 800 100 0
+-> start 0 0 start 0 0
+
+# three shelves, and the third float takes the first that fits
+width 1000
+float start 700 100 0
+float start 700 100 0
+float start 400 100 0
+-> start 0 0 start 0 100 start 0 200
+
+# TWO END FLOATS FIT BESIDE EACH OTHER IF THE BAND IS EXACTLY WIDE ENOUGH.
+# The start float takes 400, the first end float takes 700 to 1000, and the
+# second one has 400 to 700 left -- exactly its own width -- so it stays on
+# the top shelf rather than going below. `As high as possible` is a rule
+# about ROOM and not about how crowded the shelf looks.
+width 1000
+float start 400 200 0
+float end 300 100 0
+float end 300 100 0
+-> start 0 0 end 700 0 end 400 0
+
+# THE NEAREST SHELF IS THE ONE TO TRY FIRST, and the third float here proves
+# it: the band beside the second float is wide enough, so it belongs at 100
+# and not at 400 where the second float ends.
+width 1000
+float start 700 100 0
+float start 400 300 0
+float start 500 50 0
+-> start 0 0 start 0 100 start 400 100
+
+# A FLOAT MAY NOT BE PLACED ABOVE WHERE IT ARRIVED even when there is room up
+# there. The third float cannot fit beside the second, and the shelf above it
+# is free -- but that shelf is at 100 and the float arrived at 400.
+width 1000
+float start 200 100 0
+float start 900 100 400
+float start 400 50 400
+-> start 0 0 start 0 400 start 0 500
+
+# A ZERO-HEIGHT FLOAT NARROWS NOTHING, INCLUDING THE LINE IT SITS ON. The one
+# at 0 is excluded by the rule that a float ending where a line begins is
+# past; this one sits at 50, strictly inside the band a line at 40 asks for,
+# so only the rule about no height can exclude it.
+width 1000
+float start 400 100 0
+float start 200 0 50
+-> start 0 0 start 400 50
