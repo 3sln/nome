@@ -41,6 +41,23 @@ public final class Inflate {
         // The bits ran out before the last block said it was last.
         return 5;
     }
+    public static int izBadHeader() {
+        // CM is not 8, or CINFO is above 7, or `CMF*256 + FLG` is not a
+        // multiple of 31. §2.3: `a compliant decompressor MUST CHECK
+        // CMF, FLG, and ADLER32`.
+        return 6;
+    }
+    public static int izNeedDict() {
+        // FDICT is set. The dictionary is named by a checksum and the
+        // bytes themselves are not in the stream, so there is nothing
+        // to look it up in -- §2.3 allows this: a decompressor need not
+        // `support preset dictionaries`.
+        return 7;
+    }
+    public static int izBadChecksum() {
+        // The Adler-32 of the output is not the one the stream carries.
+        return 8;
+    }
     public static int izNew(nome.Port.Cells st) {
         nome.Port.cellsDrop(st, 0);
         nome.Port.cellsPush(st, 0);
@@ -633,14 +650,10 @@ public final class Inflate {
         izCodes(st, src, c, d, out);
         return 0;
     }
-    public static int izInflate(nome.Port.Cells src, nome.Port.Cells out, nome.Port.Cells st, nome.Port.Cells a, nome.Port.Cells b, nome.Port.Cells c, nome.Port.Cells d, nome.Port.Cells e) {
-        // `Each block of compressed data ... BFINAL is set if and only
-        // if this is the LAST block of the data set.` So the loop ends
-        // on a flag in the stream and not on the bytes running out --
-        // and a stream whose bytes run out first is truncated, which is
-        // a different fault from a stream that decodes to nothing.
-        izNew(st);
-        nome.Port.cellsDrop(out, 0);
+    public static int izRun(nome.Port.Cells st, nome.Port.Cells src, nome.Port.Cells out, nome.Port.Cells a, nome.Port.Cells b, nome.Port.Cells c, nome.Port.Cells d, nome.Port.Cells e) {
+        // The block loop, from wherever the state already stands. Both
+        // entry points run it; a second copy seeded two bytes along
+        // would be a second chance to disagree with the first.
         int going = 1;
         while (going == 1) {
             izBlock(st, src, out, a, b, c, d, e);
@@ -650,6 +663,95 @@ public final class Inflate {
             if (izFinal(st) == 1) {
                 going = 0;
             }
+        }
+        return izError(st);
+    }
+    public static int izInflate(nome.Port.Cells src, nome.Port.Cells out, nome.Port.Cells st, nome.Port.Cells a, nome.Port.Cells b, nome.Port.Cells c, nome.Port.Cells d, nome.Port.Cells e) {
+        // `Each block of compressed data ... BFINAL is set if and only
+        // if this is the LAST block of the data set.` So the loop ends
+        // on a flag in the stream and not on the bytes running out --
+        // and a stream whose bytes run out first is truncated, which is
+        // a different fault from a stream that decodes to nothing.
+        izNew(st);
+        nome.Port.cellsDrop(out, 0);
+        return izRun(st, src, out, a, b, c, d, e);
+    }
+    public static int izZlib(nome.Port.Cells src, nome.Port.Cells out, nome.Port.Cells st, nome.Port.Cells a, nome.Port.Cells b, nome.Port.Cells c, nome.Port.Cells d, nome.Port.Cells e) {
+        // RFC 1950. Two header bytes, the deflate stream, and an
+        // Adler-32 of the OUTPUT -- and §2.3 says all three are checked:
+        // `a compliant decompressor must check CMF, FLG, and ADLER32`.
+        // 
+        // This is the form PDF means by `/FlateDecode` and the form
+        // WOFF means by a compressed table. A raw deflate stream read
+        // here fails at the first byte, because the low nibble of a
+        // deflate block's first byte is almost never 8.
+        izNew(st);
+        nome.Port.cellsDrop(out, 0);
+        if (nome.Port.cellsLen(src) < 6) {
+            izFail(st, izTruncated());
+            return izError(st);
+        }
+        int cmf = nome.Port.cellsAt(src, 0);
+        int flg = nome.Port.cellsAt(src, 1);
+        // §2.2: `CM = 8 denotes the deflate compression method ... CM
+        // = 15 is reserved`, and `CINFO above 7 are not allowed in
+        // this version of the specification`.
+        if ((cmf & 15) != 8) {
+            izFail(st, izBadHeader());
+            return izError(st);
+        }
+        if ((cmf / 16) > 7) {
+            izFail(st, izBadHeader());
+            return izError(st);
+        }
+        // `The FCHECK value must be such that CMF and FLG, when viewed
+        // as a 16-bit unsigned integer stored in MSB order (CMF*256 +
+        // FLG), is a multiple of 31.`
+        if ((((cmf * 256) + flg) % 31) != 0) {
+            izFail(st, izBadHeader());
+            return izError(st);
+        }
+        if ((flg & 32) != 0) {
+            izFail(st, izNeedDict());
+            return izError(st);
+        }
+        nome.Port.cellsSet(st, 0, 2);
+        izRun(st, src, out, a, b, c, d, e);
+        if (izError(st) != izOk()) {
+            return izError(st);
+        }
+        // The trailer starts at the next byte boundary. §3.2.4's stored
+        // blocks are already aligned, but a fixed or dynamic block ends
+        // mid-byte and the padding is skipped rather than read.
+        int at = nome.Port.cellsAt(st, 0);
+        if (nome.Port.cellsAt(st, 1) > 0) {
+            at += 1;
+        }
+        if ((at + 4) > nome.Port.cellsLen(src)) {
+            izFail(st, izTruncated());
+            return izError(st);
+        }
+        // §2.2: `s1 is the sum of all bytes, s2 is the sum of all s1
+        // values. Both sums are done modulo 65521. s1 is initialized
+        // to 1, s2 to zero.` Stored `s2*65536 + s1` most significant
+        // byte first -- compared as two halves, because the product
+        // reaches 4,294,508,544 and an i32 stops well short of it.
+        int n = nome.Port.cellsLen(out);
+        int s1 = 1;
+        int s2 = 0;
+        int i = 0;
+        while (i < n) {
+            s1 = (s1 + nome.Port.cellsAt(out, i)) % 65521;
+            s2 = (s2 + s1) % 65521;
+            i += 1;
+        }
+        int want2 = (nome.Port.cellsAt(src, at) * 256) + nome.Port.cellsAt(src, at + 1);
+        int want1 = (nome.Port.cellsAt(src, at + 2) * 256) + nome.Port.cellsAt(src, at + 3);
+        if (s1 != want1) {
+            izFail(st, izBadChecksum());
+        }
+        if (s2 != want2) {
+            izFail(st, izBadChecksum());
         }
         return izError(st);
     }
@@ -851,6 +953,58 @@ public final class Inflate {
             acc = (acc * 31) + (nome.Port.cellsAt(out, p5) + 1);
             p5 += 1;
         }
+        // And the RFC 1950 wrapper, which is the form PDF and WOFF
+        // carry: the three bytes `abc` at level nine, wrapped -- then
+        // the same bytes with CM broken, with FCHECK broken, with
+        // FDICT set, and with the last byte of the checksum flipped,
+        // so each of §2.3's three checks is reached by DAMAGING A
+        // STREAM THAT WORKS rather than by inventing one.
+        nome.Port.cellsDrop(src, 0);
+        izPut(src, 120);
+        izPut(src, 218);
+        izPut(src, 75);
+        izPut(src, 76);
+        izPut(src, 74);
+        izPut(src, 6);
+        izPut(src, 0);
+        izPut(src, 2);
+        izPut(src, 77);
+        izPut(src, 1);
+        izPut(src, 39);
+        acc = (acc * 31) + (izZlib(src, out, st, a, b, c, d, e) + 1);
+        acc = (acc * 31) + (nome.Port.cellsLen(out) + 1);
+        int n6 = nome.Port.cellsLen(out);
+        int p6 = 0;
+        while (p6 < n6) {
+            acc = (acc * 31) + (nome.Port.cellsAt(out, p6) + 1);
+            p6 += 1;
+        }
+        nome.Port.cellsSet(src, 0, 121);
+        acc = (acc * 31) + (izZlib(src, out, st, a, b, c, d, e) + 1);
+        nome.Port.cellsSet(src, 0, 120);
+        nome.Port.cellsSet(src, 1, 219);
+        acc = (acc * 31) + (izZlib(src, out, st, a, b, c, d, e) + 1);
+        // FDICT set, with FCHECK put back so the stream fails for the
+        // dictionary and not for the sum: 120*256 + 249 is 31 * 991.
+        nome.Port.cellsSet(src, 1, 249);
+        acc = (acc * 31) + (izZlib(src, out, st, a, b, c, d, e) + 1);
+        nome.Port.cellsSet(src, 1, 218);
+        nome.Port.cellsSet(src, 10, 38);
+        acc = (acc * 31) + (izZlib(src, out, st, a, b, c, d, e) + 1);
+        nome.Port.cellsSet(src, 10, 39);
+        // And a raw stream read as a wrapped one, which is the fault
+        // a PDF writer hits first and must be refused rather than
+        // skipped past.
+        nome.Port.cellsDrop(src, 0);
+        izPut(src, 75);
+        izPut(src, 76);
+        izPut(src, 74);
+        izPut(src, 6);
+        izPut(src, 0);
+        acc = (acc * 31) + (izZlib(src, out, st, a, b, c, d, e) + 1);
+        acc = (acc * 31) + (izBadHeader() + 1);
+        acc = (acc * 31) + (izNeedDict() + 1);
+        acc = (acc * 31) + (izBadChecksum() + 1);
         // And the tables, so a derivation that drifted would show.
         int k = 257;
         while (k <= 285) {

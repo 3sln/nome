@@ -70,6 +70,28 @@
   (comment "The bits ran out before the last block said it was last.")
   (return 5))
 
+;; ---------------------------------------------------------- RFC 1950
+;;
+;; Three more, which are not DEFLATE's. RFC 1950 wraps a deflate stream in
+;; two header bytes and an Adler-32 trailer, and PDF's `/FlateDecode` and
+;; WOFF's compressed tables are BOTH the wrapped form -- so a reader that
+;; only knows RFC 1951 reads neither.
+
+(defn ^:pub ^I32 iz-bad-header []
+  (comment "CM is not 8, or CINFO is above 7, or `CMF*256 + FLG` is not a")
+  (comment "multiple of 31. §2.3: `a compliant decompressor MUST CHECK")
+  (comment "CMF, FLG, and ADLER32`.")
+  (return 6))
+(defn ^:pub ^I32 iz-need-dict []
+  (comment "FDICT is set. The dictionary is named by a checksum and the")
+  (comment "bytes themselves are not in the stream, so there is nothing")
+  (comment "to look it up in -- §2.3 allows this: a decompressor need not")
+  (comment "`support preset dictionaries`.")
+  (return 7))
+(defn ^:pub ^I32 iz-bad-checksum []
+  (comment "The Adler-32 of the output is not the one the stream carries.")
+  (return 8))
+
 ;; The reader's state is FOUR CELLS: the byte position, the bit position
 ;; within that byte, the error code, and whether the final block has been
 ;; seen. It is an arena because a kin function returns one number and this
@@ -573,6 +595,21 @@
       (iz-codes st src c d out)))
   (return 0))
 
+(defn ^I32 iz-run [^:mut ^Cells st ^Cells src ^:mut ^Cells out
+                   ^:mut ^Cells a ^:mut ^Cells b ^:mut ^Cells c
+                   ^:mut ^Cells d ^:mut ^Cells e]
+  (comment "The block loop, from wherever the state already stands. Both")
+  (comment "entry points run it; a second copy seeded two bytes along")
+  (comment "would be a second chance to disagree with the first.")
+  (let [^:mut ^I32 going 1]
+    (while (== going 1)
+      (do (iz-block st src out a b c d e)
+          (if (!= (iz-error st) (iz-ok))
+            (set going 0))
+          (if (== (iz-final st) 1)
+            (set going 0)))))
+  (return (iz-error st)))
+
 (defn ^:pub ^I32 iz-inflate [^Cells src ^:mut ^Cells out ^:mut ^Cells st
                              ^:mut ^Cells a ^:mut ^Cells b ^:mut ^Cells c
                              ^:mut ^Cells d ^:mut ^Cells e]
@@ -583,13 +620,77 @@
   (comment "a different fault from a stream that decodes to nothing.")
   (iz-new st)
   (cells-drop out 0)
-  (let [^:mut ^I32 going 1]
-    (while (== going 1)
-      (do (iz-block st src out a b c d e)
-          (if (!= (iz-error st) (iz-ok))
-            (set going 0))
-          (if (== (iz-final st) 1)
-            (set going 0)))))
+  (return (iz-run st src out a b c d e)))
+
+(defn ^:pub ^I32 iz-zlib [^Cells src ^:mut ^Cells out ^:mut ^Cells st
+                          ^:mut ^Cells a ^:mut ^Cells b ^:mut ^Cells c
+                          ^:mut ^Cells d ^:mut ^Cells e]
+  (comment "RFC 1950. Two header bytes, the deflate stream, and an")
+  (comment "Adler-32 of the OUTPUT -- and §2.3 says all three are checked:")
+  (comment "`a compliant decompressor must check CMF, FLG, and ADLER32`.")
+  (comment "")
+  (comment "This is the form PDF means by `/FlateDecode` and the form")
+  (comment "WOFF means by a compressed table. A raw deflate stream read")
+  (comment "here fails at the first byte, because the low nibble of a")
+  (comment "deflate block's first byte is almost never 8.")
+  (iz-new st)
+  (cells-drop out 0)
+  (if (< (cells-len src) 6)
+    (do (iz-fail st (iz-truncated))
+        (return (iz-error st))))
+  (let [^I32 cmf (cells-at src 0)
+        ^I32 flg (cells-at src 1)]
+    (comment "§2.2: `CM = 8 denotes the deflate compression method ... CM")
+    (comment "= 15 is reserved`, and `CINFO above 7 are not allowed in")
+    (comment "this version of the specification`.")
+    (if (!= (bit-and cmf 15) 8)
+      (do (iz-fail st (iz-bad-header))
+          (return (iz-error st))))
+    (if (> (quot cmf 16) 7)
+      (do (iz-fail st (iz-bad-header))
+          (return (iz-error st))))
+    (comment "`The FCHECK value must be such that CMF and FLG, when viewed")
+    (comment "as a 16-bit unsigned integer stored in MSB order (CMF*256 +")
+    (comment "FLG), is a multiple of 31.`")
+    (if (!= (rem (+ (* cmf 256) flg) 31) 0)
+      (do (iz-fail st (iz-bad-header))
+          (return (iz-error st))))
+    (if (!= (bit-and flg 32) 0)
+      (do (iz-fail st (iz-need-dict))
+          (return (iz-error st)))))
+  (cells-set st 0 2)
+  (iz-run st src out a b c d e)
+  (if (!= (iz-error st) (iz-ok))
+    (return (iz-error st)))
+  (comment "The trailer starts at the next byte boundary. §3.2.4's stored")
+  (comment "blocks are already aligned, but a fixed or dynamic block ends")
+  (comment "mid-byte and the padding is skipped rather than read.")
+  (let [^:mut ^I32 at (cells-at st 0)]
+    (if (> (cells-at st 1) 0)
+      (set at (+ at 1)))
+    (if (> (+ at 4) (cells-len src))
+      (do (iz-fail st (iz-truncated))
+          (return (iz-error st))))
+    (comment "§2.2: `s1 is the sum of all bytes, s2 is the sum of all s1")
+    (comment "values. Both sums are done modulo 65521. s1 is initialized")
+    (comment "to 1, s2 to zero.` Stored `s2*65536 + s1` most significant")
+    (comment "byte first -- compared as two halves, because the product")
+    (comment "reaches 4,294,508,544 and an i32 stops well short of it.")
+    (let [^I32 n (cells-len out)
+          ^:mut ^I32 s1 1
+          ^:mut ^I32 s2 0
+          ^:mut ^I32 i 0]
+      (while (< i n)
+        (do (set s1 (rem (+ s1 (cells-at out i)) 65521))
+            (set s2 (rem (+ s2 s1) 65521))
+            (set i (+ i 1))))
+      (let [^I32 want2 (+ (* (cells-at src at) 256) (cells-at src (+ at 1)))
+            ^I32 want1 (+ (* (cells-at src (+ at 2)) 256)
+                          (cells-at src (+ at 3)))]
+        (if (!= s1 want1)
+          (iz-fail st (iz-bad-checksum)))
+        (if (!= s2 want2)
+          (iz-fail st (iz-bad-checksum))))))
   (return (iz-error st)))
 
 ;; ------------------------------------------------------------- the probe
@@ -690,6 +791,46 @@
       (while (< p5 n5)
         (do (set acc (+ (* acc 31) (+ (cells-at out p5) 1)))
             (set p5 (+ p5 1)))))
+
+    (comment "And the RFC 1950 wrapper, which is the form PDF and WOFF")
+    (comment "carry: the three bytes `abc` at level nine, wrapped -- then")
+    (comment "the same bytes with CM broken, with FCHECK broken, with")
+    (comment "FDICT set, and with the last byte of the checksum flipped,")
+    (comment "so each of §2.3's three checks is reached by DAMAGING A")
+    (comment "STREAM THAT WORKS rather than by inventing one.")
+    (cells-drop src 0)
+    (iz-put src 120) (iz-put src 218) (iz-put src 75) (iz-put src 76)
+    (iz-put src 74) (iz-put src 6) (iz-put src 0) (iz-put src 2)
+    (iz-put src 77) (iz-put src 1) (iz-put src 39)
+    (set acc (+ (* acc 31) (+ (iz-zlib src out st a b c d e) 1)))
+    (set acc (+ (* acc 31) (+ (cells-len out) 1)))
+    (let [^I32 n6 (cells-len out) ^:mut ^I32 p6 0]
+      (while (< p6 n6)
+        (do (set acc (+ (* acc 31) (+ (cells-at out p6) 1)))
+            (set p6 (+ p6 1)))))
+    (cells-set src 0 121)
+    (set acc (+ (* acc 31) (+ (iz-zlib src out st a b c d e) 1)))
+    (cells-set src 0 120)
+    (cells-set src 1 219)
+    (set acc (+ (* acc 31) (+ (iz-zlib src out st a b c d e) 1)))
+    (comment "FDICT set, with FCHECK put back so the stream fails for the")
+    (comment "dictionary and not for the sum: 120*256 + 249 is 31 * 991.")
+    (cells-set src 1 249)
+    (set acc (+ (* acc 31) (+ (iz-zlib src out st a b c d e) 1)))
+    (cells-set src 1 218)
+    (cells-set src 10 38)
+    (set acc (+ (* acc 31) (+ (iz-zlib src out st a b c d e) 1)))
+    (cells-set src 10 39)
+    (comment "And a raw stream read as a wrapped one, which is the fault")
+    (comment "a PDF writer hits first and must be refused rather than")
+    (comment "skipped past.")
+    (cells-drop src 0)
+    (iz-put src 75) (iz-put src 76) (iz-put src 74) (iz-put src 6)
+    (iz-put src 0)
+    (set acc (+ (* acc 31) (+ (iz-zlib src out st a b c d e) 1)))
+    (set acc (+ (* acc 31) (+ (iz-bad-header) 1)))
+    (set acc (+ (* acc 31) (+ (iz-need-dict) 1)))
+    (set acc (+ (* acc 31) (+ (iz-bad-checksum) 1)))
 
     (comment "And the tables, so a derivation that drifted would show.")
     (let [^:mut ^I32 k 257]

@@ -25,6 +25,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/hex"
 	"fmt"
 	"os"
@@ -40,6 +41,7 @@ type stream struct {
 	name  string
 	line  int
 	src   []byte
+	wrap  []byte
 	plain []byte
 }
 
@@ -96,6 +98,16 @@ func readCases(path string) (*corpus, error) {
 			c.streams = append(c.streams, stream{name: name, line: n,
 				src: b})
 			pending = &c.streams[len(c.streams)-1]
+		case "zstream":
+			if pending == nil {
+				return nil, fmt.Errorf("%s:%d: a zstream with no stream",
+					path, n)
+			}
+			b, err := hex.DecodeString(arg)
+			if err != nil {
+				return nil, fmt.Errorf("%s:%d: %v", path, n, err)
+			}
+			pending.wrap = b
 		case "plain":
 			if pending == nil {
 				return nil, fmt.Errorf("%s:%d: a plain with no stream",
@@ -154,6 +166,24 @@ func numbers(v []int32) *port.Cells {
 // broken internal invariant, several calls below anything this can check
 // first. Recovering names it instead of taking the process down.
 const wentOutside = int32(-99)
+
+func wrapped(src []byte) (out []byte, code int32) {
+	o := port.NewCells()
+	st, a, b := port.NewCells(), port.NewCells(), port.NewCells()
+	c, d, e := port.NewCells(), port.NewCells(), port.NewCells()
+	func() {
+		defer func() {
+			if r := recover(); r != nil {
+				code = wentOutside
+			}
+		}()
+		code = inflate.IzZlib(cells(src), o, st, a, b, c, d, e)
+		for i := int32(0); i < port.CellsLen(o); i++ {
+			out = append(out, byte(port.CellsAt(o, i)))
+		}
+	}()
+	return out, code
+}
 
 func run(src []byte) (out []byte, code int32) {
 	o := port.NewCells()
@@ -223,6 +253,138 @@ func main() {
 			continue
 		}
 		pass++
+	}
+
+	// RFC 1950, WHICH IS WHAT PDF AND WOFF ACTUALLY CARRY. The same
+	// plaintext, wrapped by the same zlib that made the raw streams, and
+	// then the three checks §2.3 demands of `a compliant decompressor`:
+	// CMF, FLG and ADLER32. Each is provoked by DAMAGING A STREAM THAT
+	// WORKS, so the fault is the only difference between the two runs.
+	zs := 0
+	for _, s := range c.streams {
+		if len(s.wrap) == 0 {
+			continue
+		}
+		zs++
+		got, code := wrapped(s.wrap)
+		if code != inflate.IzOk() || !bytes.Equal(got, s.plain) {
+			note(fmt.Sprintf("%s (line %d): wrapped, error %d and %d bytes "+
+				"out of %d", s.name, s.line, code, len(got), len(s.plain)))
+			continue
+		}
+		pass++
+
+		// THE RAW STREAM READ AS A WRAPPED ONE MUST BE REFUSED. A reader
+		// that skipped two bytes and hoped would decode most of these into
+		// something, and this is the fault a PDF writer hits first.
+		if _, code := wrapped(s.src); code == inflate.IzOk() {
+			note(fmt.Sprintf("%s (line %d): a RAW stream was accepted as "+
+				"a wrapped one", s.name, s.line))
+			continue
+		}
+		pass++
+
+		// CM IS NOT 8 -- AND THE SUM STILL DIVIDES BY 31, which is the
+		// whole point. A CM of 9 with the original FLG breaks the FCHECK
+		// sum as well, so removing the CM check entirely would still be
+		// caught and the test would be proving nothing: 121*256 + 24 is
+		// 31 * 1000, so this stream is well-formed in every way except
+		// the one being tested.
+		bad := append([]byte(nil), s.wrap...)
+		bad[0], bad[1] = 121, 24
+		if _, code := wrapped(bad); code != inflate.IzBadHeader() {
+			note(fmt.Sprintf("%s (line %d): CM=9 gave error %d and should "+
+				"give %d", s.name, s.line, code, inflate.IzBadHeader()))
+			continue
+		}
+		pass++
+
+		// CINFO IS ABOVE 7. §2.2: `values of CINFO above 7 are not
+		// allowed in this version of the specification`, because CINFO is
+		// `the base-2 logarithm of the LZ77 window size, minus eight` and
+		// the format's largest window is 32K. FCHECK is recomputed so the
+		// stream fails for the window and not for the sum.
+		bad = append([]byte(nil), s.wrap...)
+		bad[0], bad[1] = 0x88, 28
+		if _, code := wrapped(bad); code != inflate.IzBadHeader() {
+			note(fmt.Sprintf("%s (line %d): CINFO=8 gave error %d and "+
+				"should give %d", s.name, s.line, code,
+				inflate.IzBadHeader()))
+			continue
+		}
+		pass++
+
+		// CMF*256+FLG IS NOT A MULTIPLE OF 31. The check bits live in FLG,
+		// so moving FLG by one breaks the sum and nothing else.
+		bad = append([]byte(nil), s.wrap...)
+		bad[1] = bad[1] ^ 1
+		if _, code := wrapped(bad); code != inflate.IzBadHeader() {
+			note(fmt.Sprintf("%s (line %d): a broken FCHECK gave error %d "+
+				"and should give %d", s.name, s.line, code,
+				inflate.IzBadHeader()))
+			continue
+		}
+		pass++
+
+		// FDICT IS SET. Bit 5 of FLG, with FCHECK put back so the stream
+		// fails for the dictionary and not for the sum.
+		bad = append([]byte(nil), s.wrap...)
+		hi := (bad[1] | 32) &^ 31
+		for fcheck := 0; fcheck < 31; fcheck++ {
+			if (int(bad[0])*256+int(hi)+fcheck)%31 == 0 {
+				bad[1] = hi | byte(fcheck)
+				break
+			}
+		}
+		if _, code := wrapped(bad); code != inflate.IzNeedDict() {
+			note(fmt.Sprintf("%s (line %d): FDICT gave error %d and should "+
+				"give %d", s.name, s.line, code, inflate.IzNeedDict()))
+			continue
+		}
+		pass++
+
+		// THE CHECKSUM IS WRONG. The last byte of the trailer, which is
+		// the low half of s1 -- so the damage is one bit of one sum and
+		// the deflate stream in front of it is untouched.
+		bad = append([]byte(nil), s.wrap...)
+		bad[len(bad)-1] = bad[len(bad)-1] ^ 1
+		if _, code := wrapped(bad); code != inflate.IzBadChecksum() {
+			note(fmt.Sprintf("%s (line %d): a damaged Adler-32 gave error "+
+				"%d and should give %d", s.name, s.line, code,
+				inflate.IzBadChecksum()))
+			continue
+		}
+		pass++
+
+		// AND A TRUNCATED TRAILER IS TRUNCATION, not a bad checksum and
+		// not a read outside the arena: the bytes are MISSING rather than
+		// wrong, and a reader that fell off the end here would be
+		// reported as a crash by this harness and as a security bug by
+		// everyone else. The code is checked exactly, because `not ok` is
+		// satisfied by a panic.
+		if _, code := wrapped(s.wrap[:len(s.wrap)-2]); code !=
+			inflate.IzTruncated() {
+			note(fmt.Sprintf("%s (line %d): a trailer two bytes short gave "+
+				"error %d and should give %d", s.name, s.line, code,
+				inflate.IzTruncated()))
+			continue
+		}
+		pass++
+
+		// AND SO IS A STREAM WITH NO ROOM FOR A HEADER. Nothing may be
+		// read out of an arena that holds one byte, or none.
+		for _, n := range []int{0, 1, 2, 5} {
+			if _, code := wrapped(s.wrap[:n]); code != inflate.IzTruncated() {
+				note(fmt.Sprintf("%s (line %d): %d bytes gave error %d and "+
+					"should give %d", s.name, s.line, n, code,
+					inflate.IzTruncated()))
+				break
+			}
+		}
+		pass++
+	}
+	if zs == 0 {
+		note("the corpus carries no wrapped streams")
 	}
 
 	// THE TWO TABLES, against the specification's own rows

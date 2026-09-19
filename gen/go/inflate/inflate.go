@@ -51,6 +51,26 @@ func IzTruncated() int32 {
 	return 5
 }
 
+func IzBadHeader() int32 {
+	// CM is not 8, or CINFO is above 7, or `CMF*256 + FLG` is not a
+	// multiple of 31. §2.3: `a compliant decompressor MUST CHECK
+	// CMF, FLG, and ADLER32`.
+	return 6
+}
+
+func IzNeedDict() int32 {
+	// FDICT is set. The dictionary is named by a checksum and the
+	// bytes themselves are not in the stream, so there is nothing
+	// to look it up in -- §2.3 allows this: a decompressor need not
+	// `support preset dictionaries`.
+	return 7
+}
+
+func IzBadChecksum() int32 {
+	// The Adler-32 of the output is not the one the stream carries.
+	return 8
+}
+
 func IzNew(st *port.Cells) int32 {
 	port.CellsDrop(st, 0)
 	port.CellsPush(st, 0)
@@ -665,14 +685,10 @@ func IzBlock(st *port.Cells, src *port.Cells, out *port.Cells, a *port.Cells, b 
 	return 0
 }
 
-func IzInflate(src *port.Cells, out *port.Cells, st *port.Cells, a *port.Cells, b *port.Cells, c *port.Cells, d *port.Cells, e *port.Cells) int32 {
-	// `Each block of compressed data ... BFINAL is set if and only
-	// if this is the LAST block of the data set.` So the loop ends
-	// on a flag in the stream and not on the bytes running out --
-	// and a stream whose bytes run out first is truncated, which is
-	// a different fault from a stream that decodes to nothing.
-	IzNew(st)
-	port.CellsDrop(out, 0)
+func izRun(st *port.Cells, src *port.Cells, out *port.Cells, a *port.Cells, b *port.Cells, c *port.Cells, d *port.Cells, e *port.Cells) int32 {
+	// The block loop, from wherever the state already stands. Both
+	// entry points run it; a second copy seeded two bytes along
+	// would be a second chance to disagree with the first.
 	var going int32 = 1
 	for going == 1 {
 		IzBlock(st, src, out, a, b, c, d, e)
@@ -682,6 +698,97 @@ func IzInflate(src *port.Cells, out *port.Cells, st *port.Cells, a *port.Cells, 
 		if IzFinal(st) == 1 {
 			going = 0
 		}
+	}
+	return IzError(st)
+}
+
+func IzInflate(src *port.Cells, out *port.Cells, st *port.Cells, a *port.Cells, b *port.Cells, c *port.Cells, d *port.Cells, e *port.Cells) int32 {
+	// `Each block of compressed data ... BFINAL is set if and only
+	// if this is the LAST block of the data set.` So the loop ends
+	// on a flag in the stream and not on the bytes running out --
+	// and a stream whose bytes run out first is truncated, which is
+	// a different fault from a stream that decodes to nothing.
+	IzNew(st)
+	port.CellsDrop(out, 0)
+	return izRun(st, src, out, a, b, c, d, e)
+}
+
+func IzZlib(src *port.Cells, out *port.Cells, st *port.Cells, a *port.Cells, b *port.Cells, c *port.Cells, d *port.Cells, e *port.Cells) int32 {
+	// RFC 1950. Two header bytes, the deflate stream, and an
+	// Adler-32 of the OUTPUT -- and §2.3 says all three are checked:
+	// `a compliant decompressor must check CMF, FLG, and ADLER32`.
+	//
+	// This is the form PDF means by `/FlateDecode` and the form
+	// WOFF means by a compressed table. A raw deflate stream read
+	// here fails at the first byte, because the low nibble of a
+	// deflate block's first byte is almost never 8.
+	IzNew(st)
+	port.CellsDrop(out, 0)
+	if port.CellsLen(src) < 6 {
+		izFail(st, IzTruncated())
+		return IzError(st)
+	}
+	var cmf int32 = port.CellsAt(src, 0)
+	var flg int32 = port.CellsAt(src, 1)
+	// §2.2: `CM = 8 denotes the deflate compression method ... CM
+	// = 15 is reserved`, and `CINFO above 7 are not allowed in
+	// this version of the specification`.
+	if (cmf & 15) != 8 {
+		izFail(st, IzBadHeader())
+		return IzError(st)
+	}
+	if (cmf / 16) > 7 {
+		izFail(st, IzBadHeader())
+		return IzError(st)
+	}
+	// `The FCHECK value must be such that CMF and FLG, when viewed
+	// as a 16-bit unsigned integer stored in MSB order (CMF*256 +
+	// FLG), is a multiple of 31.`
+	if (((cmf * 256) + flg) % 31) != 0 {
+		izFail(st, IzBadHeader())
+		return IzError(st)
+	}
+	if (flg & 32) != 0 {
+		izFail(st, IzNeedDict())
+		return IzError(st)
+	}
+	port.CellsSet(st, 0, 2)
+	izRun(st, src, out, a, b, c, d, e)
+	if IzError(st) != IzOk() {
+		return IzError(st)
+	}
+	// The trailer starts at the next byte boundary. §3.2.4's stored
+	// blocks are already aligned, but a fixed or dynamic block ends
+	// mid-byte and the padding is skipped rather than read.
+	var at int32 = port.CellsAt(st, 0)
+	if port.CellsAt(st, 1) > 0 {
+		at += 1
+	}
+	if (at + 4) > port.CellsLen(src) {
+		izFail(st, IzTruncated())
+		return IzError(st)
+	}
+	// §2.2: `s1 is the sum of all bytes, s2 is the sum of all s1
+	// values. Both sums are done modulo 65521. s1 is initialized
+	// to 1, s2 to zero.` Stored `s2*65536 + s1` most significant
+	// byte first -- compared as two halves, because the product
+	// reaches 4,294,508,544 and an i32 stops well short of it.
+	var n int32 = port.CellsLen(out)
+	var s1 int32 = 1
+	var s2 int32 = 0
+	var i int32 = 0
+	for i < n {
+		s1 = (s1 + port.CellsAt(out, i)) % 65521
+		s2 = (s2 + s1) % 65521
+		i += 1
+	}
+	var want2 int32 = (port.CellsAt(src, at) * 256) + port.CellsAt(src, at+1)
+	var want1 int32 = (port.CellsAt(src, at+2) * 256) + port.CellsAt(src, at+3)
+	if s1 != want1 {
+		izFail(st, IzBadChecksum())
+	}
+	if s2 != want2 {
+		izFail(st, IzBadChecksum())
 	}
 	return IzError(st)
 }
@@ -885,6 +992,58 @@ func Probe(src *port.Cells, out *port.Cells, st *port.Cells, a *port.Cells, b *p
 		acc = (acc * 31) + (port.CellsAt(out, p5) + 1)
 		p5 += 1
 	}
+	// And the RFC 1950 wrapper, which is the form PDF and WOFF
+	// carry: the three bytes `abc` at level nine, wrapped -- then
+	// the same bytes with CM broken, with FCHECK broken, with
+	// FDICT set, and with the last byte of the checksum flipped,
+	// so each of §2.3's three checks is reached by DAMAGING A
+	// STREAM THAT WORKS rather than by inventing one.
+	port.CellsDrop(src, 0)
+	izPut(src, 120)
+	izPut(src, 218)
+	izPut(src, 75)
+	izPut(src, 76)
+	izPut(src, 74)
+	izPut(src, 6)
+	izPut(src, 0)
+	izPut(src, 2)
+	izPut(src, 77)
+	izPut(src, 1)
+	izPut(src, 39)
+	acc = (acc * 31) + (IzZlib(src, out, st, a, b, c, d, e) + 1)
+	acc = (acc * 31) + (port.CellsLen(out) + 1)
+	var n6 int32 = port.CellsLen(out)
+	var p6 int32 = 0
+	for p6 < n6 {
+		acc = (acc * 31) + (port.CellsAt(out, p6) + 1)
+		p6 += 1
+	}
+	port.CellsSet(src, 0, 121)
+	acc = (acc * 31) + (IzZlib(src, out, st, a, b, c, d, e) + 1)
+	port.CellsSet(src, 0, 120)
+	port.CellsSet(src, 1, 219)
+	acc = (acc * 31) + (IzZlib(src, out, st, a, b, c, d, e) + 1)
+	// FDICT set, with FCHECK put back so the stream fails for the
+	// dictionary and not for the sum: 120*256 + 249 is 31 * 991.
+	port.CellsSet(src, 1, 249)
+	acc = (acc * 31) + (IzZlib(src, out, st, a, b, c, d, e) + 1)
+	port.CellsSet(src, 1, 218)
+	port.CellsSet(src, 10, 38)
+	acc = (acc * 31) + (IzZlib(src, out, st, a, b, c, d, e) + 1)
+	port.CellsSet(src, 10, 39)
+	// And a raw stream read as a wrapped one, which is the fault
+	// a PDF writer hits first and must be refused rather than
+	// skipped past.
+	port.CellsDrop(src, 0)
+	izPut(src, 75)
+	izPut(src, 76)
+	izPut(src, 74)
+	izPut(src, 6)
+	izPut(src, 0)
+	acc = (acc * 31) + (IzZlib(src, out, st, a, b, c, d, e) + 1)
+	acc = (acc * 31) + (IzBadHeader() + 1)
+	acc = (acc * 31) + (IzNeedDict() + 1)
+	acc = (acc * 31) + (IzBadChecksum() + 1)
 	// And the tables, so a derivation that drifted would show.
 	var k int32 = 257
 	for k <= 285 {

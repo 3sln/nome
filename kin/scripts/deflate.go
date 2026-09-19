@@ -88,6 +88,14 @@ func priced(src []byte) (int32, []byte) {
 	return bits, bin(out)
 }
 
+func unwrap(src []byte) ([]byte, int32) {
+	o := port.NewCells()
+	st, a, b := port.NewCells(), port.NewCells(), port.NewCells()
+	c, d, e := port.NewCells(), port.NewCells(), port.NewCells()
+	code := inflate.IzZlib(cells(src), o, st, a, b, c, d, e)
+	return bin(o), code
+}
+
 func expand(src []byte) ([]byte, int32) {
 	o := port.NewCells()
 	st, a, b := port.NewCells(), port.NewCells(), port.NewCells()
@@ -269,6 +277,20 @@ func main() {
 		if err != nil || !bytes.Equal(zback, s.data) {
 			note(fmt.Sprintf("%s: zlib round trip got %d bytes and there "+
 				"were %d (%v)", s.name, len(zback), len(s.data), err))
+			continue
+		}
+		pass++
+
+		// AND nome's OWN WRAPPED READER, which checks the same three
+		// things Go's does and was written from the same RFC by the other
+		// hand. A wrapper the pair agree on and Go rejects would be a
+		// shared misreading; a wrapper Go takes and they do not would be
+		// a hole in the reader.
+		if back, code := unwrap(z); code != inflate.IzOk() ||
+			!bytes.Equal(back, s.data) {
+			note(fmt.Sprintf("%s: nome.inflate's wrapped reader says %d "+
+				"and got %d bytes of %d", s.name, code, len(back),
+				len(s.data)))
 			continue
 		}
 		pass++

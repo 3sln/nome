@@ -2,9 +2,21 @@
 
 RFC 1951, vendored at `rfc1951.txt`. `bb inflate`.
 
-RFC 1950 — the zlib wrapper around a deflate stream, which is what PDF's
-`/FlateDecode` actually holds — is vendored here too, at `rfc1950.txt`, and
-is written by `nome.deflate` (`../deflate/README.md`).
+RFC 1950 — the zlib wrapper around a deflate stream — is vendored here too,
+at `rfc1950.txt`. `iz-zlib` reads it and `nome.deflate` writes it
+(`../deflate/README.md`). **This is the form that actually ships**: PDF's
+`/FlateDecode` is `the public-domain zlib/deflate compression method`
+(ISO 32000-1 §7.4.4) and WOFF says each table `MUST have been compressed by
+the compress2() function of zlib`. A reader that knew only RFC 1951 would
+read neither.
+
+§2.3 says a decompressor `must check CMF, FLG, and ADLER32`, and the gate
+reaches each of the three by **damaging a stream that works** — a CM of 9
+with FCHECK recomputed so the sum still divides by 31, a CINFO of 8, a
+flipped check bit, FDICT set, a flipped checksum byte, and a trailer cut
+short. Recomputing FCHECK for the CM case is the difference between a test
+that proves the CM check exists and one that proves only that *some* check
+exists: with the original FLG, a CM of 9 breaks the sum as well.
 
 Two parts of this engine need DEFLATE and neither can be written without it:
 PDF's `FlateDecode`, which is every compressed stream nome will write or read,

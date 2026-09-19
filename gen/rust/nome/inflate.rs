@@ -38,6 +38,23 @@ pub fn iz_truncated() -> i32 {
     // The bits ran out before the last block said it was last.
     return 5;
 }
+pub fn iz_bad_header() -> i32 {
+    // CM is not 8, or CINFO is above 7, or `CMF*256 + FLG` is not a
+    // multiple of 31. §2.3: `a compliant decompressor MUST CHECK
+    // CMF, FLG, and ADLER32`.
+    return 6;
+}
+pub fn iz_need_dict() -> i32 {
+    // FDICT is set. The dictionary is named by a checksum and the
+    // bytes themselves are not in the stream, so there is nothing
+    // to look it up in -- §2.3 allows this: a decompressor need not
+    // `support preset dictionaries`.
+    return 7;
+}
+pub fn iz_bad_checksum() -> i32 {
+    // The Adler-32 of the output is not the one the stream carries.
+    return 8;
+}
 pub fn iz_new(mut st: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(st, 0);
     crate::port::cells_push(st, 0);
@@ -630,14 +647,10 @@ pub fn iz_block(mut st: &mut crate::port::Cells, src: &mut crate::port::Cells, m
     iz_codes(st, src, c, d, out);
     return 0;
 }
-pub fn iz_inflate(src: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut st: &mut crate::port::Cells, mut a: &mut crate::port::Cells, mut b: &mut crate::port::Cells, mut c: &mut crate::port::Cells, mut d: &mut crate::port::Cells, mut e: &mut crate::port::Cells) -> i32 {
-    // `Each block of compressed data ... BFINAL is set if and only
-    // if this is the LAST block of the data set.` So the loop ends
-    // on a flag in the stream and not on the bytes running out --
-    // and a stream whose bytes run out first is truncated, which is
-    // a different fault from a stream that decodes to nothing.
-    iz_new(st);
-    crate::port::cells_drop(out, 0);
+pub(crate) fn iz_run(mut st: &mut crate::port::Cells, src: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut a: &mut crate::port::Cells, mut b: &mut crate::port::Cells, mut c: &mut crate::port::Cells, mut d: &mut crate::port::Cells, mut e: &mut crate::port::Cells) -> i32 {
+    // The block loop, from wherever the state already stands. Both
+    // entry points run it; a second copy seeded two bytes along
+    // would be a second chance to disagree with the first.
     let mut going: i32 = 1;
     while going == 1 {
         iz_block(st, src, out, a, b, c, d, e);
@@ -647,6 +660,95 @@ pub fn iz_inflate(src: &mut crate::port::Cells, mut out: &mut crate::port::Cells
         if iz_final(st) == 1 {
             going = 0;
         }
+    }
+    return iz_error(st);
+}
+pub fn iz_inflate(src: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut st: &mut crate::port::Cells, mut a: &mut crate::port::Cells, mut b: &mut crate::port::Cells, mut c: &mut crate::port::Cells, mut d: &mut crate::port::Cells, mut e: &mut crate::port::Cells) -> i32 {
+    // `Each block of compressed data ... BFINAL is set if and only
+    // if this is the LAST block of the data set.` So the loop ends
+    // on a flag in the stream and not on the bytes running out --
+    // and a stream whose bytes run out first is truncated, which is
+    // a different fault from a stream that decodes to nothing.
+    iz_new(st);
+    crate::port::cells_drop(out, 0);
+    return iz_run(st, src, out, a, b, c, d, e);
+}
+pub fn iz_zlib(src: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut st: &mut crate::port::Cells, mut a: &mut crate::port::Cells, mut b: &mut crate::port::Cells, mut c: &mut crate::port::Cells, mut d: &mut crate::port::Cells, mut e: &mut crate::port::Cells) -> i32 {
+    // RFC 1950. Two header bytes, the deflate stream, and an
+    // Adler-32 of the OUTPUT -- and §2.3 says all three are checked:
+    // `a compliant decompressor must check CMF, FLG, and ADLER32`.
+    // 
+    // This is the form PDF means by `/FlateDecode` and the form
+    // WOFF means by a compressed table. A raw deflate stream read
+    // here fails at the first byte, because the low nibble of a
+    // deflate block's first byte is almost never 8.
+    iz_new(st);
+    crate::port::cells_drop(out, 0);
+    if crate::port::cells_len(src) < 6 {
+        iz_fail(st, iz_truncated());
+        return iz_error(st);
+    }
+    let cmf: i32 = crate::port::cells_at(src, 0);
+    let flg: i32 = crate::port::cells_at(src, 1);
+    // §2.2: `CM = 8 denotes the deflate compression method ... CM
+    // = 15 is reserved`, and `CINFO above 7 are not allowed in
+    // this version of the specification`.
+    if (cmf & 15) != 8 {
+        iz_fail(st, iz_bad_header());
+        return iz_error(st);
+    }
+    if (cmf / 16) > 7 {
+        iz_fail(st, iz_bad_header());
+        return iz_error(st);
+    }
+    // `The FCHECK value must be such that CMF and FLG, when viewed
+    // as a 16-bit unsigned integer stored in MSB order (CMF*256 +
+    // FLG), is a multiple of 31.`
+    if (((cmf * 256) + flg) % 31) != 0 {
+        iz_fail(st, iz_bad_header());
+        return iz_error(st);
+    }
+    if (flg & 32) != 0 {
+        iz_fail(st, iz_need_dict());
+        return iz_error(st);
+    }
+    crate::port::cells_set(st, 0, 2);
+    iz_run(st, src, out, a, b, c, d, e);
+    if iz_error(st) != iz_ok() {
+        return iz_error(st);
+    }
+    // The trailer starts at the next byte boundary. §3.2.4's stored
+    // blocks are already aligned, but a fixed or dynamic block ends
+    // mid-byte and the padding is skipped rather than read.
+    let mut at: i32 = crate::port::cells_at(st, 0);
+    if crate::port::cells_at(st, 1) > 0 {
+        at += 1;
+    }
+    if (at + 4) > crate::port::cells_len(src) {
+        iz_fail(st, iz_truncated());
+        return iz_error(st);
+    }
+    // §2.2: `s1 is the sum of all bytes, s2 is the sum of all s1
+    // values. Both sums are done modulo 65521. s1 is initialized
+    // to 1, s2 to zero.` Stored `s2*65536 + s1` most significant
+    // byte first -- compared as two halves, because the product
+    // reaches 4,294,508,544 and an i32 stops well short of it.
+    let n: i32 = crate::port::cells_len(out);
+    let mut s1: i32 = 1;
+    let mut s2: i32 = 0;
+    let mut i: i32 = 0;
+    while i < n {
+        s1 = (s1 + crate::port::cells_at(out, i)) % 65521;
+        s2 = (s2 + s1) % 65521;
+        i += 1;
+    }
+    let want2: i32 = (crate::port::cells_at(src, at) * 256) + crate::port::cells_at(src, at + 1);
+    let want1: i32 = (crate::port::cells_at(src, at + 2) * 256) + crate::port::cells_at(src, at + 3);
+    if s1 != want1 {
+        iz_fail(st, iz_bad_checksum());
+    }
+    if s2 != want2 {
+        iz_fail(st, iz_bad_checksum());
     }
     return iz_error(st);
 }
@@ -848,6 +950,58 @@ pub fn probe(mut src: &mut crate::port::Cells, mut out: &mut crate::port::Cells,
         acc = (acc * 31) + (crate::port::cells_at(out, p5) + 1);
         p5 += 1;
     }
+    // And the RFC 1950 wrapper, which is the form PDF and WOFF
+    // carry: the three bytes `abc` at level nine, wrapped -- then
+    // the same bytes with CM broken, with FCHECK broken, with
+    // FDICT set, and with the last byte of the checksum flipped,
+    // so each of §2.3's three checks is reached by DAMAGING A
+    // STREAM THAT WORKS rather than by inventing one.
+    crate::port::cells_drop(src, 0);
+    iz_put(src, 120);
+    iz_put(src, 218);
+    iz_put(src, 75);
+    iz_put(src, 76);
+    iz_put(src, 74);
+    iz_put(src, 6);
+    iz_put(src, 0);
+    iz_put(src, 2);
+    iz_put(src, 77);
+    iz_put(src, 1);
+    iz_put(src, 39);
+    acc = (acc * 31) + (iz_zlib(src, out, st, a, b, c, d, e) + 1);
+    acc = (acc * 31) + (crate::port::cells_len(out) + 1);
+    let n6: i32 = crate::port::cells_len(out);
+    let mut p6: i32 = 0;
+    while p6 < n6 {
+        acc = (acc * 31) + (crate::port::cells_at(out, p6) + 1);
+        p6 += 1;
+    }
+    crate::port::cells_set(src, 0, 121);
+    acc = (acc * 31) + (iz_zlib(src, out, st, a, b, c, d, e) + 1);
+    crate::port::cells_set(src, 0, 120);
+    crate::port::cells_set(src, 1, 219);
+    acc = (acc * 31) + (iz_zlib(src, out, st, a, b, c, d, e) + 1);
+    // FDICT set, with FCHECK put back so the stream fails for the
+    // dictionary and not for the sum: 120*256 + 249 is 31 * 991.
+    crate::port::cells_set(src, 1, 249);
+    acc = (acc * 31) + (iz_zlib(src, out, st, a, b, c, d, e) + 1);
+    crate::port::cells_set(src, 1, 218);
+    crate::port::cells_set(src, 10, 38);
+    acc = (acc * 31) + (iz_zlib(src, out, st, a, b, c, d, e) + 1);
+    crate::port::cells_set(src, 10, 39);
+    // And a raw stream read as a wrapped one, which is the fault
+    // a PDF writer hits first and must be refused rather than
+    // skipped past.
+    crate::port::cells_drop(src, 0);
+    iz_put(src, 75);
+    iz_put(src, 76);
+    iz_put(src, 74);
+    iz_put(src, 6);
+    iz_put(src, 0);
+    acc = (acc * 31) + (iz_zlib(src, out, st, a, b, c, d, e) + 1);
+    acc = (acc * 31) + (iz_bad_header() + 1);
+    acc = (acc * 31) + (iz_need_dict() + 1);
+    acc = (acc * 31) + (iz_bad_checksum() + 1);
     // And the tables, so a derivation that drifted would show.
     let mut k: i32 = 257;
     while k <= 285 {

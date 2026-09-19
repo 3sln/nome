@@ -64,6 +64,14 @@ def raw_deflate(data, level):
     return c.compress(data) + c.flush()
 
 
+def zlib_stream(data, level):
+    """The SAME bytes with RFC 1950's wrapper, which is what PDF's
+    /FlateDecode and WOFF's compressed tables actually carry. Python's
+    default wbits is 15, which means `write the zlib header and trailer`."""
+    c = zlib.compressobj(level, zlib.DEFLATED, 15)
+    return c.compress(data) + c.flush()
+
+
 def hexed(b):
     return b.hex()
 
@@ -81,6 +89,7 @@ def main():
     w("# expected answer was never nome's to choose.")
     w("#")
     w("#     stream <hex>     the deflate stream, raw (no zlib header)")
+    w("#     zstream <hex>    the same data wrapped per RFC 1950")
     w("#     plain <hex>      what it must decompress to")
     w("#     lengthbase <29 numbers>   RFC 1951 3.2.5, transcribed")
     w("#     lengthextra <29 numbers>")
@@ -100,11 +109,14 @@ def main():
     total = 0
     for name, data, level in CASES:
         stream = raw_deflate(data, level)
+        wrapped = zlib_stream(data, level)
         # the round trip must hold for zlib itself, or the case is not a
         # case
         assert zlib.decompress(stream, -15) == data, name
+        assert zlib.decompress(wrapped) == data, name
         w("# " + name)
         w("stream " + hexed(stream))
+        w("zstream " + hexed(wrapped))
         w("plain " + hexed(data))
         w("")
         total += 1
