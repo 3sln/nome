@@ -1,0 +1,31 @@
+#!/bin/sh
+# Does the Rust arm COMPILE? Nothing else.
+#
+#     kin/scripts/rustc-arm
+#
+# `bb check` builds four languages and runs them against a recorded answer,
+# which is what a commit needs and is far more than an edit needs. Rust is the
+# arm with rules the other three do not have -- it will not lend the same
+# arena twice in one call, so `f(c, g(c))` is an error there and fine
+# everywhere else -- so a new module is worth compiling here before it is
+# worth running anywhere. Seconds rather than minutes.
+
+set -e
+cd "$(dirname "$0")/../.."
+
+command -v rustc > /dev/null || { echo "  SKIP rustc not on PATH"; exit 0; }
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/nome-rustc.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+
+./kin/scripts/emit > /dev/null
+mkdir -p "$work/nome"
+cp gen/rust/nome/*.rs "$work/nome/"
+cp host/rust/src/port.rs "$work/port.rs"
+{ for f in gen/rust/nome/*.rs; do
+    echo "pub mod $(basename "$f" .rs);"
+  done
+} > "$work/nome.rs"
+printf 'mod nome;\nmod port;\nfn main() {}\n' > "$work/main.rs"
+cd "$work" && rustc -A warnings --emit=metadata -o prog.rmeta main.rs
+echo "  ok   the rust arm compiles"

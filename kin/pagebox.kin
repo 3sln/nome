@@ -1,0 +1,278 @@
+;; P3.15a: the page-margin boxes, and how three of them share one edge.
+;;
+;; css-page-3 §5.3.2, vendored at `test/pagebox/css-page-3.html`. A page has
+;; sixteen margin boxes and they are sized in groups of THREE: the three along
+;; the top edge share the available width, the three down the left edge share
+;; the available height, and the corners are sized by the margins that meet
+;; there. So there is one algorithm and it runs eight times -- four edges of
+;; three, with `width` reading as `height` on the left and right, which is
+;; what §5.3.2.5 says in so many words.
+;;
+;; THE PRIORITIES ARE STATED AND THEY ARE IN ORDER: centre the middle box if
+;; it is generated, minimise overflow and overlap, and distribute what is left
+;; over in proportion to how much content each box has. The first is why the
+;; middle box is resolved against an imaginary box twice the larger of its two
+;; neighbours -- that is the only way to keep it centred while the sides take
+;; what they need.
+;;
+;; A BOX THAT IS NOT GENERATED IS NOT A BOX OF ZERO WIDTH -- it has no outer
+;; width either, so it contributes nothing to any sum. The distinction matters
+;; because a generated box with `width: 0` still has margins.
+(ns nome.pagebox
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.port :refer [cells-at cells-push cells-drop cells-set]]
+            [kin.lang :refer [defn return let set while if comment do
+                              + - * < > <= >= == != quot]]))
+
+;; A row is SEVEN CELLS: whether the box is generated, its specified width
+;; (-1 for `auto`), its min-content and max-content widths, its `min-width`
+;; and `max-width` (-1 for none), and the EXTRA -- the margins, borders and
+;; padding that sit outside the width. §5.3.2.1 says an `auto` margin on one
+;; of these computes to zero, so the extra is a number and never an `auto`.
+
+(defn ^:pub ^I32 pb-auto [] (return -1))
+
+(defn ^:pub ^I32 pb-generated [^Cells boxes ^I32 i]
+  (return (cells-at boxes (* i 7))))
+
+(defn ^:pub ^I32 pb-width [^Cells boxes ^I32 i]
+  (return (cells-at boxes (+ (* i 7) 1))))
+
+(defn ^:pub ^I32 pb-min-content [^Cells boxes ^I32 i]
+  (return (cells-at boxes (+ (* i 7) 2))))
+
+(defn ^:pub ^I32 pb-max-content [^Cells boxes ^I32 i]
+  (return (cells-at boxes (+ (* i 7) 3))))
+
+(defn ^:pub ^I32 pb-min-width [^Cells boxes ^I32 i]
+  (return (cells-at boxes (+ (* i 7) 4))))
+
+(defn ^:pub ^I32 pb-max-width [^Cells boxes ^I32 i]
+  (return (cells-at boxes (+ (* i 7) 5))))
+
+(defn ^:pub ^I32 pb-extra [^Cells boxes ^I32 i]
+  (return (cells-at boxes (+ (* i 7) 6))))
+
+(defn ^:pub ^I32 pb-outer [^Cells boxes ^I32 i ^I32 inner]
+  (comment "An inner width made outer. A box that is not generated has no")
+  (comment "outer width at all -- not a zero one with margins.")
+  (if (== (pb-generated boxes i) 0)
+    (return 0))
+  (return (+ inner (pb-extra boxes i))))
+
+(defn ^:pub ^I32 pb-share [^I32 space ^I32 factor ^I32 total]
+  (comment "One box's share of the flex space, in proportion to its factor.")
+  (comment "")
+  (comment "BOTH FACTORS ARE ASSUMED TO BE 1 IF THEIR SUM IS ZERO, which the")
+  (comment "specification says and which is the case where every box has no")
+  (comment "content at all: without it the division is by nothing and the")
+  (comment "space goes nowhere.")
+  (comment "")
+  (comment "The division TRUNCATES, so the shares can total one unit less")
+  (comment "than the space; `pb-resolve` gives what is left to the first")
+  (comment "box that took a share, which is what justification does with")
+  (comment "its own remainder (D309). The specification has no opinion and")
+  (comment "determinism requires one (SPEC §7).")
+  (if (<= total 0)
+    (return (quot space 2)))
+  (return (quot (* space factor) total)))
+
+(defn ^I32 pb-two [^Cells boxes ^I32 first ^I32 second ^I32 avail
+                   ^:mut ^Cells out]
+  (comment "Two boxes sharing a width, which is §5.3.2.2's whole ladder: if")
+  (comment "only one is `auto` it takes what is left; if both are, the space")
+  (comment "goes in proportion to the max-content widths when they fit, to")
+  (comment "the DIFFERENCE between max and min content when only the min")
+  (comment "widths fit, and to the min-content widths when not even those")
+  (comment "do. The three cases are the same arithmetic with three")
+  (comment "different factors.")
+  (comment "")
+  (comment "`out` is written at `first` and `second`, which lets the caller")
+  (comment "use this for A and C and again for B against an imaginary box.")
+  ;; EVERY READ OF `boxes` IS BOUND BEFORE IT IS PASSED, because Rust will
+  ;; not lend the same arena twice in one call and `pb-outer(boxes, i,
+  ;; pb-min-content(boxes, i))` asks it to.
+  (let [^I32 amin (pb-min-content boxes first)
+        ^I32 bmin (pb-min-content boxes second)
+        ^I32 amax (pb-max-content boxes first)
+        ^I32 bmax (pb-max-content boxes second)]
+  (let [^I32 af (pb-width boxes first)
+        ^I32 bf (pb-width boxes second)
+        ^I32 ao (pb-outer boxes first amin)
+        ^I32 bo (pb-outer boxes second bmin)
+        ^I32 ax (pb-outer boxes first amax)
+        ^I32 bx (pb-outer boxes second bmax)]
+    ;; neither is auto: they are what they say they are
+    (if (!= af (pb-auto))
+      (if (!= bf (pb-auto))
+        (do (cells-set out first af)
+            (cells-set out second bf)
+            (return 0))))
+    ;; one is auto: it takes what the other leaves
+    (if (!= af (pb-auto))
+      (do (cells-set out first af)
+          (cells-set out second
+                     (- (- avail (pb-outer boxes first af))
+                        (pb-extra boxes second)))
+          (return 0)))
+    (if (!= bf (pb-auto))
+      (do (cells-set out second bf)
+          (cells-set out first
+                     (- (- avail (pb-outer boxes second bf))
+                        (pb-extra boxes first)))
+          (return 0)))
+    ;; both are auto
+    ;; THE THREE BRANCHES NAME THEIR OWN SPACE. C# refuses a local that a
+    ;; sibling scope already named (CS0136), so the max-content, min-content
+    ;; and overflow cases cannot all call it `space` -- which is a rule about
+    ;; C# and not about the algorithm, and the names say which case they are
+    ;; in rather than pretending to be different quantities.
+    (if (< (+ ax bx) avail)
+      (let [^I32 xspace (- avail (+ ax bx))
+            ^I32 xtotal (+ ax bx)
+            ^I32 xshare (pb-share xspace ax xtotal)]
+        (cells-set out first (- (+ ax xshare) (pb-extra boxes first)))
+        (cells-set out second
+                   (- (+ bx (- xspace xshare)) (pb-extra boxes second)))
+        (return 0)))
+    (if (< (+ ao bo) avail)
+      (let [^I32 mspace (- avail (+ ao bo))
+            ^I32 mtotal (+ (- ax ao) (- bx bo))
+            ^I32 mshare (pb-share mspace (- ax ao) mtotal)]
+        (cells-set out first (- (+ ao mshare) (pb-extra boxes first)))
+        (cells-set out second
+                   (- (+ bo (- mspace mshare)) (pb-extra boxes second)))
+        (return 0)))
+    (let [^I32 ospace (- avail (+ ao bo))
+          ^I32 ototal (+ ao bo)
+          ^I32 oshare (pb-share ospace ao ototal)]
+      (cells-set out first (- (+ ao oshare) (pb-extra boxes first)))
+      (cells-set out second
+                 (- (+ bo (- ospace oshare)) (pb-extra boxes second)))))
+    (return 0)))
+
+(defn ^:pub ^I32 pb-resolve [^Cells boxes ^I32 avail ^:mut ^Cells out
+                             ^:mut ^Cells scratch]
+  (comment "The used inner widths of A, B and C, written into `out`.")
+  (comment "")
+  (comment "WHEN THE MIDDLE BOX IS GENERATED IT IS RESOLVED FIRST, against")
+  (comment "an imaginary box whose width is DOUBLE the larger of A and C --")
+  (comment "which is what keeps it centred: whatever the two sides take,")
+  (comment "they take it symmetrically as far as B is concerned. Then A and")
+  (comment "C each get half of what B left.")
+  (let [^:mut ^I32 i 0]
+    (cells-drop out 0)
+    (while (< i 3)
+      (do (cells-push out 0)
+          (set i (+ i 1)))))
+  (if (== (pb-generated boxes 1) 0)
+    (do (pb-two boxes 0 2 avail out)
+        (return 0)))
+  ;; the imaginary box: double the larger of A and C in every dimension
+  (let [^I32 amc (pb-min-content boxes 0)
+        ^I32 cmc (pb-min-content boxes 2)
+        ^I32 axc (pb-max-content boxes 0)
+        ^I32 cxc (pb-max-content boxes 2)
+        ^I32 ae (pb-extra boxes 0)
+        ^I32 ce (pb-extra boxes 2)]
+    (let [^:mut ^I32 mc amc
+          ^:mut ^I32 xc axc
+          ^:mut ^I32 ex ae]
+      (if (> cmc mc)
+        (set mc cmc))
+      (if (> cxc xc)
+        (set xc cxc))
+      (if (> ce ex)
+        (set ex ce))
+      (cells-drop scratch 0)
+      ;; row 0 is B as it is, row 1 is the imaginary AC
+      (let [^:mut ^I32 f 0]
+        (while (< f 7)
+          (do (cells-push scratch (cells-at boxes (+ 7 f)))
+              (set f (+ f 1)))))
+      (cells-push scratch 1)
+      (cells-push scratch (pb-auto))
+      (cells-push scratch (* mc 2))
+      (cells-push scratch (* xc 2))
+      (cells-push scratch (pb-auto))
+      (cells-push scratch (pb-auto))
+      (cells-push scratch (* ex 2))
+      (let [^:mut ^Cells pair scratch]
+        (cells-drop out 0)
+        (cells-push out 0)
+        (cells-push out 0)
+        (cells-push out 0)
+        (pb-two pair 0 1 avail out))))
+  ;; `out` now holds B's width at 0; move it and halve what is left
+  (let [^I32 bw (cells-at out 0)
+        ^I32 rest (- avail (pb-outer boxes 1 (cells-at out 0)))]
+    (cells-set out 1 bw)
+    (let [^I32 half (quot rest 2)]
+      (if (== (pb-width boxes 0) (pb-auto))
+        (cells-set out 0 (- half (pb-extra boxes 0)))
+        (cells-set out 0 (pb-width boxes 0)))
+      (if (== (pb-width boxes 2) (pb-auto))
+        (cells-set out 2 (- half (pb-extra boxes 2)))
+        (cells-set out 2 (pb-width boxes 2)))))
+  (return 0))
+
+(defn ^:pub ^I32 pb-position [^Cells boxes ^Cells used ^I32 avail ^I32 i]
+  (comment "Where the box's OUTER edge starts, §5.3.2.4: A is flush with the")
+  (comment "start edge, C with the end edge, and B is centred -- centred in")
+  (comment "the CONTAINING BLOCK rather than in what is left between A and")
+  (comment "C, which is the whole reason B was sized against an imaginary")
+  (comment "symmetric pair.")
+  (if (== (pb-generated boxes i) 0)
+    (return 0))
+  (if (== i 0)
+    (return 0))
+  (if (== i 2)
+    (return (- avail (pb-outer boxes 2 (cells-at used 2)))))
+  (return (quot (- avail (pb-outer boxes 1 (cells-at used 1))) 2)))
+
+;; ------------------------------------------------------------- the probe
+
+(defn ^:pub ^I32 probe [^:mut ^Cells boxes ^:mut ^Cells out
+                        ^:mut ^Cells scratch]
+  (comment "Through the identity gate: one edge resolved four ways -- two")
+  (comment "boxes, three boxes, a fixed middle and a middle alone -- which")
+  (comment "between them reach all three branches of the distribution and")
+  (comment "both halves of the centring.")
+  (let [^:mut ^I32 acc 691
+        ^:mut ^I32 round 0]
+    (while (< round 4)
+      (do (cells-drop boxes 0)
+          ;; A: generated, auto, min 100, max 200
+          (cells-push boxes 1) (cells-push boxes (pb-auto))
+          (cells-push boxes 100) (cells-push boxes 200)
+          (cells-push boxes (pb-auto)) (cells-push boxes (pb-auto))
+          (cells-push boxes 10)
+          ;; B: generated only in rounds 1 and 2, fixed in round 2
+          (cells-push boxes 1)
+          (if (== round 0)
+            (cells-push boxes 0)
+            (if (== round 2)
+              (cells-push boxes 400)
+              (cells-push boxes (pb-auto))))
+          (cells-push boxes 100) (cells-push boxes 300)
+          (cells-push boxes (pb-auto)) (cells-push boxes (pb-auto))
+          (cells-push boxes 20)
+          ;; C: generated except in round 3
+          (if (== round 3)
+            (cells-push boxes 0)
+            (cells-push boxes 1))
+          (cells-push boxes (pb-auto))
+          (cells-push boxes 200) (cells-push boxes 900)
+          (cells-push boxes (pb-auto)) (cells-push boxes (pb-auto))
+          (cells-push boxes 30)
+          (pb-resolve boxes 1000 out scratch)
+          (let [^:mut ^I32 i 0]
+            (while (< i 3)
+              (do (set acc (+ (* acc 31) (+ (cells-at out i) 1)))
+                  (set acc (+ (* acc 31)
+                              (+ (pb-outer boxes i (cells-at out i)) 1)))
+                  (set acc (+ (* acc 31)
+                              (+ (pb-position boxes out 1000 i) 1)))
+                  (set i (+ i 1)))))
+          (set round (+ round 1))))
+    (return acc)))
