@@ -1,0 +1,968 @@
+;; P2.21: CFF -- the other outline format.
+;;
+;; The Compact Font Format specification (Adobe TN 5176) and the Type 2
+;; Charstring Format (TN 5177). `nome.outline` reads `glyf`, which stores a
+;; glyph as points; this reads `CFF `, which stores a glyph as a PROGRAM.
+;;
+;; THE DIFFERENCE IS NOT COSMETIC. A `glyf` glyph is data and the only way
+;; to get it wrong is to read it wrong. A charstring is executed: it has an
+;; operand stack, it calls subroutines, it carries its glyph's ADVANCE WIDTH
+;; as an optional extra number in front of the first operator, and it says
+;; how many hints it has in a place that changes how many bytes the next
+;; operator occupies. Every one of those is a way for a reader to end up at
+;; the wrong byte and keep going.
+;;
+;; THE WIDTH IS THE TRAP. TN 5177 §3.1:
+;;
+;;   If the charstring has a width other than defaultWidthX, it must be
+;;   specified as the FIRST NUMBER in the charstring, and encoded as the
+;;   difference from nominalWidthX.
+;;
+;; There is no flag. The reader has to notice that the first stack-clearing
+;; operator has ONE MORE ARGUMENT THAN IT TAKES, and a reader that does not
+;; treats the width as a coordinate and draws every such glyph in the wrong
+;; place. The operators that can carry it are exactly the stack-clearing
+;; ones, which is why they are listed rather than inferred.
+;;
+;; AND THE HINT MASK IS SIZED BY WHAT CAME BEFORE IT. `hintmask` is followed
+;; by one bit per stem hint, rounded up to a byte -- so a reader that
+;; miscounted the stems reads the wrong number of mask bytes and resumes
+;; execution in the middle of a number. TN 5177 also says that `if hstem and
+;; vstem hints are both declared at the beginning of a charstring, and this
+;; sequence is followed directly by the hintmask or cntrmask operators, the
+;; vstem hint operator need not be included`, so the stem count has to
+;; account for hints that were never spelled.
+;;
+;; WHAT IS NOT HERE: `seac` (endchar with four arguments), which is
+;; deprecated and builds an accented glyph out of two StandardEncoding
+;; codes; the arithmetic and storage operators (`add`, `random`, `put`,
+;; `get` and the rest), which no font in this corpus uses and which would be
+;; an interpreter rather than a reader; and 16.16 fixed-point operands,
+;; which SPEC §7 has no room for. Each answers `cz-unsupported` rather than
+;; guessing.
+(ns nome.cff
+  (:require [nome.lang :refer [I32 Blob Cells]]
+            [nome.port :refer [blob-len blob-u8 blob-u16 blob-i16
+                               cells-len cells-at cells-push cells-drop
+                               cells-set]]
+            [nome.cmap :refer [table-offset]]
+            [kin.lang :refer [defn return let set while if comment do
+                              + - * < > <= >= == != quot rem bit-and]]))
+
+(defn ^:pub ^I32 cz-ok [] (return 0))
+(defn ^:pub ^I32 cz-no-cff []
+  (comment "No `CFF ` table. A TrueType font is the usual reason and is")
+  (comment "not an error in the font.")
+  (return 1))
+(defn ^:pub ^I32 cz-truncated []
+  (comment "A structure runs past the end of the table.")
+  (return 2))
+(defn ^:pub ^I32 cz-bad-glyph []
+  (comment "A glyph index the CharStrings INDEX does not reach.")
+  (return 3))
+(defn ^:pub ^I32 cz-unsupported []
+  (comment "An operator this reader does not run: `seac`, the arithmetic")
+  (comment "and storage operators, or a 16.16 operand.")
+  (return 4))
+(defn ^:pub ^I32 cz-overflow []
+  (comment "More than 48 operands on the stack, or subroutines nested more")
+  (comment "than ten deep -- both limits TN 5177 states outright, so a")
+  (comment "charstring that passes them is malformed rather than large.")
+  (return 5))
+(defn ^:pub ^I32 cz-bad-charstring []
+  (comment "An operator where an operand belongs, or the program running")
+  (comment "off its own end without an `endchar`.")
+  (return 6))
+
+(defn ^:pub ^I32 cz-max-stack [] (return 48))
+(defn ^:pub ^I32 cz-max-depth [] (return 10))
+(defn ^:pub ^I32 cz-tag-cff []
+  (comment "`CFF ` -- with the trailing space, which is part of the tag.")
+  (return 1128678944))
+
+;; ------------------------------------------------------------- the bytes
+
+(defn ^I32 cz-u8 [^Blob b ^I32 at]
+  (if (< at 0)
+    (return 0))
+  (if (>= at (blob-len b))
+    (return 0))
+  (return (blob-u8 b at)))
+
+(defn ^I32 cz-u16 [^Blob b ^I32 at]
+  (return (+ (* (cz-u8 b at) 256) (cz-u8 b (+ at 1)))))
+
+(defn ^I32 cz-i16 [^Blob b ^I32 at]
+  (let [^I32 v (cz-u16 b at)]
+    (if (>= v 32768)
+      (return (- v 65536)))
+    (return v)))
+
+(defn ^I32 cz-fits [^Blob b ^I32 at ^I32 n]
+  (if (< at 0)
+    (return 0))
+  (if (> (+ at n) (blob-len b))
+    (return 0))
+  (return 1))
+
+(defn ^I32 cz-offset [^Blob b ^I32 at ^I32 size]
+  (comment "An offset of one, two, three or four bytes, big-endian, which")
+  (comment "is what an INDEX's `offSize` selects between.")
+  (if (== size 1)
+    (return (cz-u8 b at)))
+  (if (== size 2)
+    (return (cz-u16 b at)))
+  (if (== size 3)
+    (return (+ (* (cz-u8 b at) 65536) (cz-u16 b (+ at 1)))))
+  (return (+ (* (cz-u16 b at) 65536) (cz-u16 b (+ at 2)))))
+
+;; ------------------------------------------------------------ an INDEX
+;;
+;; Every list in a CFF is an INDEX: a count, the width of an offset, one
+;; more offset than there are elements, and then the data. THE OFFSETS ARE
+;; ONE-BASED -- the first is always 1 and points at the first byte of the
+;; data -- so the data begins one byte before it appears to, and a reader
+;; that forgets reads every element shifted by one.
+;;
+;; AN EMPTY INDEX IS TWO BYTES and has no offSize at all, which is the one
+;; case where the fixed-size header is not fixed.
+
+(defn ^:pub ^I32 cz-index-count [^Blob b ^I32 at]
+  (return (cz-u16 b at)))
+
+(defn ^:pub ^I32 cz-index-end [^Blob b ^I32 at]
+  (comment "One past the last byte of the whole INDEX, so the next")
+  (comment "structure can be found without being told where it is.")
+  (let [^I32 n (cz-index-count b at)]
+    (if (== n 0)
+      (return (+ at 2)))
+    (let [^I32 size (cz-u8 b (+ at 2))
+          ^I32 base (+ (+ at 3) (* (+ n 1) size))]
+      (return (+ (- base 1) (cz-offset b (+ (+ at 3) (* n size)) size))))))
+
+(defn ^:pub ^I32 cz-index-at [^Blob b ^I32 at ^I32 i]
+  (comment "Where element i begins.")
+  (let [^I32 n (cz-index-count b at)]
+    (if (< i 0)
+      (return -1))
+    (if (>= i n)
+      (return -1))
+    (let [^I32 size (cz-u8 b (+ at 2))
+          ^I32 base (+ (+ at 3) (* (+ n 1) size))]
+      (return (+ (- base 1)
+                 (cz-offset b (+ (+ at 3) (* i size)) size))))))
+
+(defn ^:pub ^I32 cz-index-size [^Blob b ^I32 at ^I32 i]
+  (let [^I32 from (cz-index-at b at i)
+        ^I32 to (cz-index-at b at (+ i 1))]
+    (if (< from 0)
+      (return -1))
+    (if (< to 0)
+      (return (- (cz-index-end b at) from)))
+    (return (- to from))))
+
+;; -------------------------------------------------------------- a DICT
+;;
+;; A DICT is operands then an operator, over and over. An operator is one
+;; byte, or the byte 12 and another; an operand is a number in the same
+;; encoding the charstrings use, minus the 16.16 form.
+
+(defn ^I32 cz-dict-num [^Blob b ^I32 p]
+  (comment "The value of the operand at p. The caller advances.")
+  (let [^I32 v (cz-u8 b p)]
+    (comment "A REAL IS NOT AN INTEGER AND ANSWERS ZERO. §4 gives DICTs a")
+    (comment "binary-coded-decimal form for `FontMatrix` and the like;")
+    (comment "nothing this module reads out of a DICT is ever a real, and")
+    (comment "an operand that is one has no i32 to be. Zero is chosen over")
+    (comment "a rounding because rounding would make a wrong answer look")
+    (comment "like a right one.")
+    (if (== v 30)
+      (return 0))
+    (if (== v 28)
+      (return (cz-i16 b (+ p 1))))
+    (if (== v 29)
+      (return (+ (* (cz-i16 b (+ p 1)) 65536) (cz-u16 b (+ p 3)))))
+    (if (< v 247)
+      (return (- v 139)))
+    (if (< v 251)
+      (return (+ (* (- v 247) 256) (+ (cz-u8 b (+ p 1)) 108))))
+    (return (- (- 0 (* (- v 251) 256)) (+ (cz-u8 b (+ p 1)) 108)))))
+
+(defn ^I32 cz-dict-step [^Blob b ^I32 p]
+  (comment "How many bytes the operand at p occupies. A real number (30)")
+  (comment "is binary-coded decimal terminated by a nibble of 15 and is")
+  (comment "stepped over rather than read: no value this module wants is")
+  (comment "ever a real.")
+  (let [^I32 v (cz-u8 b p)]
+    (if (== v 28)
+      (return 3))
+    (if (== v 29)
+      (return 5))
+    (if (== v 30)
+      (do (let [^:mut ^I32 q (+ p 1)]
+            (while (< q (blob-len b))
+              (do (let [^I32 byte-pair (cz-u8 b q)]
+                    (if (== (quot byte-pair 16) 15)
+                      (return (+ (- q p) 1)))
+                    (if (== (rem byte-pair 16) 15)
+                      (return (+ (- q p) 1))))
+                  (set q (+ q 1))))
+            (return (- (blob-len b) p)))))
+    (if (< v 32)
+      (return 1))
+    (if (< v 247)
+      (return 1))
+    (if (< v 255)
+      (return 2))
+    (return 5)))
+
+(defn ^:pub ^I32 cz-dict-get [^Blob b ^I32 from ^I32 to ^I32 op ^I32 op2
+                              ^I32 which]
+  (comment "The `which`th operand of the entry whose operator is `op` (or")
+  (comment "12 followed by `op2`), or -1 for absent. -1 is not a possible")
+  (comment "offset or size, and every caller that could legitimately see a")
+  (comment "negative number asks for it another way.")
+  (let [^:mut ^I32 p from
+        ^:mut ^I32 first 0
+        ^:mut ^I32 count 0]
+    (set first p)
+    (while (< p to)
+      (do (let [^I32 v (cz-u8 b p)]
+            (if (>= v 32)
+              (do (set count (+ count 1))
+                  (set p (+ p (cz-dict-step b p))))
+              (if (== v 28)
+                (do (set count (+ count 1))
+                    (set p (+ p 3)))
+                (if (== v 29)
+                  (do (set count (+ count 1))
+                      (set p (+ p 5)))
+                  (if (== v 30)
+                    (do (set count (+ count 1))
+                        (set p (+ p (cz-dict-step b p))))
+                    (do (comment "An operator: is it the one?")
+                        (let [^:mut ^I32 hit 0]
+                          (if (== v 12)
+                            (do (if (== op 12)
+                                  (if (== (cz-u8 b (+ p 1)) op2)
+                                    (set hit 1)))
+                                (set p (+ p 2)))
+                            (do (if (== v op)
+                                  (set hit 1))
+                                (set p (+ p 1))))
+                          (if (== hit 1)
+                            (do (let [^:mut ^I32 q first
+                                      ^:mut ^I32 k 0]
+                                  (while (< k which)
+                                    (do (set q (+ q (cz-dict-step b q)))
+                                        (set k (+ k 1))))
+                                  (if (>= which count)
+                                    (return -1))
+                                  (return (cz-dict-num b q)))))
+                          (set first p)
+                          (set count 0))))))))))
+    (return -1)))
+
+;; ------------------------------------------------------------ the font
+;;
+;; `cz-open` finds everything a charstring needs and puts it in one arena,
+;; because finding it again per glyph would be the same walk repeated and a
+;; second chance to disagree with the first.
+;;
+;;   0 the CharStrings INDEX     3 the local Subrs INDEX, or -1
+;;   1 the global Subrs INDEX    4 nominalWidthX
+;;   2 the number of glyphs      5 defaultWidthX
+
+(defn ^:pub ^I32 cz-charstrings [^Cells st] (return (cells-at st 0)))
+(defn ^:pub ^I32 cz-gsubrs [^Cells st] (return (cells-at st 1)))
+(defn ^:pub ^I32 cz-glyphs [^Cells st] (return (cells-at st 2)))
+(defn ^:pub ^I32 cz-lsubrs [^Cells st] (return (cells-at st 3)))
+(defn ^:pub ^I32 cz-nominal-width [^Cells st] (return (cells-at st 4)))
+(defn ^:pub ^I32 cz-default-width [^Cells st] (return (cells-at st 5)))
+
+(defn ^:pub ^I32 cz-open [^Blob b ^:mut ^Cells st]
+  (comment "TN 5176 §2: the header, then the Name INDEX, the Top DICT")
+  (comment "INDEX, the String INDEX and the Global Subr INDEX, each one")
+  (comment "found by stepping over the one before it. Only the header")
+  (comment "says where anything is, and it only says where IT ends.")
+  (cells-drop st 0)
+  (cells-push st -1) (cells-push st -1) (cells-push st 0)
+  (cells-push st -1) (cells-push st 0) (cells-push st 0)
+  (if (< (blob-len b) 12)
+    (return (cz-no-cff)))
+  (let [^I32 n (blob-u16 b 4)]
+    (if (> (+ 12 (* n 16)) (blob-len b))
+      (return (cz-no-cff))))
+  (let [^I32 cff (table-offset b (cz-tag-cff))]
+    (if (< cff 0)
+      (return (cz-no-cff)))
+    (if (== (cz-fits b cff 4) 0)
+      (return (cz-truncated)))
+    (let [^I32 hdr (cz-u8 b (+ cff 2))
+          ^I32 names (+ cff (cz-u8 b (+ cff 2)))]
+      (if (< hdr 4)
+        (return (cz-truncated)))
+      (let [^I32 tops (cz-index-end b names)
+            ^I32 strings (cz-index-end b tops)
+            ^I32 gsubrs (cz-index-end b strings)]
+        (if (== (cz-fits b gsubrs 2) 0)
+          (return (cz-truncated)))
+        (if (< (cz-index-count b tops) 1)
+          (return (cz-truncated)))
+        (let [^I32 top (cz-index-at b tops 0)
+              ^I32 topend (+ top (cz-index-size b tops 0))]
+          (if (== (cz-fits b topend 0) 0)
+            (return (cz-truncated)))
+          (comment "CharStrings is operator 17 and its operand is an")
+          (comment "offset from the start of the CFF table, not from the")
+          (comment "start of the font -- every offset in a CFF is.")
+          (let [^I32 cs (cz-dict-get b top topend 17 0 0)]
+            (if (< cs 0)
+              (return (cz-truncated)))
+            (cells-set st 0 (+ cff cs))
+            (cells-set st 1 gsubrs)
+            (cells-set st 2 (cz-index-count b (+ cff cs))))
+          (comment "Private is operator 18 and carries TWO operands, the")
+          (comment "size first and the offset second -- in that order,")
+          (comment "which is the opposite of how a reader expects to be")
+          (comment "told about a block. The local Subrs offset inside it")
+          (comment "is relative to the PRIVATE DICT and not to the table.")
+          (let [^I32 psize (cz-dict-get b top topend 18 0 0)
+                ^I32 poff (cz-dict-get b top topend 18 0 1)]
+            (if (>= poff 0)
+              (do (let [^I32 pfrom (+ cff poff)
+                        ^I32 pto (+ (+ cff poff) psize)]
+                    (if (== (cz-fits b pfrom psize) 0)
+                      (return (cz-truncated)))
+                    (let [^I32 nom (cz-dict-get b pfrom pto 21 0 0)
+                          ^I32 def (cz-dict-get b pfrom pto 20 0 0)
+                          ^I32 subrs (cz-dict-get b pfrom pto 19 0 0)]
+                      (if (>= nom 0)
+                        (cells-set st 4 nom))
+                      (if (>= def 0)
+                        (cells-set st 5 def))
+                      (if (>= subrs 0)
+                        (cells-set st 3 (+ pfrom subrs))))))))))))
+  (return (cz-ok)))
+
+(defn ^:pub ^I32 cz-bias [^I32 n]
+  (comment "TN 5177 §4.7: a subroutine number is biased so that small")
+  (comment "numbers reach the middle of the INDEX, where the most-used")
+  (comment "subroutines are put.")
+  (if (< n 1240)
+    (return 107))
+  (if (< n 33900)
+    (return 1131))
+  (return 32768))
+
+;; ------------------------------------------------------- the charstring
+;;
+;; A glyph comes out as SEGMENTS, seven cells each: an operation and three
+;; points. `cz-move` and `cz-line` use only the last point and leave the
+;; other four zero, which wastes two thirds of a line's row and buys one
+;; indexable record shape -- the alternative is a variable-width stream
+;; that every reader has to walk from the beginning to find anything in.
+;;
+;; EVERY NUMBER IN A CHARSTRING IS A DELTA. The current point starts at the
+;; origin and each operator moves it; `cur` carries it because a kin
+;; function returns one number and this is two.
+
+(defn ^:pub ^I32 cz-move-op [] (return 1))
+(defn ^:pub ^I32 cz-line-op [] (return 2))
+(defn ^:pub ^I32 cz-curve-op [] (return 3))
+(defn ^:pub ^I32 cz-seg-size [] (return 7))
+
+(defn ^I32 cz-emit [^:mut ^Cells segs ^I32 op ^I32 x1 ^I32 y1 ^I32 x2
+                    ^I32 y2 ^I32 x ^I32 y]
+  (cells-push segs op)
+  (cells-push segs x1) (cells-push segs y1)
+  (cells-push segs x2) (cells-push segs y2)
+  (cells-push segs x) (cells-push segs y)
+  (return 0))
+
+(defn ^I32 cz-move [^:mut ^Cells segs ^:mut ^Cells cur ^I32 dx ^I32 dy]
+  (cells-set cur 0 (+ (cells-at cur 0) dx))
+  (cells-set cur 1 (+ (cells-at cur 1) dy))
+  (cz-emit segs (cz-move-op) 0 0 0 0 (cells-at cur 0) (cells-at cur 1))
+  (return 0))
+
+(defn ^I32 cz-line [^:mut ^Cells segs ^:mut ^Cells cur ^I32 dx ^I32 dy]
+  (cells-set cur 0 (+ (cells-at cur 0) dx))
+  (cells-set cur 1 (+ (cells-at cur 1) dy))
+  (cz-emit segs (cz-line-op) 0 0 0 0 (cells-at cur 0) (cells-at cur 1))
+  (return 0))
+
+(defn ^I32 cz-curve [^:mut ^Cells segs ^:mut ^Cells cur ^I32 dxa ^I32 dya
+                     ^I32 dxb ^I32 dyb ^I32 dxc ^I32 dyc]
+  (comment "Three deltas, each from the point the last one reached --")
+  (comment "which is what makes a charstring unreadable backwards and is")
+  (comment "also what makes it small.")
+  (let [^I32 x1 (+ (cells-at cur 0) dxa)
+        ^I32 y1 (+ (cells-at cur 1) dya)]
+    (let [^I32 x2 (+ x1 dxb)
+          ^I32 y2 (+ y1 dyb)]
+      (let [^I32 x3 (+ x2 dxc)
+            ^I32 y3 (+ y2 dyc)]
+        (cells-set cur 0 x3)
+        (cells-set cur 1 y3)
+        (cz-emit segs (cz-curve-op) x1 y1 x2 y2 x3 y3))))
+  (return 0))
+
+(defn ^I32 cz-arg [^Cells stack ^I32 i]
+  (if (< i 0)
+    (return 0))
+  (if (>= i (cells-len stack))
+    (return 0))
+  (return (cells-at stack i)))
+
+(defn ^I32 cz-alt-lines [^:mut ^Cells segs ^:mut ^Cells cur ^Cells stack
+                         ^I32 base ^I32 horiz]
+  (comment "§4.2's alternating lines. `hlineto` with one argument is a")
+  (comment "horizontal line; with more, the direction alternates, and")
+  (comment "`vlineto` is the same list started the other way. Written as")
+  (comment "one loop with a flag rather than two loops, because two loops")
+  (comment "is two places for the alternation to be wrong.")
+  (let [^I32 n (cells-len stack)
+        ^:mut ^I32 i base
+        ^:mut ^I32 h horiz]
+    (while (< i n)
+      (do (if (== h 1)
+            (cz-line segs cur (cz-arg stack i) 0)
+            (cz-line segs cur 0 (cz-arg stack i)))
+          (if (== h 1)
+            (set h 0)
+            (set h 1))
+          (set i (+ i 1)))))
+  (return 0))
+
+(defn ^I32 cz-alt-curves [^:mut ^Cells segs ^:mut ^Cells cur ^Cells stack
+                          ^I32 base ^I32 horiz]
+  (comment "§4.3's alternating curves -- `hvcurveto` and `vhcurveto`. Each")
+  (comment "group is four numbers and the tangents at its ends are")
+  (comment "horizontal and vertical in turn; THE LAST GROUP MAY HAVE A")
+  (comment "FIFTH, which is the one coordinate the alternation would")
+  (comment "otherwise force to zero. A reader that dropped it would put")
+  (comment "the last point of the last curve on the wrong axis, which is")
+  (comment "a rounding-sized error in most glyphs and a visible one in a")
+  (comment "few.")
+  (let [^I32 n (cells-len stack)
+        ^:mut ^I32 i base
+        ^:mut ^I32 h horiz]
+    (while (<= (+ i 4) n)
+      (do (let [^I32 a (cz-arg stack i)
+                ^I32 bb (cz-arg stack (+ i 1))
+                ^I32 c (cz-arg stack (+ i 2))
+                ^I32 d (cz-arg stack (+ i 3))
+                ^:mut ^I32 last 0]
+            (if (== (+ i 5) n)
+              (set last (cz-arg stack (+ i 4))))
+            (if (== h 1)
+              (cz-curve segs cur a 0 bb c last d)
+              (cz-curve segs cur 0 a bb c d last)))
+          (if (== h 1)
+            (set h 0)
+            (set h 1))
+          (set i (+ i 4)))))
+  (return 0))
+
+(defn ^I32 cz-hh-curves [^:mut ^Cells segs ^:mut ^Cells cur ^Cells stack
+                         ^I32 base]
+  (comment "`dy1? {dxa dxb dyb dxc}+ hhcurveto` -- the leading odd number")
+  (comment "belongs to the FIRST curve only, which is the shape the")
+  (comment "width rule also has and is the reason both are spelled out.")
+  (let [^I32 n (cells-len stack)
+        ^:mut ^I32 i base
+        ^:mut ^I32 lead 0]
+    (if (== (rem (- n base) 4) 1)
+      (do (set lead (cz-arg stack i))
+          (set i (+ i 1))))
+    (while (<= (+ i 4) n)
+      (do (cz-curve segs cur (cz-arg stack i) lead
+                    (cz-arg stack (+ i 1)) (cz-arg stack (+ i 2))
+                    (cz-arg stack (+ i 3)) 0)
+          (set lead 0)
+          (set i (+ i 4)))))
+  (return 0))
+
+(defn ^I32 cz-vv-curves [^:mut ^Cells segs ^:mut ^Cells cur ^Cells stack
+                         ^I32 base]
+  (comment "`dx1? {dya dxb dyb dyc}+ vvcurveto`.")
+  (let [^I32 n (cells-len stack)
+        ^:mut ^I32 i base
+        ^:mut ^I32 lead 0]
+    (if (== (rem (- n base) 4) 1)
+      (do (set lead (cz-arg stack i))
+          (set i (+ i 1))))
+    (while (<= (+ i 4) n)
+      (do (cz-curve segs cur lead (cz-arg stack i)
+                    (cz-arg stack (+ i 1)) (cz-arg stack (+ i 2))
+                    0 (cz-arg stack (+ i 3)))
+          (set lead 0)
+          (set i (+ i 4)))))
+  (return 0))
+
+(defn ^I32 cz-abs [^I32 v]
+  (if (< v 0)
+    (return (- 0 v)))
+  (return v))
+
+(defn ^I32 cz-flex [^:mut ^Cells segs ^:mut ^Cells cur ^Cells stack
+                    ^I32 which]
+  (comment "§4.4's four flex operators, which draw TWO curves that between")
+  (comment "them replace a nearly-straight line. They exist so a hinting")
+  (comment "engine can flatten a shallow curve at small sizes, and they")
+  (comment "are written four ways because most of the numbers in the")
+  (comment "general form are zero: `hflex` says seven numbers where")
+  (comment "`flex` says thirteen, and the six it leaves out are not")
+  (comment "defaults -- they are CONSTRAINTS. The second curve of an")
+  (comment "`hflex` ends at the y the first one started from, and that y")
+  (comment "is not in the operands anywhere.")
+  (let [^I32 n (cells-len stack)]
+    (if (== which 35)
+      (do (if (< n 13)
+            (return (cz-bad-charstring)))
+          (cz-curve segs cur (cz-arg stack 0) (cz-arg stack 1)
+                    (cz-arg stack 2) (cz-arg stack 3)
+                    (cz-arg stack 4) (cz-arg stack 5))
+          (cz-curve segs cur (cz-arg stack 6) (cz-arg stack 7)
+                    (cz-arg stack 8) (cz-arg stack 9)
+                    (cz-arg stack 10) (cz-arg stack 11))
+          (return (cz-ok))))
+    (if (== which 34)
+      (do (if (< n 7)
+            (return (cz-bad-charstring)))
+          (cz-curve segs cur (cz-arg stack 0) 0
+                    (cz-arg stack 1) (cz-arg stack 2)
+                    (cz-arg stack 3) 0)
+          (cz-curve segs cur (cz-arg stack 4) 0
+                    (cz-arg stack 5) (- 0 (cz-arg stack 2))
+                    (cz-arg stack 6) 0)
+          (return (cz-ok))))
+    (if (== which 36)
+      (do (if (< n 9)
+            (return (cz-bad-charstring)))
+          (cz-curve segs cur (cz-arg stack 0) (cz-arg stack 1)
+                    (cz-arg stack 2) (cz-arg stack 3)
+                    (cz-arg stack 4) 0)
+          (cz-curve segs cur (cz-arg stack 5) 0
+                    (cz-arg stack 6) (cz-arg stack 7)
+                    (cz-arg stack 8)
+                    (- 0 (+ (+ (cz-arg stack 1) (cz-arg stack 3))
+                            (cz-arg stack 7))))
+          (return (cz-ok))))
+    (if (== which 37)
+      (do (if (< n 11)
+            (return (cz-bad-charstring)))
+          (comment "`flex1` gives five of the six final deltas and says")
+          (comment "the sixth by arithmetic: the curve ENDS WHERE IT")
+          (comment "STARTED on whichever axis moved less, which is the")
+          (comment "definition of a flex and is why only one number is")
+          (comment "needed.")
+          (let [^I32 dx (+ (+ (+ (+ (cz-arg stack 0) (cz-arg stack 2))
+                                 (cz-arg stack 4)) (cz-arg stack 6))
+                           (cz-arg stack 8))
+                ^I32 dy (+ (+ (+ (+ (cz-arg stack 1) (cz-arg stack 3))
+                                 (cz-arg stack 5)) (cz-arg stack 7))
+                           (cz-arg stack 9))]
+            (cz-curve segs cur (cz-arg stack 0) (cz-arg stack 1)
+                      (cz-arg stack 2) (cz-arg stack 3)
+                      (cz-arg stack 4) (cz-arg stack 5))
+            (if (> (cz-abs dx) (cz-abs dy))
+              (cz-curve segs cur (cz-arg stack 6) (cz-arg stack 7)
+                        (cz-arg stack 8) (cz-arg stack 9)
+                        (cz-arg stack 10) (- 0 dy))
+              (cz-curve segs cur (cz-arg stack 6) (cz-arg stack 7)
+                        (cz-arg stack 8) (cz-arg stack 9)
+                        (- 0 dx) (cz-arg stack 10))))
+          (return (cz-ok)))))
+  (return (cz-unsupported)))
+
+(defn ^:pub ^I32 cz-glyph [^Blob b ^Cells st ^I32 g ^:mut ^Cells segs
+                           ^:mut ^Cells stack ^:mut ^Cells calls
+                           ^:mut ^Cells cur]
+  (comment "One glyph's path. The interpreter is a loop with an explicit")
+  (comment "call stack rather than recursion, because `return` resumes in")
+  (comment "the middle of the caller and a recursive reader would have to")
+  (comment "hand back where it got to.")
+  (cells-drop segs 0)
+  (cells-drop stack 0)
+  (cells-drop calls 0)
+  (cells-drop cur 0)
+  (cells-push cur 0)
+  (cells-push cur 0)
+  (let [^I32 cs (cz-charstrings st)]
+    (if (< cs 0)
+      (return (cz-no-cff)))
+    (comment "ONE TEST WHERE THE ROOT AND EVERY PATH PASS THROUGH IT.")
+    (comment "`cz-index-at` already answers -1 for an element the INDEX")
+    (comment "does not have, above or below, so a separate test against")
+    (comment "the glyph count and another against zero would be three")
+    (comment "tests any one of which could be deleted without a failure")
+    (comment "(D374).")
+    (let [^:mut ^I32 p (cz-index-at b cs g)
+          ^:mut ^I32 end 0
+          ^:mut ^I32 nstems 0
+          ^:mut ^I32 width (cz-default-width st)
+          ^:mut ^I32 wdone 0
+          ^:mut ^I32 going 1]
+      (if (< p 0)
+        (return (cz-bad-glyph)))
+      (set end (+ p (cz-index-size b cs g)))
+      (if (== (cz-fits b p (- end p)) 0)
+        (return (cz-truncated)))
+      (while (== going 1)
+        (do (if (>= p end)
+              (do (comment "The program ran out. A subroutine ending")
+                  (comment "without `return` is legal -- TN 5177 says the")
+                  (comment "last operator may be dropped -- so falling off")
+                  (comment "a frame pops it; falling off the outermost one")
+                  (comment "is a charstring with no `endchar`.")
+                  (if (== (cells-len calls) 0)
+                    (return (cz-bad-charstring)))
+                  (set p (cells-at calls (- (cells-len calls) 2)))
+                  (set end (cells-at calls (- (cells-len calls) 1)))
+                  (cells-drop calls (- (cells-len calls) 2)))
+              (do (let [^I32 v (cz-u8 b p)]
+                    (if (>= v 32)
+                      (do (comment "An operand.")
+                          (if (>= (cells-len stack) (cz-max-stack))
+                            (return (cz-overflow)))
+                          (if (< v 247)
+                            (do (cells-push stack (- v 139))
+                                (set p (+ p 1)))
+                            (if (< v 251)
+                              (do (cells-push stack
+                                              (+ (* (- v 247) 256)
+                                                 (+ (cz-u8 b (+ p 1)) 108)))
+                                  (set p (+ p 2)))
+                              (if (< v 255)
+                                (do (cells-push stack
+                                                (- (- 0 (* (- v 251) 256))
+                                                   (+ (cz-u8 b (+ p 1))
+                                                      108)))
+                                    (set p (+ p 2)))
+                                (return (cz-unsupported))))))
+                      (if (== v 28)
+                        (do (if (>= (cells-len stack) (cz-max-stack))
+                              (return (cz-overflow)))
+                            (cells-push stack (cz-i16 b (+ p 1)))
+                            (set p (+ p 3)))
+                        (do (comment "An operator.")
+                            (set p (+ p 1))
+                            (let [^I32 n (cells-len stack)]
+                              (comment "THE WIDTH IS DECIDED ONCE, HERE, and")
+                              (comment "by counting. TN 5177 §3.1: `if the")
+                              (comment "charstring has a width other than")
+                              (comment "defaultWidthX, it must be specified")
+                              (comment "as the first number in the")
+                              (comment "charstring, and encoded as the")
+                              (comment "difference from nominalWidthX`.")
+                              (comment "There is no flag -- the only sign")
+                              (comment "is that the FIRST stack-clearing")
+                              (comment "operator has one argument more")
+                              (comment "than it takes, and only the first,")
+                              (comment "which is why this is settled before")
+                              (comment "any operator runs rather than in")
+                              (comment "ten places after.")
+                              (if (== wdone 0)
+                                (do (let [^:mut ^I32 extra -1]
+                                      (if (== v 21) (set extra (- n 2)))
+                                      (if (== v 22) (set extra (- n 1)))
+                                      (if (== v 4) (set extra (- n 1)))
+                                      (if (== v 14) (set extra (rem n 2)))
+                                      (if (== v 1) (set extra (rem n 2)))
+                                      (if (== v 3) (set extra (rem n 2)))
+                                      (if (== v 18) (set extra (rem n 2)))
+                                      (if (== v 23) (set extra (rem n 2)))
+                                      (if (== v 19) (set extra (rem n 2)))
+                                      (if (== v 20) (set extra (rem n 2)))
+                                      (if (>= extra 0)
+                                        (do (if (> extra 0)
+                                              (set width
+                                                   (+ (cz-nominal-width st)
+                                                      (cz-arg stack 0))))
+                                            (set wdone 1))))))
+                              (comment "A stem operator takes an EVEN number")
+                              (comment "of arguments, so an odd count means")
+                              (comment "the first one is the width. The")
+                              (comment "same rule reaches `hintmask` and")
+                              (comment "`cntrmask` below, which is why the")
+                              (comment "width is taken before the stems are")
+                              (comment "counted rather than after.")
+                              (if (== v 1)
+                                (do (set nstems (+ nstems (quot n 2)))
+                                    (cells-drop stack 0)))
+                              (if (== v 3)
+                                (do (set nstems (+ nstems (quot n 2)))
+                                    (cells-drop stack 0)))
+                              (if (== v 18)
+                                (do (set nstems (+ nstems (quot n 2)))
+                                    (cells-drop stack 0)))
+                              (if (== v 23)
+                                (do (set nstems (+ nstems (quot n 2)))
+                                    (cells-drop stack 0)))
+                              (if (== v 19)
+                                (do (comment "`If hstem and vstem hints are")
+                                    (comment "both declared at the")
+                                    (comment "beginning of a charstring,")
+                                    (comment "and this sequence is followed")
+                                    (comment "directly by the hintmask or")
+                                    (comment "cntrmask operators, the vstem")
+                                    (comment "hint operator need not be")
+                                    (comment "included` -- so the operands")
+                                    (comment "still on the stack are stems")
+                                    (comment "nobody declared.")
+                                    (set nstems (+ nstems (quot n 2)))
+                                    (cells-drop stack 0)
+                                    (set p (+ p (quot (+ nstems 7) 8)))))
+                              (if (== v 20)
+                                (do (set nstems (+ nstems (quot n 2)))
+                                    (cells-drop stack 0)
+                                    (set p (+ p (quot (+ nstems 7) 8)))))
+                              (if (== v 21)
+                                (do (cz-move segs cur
+                                             (cz-arg stack (- n 2))
+                                             (cz-arg stack (- n 1)))
+                                    (cells-drop stack 0)))
+                              (if (== v 22)
+                                (do (cz-move segs cur
+                                             (cz-arg stack (- n 1)) 0)
+                                    (cells-drop stack 0)))
+                              (if (== v 4)
+                                (do (cz-move segs cur 0
+                                             (cz-arg stack (- n 1)))
+                                    (cells-drop stack 0)))
+                              (if (== v 5)
+                                (do (let [^:mut ^I32 i 0]
+                                      (while (<= (+ i 2) n)
+                                        (do (cz-line segs cur
+                                                     (cz-arg stack i)
+                                                     (cz-arg stack (+ i 1)))
+                                            (set i (+ i 2)))))
+                                    (cells-drop stack 0)))
+                              (if (== v 6)
+                                (do (cz-alt-lines segs cur stack 0 1)
+                                    (cells-drop stack 0)))
+                              (if (== v 7)
+                                (do (cz-alt-lines segs cur stack 0 0)
+                                    (cells-drop stack 0)))
+                              (if (== v 8)
+                                (do (let [^:mut ^I32 i 0]
+                                      (while (<= (+ i 6) n)
+                                        (do (cz-curve segs cur
+                                                      (cz-arg stack i)
+                                                      (cz-arg stack (+ i 1))
+                                                      (cz-arg stack (+ i 2))
+                                                      (cz-arg stack (+ i 3))
+                                                      (cz-arg stack (+ i 4))
+                                                      (cz-arg stack (+ i 5)))
+                                            (set i (+ i 6)))))
+                                    (cells-drop stack 0)))
+                              (if (== v 24)
+                                (do (comment "`{dxa dya dxb dyb dxc dyc}+")
+                                    (comment "dxd dyd rcurveline` -- curves")
+                                    (comment "and then exactly one line.")
+                                    (let [^:mut ^I32 i 0]
+                                      (while (<= (+ i 8) n)
+                                        (do (cz-curve segs cur
+                                                      (cz-arg stack i)
+                                                      (cz-arg stack (+ i 1))
+                                                      (cz-arg stack (+ i 2))
+                                                      (cz-arg stack (+ i 3))
+                                                      (cz-arg stack (+ i 4))
+                                                      (cz-arg stack (+ i 5)))
+                                            (set i (+ i 6))))
+                                      (cz-line segs cur (cz-arg stack i)
+                                               (cz-arg stack (+ i 1))))
+                                    (cells-drop stack 0)))
+                              (if (== v 25)
+                                (do (comment "`{dxa dya}+ dxb dyb dxc dyc")
+                                    (comment "dxd dyd rlinecurve` -- lines")
+                                    (comment "and then exactly one curve.")
+                                    (let [^:mut ^I32 i 0]
+                                      (while (<= (+ i 8) n)
+                                        (do (cz-line segs cur
+                                                     (cz-arg stack i)
+                                                     (cz-arg stack (+ i 1)))
+                                            (set i (+ i 2))))
+                                      (cz-curve segs cur
+                                                (cz-arg stack i)
+                                                (cz-arg stack (+ i 1))
+                                                (cz-arg stack (+ i 2))
+                                                (cz-arg stack (+ i 3))
+                                                (cz-arg stack (+ i 4))
+                                                (cz-arg stack (+ i 5))))
+                                    (cells-drop stack 0)))
+                              (if (== v 26)
+                                (do (cz-vv-curves segs cur stack 0)
+                                    (cells-drop stack 0)))
+                              (if (== v 27)
+                                (do (cz-hh-curves segs cur stack 0)
+                                    (cells-drop stack 0)))
+                              (if (== v 30)
+                                (do (cz-alt-curves segs cur stack 0 0)
+                                    (cells-drop stack 0)))
+                              (if (== v 31)
+                                (do (cz-alt-curves segs cur stack 0 1)
+                                    (cells-drop stack 0)))
+                              (if (== v 10)
+                                (do (if (< n 1)
+                                      (return (cz-bad-charstring)))
+                                    (if (>= (cells-len calls)
+                                            (* (cz-max-depth) 2))
+                                      (return (cz-overflow)))
+                                    (let [^I32 subrs (cz-lsubrs st)]
+                                      (if (< subrs 0)
+                                        (return (cz-bad-charstring)))
+                                      (let [^I32 want
+                                            (+ (cz-arg stack (- n 1))
+                                               (cz-bias
+                                                (cz-index-count b subrs)))
+                                            ^I32 to (cz-index-at b subrs
+                                                                 (+ want 0))]
+                                        (if (< to 0)
+                                          (return (cz-bad-charstring)))
+                                        (cells-drop stack (- n 1))
+                                        (cells-push calls p)
+                                        (cells-push calls end)
+                                        (set p to)
+                                        (set end
+                                             (+ to (cz-index-size b subrs
+                                                                  want)))))))
+                              (if (== v 29)
+                                (do (if (< n 1)
+                                      (return (cz-bad-charstring)))
+                                    (if (>= (cells-len calls)
+                                            (* (cz-max-depth) 2))
+                                      (return (cz-overflow)))
+                                    (let [^I32 gs (cz-gsubrs st)]
+                                      (let [^I32 want
+                                            (+ (cz-arg stack (- n 1))
+                                               (cz-bias
+                                                (cz-index-count b gs)))
+                                            ^I32 to (cz-index-at b gs
+                                                                 (+ want 0))]
+                                        (if (< to 0)
+                                          (return (cz-bad-charstring)))
+                                        (cells-drop stack (- n 1))
+                                        (cells-push calls p)
+                                        (cells-push calls end)
+                                        (set p to)
+                                        (set end
+                                             (+ to (cz-index-size b gs
+                                                                  want)))))))
+                              (if (== v 11)
+                                (do (if (== (cells-len calls) 0)
+                                      (return (cz-bad-charstring)))
+                                    (set p (cells-at calls
+                                                     (- (cells-len calls) 2)))
+                                    (set end (cells-at calls
+                                                       (- (cells-len calls)
+                                                          1)))
+                                    (cells-drop calls
+                                                (- (cells-len calls) 2))))
+                              (if (== v 14)
+                                (do (comment "`endchar` with four operands")
+                                    (comment "is `seac`, which builds an")
+                                    (comment "accented glyph out of two")
+                                    (comment "StandardEncoding codes and is")
+                                    (comment "deprecated. Refused rather")
+                                    (comment "than guessed at.")
+                                    (if (>= n 4)
+                                      (return (cz-unsupported)))
+                                    (cells-drop stack 0)
+                                    (set going 0)))
+                              (if (== v 12)
+                                (do (let [^I32 which (cz-u8 b p)]
+                                      (set p (+ p 1))
+                                      (let [^I32 bad (cz-flex segs cur
+                                                              stack which)]
+                                        (if (!= bad (cz-ok))
+                                          (return bad))))
+                                    (cells-drop stack 0)))
+                              (if (== v 0)
+                                (return (cz-bad-charstring)))
+                              (if (== v 2)
+                                (return (cz-bad-charstring)))
+                              (if (== v 9)
+                                (return (cz-bad-charstring)))
+                              (if (== v 13)
+                                (return (cz-bad-charstring)))
+                              (if (== v 15)
+                                (return (cz-bad-charstring)))
+                              (if (== v 16)
+                                (return (cz-bad-charstring)))
+                              (if (== v 17)
+                                (return (cz-bad-charstring)))))))))))))
+    (cells-drop cur 0)
+    (cells-push cur width))
+  (return (cz-ok)))
+
+(defn ^:pub ^I32 cz-segments [^Cells segs]
+  (return (quot (cells-len segs) (cz-seg-size))))
+
+(defn ^:pub ^I32 cz-seg-op [^Cells segs ^I32 i]
+  (return (cells-at segs (* i (cz-seg-size)))))
+
+(defn ^:pub ^I32 cz-seg-num [^Cells segs ^I32 i ^I32 k]
+  (comment "Number k of segment i: 0..3 are the two control points and")
+  (comment "4 and 5 are the point the segment ends at.")
+  (return (cells-at segs (+ (* i (cz-seg-size)) (+ k 1)))))
+
+;; ------------------------------------------------------------- the probe
+
+(defn ^:pub ^I32 probe [^Blob b ^:mut ^Cells st ^:mut ^Cells segs
+                        ^:mut ^Cells stack ^:mut ^Cells calls
+                        ^:mut ^Cells cur]
+  (comment "The identity gate's font is TrueType, so `cz-open` answers")
+  (comment "`no CFF` for it and there is no path to compare -- which is")
+  (comment "still worth pinning, because `cz-open` walks four INDEXes to")
+  (comment "find out and a reader that fell off one of them would fall")
+  (comment "off it in four languages differently. The rest of the probe")
+  (comment "is arithmetic that does not need a font: the bias, the")
+  (comment "segment shape, and the error codes.")
+  (let [^:mut ^I32 acc 4441]
+    (set acc (+ (* acc 31) (+ (cz-open b st) 1)))
+    (set acc (+ (* acc 31) (+ (cz-charstrings st) 1)))
+    (set acc (+ (* acc 31) (+ (cz-gsubrs st) 1)))
+    (set acc (+ (* acc 31) (+ (cz-glyphs st) 1)))
+    (set acc (+ (* acc 31) (+ (cz-lsubrs st) 1)))
+    (set acc (+ (* acc 31) (+ (cz-nominal-width st) 1)))
+    (set acc (+ (* acc 31) (+ (cz-default-width st) 1)))
+    (let [^:mut ^I32 g 0]
+      (while (< g 8)
+        (do (set acc (+ (* acc 31)
+                        (+ (cz-glyph b st g segs stack calls cur) 1)))
+            (set acc (+ (* acc 31) (+ (cells-len segs) 1)))
+            (set g (+ g 1)))))
+    (comment "The three biases TN 5177 gives, at the numbers where they")
+    (comment "change -- a reader that used one of them would be right on")
+    (comment "small fonts and wrong on large ones.")
+    (set acc (+ (* acc 31) (+ (cz-bias 0) 1)))
+    (set acc (+ (* acc 31) (+ (cz-bias 1239) 1)))
+    (set acc (+ (* acc 31) (+ (cz-bias 1240) 1)))
+    (set acc (+ (* acc 31) (+ (cz-bias 33899) 1)))
+    (set acc (+ (* acc 31) (+ (cz-bias 33900) 1)))
+    (comment "And an INDEX read out of the font's own bytes, which is not")
+    (comment "a CFF INDEX and is a run of numbers all four arms must walk")
+    (comment "the same way and refuse in the same place.")
+    (let [^:mut ^I32 at 0]
+      (while (< at 400)
+        (do (set acc (+ (* acc 31) (+ (cz-index-count b at) 1)))
+            (set acc (+ (* acc 31) (+ (cz-index-at b at 0) 1)))
+            (set acc (+ (* acc 31) (+ (cz-index-size b at 0) 1)))
+            (set at (+ at 37)))))
+    (set acc (+ (* acc 31) (+ (cz-ok) 1)))
+    (set acc (+ (* acc 31) (+ (cz-no-cff) 1)))
+    (set acc (+ (* acc 31) (+ (cz-truncated) 1)))
+    (set acc (+ (* acc 31) (+ (cz-bad-glyph) 1)))
+    (set acc (+ (* acc 31) (+ (cz-unsupported) 1)))
+    (set acc (+ (* acc 31) (+ (cz-overflow) 1)))
+    (set acc (+ (* acc 31) (+ (cz-bad-charstring) 1)))
+    (set acc (+ (* acc 31) (+ (cz-max-stack) 1)))
+    (set acc (+ (* acc 31) (+ (cz-max-depth) 1)))
+    (set acc (+ (* acc 31) (+ (cz-seg-size) 1)))
+    (set acc (+ (* acc 31) (+ (cz-move-op) 1)))
+    (set acc (+ (* acc 31) (+ (cz-line-op) 1)))
+    (set acc (+ (* acc 31) (+ (cz-curve-op) 1)))
+    (return acc)))
