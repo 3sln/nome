@@ -40,6 +40,33 @@
 
 (defn ^:pub ^I32 gt-infinite [] (return -1))
 
+;; ----------------------------------------------------- the three sizings
+;;
+;; §12.6 and §12.7 both ask a question about the CONTAINER rather than about
+;; the tracks: is this grid being sized to a definite space, or is it being
+;; asked what its own min-content or max-content size would be? The answer
+;; changes the free space and it changes it in three different ways:
+;;
+;;   Under a MIN-CONTENT constraint the free space is ZERO (§12.6) and the
+;;   used flex fraction is ZERO (§12.7): nothing grows past what it needs.
+;;
+;;   Under a MAX-CONTENT constraint the free space is INFINITE (§12.6), so
+;;   every track reaches its growth limit; and the free space is INDEFINITE
+;;   (§12.7), which is a different sentence again -- the used flex fraction
+;;   is the largest any one flexible track or any one item crossing one
+;;   would need, rather than a share of anything.
+;;
+;;   And §12.8's stretch wants `remaining positive, DEFINITE free space`, so
+;;   it does not run under either constraint at all.
+;;
+;; A CONSTRAINT IS NOT A SIZE. The available space is still passed in and is
+;; still used where a definite size is used; what the constraint says is
+;; whether that number means anything.
+
+(defn ^:pub ^I32 gt-definite [] (return 0))
+(defn ^:pub ^I32 gt-under-min [] (return 1))
+(defn ^:pub ^I32 gt-under-max [] (return 2))
+
 ;; A track row is FOUR CELLS: the minimum sizing function and its argument,
 ;; then the maximum and its argument. An argument is a length for
 ;; `gt-length`, a flex factor in THOUSANDTHS for `gt-flex` -- `1fr` is 1000 --
@@ -988,7 +1015,8 @@
           (set phase (+ phase 1)))))
   (return 0))
 
-(defn ^:pub ^I32 gt-maximise [^Cells tracks ^:mut ^Cells sizes ^I32 avail]
+(defn ^:pub ^I32 gt-maximise [^Cells tracks ^:mut ^Cells sizes ^I32 avail
+                              ^I32 constraint]
   (comment "§12.6: the free space, distributed EQUALLY to the base sizes --")
   (comment "not in proportion to anything -- and a track freezes when it")
   (comment "reaches its growth limit while the others carry on.")
@@ -996,6 +1024,28 @@
   (comment "Equally is the word the specification uses and it is worth")
   (comment "noticing: this is not flexbox, and a track with a bigger base")
   (comment "does not get a bigger share of what is left over.")
+  (comment "`For the purpose of this step: if sizing the grid container")
+  (comment "under a max-content constraint, the free space is INFINITE; if")
+  (comment "sizing under a min-content constraint, the free space is")
+  (comment "ZERO.` Infinite free space is not a large number -- it is every")
+  (comment "track reaching its growth limit, which by this point is finite")
+  (comment "for all of them because §12.5's last sentence has run.")
+  (if (== constraint (gt-under-min))
+    (return 0))
+  (if (== constraint (gt-under-max))
+    (do (comment "NO TEST FOR AN INFINITE LIMIT HERE, twice over: §12.5's")
+        (comment "last sentence has already made every limit finite by the")
+        (comment "time this step runs, and `gt-infinite` is -1, which is")
+        (comment "below every base size a track can have. A test would be a")
+        (comment "branch no input could reach.")
+        (let [^I32 m (gt-count tracks)
+              ^:mut ^I32 t 0]
+          (while (< t m)
+            (do (let [^I32 limit (gt-limit sizes t)]
+                  (if (> limit (gt-base sizes t))
+                    (cells-set sizes (* t 2) limit)))
+                (set t (+ t 1)))))
+        (return 0)))
   (let [^I32 n (gt-count tracks)
         ^:mut ^I32 going 1]
     (while (== going 1)
@@ -1063,29 +1113,23 @@
           (set k (+ k 1))))
     (return (+ mask bit))))
 
-(defn ^:pub ^I32 gt-fr-size [^Cells tracks ^Cells sizes ^I32 space]
-  (comment "§12.7.1, `find the size of an fr`: the largest an fr can be")
-  (comment "without exceeding the space to fill.")
-  (comment "")
-  (comment "IT IS A LOOP AND NOT A FORMULA, which is the sub-algorithm's")
-  (comment "whole reason for existing: if a flexible track's share comes out")
-  (comment "BELOW its base size, that track is treated as inflexible -- its")
-  (comment "base is already bigger than its share -- and the rest are")
-  (comment "divided again. The spike P1.5 found this and it is the part an")
-  (comment "implementation written from the formula gets wrong.")
-  (comment "")
-  (comment "The answer is in THOUSANDTHS of a unit, because the flex factors")
-  (comment "are: a track of `1fr` takes the answer as it stands and one of")
-  (comment "`0.5fr` takes half of it.")
-  (let [^I32 n (gt-count tracks)
+(defn ^:pub ^I32 gt-fr-range [^Cells tracks ^Cells sizes ^I32 space
+                             ^I32 from ^I32 span]
+  (comment "§12.7.1 over a RANGE of tracks rather than all of them, because")
+  (comment "§12.7's indefinite case asks for `the size of an fr using all")
+  (comment "the grid tracks THAT THE ITEM CROSSES and a space to fill of")
+  (comment "the item's max-content contribution`. The whole-grid form is")
+  (comment "this one over every track, so there is one loop and not two")
+  (comment "that could disagree about when a track freezes.")
+  (let [^I32 stop (+ from span)
         ^:mut ^I32 going 1
         ^:mut ^I32 answer 0
         ^:mut ^I32 inflexible 0]
     (while (== going 1)
       (do (let [^:mut ^I32 leftover space
                 ^:mut ^I32 factors 0
-                ^:mut ^I32 i 0]
-            (while (< i n)
+                ^:mut ^I32 i from]
+            (while (< i stop)
               (do (let [^I32 flexible (gt-max-kind tracks i)]
                     (if (== flexible (gt-flex))
                       (if (== (gt-frozen inflexible i) 1)
@@ -1099,8 +1143,8 @@
               (set leftover 0))
             (let [^I32 hypothetical (quot (* leftover 1000) factors)
                   ^:mut ^I32 restart 0
-                  ^:mut ^I32 k 0]
-              (while (< k n)
+                  ^:mut ^I32 k from]
+              (while (< k stop)
                 (do (if (== (gt-max-kind tracks k) (gt-flex))
                       (if (== (gt-frozen inflexible k) 0)
                         (if (< (quot (* hypothetical (gt-max-arg tracks k))
@@ -1114,11 +1158,71 @@
                 (set going 0))))))
     (return answer)))
 
-(defn ^:pub ^I32 gt-expand [^Cells tracks ^:mut ^Cells sizes ^I32 avail]
-  (comment "§12.7: every flexible track takes its share of an fr, and never")
-  (comment "less than the base size it already had.")
+(defn ^:pub ^I32 gt-fr-size [^Cells tracks ^Cells sizes ^I32 space]
+  (comment "§12.7.1 over the whole grid, which is the range form over")
+  (comment "every track. THE COUNT IS BOUND FIRST because Rust will not")
+  (comment "lend the same arena twice in one call.")
+  (let [^I32 n (gt-count tracks)]
+    (return (gt-fr-range tracks sizes space 0 n))))
+
+
+(defn ^I32 gt-indefinite-fr [^Cells tracks ^Cells items ^Cells sizes]
+  (comment "§12.7's third case, and it is not a share of anything:")
+  (comment "")
+  (comment "  Otherwise, if the free space is an INDEFINITE length: the")
+  (comment "  used flex fraction is the MAXIMUM of: for each flexible")
+  (comment "  track, if the flexible track's flex factor is greater than")
+  (comment "  one, the result of dividing the track's base size by its")
+  (comment "  flex factor, otherwise the track's base size; [and] for each")
+  (comment "  grid item that crosses a flexible track, the result of")
+  (comment "  finding the size of an fr using all the grid tracks that the")
+  (comment "  item crosses and a space to fill of the item's max-content")
+  (comment "  contribution.")
+  (comment "")
+  (comment "THE FLEX FACTOR BELOW ONE IS NOT A DIVISION. A track of")
+  (comment "`0.5fr` whose base is 40 asks for 40 and not for 80 -- the")
+  (comment "specification says `otherwise, the track's base size`, which")
+  (comment "is the one place in the algorithm where a flex factor is")
+  (comment "ignored rather than applied.")
   (let [^I32 n (gt-count tracks)
-        ^I32 fr (gt-fr-size tracks sizes avail)
+        ^:mut ^I32 best 0
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (if (== (gt-max-kind tracks i) (gt-flex))
+            (do (let [^I32 flex (gt-max-arg tracks i)
+                      ^I32 base (gt-base sizes i)]
+                  (let [^:mut ^I32 want base]
+                    (if (> flex 1000)
+                      (set want (quot (* base 1000) flex)))
+                    (if (> want best)
+                      (set best want))))))
+          (set i (+ i 1))))
+    (let [^I32 m (gt-item-count items)
+          ^:mut ^I32 k 0]
+      (while (< k m)
+        (do (let [^I32 at (gt-item-track items k)
+                  ^I32 span (gt-item-span items k)]
+              (let [^:mut ^I32 crosses 0
+                    ^:mut ^I32 t at]
+                (while (< t (+ at span))
+                  (do (if (< t n)
+                        (if (== (gt-max-kind tracks t) (gt-flex))
+                          (set crosses 1)))
+                      (set t (+ t 1))))
+                (if (== crosses 1)
+                  (do (let [^I32 want (gt-fr-range tracks sizes
+                                                   (gt-item-max items k)
+                                                   at span)]
+                        (if (> want best)
+                          (set best want)))))))
+            (set k (+ k 1)))))
+    (return best)))
+
+(defn ^I32 gt-apply-fr [^Cells tracks ^:mut ^Cells sizes ^I32 fr]
+  (comment "`For each flexible track, if the product of the used flex")
+  (comment "fraction and the track's flex factor is greater than the")
+  (comment "track's base size, set its base size to that product.`")
+  (let [^I32 n (gt-count tracks)
         ^:mut ^I32 i 0]
     (while (< i n)
       (do (if (== (gt-max-kind tracks i) (gt-flex))
@@ -1127,6 +1231,31 @@
                 (cells-set sizes (* i 2) want))))
           (set i (+ i 1))))
     (return fr)))
+
+(defn ^:pub ^I32 gt-expand [^Cells tracks ^Cells items ^:mut ^Cells sizes
+                            ^I32 avail ^I32 constraint]
+  (comment "§12.7: every flexible track takes its share of an fr, and never")
+  (comment "less than the base size it already had.")
+  (comment "")
+  (comment "THREE WAYS TO FIND THAT FR AND THE CONSTRAINT PICKS ONE. `If")
+  (comment "the free space is zero OR if sizing the grid container under a")
+  (comment "min-content constraint, the used flex fraction is zero`;")
+  (comment "otherwise a definite free space divides and an indefinite one")
+  (comment "takes a maximum.")
+  (comment "`IF THE FREE SPACE IS ZERO` IS NOT TESTED HERE, and not from")
+  (comment "carelessness: it cannot change an answer. When the free space")
+  (comment "is zero, `find the size of an fr` has a leftover equal to the")
+  (comment "flexible tracks' own base sizes, so every flexible track's")
+  (comment "share comes out at or below the base it already had and the")
+  (comment "last line does nothing. A test for it would be a branch no")
+  (comment "input could distinguish -- which is a mutation that cannot be")
+  (comment "killed, dressed up as diligence.")
+  (let [^:mut ^I32 fr 0]
+    (if (== constraint (gt-under-max))
+      (set fr (gt-indefinite-fr tracks items sizes))
+      (if (!= constraint (gt-under-min))
+        (set fr (gt-fr-size tracks sizes avail))))
+    (return (gt-apply-fr tracks sizes fr))))
 
 (defn ^:pub ^I32 gt-stretch [^Cells tracks ^:mut ^Cells sizes ^I32 avail]
   (comment "§12.8: `when the content-distribution property of the grid")
@@ -1167,7 +1296,8 @@
   (return 0))
 
 (defn ^:pub ^I32 gt-size [^Cells tracks ^Cells items ^:mut ^Cells sizes
-                          ^:mut ^Cells scratch ^I32 avail ^I32 stretch]
+                          ^:mut ^Cells scratch ^I32 avail ^I32 stretch
+                          ^I32 constraint]
   (comment "The whole of §12.4 to §12.7, in the order the specification puts")
   (comment "them. §12.5 is THREE steps and not one: the items inside a")
   (comment "single track, then the ones that span several, and only then")
@@ -1182,10 +1312,15 @@
   (gt-spanning tracks items sizes scratch)
   (gt-spanning-flex tracks items sizes scratch)
   (gt-settle-limits tracks sizes)
-  (gt-maximise tracks sizes avail)
-  (gt-expand tracks sizes avail)
-  (if (== stretch 1)
-    (gt-stretch tracks sizes avail))
+  (gt-maximise tracks sizes avail constraint)
+  (gt-expand tracks items sizes avail constraint)
+  (comment "§12.8 wants `remaining positive, DEFINITE free space`, so it")
+  (comment "does not run at all when the container is being measured")
+  (comment "rather than filled -- there is no space left over to share")
+  (comment "when the space is whatever the content turns out to need.")
+  (if (== constraint (gt-definite))
+    (if (== stretch 1)
+      (gt-stretch tracks sizes avail)))
   (return 0))
 
 ;; ------------------------------------------------------------- the probe
@@ -1216,6 +1351,11 @@
   (comment "every phase of §12.5's second half is in the fold -- including")
   (comment "the one that reaches beyond limits and the `infinitely")
   (comment "growable` flag that phase 4 hands to phase 5.")
+  (comment "")
+  (comment "AND EVERY LIST AGAIN UNDER EACH SIZING CONSTRAINT, because")
+  (comment "§12.6 and §12.7 both branch on it and neither branch touches")
+  (comment "the available space -- so four languages could agree on every")
+  (comment "definite answer and disagree on what a grid MEASURES.")
   (let [^:mut ^I32 acc 1103
         ^:mut ^I32 stretch 0]
     (while (<= stretch 1)
@@ -1230,7 +1370,7 @@
                   (gt-push tracks (gt-auto) 0 (gt-auto) 0)
                   (gt-item-push items 1 1 20 30 30)
                   (gt-item-push items 4 1 40 50 50)
-                  (gt-size tracks items sizes scratch avail stretch)
+                  (gt-size tracks items sizes scratch avail stretch (gt-definite))
                   (let [^:mut ^I32 i 0]
                     (while (< i 5)
                       (do (set acc (+ (* acc 31) (+ (gt-base sizes i) 1)))
@@ -1251,13 +1391,67 @@
             (gt-item-push items 0 3 20 45 90)
             (gt-item-push items 0 4 60 70 200)
             (gt-item-push items 2 2 10 25 25)
-            (gt-size tracks items sizes scratch room 0)
+            (gt-size tracks items sizes scratch room 0 (gt-definite))
             (let [^:mut ^I32 k 0]
               (while (< k 4)
                 (do (set acc (+ (* acc 31) (+ (gt-base sizes k) 1)))
                     (set acc (+ (* acc 31) (+ (gt-limit sizes k) 1)))
                     (set k (+ k 1)))))
             (set room (+ room 40)))))
+    (comment "The same two lists under the two constraints, which ignore")
+    (comment "the available space and answer what the grid would measure.")
+    (let [^:mut ^I32 c 1]
+      (while (<= c 2)
+        (do (cells-drop tracks 0)
+            (cells-drop items 0)
+            (gt-push tracks (gt-length) 100 (gt-length) 100)
+            (gt-push tracks (gt-auto) 0 (gt-auto) 0)
+            (gt-push tracks (gt-auto) 0 (gt-flex) 1000)
+            (gt-push tracks (gt-auto) 0 (gt-flex) 3000)
+            (gt-push tracks (gt-auto) 0 (gt-auto) 0)
+            (gt-item-push items 1 1 20 30 30)
+            (gt-item-push items 4 1 40 50 50)
+            (gt-item-push items 2 2 10 60 140)
+            (gt-size tracks items sizes scratch 700 1 c)
+            (let [^:mut ^I32 i 0]
+              (while (< i 5)
+                (do (set acc (+ (* acc 31) (+ (gt-base sizes i) 1)))
+                    (set acc (+ (* acc 31) (+ (gt-limit sizes i) 1)))
+                    (set i (+ i 1)))))
+            (cells-drop tracks 0)
+            (cells-drop items 0)
+            (gt-push tracks (gt-min-content) 0 (gt-min-content) 0)
+            (gt-push tracks (gt-auto) 0 (gt-auto) 0)
+            (gt-push tracks (gt-max-content) 0 (gt-max-content) 0)
+            (gt-push tracks (gt-auto) 0 (gt-length) 60)
+            (gt-item-push items 0 1 5 10 10)
+            (gt-item-push items 1 2 30 30 100)
+            (gt-item-push items 0 3 20 45 90)
+            (gt-item-push items 0 4 60 70 200)
+            (gt-item-push items 2 2 10 25 25)
+            (gt-size tracks items sizes scratch 260 1 c)
+            (let [^:mut ^I32 k 0]
+              (while (< k 4)
+                (do (set acc (+ (* acc 31) (+ (gt-base sizes k) 1)))
+                    (set acc (+ (* acc 31) (+ (gt-limit sizes k) 1)))
+                    (set k (+ k 1)))))
+            (comment "And the range form on its own, over every window of")
+            (comment "the list, which the indefinite case reaches one item")
+            (comment "at a time and nothing else reaches at all.")
+            (let [^:mut ^I32 from 0]
+              (while (< from 4)
+                (do (let [^:mut ^I32 span 1]
+                      (while (<= (+ from span) 4)
+                        (do (set acc (+ (* acc 31)
+                                        (+ (gt-fr-range tracks sizes 200
+                                                        from span)
+                                           1)))
+                            (set span (+ span 1)))))
+                    (set from (+ from 1)))))
+            (set c (+ c 1)))))
+    (set acc (+ (* acc 31) (+ (gt-definite) 1)))
+    (set acc (+ (* acc 31) (+ (gt-under-min) 1)))
+    (set acc (+ (* acc 31) (+ (gt-under-max) 1)))
     (comment "And a third list whose tracks are flexible, so §12.5's")
     (comment "last step runs: an item inside a single `1fr` track -- which")
     (comment "nothing else looks at -- and items spanning two and three of")
@@ -1274,7 +1468,7 @@
             (gt-item-push items 0 2 40 45 90)
             (gt-item-push items 1 3 30 60 120)
             (gt-item-push items 2 2 25 25 25)
-            (gt-size tracks items sizes scratch wide 0)
+            (gt-size tracks items sizes scratch wide 0 (gt-definite))
             (let [^:mut ^I32 q 0]
               (while (< q 4)
                 (do (set acc (+ (* acc 31) (+ (gt-base sizes q) 1)))
@@ -1290,7 +1484,7 @@
             (gt-push tracks (gt-auto) 0 (gt-auto) 0)
             (gt-item-push items 0 2 41 55 70)
             (gt-item-push items 0 3 61 61 61)
-            (gt-size tracks items sizes scratch half 0)
+            (gt-size tracks items sizes scratch half 0 (gt-definite))
             (let [^:mut ^I32 z 0]
               (while (< z 3)
                 (do (set acc (+ (* acc 31) (+ (gt-base sizes z) 1)))

@@ -46,7 +46,8 @@ type gitem struct{ track, span, least, min, max int32 }
 type caseRow struct {
 	name   string
 	line   int
-	avail  int32
+	avail      int32
+	constraint int32
 	tracks []track
 	items  []gitem
 	want   []int32
@@ -101,7 +102,24 @@ func readCases(path string) ([]caseRow, error) {
 			if err != nil {
 				return nil, fmt.Errorf("%s:%d: %v", path, n, err)
 			}
-			rows = append(rows, caseRow{name: name, line: n, avail: int32(v)})
+			rows = append(rows, caseRow{name: name, line: n,
+				avail: int32(v)})
+		case "constraint":
+			if len(rows) == 0 {
+				return nil, fmt.Errorf("%s:%d: a constraint with no grid",
+					path, n)
+			}
+			switch fs[1] {
+			case "definite":
+				rows[len(rows)-1].constraint = 0
+			case "min-content":
+				rows[len(rows)-1].constraint = 1
+			case "max-content":
+				rows[len(rows)-1].constraint = 2
+			default:
+				return nil, fmt.Errorf("%s:%d: %q is not a constraint",
+					path, n, fs[1])
+			}
 		case "track":
 			mk, ma, next, err := parseFn(fs, 1)
 			if err != nil {
@@ -171,7 +189,7 @@ func readCases(path string) ([]caseRow, error) {
 			}
 			r.told = true
 		default:
-			return nil, fmt.Errorf("%s:%d: %q is not avail, track, item, span, limits or ->",
+			return nil, fmt.Errorf("%s:%d: %q is not avail, constraint, track, item, span, limits or ->",
 				path, n, fs[0])
 		}
 	}
@@ -647,7 +665,46 @@ func spanning(tracks []track, items []gitem, base, limit []int32) {
 	}
 }
 
-func size(tracks []track, items []gitem, avail int32) []int32 {
+// frRange is §12.7.1 over a range of tracks, which the indefinite case of
+// §12.7 needs per item.
+func frRange(tracks []track, base []int32, space int32, from, span int) int32 {
+	stop := from + span
+	frozen := map[int]bool{}
+	fr := int32(0)
+	for {
+		leftover := space
+		factors := int32(0)
+		for i := from; i < stop && i < len(tracks); i++ {
+			if tracks[i].maxKind == kindFlex && !frozen[i] {
+				factors += tracks[i].maxArg
+			} else {
+				leftover -= base[i]
+			}
+		}
+		if factors < 1000 {
+			factors = 1000
+		}
+		if leftover < 0 {
+			leftover = 0
+		}
+		hyp := leftover * 1000 / factors
+		restart := false
+		for i := from; i < stop && i < len(tracks); i++ {
+			if tracks[i].maxKind == kindFlex && !frozen[i] &&
+				hyp*tracks[i].maxArg/1000 < base[i] {
+				frozen[i] = true
+				restart = true
+			}
+		}
+		fr = hyp
+		if !restart {
+			break
+		}
+	}
+	return fr
+}
+
+func size(tracks []track, items []gitem, avail int32, constraint int32) []int32 {
 	n := len(tracks)
 	base := make([]int32, n)
 	limit := make([]int32, n)
@@ -738,7 +795,22 @@ func size(tracks []track, items []gitem, avail int32) []int32 {
 		}
 		return s
 	}
-	for {
+	// §12.6's constraint clause: under a min-content constraint the free
+	// space is zero, under a max-content constraint it is infinite -- which
+	// is every track at its growth limit, all of them finite by now.
+	maximised := false
+	if constraint == 1 {
+		maximised = true
+	}
+	if constraint == 2 {
+		for i := range tracks {
+			if limit[i] != infinite && limit[i] > base[i] {
+				base[i] = limit[i]
+			}
+		}
+		maximised = true
+	}
+	for !maximised {
 		free := avail - used()
 		if free <= 0 {
 			break
@@ -774,37 +846,40 @@ func size(tracks []track, items []gitem, avail int32) []int32 {
 			break
 		}
 	}
-	// find the size of an fr
-	frozen := make([]bool, n)
+	// §12.7's used flex fraction, which the constraint picks between
 	fr := int32(0)
-	for {
-		leftover := avail
-		factors := int32(0)
+	switch constraint {
+	case 1: // min-content: zero
+	case 2: // max-content: the free space is INDEFINITE, so a maximum
 		for i, t := range tracks {
-			if t.maxKind == kindFlex && !frozen[i] {
-				factors += t.maxArg
-			} else {
-				leftover -= base[i]
+			if t.maxKind != kindFlex {
+				continue
+			}
+			want := base[i]
+			if t.maxArg > 1000 {
+				want = base[i] * 1000 / t.maxArg
+			}
+			if want > fr {
+				fr = want
 			}
 		}
-		if factors < 1000 {
-			factors = 1000
-		}
-		if leftover < 0 {
-			leftover = 0
-		}
-		hyp := leftover * 1000 / factors
-		restart := false
-		for i, t := range tracks {
-			if t.maxKind == kindFlex && !frozen[i] && hyp*t.maxArg/1000 < base[i] {
-				frozen[i] = true
-				restart = true
+		for _, it := range items {
+			crosses := false
+			for k := it.track; k < it.track+it.span && int(k) < n; k++ {
+				if tracks[k].maxKind == kindFlex {
+					crosses = true
+				}
+			}
+			if !crosses {
+				continue
+			}
+			if want := frRange(tracks, base, it.max, int(it.track),
+				int(it.span)); want > fr {
+				fr = want
 			}
 		}
-		fr = hyp
-		if !restart {
-			break
-		}
+	default:
+		fr = frRange(tracks, base, avail, 0, n)
 	}
 	for i, t := range tracks {
 		if t.maxKind == kindFlex {
@@ -821,7 +896,7 @@ func size(tracks []track, items []gitem, avail int32) []int32 {
 			autos++
 		}
 	}
-	if autos > 0 {
+	if autos > 0 && constraint == 0 {
 		if free := avail - used(); free > 0 {
 			share := free / int32(autos)
 			for i, t := range tracks {
@@ -869,7 +944,8 @@ func main() {
 			}
 		}
 		port.CellsDrop(scratch, 0)
-		gridtrack.GtSize(tcells, icells, sizes, scratch, row.avail, 1)
+		gridtrack.GtSize(tcells, icells, sizes, scratch, row.avail, 1,
+			row.constraint)
 		var got []int32
 		for i := 0; i < len(row.tracks); i++ {
 			got = append(got, gridtrack.GtBase(sizes, int32(i)))
@@ -903,7 +979,7 @@ func main() {
 			pass++
 		}
 
-		want := size(row.tracks, row.items, row.avail)
+		want := size(row.tracks, row.items, row.avail, row.constraint)
 		if fmt.Sprint(got) != fmt.Sprint(want) {
 			note(fmt.Sprintf("%s (line %d): %v, the harness says %v",
 				row.name, row.line, got, want))
@@ -946,13 +1022,40 @@ func main() {
 		}
 		pass++
 
+		// EVERY INVARIANT BELOW IS ABOUT A DEFINITE CONTAINER. A grid
+		// being measured under a min-content or max-content constraint has
+		// no available space to fill, so `the tracks total the container`
+		// is not a claim about it -- `avail` is a number the row carries
+		// and not a size the grid is being fitted to.
+		if row.constraint != 0 {
+			continue
+		}
+
 		// AND `gt-maximise` ON ITS OWN, straight after `gt-init`, where the
 		// growth limits are still infinite. The whole pipeline never shows
 		// that state -- §12.5's last sentence makes every limit finite
 		// before maximise runs -- so a bound that only matters to a caller
 		// who stops half way needs a caller who stops half way.
+		// AND `gt-maximise` UNDER A MAX-CONTENT CONSTRAINT WITH THE LIMITS
+		// STILL INFINITE, which is the one state where `every track
+		// reaches its growth limit` has to mean something other than what
+		// it says: an infinite limit is spelled -1, and a track sent to it
+		// would come out negative. The whole pipeline never shows this
+		// state -- §12.5's last sentence makes every limit finite first --
+		// but `gt-maximise` is public and this caller stops half way.
 		gridtrack.GtInit(tcells, sizes)
-		gridtrack.GtMaximise(tcells, sizes, row.avail)
+		gridtrack.GtMaximise(tcells, sizes, row.avail, gridtrack.GtUnderMax())
+		for i := range row.tracks {
+			if gridtrack.GtBase(sizes, int32(i)) < 0 {
+				note(fmt.Sprintf("%s (line %d): track %d is %d after init "+
+					"and a max-content maximise", row.name, row.line, i,
+					gridtrack.GtBase(sizes, int32(i))))
+				break
+			}
+		}
+
+		gridtrack.GtInit(tcells, sizes)
+		gridtrack.GtMaximise(tcells, sizes, row.avail, gridtrack.GtDefinite())
 		partial := int32(0)
 		for i := range row.tracks {
 			partial += gridtrack.GtBase(sizes, int32(i))
@@ -1019,7 +1122,8 @@ func main() {
 		}
 		pass++
 		// re-run the whole thing so the invariants below see the real answer
-		gridtrack.GtSize(tcells, icells, sizes, scratch, row.avail, 1)
+		gridtrack.GtSize(tcells, icells, sizes, scratch, row.avail, 1,
+			row.constraint)
 
 		// a grid with a flexible track and room to spare uses the room
 		if flexible && total < row.avail {

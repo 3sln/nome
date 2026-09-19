@@ -248,7 +248,8 @@ func main() {
 			}
 		}
 		port.CellsDrop(scratch, 0)
-		gridtrack.GtSize(tcells, icells, sizes, scratch, row.avail, 1)
+		gridtrack.GtSize(tcells, icells, sizes, scratch, row.avail, 1,
+			gridtrack.GtDefinite())
 		var got []int32
 		for i := range row.tracks {
 			got = append(got, gridtrack.GtBase(sizes, int32(i)))

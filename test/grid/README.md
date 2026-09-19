@@ -723,3 +723,55 @@ Seventeen mutations, none surviving. Two of them were first caught by a Go
 compile error rather than by the gate — an unused local after the deletion —
 which is not a catch, so both were rewritten in a form that compiles and
 re-run. They are caught on their merits.
+
+## A constraint is not a size
+
+§12.6 and §12.7 both ask a question about the **container** rather than about
+the tracks: is this grid being fitted to a definite space, or is it being
+asked what its own min-content or max-content size would be? The answer
+changes the free space, and it changes it in three different ways.
+
+> **§12.6** For the purpose of this step: if sizing the grid container under a
+> max-content constraint, the free space is **infinite**; if sizing under a
+> min-content constraint, the free space is **zero**.
+
+> **§12.7** If the free space is zero or if sizing the grid container under a
+> min-content constraint: the used flex fraction is zero. … Otherwise, if the
+> free space is an **indefinite** length: the used flex fraction is the
+> **maximum** of …
+
+So max-content is *infinite* in one step and *indefinite* in the next, and
+those are not the same word: infinite free space means every track reaches its
+growth limit, and indefinite free space means the flex fraction is the largest
+any one flexible track or any one item crossing one would need — a maximum
+rather than a share. And §12.8's stretch wants "remaining positive, **definite**
+free space", so it does not run under either constraint at all.
+
+The available size is still passed in and still used where a definite size is
+used. What the constraint says is whether that number means anything.
+
+### Three cases that had to be built on purpose
+
+* **Infinite free space is not a large number.** With six hundred units to
+  spare the ordinary distribution reaches the growth limits too, so only a
+  container *smaller* than the limits tells the two apart: fifty units shared
+  equally is twenty-five each, and a max-content constraint ignores the fifty.
+* **A flex factor below one is not divided by.** "If the flexible track's flex
+  factor is greater than one, the result of dividing the track's base size by
+  its flex factor; **otherwise, the track's base size**." A `0.5fr` track
+  holding forty asks for forty and not eighty — and the `1fr` beside it takes
+  forty rather than eighty because of it.
+* **An item that crosses no flexible track is not measured.** "For each grid
+  item **that crosses a flexible track**" — an item in a fixed track has a
+  max-content contribution that would otherwise set the fr for the whole grid.
+
+### And one branch that was deleted rather than written
+
+"If the free space is zero … the used flex fraction is zero" **cannot change
+an answer**, and it is not implemented. When the free space is zero, "find the
+size of an fr" has a leftover equal to the flexible tracks' own base sizes, so
+every flexible track's share comes out at or below the base it already had and
+the last line does nothing. A test for it would be a branch no input could
+distinguish — a mutation that cannot be killed, dressed up as diligence.
+
+(D382.)

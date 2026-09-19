@@ -3,6 +3,7 @@
 #
 #     # a name
 #     avail <the grid's inner size along this axis>
+#     constraint <definite|min-content|max-content>
 #     track <min sizing function> <max sizing function>
 #     item <track> <minimum> <min-content> <max-content>
 #     span <track> <span> <minimum> <min-content> <max-content>
@@ -366,3 +367,156 @@ span 0 2 30 30 30
 span 1 2 40 40 40
 -> 15 15 25
 limits 15 15 25
+
+# ---------------------------------------------------------------------------
+# §12.6 and §12.7's CONSTRAINT CLAUSES. A grid is not always being fitted to
+# a space: sometimes it is being asked what its own min-content or
+# max-content size would be, and both steps answer differently then.
+#
+#   `if sizing the grid container under a max-content constraint, the free
+#   space is infinite; if sizing under a min-content constraint, the free
+#   space is zero` (§12.6)
+#
+#   `If the free space is zero or if sizing the grid container under a
+#   min-content constraint: the used flex fraction is zero ... Otherwise, if
+#   the free space is an indefinite length: the used flex fraction is the
+#   maximum of ...` (§12.7)
+#
+# `avail` is still carried in these rows and is still ignored by the steps
+# that the constraint governs: A CONSTRAINT IS NOT A SIZE.
+
+# UNDER A MAX-CONTENT CONSTRAINT EVERY TRACK REACHES ITS GROWTH LIMIT, which
+# for an auto maximum is the largest max-content contribution in it.
+avail 600
+constraint max-content
+track auto auto
+track auto auto
+item 0 30 30 100
+item 1 50 50 200
+-> 100 200
+
+# and under a min-content constraint nothing grows past what it needs
+avail 600
+constraint min-content
+track auto auto
+track auto auto
+item 0 30 30 100
+item 1 50 50 200
+-> 30 50
+
+# A FLEXIBLE TRACK UNDER A MAX-CONTENT CONSTRAINT TAKES ITS ITEM'S
+# MAX-CONTENT CONTRIBUTION, by way of `finding the size of an fr using all
+# the grid tracks that the item crosses`.
+avail 600
+constraint max-content
+track auto flex 1000
+track len 100 len 100
+item 0 40 40 120
+-> 120 100
+
+avail 600
+constraint min-content
+track auto flex 1000
+track len 100 len 100
+item 0 40 40 120
+-> 40 100
+
+# THE FLEX FACTOR DIVIDES ONLY WHEN IT IS GREATER THAN ONE. A `2fr` track
+# whose item wants 200 sets the fr to 100, and the `1fr` beside it then
+# takes 100 -- so the max-content size of the pair is 300 and not 260.
+avail 600
+constraint max-content
+track auto flex 2000
+track auto flex 1000
+item 0 30 30 200
+item 1 20 20 60
+-> 200 100
+
+avail 600
+constraint min-content
+track auto flex 2000
+track auto flex 1000
+item 0 30 30 200
+item 1 20 20 60
+-> 30 20
+
+# AN ITEM THAT SPANS FLEXIBLE TRACKS is sized by `an fr using ALL the grid
+# tracks that the item crosses`, so three hundred over two equal tracks is a
+# hundred and fifty each rather than three hundred in the first.
+avail 600
+constraint max-content
+track auto flex 1000
+track auto flex 1000
+span 0 2 0 0 300
+-> 150 150
+
+# A FLEXIBLE TRACK WITH NOTHING IN IT CONTRIBUTES NOTHING under a
+# max-content constraint -- `otherwise, the track's base size`, and its base
+# size is zero. The same grid with a definite container gives it everything.
+avail 600
+constraint max-content
+track len 100 len 100
+track auto flex 1000
+-> 100 0
+
+avail 600
+track len 100 len 100
+track auto flex 1000
+-> 100 500
+
+# AND §12.8 DOES NOT RUN AT ALL under either constraint: it wants `remaining
+# positive, DEFINITE free space`, and there is none. With a definite
+# container the two auto tracks share the six hundred; under a max-content
+# constraint they stop at their growth limits.
+avail 600
+constraint max-content
+track auto auto
+track auto auto
+item 0 0 0 80
+item 1 0 0 120
+-> 80 120
+
+# INFINITE FREE SPACE IS NOT A LARGE NUMBER. With six hundred to spare the
+# ordinary distribution reaches the growth limits too, so a container that
+# is SMALLER than the limits is the only one that can tell the two apart:
+# fifty units of free space shared equally is twenty-five each, and a
+# max-content constraint ignores the fifty entirely.
+avail 50
+constraint max-content
+track auto auto
+track auto auto
+item 0 0 0 80
+item 1 0 0 120
+-> 80 120
+
+avail 50
+track auto auto
+track auto auto
+item 0 0 0 80
+item 1 0 0 120
+-> 25 25
+
+# A FLEX FACTOR BELOW ONE IS NOT DIVIDED BY. `If the flexible track's flex
+# factor is greater than one, the result of dividing the track's base size
+# by its flex factor; OTHERWISE, THE TRACK'S BASE SIZE.` A `0.5fr` track
+# holding forty units asks for forty and not for eighty -- and the `1fr`
+# beside it takes forty rather than eighty because of it.
+avail 600
+constraint max-content
+track auto flex 500
+track auto flex 1000
+item 0 40 40 40
+-> 40 40
+
+# AN ITEM THAT CROSSES NO FLEXIBLE TRACK IS NOT MEASURED. The second bullet
+# of §12.7's indefinite case says `for each grid item THAT CROSSES A
+# FLEXIBLE TRACK`, and an item in a fixed track has a max-content
+# contribution that would otherwise set the fr for the whole grid.
+avail 600
+constraint max-content
+track auto flex 1000
+track len 200 len 200
+item 0 10 10 10
+item 1 0 0 500
+-> 10 200
+

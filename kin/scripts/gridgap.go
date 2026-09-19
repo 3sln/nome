@@ -232,7 +232,8 @@ func sized(ts []track, its []gitem, gap, avail int32) ([]int32, []int32,
 	}
 
 	sizes, scratch := port.NewCells(), port.NewCells()
-	gridtrack.GtSize(wide, rows, sizes, scratch, avail, 1)
+	gridtrack.GtSize(wide, rows, sizes, scratch, avail, 1,
+		gridtrack.GtDefinite())
 	if got, want := port.CellsLen(sizes), 2*gridgap.GuTracks(n); got != want {
 		return nil, nil, nil, fmt.Sprintf("sizing gave %d cells for %d "+
 			"expanded tracks", got, gridgap.GuTracks(n))
@@ -264,7 +265,8 @@ func sized(ts []track, its []gitem, gap, avail int32) ([]int32, []int32,
 // and the same list with no expansion at all
 func plain(ts []track, its []gitem, avail int32) ([]int32, []int32) {
 	sizes, scratch := port.NewCells(), port.NewCells()
-	gridtrack.GtSize(fillTracks(ts), fillItems(its), sizes, scratch, avail, 1)
+	gridtrack.GtSize(fillTracks(ts), fillItems(its), sizes, scratch, avail,
+		1, gridtrack.GtDefinite())
 	var base, limit []int32
 	for i := range ts {
 		base = append(base, gridtrack.GtBase(sizes, int32(i)))

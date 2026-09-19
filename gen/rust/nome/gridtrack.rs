@@ -19,6 +19,15 @@ pub fn gt_flex() -> i32 {
 pub fn gt_infinite() -> i32 {
     return -1;
 }
+pub fn gt_definite() -> i32 {
+    return 0;
+}
+pub fn gt_under_min() -> i32 {
+    return 1;
+}
+pub fn gt_under_max() -> i32 {
+    return 2;
+}
 pub fn gt_count(tracks: &mut crate::port::Cells) -> i32 {
     return crate::port::cells_len(tracks) / 4;
 }
@@ -996,7 +1005,7 @@ pub fn gt_spanning_flex(tracks: &mut crate::port::Cells, items: &mut crate::port
     }
     return 0;
 }
-pub fn gt_maximise(tracks: &mut crate::port::Cells, mut sizes: &mut crate::port::Cells, avail: i32) -> i32 {
+pub fn gt_maximise(tracks: &mut crate::port::Cells, mut sizes: &mut crate::port::Cells, avail: i32, constraint: i32) -> i32 {
     // §12.6: the free space, distributed EQUALLY to the base sizes --
     // not in proportion to anything -- and a track freezes when it
     // reaches its growth limit while the others carry on.
@@ -1004,6 +1013,32 @@ pub fn gt_maximise(tracks: &mut crate::port::Cells, mut sizes: &mut crate::port:
     // Equally is the word the specification uses and it is worth
     // noticing: this is not flexbox, and a track with a bigger base
     // does not get a bigger share of what is left over.
+    // `For the purpose of this step: if sizing the grid container
+    // under a max-content constraint, the free space is INFINITE; if
+    // sizing under a min-content constraint, the free space is
+    // ZERO.` Infinite free space is not a large number -- it is every
+    // track reaching its growth limit, which by this point is finite
+    // for all of them because §12.5's last sentence has run.
+    if constraint == gt_under_min() {
+        return 0;
+    }
+    if constraint == gt_under_max() {
+        // NO TEST FOR AN INFINITE LIMIT HERE, twice over: §12.5's
+        // last sentence has already made every limit finite by the
+        // time this step runs, and `gt-infinite` is -1, which is
+        // below every base size a track can have. A test would be a
+        // branch no input could reach.
+        let m: i32 = gt_count(tracks);
+        let mut t: i32 = 0;
+        while t < m {
+            let limit: i32 = gt_limit(sizes, t);
+            if limit > gt_base(sizes, t) {
+                crate::port::cells_set(sizes, t * 2, limit);
+            }
+            t += 1;
+        }
+        return 0;
+    }
     let n: i32 = gt_count(tracks);
     let mut going: i32 = 1;
     while going == 1 {
@@ -1086,29 +1121,22 @@ pub(crate) fn gt_freeze(mask: i32, i: i32) -> i32 {
     }
     return mask + bit;
 }
-pub fn gt_fr_size(tracks: &mut crate::port::Cells, sizes: &mut crate::port::Cells, space: i32) -> i32 {
-    // §12.7.1, `find the size of an fr`: the largest an fr can be
-    // without exceeding the space to fill.
-    // 
-    // IT IS A LOOP AND NOT A FORMULA, which is the sub-algorithm's
-    // whole reason for existing: if a flexible track's share comes out
-    // BELOW its base size, that track is treated as inflexible -- its
-    // base is already bigger than its share -- and the rest are
-    // divided again. The spike P1.5 found this and it is the part an
-    // implementation written from the formula gets wrong.
-    // 
-    // The answer is in THOUSANDTHS of a unit, because the flex factors
-    // are: a track of `1fr` takes the answer as it stands and one of
-    // `0.5fr` takes half of it.
-    let n: i32 = gt_count(tracks);
+pub fn gt_fr_range(tracks: &mut crate::port::Cells, sizes: &mut crate::port::Cells, space: i32, from: i32, span: i32) -> i32 {
+    // §12.7.1 over a RANGE of tracks rather than all of them, because
+    // §12.7's indefinite case asks for `the size of an fr using all
+    // the grid tracks THAT THE ITEM CROSSES and a space to fill of
+    // the item's max-content contribution`. The whole-grid form is
+    // this one over every track, so there is one loop and not two
+    // that could disagree about when a track freezes.
+    let stop: i32 = from + span;
     let mut going: i32 = 1;
     let mut answer: i32 = 0;
     let mut inflexible: i32 = 0;
     while going == 1 {
         let mut leftover: i32 = space;
         let mut factors: i32 = 0;
-        let mut i: i32 = 0;
-        while i < n {
+        let mut i: i32 = from;
+        while i < stop {
             let flexible: i32 = gt_max_kind(tracks, i);
             if flexible == gt_flex() {
                 if gt_frozen(inflexible, i) == 1 {
@@ -1129,8 +1157,8 @@ pub fn gt_fr_size(tracks: &mut crate::port::Cells, sizes: &mut crate::port::Cell
         }
         let hypothetical: i32 = (leftover * 1000) / factors;
         let mut restart: i32 = 0;
-        let mut k: i32 = 0;
-        while k < n {
+        let mut k: i32 = from;
+        while k < stop {
             if gt_max_kind(tracks, k) == gt_flex() {
                 if gt_frozen(inflexible, k) == 0 {
                     if ((hypothetical * gt_max_arg(tracks, k)) / 1000) < gt_base(sizes, k) {
@@ -1148,11 +1176,78 @@ pub fn gt_fr_size(tracks: &mut crate::port::Cells, sizes: &mut crate::port::Cell
     }
     return answer;
 }
-pub fn gt_expand(tracks: &mut crate::port::Cells, mut sizes: &mut crate::port::Cells, avail: i32) -> i32 {
-    // §12.7: every flexible track takes its share of an fr, and never
-    // less than the base size it already had.
+pub fn gt_fr_size(tracks: &mut crate::port::Cells, sizes: &mut crate::port::Cells, space: i32) -> i32 {
+    // §12.7.1 over the whole grid, which is the range form over
+    // every track. THE COUNT IS BOUND FIRST because Rust will not
+    // lend the same arena twice in one call.
     let n: i32 = gt_count(tracks);
-    let fr: i32 = gt_fr_size(tracks, sizes, avail);
+    return gt_fr_range(tracks, sizes, space, 0, n);
+}
+pub(crate) fn gt_indefinite_fr(tracks: &mut crate::port::Cells, items: &mut crate::port::Cells, sizes: &mut crate::port::Cells) -> i32 {
+    // §12.7's third case, and it is not a share of anything:
+    // 
+    //   Otherwise, if the free space is an INDEFINITE length: the
+    //   used flex fraction is the MAXIMUM of: for each flexible
+    //   track, if the flexible track's flex factor is greater than
+    //   one, the result of dividing the track's base size by its
+    //   flex factor, otherwise the track's base size; [and] for each
+    //   grid item that crosses a flexible track, the result of
+    //   finding the size of an fr using all the grid tracks that the
+    //   item crosses and a space to fill of the item's max-content
+    //   contribution.
+    // 
+    // THE FLEX FACTOR BELOW ONE IS NOT A DIVISION. A track of
+    // `0.5fr` whose base is 40 asks for 40 and not for 80 -- the
+    // specification says `otherwise, the track's base size`, which
+    // is the one place in the algorithm where a flex factor is
+    // ignored rather than applied.
+    let n: i32 = gt_count(tracks);
+    let mut best: i32 = 0;
+    let mut i: i32 = 0;
+    while i < n {
+        if gt_max_kind(tracks, i) == gt_flex() {
+            let flex: i32 = gt_max_arg(tracks, i);
+            let base: i32 = gt_base(sizes, i);
+            let mut want: i32 = base;
+            if flex > 1000 {
+                want = (base * 1000) / flex;
+            }
+            if want > best {
+                best = want;
+            }
+        }
+        i += 1;
+    }
+    let m: i32 = gt_item_count(items);
+    let mut k: i32 = 0;
+    while k < m {
+        let at: i32 = gt_item_track(items, k);
+        let span: i32 = gt_item_span(items, k);
+        let mut crosses: i32 = 0;
+        let mut t: i32 = at;
+        while t < (at + span) {
+            if t < n {
+                if gt_max_kind(tracks, t) == gt_flex() {
+                    crosses = 1;
+                }
+            }
+            t += 1;
+        }
+        if crosses == 1 {
+            let want: i32 = gt_fr_range(tracks, sizes, gt_item_max(items, k), at, span);
+            if want > best {
+                best = want;
+            }
+        }
+        k += 1;
+    }
+    return best;
+}
+pub(crate) fn gt_apply_fr(tracks: &mut crate::port::Cells, mut sizes: &mut crate::port::Cells, fr: i32) -> i32 {
+    // `For each flexible track, if the product of the used flex
+    // fraction and the track's flex factor is greater than the
+    // track's base size, set its base size to that product.`
+    let n: i32 = gt_count(tracks);
     let mut i: i32 = 0;
     while i < n {
         if gt_max_kind(tracks, i) == gt_flex() {
@@ -1164,6 +1259,31 @@ pub fn gt_expand(tracks: &mut crate::port::Cells, mut sizes: &mut crate::port::C
         i += 1;
     }
     return fr;
+}
+pub fn gt_expand(tracks: &mut crate::port::Cells, items: &mut crate::port::Cells, mut sizes: &mut crate::port::Cells, avail: i32, constraint: i32) -> i32 {
+    // §12.7: every flexible track takes its share of an fr, and never
+    // less than the base size it already had.
+    // 
+    // THREE WAYS TO FIND THAT FR AND THE CONSTRAINT PICKS ONE. `If
+    // the free space is zero OR if sizing the grid container under a
+    // min-content constraint, the used flex fraction is zero`;
+    // otherwise a definite free space divides and an indefinite one
+    // takes a maximum.
+    // `IF THE FREE SPACE IS ZERO` IS NOT TESTED HERE, and not from
+    // carelessness: it cannot change an answer. When the free space
+    // is zero, `find the size of an fr` has a leftover equal to the
+    // flexible tracks' own base sizes, so every flexible track's
+    // share comes out at or below the base it already had and the
+    // last line does nothing. A test for it would be a branch no
+    // input could distinguish -- which is a mutation that cannot be
+    // killed, dressed up as diligence.
+    let mut fr: i32 = 0;
+    if constraint == gt_under_max() {
+        fr = gt_indefinite_fr(tracks, items, sizes);
+    } else if constraint != gt_under_min() {
+        fr = gt_fr_size(tracks, sizes, avail);
+    }
+    return gt_apply_fr(tracks, sizes, fr);
 }
 pub fn gt_stretch(tracks: &mut crate::port::Cells, mut sizes: &mut crate::port::Cells, avail: i32) -> i32 {
     // §12.8: `when the content-distribution property of the grid
@@ -1209,7 +1329,7 @@ pub fn gt_stretch(tracks: &mut crate::port::Cells, mut sizes: &mut crate::port::
     }
     return 0;
 }
-pub fn gt_size(tracks: &mut crate::port::Cells, items: &mut crate::port::Cells, mut sizes: &mut crate::port::Cells, mut scratch: &mut crate::port::Cells, avail: i32, stretch: i32) -> i32 {
+pub fn gt_size(tracks: &mut crate::port::Cells, items: &mut crate::port::Cells, mut sizes: &mut crate::port::Cells, mut scratch: &mut crate::port::Cells, avail: i32, stretch: i32, constraint: i32) -> i32 {
     // The whole of §12.4 to §12.7, in the order the specification puts
     // them. §12.5 is THREE steps and not one: the items inside a
     // single track, then the ones that span several, and only then
@@ -1224,10 +1344,16 @@ pub fn gt_size(tracks: &mut crate::port::Cells, items: &mut crate::port::Cells, 
     gt_spanning(tracks, items, sizes, scratch);
     gt_spanning_flex(tracks, items, sizes, scratch);
     gt_settle_limits(tracks, sizes);
-    gt_maximise(tracks, sizes, avail);
-    gt_expand(tracks, sizes, avail);
-    if stretch == 1 {
-        gt_stretch(tracks, sizes, avail);
+    gt_maximise(tracks, sizes, avail, constraint);
+    gt_expand(tracks, items, sizes, avail, constraint);
+    // §12.8 wants `remaining positive, DEFINITE free space`, so it
+    // does not run at all when the container is being measured
+    // rather than filled -- there is no space left over to share
+    // when the space is whatever the content turns out to need.
+    if constraint == gt_definite() {
+        if stretch == 1 {
+            gt_stretch(tracks, sizes, avail);
+        }
     }
     return 0;
 }
@@ -1259,6 +1385,11 @@ pub fn probe(mut tracks: &mut crate::port::Cells, mut items: &mut crate::port::C
     // every phase of §12.5's second half is in the fold -- including
     // the one that reaches beyond limits and the `infinitely
     // growable` flag that phase 4 hands to phase 5.
+    // 
+    // AND EVERY LIST AGAIN UNDER EACH SIZING CONSTRAINT, because
+    // §12.6 and §12.7 both branch on it and neither branch touches
+    // the available space -- so four languages could agree on every
+    // definite answer and disagree on what a grid MEASURES.
     let mut acc: i32 = 1103;
     let mut stretch: i32 = 0;
     while stretch <= 1 {
@@ -1273,7 +1404,7 @@ pub fn probe(mut tracks: &mut crate::port::Cells, mut items: &mut crate::port::C
             gt_push(tracks, gt_auto(), 0, gt_auto(), 0);
             gt_item_push(items, 1, 1, 20, 30, 30);
             gt_item_push(items, 4, 1, 40, 50, 50);
-            gt_size(tracks, items, sizes, scratch, avail, stretch);
+            gt_size(tracks, items, sizes, scratch, avail, stretch, gt_definite());
             let mut i: i32 = 0;
             while i < 5 {
                 acc = (acc * 31) + (gt_base(sizes, i) + 1);
@@ -1297,7 +1428,7 @@ pub fn probe(mut tracks: &mut crate::port::Cells, mut items: &mut crate::port::C
         gt_item_push(items, 0, 3, 20, 45, 90);
         gt_item_push(items, 0, 4, 60, 70, 200);
         gt_item_push(items, 2, 2, 10, 25, 25);
-        gt_size(tracks, items, sizes, scratch, room, 0);
+        gt_size(tracks, items, sizes, scratch, room, 0, gt_definite());
         let mut k: i32 = 0;
         while k < 4 {
             acc = (acc * 31) + (gt_base(sizes, k) + 1);
@@ -1306,6 +1437,62 @@ pub fn probe(mut tracks: &mut crate::port::Cells, mut items: &mut crate::port::C
         }
         room += 40;
     }
+    // The same two lists under the two constraints, which ignore
+    // the available space and answer what the grid would measure.
+    let mut c: i32 = 1;
+    while c <= 2 {
+        crate::port::cells_drop(tracks, 0);
+        crate::port::cells_drop(items, 0);
+        gt_push(tracks, gt_length(), 100, gt_length(), 100);
+        gt_push(tracks, gt_auto(), 0, gt_auto(), 0);
+        gt_push(tracks, gt_auto(), 0, gt_flex(), 1000);
+        gt_push(tracks, gt_auto(), 0, gt_flex(), 3000);
+        gt_push(tracks, gt_auto(), 0, gt_auto(), 0);
+        gt_item_push(items, 1, 1, 20, 30, 30);
+        gt_item_push(items, 4, 1, 40, 50, 50);
+        gt_item_push(items, 2, 2, 10, 60, 140);
+        gt_size(tracks, items, sizes, scratch, 700, 1, c);
+        let mut i: i32 = 0;
+        while i < 5 {
+            acc = (acc * 31) + (gt_base(sizes, i) + 1);
+            acc = (acc * 31) + (gt_limit(sizes, i) + 1);
+            i += 1;
+        }
+        crate::port::cells_drop(tracks, 0);
+        crate::port::cells_drop(items, 0);
+        gt_push(tracks, gt_min_content(), 0, gt_min_content(), 0);
+        gt_push(tracks, gt_auto(), 0, gt_auto(), 0);
+        gt_push(tracks, gt_max_content(), 0, gt_max_content(), 0);
+        gt_push(tracks, gt_auto(), 0, gt_length(), 60);
+        gt_item_push(items, 0, 1, 5, 10, 10);
+        gt_item_push(items, 1, 2, 30, 30, 100);
+        gt_item_push(items, 0, 3, 20, 45, 90);
+        gt_item_push(items, 0, 4, 60, 70, 200);
+        gt_item_push(items, 2, 2, 10, 25, 25);
+        gt_size(tracks, items, sizes, scratch, 260, 1, c);
+        let mut k: i32 = 0;
+        while k < 4 {
+            acc = (acc * 31) + (gt_base(sizes, k) + 1);
+            acc = (acc * 31) + (gt_limit(sizes, k) + 1);
+            k += 1;
+        }
+        // And the range form on its own, over every window of
+        // the list, which the indefinite case reaches one item
+        // at a time and nothing else reaches at all.
+        let mut from: i32 = 0;
+        while from < 4 {
+            let mut span: i32 = 1;
+            while (from + span) <= 4 {
+                acc = (acc * 31) + (gt_fr_range(tracks, sizes, 200, from, span) + 1);
+                span += 1;
+            }
+            from += 1;
+        }
+        c += 1;
+    }
+    acc = (acc * 31) + (gt_definite() + 1);
+    acc = (acc * 31) + (gt_under_min() + 1);
+    acc = (acc * 31) + (gt_under_max() + 1);
     // And a third list whose tracks are flexible, so §12.5's
     // last step runs: an item inside a single `1fr` track -- which
     // nothing else looks at -- and items spanning two and three of
@@ -1322,7 +1509,7 @@ pub fn probe(mut tracks: &mut crate::port::Cells, mut items: &mut crate::port::C
         gt_item_push(items, 0, 2, 40, 45, 90);
         gt_item_push(items, 1, 3, 30, 60, 120);
         gt_item_push(items, 2, 2, 25, 25, 25);
-        gt_size(tracks, items, sizes, scratch, wide, 0);
+        gt_size(tracks, items, sizes, scratch, wide, 0, gt_definite());
         let mut q: i32 = 0;
         while q < 4 {
             acc = (acc * 31) + (gt_base(sizes, q) + 1);
@@ -1340,7 +1527,7 @@ pub fn probe(mut tracks: &mut crate::port::Cells, mut items: &mut crate::port::C
         gt_push(tracks, gt_auto(), 0, gt_auto(), 0);
         gt_item_push(items, 0, 2, 41, 55, 70);
         gt_item_push(items, 0, 3, 61, 61, 61);
-        gt_size(tracks, items, sizes, scratch, half, 0);
+        gt_size(tracks, items, sizes, scratch, half, 0, gt_definite());
         let mut z: i32 = 0;
         while z < 3 {
             acc = (acc * 31) + (gt_base(sizes, z) + 1);

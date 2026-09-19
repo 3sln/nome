@@ -31,6 +31,18 @@ func GtInfinite() int32 {
 	return -1
 }
 
+func GtDefinite() int32 {
+	return 0
+}
+
+func GtUnderMin() int32 {
+	return 1
+}
+
+func GtUnderMax() int32 {
+	return 2
+}
+
 func GtCount(tracks *port.Cells) int32 {
 	return port.CellsLen(tracks) / 4
 }
@@ -1054,7 +1066,7 @@ func GtSpanningFlex(tracks *port.Cells, items *port.Cells, sizes *port.Cells, sc
 	return 0
 }
 
-func GtMaximise(tracks *port.Cells, sizes *port.Cells, avail int32) int32 {
+func GtMaximise(tracks *port.Cells, sizes *port.Cells, avail int32, constraint int32) int32 {
 	// §12.6: the free space, distributed EQUALLY to the base sizes --
 	// not in proportion to anything -- and a track freezes when it
 	// reaches its growth limit while the others carry on.
@@ -1062,6 +1074,32 @@ func GtMaximise(tracks *port.Cells, sizes *port.Cells, avail int32) int32 {
 	// Equally is the word the specification uses and it is worth
 	// noticing: this is not flexbox, and a track with a bigger base
 	// does not get a bigger share of what is left over.
+	// `For the purpose of this step: if sizing the grid container
+	// under a max-content constraint, the free space is INFINITE; if
+	// sizing under a min-content constraint, the free space is
+	// ZERO.` Infinite free space is not a large number -- it is every
+	// track reaching its growth limit, which by this point is finite
+	// for all of them because §12.5's last sentence has run.
+	if constraint == GtUnderMin() {
+		return 0
+	}
+	if constraint == GtUnderMax() {
+		// NO TEST FOR AN INFINITE LIMIT HERE, twice over: §12.5's
+		// last sentence has already made every limit finite by the
+		// time this step runs, and `gt-infinite` is -1, which is
+		// below every base size a track can have. A test would be a
+		// branch no input could reach.
+		var m int32 = GtCount(tracks)
+		var t int32 = 0
+		for t < m {
+			var limit int32 = GtLimit(sizes, t)
+			if limit > GtBase(sizes, t) {
+				port.CellsSet(sizes, t*2, limit)
+			}
+			t += 1
+		}
+		return 0
+	}
 	var n int32 = GtCount(tracks)
 	var going int32 = 1
 	for going == 1 {
@@ -1147,29 +1185,22 @@ func gtFreeze(mask int32, i int32) int32 {
 	return mask + bit
 }
 
-func GtFrSize(tracks *port.Cells, sizes *port.Cells, space int32) int32 {
-	// §12.7.1, `find the size of an fr`: the largest an fr can be
-	// without exceeding the space to fill.
-	//
-	// IT IS A LOOP AND NOT A FORMULA, which is the sub-algorithm's
-	// whole reason for existing: if a flexible track's share comes out
-	// BELOW its base size, that track is treated as inflexible -- its
-	// base is already bigger than its share -- and the rest are
-	// divided again. The spike P1.5 found this and it is the part an
-	// implementation written from the formula gets wrong.
-	//
-	// The answer is in THOUSANDTHS of a unit, because the flex factors
-	// are: a track of `1fr` takes the answer as it stands and one of
-	// `0.5fr` takes half of it.
-	var n int32 = GtCount(tracks)
+func GtFrRange(tracks *port.Cells, sizes *port.Cells, space int32, from int32, span int32) int32 {
+	// §12.7.1 over a RANGE of tracks rather than all of them, because
+	// §12.7's indefinite case asks for `the size of an fr using all
+	// the grid tracks THAT THE ITEM CROSSES and a space to fill of
+	// the item's max-content contribution`. The whole-grid form is
+	// this one over every track, so there is one loop and not two
+	// that could disagree about when a track freezes.
+	var stop int32 = from + span
 	var going int32 = 1
 	var answer int32 = 0
 	var inflexible int32 = 0
 	for going == 1 {
 		var leftover int32 = space
 		var factors int32 = 0
-		var i int32 = 0
-		for i < n {
+		var i int32 = from
+		for i < stop {
 			var flexible int32 = GtMaxKind(tracks, i)
 			if flexible == GtFlex() {
 				if gtFrozen(inflexible, i) == 1 {
@@ -1190,8 +1221,8 @@ func GtFrSize(tracks *port.Cells, sizes *port.Cells, space int32) int32 {
 		}
 		var hypothetical int32 = (leftover * 1000) / factors
 		var restart int32 = 0
-		var k int32 = 0
-		for k < n {
+		var k int32 = from
+		for k < stop {
 			if GtMaxKind(tracks, k) == GtFlex() {
 				if gtFrozen(inflexible, k) == 0 {
 					if ((hypothetical * GtMaxArg(tracks, k)) / 1000) < GtBase(sizes, k) {
@@ -1210,11 +1241,80 @@ func GtFrSize(tracks *port.Cells, sizes *port.Cells, space int32) int32 {
 	return answer
 }
 
-func GtExpand(tracks *port.Cells, sizes *port.Cells, avail int32) int32 {
-	// §12.7: every flexible track takes its share of an fr, and never
-	// less than the base size it already had.
+func GtFrSize(tracks *port.Cells, sizes *port.Cells, space int32) int32 {
+	// §12.7.1 over the whole grid, which is the range form over
+	// every track. THE COUNT IS BOUND FIRST because Rust will not
+	// lend the same arena twice in one call.
 	var n int32 = GtCount(tracks)
-	var fr int32 = GtFrSize(tracks, sizes, avail)
+	return GtFrRange(tracks, sizes, space, 0, n)
+}
+
+func gtIndefiniteFr(tracks *port.Cells, items *port.Cells, sizes *port.Cells) int32 {
+	// §12.7's third case, and it is not a share of anything:
+	//
+	//   Otherwise, if the free space is an INDEFINITE length: the
+	//   used flex fraction is the MAXIMUM of: for each flexible
+	//   track, if the flexible track's flex factor is greater than
+	//   one, the result of dividing the track's base size by its
+	//   flex factor, otherwise the track's base size; [and] for each
+	//   grid item that crosses a flexible track, the result of
+	//   finding the size of an fr using all the grid tracks that the
+	//   item crosses and a space to fill of the item's max-content
+	//   contribution.
+	//
+	// THE FLEX FACTOR BELOW ONE IS NOT A DIVISION. A track of
+	// `0.5fr` whose base is 40 asks for 40 and not for 80 -- the
+	// specification says `otherwise, the track's base size`, which
+	// is the one place in the algorithm where a flex factor is
+	// ignored rather than applied.
+	var n int32 = GtCount(tracks)
+	var best int32 = 0
+	var i int32 = 0
+	for i < n {
+		if GtMaxKind(tracks, i) == GtFlex() {
+			var flex int32 = GtMaxArg(tracks, i)
+			var base int32 = GtBase(sizes, i)
+			var want int32 = base
+			if flex > 1000 {
+				want = (base * 1000) / flex
+			}
+			if want > best {
+				best = want
+			}
+		}
+		i += 1
+	}
+	var m int32 = GtItemCount(items)
+	var k int32 = 0
+	for k < m {
+		var at int32 = GtItemTrack(items, k)
+		var span int32 = GtItemSpan(items, k)
+		var crosses int32 = 0
+		var t int32 = at
+		for t < (at + span) {
+			if t < n {
+				if GtMaxKind(tracks, t) == GtFlex() {
+					crosses = 1
+				}
+			}
+			t += 1
+		}
+		if crosses == 1 {
+			var want int32 = GtFrRange(tracks, sizes, GtItemMax(items, k), at, span)
+			if want > best {
+				best = want
+			}
+		}
+		k += 1
+	}
+	return best
+}
+
+func gtApplyFr(tracks *port.Cells, sizes *port.Cells, fr int32) int32 {
+	// `For each flexible track, if the product of the used flex
+	// fraction and the track's flex factor is greater than the
+	// track's base size, set its base size to that product.`
+	var n int32 = GtCount(tracks)
 	var i int32 = 0
 	for i < n {
 		if GtMaxKind(tracks, i) == GtFlex() {
@@ -1226,6 +1326,32 @@ func GtExpand(tracks *port.Cells, sizes *port.Cells, avail int32) int32 {
 		i += 1
 	}
 	return fr
+}
+
+func GtExpand(tracks *port.Cells, items *port.Cells, sizes *port.Cells, avail int32, constraint int32) int32 {
+	// §12.7: every flexible track takes its share of an fr, and never
+	// less than the base size it already had.
+	//
+	// THREE WAYS TO FIND THAT FR AND THE CONSTRAINT PICKS ONE. `If
+	// the free space is zero OR if sizing the grid container under a
+	// min-content constraint, the used flex fraction is zero`;
+	// otherwise a definite free space divides and an indefinite one
+	// takes a maximum.
+	// `IF THE FREE SPACE IS ZERO` IS NOT TESTED HERE, and not from
+	// carelessness: it cannot change an answer. When the free space
+	// is zero, `find the size of an fr` has a leftover equal to the
+	// flexible tracks' own base sizes, so every flexible track's
+	// share comes out at or below the base it already had and the
+	// last line does nothing. A test for it would be a branch no
+	// input could distinguish -- which is a mutation that cannot be
+	// killed, dressed up as diligence.
+	var fr int32 = 0
+	if constraint == GtUnderMax() {
+		fr = gtIndefiniteFr(tracks, items, sizes)
+	} else if constraint != GtUnderMin() {
+		fr = GtFrSize(tracks, sizes, avail)
+	}
+	return gtApplyFr(tracks, sizes, fr)
 }
 
 func GtStretch(tracks *port.Cells, sizes *port.Cells, avail int32) int32 {
@@ -1273,7 +1399,7 @@ func GtStretch(tracks *port.Cells, sizes *port.Cells, avail int32) int32 {
 	return 0
 }
 
-func GtSize(tracks *port.Cells, items *port.Cells, sizes *port.Cells, scratch *port.Cells, avail int32, stretch int32) int32 {
+func GtSize(tracks *port.Cells, items *port.Cells, sizes *port.Cells, scratch *port.Cells, avail int32, stretch int32, constraint int32) int32 {
 	// The whole of §12.4 to §12.7, in the order the specification puts
 	// them. §12.5 is THREE steps and not one: the items inside a
 	// single track, then the ones that span several, and only then
@@ -1288,10 +1414,16 @@ func GtSize(tracks *port.Cells, items *port.Cells, sizes *port.Cells, scratch *p
 	GtSpanning(tracks, items, sizes, scratch)
 	GtSpanningFlex(tracks, items, sizes, scratch)
 	GtSettleLimits(tracks, sizes)
-	GtMaximise(tracks, sizes, avail)
-	GtExpand(tracks, sizes, avail)
-	if stretch == 1 {
-		GtStretch(tracks, sizes, avail)
+	GtMaximise(tracks, sizes, avail, constraint)
+	GtExpand(tracks, items, sizes, avail, constraint)
+	// §12.8 wants `remaining positive, DEFINITE free space`, so it
+	// does not run at all when the container is being measured
+	// rather than filled -- there is no space left over to share
+	// when the space is whatever the content turns out to need.
+	if constraint == GtDefinite() {
+		if stretch == 1 {
+			GtStretch(tracks, sizes, avail)
+		}
 	}
 	return 0
 }
@@ -1326,6 +1458,11 @@ func Probe(tracks *port.Cells, items *port.Cells, sizes *port.Cells, scratch *po
 	// every phase of §12.5's second half is in the fold -- including
 	// the one that reaches beyond limits and the `infinitely
 	// growable` flag that phase 4 hands to phase 5.
+	//
+	// AND EVERY LIST AGAIN UNDER EACH SIZING CONSTRAINT, because
+	// §12.6 and §12.7 both branch on it and neither branch touches
+	// the available space -- so four languages could agree on every
+	// definite answer and disagree on what a grid MEASURES.
 	var acc int32 = 1103
 	var stretch int32 = 0
 	for stretch <= 1 {
@@ -1340,7 +1477,7 @@ func Probe(tracks *port.Cells, items *port.Cells, sizes *port.Cells, scratch *po
 			gtPush(tracks, GtAuto(), 0, GtAuto(), 0)
 			gtItemPush(items, 1, 1, 20, 30, 30)
 			gtItemPush(items, 4, 1, 40, 50, 50)
-			GtSize(tracks, items, sizes, scratch, avail, stretch)
+			GtSize(tracks, items, sizes, scratch, avail, stretch, GtDefinite())
 			var i int32 = 0
 			for i < 5 {
 				acc = (acc * 31) + (GtBase(sizes, i) + 1)
@@ -1364,7 +1501,7 @@ func Probe(tracks *port.Cells, items *port.Cells, sizes *port.Cells, scratch *po
 		gtItemPush(items, 0, 3, 20, 45, 90)
 		gtItemPush(items, 0, 4, 60, 70, 200)
 		gtItemPush(items, 2, 2, 10, 25, 25)
-		GtSize(tracks, items, sizes, scratch, room, 0)
+		GtSize(tracks, items, sizes, scratch, room, 0, GtDefinite())
 		var k int32 = 0
 		for k < 4 {
 			acc = (acc * 31) + (GtBase(sizes, k) + 1)
@@ -1373,6 +1510,62 @@ func Probe(tracks *port.Cells, items *port.Cells, sizes *port.Cells, scratch *po
 		}
 		room += 40
 	}
+	// The same two lists under the two constraints, which ignore
+	// the available space and answer what the grid would measure.
+	var c int32 = 1
+	for c <= 2 {
+		port.CellsDrop(tracks, 0)
+		port.CellsDrop(items, 0)
+		gtPush(tracks, GtLength(), 100, GtLength(), 100)
+		gtPush(tracks, GtAuto(), 0, GtAuto(), 0)
+		gtPush(tracks, GtAuto(), 0, GtFlex(), 1000)
+		gtPush(tracks, GtAuto(), 0, GtFlex(), 3000)
+		gtPush(tracks, GtAuto(), 0, GtAuto(), 0)
+		gtItemPush(items, 1, 1, 20, 30, 30)
+		gtItemPush(items, 4, 1, 40, 50, 50)
+		gtItemPush(items, 2, 2, 10, 60, 140)
+		GtSize(tracks, items, sizes, scratch, 700, 1, c)
+		var i int32 = 0
+		for i < 5 {
+			acc = (acc * 31) + (GtBase(sizes, i) + 1)
+			acc = (acc * 31) + (GtLimit(sizes, i) + 1)
+			i += 1
+		}
+		port.CellsDrop(tracks, 0)
+		port.CellsDrop(items, 0)
+		gtPush(tracks, GtMinContent(), 0, GtMinContent(), 0)
+		gtPush(tracks, GtAuto(), 0, GtAuto(), 0)
+		gtPush(tracks, GtMaxContent(), 0, GtMaxContent(), 0)
+		gtPush(tracks, GtAuto(), 0, GtLength(), 60)
+		gtItemPush(items, 0, 1, 5, 10, 10)
+		gtItemPush(items, 1, 2, 30, 30, 100)
+		gtItemPush(items, 0, 3, 20, 45, 90)
+		gtItemPush(items, 0, 4, 60, 70, 200)
+		gtItemPush(items, 2, 2, 10, 25, 25)
+		GtSize(tracks, items, sizes, scratch, 260, 1, c)
+		var k int32 = 0
+		for k < 4 {
+			acc = (acc * 31) + (GtBase(sizes, k) + 1)
+			acc = (acc * 31) + (GtLimit(sizes, k) + 1)
+			k += 1
+		}
+		// And the range form on its own, over every window of
+		// the list, which the indefinite case reaches one item
+		// at a time and nothing else reaches at all.
+		var from int32 = 0
+		for from < 4 {
+			var span int32 = 1
+			for (from + span) <= 4 {
+				acc = (acc * 31) + (GtFrRange(tracks, sizes, 200, from, span) + 1)
+				span += 1
+			}
+			from += 1
+		}
+		c += 1
+	}
+	acc = (acc * 31) + (GtDefinite() + 1)
+	acc = (acc * 31) + (GtUnderMin() + 1)
+	acc = (acc * 31) + (GtUnderMax() + 1)
 	// And a third list whose tracks are flexible, so §12.5's
 	// last step runs: an item inside a single `1fr` track -- which
 	// nothing else looks at -- and items spanning two and three of
@@ -1389,7 +1582,7 @@ func Probe(tracks *port.Cells, items *port.Cells, sizes *port.Cells, scratch *po
 		gtItemPush(items, 0, 2, 40, 45, 90)
 		gtItemPush(items, 1, 3, 30, 60, 120)
 		gtItemPush(items, 2, 2, 25, 25, 25)
-		GtSize(tracks, items, sizes, scratch, wide, 0)
+		GtSize(tracks, items, sizes, scratch, wide, 0, GtDefinite())
 		var q int32 = 0
 		for q < 4 {
 			acc = (acc * 31) + (GtBase(sizes, q) + 1)
@@ -1407,7 +1600,7 @@ func Probe(tracks *port.Cells, items *port.Cells, sizes *port.Cells, scratch *po
 		gtPush(tracks, GtAuto(), 0, GtAuto(), 0)
 		gtItemPush(items, 0, 2, 41, 55, 70)
 		gtItemPush(items, 0, 3, 61, 61, 61)
-		GtSize(tracks, items, sizes, scratch, half, 0)
+		GtSize(tracks, items, sizes, scratch, half, 0, GtDefinite())
 		var z int32 = 0
 		for z < 3 {
 			acc = (acc * 31) + (GtBase(sizes, z) + 1)
