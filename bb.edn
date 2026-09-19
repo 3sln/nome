@@ -170,6 +170,9 @@
   positioned {:doc "Absolutely positioned boxes, CSS 2.1 10.3.7 and 10.6.4"
               :task (apply shell "kin/scripts/positioned" (concat *command-line-args* ["" ""]))}
 
+  glyphpath {:doc "A glyph's outline into the edges the rasteriser takes"
+             :task (apply shell "kin/scripts/glyphpath" (concat *command-line-args* ["" ""]))}
+
   automin {:doc "A flex item's automatic minimum size, 4.5"
            :task (apply shell "kin/scripts/automin" (concat *command-line-args* ["" ""]))}
 

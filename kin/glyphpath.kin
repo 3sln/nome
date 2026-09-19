@@ -1,0 +1,401 @@
+;; P5.2: a glyph's outline into the edges the rasteriser takes.
+;;
+;; `nome.outline` reads `glyf` and `nome.cff` runs a charstring; both answer
+;; a CURVE, and `nome.raster` takes straight EDGES. This is the step between,
+;; and it is the one place in the font stack where an exact answer stops
+;; being available: a Bézier is not a polygon and turning it into one is a
+;; choice about how wrong to be.
+;;
+;; SO THE CHOICE IS WRITTEN DOWN (SPEC §13.3) rather than discovered in the
+;; code:
+;;
+;;   * A CURVE IS CUT INTO SEGMENTS BY THE LENGTH OF ITS CONTROL POLYGON,
+;;     measured in the Manhattan metric and divided by `gy-step`. The
+;;     control polygon is never shorter than the curve and never more than
+;;     about a third longer, so this is a bound on the error and not a guess
+;;     at it -- and the Manhattan metric is used because a Euclidean one
+;;     needs a square root, which four languages do not agree about.
+;;   * NEVER FEWER THAN ONE SEGMENT AND NEVER MORE THAN `gy-max`. A curve
+;;     shorter than a step is a straight line as far as a quarter of a pixel
+;;     can tell, and a curve longer than thirty-two steps is a curve whose
+;;     next subdivision would move a point by less than a subpixel.
+;;   * THE POINTS ARE COMPUTED FROM t = k/N DIRECTLY AND NOT BY REPEATED
+;;     SUBDIVISION, because subdivision accumulates rounding and the
+;;     Bernstein form does not: every point is one division of one exact
+;;     integer product.
+;;
+;; TWO OFF-CURVE POINTS IN A ROW IMPLY AN ON-CURVE POINT HALFWAY BETWEEN
+;; THEM, which is TrueType's shorthand and which `nome.outline` deliberately
+;; does not expand -- it answers the points the font stores, because those
+;; are the ones fontTools and FreeType and HarfBuzz all agree on. The
+;; expansion belongs here, with the thing that draws.
+;;
+;; AND A CONTOUR MAY HAVE NO ON-CURVE POINT AT ALL. An ellipse drawn as four
+;; quadratics can be stored as four control points and nothing else; the
+;; start is then the midpoint of the last and the first, and a reader that
+;; assumed point zero was on the curve draws a diamond.
+;;
+;; THE Y AXIS TURNS OVER. A font's y grows upward from the baseline and a
+;; raster's grows downward from the top of the page, so the caller gives an
+;; origin and this subtracts.
+(ns nome.glyphpath
+  (:require [nome.lang :refer [I32 I64 Blob Cells i64 i32]]
+            [nome.port :refer [cells-len cells-at cells-push cells-drop]]
+            [nome.lu :refer [lu-scale]]
+            [nome.outline :refer [og-point-count og-x og-y og-on-curve
+                                  og-outline]]
+            [nome.cff :refer [cz-segments cz-seg-op cz-seg-num cz-move-op
+                              cz-line-op cz-curve-op]]
+            [kin.lang :refer [defn return let set while if comment do
+                              + - * < > <= >= == != quot rem]]))
+
+(defn ^:pub ^I32 gy-step []
+  (comment "How much control-polygon length earns a segment, in subpixel")
+  (comment "units -- one whole pixel.")
+  (return 256))
+
+(defn ^:pub ^I32 gy-max []
+  (comment "The most segments one curve is ever cut into.")
+  (return 32))
+
+(defn ^:pub ^I32 gy-scale [^I32 v ^I32 size ^I32 upem]
+  (comment "A font-unit coordinate into subpixels. `size` is in the")
+  (comment "engine's 1/64 of a pixel, a subpixel is 1/256 of one, so the")
+  (comment "ratio is `size * 4 / upem` -- and it goes through `nome.lu`'s")
+  (comment "scaling rather than a second rounding written here.")
+  (comment "AN EM OF ZERO NEEDS NO TEST HERE: `lu-scale` answers zero for")
+  (comment "a divisor of zero, and a font with no `head` answers an em of")
+  (comment "zero rather than guessing 1000 (`nome.metrics`). One place")
+  (comment "says what dividing by nothing means.")
+  (return (lu-scale v (* size 4) upem)))
+
+(defn ^I32 gy-abs [^I32 v]
+  (if (< v 0)
+    (return (- 0 v)))
+  (return v))
+
+(defn ^:pub ^I32 gy-cut [^I32 span]
+  (comment "A control-polygon length into a segment count.")
+  (let [^I32 n (+ 1 (quot span (gy-step)))]
+    (if (> n (gy-max))
+      (return (gy-max)))
+    (return n)))
+
+(defn ^I32 gy-div [^I64 num ^I64 den]
+  (comment "Rounded division in sixty-four bits, half away from zero. The")
+  (comment "Bernstein products are the square or the cube of a coordinate")
+  (comment "range and an i32 holds neither -- the same reason")
+  (comment "`nome.raster`'s intersection widens.")
+  (if (== den (i64 0))
+    (return 0))
+  (if (< num (i64 0))
+    (return (- 0 (i32 (quot (+ (- (i64 0) num) (quot den (i64 2))) den)))))
+  (return (i32 (quot (+ num (quot den (i64 2))) den))))
+
+(defn ^I32 gy-edge [^:mut ^Cells edges ^I32 x0 ^I32 y0 ^I32 x1 ^I32 y1]
+  (cells-push edges x0)
+  (cells-push edges y0)
+  (cells-push edges x1)
+  (cells-push edges y1)
+  (return 0))
+
+(defn ^I32 gy-quad [^:mut ^Cells edges ^I32 x0 ^I32 y0 ^I32 cx ^I32 cy
+                    ^I32 x1 ^I32 y1]
+  (comment "A quadratic, cut into lines. `B(t) = (1-t)^2 P0 + 2(1-t)t C +")
+  (comment "t^2 P1`, with t = k/N and everything multiplied by N^2 so the")
+  (comment "whole of it is integer.")
+  (let [^I32 n (gy-cut (+ (+ (gy-abs (- cx x0)) (gy-abs (- cy y0)))
+                          (+ (gy-abs (- x1 cx)) (gy-abs (- y1 cy)))))
+        ^:mut ^I32 px x0
+        ^:mut ^I32 py y0
+        ^:mut ^I32 k 1]
+    (while (<= k n)
+      (do (let [^I64 u (i64 (- n k))
+                ^I64 t (i64 k)
+                ^I64 nn (i64 (* n n))]
+            (let [^I32 qx (gy-div (+ (+ (* (* u u) (i64 x0))
+                                        (* (* (i64 2) (* u t)) (i64 cx)))
+                                     (* (* t t) (i64 x1)))
+                                  nn)
+                  ^I32 qy (gy-div (+ (+ (* (* u u) (i64 y0))
+                                        (* (* (i64 2) (* u t)) (i64 cy)))
+                                     (* (* t t) (i64 y1)))
+                                  nn)]
+              (gy-edge edges px py qx qy)
+              (set px qx)
+              (set py qy)))
+          (set k (+ k 1)))))
+  (return 0))
+
+(defn ^I32 gy-cubic [^:mut ^Cells edges ^I32 x0 ^I32 y0 ^I32 ax ^I32 ay
+                     ^I32 bx ^I32 by ^I32 x1 ^I32 y1]
+  (comment "And a cubic, which CFF charstrings draw and `glyf` never does.")
+  (let [^I32 n (gy-cut (+ (+ (+ (gy-abs (- ax x0)) (gy-abs (- ay y0)))
+                             (+ (gy-abs (- bx ax)) (gy-abs (- by ay))))
+                          (+ (gy-abs (- x1 bx)) (gy-abs (- y1 by)))))
+        ^:mut ^I32 px x0
+        ^:mut ^I32 py y0
+        ^:mut ^I32 k 1]
+    (while (<= k n)
+      (do (let [^I64 u (i64 (- n k))
+                ^I64 t (i64 k)
+                ^I64 nnn (i64 (* (* n n) n))]
+            (let [^I32 qx (gy-div (+ (+ (* (* u (* u u)) (i64 x0))
+                                        (* (* (i64 3) (* (* u u) t))
+                                           (i64 ax)))
+                                     (+ (* (* (i64 3) (* u (* t t)))
+                                           (i64 bx))
+                                        (* (* t (* t t)) (i64 x1))))
+                                  nnn)
+                  ^I32 qy (gy-div (+ (+ (* (* u (* u u)) (i64 y0))
+                                        (* (* (i64 3) (* (* u u) t))
+                                           (i64 ay)))
+                                     (+ (* (* (i64 3) (* u (* t t)))
+                                           (i64 by))
+                                        (* (* t (* t t)) (i64 y1))))
+                                  nnn)]
+              (gy-edge edges px py qx qy)
+              (set px qx)
+              (set py qy)))
+          (set k (+ k 1)))))
+  (return 0))
+
+;; ------------------------------------------------------------ TrueType
+
+(defn ^I32 gy-px [^Cells pts ^I32 i ^I32 size ^I32 upem ^I32 ox]
+  (return (+ ox (gy-scale (og-x pts i) size upem))))
+
+(defn ^I32 gy-py [^Cells pts ^I32 i ^I32 size ^I32 upem ^I32 oy]
+  (comment "Minus, because the font's y grows the other way.")
+  (return (- oy (gy-scale (og-y pts i) size upem))))
+
+(defn ^I32 gy-mid [^I32 a ^I32 b]
+  (comment "Halfway, rounded the same way whichever end it is asked from")
+  (comment "-- a midpoint that moved when the contour was walked backwards")
+  (comment "would make a glyph depend on its own direction.")
+  (if (< (+ a b) 0)
+    (return (- 0 (quot (+ (- 0 (+ a b)) 1) 2))))
+  (return (quot (+ (+ a b) 1) 2)))
+
+(defn ^:pub ^I32 gy-truetype [^Cells pts ^Cells ends ^I32 size ^I32 upem
+                              ^I32 ox ^I32 oy ^:mut ^Cells edges]
+  (comment "Every contour of a TrueType glyph, as edges. `pts` and `ends`")
+  (comment "are `nome.outline`'s two arenas unchanged.")
+  (cells-drop edges 0)
+  (let [^I32 contours (cells-len ends)
+        ^:mut ^I32 c 0
+        ^:mut ^I32 from 0]
+    (while (< c contours)
+      (do (let [^I32 last (cells-at ends c)
+                ^I32 n (+ (- (cells-at ends c) from) 1)]
+            (if (> n 0)
+              (do (comment "Where the contour starts. The first on-curve")
+                  (comment "point if it has one; otherwise the midpoint of")
+                  (comment "the last and the first, which is on the curve")
+                  (comment "by construction.")
+                  (let [^:mut ^I32 f -1
+                        ^:mut ^I32 j 0]
+                    (while (< j n)
+                      (do (if (== f -1)
+                            (if (== (og-on-curve pts (+ from j)) 1)
+                              (set f j)))
+                          (set j (+ j 1))))
+                    (let [^:mut ^I32 sx 0
+                          ^:mut ^I32 sy 0
+                          ^:mut ^I32 base 0]
+                      (if (== f -1)
+                        (do (set base (- n 1))
+                            (set sx (gy-mid (gy-px pts last size upem ox)
+                                            (gy-px pts from size upem ox)))
+                            (set sy (gy-mid (gy-py pts last size upem oy)
+                                            (gy-py pts from size upem oy))))
+                        (do (set base f)
+                            (set sx (gy-px pts (+ from f) size upem ox))
+                            (set sy (gy-py pts (+ from f) size upem oy))))
+                      (let [^:mut ^I32 cx sx
+                            ^:mut ^I32 cy sy
+                            ^:mut ^I32 i 0]
+                        (while (< i n)
+                          (do (let [^I32 p (+ from
+                                              (rem (+ (+ base 1) i) n))]
+                                (if (== (og-on-curve pts p) 1)
+                                  (do (gy-edge edges cx cy
+                                               (gy-px pts p size upem ox)
+                                               (gy-py pts p size upem oy))
+                                      (set cx (gy-px pts p size upem ox))
+                                      (set cy (gy-py pts p size upem oy))
+                                      (set i (+ i 1)))
+                                  (do (let [^I32 q (+ from
+                                                      (rem (+ (+ base 2) i)
+                                                           n))
+                                            ^I32 ax (gy-px pts p size upem
+                                                           ox)
+                                            ^I32 ay (gy-py pts p size upem
+                                                           oy)]
+                                        (let [^:mut ^I32 ex 0
+                                              ^:mut ^I32 ey 0]
+                                          (if (== (og-on-curve pts q) 1)
+                                            (do (set ex (gy-px pts q size
+                                                                upem ox))
+                                                (set ey (gy-py pts q size
+                                                                upem oy))
+                                                (set i (+ i 2)))
+                                            (do (set ex
+                                                     (gy-mid
+                                                      ax
+                                                      (gy-px pts q size
+                                                             upem ox)))
+                                                (set ey
+                                                     (gy-mid
+                                                      ay
+                                                      (gy-py pts q size
+                                                             upem oy)))
+                                                (set i (+ i 1))))
+                                          (gy-quad edges cx cy ax ay ex ey)
+                                          (set cx ex)
+                                          (set cy ey)))))))))
+                        (comment "And closed, always -- the walk ends where")
+                        (comment "it began when the contour is well formed")
+                        (comment "and the edge is then zero length, which")
+                        (comment "the rasteriser reads as no crossing at")
+                        (comment "all. A contour that does NOT come back is")
+                        (comment "closed here rather than left open.")
+                        (gy-edge edges cx cy sx sy))))))
+          (set from (+ (cells-at ends c) 1))
+          (set c (+ c 1)))))
+  (return 0))
+
+;; ----------------------------------------------------------------- CFF
+
+(defn ^:pub ^I32 gy-cff [^Cells segs ^I32 size ^I32 upem ^I32 ox ^I32 oy
+                         ^:mut ^Cells edges]
+  (comment "A charstring's path, as edges. A `moveto` closes whatever came")
+  (comment "before it -- §4.1 of TN 5177: `the first stack-clearing")
+  (comment "operator ... is a moveto`, and every contour after the first")
+  (comment "begins with one too.")
+  (cells-drop edges 0)
+  (let [^I32 n (cz-segments segs)
+        ^:mut ^I32 open 0
+        ^:mut ^I32 sx 0
+        ^:mut ^I32 sy 0
+        ^:mut ^I32 cx 0
+        ^:mut ^I32 cy 0
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (let [^I32 op (cz-seg-op segs i)]
+            (if (== op (cz-move-op))
+              (do (if (== open 1)
+                    (gy-edge edges cx cy sx sy))
+                  (set sx (+ ox (gy-scale (cz-seg-num segs i 4) size upem)))
+                  (set sy (- oy (gy-scale (cz-seg-num segs i 5) size upem)))
+                  (set cx sx)
+                  (set cy sy)
+                  (set open 1)))
+            (if (== op (cz-line-op))
+              (do (let [^I32 ex (+ ox (gy-scale (cz-seg-num segs i 4) size
+                                                upem))
+                        ^I32 ey (- oy (gy-scale (cz-seg-num segs i 5) size
+                                                upem))]
+                    (gy-edge edges cx cy ex ey)
+                    (set cx ex)
+                    (set cy ey))))
+            (if (== op (cz-curve-op))
+              (do (let [^I32 ax (+ ox (gy-scale (cz-seg-num segs i 0) size
+                                                upem))
+                        ^I32 ay (- oy (gy-scale (cz-seg-num segs i 1) size
+                                                upem))
+                        ^I32 bx (+ ox (gy-scale (cz-seg-num segs i 2) size
+                                                upem))
+                        ^I32 by (- oy (gy-scale (cz-seg-num segs i 3) size
+                                                upem))
+                        ^I32 ex (+ ox (gy-scale (cz-seg-num segs i 4) size
+                                                upem))
+                        ^I32 ey (- oy (gy-scale (cz-seg-num segs i 5) size
+                                                upem))]
+                    (gy-cubic edges cx cy ax ay bx by ex ey)
+                    (set cx ex)
+                    (set cy ey)))))
+          (set i (+ i 1))))
+    (if (== open 1)
+      (gy-edge edges cx cy sx sy)))
+  (return 0))
+
+;; ------------------------------------------------------------- the probe
+
+(defn ^I32 gy-seg [^:mut ^Cells segs ^I32 op ^I32 x1 ^I32 y1 ^I32 x2
+                   ^I32 y2 ^I32 x ^I32 y]
+  (cells-push segs op)
+  (cells-push segs x1) (cells-push segs y1)
+  (cells-push segs x2) (cells-push segs y2)
+  (cells-push segs x) (cells-push segs y)
+  (return 0))
+
+(defn ^:pub ^I32 probe [^Blob b ^:mut ^Cells pts ^:mut ^Cells ends
+                        ^:mut ^Cells flags ^:mut ^Cells xs ^:mut ^Cells ys
+                        ^:mut ^Cells segs ^:mut ^Cells edges]
+  (comment "Through the identity gate: real glyphs off the gate's own font,")
+  (comment "flattened at four sizes, EVERY EDGE IN THE ACCUMULATOR. A")
+  (comment "subdivision that four languages cut differently would differ by")
+  (comment "one point and nothing coarser would see it.")
+  (comment "")
+  (comment "And a hand-built charstring path beside them, because the")
+  (comment "gate's font is TrueType and `gy-cff` would otherwise never run")
+  (comment "in the identity gate at all.")
+  (let [^:mut ^I32 acc 8821
+        ^:mut ^I32 g 0]
+    (while (< g 40)
+      (do (let [^:mut ^I32 s 0]
+            (while (< s 4)
+              (do (let [^I32 size (+ 512 (* s 2560))]
+                    (if (== (og-outline b g pts ends flags xs ys) 0)
+                      (do (gy-truetype pts ends size 2048 0 (* 64 256)
+                                       edges)
+                          (set acc (+ (* acc 31) (+ (cells-len edges) 1)))
+                          (let [^I32 n (cells-len edges)
+                                ^:mut ^I32 i 0]
+                            (while (< i n)
+                              (do (set acc (+ (* acc 31)
+                                              (+ (cells-at edges i) 1)))
+                                  (set i (+ i 1))))))))
+                  (set s (+ s 1)))))
+          (set g (+ g 1))))
+    (comment "A charstring path with a curve, a line and two contours --")
+    (comment "the second one opened by a `moveto`, which has to close the")
+    (comment "first.")
+    (comment "A DIFFERENT NAME FOR THE SAME COUNTER, because C# refuses a")
+    (comment "local a sibling scope already named (CS0136) -- a rule about")
+    (comment "C# and not about curves.")
+    (let [^:mut ^I32 z 0]
+      (while (< z 4)
+        (do (cells-drop segs 0)
+            (gy-seg segs 1 0 0 0 0 100 100)
+            (gy-seg segs 3 200 300 400 300 500 100)
+            (gy-seg segs 2 0 0 0 0 500 -200)
+            (gy-seg segs 1 0 0 0 0 700 700)
+            (gy-seg segs 3 800 900 900 900 1000 700)
+            (let [^I32 size (+ 512 (* z 2560))]
+              (gy-cff segs size 2048 0 (* 64 256) edges)
+              (set acc (+ (* acc 31) (+ (cells-len edges) 1)))
+              (let [^I32 n (cells-len edges)
+                    ^:mut ^I32 i 0]
+                (while (< i n)
+                  (do (set acc (+ (* acc 31) (+ (cells-at edges i) 1)))
+                      (set i (+ i 1))))))
+            (set z (+ z 1)))))
+    (comment "And the rule itself, over the lengths where it changes: a")
+    (comment "curve shorter than a step, one at the boundary, and one")
+    (comment "past the cap.")
+    (let [^:mut ^I32 span 0]
+      (while (<= span 20000)
+        (do (set acc (+ (* acc 31) (+ (gy-cut span) 1)))
+            (set span (+ span 137)))))
+    (let [^:mut ^I32 v -2048]
+      (while (<= v 2048)
+        (do (set acc (+ (* acc 31) (+ (gy-scale v 3072 2048) 1)))
+            (set acc (+ (* acc 31) (+ (gy-scale v 1024 1000) 1)))
+            (set acc (+ (* acc 31) (+ (gy-mid v 7) 1)))
+            (set v (+ v 97)))))
+    (set acc (+ (* acc 31) (+ (gy-step) 1)))
+    (set acc (+ (* acc 31) (+ (gy-max) 1)))
+    (set acc (+ (* acc 31) (+ (gy-scale 100 3072 0) 1)))
+    (return acc)))
