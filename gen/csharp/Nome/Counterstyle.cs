@@ -429,6 +429,126 @@ public static class Counterstyle {
         }
         return -1;
     }
+    public static int CsExtNone() {
+        // A style with an algorithm of its own, which extends nothing.
+        return -1;
+    }
+    public static int CsExtDecimal() {
+        // `decimal`, which is where a broken `extends` lands: an undefined
+        // name, or membership of a cycle.
+        return -2;
+    }
+    public static int CsExtCount(nome.Port.Cells styles) {
+        return nome.Port.CellsLen(styles) / 4;
+    }
+    public static int CsExtOf(nome.Port.Cells styles, int i) {
+        return nome.Port.CellsAt(styles, i * 4);
+    }
+    public static int CsExtHasSymbols(nome.Port.Cells styles, int i) {
+        return nome.Port.CellsAt(styles, (i * 4) + 1);
+    }
+    public static int CsExtSpecifies(nome.Port.Cells styles, int i) {
+        return nome.Port.CellsAt(styles, (i * 4) + 2);
+    }
+    public static int CsExtValue(nome.Port.Cells styles, int i) {
+        return nome.Port.CellsAt(styles, (i * 4) + 3);
+    }
+    public static int CsExtValid(nome.Port.Cells styles, int i) {
+        // `If a @counter-style uses the extends system, it must not
+        // contain a symbols or additive-symbols descriptor, OR ELSE THE
+        // @COUNTER-STYLE RULE IS INVALID.`
+        // 
+        // The whole rule, not the descriptor: a style that says both
+        // `system: extends upper-roman` and `symbols: a b c` has asked
+        // for two algorithms and gets neither. It is invalid rather than
+        // resolved, because there is no reading of it that is obviously
+        // what the author meant.
+        if (CsExtOf(styles, i) == CsExtNone()) {
+            return 1;
+        }
+        if (CsExtHasSymbols(styles, i) == 1) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int CsExtInCycle(nome.Port.Cells styles, int i) {
+        // Does style `i` take part in an `extends` cycle?
+        // 
+        // Every style has at most ONE outgoing edge, so the walk from `i`
+        // either stops -- at a style with its own algorithm, or at a name
+        // that is not a style -- or runs into a cycle. And `i` is IN that
+        // cycle exactly when the walk comes back to `i`, which is why
+        // this needs no visited set: at most `n` steps get anywhere there
+        // is to get, and arriving at `i` again is the whole question.
+        int n = CsExtCount(styles);
+        int at = CsExtOf(styles, i);
+        int steps = 0;
+        while (steps < n) {
+            if (at < 0) {
+                return 0;
+            }
+            if (at >= n) {
+                return 0;
+            }
+            if (at == i) {
+                return 1;
+            }
+            at = CsExtOf(styles, at);
+            steps += 1;
+        }
+        return 0;
+    }
+    public static int CsExtTarget(nome.Port.Cells styles, int i) {
+        // The style whose algorithm `i` actually uses: another style's
+        // index, `cs-ext-none` where `i` has its own, or `cs-ext-decimal`
+        // where the name was not a style or the chain is a cycle.
+        int n = CsExtCount(styles);
+        int at = CsExtOf(styles, i);
+        if (at == CsExtNone()) {
+            return CsExtNone();
+        }
+        if (CsExtInCycle(styles, i) == 1) {
+            return CsExtDecimal();
+        }
+        if (at < 0) {
+            return CsExtDecimal();
+        }
+        if (at >= n) {
+            return CsExtDecimal();
+        }
+        return at;
+    }
+    public static int CsExtDescriptor(nome.Port.Cells styles, int i, int initial) {
+        // The value of the descriptor in force on style `i`: its own if
+        // it specifies one, otherwise the extended style's, and so on
+        // until somebody does or the chain runs out.
+        // 
+        // `initial` is what `decimal` gives for this descriptor, which is
+        // the initial value for all but `system` -- so the caller passes
+        // it rather than this module knowing which descriptor is being
+        // asked about.
+        // 
+        // THE WALK CANNOT RUN AWAY even on a cycle, because `cs-ext-
+        // target` answers `decimal` for every style in one, so the chain
+        // is cut at the first member it reaches.
+        int n = CsExtCount(styles);
+        int at = i;
+        int steps = 0;
+        while (steps <= n) {
+            if (at < 0) {
+                return initial;
+            }
+            if (at >= n) {
+                return initial;
+            }
+            if (CsExtSpecifies(styles, at) == 1) {
+                return CsExtValue(styles, at);
+            }
+            at = CsExtTarget(styles, at);
+            steps += 1;
+        }
+        return initial;
+    }
     public static int Probe(nome.Port.Cells symbols, nome.Port.Cells rows, nome.Port.Cells @out, nome.Port.Cells stack) {
         // Through the identity gate: Roman numerals, which are the
         // additive system and the one every arm could get subtly wrong --
@@ -609,6 +729,53 @@ public static class Counterstyle {
         nome.Port.CellsPush(@out, -1);
         nome.Port.CellsPush(@out, 1);
         acc = (acc * 31) + (CsFallbackFor(@out, 0, stack) + 2);
+        int shape = 0;
+        while (shape <= 3) {
+            nome.Port.CellsDrop(@out, 0);
+            nome.Port.CellsPush(@out, 1);
+            nome.Port.CellsPush(@out, 0);
+            nome.Port.CellsPush(@out, 0);
+            nome.Port.CellsPush(@out, 0);
+            if (shape == 0) {
+                nome.Port.CellsPush(@out, 2);
+            }
+            if (shape == 1) {
+                nome.Port.CellsPush(@out, 1);
+            }
+            if (shape == 2) {
+                nome.Port.CellsPush(@out, -1);
+            }
+            if (shape == 3) {
+                nome.Port.CellsPush(@out, 9);
+            }
+            nome.Port.CellsPush(@out, 0);
+            nome.Port.CellsPush(@out, 0);
+            nome.Port.CellsPush(@out, 0);
+            nome.Port.CellsPush(@out, 1);
+            nome.Port.CellsPush(@out, 0);
+            nome.Port.CellsPush(@out, 1);
+            nome.Port.CellsPush(@out, 41);
+            nome.Port.CellsPush(@out, -1);
+            nome.Port.CellsPush(@out, 1);
+            nome.Port.CellsPush(@out, 1);
+            nome.Port.CellsPush(@out, 17);
+            int i = 0;
+            while (i < 4) {
+                acc = (acc * 31) + (CsExtValid(@out, i) + 1);
+                acc = (acc * 31) + (CsExtInCycle(@out, i) + 1);
+                acc = (acc * 31) + (CsExtTarget(@out, i) + 3);
+                acc = (acc * 31) + (CsExtDescriptor(@out, i, 5) + 1);
+                acc = (acc * 31) + (CsExtOf(@out, i) + 3);
+                acc = (acc * 31) + (CsExtHasSymbols(@out, i) + 1);
+                acc = (acc * 31) + (CsExtSpecifies(@out, i) + 1);
+                acc = (acc * 31) + (CsExtValue(@out, i) + 1);
+                i += 1;
+            }
+            acc = (acc * 31) + (CsExtCount(@out) + 1);
+            shape += 1;
+        }
+        acc = (acc * 31) + (CsExtNone() + 3);
+        acc = (acc * 31) + (CsExtDecimal() + 3);
         return acc;
     }
 }

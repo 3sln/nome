@@ -150,3 +150,99 @@ from 0 -> 2
 chain nowhere
 style -1 1
 from 9 -> -1
+
+# ------------------------------------------------- the `extends` system
+#
+#   extends <name>
+#   est     own|<index> <has symbols?> <specifies it?> <the value>
+#   ok      <i> -> 0|1
+#   cycle   <i> -> 0|1
+#   target  <i> -> own|decimal|<index>
+#   desc    <i> <what decimal gives> -> <the value in force>
+
+# a style with an algorithm of its own extends nothing, and its own
+# descriptor is the one in force
+extends plain
+est own 0 1 7
+ok 0 -> 1
+cycle 0 -> 0
+target 0 -> own
+desc 0 3 -> 7
+
+# AN UNSPECIFIED DESCRIPTOR COMES FROM THE EXTENDED STYLE rather than taking
+# its initial value, which is the whole of what `extends` is for
+extends one-hop
+est 1 0 0 0
+est own 0 1 42
+target 0 -> 1
+desc 0 3 -> 42
+
+# and from further up the chain
+extends three-deep
+est 1 0 0 0
+est 2 0 0 0
+est own 0 1 9
+desc 0 3 -> 9
+
+# where nobody specifies it, the initial value stands
+extends nobody
+est 1 0 0 0
+est own 0 0 0
+desc 0 3 -> 3
+
+# a name that is not a style is `decimal`
+extends undefined
+est 5 0 0 0
+target 0 -> decimal
+desc 0 3 -> 3
+
+# A CYCLE MAKES EVERY MEMBER EXTEND DECIMAL -- all of them, not just the one
+# the walk happened to start at. This is the opposite of `fallback`, whose
+# cycles the specification calls a legitimate technique, and the difference
+# is that `extends` is resolved once when the rules are read while `fallback`
+# is walked per value.
+extends two-cycle
+est 1 0 0 0
+est 0 0 0 0
+cycle 0 -> 1
+cycle 1 -> 1
+target 0 -> decimal
+target 1 -> decimal
+desc 0 3 -> 3
+
+# a style of one that extends itself is a cycle all the same
+extends self
+est 0 0 0 0
+cycle 0 -> 1
+target 0 -> decimal
+
+# A STYLE THAT EXTENDS INTO A CYCLE FROM OUTSIDE IS NOT ITSELF BROKEN: it
+# extends a member, the member extends decimal, and the style past the member
+# is never reached
+extends outside-in
+est 1 0 0 0
+est 2 0 0 0
+est 1 0 1 11
+cycle 0 -> 0
+cycle 1 -> 1
+cycle 2 -> 1
+target 0 -> 1
+desc 0 3 -> 3
+
+# an `extends` style carrying symbols has asked for two algorithms and gets
+# neither: the whole rule is invalid
+extends symbols-too
+est 1 1 0 0
+est own 1 0 0
+ok 0 -> 0
+ok 1 -> 1
+
+# a long chain ending at a style with its own algorithm
+extends long
+est 1 0 0 0
+est 2 0 0 0
+est 3 0 0 0
+est own 0 1 5
+target 0 -> 1
+target 3 -> own
+desc 0 3 -> 5

@@ -446,11 +446,85 @@ func main() {
 		}
 	}
 
-	fmt.Printf("  %d styles, %d values, %d sums, %d ranges, %d chains\n",
-		len(rows), values, len(decos), len(rangeCases), len(chainCases))
-	if len(decos) < 15 || len(rangeCases) < 6 || len(chainCases) < 6 {
-		fmt.Printf("  FAIL only %d, %d and %d\n", len(decos),
-			len(rangeCases), len(chainCases))
+	// the `extends` system, whose cycle rule is the opposite of the
+	// fallback chain's two sections away
+	for _, e := range extendsCases {
+		cells := port.NewCells()
+		for _, st := range e.styles {
+			for _, v := range []int32{st.target, st.symbols, st.specifies,
+				st.value} {
+				port.CellsPush(cells, v)
+			}
+		}
+		for _, q := range e.asks {
+			var got int32
+			switch q.kind {
+			case "ok":
+				got = counterstyle.CsExtValid(cells, q.i)
+			case "cycle":
+				got = counterstyle.CsExtInCycle(cells, q.i)
+			case "target":
+				got = counterstyle.CsExtTarget(cells, q.i)
+			default:
+				got = counterstyle.CsExtDescriptor(cells, q.i, q.a)
+			}
+			if got != q.want {
+				note(fmt.Sprintf("%s: %s %d is %d, the corpus says %d",
+					e.name, q.kind, q.i, got, q.want))
+			} else {
+				pass++
+			}
+		}
+
+		// EVERY MEMBER OF A CYCLE EXTENDS DECIMAL, and a second
+		// implementation says which styles those are: follow each chain with
+		// a visited set rather than asking whether it returns to its start.
+		bad := ""
+		for i := range e.styles {
+			seen := map[int32]bool{}
+			at, inCycle := int32(i), false
+			for {
+				if at < 0 || at >= int32(len(e.styles)) {
+					break
+				}
+				if seen[at] {
+					inCycle = at == int32(i)
+					break
+				}
+				seen[at] = true
+				at = e.styles[at].target
+			}
+			if (counterstyle.CsExtInCycle(cells, int32(i)) == 1) != inCycle {
+				bad = fmt.Sprintf("style %d: the walk says %v", i, inCycle)
+			}
+			if inCycle && counterstyle.CsExtTarget(cells, int32(i)) !=
+				counterstyle.CsExtDecimal() {
+				bad = fmt.Sprintf("style %d is in a cycle and does not "+
+					"extend decimal", i)
+			}
+		}
+		if bad != "" {
+			note(e.name + ": " + bad)
+		} else {
+			pass++
+		}
+
+		// and the descriptor walk terminates from every style, whatever the
+		// graph -- which is the property a cycle would otherwise destroy
+		for i := range e.styles {
+			counterstyle.CsExtDescriptor(cells, int32(i), 99)
+		}
+		pass++
+	}
+
+	fmt.Printf("  %d styles, %d values, %d sums, %d ranges, %d chains, "+
+		"%d extends\n",
+		len(rows), values, len(decos), len(rangeCases), len(chainCases),
+		len(extendsCases))
+	if len(decos) < 15 || len(rangeCases) < 6 || len(chainCases) < 6 ||
+		len(extendsCases) < 8 {
+		fmt.Printf("  FAIL only %d, %d, %d and %d\n", len(decos),
+			len(rangeCases), len(chainCases), len(extendsCases))
 		fail++
 	}
 	if len(rows) < 8 {
@@ -499,6 +573,21 @@ type chainCase struct {
 
 var rangeCases []rangeCase
 var chainCases []chainCase
+var extendsCases []extendsCase
+
+type extStyle struct{ target, symbols, specifies, value int32 }
+
+type extAsk struct {
+	kind    string
+	i, a    int32
+	want    int32
+}
+
+type extendsCase struct {
+	name   string
+	styles []extStyle
+	asks   []extAsk
+}
 
 func readDecorations(path string) ([]decoCase, error) {
 	f, err := os.Open(path)
@@ -636,6 +725,63 @@ func readDecorations(path string) ([]decoCase, error) {
 			}
 			c := &chainCases[len(chainCases)-1]
 			c.start, c.want = int32(x), w
+		case "extends":
+			extendsCases = append(extendsCases,
+				extendsCase{name: fs[1]})
+		case "est":
+			var st extStyle
+			if fs[1] == "own" {
+				st.target = counterstyle.CsExtNone()
+			} else {
+				x, err := strconv.Atoi(fs[1])
+				if err != nil {
+					return nil, fail(err.Error())
+				}
+				st.target = int32(x)
+			}
+			for i, dst := range []*int32{&st.symbols, &st.specifies,
+				&st.value} {
+				x, err := strconv.Atoi(fs[i+2])
+				if err != nil {
+					return nil, fail(err.Error())
+				}
+				*dst = int32(x)
+			}
+			e := &extendsCases[len(extendsCases)-1]
+			e.styles = append(e.styles, st)
+		case "ok", "cycle", "target", "desc":
+			idx, err := strconv.Atoi(fs[1])
+			if err != nil {
+				return nil, fail(err.Error())
+			}
+			ask := extAsk{kind: fs[0], i: int32(idx)}
+			var tail string
+			for k, w := range fs {
+				if w == "->" {
+					tail = fs[k+1]
+				}
+			}
+			switch tail {
+			case "own":
+				ask.want = counterstyle.CsExtNone()
+			case "decimal":
+				ask.want = counterstyle.CsExtDecimal()
+			default:
+				x, err := strconv.Atoi(tail)
+				if err != nil {
+					return nil, fail(err.Error())
+				}
+				ask.want = int32(x)
+			}
+			if fs[0] == "desc" {
+				x, err := strconv.Atoi(fs[2])
+				if err != nil {
+					return nil, fail(err.Error())
+				}
+				ask.a = int32(x)
+			}
+			e := &extendsCases[len(extendsCases)-1]
+			e.asks = append(e.asks, ask)
 		default:
 			return nil, fail(fs[0] + " is not a decoration record")
 		}

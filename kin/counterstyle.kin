@@ -418,6 +418,147 @@
                         (set at (cs-chain-fallback styles at)))))))))
       (return -1))))
 
+
+;; ------------------------------------------------- one style from another
+;;
+;; §3.1.7's `extends` system: `allows an author to use the ALGORITHM of
+;; another counter style, but alter other aspects, such as the negative sign
+;; or the suffix. If a counter style uses the extends system, ANY UNSPECIFIED
+;; DESCRIPTORS MUST BE TAKEN FROM THE EXTENDED COUNTER STYLE SPECIFIED,
+;; rather than taking their initial values.`
+;;
+;; A CYCLE HERE IS AN ERROR, AND `fallback`'S IS NOT. The two chains sit two
+;; sections apart in one specification and their cycle rules are opposite:
+;;
+;;   If one or more @counter-style rules form a cycle with their extends
+;;   values, ALL of the counter styles participating in the cycle must be
+;;   treated as if they were extending the decimal counter style.  (§3.1.7)
+;;
+;;   Note that it is not necessarily an error to specify fallback loops.
+;;   (§3.7, and D332)
+;;
+;; And the difference is not an inconsistency. `extends` is resolved ONCE,
+;; when the rules are read: a cycle means no style in it has an algorithm at
+;; all, so every one of them is broken and every one falls back. `fallback`
+;; is walked PER VALUE: a cycle in the graph is only a problem if some value
+;; goes round it, and the specification points out that a well-built pair
+;; never does. One is a question about the rules, the other about a number.
+;;
+;; So the cycle is marked for EVERY member, and not merely detected on the
+;; walk that found it -- a style that extends a cycle from outside is fine
+;; and takes the cycle member's decimal-derived algorithm, while the members
+;; themselves are all broken together.
+
+(defn ^:pub ^I32 cs-ext-none []
+  (comment "A style with an algorithm of its own, which extends nothing.")
+  (return -1))
+
+(defn ^:pub ^I32 cs-ext-decimal []
+  (comment "`decimal`, which is where a broken `extends` lands: an undefined")
+  (comment "name, or membership of a cycle.")
+  (return -2))
+
+;; A style is FOUR CELLS: the style it extends (an index, or `cs-ext-none`),
+;; whether it carries a `symbols` or `additive-symbols` descriptor, whether
+;; it specifies the descriptor being asked about, and the value it specifies.
+
+(defn ^:pub ^I32 cs-ext-count [^Cells styles]
+  (return (quot (cells-len styles) 4)))
+
+(defn ^:pub ^I32 cs-ext-of [^Cells styles ^I32 i]
+  (return (cells-at styles (* i 4))))
+
+(defn ^:pub ^I32 cs-ext-has-symbols [^Cells styles ^I32 i]
+  (return (cells-at styles (+ (* i 4) 1))))
+
+(defn ^:pub ^I32 cs-ext-specifies [^Cells styles ^I32 i]
+  (return (cells-at styles (+ (* i 4) 2))))
+
+(defn ^:pub ^I32 cs-ext-value [^Cells styles ^I32 i]
+  (return (cells-at styles (+ (* i 4) 3))))
+
+(defn ^:pub ^I32 cs-ext-valid [^Cells styles ^I32 i]
+  (comment "`If a @counter-style uses the extends system, it must not")
+  (comment "contain a symbols or additive-symbols descriptor, OR ELSE THE")
+  (comment "@COUNTER-STYLE RULE IS INVALID.`")
+  (comment "")
+  (comment "The whole rule, not the descriptor: a style that says both")
+  (comment "`system: extends upper-roman` and `symbols: a b c` has asked")
+  (comment "for two algorithms and gets neither. It is invalid rather than")
+  (comment "resolved, because there is no reading of it that is obviously")
+  (comment "what the author meant.")
+  (if (== (cs-ext-of styles i) (cs-ext-none))
+    (return 1))
+  (if (== (cs-ext-has-symbols styles i) 1)
+    (return 0))
+  (return 1))
+
+(defn ^:pub ^I32 cs-ext-in-cycle [^Cells styles ^I32 i]
+  (comment "Does style `i` take part in an `extends` cycle?")
+  (comment "")
+  (comment "Every style has at most ONE outgoing edge, so the walk from `i`")
+  (comment "either stops -- at a style with its own algorithm, or at a name")
+  (comment "that is not a style -- or runs into a cycle. And `i` is IN that")
+  (comment "cycle exactly when the walk comes back to `i`, which is why")
+  (comment "this needs no visited set: at most `n` steps get anywhere there")
+  (comment "is to get, and arriving at `i` again is the whole question.")
+  (let [^I32 n (cs-ext-count styles)
+        ^:mut ^I32 at (cs-ext-of styles i)
+        ^:mut ^I32 steps 0]
+    (while (< steps n)
+      (do (if (< at 0)
+            (return 0))
+          (if (>= at n)
+            (return 0))
+          (if (== at i)
+            (return 1))
+          (set at (cs-ext-of styles at))
+          (set steps (+ steps 1))))
+    (return 0)))
+
+(defn ^:pub ^I32 cs-ext-target [^Cells styles ^I32 i]
+  (comment "The style whose algorithm `i` actually uses: another style's")
+  (comment "index, `cs-ext-none` where `i` has its own, or `cs-ext-decimal`")
+  (comment "where the name was not a style or the chain is a cycle.")
+  (let [^I32 n (cs-ext-count styles)
+        ^I32 at (cs-ext-of styles i)]
+    (if (== at (cs-ext-none))
+      (return (cs-ext-none)))
+    (if (== (cs-ext-in-cycle styles i) 1)
+      (return (cs-ext-decimal)))
+    (if (< at 0)
+      (return (cs-ext-decimal)))
+    (if (>= at n)
+      (return (cs-ext-decimal)))
+    (return at)))
+
+(defn ^:pub ^I32 cs-ext-descriptor [^Cells styles ^I32 i ^I32 initial]
+  (comment "The value of the descriptor in force on style `i`: its own if")
+  (comment "it specifies one, otherwise the extended style's, and so on")
+  (comment "until somebody does or the chain runs out.")
+  (comment "")
+  (comment "`initial` is what `decimal` gives for this descriptor, which is")
+  (comment "the initial value for all but `system` -- so the caller passes")
+  (comment "it rather than this module knowing which descriptor is being")
+  (comment "asked about.")
+  (comment "")
+  (comment "THE WALK CANNOT RUN AWAY even on a cycle, because `cs-ext-")
+  (comment "target` answers `decimal` for every style in one, so the chain")
+  (comment "is cut at the first member it reaches.")
+  (let [^I32 n (cs-ext-count styles)
+        ^:mut ^I32 at i
+        ^:mut ^I32 steps 0]
+    (while (<= steps n)
+      (do (if (< at 0)
+            (return initial))
+          (if (>= at n)
+            (return initial))
+          (if (== (cs-ext-specifies styles at) 1)
+            (return (cs-ext-value styles at)))
+          (set at (cs-ext-target styles at))
+          (set steps (+ steps 1))))
+    (return initial)))
+
 ;; ------------------------------------------------------------- the probe
 
 (defn ^:pub ^I32 probe [^:mut ^Cells symbols ^:mut ^Cells rows
@@ -555,4 +696,42 @@
     (cells-push out 2) (cells-push out 0)
     (cells-push out -1) (cells-push out 1)
     (set acc (+ (* acc 31) (+ (cs-fallback-for out 0 stack) 2)))
+    ;; and the `extends` system, over every shape of chain a four-style
+    ;; table can make: a cycle of two with a style hanging off it, a name
+    ;; that is not a style, and a run that ends at its own algorithm
+    (let [^:mut ^I32 shape 0]
+      (while (<= shape 3)
+        (do (cells-drop out 0)
+            ;; 0 extends 1
+            (cells-push out 1) (cells-push out 0)
+            (cells-push out 0) (cells-push out 0)
+            ;; 1 extends 2, or itself, or nothing, or a name that is not one
+            (if (== shape 0) (cells-push out 2))
+            (if (== shape 1) (cells-push out 1))
+            (if (== shape 2) (cells-push out -1))
+            (if (== shape 3) (cells-push out 9))
+            (cells-push out 0) (cells-push out 0) (cells-push out 0)
+            ;; 2 extends 1, closing a cycle in the first shape
+            (cells-push out 1) (cells-push out 0)
+            (cells-push out 1) (cells-push out 41)
+            ;; and 3 has its own algorithm and specifies the descriptor
+            (cells-push out -1) (cells-push out 1)
+            (cells-push out 1) (cells-push out 17)
+            (let [^:mut ^I32 i 0]
+              (while (< i 4)
+                (do (set acc (+ (* acc 31) (+ (cs-ext-valid out i) 1)))
+                    (set acc (+ (* acc 31) (+ (cs-ext-in-cycle out i) 1)))
+                    (set acc (+ (* acc 31) (+ (cs-ext-target out i) 3)))
+                    (set acc (+ (* acc 31)
+                                (+ (cs-ext-descriptor out i 5) 1)))
+                    (set acc (+ (* acc 31) (+ (cs-ext-of out i) 3)))
+                    (set acc (+ (* acc 31)
+                                (+ (cs-ext-has-symbols out i) 1)))
+                    (set acc (+ (* acc 31) (+ (cs-ext-specifies out i) 1)))
+                    (set acc (+ (* acc 31) (+ (cs-ext-value out i) 1)))
+                    (set i (+ i 1)))))
+            (set acc (+ (* acc 31) (+ (cs-ext-count out) 1)))
+            (set shape (+ shape 1)))))
+    (set acc (+ (* acc 31) (+ (cs-ext-none) 3)))
+    (set acc (+ (* acc 31) (+ (cs-ext-decimal) 3)))
     (return acc)))

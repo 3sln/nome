@@ -217,3 +217,71 @@ way, and the distinction is worth drawing — that crash is the mutant's, not
 the harness's, which is the opposite of what happened in `bb fragmentainer`.
 The chain checks now bounds-check before indexing all the same, so a future
 broken walk is *named* rather than merely fatal.
+
+---
+
+# The `extends` system
+
+§3.1.7, and the place where this specification's two chains disagree.
+
+> The `extends` system allows an author to use the **algorithm** of another
+> counter style, but alter other aspects, such as the negative sign or the
+> suffix. If a counter style uses the `extends` system, **any unspecified
+> descriptors must be taken from the extended counter style specified**,
+> rather than taking their initial values.
+
+## A cycle here is an error, and `fallback`'s is not
+
+> If one or more `@counter-style` rules form a cycle with their `extends`
+> values, **all** of the counter styles participating in the cycle must be
+> treated as if they were extending the `decimal` counter style. — §3.1.7
+
+> Note that it is **not necessarily an error** to specify fallback loops. —
+> §3.7
+
+Two sections apart, in one specification, with opposite rules. And it is not
+an inconsistency:
+
+* **`extends` is resolved once**, when the rules are read. A cycle means no
+  style in it has an algorithm at all, so every one of them is broken and
+  every one falls back.
+* **`fallback` is walked per value.** A cycle in the graph is only a problem
+  if some value goes round it, and §3.7 points out that a well-built pair
+  never does.
+
+One is a question about the rules; the other is a question about a number.
+
+So the cycle is marked for **every member**, not merely detected on the walk
+that found it — and a style that extends *into* a cycle from outside is
+perfectly fine. It extends a member, the member extends `decimal`, and the
+chain stops there. The `outside-in` case in `decorations.txt` is exactly
+that, and it shows the style beyond the cycle never being reached.
+
+## No visited set is needed
+
+Every style has at most **one** outgoing `extends` edge, so the walk from a
+style either stops — at a style with its own algorithm, or at a name that is
+not a style — or runs into a cycle. And a style is *in* that cycle exactly
+when the walk comes back to it. At most *n* steps reach anywhere there is to
+get, and arriving back at the start is the whole question.
+
+The gate carries a second implementation that does keep a visited set, to
+check that shortcut.
+
+## Both algorithms at once is neither
+
+> If a `@counter-style` uses the `extends` system, it must not contain a
+> `symbols` or `additive-symbols` descriptor, **or else the
+> `@counter-style` rule is invalid.**
+
+The whole rule, not the descriptor. A style that says both `system: extends
+upper-roman` and `symbols: a b c` has asked for two algorithms and gets
+neither — invalid rather than resolved, because no reading of it is obviously
+what the author meant.
+
+## Ten mutations, none surviving
+
+One was at first caught only by a Go compile error — dropping the range check
+on the extended style's index left `n` unused, which is not a catch. Re-run in
+a form that compiles, the corpus catches it: the `undefined` case names a
+style that is not there.

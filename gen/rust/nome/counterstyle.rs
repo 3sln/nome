@@ -426,6 +426,126 @@ pub fn cs_fallback_for(styles: &mut crate::port::Cells, start: i32, mut seen: &m
     }
     return -1;
 }
+pub fn cs_ext_none() -> i32 {
+    // A style with an algorithm of its own, which extends nothing.
+    return -1;
+}
+pub fn cs_ext_decimal() -> i32 {
+    // `decimal`, which is where a broken `extends` lands: an undefined
+    // name, or membership of a cycle.
+    return -2;
+}
+pub fn cs_ext_count(styles: &mut crate::port::Cells) -> i32 {
+    return crate::port::cells_len(styles) / 4;
+}
+pub fn cs_ext_of(styles: &mut crate::port::Cells, i: i32) -> i32 {
+    return crate::port::cells_at(styles, i * 4);
+}
+pub fn cs_ext_has_symbols(styles: &mut crate::port::Cells, i: i32) -> i32 {
+    return crate::port::cells_at(styles, (i * 4) + 1);
+}
+pub fn cs_ext_specifies(styles: &mut crate::port::Cells, i: i32) -> i32 {
+    return crate::port::cells_at(styles, (i * 4) + 2);
+}
+pub fn cs_ext_value(styles: &mut crate::port::Cells, i: i32) -> i32 {
+    return crate::port::cells_at(styles, (i * 4) + 3);
+}
+pub fn cs_ext_valid(styles: &mut crate::port::Cells, i: i32) -> i32 {
+    // `If a @counter-style uses the extends system, it must not
+    // contain a symbols or additive-symbols descriptor, OR ELSE THE
+    // @COUNTER-STYLE RULE IS INVALID.`
+    // 
+    // The whole rule, not the descriptor: a style that says both
+    // `system: extends upper-roman` and `symbols: a b c` has asked
+    // for two algorithms and gets neither. It is invalid rather than
+    // resolved, because there is no reading of it that is obviously
+    // what the author meant.
+    if cs_ext_of(styles, i) == cs_ext_none() {
+        return 1;
+    }
+    if cs_ext_has_symbols(styles, i) == 1 {
+        return 0;
+    }
+    return 1;
+}
+pub fn cs_ext_in_cycle(styles: &mut crate::port::Cells, i: i32) -> i32 {
+    // Does style `i` take part in an `extends` cycle?
+    // 
+    // Every style has at most ONE outgoing edge, so the walk from `i`
+    // either stops -- at a style with its own algorithm, or at a name
+    // that is not a style -- or runs into a cycle. And `i` is IN that
+    // cycle exactly when the walk comes back to `i`, which is why
+    // this needs no visited set: at most `n` steps get anywhere there
+    // is to get, and arriving at `i` again is the whole question.
+    let n: i32 = cs_ext_count(styles);
+    let mut at: i32 = cs_ext_of(styles, i);
+    let mut steps: i32 = 0;
+    while steps < n {
+        if at < 0 {
+            return 0;
+        }
+        if at >= n {
+            return 0;
+        }
+        if at == i {
+            return 1;
+        }
+        at = cs_ext_of(styles, at);
+        steps += 1;
+    }
+    return 0;
+}
+pub fn cs_ext_target(styles: &mut crate::port::Cells, i: i32) -> i32 {
+    // The style whose algorithm `i` actually uses: another style's
+    // index, `cs-ext-none` where `i` has its own, or `cs-ext-decimal`
+    // where the name was not a style or the chain is a cycle.
+    let n: i32 = cs_ext_count(styles);
+    let at: i32 = cs_ext_of(styles, i);
+    if at == cs_ext_none() {
+        return cs_ext_none();
+    }
+    if cs_ext_in_cycle(styles, i) == 1 {
+        return cs_ext_decimal();
+    }
+    if at < 0 {
+        return cs_ext_decimal();
+    }
+    if at >= n {
+        return cs_ext_decimal();
+    }
+    return at;
+}
+pub fn cs_ext_descriptor(styles: &mut crate::port::Cells, i: i32, initial: i32) -> i32 {
+    // The value of the descriptor in force on style `i`: its own if
+    // it specifies one, otherwise the extended style's, and so on
+    // until somebody does or the chain runs out.
+    // 
+    // `initial` is what `decimal` gives for this descriptor, which is
+    // the initial value for all but `system` -- so the caller passes
+    // it rather than this module knowing which descriptor is being
+    // asked about.
+    // 
+    // THE WALK CANNOT RUN AWAY even on a cycle, because `cs-ext-
+    // target` answers `decimal` for every style in one, so the chain
+    // is cut at the first member it reaches.
+    let n: i32 = cs_ext_count(styles);
+    let mut at: i32 = i;
+    let mut steps: i32 = 0;
+    while steps <= n {
+        if at < 0 {
+            return initial;
+        }
+        if at >= n {
+            return initial;
+        }
+        if cs_ext_specifies(styles, at) == 1 {
+            return cs_ext_value(styles, at);
+        }
+        at = cs_ext_target(styles, at);
+        steps += 1;
+    }
+    return initial;
+}
 pub fn probe(mut symbols: &mut crate::port::Cells, mut rows: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut stack: &mut crate::port::Cells) -> i32 {
     // Through the identity gate: Roman numerals, which are the
     // additive system and the one every arm could get subtly wrong --
@@ -606,5 +726,52 @@ pub fn probe(mut symbols: &mut crate::port::Cells, mut rows: &mut crate::port::C
     crate::port::cells_push(out, -1);
     crate::port::cells_push(out, 1);
     acc = (acc * 31) + (cs_fallback_for(out, 0, stack) + 2);
+    let mut shape: i32 = 0;
+    while shape <= 3 {
+        crate::port::cells_drop(out, 0);
+        crate::port::cells_push(out, 1);
+        crate::port::cells_push(out, 0);
+        crate::port::cells_push(out, 0);
+        crate::port::cells_push(out, 0);
+        if shape == 0 {
+            crate::port::cells_push(out, 2);
+        }
+        if shape == 1 {
+            crate::port::cells_push(out, 1);
+        }
+        if shape == 2 {
+            crate::port::cells_push(out, -1);
+        }
+        if shape == 3 {
+            crate::port::cells_push(out, 9);
+        }
+        crate::port::cells_push(out, 0);
+        crate::port::cells_push(out, 0);
+        crate::port::cells_push(out, 0);
+        crate::port::cells_push(out, 1);
+        crate::port::cells_push(out, 0);
+        crate::port::cells_push(out, 1);
+        crate::port::cells_push(out, 41);
+        crate::port::cells_push(out, -1);
+        crate::port::cells_push(out, 1);
+        crate::port::cells_push(out, 1);
+        crate::port::cells_push(out, 17);
+        let mut i: i32 = 0;
+        while i < 4 {
+            acc = (acc * 31) + (cs_ext_valid(out, i) + 1);
+            acc = (acc * 31) + (cs_ext_in_cycle(out, i) + 1);
+            acc = (acc * 31) + (cs_ext_target(out, i) + 3);
+            acc = (acc * 31) + (cs_ext_descriptor(out, i, 5) + 1);
+            acc = (acc * 31) + (cs_ext_of(out, i) + 3);
+            acc = (acc * 31) + (cs_ext_has_symbols(out, i) + 1);
+            acc = (acc * 31) + (cs_ext_specifies(out, i) + 1);
+            acc = (acc * 31) + (cs_ext_value(out, i) + 1);
+            i += 1;
+        }
+        acc = (acc * 31) + (cs_ext_count(out) + 1);
+        shape += 1;
+    }
+    acc = (acc * 31) + (cs_ext_none() + 3);
+    acc = (acc * 31) + (cs_ext_decimal() + 3);
     return acc;
 }
