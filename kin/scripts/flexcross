@@ -1,11 +1,11 @@
 #!/bin/sh
-# Does nome turn a number into the representation css-counter-styles-3 says?
+# Does nome size and place a flex line across css-flexbox-1 §9.4 and §9.6?
 #
 #     kin/scripts/flexcross          everything
 #     kin/scripts/flexcross "" -v    and the first failures in detail
 #
 # A gate: it exits non-zero on any failure. The specification is vendored at
-# test/counters/css-counter-styles-3.html.
+# test/flex/css-flexbox-1.html.
 
 set -e
 cd "$(dirname "$0")/../.."
@@ -13,7 +13,7 @@ repo=$(pwd)
 
 command -v go > /dev/null || { echo "  SKIP go not on PATH"; exit 0; }
 
-work=$(mktemp -d "${TMPDIR:-/tmp}/nome-cstyle.XXXXXX")
+work=$(mktemp -d "${TMPDIR:-/tmp}/nome-flexcross.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
 ./kin/scripts/emit > /dev/null

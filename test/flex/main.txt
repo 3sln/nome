@@ -1,0 +1,219 @@
+# css-flexbox-1 §9.5, the main axis, and the five values §8.2 defines.
+#
+# A case is `case <container> <justify-content>` followed by its items and
+# then what is asked of it:
+#
+#   item <size> [auto-start | auto-end | auto-both]
+#   at   <k> <v>   item k's outer main-start edge
+#   box  <k> <v>   item k's border box, which differs only where a margin
+#                  turned out to be auto
+#   lead <k> <v>   item k's used main-start margin
+#   trail <k> <v>  and its used main-end margin
+#   left <v>       the free space step 13 is left with
+#   way  <name>    the value step 13 actually uses, after the fallbacks
+#
+# Three items of 10, 14 and 6 make a line of 30 throughout, so a container
+# of 60 leaves exactly as much free space as there is line.
+
+# `flex-start`: the first item flush with the start, each one flush with the
+# last, and the free space all at the end
+case 60 flex-start
+item 10
+item 14
+item 6
+at 0 0
+at 1 10
+at 2 24
+left 30
+way flex-start
+
+# `flex-end`: the LAST item's main-end margin edge flush with the main-end
+# edge, so all the space is in front
+case 60 flex-end
+item 10
+item 14
+item 6
+at 0 30
+at 1 40
+at 2 54
+
+# `center`: equal amounts at the two ends
+case 60 center
+item 10
+item 14
+item 6
+at 0 15
+at 2 39
+
+# and an odd amount cannot be halved, so the extra unit goes to the main-end
+case 45 center
+item 10
+item 14
+item 6
+at 0 7
+at 2 31
+
+# `space-between`: nothing at the ends, the rest in the gaps
+case 60 space-between
+item 10
+item 14
+item 6
+at 0 0
+at 1 25
+at 2 54
+
+# and when the gaps do not divide evenly the later gap is the larger, which
+# is what reading a running total rather than a per-gap share buys: the last
+# item still lands exactly on the end
+case 45 space-between
+item 10
+item 14
+item 6
+at 0 0
+at 1 17
+at 2 39
+
+# `space-around`: an equal share per item and HALF a share at each end, so
+# the outer gaps are half the inner ones
+case 60 space-around
+item 10
+item 14
+item 6
+at 0 5
+at 1 25
+at 2 49
+
+# A SINGLE ITEM CHANGES WHAT TWO OF THE FIVE MEAN. `space-between` has no
+# gap to put anything in, so it falls back to flex-start
+case 40 space-between
+item 12
+at 0 0
+way flex-start
+
+# while `space-around` centres it, its one share still having two halves
+case 40 space-around
+item 12
+at 0 14
+way center
+
+# THE LINE CAN OVERFLOW, and the five values do not agree about it.
+# `flex-end` still lands the last item on the main-end edge, so the line
+# hangs off the START
+case 20 flex-end
+item 10
+item 14
+item 6
+at 0 -10
+at 2 14
+
+# `center` overflows EQUALLY IN BOTH DIRECTIONS -- it is the one value that
+# does not retreat, because it is the one value with no `safe` in its
+# fallback clause
+case 20 center
+item 10
+item 14
+item 6
+at 0 -5
+at 2 19
+
+# and an odd overflow puts the extra unit at the main-end as well
+case 25 center
+item 10
+item 14
+item 6
+at 0 -2
+
+# `space-between` falls back to SAFE flex-start
+case 20 space-between
+item 10
+item 14
+item 6
+at 0 0
+at 2 24
+way flex-start
+
+# and `space-around` to SAFE center, which overflowing is the start -- so
+# two values that look like near neighbours behave oppositely
+case 20 space-around
+item 10
+item 14
+item 6
+at 0 0
+at 2 24
+way flex-start
+
+# AN AUTO MARGIN EATS THE FREE SPACE BEFORE `justify-content` SEES IT.
+# One auto margin at the start takes all thirty, and the centring asked for
+# here does nothing at all -- which is why `margin-left: auto` pushes the
+# rest of a toolbar over and adding `justify-content: center` to it is a
+# no-op
+case 60 center
+item 10 auto-start
+item 14
+item 6
+lead 0 30
+at 0 0
+box 0 30
+at 1 40
+at 2 54
+left 0
+way center
+
+# two auto margins share it equally, and the line ends exactly on the edge
+case 60 flex-start
+item 10 auto-start
+item 14
+item 6 auto-end
+lead 0 15
+trail 2 15
+at 0 0
+box 0 15
+at 1 25
+at 2 39
+
+# and when the share does not divide evenly the later margin is the larger,
+# so the two add up to the free space exactly
+case 41 flex-start
+item 10 auto-start
+item 14
+item 6 auto-end
+lead 0 5
+trail 2 6
+at 1 15
+at 2 29
+
+# `OTHERWISE, SET ALL AUTO MARGINS TO ZERO` -- and free space of exactly
+# none is not positive, so the margins collapse rather than each taking
+# nothing
+case 30 center
+item 10 auto-start
+item 14
+item 6
+lead 0 0
+at 0 0
+box 0 0
+left 0
+
+# which matters when the line OVERFLOWS: the auto margins collapse and hand
+# the negative space to `justify-content`, so the value the author wrote
+# decides where an overflowing line with an auto margin goes
+case 20 flex-end
+item 10 auto-start
+item 14
+item 6
+lead 0 0
+at 0 -10
+box 0 -10
+left -10
+
+# an item can have both margins auto, and then it is the item that centres
+# within whatever room is going spare
+case 50 flex-start
+item 10 auto-both
+item 14
+item 6
+lead 0 10
+trail 0 10
+at 0 0
+box 0 10
+at 1 30

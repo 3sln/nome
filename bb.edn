@@ -116,6 +116,9 @@
   flexcross {:doc "The cross axis: how tall a line is and where things sit"
              :task (apply shell "kin/scripts/flexcross" (concat *command-line-args* ["" ""]))}
 
+  flexmain {:doc "The main axis: auto margins, then justify-content"
+            :task (apply shell "kin/scripts/flexmain" (concat *command-line-args* ["" ""]))}
+
   automin {:doc "A flex item's automatic minimum size, 4.5"
            :task (apply shell "kin/scripts/automin" (concat *command-line-args* ["" ""]))}
 

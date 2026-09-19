@@ -405,3 +405,75 @@ survives there.
 The distinction is worth stating once, because it recurs: delete a survivor
 when the covering statement says the **same thing**, keep it when the
 covering statement says a **different thing** that currently agrees.
+
+---
+
+# The main axis
+
+css-flexbox-1 §9.5, with the values §8.2 defines. `kin/flexmain.kin`,
+`bb flexmain`. §9.7 decided how big the items are and §9.4/§9.6 answered the
+cross axis; this is the last question, and the specification asks it in two
+steps that run **in order**.
+
+## The order is the whole point
+
+> 12. If the remaining free space is **positive** and at least one main-axis
+>     margin on this line is `auto`, distribute the free space equally among
+>     these margins. **Otherwise, set all auto margins to zero.**
+> 13. Align the items along the main-axis per `justify-content`.
+
+An auto margin eats the free space first, so `justify-content` is left with
+nothing to distribute and has **no visible effect at all**. That is why
+`margin-left: auto` on one item is the idiom for pushing the rest of a
+toolbar over, and why adding `justify-content: center` to that toolbar does
+nothing whatever. The two properties do not compete: the first one to run
+wins outright.
+
+## "Otherwise" covers zero
+
+Free space of exactly none is not *positive*, so the auto margins collapse
+rather than each taking nothing. That is the same answer by a different
+route — but it also means a line that **overflows** zeroes its auto margins
+and hands the negative space to `justify-content`, so the value the author
+wrote is what decides where an overflowing line with an auto margin goes.
+
+## `safe` again, on the other axis
+
+The five values split exactly as the six `align-content` ones do, and for
+the same one-word reason:
+
+- `space-between` falls back to **safe** `flex-start` when the free space is
+  negative *or there is a single item*;
+- `space-around` falls back to **safe** `center` under the same two
+  conditions — which, overflowing, is the start;
+- and plain `center` has no `safe` in its clause and says the opposite in
+  its own sentence: the items "will overflow **equally in both
+  directions**".
+
+So an overflowing `space-around` line packs to the start while an
+overflowing `center` line still straddles. A single item makes
+`space-between` start-aligned (there is no gap to put anything in) and
+`space-around` **centred** (its one share still has two halves).
+
+## Cumulative, so the ends land
+
+Both distributions are read off a running total rather than a per-gap share,
+as everywhere else in this engine: three items sharing fifteen units under
+`space-between` get gaps of seven and eight, and the last item still lands
+exactly on the main-end edge. The auto margins are shared the same way, so
+two of them splitting eleven units get five and six rather than five and
+five with a unit belonging to nobody.
+
+## Seventeen mutations, none survived
+
+All seventeen turned the gate red by assertion — including the four that
+swap the two distributions for each other, the two that remove `safe`, the
+one that makes `center` safe, and the one that rounds `center`'s odd unit to
+the main-start.
+
+The gate's second opinion is not the module's arithmetic written twice: it
+is §8.2's prose turned into properties that pin the answer without computing
+it — no two gaps differ by more than one, the ends are what each value says
+they are, the pieces add up to the free space *exactly*, no gap is negative,
+and step 12's margins take all of the free space or none of it. A sweep runs
+those over 3,420 shapes, both sides of the line.

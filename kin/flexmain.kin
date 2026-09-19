@@ -1,0 +1,297 @@
+;; P4.1: the main axis -- where the items of a flex line sit along it once
+;; the flexing is done.
+;;
+;; css-flexbox-1 §9.5, with the values defined in §8.2, vendored at
+;; `test/flex/css-flexbox-1.html`. §9.7 decided HOW BIG the items are and
+;; §9.4/§9.6 answer the cross axis; this is the last question, and the
+;; specification asks it in two steps that run in order:
+;;
+;;   12. `If the remaining free space is POSITIVE and AT LEAST ONE main-axis
+;;       margin on this line is auto, distribute the free space equally
+;;       among these margins. OTHERWISE, SET ALL AUTO MARGINS TO ZERO.`
+;;   13. `Align the items along the main-axis per justify-content.`
+;;
+;; THE ORDER IS THE WHOLE POINT. An auto margin eats the free space first,
+;; so `justify-content` is left with nothing to distribute and has no
+;; visible effect at all -- which is why `margin-left: auto` on one item is
+;; the idiom for pushing the rest of a toolbar to the right, and why adding
+;; `justify-content: center` to that toolbar does nothing. The properties do
+;; not compete; the first one to run wins outright.
+;;
+;; AND THE `OTHERWISE` COVERS ZERO. Free space of exactly none is not
+;; positive, so the auto margins collapse rather than each taking nothing --
+;; the same answer by a different route, but it also means a line that
+;; OVERFLOWS zeroes its auto margins and hands the negative space to
+;; `justify-content`, which is the case that decides where an overflowing
+;; line with an auto margin goes.
+(ns nome.flexmain
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.port :refer [cells-len cells-at cells-push cells-drop]]
+            [kin.lang :refer [defn return let set while if comment do
+                              + - * < > <= >= == != quot]]))
+
+;; The five `justify-content` values, in the order §8.2 lists them. There is
+;; no `stretch` here: the main axis had its stretching in §9.7, where a flex
+;; factor did it item by item rather than a keyword doing it to all of them.
+(defn ^:pub ^I32 mn-flex-start [] (return 0))
+(defn ^:pub ^I32 mn-flex-end [] (return 1))
+(defn ^:pub ^I32 mn-center [] (return 2))
+(defn ^:pub ^I32 mn-space-between [] (return 3))
+(defn ^:pub ^I32 mn-space-around [] (return 4))
+
+;; An item is THREE CELLS: its outer main size with every margin that is not
+;; `auto` already in it, then whether its main-start margin is `auto` and
+;; whether its main-end margin is. The sizes come from §9.7 and are used,
+;; not hypothetical -- the flexing has happened.
+
+(defn ^:pub ^I32 mn-count [^Cells items]
+  (return (quot (cells-len items) 3)))
+
+(defn ^:pub ^I32 mn-size [^Cells items ^I32 i]
+  (return (cells-at items (* i 3))))
+
+(defn ^:pub ^I32 mn-auto-start [^Cells items ^I32 i]
+  (return (cells-at items (+ (* i 3) 1))))
+
+(defn ^:pub ^I32 mn-auto-end [^Cells items ^I32 i]
+  (return (cells-at items (+ (* i 3) 2))))
+
+(defn ^:pub ^I32 mn-total [^Cells items]
+  (comment "The items' own contribution to the line, auto margins being")
+  (comment "worth nothing until step 12 has run.")
+  (let [^I32 n (mn-count items)
+        ^:mut ^I32 sum 0
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (set sum (+ sum (mn-size items i)))
+          (set i (+ i 1))))
+    (return sum)))
+
+(defn ^:pub ^I32 mn-autos [^Cells items]
+  (comment "How many auto margins are on the line -- `AT LEAST ONE` is a")
+  (comment "count over the whole line and not a property of one item, so")
+  (comment "one item's auto margin changes where every other item sits.")
+  (let [^I32 n (mn-count items)
+        ^:mut ^I32 count 0
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (set count (+ count (mn-auto-start items i)))
+          (set count (+ count (mn-auto-end items i)))
+          (set i (+ i 1))))
+    (return count)))
+
+(defn ^:pub ^I32 mn-free [^Cells items ^I32 container]
+  (comment "`The REMAINING FREE SPACE` -- what §9.7 did not use up. It can")
+  (comment "be negative, and the line then overflows.")
+  (return (- container (mn-total items))))
+
+(defn ^:pub ^I32 mn-margin [^Cells items ^I32 container ^I32 i ^I32 side]
+  (comment "Step 12: the used value of item `i`'s main-start (side 0) or")
+  (comment "main-end (side 1) margin.")
+  (comment "")
+  (comment "`DISTRIBUTE THE FREE SPACE EQUALLY AMONG THESE MARGINS`, which")
+  (comment "in whole numbers is the cumulative division this engine uses")
+  (comment "everywhere (SPEC §7): margin number j takes the running total")
+  (comment "up to j+1 less the running total up to j, so the shares differ")
+  (comment "by at most one and add up to the free space exactly. Reading")
+  (comment "`free / count` once and handing it out that many times would")
+  (comment "leave a remainder nobody owns.")
+  (let [^I32 free (mn-free items container)
+        ^I32 count (mn-autos items)]
+    (if (<= free 0)
+      (return 0))
+    (if (== count 0)
+      (return 0))
+    (if (== side 0)
+      (if (== (mn-auto-start items i) 0)
+        (return 0)))
+    (if (== side 1)
+      (if (== (mn-auto-end items i) 0)
+        (return 0)))
+    (comment "Which auto margin this is, counting from the main-start end")
+    (comment "of the line -- the order matters only to where the odd unit")
+    (comment "lands, but it has to be an order.")
+    (let [^:mut ^I32 before 0
+          ^:mut ^I32 k 0]
+      (while (< k i)
+        (do (set before (+ before (mn-auto-start items k)))
+            (set before (+ before (mn-auto-end items k)))
+            (set k (+ k 1))))
+      (if (== side 1)
+        (set before (+ before (mn-auto-start items i))))
+      (return (- (quot (* free (+ before 1)) count)
+                 (quot (* free before) count))))))
+
+(defn ^:pub ^I32 mn-left [^Cells items ^I32 container]
+  (comment "What is left for step 13 once step 12 has run. The auto")
+  (comment "margins take ALL of the free space or NONE of it, so this is")
+  (comment "zero or the free space itself -- never a part of it.")
+  (let [^I32 free (mn-free items container)]
+    (if (> free 0)
+      (if (> (mn-autos items) 0)
+        (return 0)))
+    (return free)))
+
+(defn ^:pub ^I32 mn-justify [^Cells items ^I32 container ^I32 align]
+  (comment "Step 13's value after §8.2's fallbacks, which are not")
+  (comment "decoration: two of the five change meaning when the line is")
+  (comment "short of space or holds one item.")
+  (comment "")
+  (comment "`space-between`: `IF THE LEFTOVER FREE-SPACE IS NEGATIVE OR")
+  (comment "THERE IS ONLY A SINGLE FLEX ITEM ON THE LINE, this value falls")
+  (comment "back to SAFE flex-start.`")
+  (comment "")
+  (comment "`space-around`: `... this value falls back to SAFE center.`")
+  (comment "")
+  (comment "And `safe` is css-align-3's word, not a manner of speaking:")
+  (comment "`the alignment subject is instead aligned as if the alignment")
+  (comment "mode were START` once it overflows. So an overflowing")
+  (comment "`space-around` line packs to the start, while an overflowing")
+  (comment "`center` line does NOT -- §8.2 says in its own sentence that")
+  (comment "`the flex items will overflow EQUALLY IN BOTH DIRECTIONS`. The")
+  (comment "two look like near neighbours and behave oppositely, and the")
+  (comment "difference is one word in a fallback clause.")
+  (let [^I32 free (mn-left items container)
+        ^I32 n (mn-count items)]
+    (if (== align (mn-space-between))
+      (do (if (< free 0)
+            (return (mn-flex-start)))
+          (if (<= n 1)
+            (return (mn-flex-start)))
+          (return (mn-space-between))))
+    (if (== align (mn-space-around))
+      (do (if (< free 0)
+            (return (mn-flex-start)))
+          (if (<= n 1)
+            (return (mn-center)))
+          (return (mn-space-around))))
+    (return align)))
+
+(defn ^:pub ^I32 mn-space-before [^Cells items ^I32 container ^I32 align
+                                  ^I32 which]
+  (comment "How much SPACE HAS BEEN INSERTED BEFORE item `which` --")
+  (comment "cumulative, so a caller adds it to the sizes of the items")
+  (comment "ahead of it and has the item's position. Per-gap amounts do")
+  (comment "not divide evenly and the ends have to land exactly (SPEC §7).")
+  (comment "")
+  (comment "`space-between` puts nothing at the ends and divides the rest")
+  (comment "between the gaps; `space-around` gives every item an equal")
+  (comment "share and puts HALF of one at each end, so the outer gaps are")
+  (comment "half the inner ones.")
+  (let [^I32 free (mn-left items container)
+        ^I32 n (mn-count items)
+        ^I32 way (mn-justify items container align)]
+    (if (< n 1)
+      (return 0))
+    (if (== way (mn-flex-end))
+      (return free))
+    (if (== way (mn-center))
+      (do (comment "Truncating toward zero, so an odd amount -- or an odd")
+          (comment "OVERFLOW, this being the value that straddles -- puts")
+          (comment "the extra unit at the main-end.")
+          (return (quot free 2))))
+    (if (== way (mn-space-between))
+      (return (quot (* free which) (- n 1))))
+    (if (== way (mn-space-around))
+      (return (quot (* free (+ (* which 2) 1)) (* n 2))))
+    (return 0)))
+
+(defn ^:pub ^I32 mn-outer [^Cells items ^I32 container ^I32 i]
+  (comment "The item's outer main size once step 12 has settled its auto")
+  (comment "margins -- the box that `justify-content` then moves about.")
+  (let [^I32 lead (mn-margin items container i 0)
+        ^I32 trail (mn-margin items container i 1)]
+    (return (+ (mn-size items i) (+ lead trail)))))
+
+(defn ^:pub ^I32 mn-position [^Cells items ^I32 container ^I32 align
+                              ^I32 which]
+  (comment "Where item `which`'s outer main-start edge sits, measured from")
+  (comment "the line's main-start edge: everything ahead of it, plus the")
+  (comment "space step 13 inserted before it.")
+  (let [^:mut ^I32 at 0
+        ^:mut ^I32 i 0]
+    (while (< i which)
+      (do (set at (+ at (mn-outer items container i)))
+          (set i (+ i 1))))
+    (return (+ at (mn-space-before items container align which)))))
+
+(defn ^:pub ^I32 mn-box [^Cells items ^I32 container ^I32 align ^I32 which]
+  (comment "And where its BORDER BOX begins, which is the outer edge plus")
+  (comment "whatever step 12 gave its leading margin. The two differ only")
+  (comment "when that margin was `auto`, which is the case the whole of")
+  (comment "step 12 exists for.")
+  (return (+ (mn-position items container align which)
+             (mn-margin items container which 0))))
+
+;; ------------------------------------------------------------- the probe
+
+(defn ^:pub ^I32 probe [^:mut ^Cells items]
+  (comment "Through the identity gate: a line of four items in four")
+  (comment "arrangements of auto margins -- none, one at the end, one at")
+  (comment "the start, and one of each -- under every `justify-content`")
+  (comment "value, against container sizes that overflow the line, fit it")
+  (comment "exactly and leave room. Then the single-item line, which is")
+  (comment "where two of the five values change meaning.")
+  (let [^:mut ^I32 acc 5779
+        ^:mut ^I32 cfg 0]
+    (while (< cfg 4)
+      (do (cells-drop items 0)
+          (cells-push items 10) (cells-push items (quot cfg 2))
+          (cells-push items 0)
+          (cells-push items 14) (cells-push items 0) (cells-push items 0)
+          (cells-push items 6) (cells-push items 0)
+          (cells-push items (- cfg (* (quot cfg 2) 2)))
+          (cells-push items 9) (cells-push items 0) (cells-push items 0)
+          (let [^:mut ^I32 way 0]
+            (while (< way 5)
+              (do (let [^:mut ^I32 room 20]
+                    (while (<= room 70)
+                      (do (let [^:mut ^I32 idx 0]
+                            (while (< idx 4)
+                              (do (set acc (+ (* acc 31)
+                                              (+ (mn-position items room way
+                                                               idx) 1)))
+                                  (set acc (+ (* acc 31)
+                                              (+ (mn-box items room way idx)
+                                                 1)))
+                                  (set acc (+ (* acc 31)
+                                              (+ (mn-margin items room idx 0)
+                                                 1)))
+                                  (set acc (+ (* acc 31)
+                                              (+ (mn-margin items room idx 1)
+                                                 1)))
+                                  (set acc (+ (* acc 31)
+                                              (+ (mn-outer items room idx)
+                                                 1)))
+                                  (set idx (+ idx 1)))))
+                          (set acc (+ (* acc 31) (+ (mn-left items room) 1)))
+                          (set acc (+ (* acc 31)
+                                      (+ (mn-justify items room way) 1)))
+                          (set room (+ room 9)))))
+                  (set way (+ way 1)))))
+          (set cfg (+ cfg 1))))
+    (cells-drop items 0)
+    (cells-push items 12) (cells-push items 0) (cells-push items 0)
+    (let [^:mut ^I32 solo 0]
+      (while (< solo 5)
+        (do (set acc (+ (* acc 31)
+                        (+ (mn-space-before items 40 solo 0) 1)))
+            (set acc (+ (* acc 31) (+ (mn-justify items 40 solo) 1)))
+            (set acc (+ (* acc 31)
+                        (+ (mn-space-before items 5 solo 0) 1)))
+            (set acc (+ (* acc 31) (+ (mn-justify items 5 solo) 1)))
+            (set solo (+ solo 1)))))
+    (set acc (+ (* acc 31) (+ (mn-count items) 1)))
+    (set acc (+ (* acc 31) (+ (mn-total items) 1)))
+    (set acc (+ (* acc 31) (+ (mn-autos items) 1)))
+    (set acc (+ (* acc 31) (+ (mn-free items 40) 1)))
+    (set acc (+ (* acc 31) (+ (mn-size items 0) 1)))
+    (set acc (+ (* acc 31) (+ (mn-auto-start items 0) 1)))
+    (set acc (+ (* acc 31) (+ (mn-auto-end items 0) 1)))
+    (set acc (+ (* acc 31) (+ (mn-outer items 40 0) 1)))
+    (set acc (+ (* acc 31) (+ (mn-flex-start) 1)))
+    (set acc (+ (* acc 31) (+ (mn-flex-end) 1)))
+    (set acc (+ (* acc 31) (+ (mn-center) 1)))
+    (set acc (+ (* acc 31) (+ (mn-space-between) 1)))
+    (set acc (+ (* acc 31) (+ (mn-space-around) 1)))
+    (return acc)))
