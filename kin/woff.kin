@@ -1,0 +1,685 @@
+;; P2.21b: WOFF, the container.
+;;
+;; W3C Recommendation, vendored at `test/woff/woff1.html`. WOFF is not a
+;; font format and says so:
+;;
+;;   Despite this name, WOFF should be regarded as a CONTAINER FORMAT or
+;;   `wrapper` for font data in already-existing formats rather than an
+;;   actual font format in its own right.
+;;
+;; So this module has exactly one job and a very sharp test for having done
+;; it:
+;;
+;;   The result of creating a WOFF file and then decoding this to regenerate
+;;   an sfnt font MUST result in a final font that is BITWISE-IDENTICAL to
+;;   the well-formed input font.
+;;
+;; Not `equivalent`, not `loadable` -- identical. That is the whole gate.
+;;
+;; WHAT IS NOT HERE IS THE METADATA. §7's extended metadata is XML with a
+;; schema, and the specification puts it outside the font entirely: `the
+;; presence (or absence) and content of the metadata block MUST NOT affect
+;; font loading or rendering behavior of user agents`, and `a conforming
+;; user agent MUST IGNORE AN INVALID METADATA BLOCK, as if the block were
+;; not present`. A block that cannot change the answer and may be ignored
+;; when wrong is a block nome does not parse. Its OFFSET AND LENGTH are
+;; another matter and are checked like every other range, because a
+;; metadata block that overlaps a font table makes the FILE invalid rather
+;; than the metadata.
+;;
+;; THE THREE SEARCH FIELDS ARE COMPUTED AND NOT STORED. An sfnt header
+;; carries `searchRange`, `entrySelector` and `rangeShift` to help a binary
+;; search; WOFF drops them because they follow from the table count, and
+;; `user agents that decode WOFF files back to an sfnt structure MUST
+;; therefore compute the correct values`. Getting them wrong is invisible
+;; to anything that does not binary-search the directory, and fatal to
+;; anything that does -- and it would break the bitwise test, which is why
+;; the bitwise test is the one worth having.
+(ns nome.woff
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.port :refer [cells-len cells-at cells-push cells-drop
+                               cells-set]]
+            [nome.inflate :refer [iz-zlib iz-ok]]
+            [kin.lang :refer [defn return let set while if comment do
+                              + - * < > <= >= == != quot rem]]))
+
+(defn ^:pub ^I32 wo-ok [] (return 0))
+(defn ^:pub ^I32 wo-truncated []
+  (comment "The file is shorter than its own header or directory needs.")
+  (return 1))
+(defn ^:pub ^I32 wo-bad-signature []
+  (comment "`The signature field in the WOFF header MUST contain the magic")
+  (comment "number 0x774F4646. If the field does not contain this value,")
+  (comment "user agents MUST reject the file as invalid.`")
+  (return 2))
+(defn ^:pub ^I32 wo-bad-reserved []
+  (comment "`The header includes a reserved field; this MUST be set to")
+  (comment "zero. If this field is non-zero, a conforming user agent MUST")
+  (comment "reject the file as invalid.`")
+  (return 3))
+(defn ^:pub ^I32 wo-bad-length []
+  (comment "The `length` field is `total size of the WOFF file` and is not.")
+  (return 4))
+(defn ^:pub ^I32 wo-bad-total []
+  (comment "`totalSfntSize ... MUST be a multiple of 4 ... If this value is")
+  (comment "incorrect, a conforming user agent MUST reject the file as")
+  (comment "invalid.` The specification gives the arithmetic outright, so")
+  (comment "there is nothing to guess at.")
+  (return 5))
+(defn ^:pub ^I32 wo-bad-order []
+  (comment "`WOFF-producing tools MUST produce a table directory with")
+  (comment "entries in ascending tag value order.`")
+  (return 6))
+(defn ^:pub ^I32 wo-bad-table []
+  (comment "`WOFF files containing table directory entries for which")
+  (comment "compLength is greater than origLength are considered invalid")
+  (comment "and MUST NOT be loaded by user agents.`")
+  (return 7))
+(defn ^:pub ^I32 wo-overlap []
+  (comment "`The file MUST also be rejected as invalid if the offsets and")
+  (comment "lengths of any data blocks or font tables indicate OVERLAPPING")
+  (comment "byte ranges of the file, or ranges that would extend beyond")
+  (comment "the end of the file` -- and `there MUST NOT be any EXTRANEOUS")
+  (comment "DATA between the data blocks or font data tables ... or beyond")
+  (comment "the last such block or table`. One code for one question: does")
+  (comment "the file account for every byte exactly once?")
+  (return 8))
+(defn ^:pub ^I32 wo-bad-zero []
+  (comment "`If either or both of the metadata or private blocks is not")
+  (comment "present, the relevant offset and length fields MUST be set to")
+  (comment "zero.`")
+  (return 9))
+(defn ^:pub ^I32 wo-decompress []
+  (comment "`If the decompression function fails for any table, the WOFF")
+  (comment "file is invalid and MUST NOT be loaded`, and `files containing")
+  (comment "compressed font tables that decompress to a size other than")
+  (comment "origLength are also considered invalid`. The same fault either")
+  (comment "way: the bytes are not the table they claim to be.")
+  (return 10))
+(defn ^:pub ^I32 wo-too-large []
+  (comment "A UInt32 with its top bit set. WOFF's fields are unsigned and")
+  (comment "nome's arenas are indexed by a signed 32-bit number, so a")
+  (comment "length above 2,147,483,647 is not a length nome can carry. It")
+  (comment "is refused rather than wrapped, because wrapping it would make")
+  (comment "a two-gigabyte lie look like a small number.")
+  (return 11))
+
+;; ------------------------------------------------------------ reading
+
+(defn ^I32 wo-u8 [^Cells src ^I32 at]
+  (if (< at 0)
+    (return 0))
+  (if (>= at (cells-len src))
+    (return 0))
+  (return (cells-at src at)))
+
+(defn ^I32 wo-u16 [^Cells src ^I32 at]
+  (return (+ (* (wo-u8 src at) 256) (wo-u8 src (+ at 1)))))
+
+(defn ^I32 wo-u32 [^Cells src ^I32 at]
+  (comment "Minus one for a value nome cannot hold, which every caller")
+  (comment "tests for -- a WOFF field above two gigabytes is refused")
+  (comment "rather than truncated.")
+  (if (>= (wo-u8 src at) 128)
+    (return -1))
+  (return (+ (* (+ (* (+ (* (wo-u8 src at) 256) (wo-u8 src (+ at 1))) 256)
+                   (wo-u8 src (+ at 2))) 256)
+             (wo-u8 src (+ at 3)))))
+
+(defn ^:pub ^I32 wo-header-size [] (return 44))
+(defn ^:pub ^I32 wo-entry-size [] (return 20))
+(defn ^:pub ^I32 wo-sfnt-header-size [] (return 12))
+(defn ^:pub ^I32 wo-sfnt-entry-size [] (return 16))
+
+(defn ^:pub ^I32 wo-tables [^Cells src]
+  (return (wo-u16 src 12)))
+
+(defn ^I32 wo-entry-at [^I32 i]
+  (return (+ (wo-header-size) (* i (wo-entry-size)))))
+
+(defn ^:pub ^I32 wo-tag-byte [^Cells src ^I32 i ^I32 k]
+  (return (wo-u8 src (+ (wo-entry-at i) k))))
+
+(defn ^:pub ^I32 wo-offset [^Cells src ^I32 i]
+  (return (wo-u32 src (+ (wo-entry-at i) 4))))
+
+(defn ^:pub ^I32 wo-comp-length [^Cells src ^I32 i]
+  (return (wo-u32 src (+ (wo-entry-at i) 8))))
+
+(defn ^:pub ^I32 wo-orig-length [^Cells src ^I32 i]
+  (return (wo-u32 src (+ (wo-entry-at i) 12))))
+
+(defn ^:pub ^I32 wo-pad4 [^I32 n]
+  (comment "`Font tables whose length is not a multiple of 4 are padded")
+  (comment "with null bytes up to the next 4-byte boundary.`")
+  (return (* (quot (+ n 3) 4) 4)))
+
+(defn ^:pub ^I32 wo-entry-selector [^I32 n]
+  (comment "The OpenType offset table's `log2(maximum power of 2 <=")
+  (comment "numTables)`. Found by doubling rather than by a logarithm,")
+  (comment "because there is no logarithm here and this is exact.")
+  (let [^:mut ^I32 e 0
+        ^:mut ^I32 v 1]
+    (while (<= (* v 2) n)
+      (do (set v (* v 2))
+          (set e (+ e 1))))
+    (if (< n 1)
+      (return 0))
+    (return e)))
+
+(defn ^:pub ^I32 wo-search-range [^I32 n]
+  (comment "`(maximum power of 2 <= numTables) x 16`.")
+  (if (< n 1)
+    (return 0))
+  (let [^:mut ^I32 v 1]
+    (while (<= (* v 2) n)
+      (set v (* v 2)))
+    (return (* v 16))))
+
+(defn ^:pub ^I32 wo-range-shift [^I32 n]
+  (comment "`numTables x 16 - searchRange`.")
+  (return (- (* n 16) (wo-search-range n))))
+
+;; ------------------------------------------------------- what it claims
+;;
+;; THE RANGES ARE CHECKED BEFORE A BYTE IS DECOMPRESSED. A file that
+;; overlaps two tables is invalid whatever those tables hold, and finding
+;; out after inflating thirty of them is finding out late. The ranges go
+;; into `spans` as PAIRS -- start, then one past the end -- and the whole
+;; file is then accounted for: every byte from the end of the directory to
+;; the end of the file belongs to exactly one span or to the padding after
+;; one.
+
+(defn ^I32 wo-span [^:mut ^Cells spans ^I32 from ^I32 span]
+  (cells-push spans from)
+  (cells-push spans span)
+  (return 0))
+
+(defn ^I32 wo-least [^Cells spans ^Cells used ^I32 n]
+  (comment "The unused span with the smallest start, or -1. A selection")
+  (comment "sort without the swap: twenty tables and two blocks make four")
+  (comment "hundred comparisons, which is less work than an index array.")
+  (let [^:mut ^I32 best -1
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (if (== (cells-at used i) 0)
+            (do (let [^I32 here (cells-at spans (* i 2))]
+                  (if (== best -1)
+                    (set best i)
+                    (if (< here (cells-at spans (* best 2)))
+                      (set best i))))))
+          (set i (+ i 1))))
+    (return best)))
+
+(defn ^I32 wo-account [^:mut ^Cells spans ^:mut ^Cells used ^I32 start
+                       ^I32 total]
+  (comment "Walk the spans in order of their starts. Each must begin")
+  (comment "exactly where the previous one ended, allowing for the padding")
+  (comment "that takes it to a 4-byte boundary -- which is both the")
+  (comment "overlap rule and the no-extraneous-data rule, since a gap and")
+  (comment "an overlap are the two ways a byte can fail to belong to")
+  (comment "exactly one span.")
+  (let [^I32 n (quot (cells-len spans) 2)
+        ^:mut ^I32 at start
+        ^:mut ^I32 seen 0]
+    (cells-drop used 0)
+    (let [^:mut ^I32 k 0]
+      (while (< k n)
+        (do (cells-push used 0)
+            (set k (+ k 1)))))
+    (while (< seen n)
+      (do (let [^I32 pick (wo-least spans used n)]
+            (if (< pick 0)
+              (return (wo-overlap)))
+            (cells-set used pick 1)
+            (let [^I32 from (cells-at spans (* pick 2))
+                  ^I32 span (cells-at spans (+ (* pick 2) 1))]
+              (if (!= from at)
+                (return (wo-overlap)))
+              (if (< span 0)
+                (return (wo-overlap)))
+              (if (> (+ from span) total)
+                (return (wo-overlap)))
+              (set at (wo-pad4 (+ from span)))))
+          (set seen (+ seen 1))))
+    (comment "`The end of the private data block MUST correspond to the end")
+    (comment "of the WOFF file`, and when metadata is last `there SHOULD be")
+    (comment "no additional padding` -- so the file ends at the last span,")
+    (comment "or at its padding, and nowhere else.")
+    (if (> at (wo-pad4 total))
+      (return (wo-overlap)))
+    (if (< at total)
+      (return (wo-overlap))))
+  (return (wo-ok)))
+
+(defn ^I32 wo-ranges [^Cells src ^:mut ^Cells spans ^:mut ^Cells used]
+  (let [^I32 n (wo-tables src)
+        ^I32 total (cells-len src)
+        ^I32 start (+ (wo-header-size) (* n (wo-entry-size)))]
+    (cells-drop spans 0)
+    (let [^:mut ^I32 i 0]
+      (while (< i n)
+        (do (let [^I32 off (wo-offset src i)
+                  ^I32 comp (wo-comp-length src i)
+                  ^I32 orig (wo-orig-length src i)]
+              (if (< off 0)
+                (return (wo-too-large)))
+              (if (< comp 0)
+                (return (wo-too-large)))
+              (if (< orig 0)
+                (return (wo-too-large)))
+              (if (> comp orig)
+                (return (wo-bad-table)))
+              (if (< off start)
+                (return (wo-overlap)))
+              (wo-span spans off comp))
+            (set i (+ i 1)))))
+    (comment "The metadata and private blocks, which are ranges like any")
+    (comment "other and are checked like any other -- and an absent block")
+    (comment "must say so in BOTH its fields.")
+    (let [^I32 mo (wo-u32 src 24)
+          ^I32 ml (wo-u32 src 28)
+          ^I32 po (wo-u32 src 36)
+          ^I32 pl (wo-u32 src 40)]
+      (if (< mo 0)
+        (return (wo-too-large)))
+      (if (< ml 0)
+        (return (wo-too-large)))
+      (if (< po 0)
+        (return (wo-too-large)))
+      (if (< pl 0)
+        (return (wo-too-large)))
+      (if (== ml 0)
+        (if (!= mo 0)
+          (return (wo-bad-zero))))
+      (if (== mo 0)
+        (if (!= ml 0)
+          (return (wo-bad-zero))))
+      (if (== pl 0)
+        (if (!= po 0)
+          (return (wo-bad-zero))))
+      (if (== po 0)
+        (if (!= pl 0)
+          (return (wo-bad-zero))))
+      (if (> ml 0)
+        (do (if (< mo start)
+              (return (wo-overlap)))
+            (wo-span spans mo ml)))
+      (if (> pl 0)
+        (do (if (< po start)
+              (return (wo-overlap)))
+            (wo-span spans po pl))))
+    (return (wo-account spans used start total))))
+
+(defn ^I32 wo-order [^Cells src]
+  (comment "Ascending tag order, compared byte by byte because a tag is")
+  (comment "four bytes and not a number -- and STRICTLY ascending, since")
+  (comment "an sfnt cannot hold the same table twice.")
+  (let [^I32 n (wo-tables src)
+        ^:mut ^I32 i 1]
+    (while (< i n)
+      (do (let [^:mut ^I32 k 0
+                ^:mut ^I32 verdict 0]
+            (while (< k 4)
+              (do (if (== verdict 0)
+                    (do (let [^I32 a (wo-tag-byte src (- i 1) k)
+                              ^I32 b (wo-tag-byte src i k)]
+                          (if (< a b)
+                            (set verdict 1))
+                          (if (> a b)
+                            (set verdict -1)))))
+                  (set k (+ k 1))))
+            (if (!= verdict 1)
+              (return (wo-bad-order))))
+          (set i (+ i 1))))
+    (return (wo-ok))))
+
+(defn ^:pub ^I32 wo-sfnt-size [^Cells src]
+  (comment "The specification's own pseudo-code:")
+  (comment "")
+  (comment "  totalSfntSize = 12")
+  (comment "  totalSfntSize += 16 * numTables")
+  (comment "  for each table:")
+  (comment "    totalSfntSize += (table.origLength + 3) & 0xFFFFFFFC")
+  (let [^I32 n (wo-tables src)
+        ^:mut ^I32 size (+ (wo-sfnt-header-size)
+                           (* n (wo-sfnt-entry-size)))
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (let [^I32 orig (wo-orig-length src i)]
+            (if (< orig 0)
+              (return -1))
+            (set size (+ size (wo-pad4 orig))))
+          (set i (+ i 1))))
+    (return size)))
+
+(defn ^I32 wo-check [^Cells src ^:mut ^Cells spans ^:mut ^Cells used]
+  (let [^I32 total (cells-len src)]
+    (if (< total (wo-header-size))
+      (return (wo-truncated)))
+    (if (!= (wo-u8 src 0) 119)
+      (return (wo-bad-signature)))
+    (if (!= (wo-u8 src 1) 79)
+      (return (wo-bad-signature)))
+    (if (!= (wo-u8 src 2) 70)
+      (return (wo-bad-signature)))
+    (if (!= (wo-u8 src 3) 70)
+      (return (wo-bad-signature)))
+    (if (!= (wo-u16 src 14) 0)
+      (return (wo-bad-reserved)))
+    (let [^I32 n (wo-tables src)]
+      (if (< n 1)
+        (return (wo-truncated)))
+      (if (> (+ (wo-header-size) (* n (wo-entry-size))) total)
+        (return (wo-truncated))))
+    (comment "TRUNCATION IS DECIDED BEFORE ANYTHING THE HEADER CLAIMS IS")
+    (comment "BELIEVED. A file cut off after its header fails the length")
+    (comment "field too -- `length` is `total size of the WOFF file` and")
+    (comment "a truncated file is not that size -- but the fault is that")
+    (comment "the bytes are missing, not that a number disagrees, and a")
+    (comment "reader that named the number would let the truncation test")
+    (comment "be deleted without anyone noticing.")
+    (let [^I32 claimed (wo-u32 src 8)]
+      (if (< claimed 0)
+        (return (wo-too-large)))
+      (if (!= claimed total)
+        (return (wo-bad-length))))
+    (let [^I32 ord (wo-order src)]
+      (if (!= ord (wo-ok))
+        (return ord)))
+    (let [^I32 want (wo-u32 src 16)
+          ^I32 size (wo-sfnt-size src)]
+      (if (< size 0)
+        (return (wo-too-large)))
+      (if (< want 0)
+        (return (wo-too-large)))
+      (if (!= (rem want 4) 0)
+        (return (wo-bad-total)))
+      (if (!= want size)
+        (return (wo-bad-total))))
+    (return (wo-ranges src spans used))))
+
+;; -------------------------------------------------------- writing sfnt
+
+(defn ^I32 wo-put16 [^:mut ^Cells out ^I32 v]
+  (cells-push out (rem (quot v 256) 256))
+  (cells-push out (rem v 256))
+  (return 0))
+
+(defn ^I32 wo-put32 [^:mut ^Cells out ^I32 v]
+  (cells-push out (rem (quot v 16777216) 256))
+  (cells-push out (rem (quot v 65536) 256))
+  (cells-push out (rem (quot v 256) 256))
+  (cells-push out (rem v 256))
+  (return 0))
+
+(defn ^I32 wo-copy [^Cells src ^I32 from ^I32 span ^:mut ^Cells out]
+  (let [^:mut ^I32 i 0]
+    (while (< i span)
+      (do (cells-push out (cells-at src (+ from i)))
+          (set i (+ i 1)))))
+  (return 0))
+
+(defn ^I32 wo-place [^Cells src ^:mut ^Cells place ^:mut ^Cells order]
+  (comment "WHERE EACH TABLE LANDS IN THE sfnt, AND IN WHAT ORDER. This is")
+  (comment "not a free choice, and the specification says so twice:")
+  (comment "")
+  (comment "  Font tables in WOFF files MUST be stored in the same order")
+  (comment "  as the well-formed input font. The table order is IMPLIED BY")
+  (comment "  OFFSET VALUES in the table directory; sorting table directory")
+  (comment "  entries into ascending offset value order produces a list of")
+  (comment "  entries in an order equivalent to that of the font tables.")
+  (comment "")
+  (comment "  The ordering of the font tables themselves is INDEPENDENT of")
+  (comment "  the order of directory entries.")
+  (comment "")
+  (comment "So the directory is in tag order and the tables are in offset")
+  (comment "order, and they are not the same order in any real font --")
+  (comment "sfnt tools lay tables out in a recommended order that has")
+  (comment "nothing to do with the alphabet. Laying them out in directory")
+  (comment "order instead produces a font that loads perfectly and is not")
+  (comment "the input font, which the bitwise test catches and nothing")
+  (comment "else would.")
+  (let [^I32 n (wo-tables src)
+        ^:mut ^I32 at (+ (wo-sfnt-header-size) (* n (wo-sfnt-entry-size)))
+        ^:mut ^I32 done 0]
+    (cells-drop place 0)
+    (cells-drop order 0)
+    (let [^:mut ^I32 k 0]
+      (while (< k n)
+        (do (cells-push place -1)
+            (set k (+ k 1)))))
+    (while (< done n)
+      (do (let [^:mut ^I32 pick -1
+                ^:mut ^I32 i 0]
+            (while (< i n)
+              (do (if (== (cells-at place i) -1)
+                    (do (if (== pick -1)
+                          (set pick i)
+                          (if (< (wo-offset src i) (wo-offset src pick))
+                            (set pick i)))))
+                  (set i (+ i 1))))
+            (cells-set place pick at)
+            (cells-push order pick)
+            (set at (+ at (wo-pad4 (wo-orig-length src pick)))))
+          (set done (+ done 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 wo-unwrap [^Cells src ^:mut ^Cells out ^:mut ^Cells tmp
+                            ^:mut ^Cells plain ^:mut ^Cells place
+                            ^:mut ^Cells order ^:mut ^Cells st
+                            ^:mut ^Cells a ^:mut ^Cells b ^:mut ^Cells c
+                            ^:mut ^Cells e ^:mut ^Cells f]
+  (comment "The whole container: check everything the file says about")
+  (comment "itself, then rebuild the sfnt it packages.")
+  (cells-drop out 0)
+  (let [^I32 bad (wo-check src place order)]
+    (if (!= bad (wo-ok))
+      (return bad)))
+  (wo-place src place order)
+  (let [^I32 n (wo-tables src)]
+    (comment "The offset table. `flavor` is copied rather than")
+    (comment "interpreted: `it is not an error in the WOFF file if the")
+    (comment "flavor field contains a different value`, so a reader that")
+    (comment "only allowed the two common ones would refuse a file the")
+    (comment "specification allows.")
+    (wo-copy src 4 4 out)
+    (wo-put16 out n)
+    (wo-put16 out (wo-search-range n))
+    (wo-put16 out (wo-entry-selector n))
+    (wo-put16 out (wo-range-shift n))
+    (comment "The directory, in the order the WOFF gave it -- which")
+    (comment "`wo-order` has already established is ascending, so `the")
+    (comment "sfnt table directory is recreated in ascending tag order`")
+    (comment "needs no sort of its own.")
+    (let [^:mut ^I32 i 0]
+      (while (< i n)
+        (do (let [^I32 orig (wo-orig-length src i)
+                  ^I32 entry (+ (wo-header-size) (* i (wo-entry-size)))
+                  ^I32 where (cells-at place i)]
+              (wo-copy src entry 4 out)
+              (wo-copy src (+ entry 16) 4 out)
+              (wo-put32 out where)
+              (wo-put32 out orig))
+            (set i (+ i 1)))))
+    (comment "And the tables, in the order the input font had them.")
+    (comment "`Each table MAY have been compressed`, and the flag for that")
+    (comment "is not a flag: `if the length of a compressed font table")
+    (comment "would be the same as or greater than the length of the input")
+    (comment "font table, the font table MUST be stored uncompressed ...")
+    (comment "and the compLength set equal to the origLength`. So")
+    (comment "compLength == origLength MEANS stored, and there is nothing")
+    (comment "else to read it from.")
+    (let [^:mut ^I32 j 0]
+      (while (< j n)
+        (do (let [^I32 which (cells-at order j)]
+              (let [^I32 off (wo-offset src which)
+                    ^I32 comp (wo-comp-length src which)
+                    ^I32 orig (wo-orig-length src which)]
+                (if (== comp orig)
+                  (wo-copy src off comp out)
+                  (do (cells-drop tmp 0)
+                      (wo-copy src off comp tmp)
+                      (let [^I32 code (iz-zlib tmp plain st a b c e f)]
+                        (if (!= code (iz-ok))
+                          (return (wo-decompress)))
+                        (if (!= (cells-len plain) orig)
+                          (return (wo-decompress)))
+                        (wo-copy plain 0 orig out))))
+                (comment "`Font tables ... MUST be zero-padded to the next")
+                (comment "4-byte boundary` -- in the sfnt as in the WOFF,")
+                (comment "and the padding is NULL bytes and not whatever")
+                (comment "happened to be there.")
+                (let [^I32 pad (- (wo-pad4 orig) orig)
+                      ^:mut ^I32 k 0]
+                  (while (< k pad)
+                    (do (cells-push out 0)
+                        (set k (+ k 1)))))))
+            (set j (+ j 1))))))
+  (return (wo-ok)))
+
+;; ------------------------------------------------------------- the probe
+
+(defn ^I32 wo-put [^:mut ^Cells src ^I32 v]
+  (cells-push src v)
+  (return 0))
+
+(defn ^:pub ^I32 wo-sample [^:mut ^Cells src]
+  (comment "A WOFF built here rather than borrowed: three tables, one")
+  (comment "deflated and two stored, no metadata and no private block,")
+  (comment "and every field computed by the rules the module checks. The")
+  (comment "corpus in test/woff is real fonts and is where the bitwise")
+  (comment "claim is made; this is small enough to carry across four")
+  (comment "languages and reaches both kinds of table.")
+  (cells-drop src 0)
+    (wo-put src 119) (wo-put src 79) (wo-put src 70) (wo-put src 70) (wo-put src 0) (wo-put src 1) (wo-put src 0) (wo-put src 0)
+    (wo-put src 0) (wo-put src 0) (wo-put src 0) (wo-put src 180) (wo-put src 0) (wo-put src 3) (wo-put src 0) (wo-put src 0)
+    (wo-put src 0) (wo-put src 0) (wo-put src 0) (wo-put src 164) (wo-put src 0) (wo-put src 1) (wo-put src 0) (wo-put src 0)
+    (wo-put src 0) (wo-put src 0) (wo-put src 0) (wo-put src 0) (wo-put src 0) (wo-put src 0) (wo-put src 0) (wo-put src 0)
+    (wo-put src 0) (wo-put src 0) (wo-put src 0) (wo-put src 0) (wo-put src 0) (wo-put src 0) (wo-put src 0) (wo-put src 0)
+    (wo-put src 0) (wo-put src 0) (wo-put src 0) (wo-put src 0) (wo-put src 65) (wo-put src 65) (wo-put src 65) (wo-put src 65)
+    (wo-put src 0) (wo-put src 0) (wo-put src 0) (wo-put src 104) (wo-put src 0) (wo-put src 0) (wo-put src 0) (wo-put src 14)
+    (wo-put src 0) (wo-put src 0) (wo-put src 0) (wo-put src 42) (wo-put src 18) (wo-put src 52) (wo-put src 86) (wo-put src 120)
+    (wo-put src 66) (wo-put src 66) (wo-put src 66) (wo-put src 66) (wo-put src 0) (wo-put src 0) (wo-put src 0) (wo-put src 120)
+    (wo-put src 0) (wo-put src 0) (wo-put src 0) (wo-put src 3) (wo-put src 0) (wo-put src 0) (wo-put src 0) (wo-put src 3)
+    (wo-put src 0) (wo-put src 0) (wo-put src 255) (wo-put src 255) (wo-put src 67) (wo-put src 67) (wo-put src 67) (wo-put src 67)
+    (wo-put src 0) (wo-put src 0) (wo-put src 0) (wo-put src 124) (wo-put src 0) (wo-put src 0) (wo-put src 0) (wo-put src 56)
+    (wo-put src 0) (wo-put src 0) (wo-put src 0) (wo-put src 56) (wo-put src 0) (wo-put src 0) (wo-put src 255) (wo-put src 255)
+    (wo-put src 120) (wo-put src 218) (wo-put src 75) (wo-put src 76) (wo-put src 74) (wo-put src 78) (wo-put src 36) (wo-put src 14)
+    (wo-put src 1) (wo-put src 0) (wo-put src 89) (wo-put src 203) (wo-put src 16) (wo-put src 21) (wo-put src 0) (wo-put src 0)
+    (wo-put src 1) (wo-put src 2) (wo-put src 3) (wo-put src 0) (wo-put src 116) (wo-put src 104) (wo-put src 101) (wo-put src 32)
+    (wo-put src 113) (wo-put src 117) (wo-put src 105) (wo-put src 99) (wo-put src 107) (wo-put src 32) (wo-put src 98) (wo-put src 114)
+    (wo-put src 111) (wo-put src 119) (wo-put src 110) (wo-put src 32) (wo-put src 102) (wo-put src 111) (wo-put src 120) (wo-put src 32)
+    (wo-put src 106) (wo-put src 117) (wo-put src 109) (wo-put src 112) (wo-put src 115) (wo-put src 32) (wo-put src 111) (wo-put src 118)
+    (wo-put src 101) (wo-put src 114) (wo-put src 32) (wo-put src 116) (wo-put src 104) (wo-put src 101) (wo-put src 32) (wo-put src 108)
+    (wo-put src 97) (wo-put src 122) (wo-put src 121) (wo-put src 32) (wo-put src 100) (wo-put src 111) (wo-put src 103) (wo-put src 44)
+    (wo-put src 32) (wo-put src 116) (wo-put src 119) (wo-put src 105) (wo-put src 99) (wo-put src 101) (wo-put src 32) (wo-put src 111)
+    (wo-put src 118) (wo-put src 101) (wo-put src 114) (wo-put src 46)
+  (return (cells-len src)))
+
+(defn ^:pub ^I32 probe [^:mut ^Cells src ^:mut ^Cells out ^:mut ^Cells tmp
+                        ^:mut ^Cells plain ^:mut ^Cells place
+                        ^:mut ^Cells order ^:mut ^Cells st ^:mut ^Cells a
+                        ^:mut ^Cells b ^:mut ^Cells c ^:mut ^Cells e
+                        ^:mut ^Cells f]
+  (let [^:mut ^I32 acc 6421]
+    (wo-sample src)
+    (set acc (+ (* acc 31)
+                (+ (wo-unwrap src out tmp plain place order st a b c e f)
+                   1)))
+    (set acc (+ (* acc 31) (+ (cells-len out) 1)))
+    (let [^I32 n (cells-len out) ^:mut ^I32 i 0]
+      (while (< i n)
+        (do (set acc (+ (* acc 31) (+ (cells-at out i) 1)))
+            (set i (+ i 1)))))
+    (comment "And every MUST-reject, each from the same working file with")
+    (comment "ONE field damaged -- the codes are part of the answer, so a")
+    (comment "reader that refused the right files for the wrong reasons")
+    (comment "would show here.")
+    (wo-sample src)
+    (cells-set src 0 120)
+    (set acc (+ (* acc 31)
+                (+ (wo-unwrap src out tmp plain place order st a b c e f)
+                   1)))
+    (wo-sample src)
+    (cells-set src 15 1)
+    (set acc (+ (* acc 31)
+                (+ (wo-unwrap src out tmp plain place order st a b c e f)
+                   1)))
+    (wo-sample src)
+    (cells-set src 11 181)
+    (set acc (+ (* acc 31)
+                (+ (wo-unwrap src out tmp plain place order st a b c e f)
+                   1)))
+    (wo-sample src)
+    (cells-set src 19 165)
+    (set acc (+ (* acc 31)
+                (+ (wo-unwrap src out tmp plain place order st a b c e f)
+                   1)))
+    (comment "The first two tags swapped, which is the order rule and")
+    (comment "nothing else: A before B before C becomes B before A.")
+    (wo-sample src)
+    (cells-set src 44 66) (cells-set src 45 66)
+    (cells-set src 46 66) (cells-set src 47 66)
+    (cells-set src 64 65) (cells-set src 65 65)
+    (cells-set src 66 65) (cells-set src 67 65)
+    (set acc (+ (* acc 31)
+                (+ (wo-unwrap src out tmp plain place order st a b c e f)
+                   1)))
+    (comment "compLength above origLength, and then a metadata length")
+    (comment "with no offset to go with it.")
+    (wo-sample src)
+    (cells-set src 55 255)
+    (set acc (+ (* acc 31)
+                (+ (wo-unwrap src out tmp plain place order st a b c e f)
+                   1)))
+    (wo-sample src)
+    (cells-set src 31 8)
+    (set acc (+ (* acc 31)
+                (+ (wo-unwrap src out tmp plain place order st a b c e f)
+                   1)))
+    (comment "A table moved four bytes along, which leaves four bytes")
+    (comment "belonging to nothing -- extraneous data, which the")
+    (comment "specification rejects as firmly as an overlap.")
+    (wo-sample src)
+    (cells-set src 71 108)
+    (set acc (+ (* acc 31)
+                (+ (wo-unwrap src out tmp plain place order st a b c e f)
+                   1)))
+    (comment "And one byte of a deflate stream, which is the failure")
+    (comment "§6 names: `if the decompression function fails for any")
+    (comment "table, the WOFF file is invalid`.")
+    (wo-sample src)
+    (cells-set src 106 200)
+    (set acc (+ (* acc 31)
+                (+ (wo-unwrap src out tmp plain place order st a b c e f)
+                   1)))
+    (comment "A top bit set in a length, which is a size nome cannot hold")
+    (comment "and refuses rather than wraps.")
+    (wo-sample src)
+    (cells-set src 56 128)
+    (set acc (+ (* acc 31)
+                (+ (wo-unwrap src out tmp plain place order st a b c e f)
+                   1)))
+    (comment "And the arithmetic the sfnt header needs, which WOFF drops")
+    (comment "and a decoder MUST compute.")
+    (let [^:mut ^I32 k 1]
+      (while (<= k 40)
+        (do (set acc (+ (* acc 31) (+ (wo-search-range k) 1)))
+            (set acc (+ (* acc 31) (+ (wo-entry-selector k) 1)))
+            (set acc (+ (* acc 31) (+ (wo-range-shift k) 1)))
+            (set acc (+ (* acc 31) (+ (wo-pad4 k) 1)))
+            (set k (+ k 1)))))
+    (set acc (+ (* acc 31) (+ (wo-ok) 1)))
+    (set acc (+ (* acc 31) (+ (wo-truncated) 1)))
+    (set acc (+ (* acc 31) (+ (wo-bad-signature) 1)))
+    (set acc (+ (* acc 31) (+ (wo-bad-reserved) 1)))
+    (set acc (+ (* acc 31) (+ (wo-bad-length) 1)))
+    (set acc (+ (* acc 31) (+ (wo-bad-total) 1)))
+    (set acc (+ (* acc 31) (+ (wo-bad-order) 1)))
+    (set acc (+ (* acc 31) (+ (wo-bad-table) 1)))
+    (set acc (+ (* acc 31) (+ (wo-overlap) 1)))
+    (set acc (+ (* acc 31) (+ (wo-bad-zero) 1)))
+    (set acc (+ (* acc 31) (+ (wo-decompress) 1)))
+    (set acc (+ (* acc 31) (+ (wo-too-large) 1)))
+    (return acc)))
