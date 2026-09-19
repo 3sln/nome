@@ -1,0 +1,307 @@
+;; P4.2: grid item placement -- where an item goes when it does not say.
+;;
+;; css-grid-2 §8.5, vendored at `test/grid/css-grid-2.html`. The algorithm
+;; resolves every automatic position into a definite one, and it is four
+;; passes over the items in order: the ones that say where they go, the ones
+;; that name a row, the count of columns that implies, and then a CURSOR that
+;; walks the rest into place.
+;;
+;; THIS IS WRITTEN FOR `grid-auto-flow: row` AND THAT IS THE SPECIFICATION'S
+;; OWN INSTRUCTION -- "this algorithm is written with the assumption that
+;; grid-auto-flow has row specified. If it is instead set to column, swap all
+;; mentions of rows and columns". A caller with `column` transposes its items
+;; on the way in and its answers on the way out, which is half the code and
+;; exactly the same algorithm.
+;;
+;; SPARSE AND DENSE DIFFER IN ONE SENTENCE EACH and in nothing else. Sparse
+;; keeps the cursor where the last item left it, so an item never goes behind
+;; one already placed; dense starts every search from the beginning, so a
+;; small item can fill a hole an earlier large one left. Sparse is the default
+;; because dense reorders the document visually and a reader's eye follows the
+;; source.
+(ns nome.gridplace
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.port :refer [cells-len cells-at cells-push cells-drop
+                               cells-set]]
+            [kin.lang :refer [defn return let set while if comment do
+                              + - * < > <= >= == != quot]]))
+
+;; An item row is FOUR CELLS: the row-start line, the row span, the
+;; column-start line and the column span. A start of 0 is AUTO -- grid lines
+;; are numbered from 1, so zero is a line that cannot be named.
+
+(defn ^:pub ^I32 gp-auto [] (return 0))
+
+(defn ^:pub ^I32 gp-count [^Cells items]
+  (return (quot (cells-len items) 4)))
+
+(defn ^:pub ^I32 gp-row [^Cells items ^I32 i]
+  (return (cells-at items (* i 4))))
+
+(defn ^:pub ^I32 gp-row-span [^Cells items ^I32 i]
+  (return (cells-at items (+ (* i 4) 1))))
+
+(defn ^:pub ^I32 gp-col [^Cells items ^I32 i]
+  (return (cells-at items (+ (* i 4) 2))))
+
+(defn ^:pub ^I32 gp-col-span [^Cells items ^I32 i]
+  (return (cells-at items (+ (* i 4) 3))))
+
+;; The answer is two cells an item: the row-start and column-start lines it
+;; ended up with. The spans never change -- §8.5's first note says so.
+
+(defn ^:pub ^I32 gp-placed-row [^Cells out ^I32 i]
+  (return (cells-at out (* i 2))))
+
+(defn ^:pub ^I32 gp-placed-col [^Cells out ^I32 i]
+  (return (cells-at out (+ (* i 2) 1))))
+
+(defn ^I32 gp-grow [^:mut ^Cells grid ^I32 cols ^I32 rows]
+  (comment "Make sure the occupancy grid has at least this many rows. A row")
+  (comment "of the implicit grid costs `cols` cells and is created only when")
+  (comment "something is about to be put in it, which is what §8.5 means by")
+  (comment "`creating new rows in the implicit grid as necessary`.")
+  (let [^I32 want (* cols rows)]
+    (while (< (cells-len grid) want)
+      (cells-push grid 0)))
+  (return 0))
+
+(defn ^I32 gp-occupied [^Cells grid ^I32 stride ^I32 row ^I32 col]
+  (comment "Is this cell taken? A cell past the end of the grid is not --")
+  (comment "the grid grows into it rather than refusing it.")
+  (comment "")
+  (comment "`stride` is how the grid is INDEXED and is not how wide the")
+  (comment "grid is: §8.5's step 2 has no right-hand edge at all, because")
+  (comment "the column count is not decided until step 3 and step 3 counts")
+  (comment "what step 2 did. So the array is wide enough for anything and")
+  (comment "the EDGE is passed separately, by the one step that has one.")
+  (let [^I32 at (+ (* (- row 1) stride) (- col 1))]
+    (if (< at 0)
+      (return 0))
+    (if (>= at (cells-len grid))
+      (return 0))
+    (return (cells-at grid at))))
+
+(defn ^I32 gp-fits [^Cells grid ^I32 stride ^I32 edge ^I32 row ^I32 rspan
+                    ^I32 col ^I32 cspan]
+  (comment "Would an area at this position overlap anything occupied, and")
+  (comment "is it inside the edge it was given? An `edge` of zero means")
+  (comment "there is none, which is what steps 1 and 2 pass.")
+  (let [^:mut ^I32 r 0
+        ^:mut ^I32 ok 1]
+    (if (< col 1)
+      (return 0))
+    (if (> edge 0)
+      (if (> (+ col cspan) (+ edge 1))
+        (return 0)))
+    (while (< r rspan)
+      (do (let [^:mut ^I32 c 0]
+            (while (< c cspan)
+              (do (if (== (gp-occupied grid stride (+ row r) (+ col c)) 1)
+                    (set ok 0))
+                  (set c (+ c 1)))))
+          (set r (+ r 1))))
+    (return ok)))
+
+(defn ^I32 gp-mark [^:mut ^Cells grid ^I32 stride ^I32 row ^I32 rspan
+                    ^I32 col ^I32 cspan]
+  (comment "Take the cells an item's area covers, growing the grid to hold")
+  (comment "them.")
+  (gp-grow grid stride (- (+ row rspan) 1))
+  (let [^:mut ^I32 r 0]
+    (while (< r rspan)
+      (do (let [^:mut ^I32 c 0]
+            (while (< c cspan)
+              (do (let [^I32 at (+ (* (- (+ row r) 1) stride)
+                                   (- (+ col c) 1))]
+                    (if (>= at 0)
+                      (if (< at (cells-len grid))
+                        (cells-set grid at 1))))
+                  (set c (+ c 1)))))
+          (set r (+ r 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 gp-stride [^Cells items ^I32 explicit]
+  (comment "How wide the occupancy array is, which is NOT how wide the grid")
+  (comment "is. Steps 1 and 2 have no right-hand edge -- the column count is")
+  (comment "not decided until step 3, and step 3 counts what step 2 did -- so")
+  (comment "the array has to be wide enough for any placement those steps")
+  (comment "could make: every definite position, plus every span end to end.")
+  (let [^I32 n (gp-count items)
+        ^:mut ^I32 wide explicit
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (let [^I32 c (gp-col items i)
+                ^I32 span (gp-col-span items i)]
+            (set wide (+ wide span))
+            (if (!= c (gp-auto))
+              (if (> (- (+ c span) 1) wide)
+                (set wide (- (+ c span) 1)))))
+          (set i (+ i 1))))
+    (if (< wide 1)
+      (return 1))
+    (return wide)))
+
+(defn ^:pub ^I32 gp-columns [^Cells items ^Cells out ^I32 explicit]
+  (comment "§8.5 step 3: how wide the implicit grid is, once steps 1 and 2")
+  (comment "have run. The explicit columns, stretched to hold every DEFINITE")
+  (comment "column position -- `explicitly positioned items, items positioned")
+  (comment "in the previous step, and items not yet positioned but with a")
+  (comment "definite column` -- and then stretched again if some auto-placed")
+  (comment "item spans more columns than that: an item three columns wide")
+  (comment "cannot go in a grid two columns wide, so the grid grows rather")
+  (comment "than the item shrinking.")
+  (comment "")
+  (comment "IT TAKES THE PLACEMENTS AND NOT ONLY THE ITEMS, which is the")
+  (comment "sentence above read carefully. A mutation found that: the edge")
+  (comment "used to be computed before step 2 ran, which made step 2 search")
+  (comment "inside a grid that was not yet wide enough to be searched in.")
+  (let [^I32 n (gp-count items)
+        ^:mut ^I32 cols explicit
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (let [^I32 c (gp-col items i)
+                ^I32 span (gp-col-span items i)
+                ^I32 placed (gp-placed-col out i)]
+            (if (!= c (gp-auto))
+              (if (> (- (+ c span) 1) cols)
+                (set cols (- (+ c span) 1))))
+            (if (!= placed (gp-auto))
+              (if (> (- (+ placed span) 1) cols)
+                (set cols (- (+ placed span) 1))))
+            (if (== c (gp-auto))
+              (if (> span cols)
+                (set cols span))))
+          (set i (+ i 1))))
+    (if (< cols 1)
+      (return 1))
+    (return cols)))
+
+(defn ^:pub ^I32 gp-place [^Cells items ^I32 explicit ^I32 dense
+                           ^:mut ^Cells out ^:mut ^Cells grid]
+  (comment "Every item's definite position, written into `out` as a row and")
+  (comment "a column line each. `grid` is the occupancy scratch and comes")
+  (comment "back as the grid that was filled, which is of no use to a caller")
+  (comment "and of every use to a gate.")
+  (let [^I32 n (gp-count items)
+        ^I32 stride (gp-stride items explicit)]
+    (cells-drop out 0)
+    (cells-drop grid 0)
+    (let [^:mut ^I32 z 0]
+      (while (< z n)
+        (do (cells-push out 0)
+            (cells-push out 0)
+            (set z (+ z 1)))))
+    ;; step 1: the items that say where they go, in both axes
+    (let [^:mut ^I32 d 0]
+      (while (< d n)
+        (do (if (!= (gp-row items d) (gp-auto))
+              (if (!= (gp-col items d) (gp-auto))
+                (do (cells-set out (* d 2) (gp-row items d))
+                    (cells-set out (+ (* d 2) 1) (gp-col items d))
+                    (gp-mark grid stride (gp-row items d)
+                             (gp-row-span items d)
+                             (gp-col items d) (gp-col-span items d)))))
+            (set d (+ d 1)))))
+    ;; step 2: the items locked to a row. SPARSE KEEPS A CURSOR PER PASS --
+    ;; `past any grid items previously placed in this row by this step` --
+    ;; and dense starts from the first column every time.
+    (let [^:mut ^I32 w 0
+          ^:mut ^I32 last-row 0
+          ^:mut ^I32 last-col 1]
+      (while (< w n)
+        (do (if (!= (gp-row items w) (gp-auto))
+              (if (== (gp-col items w) (gp-auto))
+                (let [^I32 row (gp-row items w)
+                      ^I32 rspan (gp-row-span items w)
+                      ^I32 cspan (gp-col-span items w)
+                      ^:mut ^I32 col 1]
+                  (if (== dense 0)
+                    (if (== row last-row)
+                      (set col last-col)))
+                  (while (== (gp-fits grid stride 0 row rspan col cspan) 0)
+                    (set col (+ col 1)))
+                  (cells-set out (* w 2) row)
+                  (cells-set out (+ (* w 2) 1) col)
+                  (gp-mark grid stride row rspan col cspan)
+                  (set last-row row)
+                  (set last-col col))))
+            (set w (+ w 1)))))
+    ;; step 3: and NOW the columns are known, because step 2's answers are
+    ;; among the definite positions that decide them
+    (let [^I32 cols (gp-columns items out explicit)]
+    ;; step 4: the cursor, for everything left
+    (let [^:mut ^I32 f 0
+          ^:mut ^I32 cur-row 1
+          ^:mut ^I32 cur-col 1]
+      (while (< f n)
+        (do (if (== (gp-row items f) (gp-auto))
+              (let [^I32 rspan (gp-row-span items f)
+                    ^I32 cspan (gp-col-span items f)
+                    ^I32 named (gp-col items f)]
+                (if (== dense 1)
+                  (do (set cur-row 1)
+                      (set cur-col 1)))
+                (if (!= named (gp-auto))
+                  ;; a definite column: the cursor moves to it, and DOWN A
+                  ;; ROW if that is backwards from where it was
+                  (do (if (< named cur-col)
+                        (set cur-row (+ cur-row 1)))
+                      (set cur-col named)
+                      (while (== (gp-fits grid stride cols cur-row rspan
+                                          named cspan) 0)
+                        (set cur-row (+ cur-row 1)))
+                      (cells-set out (* f 2) cur-row)
+                      (cells-set out (+ (* f 2) 1) named)
+                      (gp-mark grid stride cur-row rspan named cspan))
+                  ;; automatic in both axes: walk the row, then the next
+                  (do (while (== (gp-fits grid stride cols cur-row rspan
+                                          cur-col cspan) 0)
+                        (do (set cur-col (+ cur-col 1))
+                            (if (> (+ cur-col (- cspan 1)) cols)
+                              (do (set cur-row (+ cur-row 1))
+                                  (set cur-col 1)))))
+                      (cells-set out (* f 2) cur-row)
+                      (cells-set out (+ (* f 2) 1) cur-col)
+                      (gp-mark grid stride cur-row rspan cur-col cspan)))))
+            (set f (+ f 1))))
+    (return cols)))))
+
+;; ------------------------------------------------------------- the probe
+
+(defn ^I32 gp-push [^:mut ^Cells items ^I32 row ^I32 rspan ^I32 col
+                    ^I32 cspan]
+  (cells-push items row) (cells-push items rspan)
+  (cells-push items col) (cells-push items cspan)
+  (return 0))
+
+(defn ^:pub ^I32 probe [^:mut ^Cells items ^:mut ^Cells out
+                        ^:mut ^Cells grid]
+  (comment "Through the identity gate: one awkward grid packed both ways.")
+  (comment "It has an item locked to a row, one with a column and no row,")
+  (comment "one that spans two columns and one that spans two rows -- which")
+  (comment "between them reach every branch of §8.5, and the two packings")
+  (comment "give different answers, so an arm that ignored `dense` would")
+  (comment "show here and nowhere else.")
+  (let [^:mut ^I32 acc 1009
+        ^:mut ^I32 dense 0]
+    (while (<= dense 1)
+      (do (cells-drop items 0)
+          (gp-push items 0 1 0 2)
+          (gp-push items 2 1 0 1)
+          (gp-push items 0 2 0 1)
+          (gp-push items 0 1 3 1)
+          (gp-push items 0 1 0 1)
+          (gp-push items 1 1 1 1)
+          (gp-push items 0 1 0 3)
+          (let [^I32 cols (gp-place items 3 dense out grid)
+                ^I32 n (gp-count items)
+                ^:mut ^I32 i 0]
+            (set acc (+ (* acc 31) (+ cols 1)))
+            (while (< i n)
+              (do (set acc (+ (* acc 31) (+ (gp-placed-row out i) 1)))
+                  (set acc (+ (* acc 31) (+ (gp-placed-col out i) 1)))
+                  (set i (+ i 1))))
+            (set acc (+ (* acc 31) (+ (cells-len grid) 1))))
+          (set dense (+ dense 1))))
+    (return acc)))

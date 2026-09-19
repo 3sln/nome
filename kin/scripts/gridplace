@@ -1,0 +1,28 @@
+#!/bin/sh
+# Does nome place a grid item where css-grid-2 8.5 says?
+#
+#     kin/scripts/gridplace          everything
+#     kin/scripts/gridplace "" -v    and the first failures in detail
+#
+# A gate: it exits non-zero on any failure. The specification is vendored at
+# test/grid/css-grid-2.html.
+
+set -e
+cd "$(dirname "$0")/../.."
+repo=$(pwd)
+
+command -v go > /dev/null || { echo "  SKIP go not on PATH"; exit 0; }
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/nome-gridplace.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+
+./kin/scripts/emit > /dev/null
+for m in gridplace cells limits; do
+  mkdir -p "$work/$m"
+  cp "gen/go/$m/$m.go" "$work/$m/"
+done
+mkdir -p "$work/port"
+cp host/go/port/port.go "$work/port/"
+printf 'module nome\n\ngo 1.21\n' > "$work/go.mod"
+cp kin/scripts/gridplace.go "$work/main.go"
+cd "$work" && go run . "$repo" "$1" "$2"
