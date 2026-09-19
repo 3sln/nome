@@ -1,0 +1,170 @@
+# The corpus for `bb paint`. CSS 2.1 Appendix E's ten-step painting order.
+#
+#     # a name
+#     box <id> <parent> <kind> <flags...>
+#     -> <id>:<phase> <id>:<phase> ...     the whole order, bottom to top
+#
+# `<kind>` is block, inline, inline-block, table, replaced, text or
+# inline-replaced. A `text` box is a run of text -- what a line box is
+# actually made of, and the only box that paints at step 6 unless something
+# is replaced. The flags are `pos` (positioned), `z<n>` (a z-index, which
+# also makes it positioned), `float`. A positioned box with no `z` has
+# `z-index: auto`.
+#
+# Phases: bgc and bgi are the background colour and image, bd the border,
+# tbg a table's six background layers and its borders, con a run of text or
+# a replaced element's content, out an outline. The root's background paints
+# over the canvas, so it is written cbgc and cbgi.
+#
+# A BLOCK HAS NO CONTENT PHASE OF ITS OWN. Appendix E's step 6 paints `each
+# box that is a child of that element, in that line box, in tree order` --
+# the line boxes, not the block. A block with only block children paints
+# nothing at step 6 at all, and that is not an omission: there is nothing
+# there to paint.
+#
+# AND EVERY OUTLINE IS PAINTED LAST, from step 10: `implementations that do
+# not draw outlines in steps above must draw outlines from this stacking
+# context at this stage. (It is recommended to draw outlines in this step
+# and not in the steps above.)`
+
+# THE SMALLEST TREE: a root with a run of text in it
+box 0 -1 block
+box 1 0 text
+-> 0:cbgc 0:cbgi 0:bd 1:con 0:out 1:out
+
+# TWO BLOCKS, AND THEIR BACKGROUNDS ARE NOT NEXT TO THEIR TEXT: step 4
+# paints every block's background before step 6 paints any block's content
+box 0 -1 block
+box 1 0 block
+box 2 1 text
+box 3 0 block
+box 4 3 text
+-> 0:cbgc 0:cbgi 0:bd 1:bgc 1:bgi 1:bd 3:bgc 3:bgi 3:bd 2:con 4:con 0:out 1:out 2:out 3:out 4:out
+
+# A FLOAT IS PAINTED AS A UNIT between the block backgrounds and the block
+# content, so it covers the backgrounds of the boxes it sits in and is
+# covered by their text. That is step 5, and it is the step that surprises
+box 0 -1 block
+box 1 0 block
+box 2 1 text
+box 3 0 block float
+box 4 3 text
+-> 0:cbgc 0:cbgi 0:bd 1:bgc 1:bgi 1:bd 3:bgc 3:bgi 3:bd 4:con 2:con 0:out 1:out 2:out 3:out 4:out
+
+# `ANY POSITIONED DESCENDANTS ... SHOULD BE CONSIDERED PART OF THE PARENT
+# STACKING CONTEXT, NOT THIS NEW ONE.` The text inside the float stays with
+# it; the positioned box inside the float leaves and is painted at step 8,
+# over everything the float drew
+box 0 -1 block
+box 1 0 block float
+box 2 1 text
+box 3 1 block pos
+box 4 3 text
+-> 0:cbgc 0:cbgi 0:bd 1:bgc 1:bgi 1:bd 2:con 3:bgc 3:bgi 3:bd 4:con 0:out 1:out 2:out 3:out 4:out
+
+# NEGATIVE z-INDICES GO UNDER EVERYTHING BUT THE CONTEXT'S OWN BACKGROUND --
+# step 3 is the second step of ten
+box 0 -1 block
+box 1 0 block
+box 2 1 text
+box 3 0 block z-1
+box 4 3 text
+-> 0:cbgc 0:cbgi 0:bd 3:bgc 3:bgi 3:bd 4:con 3:out 4:out 1:bgc 1:bgi 1:bd 2:con 0:out 1:out 2:out
+
+# and they sort most negative first
+box 0 -1 block
+box 1 0 block z-1
+box 2 0 block z-5
+-> 0:cbgc 0:cbgi 0:bd 2:bgc 2:bgi 2:bd 2:out 1:bgc 1:bgi 1:bd 1:out 0:out
+
+# positive ones sort smallest first, and ties break in tree order
+box 0 -1 block
+box 1 0 block z2
+box 2 0 block z1
+box 3 0 block z2
+-> 0:cbgc 0:cbgi 0:bd 2:bgc 2:bgi 2:bd 2:out 1:bgc 1:bgi 1:bd 1:out 3:bgc 3:bgi 3:bd 3:out 0:out
+
+# `z-index: 0` MAKES A STACKING CONTEXT AND `z-index: auto` DOES NOT, which
+# is the whole difference between step 8's two halves -- but both are painted
+# in ONE list in tree order, not sorted apart. The difference shows in the
+# outlines: the `z-index: 0` box has a step 10 of its own and the `auto` one
+# does not, so its outline waits for the root's
+box 0 -1 block
+box 1 0 block z0
+box 2 0 block pos
+-> 0:cbgc 0:cbgi 0:bd 1:bgc 1:bgi 1:bd 1:out 2:bgc 2:bgi 2:bd 0:out 2:out
+
+# and it shows again when each has a negative context inside it: the
+# `z-index: 0` box sorts its own, while the `auto` box cannot sort anything
+# and sends it to the root's context, where it lands at step 3 -- under
+# everything, including the box it is written inside
+box 0 -1 block
+box 1 0 block pos
+box 2 1 block z-1
+-> 0:cbgc 0:cbgi 0:bd 2:bgc 2:bgi 2:bd 2:out 1:bgc 1:bgi 1:bd 0:out 1:out
+
+# with `z-index: 0` instead, the negative context stays inside and is painted
+# between its parent's background and its parent's outline
+box 0 -1 block
+box 1 0 block z0
+box 2 1 block z-1
+-> 0:cbgc 0:cbgi 0:bd 1:bgc 1:bgi 1:bd 2:bgc 2:bgi 2:bd 2:out 1:out 0:out
+
+# AN INLINE-BLOCK IS A PSEUDO CONTEXT TOO, painted in the line box at step 6
+# -- the specification sends it through the same sentence as a float, so its
+# own background and the blocks inside it come as a unit
+box 0 -1 block
+box 1 0 inline-block
+box 2 1 block
+box 3 2 text
+box 4 0 text
+-> 0:cbgc 0:cbgi 0:bd 1:bgc 1:bgi 1:bd 2:bgc 2:bgi 2:bd 3:con 4:con 0:out 1:out 2:out 3:out 4:out
+
+# AN INLINE BOX'S BACKGROUND IS PAINTED IN THE LINE, not at step 4 -- which
+# is why a float slides over a block's background and under an inline's
+box 0 -1 block
+box 1 0 block float
+box 2 0 inline
+box 3 2 text
+-> 0:cbgc 0:cbgi 0:bd 1:bgc 1:bgi 1:bd 2:bgc 2:bgi 2:bd 3:con 0:out 1:out 2:out 3:out
+
+# A TABLE'S BACKGROUNDS ARE ONE PHASE with a stated order inside it, and it
+# has no separate border phase: `all table borders` is the last of the seven
+# layers
+box 0 -1 block
+box 1 0 table
+box 2 1 text
+-> 0:cbgc 0:cbgi 0:bd 1:tbg 2:con 0:out 1:out 2:out
+
+# A BLOCK-LEVEL REPLACED BOX takes a background and a border like any block
+# equivalent, and then paints its content `atomically`
+box 0 -1 block
+box 1 0 replaced
+box 2 0 text
+-> 0:cbgc 0:cbgi 0:bd 1:bgc 1:bgi 1:bd 2:con 1:con 0:out 1:out 2:out
+
+# THE ROOT'S BACKGROUND IS PAINTED ONCE, OVER THE WHOLE CANVAS, which is why
+# step 2 says `unless it is the root element` -- even a root that is a table
+# never gets an ordinary background phase
+box 0 -1 table
+box 1 0 text
+-> 0:cbgc 0:cbgi 0:bd 1:con 0:out 1:out
+
+# A FLOAT INSIDE A FLOAT belongs to the outer one, being non-positioned, so
+# the two are painted together and nothing comes between them
+box 0 -1 block
+box 1 0 block float
+box 2 1 block float
+box 3 2 text
+box 4 0 text
+-> 0:cbgc 0:cbgi 0:bd 1:bgc 1:bgi 1:bd 2:bgc 2:bgi 2:bd 3:con 4:con 0:out 1:out 2:out 3:out 4:out
+
+# AND A STACKING CONTEXT INSIDE A FLOAT ESCAPES, the same sentence covering
+# `descendants which actually create a new stacking context` as covers
+# positioned ones. Here it is negative, so it goes under the float that
+# contains it
+box 0 -1 block
+box 1 0 block float
+box 2 1 block z-1
+box 3 1 text
+-> 0:cbgc 0:cbgi 0:bd 2:bgc 2:bgi 2:bd 2:out 1:bgc 1:bgi 1:bd 3:con 0:out 1:out 3:out

@@ -134,6 +134,9 @@
   pagefloat {:doc "Which container a page float lands in, css-page-floats-3 8"
              :task (apply shell "kin/scripts/pagefloat" (concat *command-line-args* ["" ""]))}
 
+  paint {:doc "The painting order, CSS 2.1 Appendix E"
+         :task (apply shell "kin/scripts/paint" (concat *command-line-args* ["" ""]))}
+
   automin {:doc "A flex item's automatic minimum size, 4.5"
            :task (apply shell "kin/scripts/automin" (concat *command-line-args* ["" ""]))}
 

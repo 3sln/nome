@@ -1,0 +1,578 @@
+;; P5.1: paint order -- which box is drawn over which.
+;;
+;; CSS 2.1 Appendix E, vendored at `test/paint/css2-zindex.html`. The rest of
+;; CSS says what a box IS; this says in what order the boxes reach the page,
+;; and it is the first question the emission stage has to answer because a
+;; display list is an ORDER before it is anything else.
+;;
+;; A STACKING CONTEXT IS NOT A BOX TREE. Appendix E's ten steps sort a
+;; context's descendants into six groups -- negative z, in-flow block
+;; backgrounds, floats, inline content, z-auto and z-zero positioned, then
+;; positive z -- and only the last three recurse the way a reader expects.
+;; The other three interleave descendants from all over the subtree, which is
+;; why painting cannot be a single walk of the tree.
+;;
+;; THE HARD PART IS THE PSEUDO STACKING CONTEXT, said three times in the same
+;; words -- of floats, of `z-index: auto` positioned boxes, and of
+;; inline-blocks:
+;;
+;;   Treat the element as if it created a new stacking context, but ANY
+;;   POSITIONED DESCENDANTS AND DESCENDANTS WHICH ACTUALLY CREATE A NEW
+;;   STACKING CONTEXT SHOULD BE CONSIDERED PART OF THE PARENT STACKING
+;;   CONTEXT, NOT THIS NEW ONE.
+;;
+;; So a float paints its own in-flow content as a unit -- nothing slides
+;; between a float's background and its text -- while a positioned box inside
+;; that float escapes to the float's own stacking context and is painted with
+;; everything else at step 8 or 9. Half a stacking context, and the half it
+;; is missing is the half that sorts.
+;;
+;; WHICH BOXES MAKE A REAL STACKING CONTEXT is CSS 2.1's answer and only
+;; that: the root, and a positioned box whose `z-index` is not `auto`.
+;; `z-index: 0` therefore makes one and `z-index: auto` does not, which is
+;; the whole difference between step 8's two halves -- one is treated
+;; `atomically` and the other is not.
+(ns nome.paint
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.port :refer [cells-len cells-at cells-push cells-drop]]
+            [kin.lang :refer [defn return let set while if comment do
+                              + - * < > <= >= == != quot]]))
+
+;; What a box is, as far as the painting order cares.
+(defn ^:pub ^I32 pa-block []
+  (comment "`a block, list-item, or other block equivalent`.")
+  (return 0))
+(defn ^:pub ^I32 pa-inline [] (return 1))
+(defn ^:pub ^I32 pa-inline-block []
+  (comment "`inline-block and inline-table elements`, which Appendix E")
+  (comment "sends through the same pseudo-stacking-context sentence as")
+  (comment "floats.")
+  (return 2))
+(defn ^:pub ^I32 pa-table [] (return 3))
+(defn ^:pub ^I32 pa-replaced []
+  (comment "A BLOCK-LEVEL replaced element: `the replaced content,")
+  (comment "ATOMICALLY` -- one phase and no descendants to interleave. It")
+  (comment "is a block equivalent, so it takes a background and a border")
+  (comment "at step 4 like any other.")
+  (return 4))
+(defn ^:pub ^I32 pa-text []
+  (comment "`a run of text`, whose own four layers -- underline, overline,")
+  (comment "the text, line-through -- are `pa-text-layer`'s order.")
+  (return 5))
+(defn ^:pub ^I32 pa-inline-replaced []
+  (comment "`For inline-level replaced elements: the replaced content,")
+  (comment "atomically` -- painted in the line box rather than at step 4.")
+  (return 6))
+
+;; The phases a box contributes, in the order Appendix E gives them.
+(defn ^:pub ^I32 pa-canvas-bg-color []
+  (comment "`If the element is a root element: background color of element")
+  (comment "OVER THE ENTIRE CANVAS` -- and E.3: `the background of the root")
+  (comment "element is only painted once, over the whole canvas`, which is")
+  (comment "why step 2 then says `unless it is the root element`.")
+  (return 0))
+(defn ^:pub ^I32 pa-canvas-bg-image [] (return 1))
+(defn ^:pub ^I32 pa-bg-color [] (return 2))
+(defn ^:pub ^I32 pa-bg-image [] (return 3))
+(defn ^:pub ^I32 pa-border [] (return 4))
+(defn ^:pub ^I32 pa-table-backgrounds []
+  (comment "A table's six background layers and its borders, which")
+  (comment "`pa-table-layer` names in order. One phase here because the")
+  (comment "layers belong to boxes a table painter owns and this module")
+  (comment "does not model -- the ORDER is stated, the boxes are not.")
+  (return 5))
+(defn ^:pub ^I32 pa-content []
+  (comment "The element's own inline content, or its replaced content")
+  (comment "`atomically`.")
+  (return 6))
+(defn ^:pub ^I32 pa-outline []
+  (comment "Step 10: `implementations that do not draw outlines in steps")
+  (comment "above must draw outlines from this stacking context AT THIS")
+  (comment "STAGE. (It is recommended to draw outlines in this step and not")
+  (comment "in the steps above.)` -- a recommendation, so it is taken.")
+  (return 7))
+
+(defn ^:pub ^I32 pa-table-layer [^I32 i]
+  (comment "Appendix E's table order, which is the same list in step 2 and")
+  (comment "step 4: `table backgrounds (color then image) ... column group")
+  (comment "... column ... row group ... row ... cell backgrounds (color")
+  (comment "then image). ALL TABLE BORDERS (in tree order for separated")
+  (comment "borders).`")
+  (comment "")
+  (comment "OUTSIDE IN, and the borders last rather than with the box they")
+  (comment "belong to -- a cell background covers a column background, and")
+  (comment "every border covers every background.")
+  (return i))
+
+(defn ^:pub ^I32 pa-text-layer [^I32 i]
+  (comment "And the order within a run of text: `any UNDERLINING ... any")
+  (comment "OVERLINING ... THE TEXT ... any LINE-THROUGH`. The text sits")
+  (comment "between the lines that go under it and the line that goes")
+  (comment "through it, which is the only order that makes a strikethrough")
+  (comment "visible and an underline not cover the glyphs.")
+  (return i))
+
+;; A box is SIX CELLS: its parent (-1 for the root), what kind it is,
+;; whether it is positioned, whether its `z-index` is `auto`, the `z-index`
+;; itself, and whether it floats.
+;;
+;; THE BOXES ARE IN TREE ORDER, which Appendix E defines as `preorder
+;; depth-first traversal of the rendering tree`. Everything here that says
+;; `in tree order` is therefore `by index`, and a parent's index is always
+;; below its children's. The gate asserts it of every tree it builds.
+
+(defn ^:pub ^I32 pa-count [^Cells boxes]
+  (return (quot (cells-len boxes) 6)))
+
+(defn ^:pub ^I32 pa-parent [^Cells boxes ^I32 i]
+  (return (cells-at boxes (* i 6))))
+
+(defn ^:pub ^I32 pa-kind [^Cells boxes ^I32 i]
+  (return (cells-at boxes (+ (* i 6) 1))))
+
+(defn ^:pub ^I32 pa-positioned [^Cells boxes ^I32 i]
+  (return (cells-at boxes (+ (* i 6) 2))))
+
+(defn ^:pub ^I32 pa-z-auto [^Cells boxes ^I32 i]
+  (return (cells-at boxes (+ (* i 6) 3))))
+
+(defn ^:pub ^I32 pa-z [^Cells boxes ^I32 i]
+  (return (cells-at boxes (+ (* i 6) 4))))
+
+(defn ^:pub ^I32 pa-floating [^Cells boxes ^I32 i]
+  (return (cells-at boxes (+ (* i 6) 5))))
+
+(defn ^:pub ^I32 pa-makes-context [^Cells boxes ^I32 i]
+  (comment "CSS 2.1's rule and only it: the root element, and a POSITIONED")
+  (comment "box whose `z-index` is not `auto`. So `z-index: 0` makes a")
+  (comment "stacking context and `z-index: auto` does not -- the sole")
+  (comment "difference between step 8's two halves.")
+  (comment "")
+  (comment "Later specifications add triggers (opacity, transforms, filters,")
+  (comment "isolation, and more); none of them changes the ORDER, only")
+  (comment "which boxes are subject to it, so they belong to the caller")
+  (comment "that computes this flag rather than here.")
+  (if (< (pa-parent boxes i) 0)
+    (return 1))
+  (if (== (pa-positioned boxes i) 1)
+    (if (== (pa-z-auto boxes i) 0)
+      (return 1)))
+  (return 0))
+
+(defn ^:pub ^I32 pa-pseudo [^Cells boxes ^I32 i]
+  (comment "The three boxes Appendix E treats `as if it created a new")
+  (comment "stacking context` without letting them sort anything: a")
+  (comment "non-positioned float, a positioned box with `z-index: auto`,")
+  (comment "and an inline-block or inline-table.")
+  (if (== (pa-makes-context boxes i) 1)
+    (return 0))
+  (if (== (pa-positioned boxes i) 1)
+    (return 1))
+  (if (== (pa-floating boxes i) 1)
+    (return 1))
+  (if (== (pa-kind boxes i) (pa-inline-block))
+    (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 pa-group [^Cells boxes ^I32 i]
+  (comment "Which box's paint group `i` belongs to -- the answer to")
+  (comment "`descendants of the element` in every one of Appendix E's")
+  (comment "steps.")
+  (comment "")
+  (comment "A box that is POSITIONED or makes a stacking context IGNORES")
+  (comment "every pseudo boundary on the way up: `any positioned")
+  (comment "descendants and descendants which actually create a new")
+  (comment "stacking context should be considered part of THE PARENT")
+  (comment "stacking context, not this new one`. Everything else stops at")
+  (comment "the first pseudo boundary it meets, which is what keeps a")
+  (comment "float's own content together.")
+  (let [^I32 escapes (pa-positioned boxes i)
+        ^:mut ^I32 at (pa-parent boxes i)]
+    (while (>= at 0)
+      (do (if (== (pa-makes-context boxes at) 1)
+            (return at))
+          (if (== escapes 0)
+            (if (== (pa-pseudo boxes at) 1)
+              (return at)))
+          (set at (pa-parent boxes at))))
+    (return -1)))
+
+(defn ^I32 pa-in [^Cells boxes ^I32 i ^I32 g]
+  (if (== (pa-group boxes i) g)
+    (return 1))
+  (return 0))
+
+(defn ^I32 pa-emit [^:mut ^Cells out ^I32 box ^I32 phase]
+  (cells-push out box) (cells-push out phase)
+  (return 0))
+
+(defn ^I32 pa-backgrounds [^Cells boxes ^I32 i ^:mut ^Cells out]
+  (comment "Steps 1 and 2, and step 4 for a descendant -- the same three")
+  (comment "lines each time, which is why Appendix E writes them twice")
+  (comment "rather than making the second a reference to the first.")
+  (if (< (pa-parent boxes i) 0)
+    (do (pa-emit out i (pa-canvas-bg-color))
+        (pa-emit out i (pa-canvas-bg-image))
+        (pa-emit out i (pa-border))
+        (return 0)))
+  (if (== (pa-kind boxes i) (pa-table))
+    (do (pa-emit out i (pa-table-backgrounds))
+        (return 0)))
+  (pa-emit out i (pa-bg-color))
+  (pa-emit out i (pa-bg-image))
+  (pa-emit out i (pa-border))
+  (return 0))
+
+(defn ^I32 pa-flows [^Cells boxes ^I32 g ^I32 i]
+  (comment "`its IN-FLOW, NON-POSITIONED, BLOCK-LEVEL descendants` -- the")
+  (comment "set steps 4 and 6 walk. In-flow means not floating; a")
+  (comment "positioned box is somebody else's business.")
+  (if (== (pa-in boxes i g) 0)
+    (return 0))
+  (if (== i g)
+    (return 0))
+  (if (== (pa-positioned boxes i) 1)
+    (return 0))
+  (if (== (pa-floating boxes i) 1)
+    (return 0))
+  (if (== (pa-kind boxes i) (pa-block))
+    (return 1))
+  (if (== (pa-kind boxes i) (pa-table))
+    (return 1))
+  (if (== (pa-kind boxes i) (pa-replaced))
+    (return 1))
+  (return 0))
+
+(defn ^I32 pa-inline-level [^Cells boxes ^I32 i]
+  (comment "Whether a box is painted IN A LINE BOX rather than at step 4.")
+  (if (== (pa-kind boxes i) (pa-inline))
+    (return 1))
+  (if (== (pa-kind boxes i) (pa-inline-block))
+    (return 1))
+  (if (== (pa-kind boxes i) (pa-text))
+    (return 1))
+  (if (== (pa-kind boxes i) (pa-inline-replaced))
+    (return 1))
+  (return 0))
+
+(defn ^I32 pa-line-owner [^Cells boxes ^I32 i]
+  (comment "Whose line boxes an inline-level box is painted in: walk up")
+  (comment "through the INLINE boxes, which are transparent to this -- an")
+  (comment "inline box's children sit in the same line boxes it does --")
+  (comment "and stop at the first box that is not one.")
+  (comment "")
+  (comment "AN INLINE-BLOCK IS NOT TRANSPARENT. It owns its content, being")
+  (comment "a pseudo stacking context painted as a unit, so the walk stops")
+  (comment "there and the outer block's line never sees inside it.")
+  (if (== (pa-inline-level boxes i) 0)
+    (return -1))
+  (let [^:mut ^I32 at (pa-parent boxes i)]
+    (while (>= at 0)
+      (do (if (!= (pa-kind boxes at) (pa-inline))
+            (return at))
+          (set at (pa-parent boxes at))))
+    (return -1)))
+
+(defn ^:pub ^I32 pa-context-of [^Cells boxes ^I32 i]
+  (comment "The real stacking context a box belongs to, walking up")
+  (comment "THROUGH every pseudo boundary. `pa-group` stops at the first")
+  (comment "pseudo unit because that is what paints the box; this does")
+  (comment "not, because a pseudo unit has no step 10 and its boxes'")
+  (comment "outlines are drawn `from this stacking context`, meaning the")
+  (comment "real one that encloses it.")
+  (let [^:mut ^I32 at (pa-parent boxes i)]
+    (while (>= at 0)
+      (do (if (== (pa-makes-context boxes at) 1)
+            (return at))
+          (set at (pa-parent boxes at))))
+    (return -1)))
+
+(defn ^I32 pa-least [^Cells boxes ^I32 g ^I32 sign ^I32 after]
+  (comment "The next stacking context of this group in `z-index order ...")
+  (comment "then tree order`, after the one at index `after`. Selection")
+  (comment "rather than a sort, there being no sort here and the counts")
+  (comment "being what they are.")
+  (comment "")
+  (comment "`sign` picks the half: -1 for step 3's `negative z-indices")
+  (comment "(EXCLUDING 0) ... most negative first`, 1 for step 9's")
+  (comment "`greater than or equal to 1 ... smallest first`. Both are")
+  (comment "smallest-first; they differ only in which boxes qualify, and")
+  (comment "ZERO BELONGS TO NEITHER -- it is step 8's business.")
+  (let [^I32 n (pa-count boxes)
+        ^:mut ^I32 best -1
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (if (== (pa-in boxes i g) 1)
+            (if (== (pa-makes-context boxes i) 1)
+              (if (== (pa-positioned boxes i) 1)
+                (do (let [^I32 z (pa-z boxes i)
+                          ^:mut ^I32 want 0]
+                      (if (< sign 0)
+                        (if (< z 0)
+                          (set want 1)))
+                      (if (> sign 0)
+                        (if (>= z 1)
+                          (set want 1)))
+                      (if (== want 1)
+                        (do (let [^:mut ^I32 later 0]
+                              (if (< after 0)
+                                (set later 1))
+                              (if (>= after 0)
+                                (do (if (> z (pa-z boxes after))
+                                      (set later 1))
+                                    (if (== z (pa-z boxes after))
+                                      (if (> i after)
+                                        (set later 1)))))
+                              (if (== later 1)
+                                (do (let [^:mut ^I32 take 0]
+                                      (if (< best 0)
+                                        (set take 1))
+                                      (if (>= best 0)
+                                        (do (if (< z (pa-z boxes best))
+                                              (set take 1))
+                                            (if (== z (pa-z boxes best))
+                                              (if (< i best)
+                                                (set take 1)))))
+                                      (if (== take 1)
+                                        (set best i)))))))))))))
+          (set i (+ i 1))))
+    (return best)))
+
+(defn ^:pub ^I32 pa-unit [^Cells boxes ^I32 g ^I32 mode ^:mut ^Cells out]
+  (comment "One painting unit: `mode` 0 is a real stacking context and")
+  (comment "runs all ten of Appendix E's steps; `mode` 1 is a PSEUDO one")
+  (comment "-- a float, a `z-index: auto` positioned box, an inline-block")
+  (comment "-- and runs only steps 2, 4, 5 and 6.")
+  (comment "")
+  (comment "`mode` 2 is step 6's inner walk for a single box -- its line")
+  (comment "boxes, or its replaced content.")
+  (comment "")
+  (comment "ONE FUNCTION AND NOT THREE because step 6 paints an")
+  (comment "inline-block, which is a unit in its own right, and kin has no")
+  (comment "mutual recursion: a pair of functions calling each other")
+  (comment "cannot be written, so the pair is one function with a flag.")
+  (comment "The flag is exactly the specification's own distinction --")
+  (comment "`treat the element as if it created a new stacking context,")
+  (comment "BUT any positioned descendants and descendants which actually")
+  (comment "create a new stacking context should be considered part of the")
+  (comment "parent stacking context` -- so what mode 1 skips is precisely")
+  (comment "the three steps that sort.")
+  (let [^I32 n (pa-count boxes)]
+    (if (== mode 2)
+      (do (comment "`IF THE ELEMENT IS A BLOCK-LEVEL REPLACED ELEMENT,")
+          (comment "THEN: the replaced content, ATOMICALLY.` No line")
+          (comment "boxes and nothing to interleave.")
+          (if (== (pa-kind boxes g) (pa-replaced))
+            (do (pa-emit out g (pa-content))
+                (return 0)))
+          (comment "`Otherwise, for each line box of that element: for")
+          (comment "each box that is a child of that element, in that line")
+          (comment "box, IN TREE ORDER` -- and tree order is index order,")
+          (comment "so one scan gives the whole nesting in the right")
+          (comment "sequence: an inline box's own background comes before")
+          (comment "its children's, which is what preorder means.")
+          (comment "")
+          (comment "AN INLINE BOX'S BACKGROUND IS PAINTED HERE AND NOT AT")
+          (comment "STEP 4, which is the difference between an inline box")
+          (comment "and a block one: a float slides UNDER a block's text")
+          (comment "and OVER its background, and it slides under an")
+          (comment "inline box's background too, because that background")
+          (comment "is part of the line.")
+          (let [^:mut ^I32 c 0]
+            (while (< c n)
+              (do (if (== (pa-line-owner boxes c) g)
+                    (do (if (== (pa-kind boxes c) (pa-text))
+                          (pa-emit out c (pa-content)))
+                        (if (== (pa-kind boxes c) (pa-inline-replaced))
+                          (pa-emit out c (pa-content)))
+                        (if (== (pa-kind boxes c) (pa-inline))
+                          (do (pa-emit out c (pa-bg-color))
+                              (pa-emit out c (pa-bg-image))
+                              (pa-emit out c (pa-border))))
+                        (if (== (pa-kind boxes c) (pa-inline-block))
+                          (pa-unit boxes c 1 out))))
+                  (set c (+ c 1)))))
+          (return 0)))
+
+    (comment "1 and 2: the unit's own background and border.")
+    (pa-backgrounds boxes g out)
+
+    (comment "3: `stacking contexts formed by positioned descendants with")
+    (comment "NEGATIVE z-indices (EXCLUDING 0) in z-index order (MOST")
+    (comment "NEGATIVE FIRST) then tree order`.")
+    (if (== mode 0)
+      (let [^:mut ^I32 neg (pa-least boxes g -1 -1)]
+        (while (>= neg 0)
+          (do (pa-unit boxes neg 0 out)
+              (set neg (pa-least boxes g -1 neg))))))
+
+    (comment "4: `for all its in-flow, non-positioned, block-level")
+    (comment "descendants IN TREE ORDER` -- backgrounds and borders only,")
+    (comment "every one of them before any content is painted at all.")
+    (let [^:mut ^I32 i 0]
+      (while (< i n)
+        (do (if (== (pa-flows boxes g i) 1)
+              (pa-backgrounds boxes i out))
+            (set i (+ i 1)))))
+
+    (comment "5: `all non-positioned FLOATING descendants, in tree order`,")
+    (comment "each as a pseudo stacking context. THAT IS THE STEP THAT")
+    (comment "SURPRISES: a float goes OVER the backgrounds of the boxes it")
+    (comment "sits in and UNDER their text.")
+    (let [^:mut ^I32 j 0]
+      (while (< j n)
+        (do (if (== (pa-in boxes j g) 1)
+              (if (== (pa-positioned boxes j) 0)
+                (if (== (pa-floating boxes j) 1)
+                  (pa-unit boxes j 1 out))))
+            (set j (+ j 1)))))
+
+    (comment "6: the content -- `first for the element, then for all its")
+    (comment "in-flow, non-positioned, block-level descendants in tree")
+    (comment "order`, and for each of those either the replaced content")
+    (comment "`atomically` or the boxes of its line boxes IN TREE ORDER.")
+    (pa-unit boxes g 2 out)
+    (let [^:mut ^I32 k 0]
+      (while (< k n)
+        (do (if (== (pa-flows boxes g k) 1)
+              (pa-unit boxes k 2 out))
+            (set k (+ k 1)))))
+
+    (comment "8: `all positioned descendants with z-index: auto or")
+    (comment "IT IS GUARDED ON THE MODE AND A MUTATION DROPPING THAT")
+    (comment "GUARD SURVIVES, which is worth saying rather than deleting")
+    (comment "the line. No positioned box is ever IN a pseudo unit's")
+    (comment "group -- `pa-group` lets them escape -- so the loop below")
+    (comment "would find nothing to do in mode 1 anyway. That is a fact")
+    (comment "about the ESCAPE RULE and not about which steps a pseudo")
+    (comment "unit runs; the two agree today and would part the moment")
+    (comment "step 8 covered anything that does not escape.")
+    (comment "z-index: 0, IN TREE ORDER` -- one list, two treatments, and")
+    (comment "they interleave by tree order rather than being sorted")
+    (comment "apart. The `auto` ones are pseudo units; the `0` ones are")
+    (comment "real stacking contexts `treated atomically`.")
+    (if (== mode 0)
+      (let [^:mut ^I32 p 0]
+        (while (< p n)
+          (do (if (== (pa-in boxes p g) 1)
+                (if (== (pa-positioned boxes p) 1)
+                  (do (if (== (pa-z-auto boxes p) 1)
+                        (pa-unit boxes p 1 out))
+                      (if (== (pa-z-auto boxes p) 0)
+                        (if (== (pa-z boxes p) 0)
+                          (pa-unit boxes p 0 out))))))
+              (set p (+ p 1))))))
+
+    (comment "9: `stacking contexts formed by positioned descendants with")
+    (comment "z-indices GREATER THAN OR EQUAL TO 1 in z-index order")
+    (comment "(SMALLEST FIRST) then tree order`.")
+    (if (== mode 0)
+      (let [^:mut ^I32 pos (pa-least boxes g 1 -1)]
+        (while (>= pos 0)
+          (do (pa-unit boxes pos 0 out)
+              (set pos (pa-least boxes g 1 pos))))))
+
+    (comment "10: `implementations that do not draw outlines in steps")
+    (comment "above must draw outlines from THIS STACKING CONTEXT at this")
+    (comment "stage`, which is the recommendation and so is what happens.")
+    (comment "")
+    (comment "THIS STACKING CONTEXT, not this unit: the outlines of a")
+    (comment "pseudo unit's boxes belong to the real context that encloses")
+    (comment "it, because a pseudo unit is not a stacking context and has")
+    (comment "no step 10 of its own. So the membership here walks up")
+    (comment "through pseudo boundaries where step 4's does not.")
+    (if (== mode 0)
+      (do (pa-emit out g (pa-outline))
+          (let [^:mut ^I32 q 0]
+            (while (< q n)
+              (do (if (== (pa-context-of boxes q) g)
+                    (if (== (pa-makes-context boxes q) 0)
+                      (pa-emit out q (pa-outline))))
+                  (set q (+ q 1))))))))
+  (return 0))
+
+(defn ^:pub ^I32 pa-order [^Cells boxes ^:mut ^Cells out]
+  (comment "The whole painting order, from the root down. The root always")
+  (comment "makes a stacking context, so there is exactly one place to")
+  (comment "start.")
+  (cells-drop out 0)
+  (if (> (pa-count boxes) 0)
+    (pa-unit boxes 0 0 out))
+  (return 0))
+
+(defn ^:pub ^I32 pa-steps [^Cells out]
+  (return (quot (cells-len out) 2)))
+
+(defn ^:pub ^I32 pa-box-at [^Cells out ^I32 i]
+  (return (cells-at out (* i 2))))
+
+(defn ^:pub ^I32 pa-phase-at [^Cells out ^I32 i]
+  (return (cells-at out (+ (* i 2) 1))))
+
+;; ------------------------------------------------------------- the probe
+
+(defn ^I32 pa-push [^:mut ^Cells boxes ^I32 parent ^I32 kind ^I32 posed
+                    ^I32 zauto ^I32 z ^I32 floats]
+  (cells-push boxes parent) (cells-push boxes kind)
+  (cells-push boxes posed) (cells-push boxes zauto)
+  (cells-push boxes z) (cells-push boxes floats)
+  (return 0))
+
+(defn ^:pub ^I32 probe [^:mut ^Cells boxes ^:mut ^Cells out]
+  (comment "Through the identity gate: one tree carrying every shape")
+  (comment "Appendix E distinguishes -- a float with a positioned box")
+  (comment "inside it, a `z-index: auto` box with a stacking context")
+  (comment "inside it, an inline-block, a table, a replaced box, and")
+  (comment "positive, zero and negative z-indices -- swept over the z")
+  (comment "values so the two sorts and their tie-breaks are in the fold.")
+  (let [^:mut ^I32 acc 5501
+        ^:mut ^I32 z -3]
+    (while (<= z 3)
+      (do (cells-drop boxes 0)
+          (comment "0 root")
+          (pa-push boxes -1 (pa-block) 0 1 0 0)
+          (comment "1 an in-flow block")
+          (pa-push boxes 0 (pa-block) 0 1 0 0)
+          (comment "2 a float inside it")
+          (pa-push boxes 1 (pa-block) 0 1 0 1)
+          (comment "3 a plain block inside the float -- stays with it")
+          (pa-push boxes 2 (pa-block) 0 1 0 0)
+          (comment "4 a positioned box inside the float -- escapes to root")
+          (pa-push boxes 2 (pa-block) 1 1 0 0)
+          (comment "5 a stacking context inside the float -- escapes too")
+          (pa-push boxes 2 (pa-block) 1 0 z 0)
+          (comment "6 a table")
+          (pa-push boxes 0 (pa-table) 0 1 0 0)
+          (comment "7 an inline-block")
+          (pa-push boxes 1 (pa-inline-block) 0 1 0 0)
+          (comment "8 a block inside the inline-block")
+          (pa-push boxes 7 (pa-block) 0 1 0 0)
+          (comment "9 a replaced box, positioned at z zero")
+          (pa-push boxes 0 (pa-replaced) 1 0 0 0)
+          (comment "10 a positioned box with z-index auto")
+          (pa-push boxes 0 (pa-block) 1 1 0 0)
+          (comment "11 a context under it, negative")
+          (pa-push boxes 10 (pa-block) 1 0 (- 0 z) 0)
+          (pa-order boxes out)
+          (set acc (+ (* acc 31) (+ (pa-steps out) 1)))
+          (let [^I32 m (pa-steps out)
+                ^:mut ^I32 i 0]
+            (while (< i m)
+              (do (set acc (+ (* acc 31) (+ (pa-box-at out i) 1)))
+                  (set acc (+ (* acc 31) (+ (pa-phase-at out i) 1)))
+                  (set i (+ i 1)))))
+          (let [^I32 n (pa-count boxes)
+                ^:mut ^I32 k 0]
+            (while (< k n)
+              (do (set acc (+ (* acc 31) (+ (pa-group boxes k) 2)))
+                  (set acc (+ (* acc 31) (+ (pa-makes-context boxes k) 1)))
+                  (set acc (+ (* acc 31) (+ (pa-pseudo boxes k) 1)))
+                  (set k (+ k 1)))))
+          (set z (+ z 1))))
+    (set acc (+ (* acc 31) (+ (pa-table-layer 5) 1)))
+    (set acc (+ (* acc 31) (+ (pa-text-layer 3) 1)))
+    (set acc (+ (* acc 31) (+ (pa-canvas-bg-color) 1)))
+    (set acc (+ (* acc 31) (+ (pa-outline) 1)))
+    (set acc (+ (* acc 31) (+ (pa-content) 1)))
+    (set acc (+ (* acc 31) (+ (pa-inline) 1)))
+    (return acc)))
