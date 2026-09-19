@@ -30,9 +30,30 @@ import (
 	"strconv"
 	"strings"
 
+	"nome/breaks"
 	"nome/pagecol"
 	"nome/port"
 )
+
+// THE BREAK VALUES AND KINDS COME FROM THE MODULE (D324).
+var values = map[string]int32{}
+var kinds = map[string]int32{}
+
+func init() {
+	for n, f := range map[string]func() int32{
+		"auto": breaks.BkAuto, "avoid": breaks.BkAvoid,
+		"avoid-page": breaks.BkAvoidPage, "page": breaks.BkPage,
+		"left": breaks.BkLeft, "right": breaks.BkRight,
+		"recto": breaks.BkRecto, "verso": breaks.BkVerso,
+		"avoid-column": breaks.BkAvoidColumn, "column": breaks.BkColumn,
+		"avoid-region": breaks.BkAvoidRegion, "region": breaks.BkRegion,
+	} {
+		values[n] = f()
+	}
+	kinds["page"] = breaks.BkTypePage()
+	kinds["column"] = breaks.BkTypeColumn()
+	kinds["region"] = breaks.BkTypeRegion()
+}
 
 type block struct{ height, brk int32 }
 
@@ -338,7 +359,106 @@ func main() {
 		}
 	}
 
-	fmt.Printf("  %d containers fragmented\n", len(rows))
+	// ------------------------------------------- one context inside another
+	//
+	// The same shape again, with the blocks carrying break VALUES and two
+	// kinds to ask about. What is checked on top of the answers: a page that
+	// was ended by a forced outer break ends exactly THERE, and a page that
+	// was not ends where its columns filled.
+	nested, err := readNested(filepath.Join(repo, "test", "pagecol",
+		"values.txt"))
+	if err != nil {
+		fmt.Printf("  FAIL %v\n", err)
+		os.Exit(1)
+	}
+	for _, c := range nested {
+		blocks, flags := port.NewCells(), port.NewCells()
+		scratch, out := port.NewCells(), port.NewCells()
+		for _, b := range c.blocks {
+			port.CellsPush(blocks, b.height)
+			port.CellsPush(blocks, b.value)
+		}
+		n := pagecol.PcNested(blocks, c.columns, c.fill, c.first, c.next,
+			c.inner, c.outer, flags, scratch, out)
+		var got []frag
+		for i := int32(0); i < n; i++ {
+			got = append(got, frag{pagecol.PcStart(out, i),
+				pagecol.PcBlocks(out, i), pagecol.PcHeight(out, i),
+				pagecol.PcColumns(out, i)})
+		}
+		if show(got) != show(c.want) {
+			note(fmt.Sprintf("%s (line %d): %s, the corpus says %s", c.name,
+				c.line, show(got), show(c.want)))
+		} else {
+			pass++
+		}
+
+		// the flags are the inner answer, block for block
+		bad := ""
+		for i, b := range c.blocks {
+			want := int32(0)
+			if breaks.BkForces(b.value, c.inner) == 1 {
+				want = 1
+			}
+			if port.CellsAt(flags, int32(i)*2+1) != want {
+				bad = fmt.Sprintf("block %d's value flags %d for the inner "+
+					"kind and should flag %d", i,
+					port.CellsAt(flags, int32(i)*2+1), want)
+			}
+		}
+		if bad != "" {
+			note(fmt.Sprintf("%s (line %d): %s", c.name, c.line, bad))
+		} else {
+			pass++
+		}
+
+		// EVERY FRAGMENT ENDS EITHER AT A FORCED OUTER BREAK OR BECAUSE ITS
+		// COLUMNS FILLED, and never in the middle of neither
+		stopped := -1
+		for i, f := range got {
+			end := f.start + f.blocks
+			if end >= int32(len(c.blocks)) {
+				continue
+			}
+			forced := breaks.BkForces(c.blocks[end].value, c.outer) == 1
+			if !forced && i == len(got)-1 {
+				stopped = i
+			}
+			if forced && pagecol.PcPageEnd(blocks, f.start, c.outer) != end {
+				stopped = i
+			}
+		}
+		if stopped >= 0 {
+			note(fmt.Sprintf("%s (line %d): fragment %d stops at %d for no "+
+				"reason the outer context gave", c.name, c.line, stopped,
+				got[stopped].start+got[stopped].blocks))
+		} else {
+			pass++
+		}
+
+		// the fragments still partition the flow
+		at := int32(0)
+		for _, f := range got {
+			if f.start != at {
+				at = -1
+				break
+			}
+			at += f.blocks
+		}
+		if at != int32(len(c.blocks)) {
+			note(fmt.Sprintf("%s (line %d): the fragments do not cover the "+
+				"%d blocks", c.name, c.line, len(c.blocks)))
+		} else {
+			pass++
+		}
+	}
+
+	fmt.Printf("  %d containers fragmented, %d of them nested\n", len(rows),
+		len(nested))
+	if len(nested) < 8 {
+		fmt.Printf("  FAIL only %d nested\n", len(nested))
+		fail++
+	}
 	if len(rows) < 10 {
 		fmt.Printf("  FAIL only %d containers\n", len(rows))
 		fail++
@@ -352,4 +472,103 @@ func main() {
 	if fail > 0 {
 		os.Exit(1)
 	}
+}
+
+type nestBlock struct{ height, value int32 }
+
+type nestRow struct {
+	name                string
+	line                int
+	columns, fill       int32
+	first, next         int32
+	inner, outer        int32
+	blocks              []nestBlock
+	want                []frag
+}
+
+func readNested(path string) ([]nestRow, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	var rows []nestRow
+	name := ""
+	sc := bufio.NewScanner(f)
+	for n := 1; sc.Scan(); n++ {
+		s := strings.TrimSpace(sc.Text())
+		if s == "" {
+			continue
+		}
+		if strings.HasPrefix(s, "#") {
+			name = strings.TrimSpace(strings.TrimPrefix(s, "#"))
+			continue
+		}
+		fs := strings.Fields(s)
+		fail := func(e string) error {
+			return fmt.Errorf("%s:%d: %s", path, n, e)
+		}
+		switch fs[0] {
+		case "nest":
+			c, err := strconv.Atoi(fs[1])
+			if err != nil {
+				return nil, fail(err.Error())
+			}
+			m, err := fillMode(fs[2])
+			if err != nil {
+				return nil, fail(err.Error())
+			}
+			a, err := strconv.Atoi(fs[3])
+			if err != nil {
+				return nil, fail(err.Error())
+			}
+			b, err := strconv.Atoi(fs[4])
+			if err != nil {
+				return nil, fail(err.Error())
+			}
+			in, ok := kinds[fs[5]]
+			if !ok {
+				return nil, fail(fs[5] + " is not a fragmentainer kind")
+			}
+			out, ok := kinds[fs[6]]
+			if !ok {
+				return nil, fail(fs[6] + " is not a fragmentainer kind")
+			}
+			rows = append(rows, nestRow{name: name, line: n,
+				columns: int32(c), fill: m, first: int32(a), next: int32(b),
+				inner: in, outer: out})
+		case "blk":
+			h, err := strconv.Atoi(fs[1])
+			if err != nil {
+				return nil, fail(err.Error())
+			}
+			v, ok := values[fs[2]]
+			if !ok {
+				return nil, fail(fs[2] + " is not a break value")
+			}
+			r := &rows[len(rows)-1]
+			r.blocks = append(r.blocks, nestBlock{int32(h), v})
+		case "=>":
+			r := &rows[len(rows)-1]
+			for k := 1; k < len(fs); k++ {
+				parts := strings.Split(fs[k], "/")
+				if len(parts) != 4 {
+					return nil, fail(fs[k] +
+						" is not start/blocks/height/columns")
+				}
+				var v [4]int32
+				for j, p := range parts {
+					x, err := strconv.Atoi(p)
+					if err != nil {
+						return nil, fail(err.Error())
+					}
+					v[j] = int32(x)
+				}
+				r.want = append(r.want, frag{v[0], v[1], v[2], v[3]})
+			}
+		default:
+			return nil, fail(fs[0] + " is not nest, blk or =>")
+		}
+	}
+	return rows, sc.Err()
 }

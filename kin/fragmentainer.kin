@@ -42,23 +42,34 @@
 (defn ^:pub ^I32 fg-block-break [^Cells blocks ^I32 i]
   (return (cells-at blocks (+ (* i 2) 1))))
 
-(defn ^:pub ^I32 fg-fit [^Cells blocks ^I32 from ^I32 room]
-  (comment "How many blocks starting at `from` fit in `room`.")
+(defn ^:pub ^I32 fg-fit-to [^Cells blocks ^I32 from ^I32 upto ^I32 room]
+  (comment "How many blocks from `from` fit in `room`, counting no further")
+  (comment "than `upto`.")
+  (comment "")
+  (comment "THE FAR END IS A PARAMETER because a flow can be bounded at")
+  (comment "both ends by something outside it: a multi-column container")
+  (comment "whose content forces a PAGE break part way down is filling its")
+  (comment "columns only as far as that break, and the blocks after it")
+  (comment "belong to the next page. `fg-fit` is this with `upto` at the")
+  (comment "end of the flow.")
   (comment "")
   (comment "Zero is an answer: the first block on its own may be taller")
-  (comment "than the fragmentainer. `fg-fill` is what decides to take it")
-  (comment "anyway, so the decision to overflow is made in one place and")
+  (comment "than the fragmentainer. `fg-fill-range` is what decides to take")
+  (comment "it anyway, so the decision to overflow is made in one place and")
   (comment "this one stays a measurement.")
   (comment "")
   (comment "A FORCED BREAK STOPS THE COUNT but never suppresses the first")
   (comment "block, because a break before the block a fragmentainer starts")
   (comment "with has already happened.")
   (let [^I32 n (fg-block-count blocks)
+        ^:mut ^I32 stop upto
         ^:mut ^I32 k 0
         ^:mut ^I32 used 0
         ^:mut ^I32 going 1]
+    (if (> stop n)
+      (set stop n))
     (while (== going 1)
-      (do (if (>= (+ from k) n)
+      (do (if (>= (+ from k) stop)
             (set going 0)
             (if (> k 0)
               (if (== (fg-block-break blocks (+ from k)) 1)
@@ -71,6 +82,20 @@
                     (set k (+ k 1))))))))
     (return k)))
 
+(defn ^:pub ^I32 fg-fit [^Cells blocks ^I32 from ^I32 room]
+  (comment "How many blocks starting at `from` fit in `room`.")
+  (comment "")
+  (comment "Zero is an answer: the first block on its own may be taller")
+  (comment "than the fragmentainer. `fg-fill` is what decides to take it")
+  (comment "anyway, so the decision to overflow is made in one place and")
+  (comment "this one stays a measurement.")
+  (comment "")
+  (comment "A FORCED BREAK STOPS THE COUNT but never suppresses the first")
+  (comment "block, because a break before the block a fragmentainer starts")
+  (comment "with has already happened.")
+  (let [^I32 n (fg-block-count blocks)]
+    (return (fg-fit-to blocks from n room))))
+
 (defn ^:pub ^I32 fg-span [^Cells blocks ^I32 from ^I32 count]
   (comment "How tall `count` blocks from `from` are between them.")
   (let [^:mut ^I32 total 0
@@ -79,6 +104,40 @@
       (do (set total (+ total (fg-block-height blocks (+ from i))))
           (set i (+ i 1))))
     (return total)))
+
+(defn ^:pub ^I32 fg-fill-range [^Cells blocks ^I32 from ^I32 upto
+                                ^I32 first-room ^I32 next-room
+                                ^:mut ^Cells out]
+  (comment "Flow the blocks from `from` up to `upto` into fragmentainers.")
+  (comment "")
+  (comment "Bounded at both ends, because a flow can be cut short by")
+  (comment "something outside it as well as begun part way along.")
+  (comment "`fg-fill-from` is this with `upto` at the end of the flow.")
+  (cells-drop out 0)
+  (let [^I32 n (fg-block-count blocks)
+        ^:mut ^I32 stop upto
+        ^:mut ^I32 at from
+        ^:mut ^I32 count 0]
+    (if (> stop n)
+      (set stop n))
+    (if (>= from stop)
+      (do (cells-push out from)
+          (cells-push out 0)
+          (cells-push out 0)
+          (return 1)))
+    (while (< at stop)
+      (do (let [^:mut ^I32 room next-room]
+            (do (if (== count 0)
+                  (set room first-room))
+                (let [^:mut ^I32 k (fg-fit-to blocks at stop room)]
+                  (do (if (== k 0)
+                        (set k 1))
+                      (cells-push out at)
+                      (cells-push out k)
+                      (cells-push out (fg-span blocks at k))
+                      (set at (+ at k))))))
+          (set count (+ count 1))))
+    (return count)))
 
 (defn ^:pub ^I32 fg-fill-from [^Cells blocks ^I32 from ^I32 first-room
                                ^I32 next-room ^:mut ^Cells out]
@@ -103,28 +162,8 @@
   (comment "written and has a border, a header or a rule beside it draws")
   (comment "even with nothing in it; answering `no fragmentainers` would")
   (comment "lose it.")
-  (cells-drop out 0)
-  (let [^I32 n (fg-block-count blocks)
-        ^:mut ^I32 at from
-        ^:mut ^I32 count 0]
-    (if (>= from n)
-      (do (cells-push out from)
-          (cells-push out 0)
-          (cells-push out 0)
-          (return 1)))
-    (while (< at n)
-      (do (let [^:mut ^I32 room next-room]
-            (do (if (== count 0)
-                  (set room first-room))
-                (let [^:mut ^I32 k (fg-fit blocks at room)]
-                  (do (if (== k 0)
-                        (set k 1))
-                      (cells-push out at)
-                      (cells-push out k)
-                      (cells-push out (fg-span blocks at k))
-                      (set at (+ at k))))))
-          (set count (+ count 1))))
-    (return count)))
+  (let [^I32 n (fg-block-count blocks)]
+    (return (fg-fill-range blocks from n first-room next-room out))))
 
 (defn ^:pub ^I32 fg-fill [^Cells blocks ^I32 first-room ^I32 next-room
                           ^:mut ^Cells out]

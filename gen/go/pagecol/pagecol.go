@@ -4,6 +4,7 @@
 package pagecol
 
 import (
+	"nome/breaks"
 	"nome/fragmentainer"
 	"nome/port"
 )
@@ -152,6 +153,161 @@ func PcFragments(blocks *port.Cells, columns int32, fill int32, firstRoom int32,
 	return frag
 }
 
+func PcCoveredTo(blocks *port.Cells, from int32, upto int32, columns int32, height int32, scratch *port.Cells) int32 {
+	// `pc-covered`, counting no further than `upto` -- which is where
+	// the OUTER fragmentation context has already decided this page
+	// ends, whatever the columns would have held.
+	var boxes int32 = fragmentainer.FgFillRange(blocks, from, upto, height, height, scratch)
+	var total int32 = 0
+	var i int32 = 0
+	for i < columns {
+		if i < boxes {
+			total += fragmentainer.FgBlocks(scratch, i)
+		}
+		i += 1
+	}
+	return total
+}
+
+func PcShortestTo(blocks *port.Cells, from int32, upto int32, columns int32, want int32, top int32, scratch *port.Cells) int32 {
+	// `pc-shortest`, bounded at the far end the same way.
+	var lo int32 = PcTallest(blocks, from, want)
+	var hi int32 = top
+	if lo > hi {
+		return hi
+	}
+	for lo < hi {
+		var mid int32 = lo + ((hi - lo) / 2)
+		if PcCoveredTo(blocks, from, upto, columns, mid, scratch) >= want {
+			hi = mid
+		} else {
+			lo = mid + 1
+		}
+	}
+	return lo
+}
+
+func PcFlags(blocks *port.Cells, inner int32, flags *port.Cells) int32 {
+	// Turn blocks carrying BREAK VALUES into blocks carrying the flag
+	// `nome.fragmentainer` fills with: does this value force a break
+	// of the INNER kind?
+	//
+	// Two cells in, two cells out, the height passing through
+	// unchanged. A page value comes out set, because a forced page
+	// break is also a column break.
+	port.CellsDrop(flags, 0)
+	var n int32 = fragmentainer.FgBlockCount(blocks)
+	var i int32 = 0
+	for i < n {
+		port.CellsPush(flags, fragmentainer.FgBlockHeight(blocks, i))
+		port.CellsPush(flags, breaks.BkForces(fragmentainer.FgBlockBreak(blocks, i), inner))
+		i += 1
+	}
+	return n
+}
+
+func PcPageEnd(blocks *port.Cells, from int32, outer int32) int32 {
+	// Where the OUTER context has already decided this page ends: the
+	// first block after `from` whose break value forces a break of
+	// the outer kind, or the end of the flow.
+	//
+	// AFTER `from` AND NOT AT IT, because a forced break before the
+	// block a page starts with has already happened -- the same rule
+	// the columns use, one level out.
+	var n int32 = fragmentainer.FgBlockCount(blocks)
+	var i int32 = from + 1
+	for i < n {
+		if breaks.BkForces(fragmentainer.FgBlockBreak(blocks, i), outer) == 1 {
+			return i
+		}
+		i += 1
+	}
+	return n
+}
+
+func PcNested(blocks *port.Cells, columns int32, fill int32, firstRoom int32, nextRoom int32, inner int32, outer int32, flags *port.Cells, scratch *port.Cells, out *port.Cells) int32 {
+	// `pc-fragments` where the blocks carry break VALUES rather than
+	// flags, and the fragmentation context they sit in is itself
+	// inside another.
+	//
+	// `inner` is the kind the columns are -- `bk-type-column` for a
+	// multi-column container -- and `outer` the kind the pages are.
+	// Deeper nesting is this function again with the pair moved out a
+	// level, which is why they are parameters and not assumptions.
+	//
+	// A FRAGMENT ENDED BY A FORCED OUTER BREAK IS NOT THE LAST ONE,
+	// so under `balance` it keeps its page's height with the slack
+	// showing. §7.1 says only the last fragment is balanced and means
+	// it: the content has not run out, it has been interrupted, and
+	// there is still nothing to balance. `balance-all` shortens it,
+	// which is what that value is for.
+	port.CellsDrop(out, 0)
+	var n int32 = PcFlags(blocks, inner, flags)
+	var at int32 = 0
+	var frag int32 = 0
+	if n == 0 {
+		port.CellsPush(out, 0)
+		port.CellsPush(out, 0)
+		port.CellsPush(out, 0)
+		port.CellsPush(out, 1)
+		return 1
+	}
+	if columns < 1 {
+		return 0
+	}
+	for at < n {
+		var room int32 = nextRoom
+		if frag == 0 {
+			room = firstRoom
+		}
+		var edge int32 = PcPageEnd(blocks, at, outer)
+		var rest int32 = edge - at
+		var reach int32 = PcCoveredTo(flags, at, edge, columns, room, scratch)
+		// NO CLAMP IS NEEDED HERE, and a mutation was
+		// what said so. `pc-covered-to` counts the
+		// blocks in fragmentainers that stop at the
+		// cap, and those boxes are the unbounded
+		// ones truncated there -- so the count is
+		// already `min(what the columns would hold,
+		// what the cap allows)`, and clamping it to
+		// `rest` is arithmetic restating a bound that
+		// holds by construction.
+		if reach >= rest {
+			var remain int32 = n - edge
+			var h int32 = room
+			if remain == 0 {
+				if fill != PcAuto() {
+					h = PcShortestTo(flags, at, edge, columns, rest, room, scratch)
+				}
+			} else if fill == PcBalanceAll() {
+				h = PcShortestTo(flags, at, edge, columns, rest, room, scratch)
+			}
+			var used int32 = fragmentainer.FgFillRange(flags, at, edge, h, h, scratch)
+			port.CellsPush(out, at)
+			port.CellsPush(out, rest)
+			port.CellsPush(out, h)
+			if used < columns {
+				port.CellsPush(out, used)
+			} else {
+				port.CellsPush(out, columns)
+			}
+			at = edge
+		} else {
+			var h int32 = room
+			if fill == PcBalanceAll() {
+				h = PcShortestTo(flags, at, edge, columns, reach, room, scratch)
+			}
+			port.CellsPush(out, at)
+			port.CellsPush(out, reach)
+			port.CellsPush(out, h)
+			port.CellsPush(out, columns)
+			at += reach
+		}
+		frag += 1
+	}
+	return frag
+}
+
 func PcCount(out *port.Cells) int32 {
 	return port.CellsLen(out) / 4
 }
@@ -172,7 +328,7 @@ func PcColumns(out *port.Cells, i int32) int32 {
 	return port.CellsAt(out, (i*4)+3)
 }
 
-func Probe(blocks *port.Cells, scratch *port.Cells, out *port.Cells) int32 {
+func Probe(blocks *port.Cells, scratch *port.Cells, flags *port.Cells, out *port.Cells) int32 {
 	// Through the identity gate: a flow of nine blocks with a forced
 	// break in it, fragmented over every page size from too small to
 	// hold one block to large enough for all of them, in one, two and
@@ -214,6 +370,40 @@ func Probe(blocks *port.Cells, scratch *port.Cells, out *port.Cells) int32 {
 			cols += 1
 		}
 		mode += 1
+	}
+	var value int32 = 0
+	for value <= 11 {
+		port.CellsDrop(blocks, 0)
+		var r int32 = 0
+		for r < 7 {
+			port.CellsPush(blocks, 10+(r*5))
+			if r == 3 {
+				port.CellsPush(blocks, value)
+			} else {
+				port.CellsPush(blocks, 0)
+			}
+			r += 1
+		}
+		var way int32 = 0
+		for way <= 2 {
+			acc = (acc * 31) + (PcNested(blocks, 2, way, 60, 60, breaks.BkTypeColumn(), breaks.BkTypePage(), flags, scratch, out) + 1)
+			var n int32 = PcCount(out)
+			var i int32 = 0
+			for i < n {
+				acc = (acc * 31) + (PcStart(out, i) + 1)
+				acc = (acc * 31) + (PcBlocks(out, i) + 1)
+				acc = (acc * 31) + (PcHeight(out, i) + 1)
+				acc = (acc * 31) + (PcColumns(out, i) + 1)
+				i += 1
+			}
+			way += 1
+		}
+		acc = (acc * 31) + (PcPageEnd(blocks, 0, breaks.BkTypePage()) + 1)
+		acc = (acc * 31) + (PcFlags(blocks, breaks.BkTypeColumn(), flags) + 1)
+		acc = (acc * 31) + (port.CellsAt(flags, 7) + 1)
+		acc = (acc * 31) + (PcCoveredTo(flags, 0, 5, 2, 40, scratch) + 1)
+		acc = (acc * 31) + (PcShortestTo(flags, 0, 5, 2, 3, 90, scratch) + 1)
+		value += 1
 	}
 	acc = (acc * 31) + (PcTallest(blocks, 2, 4) + 1)
 	acc = (acc * 31) + (PcAuto() + 1)

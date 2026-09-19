@@ -13,23 +13,35 @@ public static class Fragmentainer {
     public static int FgBlockBreak(nome.Port.Cells blocks, int i) {
         return nome.Port.CellsAt(blocks, (i * 2) + 1);
     }
-    public static int FgFit(nome.Port.Cells blocks, int from, int room) {
-        // How many blocks starting at `from` fit in `room`.
+    public static int FgFitTo(nome.Port.Cells blocks, int from, int upto, int room) {
+        // How many blocks from `from` fit in `room`, counting no further
+        // than `upto`.
+        // 
+        // THE FAR END IS A PARAMETER because a flow can be bounded at
+        // both ends by something outside it: a multi-column container
+        // whose content forces a PAGE break part way down is filling its
+        // columns only as far as that break, and the blocks after it
+        // belong to the next page. `fg-fit` is this with `upto` at the
+        // end of the flow.
         // 
         // Zero is an answer: the first block on its own may be taller
-        // than the fragmentainer. `fg-fill` is what decides to take it
-        // anyway, so the decision to overflow is made in one place and
+        // than the fragmentainer. `fg-fill-range` is what decides to take
+        // it anyway, so the decision to overflow is made in one place and
         // this one stays a measurement.
         // 
         // A FORCED BREAK STOPS THE COUNT but never suppresses the first
         // block, because a break before the block a fragmentainer starts
         // with has already happened.
         int n = FgBlockCount(blocks);
+        int stop = upto;
         int k = 0;
         int used = 0;
         int going = 1;
+        if (stop > n) {
+            stop = n;
+        }
         while (going == 1) {
-            if ((from + k) >= n) {
+            if ((from + k) >= stop) {
                 going = 0;
             } else if (k > 0) {
                 if (FgBlockBreak(blocks, from + k) == 1) {
@@ -48,6 +60,20 @@ public static class Fragmentainer {
         }
         return k;
     }
+    public static int FgFit(nome.Port.Cells blocks, int from, int room) {
+        // How many blocks starting at `from` fit in `room`.
+        // 
+        // Zero is an answer: the first block on its own may be taller
+        // than the fragmentainer. `fg-fill` is what decides to take it
+        // anyway, so the decision to overflow is made in one place and
+        // this one stays a measurement.
+        // 
+        // A FORCED BREAK STOPS THE COUNT but never suppresses the first
+        // block, because a break before the block a fragmentainer starts
+        // with has already happened.
+        int n = FgBlockCount(blocks);
+        return FgFitTo(blocks, from, n, room);
+    }
     public static int FgSpan(nome.Port.Cells blocks, int from, int count) {
         // How tall `count` blocks from `from` are between them.
         int total = 0;
@@ -57,6 +83,43 @@ public static class Fragmentainer {
             i += 1;
         }
         return total;
+    }
+    public static int FgFillRange(nome.Port.Cells blocks, int from, int upto, int firstRoom, int nextRoom, nome.Port.Cells @out) {
+        // Flow the blocks from `from` up to `upto` into fragmentainers.
+        // 
+        // Bounded at both ends, because a flow can be cut short by
+        // something outside it as well as begun part way along.
+        // `fg-fill-from` is this with `upto` at the end of the flow.
+        nome.Port.CellsDrop(@out, 0);
+        int n = FgBlockCount(blocks);
+        int stop = upto;
+        int at = from;
+        int count = 0;
+        if (stop > n) {
+            stop = n;
+        }
+        if (from >= stop) {
+            nome.Port.CellsPush(@out, from);
+            nome.Port.CellsPush(@out, 0);
+            nome.Port.CellsPush(@out, 0);
+            return 1;
+        }
+        while (at < stop) {
+            int room = nextRoom;
+            if (count == 0) {
+                room = firstRoom;
+            }
+            int k = FgFitTo(blocks, at, stop, room);
+            if (k == 0) {
+                k = 1;
+            }
+            nome.Port.CellsPush(@out, at);
+            nome.Port.CellsPush(@out, k);
+            nome.Port.CellsPush(@out, FgSpan(blocks, at, k));
+            at += k;
+            count += 1;
+        }
+        return count;
     }
     public static int FgFillFrom(nome.Port.Cells blocks, int from, int firstRoom, int nextRoom, nome.Port.Cells @out) {
         // Flow the blocks FROM `from` ONWARD into fragmentainers.
@@ -80,32 +143,8 @@ public static class Fragmentainer {
         // written and has a border, a header or a rule beside it draws
         // even with nothing in it; answering `no fragmentainers` would
         // lose it.
-        nome.Port.CellsDrop(@out, 0);
         int n = FgBlockCount(blocks);
-        int at = from;
-        int count = 0;
-        if (from >= n) {
-            nome.Port.CellsPush(@out, from);
-            nome.Port.CellsPush(@out, 0);
-            nome.Port.CellsPush(@out, 0);
-            return 1;
-        }
-        while (at < n) {
-            int room = nextRoom;
-            if (count == 0) {
-                room = firstRoom;
-            }
-            int k = FgFit(blocks, at, room);
-            if (k == 0) {
-                k = 1;
-            }
-            nome.Port.CellsPush(@out, at);
-            nome.Port.CellsPush(@out, k);
-            nome.Port.CellsPush(@out, FgSpan(blocks, at, k));
-            at += k;
-            count += 1;
-        }
-        return count;
+        return FgFillRange(blocks, from, n, firstRoom, nextRoom, @out);
     }
     public static int FgFill(nome.Port.Cells blocks, int firstRoom, int nextRoom, nome.Port.Cells @out) {
         // Flow the blocks into fragmentainers, into `out`.

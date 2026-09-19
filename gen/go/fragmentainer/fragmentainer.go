@@ -19,23 +19,35 @@ func FgBlockBreak(blocks *port.Cells, i int32) int32 {
 	return port.CellsAt(blocks, (i*2)+1)
 }
 
-func FgFit(blocks *port.Cells, from int32, room int32) int32 {
-	// How many blocks starting at `from` fit in `room`.
+func FgFitTo(blocks *port.Cells, from int32, upto int32, room int32) int32 {
+	// How many blocks from `from` fit in `room`, counting no further
+	// than `upto`.
+	//
+	// THE FAR END IS A PARAMETER because a flow can be bounded at
+	// both ends by something outside it: a multi-column container
+	// whose content forces a PAGE break part way down is filling its
+	// columns only as far as that break, and the blocks after it
+	// belong to the next page. `fg-fit` is this with `upto` at the
+	// end of the flow.
 	//
 	// Zero is an answer: the first block on its own may be taller
-	// than the fragmentainer. `fg-fill` is what decides to take it
-	// anyway, so the decision to overflow is made in one place and
+	// than the fragmentainer. `fg-fill-range` is what decides to take
+	// it anyway, so the decision to overflow is made in one place and
 	// this one stays a measurement.
 	//
 	// A FORCED BREAK STOPS THE COUNT but never suppresses the first
 	// block, because a break before the block a fragmentainer starts
 	// with has already happened.
 	var n int32 = FgBlockCount(blocks)
+	var stop int32 = upto
 	var k int32 = 0
 	var used int32 = 0
 	var going int32 = 1
+	if stop > n {
+		stop = n
+	}
 	for going == 1 {
-		if (from + k) >= n {
+		if (from + k) >= stop {
 			going = 0
 		} else if k > 0 {
 			if FgBlockBreak(blocks, from+k) == 1 {
@@ -55,6 +67,21 @@ func FgFit(blocks *port.Cells, from int32, room int32) int32 {
 	return k
 }
 
+func FgFit(blocks *port.Cells, from int32, room int32) int32 {
+	// How many blocks starting at `from` fit in `room`.
+	//
+	// Zero is an answer: the first block on its own may be taller
+	// than the fragmentainer. `fg-fill` is what decides to take it
+	// anyway, so the decision to overflow is made in one place and
+	// this one stays a measurement.
+	//
+	// A FORCED BREAK STOPS THE COUNT but never suppresses the first
+	// block, because a break before the block a fragmentainer starts
+	// with has already happened.
+	var n int32 = FgBlockCount(blocks)
+	return FgFitTo(blocks, from, n, room)
+}
+
 func FgSpan(blocks *port.Cells, from int32, count int32) int32 {
 	// How tall `count` blocks from `from` are between them.
 	var total int32 = 0
@@ -64,6 +91,44 @@ func FgSpan(blocks *port.Cells, from int32, count int32) int32 {
 		i += 1
 	}
 	return total
+}
+
+func FgFillRange(blocks *port.Cells, from int32, upto int32, firstRoom int32, nextRoom int32, out *port.Cells) int32 {
+	// Flow the blocks from `from` up to `upto` into fragmentainers.
+	//
+	// Bounded at both ends, because a flow can be cut short by
+	// something outside it as well as begun part way along.
+	// `fg-fill-from` is this with `upto` at the end of the flow.
+	port.CellsDrop(out, 0)
+	var n int32 = FgBlockCount(blocks)
+	var stop int32 = upto
+	var at int32 = from
+	var count int32 = 0
+	if stop > n {
+		stop = n
+	}
+	if from >= stop {
+		port.CellsPush(out, from)
+		port.CellsPush(out, 0)
+		port.CellsPush(out, 0)
+		return 1
+	}
+	for at < stop {
+		var room int32 = nextRoom
+		if count == 0 {
+			room = firstRoom
+		}
+		var k int32 = FgFitTo(blocks, at, stop, room)
+		if k == 0 {
+			k = 1
+		}
+		port.CellsPush(out, at)
+		port.CellsPush(out, k)
+		port.CellsPush(out, FgSpan(blocks, at, k))
+		at += k
+		count += 1
+	}
+	return count
 }
 
 func FgFillFrom(blocks *port.Cells, from int32, firstRoom int32, nextRoom int32, out *port.Cells) int32 {
@@ -88,32 +153,8 @@ func FgFillFrom(blocks *port.Cells, from int32, firstRoom int32, nextRoom int32,
 	// written and has a border, a header or a rule beside it draws
 	// even with nothing in it; answering `no fragmentainers` would
 	// lose it.
-	port.CellsDrop(out, 0)
 	var n int32 = FgBlockCount(blocks)
-	var at int32 = from
-	var count int32 = 0
-	if from >= n {
-		port.CellsPush(out, from)
-		port.CellsPush(out, 0)
-		port.CellsPush(out, 0)
-		return 1
-	}
-	for at < n {
-		var room int32 = nextRoom
-		if count == 0 {
-			room = firstRoom
-		}
-		var k int32 = FgFit(blocks, at, room)
-		if k == 0 {
-			k = 1
-		}
-		port.CellsPush(out, at)
-		port.CellsPush(out, k)
-		port.CellsPush(out, FgSpan(blocks, at, k))
-		at += k
-		count += 1
-	}
-	return count
+	return FgFillRange(blocks, from, n, firstRoom, nextRoom, out)
 }
 
 func FgFill(blocks *port.Cells, firstRoom int32, nextRoom int32, out *port.Cells) int32 {

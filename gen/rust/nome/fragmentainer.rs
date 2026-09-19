@@ -10,23 +10,35 @@ pub fn fg_block_height(blocks: &mut crate::port::Cells, i: i32) -> i32 {
 pub fn fg_block_break(blocks: &mut crate::port::Cells, i: i32) -> i32 {
     return crate::port::cells_at(blocks, (i * 2) + 1);
 }
-pub fn fg_fit(blocks: &mut crate::port::Cells, from: i32, room: i32) -> i32 {
-    // How many blocks starting at `from` fit in `room`.
+pub fn fg_fit_to(blocks: &mut crate::port::Cells, from: i32, upto: i32, room: i32) -> i32 {
+    // How many blocks from `from` fit in `room`, counting no further
+    // than `upto`.
+    // 
+    // THE FAR END IS A PARAMETER because a flow can be bounded at
+    // both ends by something outside it: a multi-column container
+    // whose content forces a PAGE break part way down is filling its
+    // columns only as far as that break, and the blocks after it
+    // belong to the next page. `fg-fit` is this with `upto` at the
+    // end of the flow.
     // 
     // Zero is an answer: the first block on its own may be taller
-    // than the fragmentainer. `fg-fill` is what decides to take it
-    // anyway, so the decision to overflow is made in one place and
+    // than the fragmentainer. `fg-fill-range` is what decides to take
+    // it anyway, so the decision to overflow is made in one place and
     // this one stays a measurement.
     // 
     // A FORCED BREAK STOPS THE COUNT but never suppresses the first
     // block, because a break before the block a fragmentainer starts
     // with has already happened.
     let n: i32 = fg_block_count(blocks);
+    let mut stop: i32 = upto;
     let mut k: i32 = 0;
     let mut used: i32 = 0;
     let mut going: i32 = 1;
+    if stop > n {
+        stop = n;
+    }
     while going == 1 {
-        if (from + k) >= n {
+        if (from + k) >= stop {
             going = 0;
         } else if k > 0 {
             if fg_block_break(blocks, from + k) == 1 {
@@ -45,6 +57,20 @@ pub fn fg_fit(blocks: &mut crate::port::Cells, from: i32, room: i32) -> i32 {
     }
     return k;
 }
+pub fn fg_fit(blocks: &mut crate::port::Cells, from: i32, room: i32) -> i32 {
+    // How many blocks starting at `from` fit in `room`.
+    // 
+    // Zero is an answer: the first block on its own may be taller
+    // than the fragmentainer. `fg-fill` is what decides to take it
+    // anyway, so the decision to overflow is made in one place and
+    // this one stays a measurement.
+    // 
+    // A FORCED BREAK STOPS THE COUNT but never suppresses the first
+    // block, because a break before the block a fragmentainer starts
+    // with has already happened.
+    let n: i32 = fg_block_count(blocks);
+    return fg_fit_to(blocks, from, n, room);
+}
 pub fn fg_span(blocks: &mut crate::port::Cells, from: i32, count: i32) -> i32 {
     // How tall `count` blocks from `from` are between them.
     let mut total: i32 = 0;
@@ -54,6 +80,43 @@ pub fn fg_span(blocks: &mut crate::port::Cells, from: i32, count: i32) -> i32 {
         i += 1;
     }
     return total;
+}
+pub fn fg_fill_range(blocks: &mut crate::port::Cells, from: i32, upto: i32, first_room: i32, next_room: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // Flow the blocks from `from` up to `upto` into fragmentainers.
+    // 
+    // Bounded at both ends, because a flow can be cut short by
+    // something outside it as well as begun part way along.
+    // `fg-fill-from` is this with `upto` at the end of the flow.
+    crate::port::cells_drop(out, 0);
+    let n: i32 = fg_block_count(blocks);
+    let mut stop: i32 = upto;
+    let mut at: i32 = from;
+    let mut count: i32 = 0;
+    if stop > n {
+        stop = n;
+    }
+    if from >= stop {
+        crate::port::cells_push(out, from);
+        crate::port::cells_push(out, 0);
+        crate::port::cells_push(out, 0);
+        return 1;
+    }
+    while at < stop {
+        let mut room: i32 = next_room;
+        if count == 0 {
+            room = first_room;
+        }
+        let mut k: i32 = fg_fit_to(blocks, at, stop, room);
+        if k == 0 {
+            k = 1;
+        }
+        crate::port::cells_push(out, at);
+        crate::port::cells_push(out, k);
+        crate::port::cells_push(out, fg_span(blocks, at, k));
+        at += k;
+        count += 1;
+    }
+    return count;
 }
 pub fn fg_fill_from(blocks: &mut crate::port::Cells, from: i32, first_room: i32, next_room: i32, mut out: &mut crate::port::Cells) -> i32 {
     // Flow the blocks FROM `from` ONWARD into fragmentainers.
@@ -77,32 +140,8 @@ pub fn fg_fill_from(blocks: &mut crate::port::Cells, from: i32, first_room: i32,
     // written and has a border, a header or a rule beside it draws
     // even with nothing in it; answering `no fragmentainers` would
     // lose it.
-    crate::port::cells_drop(out, 0);
     let n: i32 = fg_block_count(blocks);
-    let mut at: i32 = from;
-    let mut count: i32 = 0;
-    if from >= n {
-        crate::port::cells_push(out, from);
-        crate::port::cells_push(out, 0);
-        crate::port::cells_push(out, 0);
-        return 1;
-    }
-    while at < n {
-        let mut room: i32 = next_room;
-        if count == 0 {
-            room = first_room;
-        }
-        let mut k: i32 = fg_fit(blocks, at, room);
-        if k == 0 {
-            k = 1;
-        }
-        crate::port::cells_push(out, at);
-        crate::port::cells_push(out, k);
-        crate::port::cells_push(out, fg_span(blocks, at, k));
-        at += k;
-        count += 1;
-    }
-    return count;
+    return fg_fill_range(blocks, from, n, first_room, next_room, out);
 }
 pub fn fg_fill(blocks: &mut crate::port::Cells, first_room: i32, next_room: i32, mut out: &mut crate::port::Cells) -> i32 {
     // Flow the blocks into fragmentainers, into `out`.

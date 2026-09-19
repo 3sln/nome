@@ -1,0 +1,83 @@
+# A multi-column container on a page, where the blocks carry BREAK VALUES
+# rather than a flag -- so `break-before: column` and `break-before: page`
+# are not the same instruction. The value is asked twice, once with each
+# kind: the inner answer is the flag the columns are filled with, the outer
+# answer ends the page.
+#
+#   nest <columns> auto|balance|balance-all <first room> <a page's room>
+#        <inner kind> <outer kind>
+#   blk  <height> <break value>
+#   =>   <start>/<blocks>/<column height>/<columns used> …
+
+# a column break starts a new COLUMN, and the page is untouched
+nest 2 balance 100 100 column page
+blk 10 auto
+blk 10 column
+blk 10 auto
+=> 0/3/20/2
+
+# THE SAME DOCUMENT WITH A PAGE VALUE ENDS THE PAGE, taking the whole row of
+# columns with it -- the second column of the first page stays empty
+nest 2 balance 100 100 column page
+blk 10 auto
+blk 10 page
+blk 10 auto
+=> 0/1/100/1 1/2/10/2
+
+# and `left` is a page break that also says which side, so it does the same
+nest 2 balance 100 100 column page
+blk 10 auto
+blk 10 left
+blk 10 auto
+=> 0/1/100/1 1/2/10/2
+
+# under `balance-all` the interrupted page is balanced too, which is what
+# that value is for
+nest 2 balance-all 100 100 column page
+blk 10 auto
+blk 10 page
+blk 10 auto
+=> 0/1/10/1 1/2/10/2
+
+# under `auto` neither page is balanced
+nest 3 auto 100 100 column page
+blk 10 auto
+blk 10 page
+blk 10 auto
+=> 0/1/100/1 1/2/100/1
+
+# a column break per column, all on one page
+nest 3 balance 100 100 column page
+blk 10 auto
+blk 10 column
+blk 10 column
+=> 0/3/10/3
+
+# more column breaks than there are columns spills onto the next page
+nest 2 balance 100 100 column page
+blk 10 auto
+blk 10 column
+blk 10 column
+=> 0/2/100/2 2/1/10/1
+
+# a region break is neither a column break nor a page break here, so it does
+# nothing to either context
+nest 2 balance 100 100 column page
+blk 10 auto
+blk 10 region
+blk 10 auto
+=> 0/3/20/2
+
+# an empty container is still one fragment with one column
+nest 2 balance 100 100 column page
+=> 0/0/0/1
+
+# THE TWO QUESTIONS CAN DISAGREE COMPLETELY. With a region chain inside a
+# page, a `page` value ends the page and does NOT force a region break --
+# `nome.breaks` decided that in P3.14a -- so the inner flag stays clear and
+# the page is capped by the outer question alone.
+nest 2 balance 100 100 region page
+blk 10 auto
+blk 10 page
+blk 10 auto
+=> 0/1/100/1 1/2/10/2

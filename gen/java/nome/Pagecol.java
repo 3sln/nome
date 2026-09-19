@@ -142,6 +142,156 @@ public final class Pagecol {
         }
         return frag;
     }
+    public static int pcCoveredTo(nome.Port.Cells blocks, int from, int upto, int columns, int height, nome.Port.Cells scratch) {
+        // `pc-covered`, counting no further than `upto` -- which is where
+        // the OUTER fragmentation context has already decided this page
+        // ends, whatever the columns would have held.
+        int boxes = Fragmentainer.fgFillRange(blocks, from, upto, height, height, scratch);
+        int total = 0;
+        int i = 0;
+        while (i < columns) {
+            if (i < boxes) {
+                total += Fragmentainer.fgBlocks(scratch, i);
+            }
+            i += 1;
+        }
+        return total;
+    }
+    public static int pcShortestTo(nome.Port.Cells blocks, int from, int upto, int columns, int want, int top, nome.Port.Cells scratch) {
+        // `pc-shortest`, bounded at the far end the same way.
+        int lo = pcTallest(blocks, from, want);
+        int hi = top;
+        if (lo > hi) {
+            return hi;
+        }
+        while (lo < hi) {
+            int mid = lo + ((hi - lo) / 2);
+            if (pcCoveredTo(blocks, from, upto, columns, mid, scratch) >= want) {
+                hi = mid;
+            } else {
+                lo = mid + 1;
+            }
+        }
+        return lo;
+    }
+    public static int pcFlags(nome.Port.Cells blocks, int inner, nome.Port.Cells flags) {
+        // Turn blocks carrying BREAK VALUES into blocks carrying the flag
+        // `nome.fragmentainer` fills with: does this value force a break
+        // of the INNER kind?
+        // 
+        // Two cells in, two cells out, the height passing through
+        // unchanged. A page value comes out set, because a forced page
+        // break is also a column break.
+        nome.Port.cellsDrop(flags, 0);
+        int n = Fragmentainer.fgBlockCount(blocks);
+        int i = 0;
+        while (i < n) {
+            nome.Port.cellsPush(flags, Fragmentainer.fgBlockHeight(blocks, i));
+            nome.Port.cellsPush(flags, Breaks.bkForces(Fragmentainer.fgBlockBreak(blocks, i), inner));
+            i += 1;
+        }
+        return n;
+    }
+    public static int pcPageEnd(nome.Port.Cells blocks, int from, int outer) {
+        // Where the OUTER context has already decided this page ends: the
+        // first block after `from` whose break value forces a break of
+        // the outer kind, or the end of the flow.
+        // 
+        // AFTER `from` AND NOT AT IT, because a forced break before the
+        // block a page starts with has already happened -- the same rule
+        // the columns use, one level out.
+        int n = Fragmentainer.fgBlockCount(blocks);
+        int i = from + 1;
+        while (i < n) {
+            if (Breaks.bkForces(Fragmentainer.fgBlockBreak(blocks, i), outer) == 1) {
+                return i;
+            }
+            i += 1;
+        }
+        return n;
+    }
+    public static int pcNested(nome.Port.Cells blocks, int columns, int fill, int firstRoom, int nextRoom, int inner, int outer, nome.Port.Cells flags, nome.Port.Cells scratch, nome.Port.Cells out) {
+        // `pc-fragments` where the blocks carry break VALUES rather than
+        // flags, and the fragmentation context they sit in is itself
+        // inside another.
+        // 
+        // `inner` is the kind the columns are -- `bk-type-column` for a
+        // multi-column container -- and `outer` the kind the pages are.
+        // Deeper nesting is this function again with the pair moved out a
+        // level, which is why they are parameters and not assumptions.
+        // 
+        // A FRAGMENT ENDED BY A FORCED OUTER BREAK IS NOT THE LAST ONE,
+        // so under `balance` it keeps its page's height with the slack
+        // showing. §7.1 says only the last fragment is balanced and means
+        // it: the content has not run out, it has been interrupted, and
+        // there is still nothing to balance. `balance-all` shortens it,
+        // which is what that value is for.
+        nome.Port.cellsDrop(out, 0);
+        int n = pcFlags(blocks, inner, flags);
+        int at = 0;
+        int frag = 0;
+        if (n == 0) {
+            nome.Port.cellsPush(out, 0);
+            nome.Port.cellsPush(out, 0);
+            nome.Port.cellsPush(out, 0);
+            nome.Port.cellsPush(out, 1);
+            return 1;
+        }
+        if (columns < 1) {
+            return 0;
+        }
+        while (at < n) {
+            int room = nextRoom;
+            if (frag == 0) {
+                room = firstRoom;
+            }
+            int edge = pcPageEnd(blocks, at, outer);
+            int rest = edge - at;
+            int reach = pcCoveredTo(flags, at, edge, columns, room, scratch);
+            // NO CLAMP IS NEEDED HERE, and a mutation was
+            // what said so. `pc-covered-to` counts the
+            // blocks in fragmentainers that stop at the
+            // cap, and those boxes are the unbounded
+            // ones truncated there -- so the count is
+            // already `min(what the columns would hold,
+            // what the cap allows)`, and clamping it to
+            // `rest` is arithmetic restating a bound that
+            // holds by construction.
+            if (reach >= rest) {
+                int remain = n - edge;
+                int h = room;
+                if (remain == 0) {
+                    if (fill != pcAuto()) {
+                        h = pcShortestTo(flags, at, edge, columns, rest, room, scratch);
+                    }
+                } else if (fill == pcBalanceAll()) {
+                    h = pcShortestTo(flags, at, edge, columns, rest, room, scratch);
+                }
+                int used = Fragmentainer.fgFillRange(flags, at, edge, h, h, scratch);
+                nome.Port.cellsPush(out, at);
+                nome.Port.cellsPush(out, rest);
+                nome.Port.cellsPush(out, h);
+                if (used < columns) {
+                    nome.Port.cellsPush(out, used);
+                } else {
+                    nome.Port.cellsPush(out, columns);
+                }
+                at = edge;
+            } else {
+                int h = room;
+                if (fill == pcBalanceAll()) {
+                    h = pcShortestTo(flags, at, edge, columns, reach, room, scratch);
+                }
+                nome.Port.cellsPush(out, at);
+                nome.Port.cellsPush(out, reach);
+                nome.Port.cellsPush(out, h);
+                nome.Port.cellsPush(out, columns);
+                at += reach;
+            }
+            frag += 1;
+        }
+        return frag;
+    }
     public static int pcCount(nome.Port.Cells out) {
         return nome.Port.cellsLen(out) / 4;
     }
@@ -157,7 +307,7 @@ public final class Pagecol {
     public static int pcColumns(nome.Port.Cells out, int i) {
         return nome.Port.cellsAt(out, (i * 4) + 3);
     }
-    public static int probe(nome.Port.Cells blocks, nome.Port.Cells scratch, nome.Port.Cells out) {
+    public static int probe(nome.Port.Cells blocks, nome.Port.Cells scratch, nome.Port.Cells flags, nome.Port.Cells out) {
         // Through the identity gate: a flow of nine blocks with a forced
         // break in it, fragmented over every page size from too small to
         // hold one block to large enough for all of them, in one, two and
@@ -199,6 +349,40 @@ public final class Pagecol {
                 cols += 1;
             }
             mode += 1;
+        }
+        int value = 0;
+        while (value <= 11) {
+            nome.Port.cellsDrop(blocks, 0);
+            int r = 0;
+            while (r < 7) {
+                nome.Port.cellsPush(blocks, 10 + (r * 5));
+                if (r == 3) {
+                    nome.Port.cellsPush(blocks, value);
+                } else {
+                    nome.Port.cellsPush(blocks, 0);
+                }
+                r += 1;
+            }
+            int way = 0;
+            while (way <= 2) {
+                acc = (acc * 31) + (pcNested(blocks, 2, way, 60, 60, Breaks.bkTypeColumn(), Breaks.bkTypePage(), flags, scratch, out) + 1);
+                int n = pcCount(out);
+                int i = 0;
+                while (i < n) {
+                    acc = (acc * 31) + (pcStart(out, i) + 1);
+                    acc = (acc * 31) + (pcBlocks(out, i) + 1);
+                    acc = (acc * 31) + (pcHeight(out, i) + 1);
+                    acc = (acc * 31) + (pcColumns(out, i) + 1);
+                    i += 1;
+                }
+                way += 1;
+            }
+            acc = (acc * 31) + (pcPageEnd(blocks, 0, Breaks.bkTypePage()) + 1);
+            acc = (acc * 31) + (pcFlags(blocks, Breaks.bkTypeColumn(), flags) + 1);
+            acc = (acc * 31) + (nome.Port.cellsAt(flags, 7) + 1);
+            acc = (acc * 31) + (pcCoveredTo(flags, 0, 5, 2, 40, scratch) + 1);
+            acc = (acc * 31) + (pcShortestTo(flags, 0, 5, 2, 3, 90, scratch) + 1);
+            value += 1;
         }
         acc = (acc * 31) + (pcTallest(blocks, 2, 4) + 1);
         acc = (acc * 31) + (pcAuto() + 1);

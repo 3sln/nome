@@ -40,8 +40,10 @@
 (ns nome.pagecol
   (:require [nome.lang :refer [I32 Cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop]]
-            [nome.fragmentainer :refer [fg-fill-from fg-blocks fg-height
-                                        fg-block-count fg-block-height]]
+            [nome.fragmentainer :refer [fg-fill-from fg-fill-range fg-blocks
+                                        fg-height fg-block-count
+                                        fg-block-height fg-block-break]]
+            [nome.breaks :refer [bk-forces bk-type-column bk-type-page]]
             [kin.lang :refer [defn return let set while if comment do
                               + - * < > <= >= == != quot]]))
 
@@ -170,6 +172,170 @@
             (set frag (+ frag 1)))))
     (return frag)))
 
+(defn ^:pub ^I32 pc-covered-to [^Cells blocks ^I32 from ^I32 upto
+                                ^I32 columns ^I32 height ^:mut ^Cells scratch]
+  (comment "`pc-covered`, counting no further than `upto` -- which is where")
+  (comment "the OUTER fragmentation context has already decided this page")
+  (comment "ends, whatever the columns would have held.")
+  (let [^I32 boxes (fg-fill-range blocks from upto height height scratch)
+        ^:mut ^I32 total 0
+        ^:mut ^I32 i 0]
+    (while (< i columns)
+      (do (if (< i boxes)
+            (set total (+ total (fg-blocks scratch i))))
+          (set i (+ i 1))))
+    (return total)))
+
+(defn ^:pub ^I32 pc-shortest-to [^Cells blocks ^I32 from ^I32 upto
+                                 ^I32 columns ^I32 want ^I32 top
+                                 ^:mut ^Cells scratch]
+  (comment "`pc-shortest`, bounded at the far end the same way.")
+  (let [^:mut ^I32 lo (pc-tallest blocks from want)
+        ^:mut ^I32 hi top]
+    (if (> lo hi)
+      (return hi))
+    (while (< lo hi)
+      (let [^I32 mid (+ lo (quot (- hi lo) 2))]
+        (if (>= (pc-covered-to blocks from upto columns mid scratch) want)
+          (set hi mid)
+          (set lo (+ mid 1)))))
+    (return lo)))
+
+;; ------------------------------------------- one context inside another
+;;
+;; A BLOCK'S BREAK VALUE IS NOT A FLAG, and that is the whole of what nesting
+;; adds. `fg-fill` takes a boolean -- does a break happen here -- which is
+;; enough when there is one fragmentation context to break. Inside a
+;; multi-column container on a page there are two, and `break-before: column`
+;; and `break-before: page` are not the same instruction: the first starts a
+;; new column and the second ENDS THE PAGE, taking the whole row of columns
+;; with it.
+;;
+;; So the value is asked TWICE, with a different kind each time -- which is
+;; what `bk-forces` has taken a kind for since P3.14a, and what was missing
+;; was anybody asking it twice. The inner answer becomes the flag the columns
+;; are filled with; the outer answer caps the page.
+;;
+;; AND THE TWO DIRECTIONS ARE NOT SYMMETRIC. A page break is also a column
+;; break -- leaving the page necessarily leaves the column that was on it --
+;; so a block that forces a page also forces a column, and `bk-forces` says
+;; so without this module arranging it. The converse is false, which is why
+;; the cap is a separate question and not the same one.
+
+(defn ^:pub ^I32 pc-flags [^Cells blocks ^I32 inner ^:mut ^Cells flags]
+  (comment "Turn blocks carrying BREAK VALUES into blocks carrying the flag")
+  (comment "`nome.fragmentainer` fills with: does this value force a break")
+  (comment "of the INNER kind?")
+  (comment "")
+  (comment "Two cells in, two cells out, the height passing through")
+  (comment "unchanged. A page value comes out set, because a forced page")
+  (comment "break is also a column break.")
+  (cells-drop flags 0)
+  (let [^I32 n (fg-block-count blocks)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (cells-push flags (fg-block-height blocks i))
+          (cells-push flags (bk-forces (fg-block-break blocks i) inner))
+          (set i (+ i 1))))
+    (return n)))
+
+(defn ^:pub ^I32 pc-page-end [^Cells blocks ^I32 from ^I32 outer]
+  (comment "Where the OUTER context has already decided this page ends: the")
+  (comment "first block after `from` whose break value forces a break of")
+  (comment "the outer kind, or the end of the flow.")
+  (comment "")
+  (comment "AFTER `from` AND NOT AT IT, because a forced break before the")
+  (comment "block a page starts with has already happened -- the same rule")
+  (comment "the columns use, one level out.")
+  (let [^I32 n (fg-block-count blocks)
+        ^:mut ^I32 i (+ from 1)]
+    (while (< i n)
+      (do (if (== (bk-forces (fg-block-break blocks i) outer) 1)
+            (return i))
+          (set i (+ i 1))))
+    (return n)))
+
+(defn ^:pub ^I32 pc-nested [^Cells blocks ^I32 columns ^I32 fill
+                            ^I32 first-room ^I32 next-room ^I32 inner
+                            ^I32 outer ^:mut ^Cells flags
+                            ^:mut ^Cells scratch ^:mut ^Cells out]
+  (comment "`pc-fragments` where the blocks carry break VALUES rather than")
+  (comment "flags, and the fragmentation context they sit in is itself")
+  (comment "inside another.")
+  (comment "")
+  (comment "`inner` is the kind the columns are -- `bk-type-column` for a")
+  (comment "multi-column container -- and `outer` the kind the pages are.")
+  (comment "Deeper nesting is this function again with the pair moved out a")
+  (comment "level, which is why they are parameters and not assumptions.")
+  (comment "")
+  (comment "A FRAGMENT ENDED BY A FORCED OUTER BREAK IS NOT THE LAST ONE,")
+  (comment "so under `balance` it keeps its page's height with the slack")
+  (comment "showing. §7.1 says only the last fragment is balanced and means")
+  (comment "it: the content has not run out, it has been interrupted, and")
+  (comment "there is still nothing to balance. `balance-all` shortens it,")
+  (comment "which is what that value is for.")
+  (cells-drop out 0)
+  (let [^I32 n (pc-flags blocks inner flags)
+        ^:mut ^I32 at 0
+        ^:mut ^I32 frag 0]
+    (if (== n 0)
+      (do (cells-push out 0)
+          (cells-push out 0)
+          (cells-push out 0)
+          (cells-push out 1)
+          (return 1)))
+    (if (< columns 1)
+      (return 0))
+    (while (< at n)
+      (do (let [^:mut ^I32 room next-room]
+            (do (if (== frag 0)
+                  (set room first-room))
+                (let [^I32 edge (pc-page-end blocks at outer)
+                      ^I32 rest (- edge at)
+                      ^I32 reach (pc-covered-to flags at edge columns
+                                                 room scratch)]
+                  (do (comment "NO CLAMP IS NEEDED HERE, and a mutation was")
+                      (comment "what said so. `pc-covered-to` counts the")
+                      (comment "blocks in fragmentainers that stop at the")
+                      (comment "cap, and those boxes are the unbounded")
+                      (comment "ones truncated there -- so the count is")
+                      (comment "already `min(what the columns would hold,")
+                      (comment "what the cap allows)`, and clamping it to")
+                      (comment "`rest` is arithmetic restating a bound that")
+                      (comment "holds by construction.")
+                      (if (>= reach rest)
+                        ;; everything up to the edge fits on this page
+                        (let [^I32 remain (- n edge)
+                              ^:mut ^I32 h room]
+                          (do (if (== remain 0)
+                                (if (!= fill (pc-auto))
+                                  (set h (pc-shortest-to flags at edge columns
+                                                         rest room scratch)))
+                                (if (== fill (pc-balance-all))
+                                  (set h (pc-shortest-to flags at edge columns
+                                                         rest room scratch))))
+                              (let [^I32 used (fg-fill-range flags at edge h h
+                                                             scratch)]
+                                (do (cells-push out at)
+                                    (cells-push out rest)
+                                    (cells-push out h)
+                                    (if (< used columns)
+                                      (cells-push out used)
+                                      (cells-push out columns))))
+                              (set at edge)))
+                        ;; the columns filled before the edge was reached
+                        (let [^:mut ^I32 h room]
+                          (do (if (== fill (pc-balance-all))
+                                (set h (pc-shortest-to flags at edge columns
+                                                       reach room scratch)))
+                              (cells-push out at)
+                              (cells-push out reach)
+                              (cells-push out h)
+                              (cells-push out columns)
+                              (set at (+ at reach)))))))))
+          (set frag (+ frag 1))))
+    (return frag)))
+
 (defn ^:pub ^I32 pc-count [^Cells out]
   (return (quot (cells-len out) 4)))
 
@@ -188,7 +354,7 @@
 ;; ------------------------------------------------------------- the probe
 
 (defn ^:pub ^I32 probe [^:mut ^Cells blocks ^:mut ^Cells scratch
-                        ^:mut ^Cells out]
+                        ^:mut ^Cells flags ^:mut ^Cells out]
   (comment "Through the identity gate: a flow of nine blocks with a forced")
   (comment "break in it, fragmented over every page size from too small to")
   (comment "hold one block to large enough for all of them, in one, two and")
@@ -238,6 +404,44 @@
                           (set room (+ room 19)))))
                   (set cols (+ cols 1)))))
           (set mode (+ mode 1))))
+    ;; and the same flow again with the blocks carrying BREAK VALUES, over
+    ;; every value in turn, so the two questions and the page cap are folded
+    (let [^:mut ^I32 value 0]
+      (while (<= value 11)
+        (do (cells-drop blocks 0)
+            (let [^:mut ^I32 r 0]
+              (while (< r 7)
+                (do (cells-push blocks (+ 10 (* r 5)))
+                    (if (== r 3)
+                      (cells-push blocks value)
+                      (cells-push blocks 0))
+                    (set r (+ r 1)))))
+            (let [^:mut ^I32 way 0]
+              (while (<= way 2)
+                (do (set acc (+ (* acc 31)
+                                (+ (pc-nested blocks 2 way 60 60
+                                              (bk-type-column) (bk-type-page)
+                                              flags scratch out)
+                                   1)))
+                    (let [^I32 n (pc-count out)
+                          ^:mut ^I32 i 0]
+                      (while (< i n)
+                        (do (set acc (+ (* acc 31) (+ (pc-start out i) 1)))
+                            (set acc (+ (* acc 31) (+ (pc-blocks out i) 1)))
+                            (set acc (+ (* acc 31) (+ (pc-height out i) 1)))
+                            (set acc (+ (* acc 31) (+ (pc-columns out i) 1)))
+                            (set i (+ i 1)))))
+                    (set way (+ way 1)))))
+            (set acc (+ (* acc 31)
+                        (+ (pc-page-end blocks 0 (bk-type-page)) 1)))
+            (set acc (+ (* acc 31)
+                        (+ (pc-flags blocks (bk-type-column) flags) 1)))
+            (set acc (+ (* acc 31) (+ (cells-at flags 7) 1)))
+            (set acc (+ (* acc 31)
+                        (+ (pc-covered-to flags 0 5 2 40 scratch) 1)))
+            (set acc (+ (* acc 31)
+                        (+ (pc-shortest-to flags 0 5 2 3 90 scratch) 1)))
+            (set value (+ value 1)))))
     (set acc (+ (* acc 31) (+ (pc-tallest blocks 2 4) 1)))
     (set acc (+ (* acc 31) (+ (pc-auto) 1)))
     (set acc (+ (* acc 31) (+ (pc-balance-last) 1)))
