@@ -1,0 +1,243 @@
+#!/usr/bin/env python3
+"""Regenerate kin/csdefs.kin from css-counter-styles-3's own §6.
+
+    kin/scripts/predefined.py test/counters/css-counter-styles-3.html \
+        > kin/csdefs.kin
+
+THE STYLES ARE THE SPECIFICATION'S, not a list typed here. §6 gives all
+forty-four simple predefined counter styles as complete `@counter-style`
+rules, so this reads the rules rather than a summary of them.
+
+AND THE SPECIFICATION WRITES EVERY SYMBOL TWICE. The `symbols` descriptor
+carries CSS escapes -- `"\\3B1" "\\3B2" "\\3B3"` -- and a comment beside it
+carries the characters themselves -- `/* α β γ */`. The two are independent
+encodings of one answer, written by different hands at different times, so
+this script ASSERTS THEY AGREE and refuses to emit if they do not. That is
+D244's rule (a generated table's corpus comes through a second program)
+satisfied inside the source: the second program is the comment.
+
+Thirty-one styles carry a `symbols` list, six carry `additive-symbols`, and
+the remaining seven have neither because they extend another style or are
+`fixed` over a list given elsewhere. Twelve override the suffix, seven narrow
+the range, one pads, and five extend.
+"""
+import re, sys, html, unicodedata
+
+SYSTEMS = {"cyclic": 0, "fixed": 1, "symbolic": 2, "alphabetic": 3,
+           "numeric": 4, "additive": 5}
+
+
+def unescape_css(text):
+    """A CSS string or ident with backslash escapes, as a list of code points."""
+    out, i = [], 0
+    while i < len(text):
+        c = text[i]
+        if c != "\\":
+            out.append(ord(c))
+            i += 1
+            continue
+        j = i + 1
+        hexa = ""
+        while j < len(text) and len(hexa) < 6 and text[j] in "0123456789abcdefABCDEF":
+            hexa += text[j]
+            j += 1
+        if not hexa:
+            out.append(ord(text[j]))
+            i = j + 1
+            continue
+        if j < len(text) and text[j] == " ":
+            j += 1
+        out.append(int(hexa, 16))
+        i = j
+    return out
+
+
+def strings_in(value):
+    """The quoted strings, or bare idents, of a descriptor value."""
+    out = []
+    for m in re.finditer(r'"([^"]*)"|\'([^\']*)\'|(\\[0-9A-Fa-f]{1,6}\s?|[^\s,;]+)',
+                         value):
+        s = m.group(1) if m.group(1) is not None else (
+            m.group(2) if m.group(2) is not None else m.group(3))
+        if s is None or s.strip() == "":
+            continue
+        out.append(unescape_css(s.strip()))
+    return out
+
+
+def main(path):
+    raw = open(path, encoding="utf-8", errors="replace").read()
+    text = html.unescape(re.sub(r"<[^>]+>", "", raw))
+    # THE HEADING APPEARS THREE TIMES -- twice in tables of contents and
+    # once over the section itself -- so the section is found by its
+    # CONTENT: it starts at the first rule and ends where §7 begins.
+    start = text.index("@counter-style decimal {")
+    end = text.index("Complex Predefined Counter Styles", start)
+    section = text[start:end]
+
+    blocks = re.findall(r"@counter-style\s+([a-z0-9-]+)\s*\{(.*?)\n\s*\}",
+                        section, re.S)
+    if len(blocks) != 44:
+        sys.exit("expected 44 predefined styles, found %d" % len(blocks))
+
+    names = [n for n, _ in blocks]
+    styles = []
+    points, rows = [], []
+    checked = 0
+
+    def add_symbol(cps, weight):
+        rows.append((len(points), len(cps), weight))
+        points.extend(cps)
+        return len(rows) - 1
+
+    for name, body in blocks:
+        comments = re.findall(r"/\*(.*?)\*/", body, re.S)
+        clean = re.sub(r"/\*.*?\*/", "", body, flags=re.S)
+        decl = {}
+        for m in re.finditer(r"([a-z-]+)\s*:\s*([^;]*);", clean):
+            decl[m.group(1)] = m.group(2).strip()
+
+        st = {"name": name, "fixed_first": 1, "pad_width": 0,
+              "pad_symbol": -1, "suffix": -1, "extends": -1,
+              "range": None, "first": len(rows), "count": 0}
+
+        system = decl["system"]
+        head = system.split()[0]
+        if head == "extends":
+            st["system"] = -1
+            st["extends"] = system.split()[1]
+        else:
+            st["system"] = SYSTEMS[head]
+            if head == "fixed" and len(system.split()) > 1:
+                st["fixed_first"] = int(system.split()[1])
+
+        syms = []
+        if "symbols" in decl:
+            syms = strings_in(decl["symbols"])
+            for cps in syms:
+                add_symbol(cps, 0)
+        elif "additive-symbols" in decl:
+            for m in re.finditer(r"(-?\d+)\s+((?:\\[0-9A-Fa-f]{1,6}\s?)+|\"[^\"]*\"|'[^']*'|[^\s,;]+)",
+                                 decl["additive-symbols"]):
+                weight = int(m.group(1))
+                # ONE SYMBOL, WHICH MAY BE SEVERAL CODE POINTS. Hebrew's
+                # thousands are a letter and a geresh -- `\\5D9\\5F3` is
+                # one symbol and not two -- so the escapes of a tuple are
+                # unescaped together rather than split apart first.
+                literal = m.group(2).strip()
+                if literal[:1] in "\"'" and literal[-1:] == literal[:1]:
+                    literal = literal[1:-1]
+                cps = unescape_css(literal)
+                syms.append(cps)
+                add_symbol(cps, weight)
+        st["count"] = len(rows) - st["first"]
+
+        # THE COMMENT IS THE SECOND OPINION. Where the rule carries one
+        # listing the characters, it must spell the same symbols the escapes
+        # do -- otherwise one of the two is wrong and neither can be trusted.
+        for c in comments:
+            # THE WEIGHTS ARE ASCII AND THE SYMBOLS MAY NOT BE. `\d` in
+            # Python matches ٠ and ١ as readily as 0 and 1, so filtering the
+            # additive weights out with it silently ate the Arabic-Indic,
+            # Devanagari, Thai and Tibetan digit listings -- seventeen rules
+            # whose cross-check was quietly doing nothing.
+            listed = [w for w in c.replace(",", " ").split()
+                      if not re.fullmatch(r"-?[0-9]+", w)]
+            if not syms:
+                break
+            if len(listed) != len(syms):
+                sys.exit("%s: %d symbols and a comment listing %d things: %r"
+                         % (name, len(syms), len(listed), c.strip()))
+            for want, got in zip(syms, listed):
+                if "".join(chr(p) for p in want) != got:
+                    sys.exit("%s: the escapes spell %r and the comment %r"
+                             % (name, "".join(chr(p) for p in want), got))
+            checked += 1
+            break
+
+        if "suffix" in decl:
+            got = strings_in(decl["suffix"])
+            st["suffix"] = add_symbol(got[0] if got else [], 0)
+        if "pad" in decl:
+            m = re.match(r"(\d+)\s+(.*)", decl["pad"])
+            st["pad_width"] = int(m.group(1))
+            st["pad_symbol"] = add_symbol(strings_in(m.group(2))[0], 0)
+        if "range" in decl and decl["range"] != "auto":
+            pieces = []
+            for part in decl["range"].split(","):
+                lo, hi = part.split()
+                pieces.append((0 if lo == "infinite" else int(lo),
+                               1 if lo == "infinite" else 0,
+                               0 if hi == "infinite" else int(hi),
+                               1 if hi == "infinite" else 0))
+            st["range"] = pieces
+        styles.append(st)
+
+    for st in styles:
+        if st["extends"] != -1:
+            if st["extends"] not in names:
+                sys.exit("%s extends %s, which is not here"
+                         % (st["name"], st["extends"]))
+            st["extends"] = names.index(st["extends"])
+
+    name_points, name_rows = [], []
+    for st in styles:
+        name_rows.append((len(name_points), len(st["name"])))
+        name_points.extend(ord(c) for c in st["name"])
+
+    ranges = []
+    for st in styles:
+        st["range_first"] = len(ranges)
+        for piece in (st["range"] or []):
+            ranges.append(piece)
+        st["range_count"] = len(ranges) - st["range_first"]
+
+    w = sys.stdout.write
+    w(";; GENERATED by kin/scripts/predefined.py -- do not edit.\n;;\n")
+    w(";; css-counter-styles-3 §6's forty-four simple predefined counter\n")
+    w(";; styles, read from the specification's own `@counter-style` rules.\n;;\n")
+    w(";; EVERY SYMBOL IS WRITTEN TWICE IN THE SOURCE -- once as CSS escapes\n")
+    w(";; and once as a comment listing the characters -- and the generator\n")
+    w(";; refuses to emit unless the two agree. %d of the rules carry such a\n"
+      % checked)
+    w(";; comment, so that many are checked against a second encoding written\n")
+    w(";; by a different hand; the rest have symbols too plain to gloss.\n;;\n")
+    w(";; %d styles, %d symbols over %d code points, %d ranges.\n"
+      % (len(styles), len(rows), len(points), len(ranges)))
+    w("(ns nome.csdefs\n  (:require [nome.lang :refer [I32]]\n")
+    w("            [kin.lang :refer [defdata]]))\n\n")
+
+    def emit(varname, comment, stride, data, per_line):
+        w(";; %s\n(defdata ^:pub %s\n  :emitter kin.lang/flat-array\n"
+          % (comment, varname))
+        w("  :stride %d\n  :data [" % stride)
+        flat = []
+        for row in data:
+            flat.extend(row if isinstance(row, (list, tuple)) else [row])
+        for i in range(0, len(flat), per_line):
+            if i:
+                w("\n         ")
+            w(" ".join(str(x) for x in flat[i:i + per_line]))
+        w("]\n  :accessors {^I32 %s-count [^I32 ignored]\n" % varname)
+        w("              ^I32 %s-at [^I32 ignored ^I32 row ^I32 field]})\n\n"
+          % varname)
+
+    emit("cd-points", "every symbol's code points, end to end", 1,
+         points, 16)
+    emit("cd-rows", "offset into cd-points, how many, and the additive weight",
+         3, rows, 12)
+    emit("cd-name-points", "every style's name, end to end", 1, name_points, 20)
+    emit("cd-name-rows", "offset into cd-name-points, and how many", 2,
+         name_rows, 14)
+    emit("cd-ranges", "low, low-is-infinite, high, high-is-infinite", 4,
+         ranges, 12)
+    emit("cd-styles",
+         "system, first symbol row, how many, fixed-first, pad width, "
+         "pad symbol row, suffix row, extends, first range, how many", 10,
+         [(st["system"], st["first"], st["count"], st["fixed_first"],
+           st["pad_width"], st["pad_symbol"], st["suffix"], st["extends"],
+           st["range_first"], st["range_count"]) for st in styles], 10)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1])

@@ -364,3 +364,78 @@ A corpus document says `list-item-run` on its own line when it is the
 implicit counter's run rather than some author's. The last document in
 `scope.txt` is the same tree **without** the directive, counting nothing at
 all — because to an author's counter a list item is just an element.
+
+---
+
+# The predefined styles
+
+css-counter-styles-3 §6's forty-four simple predefined counter styles, as a
+generated table. `bb csdefs`, and `bb tables` checks the table is what the
+generator says.
+
+## The specification writes every symbol twice
+
+The `symbols` descriptor carries CSS escapes — `"\3B1" "\3B2" "\3B3"` — and a
+comment beside it carries the characters themselves — `/* α β γ */`. They are
+independent encodings of one answer, written by different hands at different
+times, so `kin/scripts/predefined.py` **asserts they agree** and refuses to
+emit if they do not.
+
+That satisfies D244's rule — a generated table's corpus must come through a
+second program — *inside the source*: the second program is the comment.
+Thirty-two of the forty-four rules carry such a listing.
+
+## Seventeen of those checks were quietly doing nothing
+
+The generator filters the additive **weights** out of a comment before
+comparing, because `armenian`'s reads `/* 9000 Ք, 8000 Փ, … */`. The filter
+was `\d+` — and **Python's `\d` matches ٠ and १ as readily as 0 and 1**. So
+every rule whose symbols *are* digits in another script — Arabic-Indic,
+Bengali, Devanagari, Gujarati, Gurmukhi, Kannada, Khmer, Lao, Malayalam,
+Mongolian, Myanmar, Oriya, Persian, Tamil, Telugu, Thai, Tibetan — had its
+entire symbol list filtered away, leaving nothing to compare and a check that
+silently passed.
+
+Seventeen rules, which is more than half of the ones with a listing. The
+cross-check is now `[0-9]+`, and a comment that exists but does not line up
+is a **hard error** rather than a skip, so the next one cannot pass quietly.
+
+## Agreeing on the extraction is not the same as being right
+
+So `bb csdefs` reads the specification **again**, in Go, with its own parser,
+and compares style for style and symbol for symbol — and then formats the
+styles that have an **independent oracle** through `nome.counterstyle`:
+
+* `decimal` against the language's own integer formatting,
+* `lower-alpha`, `upper-alpha`, `lower-latin` and `upper-latin` against
+  bijective base-26, which is what `alphabetic` means,
+* `lower-roman` and `upper-roman` against an ordinary Roman-numeral routine,
+* and `decimal-leading-zero`, the only rule in §6 that uses `extends` or
+  `pad`, which therefore checks both together.
+
+Three hundred values each, and the two `-latin` styles are the ones that
+proved `extends` resolution works end to end: they have no symbols of their
+own at all.
+
+## Quoted and bare, in adjacent rules
+
+`armenian` writes its escapes bare — `9000 \554` — and `lower-armenian`
+writes the same escapes inside double quotes — `9000 "\584"`. Both parsers
+have to handle both, and the second one caught the first getting it wrong.
+
+## The two styles with no symbols
+
+`disclosure-open` and `disclosure-closed` carry `/* for symbols, see
+normative text below */`, and the normative text declines to fix them:
+
+> the marker **must be an image or character suitable for indicating** the
+> open and closed states of a disclosure widget … For example, the
+> `disclosure-closed` style **might** use the characters U+25B8 … and U+25C2
+> …, while the `disclosure-open` style **might** use the character U+25BE.
+
+"Might", and **direction-sensitive**: closed points right in a left-to-right
+writing mode and left in a right-to-left one. So they cannot live in a static
+table keyed by nothing but the style — the choice needs the writing mode, and
+it is a user-agent decision rather than data. The table leaves them empty and
+says so; supplying them is the host's, with the spec's own examples as the
+obvious choice.
