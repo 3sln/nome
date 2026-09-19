@@ -23,6 +23,12 @@ public static class Metrics {
     public static int TagMaxp() {
         return 1835104368;
     }
+    public static int TagVhea() {
+        return 1986553185;
+    }
+    public static int TagVmtx() {
+        return 1986884728;
+    }
     internal static int HeadOff(byte[] b) {
         return Cmap.TableOffset(b, TagHead());
     }
@@ -31,6 +37,9 @@ public static class Metrics {
     }
     internal static int Os2Off(byte[] b) {
         return Cmap.TableOffset(b, TagOs2());
+    }
+    internal static int VheaOff(byte[] b) {
+        return Cmap.TableOffset(b, TagVhea());
     }
     public static int UnitsPerEm(byte[] b) {
         // The em square, in font units. 0 for a font with no `head`, which
@@ -257,6 +266,107 @@ public static class Metrics {
         }
         return nome.Port.BlobI16(b, (m + (n * 4)) + ((glyph - n) * 2));
     }
+    public static int HasVertical(byte[] b) {
+        // 1 when the font carries both `vhea` and `vmtx`. Either alone
+        // is useless: `vhea` says how many long metrics `vmtx` has and
+        // `vmtx` says nothing about itself.
+        if (VheaOff(b) < 0) {
+            return 0;
+        }
+        if (Cmap.TableOffset(b, TagVmtx()) < 0) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int VheaAscender(byte[] b) {
+        // `vertTypoAscender` -- the distance from the vertical centre
+        // line to the right edge, which is where a vertical line's
+        // `over` side is.
+        int v = VheaOff(b);
+        if (v < 0) {
+            return 0;
+        }
+        return nome.Port.BlobI16(b, v + 4);
+    }
+    public static int VheaDescender(byte[] b) {
+        int v = VheaOff(b);
+        if (v < 0) {
+            return 0;
+        }
+        return nome.Port.BlobI16(b, v + 6);
+    }
+    public static int VheaLineGap(byte[] b) {
+        int v = VheaOff(b);
+        if (v < 0) {
+            return 0;
+        }
+        return nome.Port.BlobI16(b, v + 8);
+    }
+    public static int AdvanceHeightMax(byte[] b) {
+        int v = VheaOff(b);
+        if (v < 0) {
+            return 0;
+        }
+        return nome.Port.BlobU16(b, v + 10);
+    }
+    public static int NumVMetrics(byte[] b) {
+        // `numOfLongVerMetrics`, at the same offset in `vhea` that
+        // `numberOfHMetrics` has in `hhea` -- 34 -- because the two
+        // tables are the same shape and the specification kept them so.
+        int v = VheaOff(b);
+        if (v < 0) {
+            return 0;
+        }
+        return nome.Port.BlobU16(b, v + 34);
+    }
+    public static int AdvanceHeight(byte[] b, int glyph) {
+        // `vmtx` is two arrays and the second has no advances, exactly
+        // as `hmtx` is -- so a font whose glyphs all advance the same
+        // distance down the page stores that distance once.
+        int m = Cmap.TableOffset(b, TagVmtx());
+        int n = NumVMetrics(b);
+        if (m < 0) {
+            return 0;
+        }
+        if (n <= 0) {
+            return 0;
+        }
+        if (glyph < 0) {
+            return 0;
+        }
+        if (glyph < n) {
+            return nome.Port.BlobU16(b, m + (glyph * 4));
+        }
+        return nome.Port.BlobU16(b, m + ((n - 1) * 4));
+    }
+    public static int TopSideBearing(byte[] b, int glyph) {
+        // And the bearing, which the tail array does carry.
+        int m = Cmap.TableOffset(b, TagVmtx());
+        int n = NumVMetrics(b);
+        if (m < 0) {
+            return 0;
+        }
+        if (n <= 0) {
+            return 0;
+        }
+        if (glyph < 0) {
+            return 0;
+        }
+        if (glyph < n) {
+            return nome.Port.BlobI16(b, (m + (glyph * 4)) + 2);
+        }
+        return nome.Port.BlobI16(b, (m + (n * 4)) + ((glyph - n) * 2));
+    }
+    public static int VerticalLineHeight(byte[] b) {
+        // The same sum `line-height` makes of the horizontal three, and
+        // made here rather than left to the caller for the same reason:
+        // a caller that added them itself would be a second place the
+        // sign of the descender could be got wrong.
+        if (HasVertical(b) == 0) {
+            return 0;
+        }
+        return (VheaAscender(b) - VheaDescender(b)) + VheaLineGap(b);
+    }
     public static int UnderlinePosition(byte[] b) {
         int p = Cmap.TableOffset(b, TagPost());
         if (p < 0) {
@@ -388,6 +498,21 @@ public static class Metrics {
         acc = (acc * 33) + Advance(b, 76);
         acc = (acc * 33) + LeftSideBearing(b, 36);
         acc = (acc * 33) + LeftSideBearing(b, 76);
+        // And the vertical readers, which this font does not have and
+        // which therefore pin the ABSENT case rather than the present
+        // one: four arms have to agree that a missing table is zero
+        // and not whatever the byte at that offset happens to be.
+        // `bb metrics` reads the present case out of the one font
+        // that carries the tables, and says so.
+        acc = (acc * 33) + HasVertical(b);
+        acc = (acc * 33) + VheaAscender(b);
+        acc = (acc * 33) + VheaDescender(b);
+        acc = (acc * 33) + VheaLineGap(b);
+        acc = (acc * 33) + AdvanceHeightMax(b);
+        acc = (acc * 33) + NumVMetrics(b);
+        acc = (acc * 33) + VerticalLineHeight(b);
+        acc = (acc * 33) + AdvanceHeight(b, 36);
+        acc = (acc * 33) + TopSideBearing(b, 36);
         return acc;
     }
 }

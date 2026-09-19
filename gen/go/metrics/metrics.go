@@ -32,6 +32,14 @@ func TagMaxp() int32 {
 	return 1835104368
 }
 
+func TagVhea() int32 {
+	return 1986553185
+}
+
+func TagVmtx() int32 {
+	return 1986884728
+}
+
 func headOff(b []byte) int32 {
 	return cmap.TableOffset(b, TagHead())
 }
@@ -42,6 +50,10 @@ func hheaOff(b []byte) int32 {
 
 func os2Off(b []byte) int32 {
 	return cmap.TableOffset(b, TagOs2())
+}
+
+func vheaOff(b []byte) int32 {
+	return cmap.TableOffset(b, TagVhea())
 }
 
 func UnitsPerEm(b []byte) int32 {
@@ -293,6 +305,116 @@ func LeftSideBearing(b []byte, glyph int32) int32 {
 	return port.BlobI16(b, (m+(n*4))+((glyph-n)*2))
 }
 
+func HasVertical(b []byte) int32 {
+	// 1 when the font carries both `vhea` and `vmtx`. Either alone
+	// is useless: `vhea` says how many long metrics `vmtx` has and
+	// `vmtx` says nothing about itself.
+	if vheaOff(b) < 0 {
+		return 0
+	}
+	if cmap.TableOffset(b, TagVmtx()) < 0 {
+		return 0
+	}
+	return 1
+}
+
+func VheaAscender(b []byte) int32 {
+	// `vertTypoAscender` -- the distance from the vertical centre
+	// line to the right edge, which is where a vertical line's
+	// `over` side is.
+	var v int32 = vheaOff(b)
+	if v < 0 {
+		return 0
+	}
+	return port.BlobI16(b, v+4)
+}
+
+func VheaDescender(b []byte) int32 {
+	var v int32 = vheaOff(b)
+	if v < 0 {
+		return 0
+	}
+	return port.BlobI16(b, v+6)
+}
+
+func VheaLineGap(b []byte) int32 {
+	var v int32 = vheaOff(b)
+	if v < 0 {
+		return 0
+	}
+	return port.BlobI16(b, v+8)
+}
+
+func AdvanceHeightMax(b []byte) int32 {
+	var v int32 = vheaOff(b)
+	if v < 0 {
+		return 0
+	}
+	return port.BlobU16(b, v+10)
+}
+
+func NumVMetrics(b []byte) int32 {
+	// `numOfLongVerMetrics`, at the same offset in `vhea` that
+	// `numberOfHMetrics` has in `hhea` -- 34 -- because the two
+	// tables are the same shape and the specification kept them so.
+	var v int32 = vheaOff(b)
+	if v < 0 {
+		return 0
+	}
+	return port.BlobU16(b, v+34)
+}
+
+func AdvanceHeight(b []byte, glyph int32) int32 {
+	// `vmtx` is two arrays and the second has no advances, exactly
+	// as `hmtx` is -- so a font whose glyphs all advance the same
+	// distance down the page stores that distance once.
+	var m int32 = cmap.TableOffset(b, TagVmtx())
+	var n int32 = NumVMetrics(b)
+	if m < 0 {
+		return 0
+	}
+	if n <= 0 {
+		return 0
+	}
+	if glyph < 0 {
+		return 0
+	}
+	if glyph < n {
+		return port.BlobU16(b, m+(glyph*4))
+	}
+	return port.BlobU16(b, m+((n-1)*4))
+}
+
+func TopSideBearing(b []byte, glyph int32) int32 {
+	// And the bearing, which the tail array does carry.
+	var m int32 = cmap.TableOffset(b, TagVmtx())
+	var n int32 = NumVMetrics(b)
+	if m < 0 {
+		return 0
+	}
+	if n <= 0 {
+		return 0
+	}
+	if glyph < 0 {
+		return 0
+	}
+	if glyph < n {
+		return port.BlobI16(b, (m+(glyph*4))+2)
+	}
+	return port.BlobI16(b, (m+(n*4))+((glyph-n)*2))
+}
+
+func VerticalLineHeight(b []byte) int32 {
+	// The same sum `line-height` makes of the horizontal three, and
+	// made here rather than left to the caller for the same reason:
+	// a caller that added them itself would be a second place the
+	// sign of the descender could be got wrong.
+	if HasVertical(b) == 0 {
+		return 0
+	}
+	return (VheaAscender(b) - VheaDescender(b)) + VheaLineGap(b)
+}
+
 func UnderlinePosition(b []byte) int32 {
 	var p int32 = cmap.TableOffset(b, TagPost())
 	if p < 0 {
@@ -438,5 +560,20 @@ func Probe(b []byte) int32 {
 	acc = (acc * 33) + Advance(b, 76)
 	acc = (acc * 33) + LeftSideBearing(b, 36)
 	acc = (acc * 33) + LeftSideBearing(b, 76)
+	// And the vertical readers, which this font does not have and
+	// which therefore pin the ABSENT case rather than the present
+	// one: four arms have to agree that a missing table is zero
+	// and not whatever the byte at that offset happens to be.
+	// `bb metrics` reads the present case out of the one font
+	// that carries the tables, and says so.
+	acc = (acc * 33) + HasVertical(b)
+	acc = (acc * 33) + VheaAscender(b)
+	acc = (acc * 33) + VheaDescender(b)
+	acc = (acc * 33) + VheaLineGap(b)
+	acc = (acc * 33) + AdvanceHeightMax(b)
+	acc = (acc * 33) + NumVMetrics(b)
+	acc = (acc * 33) + VerticalLineHeight(b)
+	acc = (acc * 33) + AdvanceHeight(b, 36)
+	acc = (acc * 33) + TopSideBearing(b, 36)
 	return acc
 }

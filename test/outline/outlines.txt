@@ -3997,6 +3997,127 @@ points SubsetLatin 112 53 -425 1 -58 -425 0 -184 -317 0 -184 -225 1 -184 -159 0 
 digest SubsetLatin 113 1 4 3 | -52524923
 points SubsetLatin 113 -352 -366 1 -352 -159 1 -71 -159 1 -71 -366 1
 
+# VerticalLatin
+digest VerticalLatin 0 0 0  | 5381
+points VerticalLatin 0 
+digest VerticalLatin 1 0 0  | 5381
+digest VerticalLatin 2 2 8 3 7 | -707732827
+digest VerticalLatin 3 2 8 3 7 | -443374925
+digest VerticalLatin 4 2 32 27 31 | -1336318013
+digest VerticalLatin 5 3 55 40 47 54 | 345924445
+digest VerticalLatin 6 5 52 11 15 27 39 51 | 2094262742
+digest VerticalLatin 7 3 59 36 48 58 | -788198221
+digest VerticalLatin 8 1 4 3 | -563847494
+digest VerticalLatin 9 1 14 13 | -1796018432
+digest VerticalLatin 10 1 14 13 | -507384618
+digest VerticalLatin 11 1 15 14 | 1392887686
+digest VerticalLatin 12 1 12 11 | -827085467
+digest VerticalLatin 13 1 11 10 | 1291116375
+digest VerticalLatin 14 1 4 3 | 276098757
+digest VerticalLatin 15 1 4 3 | -1308305915
+digest VerticalLatin 16 1 4 3 | 1563607946
+digest VerticalLatin 17 2 28 11 27 | 1536126433
+digest VerticalLatin 18 1 11 10 | -1042952423
+digest VerticalLatin 19 1 29 28 | -568704123
+digest VerticalLatin 20 1 41 40 | -843901886
+digest VerticalLatin 21 2 19 10 18 | 128334816
+digest VerticalLatin 22 1 29 28 | 400515773
+digest VerticalLatin 23 2 36 23 35 | -532365496
+digest VerticalLatin 24 1 14 13 | -1755530352
+digest VerticalLatin 25 3 47 25 35 46 | -359321044
+digest VerticalLatin 26 2 36 23 35 | -116633166
+digest VerticalLatin 27 2 8 3 7 | -1264159835
+digest VerticalLatin 28 2 15 3 14 | 812971086
+digest VerticalLatin 29 1 7 6 | -678585422
+digest VerticalLatin 30 2 8 3 7 | -1065414779
+digest VerticalLatin 31 1 7 6 | -649235504
+digest VerticalLatin 32 2 31 26 30 | 2090171292
+digest VerticalLatin 33 2 80 64 79 | -2146911361
+digest VerticalLatin 34 2 16 7 15 | 1384136607
+digest VerticalLatin 35 3 32 14 23 31 | -556516008
+digest VerticalLatin 36 1 25 24 | -74535841
+digest VerticalLatin 37 2 19 9 18 | 1095296325
+digest VerticalLatin 38 1 12 11 | 1619110661
+digest VerticalLatin 39 1 10 9 | 1898404485
+digest VerticalLatin 40 1 29 28 | -1279612294
+digest VerticalLatin 41 1 12 11 | -136045819
+digest VerticalLatin 42 1 4 3 | -1195180859
+digest VerticalLatin 43 1 18 17 | 1539008862
+digest VerticalLatin 44 1 12 11 | -779623788
+digest VerticalLatin 45 1 6 5 | 1961690309
+digest VerticalLatin 46 1 24 23 | -2140326835
+digest VerticalLatin 47 1 14 13 | 578660594
+digest VerticalLatin 48 2 25 12 24 | 988573555
+digest VerticalLatin 49 2 20 11 19 | 845143388
+digest VerticalLatin 50 2 35 22 34 | 304201410
+digest VerticalLatin 51 2 22 13 21 | -625980276
+digest VerticalLatin 52 1 43 42 | 185154139
+digest VerticalLatin 53 1 8 7 | 2097574597
+digest VerticalLatin 54 1 18 17 | 504047077
+digest VerticalLatin 55 1 11 10 | 1459981586
+digest VerticalLatin 56 1 24 23 | -662307097
+digest VerticalLatin 57 1 12 11 | 824856282
+digest VerticalLatin 58 1 9 8 | 1306785114
+digest VerticalLatin 59 1 10 9 | -534480172
+digest VerticalLatin 60 1 8 7 | 859648357
+digest VerticalLatin 61 1 4 3 | -2132050038
+digest VerticalLatin 62 1 8 7 | 1369807781
+digest VerticalLatin 63 1 7 6 | -405558383
+digest VerticalLatin 64 1 4 3 | -1609783771
+digest VerticalLatin 65 1 6 5 | -1783640354
+digest VerticalLatin 66 2 52 38 51 | 2055597581
+digest VerticalLatin 67 2 34 22 33 | 603640785
+digest VerticalLatin 68 1 25 24 | -1084051640
+digest VerticalLatin 69 2 34 22 33 | 1946661973
+digest VerticalLatin 70 2 26 18 25 | 1345968175
+digest VerticalLatin 71 1 22 21 | -1878022288
+digest VerticalLatin 72 2 44 33 43 | -925531783
+digest VerticalLatin 73 1 22 21 | 624677236
+digest VerticalLatin 74 2 8 3 7 | -632796187
+digest VerticalLatin 75 2 17 3 16 | 697292668
+digest VerticalLatin 76 1 12 11 | 1140042641
+digest VerticalLatin 77 1 4 3 | -973497307
+digest VerticalLatin 78 1 39 38 | -1056531875
+digest VerticalLatin 79 1 25 24 | -916044365
+digest VerticalLatin 80 2 22 11 21 | -1213747993
+digest VerticalLatin 81 2 34 23 33 | 1923276608
+digest VerticalLatin 82 2 31 20 30 | 1488340953
+digest VerticalLatin 83 1 23 22 | -469585781
+digest VerticalLatin 84 1 41 40 | -506583677
+digest VerticalLatin 85 1 22 21 | -143889899
+digest VerticalLatin 86 1 23 22 | 1657120854
+digest VerticalLatin 87 1 11 10 | -291468020
+digest VerticalLatin 88 1 21 20 | 407762840
+digest VerticalLatin 89 1 12 11 | -586278131
+digest VerticalLatin 90 1 22 21 | 1476759442
+digest VerticalLatin 91 1 10 9 | -1819800277
+digest VerticalLatin 92 1 36 35 | -1883403239
+digest VerticalLatin 93 1 4 3 | 79793829
+digest VerticalLatin 94 1 36 35 | 1479967599
+digest VerticalLatin 95 1 22 21 | -303361182
+digest VerticalLatin 96 1 6 5 | 1578301736
+digest VerticalLatin 97 -1 32 18 25 31 | 734858802
+points VerticalLatin 97 586 -20 1 342 -20 0 80 269 0 80 546 1 80 814 0 346 1102 0 590 1102 1 823 1102 0 1069 793 0 1069 495 1 1069 487 1 375 487 1 375 329 0 492 168 0 600 168 1 749 168 0 788 297 1 1053 274 1 938 -20 0 586 925 1 487 925 0 380 787 0 377 663 1 797 663 1 789 794 0 679 925 0 418 1183 1 418 1214 1 670 1502 1 928 1502 1 928 1459 1 588 1183 1
+digest VerticalLatin 98 1 10 9 | 1844587628
+digest VerticalLatin 99 1 10 9 | -1745457922
+digest VerticalLatin 100 1 6 5 | -1407062059
+digest VerticalLatin 101 1 6 5 | 629522311
+digest VerticalLatin 102 -1 10 9 | 1324202060
+points VerticalLatin 102 370 1211 1 370 1183 1 211 1183 1 8 1375 1 4 1375 1 -207 1183 1 -367 1183 1 -367 1211 1 -109 1529 1 120 1529 1
+digest VerticalLatin 103 1 26 25 | 1788434463
+digest VerticalLatin 104 1 4 3 | 1550133573
+digest VerticalLatin 105 1 14 13 | -1983815066
+digest VerticalLatin 106 1 4 3 | -1260444155
+digest VerticalLatin 107 2 8 3 7 | 1143885669
+digest VerticalLatin 108 2 24 11 23 | 157691746
+digest VerticalLatin 109 -1 10 9 | 2029123806
+points VerticalLatin 109 120 1183 1 -109 1183 1 -367 1500 1 -367 1529 1 -207 1529 1 4 1336 1 8 1336 1 211 1529 1 370 1529 1 370 1500 1
+digest VerticalLatin 110 -1 4 3 | -255658299
+points VerticalLatin 110 -141 -366 1 -141 -159 1 140 -159 1 140 -366 1
+digest VerticalLatin 111 1 24 23 | -1722722250
+digest VerticalLatin 112 1 18 17 | -698872082
+digest VerticalLatin 113 1 4 3 | -52524923
+
 # Composites
 digest Composites 0 0 0  | 5381
 points Composites 0 

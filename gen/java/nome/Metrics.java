@@ -23,6 +23,12 @@ public final class Metrics {
     public static int tagMaxp() {
         return 1835104368;
     }
+    public static int tagVhea() {
+        return 1986553185;
+    }
+    public static int tagVmtx() {
+        return 1986884728;
+    }
     public static int headOff(byte[] b) {
         return Cmap.tableOffset(b, tagHead());
     }
@@ -31,6 +37,9 @@ public final class Metrics {
     }
     public static int os2Off(byte[] b) {
         return Cmap.tableOffset(b, tagOs2());
+    }
+    public static int vheaOff(byte[] b) {
+        return Cmap.tableOffset(b, tagVhea());
     }
     public static int unitsPerEm(byte[] b) {
         // The em square, in font units. 0 for a font with no `head`, which
@@ -257,6 +266,107 @@ public final class Metrics {
         }
         return nome.Port.blobI16(b, (m + (n * 4)) + ((glyph - n) * 2));
     }
+    public static int hasVertical(byte[] b) {
+        // 1 when the font carries both `vhea` and `vmtx`. Either alone
+        // is useless: `vhea` says how many long metrics `vmtx` has and
+        // `vmtx` says nothing about itself.
+        if (vheaOff(b) < 0) {
+            return 0;
+        }
+        if (Cmap.tableOffset(b, tagVmtx()) < 0) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int vheaAscender(byte[] b) {
+        // `vertTypoAscender` -- the distance from the vertical centre
+        // line to the right edge, which is where a vertical line's
+        // `over` side is.
+        int v = vheaOff(b);
+        if (v < 0) {
+            return 0;
+        }
+        return nome.Port.blobI16(b, v + 4);
+    }
+    public static int vheaDescender(byte[] b) {
+        int v = vheaOff(b);
+        if (v < 0) {
+            return 0;
+        }
+        return nome.Port.blobI16(b, v + 6);
+    }
+    public static int vheaLineGap(byte[] b) {
+        int v = vheaOff(b);
+        if (v < 0) {
+            return 0;
+        }
+        return nome.Port.blobI16(b, v + 8);
+    }
+    public static int advanceHeightMax(byte[] b) {
+        int v = vheaOff(b);
+        if (v < 0) {
+            return 0;
+        }
+        return nome.Port.blobU16(b, v + 10);
+    }
+    public static int numVMetrics(byte[] b) {
+        // `numOfLongVerMetrics`, at the same offset in `vhea` that
+        // `numberOfHMetrics` has in `hhea` -- 34 -- because the two
+        // tables are the same shape and the specification kept them so.
+        int v = vheaOff(b);
+        if (v < 0) {
+            return 0;
+        }
+        return nome.Port.blobU16(b, v + 34);
+    }
+    public static int advanceHeight(byte[] b, int glyph) {
+        // `vmtx` is two arrays and the second has no advances, exactly
+        // as `hmtx` is -- so a font whose glyphs all advance the same
+        // distance down the page stores that distance once.
+        int m = Cmap.tableOffset(b, tagVmtx());
+        int n = numVMetrics(b);
+        if (m < 0) {
+            return 0;
+        }
+        if (n <= 0) {
+            return 0;
+        }
+        if (glyph < 0) {
+            return 0;
+        }
+        if (glyph < n) {
+            return nome.Port.blobU16(b, m + (glyph * 4));
+        }
+        return nome.Port.blobU16(b, m + ((n - 1) * 4));
+    }
+    public static int topSideBearing(byte[] b, int glyph) {
+        // And the bearing, which the tail array does carry.
+        int m = Cmap.tableOffset(b, tagVmtx());
+        int n = numVMetrics(b);
+        if (m < 0) {
+            return 0;
+        }
+        if (n <= 0) {
+            return 0;
+        }
+        if (glyph < 0) {
+            return 0;
+        }
+        if (glyph < n) {
+            return nome.Port.blobI16(b, (m + (glyph * 4)) + 2);
+        }
+        return nome.Port.blobI16(b, (m + (n * 4)) + ((glyph - n) * 2));
+    }
+    public static int verticalLineHeight(byte[] b) {
+        // The same sum `line-height` makes of the horizontal three, and
+        // made here rather than left to the caller for the same reason:
+        // a caller that added them itself would be a second place the
+        // sign of the descender could be got wrong.
+        if (hasVertical(b) == 0) {
+            return 0;
+        }
+        return (vheaAscender(b) - vheaDescender(b)) + vheaLineGap(b);
+    }
     public static int underlinePosition(byte[] b) {
         int p = Cmap.tableOffset(b, tagPost());
         if (p < 0) {
@@ -388,6 +498,21 @@ public final class Metrics {
         acc = (acc * 33) + advance(b, 76);
         acc = (acc * 33) + leftSideBearing(b, 36);
         acc = (acc * 33) + leftSideBearing(b, 76);
+        // And the vertical readers, which this font does not have and
+        // which therefore pin the ABSENT case rather than the present
+        // one: four arms have to agree that a missing table is zero
+        // and not whatever the byte at that offset happens to be.
+        // `bb metrics` reads the present case out of the one font
+        // that carries the tables, and says so.
+        acc = (acc * 33) + hasVertical(b);
+        acc = (acc * 33) + vheaAscender(b);
+        acc = (acc * 33) + vheaDescender(b);
+        acc = (acc * 33) + vheaLineGap(b);
+        acc = (acc * 33) + advanceHeightMax(b);
+        acc = (acc * 33) + numVMetrics(b);
+        acc = (acc * 33) + verticalLineHeight(b);
+        acc = (acc * 33) + advanceHeight(b, 36);
+        acc = (acc * 33) + topSideBearing(b, 36);
         return acc;
     }
 }

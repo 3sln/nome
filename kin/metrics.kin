@@ -45,12 +45,15 @@
 (defn ^:pub ^I32 tag-os2 [] (return 1330851634))
 (defn ^:pub ^I32 tag-post [] (return 1886352244))
 (defn ^:pub ^I32 tag-maxp [] (return 1835104368))
+(defn ^:pub ^I32 tag-vhea [] (return 1986553185))
+(defn ^:pub ^I32 tag-vmtx [] (return 1986884728))
 
 ;; ---------------------------------------------------------------- `head`
 
 (defn ^I32 head-off [^Blob b] (return (table-offset b (tag-head))))
 (defn ^I32 hhea-off [^Blob b] (return (table-offset b (tag-hhea))))
 (defn ^I32 os2-off [^Blob b] (return (table-offset b (tag-os2))))
+(defn ^I32 vhea-off [^Blob b] (return (table-offset b (tag-vhea))))
 
 (defn ^:pub ^I32 units-per-em [^Blob b]
   (comment "The em square, in font units. 0 for a font with no `head`, which")
@@ -233,6 +236,98 @@
 
 ;; ---------------------------------------------------------------- `post`
 
+;; ------------------------------------------------- `vhea` and `vmtx`
+;;
+;; The same two tables again, turned ninety degrees. CSS Writing Modes puts
+;; text down the page as well as across it, and a vertical line's height is
+;; not its horizontal one: a font's `vhea` ascender is the distance from the
+;; baseline to the RIGHT of the glyph, and the two numbers have nothing to do
+;; with each other.
+;;
+;; MOST FONTS DO NOT HAVE THEM, and that is not an error. A Latin font has
+;; no vertical metrics because it was never meant to be set vertically, and
+;; CSS Writing Modes 4 §4.3 says what to do: `in the absence of vertical
+;; font metrics, the UA may synthesize them`. Synthesis is the caller's --
+;; it needs the em and a choice of rule, and SPEC §7 wants that choice in
+;; one named place. THIS ANSWERS ZERO AND `has-vertical` SAYS WHY, because
+;; zero from a font that has the table is a different fact from zero from a
+;; font that does not, and a caller that could not tell them apart would
+;; synthesise over a real number.
+
+(defn ^:pub ^I32 has-vertical [^Blob b]
+  (comment "1 when the font carries both `vhea` and `vmtx`. Either alone")
+  (comment "is useless: `vhea` says how many long metrics `vmtx` has and")
+  (comment "`vmtx` says nothing about itself.")
+  (if (< (vhea-off b) 0)
+    (return 0))
+  (if (< (table-offset b (tag-vmtx)) 0)
+    (return 0))
+  (return 1))
+
+(defn ^:pub ^I32 vhea-ascender [^Blob b]
+  (comment "`vertTypoAscender` -- the distance from the vertical centre")
+  (comment "line to the right edge, which is where a vertical line's")
+  (comment "`over` side is.")
+  (let [^I32 v (vhea-off b)]
+    (if (< v 0) (return 0))
+    (return (blob-i16 b (+ v 4)))))
+
+(defn ^:pub ^I32 vhea-descender [^Blob b]
+  (let [^I32 v (vhea-off b)]
+    (if (< v 0) (return 0))
+    (return (blob-i16 b (+ v 6)))))
+
+(defn ^:pub ^I32 vhea-line-gap [^Blob b]
+  (let [^I32 v (vhea-off b)]
+    (if (< v 0) (return 0))
+    (return (blob-i16 b (+ v 8)))))
+
+(defn ^:pub ^I32 advance-height-max [^Blob b]
+  (let [^I32 v (vhea-off b)]
+    (if (< v 0) (return 0))
+    (return (blob-u16 b (+ v 10)))))
+
+(defn ^:pub ^I32 num-v-metrics [^Blob b]
+  (comment "`numOfLongVerMetrics`, at the same offset in `vhea` that")
+  (comment "`numberOfHMetrics` has in `hhea` -- 34 -- because the two")
+  (comment "tables are the same shape and the specification kept them so.")
+  (let [^I32 v (vhea-off b)]
+    (if (< v 0) (return 0))
+    (return (blob-u16 b (+ v 34)))))
+
+(defn ^:pub ^I32 advance-height [^Blob b ^I32 glyph]
+  (comment "`vmtx` is two arrays and the second has no advances, exactly")
+  (comment "as `hmtx` is -- so a font whose glyphs all advance the same")
+  (comment "distance down the page stores that distance once.")
+  (let [^I32 m (table-offset b (tag-vmtx))
+        ^I32 n (num-v-metrics b)]
+    (if (< m 0) (return 0))
+    (if (<= n 0) (return 0))
+    (if (< glyph 0) (return 0))
+    (if (< glyph n)
+      (return (blob-u16 b (+ m (* glyph 4)))))
+    (return (blob-u16 b (+ m (* (- n 1) 4))))))
+
+(defn ^:pub ^I32 top-side-bearing [^Blob b ^I32 glyph]
+  (comment "And the bearing, which the tail array does carry.")
+  (let [^I32 m (table-offset b (tag-vmtx))
+        ^I32 n (num-v-metrics b)]
+    (if (< m 0) (return 0))
+    (if (<= n 0) (return 0))
+    (if (< glyph 0) (return 0))
+    (if (< glyph n)
+      (return (blob-i16 b (+ (+ m (* glyph 4)) 2))))
+    (return (blob-i16 b (+ (+ m (* n 4)) (* (- glyph n) 2))))))
+
+(defn ^:pub ^I32 vertical-line-height [^Blob b]
+  (comment "The same sum `line-height` makes of the horizontal three, and")
+  (comment "made here rather than left to the caller for the same reason:")
+  (comment "a caller that added them itself would be a second place the")
+  (comment "sign of the descender could be got wrong.")
+  (if (== (has-vertical b) 0)
+    (return 0))
+  (return (+ (- (vhea-ascender b) (vhea-descender b)) (vhea-line-gap b))))
+
 (defn ^:pub ^I32 underline-position [^Blob b]
   (let [^I32 p (table-offset b (tag-post))]
     (if (< p 0) (return 0))
@@ -351,4 +446,19 @@
     (set acc (+ (* acc 33) (advance b 76)))
     (set acc (+ (* acc 33) (left-side-bearing b 36)))
     (set acc (+ (* acc 33) (left-side-bearing b 76)))
+    (comment "And the vertical readers, which this font does not have and")
+    (comment "which therefore pin the ABSENT case rather than the present")
+    (comment "one: four arms have to agree that a missing table is zero")
+    (comment "and not whatever the byte at that offset happens to be.")
+    (comment "`bb metrics` reads the present case out of the one font")
+    (comment "that carries the tables, and says so.")
+    (set acc (+ (* acc 33) (has-vertical b)))
+    (set acc (+ (* acc 33) (vhea-ascender b)))
+    (set acc (+ (* acc 33) (vhea-descender b)))
+    (set acc (+ (* acc 33) (vhea-line-gap b)))
+    (set acc (+ (* acc 33) (advance-height-max b)))
+    (set acc (+ (* acc 33) (num-v-metrics b)))
+    (set acc (+ (* acc 33) (vertical-line-height b)))
+    (set acc (+ (* acc 33) (advance-height b 36)))
+    (set acc (+ (* acc 33) (top-side-bearing b 36)))
     (return acc)))

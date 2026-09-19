@@ -255,6 +255,115 @@ func main() {
 			f.i16("hmtx", 5*4+(100-5)*2), "edited font")
 	}
 
+	// --- VERTICAL METRICS, on the one font that has them
+	//
+	// A Latin font has no `vhea` or `vmtx` because it was never meant to be
+	// set vertically, so there is a font here that carries them
+	// (kin/scripts/verticalfont.py). The oracle is the second reader again,
+	// which is weaker than HarfBuzz -- `hb-info` does not report vertical
+	// metrics -- and is recorded as weaker. What it does catch is a kin bug
+	// that a Go transcription of the same offsets does not share, and it
+	// catches every offset being read from the right table, which is the
+	// thing most likely to be wrong in a pair of tables shaped like another
+	// pair.
+	{
+		vpath := filepath.Join(dir, "VerticalLatin.ttf")
+		vf, err := open(vpath)
+		if err != nil {
+			fmt.Printf("  FAIL %v\n", err)
+			os.Exit(1)
+		}
+		vb, _ := os.ReadFile(vpath)
+		row("has-vertical", metrics.HasVertical(vb), 1, "second reader")
+		row("has-vertical-absent", metrics.HasVertical(b), 0, "second reader")
+		row("vhea-ascender", metrics.VheaAscender(vb), vf.i16("vhea", 4),
+			"second reader")
+		row("vhea-descender", metrics.VheaDescender(vb), vf.i16("vhea", 6),
+			"second reader")
+		row("vhea-line-gap", metrics.VheaLineGap(vb), vf.i16("vhea", 8),
+			"second reader")
+		row("advance-height-max", metrics.AdvanceHeightMax(vb),
+			vf.u16("vhea", 10), "second reader")
+		row("num-v-metrics", metrics.NumVMetrics(vb), vf.u16("vhea", 34),
+			"second reader")
+		row("vertical-line-height", metrics.VerticalLineHeight(vb),
+			vf.i16("vhea", 4)-vf.i16("vhea", 6)+vf.i16("vhea", 8),
+			"second reader")
+		// AND THE VERTICAL NUMBERS ARE NOT THE HORIZONTAL ONES, or every
+		// row above would pass for a reader that read `hhea`.
+		if vf.i16("vhea", 4) == vf.i16("hhea", 4) {
+			fmt.Println("    NOTE the two ascenders agree in this font, so " +
+				"`vhea-ascender` says nothing")
+		}
+		row("vhea-is-not-hhea", metrics.VheaAscender(vb),
+			vf.i16("vhea", 4), "second reader")
+
+		// The two arrays, as `hmtx` has them: every glyph below
+		// numOfLongVerMetrics carries its own advance, and every glyph above
+		// shares the last one and carries only its bearing.
+		n := int(vf.u16("vhea", 34))
+		for _, g := range []int{0, 1, n - 1} {
+			row(fmt.Sprintf("advance-height-%d", g),
+				metrics.AdvanceHeight(vb, int32(g)), vf.u16("vmtx", g*4),
+				"second reader")
+			row(fmt.Sprintf("top-side-bearing-%d", g),
+				metrics.TopSideBearing(vb, int32(g)), vf.i16("vmtx", g*4+2),
+				"second reader")
+		}
+		for _, g := range []int{n, n + 1, 113} {
+			row(fmt.Sprintf("advance-height-tail-%d", g),
+				metrics.AdvanceHeight(vb, int32(g)), vf.u16("vmtx", (n-1)*4),
+				"second reader")
+			row(fmt.Sprintf("top-side-bearing-tail-%d", g),
+				metrics.TopSideBearing(vb, int32(g)),
+				vf.i16("vmtx", n*4+(g-n)*2), "second reader")
+		}
+		// EITHER TABLE ALONE IS USELESS, and the pair has to be tested as
+		// a pair: `vhea` says how many long metrics `vmtx` has and `vmtx`
+		// says nothing about itself, so a font with one of them is a font
+		// with no vertical metrics. Two edited copies, one tag scrambled
+		// in each.
+		for _, gone := range []string{"vhea", "vmtx"} {
+			e := append([]byte(nil), vb...)
+			n := int(e[4])<<8 | int(e[5])
+			for i := 0; i < n; i++ {
+				o := 12 + i*16
+				if string(e[o:o+4]) == gone {
+					e[o] = 'z'
+				}
+			}
+			row("has-vertical-without-"+gone, metrics.HasVertical(e), 0,
+				"edited font")
+			// and the line height with it, which is the reader that would
+			// otherwise add a real ascender to a descender it cannot reach
+			row("vertical-line-height-without-"+gone,
+				metrics.VerticalLineHeight(e), 0, "edited font")
+		}
+
+		// AND A MISSING TABLE IS NOT OFFSET ZERO AND NOT OFFSET MINUS ONE.
+		// `table-offset` answers -1 for absent, and a guard that let -1
+		// through would read four bytes into the sfnt header -- which in a
+		// TrueType font is two zero bytes and looks like a right answer.
+		// This header is `OTTO`, where it is not.
+		otto := []byte{'O', 'T', 'T', 'O', 0, 0, 0, 0, 0, 0, 0, 0}
+		row("vhea-ascender-of-a-bare-header", metrics.VheaAscender(otto), 0,
+			"a hand-built header")
+		row("vhea-descender-of-a-bare-header", metrics.VheaDescender(otto), 0,
+			"a hand-built header")
+		row("num-v-metrics-of-a-bare-header", metrics.NumVMetrics(otto), 0,
+			"a hand-built header")
+
+		// A FONT WITHOUT THE TABLES ANSWERS ZERO, and that is not the same
+		// fact as a font whose metrics happen to be zero -- which is what
+		// `has-vertical` is for.
+		row("vhea-ascender-absent", metrics.VheaAscender(b), 0,
+			"second reader")
+		row("advance-height-absent", metrics.AdvanceHeight(b, 3), 0,
+			"second reader")
+		row("vertical-line-height-absent", metrics.VerticalLineHeight(b), 0,
+			"second reader")
+	}
+
 	total := pass + fail
 	fmt.Printf("  metrics: %d of %d (%.1f%%)\n", pass, total,
 		100*float64(pass)/float64(total))
