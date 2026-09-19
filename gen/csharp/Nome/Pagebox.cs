@@ -115,7 +115,7 @@ public static class Pagebox {
         nome.Port.CellsSet(@out, second, (bo + (ospace - oshare)) - PbExtra(boxes, second));
         return 0;
     }
-    public static int PbResolve(nome.Port.Cells boxes, int avail, nome.Port.Cells @out, nome.Port.Cells scratch) {
+    internal static int PbResolveOnce(nome.Port.Cells boxes, int avail, nome.Port.Cells @out, nome.Port.Cells scratch) {
         // The used inner widths of A, B and C, written into `out`.
         // 
         // WHEN THE MIDDLE BOX IS GENERATED IT IS RESOLVED FIRST, against
@@ -186,6 +186,78 @@ public static class Pagebox {
         }
         return 0;
     }
+    internal static int PbViolates(nome.Port.Cells boxes, nome.Port.Cells used, int i, int upper) {
+        // Whether box i breaks the bound named by `upper` -- 1 for
+        // `max-width`, 0 for `min-width`. A box that is not generated
+        // has no width to bound.
+        if (PbGenerated(boxes, i) == 0) {
+            return 0;
+        }
+        if (upper == 1) {
+            int mx = PbMaxWidth(boxes, i);
+            if (mx == PbAuto()) {
+                return 0;
+            }
+            if (nome.Port.CellsAt(used, i) > mx) {
+                return 1;
+            }
+            return 0;
+        }
+        int mn = PbMinWidth(boxes, i);
+        if (mn == PbAuto()) {
+            return 0;
+        }
+        if (nome.Port.CellsAt(used, i) < mn) {
+            return 1;
+        }
+        return 0;
+    }
+    internal static int PbPin(nome.Port.Cells boxes, nome.Port.Cells used, nome.Port.Cells work, int upper) {
+        // A copy of the three rows with every violating box's `width`
+        // replaced by the bound it broke, and 1 if any was. The copy is
+        // made rather than the original edited because `boxes` is the
+        // caller's and a resolver that rewrote its input would answer
+        // differently the second time it was asked.
+        nome.Port.CellsDrop(work, 0);
+        int i = 0;
+        int any = 0;
+        while (i < 3) {
+            int @base = i * 7;
+            int bad = PbViolates(boxes, used, i, upper);
+            int f = 0;
+            while (f < 7) {
+                nome.Port.CellsPush(work, nome.Port.CellsAt(boxes, @base + f));
+                f += 1;
+            }
+            if (bad == 1) {
+                any = 1;
+                if (upper == 1) {
+                    nome.Port.CellsSet(work, @base + 1, PbMaxWidth(boxes, i));
+                } else {
+                    nome.Port.CellsSet(work, @base + 1, PbMinWidth(boxes, i));
+                }
+            }
+            i += 1;
+        }
+        return any;
+    }
+    public static int PbResolve(nome.Port.Cells boxes, int avail, nome.Port.Cells @out, nome.Port.Cells scratch, nome.Port.Cells work, nome.Port.Cells spare) {
+        // §5.3.2.3's ladder: the tentative widths, then the `max-width`
+        // pass if any box broke its ceiling, then the `min-width` pass
+        // on top of that if any broke its floor.
+        PbResolveOnce(boxes, avail, @out, scratch);
+        if (PbPin(boxes, @out, work, 1) == 1) {
+            PbResolveOnce(work, avail, @out, scratch);
+            if (PbPin(work, @out, spare, 0) == 1) {
+                PbResolveOnce(spare, avail, @out, scratch);
+            }
+            return 0;
+        }
+        if (PbPin(boxes, @out, work, 0) == 1) {
+            PbResolveOnce(work, avail, @out, scratch);
+        }
+        return 0;
+    }
     public static int PbPosition(nome.Port.Cells boxes, nome.Port.Cells used, int avail, int i) {
         // Where the box's OUTER edge starts, §5.3.2.4: A is flush with the
         // start edge, C with the end edge, and B is centred -- centred in
@@ -203,36 +275,44 @@ public static class Pagebox {
         }
         return (avail - PbOuter(boxes, 1, nome.Port.CellsAt(used, 1))) / 2;
     }
-    public static int Probe(nome.Port.Cells boxes, nome.Port.Cells @out, nome.Port.Cells scratch) {
+    public static int Probe(nome.Port.Cells boxes, nome.Port.Cells @out, nome.Port.Cells scratch, nome.Port.Cells work, nome.Port.Cells spare) {
         // Through the identity gate: one edge resolved four ways -- two
         // boxes, three boxes, a fixed middle and a middle alone -- which
         // between them reach all three branches of the distribution and
         // both halves of the centring.
         int acc = 691;
         int round = 0;
-        while (round < 4) {
+        while (round < 8) {
             nome.Port.CellsDrop(boxes, 0);
             nome.Port.CellsPush(boxes, 1);
             nome.Port.CellsPush(boxes, PbAuto());
             nome.Port.CellsPush(boxes, 100);
             nome.Port.CellsPush(boxes, 200);
             nome.Port.CellsPush(boxes, PbAuto());
-            nome.Port.CellsPush(boxes, PbAuto());
+            if (round >= 4) {
+                nome.Port.CellsPush(boxes, 150);
+            } else {
+                nome.Port.CellsPush(boxes, PbAuto());
+            }
             nome.Port.CellsPush(boxes, 10);
             nome.Port.CellsPush(boxes, 1);
-            if (round == 0) {
+            if ((round % 4) == 0) {
                 nome.Port.CellsPush(boxes, 0);
-            } else if (round == 2) {
+            } else if ((round % 4) == 2) {
                 nome.Port.CellsPush(boxes, 400);
             } else {
                 nome.Port.CellsPush(boxes, PbAuto());
             }
             nome.Port.CellsPush(boxes, 100);
             nome.Port.CellsPush(boxes, 300);
-            nome.Port.CellsPush(boxes, PbAuto());
+            if (round >= 4) {
+                nome.Port.CellsPush(boxes, 250);
+            } else {
+                nome.Port.CellsPush(boxes, PbAuto());
+            }
             nome.Port.CellsPush(boxes, PbAuto());
             nome.Port.CellsPush(boxes, 20);
-            if (round == 3) {
+            if ((round % 4) == 3) {
                 nome.Port.CellsPush(boxes, 0);
             } else {
                 nome.Port.CellsPush(boxes, 1);
@@ -243,7 +323,7 @@ public static class Pagebox {
             nome.Port.CellsPush(boxes, PbAuto());
             nome.Port.CellsPush(boxes, PbAuto());
             nome.Port.CellsPush(boxes, 30);
-            PbResolve(boxes, 1000, @out, scratch);
+            PbResolve(boxes, 1000, @out, scratch, work, spare);
             int i = 0;
             while (i < 3) {
                 acc = (acc * 31) + (nome.Port.CellsAt(@out, i) + 1);

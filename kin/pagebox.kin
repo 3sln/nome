@@ -22,7 +22,7 @@
   (:require [nome.lang :refer [I32 Cells]]
             [nome.port :refer [cells-at cells-push cells-drop cells-set]]
             [kin.lang :refer [defn return let set while if comment do
-                              + - * < > <= >= == != quot]]))
+                              + - * < > <= >= == != quot rem]]))
 
 ;; A row is SEVEN CELLS: whether the box is generated, its specified width
 ;; (-1 for `auto`), its min-content and max-content widths, its `min-width`
@@ -151,8 +151,8 @@
                  (- (+ bo (- ospace oshare)) (pb-extra boxes second)))))
     (return 0)))
 
-(defn ^:pub ^I32 pb-resolve [^Cells boxes ^I32 avail ^:mut ^Cells out
-                             ^:mut ^Cells scratch]
+(defn ^I32 pb-resolve-once [^Cells boxes ^I32 avail ^:mut ^Cells out
+                            ^:mut ^Cells scratch]
   (comment "The used inner widths of A, B and C, written into `out`.")
   (comment "")
   (comment "WHEN THE MIDDLE BOX IS GENERATED IT IS RESOLVED FIRST, against")
@@ -216,6 +216,92 @@
         (cells-set out 2 (pb-width boxes 2)))))
   (return 0))
 
+;; --------------------------------------------- `min-width` and `max-width`
+;;
+;; §5.3.2.3 is three sentences and they are a LADDER, not a clamp:
+;;
+;;   The tentative used widths are calculated (without `min-width` and
+;;   `max-width`) following the rules under Resolving auto widths.
+;;
+;;   If the tentative used width of any of the three boxes is greater than
+;;   `max-width`, the rules above are applied again, but this time using the
+;;   computed value of `max-width` as the computed value for `width`.
+;;
+;;   If the resulting width of any of the three boxes is smaller than
+;;   `min-width`, the rules above are applied again, but this time using the
+;;   value of `min-width` as the computed value for `width`.
+;;
+;; CLAMPING THE ANSWER WOULD BE A DIFFERENT ALGORITHM. The three boxes share
+;; one edge, so a box held back by its `max-width` leaves space that the
+;; other two are entitled to -- which they only get if the whole
+;; distribution is run again with that box's width FIXED. Trimming the
+;; number afterwards leaves the space nowhere.
+;;
+;; AND THE SECOND PASS FEEDS THE THIRD. `the rules above` in the third
+;; sentence includes the second, so a box pinned to its `max-width` stays
+;; pinned while the `min-width` pass runs; otherwise the two constraints
+;; would take turns and the result would depend on which ran last.
+
+(defn ^I32 pb-violates [^Cells boxes ^Cells used ^I32 i ^I32 upper]
+  (comment "Whether box i breaks the bound named by `upper` -- 1 for")
+  (comment "`max-width`, 0 for `min-width`. A box that is not generated")
+  (comment "has no width to bound.")
+  (if (== (pb-generated boxes i) 0)
+    (return 0))
+  (if (== upper 1)
+    (do (let [^I32 mx (pb-max-width boxes i)]
+          (if (== mx (pb-auto))
+            (return 0))
+          (if (> (cells-at used i) mx)
+            (return 1))
+          (return 0))))
+  (let [^I32 mn (pb-min-width boxes i)]
+    (if (== mn (pb-auto))
+      (return 0))
+    (if (< (cells-at used i) mn)
+      (return 1))
+    (return 0)))
+
+(defn ^I32 pb-pin [^Cells boxes ^Cells used ^:mut ^Cells work ^I32 upper]
+  (comment "A copy of the three rows with every violating box's `width`")
+  (comment "replaced by the bound it broke, and 1 if any was. The copy is")
+  (comment "made rather than the original edited because `boxes` is the")
+  (comment "caller's and a resolver that rewrote its input would answer")
+  (comment "differently the second time it was asked.")
+  (cells-drop work 0)
+  (let [^:mut ^I32 i 0
+        ^:mut ^I32 any 0]
+    (while (< i 3)
+      (do (let [^I32 base (* i 7)
+                ^I32 bad (pb-violates boxes used i upper)]
+            (let [^:mut ^I32 f 0]
+              (while (< f 7)
+                (do (cells-push work (cells-at boxes (+ base f)))
+                    (set f (+ f 1)))))
+            (if (== bad 1)
+              (do (set any 1)
+                  (if (== upper 1)
+                    (cells-set work (+ base 1) (pb-max-width boxes i))
+                    (cells-set work (+ base 1) (pb-min-width boxes i))))))
+          (set i (+ i 1))))
+    (return any)))
+
+(defn ^:pub ^I32 pb-resolve [^Cells boxes ^I32 avail ^:mut ^Cells out
+                             ^:mut ^Cells scratch ^:mut ^Cells work
+                             ^:mut ^Cells spare]
+  (comment "§5.3.2.3's ladder: the tentative widths, then the `max-width`")
+  (comment "pass if any box broke its ceiling, then the `min-width` pass")
+  (comment "on top of that if any broke its floor.")
+  (pb-resolve-once boxes avail out scratch)
+  (if (== (pb-pin boxes out work 1) 1)
+    (do (pb-resolve-once work avail out scratch)
+        (if (== (pb-pin work out spare 0) 1)
+          (pb-resolve-once spare avail out scratch))
+        (return 0)))
+  (if (== (pb-pin boxes out work 0) 1)
+    (pb-resolve-once work avail out scratch))
+  (return 0))
+
 (defn ^:pub ^I32 pb-position [^Cells boxes ^Cells used ^I32 avail ^I32 i]
   (comment "Where the box's OUTER edge starts, §5.3.2.4: A is flush with the")
   (comment "start edge, C with the end edge, and B is centred -- centred in")
@@ -233,39 +319,48 @@
 ;; ------------------------------------------------------------- the probe
 
 (defn ^:pub ^I32 probe [^:mut ^Cells boxes ^:mut ^Cells out
-                        ^:mut ^Cells scratch]
+                        ^:mut ^Cells scratch ^:mut ^Cells work
+                        ^:mut ^Cells spare]
   (comment "Through the identity gate: one edge resolved four ways -- two")
   (comment "boxes, three boxes, a fixed middle and a middle alone -- which")
   (comment "between them reach all three branches of the distribution and")
   (comment "both halves of the centring.")
   (let [^:mut ^I32 acc 691
         ^:mut ^I32 round 0]
-    (while (< round 4)
+    (while (< round 8)
       (do (cells-drop boxes 0)
-          ;; A: generated, auto, min 100, max 200
+          ;; A: generated, auto, min 100, max 200 -- and from round 4
+          ;; on it carries a `max-width` of 150, which its tentative
+          ;; width breaks
           (cells-push boxes 1) (cells-push boxes (pb-auto))
           (cells-push boxes 100) (cells-push boxes 200)
-          (cells-push boxes (pb-auto)) (cells-push boxes (pb-auto))
+          (cells-push boxes (pb-auto))
+          (if (>= round 4)
+            (cells-push boxes 150)
+            (cells-push boxes (pb-auto)))
           (cells-push boxes 10)
           ;; B: generated only in rounds 1 and 2, fixed in round 2
           (cells-push boxes 1)
-          (if (== round 0)
+          (if (== (rem round 4) 0)
             (cells-push boxes 0)
-            (if (== round 2)
+            (if (== (rem round 4) 2)
               (cells-push boxes 400)
               (cells-push boxes (pb-auto))))
           (cells-push boxes 100) (cells-push boxes 300)
-          (cells-push boxes (pb-auto)) (cells-push boxes (pb-auto))
+          (if (>= round 4)
+            (cells-push boxes 250)
+            (cells-push boxes (pb-auto)))
+          (cells-push boxes (pb-auto))
           (cells-push boxes 20)
           ;; C: generated except in round 3
-          (if (== round 3)
+          (if (== (rem round 4) 3)
             (cells-push boxes 0)
             (cells-push boxes 1))
           (cells-push boxes (pb-auto))
           (cells-push boxes 200) (cells-push boxes 900)
           (cells-push boxes (pb-auto)) (cells-push boxes (pb-auto))
           (cells-push boxes 30)
-          (pb-resolve boxes 1000 out scratch)
+          (pb-resolve boxes 1000 out scratch work spare)
           (let [^:mut ^I32 i 0]
             (while (< i 3)
               (do (set acc (+ (* acc 31) (+ (cells-at out i) 1)))

@@ -26,8 +26,9 @@ import (
 )
 
 type box struct {
-	generated                              bool
-	width, minContent, maxContent, extra   int32
+	generated                            bool
+	width, minContent, maxContent, extra int32
+	minWidth, maxWidth                   int32 // -1 for none
 }
 
 type caseRow struct {
@@ -76,22 +77,23 @@ func readCases(path string) ([]caseRow, error) {
 			if len(rows) == 0 {
 				return nil, fmt.Errorf("%s:%d: a box with no edge", path, n)
 			}
-			if len(f) != 6 {
+			if len(f) != 6 && len(f) != 8 {
 				return nil, fmt.Errorf("%s:%d: box wants a letter and four "+
-					"numbers", path, n)
+					"numbers, or six with min-width and max-width", path, n)
 			}
 			which := strings.Index("ABC", f[1])
 			if which < 0 {
 				return nil, fmt.Errorf("%s:%d: %q is not A, B or C", path, n, f[1])
 			}
-			var v [4]int32
-			for i := 0; i < 4; i++ {
+			v := [6]int32{0, 0, 0, 0, -1, -1}
+			for i := 0; i+2 < len(f); i++ {
 				v[i], err = num(f[i+2])
 				if err != nil {
 					return nil, fmt.Errorf("%s:%d: %v", path, n, err)
 				}
 			}
-			rows[len(rows)-1].boxes[which] = box{true, v[0], v[1], v[2], v[3]}
+			rows[len(rows)-1].boxes[which] = box{true, v[0], v[1], v[2],
+				v[3], v[4], v[5]}
 		case "->":
 			if len(rows) == 0 {
 				return nil, fmt.Errorf("%s:%d: an answer with no edge", path, n)
@@ -158,7 +160,7 @@ func two(a, c box, avail int32) (int32, int32) {
 	return ao + s - a.extra, co + (space - s) - c.extra
 }
 
-func resolve(bs [3]box, avail int32) [3]int32 {
+func resolveOnce(bs [3]box, avail int32) [3]int32 {
 	if !bs[1].generated {
 		a, c := two(bs[0], bs[2], avail)
 		return [3]int32{a, 0, c}
@@ -173,7 +175,7 @@ func resolve(bs [3]box, avail int32) [3]int32 {
 	if bs[2].extra > ex {
 		ex = bs[2].extra
 	}
-	ac := box{true, -1, mc * 2, xc * 2, ex * 2}
+	ac := box{true, -1, mc * 2, xc * 2, ex * 2, -1, -1}
 	bw, _ := two(bs[1], ac, avail)
 	rest := avail - outer(bs[1], bw)
 	half := rest / 2
@@ -185,6 +187,38 @@ func resolve(bs [3]box, avail int32) [3]int32 {
 		c = bs[2].width
 	}
 	return [3]int32{a, bw, c}
+}
+
+// resolve is §5.3.2.3 written out a second time: the tentative widths, then
+// the max-width pass, then the min-width pass on top of it.
+func resolve(bs [3]box, avail int32) [3]int32 {
+	pin := func(in [3]box, used [3]int32, upper bool) ([3]box, bool) {
+		out, any := in, false
+		for i := range in {
+			if !in[i].generated {
+				continue
+			}
+			if upper && in[i].maxWidth != -1 && used[i] > in[i].maxWidth {
+				out[i].width, any = in[i].maxWidth, true
+			}
+			if !upper && in[i].minWidth != -1 && used[i] < in[i].minWidth {
+				out[i].width, any = in[i].minWidth, true
+			}
+		}
+		return out, any
+	}
+	used := resolveOnce(bs, avail)
+	if capped, any := pin(bs, used, true); any {
+		used = resolveOnce(capped, avail)
+		if floored, any := pin(capped, used, false); any {
+			used = resolveOnce(floored, avail)
+		}
+		return used
+	}
+	if floored, any := pin(bs, used, false); any {
+		used = resolveOnce(floored, avail)
+	}
+	return used
 }
 
 func main() {
@@ -206,6 +240,7 @@ func main() {
 	}
 
 	boxes, out, scratch := port.NewCells(), port.NewCells(), port.NewCells()
+	work, spare := port.NewCells(), port.NewCells()
 	for _, row := range rows {
 		port.CellsDrop(boxes, 0)
 		for _, b := range row.boxes {
@@ -217,11 +252,16 @@ func main() {
 			port.CellsPush(boxes, b.width)
 			port.CellsPush(boxes, b.minContent)
 			port.CellsPush(boxes, b.maxContent)
-			port.CellsPush(boxes, -1)
-			port.CellsPush(boxes, -1)
+			if b.generated {
+				port.CellsPush(boxes, b.minWidth)
+				port.CellsPush(boxes, b.maxWidth)
+			} else {
+				port.CellsPush(boxes, -1)
+				port.CellsPush(boxes, -1)
+			}
 			port.CellsPush(boxes, b.extra)
 		}
-		pagebox.PbResolve(boxes, row.avail, out, scratch)
+		pagebox.PbResolve(boxes, row.avail, out, scratch, work, spare)
 		var got [3]int32
 		for i := 0; i < 3; i++ {
 			got[i] = port.CellsAt(out, int32(i))
@@ -264,14 +304,23 @@ func main() {
 		}
 		pass++
 
-		// the sum never exceeds the edge unless the content could not fit
+		// THE SUM NEVER EXCEEDS THE EDGE UNLESS IT HAD TO -- either the
+		// content could not fit, or a `min-width` pinned a box wider than
+		// the distribution would have made it. §5.3.2.3 pins first and
+		// asks no questions afterwards: `the rules above are applied
+		// again, but this time using the value of min-width as the
+		// computed value for width`, and a width is a width.
 		total := int32(0)
 		minTotal := int32(0)
+		floored := false
 		for i := int32(0); i < 3; i++ {
 			total += pagebox.PbOuter(boxes, i, port.CellsAt(out, i))
 			minTotal += pagebox.PbOuter(boxes, i, row.boxes[i].minContent)
+			if row.boxes[i].generated && row.boxes[i].minWidth != -1 {
+				floored = true
+			}
 		}
-		if total > row.avail && minTotal <= row.avail {
+		if total > row.avail && minTotal <= row.avail && !floored {
 			note(fmt.Sprintf("%s (line %d): the boxes total %d of %d and "+
 				"their min-content fits in %d", row.name, row.line, total,
 				row.avail, minTotal))
@@ -313,6 +362,46 @@ func main() {
 	for _, sh := range shown {
 		fmt.Println(sh)
 	}
+	// A BOX THAT IS NOT GENERATED IS NOT PINNED, whatever the caller left
+	// in its row. The corpus cannot say this -- a box with no `box` line
+	// has no bounds to give -- so it is asked of the arena directly: an
+	// ungenerated middle box with a max-width of 1 must change nothing.
+	{
+		lay := func(gen int32, bound int32) [3]int32 {
+			bs := port.NewCells()
+			for i := 0; i < 3; i++ {
+				g, mx := int32(1), int32(-1)
+				if i == 1 {
+					g, mx = gen, bound
+				}
+				port.CellsPush(bs, g)
+				port.CellsPush(bs, -1)
+				port.CellsPush(bs, 100)
+				port.CellsPush(bs, 400)
+				port.CellsPush(bs, -1)
+				port.CellsPush(bs, mx)
+				port.CellsPush(bs, 0)
+			}
+			o := port.NewCells()
+			pagebox.PbResolve(bs, 1000, o, port.NewCells(), port.NewCells(),
+				port.NewCells())
+			return [3]int32{port.CellsAt(o, 0), port.CellsAt(o, 1),
+				port.CellsAt(o, 2)}
+		}
+		if lay(0, 1) != lay(0, -1) {
+			note("an ungenerated box with a max-width changed the answer")
+		} else {
+			pass++
+		}
+		// and a GENERATED one with the same bound does change it, or the
+		// row above passes for a resolver that ignores max-width entirely
+		if lay(1, 1) == lay(1, -1) {
+			note("a generated box with a max-width changed nothing")
+		} else {
+			pass++
+		}
+	}
+
 	total := pass + fail
 	fmt.Printf("  pagebox: %d of %d (%.1f%%)\n", pass, total,
 		100*float64(pass)/float64(total))

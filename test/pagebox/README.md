@@ -54,6 +54,53 @@ implementation in the harness caught both:
 * a middle box between two auto sides takes 428 of 1000 and not 600. Working
   it out needs the imaginary box, and guessing does not.
 
+## `min-width` and `max-width` are a ladder, not a clamp
+
+§5.3.2.3 is three sentences:
+
+> The tentative used widths are calculated (without `min-width` and
+> `max-width`) …
+>
+> If the tentative used width of any of the three boxes is greater than
+> `max-width`, **the rules above are applied again**, but this time using the
+> computed value of `max-width` as the computed value for `width`.
+>
+> If the resulting width of any of the three boxes is smaller than
+> `min-width`, the rules above are applied again, but this time using the
+> value of `min-width` as the computed value for `width`.
+
+Trimming the answer would be a different algorithm. The three boxes share one
+edge, so a box held back by its ceiling leaves space the other two are
+entitled to — and they only get it if the whole distribution runs again with
+that box's width **fixed**. Clamping leaves the space nowhere.
+
+And the second pass feeds the third: "the rules above" in the third sentence
+includes the second, so a box pinned to its `max-width` stays pinned while the
+`min-width` pass runs. The corpus has the case that says so — A pinned at 200,
+C floored at 900 — where a `min-width` pass run against the original boxes
+would leave A `auto` and give it 100 instead.
+
+**Pinning can overflow the edge, and that is not a bug.** A box floored by its
+`min-width` is a box with a used width, and §5.3.2.4 puts A at the start and C
+at the end whatever they measure.
+
+## Four mutations that cannot be caught, and why
+
+Fourteen mutations, four surviving, all of them equivalent:
+
+* **`>` instead of `>=` at either bound.** Re-running the distribution with a
+  box pinned to the width it already had is a **fixed point** — when one of
+  two boxes is fixed the other takes exactly what is left, and what is left is
+  exactly what it had. So a box pinned at its bound comes out where it already
+  was, and the boundary is unobservable.
+* **The `auto` test on `min-width`.** "No bound" and "`auto`" are the same
+  number, `-1`, so pinning a box to "no bound" pins it to `auto`, which is the
+  width it already had.
+* **The generated test.** An ungenerated box's width never reaches the output,
+  so pinning it changes nothing that can be read.
+
+(D377.)
+
 ## Two rules about other languages, learned the hard way
 
 The Rust arm will not lend the same arena twice in one call, so

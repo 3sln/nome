@@ -4,6 +4,8 @@
 #     # a name
 #     avail <the available width>
 #     box <A|B|C> <width|auto> <min-content> <max-content> <extra>
+#     box <A|B|C> <width|auto> <min-content> <max-content> <extra> \
+#                 <min-width|auto> <max-width|auto>
 #     -> <A's width> <B's width> <C's width>
 #
 # A box that is not named is NOT GENERATED, which is not the same as one with
@@ -105,3 +107,92 @@ box A 200 100 200 0
 box B auto 100 300 0
 box C auto 100 200 0
 -> 200 428 286
+
+# ---------------------------------------------------------------------------
+# §5.3.2.3, `min-width` and `max-width`. THE RULES ARE APPLIED AGAIN rather
+# than the answer being clamped: three boxes share one edge, so a box held
+# back by its ceiling leaves space the others are entitled to, and they only
+# get it if the whole distribution runs again with that box's width fixed.
+
+# A MAX-WIDTH THAT BITES. Both boxes are auto and their max-content fits, so
+# the tentative widths are 500 and 500; A's ceiling is 200, so the rules run
+# again with A fixed at 200 and C -- still auto -- takes the other 800.
+avail 1000
+box A auto 100 400 0 auto 200
+box C auto 100 400 0
+-> 200 0 800
+
+# THE SAME, WITH A FLOOR THAT THE PINNED WIDTH CLEARS. The min-width pass
+# sees 200, which is above 100, so it changes nothing.
+avail 1000
+box A auto 100 400 0 100 200
+box C auto 100 400 0
+-> 200 0 800
+
+# A MAX-WIDTH THAT DOES NOT BITE leaves the tentative widths alone.
+avail 1000
+box A auto 100 400 0 auto 900
+box C auto 100 400 0
+-> 500 0 500
+
+# A MIN-WIDTH THAT BITES. A is fixed at 800 so C's tentative width is 200,
+# below its floor of 300; the rules run again with C fixed at 300, and the
+# two now overflow the edge, which §5.3.2.3 does not prevent.
+avail 1000
+box A 800 100 400 0
+box C auto 50 100 0 300 auto
+-> 800 0 300
+
+# THE SECOND PASS FEEDS THE THIRD, which is the whole of the ladder. A's
+# ceiling pins it at 200 and C then takes 800; C's floor of 900 pins C too,
+# and A STAYS PINNED while that happens. A min-width pass run against the
+# original boxes instead would leave A auto and give it 100.
+avail 1000
+box A auto 100 400 0 auto 200
+box C auto 100 400 0 900 auto
+-> 200 0 900
+
+# A FLOOR WITH MARGINS. The tentative widths are 290 each; A's floor of 400
+# pins it, and C -- auto, with ten units of margin either side of the pinned
+# box -- takes what is left of 600.
+avail 600
+box A auto 50 100 10 400 auto
+box C auto 50 100 10
+-> 400 0 180
+
+# THREE BOXES, AND THE CEILING IS ON THE MIDDLE ONE. B is resolved against
+# the imaginary box first and comes out at 428, above its ceiling of 150; the
+# rules run again with B fixed, and A and C halve what is left.
+avail 1000
+box A auto 100 200 0
+box B auto 100 300 0 auto 150
+box C auto 100 200 0
+-> 425 150 425
+
+# THREE BOXES, AND THE FLOOR IS ON A SIDE ONE. Pinning A does NOT move B,
+# because the imaginary box B is measured against is built from A's and C's
+# min- and max-CONTENT and not from their widths -- so B is 428 either way
+# and only the halving changes.
+avail 1000
+box A auto 100 200 0 450 auto
+box B auto 100 300 0
+box C auto 100 200 0
+-> 450 428 286
+
+# TWO CEILINGS IN ONE PASS. Both boxes break their max-width, so both are
+# pinned before the rules run again -- a pass that pinned only the first
+# would leave C auto and give it the 800 that A gave up.
+avail 1000
+box A auto 100 400 0 auto 200
+box C auto 100 400 0 auto 300
+-> 200 0 300
+
+# A NEGATIVE USED WIDTH IS STILL A USED WIDTH. A is fixed wider than the
+# edge, so C's share of what is left is below zero; `auto` is spelled -1 in
+# a row, and a floor test that did not ask whether there IS a floor would
+# find -100 below it and pin C to minus one.
+avail 100
+box A 200 50 100 0
+box C auto 50 100 0
+-> 200 0 -100
+

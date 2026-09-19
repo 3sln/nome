@@ -129,7 +129,7 @@ func pbTwo(boxes *port.Cells, first int32, second int32, avail int32, out *port.
 	return 0
 }
 
-func PbResolve(boxes *port.Cells, avail int32, out *port.Cells, scratch *port.Cells) int32 {
+func pbResolveOnce(boxes *port.Cells, avail int32, out *port.Cells, scratch *port.Cells) int32 {
 	// The used inner widths of A, B and C, written into `out`.
 	//
 	// WHEN THE MIDDLE BOX IS GENERATED IT IS RESOLVED FIRST, against
@@ -201,6 +201,81 @@ func PbResolve(boxes *port.Cells, avail int32, out *port.Cells, scratch *port.Ce
 	return 0
 }
 
+func pbViolates(boxes *port.Cells, used *port.Cells, i int32, upper int32) int32 {
+	// Whether box i breaks the bound named by `upper` -- 1 for
+	// `max-width`, 0 for `min-width`. A box that is not generated
+	// has no width to bound.
+	if PbGenerated(boxes, i) == 0 {
+		return 0
+	}
+	if upper == 1 {
+		var mx int32 = PbMaxWidth(boxes, i)
+		if mx == PbAuto() {
+			return 0
+		}
+		if port.CellsAt(used, i) > mx {
+			return 1
+		}
+		return 0
+	}
+	var mn int32 = PbMinWidth(boxes, i)
+	if mn == PbAuto() {
+		return 0
+	}
+	if port.CellsAt(used, i) < mn {
+		return 1
+	}
+	return 0
+}
+
+func pbPin(boxes *port.Cells, used *port.Cells, work *port.Cells, upper int32) int32 {
+	// A copy of the three rows with every violating box's `width`
+	// replaced by the bound it broke, and 1 if any was. The copy is
+	// made rather than the original edited because `boxes` is the
+	// caller's and a resolver that rewrote its input would answer
+	// differently the second time it was asked.
+	port.CellsDrop(work, 0)
+	var i int32 = 0
+	var any int32 = 0
+	for i < 3 {
+		var base int32 = i * 7
+		var bad int32 = pbViolates(boxes, used, i, upper)
+		var f int32 = 0
+		for f < 7 {
+			port.CellsPush(work, port.CellsAt(boxes, base+f))
+			f += 1
+		}
+		if bad == 1 {
+			any = 1
+			if upper == 1 {
+				port.CellsSet(work, base+1, PbMaxWidth(boxes, i))
+			} else {
+				port.CellsSet(work, base+1, PbMinWidth(boxes, i))
+			}
+		}
+		i += 1
+	}
+	return any
+}
+
+func PbResolve(boxes *port.Cells, avail int32, out *port.Cells, scratch *port.Cells, work *port.Cells, spare *port.Cells) int32 {
+	// §5.3.2.3's ladder: the tentative widths, then the `max-width`
+	// pass if any box broke its ceiling, then the `min-width` pass
+	// on top of that if any broke its floor.
+	pbResolveOnce(boxes, avail, out, scratch)
+	if pbPin(boxes, out, work, 1) == 1 {
+		pbResolveOnce(work, avail, out, scratch)
+		if pbPin(work, out, spare, 0) == 1 {
+			pbResolveOnce(spare, avail, out, scratch)
+		}
+		return 0
+	}
+	if pbPin(boxes, out, work, 0) == 1 {
+		pbResolveOnce(work, avail, out, scratch)
+	}
+	return 0
+}
+
 func PbPosition(boxes *port.Cells, used *port.Cells, avail int32, i int32) int32 {
 	// Where the box's OUTER edge starts, §5.3.2.4: A is flush with the
 	// start edge, C with the end edge, and B is centred -- centred in
@@ -219,36 +294,44 @@ func PbPosition(boxes *port.Cells, used *port.Cells, avail int32, i int32) int32
 	return (avail - PbOuter(boxes, 1, port.CellsAt(used, 1))) / 2
 }
 
-func Probe(boxes *port.Cells, out *port.Cells, scratch *port.Cells) int32 {
+func Probe(boxes *port.Cells, out *port.Cells, scratch *port.Cells, work *port.Cells, spare *port.Cells) int32 {
 	// Through the identity gate: one edge resolved four ways -- two
 	// boxes, three boxes, a fixed middle and a middle alone -- which
 	// between them reach all three branches of the distribution and
 	// both halves of the centring.
 	var acc int32 = 691
 	var round int32 = 0
-	for round < 4 {
+	for round < 8 {
 		port.CellsDrop(boxes, 0)
 		port.CellsPush(boxes, 1)
 		port.CellsPush(boxes, PbAuto())
 		port.CellsPush(boxes, 100)
 		port.CellsPush(boxes, 200)
 		port.CellsPush(boxes, PbAuto())
-		port.CellsPush(boxes, PbAuto())
+		if round >= 4 {
+			port.CellsPush(boxes, 150)
+		} else {
+			port.CellsPush(boxes, PbAuto())
+		}
 		port.CellsPush(boxes, 10)
 		port.CellsPush(boxes, 1)
-		if round == 0 {
+		if (round % 4) == 0 {
 			port.CellsPush(boxes, 0)
-		} else if round == 2 {
+		} else if (round % 4) == 2 {
 			port.CellsPush(boxes, 400)
 		} else {
 			port.CellsPush(boxes, PbAuto())
 		}
 		port.CellsPush(boxes, 100)
 		port.CellsPush(boxes, 300)
-		port.CellsPush(boxes, PbAuto())
+		if round >= 4 {
+			port.CellsPush(boxes, 250)
+		} else {
+			port.CellsPush(boxes, PbAuto())
+		}
 		port.CellsPush(boxes, PbAuto())
 		port.CellsPush(boxes, 20)
-		if round == 3 {
+		if (round % 4) == 3 {
 			port.CellsPush(boxes, 0)
 		} else {
 			port.CellsPush(boxes, 1)
@@ -259,7 +342,7 @@ func Probe(boxes *port.Cells, out *port.Cells, scratch *port.Cells) int32 {
 		port.CellsPush(boxes, PbAuto())
 		port.CellsPush(boxes, PbAuto())
 		port.CellsPush(boxes, 30)
-		PbResolve(boxes, 1000, out, scratch)
+		PbResolve(boxes, 1000, out, scratch, work, spare)
 		var i int32 = 0
 		for i < 3 {
 			acc = (acc * 31) + (port.CellsAt(out, i) + 1)

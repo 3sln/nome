@@ -112,7 +112,7 @@ pub(crate) fn pb_two(boxes: &mut crate::port::Cells, first: i32, second: i32, av
     crate::port::cells_set(out, second, (bo + (ospace - oshare)) - pb_extra(boxes, second));
     return 0;
 }
-pub fn pb_resolve(boxes: &mut crate::port::Cells, avail: i32, mut out: &mut crate::port::Cells, mut scratch: &mut crate::port::Cells) -> i32 {
+pub(crate) fn pb_resolve_once(boxes: &mut crate::port::Cells, avail: i32, mut out: &mut crate::port::Cells, mut scratch: &mut crate::port::Cells) -> i32 {
     // The used inner widths of A, B and C, written into `out`.
     // 
     // WHEN THE MIDDLE BOX IS GENERATED IT IS RESOLVED FIRST, against
@@ -183,6 +183,78 @@ pub fn pb_resolve(boxes: &mut crate::port::Cells, avail: i32, mut out: &mut crat
     }
     return 0;
 }
+pub(crate) fn pb_violates(boxes: &mut crate::port::Cells, used: &mut crate::port::Cells, i: i32, upper: i32) -> i32 {
+    // Whether box i breaks the bound named by `upper` -- 1 for
+    // `max-width`, 0 for `min-width`. A box that is not generated
+    // has no width to bound.
+    if pb_generated(boxes, i) == 0 {
+        return 0;
+    }
+    if upper == 1 {
+        let mx: i32 = pb_max_width(boxes, i);
+        if mx == pb_auto() {
+            return 0;
+        }
+        if crate::port::cells_at(used, i) > mx {
+            return 1;
+        }
+        return 0;
+    }
+    let mn: i32 = pb_min_width(boxes, i);
+    if mn == pb_auto() {
+        return 0;
+    }
+    if crate::port::cells_at(used, i) < mn {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn pb_pin(boxes: &mut crate::port::Cells, used: &mut crate::port::Cells, mut work: &mut crate::port::Cells, upper: i32) -> i32 {
+    // A copy of the three rows with every violating box's `width`
+    // replaced by the bound it broke, and 1 if any was. The copy is
+    // made rather than the original edited because `boxes` is the
+    // caller's and a resolver that rewrote its input would answer
+    // differently the second time it was asked.
+    crate::port::cells_drop(work, 0);
+    let mut i: i32 = 0;
+    let mut any: i32 = 0;
+    while i < 3 {
+        let base: i32 = i * 7;
+        let bad: i32 = pb_violates(boxes, used, i, upper);
+        let mut f: i32 = 0;
+        while f < 7 {
+            crate::port::cells_push(work, crate::port::cells_at(boxes, base + f));
+            f += 1;
+        }
+        if bad == 1 {
+            any = 1;
+            if upper == 1 {
+                crate::port::cells_set(work, base + 1, pb_max_width(boxes, i));
+            } else {
+                crate::port::cells_set(work, base + 1, pb_min_width(boxes, i));
+            }
+        }
+        i += 1;
+    }
+    return any;
+}
+pub fn pb_resolve(boxes: &mut crate::port::Cells, avail: i32, mut out: &mut crate::port::Cells, mut scratch: &mut crate::port::Cells, mut work: &mut crate::port::Cells, mut spare: &mut crate::port::Cells) -> i32 {
+    // §5.3.2.3's ladder: the tentative widths, then the `max-width`
+    // pass if any box broke its ceiling, then the `min-width` pass
+    // on top of that if any broke its floor.
+    pb_resolve_once(boxes, avail, out, scratch);
+    if pb_pin(boxes, out, work, 1) == 1 {
+        pb_resolve_once(work, avail, out, scratch);
+        if pb_pin(work, out, spare, 0) == 1 {
+            pb_resolve_once(spare, avail, out, scratch);
+        }
+        return 0;
+    }
+    if pb_pin(boxes, out, work, 0) == 1 {
+        pb_resolve_once(work, avail, out, scratch);
+    }
+    return 0;
+}
 pub fn pb_position(boxes: &mut crate::port::Cells, used: &mut crate::port::Cells, avail: i32, i: i32) -> i32 {
     // Where the box's OUTER edge starts, §5.3.2.4: A is flush with the
     // start edge, C with the end edge, and B is centred -- centred in
@@ -200,36 +272,44 @@ pub fn pb_position(boxes: &mut crate::port::Cells, used: &mut crate::port::Cells
     }
     return (avail - pb_outer(boxes, 1, crate::port::cells_at(used, 1))) / 2;
 }
-pub fn probe(mut boxes: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut scratch: &mut crate::port::Cells) -> i32 {
+pub fn probe(mut boxes: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut scratch: &mut crate::port::Cells, mut work: &mut crate::port::Cells, mut spare: &mut crate::port::Cells) -> i32 {
     // Through the identity gate: one edge resolved four ways -- two
     // boxes, three boxes, a fixed middle and a middle alone -- which
     // between them reach all three branches of the distribution and
     // both halves of the centring.
     let mut acc: i32 = 691;
     let mut round: i32 = 0;
-    while round < 4 {
+    while round < 8 {
         crate::port::cells_drop(boxes, 0);
         crate::port::cells_push(boxes, 1);
         crate::port::cells_push(boxes, pb_auto());
         crate::port::cells_push(boxes, 100);
         crate::port::cells_push(boxes, 200);
         crate::port::cells_push(boxes, pb_auto());
-        crate::port::cells_push(boxes, pb_auto());
+        if round >= 4 {
+            crate::port::cells_push(boxes, 150);
+        } else {
+            crate::port::cells_push(boxes, pb_auto());
+        }
         crate::port::cells_push(boxes, 10);
         crate::port::cells_push(boxes, 1);
-        if round == 0 {
+        if (round % 4) == 0 {
             crate::port::cells_push(boxes, 0);
-        } else if round == 2 {
+        } else if (round % 4) == 2 {
             crate::port::cells_push(boxes, 400);
         } else {
             crate::port::cells_push(boxes, pb_auto());
         }
         crate::port::cells_push(boxes, 100);
         crate::port::cells_push(boxes, 300);
-        crate::port::cells_push(boxes, pb_auto());
+        if round >= 4 {
+            crate::port::cells_push(boxes, 250);
+        } else {
+            crate::port::cells_push(boxes, pb_auto());
+        }
         crate::port::cells_push(boxes, pb_auto());
         crate::port::cells_push(boxes, 20);
-        if round == 3 {
+        if (round % 4) == 3 {
             crate::port::cells_push(boxes, 0);
         } else {
             crate::port::cells_push(boxes, 1);
@@ -240,7 +320,7 @@ pub fn probe(mut boxes: &mut crate::port::Cells, mut out: &mut crate::port::Cell
         crate::port::cells_push(boxes, pb_auto());
         crate::port::cells_push(boxes, pb_auto());
         crate::port::cells_push(boxes, 30);
-        pb_resolve(boxes, 1000, out, scratch);
+        pb_resolve(boxes, 1000, out, scratch, work, spare);
         let mut i: i32 = 0;
         while i < 3 {
             acc = (acc * 31) + (crate::port::cells_at(out, i) + 1);
