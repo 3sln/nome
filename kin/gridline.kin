@@ -1,0 +1,447 @@
+;; P4.2: turning a `<grid-line>` into a line number.
+;;
+;; css-grid-2 §8.3 and §8.3.1, vendored at `test/grid/css-grid-2.html`.
+;; `nome.gridplace` places items at line numbers; this is what produces the
+;; numbers, and it runs first.
+;;
+;; THE NAMES ARE NOT THIS MODULE'S BUSINESS AND THE COUNTING IS. Turning
+;; `grid-row-start: foo` into a search for a line called `foo-start` is
+;; string work and belongs to the cascade, which hands both identifiers in
+;; already interned. What is left is arithmetic over a table of named
+;; lines, and it is where the surprises are:
+;;
+;;   - A NEGATIVE INTEGER COUNTS FROM THE END EDGE OF THE EXPLICIT GRID, so
+;;     it needs the explicit grid's bounds and not a count of anything. Line
+;;     -1 is the last explicit line however many implicit tracks exist.
+;;   - `IF NOT ENOUGH LINES WITH THAT NAME EXIST, ALL IMPLICIT GRID LINES
+;;     ARE ASSUMED TO HAVE THAT NAME`, so a search never fails. It runs off
+;;     the end of the explicit grid into lines that do not exist yet, and
+;;     the answer can be zero or negative.
+;;   - AND A SPAN SEARCHES IN A DIRECTION, so the implicit lines it may
+;;     reach are only the ones on that side. The specification spends a
+;;     worked example on exactly this: an item spanning startward to a name
+;;     that does not exist lands on line 0 and not on line 3, because line 3
+;;     is on the endward side.
+(ns nome.gridline
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.port :refer [cells-len cells-at cells-push cells-drop]]
+            [kin.lang :refer [defn return let set while if comment do
+                              + - * < > <= >= == != quot]]))
+
+;; The four shapes a `<grid-line>` can take once the cascade has parsed it.
+(defn ^:pub ^I32 gl-auto [] (return 0))
+(defn ^:pub ^I32 gl-line [] (return 1))
+(defn ^:pub ^I32 gl-span [] (return 2))
+
+(defn ^:pub ^I32 gl-ident []
+  (comment "A bare `<custom-ident>`, which is the one shape that looks")
+  (comment "somewhere else first: `if there is a grid line whose line name")
+  (comment "is <custom-ident>-start (for grid-*-start) / <custom-ident>-end")
+  (comment "(for grid-*-end), contributes the FIRST SUCH LINE`. Otherwise")
+  (comment "`treat this as if the integer 1 had been specified along with")
+  (comment "the <custom-ident>`.")
+  (return 3))
+
+(defn ^:pub ^I32 gl-unnamed []
+  (comment "The name id meaning `no <custom-ident> was given`. The cascade")
+  (comment "interns names from one.")
+  (return 0))
+
+;; A named line is TWO CELLS, a name id and a line number, and the table is
+;; in ascending line order. A name can be on many lines and a line can carry
+;; many names, so neither column is a key.
+;;
+;; EVERY NAMED LINE LIES WITHIN THE EXPLICIT GRID, between line 1 and line
+;; `tracks + 1`. That is not a convenience: names come from the track list
+;; and from `grid-template-areas`, both of which DEFINE the explicit grid, so
+;; a name outside it does not arise. The rule about running out of named
+;; lines depends on it -- the continuation past the end is the implicit
+;; lines, and if a named line were already out there the sequence would
+;; double back on itself. The gate asserts it of every grid it builds.
+
+(defn ^:pub ^I32 gl-lines [^Cells lines]
+  (return (quot (cells-len lines) 2)))
+
+(defn ^:pub ^I32 gl-name-of [^Cells lines ^I32 i]
+  (return (cells-at lines (* i 2))))
+
+(defn ^:pub ^I32 gl-line-of [^Cells lines ^I32 i]
+  (return (cells-at lines (+ (* i 2) 1))))
+
+;; A placement value is FOUR CELLS: its shape, its integer, the name it
+;; counts by, and -- for a bare `<custom-ident>` -- the id the cascade made
+;; by appending `-start` or `-end` to it. The pair of them is eight.
+
+(defn ^:pub ^I32 gl-kind [^Cells vals ^I32 side]
+  (return (cells-at vals (* side 4))))
+
+(defn ^:pub ^I32 gl-int [^Cells vals ^I32 side]
+  (return (cells-at vals (+ (* side 4) 1))))
+
+(defn ^:pub ^I32 gl-name [^Cells vals ^I32 side]
+  (return (cells-at vals (+ (* side 4) 2))))
+
+(defn ^:pub ^I32 gl-area [^Cells vals ^I32 side]
+  (return (cells-at vals (+ (* side 4) 3))))
+
+(defn ^:pub ^I32 gl-explicit-end [^I32 tracks]
+  (comment "The last line of the explicit grid. A grid of n tracks has n+1")
+  (comment "lines, numbered from one, and this is the edge every negative")
+  (comment "integer counts back from.")
+  (return (+ tracks 1)))
+
+(defn ^:pub ^I32 gl-named-count [^Cells lines ^I32 name]
+  (let [^I32 n (gl-lines lines)
+        ^:mut ^I32 seen 0
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (if (== (gl-name-of lines i) name)
+            (set seen (+ seen 1)))
+          (set i (+ i 1))))
+    (return seen)))
+
+(defn ^:pub ^I32 gl-named-nth [^Cells lines ^I32 tracks ^I32 name ^I32 nth]
+  (comment "The `nth` line called `name`, counting forward from the start")
+  (comment "edge when `nth` is positive and backward from the END EDGE OF")
+  (comment "THE EXPLICIT GRID when it is negative.")
+  (comment "")
+  (comment "`IF NOT ENOUGH LINES WITH THAT NAME EXIST, ALL IMPLICIT GRID")
+  (comment "LINES ARE ASSUMED TO HAVE THAT NAME FOR THE PURPOSE OF FINDING")
+  (comment "THIS POSITION.` So the sequence of lines called `foo` does not")
+  (comment "stop at the last one: it continues past the explicit end into")
+  (comment "the implicit lines, and backwards past the start into lines")
+  (comment "numbered zero and below. The search cannot fail, which is why")
+  (comment "nothing here returns a sentinel.")
+  (let [^I32 have (gl-named-count lines name)
+        ^I32 edge (gl-explicit-end tracks)]
+    (if (> nth 0)
+      (do (if (> nth have)
+            (return (+ edge (- nth have))))
+          (let [^I32 n (gl-lines lines)
+                ^:mut ^I32 seen 0
+                ^:mut ^I32 i 0]
+            (while (< i n)
+              (do (if (== (gl-name-of lines i) name)
+                    (do (set seen (+ seen 1))
+                        (if (== seen nth)
+                          (return (gl-line-of lines i)))))
+                  (set i (+ i 1))))
+            (return edge))))
+    (let [^I32 back (- 0 nth)]
+      (if (> back have)
+        (return (- 1 (- back have))))
+      (let [^I32 m (gl-lines lines)
+            ^:mut ^I32 tally 0
+            ^:mut ^I32 k (- m 1)]
+        (while (>= k 0)
+          (do (if (== (gl-name-of lines k) name)
+                (do (set tally (+ tally 1))
+                    (if (== tally back)
+                      (return (gl-line-of lines k)))))
+              (set k (- k 1))))
+        (return 1)))))
+
+(defn ^:pub ^I32 gl-definite [^Cells lines ^I32 tracks ^Cells vals
+                              ^I32 side]
+  (comment "The line a `<custom-ident>` or an `<integer> && <custom-ident>?`")
+  (comment "contributes. Spans and `auto` do not come here.")
+  (let [^I32 kind (gl-kind vals side)
+        ^I32 name (gl-name vals side)]
+    (if (== kind (gl-ident))
+      (do (comment "`FIRST ATTEMPT TO MATCH THE GRID AREA'S EDGE`: the")
+          (comment "area's line wins over counting by the bare name, and")
+          (comment "it is the FIRST such line rather than any other.")
+          (let [^I32 area (gl-area vals side)]
+            (if (> (gl-named-count lines area) 0)
+              (return (gl-named-nth lines tracks area 1)))
+            (comment "`OTHERWISE, TREAT THIS AS IF THE INTEGER 1 HAD BEEN")
+            (comment "SPECIFIED ALONG WITH THE <custom-ident>.`")
+            (return (gl-named-nth lines tracks name 1)))))
+    (if (== name (gl-unnamed))
+      (do (let [^I32 want (gl-int vals side)]
+            (if (> want 0)
+              (return want))
+            (comment "`IT INSTEAD COUNTS IN REVERSE, STARTING FROM THE END")
+            (comment "EDGE OF THE EXPLICIT GRID`, so -1 is that edge and")
+            (comment "not the last line of a grid that grew implicitly.")
+            (return (+ (+ tracks 2) want)))))
+    (return (gl-named-nth lines tracks name (gl-int vals side)))))
+
+(defn ^:pub ^I32 gl-span-to [^Cells lines ^I32 tracks ^I32 name ^I32 howfar
+                             ^I32 from ^I32 way]
+  (comment "Where a span lands: `the corresponding edge of the grid item's")
+  (comment "grid area is N LINES FROM ITS OPPOSITE EDGE in the")
+  (comment "corresponding direction`. `way` is 1 endward and -1 startward.")
+  (comment "")
+  (comment "Unnamed, that is arithmetic. Named, `ONLY LINES WITH THAT NAME")
+  (comment "ARE COUNTED` -- strictly beyond `from`, in the direction of")
+  (comment "travel -- and when there are not enough, `ALL IMPLICIT GRID")
+  (comment "LINES ON THE SIDE OF THE EXPLICIT GRID CORRESPONDING TO THE")
+  (comment "SEARCH DIRECTION are assumed to have that name`.")
+  (comment "")
+  (comment "THE SIDE IS THE POINT, and the specification spends a worked")
+  (comment "example on it: one track, lines 1 and 2, an item ending at")
+  (comment "line 4 and starting at `span foo` with no `foo` anywhere.")
+  (comment "`Line 3 is not a candidate, BECAUSE IT'S ON THE ENDWARD SIDE")
+  (comment "of the explicit grid, while the grid-column-start span forces")
+  (comment "it to search startward.` The answer is line 0.")
+  (if (== name (gl-unnamed))
+    (return (+ from (* howfar way))))
+  (let [^I32 n (gl-lines lines)
+        ^:mut ^I32 found 0
+        ^:mut ^I32 j 0]
+    (if (> way 0)
+      (do (while (< j n)
+            (do (if (== (gl-name-of lines j) name)
+                  (if (> (gl-line-of lines j) from)
+                    (do (set found (+ found 1))
+                        (if (== found howfar)
+                          (return (gl-line-of lines j))))))
+                (set j (+ j 1))))
+          (comment "Out of named lines, so the implicit ones endward of")
+          (comment "the explicit grid supply the rest -- never a line the")
+          (comment "search has already passed.")
+          (let [^:mut ^I32 next (+ tracks 2)]
+            (if (<= next from)
+              (set next (+ from 1)))
+            (return (+ next (- (- howfar found) 1))))))
+    (set j (- n 1))
+    (while (>= j 0)
+      (do (if (== (gl-name-of lines j) name)
+            (if (< (gl-line-of lines j) from)
+              (do (set found (+ found 1))
+                  (if (== found howfar)
+                    (return (gl-line-of lines j))))))
+          (set j (- j 1))))
+    (let [^:mut ^I32 prev 0]
+      (if (>= prev from)
+        (set prev (- from 1)))
+      (return (- prev (- (- howfar found) 1))))))
+
+(defn ^:pub ^I32 gl-both-spans [^Cells vals]
+  (comment "§8.3.1: `IF THE PLACEMENT CONTAINS TWO SPANS, REMOVE THE ONE")
+  (comment "CONTRIBUTED BY THE END grid-placement property.` So the end")
+  (comment "becomes `auto` and the item is auto-placed with the start's")
+  (comment "span.")
+  (if (== (gl-kind vals 0) (gl-span))
+    (if (== (gl-kind vals 1) (gl-span))
+      (return 1)))
+  (return 0))
+
+(defn ^:pub ^I32 gl-placed [^Cells lines ^I32 tracks ^Cells vals]
+  (comment "Whether both edges are known, or the item must be")
+  (comment "auto-placed. A definite line on either side settles it, since")
+  (comment "an `auto` opposite a line is a span of one.")
+  (let [^I32 a (gl-kind vals 0)
+        ^I32 b (gl-kind vals 1)]
+    (if (== a (gl-line))
+      (return 1))
+    (if (== a (gl-ident))
+      (return 1))
+    (if (== b (gl-line))
+      (return 1))
+    (if (== b (gl-ident))
+      (return 1))
+    (return 0)))
+
+(defn ^:pub ^I32 gl-start [^Cells lines ^I32 tracks ^Cells vals]
+  (comment "The start line of a placed item. Meaningless when")
+  (comment "`gl-placed` says nothing is placed.")
+  (let [^I32 a (gl-kind vals 0)]
+    (if (== a (gl-span))
+      (do (comment "A span from a known end, searching startward. The")
+          (comment "opposite edge is read into a local first: Rust will")
+          (comment "not lend the arena twice in one call.")
+          (let [^I32 opposite (gl-definite lines tracks vals 1)]
+            (return (gl-span-to lines tracks (gl-name vals 0)
+                                (gl-int vals 0) opposite -1)))))
+    (if (== a (gl-auto))
+      (do (comment "An `auto` start opposite a known end is a span of one")
+          (comment "back from it.")
+          (return (- (gl-definite lines tracks vals 1) 1))))
+    (let [^I32 here (gl-definite lines tracks vals 0)
+          ^I32 b (gl-kind vals 1)]
+      (if (!= b (gl-span))
+        (if (!= b (gl-auto))
+          (do (comment "§8.3.1: `IF THE PLACEMENT FOR A GRID ITEM CONTAINS")
+              (comment "TWO LINES, AND THE START LINE IS FURTHER END-WARD")
+              (comment "THAN THE END LINE, SWAP THE TWO LINES.`")
+              (let [^I32 there (gl-definite lines tracks vals 1)]
+                (if (> here there)
+                  (return there))))))
+      (return here))))
+
+(defn ^:pub ^I32 gl-end [^Cells lines ^I32 tracks ^Cells vals]
+  (comment "And the end line, which is where §8.3.1's other two rules")
+  (comment "land: equal lines lose the end one, and it becomes a span of")
+  (comment "one, so `grid-column: 8 / 8` is the specification's own")
+  (comment "`Error: line 8 to line 9`.")
+  (let [^I32 b (gl-kind vals 1)
+        ^I32 begin (gl-start lines tracks vals)]
+    (comment "Two spans never reach here: `gl-placed` says nothing is")
+    (comment "placed, because the end's span was removed and the start's")
+    (comment "has no opposite edge to count from.")
+    (if (== b (gl-span))
+      (return (gl-span-to lines tracks (gl-name vals 1)
+                          (gl-int vals 1) begin 1)))
+    (if (== b (gl-auto))
+      (return (+ begin 1)))
+    (let [^I32 stop (gl-definite lines tracks vals 1)]
+      (if (> stop begin)
+        (return stop))
+      (comment "Either the two lines were equal, or they were the wrong")
+      (comment "way round and `gl-start` took the smaller. A SWAP KEEPS")
+      (comment "BOTH LINES and only exchanges them, so the end is the")
+      (comment "larger of the pair -- while EQUAL LINES LOSE THE END ONE")
+      (comment "and it becomes a span of one, which is the specification's")
+      (comment "own `grid-column: 8 / 8` giving `line 8 to line 9`.")
+      (let [^I32 a (gl-kind vals 0)]
+        (if (!= a (gl-span))
+          (if (!= a (gl-auto))
+            (do (let [^I32 other (gl-definite lines tracks vals 0)]
+                  (if (> other begin)
+                    (return other))))))
+        (return (+ begin 1))))))
+
+(defn ^:pub ^I32 gl-span-size [^Cells lines ^I32 tracks ^Cells vals]
+  (comment "How many tracks the item covers. For a placed item that is")
+  (comment "the distance between its lines; for an auto-placed one it is")
+  (comment "the span it carries -- and §8.3.1's last rule applies there:")
+  (comment "`IF THE PLACEMENT CONTAINS ONLY A SPAN FOR A NAMED LINE,")
+  (comment "REPLACE IT WITH A SPAN OF 1`, because an auto-placed item has")
+  (comment "no opposite edge to count that name from.")
+  (if (== (gl-placed lines tracks vals) 1)
+    (return (- (gl-end lines tracks vals)
+               (gl-start lines tracks vals))))
+  (let [^I32 a (gl-kind vals 0)]
+    (if (== a (gl-span))
+      (do (if (!= (gl-name vals 0) (gl-unnamed))
+            (return 1))
+          (return (gl-int vals 0))))
+    (if (== (gl-kind vals 1) (gl-span))
+      (do (if (!= (gl-name vals 1) (gl-unnamed))
+            (return 1))
+          (return (gl-int vals 1))))
+    (return 1)))
+
+;; ------------------------------------------- scaffolding for the probe
+;;
+;; Eight `<grid-line>` shapes, so the identity gate can ask for every pair
+;; of them without eight literals in eight places. Nothing but the probe
+;; uses these.
+
+(defn ^:pub ^I32 gl-shape-kind [^I32 k]
+  (if (== k 0) (return (gl-auto)))
+  (if (== k 5) (return (gl-span)))
+  (if (== k 6) (return (gl-span)))
+  (if (== k 7) (return (gl-ident)))
+  (return (gl-line)))
+
+(defn ^:pub ^I32 gl-shape-int [^I32 k]
+  (if (== k 1) (return 2))
+  (if (== k 2) (return -1))
+  (if (== k 3) (return 2))
+  (if (== k 4) (return -2))
+  (if (== k 6) (return 2))
+  (return 1))
+
+(defn ^:pub ^I32 gl-shape-name [^I32 k]
+  (if (== k 3) (return 2))
+  (if (== k 4) (return 3))
+  (if (== k 6) (return 2))
+  (if (== k 7) (return 3))
+  (return (gl-unnamed)))
+
+(defn ^:pub ^I32 gl-shape-area [^I32 k ^I32 side]
+  (comment "Only the bare identifier has an area name, and the two sides")
+  (comment "get different ones on purpose: the start's exists and the")
+  (comment "end's does not, so both halves of `first attempt to match the")
+  (comment "grid area's edge ... otherwise` are in the fold.")
+  (if (!= k 7)
+    (return (gl-unnamed)))
+  (if (== side 0)
+    (return 2))
+  (return 99))
+
+;; ------------------------------------------------------------- the probe
+
+(defn ^:pub ^I32 probe [^:mut ^Cells lines ^:mut ^Cells vals]
+  (comment "Through the identity gate: an eight-track grid whose lines")
+  (comment "carry three repeating names, asked for every shape a")
+  (comment "`<grid-line>` can take on either side -- lines and names")
+  (comment "counted forwards and backwards, spans named and not, and the")
+  (comment "bare identifier that looks for an area edge first -- against")
+  (comment "every track count from one to nine.")
+  (let [^:mut ^I32 acc 8623
+        ^:mut ^I32 tracks 1]
+    (while (<= tracks 9)
+      (do (cells-drop lines 0)
+          (let [^:mut ^I32 at 1]
+            (while (<= at (+ tracks 1))
+              (do (cells-push lines (+ (- at (* (quot (- at 1) 3) 3)) 0))
+                  (cells-push lines at)
+                  (set at (+ at 1)))))
+          (let [^:mut ^I32 ka 0]
+            (while (< ka 8)
+              (do (let [^:mut ^I32 kb 0]
+                    (while (< kb 8)
+                      (do (cells-drop vals 0)
+                          (cells-push vals (gl-shape-kind ka))
+                          (cells-push vals (gl-shape-int ka))
+                          (cells-push vals (gl-shape-name ka))
+                          (cells-push vals (gl-shape-area ka 0))
+                          (cells-push vals (gl-shape-kind kb))
+                          (cells-push vals (gl-shape-int kb))
+                          (cells-push vals (gl-shape-name kb))
+                          (cells-push vals (gl-shape-area kb 1))
+                          (set acc (+ (* acc 31)
+                                      (+ (gl-placed lines tracks vals) 1)))
+                          (set acc (+ (* acc 31)
+                                      (+ (gl-span-size lines tracks vals)
+                                         1)))
+                          (set acc (+ (* acc 31)
+                                      (+ (gl-both-spans vals) 1)))
+                          (if (== (gl-placed lines tracks vals) 1)
+                            (do (set acc (+ (* acc 31)
+                                            (+ (gl-start lines tracks vals)
+                                               1)))
+                                (set acc (+ (* acc 31)
+                                            (+ (gl-end lines tracks vals)
+                                               1)))))
+                          (set kb (+ kb 1)))))
+                  (set ka (+ ka 1)))))
+          (let [^:mut ^I32 want -6]
+            (while (<= want 6)
+              (do (if (!= want 0)
+                    (do (set acc (+ (* acc 31)
+                                    (+ (gl-named-nth lines tracks 2 want)
+                                       1)))
+                        (set acc (+ (* acc 31)
+                                    (+ (gl-named-nth lines tracks 9 want)
+                                       1)))))
+                  (set want (+ want 1)))))
+          (let [^:mut ^I32 from -1]
+            (while (<= from 11)
+              (do (set acc (+ (* acc 31)
+                              (+ (gl-span-to lines tracks 3 2 from 1) 1)))
+                  (set acc (+ (* acc 31)
+                              (+ (gl-span-to lines tracks 3 2 from -1) 1)))
+                  (set acc (+ (* acc 31)
+                              (+ (gl-span-to lines tracks 0 2 from 1) 1)))
+                  (set from (+ from 1)))))
+          (set acc (+ (* acc 31) (+ (gl-explicit-end tracks) 1)))
+          (set acc (+ (* acc 31) (+ (gl-named-count lines 1) 1)))
+          (set acc (+ (* acc 31) (+ (gl-lines lines) 1)))
+          (set tracks (+ tracks 1))))
+    (set acc (+ (* acc 31) (+ (gl-name-of lines 0) 1)))
+    (set acc (+ (* acc 31) (+ (gl-line-of lines 0) 1)))
+    (set acc (+ (* acc 31) (+ (gl-kind vals 0) 1)))
+    (set acc (+ (* acc 31) (+ (gl-int vals 1) 1)))
+    (set acc (+ (* acc 31) (+ (gl-name vals 0) 1)))
+    (set acc (+ (* acc 31) (+ (gl-area vals 1) 1)))
+    (set acc (+ (* acc 31) (+ (gl-auto) 1)))
+    (set acc (+ (* acc 31) (+ (gl-line) 1)))
+    (set acc (+ (* acc 31) (+ (gl-span) 1)))
+    (set acc (+ (* acc 31) (+ (gl-ident) 1)))
+    (set acc (+ (* acc 31) (+ (gl-unnamed) 1)))
+    (return acc)))

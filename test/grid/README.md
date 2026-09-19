@@ -255,3 +255,100 @@ caller that adds the subgrid box to its parent's item list *as well as* the
 subgrid's children has counted its contents twice — and the answer would look
 plausible, which is what makes it worth a named function rather than a
 comment.
+
+---
+
+# Turning a `<grid-line>` into a number
+
+css-grid-2 §8.3 and §8.3.1, `bb gridline`. "Grid placement" above puts items
+at line numbers; this is what produces the numbers, and it runs first.
+
+## The names belong to the cascade and the counting belongs here
+
+Turning `grid-row-start: foo` into a search for a line called `foo-start` is
+string work. The cascade does it and hands both identifiers in already
+interned, so this module sees a table of named lines and some integers. What
+is left is arithmetic — and it is where the surprises are.
+
+## A negative integer needs the explicit grid, not a count
+
+> If a negative integer is given, it instead counts in reverse, **starting
+> from the end edge of the explicit grid**.
+
+Line −1 is the last *explicit* line however many implicit tracks the grid has
+grown. That is why this module takes the track count rather than looking at
+what exists: the implicit grid is not the thing being counted from.
+
+## The search cannot fail
+
+> If not enough lines with that name exist, **all implicit grid lines are
+> assumed to have that name** for the purpose of finding this position.
+
+So the sequence of lines called `foo` does not stop at the last one. It runs
+past the explicit end into lines that do not exist yet, and backwards past
+the start into lines numbered zero and below. Nothing here returns a "not
+found" sentinel, because there is no such answer: asking for the fourth `C`
+in a grid with three of them gives a line one past the explicit end.
+
+This rests on a precondition worth stating: **every named line lies within
+the explicit grid**. Names come from the track list and from
+`grid-template-areas`, both of which *define* that grid, so a name outside it
+does not arise — and if one did, the continuation past the end would double
+back on itself. The gate asserts it of every grid it builds, which is how the
+sweep caught itself generating grids that could not exist.
+
+## Which side a span may reach into
+
+A span searches in a direction, so the implicit lines it may reach are only
+the ones on that side. The specification spends a worked example on exactly
+this: one track, lines 1 and 2, an item whose column-end is line 4 and whose
+column-start is `span foo` with no `foo` anywhere.
+
+> Line 3 is not a candidate, **because it's on the endward side of the
+> explicit grid**, while the `grid-column-start` span forces it to search
+> startward.
+
+The answer is line 0.
+
+## §8.3.1 is four rules and one of them is not a clamp
+
+> If the placement for a grid item contains two lines, and the start line is
+> further end-ward than the end line, **swap** the two lines. If the start
+> line is equal to the end line, **remove** the end line.
+
+Those are different operations and the difference is easy to lose. A swap
+keeps both lines, so `grid-column: 7 / 3` is lines 3 to 7 — the *end* is the
+larger of the pair, not the start plus one. Equal lines really do lose one,
+and the item then spans a single track: the specification's own
+`grid-column: 8 / 8` is "**Error**: line 8 to line 9".
+
+The first version of this module got that wrong, returning `start + 1` for a
+swapped pair as though it were an equal one. The corpus case that found it
+was one of the eight added beyond the specification's list.
+
+The other two rules are about spans: two spans lose the end one, and a span
+for a named line with nothing opposite becomes a span of 1, since an
+auto-placed item has no edge to count that name from.
+
+## What the gate checks
+
+The corpus leads with **the specification's own worked example** — an
+eight-column grid whose nine lines are named A B C A B C A B C, and eleven
+declarations printed with their answers, transcribed rather than derived. The
+second worked example, about which side a span may reach, is the twelfth.
+
+The second opinion is a different algorithm rather than the same arithmetic
+twice: it **materialises** the sequence of lines carrying a name — the
+explicit ones, then the implicit ones on the relevant side — and indexes into
+it. The module counts and extrapolates; the harness enumerates and
+subscripts.
+
+Four invariants hold whatever the grid is: a placed item's start is strictly
+before its end; the Nth line with a name is strictly before the (N+1)th in
+both directions; swapping a definite pair changes nothing, because §8.3.1
+swaps it back; and an unnamed span of N covers exactly N tracks.
+
+Seventeen mutations, none surviving. Two of them were first caught by a Go
+compile error rather than by the gate — an unused local after the deletion —
+which is not a catch, so both were rewritten in a form that compiles and
+re-run. They are caught on their merits.

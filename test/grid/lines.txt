@@ -1,0 +1,187 @@
+# css-grid-2 §8.3, turning a `<grid-line>` pair into line numbers.
+#
+# THE FIRST ELEVEN CASES ARE THE SPECIFICATION'S OWN WORKED EXAMPLE, which
+# it prints as a diagram and a list of declarations with their answers:
+#
+#     1  2  3  4  5  6  7  8  9
+#    +--+--+--+--+--+--+--+--+
+#    |  |  |  |  |  |  |  |  |
+#    A  B  C  A  B  C  A  B  C
+#    |  |  |  |  |  |  |  |  |
+#    +--+--+--+--+--+--+--+--+
+#
+# A grid is `grid <tracks>`, its named lines `name <name> <line>`, and a
+# case is `place <start> / <end>` with what it resolves to:
+#
+#   -> <start> <end>     both edges known
+#   -> auto <span>       auto-placed, covering that many tracks
+#
+# A `<grid-line>` is written as CSS writes it: `auto`, `4`, `-1`, `C`,
+# `C -1`, `span C`, `span 2`, or `ident foo` for a bare custom-ident whose
+# `foo-start`/`foo-end` line the cascade has already interned.
+
+grid 8
+name A 1
+name B 2
+name C 3
+name A 4
+name B 5
+name C 6
+name A 7
+name B 8
+name C 9
+
+# `grid-column-start: 4; grid-column-end: auto;` -- line 4 to line 5
+place 4 / auto
+-> 4 5
+
+# `grid-column-start: auto; grid-column-end: 6;` -- line 5 to line 6
+place auto / 6
+-> 5 6
+
+# `grid-column-start: C; grid-column-end: C -1;` -- line 3 to line 9
+place C / C -1
+-> 3 9
+
+# `grid-column-start: C; grid-column-end: span C;` -- line 3 to line 6
+place C / span C
+-> 3 6
+
+# `grid-column-start: span C; grid-column-end: C -1;` -- line 6 to line 9
+place span C / C -1
+-> 6 9
+
+# `grid-column-start: span C; grid-column-end: span C;` -- the end span is
+# ignored, and an auto-placed item cannot span to a named line, so this is
+# `grid-column: span 1`
+place span C / span C
+-> auto 1
+
+# `grid-column-start: 5; grid-column-end: C -1;` -- line 5 to line 9
+place 5 / C -1
+-> 5 9
+
+# `grid-column-start: 5; grid-column-end: span C;` -- line 5 to line 6
+place 5 / span C
+-> 5 6
+
+# `grid-column-start: 8; grid-column-end: 8;` -- equal lines lose the end
+# one, which becomes a span of one: line 8 to line 9
+place 8 / 8
+-> 8 9
+
+# `grid-column-start: B 2; grid-column-end: span 1;` -- line 5 to line 6
+place B 2 / span 1
+-> 5 6
+
+# NEGATIVE INTEGERS COUNT FROM THE END EDGE OF THE EXPLICIT GRID, so -1 is
+# line 9 in an eight-track grid whatever the implicit grid is doing
+place -1 / auto
+-> 9 10
+
+# and -9 is the first line, the count running the whole width
+place -9 / -1
+-> 1 9
+
+# a name counted backwards starts from that end edge as well
+place A -1 / auto
+-> 7 8
+
+# THE SEARCH CANNOT FAIL: `if not enough lines with that name exist, all
+# implicit grid lines are assumed to have that name`, so asking for the
+# fourth C runs past the explicit end onto line 10
+place C 4 / auto
+-> 10 11
+
+# and backwards past the start onto line 0 and below
+place C -4 / auto
+-> 0 1
+
+# START AND END OUT OF ORDER SWAP, which §8.3.1 says in one line
+place 7 / 3
+-> 3 7
+
+# an `auto` start against a known end is a span of one back from it
+place auto / 3
+-> 2 3
+
+# two `auto`s place nothing and span one track
+place auto / auto
+-> auto 1
+
+# an unnamed span with an auto opposite keeps its size, since there is no
+# name for the rule about named lines to bite on
+place span 3 / auto
+-> auto 3
+place auto / span 2
+-> auto 2
+
+# A BARE CUSTOM-IDENT LOOKS FOR THE AREA'S EDGE FIRST. `main` here has a
+# `main-start` line at 4 and a `main-end` at 7, which `grid-template-areas`
+# generates without their appearing in any track list
+grid 8
+name A 1
+name main-start 4
+name B 5
+name main-end 7
+name A 7
+
+place ident main / ident main
+-> 4 7
+
+# and the FIRST such line wins where there are several
+grid 8
+name main-start 2
+name main-start 6
+place ident main / 8
+-> 2 8
+
+# OTHERWISE the ident is counted by its own name, as if the integer one had
+# been given with it -- so a `foo` with no `foo-start` anywhere finds the
+# first line called `foo`
+grid 8
+name foo 3
+name foo 6
+place ident foo / auto
+-> 3 4
+
+# and with no such line either, the search runs into the implicit grid
+grid 8
+place ident nowhere / auto
+-> 10 11
+
+# THE SIDE OF A SPAN IS THE POINT, and this is the specification's second
+# worked example: one track, lines 1 and 2, an item whose column-end is
+# line 4 and whose column-start is `span foo` with no `foo` in the grid.
+# `Line 3 is not a candidate, because it's on the endward side of the
+# explicit grid, while the grid-column-start span forces it to search
+# startward.` So the item starts at line 0.
+grid 1
+place span foo / 4
+-> 0 4
+
+# the same span endward from a known start reaches line 3 instead, the
+# implicit lines on that side being the ones it may have
+place 1 / span foo
+-> 1 3
+
+# a named span steps over the lines that do not carry the name
+grid 8
+name x 2
+name y 3
+name x 5
+name y 6
+place 1 / span x
+-> 1 2
+place 2 / span x
+-> 2 5
+place 2 / span y 
+-> 2 3
+place span x / 6
+-> 5 6
+place span x 2 / 6
+-> 2 6
+
+# and runs off the end when the names run out, one implicit line per step
+place 5 / span x 3
+-> 5 12
