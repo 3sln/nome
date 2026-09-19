@@ -89,6 +89,8 @@
           :task (apply shell "kin/scripts/breaks" (concat *command-line-args* ["" ""]))}
   pagebox {:doc "Do the page-margin boxes share an edge the way css-page-3 says?"
            :task (apply shell "kin/scripts/pagebox" (concat *command-line-args* ["" ""]))}
+  counterstyle {:doc "Does nome number a list the way css-counter-styles-3 says?"
+                :task (apply shell "kin/scripts/counterstyle" (concat *command-line-args* ["" ""]))}
   script {:doc "Does nome cut text into script runs the way Blink does?"
           :task (apply shell "kin/scripts/script" (concat *command-line-args* ["" ""]))}
   identity {:doc "Do Rust and Go produce byte-identical Documents?"

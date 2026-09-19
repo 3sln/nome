@@ -1,0 +1,285 @@
+;; P3.17a: the counter styles -- a number and a list of symbols into a
+;; representation.
+;;
+;; css-counter-styles-3 §3, vendored at
+;; `test/counters/css-counter-styles-3.html`. SIX SYSTEMS, and they are six
+;; genuinely different numbering ideas rather than six spellings of one:
+;; `cyclic` repeats a list, `fixed` runs out, `symbolic` repeats the symbol
+;; itself, `alphabetic` is bijective base N, `numeric` is ordinary base N with
+;; a zero, and `additive` is sign-value -- Roman numerals and their relatives.
+;;
+;; A STYLE THAT CANNOT REPRESENT A VALUE SAYS SO. `fixed` runs out of symbols,
+;; `symbolic` and `alphabetic` are undefined at zero and below, and `additive`
+;; can fail for a value its weights cannot reach -- the specification's own
+;; example is `3 "a", 2 "b"` failing at 4, which it keeps rather than fixes so
+;; that the algorithm stays linear. Every one of those is a fall back to
+;; another style, which is the caller's to do, so this answers 0 rather than
+;; inventing something.
+;;
+;; THE REPRESENTATION IS BUILT BACKWARDS. Three of the six prepend symbols,
+;; and a symbol is a STRING of code points -- a dice face or a go stone, not a
+;; digit -- so reversing the code points at the end would spell each symbol
+;; backwards. The scratch arena collects symbol INDICES instead, and the
+;; output is written by walking those in reverse.
+(ns nome.counterstyle
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.port :refer [cells-len cells-at cells-push cells-drop]]
+            [kin.lang :refer [defn return let set while if comment do
+                              + - * < > <= >= == != quot rem]]))
+
+(defn ^:pub ^I32 cs-cyclic [] (return 0))
+(defn ^:pub ^I32 cs-fixed [] (return 1))
+(defn ^:pub ^I32 cs-symbolic [] (return 2))
+(defn ^:pub ^I32 cs-alphabetic [] (return 3))
+(defn ^:pub ^I32 cs-numeric [] (return 4))
+(defn ^:pub ^I32 cs-additive [] (return 5))
+
+;; A row is THREE CELLS: where the symbol's code points start in `symbols`,
+;; how many there are, and the weight the `additive` system gives it. The
+;; other five systems ignore the weight; `additive` ignores the order of
+;; everything else and requires its tuples to be given largest first.
+
+(defn ^:pub ^I32 cs-offset [^Cells rows ^I32 i]
+  (return (cells-at rows (* i 3))))
+
+(defn ^:pub ^I32 cs-length [^Cells rows ^I32 i]
+  (return (cells-at rows (+ (* i 3) 1))))
+
+(defn ^:pub ^I32 cs-weight [^Cells rows ^I32 i]
+  (return (cells-at rows (+ (* i 3) 2))))
+
+(defn ^:pub ^I32 cs-uses-negative [^I32 system]
+  (comment "§3.2: a counter style uses a negative sign if its system is")
+  (comment "`symbolic`, `alphabetic`, `numeric` or `additive`. `cyclic` and")
+  (comment "`fixed` IGNORE the sign rather than refusing the value -- a")
+  (comment "bullet is a bullet whichever side of zero the item is on.")
+  (if (== system (cs-symbolic)) (return 1))
+  (if (== system (cs-alphabetic)) (return 1))
+  (if (== system (cs-numeric)) (return 1))
+  (if (== system (cs-additive)) (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 cs-defined-at [^I32 system ^I32 value]
+  (comment "Is the system defined over this value at all, before any `range`")
+  (comment "descriptor narrows it? `symbolic` and `alphabetic` are defined")
+  (comment "`only over strictly positive counter values`; the other four are")
+  (comment "defined over all of them, which for `fixed` and `additive` still")
+  (comment "leaves values they cannot represent.")
+  (if (== system (cs-symbolic))
+    (if (<= value 0)
+      (return 0)))
+  (if (== system (cs-alphabetic))
+    (if (<= value 0)
+      (return 0)))
+  (return 1))
+
+(defn ^I32 cs-emit [^Cells symbols ^Cells rows ^I32 i ^:mut ^Cells out]
+  (comment "One symbol's code points, appended.")
+  (let [^I32 at (cs-offset rows i)
+        ^I32 n (cs-length rows i)
+        ^:mut ^I32 k 0]
+    (while (< k n)
+      (do (cells-push out (cells-at symbols (+ at k)))
+          (set k (+ k 1)))))
+  (return 0))
+
+(defn ^I32 cs-emit-reversed [^Cells symbols ^Cells rows ^Cells stack
+                             ^:mut ^Cells out]
+  (comment "The symbols whose indices the scratch arena collected, in the")
+  (comment "opposite order -- which is the order they were prepended in.")
+  (let [^I32 n (cells-len stack)
+        ^:mut ^I32 i n]
+    (while (> i 0)
+      (do (set i (- i 1))
+          (cs-emit symbols rows (cells-at stack i) out))))
+  (return 0))
+
+(defn ^I32 cs-wrap [^I32 value ^I32 system ^Cells symbols ^Cells rows
+                    ^I32 neg-before ^I32 neg-after ^:mut ^Cells out]
+  (comment "The negative sign, if this system uses one and the value is")
+  (comment "below zero. Answers 1 when it wrote the OPENING symbol, so the")
+  (comment "caller knows to write the closing one.")
+  (if (>= value 0)
+    (return 0))
+  (if (== (cs-uses-negative system) 0)
+    (return 0))
+  (if (< neg-before 0)
+    (return 1))
+  (cs-emit symbols rows neg-before out)
+  (return 1))
+
+(defn ^I32 cs-magnitude [^I32 value ^I32 system]
+  (comment "The value the representation is built from: its size, when the")
+  (comment "sign has been taken out and written separately.")
+  (if (>= value 0)
+    (return value))
+  (if (== (cs-uses-negative system) 0)
+    (return value))
+  (return (- 0 value)))
+
+(defn ^:pub ^I32 cs-format [^I32 system ^Cells symbols ^Cells rows ^I32 nsym
+                            ^I32 value ^I32 first ^I32 neg-before
+                            ^I32 neg-after ^:mut ^Cells out
+                            ^:mut ^Cells stack]
+  (comment "The representation of `value`, written into `out`. Answers 1")
+  (comment "when the style could represent it and 0 when the caller must")
+  (comment "fall back to another style.")
+  (comment "")
+  (comment "`nsym` is how many of the rows are SYMBOLS: the negative sign's")
+  (comment "two are rows as well, past the end, because a symbol is a string")
+  (comment "and a second arena for two of them would be a second arena for")
+  (comment "nothing.")
+  (cells-drop out 0)
+  (cells-drop stack 0)
+  (if (<= nsym 0)
+    (return 0))
+  (if (== (cs-defined-at system value) 0)
+    (return 0))
+  (let [^I32 signed (cs-wrap value system symbols rows neg-before neg-after
+                             out)
+        ^I32 size (cs-magnitude value system)]
+    ;; CYCLIC: the symbol at (value - 1) mod N, and the modulo has to be the
+    ;; mathematical one -- the system is defined over every value, including
+    ;; the negative ones a remainder operator answers negatively for.
+    (if (== system (cs-cyclic))
+      (let [^:mut ^I32 at (rem (- size 1) nsym)]
+        (if (< at 0)
+          (set at (+ at nsym)))
+        (cs-emit symbols rows at out)))
+    ;; FIXED: the list is run through once and then the style is out of
+    ;; symbols. `first` is the value the first symbol stands for.
+    (if (== system (cs-fixed))
+      (let [^I32 at (- size first)]
+        (if (< at 0)
+          (return 0))
+        (if (>= at nsym)
+          (return 0))
+        (cs-emit symbols rows at out)))
+    ;; SYMBOLIC: the same symbol, repeated once more on each pass through
+    ;; the list.
+    (if (== system (cs-symbolic))
+      (let [^I32 at (rem (- size 1) nsym)
+            ^I32 reps (+ (quot (- size 1) nsym) 1)
+            ^:mut ^I32 k 0]
+        (while (< k reps)
+          (do (cs-emit symbols rows at out)
+              (set k (+ k 1))))))
+    ;; ALPHABETIC: bijective base N -- there is no digit for zero, so the
+    ;; value is decremented before each digit is taken.
+    (if (== system (cs-alphabetic))
+      (let [^:mut ^I32 left size]
+        (while (!= left 0)
+          (do (set left (- left 1))
+              (cells-push stack (rem left nsym))
+              (set left (quot left nsym))))
+        (cs-emit-reversed symbols rows stack out)))
+    ;; NUMERIC: ordinary base N, and zero is a digit rather than an absence.
+    (if (== system (cs-numeric))
+      (if (== size 0)
+        (cs-emit symbols rows 0 out)
+        (let [^:mut ^I32 left size]
+          (while (!= left 0)
+            (do (cells-push stack (rem left nsym))
+                (set left (quot left nsym))))
+          (cs-emit-reversed symbols rows stack out))))
+    ;; ADDITIVE: sign-value. The tuples are taken in the order given, each
+    ;; as many times as it fits, and A VALUE THE WEIGHTS CANNOT REACH IS A
+    ;; FAILURE rather than a search -- the specification says so, and says
+    ;; why: the algorithm stays linear in the value.
+    (if (== system (cs-additive))
+      (let [^:mut ^I32 left size
+            ^:mut ^I32 i 0]
+        (if (== size 0)
+          (let [^:mut ^I32 z 0
+                ^:mut ^I32 found 0]
+            (while (< z nsym)
+              (do (if (== found 0)
+                    (if (== (cs-weight rows z) 0)
+                      (do (cs-emit symbols rows z out)
+                          (set found 1))))
+                  (set z (+ z 1))))
+            (if (== found 0)
+              (return 0))
+            (set i nsym)))
+        (while (< i nsym)
+          (do (let [^I32 w (cs-weight rows i)]
+                (if (> w 0)
+                  (if (<= w left)
+                    (let [^I32 reps (quot left w)
+                          ^:mut ^I32 k 0]
+                      (while (< k reps)
+                        (do (cs-emit symbols rows i out)
+                            (set k (+ k 1))))
+                      (set left (- left (* w reps)))))))
+              (set i (+ i 1))))
+        (if (!= left 0)
+          (return 0))))
+    (if (== signed 1)
+      (if (>= neg-after 0)
+        (cs-emit symbols rows neg-after out))))
+  (return 1))
+
+;; ------------------------------------------------------------- the probe
+
+(defn ^:pub ^I32 probe [^:mut ^Cells symbols ^:mut ^Cells rows
+                        ^:mut ^Cells out ^:mut ^Cells stack]
+  (comment "Through the identity gate: Roman numerals, which are the")
+  (comment "additive system and the one every arm could get subtly wrong --")
+  (comment "and the same values through the numeric system for a second")
+  (comment "opinion about the same loop.")
+  (let [^:mut ^I32 acc 727]
+    ;; M CM D CD C XC L XL X IX V IV I, one code point each but for the pairs
+    (cells-drop symbols 0)
+    (cells-drop rows 0)
+    ;; the letters, in the order the tuples name them
+    (cells-push symbols 77)                      ; M
+    (cells-push symbols 67) (cells-push symbols 77)  ; CM
+    (cells-push symbols 68)                      ; D
+    (cells-push symbols 67) (cells-push symbols 68)  ; CD
+    (cells-push symbols 67)                      ; C
+    (cells-push symbols 88) (cells-push symbols 67)  ; XC
+    (cells-push symbols 76)                      ; L
+    (cells-push symbols 88) (cells-push symbols 76)  ; XL
+    (cells-push symbols 88)                      ; X
+    (cells-push symbols 73) (cells-push symbols 88)  ; IX
+    (cells-push symbols 86)                      ; V
+    (cells-push symbols 73) (cells-push symbols 86)  ; IV
+    (cells-push symbols 73)                      ; I
+    (cells-push symbols 45)                      ; the negative sign
+    (cells-push rows 0) (cells-push rows 1) (cells-push rows 1000)
+    (cells-push rows 1) (cells-push rows 2) (cells-push rows 900)
+    (cells-push rows 3) (cells-push rows 1) (cells-push rows 500)
+    (cells-push rows 4) (cells-push rows 2) (cells-push rows 400)
+    (cells-push rows 6) (cells-push rows 1) (cells-push rows 100)
+    (cells-push rows 7) (cells-push rows 2) (cells-push rows 90)
+    (cells-push rows 9) (cells-push rows 1) (cells-push rows 50)
+    (cells-push rows 10) (cells-push rows 2) (cells-push rows 40)
+    (cells-push rows 12) (cells-push rows 1) (cells-push rows 10)
+    (cells-push rows 13) (cells-push rows 2) (cells-push rows 9)
+    (cells-push rows 15) (cells-push rows 1) (cells-push rows 5)
+    (cells-push rows 16) (cells-push rows 2) (cells-push rows 4)
+    (cells-push rows 18) (cells-push rows 1) (cells-push rows 1)
+    (cells-push rows 19) (cells-push rows 1) (cells-push rows 0)
+    (let [^:mut ^I32 v -20]
+      (while (<= v 60)
+        (do (let [^I32 ok (cs-format (cs-additive) symbols rows 13 v 1 13 -1
+                                     out stack)]
+              (set acc (+ (* acc 31) (+ ok 1)))
+              (let [^I32 n (cells-len out)
+                    ^:mut ^I32 k 0]
+                (set acc (+ (* acc 31) (+ n 1)))
+                (while (< k n)
+                  (do (set acc (+ (* acc 31) (+ (cells-at out k) 1)))
+                      (set k (+ k 1))))))
+            (set v (+ v 7)))))
+    (let [^:mut ^I32 year 1994]
+      (while (<= year 2024)
+        (do (cs-format (cs-additive) symbols rows 13 year 1 13 -1 out stack)
+            (let [^I32 n (cells-len out)
+                  ^:mut ^I32 k 0]
+              (set acc (+ (* acc 31) (+ n 1)))
+              (while (< k n)
+                (do (set acc (+ (* acc 31) (+ (cells-at out k) 1)))
+                    (set k (+ k 1)))))
+            (set year (+ year 10)))))
+    (return acc)))

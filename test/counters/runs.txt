@@ -1,0 +1,152 @@
+# The corpus for `bb counterstyle`. A counter style, then the representations
+# it gives for a list of values.
+#
+#     # a name
+#     system <cyclic|fixed|symbolic|alphabetic|numeric|additive>
+#     symbols <one token per symbol>
+#     weights <one per symbol, additive only>
+#     first <the value the first symbol stands for, fixed only>
+#     negative <before> <after>
+#     42 = XLII
+#     -3 = -III
+#     7 = (cannot)
+#
+# A symbol is a STRING and not a character -- `additive-symbols: 4 ⚃` is one
+# symbol, and so is `"ab"`. Tokens are separated by spaces, so a symbol with a
+# space in it cannot be written here, which no predefined style needs.
+#
+# `(cannot)` is the answer when the style cannot represent the value and the
+# caller must fall back to another style.
+
+# DECIMAL, which is the numeric system over the ten digits
+system numeric
+symbols 0 1 2 3 4 5 6 7 8 9
+0 = 0
+1 = 1
+9 = 9
+10 = 10
+99 = 99
+100 = 100
+1234 = 1234
+-7 = -7
+
+# TRINARY, the specification's own example of a numeric system
+system numeric
+symbols 0 1 2
+1 = 1
+2 = 2
+3 = 10
+4 = 11
+5 = 12
+6 = 20
+
+# LOWER-ALPHA, which is bijective base 26 and wraps to `aa` and not to `ba`
+system alphabetic
+symbols a b c d e f g h i j k l m n o p q r s t u v w x y z
+1 = a
+2 = b
+26 = z
+27 = aa
+28 = ab
+52 = az
+53 = ba
+702 = zz
+703 = aaa
+0 = (cannot)
+-1 = (cannot)
+
+# UPPER-ROMAN, the additive system, largest tuple first
+system additive
+symbols M CM D CD C XC L XL X IX V IV I
+weights 1000 900 500 400 100 90 50 40 10 9 5 4 1
+1 = I
+4 = IV
+9 = IX
+14 = XIV
+40 = XL
+90 = XC
+400 = CD
+900 = CM
+1990 = MCMXC
+2024 = MMXXIV
+3999 = MMMCMXCIX
+-12 = -XII
+0 = (cannot)
+
+# THE ADDITIVE SYSTEM CAN FAIL, and the specification keeps it that way: with
+# weights of 3 and 2 there is no representation for 4 by this algorithm, even
+# though `bb` would be one. Searching for it would cost more than linear time.
+system additive
+symbols a b
+weights 3 2
+3 = a
+2 = b
+5 = ab
+6 = aa
+4 = (cannot)
+
+# A ZERO WEIGHT IS THE REPRESENTATION OF ZERO, and a style without one cannot
+# represent it at all
+system additive
+symbols M D C zero
+weights 1000 500 100 0
+0 = zero
+1500 = MD
+
+# FOOTNOTE, the symbolic system: the symbol itself repeats on each pass
+system symbolic
+symbols * + - /
+1 = *
+2 = +
+4 = /
+5 = **
+6 = ++
+9 = ***
+0 = (cannot)
+
+# A TRIANGLE BULLET, the cyclic system over one symbol, which is every value
+system cyclic
+symbols >
+1 = >
+2 = >
+1000 = >
+0 = >
+-5 = >
+
+# CYCLIC OVER THREE SYMBOLS cycles, and it does NOT use a negative sign --
+# a bullet is a bullet on either side of zero
+system cyclic
+symbols a b c
+1 = a
+2 = b
+3 = c
+4 = a
+0 = c
+-1 = b
+
+# FIXED runs out, which is the whole point of it
+system fixed
+symbols one two three
+first 1
+1 = one
+2 = two
+3 = three
+4 = (cannot)
+0 = (cannot)
+
+# and `first` moves where the list starts
+system fixed
+symbols one two
+first 5
+5 = one
+6 = two
+4 = (cannot)
+7 = (cannot)
+
+# THE NEGATIVE SIGN CAN BE TWO SYMBOLS, which is how a financial style writes
+# a negative as `(2)`
+system numeric
+symbols 0 1 2 3 4 5 6 7 8 9
+negative ( )
+-2 = (2)
+2 = 2
