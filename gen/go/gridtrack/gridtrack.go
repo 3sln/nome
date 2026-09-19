@@ -52,19 +52,30 @@ func GtMaxArg(tracks *port.Cells, i int32) int32 {
 }
 
 func GtItemCount(items *port.Cells) int32 {
-	return port.CellsLen(items) / 3
+	return port.CellsLen(items) / 5
 }
 
 func GtItemTrack(items *port.Cells, i int32) int32 {
-	return port.CellsAt(items, i*3)
+	return port.CellsAt(items, i*5)
+}
+
+func GtItemSpan(items *port.Cells, i int32) int32 {
+	return port.CellsAt(items, (i*5)+1)
+}
+
+func GtItemMinimum(items *port.Cells, i int32) int32 {
+	// `The smallest outer size it can have.`
+	return port.CellsAt(items, (i*5)+2)
 }
 
 func GtItemMin(items *port.Cells, i int32) int32 {
-	return port.CellsAt(items, (i*3)+1)
+	// The min-content contribution.
+	return port.CellsAt(items, (i*5)+3)
 }
 
 func GtItemMax(items *port.Cells, i int32) int32 {
-	return port.CellsAt(items, (i*3)+2)
+	// And the max-content contribution.
+	return port.CellsAt(items, (i*5)+4)
 }
 
 func GtBase(sizes *port.Cells, i int32) int32 {
@@ -121,52 +132,94 @@ func GtInit(tracks *port.Cells, sizes *port.Cells) int32 {
 }
 
 func GtIntrinsicSizes(tracks *port.Cells, items *port.Cells, sizes *port.Cells) int32 {
-	// §12.5's first half: the items wholly inside one track.
+	// §12.5's first half: `SIZE TRACKS TO FIT NON-SPANNING ITEMS.`
+	// For each track with an intrinsic sizing function, the items in
+	// it WITH A SPAN OF ONE -- the spanning ones come after, in
+	// `gt-spanning`, and mixing them in here would let an item that
+	// crosses three tracks set one track's size by itself.
 	//
-	// A TRACK'S MINIMUM TAKES THE CONTRIBUTION ITS OWN FUNCTION NAMES.
-	// `min-content` takes the min-content contribution; `auto` and
-	// `max-content` take the max-content one -- `remember that
-	// fit-content() and auto max track sizing functions are treated
-	// the same as max-content except where explicitly specified
-	// otherwise`. Reading `auto` as `the smallest thing that fits` is
-	// the mistake this paragraph exists to prevent.
+	// A TRACK'S MINIMUM TAKES THE CONTRIBUTION ITS OWN FUNCTION
+	// NAMES, AND THERE ARE THREE OF THEM:
+	//
+	//   `For min-content minimums: ... the maximum of the items'
+	//    MIN-CONTENT contributions.`
+	//   `For max-content minimums: ... the maximum of the items'
+	//    MAX-CONTENT contributions.`
+	//   `For auto minimums: ... the maximum of its items' MINIMUM
+	//    contributions.`
+	//
+	// `auto` IS THE SMALLEST OF THE THREE, not the largest. Reading
+	// it as `max-content` -- which this module did until the
+	// spanning work made the three contributions explicit -- makes
+	// an `auto` track refuse to shrink below its content's widest
+	// form under pressure, which is the opposite of what the word
+	// means.
+	//
+	// The MAXIMUMS have only two: `remember that fit-content() and
+	// auto max track sizing functions are treated the same as
+	// max-content except where explicitly specified otherwise`.
 	var n int32 = GtCount(tracks)
 	var m int32 = GtItemCount(items)
 	var t int32 = 0
 	for t < n {
 		var mink int32 = GtMinKind(tracks, t)
 		var maxk int32 = GtMaxKind(tracks, t)
+		var least int32 = 0
 		var lo int32 = 0
 		var hi int32 = 0
+		var saw int32 = 0
 		var k int32 = 0
 		for k < m {
 			if GtItemTrack(items, k) == t {
-				var small int32 = GtItemMin(items, k)
-				if small > lo {
-					lo = small
-				}
-				var large int32 = GtItemMax(items, k)
-				if large > hi {
-					hi = large
+				if GtItemSpan(items, k) <= 1 {
+					saw = 1
+					var smallest int32 = GtItemMinimum(items, k)
+					if smallest > least {
+						least = smallest
+					}
+					var small int32 = GtItemMin(items, k)
+					if small > lo {
+						lo = small
+					}
+					var large int32 = GtItemMax(items, k)
+					if large > hi {
+						hi = large
+					}
 				}
 			}
 			k += 1
 		}
-		if gtIntrinsic(mink) == 1 {
-			var floor int32 = lo
-			if mink != GtMinContent() {
-				floor = hi
+		// A TRACK WITH NO ITEM OF ITS OWN IS NOT SET TO ZERO.
+		// Every clause here begins `consider the items in it
+		// with a span of 1`, and with no such items there is
+		// nothing to take a maximum of -- so the growth limit
+		// stays INFINITE from §12.4 rather than becoming the
+		// maximum of nothing. That distinction was invisible
+		// while §12.5's last sentence ran immediately after
+		// and turned every infinite limit into its base size;
+		// the spanning steps in between make it decide the
+		// answer, and the specification's own worked example
+		// for `infinitely growable` turns on it.
+		if saw == 1 {
+			if gtIntrinsic(mink) == 1 {
+				var floor int32 = least
+				if mink == GtMinContent() {
+					floor = lo
+				}
+				if mink == GtMaxContent() {
+					floor = hi
+				}
+				if floor > GtBase(sizes, t) {
+					port.CellsSet(sizes, t*2, floor)
+				}
 			}
-			if floor > GtBase(sizes, t) {
-				port.CellsSet(sizes, t*2, floor)
+			if gtIntrinsic(maxk) == 1 {
+				var ceiling int32 = hi
+				if maxk == GtMinContent() {
+					ceiling = lo
+				}
+				port.CellsSet(sizes, (t*2)+1, ceiling)
 			}
-		}
-		if gtIntrinsic(maxk) == 1 {
-			var ceiling int32 = hi
-			if maxk == GtMinContent() {
-				ceiling = lo
-			}
-			port.CellsSet(sizes, (t*2)+1, ceiling)
 		}
 		var base int32 = GtBase(sizes, t)
 		var limit int32 = GtLimit(sizes, t)
@@ -175,11 +228,36 @@ func GtIntrinsicSizes(tracks *port.Cells, items *port.Cells, sizes *port.Cells) 
 				port.CellsSet(sizes, (t*2)+1, base)
 			}
 		}
-		var settled int32 = GtBase(sizes, t)
-		if GtLimit(sizes, t) == GtInfinite() {
-			port.CellsSet(sizes, (t*2)+1, settled)
-		}
 		t += 1
+	}
+	return 0
+}
+
+func GtSettleLimits(tracks *port.Cells, sizes *port.Cells) int32 {
+	// THE LAST SENTENCE OF §12.5, WHICH IS EASY TO MISS AND CHANGES
+	// EVERYTHING: `if any track still has an infinite growth limit
+	// (because, for example, it had no items placed in it or it is a
+	// flexible track), set its growth limit to its base size`.
+	// Without it, §12.6 grows the flexible tracks equally and §12.7
+	// has nothing left to do -- a grid of `1fr 3fr` comes out half
+	// and half instead of a quarter and three quarters.
+	//
+	// AND IT IS THE LAST SENTENCE, not part of the first half. It
+	// used to run inside `gt-intrinsic-sizes`, which was harmless
+	// while nothing came between -- but the spanning steps run in
+	// between and DEPEND ON GROWTH LIMITS STILL BEING INFINITE. The
+	// `infinitely growable` flag exists precisely to tell a limit
+	// that was just made finite from one that always was, and a
+	// module that finished them all off early has no such
+	// distinction left to draw.
+	var n int32 = GtCount(tracks)
+	var i int32 = 0
+	for i < n {
+		var settled int32 = GtBase(sizes, i)
+		if GtLimit(sizes, i) == GtInfinite() {
+			port.CellsSet(sizes, (i*2)+1, settled)
+		}
+		i += 1
 	}
 	return 0
 }
@@ -192,6 +270,559 @@ func gtUsed(sizes *port.Cells, n int32) int32 {
 		i += 1
 	}
 	return sum
+}
+
+func gtPhaseBase(phase int32) int32 {
+	// Phases 0 to 2 grow base sizes and 3 and 4 growth limits.
+	if phase <= 2 {
+		return 1
+	}
+	return 0
+}
+
+func gtAffects(tracks *port.Cells, i int32, phase int32) int32 {
+	// Which tracks a phase may grow, in §12.5's own order:
+	//
+	//   0 `for INTRINSIC MINIMUMS ... tracks with an intrinsic min
+	//     track sizing function`
+	//   1 `for CONTENT-BASED MINIMUMS ... a min track sizing
+	//     function of min-content or max-content`
+	//   2 `in all cases ... a min track sizing function of
+	//     max-content`
+	//   3 `for INTRINSIC MAXIMUMS ... tracks with intrinsic max
+	//     track sizing function`
+	//   4 `for MAX-CONTENT MAXIMUMS ... a max track sizing function
+	//     of max-content`
+	//
+	// The two phases §12.5 makes conditional on a MIN- OR MAX-CONTENT
+	// CONSTRAINT are not here, because the constraint is not here:
+	// they would sit between 1 and 2 and take the item's LIMITED
+	// contributions. `gt-size` is told a container size, never that
+	// it is measuring one.
+	var mink int32 = GtMinKind(tracks, i)
+	var maxk int32 = GtMaxKind(tracks, i)
+	if phase == 0 {
+		return gtIntrinsic(mink)
+	}
+	if phase == 1 {
+		if mink == GtMinContent() {
+			return 1
+		}
+		if mink == GtMaxContent() {
+			return 1
+		}
+		return 0
+	}
+	if phase == 2 {
+		if mink == GtMaxContent() {
+			return 1
+		}
+		return 0
+	}
+	if phase == 3 {
+		return gtIntrinsic(maxk)
+	}
+	if maxk == GtMaxContent() {
+		return 1
+	}
+	return 0
+}
+
+func gtNarrow(tracks *port.Cells, i int32, phase int32) int32 {
+	// `DISTRIBUTE SPACE BEYOND LIMITS` does not reach every affected
+	// track. It picks by the MAXIMUM sizing function, which is a
+	// different question from the one that chose the affected set:
+	//
+	//   minimum or min-content into base sizes -> an intrinsic max;
+	//   max-content into base sizes -> a max-content max;
+	//   anything into growth limits -> an intrinsic max.
+	//
+	// `This step prioritizes the distribution of space for
+	// accommodating size contributions BEYOND THE TRACKS' CURRENT
+	// GROWTH LIMITS based on the types of their max track sizing
+	// functions.`
+	if phase == 2 {
+		if GtMaxKind(tracks, i) == GtMaxContent() {
+			return 1
+		}
+		return 0
+	}
+	return gtIntrinsic(GtMaxKind(tracks, i))
+}
+
+func gtGive(items *port.Cells, k int32, phase int32) int32 {
+	// The contribution each phase accommodates.
+	if phase == 0 {
+		return GtItemMinimum(items, k)
+	}
+	if phase == 1 {
+		return GtItemMin(items, k)
+	}
+	if phase == 2 {
+		return GtItemMax(items, k)
+	}
+	if phase == 3 {
+		return GtItemMin(items, k)
+	}
+	return GtItemMax(items, k)
+}
+
+func gtSizeNow(sizes *port.Cells, i int32, phase int32) int32 {
+	// The AFFECTED SIZE of a track: its base size, or its growth
+	// limit -- and `FOR INFINITE GROWTH LIMITS, SUBSTITUTE THE
+	// TRACK'S BASE SIZE`, which is what lets an untouched track take
+	// part in a subtraction at all.
+	if gtPhaseBase(phase) == 1 {
+		return GtBase(sizes, i)
+	}
+	var top int32 = GtLimit(sizes, i)
+	if top == GtInfinite() {
+		return GtBase(sizes, i)
+	}
+	return top
+}
+
+func gtBit(mask int32, i int32) int32 {
+	var bit int32 = 1
+	var k int32 = 0
+	for k < i {
+		bit *= 2
+		k += 1
+	}
+	if (mask / bit) >= 1 {
+		if ((mask / bit) - (((mask / bit) / 2) * 2)) == 1 {
+			return 1
+		}
+	}
+	return 0
+}
+
+func gtSetBit(mask int32, i int32) int32 {
+	var bit int32 = 1
+	var k int32 = 0
+	for k < i {
+		bit *= 2
+		k += 1
+	}
+	if gtBit(mask, i) == 1 {
+		return mask
+	}
+	return mask + bit
+}
+
+func gtCeiling(tracks *port.Cells, sizes *port.Cells, i int32, phase int32, growable int32) int32 {
+	// The limit a track freezes at while space is distributed UP TO
+	// LIMITS.
+	//
+	// `For BASE SIZES, the limit is its growth limit.` `For GROWTH
+	// LIMITS, the limit is the growth limit IF THE GROWTH LIMIT IS
+	// FINITE AND THE TRACK IS NOT INFINITELY GROWABLE ... and
+	// INFINITY otherwise.`
+	//
+	// WHY THE FLAG EXISTS is the one place the specification stops
+	// to explain itself, quoting Peter Salas at length: two `auto`
+	// tracks, an item of 10 in the first and an item spanning both
+	// with a min-content of 30 and a max-content of 100. Phase 3
+	// has just set the second track's growth limit to 20. Phase 4
+	// needs 70 more. Treating that just-set limit as a real
+	// constraint gives growth limits of 45 and 55; treating it as
+	// infinity gives 10 and 90, `which we considered a better
+	// result BECAUSE THE FIRST TRACK REMAINS SIZED EXACTLY TO THE
+	// FIRST ITEM`. The flag is how a limit that was invented one
+	// step ago is told from one that was there all along.
+	if gtPhaseBase(phase) == 1 {
+		return GtLimit(sizes, i)
+	}
+	if gtBit(growable, i) == 1 {
+		return GtInfinite()
+	}
+	return GtLimit(sizes, i)
+}
+
+func gtWanted(tracks *port.Cells, i int32, phase int32, want int32, fallback int32) int32 {
+	// Which of §12.5.1's three rounds a track takes part in: 0 the
+	// affected tracks, 1 the non-affected ones the item also spans,
+	// 2 the subset that may go beyond its limits.
+	var hit int32 = gtAffects(tracks, i, phase)
+	if want == 1 {
+		if hit == 1 {
+			return 0
+		}
+		return 1
+	}
+	if hit == 0 {
+		return 0
+	}
+	if want == 0 {
+		return 1
+	}
+	if gtNarrow(tracks, i, phase) == 1 {
+		return 1
+	}
+	// `IF THERE ARE NO SUCH TRACKS, THEN ALL AFFECTED TRACKS` --
+	// and only for the base-size phases. The growth-limit ones
+	// have no such sentence, so a phase with no intrinsic maximum
+	// in the span simply stops.
+	//
+	// A MUTATION DROPPING THAT GUARD SURVIVES, and it is worth
+	// saying why rather than deleting the line. Phases 3 and 4
+	// choose their affected tracks by the same test the narrow one
+	// uses -- an intrinsic maximum -- so every affected track is
+	// already narrow and `fallback` is never 1 when they run. That
+	// is a COINCIDENCE BETWEEN TWO PREDICATES, not the sentence
+	// the guard states; the two constraint-dependent phases §12.5
+	// adds under a min- or max-content constraint would break it,
+	// and so would `fit-content()`. The guard stays.
+	if fallback == 1 {
+		if gtPhaseBase(phase) == 1 {
+			return 1
+		}
+	}
+	return 0
+}
+
+func gtPlanned(scratch *port.Cells, i int32) int32 {
+	return port.CellsAt(scratch, i*4)
+}
+
+func gtIncr(scratch *port.Cells, i int32) int32 {
+	return port.CellsAt(scratch, (i*4)+1)
+}
+
+func gtStuck(scratch *port.Cells, i int32) int32 {
+	return port.CellsAt(scratch, (i*4)+2)
+}
+
+func gtSeen(scratch *port.Cells, i int32) int32 {
+	return port.CellsAt(scratch, (i*4)+3)
+}
+
+func gtScratchClear(scratch *port.Cells, n int32, all int32) int32 {
+	// `all` clears the planned increases too, which happens once a
+	// phase; between items only the per-item columns are reset.
+	var i int32 = 0
+	for i < n {
+		if all == 1 {
+			port.CellsSet(scratch, i*4, 0)
+			port.CellsSet(scratch, (i*4)+3, 0)
+		}
+		port.CellsSet(scratch, (i*4)+1, 0)
+		port.CellsSet(scratch, (i*4)+2, 0)
+		i += 1
+	}
+	return 0
+}
+
+func gtScratchRoom(scratch *port.Cells, n int32) int32 {
+	var have int32 = port.CellsLen(scratch) / 4
+	var i int32 = have
+	for i < n {
+		port.CellsPush(scratch, 0)
+		port.CellsPush(scratch, 0)
+		port.CellsPush(scratch, 0)
+		port.CellsPush(scratch, 0)
+		i += 1
+	}
+	return 0
+}
+
+func gtHandOut(tracks *port.Cells, sizes *port.Cells, scratch *port.Cells, first int32, span int32, phase int32, growable int32, want int32, fallback int32, space int32, capped int32) int32 {
+	// `DISTRIBUTING THE SPACE EQUALLY AMONG THESE TRACKS, FREEZING A
+	// TRACK'S ITEM-INCURRED INCREASE AS ITS AFFECTED SIZE +
+	// ITEM-INCURRED INCREASE REACHES ITS LIMIT (AND CONTINUING TO
+	// GROW THE UNFROZEN TRACKS AS NEEDED).`
+	//
+	// Equally, and in whole numbers, so the last few units go one at
+	// a time to the tracks that can still take them rather than
+	// vanishing into a share of zero (SPEC §7). Returns what is
+	// left, which is what the next round is for.
+	var left int32 = space
+	var going int32 = 1
+	for going == 1 {
+		if left <= 0 {
+			going = 0
+		} else {
+			var takers int32 = 0
+			var i int32 = 0
+			for i < span {
+				var t int32 = first + i
+				if gtWanted(tracks, t, phase, want, fallback) == 1 {
+					if gtStuck(scratch, t) == 0 {
+						takers += 1
+					}
+				}
+				i += 1
+			}
+			if takers == 0 {
+				going = 0
+			} else {
+				var each int32 = left / takers
+				var moved int32 = 0
+				var k int32 = 0
+				if each == 0 {
+					each = 1
+				}
+				for k < span {
+					var t int32 = first + k
+					if gtWanted(tracks, t, phase, want, fallback) == 1 {
+						if gtStuck(scratch, t) == 0 {
+							var had int32 = gtIncr(scratch, t)
+							var at int32 = gtSizeNow(sizes, t, phase)
+							var top int32 = gtCeiling(tracks, sizes, t, phase, growable)
+							var room int32 = each
+							if room > left {
+								room = left
+							}
+							if capped == 1 {
+								if top != GtInfinite() {
+									if ((at + had) + room) > top {
+										room = top - (at + had)
+									}
+									if room < 0 {
+										room = 0
+									}
+								}
+							}
+							if room > 0 {
+								port.CellsSet(scratch, (t*4)+1, had+room)
+								left -= room
+								moved += room
+							}
+							if capped == 1 {
+								if top != GtInfinite() {
+									if (at + (had + room)) >= top {
+										port.CellsSet(scratch, (t*4)+2, 1)
+									}
+								}
+							}
+						}
+					}
+					k += 1
+				}
+				if moved == 0 {
+					going = 0
+				}
+			}
+		}
+	}
+	return left
+}
+
+func gtThaw(scratch *port.Cells, first int32, span int32) int32 {
+	// `UNFREEZE and continue to distribute space`, which the
+	// beyond-limits round opens with.
+	var i int32 = 0
+	for i < span {
+		port.CellsSet(scratch, ((first+i)*4)+2, 0)
+		i += 1
+	}
+	return 0
+}
+
+func gtSpannedTotal(sizes *port.Cells, first int32, span int32, phase int32) int32 {
+	// `SUBTRACT THE AFFECTED SIZE OF EVERY SPANNED TRACK -- NOT JUST
+	// THE AFFECTED TRACKS -- from the item's size contribution.` The
+	// parenthesis is the trap: a track the phase will not grow still
+	// counts against the item, because the item is sitting on it.
+	var sum int32 = 0
+	var i int32 = 0
+	for i < span {
+		sum += gtSizeNow(sizes, first+i, phase)
+		i += 1
+	}
+	return sum
+}
+
+func gtAnyNarrow(tracks *port.Cells, first int32, span int32, phase int32) int32 {
+	var i int32 = 0
+	for i < span {
+		var t int32 = first + i
+		if gtAffects(tracks, t, phase) == 1 {
+			if gtNarrow(tracks, t, phase) == 1 {
+				return 1
+			}
+		}
+		i += 1
+	}
+	return 0
+}
+
+func gtCrossesFlex(tracks *port.Cells, first int32, span int32) int32 {
+	var i int32 = 0
+	for i < span {
+		if GtMaxKind(tracks, first+i) == GtFlex() {
+			return 1
+		}
+		i += 1
+	}
+	return 0
+}
+
+func gtOneItem(tracks *port.Cells, items *port.Cells, sizes *port.Cells, scratch *port.Cells, k int32, phase int32, growable int32, n int32) int32 {
+	// §12.5.1 for one item: find the space, distribute it up to the
+	// limits of the affected tracks, then into the non-affected
+	// tracks the item also spans, then beyond limits -- and fold the
+	// result into the planned increases as a MAXIMUM.
+	gtScratchClear(scratch, n, 0)
+	var first int32 = GtItemTrack(items, k)
+	var span int32 = GtItemSpan(items, k)
+	var fallback int32 = 1 - gtAnyNarrow(tracks, GtItemTrack(items, k), GtItemSpan(items, k), phase)
+	var asked int32 = gtGive(items, k, phase)
+	var have int32 = gtSpannedTotal(sizes, first, span, phase)
+	var left int32 = 0
+	// `space = max(0, size contribution - sum of track sizes)`
+	left = asked - have
+	if left < 0 {
+		left = 0
+	}
+	left = gtHandOut(tracks, sizes, scratch, first, span, phase, growable, 0, fallback, left, 1)
+	left = gtHandOut(tracks, sizes, scratch, first, span, phase, growable, 1, fallback, left, 1)
+	if left > 0 {
+		gtThaw(scratch, first, span)
+		left = gtHandOut(tracks, sizes, scratch, first, span, phase, growable, 2, fallback, left, 0)
+	}
+	// `IF THE TRACK'S ITEM-INCURRED INCREASE IS LARGER THAN THE
+	// TRACK'S PLANNED INCREASE, SET THE PLANNED INCREASE TO THAT
+	// VALUE` -- a maximum, so two items wanting ten each do not
+	// make twenty, and the answer does not depend on the order
+	// the items arrived in.
+	var i int32 = 0
+	for i < span {
+		var t int32 = first + i
+		var got int32 = gtIncr(scratch, first+i)
+		var was int32 = gtPlanned(scratch, first+i)
+		if gtAffects(tracks, t, phase) == 1 {
+			port.CellsSet(scratch, (t*4)+3, 1)
+			if got > was {
+				port.CellsSet(scratch, t*4, got)
+			}
+		}
+		i += 1
+	}
+	return 0
+}
+
+func gtApply(tracks *port.Cells, sizes *port.Cells, scratch *port.Cells, n int32, phase int32) int32 {
+	// `UPDATE THE TRACKS' AFFECTED SIZES BY ADDING IN THE PLANNED
+	// INCREASE ... (IF THE AFFECTED SIZE IS AN INFINITE GROWTH
+	// LIMIT, SET IT TO THE TRACK'S BASE SIZE PLUS THE PLANNED
+	// INCREASE.)` Returns the mask of growth limits that went from
+	// infinite to finite, which is the `infinitely growable` set the
+	// next phase is told about.
+	// AND IT RUNS WITH A PLANNED INCREASE OF ZERO. The parenthesis
+	// is doing work: an infinite growth limit becomes `the track's
+	// base size plus the planned increase` even when that increase
+	// is nothing, so the phase FINITISES the limit whether or not it
+	// grew anything. The specification's worked example depends on
+	// it -- phase 3 there `sets the growth limit of track 2 to 20`
+	// purely by this clause, the two limits already summing to what
+	// the item asked for.
+	var born int32 = 0
+	var i int32 = 0
+	for i < n {
+		var add int32 = gtPlanned(scratch, i)
+		if gtSeen(scratch, i) == 1 {
+			if gtPhaseBase(phase) == 1 {
+				if add > 0 {
+					var was int32 = GtBase(sizes, i)
+					port.CellsSet(sizes, i*2, was+add)
+				}
+			} else {
+				var top int32 = GtLimit(sizes, i)
+				if top == GtInfinite() {
+					var floor int32 = GtBase(sizes, i)
+					port.CellsSet(sizes, (i*2)+1, floor+add)
+					born = gtSetBit(born, i)
+				} else {
+					port.CellsSet(sizes, (i*2)+1, top+add)
+				}
+			}
+		}
+		i += 1
+	}
+	return born
+}
+
+func gtRaiseLimits(tracks *port.Cells, sizes *port.Cells, n int32) int32 {
+	// `IF AT THIS POINT ANY TRACK'S GROWTH LIMIT IS NOW LESS THAN
+	// ITS BASE SIZE, INCREASE ITS GROWTH LIMIT TO MATCH ITS BASE
+	// SIZE.` Between the base-size phases and the growth-limit ones,
+	// and not at the end: the phases that follow read growth limits.
+	var i int32 = 0
+	for i < n {
+		var top int32 = GtLimit(sizes, i)
+		var floor int32 = GtBase(sizes, i)
+		if top != GtInfinite() {
+			if top < floor {
+				port.CellsSet(sizes, (i*2)+1, floor)
+			}
+		}
+		i += 1
+	}
+	return 0
+}
+
+func GtSpanning(tracks *port.Cells, items *port.Cells, sizes *port.Cells, scratch *port.Cells) int32 {
+	// `INCREASE SIZES TO ACCOMMODATE SPANNING ITEMS CROSSING
+	// CONTENT-SIZED TRACKS: next, consider the items with a SPAN OF
+	// TWO that do not span a track with a flexible sizing
+	// function` ... `REPEAT INCREMENTALLY FOR ITEMS WITH GREATER
+	// SPANS until all items have been considered.`
+	//
+	// The span order is not a tidying: a span of two is settled
+	// before a span of three is looked at, so a wide item sees what
+	// the narrow ones established and adds only what is still
+	// missing. Reversing it would let the widest item spread its
+	// whole contribution over tracks that a narrow item was about to
+	// size exactly.
+	var n int32 = GtCount(tracks)
+	var m int32 = GtItemCount(items)
+	var span int32 = 2
+	gtScratchRoom(scratch, n)
+	for span <= n {
+		var phase int32 = 0
+		var growable int32 = 0
+		for phase <= 4 {
+			if phase == 3 {
+				gtRaiseLimits(tracks, sizes, n)
+			}
+			gtScratchClear(scratch, n, 1)
+			var k int32 = 0
+			for k < m {
+				if GtItemSpan(items, k) == span {
+					if gtCrossesFlex(tracks, GtItemTrack(items, k), span) == 0 {
+						gtOneItem(tracks, items, sizes, scratch, k, phase, growable, n)
+					}
+				}
+				k += 1
+			}
+			var born int32 = gtApply(tracks, sizes, scratch, n, phase)
+			// `MARK ANY TRACKS WHOSE GROWTH LIMIT CHANGED
+			// FROM INFINITE TO FINITE IN THIS STEP AS
+			// INFINITELY GROWABLE FOR THE NEXT STEP` -- for
+			// the NEXT one only, so the mask is replaced
+			// rather than accumulated, and `growable` is
+			// declared inside the span loop so it starts
+			// empty for every span size.
+			//
+			// A MUTATION THAT KEEPS THE OLD MASK WHENEVER
+			// THE NEW ONE IS EMPTY SURVIVES, because the
+			// flag has exactly one reader -- phase 4's
+			// ceiling -- and exactly one writer before it,
+			// phase 3. Phases 0 to 2 produce nothing, and
+			// whatever phase 4 produces is thrown away
+			// with the span. The lifetime is one phase
+			// wide, so keeping and replacing cannot be
+			// told apart. Written as a replacement anyway,
+			// because `for the next step` is what the
+			// specification says and the reader should not
+			// have to reconstruct the lifetime to be sure.
+			growable = born
+			phase += 1
+		}
+		span += 1
+	}
+	return 0
 }
 
 func GtMaximise(tracks *port.Cells, sizes *port.Cells, avail int32) int32 {
@@ -413,14 +1044,20 @@ func GtStretch(tracks *port.Cells, sizes *port.Cells, avail int32) int32 {
 	return 0
 }
 
-func GtSize(tracks *port.Cells, items *port.Cells, sizes *port.Cells, avail int32, stretch int32) int32 {
+func GtSize(tracks *port.Cells, items *port.Cells, sizes *port.Cells, scratch *port.Cells, avail int32, stretch int32) int32 {
 	// The whole of §12.4 to §12.7, in the order the specification puts
+	// them. §12.5 is THREE steps and not one: the items inside a
+	// single track, then the ones that span several, and only then
+	// its last sentence about infinite growth limits -- which the
+	// spanning steps need left alone until they have run.
 	// them -- and the order is the algorithm: intrinsic sizes have to
 	// be resolved before free space means anything, and flexible
 	// tracks have to be expanded after the others have taken what they
 	// need rather than before.
 	GtInit(tracks, sizes)
 	GtIntrinsicSizes(tracks, items, sizes)
+	GtSpanning(tracks, items, sizes, scratch)
+	GtSettleLimits(tracks, sizes)
 	GtMaximise(tracks, sizes, avail)
 	GtExpand(tracks, sizes, avail)
 	if stretch == 1 {
@@ -437,13 +1074,28 @@ func gtPush(tracks *port.Cells, mink int32, mina int32, maxk int32, maxa int32) 
 	return 0
 }
 
-func Probe(tracks *port.Cells, items *port.Cells, sizes *port.Cells) int32 {
+func gtItemPush(items *port.Cells, track int32, span int32, least int32, lo int32, hi int32) int32 {
+	port.CellsPush(items, track)
+	port.CellsPush(items, span)
+	port.CellsPush(items, least)
+	port.CellsPush(items, lo)
+	port.CellsPush(items, hi)
+	return 0
+}
+
+func Probe(tracks *port.Cells, items *port.Cells, sizes *port.Cells, scratch *port.Cells) int32 {
 	// Through the identity gate: `100px auto 1fr 3fr auto` -- the
 	// spike P1.5's own track list, whose answer was checked against an
 	// independent implementation when the spike was written -- sized
 	// at eleven container widths, with and without the stretch step.
 	// The narrow ones are where a flexible track's share falls below
 	// its base and `find the size of an fr` has to restart.
+	//
+	// Then a second list, `min-content auto max-content auto`, with
+	// items spanning two, three and four of its tracks at once, so
+	// every phase of §12.5's second half is in the fold -- including
+	// the one that reaches beyond limits and the `infinitely
+	// growable` flag that phase 4 hands to phase 5.
 	var acc int32 = 1103
 	var stretch int32 = 0
 	for stretch <= 1 {
@@ -456,13 +1108,9 @@ func Probe(tracks *port.Cells, items *port.Cells, sizes *port.Cells) int32 {
 			gtPush(tracks, GtAuto(), 0, GtFlex(), 1000)
 			gtPush(tracks, GtAuto(), 0, GtFlex(), 3000)
 			gtPush(tracks, GtAuto(), 0, GtAuto(), 0)
-			port.CellsPush(items, 1)
-			port.CellsPush(items, 30)
-			port.CellsPush(items, 30)
-			port.CellsPush(items, 4)
-			port.CellsPush(items, 50)
-			port.CellsPush(items, 50)
-			GtSize(tracks, items, sizes, avail, stretch)
+			gtItemPush(items, 1, 1, 20, 30, 30)
+			gtItemPush(items, 4, 1, 40, 50, 50)
+			GtSize(tracks, items, sizes, scratch, avail, stretch)
 			var i int32 = 0
 			for i < 5 {
 				acc = (acc * 31) + (GtBase(sizes, i) + 1)
@@ -473,5 +1121,29 @@ func Probe(tracks *port.Cells, items *port.Cells, sizes *port.Cells) int32 {
 		}
 		stretch += 1
 	}
+	var room int32 = 0
+	for room <= 400 {
+		port.CellsDrop(tracks, 0)
+		port.CellsDrop(items, 0)
+		gtPush(tracks, GtMinContent(), 0, GtMinContent(), 0)
+		gtPush(tracks, GtAuto(), 0, GtAuto(), 0)
+		gtPush(tracks, GtMaxContent(), 0, GtMaxContent(), 0)
+		gtPush(tracks, GtAuto(), 0, GtLength(), 60)
+		gtItemPush(items, 0, 1, 5, 10, 10)
+		gtItemPush(items, 1, 2, 30, 30, 100)
+		gtItemPush(items, 0, 3, 20, 45, 90)
+		gtItemPush(items, 0, 4, 60, 70, 200)
+		gtItemPush(items, 2, 2, 10, 25, 25)
+		GtSize(tracks, items, sizes, scratch, room, 0)
+		var k int32 = 0
+		for k < 4 {
+			acc = (acc * 31) + (GtBase(sizes, k) + 1)
+			acc = (acc * 31) + (GtLimit(sizes, k) + 1)
+			k += 1
+		}
+		room += 40
+	}
+	acc = (acc * 31) + (GtItemSpan(items, 1) + 1)
+	acc = (acc * 31) + (GtItemMinimum(items, 1) + 1)
 	return acc
 }

@@ -17,10 +17,10 @@
 ;; whether it is infinite FIRST, which is tedious and is the price of not
 ;; having a number that behaves like one.
 ;;
-;; WHAT IS NOT HERE, and none of it changes the shape: items that span several
-;; tracks (§12.5's second half), percentages, `fit-content()`, and the
-;; min-content and max-content CONSTRAINTS a grid is sized under when its own
-;; width is intrinsic. Those are more of the same.
+;; WHAT IS NOT HERE: percentages, `fit-content()`, and the min-content and
+;; max-content CONSTRAINTS a grid is sized under when its own width is
+;; intrinsic. Every phase those constraints add is named in `gt-spanning`
+;; where it would go.
 (ns nome.gridtrack
   (:require [nome.lang :refer [I32 Cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop
@@ -60,21 +60,44 @@
 (defn ^:pub ^I32 gt-max-arg [^Cells tracks ^I32 i]
   (return (cells-at tracks (+ (* i 4) 3))))
 
-;; An item row is THREE CELLS: which track it is in, its min-content
-;; contribution and its max-content contribution. Only items wholly inside
-;; one track are here -- §12.5's first half.
+;; An item row is FIVE CELLS: the first track it is in, how many tracks it
+;; spans, and then THREE CONTRIBUTIONS.
+;;
+;; THREE, NOT TWO, and the third is the one that gets dropped. §12.5 names
+;; the MINIMUM CONTRIBUTION separately from the min-content contribution --
+;; `the smallest outer size it can have`, which for an item with
+;; `min-width: auto` comes from §6.6's automatic minimum size and not from
+;; its content. The specification states the order in a note:
+;;
+;;   `minimum contribution <= min-content contribution <= max-content
+;;    contribution`
+;;
+;; and then uses all three in different places. `For auto minimums ... set
+;; the track's base size to the maximum of its items' MINIMUM
+;; contributions`, while `for min-content minimums` it is the min-content
+;; ones. An implementation with two contributions has to guess which one
+;; `auto` means, and either guess is wrong somewhere.
 
 (defn ^:pub ^I32 gt-item-count [^Cells items]
-  (return (quot (cells-len items) 3)))
+  (return (quot (cells-len items) 5)))
 
 (defn ^:pub ^I32 gt-item-track [^Cells items ^I32 i]
-  (return (cells-at items (* i 3))))
+  (return (cells-at items (* i 5))))
+
+(defn ^:pub ^I32 gt-item-span [^Cells items ^I32 i]
+  (return (cells-at items (+ (* i 5) 1))))
+
+(defn ^:pub ^I32 gt-item-minimum [^Cells items ^I32 i]
+  (comment "`The smallest outer size it can have.`")
+  (return (cells-at items (+ (* i 5) 2))))
 
 (defn ^:pub ^I32 gt-item-min [^Cells items ^I32 i]
-  (return (cells-at items (+ (* i 3) 1))))
+  (comment "The min-content contribution.")
+  (return (cells-at items (+ (* i 5) 3))))
 
 (defn ^:pub ^I32 gt-item-max [^Cells items ^I32 i]
-  (return (cells-at items (+ (* i 3) 2))))
+  (comment "And the max-content contribution.")
+  (return (cells-at items (+ (* i 5) 4))))
 
 ;; The answer is two cells a track: the base size and the growth limit.
 
@@ -122,36 +145,75 @@
 
 (defn ^:pub ^I32 gt-intrinsic-sizes [^Cells tracks ^Cells items
                                      ^:mut ^Cells sizes]
-  (comment "§12.5's first half: the items wholly inside one track.")
+  (comment "§12.5's first half: `SIZE TRACKS TO FIT NON-SPANNING ITEMS.`")
+  (comment "For each track with an intrinsic sizing function, the items in")
+  (comment "it WITH A SPAN OF ONE -- the spanning ones come after, in")
+  (comment "`gt-spanning`, and mixing them in here would let an item that")
+  (comment "crosses three tracks set one track's size by itself.")
   (comment "")
-  (comment "A TRACK'S MINIMUM TAKES THE CONTRIBUTION ITS OWN FUNCTION NAMES.")
-  (comment "`min-content` takes the min-content contribution; `auto` and")
-  (comment "`max-content` take the max-content one -- `remember that")
-  (comment "fit-content() and auto max track sizing functions are treated")
-  (comment "the same as max-content except where explicitly specified")
-  (comment "otherwise`. Reading `auto` as `the smallest thing that fits` is")
-  (comment "the mistake this paragraph exists to prevent.")
+  (comment "A TRACK'S MINIMUM TAKES THE CONTRIBUTION ITS OWN FUNCTION")
+  (comment "NAMES, AND THERE ARE THREE OF THEM:")
+  (comment "")
+  (comment "  `For min-content minimums: ... the maximum of the items'")
+  (comment "   MIN-CONTENT contributions.`")
+  (comment "  `For max-content minimums: ... the maximum of the items'")
+  (comment "   MAX-CONTENT contributions.`")
+  (comment "  `For auto minimums: ... the maximum of its items' MINIMUM")
+  (comment "   contributions.`")
+  (comment "")
+  (comment "`auto` IS THE SMALLEST OF THE THREE, not the largest. Reading")
+  (comment "it as `max-content` -- which this module did until the")
+  (comment "spanning work made the three contributions explicit -- makes")
+  (comment "an `auto` track refuse to shrink below its content's widest")
+  (comment "form under pressure, which is the opposite of what the word")
+  (comment "means.")
+  (comment "")
+  (comment "The MAXIMUMS have only two: `remember that fit-content() and")
+  (comment "auto max track sizing functions are treated the same as")
+  (comment "max-content except where explicitly specified otherwise`.")
   (let [^I32 n (gt-count tracks)
         ^I32 m (gt-item-count items)
         ^:mut ^I32 t 0]
     (while (< t n)
       (do (let [^I32 mink (gt-min-kind tracks t)
                 ^I32 maxk (gt-max-kind tracks t)
+                ^:mut ^I32 least 0
                 ^:mut ^I32 lo 0
                 ^:mut ^I32 hi 0
+                ^:mut ^I32 saw 0
                 ^:mut ^I32 k 0]
             (while (< k m)
               (do (if (== (gt-item-track items k) t)
-                    (do (let [^I32 small (gt-item-min items k)]
-                          (if (> small lo)
-                            (set lo small)))
-                        (let [^I32 large (gt-item-max items k)]
-                          (if (> large hi)
-                            (set hi large)))))
+                    (if (<= (gt-item-span items k) 1)
+                      (do (set saw 1)
+                          (let [^I32 smallest (gt-item-minimum items k)]
+                            (if (> smallest least)
+                              (set least smallest)))
+                          (let [^I32 small (gt-item-min items k)]
+                            (if (> small lo)
+                              (set lo small)))
+                          (let [^I32 large (gt-item-max items k)]
+                            (if (> large hi)
+                              (set hi large))))))
                   (set k (+ k 1))))
+            (comment "A TRACK WITH NO ITEM OF ITS OWN IS NOT SET TO ZERO.")
+            (comment "Every clause here begins `consider the items in it")
+            (comment "with a span of 1`, and with no such items there is")
+            (comment "nothing to take a maximum of -- so the growth limit")
+            (comment "stays INFINITE from §12.4 rather than becoming the")
+            (comment "maximum of nothing. That distinction was invisible")
+            (comment "while §12.5's last sentence ran immediately after")
+            (comment "and turned every infinite limit into its base size;")
+            (comment "the spanning steps in between make it decide the")
+            (comment "answer, and the specification's own worked example")
+            (comment "for `infinitely growable` turns on it.")
+            (if (== saw 1)
+              (do
             (if (== (gt-intrinsic mink) 1)
-              (let [^:mut ^I32 floor lo]
-                (if (!= mink (gt-min-content))
+              (let [^:mut ^I32 floor least]
+                (if (== mink (gt-min-content))
+                  (set floor lo))
+                (if (== mink (gt-max-content))
                   (set floor hi))
                 (if (> floor (gt-base sizes t))
                   (cells-set sizes (* t 2) floor))))
@@ -159,7 +221,7 @@
               (let [^:mut ^I32 ceiling hi]
                 (if (== maxk (gt-min-content))
                   (set ceiling lo))
-                (cells-set sizes (+ (* t 2) 1) ceiling)))
+                (cells-set sizes (+ (* t 2) 1) ceiling)))))
             ;; and §12.4's last sentence again, because a growth limit that
             ;; was infinite has just become a number
             (let [^I32 base (gt-base sizes t)
@@ -167,17 +229,34 @@
               (if (!= limit (gt-infinite))
                 (if (< limit base)
                   (cells-set sizes (+ (* t 2) 1) base))))
-            ;; AND THE LAST SENTENCE OF §12.5, WHICH IS EASY TO MISS AND
-            ;; CHANGES EVERYTHING: `if any track still has an infinite growth
-            ;; limit (because, for example, it had no items placed in it or
-            ;; it is a flexible track), set its growth limit to its base
-            ;; size`. Without it, step 6 grows the flexible tracks equally
-            ;; and step 7 has nothing left to do -- a grid of `1fr 3fr` comes
-            ;; out half and half instead of a quarter and three quarters.
-            (let [^I32 settled (gt-base sizes t)]
-              (if (== (gt-limit sizes t) (gt-infinite))
-                (cells-set sizes (+ (* t 2) 1) settled))))
+            )
           (set t (+ t 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 gt-settle-limits [^Cells tracks ^:mut ^Cells sizes]
+  (comment "THE LAST SENTENCE OF §12.5, WHICH IS EASY TO MISS AND CHANGES")
+  (comment "EVERYTHING: `if any track still has an infinite growth limit")
+  (comment "(because, for example, it had no items placed in it or it is a")
+  (comment "flexible track), set its growth limit to its base size`.")
+  (comment "Without it, §12.6 grows the flexible tracks equally and §12.7")
+  (comment "has nothing left to do -- a grid of `1fr 3fr` comes out half")
+  (comment "and half instead of a quarter and three quarters.")
+  (comment "")
+  (comment "AND IT IS THE LAST SENTENCE, not part of the first half. It")
+  (comment "used to run inside `gt-intrinsic-sizes`, which was harmless")
+  (comment "while nothing came between -- but the spanning steps run in")
+  (comment "between and DEPEND ON GROWTH LIMITS STILL BEING INFINITE. The")
+  (comment "`infinitely growable` flag exists precisely to tell a limit")
+  (comment "that was just made finite from one that always was, and a")
+  (comment "module that finished them all off early has no such")
+  (comment "distinction left to draw.")
+  (let [^I32 n (gt-count tracks)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (let [^I32 settled (gt-base sizes i)]
+            (if (== (gt-limit sizes i) (gt-infinite))
+              (cells-set sizes (+ (* i 2) 1) settled)))
+          (set i (+ i 1)))))
   (return 0))
 
 (defn ^I32 gt-used [^Cells sizes ^I32 n]
@@ -187,6 +266,504 @@
       (do (set sum (+ sum (gt-base sizes i)))
           (set i (+ i 1))))
     (return sum)))
+
+
+;; --------------------------------------- §12.5's second half: spanning items
+;;
+;; `INCREASE SIZES TO ACCOMMODATE SPANNING ITEMS.` An item across three
+;; tracks contributes to all three and to none of them in particular, so the
+;; specification gives it a whole sub-algorithm -- §12.5.1, `distributing
+;; extra space across spanned tracks` -- and warns in a note that there is
+;; `NO SINGLE WAY to satisfy intrinsic sizing constraints when items span
+;; across multiple tracks` and that what follows `embodies a number of
+;; heuristics`. It is not derivable. It is transcribed.
+;;
+;; Three things in it are easy to get wrong and all three are load-bearing:
+;;
+;;   - THE ITEMS ARE TAKEN IN ASCENDING SPAN ORDER, `repeat incrementally
+;;     for items with greater spans until all items have been considered`.
+;;     A span of two is settled before a span of three is looked at, so the
+;;     wider item sees the narrower one's work and not the reverse.
+;;   - THE PLANNED INCREASE IS A MAXIMUM, NOT A SUM. `Maintain separately
+;;     for each affected track a planned increase` and take the largest any
+;;     one item asked for -- `this prevents the size increases from becoming
+;;     order-dependent`. Two items each wanting ten more do not make twenty.
+;;   - AND SPACE HANDED TO A NON-AFFECTED TRACK IS THROWN AWAY. The step
+;;     exists so that space stops somewhere other than the affected tracks;
+;;     only affected tracks have their sizes updated at the end, so the
+;;     non-affected ones are a sink and not a destination.
+
+(defn ^I32 gt-phase-base [^I32 phase]
+  (comment "Phases 0 to 2 grow base sizes and 3 and 4 growth limits.")
+  (if (<= phase 2)
+    (return 1))
+  (return 0))
+
+(defn ^I32 gt-affects [^Cells tracks ^I32 i ^I32 phase]
+  (comment "Which tracks a phase may grow, in §12.5's own order:")
+  (comment "")
+  (comment "  0 `for INTRINSIC MINIMUMS ... tracks with an intrinsic min")
+  (comment "    track sizing function`")
+  (comment "  1 `for CONTENT-BASED MINIMUMS ... a min track sizing")
+  (comment "    function of min-content or max-content`")
+  (comment "  2 `in all cases ... a min track sizing function of")
+  (comment "    max-content`")
+  (comment "  3 `for INTRINSIC MAXIMUMS ... tracks with intrinsic max")
+  (comment "    track sizing function`")
+  (comment "  4 `for MAX-CONTENT MAXIMUMS ... a max track sizing function")
+  (comment "    of max-content`")
+  (comment "")
+  (comment "The two phases §12.5 makes conditional on a MIN- OR MAX-CONTENT")
+  (comment "CONSTRAINT are not here, because the constraint is not here:")
+  (comment "they would sit between 1 and 2 and take the item's LIMITED")
+  (comment "contributions. `gt-size` is told a container size, never that")
+  (comment "it is measuring one.")
+  (let [^I32 mink (gt-min-kind tracks i)
+        ^I32 maxk (gt-max-kind tracks i)]
+    (if (== phase 0)
+      (return (gt-intrinsic mink)))
+    (if (== phase 1)
+      (do (if (== mink (gt-min-content)) (return 1))
+          (if (== mink (gt-max-content)) (return 1))
+          (return 0)))
+    (if (== phase 2)
+      (do (if (== mink (gt-max-content)) (return 1))
+          (return 0)))
+    (if (== phase 3)
+      (return (gt-intrinsic maxk)))
+    (if (== maxk (gt-max-content)) (return 1))
+    (return 0)))
+
+(defn ^I32 gt-narrow [^Cells tracks ^I32 i ^I32 phase]
+  (comment "`DISTRIBUTE SPACE BEYOND LIMITS` does not reach every affected")
+  (comment "track. It picks by the MAXIMUM sizing function, which is a")
+  (comment "different question from the one that chose the affected set:")
+  (comment "")
+  (comment "  minimum or min-content into base sizes -> an intrinsic max;")
+  (comment "  max-content into base sizes -> a max-content max;")
+  (comment "  anything into growth limits -> an intrinsic max.")
+  (comment "")
+  (comment "`This step prioritizes the distribution of space for")
+  (comment "accommodating size contributions BEYOND THE TRACKS' CURRENT")
+  (comment "GROWTH LIMITS based on the types of their max track sizing")
+  (comment "functions.`")
+  (if (== phase 2)
+    (do (if (== (gt-max-kind tracks i) (gt-max-content)) (return 1))
+        (return 0)))
+  (return (gt-intrinsic (gt-max-kind tracks i))))
+
+(defn ^I32 gt-give [^Cells items ^I32 k ^I32 phase]
+  (comment "The contribution each phase accommodates.")
+  (if (== phase 0)
+    (return (gt-item-minimum items k)))
+  (if (== phase 1)
+    (return (gt-item-min items k)))
+  (if (== phase 2)
+    (return (gt-item-max items k)))
+  (if (== phase 3)
+    (return (gt-item-min items k)))
+  (return (gt-item-max items k)))
+
+(defn ^I32 gt-size-now [^Cells sizes ^I32 i ^I32 phase]
+  (comment "The AFFECTED SIZE of a track: its base size, or its growth")
+  (comment "limit -- and `FOR INFINITE GROWTH LIMITS, SUBSTITUTE THE")
+  (comment "TRACK'S BASE SIZE`, which is what lets an untouched track take")
+  (comment "part in a subtraction at all.")
+  (if (== (gt-phase-base phase) 1)
+    (return (gt-base sizes i)))
+  (let [^I32 top (gt-limit sizes i)]
+    (if (== top (gt-infinite))
+      (return (gt-base sizes i)))
+    (return top)))
+
+(defn ^I32 gt-bit [^I32 mask ^I32 i]
+  (let [^:mut ^I32 bit 1
+        ^:mut ^I32 k 0]
+    (while (< k i)
+      (do (set bit (* bit 2))
+          (set k (+ k 1))))
+    (if (>= (quot mask bit) 1)
+      (if (== (- (quot mask bit) (* (quot (quot mask bit) 2) 2)) 1)
+        (return 1)))
+    (return 0)))
+
+(defn ^I32 gt-set-bit [^I32 mask ^I32 i]
+  (let [^:mut ^I32 bit 1
+        ^:mut ^I32 k 0]
+    (while (< k i)
+      (do (set bit (* bit 2))
+          (set k (+ k 1))))
+    (if (== (gt-bit mask i) 1)
+      (return mask))
+    (return (+ mask bit))))
+
+(defn ^I32 gt-ceiling [^Cells tracks ^Cells sizes ^I32 i ^I32 phase
+                       ^I32 growable]
+  (comment "The limit a track freezes at while space is distributed UP TO")
+  (comment "LIMITS.")
+  (comment "")
+  (comment "`For BASE SIZES, the limit is its growth limit.` `For GROWTH")
+  (comment "LIMITS, the limit is the growth limit IF THE GROWTH LIMIT IS")
+  (comment "FINITE AND THE TRACK IS NOT INFINITELY GROWABLE ... and")
+  (comment "INFINITY otherwise.`")
+  (comment "")
+  (comment "WHY THE FLAG EXISTS is the one place the specification stops")
+  (comment "to explain itself, quoting Peter Salas at length: two `auto`")
+  (comment "tracks, an item of 10 in the first and an item spanning both")
+  (comment "with a min-content of 30 and a max-content of 100. Phase 3")
+  (comment "has just set the second track's growth limit to 20. Phase 4")
+  (comment "needs 70 more. Treating that just-set limit as a real")
+  (comment "constraint gives growth limits of 45 and 55; treating it as")
+  (comment "infinity gives 10 and 90, `which we considered a better")
+  (comment "result BECAUSE THE FIRST TRACK REMAINS SIZED EXACTLY TO THE")
+  (comment "FIRST ITEM`. The flag is how a limit that was invented one")
+  (comment "step ago is told from one that was there all along.")
+  (if (== (gt-phase-base phase) 1)
+    (return (gt-limit sizes i)))
+  (if (== (gt-bit growable i) 1)
+    (return (gt-infinite)))
+  (return (gt-limit sizes i)))
+
+(defn ^I32 gt-wanted [^Cells tracks ^I32 i ^I32 phase ^I32 want
+                      ^I32 fallback]
+  (comment "Which of §12.5.1's three rounds a track takes part in: 0 the")
+  (comment "affected tracks, 1 the non-affected ones the item also spans,")
+  (comment "2 the subset that may go beyond its limits.")
+  (let [^I32 hit (gt-affects tracks i phase)]
+    (if (== want 1)
+      (do (if (== hit 1) (return 0))
+          (return 1)))
+    (if (== hit 0)
+      (return 0))
+    (if (== want 0)
+      (return 1))
+    (if (== (gt-narrow tracks i phase) 1)
+      (return 1))
+    (comment "`IF THERE ARE NO SUCH TRACKS, THEN ALL AFFECTED TRACKS` --")
+    (comment "and only for the base-size phases. The growth-limit ones")
+    (comment "have no such sentence, so a phase with no intrinsic maximum")
+    (comment "in the span simply stops.")
+    (comment "")
+    (comment "A MUTATION DROPPING THAT GUARD SURVIVES, and it is worth")
+    (comment "saying why rather than deleting the line. Phases 3 and 4")
+    (comment "choose their affected tracks by the same test the narrow one")
+    (comment "uses -- an intrinsic maximum -- so every affected track is")
+    (comment "already narrow and `fallback` is never 1 when they run. That")
+    (comment "is a COINCIDENCE BETWEEN TWO PREDICATES, not the sentence")
+    (comment "the guard states; the two constraint-dependent phases §12.5")
+    (comment "adds under a min- or max-content constraint would break it,")
+    (comment "and so would `fit-content()`. The guard stays.")
+    (if (== fallback 1)
+      (if (== (gt-phase-base phase) 1)
+        (return 1)))
+    (return 0)))
+
+
+;; The scratch arena is FOUR CELLS A TRACK: the planned increase, the
+;; increase this one item incurred, whether that increase has frozen, and
+;; whether any item considered in this phase spans the track at all. It is
+;; an arena rather than a set of masks because the first two are numbers and
+;; because §12.5.1 is explicit that the planned increase is kept
+;; `separately for each affected track`.
+;;
+;; THE LAST COLUMN IS NOT BOOKKEEPING. §12.5.1 updates `the tracks' affected
+;; sizes`, meaning the affected tracks OF THE ITEMS BEING CONSIDERED, and a
+;; track no such item spans must be left alone -- otherwise a phase with one
+;; narrow item would finitise the growth limit of every track in the grid.
+
+(defn ^I32 gt-planned [^Cells scratch ^I32 i]
+  (return (cells-at scratch (* i 4))))
+
+(defn ^I32 gt-incr [^Cells scratch ^I32 i]
+  (return (cells-at scratch (+ (* i 4) 1))))
+
+(defn ^I32 gt-stuck [^Cells scratch ^I32 i]
+  (return (cells-at scratch (+ (* i 4) 2))))
+
+(defn ^I32 gt-seen [^Cells scratch ^I32 i]
+  (return (cells-at scratch (+ (* i 4) 3))))
+
+(defn ^I32 gt-scratch-clear [^:mut ^Cells scratch ^I32 n ^I32 all]
+  (comment "`all` clears the planned increases too, which happens once a")
+  (comment "phase; between items only the per-item columns are reset.")
+  (let [^:mut ^I32 i 0]
+    (while (< i n)
+      (do (if (== all 1)
+            (do (cells-set scratch (* i 4) 0)
+                (cells-set scratch (+ (* i 4) 3) 0)))
+          (cells-set scratch (+ (* i 4) 1) 0)
+          (cells-set scratch (+ (* i 4) 2) 0)
+          (set i (+ i 1)))))
+  (return 0))
+
+(defn ^I32 gt-scratch-room [^:mut ^Cells scratch ^I32 n]
+  (let [^I32 have (quot (cells-len scratch) 4)
+        ^:mut ^I32 i have]
+    (while (< i n)
+      (do (cells-push scratch 0)
+          (cells-push scratch 0)
+          (cells-push scratch 0)
+          (cells-push scratch 0)
+          (set i (+ i 1)))))
+  (return 0))
+
+(defn ^I32 gt-hand-out [^Cells tracks ^Cells sizes ^:mut ^Cells scratch
+                        ^I32 first ^I32 span ^I32 phase ^I32 growable
+                        ^I32 want ^I32 fallback ^I32 space ^I32 capped]
+  (comment "`DISTRIBUTING THE SPACE EQUALLY AMONG THESE TRACKS, FREEZING A")
+  (comment "TRACK'S ITEM-INCURRED INCREASE AS ITS AFFECTED SIZE +")
+  (comment "ITEM-INCURRED INCREASE REACHES ITS LIMIT (AND CONTINUING TO")
+  (comment "GROW THE UNFROZEN TRACKS AS NEEDED).`")
+  (comment "")
+  (comment "Equally, and in whole numbers, so the last few units go one at")
+  (comment "a time to the tracks that can still take them rather than")
+  (comment "vanishing into a share of zero (SPEC §7). Returns what is")
+  (comment "left, which is what the next round is for.")
+  (let [^:mut ^I32 left space
+        ^:mut ^I32 going 1]
+    (while (== going 1)
+      (do (if (<= left 0)
+            (set going 0)
+            (do (let [^:mut ^I32 takers 0
+                      ^:mut ^I32 i 0]
+                  (while (< i span)
+                    (do (let [^I32 t (+ first i)]
+                          (if (== (gt-wanted tracks t phase want fallback) 1)
+                            (if (== (gt-stuck scratch t) 0)
+                              (set takers (+ takers 1)))))
+                        (set i (+ i 1))))
+                  (if (== takers 0)
+                    (set going 0)
+                    (let [^:mut ^I32 each (quot left takers)
+                          ^:mut ^I32 moved 0
+                          ^:mut ^I32 k 0]
+                      (if (== each 0)
+                        (set each 1))
+                      (while (< k span)
+                        (do (let [^I32 t (+ first k)]
+                              (if (== (gt-wanted tracks t phase want
+                                                 fallback) 1)
+                                (if (== (gt-stuck scratch t) 0)
+                                  (let [^I32 had (gt-incr scratch t)
+                                        ^I32 at (gt-size-now sizes t phase)
+                                        ^I32 top (gt-ceiling tracks sizes t
+                                                             phase growable)
+                                        ^:mut ^I32 room each]
+                                    (if (> room left)
+                                      (set room left))
+                                    (if (== capped 1)
+                                      (if (!= top (gt-infinite))
+                                        (do (if (> (+ (+ at had) room) top)
+                                              (set room (- top (+ at had))))
+                                            (if (< room 0)
+                                              (set room 0)))))
+                                    (if (> room 0)
+                                      (do (cells-set scratch
+                                                     (+ (* t 4) 1)
+                                                     (+ had room))
+                                          (set left (- left room))
+                                          (set moved (+ moved room))))
+                                    (if (== capped 1)
+                                      (if (!= top (gt-infinite))
+                                        (if (>= (+ at (+ had room)) top)
+                                          (cells-set scratch
+                                                     (+ (* t 4) 2) 1))))))))
+                            (set k (+ k 1))))
+                      (if (== moved 0)
+                        (set going 0)))))))))
+    (return left)))
+
+(defn ^I32 gt-thaw [^:mut ^Cells scratch ^I32 first ^I32 span]
+  (comment "`UNFREEZE and continue to distribute space`, which the")
+  (comment "beyond-limits round opens with.")
+  (let [^:mut ^I32 i 0]
+    (while (< i span)
+      (do (cells-set scratch (+ (* (+ first i) 4) 2) 0)
+          (set i (+ i 1)))))
+  (return 0))
+
+(defn ^I32 gt-spanned-total [^Cells sizes ^I32 first ^I32 span ^I32 phase]
+  (comment "`SUBTRACT THE AFFECTED SIZE OF EVERY SPANNED TRACK -- NOT JUST")
+  (comment "THE AFFECTED TRACKS -- from the item's size contribution.` The")
+  (comment "parenthesis is the trap: a track the phase will not grow still")
+  (comment "counts against the item, because the item is sitting on it.")
+  (let [^:mut ^I32 sum 0
+        ^:mut ^I32 i 0]
+    (while (< i span)
+      (do (set sum (+ sum (gt-size-now sizes (+ first i) phase)))
+          (set i (+ i 1))))
+    (return sum)))
+
+(defn ^I32 gt-any-narrow [^Cells tracks ^I32 first ^I32 span ^I32 phase]
+  (let [^:mut ^I32 i 0]
+    (while (< i span)
+      (do (let [^I32 t (+ first i)]
+            (if (== (gt-affects tracks t phase) 1)
+              (if (== (gt-narrow tracks t phase) 1)
+                (return 1))))
+          (set i (+ i 1))))
+    (return 0)))
+
+(defn ^I32 gt-crosses-flex [^Cells tracks ^I32 first ^I32 span]
+  (let [^:mut ^I32 i 0]
+    (while (< i span)
+      (do (if (== (gt-max-kind tracks (+ first i)) (gt-flex))
+            (return 1))
+          (set i (+ i 1))))
+    (return 0)))
+
+(defn ^I32 gt-one-item [^Cells tracks ^Cells items ^Cells sizes
+                        ^:mut ^Cells scratch ^I32 k ^I32 phase
+                        ^I32 growable ^I32 n]
+  (comment "§12.5.1 for one item: find the space, distribute it up to the")
+  (comment "limits of the affected tracks, then into the non-affected")
+  (comment "tracks the item also spans, then beyond limits -- and fold the")
+  (comment "result into the planned increases as a MAXIMUM.")
+  (gt-scratch-clear scratch n 0)
+  (let [^I32 first (gt-item-track items k)
+        ^I32 span (gt-item-span items k)
+        ^I32 fallback (- 1 (gt-any-narrow tracks (gt-item-track items k)
+                                          (gt-item-span items k) phase))]
+    (let [^I32 asked (gt-give items k phase)
+          ^I32 have (gt-spanned-total sizes first span phase)
+          ^:mut ^I32 left 0]
+      (comment "`space = max(0, size contribution - sum of track sizes)`")
+      (set left (- asked have))
+      (if (< left 0)
+        (set left 0))
+      (set left (gt-hand-out tracks sizes scratch first span phase growable
+                             0 fallback left 1))
+      (set left (gt-hand-out tracks sizes scratch first span phase growable
+                             1 fallback left 1))
+      (if (> left 0)
+        (do (gt-thaw scratch first span)
+            (set left (gt-hand-out tracks sizes scratch first span phase
+                                   growable 2 fallback left 0))))
+      (comment "`IF THE TRACK'S ITEM-INCURRED INCREASE IS LARGER THAN THE")
+      (comment "TRACK'S PLANNED INCREASE, SET THE PLANNED INCREASE TO THAT")
+      (comment "VALUE` -- a maximum, so two items wanting ten each do not")
+      (comment "make twenty, and the answer does not depend on the order")
+      (comment "the items arrived in.")
+      (let [^:mut ^I32 i 0]
+        (while (< i span)
+          (do (let [^I32 t (+ first i)
+                    ^I32 got (gt-incr scratch (+ first i))
+                    ^I32 was (gt-planned scratch (+ first i))]
+                (if (== (gt-affects tracks t phase) 1)
+                  (do (cells-set scratch (+ (* t 4) 3) 1)
+                      (if (> got was)
+                        (cells-set scratch (* t 4) got)))))
+              (set i (+ i 1)))))))
+  (return 0))
+
+(defn ^I32 gt-apply [^Cells tracks ^:mut ^Cells sizes ^Cells scratch
+                     ^I32 n ^I32 phase]
+  (comment "`UPDATE THE TRACKS' AFFECTED SIZES BY ADDING IN THE PLANNED")
+  (comment "INCREASE ... (IF THE AFFECTED SIZE IS AN INFINITE GROWTH")
+  (comment "LIMIT, SET IT TO THE TRACK'S BASE SIZE PLUS THE PLANNED")
+  (comment "INCREASE.)` Returns the mask of growth limits that went from")
+  (comment "infinite to finite, which is the `infinitely growable` set the")
+  (comment "next phase is told about.")
+  (comment "AND IT RUNS WITH A PLANNED INCREASE OF ZERO. The parenthesis")
+  (comment "is doing work: an infinite growth limit becomes `the track's")
+  (comment "base size plus the planned increase` even when that increase")
+  (comment "is nothing, so the phase FINITISES the limit whether or not it")
+  (comment "grew anything. The specification's worked example depends on")
+  (comment "it -- phase 3 there `sets the growth limit of track 2 to 20`")
+  (comment "purely by this clause, the two limits already summing to what")
+  (comment "the item asked for.")
+  (let [^:mut ^I32 born 0
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (let [^I32 add (gt-planned scratch i)]
+            (if (== (gt-seen scratch i) 1)
+              (if (== (gt-phase-base phase) 1)
+                (if (> add 0)
+                  (let [^I32 was (gt-base sizes i)]
+                    (cells-set sizes (* i 2) (+ was add))))
+                (let [^I32 top (gt-limit sizes i)]
+                  (if (== top (gt-infinite))
+                    (do (let [^I32 floor (gt-base sizes i)]
+                          (cells-set sizes (+ (* i 2) 1) (+ floor add)))
+                        (set born (gt-set-bit born i)))
+                    (cells-set sizes (+ (* i 2) 1) (+ top add)))))))
+          (set i (+ i 1))))
+    (return born)))
+
+(defn ^I32 gt-raise-limits [^Cells tracks ^:mut ^Cells sizes ^I32 n]
+  (comment "`IF AT THIS POINT ANY TRACK'S GROWTH LIMIT IS NOW LESS THAN")
+  (comment "ITS BASE SIZE, INCREASE ITS GROWTH LIMIT TO MATCH ITS BASE")
+  (comment "SIZE.` Between the base-size phases and the growth-limit ones,")
+  (comment "and not at the end: the phases that follow read growth limits.")
+  (let [^:mut ^I32 i 0]
+    (while (< i n)
+      (do (let [^I32 top (gt-limit sizes i)
+                ^I32 floor (gt-base sizes i)]
+            (if (!= top (gt-infinite))
+              (if (< top floor)
+                (cells-set sizes (+ (* i 2) 1) floor))))
+          (set i (+ i 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 gt-spanning [^Cells tracks ^Cells items ^:mut ^Cells sizes
+                              ^:mut ^Cells scratch]
+  (comment "`INCREASE SIZES TO ACCOMMODATE SPANNING ITEMS CROSSING")
+  (comment "CONTENT-SIZED TRACKS: next, consider the items with a SPAN OF")
+  (comment "TWO that do not span a track with a flexible sizing")
+  (comment "function` ... `REPEAT INCREMENTALLY FOR ITEMS WITH GREATER")
+  (comment "SPANS until all items have been considered.`")
+  (comment "")
+  (comment "The span order is not a tidying: a span of two is settled")
+  (comment "before a span of three is looked at, so a wide item sees what")
+  (comment "the narrow ones established and adds only what is still")
+  (comment "missing. Reversing it would let the widest item spread its")
+  (comment "whole contribution over tracks that a narrow item was about to")
+  (comment "size exactly.")
+  (let [^I32 n (gt-count tracks)
+        ^I32 m (gt-item-count items)
+        ^:mut ^I32 span 2]
+    (gt-scratch-room scratch n)
+    (while (<= span n)
+      (do (let [^:mut ^I32 phase 0
+                ^:mut ^I32 growable 0]
+            (while (<= phase 4)
+              (do (if (== phase 3)
+                    (gt-raise-limits tracks sizes n))
+                  (gt-scratch-clear scratch n 1)
+                  (let [^:mut ^I32 k 0]
+                    (while (< k m)
+                      (do (if (== (gt-item-span items k) span)
+                            (if (== (gt-crosses-flex tracks
+                                                     (gt-item-track items k)
+                                                     span) 0)
+                              (gt-one-item tracks items sizes scratch k
+                                           phase growable n)))
+                          (set k (+ k 1)))))
+                  (let [^I32 born (gt-apply tracks sizes scratch n phase)]
+                    (comment "`MARK ANY TRACKS WHOSE GROWTH LIMIT CHANGED")
+                    (comment "FROM INFINITE TO FINITE IN THIS STEP AS")
+                    (comment "INFINITELY GROWABLE FOR THE NEXT STEP` -- for")
+                    (comment "the NEXT one only, so the mask is replaced")
+                    (comment "rather than accumulated, and `growable` is")
+                    (comment "declared inside the span loop so it starts")
+                    (comment "empty for every span size.")
+                    (comment "")
+                    (comment "A MUTATION THAT KEEPS THE OLD MASK WHENEVER")
+                    (comment "THE NEW ONE IS EMPTY SURVIVES, because the")
+                    (comment "flag has exactly one reader -- phase 4's")
+                    (comment "ceiling -- and exactly one writer before it,")
+                    (comment "phase 3. Phases 0 to 2 produce nothing, and")
+                    (comment "whatever phase 4 produces is thrown away")
+                    (comment "with the span. The lifetime is one phase")
+                    (comment "wide, so keeping and replacing cannot be")
+                    (comment "told apart. Written as a replacement anyway,")
+                    (comment "because `for the next step` is what the")
+                    (comment "specification says and the reader should not")
+                    (comment "have to reconstruct the lifetime to be sure.")
+                    (set growable born))
+                  (set phase (+ phase 1)))))
+          (set span (+ span 1)))))
+  (return 0))
 
 (defn ^:pub ^I32 gt-maximise [^Cells tracks ^:mut ^Cells sizes ^I32 avail]
   (comment "§12.6: the free space, distributed EQUALLY to the base sizes --")
@@ -367,14 +944,20 @@
   (return 0))
 
 (defn ^:pub ^I32 gt-size [^Cells tracks ^Cells items ^:mut ^Cells sizes
-                          ^I32 avail ^I32 stretch]
+                          ^:mut ^Cells scratch ^I32 avail ^I32 stretch]
   (comment "The whole of §12.4 to §12.7, in the order the specification puts")
+  (comment "them. §12.5 is THREE steps and not one: the items inside a")
+  (comment "single track, then the ones that span several, and only then")
+  (comment "its last sentence about infinite growth limits -- which the")
+  (comment "spanning steps need left alone until they have run.")
   (comment "them -- and the order is the algorithm: intrinsic sizes have to")
   (comment "be resolved before free space means anything, and flexible")
   (comment "tracks have to be expanded after the others have taken what they")
   (comment "need rather than before.")
   (gt-init tracks sizes)
   (gt-intrinsic-sizes tracks items sizes)
+  (gt-spanning tracks items sizes scratch)
+  (gt-settle-limits tracks sizes)
   (gt-maximise tracks sizes avail)
   (gt-expand tracks sizes avail)
   (if (== stretch 1)
@@ -389,14 +972,26 @@
   (cells-push tracks maxk) (cells-push tracks maxa)
   (return 0))
 
+(defn ^I32 gt-item-push [^:mut ^Cells items ^I32 track ^I32 span
+                         ^I32 least ^I32 lo ^I32 hi]
+  (cells-push items track) (cells-push items span)
+  (cells-push items least) (cells-push items lo) (cells-push items hi)
+  (return 0))
+
 (defn ^:pub ^I32 probe [^:mut ^Cells tracks ^:mut ^Cells items
-                        ^:mut ^Cells sizes]
+                        ^:mut ^Cells sizes ^:mut ^Cells scratch]
   (comment "Through the identity gate: `100px auto 1fr 3fr auto` -- the")
   (comment "spike P1.5's own track list, whose answer was checked against an")
   (comment "independent implementation when the spike was written -- sized")
   (comment "at eleven container widths, with and without the stretch step.")
   (comment "The narrow ones are where a flexible track's share falls below")
   (comment "its base and `find the size of an fr` has to restart.")
+  (comment "")
+  (comment "Then a second list, `min-content auto max-content auto`, with")
+  (comment "items spanning two, three and four of its tracks at once, so")
+  (comment "every phase of §12.5's second half is in the fold -- including")
+  (comment "the one that reaches beyond limits and the `infinitely")
+  (comment "growable` flag that phase 4 hands to phase 5.")
   (let [^:mut ^I32 acc 1103
         ^:mut ^I32 stretch 0]
     (while (<= stretch 1)
@@ -409,11 +1004,9 @@
                   (gt-push tracks (gt-auto) 0 (gt-flex) 1000)
                   (gt-push tracks (gt-auto) 0 (gt-flex) 3000)
                   (gt-push tracks (gt-auto) 0 (gt-auto) 0)
-                  (cells-push items 1) (cells-push items 30)
-                  (cells-push items 30)
-                  (cells-push items 4) (cells-push items 50)
-                  (cells-push items 50)
-                  (gt-size tracks items sizes avail stretch)
+                  (gt-item-push items 1 1 20 30 30)
+                  (gt-item-push items 4 1 40 50 50)
+                  (gt-size tracks items sizes scratch avail stretch)
                   (let [^:mut ^I32 i 0]
                     (while (< i 5)
                       (do (set acc (+ (* acc 31) (+ (gt-base sizes i) 1)))
@@ -421,4 +1014,26 @@
                           (set i (+ i 1)))))
                   (set avail (+ avail 100)))))
           (set stretch (+ stretch 1))))
+    (let [^:mut ^I32 room 0]
+      (while (<= room 400)
+        (do (cells-drop tracks 0)
+            (cells-drop items 0)
+            (gt-push tracks (gt-min-content) 0 (gt-min-content) 0)
+            (gt-push tracks (gt-auto) 0 (gt-auto) 0)
+            (gt-push tracks (gt-max-content) 0 (gt-max-content) 0)
+            (gt-push tracks (gt-auto) 0 (gt-length) 60)
+            (gt-item-push items 0 1 5 10 10)
+            (gt-item-push items 1 2 30 30 100)
+            (gt-item-push items 0 3 20 45 90)
+            (gt-item-push items 0 4 60 70 200)
+            (gt-item-push items 2 2 10 25 25)
+            (gt-size tracks items sizes scratch room 0)
+            (let [^:mut ^I32 k 0]
+              (while (< k 4)
+                (do (set acc (+ (* acc 31) (+ (gt-base sizes k) 1)))
+                    (set acc (+ (* acc 31) (+ (gt-limit sizes k) 1)))
+                    (set k (+ k 1)))))
+            (set room (+ room 40)))))
+    (set acc (+ (* acc 31) (+ (gt-item-span items 1) 1)))
+    (set acc (+ (* acc 31) (+ (gt-item-minimum items 1) 1)))
     (return acc)))

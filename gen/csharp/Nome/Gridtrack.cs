@@ -38,16 +38,25 @@ public static class Gridtrack {
         return nome.Port.CellsAt(tracks, (i * 4) + 3);
     }
     public static int GtItemCount(nome.Port.Cells items) {
-        return nome.Port.CellsLen(items) / 3;
+        return nome.Port.CellsLen(items) / 5;
     }
     public static int GtItemTrack(nome.Port.Cells items, int i) {
-        return nome.Port.CellsAt(items, i * 3);
+        return nome.Port.CellsAt(items, i * 5);
+    }
+    public static int GtItemSpan(nome.Port.Cells items, int i) {
+        return nome.Port.CellsAt(items, (i * 5) + 1);
+    }
+    public static int GtItemMinimum(nome.Port.Cells items, int i) {
+        // `The smallest outer size it can have.`
+        return nome.Port.CellsAt(items, (i * 5) + 2);
     }
     public static int GtItemMin(nome.Port.Cells items, int i) {
-        return nome.Port.CellsAt(items, (i * 3) + 1);
+        // The min-content contribution.
+        return nome.Port.CellsAt(items, (i * 5) + 3);
     }
     public static int GtItemMax(nome.Port.Cells items, int i) {
-        return nome.Port.CellsAt(items, (i * 3) + 2);
+        // And the max-content contribution.
+        return nome.Port.CellsAt(items, (i * 5) + 4);
     }
     public static int GtBase(nome.Port.Cells sizes, int i) {
         return nome.Port.CellsAt(sizes, i * 2);
@@ -99,52 +108,94 @@ public static class Gridtrack {
         return 0;
     }
     public static int GtIntrinsicSizes(nome.Port.Cells tracks, nome.Port.Cells items, nome.Port.Cells sizes) {
-        // §12.5's first half: the items wholly inside one track.
+        // §12.5's first half: `SIZE TRACKS TO FIT NON-SPANNING ITEMS.`
+        // For each track with an intrinsic sizing function, the items in
+        // it WITH A SPAN OF ONE -- the spanning ones come after, in
+        // `gt-spanning`, and mixing them in here would let an item that
+        // crosses three tracks set one track's size by itself.
         // 
-        // A TRACK'S MINIMUM TAKES THE CONTRIBUTION ITS OWN FUNCTION NAMES.
-        // `min-content` takes the min-content contribution; `auto` and
-        // `max-content` take the max-content one -- `remember that
-        // fit-content() and auto max track sizing functions are treated
-        // the same as max-content except where explicitly specified
-        // otherwise`. Reading `auto` as `the smallest thing that fits` is
-        // the mistake this paragraph exists to prevent.
+        // A TRACK'S MINIMUM TAKES THE CONTRIBUTION ITS OWN FUNCTION
+        // NAMES, AND THERE ARE THREE OF THEM:
+        // 
+        //   `For min-content minimums: ... the maximum of the items'
+        //    MIN-CONTENT contributions.`
+        //   `For max-content minimums: ... the maximum of the items'
+        //    MAX-CONTENT contributions.`
+        //   `For auto minimums: ... the maximum of its items' MINIMUM
+        //    contributions.`
+        // 
+        // `auto` IS THE SMALLEST OF THE THREE, not the largest. Reading
+        // it as `max-content` -- which this module did until the
+        // spanning work made the three contributions explicit -- makes
+        // an `auto` track refuse to shrink below its content's widest
+        // form under pressure, which is the opposite of what the word
+        // means.
+        // 
+        // The MAXIMUMS have only two: `remember that fit-content() and
+        // auto max track sizing functions are treated the same as
+        // max-content except where explicitly specified otherwise`.
         int n = GtCount(tracks);
         int m = GtItemCount(items);
         int t = 0;
         while (t < n) {
             int mink = GtMinKind(tracks, t);
             int maxk = GtMaxKind(tracks, t);
+            int least = 0;
             int lo = 0;
             int hi = 0;
+            int saw = 0;
             int k = 0;
             while (k < m) {
                 if (GtItemTrack(items, k) == t) {
-                    int small = GtItemMin(items, k);
-                    if (small > lo) {
-                        lo = small;
-                    }
-                    int large = GtItemMax(items, k);
-                    if (large > hi) {
-                        hi = large;
+                    if (GtItemSpan(items, k) <= 1) {
+                        saw = 1;
+                        int smallest = GtItemMinimum(items, k);
+                        if (smallest > least) {
+                            least = smallest;
+                        }
+                        int small = GtItemMin(items, k);
+                        if (small > lo) {
+                            lo = small;
+                        }
+                        int large = GtItemMax(items, k);
+                        if (large > hi) {
+                            hi = large;
+                        }
                     }
                 }
                 k += 1;
             }
-            if (GtIntrinsic(mink) == 1) {
-                int floor = lo;
-                if (mink != GtMinContent()) {
-                    floor = hi;
+            // A TRACK WITH NO ITEM OF ITS OWN IS NOT SET TO ZERO.
+            // Every clause here begins `consider the items in it
+            // with a span of 1`, and with no such items there is
+            // nothing to take a maximum of -- so the growth limit
+            // stays INFINITE from §12.4 rather than becoming the
+            // maximum of nothing. That distinction was invisible
+            // while §12.5's last sentence ran immediately after
+            // and turned every infinite limit into its base size;
+            // the spanning steps in between make it decide the
+            // answer, and the specification's own worked example
+            // for `infinitely growable` turns on it.
+            if (saw == 1) {
+                if (GtIntrinsic(mink) == 1) {
+                    int floor = least;
+                    if (mink == GtMinContent()) {
+                        floor = lo;
+                    }
+                    if (mink == GtMaxContent()) {
+                        floor = hi;
+                    }
+                    if (floor > GtBase(sizes, t)) {
+                        nome.Port.CellsSet(sizes, t * 2, floor);
+                    }
                 }
-                if (floor > GtBase(sizes, t)) {
-                    nome.Port.CellsSet(sizes, t * 2, floor);
+                if (GtIntrinsic(maxk) == 1) {
+                    int ceiling = hi;
+                    if (maxk == GtMinContent()) {
+                        ceiling = lo;
+                    }
+                    nome.Port.CellsSet(sizes, (t * 2) + 1, ceiling);
                 }
-            }
-            if (GtIntrinsic(maxk) == 1) {
-                int ceiling = hi;
-                if (maxk == GtMinContent()) {
-                    ceiling = lo;
-                }
-                nome.Port.CellsSet(sizes, (t * 2) + 1, ceiling);
             }
             int @base = GtBase(sizes, t);
             int limit = GtLimit(sizes, t);
@@ -153,11 +204,35 @@ public static class Gridtrack {
                     nome.Port.CellsSet(sizes, (t * 2) + 1, @base);
                 }
             }
-            int settled = GtBase(sizes, t);
-            if (GtLimit(sizes, t) == GtInfinite()) {
-                nome.Port.CellsSet(sizes, (t * 2) + 1, settled);
-            }
             t += 1;
+        }
+        return 0;
+    }
+    public static int GtSettleLimits(nome.Port.Cells tracks, nome.Port.Cells sizes) {
+        // THE LAST SENTENCE OF §12.5, WHICH IS EASY TO MISS AND CHANGES
+        // EVERYTHING: `if any track still has an infinite growth limit
+        // (because, for example, it had no items placed in it or it is a
+        // flexible track), set its growth limit to its base size`.
+        // Without it, §12.6 grows the flexible tracks equally and §12.7
+        // has nothing left to do -- a grid of `1fr 3fr` comes out half
+        // and half instead of a quarter and three quarters.
+        // 
+        // AND IT IS THE LAST SENTENCE, not part of the first half. It
+        // used to run inside `gt-intrinsic-sizes`, which was harmless
+        // while nothing came between -- but the spanning steps run in
+        // between and DEPEND ON GROWTH LIMITS STILL BEING INFINITE. The
+        // `infinitely growable` flag exists precisely to tell a limit
+        // that was just made finite from one that always was, and a
+        // module that finished them all off early has no such
+        // distinction left to draw.
+        int n = GtCount(tracks);
+        int i = 0;
+        while (i < n) {
+            int settled = GtBase(sizes, i);
+            if (GtLimit(sizes, i) == GtInfinite()) {
+                nome.Port.CellsSet(sizes, (i * 2) + 1, settled);
+            }
+            i += 1;
         }
         return 0;
     }
@@ -169,6 +244,535 @@ public static class Gridtrack {
             i += 1;
         }
         return sum;
+    }
+    internal static int GtPhaseBase(int phase) {
+        // Phases 0 to 2 grow base sizes and 3 and 4 growth limits.
+        if (phase <= 2) {
+            return 1;
+        }
+        return 0;
+    }
+    internal static int GtAffects(nome.Port.Cells tracks, int i, int phase) {
+        // Which tracks a phase may grow, in §12.5's own order:
+        // 
+        //   0 `for INTRINSIC MINIMUMS ... tracks with an intrinsic min
+        //     track sizing function`
+        //   1 `for CONTENT-BASED MINIMUMS ... a min track sizing
+        //     function of min-content or max-content`
+        //   2 `in all cases ... a min track sizing function of
+        //     max-content`
+        //   3 `for INTRINSIC MAXIMUMS ... tracks with intrinsic max
+        //     track sizing function`
+        //   4 `for MAX-CONTENT MAXIMUMS ... a max track sizing function
+        //     of max-content`
+        // 
+        // The two phases §12.5 makes conditional on a MIN- OR MAX-CONTENT
+        // CONSTRAINT are not here, because the constraint is not here:
+        // they would sit between 1 and 2 and take the item's LIMITED
+        // contributions. `gt-size` is told a container size, never that
+        // it is measuring one.
+        int mink = GtMinKind(tracks, i);
+        int maxk = GtMaxKind(tracks, i);
+        if (phase == 0) {
+            return GtIntrinsic(mink);
+        }
+        if (phase == 1) {
+            if (mink == GtMinContent()) {
+                return 1;
+            }
+            if (mink == GtMaxContent()) {
+                return 1;
+            }
+            return 0;
+        }
+        if (phase == 2) {
+            if (mink == GtMaxContent()) {
+                return 1;
+            }
+            return 0;
+        }
+        if (phase == 3) {
+            return GtIntrinsic(maxk);
+        }
+        if (maxk == GtMaxContent()) {
+            return 1;
+        }
+        return 0;
+    }
+    internal static int GtNarrow(nome.Port.Cells tracks, int i, int phase) {
+        // `DISTRIBUTE SPACE BEYOND LIMITS` does not reach every affected
+        // track. It picks by the MAXIMUM sizing function, which is a
+        // different question from the one that chose the affected set:
+        // 
+        //   minimum or min-content into base sizes -> an intrinsic max;
+        //   max-content into base sizes -> a max-content max;
+        //   anything into growth limits -> an intrinsic max.
+        // 
+        // `This step prioritizes the distribution of space for
+        // accommodating size contributions BEYOND THE TRACKS' CURRENT
+        // GROWTH LIMITS based on the types of their max track sizing
+        // functions.`
+        if (phase == 2) {
+            if (GtMaxKind(tracks, i) == GtMaxContent()) {
+                return 1;
+            }
+            return 0;
+        }
+        return GtIntrinsic(GtMaxKind(tracks, i));
+    }
+    internal static int GtGive(nome.Port.Cells items, int k, int phase) {
+        // The contribution each phase accommodates.
+        if (phase == 0) {
+            return GtItemMinimum(items, k);
+        }
+        if (phase == 1) {
+            return GtItemMin(items, k);
+        }
+        if (phase == 2) {
+            return GtItemMax(items, k);
+        }
+        if (phase == 3) {
+            return GtItemMin(items, k);
+        }
+        return GtItemMax(items, k);
+    }
+    internal static int GtSizeNow(nome.Port.Cells sizes, int i, int phase) {
+        // The AFFECTED SIZE of a track: its base size, or its growth
+        // limit -- and `FOR INFINITE GROWTH LIMITS, SUBSTITUTE THE
+        // TRACK'S BASE SIZE`, which is what lets an untouched track take
+        // part in a subtraction at all.
+        if (GtPhaseBase(phase) == 1) {
+            return GtBase(sizes, i);
+        }
+        int top = GtLimit(sizes, i);
+        if (top == GtInfinite()) {
+            return GtBase(sizes, i);
+        }
+        return top;
+    }
+    internal static int GtBit(int mask, int i) {
+        int bit = 1;
+        int k = 0;
+        while (k < i) {
+            bit *= 2;
+            k += 1;
+        }
+        if ((mask / bit) >= 1) {
+            if (((mask / bit) - (((mask / bit) / 2) * 2)) == 1) {
+                return 1;
+            }
+        }
+        return 0;
+    }
+    internal static int GtSetBit(int mask, int i) {
+        int bit = 1;
+        int k = 0;
+        while (k < i) {
+            bit *= 2;
+            k += 1;
+        }
+        if (GtBit(mask, i) == 1) {
+            return mask;
+        }
+        return mask + bit;
+    }
+    internal static int GtCeiling(nome.Port.Cells tracks, nome.Port.Cells sizes, int i, int phase, int growable) {
+        // The limit a track freezes at while space is distributed UP TO
+        // LIMITS.
+        // 
+        // `For BASE SIZES, the limit is its growth limit.` `For GROWTH
+        // LIMITS, the limit is the growth limit IF THE GROWTH LIMIT IS
+        // FINITE AND THE TRACK IS NOT INFINITELY GROWABLE ... and
+        // INFINITY otherwise.`
+        // 
+        // WHY THE FLAG EXISTS is the one place the specification stops
+        // to explain itself, quoting Peter Salas at length: two `auto`
+        // tracks, an item of 10 in the first and an item spanning both
+        // with a min-content of 30 and a max-content of 100. Phase 3
+        // has just set the second track's growth limit to 20. Phase 4
+        // needs 70 more. Treating that just-set limit as a real
+        // constraint gives growth limits of 45 and 55; treating it as
+        // infinity gives 10 and 90, `which we considered a better
+        // result BECAUSE THE FIRST TRACK REMAINS SIZED EXACTLY TO THE
+        // FIRST ITEM`. The flag is how a limit that was invented one
+        // step ago is told from one that was there all along.
+        if (GtPhaseBase(phase) == 1) {
+            return GtLimit(sizes, i);
+        }
+        if (GtBit(growable, i) == 1) {
+            return GtInfinite();
+        }
+        return GtLimit(sizes, i);
+    }
+    internal static int GtWanted(nome.Port.Cells tracks, int i, int phase, int want, int fallback) {
+        // Which of §12.5.1's three rounds a track takes part in: 0 the
+        // affected tracks, 1 the non-affected ones the item also spans,
+        // 2 the subset that may go beyond its limits.
+        int hit = GtAffects(tracks, i, phase);
+        if (want == 1) {
+            if (hit == 1) {
+                return 0;
+            }
+            return 1;
+        }
+        if (hit == 0) {
+            return 0;
+        }
+        if (want == 0) {
+            return 1;
+        }
+        if (GtNarrow(tracks, i, phase) == 1) {
+            return 1;
+        }
+        // `IF THERE ARE NO SUCH TRACKS, THEN ALL AFFECTED TRACKS` --
+        // and only for the base-size phases. The growth-limit ones
+        // have no such sentence, so a phase with no intrinsic maximum
+        // in the span simply stops.
+        // 
+        // A MUTATION DROPPING THAT GUARD SURVIVES, and it is worth
+        // saying why rather than deleting the line. Phases 3 and 4
+        // choose their affected tracks by the same test the narrow one
+        // uses -- an intrinsic maximum -- so every affected track is
+        // already narrow and `fallback` is never 1 when they run. That
+        // is a COINCIDENCE BETWEEN TWO PREDICATES, not the sentence
+        // the guard states; the two constraint-dependent phases §12.5
+        // adds under a min- or max-content constraint would break it,
+        // and so would `fit-content()`. The guard stays.
+        if (fallback == 1) {
+            if (GtPhaseBase(phase) == 1) {
+                return 1;
+            }
+        }
+        return 0;
+    }
+    internal static int GtPlanned(nome.Port.Cells scratch, int i) {
+        return nome.Port.CellsAt(scratch, i * 4);
+    }
+    internal static int GtIncr(nome.Port.Cells scratch, int i) {
+        return nome.Port.CellsAt(scratch, (i * 4) + 1);
+    }
+    internal static int GtStuck(nome.Port.Cells scratch, int i) {
+        return nome.Port.CellsAt(scratch, (i * 4) + 2);
+    }
+    internal static int GtSeen(nome.Port.Cells scratch, int i) {
+        return nome.Port.CellsAt(scratch, (i * 4) + 3);
+    }
+    internal static int GtScratchClear(nome.Port.Cells scratch, int n, int all) {
+        // `all` clears the planned increases too, which happens once a
+        // phase; between items only the per-item columns are reset.
+        int i = 0;
+        while (i < n) {
+            if (all == 1) {
+                nome.Port.CellsSet(scratch, i * 4, 0);
+                nome.Port.CellsSet(scratch, (i * 4) + 3, 0);
+            }
+            nome.Port.CellsSet(scratch, (i * 4) + 1, 0);
+            nome.Port.CellsSet(scratch, (i * 4) + 2, 0);
+            i += 1;
+        }
+        return 0;
+    }
+    internal static int GtScratchRoom(nome.Port.Cells scratch, int n) {
+        int have = nome.Port.CellsLen(scratch) / 4;
+        int i = have;
+        while (i < n) {
+            nome.Port.CellsPush(scratch, 0);
+            nome.Port.CellsPush(scratch, 0);
+            nome.Port.CellsPush(scratch, 0);
+            nome.Port.CellsPush(scratch, 0);
+            i += 1;
+        }
+        return 0;
+    }
+    internal static int GtHandOut(nome.Port.Cells tracks, nome.Port.Cells sizes, nome.Port.Cells scratch, int first, int span, int phase, int growable, int want, int fallback, int space, int capped) {
+        // `DISTRIBUTING THE SPACE EQUALLY AMONG THESE TRACKS, FREEZING A
+        // TRACK'S ITEM-INCURRED INCREASE AS ITS AFFECTED SIZE +
+        // ITEM-INCURRED INCREASE REACHES ITS LIMIT (AND CONTINUING TO
+        // GROW THE UNFROZEN TRACKS AS NEEDED).`
+        // 
+        // Equally, and in whole numbers, so the last few units go one at
+        // a time to the tracks that can still take them rather than
+        // vanishing into a share of zero (SPEC §7). Returns what is
+        // left, which is what the next round is for.
+        int left = space;
+        int going = 1;
+        while (going == 1) {
+            if (left <= 0) {
+                going = 0;
+            } else {
+                int takers = 0;
+                int i = 0;
+                while (i < span) {
+                    int t = first + i;
+                    if (GtWanted(tracks, t, phase, want, fallback) == 1) {
+                        if (GtStuck(scratch, t) == 0) {
+                            takers += 1;
+                        }
+                    }
+                    i += 1;
+                }
+                if (takers == 0) {
+                    going = 0;
+                } else {
+                    int each = left / takers;
+                    int moved = 0;
+                    int k = 0;
+                    if (each == 0) {
+                        each = 1;
+                    }
+                    while (k < span) {
+                        int t = first + k;
+                        if (GtWanted(tracks, t, phase, want, fallback) == 1) {
+                            if (GtStuck(scratch, t) == 0) {
+                                int had = GtIncr(scratch, t);
+                                int at = GtSizeNow(sizes, t, phase);
+                                int top = GtCeiling(tracks, sizes, t, phase, growable);
+                                int room = each;
+                                if (room > left) {
+                                    room = left;
+                                }
+                                if (capped == 1) {
+                                    if (top != GtInfinite()) {
+                                        if (((at + had) + room) > top) {
+                                            room = top - (at + had);
+                                        }
+                                        if (room < 0) {
+                                            room = 0;
+                                        }
+                                    }
+                                }
+                                if (room > 0) {
+                                    nome.Port.CellsSet(scratch, (t * 4) + 1, had + room);
+                                    left -= room;
+                                    moved += room;
+                                }
+                                if (capped == 1) {
+                                    if (top != GtInfinite()) {
+                                        if ((at + (had + room)) >= top) {
+                                            nome.Port.CellsSet(scratch, (t * 4) + 2, 1);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        k += 1;
+                    }
+                    if (moved == 0) {
+                        going = 0;
+                    }
+                }
+            }
+        }
+        return left;
+    }
+    internal static int GtThaw(nome.Port.Cells scratch, int first, int span) {
+        // `UNFREEZE and continue to distribute space`, which the
+        // beyond-limits round opens with.
+        int i = 0;
+        while (i < span) {
+            nome.Port.CellsSet(scratch, ((first + i) * 4) + 2, 0);
+            i += 1;
+        }
+        return 0;
+    }
+    internal static int GtSpannedTotal(nome.Port.Cells sizes, int first, int span, int phase) {
+        // `SUBTRACT THE AFFECTED SIZE OF EVERY SPANNED TRACK -- NOT JUST
+        // THE AFFECTED TRACKS -- from the item's size contribution.` The
+        // parenthesis is the trap: a track the phase will not grow still
+        // counts against the item, because the item is sitting on it.
+        int sum = 0;
+        int i = 0;
+        while (i < span) {
+            sum += GtSizeNow(sizes, first + i, phase);
+            i += 1;
+        }
+        return sum;
+    }
+    internal static int GtAnyNarrow(nome.Port.Cells tracks, int first, int span, int phase) {
+        int i = 0;
+        while (i < span) {
+            int t = first + i;
+            if (GtAffects(tracks, t, phase) == 1) {
+                if (GtNarrow(tracks, t, phase) == 1) {
+                    return 1;
+                }
+            }
+            i += 1;
+        }
+        return 0;
+    }
+    internal static int GtCrossesFlex(nome.Port.Cells tracks, int first, int span) {
+        int i = 0;
+        while (i < span) {
+            if (GtMaxKind(tracks, first + i) == GtFlex()) {
+                return 1;
+            }
+            i += 1;
+        }
+        return 0;
+    }
+    internal static int GtOneItem(nome.Port.Cells tracks, nome.Port.Cells items, nome.Port.Cells sizes, nome.Port.Cells scratch, int k, int phase, int growable, int n) {
+        // §12.5.1 for one item: find the space, distribute it up to the
+        // limits of the affected tracks, then into the non-affected
+        // tracks the item also spans, then beyond limits -- and fold the
+        // result into the planned increases as a MAXIMUM.
+        GtScratchClear(scratch, n, 0);
+        int first = GtItemTrack(items, k);
+        int span = GtItemSpan(items, k);
+        int fallback = 1 - GtAnyNarrow(tracks, GtItemTrack(items, k), GtItemSpan(items, k), phase);
+        int asked = GtGive(items, k, phase);
+        int have = GtSpannedTotal(sizes, first, span, phase);
+        int left = 0;
+        // `space = max(0, size contribution - sum of track sizes)`
+        left = asked - have;
+        if (left < 0) {
+            left = 0;
+        }
+        left = GtHandOut(tracks, sizes, scratch, first, span, phase, growable, 0, fallback, left, 1);
+        left = GtHandOut(tracks, sizes, scratch, first, span, phase, growable, 1, fallback, left, 1);
+        if (left > 0) {
+            GtThaw(scratch, first, span);
+            left = GtHandOut(tracks, sizes, scratch, first, span, phase, growable, 2, fallback, left, 0);
+        }
+        // `IF THE TRACK'S ITEM-INCURRED INCREASE IS LARGER THAN THE
+        // TRACK'S PLANNED INCREASE, SET THE PLANNED INCREASE TO THAT
+        // VALUE` -- a maximum, so two items wanting ten each do not
+        // make twenty, and the answer does not depend on the order
+        // the items arrived in.
+        int i = 0;
+        while (i < span) {
+            int t = first + i;
+            int got = GtIncr(scratch, first + i);
+            int was = GtPlanned(scratch, first + i);
+            if (GtAffects(tracks, t, phase) == 1) {
+                nome.Port.CellsSet(scratch, (t * 4) + 3, 1);
+                if (got > was) {
+                    nome.Port.CellsSet(scratch, t * 4, got);
+                }
+            }
+            i += 1;
+        }
+        return 0;
+    }
+    internal static int GtApply(nome.Port.Cells tracks, nome.Port.Cells sizes, nome.Port.Cells scratch, int n, int phase) {
+        // `UPDATE THE TRACKS' AFFECTED SIZES BY ADDING IN THE PLANNED
+        // INCREASE ... (IF THE AFFECTED SIZE IS AN INFINITE GROWTH
+        // LIMIT, SET IT TO THE TRACK'S BASE SIZE PLUS THE PLANNED
+        // INCREASE.)` Returns the mask of growth limits that went from
+        // infinite to finite, which is the `infinitely growable` set the
+        // next phase is told about.
+        // AND IT RUNS WITH A PLANNED INCREASE OF ZERO. The parenthesis
+        // is doing work: an infinite growth limit becomes `the track's
+        // base size plus the planned increase` even when that increase
+        // is nothing, so the phase FINITISES the limit whether or not it
+        // grew anything. The specification's worked example depends on
+        // it -- phase 3 there `sets the growth limit of track 2 to 20`
+        // purely by this clause, the two limits already summing to what
+        // the item asked for.
+        int born = 0;
+        int i = 0;
+        while (i < n) {
+            int add = GtPlanned(scratch, i);
+            if (GtSeen(scratch, i) == 1) {
+                if (GtPhaseBase(phase) == 1) {
+                    if (add > 0) {
+                        int was = GtBase(sizes, i);
+                        nome.Port.CellsSet(sizes, i * 2, was + add);
+                    }
+                } else {
+                    int top = GtLimit(sizes, i);
+                    if (top == GtInfinite()) {
+                        int floor = GtBase(sizes, i);
+                        nome.Port.CellsSet(sizes, (i * 2) + 1, floor + add);
+                        born = GtSetBit(born, i);
+                    } else {
+                        nome.Port.CellsSet(sizes, (i * 2) + 1, top + add);
+                    }
+                }
+            }
+            i += 1;
+        }
+        return born;
+    }
+    internal static int GtRaiseLimits(nome.Port.Cells tracks, nome.Port.Cells sizes, int n) {
+        // `IF AT THIS POINT ANY TRACK'S GROWTH LIMIT IS NOW LESS THAN
+        // ITS BASE SIZE, INCREASE ITS GROWTH LIMIT TO MATCH ITS BASE
+        // SIZE.` Between the base-size phases and the growth-limit ones,
+        // and not at the end: the phases that follow read growth limits.
+        int i = 0;
+        while (i < n) {
+            int top = GtLimit(sizes, i);
+            int floor = GtBase(sizes, i);
+            if (top != GtInfinite()) {
+                if (top < floor) {
+                    nome.Port.CellsSet(sizes, (i * 2) + 1, floor);
+                }
+            }
+            i += 1;
+        }
+        return 0;
+    }
+    public static int GtSpanning(nome.Port.Cells tracks, nome.Port.Cells items, nome.Port.Cells sizes, nome.Port.Cells scratch) {
+        // `INCREASE SIZES TO ACCOMMODATE SPANNING ITEMS CROSSING
+        // CONTENT-SIZED TRACKS: next, consider the items with a SPAN OF
+        // TWO that do not span a track with a flexible sizing
+        // function` ... `REPEAT INCREMENTALLY FOR ITEMS WITH GREATER
+        // SPANS until all items have been considered.`
+        // 
+        // The span order is not a tidying: a span of two is settled
+        // before a span of three is looked at, so a wide item sees what
+        // the narrow ones established and adds only what is still
+        // missing. Reversing it would let the widest item spread its
+        // whole contribution over tracks that a narrow item was about to
+        // size exactly.
+        int n = GtCount(tracks);
+        int m = GtItemCount(items);
+        int span = 2;
+        GtScratchRoom(scratch, n);
+        while (span <= n) {
+            int phase = 0;
+            int growable = 0;
+            while (phase <= 4) {
+                if (phase == 3) {
+                    GtRaiseLimits(tracks, sizes, n);
+                }
+                GtScratchClear(scratch, n, 1);
+                int k = 0;
+                while (k < m) {
+                    if (GtItemSpan(items, k) == span) {
+                        if (GtCrossesFlex(tracks, GtItemTrack(items, k), span) == 0) {
+                            GtOneItem(tracks, items, sizes, scratch, k, phase, growable, n);
+                        }
+                    }
+                    k += 1;
+                }
+                int born = GtApply(tracks, sizes, scratch, n, phase);
+                // `MARK ANY TRACKS WHOSE GROWTH LIMIT CHANGED
+                // FROM INFINITE TO FINITE IN THIS STEP AS
+                // INFINITELY GROWABLE FOR THE NEXT STEP` -- for
+                // the NEXT one only, so the mask is replaced
+                // rather than accumulated, and `growable` is
+                // declared inside the span loop so it starts
+                // empty for every span size.
+                // 
+                // A MUTATION THAT KEEPS THE OLD MASK WHENEVER
+                // THE NEW ONE IS EMPTY SURVIVES, because the
+                // flag has exactly one reader -- phase 4's
+                // ceiling -- and exactly one writer before it,
+                // phase 3. Phases 0 to 2 produce nothing, and
+                // whatever phase 4 produces is thrown away
+                // with the span. The lifetime is one phase
+                // wide, so keeping and replacing cannot be
+                // told apart. Written as a replacement anyway,
+                // because `for the next step` is what the
+                // specification says and the reader should not
+                // have to reconstruct the lifetime to be sure.
+                growable = born;
+                phase += 1;
+            }
+            span += 1;
+        }
+        return 0;
     }
     public static int GtMaximise(nome.Port.Cells tracks, nome.Port.Cells sizes, int avail) {
         // §12.6: the free space, distributed EQUALLY to the base sizes --
@@ -383,14 +987,20 @@ public static class Gridtrack {
         }
         return 0;
     }
-    public static int GtSize(nome.Port.Cells tracks, nome.Port.Cells items, nome.Port.Cells sizes, int avail, int stretch) {
+    public static int GtSize(nome.Port.Cells tracks, nome.Port.Cells items, nome.Port.Cells sizes, nome.Port.Cells scratch, int avail, int stretch) {
         // The whole of §12.4 to §12.7, in the order the specification puts
+        // them. §12.5 is THREE steps and not one: the items inside a
+        // single track, then the ones that span several, and only then
+        // its last sentence about infinite growth limits -- which the
+        // spanning steps need left alone until they have run.
         // them -- and the order is the algorithm: intrinsic sizes have to
         // be resolved before free space means anything, and flexible
         // tracks have to be expanded after the others have taken what they
         // need rather than before.
         GtInit(tracks, sizes);
         GtIntrinsicSizes(tracks, items, sizes);
+        GtSpanning(tracks, items, sizes, scratch);
+        GtSettleLimits(tracks, sizes);
         GtMaximise(tracks, sizes, avail);
         GtExpand(tracks, sizes, avail);
         if (stretch == 1) {
@@ -405,13 +1015,27 @@ public static class Gridtrack {
         nome.Port.CellsPush(tracks, maxa);
         return 0;
     }
-    public static int Probe(nome.Port.Cells tracks, nome.Port.Cells items, nome.Port.Cells sizes) {
+    internal static int GtItemPush(nome.Port.Cells items, int track, int span, int least, int lo, int hi) {
+        nome.Port.CellsPush(items, track);
+        nome.Port.CellsPush(items, span);
+        nome.Port.CellsPush(items, least);
+        nome.Port.CellsPush(items, lo);
+        nome.Port.CellsPush(items, hi);
+        return 0;
+    }
+    public static int Probe(nome.Port.Cells tracks, nome.Port.Cells items, nome.Port.Cells sizes, nome.Port.Cells scratch) {
         // Through the identity gate: `100px auto 1fr 3fr auto` -- the
         // spike P1.5's own track list, whose answer was checked against an
         // independent implementation when the spike was written -- sized
         // at eleven container widths, with and without the stretch step.
         // The narrow ones are where a flexible track's share falls below
         // its base and `find the size of an fr` has to restart.
+        // 
+        // Then a second list, `min-content auto max-content auto`, with
+        // items spanning two, three and four of its tracks at once, so
+        // every phase of §12.5's second half is in the fold -- including
+        // the one that reaches beyond limits and the `infinitely
+        // growable` flag that phase 4 hands to phase 5.
         int acc = 1103;
         int stretch = 0;
         while (stretch <= 1) {
@@ -424,13 +1048,9 @@ public static class Gridtrack {
                 GtPush(tracks, GtAuto(), 0, GtFlex(), 1000);
                 GtPush(tracks, GtAuto(), 0, GtFlex(), 3000);
                 GtPush(tracks, GtAuto(), 0, GtAuto(), 0);
-                nome.Port.CellsPush(items, 1);
-                nome.Port.CellsPush(items, 30);
-                nome.Port.CellsPush(items, 30);
-                nome.Port.CellsPush(items, 4);
-                nome.Port.CellsPush(items, 50);
-                nome.Port.CellsPush(items, 50);
-                GtSize(tracks, items, sizes, avail, stretch);
+                GtItemPush(items, 1, 1, 20, 30, 30);
+                GtItemPush(items, 4, 1, 40, 50, 50);
+                GtSize(tracks, items, sizes, scratch, avail, stretch);
                 int i = 0;
                 while (i < 5) {
                     acc = (acc * 31) + (GtBase(sizes, i) + 1);
@@ -441,6 +1061,30 @@ public static class Gridtrack {
             }
             stretch += 1;
         }
+        int room = 0;
+        while (room <= 400) {
+            nome.Port.CellsDrop(tracks, 0);
+            nome.Port.CellsDrop(items, 0);
+            GtPush(tracks, GtMinContent(), 0, GtMinContent(), 0);
+            GtPush(tracks, GtAuto(), 0, GtAuto(), 0);
+            GtPush(tracks, GtMaxContent(), 0, GtMaxContent(), 0);
+            GtPush(tracks, GtAuto(), 0, GtLength(), 60);
+            GtItemPush(items, 0, 1, 5, 10, 10);
+            GtItemPush(items, 1, 2, 30, 30, 100);
+            GtItemPush(items, 0, 3, 20, 45, 90);
+            GtItemPush(items, 0, 4, 60, 70, 200);
+            GtItemPush(items, 2, 2, 10, 25, 25);
+            GtSize(tracks, items, sizes, scratch, room, 0);
+            int k = 0;
+            while (k < 4) {
+                acc = (acc * 31) + (GtBase(sizes, k) + 1);
+                acc = (acc * 31) + (GtLimit(sizes, k) + 1);
+                k += 1;
+            }
+            room += 40;
+        }
+        acc = (acc * 31) + (GtItemSpan(items, 1) + 1);
+        acc = (acc * 31) + (GtItemMinimum(items, 1) + 1);
         return acc;
     }
 }

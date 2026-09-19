@@ -4,8 +4,16 @@
 #     # a name
 #     avail <the grid's inner size along this axis>
 #     track <min sizing function> <max sizing function>
-#     item <track> <min-content> <max-content>
+#     item <track> <minimum> <min-content> <max-content>
+#     span <track> <span> <minimum> <min-content> <max-content>
 #     -> <size> <size> ...
+#
+# THREE CONTRIBUTIONS, not two. 12.5 names the MINIMUM contribution -- `the
+# smallest outer size it can have` -- separately from the min-content one,
+# and uses each in a different place: `for auto minimums ... the maximum of
+# its items' MINIMUM contributions`, `for min-content minimums ... the
+# MIN-CONTENT contributions`. The specification's own note gives the order:
+# minimum <= min-content <= max-content.
 #
 # A sizing function is `len N`, `auto`, `min-content`, `max-content` or
 # `flex N` -- and EVERY TRACK IS A PAIR of them. `minmax(a, b)` is the
@@ -28,8 +36,8 @@ avail 600
 track len 100 len 100
 track auto auto
 track auto auto
-item 1 20 30
-item 2 40 50
+item 1 20 20 30
+item 2 40 40 50
 -> 100 240 260
 
 # 1fr takes what is left
@@ -53,8 +61,8 @@ track auto auto
 track auto flex 1000
 track auto flex 3000
 track auto auto
-item 1 30 30
-item 4 50 50
+item 1 30 30 30
+item 4 50 50 50
 -> 100 30 105 315 50
 
 # A FLEXIBLE TRACK WHOSE SHARE IS BELOW ITS BASE FREEZES THERE and the rest
@@ -81,8 +89,8 @@ track auto len 200
 avail 1000
 track min-content min-content
 track max-content max-content
-item 0 30 90
-item 1 30 90
+item 0 30 30 90
+item 1 30 30 90
 -> 30 90
 
 # AN `auto` MINIMUM TAKES THE MAX-CONTENT CONTRIBUTION, not the min-content
@@ -90,7 +98,7 @@ item 1 30 90
 # same as max-content except where explicitly specified otherwise`
 avail 200
 track auto auto
-item 0 30 90
+item 0 30 30 90
 -> 200
 
 # a track with no items and no length is zero until the free space reaches it
@@ -108,3 +116,147 @@ avail 1000
 track len 100 len 500
 track len 0 len 500
 -> 500 500
+
+# ---------------------------------------------------------------------------
+# §12.5's SECOND HALF: items that span several tracks.
+
+# THE SPECIFICATION'S OWN WORKED EXAMPLE, the one it stops to explain in the
+# aside headed `why does the infinitely growable flag exist?`:
+#
+#   Two `auto` tracks (i.e. `minmax(min-content, max-content)`). Item 1 is
+#   in track 1 and has min-content = max-content = 10. Item 2 spans tracks
+#   1 and 2, and has min-content = 30, max-content = 100.
+#
+# Phase 1 sets track 2's base size to 20 so the bases sum to 30; phase 2
+# does nothing; phase 3 sets track 2's growth limit to 20 so the limits sum
+# to 30; and phase 4 needs 70 more. By treating the just-set limit as
+# infinity rather than as a constraint, the answer is [10, 90] rather than
+# [45, 55] -- `which we considered a better result BECAUSE THE FIRST TRACK
+# REMAINS SIZED EXACTLY TO THE FIRST ITEM`.
+avail 0
+track min-content max-content
+track min-content max-content
+item 0 10 10 10
+span 0 2 30 30 100
+-> 10 20
+limits 10 90
+
+# a span of two over two empty auto tracks divides its minimum contribution
+# between them
+avail 0
+track auto auto
+track auto auto
+span 0 2 30 30 30
+-> 15 15
+limits 15 15
+
+# and an odd contribution cannot be halved, so the first track takes the
+# extra unit and the two still add up to what the item asked for
+avail 0
+track auto auto
+track auto auto
+span 0 2 31 31 31
+-> 16 15
+limits 16 15
+
+# THE PLANNED INCREASE IS A MAXIMUM AND NOT A SUM -- `this prevents the size
+# increases from becoming order-dependent`. Two items each wanting thirty
+# across the same two tracks do not make sixty
+avail 0
+track auto auto
+track auto auto
+span 0 2 30 30 30
+span 0 2 30 30 30
+-> 15 15
+
+# a track whose growth limit is a fixed length stops there, and the space it
+# could not take goes to its neighbour rather than being lost
+avail 0
+track auto len 10
+track auto auto
+span 0 2 30 30 30
+-> 10 20
+limits 10 20
+
+# BUT THE LIMITS ARE NOT A WALL. When every affected track has frozen and
+# space still remains, §12.5.1 unfreezes them and carries on -- `distribute
+# space beyond limits` -- so two tracks capped at ten each end up at fifteen
+avail 0
+track auto len 10
+track auto len 10
+span 0 2 30 30 30
+-> 15 15
+limits 15 15
+
+# and the beyond-limits round does not reach every affected track: it picks
+# by the MAXIMUM sizing function. Here one track's maximum is a length and
+# the other's is max-content, so once both have frozen at ten, EVERY unit
+# that is still owed goes to the second -- the first stays exactly at the
+# cap it was given. The two still add up to the forty the item asked for
+avail 0
+track auto len 10
+track auto max-content
+item 1 10 10 10
+span 0 2 40 40 40
+-> 10 30
+limits 10 30
+
+# ASCENDING SPAN ORDER: a span of two is settled before a span of three is
+# looked at, so the wider item adds only what is still missing rather than
+# spreading its whole contribution over tracks the narrow one had sized
+avail 0
+track auto auto
+track auto auto
+track auto auto
+span 0 2 20 20 20
+span 0 3 30 30 30
+-> 10 10 10
+
+# an item that spans a flexible track is not considered here at all -- it
+# belongs to the step after, which is not written yet, so it contributes
+# nothing and the flexible track is left to §12.7
+avail 200
+track auto auto
+track auto flex 1000
+span 0 2 30 30 30
+-> 0 200
+
+# AN `auto` MINIMUM TAKES THE ITEM'S MINIMUM CONTRIBUTION, which is the
+# smallest of the three: `for auto minimums ... set the track's base size to
+# the maximum of its items' MINIMUM contributions`. Reading it as the
+# max-content contribution makes an `auto` track refuse to shrink below its
+# content's widest form, which is the opposite of what the word means. With
+# no room to grow into, the difference is the whole answer
+avail 0
+track auto auto
+item 0 10 20 50
+-> 10
+limits 50
+
+# SPACE HANDED TO A NON-AFFECTED TRACK IS THROWN AWAY, and that is the point
+# of the step: `this distributes any remaining space into tracks that have
+# not yet reached their growth limits, INSTEAD OF VIOLATING THE GROWTH
+# LIMITS OF THE AFFECTED TRACKS`. Only affected tracks have their sizes
+# updated at the end, so the second track here is a sink. The first track
+# freezes at five and the twenty-five still owed goes nowhere rather than
+# pushing it past its maximum
+avail 0
+track auto len 5
+track len 10 len 100
+span 0 2 40 40 40
+-> 5 10
+limits 5 100
+
+# AND THE SPAN ORDER CHANGES THE ANSWER, which the case above is too kind to
+# show. Here the span of two asks for forty across the first two tracks and
+# the span of three asks for thirty across all of them. Taken in ascending
+# order the wide item finds forty already there and adds nothing, so the
+# third track stays empty; taken the other way round it would have put ten
+# in every track first and the third would end up at ten
+avail 0
+track auto auto
+track auto auto
+track auto auto
+span 0 2 40 40 40
+span 0 3 30 30 30
+-> 20 20 0

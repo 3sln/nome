@@ -183,9 +183,124 @@ distinguishing from the usual case:
 
 ## What is not here
 
-Items that span several tracks (§12.5's second half), percentages,
-`fit-content()`, and the min-content and max-content constraints a grid is
-sized under when its own width is intrinsic. None of them changes the shape.
+Percentages, `fit-content()`, and the min-content and max-content constraints
+a grid is sized under when its own width is intrinsic — the two phases those
+constraints add are named in the source where they would go. Nor is the step
+that follows the one below: items spanning a track with a **flexible** sizing
+function, which §12.5 handles together rather than grouped by span size and
+which shares space by flex ratio rather than equally.
+
+---
+
+## Three contributions, not two
+
+§12.5 names the **minimum contribution** separately from the min-content
+contribution — "the smallest outer size it can have", which for an item with
+`min-width: auto` comes from §6.6's automatic minimum size and not from its
+content. The specification states the order in a note:
+
+> minimum contribution ≤ min-content contribution ≤ max-content contribution
+
+and then uses all three in different places. For **auto** minimums it is the
+*minimum* contributions; for **min-content** minimums the min-content ones;
+for **max-content** minimums the max-content ones. An implementation with two
+contributions has to guess what `auto` means, and either guess is wrong
+somewhere.
+
+This module guessed max-content, which makes an `auto` track refuse to shrink
+below its content's widest form under pressure — the opposite of what the
+word means. It was invisible for as long as it was, because with room to
+spare §12.6 grows the track to its growth limit anyway and the final answer
+coincides. The corpus case that pins it has no room at all.
+
+## The last sentence of §12.5 is the last sentence
+
+> If any track still has an infinite growth limit … set its growth limit to
+> its base size.
+
+That runs **after** the spanning steps, not with the non-spanning ones. While
+nothing came in between, the difference was invisible; the spanning steps
+come in between and are built around growth limits still being infinite. The
+`infinitely growable` flag exists precisely to tell a limit that was just
+made finite from one that always was, and a module that finished them all off
+early has no such distinction left to draw.
+
+For the same reason, **a track with no item of its own is not sized to zero**.
+Every clause in the first half begins "consider the items in it with a span
+of 1", and with no such items there is nothing to take a maximum of — so the
+growth limit stays infinite.
+
+## Items that span several tracks
+
+§12.5's second half, with §12.5.1 underneath it. The specification warns in a
+note that this is not derivable:
+
+> There is no single way to satisfy intrinsic sizing constraints when items
+> span across multiple tracks. This algorithm embodies a number of heuristics
+> which have been seen to deliver good results on real-world use-cases.
+
+So it is transcribed, and the gate's second opinion is a second transcription
+rather than a derivation. Three things in it are load-bearing:
+
+**Ascending span order.** "Repeat incrementally for items with greater spans
+until all items have been considered." A span of two is settled before a span
+of three is looked at, so the wider item adds only what is still missing.
+Reversed, an item spanning three tracks would spread its whole contribution
+over tracks a narrower item was about to size exactly — and the corpus case
+that shows it has to be built on purpose, because the obvious one gives the
+same answer either way.
+
+**The planned increase is a maximum, not a sum.** "This prevents the size
+increases from becoming order-dependent." Two items each wanting thirty more
+across the same two tracks do not make sixty.
+
+**Space handed to a non-affected track is thrown away.** Only affected tracks
+have their sizes updated at the end, so the non-affected round is a *sink*:
+its whole purpose is that the space stops somewhere else. "This distributes
+any remaining space into tracks that have not yet reached their growth
+limits, instead of violating the growth limits of the affected tracks."
+
+And a fixed maximum is not a wall. When every affected track has frozen and
+space is still owed, §12.5.1 unfreezes them — an item's minimum contribution
+cannot be refused — so a track can finish above the length its `minmax()`
+named, and §12.4 then raises the growth limit to match.
+
+## The worked example the specification stops to explain
+
+The aside headed "why does the infinitely growable flag exist?" gives a grid,
+an item, and every intermediate value, so the corpus can transcribe it:
+
+> Two "auto" tracks. Item 1 is in track 1, and has min-content = max-content
+> = 10. Item 2 spans tracks 1 and 2, and has min-content = 30, max-content =
+> 100. … By not considering the just-set growth limit as a constraint during
+> space distribution (i.e. by treating it as infinity), we get growth limits
+> of [10, 90] rather than [45, 55], which we considered a better result
+> **because the first track remains sized exactly to the first item**.
+
+Tracing it found two more defects. Phase 3 there sets track 2's growth limit
+to 20 while distributing *nothing* — the update step's parenthesis, "if the
+affected size is an infinite growth limit, set it to the track's base size
+plus the planned increase", runs even when the planned increase is zero. And
+it must only touch tracks that some considered item actually spans, or one
+narrow item would finitise every growth limit in the grid.
+
+## Eighteen mutations, two equivalent
+
+Sixteen turn the gate red. Two survive and both keep their line:
+
+- dropping the `fallback`'s base-size guard survives because phases 3 and 4
+  choose their affected tracks by the same test the beyond-limits round uses,
+  so every affected track is already narrow. That is a coincidence between
+  two predicates, not the sentence the guard states — the constraint-dependent
+  phases and `fit-content()` would both break it.
+- keeping the `infinitely growable` mask when a phase produces an empty one
+  survives because the flag has exactly one reader and one writer, a phase
+  apart, and is cleared for every span size. The lifetime is one phase wide,
+  so keeping and replacing cannot be told apart.
+
+Two others were first caught by a Go compile error — an unused local after
+the deletion — which is not a catch, and were rewritten to compile and
+re-run.
 
 ---
 

@@ -15,7 +15,7 @@
 set -e
 cd "$(dirname "$0")/../.."
 
-expected="6 21 6 88 2 99577 749 181914120 -1759767365 2027595992 2296 -152 5 1700000000 586868382 315 952767 328805632 147169987 1356364675 -707775976 366908691 1430472573 126833859 56408833 -1441332407 1692839837 2055899160 -1244435155 430385788 -1137427753 -261291881 -1102518436 1057520467 1903891276 -772167077 -1074336037 1621275479 1099945346 -1994302052 939977654 1431268432 -22627756 -1559307973 -1045474369 1315304251 1978439130 1806895858 -445248065 1534715330 -1247393682 -1390637147 1448494699 -1768444114 1609994242 -941618094 1579245735 -1854957361 1922336116 1045418829 -1854438600 2002578316 -1171882252 -114094404 411140527 1624994248 705157657 2172128 3422823 1018947 2880 67276608 -287844332 120108 -1960967737 333301 33 -215244400 -1635964844 1781385445 1909969964 901848528 -1248031100 -1801694630 -544673820 713 -588552269 -1896003696 -1365107933 265110570 425140819 -1120952211 1 1 37629 2320"
+expected="6 21 6 88 2 99577 749 181914120 -1759767365 2027595992 2296 -152 5 1700000000 586868382 315 952767 328805632 147169987 1356364675 -707775976 366908691 1430472573 126833859 56408833 -1441332407 1692839837 2055899160 -1244435155 430385788 -1137427753 -261291881 -1102518436 1057520467 1903891276 -772167077 -1074336037 1917837887 1099945346 -1994302052 939977654 1431268432 -22627756 -1559307973 -1045474369 1315304251 1978439130 1806895858 -445248065 1534715330 -1247393682 -1390637147 1448494699 -1768444114 1609994242 -941618094 1579245735 -1854957361 1922336116 1045418829 -1854438600 2002578316 -1171882252 -114094404 411140527 1624994248 705157657 2172128 3422823 1018947 2880 67276608 -287844332 120108 -1960967737 333301 33 -215244400 -1635964844 1781385445 1909969964 901848528 -1248031100 -1801694630 -544673820 713 -588552269 -1896003696 -1365107933 265110570 425140819 -1120952211 1 1 37629 2320"
 work=$(mktemp -d "${TMPDIR:-/tmp}/nome-check.XXXXXX")
 # THE FONT IS AN ARGUMENT, not a path each language guesses at. Every target
 # runs from its own directory under $work, so a relative path would mean four
@@ -340,6 +340,7 @@ fn main() {
              gridplace::probe(&mut port::Cells::new(), &mut port::Cells::new(),
                               &mut port::Cells::new()),
              gridtrack::probe(&mut port::Cells::new(), &mut port::Cells::new(),
+                              &mut port::Cells::new(),
                               &mut port::Cells::new()),
              subgrid::probe(&mut port::Cells::new(), &mut port::Cells::new()),
              tablefix::probe(&mut port::Cells::new(), &mut port::Cells::new(),
@@ -1190,7 +1191,8 @@ func main() {
 		flexline.Probe(port.NewCells(), port.NewCells(), port.NewCells(),
 			port.NewCells()),
 		gridplace.Probe(port.NewCells(), port.NewCells(), port.NewCells()),
-		gridtrack.Probe(port.NewCells(), port.NewCells(), port.NewCells()),
+		gridtrack.Probe(port.NewCells(), port.NewCells(), port.NewCells(),
+			port.NewCells()),
 		subgrid.Probe(port.NewCells(), port.NewCells()),
 		tablefix.Probe(port.NewCells(), port.NewCells(), port.NewCells()),
 		tableauto.Probe(port.NewCells(), port.NewCells(), port.NewCells(),
@@ -1646,7 +1648,8 @@ public class Main {
                            + " " + nome.Gridplace.probe(nome.Port.newCells(),
                                nome.Port.newCells(), nome.Port.newCells())
                            + " " + nome.Gridtrack.probe(nome.Port.newCells(),
-                               nome.Port.newCells(), nome.Port.newCells())
+                               nome.Port.newCells(), nome.Port.newCells(),
+                               nome.Port.newCells())
                            + " " + nome.Subgrid.probe(nome.Port.newCells(),
                                nome.Port.newCells())
                            + " " + nome.Tablefix.probe(nome.Port.newCells(),
@@ -1845,7 +1848,8 @@ System.Console.WriteLine(nome.Hello.Gcd(12, 18) + " " + nome.Hello.Gcd(42, 63)
                          + " " + nome.Gridplace.Probe(nome.Port.NewCells(),
                              nome.Port.NewCells(), nome.Port.NewCells())
                          + " " + nome.Gridtrack.Probe(nome.Port.NewCells(),
-                             nome.Port.NewCells(), nome.Port.NewCells())
+                             nome.Port.NewCells(), nome.Port.NewCells(),
+                             nome.Port.NewCells())
                          + " " + nome.Subgrid.Probe(nome.Port.NewCells(),
                              nome.Port.NewCells())
                          + " " + nome.Tablefix.Probe(nome.Port.NewCells(),

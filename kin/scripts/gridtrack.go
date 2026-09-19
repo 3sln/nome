@@ -41,7 +41,7 @@ const (
 const infinite = int32(-1)
 
 type track struct{ minKind, minArg, maxKind, maxArg int32 }
-type gitem struct{ track, min, max int32 }
+type gitem struct{ track, span, least, min, max int32 }
 
 type caseRow struct {
 	name   string
@@ -50,6 +50,7 @@ type caseRow struct {
 	tracks []track
 	items  []gitem
 	want   []int32
+	tops   []int32
 	told   bool
 }
 
@@ -112,9 +113,19 @@ func readCases(path string) ([]caseRow, error) {
 			}
 			r := &rows[len(rows)-1]
 			r.tracks = append(r.tracks, track{mk, ma, xk, xa})
-		case "item":
-			var v [3]int32
-			for k := 0; k < 3; k++ {
+		case "item", "span":
+			// `item <track> <minimum> <min-content> <max-content>` and
+			// `span <track> <span> <minimum> <min-content> <max-content>`
+			want := 4
+			if fs[0] == "span" {
+				want = 5
+			}
+			v := make([]int32, want)
+			for k := 0; k < want; k++ {
+				if k+1 >= len(fs) {
+					return nil, fmt.Errorf("%s:%d: %s wants %d numbers",
+						path, n, fs[0], want)
+				}
 				x, err := strconv.Atoi(fs[k+1])
 				if err != nil {
 					return nil, fmt.Errorf("%s:%d: %v", path, n, err)
@@ -122,7 +133,33 @@ func readCases(path string) ([]caseRow, error) {
 				v[k] = int32(x)
 			}
 			r := &rows[len(rows)-1]
-			r.items = append(r.items, gitem{v[0], v[1], v[2]})
+			if fs[0] == "span" {
+				r.items = append(r.items,
+					gitem{v[0], v[1], v[2], v[3], v[4]})
+			} else {
+				r.items = append(r.items, gitem{v[0], 1, v[1], v[2], v[3]})
+			}
+			it := r.items[len(r.items)-1]
+			// the specification's own note, and the corpus has to obey it:
+			// `minimum contribution <= min-content contribution <=
+			// max-content contribution`
+			if it.least > it.min || it.min > it.max {
+				return nil, fmt.Errorf("%s:%d: contributions %d %d %d are "+
+					"not in order", path, n, it.least, it.min, it.max)
+			}
+			if it.span < 1 {
+				return nil, fmt.Errorf("%s:%d: a span of %d", path, n,
+					it.span)
+			}
+		case "limits":
+			r := &rows[len(rows)-1]
+			for k := 1; k < len(fs); k++ {
+				x, err := strconv.Atoi(fs[k])
+				if err != nil {
+					return nil, fmt.Errorf("%s:%d: %v", path, n, err)
+				}
+				r.tops = append(r.tops, int32(x))
+			}
 		case "->":
 			r := &rows[len(rows)-1]
 			for k := 1; k < len(fs); k++ {
@@ -134,7 +171,7 @@ func readCases(path string) ([]caseRow, error) {
 			}
 			r.told = true
 		default:
-			return nil, fmt.Errorf("%s:%d: %q is not avail, track, item or ->",
+			return nil, fmt.Errorf("%s:%d: %q is not avail, track, item, span, limits or ->",
 				path, n, fs[0])
 		}
 	}
@@ -144,6 +181,236 @@ func readCases(path string) ([]caseRow, error) {
 // --- §12.4 to §12.7 written a second time
 
 func intrinsic(k int32) bool { return k != kindLength && k != kindFlex }
+
+// §12.5's SECOND HALF, transcribed from the specification's step list
+// rather than from the module: `increase sizes to accommodate spanning items
+// crossing content-sized tracks`, and §12.5.1's `distributing extra space
+// across spanned tracks` underneath it.
+//
+// The specification warns that this is not derivable -- `there is no single
+// way to satisfy intrinsic sizing constraints when items span across
+// multiple tracks ... this algorithm embodies a number of heuristics` -- so
+// agreement between two transcriptions is the only check there can be.
+func spanning(tracks []track, items []gitem, base, limit []int32) {
+	n := len(tracks)
+
+	affects := func(i, phase int) bool {
+		t := tracks[i]
+		switch phase {
+		case 0:
+			return intrinsic(t.minKind)
+		case 1:
+			return t.minKind == kindMinContent || t.minKind == kindMaxContent
+		case 2:
+			return t.minKind == kindMaxContent
+		case 3:
+			return intrinsic(t.maxKind)
+		}
+		return t.maxKind == kindMaxContent
+	}
+	// `distribute space beyond limits` picks by the MAXIMUM function, which
+	// is a different question from the one that chose the affected set
+	narrow := func(i, phase int) bool {
+		if phase == 2 {
+			return tracks[i].maxKind == kindMaxContent
+		}
+		return intrinsic(tracks[i].maxKind)
+	}
+	gives := func(it gitem, phase int) int32 {
+		switch phase {
+		case 0:
+			return it.least
+		case 1, 3:
+			return it.min
+		}
+		return it.max
+	}
+	// `for infinite growth limits, substitute the track's base size`
+	affected := func(i, phase int) int32 {
+		if phase <= 2 {
+			return base[i]
+		}
+		if limit[i] == infinite {
+			return base[i]
+		}
+		return limit[i]
+	}
+	crossesFlex := func(it gitem) bool {
+		for k := int32(0); k < it.span; k++ {
+			if tracks[it.track+k].maxKind == kindFlex {
+				return true
+			}
+		}
+		return false
+	}
+
+	widest := 1
+	for _, it := range items {
+		if int(it.span) > widest {
+			widest = int(it.span)
+		}
+	}
+	growable := map[int]bool{}
+	for span := 2; span <= widest; span++ {
+		for phase := 0; phase <= 4; phase++ {
+			if phase == 3 {
+				// `if at this point any track's growth limit is now less
+				// than its base size, increase its growth limit to match`
+				for i := range tracks {
+					if limit[i] != infinite && limit[i] < base[i] {
+						limit[i] = base[i]
+					}
+				}
+			}
+			planned := make([]int32, n)
+			seen := make([]bool, n)
+			for _, it := range items {
+				if int(it.span) != span || crossesFlex(it) {
+					continue
+				}
+				first := int(it.track)
+				incr := make([]int32, n)
+				frozen := make([]bool, n)
+				anyNarrow := false
+				for k := 0; k < span; k++ {
+					if affects(first+k, phase) && narrow(first+k, phase) {
+						anyNarrow = true
+					}
+				}
+				takes := func(i, round int) bool {
+					hit := affects(i, phase)
+					if round == 1 {
+						return !hit
+					}
+					if !hit {
+						return false
+					}
+					if round == 0 {
+						return true
+					}
+					if narrow(i, phase) {
+						return true
+					}
+					// `if there are no such tracks, then all affected
+					// tracks` -- only where base sizes are affected
+					return !anyNarrow && phase <= 2
+				}
+				ceiling := func(i int) int32 {
+					if phase <= 2 {
+						return limit[i]
+					}
+					if growable[i] {
+						return infinite
+					}
+					return limit[i]
+				}
+				hand := func(round int, space int32, capped bool) int32 {
+					for space > 0 {
+						takers := 0
+						for k := 0; k < span; k++ {
+							if takes(first+k, round) && !frozen[first+k] {
+								takers++
+							}
+						}
+						if takers == 0 {
+							break
+						}
+						each := space / int32(takers)
+						if each == 0 {
+							each = 1
+						}
+						moved := int32(0)
+						for k := 0; k < span; k++ {
+							t := first + k
+							if !takes(t, round) || frozen[t] {
+								continue
+							}
+							room := each
+							if room > space {
+								room = space
+							}
+							top := ceiling(t)
+							at := affected(t, phase) + incr[t]
+							if capped && top != infinite {
+								if at+room > top {
+									room = top - at
+								}
+								if room < 0 {
+									room = 0
+								}
+							}
+							incr[t] += room
+							space -= room
+							moved += room
+							if capped && top != infinite &&
+								affected(t, phase)+incr[t] >= top {
+								frozen[t] = true
+							}
+						}
+						if moved == 0 {
+							break
+						}
+					}
+					return space
+				}
+
+				var have int32
+				for k := 0; k < span; k++ {
+					have += affected(first+k, phase)
+				}
+				space := gives(it, phase) - have
+				if space < 0 {
+					space = 0
+				}
+				space = hand(0, space, true)
+				space = hand(1, space, true)
+				if space > 0 {
+					for k := range frozen {
+						frozen[k] = false
+					}
+					hand(2, space, false)
+				}
+				// `set the track's planned increase to that value` -- a
+				// maximum, so the answer does not depend on item order
+				for k := 0; k < span; k++ {
+					t := first + k
+					if !affects(t, phase) {
+						continue
+					}
+					seen[t] = true
+					if incr[t] > planned[t] {
+						planned[t] = incr[t]
+					}
+				}
+			}
+			// `Update the tracks' affected sizes by adding in the planned
+			// increase ... (if the affected size is an infinite growth
+			// limit, set it to the track's base size plus the planned
+			// increase.)` The parenthesis runs even when the increase is
+			// zero, which is how a limit becomes finite without growing --
+			// and only tracks some considered item actually spans are
+			// touched.
+			born := map[int]bool{}
+			for i := range tracks {
+				if !seen[i] {
+					continue
+				}
+				if phase <= 2 {
+					base[i] += planned[i]
+					continue
+				}
+				if limit[i] == infinite {
+					limit[i] = base[i] + planned[i]
+					born[i] = true
+				} else {
+					limit[i] += planned[i]
+				}
+			}
+			// `for the NEXT step`, so it is replaced and not accumulated
+			growable = born
+		}
+	}
+}
 
 func size(tracks []track, items []gitem, avail int32) []int32 {
 	n := len(tracks)
@@ -161,11 +428,22 @@ func size(tracks []track, items []gitem, avail int32) []int32 {
 			limit[i] = base[i]
 		}
 	}
+	// §12.5, SIZE TRACKS TO FIT NON-SPANNING ITEMS -- `consider the items
+	// in it with a span of 1`. Each minimum takes the contribution its own
+	// function names, and there are THREE of them: `for min-content
+	// minimums ... the min-content contributions`, `for max-content
+	// minimums ... the max-content contributions`, `for auto minimums ...
+	// the MINIMUM contributions`.
 	for i, t := range tracks {
-		var lo, hi int32
+		var least, lo, hi int32
+		saw := false
 		for _, it := range items {
-			if int(it.track) != i {
+			if int(it.track) != i || it.span != 1 {
 				continue
+			}
+			saw = true
+			if it.least > least {
+				least = it.least
 			}
 			if it.min > lo {
 				lo = it.min
@@ -174,10 +452,20 @@ func size(tracks []track, items []gitem, avail int32) []int32 {
 				hi = it.max
 			}
 		}
+		// A TRACK WITH NO ITEM OF ITS OWN IS NOT SET TO ZERO: every clause
+		// begins `consider the items in it with a span of 1`, and with no
+		// such items there is nothing to take a maximum of, so the growth
+		// limit stays infinite.
+		if !saw {
+			continue
+		}
 		if intrinsic(t.minKind) {
-			want := hi
+			want := least
 			if t.minKind == kindMinContent {
 				want = lo
+			}
+			if t.minKind == kindMaxContent {
+				want = hi
 			}
 			if want > base[i] {
 				base[i] = want
@@ -193,9 +481,14 @@ func size(tracks []track, items []gitem, avail int32) []int32 {
 		if limit[i] != infinite && limit[i] < base[i] {
 			limit[i] = base[i]
 		}
-		// §12.5's last sentence: a growth limit that is still infinite
-		// becomes the base size, which is what leaves the flexible tracks
-		// for §12.7 to expand instead of §12.6 to grow.
+	}
+	spanning(tracks, items, base, limit)
+	// §12.5's LAST sentence, and it is the last: a growth limit that is
+	// still infinite becomes the base size, which is what leaves the
+	// flexible tracks for §12.7 to expand instead of §12.6 to grow. Running
+	// it before the spanning steps would destroy the infinite limits those
+	// steps are built around.
+	for i := range tracks {
 		if limit[i] == infinite {
 			limit[i] = base[i]
 		}
@@ -321,7 +614,8 @@ func main() {
 		os.Exit(1)
 	}
 
-	tcells, icells, sizes := port.NewCells(), port.NewCells(), port.NewCells()
+	tcells, icells := port.NewCells(), port.NewCells()
+	sizes, scratch := port.NewCells(), port.NewCells()
 	for _, row := range rows {
 		port.CellsDrop(tcells, 0)
 		for _, t := range row.tracks {
@@ -331,11 +625,13 @@ func main() {
 		}
 		port.CellsDrop(icells, 0)
 		for _, it := range row.items {
-			for _, v := range []int32{it.track, it.min, it.max} {
+			for _, v := range []int32{it.track, it.span, it.least, it.min,
+				it.max} {
 				port.CellsPush(icells, v)
 			}
 		}
-		gridtrack.GtSize(tcells, icells, sizes, row.avail, 1)
+		port.CellsDrop(scratch, 0)
+		gridtrack.GtSize(tcells, icells, sizes, scratch, row.avail, 1)
 		var got []int32
 		for i := 0; i < len(row.tracks); i++ {
 			got = append(got, gridtrack.GtBase(sizes, int32(i)))
@@ -352,6 +648,22 @@ func main() {
 			}
 			pass++
 		}
+		// GROWTH LIMITS, where a case records them: §12.6 to §12.8 only
+		// move base sizes, so what is here after `gt-size` is what §12.5
+		// left -- which is the only place the `infinitely growable`
+		// machinery is visible at all.
+		if len(row.tops) > 0 {
+			var tops []int32
+			for i := 0; i < len(row.tracks); i++ {
+				tops = append(tops, gridtrack.GtLimit(sizes, int32(i)))
+			}
+			if fmt.Sprint(tops) != fmt.Sprint(row.tops) {
+				note(fmt.Sprintf("%s (line %d): growth limits %v, the "+
+					"corpus says %v", row.name, row.line, tops, row.tops))
+				continue
+			}
+			pass++
+		}
 
 		want := size(row.tracks, row.items, row.avail)
 		if fmt.Sprint(got) != fmt.Sprint(want) {
@@ -364,6 +676,12 @@ func main() {
 		bad := false
 		total := int32(0)
 		flexible := false
+		crosses := false
+		for _, it := range row.items {
+			if it.span > 1 {
+				crosses = true
+			}
+		}
 		for i, t := range row.tracks {
 			total += got[i]
 			if t.maxKind == kindFlex {
@@ -375,7 +693,9 @@ func main() {
 				bad = true
 				break
 			}
-			if t.maxKind == kindLength && got[i] > t.maxArg &&
+			// a fixed maximum is not a wall once items span tracks: see
+			// §12.5.1's `distribute space beyond limits`
+			if !crosses && t.maxKind == kindLength && got[i] > t.maxArg &&
 				!(t.minKind == kindLength && t.minArg > t.maxArg) {
 				note(fmt.Sprintf("%s (line %d): track %d is %d and its "+
 					"maximum is %d", row.name, row.line, i, got[i], t.maxArg))
@@ -424,13 +744,34 @@ func main() {
 				partial, row.avail))
 			continue
 		}
+		// A FIXED MAXIMUM IS NOT A WALL ONCE ITEMS SPAN TRACKS. §12.5.1's
+		// `distribute space beyond limits` unfreezes the affected tracks
+		// when everything has hit its limit and space is still owed -- an
+		// item's minimum contribution cannot be refused -- so a track can
+		// finish above the length its `minmax()` named, and §12.4 then
+		// raises the growth limit to match. The check below therefore only
+		// applies where nothing spans, and the general invariant that
+		// replaces it is the one after: no base above its growth limit.
+		spans := false
+		for _, it := range row.items {
+			if it.span > 1 {
+				spans = true
+			}
+		}
 		for i, t := range row.tracks {
 			b := gridtrack.GtBase(sizes, int32(i))
-			if t.maxKind == kindLength && b > t.maxArg &&
+			if !spans && t.maxKind == kindLength && b > t.maxArg &&
 				!(t.minKind == kindLength && t.minArg > t.maxArg) {
 				note(fmt.Sprintf("%s (line %d): init and maximise alone put "+
 					"track %d at %d past its maximum of %d", row.name,
 					row.line, i, b, t.maxArg))
+				bad = true
+				break
+			}
+			if top := gridtrack.GtLimit(sizes, int32(i)); top != infinite &&
+				b > top {
+				note(fmt.Sprintf("%s (line %d): track %d is %d with a "+
+					"growth limit of %d", row.name, row.line, i, b, top))
 				bad = true
 				break
 			}
@@ -440,7 +781,7 @@ func main() {
 		}
 		pass++
 		// re-run the whole thing so the invariants below see the real answer
-		gridtrack.GtSize(tcells, icells, sizes, row.avail, 1)
+		gridtrack.GtSize(tcells, icells, sizes, scratch, row.avail, 1)
 
 		// a grid with a flexible track and room to spare uses the room
 		if flexible && total < row.avail {
