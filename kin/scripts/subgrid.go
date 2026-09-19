@@ -41,7 +41,7 @@ const (
 )
 
 type track struct{ minKind, minArg, maxKind, maxArg int32 }
-type gitem struct{ track, min, max int32 }
+type gitem struct{ track, span, least, min, max int32 }
 
 type caseRow struct {
 	name                  string
@@ -50,6 +50,7 @@ type caseRow struct {
 	tracks                []track
 	start, span           int32
 	lead, trail           int32
+	gap, parentGap        int32
 	hasSub                bool
 	items, own            []gitem
 	want                  []int32
@@ -120,8 +121,13 @@ func readCases(path string) ([]caseRow, error) {
 			r := &rows[len(rows)-1]
 			r.tracks = append(r.tracks, track{mk, ma, xk, xa})
 		case "sub":
-			var v [4]int32
-			for k := 0; k < 4; k++ {
+			// `sub <start> <span> <lead> <trail> [<gap> <parent gap>]`
+			want := 4
+			if len(fs) > 5 {
+				want = 6
+			}
+			v := make([]int32, want)
+			for k := 0; k < want; k++ {
 				v[k], err = num(k + 1)
 				if err != nil {
 					return nil, fmt.Errorf("%s:%d: %v", path, n, err)
@@ -129,17 +135,39 @@ func readCases(path string) ([]caseRow, error) {
 			}
 			r := &rows[len(rows)-1]
 			r.start, r.span, r.lead, r.trail = v[0], v[1], v[2], v[3]
+			if want == 6 {
+				r.gap, r.parentGap = v[4], v[5]
+			}
 			r.hasSub = true
 		case "item", "own":
-			var v [3]int32
-			for k := 0; k < 3; k++ {
+			// `<track> [<span>] <minimum> <min-content> <max-content>`,
+			// five numbers with a span and four without
+			want := 4
+			if len(fs) > 5 {
+				want = 5
+			}
+			v := make([]int32, want)
+			for k := 0; k < want; k++ {
 				v[k], err = num(k + 1)
 				if err != nil {
 					return nil, fmt.Errorf("%s:%d: %v", path, n, err)
 				}
 			}
 			r := &rows[len(rows)-1]
-			it := gitem{v[0], v[1], v[2]}
+			it := gitem{v[0], 1, v[1], v[2], v[3]}
+			if want == 5 {
+				it = gitem{v[0], v[1], v[2], v[3], v[4]}
+			}
+			if it.least > it.min || it.min > it.max {
+				return nil, fmt.Errorf("%s:%d: contributions %d %d %d are "+
+					"not in order", path, n, it.least, it.min, it.max)
+			}
+			// the precondition `sg-clamp-span` relies on rather than
+			// re-checking: the grammar is `span <integer [1,∞]>`
+			if it.span < 1 {
+				return nil, fmt.Errorf("%s:%d: a span of %d", path, n,
+					it.span)
+			}
 			if fs[0] == "item" {
 				r.items = append(r.items, it)
 			} else {
@@ -182,17 +210,20 @@ func main() {
 	}
 
 	subItems, translated := port.NewCells(), port.NewCells()
-	tcells, icells, sizes := port.NewCells(), port.NewCells(), port.NewCells()
+	tcells, icells := port.NewCells(), port.NewCells()
+	sizes, scratch := port.NewCells(), port.NewCells()
 	for _, row := range rows {
 		port.CellsDrop(subItems, 0)
 		for _, it := range row.items {
 			port.CellsPush(subItems, it.track)
+			port.CellsPush(subItems, it.span)
+			port.CellsPush(subItems, it.least)
 			port.CellsPush(subItems, it.min)
 			port.CellsPush(subItems, it.max)
 		}
 		if row.hasSub {
 			subgrid.SgTranslate(subItems, row.start, row.span, row.lead,
-				row.trail, translated)
+				row.trail, row.gap, row.parentGap, translated)
 		} else {
 			port.CellsDrop(translated, 0)
 		}
@@ -202,6 +233,8 @@ func main() {
 		port.CellsDrop(icells, 0)
 		for _, it := range row.own {
 			port.CellsPush(icells, it.track)
+			port.CellsPush(icells, it.span)
+			port.CellsPush(icells, it.least)
 			port.CellsPush(icells, it.min)
 			port.CellsPush(icells, it.max)
 		}
@@ -214,7 +247,8 @@ func main() {
 				port.CellsPush(tcells, v)
 			}
 		}
-		gridtrack.GtSize(tcells, icells, sizes, row.avail, 1)
+		port.CellsDrop(scratch, 0)
+		gridtrack.GtSize(tcells, icells, sizes, scratch, row.avail, 1)
 		var got []int32
 		for i := range row.tracks {
 			got = append(got, gridtrack.GtBase(sizes, int32(i)))
@@ -262,17 +296,21 @@ func main() {
 
 	// TWO LEVELS ACCUMULATE. A subgrid at 2/span 2 with edges 10 and 20,
 	// holding a subgrid at 1/span 2 with edges 5 and 7, gives the same
-	// answer as one subgrid at 2/span 2 with edges 15 and 27.
+	// answer as one subgrid at 2/span 2 with edges 15 and 27 -- and the
+	// gutter differences accumulate the same way, the specification saying
+	// so of both layers in the same words.
 	inner, once, twice := port.NewCells(), port.NewCells(), port.NewCells()
-	for _, it := range []gitem{{0, 40, 60}, {1, 10, 10}} {
+	for _, it := range []gitem{{0, 1, 30, 40, 60}, {1, 1, 8, 10, 10}} {
 		port.CellsPush(inner, it.track)
+		port.CellsPush(inner, it.span)
+		port.CellsPush(inner, it.least)
 		port.CellsPush(inner, it.min)
 		port.CellsPush(inner, it.max)
 	}
-	subgrid.SgTranslate(inner, 1, 2, 5, 7, once)
-	subgrid.SgTranslate(once, 2, 2, 10, 20, twice)
+	subgrid.SgTranslate(inner, 1, 2, 5, 7, 12, 8, once)
+	subgrid.SgTranslate(once, 2, 2, 10, 20, 8, 6, twice)
 	flat := port.NewCells()
-	subgrid.SgTranslate(inner, 2, 2, 15, 27, flat)
+	subgrid.SgTranslate(inner, 2, 2, 15, 27, 18, 12, flat)
 	same := port.CellsLen(twice) == port.CellsLen(flat)
 	for i := int32(0); same && i < port.CellsLen(twice); i++ {
 		if port.CellsAt(twice, i) != port.CellsAt(flat, i) {

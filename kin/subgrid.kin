@@ -27,21 +27,30 @@
             [kin.lang :refer [defn return let set while if comment do
                               + - * < > <= >= == != quot]]))
 
-;; An item row is the same THREE CELLS `nome.gridtrack` takes: the track it
-;; sits in, its min-content contribution and its max-content contribution.
-;; That is deliberate -- the answer of this module is the input of that one.
+;; An item row is the same FIVE CELLS `nome.gridtrack` takes: the first track
+;; it sits in, how many tracks it spans, and its minimum, min-content and
+;; max-content contributions. That is deliberate and load-bearing -- the
+;; answer of this module is the input of that one, and when `nome.gridtrack`
+;; grew a third contribution for §12.5 this module had to grow it too or the
+;; sentence would have stopped being true.
 
 (defn ^:pub ^I32 sg-count [^Cells items]
-  (return (quot (cells-len items) 3)))
+  (return (quot (cells-len items) 5)))
 
 (defn ^:pub ^I32 sg-track [^Cells items ^I32 i]
-  (return (cells-at items (* i 3))))
+  (return (cells-at items (* i 5))))
+
+(defn ^:pub ^I32 sg-span [^Cells items ^I32 i]
+  (return (cells-at items (+ (* i 5) 1))))
+
+(defn ^:pub ^I32 sg-least [^Cells items ^I32 i]
+  (return (cells-at items (+ (* i 5) 2))))
 
 (defn ^:pub ^I32 sg-min [^Cells items ^I32 i]
-  (return (cells-at items (+ (* i 3) 1))))
+  (return (cells-at items (+ (* i 5) 3))))
 
 (defn ^:pub ^I32 sg-max [^Cells items ^I32 i]
-  (return (cells-at items (+ (* i 3) 2))))
+  (return (cells-at items (+ (* i 5) 4))))
 
 (defn ^:pub ^I32 sg-tracks-of [^I32 span]
   (comment "How many tracks a subgrid has in the subgridded axis: exactly")
@@ -52,6 +61,16 @@
   (if (< span 1)
     (return 1))
   (return span))
+
+(defn ^:pub ^I32 sg-parent-local [^I32 span ^I32 local]
+  (comment "The local track index, clamped into the subgrid's own grid.")
+  (let [^I32 n (sg-tracks-of span)
+        ^:mut ^I32 at local]
+    (if (< at 0)
+      (set at 0))
+    (if (>= at n)
+      (set at (- n 1)))
+    (return at)))
 
 (defn ^:pub ^I32 sg-parent-track [^I32 start ^I32 span ^I32 local]
   (comment "Which of the parent's tracks a subgrid track is. Grid lines are")
@@ -71,6 +90,48 @@
       (set at (- n 1)))
     (return (+ (- start 1) at))))
 
+(defn ^:pub ^I32 sg-clamp-span [^I32 span ^I32 local ^I32 want]
+  (comment "`EACH GRID ITEM'S GRID AREA IS CLAMPED TO THE SUBGRID'S")
+  (comment "EXPLICIT GRID (using the same procedure as for clamping")
+  (comment "placement in an overly-large grid). For example, if a span 1")
+  (comment "subgrid has a grid item with grid-column: 2 / span 3, then")
+  (comment "that item is instead forced into (and limited to) the first")
+  (comment "(only) track in the subgrid.`")
+  (comment "")
+  (comment "So the span is clamped as well as the start: an item cannot")
+  (comment "reach past a subgrid's last track into a parent track the")
+  (comment "subgrid does not cover.")
+  (let [^I32 n (sg-tracks-of span)
+        ^:mut ^I32 at local]
+    (if (< at 0)
+      (set at 0))
+    (if (>= at n)
+      (set at (- n 1)))
+    (comment "A SPAN IS AT LEAST ONE BY THE TIME IT REACHES HERE. The")
+    (comment "grammar is `span <integer [1,∞]>` and placement has already")
+    (comment "refused zero and negatives, so there is no floor in this")
+    (comment "function: a mutation removing one survived because nothing")
+    (comment "can reach it, and an unreachable guard is a claim the reader")
+    (comment "has to check. The gate asserts the precondition instead.")
+    (let [^I32 room (- n at)
+          ^:mut ^I32 wide want]
+      (if (> wide room)
+        (set wide room))
+      (return wide))))
+
+(defn ^:pub ^I32 sg-edge-extra-of [^I32 span ^I32 local ^I32 wide
+                                   ^I32 lead ^I32 trail]
+  (comment "The same, for an item that spans `wide` tracks.")
+  (let [^I32 n (sg-tracks-of span)
+        ^I32 at (sg-parent-local span local)
+        ^I32 room (sg-clamp-span span local wide)
+        ^:mut ^I32 extra 0]
+    (if (<= at 0)
+      (set extra (+ extra lead)))
+    (if (>= (+ at (- room 1)) (- n 1))
+      (set extra (+ extra trail)))
+    (return extra)))
+
 (defn ^:pub ^I32 sg-edge-extra [^I32 span ^I32 local ^I32 lead ^I32 trail]
   (comment "The extra an item contributes because of the subgrid's own")
   (comment "edges: `the sum of the subgrid's margin, padding, scrollbar")
@@ -81,16 +142,54 @@
   (comment "has the parent's track to itself; one in the first track has to")
   (comment "share it with the subgrid's own leading edge. A subgrid of one")
   (comment "track is at both edges at once and takes both.")
+  (comment "AND AN ITEM'S OWN EDGES ARE WHAT IS TESTED, not the track it")
+  (comment "starts in: an item spanning to the subgrid's last track is at")
+  (comment "the trailing edge however far along it began.")
+  (return (sg-edge-extra-of span local 1 lead trail)))
+
+(defn ^:pub ^I32 sg-gutter-extra [^I32 span ^I32 local ^I32 wide
+                                  ^I32 gap ^I32 parent-gap]
+  (comment "`HALF THE SIZE OF THE DIFFERENCE between the subgrid's gutters")
+  (comment "(row-gap / column-gap) and its parent grid's gutters is")
+  (comment "applied as an extra layer of (potentially negative) margin TO")
+  (comment "THE ITEMS NOT AT THOSE EDGES. This extra layer of margin also")
+  (comment "accumulates through multiple levels of subgrids. A value of")
+  (comment "NORMAL indicates that the subgrid has the same size gutters as")
+  (comment "its parent grid, i.e. THE APPLIED DIFFERENCE IS ZERO.`")
+  (comment "")
+  (comment "IT IS THE COMPLEMENT OF THE EDGE LAYER, edge for edge. The")
+  (comment "subgrid's outer edges take the margin-border-padding layer;")
+  (comment "every OTHER edge of every item faces a gutter and takes half")
+  (comment "the difference. Together they cover each item's two sides")
+  (comment "exactly once.")
+  (comment "")
+  (comment "`The end result will be that the parent's grid tracks will be")
+  (comment "sized as specified, and that the SUBGRID'S GUTTERS WILL")
+  (comment "VISUALLY CENTER-ALIGN with the parent grid's gutters` -- which")
+  (comment "is what makes it HALF, one half pushing the item before the")
+  (comment "gutter and one half the item after it.")
+  (comment "")
+  (comment "AND THE TWO HALVES ARE NOT THE SAME HALF. An odd difference")
+  (comment "cannot be halved, so the leading side takes the larger piece")
+  (comment "and the trailing side the smaller, and the pair still adds up")
+  (comment "to the difference across every gutter (SPEC §7). Giving both")
+  (comment "sides the truncated half would leave every gutter a unit")
+  (comment "short of centred.")
   (let [^I32 n (sg-tracks-of span)
+        ^I32 at (sg-parent-local span local)
+        ^I32 room (sg-clamp-span span local wide)
+        ^I32 diff (- gap parent-gap)
+        ^I32 small (quot diff 2)
         ^:mut ^I32 extra 0]
-    (if (== local 0)
-      (set extra (+ extra lead)))
-    (if (== local (- n 1))
-      (set extra (+ extra trail)))
+    (if (> at 0)
+      (set extra (+ extra (- diff small))))
+    (if (< (+ at (- room 1)) (- n 1))
+      (set extra (+ extra small)))
     (return extra)))
 
 (defn ^:pub ^I32 sg-translate [^Cells items ^I32 start ^I32 span ^I32 lead
-                               ^I32 trail ^:mut ^Cells out]
+                               ^I32 trail ^I32 gap ^I32 parent-gap
+                               ^:mut ^Cells out]
   (comment "The subgrid's items as the PARENT sees them: the same")
   (comment "contributions, in the parent's track numbering, with the")
   (comment "subgrid's edges added to the items that sit against them.")
@@ -105,10 +204,25 @@
     (cells-drop out 0)
     (while (< i n)
       (do (let [^I32 local (sg-track items i)
-                ^I32 extra (sg-edge-extra span (sg-track items i) lead trail)]
-            (cells-push out (sg-parent-track start span local))
-            (cells-push out (+ (sg-min items i) extra))
-            (cells-push out (+ (sg-max items i) extra)))
+                ^I32 want (sg-span items i)]
+            (let [^I32 wide (sg-clamp-span span local want)
+                  ^I32 edges (sg-edge-extra-of span local want lead trail)
+                  ^I32 gutters (sg-gutter-extra span local want gap
+                                                parent-gap)]
+              (comment "BOTH LAYERS AT ONCE, and they do not overlap: the")
+              (comment "edge layer lands on the item's sides that face the")
+              (comment "subgrid's own edges and the gutter layer on the")
+              (comment "sides that face a gutter, which is every side")
+              (comment "exactly once. A margin adds to the outer size, so")
+              (comment "it adds to ALL THREE contributions alike -- the")
+              (comment "minimum one included, since the item cannot be")
+              (comment "smaller than its margins allow either.")
+              (let [^I32 extra (+ edges gutters)]
+                (cells-push out (sg-parent-track start span local))
+                (cells-push out wide)
+                (cells-push out (+ (sg-least items i) extra))
+                (cells-push out (+ (sg-min items i) extra))
+                (cells-push out (+ (sg-max items i) extra)))))
           (set i (+ i 1)))))
   (return 0))
 
@@ -126,31 +240,52 @@
 (defn ^:pub ^I32 probe [^:mut ^Cells items ^:mut ^Cells out]
   (comment "Through the identity gate: one subgrid's items translated at")
   (comment "every start line and span a four-track parent allows, with")
-  (comment "edges on both sides -- so the clamping, the edge margins and")
-  (comment "the one-track subgrid that is at both edges at once are all in")
-  (comment "the fold.")
+  (comment "edges on both sides and gutters both wider and narrower than")
+  (comment "the parent's -- so the clamping, both margin layers, the odd")
+  (comment "difference that cannot be halved, the item whose span runs")
+  (comment "off the end, and the one-track subgrid that is at both edges")
+  (comment "at once are all in the fold.")
   (let [^:mut ^I32 acc 1201
-        ^:mut ^I32 start 1]
-    (while (<= start 4)
-      (do (let [^:mut ^I32 span 1]
-            (while (<= span 3)
-              (do (cells-drop items 0)
-                  (cells-push items 0) (cells-push items 40)
-                  (cells-push items 60)
-                  (cells-push items 1) (cells-push items 10)
-                  (cells-push items 10)
-                  (cells-push items 2) (cells-push items 25)
-                  (cells-push items 25)
-                  (sg-translate items start span 7 13 out)
-                  (set acc (+ (* acc 31) (+ (sg-tracks-of span) 1)))
-                  (let [^I32 n (sg-count out)
-                        ^:mut ^I32 i 0]
-                    (while (< i n)
-                      (do (set acc (+ (* acc 31) (+ (sg-track out i) 1)))
-                          (set acc (+ (* acc 31) (+ (sg-min out i) 1)))
-                          (set acc (+ (* acc 31) (+ (sg-max out i) 1)))
-                          (set i (+ i 1)))))
-                  (set span (+ span 1)))))
-          (set start (+ start 1))))
+        ^:mut ^I32 gap -6]
+    (while (<= gap 9)
+      (do (let [^:mut ^I32 start 1]
+            (while (<= start 4)
+              (do (let [^:mut ^I32 span 1]
+                    (while (<= span 3)
+                      (do (cells-drop items 0)
+                          (cells-push items 0) (cells-push items 1)
+                          (cells-push items 30) (cells-push items 40)
+                          (cells-push items 60)
+                          (cells-push items 1) (cells-push items 2)
+                          (cells-push items 10) (cells-push items 10)
+                          (cells-push items 10)
+                          (cells-push items 2) (cells-push items 1)
+                          (cells-push items 20) (cells-push items 25)
+                          (cells-push items 25)
+                          (sg-translate items start span 7 13 (+ gap 5) 5
+                                        out)
+                          (set acc (+ (* acc 31) (+ (sg-tracks-of span) 1)))
+                          (let [^I32 n (sg-count out)
+                                ^:mut ^I32 i 0]
+                            (while (< i n)
+                              (do (set acc (+ (* acc 31)
+                                              (+ (sg-track out i) 1)))
+                                  (set acc (+ (* acc 31)
+                                              (+ (sg-span out i) 1)))
+                                  (set acc (+ (* acc 31)
+                                              (+ (sg-least out i) 1)))
+                                  (set acc (+ (* acc 31)
+                                              (+ (sg-min out i) 1)))
+                                  (set acc (+ (* acc 31)
+                                              (+ (sg-max out i) 1)))
+                                  (set i (+ i 1)))))
+                          (set span (+ span 1)))))
+                  (set start (+ start 1)))))
+          (set gap (+ gap 3))))
     (set acc (+ (* acc 31) (+ (sg-own-contribution) 1)))
+    (set acc (+ (* acc 31) (+ (sg-clamp-span 3 1 5) 1)))
+    (set acc (+ (* acc 31) (+ (sg-parent-local 3 9) 1)))
+    (set acc (+ (* acc 31) (+ (sg-edge-extra 3 0 7 13) 1)))
+    (set acc (+ (* acc 31) (+ (sg-gutter-extra 4 1 1 11 4) 1)))
+    (set acc (+ (* acc 31) (+ (sg-gutter-extra 4 1 1 4 11) 1)))
     (return acc)))

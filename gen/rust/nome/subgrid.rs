@@ -2,16 +2,22 @@
 // source: nome.subgrid
 
 pub fn sg_count(items: &mut crate::port::Cells) -> i32 {
-    return crate::port::cells_len(items) / 3;
+    return crate::port::cells_len(items) / 5;
 }
 pub fn sg_track(items: &mut crate::port::Cells, i: i32) -> i32 {
-    return crate::port::cells_at(items, i * 3);
+    return crate::port::cells_at(items, i * 5);
+}
+pub fn sg_span(items: &mut crate::port::Cells, i: i32) -> i32 {
+    return crate::port::cells_at(items, (i * 5) + 1);
+}
+pub fn sg_least(items: &mut crate::port::Cells, i: i32) -> i32 {
+    return crate::port::cells_at(items, (i * 5) + 2);
 }
 pub fn sg_min(items: &mut crate::port::Cells, i: i32) -> i32 {
-    return crate::port::cells_at(items, (i * 3) + 1);
+    return crate::port::cells_at(items, (i * 5) + 3);
 }
 pub fn sg_max(items: &mut crate::port::Cells, i: i32) -> i32 {
-    return crate::port::cells_at(items, (i * 3) + 2);
+    return crate::port::cells_at(items, (i * 5) + 4);
 }
 pub fn sg_tracks_of(span: i32) -> i32 {
     // How many tracks a subgrid has in the subgridded axis: exactly
@@ -23,6 +29,18 @@ pub fn sg_tracks_of(span: i32) -> i32 {
         return 1;
     }
     return span;
+}
+pub fn sg_parent_local(span: i32, local: i32) -> i32 {
+    // The local track index, clamped into the subgrid's own grid.
+    let n: i32 = sg_tracks_of(span);
+    let mut at: i32 = local;
+    if at < 0 {
+        at = 0;
+    }
+    if at >= n {
+        at = n - 1;
+    }
+    return at;
 }
 pub fn sg_parent_track(start: i32, span: i32, local: i32) -> i32 {
     // Which of the parent's tracks a subgrid track is. Grid lines are
@@ -44,6 +62,52 @@ pub fn sg_parent_track(start: i32, span: i32, local: i32) -> i32 {
     }
     return (start - 1) + at;
 }
+pub fn sg_clamp_span(span: i32, local: i32, want: i32) -> i32 {
+    // `EACH GRID ITEM'S GRID AREA IS CLAMPED TO THE SUBGRID'S
+    // EXPLICIT GRID (using the same procedure as for clamping
+    // placement in an overly-large grid). For example, if a span 1
+    // subgrid has a grid item with grid-column: 2 / span 3, then
+    // that item is instead forced into (and limited to) the first
+    // (only) track in the subgrid.`
+    // 
+    // So the span is clamped as well as the start: an item cannot
+    // reach past a subgrid's last track into a parent track the
+    // subgrid does not cover.
+    let n: i32 = sg_tracks_of(span);
+    let mut at: i32 = local;
+    if at < 0 {
+        at = 0;
+    }
+    if at >= n {
+        at = n - 1;
+    }
+    // A SPAN IS AT LEAST ONE BY THE TIME IT REACHES HERE. The
+    // grammar is `span <integer [1,∞]>` and placement has already
+    // refused zero and negatives, so there is no floor in this
+    // function: a mutation removing one survived because nothing
+    // can reach it, and an unreachable guard is a claim the reader
+    // has to check. The gate asserts the precondition instead.
+    let room: i32 = n - at;
+    let mut wide: i32 = want;
+    if wide > room {
+        wide = room;
+    }
+    return wide;
+}
+pub fn sg_edge_extra_of(span: i32, local: i32, wide: i32, lead: i32, trail: i32) -> i32 {
+    // The same, for an item that spans `wide` tracks.
+    let n: i32 = sg_tracks_of(span);
+    let at: i32 = sg_parent_local(span, local);
+    let room: i32 = sg_clamp_span(span, local, wide);
+    let mut extra: i32 = 0;
+    if at <= 0 {
+        extra += lead;
+    }
+    if (at + (room - 1)) >= (n - 1) {
+        extra += trail;
+    }
+    return extra;
+}
 pub fn sg_edge_extra(span: i32, local: i32, lead: i32, trail: i32) -> i32 {
     // The extra an item contributes because of the subgrid's own
     // edges: `the sum of the subgrid's margin, padding, scrollbar
@@ -54,17 +118,53 @@ pub fn sg_edge_extra(span: i32, local: i32, lead: i32, trail: i32) -> i32 {
     // has the parent's track to itself; one in the first track has to
     // share it with the subgrid's own leading edge. A subgrid of one
     // track is at both edges at once and takes both.
+    // AND AN ITEM'S OWN EDGES ARE WHAT IS TESTED, not the track it
+    // starts in: an item spanning to the subgrid's last track is at
+    // the trailing edge however far along it began.
+    return sg_edge_extra_of(span, local, 1, lead, trail);
+}
+pub fn sg_gutter_extra(span: i32, local: i32, wide: i32, gap: i32, parent_gap: i32) -> i32 {
+    // `HALF THE SIZE OF THE DIFFERENCE between the subgrid's gutters
+    // (row-gap / column-gap) and its parent grid's gutters is
+    // applied as an extra layer of (potentially negative) margin TO
+    // THE ITEMS NOT AT THOSE EDGES. This extra layer of margin also
+    // accumulates through multiple levels of subgrids. A value of
+    // NORMAL indicates that the subgrid has the same size gutters as
+    // its parent grid, i.e. THE APPLIED DIFFERENCE IS ZERO.`
+    // 
+    // IT IS THE COMPLEMENT OF THE EDGE LAYER, edge for edge. The
+    // subgrid's outer edges take the margin-border-padding layer;
+    // every OTHER edge of every item faces a gutter and takes half
+    // the difference. Together they cover each item's two sides
+    // exactly once.
+    // 
+    // `The end result will be that the parent's grid tracks will be
+    // sized as specified, and that the SUBGRID'S GUTTERS WILL
+    // VISUALLY CENTER-ALIGN with the parent grid's gutters` -- which
+    // is what makes it HALF, one half pushing the item before the
+    // gutter and one half the item after it.
+    // 
+    // AND THE TWO HALVES ARE NOT THE SAME HALF. An odd difference
+    // cannot be halved, so the leading side takes the larger piece
+    // and the trailing side the smaller, and the pair still adds up
+    // to the difference across every gutter (SPEC §7). Giving both
+    // sides the truncated half would leave every gutter a unit
+    // short of centred.
     let n: i32 = sg_tracks_of(span);
+    let at: i32 = sg_parent_local(span, local);
+    let room: i32 = sg_clamp_span(span, local, wide);
+    let diff: i32 = gap - parent_gap;
+    let small: i32 = diff / 2;
     let mut extra: i32 = 0;
-    if local == 0 {
-        extra += lead;
+    if at > 0 {
+        extra += diff - small;
     }
-    if local == (n - 1) {
-        extra += trail;
+    if (at + (room - 1)) < (n - 1) {
+        extra += small;
     }
     return extra;
 }
-pub fn sg_translate(items: &mut crate::port::Cells, start: i32, span: i32, lead: i32, trail: i32, mut out: &mut crate::port::Cells) -> i32 {
+pub fn sg_translate(items: &mut crate::port::Cells, start: i32, span: i32, lead: i32, trail: i32, gap: i32, parent_gap: i32, mut out: &mut crate::port::Cells) -> i32 {
     // The subgrid's items as the PARENT sees them: the same
     // contributions, in the parent's track numbering, with the
     // subgrid's edges added to the items that sit against them.
@@ -79,8 +179,22 @@ pub fn sg_translate(items: &mut crate::port::Cells, start: i32, span: i32, lead:
     crate::port::cells_drop(out, 0);
     while i < n {
         let local: i32 = sg_track(items, i);
-        let extra: i32 = sg_edge_extra(span, sg_track(items, i), lead, trail);
+        let want: i32 = sg_span(items, i);
+        let wide: i32 = sg_clamp_span(span, local, want);
+        let edges: i32 = sg_edge_extra_of(span, local, want, lead, trail);
+        let gutters: i32 = sg_gutter_extra(span, local, want, gap, parent_gap);
+        // BOTH LAYERS AT ONCE, and they do not overlap: the
+        // edge layer lands on the item's sides that face the
+        // subgrid's own edges and the gutter layer on the
+        // sides that face a gutter, which is every side
+        // exactly once. A margin adds to the outer size, so
+        // it adds to ALL THREE contributions alike -- the
+        // minimum one included, since the item cannot be
+        // smaller than its margins allow either.
+        let extra: i32 = edges + gutters;
         crate::port::cells_push(out, sg_parent_track(start, span, local));
+        crate::port::cells_push(out, wide);
+        crate::port::cells_push(out, sg_least(items, i) + extra);
         crate::port::cells_push(out, sg_min(items, i) + extra);
         crate::port::cells_push(out, sg_max(items, i) + extra);
         i += 1;
@@ -99,38 +213,57 @@ pub fn sg_own_contribution() -> i32 {
 pub fn probe(mut items: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     // Through the identity gate: one subgrid's items translated at
     // every start line and span a four-track parent allows, with
-    // edges on both sides -- so the clamping, the edge margins and
-    // the one-track subgrid that is at both edges at once are all in
-    // the fold.
+    // edges on both sides and gutters both wider and narrower than
+    // the parent's -- so the clamping, both margin layers, the odd
+    // difference that cannot be halved, the item whose span runs
+    // off the end, and the one-track subgrid that is at both edges
+    // at once are all in the fold.
     let mut acc: i32 = 1201;
-    let mut start: i32 = 1;
-    while start <= 4 {
-        let mut span: i32 = 1;
-        while span <= 3 {
-            crate::port::cells_drop(items, 0);
-            crate::port::cells_push(items, 0);
-            crate::port::cells_push(items, 40);
-            crate::port::cells_push(items, 60);
-            crate::port::cells_push(items, 1);
-            crate::port::cells_push(items, 10);
-            crate::port::cells_push(items, 10);
-            crate::port::cells_push(items, 2);
-            crate::port::cells_push(items, 25);
-            crate::port::cells_push(items, 25);
-            sg_translate(items, start, span, 7, 13, out);
-            acc = (acc * 31) + (sg_tracks_of(span) + 1);
-            let n: i32 = sg_count(out);
-            let mut i: i32 = 0;
-            while i < n {
-                acc = (acc * 31) + (sg_track(out, i) + 1);
-                acc = (acc * 31) + (sg_min(out, i) + 1);
-                acc = (acc * 31) + (sg_max(out, i) + 1);
-                i += 1;
+    let mut gap: i32 = -6;
+    while gap <= 9 {
+        let mut start: i32 = 1;
+        while start <= 4 {
+            let mut span: i32 = 1;
+            while span <= 3 {
+                crate::port::cells_drop(items, 0);
+                crate::port::cells_push(items, 0);
+                crate::port::cells_push(items, 1);
+                crate::port::cells_push(items, 30);
+                crate::port::cells_push(items, 40);
+                crate::port::cells_push(items, 60);
+                crate::port::cells_push(items, 1);
+                crate::port::cells_push(items, 2);
+                crate::port::cells_push(items, 10);
+                crate::port::cells_push(items, 10);
+                crate::port::cells_push(items, 10);
+                crate::port::cells_push(items, 2);
+                crate::port::cells_push(items, 1);
+                crate::port::cells_push(items, 20);
+                crate::port::cells_push(items, 25);
+                crate::port::cells_push(items, 25);
+                sg_translate(items, start, span, 7, 13, gap + 5, 5, out);
+                acc = (acc * 31) + (sg_tracks_of(span) + 1);
+                let n: i32 = sg_count(out);
+                let mut i: i32 = 0;
+                while i < n {
+                    acc = (acc * 31) + (sg_track(out, i) + 1);
+                    acc = (acc * 31) + (sg_span(out, i) + 1);
+                    acc = (acc * 31) + (sg_least(out, i) + 1);
+                    acc = (acc * 31) + (sg_min(out, i) + 1);
+                    acc = (acc * 31) + (sg_max(out, i) + 1);
+                    i += 1;
+                }
+                span += 1;
             }
-            span += 1;
+            start += 1;
         }
-        start += 1;
+        gap += 3;
     }
     acc = (acc * 31) + (sg_own_contribution() + 1);
+    acc = (acc * 31) + (sg_clamp_span(3, 1, 5) + 1);
+    acc = (acc * 31) + (sg_parent_local(3, 9) + 1);
+    acc = (acc * 31) + (sg_edge_extra(3, 0, 7, 13) + 1);
+    acc = (acc * 31) + (sg_gutter_extra(4, 1, 1, 11, 4) + 1);
+    acc = (acc * 31) + (sg_gutter_extra(4, 1, 1, 4, 11) + 1);
     return acc;
 }

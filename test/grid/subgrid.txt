@@ -4,9 +4,9 @@
 #     # a name
 #     avail <the parent's inner size>
 #     track <min sizing function> <max sizing function>   (the parent's)
-#     sub <start line> <span> <leading edge> <trailing edge>
-#     item <subgrid track> <min-content> <max-content>
-#     own <parent track> <min-content> <max-content>      (the parent's own)
+#     sub <start line> <span> <leading edge> <trailing edge> [<gap> <parent gap>]
+#     item <subgrid track> [<span>] <minimum> <min-content> <max-content>
+#     own <parent track> [<span>] <minimum> <min-content> <max-content>
 #     -> <size> <size> ...
 #
 # The subgrid's items are in the SUBGRID's track numbering, counting from
@@ -25,7 +25,7 @@ track len 300 len 300
 track auto auto
 track len 300 len 300
 sub 2 2 0 0
-item 0 40 40
+item 0 40 40 40
 -> 300 400 300
 
 # and an item in the subgrid's second track lands in the parent's third,
@@ -35,7 +35,7 @@ track len 300 len 300
 track auto auto
 track len 300 len 300
 sub 2 2 0 0
-item 1 40 40
+item 1 40 40 40
 -> 300 400 300
 
 # THE SUBGRID'S PADDING IS AN EXTRA MARGIN ON THE ITEMS AT ITS EDGES. The
@@ -46,7 +46,7 @@ track len 300 len 300
 track auto auto
 track len 300 len 300
 sub 2 2 100 100
-item 0 40 40
+item 0 40 40 40
 -> 300 400 300
 
 # with a narrow parent the same padding is what decides the auto track
@@ -54,7 +54,7 @@ avail 300
 track auto auto
 track len 100 len 100
 sub 1 1 30 20
-item 0 40 40
+item 0 40 40 40
 -> 200 100
 
 # an item in the middle of a subgrid gets no edge margin at all
@@ -63,14 +63,14 @@ track auto auto
 track auto auto
 track auto auto
 sub 1 3 50 50
-item 1 40 40
+item 1 40 40 40
 -> 120 160 120
 
 # A SUBGRID OF ONE TRACK IS AT BOTH EDGES AT ONCE and its item takes both
 avail 300
 track auto auto
 sub 1 1 30 20
-item 0 40 40
+item 0 40 40 40
 -> 300
 
 # THE PARENT'S OWN ITEMS AND THE SUBGRID'S SHARE THE SAME TRACKS. The parent
@@ -81,15 +81,15 @@ avail 500
 track auto auto
 track auto auto
 sub 2 1 0 0
-item 0 80 80
-own 0 30 30
+item 0 80 80 80
+own 0 30 30 30
 -> 225 275
 
 # a subgrid with no items leaves the parent's tracks to the parent
 avail 400
 track auto auto
 track auto auto
-own 0 50 50
+own 0 50 50 50
 -> 225 175
 
 # A TRACK WHOSE MAXIMUM IS `max-content` DOES NOT STRETCH, so its size is the
@@ -102,7 +102,7 @@ own 0 50 50
 avail 1000
 track auto max-content
 sub 1 1 30 20
-item 0 40 40
+item 0 40 40 40
 -> 90
 
 # AN ITEM PAST THE END OF A SUBGRID IS CLAMPED INTO IT. Local track 5 of a
@@ -112,5 +112,129 @@ avail 1000
 track auto max-content
 track auto max-content
 sub 1 2 0 0
-item 5 60 60
+item 5 60 60 60
 -> 0 60
+
+# THE GUTTER DIFFERENCE IS THE COMPLEMENT OF THE EDGE LAYER. `Half the size
+# of the difference between the subgrid's gutters and its parent grid's
+# gutters is applied as an extra layer of (potentially negative) margin TO
+# THE ITEMS NOT AT THOSE EDGES.` The subgrid's own edges take the
+# margin-border-padding layer; every other side of every item faces a gutter
+# and takes half the difference, so between them they cover each item's two
+# sides exactly once.
+#
+# Here the subgrid's gutters are twenty against the parent's ten. The first
+# and last items have one side against a gutter and take five; the middle
+# item has two and takes ten.
+avail 0
+track auto auto
+track auto auto
+track auto auto
+sub 1 3 0 0 20 10
+item 0 10 10 10
+item 1 10 10 10
+item 2 10 10 10
+-> 15 20 15
+
+# AN ODD DIFFERENCE CANNOT BE HALVED, and the two halves are not the same
+# half: the leading side takes the larger piece so that the pair still adds
+# up to the difference across every gutter. Eleven becomes six and five
+avail 0
+track auto auto
+track auto auto
+track auto auto
+sub 1 3 0 0 21 10
+item 0 10 10 10
+item 1 10 10 10
+item 2 10 10 10
+-> 15 21 16
+
+# `(POTENTIALLY NEGATIVE)` is the specification's own parenthesis: a subgrid
+# with tighter gutters than its parent pulls its items together
+avail 0
+track auto auto
+track auto auto
+track auto auto
+sub 1 3 0 0 4 10
+item 0 10 10 10
+item 1 10 10 10
+item 2 10 10 10
+-> 7 4 7
+
+# and a negative difference that cannot be halved keeps the same rule, the
+# leading side taking the larger piece -- which for a negative number is the
+# more negative one
+avail 0
+track auto auto
+track auto auto
+track auto auto
+sub 1 3 0 0 5 10
+item 0 10 10 10
+item 1 10 10 10
+item 2 10 10 10
+-> 8 5 7
+
+# `A VALUE OF normal INDICATES THAT THE SUBGRID HAS THE SAME SIZE GUTTERS AS
+# ITS PARENT GRID, I.E. THE APPLIED DIFFERENCE IS ZERO` -- which is what
+# writing the same number twice says, and what leaving both off means
+avail 0
+track auto auto
+track auto auto
+track auto auto
+sub 1 3 0 0 10 10
+item 0 10 10 10
+item 1 10 10 10
+item 2 10 10 10
+-> 10 10 10
+
+# A SUBGRID OF ONE TRACK HAS NO GUTTERS OF ITS OWN, so the difference never
+# applies however far apart the two grids space their tracks
+avail 0
+track auto auto
+track auto auto
+sub 1 1 0 0 40 0
+item 0 10 10 10
+-> 10 0
+
+# AN ITEM THAT SPANS TWO OF THE SUBGRID'S TRACKS has one side at the
+# subgrid's leading edge and the other against a gutter, so it takes the
+# edge layer on one side and half the difference on the other -- a hundred
+# and five on top of its ten. The parent then spreads that across the two
+# tracks the item covers, which is §12.5's second half doing its work on an
+# item the subgrid handed it
+avail 0
+track auto auto
+track auto auto
+track auto auto
+sub 1 3 100 0 20 10
+item 0 2 10 10 10
+item 2 10 10 10
+-> 58 57 15
+
+# AND AN ITEM'S SPAN IS CLAMPED TO THE SUBGRID'S OWN GRID: `if a span 1
+# subgrid has a grid item with grid-column: 2 / span 3, then that item is
+# instead forced into (and limited to) the first (only) track`. Here a span
+# of four in a two-track subgrid becomes a span of two, and the item is at
+# both of the subgrid's edges at once -- taking three and seven, and no
+# gutter layer, because a span that reaches both edges faces no gutter. Its
+# twenty then spreads over the two parent tracks the subgrid covers
+avail 0
+track auto auto
+track auto auto
+track auto auto
+sub 2 2 3 7 10 10
+item 0 4 10 10 10
+-> 0 10 10
+
+# AN ITEM'S TRAILING SIDE IS AT ITS LAST TRACK, NOT ITS FIRST. This one
+# starts in the middle track and reaches the subgrid's last, so its leading
+# side faces a gutter and its trailing side faces the subgrid's own edge --
+# the nine, and no half-difference. Asking where the item BEGINS would give
+# it both
+avail 0
+track auto auto
+track auto auto
+track auto auto
+sub 1 3 0 9 20 10
+item 1 2 10 10 10
+-> 0 12 12

@@ -5,16 +5,22 @@ namespace nome;
 
 public static class Subgrid {
     public static int SgCount(nome.Port.Cells items) {
-        return nome.Port.CellsLen(items) / 3;
+        return nome.Port.CellsLen(items) / 5;
     }
     public static int SgTrack(nome.Port.Cells items, int i) {
-        return nome.Port.CellsAt(items, i * 3);
+        return nome.Port.CellsAt(items, i * 5);
+    }
+    public static int SgSpan(nome.Port.Cells items, int i) {
+        return nome.Port.CellsAt(items, (i * 5) + 1);
+    }
+    public static int SgLeast(nome.Port.Cells items, int i) {
+        return nome.Port.CellsAt(items, (i * 5) + 2);
     }
     public static int SgMin(nome.Port.Cells items, int i) {
-        return nome.Port.CellsAt(items, (i * 3) + 1);
+        return nome.Port.CellsAt(items, (i * 5) + 3);
     }
     public static int SgMax(nome.Port.Cells items, int i) {
-        return nome.Port.CellsAt(items, (i * 3) + 2);
+        return nome.Port.CellsAt(items, (i * 5) + 4);
     }
     public static int SgTracksOf(int span) {
         // How many tracks a subgrid has in the subgridded axis: exactly
@@ -26,6 +32,18 @@ public static class Subgrid {
             return 1;
         }
         return span;
+    }
+    public static int SgParentLocal(int span, int local) {
+        // The local track index, clamped into the subgrid's own grid.
+        int n = SgTracksOf(span);
+        int at = local;
+        if (at < 0) {
+            at = 0;
+        }
+        if (at >= n) {
+            at = n - 1;
+        }
+        return at;
     }
     public static int SgParentTrack(int start, int span, int local) {
         // Which of the parent's tracks a subgrid track is. Grid lines are
@@ -47,6 +65,52 @@ public static class Subgrid {
         }
         return (start - 1) + at;
     }
+    public static int SgClampSpan(int span, int local, int want) {
+        // `EACH GRID ITEM'S GRID AREA IS CLAMPED TO THE SUBGRID'S
+        // EXPLICIT GRID (using the same procedure as for clamping
+        // placement in an overly-large grid). For example, if a span 1
+        // subgrid has a grid item with grid-column: 2 / span 3, then
+        // that item is instead forced into (and limited to) the first
+        // (only) track in the subgrid.`
+        // 
+        // So the span is clamped as well as the start: an item cannot
+        // reach past a subgrid's last track into a parent track the
+        // subgrid does not cover.
+        int n = SgTracksOf(span);
+        int at = local;
+        if (at < 0) {
+            at = 0;
+        }
+        if (at >= n) {
+            at = n - 1;
+        }
+        // A SPAN IS AT LEAST ONE BY THE TIME IT REACHES HERE. The
+        // grammar is `span <integer [1,∞]>` and placement has already
+        // refused zero and negatives, so there is no floor in this
+        // function: a mutation removing one survived because nothing
+        // can reach it, and an unreachable guard is a claim the reader
+        // has to check. The gate asserts the precondition instead.
+        int room = n - at;
+        int wide = want;
+        if (wide > room) {
+            wide = room;
+        }
+        return wide;
+    }
+    public static int SgEdgeExtraOf(int span, int local, int wide, int lead, int trail) {
+        // The same, for an item that spans `wide` tracks.
+        int n = SgTracksOf(span);
+        int at = SgParentLocal(span, local);
+        int room = SgClampSpan(span, local, wide);
+        int extra = 0;
+        if (at <= 0) {
+            extra += lead;
+        }
+        if ((at + (room - 1)) >= (n - 1)) {
+            extra += trail;
+        }
+        return extra;
+    }
     public static int SgEdgeExtra(int span, int local, int lead, int trail) {
         // The extra an item contributes because of the subgrid's own
         // edges: `the sum of the subgrid's margin, padding, scrollbar
@@ -57,17 +121,53 @@ public static class Subgrid {
         // has the parent's track to itself; one in the first track has to
         // share it with the subgrid's own leading edge. A subgrid of one
         // track is at both edges at once and takes both.
+        // AND AN ITEM'S OWN EDGES ARE WHAT IS TESTED, not the track it
+        // starts in: an item spanning to the subgrid's last track is at
+        // the trailing edge however far along it began.
+        return SgEdgeExtraOf(span, local, 1, lead, trail);
+    }
+    public static int SgGutterExtra(int span, int local, int wide, int gap, int parentGap) {
+        // `HALF THE SIZE OF THE DIFFERENCE between the subgrid's gutters
+        // (row-gap / column-gap) and its parent grid's gutters is
+        // applied as an extra layer of (potentially negative) margin TO
+        // THE ITEMS NOT AT THOSE EDGES. This extra layer of margin also
+        // accumulates through multiple levels of subgrids. A value of
+        // NORMAL indicates that the subgrid has the same size gutters as
+        // its parent grid, i.e. THE APPLIED DIFFERENCE IS ZERO.`
+        // 
+        // IT IS THE COMPLEMENT OF THE EDGE LAYER, edge for edge. The
+        // subgrid's outer edges take the margin-border-padding layer;
+        // every OTHER edge of every item faces a gutter and takes half
+        // the difference. Together they cover each item's two sides
+        // exactly once.
+        // 
+        // `The end result will be that the parent's grid tracks will be
+        // sized as specified, and that the SUBGRID'S GUTTERS WILL
+        // VISUALLY CENTER-ALIGN with the parent grid's gutters` -- which
+        // is what makes it HALF, one half pushing the item before the
+        // gutter and one half the item after it.
+        // 
+        // AND THE TWO HALVES ARE NOT THE SAME HALF. An odd difference
+        // cannot be halved, so the leading side takes the larger piece
+        // and the trailing side the smaller, and the pair still adds up
+        // to the difference across every gutter (SPEC §7). Giving both
+        // sides the truncated half would leave every gutter a unit
+        // short of centred.
         int n = SgTracksOf(span);
+        int at = SgParentLocal(span, local);
+        int room = SgClampSpan(span, local, wide);
+        int diff = gap - parentGap;
+        int small = diff / 2;
         int extra = 0;
-        if (local == 0) {
-            extra += lead;
+        if (at > 0) {
+            extra += diff - small;
         }
-        if (local == (n - 1)) {
-            extra += trail;
+        if ((at + (room - 1)) < (n - 1)) {
+            extra += small;
         }
         return extra;
     }
-    public static int SgTranslate(nome.Port.Cells items, int start, int span, int lead, int trail, nome.Port.Cells @out) {
+    public static int SgTranslate(nome.Port.Cells items, int start, int span, int lead, int trail, int gap, int parentGap, nome.Port.Cells @out) {
         // The subgrid's items as the PARENT sees them: the same
         // contributions, in the parent's track numbering, with the
         // subgrid's edges added to the items that sit against them.
@@ -82,8 +182,22 @@ public static class Subgrid {
         nome.Port.CellsDrop(@out, 0);
         while (i < n) {
             int local = SgTrack(items, i);
-            int extra = SgEdgeExtra(span, SgTrack(items, i), lead, trail);
+            int want = SgSpan(items, i);
+            int wide = SgClampSpan(span, local, want);
+            int edges = SgEdgeExtraOf(span, local, want, lead, trail);
+            int gutters = SgGutterExtra(span, local, want, gap, parentGap);
+            // BOTH LAYERS AT ONCE, and they do not overlap: the
+            // edge layer lands on the item's sides that face the
+            // subgrid's own edges and the gutter layer on the
+            // sides that face a gutter, which is every side
+            // exactly once. A margin adds to the outer size, so
+            // it adds to ALL THREE contributions alike -- the
+            // minimum one included, since the item cannot be
+            // smaller than its margins allow either.
+            int extra = edges + gutters;
             nome.Port.CellsPush(@out, SgParentTrack(start, span, local));
+            nome.Port.CellsPush(@out, wide);
+            nome.Port.CellsPush(@out, SgLeast(items, i) + extra);
             nome.Port.CellsPush(@out, SgMin(items, i) + extra);
             nome.Port.CellsPush(@out, SgMax(items, i) + extra);
             i += 1;
@@ -102,39 +216,58 @@ public static class Subgrid {
     public static int Probe(nome.Port.Cells items, nome.Port.Cells @out) {
         // Through the identity gate: one subgrid's items translated at
         // every start line and span a four-track parent allows, with
-        // edges on both sides -- so the clamping, the edge margins and
-        // the one-track subgrid that is at both edges at once are all in
-        // the fold.
+        // edges on both sides and gutters both wider and narrower than
+        // the parent's -- so the clamping, both margin layers, the odd
+        // difference that cannot be halved, the item whose span runs
+        // off the end, and the one-track subgrid that is at both edges
+        // at once are all in the fold.
         int acc = 1201;
-        int start = 1;
-        while (start <= 4) {
-            int span = 1;
-            while (span <= 3) {
-                nome.Port.CellsDrop(items, 0);
-                nome.Port.CellsPush(items, 0);
-                nome.Port.CellsPush(items, 40);
-                nome.Port.CellsPush(items, 60);
-                nome.Port.CellsPush(items, 1);
-                nome.Port.CellsPush(items, 10);
-                nome.Port.CellsPush(items, 10);
-                nome.Port.CellsPush(items, 2);
-                nome.Port.CellsPush(items, 25);
-                nome.Port.CellsPush(items, 25);
-                SgTranslate(items, start, span, 7, 13, @out);
-                acc = (acc * 31) + (SgTracksOf(span) + 1);
-                int n = SgCount(@out);
-                int i = 0;
-                while (i < n) {
-                    acc = (acc * 31) + (SgTrack(@out, i) + 1);
-                    acc = (acc * 31) + (SgMin(@out, i) + 1);
-                    acc = (acc * 31) + (SgMax(@out, i) + 1);
-                    i += 1;
+        int gap = -6;
+        while (gap <= 9) {
+            int start = 1;
+            while (start <= 4) {
+                int span = 1;
+                while (span <= 3) {
+                    nome.Port.CellsDrop(items, 0);
+                    nome.Port.CellsPush(items, 0);
+                    nome.Port.CellsPush(items, 1);
+                    nome.Port.CellsPush(items, 30);
+                    nome.Port.CellsPush(items, 40);
+                    nome.Port.CellsPush(items, 60);
+                    nome.Port.CellsPush(items, 1);
+                    nome.Port.CellsPush(items, 2);
+                    nome.Port.CellsPush(items, 10);
+                    nome.Port.CellsPush(items, 10);
+                    nome.Port.CellsPush(items, 10);
+                    nome.Port.CellsPush(items, 2);
+                    nome.Port.CellsPush(items, 1);
+                    nome.Port.CellsPush(items, 20);
+                    nome.Port.CellsPush(items, 25);
+                    nome.Port.CellsPush(items, 25);
+                    SgTranslate(items, start, span, 7, 13, gap + 5, 5, @out);
+                    acc = (acc * 31) + (SgTracksOf(span) + 1);
+                    int n = SgCount(@out);
+                    int i = 0;
+                    while (i < n) {
+                        acc = (acc * 31) + (SgTrack(@out, i) + 1);
+                        acc = (acc * 31) + (SgSpan(@out, i) + 1);
+                        acc = (acc * 31) + (SgLeast(@out, i) + 1);
+                        acc = (acc * 31) + (SgMin(@out, i) + 1);
+                        acc = (acc * 31) + (SgMax(@out, i) + 1);
+                        i += 1;
+                    }
+                    span += 1;
                 }
-                span += 1;
+                start += 1;
             }
-            start += 1;
+            gap += 3;
         }
         acc = (acc * 31) + (SgOwnContribution() + 1);
+        acc = (acc * 31) + (SgClampSpan(3, 1, 5) + 1);
+        acc = (acc * 31) + (SgParentLocal(3, 9) + 1);
+        acc = (acc * 31) + (SgEdgeExtra(3, 0, 7, 13) + 1);
+        acc = (acc * 31) + (SgGutterExtra(4, 1, 1, 11, 4) + 1);
+        acc = (acc * 31) + (SgGutterExtra(4, 1, 1, 4, 11) + 1);
         return acc;
     }
 }

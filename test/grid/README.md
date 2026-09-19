@@ -406,9 +406,17 @@ That falls out rather than being written: translating through a subgrid inside
 a subgrid gives the same answer as one subgrid whose edges are the sum, and
 the gate asserts exactly that equality.
 
-## Eight mutations, and the stretch that hid four of them
+## Eighteen mutations, and six the compiler caught first
 
-Four survived the first pass, and all four for one reason: **every case in the
+The gutter layer's ten mutations sent **six** of the ten red by a Go compile
+error rather than by the gate — an unused local after the deletion — which is
+not a catch. All six were rewritten in a form that compiles and re-run, and
+all six are caught on their merits. That ratio is a property of the code's
+shape rather than of the rules: this module binds each layer to its own local
+before adding them, so removing a layer strands its name.
+
+Of the earlier eight, four survived the first pass, and all four for one
+reason: **every case in the
 corpus used tracks with an `auto` maximum**, and §12.8 stretches those to fill
 the container whatever the items asked for. The edge margins, the clamping of
 an out-of-range item and the track count were all invisible behind it —
@@ -421,6 +429,47 @@ the two at the end of the corpus.
 That is the same shape as the flex gate's `min-width` cases: a later step that
 normalises the answer hides the step before it, and the corpus has to reach
 past it.
+
+## The gutter difference is the complement of the edge layer
+
+> Meanwhile, half the size of the difference between the subgrid's gutters
+> (`row-gap`/`column-gap`) and its parent grid's gutters is applied as an
+> extra layer of (potentially negative) margin **to the items not at those
+> edges**.
+
+The two layers divide each item's two sides between them without overlapping.
+The subgrid's own edges take the margin-border-padding layer; every *other*
+side of every item faces a gutter and takes half the difference. An item in
+the middle of the subgrid has two such sides and takes the whole difference;
+an item at an edge has one.
+
+It is **half** because the note says what it is for: "the subgrid's gutters
+will visually center-align with the parent grid's gutters" — one half pushing
+the item before the gutter and one half the item after it.
+
+And **the two halves are not the same half.** An odd difference cannot be
+halved, so the leading side takes the larger piece and the trailing side the
+smaller, and the pair still adds up to the difference across every gutter
+(SPEC §7). Giving both sides the truncated half would leave every gutter a
+unit short of centred.
+
+An item's trailing side is at its **last** track, not its first — a mutation
+that asks where the item begins survives every case where the item spans one
+track, and needed a case built for it: an item that starts in the middle and
+reaches the subgrid's last track has a gutter on one side and the subgrid's
+own edge on the other.
+
+## A span is clamped, and is at least one before it gets here
+
+> Each grid item's grid area is clamped to the subgrid's explicit grid … if a
+> span 1 subgrid has a grid item with `grid-column: 2 / span 3`, then that
+> item is instead forced into (and limited to) the first (only) track.
+
+So the span is clamped as well as the start. There is no *floor* of one,
+though: the grammar is `span <integer [1,∞]>` and placement has already
+refused zero. A mutation removing such a floor survived because nothing can
+reach it, and it went — an unreachable guard is a claim the reader has to
+check. The gate asserts the precondition instead.
 
 ## Counting the subgrid twice
 

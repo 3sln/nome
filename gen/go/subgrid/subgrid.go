@@ -8,19 +8,27 @@ import (
 )
 
 func SgCount(items *port.Cells) int32 {
-	return port.CellsLen(items) / 3
+	return port.CellsLen(items) / 5
 }
 
 func SgTrack(items *port.Cells, i int32) int32 {
-	return port.CellsAt(items, i*3)
+	return port.CellsAt(items, i*5)
+}
+
+func SgSpan(items *port.Cells, i int32) int32 {
+	return port.CellsAt(items, (i*5)+1)
+}
+
+func SgLeast(items *port.Cells, i int32) int32 {
+	return port.CellsAt(items, (i*5)+2)
 }
 
 func SgMin(items *port.Cells, i int32) int32 {
-	return port.CellsAt(items, (i*3)+1)
+	return port.CellsAt(items, (i*5)+3)
 }
 
 func SgMax(items *port.Cells, i int32) int32 {
-	return port.CellsAt(items, (i*3)+2)
+	return port.CellsAt(items, (i*5)+4)
 }
 
 func SgTracksOf(span int32) int32 {
@@ -33,6 +41,19 @@ func SgTracksOf(span int32) int32 {
 		return 1
 	}
 	return span
+}
+
+func SgParentLocal(span int32, local int32) int32 {
+	// The local track index, clamped into the subgrid's own grid.
+	var n int32 = SgTracksOf(span)
+	var at int32 = local
+	if at < 0 {
+		at = 0
+	}
+	if at >= n {
+		at = n - 1
+	}
+	return at
 }
 
 func SgParentTrack(start int32, span int32, local int32) int32 {
@@ -56,6 +77,54 @@ func SgParentTrack(start int32, span int32, local int32) int32 {
 	return (start - 1) + at
 }
 
+func SgClampSpan(span int32, local int32, want int32) int32 {
+	// `EACH GRID ITEM'S GRID AREA IS CLAMPED TO THE SUBGRID'S
+	// EXPLICIT GRID (using the same procedure as for clamping
+	// placement in an overly-large grid). For example, if a span 1
+	// subgrid has a grid item with grid-column: 2 / span 3, then
+	// that item is instead forced into (and limited to) the first
+	// (only) track in the subgrid.`
+	//
+	// So the span is clamped as well as the start: an item cannot
+	// reach past a subgrid's last track into a parent track the
+	// subgrid does not cover.
+	var n int32 = SgTracksOf(span)
+	var at int32 = local
+	if at < 0 {
+		at = 0
+	}
+	if at >= n {
+		at = n - 1
+	}
+	// A SPAN IS AT LEAST ONE BY THE TIME IT REACHES HERE. The
+	// grammar is `span <integer [1,∞]>` and placement has already
+	// refused zero and negatives, so there is no floor in this
+	// function: a mutation removing one survived because nothing
+	// can reach it, and an unreachable guard is a claim the reader
+	// has to check. The gate asserts the precondition instead.
+	var room int32 = n - at
+	var wide int32 = want
+	if wide > room {
+		wide = room
+	}
+	return wide
+}
+
+func SgEdgeExtraOf(span int32, local int32, wide int32, lead int32, trail int32) int32 {
+	// The same, for an item that spans `wide` tracks.
+	var n int32 = SgTracksOf(span)
+	var at int32 = SgParentLocal(span, local)
+	var room int32 = SgClampSpan(span, local, wide)
+	var extra int32 = 0
+	if at <= 0 {
+		extra += lead
+	}
+	if (at + (room - 1)) >= (n - 1) {
+		extra += trail
+	}
+	return extra
+}
+
 func SgEdgeExtra(span int32, local int32, lead int32, trail int32) int32 {
 	// The extra an item contributes because of the subgrid's own
 	// edges: `the sum of the subgrid's margin, padding, scrollbar
@@ -66,18 +135,55 @@ func SgEdgeExtra(span int32, local int32, lead int32, trail int32) int32 {
 	// has the parent's track to itself; one in the first track has to
 	// share it with the subgrid's own leading edge. A subgrid of one
 	// track is at both edges at once and takes both.
+	// AND AN ITEM'S OWN EDGES ARE WHAT IS TESTED, not the track it
+	// starts in: an item spanning to the subgrid's last track is at
+	// the trailing edge however far along it began.
+	return SgEdgeExtraOf(span, local, 1, lead, trail)
+}
+
+func SgGutterExtra(span int32, local int32, wide int32, gap int32, parentGap int32) int32 {
+	// `HALF THE SIZE OF THE DIFFERENCE between the subgrid's gutters
+	// (row-gap / column-gap) and its parent grid's gutters is
+	// applied as an extra layer of (potentially negative) margin TO
+	// THE ITEMS NOT AT THOSE EDGES. This extra layer of margin also
+	// accumulates through multiple levels of subgrids. A value of
+	// NORMAL indicates that the subgrid has the same size gutters as
+	// its parent grid, i.e. THE APPLIED DIFFERENCE IS ZERO.`
+	//
+	// IT IS THE COMPLEMENT OF THE EDGE LAYER, edge for edge. The
+	// subgrid's outer edges take the margin-border-padding layer;
+	// every OTHER edge of every item faces a gutter and takes half
+	// the difference. Together they cover each item's two sides
+	// exactly once.
+	//
+	// `The end result will be that the parent's grid tracks will be
+	// sized as specified, and that the SUBGRID'S GUTTERS WILL
+	// VISUALLY CENTER-ALIGN with the parent grid's gutters` -- which
+	// is what makes it HALF, one half pushing the item before the
+	// gutter and one half the item after it.
+	//
+	// AND THE TWO HALVES ARE NOT THE SAME HALF. An odd difference
+	// cannot be halved, so the leading side takes the larger piece
+	// and the trailing side the smaller, and the pair still adds up
+	// to the difference across every gutter (SPEC §7). Giving both
+	// sides the truncated half would leave every gutter a unit
+	// short of centred.
 	var n int32 = SgTracksOf(span)
+	var at int32 = SgParentLocal(span, local)
+	var room int32 = SgClampSpan(span, local, wide)
+	var diff int32 = gap - parentGap
+	var small int32 = diff / 2
 	var extra int32 = 0
-	if local == 0 {
-		extra += lead
+	if at > 0 {
+		extra += diff - small
 	}
-	if local == (n - 1) {
-		extra += trail
+	if (at + (room - 1)) < (n - 1) {
+		extra += small
 	}
 	return extra
 }
 
-func SgTranslate(items *port.Cells, start int32, span int32, lead int32, trail int32, out *port.Cells) int32 {
+func SgTranslate(items *port.Cells, start int32, span int32, lead int32, trail int32, gap int32, parentGap int32, out *port.Cells) int32 {
 	// The subgrid's items as the PARENT sees them: the same
 	// contributions, in the parent's track numbering, with the
 	// subgrid's edges added to the items that sit against them.
@@ -92,8 +198,22 @@ func SgTranslate(items *port.Cells, start int32, span int32, lead int32, trail i
 	port.CellsDrop(out, 0)
 	for i < n {
 		var local int32 = SgTrack(items, i)
-		var extra int32 = SgEdgeExtra(span, SgTrack(items, i), lead, trail)
+		var want int32 = SgSpan(items, i)
+		var wide int32 = SgClampSpan(span, local, want)
+		var edges int32 = SgEdgeExtraOf(span, local, want, lead, trail)
+		var gutters int32 = SgGutterExtra(span, local, want, gap, parentGap)
+		// BOTH LAYERS AT ONCE, and they do not overlap: the
+		// edge layer lands on the item's sides that face the
+		// subgrid's own edges and the gutter layer on the
+		// sides that face a gutter, which is every side
+		// exactly once. A margin adds to the outer size, so
+		// it adds to ALL THREE contributions alike -- the
+		// minimum one included, since the item cannot be
+		// smaller than its margins allow either.
+		var extra int32 = edges + gutters
 		port.CellsPush(out, SgParentTrack(start, span, local))
+		port.CellsPush(out, wide)
+		port.CellsPush(out, SgLeast(items, i)+extra)
 		port.CellsPush(out, SgMin(items, i)+extra)
 		port.CellsPush(out, SgMax(items, i)+extra)
 		i += 1
@@ -114,38 +234,57 @@ func SgOwnContribution() int32 {
 func Probe(items *port.Cells, out *port.Cells) int32 {
 	// Through the identity gate: one subgrid's items translated at
 	// every start line and span a four-track parent allows, with
-	// edges on both sides -- so the clamping, the edge margins and
-	// the one-track subgrid that is at both edges at once are all in
-	// the fold.
+	// edges on both sides and gutters both wider and narrower than
+	// the parent's -- so the clamping, both margin layers, the odd
+	// difference that cannot be halved, the item whose span runs
+	// off the end, and the one-track subgrid that is at both edges
+	// at once are all in the fold.
 	var acc int32 = 1201
-	var start int32 = 1
-	for start <= 4 {
-		var span int32 = 1
-		for span <= 3 {
-			port.CellsDrop(items, 0)
-			port.CellsPush(items, 0)
-			port.CellsPush(items, 40)
-			port.CellsPush(items, 60)
-			port.CellsPush(items, 1)
-			port.CellsPush(items, 10)
-			port.CellsPush(items, 10)
-			port.CellsPush(items, 2)
-			port.CellsPush(items, 25)
-			port.CellsPush(items, 25)
-			SgTranslate(items, start, span, 7, 13, out)
-			acc = (acc * 31) + (SgTracksOf(span) + 1)
-			var n int32 = SgCount(out)
-			var i int32 = 0
-			for i < n {
-				acc = (acc * 31) + (SgTrack(out, i) + 1)
-				acc = (acc * 31) + (SgMin(out, i) + 1)
-				acc = (acc * 31) + (SgMax(out, i) + 1)
-				i += 1
+	var gap int32 = -6
+	for gap <= 9 {
+		var start int32 = 1
+		for start <= 4 {
+			var span int32 = 1
+			for span <= 3 {
+				port.CellsDrop(items, 0)
+				port.CellsPush(items, 0)
+				port.CellsPush(items, 1)
+				port.CellsPush(items, 30)
+				port.CellsPush(items, 40)
+				port.CellsPush(items, 60)
+				port.CellsPush(items, 1)
+				port.CellsPush(items, 2)
+				port.CellsPush(items, 10)
+				port.CellsPush(items, 10)
+				port.CellsPush(items, 10)
+				port.CellsPush(items, 2)
+				port.CellsPush(items, 1)
+				port.CellsPush(items, 20)
+				port.CellsPush(items, 25)
+				port.CellsPush(items, 25)
+				SgTranslate(items, start, span, 7, 13, gap+5, 5, out)
+				acc = (acc * 31) + (SgTracksOf(span) + 1)
+				var n int32 = SgCount(out)
+				var i int32 = 0
+				for i < n {
+					acc = (acc * 31) + (SgTrack(out, i) + 1)
+					acc = (acc * 31) + (SgSpan(out, i) + 1)
+					acc = (acc * 31) + (SgLeast(out, i) + 1)
+					acc = (acc * 31) + (SgMin(out, i) + 1)
+					acc = (acc * 31) + (SgMax(out, i) + 1)
+					i += 1
+				}
+				span += 1
 			}
-			span += 1
+			start += 1
 		}
-		start += 1
+		gap += 3
 	}
 	acc = (acc * 31) + (SgOwnContribution() + 1)
+	acc = (acc * 31) + (SgClampSpan(3, 1, 5) + 1)
+	acc = (acc * 31) + (SgParentLocal(3, 9) + 1)
+	acc = (acc * 31) + (SgEdgeExtra(3, 0, 7, 13) + 1)
+	acc = (acc * 31) + (SgGutterExtra(4, 1, 1, 11, 4) + 1)
+	acc = (acc * 31) + (SgGutterExtra(4, 1, 1, 4, 11) + 1)
 	return acc
 }

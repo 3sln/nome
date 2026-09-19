@@ -1,0 +1,64 @@
+#!/bin/sh
+# Does every gate's harness still compile against the modules it imports?
+#
+#     kin/scripts/harnesses
+#
+# A HARNESS IS GO THAT IMPORTS EMITTED GO, and nothing else checks that the
+# two still fit. `bb check` runs the four arms against each other but only
+# through the probes, which are written in kin and re-emitted with the rest;
+# `bb drift` compares what is committed against what the sources say. Neither
+# reads `kin/scripts/*.go`. So changing a module's public signature leaves
+# every harness that calls it broken, and the only thing that notices is
+# running that particular gate -- which is exactly what a targeted test run
+# does not do.
+#
+# This is the cheap guard: build every harness, run none of them. It found
+# nothing the first time because it was written after the breakage it would
+# have caught, which is the usual way round.
+set -e
+cd "$(dirname "$0")/../.."
+repo=$(pwd)
+
+command -v go > /dev/null || { echo "  SKIP go not on PATH"; exit 0; }
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/nome-harnesses.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+
+./kin/scripts/emit > /dev/null
+
+# every emitted module, so an import of any of them resolves
+for dir in gen/go/*/; do
+  m=$(basename "$dir")
+  mkdir -p "$work/$m"
+  cp "gen/go/$m/$m.go" "$work/$m/" 2> /dev/null || true
+done
+# and every hand-written host package, which some harnesses import too
+for dir in host/go/*/; do
+  m=$(basename "$dir")
+  mkdir -p "$work/$m"
+  cp "$dir"*.go "$work/$m/" 2> /dev/null || true
+done
+printf 'module nome\n\ngo 1.21\n' > "$work/go.mod"
+
+built=0
+broken=0
+for f in kin/scripts/*.go; do
+  name=$(basename "$f" .go)
+  rm -rf "$work/harness"
+  mkdir -p "$work/harness"
+  cp "$f" "$work/harness/main.go"
+  if (cd "$work/harness" && go build -o /dev/null . 2> "$work/err"); then
+    built=$((built + 1))
+  else
+    broken=$((broken + 1))
+    echo "  FAIL $name does not compile"
+    sed 's/^/    /' < "$work/err" | head -6
+  fi
+done
+
+echo "  $built harnesses compile"
+if [ "$broken" -gt 0 ]; then
+  echo "  FAIL $broken of $((built + broken)) do not"
+  exit 1
+fi
+echo "  ok   every harness still fits the modules it imports"
