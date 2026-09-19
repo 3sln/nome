@@ -131,6 +131,9 @@
   subline {:doc "What a subgrid's lines are called, 9.4"
            :task (apply shell "kin/scripts/subline" (concat *command-line-args* ["" ""]))}
 
+  pagefloat {:doc "Which container a page float lands in, css-page-floats-3 8"
+             :task (apply shell "kin/scripts/pagefloat" (concat *command-line-args* ["" ""]))}
+
   automin {:doc "A flex item's automatic minimum size, 4.5"
            :task (apply shell "kin/scripts/automin" (concat *command-line-args* ["" ""]))}
 

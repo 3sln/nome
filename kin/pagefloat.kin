@@ -1,0 +1,342 @@
+;; P4.10: page floats -- where a float goes when it floats to a PAGE rather
+;; than to a line.
+;;
+;; css-page-floats-3, vendored at `test/pagefloats/css-page-floats-3.html`.
+;; An ordinary float (CSS 2.1 §9.5, `nome.floats`) is placed against the line
+;; boxes beside it; a page float is placed against a FRAGMENTATION CONTAINER
+;; -- a page, a column or a region -- and the question it asks is not `how
+;; far down` but `WHICH CONTAINER`.
+;;
+;; THE ANSWER IS A SEARCH FORWARD AND NEVER BACKWARD. §8:
+;;
+;;   Determine if the given float reference has enough space or can be
+;;   expanded to host the page float ... If this is not the case, and the
+;;   float reference is not the last fragmentation container ... then make
+;;   THE FOLLOWING fragmentation container ... the float reference. Repeat
+;;   this step until the float reference can be expanded enough to host the
+;;   page float or it is the last fragmentation container.
+;;
+;; So a float that does not fit moves ON, one container at a time, and a
+;; float that fits nowhere falls off the end -- where the specification
+;; offers one more container if the context allows one, and otherwise marks
+;; the region OVERSET and places nothing.
+;;
+;; AND THE PLACEMENT OF ONE FLOAT FINISHES BEFORE THE NEXT BEGINS: `the
+;; placement of a single page float is a process that has to be terminated
+;; entirely before the placement of a subsequent page float can be
+;; initiated`. That is what makes this a fold over the floats in order and
+;; not a constraint system -- each float sees the space the ones before it
+;; took, and none sees the ones after.
+;;
+;; PAGE FLOATS GO FIRST, ALL OF THEM. `All page floats with float-reference
+;; set to page are placed, in document order, BEFORE those with
+;; float-reference set to region and column. Thereafter, page floats with
+;; float-reference set to column and region are placed in document order.`
+;; Two passes over one list, and the first pass can push the second's floats
+;; along -- which is the point of stating the order at all.
+(ns nome.pagefloat
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.port :refer [cells-len cells-at cells-push cells-drop
+                               cells-set]]
+            [kin.lang :refer [defn return let set while if comment do
+                              + - * < > <= >= == != quot]]))
+
+;; `float-reference` (§3.1), only the values that make a float a PAGE float.
+(defn ^:pub ^I32 pf-page [] (return 0))
+(defn ^:pub ^I32 pf-column [] (return 1))
+(defn ^:pub ^I32 pf-region [] (return 2))
+
+;; The two block directions `float` takes (§3.2). The inline ones are
+;; `nome.floats`' business and do not choose a container.
+(defn ^:pub ^I32 pf-block-start [] (return 0))
+(defn ^:pub ^I32 pf-block-end [] (return 1))
+
+;; `float-defer` (§5.1): `<integer> | last | none`.
+(defn ^:pub ^I32 pf-defer-none [] (return 0))
+(defn ^:pub ^I32 pf-defer-count [] (return 1))
+(defn ^:pub ^I32 pf-defer-last [] (return 2))
+
+(defn ^:pub ^I32 pf-overset []
+  (comment "What a float that could not be placed anywhere answers: `the")
+  (comment "regionOverset attribute of the fragmentation container is set")
+  (comment "to overset`. Containers are numbered from one, so nothing")
+  (comment "collides with this.")
+  (return -1))
+
+;; A container is THREE CELLS: how much block size it can offer a float
+;; after any growth §8.1 allows, then how much of that the block-start
+;; floats have taken and how much the block-end floats have.
+
+(defn ^:pub ^I32 pf-count [^Cells boxes]
+  (return (quot (cells-len boxes) 3)))
+
+(defn ^:pub ^I32 pf-room [^Cells boxes ^I32 i]
+  (comment "§8.1: `float references can grow up to their max-height and")
+  (comment "max-width or their available size, WHICHEVER IS THE LOWEST`.")
+  (comment "The caller has taken that minimum already; this is the result.")
+  (return (cells-at boxes (* i 3))))
+
+(defn ^:pub ^I32 pf-used-start [^Cells boxes ^I32 i]
+  (return (cells-at boxes (+ (* i 3) 1))))
+
+(defn ^:pub ^I32 pf-used-end [^Cells boxes ^I32 i]
+  (return (cells-at boxes (+ (* i 3) 2))))
+
+;; A float is SEVEN CELLS: which kind of container it references, the
+;; container its anchor sits in, which way it floats, its `float-defer`
+;; kind and integer, its outer block size, and its `float-offset`.
+
+(defn ^:pub ^I32 pf-floats [^Cells floats]
+  (return (quot (cells-len floats) 7)))
+
+(defn ^:pub ^I32 pf-ref-kind [^Cells floats ^I32 i]
+  (return (cells-at floats (* i 7))))
+
+(defn ^:pub ^I32 pf-anchor [^Cells floats ^I32 i]
+  (return (cells-at floats (+ (* i 7) 1))))
+
+(defn ^:pub ^I32 pf-way [^Cells floats ^I32 i]
+  (return (cells-at floats (+ (* i 7) 2))))
+
+(defn ^:pub ^I32 pf-defer-kind [^Cells floats ^I32 i]
+  (return (cells-at floats (+ (* i 7) 3))))
+
+(defn ^:pub ^I32 pf-defer-value [^Cells floats ^I32 i]
+  (return (cells-at floats (+ (* i 7) 4))))
+
+(defn ^:pub ^I32 pf-size [^Cells floats ^I32 i]
+  (return (cells-at floats (+ (* i 7) 5))))
+
+(defn ^:pub ^I32 pf-offset [^Cells floats ^I32 i]
+  (comment "`float-offset` (§7), the distance §8.2 keeps `between the page")
+  (comment "float's margin edge and the padding edge of the float")
+  (comment "reference AS WELL AS between the page float's margin edge and")
+  (comment "the margin edge of the LAST PREVIOUSLY PLACED page float with")
+  (comment "the same float reference and the same float value`. Both, so")
+  (comment "it is charged once per float and never shared between two.")
+  (return (cells-at floats (+ (* i 7) 6))))
+
+(defn ^:pub ^I32 pf-initial [^I32 anchor ^I32 kind ^I32 value ^I32 last]
+  (comment "§5.1: which container is the INITIAL float reference.")
+  (comment "")
+  (comment "`none`: `the fragmentation container in which the float anchor")
+  (comment "is placed`. `last`: `the last fragmentation container within")
+  (comment "the given fragmentation context`. An integer counts on from")
+  (comment "the anchor, or back from the end when it is negative:")
+  (comment "")
+  (comment "  `A POSITIVE INTEGER value indicates that the initial float")
+  (comment "   reference ... should be Nth fragmentation container ...")
+  (comment "   where N is the value of the float-defer property PLUS the")
+  (comment "   order number of the fragmentation container in which the")
+  (comment "   float anchor is placed ... If N is LARGER THAN the order")
+  (comment "   number of the last ... then N is the order number of the")
+  (comment "   last.`")
+  (comment "")
+  (comment "  `A NEGATIVE INTEGER value ... so that -1 is the last")
+  (comment "   fragmentation container, -2 is the next-to-last ... the")
+  (comment "   initial float reference is the Nth ... where N is 1 PLUS")
+  (comment "   the order number of the last ... PLUS the value.`")
+  (comment "")
+  (comment "`ZERO IS THE SAME AS none`, and -- the sentence that catches")
+  (comment "the rest -- `if the value ... WOULD CAUSE THE INITIAL FLOAT")
+  (comment "REFERENCE TO BE AN INEXISTENT FRAGMENTATION CONTAINER, THE")
+  (comment "PROPERTY IS INTERPRETED AS IF IT WERE ZERO`. So a -5 in a")
+  (comment "three-container flow does not clamp to the first container;")
+  (comment "it falls back to the ANCHOR'S, which is a different answer.")
+  (if (== kind (pf-defer-last))
+    (return last))
+  (if (== kind (pf-defer-none))
+    (return anchor))
+  (if (== value 0)
+    (return anchor))
+  (if (> value 0)
+    (do (let [^I32 want (+ anchor value)]
+          (if (> want last)
+            (return last))
+          (return want))))
+  (let [^I32 back (+ (+ last 1) value)]
+    (if (< back 1)
+      (return anchor))
+    (return back)))
+
+(defn ^:pub ^I32 pf-taken [^Cells boxes ^I32 i ^I32 way]
+  (comment "How much of a container the floats on one of its edges have")
+  (comment "taken. The two edges are counted apart because a float stacks")
+  (comment "against its own edge and only the TOTAL has to fit.")
+  (if (== way (pf-block-start))
+    (return (pf-used-start boxes i)))
+  (return (pf-used-end boxes i)))
+
+(defn ^:pub ^I32 pf-fits [^Cells boxes ^I32 i ^I32 size ^I32 offset]
+  (comment "Whether a container `has enough space or can be expanded to")
+  (comment "host the page float`. §8.2: `for the purpose of calculating")
+  (comment "whether enough space is available ... it is assumed that the")
+  (comment "page floats in the block directions FILL THE ENTIRE LINE SIZE")
+  (comment "of the float reference`, so a block float takes the whole")
+  (comment "width and the only question is the block size -- and both")
+  (comment "edges draw on the same one.")
+  (let [^I32 have (- (pf-room boxes i)
+                     (+ (pf-used-start boxes i) (pf-used-end boxes i)))]
+    (if (>= have (+ size offset))
+      (return 1))
+    (return 0)))
+
+(defn ^:pub ^I32 pf-search [^Cells boxes ^I32 from ^I32 size ^I32 offset]
+  (comment "§8's second step: walk forward until it fits or the")
+  (comment "containers run out. FORWARD ONLY -- `make the FOLLOWING")
+  (comment "fragmentation container the float reference` -- so a float")
+  (comment "never lands before the container its search began in, whatever")
+  (comment "room is going spare back there.")
+  (let [^I32 n (pf-count boxes)
+        ^:mut ^I32 at from]
+    (while (< at n)
+      (do (if (== (pf-fits boxes at size offset) 1)
+            (return at))
+          (set at (+ at 1))))
+    (return (pf-overset))))
+
+(defn ^I32 pf-put [^:mut ^Cells boxes ^I32 i ^I32 way ^I32 size
+                   ^I32 offset]
+  (comment "Charge a float against the edge it floats to. Its margin edge")
+  (comment "sits `offset` past whatever is already there, and what it")
+  (comment "leaves behind is that plus its own size -- so the next float")
+  (comment "on the same edge is `offset` past ITS margin edge, which is")
+  (comment "§8.2's second distance.")
+  (if (== way (pf-block-start))
+    (let [^I32 was (pf-used-start boxes i)]
+      (cells-set boxes (+ (* i 3) 1) (+ was (+ offset size))))
+    (let [^I32 was (pf-used-end boxes i)]
+      (cells-set boxes (+ (* i 3) 2) (+ was (+ offset size)))))
+  (return 0))
+
+(defn ^I32 pf-one [^Cells floats ^:mut ^Cells boxes ^I32 k ^:mut ^Cells out]
+  (comment "One float, placed entirely -- §8 says the next may not begin")
+  (comment "until this has finished.")
+  (let [^I32 start (pf-initial (pf-anchor floats k) (pf-defer-kind floats k)
+                               (pf-defer-value floats k)
+                               (- (pf-count boxes) 1))
+        ^I32 size (pf-size floats k)
+        ^I32 offset (pf-offset floats k)]
+    (let [^I32 at (pf-search boxes start size offset)]
+      (if (== at (pf-overset))
+        (do (cells-set out (* k 2) (pf-overset))
+            (cells-set out (+ (* k 2) 1) (pf-overset))
+            (return 0)))
+      (comment "Where its margin edge lands, measured from the edge it")
+      (comment "floats to: past everything already stacked there, plus its")
+      (comment "own offset from the last of them.")
+      (let [^I32 here (+ (pf-taken boxes at (pf-way floats k)) offset)]
+        (cells-set out (* k 2) at)
+        (cells-set out (+ (* k 2) 1) here))
+      (pf-put boxes at (pf-way floats k) size offset)))
+  (return 0))
+
+(defn ^:pub ^I32 pf-run [^Cells floats ^:mut ^Cells boxes ^:mut ^Cells out]
+  (comment "§8's placement order: `ALL page floats with float-reference")
+  (comment "set to page are placed, IN DOCUMENT ORDER, BEFORE those with")
+  (comment "float-reference set to region and column. Thereafter, page")
+  (comment "floats with float-reference set to column and region are")
+  (comment "placed in document order.`")
+  (comment "")
+  (comment "Two passes over one list. The order matters because the first")
+  (comment "pass takes space the second pass then has to walk past -- a")
+  (comment "column float whose page-floating neighbour filled its")
+  (comment "container moves on, and it would not have if the two had been")
+  (comment "placed in document order together.")
+  (let [^I32 m (pf-floats floats)
+        ^:mut ^I32 i 0]
+    (cells-drop out 0)
+    (while (< i m)
+      (do (cells-push out (pf-overset))
+          (cells-push out (pf-overset))
+          (set i (+ i 1))))
+    (let [^:mut ^I32 a 0]
+      (while (< a m)
+        (do (if (== (pf-ref-kind floats a) (pf-page))
+              (pf-one floats boxes a out))
+            (set a (+ a 1)))))
+    (let [^:mut ^I32 b 0]
+      (while (< b m)
+        (do (if (!= (pf-ref-kind floats b) (pf-page))
+              (pf-one floats boxes b out))
+            (set b (+ b 1))))))
+  (return 0))
+
+(defn ^:pub ^I32 pf-where [^Cells out ^I32 k]
+  (comment "Which container float `k` landed in, or `pf-overset`.")
+  (return (cells-at out (* k 2))))
+
+(defn ^:pub ^I32 pf-at [^Cells out ^I32 k]
+  (comment "And how far its margin edge sits from the edge it floated to.")
+  (return (cells-at out (+ (* k 2) 1))))
+
+;; ------------------------------------------------------------- the probe
+
+(defn ^I32 pf-push-box [^:mut ^Cells boxes ^I32 room]
+  (cells-push boxes room) (cells-push boxes 0) (cells-push boxes 0)
+  (return 0))
+
+(defn ^I32 pf-push-float [^:mut ^Cells floats ^I32 kind ^I32 anchor
+                          ^I32 way ^I32 dk ^I32 dv ^I32 size ^I32 offset]
+  (cells-push floats kind) (cells-push floats anchor)
+  (cells-push floats way) (cells-push floats dk) (cells-push floats dv)
+  (cells-push floats size) (cells-push floats offset)
+  (return 0))
+
+(defn ^:pub ^I32 probe [^:mut ^Cells floats ^:mut ^Cells boxes
+                        ^:mut ^Cells out]
+  (comment "Through the identity gate: four containers of varying room,")
+  (comment "and a run of floats carrying every `float-defer` shape, both")
+  (comment "block directions, both reference kinds and a float too large")
+  (comment "for anything -- swept over container sizes, so the forward")
+  (comment "walk, the two-pass order, the stacking offsets and the")
+  (comment "overset answer are all in the fold.")
+  (let [^:mut ^I32 acc 7717
+        ^:mut ^I32 room 10]
+    (while (<= room 70)
+      (do (cells-drop boxes 0)
+          (pf-push-box boxes room)
+          (pf-push-box boxes (+ room 20))
+          (pf-push-box boxes (- room 5))
+          (pf-push-box boxes (+ room 40))
+          (cells-drop floats 0)
+          (pf-push-float floats (pf-column) 0 (pf-block-start)
+                         (pf-defer-none) 0 12 2)
+          (pf-push-float floats (pf-page) 0 (pf-block-start)
+                         (pf-defer-count) 1 18 3)
+          (pf-push-float floats (pf-column) 1 (pf-block-end)
+                         (pf-defer-count) -1 9 1)
+          (pf-push-float floats (pf-region) 2 (pf-block-start)
+                         (pf-defer-last) 0 15 0)
+          (pf-push-float floats (pf-page) 1 (pf-block-end)
+                         (pf-defer-count) -9 7 4)
+          (pf-push-float floats (pf-column) 3 (pf-block-start)
+                         (pf-defer-count) 9 200 5)
+          (pf-run floats boxes out)
+          (let [^I32 m (pf-floats floats)
+                ^:mut ^I32 k 0]
+            (while (< k m)
+              (do (set acc (+ (* acc 31) (+ (pf-where out k) 2)))
+                  (set acc (+ (* acc 31) (+ (pf-at out k) 2)))
+                  (set k (+ k 1)))))
+          (let [^I32 n (pf-count boxes)
+                ^:mut ^I32 j 0]
+            (while (< j n)
+              (do (set acc (+ (* acc 31) (+ (pf-used-start boxes j) 1)))
+                  (set acc (+ (* acc 31) (+ (pf-used-end boxes j) 1)))
+                  (set j (+ j 1)))))
+          (set room (+ room 6))))
+    (let [^:mut ^I32 d -6]
+      (while (<= d 6)
+        (do (set acc (+ (* acc 31)
+                        (+ (pf-initial 2 (pf-defer-count) d 3) 1)))
+            (set d (+ d 1)))))
+    (set acc (+ (* acc 31) (+ (pf-initial 1 (pf-defer-none) 0 3) 1)))
+    (set acc (+ (* acc 31) (+ (pf-initial 1 (pf-defer-last) 0 3) 1)))
+    (set acc (+ (* acc 31) (+ (pf-overset) 2)))
+    (set acc (+ (* acc 31) (+ (pf-page) 1)))
+    (set acc (+ (* acc 31) (+ (pf-column) 1)))
+    (set acc (+ (* acc 31) (+ (pf-region) 1)))
+    (set acc (+ (* acc 31) (+ (pf-block-start) 1)))
+    (set acc (+ (* acc 31) (+ (pf-block-end) 1)))
+    (return acc)))

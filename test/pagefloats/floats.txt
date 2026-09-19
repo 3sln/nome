@@ -1,0 +1,159 @@
+# The corpus for `bb pagefloat`. css-page-floats-3 §5.1 and §8: which
+# fragmentation container a page float lands in, and where in it.
+#
+#     # a name
+#     box <room>                         a container, in order
+#     float <ref> <anchor> <way> <defer> <size> <offset>
+#     -> <n>: <container> <position>     where float n landed
+#     -> <n>: overset                    or that it landed nowhere
+#
+# `<ref>` is page, column or region; `<way>` is start or end; `<defer>` is
+# none, last, or an integer. Containers and anchors are numbered from zero.
+# `<room>` is the block size the container can offer after any growth §8.1
+# allows -- the caller has taken that minimum already.
+
+# THE SIMPLE CASE: a float with no deferral goes in its anchor's container,
+# `float-offset` from the edge
+box 100
+box 100
+float column 0 start none 20 5
+-> 0: 0 5
+
+# and the next float on the same edge is its own offset past the first's
+# margin edge -- §8.2 keeps the distance `between the page float's margin
+# edge and the margin edge of the LAST PREVIOUSLY PLACED page float with the
+# same float reference and the same float value`
+box 100
+box 100
+float column 0 start none 20 5
+float column 0 start none 30 4
+-> 0: 0 5
+-> 1: 0 29
+
+# THE TWO EDGES STACK APART but draw on the same room, because a block float
+# `fills the entire line size of the float reference` and only the total has
+# to fit
+box 100
+box 100
+float column 0 start none 20 5
+float column 0 end none 30 4
+-> 0: 0 5
+-> 1: 0 4
+
+# A FLOAT THAT DOES NOT FIT MOVES ON, one container at a time
+box 30
+box 100
+float column 0 start none 20 5
+float column 0 start none 20 5
+-> 0: 0 5
+-> 1: 1 5
+
+# FORWARD ONLY. The second container is full and the third has room, so a
+# float anchored in the second lands in the third -- and a float anchored in
+# the third never goes back to the first however empty it is
+box 100
+box 10
+box 100
+float column 1 start none 20 5
+float column 2 start none 20 5
+-> 0: 2 5
+-> 1: 2 30
+
+# AND A FLOAT THAT FITS NOWHERE IS OVERSET, placed in no container at all
+box 20
+box 20
+float column 0 start none 90 0
+-> 0: overset
+
+# `float-defer: <positive integer>` counts on from the anchor's container
+box 100
+box 100
+box 100
+float column 0 start 2 20 5
+-> 0: 2 5
+
+# `IF N IS LARGER THAN the order number of the last fragmentation container
+# ... THEN N IS the order number of the last`
+box 100
+box 100
+box 100
+float column 0 start 9 20 5
+-> 0: 2 5
+
+# a negative value counts back from the end, so -1 is the last container
+box 100
+box 100
+box 100
+float column 0 start -1 20 5
+-> 0: 2 5
+
+# and -2 is the next-to-last
+box 100
+box 100
+box 100
+float column 0 start -2 20 5
+-> 0: 1 5
+
+# `ZERO IS THE SAME AS none`
+box 100
+box 100
+box 100
+float column 1 start 0 20 5
+-> 0: 1 5
+
+# BUT A NEGATIVE VALUE THAT RUNS OFF THE FRONT DOES NOT CLAMP TO THE FIRST
+# CONTAINER. `If the value of the float-defer property would cause the
+# initial float reference to be an INEXISTENT fragmentation container, the
+# property is interpreted AS IF IT WERE ZERO` -- and zero is the anchor's
+# container, which is a different answer from the first one
+box 100
+box 100
+box 100
+float column 2 start -9 20 5
+-> 0: 2 5
+
+# `last` goes to the last container whatever the anchor
+box 100
+box 100
+box 100
+float column 0 start last 20 5
+-> 0: 2 5
+
+# PAGE FLOATS ARE ALL PLACED FIRST, IN DOCUMENT ORDER, and only then the
+# column and region ones. Here the column float comes first in the document
+# but the page float takes the room, so the column float has to move on --
+# which it would not have done had the two been placed in document order
+box 40
+box 100
+float column 0 start none 20 5
+float page 0 start none 20 5
+-> 0: 1 5
+-> 1: 0 5
+
+# with both floats referencing columns, document order holds and the second
+# is the one that moves
+box 40
+box 100
+float column 0 start none 20 5
+float column 0 start none 20 5
+-> 0: 0 5
+-> 1: 1 5
+
+# A ZERO OFFSET PUTS THE FLOAT FLUSH against the reference's padding edge,
+# and successive floats flush against each other
+box 100
+float column 0 start none 20 0
+float column 0 start none 30 0
+-> 0: 0 0
+-> 1: 0 20
+
+# and the offset is charged ONCE PER FLOAT rather than shared between a pair
+# of them, the specification naming both distances in one sentence with one
+# value
+box 100
+float column 0 start none 10 7
+float column 0 start none 10 7
+float column 0 start none 10 7
+-> 0: 0 7
+-> 1: 0 24
+-> 2: 0 41
