@@ -1,0 +1,65 @@
+# `min-width: auto` and `min-height: auto` on a flex item -- css-flexbox-1
+# 4.5, the initial value of both properties.
+#
+#   item <scrolls?> <replaced?> <min-content> <preferred main>
+#        <ratio main> <ratio cross> <preferred cross>
+#        <min cross> <max cross> <max main> -> <the automatic minimum>
+#
+# `-` is a size that is not definite, or a suggestion that does not exist.
+# The ratio is given already oriented, main to cross, so this module never
+# asks which axis is which; `0 0` is an item with no preferred aspect ratio.
+
+# with no ratio and no constraints, the min-content size and nothing else
+item 0 0 50 - 0 0 - - - - -> 50
+
+# A SCROLL CONTAINER IS ZERO. Something that scrolls has already been told
+# what to do when it does not fit, so there is nothing for a minimum to
+# protect.
+item 1 0 50 - 0 0 - - - - -> 0
+
+# the specified suggestion caps the answer
+item 0 0 50 30 0 0 - - - - -> 30
+
+# but a specified suggestion larger than the content does not raise it: it
+# is a cap and not a floor
+item 0 0 50 80 0 0 - - - - -> 50
+
+# and the maximum main size clamps whatever came out
+item 0 0 50 - 0 0 - - - 40 -> 40
+
+# NON-REPLACED CONTENT TAKES THE LARGER of the two suggestions: a paragraph
+# cannot be narrower than its longest word, so the bigger suggestion is the
+# one that keeps the line whole
+item 0 0 50 - 2 1 30 - - - -> 60
+
+# AND REPLACED CONTENT TAKES THE SMALLER: an image scales, so the smaller
+# suggestion is still a size it can be shown at
+item 0 1 50 - 2 1 30 - - - -> 50
+
+# the same pair the other way up, so the asymmetry is not a coincidence of
+# which number happened to be bigger
+item 0 0 50 - 1 1 20 - - - -> 50
+item 0 1 50 - 1 1 20 - - - -> 20
+
+# THE TRANSFERRED SUGGESTION IS CLAMPED IN THE CROSS AXIS AND CONVERTED
+# AFTER. A preferred cross size of 30 under a maximum of 10 becomes 10, and
+# 10 through a 3:1 ratio is 30 -- where converting first would give 90 and
+# clamping that by 10 would give 10.
+item 0 0 5 - 3 1 30 - 10 - -> 30
+
+# and the content suggestion is the other way round: the VALUE is already in
+# the main axis and the BOUNDS are what get converted
+item 0 0 100 - 1 4 - 50 - - -> 100
+
+# a ratio with no definite preferred cross size suggests nothing
+item 0 0 40 - 2 1 - - - - -> 40
+
+# the conversion truncates toward zero: 10 through 1:3 is 3
+item 0 0 1 - 1 3 10 - - - -> 3
+
+# everything at once -- clamped cross, converted bounds, the larger taken,
+# capped by the specified size and clamped by the maximum main size
+item 0 0 50 45 2 1 30 10 25 40 -> 40
+
+# nothing to protect
+item 0 0 0 - 0 0 - - - - -> 0

@@ -1,0 +1,235 @@
+;; P4.1: `min-width: auto` and `min-height: auto` on a flex item.
+;;
+;; css-flexbox-1 §4.5, vendored at `test/flex/css-flexbox-1.html`. The
+;; keyword is the INITIAL VALUE of both properties, so this is what every
+;; flex item does unless an author says otherwise -- and it is the part of
+;; flexbox that reaches back into layout, because the answer starts from the
+;; item's min-content size in the main axis.
+;;
+;;   To provide a more reasonable default minimum size for flex items, the
+;;   used value of a main axis automatic minimum size on a flex item whose
+;;   computed overflow value is NON-SCROLLABLE is its content-based minimum
+;;   size; for scroll containers the automatic minimum size is zero, as
+;;   usual.
+;;
+;; A SCROLL CONTAINER IS ZERO AND THAT IS NOT AN EXCEPTION. Something that
+;; scrolls has already been told what to do when it does not fit, so there is
+;; nothing for a minimum to protect.
+;;
+;; AND REPLACED AND NON-REPLACED CONTENT DISAGREE ABOUT WHICH SUGGESTION TO
+;; TAKE, which is the sentence to read twice:
+;;
+;;   For replaced elements: use the SMALLER of the content size suggestion
+;;   and the transferred size suggestion (if one exists), capped by the
+;;   specified size suggestion (if one exists).
+;;   For non-replaced elements: use the LARGER of the content size
+;;   suggestion and the transferred size suggestion (if one exists), capped
+;;   by the specified size suggestion (if one exists).
+;;
+;; Smaller for one and larger for the other, and the reason is what the
+;; content can do when it is squeezed: an image scales, so the smaller
+;; suggestion is still a size it can be shown at; a paragraph does not, so
+;; the larger suggestion is the one that keeps its longest word on the line.
+;; An implementation that used one rule for both would either crush images or
+;; refuse to wrap text.
+(ns nome.automin
+  (:require [nome.lang :refer [I32]]
+            [kin.lang :refer [defn return let set while if comment do
+                              + - * < > <= >= == != quot]]))
+
+(defn ^:pub ^I32 au-none []
+  (comment "`It is otherwise undefined` -- a suggestion that does not")
+  (comment "exist, and a size that is not definite. The three suggestions")
+  (comment "are each optional and the arithmetic has to say so.")
+  (return -1))
+
+(defn ^:pub ^I32 au-through [^I32 cross ^I32 ratio-main ^I32 ratio-cross]
+  (comment "A cross size converted through the preferred aspect ratio.")
+  (comment "")
+  (comment "The ratio is given ALREADY ORIENTED -- `ratio-main` to")
+  (comment "`ratio-cross` -- so this module never asks which axis is")
+  (comment "which. A row container and a column container hand it over the")
+  (comment "other way up and everything below is the same arithmetic,")
+  (comment "which is how `nome.flexline` is written too.")
+  (comment "")
+  (comment "The division truncates toward zero; the specification does no")
+  (comment "arithmetic in integers and says nothing about it, so SPEC §7")
+  (comment "requires that it be said.")
+  (if (== cross (au-none))
+    (return (au-none)))
+  (if (<= ratio-cross 0)
+    (return (au-none)))
+  (return (quot (* cross ratio-main) ratio-cross)))
+
+(defn ^:pub ^I32 au-specified [^I32 preferred-main]
+  (comment "`If the item's preferred main size is DEFINITE AND NOT")
+  (comment "AUTOMATIC, then the specified size suggestion is that size. It")
+  (comment "is otherwise undefined.`")
+  (comment "")
+  (comment "Both conditions are the caller's to answer, and both come out")
+  (comment "as `au-none` here: an automatic preferred size and an")
+  (comment "indefinite one are equally not a suggestion.")
+  (return preferred-main))
+
+(defn ^:pub ^I32 au-transferred [^I32 ratio-main ^I32 ratio-cross
+                                 ^I32 preferred-cross ^I32 min-cross
+                                 ^I32 max-cross]
+  (comment "`If the item has a preferred aspect ratio and its preferred")
+  (comment "cross size is DEFINITE, then the transferred size suggestion")
+  (comment "is that size (CLAMPED BY ITS MINIMUM AND MAXIMUM CROSS SIZES")
+  (comment "if they are definite), CONVERTED through the aspect ratio.`")
+  (comment "")
+  (comment "THE CLAMPING HAPPENS IN THE CROSS AXIS AND THE CONVERSION")
+  (comment "AFTER IT, which is the opposite way round from the content")
+  (comment "size suggestion below -- there the value is already in the")
+  (comment "main axis and the BOUNDS are what get converted. Two")
+  (comment "sentences, two orders, and doing either the other way gives a")
+  (comment "different number whenever the ratio is not one.")
+  (if (<= ratio-cross 0)
+    (return (au-none)))
+  (if (== preferred-cross (au-none))
+    (return (au-none)))
+  (let [^:mut ^I32 v preferred-cross]
+    (if (!= min-cross (au-none))
+      (if (< v min-cross)
+        (set v min-cross)))
+    (if (!= max-cross (au-none))
+      (if (> v max-cross)
+        (set v max-cross)))
+    (return (au-through v ratio-main ratio-cross))))
+
+(defn ^:pub ^I32 au-content [^I32 min-content ^I32 ratio-main
+                             ^I32 ratio-cross ^I32 min-cross ^I32 max-cross]
+  (comment "`The content size suggestion is the MIN-CONTENT SIZE IN THE")
+  (comment "MAIN AXIS, clamped, if it has a preferred aspect ratio, by any")
+  (comment "definite minimum and maximum cross sizes CONVERTED THROUGH THE")
+  (comment "ASPECT RATIO.`")
+  (comment "")
+  (comment "So the bounds are converted and the value is not -- see")
+  (comment "`au-transferred` for the other order. And this one is never")
+  (comment "undefined: an item always has a min-content size, which is why")
+  (comment "it is the suggestion the other two are compared against.")
+  (let [^:mut ^I32 v min-content]
+    (if (> ratio-cross 0)
+      (do (let [^I32 lo (au-through min-cross ratio-main ratio-cross)]
+            (if (!= lo (au-none))
+              (if (< v lo)
+                (set v lo))))
+          (let [^I32 hi (au-through max-cross ratio-main ratio-cross)]
+            (if (!= hi (au-none))
+              (if (> v hi)
+                (set v hi))))))
+    (return v)))
+
+(defn ^:pub ^I32 au-content-based [^I32 replaced ^I32 content ^I32 transferred
+                                   ^I32 specified]
+  (comment "The content-based minimum size: the smaller of the two")
+  (comment "suggestions for replaced content and the LARGER for")
+  (comment "non-replaced, capped by the specified suggestion where there")
+  (comment "is one.")
+  (comment "")
+  (comment "`(if one exists)` twice over, so a missing transferred")
+  (comment "suggestion leaves the content suggestion alone rather than")
+  (comment "comparing against nothing, and a missing specified suggestion")
+  (comment "caps nothing.")
+  (let [^:mut ^I32 v content]
+    (if (!= transferred (au-none))
+      (if (== replaced 1)
+        (if (< transferred v)
+          (set v transferred))
+        (if (> transferred v)
+          (set v transferred))))
+    (if (!= specified (au-none))
+      (if (> v specified)
+        (set v specified)))
+    (return v)))
+
+(defn ^:pub ^I32 au-minimum [^I32 scrollable ^I32 replaced ^I32 min-content
+                             ^I32 preferred-main ^I32 ratio-main
+                             ^I32 ratio-cross ^I32 preferred-cross
+                             ^I32 min-cross ^I32 max-cross ^I32 max-main]
+  (comment "The used value of an automatic minimum main size.")
+  (comment "")
+  (comment "Zero for a scroll container, and otherwise the content-based")
+  (comment "minimum size clamped by the maximum main size -- `in either")
+  (comment "case, the size is clamped by the maximum main size if it's")
+  (comment "definite`, which is the last sentence of §4.5 and applies to")
+  (comment "both branches above it.")
+  (if (== scrollable 1)
+    (return 0))
+  (let [^I32 content (au-content min-content ratio-main ratio-cross
+                                 min-cross max-cross)
+        ^I32 transferred (au-transferred ratio-main ratio-cross
+                                         preferred-cross min-cross max-cross)
+        ^I32 specified (au-specified preferred-main)
+        ^:mut ^I32 v (au-content-based replaced content transferred
+                                       specified)]
+    (if (!= max-main (au-none))
+      (if (> v max-main)
+        (set v max-main)))
+    ;; NO FLOOR AT ZERO, and a mutation is what settled that. Every size
+    ;; here is a USED CSS SIZE and so is not negative -- a min-content size,
+    ;; a preferred size, a minimum or a maximum -- and the ratio is a ratio
+    ;; of two lengths. So nothing below can produce a negative and a guard
+    ;; against one would be a line that never fires, defending a caller
+    ;; that cannot exist. §4.5 asks for no such clamp either; the only zero
+    ;; it names is the scroll container's, which is above.
+    (return v)))
+
+;; ------------------------------------------------------------- the probe
+
+(defn ^:pub ^I32 probe []
+  (comment "Through the identity gate: every shape of input the section")
+  (comment "distinguishes -- scrollable and not, replaced and not, with a")
+  (comment "ratio and without, and each of the four optional sizes present")
+  (comment "and absent -- so both rules, both clamping orders and the")
+  (comment "final cap are all in the fold.")
+  (let [^:mut ^I32 acc 2501
+        ^:mut ^I32 scrolls 0]
+    (while (<= scrolls 1)
+      (do (let [^:mut ^I32 replaced 0]
+            (while (<= replaced 1)
+              (do (let [^:mut ^I32 rc 0]
+                    (while (<= rc 3)
+                      (do (let [^:mut ^I32 pick 0]
+                            (while (<= pick 4)
+                              (do (let [^I32 sz (- (* pick 13) 1)]
+                                    (do (set acc
+                                             (+ (* acc 31)
+                                                (+ (au-minimum scrolls
+                                                               replaced 50 sz
+                                                               2 rc sz sz sz
+                                                               sz)
+                                                   2)))
+                                        (set acc
+                                             (+ (* acc 31)
+                                                (+ (au-minimum scrolls
+                                                               replaced 3 sz
+                                                               2 rc 30 sz sz
+                                                               sz)
+                                                   2)))
+                                        (set acc
+                                             (+ (* acc 31)
+                                                (+ (au-content 50 2 rc sz sz)
+                                                   2)))
+                                        (set acc
+                                             (+ (* acc 31)
+                                                (+ (au-transferred 2 rc sz sz
+                                                                   sz)
+                                                   2)))
+                                        (set acc
+                                             (+ (* acc 31)
+                                                (+ (au-through sz 2 rc) 2)))
+                                        (set acc
+                                             (+ (* acc 31)
+                                                (+ (au-content-based replaced
+                                                                     50 sz sz)
+                                                   2)))))
+                                  (set pick (+ pick 1)))))
+                          (set rc (+ rc 1)))))
+                  (set replaced (+ replaced 1)))))
+          (set scrolls (+ scrolls 1))))
+    (set acc (+ (* acc 31) (+ (au-none) 2)))
+    (set acc (+ (* acc 31) (+ (au-specified 40) 1)))
+    (set acc (+ (* acc 31) (+ (au-specified (au-none)) 2)))
+    (return acc)))

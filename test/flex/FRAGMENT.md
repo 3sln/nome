@@ -127,3 +127,91 @@ algorithm" that "still needs to be severely cross-checked with the
 That is a written decision against observed behaviour per SPEC §13.3, and it
 is not made here. What this module buys is that it is now the *only* thing
 left unmade in this area.
+
+---
+
+# A flex item's automatic minimum size
+
+css-flexbox-1 §4.5, `bb automin`. The keyword is the **initial value** of
+`min-width` and `min-height`, so this is what every flex item does unless an
+author says otherwise.
+
+## A scroll container is zero, and that is not an exception
+
+> …the used value of a main axis automatic minimum size on a flex item whose
+> computed `overflow` value is **non-scrollable** is its content-based
+> minimum size; for scroll containers the automatic minimum size is zero, as
+> usual.
+
+Something that scrolls has already been told what to do when it does not
+fit, so there is nothing for a minimum to protect.
+
+## Replaced and non-replaced content disagree about which suggestion to take
+
+> For **replaced** elements: use the **smaller** of the content size
+> suggestion and the transferred size suggestion (if one exists), capped by
+> the specified size suggestion (if one exists).
+
+> For **non-replaced** elements: use the **larger** of the content size
+> suggestion and the transferred size suggestion (if one exists), capped by
+> the specified size suggestion (if one exists).
+
+Smaller for one and larger for the other, and the reason is what the content
+can do when it is squeezed: **an image scales**, so the smaller suggestion is
+still a size it can be shown at; **a paragraph does not**, so the larger
+suggestion is the one that keeps its longest word on the line. An
+implementation that used one rule for both would either crush images or
+refuse to wrap text.
+
+The corpus has the pair both ways up, so the asymmetry cannot be mistaken for
+a coincidence of which number happened to be bigger.
+
+## Two clamps, in opposite orders
+
+> **transferred size suggestion**: …that size (**clamped** by its minimum and
+> maximum cross sizes if they are definite), **converted** through the aspect
+> ratio.
+
+> **content size suggestion**: the min-content size in the main axis,
+> **clamped** … by any definite minimum and maximum cross sizes **converted**
+> through the aspect ratio.
+
+The transferred suggestion is clamped in the **cross** axis and converted
+after. The content suggestion is already in the **main** axis, so it is the
+**bounds** that get converted. Two sentences, two orders, and doing either
+the other way round gives a different number whenever the ratio is not one —
+which the corpus shows: a preferred cross size of 30 under a maximum of 10
+through a 3:1 ratio is 30, where converting first would give 10.
+
+## The ratio arrives already oriented
+
+`ratio-main` to `ratio-cross`, so this module never asks which axis is which.
+A row container and a column container hand it over the other way up and
+everything below is the same arithmetic — which is how `nome.flexline` is
+written too.
+
+## Twelve mutations, and the twelfth deleted a line
+
+Eleven are caught, including both clamp-order traps. The twelfth removed a
+floor at zero and changed nothing — because **every size here is a used CSS
+size and so is not negative**: a min-content size, a preferred size, a
+minimum or a maximum, and a ratio of two lengths. Nothing below can produce a
+negative, so the guard was a line that never fires, defending a caller that
+cannot exist. §4.5 asks for no such clamp either; the only zero it names is
+the scroll container's.
+
+The line is gone. The gate still asserts the answer is never negative — it
+now holds by the contract rather than by a clamp, which is the stronger
+statement.
+
+## What the gate does beyond the corpus
+
+A second implementation transcribes §4.5's four definitions with an explicit
+"have I got one" beside each suggestion, where the module encodes "no
+suggestion" as a sentinel. Agreement means the sentinel is never being
+mistaken for a size, which is the failure that encoding invites.
+
+Then a sweep of 112,500 input shapes — scrollable and not, replaced and not,
+with a ratio and without, and each of the four optional sizes present and
+absent — checking that the answer is never negative, never exceeds a definite
+maximum main size, and is always zero for a scroll container.
