@@ -1,0 +1,293 @@
+;; P4.1a: resolving flexible lengths -- the heart of flex layout.
+;;
+;; css-flexbox-1 §9.7, vendored at `test/flex/css-flexbox-1.html`. One flex
+;; line's items share the space along the main axis, and this is the loop that
+;; decides how. Everything else in flexbox -- the lines, the cross axis, the
+;; alignment -- is arrangement; this is the arithmetic.
+;;
+;; IT IS A FREEZE LOOP AND NOT A DIVISION, and the reason is `min-width`. A
+;; naive proportional share can push an item below its minimum, so the
+;; algorithm distributes, clamps, and FREEZES the items whose clamping went
+;; the same way as the total violation -- then does it again with what is
+;; left. The specification notes that this freezes at least one item per pass,
+;; which is why it terminates.
+;;
+;; THE FACTORS ARE IN THOUSANDTHS. `flex-grow: 1` is 1000 here and
+;; `flex-grow: 0.5` is 500, because a flex factor is a CSS <number> -- a real
+;; one -- and this engine has no floats (SPEC §7: four languages agree on
+;; integer arithmetic and do not agree on floating point). The one place the
+;; specification compares a factor against a constant, `if the sum of the
+;; unfrozen flex items' flex factors is less than one`, is a comparison
+;; against 1000 here and reads the same.
+(ns nome.flexline
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.port :refer [cells-len cells-at cells-push cells-drop
+                               cells-set]]
+            [kin.lang :refer [defn return let set while if comment do
+                              + - * < > <= >= == != quot]]))
+
+;; An item row is SEVEN CELLS: the flex base size, the hypothetical main
+;; size, the grow and shrink factors in thousandths, the used min and max
+;; main sizes, and the EXTRA -- the margins, borders and padding on the main
+;; axis, which every sum in §9.7 counts and no distribution touches.
+
+(defn ^:pub ^I32 fx-count [^Cells items]
+  (return (quot (cells-len items) 7)))
+
+(defn ^:pub ^I32 fx-base [^Cells items ^I32 i]
+  (return (cells-at items (* i 7))))
+
+(defn ^:pub ^I32 fx-hypothetical [^Cells items ^I32 i]
+  (return (cells-at items (+ (* i 7) 1))))
+
+(defn ^:pub ^I32 fx-grow [^Cells items ^I32 i]
+  (return (cells-at items (+ (* i 7) 2))))
+
+(defn ^:pub ^I32 fx-shrink [^Cells items ^I32 i]
+  (return (cells-at items (+ (* i 7) 3))))
+
+(defn ^:pub ^I32 fx-min [^Cells items ^I32 i]
+  (return (cells-at items (+ (* i 7) 4))))
+
+(defn ^:pub ^I32 fx-max [^Cells items ^I32 i]
+  (return (cells-at items (+ (* i 7) 5))))
+
+(defn ^:pub ^I32 fx-extra [^Cells items ^I32 i]
+  (return (cells-at items (+ (* i 7) 6))))
+
+(defn ^:pub ^I32 fx-growing [^Cells items ^I32 inner]
+  (comment "§9.7 step 1: sum the OUTER hypothetical main sizes and compare")
+  (comment "with the container. Less means there is room to grow; anything")
+  (comment "else -- including exactly equal -- means shrink, and with no")
+  (comment "free space to share the two answers agree anyway.")
+  (let [^I32 n (fx-count items)
+        ^:mut ^I32 sum 0
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (set sum (+ sum (+ (fx-hypothetical items i) (fx-extra items i))))
+          (set i (+ i 1))))
+    (if (< sum inner)
+      (return 1))
+    (return 0)))
+
+(defn ^I32 fx-free-space [^Cells items ^Cells target ^Cells frozen
+                          ^I32 inner]
+  (comment "§9.7 steps 3 and 4's shared sum: the container less the outer")
+  (comment "size of every item, TARGET for the frozen ones and BASE for the")
+  (comment "rest. The two steps are one function because they are one")
+  (comment "sentence -- `calculate the remaining free space as for initial")
+  (comment "free space, above`.")
+  (let [^I32 n (fx-count items)
+        ^:mut ^I32 sum 0
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (if (== (cells-at frozen i) 1)
+            (set sum (+ sum (+ (cells-at target i) (fx-extra items i))))
+            (set sum (+ sum (+ (fx-base items i) (fx-extra items i)))))
+          (set i (+ i 1))))
+    (return (- inner sum))))
+
+(defn ^I32 fx-abs [^I32 v]
+  (if (< v 0)
+    (return (- 0 v)))
+  (return v))
+
+(defn ^I32 fx-factor [^Cells items ^I32 i ^I32 growing]
+  (if (== growing 1)
+    (return (fx-grow items i)))
+  (return (fx-shrink items i)))
+
+(defn ^I32 fx-distribute [^Cells items ^:mut ^Cells target ^Cells frozen
+                          ^I32 growing ^I32 remaining ^I32 factors]
+  (comment "§9.7 step 4c: the free space, shared among the unfrozen items.")
+  (comment "")
+  (comment "GROWING SHARES BY THE FACTOR AND SHRINKING BY THE FACTOR TIMES")
+  (comment "THE BASE SIZE -- the `scaled flex shrink factor`. That")
+  (comment "asymmetry is not decoration: shrinking a big item and a small")
+  (comment "one by the same proportion of their factors would take the same")
+  (comment "number of pixels from each, and the small one would vanish")
+  (comment "first. Scaling by the base size takes the same FRACTION from")
+  (comment "each instead.")
+  (comment "")
+  (comment "The division truncates toward zero, so the shares can total a")
+  (comment "unit or two less than the space. The specification does no")
+  (comment "arithmetic in integers and says nothing about it; determinism")
+  (comment "requires that it be said (SPEC §7).")
+  (let [^I32 n (fx-count items)
+        ^:mut ^I32 k 0]
+    (if (== growing 1)
+      (while (< k n)
+        (do (if (== (cells-at frozen k) 0)
+              (if (> factors 0)
+                (cells-set target k
+                           (+ (fx-base items k)
+                              (quot (* remaining (fx-grow items k))
+                                    factors)))))
+            (set k (+ k 1))))
+      (let [^:mut ^I32 scaled-total 0]
+        (while (< k n)
+          (do (if (== (cells-at frozen k) 0)
+                (set scaled-total (+ scaled-total
+                                     (* (fx-shrink items k)
+                                        (fx-base items k)))))
+              (set k (+ k 1))))
+        (set k 0)
+        (while (< k n)
+          (do (if (== (cells-at frozen k) 0)
+                (if (> scaled-total 0)
+                  (cells-set target k
+                             (- (fx-base items k)
+                                (quot (* (fx-abs remaining)
+                                         (* (fx-shrink items k)
+                                            (fx-base items k)))
+                                      scaled-total)))))
+              (set k (+ k 1)))))))
+  (return 0))
+
+(defn ^I32 fx-clamp [^Cells items ^:mut ^Cells target ^Cells frozen
+                     ^:mut ^Cells viol]
+  (comment "§9.7 step 4d: clamp every unfrozen target by its used min and")
+  (comment "max and floor it at zero, remembering by HOW MUCH -- a positive")
+  (comment "adjustment is a min violation and a negative one a max")
+  (comment "violation. The sum decides which items freeze, so the sign has")
+  (comment "to survive the pass that made it.")
+  (let [^I32 n (fx-count items)
+        ^:mut ^I32 total 0
+        ^:mut ^I32 k 0]
+    (cells-drop viol 0)
+    (while (< k n)
+      (do (cells-push viol 0)
+          (set k (+ k 1))))
+    (set k 0)
+    (while (< k n)
+      (do (if (== (cells-at frozen k) 0)
+            (let [^I32 was (cells-at target k)
+                  ^:mut ^I32 now (cells-at target k)]
+              (if (< now 0)
+                (set now 0))
+              (if (>= (fx-min items k) 0)
+                (if (< now (fx-min items k))
+                  (set now (fx-min items k))))
+              (if (>= (fx-max items k) 0)
+                (if (> now (fx-max items k))
+                  (set now (fx-max items k))))
+              (cells-set target k now)
+              (cells-set viol k (- now was))
+              (set total (+ total (- now was)))))
+          (set k (+ k 1))))
+    (return total)))
+
+(defn ^:pub ^I32 fx-resolve [^Cells items ^I32 inner ^:mut ^Cells target
+                             ^:mut ^Cells frozen ^:mut ^Cells viol]
+  (comment "The used main size of every item on the line, written into")
+  (comment "`target`. `frozen` and `viol` are scratch, and `frozen` comes")
+  (comment "back saying which items the loop froze -- of no use to a caller")
+  (comment "and of every use to a gate.")
+  (let [^I32 n (fx-count items)
+        ^I32 growing (fx-growing items inner)]
+    (cells-drop target 0)
+    (cells-drop frozen 0)
+    ;; step 2: every target starts at the flex base size, unfrozen
+    (let [^:mut ^I32 i 0]
+      (while (< i n)
+        (do (cells-push target (fx-base items i))
+            (cells-push frozen 0)
+            (set i (+ i 1)))))
+    ;; step 3: freeze the inflexible ones AT THEIR HYPOTHETICAL SIZE, which
+    ;; is not their base size -- an item whose base is already past its
+    ;; hypothetical size in the direction the line is going has nothing to
+    ;; contribute and is placed where it wanted to be
+    (let [^:mut ^I32 j 0]
+      (while (< j n)
+        (do (let [^I32 f (fx-factor items j growing)
+                  ^I32 base (fx-base items j)
+                  ^I32 hyp (fx-hypothetical items j)]
+              (if (== f 0)
+                (do (cells-set target j hyp)
+                    (cells-set frozen j 1))
+                (if (== growing 1)
+                  (if (> base hyp)
+                    (do (cells-set target j hyp)
+                        (cells-set frozen j 1)))
+                  (if (< base hyp)
+                    (do (cells-set target j hyp)
+                        (cells-set frozen j 1))))))
+            (set j (+ j 1)))))
+    (let [^I32 initial (fx-free-space items target frozen inner)
+          ^:mut ^I32 going 1]
+      (while (== going 1)
+        (do (let [^:mut ^I32 unfrozen 0
+                  ^:mut ^I32 factors 0
+                  ^:mut ^I32 c 0]
+              (while (< c n)
+                (do (if (== (cells-at frozen c) 0)
+                      (do (set unfrozen (+ unfrozen 1))
+                          (set factors (+ factors
+                                          (fx-factor items c growing)))))
+                    (set c (+ c 1))))
+              (if (== unfrozen 0)
+                (set going 0)
+                (let [^:mut ^I32 remaining (fx-free-space items target frozen
+                                                          inner)]
+                  ;; §9.7 step 4b: FACTORS UNDER ONE SHARE LESS THAN ALL OF
+                  ;; THE FREE SPACE, which is what stops a single
+                  ;; `flex-grow: 0.5` item from taking the lot
+                  (if (< factors 1000)
+                    (let [^I32 scaled (quot (* initial factors) 1000)]
+                      (if (< (fx-abs scaled) (fx-abs remaining))
+                        (set remaining scaled))))
+                  (if (!= remaining 0)
+                    (fx-distribute items target frozen growing remaining
+                                   factors))
+                  (let [^I32 total (fx-clamp items target frozen viol)
+                        ^:mut ^I32 k 0]
+                    ;; §9.7 step 4e: zero freezes everything, and otherwise
+                    ;; the items that violated the way the total did. THAT
+                    ;; FREEZES AT LEAST ONE ITEM, which is why the loop ends.
+                    (while (< k n)
+                      (do (if (== (cells-at frozen k) 0)
+                            (if (== total 0)
+                              (cells-set frozen k 1)
+                              (if (> total 0)
+                                (if (> (cells-at viol k) 0)
+                                  (cells-set frozen k 1))
+                                (if (< (cells-at viol k) 0)
+                                  (cells-set frozen k 1)))))
+                          (set k (+ k 1))))))))))))
+  (return 0))
+
+;; ------------------------------------------------------------- the probe
+
+(defn ^I32 fx-push [^:mut ^Cells items ^I32 base ^I32 hyp ^I32 grow
+                    ^I32 shrink ^I32 lo ^I32 hi ^I32 extra]
+  (cells-push items base) (cells-push items hyp)
+  (cells-push items grow) (cells-push items shrink)
+  (cells-push items lo) (cells-push items hi) (cells-push items extra)
+  (return 0))
+
+(defn ^:pub ^I32 probe [^:mut ^Cells items ^:mut ^Cells target
+                        ^:mut ^Cells frozen ^:mut ^Cells viol]
+  (comment "Through the identity gate: one line resolved at eleven")
+  (comment "container sizes, from far too small to far too large. The")
+  (comment "interesting ones are in the middle, where an item hits its max")
+  (comment "on one round and another hits its min on the next -- two rounds")
+  (comment "of freezing is where an arm could stop early and still look")
+  (comment "right at the extremes.")
+  (let [^:mut ^I32 acc 941
+        ^:mut ^I32 inner 200]
+    (while (<= inner 1200)
+      (do (cells-drop items 0)
+          (fx-push items 100 100 1000 1000 50 300 10)
+          (fx-push items 200 200 2000 500 -1 -1 20)
+          (fx-push items 150 150 0 0 -1 -1 0)
+          (fx-push items 300 300 500 3000 80 -1 5)
+          (fx-resolve items inner target frozen viol)
+          (set acc (+ (* acc 31) (+ (fx-growing items inner) 1)))
+          (let [^I32 n (fx-count items)
+                ^:mut ^I32 i 0]
+            (while (< i n)
+              (do (set acc (+ (* acc 31) (+ (cells-at target i) 1)))
+                  (set acc (+ (* acc 31) (+ (cells-at frozen i) 1)))
+                  (set i (+ i 1)))))
+          (set inner (+ inner 100))))
+    (return acc)))

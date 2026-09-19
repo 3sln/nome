@@ -1,0 +1,123 @@
+# The corpus for `bb flexline`. One flex line: a container's inner main size,
+# then its items, then the main size each ends up with.
+#
+#     # a name
+#     inner <the container's inner main size>
+#     item <base> <hypothetical> <grow> <shrink> <min> <max> <extra>
+#     -> <size> <size> ...
+#
+# THE FACTORS ARE IN THOUSANDTHS: `flex-grow: 1` is 1000 and `flex-grow: 0.5`
+# is 500. A flex factor is a CSS <number> and this engine has no floats.
+# `min` and `max` of -1 mean none. `extra` is the margins, borders and padding
+# on the main axis, which every sum counts and no distribution touches.
+
+# nothing flexible: the items are their hypothetical sizes and the line
+# overflows or underflows as it may
+inner 1000
+item 100 100 0 0 -1 -1 0
+item 200 200 0 0 -1 -1 0
+-> 100 200
+
+# ONE ITEM GROWS INTO ALL THE FREE SPACE
+inner 1000
+item 100 100 1000 1000 -1 -1 0
+-> 1000
+
+# two equal factors halve it
+inner 1000
+item 100 100 1000 1000 -1 -1 0
+item 100 100 1000 1000 -1 -1 0
+-> 500 500
+
+# and unequal factors split it in proportion: 800 of free space, one part to
+# three, so 200 and 600 on top of the bases
+inner 1000
+item 100 100 1000 1000 -1 -1 0
+item 100 100 3000 3000 -1 -1 0
+-> 300 700
+
+# A FACTOR UNDER ONE TAKES ONLY ITS SHARE AND LEAVES THE REST, which is
+# 9.7's step 4b: the free space is multiplied by the sum of the factors
+inner 1000
+item 100 100 500 1000 -1 -1 0
+-> 550
+
+# two halves make a whole, so they take all of it between them
+inner 1000
+item 100 100 500 1000 -1 -1 0
+item 100 100 500 1000 -1 -1 0
+-> 500 500
+
+# A MAX SIZE FREEZES THE ITEM AND THE REST SHARE WHAT IS LEFT. The first
+# would take 500 and is capped at 200; the loop then gives the other 800.
+inner 1000
+item 100 100 1000 1000 -1 200 0
+item 100 100 1000 1000 -1 -1 0
+-> 200 800
+
+# and a min size the same way when shrinking
+inner 300
+item 400 400 1000 1000 300 -1 0
+item 400 400 1000 1000 -1 -1 0
+-> 300 0
+
+# SHRINKING IS WEIGHTED BY THE BASE SIZE, which is the `scaled flex shrink
+# factor`: the same factor takes the same FRACTION from each item rather than
+# the same number of pixels, so a big item gives up more.
+inner 600
+item 200 200 1000 1000 -1 -1 0
+item 600 600 1000 1000 -1 -1 0
+-> 150 450
+
+# margins count against the space and are not shrunk
+inner 1000
+item 100 100 1000 1000 -1 -1 100
+item 100 100 1000 1000 -1 -1 100
+-> 400 400
+
+# an item whose base is past its hypothetical size in the direction of travel
+# is frozen where it wanted to be: 9.7's step 3
+inner 1000
+item 400 200 1000 1000 -1 -1 0
+item 100 100 1000 1000 -1 -1 0
+-> 200 800
+
+# TWO ROUNDS OF FREEZING. The first item hits its max, the second then hits
+# its own, and only the third is left to take what remains.
+inner 1200
+item 100 100 1000 1000 -1 150 0
+item 100 100 1000 1000 -1 250 0
+item 100 100 1000 1000 -1 -1 0
+-> 150 250 800
+
+# a zero factor does not move, whatever the free space
+inner 1000
+item 300 300 0 0 -1 -1 0
+item 100 100 1000 1000 -1 -1 0
+-> 300 700
+
+# shrinking below zero is floored at zero rather than going negative
+inner 10
+item 500 500 1000 1000 -1 -1 0
+item 500 500 0 0 -1 -1 0
+-> 0 500
+
+# AN INFLEXIBLE ITEM IS FROZEN AT ITS HYPOTHETICAL SIZE AND NOT ITS BASE.
+# The first item's base is 300 and its max clamps it to 150; with no flex
+# factor it contributes 150 to the sums, so the second item grows into 850
+# rather than 700.
+inner 1000
+item 300 150 0 0 -1 150 0
+item 100 100 1000 1000 -1 -1 0
+-> 150 850
+
+# A LINE WITH EXACTLY NO FREE SPACE SHRINKS -- `if the sum is less than the
+# flex container's inner main size, use the flex grow factor; otherwise, use
+# the flex shrink factor`, and 450 is not less than 450. The two answers
+# differ here because step 3 freezes different items in each direction: going
+# up it would freeze the clamped item and leave the other at its base, going
+# down it freezes neither and both shrink before the clamp bites.
+inner 450
+item 300 250 1000 1000 -1 250 0
+item 200 200 1000 1000 -1 -1 0
+-> 250 180

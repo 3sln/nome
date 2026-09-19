@@ -15,7 +15,7 @@
 set -e
 cd "$(dirname "$0")/../.."
 
-expected="6 21 6 88 2 99577 749 181914120 -1759767365 2027595992 2296 -152 5 1700000000 586868382 315 952767 328805632 147169987 1356364675 -707775976 366908691 1430472573 126833859 56408833 -1441332407 1692839837 2055899160 -1244435155 430385788 -1137427753 -261291881 -1102518436 -1983932296 1903891276 -2012493345 1579245735 -1854957361 1922336116 1045418829 -1854438600 2002578316 -1171882252 -114094404 411140527 1624994248 705157657 2172128 3422823 1018947 2880 67276608 -287844332 120108 -1960967737 333301 33 -215244400 -1635964844 1781385445 1909969964 901848528 -1248031100 -1801694630 -544673820 713 -588552269 -1896003696 -1365107933 265110570 425140819 -1120952211 1 1 37629 2320"
+expected="6 21 6 88 2 99577 749 181914120 -1759767365 2027595992 2296 -152 5 1700000000 586868382 315 952767 328805632 147169987 1356364675 -707775976 366908691 1430472573 126833859 56408833 -1441332407 1692839837 2055899160 -1244435155 430385788 -1137427753 -261291881 -1102518436 -1983932296 1903891276 681149631 -2012493345 1579245735 -1854957361 1922336116 1045418829 -1854438600 2002578316 -1171882252 -114094404 411140527 1624994248 705157657 2172128 3422823 1018947 2880 67276608 -287844332 120108 -1960967737 333301 33 -215244400 -1635964844 1781385445 1909969964 901848528 -1248031100 -1801694630 -544673820 713 -588552269 -1896003696 -1365107933 265110570 425140819 -1120952211 1 1 37629 2320"
 work=$(mktemp -d "${TMPDIR:-/tmp}/nome-check.XXXXXX")
 # THE FONT IS AN ARGUMENT, not a path each language guesses at. Every target
 # runs from its own directory under $work, so a relative path would mean four
@@ -142,6 +142,7 @@ cp host/rust/src/port.rs "$work/rust/port.rs"
   echo "pub mod counterstyle;"
   echo "pub mod counters;"
   echo "pub mod settle;"
+  echo "pub mod flexline;"
   echo "pub mod hyphtable;"
   echo "pub mod lbtable;"
   echo "pub mod normalize;"
@@ -237,7 +238,7 @@ const DATAURL: &[u8] = b"data:image/png ; CHARSET=x ;base64,iVBORw0KGgoAAAANSUhE
 const SHEET: &[u8] = b"@import url(a.css);#x .y, a > b{color:red;margin:0 !important;color:not-a-colour;frobnicate:1;--k:anything}@media print{p{font-size:12pt;.k{color:blue;width:red}}}@font-face{font-family:F;src:url(f.woff)}";
 const MATH: &[u8] = b"calc(round(up, mod(-18px, 7px), 3px) + abs(sign(-3)) * clamp(1em, 2.54cm / 3 + 10%, 90px))";
 const PARSE: &[u8] = b"<!DOCTYPE html><p id=a>x<b>y</p>z<li>1<li>2<br>&amp;<!--c-->";
-use nome::{annot, boxtree, wm, lu, geom, cspace, fragment, ortho, strut, logical, adjoin, sizing, blocklayout, graphemes, words, bidi, script, linebreak, lines, linebox, hyphen, floats, breaks, pagebox, counterstyle, counters, settle, normalize, shape, bundle, display, bytes, cascade, cells, cmap, urange, url, dataurl, csstokens, cssvalues, custom, docurl, dom, computed, expand, flat, fontctx, fontface, layers, media, metrics, propname, registry, selectors, sheet, shorthand, slots, supports, tree, values, fixpoint, pagespike, gsub, hello, ir, stamp, tokens, tracks};
+use nome::{annot, boxtree, wm, lu, geom, cspace, fragment, ortho, strut, logical, adjoin, sizing, blocklayout, graphemes, words, bidi, script, linebreak, lines, linebox, hyphen, floats, breaks, pagebox, counterstyle, counters, settle, flexline, normalize, shape, bundle, display, bytes, cascade, cells, cmap, urange, url, dataurl, csstokens, cssvalues, custom, docurl, dom, computed, expand, flat, fontctx, fontface, layers, media, metrics, propname, registry, selectors, sheet, shorthand, slots, supports, tree, values, fixpoint, pagespike, gsub, hello, ir, stamp, tokens, tracks};
 fn main() {
     let font = std::fs::read(std::env::args().nth(1).unwrap()).unwrap();
     let mut cs = port::Cells::new();
@@ -259,7 +260,7 @@ fn main() {
         tree::build(SLOTS, &mut sn, &mut sa, &mut stx, &mut k1, &mut k2,
                     &mut k3, &mut k4);
     }
-    println!("{} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {}",
+    println!("{} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {}",
              hello::gcd(12, 18), hello::gcd(42, 63),
              hello::label_bytes(), pagespike::paginate(100), fixpoint::settle(100),
              bytes::probe(&[0x00, 0x01, 0x80, 0xFF, 0x12, 0x34, 0xFF, 0xFE]),
@@ -314,6 +315,8 @@ fn main() {
              counters::probe(&mut port::Cells::new(), &mut port::Cells::new(),
                             &mut port::Cells::new()),
              settle::probe(&mut port::Cells::new(), &mut port::Cells::new()),
+             flexline::probe(&mut port::Cells::new(), &mut port::Cells::new(),
+                             &mut port::Cells::new(), &mut port::Cells::new()),
              counterstyle::probe(&mut port::Cells::new(),
                                  &mut port::Cells::new(),
                                  &mut port::Cells::new(),
@@ -648,7 +651,7 @@ cp gen/go/lu/lu.go "$work/go/lu/lu.go"
 cp gen/go/geom/geom.go "$work/go/geom/geom.go"
 mkdir -p "$work/go/cspace"
 cp gen/go/cspace/cspace.go "$work/go/cspace/cspace.go"
-for m in bidi bctable bptable script sctable linebreak lbtable lines linebox hyphen hyphtable floats breaks pagebox counterstyle counters settle normalize nztable shape igtable jntable; do
+for m in bidi bctable bptable script sctable linebreak lbtable lines linebox hyphen hyphtable floats breaks pagebox counterstyle counters settle flexline normalize nztable shape igtable jntable; do
   mkdir -p "$work/go/$m"
   cp "gen/go/$m/$m.go" "$work/go/$m/$m.go"
 done
@@ -762,6 +765,7 @@ import (
 	"nome/linebreak"
 	"nome/breaks"
 	"nome/counters"
+	"nome/flexline"
 	"nome/settle"
 	"nome/counterstyle"
 	"nome/pagebox"
@@ -1116,6 +1120,8 @@ func main() {
 		breaks.Probe(),
 		counters.Probe(port.NewCells(), port.NewCells(), port.NewCells()),
 		settle.Probe(port.NewCells(), port.NewCells()),
+		flexline.Probe(port.NewCells(), port.NewCells(), port.NewCells(),
+			port.NewCells()),
 		counterstyle.Probe(port.NewCells(), port.NewCells(), port.NewCells(),
 			port.NewCells()),
 		pagebox.Probe(port.NewCells(), port.NewCells(), port.NewCells()),
@@ -1193,7 +1199,7 @@ JDK="${NOME_JDK:-/opt/homebrew/opt/openjdk}"
 [ -x "$JDK/bin/javac" ] || JDK=$(/usr/libexec/java_home 2>/dev/null || true)
 if [ -x "$JDK/bin/javac" ]; then
   mkdir -p "$work/java/nome"
-  cp gen/java/nome/Flat.java gen/java/nome/Slots.java gen/java/nome/Supports.java gen/java/nome/Grammar.java gen/java/nome/Values.java gen/java/nome/Props.java gen/java/nome/Propname.java gen/java/nome/Media.java gen/java/nome/Mediafeatures.java gen/java/nome/Cssparse.java gen/java/nome/Sheet.java gen/java/nome/Cssvalues.java gen/java/nome/Colornames.java gen/java/nome/Annot.java gen/java/nome/Cascade.java gen/java/nome/Layers.java gen/java/nome/Computed.java gen/java/nome/Shorthand.java gen/java/nome/Custom.java gen/java/nome/Conds.java gen/java/nome/Docurl.java gen/java/nome/Metrics.java gen/java/nome/Fontctx.java gen/java/nome/Fontface.java gen/java/nome/Urange.java gen/java/nome/Bundle.java gen/java/nome/Display.java gen/java/nome/Boxtree.java gen/java/nome/Lu.java gen/java/nome/Geom.java gen/java/nome/Ortho.java gen/java/nome/Strut.java gen/java/nome/Logical.java gen/java/nome/Adjoin.java gen/java/nome/Sizing.java gen/java/nome/Blocklayout.java gen/java/nome/Graphemes.java gen/java/nome/Gbtable.java gen/java/nome/Words.java gen/java/nome/Wbtable.java gen/java/nome/Bidi.java gen/java/nome/Bctable.java gen/java/nome/Bptable.java gen/java/nome/Script.java gen/java/nome/Sctable.java gen/java/nome/Linebreak.java gen/java/nome/Lbtable.java gen/java/nome/Lines.java gen/java/nome/Linebox.java gen/java/nome/Hyphen.java gen/java/nome/Hyphtable.java gen/java/nome/Floats.java gen/java/nome/Breaks.java gen/java/nome/Pagebox.java gen/java/nome/Counterstyle.java gen/java/nome/Counters.java gen/java/nome/Settle.java gen/java/nome/Normalize.java gen/java/nome/Nztable.java gen/java/nome/Shape.java gen/java/nome/Igtable.java gen/java/nome/Jntable.java gen/java/nome/Logicaltable.java gen/java/nome/Cspace.java gen/java/nome/Fragment.java gen/java/nome/Wm.java gen/java/nome/Wmtable.java gen/java/nome/Expand.java gen/java/nome/Registry.java gen/java/nome/Selectors.java gen/java/nome/Csstokens.java gen/java/nome/Tags.java gen/java/nome/Tree.java gen/java/nome/Dom.java gen/java/nome/Cells.java gen/java/nome/Entities.java gen/java/nome/Hello.java gen/java/nome/Pagespike.java gen/java/nome/Fixpoint.java gen/java/nome/Bytes.java gen/java/nome/Limits.java gen/java/nome/Cmap.java gen/java/nome/Url.java gen/java/nome/Base64.java gen/java/nome/Mime.java gen/java/nome/Dataurl.java gen/java/nome/Gsub.java gen/java/nome/Gpos.java gen/java/nome/Ir.java gen/java/nome/Tracks.java gen/java/nome/Stamp.java gen/java/nome/Tokens.java host/java/nome/Port.java "$work/java/nome/"
+  cp gen/java/nome/Flat.java gen/java/nome/Slots.java gen/java/nome/Supports.java gen/java/nome/Grammar.java gen/java/nome/Values.java gen/java/nome/Props.java gen/java/nome/Propname.java gen/java/nome/Media.java gen/java/nome/Mediafeatures.java gen/java/nome/Cssparse.java gen/java/nome/Sheet.java gen/java/nome/Cssvalues.java gen/java/nome/Colornames.java gen/java/nome/Annot.java gen/java/nome/Cascade.java gen/java/nome/Layers.java gen/java/nome/Computed.java gen/java/nome/Shorthand.java gen/java/nome/Custom.java gen/java/nome/Conds.java gen/java/nome/Docurl.java gen/java/nome/Metrics.java gen/java/nome/Fontctx.java gen/java/nome/Fontface.java gen/java/nome/Urange.java gen/java/nome/Bundle.java gen/java/nome/Display.java gen/java/nome/Boxtree.java gen/java/nome/Lu.java gen/java/nome/Geom.java gen/java/nome/Ortho.java gen/java/nome/Strut.java gen/java/nome/Logical.java gen/java/nome/Adjoin.java gen/java/nome/Sizing.java gen/java/nome/Blocklayout.java gen/java/nome/Graphemes.java gen/java/nome/Gbtable.java gen/java/nome/Words.java gen/java/nome/Wbtable.java gen/java/nome/Bidi.java gen/java/nome/Bctable.java gen/java/nome/Bptable.java gen/java/nome/Script.java gen/java/nome/Sctable.java gen/java/nome/Linebreak.java gen/java/nome/Lbtable.java gen/java/nome/Lines.java gen/java/nome/Linebox.java gen/java/nome/Hyphen.java gen/java/nome/Hyphtable.java gen/java/nome/Floats.java gen/java/nome/Breaks.java gen/java/nome/Pagebox.java gen/java/nome/Counterstyle.java gen/java/nome/Counters.java gen/java/nome/Settle.java gen/java/nome/Flexline.java gen/java/nome/Normalize.java gen/java/nome/Nztable.java gen/java/nome/Shape.java gen/java/nome/Igtable.java gen/java/nome/Jntable.java gen/java/nome/Logicaltable.java gen/java/nome/Cspace.java gen/java/nome/Fragment.java gen/java/nome/Wm.java gen/java/nome/Wmtable.java gen/java/nome/Expand.java gen/java/nome/Registry.java gen/java/nome/Selectors.java gen/java/nome/Csstokens.java gen/java/nome/Tags.java gen/java/nome/Tree.java gen/java/nome/Dom.java gen/java/nome/Cells.java gen/java/nome/Entities.java gen/java/nome/Hello.java gen/java/nome/Pagespike.java gen/java/nome/Fixpoint.java gen/java/nome/Bytes.java gen/java/nome/Limits.java gen/java/nome/Cmap.java gen/java/nome/Url.java gen/java/nome/Base64.java gen/java/nome/Mime.java gen/java/nome/Dataurl.java gen/java/nome/Gsub.java gen/java/nome/Gpos.java gen/java/nome/Ir.java gen/java/nome/Tracks.java gen/java/nome/Stamp.java gen/java/nome/Tokens.java host/java/nome/Port.java "$work/java/nome/"
   cat > "$work/java/Main.java" <<'MAIN'
 public class Main {
     static final String DISP = "inline flow-root list-item";
@@ -1546,6 +1552,9 @@ public class Main {
                                nome.Port.newCells(), nome.Port.newCells())
                            + " " + nome.Settle.probe(nome.Port.newCells(),
                                nome.Port.newCells())
+                           + " " + nome.Flexline.probe(nome.Port.newCells(),
+                               nome.Port.newCells(), nome.Port.newCells(),
+                               nome.Port.newCells())
                            + " " + nome.Counterstyle.probe(nome.Port.newCells(),
                                nome.Port.newCells(), nome.Port.newCells(),
                                nome.Port.newCells())
@@ -1649,7 +1658,7 @@ fi
 # --- C# ---------------------------------------------------------------------
 if command -v dotnet > /dev/null 2>&1; then
   mkdir -p "$work/cs"
-  cp gen/csharp/Nome/Flat.cs gen/csharp/Nome/Slots.cs gen/csharp/Nome/Supports.cs gen/csharp/Nome/Grammar.cs gen/csharp/Nome/Values.cs gen/csharp/Nome/Props.cs gen/csharp/Nome/Propname.cs gen/csharp/Nome/Media.cs gen/csharp/Nome/Mediafeatures.cs gen/csharp/Nome/Cssparse.cs gen/csharp/Nome/Sheet.cs gen/csharp/Nome/Cssvalues.cs gen/csharp/Nome/Colornames.cs gen/csharp/Nome/Annot.cs gen/csharp/Nome/Cascade.cs gen/csharp/Nome/Layers.cs gen/csharp/Nome/Computed.cs gen/csharp/Nome/Shorthand.cs gen/csharp/Nome/Custom.cs gen/csharp/Nome/Conds.cs gen/csharp/Nome/Docurl.cs gen/csharp/Nome/Metrics.cs gen/csharp/Nome/Fontctx.cs gen/csharp/Nome/Fontface.cs gen/csharp/Nome/Urange.cs gen/csharp/Nome/Bundle.cs gen/csharp/Nome/Display.cs gen/csharp/Nome/Boxtree.cs gen/csharp/Nome/Lu.cs gen/csharp/Nome/Geom.cs gen/csharp/Nome/Ortho.cs gen/csharp/Nome/Strut.cs gen/csharp/Nome/Logical.cs gen/csharp/Nome/Adjoin.cs gen/csharp/Nome/Sizing.cs gen/csharp/Nome/Blocklayout.cs gen/csharp/Nome/Graphemes.cs gen/csharp/Nome/Gbtable.cs gen/csharp/Nome/Words.cs gen/csharp/Nome/Wbtable.cs gen/csharp/Nome/Bidi.cs gen/csharp/Nome/Bctable.cs gen/csharp/Nome/Bptable.cs gen/csharp/Nome/Script.cs gen/csharp/Nome/Sctable.cs gen/csharp/Nome/Linebreak.cs gen/csharp/Nome/Lbtable.cs gen/csharp/Nome/Lines.cs gen/csharp/Nome/Linebox.cs gen/csharp/Nome/Hyphen.cs gen/csharp/Nome/Hyphtable.cs gen/csharp/Nome/Floats.cs gen/csharp/Nome/Breaks.cs gen/csharp/Nome/Pagebox.cs gen/csharp/Nome/Counterstyle.cs gen/csharp/Nome/Counters.cs gen/csharp/Nome/Settle.cs gen/csharp/Nome/Normalize.cs gen/csharp/Nome/Nztable.cs gen/csharp/Nome/Shape.cs gen/csharp/Nome/Igtable.cs gen/csharp/Nome/Jntable.cs gen/csharp/Nome/Logicaltable.cs gen/csharp/Nome/Cspace.cs gen/csharp/Nome/Fragment.cs gen/csharp/Nome/Wm.cs gen/csharp/Nome/Wmtable.cs gen/csharp/Nome/Expand.cs gen/csharp/Nome/Registry.cs gen/csharp/Nome/Selectors.cs gen/csharp/Nome/Csstokens.cs gen/csharp/Nome/Tags.cs gen/csharp/Nome/Tree.cs gen/csharp/Nome/Dom.cs gen/csharp/Nome/Cells.cs gen/csharp/Nome/Entities.cs gen/csharp/Nome/Hello.cs gen/csharp/Nome/Pagespike.cs gen/csharp/Nome/Fixpoint.cs gen/csharp/Nome/Bytes.cs gen/csharp/Nome/Limits.cs gen/csharp/Nome/Cmap.cs gen/csharp/Nome/Url.cs gen/csharp/Nome/Base64.cs gen/csharp/Nome/Mime.cs gen/csharp/Nome/Dataurl.cs gen/csharp/Nome/Gsub.cs gen/csharp/Nome/Gpos.cs gen/csharp/Nome/Ir.cs gen/csharp/Nome/Tracks.cs gen/csharp/Nome/Stamp.cs gen/csharp/Nome/Tokens.cs host/csharp/Nome/Port.cs "$work/cs/"
+  cp gen/csharp/Nome/Flat.cs gen/csharp/Nome/Slots.cs gen/csharp/Nome/Supports.cs gen/csharp/Nome/Grammar.cs gen/csharp/Nome/Values.cs gen/csharp/Nome/Props.cs gen/csharp/Nome/Propname.cs gen/csharp/Nome/Media.cs gen/csharp/Nome/Mediafeatures.cs gen/csharp/Nome/Cssparse.cs gen/csharp/Nome/Sheet.cs gen/csharp/Nome/Cssvalues.cs gen/csharp/Nome/Colornames.cs gen/csharp/Nome/Annot.cs gen/csharp/Nome/Cascade.cs gen/csharp/Nome/Layers.cs gen/csharp/Nome/Computed.cs gen/csharp/Nome/Shorthand.cs gen/csharp/Nome/Custom.cs gen/csharp/Nome/Conds.cs gen/csharp/Nome/Docurl.cs gen/csharp/Nome/Metrics.cs gen/csharp/Nome/Fontctx.cs gen/csharp/Nome/Fontface.cs gen/csharp/Nome/Urange.cs gen/csharp/Nome/Bundle.cs gen/csharp/Nome/Display.cs gen/csharp/Nome/Boxtree.cs gen/csharp/Nome/Lu.cs gen/csharp/Nome/Geom.cs gen/csharp/Nome/Ortho.cs gen/csharp/Nome/Strut.cs gen/csharp/Nome/Logical.cs gen/csharp/Nome/Adjoin.cs gen/csharp/Nome/Sizing.cs gen/csharp/Nome/Blocklayout.cs gen/csharp/Nome/Graphemes.cs gen/csharp/Nome/Gbtable.cs gen/csharp/Nome/Words.cs gen/csharp/Nome/Wbtable.cs gen/csharp/Nome/Bidi.cs gen/csharp/Nome/Bctable.cs gen/csharp/Nome/Bptable.cs gen/csharp/Nome/Script.cs gen/csharp/Nome/Sctable.cs gen/csharp/Nome/Linebreak.cs gen/csharp/Nome/Lbtable.cs gen/csharp/Nome/Lines.cs gen/csharp/Nome/Linebox.cs gen/csharp/Nome/Hyphen.cs gen/csharp/Nome/Hyphtable.cs gen/csharp/Nome/Floats.cs gen/csharp/Nome/Breaks.cs gen/csharp/Nome/Pagebox.cs gen/csharp/Nome/Counterstyle.cs gen/csharp/Nome/Counters.cs gen/csharp/Nome/Settle.cs gen/csharp/Nome/Flexline.cs gen/csharp/Nome/Normalize.cs gen/csharp/Nome/Nztable.cs gen/csharp/Nome/Shape.cs gen/csharp/Nome/Igtable.cs gen/csharp/Nome/Jntable.cs gen/csharp/Nome/Logicaltable.cs gen/csharp/Nome/Cspace.cs gen/csharp/Nome/Fragment.cs gen/csharp/Nome/Wm.cs gen/csharp/Nome/Wmtable.cs gen/csharp/Nome/Expand.cs gen/csharp/Nome/Registry.cs gen/csharp/Nome/Selectors.cs gen/csharp/Nome/Csstokens.cs gen/csharp/Nome/Tags.cs gen/csharp/Nome/Tree.cs gen/csharp/Nome/Dom.cs gen/csharp/Nome/Cells.cs gen/csharp/Nome/Entities.cs gen/csharp/Nome/Hello.cs gen/csharp/Nome/Pagespike.cs gen/csharp/Nome/Fixpoint.cs gen/csharp/Nome/Bytes.cs gen/csharp/Nome/Limits.cs gen/csharp/Nome/Cmap.cs gen/csharp/Nome/Url.cs gen/csharp/Nome/Base64.cs gen/csharp/Nome/Mime.cs gen/csharp/Nome/Dataurl.cs gen/csharp/Nome/Gsub.cs gen/csharp/Nome/Gpos.cs gen/csharp/Nome/Ir.cs gen/csharp/Nome/Tracks.cs gen/csharp/Nome/Stamp.cs gen/csharp/Nome/Tokens.cs host/csharp/Nome/Port.cs "$work/cs/"
   cat > "$work/cs/Program.cs" <<'MAIN'
 const string SheetSrc = "@import url(a.css);#x .y, a > b{color:red;margin:0 !important;color:not-a-colour;frobnicate:1;--k:anything}@media print{p{font-size:12pt;.k{color:blue;width:red}}}@font-face{font-family:F;src:url(f.woff)}";
 byte[] font = System.IO.File.ReadAllBytes(args[0]);
@@ -1708,6 +1717,9 @@ System.Console.WriteLine(nome.Hello.Gcd(12, 18) + " " + nome.Hello.Gcd(42, 63)
                          + " " + nome.Counters.Probe(nome.Port.NewCells(),
                              nome.Port.NewCells(), nome.Port.NewCells())
                          + " " + nome.Settle.Probe(nome.Port.NewCells(),
+                             nome.Port.NewCells())
+                         + " " + nome.Flexline.Probe(nome.Port.NewCells(),
+                             nome.Port.NewCells(), nome.Port.NewCells(),
                              nome.Port.NewCells())
                          + " " + nome.Counterstyle.Probe(nome.Port.NewCells(),
                              nome.Port.NewCells(), nome.Port.NewCells(),

@@ -95,6 +95,8 @@
             :task (apply shell "kin/scripts/counters" (concat *command-line-args* ["" ""]))}
   settle {:doc "Does nome settle a fixpoint and break an oscillation the way it says?"
           :task (apply shell "kin/scripts/settle" (concat *command-line-args* ["" ""]))}
+  flexline {:doc "Does nome resolve flexible lengths the way css-flexbox-1 says?"
+            :task (apply shell "kin/scripts/flexline" (concat *command-line-args* ["" ""]))}
   script {:doc "Does nome cut text into script runs the way Blink does?"
           :task (apply shell "kin/scripts/script" (concat *command-line-args* ["" ""]))}
   identity {:doc "Do Rust and Go produce byte-identical Documents?"
