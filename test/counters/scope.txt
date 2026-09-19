@@ -1,0 +1,102 @@
+# The corpus for `bb counters`. A document in TREE ORDER, one element a line,
+# with its depth given by indentation and its counter properties after it.
+#
+#     <indent><name> [reset=N] [inc=N] [set=N] [nobox] [-> value depth]
+#
+# `-> value depth` is what `counter()` answers at that element and how many
+# counters of the name are in scope there, which is what `counters()` would
+# join. An element with no `->` is not checked, which keeps the structural
+# ones quiet.
+#
+# One counter name throughout: a document with three names is three runs of
+# the algorithm, which is why the module takes no names at all.
+
+# THE SPECIFICATION'S OWN EXAMPLE, from css-lists-3 4.3: nested ordered lists
+# numbering their items, with the values it writes out beside each element.
+ol reset=0 -> 0 1
+  li inc=1 -> 1 1
+  li inc=1 -> 2 1
+    ol reset=0 -> 0 2
+      li inc=1 -> 1 2
+      li inc=1 -> 2 2
+      li inc=1 -> 3 2
+        ol reset=0 -> 0 3
+          li inc=1 -> 1 3
+      li inc=1 -> 4 2
+        ol reset=0 -> 0 3
+          li inc=1 -> 1 3
+      li inc=1 -> 5 2
+  li inc=1 -> 3 1
+  li inc=1 -> 4 1
+
+# AND THE SECOND EXAMPLE, which is the one that catches a reader who thinks a
+# counter is inherited from its parent alone. #baz takes its counter from its
+# preceding sibling #foo, but its VALUE from #bar -- the element immediately
+# before it in tree order, three levels down and not an ancestor at all.
+ul reset=0 -> 0 1
+  li inc=1 -> 1 1
+    div inc=1 -> 2 1
+  li -> 2 1
+
+# A COUNTER FROM AN ANCESTOR IS NESTED INSIDE, never replaced: the h1 resets
+# a counter its parent already has, so the h1 has TWO in scope and
+# `counters()` would join both.
+#
+# AND A PRECEDING SIBLING'S COUNTER IS NOT INHERITED WHEN THE PARENT HAS ONE
+# OF THE SAME NAME. This is where css-lists-3's algorithm and CSS 2.1's scope
+# prose part company: the prose says a counter's scope includes the element's
+# FOLLOWING SIBLINGS, which would put the h1's counter in scope for the p
+# after it; the algorithm inherits the parent's set first and then appends a
+# sibling's counter only `if element counters does not already contain a
+# counter with the same name` -- and it does. So the p sees the body's
+# counter at the body's value, and the h1's 9 is invisible to it. See D316.
+body reset=0 -> 0 1
+  h1 reset=5 -> 5 2
+  h1 reset=9 -> 9 2
+  p -> 0 1
+  div
+    p reset=3 -> 3 2
+    p -> 0 1
+
+# AND WHERE THE PARENT HAS NO COUNTER OF THE NAME, the preceding sibling's IS
+# inherited -- which is the half of the scope rule the algorithm keeps, and
+# the half that makes a later sibling's reset OBSCURE an earlier one.
+div
+  p reset=5 -> 5 1
+  p -> 5 1
+  p reset=9 -> 9 1
+  p -> 9 1
+
+# AN ELEMENT THAT GENERATES NO BOX CANNOT TOUCH A COUNTER, which is 4.5, and
+# the counter carries on across it as though it were not there.
+ol reset=0 -> 0 1
+  li inc=1 -> 1 1
+  li inc=1 nobox -> 1 1
+  li inc=1 -> 2 1
+
+# INCREMENTING A COUNTER THAT IS NOT THERE INSTANTIATES IT AT ZERO FIRST, so
+# the first item of a list with no reset still reads 1.
+div
+  p inc=1 -> 1 1
+  p inc=1 -> 2 1
+
+# counter-set instantiates it too, and assigns rather than adds
+div
+  p set=7 -> 7 1
+  p inc=1 -> 8 1
+
+# a reset with a value other than zero, and a negative increment
+ol reset=10 -> 10 1
+  li inc=-3 -> 7 1
+  li inc=-3 -> 4 1
+
+# A DEEP TREE WHERE THE VALUE COMES FROM A COUSIN: the second branch's first
+# element takes the value the first branch left, which is the whole point of
+# taking values from tree order rather than from the parent.
+section reset=0 -> 0 1
+  div
+    p inc=1 -> 1 1
+    p inc=1 -> 2 1
+  div
+    p inc=1 -> 3 1
+    p inc=1 -> 4 1

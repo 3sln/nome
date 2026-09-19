@@ -1,0 +1,249 @@
+;; P3.17b: the counters themselves -- which counter a `counter()` means.
+;;
+;; css-lists-3 §4.4, vendored at `test/counters/css-lists-3.html`. CSS 2.1
+;; stated this as prose about SCOPE -- "starts at the first element that
+;; instantiates it and includes the element's descendants and its following
+;; siblings" -- and css-lists-3 restates it as an ALGORITHM over a per-element
+;; set, which is both easier to implement and easier to be sure about. This is
+;; the algorithm, not the prose.
+;;
+;; EVERY ELEMENT HAS ITS OWN SET OF COUNTERS, inherited three ways: from its
+;; parent, from its preceding sibling (for names the parent does not have),
+;; and -- for the VALUES alone -- from whatever came immediately before it in
+;; tree order. That third one is the surprise, and it is what lets a single
+;; counter run through a document without the author minding the nesting: an
+;; element takes its counter from its parent but its counter's VALUE from the
+;; element before it, which may be a cousin three levels down.
+;;
+;; ONE NAME AT A TIME. A counters set is a list of (creator, value) pairs for
+;; one name; a document with three counter names is three runs of this. That
+;; keeps the arena flat, and it is why `same name` never appears below -- it
+;; is true by construction.
+(ns nome.counters
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.port :refer [cells-len cells-at cells-push cells-drop
+                               cells-set]]
+            [kin.lang :refer [defn return let set while if comment do
+                              + - * < > <= >= == != quot]]))
+
+;; An element row is NINE CELLS: its parent and its preceding sibling (-1 for
+;; none), whether it generates a box, and the three counter properties as a
+;; flag and a value each. §4.5: an element that generates no box `cannot set,
+;; reset, or increment a counter -- the counter properties are still valid on
+;; such an element, but they must have no effect`.
+
+(defn ^:pub ^I32 ct-stride [] (return 9))
+
+(defn ^:pub ^I32 ct-count [^Cells tree]
+  (return (quot (cells-len tree) 9)))
+
+(defn ^:pub ^I32 ct-parent [^Cells tree ^I32 e]
+  (return (cells-at tree (* e 9))))
+
+(defn ^:pub ^I32 ct-prev-sibling [^Cells tree ^I32 e]
+  (return (cells-at tree (+ (* e 9) 1))))
+
+(defn ^:pub ^I32 ct-boxed [^Cells tree ^I32 e]
+  (return (cells-at tree (+ (* e 9) 2))))
+
+(defn ^:pub ^I32 ct-has-reset [^Cells tree ^I32 e]
+  (return (cells-at tree (+ (* e 9) 3))))
+
+(defn ^:pub ^I32 ct-reset [^Cells tree ^I32 e]
+  (return (cells-at tree (+ (* e 9) 4))))
+
+(defn ^:pub ^I32 ct-has-increment [^Cells tree ^I32 e]
+  (return (cells-at tree (+ (* e 9) 5))))
+
+(defn ^:pub ^I32 ct-increment [^Cells tree ^I32 e]
+  (return (cells-at tree (+ (* e 9) 6))))
+
+(defn ^:pub ^I32 ct-has-set [^Cells tree ^I32 e]
+  (return (cells-at tree (+ (* e 9) 7))))
+
+(defn ^:pub ^I32 ct-set-to [^Cells tree ^I32 e]
+  (return (cells-at tree (+ (* e 9) 8))))
+
+;; The answer: `index` holds (start, count) per element into `sets`, which
+;; holds (creator, value) pairs. The set is ordered OUTERMOST FIRST, which is
+;; the order `counters()` joins them in.
+
+(defn ^:pub ^I32 ct-depth [^Cells index ^I32 e]
+  (comment "How many counters of the name are in scope at this element --")
+  (comment "the length of what `counters()` would join.")
+  (return (cells-at index (+ (* e 2) 1))))
+
+(defn ^:pub ^I32 ct-nth-creator [^Cells index ^Cells sets ^I32 e ^I32 k]
+  (return (cells-at sets (* (+ (cells-at index (* e 2)) k) 2))))
+
+(defn ^:pub ^I32 ct-nth [^Cells index ^Cells sets ^I32 e ^I32 k]
+  (comment "The `k`th counter's value, outermost first.")
+  (return (cells-at sets (+ (* (+ (cells-at index (* e 2)) k) 2) 1))))
+
+(defn ^:pub ^I32 ct-value [^Cells index ^Cells sets ^I32 e]
+  (comment "What `counter()` answers: the INNERMOST counter of the name, or")
+  (comment "zero when there is none -- §4.4.2 instantiates one at zero the")
+  (comment "moment the name is used, so a reader that finds nothing is")
+  (comment "looking at an element that never mentioned it.")
+  (let [^I32 n (ct-depth index e)]
+    (if (<= n 0)
+      (return 0))
+    (return (ct-nth index sets e (- n 1)))))
+
+(defn ^I32 ct-is-ancestor-sibling [^Cells tree ^I32 creator ^I32 e]
+  (comment "Is `creator` this element or one of its preceding siblings?")
+  (comment "§4.4.2's test for whether an instantiation REPLACES the counter")
+  (comment "it found or nests inside it: a counter from a sibling is")
+  (comment "obscured, one from an ancestor is not.")
+  (if (== creator e)
+    (return 1))
+  (let [^:mut ^I32 p (ct-prev-sibling tree e)
+        ^:mut ^I32 found 0]
+    (while (>= p 0)
+      (do (if (== p creator)
+            (set found 1))
+          (set p (ct-prev-sibling tree p))))
+    (return found)))
+
+(defn ^:pub ^I32 ct-resolve [^Cells tree ^:mut ^Cells sets
+                             ^:mut ^Cells index]
+  (comment "Every element's counters set, in tree order.")
+  (comment "")
+  (comment "THE ELEMENTS ARE GIVEN IN TREE ORDER and that is not a")
+  (comment "convenience: `value source` is `the element immediately")
+  (comment "preceding element in tree order`, which is e - 1 and nothing")
+  (comment "else. A caller with a real box tree walks it once to lay the")
+  (comment "elements out flat, which it has to do anyway to paint them.")
+  (let [^I32 n (ct-count tree)
+        ^:mut ^I32 e 0]
+    (cells-drop sets 0)
+    (cells-drop index 0)
+    (while (< e n)
+      (do (let [^I32 start (quot (cells-len sets) 2)]
+            ;; 1. the parent's set, copied
+            (let [^I32 p (ct-parent tree e)]
+              (if (>= p 0)
+                (let [^I32 ps (cells-at index (* p 2))
+                      ^I32 pn (cells-at index (+ (* p 2) 1))
+                      ^:mut ^I32 k 0]
+                  (while (< k pn)
+                    (do (cells-push sets (cells-at sets (* (+ ps k) 2)))
+                        (cells-push sets
+                                    (cells-at sets (+ (* (+ ps k) 2) 1)))
+                        (set k (+ k 1)))))))
+            ;; 2. and the preceding sibling's, for a name the parent has not
+            ;;    got -- which with one name means `if nothing was copied`
+            (let [^I32 s (ct-prev-sibling tree e)
+                  ^I32 have (- (quot (cells-len sets) 2) start)]
+              (if (>= s 0)
+                (if (== have 0)
+                  (let [^I32 ss (cells-at index (* s 2))
+                        ^I32 sn (cells-at index (+ (* s 2) 1))]
+                    (if (> sn 0)
+                      (do (cells-push sets (cells-at sets (* ss 2)))
+                          (cells-push sets
+                                      (cells-at sets (+ (* ss 2) 1)))))))))
+            ;; 3. THE VALUES COME FROM THE ELEMENT BEFORE IN TREE ORDER, for
+            ;;    every counter this one has that that one had too -- by
+            ;;    creator as well as by name, so a counter is only updated by
+            ;;    the same instantiation of it.
+            (if (> e 0)
+              (let [^I32 vs (cells-at index (* (- e 1) 2))
+                    ^I32 vn (cells-at index (+ (* (- e 1) 2) 1))
+                    ^I32 mine (- (quot (cells-len sets) 2) start)
+                    ^:mut ^I32 i 0]
+                (while (< i mine)
+                  (do (let [^I32 creator (cells-at sets (* (+ start i) 2))
+                            ^:mut ^I32 j 0]
+                        (while (< j vn)
+                          (do (if (== (cells-at sets (* (+ vs j) 2)) creator)
+                                (cells-set sets (+ (* (+ start i) 2) 1)
+                                           (cells-at sets
+                                                     (+ (* (+ vs j) 2) 1))))
+                              (set j (+ j 1)))))
+                      (set i (+ i 1))))))
+            ;; 4. and then this element's own three properties
+            (if (== (ct-boxed tree e) 1)
+              (do (if (== (ct-has-reset tree e) 1)
+                    (let [^I32 mine (- (quot (cells-len sets) 2) start)]
+                      ;; the innermost counter is replaced when it came from
+                      ;; this element or a preceding sibling, and nested
+                      ;; inside when it came from an ancestor
+                      (if (> mine 0)
+                        (let [^I32 last (+ start (- mine 1))]
+                          (if (== (ct-is-ancestor-sibling
+                                    tree (cells-at sets (* last 2)) e) 1)
+                            (cells-drop sets (* last 2)))))
+                      (cells-push sets e)
+                      (cells-push sets (ct-reset tree e))))
+                  ;; increment and set INSTANTIATE at zero when the name is
+                  ;; not on the element yet, which is §4.4.2 again
+                  (let [^I32 before (- (quot (cells-len sets) 2) start)]
+                    (if (== before 0)
+                      (if (> (+ (ct-has-increment tree e)
+                                (ct-has-set tree e)) 0)
+                        (do (cells-push sets e)
+                            (cells-push sets 0)))))
+                  (let [^I32 after (- (quot (cells-len sets) 2) start)]
+                    (if (> after 0)
+                      (let [^I32 last (+ start (- after 1))]
+                        (if (== (ct-has-increment tree e) 1)
+                          (cells-set sets (+ (* last 2) 1)
+                                     (+ (cells-at sets (+ (* last 2) 1))
+                                        (ct-increment tree e))))
+                        (if (== (ct-has-set tree e) 1)
+                          (cells-set sets (+ (* last 2) 1)
+                                     (ct-set-to tree e))))))))
+            (cells-push index start)
+            (cells-push index (- (quot (cells-len sets) 2) start)))
+          (set e (+ e 1)))))
+  (return 0))
+
+;; ------------------------------------------------------------- the probe
+
+(defn ^I32 ct-push [^:mut ^Cells tree ^I32 parent ^I32 prev ^I32 boxed
+                    ^I32 hr ^I32 r ^I32 hi ^I32 i ^I32 hs ^I32 s]
+  (cells-push tree parent) (cells-push tree prev) (cells-push tree boxed)
+  (cells-push tree hr) (cells-push tree r)
+  (cells-push tree hi) (cells-push tree i)
+  (cells-push tree hs) (cells-push tree s)
+  (return 0))
+
+(defn ^:pub ^I32 probe [^:mut ^Cells tree ^:mut ^Cells sets
+                        ^:mut ^Cells index]
+  (comment "Through the identity gate: the specification's own nested-list")
+  (comment "example, which is the case every arm could agree about for the")
+  (comment "wrong reason -- and one element that generates no box, which is")
+  (comment "the rule an arm could forget without the numbering looking odd.")
+  (let [^:mut ^I32 acc 809]
+    (cells-drop tree 0)
+    ;; 0 ol reset 0
+    (ct-push tree -1 -1 1 1 0 0 0 0 0)
+    ;; 1 li inc, 2 li inc
+    (ct-push tree 0 -1 1 0 0 1 1 0 0)
+    (ct-push tree 0 1 1 0 0 1 1 0 0)
+    ;; 3 ol reset 0 inside li 2
+    (ct-push tree 2 -1 1 1 0 0 0 0 0)
+    ;; 4, 5 li inc inside it, 5 without a box
+    (ct-push tree 3 -1 1 0 0 1 1 0 0)
+    (ct-push tree 3 4 0 0 0 1 1 0 0)
+    ;; 6 li inc, 7 li set
+    (ct-push tree 3 5 1 0 0 1 1 0 0)
+    (ct-push tree 3 6 1 0 0 0 0 1 40)
+    ;; 8 li inc back at the top level
+    (ct-push tree 0 2 1 0 0 1 1 0 0)
+    (ct-resolve tree sets index)
+    (let [^I32 n (ct-count tree)
+          ^:mut ^I32 e 0]
+      (while (< e n)
+        (do (set acc (+ (* acc 31) (+ (ct-value index sets e) 1)))
+            (set acc (+ (* acc 31) (+ (ct-depth index e) 1)))
+            (let [^I32 d (ct-depth index e)
+                  ^:mut ^I32 k 0]
+              (while (< k d)
+                (do (set acc (+ (* acc 31) (+ (ct-nth index sets e k) 1)))
+                    (set acc (+ (* acc 31)
+                                (+ (ct-nth-creator index sets e k) 1)))
+                    (set k (+ k 1)))))
+            (set e (+ e 1)))))
+    (return acc)))
