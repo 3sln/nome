@@ -1,0 +1,217 @@
+;; P3.18a: settling a fixpoint -- convergence, oscillation and the tie-break.
+;;
+;; SPEC §2.2 says projection ITERATES: `target-counter()` cannot be resolved
+;; before layout, and the rendered text of a reference changes the width of
+;; the line holding it, which can change line breaking, which can change
+;; pagination, which can change the page number. The spike P1.2 settled the
+;; signature and found TWO of the three things §2.2 requires -- a specified
+;; iteration order and a cap that is a named error -- and said plainly that
+;; the third, an oscillation tie-break, had nothing to test because its model
+;; could only grow.
+;;
+;; THIS IS THE THIRD. A general projection can oscillate: a running header
+;; that grows REMOVES a line rather than adding one, so a round can undo what
+;; the round before it did, and two states can alternate for ever. A cap
+;; alone answers that with an error, which is right for a runaway document
+;; and wrong for a document that is merely ambiguous -- it has two consistent
+;; answers and no reason to prefer either.
+;;
+;; SO THE TIE-BREAK IS STATED RATHER THAN DISCOVERED: when a round repeats a
+;; state seen before, the cycle is entered, and the winner is the SMALLEST
+;; state in it under an ordering defined here. Any rule would do for
+;; typography; only a rule that is a function of the input will do for
+;; determinism (SPEC §7), and `the one the loop happened to be holding` is
+;; not one -- it depends on where the cycle was noticed.
+(ns nome.settle
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.port :refer [cells-len cells-at cells-push cells-drop
+                               limit-of limit-breach]]
+            [nome.limits :refer [lk-rounds]]
+            [kin.lang :refer [defn return let set while if comment do
+                              + - * < > <= >= == != quot]]))
+
+(defn ^:pub ^I32 se-running [] (return 0))
+(defn ^:pub ^I32 se-settled [] (return 1))
+(defn ^:pub ^I32 se-cycling [] (return 2))
+
+;; A history is the states the loop has produced, one after another, each of
+;; `width` cells. The caller appends a state per round and asks what to do.
+
+(defn ^:pub ^I32 se-rounds [^Cells history ^I32 width]
+  (return (quot (cells-len history) width)))
+
+(defn ^:pub ^I32 se-same [^Cells history ^I32 width ^I32 a ^I32 b]
+  (comment "Are two rounds' states the same? The whole state, cell by cell:")
+  (comment "a fixpoint is a fixpoint of everything the next round reads, and")
+  (comment "comparing a summary of it is how a loop settles on an answer")
+  (comment "that is still moving underneath.")
+  (let [^:mut ^I32 i 0
+        ^:mut ^I32 same 1]
+    (while (< i width)
+      (do (if (!= (cells-at history (+ (* a width) i))
+                  (cells-at history (+ (* b width) i)))
+            (set same 0))
+          (set i (+ i 1))))
+    (return same)))
+
+(defn ^:pub ^I32 se-less [^Cells history ^I32 width ^I32 a ^I32 b]
+  (comment "Is round `a`'s state smaller than round `b`'s? Lexicographic")
+  (comment "over the cells, which is an ordering and not a judgement -- the")
+  (comment "point is that it is TOTAL and depends only on the states, so two")
+  (comment "runs of the same document over two languages pick the same")
+  (comment "member of a cycle.")
+  (let [^:mut ^I32 i 0
+        ^:mut ^I32 answer 0
+        ^:mut ^I32 going 1]
+    (while (== going 1)
+      (do (if (>= i width)
+            (set going 0)
+            (let [^I32 x (cells-at history (+ (* a width) i))
+                  ^I32 y (cells-at history (+ (* b width) i))]
+              (if (< x y)
+                (do (set answer 1)
+                    (set going 0))
+                (if (> x y)
+                  (set going 0)
+                  (set i (+ i 1))))))))
+    (return answer)))
+
+(defn ^:pub ^I32 se-repeat-of [^Cells history ^I32 width]
+  (comment "The earliest round whose state the LAST round repeats, or -1.")
+  (comment "")
+  (comment "EARLIEST, so that the cycle found is the whole cycle: a state")
+  (comment "that recurs after three rounds and again after six is the same")
+  (comment "cycle seen twice, and taking the later match would tie-break")
+  (comment "over half of it.")
+  (let [^I32 n (se-rounds history width)
+        ^:mut ^I32 i 0
+        ^:mut ^I32 found -1]
+    (if (< n 2)
+      (return -1))
+    (while (< i (- n 1))
+      (do (if (== found -1)
+            (if (== (se-same history width i (- n 1)) 1)
+              (set found i)))
+          (set i (+ i 1))))
+    (return found)))
+
+(defn ^:pub ^I32 se-status [^Cells history ^I32 width]
+  (comment "What the loop should do: run again, stop because it settled, or")
+  (comment "stop because it is going round.")
+  (comment "")
+  (comment "SETTLING IS A CYCLE OF LENGTH ONE and is checked first, because")
+  (comment "a state that repeats the one before it is the ordinary end of a")
+  (comment "fixpoint and not an ambiguity to be broken.")
+  (let [^I32 n (se-rounds history width)]
+    (if (< n 2)
+      (return (se-running)))
+    (if (== (se-same history width (- n 2) (- n 1)) 1)
+      (return (se-settled)))
+    (if (>= (se-repeat-of history width) 0)
+      (return (se-cycling)))
+    (return (se-running))))
+
+(defn ^:pub ^I32 se-winner [^Cells history ^I32 width]
+  (comment "Which round's state to keep. For a settled loop that is the last")
+  (comment "one; for a cycling loop it is the SMALLEST state in the cycle,")
+  (comment "which is the tie-break this module exists for.")
+  (let [^I32 n (se-rounds history width)
+        ^I32 from (se-repeat-of history width)]
+    (if (< n 1)
+      (return -1))
+    (if (< from 0)
+      (return (- n 1)))
+    (let [^:mut ^I32 best from
+          ^:mut ^I32 i from]
+      ;; the cycle is rounds `from` to n - 2; round n - 1 repeats `from`
+      (while (< i (- n 1))
+        (do (if (== (se-less history width i best) 1)
+              (set best i))
+            (set i (+ i 1))))
+      (return best))))
+
+(defn ^:pub ^I32 se-check-cap [^Cells history ^I32 width]
+  (comment "The cap, which SPEC §2.2 requires be a NAMED ERROR rather than a")
+  (comment "silent stop at a half-converged document. `limit-breach` does")
+  (comment "not return, so a caller cannot forget to check the answer -- the")
+  (comment "argument P1.2 recorded when it replaced a negated round count.")
+  (comment "")
+  (comment "A CYCLING LOOP IS NOT A BREACH. It has an answer; the tie-break")
+  (comment "says which. Only a loop that is still moving when the rounds run")
+  (comment "out has none, and that is what the limit is for.")
+  (let [^I32 n (se-rounds history width)]
+    (if (< n (limit-of (lk-rounds)))
+      (return 0))
+    (if (!= (se-status history width) (se-running))
+      (return 0))
+    (limit-breach (lk-rounds) n)
+    (return 0)))
+
+(defn ^:pub ^I32 se-push [^:mut ^Cells history ^Cells state ^I32 width]
+  (comment "One round's state, appended. The caller owns the state arena;")
+  (comment "this copies out of it, because the next round will write over it.")
+  (let [^:mut ^I32 i 0]
+    (while (< i width)
+      (do (cells-push history (cells-at state i))
+          (set i (+ i 1)))))
+  (return 0))
+
+(defn ^I32 rem-of [^I32 a ^I32 n]
+  (comment "`a` modulo `n` for the non-negative `a` the probe uses.")
+  (return (- a (* n (quot a n)))))
+
+(defn ^I32 cycle-first [^I32 which]
+  (comment "A three-cycle whose smallest member is in the middle, so a")
+  (comment "tie-break that took the first or the last would be wrong twice.")
+  (if (== which 0) (return 9))
+  (if (== which 1) (return 4))
+  (return 6))
+
+(defn ^I32 cycle-second [^I32 which]
+  (if (== which 0) (return 2))
+  (if (== which 1) (return 8))
+  (return 1))
+
+;; ------------------------------------------------------------- the probe
+
+(defn ^:pub ^I32 probe [^:mut ^Cells history ^:mut ^Cells state]
+  (comment "Through the identity gate: a loop that settles, a loop that")
+  (comment "cycles, and the same cycle entered at each of its members --")
+  (comment "which is the one property the tie-break exists to have, so it is")
+  (comment "the one an arm could differ about and still look right.")
+  (let [^:mut ^I32 acc 863
+        ^:mut ^I32 start 0]
+    ;; a loop that settles
+    (cells-drop history 0)
+    (cells-drop state 0)
+    (cells-push state 5) (cells-push state 1)
+    (se-push history state 2)
+    (cells-drop state 0)
+    (cells-push state 7) (cells-push state 1)
+    (se-push history state 2)
+    (cells-drop state 0)
+    (cells-push state 7) (cells-push state 1)
+    (se-push history state 2)
+    (set acc (+ (* acc 31) (+ (se-status history 2) 1)))
+    (set acc (+ (* acc 31) (+ (se-winner history 2) 1)))
+    (set acc (+ (* acc 31) (+ (se-repeat-of history 2) 1)))
+    ;; the same three-cycle entered at each of its members
+    (while (< start 3)
+      (do (cells-drop history 0)
+          (let [^:mut ^I32 k 0]
+            (while (< k 4)
+              (do (let [^I32 which (rem-of (+ start k) 3)]
+                    (cells-drop state 0)
+                    (cells-push state (cycle-first which))
+                    (cells-push state (cycle-second which))
+                    (se-push history state 2))
+                  (set k (+ k 1)))))
+          (set acc (+ (* acc 31) (+ (se-status history 2) 1)))
+          (let [^I32 w (se-winner history 2)]
+            (set acc (+ (* acc 31) (+ w 1)))
+            (set acc (+ (* acc 31)
+                        (+ (cells-at history (* w 2)) 1)))
+            (set acc (+ (* acc 31)
+                        (+ (cells-at history (+ (* w 2) 1)) 1))))
+          (set start (+ start 1))))
+    (return acc)))
