@@ -359,3 +359,104 @@ model has no padding, and that its width includes half its own border — which
 belongs with the table box rather than with the edge. And `empty-cells`,
 which is about whether a cell's borders are drawn at all and not about which
 border wins.
+
+---
+
+# A table across pages
+
+Its header and footer on every piece. P4.7, `bb tablepage`.
+
+## The specification says "may", twice, and stops
+
+> **table-header-group** … Print user agents **may** repeat header rows on
+> each page spanned by a table.
+
+> **table-footer-group** … Print user agents **may** repeat footer rows on
+> each page spanned by a table.
+
+That is the whole of it: a permission, no algorithm, and nothing about what
+repeating costs. So this is a written decision against what print engines do,
+per SPEC §13.3, and there are four of them.
+
+**The header and footer are on every fragment**, which means their height
+comes off **every** page and not just the first. A reader who turns the page
+in the middle of a table needs to know what the columns are, which is the
+whole reason the feature exists; and a footer that appeared only at the end
+would leave the first page's last row sitting on nothing. The visible
+consequence is in the second case of `pages.txt`: five rows of thirty on
+pages of a hundred with a ten-and-ten frame come out two, two and one — not
+two and then three, which is what a table that paid for its frame once would
+give.
+
+**A row is atomic here.** Splitting a row across pages is a fragmentation
+question about its cells, not about the table, and it belongs with P4.9. A
+row that does not fit moves to the next page whole.
+
+**Every fragment takes at least one row**, even where the header, the footer
+and that row together overflow the page. A fragment with no rows makes no
+progress, and a table that never ends is not a document. So the overflow is
+reported in the fragment's height and the table advances — the one place this
+module answers something a page cannot hold, and it answers it because the
+alternative is not answering at all.
+
+**A forced break before a row starts a fragment**, whatever room is left. The
+flag comes from `nome.breaks`, which is where break values are read; this
+module only honours the answer, so the two compose instead of each knowing
+half of the other's rules.
+
+## The first page is usually shorter
+
+A table that begins half way down a page has less of that page than of the
+next, so `tp-fragments` takes both numbers. They are the same for a table
+that starts at the top, and a caller that passed only one would silently
+assume every table did.
+
+## A repeated header is not the same box
+
+`tp-repeated` answers whether fragment *i*'s header is a repeat, and exists
+to be the place that says so: a repeated header cannot be the target of a
+link, is not counted again by `counter-increment`, and is not the row a
+reader means by "the" header. Once the fragments are a list of row ranges the
+distinction has nowhere else to live.
+
+## What the gate asserts, since there is no oracle
+
+* The fragments **partition** the rows — in order, none dropped, none twice.
+* Every fragment takes a row, unless the table has none.
+* A fragment overflows its page **only** where it holds exactly one row.
+* The fragment heights come to the rows plus **one frame per fragment**, so
+  the cost of repeating is visible in the total rather than hidden inside the
+  pagination.
+* A forced break never falls inside a fragment.
+* More room never makes more pages.
+
+And a second implementation paginates by accumulation — walking the rows one
+at a time and closing a fragment when the next will not go in — where the
+module asks "how many fit" and then takes them.
+
+## Twelve mutations, and one that could not be run the usual way
+
+Eleven are ordinary and all eleven are caught. The twelfth is the guarantee
+itself — remove the line that gives a fragment its one row and `tp-fragments`
+**does not terminate**, which is what the module's own comment says it would
+do. It does not merely spin: it pushes three cells per fragment into the
+output arena on every turn, so it allocates without bound, and left to run it
+took 1.8GB in eight minutes and the machine ran out of memory before the
+gate's timeout could fire.
+
+So it is run on its own, under a hundred-second bound, and reported for what
+it is: **non-termination, not a catch**. Which is the strongest evidence the
+guard is load-bearing that any of these passes has produced — and the pass
+also carries a version of the same mutation that gives the fragment *two*
+rows instead of one, which does terminate and is caught by the corpus, so the
+guard's other half is checked the ordinary way.
+
+One thing to know before running that check again: a timeout kills the shell
+and not the compiled program under it, so the runaway outlives the pass and
+has to be killed by hand.
+
+## What is not here
+
+Splitting a **row** across pages, which is P4.9; `break-inside: avoid` on a
+row, which is `nome.breaks` deciding and this module honouring; and a caption,
+which sits outside the table box and so outside the row list.

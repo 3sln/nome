@@ -1,0 +1,108 @@
+# A table broken across pages, with its header and footer on every piece.
+# CSS 2.1 says only that a print user agent MAY repeat them, so these are the
+# module's decisions written down as numbers.
+#
+#   page  <header> <footer> <room on the first page> <room on a whole page>
+#   row   <height> [break]        `break` forces a page before this row
+#   ->    <start>/<rows>/<height> …   one per fragment
+
+# a table that fits takes one page and repeats nothing
+page 10 10 200 200
+row 30
+row 30
+row 30
+-> 0/3/110
+
+# THE HEADER AND FOOTER COME OFF EVERY PAGE, so five rows of thirty in a
+# hundred is two, two and one -- not two and then three
+page 10 10 100 100
+row 30
+row 30
+row 30
+row 30
+row 30
+-> 0/2/80 2/2/80 4/1/50
+
+# a table that starts half way down a page has less of that page
+page 10 10 60 100
+row 30
+row 30
+row 30
+row 30
+-> 0/1/50 1/2/80 3/1/50
+
+# a row taller than the page overflows rather than repeating for ever
+page 10 10 100 100
+row 30
+row 200
+row 30
+-> 0/1/50 1/1/220 2/1/50
+
+# a forced break starts a page whatever room is left
+page 10 10 200 200
+row 30
+row 30 break
+row 30
+-> 0/1/50 1/2/80
+
+# a table with no rows is still a fragment, because a header and a footer
+# with nothing between them is a table that draws
+page 10 10 100 100
+-> 0/0/20
+
+# no header and no footer, and the rows have the whole page
+page 0 0 100 100
+row 40
+row 40
+row 40
+-> 0/2/80 2/1/40
+
+# a footer with no header still comes off every page
+page 0 25 100 100
+row 30
+row 30
+row 30
+row 30
+-> 0/2/85 2/2/85
+
+# a header and footer that nearly fill the page give one row a page and say
+# how far over it went
+page 45 45 100 100
+row 20
+row 20
+-> 0/1/110 1/1/110
+
+# consecutive forced breaks give a page each
+page 5 5 200 200
+row 10
+row 10 break
+row 10 break
+row 10
+-> 0/1/20 1/1/20 2/2/30
+
+# rows that exactly fill the page fill it
+page 10 10 100 100
+row 40
+row 40
+row 40
+-> 0/2/100 2/1/60
+
+# a page with room for one row at a time
+page 10 10 60 60
+row 30
+row 30
+row 30
+-> 0/1/50 1/1/50 2/1/50
+
+# rows with no height at all
+page 0 0 100 100
+row 0
+row 0
+row 0
+-> 0/3/0
+
+# a break before the very first row has already happened
+page 0 0 100 100
+row 20 break
+row 20
+-> 0/2/40
