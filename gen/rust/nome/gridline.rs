@@ -52,12 +52,32 @@ pub fn gl_explicit_end(tracks: i32) -> i32 {
     return tracks + 1;
 }
 pub fn gl_named_count(lines: &mut crate::port::Cells, name: i32) -> i32 {
+    // How many LINES carry the name, which is not how many entries
+    // mention it. §8.3 counts lines -- `if a name is given as a
+    // <custom-ident>, ONLY LINES WITH THAT NAME ARE COUNTED` -- and
+    // a line may carry the same name twice: `[a a] 1fr` is legal,
+    // and so is a subgrid inheriting a name from its parent that it
+    // also declares itself (§9.4's `these names are IN ADDITION TO
+    // any line names specified locally`).
+    // 
+    // Counting entries instead makes `a 2` resolve to the same line
+    // as `a 1` whenever a line is named twice, rather than moving
+    // on to the next line -- and the table that provoked this came
+    // out of `nome.subline`, which merges three sources onto one
+    // line and has no business deduplicating them.
+    // 
+    // The table is in ascending line order, so a repeat is a match
+    // whose line equals the previous match's.
     let n: i32 = gl_lines(lines);
     let mut seen: i32 = 0;
+    let mut was: i32 = -2147483648;
     let mut i: i32 = 0;
     while i < n {
         if gl_name_of(lines, i) == name {
-            seen += 1;
+            if gl_line_of(lines, i) != was {
+                seen += 1;
+            }
+            was = gl_line_of(lines, i);
         }
         i += 1;
     }
@@ -83,10 +103,14 @@ pub fn gl_named_nth(lines: &mut crate::port::Cells, tracks: i32, name: i32, nth:
         }
         let n: i32 = gl_lines(lines);
         let mut seen: i32 = 0;
+        let mut was: i32 = -2147483648;
         let mut i: i32 = 0;
         while i < n {
             if gl_name_of(lines, i) == name {
-                seen += 1;
+                if gl_line_of(lines, i) != was {
+                    seen += 1;
+                }
+                was = gl_line_of(lines, i);
                 if seen == nth {
                     return gl_line_of(lines, i);
                 }
@@ -101,10 +125,14 @@ pub fn gl_named_nth(lines: &mut crate::port::Cells, tracks: i32, name: i32, nth:
     }
     let m: i32 = gl_lines(lines);
     let mut tally: i32 = 0;
+    let mut after: i32 = 2147483647;
     let mut k: i32 = m - 1;
     while k >= 0 {
         if gl_name_of(lines, k) == name {
-            tally += 1;
+            if gl_line_of(lines, k) != after {
+                tally += 1;
+            }
+            after = gl_line_of(lines, k);
             if tally == back {
                 return gl_line_of(lines, k);
             }
@@ -164,12 +192,16 @@ pub fn gl_span_to(lines: &mut crate::port::Cells, tracks: i32, name: i32, howfar
     }
     let n: i32 = gl_lines(lines);
     let mut found: i32 = 0;
+    let mut seen_at: i32 = -2147483648;
     let mut j: i32 = 0;
     if way > 0 {
         while j < n {
             if gl_name_of(lines, j) == name {
                 if gl_line_of(lines, j) > from {
-                    found += 1;
+                    if gl_line_of(lines, j) != seen_at {
+                        found += 1;
+                    }
+                    seen_at = gl_line_of(lines, j);
                     if found == howfar {
                         return gl_line_of(lines, j);
                     }
@@ -187,10 +219,14 @@ pub fn gl_span_to(lines: &mut crate::port::Cells, tracks: i32, name: i32, howfar
         return next + ((howfar - found) - 1);
     }
     j = n - 1;
+    seen_at = 2147483647;
     while j >= 0 {
         if gl_name_of(lines, j) == name {
             if gl_line_of(lines, j) < from {
-                found += 1;
+                if gl_line_of(lines, j) != seen_at {
+                    found += 1;
+                }
+                seen_at = gl_line_of(lines, j);
                 if found == howfar {
                     return gl_line_of(lines, j);
                 }
@@ -405,6 +441,15 @@ pub fn probe(mut lines: &mut crate::port::Cells, mut vals: &mut crate::port::Cel
         while at <= (tracks + 1) {
             crate::port::cells_push(lines, (at - (((at - 1) / 3) * 3)) + 0);
             crate::port::cells_push(lines, at);
+            // AND LINE 2 CARRIES ITS NAME TWICE, because a
+            // line may -- `[a a] 1fr` is legal and §9.4's
+            // inheritance makes it routine -- and the rule
+            // that one line is one line however many times
+            // it is listed belongs in the fold.
+            if at == 2 {
+                crate::port::cells_push(lines, 2);
+                crate::port::cells_push(lines, 2);
+            }
             at += 1;
         }
         let mut ka: i32 = 0;

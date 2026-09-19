@@ -254,10 +254,19 @@ func fillVals(a, b value) *port.Cells {
 // startward. `want` is 1-based.
 func nth(ls []namedLine, tracks, name, want int32) int32 {
 	var seq []int32
+	// ONE LINE IS ONE ENTRY IN THE SEQUENCE however many times it carries
+	// the name: §8.3 counts `lines with that name`, and `[a a] 1fr` is
+	// legal, as is a subgrid inheriting a name it also declares itself.
+	add := func(line int32) {
+		if len(seq) > 0 && seq[len(seq)-1] == line {
+			return
+		}
+		seq = append(seq, line)
+	}
 	if want > 0 {
 		for _, l := range ls {
 			if l.name == name {
-				seq = append(seq, l.line)
+				add(l.line)
 			}
 		}
 		for at := tracks + 2; int32(len(seq)) < want; at++ {
@@ -267,7 +276,7 @@ func nth(ls []namedLine, tracks, name, want int32) int32 {
 	}
 	for i := len(ls) - 1; i >= 0; i-- {
 		if ls[i].name == name {
-			seq = append(seq, ls[i].line)
+			add(ls[i].line)
 		}
 	}
 	for at := int32(0); int32(len(seq)) < -want; at-- {
@@ -283,10 +292,16 @@ func spanTo(ls []namedLine, tracks, name, howfar, from, way int32) int32 {
 		return from + howfar*way
 	}
 	var seq []int32
+	add := func(line int32) {
+		if len(seq) > 0 && seq[len(seq)-1] == line {
+			return
+		}
+		seq = append(seq, line)
+	}
 	if way > 0 {
 		for _, l := range ls {
 			if l.name == name && l.line > from {
-				seq = append(seq, l.line)
+				add(l.line)
 			}
 		}
 		at := tracks + 2
@@ -301,7 +316,7 @@ func spanTo(ls []namedLine, tracks, name, howfar, from, way int32) int32 {
 	}
 	for i := len(ls) - 1; i >= 0; i-- {
 		if ls[i].name == name && ls[i].line < from {
-			seq = append(seq, ls[i].line)
+			add(ls[i].line)
 		}
 	}
 	at := int32(0)

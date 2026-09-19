@@ -55,12 +55,32 @@ public static class Gridline {
         return tracks + 1;
     }
     public static int GlNamedCount(nome.Port.Cells lines, int name) {
+        // How many LINES carry the name, which is not how many entries
+        // mention it. §8.3 counts lines -- `if a name is given as a
+        // <custom-ident>, ONLY LINES WITH THAT NAME ARE COUNTED` -- and
+        // a line may carry the same name twice: `[a a] 1fr` is legal,
+        // and so is a subgrid inheriting a name from its parent that it
+        // also declares itself (§9.4's `these names are IN ADDITION TO
+        // any line names specified locally`).
+        // 
+        // Counting entries instead makes `a 2` resolve to the same line
+        // as `a 1` whenever a line is named twice, rather than moving
+        // on to the next line -- and the table that provoked this came
+        // out of `nome.subline`, which merges three sources onto one
+        // line and has no business deduplicating them.
+        // 
+        // The table is in ascending line order, so a repeat is a match
+        // whose line equals the previous match's.
         int n = GlLines(lines);
         int seen = 0;
+        int was = -2147483648;
         int i = 0;
         while (i < n) {
             if (GlNameOf(lines, i) == name) {
-                seen += 1;
+                if (GlLineOf(lines, i) != was) {
+                    seen += 1;
+                }
+                was = GlLineOf(lines, i);
             }
             i += 1;
         }
@@ -86,10 +106,14 @@ public static class Gridline {
             }
             int n = GlLines(lines);
             int seen = 0;
+            int was = -2147483648;
             int i = 0;
             while (i < n) {
                 if (GlNameOf(lines, i) == name) {
-                    seen += 1;
+                    if (GlLineOf(lines, i) != was) {
+                        seen += 1;
+                    }
+                    was = GlLineOf(lines, i);
                     if (seen == nth) {
                         return GlLineOf(lines, i);
                     }
@@ -104,10 +128,14 @@ public static class Gridline {
         }
         int m = GlLines(lines);
         int tally = 0;
+        int after = 2147483647;
         int k = m - 1;
         while (k >= 0) {
             if (GlNameOf(lines, k) == name) {
-                tally += 1;
+                if (GlLineOf(lines, k) != after) {
+                    tally += 1;
+                }
+                after = GlLineOf(lines, k);
                 if (tally == back) {
                     return GlLineOf(lines, k);
                 }
@@ -167,12 +195,16 @@ public static class Gridline {
         }
         int n = GlLines(lines);
         int found = 0;
+        int seenAt = -2147483648;
         int j = 0;
         if (way > 0) {
             while (j < n) {
                 if (GlNameOf(lines, j) == name) {
                     if (GlLineOf(lines, j) > from) {
-                        found += 1;
+                        if (GlLineOf(lines, j) != seenAt) {
+                            found += 1;
+                        }
+                        seenAt = GlLineOf(lines, j);
                         if (found == howfar) {
                             return GlLineOf(lines, j);
                         }
@@ -190,10 +222,14 @@ public static class Gridline {
             return next + ((howfar - found) - 1);
         }
         j = n - 1;
+        seenAt = 2147483647;
         while (j >= 0) {
             if (GlNameOf(lines, j) == name) {
                 if (GlLineOf(lines, j) < from) {
-                    found += 1;
+                    if (GlLineOf(lines, j) != seenAt) {
+                        found += 1;
+                    }
+                    seenAt = GlLineOf(lines, j);
                     if (found == howfar) {
                         return GlLineOf(lines, j);
                     }
@@ -408,6 +444,15 @@ public static class Gridline {
             while (at <= (tracks + 1)) {
                 nome.Port.CellsPush(lines, (at - (((at - 1) / 3) * 3)) + 0);
                 nome.Port.CellsPush(lines, at);
+                // AND LINE 2 CARRIES ITS NAME TWICE, because a
+                // line may -- `[a a] 1fr` is legal and §9.4's
+                // inheritance makes it routine -- and the rule
+                // that one line is one line however many times
+                // it is listed belongs in the fold.
+                if (at == 2) {
+                    nome.Port.CellsPush(lines, 2);
+                    nome.Port.CellsPush(lines, 2);
+                }
                 at += 1;
             }
             int ka = 0;

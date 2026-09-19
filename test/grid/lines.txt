@@ -185,3 +185,23 @@ place span x 2 / 6
 # and runs off the end when the names run out, one implicit line per step
 place 5 / span x 3
 -> 5 12
+
+# A LINE MAY CARRY THE SAME NAME TWICE and it is still one line. `[a a] 1fr`
+# is legal CSS, and §9.4 makes it routine: a subgrid inherits its parent's
+# names and adds `any line names specified locally`, so a name declared in
+# both lands twice on one line. §8.3 counts `only LINES with that name`, so
+# the second `x` is the next line that has it and not the same line again
+grid 8
+name x 3
+name x 3
+name x 6
+place x 2 / auto
+-> 6 7
+
+# and counting backwards obeys the same rule
+place x -2 / auto
+-> 3 4
+
+# as does a span, which would otherwise stand still on a doubled line
+place 1 / span x 2
+-> 1 6

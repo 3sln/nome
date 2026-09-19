@@ -71,12 +71,32 @@ func GlExplicitEnd(tracks int32) int32 {
 }
 
 func GlNamedCount(lines *port.Cells, name int32) int32 {
+	// How many LINES carry the name, which is not how many entries
+	// mention it. §8.3 counts lines -- `if a name is given as a
+	// <custom-ident>, ONLY LINES WITH THAT NAME ARE COUNTED` -- and
+	// a line may carry the same name twice: `[a a] 1fr` is legal,
+	// and so is a subgrid inheriting a name from its parent that it
+	// also declares itself (§9.4's `these names are IN ADDITION TO
+	// any line names specified locally`).
+	//
+	// Counting entries instead makes `a 2` resolve to the same line
+	// as `a 1` whenever a line is named twice, rather than moving
+	// on to the next line -- and the table that provoked this came
+	// out of `nome.subline`, which merges three sources onto one
+	// line and has no business deduplicating them.
+	//
+	// The table is in ascending line order, so a repeat is a match
+	// whose line equals the previous match's.
 	var n int32 = GlLines(lines)
 	var seen int32 = 0
+	var was int32 = -2147483648
 	var i int32 = 0
 	for i < n {
 		if GlNameOf(lines, i) == name {
-			seen += 1
+			if GlLineOf(lines, i) != was {
+				seen += 1
+			}
+			was = GlLineOf(lines, i)
 		}
 		i += 1
 	}
@@ -103,10 +123,14 @@ func GlNamedNth(lines *port.Cells, tracks int32, name int32, nth int32) int32 {
 		}
 		var n int32 = GlLines(lines)
 		var seen int32 = 0
+		var was int32 = -2147483648
 		var i int32 = 0
 		for i < n {
 			if GlNameOf(lines, i) == name {
-				seen += 1
+				if GlLineOf(lines, i) != was {
+					seen += 1
+				}
+				was = GlLineOf(lines, i)
 				if seen == nth {
 					return GlLineOf(lines, i)
 				}
@@ -121,10 +145,14 @@ func GlNamedNth(lines *port.Cells, tracks int32, name int32, nth int32) int32 {
 	}
 	var m int32 = GlLines(lines)
 	var tally int32 = 0
+	var after int32 = 2147483647
 	var k int32 = m - 1
 	for k >= 0 {
 		if GlNameOf(lines, k) == name {
-			tally += 1
+			if GlLineOf(lines, k) != after {
+				tally += 1
+			}
+			after = GlLineOf(lines, k)
 			if tally == back {
 				return GlLineOf(lines, k)
 			}
@@ -186,12 +214,16 @@ func GlSpanTo(lines *port.Cells, tracks int32, name int32, howfar int32, from in
 	}
 	var n int32 = GlLines(lines)
 	var found int32 = 0
+	var seenAt int32 = -2147483648
 	var j int32 = 0
 	if way > 0 {
 		for j < n {
 			if GlNameOf(lines, j) == name {
 				if GlLineOf(lines, j) > from {
-					found += 1
+					if GlLineOf(lines, j) != seenAt {
+						found += 1
+					}
+					seenAt = GlLineOf(lines, j)
 					if found == howfar {
 						return GlLineOf(lines, j)
 					}
@@ -209,10 +241,14 @@ func GlSpanTo(lines *port.Cells, tracks int32, name int32, howfar int32, from in
 		return next + ((howfar - found) - 1)
 	}
 	j = n - 1
+	seenAt = 2147483647
 	for j >= 0 {
 		if GlNameOf(lines, j) == name {
 			if GlLineOf(lines, j) < from {
-				found += 1
+				if GlLineOf(lines, j) != seenAt {
+					found += 1
+				}
+				seenAt = GlLineOf(lines, j)
 				if found == howfar {
 					return GlLineOf(lines, j)
 				}
@@ -437,6 +473,15 @@ func Probe(lines *port.Cells, vals *port.Cells) int32 {
 		for at <= (tracks + 1) {
 			port.CellsPush(lines, (at-(((at-1)/3)*3))+0)
 			port.CellsPush(lines, at)
+			// AND LINE 2 CARRIES ITS NAME TWICE, because a
+			// line may -- `[a a] 1fr` is legal and §9.4's
+			// inheritance makes it routine -- and the rule
+			// that one line is one line however many times
+			// it is listed belongs in the fold.
+			if at == 2 {
+				port.CellsPush(lines, 2)
+				port.CellsPush(lines, 2)
+			}
 			at += 1
 		}
 		var ka int32 = 0

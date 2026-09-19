@@ -91,12 +91,31 @@
   (return (+ tracks 1)))
 
 (defn ^:pub ^I32 gl-named-count [^Cells lines ^I32 name]
+  (comment "How many LINES carry the name, which is not how many entries")
+  (comment "mention it. §8.3 counts lines -- `if a name is given as a")
+  (comment "<custom-ident>, ONLY LINES WITH THAT NAME ARE COUNTED` -- and")
+  (comment "a line may carry the same name twice: `[a a] 1fr` is legal,")
+  (comment "and so is a subgrid inheriting a name from its parent that it")
+  (comment "also declares itself (§9.4's `these names are IN ADDITION TO")
+  (comment "any line names specified locally`).")
+  (comment "")
+  (comment "Counting entries instead makes `a 2` resolve to the same line")
+  (comment "as `a 1` whenever a line is named twice, rather than moving")
+  (comment "on to the next line -- and the table that provoked this came")
+  (comment "out of `nome.subline`, which merges three sources onto one")
+  (comment "line and has no business deduplicating them.")
+  (comment "")
+  (comment "The table is in ascending line order, so a repeat is a match")
+  (comment "whose line equals the previous match's.")
   (let [^I32 n (gl-lines lines)
         ^:mut ^I32 seen 0
+        ^:mut ^I32 was -2147483648
         ^:mut ^I32 i 0]
     (while (< i n)
       (do (if (== (gl-name-of lines i) name)
-            (set seen (+ seen 1)))
+            (do (if (!= (gl-line-of lines i) was)
+                  (set seen (+ seen 1)))
+                (set was (gl-line-of lines i))))
           (set i (+ i 1))))
     (return seen)))
 
@@ -119,10 +138,13 @@
             (return (+ edge (- nth have))))
           (let [^I32 n (gl-lines lines)
                 ^:mut ^I32 seen 0
+                ^:mut ^I32 was -2147483648
                 ^:mut ^I32 i 0]
             (while (< i n)
               (do (if (== (gl-name-of lines i) name)
-                    (do (set seen (+ seen 1))
+                    (do (if (!= (gl-line-of lines i) was)
+                          (set seen (+ seen 1)))
+                        (set was (gl-line-of lines i))
                         (if (== seen nth)
                           (return (gl-line-of lines i)))))
                   (set i (+ i 1))))
@@ -132,10 +154,13 @@
         (return (- 1 (- back have))))
       (let [^I32 m (gl-lines lines)
             ^:mut ^I32 tally 0
+            ^:mut ^I32 after 2147483647
             ^:mut ^I32 k (- m 1)]
         (while (>= k 0)
           (do (if (== (gl-name-of lines k) name)
-                (do (set tally (+ tally 1))
+                (do (if (!= (gl-line-of lines k) after)
+                      (set tally (+ tally 1)))
+                    (set after (gl-line-of lines k))
                     (if (== tally back)
                       (return (gl-line-of lines k)))))
               (set k (- k 1))))
@@ -189,12 +214,15 @@
     (return (+ from (* howfar way))))
   (let [^I32 n (gl-lines lines)
         ^:mut ^I32 found 0
+        ^:mut ^I32 seen-at -2147483648
         ^:mut ^I32 j 0]
     (if (> way 0)
       (do (while (< j n)
             (do (if (== (gl-name-of lines j) name)
                   (if (> (gl-line-of lines j) from)
-                    (do (set found (+ found 1))
+                    (do (if (!= (gl-line-of lines j) seen-at)
+                          (set found (+ found 1)))
+                        (set seen-at (gl-line-of lines j))
                         (if (== found howfar)
                           (return (gl-line-of lines j))))))
                 (set j (+ j 1))))
@@ -206,10 +234,13 @@
               (set next (+ from 1)))
             (return (+ next (- (- howfar found) 1))))))
     (set j (- n 1))
+    (set seen-at 2147483647)
     (while (>= j 0)
       (do (if (== (gl-name-of lines j) name)
             (if (< (gl-line-of lines j) from)
-              (do (set found (+ found 1))
+              (do (if (!= (gl-line-of lines j) seen-at)
+                    (set found (+ found 1)))
+                  (set seen-at (gl-line-of lines j))
                   (if (== found howfar)
                     (return (gl-line-of lines j))))))
           (set j (- j 1))))
@@ -380,6 +411,14 @@
             (while (<= at (+ tracks 1))
               (do (cells-push lines (+ (- at (* (quot (- at 1) 3) 3)) 0))
                   (cells-push lines at)
+                  (comment "AND LINE 2 CARRIES ITS NAME TWICE, because a")
+                  (comment "line may -- `[a a] 1fr` is legal and §9.4's")
+                  (comment "inheritance makes it routine -- and the rule")
+                  (comment "that one line is one line however many times")
+                  (comment "it is listed belongs in the fold.")
+                  (if (== at 2)
+                    (do (cells-push lines 2)
+                        (cells-push lines 2)))
                   (set at (+ at 1)))))
           (let [^:mut ^I32 ka 0]
             (while (< ka 8)

@@ -128,6 +128,9 @@
   gridgap {:doc "A gutter as the extra fixed track it is, 11.1"
            :task (apply shell "kin/scripts/gridgap" (concat *command-line-args* ["" ""]))}
 
+  subline {:doc "What a subgrid's lines are called, 9.4"
+           :task (apply shell "kin/scripts/subline" (concat *command-line-args* ["" ""]))}
+
   automin {:doc "A flex item's automatic minimum size, 4.5"
            :task (apply shell "kin/scripts/automin" (concat *command-line-args* ["" ""]))}
 

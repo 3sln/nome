@@ -555,6 +555,80 @@ comment.
 
 ---
 
+# What a subgrid's lines are called
+
+css-grid-2 §9.4, `bb subline`. "Subgrid" above answers what the *parent* sees
+of a subgrid's items; this answers what the *subgrid* sees of its parent's
+names, and its output is a named-line table in the subgrid's own numbering —
+which is `nome.gridline`'s input.
+
+## Two kinds of name, travelling differently
+
+> Since subgrids can be placed before their contents are placed, the
+> subgridded lines automatically receive the **explicitly-assigned** line
+> names specified on the corresponding lines of the parent grid.
+
+> When a subgrid overlaps a named grid area in its parent … **implicitly-assigned**
+> line names are assigned to represent the parent's named grid area *within the
+> subgrid*. … If a named grid area only partially overlaps the subgrid, its
+> implicitly-assigned line names will be assigned to the **first and/or last
+> line of the subgrid** such that a named grid area exists representing that
+> partially overlapped area.
+
+So an explicit name is carried across unchanged — it is a name on a line and
+the line is still there — while an area's two names are **recomputed** from
+the part of the area the subgrid can see. The specification states the
+consequence itself: "the line name assignments of the subgrid might not always
+correspond exactly to the line name assignments of the parent grid."
+
+Only areas from `grid-template-areas` are recomputed. An *implicitly-named*
+area — one that exists because an author wrote `foo-start` and `foo-end` line
+names (§7.3.3) — is not: those are explicit line names and inherit straight
+through like any other.
+
+## Touching an area is not overlapping it
+
+The clipped range has to hold at least one track, because the names have to
+"represent a named grid area" and an area of no tracks is not one. The
+specification's own example turns on this: `.middle` covers the parent from
+`main-start` onwards, which is exactly where the `gutter` area *ends*, and
+`.middle` gets no `gutter-start` or `gutter-end` at all.
+
+## The clipping composes
+
+Clipping an area through a subgrid and then through a subgrid of that is
+clipping it once against the two spans overlaid — intersection being what it
+is — so nesting needs no rule of its own. The gate checks it both ways over
+every placement.
+
+That composition is also why a missing clip can hide: a nested subgrid lies
+*inside* its parent, so clipping to the inner range already subsumes the outer
+one, and a mutation removing the outer clip composes to the same answer. It is
+caught by the contract instead — the areas handed on name lines *this* subgrid
+has.
+
+## One line is one line, however many times it is listed
+
+A line really can carry the same name twice: `[a a] 1fr` is legal, and §9.4
+makes it routine, since the names inherited from the parent are "in addition
+to any line names specified locally on the subgrid". So this module merges
+three sources onto a line and does not deduplicate them.
+
+That found a defect in `nome.gridline`, which counted name **entries**. §8.3
+counts lines — "only *lines* with that name are counted" — so `x 2` on a grid
+whose line 3 is named `x` twice was resolving to line 3 again instead of
+moving on to the next line with that name. Fixed in all four places that walk
+the table, forwards and backwards, for indices and for spans.
+
+## Twelve mutations
+
+All caught. The specification's three-level worked example is the first three
+corpus cases, transcribed with its printed answer: an outer grid with both
+explicit names and `grid-template-areas`, a subgrid covering part of it, and a
+subgrid of that covering part again.
+
+---
+
 # Turning a `<grid-line>` into a number
 
 css-grid-2 §8.3 and §8.3.1, `bb gridline`. "Grid placement" above puts items

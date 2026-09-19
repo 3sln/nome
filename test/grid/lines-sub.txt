@@ -1,0 +1,143 @@
+# The corpus for `bb subline`. css-grid-2 §9.4: what a subgrid's lines are
+# called, and it is two rules that do not travel the same way.
+#
+#     # a name
+#     grid <tracks>                      the parent
+#     name <id> <line>                   an explicitly-assigned name on it
+#     area <id> <start line> <end line>  a named grid area on it
+#     sub <start line> <tracks>          a subgrid placed in it
+#     local <id> <line>                  a name the subgrid declares itself
+#     -> <line>: <id> <id> ...           what the subgrid's line is called
+#
+# A `<id>` is written as CSS writes the name. The cascade interns `foo-start`
+# and `foo-end` for an area called `foo`; the corpus writes `area foo` and
+# the harness does the same.
+
+# THE SPECIFICATION'S OWN THREE-LEVEL EXAMPLE, printed with its answer:
+#
+#   .outer { grid-template-columns:
+#              [outer-edge] 20px [main-start] 1fr [center] 1fr max-content
+#              [main-end];
+#            grid-template-areas: "gutter info info photos"; }
+#   .middle { grid-column: main-start / main-end; grid: subgrid / subgrid; }
+#   .inner  { grid-column: center / -1;           grid: subgrid / subgrid; }
+#
+#   .outer  = [outer-edge gutter-start] [gutter-end info-start main-start]
+#             [center] [info-end photos-start] [main-end photos-end]
+#   .middle = [info-start main-start] [center] [info-end photos-start]
+#             [main-end photos-end]
+#   .inner  = [center info-start] [info-end photos-start]
+#             [main-end photos-end]
+#
+# `.middle` covers the parent's lines 2 to 5, so first the parent itself
+# written as a subgrid of the whole thing -- which is what `.outer` is.
+grid 4
+name outer-edge 1
+name main-start 2
+name center 3
+name main-end 5
+area gutter 1 2
+area info 2 4
+area photos 4 5
+sub 1 4
+-> 1: outer-edge gutter-start
+-> 2: main-start gutter-end info-start
+-> 3: center
+-> 4: info-end photos-start
+-> 5: main-end photos-end
+
+# `.middle`, from `main-start` to `main-end` -- the parent's lines 2 to 5.
+# NOTICE THAT `gutter` IS GONE. The area ends exactly where the subgrid
+# begins, so the subgrid touches it without overlapping it, and a clipped
+# range of no tracks is not an area to name
+grid 4
+name outer-edge 1
+name main-start 2
+name center 3
+name main-end 5
+area gutter 1 2
+area info 2 4
+area photos 4 5
+sub 2 3
+-> 1: main-start info-start
+-> 2: center
+-> 3: info-end photos-start
+-> 4: main-end photos-end
+
+# `.inner`, from `center` to the end -- the parent's lines 3 to 5. Every
+# EXPLICIT name inherits straight through, but `info-start` has moved: the
+# subgrid can only see the part of `info` from line 3 onwards, so the area
+# that exists inside it begins at the subgrid's own first line. `The line
+# name assignments of the subgrid might not always correspond exactly to the
+# line name assignments of the parent grid.`
+grid 4
+name outer-edge 1
+name main-start 2
+name center 3
+name main-end 5
+area gutter 1 2
+area info 2 4
+area photos 4 5
+sub 3 2
+-> 1: center info-start
+-> 2: info-end photos-start
+-> 3: main-end photos-end
+
+# AN AREA WHOLLY OUTSIDE THE SUBGRID CONTRIBUTES NOTHING AT ALL
+grid 4
+area gutter 1 2
+area photos 4 5
+sub 2 2
+-> 1:
+-> 2:
+-> 3:
+
+# AN AREA WHOLLY INSIDE KEEPS BOTH ITS EDGES where they were
+grid 4
+area info 2 4
+sub 1 4
+-> 1:
+-> 2: info-start
+-> 3:
+-> 4: info-end
+-> 5:
+
+# and one clipped at BOTH ends is pinned to the subgrid's two edges
+grid 4
+area wide 1 5
+sub 2 2
+-> 1: wide-start
+-> 2:
+-> 3: wide-end
+
+# `THESE NAMES ARE IN ADDITION TO ANY LINE NAMES SPECIFIED LOCALLY ON THE
+# SUBGRID` -- said once of each kind, so all three sources merge and none
+# replaces another
+grid 4
+name main-start 2
+area info 2 4
+sub 2 2
+local here 1
+local there 3
+-> 1: main-start info-start here
+-> 2:
+-> 3: info-end there
+
+# A LINE CAN CARRY THE SAME NAME TWICE, from the parent and from the subgrid
+# itself, and that is not an error: a search counts LINES with a name, and
+# one line is one line however many times it is listed
+grid 4
+name twice 2
+sub 2 2
+local twice 1
+-> 1: twice twice
+-> 2:
+-> 3:
+
+# A SUBGRID OF ONE TRACK still has two lines, and an area it covers exactly
+# names both of them
+grid 4
+area one 2 3
+sub 2 1
+-> 1: one-start
+-> 2: one-end
