@@ -272,6 +272,117 @@ pub fn pb_position(boxes: &mut crate::port::Cells, used: &mut crate::port::Cells
     }
     return (avail - pb_outer(boxes, 1, crate::port::cells_at(used, 1))) / 2;
 }
+pub fn pb_start_margin(out: &mut crate::port::Cells) -> i32 {
+    return crate::port::cells_at(out, 0);
+}
+pub fn pb_size(out: &mut crate::port::Cells) -> i32 {
+    return crate::port::cells_at(out, 1);
+}
+pub fn pb_end_margin(out: &mut crate::port::Cells) -> i32 {
+    return crate::port::cells_at(out, 2);
+}
+pub fn pb_fixed(avail: i32, bstart: i32, pstart: i32, pend: i32, bend: i32, size: i32, mstart: i32, mend: i32, endgives: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // `endgives` says which margin is ignored when the box is
+    // over-constrained: 0 for the top and left boxes, where §5.3.3
+    // ignores `margin-top` and `margin-left`, and 1 for the bottom
+    // and right ones, where it ignores the other. That is the ONLY
+    // difference between the four edges, and it is a difference the
+    // specification states twice rather than deriving.
+    let frame: i32 = (bstart + pstart) + (pend + bend);
+    let mut h: i32 = size;
+    let mut ms: i32 = mstart;
+    let mut me: i32 = mend;
+    // §5.3.3 rung 1: `if ... is larger than the height of the top
+    // page margin, then any auto values for margin-top or
+    // margin-bottom are, FOR THE FOLLOWING RULES, treated as
+    // zero`. Not clamped and not ignored -- they stop being auto.
+    let mut known: i32 = frame;
+    if h != pb_auto() {
+        known += h;
+    }
+    if ms != pb_auto() {
+        known += ms;
+    }
+    if me != pb_auto() {
+        known += me;
+    }
+    if known > avail {
+        if ms == pb_auto() {
+            ms = 0;
+        }
+        if me == pb_auto() {
+            me = 0;
+        }
+    }
+    // Rung 2: over-constrained, and the margin that gives way is
+    // the one the edge names.
+    if h != pb_auto() {
+        if ms != pb_auto() {
+            if me != pb_auto() {
+                if endgives == 1 {
+                    me = pb_auto();
+                } else {
+                    ms = pb_auto();
+                }
+            }
+        }
+    }
+    // Rung 3: exactly one auto follows from the equality.
+    let mut autos: i32 = 0;
+    if h == pb_auto() {
+        autos += 1;
+    }
+    if ms == pb_auto() {
+        autos += 1;
+    }
+    if me == pb_auto() {
+        autos += 1;
+    }
+    if autos == 1 {
+        if h == pb_auto() {
+            h = (avail - frame) - (ms + me);
+        }
+        if ms == pb_auto() {
+            ms = (avail - frame) - (h + me);
+        }
+        if me == pb_auto() {
+            me = (avail - frame) - (h + ms);
+        }
+    }
+    // Rungs 4 and 5 are ALTERNATIVES and the test that tells
+    // them apart is whether the SIZE is auto -- which rung 4
+    // then stops being. Written as one `if` with two arms for
+    // that reason: two separate tests would both fire, because
+    // the first sets the very thing the second asks about.
+    if autos > 1 {
+        if h == pb_auto() {
+            // `If height is set to auto, any other auto values
+            // become 0 and height follows from the resulting
+            // equality.`
+            if ms == pb_auto() {
+                ms = 0;
+            }
+            if me == pb_auto() {
+                me = 0;
+            }
+            h = (avail - frame) - (ms + me);
+        } else {
+            // `If both margin-top and margin-bottom are auto,
+            // their used values are equal.` The halving
+            // TRUNCATES and the remainder goes to the end
+            // margin, because SPEC §7 wants one answer and the
+            // specification has no opinion (D309).
+            let rest: i32 = (avail - frame) - h;
+            ms = rest / 2;
+            me = rest - (rest / 2);
+        }
+    }
+    crate::port::cells_drop(out, 0);
+    crate::port::cells_push(out, ms);
+    crate::port::cells_push(out, h);
+    crate::port::cells_push(out, me);
+    return 0;
+}
 pub fn probe(mut boxes: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut scratch: &mut crate::port::Cells, mut work: &mut crate::port::Cells, mut spare: &mut crate::port::Cells) -> i32 {
     // Through the identity gate: one edge resolved four ways -- two
     // boxes, three boxes, a fixed middle and a middle alone -- which
@@ -329,6 +440,72 @@ pub fn probe(mut boxes: &mut crate::port::Cells, mut out: &mut crate::port::Cell
             i += 1;
         }
         round += 1;
+    }
+    // And §5.3.3's fixed dimension, which is the other half of a
+    // margin box and the whole of a corner one. Every rung of the
+    // ladder is reached: an auto size, two auto margins, one auto
+    // margin, an over-constrained box on each edge, and a box that
+    // overflows and has its auto margins zeroed before being
+    // over-constrained by that very zeroing.
+    let mut k: i32 = 0;
+    while k < 10 {
+        let mut avail: i32 = 100;
+        let mut size: i32 = pb_auto();
+        let mut ms: i32 = 0;
+        let mut me: i32 = 0;
+        let mut gives: i32 = 0;
+        if k == 1 {
+            size = 40;
+            ms = pb_auto();
+            me = pb_auto();
+        }
+        if k == 2 {
+            avail = 101;
+            size = 40;
+            ms = pb_auto();
+            me = pb_auto();
+        }
+        if k == 3 {
+            size = 40;
+            ms = 10;
+            me = pb_auto();
+        }
+        if k == 4 {
+            size = 40;
+            ms = 10;
+            me = 20;
+        }
+        if k == 5 {
+            size = 40;
+            ms = 10;
+            me = 20;
+            gives = 1;
+        }
+        if k == 6 {
+            avail = 50;
+            size = 60;
+            ms = pb_auto();
+            me = pb_auto();
+        }
+        if k == 7 {
+            avail = 30;
+            size = 40;
+            ms = 5;
+            me = pb_auto();
+        }
+        if k == 8 {
+            ms = 10;
+            me = pb_auto();
+        }
+        if k == 9 {
+            ms = pb_auto();
+            me = pb_auto();
+        }
+        pb_fixed(avail, 2, 3, 4, 5, size, ms, me, gives, out);
+        acc = (acc * 31) + (pb_start_margin(out) + 1);
+        acc = (acc * 31) + (pb_size(out) + 1);
+        acc = (acc * 31) + (pb_end_margin(out) + 1);
+        k += 1;
     }
     return acc;
 }

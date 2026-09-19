@@ -316,6 +316,115 @@
     (return (- avail (pb-outer boxes 2 (cells-at used 2)))))
   (return (quot (- avail (pb-outer boxes 1 (cells-at used 1))) 2)))
 
+;; ------------------------------------------------- the fixed dimension
+;;
+;; §5.3.3. Every margin box has a dimension it does NOT share with its
+;; neighbours -- a top box's height, a left box's width -- and that one is
+;; not distributed at all. It is solved from an equality, the same way CSS
+;; 2.1 §10.6.4 solves a block's height:
+;;
+;;   margin-top + border-top-width + padding-top + height + padding-bottom
+;;   + border-bottom-width + margin-bottom = top page margin
+;;
+;; AND THE CORNERS ARE NOTHING BUT THIS, TWICE. §5.3.1: `for a corner
+;; page-margin box, [the containing block] is the rectangle defined by the
+;; intersection of the two page margins meeting at that corner` -- so a
+;; corner has two fixed dimensions and no variable one, and needs no
+;; distribution. Running this against the top margin gives its height and
+;; running it against the left margin gives its width.
+;;
+;; THE LADDER HAS FIVE RUNGS AND THEY ARE IN ORDER. An auto margin is
+;; zeroed if the box already overflows; THEN the over-constrained case is
+;; decided, which is why a margin that was auto and got zeroed can make a
+;; box over-constrained and be turned back into an auto; then one auto
+;; follows from the equality, an auto size swallows the other autos, and
+;; two auto margins centre the box.
+
+(defn ^:pub ^I32 pb-start-margin [^Cells out] (return (cells-at out 0)))
+(defn ^:pub ^I32 pb-size [^Cells out] (return (cells-at out 1)))
+(defn ^:pub ^I32 pb-end-margin [^Cells out] (return (cells-at out 2)))
+
+(defn ^:pub ^I32 pb-fixed [^I32 avail ^I32 bstart ^I32 pstart ^I32 pend
+                           ^I32 bend ^I32 size ^I32 mstart ^I32 mend
+                           ^I32 endgives ^:mut ^Cells out]
+  (comment "`endgives` says which margin is ignored when the box is")
+  (comment "over-constrained: 0 for the top and left boxes, where §5.3.3")
+  (comment "ignores `margin-top` and `margin-left`, and 1 for the bottom")
+  (comment "and right ones, where it ignores the other. That is the ONLY")
+  (comment "difference between the four edges, and it is a difference the")
+  (comment "specification states twice rather than deriving.")
+  (let [^I32 frame (+ (+ bstart pstart) (+ pend bend))
+        ^:mut ^I32 h size
+        ^:mut ^I32 ms mstart
+        ^:mut ^I32 me mend]
+    (comment "§5.3.3 rung 1: `if ... is larger than the height of the top")
+    (comment "page margin, then any auto values for margin-top or")
+    (comment "margin-bottom are, FOR THE FOLLOWING RULES, treated as")
+    (comment "zero`. Not clamped and not ignored -- they stop being auto.")
+    (let [^:mut ^I32 known frame]
+      (if (!= h (pb-auto))
+        (set known (+ known h)))
+      (if (!= ms (pb-auto))
+        (set known (+ known ms)))
+      (if (!= me (pb-auto))
+        (set known (+ known me)))
+      (if (> known avail)
+        (do (if (== ms (pb-auto))
+              (set ms 0))
+            (if (== me (pb-auto))
+              (set me 0)))))
+    (comment "Rung 2: over-constrained, and the margin that gives way is")
+    (comment "the one the edge names.")
+    (if (!= h (pb-auto))
+      (if (!= ms (pb-auto))
+        (if (!= me (pb-auto))
+          (if (== endgives 1)
+            (set me (pb-auto))
+            (set ms (pb-auto))))))
+    (comment "Rung 3: exactly one auto follows from the equality.")
+    (let [^:mut ^I32 autos 0]
+      (if (== h (pb-auto))
+        (set autos (+ autos 1)))
+      (if (== ms (pb-auto))
+        (set autos (+ autos 1)))
+      (if (== me (pb-auto))
+        (set autos (+ autos 1)))
+      (if (== autos 1)
+        (do (if (== h (pb-auto))
+              (set h (- (- avail frame) (+ ms me))))
+            (if (== ms (pb-auto))
+              (set ms (- (- avail frame) (+ h me))))
+            (if (== me (pb-auto))
+              (set me (- (- avail frame) (+ h ms))))))
+      (comment "Rungs 4 and 5 are ALTERNATIVES and the test that tells")
+      (comment "them apart is whether the SIZE is auto -- which rung 4")
+      (comment "then stops being. Written as one `if` with two arms for")
+      (comment "that reason: two separate tests would both fire, because")
+      (comment "the first sets the very thing the second asks about.")
+      (if (> autos 1)
+        (if (== h (pb-auto))
+          (do (comment "`If height is set to auto, any other auto values")
+              (comment "become 0 and height follows from the resulting")
+              (comment "equality.`")
+              (if (== ms (pb-auto))
+                (set ms 0))
+              (if (== me (pb-auto))
+                (set me 0))
+              (set h (- (- avail frame) (+ ms me))))
+          (do (comment "`If both margin-top and margin-bottom are auto,")
+              (comment "their used values are equal.` The halving")
+              (comment "TRUNCATES and the remainder goes to the end")
+              (comment "margin, because SPEC §7 wants one answer and the")
+              (comment "specification has no opinion (D309).")
+              (let [^I32 rest (- (- avail frame) h)]
+                (set ms (quot rest 2))
+                (set me (- rest (quot rest 2))))))))
+    (cells-drop out 0)
+    (cells-push out ms)
+    (cells-push out h)
+    (cells-push out me))
+  (return 0))
+
 ;; ------------------------------------------------------------- the probe
 
 (defn ^:pub ^I32 probe [^:mut ^Cells boxes ^:mut ^Cells out
@@ -370,4 +479,43 @@
                               (+ (pb-position boxes out 1000 i) 1)))
                   (set i (+ i 1)))))
           (set round (+ round 1))))
+    (comment "And §5.3.3's fixed dimension, which is the other half of a")
+    (comment "margin box and the whole of a corner one. Every rung of the")
+    (comment "ladder is reached: an auto size, two auto margins, one auto")
+    (comment "margin, an over-constrained box on each edge, and a box that")
+    (comment "overflows and has its auto margins zeroed before being")
+    (comment "over-constrained by that very zeroing.")
+    (let [^:mut ^I32 k 0]
+      (while (< k 10)
+        (do (let [^:mut ^I32 avail 100
+                  ^:mut ^I32 size (pb-auto)
+                  ^:mut ^I32 ms 0
+                  ^:mut ^I32 me 0
+                  ^:mut ^I32 gives 0]
+              (if (== k 1)
+                (do (set size 40) (set ms (pb-auto)) (set me (pb-auto))))
+              (if (== k 2)
+                (do (set avail 101) (set size 40)
+                    (set ms (pb-auto)) (set me (pb-auto))))
+              (if (== k 3)
+                (do (set size 40) (set ms 10) (set me (pb-auto))))
+              (if (== k 4)
+                (do (set size 40) (set ms 10) (set me 20)))
+              (if (== k 5)
+                (do (set size 40) (set ms 10) (set me 20) (set gives 1)))
+              (if (== k 6)
+                (do (set avail 50) (set size 60)
+                    (set ms (pb-auto)) (set me (pb-auto))))
+              (if (== k 7)
+                (do (set avail 30) (set size 40) (set ms 5)
+                    (set me (pb-auto))))
+              (if (== k 8)
+                (do (set ms 10) (set me (pb-auto))))
+              (if (== k 9)
+                (do (set ms (pb-auto)) (set me (pb-auto))))
+              (pb-fixed avail 2 3 4 5 size ms me gives out)
+              (set acc (+ (* acc 31) (+ (pb-start-margin out) 1)))
+              (set acc (+ (* acc 31) (+ (pb-size out) 1)))
+              (set acc (+ (* acc 31) (+ (pb-end-margin out) 1))))
+            (set k (+ k 1)))))
     (return acc)))

@@ -101,6 +101,50 @@ Fourteen mutations, four surviving, all of them equivalent:
 
 (D377.)
 
+## The fixed dimension, and why the corners need nothing else
+
+§5.3.3 gives the other dimension — a top box's height, a left box's width —
+and it is not distributed at all. It is solved from an equality, the way
+CSS 2.1 §10.6.4 solves a block's height:
+
+> `margin-top + border-top-width + padding-top + height + padding-bottom +
+> border-bottom-width + margin-bottom = top page margin`
+
+**And a corner box is nothing but this, twice.** §5.3.1 says its containing
+block is "the rectangle defined by the intersection of the two page margins
+meeting at that corner", so a corner has two fixed dimensions and no variable
+one: run the equality against the top margin for its height and against the
+left margin for its width, and there is nothing left to share.
+
+The ladder has five rungs and **they are in order**, which is the whole
+difficulty:
+
+1. an auto margin is **zeroed** if the box already overflows — "for the
+   following rules, treated as zero", so it stops being auto;
+2. *then* the over-constrained case is decided — which is why a margin that
+   was auto and got zeroed in rung 1 can make a box over-constrained and be
+   turned back into an auto;
+3. exactly one auto follows from the equality;
+4. an auto size sets any other auto to zero and takes the rest;
+5. two auto margins are equal, which centres the box.
+
+**Rungs 4 and 5 are alternatives and the test that tells them apart is
+whether the size is auto — which rung 4 then stops it being.** Written as two
+separate tests they both fire: the first sets the very thing the second asks
+about, and a box with an auto size and one auto margin comes out centred
+instead. The corpus caught that on its first run.
+
+The margin that gives way when a box is over-constrained is the only
+difference between the four edges: `margin-top` for the top boxes,
+`margin-bottom` for the bottom, `margin-left` for the left, `margin-right` for
+the right. The specification states it twice rather than deriving it, and so
+does this.
+
+**One mutation survives and it is equivalent**: testing the overflow with
+`>=` instead of `>`. When the box exactly fills its margin the equality is
+already satisfied, so zeroing an auto margin gives the number the equality
+would have given it anyway.
+
 ## Two rules about other languages, learned the hard way
 
 The Rust arm will not lend the same arena twice in one call, so

@@ -275,6 +275,117 @@ public final class Pagebox {
         }
         return (avail - pbOuter(boxes, 1, nome.Port.cellsAt(used, 1))) / 2;
     }
+    public static int pbStartMargin(nome.Port.Cells out) {
+        return nome.Port.cellsAt(out, 0);
+    }
+    public static int pbSize(nome.Port.Cells out) {
+        return nome.Port.cellsAt(out, 1);
+    }
+    public static int pbEndMargin(nome.Port.Cells out) {
+        return nome.Port.cellsAt(out, 2);
+    }
+    public static int pbFixed(int avail, int bstart, int pstart, int pend, int bend, int size, int mstart, int mend, int endgives, nome.Port.Cells out) {
+        // `endgives` says which margin is ignored when the box is
+        // over-constrained: 0 for the top and left boxes, where §5.3.3
+        // ignores `margin-top` and `margin-left`, and 1 for the bottom
+        // and right ones, where it ignores the other. That is the ONLY
+        // difference between the four edges, and it is a difference the
+        // specification states twice rather than deriving.
+        int frame = (bstart + pstart) + (pend + bend);
+        int h = size;
+        int ms = mstart;
+        int me = mend;
+        // §5.3.3 rung 1: `if ... is larger than the height of the top
+        // page margin, then any auto values for margin-top or
+        // margin-bottom are, FOR THE FOLLOWING RULES, treated as
+        // zero`. Not clamped and not ignored -- they stop being auto.
+        int known = frame;
+        if (h != pbAuto()) {
+            known += h;
+        }
+        if (ms != pbAuto()) {
+            known += ms;
+        }
+        if (me != pbAuto()) {
+            known += me;
+        }
+        if (known > avail) {
+            if (ms == pbAuto()) {
+                ms = 0;
+            }
+            if (me == pbAuto()) {
+                me = 0;
+            }
+        }
+        // Rung 2: over-constrained, and the margin that gives way is
+        // the one the edge names.
+        if (h != pbAuto()) {
+            if (ms != pbAuto()) {
+                if (me != pbAuto()) {
+                    if (endgives == 1) {
+                        me = pbAuto();
+                    } else {
+                        ms = pbAuto();
+                    }
+                }
+            }
+        }
+        // Rung 3: exactly one auto follows from the equality.
+        int autos = 0;
+        if (h == pbAuto()) {
+            autos += 1;
+        }
+        if (ms == pbAuto()) {
+            autos += 1;
+        }
+        if (me == pbAuto()) {
+            autos += 1;
+        }
+        if (autos == 1) {
+            if (h == pbAuto()) {
+                h = (avail - frame) - (ms + me);
+            }
+            if (ms == pbAuto()) {
+                ms = (avail - frame) - (h + me);
+            }
+            if (me == pbAuto()) {
+                me = (avail - frame) - (h + ms);
+            }
+        }
+        // Rungs 4 and 5 are ALTERNATIVES and the test that tells
+        // them apart is whether the SIZE is auto -- which rung 4
+        // then stops being. Written as one `if` with two arms for
+        // that reason: two separate tests would both fire, because
+        // the first sets the very thing the second asks about.
+        if (autos > 1) {
+            if (h == pbAuto()) {
+                // `If height is set to auto, any other auto values
+                // become 0 and height follows from the resulting
+                // equality.`
+                if (ms == pbAuto()) {
+                    ms = 0;
+                }
+                if (me == pbAuto()) {
+                    me = 0;
+                }
+                h = (avail - frame) - (ms + me);
+            } else {
+                // `If both margin-top and margin-bottom are auto,
+                // their used values are equal.` The halving
+                // TRUNCATES and the remainder goes to the end
+                // margin, because SPEC §7 wants one answer and the
+                // specification has no opinion (D309).
+                int rest = (avail - frame) - h;
+                ms = rest / 2;
+                me = rest - (rest / 2);
+            }
+        }
+        nome.Port.cellsDrop(out, 0);
+        nome.Port.cellsPush(out, ms);
+        nome.Port.cellsPush(out, h);
+        nome.Port.cellsPush(out, me);
+        return 0;
+    }
     public static int probe(nome.Port.Cells boxes, nome.Port.Cells out, nome.Port.Cells scratch, nome.Port.Cells work, nome.Port.Cells spare) {
         // Through the identity gate: one edge resolved four ways -- two
         // boxes, three boxes, a fixed middle and a middle alone -- which
@@ -332,6 +443,72 @@ public final class Pagebox {
                 i += 1;
             }
             round += 1;
+        }
+        // And §5.3.3's fixed dimension, which is the other half of a
+        // margin box and the whole of a corner one. Every rung of the
+        // ladder is reached: an auto size, two auto margins, one auto
+        // margin, an over-constrained box on each edge, and a box that
+        // overflows and has its auto margins zeroed before being
+        // over-constrained by that very zeroing.
+        int k = 0;
+        while (k < 10) {
+            int avail = 100;
+            int size = pbAuto();
+            int ms = 0;
+            int me = 0;
+            int gives = 0;
+            if (k == 1) {
+                size = 40;
+                ms = pbAuto();
+                me = pbAuto();
+            }
+            if (k == 2) {
+                avail = 101;
+                size = 40;
+                ms = pbAuto();
+                me = pbAuto();
+            }
+            if (k == 3) {
+                size = 40;
+                ms = 10;
+                me = pbAuto();
+            }
+            if (k == 4) {
+                size = 40;
+                ms = 10;
+                me = 20;
+            }
+            if (k == 5) {
+                size = 40;
+                ms = 10;
+                me = 20;
+                gives = 1;
+            }
+            if (k == 6) {
+                avail = 50;
+                size = 60;
+                ms = pbAuto();
+                me = pbAuto();
+            }
+            if (k == 7) {
+                avail = 30;
+                size = 40;
+                ms = 5;
+                me = pbAuto();
+            }
+            if (k == 8) {
+                ms = 10;
+                me = pbAuto();
+            }
+            if (k == 9) {
+                ms = pbAuto();
+                me = pbAuto();
+            }
+            pbFixed(avail, 2, 3, 4, 5, size, ms, me, gives, out);
+            acc = (acc * 31) + (pbStartMargin(out) + 1);
+            acc = (acc * 31) + (pbSize(out) + 1);
+            acc = (acc * 31) + (pbEndMargin(out) + 1);
+            k += 1;
         }
         return acc;
     }

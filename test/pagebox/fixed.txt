@@ -1,0 +1,92 @@
+# The corpus for the FIXED dimension of a page-margin box -- css-page-3
+# §5.3.3. Every margin box has a dimension it does not share with its
+# neighbours (a top box's height, a left box's width) and that one is solved
+# from an equality rather than distributed.
+#
+#     fixed <avail> <border-start> <padding-start> <padding-end> <border-end>
+#           <size|auto> <margin-start|auto> <margin-end|auto> <start|end>
+#     -> <margin-start> <size> <margin-end>
+#
+# The last field says which margin is ignored when the box is
+# over-constrained: `start` for the top and left boxes, `end` for the bottom
+# and right ones. That is the only difference between the four edges.
+#
+# A CORNER BOX IS NOTHING BUT TWO OF THESE. §5.3.1 says its containing block
+# is `the rectangle defined by the intersection of the two page margins
+# meeting at that corner`, so it has two fixed dimensions and no variable one
+# -- run against the top margin for its height and the left margin for its
+# width, and there is nothing left to distribute.
+
+# an auto size fills the margin
+fixed 100 0 0 0 0 auto 0 0 start
+-> 0 100 0
+
+# two auto margins centre the box, which is what §5.3.3's last rung is for
+fixed 100 0 0 0 0 40 auto auto start
+-> 30 40 30
+
+# AND THE CENTRING TRUNCATES. Sixty-one units do not halve, so the remainder
+# goes to the end margin -- the specification has no opinion and SPEC §7
+# demands one.
+fixed 101 0 0 0 0 40 auto auto start
+-> 30 40 31
+
+# one auto margin follows from the equality
+fixed 100 0 0 0 0 40 10 auto start
+-> 10 40 50
+
+# OVER-CONSTRAINED, AND THE TOP EDGE GIVES UP ITS TOP MARGIN. All three are
+# specified, so `the specified value of margin-top is treated as auto` and
+# then follows from the equality.
+fixed 100 0 0 0 0 40 10 20 start
+-> 40 40 20
+
+# the same box on the bottom edge gives up the other margin instead
+fixed 100 0 0 0 0 40 10 20 end
+-> 10 40 50
+
+# AN OVERFLOWING BOX ZEROES ITS AUTO MARGINS FIRST, AND THAT MAKES IT
+# OVER-CONSTRAINED. Sixty units do not fit in fifty, so both auto margins are
+# `treated as zero` -- and a box with no autos left is over-constrained, so
+# the start margin becomes auto again and comes out negative.
+fixed 50 0 0 0 0 60 auto auto start
+-> -10 60 0
+
+# the same, with one margin specified
+fixed 30 0 0 0 0 40 5 auto start
+-> -10 40 0
+
+# borders and padding are part of the equality
+fixed 100 2 3 4 5 auto 10 20 start
+-> 10 56 20
+
+# everything auto: the margins go to zero and the size takes the rest
+fixed 100 0 0 0 0 auto auto auto start
+-> 0 100 0
+
+# AN AUTO SIZE SWALLOWS AN AUTO MARGIN rather than sharing with it: `if
+# height is set to auto, any other auto values become 0 and height follows`.
+fixed 100 0 0 0 0 auto 10 auto start
+-> 10 90 0
+
+# a frame larger than the margin gives a negative size rather than a clamp
+fixed 10 2 3 4 5 auto auto auto start
+-> 0 -4 0
+
+# A CORNER BOX, BOTH WAYS. @top-left-corner sits where a 60-unit top margin
+# meets a 40-unit left margin; its height is solved against the first and its
+# width against the second, and neither is distributed.
+fixed 60 0 0 0 0 auto 0 0 start
+-> 0 60 0
+fixed 40 0 0 0 0 auto 0 0 start
+-> 0 40 0
+
+# THE FRAME IS PART OF THE OVERFLOW TEST. Ten units of content fit in twenty
+# on their own; with fourteen of border and padding around them they do not,
+# so the auto margins are zeroed -- and zeroing them makes the box
+# over-constrained, so the start margin comes back as auto and goes negative.
+# A test that weighed only the content would centre the box instead and give
+# both margins minus two.
+fixed 20 2 3 4 5 10 auto auto start
+-> -4 10 0
+

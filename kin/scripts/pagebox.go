@@ -221,6 +221,128 @@ func resolve(bs [3]box, avail int32) [3]int32 {
 	return used
 }
 
+type fixedRow struct {
+	line                        int
+	avail, bs, ps, pe, be       int32
+	size, ms, me, endGives      int32
+	want                        [3]int32
+}
+
+func readFixed(path string) ([]fixedRow, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	var rows []fixedRow
+	sc := bufio.NewScanner(f)
+	for n := 1; sc.Scan(); n++ {
+		s := strings.TrimSpace(sc.Text())
+		if s == "" || strings.HasPrefix(s, "#") {
+			continue
+		}
+		fs := strings.Fields(s)
+		num := func(t string) int32 {
+			if t == "auto" {
+				return -1
+			}
+			v, _ := strconv.Atoi(t)
+			return int32(v)
+		}
+		switch fs[0] {
+		case "fixed":
+			if len(fs) != 10 {
+				return nil, fmt.Errorf("%s:%d: fixed wants nine fields",
+					path, n)
+			}
+			g := int32(0)
+			if fs[9] == "end" {
+				g = 1
+			} else if fs[9] != "start" {
+				return nil, fmt.Errorf("%s:%d: %q is not start or end",
+					path, n, fs[9])
+			}
+			rows = append(rows, fixedRow{line: n, avail: num(fs[1]),
+				bs: num(fs[2]), ps: num(fs[3]), pe: num(fs[4]),
+				be: num(fs[5]), size: num(fs[6]), ms: num(fs[7]),
+				me: num(fs[8]), endGives: g})
+		case "->":
+			if len(rows) == 0 {
+				return nil, fmt.Errorf("%s:%d: an answer with no box",
+					path, n)
+			}
+			r := &rows[len(rows)-1]
+			for i := 0; i < 3; i++ {
+				v, err := strconv.Atoi(fs[i+1])
+				if err != nil {
+					return nil, fmt.Errorf("%s:%d: %v", path, n, err)
+				}
+				r.want[i] = int32(v)
+			}
+		default:
+			return nil, fmt.Errorf("%s:%d: %q is not fixed or ->", path, n,
+				fs[0])
+		}
+	}
+	return rows, sc.Err()
+}
+
+// fixedSecond is §5.3.3 written out a second time.
+func fixedSecond(r fixedRow) [3]int32 {
+	const auto = int32(-1)
+	frame := r.bs + r.ps + r.pe + r.be
+	h, ms, me := r.size, r.ms, r.me
+	known := frame
+	for _, v := range []int32{h, ms, me} {
+		if v != auto {
+			known += v
+		}
+	}
+	if known > r.avail {
+		if ms == auto {
+			ms = 0
+		}
+		if me == auto {
+			me = 0
+		}
+	}
+	if h != auto && ms != auto && me != auto {
+		if r.endGives == 1 {
+			me = auto
+		} else {
+			ms = auto
+		}
+	}
+	autos := 0
+	for _, v := range []int32{h, ms, me} {
+		if v == auto {
+			autos++
+		}
+	}
+	switch {
+	case autos == 1:
+		if h == auto {
+			h = r.avail - frame - ms - me
+		} else if ms == auto {
+			ms = r.avail - frame - h - me
+		} else {
+			me = r.avail - frame - h - ms
+		}
+	case h == auto:
+		if ms == auto {
+			ms = 0
+		}
+		if me == auto {
+			me = 0
+		}
+		h = r.avail - frame - ms - me
+	case autos > 1:
+		rest := r.avail - frame - h
+		ms, me = rest/2, rest-rest/2
+	}
+	return [3]int32{ms, h, me}
+}
+
 func main() {
 	repo := os.Args[1]
 	verbose := len(os.Args) > 3 && os.Args[3] == "-v"
@@ -359,9 +481,50 @@ func main() {
 		fmt.Printf("  FAIL only %d edges\n", len(rows))
 		fail++
 	}
-	for _, sh := range shown {
-		fmt.Println(sh)
+	// --- §5.3.3, THE FIXED DIMENSION
+	//
+	// The same ladder written out a second time, in Go, from the same five
+	// sentences. Two readers by one hand can be wrong together; what this
+	// catches is a kin bug the Go does not share, and an arithmetic slip in
+	// either.
+	{
+		rows, err := readFixed(filepath.Join(repo, "test", "pagebox",
+			"fixed.txt"))
+		if err != nil {
+			fmt.Printf("  FAIL %v\n", err)
+			os.Exit(1)
+		}
+		o := port.NewCells()
+		for _, r := range rows {
+			pagebox.PbFixed(r.avail, r.bs, r.ps, r.pe, r.be, r.size, r.ms,
+				r.me, r.endGives, o)
+			got := [3]int32{pagebox.PbStartMargin(o), pagebox.PbSize(o),
+				pagebox.PbEndMargin(o)}
+			if got != r.want {
+				note(fmt.Sprintf("fixed (line %d): %v, the corpus says %v",
+					r.line, got, r.want))
+				continue
+			}
+			pass++
+			if second := fixedSecond(r); got != second {
+				note(fmt.Sprintf("fixed (line %d): %v, the harness says %v",
+					r.line, got, second))
+				continue
+			}
+			pass++
+			// THE EQUALITY §5.3.3 STATES MUST HOLD, whatever the ladder did
+			// to get there -- that is the one claim independent of the five
+			// rungs.
+			if got[0]+r.bs+r.ps+got[1]+r.pe+r.be+got[2] != r.avail {
+				note(fmt.Sprintf("fixed (line %d): %v does not sum to %d",
+					r.line, got, r.avail))
+				continue
+			}
+			pass++
+		}
+		fmt.Printf("  %d fixed dimensions\n", len(rows))
 	}
+
 	// A BOX THAT IS NOT GENERATED IS NOT PINNED, whatever the caller left
 	// in its row. The corpus cannot say this -- a box with no `box` line
 	// has no bounds to give -- so it is asked of the arena directly: an
@@ -402,6 +565,9 @@ func main() {
 		}
 	}
 
+	for _, sh := range shown {
+		fmt.Println(sh)
+	}
 	total := pass + fail
 	fmt.Printf("  pagebox: %d of %d (%.1f%%)\n", pass, total,
 		100*float64(pass)/float64(total))
