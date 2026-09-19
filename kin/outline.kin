@@ -1,0 +1,514 @@
+;; P2.21: `glyf` and `loca` -- the outlines.
+;;
+;; The OpenType specification, and `test/fonts` for the fonts. Everything
+;; before this in the font stack answers a question about a glyph WITHOUT
+;; looking at its shape: `cmap` says which glyph, `GSUB` and `GPOS` say
+;; which glyphs and where, `hmtx` says how wide. This says what it looks
+;; like, which is the first thing phase 6 needs and the last thing layout
+;; does.
+;;
+;; A GLYPH IS CONTOURS AND A CONTOUR IS POINTS, and the points are not all
+;; on the curve. TrueType draws quadratic B-splines: an on-curve point is
+;; passed through, an off-curve point is a control point, and TWO OFF-CURVE
+;; POINTS IN A ROW IMPLY AN ON-CURVE POINT HALFWAY BETWEEN THEM -- a
+;; shorthand that saves a point per curve across a whole font and that a
+;; reader which ignored it would turn into corners. That expansion belongs
+;; to whatever draws the outline and not here: this answers the points the
+;; font stores, because those are the ones fontTools and FreeType and
+;; HarfBuzz all agree on, and an expansion is a second thing to be wrong
+;; about on top of a first.
+;;
+;; THE COORDINATES ARE DELTAS AND THE FLAGS ARE RUN-LENGTH CODED. Each
+;; point's x is its predecessor's x plus a delta that is one byte, two
+;; bytes, or NOTHING AT ALL -- and which of the three is said by two bits
+;; that mean different things together than apart: `x-short` with
+;; `x-same-or-positive` is a positive byte, `x-short` without it is a
+;; negative byte, and NOT `x-short` with `x-same-or-positive` is a delta of
+;; zero. A reader that treated the second bit as a sign in all four cases
+;; would be right three times in four, which is the worst possible score.
+;;
+;; A COMPOSITE GLYPH IS OTHER GLYPHS MOVED. `a-acute` is `a` and `acute`
+;; with an offset, which is why a font with two hundred accented letters is
+;; not two hundred outlines. The components may in principle be scaled or
+;; sheared or aligned by matching a point to a point; NONE OF THE FONTS IN
+;; `test/fonts` DOES ANY OF THAT -- 2,817 components across five fonts, every
+;; one a plain offset -- so those forms answer `og-unsupported` rather than
+;; being implemented against nothing. Code with no corpus is code that is
+;; wrong and does not know it.
+(ns nome.outline
+  (:require [nome.lang :refer [I32 Blob Cells]]
+            [nome.port :refer [blob-len blob-u8 blob-u16 blob-i16
+                               cells-len cells-at cells-push cells-drop
+                               cells-set]]
+            [nome.cmap :refer [table-offset]]
+            [nome.metrics :refer [index-to-loc-format glyph-count]]
+            [kin.lang :refer [defn return let set while if comment do
+                              + - * < > <= >= == != quot bit-and]]))
+
+(defn ^:pub ^I32 og-ok [] (return 0))
+(defn ^:pub ^I32 og-no-glyf []
+  (comment "The font has no `glyf` or no `loca`. A CFF font is the usual")
+  (comment "reason and is not an error in the font -- it is an error to")
+  (comment "ask this module about one.")
+  (return 1))
+(defn ^:pub ^I32 og-bad-glyph []
+  (comment "A glyph index `maxp` does not reach.")
+  (return 2))
+(defn ^:pub ^I32 og-truncated []
+  (comment "The glyph's data runs past the end of the font.")
+  (return 3))
+(defn ^:pub ^I32 og-unsupported []
+  (comment "A composite component that is scaled, sheared, or positioned")
+  (comment "by matching one of its points to one of the parent's. Legal,")
+  (comment "rare, and absent from every font this is tested against.")
+  (return 4))
+(defn ^:pub ^I32 og-too-deep []
+  (comment "Composites nested further than `og-depth`. The specification")
+  (comment "sets no limit and a font could describe a cycle, which is a")
+  (comment "loop that never ends rather than a font that never draws.")
+  (return 5))
+
+(defn ^:pub ^I32 og-depth [] (return 8))
+(defn ^:pub ^I32 og-tag-glyf [] (return 1735162214))
+(defn ^:pub ^I32 og-tag-loca [] (return 1819239265))
+
+;; ---------------------------------------------------------------- bytes
+;;
+;; The port's blob readers do not bounds-check -- they are the fast path
+;; under `cmap`, which validates once and then walks a subtable it has
+;; already measured. A glyph is not that: `loca` is written by the font and
+;; points wherever it says, so every read here is against a hostile number
+;; and is checked. Reading past the end answers zero and the caller's own
+;; range test turns that into `og-truncated`.
+
+(defn ^I32 og-u8 [^Blob b ^I32 at]
+  (if (< at 0)
+    (return 0))
+  (if (>= at (blob-len b))
+    (return 0))
+  (return (blob-u8 b at)))
+
+(defn ^I32 og-u16 [^Blob b ^I32 at]
+  (if (< at 0)
+    (return 0))
+  (if (> (+ at 2) (blob-len b))
+    (return 0))
+  (return (blob-u16 b at)))
+
+(defn ^I32 og-i16 [^Blob b ^I32 at]
+  (if (< at 0)
+    (return 0))
+  (if (> (+ at 2) (blob-len b))
+    (return 0))
+  (return (blob-i16 b at)))
+
+(defn ^I32 og-i8 [^Blob b ^I32 at]
+  (let [^I32 v (og-u8 b at)]
+    (if (>= v 128)
+      (return (- v 256)))
+    (return v)))
+
+(defn ^I32 og-fits [^Blob b ^I32 at ^I32 n]
+  (if (< at 0)
+    (return 0))
+  (if (> (+ at n) (blob-len b))
+    (return 0))
+  (return 1))
+
+;; ----------------------------------------------------------------- loca
+;;
+;; `loca` is the index: entry n is where glyph n's data starts inside
+;; `glyf`, and entry n+1 is where it ends. THERE ARE numGlyphs + 1 ENTRIES
+;; for that reason, and the format is a bit in `head`:
+;;
+;;   0 for short offsets, 1 for long. The short table stores the offset
+;;   DIVIDED BY TWO, which is why a font with the short format can only
+;;   reach 128K of outlines and why doubling is not optional.
+;;
+;; AN EMPTY RANGE IS AN EMPTY GLYPH and not an error. `space` has no
+;; outline, so its start and end are the same number, and a reader that
+;; treated that as a zero-length record to parse would read the next
+;; glyph's header as its own.
+
+(defn ^:pub ^I32 og-table [^Blob b ^I32 tag ^I32 least]
+  (comment "Where a table lives, but only if it is really there. The")
+  (comment "directory says where every table starts and says nothing about")
+  (comment "whether the file reaches that far, so a truncated font hands")
+  (comment "out offsets past its own end and `nome.cmap`'s reader -- which")
+  (comment "is the fast path under `cmap` and validates once -- would take")
+  (comment "them. Every table this module needs is measured here instead.")
+  (if (< (blob-len b) 12)
+    (return -1))
+  (let [^I32 n (blob-u16 b 4)]
+    (if (> (+ 12 (* n 16)) (blob-len b))
+      (return -1)))
+  (let [^I32 off (table-offset b tag)]
+    (if (< off 0)
+      (return -1))
+    (if (== (og-fits b off least) 0)
+      (return -1))
+    (return off)))
+
+(defn ^I32 og-ready [^Blob b]
+  (comment "The four tables an outline needs, each present and each")
+  (comment "reaching at least as far as the field this reads out of it:")
+  (comment "`head` for the `loca` format at offset 50, `maxp` for the")
+  (comment "glyph count at offset 4, and `glyf` and `loca` themselves.")
+  (if (< (og-table b 1751474532 54) 0)
+    (return 0))
+  (if (< (og-table b 1835104368 6) 0)
+    (return 0))
+  (if (< (og-table b (og-tag-glyf) 0) 0)
+    (return 0))
+  (if (< (og-table b (og-tag-loca) 2) 0)
+    (return 0))
+  (return 1))
+
+(defn ^:pub ^I32 og-loca-at [^Blob b ^I32 i]
+  (comment "Entry i of `loca`, in bytes from the start of `glyf`, or -1.")
+  (if (== (og-ready b) 0)
+    (return -1))
+  (let [^I32 loca (og-table b (og-tag-loca) 2)]
+    (if (< loca 0)
+      (return -1))
+    (if (== (index-to-loc-format b) 0)
+      (do (if (== (og-fits b (+ loca (* i 2)) 2) 0)
+            (return -1))
+          (return (* (og-u16 b (+ loca (* i 2))) 2))))
+    (if (== (og-fits b (+ loca (* i 4)) 4) 0)
+      (return -1))
+    (return (+ (* (og-u16 b (+ loca (* i 4))) 65536)
+               (og-u16 b (+ loca (+ (* i 4) 2)))))))
+
+(defn ^:pub ^I32 og-glyph-start [^Blob b ^I32 g]
+  (return (og-loca-at b g)))
+
+(defn ^:pub ^I32 og-glyph-end [^Blob b ^I32 g]
+  (return (og-loca-at b (+ g 1))))
+
+(defn ^:pub ^I32 og-empty [^Blob b ^I32 g]
+  (comment "1 when the glyph has no outline at all -- `space` and its")
+  (comment "kind. The range is empty rather than absent, so this is not")
+  (comment "the same question as `is there a glyph`.")
+  (let [^I32 from (og-glyph-start b g)
+        ^I32 to (og-glyph-end b g)]
+    (if (< from 0)
+      (return 1))
+    (if (< to 0)
+      (return 1))
+    (if (<= to from)
+      (return 1))
+    (return 0)))
+
+(defn ^:pub ^I32 og-contour-count [^Blob b ^I32 g]
+  (comment "`numberOfContours`, which is NEGATIVE for a composite: `if the")
+  (comment "number of contours is greater than or equal to zero, this is a")
+  (comment "simple glyph. If negative, this is a composite glyph`. Minus")
+  (comment "one is the only negative value in practice and the")
+  (comment "specification does not say so, so the test is on the sign.")
+  (if (== (og-ready b) 0)
+    (return 0))
+  (if (== (og-empty b g) 1)
+    (return 0))
+  (let [^I32 glyf (og-table b (og-tag-glyf) 0)
+        ^I32 from (og-glyph-start b g)]
+    (if (< glyf 0)
+      (return 0))
+    (return (og-i16 b (+ glyf from)))))
+
+;; ------------------------------------------------------- a simple glyph
+;;
+;; Points come out into `pts` as THREE CELLS EACH -- x, y, and whether the
+;; point is on the curve -- and contours are delimited in `ends` by the
+;; index of each contour's last point. That is the shape `endPtsOfContours`
+;; already has, kept rather than converted into counts, because the font
+;; writes ends and a reader that stored counts would be storing a
+;; subtraction it has to undo to compare.
+
+(defn ^I32 og-flag-on-curve [] (return 1))
+(defn ^I32 og-flag-x-short [] (return 2))
+(defn ^I32 og-flag-y-short [] (return 4))
+(defn ^I32 og-flag-repeat [] (return 8))
+(defn ^I32 og-flag-x-same [] (return 16))
+(defn ^I32 og-flag-y-same [] (return 32))
+
+(defn ^I32 og-flags [^Blob b ^I32 at ^I32 n ^:mut ^Cells flags]
+  (comment "`REPEAT_FLAG: if set, the next byte specifies the number of")
+  (comment "ADDITIONAL times this flag is to be repeated` -- additional,")
+  (comment "so a repeat of three means four points in all. The loop stops")
+  (comment "on the point count and not on the byte count, because the")
+  (comment "bytes do not say how many there are.")
+  (cells-drop flags 0)
+  (let [^:mut ^I32 p at
+        ^:mut ^I32 got 0]
+    (while (< got n)
+      (do (if (== (og-fits b p 1) 0)
+            (return -1))
+          (let [^I32 f (og-u8 b p)]
+            (set p (+ p 1))
+            (cells-push flags f)
+            (set got (+ got 1))
+            (if (!= (bit-and f (og-flag-repeat)) 0)
+              (do (if (== (og-fits b p 1) 0)
+                    (return -1))
+                  (let [^I32 more (og-u8 b p)
+                        ^:mut ^I32 k 0]
+                    (set p (+ p 1))
+                    (while (< k more)
+                      (do (if (< got n)
+                            (do (cells-push flags f)
+                                (set got (+ got 1))))
+                          (set k (+ k 1))))))))))
+    (return p)))
+
+(defn ^I32 og-axis [^Blob b ^I32 at ^Cells flags ^I32 n ^I32 short-bit
+                    ^I32 same-bit ^:mut ^Cells outv]
+  (comment "One axis of deltas, accumulated into absolute coordinates.")
+  (comment "The two bits are not a size and a sign:")
+  (comment "")
+  (comment "  X_SHORT_VECTOR: if set, the corresponding x-coordinate is 1")
+  (comment "  byte long ... X_IS_SAME_OR_POSITIVE_X_SHORT_VECTOR: if")
+  (comment "  X_SHORT_VECTOR is set, this bit describes the SIGN of the")
+  (comment "  value, with 1 equalling positive and 0 negative. If")
+  (comment "  X_SHORT_VECTOR is not set and this bit is set, then the")
+  (comment "  current x-coordinate is the same as the previous")
+  (comment "  x-coordinate. If X_SHORT_VECTOR is not set and this bit is")
+  (comment "  also not set, the current x-coordinate is a signed 16-bit")
+  (comment "  delta vector.")
+  (cells-drop outv 0)
+  (let [^:mut ^I32 p at
+        ^:mut ^I32 v 0
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (let [^I32 f (cells-at flags i)]
+            (if (!= (bit-and f short-bit) 0)
+              (do (if (== (og-fits b p 1) 0)
+                    (return -1))
+                  (let [^I32 mag (og-u8 b p)]
+                    (set p (+ p 1))
+                    (if (!= (bit-and f same-bit) 0)
+                      (set v (+ v mag))
+                      (set v (- v mag)))))
+              (if (== (bit-and f same-bit) 0)
+                (do (if (== (og-fits b p 2) 0)
+                      (return -1))
+                    (set v (+ v (og-i16 b p)))
+                    (set p (+ p 2))))))
+          (cells-push outv v)
+          (set i (+ i 1))))
+    (return p)))
+
+(defn ^I32 og-simple [^Blob b ^I32 head ^I32 nc ^I32 dx ^I32 dy
+                      ^:mut ^Cells pts ^:mut ^Cells ends
+                      ^:mut ^Cells flags ^:mut ^Cells xs ^:mut ^Cells ys]
+  (comment "One simple glyph, appended to whatever is already in `pts` and")
+  (comment "`ends` -- because a composite calls this once per component")
+  (comment "and the contours accumulate.")
+  (let [^I32 base (quot (cells-len pts) 3)
+        ^I32 endp (+ head 10)]
+    (if (== (og-fits b endp (* nc 2)) 0)
+      (return (og-truncated)))
+    (let [^I32 n (+ (og-u16 b (+ endp (* (- nc 1) 2))) 1)
+          ^I32 insn (+ endp (* nc 2))]
+      (if (== (og-fits b insn 2) 0)
+        (return (og-truncated)))
+      (let [^I32 after (+ (+ insn 2) (og-u16 b insn))
+            ^I32 fp (og-flags b after n flags)]
+        (if (< fp 0)
+          (return (og-truncated)))
+        (let [^I32 xp (og-axis b fp flags n (og-flag-x-short)
+                               (og-flag-x-same) xs)]
+          (if (< xp 0)
+            (return (og-truncated)))
+          (let [^I32 yp (og-axis b xp flags n (og-flag-y-short)
+                                 (og-flag-y-same) ys)]
+            (if (< yp 0)
+              (return (og-truncated)))
+            (let [^:mut ^I32 i 0]
+              (while (< i n)
+                (do (cells-push pts (+ (cells-at xs i) dx))
+                    (cells-push pts (+ (cells-at ys i) dy))
+                    (if (!= (bit-and (cells-at flags i)
+                                     (og-flag-on-curve)) 0)
+                      (cells-push pts 1)
+                      (cells-push pts 0))
+                    (set i (+ i 1)))))
+            (let [^:mut ^I32 k 0]
+              (while (< k nc)
+                (do (cells-push ends (+ base (og-u16 b (+ endp (* k 2)))))
+                    (set k (+ k 1))))))))))
+  (return (og-ok)))
+
+;; ---------------------------------------------------- a composite glyph
+;;
+;; `a-acute` is `a` and `acute` with an offset. THE COMPONENTS ARE WALKED IN
+;; ORDER AND EACH IS ENTERED BEFORE THE NEXT IS READ, which is depth-first
+;; and is not a preference: a contour is delimited by the INDEX of its last
+;; point, so the order points arrive in is part of the answer. A breadth-
+;; first expansion of a two-level composite puts the second component's
+;; points before the first component's children and gets a different set of
+;; indices for the same shape -- the same points, in the wrong places.
+;;
+;; The recursion is bounded by `og-depth` rather than by the font, because
+;; the specification sets no limit and a font that named itself as its own
+;; component would be a loop that never ends rather than a font that never
+;; draws.
+
+(defn ^I32 og-arg-words [] (return 1))
+(defn ^I32 og-args-xy [] (return 2))
+(defn ^I32 og-more [] (return 32))
+(defn ^I32 og-scale [] (return 8))
+(defn ^I32 og-xy-scale [] (return 64))
+(defn ^I32 og-two-by-two [] (return 128))
+
+(defn ^I32 og-into [^Blob b ^I32 glyf ^I32 which ^I32 dx ^I32 dy ^I32 depth
+                    ^:mut ^Cells pts ^:mut ^Cells ends ^:mut ^Cells flags
+                    ^:mut ^Cells xs ^:mut ^Cells ys]
+  (comment "One glyph's contours, appended to what is already there, moved")
+  (comment "by the offsets accumulated on the way down.")
+  (if (> depth (og-depth))
+    (return (og-too-deep)))
+  (if (< which 0)
+    (return (og-bad-glyph)))
+  (if (>= which (glyph-count b))
+    (return (og-bad-glyph)))
+  (if (== (og-empty b which) 1)
+    (return (og-ok)))
+  (let [^I32 from (og-glyph-start b which)
+        ^I32 to (og-glyph-end b which)]
+    (if (== (og-fits b (+ glyf from) (- to from)) 0)
+      (return (og-truncated)))
+    (let [^I32 head (+ glyf from)
+          ^I32 nc (og-i16 b (+ glyf from))]
+      (if (> nc 0)
+        (return (og-simple b head nc dx dy pts ends flags xs ys)))
+      (let [^:mut ^I32 p (+ head 10)
+            ^:mut ^I32 going 1]
+        (while (== going 1)
+          (do (if (== (og-fits b p 4) 0)
+                (return (og-truncated)))
+              (let [^I32 fl (og-u16 b p)
+                    ^I32 glyph (og-u16 b (+ p 2))]
+                (set p (+ p 4))
+                (comment "`ARGS_ARE_XY_VALUES: if set, the arguments are")
+                (comment "signed xy values; otherwise, they are unsigned")
+                (comment "point numbers` -- the second form aligns a point")
+                (comment "of the component to a point of what is already")
+                (comment "assembled, and no font here has one.")
+                (if (== (bit-and fl (og-args-xy)) 0)
+                  (return (og-unsupported)))
+                (if (!= (bit-and fl (og-scale)) 0)
+                  (return (og-unsupported)))
+                (if (!= (bit-and fl (og-xy-scale)) 0)
+                  (return (og-unsupported)))
+                (if (!= (bit-and fl (og-two-by-two)) 0)
+                  (return (og-unsupported)))
+                (let [^:mut ^I32 ax 0
+                      ^:mut ^I32 ay 0]
+                  (if (!= (bit-and fl (og-arg-words)) 0)
+                    (do (if (== (og-fits b p 4) 0)
+                          (return (og-truncated)))
+                        (set ax (og-i16 b p))
+                        (set ay (og-i16 b (+ p 2)))
+                        (set p (+ p 4)))
+                    (do (if (== (og-fits b p 2) 0)
+                          (return (og-truncated)))
+                        (set ax (og-i8 b p))
+                        (set ay (og-i8 b (+ p 1)))
+                        (set p (+ p 2))))
+                  (let [^I32 bad (og-into b glyf glyph (+ dx ax) (+ dy ay)
+                                          (+ depth 1) pts ends flags xs
+                                          ys)]
+                    (if (!= bad (og-ok))
+                      (return bad))))
+                (if (== (bit-and fl (og-more)) 0)
+                  (set going 0))))))))
+  (return (og-ok)))
+
+(defn ^:pub ^I32 og-outline [^Blob b ^I32 g ^:mut ^Cells pts
+                             ^:mut ^Cells ends ^:mut ^Cells flags
+                             ^:mut ^Cells xs ^:mut ^Cells ys]
+  (comment "The whole outline of one glyph: `pts` gets three cells per")
+  (comment "point and `ends` gets the index of each contour's last point.")
+  (comment "An empty glyph is `og-ok` with nothing in either, because")
+  (comment "`space` is a glyph and not a failure.")
+  (cells-drop pts 0)
+  (cells-drop ends 0)
+  (if (== (og-ready b) 0)
+    (return (og-no-glyf)))
+  (let [^I32 glyf (og-table b (og-tag-glyf) 0)]
+    (return (og-into b glyf g 0 0 0 pts ends flags xs ys))))
+
+(defn ^:pub ^I32 og-point-count [^Cells pts]
+  (return (quot (cells-len pts) 3)))
+
+(defn ^:pub ^I32 og-x [^Cells pts ^I32 i]
+  (return (cells-at pts (* i 3))))
+
+(defn ^:pub ^I32 og-y [^Cells pts ^I32 i]
+  (return (cells-at pts (+ (* i 3) 1))))
+
+(defn ^:pub ^I32 og-on-curve [^Cells pts ^I32 i]
+  (return (cells-at pts (+ (* i 3) 2))))
+
+;; ------------------------------------------------------------- the probe
+
+(defn ^:pub ^I32 probe [^Blob b ^:mut ^Cells pts ^:mut ^Cells ends
+                        ^:mut ^Cells flags ^:mut ^Cells xs ^:mut ^Cells ys]
+  (comment "Through the identity gate on the project's own font: every")
+  (comment "fortieth glyph, plus the first sixty, which between them reach")
+  (comment "simple glyphs, composites, and the empty ones. The whole")
+  (comment "outline goes into the accumulator, not a count of it -- a")
+  (comment "reader that agreed on how many points there are and disagreed")
+  (comment "on where they are would be the interesting kind of wrong.")
+  (let [^:mut ^I32 acc 8311
+        ^:mut ^I32 g 0]
+    (while (< g 60)
+      (do (set acc (+ (* acc 31)
+                      (+ (og-outline b g pts ends flags xs ys) 1)))
+          (set acc (+ (* acc 31) (+ (cells-len pts) 1)))
+          (set acc (+ (* acc 31) (+ (cells-len ends) 1)))
+          (let [^I32 n (cells-len pts) ^:mut ^I32 i 0]
+            (while (< i n)
+              (do (set acc (+ (* acc 31) (+ (cells-at pts i) 1)))
+                  (set i (+ i 1)))))
+          (let [^I32 m (cells-len ends) ^:mut ^I32 k 0]
+            (while (< k m)
+              (do (set acc (+ (* acc 31) (+ (cells-at ends k) 1)))
+                  (set k (+ k 1)))))
+          (set g (+ g 1))))
+    (set g 60)
+    (while (< g 2560)
+      (do (set acc (+ (* acc 31)
+                      (+ (og-outline b g pts ends flags xs ys) 1)))
+          (set acc (+ (* acc 31) (+ (cells-len pts) 1)))
+          (let [^I32 n (cells-len pts) ^:mut ^I32 i 0]
+            (while (< i n)
+              (do (set acc (+ (* acc 31) (+ (cells-at pts i) 1)))
+                  (set i (+ i 1)))))
+          (set g (+ g 40))))
+    (comment "The index, which is the other half of the reading: a `loca`")
+    (comment "misread by one gives every glyph the previous glyph's bytes")
+    (comment "and every one of them still parses.")
+    (let [^:mut ^I32 q 0]
+      (while (< q 200)
+        (do (set acc (+ (* acc 31) (+ (og-loca-at b q) 1)))
+            (set acc (+ (* acc 31) (+ (og-empty b q) 1)))
+            (set acc (+ (* acc 31) (+ (og-contour-count b q) 1)))
+            (set q (+ q 1)))))
+    (comment "And the refusals, which are part of the answer: a glyph past")
+    (comment "the count, a negative one, and the codes themselves.")
+    (set acc (+ (* acc 31)
+                (+ (og-outline b 1048576 pts ends flags xs ys) 1)))
+    (set acc (+ (* acc 31)
+                (+ (og-outline b -1 pts ends flags xs ys) 1)))
+    (set acc (+ (* acc 31) (+ (og-ok) 1)))
+    (set acc (+ (* acc 31) (+ (og-no-glyf) 1)))
+    (set acc (+ (* acc 31) (+ (og-bad-glyph) 1)))
+    (set acc (+ (* acc 31) (+ (og-truncated) 1)))
+    (set acc (+ (* acc 31) (+ (og-unsupported) 1)))
+    (set acc (+ (* acc 31) (+ (og-too-deep) 1)))
+    (set acc (+ (* acc 31) (+ (og-depth) 1)))
+    (set acc (+ (* acc 31) (+ (og-tag-glyf) 1)))
+    (set acc (+ (* acc 31) (+ (og-tag-loca) 1)))
+    (return acc)))

@@ -155,6 +155,9 @@
   woff {:doc "WOFF unwrapped back to the sfnt it packages"
         :task (apply shell "kin/scripts/woff" (concat *command-line-args* ["" ""]))}
 
+  outline {:doc "glyf and loca: a glyph's contours, against fontTools"
+           :task (apply shell "kin/scripts/outline" (concat *command-line-args* ["" ""]))}
+
   automin {:doc "A flex item's automatic minimum size, 4.5"
            :task (apply shell "kin/scripts/automin" (concat *command-line-args* ["" ""]))}
 
