@@ -3241,7 +3241,21 @@ is worth looking at.
       belongs with `nome.cssvalues`.
     - [ ] **`page-orientation`, `marks` and `bleed`** (§7.1.2, §7.2,
       §7.3), which are about the sheet rather than the page box.
-- [ ] **P3.16 — `position: fixed`** as per-page content.
+- [ ] **P3.16 — `position: fixed`** as per-page content. CSS 2.1 §9.6.1:
+  `in the case of ... print ... the box is rendered on EVERY PAGE, and is
+  fixed with respect to the page box`. Two things, and only the second is
+  about pages: the containing block is the page area (`nome.pagesize`
+  answers it now), and the box repeats.
+  - [ ] **POSITIONED LAYOUT HAS NO ENTRY OF ITS OWN AND NEEDS ONE.** The
+    first half of this item is CSS 2.1 §10.3.7 and §10.6.4 — the ladders
+    that resolve `left`/`width`/`right` and `top`/`height`/`bottom` against
+    a containing block, with `shrink-to-fit`, the static position, and an
+    over-constrained rung that ignores `left` or `bottom` depending on
+    `direction`. That is the same algorithm `position: absolute` needs, and
+    nothing in phases 3 to 5 names it: P3.5 is block layout and stops at
+    in-flow boxes. It should be a module of its own (`nome.positioned`)
+    that this item and a later `position: absolute` both use, rather than
+    being written twice or written here and moved later.
 - [~] **P3.17 — Counters**, `@counter-style`, page counters.
   - [x] **P3.17a — the counter styles.** `kin/counterstyle.kin`,
     `bb counterstyle` — **10,223 of 10,223** over 12 styles and 74 values,
