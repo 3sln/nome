@@ -1,0 +1,709 @@
+;; P5.4 / P2.21b: DEFLATE decompression.
+;;
+;; RFC 1951, vendored at `test/inflate/rfc1951.txt`. Two separate parts of
+;; this engine need it and neither can be written without it: PDF's
+;; `FlateDecode`, which is every compressed stream nome will ever write or
+;; read, and WOFF webfonts, whose tables arrive deflated.
+;;
+;; THREE RULES ABOUT BITS AND THEY ARE NOT THE SAME RULE (§3.1.1):
+;;
+;;   * Data elements are packed into bytes in order of increasing bit
+;;     number within the byte, i.e. STARTING WITH THE LEAST-SIGNIFICANT
+;;     BIT of the byte.
+;;   * Data elements other than Huffman codes are packed starting with the
+;;     LEAST-SIGNIFICANT BIT of the data element.
+;;   * HUFFMAN CODES ARE PACKED STARTING WITH THE MOST-SIGNIFICANT BIT of
+;;     the code.
+;;
+;; So the bits come out of the bytes in one order and go into the values in
+;; two: a header field or an extra-bits field accumulates low bit first, and
+;; a Huffman code accumulates high bit first. Reading a Huffman code the way
+;; the rest of the format reads a number produces a decoder that works on
+;; some streams and not others, which is the worst kind of wrong.
+;;
+;; A HUFFMAN TABLE IS ITS CODE LENGTHS AND NOTHING ELSE. §3.2.2 gives the
+;; two rules that make it so -- `all codes of a given bit length have
+;; lexicographically consecutive values, in the same order as the symbols
+;; they represent` and `shorter codes lexicographically precede longer
+;; codes` -- and then says it outright: `we can define the Huffman code for
+;; an alphabet JUST BY GIVING THE BIT LENGTHS of the codes for each symbol`.
+;;
+;; That is why decoding needs no tree. Walking the bits and keeping three
+;; running numbers -- the code so far, the first code of this length, and
+;; where this length's symbols begin -- is enough, because the two rules say
+;; exactly where every code of every length sits.
+(ns nome.inflate
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.port :refer [cells-len cells-at cells-push cells-drop
+                               cells-set]]
+            [kin.lang :refer [defn return let set while if comment do
+                              + - * < > <= >= == != quot rem bit-and
+                              bit-or]]))
+
+(defn ^I32 iz-pow2 [^I32 n]
+  (comment "Two to the n. kin has the shifts, but a shift's meaning")
+  (comment "depends on the tag's signedness in one of the four targets")
+  (comment "and this needs none of that -- a multiply says the same thing")
+  (comment "in one spelling everywhere.")
+  (let [^:mut ^I32 v 1
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (set v (* v 2))
+          (set i (+ i 1))))
+    (return v)))
+
+(defn ^:pub ^I32 iz-ok [] (return 0))
+(defn ^:pub ^I32 iz-bad-code []
+  (comment "A run of bits that is no code in the table.")
+  (return 1))
+(defn ^:pub ^I32 iz-bad-block []
+  (comment "`BTYPE=11` is reserved and means the stream is corrupt.")
+  (return 2))
+(defn ^:pub ^I32 iz-bad-length []
+  (comment "A stored block whose NLEN is not the ones' complement of its")
+  (comment "LEN -- the one checksum DEFLATE carries.")
+  (return 3))
+(defn ^:pub ^I32 iz-bad-distance []
+  (comment "A back-reference reaching further back than the output goes.")
+  (return 4))
+(defn ^:pub ^I32 iz-truncated []
+  (comment "The bits ran out before the last block said it was last.")
+  (return 5))
+
+;; The reader's state is FOUR CELLS: the byte position, the bit position
+;; within that byte, the error code, and whether the final block has been
+;; seen. It is an arena because a kin function returns one number and this
+;; is four, and because every read moves the position -- a reader that
+;; returned its new position would make every call site carry it.
+
+(defn ^:pub ^I32 iz-new [^:mut ^Cells st]
+  (cells-drop st 0)
+  (cells-push st 0) (cells-push st 0)
+  (cells-push st (iz-ok)) (cells-push st 0)
+  (return 0))
+
+(defn ^:pub ^I32 iz-error [^Cells st]
+  (return (cells-at st 2)))
+
+(defn ^:pub ^I32 iz-final [^Cells st]
+  (return (cells-at st 3)))
+
+(defn ^I32 iz-fail [^:mut ^Cells st ^I32 code]
+  (comment "The FIRST error is the one reported: a decoder that overwrote")
+  (comment "its error with the next one would name the consequence rather")
+  (comment "than the cause, and after a bad code every further read is a")
+  (comment "consequence.")
+  (if (== (cells-at st 2) (iz-ok))
+    (cells-set st 2 code))
+  (return 0))
+
+(defn ^I32 iz-bit [^:mut ^Cells st ^Cells src]
+  (comment "One bit, `starting with the LEAST-SIGNIFICANT BIT of the byte`.")
+  (let [^I32 at (cells-at st 0)]
+    (if (>= at (cells-len src))
+      (do (iz-fail st (iz-truncated))
+          (return 0)))
+    (let [^I32 b (cells-at st 1)
+          ^I32 octet (cells-at src at)
+          ^I32 shifted (quot octet (iz-pow2 b))]
+      (if (>= b 7)
+        (do (cells-set st 0 (+ at 1))
+            (cells-set st 1 0))
+        (cells-set st 1 (+ b 1)))
+      (return (bit-and shifted 1)))))
+
+(defn ^:pub ^I32 iz-bits [^:mut ^Cells st ^Cells src ^I32 n]
+  (comment "`Data elements other than Huffman codes are packed starting")
+  (comment "with the LEAST-SIGNIFICANT BIT of the data element` -- so the")
+  (comment "first bit read is the value's bit 0 and the last is its")
+  (comment "highest.")
+  (let [^:mut ^I32 v 0
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (set v (+ v (* (iz-bit st src) (iz-pow2 i))))
+          (set i (+ i 1))))
+    (return v)))
+
+;; A table is its COUNTS and its SYMBOLS, laid end to end in one arena:
+;; sixteen counts -- how many codes have each length from 0 to 15 -- and
+;; then every symbol that has a code, ordered by length and, within a
+;; length, by symbol. §3.2.2's two rules are exactly what makes that
+;; ordering the code order as well.
+
+(defn ^:pub ^I32 iz-build [^Cells lengths ^I32 n ^:mut ^Cells table]
+  (comment "§3.2.2 step 1: `count the number of codes for each code")
+  (comment "length`. Steps 2 and 3 assign the numeric codes, and this")
+  (comment "does not need to: the decoder derives them from the counts as")
+  (comment "it walks, because consecutive values in symbol order is")
+  (comment "precisely what the rules promise.")
+  (comment "")
+  (comment "`A code length of 0 indicates that the corresponding symbol")
+  (comment "... WILL NOT OCCUR in the block, and SHOULD NOT PARTICIPATE in")
+  (comment "the Huffman code construction algorithm`, so zero-length")
+  (comment "symbols are counted nowhere and listed nowhere.")
+  (cells-drop table 0)
+  (let [^:mut ^I32 i 0]
+    (while (< i 16)
+      (do (cells-push table 0)
+          (set i (+ i 1)))))
+  (let [^:mut ^I32 s 0]
+    (while (< s n)
+      (do (let [^I32 bits (cells-at lengths s)]
+            (if (> bits 0)
+              (cells-set table bits (+ (cells-at table bits) 1))))
+          (set s (+ s 1)))))
+  (comment "Then the symbols, shortest code first and in symbol order")
+  (comment "within a length -- one pass per length, which is sixteen")
+  (comment "passes over the alphabet and needs no offsets kept.")
+  (let [^:mut ^I32 want 1]
+    (while (< want 16)
+      (do (let [^:mut ^I32 k 0]
+            (while (< k n)
+              (do (if (== (cells-at lengths k) want)
+                    (cells-push table k))
+                  (set k (+ k 1)))))
+          (set want (+ want 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 iz-decode [^:mut ^Cells st ^Cells src ^Cells table]
+  (comment "One symbol. `HUFFMAN CODES ARE PACKED STARTING WITH THE")
+  (comment "MOST-SIGNIFICANT BIT of the code`, so each bit read is the")
+  (comment "next one DOWN and the code grows by doubling.")
+  (comment "")
+  (comment "Three running numbers and no tree. `code` is what has been")
+  (comment "read so far; `first` is the smallest code of the current")
+  (comment "length; `index` is where that length's symbols begin. §3.2.2")
+  (comment "says codes of one length are consecutive and in symbol order,")
+  (comment "so `code - first` IS the offset into that length's symbols --")
+  (comment "and it says shorter codes precede longer ones, so after a")
+  (comment "length is exhausted the next length's first code is `(first +")
+  (comment "count) << 1`, which is step 2's own recurrence read forwards.")
+  (let [^:mut ^I32 code 0
+        ^:mut ^I32 first 0
+        ^:mut ^I32 index 0
+        ^:mut ^I32 wide 1]
+    (while (< wide 16)
+      (do (set code (+ (* code 2) (iz-bit st src)))
+          (if (!= (iz-error st) (iz-ok))
+            (return 0))
+          (let [^I32 count (cells-at table wide)]
+            (if (< (- code first) count)
+              (do (comment "A CORRUPT STREAM CAN NAME A SYMBOL THAT IS NOT")
+                  (comment "THERE, in either direction. An over-subscribed")
+                  (comment "table -- more codes of a length than that")
+                  (comment "length has room for -- runs this offset past")
+                  (comment "the symbols; a table whose codes do not grow")
+                  (comment "monotonically runs it below them. Both are")
+                  (comment "checked, because the input is data from")
+                  (comment "outside and neither bound holds by")
+                  (comment "construction once the table is not canonical.")
+                  (comment "")
+                  (comment "RFC 1951 says a decompressor must accept any")
+                  (comment "CONFORMING stream; it says nothing about what")
+                  (comment "a non-conforming one may do to it, and doing")
+                  (comment "nothing is the only safe answer.")
+                  (let [^I32 at (+ 16 (+ index (- code first)))]
+                    (if (< at 16)
+                      (do (iz-fail st (iz-bad-code))
+                          (return 0)))
+                    (if (>= at (cells-len table))
+                      (do (iz-fail st (iz-bad-code))
+                          (return 0)))
+                    (return (cells-at table at)))))
+            (set index (+ index count))
+            (set first (* (+ first count) 2)))
+          (set wide (+ wide 1))))
+    (iz-fail st (iz-bad-code))
+    (return 0)))
+
+;; §3.2.5's two tables, transcribed. The lengths run 257..285 and the
+;; distances 0..29.
+
+(defn ^:pub ^I32 iz-length-base [^I32 code]
+  (comment "`Code 257 ... Length 3` through `code 285 ... length 258`.")
+  (comment "NOTE THE LAST ROW: 284 takes five extra bits and reaches 257,")
+  (comment "and 285 takes NONE and is 258 exactly -- the one code in the")
+  (comment "table that breaks the pattern it is at the end of. A closed")
+  (comment "form has to special-case it, which is the sign that the table")
+  (comment "is the specification and this is a convenience: the gate")
+  (comment "checks every code against the transcribed table.")
+  (let [^I32 i (- code 257)]
+    (if (< i 8) (return (+ 3 i)))
+    (if (== i 28) (return 258))
+    (let [^I32 group (quot (- i 8) 4)
+          ^I32 within (rem (- i 8) 4)
+          ^I32 span (iz-pow2 (+ group 1))]
+      (return (+ (+ 11 (* (- (iz-pow2 (+ group 2)) 4) 2))
+                 (* within span))))))
+
+(defn ^:pub ^I32 iz-length-extra [^I32 code]
+  (let [^I32 i (- code 257)]
+    (if (< i 8) (return 0))
+    (if (== i 28) (return 0))
+    (return (+ 1 (quot (- i 8) 4)))))
+
+(defn ^:pub ^I32 iz-dist-base [^I32 code]
+  (comment "`Code 0 ... distance 1` through `code 29 ... 24577-32768`.")
+  (comment "The first four are 1, 2, 3, 4 with no extra bits; after")
+  (comment "that the codes come in pairs, each pair taking one more extra")
+  (comment "bit than the last, so code 2g and 2g+1 both take g extra bits")
+  (comment "and start at 1 + 2^(g+1) and 1 + 2^(g+1) + 2^g.")
+  (comment "")
+  (comment "THIS IS A DERIVATION AND THE SPECIFICATION GIVES A TABLE, so")
+  (comment "the corpus carries the table transcribed from §3.2.5 and the")
+  (comment "gate checks this against it for every code. A closed form")
+  (comment "that agrees with the table everywhere is worth having; one")
+  (comment "that is merely plausible is not.")
+  (if (< code 4) (return (+ code 1)))
+  (let [^I32 group (quot (- code 2) 2)
+        ^I32 within (rem code 2)
+        ^I32 span (iz-pow2 group)]
+    (return (+ (+ 1 (* span 2)) (* within span)))))
+
+(defn ^:pub ^I32 iz-dist-extra [^I32 code]
+  (if (< code 4) (return 0))
+  (return (quot (- code 2) 2)))
+
+;; --------------------------------------------------- the blocks themselves
+
+(defn ^I32 iz-fixed-lit [^:mut ^Cells lengths]
+  (comment "§3.2.6's table, which is four runs: `0-143: 8`, `144-255: 9`,")
+  (comment "`256-279: 7`, `280-287: 8`. The alphabet runs to 287 and not")
+  (comment "285 because `literal/length values 286-287 WILL NEVER ACTUALLY")
+  (comment "OCCUR in the compressed data, BUT PARTICIPATE IN THE CODE")
+  (comment "CONSTRUCTION` -- leave them out and every code from 280 up")
+  (comment "comes out different.")
+  (cells-drop lengths 0)
+  (let [^:mut ^I32 i 0]
+    (while (< i 288)
+      (do (if (< i 144)
+            (cells-push lengths 8))
+          (if (>= i 144)
+            (if (< i 256)
+              (cells-push lengths 9)))
+          (if (>= i 256)
+            (if (< i 280)
+              (cells-push lengths 7)))
+          (if (>= i 280)
+            (cells-push lengths 8))
+          (set i (+ i 1)))))
+  (return 0))
+
+(defn ^I32 iz-fixed-dist [^:mut ^Cells lengths]
+  (comment "`Distance codes 0-31 are represented by (FIXED-LENGTH) 5-BIT")
+  (comment "CODES` -- thirty-two of them, though `distance codes 30-31")
+  (comment "will never actually occur`, for the same reason the literal")
+  (comment "alphabet runs to 287.")
+  (cells-drop lengths 0)
+  (let [^:mut ^I32 i 0]
+    (while (< i 32)
+      (do (cells-push lengths 5)
+          (set i (+ i 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 iz-clen-order [^I32 i]
+  (comment "`The order: 16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3,")
+  (comment "13, 2, 14, 1, 15.` Not an accident and not sorted: the")
+  (comment "lengths most likely to be used come first, so a block that")
+  (comment "uses few of them can set HCLEN low and stop early.")
+  (if (== i 0) (return 16))
+  (if (== i 1) (return 17))
+  (if (== i 2) (return 18))
+  (if (== i 3) (return 0))
+  (if (== i 4) (return 8))
+  (if (== i 5) (return 7))
+  (if (== i 6) (return 9))
+  (if (== i 7) (return 6))
+  (if (== i 8) (return 10))
+  (if (== i 9) (return 5))
+  (if (== i 10) (return 11))
+  (if (== i 11) (return 4))
+  (if (== i 12) (return 12))
+  (if (== i 13) (return 3))
+  (if (== i 14) (return 13))
+  (if (== i 15) (return 2))
+  (if (== i 16) (return 14))
+  (if (== i 17) (return 1))
+  (return 15))
+
+(defn ^I32 iz-stored [^:mut ^Cells st ^Cells src ^:mut ^Cells out]
+  (comment "§3.2.4: `skip any remaining bits in current partially")
+  (comment "processed byte`, then LEN and NLEN as sixteen-bit values, then")
+  (comment "the bytes themselves.")
+  (comment "")
+  (comment "NLEN IS THE ONE CHECK DEFLATE CARRIES -- `the one's complement")
+  (comment "of LEN` -- and it is worth making, because a stored block is")
+  (comment "the one place a corrupt stream can ask for an unbounded copy")
+  (comment "without any Huffman code having to decode.")
+  (if (> (cells-at st 1) 0)
+    (do (cells-set st 0 (+ (cells-at st 0) 1))
+        (cells-set st 1 0)))
+  (let [^I32 lo (iz-bits st src 8)
+        ^I32 hi (iz-bits st src 8)
+        ^I32 nlo (iz-bits st src 8)
+        ^I32 nhi (iz-bits st src 8)]
+    (let [^I32 want (+ lo (* hi 256))
+          ^I32 nwant (+ nlo (* nhi 256))]
+      (if (!= (+ want nwant) 65535)
+        (do (iz-fail st (iz-bad-length))
+            (return 0)))
+      (let [^:mut ^I32 i 0]
+        (while (< i want)
+          (do (let [^I32 at (cells-at st 0)]
+                (if (>= at (cells-len src))
+                  (do (iz-fail st (iz-truncated))
+                      (return 0)))
+                (cells-push out (cells-at src at))
+                (cells-set st 0 (+ at 1)))
+              (set i (+ i 1)))))))
+  (return 0))
+
+(defn ^I32 iz-copy [^:mut ^Cells st ^:mut ^Cells out ^I32 back ^I32 run]
+  (comment "`Move backwards distance bytes in the output stream, and copy")
+  (comment "length bytes from this position to the output stream.`")
+  (comment "")
+  (comment "THE COPY MAY OVERLAP ITSELF and that is the mechanism rather")
+  (comment "than a hazard: a distance of one and a length of ten repeats")
+  (comment "one byte ten times, which is how DEFLATE spells a run.")
+  (comment "")
+  (comment "AND IT NEEDS NO CARE AT ALL, which is worth saying because it")
+  (comment "looks as though it should. Copying one byte at a time, the")
+  (comment "read index advances in lockstep with the write index, so")
+  (comment "reading `out[len - back]` afresh each time and reading")
+  (comment "`out[base + k]` from a base taken once are THE SAME INDEX --")
+  (comment "a mutation swapping one for the other survives, and should.")
+  (comment "What would be wrong is a BLOCK copy of the source range,")
+  (comment "which reads the bytes that were there before the copy began;")
+  (comment "the per-byte loop cannot express that mistake.")
+  (if (> back (cells-len out))
+    (do (iz-fail st (iz-bad-distance))
+        (return 0)))
+  (if (< back 1)
+    (do (iz-fail st (iz-bad-distance))
+        (return 0)))
+  (let [^:mut ^I32 k 0]
+    (while (< k run)
+      (do (let [^I32 from (- (cells-len out) back)]
+            (cells-push out (cells-at out from)))
+          (set k (+ k 1)))))
+  (return 0))
+
+(defn ^I32 iz-match [^:mut ^Cells st ^Cells src ^Cells dist ^I32 sym
+                     ^:mut ^Cells out]
+  (comment "One length-and-distance pair: the length codes base plus its")
+  (comment "extra bits, then a distance code from the other alphabet with")
+  (comment "the same treatment, then the copy.")
+  (comment "")
+  (comment "THE ORDER IS FIXED and it matters: the lengths extra bits")
+  (comment "are read BEFORE the distance code, so a decoder that read the")
+  (comment "distance first would be reading the lengths extra bits as a")
+  (comment "Huffman code.")
+  (if (> sym 285)
+    (do (iz-fail st (iz-bad-code))
+        (return 0)))
+  (let [^I32 run (+ (iz-length-base sym)
+                    (iz-bits st src (iz-length-extra sym)))]
+    (if (!= (iz-error st) (iz-ok))
+      (return 0))
+    (let [^I32 dcode (iz-decode st src dist)]
+      (if (!= (iz-error st) (iz-ok))
+        (return 0))
+      (if (> dcode 29)
+        (do (iz-fail st (iz-bad-code))
+            (return 0)))
+      (let [^I32 back (+ (iz-dist-base dcode)
+                         (iz-bits st src (iz-dist-extra dcode)))]
+        (if (!= (iz-error st) (iz-ok))
+          (return 0))
+        (iz-copy st out back run))))
+  (return 0))
+
+(defn ^I32 iz-codes [^:mut ^Cells st ^Cells src ^Cells lit ^Cells dist
+                     ^:mut ^Cells out]
+  (comment "The block body: literals straight through, 256 ends it, and")
+  (comment "anything above is a match. `Values 0..255 represent literal")
+  (comment "bytes, the value 256 indicates end-of-block, and values")
+  (comment "257..285 represent length codes.`")
+  (let [^:mut ^I32 going 1]
+    (while (== going 1)
+      (do (let [^I32 sym (iz-decode st src lit)]
+            (if (!= (iz-error st) (iz-ok))
+              (set going 0))
+            (if (== going 1)
+              (do (if (< sym 256)
+                    (cells-push out sym))
+                  (if (== sym 256)
+                    (set going 0))
+                  (if (> sym 256)
+                    (iz-match st src dist sym out)))))
+          (if (!= (iz-error st) (iz-ok))
+            (set going 0)))))
+  (return 0))
+
+(defn ^I32 iz-lengths [^:mut ^Cells st ^Cells src ^Cells clen ^I32 want
+                       ^:mut ^Cells lengths]
+  (comment "§3.2.7’s code-length alphabet, which is a little language of")
+  (comment "its own:")
+  (comment "")
+  (comment "  `0 - 15: represent code lengths of 0 - 15`")
+  (comment "  `16: COPY THE PREVIOUS CODE LENGTH 3 - 6 times` (2 bits)")
+  (comment "  `17: repeat a code length of 0 for 3 - 10 times` (3 bits)")
+  (comment "  `18: repeat a code length of 0 for 11 - 138 times` (7 bits)")
+  (comment "")
+  (comment "SIXTEEN COPIES THE PREVIOUS LENGTH AND THE OTHER TWO WRITE")
+  (comment "ZEROS, which is the distinction to keep hold of: 17 and 18 do")
+  (comment "not repeat what came before, they repeat NOTHING, and they")
+  (comment "differ from each other only in how far they can count.")
+  (comment "")
+  (comment "The two alphabets are read as ONE RUN here -- the literal")
+  (comment "lengths and then the distance lengths -- because a 16, 17 or")
+  (comment "18 may straddle the boundary between them, and a decoder that")
+  (comment "read them separately would stop a repeat at the join.")
+  (cells-drop lengths 0)
+  (let [^:mut ^I32 prev 0]
+    (while (< (cells-len lengths) want)
+      (do (let [^I32 sym (iz-decode st src clen)]
+            (if (!= (iz-error st) (iz-ok))
+              (return 0))
+            (if (< sym 16)
+              (do (cells-push lengths sym)
+                  (set prev sym)))
+            (if (== sym 16)
+              (do (if (== (cells-len lengths) 0)
+                    (do (iz-fail st (iz-bad-code))
+                        (return 0)))
+                  (let [^I32 n (+ 3 (iz-bits st src 2))
+                        ^:mut ^I32 k 0]
+                    (while (< k n)
+                      (do (cells-push lengths prev)
+                          (set k (+ k 1)))))))
+            (if (== sym 17)
+              (let [^I32 n (+ 3 (iz-bits st src 3))
+                    ^:mut ^I32 k 0]
+                (while (< k n)
+                  (do (cells-push lengths 0)
+                      (set k (+ k 1))
+                      (set prev 0)))))
+            (if (== sym 18)
+              (let [^I32 n (+ 11 (iz-bits st src 7))
+                    ^:mut ^I32 k 0]
+                (while (< k n)
+                  (do (cells-push lengths 0)
+                      (set k (+ k 1))
+                      (set prev 0)))))
+            (if (> sym 18)
+              (do (iz-fail st (iz-bad-code))
+                  (return 0)))))))
+  (return 0))
+
+(defn ^I32 iz-slice [^Cells all ^I32 from ^I32 to ^:mut ^Cells part]
+  (cells-drop part 0)
+  (let [^:mut ^I32 i from]
+    (while (< i to)
+      (do (cells-push part (cells-at all i))
+          (set i (+ i 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 iz-block [^:mut ^Cells st ^Cells src ^:mut ^Cells out
+                           ^:mut ^Cells a ^:mut ^Cells b ^:mut ^Cells c
+                           ^:mut ^Cells d ^:mut ^Cells e]
+  (comment "One block. `Each block of compressed data begins with 3")
+  (comment "header bits containing the following data: first bit BFINAL,")
+  (comment "next 2 bits BTYPE.`")
+  (comment "")
+  (comment "The five scratch arenas are the code lengths, the")
+  (comment "code-length table, the two real tables and one to slice the")
+  (comment "lengths through -- a table cannot be built from the arena it")
+  (comment "is built INTO, since building drops the arena first and")
+  (comment "would destroy the lengths it was about to read. Rust says so")
+  (comment "outright and the other three would have done it silently.")
+  (comment "")
+  (comment "They are passed in rather than made here because a kin")
+  (comment "function cannot make an arena, and reused across blocks")
+  (comment "because `the Huffman trees for each block are INDEPENDENT of")
+  (comment "those for previous or subsequent blocks` and nothing in one")
+  (comment "block needs the last block’s tables.")
+  (let [^I32 last (iz-bits st src 1)
+        ^I32 kind (iz-bits st src 2)]
+    (cells-set st 3 last)
+    (if (!= (iz-error st) (iz-ok))
+      (return 0))
+    (if (== kind 0)
+      (do (iz-stored st src out)
+          (return 0)))
+    (if (== kind 3)
+      (do (comment "`11 - reserved (error)`")
+          (iz-fail st (iz-bad-block))
+          (return 0)))
+    (if (== kind 1)
+      (do (iz-fixed-lit a)
+          (iz-build a 288 c)
+          (iz-fixed-dist a)
+          (iz-build a 32 d)
+          (iz-codes st src c d out)
+          (return 0)))
+    (comment "BTYPE=10, the dynamic case.")
+    (let [^I32 hlit (+ 257 (iz-bits st src 5))
+          ^I32 hdist (+ 1 (iz-bits st src 5))
+          ^I32 hclen (+ 4 (iz-bits st src 4))]
+      (if (!= (iz-error st) (iz-ok))
+        (return 0))
+      (comment "The nineteen code-length lengths, in the stated order and")
+      (comment "only `HCLEN + 4` of them -- the rest are zero, which is")
+      (comment "what lets the order be useful.")
+      (cells-drop a 0)
+      (let [^:mut ^I32 i 0]
+        (while (< i 19)
+          (do (cells-push a 0)
+              (set i (+ i 1)))))
+      (let [^:mut ^I32 j 0]
+        (while (< j hclen)
+          (do (cells-set a (iz-clen-order j) (iz-bits st src 3))
+              (set j (+ j 1)))))
+      (iz-build a 19 b)
+      (if (!= (iz-error st) (iz-ok))
+        (return 0))
+      (iz-lengths st src b (+ hlit hdist) a)
+      (if (!= (iz-error st) (iz-ok))
+        (return 0))
+      (iz-slice a 0 hlit e)
+      (iz-build e hlit c)
+      (iz-slice a hlit (+ hlit hdist) e)
+      (iz-build e hdist d)
+      (iz-codes st src c d out)))
+  (return 0))
+
+(defn ^:pub ^I32 iz-inflate [^Cells src ^:mut ^Cells out ^:mut ^Cells st
+                             ^:mut ^Cells a ^:mut ^Cells b ^:mut ^Cells c
+                             ^:mut ^Cells d ^:mut ^Cells e]
+  (comment "`Each block of compressed data ... BFINAL is set if and only")
+  (comment "if this is the LAST block of the data set.` So the loop ends")
+  (comment "on a flag in the stream and not on the bytes running out --")
+  (comment "and a stream whose bytes run out first is truncated, which is")
+  (comment "a different fault from a stream that decodes to nothing.")
+  (iz-new st)
+  (cells-drop out 0)
+  (let [^:mut ^I32 going 1]
+    (while (== going 1)
+      (do (iz-block st src out a b c d e)
+          (if (!= (iz-error st) (iz-ok))
+            (set going 0))
+          (if (== (iz-final st) 1)
+            (set going 0)))))
+  (return (iz-error st)))
+
+;; ------------------------------------------------------------- the probe
+
+(defn ^I32 iz-put [^:mut ^Cells src ^I32 v]
+  (cells-push src v)
+  (return 0))
+
+(defn ^:pub ^I32 probe [^:mut ^Cells src ^:mut ^Cells out ^:mut ^Cells st
+                        ^:mut ^Cells a ^:mut ^Cells b ^:mut ^Cells c
+                        ^:mut ^Cells d ^:mut ^Cells e]
+  (comment "Through the identity gate: five streams zlib made, embedded")
+  (comment "byte for byte -- a stored block, a fixed-Huffman block, a")
+  (comment "run that is one long match, a dynamic block over English, and")
+  (comment "a dynamic block over every byte value. Between them they")
+  (comment "reach every branch of the format, and their plaintexts are")
+  (comment "what the accumulator carries.")
+  (let [^:mut ^I32 acc 9973]
+    (comment "A stored block: `abc` at level zero.")
+    (cells-drop src 0)
+    (iz-put src 1) (iz-put src 3) (iz-put src 0) (iz-put src 252)
+    (iz-put src 255) (iz-put src 97) (iz-put src 98) (iz-put src 99)
+    (set acc (+ (* acc 31) (+ (iz-inflate src out st a b c d e) 1)))
+    (set acc (+ (* acc 31) (+ (cells-len out) 1)))
+    (let [^I32 n1 (cells-len out) ^:mut ^I32 p1 0]
+      (while (< p1 n1)
+        (do (set acc (+ (* acc 31) (+ (cells-at out p1) 1)))
+            (set p1 (+ p1 1)))))
+
+    (comment "The same three bytes with fixed Huffman codes.")
+    (cells-drop src 0)
+    (iz-put src 75) (iz-put src 76) (iz-put src 74) (iz-put src 6)
+    (iz-put src 0)
+    (set acc (+ (* acc 31) (+ (iz-inflate src out st a b c d e) 1)))
+    (set acc (+ (* acc 31) (+ (cells-len out) 1)))
+    (let [^I32 n2 (cells-len out) ^:mut ^I32 p2 0]
+      (while (< p2 n2)
+        (do (set acc (+ (* acc 31) (+ (cells-at out p2) 1)))
+            (set p2 (+ p2 1)))))
+
+    (comment "A hundred and twenty of one byte, which is a match whose")
+    (comment "distance is one -- the overlapping copy.")
+    (cells-drop src 0)
+    (iz-put src 75) (iz-put src 76) (iz-put src 28) (iz-put src 24)
+    (iz-put src 0) (iz-put src 0)
+    (set acc (+ (* acc 31) (+ (iz-inflate src out st a b c d e) 1)))
+    (set acc (+ (* acc 31) (+ (cells-len out) 1)))
+    (let [^I32 n3 (cells-len out) ^:mut ^I32 p3 0]
+      (while (< p3 n3)
+        (do (set acc (+ (* acc 31) (+ (cells-at out p3) 1)))
+            (set p3 (+ p3 1)))))
+
+    (comment "A dynamic block: the pangram six times over.")
+    (cells-drop src 0)
+    (iz-put src 43) (iz-put src 201) (iz-put src 72) (iz-put src 85)
+    (iz-put src 40) (iz-put src 44) (iz-put src 205) (iz-put src 76)
+    (iz-put src 206) (iz-put src 86) (iz-put src 72) (iz-put src 42)
+    (iz-put src 202) (iz-put src 47) (iz-put src 207) (iz-put src 83)
+    (iz-put src 72) (iz-put src 203) (iz-put src 175) (iz-put src 80)
+    (iz-put src 200) (iz-put src 42) (iz-put src 205) (iz-put src 45)
+    (iz-put src 40) (iz-put src 86) (iz-put src 200) (iz-put src 47)
+    (iz-put src 75) (iz-put src 45) (iz-put src 82) (iz-put src 40)
+    (iz-put src 1) (iz-put src 74) (iz-put src 231) (iz-put src 36)
+    (iz-put src 86) (iz-put src 85) (iz-put src 42) (iz-put src 164)
+    (iz-put src 228) (iz-put src 167) (iz-put src 235) (iz-put src 129)
+    (iz-put src 121) (iz-put src 195) (iz-put src 90) (iz-put src 49)
+    (iz-put src 0)
+    (set acc (+ (* acc 31) (+ (iz-inflate src out st a b c d e) 1)))
+    (set acc (+ (* acc 31) (+ (cells-len out) 1)))
+    (let [^I32 n4 (cells-len out) ^:mut ^I32 p4 0]
+      (while (< p4 n4)
+        (do (set acc (+ (* acc 31) (+ (cells-at out p4) 1)))
+            (set p4 (+ p4 1)))))
+
+    (comment "And a dynamic block over every byte value from zero to")
+    (comment "sixty-three, which exercises a wide literal alphabet.")
+    (cells-drop src 0)
+    (iz-put src 99) (iz-put src 96) (iz-put src 100) (iz-put src 98)
+    (iz-put src 102) (iz-put src 97) (iz-put src 101) (iz-put src 99)
+    (iz-put src 231) (iz-put src 224) (iz-put src 228) (iz-put src 226)
+    (iz-put src 230) (iz-put src 225) (iz-put src 229) (iz-put src 227)
+    (iz-put src 23) (iz-put src 16) (iz-put src 20) (iz-put src 18)
+    (iz-put src 22) (iz-put src 17) (iz-put src 21) (iz-put src 19)
+    (iz-put src 151) (iz-put src 144) (iz-put src 148) (iz-put src 146)
+    (iz-put src 150) (iz-put src 145) (iz-put src 149) (iz-put src 147)
+    (iz-put src 87) (iz-put src 80) (iz-put src 84) (iz-put src 82)
+    (iz-put src 86) (iz-put src 81) (iz-put src 85) (iz-put src 83)
+    (iz-put src 215) (iz-put src 208) (iz-put src 212) (iz-put src 210)
+    (iz-put src 214) (iz-put src 209) (iz-put src 213) (iz-put src 211)
+    (iz-put src 55) (iz-put src 48) (iz-put src 52) (iz-put src 50)
+    (iz-put src 54) (iz-put src 49) (iz-put src 53) (iz-put src 51)
+    (iz-put src 183) (iz-put src 176) (iz-put src 180) (iz-put src 178)
+    (iz-put src 182) (iz-put src 177) (iz-put src 181) (iz-put src 179)
+    (iz-put src 7) (iz-put src 0)
+    (set acc (+ (* acc 31) (+ (iz-inflate src out st a b c d e) 1)))
+    (set acc (+ (* acc 31) (+ (cells-len out) 1)))
+    (let [^I32 n5 (cells-len out) ^:mut ^I32 p5 0]
+      (while (< p5 n5)
+        (do (set acc (+ (* acc 31) (+ (cells-at out p5) 1)))
+            (set p5 (+ p5 1)))))
+
+    (comment "And the tables, so a derivation that drifted would show.")
+    (let [^:mut ^I32 k 257]
+      (while (<= k 285)
+        (do (set acc (+ (* acc 31) (+ (iz-length-base k) 1)))
+            (set acc (+ (* acc 31) (+ (iz-length-extra k) 1)))
+            (set k (+ k 1)))))
+    (let [^:mut ^I32 q 0]
+      (while (< q 30)
+        (do (set acc (+ (* acc 31) (+ (iz-dist-base q) 1)))
+            (set acc (+ (* acc 31) (+ (iz-dist-extra q) 1)))
+            (set q (+ q 1)))))
+    (let [^:mut ^I32 z 0]
+      (while (< z 19)
+        (do (set acc (+ (* acc 31) (+ (iz-clen-order z) 1)))
+            (set z (+ z 1)))))
+    (return acc)))
