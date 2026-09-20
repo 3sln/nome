@@ -161,6 +161,38 @@ public final class Lu {
         int x = rh * num;
         return ((x / den) * 1000) + roundDiv(((x % den) * 1000) + (rl * num), den);
     }
+    public static int luHypot(int a, int b) {
+        // `sqrt(a*a + b*b)`, floored -- the length of the diagonal of a
+        // rectangle, which a radial gradient through a corner needs and
+        // a transform will.
+        // 
+        // BY BISECTION AND NOT BY A LIBRARY, for the reason SPEC §7
+        // gives: `sqrt` is a floating-point function and four languages
+        // round it four ways at the last bit. The floor is one answer
+        // everywhere, and thirty-two halvings settle any pair of
+        // lengths an i32 can hold.
+        // 
+        // AND THE SQUARES ARE TAKEN IN SIXTY-FOUR BITS. Two lengths at
+        // the limit square to 1.4 x 10^18, which an i32 cannot hold and
+        // an i64 can with room to spare -- and the alternative, scaling
+        // the smaller by the larger first, would put a rounding inside
+        // the square root instead of after it.
+        long x = (long) luAbs(a);
+        long y = (long) luAbs(b);
+        long sum = (x * x) + (y * y);
+        long lo = (long) 0;
+        long hi = x + y;
+        // The diagonal is never longer than the two sides.
+        while (lo < hi) {
+            long mid = ((lo + hi) + ((long) 1)) / ((long) 2);
+            if ((mid * mid) > sum) {
+                hi = mid - ((long) 1);
+            } else {
+                lo = mid;
+            }
+        }
+        return luClamp((int) lo);
+    }
     public static int luFromPx(int px) {
         // Whole CSS pixels as a length, saturating.
         return luMul(px, luOne());

@@ -21,6 +21,7 @@ import (
 	"strings"
 
 	"nome/gradient"
+	"nome/lu"
 	"nome/port"
 	"nome/trig"
 )
@@ -59,7 +60,15 @@ func main() {
 		used  []int32
 		n     int
 	}
+	type round struct {
+		name         string
+		w, h, cx, cy int32
+		shape, size  int32
+		rx, ry       int32
+		want         [4]int32
+	}
 	var shots []shot
+	var rounds []round
 	sc := bufio.NewScanner(fh)
 	for n := 1; sc.Scan(); n++ {
 		s := strings.TrimSpace(sc.Text())
@@ -67,6 +76,27 @@ func main() {
 			continue
 		}
 		f := strings.Fields(s)
+		if f[0] == "round" {
+			// round n box w h at cx cy shape s size z given rx ry
+			// -> shape cx cy rx ry
+			iv := func(at int) int32 {
+				v, err := strconv.Atoi(f[at])
+				if err != nil {
+					fmt.Printf("  FAIL %s:%d: %q is not a number\n", path,
+						n, f[at])
+					os.Exit(1)
+				}
+				return int32(v)
+			}
+			one := round{name: f[1], w: iv(3), h: iv(4), cx: iv(6),
+				cy: iv(7), shape: iv(9), size: iv(11), rx: iv(13),
+				ry: iv(14)}
+			for i := 0; i < 4; i++ {
+				one.want[i] = iv(17 + i)
+			}
+			rounds = append(rounds, one)
+			continue
+		}
 		iv := func(at int) int32 {
 			v, err := strconv.Atoi(f[at])
 			if err != nil {
@@ -178,8 +208,108 @@ func main() {
 		}
 		ok(bad == "", bad)
 	}
-	fmt.Printf("  %d gradients against Chrome, worst difference %d units\n",
-		len(shots), worst)
+	for _, r := range rounds {
+		gradient.GdRadial(out, r.w, r.h, r.cx, r.cy, r.shape, r.size, r.rx,
+			r.ry)
+		bad := ""
+		for i, what := range []string{"the centre's x", "the centre's y",
+			"the radius across", "the radius down"} {
+			got := port.CellsAt(out, int32(i))
+			if !near(got, r.want[i]) && bad == "" {
+				bad = fmt.Sprintf("%s: %s is %d and Chrome says %d", r.name,
+					what, got, r.want[i])
+			}
+		}
+		ok(bad == "", bad)
+	}
+	fmt.Printf("  %d gradients and %d ending shapes against Chrome, worst"+
+		" difference %d units\n", len(shots), len(rounds), worst)
+
+	// §3.2's four keywords, as the relations between them rather than as
+	// the arithmetic again.
+	{
+		inside, ordered, round, square := 0, 0, 0, 0
+		for cx := int32(-6400); cx <= 25600; cx += 1601 {
+			for cy := int32(-6400); cy <= 19200; cy += 1303 {
+				w, h := int32(19264), int32(12992)
+				get := func(shape, size int32) (int32, int32) {
+					gradient.GdRadial(out, w, h, cx, cy, shape, size, 0, 0)
+					return port.CellsAt(out, 2), port.CellsAt(out, 3)
+				}
+				csx, csy := get(gradient.GdEllipse(),
+					gradient.GdClosestSide())
+				ccx, ccy := get(gradient.GdEllipse(),
+					gradient.GdClosestCorner())
+				fsx, fsy := get(gradient.GdEllipse(),
+					gradient.GdFarthestSide())
+				fcx, fcy := get(gradient.GdEllipse(),
+					gradient.GdFarthestCorner())
+				// The four are ordered: nothing closest is bigger than
+				// anything farthest, and a corner is at least its side.
+				if ccx < csx || ccy < csy || fcx < fsx || fcy < fsy {
+					ordered++
+				}
+				if fsx < csx || fsy < csy {
+					ordered++
+				}
+				// AND A CORNER SHAPE KEEPS ITS SIDE SHAPE'S RATIO, which
+				// is §3.2's own sentence and what makes the square root
+				// of two the whole of the arithmetic.
+				if int64(ccx)*int64(csy) != int64(ccy)*int64(csx) &&
+					csx > 0 && csy > 0 {
+					// One rounding in each radius.
+					d := int64(ccx)*int64(csy) - int64(ccy)*int64(csx)
+					if d < 0 {
+						d = -d
+					}
+					if d > int64(csx+csy)*2 {
+						inside++
+					}
+				}
+				// A CIRCLE IS ROUND: both radii the same, for every size.
+				for sz := int32(0); sz < 4; sz++ {
+					rx, ry := get(gradient.GdCircle(), sz)
+					if rx != ry {
+						round++
+					}
+				}
+				// AND A CIRCLE'S SIDE RADIUS IS THE NEARER OF THE
+				// ELLIPSE'S TWO, not one per axis -- which is the
+				// difference between the two shapes and the mistake a
+				// reader makes.
+				crx, _ := get(gradient.GdCircle(),
+					gradient.GdClosestSide())
+				if crx != csx && crx != csy {
+					square++
+				}
+			}
+		}
+		ok(ordered == 0, fmt.Sprintf("the four sizes were out of order in"+
+			" %d cases", ordered))
+		ok(inside == 0, fmt.Sprintf("a corner ellipse lost its side"+
+			" ellipse's ratio in %d cases", inside))
+		ok(round == 0, fmt.Sprintf("a circle came back with two different"+
+			" radii %d times", round))
+		ok(square == 0, fmt.Sprintf("a circle's closest side was neither"+
+			" of the ellipse's %d times", square))
+	}
+
+	// `lu-hypot` is a floor and not a nearly: the largest integer whose
+	// square does not exceed the sum.
+	{
+		off := 0
+		for a := int32(0); a <= 200000; a += 3137 {
+			for b := int32(0); b <= 200000; b += 7919 {
+				r := int64(lu.LuHypot(a, b))
+				sum := int64(a)*int64(a) + int64(b)*int64(b)
+				if r*r > sum || (r+1)*(r+1) <= sum {
+					off++
+				}
+			}
+		}
+		ok(off == 0, fmt.Sprintf("the diagonal was not the floor of its"+
+			" own square root %d times", off))
+	}
 
 	// ----------------------------- and what a browser cannot be asked
 	//

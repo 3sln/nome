@@ -7,6 +7,11 @@
 # case <name> box <w> <h> angle <a>
 #   stops <given> <position> x n        -1 -1 ends the list
 #   -> line <x0> <y0> <x1> <y1> at <position> x n
+#
+# round <name> box <w> <h> at <cx> <cy> shape <0 circle, 1
+#   ellipse> size <0 closest-side, 1 closest-corner, 2
+#   farthest-side, 3 farthest-corner, 4 given> given <rx> <ry>
+#   -> shape <cx> <cy> <rx> <ry>
 
 case to-top box 19264 12992 angle 0 stops 0 0 0 0 -1 -1 -> line 0 12992 0 0 at 0 12992
 case to-right box 19264 12992 angle 5760 stops 0 0 0 0 -1 -1 -> line 0 0 19264 0 at 0 19264
@@ -30,6 +35,21 @@ case stops-px box 19264 12992 angle 5760 stops 0 0 1 9600 0 0 -1 -1 -> line 0 0 
 case stops-mixed-run box 19264 12992 angle 5760 stops 0 0 0 0 1 13485 0 0 0 0 -1 -1 -> line 0 0 19264 0 at 0 6742 13485 16374 19264
 case stops-tail box 19264 12992 angle 5760 stops 0 0 1 4816 0 0 0 0 0 0 -1 -1 -> line 0 0 19264 0 at 0 4816 9632 14448 19264
 case stops-angled box 19264 12992 angle 2240 stops 0 0 1 6508 0 0 -1 -1 -> line 3411 15380 15853 -2388 at 0 6508 21692
+round r-default box 19264 12992 at 9632 6496 shape 1 size 3 given 0 0 -> shape 9632 6496 13622 9187
+round r-circle box 19264 12992 at 9632 6496 shape 0 size 3 given 0 0 -> shape 9632 6496 11618 11618
+round r-closest-side box 19264 12992 at 7706 3898 shape 1 size 0 given 0 0 -> shape 7706 3898 7706 3898
+round r-circle-closest-side box 19264 12992 at 7706 3898 shape 0 size 0 given 0 0 -> shape 7706 3898 3898 3898
+round r-farthest-side box 19264 12992 at 7706 3898 shape 1 size 2 given 0 0 -> shape 7706 3898 11558 9094
+round r-circle-farthest-side box 19264 12992 at 7706 3898 shape 0 size 2 given 0 0 -> shape 7706 3898 11558 11558
+round r-closest-corner box 19264 12992 at 7706 3898 shape 1 size 1 given 0 0 -> shape 7706 3898 10897 5512
+round r-circle-closest-corner box 19264 12992 at 7706 3898 shape 0 size 1 given 0 0 -> shape 7706 3898 8635 8635
+round r-farthest-corner box 19264 12992 at 1280 640 shape 1 size 3 given 0 0 -> shape 1280 640 25433 17468
+round r-circle-farthest-corner box 19264 12992 at 1280 640 shape 0 size 3 given 0 0 -> shape 1280 640 21817 21817
+round r-outside box 19264 12992 at -2560 16000 shape 1 size 3 given 0 0 -> shape -2560 16000 30864 22627
+round r-outside-near box 19264 12992 at -2560 16000 shape 1 size 0 given 0 0 -> shape -2560 16000 2560 3008
+round r-outside-circle box 19264 12992 at -2560 16000 shape 0 size 1 given 0 0 -> shape -2560 16000 3950 3950
+round r-explicit box 19264 12992 at 7706 3898 shape 1 size 4 given 5120 2880 -> shape 7706 3898 5120 2880
+round r-explicit-circle box 19264 12992 at 7706 3898 shape 0 size 4 given 4480 0 -> shape 7706 3898 4480 4480
 
 # Not here:
 #   stops-both: Chrome's 4 stops are not the 5 declared -- it merges stops that land on the same point

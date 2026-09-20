@@ -50,6 +50,119 @@ func GdLine(out *port.Cells, w int32, h int32, angle int32) int32 {
 	return 0
 }
 
+func GdCircle() int32 {
+	return 0
+}
+
+func GdEllipse() int32 {
+	return 1
+}
+
+func GdClosestSide() int32 {
+	return 0
+}
+
+func GdClosestCorner() int32 {
+	return 1
+}
+
+func GdFarthestSide() int32 {
+	return 2
+}
+
+func GdFarthestCorner() int32 {
+	return 3
+}
+
+func GdExplicit() int32 {
+	return 4
+}
+
+func gdFar(size int32) int32 {
+	// Whether a size reaches for the far side or the near one.
+	if size == GdFarthestSide() {
+		return 1
+	}
+	if size == GdFarthestCorner() {
+		return 1
+	}
+	return 0
+}
+
+func gdCorner(size int32) int32 {
+	if size == GdClosestCorner() {
+		return 1
+	}
+	if size == GdFarthestCorner() {
+		return 1
+	}
+	return 0
+}
+
+func GdRadial(out *port.Cells, w int32, h int32, cx int32, cy int32, shape int32, size int32, rx int32, ry int32) int32 {
+	// §3.2's ending shape: the centre, then the two radii. The
+	// centre is given -- `at` resolves like `background-position`
+	// and `nome.background` already does that -- and MAY BE OUTSIDE
+	// THE BOX, which is why every distance here is taken by
+	// absolute value rather than assumed positive.
+	//
+	// A CORNER ELLIPSE IS ITS SIDE ELLIPSE TIMES THE SQUARE ROOT
+	// OF TWO, and that is not an approximation. §3.2 says the
+	// corner shape `has the same aspect ratio as it would if
+	// closest-side were specified` -- so the ratio is a:b, the
+	// corner it must pass through is at exactly (a, b), and an
+	// ellipse of ratio a:b through (a, b) has radii a*sqrt(2) and
+	// b*sqrt(2). The general case never arises, because the corner
+	// and the ratio are the same two numbers.
+	//
+	// A CIRCLE THROUGH A CORNER IS THE ONE THAT NEEDS THE
+	// DIAGONAL, and gets it from `lu-hypot`, floored.
+	port.CellsDrop(out, 0)
+	port.CellsPush(out, cx)
+	port.CellsPush(out, cy)
+	if size == GdExplicit() {
+		port.CellsPush(out, rx)
+		if shape == GdCircle() {
+			port.CellsPush(out, rx)
+		} else {
+			port.CellsPush(out, ry)
+		}
+		return 0
+	}
+	var left int32 = lu.LuAbs(cx)
+	var right int32 = lu.LuAbs(lu.LuSub(w, cx))
+	var top int32 = lu.LuAbs(cy)
+	var bottom int32 = lu.LuAbs(lu.LuSub(h, cy))
+	var dx int32 = lu.LuMin(left, right)
+	var dy int32 = lu.LuMin(top, bottom)
+	if gdFar(size) == 1 {
+		dx = lu.LuMax(left, right)
+		dy = lu.LuMax(top, bottom)
+	}
+	if shape == GdCircle() {
+		// A circle has one radius, so the nearer or farther
+		// SIDE is the nearest or farthest of all four -- not
+		// one per axis, which is what an ellipse takes.
+		var r int32 = lu.LuMin(dx, dy)
+		if gdFar(size) == 1 {
+			r = lu.LuMax(dx, dy)
+		}
+		if gdCorner(size) == 1 {
+			r = lu.LuHypot(dx, dy)
+		}
+		port.CellsPush(out, r)
+		port.CellsPush(out, r)
+		return 0
+	}
+	if gdCorner(size) == 1 {
+		dx = lu.LuHypot(dx, dx)
+		dy = lu.LuHypot(dy, dy)
+	}
+	port.CellsPush(out, dx)
+	port.CellsPush(out, dy)
+	return 0
+}
+
 func gdGiven(in *port.Cells, i int32, n int32) int32 {
 	// Whether the stop at `i` has a position -- counting the two
 	// ends, which step one has already answered for.
@@ -175,6 +288,24 @@ func Probe(out *port.Cells, in *port.Cells) int32 {
 		}
 		acc = (acc * 31) + (GdLength(6400, 6400, a) + 1)
 		a += 271
+	}
+	var sh int32 = 0
+	for sh < 2 {
+		var sz int32 = 0
+		for sz < 5 {
+			var p int32 = 0
+			for p < 9 {
+				GdRadial(out, 19264, 12992, (p*2900)-3200, (p*1800)-1600, sh, sz, 4800, 2600)
+				var q int32 = 0
+				for q < 4 {
+					acc = (acc * 31) + (port.CellsAt(out, q) + 1)
+					q += 1
+				}
+				p += 1
+			}
+			sz += 1
+		}
+		sh += 1
 	}
 	var k int32 = 0
 	for k < 32 {

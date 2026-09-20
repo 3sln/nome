@@ -24,7 +24,7 @@
 ;; is silence -- the limit is far outside any page and a value that reaches
 ;; it is a value a stylesheet asked for.
 (ns nome.lu
-  (:require [nome.lang :refer [I32]]
+  (:require [nome.lang :refer [I32 I64 i64 i32]]
             [kin.lang :refer [defn declarefn return let set while if comment
                               do + - * < > <= >= == != quot rem]]))
 
@@ -216,6 +216,35 @@
 ;; getting from one to the other are named rather than written out: a border
 ;; is SNAPPED so it does not vanish, a background is FLOORED and CEILED so
 ;; two adjacent ones do not leave a gap, and a position is ROUNDED.
+
+(defn ^:pub ^I32 lu-hypot [^I32 a ^I32 b]
+  (comment "`sqrt(a*a + b*b)`, floored -- the length of the diagonal of a")
+  (comment "rectangle, which a radial gradient through a corner needs and")
+  (comment "a transform will.")
+  (comment "")
+  (comment "BY BISECTION AND NOT BY A LIBRARY, for the reason SPEC §7")
+  (comment "gives: `sqrt` is a floating-point function and four languages")
+  (comment "round it four ways at the last bit. The floor is one answer")
+  (comment "everywhere, and thirty-two halvings settle any pair of")
+  (comment "lengths an i32 can hold.")
+  (comment "")
+  (comment "AND THE SQUARES ARE TAKEN IN SIXTY-FOUR BITS. Two lengths at")
+  (comment "the limit square to 1.4 x 10^18, which an i32 cannot hold and")
+  (comment "an i64 can with room to spare -- and the alternative, scaling")
+  (comment "the smaller by the larger first, would put a rounding inside")
+  (comment "the square root instead of after it.")
+  (let [^I64 x (i64 (lu-abs a))
+        ^I64 y (i64 (lu-abs b))]
+    (let [^I64 sum (+ (* x x) (* y y))
+          ^:mut ^I64 lo (i64 0)
+          ^:mut ^I64 hi (+ x y)]
+      (comment "The diagonal is never longer than the two sides.")
+      (while (< lo hi)
+        (do (let [^I64 mid (quot (+ (+ lo hi) (i64 1)) (i64 2))]
+              (if (> (* mid mid) sum)
+                (set hi (- mid (i64 1)))
+                (set lo mid)))))
+      (return (lu-clamp (i32 lo))))))
 
 (defn ^:pub ^I32 lu-from-px [^I32 px]
   (comment "Whole CSS pixels as a length, saturating.")

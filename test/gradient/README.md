@@ -1,8 +1,8 @@
 # A linear gradient's line, and the stops on it
 
 css-images-3 §3.1 and §3.4.3, vendored at `../background/css-images-3.html`.
-`bb gradient` — 22 gradients against Chrome, **31 of 31**, sixteen mutations
-and none surviving.
+`bb gradient` — 22 gradient lines and 15 ending shapes against Chrome,
+**51 of 51**, twenty-eight mutations and none surviving.
 
 A gradient is *"specified by defining the starting point and ending point of a
 **gradient line**"*, and everything else — the colours, the interpolation, the
@@ -103,10 +103,41 @@ does not — `stops-angled` is what says so.
   the bounds stop being the stops. Every fixup case here therefore leaves both
   ends without positions of their own — which exercises step one anyway.
 
+## §3.2's ending shape
+
+A radial gradient prints as a PDF **radial** shading (type 3), and PDF has no
+elliptical one — so Chrome writes a *circle* and squashes it with the pattern's
+matrix. The y radius is the circle's times what the matrix does to y, and the
+centre has to come back through the same matrix to be in pixels again. With
+that, all four keywords and both shapes read exactly.
+
+**A corner ellipse is its side ellipse times the square root of two**, and that
+is not an approximation. §3.2 says a corner shape *"has the same aspect ratio
+as it would if closest-side were specified"* — so the ratio is `a:b`, the
+corner it must pass through is at exactly `(a, b)`, and an ellipse of ratio
+`a:b` through `(a, b)` has radii `a√2` and `b√2`. The general case never
+arises, because the corner and the ratio are the same two numbers.
+
+**A circle through a corner is the one that needs the diagonal.** `lu-hypot`
+gives it as a **floor** — the largest integer whose square does not exceed the
+sum — by bisection in sixty-four bits, for SPEC §7's reason: `sqrt` is a
+floating-point function and four languages round it four ways at the last bit.
+Two lengths at the limit square to 1.4 × 10¹⁸, which an i32 cannot hold and an
+i64 can with room to spare; scaling the smaller by the larger first would put a
+rounding *inside* the square root instead of after it.
+
+**And a circle's closest side is the nearest of all four**, not one per axis.
+That is the difference between the two shapes, and it is the mistake a reader
+makes: an ellipse takes the nearest side *in each axis*, a circle takes one
+number. `r-circle-closest-side` is 60.9px where the ellipse is 120.4 × 60.9.
+
+The centre may be **outside the box** — `at -40px 250px` — so every distance is
+taken by absolute value rather than assumed positive.
+
 ## What is not here
 
-* **Radial and conic gradients** (§3.2, and css-images-4), which have their own
-  gradient line and their own sizing keywords.
+* **Conic gradients** (css-images-4), which have an angle where these have a
+  line.
 * **Repeating gradients** (§3.5), which are the same line with the stop list
   tiled along it.
 * **Transition hints** (§3.4.2's `<percentage>` between two stops), which bend
@@ -114,4 +145,4 @@ does not — `stops-angled` is what says so.
 * **The colours themselves**, which are `nome.cspace`'s, and the painting,
   which is the display list's.
 
-(D403.)
+(D403, D404.)

@@ -42,6 +42,109 @@ pub fn gd_line(mut out: &mut crate::port::Cells, w: i32, h: i32, angle: i32) -> 
     crate::port::cells_push(out, lu_sub(half_h, dy));
     return 0;
 }
+pub fn gd_circle() -> i32 {
+    return 0;
+}
+pub fn gd_ellipse() -> i32 {
+    return 1;
+}
+pub fn gd_closest_side() -> i32 {
+    return 0;
+}
+pub fn gd_closest_corner() -> i32 {
+    return 1;
+}
+pub fn gd_farthest_side() -> i32 {
+    return 2;
+}
+pub fn gd_farthest_corner() -> i32 {
+    return 3;
+}
+pub fn gd_explicit() -> i32 {
+    return 4;
+}
+pub(crate) fn gd_far(size: i32) -> i32 {
+    // Whether a size reaches for the far side or the near one.
+    if size == gd_farthest_side() {
+        return 1;
+    }
+    if size == gd_farthest_corner() {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn gd_corner(size: i32) -> i32 {
+    if size == gd_closest_corner() {
+        return 1;
+    }
+    if size == gd_farthest_corner() {
+        return 1;
+    }
+    return 0;
+}
+pub fn gd_radial(mut out: &mut crate::port::Cells, w: i32, h: i32, cx: i32, cy: i32, shape: i32, size: i32, rx: i32, ry: i32) -> i32 {
+    // §3.2's ending shape: the centre, then the two radii. The
+    // centre is given -- `at` resolves like `background-position`
+    // and `nome.background` already does that -- and MAY BE OUTSIDE
+    // THE BOX, which is why every distance here is taken by
+    // absolute value rather than assumed positive.
+    // 
+    // A CORNER ELLIPSE IS ITS SIDE ELLIPSE TIMES THE SQUARE ROOT
+    // OF TWO, and that is not an approximation. §3.2 says the
+    // corner shape `has the same aspect ratio as it would if
+    // closest-side were specified` -- so the ratio is a:b, the
+    // corner it must pass through is at exactly (a, b), and an
+    // ellipse of ratio a:b through (a, b) has radii a*sqrt(2) and
+    // b*sqrt(2). The general case never arises, because the corner
+    // and the ratio are the same two numbers.
+    // 
+    // A CIRCLE THROUGH A CORNER IS THE ONE THAT NEEDS THE
+    // DIAGONAL, and gets it from `lu-hypot`, floored.
+    crate::port::cells_drop(out, 0);
+    crate::port::cells_push(out, cx);
+    crate::port::cells_push(out, cy);
+    if size == gd_explicit() {
+        crate::port::cells_push(out, rx);
+        if shape == gd_circle() {
+            crate::port::cells_push(out, rx);
+        } else {
+            crate::port::cells_push(out, ry);
+        }
+        return 0;
+    }
+    let left: i32 = lu_abs(cx);
+    let right: i32 = lu_abs(lu_sub(w, cx));
+    let top: i32 = lu_abs(cy);
+    let bottom: i32 = lu_abs(lu_sub(h, cy));
+    let mut dx: i32 = lu_min(left, right);
+    let mut dy: i32 = lu_min(top, bottom);
+    if gd_far(size) == 1 {
+        dx = lu_max(left, right);
+        dy = lu_max(top, bottom);
+    }
+    if shape == gd_circle() {
+        // A circle has one radius, so the nearer or farther
+        // SIDE is the nearest or farthest of all four -- not
+        // one per axis, which is what an ellipse takes.
+        let mut r: i32 = lu_min(dx, dy);
+        if gd_far(size) == 1 {
+            r = lu_max(dx, dy);
+        }
+        if gd_corner(size) == 1 {
+            r = lu_hypot(dx, dy);
+        }
+        crate::port::cells_push(out, r);
+        crate::port::cells_push(out, r);
+        return 0;
+    }
+    if gd_corner(size) == 1 {
+        dx = lu_hypot(dx, dx);
+        dy = lu_hypot(dy, dy);
+    }
+    crate::port::cells_push(out, dx);
+    crate::port::cells_push(out, dy);
+    return 0;
+}
 pub(crate) fn gd_given(r#in: &mut crate::port::Cells, i: i32, n: i32) -> i32 {
     // Whether the stop at `i` has a position -- counting the two
     // ends, which step one has already answered for.
@@ -164,6 +267,24 @@ pub fn probe(mut out: &mut crate::port::Cells, mut r#in: &mut crate::port::Cells
         }
         acc = (acc * 31) + (gd_length(6400, 6400, a) + 1);
         a += 271;
+    }
+    let mut sh: i32 = 0;
+    while sh < 2 {
+        let mut sz: i32 = 0;
+        while sz < 5 {
+            let mut p: i32 = 0;
+            while p < 9 {
+                gd_radial(out, 19264, 12992, (p * 2900) - 3200, (p * 1800) - 1600, sh, sz, 4800, 2600);
+                let mut q: i32 = 0;
+                while q < 4 {
+                    acc = (acc * 31) + (crate::port::cells_at(out, q) + 1);
+                    q += 1;
+                }
+                p += 1;
+            }
+            sz += 1;
+        }
+        sh += 1;
     }
     let mut k: i32 = 0;
     while k < 32 {

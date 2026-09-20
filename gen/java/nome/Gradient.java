@@ -43,6 +43,109 @@ public final class Gradient {
         nome.Port.cellsPush(out, Lu.luSub(halfH, dy));
         return 0;
     }
+    public static int gdCircle() {
+        return 0;
+    }
+    public static int gdEllipse() {
+        return 1;
+    }
+    public static int gdClosestSide() {
+        return 0;
+    }
+    public static int gdClosestCorner() {
+        return 1;
+    }
+    public static int gdFarthestSide() {
+        return 2;
+    }
+    public static int gdFarthestCorner() {
+        return 3;
+    }
+    public static int gdExplicit() {
+        return 4;
+    }
+    public static int gdFar(int size) {
+        // Whether a size reaches for the far side or the near one.
+        if (size == gdFarthestSide()) {
+            return 1;
+        }
+        if (size == gdFarthestCorner()) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int gdCorner(int size) {
+        if (size == gdClosestCorner()) {
+            return 1;
+        }
+        if (size == gdFarthestCorner()) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int gdRadial(nome.Port.Cells out, int w, int h, int cx, int cy, int shape, int size, int rx, int ry) {
+        // §3.2's ending shape: the centre, then the two radii. The
+        // centre is given -- `at` resolves like `background-position`
+        // and `nome.background` already does that -- and MAY BE OUTSIDE
+        // THE BOX, which is why every distance here is taken by
+        // absolute value rather than assumed positive.
+        // 
+        // A CORNER ELLIPSE IS ITS SIDE ELLIPSE TIMES THE SQUARE ROOT
+        // OF TWO, and that is not an approximation. §3.2 says the
+        // corner shape `has the same aspect ratio as it would if
+        // closest-side were specified` -- so the ratio is a:b, the
+        // corner it must pass through is at exactly (a, b), and an
+        // ellipse of ratio a:b through (a, b) has radii a*sqrt(2) and
+        // b*sqrt(2). The general case never arises, because the corner
+        // and the ratio are the same two numbers.
+        // 
+        // A CIRCLE THROUGH A CORNER IS THE ONE THAT NEEDS THE
+        // DIAGONAL, and gets it from `lu-hypot`, floored.
+        nome.Port.cellsDrop(out, 0);
+        nome.Port.cellsPush(out, cx);
+        nome.Port.cellsPush(out, cy);
+        if (size == gdExplicit()) {
+            nome.Port.cellsPush(out, rx);
+            if (shape == gdCircle()) {
+                nome.Port.cellsPush(out, rx);
+            } else {
+                nome.Port.cellsPush(out, ry);
+            }
+            return 0;
+        }
+        int left = Lu.luAbs(cx);
+        int right = Lu.luAbs(Lu.luSub(w, cx));
+        int top = Lu.luAbs(cy);
+        int bottom = Lu.luAbs(Lu.luSub(h, cy));
+        int dx = Lu.luMin(left, right);
+        int dy = Lu.luMin(top, bottom);
+        if (gdFar(size) == 1) {
+            dx = Lu.luMax(left, right);
+            dy = Lu.luMax(top, bottom);
+        }
+        if (shape == gdCircle()) {
+            // A circle has one radius, so the nearer or farther
+            // SIDE is the nearest or farthest of all four -- not
+            // one per axis, which is what an ellipse takes.
+            int r = Lu.luMin(dx, dy);
+            if (gdFar(size) == 1) {
+                r = Lu.luMax(dx, dy);
+            }
+            if (gdCorner(size) == 1) {
+                r = Lu.luHypot(dx, dy);
+            }
+            nome.Port.cellsPush(out, r);
+            nome.Port.cellsPush(out, r);
+            return 0;
+        }
+        if (gdCorner(size) == 1) {
+            dx = Lu.luHypot(dx, dx);
+            dy = Lu.luHypot(dy, dy);
+        }
+        nome.Port.cellsPush(out, dx);
+        nome.Port.cellsPush(out, dy);
+        return 0;
+    }
     public static int gdGiven(nome.Port.Cells in, int i, int n) {
         // Whether the stop at `i` has a position -- counting the two
         // ends, which step one has already answered for.
@@ -165,6 +268,24 @@ public final class Gradient {
             }
             acc = (acc * 31) + (gdLength(6400, 6400, a) + 1);
             a += 271;
+        }
+        int sh = 0;
+        while (sh < 2) {
+            int sz = 0;
+            while (sz < 5) {
+                int p = 0;
+                while (p < 9) {
+                    gdRadial(out, 19264, 12992, (p * 2900) - 3200, (p * 1800) - 1600, sh, sz, 4800, 2600);
+                    int q = 0;
+                    while (q < 4) {
+                        acc = (acc * 31) + (nome.Port.cellsAt(out, q) + 1);
+                        q += 1;
+                    }
+                    p += 1;
+                }
+                sz += 1;
+            }
+            sh += 1;
         }
         int k = 0;
         while (k < 32) {
