@@ -3636,9 +3636,14 @@ is worth looking at.
     isolation, containment. None of them changes the ORDER, only which
     boxes are subject to it, so each is a line in whatever computes
     `pa-makes-context`'s input rather than a change here.
-- [~] **P5.2 — Raster backend.** *Early on purpose*: WPT's comparison model is
+- [x] **P5.2 — Raster backend.** *Early on purpose*: WPT's comparison model is
   rendered output, so without this the CSS suites cannot run at all, and the
-  Chromium parity harness has nothing to compare.
+  Chromium parity harness has nothing to compare. Five pieces, all done: the
+  widening cast, the scanline rasteriser, the pixel buffer, the glyph
+  outlines that feed it, and the PNG the comparison actually reads. What is
+  left under it is other phases' work -- colour spaces are P5.7's, blend
+  modes want an operator §5.1 does not have, hinting is an interpreter, and
+  a PNG READER is P5.6's.
   - [x] **The widening cast**, which was this item's blocker and is now in
     `kin/src/nome/lang.cljc`: `i64` and `i32`, one template per target,
     because a cast is the one arithmetic thing the four spell four ways.
