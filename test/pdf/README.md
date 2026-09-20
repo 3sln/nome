@@ -105,3 +105,111 @@ following it.
 ## Sixteen mutations
 
 All caught.
+
+
+---
+
+# A font, as a PDF holds one
+
+ISO 32000-1 §9.6 to §9.10, now in the extract too. `kin/pdffont.kin`,
+`bb pdffont` — four fonts embedded, **177 of 177**, thirty-three mutations
+and none surviving.
+
+`nome.fontsubset` answers what to embed; this answers what to say about it.
+Five objects, and one of them is the font:
+
+```
+Type0 ---> CIDFontType2 ---> FontDescriptor ---> FontFile2
+  |
+  +------> ToUnicode
+```
+
+## A Type 0 font and never a simple one
+
+That is the decision everything else follows from. A simple font addresses
+256 glyphs through an `Encoding` — a character set a page may exceed, and a
+second mapping to hold. A Type 0 font with `Identity-H` addresses them by a
+two-byte number that **is** the glyph id (§9.7.4.2: *the Identity-H and
+Identity-V CMaps may be used to refer to glyphs directly by their CIDs when
+showing a text string*). So a text run in the content stream is the glyph
+ids the shaper produced, and nothing between here and the shaper has to agree
+about anything else.
+
+Which is also why `CIDToGIDMap` is `/Identity` and why the subsetter does not
+renumber: the mapping is the identity because the numbers never moved.
+
+And the text comes back out through `ToUnicode`. A glyph id means nothing to
+anybody but the font, so a PDF whose text is glyph ids is a PDF nobody can
+search, copy or read aloud — §9.10.2 makes the CMap the way back, and a
+document engine that skipped it would be producing pictures of words.
+
+## The words are a table
+
+A PDF font is five dictionaries and a CMap and most of what they hold is
+literal. In a language with no string literal that is six hundred bytes of
+`cells-push`, where a single wrong number is a name no reader recognises and
+nothing points at it. `kin/scripts/pdffontwords.py` holds the words **as
+words** and generates `kin/pdffontwords.kin`; the module says
+`(pf-name out (fw-cid-font-type2))` where it would otherwise say sixteen
+numbers.
+
+## What had to be decided
+
+* **The subset tag is a function of the subset.** §9.6.4 wants six uppercase
+  letters and says *the choice of letters is arbitrary, but different subsets
+  in the same PDF file shall have different tags* — which a random choice
+  cannot meet twice and a counter cannot meet across two runs. So it is a
+  hash of the embedded bytes: the same subset gives the same six letters on
+  every target, and two subsets differ somewhere.
+* **`StemV` is not derived from anything**, because there is nothing to
+  derive it from: no table states the thickness of a dominant vertical stem,
+  every producer guesses, and Table 122 requires it anyway. A reader consults
+  it when it has to *synthesise* a substitute, which cannot happen when the
+  program is embedded.
+* **`Flags` is Symbolic and only Symbolic.** §9.8.2: *any font whose
+  character set is not a subset of the Adobe standard character set shall be
+  considered to be symbolic* — and a subset addressed by glyph id has no
+  character set at all.
+* **One `W` group per run of consecutive kept glyphs**, and never §9.7.4.3's
+  second form. A run of glyphs that happen to share a width is a coincidence
+  in a proportional font, and looking for it would make the array's shape
+  depend on the widths in it.
+* **Compression is the caller's.** The module is handed the bytes to embed
+  and the length they had before — `Length1` is *the length in bytes of the
+  clear-text font program*, which is the one of the two numbers it cannot
+  work out for itself.
+
+## Independent confirmation
+
+A one-page PDF was built with `nome.pdfwrite`, showing four glyph ids through
+the embedded subset. Then:
+
+* **pypdf** — which is nothing to do with this project — opened it, found the
+  font through the page's resource dictionary, and `extract_text()` answered
+  **`CDEé`**.
+* **Ghostscript** rendered the page and drew **CDEé**.
+
+Two unrelated programs agreeing about the same page, one by reading the text
+and one by drawing the glyphs. That is the whole claim of a Type 0 font with
+a ToUnicode CMap in one line.
+
+## Four mutations survived the first pass
+
+* **Two of them were about the tag**, and both satisfied every property the
+  gate was checking: six uppercase letters, the same for the same subset,
+  different for the two subsets it compared. One made the tag depend only on
+  the subset's *length*; the other made all six letters the same letter. What
+  §9.6.4 actually requires is **collision resistance**, so the gate now asks
+  for forty subsets at once and requires forty tags — which twenty-six
+  possible values cannot answer.
+* **One changed the `W` array's shape without changing its meaning**: a group
+  per glyph instead of a group per run. Same widths for the same CIDs,
+  different file — and SPEC §7 is about the file, so the gate counts the
+  groups against the runs.
+* **And one wrote the wrong count in front of a `bfchar` block**, which is
+  invisible until there are two blocks, and invisible then too if the reader
+  counts the rows instead of believing the number. A CMap operator takes its
+  count from the stack; the gate now checks what the file *says* against what
+  it holds.
+
+(D388.)

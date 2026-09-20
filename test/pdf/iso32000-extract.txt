@@ -1912,3 +1912,2313 @@ Extends stream (Optional) A refe rence to another object stre am, of which the c
 stream shall be considered an extension.  Both streams are considered part 
 of a collection of object streams (see below). A given collection consists of a 
 set of streams whose Extends links form a directed acyclic graph.
+======================================================================
+9.6 Simple fonts, 9.7 Composite fonts, 9.8 Font descriptors, 9.9 Embedded font programs, 9.10 Extraction of text content  (pages 261-305 of the PDF)
+======================================================================
+
+--- page 261 ---
+PDF 32000-1:2008
+254 © Adobe Systems Incorporated 2008 – All rights reserved
+9.6 Simple Fonts
+9.6.1 General
+There are several types of simple fonts, all of wh ich have these properties: 
+• Glyphs in the font shall be selected  by single-byte character codes obtained from a string that is shown by 
+the text-showing operators. Logically, these codes in dex into a table of 256 glyphs; the mapping from 
+codes to glyphs is called the font’s encoding. Under some circumstances, the encoding may be altered by 
+means described in 9.6.6, "Character Encoding". 
+• Each glyph shall have a single set of m etrics, including a horizontal displacement or width, as described in 
+9.2.4, "Glyph Positioning and Metrics"; that is, simple fonts support only horizontal writing mode. 
+• Except for Type 0 fonts, Type 3 fonts in non-Tagged PDF documents, and certain standard Type 1 fonts, 
+eve
+ry font dictionary shall contain a subsidiary dictionary, the font descriptor, containing font-wide metrics 
+and other attributes of the font; see 9.8, "Font Descriptors". Among those attributes is an optional font file
+stream containing the font program. 
+9.6.2 Type 1 Fonts
+9.6.2.1 General
+A Type 1 font program is a stylized PostScript pr o gram that describes glyph shapes. It uses a compact 
+encoding for the glyph descriptions, and it includes hint information that enables high-quality rendering even at 
+small sizes and low resolutions. 
+NOTE 1 Details on this format are prov ided in a separate specification, Adobe Type 1 Font Format. An alternative, more 
+compact but functionally equivalent representation of a Type 1 font program is documented in Adobe Technical 
+Note #5176, The Compact Font Format Specification. 
+NOTE 2 Although a Type 1 font program use s PostScript language syntax, using it does not require a full PostScript 
+interpreter; a specialized Type 1 font interpreter suffices. 
+A Type 1 font dictionary may contain the entries listed in Table 111. Some entries are optional for the standard 
+14 fonts listed under 9.6.2.2, "Standard Type 1 Fonts (Standard 14 Fonts)", but are required otherwise. 
+Table 111 –  Entries in a Type 1 font dictionary  
+Key Type Value
+Type name (Required) T he type of PDF object that this dictionary describes; shall 
+be Font for a font dictionary. 
+Subtype name (Required) The  type of font; shall be Type1 for a Type 1 font. 
+Name name (Required in PDF 1.0; optional otherwise) T he name by which this font 
+is referenced in the Font subdictionary of the current resource 
+dictionary. 
+This entry is obsolete and should not be used. 
+BaseFont name (Required) T he PostScript name of the fo nt. For Type 1 fonts, this is 
+always the value of the FontName entry in the font program; for more 
+information, see Section 5.2 of the PostScript Language Reference , 
+Third Edition. The PostScript name of the font may be used to find the 
+font program in the conforming reader or its environment. It is also the 
+name that is used when printing to a PostScript output device. 
+
+--- page 262 ---
+© Adobe Systems Incorporated 2008 – All rights reserved 255
+PDF 32000-1:2008
+FirstChar integer (Required except for the standard 14 fonts)  T he first character code 
+defined in the font’s Widths array. 
+Beginning with PDF 1.5, the special treatment given to the standard 14 
+fonts is deprecated. Conforming wr iters should represent all fonts 
+using a complete font descriptor. For backwards capability, conforming 
+readers shall still provide the sp ecial treatment identified for the 
+standard 14 fonts. 
+LastChar integer (Required except for the standard 14 fonts)  Th e last character code 
+defined in the font’s Widths array. 
+Beginning with PDF 1.5, the special treatment given to the standard 14 
+fonts is deprecated. Conforming wr iters should represent all fonts 
+using a complete font descriptor. For backwards capability, conforming 
+readers shall still provide the sp ecial treatment identified for the 
+standard 14 fonts. 
+Widths array (Required except for the standard 1 4 fonts; indirect reference 
+preferred) An array of ( LastChar − FirstChar + 1) widths, each 
+elemen
+t being the glyph width for the character code that equals 
+FirstChar plus the array index. For character codes outside the range 
+FirstChar to LastChar, the value of MissingWidth from the 
+FontDescriptor entry for this font shall be used. The glyph widths 
+shall be measured in units in which 1000 units correspond to 1 unit in 
+text space. These widths shall be co nsistent with the actual widths 
+given in the font program. For more information on glyph widths and 
+other glyph metrics, see 9.2.4, "Glyph Positioning and Metrics". 
+Beginning with PDF 1.5, the special treatment given to the standard 14 
+fonts is deprecated. Conforming wr iters should represent all fonts 
+using a complete font descriptor. For backwards capability, conforming 
+readers shall still provide the sp ecial treatment identified for the 
+standard 14 fonts. 
+FontDescriptor dictionary (Required except for the standard 14 fonts; shal l be an indirect 
+reference) A font descriptor describing the font’s metrics other than its 
+glyph widths (see 9.8, "Font Descriptors"”\). 
+For the standard 14 fonts, the entries Fi rstChar, LastChar, Widths, 
+and FontDescriptor shall either all be present or all be absent. 
+Ordinarily, these dictionary keys may be absent; specifying them 
+enables a standard font to be overridden; see 9.6.2.2, "Standard Type 
+1 Fonts (Standard 14 Fonts)". 
+Beginning with PDF 1.5, the special treatment given to the standard 14 
+fonts is deprecated. Conforming wr iters should represent all fonts 
+using a complete font descriptor. For backwards capability, conforming 
+readers shall still provide the sp ecial treatment identified for the 
+standard 14 fonts. 
+Encoding name or 
+d
+ictionary
+(Optional) A specification of the font’s character encoding if different 
+from its built-in encoding. The value of Encoding shall be either the 
+name of a predefined encoding ( MacRomanEncoding, 
+MacExpertEncoding, or WinAnsiEncoding, as described in Annex 
+D) or an encoding dictionary that sh all specify differences from the 
+font’s built-in encoding or from a sp ecified predefined encoding (see 
+9.6.6, "Character Encoding"). 
+ToUnicode stream (Optional; PDF  1.2) A stream containing a CMap file that maps 
+character codes to Unicode values (see 9.10, "Extraction of Text 
+Content"). 
+Table 111 –  Entries in a Type 1 font dictionary  (continued)
+Key Type Value
+
+--- page 263 ---
+PDF 32000-1:2008
+256 © Adobe Systems Incorporated 2008 – All rights reserved
+EXAMPLE This example shows the font dictionary for the Adobe Garamond® Semibol d font. The font has an 
+encoding dictionary (object 25), although neither the encoding dictionary nor the font descriptor (object 7) 
+is shown in the example.  
+ 
+14 0 obj 
+<<  /Type /Font 
+ /Subtype /Type1 
+ /BaseFont /AGaramond−Se mibold 
+ /FirstChar 0 
+ /LastChar 255 
+ /Widths 21 0 R 
+ /FontDescriptor 7 0 R 
+ /Encoding 25 0 R 
+>> 
+endobj 
+ 
+ 
+21 0 obj 
+[ 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 
+  255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 255 
+  255 280 438 510 510 868 834 248 320 320 420 510 255 320 255 347 
+  510 510 510 510 510 510 510 510 510 510 255 255 510 510 510 330 
+  781 627 627 694 784 580 533 743 812 354 354 684 560 921 780 792 
+  588 792 656 504 682 744 650 968 648 590 638 320 329 320 510 500 
+  380 420 510 400 513 409 301 464 522 268 259 484 258 798 533 492 
+  516 503 349 346 321 520 434 684 439 448 390 320 255 320 510 255 
+  627 627 694 580 780 792 744 420 420 420 420 420 420 402 409 409 
+  409 409 268 268 268 268 533 492 492 492 492 492 520 520 520 520 
+  486 400 510 510 506 398 520 555 800 800 1044 360 380 549 846 792 
+  713 510 549 549 510 522 494 713 823 549 274 354 387 768 615 496 
+  330 280 510 549 510 549 612 421 421 1000 255 627 627 792 1016 730 
+  500 1000 438 438 248 248 510 494 448 590 100 510 256 256 539 539 
+  486 255 248 438 1174 627 580 627 580 580 354 354 354 354 792 792 
+  790 792 744 744 744 268 380 380 380 380 380 380 380 380 380 380 
+] 
+endobj
+9.6.2.2 Standard Type 1 Fonts (Standard 14 Fonts)
+The PostScript names of 14 Type 1 fonts, known as the st andard 14 fonts , are as follows: Times-Roman, 
+Helvetica, Courier, Symbol, Times-Bold, Helvetica-Bold, Courier-Bold, Za pfDingbats, Times-Italic, Helvetica-
+Oblique, Courier-Oblique, Times-BoldItalic, Helvetica-BoldOblique, Courier-BoldOblique
+These fonts, or their font metrics and suitable substitution  fonts, shall be available to the conforming reader. 
+NOTE The character sets and encodings  for these fonts are listed in Annex D. The font metrics files for the standard 
+14 fonts are available from the ASN W eb site (see the Bibliography). For more information on  font metrics, see 
+Adobe Technical Note #5004, Adob e Font Metrics File Format Specification. 
+9.6.2.3 Multiple Master Fonts
+The multiple mas ter font format is an extension of the Type 1 font format that allows the generation of a wide 
+variety of typeface styles from a si ngle font program. This is accomplished through the presence of various 
+design dimensions in the font. 
+EXAMPLE 1 Examples of design dimensions are weight (light to extra-bold) and width (condensed to expanded). 
+Coordinates along these design dimensions (such as th e degree of boldness) are specified by numbers. A 
+particular choice of numbers selects an instance of the multiple master font. PDFs can contain multiple master 
+instances.
+NOTE Adobe Technical Note #5015, Type 1 Font Format Supplement, describes multiple master fonts in detail. 
+
+--- page 264 ---
+© Adobe Systems Incorporated 2008 – All rights reserved 257
+PDF 32000-1:2008
+The font dictionary for a multiple master font instance may contain the same entries as a Type 1 font dictionary 
+(see Table 111), with these differences: 
+• The value of Subt ype shall be MMType1. 
+• If the PostScript name of the instance contains SPACE s (20h), the SPACEs shall be replaced by LOW 
+LINEs (underscores) (5Fh) in the value of BaseFont. For instance, as illustrated in this example, the name 
+“MinionMM 366 465 11 ” (which ends with a SPACE character) becomes /MinionMM_366_465_11_. 
+EXAMPLE 2 7  0 obj 
+<<  /Type /Font 
+ /Subtype /MMType1 
+ /BaseFont /MinionMM_366_465_11_ 
+ /FirstChar 32 
+ /LastChar 255 
+ /Widths 19 0 R 
+ /FontDescriptor 6 0 R 
+ /Encoding 5 0 R 
+>> 
+endobj 
+ 
+19 0 obj 
+[ 187 235 317 430 427 717 607 168 326 326 421 619 219 317 219 282 427 
+  …  Omitted data … 
+  569 0 569 607 607 607 239 400 400 400 400 253 400 400 400 400 400 
+] 
+endobj 
+ 
+This example illustrates a convention for including the numeric va lues of the design coordinates as part of 
+the instance’s BaseFont name. This convention is commonly used for accessing multiple master font 
+instances from an external source in the conforming  reader’s environment; it is documented in Adobe 
+Technical Note #5088, Font Naming Issues. However, this convention is not prescribed as part of the PDF 
+specification. 
+If the font program for a multiple mast er font instance is embedded in the PDF file, it shall be an ordinary Type 
+1 font program, not a multiple master font program. This font program is called a snapshot of the multiple 
+master font instance that incorporates the chosen values of the design coordinates. 
+9.6.3 TrueType Fonts
+A TrueType font dictionary may contain the same entries as a Type 1 font dictionary (see Table 111), with these 
+differences: 
+• The value of Subt ype shall be TrueType. 
+• The value of Enc oding is subject to limitations that are described in 9.6.6, "Character Encoding".
+• The value of Bas eFont is derived differently. 
+The PostScript name for the value of Bas eFont may be determined in one of two ways: 
+• If the TrueType font program's “name” table contains a PostScript name, it shall be used.
+• In the absence of such an entry in the “name” table, a  PostScript name shall be derived from the name by 
+which the font is known in the host operating syst em. On a Windows system, the name shall be based on 
+the lfFaceName field in a LOGFONT structure; in the Mac OS, it shall be based on the name of the FOND 
+resource. If the name contains any SPACEs, the SPACEs shall be removed. 
+
+--- page 265 ---
+PDF 32000-1:2008
+258 © Adobe Systems Incorporated 2008 – All rights reserved
+NOTE 1 The TrueType font format was developed by Apple Computer, Inc., and has been adopted as a standard font 
+format for the Microsoft Windows ope rating system. Specifications for th e TrueType font file format are 
+available in Apple’s TrueType Reference Manual and Microsoft’s TrueType 1.0 Font Files Technical 
+Specification (see Bibliography). 
+NOTE 2 A TrueType font program may be embedded di re ctly in a PDF file as a stream object. 
+NOTE 3 The Type 42 font format that is defined  fo r PostScript does not apply to PDF. 
+NOTE 4 For CJK (Chinese, Japanese, and Korean) fonts, the ho s t font system’s font name is often encoded in the host 
+operating system’s script. For instance, a Japanese font may have a name that is written in Japanese using 
+some (unidentified) Japanese encoding. Thus, TrueTy pe font names may contai n multiple-byte character 
+codes, each of which requires multiple characters to represent in a PDF name object (using the # notation to 
+quote special characters as needed). 
+9.6.4 Font Subsets
+PDF documents may include subsets of Type 1 and TrueType fonts. The font and font descriptor that describe 
+a fon
+t subset are slightly different from those of ordinary fonts. These differences allow a conforming reader to 
+recognize font subsets and to merge documents containi ng different subsets of the same font. (For more 
+information on font descriptors, see 9.8, "Font Descriptors".) 
+For a font subset, the PostScript name o f the font—the value of the font’s BaseFont entry and the font 
+descriptor’s FontName entry— shall begin with a tag followed by a plus sign (+). The tag shall consist of 
+exactly six uppercase letters; the choice of letters is ar bitrary, but different subsets in the same PDF file shall 
+have different tags. 
+EXAMPLE EOODIA+Poetica is the na me of a subset of Poetica®, a Type 1 font. 
+9.6.5 Type 3 Fonts
+Type 3 fonts differ from the other fonts supported by PD F. A Type 3 font dictiona ry defines the font; font 
+dictionaries for other fonts simply contain information about the font and refer to a separate font program for the 
+actual glyph descriptions. In Type 3 fonts, glyphs shall be defined by streams of PDF graphics operators. These 
+streams shall be associated with glyp h names. A separate encoding entr y shall map character codes to the 
+appropriate glyph names for the glyphs. 
+NOTE 1 Type 3 fonts are more flexible than Type 1 fonts because the glyph descriptions may contain arbitrary PDF 
+graphics operators. However, Type 3 fonts have no hi nting mechanism for improving output at small sizes or 
+low resolutions. 
+A Type 3 font dictionary may contain the entries listed in Table 112. 
+Table 112 –  Entries in a Type 3 font dictionary  
+Key Type Value
+Type name (Required) T he type of PDF object that this dictionary describes; shall 
+be Font for a font dictionary. 
+Subtype name (Required) Th e type of font; shall be Type3 for a Type 3 font. 
+Name name (Required in PDF 1.0; optional otherwise) See Table 111. 
+
+--- page 266 ---
+© Adobe Systems Incorporated 2008 – All rights reserved 259
+PDF 32000-1:2008
+For each character code shown by a text-showing operator  that uses a Type 3 font, the conforming reader 
+shall: 
+FontBBox rectangle (Required) A rectangle (see 7.9.5, "Rectangles" ) expressed in the 
+glyph coordinate system, specifying the fon t bounding box. This is the 
+smallest rectangle enclosing the shape that would result if all of the 
+glyphs of the font were placed with  their origins coincident and then 
+filled. 
+If all four elements of the rectangle are zero, a conforming reader shall 
+ma
+ke no assumptions about glyph sizes based on the font bounding 
+box. If any element is nonzero, the font bounding box shall be 
+accurate. If any glyph’s marks fall outside this bounding box, incorrect 
+behavior may result. 
+FontMatrix array (Required) An  array of six numbers specifying the font matrix, mapping 
+glyph space to text space (see 9.2.4, "Glyph Positioning and Metrics"). 
+NOTE A common practice is to define glyphs in terms of a 
+1000-unit glyph c
+oordinate system, in which case the font 
+matrix is [ 0.001 0 0 0.001 0 0 ]. 
+CharProcs dictionary (Required) A dictionary in which each key shall be a glyph name and 
+the value associated with that ke y shall be a content stream that 
+constructs and paints the glyph for that character. The stream shall
+include as its first operator either d0 or d1 , fol lowed by operators 
+describing one or more graphics objects, which may include path, text, 
+or image objects. See below for more details about Type 3 glyph 
+descriptions. 
+Encoding name or 
+diction
+ary
+(Required) An encoding dictionary whose Differences array shall 
+specify the complete character encoding for this font (see 9.6.6, 
+"Character Encoding"). 
+FirstChar integer (Required) The first character code  defined in the font’s Widths array. 
+LastChar integer (Required) Th e last character code defined in the font’s Widths array. 
+Widths array (Required; should be an indirect reference)  An array of ( La stChar −
+ FirstChar + 1) widths, each element being the glyph width for the 
+character co
+de that equals FirstChar plus the array index. For 
+character codes outside the range FirstChar to LastChar, the width 
+shall be 0. These widths shall be interpreted in glyph space as 
+specified by FontMatrix (unlike the widths of a Type 1 font, which are 
+in thousandths of a unit of text space). 
+If Fo ntMatrix  specifies a rotation, only the horizontal component of the 
+transformed width shall be used. That is, the resulting displacement 
+shall be horizontal in text space, as is the case for all simple fonts. 
+FontDescriptor dictionary (Required in Tagged PDF documents; shall be an indirect reference) A 
+fo
+nt descriptor describing the font’s default metrics other than its glyph 
+widths (see 9.8, "Font Descriptors"). 
+Resources dictionary (Optional but should be used; PDF 1.2) A l ist of the named resources, 
+such as fonts and images, required by the glyph descriptions in this 
+font (see 7.8.3, "Resource Dictionaries" ). If any glyph descriptions 
+refer to named resources but this dictionary is absent, the names shall 
+be l
+ooked up in the resource dictionary of the page on which the font is 
+used. 
+ToUnicode stream (Optional; PDF  1.2) A stre am containing a CMap file that maps 
+character codes to Unicode values (see 9.10, "Extraction of Text 
+Content"). 
+Table 112 –  Entries in a Type 3 font dictionary  (continued)
+Key Type Value
+
+--- page 267 ---
+PDF 32000-1:2008
+260 © Adobe Systems Incorporated 2008 – All rights reserved
+a) Look up the character code in the font’s Encoding entry, as described in 9.6.6, "Character Encoding,"  to 
+obtain a glyph name. 
+b) Look up the glyph name in the font’s CharProcs dictiona ry to obtain a stream object containing a glyph 
+description. If the name is not present as a key in CharProcs, no glyph shall be painted. 
+c) Invoke the glyph description. The graphics state shall be saved before this invocation and shall be restored 
+af
+terward; therefore, any changes the glyph description makes to th e graphics state do not persist after it 
+finishes. 
+When the glyph description begins execution, the curr ent transformation matrix (CTM) shall be the 
+concatenation of the font matrix (FontMatrix in the current font dictionary) and the text space that was in effect 
+at the time the text-showing operator was invoked (see 9.4.4, "Text Space Details"). This means that shapes 
+described in the glyph coordinate syst em are transformed into the user coordinate system and appear in the 
+appropriate size and orientation on the page. The glyph description shall describe the glyph in terms of 
+absolute coordinates in the glyph coordinate system, placing the glyph origin at (0,  0) in this space. It shall 
+ma
+ke no assumptions about the initial text position. 
+Aside from the CTM, the graphics state shall be inheri te d from the environment of the text-showing operator 
+that caused the glyph description to be invoked. To ensure predictable results, the glyph description shall 
+initialize any graphics state parameters on which it depends. In particular, if it invokes the S (stroke) operator, it 
+shall explicitly set the line width, line join, line cap, and dash pattern to appropriate values. 
+NOTE 2 Normally, it is unnecessary and undesirable to initialize the current co lour parameter because the text-showing 
+operators are designed to paint glyphs with the current colour. 
+The glyph description shall execute one of the operators described in Table 113 to pass width and bounding 
+box information to the font machinery. This shall prec e de the execution of any pa th construction or path-
+painting operators describing the glyph. 
+NOTE 3 Type 3 fonts in PDF are very similar to those in Post Script. Some of the information provided in Type 3 font 
+dictionaries and glyph descriptions, while seemingly redundant or unnecessary, is nevertheless required for 
+correct results when a conforming reader prints to a Po stScript output device. This applies particularly to the 
+operands of the d0 and d1 operators, are the equivalent of PostScript's setcharwidth and setcachedevice. 
+For further explanation, see Section 5.7 of the PostScript Language Reference, Third Edition. 
+Table 113 –  Type 3 font operators  
+Operands Operator Description
+wx wy d0 Set width information for the glyph and declare that the glyph 
+de
+scription specifies both its shape and its colour. 
+NOTE This operator name ends in the digit 0.
+wx denotes the horizontal displace ment in the glyph coordinate 
+system; it shall be consistent with  the corresponding width in the 
+font’s Widths array. wy shall be 0 (see 9.2.4, "Glyph Positioning 
+and Metrics"). 
+This operator shall only be permitted in a content stream 
+ap
+pearing in a Type  3 font’s Char Procs dictionary. It is typically 
+used only if the glyph description executes operators to set the 
+colour explicitly. 
+
+--- page 268 ---
+© Adobe Systems Incorporated 2008 – All rights reserved 261
+PDF 32000-1:2008
+EXAMPLE This example shows the definitio n of a Type 3 font wit h only two glyphs—a fill ed square and a filled 
+triangle, selected by the character codes a and b. Figure 47  shows the result of showing the string 
+( ababab ) using this font. 
+Figure 47 –  Output from the example in 9.6.5, "Type 3 Fonts"
+wx wy llx lly urx ury d1 Set width and bounding box information for the glyph and declare 
+that the
+ glyph description specifies only shape, not colour. 
+NOTE This operator name ends in the digit 1. 
+wx denotes the horizontal displacement in the glyph coordinate 
+system; it shall be consistent with the corresponding width in the 
+font’s Widths array. wy shall be 0 (see 9.2.4, "Glyph Positioning 
+and Metrics"). 
+llx and lly denote the coordinates of the lower-left corner, and urx
+and ury denote the upper-right corner, of the glyph bounding box. 
+The glyph bounding box is the smallest rectangle, oriented with 
+the axes of the glyph coordinate system, that completely encloses 
+all marks placed on the page as a result of executing the glyph’s 
+description. The declared bounding box shall be correct—in other 
+words, sufficiently large to enclos e the entire glyph. If any marks 
+fall outside this bounding box, the result is unpredictable. 
+A glyph description that begins with the d1 ope rator should not 
+execute any operators that set t he colour (or other colour-related 
+parameters) in the graphics state; any use of such operators shall 
+be ignored. The glyph description is executed solely to determine 
+the glyph’s shape. Its colour shall be determined by the graphics 
+state in effect each time this glyph is painted by a text-showing 
+operator. For the same reason, the glyph description shall not 
+include an image; however, an image mask is acceptable, since it 
+merely defines a region of the page to be painted with the current 
+colour. 
+This operator shall be used only in a conten t stream appearing in 
+a Type 3 font’s CharPr ocs dictionary. 
+Table 113 –  Type 3 font operators  (continued)
+Operands Operator Description
+
+--- page 269 ---
+PDF 32000-1:2008
+262 © Adobe Systems Incorporated 2008 – All rights reserved
+4 0 obj 
+<<  /Type /Font 
+ /Subtype /Type3 
+ /FontBBox [ 0 0 750 750 ] 
+ /FontMatrix [ 0.001 0 0 0.001 0 0 ] 
+ /CharProcs 10 0 R 
+ /Encoding 9 0 R 
+ /FirstChar 97 
+ /LastChar 98 
+ /Widths [ 1000 1000 ] 
+>> 
+endobj 
+ 
+9 0 obj 
+<<  /Type /Encoding 
+ /Differences [ 97 /square /triangle ] 
+>> 
+endobj 
+ 
+10 0 obj 
+<<  /square 11 0 R 
+ /triangle 12 0 R 
+>> 
+endobj 
+ 
+11 0 obj 
+<< /Length 39 >> 
+stream 
+1000 0 0 0 750 750 d1 
+0 0 750 750 re 
+f 
+endstream 
+endobj 
+ 
+12 0 obj 
+<< /Length 48 >> 
+stream 
+1000 0 0 0 750 750 d1 
+0 0 m 
+375 750 l 
+750 0 l 
+f 
+endstream 
+endobj
+9.6.6 Character Encoding
+9.6.6.1 General
+A font’s enco ding is the association between character codes (obtained from text strings that are shown) and 
+glyph descriptions. This sub-clause describes the c haracter encoding scheme used with simple PDF fonts. 
+Composite fonts (Type 0) use a different character mapping algorithm, as discussed in 9.7, "Composite Fonts". 
+Except for Type 3 fonts, every font pr ogram shall have a built-in encoding. Under certain circumstances, a PDF 
+font dictionary may change the encoding used with the font program to match the requirements of the 
+conforming writer generating the text being shown. 
+
+--- page 270 ---
+© Adobe Systems Incorporated 2008 – All rights reserved 263
+PDF 32000-1:2008
+NOTE This flexibility in character encoding is valuable for two reasons:  
+ 
+It permits showing text that is encoded according to any of the various existing conventions. For example, the 
+Microsoft Windows and Apple Mac OS operating systems use different standard encodings for Latin text, and 
+many conforming writers use their own special-purpose encodings.  
+ 
+It permits conforming writers to specify how characters sele cted from a large character set are to be encoded. 
+Some character sets consist of more than 256 characte rs, including ligatures, accented characters, and other 
+symbols required for high-quality typog raphy or non-Latin writing systems.  Different encodings may select 
+different subsets of the same character set. 
+One commonly used font encoding for Latin-text font programs is often referred to as S tandardEncoding or 
+sometimes as the Adobe standard encoding. The name StandardEncoding shall have no special meaning in 
+PDF, but this encoding does play a role as a default encoding (as shown in Table 114). The regular encodings 
+used for Latin-text fonts on Mac OS and Windows systems shall be named Ma cRomanEncoding and 
+WinAnsiEncoding, respectively. An encoding named MacExpertEncoding may be used with “expert” fonts 
+that contain additional characters useful for sophisticated typography. Complete details of these encodings and 
+of the characters present in typical fonts are provided in Annex D. 
+In PDF, a font is classified as either no nsymbolic or symbolic according to whether all of its characters are 
+members of the standard Latin character set; see D.2, “Latin Character Set and Encodings” . This shall be 
+indicated by flags in th e font de scriptor; see 9.8.2, "Font Descriptor Flags" . Symbolic fonts contain other 
+character sets, to which the encodings mentioned previously or dinarily do not apply. Such font programs have 
+built-in encodings that are usually unique to each f ont. The standard 14 fonts include two symbolic fonts, 
+Symbol and ZapfDingbats, whose encodings and character sets are documented in Annex D. 
+A font program’s built-in encoding may be overridden by including an Enc oding entry in the PDF font 
+dictionary. The possible encoding modifications depend on the font type. The value of the Encoding entry shall 
+be either a named encoding (the name of one of the predefined encodings MacRomanEncoding, 
+MacExpertEncoding, or WinAnsiEncoding ) or an encoding dictionary . An encoding dictionary contains the 
+entries listed in Table 114.
+The value of the Dif ferences entry shall be an array of character codes and character names organized as 
+follows: 
+code1 name1,1 name1,2 …  
+Table 114 –  Entries in an encoding dictionary  
+Key Type Value
+Type name (Optional) The type of PDF object that this dictionary describes; if 
+present, shall be Encoding for an encoding dictionary. 
+BaseEncoding name (Optional) Th e base encoding —that is, the encoding from which the 
+Differences entry (if present) describes differences— shall be the name 
+of one of the predefined encodings MacRomanEncoding, 
+MacExpertEncoding, or WinAnsiEncoding (see Annex D). 
+If this entry is absent, the Differences en try shall describe differences 
+from an implicit base encoding. For a font program that is embedded in 
+the PDF file, the implicit base encoding shall be the font program’s built-in 
+encoding, as described in 9.6.6, "Character Encoding"  and further 
+elaborated in the sub-clauses on spec ific font typ es. Otherwise, for a 
+nonsymbolic font, it shall be StandardEncoding, and for a symbolic font, 
+it shall be the font’s built-in encoding. 
+Differences array (Optional; should not be used with TrueType fonts)  An array describing 
+the differences from the encoding specified by BaseEncoding or, if 
+BaseEncoding is absent, from an implicit base encoding. The 
+Differences array is described in subsequent sub-clauses. 
+
+--- page 271 ---
+PDF 32000-1:2008
+264 © Adobe Systems Incorporated 2008 – All rights reserved
+code2 name2,1 name2,2 …  
+…  
+coden namen,1 namen,2 …
+Each code shall be the first index in a sequence of ch a racter codes to be changed. The first character name 
+after the code becomes the name corresponding to th at code. Subsequent names replace consecutive code 
+indices until the next code appears in the array or th e array ends. These sequences may be specified in any 
+order but shall not overlap. 
+EXAMPLE In the encoding dictionary in this example,  the name quotesingle ( ' ) is associated with character code 39, 
+Adi
+eresis (Ä) with code 128, Aring (Å) with 129, and trademark (™) with 170.  
+ 
+25 0 obj 
+<<  /Type /Encoding 
+ /Differences 
+[  39 /quotesingle 
+ 96 /grave 
+ 
+128 /Adieresis /Aring /Ccedilla /Eacute /Ntilde /Odieresis /Udieresis 
+  /aacute /agrave /acircumflex /adieresis /atilde /aring /ccedilla 
+  /eacute /egrave /ecircumflex /edieresis /iacute /igrave /icircumflex 
+  /idieresis /ntilde /oacute /ograve /ocircumflex /odieresis /otilde 
+  /uacute /ugrave /ucircumflex /udieresis /dagger /degree /cent 
+  /sterling /section /bullet /paragraph /germandbls /registered 
+  /copyright /trademark /acute /dieresis 
+ 
+174 /AE /Oslash 
+177 /plusminus 
+180 /yen /mu 
+187 /ordfeminine /ordmasculine 
+190 /ae /oslash /questiondown /exclamdown /logicalnot 
+196 /florin 
+199 /guillemotleft /guillemotright /ellipsis 
+203 /Agrave /Atilde /Otilde /OE /oe /endash /emdash /quotedblleft 
+  /quotedblright /quoteleft /quoteright /divide 
+ 
+216 /ydieresis /Ydieresis /fraction /currency /guilsinglleft /guilsinglright 
+  /fi /fl /daggerdbl  /periodcentered /quotesinglbase /quotedblbase 
+  /perthousand /Acircumflex /Ecircumflex /Aacute /Edieresis /Egrave 
+  /Iacute /Icircumflex /Idieresis /Igrave /Oacute /Ocircumflex 
+ 
+241 /Ograve /Uacute /Ucircumflex /Ugrave /dotlessi /circumflex /tilde 
+  /macron /breve /dotaccent  /ring /cedilla /hungarumlaut /ogonek 
+  /caron 
+]  
+>> 
+endobj
+9.6.6.2 Encodings for Type 1 Fonts
+A Type 1 font program’s glyph descriptions are keyed by glyph na mes, not by character codes . Glyph names 
+are ordinary PDF name objects. De scriptions of Latin alphabetic c haracters are normally associated with 
+names consisting of single letters, such as A or a. Other characters are associated with names composed of 
+words, such as three, ampersand, or parenleft. A Type 1 font’s built-in encoding shall be defined by an 
+Encoding array that is part of the font program, not to be confused with the Encoding entry in the PDF font 
+dictionary. 
+An Enco ding  entry may override a Type 1 font’s mapping from character codes to character names. The 
+Differences array may map a code to the name of any glyph description that exists in the font program, 
+regardless of whether that glyph is referenced by the font’s built-in encoding or by the encoding specified in the 
+BaseEncoding entry. 
+
+--- page 272 ---
+© Adobe Systems Incorporated 2008 – All rights reserved 265
+PDF 32000-1:2008
+All Type 1 font programs shall contain an actual glyph named .  notdef. The effect produced by showing the 
+. notdef glyph is at the discretion of the font designer. If an encoding maps to a character name that does not 
+exist in the Type 1 font program, the . notdef glyph shall be substituted. 
+9.6.6.3 Encodings for Type 3 Fonts
+A Type 3 font, like a Type 1 font, contains glyph descriptio ns that are keyed by glyph names; in this case, they 
+appear as explicit keys in the font’s CharProcs  dictionary. A Type 3 font’s mapping from character codes to 
+glyph names shall be entirely defined by its Encoding entry, which is required in this case. 
+9.6.6.4 Encodings for TrueType Fonts
+A TrueType font program’s built-in encoding maps directly fro m character codes to glyph descriptions by means 
+of an internal data structure called a “cmap” (not to be confused with the CMap described in 9.7.5, "CMaps"). 
+This sub-clause describes how th e PDF font dictionary’s Encoding entry shall be used in conjunction with a 
+“cmap” to map from a character code in a string to a glyph description in a TrueType font program.
+A “cmap” table may contain one or more subtables that re present multiple encodings intended for use on 
+different platforms (such as Mac OS and Windows). Each subtable shall be identified by the two numbers, such 
+as (3, 1), that represent a combination of a pla tform ID and a platform-specific encoding ID, respectively. 
+Glyph names are not required in TrueType fonts, although  som e font programs have an optional “post” table 
+listing glyph names for the glyphs. If the conforming read er needs to select glyph descriptions by name, it 
+translates from glyph names to codes in one of the enc odings given in the font program’s “cmap” table. When 
+there is no character code in the “cmap” that corresponds  to a glyph name, the “post” table shall be used to 
+select a glyph description directly from the glyph name.
+Because some aspects of TrueType glyph selection are dep endent on the conforming reader or the operating 
+system, PDF files that use TrueType fonts should follow certain guidelines to ensure predictable behaviour 
+across all conforming readers:
+• The font program should be embedded. 
+• A nonsymbolic font should specify Ma cRomanEncoding or WinAnsiEncoding as the value of its 
+Encoding entry, with no Differences array. 
+• A font that is used to disp lay glyphs that do  not use MacRomanEncoding or WinAnsiEncoding  should 
+not specify an Encoding entry. The font descriptor’s Symbolic flag (see Table 123) should be set, and its 
+font program’s “cmap” table should contain a (1,  0) subtable. It may also contain a (3,  0) subtable; if 
+pr
+esent, this subtable should map from character codes in the range 0xF000 to 0xF0FF by prepending the 
+single-byte codes in the (1, 0) subtable with 0xF0 and mapping to the corresponding glyph descriptions.
+NOTE 1 Some popular TrueType font programs contain incorre ct encoding information. Im plementations of TrueType 
+font interpreters have evolved heuristics for dealing with such problems; those heuristics are not described 
+here. For maximum portability, only well-formed TrueT ype font programs should be used in PDF files. 
+Therefore, a TrueType font program in a PDF file may need to be modified to conform to these guidelines.
+The following paragraphs describe the treatment of TrueType font encodings beginning with PDF 1.3.
+If the font has a named En coding entry of either MacRomanEncoding or WinAnsiEncoding, or if the font 
+descriptor’s Nonsymbolic flag (see Table 123) is set, the conforming reader shall cr eate a table that maps from 
+character codes to glyph names:
+• If the Enc oding entry is one of the names MacRomanEncoding or WinAnsiEncoding, the table shall be 
+initialized with the mappings described in Annex D. 
+
+--- page 273 ---
+PDF 32000-1:2008
+266 © Adobe Systems Incorporated 2008 – All rights reserved
+• If the Encoding entry is a dictionary, the table shall be init ialized with the entries from the dictionary’s 
+BaseEncoding entry (see Table 114). Any entries in the Di fferences array shall be used to update the 
+table. Finally, any undefined entries in the table shall be filled using S tandardEncoding.
+If a (3, 1) “cmap” subtable (Microsoft Unicode) is present:
+• A character code shall be first mapped to a g lyph name using the table described above. 
+• The glyph name shall then be mapped to a Unicode value by consulting the Ad obe Glyph List  (see the 
+Bibliography). 
+• Finally, the Unicode value shall be  mapped to a glyph description according to the (3, 1) subtable. 
+If no (3, 1) subtable is present but a (1, 0) subtable (Macintosh Roman) is present:
+• A character code shall be first mapped to a g lyph name using the table described above. 
+• The glyph name shall then be mapped back to a character code according to the standard Roman 
+en
+coding used on Mac OS. 
+• Finally, the code shall be mapped to a glyph description according to the (1,  0) subtable.
+In any of these cases, if the glyph name cannot be ma pp ed as specified, the glyph name shall be looked up in 
+the font program’s “post” table (if one is present) and the associated glyph description shall be used. 
+The standard Roman encoding that is used on Mac OS is the same as the Mac RomanEncoding described in 
+Annex D, with the addition of 15 entries and the replacemen t o f the currency glyph with the Euro glyph, as 
+shown in Table 115.
+Table 115 –  Differences between MacRomanEncoding and Mac OS Roman encoding  
+Name Code (Octal) Code (DEcimal)
+notequal 255 173
+infinity 260 176
+lessequal 262 178
+greaterequal 263 179
+partialdiff 266 182
+summation 267 183
+product 270 184
+pi 271 185
+integral 272 186
+Omega 275 189
+radical 303 195
+approxequal 305 197
+Delta 306 198
+lozenge 327 215
+Euro 333 219
+apple 360 240
+
+--- page 274 ---
+© Adobe Systems Incorporated 2008 – All rights reserved 267
+PDF 32000-1:2008
+When the font has no Encoding entry, or the font descriptor’s Symbolic flag is set (in which case the Encoding
+entry is ignored), this shall occur: 
+• If the font contains a (3,  0) subtable, the range of character codes shall be one of these: 0x0000  - 0x00FF, 
+0xF0
+00 - 0xF0FF, 0xF100 - 0xF1FF, or 0xF200  - 0xF2FF. Depending on the range of codes, each byte 
+fro
+m the string shall be prepended with the high byte of the range, to form a two-byte character, which shall 
+be used to select the associated glyph description from the subtable.
+• Otherwise, if the font contains a (1,  0) subtable, single bytes from the string shall be used to look up the 
+associated
+ glyph descriptions from the subtable.
+If a character cannot be mapped in any of the ways described previously, a conforming reader may supply a 
+ma
+pping of its choosing. 
+9.7 Composite Fonts
+9.7.1 General
+A comp osite font,  also called a Type 0 font, is one whose glyphs are obtained from a fontlike object called a 
+CIDFont. A composite font shall be represented by a font dictionary whose Subtype value is Type0. The Type 
+0 font is known as the root font, and its associated CIDFont is called its descendant. 
+NOTE 1 Composite fonts in PDF are analogous to composite fonts in PostScript but with some limitations. In particular, 
+PDF requires that the character en coding be defined by a CMap, which is only one of several encoding 
+methods available in PostScript. Also, PostScript allows a Type 0 font to have multiple descendants, which 
+might also be Type 0 fonts. PDF supports only a single descendant, which shall be a CIDFont.
+When the current font is composite, the text-showing operators shall behave differently than with simple fonts. 
+For simple fonts, each byte of a string to be shown selects one glyph, whereas for composite fonts, a sequence 
+of one or more bytes are decoded to select a glyph from the descendant CIDFont. 
+NOTE 2 This facility supports the use of very large charac ter sets, such as those for the Chinese, Japanese, and 
+Korean languages. It also simplifies the organization of fonts that have complex encoding requirements. 
+This sub-clause first introduces the architecture of CID-keyed fonts, which are the only kind of composite font 
+supported in PDF. Then it describes the CIDFont and CMap dictionaries, which are the PDF objects that 
+represent the correspondingly named components of a CID-keyed font. Finally, it describes the Type 0 font 
+dictionary, which combines a CIDFont and a CMap to produce a font whose glyphs may be accessed by means 
+of variable-length character codes in a string to be shown. 
+9.7.2 CID-Keyed Fonts Overview
+CID-keyed fonts provide a convenient  a nd efficient method for defining mu ltiple-byte character encodings and 
+fonts with a large number of glyphs. These capabilities provide great flexibilit y for representing text in writing 
+systems for languages with large character sets, such as Chinese, Japanese, and Korean (CJK). 
+The C ID-keyed font  architecture specifies the external repres entation of certain font programs, called CMap
+and CIDFont files, along with some conventions for combining and using those files. As mentioned earlier, PDF 
+does not support the entire CID-keyed font architecture, which is independent of PDF; CID-keyed fonts may be 
+used in other environments. 
+NOTE For complete documentation on the architecture and the file formats, see Adobe Technical Notes #5092, CID-
+Keyed Font Technology Overview, and #5014, Adobe CMap and CIDFont Files Specification. This sub-clause 
+describes only the PDF objects that represent these font programs. 
+The term CID-keyed font reflects the fact that CID (character identifier) numbers are used to index and access 
+the glyph descriptions in the font. This method is more efficient for large fonts than the method of accessing by 
+character name, as is used for some simple fonts. CIDs range from 0 to a maximum value that may be subject 
+to an implementation limit (see Table C.1). 
+
+--- page 275 ---
+PDF 32000-1:2008
+268 © Adobe Systems Incorporated 2008 – All rights reserved
+A character collection  is an ordered set of glyphs. The order of the glyphs in the character collection shall 
+determine the CID number for each glyph. Each CID-ke yed font shall explicitly reference the character 
+collection on which its CID numbers are based; see 9.7.3, "CIDSystemInfo Dictionaries". 
+A CMap ( character map) file shall specify the correspondence between character codes and the CID numbers 
+used to identify glyphs. It is equivalent to the concep t of an encoding in simple fonts. Whereas a simple font 
+allows a maximum of 256 glyphs to be encoded and ac cessible at one time, a CMap can describe a mapping 
+from multiple-byte codes to thousands of glyphs in a large CID-keyed font. 
+EXAMPLE A CMap can describe Shift- JIS, one of several widely used encodings for Japanese. 
+A CMap file may reference an entire character collection or a subset of a character collection. The CMap file’s 
+mapping yields a font number (which in PDF shall be 0) and a character selector (which in PDF shall be a CID). 
+Furthermore, a CMap file may incorporate another CMap file by reference, without having to duplicate it. These 
+features enable character collections to be combined or supplemented and make all the constituent characters 
+accessible to text-showing operations through a single encoding. 
+A CID Font  contains the glyph descriptions for a character collection. The glyph descriptions themselves are 
+typically in a format similar to those used in simple fonts, such as Type 1. However, they are identified by CIDs 
+rather than by names, and they are organized differently. 
+In PDF, the data from a CMap file and CIDFont sha ll be represented by PDF objects as described in 9.7.4, 
+"CIDFonts" and 9.7.5, "CMaps". The CMap file and CIDFont programs themselves may be either referenced by 
+name or embedded as stream objects in the PDF file. 
+A CID-keyed font, then, shall be the combination of a CM a p with a CIDFont containing glyph descriptions. It 
+shall be represented as a Type 0 font. It contains an Encoding entry whose value shall be a CMap dictionary, 
+and its  DescendantFonts entry shall reference the CIDFont dictionary with which the CMap has been 
+combined. 
+9.7.3 CIDSystemInfo Dictionaries
+CIDFont and CMap dictionaries shall contain a CIDSyst emInfo entry specifying the character collection 
+assumed by the CIDFont associated with the CMap—that is, the interpretation  of the CID numbers used by the 
+CIDFont. A character collection shall be uniquely identified by the Registry, Ordering, and Supplement
+entries in the CIDSystemInfo dictionary, as described in Table 116. In order to be compatible, the Registry and 
+Ordering values must be the same.
+The CID SystemInfo  entry in a CIDFont is a dictionary that shall specify the CIDFont’s character collection. The 
+CIDFont need not contain glyph descriptions for all the CIDs in a collection; it may contain a subset. The 
+CIDSystemInfo entry in a CMap file shall be either a single dictionary or an array of dictionaries, depending on 
+whether it associates codes with a single character collection or with multiple character collections; see 9.7.5, 
+"CMaps". 
+For proper behaviour, the CIDSystemInfo  en try of a CMap shall be compat ible with that of  the CIDFont or 
+CIDFonts with which it is used. 
+Table 116 –  Entries in a CIDSystemInfo dictionary  
+Key Type Value
+Registry ASCII 
+str
+ing
+(Required) A string identifying the issuer of the character collection. For 
+information about assigning a regist ry identifier, contact the Adobe 
+Solutions Network or consult the ASN Web site (see the Bibliography). 
+
+--- page 276 ---
+© Adobe Systems Incorporated 2008 – All rights reserved 269
+PDF 32000-1:2008
+9.7.4 CIDFonts
+9.7.4.1 General
+A CIDFont program contains glyph descriptions that are accesse d using a CID as the character selector. There 
+are two types of CIDFonts:
+• A Type 0 CIDFont contains gl yph de scriptions based on CFF
+NOTE The term “Type 0” when applied to a CIDFont has a different meaning than for a “Type 0 font”.
+• A Type 2 CIDFont contains glyph descript ions based on the TrueType font format
+A CIDFont dictionary is a PDF object that contains infor mation about a CIDFont program. Although its Type
+value is Font, a CIDFont is not actually a font. It does not have an Encoding entry, it may not be listed in the 
+Font subdictionary of a resource dictionary, and it may not be used as the operand of the Tf operator. It shall be 
+used only as a descendant of a Type 0 font. The CMap in the Type 0 font shall be what defines the encoding 
+that maps character codes to CIDs in the CIDFont. Table 117 lists the entries in a CIDFont dictionary. 
+Ordering ASCII 
+string
+(Required) A string that uniquely names the character collection within the 
+specified registry.
+Supplement integer (Required) T he supplement number of the character collection. An original 
+character collection has a supplement number of 0. Whenever additional 
+CIDs are assigned in a character colle ction, the supplement number shall 
+be increased. Supplements shall not alte r the ordering of existing CIDs in 
+the character collection. This val ue shall not be used in determining 
+compatibility between character collections. 
+Table 117 –  Entries in a CIDFont dictionary  
+Key Type Value
+Type name (Required) T he type of PDF object that this dictionary describes; 
+shall be Font for a CIDFont dictionary. 
+Subtype name (Required) T he type of CIDFont shall be CIDFontType0 or 
+CIDFontType2. 
+BaseFont name (Required) T he PostScript name of the CIDFont. For Type 0 
+CIDFonts, this shall be the value of the CIDFontName entry in the 
+CIDFont program. For Type 2 CIDFonts, it shall be derived the same 
+way as for a simple TrueType font; see 9.6.3, "TrueType Fonts". In 
+either case, the name may have a su bset prefix if  appropriate; see 
+9.6.4, "Font Subsets". 
+CIDSystemInfo dictionary (Required) A dictionary containing entries that define the character 
+collection of the CIDFont. See Table 116. 
+FontDescriptor dictionary (Required; shall be an indirect reference) A font descriptor describing 
+the CIDFont’s default metrics other than its glyph widths (see 9.8, 
+"Font Descriptors"). 
+DW integer (Optional) T he default width for glyphs in the CIDFont (see 9.7.4.3, 
+"Glyph Metrics in CIDFonts" ). Default value: 1000 (defined in user 
+units). 
+Table 116 –  Entries in a CIDSystemInfo dictionary  (continued)
+Key Type Value
+
+--- page 277 ---
+PDF 32000-1:2008
+270 © Adobe Systems Incorporated 2008 – All rights reserved
+9.7.4.2 Glyph Selection in CIDFonts
+Type 0 and Type 2 CIDFonts handle the mapping from CIDs to glyph descriptions in somewhat different ways. 
+For Type 0, the CIDFont program contains glyph descriptions that are identified by CIDs. The CIDFont program 
+identifies the character collection by a CIDSystemInfo dictionary, which should be copied into the PDF 
+CIDFont dictionary. CIDs sh all be interpreted uniformly in all CIDFont programs supporting a given character 
+collection, whether the program is embedded in the PDF file or obtained from an external source. 
+When the CIDFont contains an embedded font program that is r epresented in the Compact Font Format (CFF), 
+the FontFile3 entry in the font descriptor (see Table 126) may be CIDFontT ype0C or OpenType. There are 
+two cases, depending on the contents of the font program:
+• The “CFF” font program has a Top DICT that uses  CIDFo nt operators: The CIDs shall be used to 
+determine the GID value for the glyph procedure using the charset table in the CFF program. The GID 
+value shall then be used to look up the glyph procedure using the CharStrings INDEX table. 
+NOTE Although in many fonts the CID value and GID value are the same, the CID and GID values may differ. 
+• The “CFF” font program has a Top DICT that does not use CIDFont operators:  The CIDs shall be used 
+directly as GID values, and the glyph procedure shall be retrieved using the CharStrings INDEX.
+For Type 2, the CIDFont program is actually a TrueType font pr ogram, which has no native notion of CIDs. In a 
+TrueType font program, glyph descriptions are identified by glyph index values. Glyph indices are internal to the 
+font and are not defined consistently from one font to  another. Instead, a TrueType font program contains a 
+“cmap” table that provides mappings directly from character codes to glyph indices for one or more predefined 
+encodings. 
+W array (Optional) A description of the widths for the glyphs in the CIDFont. 
+NOTE The array’s elements have a variable format that can 
+sp
+ecify individual widths for consecutive CIDs or one 
+width for a range of CIDs (see 9.7.4.3, "Glyph Metrics in 
+CIDFonts"). 
+Default value: none (the DW value shall be used for all glyphs). 
+DW2 array (Optional; applies only to CIDFonts used for vertical writing) An array 
+of two numbers specifying the default metrics for vertical writing (see 
+9.7.4.3, "Glyph Metrics in CIDFo nts"). Default value: [ 880 −100 0  ]. 
+W2 array (Optional; applies only to CIDFonts used for vertical writing)  A 
+de
+scription of the metrics for vertic al writing for the glyphs in the 
+CIDFont (see 9.7.4.3, "Glyph Metrics in CIDFonts" ). Default value: 
+none (the DW2 val ue shall be used for all glyphs). 
+CIDToGIDMap stream 
+or name
+(Optional; Type 2 CIDFonts only) A specification of the mapping from 
+CIDs to glyph indices. If the value is a stream, the bytes in the stream 
+shall contain the mapping from CIDs to glyph indices: the glyph index 
+for a particular CID value c shall be a 2-byte value stored in bytes 
+2 × c an d 2  × c + 1, where the first byte shall be the high-order byte. 
+If th
+e value of CIDToGIDMap is a name, it shall be Identity, 
+indicating that the mapping between CIDs and glyph indices is the 
+identity mapping. Default value: Identity. 
+This entry may appear only in a Type 2 CIDFont whose associated 
+T
+rueType font program is embedded in the PDF file. 
+Table 117 –  Entries in a CIDFont dictionary  (continued)
+Key Type Value
+
+--- page 278 ---
+© Adobe Systems Incorporated 2008 – All rights reserved 271
+PDF 32000-1:2008
+TrueType font programs are integrated with the CID-key ed font architecture in one of two ways, depending on 
+whether the font program is embedded in the PDF file:
+• If the TrueType font program is embedded, t he T ype 2 CIDFont dictionary shall contain a CIDToGIDMap
+entry that maps CIDs to the glyph indices for the appropriate glyph descriptions in that font program. 
+• If the TrueType font program is not embedded but is  re ferenced by name, the Type 2 CIDFont dictionary 
+shall not contain a CIDToGIDMap entry, since it is not meaningful to refer to glyph indices in an external 
+font program. In this case, CIDs shall not participate in glyph selection, and only predefined CMaps may be 
+used with this CIDFont (see 9.7.5, "CMaps" ). The conforming reader shall select glyphs by translating 
+characters from the encoding specified by the predef ined  CMap to one of the encodings in the TrueType 
+font’s “cmap” table. The means by which this is accomplished are implementation-dependent. 
+Even though the CIDs are not used to sele ct glyphs in a Type 2 CIDFont, they shall always be used to 
+determine the glyph metrics, as described in the next sub-clause. 
+Every CIDFont shall contain a glyph description for CID 0, which is analogous to the . notdef character name in 
+simple
+ fonts (see 9.7.6.3, "Handling Undefined Characters"). 
+9.7.4.3 Glyph Metrics in CIDFonts
+As discussed in 9.2.4, "Glyph Positioning and Metrics" , the wid th  of a glyph refers to the horizontal 
+displacement between the origin of the glyph and the orig in of the  next glyph when writing in horizontal mode. 
+In this mode, the vertical displacement between origin s shall be 0. Widths for a CIDFont are defined using the 
+DW and W entries in the CIDFont dictionary . These widths shall be consistent  with the actual widths given in 
+the CIDFont program.
+The W ar ray allows the definition of widths for individual CIDs. The elements of the array shall be organized in 
+groups of two or three, where each group shall be in one of these two formats: 
+c [ w1 w2 …  wn ] 
+cfirst clast w
+In the first format, c sh all be an integer specifying a starting CI D value; it shall be followed by an array of n
+numbers that shall specify the widths for n consecutive CIDs, starting with c. The second format shall define the 
+same width, w, for all CIDs in the range cfirst to clast . 
+EXAMPLE 1 In this example, the glyphs having CIDs 120, 1 21, and 122 are 400, 325, and 500 units wide, respectively. 
+CIDs in the range 7080 through 8032 all have a width of 1000 units.  
+ 
+W entry example:  
+ 
+/W [ 120 [ 400 325 500 ] 
+   7080 8032 1000 
+ ]
+Glyphs from a CIDFont may be shown in vertic al writing mode. This is selected by the WMode entry in the 
+associated CMap dictionary; see 9.7.5, "CMaps". To be used in this way, the CI DFont s hall define the vertical 
+displacement for each glyph and the position vector that relates the horizontal and vertical writing origins. 
+The default position vector and vertical displac ement vector shall be specified by the DW2 entry in the CIDFont 
+dictionary. DW2 shall be an array of two values: the vertical component of the position vector v and the vertical 
+component of the displacement vector w1 (see Figure 40). The horizontal component of the position vector 
+shall be half the glyph width, and that o f the displacement vector shall be 0. 
+EXAMPLE 2 If the DW2 entry is  
+ 
+/ DW2 [ 880 −10 00  ] 
+ 
+
+--- page 279 ---
+PDF 32000-1:2008
+272 © Adobe Systems Incorporated 2008 – All rights reserved
+then a glyph’s position vector and vertical displacement vector are  
+ 
+ 
+ 
+where w0 is the  width (horizontal displacement) for the same glyph. 
+NOTE A negative value for the vertical compo nen t places the origin of the next glyph below the current glyph because 
+vertical coordinates in a standard coordinate system increase from bottom to top. 
+The W2 array shall define vertical metrics for individual CIDs. The elements of the array shall be organized in 
+groups of two or five, where each group shall be in one of these two formats: 
+c [ w11y v1x v1y  w12y v2x v2y  …  ] 
+cfirst clast  w11y v1x v1y
+In the first format, c is a starting CID and shall be followed by an array containing numbers interpreted in groups 
+of three. Each group shall consist of the vertical  component of the vertical displacement vector w 1 (whose 
+horizontal component shall be 0) followed by the hori zontal and vertical components for the position vector v. 
+Successive groups shall define the vertical me trics for consecutive CIDs starting with c. The second format 
+defines a range of CIDs from cfirst to c last , that shall be followed by three n umbers that define the vertical 
+metrics for all CIDs in this range.
+EXAMPLE 3 This W2 entry defines the vertical displacement vector for the glyph with CID 120 as (0,  −100 0) and the 
+position vector as (250, 772). It also defines the displacement vector for CIDs in the range 7080 through 
+80
+32 as (0, −1 000) and the position vector as (500,  900). 
+/W2 [ 120 [ −10 00  250 772 ] 
+7080 8032 −1 000  500 900 
+  ]
+9.7.5 CMaps
+9.7.5.1 General
+A CMap shall specify the mapping from character codes to character selectors. In PDF, the character selectors 
+shall be CIDs in a CIDFont (as mentioned earlier, PostScript CMaps can use names or codes as well). A CMap 
+serves a function analogous to the Encoding dictionary for a simple font. The CMap shall not refer directly to a 
+specific CIDFont; instead, it shall be  combined with it as part of a CID-keyed font, represented in PDF as a 
+Type 0 font dictionary (see 9.7.6, "Type 0 Font Dictionaries" ). Within the CMap, the character mappings shall 
+refer to the associated CIDFont by font num ber, which in PDF shall be 0. 
+PDF also uses a special type of CMap to map character codes to Unicode values (see 9.10.3, "ToUnicode 
+CMaps").
+A CMap shall specify the writing mode—horizontal or  v ertical—for any CIDFont with which the CMap is 
+combined. The writing mode determines which metrics shall be used when glyphs are painted from that font. 
+NOTE Writing mode is specified as part  of the CMap because, in some cases, different shapes are used when writing 
+horizontally and vertically. In such cases, the horizontal and vertical variants of a CMap specify different CIDs 
+for a given character code.
+A CMap shall be specified in one of two ways: 
+• As a name object identifying a predefined CMap, whose value  shall be one of the predefined CMap names 
+defined in Table 118.
+• As a stream object whose contents shall be a CMap file.
+v w0 2÷ 880(, )=
+w1 01 0 0 0–(, )=
+
+--- page 280 ---
+© Adobe Systems Incorporated 2008 – All rights reserved 273
+PDF 32000-1:2008
+9.7.5.2 Predefined CMaps
+Several of the CMaps define mappings from Unicode en cod ings to character collections. Unicode values 
+appearing in a text string shall be represented in big-endian order (high-order byte first). CMap names 
+containing “UCS2” use UCS-2 encoding; names containing “UTF16” use UTF-16BE (big-endian) encoding.
+NOTE 1 Table 118 lists the names of the predefined CMaps. These CMa ps map character codes to CIDs in a single 
+descendant CIDFont. CMaps whose names end in H specify horizontal writing mode; those ending in V specify 
+vertical writing mode.
+Table 118 –  Predefined CJK CMap names  
+Name Description
+Chinese (Simplified)
+GB-EUC-H Microsoft Code Page 936 (lfCharSet 0x86), GB 2312-80 character set, EUC-CN 
+en
+coding
+GB-EUC-V Vertical version of GB-EUC-H
+GBpc-EUC-H Mac OS, GB 2312-80 character set, EUC-CN encoding, Script Manager code 19
+GBpc-EUC-V Vertical version of GBpc-EUC-H
+GBK-EUC-H Microsoft Code Page 936 (lfCharSet 0x86), GBK ch aracter set, GBK encoding
+GBK-EUC-V Vertical version of GBK-EUC-H
+GBKp-EUC-H Same as GBK-EUC-H but replaces half-width Latin characters with proportional 
+forms an
+d maps character code 0x24 to a dollar sign ($) instead of a yuan symbol 
+(¥) 
+GBKp-EUC-V Vertical version of  GBKp-EUC-H
+GBK2K-H GB 18030-2000 character set, mixed 1-, 2-, and 4-byte encoding
+GBK2K-V Vertical version of GBK2K-H
+UniGB-UCS2-H Unicode (UCS-2) encoding for the Adobe-GB1 character collection
+UniGB-UCS2-V Vertical version of UniGB-UCS2-H
+UniGB-UTF16-H Unicode (UTF-16BE) encoding for the Adobe-GB1 character collection; contains 
+mapp
+ings for all characters in the GB18030-2000 character set
+UniGB-UTF16-V Vertical version of UniGB-UTF16-H
+Chinese (Traditional)
+B5pc-H Mac OS, Big Five character set, Big Five encoding, Script Manager code 2
+B5pc-V Vertical version of B5pc-H
+HKscs-B5-H Hong Kong SCS, an extension to the Big Five character set and encoding
+HKscs-B5-V Vertical version of HKscs-B5-H
+ETen-B5-H Microsoft Code Page 950 (lfCharSet 0x88 ), Big F ive character set with ETen 
+extensions
+ETen-B5-V Vertical version of ETen-B5-H
+ETenms-B5-H Same as ETen-B5-H but replaces half-width Latin characters with proportional 
+forms
+
+--- page 281 ---
+PDF 32000-1:2008
+274 © Adobe Systems Incorporated 2008 – All rights reserved
+ETenms-B5-V Vertical version of ETenms-B5-H
+CNS-EUC-H CNS 11643-1992 character set, EUC-TW encoding
+CNS-EUC-V Vertical version of CNS-EUC-H
+UniCNS-UCS2-H Unicode (UCS-2) encoding for the Adobe-CNS1 character collection
+UniCNS-UCS2-V Vertical version of UniCNS-UCS2-H
+UniCNS-UTF16-H Unicode (UTF-16BE) encoding for the Adobe-CNS1 character collection; 
+cont
+ains mappings for all the characters  in the HKSCS-2001 character set and 
+contains both 2- and 4-byte character codes 
+UniCNS-UTF16-V Vertical version of UniCNS-UTF16-H 
+Japanese
+83pv-RKSJ-H Mac OS, JIS X 0208 character set with KanjiTalk6 extensions, Shift-JIS encoding, 
+Script Ma
+nager code 1
+90ms-RKSJ-H Microsoft Code Page 932 (lfCharSet 0x80), JIS X 0208 character set with NEC 
+an
+d IBM® extensions
+90ms-RKSJ-V Vertical version of 90ms-RKSJ-H
+90msp-RKSJ-H Same as 90ms-RKSJ-H but replaces half-wid th Latin characters with proportional 
+forms
+90msp-RKSJ-V Vertical version of 90msp-RKSJ-H
+90pv-RKSJ-H Mac OS, JIS X 0208 character set with KanjiTalk7 extensions, Shift-JIS encoding, 
+Script Ma
+nager code 1
+Add-RKSJ-H JIS X 0208 character set with Fujitsu FMR extensio ns, Shift-JIS encoding
+Add-RKSJ-V Vertical version of Add-RKSJ-H
+EUC-H JIS X 0208 character set, EUC-JP encoding
+EUC-V Vertical version of EUC-H
+Ext-RKSJ-H JIS C 6226 (JIS78) character set with NEC e xtensions, Shift-JIS encoding
+Ext-RKSJ-V Vertical version of Ext-RKSJ-H
+H JIS X 0208 character set, ISO-2022-JP encoding
+V Vertical version of H
+UniJIS-UCS2-H Unicode (UCS-2) encoding for the Adob e-Japan1 character collection
+UniJIS-UCS2-V Vertical version of UniJIS-UCS2-H
+UniJIS-UCS2-HW-H Same as UniJIS-UCS2-H but replaces pr opo rtional Latin characters with half-
+width forms
+UniJIS-UCS2-HW-V Vertical version of UniJIS-UCS2-HW-H
+UniJIS-UTF16-H Unicode (UTF-16BE) encoding for the Adobe-Japan1 character collection; 
+cont
+ains mappings for all characters in the JIS X 0213:1000 character set 
+UniJIS-UTF16-V Vertical version of UniJ IS-UTF16-H 
+Korean
+Table 118 –  Predefined CJK CMap names  (continued)
+Name Description
+
+--- page 282 ---
+© Adobe Systems Incorporated 2008 – All rights reserved 275
+PDF 32000-1:2008
+NOTE 2 The Identity-H and Identity-V CMaps may be used to refer to glyphs directly by their CIDs when showing a text 
+string. 
+When the current font is a Type 0 font whose Encoding entr y is Identity-H or Identity-V, the string to be shown 
+shall contain pairs of bytes representing CIDs, high-order  byte first. When the current  font is a CIDFont, the 
+string to be shown shall contain pairs of bytes representing CIDs, high-order byte first. When the current font is 
+a Type 2 CIDFont in which the CIDToGIDMap entry is Identity and if the TrueType font is embedded in the PDF 
+file, the 2-byte CID values shall be identical glyph indices for the gly ph descriptions in the TrueType font 
+program. 
+NOTE 3 Table 119 lists the character collections referenced by the pred efined CMaps for the different versions of PDF. 
+A dash (—) indicates that the CMap is not predefined in that PDF version. 
+KSC-EUC-H KS X 1001:1992 character set, EUC-KR encoding
+KSC-EUC-V Vertical version of KSC-EUC-H
+KSCms-UHC-H Microsoft Code Page 949 (lfCharSet 0x81), KS X 1001:1992 character set plus 
+88
+22 additional hangul, Unified Hangul Code (UHC) encoding
+KSCms-UHC-V Vertical version of KSCms−UHC-H
+KSCms-UHC-HW-H Same as KSCms-UHC-H but replaces prop orti onal Latin characters with half-
+width forms
+KSCms-UHC-HW-V Vertical version of KSCms-UHC-HW-H
+KSCpc-EUC-H Mac OS, KS X 1001:1992 character set with Mac OS KH extensions, Script 
+Mana
+ger Code 3
+UniKS-UCS2-H Unicode (UCS-2) encoding for the Adobe-Korea1 character collection
+UniKS-UCS2-V Vertical version of UniKS-UCS2-H
+UniKS-UTF16-H Unicode (UTF-16BE) encoding for the Adobe-Korea1 character collection
+UniKS-UTF16-V Vertical version of UniKS-UTF16-H
+Generic
+Identity-H The horizontal identity mapping for 2-byte CIDs; may be used with CIDFonts 
+usin
+g any Registry, Ordering, and Supplement values. It maps 2-byte character 
+codes ranging from 0 to 65,535 to the same 2-byte CID value, interpreted high-
+order byte first. 
+Identity-V Vertical version of Identity-H. The mappi ng is the same as for Identity-H. 
+Table 119 –  Character collections for predefined CMaps, by PDF version  
+CMAP PDF 1.2 PDF 1.3 PDF 1.4 PDF 1.5
+Chinese (Simplified)
+GB-EUC-H/V Adobe-GB1-0 Adobe-GB1-0 Adobe-GB1-0 Adobe-GB1-0
+GBpc-EUC-H Adobe-GB1-0 Adobe-GB1-0 Adobe-GB1-0 Adobe-GB1-0
+GBpc-EUC-V — Adobe-GB1-0 Adobe-GB1-0 Adobe-GB1-0
+GBK-EUC-H/V — Adobe-GB1-2 Adobe-GB1-2 Adobe-GB1-2
+GBKp-EUC-H/V — — Adobe-GB1-2 Adobe-GB1-2
+Table 118 –  Predefined CJK CMap names  (continued)
+Name Description
+
+--- page 283 ---
+PDF 32000-1:2008
+276 © Adobe Systems Incorporated 2008 – All rights reserved
+GBK2K-H/V — — Adobe-GB1-4 Adobe-GB1-4
+UniGB-UCS2-H/V — Adobe-GB1-2 Adobe-GB1-4 Adobe-GB1-4
+UniGB-UTF16-H/V — — — Adobe-GB1-4
+Chinese (Traditional)
+B5pc-H/V Adobe-CNS1-0 Adobe-CNS1-0 Adobe-CNS1-0 Adobe-CNS1-0
+HKscs-B5-H/V — — Adobe-CNS1-3 Adobe-CNS1-3
+ETen-B5-H/V Adobe-CNS1-0 Adobe-CNS1-0 Adobe-CNS1-0 Adobe-CNS1-0
+ETenms-B5-H/V — Adobe-CNS1-0 Adobe-CNS1-0 Adobe-CNS1-0
+CNS-EUC-H/V Adobe-CNS1-0 Adobe-CNS1-0 Adobe-CNS1-0 Adobe-CNS1-0
+UniCNS-UCS2-H/V — Adobe-CNS1-0 Adobe-CNS1-3 Adobe-CNS1-3
+UniCNS-UTF16-H/V — — — Adobe-CNS1-4
+Japanese
+83pv-RKSJ-H Adobe-Japan1-1 Adobe-Japan1-1 Adobe-Japan1-1 Adobe-Japan1-1
+90ms-RKSJ-H/V Adobe-Japan1-2 Adobe-Japan1-2 Adobe-Japan1-2 Adobe-Japan1-2
+90msp-RKSJ-H/V — Adobe-Japan1-2 Adobe-Japan1-2 Adobe-Japan1-2
+90pv-RKSJ-H Adobe-Japan1-1 Adobe-Japan1-1 Adobe-Japan1-1 Adobe-Japan1-1
+Add-RKSJ-H/V Adobe-Japan1-1 Adobe-Japan1-1 Adobe-Japan1-1 Adobe-Japan1-1
+EUC-H/V — Adobe-Japan1-1 Adobe-Japan1-1 Adobe-Japan1-1
+Ext-RKSJ-H/V Adobe-Japan1-2 Adobe-Japan1-2 Adobe-Japan1-2 Adobe-Japan1-2
+H/V Adobe-Japan1-1 Adobe-Japan1-1 Adobe-Japan1-1 Adobe-Japan1-1
+UniJIS-UCS2-H/V — Adobe-Japan1-2 Adobe-Japan1-4 Adobe-Japan1-4
+UniJIS-UCS2-HW-H/V — Adobe-Japan1-2 Adobe-Japan1-4 Adobe-Japan1-4
+UniJIS-UTF16-H/V — — — Adobe-Japan1-5
+Korean
+KSC-EUC-H/V Adobe-Korea1-0 Adobe-Korea1-0 Adobe-Korea1-0 Adobe-Korea1-0
+KSCms-UHC-H/V Adobe-Korea1-1 Adobe-Korea1-1 Adobe-Korea1-1 Adobe-Korea1-1
+KSCms-UHC-HW-H/V — Adobe-Korea1-1 Adobe-Korea1-1 Adobe-Korea1-1
+KSCpc-EUC-H Adobe-Korea1-0 Adobe-Korea1-0 Adobe-Korea1-0 Adobe-Korea1-0
+UniKS-UCS2-H/V — Adobe-Korea1-1 Adobe-Korea1-1 Adobe-Korea1-1
+UniKS-UTF16-H/V — — — Adobe-Korea1-2
+Generic
+Identity-H/V Adobe-Identity-0 Adobe-Identity-0 Adobe-Identity-0 Adobe-Identity-0
+Table 119 –  Character collections for predefined CMaps, by PDF version  (continued)
+CMAP PDF 1.2 PDF 1.3 PDF 1.4 PDF 1.5
+
+--- page 284 ---
+© Adobe Systems Incorporated 2008 – All rights reserved 277
+PDF 32000-1:2008
+A conforming reader shall support all of the character collections listed in Table 119. As noted in 9.7.3, 
+"CIDSystemInfo Dictionaries", a character collection is identified by registry, ordering, and supplement number, 
+and supplements are cumulative; that is, a higher-numbere d supplement includes the CIDs contained in lower-
+numbered supplements, as well as some additional CIDs. Consequently, text encoded according to the 
+predefined CMaps for a given PDF version shall be va lid when interpreted by a conforming reader supporting 
+the same or a later PDF version. When interpreted by a conforming reader supporting an earlier PDF version, 
+such text causes an error if a CMap is encountered that  is not predefined for that  PDF version. If character 
+codes are encountered that were added in a higher-num bered supplement than the one corresponding to the 
+supported PDF version, no characters  are displayed for those codes; see 9.7.6.3, "Handling Undefined 
+Characters". 
+The Identity-H and Identity-V CMaps sh all not be used with a non-embedded font. Only standardized character 
+sets may be used.
+NOTE 4 If a conforming writer producing a PDF file encount ers text to be included that uses CIDs from a higher-
+numbered supplement than the one corresponding to the PDF version being generated, the application should 
+embed the CMap for the higher-numbered supplement rather than refer to the predefined CMap. 
+The CMap programs that define the predefined CMaps are available through the ASN Web site. 
+9.7.5.3 Embedded CMap Files
+For character encodings that are not predefined, the PDF file sh all contain a stream that defines the CMap. In 
+addition to the standard entries for streams (listed in Table 5), the CMap stream dictionary contains the entries 
+listed in Table 120. The data in the stream defines the mapping fr om character codes to a font number and a 
+character selector. The data shall follow the syntax defined in Adobe Technical Note #5014, Adobe CMap and 
+CIDFo
+nt Files Specification (see bibliography). 
+9.7.5.4 CMap Example and Operator Summary
+Embedded CMap files shall conform to the format documented in Adobe Technical Note #5014, subject to 
+th
+ese additional constraints:
+Table 120 –  Additional entries in a CMap stream dictionary  
+Key Type Value
+Type name (Required) Th e type of PDF object that th is dictionary describes; shall 
+be CMap for a CMap dictionary. 
+CMapName name (Required) Th e name of the CMap. It shall be the same as the value of 
+CMapName in the CMap file. 
+CIDSystemInfo dictionary (Required) A dictionary (see 9.7.3, "CIDSystemInfo Dictionaries") 
+containing entries that define  the character collection for the CIDFont 
+or CIDFonts associated with the CMap. 
+The value of this entry shall be the same as the value of 
+CID
+SystemInfo in the CMap file. (However, it does not need to match 
+the values of CIDSystemInfo for the Identity-H or Identity-V CMaps.) 
+WMode integer (Optional) A code that specifies the writing mode for any CIDFont with 
+which this CMap is combined. The value shall be 0 for horizontal or 1 
+for vertical. Default value: 0. 
+The value of this entry shall be the same as the value of WM ode in the 
+CMap file. 
+UseCMap name or 
+stream
+(Optional) The  name of a predefined CM ap, or a stream containing a 
+CMap. If this entry is present, the referencing CMap shall specify only 
+the character mappings that differ from the referenced CMap. 
+
+--- page 285 ---
+PDF 32000-1:2008
+278 © Adobe Systems Incorporated 2008 – All rights reserved
+a) If the embedded CMap file contains a usecmap reference, the CMap indicated there shall also be identified 
+by the UseCMap entry in the CMap stream dictionary.
+b) The usefont operator, if present, sh all specify a font number of 0.
+c) The beginbfchar and endbfchar shall not appear in a CM a p that is used as the Encoding entry of a Type 0 
+font; however, they may appear in the definition of a ToUnicode CMap.
+d) A notdef mapping, defined using beginnotdefchar, endnotdefchar, beginnotdefrange, and endnotdefrange 
+sha
+ll be used if the normal mapping produces a CID for which no glyph is present in the associated 
+CIDFont. 
+e) The beginrearrangedfont, endrearrangedfont, beginusematrix, and endusematrix operators shall not be 
+use
+d.
+EXAMPLE This example shows a sample CMap for a Japanese Shift-JIS encoding. Character codes in this encoding 
+can be either 1 or 2 bytes in length. This CMap could be used with a CIDFont that uses the same CID 
+ordering as specified in the CIDSystemInfo entry. Note that several of the entries in the stream dictionary 
+are also replicated in the stream data.  
+ 
+22 0 obj 
+<<  /Type /CMap 
+ /CMapName /90ms-RKSJ-H 
+ /CIDSystemInfo <<  /Registry ( Adobe )  
+  /Ordering ( Japan1 )  
+  /Supplement 2 
+ >> 
+ /WMode 0 
+ /Length 23 0 R 
+>> 
+ 
+stream 
+%!PS-Adobe-3 . 0 Resource-CMap 
+%%DocumentNeededResources : ProcSet ( CIDInit ) 
+%%IncludeResource : ProcSet ( CIDInit ) 
+%%BeginResource : CMap ( 90ms-RKSJ-H ) 
+%%Title : ( 90ms-RKSJ-H Adobe Japan1 2 ) 
+%%Version : 10 . 001 
+%%Copyright : Copyright 1990-2001 Adobe Systems Inc . 
+%%Copyright : All Rights Reserved . 
+%%EndComments 
+ 
+/CIDInit /ProcSet findresource begin 
+12 dict begin 
+begincmap 
+/CIDSystemInfo 
+3 dict dup begin 
+/Registry ( Adobe ) def 
+/Ordering ( Japan1 ) def 
+/Supplement 2 def 
+end def 
+ 
+/CMapName /90ms-RKSJ-H def 
+/CMapVersion 10 . 001 def 
+/CMapType 1 def 
+/UIDOffset 950 def 
+/XUID [ 1 10 25343 ] def 
+/WMode 0 def 
+ 
+4 begincodespacerange 
+< 00 ><  80 > 
+< 8140 ><  9FFC > 
+< A0 ><  DF > 
+
+--- page 286 ---
+© Adobe Systems Incorporated 2008 – All rights reserved 279
+PDF 32000-1:2008
+< E040 ><  FCFC > 
+endcodespacerange 
+ 
+1 beginnotdefrange 
+< 00 ><  1F >2 3 1  
+endnotdefrange 
+ 
+100 begincidrange 
+< 20 ><  7D >2 3 1  
+< 7E ><  7E >6 3 1  
+< 8140 ><  817E >6 3 3  
+< 8180 ><  81AC >6 9 6  
+< 81B8 ><  81BF >7 4 1  
+< 81C8 ><  81CE >7 4 9  
+… Additional ranges …  
+< FB40 ><  FB7E > 8518  
+< FB80 ><  FBFC > 8581  
+< FC40 ><  FC4B > 8706  
+endcidrange 
+endcmap 
+CMapName currentdict /CMap defineresource pop 
+end 
+end 
+%%EndResource 
+%%EOF 
+endstream 
+endobj
+9.7.6 Type 0 Font Dictionaries
+9.7.6.1 General
+A Type 0 font dictionary contains the entries listed in Table 121. 
+Table 121 –  Entries in a Type 0 font dictionary  
+Key Type Value
+Type name (Required) T he type of PDF object that this dictionary describes; shall 
+be Font for a font dictionary. 
+Subtype name (Required) The type of font; shall be Type0 for a Type 0 font. 
+BaseFont name (Required) Th e name of the font. If the descendant is a Type 0 
+CIDFont, this name should be the concatenation of the CIDFont’s 
+BaseFont name, a hyphen, and the CMap name given in the 
+Encoding entry (or the CMapName entry in the CMap). If the 
+descendant is a Type 2 CIDFont, this name should be the same as the 
+CIDFont’s BaseFont name. 
+NOTE In principle, this is an ar bi trary name, since there is no 
+font program associated directly with a Type 0 font 
+dictionary. The conventions described here ensure 
+maximum compatibility with existing readers. 
+Encoding name or 
+stream
+(Required) The  name of a predefined CMap , or a stream containing a 
+CMap that maps character codes to  font numbers an d CIDs. If the 
+descendant is a Type 2 CIDFont whose associated TrueType font 
+program is not embedded in the PDF file, the Encoding entry shall be 
+a predefined CMap name (see 9.7.4.2, "Glyph Selection in CIDFonts"). 
+
+--- page 287 ---
+PDF 32000-1:2008
+280 © Adobe Systems Incorporated 2008 – All rights reserved
+EXAMPLE This code sample shows a Type 0 font.  
+ 
+14 0 obj 
+<<  /Type /Font 
+ /Subtype /Type0 
+ /BaseFont /HeiseiMin-W5- 90ms-RKSJ-H 
+ /Encoding /90ms-RKSJ-H 
+ /DescendantFonts [ 15 0 R ] 
+>> 
+endobj
+9.7.6.2 CMap Mapping
+The Encoding e ntry of a Type 0 font dictionary specifies a CMap that specifies how text-showing operators 
+(such as Tj) shall interpret the bytes in the string to be shown when the current font is the Type 0 font. This sub-
+clause describes how the characters in the string shall be decoded and mapped into character selectors, which 
+in PDF are always CIDs. 
+The codespace ranges in the CMap (delimited by beginc odespacerange and endcodespacerange) specify 
+how many bytes are extracted from the string for each successive character code. A codespace range shall be 
+specified by a pair of codes of some particular length giving the lower and upper bounds of that range. A code 
+shall be considered to match the range if it is the sa me length as the bounding codes and the value of each of 
+its bytes lies between the corresponding bytes of the lower and upper bounds. The code length shall not be 
+greater than 4. 
+A sequence of one or more bytes shall be extracted from  the string and matched against the codespace ranges 
+in the CMap. That is, the first byte shall be matched against 1-byte codespace ranges; if no match is found, a 
+second byte shall be extracted, and the 2-byte code shall be matched against 2-byte codespace ranges. This 
+process continues for successively longer codes until a match is found or all codespace ranges have been 
+tested. There will be at most one match because codespace ranges shall not overlap. 
+The code extracted from the string shall be looked up in the character code mappings for codes of that length. 
+(
+These are the mappings defined by beginbfchar, endbfchar, begincidchar, endcidchar, and corresponding 
+operators for ranges.) Failing that, it shall be looked up in the notdef mappings, as described in the next sub-
+clause. 
+The results of the CMap mapping algorithm are a font number and a character selector. The font number shall 
+be
+ used as an index into the Type 0 font’s DescendantFonts array to select a CIDFont. In PDF, the font 
+number shall be 0 and the character selector shall be a CID; this is the only case described here. The CID shall 
+then be used to select a glyph in the CIDFont. If the CIDFont contains no glyph for that CID, the notdef 
+mappings shall be consulted, as described in 9.7.6.3, "Handling Undefined Characters". 
+9.7.6.3 Handling Undefined Characters
+A CMap mapping operation can fail to select a glyph for a  variety of reasons. This sub-clause describes those 
+reasons and what happens when they occur. 
+If a code maps to a CID for which no such glyph exists in the descendant CIDFont, the n otdef mappings in the 
+CMap shall be consulted to obtain a substitute ch aracter selector. These mappings are delimited by the 
+DescendantFonts array (Required) A o ne-element array specifying the CIDFont dictionary that 
+is the descendant of this Type 0 font. 
+ToUnicode stream (Optional) A stream con taining a CMap file that maps character codes 
+to Unicode values (see 9.10, "Extraction o f Text Content"). 
+Table 121 –  Entries in a Type 0 font dictionary  (continued)
+Key Type Value
+
+--- page 288 ---
+© Adobe Systems Incorporated 2008 – All rights reserved 281
+PDF 32000-1:2008
+operators beginnotdefchar, endnotdefchar, beginnotdefrange, and endnotdefrange within an embedded 
+CMap file. They shall always map to a CID. If a matching notdef mapping is  found, the CID selects a glyph in 
+the associated descendant, which shall be a CIDFont. If no glyph exists for that CID, the glyph for CID 0 (which 
+shall be present) shall be substituted. 
+NOTE 5 The notdef mappings are similar to the . notdef character mechanism in simple fonts.
+If the CMap does not contain either a character mapping or a notdef mapping for the code, descendant 0 shall 
+be selected and the glyph for CID 0 shall be substituted from the associated CIDFont. 
+If the code is invalid—that is, the bytes extracted fr om  the string to be shown do not match any codespace 
+range in the CMap—a substitute glyp h is chosen as just described. The character mapping algorithm shall be 
+reset to its original position in the string, and a modified mapping algorithm chooses the best partially matching 
+codespace range: 
+a) If the first byte extracted from the string to be show n does not match the first byte of any codespace range, 
+the range having the shortest codes shall be chosen. 
+b) Otherwise (that is, if there is a pa rtial match), for each additional byte extracted, the code accumulated so 
+far shall be matched against the beginnings of all longer codespace ranges until the longest such partial 
+match has been found. If multiple codespace ranges  have partial matches of the same length, the one 
+having the shortest codes shall be chosen. 
+The length of the codes in the chosen codespace range determines the total number of bytes to consume from 
+the
+ string for the current mapping operation. 
+9.8 Font Descriptors
+9.8.1 General
+A fo nt descriptor  specifies metrics and other attributes of a simple font or a CIDFont as a whole, as distinct from 
+the metrics of individual glyphs. These font metrics provide information that enables a conforming reader to 
+synthesize a substitute font or select a similar font when  the font program is unavai lable. The font descriptor 
+may also be used to embed the font program in the PDF file. 
+Font descriptors shall not be used with Type 0 fonts. Beg inning with PDF 1.5, font descriptors may be used with 
+Type 3 fonts. 
+A font descriptor is a dictionary whose entries specify various font attributes. The entries common to all font 
+de
+scriptors—for both simple fonts and CIDFonts—are listed in Table 122. Additional entries in the font 
+descriptor for a CIDFont are described in 9.8.3, "Font Descriptors for CIDFonts". All integer values shall be 
+units in glyph space. The conversion from gl yph sp ace to text space is described in 9.2.4, "Glyph Positioning 
+and Metrics". 
+Table 122 –  Entries common to all font descriptors  
+Key Type Value
+Type name (Required) Th e type of PDF object that this dictionary describes; shall 
+be FontDescriptor for a font descriptor. 
+FontName name (Required) The PostScript name of the f ont. This name shall be the 
+same as the value of BaseFont in the font or CIDFont dictionary that 
+refers to this font descriptor. 
+FontFamily byte string (Optional; PDF 1.5; should be used for Type 3 fonts in Tagged PDF 
+do
+cuments) A byte string specifying the preferred font family name. 
+EXAMPLE 1 For the font Times Bold Italic, the Fo ntFamily is 
+Times. 
+
+--- page 289 ---
+PDF 32000-1:2008
+282 © Adobe Systems Incorporated 2008 – All rights reserved
+FontStretch name (Optional; PDF 1.5; should be used for Type 3 fonts in Tagged PDF 
+do
+cuments) The font stretch value. It shall be one of these names 
+(ordered from narrowest to widest): UltraCondensed, 
+ExtraCondensed, Condensed, SemiCondensed, Normal, 
+SemiExpanded, Expanded, ExtraExpanded or UltraExpanded. 
+The specific interpretation of these val ues varies from font to font. 
+EXAMPLE 2 Co ndensed in one font may appear most similar to 
+Normal in another.
+FontWeight number (Optional; PDF 1.5; should be used for Type 3 fonts in Tagged PDF 
+do
+cuments) The weight (thickness) component of the fully-qualified 
+font name or font specifier. The possible values shall be 100, 200, 300, 
+400, 500, 600, 700, 800, or 900, where each number indicates a 
+weight that is at least as dark as its predecessor. A value of 400 shall 
+indicate a normal weight; 700 shall indicate bold.
+The specific interpretation of these val ues varies from font to font. 
+EXAMPLE 3 300 in one font may appear most similar to 500 in 
+an
+other.
+Flags integer (Required) A coll ection of flags defining various characteristics of the 
+font (see 9.8.2, "Font Descriptor Flags"). 
+FontBBox rectangle (Required, except for Type 3 fonts)  A re ctangle (see 7.9.5, 
+"Rectangles"), expressed in the glyph coordinate system, that shall 
+specify the font boun ding box. This should be the smallest rectangle 
+enclosing the shape that would result if all of the glyphs of the font 
+were placed with their origins coincident and then filled. 
+ItalicAngle number (Required) The angle, expressed in deg rees counterclockwise from 
+the vertical, of the dominant vertical strokes of the font. 
+EXAMPLE 4 The 9-o’clock position is 90 degrees, and the 3-
+o’
+clock position is –90 degrees. 
+The value shall be negative for fonts that slo pe to the right, as almost 
+all italic fonts do.
+Ascent number (Required, except for Type 3 fonts)  The  maximum height above the 
+baseline reached by glyphs in this font. The height of glyphs for 
+accented characters shall be excluded. 
+Descent number (Required, except for Type 3 fonts)  The maximum depth below the 
+baseline reached by glyphs in this font. The value shall be a negative 
+number. 
+Leading number (Optional) Th e spacing between baselines of consecutive lines of text. 
+Default value: 0. 
+CapHeight number (Required for fonts that have Latin characters, except for Type 3 fonts)
+T
+he vertical coordinate of the top of flat capital letters, measured from 
+the baseline. 
+XHeight number (Optional) T he font’s x height: the vertical coordinate of the top of flat 
+nonascending lowercase letters (like the letter x), measured from the 
+baseline, in fonts that have Latin characters. Default value: 0. 
+StemV number (Required, except for Type 3 fonts)  The thickness, measured 
+horizontally, of the dominant vertical stems of glyphs in the font. 
+StemH number (Optional) The  thickness, measured vertically, of the dominant 
+horizontal stems of glyphs in the font. Default value: 0. 
+Table 122 –  Entries common to all font descriptors  (continued)
+Key Type Value
+
+--- page 290 ---
+© Adobe Systems Incorporated 2008 – All rights reserved 283
+PDF 32000-1:2008
+At most, only one of the FontFile, FontFile2, and FontFile3 entries shall be present.
+9.8.2 Font Descriptor Flags
+The value of the Fla gs entry in a font descriptor shall be an unsig ned 32-bit integer containing flags specifying 
+various characteristics of th e font. Bit positions within the flag word are numbered from 1 (low-order) to 32 
+(high-order). Table 123 shows the meanings of the flags; all undefined fla g bits are reserved and shall be set to 
+0 by conforming writers. Figure 48 shows examples of fonts with these characteristics. 
+AvgWidth number (Optional) The average width of glyphs in the font. Default value: 0. 
+MaxWidth number (Optional) The maximum width of glyphs in the font. Default value: 0. 
+MissingWidth number (Optional) Th e width to use for character codes whose widths are not 
+specified in a font dictionary’s Widths array. This shall have a 
+predictable effect only if all such codes map to glyphs whose actual 
+widths are the same as the value of the MissingWidth entry. Default 
+value: 0. 
+FontFile stream (Optional) A stream containing a Type 1 font program (see 9.9, 
+"Embedded Font Programs"). 
+FontFile2 stream (Optional; PDF 1.1) A stream containing a TrueType font program (see 
+9.9, "Embedded Font Programs"). 
+FontFile3 stream (Optional; PDF 1.2) A strea m containing a font program whose format 
+is specified by the Subtype entry in the stream dictionary (see 
+Table 126). 
+CharSet ASCII string 
+or byte 
+string
+(Optional; meaningful only in Type 1 fonts; PDF 1.1) A stri ng listing the 
+character names defined in a font subset. The names in this string 
+shall be in PDF syntax—that is, each name preceded by a slash (/). 
+The names may appear in any order. The name .  notdef shall be 
+omitted; 
+it shall exist in the font s ubset. If this entry is absent, the only 
+indication of a font subset shall be the subset tag in the FontName
+entry (see 9.6.4, "Font Subsets"). 
+Table 123 –  Font flags  
+Bit position Name Meaning
+1 FixedPitch All glyphs have the same width (as opposed to proportional or 
+varia
+ble-pitch fonts, which have different widths). 
+2 Serif Glyphs have serifs, which are short strokes drawn at an angle on the 
+top and
+ bottom of glyph stems. (Sans serif fonts do not have serifs.) 
+3 Symbolic Font contains glyphs outside the Adobe standard Latin character set. 
+T
+his flag and the Nonsymbolic flag shall not both be set or both be 
+clear. 
+4 Script Glyphs resemble cursive handwriting. 
+6 Nonsymbolic Font uses the Adobe standard Latin character set or a subset of it. 
+7 Italic Glyphs have dominant vertical strokes that are slanted. 
+17 AllCap Font contains no lowercase letters; typica lly used for display purposes, 
+such as for titles or headlines. 
+Table 122 –  Entries common to all font descriptors  (continued)
+Key Type Value
+
+--- page 291 ---
+PDF 32000-1:2008
+284 © Adobe Systems Incorporated 2008 – All rights reserved
+The Nonsymbolic flag (bit 6 in the Flags entry) indicates that the font’s character set is the Adobe standard 
+Latin character set (or a subset of it) and that it uses the standard names for those glyphs. This character set is 
+shown in D.2, "Latin Character Set and Encodings" . If the font contains any glyphs outside this set, the 
+Symbolic flag shall be set and the Nonsymbolic flag shall be  clear. In other words, any font whose character set 
+is not a subset of the Adobe standard character set shall be considered to be symbolic. This influences the 
+font’s implicit base encoding and may affect a conforming reader’s font substitution strategies. 
+Figure 48 –  Characteristics represented in the Flags entry of a font descriptor
+NOTE 1 This classification of nonsymbol ic and symbolic fonts is peculiar to PDF. A font may contain additional 
+characters that are used in Latin writing systems but are outside the Adobe standard Latin character set; PDF 
+considers such a font to be symbolic. The use of two flag s to represent a single binary choice is a historical 
+accident. 
+The ForceBold flag (bit 19) shall determine whether bold gl yphs shall be painted with extra pixels even at very 
+small text sizes by a conforming reader. If the ForceBold flag is set, features of bold glyphs may be thickened at 
+small text sizes. 
+NOTE 2 Typically, when glyphs are painted at small sizes on very low-resolution devices  such as display screens, 
+features of bold glyphs may appear only 1 pixel wide.  Because this is the minimum feature width on a pixel-
+based device, ordinary (nonbold) glyphs also appear  with 1-pixel-wide features  and therefore cannot be 
+distinguished from bold glyphs. 
+18 SmallCap Font contains both uppercase and lowe rcase letters. The uppercase 
+letters are similar to those in the regular version of the same typeface 
+family. The glyphs for the lowercase letters have the same shapes as 
+the corresponding uppercase letters,  but they are sized and their 
+proportions adjusted so that they  have the same size and stroke 
+weight as lowercase glyphs in the same typeface family. 
+19 ForceBold See description after Note 1 in this sub-clause. 
+Table 123 –  Font flags  (continued)
+Bit position Name Meaning
+The quick brown fox jumped.
+The quick brown fox jumped.
+The quick brown fox jumped.
+✴❈❅ ❑◆❉❃❋ ❂❒❏◗■ ❆❏❘ ❊◆❍❐❅❄✎
+The quick brown fox jumped.
+The quick brown fox jumped.
+The quick brown fox jumped
+The quick brown fox jumped.
+Fixed-pitch font
+Serif font
+Sans serif font
+Symbolic font
+Script font
+Italic font
+All-cap font
+Small-cap font
+
+--- page 292 ---
+© Adobe Systems Incorporated 2008 – All rights reserved 285
+PDF 32000-1:2008
+EXAMPLE This code sample illustrates a font descriptor whose Flags en try has the Serif, Nonsymbolic, and 
+ForceBold flags (bits 2, 6, and 19) set.  
+ 
+7 0 obj 
+<<  /Type /FontDescriptor 
+ /FontName /AGaramond-Semibold 
+ /Flags 262178 % Bits 2, 6, and 19 
+ /FontBBox [ −177 −26 9  1123 866 ] 
+ /MissingWidth 255 
+ /StemV 105 
+ /StemH 45 
+ /CapHeight 660 
+ /XHeight 394 
+ /Ascent 720 
+ /Descent −27 0  
+ /Leading 83 
+ /MaxWidth 1212 
+ /AvgWidth 478 
+ /ItalicAngle 0 
+>> 
+endobj
+9.8.3 Font Descriptors for CIDFonts
+9.8.3.1 General
+In addition to the entries in Table 122, the Font Descriptor  dictionaries of CIDFonts may contain the entries 
+listed in Table 124. 
+9.8.3.2 Style
+The St yle  dictionary contains entries that define style attributes and values for the CIDFont. Only the Panose
+entry is defined. The value of Panose shall be a 12-byte string consisting of these elements: 
+Table 124 –  Additional font descriptor entries for CIDFonts  
+Key Type Value
+Style dictionary (Optional) A dictionary containing entries that describe the style of the glyphs in 
+the font (see 9.8.3.2, "Style"). 
+Lang name (Optional; PDF 1.5) A na me specifying the language of the font, which may be 
+used for encodings where the language is  not implied by the encoding itself. 
+The value shall be one of the codes defined by Internet RFC 3066, Tags for the 
+Identification of Languages  or ( PDF 1.0) 2-character language codes defined 
+by ISO 639 (see the Bibliography). If this entry is absent, the language shall be 
+considered to be unknown.
+FD dictionary (Optional) A dictionary whose keys identify a class of glyphs in a CIDFont. 
+Each value shall be a dictionary containing entries that shall override the 
+corresponding values in the main font descriptor dictionary for that class of 
+glyphs (see 9.8.3.3, "FD"). 
+CIDSet stream (Optional) A stream id entifying which CIDs ar e present in the CIDFont file. If 
+this entry is present, the CIDFont shall co ntain only a subset of the glyphs in 
+the character collection defined by the CIDSystemInfo dictionary. If it is 
+absent, the only indication of a CIDFont subset shall be the subset tag in the 
+FontName entry (see 9.6.4, "Font Subsets"). 
+The stream’s data shall be organized as a tabl e of bits indexed by CID. The bits 
+shall be stored in bytes with the high-order bit first. Each bit shall correspond to 
+a CID. The most significant bit of the first byte shall correspond to CID 0, the 
+next bit to CID 1, and so on. 
+
+--- page 293 ---
+PDF 32000-1:2008
+286 © Adobe Systems Incorporated 2008 – All rights reserved
+• The font family class and subclass ID bytes, giv en in the sFamilyClass field of the “OS/2” table in a 
+TrueType font. This field is documented in Microsoft’s TrueType 1.0 Font Files Technical Specification. 
+• Ten bytes for the PANOSE classification number fo r the font. The PANOSE classification system is 
+documented in Hewlett-Packard Company’s PANOSE Classification Metrics Guide. 
+See the Bibliography for more information about these documents. 
+EXAMPLE This is an example of a Style entry in the font descriptor:  
+ 
+/Style << /Panose < 01 05 02 02 03 00 00 00 00 00 00 00 > >>
+9.8.3.3 FD
+A CIDFont may be made up of different classes of glyphs , each class requiring different sets of the font-wide 
+attributes that appear in font descriptors.
+EXAMPLE 1 Latin glyphs, for example, may requ ire different attributes than kanji glyphs. 
+The font descriptor shall define a set of default attributes that apply to all glyphs in the CIDFont. The FD entry in 
+the font descriptor shall contain exceptions to these defaults. 
+The key for each entry in an FD dictionary shall be the name of a class of glyphs—that is, a particular subset of 
+the CIDFont’s character collection. The entry’s value shall be a font descriptor whose contents shall override 
+the font-wide attributes for that class only. This font descriptor shall contain entries for metric information only; it 
+shall not include FontFile, FontFile2, FontFile3, or any of the entries listed in Table 122. 
+The FD dictionary should contain at least the metrics for the proportional Latin glyphs. With the information for 
+these glyphs, a more accurate substitution font can be created. 
+The names of the glyph classes depend on the cha racter collection, as identified by the Registry, Ordering, 
+and Supplement entries in the CIDSystemInfo dictionary. Table 125 lists the valid keys for the Adobe-GB1, 
+Adobe-CNS1, Adobe-Japan1, Adobe-Japan2, and Adobe-Korea1 character collections.
+
+--- page 294 ---
+© Adobe Systems Incorporated 2008 – All rights reserved 287
+PDF 32000-1:2008
+Table 125 –  Glyph classes in CJK fonts  
+Character Collection Class Glyphs in Class
+Adobe-GB1 Alphabetic
+Dingbats
+Generic
+Hanzi
+HRoman
+HRomanRot
+Kana
+Proportional
+ProportionalRot
+Full-width Latin, Greek, and Cyrillic glyphs
+Special symbols
+Typeface-independent glyphs, such as line-drawing 
+Full-width hanzi (Chinese) glyphs 
+Half-width Latin glyphs 
+Same as HRoman but rotated for use in vertical writing 
+Japanese kana (katakana and hiragana) glyphs 
+Proportional Latin glyphs 
+Same as Propo rtional but rotated for use in vertical 
+writing 
+Adobe-CNS1 Alphabetic
+Dingbats
+Generic
+Hanzi
+HRoman
+HRomanRot
+Kana
+Proportional
+ProportionalRot
+Full-width Latin, Greek, and Cyrillic glyphs 
+Special symbols 
+Typeface-independent glyphs, such as line-drawing 
+Full-width hanzi (Chinese) glyphs 
+Half-width Latin glyphs 
+Same as HRoman but rotated for use in vertical writing 
+Japanese kana (katakana and hiragana) glyphs 
+Proportional Latin glyphs 
+Same as Propo rtional but rotated for use in vertical 
+writing 
+Adobe-Japan1 Alphabetic
+AlphaNum
+Dingbats
+DingbatsRot
+Generic
+GenericRot
+HKana
+HKanaRot
+HRoman
+HRomanRot
+Kana
+Kanji
+Proportional
+ProportionalRot
+Ruby
+Full-width Latin, Greek, and Cyrillic glyphs 
+Numeric glyphs 
+Special symbols 
+Same as Di ngbats but rotated for use in vertical writing 
+Typeface-independent glyphs, such as line-drawing 
+Same as Ge neric but rotated for use in vertical writing 
+Half-width kana (katakana and hiragana) glyphs 
+Same as HKa na but rotated for use in vertical writing 
+Half-width Latin glyphs 
+Same as HRoman but rotated for use in vertical writing 
+Full-width kana (katakana and hiragana) glyphs 
+Full-width kanji (Chinese) glyphs 
+Proportional Latin glyphs 
+Same as Propo rtional but rotated for use in vertical 
+writing 
+Glyphs used for setting ruby (small glyphs that serve to 
+an
+notate other glyphs with meanings or readings) 
+Adobe-Japan2 Alphabetic
+Dingbats
+HojoKanji
+Full-width Latin, Greek, and Cyrillic glyphs 
+Special symbols 
+Full-width kanji glyphs 
+
+--- page 295 ---
+PDF 32000-1:2008
+288 © Adobe Systems Incorporated 2008 – All rights reserved
+EXAMPLE 2 This example illustrates an  FD dictionary containing two entries.  
+ 
+/FD  <<  /Proportional 25 0 R 
+    /HKana 26 0 R 
+  >> 
+ 
+25 0 obj 
+<<  /Type /FontDescriptor 
+ /FontName /HeiseiMin-W3-Proportional 
+ /Flags 2 
+ /AvgWidth 478 
+ /MaxWidth 1212 
+ /MissingWidth 250 
+ /StemV 105 
+ /StemH 45 
+ /CapHeight 660 
+ /XHeight 394 
+ /Ascent 720 
+ /Descent −27 0  
+ /Leading 83 
+>> 
+endobj 
+ 
+26 0 obj 
+<<  /Type /FontDescriptor 
+ /FontName /HeiseiMin-W3-HKana 
+ /Flags 3 
+ /AvgWidth 500 
+ /MaxWidth 500 
+ /MissingWidth 500 
+ /StemV 50 
+ /StemH 75 
+ /Ascent 720 
+ /Descent 0 
+ /Leading 83 
+>> 
+endobj
+9.9 Embedded Font Programs
+A font program may be embedded in a PDF file as data contained in a PDF stream object. 
+NOTE 1 Such a stream object is also called a font file by analogy with font programs that are available from sources 
+external to the conforming writer. 
+ Adobe-Korea1  Alpha betic
+Dingbats
+Generic
+Hangul
+Hanja
+HRoman
+HRomanRot
+Kana
+Proportional
+ProportionalRot
+Full-width Latin, Greek, and Cyrillic glyphs 
+Special symbols 
+Typeface-independent glyphs, such as line-drawing 
+Hangul and jamo glyphs 
+Full-width hanja (Chinese) glyphs 
+Half-width Latin glyphs 
+Same as HRoman but rotated for use in vertical writing 
+Japanese kana (katakana and hiragana) glyphs 
+Proportional Latin glyphs 
+Same as Pr oportional but rotated for use in vertical 
+writing 
+Table 125 –  Glyph classes in CJK fonts  (continued)
+Character Collection Class Glyphs in Class
+
+--- page 296 ---
+© Adobe Systems Incorporated 2008 – All rights reserved 289
+PDF 32000-1:2008
+Font programs are subject to copyright, and the copyright owner may impose conditions under which a font 
+program may be used. These permissions are recorded either  in the font program or as part of a separate 
+license. One of the conditions may be that the font prog ram cannot be embedded, in which case it should not 
+be incorporated into a PDF file. A font program may allow embedding for the sole purpose of viewing and 
+printing the document but not for creating new or modified text that uses the font (in either the same document 
+or other documents). The latter operation would require the user performing the operation to have a licensed 
+copy of the font program, not a copy extracted from the PDF file. In the absence of explicit information to the 
+contrary, embedded font programs shall be used only to  view and print the document and not for any other 
+purposes. 
+Table 126 summarizes the ways in which font programs shall be embedded in a PDF file, depending on the 
+representation of the font program. The key shall be the name used in the  font descriptor to refer to the font file 
+stream; the subtype shall be the value of the Subtype key, if present, in the font file stream dictionary. Further 
+details of specific font program representations are given below. 
+Table 126 –  Embedded font organization for various font types  
+Key Subtype Description
+FontFile — Type 1 font program, in the original (noncompact) format described 
+in
+ Adobe Type 1 Font Format . This entry may appear in the font 
+descriptor for a Type1 or MMType1 font dictionary. 
+FontFile2 — (PDF 1.1) TrueType font program, as described in the TrueType 
+Reference Manual. This entry may appear in the font descriptor for 
+a TrueType font dictionary or ( PDF 1.3) for a CIDFontT ype2
+CIDFont dictionary. 
+FontFile3 Type1C (PDF 1.2) T ype 1–equivalent font program represented in the 
+Compact Font Format (CFF), as described in Adobe Technical Note 
+#5176, The Compact Font Format Specification . This entry may 
+appear in the font descriptor for a Type1  or MMType1  font 
+dictionary. 
+FontFile3 CIDFontType0C (PDF 1.3) T ype 0 CIDFont program represented in the Compact 
+Font Format (CFF), as described in Adobe Technical Note #5176, 
+The Compact Font Format Specification . This entry may appear in 
+the font descriptor for a CIDFontType0 CIDFont dictionary. 
+
+--- page 297 ---
+PDF 32000-1:2008
+290 © Adobe Systems Incorporated 2008 – All rights reserved
+The stream dictionary for a font  file shall contain the normal entries for a stream, such as Length and Filter
+(listed in Table 5), plus the additional entries listed in Table 127. 
+NOTE 2 A standard Type 1 font program, as described in the Adobe Type 1 Font Format specification, consists of three 
+parts: a clear-text portion (written using PostScript syntax), an encrypted portion, and a fixed-content portion. 
+The fixed-content portion contains 512 ASCII zeros followed by a cleartomark operator, and perhaps followed 
+FontFile3 OpenType (PDF 1.6) Ope nType® font program, as described in the OpenType 
+Specification v.1.4 (see the Bibliography). OpenType is an 
+extension of TrueType that allows inclusion of font programs that 
+use the Compact Font Format (CFF). 
+A Fo ntFile3  entry with an OpenType subtype may appear in the 
+font descriptor for these types of font dictionaries:
+•A  Tr ueType  font dictionary or a CIDFontType2 CIDFont 
+dictionary, if the embedded font program contains a “glyf” table. 
+In addition to the “glyf” table,  the font program must include 
+these tables: “head”, “hhea”, “hmtx”, “loca”, and “maxp”. The 
+“cvt ” (notice the trailing SPACE), “fpgm”, and  “prep” tables must 
+also be included if they are required by the font instructions.
+•A  C IDFontType0  CIDFont dictionary, if the embedded font 
+program contains a “CFF ” table (notice the trailing SPACE) with 
+a
+ Top DICT that uses CIDFont ope rators (this is equivalent to 
+subtype CIDFontType0C). In addition to the “CFF  ” table, the 
+fon
+t program must include the “cmap” table.
+•A  Ty pe1  font dictionary or CIDFontType0 CIDFont dictionary, if 
+the embedded font program contains a “CFF  ” table without 
+C
+IDFont operators. In addition to the “CFF  ” table, the font 
+p
+rogram must include the “cmap” table.
+The O penType Specification  describes a set of required tables; 
+however, not all tables are required in the font file, as described for 
+each type of font dictionary that can include this entry. 
+NOTE The absence of some optional tables (such as those 
+used
+ for advanced line layout) may prevent editing of 
+text containing the font.
+Table 127 –  Additional entries in an embedded font stream dictionary  
+Key Type Value
+Length1 integer (Required for Type 1 and TrueType fonts)  T he length in bytes of the clear-text 
+portion of the Type 1 font program, or the entire TrueType font program, after it has 
+been decoded using the filters specified by the stream’s Filter entry, if any. 
+Length2 integer (Required for Type 1 fonts) The length in bytes of the encrypted portion of the Type 
+1 font program after it has been decoded usi ng the filters specified by the stream’s 
+Filter entry. 
+Length3 integer (Required for Type 1 fonts)  Th e length in bytes of the fixed-content portion of the 
+Type 1 font program after it has been dec oded using the filters specified by the 
+stream’s Filter entry. If Length3 is 0, it indicates that the 512 zeros and 
+cleartomark have not been included in the FontFile font program and shall be 
+added by the conforming reader. 
+Subtype name (Required if referenced from Fo ntFile3; PDF 1.2) A name specifying the format of 
+the embedded font program. The name shall be Type1C for Type 1 compact fonts, 
+CIDFontType0C for Type 0 compact CIDFonts, or OpenType for OpenType fonts. 
+Metadata stream (Optional; PDF 1.4) A met adata stream  containing metadata for the embedded font 
+program (see 14.3.2, "Metadata Streams"). 
+Table 126 –  Embedded font organization for various font types  (continued)
+Key Subtype Description
+
+--- page 298 ---
+© Adobe Systems Incorporated 2008 – All rights reserved 291
+PDF 32000-1:2008
+by additional data. Although the encrypted portion of a standard Type 1 font may be in binary or ASCII 
+hexadecimal format, PDF supports only the binary format. However, the entire font program may be encoded 
+using any filters. 
+EXAMPLE This code shows the structure of an embedded standard Type 1 font.  
+ 
+12 0 obj 
+<<  /Filter /ASCII85Decode 
+ /Length 41116 
+ /Length1 2526 
+ /Length2 32393 
+ /Length3 570 
+>> 
+stream 
+,p>`rDKJj'E+LaU0eP.@+AH9dBOu$hFD55nC 
+… Omitted data …  
+JJQ&Nt')<=^p&mGf(%:%h1%9c//K(/*o=.C>UXkbVGTrr~> 
+endstream 
+endobj
+As noted in Table 126, a Type 1–equivalent font program or a Type 0 CIDFont program may be represented in 
+the Compact Font Format (CFF). The L ength1, Length2, and Length3 entries are not needed in that case and 
+shall not be present. Although CFF enables multiple font  or CIDFont programs to be bundled together in a 
+single file, an embedded CFF font file in PDF shall consist of exactly one font or CIDFont (as appropriate for the 
+associated font dictionary). 
+According to the Adobe Type 1 Font Format spec ific ation, a Type 1 font program may contain a PaintType
+entry specifying whether the glyphs’ outlines are to be filled or stroked. For fonts embedded in a PDF file, this 
+entry shall be ignored; the decision whether to fill or stroke glyph outlines is entirely determined by the PDF text 
+rendering mode parameter (see 9.3.6, "Text Rendering Mode"). This shall also applies to Type 1 compact fonts 
+and Type 0 compact CIDFonts. 
+A TrueType font program may be used as part of either a fo nt or a CIDFont. Although the basic font file format 
+is the same in both cases, there are different requirements for what information shall be present in the font 
+program. These TrueType tables shall always be present if present in the original TrueType font program: 
+“head”, “hhea”, “loca”, “maxp”, “cvt”, “prep”, “glyf”, “hmtx”, and “fpgm”. If used with a simple font dictionary, the 
+font program shall additionally contain a cmap table defining one or more encodings, as discussed in 9.6.6.4, 
+"Encodings for TrueType Fonts". If used with a CIDFont dictionary, the cmap table is not needed and shall not 
+be present, since the mapping from character codes to glyph descriptions is provided separately. 
+The “vhea” and “vmtx” tables that specify vertical metrics shall never be used by a conforming reader. The only 
+way to specify vertical metrics in PDF shall be by means of the DW2 and W2 entries in a CIDFont dictionary. 
+NOTE 3 Beginning with PDF 1.6, font programs may be embedded using the OpenType format, which is an extension 
+of the TrueType format that allows inclusion of font programs using the Compact Font Format (CFF). It also 
+allows inclusion of data to describe glyph substitution s, kerning, and baseline adjustments. In addition to 
+rendering glyphs, conforming readers may use the dat a in OpenType fonts to do advanced line layout, 
+automatically substitute ligatures, provide selections of  alternate glyphs to users, and handle complex writing 
+scripts.
+The process of finding glyph descriptions in OpenType fonts by a conforming reader shall be the following: 
+• For Type 1 fonts using “CFF” tables, the process shall be as described in 9.6.6.2, "Encodings for Type 1 
+Fonts".
+• For TrueType fonts using “glyf” tables, the process shall be as described in 9.6.6.4, "Encodings for 
+TrueType Fonts". Since this process sometimes produces ambi gu ous results, conforming writers, instead 
+of using a simple font, shall use a T ype 0 font with an I dentity-H encoding and us e the glyph indices as 
+character codes, as described following Table 118.
+
+--- page 299 ---
+PDF 32000-1:2008
+292 © Adobe Systems Incorporated 2008 – All rights reserved
+•F o r  CIDFontType0 fonts using “CFF” tables, the process shall be as described in the discussion of 
+embedded Type 0 CIDFonts in 9.7.4.2, "Glyph Selection in CIDFonts".
+•F o r  CIDFont Type2 fonts using “glyf” tables, the process shall be as described in the discussion of 
+embedded Type 2 CIDFonts in 9.7.4.2, "Glyph Selection in CIDFonts". 
+As discussed in 9.6.4, "Font Subsets", an embedded font program may contai n on ly the subset of glyphs that 
+are used in the PDF document. This may be indicated by the presence of a CharSet or  CIDSet entry in the font 
+descriptor that refers to the font file. 
+9.10 Extraction of Text Content
+9.10.1 General
+The preceding sub-clauses des cribe all the facilities for showing text  and causing glyphs to be painted on the 
+page. In addition to displaying text, conforming reader s sometimes need to determine the information content 
+of text—that is, its meaning accordin g to some standard character identification as opposed to its rendered 
+appearance. This need arises during operations such as se arching, indexing, and exporting of text to other file 
+formats. 
+The Unicode standard defines a system for numbering all of the common characters used in a large number of 
+la
+nguages. It is a suitable scheme for representing the information content of text, but not its appearance, since 
+Unicode values identify characters, not glyp hs. For information about Unicode, see the Unicode Standard by 
+the Unicode Consortium (see the Bibliography). 
+When extracting character content, a conforming reader can easily convert text to Unicode values if a font’s 
+cha
+racters are identified according to a standard character set that is known to the conforming reader. This 
+character identification can occur if ei ther the font uses a standard named encoding or the characters in the 
+font are identified by standard character names or CIDs in a well-known collection. 9.10.2, "Mapping Character 
+Codes to Unicode Values" , describes in detail the overall algorithm for mapping character codes to Unicode 
+values. 
+If a font is not defined in one of  thes e ways, the glyphs can still be shown, but the char acters cannot be 
+converted to Unicode values without additional information:
+• This information can be provided as an optional T oUnicode entry  in the font dictionary (PDF 1.2; see 
+9.10.3, "ToUnicode CMaps"), who se value shall be a stream object containing a special kind of CMap file 
+that maps character codes to Unicode values. 
+•A n  Ac tualText  entry for a structure element or  marked-content sequence (see 14.9.4, "Replacement 
+Text") may be used to specify the text content directly.
+9.10.2 Mapping Character Codes to Unicode Values
+A conforming reader can use these methods, in the priority given, to ma p a character code to a Unicode value. 
+Tagged PDF documents, in particular, shall provide at least one of these methods (see 14.8.2.4.2, "Unicode 
+Mapping in Tagged PDF"):
+• If the font dictionary contains a T oUnicode CMap (see 9.10.3, "ToUnicode CMaps" ), use that CMap to 
+convert the character code to Unicode. 
+• If the font is a simple font that uses on e of the predefined encodings MacRomanEncoding, 
+MacExpertEncoding, or WinAnsiEncoding, or that has an encoding whose Differences array includes 
+only character names taken from the Adobe standard Latin character set and the set of named characters 
+in the Symbol font (see Annex D): 
+a) Map the character code to a character name according to Table D.1 and the font’s Dif ferences
+array. 
+
+--- page 300 ---
+© Adobe Systems Incorporated 2008 – All rights reserved 293
+PDF 32000-1:2008
+b) Look up the character name in the Adobe Glyph List  (see the Bibliography) to obtain the 
+corresponding Unicode value. 
+• If the font is a composite font that us es on e of the predefined CMaps listed in Table 118 (except Identity–H 
+and Identity–V) or whose descend an t CIDFont uses the Adobe-GB1, Adobe-CNS1, Adobe-Japan1, or 
+Adobe-Korea1 character collection: 
+a) Map the character code to a character identifier (CID) according to the font’s CMap. 
+b) Obtain the registry and ordering of the characte r  collection used by the font’s CMap (for example, 
+Adobe and Japan1) from its CIDSystemInfo dictionary. 
+c) Construct a second CMap name by concatenat in g the registry and ordering obtained in step (b) in 
+the format re gistry–ordering–UCS2 (for example, Adobe–Japan1–UCS2). 
+d) Obtain the CMap with the name constructed in step (c) (available from the ASN Web site; see the 
+Bibliography). 
+e) Map the CID obtained in step (a)  according to the CMap obtained in step (d) , producing a 
+Unicode value. 
+NOTE Type 0 fonts whose descendant CIDFonts use t he Adobe-GB1, Adobe-CNS1, Adobe-Japan1, or Adobe-
+Korea1 character collection (as specified in the CIDSystemInfo dictionary) shall have a supplement number 
+corresponding to the version of PDF supported by the conforming reader. See Table 3 for a list of the character 
+collections corresponding to a given PDF version. (Oth er supp lements of these ch aracter collections can be 
+used, but if the supplement is higher-numbered than the one corresponding to the supported PDF version, 
+only the CIDs in the latter supplement are considered to be standard CIDs.) 
+If these methods fail to produce a Unicode value, th ere is no way to determine what the character code 
+represents in which case a conforming reader may choose a character code of their choosing.
+9.10.3 ToUnicode CMaps
+The CMap defined in the To Unicode entry of the font dictionary shall follow the syntax for CMaps introduced in 
+9.7.5, "CMaps"  and fully documented in Adobe Technical Note #5014, Adob e CMap and CIDFont Files 
+Specification. Additional guidance regarding the CMap defined in this entry is provided in Adobe Technical Note 
+#5411, ToUnicode Mapping File Tutorial. This CMap differs from an ordinary one in these ways: 
+• The only pertinent entry in the CMap stream dictionary (see Table 120) is Us eCMap , which may be used if 
+the CMap is based on another T oUnicode CMap. 
+• The CMap file shall contain beginc odespacerange and endcodespacerange  operators that are 
+consistent with the encoding that the font uses. In particular, for a simple font, the codespace shall be one 
+byte long. 
+• It shall use the be ginbfchar, endbfchar, beginbfrange, and endbfrange operators to define the mapping 
+from character codes to Unicode character sequences expressed in UTF-16BE encoding.
+EXAMPLE 1 This example illustrates a Type 0 font that uses the Identity-H CMap to map from character codes to CIDs 
+and whose descendant CIDFont uses the Identity mapp ing from CIDs to TrueType glyph indices. Text 
+strings shown using this font simply use a 2-byte glyph index for each glyph. In the absence of a 
+ToUnicode entry, no information would be available about what the glyphs mean.  
+ 
+14 0 obj 
+<<  /Type /Font 
+ /Subtype /Type0  
+ /BaseFont /Ryumin−Li ght  
+ /Encoding /Identity−H 
+ /DescendantFonts [ 15 0 R ]  
+ /ToUnicode 16 0 R 
+
+--- page 301 ---
+PDF 32000-1:2008
+294 © Adobe Systems Incorporated 2008 – All rights reserved
+>> 
+endobj 
+ 
+15 0 obj 
+<<  /Type /Font 
+ /Subtype /CIDFontType2 
+ /BaseFont /Ryumin−Li ght  
+ /CIDSystemInfo 17 0 R 
+ /FontDescriptor 18 0 R 
+ /CIDToGIDMap /Identity 
+>> 
+endobj
+EXAMPLE 2 In this example, the value of the T oUnicode entry is a st ream object that  contains the definition of the 
+CMap. 
+ 
+The beg incodespacerange  and endcodespacerange operators define the source character code range 
+to be the 2-byte character codes from <  00 00 > to <  FF FF >. The specific mappings for several of the 
+char
+acter codes are shown.  
+ 
+16 0 obj 
+<< /Length 433 >> 
+stream 
+/CIDInit /ProcSet findresource begin 
+12 dict begin 
+begincmap 
+/CIDSystemInfo 
+<< /Registry ( Adobe ) 
+/Ordering ( UCS ) 
+/Supplement 0 
+>> def 
+/CMapName /Adobe−Identity−UCS def 
+/CMapType 2 def 
+1 begincodespacerange 
+< 0000 ><  FFFF > 
+endcodespacerange 
+2 beginbfrange 
+< 0000 ><  005E ><  0020 > 
+< 005F ><  0061 >[  < 00660066 > < 00660069 > < 00660066006C > ] 
+endbfrange 
+1 beginbfchar 
+<3A51> <D840DC3E>  
+endbfchar 
+endcmap 
+CMapName currentdict /CMap defineresource pop 
+end 
+end 
+endstream 
+endobj 
+< 00 00 > to <  00 5E > are mapped to the Unicode values U+0020 to U+007E This is followed by the 
+de
+finition of a mapping where each character code represents more than one Unicode value:  
+ 
+< 005F > < 0061 > [ < 00660066 > < 00660069 > < 00660066006C > ] 
+ 
+In this case, the original character codes are the glyph indices for the ligatures ff, fi, and ffl. The entry 
+de
+fines the mapping from the character codes < 00 5F >, < 00 60 >, and < 00 61 > to the strings of Unicode 
+val
+ues with a Unicode scalar value for each charac ter in the ligature: U+0066 U+0066 are the Unicode 
+values for the character sequence f f, U+0066 U+0069 for f i, and U+0066 U+0066 U+006c for f f l.  
+ 
+Finally, the character code < 3A 51> is mapped to the Unicode value U+2003E, which is expressed by the 
+byte sequ
+ence <D840DC3E> in UTF-16BE encoding.
+
+--- page 302 ---
+© Adobe Systems Incorporated 2008 – All rights reserved 295
+PDF 32000-1:2008
+EXAMPLE 2 in this sub-clause illustrates se veral extensions  to the way destination values may be defined. To 
+support mappings from a source code to a string of destina tion codes, this extension has been made to the 
+ranges defined after a beginbfchar operator:
+n beginbfchar 
+srcCode dstString 
+endbfchar
+where dstS tring may be a string of up to 512 by tes. Likewise, mappings after the beginbfrange operator may 
+be defined as:
+n beginbfrange 
+srcCode1 srcCode2 dstString 
+endbfrange
+In this case, the last byte of the string  shall be incremented for each  consecutive code in the source code 
+range. 
+When defining ranges of this type, the value of the last  b yte in the string shall be less than or equal to 255  −
+ (src Code 2 − srcCode1 ). This ensures that the last byte of the string shall not be incremented past 255; 
+otherwise, the result of mapping is undefined. 
+To support more compact representations of mappings from a range of source character codes to a 
+di
+scontiguous range of destination codes, the CMaps used for the ToUnicode entry may use this syntax for the 
+mappings following a beginbfrange definition.
+n beginbfrange 
+srcCode1 srcCode2 [ dstString1 dstString2 … dstStringm ]  
+endbfrange
+Consecutive codes starting with srcCode1  and ending with srcCode2 shall be mapped to the destination strings 
+in the array starting with dstString1 and ending with dstStringm . The value of dstString can be a string of up to 
+51
+2 bytes. The value of m represents the number of continuous character codes in the source character code 
+range.
+m = srcCode2 - srcCode1 + 1
+
+--- page 303 ---
+PDF 32000-1:2008
+296 © Adobe Systems Incorporated 2008 – All rights reserved
+10 Rendering
+10.1 General
+Nearly all of the rendering facilities that are under the control of a PDF file pertain to the reproduction of colour. 
+Colours shall be rendered by a conforming reader using the following multiple-step process outlined. 
+NOTE 1 The PDF imaging model separates graphics (the specification of shapes and colours) from rendering 
+(controlling a raster output device). Figures 20 and 21 in 8.6.3, "Colour Space Families" illustrate this division. 
+8, "Graphics" describes the facilities for specifyin g the appearance of pages in a device-independent way. This 
+clause describes the facilities for controlling how shapes and colours are rendered on the raster output device. 
+All of the facilities discussed here depend on the specific characteristics of the output device. PDF files that are 
+intended to be device-independent should limit themselv es to the general graphics facilities described in 8, 
+"Graphics".
+Depending on the current colour space and on the characte ristics of the device, it is not always necessary to 
+perform every step.
+a) If a colour has been specified in a CIE-based colour space (see 8.6.5, "CIE-Based Colour Spaces"), it shall 
+first be transformed to the nat ive colour space of the raster output device (also called its process colour 
+model). 
+b) If a colour has been specified in a device colour space tha t is inappropriate for the output device (for 
+example, RGB colour with a CMYK or grayscale device), a colour conversion function shall be invoked. 
+c) The device colour values shall now be mapped through tra nsfer functions, one for each colour component. 
+NOTE 2 The transfer functions compensate for peculiarities of the output device, such as nonlinear gray-level 
+response. This step is sometimes called gamma correction. 
+d) If the device cannot reproduce cont inuous tones, but only certain discrete colours such as black and white 
+pixels, a halftone function shall be invoked, which approximates the desired colours by means of patterns 
+of pixels. 
+e) Finally, sc an conversion shall be performed to mark the appropriat e pixels of the raster output device with 
+the requested colours. 
+Once these operations have been performed for all graphics objects on the page, the resulting raster data shall 
+be used to mark the physical output  medium, such as pixels on a display or ink on a printed page. A PDF file 
+may specify very little about the pro perties of the physical medium on wh ich the output will be  produced; that 
+information may be obtained from the following sources by a conforming reader: 
+• The media box and a few other entries in the page dictionary (see 14.11.2, "Page Boundaries"). 
+• An interactive dialogue conducted when the user requests viewing or printing. 
+•A  job t icket , either embedded in the PDF file or provided se parately, that may specify detailed instructions 
+for imposing PDF pages onto media and for controlling special features of the output device. Various 
+standards exist for the format of j ob tickets. Two of them, JDF (Job Definition Format) and PJTF (Portable 
+Job Ticket Format), are described in the CIP4 document JDF Specification and in Adobe Technical Note 
+#5620, Portable Job Ticket Format (see the Bibliography), respectively. 
+Table 58 in 8.4.5, "Graphics State Parameter Dictionaries"  lists the various device-dependent graphics state 
+parameters that may be used to control certain as p ects of rendering. To invoke these parameters, the  gs
+operator shall be used.
+
+--- page 304 ---
+© Adobe Systems Incorporated 2008 – All rights reserved 297
+PDF 32000-1:2008
+10.2 CIE-Based Colour to Device Colour
+To render CIE-based colours on an output device, the conforming reader shall convert from the specified CIE-
+based colour space to the device’s native colour space (typically DeviceGray, DeviceRGB, or DeviceCMYK), 
+taking into account the known properties of the device. 
+NOTE 1 As discussed in 8.6.5, "CIE-Based Colour Spaces"  CIE-based colour is based on a model of human colour 
+perception. The goal of CIE-based colour rendering is to  produce output in the device’s native colour space 
+that accurately reproduces the requested CIE-based co lour values as perceived by a human observer. CIE-
+based colour specification and rendering are a feature of PDF 1.1 ( CalGray, CalRGB, and Lab) and PDF 1.3 
+(ICCBased). 
+NOTE 2 The conversion from CIE-based colour to device col our i s complex, and the theo ry on which it is based is 
+beyond the scope of this specification. The algorithm has many parameters, including an optional, full three-
+dimensional colour lookup table. The colour fidelity of the output depends on having these parameters properly 
+set, usually by a method that includes some form of calibration. The colours that a device can produce are 
+characterized by a device profile, which is usually specified by an ICC pr ofile associated with the device (and 
+entirely separate from the profile that is specified in an ICCBased colour space). 
+NOTE 3 PDF has no equivalent of the Post Script co lour rendering dictionary. The means by which a device profile is 
+associated with a conforming reader’s output device are implementation-dependent and not specified in a PDF 
+file. Typically, this is d one through a colour managem ent system (CMS) that is provided by the operating 
+system. Beginning with PDF 1.4, a PDF file can also  specify one or more output  intents providing possible 
+profiles that may be used to process the file (see 14.11.5, "Output Intents"). 
+Conversion from a CIE-based colour value to a device colour value requires two main operations: 
+a) The CIE-based colour value shall be adjusted according to a CIE-ba sed gamut mapping function. 
+NOTE 4 A gamut is a subset of all possible colours in some colour space. A page description has a source gamut
+consisting of all the colours it  uses. An output device has a device gamut consisting of all the colours it can 
+reproduce. This step transforms colours from the source gamut to the device gamut in a way that attempts to 
+preserve colour appearance, visual contra st, or some other explicitly specified rendering intent (see 8.6.5.8, 
+"Rendering Intents"). 
+b) A corresponding device colour value shall be generated according to a CIE-based colour mapping 
+function. For a given CIE-based colour value, this functi on shall compute a colour value in the device’s 
+native colour space. 
+The CIE-based gamut and colour mapping functions shall be applied only to colour values presented in a CIE-
+based colour space. Colour values in device colour  spaces directly control the device colour components 
+though this may be altered by the DefaultGray, DefaultRGB, and DefaultCMYK colour space resources (see 
+8.6.5.6, "Default Colour Spaces"). 
+The source gamut shall be specified by the information contained in the definition of the CIE-based colour 
+sp
+ace when selected. This specificat ion shall be device-independent. The corresponding properties of the 
+output device shall be given in the device profile associated with the device. T he gamut mapping and colour 
+mapping functions are part of the implementation of the conforming reader. 
+10.3 Conversions among Device Colour Spaces
+10.3.1 General
+Each raster output device has a nat ive colour space , which typically is one of the standard device colour 
+spaces (DeviceGray, DeviceRGB, or DeviceCMYK ). In other words, most devi ces support reproduction of 
+colours according to a grayscale (monochrome), RGB (red-green-blue), or CMYK (cyan-magenta-yellow-black) 
+model. If the device supports contin uous-tone output, reproduction shall oc cur directly. Otherwise, it shall be 
+accomplished by means of halftoning. 
+
+--- page 305 ---
+PDF 32000-1:2008
+298 © Adobe Systems Incorporated 2008 – All rights reserved
+A device’s native colour space is also called its process colour model . Process colours are ones that are 
+produced by combinations of one or more standard process colorants. Colours specified in any device or CIE-
+based colour space shall be rendered as process colours. A device may also support additional spot colorants, 
+which shall be painted only by means of Separation or DeviceN colour spaces. They shall not be involved in 
+the rendering of device or CIE-based colour spaces, nor shall they be subject to the conversions described in 
+the Note. 
+NOTE Some devices provide a native colour space that is  not one of the three named previously but consists of a 
+different combination of colorants. In that case, conv ersion from the standard device colour spaces to the 
+device’s native colour space may be performed by the conforming reader in a manner of its own choosing. 
+Knowing the native colour space and other output capabilities of the device, the conformi ng reader shall 
+automatically convert the colour values specified in a f ile to those appropriate for the device’s native colour 
+space. If the file specifies colours directly in the device’s native colour space, no conversions shall be 
+performed. 
+EXAMPLE If a file specif ies colours in the DeviceRGB colour space but the device supports grayscale (such as a 
+monochrome display) or CMYK (such as a colour printer), the conforming reader shall perform the 
+necessary conversions.
+The algorithms used to convert among device colour spaces are very simple. As perceived by a human viewer, 
+these conversions produce only crude approximations of the original colour s. More sophisticated control over 
+colour conversion may be achieved by means of CIE-ba sed colour specification and  rendering. Additionally, 
+device colour spaces may be remapped into CIE-based colour spaces (see 8.6.5.6, "Default Colour Spaces"). 
+10.3.2 Conversion between DeviceGray and DeviceRGB
+Black, white, and intermediate shades of gray can be considered special cases of RGB colour. A grayscale 
+value shall be described by a single number: 0.0 corresponds to black, 1.0 to white, and intermediate values to 
+different gray levels. 
+A gray level shall be equivalent to an RG B value with all three components the same. In other words, the RGB
+colour value equivalent to a specific gray value shall be
+The gray value for a given RG B value shall be computed according to the NTSC video standard, which 
+determines how a colour television signal is rendered on a black-and-white television set: 
+10.3.3 Conversion between DeviceGray and DeviceCMYK
+Nominally, a gray level is the complement of the black component of CMYK. The refore, the CMYK colour value 
+equivalent to a specific gray level shall be 
+To obtain the equivalent gray level for a given CMYK va lue, the contributions of all components shall be taken 
+into account: 
+red gray=
+green gray=
+blue gray=
+gray 0.3 red× 0.59 green× 0.11 blu×++=
+cyan 0.0=
+magenta 0.0=
+yellow 0.0=
+black 1.0 gray– =
+gray 1.0 min(1.0· 0.3 cyan× 0.59 magenta× 0.11 yellow× black++ +,– =

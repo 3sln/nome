@@ -182,6 +182,9 @@
   fontsubset {:doc "The font with only the glyphs the document used"
               :task (apply shell "kin/scripts/fontsubset" (concat *command-line-args* ["" ""]))}
 
+  pdffont {:doc "A font as a PDF holds one: Type0, CIDFontType2, ToUnicode"
+           :task (apply shell "kin/scripts/pdffont" (concat *command-line-args* ["" ""]))}
+
   automin {:doc "A flex item's automatic minimum size, 4.5"
            :task (apply shell "kin/scripts/automin" (concat *command-line-args* ["" ""]))}
 

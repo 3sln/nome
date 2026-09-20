@@ -1,0 +1,556 @@
+;; P5.5: a font, as a PDF holds one.
+;;
+;; `nome.fontsubset` answers what to embed; this answers what to say about
+;; it. ISO 32000-1 §9.7 and §9.8, extracted at
+;; `test/pdf/iso32000-extract.txt`.
+;;
+;; FIVE OBJECTS AND ONE IS THE FONT ITSELF:
+;;
+;;   Type0 ---> CIDFontType2 ---> FontDescriptor ---> FontFile2
+;;     |
+;;     +------> ToUnicode
+;;
+;; A TYPE 0 FONT AND NOT A SIMPLE ONE, always, and that is the decision the
+;; rest of this file follows from. A simple font addresses 256 glyphs
+;; through an `Encoding`, which is a character set a page may exceed and a
+;; second mapping to hold; a Type 0 font with `Identity-H` addresses them by
+;; a two-byte number that IS the glyph id. §9.7.4.2: `the Identity-H and
+;; Identity-V CMaps may be used to refer to glyphs directly by their CIDs
+;; when showing a text string`. So a text run in the content stream is the
+;; glyph ids the shaper produced, written as two bytes each, and nothing
+;; between here and the shaper has to agree about anything else.
+;;
+;; WHICH IS WHY `CIDToGIDMap` IS `/Identity` AND WHY THE SUBSETTER DOES NOT
+;; RENUMBER. §9.7.4.2 again: `if the TrueType font program is embedded, the
+;; Type 2 CIDFont dictionary shall contain a CIDToGIDMap entry that maps
+;; CIDs to the glyph indices`. The mapping is the identity because the
+;; numbers never moved.
+;;
+;; AND THE TEXT COMES BACK OUT THROUGH `ToUnicode`. A glyph id means nothing
+;; to anybody but the font, so a PDF whose text is glyph ids is a PDF nobody
+;; can search, copy or read aloud -- §9.10.2 makes the CMap the way back,
+;; and a document engine that skipped it would be producing pictures of
+;; words.
+;;
+;; WHAT IS NOT DECIDED HERE: whether the font program is compressed. The
+;; caller hands over the bytes to embed and says how long they were before
+;; -- `nome.pdfwrite` takes the same line, because the dictionary belongs to
+;; whoever knows what is in the stream.
+(ns nome.pdffont
+  (:require [nome.lang :refer [I32 Blob Cells]]
+            [nome.port :refer [cells-len cells-at cells-push cells-drop]]
+            [nome.lu :refer [round-div]]
+            [nome.metrics :refer [units-per-em advance glyph-count
+                                  bbox-x-min bbox-y-min bbox-x-max
+                                  bbox-y-max hhea-ascender hhea-descender
+                                  cap-height italic-angle]]
+            [nome.pdfwrite :refer [pw-int pw-name pw-ref pw-open pw-close pw-begin
+                                   pw-dict-open pw-dict-close pw-array-open
+                                   pw-array-close pw-space pw-line
+                                   pw-stream pw-string]]
+            [nome.pdffontwords :refer
+             [fw-at fw-byte fw-type fw-font fw-subtype fw-type0 fw-base-font
+              fw-encoding fw-identity-h fw-descendant-fonts fw-to-unicode
+              fw-cid-font-type2 fw-cid-system-info fw-registry fw-ordering
+              fw-supplement fw-font-descriptor fw-dw fw-w fw-cid-to-gid-map
+              fw-identity fw-font-name fw-flags fw-font-bbox fw-italic-angle
+              fw-ascent fw-descent fw-cap-height fw-stem-v fw-font-file2
+              fw-length fw-length1 fw-filter fw-flate-decode fw-adobe fw-ucs
+              fw-cmap-head fw-cmap-tail fw-begin-bfchar fw-end-bfchar]]
+            [kin.lang :refer [defn return let set while if comment do
+                              + - * < > <= >= == != quot rem]]))
+
+(defn ^:pub ^I32 pf-glyph-space []
+  (comment "§9.7.4.3: a CIDFont's widths are in glyph space, which for")
+  (comment "every font but a Type 3 is `1/1000 of a unit of text space`.")
+  (comment "A font's own units are whatever its `head` says, so every")
+  (comment "measurement leaving this file is scaled.")
+  (return 1000))
+
+(defn ^:pub ^I32 pf-symbolic []
+  (comment "Table 123's bit 3. §9.8.2: `any font whose character set is")
+  (comment "not a subset of the Adobe standard character set shall be")
+  (comment "considered to be symbolic` -- and a subset addressed by glyph")
+  (comment "id has no character set at all. The Nonsymbolic bit `shall")
+  (comment "not both be set or both be clear` with it, so this is the")
+  (comment "whole of Flags.")
+  (return 4))
+
+(defn ^:pub ^I32 pf-stem-v []
+  (comment "AND THIS NUMBER IS NOT DERIVED FROM ANYTHING, because there")
+  (comment "is nothing in a font to derive it from: no table states the")
+  (comment "thickness of a dominant vertical stem, every producer guesses")
+  (comment "it, and Table 122 requires it anyway. A reader consults it")
+  (comment "when it has to SYNTHESISE or substitute a face -- which")
+  (comment "cannot happen here, because the font program is embedded.")
+  (return 80))
+
+(defn ^:pub ^I32 pf-block []
+  (comment "How many `bfchar` entries go in one block. The limit is")
+  (comment "Adobe's Technical Note #5411 rather than ISO 32000-1, which")
+  (comment "9.10.3 names as the other half of what a ToUnicode CMap is:")
+  (comment "a hundred to a block, and a hundred and one is a file some")
+  (comment "readers refuse.")
+  (return 100))
+
+(defn ^:pub ^I32 pf-em [^Blob b ^I32 v]
+  (comment "A font unit as PDF glyph space. `unitsPerEm` is 1000 in a CFF")
+  (comment "font and 2048 in most TrueType ones, so this is a division")
+  (comment "and not a cast.")
+  (let [^I32 upem (units-per-em b)]
+    (if (<= upem 0)
+      (return 0))
+    (return (round-div (* v (pf-glyph-space)) upem))))
+
+;; ------------------------------------------------------------ the words
+
+(defn ^I32 pf-word [^:mut ^Cells out ^I32 w]
+  (let [^I32 from (fw-at 0 w 0)
+        ^I32 n (fw-at 0 w 1)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (cells-push out (fw-byte 0 (+ from i)))
+          (set i (+ i 1)))))
+  (return 0))
+
+(defn ^I32 pf-key [^:mut ^Cells out ^I32 w]
+  (comment "A name in a dictionary: a slash, the name, and the space")
+  (comment "before whatever answers it. Written straight rather than")
+  (comment "through `pw-name`, because these names are this file's own")
+  (comment "and hold nothing that needs escaping -- `pw-name` is for a")
+  (comment "name that came from a font or a document.")
+  (cells-push out 47)
+  (pf-word out w)
+  (pw-space out)
+  (return 0))
+
+(defn ^I32 pf-value-name [^:mut ^Cells out ^I32 w]
+  (cells-push out 47)
+  (pf-word out w)
+  (return 0))
+
+(defn ^I32 pf-paren [^:mut ^Cells out ^I32 w ^:mut ^Cells tmp]
+  (comment "One of the two strings a `CIDSystemInfo` holds, through")
+  (comment "`pw-string` so that the escaping is the writer's and not a")
+  (comment "second opinion about it.")
+  (cells-drop tmp 0)
+  (pf-word tmp w)
+  (pw-string out tmp)
+  (return 0))
+
+;; ------------------------------------------------------------- the tag
+
+(defn ^:pub ^I32 pf-tag-length []
+  (comment "§9.6.4: `the tag shall consist of exactly six uppercase")
+  (comment "letters` followed by a plus sign.")
+  (return 6))
+
+(defn ^:pub ^I32 pf-tag-of [^Cells sub ^I32 i]
+  (comment "The i-th letter of the subset tag, derived from the subset's")
+  (comment "own bytes.")
+  (comment "")
+  (comment "§9.6.4 says `the choice of letters is arbitrary, but")
+  (comment "different subsets in the same PDF file shall have different")
+  (comment "tags`, which is a requirement a random choice cannot meet")
+  (comment "twice and a counter cannot meet across two runs. SPEC §7")
+  (comment "wants one input to produce one file, so the tag is a")
+  (comment "FUNCTION OF THE SUBSET: two different glyph sets differ")
+  (comment "somewhere in the bytes, and the same one gives the same six")
+  (comment "letters on every target, every run.")
+  (let [^I32 n (cells-len sub)
+        ^:mut ^I32 acc 5381
+        ^:mut ^I32 k 0]
+    (while (< k n)
+      (do (set acc (rem (+ (* acc 33) (cells-at sub k)) 1000003))
+          (set k (+ k 1))))
+    (let [^:mut ^I32 v acc
+          ^:mut ^I32 j 0]
+      (while (< j i)
+        (do (set v (quot v 26))
+            (set j (+ j 1))))
+      (return (+ 65 (rem v 26))))))
+
+(defn ^I32 pf-base-name [^Cells sub ^Cells name ^:mut ^Cells tmp]
+  (comment "`ABCDEF+Helvetica`, which is what both `BaseFont` and the")
+  (comment "descriptor's `FontName` say. THE SAME BYTES IN BOTH: a reader")
+  (comment "merging two documents tells one subset from another by this")
+  (comment "name, and two spellings of it would be two fonts.")
+  (cells-drop tmp 0)
+  (let [^:mut ^I32 i 0]
+    (while (< i (pf-tag-length))
+      (do (cells-push tmp (pf-tag-of sub i))
+          (set i (+ i 1)))))
+  (cells-push tmp 43)
+  (let [^I32 n (cells-len name)
+        ^:mut ^I32 k 0]
+    (while (< k n)
+      (do (cells-push tmp (cells-at name k))
+          (set k (+ k 1)))))
+  (return 0))
+
+;; ----------------------------------------------------------- the widths
+
+(defn ^:pub ^I32 pf-width [^Blob b ^I32 g]
+  (return (pf-em b (advance b g))))
+
+(defn ^I32 pf-kept [^Cells keep ^I32 g]
+  (if (< g 0)
+    (return 0))
+  (if (>= g (cells-len keep))
+    (return 0))
+  (if (== (cells-at keep g) 0)
+    (return 0))
+  (return 1))
+
+(defn ^:pub ^I32 pf-widths [^Blob b ^Cells keep ^:mut ^Cells out]
+  (comment "§9.7.4.3's `W` array, in the first of its two forms: `c [ w1")
+  (comment "w2 ... wn ]`, a starting CID and the widths of the CIDs that")
+  (comment "follow it. The second form gives one width to a whole range")
+  (comment "and is not used -- a run of glyphs that happen to share a")
+  (comment "width is a coincidence in a proportional font, and looking")
+  (comment "for it would make the array's shape depend on the widths in")
+  (comment "it.")
+  (comment "")
+  (comment "ONE GROUP PER RUN OF KEPT GLYPHS. A dropped glyph cannot be")
+  (comment "shown, so its width is not written; what that means is that")
+  (comment "the groups are the runs, and a subset of scattered glyphs")
+  (comment "gets a group each.")
+  (pw-array-open out)
+  (let [^I32 n (cells-len keep)
+        ^:mut ^I32 g 0]
+    (while (< g n)
+      (do (if (== (pf-kept keep g) 1)
+            (do (pw-space out)
+                (pw-int out g)
+                (pw-space out)
+                (pw-array-open out)
+                (let [^:mut ^I32 k g]
+                  (while (== (pf-kept keep k) 1)
+                    (do (pw-space out)
+                        (pw-int out (pf-width b k))
+                        (set k (+ k 1))))
+                  (pw-space out)
+                  (pw-array-close out)
+                  (set g k)))
+            (set g (+ g 1)))))
+    (pw-space out)
+    (pw-array-close out))
+  (return 0))
+
+;; --------------------------------------------------------- the ToUnicode
+
+(defn ^I32 pf-hex-digit [^I32 v]
+  (comment "UPPERCASE, because §7.3.4.3 allows either and one file cannot")
+  (comment "have both: `white-space characters ... shall be ignored` and")
+  (comment "the digits `shall be` hexadecimal, which leaves the case to")
+  (comment "the writer and therefore to SPEC §7.")
+  (if (< v 10)
+    (return (+ 48 v)))
+  (return (+ 65 (- v 10))))
+
+(defn ^I32 pf-hex16 [^:mut ^Cells out ^I32 v]
+  (cells-push out (pf-hex-digit (rem (quot v 4096) 16)))
+  (cells-push out (pf-hex-digit (rem (quot v 256) 16)))
+  (cells-push out (pf-hex-digit (rem (quot v 16) 16)))
+  (cells-push out (pf-hex-digit (rem v 16)))
+  (return 0))
+
+(defn ^:pub ^I32 pf-utf16 [^:mut ^Cells out ^I32 cp]
+  (comment "A code point as UTF-16BE, which is what §9.10.3 requires the")
+  (comment "destination of a `bfchar` to be: `Unicode character sequences")
+  (comment "expressed in UTF-16BE encoding`.")
+  (comment "")
+  (comment "AND ABOVE THE BASIC PLANE THAT IS TWO UNITS, not one. The")
+  (comment "specification's own example is U+2003E written as")
+  (comment "`<D840DC3E>`, which is there because a reader that wrote the")
+  (comment "scalar value would produce a code point nobody can decode.")
+  (if (> cp 65535)
+    (do (let [^I32 v (- cp 65536)]
+          (pf-hex16 out (+ 55296 (quot v 1024)))
+          (pf-hex16 out (+ 56320 (rem v 1024))))
+        (return 0)))
+  (pf-hex16 out cp)
+  (return 0))
+
+(defn ^I32 pf-bfchar [^:mut ^Cells out ^I32 gid ^I32 cp]
+  (cells-push out 60)
+  (pf-hex16 out gid)
+  (cells-push out 62)
+  (pw-space out)
+  (cells-push out 60)
+  (pf-utf16 out cp)
+  (cells-push out 62)
+  (cells-push out 10)
+  (return 0))
+
+(defn ^:pub ^I32 pf-cmap [^Cells uni ^:mut ^Cells body]
+  (comment "The ToUnicode CMap, from 9.10.3's EXAMPLE 2: the boilerplate,")
+  (comment "a two-byte codespace, and one `bfchar` per glyph the document")
+  (comment "used. `uni` is pairs -- a glyph id and a code point -- in the")
+  (comment "caller's order, because the caller is the one that shaped the")
+  (comment "text and nothing here can improve on it.")
+  (comment "")
+  (comment "A HUNDRED TO A BLOCK. The count before `beginbfchar` is the")
+  (comment "number of entries that follow, so the blocks are where the")
+  (comment "arithmetic is.")
+  (cells-drop body 0)
+  (pf-word body (fw-cmap-head))
+  (let [^I32 n (quot (cells-len uni) 2)
+        ^:mut ^I32 at 0]
+    (while (< at n)
+      (do (comment "`run` and not `this`, which is Java's own word.")
+          (let [^:mut ^I32 run (- n at)]
+            (if (> run (pf-block))
+              (set run (pf-block)))
+            (pw-int body run)
+            (pf-word body (fw-begin-bfchar))
+            (let [^:mut ^I32 k 0]
+              (while (< k run)
+                (do (pf-bfchar body (cells-at uni (* (+ at k) 2))
+                               (cells-at uni (+ (* (+ at k) 2) 1)))
+                    (set k (+ k 1)))))
+            (pf-word body (fw-end-bfchar))
+            (set at (+ at run))))))
+  (pf-word body (fw-cmap-tail))
+  (return 0))
+
+;; ----------------------------------------------------------- the objects
+
+(defn ^I32 pf-stream-object [^:mut ^Cells out ^:mut ^Cells xref ^Cells body
+                             ^I32 len1 ^I32 flate]
+  (comment "A stream with a length, optionally a filter, and optionally")
+  (comment "the `Length1` a font program needs: Table 126 says")
+  (comment "`Length1 ... shall be the length in bytes of the clear-text")
+  (comment "font program`, which is the length BEFORE compression and")
+  (comment "therefore a number this file cannot work out for itself.")
+  (let [^I32 n (pw-open out xref)]
+    (pw-dict-open out)
+    (pw-space out)
+    (pf-key out (fw-length))
+    (pw-int out (cells-len body))
+    (pw-space out)
+    (if (> len1 0)
+      (do (pf-key out (fw-length1))
+          (pw-int out len1)
+          (pw-space out)))
+    (if (== flate 1)
+      (do (pf-key out (fw-filter))
+          (pf-value-name out (fw-flate-decode))
+          (pw-space out)))
+    (pw-dict-close out)
+    (pw-line out)
+    (pw-stream out body)
+    (pw-close out)
+    (return n)))
+
+(defn ^I32 pf-descriptor [^Blob b ^:mut ^Cells out ^:mut ^Cells xref
+                          ^Cells base ^I32 file]
+  (comment "Table 122's required entries, and nothing optional. The")
+  (comment "measurements are the font's own, scaled to glyph space.")
+  (let [^I32 n (pw-open out xref)]
+    (pw-dict-open out)
+    (pw-space out)
+    (pf-key out (fw-type))
+    (pf-value-name out (fw-font-descriptor))
+    (pw-space out)
+    (pf-key out (fw-font-name))
+    (pw-name out base)
+    (pw-space out)
+    (pf-key out (fw-flags))
+    (pw-int out (pf-symbolic))
+    (pw-space out)
+    (pf-key out (fw-font-bbox))
+    (pw-array-open out)
+    (pw-space out)
+    (pw-int out (pf-em b (bbox-x-min b)))
+    (pw-space out)
+    (pw-int out (pf-em b (bbox-y-min b)))
+    (pw-space out)
+    (pw-int out (pf-em b (bbox-x-max b)))
+    (pw-space out)
+    (pw-int out (pf-em b (bbox-y-max b)))
+    (pw-space out)
+    (pw-array-close out)
+    (pw-space out)
+    (pf-key out (fw-italic-angle))
+    (pw-int out (italic-angle b))
+    (pw-space out)
+    (pf-key out (fw-ascent))
+    (pw-int out (pf-em b (hhea-ascender b)))
+    (pw-space out)
+    (pf-key out (fw-descent))
+    (pw-int out (pf-em b (hhea-descender b)))
+    (pw-space out)
+    (pf-key out (fw-cap-height))
+    (pw-int out (pf-em b (cap-height b)))
+    (pw-space out)
+    (pf-key out (fw-stem-v))
+    (pw-int out (pf-stem-v))
+    (pw-space out)
+    (pf-key out (fw-font-file2))
+    (pw-ref out file)
+    (pw-space out)
+    (pw-dict-close out)
+    (pw-close out)
+    (return n)))
+
+(defn ^I32 pf-cidfont [^Blob b ^Cells keep ^:mut ^Cells out
+                       ^:mut ^Cells xref ^Cells base ^I32 desc
+                       ^:mut ^Cells tmp]
+  (comment "Table 117's CIDFont dictionary. `CIDSystemInfo` is Adobe's")
+  (comment "Identity ordering because the CIDs are glyph ids and belong")
+  (comment "to no character collection; `DW` is the default width a CID")
+  (comment "the `W` array does not mention would get, and every CID a")
+  (comment "subset can show IS in `W`, so it is there for the format's")
+  (comment "sake rather than for a reader's.")
+  (let [^I32 n (pw-open out xref)]
+    (pw-dict-open out)
+    (pw-space out)
+    (pf-key out (fw-type))
+    (pf-value-name out (fw-font))
+    (pw-space out)
+    (pf-key out (fw-subtype))
+    (pf-value-name out (fw-cid-font-type2))
+    (pw-space out)
+    (pf-key out (fw-base-font))
+    (pw-name out base)
+    (pw-space out)
+    (pf-key out (fw-cid-system-info))
+    (pw-dict-open out)
+    (pw-space out)
+    (pf-key out (fw-registry))
+    (pf-paren out (fw-adobe) tmp)
+    (pw-space out)
+    (pf-key out (fw-ordering))
+    (pf-paren out (fw-identity) tmp)
+    (pw-space out)
+    (pf-key out (fw-supplement))
+    (pw-int out 0)
+    (pw-space out)
+    (pw-dict-close out)
+    (pw-space out)
+    (pf-key out (fw-font-descriptor))
+    (pw-ref out desc)
+    (pw-space out)
+    (pf-key out (fw-dw))
+    (pw-int out (pf-glyph-space))
+    (pw-space out)
+    (pf-key out (fw-w))
+    (pf-widths b keep out)
+    (pw-space out)
+    (pf-key out (fw-cid-to-gid-map))
+    (pf-value-name out (fw-identity))
+    (pw-space out)
+    (pw-dict-close out)
+    (pw-close out)
+    (return n)))
+
+(defn ^I32 pf-type0 [^:mut ^Cells out ^:mut ^Cells xref ^Cells base
+                     ^I32 cid ^I32 uni]
+  (let [^I32 n (pw-open out xref)]
+    (pw-dict-open out)
+    (pw-space out)
+    (pf-key out (fw-type))
+    (pf-value-name out (fw-font))
+    (pw-space out)
+    (pf-key out (fw-subtype))
+    (pf-value-name out (fw-type0))
+    (pw-space out)
+    (pf-key out (fw-base-font))
+    (pw-name out base)
+    (pw-space out)
+    (pf-key out (fw-encoding))
+    (pf-value-name out (fw-identity-h))
+    (pw-space out)
+    (pf-key out (fw-descendant-fonts))
+    (pw-array-open out)
+    (pw-space out)
+    (pw-ref out cid)
+    (pw-space out)
+    (pw-array-close out)
+    (pw-space out)
+    (pf-key out (fw-to-unicode))
+    (pw-ref out uni)
+    (pw-space out)
+    (pw-dict-close out)
+    (pw-close out)
+    (return n)))
+
+(defn ^:pub ^I32 pf-embed [^Blob b ^Cells sub ^I32 len1 ^I32 flate
+                           ^Cells keep ^Cells name ^Cells uni
+                           ^:mut ^Cells out ^:mut ^Cells xref
+                           ^:mut ^Cells base ^:mut ^Cells tmp]
+  (comment "All five objects, in the order a reader never needs and a")
+  (comment "writer does: every object is written after the ones it refers")
+  (comment "to, so a forward reference never has to be guessed and")
+  (comment "patched later. Answers the Type 0 font's object number, which")
+  (comment "is what a page's resource dictionary names.")
+  (comment "")
+  (comment "`sub` is the bytes to embed and `len1` is what they weigh")
+  (comment "uncompressed -- the same number, when nothing compressed")
+  (comment "them. `uni` is the glyph-to-character pairs. `base` and `tmp`")
+  (comment "are scratch, and they are two arenas rather than one because")
+  (comment "the name is still needed while the CIDFont is being written.")
+  (pf-base-name sub name base)
+  (let [^I32 file (pf-stream-object out xref sub len1 flate)]
+    (let [^I32 desc (pf-descriptor b out xref base file)]
+      (pf-cmap uni tmp)
+      (let [^I32 text (pf-stream-object out xref tmp 0 0)]
+        (let [^I32 cid (pf-cidfont b keep out xref base desc tmp)]
+          (return (pf-type0 out xref base cid text)))))))
+
+;; ------------------------------------------------------------- the probe
+
+(defn ^:pub ^I32 probe [^Blob b ^:mut ^Cells sub ^:mut ^Cells keep
+                        ^:mut ^Cells name ^:mut ^Cells uni
+                        ^:mut ^Cells out ^:mut ^Cells xref
+                        ^:mut ^Cells base ^:mut ^Cells tmp]
+  (comment "Through the identity gate: five objects for a font with a")
+  (comment "scatter of glyphs kept, including a code point above the")
+  (comment "basic plane -- which is the one place a surrogate pair can")
+  (comment "be got wrong -- and every byte of the result in the")
+  (comment "accumulator. The subset itself stands in as its own font")
+  (comment "program, because what is being hashed here is the")
+  (comment "dictionaries.")
+  (let [^:mut ^I32 acc 3121]
+    (cells-drop sub 0)
+    (let [^:mut ^I32 i 0]
+      (while (< i 64)
+        (do (cells-push sub (rem (* (+ i 7) 37) 256))
+            (set i (+ i 1)))))
+    (cells-drop keep 0)
+    (let [^I32 n (glyph-count b)
+          ^:mut ^I32 g 0]
+      (while (< g n)
+        (do (if (== (rem g 7) 3)
+              (cells-push keep 1)
+              (cells-push keep 0))
+            (set g (+ g 1)))))
+    (cells-drop name 0)
+    (cells-push name 78)
+    (cells-push name 111)
+    (cells-push name 109)
+    (cells-push name 101)
+    (cells-drop uni 0)
+    (cells-push uni 3)
+    (cells-push uni 65)
+    (cells-push uni 10)
+    (cells-push uni 233)
+    (cells-push uni 17)
+    (cells-push uni 131134)
+    (pw-begin out xref)
+    (set acc (+ (* acc 31)
+                (+ (pf-embed b sub 64 0 keep name uni out xref base tmp) 1)))
+    (let [^I32 m (cells-len out)
+          ^:mut ^I32 k 0]
+      (set acc (+ (* acc 31) m))
+      (while (< k m)
+        (do (set acc (+ (* acc 33) (+ (cells-at out k) 1)))
+            (set k (+ k 1)))))
+    (comment "And the six letters on their own, which are a function of")
+    (comment "the bytes and the one thing here that is arithmetic.")
+    (let [^:mut ^I32 t 0]
+      (while (< t (pf-tag-length))
+        (do (set acc (+ (* acc 31) (pf-tag-of sub t)))
+            (set t (+ t 1)))))
+    (return acc)))

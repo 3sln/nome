@@ -328,6 +328,23 @@
     (return 0))
   (return (+ (- (vhea-ascender b) (vhea-descender b)) (vhea-line-gap b))))
 
+(defn ^:pub ^I32 italic-angle [^Blob b]
+  (comment "`post`'s italicAngle, in DEGREES, rounded from the 16.16 fixed")
+  (comment "number the table holds: `italic angle in counter-clockwise")
+  (comment "degrees from the vertical. Zero for upright text, negative for")
+  (comment "text that leans to the right (forward)`.")
+  (comment "")
+  (comment "THE FRACTION IS DROPPED, and it is dropped rather than carried")
+  (comment "because the one caller is a PDF font descriptor, whose")
+  (comment "ItalicAngle a reader consults only when it has to SYNTHESISE")
+  (comment "an oblique or pick a substitute. Fonts state whole or half")
+  (comment "degrees; half a degree of lean on a font nobody is")
+  (comment "substituting is not a number worth a second unit in this")
+  (comment "module.")
+  (let [^I32 p (table-offset b (tag-post))]
+    (if (< p 0) (return 0))
+    (return (blob-i16 b (+ p 4)))))
+
 (defn ^:pub ^I32 underline-position [^Blob b]
   (let [^I32 p (table-offset b (tag-post))]
     (if (< p 0) (return 0))

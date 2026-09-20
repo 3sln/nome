@@ -367,6 +367,25 @@ public final class Metrics {
         }
         return (vheaAscender(b) - vheaDescender(b)) + vheaLineGap(b);
     }
+    public static int italicAngle(byte[] b) {
+        // `post`'s italicAngle, in DEGREES, rounded from the 16.16 fixed
+        // number the table holds: `italic angle in counter-clockwise
+        // degrees from the vertical. Zero for upright text, negative for
+        // text that leans to the right (forward)`.
+        // 
+        // THE FRACTION IS DROPPED, and it is dropped rather than carried
+        // because the one caller is a PDF font descriptor, whose
+        // ItalicAngle a reader consults only when it has to SYNTHESISE
+        // an oblique or pick a substitute. Fonts state whole or half
+        // degrees; half a degree of lean on a font nobody is
+        // substituting is not a number worth a second unit in this
+        // module.
+        int p = Cmap.tableOffset(b, tagPost());
+        if (p < 0) {
+            return 0;
+        }
+        return nome.Port.blobI16(b, p + 4);
+    }
     public static int underlinePosition(byte[] b) {
         int p = Cmap.tableOffset(b, tagPost());
         if (p < 0) {
