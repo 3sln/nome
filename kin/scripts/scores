@@ -1,0 +1,127 @@
+#!/bin/sh
+# Does the roadmap still say what the gates say?
+#
+#     kin/scripts/scores           every gate, against ROADMAP.md
+#     kin/scripts/scores gradient  just one
+#
+# A gate about the roadmap rather than about the engine, and it exists
+# because a number written in prose is unverifiable by construction. Four
+# stale claims were found by hand in one day -- three understating what had
+# been done and one overstating what was left, which is worse, since it
+# sends a reader to fix what is not broken (D426). Two more were introduced
+# the same day BY THE PERSON LOOKING FOR THEM, which is the argument: this
+# is not a discipline problem.
+#
+# WHAT IT CHECKS IS THAT NOTHING HAS SHRUNK. The roadmap records a score
+# per sub-item as that sub-item lands, which makes those numbers a record
+# of what was verified THEN -- and a gate's total grows afterwards without
+# anyone editing the roadmap, because a shared module gaining laws lifts
+# every gate that stages it. `bb pngread` went 238 to 316 to 362 across
+# work recorded in three different places, and none of those lines is
+# wrong.
+#
+# So GROWTH IS REPORTED AND NOT FAILED, and a gate that answers FEWER
+# assertions than its line records is the error: coverage that was once
+# written down has gone. That is a check that cannot become a treadmill,
+# which the first version of this was -- it demanded equality, found
+# thirteen disagreements that were all growth, and would have demanded a
+# roadmap edit every time a law was added anywhere.
+#
+# It is slow: every gate runs. That is the price of the only check that
+# cannot itself go stale, and it is why this is not in `bb check`.
+
+set -e
+cd "$(dirname "$0")/../.."
+repo=$(pwd)
+
+command -v bb > /dev/null || { echo "  SKIP bb not on PATH"; exit 0; }
+command -v go > /dev/null || { echo "  SKIP go not on PATH"; exit 0; }
+
+only="$1"
+fail=0
+checked=0
+missing=0
+grown=0
+
+# Every gate bb.edn names, in the order it names them.
+gates=$(sed -n 's/^  \([a-z][a-z0-9]*\) {:doc .*/\1/p' bb.edn)
+
+for g in $gates; do
+  [ -n "$only" ] && [ "$only" != "$g" ] && continue
+  [ -x "kin/scripts/$g" ] || continue
+
+  # The roadmap's highest claim for this gate.
+  #
+  # THE TEXT IS FLATTENED FIRST, because markdown wraps: `bb gradient` and
+  # the score it claims are routinely on two different lines, and a grep
+  # that reads one line at a time finds nothing and reports agreement --
+  # which is the failure mode this whole script exists to end.
+  #
+  # AND A SCORE MUST START AT A NON-DIGIT. Without that the window can
+  # open in the middle of a number -- `8270` read from its third digit
+  # gives `70 of ...`, and the script reports a disagreement that is its
+  # own. A check that mis-reports is worse than no check.
+  # AND THE ROADMAP GROUPS ITS DIGITS. It writes `8,038 of 8,038` and
+  # `3,342,444`, so every comma comes out before anything is matched --
+  # otherwise the pattern starts after one and reads `038 of 8`, and the
+  # script reports a disagreement that is its own. Dropping commas from
+  # the prose too is harmless: only digit patterns are matched after
+  # this, and a comma between words leaves the space that separated
+  # them.
+  want=$(tr '\n' ' ' < ROADMAP.md | tr -s ' ' \
+         | tr -d ',' \
+         | grep -oE "\`bb $g\` [^\`]{0,80}" \
+         | awk '{
+             # THE FIRST SCORE AFTER THE NAME, AND NOT THE LARGEST IN THE
+             # WINDOW. A gate score follows its name immediately, and the
+             # sentence around it may hold other counts -- `bb roles` is
+             # followed by `18 of 18` and then by `21 of 44 elements
+             # agreeing with Chrome`, and taking the larger reads the
+             # prose as the score. The maximum is still taken ACROSS
+             # occurrences, because the roadmap records one per sub-item
+             # as it lands and the highest of those is the claim about
+             # the present.
+             if (match($0, /[0-9]+ of [0-9]+/)) {
+               v = substr($0, RSTART, RLENGTH)
+               split(v, p, " of ")
+               if (p[2] + 0 > m) { m = p[2] + 0; line = v }
+             }
+           } END { print line }')
+  if [ -z "$want" ]; then
+    missing=$((missing + 1))
+    continue
+  fi
+
+  # THE LABEL IS NOT ALWAYS THE TASK NAME. `color` prints `colour:`,
+  # `treeconf` prints `wpt tree construction:`, and a grep keyed on the
+  # task name finds nothing and calls it a missing score. The last
+  # `something: N of N` line a gate prints is its own total.
+  got=$("./kin/scripts/$g" "" 2>&1 \
+        | grep -oE '[a-z][a-z ]*: [0-9]+ of [0-9]+' | tail -1 \
+        | sed 's/^[a-z][a-z ]*: //')
+  checked=$((checked + 1))
+  gotn=${got% of *}; gotn=${gotn##* }
+  wantn=${want#* of }
+  if [ "$got" = "$want" ]; then
+    printf '  ok   %-12s %s\n' "$g" "$got"
+  elif [ -n "$got" ] && [ "${got#* of }" -ge "$wantn" ] 2>/dev/null; then
+    grown=$((grown + 1))
+    printf '  grew %-12s %s, and its line records %s\n' "$g" "$got" "$want"
+  elif [ -z "$got" ]; then
+    printf '  ??   %-12s the roadmap says %s and the gate printed no score\n' \
+      "$g" "$want"
+    fail=$((fail + 1))
+  else
+    printf '  LOST %-12s the roadmap records %s and the gate says only %s\n' \
+      "$g" "$want" "$got"
+    fail=$((fail + 1))
+  fi
+done
+
+printf '  %d gates checked, %d grown since their line, %d with no claim\n' \
+  "$checked" "$grown" "$missing"
+if [ "$fail" -gt 0 ]; then
+  printf '  %d have LOST coverage they once recorded\n' "$fail"
+  exit 1
+fi
+printf '  no gate answers less than its line records\n'

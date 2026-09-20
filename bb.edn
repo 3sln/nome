@@ -208,6 +208,8 @@
           :task (apply shell "kin/scripts/mathfn" (concat *command-line-args* ["" ""]))}
   doctype {:doc "Which mode a dead DTD chooses, HTML tree construction"
            :task (apply shell "kin/scripts/doctype" (concat *command-line-args* ["" ""]))}
+  scores {:doc "Does the roadmap still say what the gates say? Slow: runs them all"
+          :task (apply shell "kin/scripts/scores" (concat *command-line-args* [""]))}
 
   border {:doc "A border's four bands, css-backgrounds-3 3 and 4.4"
           :task (apply shell "kin/scripts/border" (concat *command-line-args* ["" ""]))}
