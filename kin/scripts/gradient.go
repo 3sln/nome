@@ -528,7 +528,7 @@ func main() {
 	// hit exactly whatever the arithmetic did on the way.
 	{
 		halves, ends, rising, straight := 0, 0, 0, 0
-		one := pow.PwOne()
+		one := pow.PoOne()
 		for h := int32(256); h < one; h += 419 {
 			got := gradient.GdHint(h, h)
 			d := got - one/2

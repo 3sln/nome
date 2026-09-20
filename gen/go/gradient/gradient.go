@@ -404,7 +404,7 @@ func GdHint(at int32, hint int32) int32 {
 	// §3.4.2's colour weighting between two stops, where `at` is
 	// how far along the pair the point is and `hint` is where the
 	// halfway colour was asked for -- both as fractions of one at
-	// `pw-one`, which is the scale a power is taken at.
+	// `po-one`, which is the scale a power is taken at.
 	//
 	//   Let C, the color weighting at that point, be equal to
 	//   P^(log_H(.5)).
@@ -430,13 +430,13 @@ func GdHint(at int32, hint int32) int32 {
 	if at <= 0 {
 		return 0
 	}
-	if at >= pow.PwOne() {
-		return pow.PwOne()
+	if at >= pow.PoOne() {
+		return pow.PoOne()
 	}
 	if hint <= 0 {
-		return pow.PwOne()
+		return pow.PoOne()
 	}
-	if hint >= pow.PwOne() {
+	if hint >= pow.PoOne() {
 		return 0
 	}
 	// AND THOSE TWO ARE WHAT KEEPS THE DIVISOR AWAY FROM NOTHING:
@@ -444,8 +444,8 @@ func GdHint(at int32, hint int32) int32 {
 	// its logarithm is negative and never zero -- which is worth
 	// saying here because it is the only reason the division
 	// below needs no guard of its own.
-	var below int32 = pow.PwLog2(hint)
-	return pow.PwPow(at, int32((int64(-65536)*int64(65536))/int64(below)))
+	var below int32 = pow.PoLog2(hint)
+	return pow.PoPow(at, int32((int64(-65536)*int64(65536))/int64(below)))
 }
 
 func Probe(out *port.Cells, in *port.Cells) int32 {

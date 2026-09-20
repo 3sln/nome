@@ -379,7 +379,7 @@ pub fn gd_hint(at: i32, hint: i32) -> i32 {
     // §3.4.2's colour weighting between two stops, where `at` is
     // how far along the pair the point is and `hint` is where the
     // halfway colour was asked for -- both as fractions of one at
-    // `pw-one`, which is the scale a power is taken at.
+    // `po-one`, which is the scale a power is taken at.
     // 
     //   Let C, the color weighting at that point, be equal to
     //   P^(log_H(.5)).
@@ -405,13 +405,13 @@ pub fn gd_hint(at: i32, hint: i32) -> i32 {
     if at <= 0 {
         return 0;
     }
-    if at >= pw_one() {
-        return pw_one();
+    if at >= po_one() {
+        return po_one();
     }
     if hint <= 0 {
-        return pw_one();
+        return po_one();
     }
-    if hint >= pw_one() {
+    if hint >= po_one() {
         return 0;
     }
     // AND THOSE TWO ARE WHAT KEEPS THE DIVISOR AWAY FROM NOTHING:
@@ -419,8 +419,8 @@ pub fn gd_hint(at: i32, hint: i32) -> i32 {
     // its logarithm is negative and never zero -- which is worth
     // saying here because it is the only reason the division
     // below needs no guard of its own.
-    let below: i32 = pw_log2(hint);
-    return pw_pow(at, (((-65536 as i64) * (65536 as i64)) / (below as i64)) as i32);
+    let below: i32 = po_log2(hint);
+    return po_pow(at, (((-65536 as i64) * (65536 as i64)) / (below as i64)) as i32);
 }
 pub fn probe(mut out: &mut crate::port::Cells, mut r#in: &mut crate::port::Cells) -> i32 {
     // Through the identity gate: a turn of gradient lines on boxes

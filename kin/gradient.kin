@@ -32,7 +32,7 @@
             [nome.lu :refer [lu-scale lu-add lu-sub lu-hypot lu-min
                              lu-max lu-abs]]
             [nome.trig :refer [tg-sin tg-cos tg-one tg-atan2 tg-turn]]
-            [nome.pow :refer [pw-one pw-log2 pw-pow]]
+            [nome.pow :refer [po-one po-log2 po-pow]]
             [kin.lang :refer [defn return let set while if comment do
                               + - * < > <= >= == != quot rem]]))
 
@@ -382,7 +382,7 @@
   (comment "§3.4.2's colour weighting between two stops, where `at` is")
   (comment "how far along the pair the point is and `hint` is where the")
   (comment "halfway colour was asked for -- both as fractions of one at")
-  (comment "`pw-one`, which is the scale a power is taken at.")
+  (comment "`po-one`, which is the scale a power is taken at.")
   (comment "")
   (comment "  Let C, the color weighting at that point, be equal to")
   (comment "  P^(log_H(.5)).")
@@ -407,19 +407,19 @@
   (comment "where the two rules would disagree.")
   (if (<= at 0)
     (return 0))
-  (if (>= at (pw-one))
-    (return (pw-one)))
+  (if (>= at (po-one))
+    (return (po-one)))
   (if (<= hint 0)
-    (return (pw-one)))
-  (if (>= hint (pw-one))
+    (return (po-one)))
+  (if (>= hint (po-one))
     (return 0))
   (comment "AND THOSE TWO ARE WHAT KEEPS THE DIVISOR AWAY FROM NOTHING:")
   (comment "a hint left between them is under one and over nothing, so")
   (comment "its logarithm is negative and never zero -- which is worth")
   (comment "saying here because it is the only reason the division")
   (comment "below needs no guard of its own.")
-  (let [^I32 below (pw-log2 hint)]
-    (return (pw-pow at (i32 (quot (* (i64 -65536) (i64 65536))
+  (let [^I32 below (po-log2 hint)]
+    (return (po-pow at (i32 (quot (* (i64 -65536) (i64 65536))
                                   (i64 below)))))))
 
 (defn ^:pub ^I32 probe [^:mut ^Cells out ^:mut ^Cells in]

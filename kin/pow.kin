@@ -25,6 +25,13 @@
 ;;     made on the way rather than stored, and there is no table to disagree
 ;;     with the logarithm's.
 ;;
+;; `po-` AND NOT `pw-`, WHICH `nome.pdfwrite` HAD FIRST. Both names
+;; abbreviate to the same two letters and only one of them can have them;
+;; the older and far larger module keeps them. Nothing in the languages
+;; would have minded -- the two namespaces never meet -- but a reader
+;; seeing `pw-int` beside `pw-exp2` would reasonably take them for one
+;; module, and a prefix that means two things is worse than an awkward one.
+;;
 ;; WHAT THAT COSTS IS A FEW HUNDRED INTEGER OPERATIONS a call, which is why
 ;; a painter asks once a stop pair and not once a pixel: the exponent is
 ;; fixed for the whole run between two stops.
@@ -34,18 +41,18 @@
             [kin.lang :refer [defn return let set while if comment do
                               + - * < > <= >= == != quot rem]]))
 
-(defn ^:pub ^I32 pw-one []
+(defn ^:pub ^I32 po-one []
   (comment "What a fraction of one comes back as, and the scale every")
   (comment "argument here is read at.")
   (return 65536))
 
-(defn ^:pub ^I32 pw-mul [^I32 a ^I32 b]
+(defn ^:pub ^I32 po-mul [^I32 a ^I32 b]
   (comment "Two fractions multiplied, rounded, without leaving the i32")
   (comment "they arrived in -- 65536 squared is past it by four powers")
   (comment "of two, so the product is taken in sixty-four bits.")
   (return (i32 (quot (+ (* (i64 a) (i64 b)) (i64 32768)) (i64 65536)))))
 
-(defn ^:pub ^I32 pw-sqrt [^I32 v]
+(defn ^:pub ^I32 po-sqrt [^I32 v]
   (comment "The square root of a fraction, as a fraction: `sqrt(v/one)`")
   (comment "times one is the root of `v * one`, which is an integer")
   (comment "square root and `nome.lu` has one.")
@@ -53,7 +60,7 @@
     (return 0))
   (return (lu-root (* (i64 v) (i64 65536)))))
 
-(defn ^:pub ^I32 pw-log2 [^I32 v]
+(defn ^:pub ^I32 po-log2 [^I32 v]
   (comment "The base-two logarithm of a fraction of one, as a fraction")
   (comment "of one -- NEGATIVE for anything under one, which is every")
   (comment "argument §3.4.2 has.")
@@ -84,7 +91,7 @@
           ^:mut ^I32 bit 32768
           ^:mut ^I32 i 0]
       (while (< i 16)
-        (do (set m (pw-mul m m))
+        (do (set m (po-mul m m))
             (if (>= m 131072)
               (do (set m (quot m 2))
                   (set frac (+ frac bit))))
@@ -92,7 +99,7 @@
             (set i (+ i 1))))
       (return (+ (* whole 65536) frac)))))
 
-(defn ^I32 pw-shift [^I32 n]
+(defn ^I32 po-shift [^I32 n]
   (comment "Two to the power of a whole number, as a plain integer --")
   (comment "the part of an exponential that is a doubling and not a")
   (comment "root. Twenty is as far as this is asked to go, because a")
@@ -104,7 +111,7 @@
           (set i (+ i 1))))
     (return v)))
 
-(defn ^:pub ^I32 pw-exp2 [^I32 v]
+(defn ^:pub ^I32 po-exp2 [^I32 v]
   (comment "Two to the power of a fraction of one. The argument is a")
   (comment "logarithm, so it is usually negative, and the answer is")
   (comment "always a fraction of one for a negative one.")
@@ -114,7 +121,7 @@
   (comment "over the bits of f, and each of those is the square root of")
   (comment "the one before -- so the chain starts at a half and is")
   (comment "square-rooted sixteen times. A table of the same constants")
-  (comment "would be a second thing to keep in step with `pw-sqrt`.")
+  (comment "would be a second thing to keep in step with `po-sqrt`.")
   (comment "")
   (comment "AND A LARGE NEGATIVE ARGUMENT IS NOTHING. Halving sixteen")
   (comment "times over is already below what a fraction of 65536 can")
@@ -132,21 +139,21 @@
     (comment "every root is applied at full scale and the shift is one")
     (comment "rounded division at the end.")
     (let [^:mut ^I32 acc 65536
-          ^:mut ^I32 root (pw-sqrt 32768)
+          ^:mut ^I32 root (po-sqrt 32768)
           ^:mut ^I32 bit 32768
           ^:mut ^I32 i 0]
       (while (< i 16)
         (do (if (>= (rem (quot frac bit) 2) 1)
-              (set acc (pw-mul acc root)))
+              (set acc (po-mul acc root)))
             (comment "The next root of two is the root of this one:")
             (comment "2^(-1/2), 2^(-1/4), 2^(-1/8) ...")
-            (set root (pw-sqrt root))
+            (set root (po-sqrt root))
             (set bit (quot bit 2))
             (set i (+ i 1))))
-      (let [^I32 shift (pw-shift down)]
+      (let [^I32 shift (po-shift down)]
         (return (quot (+ acc (quot shift 2)) shift))))))
 
-(defn ^:pub ^I32 pw-pow [^I32 base ^I32 exponent]
+(defn ^:pub ^I32 po-pow [^I32 base ^I32 exponent]
   (comment "`base` to the power of `exponent`, both fractions of one and")
   (comment "the base at most one -- which is what §3.4.2 asks for, and")
   (comment "is the range where a logarithm and an exponential are one")
@@ -161,11 +168,11 @@
     (return 65536))
   (if (<= exponent 0)
     (return 65536))
-  (let [^I64 scaled (quot (* (i64 (pw-log2 base)) (i64 exponent))
+  (let [^I64 scaled (quot (* (i64 (po-log2 base)) (i64 exponent))
                           (i64 65536))]
     (if (< scaled (i64 -2000000))
       (return 0))
-    (return (pw-exp2 (i32 scaled)))))
+    (return (po-exp2 (i32 scaled)))))
 
 (defn ^:pub ^I32 probe []
   (comment "Through the identity gate. Every step here is chosen to")
@@ -177,15 +184,15 @@
     (comment "A logarithm and a root of every fraction of one, from")
     (comment "nearly nothing to nearly one.")
     (while (< v 65536)
-      (do (set acc (+ (* acc 31) (+ (pw-log2 v) 1)))
-          (set acc (+ (* acc 31) (+ (pw-sqrt v) 1)))
+      (do (set acc (+ (* acc 31) (+ (po-log2 v) 1)))
+          (set acc (+ (* acc 31) (+ (po-sqrt v) 1)))
           (set v (+ v 331))))
     (comment "And an exponential of every logarithm one turn either")
     (comment "side of nothing, which is where the halvings and the")
     (comment "roots meet.")
     (let [^:mut ^I32 e -1310720]
       (while (<= e 65536)
-        (do (set acc (+ (* acc 31) (+ (pw-exp2 e) 1)))
+        (do (set acc (+ (* acc 31) (+ (po-exp2 e) 1)))
             (set e (+ e 2731)))))
     (comment "And the power itself over a grid of bases and exponents,")
     (comment "the exponents running past one because `log_H(.5)` does.")
@@ -193,9 +200,9 @@
       (while (< b 65536)
         (do (let [^:mut ^I32 x 0]
               (while (<= x 393216)
-                (do (set acc (+ (* acc 31) (+ (pw-pow b x) 1)))
+                (do (set acc (+ (* acc 31) (+ (po-pow b x) 1)))
                     (set x (+ x 9973)))))
             (set b (+ b 2311)))))
-    (set acc (+ (* acc 31) (+ (pw-one) 1)))
-    (set acc (+ (* acc 31) (+ (pw-mul 40961 21847) 1)))
+    (set acc (+ (* acc 31) (+ (po-one) 1)))
+    (set acc (+ (* acc 31) (+ (po-mul 40961 21847) 1)))
     (return acc)))

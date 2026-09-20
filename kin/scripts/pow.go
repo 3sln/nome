@@ -36,7 +36,7 @@ func main() {
 	{
 		worst, at := 0.0, int32(0)
 		for v := int32(1); v < 65536; v += 7 {
-			got := float64(pow.PwLog2(v)) / one
+			got := float64(pow.PoLog2(v)) / one
 			want := math.Log2(float64(v) / one)
 			if d := math.Abs(got - want); d > worst {
 				worst, at = d, v
@@ -53,7 +53,7 @@ func main() {
 		worst, at := 0.0, int32(0)
 		bias, n := 0.0, 0
 		for e := int32(-1310720); e <= 0; e += 11 {
-			got := float64(pow.PwExp2(e)) / one
+			got := float64(pow.PoExp2(e)) / one
 			want := math.Exp2(float64(e) / one)
 			if d := math.Abs(got - want); d > worst {
 				worst, at = d, e
@@ -81,7 +81,7 @@ func main() {
 		var wb, we int32
 		for b := int32(64); b < 65536; b += 251 {
 			for e := int32(0); e <= 393216; e += 1013 {
-				got := float64(pow.PwPow(b, e)) / one
+				got := float64(pow.PoPow(b, e)) / one
 				want := math.Pow(float64(b)/one, float64(e)/one)
 				if d := math.Abs(got - want); d > worst {
 					worst, wb, we = d, b, e
@@ -99,24 +99,24 @@ func main() {
 	// The places a logarithm is a whole number, which the bit loop has to
 	// arrive at exactly and not one short.
 	{
-		exact := pow.PwLog2(65536) == 0 && pow.PwLog2(32768) == -65536 &&
-			pow.PwLog2(16384) == -131072 && pow.PwLog2(8192) == -196608 &&
-			pow.PwLog2(1) == -1048576
+		exact := pow.PoLog2(65536) == 0 && pow.PoLog2(32768) == -65536 &&
+			pow.PoLog2(16384) == -131072 && pow.PoLog2(8192) == -196608 &&
+			pow.PoLog2(1) == -1048576
 		ok(exact, "a logarithm of a power of two was not a whole number")
 		// AND ZERO HAS NONE. The answer is the floor of the scale, so
 		// that a caller dividing by it gets nothing rather than a
 		// division by zero.
-		ok(pow.PwLog2(0) < -2000000000 && pow.PwLog2(-5) == pow.PwLog2(0),
+		ok(pow.PoLog2(0) < -2000000000 && pow.PoLog2(-5) == pow.PoLog2(0),
 			"the logarithm of nothing was a number")
 	}
 	{
-		exact := pow.PwExp2(0) == 65536 && pow.PwExp2(-65536) == 32768 &&
-			pow.PwExp2(-131072) == 16384 && pow.PwExp2(-262144) == 4096
+		exact := pow.PoExp2(0) == 65536 && pow.PoExp2(-65536) == 32768 &&
+			pow.PoExp2(-131072) == 16384 && pow.PoExp2(-262144) == 4096
 		ok(exact, "an exponential of a whole number was not a power of two")
 		// A POSITIVE ARGUMENT IS PAST WHAT A FRACTION HOLDS, and the
 		// answer given is one: every caller here is asking for a
 		// weighting that a colour will be scaled by.
-		ok(pow.PwExp2(1) == 65536 && pow.PwExp2(999999) == 65536,
+		ok(pow.PoExp2(1) == 65536 && pow.PoExp2(999999) == 65536,
 			"an exponential above one was not held at one")
 		// AND FAR ENOUGH DOWN IS NOTHING rather than a shift that wraps.
 		// The whole halvings are `2^down` as a plain integer, so past
@@ -127,11 +127,11 @@ func main() {
 		// logarithm scaled by an exponent reaches there.
 		deep := 0
 		for e := int32(-2147483647); e < -1310720; e /= 3 {
-			if pow.PwExp2(e) != 0 {
+			if pow.PoExp2(e) != 0 {
 				deep++
 			}
 		}
-		ok(pow.PwExp2(-1400000) == 0 && deep == 0,
+		ok(pow.PoExp2(-1400000) == 0 && deep == 0,
 			fmt.Sprintf("a very small exponential was not nothing, %d"+
 				" times", deep))
 	}
@@ -140,7 +140,7 @@ func main() {
 		back, rising, falling := 0, 0, 0
 		last := int32(-2147483647)
 		for v := int32(16); v < 65536; v += 97 {
-			got := pow.PwExp2(pow.PwLog2(v))
+			got := pow.PoExp2(pow.PoLog2(v))
 			d := got - v
 			if d < 0 {
 				d = -d
@@ -149,15 +149,15 @@ func main() {
 			if d > 24 {
 				back++
 			}
-			if pow.PwLog2(v) < last {
+			if pow.PoLog2(v) < last {
 				rising++
 			}
-			last = pow.PwLog2(v)
+			last = pow.PoLog2(v)
 		}
 		// And an exponential only rises as its argument does.
 		last = 0
 		for e := int32(-655360); e <= 0; e += 71 {
-			v := pow.PwExp2(e)
+			v := pow.PoExp2(e)
 			if v < last {
 				falling++
 			}
@@ -175,18 +175,18 @@ func main() {
 		// ends are the ends.
 		self, unit, ends := 0, 0, 0
 		for b := int32(32); b < 65536; b += 331 {
-			d := pow.PwPow(b, 65536) - b
+			d := pow.PoPow(b, 65536) - b
 			if d < 0 {
 				d = -d
 			}
 			if d > 24 {
 				self++
 			}
-			if pow.PwPow(b, 0) != 65536 {
+			if pow.PoPow(b, 0) != 65536 {
 				unit++
 			}
 		}
-		if pow.PwPow(0, 32768) != 0 || pow.PwPow(65536, 32768) != 65536 {
+		if pow.PoPow(0, 32768) != 0 || pow.PoPow(65536, 32768) != 65536 {
 			ends++
 		}
 		ok(self == 0, fmt.Sprintf("a base to the power of one was not"+
@@ -199,7 +199,7 @@ func main() {
 		for b := int32(1024); b < 65536; b += 4099 {
 			last := int32(65537)
 			for e := int32(0); e <= 393216; e += 997 {
-				v := pow.PwPow(b, e)
+				v := pow.PoPow(b, e)
 				if v > last {
 					wrong++
 				}
@@ -213,7 +213,7 @@ func main() {
 		// The root, against squaring it back.
 		worst := 0.0
 		for v := int32(1); v < 65536; v += 13 {
-			got := float64(pow.PwSqrt(v)) / one
+			got := float64(pow.PoSqrt(v)) / one
 			want := math.Sqrt(float64(v) / one)
 			if d := math.Abs(got - want); d > worst {
 				worst = d
@@ -226,10 +226,10 @@ func main() {
 		swap, big := 0, 0
 		for a := int32(0); a <= 65536; a += 761 {
 			for b := int32(0); b <= 65536; b += 1279 {
-				if pow.PwMul(a, b) != pow.PwMul(b, a) {
+				if pow.PoMul(a, b) != pow.PoMul(b, a) {
 					swap++
 				}
-				if pow.PwMul(a, b) > 65536 {
+				if pow.PoMul(a, b) > 65536 {
 					big++
 				}
 			}
@@ -238,7 +238,7 @@ func main() {
 			" times", swap))
 		ok(big == 0, fmt.Sprintf("a product of two fractions left one %d"+
 			" times", big))
-		ok(pow.PwOne() == 65536, "one was not one")
+		ok(pow.PoOne() == 65536, "one was not one")
 	}
 
 	for _, s := range shown {

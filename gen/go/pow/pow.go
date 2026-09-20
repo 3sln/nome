@@ -7,20 +7,20 @@ import (
 	"nome/lu"
 )
 
-func PwOne() int32 {
+func PoOne() int32 {
 	// What a fraction of one comes back as, and the scale every
 	// argument here is read at.
 	return 65536
 }
 
-func PwMul(a int32, b int32) int32 {
+func PoMul(a int32, b int32) int32 {
 	// Two fractions multiplied, rounded, without leaving the i32
 	// they arrived in -- 65536 squared is past it by four powers
 	// of two, so the product is taken in sixty-four bits.
 	return int32(((int64(a) * int64(b)) + int64(32768)) / int64(65536))
 }
 
-func PwSqrt(v int32) int32 {
+func PoSqrt(v int32) int32 {
 	// The square root of a fraction, as a fraction: `sqrt(v/one)`
 	// times one is the root of `v * one`, which is an integer
 	// square root and `nome.lu` has one.
@@ -30,7 +30,7 @@ func PwSqrt(v int32) int32 {
 	return lu.LuRoot(int64(v) * int64(65536))
 }
 
-func PwLog2(v int32) int32 {
+func PoLog2(v int32) int32 {
 	// The base-two logarithm of a fraction of one, as a fraction
 	// of one -- NEGATIVE for anything under one, which is every
 	// argument §3.4.2 has.
@@ -64,7 +64,7 @@ func PwLog2(v int32) int32 {
 	var bit int32 = 32768
 	var i int32 = 0
 	for i < 16 {
-		m = PwMul(m, m)
+		m = PoMul(m, m)
 		if m >= 131072 {
 			m = m / 2
 			frac += bit
@@ -75,7 +75,7 @@ func PwLog2(v int32) int32 {
 	return (whole * 65536) + frac
 }
 
-func pwShift(n int32) int32 {
+func poShift(n int32) int32 {
 	// Two to the power of a whole number, as a plain integer --
 	// the part of an exponential that is a doubling and not a
 	// root. Twenty is as far as this is asked to go, because a
@@ -89,7 +89,7 @@ func pwShift(n int32) int32 {
 	return v
 }
 
-func PwExp2(v int32) int32 {
+func PoExp2(v int32) int32 {
 	// Two to the power of a fraction of one. The argument is a
 	// logarithm, so it is usually negative, and the answer is
 	// always a fraction of one for a negative one.
@@ -99,7 +99,7 @@ func PwExp2(v int32) int32 {
 	// over the bits of f, and each of those is the square root of
 	// the one before -- so the chain starts at a half and is
 	// square-rooted sixteen times. A table of the same constants
-	// would be a second thing to keep in step with `pw-sqrt`.
+	// would be a second thing to keep in step with `po-sqrt`.
 	//
 	// AND A LARGE NEGATIVE ARGUMENT IS NOTHING. Halving sixteen
 	// times over is already below what a fraction of 65536 can
@@ -119,24 +119,24 @@ func PwExp2(v int32) int32 {
 	// every root is applied at full scale and the shift is one
 	// rounded division at the end.
 	var acc int32 = 65536
-	var root int32 = PwSqrt(32768)
+	var root int32 = PoSqrt(32768)
 	var bit int32 = 32768
 	var i int32 = 0
 	for i < 16 {
 		if ((frac / bit) % 2) >= 1 {
-			acc = PwMul(acc, root)
+			acc = PoMul(acc, root)
 		}
 		// The next root of two is the root of this one:
 		// 2^(-1/2), 2^(-1/4), 2^(-1/8) ...
-		root = PwSqrt(root)
+		root = PoSqrt(root)
 		bit = bit / 2
 		i += 1
 	}
-	var shift int32 = pwShift(down)
+	var shift int32 = poShift(down)
 	return (acc + (shift / 2)) / shift
 }
 
-func PwPow(base int32, exponent int32) int32 {
+func PoPow(base int32, exponent int32) int32 {
 	// `base` to the power of `exponent`, both fractions of one and
 	// the base at most one -- which is what §3.4.2 asks for, and
 	// is the range where a logarithm and an exponential are one
@@ -154,11 +154,11 @@ func PwPow(base int32, exponent int32) int32 {
 	if exponent <= 0 {
 		return 65536
 	}
-	var scaled int64 = (int64(PwLog2(base)) * int64(exponent)) / int64(65536)
+	var scaled int64 = (int64(PoLog2(base)) * int64(exponent)) / int64(65536)
 	if scaled < int64(-2000000) {
 		return 0
 	}
-	return PwExp2(int32(scaled))
+	return PoExp2(int32(scaled))
 }
 
 func Probe() int32 {
@@ -171,8 +171,8 @@ func Probe() int32 {
 	// A logarithm and a root of every fraction of one, from
 	// nearly nothing to nearly one.
 	for v < 65536 {
-		acc = (acc * 31) + (PwLog2(v) + 1)
-		acc = (acc * 31) + (PwSqrt(v) + 1)
+		acc = (acc * 31) + (PoLog2(v) + 1)
+		acc = (acc * 31) + (PoSqrt(v) + 1)
 		v += 331
 	}
 	// And an exponential of every logarithm one turn either
@@ -180,7 +180,7 @@ func Probe() int32 {
 	// roots meet.
 	var e int32 = -1310720
 	for e <= 65536 {
-		acc = (acc * 31) + (PwExp2(e) + 1)
+		acc = (acc * 31) + (PoExp2(e) + 1)
 		e += 2731
 	}
 	// And the power itself over a grid of bases and exponents,
@@ -189,12 +189,12 @@ func Probe() int32 {
 	for b < 65536 {
 		var x int32 = 0
 		for x <= 393216 {
-			acc = (acc * 31) + (PwPow(b, x) + 1)
+			acc = (acc * 31) + (PoPow(b, x) + 1)
 			x += 9973
 		}
 		b += 2311
 	}
-	acc = (acc * 31) + (PwOne() + 1)
-	acc = (acc * 31) + (PwMul(40961, 21847) + 1)
+	acc = (acc * 31) + (PoOne() + 1)
+	acc = (acc * 31) + (PoMul(40961, 21847) + 1)
 	return acc
 }

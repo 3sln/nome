@@ -379,7 +379,7 @@ public final class Gradient {
         // §3.4.2's colour weighting between two stops, where `at` is
         // how far along the pair the point is and `hint` is where the
         // halfway colour was asked for -- both as fractions of one at
-        // `pw-one`, which is the scale a power is taken at.
+        // `po-one`, which is the scale a power is taken at.
         // 
         //   Let C, the color weighting at that point, be equal to
         //   P^(log_H(.5)).
@@ -405,13 +405,13 @@ public final class Gradient {
         if (at <= 0) {
             return 0;
         }
-        if (at >= Pow.pwOne()) {
-            return Pow.pwOne();
+        if (at >= Pow.poOne()) {
+            return Pow.poOne();
         }
         if (hint <= 0) {
-            return Pow.pwOne();
+            return Pow.poOne();
         }
-        if (hint >= Pow.pwOne()) {
+        if (hint >= Pow.poOne()) {
             return 0;
         }
         // AND THOSE TWO ARE WHAT KEEPS THE DIVISOR AWAY FROM NOTHING:
@@ -419,8 +419,8 @@ public final class Gradient {
         // its logarithm is negative and never zero -- which is worth
         // saying here because it is the only reason the division
         // below needs no guard of its own.
-        int below = Pow.pwLog2(hint);
-        return Pow.pwPow(at, (int) ((((long) -65536) * ((long) 65536)) / ((long) below)));
+        int below = Pow.poLog2(hint);
+        return Pow.poPow(at, (int) ((((long) -65536) * ((long) 65536)) / ((long) below)));
     }
     public static int probe(nome.Port.Cells out, nome.Port.Cells in) {
         // Through the identity gate: a turn of gradient lines on boxes

@@ -5,18 +5,18 @@ namespace nome;
 
 
 public static class Pow {
-    public static int PwOne() {
+    public static int PoOne() {
         // What a fraction of one comes back as, and the scale every
         // argument here is read at.
         return 65536;
     }
-    public static int PwMul(int a, int b) {
+    public static int PoMul(int a, int b) {
         // Two fractions multiplied, rounded, without leaving the i32
         // they arrived in -- 65536 squared is past it by four powers
         // of two, so the product is taken in sixty-four bits.
         return (int) (((((long) a) * ((long) b)) + ((long) 32768)) / ((long) 65536));
     }
-    public static int PwSqrt(int v) {
+    public static int PoSqrt(int v) {
         // The square root of a fraction, as a fraction: `sqrt(v/one)`
         // times one is the root of `v * one`, which is an integer
         // square root and `nome.lu` has one.
@@ -25,7 +25,7 @@ public static class Pow {
         }
         return Lu.LuRoot(((long) v) * ((long) 65536));
     }
-    public static int PwLog2(int v) {
+    public static int PoLog2(int v) {
         // The base-two logarithm of a fraction of one, as a fraction
         // of one -- NEGATIVE for anything under one, which is every
         // argument §3.4.2 has.
@@ -59,7 +59,7 @@ public static class Pow {
         int bit = 32768;
         int i = 0;
         while (i < 16) {
-            m = PwMul(m, m);
+            m = PoMul(m, m);
             if (m >= 131072) {
                 m = m / 2;
                 frac += bit;
@@ -69,7 +69,7 @@ public static class Pow {
         }
         return (whole * 65536) + frac;
     }
-    internal static int PwShift(int n) {
+    internal static int PoShift(int n) {
         // Two to the power of a whole number, as a plain integer --
         // the part of an exponential that is a doubling and not a
         // root. Twenty is as far as this is asked to go, because a
@@ -82,7 +82,7 @@ public static class Pow {
         }
         return v;
     }
-    public static int PwExp2(int v) {
+    public static int PoExp2(int v) {
         // Two to the power of a fraction of one. The argument is a
         // logarithm, so it is usually negative, and the answer is
         // always a fraction of one for a negative one.
@@ -92,7 +92,7 @@ public static class Pow {
         // over the bits of f, and each of those is the square root of
         // the one before -- so the chain starts at a half and is
         // square-rooted sixteen times. A table of the same constants
-        // would be a second thing to keep in step with `pw-sqrt`.
+        // would be a second thing to keep in step with `po-sqrt`.
         // 
         // AND A LARGE NEGATIVE ARGUMENT IS NOTHING. Halving sixteen
         // times over is already below what a fraction of 65536 can
@@ -112,23 +112,23 @@ public static class Pow {
         // every root is applied at full scale and the shift is one
         // rounded division at the end.
         int acc = 65536;
-        int root = PwSqrt(32768);
+        int root = PoSqrt(32768);
         int bit = 32768;
         int i = 0;
         while (i < 16) {
             if (((frac / bit) % 2) >= 1) {
-                acc = PwMul(acc, root);
+                acc = PoMul(acc, root);
             }
             // The next root of two is the root of this one:
             // 2^(-1/2), 2^(-1/4), 2^(-1/8) ...
-            root = PwSqrt(root);
+            root = PoSqrt(root);
             bit = bit / 2;
             i += 1;
         }
-        int shift = PwShift(down);
+        int shift = PoShift(down);
         return (acc + (shift / 2)) / shift;
     }
-    public static int PwPow(int @base, int exponent) {
+    public static int PoPow(int @base, int exponent) {
         // `base` to the power of `exponent`, both fractions of one and
         // the base at most one -- which is what §3.4.2 asks for, and
         // is the range where a logarithm and an exponential are one
@@ -146,11 +146,11 @@ public static class Pow {
         if (exponent <= 0) {
             return 65536;
         }
-        long scaled = (((long) PwLog2(@base)) * ((long) exponent)) / ((long) 65536);
+        long scaled = (((long) PoLog2(@base)) * ((long) exponent)) / ((long) 65536);
         if (scaled < ((long) -2000000)) {
             return 0;
         }
-        return PwExp2((int) scaled);
+        return PoExp2((int) scaled);
     }
     public static int Probe() {
         // Through the identity gate. Every step here is chosen to
@@ -162,8 +162,8 @@ public static class Pow {
         // A logarithm and a root of every fraction of one, from
         // nearly nothing to nearly one.
         while (v < 65536) {
-            acc = (acc * 31) + (PwLog2(v) + 1);
-            acc = (acc * 31) + (PwSqrt(v) + 1);
+            acc = (acc * 31) + (PoLog2(v) + 1);
+            acc = (acc * 31) + (PoSqrt(v) + 1);
             v += 331;
         }
         // And an exponential of every logarithm one turn either
@@ -171,7 +171,7 @@ public static class Pow {
         // roots meet.
         int e = -1310720;
         while (e <= 65536) {
-            acc = (acc * 31) + (PwExp2(e) + 1);
+            acc = (acc * 31) + (PoExp2(e) + 1);
             e += 2731;
         }
         // And the power itself over a grid of bases and exponents,
@@ -180,13 +180,13 @@ public static class Pow {
         while (b < 65536) {
             int x = 0;
             while (x <= 393216) {
-                acc = (acc * 31) + (PwPow(b, x) + 1);
+                acc = (acc * 31) + (PoPow(b, x) + 1);
                 x += 9973;
             }
             b += 2311;
         }
-        acc = (acc * 31) + (PwOne() + 1);
-        acc = (acc * 31) + (PwMul(40961, 21847) + 1);
+        acc = (acc * 31) + (PoOne() + 1);
+        acc = (acc * 31) + (PoMul(40961, 21847) + 1);
         return acc;
     }
 }

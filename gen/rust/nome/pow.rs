@@ -3,18 +3,18 @@
 
 use crate::nome::lu::*;
 
-pub fn pw_one() -> i32 {
+pub fn po_one() -> i32 {
     // What a fraction of one comes back as, and the scale every
     // argument here is read at.
     return 65536;
 }
-pub fn pw_mul(a: i32, b: i32) -> i32 {
+pub fn po_mul(a: i32, b: i32) -> i32 {
     // Two fractions multiplied, rounded, without leaving the i32
     // they arrived in -- 65536 squared is past it by four powers
     // of two, so the product is taken in sixty-four bits.
     return ((((a as i64) * (b as i64)) + (32768 as i64)) / (65536 as i64)) as i32;
 }
-pub fn pw_sqrt(v: i32) -> i32 {
+pub fn po_sqrt(v: i32) -> i32 {
     // The square root of a fraction, as a fraction: `sqrt(v/one)`
     // times one is the root of `v * one`, which is an integer
     // square root and `nome.lu` has one.
@@ -23,7 +23,7 @@ pub fn pw_sqrt(v: i32) -> i32 {
     }
     return lu_root((v as i64) * (65536 as i64));
 }
-pub fn pw_log2(v: i32) -> i32 {
+pub fn po_log2(v: i32) -> i32 {
     // The base-two logarithm of a fraction of one, as a fraction
     // of one -- NEGATIVE for anything under one, which is every
     // argument §3.4.2 has.
@@ -57,7 +57,7 @@ pub fn pw_log2(v: i32) -> i32 {
     let mut bit: i32 = 32768;
     let mut i: i32 = 0;
     while i < 16 {
-        m = pw_mul(m, m);
+        m = po_mul(m, m);
         if m >= 131072 {
             m = m / 2;
             frac += bit;
@@ -67,7 +67,7 @@ pub fn pw_log2(v: i32) -> i32 {
     }
     return (whole * 65536) + frac;
 }
-pub(crate) fn pw_shift(n: i32) -> i32 {
+pub(crate) fn po_shift(n: i32) -> i32 {
     // Two to the power of a whole number, as a plain integer --
     // the part of an exponential that is a doubling and not a
     // root. Twenty is as far as this is asked to go, because a
@@ -80,7 +80,7 @@ pub(crate) fn pw_shift(n: i32) -> i32 {
     }
     return v;
 }
-pub fn pw_exp2(v: i32) -> i32 {
+pub fn po_exp2(v: i32) -> i32 {
     // Two to the power of a fraction of one. The argument is a
     // logarithm, so it is usually negative, and the answer is
     // always a fraction of one for a negative one.
@@ -90,7 +90,7 @@ pub fn pw_exp2(v: i32) -> i32 {
     // over the bits of f, and each of those is the square root of
     // the one before -- so the chain starts at a half and is
     // square-rooted sixteen times. A table of the same constants
-    // would be a second thing to keep in step with `pw-sqrt`.
+    // would be a second thing to keep in step with `po-sqrt`.
     // 
     // AND A LARGE NEGATIVE ARGUMENT IS NOTHING. Halving sixteen
     // times over is already below what a fraction of 65536 can
@@ -110,23 +110,23 @@ pub fn pw_exp2(v: i32) -> i32 {
     // every root is applied at full scale and the shift is one
     // rounded division at the end.
     let mut acc: i32 = 65536;
-    let mut root: i32 = pw_sqrt(32768);
+    let mut root: i32 = po_sqrt(32768);
     let mut bit: i32 = 32768;
     let mut i: i32 = 0;
     while i < 16 {
         if ((frac / bit) % 2) >= 1 {
-            acc = pw_mul(acc, root);
+            acc = po_mul(acc, root);
         }
         // The next root of two is the root of this one:
         // 2^(-1/2), 2^(-1/4), 2^(-1/8) ...
-        root = pw_sqrt(root);
+        root = po_sqrt(root);
         bit = bit / 2;
         i += 1;
     }
-    let shift: i32 = pw_shift(down);
+    let shift: i32 = po_shift(down);
     return (acc + (shift / 2)) / shift;
 }
-pub fn pw_pow(base: i32, exponent: i32) -> i32 {
+pub fn po_pow(base: i32, exponent: i32) -> i32 {
     // `base` to the power of `exponent`, both fractions of one and
     // the base at most one -- which is what §3.4.2 asks for, and
     // is the range where a logarithm and an exponential are one
@@ -144,11 +144,11 @@ pub fn pw_pow(base: i32, exponent: i32) -> i32 {
     if exponent <= 0 {
         return 65536;
     }
-    let scaled: i64 = ((pw_log2(base) as i64) * (exponent as i64)) / (65536 as i64);
+    let scaled: i64 = ((po_log2(base) as i64) * (exponent as i64)) / (65536 as i64);
     if scaled < (-2000000 as i64) {
         return 0;
     }
-    return pw_exp2(scaled as i32);
+    return po_exp2(scaled as i32);
 }
 pub fn probe() -> i32 {
     // Through the identity gate. Every step here is chosen to
@@ -160,8 +160,8 @@ pub fn probe() -> i32 {
     // A logarithm and a root of every fraction of one, from
     // nearly nothing to nearly one.
     while v < 65536 {
-        acc = (acc * 31) + (pw_log2(v) + 1);
-        acc = (acc * 31) + (pw_sqrt(v) + 1);
+        acc = (acc * 31) + (po_log2(v) + 1);
+        acc = (acc * 31) + (po_sqrt(v) + 1);
         v += 331;
     }
     // And an exponential of every logarithm one turn either
@@ -169,7 +169,7 @@ pub fn probe() -> i32 {
     // roots meet.
     let mut e: i32 = -1310720;
     while e <= 65536 {
-        acc = (acc * 31) + (pw_exp2(e) + 1);
+        acc = (acc * 31) + (po_exp2(e) + 1);
         e += 2731;
     }
     // And the power itself over a grid of bases and exponents,
@@ -178,12 +178,12 @@ pub fn probe() -> i32 {
     while b < 65536 {
         let mut x: i32 = 0;
         while x <= 393216 {
-            acc = (acc * 31) + (pw_pow(b, x) + 1);
+            acc = (acc * 31) + (po_pow(b, x) + 1);
             x += 9973;
         }
         b += 2311;
     }
-    acc = (acc * 31) + (pw_one() + 1);
-    acc = (acc * 31) + (pw_mul(40961, 21847) + 1);
+    acc = (acc * 31) + (po_one() + 1);
+    acc = (acc * 31) + (po_mul(40961, 21847) + 1);
     return acc;
 }
