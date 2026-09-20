@@ -206,6 +206,8 @@
          :task (apply shell "kin/scripts/roles" (concat *command-line-args* ["" ""]))}
   mathfn {:doc "CSS's math functions, css-values-4 10.4 and 10.5"
           :task (apply shell "kin/scripts/mathfn" (concat *command-line-args* ["" ""]))}
+  doctype {:doc "Which mode a dead DTD chooses, HTML tree construction"
+           :task (apply shell "kin/scripts/doctype" (concat *command-line-args* ["" ""]))}
 
   border {:doc "A border's four bands, css-backgrounds-3 3 and 4.4"
           :task (apply shell "kin/scripts/border" (concat *command-line-args* ["" ""]))}
