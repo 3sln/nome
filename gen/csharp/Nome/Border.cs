@@ -79,6 +79,107 @@ public static class Border {
         nome.Port.CellsPush(@out, yb);
         return 0;
     }
+    public static int BdTurn(nome.Port.Cells @out, int x, int y, int rx, int ry, int across, int down, int which) {
+        // Where one corner's transition region is and where inside it
+        // the two borders change over: six numbers, the region as a
+        // rectangle and then the point. `x` and `y` are the corner's
+        // own OUTER corner, `rx` and `ry` its used radii, `across` the
+        // width of the left or right border meeting here and `down`
+        // that of the top or bottom one.
+        // 
+        // §4.4 DECIDES THREE THINGS AND LEAVES THE FOURTH OPEN:
+        // 
+        //   Color and style transitions must be contained within the
+        //   segment of the border that intersects the smallest
+        //   rectangle that contains both border radii as well as the
+        //   center of the inner curve (which may be a point
+        //   representing the corner of the padding edge, if the border
+        //   radii are smaller than the border width).
+        //   If one of these borders is zero-width, then the other
+        //   border takes up the entire transitional area. Otherwise,
+        //   the center of color and style transitions between
+        //   adjoining borders is a point along the curve that is a
+        //   continuous monotonic function of the ratio of the border
+        //   widths. However it is not defined what these transitions
+        //   look like or what function maps from this ratio to a point
+        //   on the curve.
+        // 
+        // THE REGION IS TWO MAXIMA AND NOT FOUR CASES. The rectangle
+        // spanning the two radii runs `rx` by `ry` from the outer
+        // corner; the centre of the inner curve is the same point as
+        // the outer curve's centre, which is that rectangle's far
+        // corner, UNLESS a radius is no larger than the width beside
+        // it -- then the inner curve is not a curve at all but the
+        // padding edge's own corner, which is `across` by `down` out
+        // and can fall outside. Taking each side's maximum covers both
+        // at once, because a radius larger than its width is its own
+        // maximum, and that is the specification's case D.
+        // 
+        // AND THE POINT IS NOME'S TO CHOOSE, which the last sentence
+        // above says outright. The angle is the quarter turn shared
+        // between the two widths, measured from the end of the arc
+        // that lies on the left or right edge: so a left border twice
+        // the thickness of the top one takes two thirds of the corner.
+        // That is continuous and monotonic in the ratio, which is what
+        // is asked for, AND IT GIVES THE ZERO-WIDTH SENTENCE FOR
+        // NOTHING -- at a width of nothing the angle is an end of the
+        // arc and the other border has all of it, with no case for it.
+        // 
+        // AND A CORNER WITH NO RADII IS ITS OWN OUTER CORNER, which is
+        // where `bd-side`'s straight transition starts, so the round
+        // corner and the square one meet rather than merely agreeing.
+        // 
+        // TWO BORDERS OF NOTHING HAVE NO TRANSITION TO PLACE. There is
+        // no ratio between two nothings, and nothing is being painted
+        // on either side; the answer given is the arc's start.
+        nome.Port.CellsDrop(@out, 0);
+        int w = Lu.LuMax(rx, across);
+        int h = Lu.LuMax(ry, down);
+        int total = Lu.LuAdd(across, down);
+        int turn = 0;
+        if (total > 0) {
+            turn = (int) ((((long) Trig.TgQuarter()) * ((long) across)) / ((long) total));
+        }
+        int dx = Lu.LuScale(rx, Trig.TgCos(turn), 65536);
+        int dy = Lu.LuScale(ry, Trig.TgSin(turn), 65536);
+        // The centre of the corner's ellipse is `rx` and `ry` in
+        // from the outer corner, and the point is that centre less
+        // the two parts, measured back towards the outer corner.
+        if (which == 0) {
+            nome.Port.CellsPush(@out, x);
+            nome.Port.CellsPush(@out, y);
+            nome.Port.CellsPush(@out, w);
+            nome.Port.CellsPush(@out, h);
+            nome.Port.CellsPush(@out, Lu.LuSub(Lu.LuAdd(x, rx), dx));
+            nome.Port.CellsPush(@out, Lu.LuSub(Lu.LuAdd(y, ry), dy));
+            return 0;
+        }
+        if (which == 1) {
+            nome.Port.CellsPush(@out, Lu.LuSub(x, w));
+            nome.Port.CellsPush(@out, y);
+            nome.Port.CellsPush(@out, w);
+            nome.Port.CellsPush(@out, h);
+            nome.Port.CellsPush(@out, Lu.LuAdd(Lu.LuSub(x, rx), dx));
+            nome.Port.CellsPush(@out, Lu.LuSub(Lu.LuAdd(y, ry), dy));
+            return 0;
+        }
+        if (which == 2) {
+            nome.Port.CellsPush(@out, Lu.LuSub(x, w));
+            nome.Port.CellsPush(@out, Lu.LuSub(y, h));
+            nome.Port.CellsPush(@out, w);
+            nome.Port.CellsPush(@out, h);
+            nome.Port.CellsPush(@out, Lu.LuAdd(Lu.LuSub(x, rx), dx));
+            nome.Port.CellsPush(@out, Lu.LuAdd(Lu.LuSub(y, ry), dy));
+            return 0;
+        }
+        nome.Port.CellsPush(@out, x);
+        nome.Port.CellsPush(@out, Lu.LuSub(y, h));
+        nome.Port.CellsPush(@out, w);
+        nome.Port.CellsPush(@out, h);
+        nome.Port.CellsPush(@out, Lu.LuSub(Lu.LuAdd(x, rx), dx));
+        nome.Port.CellsPush(@out, Lu.LuAdd(Lu.LuSub(y, ry), dy));
+        return 0;
+    }
     public static int BdNone() {
         return 0;
     }
@@ -283,6 +384,27 @@ public static class Border {
                 span += 1373;
             }
             w += 137;
+        }
+        // And §4.4's corner, over radii that are larger than the
+        // widths beside them and smaller, and over every ratio of
+        // the two widths including both of the zeros.
+        int c = 0;
+        while (c < 4) {
+            int a = 0;
+            while (a <= 3000) {
+                int d = 0;
+                while (d <= 3000) {
+                    BdTurn(@out, 4096, 2048, (c * 320) + 640, (c * 210) + 1280, a, d, c);
+                    int i = 0;
+                    while (i < 6) {
+                        acc = (acc * 31) + (nome.Port.CellsAt(@out, i) + 1);
+                        i += 1;
+                    }
+                    d += 617;
+                }
+                a += 419;
+            }
+            c += 1;
         }
         return acc;
     }

@@ -120,6 +120,74 @@ Two things are looked at and **not** recorded:
   third of the width rounds to something two of which would not fit.
 * **A carved border's two halves add up**, and the outer is never the smaller.
 
+## §4.4's corner, where it is round, and the sentence that ends it
+
+§4.4's last sentence is the one that decides what this test can be:
+
+> the center of color and style transitions between adjoining borders is a
+> point along the curve that is a continuous monotonic function of the ratio
+> of the border widths. **However it is not defined what these transitions
+> look like or what function maps from this ratio to a point on the curve.**
+
+So there is **no corpus for this at all**, and that is the specification's
+doing rather than a gap in the measuring. D375 says a corpus whose authority
+is another implementation cannot settle undefined behaviour; what Chrome puts
+there is one browser's choice, and recording it as an expectation would write
+a coin toss down as a rule. (An earlier draft of this file quoted §4.4 as
+putting the transition *"at an angle proportional to the ratio of the border
+widths"*. That phrase is nowhere in the specification — it was a paraphrase of
+the undefined part, stated as though it were the defined part.)
+
+**What §4.4 does decide is three things**, and all three are gated:
+
+* **The region.** `Color and style transitions must be contained within the
+  segment of the border that intersects the smallest rectangle that contains
+  both border radii as well as the center of the inner curve (which may be a
+  point representing the corner of the padding edge, if the border radii are
+  smaller than the border width).` The gate asks that the region hold both
+  radii and that inner centre, that it be *smallest* — no wider than the
+  larger of the two — and that the transition itself land inside it.
+* **The zero-width sentence.** `If one of these borders is zero-width, then
+  the other border takes up the entire transitional area.` This is the one
+  value §4.4 names, so it is checked exactly rather than within a tolerance.
+* **Continuous and monotonic** in the ratio of the widths: the point only ever
+  moves one way along the arc as the ratio rises, and never by more than a
+  hundredth of the arc between neighbouring ratios.
+
+### The region is two maxima and not four cases
+
+The rectangle spanning the radii runs `rx` by `ry` out from the outer corner.
+The centre of the inner curve is the *same point* as the outer curve's centre
+— which is that rectangle's far corner — **unless** a radius is no larger than
+the width beside it, in which case there is no inner curve at all: it is the
+padding edge's own corner, `across` by `down` out, and it can fall outside.
+Taking each side's maximum covers both at once, because a radius larger than
+its width is already its own maximum. That is the specification's case D, and
+it needs no branch.
+
+### The angle is nome's, and it makes the zero-width sentence free
+
+The transition sits at the quarter turn shared between the two widths,
+measured from the end of the arc on the left or right edge: a left border
+twice the thickness of the top one takes two thirds of the corner. It is
+continuous and monotonic in the ratio, which is what is asked for — and **at a
+width of nothing the angle is an end of the arc**, so the other border has all
+of it. The sentence that looks like a special case falls out of the
+arithmetic instead of being written twice.
+
+**And a corner with no radii is its own outer corner**, which is exactly where
+`bd-side`'s straight transition starts. The round corner and the square one
+meet rather than merely agreeing.
+
+### What it costs to be on the ellipse
+
+17280 transitions, each asked whether it satisfies the corner's own ellipse
+equation, worst **0.64 layout units** — a hundredth of a pixel. The first
+tolerance written here was a *proportion* of the radius and a one-pixel corner
+failed it: the sine table is interpolated and each part is rounded to the
+layout unit, so the error is a fixed size however small the corner is. A
+tolerance stated as a proportion says a small corner is worse when it is not.
+
 ## What is not here
 
 * **The colours** of `groove`, `ridge`, `inset` and `outset` — §3.2 says only
@@ -127,13 +195,9 @@ Two things are looked at and **not** recorded:
   border-color"*, with a note that colours near black or white *"may need
   different color calculations"*. The geometry is here; which two colours is a
   decision this module does not need to make until something paints.
-* **A corner with a radius**, where §4.4 puts the transition *"at the point on
-  the curve that is at an angle proportional to the ratio of the border
-  widths"* rather than on a straight line. Chrome prints that as one long
-  flattened path per band, which the corpus reader cannot take apart.
 * **The styles** — `dotted`, `dashed`, `double`, `groove`, `ridge`, `inset`,
   `outset` — which subdivide or pattern the band this module hands them. Only
   the band's shape is here.
 * **`border-collapse`**, which is `nome.tableborder`'s and already done.
 
-(D406, D407.)
+(D406, D407, D412.)
