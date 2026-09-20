@@ -1,0 +1,306 @@
+;; P5.10: css-masking-1's `clip-path`, as geometry.
+;;
+;; The specifications are vendored at `test/clip/css-masking-1.html` and
+;; `test/clip/css-shapes-1.html`. A clip is a PATH and nothing else -- in
+;; PDF it is `W n`, in SVG a `<clipPath>`, in a rasteriser a coverage mask --
+;; so what this module answers is where the shape is, and the backend draws
+;; it with whatever it draws paths with.
+;;
+;; THE SHAPES ARE NOT NEW ARITHMETIC. css-shapes-1 §3.1 writes `circle()`
+;; and `ellipse()` in terms of css-images-3's own `<radial-size>`, which is
+;; the ending shape a radial gradient already has, so `nome.gradient`'s
+;; `gd-radial` answers both and there is ONE rule for `closest-side` in the
+;; engine rather than two that must agree. `inset()`'s corners are
+;; `border-radius` values, so they are `nome.radius`'s. What is left is the
+;; reference box, the over-constrained insets, and a percentage radius.
+;;
+;; A PERCENTAGE RADIUS IS NOT A PERCENTAGE OF EITHER SIDE. css-shapes-1
+;; calls it the DIRECTION-AGNOSTIC SIZE: `the length of the diagonal of the
+;; box, divided by sqrt(2)`, `a method of averaging the width and height of
+;; a box used by SVG in some cases, when a percentage of a box's size is
+;; desired but the context doesn't specifically favor the width or the
+;; height`. For a square box it is the side, which is what makes it the
+;; right average rather than a compromise.
+(ns nome.clip
+  (:require [nome.lang :refer [I32 I64 i32 i64 Cells]]
+            [nome.port :refer [cells-push cells-drop cells-at cells-len]]
+            [nome.lu :refer [lu-add lu-sub lu-min lu-max lu-hypot lu-scale
+                             round-div]]
+            [nome.gradient :refer [gd-radial gd-circle gd-ellipse
+                                   gd-explicit]]
+            [kin.lang :refer [defn return let set while if comment do
+                              + - * < > <= >= == != quot rem]]))
+
+;; ------------------------------------------- §5.1's <geometry-box>
+
+(defn ^:pub ^I32 cp-content [] (return 0))
+(defn ^:pub ^I32 cp-padding [] (return 1))
+(defn ^:pub ^I32 cp-border [] (return 2))
+(defn ^:pub ^I32 cp-margin [] (return 3))
+
+(defn ^:pub ^I32 cp-box [^:mut ^Cells out ^I32 x ^I32 y ^I32 w ^I32 h
+                         ^Cells edges ^I32 which]
+  (comment "The reference box: the rectangle a shape's lengths and")
+  (comment "percentages are measured against. `x`, `y`, `w` and `h` are")
+  (comment "the BORDER box, and `edges` is twelve numbers -- margin,")
+  (comment "border and padding, each top right bottom left -- because")
+  (comment "the four boxes are the border box grown by one and shrunk by")
+  (comment "the others.")
+  (comment "")
+  (comment "BORDER-BOX IS THE DEFAULT AND SO IS THE ONE WITH NO WORK:")
+  (comment "css-masking-1 §5.1 says `if no <geometry-box> is given,")
+  (comment "border-box is used as the reference box`.")
+  (comment "")
+  (comment "A BOX SHRUNK PAST NOTHING IS NOTHING WIDE, not a negative --")
+  (comment "a padding box inside a border thicker than the box is empty,")
+  (comment "and an empty rectangle is still somewhere.")
+  (cells-drop out 0)
+  (if (< (cells-len edges) 12)
+    (return 0))
+  (let [^:mut ^I32 top 0
+        ^:mut ^I32 right 0
+        ^:mut ^I32 bottom 0
+        ^:mut ^I32 left 0]
+    (if (== which (cp-margin))
+      (do (set top (- 0 (cells-at edges 0)))
+          (set right (- 0 (cells-at edges 1)))
+          (set bottom (- 0 (cells-at edges 2)))
+          (set left (- 0 (cells-at edges 3)))))
+    (if (== which (cp-padding))
+      (do (set top (cells-at edges 4))
+          (set right (cells-at edges 5))
+          (set bottom (cells-at edges 6))
+          (set left (cells-at edges 7))))
+    (if (== which (cp-content))
+      (do (set top (lu-add (cells-at edges 4) (cells-at edges 8)))
+          (set right (lu-add (cells-at edges 5) (cells-at edges 9)))
+          (set bottom (lu-add (cells-at edges 6) (cells-at edges 10)))
+          (set left (lu-add (cells-at edges 7) (cells-at edges 11)))))
+    (cells-push out (lu-add x left))
+    (cells-push out (lu-add y top))
+    (cells-push out (lu-max 0 (lu-sub w (lu-add left right))))
+    (cells-push out (lu-max 0 (lu-sub h (lu-add top bottom)))))
+  (return 0))
+
+;; --------------------------------------------- §3.1's inset() rectangle
+
+(defn ^I32 cp-shrink [^:mut ^Cells out ^I32 size ^I32 near ^I32 far]
+  (comment "Two insets in one dimension, reduced if they overlap.")
+  (comment "css-shapes-1: `A pair of insets in either dimension that add")
+  (comment "up to more than the used dimension (such as left and right")
+  (comment "insets of 75% apiece) use the CSS Backgrounds 3 §4.5")
+  (comment "Overlapping Curves rules to proportionally reduce the inset")
+  (comment "effect to 100%`.")
+  (comment "")
+  (comment "WHICH ALWAYS LEAVES NOTHING. §4.5's rule scales both by the")
+  (comment "same factor until they fit exactly, and two insets that fit")
+  (comment "exactly meet -- so an over-constrained inset is an EMPTY")
+  (comment "rectangle, every time, and not merely a smaller one. The")
+  (comment "specification's own example, `inset(75% 0 50% 0)` becoming")
+  (comment "`inset(60% 0 40% 0)`, is a rectangle of no height. Chrome")
+  (comment "paints nothing for those, which is why the corpus has none.")
+  (comment "")
+  (comment "AND THE TWO BRANCHES MEET AT THE EDGE. Insets summing to")
+  (comment "exactly the size are not over-constrained and take the first")
+  (comment "branch -- but the second would give the same answer, since")
+  (comment "`near * size / size` is `near` and the width is nothing")
+  (comment "either way. A mutation turning the `<=` below into a `<`")
+  (comment "survives for that reason and not for want of a test: the")
+  (comment "rule is continuous there, which is what makes the boundary a")
+  (comment "boundary rather than a step.")
+  (cells-drop out 0)
+  (let [^I32 sum (lu-add near far)]
+    (if (<= sum size)
+      (do (cells-push out near)
+          (cells-push out (lu-sub size (lu-add near far)))
+          (return 0)))
+    (if (<= sum 0)
+      (do (cells-push out 0)
+          (cells-push out size)
+          (return 0)))
+    (cells-push out (i32 (quot (* (i64 near) (i64 size)) (i64 sum))))
+    (cells-push out 0))
+  (return 0))
+
+(defn ^:pub ^I32 cp-inset [^:mut ^Cells out ^:mut ^Cells work ^I32 x ^I32 y
+                           ^I32 w ^I32 h ^I32 top ^I32 right ^I32 bottom
+                           ^I32 left]
+  (comment "§3.1: `The four <length-percentage>s define the position of")
+  (comment "the top, right, bottom, and left edges of a rectangle,")
+  (comment "respectively, as insets from the corresponding edges of the")
+  (comment "reference box`. Four numbers out: x, y, width, height.")
+  (comment "")
+  (comment "THE ONE-, TWO- AND THREE-VALUE FORMS ARE NOT HERE, because")
+  (comment "§3.1 says they `default in the same way as the margin")
+  (comment "shorthand` -- which is `nome.shorthand`'s rule and is")
+  (comment "already written once.")
+  (cells-drop out 0)
+  (cp-shrink work w left right)
+  (let [^I32 ix (cells-at work 0)
+        ^I32 iw (cells-at work 1)]
+    (cp-shrink work h top bottom)
+    (cells-push out (lu-add x ix))
+    (cells-push out (lu-add y (cells-at work 0)))
+    (cells-push out iw)
+    (cells-push out (cells-at work 1)))
+  (return 0))
+
+;; ------------------------------------- §3.1's circle() and ellipse()
+
+(defn ^:pub ^I32 cp-agnostic [^I32 w ^I32 h]
+  (comment "css-shapes-1's DIRECTION-AGNOSTIC SIZE: `the length of the")
+  (comment "diagonal of the box, divided by sqrt(2)` -- what a")
+  (comment "percentage of a circle's radius is a percentage OF.")
+  (comment "")
+  (comment "NOT THE WIDTH, NOT THE HEIGHT, AND NOT THEIR MEAN. The")
+  (comment "specification calls it `a method of averaging the width and")
+  (comment "height of a box used by SVG in some cases, when a percentage")
+  (comment "of a box's size is desired but the context doesn't")
+  (comment "specifically favor the width or the height`, and for a")
+  (comment "square box it comes out as the side itself -- which is what")
+  (comment "makes it the right average and not a compromise between two")
+  (comment "wrong answers.")
+  (comment "")
+  (comment "sqrt(2) IS 92682 IN 65536THS, and dividing by it is")
+  (comment "multiplying by 46341/65536 -- the same constant the other")
+  (comment "way up, and one rounded division rather than two.")
+  (return (lu-scale (lu-hypot w h) 46341 65536)))
+
+(defn ^:pub ^I32 cp-circle [^:mut ^Cells out ^I32 x ^I32 y ^I32 w ^I32 h
+                            ^I32 size ^I32 r ^I32 cx ^I32 cy]
+  (comment "§3.1's `circle()`: a centre and one radius. `size` is one of")
+  (comment "`nome.gradient`'s <radial-size> codes and `r` is the radius")
+  (comment "for `gd-explicit`, already resolved against `cp-agnostic` if")
+  (comment "it was a percentage.")
+  (comment "")
+  (comment "THE KEYWORDS ARE THE GRADIENT'S, not a second implementation")
+  (comment "of the same two words: §3.1 defines these radii by pointing")
+  (comment "at css-images-3's <radial-size>, so `closest-side` has one")
+  (comment "meaning in this engine and one place it is computed.")
+  (comment "")
+  (comment "THREE NUMBERS OUT -- the centre and the radius -- because a")
+  (comment "circle is not an ellipse with two equal radii to a caller")
+  (comment "that has to choose how to draw it.")
+  (cells-drop out 0)
+  (gd-radial out w h cx cy (gd-circle) size r r)
+  (let [^I32 rx (cells-at out 2)]
+    (cells-drop out 0)
+    (cells-push out (lu-add x cx))
+    (cells-push out (lu-add y cy))
+    (cells-push out rx))
+  (return 0))
+
+(defn ^:pub ^I32 cp-ellipse [^:mut ^Cells out ^I32 x ^I32 y ^I32 w ^I32 h
+                             ^I32 size ^I32 rx ^I32 ry ^I32 cx ^I32 cy]
+  (comment "§3.1's `ellipse()`: a centre and two radii, the keywords")
+  (comment "again the gradient's. A percentage radius here IS a")
+  (comment "percentage of its own axis -- the width for the first and")
+  (comment "the height for the second -- and only `circle()` needs the")
+  (comment "direction-agnostic size, because only `circle()` has one")
+  (comment "radius for two directions.")
+  (cells-drop out 0)
+  (gd-radial out w h cx cy (gd-ellipse) size rx ry)
+  (let [^I32 ax (cells-at out 2)
+        ^I32 ay (cells-at out 3)]
+    (cells-drop out 0)
+    (cells-push out (lu-add x cx))
+    (cells-push out (lu-add y cy))
+    (cells-push out ax)
+    (cells-push out ay))
+  (return 0))
+
+;; ------------------------------------------------ §3.1's polygon()
+
+(defn ^:pub ^I32 cp-nonzero [] (return 0))
+(defn ^:pub ^I32 cp-evenodd [] (return 1))
+
+(defn ^:pub ^I32 cp-polygon [^:mut ^Cells out ^Cells pairs ^I32 x ^I32 y]
+  (comment "§3.1's `polygon()`: the vertices, offset into the page.")
+  (comment "Percentages are resolved by the caller against the reference")
+  (comment "box's own width and height -- `50%` of the width for an x")
+  (comment "and of the height for a y, with no averaging, because a")
+  (comment "polygon's two coordinates are two directions and the")
+  (comment "specification favours each.")
+  (comment "")
+  (comment "A VERTEX MAY BE OUTSIDE THE BOX and nothing clamps it: a")
+  (comment "clip is an intersection, so a polygon reaching past its own")
+  (comment "element simply does not cut there.")
+  (comment "")
+  (comment "THE FILL RULE TRAVELS WITH THE POINTS AND NOT HERE. It")
+  (comment "changes what INSIDE means, not where the vertices are, and")
+  (comment "a module that answered geometry would be answering two")
+  (comment "questions with one array.")
+  (cells-drop out 0)
+  (let [^I32 n (cells-len pairs)]
+    (let [^:mut ^I32 i 0]
+      (while (< (+ i 1) n)
+        (do (cells-push out (lu-add x (cells-at pairs i)))
+            (cells-push out (lu-add y (cells-at pairs (+ i 1))))
+            (set i (+ i 2))))))
+  (return 0))
+
+(defn ^:pub ^I32 probe [^:mut ^Cells out ^:mut ^Cells work
+                        ^:mut ^Cells edges]
+  (comment "Through the identity gate: every geometry box on a frame")
+  (comment "whose twelve edges are all different, insets that fit and")
+  (comment "insets that do not, and every <radial-size> about centres")
+  (comment "inside the box and outside it.")
+  (cells-drop edges 0)
+  (let [^:mut ^I32 e 0]
+    (while (< e 12)
+      (do (cells-push edges (+ (* e 37) 64))
+          (set e (+ e 1)))))
+  (let [^:mut ^I32 acc 8831
+        ^:mut ^I32 b 0]
+    (while (< b 4)
+      (do (cp-box out 4096 2048 12864 7872 edges b)
+          (let [^:mut ^I32 i 0]
+            (while (< i 4)
+              (do (set acc (+ (* acc 31) (+ (cells-at out i) 1)))
+                  (set i (+ i 1)))))
+          (set b (+ b 1))))
+    (comment "Insets from every side, through the point where the two")
+    (comment "meet and out the far side of it.")
+    (let [^:mut ^I32 t -2000]
+      (while (<= t 9000)
+        (do (cp-inset out work 4096 2048 12864 7872
+                      t (+ t 613) (- 8000 t) (* t 2))
+            (let [^:mut ^I32 j 0]
+              (while (< j 4)
+                (do (set acc (+ (* acc 31) (+ (cells-at out j) 1)))
+                    (set j (+ j 1)))))
+            (set t (+ t 419)))))
+    (comment "And the shapes, over centres that walk out of the box.")
+    (let [^:mut ^I32 c -4000]
+      (while (<= c 16000)
+        (do (let [^:mut ^I32 s 0]
+              (while (< s 5)
+                (do (cp-circle out 4096 2048 12864 7872 s (+ c 700) c
+                               (quot c 2))
+                    (set acc (+ (* acc 31) (+ (cells-at out 0) 1)))
+                    (set acc (+ (* acc 31) (+ (cells-at out 1) 1)))
+                    (set acc (+ (* acc 31) (+ (cells-at out 2) 1)))
+                    (cp-ellipse out 4096 2048 12864 7872 s (+ c 900)
+                                (- 5000 c) c (quot c 3))
+                    (let [^:mut ^I32 k 0]
+                      (while (< k 4)
+                        (do (set acc (+ (* acc 31) (+ (cells-at out k) 1)))
+                            (set k (+ k 1)))))
+                    (set s (+ s 1)))))
+            (set acc (+ (* acc 31) (+ (cp-agnostic c (- 9000 c)) 1)))
+            (set c (+ c 613)))))
+    (comment "And a polygon, whose vertices are the same walk.")
+    (cells-drop work 0)
+    (let [^:mut ^I32 p -3000]
+      (while (<= p 3000)
+        (do (cells-push work p)
+            (cells-push work (- 0 (* p 2)))
+            (set p (+ p 311)))))
+    (cp-polygon out work 4096 2048)
+    (let [^:mut ^I32 q 0]
+      (while (< q (cells-len out))
+        (do (set acc (+ (* acc 31) (+ (cells-at out q) 1)))
+            (set q (+ q 1)))))
+    (set acc (+ (* acc 31) (+ (cp-nonzero) 1)))
+    (set acc (+ (* acc 31) (+ (cp-evenodd) 1)))
+    (return acc)))
