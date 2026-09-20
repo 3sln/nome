@@ -1,0 +1,340 @@
+;; P5.10: filter-effects-1's colour filters, as matrices.
+;;
+;; The specification is vendored at `test/clip/filter-effects-1.html`. §13.1
+;; gives each CSS filter function its `filter primitive representation` -- an
+;; feColorMatrix or an feComponentTransfer -- and all but two of them come
+;; out as ONE AFFINE MAP OF A COLOUR: four rows of five, the fifth column an
+;; offset.
+;;
+;;   R' = a00 R + a01 G + a02 B + a03 A + a04
+;;
+;; `blur()` and `drop-shadow()` are the two that are not, and they are not
+;; here: a blur is `nome.blur`'s Gaussian and a drop shadow is that over
+;; `nome.shadow`'s shape. Everything else is this one shape of arithmetic,
+;; which is why they share a module rather than getting eight.
+;;
+;; IN sRGB AND NOT IN LINEAR LIGHT. filter-effects-1 makes CSS filter
+;; functions operate on non-linear sRGB -- `color-interpolation-filters` is
+;; `sRGB` for the shorthands -- and the corpus confirms it to the unit:
+;; `grayscale(0.5)` of rgb(200, 80, 40) is rgb(151, 91, 71), which is the
+;; matrix applied to the bytes themselves. An engine that linearised first
+;; would be wrong by twenty in every channel.
+;;
+;; AT 65536, like every other fraction here, and a channel is a fraction of
+;; one rather than a byte -- so nothing in this module knows what depth the
+;; image it will be applied to has.
+(ns nome.filter
+  (:require [nome.lang :refer [I32 I64 i32 i64 Cells]]
+            [nome.port :refer [cells-push cells-drop cells-at cells-len]]
+            [nome.trig :refer [tg-sin tg-cos]]
+            [kin.lang :refer [defn return let set while if comment do
+                              + - * < > <= >= == != quot rem]]))
+
+(defn ^:pub ^I32 fl-one []
+  (comment "A channel at its full value, and the scale every cell of a")
+  (comment "matrix is written at.")
+  (return 65536))
+
+(defn ^:pub ^I32 fl-cells [] (return 20))
+
+(defn ^I32 fl-round [^I64 v]
+  (comment "A product brought down by 65536, half away from zero -- the")
+  (comment "same rounding `nome.transform` and `nome.lu` use, because a")
+  (comment "colour that leaned one way for dark pixels and the other for")
+  (comment "bright ones would band.")
+  (if (< v (i64 0))
+    (return (i32 (- (i64 0) (quot (+ (- (i64 0) v) (i64 32768))
+                                  (i64 65536))))))
+  (return (i32 (quot (+ v (i64 32768)) (i64 65536)))))
+
+(defn ^I32 fl-push20 [^:mut ^Cells out
+                      ^I32 a ^I32 b ^I32 c ^I32 d ^I32 e
+                      ^I32 f ^I32 g ^I32 h ^I32 i ^I32 j
+                      ^I32 k ^I32 l ^I32 m ^I32 n ^I32 o
+                      ^I32 p ^I32 q ^I32 r ^I32 s ^I32 t]
+  (cells-drop out 0)
+  (cells-push out a) (cells-push out b) (cells-push out c)
+  (cells-push out d) (cells-push out e)
+  (cells-push out f) (cells-push out g) (cells-push out h)
+  (cells-push out i) (cells-push out j)
+  (cells-push out k) (cells-push out l) (cells-push out m)
+  (cells-push out n) (cells-push out o)
+  (cells-push out p) (cells-push out q) (cells-push out r)
+  (cells-push out s) (cells-push out t)
+  (return 0))
+
+(defn ^:pub ^I32 fl-identity [^:mut ^Cells out]
+  (return (fl-push20 out 65536 0 0 0 0
+                     0 65536 0 0 0
+                     0 0 65536 0 0
+                     0 0 0 65536 0)))
+
+;; ------------------------------------------- §13.1's luminance weights
+;;
+;; THE SPECIFICATION GIVES TWO SETS AND THEY DISAGREE. §13.1.1 writes
+;; `grayscale` with 0.2126, 0.7152 and 0.0722; §8's `feColorMatrix
+;; type="saturate"`, which §13.1.3 says `saturate` IS, writes 0.213, 0.715
+;; and 0.072 -- and a note in the same document says `the precision of the
+;; luminance coefficients increased in comparison to previous specification
+;; texts`, which is the first pair being the newer.
+;;
+;; THE CORPUS CANNOT SETTLE IT. The two differ by six hundredths of a byte
+;; at their worst, and eight bits cannot hold the difference: every colour
+;; in `test/filter/colours.txt` gives the same answer either way, and
+;; `grayscale(1)` and `saturate(0)` agree in the file exactly as they agree
+;; here. D375 says a corpus whose authority is another implementation cannot
+;; settle what it cannot see, so the more precise pair is used for both --
+;; which also makes the two functions the same function at their ends, which
+;; is what a reader would expect them to be.
+(defn ^:pub ^I32 fl-lr [] (return 13933))
+(defn ^:pub ^I32 fl-lg [] (return 46871))
+(defn ^:pub ^I32 fl-lb [] (return 4732))
+
+(defn ^:pub ^I32 fl-saturate [^:mut ^Cells out ^I32 s]
+  (comment "§13.1.3: `<feColorMatrix type=\"saturate\" values=\"[amount]\"`,")
+  (comment "whose matrix §8 writes out. A value of one is the identity, a")
+  (comment "value of nothing is fully desaturated, and `values outside")
+  (comment "the 0..1 range under- or oversaturates` -- so nothing is")
+  (comment "clamped here and a caller may ask for three.")
+  (let [^I32 lr (fl-lr)
+        ^I32 lg (fl-lg)
+        ^I32 lb (fl-lb)]
+    (return (fl-push20 out
+                       (+ lr (fl-round (* (i64 (- 65536 lr)) (i64 s))))
+                       (- lg (fl-round (* (i64 lg) (i64 s))))
+                       (- lb (fl-round (* (i64 lb) (i64 s))))
+                       0 0
+                       (- lr (fl-round (* (i64 lr) (i64 s))))
+                       (+ lg (fl-round (* (i64 (- 65536 lg)) (i64 s))))
+                       (- lb (fl-round (* (i64 lb) (i64 s))))
+                       0 0
+                       (- lr (fl-round (* (i64 lr) (i64 s))))
+                       (- lg (fl-round (* (i64 lg) (i64 s))))
+                       (+ lb (fl-round (* (i64 (- 65536 lb)) (i64 s))))
+                       0 0
+                       0 0 0 65536 0))))
+
+(defn ^:pub ^I32 fl-grayscale [^:mut ^Cells out ^I32 amount]
+  (comment "§13.1.1. Written there as its own matrix, and that matrix is")
+  (comment "`saturate` of `1 - amount` term for term -- so it is called")
+  (comment "rather than copied. `Values of amount over 100% are allowed")
+  (comment "but UAs must clamp the values to 1`, which is why this one")
+  (comment "clamps and `saturate` does not.")
+  (let [^:mut ^I32 a amount]
+    (if (> a 65536)
+      (set a 65536))
+    (if (< a 0)
+      (set a 0))
+    (return (fl-saturate out (- 65536 a)))))
+
+(defn ^:pub ^I32 fl-sepia [^:mut ^Cells out ^I32 amount]
+  (comment "§13.1.2, whose nine constants are its own and appear nowhere")
+  (comment "else. At 65536: 0.393 is 25756, 0.769 is 50397, 0.189 is")
+  (comment "12386, 0.349 is 22872, 0.686 is 44958, 0.168 is 11010, 0.272")
+  (comment "is 17826, 0.534 is 35001 and 0.131 is 8585.")
+  (let [^:mut ^I32 a amount]
+    (if (> a 65536)
+      (set a 65536))
+    (if (< a 0)
+      (set a 0))
+    (return (fl-push20 out
+                       (+ 25756 (fl-round (* (i64 (- 65536 25756))
+                                             (i64 (- 65536 a)))))
+                       (- 50397 (fl-round (* (i64 50397) (i64 (- 65536 a)))))
+                       (- 12386 (fl-round (* (i64 12386) (i64 (- 65536 a)))))
+                       0 0
+                       (- 22872 (fl-round (* (i64 22872) (i64 (- 65536 a)))))
+                       (+ 44958 (fl-round (* (i64 (- 65536 44958))
+                                             (i64 (- 65536 a)))))
+                       (- 11010 (fl-round (* (i64 11010) (i64 (- 65536 a)))))
+                       0 0
+                       (- 17826 (fl-round (* (i64 17826) (i64 (- 65536 a)))))
+                       (- 35001 (fl-round (* (i64 35001) (i64 (- 65536 a)))))
+                       (+ 8585 (fl-round (* (i64 (- 65536 8585))
+                                            (i64 (- 65536 a)))))
+                       0 0
+                       0 0 0 65536 0))))
+
+(defn ^:pub ^I32 fl-hue-rotate [^:mut ^Cells out ^I32 angle]
+  (comment "§13.1.4: `<feColorMatrix type=\"hueRotate\" values=\"[angle]\"`.")
+  (comment "§8 writes the matrix as a constant part plus a cosine part")
+  (comment "plus a sine part, and that is how it is built here -- the")
+  (comment "three tables are the specification's own numbers at 65536.")
+  (comment "")
+  (comment "`Implementations must not normalize this value in order to")
+  (comment "allow animations beyond 360deg`, and nothing here does: the")
+  (comment "angle goes to `nome.trig`, which wraps a whole turn itself")
+  (comment "and gives the same answer for 390 degrees as for 30.")
+  (let [^I32 c (tg-cos angle)
+        ^I32 s (tg-sin angle)]
+    (return (fl-push20 out
+                       (+ 13959 (+ (fl-round (* (i64 51577) (i64 c)))
+                                   (fl-round (* (i64 -13959) (i64 s)))))
+                       (+ 46858 (+ (fl-round (* (i64 -46858) (i64 c)))
+                                   (fl-round (* (i64 -46858) (i64 s)))))
+                       (+ 4719 (+ (fl-round (* (i64 -4719) (i64 c)))
+                                  (fl-round (* (i64 60817) (i64 s)))))
+                       0 0
+                       (+ 13959 (+ (fl-round (* (i64 -13959) (i64 c)))
+                                   (fl-round (* (i64 9372) (i64 s)))))
+                       (+ 46858 (+ (fl-round (* (i64 18677) (i64 c)))
+                                   (fl-round (* (i64 9175) (i64 s)))))
+                       (+ 4719 (+ (fl-round (* (i64 -4719) (i64 c)))
+                                  (fl-round (* (i64 -18546) (i64 s)))))
+                       0 0
+                       (+ 13959 (+ (fl-round (* (i64 -13959) (i64 c)))
+                                   (fl-round (* (i64 -51577) (i64 s)))))
+                       (+ 46858 (+ (fl-round (* (i64 -46858) (i64 c)))
+                                   (fl-round (* (i64 46858) (i64 s)))))
+                       (+ 4719 (+ (fl-round (* (i64 60817) (i64 c)))
+                                  (fl-round (* (i64 4719) (i64 s)))))
+                       0 0
+                       0 0 0 65536 0))))
+
+(defn ^:pub ^I32 fl-invert [^:mut ^Cells out ^I32 amount]
+  (comment "§13.1.5: a two-entry table, `[amount] (1 - [amount])`, which")
+  (comment "for a table of two is `v0 + C (v1 - v0)` -- so the slope is")
+  (comment "`1 - 2 amount` and the offset is `amount`. At nothing it is")
+  (comment "the identity and at one it is a full inversion, and half way")
+  (comment "the slope is zero: every channel comes out at a half, which")
+  (comment "is the flat grey the specification's wording implies and")
+  (comment "which the corpus confirms.")
+  (let [^:mut ^I32 a amount]
+    (if (> a 65536)
+      (set a 65536))
+    (if (< a 0)
+      (set a 0))
+    (let [^I32 slope (- 65536 (* 2 a))]
+      (return (fl-push20 out slope 0 0 0 a
+                         0 slope 0 0 a
+                         0 0 slope 0 a
+                         0 0 0 65536 0)))))
+
+(defn ^:pub ^I32 fl-brightness [^:mut ^Cells out ^I32 amount]
+  (comment "§13.1.7: `<feFuncR type=\"linear\" slope=\"[amount]\"`, and")
+  (comment "nothing else -- no offset, no clamp of the argument, because")
+  (comment "`values of amount over 100% are allowed, providing brighter")
+  (comment "results`. What clamps is the RESULT, in `fl-apply`.")
+  (return (fl-push20 out amount 0 0 0 0
+                     0 amount 0 0 0
+                     0 0 amount 0 0
+                     0 0 0 65536 0)))
+
+(defn ^:pub ^I32 fl-contrast [^:mut ^Cells out ^I32 amount]
+  (comment "§13.1.8: `slope=\"[amount]\" intercept=\"-(0.5 * [amount]) +")
+  (comment "0.5\"` -- a line through the half-way grey, which is what")
+  (comment "makes `contrast(0)` a flat grey rather than black.")
+  (let [^I32 off (- 32768 (fl-round (* (i64 amount) (i64 32768))))]
+    (return (fl-push20 out amount 0 0 0 off
+                       0 amount 0 0 off
+                       0 0 amount 0 off
+                       0 0 0 65536 0))))
+
+(defn ^:pub ^I32 fl-opacity [^:mut ^Cells out ^I32 amount]
+  (comment "§13.1.6: `<feFuncA type=\"table\" tableValues=\"0 [amount]\"`,")
+  (comment "which for a table of two is `0 + A (amount - 0)` -- the")
+  (comment "alpha multiplied and the three colours untouched.")
+  (let [^:mut ^I32 a amount]
+    (if (> a 65536)
+      (set a 65536))
+    (if (< a 0)
+      (set a 0))
+    (return (fl-push20 out 65536 0 0 0 0
+                       0 65536 0 0 0
+                       0 0 65536 0 0
+                       0 0 0 a 0))))
+
+(defn ^I32 fl-clamp [^I32 v]
+  (if (< v 0)
+    (return 0))
+  (if (> v 65536)
+    (return 65536))
+  (return v))
+
+(defn ^:pub ^I32 fl-apply [^:mut ^Cells out ^Cells m ^I32 r ^I32 g ^I32 b
+                           ^I32 a]
+  (comment "One filter applied to one colour, the four channels as")
+  (comment "fractions at `fl-one`. Four numbers out.")
+  (comment "")
+  (comment "CLAMPED AT THE END OF EVERY FILTER AND NOT ONLY AT THE END OF")
+  (comment "A LIST. Each CSS filter function is its own filter primitive,")
+  (comment "and a primitive's result is a colour -- so `brightness(2)")
+  (comment "brightness(0.5)` is NOT the identity on anything bright")
+  (comment "enough to have clipped in between. THAT IS ALSO WHY THERE IS")
+  (comment "NO `fl-then` HERE: multiplying two matrices would compose")
+  (comment "them without the clamp between, which is a different answer")
+  (comment "and a tempting one.")
+  (cells-drop out 0)
+  (if (< (cells-len m) 20)
+    (return 0))
+  (let [^:mut ^I32 row 0]
+    (while (< row 4)
+      (do (let [^I64 v (+ (+ (+ (* (i64 (cells-at m (* row 5))) (i64 r))
+                                (* (i64 (cells-at m (+ (* row 5) 1)))
+                                   (i64 g)))
+                             (+ (* (i64 (cells-at m (+ (* row 5) 2)))
+                                   (i64 b))
+                                (* (i64 (cells-at m (+ (* row 5) 3)))
+                                   (i64 a))))
+                          (* (i64 (cells-at m (+ (* row 5) 4)))
+                             (i64 65536)))]
+            (cells-push out (fl-clamp (fl-round v))))
+          (set row (+ row 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 probe [^:mut ^Cells out ^:mut ^Cells got]
+  (comment "Through the identity gate: every filter over amounts that")
+  (comment "run past both ends of their range, applied to colours that")
+  (comment "include both ends of theirs -- so the clamps are reached")
+  (comment "from above and below rather than merely defined.")
+  (let [^:mut ^I32 acc 6577
+        ^:mut ^I32 a -20000]
+    (while (<= a 220000)
+      (do (fl-grayscale out a)
+          (fl-sepia out a)
+          (fl-saturate out a)
+          (fl-invert out a)
+          (fl-brightness out a)
+          (fl-contrast out a)
+          (fl-opacity out a)
+          (let [^:mut ^I32 i 0]
+            (while (< i 20)
+              (do (set acc (+ (* acc 31) (+ (cells-at out i) 1)))
+                  (set i (+ i 1)))))
+          (comment "And each matrix applied, which is where the clamp is.")
+          (fl-saturate out a)
+          (let [^:mut ^I32 c -8000]
+            (while (<= c 73000)
+              (do (fl-apply got out c (- 65536 c) (quot c 2) 65536)
+                  (let [^:mut ^I32 j 0]
+                    (while (< j 4)
+                      (do (set acc (+ (* acc 31) (+ (cells-at got j) 1)))
+                          (set j (+ j 1)))))
+                  (set c (+ c 9973)))))
+          (set a (+ a 6113))))
+    (comment "And the hue, a whole turn either way at a step that is not")
+    (comment "a divisor of the sine table's.")
+    (let [^:mut ^I32 t -23040]
+      (while (<= t 46080)
+        (do (fl-hue-rotate out t)
+            (let [^:mut ^I32 k 0]
+              (while (< k 20)
+                (do (set acc (+ (* acc 31) (+ (cells-at out k) 1)))
+                    (set k (+ k 1)))))
+            (fl-apply got out 51401 20560 10280 65536)
+            (let [^:mut ^I32 n 0]
+              (while (< n 4)
+                (do (set acc (+ (* acc 31) (+ (cells-at got n) 1)))
+                    (set n (+ n 1)))))
+            (set t (+ t 373)))))
+    (fl-identity out)
+    (let [^:mut ^I32 q 0]
+      (while (< q 20)
+        (do (set acc (+ (* acc 31) (+ (cells-at out q) 1)))
+            (set q (+ q 1)))))
+    (set acc (+ (* acc 31) (+ (fl-one) 1)))
+    (set acc (+ (* acc 31) (+ (fl-cells) 1)))
+    (set acc (+ (* acc 31) (+ (fl-lr) 1)))
+    (set acc (+ (* acc 31) (+ (fl-lg) 1)))
+    (set acc (+ (* acc 31) (+ (fl-lb) 1)))
+    (return acc)))

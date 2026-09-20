@@ -1,0 +1,31 @@
+#!/bin/sh
+# Does a filter do to a colour what a browser does?
+#
+#     kin/scripts/filter          everything
+#     kin/scripts/filter "" -v    and the first failures in detail
+#
+# A gate: it exits non-zero on any failure. The specification is
+# filter-effects-1, vendored at test/clip/filter-effects-1.html, and the
+# corpus is `test/filter/colours.txt`, written OFFLINE by
+# kin/scripts/filtercorpus.py -- SPEC §9.3 keeps Chromium out of the
+# runtime, so the file is committed and this never looks for a browser.
+
+set -e
+cd "$(dirname "$0")/../.."
+repo=$(pwd)
+
+command -v go > /dev/null || { echo "  SKIP go not on PATH"; exit 0; }
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/nome-filter.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+
+./kin/scripts/emit > /dev/null
+for m in filter trig trigtable lu cells limits; do
+  mkdir -p "$work/$m"
+  cp "gen/go/$m/$m.go" "$work/$m/"
+done
+mkdir -p "$work/port"
+cp host/go/port/port.go "$work/port/"
+printf 'module nome\n\ngo 1.21\n' > "$work/go.mod"
+cp kin/scripts/filter.go "$work/main.go"
+cd "$work" && go run . "$repo" "$1" "$2"
