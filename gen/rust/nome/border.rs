@@ -77,6 +77,157 @@ pub fn bd_side(mut out: &mut crate::port::Cells, x: i32, y: i32, w: i32, h: i32,
     crate::port::cells_push(out, yb);
     return 0;
 }
+pub fn bd_none() -> i32 {
+    return 0;
+}
+pub fn bd_hidden() -> i32 {
+    return 1;
+}
+pub fn bd_dotted() -> i32 {
+    return 2;
+}
+pub fn bd_dashed() -> i32 {
+    return 3;
+}
+pub fn bd_solid() -> i32 {
+    return 4;
+}
+pub fn bd_double() -> i32 {
+    return 5;
+}
+pub fn bd_groove() -> i32 {
+    return 6;
+}
+pub fn bd_ridge() -> i32 {
+    return 7;
+}
+pub fn bd_inset() -> i32 {
+    return 8;
+}
+pub fn bd_outset() -> i32 {
+    return 9;
+}
+pub fn bd_styles() -> i32 {
+    return 10;
+}
+pub fn bd_thirds(mut out: &mut crate::port::Cells, width: i32) -> i32 {
+    // §3.2's `double`: `two parallel solid lines with some space
+    // between them. THE THICKNESS OF THE LINES IS NOT SPECIFIED,
+    // but the SUM of the lines and the space must equal
+    // border-width.`
+    // 
+    // So the constraint is exact and the division is a decision.
+    // This takes each line as close to a third as a layout unit
+    // allows and gives the REMAINDER TO THE SPACE, which keeps the
+    // two lines equal -- a border whose two lines differed would
+    // not read as one rule applied twice. At a width of three
+    // units it is one each; below that the lines are what there is
+    // and the space is nothing.
+    // 
+    // AND TWO LINES OF A ROUNDED THIRD ALWAYS FIT. A guard against
+    // their overrunning the width was written and could not be
+    // reached: rounding a third away from zero adds at most a half
+    // a unit, so two of them are at most two thirds of the width
+    // and one more unit -- which is under the width for every
+    // width but one and two, where the third rounds to nothing and
+    // to one. The mutation pass is what said so.
+    crate::port::cells_drop(out, 0);
+    let line: i32 = round_div(width, 3);
+    crate::port::cells_push(out, line);
+    crate::port::cells_push(out, lu_sub(width, line * 2));
+    crate::port::cells_push(out, line);
+    return 0;
+}
+pub fn bd_halves(mut out: &mut crate::port::Cells, width: i32) -> i32 {
+    // `groove`, `ridge`, `inset` and `outset` are one band painted
+    // in two colours -- §3.2 says a groove `looks as if it were
+    // carved in the canvas`, `typically achieved by creating a
+    // SHADOW FROM TWO COLORS that are slightly lighter and darker`
+    // -- so the geometry is a band cut in half.
+    // 
+    // THE OUTER HALF GETS THE ODD UNIT. Which half keeps it is a
+    // decision and not a reading; the outer one is chosen because
+    // the outer edge is the one a reader's eye follows, and
+    // because it is what makes a one-unit border a single line of
+    // the outer colour rather than of the inner.
+    crate::port::cells_drop(out, 0);
+    let outer: i32 = round_div(width, 2);
+    crate::port::cells_push(out, outer);
+    crate::port::cells_push(out, lu_sub(width, outer));
+    return 0;
+}
+pub fn bd_run(mut out: &mut crate::port::Cells, length: i32, width: i32, style: i32) -> i32 {
+    // `dotted` and `dashed` along one side: how many marks there
+    // are and how long each one is.
+    // 
+    // §3.2 IS SILENT ON PURPOSE: `there is no control over the
+    // spacing of the dots and dashes, nor over the length of the
+    // dashes. Implementations are ENCOURAGED TO CHOOSE A SPACING
+    // THAT MAKES THE CORNERS SYMMETRICAL.` So this is a decision
+    // with one sentence of guidance, and the guidance is what
+    // decides it: a mark at each END of the side and the rest
+    // spread between them, which makes every corner the same
+    // whichever two sides meet there.
+    // 
+    // A DASH IS TWICE THE BORDER'S WIDTH AND A DOT IS AS WIDE AS
+    // IT IS ROUND, and the gap wanted is one width -- so the
+    // pattern repeats every three widths for a dash and every two
+    // for a dot, and the count is whatever fits nearest. Chrome
+    // chooses the same numbers, which is corroboration and not
+    // authority: the specification leaves the choice open and this
+    // one is made for the reason the sentence gives.
+    crate::port::cells_drop(out, 0);
+    if width <= 0 {
+        return 0;
+    }
+    if length <= 0 {
+        return 0;
+    }
+    let mut mark: i32 = width * 2;
+    if style == bd_dotted() {
+        mark = width;
+    }
+    if mark >= length {
+        crate::port::cells_push(out, 1);
+        crate::port::cells_push(out, length);
+        return 0;
+    }
+    let mut n: i32 = round_div(lu_add(length, width), lu_add(mark, width));
+    if n < 2 {
+        crate::port::cells_push(out, 1);
+        crate::port::cells_push(out, length);
+        return 0;
+    }
+    crate::port::cells_push(out, n);
+    crate::port::cells_push(out, mark);
+    return 0;
+}
+pub fn bd_mark(i: i32, n: i32, length: i32, mark: i32) -> i32 {
+    // Where the `i`th mark of a run begins, measured along the
+    // side from the corner it starts at.
+    // 
+    // THE POSITION IS COMPUTED AND THE GAP IS NOT, which is the
+    // whole of what a fixed-point unit costs here. What is left
+    // over after the marks rarely divides evenly between the gaps,
+    // and a single floored gap would leave the last mark SHORT OF
+    // THE CORNER -- exactly the asymmetry §3.2 asks an
+    // implementation to avoid. Placing each mark instead pins both
+    // ends and leaves the gaps differing by at most one unit,
+    // which is what a browser does too.
+    // 
+    // AND THE LAST MARK NEEDS NO CASE OF ITS OWN: scaling the room
+    // by the last index over the same number is the room itself,
+    // exactly, so the far corner is pinned by the arithmetic
+    // rather than by a branch. One was written and the mutation
+    // pass showed it changed nothing.
+    if n < 2 {
+        return 0;
+    }
+    if i <= 0 {
+        return 0;
+    }
+    return lu_scale(lu_sub(length, mark), i, n - 1);
+}
 pub fn probe(mut out: &mut crate::port::Cells) -> i32 {
     // Through the identity gate: every side of frames whose four
     // widths are all different, including ones that eat the box.
@@ -94,6 +245,42 @@ pub fn probe(mut out: &mut crate::port::Cells) -> i32 {
             s += 1;
         }
         k += 1;
+    }
+    // And §3.2's patterns, over widths that divide by three and
+    // by two and by neither, and sides that fit a whole number
+    // of marks and ones that do not.
+    let mut w: i32 = 1;
+    while w <= 2000 {
+        bd_thirds(out, w);
+        acc = (acc * 31) + (crate::port::cells_at(out, 0) + 1);
+        acc = (acc * 31) + (crate::port::cells_at(out, 1) + 1);
+        acc = (acc * 31) + (crate::port::cells_at(out, 2) + 1);
+        bd_halves(out, w);
+        acc = (acc * 31) + (crate::port::cells_at(out, 0) + 1);
+        acc = (acc * 31) + (crate::port::cells_at(out, 1) + 1);
+        // A side of nothing has no run at all, and asking
+        // for a mark of one would be reading past the end of
+        // what was pushed -- so the sweep starts at a side
+        // that exists.
+        let mut span: i32 = 64;
+        while span <= 40000 {
+            bd_run(out, span, w, bd_dashed());
+            let mut i: i32 = 0;
+            while i < 2 {
+                acc = (acc * 31) + (crate::port::cells_at(out, i) + 1);
+                i += 1;
+            }
+            acc = (acc * 31) + (bd_mark(2, crate::port::cells_at(out, 0), span, crate::port::cells_at(out, 1)) + 1);
+            bd_run(out, span, w, bd_dotted());
+            let mut j: i32 = 0;
+            while j < 2 {
+                acc = (acc * 31) + (crate::port::cells_at(out, j) + 1);
+                j += 1;
+            }
+            acc = (acc * 31) + (bd_mark(1, crate::port::cells_at(out, 0), span, crate::port::cells_at(out, 1)) + 1);
+            span += 1373;
+        }
+        w += 137;
     }
     return acc;
 }

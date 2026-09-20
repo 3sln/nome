@@ -79,6 +79,157 @@ public final class Border {
         nome.Port.cellsPush(out, yb);
         return 0;
     }
+    public static int bdNone() {
+        return 0;
+    }
+    public static int bdHidden() {
+        return 1;
+    }
+    public static int bdDotted() {
+        return 2;
+    }
+    public static int bdDashed() {
+        return 3;
+    }
+    public static int bdSolid() {
+        return 4;
+    }
+    public static int bdDouble() {
+        return 5;
+    }
+    public static int bdGroove() {
+        return 6;
+    }
+    public static int bdRidge() {
+        return 7;
+    }
+    public static int bdInset() {
+        return 8;
+    }
+    public static int bdOutset() {
+        return 9;
+    }
+    public static int bdStyles() {
+        return 10;
+    }
+    public static int bdThirds(nome.Port.Cells out, int width) {
+        // §3.2's `double`: `two parallel solid lines with some space
+        // between them. THE THICKNESS OF THE LINES IS NOT SPECIFIED,
+        // but the SUM of the lines and the space must equal
+        // border-width.`
+        // 
+        // So the constraint is exact and the division is a decision.
+        // This takes each line as close to a third as a layout unit
+        // allows and gives the REMAINDER TO THE SPACE, which keeps the
+        // two lines equal -- a border whose two lines differed would
+        // not read as one rule applied twice. At a width of three
+        // units it is one each; below that the lines are what there is
+        // and the space is nothing.
+        // 
+        // AND TWO LINES OF A ROUNDED THIRD ALWAYS FIT. A guard against
+        // their overrunning the width was written and could not be
+        // reached: rounding a third away from zero adds at most a half
+        // a unit, so two of them are at most two thirds of the width
+        // and one more unit -- which is under the width for every
+        // width but one and two, where the third rounds to nothing and
+        // to one. The mutation pass is what said so.
+        nome.Port.cellsDrop(out, 0);
+        int line = Lu.roundDiv(width, 3);
+        nome.Port.cellsPush(out, line);
+        nome.Port.cellsPush(out, Lu.luSub(width, line * 2));
+        nome.Port.cellsPush(out, line);
+        return 0;
+    }
+    public static int bdHalves(nome.Port.Cells out, int width) {
+        // `groove`, `ridge`, `inset` and `outset` are one band painted
+        // in two colours -- §3.2 says a groove `looks as if it were
+        // carved in the canvas`, `typically achieved by creating a
+        // SHADOW FROM TWO COLORS that are slightly lighter and darker`
+        // -- so the geometry is a band cut in half.
+        // 
+        // THE OUTER HALF GETS THE ODD UNIT. Which half keeps it is a
+        // decision and not a reading; the outer one is chosen because
+        // the outer edge is the one a reader's eye follows, and
+        // because it is what makes a one-unit border a single line of
+        // the outer colour rather than of the inner.
+        nome.Port.cellsDrop(out, 0);
+        int outer = Lu.roundDiv(width, 2);
+        nome.Port.cellsPush(out, outer);
+        nome.Port.cellsPush(out, Lu.luSub(width, outer));
+        return 0;
+    }
+    public static int bdRun(nome.Port.Cells out, int length, int width, int style) {
+        // `dotted` and `dashed` along one side: how many marks there
+        // are and how long each one is.
+        // 
+        // §3.2 IS SILENT ON PURPOSE: `there is no control over the
+        // spacing of the dots and dashes, nor over the length of the
+        // dashes. Implementations are ENCOURAGED TO CHOOSE A SPACING
+        // THAT MAKES THE CORNERS SYMMETRICAL.` So this is a decision
+        // with one sentence of guidance, and the guidance is what
+        // decides it: a mark at each END of the side and the rest
+        // spread between them, which makes every corner the same
+        // whichever two sides meet there.
+        // 
+        // A DASH IS TWICE THE BORDER'S WIDTH AND A DOT IS AS WIDE AS
+        // IT IS ROUND, and the gap wanted is one width -- so the
+        // pattern repeats every three widths for a dash and every two
+        // for a dot, and the count is whatever fits nearest. Chrome
+        // chooses the same numbers, which is corroboration and not
+        // authority: the specification leaves the choice open and this
+        // one is made for the reason the sentence gives.
+        nome.Port.cellsDrop(out, 0);
+        if (width <= 0) {
+            return 0;
+        }
+        if (length <= 0) {
+            return 0;
+        }
+        int mark = width * 2;
+        if (style == bdDotted()) {
+            mark = width;
+        }
+        if (mark >= length) {
+            nome.Port.cellsPush(out, 1);
+            nome.Port.cellsPush(out, length);
+            return 0;
+        }
+        int n = Lu.roundDiv(Lu.luAdd(length, width), Lu.luAdd(mark, width));
+        if (n < 2) {
+            nome.Port.cellsPush(out, 1);
+            nome.Port.cellsPush(out, length);
+            return 0;
+        }
+        nome.Port.cellsPush(out, n);
+        nome.Port.cellsPush(out, mark);
+        return 0;
+    }
+    public static int bdMark(int i, int n, int length, int mark) {
+        // Where the `i`th mark of a run begins, measured along the
+        // side from the corner it starts at.
+        // 
+        // THE POSITION IS COMPUTED AND THE GAP IS NOT, which is the
+        // whole of what a fixed-point unit costs here. What is left
+        // over after the marks rarely divides evenly between the gaps,
+        // and a single floored gap would leave the last mark SHORT OF
+        // THE CORNER -- exactly the asymmetry §3.2 asks an
+        // implementation to avoid. Placing each mark instead pins both
+        // ends and leaves the gaps differing by at most one unit,
+        // which is what a browser does too.
+        // 
+        // AND THE LAST MARK NEEDS NO CASE OF ITS OWN: scaling the room
+        // by the last index over the same number is the room itself,
+        // exactly, so the far corner is pinned by the arithmetic
+        // rather than by a branch. One was written and the mutation
+        // pass showed it changed nothing.
+        if (n < 2) {
+            return 0;
+        }
+        if (i <= 0) {
+            return 0;
+        }
+        return Lu.luScale(Lu.luSub(length, mark), i, n - 1);
+    }
     public static int probe(nome.Port.Cells out) {
         // Through the identity gate: every side of frames whose four
         // widths are all different, including ones that eat the box.
@@ -96,6 +247,42 @@ public final class Border {
                 s += 1;
             }
             k += 1;
+        }
+        // And §3.2's patterns, over widths that divide by three and
+        // by two and by neither, and sides that fit a whole number
+        // of marks and ones that do not.
+        int w = 1;
+        while (w <= 2000) {
+            bdThirds(out, w);
+            acc = (acc * 31) + (nome.Port.cellsAt(out, 0) + 1);
+            acc = (acc * 31) + (nome.Port.cellsAt(out, 1) + 1);
+            acc = (acc * 31) + (nome.Port.cellsAt(out, 2) + 1);
+            bdHalves(out, w);
+            acc = (acc * 31) + (nome.Port.cellsAt(out, 0) + 1);
+            acc = (acc * 31) + (nome.Port.cellsAt(out, 1) + 1);
+            // A side of nothing has no run at all, and asking
+            // for a mark of one would be reading past the end of
+            // what was pushed -- so the sweep starts at a side
+            // that exists.
+            int span = 64;
+            while (span <= 40000) {
+                bdRun(out, span, w, bdDashed());
+                int i = 0;
+                while (i < 2) {
+                    acc = (acc * 31) + (nome.Port.cellsAt(out, i) + 1);
+                    i += 1;
+                }
+                acc = (acc * 31) + (bdMark(2, nome.Port.cellsAt(out, 0), span, nome.Port.cellsAt(out, 1)) + 1);
+                bdRun(out, span, w, bdDotted());
+                int j = 0;
+                while (j < 2) {
+                    acc = (acc * 31) + (nome.Port.cellsAt(out, j) + 1);
+                    j += 1;
+                }
+                acc = (acc * 31) + (bdMark(1, nome.Port.cellsAt(out, 0), span, nome.Port.cellsAt(out, 1)) + 1);
+                span += 1373;
+            }
+            w += 137;
         }
         return acc;
     }

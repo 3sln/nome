@@ -141,6 +141,173 @@ func main() {
 	}
 	fmt.Printf("  %d bands against Chrome\n", bands)
 
+	// ------------------------------------------- §3.2's line patterns
+	//
+	// The corpus here is CORROBORATION AND NOT AUTHORITY: §3.2 says
+	// outright that `there is no control over the spacing of the dots and
+	// dashes, nor over the length of the dashes`, and encourages `a
+	// spacing that makes the corners symmetrical`. nome's rule is made
+	// for that reason, and Chrome turns out to choose the same numbers.
+	{
+		path := filepath.Join(repo, "test", "border", "styles.txt")
+		fh, err := os.Open(path)
+		if err != nil {
+			fmt.Printf("  FAIL %v\n", err)
+			os.Exit(1)
+		}
+		defer fh.Close()
+		runs, marks := 0, 0
+		sc := bufio.NewScanner(fh)
+		buf := make([]byte, 0, 1<<20)
+		sc.Buffer(buf, 1<<20)
+		for n := 1; sc.Scan(); n++ {
+			line := strings.TrimSpace(sc.Text())
+			if line == "" || strings.HasPrefix(line, "#") {
+				continue
+			}
+			f := strings.Fields(line)
+			iv := func(at int) int32 {
+				v, err := strconv.Atoi(f[at])
+				if err != nil {
+					fmt.Printf("  FAIL %s:%d: %q is not a number\n", path,
+						n, f[at])
+					os.Exit(1)
+				}
+				return int32(v)
+			}
+			name := f[1]
+			side, width, style := iv(3), iv(5), iv(7)
+			wantN, wantMark := iv(10), iv(12)
+			var want []int32
+			for i := 14; i < len(f); i++ {
+				want = append(want, iv(i))
+			}
+			border.BdRun(out, side, width, style)
+			runs++
+			bad := ""
+			got := port.CellsAt(out, 0)
+			mark := port.CellsAt(out, 1)
+			if got != wantN {
+				bad = fmt.Sprintf("%s: %d marks, and Chrome draws %d", name,
+					got, wantN)
+			} else if mark != wantMark {
+				bad = fmt.Sprintf("%s: a mark is %d and Chrome draws %d",
+					name, mark, wantMark)
+			} else {
+				for i := int32(0); i < got; i++ {
+					at := border.BdMark(i, got, side, mark)
+					marks++
+					if at != want[i] && bad == "" {
+						bad = fmt.Sprintf("%s: mark %d is at %d and Chrome"+
+							" puts it at %d", name, i, at, want[i])
+					}
+				}
+			}
+			ok(bad == "", bad)
+		}
+		fmt.Printf("  %d runs and %d marks against Chrome\n", runs, marks)
+	}
+
+	// §3.2's `double`: `the sum of the lines and the space must equal
+	// border-width`, which is the whole of what is specified.
+	{
+		sums, equal, halves, thirds := 0, 0, 0, 0
+		for w := int32(0); w <= 20000; w += 37 {
+			border.BdThirds(out, w)
+			a := port.CellsAt(out, 0)
+			gap := port.CellsAt(out, 1)
+			b := port.CellsAt(out, 2)
+			if a+gap+b != w {
+				sums++
+			}
+			// AND THE TWO LINES ARE EQUAL, because a border whose lines
+			// differed would not read as one rule applied twice.
+			if a != b || gap < 0 {
+				equal++
+			}
+			// AND EACH IS A THIRD, to within the unit. §3.2 does not
+			// require it -- `the thickness of the lines is not
+			// specified` -- so this is the decision being held rather
+			// than the specification: a half would satisfy the sum and
+			// the equality and is not what a doubled border looks like.
+			if a*3 < w-2 || a*3 > w+2 {
+				thirds++
+			}
+			border.BdHalves(out, w)
+			if port.CellsAt(out, 0)+port.CellsAt(out, 1) != w ||
+				port.CellsAt(out, 0) < port.CellsAt(out, 1) {
+				halves++
+			}
+		}
+		ok(sums == 0, fmt.Sprintf("a doubled border did not add up to its"+
+			" width %d times", sums))
+		ok(equal == 0, fmt.Sprintf("a doubled border's two lines were not"+
+			" equal, or its space was negative, %d times", equal))
+		ok(halves == 0, fmt.Sprintf("a carved border's two halves did not"+
+			" add up, or the outer was the smaller, %d times", halves))
+		ok(thirds == 0, fmt.Sprintf("a doubled border's line was not a"+
+			" third of its width %d times", thirds))
+	}
+
+	// AND A RUN PINS BOTH CORNERS, which is the symmetry §3.2 asks for:
+	// the first mark starts at the corner and the last one ends on the
+	// far corner, whatever the arithmetic left over.
+	{
+		ends, spread, sized := 0, 0, 0
+		for w := int32(64); w <= 4000; w += 137 {
+			for length := int32(64); length <= 40000; length += 373 {
+				for _, style := range []int32{border.BdDotted(),
+					border.BdDashed()} {
+					border.BdRun(out, length, w, style)
+					n := port.CellsAt(out, 0)
+					mark := port.CellsAt(out, 1)
+					if n < 1 {
+						ends++
+						continue
+					}
+					if border.BdMark(0, n, length, mark) != 0 {
+						ends++
+					}
+					if border.BdMark(n-1, n, length, mark)+mark != length {
+						ends++
+					}
+					// A dash is twice the width and a dot is one, unless
+					// the side is too short to hold even one.
+					want := w * 2
+					if style == border.BdDotted() {
+						want = w
+					}
+					if n > 1 && mark != want {
+						sized++
+					}
+					// And the gaps differ by at most a unit, which is
+					// what `evenly spaced` comes to in a fixed-point
+					// world.
+					lo, hi := int32(1)<<30, int32(-1)<<30
+					for i := int32(1); i < n; i++ {
+						gap := border.BdMark(i, n, length, mark) -
+							border.BdMark(i-1, n, length, mark) - mark
+						if gap < lo {
+							lo = gap
+						}
+						if gap > hi {
+							hi = gap
+						}
+					}
+					if n > 2 && hi-lo > 1 {
+						spread++
+					}
+				}
+			}
+		}
+		ok(ends == 0, fmt.Sprintf("a run did not pin both corners %d"+
+			" times", ends))
+		ok(sized == 0, fmt.Sprintf("a mark was not the size its style"+
+			" asks for %d times", sized))
+		ok(spread == 0, fmt.Sprintf("two gaps in one run differed by more"+
+			" than a unit %d times", spread))
+	}
+
 	// ----------------------------- and what a browser cannot be asked
 	//
 	// §4.4's transition is a LINE, which means the four bands tile the

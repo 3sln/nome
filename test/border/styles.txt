@@ -1,0 +1,31 @@
+# How a browser spaces dots and dashes -- CORROBORATION, NOT
+# AUTHORITY: css-backgrounds-3 §3.2 leaves the spacing undefined,
+# and nome's rule is chosen for the sentence that follows it.
+# Written by kin/scripts/borderstyles.py; see
+# test/border/README.md. LENGTHS ARE LAYOUT UNITS.
+#
+# run <name> side <length> width <w> style <2 dotted, 3 dashed>
+#   -> marks <n> mark <len> at <offset> ...
+
+run dashed-201x21 side 12864 width 1344 style 3 -> marks 4 mark 2688 at 0 3392 6784 10176
+run dashed-201x20 side 12864 width 1280 style 3 -> marks 4 mark 2560 at 0 3435 6869 10304
+run dashed-201x7 side 12864 width 448 style 3 -> marks 10 mark 896 at 0 1330 2660 3989 5319 6649 7979 9308 10638 11968
+run dashed-123x21 side 7872 width 1344 style 3 -> marks 2 mark 2688 at 0 5184
+run dashed-301x13 side 19264 width 832 style 3 -> marks 8 mark 1664 at 0 2514 5029 7543 10057 12571 15086 17600
+run dashed-97x3 side 6208 width 192 style 3 -> marks 11 mark 384 at 0 582 1165 1747 2330 2912 3494 4077 4659 5242 5824
+run dashed-200x25 side 12800 width 1600 style 3 -> marks 3 mark 3200 at 0 4800 9600
+run dashed-153x11 side 9792 width 704 style 3 -> marks 5 mark 1408 at 0 2096 4192 6288 8384
+
+# Not here:
+#   dashed-201x1: Chrome draws 41 marks with gaps of about 1.95 on a 1px border, where every other width gets a gap of about its own
+#   dashed-61x17: nothing was filled
+#   dotted-201x21: Chrome draws 5 dots at -1.66667e-06 44.99 89.98 134.97 179.96, spreading the remainder at the start where nome spreads it evenly
+#   dotted-201x20: Chrome draws 6 dots at -1.66667e-06 36.19 72.38 108.57 144.76 180.95, spreading the remainder at the start where nome spreads it evenly
+#   dotted-201x7: Chrome draws 15 dots at -1.66667e-06 13.8471 27.6943 41.5414 55.3886 69.2357 83.0828 96.93 110.777 124.624 138.471 152.319 166.166 180.013 193.86, spreading the remainder at the start where nome spreads it evenly
+#   dotted-201x1: Chrome draws 101 marks with gaps of about 1 on a 1px border, where every other width gets a gap of about its own
+#   dotted-123x21: Chrome draws 4 dots at -1.66667e-06 33.99 67.98 101.97, spreading the remainder at the start where nome spreads it evenly
+#   dotted-301x13: Chrome draws 12 dots at -1.66667e-06 26.1718 52.3436 78.5155 104.687 130.859 157.031 183.203 209.375 235.546 261.718 287.89, spreading the remainder at the start where nome spreads it evenly
+#   dotted-61x17: Chrome draws 2 dots at -1.66667e-06 43.99, spreading the remainder at the start where nome spreads it evenly
+#   dotted-97x3: Chrome draws 17 dots at -1.66667e-06 5 11 17 23 29 35 41 47 53 59 65 71 77 83 89 94, spreading the remainder at the start where nome spreads it evenly
+#   dotted-200x25: Chrome draws 5 dots at -1.66667e-06 43.74 87.48 131.22 174.96, spreading the remainder at the start where nome spreads it evenly
+#   dotted-153x11: Chrome draws 7 dots at -1.66667e-06 23.6567 47.3133 70.97 94.6267 118.283 141.94, spreading the remainder at the start where nome spreads it evenly
