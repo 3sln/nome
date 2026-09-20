@@ -1764,9 +1764,33 @@ live with it.
       - [ ] A percentage inside a `calc()` in a colour channel, which wants
         the channel's own range as the basis.
     - [ ] **`none`, the missing component.** Color 4 carries "this channel
-      was not given" through computation — `rgb(128 none none)` computes to
-      `color(srgb 0.50196078 none none)` — so it needs a missing mask on
-      nome's answer and a serialiser for the non-legacy spaces. 32 rows.
+      was not given" through computation, so it needs a missing mask on
+      nome's answer and a serialiser for the non-legacy spaces. 32 rows,
+      all of them readable in `test/color4/color4.json`'s `deferred` since
+      D424 made deferrals record their rows. **The analysis, so that the
+      next attempt starts from it:**
+      - **The 32 split in half and the halves serialise differently.**
+        Sixteen are `hsl()`/`hwb()` and keep their OWN form with their own
+        units — `hsl(120 80% none)` computes to `hsl(120 80% none)`, the
+        `%` surviving. Sixteen are `rgb()`/`rgba()` and become
+        `color(srgb …)` — `rgb(128 none none)` to
+        `color(srgb 0.50196078 none none)`. A legacy colour cannot express
+        a missing component, and each space's modern form is different.
+      - **rgb needs no original units after all.** `0.50196078` is 128/255
+        and `rgb(20% none none)` gives `color(srgb 0.2 …)`, which is 51/255
+        exactly — so the serialiser prints BYTE/255 to eight decimals with
+        trailing zeros stripped, and the byte nome already stores is
+        enough. Only `hsl`/`hwb` need their components kept.
+      - **The output can extend rather than change.** Every colour path
+        funnels through `push-rgba`, and `parse-color-range` has ONE
+        consumer. So cells 0..3 keep meaning r, g, b, alpha and cells 4..8
+        can carry a mask, a space tag and the three origin components,
+        leaving every existing reader untouched.
+      - **`none` is modern-syntax only**, like the bare numbers D424 added:
+        the legacy comma form does not take it, so the test is on the
+        SEPARATOR exactly as `polar-kind` already does it.
+      - **Missing components convert as zero**, which is what lets r, g and
+        b still be computed for a colour that will not serialise from them.
     - [ ] **The other colour spaces**: `lab()`, `lch()`, `oklab()`,
       `oklch()`, `color()`, `color-mix()`, and relative colour syntax. These
       need a cube root and the sRGB transfer function's 2.4 power specified
