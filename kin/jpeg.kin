@@ -1,0 +1,324 @@
+;; P5.6: what a JPEG says about itself.
+;;
+;; SPEC §2.3: `JPEG and JPEG 2000 pass through as DCTDecode / JPXDecode
+;; WITHOUT re-encoding; everything else is decoded and re-encoded`. Passing
+;; a JPEG through means never decoding it -- the bytes in the document are
+;; the bytes in the file -- so the whole of what nome needs from a JPEG is
+;; four numbers and a yes or no:
+;;
+;;   how wide, how tall, how many components, how many bits a component,
+;;   and whether a PDF reader can take it as it stands.
+;;
+;; A JPEG IS A SEQUENCE OF MARKER SEGMENTS and the four numbers are in the
+;; last one before the scan. ITU-T T.81 §B.1: a marker is `X'FF' followed
+;; by a one-byte code`, and `any marker may optionally be preceded by any
+;; number of fill bytes, which are bytes assigned code X'FF'`. Most
+;; segments carry a two-byte length; a few -- the restart markers, SOI, EOI
+;; -- carry nothing at all, and a reader that skipped a length after one of
+;; those would be reading the file at an offset of its own invention.
+;;
+;; SO THE FRAME HEADER IS NOT AT A FIXED PLACE, and this is the part that
+;; bites: a JFIF file puts an APP0 in front of it, an Adobe one an APP14,
+;; and a camera's puts an APP1 holding tens of kilobytes of EXIF. All three
+;; are ordinary segments and the walk finds the frame behind them, which is
+;; why there is a walk at all rather than a read at offset 20.
+;;
+;; AND THE WALK STOPS AT THE SCAN. After SOS comes entropy-coded data in
+;; which a X'FF' byte is followed by X'00' to say it is data -- §B.1.1.2's
+;; byte stuffing -- and restart markers appear inline. Nothing after SOS is
+;; a segment, so nothing after SOS is walked.
+;;
+;; WHAT CANNOT PASS THROUGH is a decision about what `DCTDecode` is, and
+;; ISO 32000-1 Table 11 calls it a filter that `decodes grayscale or colour
+;; image data that has been encoded in the JPEG baseline format`. In
+;; practice every reader also takes a progressive frame, and none takes
+;; arithmetic coding, a lossless frame, or twelve-bit samples. So: SOF0,
+;; SOF1 and SOF2 at eight bits with one, three or four components, and
+;; everything else is re-encoded by somebody else.
+(ns nome.jpeg
+  (:require [nome.lang :refer [I32 Blob]]
+            [nome.port :refer [blob-len blob-u8]]
+            [kin.lang :refer [defn return let set while if comment do and
+                              or + - * < > <= >= == != quot]]))
+
+(defn ^:pub ^I32 jg-ok [] (return 0))
+(defn ^:pub ^I32 jg-not-jpeg []
+  (comment "No SOI, or no frame header before the scan: there is nothing")
+  (comment "here to pass through and nothing to decode either.")
+  (return 1))
+(defn ^:pub ^I32 jg-truncated []
+  (comment "A segment that runs off the end of the file, which is what a")
+  (comment "half-downloaded image looks like.")
+  (return 2))
+(defn ^:pub ^I32 jg-unsupported []
+  (comment "A real JPEG that `DCTDecode` cannot take: arithmetic coding,")
+  (comment "a lossless or hierarchical frame, twelve-bit samples, or a")
+  (comment "component count PDF has no colour space for.")
+  (return 3))
+
+(defn ^:pub ^I32 jg-soi [] (return 216))
+(defn ^:pub ^I32 jg-eoi [] (return 217))
+(defn ^:pub ^I32 jg-sos [] (return 218))
+(defn ^:pub ^I32 jg-app14 [] (return 238))
+
+(defn ^I32 jg-u16 [^Blob b ^I32 at]
+  (return (+ (* (blob-u8 b at) 256) (blob-u8 b (+ at 1)))))
+
+(defn ^I32 jg-fits [^Blob b ^I32 at ^I32 n]
+  (if (< at 0)
+    (return 0))
+  (if (> (+ at n) (blob-len b))
+    (return 0))
+  (return 1))
+
+(defn ^:pub ^I32 jg-frame-marker [^I32 m]
+  (comment "§B.2.4.1's frame headers: SOF0 to SOF15, which are X'C0' to")
+  (comment "X'CF' EXCEPT three that are not frames at all -- X'C4' is a")
+  (comment "Huffman table, X'C8' is reserved, and X'CC' is an arithmetic")
+  (comment "conditioning table. A reader that took the range whole would")
+  (comment "read a Huffman table's first bytes as a picture's size.")
+  (if (< m 192)
+    (return 0))
+  (if (> m 207)
+    (return 0))
+  (if (== m 196)
+    (return 0))
+  (if (== m 200)
+    (return 0))
+  (if (== m 204)
+    (return 0))
+  (return 1))
+
+(defn ^:pub ^I32 jg-passable [^I32 m]
+  (comment "SOF0 baseline, SOF1 extended sequential and SOF2 progressive,")
+  (comment "and nothing else. SOF9 and SOF10 are the same two coded")
+  (comment "arithmetically, SOF3 and its relatives are lossless or")
+  (comment "differential, and no PDF reader takes any of them.")
+  (if (== m 192)
+    (return 1))
+  (if (== m 193)
+    (return 1))
+  (if (== m 194)
+    (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 jg-start [^Blob b]
+  (comment "Where the first marker after SOI is, or -1. §B.1.1.3: `the")
+  (comment "SOI marker shall be the first marker in the compressed image")
+  (comment "data`.")
+  (if (== (jg-fits b 0 4) 0)
+    (return -1))
+  (if (!= (blob-u8 b 0) 255)
+    (return -1))
+  (if (!= (blob-u8 b 1) (jg-soi))
+    (return -1))
+  (return 2))
+
+(defn ^:pub ^I32 jg-next [^Blob b ^I32 at]
+  (comment "The marker after the one at `at`, or -1 when there is none")
+  (comment "left to walk -- which is the end of the file, the scan, or")
+  (comment "something that is not a marker where one has to be.")
+  (comment "")
+  (comment "FILL BYTES ARE SKIPPED ONE AT A TIME, because that is what")
+  (comment "they are: `any number of X'FF' bytes` before the code, and")
+  (comment "the code is the first byte that is not one.")
+  (if (== (jg-fits b at 2) 0)
+    (return -1))
+  (if (!= (blob-u8 b at) 255)
+    (return -1))
+  (let [^I32 m (blob-u8 b (+ at 1))]
+    (if (== m 255)
+      (return (+ at 1)))
+    (if (== m (jg-sos))
+      (return -1))
+    (if (== m (jg-eoi))
+      (return -1))
+    (comment "TEM is the one parameterless marker that can appear")
+    (comment "before the scan, and a reader that read two bytes of")
+    (comment "length after it would take the next segment's first two")
+    (comment "bytes for a number. §B.1.1.3 lists the restart markers as")
+    (comment "parameterless too AND THIS NEVER MEETS ONE: they live")
+    (comment "inside the entropy-coded data, after the SOS this walk")
+    (comment "stops at. Knowing that they exist belongs in a sentence")
+    (comment "rather than in a branch nothing can reach.")
+    (if (== m 1)
+      (return (+ at 2)))
+    (if (== (jg-fits b at 4) 0)
+      (return -1))
+    (let [^I32 n (jg-u16 b (+ at 2))]
+      (if (< n 2)
+        (return -1))
+      (if (== (jg-fits b (+ at 2) n) 0)
+        (return -1))
+      (return (+ (+ at 2) n)))))
+
+(defn ^:pub ^I32 jg-find [^Blob b ^I32 want]
+  (comment "The offset of the first segment whose marker is `want`, or")
+  (comment "-1. `want` of -1 means the first FRAME header of any kind,")
+  (comment "which is the one segment whose marker is not a single byte")
+  (comment "but a range with holes in it.")
+  (let [^:mut ^I32 at (jg-start b)
+        ^:mut ^I32 seen 0]
+    (while (>= at 0)
+      (do (comment "A bound on the walk, because a file is finite and a")
+          (comment "loop over it should be too: every step moves at")
+          (comment "least one byte forward, so the file's length is the")
+          (comment "most steps there can be.")
+          (set seen (+ seen 1))
+          (if (> seen (blob-len b))
+            (return -1))
+          (comment "AND THE MARKER ITSELF HAS TO BE THERE. `jg-next`")
+          (comment "answers where the next segment BEGINS, which for a")
+          (comment "file that ends exactly on a segment boundary is the")
+          (comment "end of the file -- two bytes that are not there.")
+          (if (== (jg-fits b at 2) 0)
+            (return -1))
+          (let [^I32 m (blob-u8 b (+ at 1))]
+            (if (< want 0)
+              (if (== (jg-frame-marker m) 1)
+                (return at))
+              (if (== m want)
+                (return at))))
+          (set at (jg-next b at))))
+    (return -1)))
+
+(defn ^:pub ^I32 jg-frame [^Blob b]
+  (return (jg-find b -1)))
+
+(defn ^:pub ^I32 jg-marker [^Blob b]
+  (comment "Which frame header it is, which is the difference between a")
+  (comment "picture nome can hand to a PDF reader and one it cannot.")
+  (let [^I32 at (jg-frame b)]
+    (if (< at 0)
+      (return -1))
+    (return (blob-u8 b (+ at 1)))))
+
+(defn ^I32 jg-field [^Blob b ^I32 off ^I32 wide]
+  (comment "A field of the frame header, counted from the marker: the")
+  (comment "length is at 2, the precision at 4, the height at 5, the")
+  (comment "width at 7 and the component count at 9. §B.2.2's table in")
+  (comment "the order the specification gives it -- HEIGHT BEFORE")
+  (comment "WIDTH, which is the one field order in the format that")
+  (comment "nobody guesses right.")
+  (let [^I32 at (jg-frame b)]
+    (if (< at 0)
+      (return 0))
+    (if (== (jg-fits b (+ at off) wide) 0)
+      (return 0))
+    (if (== wide 2)
+      (return (jg-u16 b (+ at off))))
+    (return (blob-u8 b (+ at off)))))
+
+(defn ^:pub ^I32 jg-precision [^Blob b] (return (jg-field b 4 1)))
+(defn ^:pub ^I32 jg-height [^Blob b] (return (jg-field b 5 2)))
+(defn ^:pub ^I32 jg-width [^Blob b] (return (jg-field b 7 2)))
+(defn ^:pub ^I32 jg-components [^Blob b] (return (jg-field b 9 1)))
+
+(defn ^:pub ^I32 jg-progressive [^Blob b]
+  (if (== (jg-marker b) 194)
+    (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 jg-transform [^Blob b]
+  (comment "Adobe's APP14: five bytes reading `Adobe`, a version, three")
+  (comment "flag words, and then the one byte anybody wants -- 0 for no")
+  (comment "transform, 1 for YCbCr, 2 for YCCK. A PDF reader needs it to")
+  (comment "know what the components mean, and it needs it FROM THE")
+  (comment "FILE, which is why the marker is passed through with")
+  (comment "everything else and this only reads it.")
+  (comment "")
+  (comment "-1 when there is no such segment, which is most files.")
+  (let [^I32 at (jg-find b (jg-app14))]
+    (if (< at 0)
+      (return -1))
+    (if (== (jg-fits b at 16) 0)
+      (return -1))
+    (if (!= (blob-u8 b (+ at 4)) 65)
+      (return -1))
+    (if (!= (blob-u8 b (+ at 5)) 100)
+      (return -1))
+    (if (!= (blob-u8 b (+ at 6)) 111)
+      (return -1))
+    (if (!= (blob-u8 b (+ at 7)) 98)
+      (return -1))
+    (if (!= (blob-u8 b (+ at 8)) 101)
+      (return -1))
+    (return (blob-u8 b (+ at 15)))))
+
+(defn ^:pub ^I32 jg-inverted [^Blob b]
+  (comment "WHETHER THE FOUR COMPONENTS ARE UPSIDE DOWN, and this is the")
+  (comment "ugliest fact in the format. Adobe's own encoder writes CMYK")
+  (comment "JPEGs with every sample complemented, and the only thing")
+  (comment "that says so is the presence of the APP14 marker -- there is")
+  (comment "no flag for it. A PDF that embedded such a file without")
+  (comment "`/Decode [1 0 1 0 1 0 1 0]` comes out in the negative, which")
+  (comment "is the kind of wrong nobody can see in a test that only")
+  (comment "reads back what it wrote.")
+  (comment "")
+  (comment "So this answers the question and the caller writes the")
+  (comment "array. Three components are never inverted, whatever the")
+  (comment "marker says.")
+  (if (!= (jg-components b) 4)
+    (return 0))
+  (if (< (jg-transform b) 0)
+    (return 0))
+  (return 1))
+
+(defn ^:pub ^I32 jg-status [^Blob b]
+  (comment "Whether this file can go into a PDF as it stands.")
+  (let [^I32 at (jg-frame b)]
+    (if (< (jg-start b) 0)
+      (return (jg-not-jpeg)))
+    (if (< at 0)
+      (return (jg-not-jpeg)))
+    (if (== (jg-fits b at 10) 0)
+      (return (jg-truncated)))
+    (comment "AND THE FRAME'S OWN LENGTH HAS TO FIT. The walk stopped")
+    (comment "here without reading it -- a segment being looked FOR is")
+    (comment "found by its marker -- so this is the one length in the")
+    (comment "file that nothing else has checked, and a file whose")
+    (comment "frame claims sixty thousand bytes is a file that was cut")
+    (comment "short somewhere after this point.")
+    (if (== (jg-fits b (+ at 2) (jg-u16 b (+ at 2))) 0)
+      (return (jg-truncated)))
+    (if (== (jg-passable (blob-u8 b (+ at 1))) 0)
+      (return (jg-unsupported)))
+    (if (!= (jg-precision b) 8)
+      (return (jg-unsupported)))
+    (let [^I32 n (jg-components b)]
+      (if (== n 1)
+        (return (jg-ok)))
+      (if (== n 3)
+        (return (jg-ok)))
+      (if (== n 4)
+        (return (jg-ok)))
+      (return (jg-unsupported)))))
+
+;; ------------------------------------------------------------- the probe
+
+(defn ^:pub ^I32 probe [^Blob b]
+  (comment "Through the identity gate: every number this file answers,")
+  (comment "over whatever image the gate was handed. A walk that went")
+  (comment "wrong in one language would read the size out of a Huffman")
+  (comment "table.")
+  (let [^:mut ^I32 acc 8191]
+    (set acc (+ (* acc 31) (+ (jg-status b) 1)))
+    (set acc (+ (* acc 31) (+ (jg-frame b) 2)))
+    (set acc (+ (* acc 31) (+ (jg-marker b) 2)))
+    (set acc (+ (* acc 31) (jg-width b)))
+    (set acc (+ (* acc 31) (jg-height b)))
+    (set acc (+ (* acc 31) (jg-components b)))
+    (set acc (+ (* acc 31) (jg-precision b)))
+    (set acc (+ (* acc 31) (jg-progressive b)))
+    (set acc (+ (* acc 31) (+ (jg-transform b) 2)))
+    (set acc (+ (* acc 31) (jg-inverted b)))
+    (comment "And the walk itself, segment by segment, which is the one")
+    (comment "loop here and the one place a length can be misread.")
+    (let [^:mut ^I32 at (jg-start b)
+          ^:mut ^I32 seen 0]
+      (while (and (>= at 0) (< seen 4096))
+        (do (set acc (+ (* acc 33) (+ at 1)))
+            (set seen (+ seen 1))
+            (set at (jg-next b at))))
+      (set acc (+ (* acc 31) seen)))
+    (return acc)))

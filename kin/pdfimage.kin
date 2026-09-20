@@ -1,0 +1,145 @@
+;; P5.6: an image, as a PDF holds one.
+;;
+;; ISO 32000-1 §8.9.5: an image is an XObject -- a stream whose dictionary
+;; says how to read the bytes as a picture and whose bytes are the picture.
+;; Table 89 for the entries.
+;;
+;; A JPEG GOES IN WHOLE. SPEC §2.3: `JPEG and JPEG 2000 pass through as
+;; DCTDecode / JPXDecode WITHOUT re-encoding; everything else is decoded and
+;; re-encoded`, and the reason is in the same sentence's neighbourhood: a
+;; re-encoded JPEG is both slower to produce and worse to look at, because
+;; the second encoding quantises what the first already quantised. So the
+;; stream's bytes are the file's bytes, `/Filter /DCTDecode`, and the reader
+;; does the decoding it was going to do anyway.
+;;
+;; WHICH MEANS THIS MODULE DOES NOT LOOK AT THE PICTURE. It is told how wide,
+;; how tall, how many components and whether they are inverted -- `nome.jpeg`
+;; reads those out of the file -- and everything it writes follows from those
+;; four numbers. A writer that parsed the image itself would be a second
+;; reader of a format that already has one.
+(ns nome.pdfimage
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.port :refer [cells-len cells-at cells-push cells-drop]]
+            [nome.pdfwrite :refer [pw-int pw-open pw-close pw-begin pw-dict-open
+                                   pw-dict-close pw-array-open
+                                   pw-array-close pw-space pw-line
+                                   pw-stream]]
+            [nome.pdfwords :refer [fw-key fw-name fw-type fw-subtype
+                                   fw-length fw-filter fw-xobject fw-image
+                                   fw-width fw-height fw-color-space
+                                   fw-bits-per-component fw-device-gray
+                                   fw-device-rgb fw-device-cmyk
+                                   fw-dct-decode fw-decode]]
+            [kin.lang :refer [defn return let set while if comment do
+                              + - * < > <= >= == != rem]]))
+
+(defn ^:pub ^I32 pi-depth []
+  (comment "`BitsPerComponent`: eight, and eight only. A JPEG this can")
+  (comment "pass through has eight-bit samples -- `nome.jpeg` refuses the")
+  (comment "twelve-bit ones, because no PDF reader takes them -- so the")
+  (comment "number is not a variable dressed up as one.")
+  (return 8))
+
+(defn ^:pub ^I32 pi-space [^I32 components]
+  (comment "§8.6.4's device colour spaces, by how many components the")
+  (comment "picture has: one is grey, three are RGB, four are CMYK. There")
+  (comment "is no other count a JPEG can have and no other space to put")
+  (comment "one in -- what a two-component picture would MEAN is not a")
+  (comment "question this module gets to answer, and `nome.jpeg` has")
+  (comment "already refused it.")
+  (if (== components 1)
+    (return (fw-device-gray)))
+  (if (== components 3)
+    (return (fw-device-rgb)))
+  (if (== components 4)
+    (return (fw-device-cmyk)))
+  (return -1))
+
+(defn ^:pub ^I32 pi-jpeg [^Cells body ^I32 w ^I32 h ^I32 components
+                          ^I32 inverted ^:mut ^Cells out ^:mut ^Cells xref]
+  (comment "Table 89's image XObject, and its bytes are the JPEG's.")
+  (comment "Answers the object number, or -1 for a picture that has no")
+  (comment "colour space.")
+  (comment "")
+  (comment "`/Decode [1 0 1 0 1 0 1 0]` WHEN THE FOUR COMPONENTS ARE")
+  (comment "UPSIDE DOWN. §8.9.5.2 gives `Decode` as `an array of numbers")
+  (comment "describing how to map image samples into the range of values")
+  (comment "appropriate for the image's colour space`, and reversing each")
+  (comment "pair is how a complemented CMYK JPEG is read right way up.")
+  (comment "Whether it IS complemented is `nome.jpeg`'s answer, not this")
+  (comment "module's: there is no flag in the file and the rule is about")
+  (comment "who wrote it.")
+  (let [^I32 space (pi-space components)]
+    (if (< space 0)
+      (return -1))
+    (let [^I32 n (pw-open out xref)]
+      (pw-dict-open out)
+      (pw-space out)
+      (fw-key out (fw-type))
+      (fw-name out (fw-xobject))
+      (pw-space out)
+      (fw-key out (fw-subtype))
+      (fw-name out (fw-image))
+      (pw-space out)
+      (fw-key out (fw-width))
+      (pw-int out w)
+      (pw-space out)
+      (fw-key out (fw-height))
+      (pw-int out h)
+      (pw-space out)
+      (fw-key out (fw-color-space))
+      (fw-name out space)
+      (pw-space out)
+      (fw-key out (fw-bits-per-component))
+      (pw-int out (pi-depth))
+      (pw-space out)
+      (if (== inverted 1)
+        (do (fw-key out (fw-decode))
+            (pw-array-open out)
+            (let [^:mut ^I32 c 0]
+              (while (< c components)
+                (do (pw-space out)
+                    (pw-int out 1)
+                    (pw-space out)
+                    (pw-int out 0)
+                    (set c (+ c 1)))))
+            (pw-space out)
+            (pw-array-close out)
+            (pw-space out)))
+      (fw-key out (fw-filter))
+      (fw-name out (fw-dct-decode))
+      (pw-space out)
+      (fw-key out (fw-length))
+      (pw-int out (cells-len body))
+      (pw-space out)
+      (pw-dict-close out)
+      (pw-line out)
+      (pw-stream out body)
+      (pw-close out)
+      (return n))))
+
+;; ------------------------------------------------------------- the probe
+
+(defn ^:pub ^I32 probe [^:mut ^Cells body ^:mut ^Cells out
+                        ^:mut ^Cells xref]
+  (comment "Through the identity gate: an XObject per colour space, and")
+  (comment "one of them with its components upside down -- which is the")
+  (comment "only entry here whose presence depends on anything.")
+  (let [^:mut ^I32 acc 6151]
+    (cells-drop body 0)
+    (let [^:mut ^I32 i 0]
+      (while (< i 40)
+        (do (cells-push body (rem (* (+ i 3) 29) 256))
+            (set i (+ i 1)))))
+    (pw-begin out xref)
+    (set acc (+ (* acc 31) (+ (pi-jpeg body 32 24 1 0 out xref) 2)))
+    (set acc (+ (* acc 31) (+ (pi-jpeg body 17 5 3 0 out xref) 2)))
+    (set acc (+ (* acc 31) (+ (pi-jpeg body 1 1 4 1 out xref) 2)))
+    (set acc (+ (* acc 31) (+ (pi-jpeg body 8 8 2 0 out xref) 2)))
+    (let [^I32 n (cells-len out)
+          ^:mut ^I32 k 0]
+      (set acc (+ (* acc 31) n))
+      (while (< k n)
+        (do (set acc (+ (* acc 33) (+ (cells-at out k) 1)))
+            (set k (+ k 1)))))
+    (return acc)))

@@ -185,6 +185,12 @@
   pdffont {:doc "A font as a PDF holds one: Type0, CIDFontType2, ToUnicode"
            :task (apply shell "kin/scripts/pdffont" (concat *command-line-args* ["" ""]))}
 
+  jpeg {:doc "What a JPEG says about itself, for passing it through"
+        :task (apply shell "kin/scripts/jpeg" (concat *command-line-args* ["" ""]))}
+
+  pdfimage {:doc "An image as a PDF holds one: an XObject and its bytes"
+            :task (apply shell "kin/scripts/pdfimage" (concat *command-line-args* ["" ""]))}
+
   automin {:doc "A flex item's automatic minimum size, 4.5"
            :task (apply shell "kin/scripts/automin" (concat *command-line-args* ["" ""]))}
 

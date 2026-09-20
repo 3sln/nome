@@ -48,38 +48,12 @@ public static class Pdffont {
         }
         return Lu.RoundDiv(v * PfGlyphSpace(), upem);
     }
-    internal static int PfWord(nome.Port.Cells @out, int w) {
-        int from = Pdffontwords.FwIndex[w * 2 + 0];
-        int n = Pdffontwords.FwIndex[w * 2 + 1];
-        int i = 0;
-        while (i < n) {
-            nome.Port.CellsPush(@out, Pdffontwords.FwText[from + i]);
-            i += 1;
-        }
-        return 0;
-    }
-    internal static int PfKey(nome.Port.Cells @out, int w) {
-        // A name in a dictionary: a slash, the name, and the space
-        // before whatever answers it. Written straight rather than
-        // through `pw-name`, because these names are this file's own
-        // and hold nothing that needs escaping -- `pw-name` is for a
-        // name that came from a font or a document.
-        nome.Port.CellsPush(@out, 47);
-        PfWord(@out, w);
-        Pdfwrite.PwSpace(@out);
-        return 0;
-    }
-    internal static int PfValueName(nome.Port.Cells @out, int w) {
-        nome.Port.CellsPush(@out, 47);
-        PfWord(@out, w);
-        return 0;
-    }
     internal static int PfParen(nome.Port.Cells @out, int w, nome.Port.Cells tmp) {
         // One of the two strings a `CIDSystemInfo` holds, through
         // `pw-string` so that the escaping is the writer's and not a
         // second opinion about it.
         nome.Port.CellsDrop(tmp, 0);
-        PfWord(tmp, w);
+        Pdfwords.FwWrite(tmp, w);
         Pdfwrite.PwString(@out, tmp);
         return 0;
     }
@@ -246,7 +220,7 @@ public static class Pdffont {
         // number of entries that follow, so the blocks are where the
         // arithmetic is.
         nome.Port.CellsDrop(body, 0);
-        PfWord(body, Pdffontwords.FwCmapHead());
+        Pdfwords.FwWrite(body, Pdfwords.FwCmapHead());
         int n = nome.Port.CellsLen(uni) / 2;
         int at = 0;
         while (at < n) {
@@ -256,16 +230,16 @@ public static class Pdffont {
                 run = PfBlock();
             }
             Pdfwrite.PwInt(body, run);
-            PfWord(body, Pdffontwords.FwBeginBfchar());
+            Pdfwords.FwWrite(body, Pdfwords.FwBeginBfchar());
             int k = 0;
             while (k < run) {
                 PfBfchar(body, nome.Port.CellsAt(uni, (at + k) * 2), nome.Port.CellsAt(uni, ((at + k) * 2) + 1));
                 k += 1;
             }
-            PfWord(body, Pdffontwords.FwEndBfchar());
+            Pdfwords.FwWrite(body, Pdfwords.FwEndBfchar());
             at += run;
         }
-        PfWord(body, Pdffontwords.FwCmapTail());
+        Pdfwords.FwWrite(body, Pdfwords.FwCmapTail());
         return 0;
     }
     internal static int PfStreamObject(nome.Port.Cells @out, nome.Port.Cells xref, nome.Port.Cells body, int len1, int flate) {
@@ -277,17 +251,17 @@ public static class Pdffont {
         int n = Pdfwrite.PwOpen(@out, xref);
         Pdfwrite.PwDictOpen(@out);
         Pdfwrite.PwSpace(@out);
-        PfKey(@out, Pdffontwords.FwLength());
+        Pdfwords.FwKey(@out, Pdfwords.FwLength());
         Pdfwrite.PwInt(@out, nome.Port.CellsLen(body));
         Pdfwrite.PwSpace(@out);
         if (len1 > 0) {
-            PfKey(@out, Pdffontwords.FwLength1());
+            Pdfwords.FwKey(@out, Pdfwords.FwLength1());
             Pdfwrite.PwInt(@out, len1);
             Pdfwrite.PwSpace(@out);
         }
         if (flate == 1) {
-            PfKey(@out, Pdffontwords.FwFilter());
-            PfValueName(@out, Pdffontwords.FwFlateDecode());
+            Pdfwords.FwKey(@out, Pdfwords.FwFilter());
+            Pdfwords.FwName(@out, Pdfwords.FwFlateDecode());
             Pdfwrite.PwSpace(@out);
         }
         Pdfwrite.PwDictClose(@out);
@@ -302,16 +276,16 @@ public static class Pdffont {
         int n = Pdfwrite.PwOpen(@out, xref);
         Pdfwrite.PwDictOpen(@out);
         Pdfwrite.PwSpace(@out);
-        PfKey(@out, Pdffontwords.FwType());
-        PfValueName(@out, Pdffontwords.FwFontDescriptor());
+        Pdfwords.FwKey(@out, Pdfwords.FwType());
+        Pdfwords.FwName(@out, Pdfwords.FwFontDescriptor());
         Pdfwrite.PwSpace(@out);
-        PfKey(@out, Pdffontwords.FwFontName());
+        Pdfwords.FwKey(@out, Pdfwords.FwFontName());
         Pdfwrite.PwName(@out, @base);
         Pdfwrite.PwSpace(@out);
-        PfKey(@out, Pdffontwords.FwFlags());
+        Pdfwords.FwKey(@out, Pdfwords.FwFlags());
         Pdfwrite.PwInt(@out, PfSymbolic());
         Pdfwrite.PwSpace(@out);
-        PfKey(@out, Pdffontwords.FwFontBbox());
+        Pdfwords.FwKey(@out, Pdfwords.FwFontBbox());
         Pdfwrite.PwArrayOpen(@out);
         Pdfwrite.PwSpace(@out);
         Pdfwrite.PwInt(@out, PfEm(b, Metrics.BboxXMin(b)));
@@ -324,22 +298,22 @@ public static class Pdffont {
         Pdfwrite.PwSpace(@out);
         Pdfwrite.PwArrayClose(@out);
         Pdfwrite.PwSpace(@out);
-        PfKey(@out, Pdffontwords.FwItalicAngle());
+        Pdfwords.FwKey(@out, Pdfwords.FwItalicAngle());
         Pdfwrite.PwInt(@out, Metrics.ItalicAngle(b));
         Pdfwrite.PwSpace(@out);
-        PfKey(@out, Pdffontwords.FwAscent());
+        Pdfwords.FwKey(@out, Pdfwords.FwAscent());
         Pdfwrite.PwInt(@out, PfEm(b, Metrics.HheaAscender(b)));
         Pdfwrite.PwSpace(@out);
-        PfKey(@out, Pdffontwords.FwDescent());
+        Pdfwords.FwKey(@out, Pdfwords.FwDescent());
         Pdfwrite.PwInt(@out, PfEm(b, Metrics.HheaDescender(b)));
         Pdfwrite.PwSpace(@out);
-        PfKey(@out, Pdffontwords.FwCapHeight());
+        Pdfwords.FwKey(@out, Pdfwords.FwCapHeight());
         Pdfwrite.PwInt(@out, PfEm(b, Metrics.CapHeight(b)));
         Pdfwrite.PwSpace(@out);
-        PfKey(@out, Pdffontwords.FwStemV());
+        Pdfwords.FwKey(@out, Pdfwords.FwStemV());
         Pdfwrite.PwInt(@out, PfStemV());
         Pdfwrite.PwSpace(@out);
-        PfKey(@out, Pdffontwords.FwFontFile2());
+        Pdfwords.FwKey(@out, Pdfwords.FwFontFile2());
         Pdfwrite.PwRef(@out, file);
         Pdfwrite.PwSpace(@out);
         Pdfwrite.PwDictClose(@out);
@@ -356,40 +330,40 @@ public static class Pdffont {
         int n = Pdfwrite.PwOpen(@out, xref);
         Pdfwrite.PwDictOpen(@out);
         Pdfwrite.PwSpace(@out);
-        PfKey(@out, Pdffontwords.FwType());
-        PfValueName(@out, Pdffontwords.FwFont());
+        Pdfwords.FwKey(@out, Pdfwords.FwType());
+        Pdfwords.FwName(@out, Pdfwords.FwFont());
         Pdfwrite.PwSpace(@out);
-        PfKey(@out, Pdffontwords.FwSubtype());
-        PfValueName(@out, Pdffontwords.FwCidFontType2());
+        Pdfwords.FwKey(@out, Pdfwords.FwSubtype());
+        Pdfwords.FwName(@out, Pdfwords.FwCidFontType2());
         Pdfwrite.PwSpace(@out);
-        PfKey(@out, Pdffontwords.FwBaseFont());
+        Pdfwords.FwKey(@out, Pdfwords.FwBaseFont());
         Pdfwrite.PwName(@out, @base);
         Pdfwrite.PwSpace(@out);
-        PfKey(@out, Pdffontwords.FwCidSystemInfo());
+        Pdfwords.FwKey(@out, Pdfwords.FwCidSystemInfo());
         Pdfwrite.PwDictOpen(@out);
         Pdfwrite.PwSpace(@out);
-        PfKey(@out, Pdffontwords.FwRegistry());
-        PfParen(@out, Pdffontwords.FwAdobe(), tmp);
+        Pdfwords.FwKey(@out, Pdfwords.FwRegistry());
+        PfParen(@out, Pdfwords.FwAdobe(), tmp);
         Pdfwrite.PwSpace(@out);
-        PfKey(@out, Pdffontwords.FwOrdering());
-        PfParen(@out, Pdffontwords.FwIdentity(), tmp);
+        Pdfwords.FwKey(@out, Pdfwords.FwOrdering());
+        PfParen(@out, Pdfwords.FwIdentity(), tmp);
         Pdfwrite.PwSpace(@out);
-        PfKey(@out, Pdffontwords.FwSupplement());
+        Pdfwords.FwKey(@out, Pdfwords.FwSupplement());
         Pdfwrite.PwInt(@out, 0);
         Pdfwrite.PwSpace(@out);
         Pdfwrite.PwDictClose(@out);
         Pdfwrite.PwSpace(@out);
-        PfKey(@out, Pdffontwords.FwFontDescriptor());
+        Pdfwords.FwKey(@out, Pdfwords.FwFontDescriptor());
         Pdfwrite.PwRef(@out, desc);
         Pdfwrite.PwSpace(@out);
-        PfKey(@out, Pdffontwords.FwDw());
+        Pdfwords.FwKey(@out, Pdfwords.FwDw());
         Pdfwrite.PwInt(@out, PfGlyphSpace());
         Pdfwrite.PwSpace(@out);
-        PfKey(@out, Pdffontwords.FwW());
+        Pdfwords.FwKey(@out, Pdfwords.FwW());
         PfWidths(b, keep, @out);
         Pdfwrite.PwSpace(@out);
-        PfKey(@out, Pdffontwords.FwCidToGidMap());
-        PfValueName(@out, Pdffontwords.FwIdentity());
+        Pdfwords.FwKey(@out, Pdfwords.FwCidToGidMap());
+        Pdfwords.FwName(@out, Pdfwords.FwIdentity());
         Pdfwrite.PwSpace(@out);
         Pdfwrite.PwDictClose(@out);
         Pdfwrite.PwClose(@out);
@@ -399,26 +373,26 @@ public static class Pdffont {
         int n = Pdfwrite.PwOpen(@out, xref);
         Pdfwrite.PwDictOpen(@out);
         Pdfwrite.PwSpace(@out);
-        PfKey(@out, Pdffontwords.FwType());
-        PfValueName(@out, Pdffontwords.FwFont());
+        Pdfwords.FwKey(@out, Pdfwords.FwType());
+        Pdfwords.FwName(@out, Pdfwords.FwFont());
         Pdfwrite.PwSpace(@out);
-        PfKey(@out, Pdffontwords.FwSubtype());
-        PfValueName(@out, Pdffontwords.FwType0());
+        Pdfwords.FwKey(@out, Pdfwords.FwSubtype());
+        Pdfwords.FwName(@out, Pdfwords.FwType0());
         Pdfwrite.PwSpace(@out);
-        PfKey(@out, Pdffontwords.FwBaseFont());
+        Pdfwords.FwKey(@out, Pdfwords.FwBaseFont());
         Pdfwrite.PwName(@out, @base);
         Pdfwrite.PwSpace(@out);
-        PfKey(@out, Pdffontwords.FwEncoding());
-        PfValueName(@out, Pdffontwords.FwIdentityH());
+        Pdfwords.FwKey(@out, Pdfwords.FwEncoding());
+        Pdfwords.FwName(@out, Pdfwords.FwIdentityH());
         Pdfwrite.PwSpace(@out);
-        PfKey(@out, Pdffontwords.FwDescendantFonts());
+        Pdfwords.FwKey(@out, Pdfwords.FwDescendantFonts());
         Pdfwrite.PwArrayOpen(@out);
         Pdfwrite.PwSpace(@out);
         Pdfwrite.PwRef(@out, cid);
         Pdfwrite.PwSpace(@out);
         Pdfwrite.PwArrayClose(@out);
         Pdfwrite.PwSpace(@out);
-        PfKey(@out, Pdffontwords.FwToUnicode());
+        Pdfwords.FwKey(@out, Pdfwords.FwToUnicode());
         Pdfwrite.PwRef(@out, uni);
         Pdfwrite.PwSpace(@out);
         Pdfwrite.PwDictClose(@out);

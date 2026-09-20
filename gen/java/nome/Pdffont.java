@@ -48,38 +48,12 @@ public final class Pdffont {
         }
         return Lu.roundDiv(v * pfGlyphSpace(), upem);
     }
-    public static int pfWord(nome.Port.Cells out, int w) {
-        int from = Pdffontwords.FW_INDEX[w * 2 + 0];
-        int n = Pdffontwords.FW_INDEX[w * 2 + 1];
-        int i = 0;
-        while (i < n) {
-            nome.Port.cellsPush(out, Pdffontwords.FW_TEXT[from + i]);
-            i += 1;
-        }
-        return 0;
-    }
-    public static int pfKey(nome.Port.Cells out, int w) {
-        // A name in a dictionary: a slash, the name, and the space
-        // before whatever answers it. Written straight rather than
-        // through `pw-name`, because these names are this file's own
-        // and hold nothing that needs escaping -- `pw-name` is for a
-        // name that came from a font or a document.
-        nome.Port.cellsPush(out, 47);
-        pfWord(out, w);
-        Pdfwrite.pwSpace(out);
-        return 0;
-    }
-    public static int pfValueName(nome.Port.Cells out, int w) {
-        nome.Port.cellsPush(out, 47);
-        pfWord(out, w);
-        return 0;
-    }
     public static int pfParen(nome.Port.Cells out, int w, nome.Port.Cells tmp) {
         // One of the two strings a `CIDSystemInfo` holds, through
         // `pw-string` so that the escaping is the writer's and not a
         // second opinion about it.
         nome.Port.cellsDrop(tmp, 0);
-        pfWord(tmp, w);
+        Pdfwords.fwWrite(tmp, w);
         Pdfwrite.pwString(out, tmp);
         return 0;
     }
@@ -246,7 +220,7 @@ public final class Pdffont {
         // number of entries that follow, so the blocks are where the
         // arithmetic is.
         nome.Port.cellsDrop(body, 0);
-        pfWord(body, Pdffontwords.fwCmapHead());
+        Pdfwords.fwWrite(body, Pdfwords.fwCmapHead());
         int n = nome.Port.cellsLen(uni) / 2;
         int at = 0;
         while (at < n) {
@@ -256,16 +230,16 @@ public final class Pdffont {
                 run = pfBlock();
             }
             Pdfwrite.pwInt(body, run);
-            pfWord(body, Pdffontwords.fwBeginBfchar());
+            Pdfwords.fwWrite(body, Pdfwords.fwBeginBfchar());
             int k = 0;
             while (k < run) {
                 pfBfchar(body, nome.Port.cellsAt(uni, (at + k) * 2), nome.Port.cellsAt(uni, ((at + k) * 2) + 1));
                 k += 1;
             }
-            pfWord(body, Pdffontwords.fwEndBfchar());
+            Pdfwords.fwWrite(body, Pdfwords.fwEndBfchar());
             at += run;
         }
-        pfWord(body, Pdffontwords.fwCmapTail());
+        Pdfwords.fwWrite(body, Pdfwords.fwCmapTail());
         return 0;
     }
     public static int pfStreamObject(nome.Port.Cells out, nome.Port.Cells xref, nome.Port.Cells body, int len1, int flate) {
@@ -277,17 +251,17 @@ public final class Pdffont {
         int n = Pdfwrite.pwOpen(out, xref);
         Pdfwrite.pwDictOpen(out);
         Pdfwrite.pwSpace(out);
-        pfKey(out, Pdffontwords.fwLength());
+        Pdfwords.fwKey(out, Pdfwords.fwLength());
         Pdfwrite.pwInt(out, nome.Port.cellsLen(body));
         Pdfwrite.pwSpace(out);
         if (len1 > 0) {
-            pfKey(out, Pdffontwords.fwLength1());
+            Pdfwords.fwKey(out, Pdfwords.fwLength1());
             Pdfwrite.pwInt(out, len1);
             Pdfwrite.pwSpace(out);
         }
         if (flate == 1) {
-            pfKey(out, Pdffontwords.fwFilter());
-            pfValueName(out, Pdffontwords.fwFlateDecode());
+            Pdfwords.fwKey(out, Pdfwords.fwFilter());
+            Pdfwords.fwName(out, Pdfwords.fwFlateDecode());
             Pdfwrite.pwSpace(out);
         }
         Pdfwrite.pwDictClose(out);
@@ -302,16 +276,16 @@ public final class Pdffont {
         int n = Pdfwrite.pwOpen(out, xref);
         Pdfwrite.pwDictOpen(out);
         Pdfwrite.pwSpace(out);
-        pfKey(out, Pdffontwords.fwType());
-        pfValueName(out, Pdffontwords.fwFontDescriptor());
+        Pdfwords.fwKey(out, Pdfwords.fwType());
+        Pdfwords.fwName(out, Pdfwords.fwFontDescriptor());
         Pdfwrite.pwSpace(out);
-        pfKey(out, Pdffontwords.fwFontName());
+        Pdfwords.fwKey(out, Pdfwords.fwFontName());
         Pdfwrite.pwName(out, base);
         Pdfwrite.pwSpace(out);
-        pfKey(out, Pdffontwords.fwFlags());
+        Pdfwords.fwKey(out, Pdfwords.fwFlags());
         Pdfwrite.pwInt(out, pfSymbolic());
         Pdfwrite.pwSpace(out);
-        pfKey(out, Pdffontwords.fwFontBbox());
+        Pdfwords.fwKey(out, Pdfwords.fwFontBbox());
         Pdfwrite.pwArrayOpen(out);
         Pdfwrite.pwSpace(out);
         Pdfwrite.pwInt(out, pfEm(b, Metrics.bboxXMin(b)));
@@ -324,22 +298,22 @@ public final class Pdffont {
         Pdfwrite.pwSpace(out);
         Pdfwrite.pwArrayClose(out);
         Pdfwrite.pwSpace(out);
-        pfKey(out, Pdffontwords.fwItalicAngle());
+        Pdfwords.fwKey(out, Pdfwords.fwItalicAngle());
         Pdfwrite.pwInt(out, Metrics.italicAngle(b));
         Pdfwrite.pwSpace(out);
-        pfKey(out, Pdffontwords.fwAscent());
+        Pdfwords.fwKey(out, Pdfwords.fwAscent());
         Pdfwrite.pwInt(out, pfEm(b, Metrics.hheaAscender(b)));
         Pdfwrite.pwSpace(out);
-        pfKey(out, Pdffontwords.fwDescent());
+        Pdfwords.fwKey(out, Pdfwords.fwDescent());
         Pdfwrite.pwInt(out, pfEm(b, Metrics.hheaDescender(b)));
         Pdfwrite.pwSpace(out);
-        pfKey(out, Pdffontwords.fwCapHeight());
+        Pdfwords.fwKey(out, Pdfwords.fwCapHeight());
         Pdfwrite.pwInt(out, pfEm(b, Metrics.capHeight(b)));
         Pdfwrite.pwSpace(out);
-        pfKey(out, Pdffontwords.fwStemV());
+        Pdfwords.fwKey(out, Pdfwords.fwStemV());
         Pdfwrite.pwInt(out, pfStemV());
         Pdfwrite.pwSpace(out);
-        pfKey(out, Pdffontwords.fwFontFile2());
+        Pdfwords.fwKey(out, Pdfwords.fwFontFile2());
         Pdfwrite.pwRef(out, file);
         Pdfwrite.pwSpace(out);
         Pdfwrite.pwDictClose(out);
@@ -356,40 +330,40 @@ public final class Pdffont {
         int n = Pdfwrite.pwOpen(out, xref);
         Pdfwrite.pwDictOpen(out);
         Pdfwrite.pwSpace(out);
-        pfKey(out, Pdffontwords.fwType());
-        pfValueName(out, Pdffontwords.fwFont());
+        Pdfwords.fwKey(out, Pdfwords.fwType());
+        Pdfwords.fwName(out, Pdfwords.fwFont());
         Pdfwrite.pwSpace(out);
-        pfKey(out, Pdffontwords.fwSubtype());
-        pfValueName(out, Pdffontwords.fwCidFontType2());
+        Pdfwords.fwKey(out, Pdfwords.fwSubtype());
+        Pdfwords.fwName(out, Pdfwords.fwCidFontType2());
         Pdfwrite.pwSpace(out);
-        pfKey(out, Pdffontwords.fwBaseFont());
+        Pdfwords.fwKey(out, Pdfwords.fwBaseFont());
         Pdfwrite.pwName(out, base);
         Pdfwrite.pwSpace(out);
-        pfKey(out, Pdffontwords.fwCidSystemInfo());
+        Pdfwords.fwKey(out, Pdfwords.fwCidSystemInfo());
         Pdfwrite.pwDictOpen(out);
         Pdfwrite.pwSpace(out);
-        pfKey(out, Pdffontwords.fwRegistry());
-        pfParen(out, Pdffontwords.fwAdobe(), tmp);
+        Pdfwords.fwKey(out, Pdfwords.fwRegistry());
+        pfParen(out, Pdfwords.fwAdobe(), tmp);
         Pdfwrite.pwSpace(out);
-        pfKey(out, Pdffontwords.fwOrdering());
-        pfParen(out, Pdffontwords.fwIdentity(), tmp);
+        Pdfwords.fwKey(out, Pdfwords.fwOrdering());
+        pfParen(out, Pdfwords.fwIdentity(), tmp);
         Pdfwrite.pwSpace(out);
-        pfKey(out, Pdffontwords.fwSupplement());
+        Pdfwords.fwKey(out, Pdfwords.fwSupplement());
         Pdfwrite.pwInt(out, 0);
         Pdfwrite.pwSpace(out);
         Pdfwrite.pwDictClose(out);
         Pdfwrite.pwSpace(out);
-        pfKey(out, Pdffontwords.fwFontDescriptor());
+        Pdfwords.fwKey(out, Pdfwords.fwFontDescriptor());
         Pdfwrite.pwRef(out, desc);
         Pdfwrite.pwSpace(out);
-        pfKey(out, Pdffontwords.fwDw());
+        Pdfwords.fwKey(out, Pdfwords.fwDw());
         Pdfwrite.pwInt(out, pfGlyphSpace());
         Pdfwrite.pwSpace(out);
-        pfKey(out, Pdffontwords.fwW());
+        Pdfwords.fwKey(out, Pdfwords.fwW());
         pfWidths(b, keep, out);
         Pdfwrite.pwSpace(out);
-        pfKey(out, Pdffontwords.fwCidToGidMap());
-        pfValueName(out, Pdffontwords.fwIdentity());
+        Pdfwords.fwKey(out, Pdfwords.fwCidToGidMap());
+        Pdfwords.fwName(out, Pdfwords.fwIdentity());
         Pdfwrite.pwSpace(out);
         Pdfwrite.pwDictClose(out);
         Pdfwrite.pwClose(out);
@@ -399,26 +373,26 @@ public final class Pdffont {
         int n = Pdfwrite.pwOpen(out, xref);
         Pdfwrite.pwDictOpen(out);
         Pdfwrite.pwSpace(out);
-        pfKey(out, Pdffontwords.fwType());
-        pfValueName(out, Pdffontwords.fwFont());
+        Pdfwords.fwKey(out, Pdfwords.fwType());
+        Pdfwords.fwName(out, Pdfwords.fwFont());
         Pdfwrite.pwSpace(out);
-        pfKey(out, Pdffontwords.fwSubtype());
-        pfValueName(out, Pdffontwords.fwType0());
+        Pdfwords.fwKey(out, Pdfwords.fwSubtype());
+        Pdfwords.fwName(out, Pdfwords.fwType0());
         Pdfwrite.pwSpace(out);
-        pfKey(out, Pdffontwords.fwBaseFont());
+        Pdfwords.fwKey(out, Pdfwords.fwBaseFont());
         Pdfwrite.pwName(out, base);
         Pdfwrite.pwSpace(out);
-        pfKey(out, Pdffontwords.fwEncoding());
-        pfValueName(out, Pdffontwords.fwIdentityH());
+        Pdfwords.fwKey(out, Pdfwords.fwEncoding());
+        Pdfwords.fwName(out, Pdfwords.fwIdentityH());
         Pdfwrite.pwSpace(out);
-        pfKey(out, Pdffontwords.fwDescendantFonts());
+        Pdfwords.fwKey(out, Pdfwords.fwDescendantFonts());
         Pdfwrite.pwArrayOpen(out);
         Pdfwrite.pwSpace(out);
         Pdfwrite.pwRef(out, cid);
         Pdfwrite.pwSpace(out);
         Pdfwrite.pwArrayClose(out);
         Pdfwrite.pwSpace(out);
-        pfKey(out, Pdffontwords.fwToUnicode());
+        Pdfwords.fwKey(out, Pdfwords.fwToUnicode());
         Pdfwrite.pwRef(out, uni);
         Pdfwrite.pwSpace(out);
         Pdfwrite.pwDictClose(out);

@@ -1,0 +1,14 @@
+# What ImageMagick says about each file.  Written by
+# kin/scripts/jpegcorpus.py.
+#
+# image <file> <width> <height> <components> <depth> <progressive>
+image arithmetic.jpg 32 24 3 8 0
+image big.jpg 160 120 3 8 0
+image cmyk.jpg 32 24 4 8 0
+image exif.jpg 32 24 3 8 0
+image gray.jpg 32 24 1 8 0
+image odd.jpg 17 5 3 8 0
+image progressive.jpg 32 24 3 8 1
+image restart.jpg 32 24 3 8 0
+image rgb-420.jpg 32 24 3 8 0
+image rgb-444.jpg 32 24 3 8 0

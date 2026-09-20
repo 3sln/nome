@@ -6,7 +6,7 @@ package pdffont
 import (
 	"nome/lu"
 	"nome/metrics"
-	"nome/pdffontwords"
+	"nome/pdfwords"
 	"nome/pdfwrite"
 	"nome/port"
 )
@@ -59,41 +59,12 @@ func PfEm(b []byte, v int32) int32 {
 	return lu.RoundDiv(v*PfGlyphSpace(), upem)
 }
 
-func pfWord(out *port.Cells, w int32) int32 {
-	var from int32 = pdffontwords.FwIndex[w*2+0]
-	var n int32 = pdffontwords.FwIndex[w*2+1]
-	var i int32 = 0
-	for i < n {
-		port.CellsPush(out, pdffontwords.FwText[from+i])
-		i += 1
-	}
-	return 0
-}
-
-func pfKey(out *port.Cells, w int32) int32 {
-	// A name in a dictionary: a slash, the name, and the space
-	// before whatever answers it. Written straight rather than
-	// through `pw-name`, because these names are this file's own
-	// and hold nothing that needs escaping -- `pw-name` is for a
-	// name that came from a font or a document.
-	port.CellsPush(out, 47)
-	pfWord(out, w)
-	pdfwrite.PwSpace(out)
-	return 0
-}
-
-func pfValueName(out *port.Cells, w int32) int32 {
-	port.CellsPush(out, 47)
-	pfWord(out, w)
-	return 0
-}
-
 func pfParen(out *port.Cells, w int32, tmp *port.Cells) int32 {
 	// One of the two strings a `CIDSystemInfo` holds, through
 	// `pw-string` so that the escaping is the writer's and not a
 	// second opinion about it.
 	port.CellsDrop(tmp, 0)
-	pfWord(tmp, w)
+	pdfwords.FwWrite(tmp, w)
 	pdfwrite.PwString(out, tmp)
 	return 0
 }
@@ -271,7 +242,7 @@ func PfCmap(uni *port.Cells, body *port.Cells) int32 {
 	// number of entries that follow, so the blocks are where the
 	// arithmetic is.
 	port.CellsDrop(body, 0)
-	pfWord(body, pdffontwords.FwCmapHead())
+	pdfwords.FwWrite(body, pdfwords.FwCmapHead())
 	var n int32 = port.CellsLen(uni) / 2
 	var at int32 = 0
 	for at < n {
@@ -281,16 +252,16 @@ func PfCmap(uni *port.Cells, body *port.Cells) int32 {
 			run = PfBlock()
 		}
 		pdfwrite.PwInt(body, run)
-		pfWord(body, pdffontwords.FwBeginBfchar())
+		pdfwords.FwWrite(body, pdfwords.FwBeginBfchar())
 		var k int32 = 0
 		for k < run {
 			pfBfchar(body, port.CellsAt(uni, (at+k)*2), port.CellsAt(uni, ((at+k)*2)+1))
 			k += 1
 		}
-		pfWord(body, pdffontwords.FwEndBfchar())
+		pdfwords.FwWrite(body, pdfwords.FwEndBfchar())
 		at += run
 	}
-	pfWord(body, pdffontwords.FwCmapTail())
+	pdfwords.FwWrite(body, pdfwords.FwCmapTail())
 	return 0
 }
 
@@ -303,17 +274,17 @@ func pfStreamObject(out *port.Cells, xref *port.Cells, body *port.Cells, len1 in
 	var n int32 = pdfwrite.PwOpen(out, xref)
 	pdfwrite.PwDictOpen(out)
 	pdfwrite.PwSpace(out)
-	pfKey(out, pdffontwords.FwLength())
+	pdfwords.FwKey(out, pdfwords.FwLength())
 	pdfwrite.PwInt(out, port.CellsLen(body))
 	pdfwrite.PwSpace(out)
 	if len1 > 0 {
-		pfKey(out, pdffontwords.FwLength1())
+		pdfwords.FwKey(out, pdfwords.FwLength1())
 		pdfwrite.PwInt(out, len1)
 		pdfwrite.PwSpace(out)
 	}
 	if flate == 1 {
-		pfKey(out, pdffontwords.FwFilter())
-		pfValueName(out, pdffontwords.FwFlateDecode())
+		pdfwords.FwKey(out, pdfwords.FwFilter())
+		pdfwords.FwName(out, pdfwords.FwFlateDecode())
 		pdfwrite.PwSpace(out)
 	}
 	pdfwrite.PwDictClose(out)
@@ -329,16 +300,16 @@ func pfDescriptor(b []byte, out *port.Cells, xref *port.Cells, base *port.Cells,
 	var n int32 = pdfwrite.PwOpen(out, xref)
 	pdfwrite.PwDictOpen(out)
 	pdfwrite.PwSpace(out)
-	pfKey(out, pdffontwords.FwType())
-	pfValueName(out, pdffontwords.FwFontDescriptor())
+	pdfwords.FwKey(out, pdfwords.FwType())
+	pdfwords.FwName(out, pdfwords.FwFontDescriptor())
 	pdfwrite.PwSpace(out)
-	pfKey(out, pdffontwords.FwFontName())
+	pdfwords.FwKey(out, pdfwords.FwFontName())
 	pdfwrite.PwName(out, base)
 	pdfwrite.PwSpace(out)
-	pfKey(out, pdffontwords.FwFlags())
+	pdfwords.FwKey(out, pdfwords.FwFlags())
 	pdfwrite.PwInt(out, PfSymbolic())
 	pdfwrite.PwSpace(out)
-	pfKey(out, pdffontwords.FwFontBbox())
+	pdfwords.FwKey(out, pdfwords.FwFontBbox())
 	pdfwrite.PwArrayOpen(out)
 	pdfwrite.PwSpace(out)
 	pdfwrite.PwInt(out, PfEm(b, metrics.BboxXMin(b)))
@@ -351,22 +322,22 @@ func pfDescriptor(b []byte, out *port.Cells, xref *port.Cells, base *port.Cells,
 	pdfwrite.PwSpace(out)
 	pdfwrite.PwArrayClose(out)
 	pdfwrite.PwSpace(out)
-	pfKey(out, pdffontwords.FwItalicAngle())
+	pdfwords.FwKey(out, pdfwords.FwItalicAngle())
 	pdfwrite.PwInt(out, metrics.ItalicAngle(b))
 	pdfwrite.PwSpace(out)
-	pfKey(out, pdffontwords.FwAscent())
+	pdfwords.FwKey(out, pdfwords.FwAscent())
 	pdfwrite.PwInt(out, PfEm(b, metrics.HheaAscender(b)))
 	pdfwrite.PwSpace(out)
-	pfKey(out, pdffontwords.FwDescent())
+	pdfwords.FwKey(out, pdfwords.FwDescent())
 	pdfwrite.PwInt(out, PfEm(b, metrics.HheaDescender(b)))
 	pdfwrite.PwSpace(out)
-	pfKey(out, pdffontwords.FwCapHeight())
+	pdfwords.FwKey(out, pdfwords.FwCapHeight())
 	pdfwrite.PwInt(out, PfEm(b, metrics.CapHeight(b)))
 	pdfwrite.PwSpace(out)
-	pfKey(out, pdffontwords.FwStemV())
+	pdfwords.FwKey(out, pdfwords.FwStemV())
 	pdfwrite.PwInt(out, PfStemV())
 	pdfwrite.PwSpace(out)
-	pfKey(out, pdffontwords.FwFontFile2())
+	pdfwords.FwKey(out, pdfwords.FwFontFile2())
 	pdfwrite.PwRef(out, file)
 	pdfwrite.PwSpace(out)
 	pdfwrite.PwDictClose(out)
@@ -384,40 +355,40 @@ func pfCidfont(b []byte, keep *port.Cells, out *port.Cells, xref *port.Cells, ba
 	var n int32 = pdfwrite.PwOpen(out, xref)
 	pdfwrite.PwDictOpen(out)
 	pdfwrite.PwSpace(out)
-	pfKey(out, pdffontwords.FwType())
-	pfValueName(out, pdffontwords.FwFont())
+	pdfwords.FwKey(out, pdfwords.FwType())
+	pdfwords.FwName(out, pdfwords.FwFont())
 	pdfwrite.PwSpace(out)
-	pfKey(out, pdffontwords.FwSubtype())
-	pfValueName(out, pdffontwords.FwCidFontType2())
+	pdfwords.FwKey(out, pdfwords.FwSubtype())
+	pdfwords.FwName(out, pdfwords.FwCidFontType2())
 	pdfwrite.PwSpace(out)
-	pfKey(out, pdffontwords.FwBaseFont())
+	pdfwords.FwKey(out, pdfwords.FwBaseFont())
 	pdfwrite.PwName(out, base)
 	pdfwrite.PwSpace(out)
-	pfKey(out, pdffontwords.FwCidSystemInfo())
+	pdfwords.FwKey(out, pdfwords.FwCidSystemInfo())
 	pdfwrite.PwDictOpen(out)
 	pdfwrite.PwSpace(out)
-	pfKey(out, pdffontwords.FwRegistry())
-	pfParen(out, pdffontwords.FwAdobe(), tmp)
+	pdfwords.FwKey(out, pdfwords.FwRegistry())
+	pfParen(out, pdfwords.FwAdobe(), tmp)
 	pdfwrite.PwSpace(out)
-	pfKey(out, pdffontwords.FwOrdering())
-	pfParen(out, pdffontwords.FwIdentity(), tmp)
+	pdfwords.FwKey(out, pdfwords.FwOrdering())
+	pfParen(out, pdfwords.FwIdentity(), tmp)
 	pdfwrite.PwSpace(out)
-	pfKey(out, pdffontwords.FwSupplement())
+	pdfwords.FwKey(out, pdfwords.FwSupplement())
 	pdfwrite.PwInt(out, 0)
 	pdfwrite.PwSpace(out)
 	pdfwrite.PwDictClose(out)
 	pdfwrite.PwSpace(out)
-	pfKey(out, pdffontwords.FwFontDescriptor())
+	pdfwords.FwKey(out, pdfwords.FwFontDescriptor())
 	pdfwrite.PwRef(out, desc)
 	pdfwrite.PwSpace(out)
-	pfKey(out, pdffontwords.FwDw())
+	pdfwords.FwKey(out, pdfwords.FwDw())
 	pdfwrite.PwInt(out, PfGlyphSpace())
 	pdfwrite.PwSpace(out)
-	pfKey(out, pdffontwords.FwW())
+	pdfwords.FwKey(out, pdfwords.FwW())
 	PfWidths(b, keep, out)
 	pdfwrite.PwSpace(out)
-	pfKey(out, pdffontwords.FwCidToGidMap())
-	pfValueName(out, pdffontwords.FwIdentity())
+	pdfwords.FwKey(out, pdfwords.FwCidToGidMap())
+	pdfwords.FwName(out, pdfwords.FwIdentity())
 	pdfwrite.PwSpace(out)
 	pdfwrite.PwDictClose(out)
 	pdfwrite.PwClose(out)
@@ -428,26 +399,26 @@ func pfType0(out *port.Cells, xref *port.Cells, base *port.Cells, cid int32, uni
 	var n int32 = pdfwrite.PwOpen(out, xref)
 	pdfwrite.PwDictOpen(out)
 	pdfwrite.PwSpace(out)
-	pfKey(out, pdffontwords.FwType())
-	pfValueName(out, pdffontwords.FwFont())
+	pdfwords.FwKey(out, pdfwords.FwType())
+	pdfwords.FwName(out, pdfwords.FwFont())
 	pdfwrite.PwSpace(out)
-	pfKey(out, pdffontwords.FwSubtype())
-	pfValueName(out, pdffontwords.FwType0())
+	pdfwords.FwKey(out, pdfwords.FwSubtype())
+	pdfwords.FwName(out, pdfwords.FwType0())
 	pdfwrite.PwSpace(out)
-	pfKey(out, pdffontwords.FwBaseFont())
+	pdfwords.FwKey(out, pdfwords.FwBaseFont())
 	pdfwrite.PwName(out, base)
 	pdfwrite.PwSpace(out)
-	pfKey(out, pdffontwords.FwEncoding())
-	pfValueName(out, pdffontwords.FwIdentityH())
+	pdfwords.FwKey(out, pdfwords.FwEncoding())
+	pdfwords.FwName(out, pdfwords.FwIdentityH())
 	pdfwrite.PwSpace(out)
-	pfKey(out, pdffontwords.FwDescendantFonts())
+	pdfwords.FwKey(out, pdfwords.FwDescendantFonts())
 	pdfwrite.PwArrayOpen(out)
 	pdfwrite.PwSpace(out)
 	pdfwrite.PwRef(out, cid)
 	pdfwrite.PwSpace(out)
 	pdfwrite.PwArrayClose(out)
 	pdfwrite.PwSpace(out)
-	pfKey(out, pdffontwords.FwToUnicode())
+	pdfwords.FwKey(out, pdfwords.FwToUnicode())
 	pdfwrite.PwRef(out, uni)
 	pdfwrite.PwSpace(out)
 	pdfwrite.PwDictClose(out)

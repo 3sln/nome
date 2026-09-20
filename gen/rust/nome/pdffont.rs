@@ -3,7 +3,7 @@
 
 use crate::nome::lu::*;
 use crate::nome::metrics::*;
-use crate::nome::pdffontwords::*;
+use crate::nome::pdfwords::*;
 use crate::nome::pdfwrite::*;
 
 pub fn pf_glyph_space() -> i32 {
@@ -49,38 +49,12 @@ pub fn pf_em(b: &[u8], v: i32) -> i32 {
     }
     return round_div(v * pf_glyph_space(), upem);
 }
-pub(crate) fn pf_word(mut out: &mut crate::port::Cells, w: i32) -> i32 {
-    let from: i32 = FW_INDEX[(w * 2 + 0) as usize];
-    let n: i32 = FW_INDEX[(w * 2 + 1) as usize];
-    let mut i: i32 = 0;
-    while i < n {
-        crate::port::cells_push(out, FW_TEXT[(from + i) as usize]);
-        i += 1;
-    }
-    return 0;
-}
-pub(crate) fn pf_key(mut out: &mut crate::port::Cells, w: i32) -> i32 {
-    // A name in a dictionary: a slash, the name, and the space
-    // before whatever answers it. Written straight rather than
-    // through `pw-name`, because these names are this file's own
-    // and hold nothing that needs escaping -- `pw-name` is for a
-    // name that came from a font or a document.
-    crate::port::cells_push(out, 47);
-    pf_word(out, w);
-    pw_space(out);
-    return 0;
-}
-pub(crate) fn pf_value_name(mut out: &mut crate::port::Cells, w: i32) -> i32 {
-    crate::port::cells_push(out, 47);
-    pf_word(out, w);
-    return 0;
-}
 pub(crate) fn pf_paren(mut out: &mut crate::port::Cells, w: i32, mut tmp: &mut crate::port::Cells) -> i32 {
     // One of the two strings a `CIDSystemInfo` holds, through
     // `pw-string` so that the escaping is the writer's and not a
     // second opinion about it.
     crate::port::cells_drop(tmp, 0);
-    pf_word(tmp, w);
+    fw_write(tmp, w);
     pw_string(out, tmp);
     return 0;
 }
@@ -247,7 +221,7 @@ pub fn pf_cmap(uni: &mut crate::port::Cells, mut body: &mut crate::port::Cells) 
     // number of entries that follow, so the blocks are where the
     // arithmetic is.
     crate::port::cells_drop(body, 0);
-    pf_word(body, fw_cmap_head());
+    fw_write(body, fw_cmap_head());
     let n: i32 = crate::port::cells_len(uni) / 2;
     let mut at: i32 = 0;
     while at < n {
@@ -257,16 +231,16 @@ pub fn pf_cmap(uni: &mut crate::port::Cells, mut body: &mut crate::port::Cells) 
             run = pf_block();
         }
         pw_int(body, run);
-        pf_word(body, fw_begin_bfchar());
+        fw_write(body, fw_begin_bfchar());
         let mut k: i32 = 0;
         while k < run {
             pf_bfchar(body, crate::port::cells_at(uni, (at + k) * 2), crate::port::cells_at(uni, ((at + k) * 2) + 1));
             k += 1;
         }
-        pf_word(body, fw_end_bfchar());
+        fw_write(body, fw_end_bfchar());
         at += run;
     }
-    pf_word(body, fw_cmap_tail());
+    fw_write(body, fw_cmap_tail());
     return 0;
 }
 pub(crate) fn pf_stream_object(mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells, body: &mut crate::port::Cells, len1: i32, flate: i32) -> i32 {
@@ -278,17 +252,17 @@ pub(crate) fn pf_stream_object(mut out: &mut crate::port::Cells, mut xref: &mut 
     let n: i32 = pw_open(out, xref);
     pw_dict_open(out);
     pw_space(out);
-    pf_key(out, fw_length());
+    fw_key(out, fw_length());
     pw_int(out, crate::port::cells_len(body));
     pw_space(out);
     if len1 > 0 {
-        pf_key(out, fw_length1());
+        fw_key(out, fw_length1());
         pw_int(out, len1);
         pw_space(out);
     }
     if flate == 1 {
-        pf_key(out, fw_filter());
-        pf_value_name(out, fw_flate_decode());
+        fw_key(out, fw_filter());
+        fw_name(out, fw_flate_decode());
         pw_space(out);
     }
     pw_dict_close(out);
@@ -303,16 +277,16 @@ pub(crate) fn pf_descriptor(b: &[u8], mut out: &mut crate::port::Cells, mut xref
     let n: i32 = pw_open(out, xref);
     pw_dict_open(out);
     pw_space(out);
-    pf_key(out, fw_type());
-    pf_value_name(out, fw_font_descriptor());
+    fw_key(out, fw_type());
+    fw_name(out, fw_font_descriptor());
     pw_space(out);
-    pf_key(out, fw_font_name());
+    fw_key(out, fw_font_name());
     pw_name(out, base);
     pw_space(out);
-    pf_key(out, fw_flags());
+    fw_key(out, fw_flags());
     pw_int(out, pf_symbolic());
     pw_space(out);
-    pf_key(out, fw_font_bbox());
+    fw_key(out, fw_font_bbox());
     pw_array_open(out);
     pw_space(out);
     pw_int(out, pf_em(b, bbox_x_min(b)));
@@ -325,22 +299,22 @@ pub(crate) fn pf_descriptor(b: &[u8], mut out: &mut crate::port::Cells, mut xref
     pw_space(out);
     pw_array_close(out);
     pw_space(out);
-    pf_key(out, fw_italic_angle());
+    fw_key(out, fw_italic_angle());
     pw_int(out, italic_angle(b));
     pw_space(out);
-    pf_key(out, fw_ascent());
+    fw_key(out, fw_ascent());
     pw_int(out, pf_em(b, hhea_ascender(b)));
     pw_space(out);
-    pf_key(out, fw_descent());
+    fw_key(out, fw_descent());
     pw_int(out, pf_em(b, hhea_descender(b)));
     pw_space(out);
-    pf_key(out, fw_cap_height());
+    fw_key(out, fw_cap_height());
     pw_int(out, pf_em(b, cap_height(b)));
     pw_space(out);
-    pf_key(out, fw_stem_v());
+    fw_key(out, fw_stem_v());
     pw_int(out, pf_stem_v());
     pw_space(out);
-    pf_key(out, fw_font_file2());
+    fw_key(out, fw_font_file2());
     pw_ref(out, file);
     pw_space(out);
     pw_dict_close(out);
@@ -357,40 +331,40 @@ pub(crate) fn pf_cidfont(b: &[u8], keep: &mut crate::port::Cells, mut out: &mut 
     let n: i32 = pw_open(out, xref);
     pw_dict_open(out);
     pw_space(out);
-    pf_key(out, fw_type());
-    pf_value_name(out, fw_font());
+    fw_key(out, fw_type());
+    fw_name(out, fw_font());
     pw_space(out);
-    pf_key(out, fw_subtype());
-    pf_value_name(out, fw_cid_font_type2());
+    fw_key(out, fw_subtype());
+    fw_name(out, fw_cid_font_type2());
     pw_space(out);
-    pf_key(out, fw_base_font());
+    fw_key(out, fw_base_font());
     pw_name(out, base);
     pw_space(out);
-    pf_key(out, fw_cid_system_info());
+    fw_key(out, fw_cid_system_info());
     pw_dict_open(out);
     pw_space(out);
-    pf_key(out, fw_registry());
+    fw_key(out, fw_registry());
     pf_paren(out, fw_adobe(), tmp);
     pw_space(out);
-    pf_key(out, fw_ordering());
+    fw_key(out, fw_ordering());
     pf_paren(out, fw_identity(), tmp);
     pw_space(out);
-    pf_key(out, fw_supplement());
+    fw_key(out, fw_supplement());
     pw_int(out, 0);
     pw_space(out);
     pw_dict_close(out);
     pw_space(out);
-    pf_key(out, fw_font_descriptor());
+    fw_key(out, fw_font_descriptor());
     pw_ref(out, desc);
     pw_space(out);
-    pf_key(out, fw_dw());
+    fw_key(out, fw_dw());
     pw_int(out, pf_glyph_space());
     pw_space(out);
-    pf_key(out, fw_w());
+    fw_key(out, fw_w());
     pf_widths(b, keep, out);
     pw_space(out);
-    pf_key(out, fw_cid_to_gid_map());
-    pf_value_name(out, fw_identity());
+    fw_key(out, fw_cid_to_gid_map());
+    fw_name(out, fw_identity());
     pw_space(out);
     pw_dict_close(out);
     pw_close(out);
@@ -400,26 +374,26 @@ pub(crate) fn pf_type0(mut out: &mut crate::port::Cells, mut xref: &mut crate::p
     let n: i32 = pw_open(out, xref);
     pw_dict_open(out);
     pw_space(out);
-    pf_key(out, fw_type());
-    pf_value_name(out, fw_font());
+    fw_key(out, fw_type());
+    fw_name(out, fw_font());
     pw_space(out);
-    pf_key(out, fw_subtype());
-    pf_value_name(out, fw_type0());
+    fw_key(out, fw_subtype());
+    fw_name(out, fw_type0());
     pw_space(out);
-    pf_key(out, fw_base_font());
+    fw_key(out, fw_base_font());
     pw_name(out, base);
     pw_space(out);
-    pf_key(out, fw_encoding());
-    pf_value_name(out, fw_identity_h());
+    fw_key(out, fw_encoding());
+    fw_name(out, fw_identity_h());
     pw_space(out);
-    pf_key(out, fw_descendant_fonts());
+    fw_key(out, fw_descendant_fonts());
     pw_array_open(out);
     pw_space(out);
     pw_ref(out, cid);
     pw_space(out);
     pw_array_close(out);
     pw_space(out);
-    pf_key(out, fw_to_unicode());
+    fw_key(out, fw_to_unicode());
     pw_ref(out, uni);
     pw_space(out);
     pw_dict_close(out);
