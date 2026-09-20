@@ -100,6 +100,23 @@ else
   echo "  ok   nothing under gen/ is untracked"
 fi
 
+# AND THE OTHER DIRECTION, which this script has claimed to check since it
+# was written and did not. `want` was a third of the tree -- kin analysed
+# each source alone, a source that requires a sibling threw, and the throw
+# was swallowed -- so a comparison in this direction would have called 288
+# perfectly good files orphans. It is real now that `destinations` refuses a
+# short answer, and what it catches is a namespace that was renamed or
+# deleted while its output stayed committed. (D386.)
+orphaned=$(comm -13 "$want" "$have" || true)
+if [ -n "$orphaned" ]; then
+  echo "  FAIL a file under gen/ is produced by no source -- a namespace was"
+  echo "       renamed or deleted and its output stayed:"
+  printf '%s\n' "$orphaned" | sed 's/^/    /'
+  fails=$((fails+1))
+else
+  echo "  ok   every committed file under gen/ has a source that produces it"
+fi
+
 missing=$(comm -23 "$want" "$have" || true)
 if [ -n "$missing" ]; then
   echo "  FAIL a source claims a destination that is not committed:"
