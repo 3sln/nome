@@ -369,6 +369,52 @@
                        (su-clamp (+ fa (su-mul fb ba)) (su-opaque))))))))
   (return 0))
 
+;; -------------------------------------------------- §8's groups
+;;
+;; `A compositing group is rendered by first compositing the elements of the
+;; group onto the initial backdrop. The result of this is a single element
+;; containing color and alpha information. This element is then composited
+;; onto the group backdrop.`
+;;
+;; SO A GROUP IS A SURFACE, and there is nothing else to it. The elements
+;; are composited into a buffer of their own -- which for an ISOLATED group
+;; is a new one, `black and fully transparent`, and `su-new` already makes
+;; exactly that -- and then the buffer is composited onto another one. This
+;; is the second half: one surface onto another, as a single element, with
+;; the group's own alpha, blend mode and operator.
+;;
+;; AND THE ALPHA IS THE GROUP'S, not the pixels'. §8's `single element` has
+;; one opacity for all of it -- an `opacity: 0.5` on a box does not make
+;; each glyph half transparent and then composite them, it composites them
+;; and then halves the result, which is a different picture wherever they
+;; overlap.
+
+(defn ^:pub ^I32 su-group [^:mut ^Cells dst ^Cells src ^I32 dx ^I32 dy
+                           ^I32 alpha ^I32 mode ^I32 op]
+  (comment "One surface onto another at an offset, as a single element.")
+  (comment "")
+  (comment "THE SOURCE IS UN-PREMULTIPLIED ON THE WAY OUT AND THE GROUP'S")
+  (comment "ALPHA IS MULTIPLIED IN. `su-composite` takes a colour and a")
+  (comment "coverage, because that is what a caller drawing a shape has;")
+  (comment "a buffer holds contributions, because that is what compositing")
+  (comment "produces. The two forms meet here, once a pixel.")
+  (let [^I32 w (su-width src)
+        ^I32 h (su-height src)
+        ^I32 ga (su-clamp alpha (su-opaque))
+        ^:mut ^I32 y 0]
+    (while (< y h)
+      (do (let [^:mut ^I32 x 0]
+            (while (< x w)
+              (do (let [^I32 sa (su-get src x y 3)]
+                    (su-composite dst (+ dx x) (+ dy y)
+                                  (su-unpremul (su-get src x y 0) sa)
+                                  (su-unpremul (su-get src x y 1) sa)
+                                  (su-unpremul (su-get src x y 2) sa)
+                                  (su-mul sa ga) mode op))
+                  (set x (+ x 1)))))
+          (set y (+ y 1)))))
+  (return 0))
+
 (defn ^:pub ^I32 su-row [^:mut ^Cells buf ^I32 py ^I32 left ^Cells cov
                          ^I32 r ^I32 g ^I32 b ^I32 a]
   (comment "A solid colour through one row of `nome.raster`'s coverage.")
@@ -482,6 +528,42 @@
       (while (< x2 8)
         (do (set acc (+ (* acc 31) (+ (su-get buf x2 0 3) 1)))
             (set x2 (+ x2 1)))))
+    (comment "And §8's group: a surface of its own, composited onto")
+    (comment "another as ONE element at an offset, once with default")
+    (comment "attributes and once with an alpha, a mode and an operator.")
+    (comment "Three wide by two high and landing at (1,1) on a five by")
+    (comment "four page, because a square group and a symmetric offset")
+    (comment "hide a swapped pair of coordinates in every language at")
+    (comment "once.")
+    (let [^:mut ^I32 ga 0]
+      (while (< ga 2)
+        (do (su-new cov 3 2)
+            (let [^:mut ^I32 gx 0]
+              (while (< gx 3)
+                (do (let [^:mut ^I32 gy 0]
+                      (while (< gy 2)
+                        (do (su-composite cov gx gy (+ 10 (* 70 gx))
+                                          (+ 40 (* 90 gy)) 200
+                                          (+ 60 (* 90 gy)) 0 3)
+                            (set gy (+ gy 1)))))
+                    (set gx (+ gx 1)))))
+            (su-new buf 5 4)
+            (su-set buf 2 1 (su-mul 200 96) (su-mul 40 96)
+                    (su-mul 130 96) 96)
+            (su-group buf cov 1 1 (+ 95 (* 160 ga)) (* 5 ga) (* 3 ga))
+            (let [^:mut ^I32 px 0]
+              (while (< px 5)
+                (do (let [^:mut ^I32 py 0]
+                      (while (< py 4)
+                        (do (let [^:mut ^I32 pc 0]
+                              (while (< pc 4)
+                                (do (set acc (+ (* acc 31)
+                                                (+ (su-get buf px py pc)
+                                                   1)))
+                                    (set pc (+ pc 1)))))
+                            (set py (+ py 1)))))
+                    (set px (+ px 1)))))
+            (set ga (+ ga 1)))))
     (comment "And the two conversions, over the range each is defined on.")
     (let [^:mut ^I32 a 0]
       (while (<= a 255)

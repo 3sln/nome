@@ -385,6 +385,30 @@ func SuComposite(buf *port.Cells, x int32, y int32, r int32, g int32, b int32, a
 	return 0
 }
 
+func SuGroup(dst *port.Cells, src *port.Cells, dx int32, dy int32, alpha int32, mode int32, op int32) int32 {
+	// One surface onto another at an offset, as a single element.
+	//
+	// THE SOURCE IS UN-PREMULTIPLIED ON THE WAY OUT AND THE GROUP'S
+	// ALPHA IS MULTIPLIED IN. `su-composite` takes a colour and a
+	// coverage, because that is what a caller drawing a shape has;
+	// a buffer holds contributions, because that is what compositing
+	// produces. The two forms meet here, once a pixel.
+	var w int32 = SuWidth(src)
+	var h int32 = SuHeight(src)
+	var ga int32 = suClamp(alpha, SuOpaque())
+	var y int32 = 0
+	for y < h {
+		var x int32 = 0
+		for x < w {
+			var sa int32 = SuGet(src, x, y, 3)
+			SuComposite(dst, dx+x, dy+y, SuUnpremul(SuGet(src, x, y, 0), sa), SuUnpremul(SuGet(src, x, y, 1), sa), SuUnpremul(SuGet(src, x, y, 2), sa), SuMul(sa, ga), mode, op)
+			x += 1
+		}
+		y += 1
+	}
+	return 0
+}
+
 func SuRow(buf *port.Cells, py int32, left int32, cov *port.Cells, r int32, g int32, b int32, a int32) int32 {
 	// A solid colour through one row of `nome.raster`'s coverage.
 	// That coverage is already 0..255, so it multiplies the source
@@ -504,6 +528,43 @@ func Probe(buf *port.Cells, cov *port.Cells) int32 {
 	for x2 < 8 {
 		acc = (acc * 31) + (SuGet(buf, x2, 0, 3) + 1)
 		x2 += 1
+	}
+	// And §8's group: a surface of its own, composited onto
+	// another as ONE element at an offset, once with default
+	// attributes and once with an alpha, a mode and an operator.
+	// Three wide by two high and landing at (1,1) on a five by
+	// four page, because a square group and a symmetric offset
+	// hide a swapped pair of coordinates in every language at
+	// once.
+	var ga int32 = 0
+	for ga < 2 {
+		SuNew(cov, 3, 2)
+		var gx int32 = 0
+		for gx < 3 {
+			var gy int32 = 0
+			for gy < 2 {
+				SuComposite(cov, gx, gy, 10+(70*gx), 40+(90*gy), 200, 60+(90*gy), 0, 3)
+				gy += 1
+			}
+			gx += 1
+		}
+		SuNew(buf, 5, 4)
+		SuSet(buf, 2, 1, SuMul(200, 96), SuMul(40, 96), SuMul(130, 96), 96)
+		SuGroup(buf, cov, 1, 1, 95+(160*ga), 5*ga, 3*ga)
+		var px int32 = 0
+		for px < 5 {
+			var py int32 = 0
+			for py < 4 {
+				var pc int32 = 0
+				for pc < 4 {
+					acc = (acc * 31) + (SuGet(buf, px, py, pc) + 1)
+					pc += 1
+				}
+				py += 1
+			}
+			px += 1
+		}
+		ga += 1
 	}
 	// And the two conversions, over the range each is defined on.
 	var a int32 = 0

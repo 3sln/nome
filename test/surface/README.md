@@ -148,3 +148,84 @@ source-over is now required to equal `su-blend` for every one of the sixteen
 modes.
 
 (D395.)
+
+
+---
+
+# And §8's transparency groups
+
+CSS Compositing and Blending 1 §8. `bb surface` — group invariance over
+12,288 pictures, 160 group cells against cairo, **85 of 85**, fifteen
+further mutations and none surviving.
+
+> A compositing group is rendered by first compositing the elements of the
+> group onto the initial backdrop. The result of this is a single element
+> containing color and alpha information. This element is then composited
+> onto the group backdrop.
+
+**So a group is a surface, and there is nothing else to it.** The elements
+composite into a buffer of their own and the buffer composites onto another
+one — which is all `su-group` is: one surface onto another at an offset, with
+the group's own alpha, blend mode and operator.
+
+§8.2 says an isolated group's initial backdrop is *black and fully
+transparent*, and `su-new` already makes exactly that. There is no second
+constructor and no `isolate` flag, because **isolation is not an attribute of
+the compositing step** — it is a statement about which buffer the elements
+were painted into, and a fresh surface is the isolated one.
+
+## The alpha is the group's, not the elements'
+
+`opacity: 0.5` on a box does not halve each glyph and composite them; it
+composites them and halves the result, and **the two differ wherever the
+elements overlap**. That is the whole content of *a single element*, and it
+is checked both ways: onto a transparent page the group at an alpha is its
+own picture scaled exactly, and pushing the same alpha into each element
+gives a different picture — which the gate requires to happen, because a law
+that holds vacuously proves nothing.
+
+The mode and the operator are the group's too: a group holding one element is
+that element composited with the group's attributes, over all thirteen
+operators and all sixteen modes.
+
+## Group invariance is the law worth having
+
+> Adding or removing grouping with default attributes shall not show visual
+> differences. so: A + B + C = A + (B + C) = (A + B) + C.
+
+Every backdrop against every ordered triple of the eight sources, each
+picture painted four ways — flat, with the tail grouped, with the head
+grouped, and with all three grouped: **12,288 comparisons**. Worst
+difference **two levels**, and that is not free rounding. A group hands its
+pixel on as a *colour*, so it un-premultiplies and the composite multiplies
+back, and at a small alpha that round trip costs a level in each direction.
+The number is measured and printed rather than assumed.
+
+## And cairo agrees about the alpha
+
+SVG's `<g opacity>` **is** §8's group with default attributes and an alpha,
+so Inkscape can be asked the same question: forty columns of one pixel, the
+backdrop painted first and two elements inside the group, five alphas.
+Premultiplied comparison again, worst difference two levels.
+
+## The square that hid two mutations
+
+The placement test started as a 3×3 group at (2,1), and two mutations lived
+through it: reading the group's **height** for its width, and addressing its
+pixels by **(y,x)**. Both are invisible when the two numbers are the same
+number — §5.1's own stride mutation, one layer down, taught exactly this.
+
+Making it 3×2 was not enough either. The far column then landed *off* the
+page, so a loop that never reached that column was still invisible. It takes
+**both**: a non-square group placed once well inside the page and once
+hanging off two edges at the same time.
+
+## What is not here
+
+A **non-isolated** group, whose initial backdrop is the page itself, needs
+the page's contribution removed from the result before the group is
+composited back — otherwise the backdrop is counted twice. §8 says only that
+*steps shall be taken*; ISO 32000-1 §11.4.6 gives the arithmetic. It waits
+on a caller that has a backdrop to remove, which is the display list.
+
+(D396.)

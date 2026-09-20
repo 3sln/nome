@@ -1002,6 +1002,352 @@ func main() {
 			" in %d channels", modes))
 	}
 
+	// --------------------------------------- §8's transparency groups
+	//
+	// `A compositing group is rendered by first compositing the elements
+	// of the group onto the initial backdrop. The result of this is a
+	// single element containing color and alpha information. This element
+	// is then composited onto the group backdrop.`
+	//
+	// So the group is a surface and `su-group` is the second sentence.
+	// §8.1 gives the law that makes grouping worth having -- with default
+	// attributes it is INVISIBLE, `A + B + C = A + (B + C) = (A + B) + C`
+	// -- and §8.2 gives the one attribute that is not a number, which is
+	// that an isolated group starts `black and fully transparent`.
+	{
+		// Elements painted in order onto a backdrop, answered
+		// premultiplied. `group` (when not nil) is painted into a
+		// surface of its own first and composited as one element.
+		run := func(b px, head []px, grp []px, tail []px, alpha int32,
+			mode int32, op int32) [4]int32 {
+			buf := port.NewCells()
+			surface.SuNew(buf, 1, 1)
+			surface.SuSet(buf, 0, 0, surface.SuMul(b.r, b.a),
+				surface.SuMul(b.g, b.a), surface.SuMul(b.b, b.a), b.a)
+			paint := func(into *port.Cells, els []px) {
+				for _, e := range els {
+					surface.SuComposite(into, 0, 0, e.r, e.g, e.b, e.a,
+						blend.BlNormal(), surface.SuSourceOver())
+				}
+			}
+			paint(buf, head)
+			if grp != nil {
+				// §8.2: a new surface IS the isolated group's initial
+				// backdrop, with nothing of the page in it.
+				g := port.NewCells()
+				surface.SuNew(g, 1, 1)
+				paint(g, grp)
+				surface.SuGroup(buf, g, 0, 0, alpha, mode, op)
+				port.CellsDrop(g, 0)
+			}
+			paint(buf, tail)
+			var out [4]int32
+			for ch := int32(0); ch < 4; ch++ {
+				out[ch] = surface.SuGet(buf, 0, 0, ch)
+			}
+			port.CellsDrop(buf, 0)
+			return out
+		}
+		gap := func(one, two [4]int32) int {
+			worst := 0
+			for ch := 0; ch < 4; ch++ {
+				d := int(one[ch] - two[ch])
+				if d < 0 {
+					d = -d
+				}
+				if d > worst {
+					worst = d
+				}
+			}
+			return worst
+		}
+
+		// §8.1's GROUP INVARIANCE, over every backdrop and every ordered
+		// triple of the eight sources: 4096 pictures, each painted four
+		// ways. The tolerance is not free -- a group un-premultiplies
+		// its pixel to hand it on as a colour and that costs a level at
+		// small alphas -- so the worst is measured and printed.
+		full, spot, worst := 0, "", 0
+		for _, b := range back {
+			for _, a := range src {
+				for _, bb := range src {
+					for _, c := range src {
+						flat := run(b, []px{a, bb, c}, nil, nil, 255,
+							blend.BlNormal(), surface.SuSourceOver())
+						for _, way := range [][4]int32{
+							run(b, []px{a}, []px{bb, c}, nil, 255,
+								blend.BlNormal(), surface.SuSourceOver()),
+							run(b, nil, []px{a, bb}, []px{c}, 255,
+								blend.BlNormal(), surface.SuSourceOver()),
+							run(b, nil, []px{a, bb, c}, nil, 255,
+								blend.BlNormal(), surface.SuSourceOver()),
+						} {
+							d := gap(flat, way)
+							if d > worst {
+								worst = d
+							}
+							if d > 2 {
+								full++
+								if spot == "" {
+									spot = fmt.Sprintf("backdrop %v then"+
+										" %v %v %v: %v ungrouped and %v"+
+										" grouped", b, a, bb, c, flat, way)
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+		ok(full == 0, fmt.Sprintf("grouping was visible in %d pictures:"+
+			" %s", full, spot))
+		fmt.Printf("  group invariance over %d pictures, worst"+
+			" difference %d\n", 8*8*8*8*3, worst)
+
+		// THE ALPHA IS THE GROUP'S. `opacity` on a box does not halve
+		// each element and composite them -- it composites them and
+		// halves the result, and the two differ wherever the elements
+		// overlap. Onto a transparent page the first is exactly the
+		// flattened group scaled, which is what makes it one element.
+		scaled, apart := 0, 0
+		clear := px{0, 0, 0, 0}
+		for _, alpha := range []int32{0, 1, 64, 128, 200, 254, 255} {
+			for _, a := range src {
+				for _, bb := range src {
+					flat := run(clear, nil, []px{a, bb}, nil, 255,
+						blend.BlNormal(), surface.SuSourceOver())
+					got := run(clear, nil, []px{a, bb}, nil, alpha,
+						blend.BlNormal(), surface.SuSourceOver())
+					for ch := 0; ch < 4; ch++ {
+						if d := int(got[ch] -
+							surface.SuMul(flat[ch], alpha)); d > 1 ||
+							d < -1 {
+							scaled++
+						}
+					}
+					// And the other reading, which is a different
+					// picture: the alpha pushed into each element.
+					thin := run(clear, nil, []px{
+						{a.r, a.g, a.b, surface.SuMul(a.a, alpha)},
+						{bb.r, bb.g, bb.b, surface.SuMul(bb.a, alpha)}},
+						nil, 255, blend.BlNormal(),
+						surface.SuSourceOver())
+					if gap(got, thin) > 2 {
+						apart++
+					}
+				}
+			}
+		}
+		// AND AN ALPHA OUT OF RANGE IS THE NEAREST ONE IN IT, which is
+		// the stance `su-set` already takes: a caller can write
+		// anything, so every entry point clamps what it is given. The
+		// clamp has to happen BEFORE the multiply -- an alpha of 300
+		// scaled into `su-mul` and clamped afterwards leaves a pixel
+		// brighter than its own opaque self.
+		wild := 0
+		for _, out := range []struct{ given, same int32 }{
+			{-40, 0}, {-1, 0}, {256, 255}, {300, 255}, {4000, 255},
+		} {
+			for _, b := range back {
+				for _, a := range src {
+					for _, bb := range src {
+						one := run(b, nil, []px{a, bb}, nil, out.given,
+							blend.BlNormal(), surface.SuSourceOver())
+						two := run(b, nil, []px{a, bb}, nil, out.same,
+							blend.BlNormal(), surface.SuSourceOver())
+						if gap(one, two) != 0 {
+							wild++
+						}
+					}
+				}
+			}
+		}
+		ok(wild == 0, fmt.Sprintf("a group alpha outside 0..255 was not"+
+			" the nearest one inside it, in %d pictures", wild))
+
+		ok(scaled == 0, fmt.Sprintf("a group at alpha is not its own"+
+			" picture scaled, in %d channels", scaled))
+		ok(apart > 0, "pushing the alpha into each element made the"+
+			" same picture every time, so the group is not one element")
+
+		// THE MODE AND THE OPERATOR ARE THE GROUP'S TOO. A group holding
+		// one element is that element composited with the group's
+		// attributes, over all thirteen operators and every mode.
+		forwarded := 0
+		for op := int32(0); op < surface.SuOperators(); op++ {
+			for mode := int32(0); mode < blend.BlModes(); mode++ {
+				for _, b := range back {
+					for _, sp := range src {
+						one := run(b, nil, []px{sp}, nil, 255, mode, op)
+						two := run(b, nil, nil, nil, 255,
+							blend.BlNormal(), surface.SuSourceOver())
+						_ = two
+						buf := port.NewCells()
+						surface.SuNew(buf, 1, 1)
+						surface.SuSet(buf, 0, 0, surface.SuMul(b.r, b.a),
+							surface.SuMul(b.g, b.a),
+							surface.SuMul(b.b, b.a), b.a)
+						surface.SuComposite(buf, 0, 0, sp.r, sp.g, sp.b,
+							sp.a, mode, op)
+						var want [4]int32
+						for ch := int32(0); ch < 4; ch++ {
+							want[ch] = surface.SuGet(buf, 0, 0, ch)
+						}
+						port.CellsDrop(buf, 0)
+						if gap(one, want) > 1 {
+							forwarded++
+						}
+					}
+				}
+			}
+		}
+		ok(forwarded == 0, fmt.Sprintf("a group of one element is not"+
+			" that element, in %d of its attributes", forwarded))
+
+		// AND A GROUP LANDS WHERE IT IS PUT. A three by TWO surface onto
+		// a six by four page, once well inside it and once hanging off
+		// two edges at the same time.
+		//
+		// NOTHING HERE IS SQUARE, and that is the whole point. A three
+		// by three group and a symmetric offset let two mutations live:
+		// reading the group's height for its width, and addressing its
+		// pixels by (y,x). Both are invisible when the two numbers are
+		// the same number, which is the lesson §5.1's own stride
+		// mutation taught one layer down. AND THE INSIDE PLACEMENT HAS
+		// TO COME FIRST: a group whose far column hangs off the page
+		// hides a loop that never reached that column.
+		for _, at := range []struct{ x, y int32 }{{2, 1}, {4, 3}} {
+			page := port.NewCells()
+			surface.SuNew(page, 6, 4)
+			g := port.NewCells()
+			surface.SuNew(g, 3, 2)
+			for y := int32(0); y < 2; y++ {
+				for x := int32(0); x < 3; x++ {
+					surface.SuComposite(g, x, y, 10+20*x, 40+30*y, 200,
+						255, blend.BlNormal(), surface.SuSourceOver())
+				}
+			}
+			surface.SuGroup(page, g, at.x, at.y, 255, blend.BlNormal(),
+				surface.SuSourceOver())
+			landed := 0
+			for y := int32(0); y < 4; y++ {
+				for x := int32(0); x < 6; x++ {
+					var want [4]int32
+					sx, sy := x-at.x, y-at.y
+					if sx >= 0 && sx < 3 && sy >= 0 && sy < 2 {
+						want = [4]int32{10 + 20*sx, 40 + 30*sy, 200, 255}
+					}
+					for ch := int32(0); ch < 4; ch++ {
+						if surface.SuGet(page, x, y, ch) != want[ch] {
+							landed++
+						}
+					}
+				}
+			}
+			ok(landed == 0, fmt.Sprintf("a three by two group at (%d,%d)"+
+				" put %d channels somewhere else", at.x, at.y, landed))
+			port.CellsDrop(g, 0)
+			port.CellsDrop(page, 0)
+		}
+
+		// AND CAIRO AGREES ABOUT THE ALPHA. SVG's `<g opacity>` is §8's
+		// group with default attributes and an alpha, so a renderer can
+		// be asked the same question: one column of a pixel each, the
+		// backdrop painted first and two elements inside the group.
+		if inkscape == "" || magick == "" {
+			fmt.Println("  SKIP inkscape or magick is not on PATH, so" +
+				" group opacity was not rendered")
+		} else {
+			work, err := os.MkdirTemp("", "nome-group")
+			if err != nil {
+				fmt.Printf("  FAIL %v\n", err)
+				os.Exit(1)
+			}
+			defer os.RemoveAll(work)
+			var body strings.Builder
+			type shot struct {
+				b, one, two px
+				alpha       int32
+			}
+			var shots []shot
+			for _, alpha := range []int32{255, 200, 128, 64, 13} {
+				for i, b := range back {
+					shots = append(shots, shot{b, src[i],
+						src[(i+3)%len(src)], alpha})
+				}
+			}
+			rect := func(n int, p px) {
+				fmt.Fprintf(&body, `  <rect x="%d" y="0" width="1" `+
+					`height="1" fill="rgb(%d,%d,%d)" `+
+					`fill-opacity="%.9f"/>`+"\n", n, p.r, p.g, p.b,
+					float64(p.a)/255)
+			}
+			for n, s := range shots {
+				rect(n, s.b)
+				fmt.Fprintf(&body, `  <g opacity="%.9f">`+"\n",
+					float64(s.alpha)/255)
+				rect(n, s.one)
+				rect(n, s.two)
+				body.WriteString("  </g>\n")
+			}
+			doc := fmt.Sprintf(`<svg xmlns="http://www.w3.org/2000/svg" `+
+				`width="%d" height="1">`+"\n%s</svg>\n", len(shots),
+				body.String())
+			svgPath := filepath.Join(work, "group.svg")
+			os.WriteFile(svgPath, []byte(doc), 0644)
+			pngPath := filepath.Join(work, "group.png")
+			dump := filepath.Join(work, "group.rgba")
+			err = exec.Command(inkscape, "--export-type=png",
+				"--export-filename="+pngPath,
+				fmt.Sprintf("--export-width=%d", len(shots)),
+				"--export-height=1", svgPath).Run()
+			if err == nil {
+				err = exec.Command(magick, pngPath, "-depth", "8",
+					"RGBA:"+dump).Run()
+			}
+			theirs, rerr := os.ReadFile(dump)
+			if err != nil || rerr != nil || len(theirs) != len(shots)*4 {
+				note(fmt.Sprintf("group opacity would not render: %v %v",
+					err, rerr))
+			} else {
+				pass++
+				bad, off, gworst := "", 0, 0
+				for k, s := range shots {
+					mine := run(s.b, nil, []px{s.one, s.two}, nil,
+						s.alpha, blend.BlNormal(),
+						surface.SuSourceOver())
+					ta := int32(theirs[k*4+3])
+					for ch := 0; ch < 4; ch++ {
+						v := int32(theirs[k*4+ch])
+						if ch < 3 {
+							v = (v*ta*2 + 255) / (255 * 2)
+						}
+						d := int(mine[ch] - v)
+						if d < 0 {
+							d = -d
+						}
+						if d > gworst {
+							gworst = d
+						}
+						if d > 2 {
+							off++
+							if bad == "" {
+								bad = fmt.Sprintf("backdrop %v group"+
+									" %v %v at alpha %d channel %d:"+
+									" nome says %d and cairo says %d",
+									s.b, s.one, s.two, s.alpha, ch,
+									mine[ch], v)
+							}
+						}
+					}
+				}
+				ok(off == 0, fmt.Sprintf("group opacity: %s", bad))
+				fmt.Printf("  %d group cells against cairo, worst"+
+					" difference %d\n", len(shots)*4, gworst)
+			}
+		}
+	}
+
 	fmt.Printf("  %d composites from §5.1\n", len(rows))
 	for _, sh := range shown {
 		fmt.Println(sh)

@@ -349,6 +349,29 @@ public static class Surface {
         nome.Port.CellsSet(buf, at + 3, SuClamp(fa + SuMul(fb, ba), SuOpaque()));
         return 0;
     }
+    public static int SuGroup(nome.Port.Cells dst, nome.Port.Cells src, int dx, int dy, int alpha, int mode, int op) {
+        // One surface onto another at an offset, as a single element.
+        // 
+        // THE SOURCE IS UN-PREMULTIPLIED ON THE WAY OUT AND THE GROUP'S
+        // ALPHA IS MULTIPLIED IN. `su-composite` takes a colour and a
+        // coverage, because that is what a caller drawing a shape has;
+        // a buffer holds contributions, because that is what compositing
+        // produces. The two forms meet here, once a pixel.
+        int w = SuWidth(src);
+        int h = SuHeight(src);
+        int ga = SuClamp(alpha, SuOpaque());
+        int y = 0;
+        while (y < h) {
+            int x = 0;
+            while (x < w) {
+                int sa = SuGet(src, x, y, 3);
+                SuComposite(dst, dx + x, dy + y, SuUnpremul(SuGet(src, x, y, 0), sa), SuUnpremul(SuGet(src, x, y, 1), sa), SuUnpremul(SuGet(src, x, y, 2), sa), SuMul(sa, ga), mode, op);
+                x += 1;
+            }
+            y += 1;
+        }
+        return 0;
+    }
     public static int SuRow(nome.Port.Cells buf, int py, int left, nome.Port.Cells cov, int r, int g, int b, int a) {
         // A solid colour through one row of `nome.raster`'s coverage.
         // That coverage is already 0..255, so it multiplies the source
@@ -466,6 +489,43 @@ public static class Surface {
         while (x2 < 8) {
             acc = (acc * 31) + (SuGet(buf, x2, 0, 3) + 1);
             x2 += 1;
+        }
+        // And §8's group: a surface of its own, composited onto
+        // another as ONE element at an offset, once with default
+        // attributes and once with an alpha, a mode and an operator.
+        // Three wide by two high and landing at (1,1) on a five by
+        // four page, because a square group and a symmetric offset
+        // hide a swapped pair of coordinates in every language at
+        // once.
+        int ga = 0;
+        while (ga < 2) {
+            SuNew(cov, 3, 2);
+            int gx = 0;
+            while (gx < 3) {
+                int gy = 0;
+                while (gy < 2) {
+                    SuComposite(cov, gx, gy, 10 + (70 * gx), 40 + (90 * gy), 200, 60 + (90 * gy), 0, 3);
+                    gy += 1;
+                }
+                gx += 1;
+            }
+            SuNew(buf, 5, 4);
+            SuSet(buf, 2, 1, SuMul(200, 96), SuMul(40, 96), SuMul(130, 96), 96);
+            SuGroup(buf, cov, 1, 1, 95 + (160 * ga), 5 * ga, 3 * ga);
+            int px = 0;
+            while (px < 5) {
+                int py = 0;
+                while (py < 4) {
+                    int pc = 0;
+                    while (pc < 4) {
+                        acc = (acc * 31) + (SuGet(buf, px, py, pc) + 1);
+                        pc += 1;
+                    }
+                    py += 1;
+                }
+                px += 1;
+            }
+            ga += 1;
         }
         // And the two conversions, over the range each is defined on.
         int a = 0;

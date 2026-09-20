@@ -348,6 +348,29 @@ pub fn su_composite(mut buf: &mut crate::port::Cells, x: i32, y: i32, r: i32, g:
     crate::port::cells_set(buf, at + 3, su_clamp(fa + su_mul(fb, ba), su_opaque()));
     return 0;
 }
+pub fn su_group(mut dst: &mut crate::port::Cells, src: &mut crate::port::Cells, dx: i32, dy: i32, alpha: i32, mode: i32, op: i32) -> i32 {
+    // One surface onto another at an offset, as a single element.
+    // 
+    // THE SOURCE IS UN-PREMULTIPLIED ON THE WAY OUT AND THE GROUP'S
+    // ALPHA IS MULTIPLIED IN. `su-composite` takes a colour and a
+    // coverage, because that is what a caller drawing a shape has;
+    // a buffer holds contributions, because that is what compositing
+    // produces. The two forms meet here, once a pixel.
+    let w: i32 = su_width(src);
+    let h: i32 = su_height(src);
+    let ga: i32 = su_clamp(alpha, su_opaque());
+    let mut y: i32 = 0;
+    while y < h {
+        let mut x: i32 = 0;
+        while x < w {
+            let sa: i32 = su_get(src, x, y, 3);
+            su_composite(dst, dx + x, dy + y, su_unpremul(su_get(src, x, y, 0), sa), su_unpremul(su_get(src, x, y, 1), sa), su_unpremul(su_get(src, x, y, 2), sa), su_mul(sa, ga), mode, op);
+            x += 1;
+        }
+        y += 1;
+    }
+    return 0;
+}
 pub fn su_row(mut buf: &mut crate::port::Cells, py: i32, left: i32, cov: &mut crate::port::Cells, r: i32, g: i32, b: i32, a: i32) -> i32 {
     // A solid colour through one row of `nome.raster`'s coverage.
     // That coverage is already 0..255, so it multiplies the source
@@ -465,6 +488,43 @@ pub fn probe(mut buf: &mut crate::port::Cells, mut cov: &mut crate::port::Cells)
     while x2 < 8 {
         acc = (acc * 31) + (su_get(buf, x2, 0, 3) + 1);
         x2 += 1;
+    }
+    // And §8's group: a surface of its own, composited onto
+    // another as ONE element at an offset, once with default
+    // attributes and once with an alpha, a mode and an operator.
+    // Three wide by two high and landing at (1,1) on a five by
+    // four page, because a square group and a symmetric offset
+    // hide a swapped pair of coordinates in every language at
+    // once.
+    let mut ga: i32 = 0;
+    while ga < 2 {
+        su_new(cov, 3, 2);
+        let mut gx: i32 = 0;
+        while gx < 3 {
+            let mut gy: i32 = 0;
+            while gy < 2 {
+                su_composite(cov, gx, gy, 10 + (70 * gx), 40 + (90 * gy), 200, 60 + (90 * gy), 0, 3);
+                gy += 1;
+            }
+            gx += 1;
+        }
+        su_new(buf, 5, 4);
+        su_set(buf, 2, 1, su_mul(200, 96), su_mul(40, 96), su_mul(130, 96), 96);
+        su_group(buf, cov, 1, 1, 95 + (160 * ga), 5 * ga, 3 * ga);
+        let mut px: i32 = 0;
+        while px < 5 {
+            let mut py: i32 = 0;
+            while py < 4 {
+                let mut pc: i32 = 0;
+                while pc < 4 {
+                    acc = (acc * 31) + (su_get(buf, px, py, pc) + 1);
+                    pc += 1;
+                }
+                py += 1;
+            }
+            px += 1;
+        }
+        ga += 1;
     }
     // And the two conversions, over the range each is defined on.
     let mut a: i32 = 0;
