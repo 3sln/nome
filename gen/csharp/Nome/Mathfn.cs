@@ -203,10 +203,42 @@ public static class Mathfn {
         // resolves to 50px`. `nome.lu` already has it, because a
         // gradient's length is the same question.
         // 
-        // N ARGUMENTS ARE THE CALLER'S FOLD, and not this module's: a
-        // list lives in a `Cells` and the caller has one, and hypot
-        // over a list is hypot of a running total with the next.
+        // AND `mt-hypot` TAKES AS MANY AS IT IS GIVEN. This pair
+        // version stays because two is the common case and a caller
+        // with two numbers should not have to build a list for them.
         return Lu.LuRoot((((long) a) * ((long) a)) + (((long) b) * ((long) b)));
+    }
+    public static int MtHypot(nome.Port.Cells vs) {
+        // §10.5's `hypot()` for as many arguments as it is given: `the
+        // square root of the sum of the squares of its arguments`.
+        // 
+        // ONE ROOT AND NOT A FOLD. `hypot(a, b, c)` is exactly
+        // `hypot(hypot(a, b), c)` in arithmetic, and a caller could
+        // have folded the pair version over a list -- which is what
+        // this module said to do when it had only the pair. In FIXED
+        // POINT that is not the same answer: each intermediate root is
+        // rounded to the layout unit and the next squaring magnifies
+        // what the rounding lost, so a four-argument fold rounds three
+        // times where this rounds once.
+        // 
+        // THE SQUARES ARE SUMMED IN SIXTY-FOUR BITS, which is what
+        // makes the single root possible: a page-sized length squared
+        // is past an i32 on its own, and ten of them added would be
+        // past it by four bits more.
+        // 
+        // AND AN EMPTY LIST IS NOTHING, not an error -- the square
+        // root of an empty sum. CSS's grammar needs one argument, so a
+        // caller that reaches here with none has already refused the
+        // declaration.
+        int n = nome.Port.CellsLen(vs);
+        long sum = (long) 0;
+        int i = 0;
+        while (i < n) {
+            long v = (long) nome.Port.CellsAt(vs, i);
+            sum += v * v;
+            i += 1;
+        }
+        return Lu.LuRoot(sum);
     }
     public static int MtLog2(int v) {
         // Not a CSS function, but the one `log()` and `exp()` are
@@ -258,7 +290,7 @@ public static class Mathfn {
         }
         return MtExp2((int) scaled);
     }
-    public static int Probe() {
+    public static int Probe(nome.Port.Cells vs) {
         // Through the identity gate: every function over a range that
         // crosses whatever it has to cross -- the trigonometry past
         // both quarter turns where a tangent has no value, the
@@ -305,6 +337,19 @@ public static class Mathfn {
             }
             acc = (acc * 31) + (MtHypot2(b, 300000 - b) + 1);
             b += 9973;
+        }
+        // And the list form, over lists of every length the fold
+        // would have had to walk.
+        int k = 1;
+        while (k <= 9) {
+            nome.Port.CellsDrop(vs, 0);
+            int j = 0;
+            while (j < k) {
+                nome.Port.CellsPush(vs, (j * 7919) + (k * 613));
+                j += 1;
+            }
+            acc = (acc * 31) + (MtHypot(vs) + 1);
+            k += 1;
         }
         acc = (acc * 31) + (MtOne() + 1);
         acc = (acc * 31) + (MtRadian() + 1);

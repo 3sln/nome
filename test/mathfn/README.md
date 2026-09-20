@@ -58,6 +58,21 @@ from 0.02 to 0.00025.**
 `pow()` for a base above one goes the same way — `b^e = 2^(e log2 b)` with a
 positive exponent — rather than through a reciprocal of `po-pow`.
 
+## `hypot()` over a list is one root, not a fold
+
+`hypot(a, b, c)` is exactly `hypot(hypot(a, b), c)` in arithmetic, so the
+roadmap deferred the many-argument form as "the caller's fold". **That is
+wrong in fixed point.** Each intermediate root is rounded to the layout unit
+and the next squaring magnifies what the rounding lost.
+
+Summing the squares in sixty-four bits and taking one root is within
+**0.00001**; the fold it replaces is within **0.00005**. The gate asserts the
+fold is measurably worse — if that stopped being true, the list form would be
+a needless second way to ask one question.
+
+The pair version stays, because two is the common case and a caller with two
+numbers should not have to build a list for them.
+
 ## `tan()`'s error is the angle unit, not the tangent
 
 `nome.trig` holds its own tangent to 0.00067 of itself. Here it is 0.00368,
@@ -94,9 +109,6 @@ measurement noticing.
 * **`calc()` itself**, its type checking and its unit algebra, which is
   P2.11's grammar work — this module answers the functions once their
   arguments are numbers.
-* **`hypot()` of more than two arguments**, which is the caller's fold: a list
-  lives in a `Cells` and hypot over a list is hypot of a running total with
-  the next.
 * **Validity.** §10.9 makes `asin(2)` and `sqrt(-1)` invalid declarations, and
   SPEC §7 agrees — but this module answers arithmetic, so the nearest end of
   the range is returned and the invalidity is decided where the value is

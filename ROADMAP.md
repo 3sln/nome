@@ -1583,8 +1583,16 @@ live with it.
     inverse function came out exactly a quarter turn wrong, together, which
     is what a shared boundary looks like when it breaks. AND THE OBVIOUS
     WAY TO EXTEND AN EXPONENTIAL THROWS ITS PRECISION AWAY. See D423.
-    - [ ] **`hypot()` of more than two arguments**, which is the caller's
-      fold over a `Cells` rather than this module's.
+    - [x] **`hypot()` of more than two arguments.** `mt-hypot` over a
+      `Cells`, `bb mathfn` — **35 of 35**. THIS LINE SAID IT WAS THE
+      CALLER'S FOLD AND THAT WAS WRONG ON PRECISION: `hypot(a, b, c)` and
+      `hypot(hypot(a, b), c)` are the same in arithmetic and NOT in fixed
+      point, because each intermediate root is rounded to the layout unit
+      and the next squaring magnifies what the rounding lost. Summing the
+      squares in sixty-four bits and taking ONE root is within 0.00001
+      where the fold it replaces is within 0.00005, and the gate asserts
+      the fold is measurably worse -- if it stopped being so, the list
+      form would be a needless second way to ask one question.
     - [ ] **Validity.** §10.9 makes `asin(2)` and `sqrt(-1)` invalid
       declarations; this answers arithmetic and returns the nearest end of
       the range, so the invalidity is decided where the value is parsed.

@@ -15,6 +15,7 @@ import (
 	"os"
 
 	"nome/mathfn"
+	"nome/port"
 )
 
 const one = 65536.0
@@ -238,6 +239,62 @@ func main() {
 			}
 		}
 		ok(worst < 0.001, fmt.Sprintf("sqrt() is out by %.5f", worst))
+
+		// AND AS MANY ARGUMENTS AS IT IS GIVEN, in ONE root rather than
+		// a fold. The two agree in arithmetic -- `hypot(a, b, c)` is
+		// `hypot(hypot(a, b), c)` -- and NOT in fixed point, which is
+		// the reason the list version exists: each intermediate root is
+		// rounded to the unit and the next squaring magnifies what the
+		// rounding lost.
+		{
+			vs := port.NewCells()
+			worst, worstFold := 0.0, 0.0
+			for k := 0; k < 40; k++ {
+				port.CellsDrop(vs, 0)
+				sum, fold := 0.0, 0.0
+				for j := 0; j <= k%6+1; j++ {
+					v := float64((k*37+j*101)%900 + 3)
+					port.CellsPush(vs, int32(v*one))
+					sum += v * v
+					// The fold a caller would have written.
+					if j == 0 {
+						fold = v
+					} else {
+						fold = float64(mathfn.MtHypot2(int32(fold*one),
+							int32(v*one))) / one
+					}
+				}
+				got := float64(mathfn.MtHypot(vs)) / one
+				want := math.Sqrt(sum)
+				if d := math.Abs(got - want); d > worst {
+					worst = d
+				}
+				if d := math.Abs(fold - want); d > worstFold {
+					worstFold = d
+				}
+			}
+			ok(worst < 0.001, fmt.Sprintf("hypot() over a list is out by"+
+				" %.5f", worst))
+			// THE FOLD IS MEASURABLY WORSE, which is the whole claim. If
+			// it were not, the list version would be a needless second
+			// way to ask the same question.
+			ok(worstFold > worst, fmt.Sprintf("the fold was no worse than"+
+				" the single root: %.5f against %.5f", worstFold, worst))
+			fmt.Printf("  hypot over a list within %.5f, the fold it"+
+				" replaces within %.5f\n", worst, worstFold)
+			// An empty list is nothing, and one argument is itself.
+			port.CellsDrop(vs, 0)
+			ok(mathfn.MtHypot(vs) == 0, "hypot() of nothing was not nothing")
+			port.CellsPush(vs, int32(7.5*one))
+			ok(mathfn.MtHypot(vs) == int32(7.5*one),
+				"hypot() of one argument was not that argument")
+			// And it agrees with the pair version on two.
+			port.CellsDrop(vs, 0)
+			port.CellsPush(vs, 30*64)
+			port.CellsPush(vs, 40*64)
+			ok(mathfn.MtHypot(vs) == mathfn.MtHypot2(30*64, 40*64),
+				"hypot() of two disagreed with the pair version")
+		}
 
 		// `hypot(30px, 40px) ... resolves to 50px`, the specification's
 		// own example, exactly.

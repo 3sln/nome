@@ -203,10 +203,42 @@ pub fn mt_hypot2(a: i32, b: i32) -> i32 {
     // resolves to 50px`. `nome.lu` already has it, because a
     // gradient's length is the same question.
     // 
-    // N ARGUMENTS ARE THE CALLER'S FOLD, and not this module's: a
-    // list lives in a `Cells` and the caller has one, and hypot
-    // over a list is hypot of a running total with the next.
+    // AND `mt-hypot` TAKES AS MANY AS IT IS GIVEN. This pair
+    // version stays because two is the common case and a caller
+    // with two numbers should not have to build a list for them.
     return lu_root(((a as i64) * (a as i64)) + ((b as i64) * (b as i64)));
+}
+pub fn mt_hypot(vs: &mut crate::port::Cells) -> i32 {
+    // §10.5's `hypot()` for as many arguments as it is given: `the
+    // square root of the sum of the squares of its arguments`.
+    // 
+    // ONE ROOT AND NOT A FOLD. `hypot(a, b, c)` is exactly
+    // `hypot(hypot(a, b), c)` in arithmetic, and a caller could
+    // have folded the pair version over a list -- which is what
+    // this module said to do when it had only the pair. In FIXED
+    // POINT that is not the same answer: each intermediate root is
+    // rounded to the layout unit and the next squaring magnifies
+    // what the rounding lost, so a four-argument fold rounds three
+    // times where this rounds once.
+    // 
+    // THE SQUARES ARE SUMMED IN SIXTY-FOUR BITS, which is what
+    // makes the single root possible: a page-sized length squared
+    // is past an i32 on its own, and ten of them added would be
+    // past it by four bits more.
+    // 
+    // AND AN EMPTY LIST IS NOTHING, not an error -- the square
+    // root of an empty sum. CSS's grammar needs one argument, so a
+    // caller that reaches here with none has already refused the
+    // declaration.
+    let n: i32 = crate::port::cells_len(vs);
+    let mut sum: i64 = 0 as i64;
+    let mut i: i32 = 0;
+    while i < n {
+        let v: i64 = crate::port::cells_at(vs, i) as i64;
+        sum += v * v;
+        i += 1;
+    }
+    return lu_root(sum);
 }
 pub fn mt_log2(v: i32) -> i32 {
     // Not a CSS function, but the one `log()` and `exp()` are
@@ -258,7 +290,7 @@ pub fn mt_exp(v: i32) -> i32 {
     }
     return mt_exp2(scaled as i32);
 }
-pub fn probe() -> i32 {
+pub fn probe(mut vs: &mut crate::port::Cells) -> i32 {
     // Through the identity gate: every function over a range that
     // crosses whatever it has to cross -- the trigonometry past
     // both quarter turns where a tangent has no value, the
@@ -305,6 +337,19 @@ pub fn probe() -> i32 {
         }
         acc = (acc * 31) + (mt_hypot2(b, 300000 - b) + 1);
         b += 9973;
+    }
+    // And the list form, over lists of every length the fold
+    // would have had to walk.
+    let mut k: i32 = 1;
+    while k <= 9 {
+        crate::port::cells_drop(vs, 0);
+        let mut j: i32 = 0;
+        while j < k {
+            crate::port::cells_push(vs, (j * 7919) + (k * 613));
+            j += 1;
+        }
+        acc = (acc * 31) + (mt_hypot(vs) + 1);
+        k += 1;
     }
     acc = (acc * 31) + (mt_one() + 1);
     acc = (acc * 31) + (mt_radian() + 1);

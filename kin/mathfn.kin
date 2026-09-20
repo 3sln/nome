@@ -20,8 +20,9 @@
 ;; the same value. `nome.trig` works in 64ths of a degree, so the boundary
 ;; between the two is here and is stated once.
 (ns nome.mathfn
-  (:require [nome.lang :refer [I32 I64 i32 i64]]
+  (:require [nome.lang :refer [I32 I64 i32 i64 Cells]]
             [nome.lu :refer [lu-root]]
+            [nome.port :refer [cells-at cells-len cells-push cells-drop]]
             [nome.trig :refer [tg-sin tg-cos tg-tan tg-atan2 tg-one
                                tg-quarter tg-turn]]
             [nome.pow :refer [po-one po-mul po-sqrt po-log2 po-exp2
@@ -222,10 +223,41 @@
   (comment "resolves to 50px`. `nome.lu` already has it, because a")
   (comment "gradient's length is the same question.")
   (comment "")
-  (comment "N ARGUMENTS ARE THE CALLER'S FOLD, and not this module's: a")
-  (comment "list lives in a `Cells` and the caller has one, and hypot")
-  (comment "over a list is hypot of a running total with the next.")
+  (comment "AND `mt-hypot` TAKES AS MANY AS IT IS GIVEN. This pair")
+  (comment "version stays because two is the common case and a caller")
+  (comment "with two numbers should not have to build a list for them.")
   (return (lu-root (+ (* (i64 a) (i64 a)) (* (i64 b) (i64 b))))))
+
+(defn ^:pub ^I32 mt-hypot [^Cells vs]
+  (comment "§10.5's `hypot()` for as many arguments as it is given: `the")
+  (comment "square root of the sum of the squares of its arguments`.")
+  (comment "")
+  (comment "ONE ROOT AND NOT A FOLD. `hypot(a, b, c)` is exactly")
+  (comment "`hypot(hypot(a, b), c)` in arithmetic, and a caller could")
+  (comment "have folded the pair version over a list -- which is what")
+  (comment "this module said to do when it had only the pair. In FIXED")
+  (comment "POINT that is not the same answer: each intermediate root is")
+  (comment "rounded to the layout unit and the next squaring magnifies")
+  (comment "what the rounding lost, so a four-argument fold rounds three")
+  (comment "times where this rounds once.")
+  (comment "")
+  (comment "THE SQUARES ARE SUMMED IN SIXTY-FOUR BITS, which is what")
+  (comment "makes the single root possible: a page-sized length squared")
+  (comment "is past an i32 on its own, and ten of them added would be")
+  (comment "past it by four bits more.")
+  (comment "")
+  (comment "AND AN EMPTY LIST IS NOTHING, not an error -- the square")
+  (comment "root of an empty sum. CSS's grammar needs one argument, so a")
+  (comment "caller that reaches here with none has already refused the")
+  (comment "declaration.")
+  (let [^I32 n (cells-len vs)
+        ^:mut ^I64 sum (i64 0)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (let [^I64 v (i64 (cells-at vs i))]
+            (set sum (+ sum (* v v))))
+          (set i (+ i 1))))
+    (return (lu-root sum))))
 
 (defn ^:pub ^I32 mt-log2 [^I32 v]
   (comment "Not a CSS function, but the one `log()` and `exp()` are")
@@ -271,7 +303,7 @@
       (return 2147483647))
     (return (mt-exp2 (i32 scaled)))))
 
-(defn ^:pub ^I32 probe []
+(defn ^:pub ^I32 probe [^:mut ^Cells vs]
   (comment "Through the identity gate: every function over a range that")
   (comment "crosses whatever it has to cross -- the trigonometry past")
   (comment "both quarter turns where a tangent has no value, the")
@@ -313,6 +345,17 @@
                     (set e (+ e 37619)))))
             (set acc (+ (* acc 31) (+ (mt-hypot2 b (- 300000 b)) 1)))
             (set b (+ b 9973)))))
+    (comment "And the list form, over lists of every length the fold")
+    (comment "would have had to walk.")
+    (let [^:mut ^I32 k 1]
+      (while (<= k 9)
+        (do (cells-drop vs 0)
+            (let [^:mut ^I32 j 0]
+              (while (< j k)
+                (do (cells-push vs (+ (* j 7919) (* k 613)))
+                    (set j (+ j 1)))))
+            (set acc (+ (* acc 31) (+ (mt-hypot vs) 1)))
+            (set k (+ k 1)))))
     (set acc (+ (* acc 31) (+ (mt-one) 1)))
     (set acc (+ (* acc 31) (+ (mt-radian) 1)))
     (set acc (+ (* acc 31) (+ (mt-log2e) 1)))
