@@ -1,0 +1,352 @@
+;; P5.7: the sixteen ways two colours can be mixed.
+;;
+;; CSS Compositing and Blending 1 §10, vendored at
+;; `test/surface/compositing-1.html`, and the same sixteen functions are
+;; ISO 32000-1 §11.3.5's. `nome.surface` composites -- it answers what a
+;; pixel becomes when another is drawn over it -- and this answers the one
+;; thing §6's general formula leaves open:
+;;
+;;   Cs = (1 - ab) x Cs + ab x B(Cb, Cs)
+;;
+;; B is the mixing function, and every mode in this file is a B.
+;;
+;; TWELVE OF THEM ARE SEPARABLE and four are not. §10.1: `a blend mode is
+;; termed separable if each component of the result color is completely
+;; determined by the corresponding components of the constituent backdrop
+;; and source colors`. The other four -- hue, saturation, colour and
+;; luminosity -- take a whole pixel and give back a whole pixel, because
+;; what they move between the two colours is a property of all three
+;; channels at once.
+;;
+;; THE SPECIFICATION WORKS IN FRACTIONS OF ONE AND THIS WORKS IN BYTES,
+;; which is `nome.surface`'s decision (D384) and the reason everything here
+;; divides by 255. Where the arithmetic is exact -- multiply, screen,
+;; darken, difference -- a byte is as good as a fraction. Where it is not,
+;; the rounding is `nome.lu`'s, half away from zero, in one place:
+;;
+;;   * `color-dodge` and `color-burn` DIVIDE, and the specification's own
+;;     `min(1, ...)` is what keeps the answer in range;
+;;   * `soft-light` takes a SQUARE ROOT, which is the only irrational
+;;     number in the whole of compositing, and the root here is an integer
+;;     one computed by bisection -- because `sqrt` is a library function
+;;     that four languages round four ways and this project cannot have
+;;     that (SPEC §7);
+;;   * and the non-separable modes carry an intermediate luminosity that
+;;     can fall OUTSIDE the range while the arithmetic is in progress,
+;;     which is what `ClipColor` is for and why these work in wider
+;;     numbers than a byte.
+(ns nome.blend
+  (:require [nome.lang :refer [I32]]
+            [nome.lu :refer [round-div]]
+            [kin.lang :refer [defn return let set while if comment do and
+                              or + - * < > <= >= == != quot]]))
+
+(defn ^:pub ^I32 bl-one []
+  (comment "What `1` is in this file: a fully lit channel. The")
+  (comment "specification's colours run from 0 to 1 and these run from 0")
+  (comment "to 255, so every `1 -` in §10 is a `255 -` here.")
+  (return 255))
+
+(defn ^:pub ^I32 bl-normal [] (return 0))
+(defn ^:pub ^I32 bl-multiply [] (return 1))
+(defn ^:pub ^I32 bl-screen [] (return 2))
+(defn ^:pub ^I32 bl-overlay [] (return 3))
+(defn ^:pub ^I32 bl-darken [] (return 4))
+(defn ^:pub ^I32 bl-lighten [] (return 5))
+(defn ^:pub ^I32 bl-color-dodge [] (return 6))
+(defn ^:pub ^I32 bl-color-burn [] (return 7))
+(defn ^:pub ^I32 bl-hard-light [] (return 8))
+(defn ^:pub ^I32 bl-soft-light [] (return 9))
+(defn ^:pub ^I32 bl-difference [] (return 10))
+(defn ^:pub ^I32 bl-exclusion [] (return 11))
+(defn ^:pub ^I32 bl-hue [] (return 12))
+(defn ^:pub ^I32 bl-saturation [] (return 13))
+(defn ^:pub ^I32 bl-color [] (return 14))
+(defn ^:pub ^I32 bl-luminosity [] (return 15))
+(defn ^:pub ^I32 bl-modes [] (return 16))
+
+(defn ^:pub ^I32 bl-separable [^I32 mode]
+  (comment "§10.1 against §10.2: the first twelve take a channel and the")
+  (comment "last four take a pixel.")
+  (if (< mode (bl-hue))
+    (return 1))
+  (return 0))
+
+(defn ^I32 bl-min [^I32 a ^I32 b]
+  (if (< a b)
+    (return a))
+  (return b))
+
+(defn ^I32 bl-max [^I32 a ^I32 b]
+  (if (> a b)
+    (return a))
+  (return b))
+
+(defn ^:pub ^I32 bl-times [^I32 a ^I32 b]
+  (comment "Two fractions multiplied, which in bytes is `a x b / 255`.")
+  (return (round-div (* a b) (bl-one))))
+
+(defn ^:pub ^I32 bl-isqrt [^I32 v]
+  (comment "The square root of a fraction, in bytes: `sqrt(Cb)` where Cb")
+  (comment "is `v / 255` comes back as `sqrt(v x 255)`, because")
+  (comment "`sqrt(v/255) x 255` is exactly that.")
+  (comment "")
+  (comment "BY BISECTION AND NOT BY A LIBRARY. `sqrt` is a floating-point")
+  (comment "function and four languages round it four ways at the last")
+  (comment "bit; SPEC §7 wants one answer. Sixteen steps settle any value")
+  (comment "a byte can hold, and the answer is the largest integer whose")
+  (comment "square does not exceed the argument -- a floor, which is what")
+  (comment "makes it one answer rather than a nearly.")
+  (if (<= v 0)
+    (return 0))
+  (let [^I32 n (* v (bl-one))
+        ^:mut ^I32 lo 0
+        ^:mut ^I32 hi 256]
+    (while (> (- hi lo) 1)
+      (do (let [^I32 mid (quot (+ lo hi) 2)]
+            (if (> (* mid mid) n)
+              (set hi mid)
+              (set lo mid)))))
+    (return lo)))
+
+;; --------------------------------------------------- the separable twelve
+
+(defn ^I32 bl-screen-of [^I32 cb ^I32 cs]
+  (comment "§10.1.3: `1 - [(1 - Cb) x (1 - Cs)]`, which the specification")
+  (comment "also writes as `Cb + Cs - (Cb x Cs)` -- and the second form")
+  (comment "is the one that stays in range in integers.")
+  (return (- (+ cb cs) (bl-times cb cs))))
+
+(defn ^I32 bl-hard-light-of [^I32 cb ^I32 cs]
+  (comment "§10.1.9: multiply or screen, chosen by the SOURCE. `Cs <=")
+  (comment "0.5` is `2 x Cs <= 255` here, which is the same test without")
+  (comment "a half to round.")
+  (if (<= (* cs 2) (bl-one))
+    (return (bl-times cb (* cs 2))))
+  (return (bl-screen-of cb (- (* cs 2) (bl-one)))))
+
+(defn ^I32 bl-soft-light-of [^I32 cb ^I32 cs]
+  (comment "§10.1.10, the one mode with a root in it. D(Cb) is a")
+  (comment "polynomial below a quarter and a square root above it, and")
+  (comment "the two meet at 0.25 -- where the polynomial gives 0.5 and so")
+  (comment "does the root.")
+  (if (<= (* cs 2) (bl-one))
+    (return (- cb (bl-times (bl-times (- (bl-one) (* cs 2)) cb)
+                            (- (bl-one) cb)))))
+  (let [^:mut ^I32 d 0]
+    (if (<= (* cb 4) (bl-one))
+      (set d (bl-times (bl-times (+ (- (bl-times (* cb 16) cb)
+                                       (* 12 cb))
+                                    (* 4 (bl-one)))
+                                 cb)
+                       (bl-one)))
+      (set d (bl-isqrt cb)))
+    (return (+ cb (bl-times (- (* cs 2) (bl-one)) (- d cb))))))
+
+(defn ^:pub ^I32 bl-mix [^I32 mode ^I32 cb ^I32 cs]
+  (comment "§10.1's twelve, each on one channel. The backdrop is NOT")
+  (comment "premultiplied here -- §6's B takes colours and not")
+  (comment "contributions -- which is the caller's job to arrange.")
+  (if (== mode (bl-normal))
+    (return cs))
+  (if (== mode (bl-multiply))
+    (return (bl-times cb cs)))
+  (if (== mode (bl-screen))
+    (return (bl-screen-of cb cs)))
+  (if (== mode (bl-overlay))
+    (do (comment "§10.1.4: `HardLight(Cs, Cb)` -- the same function with")
+        (comment "its arguments the other way round, which is what makes")
+        (comment "overlay the inverse of hard-light rather than a")
+        (comment "different formula.")
+        (return (bl-hard-light-of cs cb))))
+  (if (== mode (bl-darken))
+    (return (bl-min cb cs)))
+  (if (== mode (bl-lighten))
+    (return (bl-max cb cs)))
+  (if (== mode (bl-color-dodge))
+    (do (if (== cb 0)
+          (return 0))
+        (if (== cs (bl-one))
+          (return (bl-one)))
+        (return (bl-min (bl-one)
+                        (round-div (* cb (bl-one)) (- (bl-one) cs))))))
+  (if (== mode (bl-color-burn))
+    (do (if (== cb (bl-one))
+          (return (bl-one)))
+        (if (== cs 0)
+          (return 0))
+        (return (- (bl-one)
+                   (bl-min (bl-one)
+                           (round-div (* (- (bl-one) cb) (bl-one)) cs))))))
+  (if (== mode (bl-hard-light))
+    (return (bl-hard-light-of cb cs)))
+  (if (== mode (bl-soft-light))
+    (return (bl-soft-light-of cb cs)))
+  (if (== mode (bl-difference))
+    (do (if (> cb cs)
+          (return (- cb cs)))
+        (return (- cs cb))))
+  (if (== mode (bl-exclusion))
+    (return (- (+ cb cs) (* 2 (bl-times cb cs)))))
+  (return cs))
+
+;; ------------------------------------------------ the non-separable four
+;;
+;; AND THESE WORK IN HUNDREDTHS OF A LEVEL. §10.2's weights are 0.3, 0.59
+;; and 0.11 -- exact hundredths -- and the four modes chain three or four
+;; steps together: a luminosity is computed, a difference is taken, every
+;; channel moves by it, and the result is pulled back into range against a
+;; luminosity computed again. Rounding to a byte between those steps loses
+;; two or three levels by the end, which is visible.
+;;
+;; So the byte comes in, is multiplied by a hundred, and comes back divided
+;; by one -- and because the weights sum to a hundred, a luminosity in
+;; hundredths of a level is exactly `30r + 59g + 11b` with no division at
+;; all.
+
+(defn ^:pub ^I32 bl-lum [^I32 r ^I32 g ^I32 b]
+  (comment "§10.2: `Lum(C) = 0.3 x Cred + 0.59 x Cgreen + 0.11 x Cblue`,")
+  (comment "in HUNDREDTHS of a level -- so the arguments are hundredths")
+  (comment "too, and the whole of the non-separable arithmetic is done in")
+  (comment "them.")
+  (return (quot (+ (+ (* 30 r) (* 59 g)) (* 11 b)) 100)))
+
+(defn ^I32 bl-lum-of [^I32 r ^I32 g ^I32 b ^I32 ch]
+  (if (== ch 0)
+    (return r))
+  (if (== ch 1)
+    (return g))
+  (return b))
+
+(defn ^I32 bl-clip-color [^I32 r ^I32 g ^I32 b ^I32 ch]
+  (comment "§10.2's `ClipColor`, which is what makes the non-separable")
+  (comment "modes possible at all: setting a luminosity moves all three")
+  (comment "channels by the same amount and some of them fall off the end")
+  (comment "of the range. Rather than clamp -- which would change the")
+  (comment "colour -- the whole thing is pulled back TOWARDS ITS OWN")
+  (comment "LUMINOSITY, which keeps the hue and gives up some saturation.")
+  (let [^I32 l (bl-lum r g b)
+        ^I32 n (bl-min r (bl-min g b))
+        ^I32 x (bl-max r (bl-max g b))
+        ^I32 c (bl-lum-of r g b ch)
+        ^I32 top (* (bl-one) 100)]
+    (if (< n 0)
+      (do (if (== (- l n) 0)
+            (return l))
+          (return (+ l (quot (* (- c l) l) (- l n))))))
+    (if (> x top)
+      (do (if (== (- x l) 0)
+            (return l))
+          (return (+ l (quot (* (- c l) (- top l)) (- x l))))))
+    (return c)))
+
+(defn ^I32 bl-set-lum [^I32 r ^I32 g ^I32 b ^I32 l ^I32 ch]
+  (comment "§10.2's `SetLum`: move every channel by the difference")
+  (comment "between the luminosity it has and the one it should have,")
+  (comment "then clip.")
+  (let [^I32 d (- l (bl-lum r g b))]
+    (return (bl-clip-color (+ r d) (+ g d) (+ b d) ch))))
+
+(defn ^I32 bl-sat [^I32 r ^I32 g ^I32 b]
+  (comment "§10.2: `max - min`, which is saturation in the only sense")
+  (comment "these four modes use.")
+  (return (- (bl-max r (bl-max g b)) (bl-min r (bl-min g b)))))
+
+(defn ^I32 bl-set-sat [^I32 r ^I32 g ^I32 b ^I32 s ^I32 ch]
+  (comment "§10.2's `SetSat`, which is written in terms of the channels")
+  (comment "SORTED -- `the subscripts min, mid and max refer to the color")
+  (comment "components having the minimum, middle and maximum values upon")
+  (comment "entry` -- so this sorts them by value rather than by name:")
+  (comment "the smallest becomes zero, the largest becomes s, and the")
+  (comment "middle one keeps its place between them in proportion.")
+  (let [^I32 c (bl-lum-of r g b ch)
+        ^I32 n (bl-min r (bl-min g b))
+        ^I32 x (bl-max r (bl-max g b))]
+    (if (<= (- x n) 0)
+      (return 0))
+    (return (quot (* (- c n) s) (- x n)))))
+
+(defn ^:pub ^I32 bl-nonseparable [^I32 mode ^I32 br ^I32 bg ^I32 bb
+                                  ^I32 sr ^I32 sg ^I32 sb ^I32 ch]
+  (comment "§10.2's four, each of which is two of the three properties")
+  (comment "taken from one colour and the third from the other. The")
+  (comment "arguments are bytes and the answer is a byte; everything")
+  (comment "between them is hundredths.")
+  (let [^I32 r1 (* br 100)
+        ^I32 g1 (* bg 100)
+        ^I32 b1 (* bb 100)
+        ^I32 r2 (* sr 100)
+        ^I32 g2 (* sg 100)
+        ^I32 b2 (* sb 100)]
+    (if (== mode (bl-hue))
+      (do (comment "`SetLum(SetSat(Cs, Sat(Cb)), Lum(Cb))`.")
+          (let [^I32 s (bl-sat r1 g1 b1)]
+            (return (round-div (bl-set-lum (bl-set-sat r2 g2 b2 s 0)
+                                           (bl-set-sat r2 g2 b2 s 1)
+                                           (bl-set-sat r2 g2 b2 s 2)
+                                           (bl-lum r1 g1 b1) ch)
+                               100)))))
+    (if (== mode (bl-saturation))
+      (do (comment "`SetLum(SetSat(Cb, Sat(Cs)), Lum(Cb))`.")
+          (let [^I32 s (bl-sat r2 g2 b2)]
+            (return (round-div (bl-set-lum (bl-set-sat r1 g1 b1 s 0)
+                                           (bl-set-sat r1 g1 b1 s 1)
+                                           (bl-set-sat r1 g1 b1 s 2)
+                                           (bl-lum r1 g1 b1) ch)
+                               100)))))
+    (if (== mode (bl-color))
+      (return (round-div (bl-set-lum r2 g2 b2 (bl-lum r1 g1 b1) ch) 100)))
+    (if (== mode (bl-luminosity))
+      (return (round-div (bl-set-lum r1 g1 b1 (bl-lum r2 g2 b2) ch) 100)))
+    (return (bl-lum-of sr sg sb ch))))
+
+(defn ^:pub ^I32 bl-blend [^I32 mode ^I32 br ^I32 bg ^I32 bb ^I32 sr
+                           ^I32 sg ^I32 sb ^I32 ch]
+  (comment "B(Cb, Cs) for any of the sixteen, one channel of the answer.")
+  (comment "A caller that had to know which kind of mode it was holding")
+  (comment "would be a caller with a `separable` branch in it, and there")
+  (comment "is one of those and it is here.")
+  (comment "")
+  (comment "AND NOTHING IS CLAMPED ON THE WAY OUT. There was a clamp")
+  (comment "here and it never fired: every one of the sixteen answers a")
+  (comment "value inside the range for every pair of colours inside it --")
+  (comment "the separable twelve by their own arithmetic, and the four")
+  (comment "non-separable ones because `ClipColor` is a clamp already and")
+  (comment "the rounding in it only ever pulls TOWARDS the luminosity. A")
+  (comment "line no input can reach is not a safety net, it is a line")
+  (comment "nothing can test -- so the guarantee lives at the door")
+  (comment "instead, where `nome.surface` clamps what it is handed.")
+  (if (== (bl-separable mode) 1)
+    (return (bl-mix mode (bl-lum-of br bg bb ch)
+                    (bl-lum-of sr sg sb ch))))
+  (return (bl-nonseparable mode br bg bb sr sg sb ch)))
+
+;; ------------------------------------------------------------- the probe
+
+(defn ^:pub ^I32 probe []
+  (comment "Through the identity gate: every mode over a sweep of")
+  (comment "backdrops and sources, every channel. A rounding that one")
+  (comment "language did differently moves one byte here -- and the")
+  (comment "square root in soft-light is the one place where a library")
+  (comment "function would have done exactly that.")
+  (let [^:mut ^I32 acc 2377
+        ^:mut ^I32 mode 0]
+    (while (< mode (bl-modes))
+      (do (let [^:mut ^I32 i 0]
+            (while (<= i 255)
+              (do (let [^I32 j (- 255 i)
+                        ^:mut ^I32 ch 0]
+                    (while (< ch 3)
+                      (do (set acc (+ (* acc 33)
+                                      (+ (bl-blend mode i j (quot i 2)
+                                                   j (quot j 3) i ch)
+                                         1)))
+                          (set ch (+ ch 1)))))
+                  (set i (+ i 17)))))
+          (set mode (+ mode 1))))
+    (comment "And the root on its own, which nothing else pins.")
+    (let [^:mut ^I32 v 0]
+      (while (<= v 255)
+        (do (set acc (+ (* acc 31) (+ (bl-isqrt v) 1)))
+            (set v (+ v 5)))))
+    (return acc)))

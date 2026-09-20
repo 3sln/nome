@@ -27,6 +27,7 @@ import (
 	"strconv"
 	"strings"
 
+	"nome/blend"
 	"nome/glyphpath"
 	"nome/outline"
 	"nome/port"
@@ -529,6 +530,126 @@ func main() {
 		} else {
 			pass++
 		}
+	}
+
+	ok := func(cond bool, what string) {
+		if cond {
+			pass++
+		} else {
+			note(what)
+		}
+	}
+
+	// ----------------------------------------- §6's general formula
+	//
+	// `su-blend` is `su-over` with one step in front of it, and three
+	// laws say whether that step is the one §6 describes. None of them
+	// is about a particular blend mode -- `bb blend` compares those
+	// against a renderer -- and all of them are about every mode at
+	// once.
+	{
+		pair := port.NewCells()
+		// NORMAL IS NOT A BLEND. §10.1.1: `B(Cb, Cs) = Cs`, so the
+		// first line of the general formula collapses and what is
+		// left is source-over. Any difference between the two is a
+		// difference the formula invented.
+		differs := 0
+		for _, ab := range []int32{0, 1, 77, 128, 254, 255} {
+			for _, as := range []int32{0, 3, 90, 200, 255} {
+				for _, c := range [][3]int32{{0, 0, 0}, {255, 255, 255},
+					{200, 30, 90}, {10, 240, 128}} {
+					one, two := port.NewCells(), port.NewCells()
+					surface.SuNew(one, 1, 1)
+					surface.SuNew(two, 1, 1)
+					surface.SuSet(one, 0, 0, surface.SuMul(120, ab),
+						surface.SuMul(200, ab), surface.SuMul(60, ab), ab)
+					surface.SuSet(two, 0, 0, surface.SuMul(120, ab),
+						surface.SuMul(200, ab), surface.SuMul(60, ab), ab)
+					surface.SuOver(one, 0, 0, c[0], c[1], c[2], as)
+					surface.SuBlend(two, 0, 0, c[0], c[1], c[2], as,
+						blend.BlNormal())
+					for ch := int32(0); ch < 4; ch++ {
+						if surface.SuGet(one, 0, 0, ch) !=
+							surface.SuGet(two, 0, 0, ch) {
+							differs++
+						}
+					}
+				}
+			}
+		}
+		ok(differs == 0, fmt.Sprintf("normal and source-over differ in %d"+
+			" channels", differs))
+
+		// A BLEND MODE DOES NOTHING OVER AN EMPTY PAGE. The first line
+		// weighs the mixing function by the backdrop's alpha, and
+		// where there is no backdrop there is nothing to mix with.
+		empty := 0
+		for mode := int32(0); mode < blend.BlModes(); mode++ {
+			one, two := port.NewCells(), port.NewCells()
+			surface.SuNew(one, 1, 1)
+			surface.SuNew(two, 1, 1)
+			surface.SuOver(one, 0, 0, 200, 30, 90, 255)
+			surface.SuBlend(two, 0, 0, 200, 30, 90, 255, mode)
+			for ch := int32(0); ch < 4; ch++ {
+				if surface.SuGet(one, 0, 0, ch) !=
+					surface.SuGet(two, 0, 0, ch) {
+					empty++
+				}
+			}
+		}
+		ok(empty == 0, fmt.Sprintf("a blend over nothing changed %d"+
+			" channels", empty))
+
+		// AND OVER AN OPAQUE BACKDROP AN OPAQUE SOURCE IS THE MIXING
+		// FUNCTION ITSELF: with both alphas at one, §6's two steps
+		// leave Co = B(Cb, Cs) and nothing else.
+		off := 0
+		for mode := int32(0); mode < blend.BlModes(); mode++ {
+			for _, b := range [][3]int32{{0, 0, 0}, {255, 255, 255},
+				{90, 160, 20}, {255, 0, 0}} {
+				for _, c := range [][3]int32{{0, 0, 0}, {255, 255, 255},
+					{30, 200, 255}, {128, 128, 128}} {
+					buf := port.NewCells()
+					surface.SuNew(buf, 1, 1)
+					surface.SuSet(buf, 0, 0, b[0], b[1], b[2], 255)
+					surface.SuBlend(buf, 0, 0, c[0], c[1], c[2], 255, mode)
+					for ch := int32(0); ch < 3; ch++ {
+						want := blend.BlBlend(mode, b[0], b[1], b[2],
+							c[0], c[1], c[2], ch)
+						if surface.SuGet(buf, 0, 0, ch) != want {
+							off++
+						}
+					}
+				}
+			}
+		}
+		ok(off == 0, fmt.Sprintf("%d channels differ from the mixing"+
+			" function over an opaque backdrop", off))
+
+		// AND A SOURCE OUTSIDE THE RANGE IS THE SAME AS ONE AT THE
+		// EDGE OF IT. §10's mixing functions are written for colours
+		// between zero and one, so the clamp belongs to whoever calls
+		// them -- and there is no clamp anywhere in `nome.blend`,
+		// because with this one in place none of them can be reached.
+		wild := 0
+		for mode := int32(0); mode < blend.BlModes(); mode++ {
+			one, two := port.NewCells(), port.NewCells()
+			surface.SuNew(one, 1, 1)
+			surface.SuNew(two, 1, 1)
+			surface.SuSet(one, 0, 0, 90, 160, 20, 255)
+			surface.SuSet(two, 0, 0, 90, 160, 20, 255)
+			surface.SuBlend(one, 0, 0, 255, 255, 0, 255, mode)
+			surface.SuBlend(two, 0, 0, 4000, 300, 0, 255, mode)
+			for ch := int32(0); ch < 4; ch++ {
+				if surface.SuGet(one, 0, 0, ch) !=
+					surface.SuGet(two, 0, 0, ch) {
+					wild++
+				}
+			}
+		}
+		ok(wild == 0, fmt.Sprintf("a source outside the range blended"+
+			" differently in %d channels", wild))
+		port.CellsDrop(pair, 0)
 	}
 
 	fmt.Printf("  %d composites from §5.1\n", len(rows))

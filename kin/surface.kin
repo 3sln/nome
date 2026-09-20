@@ -43,6 +43,7 @@
             [nome.port :refer [cells-len cells-at cells-push cells-drop
                                cells-set]]
             [nome.lu :refer [round-div]]
+            [nome.blend :refer [bl-blend]]
             [kin.lang :refer [defn return let set while if comment do
                               + - * < > <= >= == != quot]]))
 
@@ -181,6 +182,55 @@
                  (+ as (su-mul ba inv)))))
   (return 0))
 
+(defn ^:pub ^I32 su-blend [^:mut ^Cells buf ^I32 x ^I32 y ^I32 r ^I32 g
+                           ^I32 b ^I32 a ^I32 mode]
+  (comment "§6's general formula, which is `su-over` with one step in")
+  (comment "front of it:")
+  (comment "")
+  (comment "  Cs = (1 - ab) x Cs + ab x B(Cb, Cs)")
+  (comment "")
+  (comment "and then source-over as before. THE BLEND IS AGAINST WHAT IS")
+  (comment "THERE AND IN PROPORTION TO HOW MUCH OF IT THERE IS: where the")
+  (comment "backdrop is transparent there is nothing to mix with, and the")
+  (comment "source arrives unchanged. That is what the first line says")
+  (comment "and it is the reason a blend mode does nothing over an empty")
+  (comment "page.")
+  (comment "")
+  (comment "AND B TAKES COLOURS, NOT CONTRIBUTIONS. The buffer holds")
+  (comment "premultiplied values and every mixing function in §10 is")
+  (comment "written for colours, so the backdrop is un-premultiplied")
+  (comment "before it goes in -- which is the one place this file pays")
+  (comment "for the representation it chose.")
+  (if (== (su-inside buf x y) 0)
+    (return 0))
+  (let [^I32 at (su-index buf x y)]
+    (let [^I32 br (cells-at buf at)
+          ^I32 bg (cells-at buf (+ at 1))
+          ^I32 bb (cells-at buf (+ at 2))
+          ^I32 ba (cells-at buf (+ at 3))]
+      (comment "THE SOURCE IS CLAMPED BEFORE IT IS BLENDED, and that is")
+      (comment "this file's job rather than `nome.blend`'s: every mixing")
+      (comment "function in §10 is written for colours between zero and")
+      (comment "one and answers inside that range when it is given")
+      (comment "them -- so the range is a promise the caller of B keeps,")
+      (comment "and the caller is here.")
+      (let [^I32 cr (su-unpremul br ba)
+            ^I32 cg (su-unpremul bg ba)
+            ^I32 cb (su-unpremul bb ba)
+            ^I32 sr (su-clamp r (su-opaque))
+            ^I32 sg (su-clamp g (su-opaque))
+            ^I32 sb (su-clamp b (su-opaque))
+            ^I32 inv (- (su-opaque) ba)]
+        (su-over buf x y
+                 (+ (su-mul sr inv)
+                    (su-mul (bl-blend mode cr cg cb sr sg sb 0) ba))
+                 (+ (su-mul sg inv)
+                    (su-mul (bl-blend mode cr cg cb sr sg sb 1) ba))
+                 (+ (su-mul sb inv)
+                    (su-mul (bl-blend mode cr cg cb sr sg sb 2) ba))
+                 a))))
+  (return 0))
+
 (defn ^:pub ^I32 su-row [^:mut ^Cells buf ^I32 py ^I32 left ^Cells cov
                          ^I32 r ^I32 g ^I32 b ^I32 a]
   (comment "A solid colour through one row of `nome.raster`'s coverage.")
@@ -234,6 +284,20 @@
                           (set c (+ c 1)))))
                   (set as (+ as 15))))) 
           (set ab (+ ab 15))))
+    (comment "And §6's general formula, over every mode: a backdrop")
+    (comment "that is not opaque, so the first line weighs the mixing")
+    (comment "function rather than replacing it.")
+    (let [^:mut ^I32 mode 0]
+      (while (< mode 16)
+        (do (su-new buf 1 1)
+            (su-set buf 0 0 (su-mul 200 160) (su-mul 40 160)
+                    (su-mul 130 160) 160)
+            (su-blend buf 0 0 60 210 90 200 mode)
+            (let [^:mut ^I32 c 0]
+              (while (< c 4)
+                (do (set acc (+ (* acc 31) (+ (su-get buf 0 0 c) 1)))
+                    (set c (+ c 1)))))
+            (set mode (+ mode 1)))))
     (comment "And a row of coverage through a colour, which is the shape")
     (comment "the rasteriser hands over.")
     (cells-drop cov 0)

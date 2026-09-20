@@ -152,6 +152,48 @@ public static class Surface {
         nome.Port.CellsSet(buf, at + 3, @as + SuMul(ba, inv));
         return 0;
     }
+    public static int SuBlend(nome.Port.Cells buf, int x, int y, int r, int g, int b, int a, int mode) {
+        // §6's general formula, which is `su-over` with one step in
+        // front of it:
+        // 
+        //   Cs = (1 - ab) x Cs + ab x B(Cb, Cs)
+        // 
+        // and then source-over as before. THE BLEND IS AGAINST WHAT IS
+        // THERE AND IN PROPORTION TO HOW MUCH OF IT THERE IS: where the
+        // backdrop is transparent there is nothing to mix with, and the
+        // source arrives unchanged. That is what the first line says
+        // and it is the reason a blend mode does nothing over an empty
+        // page.
+        // 
+        // AND B TAKES COLOURS, NOT CONTRIBUTIONS. The buffer holds
+        // premultiplied values and every mixing function in §10 is
+        // written for colours, so the backdrop is un-premultiplied
+        // before it goes in -- which is the one place this file pays
+        // for the representation it chose.
+        if (SuInside(buf, x, y) == 0) {
+            return 0;
+        }
+        int at = SuIndex(buf, x, y);
+        int br = nome.Port.CellsAt(buf, at);
+        int bg = nome.Port.CellsAt(buf, at + 1);
+        int bb = nome.Port.CellsAt(buf, at + 2);
+        int ba = nome.Port.CellsAt(buf, at + 3);
+        // THE SOURCE IS CLAMPED BEFORE IT IS BLENDED, and that is
+        // this file's job rather than `nome.blend`'s: every mixing
+        // function in §10 is written for colours between zero and
+        // one and answers inside that range when it is given
+        // them -- so the range is a promise the caller of B keeps,
+        // and the caller is here.
+        int cr = SuUnpremul(br, ba);
+        int cg = SuUnpremul(bg, ba);
+        int cb = SuUnpremul(bb, ba);
+        int sr = SuClamp(r, SuOpaque());
+        int sg = SuClamp(g, SuOpaque());
+        int sb = SuClamp(b, SuOpaque());
+        int inv = SuOpaque() - ba;
+        SuOver(buf, x, y, SuMul(sr, inv) + SuMul(Blend.BlBlend(mode, cr, cg, cb, sr, sg, sb, 0), ba), SuMul(sg, inv) + SuMul(Blend.BlBlend(mode, cr, cg, cb, sr, sg, sb, 1), ba), SuMul(sb, inv) + SuMul(Blend.BlBlend(mode, cr, cg, cb, sr, sg, sb, 2), ba), a);
+        return 0;
+    }
     public static int SuRow(nome.Port.Cells buf, int py, int left, nome.Port.Cells cov, int r, int g, int b, int a) {
         // A solid colour through one row of `nome.raster`'s coverage.
         // That coverage is already 0..255, so it multiplies the source
@@ -203,6 +245,21 @@ public static class Surface {
                 @as += 15;
             }
             ab += 15;
+        }
+        // And §6's general formula, over every mode: a backdrop
+        // that is not opaque, so the first line weighs the mixing
+        // function rather than replacing it.
+        int mode = 0;
+        while (mode < 16) {
+            SuNew(buf, 1, 1);
+            SuSet(buf, 0, 0, SuMul(200, 160), SuMul(40, 160), SuMul(130, 160), 160);
+            SuBlend(buf, 0, 0, 60, 210, 90, 200, mode);
+            int c = 0;
+            while (c < 4) {
+                acc = (acc * 31) + (SuGet(buf, 0, 0, c) + 1);
+                c += 1;
+            }
+            mode += 1;
         }
         // And a row of coverage through a colour, which is the shape
         // the rasteriser hands over.

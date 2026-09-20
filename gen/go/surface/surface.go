@@ -4,6 +4,7 @@
 package surface
 
 import (
+	"nome/blend"
 	"nome/lu"
 	"nome/port"
 )
@@ -169,6 +170,49 @@ func SuOver(buf *port.Cells, x int32, y int32, r int32, g int32, b int32, a int3
 	return 0
 }
 
+func SuBlend(buf *port.Cells, x int32, y int32, r int32, g int32, b int32, a int32, mode int32) int32 {
+	// §6's general formula, which is `su-over` with one step in
+	// front of it:
+	//
+	//   Cs = (1 - ab) x Cs + ab x B(Cb, Cs)
+	//
+	// and then source-over as before. THE BLEND IS AGAINST WHAT IS
+	// THERE AND IN PROPORTION TO HOW MUCH OF IT THERE IS: where the
+	// backdrop is transparent there is nothing to mix with, and the
+	// source arrives unchanged. That is what the first line says
+	// and it is the reason a blend mode does nothing over an empty
+	// page.
+	//
+	// AND B TAKES COLOURS, NOT CONTRIBUTIONS. The buffer holds
+	// premultiplied values and every mixing function in §10 is
+	// written for colours, so the backdrop is un-premultiplied
+	// before it goes in -- which is the one place this file pays
+	// for the representation it chose.
+	if suInside(buf, x, y) == 0 {
+		return 0
+	}
+	var at int32 = suIndex(buf, x, y)
+	var br int32 = port.CellsAt(buf, at)
+	var bg int32 = port.CellsAt(buf, at+1)
+	var bb int32 = port.CellsAt(buf, at+2)
+	var ba int32 = port.CellsAt(buf, at+3)
+	// THE SOURCE IS CLAMPED BEFORE IT IS BLENDED, and that is
+	// this file's job rather than `nome.blend`'s: every mixing
+	// function in §10 is written for colours between zero and
+	// one and answers inside that range when it is given
+	// them -- so the range is a promise the caller of B keeps,
+	// and the caller is here.
+	var cr int32 = SuUnpremul(br, ba)
+	var cg int32 = SuUnpremul(bg, ba)
+	var cb int32 = SuUnpremul(bb, ba)
+	var sr int32 = suClamp(r, SuOpaque())
+	var sg int32 = suClamp(g, SuOpaque())
+	var sb int32 = suClamp(b, SuOpaque())
+	var inv int32 = SuOpaque() - ba
+	SuOver(buf, x, y, SuMul(sr, inv)+SuMul(blend.BlBlend(mode, cr, cg, cb, sr, sg, sb, 0), ba), SuMul(sg, inv)+SuMul(blend.BlBlend(mode, cr, cg, cb, sr, sg, sb, 1), ba), SuMul(sb, inv)+SuMul(blend.BlBlend(mode, cr, cg, cb, sr, sg, sb, 2), ba), a)
+	return 0
+}
+
 func SuRow(buf *port.Cells, py int32, left int32, cov *port.Cells, r int32, g int32, b int32, a int32) int32 {
 	// A solid colour through one row of `nome.raster`'s coverage.
 	// That coverage is already 0..255, so it multiplies the source
@@ -222,6 +266,21 @@ func Probe(buf *port.Cells, cov *port.Cells) int32 {
 			as += 15
 		}
 		ab += 15
+	}
+	// And §6's general formula, over every mode: a backdrop
+	// that is not opaque, so the first line weighs the mixing
+	// function rather than replacing it.
+	var mode int32 = 0
+	for mode < 16 {
+		SuNew(buf, 1, 1)
+		SuSet(buf, 0, 0, SuMul(200, 160), SuMul(40, 160), SuMul(130, 160), 160)
+		SuBlend(buf, 0, 0, 60, 210, 90, 200, mode)
+		var c int32 = 0
+		for c < 4 {
+			acc = (acc * 31) + (SuGet(buf, 0, 0, c) + 1)
+			c += 1
+		}
+		mode += 1
 	}
 	// And a row of coverage through a colour, which is the shape
 	// the rasteriser hands over.
