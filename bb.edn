@@ -179,6 +179,9 @@
   surface {:doc "Coverage into a pixel buffer, CSS Compositing 1 5.1"
            :task (apply shell "kin/scripts/surface" (concat *command-line-args* ["" ""]))}
 
+  softmask {:doc "Soft masks made of a group, ISO 32000-1 11.5"
+            :task (apply shell "kin/scripts/softmask" (concat *command-line-args* ["" ""]))}
+
   png {:doc "The pixel buffer as a file, PNG 3rd edition"
        :task (apply shell "kin/scripts/png" (concat *command-line-args* ["" ""]))}
 

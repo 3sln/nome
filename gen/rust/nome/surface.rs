@@ -371,6 +371,104 @@ pub fn su_group(mut dst: &mut crate::port::Cells, src: &mut crate::port::Cells, 
     }
     return 0;
 }
+pub fn su_luminosity(r: i32, g: i32, b: i32) -> i32 {
+    // 11.5.3's DeviceRGB conversion: `Y = 0.30 x R + 0.59 x G +
+    // 0.11 x B`, `with NO COMPENSATION FOR GAMMA or other colour
+    // calibration`. The specification calls this
+    // `implementation-defined means` and then gives the formula in
+    // a note, which is as normative as this gets.
+    // 
+    // AND THESE ARE NOT CSS's COEFFICIENTS. css-masking-1's
+    // luminance is 0.2126/0.7152/0.0722 over linearised channels,
+    // which is a different number for the same pixel. A CSS mask
+    // is therefore not expressible as `/S /Luminosity` -- see the
+    // decision log -- and this function is the PDF one.
+    return round_div((30 * r) + ((59 * g) + (11 * b)), 100);
+}
+pub fn su_alpha_mask() -> i32 {
+    return 0;
+}
+pub fn su_luminosity_mask() -> i32 {
+    return 1;
+}
+pub fn su_fill(mut buf: &mut crate::port::Cells, r: i32, g: i32, b: i32, a: i32) -> i32 {
+    // Every pixel of a surface set to one colour. 11.5.3's backdrop
+    // is `fully opaque` and `everywhere`, and a mask whose backdrop
+    // was only under the group would have nothing to say outside
+    // it -- which is the case the specification spells out.
+    let w: i32 = su_width(buf);
+    let h: i32 = su_height(buf);
+    let mut y: i32 = 0;
+    while y < h {
+        let mut x: i32 = 0;
+        while x < w {
+            su_set(buf, x, y, su_mul(r, a), su_mul(g, a), su_mul(b, a), a);
+            x += 1;
+        }
+        y += 1;
+    }
+    return 0;
+}
+pub fn su_mask_at(mask: &mut crate::port::Cells, x: i32, y: i32, kind: i32) -> i32 {
+    // The mask value at one point, by 11.5.2 or 11.5.3.
+    // 
+    // 11.5.2, from the group's ALPHA: `the colours of the
+    // constituent objects shall be ignored and the colour
+    // compositing computations shall not be performed`.
+    // 
+    // 11.5.3, from its LUMINOSITY, after `compositing the group
+    // with a fully opaque backdrop of a specified colour` -- which
+    // is done by the caller, because it is an ordinary composite
+    // and this module already has one. `C = (1 - ag) x C0 + ag x
+    // Cg` IS source-over onto an opaque backdrop, and the two
+    // sentences about what happens OUTSIDE the group's bounding
+    // box -- zero for an alpha mask, the backdrop's own luminosity
+    // for a luminosity one -- then need no rule of their own: they
+    // are what a surface filled before the group lands on it
+    // already holds.
+    // AND THE COLOUR IS READ AS IT IS HELD, premultiplied, with no
+    // division to undo it. The surface 11.5.3 hands to this is
+    // OPAQUE BY CONSTRUCTION -- `composited with a FULLY OPAQUE
+    // backdrop` -- so the division would be by 255 and change
+    // nothing. Where a caller hands one that is not opaque, a
+    // premultiplied contribution IS that colour over black, which
+    // is the backdrop NOTE 4 calls `most likely to be useful` and
+    // the one the BC entry defaults to. Undoing the multiply would
+    // instead claim a half-transparent white is a fully bright
+    // mask, which is the one answer the section rules out.
+    let a: i32 = su_get(mask, x, y, 3);
+    if kind == su_alpha_mask() {
+        return a;
+    }
+    return su_luminosity(su_get(mask, x, y, 0), su_get(mask, x, y, 1), su_get(mask, x, y, 2));
+}
+pub fn su_through(mut dst: &mut crate::port::Cells, src: &mut crate::port::Cells, mask: &mut crate::port::Cells, dx: i32, dy: i32, alpha: i32, kind: i32, mode: i32, op: i32) -> i32 {
+    // A group composited through a soft mask: 11.6.4.3's mask
+    // opacity, which multiplies into the source's alpha along with
+    // 11.6.4.4's constant.
+    // 
+    // THE MASK IS SAMPLED IN THE DESTINATION'S COORDINATES and not
+    // in the group's. 11.6.5.2: the mask's coordinate system is the
+    // one in force `at the moment the soft mask is ESTABLISHED in
+    // the graphics state` -- so moving the object moves it THROUGH
+    // the mask, and a mask that travelled with the object would be
+    // a texture instead.
+    let w: i32 = su_width(src);
+    let h: i32 = su_height(src);
+    let ga: i32 = su_clamp(alpha, su_opaque());
+    let mut y: i32 = 0;
+    while y < h {
+        let mut x: i32 = 0;
+        while x < w {
+            let sa: i32 = su_get(src, x, y, 3);
+            let qm: i32 = su_mask_at(mask, dx + x, dy + y, kind);
+            su_composite(dst, dx + x, dy + y, su_unpremul(su_get(src, x, y, 0), sa), su_unpremul(su_get(src, x, y, 1), sa), su_unpremul(su_get(src, x, y, 2), sa), su_mul(su_mul(sa, ga), qm), mode, op);
+            x += 1;
+        }
+        y += 1;
+    }
+    return 0;
+}
 pub fn su_row(mut buf: &mut crate::port::Cells, py: i32, left: i32, cov: &mut crate::port::Cells, r: i32, g: i32, b: i32, a: i32) -> i32 {
     // A solid colour through one row of `nome.raster`'s coverage.
     // That coverage is already 0..255, so it multiplies the source
@@ -400,7 +498,7 @@ pub fn su_from_css_alpha(a: i32, one: i32) -> i32 {
     }
     return su_clamp(round_div(su_clamp(a, one) * su_opaque(), one), su_opaque());
 }
-pub fn probe(mut buf: &mut crate::port::Cells, mut cov: &mut crate::port::Cells) -> i32 {
+pub fn probe(mut buf: &mut crate::port::Cells, mut cov: &mut crate::port::Cells, mut aux: &mut crate::port::Cells) -> i32 {
     // Through the identity gate: every backdrop against every source
     // at a coarse step, EVERY CHANNEL IN THE ACCUMULATOR. The
     // arithmetic is four multiplies and a rounding, and a rounding
@@ -526,6 +624,56 @@ pub fn probe(mut buf: &mut crate::port::Cells, mut cov: &mut crate::port::Cells)
         }
         ga += 1;
     }
+    // And 11.5's soft masks: a group read as an alpha and as a
+    // luminosity, each through a surface filled first so that the
+    // sentence about what lies OUTSIDE the group has something to
+    // say. 11.5.3's conversion is three multiplies and a rounding
+    // and is the reason this is swept a byte at a time.
+    let mut kind: i32 = 0;
+    while kind < 2 {
+        su_new(cov, 3, 2);
+        let mut gx: i32 = 0;
+        while gx < 3 {
+            let mut gy: i32 = 0;
+            while gy < 2 {
+                su_composite(cov, gx, gy, 20 + (60 * gx), 30 + (80 * gy), 210, 50 + (70 * gy), 0, 3);
+                gy += 1;
+            }
+            gx += 1;
+        }
+        su_new(aux, 5, 4);
+        if kind == su_luminosity_mask() {
+            su_fill(aux, 40, 130, 220, su_opaque());
+        }
+        su_group(aux, cov, 1, 1, su_opaque(), 0, 3);
+        su_new(buf, 5, 4);
+        su_fill(buf, 200, 60, 30, su_opaque());
+        su_through(buf, cov, aux, 1, 1, 190, kind, 5, 3);
+        let mut px: i32 = 0;
+        while px < 5 {
+            let mut py: i32 = 0;
+            while py < 4 {
+                acc = (acc * 31) + (su_mask_at(aux, px, py, kind) + 1);
+                let mut pc: i32 = 0;
+                while pc < 4 {
+                    acc = (acc * 31) + (su_get(buf, px, py, pc) + 1);
+                    pc += 1;
+                }
+                py += 1;
+            }
+            px += 1;
+        }
+        kind += 1;
+    }
+    let mut v: i32 = 0;
+    while v <= 255 {
+        acc = (acc * 31) + (su_luminosity(v, 40, 80) + 1);
+        acc = (acc * 31) + (su_luminosity(40, v, 80) + 1);
+        acc = (acc * 31) + (su_luminosity(40, 80, v) + 1);
+        v += 1;
+    }
+    acc = (acc * 31) + (su_alpha_mask() + 1);
+    acc = (acc * 31) + (su_luminosity_mask() + 1);
     // And the two conversions, over the range each is defined on.
     let mut a: i32 = 0;
     while a <= 255 {

@@ -372,6 +372,104 @@ public static class Surface {
         }
         return 0;
     }
+    public static int SuLuminosity(int r, int g, int b) {
+        // 11.5.3's DeviceRGB conversion: `Y = 0.30 x R + 0.59 x G +
+        // 0.11 x B`, `with NO COMPENSATION FOR GAMMA or other colour
+        // calibration`. The specification calls this
+        // `implementation-defined means` and then gives the formula in
+        // a note, which is as normative as this gets.
+        // 
+        // AND THESE ARE NOT CSS's COEFFICIENTS. css-masking-1's
+        // luminance is 0.2126/0.7152/0.0722 over linearised channels,
+        // which is a different number for the same pixel. A CSS mask
+        // is therefore not expressible as `/S /Luminosity` -- see the
+        // decision log -- and this function is the PDF one.
+        return Lu.RoundDiv((30 * r) + ((59 * g) + (11 * b)), 100);
+    }
+    public static int SuAlphaMask() {
+        return 0;
+    }
+    public static int SuLuminosityMask() {
+        return 1;
+    }
+    public static int SuFill(nome.Port.Cells buf, int r, int g, int b, int a) {
+        // Every pixel of a surface set to one colour. 11.5.3's backdrop
+        // is `fully opaque` and `everywhere`, and a mask whose backdrop
+        // was only under the group would have nothing to say outside
+        // it -- which is the case the specification spells out.
+        int w = SuWidth(buf);
+        int h = SuHeight(buf);
+        int y = 0;
+        while (y < h) {
+            int x = 0;
+            while (x < w) {
+                SuSet(buf, x, y, SuMul(r, a), SuMul(g, a), SuMul(b, a), a);
+                x += 1;
+            }
+            y += 1;
+        }
+        return 0;
+    }
+    public static int SuMaskAt(nome.Port.Cells mask, int x, int y, int kind) {
+        // The mask value at one point, by 11.5.2 or 11.5.3.
+        // 
+        // 11.5.2, from the group's ALPHA: `the colours of the
+        // constituent objects shall be ignored and the colour
+        // compositing computations shall not be performed`.
+        // 
+        // 11.5.3, from its LUMINOSITY, after `compositing the group
+        // with a fully opaque backdrop of a specified colour` -- which
+        // is done by the caller, because it is an ordinary composite
+        // and this module already has one. `C = (1 - ag) x C0 + ag x
+        // Cg` IS source-over onto an opaque backdrop, and the two
+        // sentences about what happens OUTSIDE the group's bounding
+        // box -- zero for an alpha mask, the backdrop's own luminosity
+        // for a luminosity one -- then need no rule of their own: they
+        // are what a surface filled before the group lands on it
+        // already holds.
+        // AND THE COLOUR IS READ AS IT IS HELD, premultiplied, with no
+        // division to undo it. The surface 11.5.3 hands to this is
+        // OPAQUE BY CONSTRUCTION -- `composited with a FULLY OPAQUE
+        // backdrop` -- so the division would be by 255 and change
+        // nothing. Where a caller hands one that is not opaque, a
+        // premultiplied contribution IS that colour over black, which
+        // is the backdrop NOTE 4 calls `most likely to be useful` and
+        // the one the BC entry defaults to. Undoing the multiply would
+        // instead claim a half-transparent white is a fully bright
+        // mask, which is the one answer the section rules out.
+        int a = SuGet(mask, x, y, 3);
+        if (kind == SuAlphaMask()) {
+            return a;
+        }
+        return SuLuminosity(SuGet(mask, x, y, 0), SuGet(mask, x, y, 1), SuGet(mask, x, y, 2));
+    }
+    public static int SuThrough(nome.Port.Cells dst, nome.Port.Cells src, nome.Port.Cells mask, int dx, int dy, int alpha, int kind, int mode, int op) {
+        // A group composited through a soft mask: 11.6.4.3's mask
+        // opacity, which multiplies into the source's alpha along with
+        // 11.6.4.4's constant.
+        // 
+        // THE MASK IS SAMPLED IN THE DESTINATION'S COORDINATES and not
+        // in the group's. 11.6.5.2: the mask's coordinate system is the
+        // one in force `at the moment the soft mask is ESTABLISHED in
+        // the graphics state` -- so moving the object moves it THROUGH
+        // the mask, and a mask that travelled with the object would be
+        // a texture instead.
+        int w = SuWidth(src);
+        int h = SuHeight(src);
+        int ga = SuClamp(alpha, SuOpaque());
+        int y = 0;
+        while (y < h) {
+            int x = 0;
+            while (x < w) {
+                int sa = SuGet(src, x, y, 3);
+                int qm = SuMaskAt(mask, dx + x, dy + y, kind);
+                SuComposite(dst, dx + x, dy + y, SuUnpremul(SuGet(src, x, y, 0), sa), SuUnpremul(SuGet(src, x, y, 1), sa), SuUnpremul(SuGet(src, x, y, 2), sa), SuMul(SuMul(sa, ga), qm), mode, op);
+                x += 1;
+            }
+            y += 1;
+        }
+        return 0;
+    }
     public static int SuRow(nome.Port.Cells buf, int py, int left, nome.Port.Cells cov, int r, int g, int b, int a) {
         // A solid colour through one row of `nome.raster`'s coverage.
         // That coverage is already 0..255, so it multiplies the source
@@ -401,7 +499,7 @@ public static class Surface {
         }
         return SuClamp(Lu.RoundDiv(SuClamp(a, one) * SuOpaque(), one), SuOpaque());
     }
-    public static int Probe(nome.Port.Cells buf, nome.Port.Cells cov) {
+    public static int Probe(nome.Port.Cells buf, nome.Port.Cells cov, nome.Port.Cells aux) {
         // Through the identity gate: every backdrop against every source
         // at a coarse step, EVERY CHANNEL IN THE ACCUMULATOR. The
         // arithmetic is four multiplies and a rounding, and a rounding
@@ -527,6 +625,56 @@ public static class Surface {
             }
             ga += 1;
         }
+        // And 11.5's soft masks: a group read as an alpha and as a
+        // luminosity, each through a surface filled first so that the
+        // sentence about what lies OUTSIDE the group has something to
+        // say. 11.5.3's conversion is three multiplies and a rounding
+        // and is the reason this is swept a byte at a time.
+        int kind = 0;
+        while (kind < 2) {
+            SuNew(cov, 3, 2);
+            int gx = 0;
+            while (gx < 3) {
+                int gy = 0;
+                while (gy < 2) {
+                    SuComposite(cov, gx, gy, 20 + (60 * gx), 30 + (80 * gy), 210, 50 + (70 * gy), 0, 3);
+                    gy += 1;
+                }
+                gx += 1;
+            }
+            SuNew(aux, 5, 4);
+            if (kind == SuLuminosityMask()) {
+                SuFill(aux, 40, 130, 220, SuOpaque());
+            }
+            SuGroup(aux, cov, 1, 1, SuOpaque(), 0, 3);
+            SuNew(buf, 5, 4);
+            SuFill(buf, 200, 60, 30, SuOpaque());
+            SuThrough(buf, cov, aux, 1, 1, 190, kind, 5, 3);
+            int px = 0;
+            while (px < 5) {
+                int py = 0;
+                while (py < 4) {
+                    acc = (acc * 31) + (SuMaskAt(aux, px, py, kind) + 1);
+                    int pc = 0;
+                    while (pc < 4) {
+                        acc = (acc * 31) + (SuGet(buf, px, py, pc) + 1);
+                        pc += 1;
+                    }
+                    py += 1;
+                }
+                px += 1;
+            }
+            kind += 1;
+        }
+        int v = 0;
+        while (v <= 255) {
+            acc = (acc * 31) + (SuLuminosity(v, 40, 80) + 1);
+            acc = (acc * 31) + (SuLuminosity(40, v, 80) + 1);
+            acc = (acc * 31) + (SuLuminosity(40, 80, v) + 1);
+            v += 1;
+        }
+        acc = (acc * 31) + (SuAlphaMask() + 1);
+        acc = (acc * 31) + (SuLuminosityMask() + 1);
         // And the two conversions, over the range each is defined on.
         int a = 0;
         while (a <= 255) {

@@ -415,6 +415,117 @@
           (set y (+ y 1)))))
   (return 0))
 
+;; ------------------------------------------ 11.5's soft masks
+;;
+;; ISO 32000-1 11.5.1: `the shape and opacity values used in compositing
+;; an object may include components called the mask shape (fm) and mask
+;; opacity (qm), which may be supplied in a PDF file from a source
+;; INDEPENDENT OF THE OBJECT. Such an independent source, called a soft
+;; mask, defines values that may vary across different points on the
+;; page.`
+;;
+;; And a mask `may be defined by creating a transparency group and
+;; painting objects into it` -- so 8's group is what a mask is MADE OF,
+;; and the two derivations are two readings of the same surface.
+
+(defn ^:pub ^I32 su-luminosity [^I32 r ^I32 g ^I32 b]
+  (comment "11.5.3's DeviceRGB conversion: `Y = 0.30 x R + 0.59 x G +")
+  (comment "0.11 x B`, `with NO COMPENSATION FOR GAMMA or other colour")
+  (comment "calibration`. The specification calls this")
+  (comment "`implementation-defined means` and then gives the formula in")
+  (comment "a note, which is as normative as this gets.")
+  (comment "")
+  (comment "AND THESE ARE NOT CSS's COEFFICIENTS. css-masking-1's")
+  (comment "luminance is 0.2126/0.7152/0.0722 over linearised channels,")
+  (comment "which is a different number for the same pixel. A CSS mask")
+  (comment "is therefore not expressible as `/S /Luminosity` -- see the")
+  (comment "decision log -- and this function is the PDF one.")
+  (return (round-div (+ (* 30 r) (+ (* 59 g) (* 11 b))) 100)))
+
+(defn ^:pub ^I32 su-alpha-mask [] (return 0))
+(defn ^:pub ^I32 su-luminosity-mask [] (return 1))
+
+(defn ^:pub ^I32 su-fill [^:mut ^Cells buf ^I32 r ^I32 g ^I32 b ^I32 a]
+  (comment "Every pixel of a surface set to one colour. 11.5.3's backdrop")
+  (comment "is `fully opaque` and `everywhere`, and a mask whose backdrop")
+  (comment "was only under the group would have nothing to say outside")
+  (comment "it -- which is the case the specification spells out.")
+  (let [^I32 w (su-width buf)
+        ^I32 h (su-height buf)
+        ^:mut ^I32 y 0]
+    (while (< y h)
+      (do (let [^:mut ^I32 x 0]
+            (while (< x w)
+              (do (su-set buf x y (su-mul r a) (su-mul g a) (su-mul b a) a)
+                  (set x (+ x 1)))))
+          (set y (+ y 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 su-mask-at [^Cells mask ^I32 x ^I32 y ^I32 kind]
+  (comment "The mask value at one point, by 11.5.2 or 11.5.3.")
+  (comment "")
+  (comment "11.5.2, from the group's ALPHA: `the colours of the")
+  (comment "constituent objects shall be ignored and the colour")
+  (comment "compositing computations shall not be performed`.")
+  (comment "")
+  (comment "11.5.3, from its LUMINOSITY, after `compositing the group")
+  (comment "with a fully opaque backdrop of a specified colour` -- which")
+  (comment "is done by the caller, because it is an ordinary composite")
+  (comment "and this module already has one. `C = (1 - ag) x C0 + ag x")
+  (comment "Cg` IS source-over onto an opaque backdrop, and the two")
+  (comment "sentences about what happens OUTSIDE the group's bounding")
+  (comment "box -- zero for an alpha mask, the backdrop's own luminosity")
+  (comment "for a luminosity one -- then need no rule of their own: they")
+  (comment "are what a surface filled before the group lands on it")
+  (comment "already holds.")
+  (comment "AND THE COLOUR IS READ AS IT IS HELD, premultiplied, with no")
+  (comment "division to undo it. The surface 11.5.3 hands to this is")
+  (comment "OPAQUE BY CONSTRUCTION -- `composited with a FULLY OPAQUE")
+  (comment "backdrop` -- so the division would be by 255 and change")
+  (comment "nothing. Where a caller hands one that is not opaque, a")
+  (comment "premultiplied contribution IS that colour over black, which")
+  (comment "is the backdrop NOTE 4 calls `most likely to be useful` and")
+  (comment "the one the BC entry defaults to. Undoing the multiply would")
+  (comment "instead claim a half-transparent white is a fully bright")
+  (comment "mask, which is the one answer the section rules out.")
+  (let [^I32 a (su-get mask x y 3)]
+    (if (== kind (su-alpha-mask))
+      (return a))
+    (return (su-luminosity (su-get mask x y 0)
+                           (su-get mask x y 1)
+                           (su-get mask x y 2)))))
+
+(defn ^:pub ^I32 su-through [^:mut ^Cells dst ^Cells src ^Cells mask
+                             ^I32 dx ^I32 dy ^I32 alpha ^I32 kind
+                             ^I32 mode ^I32 op]
+  (comment "A group composited through a soft mask: 11.6.4.3's mask")
+  (comment "opacity, which multiplies into the source's alpha along with")
+  (comment "11.6.4.4's constant.")
+  (comment "")
+  (comment "THE MASK IS SAMPLED IN THE DESTINATION'S COORDINATES and not")
+  (comment "in the group's. 11.6.5.2: the mask's coordinate system is the")
+  (comment "one in force `at the moment the soft mask is ESTABLISHED in")
+  (comment "the graphics state` -- so moving the object moves it THROUGH")
+  (comment "the mask, and a mask that travelled with the object would be")
+  (comment "a texture instead.")
+  (let [^I32 w (su-width src)
+        ^I32 h (su-height src)
+        ^I32 ga (su-clamp alpha (su-opaque))
+        ^:mut ^I32 y 0]
+    (while (< y h)
+      (do (let [^:mut ^I32 x 0]
+            (while (< x w)
+              (do (let [^I32 sa (su-get src x y 3)
+                        ^I32 qm (su-mask-at mask (+ dx x) (+ dy y) kind)]
+                    (su-composite dst (+ dx x) (+ dy y)
+                                  (su-unpremul (su-get src x y 0) sa)
+                                  (su-unpremul (su-get src x y 1) sa)
+                                  (su-unpremul (su-get src x y 2) sa)
+                                  (su-mul (su-mul sa ga) qm) mode op))
+                  (set x (+ x 1)))))
+          (set y (+ y 1)))))
+  (return 0))
+
 (defn ^:pub ^I32 su-row [^:mut ^Cells buf ^I32 py ^I32 left ^Cells cov
                          ^I32 r ^I32 g ^I32 b ^I32 a]
   (comment "A solid colour through one row of `nome.raster`'s coverage.")
@@ -447,7 +558,8 @@
 
 ;; ------------------------------------------------------------- the probe
 
-(defn ^:pub ^I32 probe [^:mut ^Cells buf ^:mut ^Cells cov]
+(defn ^:pub ^I32 probe [^:mut ^Cells buf ^:mut ^Cells cov
+                        ^:mut ^Cells aux]
   (comment "Through the identity gate: every backdrop against every source")
   (comment "at a coarse step, EVERY CHANNEL IN THE ACCUMULATOR. The")
   (comment "arithmetic is four multiplies and a rounding, and a rounding")
@@ -564,6 +676,53 @@
                             (set py (+ py 1)))))
                     (set px (+ px 1)))))
             (set ga (+ ga 1)))))
+    (comment "And 11.5's soft masks: a group read as an alpha and as a")
+    (comment "luminosity, each through a surface filled first so that the")
+    (comment "sentence about what lies OUTSIDE the group has something to")
+    (comment "say. 11.5.3's conversion is three multiplies and a rounding")
+    (comment "and is the reason this is swept a byte at a time.")
+    (let [^:mut ^I32 kind 0]
+      (while (< kind 2)
+        (do (su-new cov 3 2)
+            (let [^:mut ^I32 gx 0]
+              (while (< gx 3)
+                (do (let [^:mut ^I32 gy 0]
+                      (while (< gy 2)
+                        (do (su-composite cov gx gy (+ 20 (* 60 gx))
+                                          (+ 30 (* 80 gy)) 210
+                                          (+ 50 (* 70 gy)) 0 3)
+                            (set gy (+ gy 1)))))
+                    (set gx (+ gx 1)))))
+            (su-new aux 5 4)
+            (if (== kind (su-luminosity-mask))
+              (su-fill aux 40 130 220 (su-opaque)))
+            (su-group aux cov 1 1 (su-opaque) 0 3)
+            (su-new buf 5 4)
+            (su-fill buf 200 60 30 (su-opaque))
+            (su-through buf cov aux 1 1 190 kind 5 3)
+            (let [^:mut ^I32 px 0]
+              (while (< px 5)
+                (do (let [^:mut ^I32 py 0]
+                      (while (< py 4)
+                        (do (set acc (+ (* acc 31)
+                                        (+ (su-mask-at aux px py kind) 1)))
+                            (let [^:mut ^I32 pc 0]
+                              (while (< pc 4)
+                                (do (set acc (+ (* acc 31)
+                                                (+ (su-get buf px py pc)
+                                                   1)))
+                                    (set pc (+ pc 1)))))
+                            (set py (+ py 1)))))
+                    (set px (+ px 1)))))
+            (set kind (+ kind 1)))))
+    (let [^:mut ^I32 v 0]
+      (while (<= v 255)
+        (do (set acc (+ (* acc 31) (+ (su-luminosity v 40 80) 1)))
+            (set acc (+ (* acc 31) (+ (su-luminosity 40 v 80) 1)))
+            (set acc (+ (* acc 31) (+ (su-luminosity 40 80 v) 1)))
+            (set v (+ v 1)))))
+    (set acc (+ (* acc 31) (+ (su-alpha-mask) 1)))
+    (set acc (+ (* acc 31) (+ (su-luminosity-mask) 1)))
     (comment "And the two conversions, over the range each is defined on.")
     (let [^:mut ^I32 a 0]
       (while (<= a 255)
