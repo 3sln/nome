@@ -1,8 +1,8 @@
 # A rounded box's corners
 
 css-backgrounds-3 §4.1, §4.2 and §4.5, vendored at
-`../background/css-backgrounds-3.html`. `bb radius` — 22 boxes against Chrome,
-**30 of 30**, thirteen mutations with two that found dead code.
+`../background/css-backgrounds-3.html`. `bb radius` — 22 boxes against Chrome, **34 of 34**, twenty-one mutations with
+two that found dead code.
 
 `nome.radius` answers what the eight radii *are* — after percentages, after the
 rule that keeps two corners from overlapping, and after stepping inwards to the
@@ -97,6 +97,35 @@ before this sees one. Both were deleted rather than defended, and the identity
 probe's answer did not move — which is what says they were unreachable and not
 merely untested.
 
+## The curve itself, and the one constant it needs
+
+§4.2 says a corner is *"a quarter of an ellipse"*, and a cubic Bézier is not
+one — no polynomial is. What a cubic **can** do is match the two ends and the
+two tangents and be wrong in between by a bounded amount, and the closest such
+cubic puts its control points `4/3 × (√2 − 1)` of the way along: 0.5522847498,
+written at the same 65536 the sine table uses.
+
+`rd-corner` gives one corner's arc as four points, **clockwise** in a
+coordinate system whose y runs down the page — the direction a border walks its
+own box in, so a corner that ran the other way would reverse the winding of the
+path it belongs to. A radius of nothing is a corner and not a curve: both ends
+and both controls collapse onto the box's corner, so a caller can emit the
+cubic without first asking whether there is one.
+
+**What the approximation costs is measured and not quoted.** The gate samples
+every arc at 65 points and asks each one whether it is on the ellipse, by the
+ellipse's own equation. The bound it allows is the constant's **plus the
+unit's**: about 0.00055 in that measure — which moves twice as fast as the
+radius — and four units over the smaller radius on top, because the control
+points are rounded into whole layout units and on a one-pixel corner that
+rounding is the larger error by far. Worst seen across six shapes and four
+corners: **0.0057**, which is the one-pixel corner and not the arithmetic.
+
+And two things hold exactly rather than nearly: **the ends are on the
+ellipse's axes**, and **the tangents are axis-aligned** — the first control
+point shares a coordinate with the start and the second with the end — so the
+curve leaves each straight edge along it and a border meets it without a kink.
+
 ## What is not here
 
 * **The margin-box radius** (§4.2's last paragraph), where a radius smaller
@@ -105,4 +134,4 @@ merely untested.
   margin box, so there would be nothing to check it against.
 * **The curve**, which is an ellipse quarter and belongs to the path builder.
 
-(D401.)
+(D401, D408.)

@@ -39,6 +39,13 @@ var names = []string{"the top left across", "the top left down",
 	"the bottom right across", "the bottom right down",
 	"the bottom left across", "the bottom left down"}
 
+func minMax(a, b int32) (int32, int32) {
+	if a < b {
+		return a, b
+	}
+	return b, a
+}
+
 func main() {
 	repo := os.Args[1]
 	verbose := len(os.Args) > 3 && os.Args[3] == "-v"
@@ -271,6 +278,116 @@ func main() {
 			" %d times", floored))
 		ok(kept == 0, fmt.Sprintf("an inner radius was not the difference"+
 			" %d times", kept))
+	}
+
+	// ------------------------------------------ §4.2's quarter ellipse
+	//
+	// `The corner is shaped as a quarter of an ellipse`, and a cubic
+	// Bezier is not one. What a cubic CAN do is match the two ends and
+	// the two tangents, and be wrong in between by a bounded amount --
+	// so the bound is what is checked, by asking every sampled point
+	// whether it is on the ellipse.
+	{
+		ends, tangents, off, inside := 0, 0, 0, 0
+		worst := 0.0
+		for _, r := range [][2]int32{{2560, 2560}, {2560, 1280},
+			{640, 6400}, {19264, 12992}, {64, 64}, {12800, 64}} {
+			for which := int32(0); which < 4; which++ {
+				x, y := int32(64000), int32(48000)
+				radius.RdCorner(out, x, y, r[0], r[1], which)
+				var p [4][2]int32
+				for i := 0; i < 4; i++ {
+					p[i] = [2]int32{port.CellsAt(out, int32(i*2)),
+						port.CellsAt(out, int32(i*2+1))}
+				}
+				// The centre of the ellipse the arc is a quarter of: the
+				// start and the end are each on one axis of it.
+				var cx, cy int32
+				switch which {
+				case 0:
+					cx, cy = x+r[0], y+r[1]
+				case 1:
+					cx, cy = x-r[0], y+r[1]
+				case 2:
+					cx, cy = x-r[0], y-r[1]
+				default:
+					cx, cy = x+r[0], y-r[1]
+				}
+				// THE ENDS ARE EXACT, which is what a cubic can promise:
+				// each is the ellipse's own point on one of its axes.
+				for _, e := range [][2]int32{p[0], p[3]} {
+					dx := e[0] - cx
+					dy := e[1] - cy
+					if !((dx == 0 && (dy == r[1] || dy == -r[1])) ||
+						(dy == 0 && (dx == r[0] || dx == -r[0]))) {
+						ends++
+					}
+				}
+				// AND THE TANGENTS ARE AXIS-ALIGNED: the first control
+				// point shares a coordinate with the start and the
+				// second with the end, so the curve leaves each edge
+				// along it and a border meets it without a kink.
+				if !(p[1][0] == p[0][0] || p[1][1] == p[0][1]) ||
+					!(p[2][0] == p[3][0] || p[2][1] == p[3][1]) {
+					tangents++
+				}
+				// AND EVERY POINT ON IT IS ON THE ELLIPSE, to the bound
+				// the constant is chosen for.
+				for k := 0; k <= 64; k++ {
+					t := float64(k) / 64
+					u := 1 - t
+					px := u*u*u*float64(p[0][0]) +
+						3*u*u*t*float64(p[1][0]) +
+						3*u*t*t*float64(p[2][0]) + t*t*t*float64(p[3][0])
+					py := u*u*u*float64(p[0][1]) +
+						3*u*u*t*float64(p[1][1]) +
+						3*u*t*t*float64(p[2][1]) + t*t*t*float64(p[3][1])
+					ax := (px - float64(cx)) / float64(r[0])
+					ay := (py - float64(cy)) / float64(r[1])
+					d := ax*ax + ay*ay - 1
+					if d < 0 {
+						d = -d
+					}
+					if d > worst {
+						worst = d
+					}
+					// THE BOUND IS THE CONSTANT'S PLUS THE UNIT'S. A
+					// cubic with this control point is wrong by about
+					// 27 hundred-thousandths of the radius, which in
+					// this measure -- the ellipse's own equation, which
+					// moves twice as fast as the radius -- is 0.00055.
+					// On top of that the control points are ROUNDED
+					// INTO WHOLE LAYOUT UNITS, and on a corner of one
+					// pixel that rounding is the larger error by far:
+					// four units over the smaller radius covers it.
+					small := float64(r[0])
+					if float64(r[1]) < small {
+						small = float64(r[1])
+					}
+					if d > 0.00055+4/small {
+						off++
+					}
+					// And the curve never leaves the corner's own box,
+					// which is what keeps a background inside its
+					// border.
+					lox, hix := minMax(p[0][0], p[3][0])
+					loy, hiy := minMax(p[0][1], p[3][1])
+					if px < float64(lox)-0.5 || px > float64(hix)+0.5 ||
+						py < float64(loy)-0.5 || py > float64(hiy)+0.5 {
+						inside++
+					}
+				}
+			}
+		}
+		ok(ends == 0, fmt.Sprintf("an arc did not start or end on the"+
+			" ellipse's axis %d times", ends))
+		ok(tangents == 0, fmt.Sprintf("an arc did not leave its edge along"+
+			" it %d times", tangents))
+		ok(off == 0, fmt.Sprintf("a point on an arc was not on the ellipse"+
+			" %d times", off))
+		ok(inside == 0, fmt.Sprintf("an arc left its own corner %d times",
+			inside))
+		fmt.Printf("  arcs within %.5f of the ellipse\n", worst)
 	}
 
 	// AND EIGHT NUMBERS COME BACK, always -- unless the caller gave fewer

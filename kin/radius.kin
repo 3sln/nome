@@ -35,7 +35,7 @@
 (ns nome.radius
   (:require [nome.lang :refer [I32 Cells]]
             [nome.port :refer [cells-push cells-drop cells-at cells-len]]
-            [nome.lu :refer [lu-scale lu-sub]]
+            [nome.lu :refer [lu-scale lu-sub lu-add]]
             [kin.lang :refer [defn return let set while if comment do
                               + - * < > <= >= == != quot rem]]))
 
@@ -238,6 +238,86 @@
   (rd-pair out (cells-at in 6) (cells-at in 7) left bottom)
   (return 0))
 
+;; ------------------------------------------------- §4.2's quarter ellipse
+
+(defn ^:pub ^I32 rd-kappa []
+  (comment "The one constant a circular arc cannot be drawn without.")
+  (comment "")
+  (comment "§4.2 says a corner is `a quarter of an ellipse`, and a cubic")
+  (comment "Bezier is not one -- no polynomial is. The closest cubic")
+  (comment "whose ends match the ellipse's ends and whose tangents match")
+  (comment "its tangents has its control points 4/3 x (sqrt(2) - 1) of")
+  (comment "the way along, which is 0.5522847498 and is written here at")
+  (comment "the same 65536 the sine table uses: 36195.")
+  (comment "")
+  (comment "WHAT THAT COSTS IS MEASURED AND NOT ASSUMED. The curve is")
+  (comment "wrong by at most about twenty-seven hundred-thousandths of")
+  (comment "the radius -- a hundredth of a pixel on a forty pixel corner")
+  (comment "-- and `bb radius` checks the bound rather than quoting it,")
+  (comment "by asking every sampled point whether it is on the ellipse.")
+  (return 36195))
+
+(defn ^:pub ^I32 rd-corner [^:mut ^Cells out ^I32 x ^I32 y ^I32 rx ^I32 ry
+                            ^I32 which]
+  (comment "One corner's arc as a cubic: the point it starts at, two")
+  (comment "control points, and the point it ends at -- eight numbers,")
+  (comment "and `x` and `y` are the box's OUTER corner, the one the")
+  (comment "curve is cut from.")
+  (comment "")
+  (comment "CLOCKWISE, in a coordinate system whose y runs down the")
+  (comment "page: the top left corner runs from the left edge to the top")
+  (comment "one, the top right from the top to the right, and so on")
+  (comment "round. That is the direction a border walks its own box in,")
+  (comment "and a corner that ran the other way would reverse the")
+  (comment "winding of the path it belongs to.")
+  (comment "")
+  (comment "A RADIUS OF NOTHING IS A CORNER, not a curve: the two ends")
+  (comment "and both controls collapse onto the corner itself, so a")
+  (comment "caller can emit the cubic without asking whether there is")
+  (comment "one.")
+  (cells-drop out 0)
+  (let [^I32 kx (lu-scale rx (rd-kappa) 65536)
+        ^I32 ky (lu-scale ry (rd-kappa) 65536)]
+    (if (== which 0)
+      (do (cells-push out x)
+          (cells-push out (lu-add y ry))
+          (cells-push out x)
+          (cells-push out (lu-add y (lu-sub ry ky)))
+          (cells-push out (lu-add x (lu-sub rx kx)))
+          (cells-push out y)
+          (cells-push out (lu-add x rx))
+          (cells-push out y)
+          (return 0)))
+    (if (== which 1)
+      (do (cells-push out (lu-sub x rx))
+          (cells-push out y)
+          (cells-push out (lu-sub x (lu-sub rx kx)))
+          (cells-push out y)
+          (cells-push out x)
+          (cells-push out (lu-add y (lu-sub ry ky)))
+          (cells-push out x)
+          (cells-push out (lu-add y ry))
+          (return 0)))
+    (if (== which 2)
+      (do (cells-push out x)
+          (cells-push out (lu-sub y ry))
+          (cells-push out x)
+          (cells-push out (lu-sub y (lu-sub ry ky)))
+          (cells-push out (lu-sub x (lu-sub rx kx)))
+          (cells-push out y)
+          (cells-push out (lu-sub x rx))
+          (cells-push out y)
+          (return 0)))
+    (cells-push out (lu-add x rx))
+    (cells-push out y)
+    (cells-push out (lu-add x (lu-sub rx kx)))
+    (cells-push out y)
+    (cells-push out x)
+    (cells-push out (lu-sub y (lu-sub ry ky)))
+    (cells-push out x)
+    (cells-push out (lu-sub y ry)))
+  (return 0))
+
 (defn ^:pub ^I32 probe [^:mut ^Cells out ^:mut ^Cells in]
   (comment "Through the identity gate: percentages and lengths against")
   (comment "boxes that are and are not big enough, so the reduction runs")
@@ -269,6 +349,19 @@
               (do (set acc (+ (* acc 31) (+ (cells-at out jc) 1)))
                   (set jc (+ jc 1)))))
           (set k (+ k 1))))
+    (comment "And §4.2's arcs, at every corner and every shape.")
+    (let [^:mut ^I32 c 0]
+      (while (< c 4)
+        (do (let [^:mut ^I32 rr 0]
+              (while (<= rr 12000)
+                (do (rd-corner out 6400 4800 rr (+ 64 (quot rr 3)) c)
+                    (let [^:mut ^I32 q 0]
+                      (while (< q 8)
+                        (do (set acc (+ (* acc 31) (+ (cells-at out q) 1)))
+                            (set q (+ q 1)))))
+                    (set rr (+ rr 617)))))
+            (set c (+ c 1)))))
+    (set acc (+ (* acc 31) (+ (rd-kappa) 1)))
     (let [^:mut ^I32 r 0]
       (while (<= r 20000)
         (do (set acc (+ (* acc 31) (+ (rd-inner r 1088) 1)))

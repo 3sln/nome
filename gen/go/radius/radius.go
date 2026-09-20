@@ -239,6 +239,88 @@ func RdStep(out *port.Cells, in *port.Cells, top int32, right int32, bottom int3
 	return 0
 }
 
+func RdKappa() int32 {
+	// The one constant a circular arc cannot be drawn without.
+	//
+	// §4.2 says a corner is `a quarter of an ellipse`, and a cubic
+	// Bezier is not one -- no polynomial is. The closest cubic
+	// whose ends match the ellipse's ends and whose tangents match
+	// its tangents has its control points 4/3 x (sqrt(2) - 1) of
+	// the way along, which is 0.5522847498 and is written here at
+	// the same 65536 the sine table uses: 36195.
+	//
+	// WHAT THAT COSTS IS MEASURED AND NOT ASSUMED. The curve is
+	// wrong by at most about twenty-seven hundred-thousandths of
+	// the radius -- a hundredth of a pixel on a forty pixel corner
+	// -- and `bb radius` checks the bound rather than quoting it,
+	// by asking every sampled point whether it is on the ellipse.
+	return 36195
+}
+
+func RdCorner(out *port.Cells, x int32, y int32, rx int32, ry int32, which int32) int32 {
+	// One corner's arc as a cubic: the point it starts at, two
+	// control points, and the point it ends at -- eight numbers,
+	// and `x` and `y` are the box's OUTER corner, the one the
+	// curve is cut from.
+	//
+	// CLOCKWISE, in a coordinate system whose y runs down the
+	// page: the top left corner runs from the left edge to the top
+	// one, the top right from the top to the right, and so on
+	// round. That is the direction a border walks its own box in,
+	// and a corner that ran the other way would reverse the
+	// winding of the path it belongs to.
+	//
+	// A RADIUS OF NOTHING IS A CORNER, not a curve: the two ends
+	// and both controls collapse onto the corner itself, so a
+	// caller can emit the cubic without asking whether there is
+	// one.
+	port.CellsDrop(out, 0)
+	var kx int32 = lu.LuScale(rx, RdKappa(), 65536)
+	var ky int32 = lu.LuScale(ry, RdKappa(), 65536)
+	if which == 0 {
+		port.CellsPush(out, x)
+		port.CellsPush(out, lu.LuAdd(y, ry))
+		port.CellsPush(out, x)
+		port.CellsPush(out, lu.LuAdd(y, lu.LuSub(ry, ky)))
+		port.CellsPush(out, lu.LuAdd(x, lu.LuSub(rx, kx)))
+		port.CellsPush(out, y)
+		port.CellsPush(out, lu.LuAdd(x, rx))
+		port.CellsPush(out, y)
+		return 0
+	}
+	if which == 1 {
+		port.CellsPush(out, lu.LuSub(x, rx))
+		port.CellsPush(out, y)
+		port.CellsPush(out, lu.LuSub(x, lu.LuSub(rx, kx)))
+		port.CellsPush(out, y)
+		port.CellsPush(out, x)
+		port.CellsPush(out, lu.LuAdd(y, lu.LuSub(ry, ky)))
+		port.CellsPush(out, x)
+		port.CellsPush(out, lu.LuAdd(y, ry))
+		return 0
+	}
+	if which == 2 {
+		port.CellsPush(out, x)
+		port.CellsPush(out, lu.LuSub(y, ry))
+		port.CellsPush(out, x)
+		port.CellsPush(out, lu.LuSub(y, lu.LuSub(ry, ky)))
+		port.CellsPush(out, lu.LuSub(x, lu.LuSub(rx, kx)))
+		port.CellsPush(out, y)
+		port.CellsPush(out, lu.LuSub(x, rx))
+		port.CellsPush(out, y)
+		return 0
+	}
+	port.CellsPush(out, lu.LuAdd(x, rx))
+	port.CellsPush(out, y)
+	port.CellsPush(out, lu.LuAdd(x, lu.LuSub(rx, kx)))
+	port.CellsPush(out, y)
+	port.CellsPush(out, x)
+	port.CellsPush(out, lu.LuSub(y, lu.LuSub(ry, ky)))
+	port.CellsPush(out, x)
+	port.CellsPush(out, lu.LuSub(y, ry))
+	return 0
+}
+
 func Probe(out *port.Cells, in *port.Cells) int32 {
 	// Through the identity gate: percentages and lengths against
 	// boxes that are and are not big enough, so the reduction runs
@@ -274,6 +356,22 @@ func Probe(out *port.Cells, in *port.Cells) int32 {
 		}
 		k += 1
 	}
+	// And §4.2's arcs, at every corner and every shape.
+	var c int32 = 0
+	for c < 4 {
+		var rr int32 = 0
+		for rr <= 12000 {
+			RdCorner(out, 6400, 4800, rr, 64+(rr/3), c)
+			var q int32 = 0
+			for q < 8 {
+				acc = (acc * 31) + (port.CellsAt(out, q) + 1)
+				q += 1
+			}
+			rr += 617
+		}
+		c += 1
+	}
+	acc = (acc * 31) + (RdKappa() + 1)
 	var r int32 = 0
 	for r <= 20000 {
 		acc = (acc * 31) + (RdInner(r, 1088) + 1)

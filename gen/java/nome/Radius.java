@@ -225,6 +225,86 @@ public final class Radius {
         rdPair(out, nome.Port.cellsAt(in, 6), nome.Port.cellsAt(in, 7), left, bottom);
         return 0;
     }
+    public static int rdKappa() {
+        // The one constant a circular arc cannot be drawn without.
+        // 
+        // §4.2 says a corner is `a quarter of an ellipse`, and a cubic
+        // Bezier is not one -- no polynomial is. The closest cubic
+        // whose ends match the ellipse's ends and whose tangents match
+        // its tangents has its control points 4/3 x (sqrt(2) - 1) of
+        // the way along, which is 0.5522847498 and is written here at
+        // the same 65536 the sine table uses: 36195.
+        // 
+        // WHAT THAT COSTS IS MEASURED AND NOT ASSUMED. The curve is
+        // wrong by at most about twenty-seven hundred-thousandths of
+        // the radius -- a hundredth of a pixel on a forty pixel corner
+        // -- and `bb radius` checks the bound rather than quoting it,
+        // by asking every sampled point whether it is on the ellipse.
+        return 36195;
+    }
+    public static int rdCorner(nome.Port.Cells out, int x, int y, int rx, int ry, int which) {
+        // One corner's arc as a cubic: the point it starts at, two
+        // control points, and the point it ends at -- eight numbers,
+        // and `x` and `y` are the box's OUTER corner, the one the
+        // curve is cut from.
+        // 
+        // CLOCKWISE, in a coordinate system whose y runs down the
+        // page: the top left corner runs from the left edge to the top
+        // one, the top right from the top to the right, and so on
+        // round. That is the direction a border walks its own box in,
+        // and a corner that ran the other way would reverse the
+        // winding of the path it belongs to.
+        // 
+        // A RADIUS OF NOTHING IS A CORNER, not a curve: the two ends
+        // and both controls collapse onto the corner itself, so a
+        // caller can emit the cubic without asking whether there is
+        // one.
+        nome.Port.cellsDrop(out, 0);
+        int kx = Lu.luScale(rx, rdKappa(), 65536);
+        int ky = Lu.luScale(ry, rdKappa(), 65536);
+        if (which == 0) {
+            nome.Port.cellsPush(out, x);
+            nome.Port.cellsPush(out, Lu.luAdd(y, ry));
+            nome.Port.cellsPush(out, x);
+            nome.Port.cellsPush(out, Lu.luAdd(y, Lu.luSub(ry, ky)));
+            nome.Port.cellsPush(out, Lu.luAdd(x, Lu.luSub(rx, kx)));
+            nome.Port.cellsPush(out, y);
+            nome.Port.cellsPush(out, Lu.luAdd(x, rx));
+            nome.Port.cellsPush(out, y);
+            return 0;
+        }
+        if (which == 1) {
+            nome.Port.cellsPush(out, Lu.luSub(x, rx));
+            nome.Port.cellsPush(out, y);
+            nome.Port.cellsPush(out, Lu.luSub(x, Lu.luSub(rx, kx)));
+            nome.Port.cellsPush(out, y);
+            nome.Port.cellsPush(out, x);
+            nome.Port.cellsPush(out, Lu.luAdd(y, Lu.luSub(ry, ky)));
+            nome.Port.cellsPush(out, x);
+            nome.Port.cellsPush(out, Lu.luAdd(y, ry));
+            return 0;
+        }
+        if (which == 2) {
+            nome.Port.cellsPush(out, x);
+            nome.Port.cellsPush(out, Lu.luSub(y, ry));
+            nome.Port.cellsPush(out, x);
+            nome.Port.cellsPush(out, Lu.luSub(y, Lu.luSub(ry, ky)));
+            nome.Port.cellsPush(out, Lu.luSub(x, Lu.luSub(rx, kx)));
+            nome.Port.cellsPush(out, y);
+            nome.Port.cellsPush(out, Lu.luSub(x, rx));
+            nome.Port.cellsPush(out, y);
+            return 0;
+        }
+        nome.Port.cellsPush(out, Lu.luAdd(x, rx));
+        nome.Port.cellsPush(out, y);
+        nome.Port.cellsPush(out, Lu.luAdd(x, Lu.luSub(rx, kx)));
+        nome.Port.cellsPush(out, y);
+        nome.Port.cellsPush(out, x);
+        nome.Port.cellsPush(out, Lu.luSub(y, Lu.luSub(ry, ky)));
+        nome.Port.cellsPush(out, x);
+        nome.Port.cellsPush(out, Lu.luSub(y, ry));
+        return 0;
+    }
     public static int probe(nome.Port.Cells out, nome.Port.Cells in) {
         // Through the identity gate: percentages and lengths against
         // boxes that are and are not big enough, so the reduction runs
@@ -260,6 +340,22 @@ public final class Radius {
             }
             k += 1;
         }
+        // And §4.2's arcs, at every corner and every shape.
+        int c = 0;
+        while (c < 4) {
+            int rr = 0;
+            while (rr <= 12000) {
+                rdCorner(out, 6400, 4800, rr, 64 + (rr / 3), c);
+                int q = 0;
+                while (q < 8) {
+                    acc = (acc * 31) + (nome.Port.cellsAt(out, q) + 1);
+                    q += 1;
+                }
+                rr += 617;
+            }
+            c += 1;
+        }
+        acc = (acc * 31) + (rdKappa() + 1);
         int r = 0;
         while (r <= 20000) {
             acc = (acc * 31) + (rdInner(r, 1088) + 1);
