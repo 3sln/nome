@@ -1,0 +1,257 @@
+;; P5.8: blurring a shadow's edges.
+;;
+;; css-backgrounds-3 §6.1.2, vendored at
+;; `test/background/css-backgrounds-3.html`:
+;;
+;;   A non-zero blur radius indicates that the resulting shadow should be
+;;   blurred, such as by a Gaussian filter. THE EXACT ALGORITHM IS NOT
+;;   DEFINED; however the resulting shadow must approximate (WITH EACH PIXEL
+;;   BEING WITHIN 5% of its expected value) the image that would be generated
+;;   by applying to the shadow a Gaussian blur with a STANDARD DEVIATION
+;;   EQUAL TO HALF THE BLUR RADIUS.
+;;
+;; So the algorithm is a decision and the ERROR IS NOT: five per cent of the
+;; exact Gaussian is a number, and `bb blur` computes the exact Gaussian to
+;; check against it rather than comparing one approximation with another.
+;;
+;; THREE BOX BLURS, WHICH IS THE SVG FILTER SPECIFICATION'S OWN RECIPE. A box
+;; blur convolved with itself twice is a piecewise-cubic bell within a per
+;; cent of a Gaussian, and it costs four additions a pixel however wide it
+;; is, where a real Gaussian costs a multiply per tap. The width comes from
+;; the same place:
+;;
+;;   d = floor(s * 3 * sqrt(2 * pi) / 4 + 0.5)
+;;
+;; and the three passes are `d, d, d` when d is odd; when it is even they are
+;; `d, d, d+1` with the first two windows shifted half a pixel in opposite
+;; directions, because a box of even width has no centre pixel and two of
+;; them either side of the seam do.
+;;
+;; AND THE BLUR IS SEPARABLE, which is what makes it affordable: a
+;; two-dimensional Gaussian is the product of two one-dimensional ones, so
+;; six one-dimensional passes do the work of one square kernel.
+(ns nome.blur
+  (:require [nome.lang :refer [I32 I64 Cells i64 i32]]
+            [nome.port :refer [cells-drop cells-push cells-at]]
+            [nome.lu :refer [round-div]]
+            [nome.surface :refer [su-new su-get su-set su-width su-height
+                                  su-channels]]
+            [kin.lang :refer [defn return let set while if comment do
+                              + - * < > <= >= == != quot rem]]))
+
+(defn ^:pub ^I32 bu-sigma [^I32 radius]
+  (comment "§6.1.2's `a standard deviation equal to HALF the blur")
+  (comment "radius`, in the same layout units the radius came in.")
+  (return (quot radius 2)))
+
+(defn ^I32 bu-sum-squares [^I32 r]
+  (comment "`1*1 + 2*2 + ... + r*r`, which is r(r+1)(2r+1)/6 and is the")
+  (comment "second moment of a box's whole pixels about its centre.")
+  (return (quot (* (* r (+ r 1)) (+ (* 2 r) 1)) 6)))
+
+(defn ^:pub ^I32 bu-taps [^:mut ^Cells out ^I32 sigma]
+  (comment "The window each of the three passes uses: how many whole")
+  (comment "pixels either side, and what fraction of one the two pixels")
+  (comment "beyond those count for, in 256ths.")
+  (comment "")
+  (comment "THE FRACTION IS SOLVED FOR, NOT ROUNDED TO. A box of whole")
+  (comment "pixels has the variances a whole number of pixels can have,")
+  (comment "and three of them can land a tenth away from the Gaussian's")
+  (comment "-- nine per cent too wide at a sigma of three pixels under")
+  (comment "the usual recipe. §6.1.2 asks for five per cent of the")
+  (comment "Gaussian itself, so the window is given two fractional end")
+  (comment "taps and the fraction is whatever makes the arithmetic come")
+  (comment "out:")
+  (comment "")
+  (comment "  variance = (2*S + 2*f*(r+1)^2) / (2*r + 1 + 2*f)")
+  (comment "")
+  (comment "where S is the sum of the squares of 1 to r. Setting that")
+  (comment "equal to a third of sigma squared -- a third, because three")
+  (comment "passes add their variances -- and solving for f gives what")
+  (comment "is below.")
+  (comment "")
+  (comment "AND IT IS SOLVED IN SIXTY-FOUR BITS. Sigma squared at the")
+  (comment "layout unit's scale is already 1.6 x 10^9 for a blur the")
+  (comment "size of a page, and the numerator multiplies it by the")
+  (comment "window's width.")
+  (cells-drop out 0)
+  (let [^I64 q (* (i64 sigma) (i64 sigma))
+        ^:mut ^I32 r 0]
+    (comment "The smallest window whose fraction is under one whole")
+    (comment "pixel: any smaller and the two end taps would have to")
+    (comment "weigh more than the pixels they sit beside.")
+    (while (< r 4096)
+      (do (let [^I64 s (i64 (bu-sum-squares r))
+                ^I64 wide (i64 (+ (* 2 r) 1))
+                ^I64 edge (i64 (* (+ r 1) (+ r 1)))]
+            (let [^:mut ^I64 num (- (* q wide) (* (i64 24576) s))
+                  ^I64 den (- (* (i64 24576) edge) (* (i64 2) q))]
+              (if (> den (i64 0))
+                (if (< num den)
+                  (do (if (< num (i64 0))
+                        (set num (i64 0)))
+                      (cells-push out r)
+                      (cells-push out (i32 (quot (* (i64 256) num) den)))
+                      (return 0))))))
+          (set r (+ r 1)))))
+  (cells-push out 0)
+  (cells-push out 0)
+  (return 0))
+
+(defn ^I32 bu-at [^Cells src ^I32 line ^I32 step ^I32 down ^I32 c]
+  (comment "One channel of the pixel at `step` along `line`, whichever")
+  (comment "way the pass is going. Off the end is nothing, which is")
+  (comment "`su-get`'s own answer and the reason a shadow fades at its")
+  (comment "edge instead of repeating.")
+  (if (== down 1)
+    (return (su-get src line step c)))
+  (return (su-get src step line c)))
+
+(defn ^I32 bu-mean [^I32 sum ^I32 near ^I32 far ^I32 fraction ^I32 span]
+  (comment "The window's mean: the whole pixels at full weight and the")
+  (comment "two just outside at `fraction` of one, in 256ths.")
+  (return (round-div (+ (* sum 256) (* fraction (+ near far))) span)))
+
+(defn ^I32 bu-pass [^:mut ^Cells dst ^Cells src ^I32 reach ^I32 fraction
+                    ^I32 down]
+  (comment "One box blur along one axis: every output pixel is the mean")
+  (comment "of the input over `reach` pixels either side, plus a")
+  (comment "fraction of the two just beyond, and outside the surface is")
+  (comment "TRANSPARENT BLACK -- which is what makes a shadow's edge")
+  (comment "fade rather than repeat.")
+  (comment "")
+  (comment "BY A RUNNING SUM AND NOT BY A WINDOW EACH TIME: the pixel")
+  (comment "entering is added and the one leaving subtracted, so the")
+  (comment "whole part costs four additions a pixel whatever the width.")
+  (comment "The two fractional taps are read outright, because they move")
+  (comment "with the window and cannot be carried in the sum.")
+  (let [^I32 w (su-width src)
+        ^I32 h (su-height src)
+        ^I32 span (+ (* (+ (* 2 reach) 1) 256) (* 2 fraction))]
+    (su-new dst w h)
+    (let [^:mut ^I32 lines h
+          ^:mut ^I32 steps w]
+      (if (== down 1)
+        (do (set lines w)
+            (set steps h)))
+      (let [^:mut ^I32 a 0]
+        (while (< a lines)
+          (do (let [^:mut ^I32 sr 0
+                    ^:mut ^I32 sg 0
+                    ^:mut ^I32 sb 0
+                    ^:mut ^I32 sa 0
+                    ^:mut ^I32 b 0]
+                (comment "Priming the window for the first pixel: only")
+                (comment "the half of it that is on the surface has")
+                (comment "anything in it, because everything before the")
+                (comment "first pixel is transparent black -- so the sum")
+                (comment "starts at the first pixel and not at where the")
+                (comment "window's edge would be.")
+                (let [^:mut ^I32 k 0]
+                  (while (<= k reach)
+                    (do (set sr (+ sr (bu-at src a k down 0)))
+                        (set sg (+ sg (bu-at src a k down 1)))
+                        (set sb (+ sb (bu-at src a k down 2)))
+                        (set sa (+ sa (bu-at src a k down 3)))
+                        (set k (+ k 1)))))
+                (while (< b steps)
+                  (do (let [^I32 lo (- b (+ reach 1))
+                            ^I32 hi (+ b (+ reach 1))]
+                        (if (== down 1)
+                          (su-set dst a b
+                                  (bu-mean sr (bu-at src a lo down 0)
+                                           (bu-at src a hi down 0)
+                                           fraction span)
+                                  (bu-mean sg (bu-at src a lo down 1)
+                                           (bu-at src a hi down 1)
+                                           fraction span)
+                                  (bu-mean sb (bu-at src a lo down 2)
+                                           (bu-at src a hi down 2)
+                                           fraction span)
+                                  (bu-mean sa (bu-at src a lo down 3)
+                                           (bu-at src a hi down 3)
+                                           fraction span))
+                          (su-set dst b a
+                                  (bu-mean sr (bu-at src a lo down 0)
+                                           (bu-at src a hi down 0)
+                                           fraction span)
+                                  (bu-mean sg (bu-at src a lo down 1)
+                                           (bu-at src a hi down 1)
+                                           fraction span)
+                                  (bu-mean sb (bu-at src a lo down 2)
+                                           (bu-at src a hi down 2)
+                                           fraction span)
+                                  (bu-mean sa (bu-at src a lo down 3)
+                                           (bu-at src a hi down 3)
+                                           fraction span))))
+                      (set sr (+ (- sr (bu-at src a (- b reach) down 0))
+                                 (bu-at src a (+ b reach 1) down 0)))
+                      (set sg (+ (- sg (bu-at src a (- b reach) down 1))
+                                 (bu-at src a (+ b reach 1) down 1)))
+                      (set sb (+ (- sb (bu-at src a (- b reach) down 2))
+                                 (bu-at src a (+ b reach 1) down 2)))
+                      (set sa (+ (- sa (bu-at src a (- b reach) down 3))
+                                 (bu-at src a (+ b reach 1) down 3)))
+                      (set b (+ b 1)))))
+              (set a (+ a 1)))))))
+  (return 0))
+
+(defn ^:pub ^I32 bu-blur [^:mut ^Cells dst ^Cells src ^:mut ^Cells tmp
+                          ^I32 sigma]
+  (comment "Six passes -- three across and three down -- which is one")
+  (comment "Gaussian to within a few per cent, and §6.1.2 allows five.")
+  (comment "")
+  (comment "THE PASSES ALTERNATE BETWEEN TWO BUFFERS and there are an")
+  (comment "even number of them, so the answer lands in `dst` without a")
+  (comment "copy at the end. A seventh pass would need one.")
+  (comment "")
+  (comment "AND EVERY PASS IS THE SAME WIDTH, centred on its own pixel.")
+  (comment "Boxes of whole pixels cannot all be centred -- an even one")
+  (comment "has no middle -- and the usual answer is to shift two of")
+  (comment "them half a pixel in opposite directions. A fractional box")
+  (comment "needs none of that: it is symmetric by construction, and the")
+  (comment "half pixel that would have been shifted is carried in the")
+  (comment "end taps instead.")
+  (bu-taps dst sigma)
+  (let [^I32 reach (cells-at dst 0)
+        ^I32 fraction (cells-at dst 1)]
+    (bu-pass tmp src reach fraction 0)
+    (bu-pass dst tmp reach fraction 0)
+    (bu-pass tmp dst reach fraction 0)
+    (bu-pass dst tmp reach fraction 1)
+    (bu-pass tmp dst reach fraction 1)
+    (bu-pass dst tmp reach fraction 1))
+  (return 0))
+
+(defn ^:pub ^I32 probe [^:mut ^Cells dst ^:mut ^Cells src ^:mut ^Cells tmp]
+  (comment "Through the identity gate: a small shape blurred at every")
+  (comment "width a box can be, including the even ones whose windows")
+  (comment "are not centred.")
+  (let [^:mut ^I32 acc 8317
+        ^:mut ^I32 r 0]
+    (while (<= r 640)
+      (do (su-new src 9 7)
+          (let [^:mut ^I32 x 2]
+            (while (< x 7)
+              (do (let [^:mut ^I32 y 1]
+                    (while (< y 5)
+                      (do (su-set src x y 200 40 60 255)
+                          (set y (+ y 1)))))
+                  (set x (+ x 1)))))
+          (bu-blur dst src tmp (bu-sigma r))
+          (let [^:mut ^I32 px 0]
+            (while (< px 9)
+              (do (let [^:mut ^I32 py 0]
+                    (while (< py 7)
+                      (do (let [^:mut ^I32 pc 0]
+                            (while (< pc 4)
+                              (do (set acc (+ (* acc 31)
+                                              (+ (su-get dst px py pc) 1)))
+                                  (set pc (+ pc 1)))))
+                          (set py (+ py 1)))))
+                  (set px (+ px 1)))))
+          (bu-taps dst (bu-sigma r))
+          (set acc (+ (* acc 31) (+ (cells-at dst 0) 1)))
+          (set acc (+ (* acc 31) (+ (cells-at dst 1) 1)))
+          (set r (+ r 37))))
+    (return acc)))
