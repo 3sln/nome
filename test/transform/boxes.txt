@@ -1,0 +1,37 @@
+# Where a transformed box's corners land, per Chrome, printed.
+# Written by kin/scripts/transformcorpus.py; see
+# test/transform/README.md. THE BOX IS 160x96 CSS PX AT (40, 48)
+# AND EVERY NUMBER IS IN 64THS OF A PIXEL, the layout unit.
+#
+# case <name> origin <ox> <oy> ops <op ...> -> <x> <y> x4,
+# the corners in path order. An op is its name and its
+# arguments: translate in layout units, scale at 65536,
+# rotate and skew in 64ths of a degree, matrix as four
+# ratios then two distances.
+
+case none origin 0 0 ops none -> 2560 3072 12800 3072 12800 9216 2560 9216
+case translate origin 0 0 ops translate 1920 -768 -> 4480 2304 14720 2304 14720 8448 4480 8448
+case translate-x origin 0 0 ops translate -1152 0 -> 1408 3072 11648 3072 11648 9216 1408 9216
+case translate-y origin 0 0 ops translate 0 2624 -> 2560 5696 12800 5696 12800 11840 2560 11840
+case translate-percent origin 0 0 ops translate 2560 -3072 -> 5120 0 15360 0 15360 6144 5120 6144
+case scale origin 0 0 ops scale 98304 98304 -> 2560 3072 17920 3072 17920 12288 2560 12288
+case scale-two origin 0 0 ops scale 131072 32768 -> 2560 3072 23040 3072 23040 6144 2560 6144
+case scale-x origin 0 0 ops scale 16384 65536 -> 2560 3072 5120 3072 5120 9216 2560 9216
+case scale-y origin 0 0 ops scale 65536 114688 -> 2560 3072 12800 3072 12800 13824 2560 13824
+case scale-negative origin 0 0 ops scale -65536 65536 -> 2560 3072 -7680 3072 -7680 9216 2560 9216
+case rotate origin 0 0 ops rotate 1920 -> 2560 3072 11428 8192 8356 13513 -512 8393
+case rotate-quarter origin 0 0 ops rotate 5760 -> 2560 3072 2560 13312 -3584 13312 -3584 3072
+case rotate-back origin 0 0 ops rotate -2368 -> 2560 3072 10738 -3091 14436 1816 6258 7979
+case rotate-eighth origin 0 0 ops rotate 2880 -> 2560 3072 9801 10313 5456 14657 -1784 7416
+case skew-x origin 0 0 ops skew 1280 0 -> 2560 3072 12800 3072 15036 9216 4796 9216
+case skew-y origin 0 0 ops skew 0 -960 -> 2560 3072 12800 328 12800 6472 2560 9216
+case skew-both origin 0 0 ops skew 640 320 -> 2560 3072 12800 3968 13883 10112 3643 9216
+case matrix origin 0 0 ops matrix 65536 13107 -19661 65536 1280 640 -> 3840 3712 14080 5760 12237 11904 1997 9856
+case list origin 0 0 ops translate -640 -1280 scale 131072 131072 rotate 2880 -> 1920 1792 16402 16274 7713 24962 -6769 10481
+case list-long origin 0 0 ops rotate 960 translate 2560 768 scale 98304 65536 skew 0 512 -> 4834 4476 19298 9842 17708 15777 3244 10411
+case origin-corner origin 10240 6144 ops rotate 1920 -> 7004 -1225 15872 3895 12800 9216 3932 4096
+case origin-middle origin 5120 3072 ops rotate 1920 -> 4782 924 13650 6044 10578 11364 1710 6244
+case origin-length origin 1280 1920 ops rotate 1920 -> 3691 2689 12560 7809 9488 13130 619 8010
+case origin-scale origin 5120 3072 ops scale 131072 131072 -> -2560 0 17920 0 17920 12288 -2560 12288
+case origin-list origin 5120 3072 ops translate -640 -1280 scale 131072 131072 rotate 2880 -> 4144 -6721 18625 7760 9936 16449 -4545 1968
+case origin-skew origin 10240 0 ops skew 768 -384 -> 2560 4148 12800 3072 14106 9216 3866 10292

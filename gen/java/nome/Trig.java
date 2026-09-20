@@ -63,6 +63,32 @@ public final class Trig {
         // a second one could disagree with it.
         return tgSin(angle + tgQuarter());
     }
+    public static int tgTan(int angle) {
+        // The tangent, as a fraction at `tg-one` like the other two --
+        // sine over cosine, which is what a tangent IS and so cannot
+        // disagree with either.
+        // 
+        // CSS NEEDS THIS IN EXACTLY ONE PLACE: css-transforms-1 §14
+        // writes a skew as a matrix with `tan(alpha)` off the
+        // diagonal. Its laws are gated by `bb transform` rather than
+        // here, because that is the only caller and a law is worth
+        // more beside the thing that depends on it.
+        // 
+        // A QUARTER TURN HAS NO TANGENT and the answer is the largest
+        // number this type holds, signed the way the approach was. A
+        // skew of ninety degrees flattens a box to a line, which is a
+        // real thing to ask for and a real thing to draw nothing for;
+        // an engine that divided anyway would stop instead.
+        int c = tgCos(angle);
+        int s = tgSin(angle);
+        if (c == 0) {
+            if (s < 0) {
+                return -2147483647;
+            }
+            return 2147483647;
+        }
+        return (int) ((((long) s) * ((long) tgOne())) / ((long) c));
+    }
     public static long tgCross(int angle, int dx, int dy) {
         // How far the direction at `angle` is from the vector (dx,
         // dy), as a cross product: positive where the vector lies
@@ -160,6 +186,14 @@ public final class Trig {
                 gy += 617;
             }
             gx += 617;
+        }
+        // And the tangent, over the same whole turn either way, at
+        // a step that walks through both of the quarters where it
+        // has no value.
+        int ta = -23040;
+        while (ta <= 46080) {
+            acc = (acc * 31) + (tgTan(ta) + 1);
+            ta += 37;
         }
         acc = (acc * 31) + (tgOne() + 1);
         acc = (acc * 31) + (tgDegree() + 1);

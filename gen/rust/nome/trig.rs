@@ -62,6 +62,32 @@ pub fn tg_cos(angle: i32) -> i32 {
     // a second one could disagree with it.
     return tg_sin(angle + tg_quarter());
 }
+pub fn tg_tan(angle: i32) -> i32 {
+    // The tangent, as a fraction at `tg-one` like the other two --
+    // sine over cosine, which is what a tangent IS and so cannot
+    // disagree with either.
+    // 
+    // CSS NEEDS THIS IN EXACTLY ONE PLACE: css-transforms-1 §14
+    // writes a skew as a matrix with `tan(alpha)` off the
+    // diagonal. Its laws are gated by `bb transform` rather than
+    // here, because that is the only caller and a law is worth
+    // more beside the thing that depends on it.
+    // 
+    // A QUARTER TURN HAS NO TANGENT and the answer is the largest
+    // number this type holds, signed the way the approach was. A
+    // skew of ninety degrees flattens a box to a line, which is a
+    // real thing to ask for and a real thing to draw nothing for;
+    // an engine that divided anyway would stop instead.
+    let c: i32 = tg_cos(angle);
+    let s: i32 = tg_sin(angle);
+    if c == 0 {
+        if s < 0 {
+            return -2147483647;
+        }
+        return 2147483647;
+    }
+    return (((s as i64) * (tg_one() as i64)) / (c as i64)) as i32;
+}
 pub(crate) fn tg_cross(angle: i32, dx: i32, dy: i32) -> i64 {
     // How far the direction at `angle` is from the vector (dx,
     // dy), as a cross product: positive where the vector lies
@@ -159,6 +185,14 @@ pub fn probe() -> i32 {
             gy += 617;
         }
         gx += 617;
+    }
+    // And the tangent, over the same whole turn either way, at
+    // a step that walks through both of the quarters where it
+    // has no value.
+    let mut ta: i32 = -23040;
+    while ta <= 46080 {
+        acc = (acc * 31) + (tg_tan(ta) + 1);
+        ta += 37;
     }
     acc = (acc * 31) + (tg_one() + 1);
     acc = (acc * 31) + (tg_degree() + 1);

@@ -19,7 +19,7 @@
 ;; written out is smaller than a table of four quadrants AND says why the
 ;; other three are what they are.
 (ns nome.trig
-  (:require [nome.lang :refer [I32 I64 i64]]
+  (:require [nome.lang :refer [I32 I64 i64 i32]]
             [nome.trigtable :refer [tt-sine-at]]
             [nome.lu :refer [round-div]]
             [kin.lang :refer [defn return let set while if comment do
@@ -74,6 +74,30 @@
   (comment "and not a shortcut -- and it keeps one table honest, because")
   (comment "a second one could disagree with it.")
   (return (tg-sin (+ angle (tg-quarter)))))
+
+(defn ^:pub ^I32 tg-tan [^I32 angle]
+  (comment "The tangent, as a fraction at `tg-one` like the other two --")
+  (comment "sine over cosine, which is what a tangent IS and so cannot")
+  (comment "disagree with either.")
+  (comment "")
+  (comment "CSS NEEDS THIS IN EXACTLY ONE PLACE: css-transforms-1 §14")
+  (comment "writes a skew as a matrix with `tan(alpha)` off the")
+  (comment "diagonal. Its laws are gated by `bb transform` rather than")
+  (comment "here, because that is the only caller and a law is worth")
+  (comment "more beside the thing that depends on it.")
+  (comment "")
+  (comment "A QUARTER TURN HAS NO TANGENT and the answer is the largest")
+  (comment "number this type holds, signed the way the approach was. A")
+  (comment "skew of ninety degrees flattens a box to a line, which is a")
+  (comment "real thing to ask for and a real thing to draw nothing for;")
+  (comment "an engine that divided anyway would stop instead.")
+  (let [^I32 c (tg-cos angle)
+        ^I32 s (tg-sin angle)]
+    (if (== c 0)
+      (do (if (< s 0)
+            (return -2147483647))
+          (return 2147483647)))
+    (return (i32 (quot (* (i64 s) (i64 (tg-one))) (i64 c))))))
 
 (defn ^I64 tg-cross [^I32 angle ^I32 dx ^I32 dy]
   (comment "How far the direction at `angle` is from the vector (dx,")
@@ -160,6 +184,13 @@
                 (do (set acc (+ (* acc 31) (+ (tg-atan2 gx gy) 1)))
                     (set gy (+ gy 617)))))
             (set gx (+ gx 617)))))
+    (comment "And the tangent, over the same whole turn either way, at")
+    (comment "a step that walks through both of the quarters where it")
+    (comment "has no value.")
+    (let [^:mut ^I32 ta -23040]
+      (while (<= ta 46080)
+        (do (set acc (+ (* acc 31) (+ (tg-tan ta) 1)))
+            (set ta (+ ta 37)))))
     (set acc (+ (* acc 31) (+ (tg-one) 1)))
     (set acc (+ (* acc 31) (+ (tg-degree) 1)))
     (return acc)))

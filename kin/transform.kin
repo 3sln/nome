@@ -1,0 +1,275 @@
+;; P5.9: css-transforms-1, as six numbers.
+;;
+;; The specification is vendored at `test/transform/css-transforms-1.html`.
+;; §14 writes every transform function as a four-by-four matrix, but a 2D
+;; transform only ever fills six of those cells, and those six are the ones
+;; a page describes: `a b c d e f`, which maps
+;;
+;;   x' = a x + c y + e
+;;   y' = b x + d y + f
+;;
+;; AND THAT IS THE SAME SIX NUMBERS IN THE SAME ORDER AS PDF'S `cm`, and as
+;; CSS's own `matrix()`. PDF multiplies a ROW vector on the left and CSS a
+;; COLUMN vector on the right, which sounds like the opposite convention and
+;; is not: the two disagreements cancel, and `a b c d e f` means the same
+;; mapping in both. A writer can hand these straight to the page.
+;;
+;; TWO SCALES IN ONE TAPE. `a` through `d` are ratios, held at 65536 like
+;; every other fraction here; `e` and `f` are DISTANCES, held in layout
+;; units like every other distance. Mixing them in one array is deliberate:
+;; the alternative is to carry a translation in fractions of a pixel, which
+;; either loses the sub-unit or overflows a page, and the multiply is the
+;; only place the difference shows.
+;;
+;; §3 SAYS HOW transform-origin JOINS IN and it is not part of the matrix:
+;;
+;;   Start with the identity matrix.
+;;   Translate by the computed X and Y of transform-origin
+;;   Multiply by each of the transform functions in transform property
+;;     from left to right
+;;   Translate by the negated computed X and Y values of transform-origin
+;;
+;; -- so `tf-around` is that sandwich and nothing else, and a caller that
+;; has already resolved its own origin can ignore it.
+(ns nome.transform
+  (:require [nome.lang :refer [I32 I64 i32 i64 Cells]]
+            [nome.port :refer [cells-push cells-drop cells-at cells-len]]
+            [nome.lu :refer [lu-add lu-sub]]
+            [nome.trig :refer [tg-sin tg-cos tg-tan tg-one]]
+            [kin.lang :refer [defn return let set while if comment do
+                              + - * < > <= >= == != quot rem]]))
+
+(defn ^:pub ^I32 tf-one []
+  (comment "What a ratio of one comes back as: the scale `a` through `d`")
+  (comment "are written at, and the same 65536 `nome.trig` uses -- so a")
+  (comment "sine can be dropped into a matrix without conversion.")
+  (return 65536))
+
+(defn ^:pub ^I32 tf-cells [] (return 6))
+
+(defn ^I32 tf-six [^:mut ^Cells out ^I32 a ^I32 b ^I32 c ^I32 d
+                   ^I32 e ^I32 f]
+  (cells-drop out 0)
+  (cells-push out a)
+  (cells-push out b)
+  (cells-push out c)
+  (cells-push out d)
+  (cells-push out e)
+  (cells-push out f)
+  (return 0))
+
+(defn ^I32 tf-round [^I64 v]
+  (comment "A product brought back down by 65536, ROUNDED HALF AWAY FROM")
+  (comment "ZERO -- which is what `nome.lu`'s own `round-div` does, so")
+  (comment "the engine leans one way everywhere rather than two.")
+  (comment "")
+  (comment "AND THE SIGN IS NOT A DETAIL. Adding a half and truncating")
+  (comment "rounds UP for a positive number and up TOWARDS ZERO for a")
+  (comment "negative one, so an identity matrix applied to -1 gives 0")
+  (comment "and a box that straddles the origin comes back a unit")
+  (comment "narrower on one side. The negative is folded first.")
+  (if (< v (i64 0))
+    (return (i32 (- (i64 0) (quot (+ (- (i64 0) v) (i64 32768))
+                                  (i64 65536))))))
+  (return (i32 (quot (+ v (i64 32768)) (i64 65536)))))
+
+(defn ^:pub ^I32 tf-identity [^:mut ^Cells out]
+  (comment "`Start with the identity matrix.`")
+  (return (tf-six out 65536 0 0 65536 0 0)))
+
+(defn ^:pub ^I32 tf-matrix [^:mut ^Cells out ^I32 a ^I32 b ^I32 c ^I32 d
+                            ^I32 e ^I32 f]
+  (comment "§9.1: `matrix() specifies a 2D transformation in the form of")
+  (comment "a transformation matrix of the six values a, b, c, d, e and")
+  (comment "f` -- which is this tape exactly, so the function is the")
+  (comment "identity on its own arguments and exists to say so.")
+  (return (tf-six out a b c d e f)))
+
+(defn ^:pub ^I32 tf-translate [^:mut ^Cells out ^I32 tx ^I32 ty]
+  (comment "§9.1: `a 2D translation by the vector [tx, ty]`. The two are")
+  (comment "DISTANCES and go in the last two cells unscaled, which is")
+  (comment "what makes those two cells layout units.")
+  (return (tf-six out 65536 0 0 65536 tx ty)))
+
+(defn ^:pub ^I32 tf-scale [^:mut ^Cells out ^I32 sx ^I32 sy]
+  (comment "§9.1: `a 2D scale operation by the [sx,sy] scaling vector`,")
+  (comment "the two as ratios at `tf-one`. A caller wanting §9.1's")
+  (comment "one-argument form passes the same number twice, and one")
+  (comment "wanting scaleX passes one and `tf-one`: §9.2 calls those")
+  (comment "DERIVED functions of this one, so they are not written")
+  (comment "again here.")
+  (return (tf-six out sx 0 0 sy 0 0)))
+
+(defn ^:pub ^I32 tf-rotate [^:mut ^Cells out ^I32 angle]
+  (comment "§9.1: `a 2D rotation by the angle specified in the")
+  (comment "parameter about the origin of the element`, the angle in")
+  (comment "64ths of a degree as everywhere else in the engine.")
+  (comment "")
+  (comment "CLOCKWISE, because the Y AXIS POINTS DOWN: §3 says `the X")
+  (comment "axis increases horizontally to the right; the Y axis")
+  (comment "increases vertically downwards`, and the ordinary matrix")
+  (comment "written in that frame turns the way §9.1's own example says")
+  (comment "-- `rotate(90deg) would cause elements to appear rotated")
+  (comment "one-quarter of a turn in the clockwise direction`.")
+  (let [^I32 s (tg-sin angle)
+        ^I32 c (tg-cos angle)]
+    (return (tf-six out c s (- 0 s) c 0 0))))
+
+(defn ^:pub ^I32 tf-skew [^:mut ^Cells out ^I32 ax ^I32 ay]
+  (comment "§14: `A 2D skew like transformation with the parameters")
+  (comment "alpha and beta`, whose matrix carries tan(alpha) above the")
+  (comment "diagonal and tan(beta) below it.")
+  (comment "")
+  (comment "AND §9.1 WARNS THAT THIS IS NOT TWO SKEWS: `skew() exists")
+  (comment "for compatibility reasons ... noting that the behavior of")
+  (comment "skew() is different from multiplying skewX() with")
+  (comment "skewY()`. Both tangents go into ONE matrix here, which is")
+  (comment "why the two-angle form is the primitive and skewX and skewY")
+  (comment "are it with a zero.")
+  (return (tf-six out 65536 (tg-tan ay) (tg-tan ax) 65536 0 0)))
+
+(defn ^:pub ^I32 tf-then [^:mut ^Cells out ^Cells m ^Cells n]
+  (comment "The matrix that does `m` and then `n` -- which is §3's")
+  (comment "`multiply by each of the transform functions in transform")
+  (comment "property from left to right`, applied one pair at a time.")
+  (comment "")
+  (comment "IN SIXTY-FOUR BITS THROUGHOUT. Two ratios at 65536 multiply")
+  (comment "to 2^32, which is past an i32 before either of them is")
+  (comment "unusual, and a translation times a ratio is a page-sized")
+  (comment "number times 65536.")
+  (comment "")
+  (comment "AND THE TWO SCALES PART WAYS HERE. The four ratios are")
+  (comment "products of ratios and come back down by 65536; the two")
+  (comment "distances are a distance times a ratio, which comes down by")
+  (comment "65536 as well, PLUS the second matrix's own distance, which")
+  (comment "does not. That asymmetry is the whole of what it costs to")
+  (comment "hold both scales in one tape.")
+  (cells-drop out 0)
+  (if (< (cells-len m) 6)
+    (return 0))
+  (if (< (cells-len n) 6)
+    (return 0))
+  (let [^I64 a1 (i64 (cells-at m 0))
+        ^I64 b1 (i64 (cells-at m 1))
+        ^I64 c1 (i64 (cells-at m 2))
+        ^I64 d1 (i64 (cells-at m 3))
+        ^I64 e1 (i64 (cells-at m 4))
+        ^I64 f1 (i64 (cells-at m 5))
+        ^I64 a2 (i64 (cells-at n 0))
+        ^I64 b2 (i64 (cells-at n 1))
+        ^I64 c2 (i64 (cells-at n 2))
+        ^I64 d2 (i64 (cells-at n 3))
+        ^I64 e2 (i64 (cells-at n 4))
+        ^I64 f2 (i64 (cells-at n 5))]
+    (return (tf-six out
+                    (tf-round (+ (* a1 a2) (* b1 c2)))
+                    (tf-round (+ (* a1 b2) (* b1 d2)))
+                    (tf-round (+ (* c1 a2) (* d1 c2)))
+                    (tf-round (+ (* c1 b2) (* d1 d2)))
+                    (lu-add (tf-round (+ (* e1 a2) (* f1 c2))) (i32 e2))
+                    (lu-add (tf-round (+ (* e1 b2) (* f1 d2)))
+                            (i32 f2))))))
+
+(defn ^:pub ^I32 tf-point [^:mut ^Cells out ^Cells m ^I32 x ^I32 y]
+  (comment "Where a point goes: §3's `to map a point p local ... into")
+  (comment "the parent's coordinate system, post-multiply the")
+  (comment "transformation matrix TM of the element by p local`.")
+  (comment "")
+  (comment "ROUNDED, NOT TRUNCATED. A corner half a unit out is half a")
+  (comment "unit out whichever way the arithmetic leaned, but a")
+  (comment "truncation leans the SAME way every time and a rotated box")
+  (comment "would shrink by a unit a corner.")
+  (cells-drop out 0)
+  (if (< (cells-len m) 6)
+    (return 0))
+  (let [^I64 px (+ (* (i64 (cells-at m 0)) (i64 x))
+                   (* (i64 (cells-at m 2)) (i64 y)))
+        ^I64 py (+ (* (i64 (cells-at m 1)) (i64 x))
+                   (* (i64 (cells-at m 3)) (i64 y)))]
+    (cells-push out (lu-add (tf-round px) (cells-at m 4)))
+    (cells-push out (lu-add (tf-round py) (cells-at m 5))))
+  (return 0))
+
+(defn ^:pub ^I32 tf-around [^:mut ^Cells out ^Cells m ^I32 ox ^I32 oy]
+  (comment "§3's four steps, which are three matrices:")
+  (comment "")
+  (comment "  Start with the identity matrix.")
+  (comment "  Translate by the computed X and Y of transform-origin")
+  (comment "  Multiply by each of the transform functions ...")
+  (comment "  Translate by the negated computed X and Y values of")
+  (comment "  transform-origin")
+  (comment "")
+  (comment "READ IN THE ORDER A POINT TRAVELS: move the origin to")
+  (comment "nothing, do the transform, put it back. The specification")
+  (comment "writes it the other way round because it is composing")
+  (comment "matrices rather than following a point, and the two orders")
+  (comment "describe the same sandwich.")
+  (comment "")
+  (comment "AND A SANDWICH OF TRANSLATIONS ONLY MOVES THE TRANSLATION.")
+  (comment "The four ratios of a matrix are what it does to DIRECTIONS,")
+  (comment "and moving where the origin sits does not change any")
+  (comment "direction -- so `a` through `d` come through untouched and")
+  (comment "only `e` and `f` are recomputed. Composing three full")
+  (comment "matrices would give the same six numbers, through twelve")
+  (comment "multiplications that are known in advance to cancel, and")
+  (comment "would need two scratch tapes to hold the halves.")
+  (if (< (cells-len m) 6)
+    (do (cells-drop out 0)
+        (return 0)))
+  (let [^I32 a (cells-at m 0)
+        ^I32 b (cells-at m 1)
+        ^I32 c (cells-at m 2)
+        ^I32 d (cells-at m 3)]
+    (let [^I64 dx (+ (* (i64 (- 0 ox)) (i64 a))
+                     (* (i64 (- 0 oy)) (i64 c)))
+          ^I64 dy (+ (* (i64 (- 0 ox)) (i64 b))
+                     (* (i64 (- 0 oy)) (i64 d)))]
+      (return (tf-six out a b c d
+                      (lu-add (lu-add (tf-round dx) (cells-at m 4)) ox)
+                      (lu-add (lu-add (tf-round dy) (cells-at m 5))
+                              oy))))))
+
+(defn ^:pub ^I32 probe [^:mut ^Cells out ^:mut ^Cells a ^:mut ^Cells b]
+  (comment "Through the identity gate: every function, composed both")
+  (comment "ways round, about origins on and off the box, and applied")
+  (comment "to points that are not multiples of anything.")
+  (let [^:mut ^I32 acc 5051
+        ^:mut ^I32 k -23040]
+    (while (<= k 23040)
+      (do (tf-rotate a k)
+          (tf-skew b k (- 0 (quot k 3)))
+          (tf-then out a b)
+          (let [^:mut ^I32 i 0]
+            (while (< i 6)
+              (do (set acc (+ (* acc 31) (+ (cells-at out i) 1)))
+                  (set i (+ i 1)))))
+          (tf-then out b a)
+          (let [^:mut ^I32 j 0]
+            (while (< j 6)
+              (do (set acc (+ (* acc 31) (+ (cells-at out j) 1)))
+                  (set j (+ j 1)))))
+          (set k (+ k 373))))
+    (let [^:mut ^I32 v -200000]
+      (while (<= v 200000)
+        (do (tf-translate a v (- 0 (quot v 3)))
+            (tf-scale b (+ (quot v 4) 1) (- 1000 v))
+            (tf-then out a b)
+            (tf-around a out (quot v 5) (- 0 (quot v 7)))
+            (tf-point b a v (quot v 2))
+            (set acc (+ (* acc 31) (+ (cells-at b 0) 1)))
+            (set acc (+ (* acc 31) (+ (cells-at b 1) 1)))
+            (let [^:mut ^I32 n 0]
+              (while (< n 6)
+                (do (set acc (+ (* acc 31) (+ (cells-at a n) 1)))
+                    (set n (+ n 1)))))
+            (set v (+ v 6113)))))
+    (tf-identity out)
+    (tf-matrix a 1 2 3 4 5 6)
+    (tf-then b out a)
+    (let [^:mut ^I32 q 0]
+      (while (< q 6)
+        (do (set acc (+ (* acc 31) (+ (cells-at b q) 1)))
+            (set q (+ q 1)))))
+    (set acc (+ (* acc 31) (+ (tf-one) 1)))
+    (set acc (+ (* acc 31) (+ (tf-cells) 1)))
+    (return acc)))
