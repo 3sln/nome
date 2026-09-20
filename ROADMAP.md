@@ -1754,17 +1754,27 @@ live with it.
       the two halves' six shared helpers were hoisted above both. A pure
       move — `bb color`'s Color 3 rows are the proof it changed nothing.
 
-      **A math function counts as a NUMBER in a channel and only as a
-      number.** The math layer has two sorts, and a percentage inside a
-      `calc()` resolves against a basis that a colour channel has not got.
-      So `rgb(calc(50%), 0%, 0%)` is refused rather than guessed at, and a
-      `calc()` hue is refused because an angle is a type nome has not got —
-      the same gap the angle value type above names. Nothing in the corpus
-      reaches either. See D178.
-      - [ ] A percentage inside a `calc()` in a colour channel, which wants
-        the channel's own range as the basis.
-    - [x] **`none`, the missing component.** `bb color` — **5239 of
-      5239**, the 32 rows scored and the deferral gone. Color 4 carries
+      **A math function counted as a NUMBER in a channel and only as a
+      number**, when the math layer had two sorts and a percentage inside
+      a `calc()` had no basis a channel could give it. So
+      `rgb(calc(50%), 0%, 0%)` was refused rather than guessed at, and a
+      `calc()` hue was refused for want of an angle type. See D178.
+      - [x] **A percentage inside a `calc()` in a colour channel**, which
+        wants the channel's own range as the basis — and an angle in one,
+        which wants the hue's. **Both already work**, and this line said
+        they were refused and that nothing in the corpus reached them.
+        Neither was true any more: the math layer grew a percentage and an
+        angle sort (D424's widening), and the corpus has sixteen rows that
+        exercise them — `rgb(calc(50% + (sign(1em - 10px) * 10%)), 0%,
+        0%, 50%)` is `rgba(153, 0, 0, 0.5)` and
+        `hsl(calc(50deg + (sign(1em - 10px) * 10deg)), …)` is hue 60,
+        both scored and both passing. Probed directly as well:
+        `rgb(calc(50%), 0%, 0%)` is `rgb(128, 0, 0)`,
+        `hsl(120, calc(50%), 50%)` is `rgb(64, 191, 64)`,
+        `hwb(120 calc(50%) 0%)` is `rgb(128, 255, 128)`. See D429.
+    - [x] **`none`, the missing component.** `bb color` — **5268 of
+      5268**, the 32 rows scored, the deferral gone, and thirteen
+      refusals the corpus has no place for written as laws. Color 4 carries
       "this channel was not given" through computation; nome carries a
       mask, a space and the components that space is written from. The
       analysis it was built to, which held:
@@ -1837,18 +1847,68 @@ live with it.
       explicit `-2 → 0` stays: it states Color 4's sentence instead of
       leaning on what another function happens to return for input it was
       never designed to take — the coupling D424 flagged in `polar-kind`.
-    - [ ] **The other colour spaces**: `lab()`, `lch()`, `oklab()`,
-      `oklch()`, `color()`, `color-mix()`, and relative colour syntax. These
-      need a cube root and the sRGB transfer function's 2.4 power specified
-      float-free, which is SPEC §10 work before it is code.
-      **AND THERE IS NO CORPUS FOR IT YET.** The six vendored WPT files are
-      hex, hsl, hwb, named, rgb and the general one; the only `color()` in
-      any of them is the sixteen `color(srgb …)` that `none` now scores, and
-      `lab(`, `lch(`, `oklab(`, `oklch(` and `color-mix(` appear nowhere.
-      So the first step is vendoring `color-computed-lab.html` and its
-      siblings, not writing conversions — otherwise the arithmetic would be
-      graded by nothing but itself, which D375 rules out.
-    - [~] Color 4's wider `hsl()`.
+    - [~] **The other colour spaces**: `lab()`, `lch()`, `oklab()`,
+      `oklch()`, `color()`, `color-mix()`, and relative colour syntax.
+
+      **This line used to say they need a cube root and the sRGB transfer
+      function's 2.4 power specified float-free, "which is SPEC §10 work
+      before it is code". Both halves were wrong.** SPEC §10 is
+      *Performance*; the rule for arithmetic that is not a ratio of
+      polynomials is **§7.1**, which D422 already wrote — fixed point at a
+      stated scale, integer operations only, a table generated and
+      committed or no table, rounding half away from zero, accuracy
+      measured against `math` in the harness. And `nome.pow` already has
+      the logarithm, the exponential and the power those two need, to
+      0.000024, 0.000238 and 0.000301. **There is no SPEC work left in
+      front of this.** See D430.
+
+      **What is actually in front of it is the corpus, and it is
+      vendored-for nothing yet.** The six files here are hex, hsl, hwb,
+      named, rgb and the general one; `lab(`, `lch(`, `oklab(`, `oklch(`
+      and `color-mix(` appear in none of them, and the only `color()` is
+      the sixteen `color(srgb …)` the `none` work now scores. WPT has the
+      rest, surveyed:
+
+      | file | bytes | what it is |
+      | --- | --- | --- |
+      | `color-computed-lab.html` | 9.8K | the Lab/LCH/OKLab/OKLCH four |
+      | `color-computed-color-function.html` | 34K | `color()`'s other keywords |
+      | `color-computed-color-mix-function.html` | 71K | `color-mix()` |
+      | `color-computed-relative-color.html` | 84K | Color 5's `from` |
+      | `color-computed-none.html` | 80K | **not what its name says** |
+      | `color-computed-powerless.html` | 67K | powerless components |
+      | `color-computed-contrast-color-function.html` | 3.0K | `contrast-color()` |
+
+      `color-computed-none.html` was vendored on the strength of its name,
+      on the theory that the `none` work above had been graded by only the
+      32 incidental rows in the general files. **It does not test `none`
+      parsing at all**: all 678 of its rows are relative colour syntax or
+      `color-mix()`, so it belongs to this item and not that one, and it
+      was removed again rather than left sitting in `wpt/` contributing
+      nothing. The 32 rows really were all there was.
+
+      **And these files are a ±0.01 oracle, not an exact one.** They state
+      their rows with `fuzzy_test_computed_color`, which strips the numbers
+      out of both serialisations, compares the remaining skeleton exactly,
+      and compares the numbers with an epsilon defaulting to **0.01** —
+      because, in WPT's own words, `color-mix` and relative colour syntax
+      "perform float arithmetic on color channels". So this corpus cannot
+      settle nome's last digits, and must not be allowed to look as though
+      it has. It bounds the error; §7.1 rule 5 states it. That split is
+      D375's, one step further on: a corpus whose authority is another
+      implementation cannot settle what that implementation is itself
+      approximating — but it can say how far off is too far.
+
+      Note also that the epsilon is on the SERIALISED number, whose scale
+      differs per column: 0.01 of an sRGB component is a part in a hundred,
+      0.01 of Lab's `L` is a part in ten thousand, and 0.01 of a hue in
+      degrees is a part in thirty-six thousand. One epsilon, three
+      accuracies.
+      - [ ] Vendor the four space files and teach `extract.py`
+        `fuzzy_test_computed_color`, carrying the epsilon per row rather
+        than dropping it.
+      - [ ] The conversions themselves, on `nome.pow`'s roots.
+    - [x] Color 4's wider `hsl()`, and `rgb()`'s with it.
       - [x] **Bare numbers for saturation and lightness in the space
         syntax.** `bb color` — **5223 of 5223**, six rows that had been
         deferred now scored. THIS LINE USED TO SAY `nothing in the corpus
@@ -1860,10 +1920,15 @@ live with it.
         `hsl(H, S%, L%)` Color 3's grammar, where `hsl(0, 0, 0)` is
         INVALID, and the modern `hsl(H S L)` takes `<percentage> |
         <number> | none`. The same corpus proves both halves. See D424.
-      - [ ] **Mixed numbers and percentages in `rgb()`'s** space syntax,
-        which is the other half and which nothing in the corpus reaches --
-        stated now as what it is, an unverified claim, rather than as a
-        reason to defer.
+      - [x] **Mixed numbers and percentages in `rgb()`'s** space syntax,
+        which is the other half. This line said nothing in the corpus
+        reached it. One row does — `rgba(0% 0 0% / calc(0.75 + (sign(1em
+        - 10px) * 0.1)))` is `rgba(0, 0, 0, 0.85)`, and it is the row
+        `rgb-function`'s own comment credits with finding the bug. One row
+        is thin, so it was mutated rather than trusted: applying the
+        kind-agreement rule to BOTH syntaxes instead of the comma one
+        costs **18 of 5268**, because every `none` row is mixed-kind too.
+        The rule is held from both sides. See D429.
 
 ### Expansion (stage 0)
 - [~] **P2.12 — Expander registration** with optional version token.
@@ -4889,6 +4954,8 @@ would rather kin stayed still).
 | [ ] | D426 | THE FOURTH STALE CLAIM IN A DAY, AND THE ONLY ONE THAT UNDERSTATED THE WORK | The adoption agency item said `adoption01.dat is 12 of 18` and listed the remaining six -- formatting inside a table, where the rebuilt subtree has to be fostered out as it is reparented -- as open. They pass. `bb treeconf` reports 1960 of 1960 with only `#script-on` skipped, and REMOVING `adoption01.dat` FROM THE CORPUS DROPS THE TOTAL BY EXACTLY EIGHTEEN, which is how the claim was settled rather than argued: all eighteen are read and all eighteen pass. Whichever of the thirty-nine systematic fixes recorded in the same section closed them did not come back to this line. WHAT MAKES THIS ONE DIFFERENT from D422, D424 and D425 is the DIRECTION of the error. Those three claimed work was impossible, unreachable or undone when it had been done; this one claimed a gate was FAILING when it was passing. A roadmap that overstates what is left is a roadmap that sends someone to fix what is not broken -- and the six cases named here are exactly the sort a reader would have spent a day on. Both directions come from the same habit: a line that records a measurement and is never re-measured |
 | [ ] | D427 | A NUMBER IN PROSE IS UNVERIFIABLE BY CONSTRUCTION, SO `bb scores` READS BOTH SIDES -- AND IT CHECKS FOR LOSS, NOT FOR EQUALITY | Four stale claims were found by hand in one day (D422, D424, D425, D426) and TWO MORE WERE INTRODUCED THE SAME DAY BY THE PERSON LOOKING FOR THEM: `bb lu` moved to 55 when D411 factored `lu-root` out, and `bb gradient` to 95 when a law was added after the line was written. That is the argument that this is not a discipline problem. `kin/scripts/scores` runs every gate and compares it with the roadmap's own words. THE FIRST VERSION WAS WRONG IN THREE WAYS AND THAT IS THE MORE USEFUL HALF OF THIS ROW. It demanded EQUALITY and reported 24 disagreements, of which SIX WERE ITS OWN READING: the roadmap groups digits, so `8,038 of 8,038` was read as `038 of 8`; three gates print a label that is not their task name, `color` printing `colour:` and `treeconf` printing `wpt tree construction:`, so their scores were read as missing; and taking the LARGEST score in the window rather than the FIRST read `bb roles` as `21 of 44`, which is prose about agreeing with Chrome and not a score at all. A CHECK THAT MIS-REPORTS IS WORSE THAN NO CHECK, because it teaches a reader to skim its output. AND THE REMAINING THIRTEEN WERE ALL GROWTH, which reframed the check entirely: the roadmap records what a sub-item verified WHEN IT LANDED, and a gate's total rises afterwards without anyone editing anything, because a shared module gaining laws lifts every gate that stages it -- `bb pngread` went 238 to 316 to 362 across work recorded in three different places and none of those lines is wrong. So GROWTH IS REPORTED AND NOT FAILED, and the error is a gate answering FEWER assertions than its line records: coverage once written down that has gone. Demanding equality would have made this a treadmill, editing the roadmap every time a law was added anywhere. It is not in `bb check`, because it runs every gate and the standing rule is to run the gates a change can reach |
 | [ ] | D428 | A CORPUS OF VALID VALUES CANNOT SHOW WHAT IS REFUSED, AND THE MUTATION THAT SURVIVED IS HOW THAT WAS LEARNT | Color 4's `none` says `this channel was not given` and is carried through computation rather than resolved, so nome carries a mask, a space, and the components that space will be written from. THE TWO HALVES SERIALISE DIFFERENTLY because a LEGACY colour cannot express a missing component: `rgb(128 none none)` becomes `color(srgb 0.50196078 none none)` while `hsl(120 80% none)` computes to itself. sRGB needs nothing kept -- 0.50196078 is 128/255 and `rgb(20% none none)` gives 0.2, which is 51/255 exactly -- so only `hsl` and `hwb` carry their components out of the parser. THE ANSWER EXTENDS RATHER THAN CHANGES: every colour path funnels through `push-rgba` and `parse-color-range` has one consumer, so cells 0..3 still mean r, g, b and alpha and a longer answer is how a reader tells a missing component is there -- no flag to ask about. THE ANALYSIS WAS WRITTEN DOWN BEFORE THE CODE (a9802cf) and the hard parts held; the two it missed were the cheap kind a corpus catches in one run -- an absent ALPHA run through the rgb CHANNEL conversion became `/ 0`, and a polar component is stored as a FRACTION and written as a PER CENT. AND THEN THE MUTATION PASS FOUND WHAT NO CORPUS COULD. WPT's computed-value files carry only values that ARE colours, so a mutation accepting `none` after a comma PASSED ALL 5239 ROWS -- Color 4 gives the legacy form Color 3's grammar, where a component is a number or a percentage and nothing else, and nothing in the corpus says so. Nine refusals are laws beside the corpus now, and scoring them caught a case the analysis had missed entirely: `hsl(none, 100%, 50%)` was accepted, because the hue is read BEFORE the separators are known and only the saturation and lightness were guarded. AND THE MUTATION THAT STILL SURVIVED WAS THE REAL FIND: deleting the legacy form's `none` test changed no score, because `rgb()` read its FIRST channel with `chan-kind`, which has no answer for `none` -- so `rgb(none 0 0)` was refused outright and a `-2` never reached the kind-agreement test to be caught by it. The corpus has no row whose red ALONE is missing, so nothing in it could say so; a surviving mutant is the only thing that pointed at the gap. Reading the first channel the same way as the other two fixes both -- and the mutation STILL survived, for a second reason the first had hidden: `rgb(none, 0, 0)` is refused by the rule that the legacy form's kinds must AGREE whether or not `none` is tested for, while `rgb(none, none, none)` agrees with itself; four all-missing refusals are laws now too. SCORING THE `none` ROWS ALSO CORRECTED A DEFERRAL THAT WAS NOT TRUE: sixteen rows were held back as "another colour space" because their expectation reads `color(srgb ...)`, which is not another space at all -- it is how Color 4 writes an sRGB colour with a missing component, the legacy form having no way to. No colour-space deferral is left. ONE MUTATION STAYS ALIVE ON PURPOSE: a missing component converting as its own value rather than zero is invisible, because `chan-value` on an ident already yields nothing -- and the explicit rule stays, because it states Color 4's sentence rather than leaning on what another function happens to return for input it was never designed for |
+| [ ] | D429 | TWO CLAIMS THE MATH LAYER'S WIDENING HAD ALREADY MADE FALSE | Two colour sub-items were open on the strength of sentences that had stopped being true. THE FIRST said a percentage inside a `calc()` in a channel is refused because the math layer has two sorts and a channel has no basis to offer, and that a `calc()` hue is refused for want of an angle type, and that NOTHING IN THE CORPUS REACHES EITHER. D424's widening gave the math layer a percentage and an angle; sixteen corpus rows exercise them and pass, and a direct probe answers `rgb(calc(50%), 0%, 0%)` as `rgb(128, 0, 0)` and `hwb(120 calc(50%) 0%)` as `rgb(128, 255, 128)`. THE SECOND said nothing in the corpus reaches a mixed number-and-percentage `rgb()` in the space syntax, when `rgb-function`'s own comment already credited a WPT row with finding that bug -- the comment and the roadmap contradicted each other and the roadmap was the stale one. ONE ROW IS THIN, so it was mutated rather than trusted: applying the kind-agreement rule to both syntaxes costs 18 of 5268, every `none` row being mixed-kind as well. THE PATTERN IS THE ONE `bb scores` WAS BUILT FOR AND DOES NOT CATCH: the score was right, so nothing disagreed -- what was stale was a sentence about what the code REFUSES and what the corpus REACHES, and no gate reads prose. A claim that something is not covered is the kind that rots silently, because the work that covers it is done somewhere else and never comes back to say so |
+| [ ] | D430 | THE COLOUR SPACES WERE NEVER BLOCKED ON SPEC, AND THE CORPUS THAT WOULD GRADE THEM IS A FUZZY ONE | The roadmap held `lab()`, `lch()`, `oklab()`, `oklch()`, `color()`, `color-mix()` and relative colour syntax behind `a cube root and the sRGB transfer function's 2.4 power specified float-free, which is SPEC §10 work before it is code`. SPEC §10 is PERFORMANCE. The rule for arithmetic that is not a ratio of polynomials is §7.1, which D422 wrote three items ago, and `nome.pow` has had the logarithm, the exponential and the power since D418 -- a cube root is a power and so is 2.4. NOTHING IN SPEC IS IN FRONT OF THIS. What IS in front of it is a corpus: none of the six vendored WPT files contains a single `lab(`, `lch(`, `oklab(`, `oklch(` or `color-mix(`. AND THE CORPUS THAT DOES IS A ±0.01 ORACLE. WPT states those rows with `fuzzy_test_computed_color`, which strips the numbers from both serialisations, compares the skeleton exactly and the numbers with an epsilon defaulting to 0.01, because -- in the file's own comment -- `color-mix` and relative colour syntax `perform float arithmetic on color channels`. nome has no float and answers exactly, so this corpus can BOUND its error but cannot settle its last digits, and a gate built on it must say which of the two it is doing. That is D375 one step on: a corpus whose authority is another implementation cannot settle what that implementation is itself approximating. THE EPSILON IS ALSO NOT ONE ACCURACY: it is applied to the serialised number, and 0.01 is a part in a hundred of an sRGB component, a part in ten thousand of Lab's `L`, and a part in thirty-six thousand of a hue in degrees. AND ONE FILE IS MISNAMED FOR THIS PURPOSE: `color-computed-none.html` was fetched on the theory that the `none` work had been graded by only 32 incidental rows, and all 678 of its rows turn out to be relative colour syntax or `color-mix()` -- it tests no `none` parsing at all. It was removed rather than left in `wpt/` contributing nothing, because a vendored file that silently yields no rows is the same failure as an invisible exclusion |
 | [ ] | D245 | THE LAYOUT UNIT GETS A MODULE OF ITS OWN, and `nome.cssvalues` refers it rather than owning it | SPEC 7 makes geometry 1/64 of a CSS pixel in an i32, and `nome.cssvalues` has read lengths at that scale since P2.11 -- holding the scale, the limit and the rounding rule as its own, which was right while the only thing that needed them was the value parser. It stops being right the moment layout adds two lengths together: a layout module that required the CSS VALUE PARSER to do it would have the dependency backwards, and the alternative -- copying 64 and the limit into a second file -- is two numbers that can drift apart. So the unit is `nome.lu`, `nome.cssvalues` and `nome.media` refer what they need, and `round-div` moved with it because half away from zero is the engine's ONE rounding rule and belongs beside the unit it rounds to. Which also settles a question layout would otherwise ask twice: a length rounded while it was a value and a length rounded while it was a position agree, and rounding stays symmetric about zero -- Chromium rounds half toward positive infinity and so answers -2 for -2.5 and 3 for 2.5, under which a mirrored layout is not a mirror |
 | [ ] | D246 | AN i32 THAT HAS OVERFLOWED SAYS NOTHING ABOUT WHICH WAY IT WENT, so every saturating operation checks BEFORE it computes -- and the first version of `lu-add` did not | It was `lu-clamp` of the sum, under a comment saying both operands are in range so the sum is at most twice the limit and cannot overflow before the clamp sees it. Twice the limit is 2,400,000,000 and an i32 stops at 2,147,483,647: `limit + limit` wrapped NEGATIVE and the clamp answered the opposite end. The comment claimed a property the arithmetic did not have, and the gate's boundary row said so on the first run -- which is what a gate of nothing but identities and boundaries is for, since the middle of an integer range is where arithmetic is uninteresting. THE TESTS THEMSELVES CANNOT OVERFLOW, which is the part to get right: `limit - b` is asked only where `b` is positive so it lies between zero and the limit, `-limit - b` only where `b` is negative, and operands of opposite sign cannot overflow at all because the sum is no further from zero than the further of the two. `lu-mul` had the check from the start and states the same rule the other way round |
 | [ ] | D243 | 6.4's MAPPING IS A TABLE AND NOT A SET OF RULES, and 6.3's prose is the trap that proves it | The prose says the line-relative "top" usually corresponds to the block-start side but not always: in Mongolian typesetting, and so by default in `vertical-lr`, it corresponds to the block-END side. A careful reader stops there and writes the rule -- and the table then says `vertical-lr`'s `over` is `right`, its block-end side, while `sideways-lr`'s is `left`, its block-START side, though the prose reads exactly the same way for both. A rule derived from 6.3 gets one of the two wrong whichever way it is written. So the mapping is generated from the vendored spec, ten terms over five modes and two directions, and the mutation that makes `vertical-lr`'s `over` agree with its `block-start` -- which is what the prose alone gives -- turns four rows red. THE COLSPANS CARRY THE MEANING: a row whose answer does not vary across a mode's two directions writes one cell spanning both, so reading the cells in order without expanding them gives `block-start` three answers for four modes. And the markup has no closing tags, HTML making `</td>` optional, so a cell runs to the next cell's start tag |
