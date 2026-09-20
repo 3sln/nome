@@ -246,6 +246,114 @@ pub fn gd_stops(mut out: &mut crate::port::Cells, r#in: &mut crate::port::Cells,
     }
     return 0;
 }
+pub fn gd_period(first: i32, last: i32) -> i32 {
+    // §3.3: the stops `are repeated infinitely in both directions,
+    // with their positions shifted by multiples of THE DIFFERENCE
+    // BETWEEN THE LAST specified color-stop's position AND THE
+    // FIRST`. So the period is that difference and nothing else --
+    // not the line's length, and not the distance between the
+    // outermost stops after the fixup moved them.
+    return lu_sub(last, first);
+}
+pub fn gd_wrap(at: i32, first: i32, period: i32) -> i32 {
+    // A position anywhere on the line, brought back into the one
+    // period the stops actually describe.
+    // 
+    // THE REMAINDER IS TAKEN TOWARDS NEGATIVE INFINITY and not
+    // towards zero, which is the whole of the difference between
+    // `repeated infinitely in BOTH directions` and repeated only
+    // forwards. A point before the first stop is in the previous
+    // copy, not in a mirror of the next one.
+    if period <= 0 {
+        return first;
+    }
+    let mut d: i32 = lu_sub(at, first) % period;
+    if d < 0 {
+        d += period;
+    }
+    return lu_add(first, d);
+}
+pub fn gd_average(mut out: &mut crate::port::Cells, r#in: &mut crate::port::Cells) -> i32 {
+    // §3.3's average colour, which a repeating gradient becomes
+    // when its period is nothing:
+    // 
+    //   Define list as an initially-empty list of PREMULTIPLIED
+    //   RGBA colors, and total-length as the distance between
+    //   first and last color stops. For each ADJACENT PAIR of
+    //   color-stops, define weight as HALF the distance between
+    //   the two color-stops, divided by total-length. Add TWO
+    //   entries to list ... Sum the entries component-wise.
+    // 
+    // So every stop is counted once for the gap on each side of
+    // it, at half the weight -- which makes the two ends count
+    // half as much as they would if the list were sampled evenly,
+    // and is the trapezium rule under another name.
+    // 
+    // AND A PERIOD OF NOTHING IS NOT A DIVISION BY NOTHING: `if
+    // the distance ... is zero ... find the average color of a
+    // gradient with the same number and color of color-stops, but
+    // with the first and last color-stop AN ARBITRARY NON-ZERO
+    // DISTANCE APART, and the remaining color-stops EQUALLY SPACED
+    // between them`. Equally spaced gaps are all the same, so the
+    // arbitrary distance cancels and the weights are just one over
+    // the number of gaps -- which is what this does by counting
+    // gaps of one instead of gaps of nothing.
+    // 
+    // `in` is five numbers a stop: the position, then red, green,
+    // blue and alpha, the colour NOT premultiplied. `out` gets
+    // four, premultiplied, which is what a surface holds.
+    crate::port::cells_drop(out, 0);
+    let n: i32 = crate::port::cells_len(r#in) / 5;
+    if n < 1 {
+        return 0;
+    }
+    if n == 1 {
+        let a: i32 = crate::port::cells_at(r#in, 4);
+        crate::port::cells_push(out, lu_scale(crate::port::cells_at(r#in, 1), a, 255));
+        crate::port::cells_push(out, lu_scale(crate::port::cells_at(r#in, 2), a, 255));
+        crate::port::cells_push(out, lu_scale(crate::port::cells_at(r#in, 3), a, 255));
+        crate::port::cells_push(out, a);
+        return 0;
+    }
+    let span: i32 = lu_sub(crate::port::cells_at(r#in, (n * 5) - 5), crate::port::cells_at(r#in, 0));
+    let mut r: i64 = 0 as i64;
+    let mut g: i64 = 0 as i64;
+    let mut b: i64 = 0 as i64;
+    let mut al: i64 = 0 as i64;
+    let mut total: i64 = 0 as i64;
+    let mut i: i32 = 0;
+    while i < (n - 1) {
+        let mut gap: i32 = 1;
+        if span > 0 {
+            gap = lu_sub(crate::port::cells_at(r#in, (i * 5) + 5), crate::port::cells_at(r#in, i * 5));
+        }
+        let w: i64 = gap as i64;
+        total += w * (2 as i64);
+        let mut k: i32 = 0;
+        while k < 2 {
+            let at: i32 = (i + k) * 5;
+            let a: i32 = crate::port::cells_at(r#in, at + 4);
+            r += w * (lu_scale(crate::port::cells_at(r#in, at + 1), a, 255) as i64);
+            g += w * (lu_scale(crate::port::cells_at(r#in, at + 2), a, 255) as i64);
+            b += w * (lu_scale(crate::port::cells_at(r#in, at + 3), a, 255) as i64);
+            al += w * (a as i64);
+            k += 1;
+        }
+        i += 1;
+    }
+    if total <= (0 as i64) {
+        crate::port::cells_push(out, 0);
+        crate::port::cells_push(out, 0);
+        crate::port::cells_push(out, 0);
+        crate::port::cells_push(out, 0);
+        return 0;
+    }
+    crate::port::cells_push(out, (((r * (2 as i64)) + total) / (total * (2 as i64))) as i32);
+    crate::port::cells_push(out, (((g * (2 as i64)) + total) / (total * (2 as i64))) as i32);
+    crate::port::cells_push(out, (((b * (2 as i64)) + total) / (total * (2 as i64))) as i32);
+    crate::port::cells_push(out, (((al * (2 as i64)) + total) / (total * (2 as i64))) as i32);
+    return 0;
+}
 pub fn probe(mut out: &mut crate::port::Cells, mut r#in: &mut crate::port::Cells) -> i32 {
     // Through the identity gate: a turn of gradient lines on boxes
     // of three shapes, and a fixup whose stops are given, missing,
@@ -285,6 +393,40 @@ pub fn probe(mut out: &mut crate::port::Cells, mut r#in: &mut crate::port::Cells
             sz += 1;
         }
         sh += 1;
+    }
+    // And §3.3's repetition: a wrap either side of the first
+    // stop, and an average over stops that coincide and that do
+    // not.
+    let mut per: i32 = 64;
+    while per <= 20000 {
+        let mut at: i32 = -9000;
+        while at <= 9000 {
+            acc = (acc * 31) + (gd_wrap(at, 1600, per) + 1);
+            acc = (acc * 31) + (gd_wrap(at, -1600, per) + 1);
+            at += 1373;
+        }
+        acc = (acc * 31) + (gd_period(1600, 1600 + per) + 1);
+        per += 971;
+    }
+    let mut g: i32 = 0;
+    while g < 12 {
+        crate::port::cells_drop(r#in, 0);
+        let mut i: i32 = 0;
+        while i < (2 + (g % 4)) {
+            crate::port::cells_push(r#in, (g % 3) * (i * 1600));
+            crate::port::cells_push(r#in, ((i + 1) * (g + 7)) % 256);
+            crate::port::cells_push(r#in, ((i + 2) * (g + 13)) % 256);
+            crate::port::cells_push(r#in, ((i + 3) * (g + 29)) % 256);
+            crate::port::cells_push(r#in, ((i + 1) * (g + 41)) % 256);
+            i += 1;
+        }
+        gd_average(out, r#in);
+        let mut c: i32 = 0;
+        while c < 4 {
+            acc = (acc * 31) + (crate::port::cells_at(out, c) + 1);
+            c += 1;
+        }
+        g += 1;
     }
     let mut k: i32 = 0;
     while k < 32 {

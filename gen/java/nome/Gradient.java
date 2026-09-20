@@ -247,6 +247,114 @@ public final class Gradient {
         }
         return 0;
     }
+    public static int gdPeriod(int first, int last) {
+        // §3.3: the stops `are repeated infinitely in both directions,
+        // with their positions shifted by multiples of THE DIFFERENCE
+        // BETWEEN THE LAST specified color-stop's position AND THE
+        // FIRST`. So the period is that difference and nothing else --
+        // not the line's length, and not the distance between the
+        // outermost stops after the fixup moved them.
+        return Lu.luSub(last, first);
+    }
+    public static int gdWrap(int at, int first, int period) {
+        // A position anywhere on the line, brought back into the one
+        // period the stops actually describe.
+        // 
+        // THE REMAINDER IS TAKEN TOWARDS NEGATIVE INFINITY and not
+        // towards zero, which is the whole of the difference between
+        // `repeated infinitely in BOTH directions` and repeated only
+        // forwards. A point before the first stop is in the previous
+        // copy, not in a mirror of the next one.
+        if (period <= 0) {
+            return first;
+        }
+        int d = Lu.luSub(at, first) % period;
+        if (d < 0) {
+            d += period;
+        }
+        return Lu.luAdd(first, d);
+    }
+    public static int gdAverage(nome.Port.Cells out, nome.Port.Cells in) {
+        // §3.3's average colour, which a repeating gradient becomes
+        // when its period is nothing:
+        // 
+        //   Define list as an initially-empty list of PREMULTIPLIED
+        //   RGBA colors, and total-length as the distance between
+        //   first and last color stops. For each ADJACENT PAIR of
+        //   color-stops, define weight as HALF the distance between
+        //   the two color-stops, divided by total-length. Add TWO
+        //   entries to list ... Sum the entries component-wise.
+        // 
+        // So every stop is counted once for the gap on each side of
+        // it, at half the weight -- which makes the two ends count
+        // half as much as they would if the list were sampled evenly,
+        // and is the trapezium rule under another name.
+        // 
+        // AND A PERIOD OF NOTHING IS NOT A DIVISION BY NOTHING: `if
+        // the distance ... is zero ... find the average color of a
+        // gradient with the same number and color of color-stops, but
+        // with the first and last color-stop AN ARBITRARY NON-ZERO
+        // DISTANCE APART, and the remaining color-stops EQUALLY SPACED
+        // between them`. Equally spaced gaps are all the same, so the
+        // arbitrary distance cancels and the weights are just one over
+        // the number of gaps -- which is what this does by counting
+        // gaps of one instead of gaps of nothing.
+        // 
+        // `in` is five numbers a stop: the position, then red, green,
+        // blue and alpha, the colour NOT premultiplied. `out` gets
+        // four, premultiplied, which is what a surface holds.
+        nome.Port.cellsDrop(out, 0);
+        int n = nome.Port.cellsLen(in) / 5;
+        if (n < 1) {
+            return 0;
+        }
+        if (n == 1) {
+            int a = nome.Port.cellsAt(in, 4);
+            nome.Port.cellsPush(out, Lu.luScale(nome.Port.cellsAt(in, 1), a, 255));
+            nome.Port.cellsPush(out, Lu.luScale(nome.Port.cellsAt(in, 2), a, 255));
+            nome.Port.cellsPush(out, Lu.luScale(nome.Port.cellsAt(in, 3), a, 255));
+            nome.Port.cellsPush(out, a);
+            return 0;
+        }
+        int span = Lu.luSub(nome.Port.cellsAt(in, (n * 5) - 5), nome.Port.cellsAt(in, 0));
+        long r = (long) 0;
+        long g = (long) 0;
+        long b = (long) 0;
+        long al = (long) 0;
+        long total = (long) 0;
+        int i = 0;
+        while (i < (n - 1)) {
+            int gap = 1;
+            if (span > 0) {
+                gap = Lu.luSub(nome.Port.cellsAt(in, (i * 5) + 5), nome.Port.cellsAt(in, i * 5));
+            }
+            long w = (long) gap;
+            total += w * ((long) 2);
+            int k = 0;
+            while (k < 2) {
+                int at = (i + k) * 5;
+                int a = nome.Port.cellsAt(in, at + 4);
+                r += w * ((long) Lu.luScale(nome.Port.cellsAt(in, at + 1), a, 255));
+                g += w * ((long) Lu.luScale(nome.Port.cellsAt(in, at + 2), a, 255));
+                b += w * ((long) Lu.luScale(nome.Port.cellsAt(in, at + 3), a, 255));
+                al += w * ((long) a);
+                k += 1;
+            }
+            i += 1;
+        }
+        if (total <= ((long) 0)) {
+            nome.Port.cellsPush(out, 0);
+            nome.Port.cellsPush(out, 0);
+            nome.Port.cellsPush(out, 0);
+            nome.Port.cellsPush(out, 0);
+            return 0;
+        }
+        nome.Port.cellsPush(out, (int) (((r * ((long) 2)) + total) / (total * ((long) 2))));
+        nome.Port.cellsPush(out, (int) (((g * ((long) 2)) + total) / (total * ((long) 2))));
+        nome.Port.cellsPush(out, (int) (((b * ((long) 2)) + total) / (total * ((long) 2))));
+        nome.Port.cellsPush(out, (int) (((al * ((long) 2)) + total) / (total * ((long) 2))));
+        return 0;
+    }
     public static int probe(nome.Port.Cells out, nome.Port.Cells in) {
         // Through the identity gate: a turn of gradient lines on boxes
         // of three shapes, and a fixup whose stops are given, missing,
@@ -286,6 +394,40 @@ public final class Gradient {
                 sz += 1;
             }
             sh += 1;
+        }
+        // And §3.3's repetition: a wrap either side of the first
+        // stop, and an average over stops that coincide and that do
+        // not.
+        int per = 64;
+        while (per <= 20000) {
+            int at = -9000;
+            while (at <= 9000) {
+                acc = (acc * 31) + (gdWrap(at, 1600, per) + 1);
+                acc = (acc * 31) + (gdWrap(at, -1600, per) + 1);
+                at += 1373;
+            }
+            acc = (acc * 31) + (gdPeriod(1600, 1600 + per) + 1);
+            per += 971;
+        }
+        int g = 0;
+        while (g < 12) {
+            nome.Port.cellsDrop(in, 0);
+            int i = 0;
+            while (i < (2 + (g % 4))) {
+                nome.Port.cellsPush(in, (g % 3) * (i * 1600));
+                nome.Port.cellsPush(in, ((i + 1) * (g + 7)) % 256);
+                nome.Port.cellsPush(in, ((i + 2) * (g + 13)) % 256);
+                nome.Port.cellsPush(in, ((i + 3) * (g + 29)) % 256);
+                nome.Port.cellsPush(in, ((i + 1) * (g + 41)) % 256);
+                i += 1;
+            }
+            gdAverage(out, in);
+            int c = 0;
+            while (c < 4) {
+                acc = (acc * 31) + (nome.Port.cellsAt(out, c) + 1);
+                c += 1;
+            }
+            g += 1;
         }
         int k = 0;
         while (k < 32) {

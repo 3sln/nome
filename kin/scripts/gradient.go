@@ -225,6 +225,241 @@ func main() {
 	fmt.Printf("  %d gradients and %d ending shapes against Chrome, worst"+
 		" difference %d units\n", len(shots), len(rounds), worst)
 
+	// ------------------------------- §3.3's repetition, off a screenshot
+	//
+	// A repeating gradient does not print as geometry -- Chrome writes a
+	// function-based shading whose function is a PostScript program -- so
+	// the corpus is drawn instead, with stops that make HARD EDGES. What
+	// it records is where the colour changes across the box, and every
+	// one of those is the first stop or the middle one, in some copy.
+	{
+		path := filepath.Join(repo, "test", "gradient", "repeats.txt")
+		fh, err := os.Open(path)
+		if err != nil {
+			fmt.Printf("  FAIL %v\n", err)
+			os.Exit(1)
+		}
+		defer fh.Close()
+		cases, edges := 0, 0
+		sc := bufio.NewScanner(fh)
+		buf := make([]byte, 0, 1<<20)
+		sc.Buffer(buf, 1<<20)
+		for n := 1; sc.Scan(); n++ {
+			line := strings.TrimSpace(sc.Text())
+			if line == "" || strings.HasPrefix(line, "#") {
+				continue
+			}
+			f := strings.Fields(line)
+			iv := func(at int) int32 {
+				v, err := strconv.Atoi(f[at])
+				if err != nil {
+					fmt.Printf("  FAIL %s:%d: %q is not a number\n", path,
+						n, f[at])
+					os.Exit(1)
+				}
+				return int32(v)
+			}
+			name, first, mid := f[1], iv(3), iv(5)
+			last := iv(7)
+			var want []int32
+			for i := 10; i < len(f); i++ {
+				want = append(want, iv(i))
+			}
+			period := gradient.GdPeriod(first, last)
+			// The colour at a point is decided by which side of the
+			// middle stop its position falls on, once brought back into
+			// the one period the stops describe.
+			side := func(x int32) bool {
+				return gradient.GdWrap(x, first, period) >= mid
+			}
+			var got []int32
+			// The box is 360 px wide, so its last pixel is at 359: an
+			// edge at 360 is one the screenshot cannot have seen.
+			for x := int32(64); x < 360*64; x += 64 {
+				if side(x) != side(x-64) {
+					got = append(got, x)
+				}
+			}
+			cases++
+			bad := ""
+			if len(got) != len(want) {
+				bad = fmt.Sprintf("%s: %d edges, not %d", name, len(got),
+					len(want))
+			} else {
+				for i := range want {
+					if got[i] != want[i] {
+						bad = fmt.Sprintf("%s: edge %d is at %d and Chrome"+
+							" draws it at %d", name, i, got[i], want[i])
+						break
+					}
+				}
+			}
+			edges += len(want)
+			ok(bad == "", bad)
+		}
+		fmt.Printf("  %d repetitions against Chrome, %d edges\n", cases,
+			edges)
+	}
+
+	// §3.3's AVERAGE COLOUR, which a repeating gradient becomes when its
+	// period is nothing. The specification works one out: `the following
+	// gradient is rendered as a solid light-purple image (equal to
+	// rgb(75%,50%,75%)): repeating-linear-gradient(red 0px, white 0px,
+	// blue 0px)`.
+	{
+		port.CellsDrop(in, 0)
+		for _, stop := range [][5]int32{{0, 255, 0, 0, 255},
+			{0, 255, 255, 255, 255}, {0, 0, 0, 255, 255}} {
+			for _, v := range stop {
+				port.CellsPush(in, v)
+			}
+		}
+		gradient.GdAverage(out, in)
+		ok(port.CellsAt(out, 0) == 191 && port.CellsAt(out, 1) == 128 &&
+			port.CellsAt(out, 2) == 191 && port.CellsAt(out, 3) == 255,
+			fmt.Sprintf("the specification's own light purple came out"+
+				" %d %d %d %d and not 191 128 191 255",
+				port.CellsAt(out, 0), port.CellsAt(out, 1),
+				port.CellsAt(out, 2), port.CellsAt(out, 3)))
+
+		// AND THE AVERAGE OF ONE COLOUR IS THAT COLOUR, whatever the
+		// positions -- which is the property a weighting that did not sum
+		// to one would break.
+		same, inside := 0, 0
+		for k := int32(0); k < 60; k++ {
+			port.CellsDrop(in, 0)
+			n := 2 + k%5
+			for i := int32(0); i < n; i++ {
+				port.CellsPush(in, (k*13+i*211)%9000)
+				port.CellsPush(in, 200)
+				port.CellsPush(in, 40)
+				port.CellsPush(in, 60)
+				port.CellsPush(in, 255)
+			}
+			gradient.GdAverage(out, in)
+			if port.CellsAt(out, 0) != 200 || port.CellsAt(out, 1) != 40 ||
+				port.CellsAt(out, 2) != 60 || port.CellsAt(out, 3) != 255 {
+				same++
+			}
+			// And a mixture is never outside the colours mixed.
+			port.CellsDrop(in, 0)
+			lo, hi := int32(255), int32(0)
+			for i := int32(0); i < n; i++ {
+				c := (k*7 + i*53) % 256
+				if c < lo {
+					lo = c
+				}
+				if c > hi {
+					hi = c
+				}
+				port.CellsPush(in, (k*13+i*211)%9000)
+				port.CellsPush(in, c)
+				port.CellsPush(in, c)
+				port.CellsPush(in, c)
+				port.CellsPush(in, 255)
+			}
+			gradient.GdAverage(out, in)
+			if port.CellsAt(out, 0) < lo || port.CellsAt(out, 0) > hi {
+				inside++
+			}
+		}
+		// ONE STOP IS ITS OWN AVERAGE, premultiplied -- there is no pair
+		// to weigh, and the answer is still a colour a surface can hold.
+		port.CellsDrop(in, 0)
+		for _, v := range []int32{1600, 200, 40, 60, 128} {
+			port.CellsPush(in, v)
+		}
+		gradient.GdAverage(out, in)
+		ok(port.CellsAt(out, 0) == 100 && port.CellsAt(out, 1) == 20 &&
+			port.CellsAt(out, 2) == 30 && port.CellsAt(out, 3) == 128,
+			fmt.Sprintf("one half-transparent stop averaged to %d %d %d"+
+				" %d and not 100 20 30 128", port.CellsAt(out, 0),
+				port.CellsAt(out, 1), port.CellsAt(out, 2),
+				port.CellsAt(out, 3)))
+
+		// AND THE COLOURS ARE PREMULTIPLIED BEFORE THEY ARE WEIGHED,
+		// which §3.3 says in as many words. Two stops of the same colour
+		// at different alphas average to that colour at the average
+		// alpha -- and a reader who weighed the un-premultiplied
+		// channels would get the colour right and the picture wrong,
+		// because the halves do not contribute equally.
+		port.CellsDrop(in, 0)
+		for _, v := range []int32{0, 200, 40, 60, 255} {
+			port.CellsPush(in, v)
+		}
+		for _, v := range []int32{6400, 200, 40, 60, 0} {
+			port.CellsPush(in, v)
+		}
+		gradient.GdAverage(out, in)
+		ok(port.CellsAt(out, 0) == 100 && port.CellsAt(out, 1) == 20 &&
+			port.CellsAt(out, 2) == 30 && port.CellsAt(out, 3) == 128,
+			fmt.Sprintf("an opaque stop and a transparent one of the same"+
+				" colour averaged to %d %d %d %d and not 100 20 30 128",
+				port.CellsAt(out, 0), port.CellsAt(out, 1),
+				port.CellsAt(out, 2), port.CellsAt(out, 3)))
+
+		// AND THE AVERAGE IS ROUNDED, not truncated: two stops a single
+		// level apart average to the upper one, by SPEC §7's rule.
+		port.CellsDrop(in, 0)
+		for _, v := range []int32{0, 0, 2, 4, 255} {
+			port.CellsPush(in, v)
+		}
+		for _, v := range []int32{6400, 1, 3, 5, 255} {
+			port.CellsPush(in, v)
+		}
+		gradient.GdAverage(out, in)
+		ok(port.CellsAt(out, 0) == 1 && port.CellsAt(out, 1) == 3 &&
+			port.CellsAt(out, 2) == 5,
+			fmt.Sprintf("a half-level average came out %d %d %d and not"+
+				" 1 3 5", port.CellsAt(out, 0), port.CellsAt(out, 1),
+				port.CellsAt(out, 2)))
+
+		ok(same == 0, fmt.Sprintf("the average of one colour was not that"+
+			" colour %d times", same))
+		ok(inside == 0, fmt.Sprintf("an average left the colours it was"+
+			" averaging %d times", inside))
+	}
+
+	// §3.3: `the color-stops are repeated infinitely in BOTH directions`,
+	// so a position before the first stop is in the previous copy and not
+	// in a mirror of the next one.
+	{
+		off, phase := 0, 0
+		for period := int32(64); period <= 20000; period += 971 {
+			for first := int32(-9000); first <= 9000; first += 1601 {
+				for at := first - 3*period; at <= first+3*period; at += period/7 + 1 {
+					w := gradient.GdWrap(at, first, period)
+					if w < first || w >= first+period {
+						off++
+					}
+					// And the wrap is the same in every copy.
+					if gradient.GdWrap(at+period, first, period) != w ||
+						gradient.GdWrap(at-period, first, period) != w {
+						phase++
+					}
+				}
+			}
+		}
+		// AND A PERIOD OF NOTHING IS NOT A DIVISION BY NOTHING: there is
+		// one copy, it starts at the first stop, and every point is in
+		// it. The caller reaches for `gd-average` instead, but this is
+		// the answer that keeps it from dividing.
+		still := 0
+		for at := int32(-9000); at <= 9000; at += 373 {
+			if gradient.GdWrap(at, 1600, 0) != 1600 ||
+				gradient.GdWrap(at, -800, -64) != -800 {
+				still++
+			}
+		}
+		ok(still == 0, fmt.Sprintf("a period of nothing did not stand"+
+			" still %d times", still))
+
+		ok(off == 0, fmt.Sprintf("a wrapped position left its period %d"+
+			" times", off))
+		ok(phase == 0, fmt.Sprintf("two copies wrapped differently %d"+
+			" times", phase))
+	}
+
 	// §3.2's four keywords, as the relations between them rather than as
 	// the arithmetic again.
 	{

@@ -267,6 +267,117 @@ func GdStops(out *port.Cells, in *port.Cells, span int32) int32 {
 	return 0
 }
 
+func GdPeriod(first int32, last int32) int32 {
+	// §3.3: the stops `are repeated infinitely in both directions,
+	// with their positions shifted by multiples of THE DIFFERENCE
+	// BETWEEN THE LAST specified color-stop's position AND THE
+	// FIRST`. So the period is that difference and nothing else --
+	// not the line's length, and not the distance between the
+	// outermost stops after the fixup moved them.
+	return lu.LuSub(last, first)
+}
+
+func GdWrap(at int32, first int32, period int32) int32 {
+	// A position anywhere on the line, brought back into the one
+	// period the stops actually describe.
+	//
+	// THE REMAINDER IS TAKEN TOWARDS NEGATIVE INFINITY and not
+	// towards zero, which is the whole of the difference between
+	// `repeated infinitely in BOTH directions` and repeated only
+	// forwards. A point before the first stop is in the previous
+	// copy, not in a mirror of the next one.
+	if period <= 0 {
+		return first
+	}
+	var d int32 = lu.LuSub(at, first) % period
+	if d < 0 {
+		d += period
+	}
+	return lu.LuAdd(first, d)
+}
+
+func GdAverage(out *port.Cells, in *port.Cells) int32 {
+	// §3.3's average colour, which a repeating gradient becomes
+	// when its period is nothing:
+	//
+	//   Define list as an initially-empty list of PREMULTIPLIED
+	//   RGBA colors, and total-length as the distance between
+	//   first and last color stops. For each ADJACENT PAIR of
+	//   color-stops, define weight as HALF the distance between
+	//   the two color-stops, divided by total-length. Add TWO
+	//   entries to list ... Sum the entries component-wise.
+	//
+	// So every stop is counted once for the gap on each side of
+	// it, at half the weight -- which makes the two ends count
+	// half as much as they would if the list were sampled evenly,
+	// and is the trapezium rule under another name.
+	//
+	// AND A PERIOD OF NOTHING IS NOT A DIVISION BY NOTHING: `if
+	// the distance ... is zero ... find the average color of a
+	// gradient with the same number and color of color-stops, but
+	// with the first and last color-stop AN ARBITRARY NON-ZERO
+	// DISTANCE APART, and the remaining color-stops EQUALLY SPACED
+	// between them`. Equally spaced gaps are all the same, so the
+	// arbitrary distance cancels and the weights are just one over
+	// the number of gaps -- which is what this does by counting
+	// gaps of one instead of gaps of nothing.
+	//
+	// `in` is five numbers a stop: the position, then red, green,
+	// blue and alpha, the colour NOT premultiplied. `out` gets
+	// four, premultiplied, which is what a surface holds.
+	port.CellsDrop(out, 0)
+	var n int32 = port.CellsLen(in) / 5
+	if n < 1 {
+		return 0
+	}
+	if n == 1 {
+		var a int32 = port.CellsAt(in, 4)
+		port.CellsPush(out, lu.LuScale(port.CellsAt(in, 1), a, 255))
+		port.CellsPush(out, lu.LuScale(port.CellsAt(in, 2), a, 255))
+		port.CellsPush(out, lu.LuScale(port.CellsAt(in, 3), a, 255))
+		port.CellsPush(out, a)
+		return 0
+	}
+	var span int32 = lu.LuSub(port.CellsAt(in, (n*5)-5), port.CellsAt(in, 0))
+	var r int64 = int64(0)
+	var g int64 = int64(0)
+	var b int64 = int64(0)
+	var al int64 = int64(0)
+	var total int64 = int64(0)
+	var i int32 = 0
+	for i < (n - 1) {
+		var gap int32 = 1
+		if span > 0 {
+			gap = lu.LuSub(port.CellsAt(in, (i*5)+5), port.CellsAt(in, i*5))
+		}
+		var w int64 = int64(gap)
+		total += w * int64(2)
+		var k int32 = 0
+		for k < 2 {
+			var at int32 = (i + k) * 5
+			var a int32 = port.CellsAt(in, at+4)
+			r += w * int64(lu.LuScale(port.CellsAt(in, at+1), a, 255))
+			g += w * int64(lu.LuScale(port.CellsAt(in, at+2), a, 255))
+			b += w * int64(lu.LuScale(port.CellsAt(in, at+3), a, 255))
+			al += w * int64(a)
+			k += 1
+		}
+		i += 1
+	}
+	if total <= int64(0) {
+		port.CellsPush(out, 0)
+		port.CellsPush(out, 0)
+		port.CellsPush(out, 0)
+		port.CellsPush(out, 0)
+		return 0
+	}
+	port.CellsPush(out, int32(((r*int64(2))+total)/(total*int64(2))))
+	port.CellsPush(out, int32(((g*int64(2))+total)/(total*int64(2))))
+	port.CellsPush(out, int32(((b*int64(2))+total)/(total*int64(2))))
+	port.CellsPush(out, int32(((al*int64(2))+total)/(total*int64(2))))
+	return 0
+}
+
 func Probe(out *port.Cells, in *port.Cells) int32 {
 	// Through the identity gate: a turn of gradient lines on boxes
 	// of three shapes, and a fixup whose stops are given, missing,
@@ -306,6 +417,40 @@ func Probe(out *port.Cells, in *port.Cells) int32 {
 			sz += 1
 		}
 		sh += 1
+	}
+	// And §3.3's repetition: a wrap either side of the first
+	// stop, and an average over stops that coincide and that do
+	// not.
+	var per int32 = 64
+	for per <= 20000 {
+		var at int32 = -9000
+		for at <= 9000 {
+			acc = (acc * 31) + (GdWrap(at, 1600, per) + 1)
+			acc = (acc * 31) + (GdWrap(at, -1600, per) + 1)
+			at += 1373
+		}
+		acc = (acc * 31) + (GdPeriod(1600, 1600+per) + 1)
+		per += 971
+	}
+	var g int32 = 0
+	for g < 12 {
+		port.CellsDrop(in, 0)
+		var i int32 = 0
+		for i < (2 + (g % 4)) {
+			port.CellsPush(in, (g%3)*(i*1600))
+			port.CellsPush(in, ((i+1)*(g+7))%256)
+			port.CellsPush(in, ((i+2)*(g+13))%256)
+			port.CellsPush(in, ((i+3)*(g+29))%256)
+			port.CellsPush(in, ((i+1)*(g+41))%256)
+			i += 1
+		}
+		GdAverage(out, in)
+		var c int32 = 0
+		for c < 4 {
+			acc = (acc * 31) + (port.CellsAt(out, c) + 1)
+			c += 1
+		}
+		g += 1
 	}
 	var k int32 = 0
 	for k < 32 {

@@ -1,8 +1,8 @@
 # A linear gradient's line, and the stops on it
 
 css-images-3 §3.1 and §3.4.3, vendored at `../background/css-images-3.html`.
-`bb gradient` — 22 gradient lines and 15 ending shapes against Chrome,
-**51 of 51**, twenty-eight mutations and none surviving.
+`bb gradient` — 22 gradient lines, 15 ending shapes and 7 repetitions
+against Chrome, **67 of 67**, thirty-nine mutations and none surviving.
 
 A gradient is *"specified by defining the starting point and ending point of a
 **gradient line**"*, and everything else — the colours, the interpolation, the
@@ -134,6 +134,48 @@ number. `r-circle-closest-side` is 60.9px where the ellipse is 120.4 × 60.9.
 The centre may be **outside the box** — `at -40px 250px` — so every distance is
 taken by absolute value rather than assumed positive.
 
+## §3.3's repetition, and the two things Chrome will not do
+
+> the color-stops are repeated infinitely in both directions, with their
+> positions shifted by multiples of the difference between the **last**
+> specified color-stop's position and the **first**
+
+So the period is *that difference* — not the line's length, and not the
+distance between the outermost stops after the fixup moved them. And *"in both
+directions"* is the whole of why the remainder is taken towards negative
+infinity: a point before the first stop is in the **previous copy**, not in a
+mirror of the next one.
+
+**A repeating gradient does not print as geometry.** Chrome writes it as a
+function-based shading whose function is a PostScript program — the tiling
+lives inside `dup truncate sub`, and the period is buried in the shading's
+matrix and domain. So this corpus is **drawn** instead, with stops that make
+hard edges: two colours, each held across part of the period, so the boundary
+is a step a screenshot resolves exactly. 536 colour changes across seven
+gradients, every one of them where the module puts it.
+
+**And §3.3's degenerate rules are two divergences.** When the period is zero
+the specification says to *"find the average color of the gradient and render
+the gradient as a solid-color image equal to the average color"*, and works one
+out: `repeating-linear-gradient(red 0px, white 0px, blue 0px)` is *"a solid
+light-purple image (equal to rgb(75%,50%,75%))"*.
+
+* Chrome renders that one **pure blue** — the last stop.
+* And `repeating-linear-gradient(red 13px, blue 13px)` it renders as **nothing
+  at all**, letting the page show through.
+
+`gd-average` follows the specification, and the gate pins the worked example by
+name. Four mutations wanted laws the corpus could not reach: **one stop is its
+own average**, **the colours are premultiplied before they are weighed** (an
+opaque stop and a transparent one of the same colour average to that colour at
+half alpha), **the average is rounded and not truncated**, and **a period of
+nothing stands still** rather than dividing by nothing. The algorithm is the trapezium rule under another name: every stop is
+counted once for the gap on each side of it, at half the weight, which makes
+the two ends count half as much as an even sampling would. A period of nothing
+is not a division by nothing — *"the remaining color-stops equally spaced
+between them"* makes every gap the same, so the arbitrary distance cancels and
+the weights are one over the number of gaps.
+
 ## What is not here
 
 * **Conic gradients** (css-images-4), which have an angle where these have a
@@ -145,4 +187,4 @@ taken by absolute value rather than assumed positive.
 * **The colours themselves**, which are `nome.cspace`'s, and the painting,
   which is the display list's.
 
-(D403, D404.)
+(D403, D404, D405.)

@@ -26,7 +26,7 @@
 ;; through what is left -- so a backwards stop changes where its neighbours
 ;; land, and a reader who spread first would put them somewhere else.
 (ns nome.gradient
-  (:require [nome.lang :refer [I32 Cells]]
+  (:require [nome.lang :refer [I32 I64 Cells i64 i32]]
             [nome.port :refer [cells-push cells-drop cells-at cells-len
                                cells-set]]
             [nome.lu :refer [lu-scale lu-add lu-sub lu-hypot lu-min
@@ -243,6 +243,116 @@
               (set at (+ at 1)))))))
   (return 0))
 
+;; ------------------------------------------ §3.3's repeating gradients
+
+(defn ^:pub ^I32 gd-period [^I32 first ^I32 last]
+  (comment "§3.3: the stops `are repeated infinitely in both directions,")
+  (comment "with their positions shifted by multiples of THE DIFFERENCE")
+  (comment "BETWEEN THE LAST specified color-stop's position AND THE")
+  (comment "FIRST`. So the period is that difference and nothing else --")
+  (comment "not the line's length, and not the distance between the")
+  (comment "outermost stops after the fixup moved them.")
+  (return (lu-sub last first)))
+
+(defn ^:pub ^I32 gd-wrap [^I32 at ^I32 first ^I32 period]
+  (comment "A position anywhere on the line, brought back into the one")
+  (comment "period the stops actually describe.")
+  (comment "")
+  (comment "THE REMAINDER IS TAKEN TOWARDS NEGATIVE INFINITY and not")
+  (comment "towards zero, which is the whole of the difference between")
+  (comment "`repeated infinitely in BOTH directions` and repeated only")
+  (comment "forwards. A point before the first stop is in the previous")
+  (comment "copy, not in a mirror of the next one.")
+  (if (<= period 0)
+    (return first))
+  (let [^:mut ^I32 d (rem (lu-sub at first) period)]
+    (if (< d 0)
+      (set d (+ d period)))
+    (return (lu-add first d))))
+
+(defn ^:pub ^I32 gd-average [^:mut ^Cells out ^Cells in]
+  (comment "§3.3's average colour, which a repeating gradient becomes")
+  (comment "when its period is nothing:")
+  (comment "")
+  (comment "  Define list as an initially-empty list of PREMULTIPLIED")
+  (comment "  RGBA colors, and total-length as the distance between")
+  (comment "  first and last color stops. For each ADJACENT PAIR of")
+  (comment "  color-stops, define weight as HALF the distance between")
+  (comment "  the two color-stops, divided by total-length. Add TWO")
+  (comment "  entries to list ... Sum the entries component-wise.")
+  (comment "")
+  (comment "So every stop is counted once for the gap on each side of")
+  (comment "it, at half the weight -- which makes the two ends count")
+  (comment "half as much as they would if the list were sampled evenly,")
+  (comment "and is the trapezium rule under another name.")
+  (comment "")
+  (comment "AND A PERIOD OF NOTHING IS NOT A DIVISION BY NOTHING: `if")
+  (comment "the distance ... is zero ... find the average color of a")
+  (comment "gradient with the same number and color of color-stops, but")
+  (comment "with the first and last color-stop AN ARBITRARY NON-ZERO")
+  (comment "DISTANCE APART, and the remaining color-stops EQUALLY SPACED")
+  (comment "between them`. Equally spaced gaps are all the same, so the")
+  (comment "arbitrary distance cancels and the weights are just one over")
+  (comment "the number of gaps -- which is what this does by counting")
+  (comment "gaps of one instead of gaps of nothing.")
+  (comment "")
+  (comment "`in` is five numbers a stop: the position, then red, green,")
+  (comment "blue and alpha, the colour NOT premultiplied. `out` gets")
+  (comment "four, premultiplied, which is what a surface holds.")
+  (cells-drop out 0)
+  (let [^I32 n (quot (cells-len in) 5)]
+    (if (< n 1)
+      (return 0))
+    (if (== n 1)
+      (do (let [^I32 a (cells-at in 4)]
+            (cells-push out (lu-scale (cells-at in 1) a 255))
+            (cells-push out (lu-scale (cells-at in 2) a 255))
+            (cells-push out (lu-scale (cells-at in 3) a 255))
+            (cells-push out a))
+          (return 0)))
+    (let [^I32 span (lu-sub (cells-at in (- (* n 5) 5)) (cells-at in 0))
+          ^:mut ^I64 r (i64 0)
+          ^:mut ^I64 g (i64 0)
+          ^:mut ^I64 b (i64 0)
+          ^:mut ^I64 al (i64 0)
+          ^:mut ^I64 total (i64 0)]
+      (let [^:mut ^I32 i 0]
+        (while (< i (- n 1))
+          (do (let [^:mut ^I32 gap 1]
+                (if (> span 0)
+                  (set gap (lu-sub (cells-at in (+ (* i 5) 5))
+                                   (cells-at in (* i 5)))))
+                (let [^I64 w (i64 gap)]
+                  (set total (+ total (* w (i64 2))))
+                  (let [^:mut ^I32 k 0]
+                    (while (< k 2)
+                      (do (let [^I32 at (* (+ i k) 5)
+                                ^I32 a (cells-at in (+ at 4))]
+                            (set r (+ r (* w (i64 (lu-scale
+                                                   (cells-at in (+ at 1))
+                                                   a 255)))))
+                            (set g (+ g (* w (i64 (lu-scale
+                                                   (cells-at in (+ at 2))
+                                                   a 255)))))
+                            (set b (+ b (* w (i64 (lu-scale
+                                                   (cells-at in (+ at 3))
+                                                   a 255)))))
+                            (set al (+ al (* w (i64 a)))))
+                          (set k (+ k 1)))))))
+              (set i (+ i 1)))))
+      (if (<= total (i64 0))
+        (do (cells-push out 0)
+            (cells-push out 0)
+            (cells-push out 0)
+            (cells-push out 0)
+            (return 0)))
+      (cells-push out (i32 (quot (+ (* r (i64 2)) total) (* total (i64 2)))))
+      (cells-push out (i32 (quot (+ (* g (i64 2)) total) (* total (i64 2)))))
+      (cells-push out (i32 (quot (+ (* b (i64 2)) total) (* total (i64 2)))))
+      (cells-push out (i32 (quot (+ (* al (i64 2)) total)
+                                 (* total (i64 2)))))))
+  (return 0))
+
 (defn ^:pub ^I32 probe [^:mut ^Cells out ^:mut ^Cells in]
   (comment "Through the identity gate: a turn of gradient lines on boxes")
   (comment "of three shapes, and a fixup whose stops are given, missing,")
@@ -280,6 +390,37 @@
                             (set p (+ p 1)))))
                     (set sz (+ sz 1)))))
             (set sh (+ sh 1)))))
+    (comment "And §3.3's repetition: a wrap either side of the first")
+    (comment "stop, and an average over stops that coincide and that do")
+    (comment "not.")
+    (let [^:mut ^I32 per 64]
+      (while (<= per 20000)
+        (do (let [^:mut ^I32 at -9000]
+              (while (<= at 9000)
+                (do (set acc (+ (* acc 31)
+                                (+ (gd-wrap at 1600 per) 1)))
+                    (set acc (+ (* acc 31)
+                                (+ (gd-wrap at -1600 per) 1)))
+                    (set at (+ at 1373)))))
+            (set acc (+ (* acc 31) (+ (gd-period 1600 (+ 1600 per)) 1)))
+            (set per (+ per 971)))))
+    (let [^:mut ^I32 g 0]
+      (while (< g 12)
+        (do (cells-drop in 0)
+            (let [^:mut ^I32 i 0]
+              (while (< i (+ 2 (rem g 4)))
+                (do (cells-push in (* (rem g 3) (* i 1600)))
+                    (cells-push in (rem (* (+ i 1) (+ g 7)) 256))
+                    (cells-push in (rem (* (+ i 2) (+ g 13)) 256))
+                    (cells-push in (rem (* (+ i 3) (+ g 29)) 256))
+                    (cells-push in (rem (* (+ i 1) (+ g 41)) 256))
+                    (set i (+ i 1)))))
+            (gd-average out in)
+            (let [^:mut ^I32 c 0]
+              (while (< c 4)
+                (do (set acc (+ (* acc 31) (+ (cells-at out c) 1)))
+                    (set c (+ c 1)))))
+            (set g (+ g 1)))))
     (let [^:mut ^I32 k 0]
       (while (< k 32)
         (do (cells-drop in 0)
