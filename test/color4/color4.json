@@ -55,9 +55,21 @@
 ]
 },
 {
+"in": "hsl(none none none)",
+"want": [
+"hsl(none none none)"
+]
+},
+{
 "in": "hsl(0 0% 0%)",
 "want": [
 "rgb(0, 0, 0)"
+]
+},
+{
+"in": "hsl(none none none / none)",
+"want": [
+"hsl(none none none / none)"
 ]
 },
 {
@@ -67,9 +79,21 @@
 ]
 },
 {
+"in": "hsla(none none none)",
+"want": [
+"hsl(none none none)"
+]
+},
+{
 "in": "hsla(0 0% 0%)",
 "want": [
 "rgb(0, 0, 0)"
+]
+},
+{
+"in": "hsla(none none none / none)",
+"want": [
+"hsl(none none none / none)"
 ]
 },
 {
@@ -79,9 +103,21 @@
 ]
 },
 {
+"in": "hsl(120 none none)",
+"want": [
+"hsl(120 none none)"
+]
+},
+{
 "in": "hsl(120 0% 0%)",
 "want": [
 "rgb(0, 0, 0)"
+]
+},
+{
+"in": "hsl(120 80% none)",
+"want": [
+"hsl(120 80% none)"
 ]
 },
 {
@@ -91,9 +127,21 @@
 ]
 },
 {
+"in": "hsl(120 none 50%)",
+"want": [
+"hsl(120 none 50%)"
+]
+},
+{
 "in": "hsl(120 0% 50%)",
 "want": [
 "rgb(128, 128, 128)"
+]
+},
+{
+"in": "hsl(120 100% 50% / none)",
+"want": [
+"hsl(120 100% 50% / none)"
 ]
 },
 {
@@ -106,6 +154,12 @@
 "in": "hsl(120 100% 50% / 0%)",
 "want": [
 "rgba(0, 255, 0, 0)"
+]
+},
+{
+"in": "hsl(none 100% 50%)",
+"want": [
+"hsl(none 100% 50%)"
 ]
 },
 {
@@ -22519,9 +22573,21 @@
 ]
 },
 {
+"in": "hwb(none none none)",
+"want": [
+"hwb(none none none)"
+]
+},
+{
 "in": "hwb(0 0% 0%)",
 "want": [
 "rgb(255, 0, 0)"
+]
+},
+{
+"in": "hwb(none none none / none)",
+"want": [
+"hwb(none none none / none)"
 ]
 },
 {
@@ -22531,15 +22597,33 @@
 ]
 },
 {
+"in": "hwb(120 none none)",
+"want": [
+"hwb(120 none none)"
+]
+},
+{
 "in": "hwb(120 0% 0%)",
 "want": [
 "rgb(0, 255, 0)"
 ]
 },
 {
+"in": "hwb(120 80% none)",
+"want": [
+"hwb(120 80% none)"
+]
+},
+{
 "in": "hwb(120 80% 0%)",
 "want": [
 "rgb(204, 255, 204)"
+]
+},
+{
+"in": "hwb(120 none 50%)",
+"want": [
+"hwb(120 none 50%)"
 ]
 },
 {
@@ -22561,6 +22645,12 @@
 ]
 },
 {
+"in": "hwb(120 30% 50% / none)",
+"want": [
+"hwb(120 30% 50% / none)"
+]
+},
+{
 "in": "hwb(120 30% 50% / 0)",
 "want": [
 "rgba(77, 128, 77, 0)"
@@ -22570,6 +22660,12 @@
 "in": "hwb(120 30% 50% / 0%)",
 "want": [
 "rgba(77, 128, 77, 0)"
+]
+},
+{
+"in": "hwb(none 100% 50% / none)",
+"want": [
+"hwb(none 100% 50% / none)"
 ]
 },
 {
@@ -24643,6 +24739,102 @@
 ]
 },
 {
+"in": "rgb(none none none)",
+"want": [
+"color(srgb none none none)"
+]
+},
+{
+"in": "rgb(none none none / none)",
+"want": [
+"color(srgb none none none / none)"
+]
+},
+{
+"in": "rgb(128 none none)",
+"want": [
+"color(srgb 0.50196078 none none)"
+]
+},
+{
+"in": "rgb(128 none none / none)",
+"want": [
+"color(srgb 0.50196078 none none / none)"
+]
+},
+{
+"in": "rgb(none none none / .5)",
+"want": [
+"color(srgb none none none / 0.5)"
+]
+},
+{
+"in": "rgb(20% none none)",
+"want": [
+"color(srgb 0.2 none none)"
+]
+},
+{
+"in": "rgb(20% none none / none)",
+"want": [
+"color(srgb 0.2 none none / none)"
+]
+},
+{
+"in": "rgb(none none none / 50%)",
+"want": [
+"color(srgb none none none / 0.5)"
+]
+},
+{
+"in": "rgba(none none none)",
+"want": [
+"color(srgb none none none)"
+]
+},
+{
+"in": "rgba(none none none / none)",
+"want": [
+"color(srgb none none none / none)"
+]
+},
+{
+"in": "rgba(128 none none)",
+"want": [
+"color(srgb 0.50196078 none none)"
+]
+},
+{
+"in": "rgba(128 none none / none)",
+"want": [
+"color(srgb 0.50196078 none none / none)"
+]
+},
+{
+"in": "rgba(none none none / .5)",
+"want": [
+"color(srgb none none none / 0.5)"
+]
+},
+{
+"in": "rgba(20% none none)",
+"want": [
+"color(srgb 0.2 none none)"
+]
+},
+{
+"in": "rgba(20% none none / none)",
+"want": [
+"color(srgb 0.2 none none / none)"
+]
+},
+{
+"in": "rgba(none none none / 50%)",
+"want": [
+"color(srgb none none none / 0.5)"
+]
+},
+{
 "in": "rgb(2.5, 3.4, 4.6)",
 "want": [
 "rgb(3, 3, 5)",
@@ -25185,200 +25377,6 @@
 }
 ],
 "deferred": {
-"`none`, the missing component -- its own stage": [
-{
-"in": "hsl(none none none)",
-"want": [
-"hsl(none none none)"
-]
-},
-{
-"in": "hsl(none none none / none)",
-"want": [
-"hsl(none none none / none)"
-]
-},
-{
-"in": "hsla(none none none)",
-"want": [
-"hsl(none none none)"
-]
-},
-{
-"in": "hsla(none none none / none)",
-"want": [
-"hsl(none none none / none)"
-]
-},
-{
-"in": "hsl(120 none none)",
-"want": [
-"hsl(120 none none)"
-]
-},
-{
-"in": "hsl(120 80% none)",
-"want": [
-"hsl(120 80% none)"
-]
-},
-{
-"in": "hsl(120 none 50%)",
-"want": [
-"hsl(120 none 50%)"
-]
-},
-{
-"in": "hsl(120 100% 50% / none)",
-"want": [
-"hsl(120 100% 50% / none)"
-]
-},
-{
-"in": "hsl(none 100% 50%)",
-"want": [
-"hsl(none 100% 50%)"
-]
-},
-{
-"in": "hwb(none none none)",
-"want": [
-"hwb(none none none)"
-]
-},
-{
-"in": "hwb(none none none / none)",
-"want": [
-"hwb(none none none / none)"
-]
-},
-{
-"in": "hwb(120 none none)",
-"want": [
-"hwb(120 none none)"
-]
-},
-{
-"in": "hwb(120 80% none)",
-"want": [
-"hwb(120 80% none)"
-]
-},
-{
-"in": "hwb(120 none 50%)",
-"want": [
-"hwb(120 none 50%)"
-]
-},
-{
-"in": "hwb(120 30% 50% / none)",
-"want": [
-"hwb(120 30% 50% / none)"
-]
-},
-{
-"in": "hwb(none 100% 50% / none)",
-"want": [
-"hwb(none 100% 50% / none)"
-]
-},
-{
-"in": "rgb(none none none)",
-"want": [
-"color(srgb none none none)"
-]
-},
-{
-"in": "rgb(none none none / none)",
-"want": [
-"color(srgb none none none / none)"
-]
-},
-{
-"in": "rgb(128 none none)",
-"want": [
-"color(srgb 0.50196078 none none)"
-]
-},
-{
-"in": "rgb(128 none none / none)",
-"want": [
-"color(srgb 0.50196078 none none / none)"
-]
-},
-{
-"in": "rgb(none none none / .5)",
-"want": [
-"color(srgb none none none / 0.5)"
-]
-},
-{
-"in": "rgb(20% none none)",
-"want": [
-"color(srgb 0.2 none none)"
-]
-},
-{
-"in": "rgb(20% none none / none)",
-"want": [
-"color(srgb 0.2 none none / none)"
-]
-},
-{
-"in": "rgb(none none none / 50%)",
-"want": [
-"color(srgb none none none / 0.5)"
-]
-},
-{
-"in": "rgba(none none none)",
-"want": [
-"color(srgb none none none)"
-]
-},
-{
-"in": "rgba(none none none / none)",
-"want": [
-"color(srgb none none none / none)"
-]
-},
-{
-"in": "rgba(128 none none)",
-"want": [
-"color(srgb 0.50196078 none none)"
-]
-},
-{
-"in": "rgba(128 none none / none)",
-"want": [
-"color(srgb 0.50196078 none none / none)"
-]
-},
-{
-"in": "rgba(none none none / .5)",
-"want": [
-"color(srgb none none none / 0.5)"
-]
-},
-{
-"in": "rgba(20% none none)",
-"want": [
-"color(srgb 0.2 none none)"
-]
-},
-{
-"in": "rgba(20% none none / none)",
-"want": [
-"color(srgb 0.2 none none / none)"
-]
-},
-{
-"in": "rgba(none none none / 50%)",
-"want": [
-"color(srgb none none none / 0.5)"
-]
-}
-],
 "a container unit, which needs P2.19": [
 {
 "in": "hsla(calc(50deg + (sign(2cqw - 10px) * 10deg)), 100%, 37.5%, 51%)",

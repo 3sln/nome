@@ -52,12 +52,107 @@ func answer(src string) string {
 		g := port.CellsAt(out, 1)
 		bl := port.CellsAt(out, 2)
 		a := port.CellsAt(out, 3)
+		// A COLOUR WITH A MISSING COMPONENT COMES BACK LONGER, which is
+		// how the two are told apart: `push-rgba` answers four cells and
+		// `push-missing` answers nine. There is no flag to read and no
+		// way for one to be mistaken for the other.
+		if port.CellsLen(out) == cssvalues.CmCells() {
+			return missing(out)
+		}
 		if a == cssvalues.AlphaOne() {
 			return fmt.Sprintf("rgb(%d, %d, %d)", r, g, bl)
 		}
 		return fmt.Sprintf("rgba(%d, %d, %d, %s)", r, g, bl, alpha(a))
 	}
 	return ""
+}
+
+// missing spells a colour that has one. Color 4 gives the two halves
+// different forms, because a LEGACY colour cannot say `none` at all:
+//
+//	rgb(128 none none)  ->  color(srgb 0.50196078 none none)
+//	hsl(120 80% none)   ->  hsl(120 80% none)
+//
+// sRGB is written from the bytes themselves -- 0.50196078 is 128/255, and
+// `rgb(20% none none)` gives 0.2, which is 51/255 exactly -- so nothing has
+// to be kept for it. hsl and hwb are written from their own components,
+// which is why those two spaces carry them out of the parser.
+func missing(out *port.Cells) string {
+	mask := port.CellsAt(out, 4)
+	space := port.CellsAt(out, 5)
+	c0 := port.CellsAt(out, 6)
+	c1 := port.CellsAt(out, 7)
+	c2 := port.CellsAt(out, 8)
+	gone := func(bit int32) bool { return mask&bit != 0 }
+
+	tail := ""
+	if gone(cssvalues.CmAlpha()) {
+		tail = " / none"
+	} else if port.CellsAt(out, 3) != cssvalues.AlphaOne() {
+		tail = " / " + alpha(port.CellsAt(out, 3))
+	}
+
+	switch space {
+	case cssvalues.CmHsl(), cssvalues.CmHwb():
+		name, u1, u2 := "hsl", "%", "%"
+		if space == cssvalues.CmHwb() {
+			name = "hwb"
+		}
+		return fmt.Sprintf("%s(%s %s %s%s)", name,
+			polar(gone(cssvalues.CmFirst()), c0, ""),
+			polar(gone(cssvalues.CmSecond()), c1, u1),
+			polar(gone(cssvalues.CmThird()), c2, u2), tail)
+	}
+	return fmt.Sprintf("color(srgb %s %s %s%s)",
+		srgb(gone(cssvalues.CmFirst()), port.CellsAt(out, 0)),
+		srgb(gone(cssvalues.CmSecond()), port.CellsAt(out, 1)),
+		srgb(gone(cssvalues.CmThird()), port.CellsAt(out, 2)), tail)
+}
+
+// srgb spells one sRGB component as a fraction: the byte over 255, to eight
+// decimals, with trailing zeros dropped. 128 is 0.50196078 and 51 is 0.2.
+func srgb(gone bool, v int32) string {
+	if gone {
+		return "none"
+	}
+	// EIGHT DECIMALS EXACTLY, computed by long division rather than a
+	// float: the value wanted is n/255 and every digit of it is an
+	// integer operation.
+	whole := v / 255
+	rem := int64(v % 255)
+	digits := ""
+	for i := 0; i < 8; i++ {
+		rem *= 10
+		digits += fmt.Sprintf("%d", rem/255)
+		rem %= 255
+	}
+	digits = strings.TrimRight(digits, "0")
+	if digits == "" {
+		return fmt.Sprintf("%d", whole)
+	}
+	return fmt.Sprintf("%d.%s", whole, digits)
+}
+
+// polar spells an hsl or hwb component, which the corpus writes in the units
+// it was given: a hue bare, the other two with a per cent.
+func polar(gone bool, v int32, unit string) string {
+	if gone {
+		return "none"
+	}
+	return trimNum(v) + unit
+}
+
+// trimNum spells a value at `one` as the corpus does: shortest decimal, no
+// trailing zeros.
+func trimNum(v int32) string {
+	neg := ""
+	if v < 0 {
+		neg, v = "-", -v
+	}
+	s := fmt.Sprintf("%d.%06d", v/cssvalues.One(), v%cssvalues.One())
+	s = strings.TrimRight(s, "0")
+	s = strings.TrimSuffix(s, ".")
+	return neg + s
 }
 
 // alpha spells a fixed-point alpha the way the corpus spells it: shortest
@@ -128,6 +223,35 @@ func main() {
 	pass, fail, excluded := 0, 0, 0
 	buckets := map[string]int{}
 	shown := 0
+	// WHAT THE CORPUS CANNOT HOLD. WPT's computed-value tests carry only
+	// values that ARE colours, so nothing in them can show that the legacy
+	// comma syntax refuses `none` -- Color 4 gives that form Color 3's
+	// grammar, where a component is a number or a percentage and nothing
+	// else. A mutation accepting `none` after a comma passed every one of
+	// 5239 rows, which is how this list came to be written.
+	//
+	// An empty expectation means `not a colour`, which is what `score`
+	// already takes for every other refusal.
+	refusals := []string{
+		"rgb(none, 0, 0)",
+		"rgb(0, none, 0)",
+		"rgb(0, 0, none)",
+		"rgba(0, 0, 0, none)",
+		"rgb(0, 0, 0, none)",
+		"hsl(120, none, 50%)",
+		"hsl(120, 100%, none)",
+		"hsla(120, 100%, 50%, none)",
+		"hsl(none, 100%, 50%)",
+		// ALL THREE MISSING AT ONCE is its own case, and a surviving
+		// mutation is what said so: `rgb(none, 0, 0)` is refused by the
+		// rule that the legacy form's kinds must AGREE, whether or not
+		// `none` is tested for -- but `rgb(none, none, none)` agrees with
+		// itself, so only the `none` test refuses it.
+		"rgb(none, none, none)",
+		"rgba(none, none, none, none)",
+		"hsl(none, none, none)",
+		"hwb(none, none, none)",
+	}
 	score := func(in string, want ...string) {
 		if filter != "" && !strings.Contains(in, filter) {
 			return
@@ -189,6 +313,10 @@ func main() {
 				}
 			}
 		}
+	}
+	// And the refusals the corpus has no place for.
+	for _, in := range refusals {
+		score(in, "")
 	}
 	total := pass + fail
 	fmt.Printf("  colour: %d of %d (%.1f%%)\n", pass, total,

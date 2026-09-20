@@ -2658,10 +2658,67 @@ func HexColor(out *port.Cells, b []byte, at int32, span int32) int32 {
 }
 
 func pushRgba(out *port.Cells, r int32, g int32, bl int32, a int32) int32 {
+	// FOUR CELLS, which is every colour that has all its
+	// components. `push-missing` is the same answer with five more
+	// for the ones that do not, and it is a SEPARATE function so
+	// that a caller which cannot produce a missing component -- a
+	// hex triple, a named colour -- says so by which one it calls.
 	port.CellsPush(out, r)
 	port.CellsPush(out, g)
 	port.CellsPush(out, bl)
 	port.CellsPush(out, a)
+	return CkRgba()
+}
+
+func CmRgb() int32 {
+	return 0
+}
+
+func CmHsl() int32 {
+	return 1
+}
+
+func CmHwb() int32 {
+	return 2
+}
+
+func CmFirst() int32 {
+	return 1
+}
+
+func CmSecond() int32 {
+	return 2
+}
+
+func CmThird() int32 {
+	return 4
+}
+
+func CmAlpha() int32 {
+	return 8
+}
+
+func CmCells() int32 {
+	return 9
+}
+
+func pushMissing(out *port.Cells, r int32, g int32, bl int32, a int32, mask int32, space int32, c0 int32, c1 int32, c2 int32) int32 {
+	// A colour with at least one component missing: the four an
+	// ordinary answer has, and then the mask, the space and the
+	// three components that space is written from.
+	//
+	// THE MASK IS NEVER ZERO HERE. A caller with nothing missing
+	// calls `push-rgba`, so a reader can tell the two apart by the
+	// length of the answer and needs no flag to ask about.
+	port.CellsPush(out, r)
+	port.CellsPush(out, g)
+	port.CellsPush(out, bl)
+	port.CellsPush(out, a)
+	port.CellsPush(out, mask)
+	port.CellsPush(out, space)
+	port.CellsPush(out, c0)
+	port.CellsPush(out, c1)
+	port.CellsPush(out, c2)
 	return CkRgba()
 }
 
@@ -2779,6 +2836,95 @@ func chanValue(mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *po
 	return NumberValue(b, at, span)
 }
 
+func alphaOrZero(alpha int32) int32 {
+	// An alpha for the answer's fourth cell: nothing when it is
+	// missing, and itself otherwise.
+	//
+	// NOT THROUGH `to-chan`, which converts an rgb CHANNEL -- an
+	// alpha is already at `alpha-one` and running it through the
+	// channel conversion turned an absent alpha into a `/ 0`.
+	if alpha == -2 {
+		return 0
+	}
+	return alpha
+}
+
+func asPercent(v int32) int32 {
+	// A saturation or whiteness back in the units it was written
+	// in. The conversion wants a fraction of one and divides by a
+	// hundred to get it; a colour that will be SERIALISED from its
+	// own components wants the hundred back, because Color 4 keeps
+	// the per cent: `hsl(120 80% none)` computes to itself and not
+	// to `hsl(120 0.8% none)`.
+	return v * 100
+}
+
+func toPolar(v int32, kind int32) int32 {
+	// A saturation, lightness, whiteness or blackness for the
+	// CONVERSION: nothing when it is missing, which is Color 4's
+	// rule, and the value itself otherwise.
+	if kind == -2 {
+		return 0
+	}
+	return v
+}
+
+func hueOrZero(mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *port.Cells, b []byte, toks *port.Cells, j int32, n int32) int32 {
+	// A hue in degrees, or NOTHING when it is `none` -- which is
+	// the conversion rule again, and which keeps `hue-degrees`
+	// answering only about angles.
+	if chanIsNone(b, toks, j) == 1 {
+		return 0
+	}
+	return HueDegrees(mprog, mops, mstack, mctx, b, toks, j, n)
+}
+
+func hueSlot(b []byte, toks *port.Cells, j int32) int32 {
+	// -2 when a hue is `none`, 0 otherwise. A hue has no kinds to
+	// tell apart -- an angle or a number, both already handled by
+	// `hue-degrees` -- so this answers only the one question the
+	// rest of the colour needs.
+	if chanIsNone(b, toks, j) == 1 {
+		return -2
+	}
+	return 0
+}
+
+func toChan(v int32, kind int32) int32 {
+	// A MISSING COMPONENT CONVERTS AS ZERO, which Color 4 says and
+	// which is what lets r, g and b still be computed for a colour
+	// that will not be serialised from them.
+	if kind == -2 {
+		return 0
+	}
+	if kind == 1 {
+		return ChannelFromPercent(v)
+	}
+	return ChannelFromNumber(v)
+}
+
+func chanSlot(mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *port.Cells, b []byte, toks *port.Cells, j int32, n int32) int32 {
+	// What a component is: -2 for `none`, 1 for a percentage, 0 for
+	// a number, -1 for none of those.
+	//
+	// WHETHER `none` IS ALLOWED IS NOT ASKED HERE, because it
+	// depends on the separators and the first component is read
+	// before they are known. The caller refuses it once it knows
+	// the syntax is the legacy one, in the same place it refuses a
+	// mixture of kinds.
+	if chanIsNone(b, toks, j) == 1 {
+		return -2
+	}
+	return chanKind(mprog, mops, mstack, mctx, b, toks, j, n)
+}
+
+func missingBit(kind int32, bit int32) int32 {
+	if kind == -2 {
+		return bit
+	}
+	return 0
+}
+
 func RgbFunction(out *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *port.Cells, b []byte, toks *port.Cells, i int32, n int32, legacy int32) int32 {
 	// `rgb(…)` and `rgba(…)`, in both syntaxes. Answers the kind.
 	//
@@ -2795,8 +2941,15 @@ func RgbFunction(out *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *p
 	if a1 >= n {
 		return CkNone()
 	}
-	var k1 int32 = chanKind(mprog, mops, mstack, mctx, b, toks, a1, n)
-	if k1 < 0 {
+	var k1 int32 = chanSlot(mprog, mops, mstack, mctx, b, toks, a1, n)
+	// THE FIRST CHANNEL IS READ THE SAME WAY AS THE OTHER TWO.
+	// It was read with `chan-kind` here, which has no answer for
+	// `none` and so refused `rgb(none 0 0)` outright -- and the
+	// corpus could not say so, because it has no row whose red is
+	// the missing one. A MUTATION FOUND IT: deleting the legacy
+	// form's `none` test changed nothing, because the kinds have
+	// to agree and a `-2` never reached `k1` to agree with.
+	if k1 == -1 {
 		return CkNone()
 	}
 	var c1 int32 = chanValue(mprog, mops, mstack, mctx, b, toks, a1, n)
@@ -2806,8 +2959,8 @@ func RgbFunction(out *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *p
 	if a2 < 0 {
 		return CkNone()
 	}
-	var k2 int32 = chanKind(mprog, mops, mstack, mctx, b, toks, a2, n)
-	if k2 < 0 {
+	var k2 int32 = chanSlot(mprog, mops, mstack, mctx, b, toks, a2, n)
+	if k2 == -1 {
 		return CkNone()
 	}
 	var c2 int32 = chanValue(mprog, mops, mstack, mctx, b, toks, a2, n)
@@ -2817,11 +2970,20 @@ func RgbFunction(out *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *p
 	if a3 < 0 {
 		return CkNone()
 	}
-	var k3 int32 = chanKind(mprog, mops, mstack, mctx, b, toks, a3, n)
-	if k3 < 0 {
+	var k3 int32 = chanSlot(mprog, mops, mstack, mctx, b, toks, a3, n)
+	if k3 == -1 {
 		return CkNone()
 	}
 	if sep1 >= 0 {
+		if k1 == -2 {
+			return CkNone()
+		}
+		if k2 == -2 {
+			return CkNone()
+		}
+		if k3 == -2 {
+			return CkNone()
+		}
 		if k2 != k1 {
 			return CkNone()
 		}
@@ -2835,17 +2997,23 @@ func RgbFunction(out *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *p
 	var c3 int32 = chanValue(mprog, mops, mstack, mctx, b, toks, a3, n)
 	var e3 int32 = compEnd(toks, a3, n)
 	var alpha int32 = tailAlpha(mprog, mops, mstack, mctx, b, toks, e3, n, sep1)
-	if alpha < 0 {
+	if alpha == -1 {
 		return CkNone()
 	}
-	return pushRgba(out, toChan(c1, k1), toChan(c2, k2), toChan(c3, k3), alpha)
-}
-
-func toChan(v int32, kind int32) int32 {
-	if kind == 1 {
-		return ChannelFromPercent(v)
+	if alpha == -2 {
+		if sep1 >= 0 {
+			return CkNone()
+		}
 	}
-	return ChannelFromNumber(v)
+	var mask int32 = (missingBit(k1, CmFirst()) + missingBit(k2, CmSecond())) + (missingBit(k3, CmThird()) + missingBit(alpha, CmAlpha()))
+	if mask == 0 {
+		return pushRgba(out, toChan(c1, k1), toChan(c2, k2), toChan(c3, k3), alpha)
+	}
+	// sRGB is written from the bytes themselves --
+	// `color(srgb 0.50196078 ...)` is 128/255 -- so
+	// the three components a space is written from
+	// are not needed here and are left at nothing.
+	return pushMissing(out, toChan(c1, k1), toChan(c2, k2), toChan(c3, k3), alphaOrZero(alpha), mask, CmRgb(), 0, 0, 0)
 }
 
 func bothOrNeither(a int32, c int32) int32 {
@@ -2906,9 +3074,23 @@ func tailAlpha(mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *po
 }
 
 func alphaAt(mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *port.Cells, b []byte, toks *port.Cells, i int32, n int32) int32 {
+	// -2 FOR `none`, which is a value and not a refusal: Color 4
+	// lets the alpha be missing like any other component. -1 stays
+	// the refusal, and a caller tells them apart rather than
+	// testing for a negative.
 	var j int32 = noSpace(toks, i, n)
 	if j >= n {
 		return -1
+	}
+	// `stop` and not a second `end`: C# refuses a local that
+	// shadows one in an enclosing scope, and the branch below
+	// has an `end` of its own. Rust, Go and Java all take it.
+	if chanIsNone(b, toks, j) == 1 {
+		var stop int32 = compEnd(toks, j, n)
+		if noSpace(toks, stop, n) != n {
+			return -1
+		}
+		return -2
 	}
 	var kind int32 = chanKind(mprog, mops, mstack, mctx, b, toks, j, n)
 	if kind < 0 {
@@ -3101,6 +3283,52 @@ func fnNameIsIdent(b []byte, toks *port.Cells, i int32) int32 {
 	return 1
 }
 
+func noneByte(k int32) int32 {
+	if k == 0 {
+		return 110
+	}
+	if k == 1 {
+		return 111
+	}
+	if k == 2 {
+		return 110
+	}
+	return 101
+}
+
+func chanIsNone(b []byte, toks *port.Cells, j int32) int32 {
+	// Whether the component at `j` is the keyword `none`, which
+	// Color 4 uses for `this channel was not given`.
+	//
+	// COMPARED THROUGH THE SAME DOOR AS `currentcolor`, code point
+	// by code point with `name-cp` and `fold`, because an ident may
+	// carry escapes: a backslash, the hex for an `n`, and a space
+	// spells the same keyword, and a byte comparison would miss
+	// it. Four code points rather than twelve, and the
+	// same shape so that a reader who has read one has read both.
+	if port.CellsAt(toks, j) != csstokens.CtIdent() {
+		return 0
+	}
+	var at int32 = port.CellsAt(toks, j+1)
+	var end int32 = at + port.CellsAt(toks, j+2)
+	var p int32 = at
+	var k int32 = 0
+	for p < end {
+		if k >= 4 {
+			return 0
+		}
+		if fold(csstokens.NameCp(b, p, end)) != noneByte(k) {
+			return 0
+		}
+		p = csstokens.NameNext(b, p, end)
+		k += 1
+	}
+	if k != 4 {
+		return 0
+	}
+	return 1
+}
+
 func currentByte(k int32) int32 {
 	if k == 0 {
 		return 99
@@ -3278,6 +3506,11 @@ func polarKind(kind int32, sep int32) int32 {
 	// test that names what it accepts costs one comparison and
 	// does not have to be revisited when something else grows a
 	// third kind.
+	//
+	// AND `none` RIDES THE SAME CONDITION. Color 4 puts it in the
+	// modern grammar beside the bare number -- `<percentage> |
+	// <number> | none` -- and not in the legacy one, so one test on
+	// the separator answers for both.
 	if kind == 1 {
 		return 1
 	}
@@ -3285,6 +3518,9 @@ func polarKind(kind int32, sep int32) int32 {
 		return 0
 	}
 	if kind == 0 {
+		return 1
+	}
+	if kind == -2 {
 		return 1
 	}
 	return 0
@@ -3315,7 +3551,8 @@ func HslFunction(out *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *p
 	if a1 >= n {
 		return CkNone()
 	}
-	var hue int32 = HueDegrees(mprog, mops, mstack, mctx, b, toks, a1, n)
+	var k1 int32 = hueSlot(b, toks, a1)
+	var hue int32 = hueOrZero(mprog, mops, mstack, mctx, b, toks, a1, n)
 	if hue < 0 {
 		return CkNone()
 	}
@@ -3325,9 +3562,10 @@ func HslFunction(out *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *p
 	if a2 < 0 {
 		return CkNone()
 	}
-	if polarKind(chanKind(mprog, mops, mstack, mctx, b, toks, a2, n), sep1) != 1 {
+	if polarKind(chanSlot(mprog, mops, mstack, mctx, b, toks, a2, n), sep1) != 1 {
 		return CkNone()
 	}
+	var k2 int32 = chanSlot(mprog, mops, mstack, mctx, b, toks, a2, n)
 	var sat int32 = clampOne(lu.RoundDiv(chanValue(mprog, mops, mstack, mctx, b, toks, a2, n), 100))
 	var e2 int32 = compEnd(toks, a2, n)
 	var sep2 int32 = commaAt(toks, e2, n)
@@ -3335,21 +3573,49 @@ func HslFunction(out *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *p
 	if a3 < 0 {
 		return CkNone()
 	}
-	if polarKind(chanKind(mprog, mops, mstack, mctx, b, toks, a3, n), sep1) != 1 {
+	if polarKind(chanSlot(mprog, mops, mstack, mctx, b, toks, a3, n), sep1) != 1 {
 		return CkNone()
 	}
 	if bothOrNeither(sep1, sep2) != 1 {
 		return CkNone()
 	}
+	// AND THE HUE IS ASKED THE SAME QUESTION AS THE OTHER
+	// TWO. `polar-kind` guards the saturation and the
+	// lightness against a `none` after a comma; the hue is
+	// read before the separators are known and so has to be
+	// checked here, once they are. `hsl(none, 100%, 50%)`
+	// was accepted until it was.
+	if sep1 >= 0 {
+		if k1 == -2 {
+			return CkNone()
+		}
+	}
+	var k3 int32 = chanSlot(mprog, mops, mstack, mctx, b, toks, a3, n)
 	var light int32 = clampOne(lu.RoundDiv(chanValue(mprog, mops, mstack, mctx, b, toks, a3, n), 100))
 	var e3 int32 = compEnd(toks, a3, n)
 	var alpha int32 = tailAlpha(mprog, mops, mstack, mctx, b, toks, e3, n, sep1)
-	if alpha < 0 {
+	if alpha == -1 {
 		return CkNone()
 	}
-	var m2 int32 = hslM2(light, sat)
-	var m1 int32 = (2 * light) - m2
-	return pushRgba(out, hslChan(m1, m2, hue+120000000), hslChan(m1, m2, hue), hslChan(m1, m2, hue-120000000), alpha)
+	if alpha == -2 {
+		if sep1 >= 0 {
+			return CkNone()
+		}
+	}
+	// A MISSING COMPONENT IS ZERO FOR THE CONVERSION and
+	// the original is kept beside it: `hsl(120 80% none)`
+	// serialises as itself, so the hue and the saturation
+	// have to survive the trip through r, g and b that
+	// every other colour makes.
+	var s0 int32 = toPolar(sat, k2)
+	var l0 int32 = toPolar(light, k3)
+	var m2 int32 = hslM2(l0, s0)
+	var m1 int32 = (2 * l0) - m2
+	var mask int32 = (missingBit(k1, CmFirst()) + missingBit(k2, CmSecond())) + (missingBit(k3, CmThird()) + missingBit(alpha, CmAlpha()))
+	if mask == 0 {
+		return pushRgba(out, hslChan(m1, m2, hue+120000000), hslChan(m1, m2, hue), hslChan(m1, m2, hue-120000000), alpha)
+	}
+	return pushMissing(out, hslChan(m1, m2, hue+120000000), hslChan(m1, m2, hue), hslChan(m1, m2, hue-120000000), alphaOrZero(alpha), mask, CmHsl(), hue, asPercent(sat), asPercent(light))
 }
 
 func hslM2(light int32, sat int32) int32 {
@@ -3364,6 +3630,15 @@ func hslChan(m1 int32, m2 int32, h int32) int32 {
 	// A channel is a fraction of one, and `channel-from-number` wants
 	// a number of 255ths, so the scale changes here and only here.
 	return clamp255(lu.RoundDiv(hueChannel(m1, m2, h)*255, One()))
+}
+
+func hwbValue(mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *port.Cells, b []byte, toks *port.Cells, j int32, n int32, kind int32) int32 {
+	// A white or black amount when there is one, and nothing when
+	// the component is `none`.
+	if kind == -2 {
+		return 0
+	}
+	return hwbAmount(mprog, mops, mstack, mctx, b, toks, j, n)
 }
 
 func hwbAmount(mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *port.Cells, b []byte, toks *port.Cells, j int32, n int32) int32 {
@@ -3393,7 +3668,8 @@ func HwbFunction(out *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *p
 	if a1 >= n {
 		return CkNone()
 	}
-	var hue int32 = HueDegrees(mprog, mops, mstack, mctx, b, toks, a1, n)
+	var k1 int32 = hueSlot(b, toks, a1)
+	var hue int32 = hueOrZero(mprog, mops, mstack, mctx, b, toks, a1, n)
 	if hue < 0 {
 		return CkNone()
 	}
@@ -3406,7 +3682,17 @@ func HwbFunction(out *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *p
 	if a2 < 0 {
 		return CkNone()
 	}
-	var w int32 = hwbAmount(mprog, mops, mstack, mctx, b, toks, a2, n)
+	// `hwb-amount` ANSWERS -2 FOR A REFUSAL, which is the
+	// same number this file uses for a missing component
+	// everywhere else -- so the two questions are asked
+	// separately here rather than reading one sentinel two
+	// ways. `chan-slot` says which it is; `hwb-amount` is
+	// only called when there is a value to read.
+	var k2 int32 = chanSlot(mprog, mops, mstack, mctx, b, toks, a2, n)
+	if k2 == -1 {
+		return CkNone()
+	}
+	var w int32 = hwbValue(mprog, mops, mstack, mctx, b, toks, a2, n, k2)
 	if w == -2 {
 		return CkNone()
 	}
@@ -3419,14 +3705,22 @@ func HwbFunction(out *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *p
 	if a3 < 0 {
 		return CkNone()
 	}
-	var bk int32 = hwbAmount(mprog, mops, mstack, mctx, b, toks, a3, n)
+	var k3 int32 = chanSlot(mprog, mops, mstack, mctx, b, toks, a3, n)
+	if k3 == -1 {
+		return CkNone()
+	}
+	var bk int32 = hwbValue(mprog, mops, mstack, mctx, b, toks, a3, n, k3)
 	if bk == -2 {
 		return CkNone()
 	}
 	var f3 int32 = compEnd(toks, a3, n)
 	var alpha int32 = tailAlpha(mprog, mops, mstack, mctx, b, toks, f3, n, -1)
-	if alpha < 0 {
+	if alpha == -1 {
 		return CkNone()
+	}
+	var mask int32 = (missingBit(k1, CmFirst()) + missingBit(k2, CmSecond())) + (missingBit(k3, CmThird()) + missingBit(alpha, CmAlpha()))
+	if mask != 0 {
+		return pushMissing(out, hwbChan(toPolar(w, k2), toPolar(bk, k3), hue+120000000), hwbChan(toPolar(w, k2), toPolar(bk, k3), hue), hwbChan(toPolar(w, k2), toPolar(bk, k3), hue-120000000), alphaOrZero(alpha), mask, CmHwb(), hue, asPercent(w), asPercent(bk))
 	}
 	if (w + bk) >= One() {
 		var grey int32 = clamp255(lu.RoundDiv(DivOne(w, w+bk)*255, One()))

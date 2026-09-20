@@ -2473,10 +2473,58 @@ pub fn hex_color(mut out: &mut crate::port::Cells, b: &[u8], at: i32, span: i32)
     return ck_none();
 }
 pub(crate) fn push_rgba(mut out: &mut crate::port::Cells, r: i32, g: i32, bl: i32, a: i32) -> i32 {
+    // FOUR CELLS, which is every colour that has all its
+    // components. `push-missing` is the same answer with five more
+    // for the ones that do not, and it is a SEPARATE function so
+    // that a caller which cannot produce a missing component -- a
+    // hex triple, a named colour -- says so by which one it calls.
     crate::port::cells_push(out, r);
     crate::port::cells_push(out, g);
     crate::port::cells_push(out, bl);
     crate::port::cells_push(out, a);
+    return ck_rgba();
+}
+pub fn cm_rgb() -> i32 {
+    return 0;
+}
+pub fn cm_hsl() -> i32 {
+    return 1;
+}
+pub fn cm_hwb() -> i32 {
+    return 2;
+}
+pub fn cm_first() -> i32 {
+    return 1;
+}
+pub fn cm_second() -> i32 {
+    return 2;
+}
+pub fn cm_third() -> i32 {
+    return 4;
+}
+pub fn cm_alpha() -> i32 {
+    return 8;
+}
+pub fn cm_cells() -> i32 {
+    return 9;
+}
+pub(crate) fn push_missing(mut out: &mut crate::port::Cells, r: i32, g: i32, bl: i32, a: i32, mask: i32, space: i32, c0: i32, c1: i32, c2: i32) -> i32 {
+    // A colour with at least one component missing: the four an
+    // ordinary answer has, and then the mask, the space and the
+    // three components that space is written from.
+    // 
+    // THE MASK IS NEVER ZERO HERE. A caller with nothing missing
+    // calls `push-rgba`, so a reader can tell the two apart by the
+    // length of the answer and needs no flag to ask about.
+    crate::port::cells_push(out, r);
+    crate::port::cells_push(out, g);
+    crate::port::cells_push(out, bl);
+    crate::port::cells_push(out, a);
+    crate::port::cells_push(out, mask);
+    crate::port::cells_push(out, space);
+    crate::port::cells_push(out, c0);
+    crate::port::cells_push(out, c1);
+    crate::port::cells_push(out, c2);
     return ck_rgba();
 }
 pub(crate) fn comma_at(toks: &mut crate::port::Cells, i: i32, n: i32) -> i32 {
@@ -2588,6 +2636,87 @@ pub(crate) fn chan_value(mut mprog: &mut crate::port::Cells, mut mops: &mut crat
     }
     return number_value(b, at, span);
 }
+pub(crate) fn alpha_or_zero(alpha: i32) -> i32 {
+    // An alpha for the answer's fourth cell: nothing when it is
+    // missing, and itself otherwise.
+    // 
+    // NOT THROUGH `to-chan`, which converts an rgb CHANNEL -- an
+    // alpha is already at `alpha-one` and running it through the
+    // channel conversion turned an absent alpha into a `/ 0`.
+    if alpha == -2 {
+        return 0;
+    }
+    return alpha;
+}
+pub(crate) fn as_percent(v: i32) -> i32 {
+    // A saturation or whiteness back in the units it was written
+    // in. The conversion wants a fraction of one and divides by a
+    // hundred to get it; a colour that will be SERIALISED from its
+    // own components wants the hundred back, because Color 4 keeps
+    // the per cent: `hsl(120 80% none)` computes to itself and not
+    // to `hsl(120 0.8% none)`.
+    return v * 100;
+}
+pub(crate) fn to_polar(v: i32, kind: i32) -> i32 {
+    // A saturation, lightness, whiteness or blackness for the
+    // CONVERSION: nothing when it is missing, which is Color 4's
+    // rule, and the value itself otherwise.
+    if kind == -2 {
+        return 0;
+    }
+    return v;
+}
+pub(crate) fn hue_or_zero(mut mprog: &mut crate::port::Cells, mut mops: &mut crate::port::Cells, mut mstack: &mut crate::port::Cells, mctx: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, j: i32, n: i32) -> i32 {
+    // A hue in degrees, or NOTHING when it is `none` -- which is
+    // the conversion rule again, and which keeps `hue-degrees`
+    // answering only about angles.
+    if chan_is_none(b, toks, j) == 1 {
+        return 0;
+    }
+    return hue_degrees(mprog, mops, mstack, mctx, b, toks, j, n);
+}
+pub(crate) fn hue_slot(b: &[u8], toks: &mut crate::port::Cells, j: i32) -> i32 {
+    // -2 when a hue is `none`, 0 otherwise. A hue has no kinds to
+    // tell apart -- an angle or a number, both already handled by
+    // `hue-degrees` -- so this answers only the one question the
+    // rest of the colour needs.
+    if chan_is_none(b, toks, j) == 1 {
+        return -2;
+    }
+    return 0;
+}
+pub(crate) fn to_chan(v: i32, kind: i32) -> i32 {
+    // A MISSING COMPONENT CONVERTS AS ZERO, which Color 4 says and
+    // which is what lets r, g and b still be computed for a colour
+    // that will not be serialised from them.
+    if kind == -2 {
+        return 0;
+    }
+    if kind == 1 {
+        return channel_from_percent(v);
+    }
+    return channel_from_number(v);
+}
+pub(crate) fn chan_slot(mut mprog: &mut crate::port::Cells, mut mops: &mut crate::port::Cells, mut mstack: &mut crate::port::Cells, mctx: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, j: i32, n: i32) -> i32 {
+    // What a component is: -2 for `none`, 1 for a percentage, 0 for
+    // a number, -1 for none of those.
+    // 
+    // WHETHER `none` IS ALLOWED IS NOT ASKED HERE, because it
+    // depends on the separators and the first component is read
+    // before they are known. The caller refuses it once it knows
+    // the syntax is the legacy one, in the same place it refuses a
+    // mixture of kinds.
+    if chan_is_none(b, toks, j) == 1 {
+        return -2;
+    }
+    return chan_kind(mprog, mops, mstack, mctx, b, toks, j, n);
+}
+pub(crate) fn missing_bit(kind: i32, bit: i32) -> i32 {
+    if kind == -2 {
+        return bit;
+    }
+    return 0;
+}
 pub fn rgb_function(mut out: &mut crate::port::Cells, mut mprog: &mut crate::port::Cells, mut mops: &mut crate::port::Cells, mut mstack: &mut crate::port::Cells, mctx: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, i: i32, n: i32, legacy: i32) -> i32 {
     // `rgb(…)` and `rgba(…)`, in both syntaxes. Answers the kind.
     // 
@@ -2604,8 +2733,15 @@ pub fn rgb_function(mut out: &mut crate::port::Cells, mut mprog: &mut crate::por
     if a1 >= n {
         return ck_none();
     }
-    let k1: i32 = chan_kind(mprog, mops, mstack, mctx, b, toks, a1, n);
-    if k1 < 0 {
+    let k1: i32 = chan_slot(mprog, mops, mstack, mctx, b, toks, a1, n);
+    // THE FIRST CHANNEL IS READ THE SAME WAY AS THE OTHER TWO.
+    // It was read with `chan-kind` here, which has no answer for
+    // `none` and so refused `rgb(none 0 0)` outright -- and the
+    // corpus could not say so, because it has no row whose red is
+    // the missing one. A MUTATION FOUND IT: deleting the legacy
+    // form's `none` test changed nothing, because the kinds have
+    // to agree and a `-2` never reached `k1` to agree with.
+    if k1 == -1 {
         return ck_none();
     }
     let c1: i32 = chan_value(mprog, mops, mstack, mctx, b, toks, a1, n);
@@ -2615,8 +2751,8 @@ pub fn rgb_function(mut out: &mut crate::port::Cells, mut mprog: &mut crate::por
     if a2 < 0 {
         return ck_none();
     }
-    let k2: i32 = chan_kind(mprog, mops, mstack, mctx, b, toks, a2, n);
-    if k2 < 0 {
+    let k2: i32 = chan_slot(mprog, mops, mstack, mctx, b, toks, a2, n);
+    if k2 == -1 {
         return ck_none();
     }
     let c2: i32 = chan_value(mprog, mops, mstack, mctx, b, toks, a2, n);
@@ -2626,11 +2762,20 @@ pub fn rgb_function(mut out: &mut crate::port::Cells, mut mprog: &mut crate::por
     if a3 < 0 {
         return ck_none();
     }
-    let k3: i32 = chan_kind(mprog, mops, mstack, mctx, b, toks, a3, n);
-    if k3 < 0 {
+    let k3: i32 = chan_slot(mprog, mops, mstack, mctx, b, toks, a3, n);
+    if k3 == -1 {
         return ck_none();
     }
     if sep1 >= 0 {
+        if k1 == -2 {
+            return ck_none();
+        }
+        if k2 == -2 {
+            return ck_none();
+        }
+        if k3 == -2 {
+            return ck_none();
+        }
         if k2 != k1 {
             return ck_none();
         }
@@ -2644,16 +2789,23 @@ pub fn rgb_function(mut out: &mut crate::port::Cells, mut mprog: &mut crate::por
     let c3: i32 = chan_value(mprog, mops, mstack, mctx, b, toks, a3, n);
     let e3: i32 = comp_end(toks, a3, n);
     let alpha: i32 = tail_alpha(mprog, mops, mstack, mctx, b, toks, e3, n, sep1);
-    if alpha < 0 {
+    if alpha == -1 {
         return ck_none();
     }
-    return push_rgba(out, to_chan(c1, k1), to_chan(c2, k2), to_chan(c3, k3), alpha);
-}
-pub(crate) fn to_chan(v: i32, kind: i32) -> i32 {
-    if kind == 1 {
-        return channel_from_percent(v);
+    if alpha == -2 {
+        if sep1 >= 0 {
+            return ck_none();
+        }
     }
-    return channel_from_number(v);
+    let mask: i32 = (missing_bit(k1, cm_first()) + missing_bit(k2, cm_second())) + (missing_bit(k3, cm_third()) + missing_bit(alpha, cm_alpha()));
+    if mask == 0 {
+        return push_rgba(out, to_chan(c1, k1), to_chan(c2, k2), to_chan(c3, k3), alpha);
+    }
+    // sRGB is written from the bytes themselves --
+    // `color(srgb 0.50196078 ...)` is 128/255 -- so
+    // the three components a space is written from
+    // are not needed here and are left at nothing.
+    return push_missing(out, to_chan(c1, k1), to_chan(c2, k2), to_chan(c3, k3), alpha_or_zero(alpha), mask, cm_rgb(), 0, 0, 0);
 }
 pub(crate) fn both_or_neither(a: i32, c: i32) -> i32 {
     if a < 0 {
@@ -2710,9 +2862,23 @@ pub(crate) fn tail_alpha(mut mprog: &mut crate::port::Cells, mut mops: &mut crat
     return alpha_at(mprog, mops, mstack, mctx, b, toks, j + 3, n);
 }
 pub(crate) fn alpha_at(mut mprog: &mut crate::port::Cells, mut mops: &mut crate::port::Cells, mut mstack: &mut crate::port::Cells, mctx: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, i: i32, n: i32) -> i32 {
+    // -2 FOR `none`, which is a value and not a refusal: Color 4
+    // lets the alpha be missing like any other component. -1 stays
+    // the refusal, and a caller tells them apart rather than
+    // testing for a negative.
     let j: i32 = no_space(toks, i, n);
     if j >= n {
         return -1;
+    }
+    // `stop` and not a second `end`: C# refuses a local that
+    // shadows one in an enclosing scope, and the branch below
+    // has an `end` of its own. Rust, Go and Java all take it.
+    if chan_is_none(b, toks, j) == 1 {
+        let stop: i32 = comp_end(toks, j, n);
+        if no_space(toks, stop, n) != n {
+            return -1;
+        }
+        return -2;
     }
     let kind: i32 = chan_kind(mprog, mops, mstack, mctx, b, toks, j, n);
     if kind < 0 {
@@ -2899,6 +3065,50 @@ pub(crate) fn fn_name_is_ident(b: &[u8], toks: &mut crate::port::Cells, i: i32) 
     }
     return 1;
 }
+pub(crate) fn none_byte(k: i32) -> i32 {
+    if k == 0 {
+        return 110;
+    }
+    if k == 1 {
+        return 111;
+    }
+    if k == 2 {
+        return 110;
+    }
+    return 101;
+}
+pub(crate) fn chan_is_none(b: &[u8], toks: &mut crate::port::Cells, j: i32) -> i32 {
+    // Whether the component at `j` is the keyword `none`, which
+    // Color 4 uses for `this channel was not given`.
+    // 
+    // COMPARED THROUGH THE SAME DOOR AS `currentcolor`, code point
+    // by code point with `name-cp` and `fold`, because an ident may
+    // carry escapes: a backslash, the hex for an `n`, and a space
+    // spells the same keyword, and a byte comparison would miss
+    // it. Four code points rather than twelve, and the
+    // same shape so that a reader who has read one has read both.
+    if crate::port::cells_at(toks, j) != ct_ident() {
+        return 0;
+    }
+    let at: i32 = crate::port::cells_at(toks, j + 1);
+    let end: i32 = at + crate::port::cells_at(toks, j + 2);
+    let mut p: i32 = at;
+    let mut k: i32 = 0;
+    while p < end {
+        if k >= 4 {
+            return 0;
+        }
+        if fold(name_cp(b, p, end)) != none_byte(k) {
+            return 0;
+        }
+        p = name_next(b, p, end);
+        k += 1;
+    }
+    if k != 4 {
+        return 0;
+    }
+    return 1;
+}
 pub(crate) fn current_byte(k: i32) -> i32 {
     if k == 0 {
         return 99;
@@ -3069,6 +3279,11 @@ pub(crate) fn polar_kind(kind: i32, sep: i32) -> i32 {
     // test that names what it accepts costs one comparison and
     // does not have to be revisited when something else grows a
     // third kind.
+    // 
+    // AND `none` RIDES THE SAME CONDITION. Color 4 puts it in the
+    // modern grammar beside the bare number -- `<percentage> |
+    // <number> | none` -- and not in the legacy one, so one test on
+    // the separator answers for both.
     if kind == 1 {
         return 1;
     }
@@ -3076,6 +3291,9 @@ pub(crate) fn polar_kind(kind: i32, sep: i32) -> i32 {
         return 0;
     }
     if kind == 0 {
+        return 1;
+    }
+    if kind == -2 {
         return 1;
     }
     return 0;
@@ -3105,7 +3323,8 @@ pub fn hsl_function(mut out: &mut crate::port::Cells, mut mprog: &mut crate::por
     if a1 >= n {
         return ck_none();
     }
-    let hue: i32 = hue_degrees(mprog, mops, mstack, mctx, b, toks, a1, n);
+    let k1: i32 = hue_slot(b, toks, a1);
+    let hue: i32 = hue_or_zero(mprog, mops, mstack, mctx, b, toks, a1, n);
     if hue < 0 {
         return ck_none();
     }
@@ -3115,9 +3334,10 @@ pub fn hsl_function(mut out: &mut crate::port::Cells, mut mprog: &mut crate::por
     if a2 < 0 {
         return ck_none();
     }
-    if polar_kind(chan_kind(mprog, mops, mstack, mctx, b, toks, a2, n), sep1) != 1 {
+    if polar_kind(chan_slot(mprog, mops, mstack, mctx, b, toks, a2, n), sep1) != 1 {
         return ck_none();
     }
+    let k2: i32 = chan_slot(mprog, mops, mstack, mctx, b, toks, a2, n);
     let sat: i32 = clamp_one(round_div(chan_value(mprog, mops, mstack, mctx, b, toks, a2, n), 100));
     let e2: i32 = comp_end(toks, a2, n);
     let sep2: i32 = comma_at(toks, e2, n);
@@ -3125,21 +3345,49 @@ pub fn hsl_function(mut out: &mut crate::port::Cells, mut mprog: &mut crate::por
     if a3 < 0 {
         return ck_none();
     }
-    if polar_kind(chan_kind(mprog, mops, mstack, mctx, b, toks, a3, n), sep1) != 1 {
+    if polar_kind(chan_slot(mprog, mops, mstack, mctx, b, toks, a3, n), sep1) != 1 {
         return ck_none();
     }
     if both_or_neither(sep1, sep2) != 1 {
         return ck_none();
     }
+    // AND THE HUE IS ASKED THE SAME QUESTION AS THE OTHER
+    // TWO. `polar-kind` guards the saturation and the
+    // lightness against a `none` after a comma; the hue is
+    // read before the separators are known and so has to be
+    // checked here, once they are. `hsl(none, 100%, 50%)`
+    // was accepted until it was.
+    if sep1 >= 0 {
+        if k1 == -2 {
+            return ck_none();
+        }
+    }
+    let k3: i32 = chan_slot(mprog, mops, mstack, mctx, b, toks, a3, n);
     let light: i32 = clamp_one(round_div(chan_value(mprog, mops, mstack, mctx, b, toks, a3, n), 100));
     let e3: i32 = comp_end(toks, a3, n);
     let alpha: i32 = tail_alpha(mprog, mops, mstack, mctx, b, toks, e3, n, sep1);
-    if alpha < 0 {
+    if alpha == -1 {
         return ck_none();
     }
-    let m2: i32 = hsl_m2(light, sat);
-    let m1: i32 = (2 * light) - m2;
-    return push_rgba(out, hsl_chan(m1, m2, hue + 120000000), hsl_chan(m1, m2, hue), hsl_chan(m1, m2, hue - 120000000), alpha);
+    if alpha == -2 {
+        if sep1 >= 0 {
+            return ck_none();
+        }
+    }
+    // A MISSING COMPONENT IS ZERO FOR THE CONVERSION and
+    // the original is kept beside it: `hsl(120 80% none)`
+    // serialises as itself, so the hue and the saturation
+    // have to survive the trip through r, g and b that
+    // every other colour makes.
+    let s0: i32 = to_polar(sat, k2);
+    let l0: i32 = to_polar(light, k3);
+    let m2: i32 = hsl_m2(l0, s0);
+    let m1: i32 = (2 * l0) - m2;
+    let mask: i32 = (missing_bit(k1, cm_first()) + missing_bit(k2, cm_second())) + (missing_bit(k3, cm_third()) + missing_bit(alpha, cm_alpha()));
+    if mask == 0 {
+        return push_rgba(out, hsl_chan(m1, m2, hue + 120000000), hsl_chan(m1, m2, hue), hsl_chan(m1, m2, hue - 120000000), alpha);
+    }
+    return push_missing(out, hsl_chan(m1, m2, hue + 120000000), hsl_chan(m1, m2, hue), hsl_chan(m1, m2, hue - 120000000), alpha_or_zero(alpha), mask, cm_hsl(), hue, as_percent(sat), as_percent(light));
 }
 pub(crate) fn hsl_m2(light: i32, sat: i32) -> i32 {
     // `l <= 0.5 ? l * (s + 1) : l + s - l * s`.
@@ -3152,6 +3400,14 @@ pub(crate) fn hsl_chan(m1: i32, m2: i32, h: i32) -> i32 {
     // A channel is a fraction of one, and `channel-from-number` wants
     // a number of 255ths, so the scale changes here and only here.
     return clamp255(round_div(hue_channel(m1, m2, h) * 255, one()));
+}
+pub(crate) fn hwb_value(mut mprog: &mut crate::port::Cells, mut mops: &mut crate::port::Cells, mut mstack: &mut crate::port::Cells, mctx: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, j: i32, n: i32, kind: i32) -> i32 {
+    // A white or black amount when there is one, and nothing when
+    // the component is `none`.
+    if kind == -2 {
+        return 0;
+    }
+    return hwb_amount(mprog, mops, mstack, mctx, b, toks, j, n);
 }
 pub(crate) fn hwb_amount(mut mprog: &mut crate::port::Cells, mut mops: &mut crate::port::Cells, mut mstack: &mut crate::port::Cells, mctx: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, j: i32, n: i32) -> i32 {
     // A white or black amount as a fraction of one, or -1.
@@ -3179,7 +3435,8 @@ pub fn hwb_function(mut out: &mut crate::port::Cells, mut mprog: &mut crate::por
     if a1 >= n {
         return ck_none();
     }
-    let hue: i32 = hue_degrees(mprog, mops, mstack, mctx, b, toks, a1, n);
+    let k1: i32 = hue_slot(b, toks, a1);
+    let hue: i32 = hue_or_zero(mprog, mops, mstack, mctx, b, toks, a1, n);
     if hue < 0 {
         return ck_none();
     }
@@ -3192,7 +3449,17 @@ pub fn hwb_function(mut out: &mut crate::port::Cells, mut mprog: &mut crate::por
     if a2 < 0 {
         return ck_none();
     }
-    let w: i32 = hwb_amount(mprog, mops, mstack, mctx, b, toks, a2, n);
+    // `hwb-amount` ANSWERS -2 FOR A REFUSAL, which is the
+    // same number this file uses for a missing component
+    // everywhere else -- so the two questions are asked
+    // separately here rather than reading one sentinel two
+    // ways. `chan-slot` says which it is; `hwb-amount` is
+    // only called when there is a value to read.
+    let k2: i32 = chan_slot(mprog, mops, mstack, mctx, b, toks, a2, n);
+    if k2 == -1 {
+        return ck_none();
+    }
+    let w: i32 = hwb_value(mprog, mops, mstack, mctx, b, toks, a2, n, k2);
     if w == -2 {
         return ck_none();
     }
@@ -3205,14 +3472,22 @@ pub fn hwb_function(mut out: &mut crate::port::Cells, mut mprog: &mut crate::por
     if a3 < 0 {
         return ck_none();
     }
-    let bk: i32 = hwb_amount(mprog, mops, mstack, mctx, b, toks, a3, n);
+    let k3: i32 = chan_slot(mprog, mops, mstack, mctx, b, toks, a3, n);
+    if k3 == -1 {
+        return ck_none();
+    }
+    let bk: i32 = hwb_value(mprog, mops, mstack, mctx, b, toks, a3, n, k3);
     if bk == -2 {
         return ck_none();
     }
     let f3: i32 = comp_end(toks, a3, n);
     let alpha: i32 = tail_alpha(mprog, mops, mstack, mctx, b, toks, f3, n, -1);
-    if alpha < 0 {
+    if alpha == -1 {
         return ck_none();
+    }
+    let mask: i32 = (missing_bit(k1, cm_first()) + missing_bit(k2, cm_second())) + (missing_bit(k3, cm_third()) + missing_bit(alpha, cm_alpha()));
+    if mask != 0 {
+        return push_missing(out, hwb_chan(to_polar(w, k2), to_polar(bk, k3), hue + 120000000), hwb_chan(to_polar(w, k2), to_polar(bk, k3), hue), hwb_chan(to_polar(w, k2), to_polar(bk, k3), hue - 120000000), alpha_or_zero(alpha), mask, cm_hwb(), hue, as_percent(w), as_percent(bk));
     }
     if (w + bk) >= one() {
         let grey: i32 = clamp255(round_div(div_one(w, w + bk) * 255, one()));

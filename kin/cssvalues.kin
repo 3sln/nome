@@ -40,6 +40,8 @@
 (declarefn no-space)
 (declarefn comma-at)
 (declarefn chan-kind)
+(declarefn chan-is-none)
+(declarefn push-missing)
 (declarefn hue-degrees)
 (declarefn chan-math)
 (declarefn wrap-to)
@@ -2002,10 +2004,68 @@
   (return (ck-none)))
 
 (defn ^I32 push-rgba [^:mut ^Cells out ^I32 r ^I32 g ^I32 bl ^I32 a]
+  (comment "FOUR CELLS, which is every colour that has all its")
+  (comment "components. `push-missing` is the same answer with five more")
+  (comment "for the ones that do not, and it is a SEPARATE function so")
+  (comment "that a caller which cannot produce a missing component -- a")
+  (comment "hex triple, a named colour -- says so by which one it calls.")
   (cells-push out r)
   (cells-push out g)
   (cells-push out bl)
   (cells-push out a)
+  (return (ck-rgba)))
+
+;; ---------------------------------------- Color 4's missing components
+;;
+;; `none` says THIS CHANNEL WAS NOT GIVEN, and Color 4 carries that all the
+;; way through computation rather than resolving it: `rgb(128 none none)`
+;; computes to `color(srgb 0.50196078 none none)` and `hsl(120 80% none)` to
+;; itself.
+;;
+;; A LEGACY COLOUR CANNOT SAY IT, which is why the two halves serialise
+;; differently. `rgb()` has no syntax for a missing channel, so a colour
+;; that has one is written in the modern form of its own space -- `color(srgb
+;; ...)` for sRGB, `hsl(...)` and `hwb(...)` for those, which already take
+;; `none` in their space-separated syntax.
+;;
+;; SO THE ORIGIN HAS TO SURVIVE. Everything else in this file resolves a
+;; colour to r, g and b and forgets where it came from, because nothing
+;; downstream could tell; a missing component is the one thing that can.
+;; Cells 0 to 3 still hold r, g, b and alpha -- every existing reader is
+;; untouched -- and 4 to 8 hold the mask, the space, and the components that
+;; space will be written from.
+;;
+;; AND A MISSING COMPONENT CONVERTS AS ZERO, which is what lets r, g and b
+;; still be computed for a colour that will not be serialised from them.
+(defn ^:pub ^I32 cm-rgb [] (return 0))
+(defn ^:pub ^I32 cm-hsl [] (return 1))
+(defn ^:pub ^I32 cm-hwb [] (return 2))
+
+(defn ^:pub ^I32 cm-first [] (return 1))
+(defn ^:pub ^I32 cm-second [] (return 2))
+(defn ^:pub ^I32 cm-third [] (return 4))
+(defn ^:pub ^I32 cm-alpha [] (return 8))
+
+(defn ^:pub ^I32 cm-cells [] (return 9))
+
+(defn ^I32 push-missing [^:mut ^Cells out ^I32 r ^I32 g ^I32 bl ^I32 a
+                         ^I32 mask ^I32 space ^I32 c0 ^I32 c1 ^I32 c2]
+  (comment "A colour with at least one component missing: the four an")
+  (comment "ordinary answer has, and then the mask, the space and the")
+  (comment "three components that space is written from.")
+  (comment "")
+  (comment "THE MASK IS NEVER ZERO HERE. A caller with nothing missing")
+  (comment "calls `push-rgba`, so a reader can tell the two apart by the")
+  (comment "length of the answer and needs no flag to ask about.")
+  (cells-push out r)
+  (cells-push out g)
+  (cells-push out bl)
+  (cells-push out a)
+  (cells-push out mask)
+  (cells-push out space)
+  (cells-push out c0)
+  (cells-push out c1)
+  (cells-push out c2)
   (return (ck-rgba)))
 
 ;; ------------------------------------------------------- rgb() and hsl()
@@ -2105,6 +2165,83 @@
         (return (number-value b at (- span 1))))
       (return (number-value b at span)))))
 
+(defn ^I32 alpha-or-zero [^I32 alpha]
+  (comment "An alpha for the answer's fourth cell: nothing when it is")
+  (comment "missing, and itself otherwise.")
+  (comment "")
+  (comment "NOT THROUGH `to-chan`, which converts an rgb CHANNEL -- an")
+  (comment "alpha is already at `alpha-one` and running it through the")
+  (comment "channel conversion turned an absent alpha into a `/ 0`.")
+  (if (== alpha -2)
+    (return 0))
+  (return alpha))
+
+(defn ^I32 as-percent [^I32 v]
+  (comment "A saturation or whiteness back in the units it was written")
+  (comment "in. The conversion wants a fraction of one and divides by a")
+  (comment "hundred to get it; a colour that will be SERIALISED from its")
+  (comment "own components wants the hundred back, because Color 4 keeps")
+  (comment "the per cent: `hsl(120 80% none)` computes to itself and not")
+  (comment "to `hsl(120 0.8% none)`.")
+  (return (* v 100)))
+
+(defn ^I32 to-polar [^I32 v ^I32 kind]
+  (comment "A saturation, lightness, whiteness or blackness for the")
+  (comment "CONVERSION: nothing when it is missing, which is Color 4's")
+  (comment "rule, and the value itself otherwise.")
+  (if (== kind -2)
+    (return 0))
+  (return v))
+
+(defn ^I32 hue-or-zero [^:mut ^Cells mprog ^:mut ^Cells mops
+                        ^:mut ^Cells mstack ^Cells mctx ^Blob b ^Cells toks
+                        ^I32 j ^I32 n]
+  (comment "A hue in degrees, or NOTHING when it is `none` -- which is")
+  (comment "the conversion rule again, and which keeps `hue-degrees`")
+  (comment "answering only about angles.")
+  (if (== (chan-is-none b toks j) 1)
+    (return 0))
+  (return (hue-degrees mprog mops mstack mctx b toks j n)))
+
+(defn ^I32 hue-slot [^Blob b ^Cells toks ^I32 j]
+  (comment "-2 when a hue is `none`, 0 otherwise. A hue has no kinds to")
+  (comment "tell apart -- an angle or a number, both already handled by")
+  (comment "`hue-degrees` -- so this answers only the one question the")
+  (comment "rest of the colour needs.")
+  (if (== (chan-is-none b toks j) 1)
+    (return -2))
+  (return 0))
+
+(defn ^I32 to-chan [^I32 v ^I32 kind]
+  (comment "A MISSING COMPONENT CONVERTS AS ZERO, which Color 4 says and")
+  (comment "which is what lets r, g and b still be computed for a colour")
+  (comment "that will not be serialised from them.")
+  (if (== kind -2)
+    (return 0))
+  (if (== kind 1)
+    (return (channel-from-percent v)))
+  (return (channel-from-number v)))
+
+(defn ^I32 chan-slot [^:mut ^Cells mprog ^:mut ^Cells mops
+                      ^:mut ^Cells mstack ^Cells mctx ^Blob b ^Cells toks
+                      ^I32 j ^I32 n]
+  (comment "What a component is: -2 for `none`, 1 for a percentage, 0 for")
+  (comment "a number, -1 for none of those.")
+  (comment "")
+  (comment "WHETHER `none` IS ALLOWED IS NOT ASKED HERE, because it")
+  (comment "depends on the separators and the first component is read")
+  (comment "before they are known. The caller refuses it once it knows")
+  (comment "the syntax is the legacy one, in the same place it refuses a")
+  (comment "mixture of kinds.")
+  (if (== (chan-is-none b toks j) 1)
+    (return -2))
+  (return (chan-kind mprog mops mstack mctx b toks j n)))
+
+(defn ^I32 missing-bit [^I32 kind ^I32 bit]
+  (if (== kind -2)
+    (return bit))
+  (return 0))
+
 (defn ^:pub ^I32 rgb-function [^:mut ^Cells out ^:mut ^Cells mprog
                                ^:mut ^Cells mops ^:mut ^Cells mstack
                                ^Cells mctx ^Blob b ^Cells toks ^I32 i
@@ -2123,8 +2260,15 @@
   (let [^I32 a1 (no-space toks i n)]
     (if (>= a1 n)
       (return (ck-none)))
-    (let [^I32 k1 (chan-kind mprog mops mstack mctx b toks a1 n)]
-      (if (< k1 0)
+    (let [^I32 k1 (chan-slot mprog mops mstack mctx b toks a1 n)]
+      (comment "THE FIRST CHANNEL IS READ THE SAME WAY AS THE OTHER TWO.")
+      (comment "It was read with `chan-kind` here, which has no answer for")
+      (comment "`none` and so refused `rgb(none 0 0)` outright -- and the")
+      (comment "corpus could not say so, because it has no row whose red is")
+      (comment "the missing one. A MUTATION FOUND IT: deleting the legacy")
+      (comment "form's `none` test changed nothing, because the kinds have")
+      (comment "to agree and a `-2` never reached `k1` to agree with.")
+      (if (== k1 -1)
         (return (ck-none)))
       (let [^I32 c1 (chan-value mprog mops mstack mctx b toks a1 n)
             ^I32 e1 (comp-end toks a1 n)
@@ -2132,8 +2276,8 @@
             ^I32 a2 (next-channel toks e1 n sep1 legacy)]
         (if (< a2 0)
           (return (ck-none)))
-        (let [^I32 k2 (chan-kind mprog mops mstack mctx b toks a2 n)]
-          (if (< k2 0)
+        (let [^I32 k2 (chan-slot mprog mops mstack mctx b toks a2 n)]
+          (if (== k2 -1)
             (return (ck-none)))
           (let [^I32 c2 (chan-value mprog mops mstack mctx b toks a2 n)
                 ^I32 e2 (comp-end toks a2 n)
@@ -2141,15 +2285,24 @@
                 ^I32 a3 (next-channel toks e2 n sep2 legacy)]
             (if (< a3 0)
               (return (ck-none)))
-            (let [^I32 k3 (chan-kind mprog mops mstack mctx b toks a3 n)]
-              (if (< k3 0)
+            (let [^I32 k3 (chan-slot mprog mops mstack mctx b toks a3 n)]
+              (if (== k3 -1)
                 (return (ck-none)))
               ;; COMMAS ARE WHAT MAKE IT LEGACY, and `sep1` is where that is
               ;; known: a comma after the first channel means the whole
               ;; function is the legacy form, and the legacy form is the one
               ;; that requires one kind throughout.
+              ;;
+              ;; AND THE LEGACY FORM HAS NO `none`. Color 4 gives it Color
+              ;; 3's grammar, where a component is a number or a percentage
+              ;; and nothing else -- so `rgb(none, 0, 0)` is invalid while
+              ;; `rgb(none 0 0)` is a colour whose red is missing. The test
+              ;; is on the SEPARATOR for the same reason `polar-kind`'s is.
               (if (>= sep1 0)
-                (do (if (!= k2 k1) (return (ck-none)))
+                (do (if (== k1 -2) (return (ck-none)))
+                    (if (== k2 -2) (return (ck-none)))
+                    (if (== k3 -2) (return (ck-none)))
+                    (if (!= k2 k1) (return (ck-none)))
                     (if (!= k3 k1) (return (ck-none)))))
               ;; THE TWO SYNTAXES MAY NOT BE MIXED: either both separators
               ;; were commas or neither was.
@@ -2159,15 +2312,26 @@
                     ^I32 e3 (comp-end toks a3 n)
                     ^I32 alpha (tail-alpha mprog mops mstack mctx b toks e3 n
                                            sep1)]
-                (if (< alpha 0)
+                (if (== alpha -1)
                   (return (ck-none)))
-                (return (push-rgba out (to-chan c1 k1) (to-chan c2 k2)
-                                   (to-chan c3 k3) alpha))))))))))
-
-(defn ^I32 to-chan [^I32 v ^I32 kind]
-  (if (== kind 1)
-    (return (channel-from-percent v)))
-  (return (channel-from-number v)))
+                (if (== alpha -2)
+                  (if (>= sep1 0)
+                    (return (ck-none))))
+                (let [^I32 mask (+ (+ (missing-bit k1 (cm-first))
+                                      (missing-bit k2 (cm-second)))
+                                   (+ (missing-bit k3 (cm-third))
+                                      (missing-bit alpha (cm-alpha))))]
+                  (if (== mask 0)
+                    (return (push-rgba out (to-chan c1 k1) (to-chan c2 k2)
+                                       (to-chan c3 k3) alpha)))
+                  (comment "sRGB is written from the bytes themselves --")
+                  (comment "`color(srgb 0.50196078 ...)` is 128/255 -- so")
+                  (comment "the three components a space is written from")
+                  (comment "are not needed here and are left at nothing.")
+                  (return (push-missing out (to-chan c1 k1) (to-chan c2 k2)
+                                        (to-chan c3 k3)
+                                        (alpha-or-zero alpha)
+                                        mask (cm-rgb) 0 0 0)))))))))))
 
 (defn ^I32 both-or-neither [^I32 a ^I32 c]
   (if (< a 0)
@@ -2214,9 +2378,21 @@
 (defn ^I32 alpha-at [^:mut ^Cells mprog ^:mut ^Cells mops
                      ^:mut ^Cells mstack ^Cells mctx ^Blob b ^Cells toks
                      ^I32 i ^I32 n]
+  (comment "-2 FOR `none`, which is a value and not a refusal: Color 4")
+  (comment "lets the alpha be missing like any other component. -1 stays")
+  (comment "the refusal, and a caller tells them apart rather than")
+  (comment "testing for a negative.")
   (let [^I32 j (no-space toks i n)]
     (if (>= j n)
       (return -1))
+    (comment "`stop` and not a second `end`: C# refuses a local that")
+    (comment "shadows one in an enclosing scope, and the branch below")
+    (comment "has an `end` of its own. Rust, Go and Java all take it.")
+    (if (== (chan-is-none b toks j) 1)
+      (do (let [^I32 stop (comp-end toks j n)]
+            (if (!= (no-space toks stop n) n)
+              (return -1)))
+          (return -2)))
     (let [^I32 kind (chan-kind mprog mops mstack mctx b toks j n)]
       (if (< kind 0)
         (return -1))
@@ -2369,6 +2545,39 @@
       (return 0))
     (return 1)))
 
+(defn ^I32 none-byte [^I32 k]
+  (if (== k 0) (return 110))
+  (if (== k 1) (return 111))
+  (if (== k 2) (return 110))
+  (return 101))
+
+(defn ^I32 chan-is-none [^Blob b ^Cells toks ^I32 j]
+  (comment "Whether the component at `j` is the keyword `none`, which")
+  (comment "Color 4 uses for `this channel was not given`.")
+  (comment "")
+  (comment "COMPARED THROUGH THE SAME DOOR AS `currentcolor`, code point")
+  (comment "by code point with `name-cp` and `fold`, because an ident may")
+  (comment "carry escapes: a backslash, the hex for an `n`, and a space")
+  (comment "spells the same keyword, and a byte comparison would miss")
+  (comment "it. Four code points rather than twelve, and the")
+  (comment "same shape so that a reader who has read one has read both.")
+  (if (!= (cells-at toks j) (ct-ident))
+    (return 0))
+  (let [^I32 at (cells-at toks (+ j 1))
+        ^I32 end (+ at (cells-at toks (+ j 2)))
+        ^:mut ^I32 p at
+        ^:mut ^I32 k 0]
+    (while (< p end)
+      (do (if (>= k 4)
+            (return 0))
+          (if (!= (fold (name-cp b p end)) (none-byte k))
+            (return 0))
+          (set p (name-next b p end))
+          (set k (+ k 1))))
+    (if (!= k 4)
+      (return 0))
+    (return 1)))
+
 (defn ^I32 current-byte [^I32 k]
   (if (== k 0) (return 99))
   (if (== k 1) (return 117))
@@ -2511,11 +2720,18 @@
   (comment "test that names what it accepts costs one comparison and")
   (comment "does not have to be revisited when something else grows a")
   (comment "third kind.")
+  (comment "")
+  (comment "AND `none` RIDES THE SAME CONDITION. Color 4 puts it in the")
+  (comment "modern grammar beside the bare number -- `<percentage> |")
+  (comment "<number> | none` -- and not in the legacy one, so one test on")
+  (comment "the separator answers for both.")
   (if (== kind 1)
     (return 1))
   (if (>= sep 0)
     (return 0))
   (if (== kind 0)
+    (return 1))
+  (if (== kind -2)
     (return 1))
   (return 0))
 
@@ -2546,7 +2762,8 @@
   (let [^I32 a1 (no-space toks i n)]
     (if (>= a1 n)
       (return (ck-none)))
-    (let [^I32 hue (hue-degrees mprog mops mstack mctx b toks a1 n)]
+    (let [^I32 k1 (hue-slot b toks a1)
+          ^I32 hue (hue-or-zero mprog mops mstack mctx b toks a1 n)]
       (if (< hue 0)
         (return (ck-none)))
       (let [^I32 e1 (comp-end toks a1 n)
@@ -2554,32 +2771,65 @@
             ^I32 a2 (next-channel toks e1 n sep1 0)]
         (if (< a2 0)
           (return (ck-none)))
-        (if (!= (polar-kind (chan-kind mprog mops mstack mctx b toks a2 n)
+        (if (!= (polar-kind (chan-slot mprog mops mstack mctx b toks a2 n)
                             sep1) 1)
           (return (ck-none)))
-        (let [^I32 sat (clamp-one (round-div (chan-value mprog mops mstack mctx b toks a2 n) 100))
+        (let [^I32 k2 (chan-slot mprog mops mstack mctx b toks a2 n)
+              ^I32 sat (clamp-one (round-div (chan-value mprog mops mstack mctx b toks a2 n) 100))
               ^I32 e2 (comp-end toks a2 n)
               ^I32 sep2 (comma-at toks e2 n)
               ^I32 a3 (next-channel toks e2 n sep2 0)]
           (if (< a3 0)
             (return (ck-none)))
-          (if (!= (polar-kind (chan-kind mprog mops mstack mctx b toks a3 n)
+          (if (!= (polar-kind (chan-slot mprog mops mstack mctx b toks a3 n)
                               sep1) 1)
             (return (ck-none)))
           (if (!= (both-or-neither sep1 sep2) 1)
             (return (ck-none)))
-          (let [^I32 light (clamp-one (round-div (chan-value mprog mops mstack mctx b toks a3 n) 100))
+          (comment "AND THE HUE IS ASKED THE SAME QUESTION AS THE OTHER")
+          (comment "TWO. `polar-kind` guards the saturation and the")
+          (comment "lightness against a `none` after a comma; the hue is")
+          (comment "read before the separators are known and so has to be")
+          (comment "checked here, once they are. `hsl(none, 100%, 50%)`")
+          (comment "was accepted until it was.")
+          (if (>= sep1 0)
+            (if (== k1 -2)
+              (return (ck-none))))
+          (let [^I32 k3 (chan-slot mprog mops mstack mctx b toks a3 n)
+                ^I32 light (clamp-one (round-div (chan-value mprog mops mstack mctx b toks a3 n) 100))
                 ^I32 e3 (comp-end toks a3 n)
                 ^I32 alpha (tail-alpha mprog mops mstack mctx b toks e3 n sep1)]
-            (if (< alpha 0)
+            (if (== alpha -1)
               (return (ck-none)))
-            (let [^I32 m2 (hsl-m2 light sat)
-                  ^I32 m1 (- (* 2 light) m2)]
-              (return (push-rgba out
-                                 (hsl-chan m1 m2 (+ hue 120000000))
-                                 (hsl-chan m1 m2 hue)
-                                 (hsl-chan m1 m2 (- hue 120000000))
-                                 alpha)))))))))
+            (if (== alpha -2)
+              (if (>= sep1 0)
+                (return (ck-none))))
+            (comment "A MISSING COMPONENT IS ZERO FOR THE CONVERSION and")
+            (comment "the original is kept beside it: `hsl(120 80% none)`")
+            (comment "serialises as itself, so the hue and the saturation")
+            (comment "have to survive the trip through r, g and b that")
+            (comment "every other colour makes.")
+            (let [^I32 s0 (to-polar sat k2)
+                  ^I32 l0 (to-polar light k3)]
+              (let [^I32 m2 (hsl-m2 l0 s0)
+                    ^I32 m1 (- (* 2 l0) m2)]
+                (let [^I32 mask (+ (+ (missing-bit k1 (cm-first))
+                                      (missing-bit k2 (cm-second)))
+                                   (+ (missing-bit k3 (cm-third))
+                                      (missing-bit alpha (cm-alpha))))]
+                  (if (== mask 0)
+                    (return (push-rgba out
+                                       (hsl-chan m1 m2 (+ hue 120000000))
+                                       (hsl-chan m1 m2 hue)
+                                       (hsl-chan m1 m2 (- hue 120000000))
+                                       alpha)))
+                  (return (push-missing out
+                                        (hsl-chan m1 m2 (+ hue 120000000))
+                                        (hsl-chan m1 m2 hue)
+                                        (hsl-chan m1 m2 (- hue 120000000))
+                                        (alpha-or-zero alpha)
+                                        mask (cm-hsl) hue (as-percent sat)
+                                        (as-percent light))))))))))))
 
 (defn ^I32 hsl-m2 [^I32 light ^I32 sat]
   (comment "`l <= 0.5 ? l * (s + 1) : l + s - l * s`.")
@@ -2607,6 +2857,15 @@
 ;;
 ;; SPACE-SEPARATED ONLY. `hwb()` arrived in Color 4, after the comma syntax
 ;; was already legacy, so there is no `hwb(0, 0%, 0%)` to support.
+
+(defn ^I32 hwb-value [^:mut ^Cells mprog ^:mut ^Cells mops
+                     ^:mut ^Cells mstack ^Cells mctx ^Blob b ^Cells toks
+                     ^I32 j ^I32 n ^I32 kind]
+  (comment "A white or black amount when there is one, and nothing when")
+  (comment "the component is `none`.")
+  (if (== kind -2)
+    (return 0))
+  (return (hwb-amount mprog mops mstack mctx b toks j n)))
 
 (defn ^I32 hwb-amount [^:mut ^Cells mprog ^:mut ^Cells mops
                        ^:mut ^Cells mstack ^Cells mctx ^Blob b ^Cells toks
@@ -2637,7 +2896,8 @@
   (let [^I32 a1 (no-space toks i n)]
     (if (>= a1 n)
       (return (ck-none)))
-    (let [^I32 hue (hue-degrees mprog mops mstack mctx b toks a1 n)]
+    (let [^I32 k1 (hue-slot b toks a1)
+          ^I32 hue (hue-or-zero mprog mops mstack mctx b toks a1 n)]
       (if (< hue 0)
         (return (ck-none)))
       ;; A COMMA HERE IS NOT A SEPARATOR, it is a token `hwb()` has no rule
@@ -2649,7 +2909,16 @@
             ^I32 a2 (next-channel toks f1 n -1 0)]
         (if (< a2 0)
           (return (ck-none)))
-        (let [^I32 w (hwb-amount mprog mops mstack mctx b toks a2 n)]
+        (comment "`hwb-amount` ANSWERS -2 FOR A REFUSAL, which is the")
+        (comment "same number this file uses for a missing component")
+        (comment "everywhere else -- so the two questions are asked")
+        (comment "separately here rather than reading one sentinel two")
+        (comment "ways. `chan-slot` says which it is; `hwb-amount` is")
+        (comment "only called when there is a value to read.")
+        (let [^I32 k2 (chan-slot mprog mops mstack mctx b toks a2 n)]
+          (if (== k2 -1)
+            (return (ck-none)))
+        (let [^I32 w (hwb-value mprog mops mstack mctx b toks a2 n k2)]
           (if (== w -2)
             (return (ck-none)))
           (let [^I32 e2 (comp-end toks a2 n)]
@@ -2659,13 +2928,33 @@
                 ^I32 a3 (next-channel toks f2 n -1 0)]
             (if (< a3 0)
               (return (ck-none)))
-            (let [^I32 bk (hwb-amount mprog mops mstack mctx b toks a3 n)]
+            (let [^I32 k3 (chan-slot mprog mops mstack mctx b toks a3 n)]
+              (if (== k3 -1)
+                (return (ck-none)))
+            (let [^I32 bk (hwb-value mprog mops mstack mctx b toks a3 n k3)]
               (if (== bk -2)
                 (return (ck-none)))
               (let [^I32 f3 (comp-end toks a3 n)
                     ^I32 alpha (tail-alpha mprog mops mstack mctx b toks f3 n -1)]
-                (if (< alpha 0)
+                (if (== alpha -1)
                   (return (ck-none)))
+                (let [^I32 mask (+ (+ (missing-bit k1 (cm-first))
+                                      (missing-bit k2 (cm-second)))
+                                   (+ (missing-bit k3 (cm-third))
+                                      (missing-bit alpha (cm-alpha))))]
+                  (if (!= mask 0)
+                    (return (push-missing out
+                                          (hwb-chan (to-polar w k2)
+                                                    (to-polar bk k3)
+                                                    (+ hue 120000000))
+                                          (hwb-chan (to-polar w k2)
+                                                    (to-polar bk k3) hue)
+                                          (hwb-chan (to-polar w k2)
+                                                    (to-polar bk k3)
+                                                    (- hue 120000000))
+                                          (alpha-or-zero alpha)
+                                          mask (cm-hwb) hue (as-percent w)
+                                          (as-percent bk)))))
                 (if (>= (+ w bk) (one))
                   ;; `div-one` rather than `w * 255 / (w + bk)`, which
                   ;; overflows once the white is past eight hundred percent
@@ -2678,7 +2967,7 @@
                                      (hwb-chan w bk (+ hue 120000000))
                                      (hwb-chan w bk hue)
                                      (hwb-chan w bk (- hue 120000000))
-                                     alpha)))))))))))
+                                     alpha)))))))))))))
 
 (defn ^I32 hwb-chan [^I32 w ^I32 bk ^I32 h]
   (comment "One channel: the pure hue scaled by what the white and the black")

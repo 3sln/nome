@@ -2473,10 +2473,58 @@ public static class Cssvalues {
         return CkNone();
     }
     internal static int PushRgba(nome.Port.Cells @out, int r, int g, int bl, int a) {
+        // FOUR CELLS, which is every colour that has all its
+        // components. `push-missing` is the same answer with five more
+        // for the ones that do not, and it is a SEPARATE function so
+        // that a caller which cannot produce a missing component -- a
+        // hex triple, a named colour -- says so by which one it calls.
         nome.Port.CellsPush(@out, r);
         nome.Port.CellsPush(@out, g);
         nome.Port.CellsPush(@out, bl);
         nome.Port.CellsPush(@out, a);
+        return CkRgba();
+    }
+    public static int CmRgb() {
+        return 0;
+    }
+    public static int CmHsl() {
+        return 1;
+    }
+    public static int CmHwb() {
+        return 2;
+    }
+    public static int CmFirst() {
+        return 1;
+    }
+    public static int CmSecond() {
+        return 2;
+    }
+    public static int CmThird() {
+        return 4;
+    }
+    public static int CmAlpha() {
+        return 8;
+    }
+    public static int CmCells() {
+        return 9;
+    }
+    internal static int PushMissing(nome.Port.Cells @out, int r, int g, int bl, int a, int mask, int space, int c0, int c1, int c2) {
+        // A colour with at least one component missing: the four an
+        // ordinary answer has, and then the mask, the space and the
+        // three components that space is written from.
+        // 
+        // THE MASK IS NEVER ZERO HERE. A caller with nothing missing
+        // calls `push-rgba`, so a reader can tell the two apart by the
+        // length of the answer and needs no flag to ask about.
+        nome.Port.CellsPush(@out, r);
+        nome.Port.CellsPush(@out, g);
+        nome.Port.CellsPush(@out, bl);
+        nome.Port.CellsPush(@out, a);
+        nome.Port.CellsPush(@out, mask);
+        nome.Port.CellsPush(@out, space);
+        nome.Port.CellsPush(@out, c0);
+        nome.Port.CellsPush(@out, c1);
+        nome.Port.CellsPush(@out, c2);
         return CkRgba();
     }
     internal static int CommaAt(nome.Port.Cells toks, int i, int n) {
@@ -2588,6 +2636,87 @@ public static class Cssvalues {
         }
         return NumberValue(b, at, span);
     }
+    internal static int AlphaOrZero(int alpha) {
+        // An alpha for the answer's fourth cell: nothing when it is
+        // missing, and itself otherwise.
+        // 
+        // NOT THROUGH `to-chan`, which converts an rgb CHANNEL -- an
+        // alpha is already at `alpha-one` and running it through the
+        // channel conversion turned an absent alpha into a `/ 0`.
+        if (alpha == -2) {
+            return 0;
+        }
+        return alpha;
+    }
+    internal static int AsPercent(int v) {
+        // A saturation or whiteness back in the units it was written
+        // in. The conversion wants a fraction of one and divides by a
+        // hundred to get it; a colour that will be SERIALISED from its
+        // own components wants the hundred back, because Color 4 keeps
+        // the per cent: `hsl(120 80% none)` computes to itself and not
+        // to `hsl(120 0.8% none)`.
+        return v * 100;
+    }
+    internal static int ToPolar(int v, int kind) {
+        // A saturation, lightness, whiteness or blackness for the
+        // CONVERSION: nothing when it is missing, which is Color 4's
+        // rule, and the value itself otherwise.
+        if (kind == -2) {
+            return 0;
+        }
+        return v;
+    }
+    internal static int HueOrZero(nome.Port.Cells mprog, nome.Port.Cells mops, nome.Port.Cells mstack, nome.Port.Cells mctx, byte[] b, nome.Port.Cells toks, int j, int n) {
+        // A hue in degrees, or NOTHING when it is `none` -- which is
+        // the conversion rule again, and which keeps `hue-degrees`
+        // answering only about angles.
+        if (ChanIsNone(b, toks, j) == 1) {
+            return 0;
+        }
+        return HueDegrees(mprog, mops, mstack, mctx, b, toks, j, n);
+    }
+    internal static int HueSlot(byte[] b, nome.Port.Cells toks, int j) {
+        // -2 when a hue is `none`, 0 otherwise. A hue has no kinds to
+        // tell apart -- an angle or a number, both already handled by
+        // `hue-degrees` -- so this answers only the one question the
+        // rest of the colour needs.
+        if (ChanIsNone(b, toks, j) == 1) {
+            return -2;
+        }
+        return 0;
+    }
+    internal static int ToChan(int v, int kind) {
+        // A MISSING COMPONENT CONVERTS AS ZERO, which Color 4 says and
+        // which is what lets r, g and b still be computed for a colour
+        // that will not be serialised from them.
+        if (kind == -2) {
+            return 0;
+        }
+        if (kind == 1) {
+            return ChannelFromPercent(v);
+        }
+        return ChannelFromNumber(v);
+    }
+    internal static int ChanSlot(nome.Port.Cells mprog, nome.Port.Cells mops, nome.Port.Cells mstack, nome.Port.Cells mctx, byte[] b, nome.Port.Cells toks, int j, int n) {
+        // What a component is: -2 for `none`, 1 for a percentage, 0 for
+        // a number, -1 for none of those.
+        // 
+        // WHETHER `none` IS ALLOWED IS NOT ASKED HERE, because it
+        // depends on the separators and the first component is read
+        // before they are known. The caller refuses it once it knows
+        // the syntax is the legacy one, in the same place it refuses a
+        // mixture of kinds.
+        if (ChanIsNone(b, toks, j) == 1) {
+            return -2;
+        }
+        return ChanKind(mprog, mops, mstack, mctx, b, toks, j, n);
+    }
+    internal static int MissingBit(int kind, int bit) {
+        if (kind == -2) {
+            return bit;
+        }
+        return 0;
+    }
     public static int RgbFunction(nome.Port.Cells @out, nome.Port.Cells mprog, nome.Port.Cells mops, nome.Port.Cells mstack, nome.Port.Cells mctx, byte[] b, nome.Port.Cells toks, int i, int n, int legacy) {
         // `rgb(…)` and `rgba(…)`, in both syntaxes. Answers the kind.
         // 
@@ -2604,8 +2733,15 @@ public static class Cssvalues {
         if (a1 >= n) {
             return CkNone();
         }
-        int k1 = ChanKind(mprog, mops, mstack, mctx, b, toks, a1, n);
-        if (k1 < 0) {
+        int k1 = ChanSlot(mprog, mops, mstack, mctx, b, toks, a1, n);
+        // THE FIRST CHANNEL IS READ THE SAME WAY AS THE OTHER TWO.
+        // It was read with `chan-kind` here, which has no answer for
+        // `none` and so refused `rgb(none 0 0)` outright -- and the
+        // corpus could not say so, because it has no row whose red is
+        // the missing one. A MUTATION FOUND IT: deleting the legacy
+        // form's `none` test changed nothing, because the kinds have
+        // to agree and a `-2` never reached `k1` to agree with.
+        if (k1 == -1) {
             return CkNone();
         }
         int c1 = ChanValue(mprog, mops, mstack, mctx, b, toks, a1, n);
@@ -2615,8 +2751,8 @@ public static class Cssvalues {
         if (a2 < 0) {
             return CkNone();
         }
-        int k2 = ChanKind(mprog, mops, mstack, mctx, b, toks, a2, n);
-        if (k2 < 0) {
+        int k2 = ChanSlot(mprog, mops, mstack, mctx, b, toks, a2, n);
+        if (k2 == -1) {
             return CkNone();
         }
         int c2 = ChanValue(mprog, mops, mstack, mctx, b, toks, a2, n);
@@ -2626,11 +2762,20 @@ public static class Cssvalues {
         if (a3 < 0) {
             return CkNone();
         }
-        int k3 = ChanKind(mprog, mops, mstack, mctx, b, toks, a3, n);
-        if (k3 < 0) {
+        int k3 = ChanSlot(mprog, mops, mstack, mctx, b, toks, a3, n);
+        if (k3 == -1) {
             return CkNone();
         }
         if (sep1 >= 0) {
+            if (k1 == -2) {
+                return CkNone();
+            }
+            if (k2 == -2) {
+                return CkNone();
+            }
+            if (k3 == -2) {
+                return CkNone();
+            }
             if (k2 != k1) {
                 return CkNone();
             }
@@ -2644,16 +2789,23 @@ public static class Cssvalues {
         int c3 = ChanValue(mprog, mops, mstack, mctx, b, toks, a3, n);
         int e3 = CompEnd(toks, a3, n);
         int alpha = TailAlpha(mprog, mops, mstack, mctx, b, toks, e3, n, sep1);
-        if (alpha < 0) {
+        if (alpha == -1) {
             return CkNone();
         }
-        return PushRgba(@out, ToChan(c1, k1), ToChan(c2, k2), ToChan(c3, k3), alpha);
-    }
-    internal static int ToChan(int v, int kind) {
-        if (kind == 1) {
-            return ChannelFromPercent(v);
+        if (alpha == -2) {
+            if (sep1 >= 0) {
+                return CkNone();
+            }
         }
-        return ChannelFromNumber(v);
+        int mask = (MissingBit(k1, CmFirst()) + MissingBit(k2, CmSecond())) + (MissingBit(k3, CmThird()) + MissingBit(alpha, CmAlpha()));
+        if (mask == 0) {
+            return PushRgba(@out, ToChan(c1, k1), ToChan(c2, k2), ToChan(c3, k3), alpha);
+        }
+        // sRGB is written from the bytes themselves --
+        // `color(srgb 0.50196078 ...)` is 128/255 -- so
+        // the three components a space is written from
+        // are not needed here and are left at nothing.
+        return PushMissing(@out, ToChan(c1, k1), ToChan(c2, k2), ToChan(c3, k3), AlphaOrZero(alpha), mask, CmRgb(), 0, 0, 0);
     }
     internal static int BothOrNeither(int a, int c) {
         if (a < 0) {
@@ -2710,9 +2862,23 @@ public static class Cssvalues {
         return AlphaAt(mprog, mops, mstack, mctx, b, toks, j + 3, n);
     }
     internal static int AlphaAt(nome.Port.Cells mprog, nome.Port.Cells mops, nome.Port.Cells mstack, nome.Port.Cells mctx, byte[] b, nome.Port.Cells toks, int i, int n) {
+        // -2 FOR `none`, which is a value and not a refusal: Color 4
+        // lets the alpha be missing like any other component. -1 stays
+        // the refusal, and a caller tells them apart rather than
+        // testing for a negative.
         int j = NoSpace(toks, i, n);
         if (j >= n) {
             return -1;
+        }
+        // `stop` and not a second `end`: C# refuses a local that
+        // shadows one in an enclosing scope, and the branch below
+        // has an `end` of its own. Rust, Go and Java all take it.
+        if (ChanIsNone(b, toks, j) == 1) {
+            int stop = CompEnd(toks, j, n);
+            if (NoSpace(toks, stop, n) != n) {
+                return -1;
+            }
+            return -2;
         }
         int kind = ChanKind(mprog, mops, mstack, mctx, b, toks, j, n);
         if (kind < 0) {
@@ -2899,6 +3065,50 @@ public static class Cssvalues {
         }
         return 1;
     }
+    internal static int NoneByte(int k) {
+        if (k == 0) {
+            return 110;
+        }
+        if (k == 1) {
+            return 111;
+        }
+        if (k == 2) {
+            return 110;
+        }
+        return 101;
+    }
+    internal static int ChanIsNone(byte[] b, nome.Port.Cells toks, int j) {
+        // Whether the component at `j` is the keyword `none`, which
+        // Color 4 uses for `this channel was not given`.
+        // 
+        // COMPARED THROUGH THE SAME DOOR AS `currentcolor`, code point
+        // by code point with `name-cp` and `fold`, because an ident may
+        // carry escapes: a backslash, the hex for an `n`, and a space
+        // spells the same keyword, and a byte comparison would miss
+        // it. Four code points rather than twelve, and the
+        // same shape so that a reader who has read one has read both.
+        if (nome.Port.CellsAt(toks, j) != Csstokens.CtIdent()) {
+            return 0;
+        }
+        int at = nome.Port.CellsAt(toks, j + 1);
+        int end = at + nome.Port.CellsAt(toks, j + 2);
+        int p = at;
+        int k = 0;
+        while (p < end) {
+            if (k >= 4) {
+                return 0;
+            }
+            if (Fold(Csstokens.NameCp(b, p, end)) != NoneByte(k)) {
+                return 0;
+            }
+            p = Csstokens.NameNext(b, p, end);
+            k += 1;
+        }
+        if (k != 4) {
+            return 0;
+        }
+        return 1;
+    }
     internal static int CurrentByte(int k) {
         if (k == 0) {
             return 99;
@@ -3069,6 +3279,11 @@ public static class Cssvalues {
         // test that names what it accepts costs one comparison and
         // does not have to be revisited when something else grows a
         // third kind.
+        // 
+        // AND `none` RIDES THE SAME CONDITION. Color 4 puts it in the
+        // modern grammar beside the bare number -- `<percentage> |
+        // <number> | none` -- and not in the legacy one, so one test on
+        // the separator answers for both.
         if (kind == 1) {
             return 1;
         }
@@ -3076,6 +3291,9 @@ public static class Cssvalues {
             return 0;
         }
         if (kind == 0) {
+            return 1;
+        }
+        if (kind == -2) {
             return 1;
         }
         return 0;
@@ -3105,7 +3323,8 @@ public static class Cssvalues {
         if (a1 >= n) {
             return CkNone();
         }
-        int hue = HueDegrees(mprog, mops, mstack, mctx, b, toks, a1, n);
+        int k1 = HueSlot(b, toks, a1);
+        int hue = HueOrZero(mprog, mops, mstack, mctx, b, toks, a1, n);
         if (hue < 0) {
             return CkNone();
         }
@@ -3115,9 +3334,10 @@ public static class Cssvalues {
         if (a2 < 0) {
             return CkNone();
         }
-        if (PolarKind(ChanKind(mprog, mops, mstack, mctx, b, toks, a2, n), sep1) != 1) {
+        if (PolarKind(ChanSlot(mprog, mops, mstack, mctx, b, toks, a2, n), sep1) != 1) {
             return CkNone();
         }
+        int k2 = ChanSlot(mprog, mops, mstack, mctx, b, toks, a2, n);
         int sat = ClampOne(Lu.RoundDiv(ChanValue(mprog, mops, mstack, mctx, b, toks, a2, n), 100));
         int e2 = CompEnd(toks, a2, n);
         int sep2 = CommaAt(toks, e2, n);
@@ -3125,21 +3345,49 @@ public static class Cssvalues {
         if (a3 < 0) {
             return CkNone();
         }
-        if (PolarKind(ChanKind(mprog, mops, mstack, mctx, b, toks, a3, n), sep1) != 1) {
+        if (PolarKind(ChanSlot(mprog, mops, mstack, mctx, b, toks, a3, n), sep1) != 1) {
             return CkNone();
         }
         if (BothOrNeither(sep1, sep2) != 1) {
             return CkNone();
         }
+        // AND THE HUE IS ASKED THE SAME QUESTION AS THE OTHER
+        // TWO. `polar-kind` guards the saturation and the
+        // lightness against a `none` after a comma; the hue is
+        // read before the separators are known and so has to be
+        // checked here, once they are. `hsl(none, 100%, 50%)`
+        // was accepted until it was.
+        if (sep1 >= 0) {
+            if (k1 == -2) {
+                return CkNone();
+            }
+        }
+        int k3 = ChanSlot(mprog, mops, mstack, mctx, b, toks, a3, n);
         int light = ClampOne(Lu.RoundDiv(ChanValue(mprog, mops, mstack, mctx, b, toks, a3, n), 100));
         int e3 = CompEnd(toks, a3, n);
         int alpha = TailAlpha(mprog, mops, mstack, mctx, b, toks, e3, n, sep1);
-        if (alpha < 0) {
+        if (alpha == -1) {
             return CkNone();
         }
-        int m2 = HslM2(light, sat);
-        int m1 = (2 * light) - m2;
-        return PushRgba(@out, HslChan(m1, m2, hue + 120000000), HslChan(m1, m2, hue), HslChan(m1, m2, hue - 120000000), alpha);
+        if (alpha == -2) {
+            if (sep1 >= 0) {
+                return CkNone();
+            }
+        }
+        // A MISSING COMPONENT IS ZERO FOR THE CONVERSION and
+        // the original is kept beside it: `hsl(120 80% none)`
+        // serialises as itself, so the hue and the saturation
+        // have to survive the trip through r, g and b that
+        // every other colour makes.
+        int s0 = ToPolar(sat, k2);
+        int l0 = ToPolar(light, k3);
+        int m2 = HslM2(l0, s0);
+        int m1 = (2 * l0) - m2;
+        int mask = (MissingBit(k1, CmFirst()) + MissingBit(k2, CmSecond())) + (MissingBit(k3, CmThird()) + MissingBit(alpha, CmAlpha()));
+        if (mask == 0) {
+            return PushRgba(@out, HslChan(m1, m2, hue + 120000000), HslChan(m1, m2, hue), HslChan(m1, m2, hue - 120000000), alpha);
+        }
+        return PushMissing(@out, HslChan(m1, m2, hue + 120000000), HslChan(m1, m2, hue), HslChan(m1, m2, hue - 120000000), AlphaOrZero(alpha), mask, CmHsl(), hue, AsPercent(sat), AsPercent(light));
     }
     internal static int HslM2(int light, int sat) {
         // `l <= 0.5 ? l * (s + 1) : l + s - l * s`.
@@ -3152,6 +3400,14 @@ public static class Cssvalues {
         // A channel is a fraction of one, and `channel-from-number` wants
         // a number of 255ths, so the scale changes here and only here.
         return Clamp255(Lu.RoundDiv(HueChannel(m1, m2, h) * 255, One()));
+    }
+    internal static int HwbValue(nome.Port.Cells mprog, nome.Port.Cells mops, nome.Port.Cells mstack, nome.Port.Cells mctx, byte[] b, nome.Port.Cells toks, int j, int n, int kind) {
+        // A white or black amount when there is one, and nothing when
+        // the component is `none`.
+        if (kind == -2) {
+            return 0;
+        }
+        return HwbAmount(mprog, mops, mstack, mctx, b, toks, j, n);
     }
     internal static int HwbAmount(nome.Port.Cells mprog, nome.Port.Cells mops, nome.Port.Cells mstack, nome.Port.Cells mctx, byte[] b, nome.Port.Cells toks, int j, int n) {
         // A white or black amount as a fraction of one, or -1.
@@ -3179,7 +3435,8 @@ public static class Cssvalues {
         if (a1 >= n) {
             return CkNone();
         }
-        int hue = HueDegrees(mprog, mops, mstack, mctx, b, toks, a1, n);
+        int k1 = HueSlot(b, toks, a1);
+        int hue = HueOrZero(mprog, mops, mstack, mctx, b, toks, a1, n);
         if (hue < 0) {
             return CkNone();
         }
@@ -3192,7 +3449,17 @@ public static class Cssvalues {
         if (a2 < 0) {
             return CkNone();
         }
-        int w = HwbAmount(mprog, mops, mstack, mctx, b, toks, a2, n);
+        // `hwb-amount` ANSWERS -2 FOR A REFUSAL, which is the
+        // same number this file uses for a missing component
+        // everywhere else -- so the two questions are asked
+        // separately here rather than reading one sentinel two
+        // ways. `chan-slot` says which it is; `hwb-amount` is
+        // only called when there is a value to read.
+        int k2 = ChanSlot(mprog, mops, mstack, mctx, b, toks, a2, n);
+        if (k2 == -1) {
+            return CkNone();
+        }
+        int w = HwbValue(mprog, mops, mstack, mctx, b, toks, a2, n, k2);
         if (w == -2) {
             return CkNone();
         }
@@ -3205,14 +3472,22 @@ public static class Cssvalues {
         if (a3 < 0) {
             return CkNone();
         }
-        int bk = HwbAmount(mprog, mops, mstack, mctx, b, toks, a3, n);
+        int k3 = ChanSlot(mprog, mops, mstack, mctx, b, toks, a3, n);
+        if (k3 == -1) {
+            return CkNone();
+        }
+        int bk = HwbValue(mprog, mops, mstack, mctx, b, toks, a3, n, k3);
         if (bk == -2) {
             return CkNone();
         }
         int f3 = CompEnd(toks, a3, n);
         int alpha = TailAlpha(mprog, mops, mstack, mctx, b, toks, f3, n, -1);
-        if (alpha < 0) {
+        if (alpha == -1) {
             return CkNone();
+        }
+        int mask = (MissingBit(k1, CmFirst()) + MissingBit(k2, CmSecond())) + (MissingBit(k3, CmThird()) + MissingBit(alpha, CmAlpha()));
+        if (mask != 0) {
+            return PushMissing(@out, HwbChan(ToPolar(w, k2), ToPolar(bk, k3), hue + 120000000), HwbChan(ToPolar(w, k2), ToPolar(bk, k3), hue), HwbChan(ToPolar(w, k2), ToPolar(bk, k3), hue - 120000000), AlphaOrZero(alpha), mask, CmHwb(), hue, AsPercent(w), AsPercent(bk));
         }
         if ((w + bk) >= One()) {
             int grey = Clamp255(Lu.RoundDiv(DivOne(w, w + bk) * 255, One()));

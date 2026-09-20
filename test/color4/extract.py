@@ -26,8 +26,10 @@ with the implementation. The categories:
     to `hsl(none none none)` and `rgb(128 none none)` to
     `color(srgb 0.50196078 none none)` -- so scoring one needs a missing mask
     on nome's answer AND a serialiser for the non-legacy spaces.
-  * an expectation in another colour space, `color(srgb ...)` and the
-    Lab/OKLab family, which needs the conversions.
+  * an expectation in another colour space -- every `color()` keyword but
+    `srgb`, and the Lab/OKLab family, and `color-mix()` -- which needs the
+    conversions. `color(srgb ...)` is NOT one of them: it is how an sRGB
+    colour with a missing component is written, and nome answers it.
   * a relative length or a container query unit in the input, which needs the
     cascade's resolution context and therefore P2.17.
   * `currentcolor`, whose expectation is the INHERITED colour and not a parse
@@ -203,7 +205,14 @@ CONTAINER = re.compile(r"\b\d*\.?\d+cq[whibm]\b")
 # and swallowed 2791 rows, the next counted parens to a fixed depth and missed
 # `calc(50 + (sign(1em - 10px) * 10))`, which is three deep. Balanced
 # delimiters are not a regular language; a counter is four lines.
-OTHER_SPACE = re.compile(r"\b(?:color|lab|lch|oklab|oklch|color-mix)\(")
+# `color(srgb ...)` IS NOT ANOTHER SPACE. It is how Color 4 writes an sRGB
+# colour that has a missing component, because the legacy form cannot express
+# one -- `rgb(128 none none)` computes to `color(srgb 0.50196078 none none)`.
+# Deferring it deferred sixteen rows that nome answers exactly, sRGB being the
+# space it already has. Every OTHER `color()` keyword is a conversion and is
+# deferred; so are the Lab and OKLab families and `color-mix()`.
+OTHER_SPACE = re.compile(
+    r"\bcolor\(\s*(?!srgb[\s)])|\b(?:lab|lch|oklab|oklch|color-mix)\(")
 
 
 def polar_numbers(v):
@@ -270,8 +279,6 @@ def main():
                 defer("`currentcolor`, whose answer is the inherited colour")
             elif "var(" in got:
                 defer("`var()`, which needs P2.18")
-            elif "none" in joined:
-                defer("`none`, the missing component -- its own stage")
             elif OTHER_SPACE.search(joined):
                 defer("another colour space, which needs the conversions")
             else:
