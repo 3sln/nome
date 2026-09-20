@@ -1,0 +1,31 @@
+# Where a link's annotations are, per Chrome, printed. Written
+# by kin/scripts/linkcorpus.py; see test/link/README.md.
+#
+# A LINK IS AN ANNOTATION AND NOT PAINT: it is in /Annots with
+# a /Rect and either an /A action or a /Dest, so none of this
+# has anything to do with what the page looks like.
+#
+# THE RECTANGLE IS IN 64THS OF A PIXEL measured from the PAGE
+# TOP with y increasing downwards -- which is nome's own frame
+# and not the file's. The file writes y upwards from the
+# bottom, and turning one into the other is the arithmetic
+# this corpus is here to pin.
+#
+# case <name> <n> rect <x0> <y0> <x1> <y1> border <b> -> <target>
+
+case one-line 0 rect 2560 4224 8704 5440 border 0 0 0 -> uri https://example.com/a
+case wrapped 0 rect 2560 4224 13632 5440 border 0 0 0 -> uri https://example.com/b
+case wrapped 1 rect 2560 5760 14272 6976 border 0 0 0 -> uri https://example.com/b
+case wrapped 2 rect 2560 7296 13632 8512 border 0 0 0 -> uri https://example.com/b
+case wrapped 3 rect 2560 8832 12416 10048 border 0 0 0 -> uri https://example.com/b
+case two-links 0 rect 2560 4224 5632 5440 border 0 0 0 -> uri https://example.com/c
+case two-links 1 rect 9344 4224 13056 5440 border 0 0 0 -> uri https://example.com/d
+case internal 0 rect 2560 4224 7488 5440 border 0 0 0 -> dest /target
+case block-link 0 rect 2560 3072 14080 6912 border 0 0 0 -> uri https://example.com/e
+case padded 0 rect 2560 3840 7552 5824 border 0 0 0 -> uri https://example.com/f
+case nested-inline 0 rect 2560 4224 6272 5440 border 0 0 0 -> uri https://example.com/g
+case nested-inline 1 rect 6272 4224 11200 5440 border 0 0 0 -> uri https://example.com/g
+case nested-inline 2 rect 11200 4224 14912 5440 border 0 0 0 -> uri https://example.com/g
+case image-link 0 rect 2560 3072 6656 6592 border 0 0 0 -> uri https://example.com/h
+case empty-href 0 rect 2560 4224 10560 5440 border 0 0 0 -> uri <document>
+case query-fragment 0 rect 2560 4224 8128 5440 border 0 0 0 -> uri https://example.com/i?q=1#frag

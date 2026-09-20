@@ -1,0 +1,158 @@
+;; P5.11: a link is an annotation, and an annotation is a rectangle.
+;;
+;; ISO 32000-1 §12.5: a /Link annotation has a /Rect and either an /A
+;; action or a /Dest, and it is NOT PAINT -- nothing about it appears in a
+;; content stream, and a reader takes it out of the file whole. Which makes
+;; this the one part of a page whose test has nothing to do with what the
+;; page looks like.
+;;
+;; ONE LINK IS SEVERAL ANNOTATIONS. An `<a>` that wraps across three lines
+;; is three /Link entries and not one rectangle round the lot -- and so is
+;; an `<a>` that does not wrap at all but contains a `<b>`, because that
+;; splits the inline into three fragments. THE RULE FOLLOWS THE FRAGMENTS
+;; AND NOT THE SOURCE: what gets a rectangle is what layout produced, which
+;; is why this module takes fragments rather than an element.
+;;
+;; AND THE FILE MEASURES y UPWARDS. Everything else in the engine puts the
+;; origin at the top left of the page and counts down, because that is what
+;; CSS does; a PDF puts it at the bottom left and counts up. The flip is the
+;; whole of the arithmetic here, and it is in one place so that the writer
+;; never does it a second time and differently.
+(ns nome.link
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.port :refer [cells-push cells-drop cells-at cells-len]]
+            [nome.lu :refer [lu-add lu-sub lu-min lu-max]]
+            [kin.lang :refer [defn return let set while if comment do
+                              + - * < > <= >= == != quot rem]]))
+
+(defn ^:pub ^I32 lk-uri [] (return 0))
+(defn ^:pub ^I32 lk-dest [] (return 1))
+
+(defn ^:pub ^I32 lk-flip [^:mut ^Cells out ^I32 x ^I32 y ^I32 w ^I32 h
+                          ^I32 page]
+  (comment "One fragment's rectangle, from nome's frame into the file's:")
+  (comment "four numbers, `x0 y0 x1 y1`, with y measured UP from the")
+  (comment "bottom of a page `page` tall.")
+  (comment "")
+  (comment "NORMALISED, which §12.5.2 requires of a /Rect -- `an array of")
+  (comment "four numbers ... specifying the lower-left x, lower-left y,")
+  (comment "upper-right x, and upper-right y`. A fragment with a negative")
+  (comment "width is not a mistake a caller should have to think about:")
+  (comment "it happens wherever a right-to-left inline is measured from")
+  (comment "its own start, and the rectangle it names is the same one.")
+  (comment "")
+  (comment "AND A FRAGMENT OFF THE PAGE STAYS OFF IT. Nothing is clamped")
+  (comment "to the page box -- a link in a fragment that overflows is a")
+  (comment "link whose rectangle overflows, and a reader that wants it")
+  (comment "clipped can clip it. Clamping here would silently make two")
+  (comment "different annotations the same one.")
+  (cells-drop out 0)
+  (let [^I32 x0 (lu-min x (lu-add x w))
+        ^I32 x1 (lu-max x (lu-add x w))
+        ^I32 top (lu-min y (lu-add y h))
+        ^I32 bottom (lu-max y (lu-add y h))]
+    (cells-push out x0)
+    (cells-push out (lu-sub page bottom))
+    (cells-push out x1)
+    (cells-push out (lu-sub page top)))
+  (return 0))
+
+(defn ^:pub ^I32 lk-rects [^:mut ^Cells out ^Cells frags ^I32 page]
+  (comment "Every fragment's rectangle, four numbers each, in the order")
+  (comment "the fragments came -- which is paint order, which is the")
+  (comment "order a reader will tab through them.")
+  (comment "")
+  (comment "NOTHING IS MERGED. Two fragments that happen to abut are")
+  (comment "still two annotations: Chrome writes three for `outer <b>bold")
+  (comment "bit</b> after` on a single line, and the three touch exactly.")
+  (comment "Merging them would be a guess about what the author meant,")
+  (comment "and an annotation costs a reader nothing.")
+  (comment "")
+  (comment "A TAPE THAT IS NOT A WHOLE NUMBER OF FRAGMENTS IS NOT READ")
+  (comment "PAST ITS END: the last partial four are dropped rather than")
+  (comment "completed with whatever follows.")
+  (cells-drop out 0)
+  (let [^I32 n (cells-len frags)]
+    (let [^:mut ^I32 i 0]
+      (while (<= (+ i 4) n)
+        (do (let [^I32 x0 (cells-at frags i)
+                  ^I32 y0 (cells-at frags (+ i 1))
+                  ^I32 fw (cells-at frags (+ i 2))
+                  ^I32 fh (cells-at frags (+ i 3))]
+              (let [^I32 lo (lu-min x0 (lu-add x0 fw))
+                    ^I32 hi (lu-max x0 (lu-add x0 fw))
+                    ^I32 top (lu-min y0 (lu-add y0 fh))
+                    ^I32 bottom (lu-max y0 (lu-add y0 fh))]
+                (cells-push out lo)
+                (cells-push out (lu-sub page bottom))
+                (cells-push out hi)
+                (cells-push out (lu-sub page top))))
+            (set i (+ i 4))))))
+  (return 0))
+
+(defn ^:pub ^I32 lk-target [^I32 same-document ^I32 has-fragment]
+  (comment "Whether a link is a /Dest into this file or an /A action out")
+  (comment "of it -- and the test is on the RESOLVED URL and not on what")
+  (comment "was written.")
+  (comment "")
+  (comment "BOTH HALVES ARE NEEDED AND CHROME SHOWS WHY. `href=\"\"`")
+  (comment "resolves to the document's own address, which is the same")
+  (comment "document -- and Chrome writes it as a URI ACTION, because")
+  (comment "there is no fragment to go to; following it means loading the")
+  (comment "page again from the top, which is not what a destination")
+  (comment "does. And `https://example.com/i?q=1#frag` HAS a fragment but")
+  (comment "is another document, so it stays a URI with the fragment on")
+  (comment "the end for whatever opens it.")
+  (comment "")
+  (comment "So a destination needs BOTH: the same document AND somewhere")
+  (comment "in it to land. Everything else is an action.")
+  (if (== same-document 0)
+    (return (lk-uri)))
+  (if (== has-fragment 0)
+    (return (lk-uri)))
+  (return (lk-dest)))
+
+(defn ^:pub ^I32 probe [^:mut ^Cells out ^:mut ^Cells frags]
+  (comment "Through the identity gate: rectangles on the page and off")
+  (comment "it, measured from both corners, on pages of several heights")
+  (comment "-- and a run of fragments read as a list.")
+  (let [^:mut ^I32 acc 4759
+        ^:mut ^I32 page 4096]
+    (while (<= page 40000)
+      (do (let [^:mut ^I32 x -6000]
+            (while (<= x 24000)
+              (do (let [^:mut ^I32 h -3000]
+                    (while (<= h 3000)
+                      (do (lk-flip out x (- 20000 x) (+ (quot x 3) 700) h
+                                   page)
+                          (let [^:mut ^I32 i 0]
+                            (while (< i 4)
+                              (do (set acc (+ (* acc 31)
+                                              (+ (cells-at out i) 1)))
+                                  (set i (+ i 1)))))
+                          (set h (+ h 911)))))
+                  (set x (+ x 1373)))))
+          (set page (+ page 6113))))
+    (cells-drop frags 0)
+    (let [^:mut ^I32 k 0]
+      (while (< k 23)
+        (do (cells-push frags (* k 311))
+            (cells-push frags (- 9000 (* k 517)))
+            (cells-push frags (- (* k 73) 400))
+            (cells-push frags (+ (* k 41) 200))
+            (set k (+ k 1)))))
+    (lk-rects out frags 18944)
+    (let [^:mut ^I32 j 0]
+      (while (< j (cells-len out))
+        (do (set acc (+ (* acc 31) (+ (cells-at out j) 1)))
+            (set j (+ j 1)))))
+    (let [^:mut ^I32 s 0]
+      (while (< s 2)
+        (do (let [^:mut ^I32 f 0]
+              (while (< f 2)
+                (do (set acc (+ (* acc 31) (+ (lk-target s f) 1)))
+                    (set f (+ f 1)))))
+            (set s (+ s 1)))))
+    (set acc (+ (* acc 31) (+ (lk-uri) 1)))
+    (set acc (+ (* acc 31) (+ (lk-dest) 1)))
+    (return acc)))
