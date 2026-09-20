@@ -1,0 +1,294 @@
+;; P5.12: a flat list of bookmarks becomes an outline tree.
+;;
+;; Two specifications meet here and neither is enough alone.
+;; css-content-3 §3, vendored at `test/bookmark/css-content-3.html`, says
+;; what an author writes: `bookmark-level`, an integer from one, and
+;; `bookmark-state`, open or closed. ISO 32000-1 §12.3.3, extracted into
+;; `test/pdf/iso32000-extract.txt`, says what a file holds: a tree of items
+;; chained by `/Prev` and `/Next` and reached through `/First` and `/Last`,
+;; each with a `/Count` that is NOT a count of children.
+;;
+;; THE INPUT IS FLAT AND THE OUTPUT IS A TREE, and the whole module is that
+;; conversion. A document produces bookmarks in document order with a level
+;; each; nothing says which is whose child, because the nesting is implied
+;; by the numbers and has to be recovered.
+;;
+;; NO BROWSER IMPLEMENTS `bookmark-*`, so there is no corpus and there will
+;; not be one: this is gated entirely by laws, as `bd-turn` is (D412). What
+;; holds it up is that both halves are written down -- css-content-3 says
+;; which items are displayed, §12.3.3 says exactly how to count them, and
+;; the two have to agree.
+;;
+;; `nome.bookmark` AND NOT `nome.outline`, WHICH IS THE GLYPH ONE. `glyf`
+;; and `loca` had the name first and `og-` with it; a second module called
+;; outline would have put font outlines and document outlines behind one
+;; word, and the prefix `bo-` is checked free against all of them.
+(ns nome.bookmark
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.port :refer [cells-push cells-drop cells-at cells-len]]
+            [kin.lang :refer [defn return let set while if comment do
+                              + - * < > <= >= == != quot rem]]))
+
+(defn ^:pub ^I32 bo-open [] (return 0))
+(defn ^:pub ^I32 bo-closed [] (return 1))
+(defn ^:pub ^I32 bo-none [] (return -1))
+(defn ^:pub ^I32 bo-cells [] (return 6))
+
+(defn ^:pub ^I32 bo-parent-of [^Cells items ^I32 i]
+  (comment "The nearest earlier bookmark with a lower level, or nothing")
+  (comment "if there is none -- which is the whole of the nesting rule.")
+  (comment "")
+  (comment "css-content-3 states it as a VISIBILITY rule rather than as a")
+  (comment "tree: `subsequent bookmarks with bookmark-level greater than")
+  (comment "the given bookmark are displayed, until reaching another")
+  (comment "bookmark of the same level or lower`. `Until reaching another")
+  (comment "bookmark of the same level or lower` is the same sentence as")
+  (comment "`the nearest earlier one with a lower level`, read from the")
+  (comment "other end.")
+  (comment "")
+  (comment "A LEVEL THAT SKIPS IS NOT AN ERROR AND NOT A GAP. An `h3`")
+  (comment "after an `h1` with no `h2` between them is a level 3 whose")
+  (comment "nearest lower neighbour is the level 1, so it is that item's")
+  (comment "child: the tree has two levels while the numbers say one and")
+  (comment "three. The alternative is to invent an empty item to hang it")
+  (comment "on, which would put a bookmark in the file that no element")
+  (comment "asked for and that has nowhere to point.")
+  (let [^I32 n (quot (cells-len items) 2)]
+    (if (>= i n)
+      (return (bo-none)))
+    (if (< i 0)
+      (return (bo-none)))
+    (let [^I32 mine (cells-at items (* i 2))
+          ^:mut ^I32 j (- i 1)]
+      (while (>= j 0)
+        (do (if (< (cells-at items (* j 2)) mine)
+              (return j))
+            (set j (- j 1))))))
+  (return (bo-none)))
+
+(defn ^I32 bo-end-of [^Cells items ^I32 i]
+  (comment "One past the last item in `i`'s own run -- the first later")
+  (comment "item at `i`'s level or above, or the end of the list. A run")
+  (comment "is contiguous because the input is in document order, which")
+  (comment "is what lets everything here be a forward walk rather than a")
+  (comment "recursion.")
+  (let [^I32 n (quot (cells-len items) 2)
+        ^I32 mine (cells-at items (* i 2))]
+    (let [^:mut ^I32 j (+ i 1)]
+      (while (< j n)
+        (do (if (<= (cells-at items (* j 2)) mine)
+              (return j))
+            (set j (+ j 1))))
+      (return n))))
+
+(defn ^I32 bo-visible-from [^Cells items ^I32 from ^I32 stop]
+  (comment "§12.3.3's recursion, which is NOT a count of descendants:")
+  (comment "")
+  (comment "  Step 1. Initialize Count to zero.")
+  (comment "  Step 2. Add to Count the number of immediate children.")
+  (comment "  Step 3. For each of those immediate children whose Count is")
+  (comment "  positive and non-zero, repeat steps 2 and 3.")
+  (comment "")
+  (comment "`WHOSE COUNT IS POSITIVE AND NON-ZERO` IS THE WHOLE OF IT. A")
+  (comment "closed child has a negative Count, so it is counted as ONE --")
+  (comment "it is visible itself -- and its own descendants are not,")
+  (comment "because the recursion does not enter it. An implementation")
+  (comment "that counted all descendants would be right only for a fully")
+  (comment "open tree, which is the case nobody tests.")
+  (comment "")
+  (comment "WALKED FORWARD RATHER THAN RECURSED: the run from `from` to")
+  (comment "`stop` is everything under some item, and a closed item")
+  (comment "inside it has its own run skipped whole.")
+  (let [^:mut ^I32 seen 0
+        ^:mut ^I32 j from]
+    (while (< j stop)
+      (do (set seen (+ seen 1))
+          (if (== (cells-at items (+ (* j 2) 1)) (bo-closed))
+            (set j (bo-end-of items j))
+            (set j (+ j 1)))))
+    (return seen)))
+
+(defn ^:pub ^I32 bo-count [^Cells items ^I32 i]
+  (comment "The `/Count` an item carries, with NOTHING written as zero.")
+  (comment "")
+  (comment "ZERO IS UNAMBIGUOUS AND THAT IS WHY IT IS THE SENTINEL. Table")
+  (comment "153 makes `/Count` required `if the item has any descendants`")
+  (comment "and says nothing about an item without them, so the entry is")
+  (comment "omitted -- and no item WITH descendants can count zero: an")
+  (comment "open one has at least its immediate children, and a closed")
+  (comment "one is the negative of that. So a caller writes the entry")
+  (comment "when this is not zero and leaves it out when it is, with no")
+  (comment "second flag to carry and none to get out of step.")
+  (comment "")
+  (comment "AND A CLOSED ITEM IS THE NEGATIVE OF THE SAME NUMBER: `if the")
+  (comment "outline item is closed, Count is negative and its absolute")
+  (comment "value is the number of descendants that would be visible if")
+  (comment "the outline item were opened` -- so the arithmetic is done")
+  (comment "once and the sign is put on afterwards.")
+  (let [^I32 n (quot (cells-len items) 2)]
+    (if (>= i n)
+      (return 0))
+    (if (< i 0)
+      (return 0))
+    (comment "THE RUN'S END IS TAKEN FIRST AND HELD, which is a rule")
+    (comment "about Rust and not about counting: two calls that each read")
+    (comment "the same tape cannot both appear in one expression, because")
+    (comment "kin hands a Cells over as a mutable borrow and the borrow")
+    (comment "checker refuses the second. The identity gate is where that")
+    (comment "turns up -- Go, Java and C# all take it.")
+    (let [^I32 stop (bo-end-of items i)]
+      (let [^I32 under (bo-visible-from items (+ i 1) stop)]
+        (comment "AND NO SEPARATE CASE FOR A LEAF: nothing under an item")
+        (comment "is nothing counted, and the negative of nothing is")
+        (comment "nothing, so a closed leaf and an open one come out of")
+        (comment "the same line. A guard here returning zero early was")
+        (comment "removed once a mutation showed it could not change an")
+        (comment "answer.")
+        (if (== (cells-at items (+ (* i 2) 1)) (bo-closed))
+          (return (- 0 under)))
+        (return under)))))
+
+(defn ^:pub ^I32 bo-root-count [^Cells items]
+  (comment "The outline dictionary's own `/Count`: `total number of")
+  (comment "visible outline items at all levels of the outline`, which")
+  (comment "`cannot be negative` and `shall be omitted if there are no")
+  (comment "open outline entries`.")
+  (comment "")
+  (comment "EVERY TOP-LEVEL ITEM IS VISIBLE, and so is everything under")
+  (comment "an unbroken chain of open ancestors -- so this is the same")
+  (comment "walk as an item's own count, started before the first item")
+  (comment "and with no level to stop at.")
+  (let [^I32 n (quot (cells-len items) 2)]
+    (return (bo-visible-from items 0 n))))
+
+(defn ^I32 bo-sibling [^Cells items ^I32 i ^I32 step ^I32 n]
+  (comment "The nearest item either side of `i` that shares its parent.")
+  (comment "")
+  (comment "SIBLINGS SHARE A PARENT AND NOT A LEVEL, which is only")
+  (comment "visible once a level skips. `1 3 3 2` gives the level-one")
+  (comment "item three children whose levels are three, three and TWO --")
+  (comment "each has the level-one item as its nearest earlier lower")
+  (comment "neighbour, so each is its child, and the chain through")
+  (comment "`/Next` has to visit all three. A search for the nearest item")
+  (comment "at the SAME level finds two of them and drops the third,")
+  (comment "which is what the first version of this did and what three of")
+  (comment "the gate's thirteen shapes caught.")
+  (comment "")
+  (comment "AND THE WALK STOPS WHEN IT LEAVES THE PARENT'S RUN, which is")
+  (comment "at an item no deeper than the parent -- everything between")
+  (comment "two siblings belongs to the first of them, so the test is on")
+  (comment "the parent rather than on what lies between. A top-level item")
+  (comment "has no run to leave, and its siblings are every other")
+  (comment "top-level item however deep their numbers look.")
+  (comment "")
+  (comment "THAT STOP BOUNDS THE WORK AND CANNOT CHANGE THE ANSWER, and")
+  (comment "a mutation deleting it survives for that reason. NO ITEM")
+  (comment "OUTSIDE A PARENT'S RUN CAN HAVE THAT PARENT: the run ends at")
+  (comment "the first item no deeper than the parent, and for anything")
+  (comment "after it, either it is deeper than that item -- so its")
+  (comment "nearest earlier shallower neighbour is that item or a later")
+  (comment "one, never the parent, which is before -- or it is no deeper,")
+  (comment "and then its parent is shallower than the parent is. Either")
+  (comment "way the walk would find nothing and run to the end. It stays")
+  (comment "because a search that reads the whole list to answer about")
+  (comment "two neighbours is a different shape of program.")
+  (comment "")
+  (comment "AND THE SAME ARGUMENT RETIRED A SECOND GUARD: a test for")
+  (comment "reaching the parent itself was covered by this one, because")
+  (comment "scanning BACKWARDS the first item at or above the parent's")
+  (comment "level IS the parent -- anything between them deeper than the")
+  (comment "parent would otherwise have been this item's parent instead.")
+  (let [^I32 parent (bo-parent-of items i)
+        ^:mut ^I32 j (+ i step)
+        ^:mut ^I32 k 0]
+    (while (< k n)
+      (do (if (< j 0)
+            (return (bo-none)))
+          (if (>= j n)
+            (return (bo-none)))
+          (if (!= parent (bo-none))
+            (if (<= (cells-at items (* j 2)) (cells-at items (* parent 2)))
+              (return (bo-none))))
+          (if (== (bo-parent-of items j) parent)
+            (return j))
+          (set j (+ j step))
+          (set k (+ k 1)))))
+  (return (bo-none)))
+
+(defn ^:pub ^I32 bo-tree [^:mut ^Cells out ^Cells items]
+  (comment "Six numbers an item: parent, prev, next, first, last and")
+  (comment "count, each an index into the same list or `bo-none`.")
+  (comment "")
+  (comment "TABLE 153's ENTRIES ARE INDICES HERE AND REFERENCES THERE. A")
+  (comment "file needs `shall be an indirect reference` for every one of")
+  (comment "them; this module has no object numbers and no opinion about")
+  (comment "them, so it answers in POSITIONS and the writer turns each")
+  (comment "into a reference. That also makes the whole tree one array")
+  (comment "with no pointers in it, which is what lets the identity gate")
+  (comment "hash it.")
+  (cells-drop out 0)
+  (let [^I32 n (quot (cells-len items) 2)]
+    (let [^:mut ^I32 i 0]
+      (while (< i n)
+        (do (cells-push out (bo-parent-of items i))
+            (cells-push out (bo-sibling items i -1 n))
+            (cells-push out (bo-sibling items i 1 n))
+            (comment "The children are the items in `i`'s run whose")
+            (comment "parent is `i` -- the first and the last of them.")
+            (comment "Stopping at the run's end bounds the work and")
+            (comment "cannot change the answer, for the reason")
+            (comment "`bo-sibling` gives: nothing after it has `i` as a")
+            (comment "parent.")
+            (let [^I32 stop (bo-end-of items i)
+                  ^:mut ^I32 first (bo-none)
+                  ^:mut ^I32 last (bo-none)
+                  ^:mut ^I32 j (+ i 1)]
+              (while (< j stop)
+                (do (if (== (bo-parent-of items j) i)
+                      (do (if (== first (bo-none))
+                            (set first j))
+                          (set last j)))
+                    (set j (+ j 1))))
+              (cells-push out first)
+              (cells-push out last))
+            (cells-push out (bo-count items i))
+            (set i (+ i 1))))))
+  (return 0))
+
+(defn ^:pub ^I32 probe [^:mut ^Cells out ^:mut ^Cells items]
+  (comment "Through the identity gate: outlines built from a walk that")
+  (comment "climbs and falls by more than one level at a time, with")
+  (comment "every fourth item shut, so that skipped levels and closed")
+  (comment "runs are both reached rather than merely defined.")
+  (let [^:mut ^I32 acc 3931
+        ^:mut ^I32 seed 1]
+    (while (<= seed 23)
+      (do (cells-drop items 0)
+          (let [^:mut ^I32 k 0
+                ^:mut ^I32 level 1]
+            (while (< k 17)
+              (do (cells-push items level)
+                  (if (== (rem (+ k seed) 4) 0)
+                    (cells-push items (bo-closed))
+                    (cells-push items (bo-open)))
+                  (set level (+ level (- (rem (* (+ k seed) 7) 5) 2)))
+                  (if (< level 1)
+                    (set level 1))
+                  (set k (+ k 1))))
+            (bo-tree out items)
+            (let [^:mut ^I32 i 0]
+              (while (< i (cells-len out))
+                (do (set acc (+ (* acc 31) (+ (cells-at out i) 1)))
+                    (set i (+ i 1)))))
+            (set acc (+ (* acc 31) (+ (bo-root-count items) 1)))
+            (let [^:mut ^I32 j 0]
+              (while (< j 17)
+                (do (set acc (+ (* acc 31) (+ (bo-count items j) 1)))
+                    (set acc (+ (* acc 31) (+ (bo-parent-of items j) 1)))
+                    (set j (+ j 1))))))
+          (set seed (+ seed 1))))
+    (set acc (+ (* acc 31) (+ (bo-open) 1)))
+    (set acc (+ (* acc 31) (+ (bo-closed) 1)))
+    (set acc (+ (* acc 31) (+ (bo-none) 1)))
+    (set acc (+ (* acc 31) (+ (bo-cells) 1)))
+    (return acc)))
