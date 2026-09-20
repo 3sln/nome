@@ -1,0 +1,112 @@
+;; P5.8: the four sides of a border, and where two of them meet.
+;;
+;; css-backgrounds-3 §3 and §4.4, vendored at
+;; `test/background/css-backgrounds-3.html`. A border is four bands between
+;; the border box and the padding box, and the only question that is not
+;; arithmetic is what happens at a corner, where two bands would otherwise
+;; overlap.
+;;
+;; THE CORNER IS SPLIT BY A LINE BETWEEN THE TWO CORNERS. §4.4 calls it the
+;; `color and style transition`, and for a corner with no radius it is the
+;; straight line from the box's OUTER corner to its INNER one -- so each
+;; band is a trapezium whose parallel edges are the outer and inner edges of
+;; its own side and whose slanted ends are those transitions.
+;;
+;; WHICH MEANS THE SPLIT IS NOT A DIAGONAL. A forty-five degree line is what
+;; a corner gets when the two widths are equal, and nothing else: a twenty
+;; pixel top against a twenty-seven pixel left is split by a line that runs
+;; twenty-seven across for twenty down. An engine that mitred at a constant
+;; angle would be right about the common case and wrong wherever a border is
+;; thicker on one side.
+;;
+;; AND THE FOUR BANDS TILE THE FRAME EXACTLY -- no gap and no overlap, which
+;; is what makes the transition a LINE rather than a seam. Two adjoining
+;; bands share the whole of it, corner to corner.
+(ns nome.border
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.port :refer [cells-push cells-drop cells-at]]
+            [nome.lu :refer [lu-add lu-sub]]
+            [kin.lang :refer [defn return let set while if comment do
+                              + - * < > <= >= == != quot rem]]))
+
+(defn ^:pub ^I32 bd-top [] (return 0))
+(defn ^:pub ^I32 bd-right [] (return 1))
+(defn ^:pub ^I32 bd-bottom [] (return 2))
+(defn ^:pub ^I32 bd-left [] (return 3))
+(defn ^:pub ^I32 bd-sides [] (return 4))
+
+(defn ^:pub ^I32 bd-side [^:mut ^Cells out ^I32 x ^I32 y ^I32 w ^I32 h
+                          ^I32 top ^I32 right ^I32 bottom ^I32 left
+                          ^I32 side]
+  (comment "One side's band, as four corners: the two on the border box")
+  (comment "and then the two on the padding box, in the order a painter")
+  (comment "would walk them -- so the first and the last are the ends of")
+  (comment "one transition and the middle two are the ends of the other.")
+  (comment "")
+  (comment "EIGHT NUMBERS AND NOT A RECTANGLE, because only a side whose")
+  (comment "two neighbours are both nothing is one. The quadrilateral is")
+  (comment "the general case and the rectangle falls out of it.")
+  (cells-drop out 0)
+  (let [^I32 x1 (lu-add x w)
+        ^I32 y1 (lu-add y h)]
+    (let [^I32 xl (lu-add x left)
+          ^I32 xr (lu-sub x1 right)
+          ^I32 yt (lu-add y top)
+          ^I32 yb (lu-sub y1 bottom)]
+      (if (== side (bd-top))
+        (do (cells-push out x)
+            (cells-push out y)
+            (cells-push out x1)
+            (cells-push out y)
+            (cells-push out xr)
+            (cells-push out yt)
+            (cells-push out xl)
+            (cells-push out yt)
+            (return 0)))
+      (if (== side (bd-right))
+        (do (cells-push out x1)
+            (cells-push out y)
+            (cells-push out x1)
+            (cells-push out y1)
+            (cells-push out xr)
+            (cells-push out yb)
+            (cells-push out xr)
+            (cells-push out yt)
+            (return 0)))
+      (if (== side (bd-bottom))
+        (do (cells-push out x1)
+            (cells-push out y1)
+            (cells-push out x)
+            (cells-push out y1)
+            (cells-push out xl)
+            (cells-push out yb)
+            (cells-push out xr)
+            (cells-push out yb)
+            (return 0)))
+      (cells-push out x)
+      (cells-push out y1)
+      (cells-push out x)
+      (cells-push out y)
+      (cells-push out xl)
+      (cells-push out yt)
+      (cells-push out xl)
+      (cells-push out yb)))
+  (return 0))
+
+(defn ^:pub ^I32 probe [^:mut ^Cells out]
+  (comment "Through the identity gate: every side of frames whose four")
+  (comment "widths are all different, including ones that eat the box.")
+  (let [^:mut ^I32 acc 2917
+        ^:mut ^I32 k 0]
+    (while (< k 20)
+      (do (let [^:mut ^I32 s 0]
+            (while (< s (bd-sides))
+              (do (bd-side out (* k 37) (- (* k 53) 400) 12864 7872
+                           (* k 149) (* k 211) (* k 97) (* k 173) s)
+                  (let [^:mut ^I32 i 0]
+                    (while (< i 8)
+                      (do (set acc (+ (* acc 31) (+ (cells-at out i) 1)))
+                          (set i (+ i 1)))))
+                  (set s (+ s 1)))))
+          (set k (+ k 1))))
+    (return acc)))

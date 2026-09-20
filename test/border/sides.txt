@@ -1,0 +1,22 @@
+# Where a border's bands are, per Chrome, printed.
+# Written by kin/scripts/bordercorpus.py; see
+# test/border/README.md. LENGTHS ARE LAYOUT UNITS, relative to
+# the border box's top left corner.
+#
+# case <name> box <w> <h> width <top> <right> <bottom> <left>
+#   <side> <x> <y> x4     side is `left` or `right`; the corners
+#                         are a set, in no particular order
+#
+# ONLY THE LEFT AND RIGHT ARE HERE. Chrome paints the top and
+# bottom as full-width rectangles and covers their corners with
+# these two, so those two are the only bands in the file with
+# their own shape.
+
+case even box 12864 7872 width 1280 1280 1280 1280 left 0 0 0 7872 1280 1280 1280 6592 right 11584 1280 11584 6592 12864 0 12864 7872
+case uneven box 12864 7872 width 1280 2240 768 1728 left 0 0 0 7872 1728 1280 1728 7104 right 10624 1280 10624 7104 12864 0 12864 7872
+case thin box 12864 7872 width 64 128 192 256 left 0 0 0 7872 256 64 256 7680 right 12736 64 12736 7680 12864 0 12864 7872
+case one-side box 12864 7872 width 0 1920 0 0 right 10944 0 10944 7872 12864 0 12864 7872
+case two-sides box 12864 7872 width 1088 0 0 1856 left 0 0 0 7872 1856 1088 1856 7872
+case thick box 12864 7872 width 3200 4480 2560 3840 left 0 0 0 7872 3840 3200 3840 5312 right 8384 3200 8384 5312 12864 0 12864 7872
+case all-but-top box 12864 7872 width 0 1536 1536 1536 left 0 0 0 7872 1536 0 1536 6336 right 11328 0 11328 6336 12864 0 12864 7872
+case narrow-box box 3904 2624 width 768 576 384 192 left 0 0 0 2624 192 768 192 2240 right 3328 768 3328 2240 3904 0 3904 2624
