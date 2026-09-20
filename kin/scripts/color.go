@@ -11,8 +11,8 @@ package main
 import (
 	"encoding/json"
 	"fmt"
-	"nome/cssvalues"
 	"nome/csstokens"
+	"nome/cssvalues"
 	"nome/port"
 	"os"
 	"path/filepath"
@@ -98,8 +98,17 @@ type fourRow struct {
 }
 
 type four struct {
-	Rows     []fourRow      `json:"rows"`
-	Deferred map[string]int `json:"deferred"`
+	Rows []fourRow `json:"rows"`
+	// THE ROWS AND NOT A COUNT. `extract.py` used to record only how
+	// many rows each deferral swallowed, which made them unauditable:
+	// the roadmap claimed for a long time that nothing in the corpus
+	// reached Color 4's wider `hsl()`, while the file was quietly
+	// counting six rows that did, and there was no way to see them
+	// without editing the extractor.
+	Deferred map[string][]struct {
+		In   string   `json:"in"`
+		Want []string `json:"want"`
+	} `json:"deferred"`
 }
 
 func main() {
@@ -172,7 +181,9 @@ func main() {
 			if json.Unmarshal(raw, &c) != nil {
 				fmt.Println("  SKIP color4.json unreadable")
 			} else {
-				deferred = c.Deferred
+				for k, v := range c.Deferred {
+					deferred[k] = len(v)
+				}
 				for _, r := range c.Rows {
 					score(r.In, r.Want...)
 				}

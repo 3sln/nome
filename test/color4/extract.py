@@ -207,6 +207,16 @@ OTHER_SPACE = re.compile(r"\b(?:color|lab|lch|oklab|oklch|color-mix)\(")
 
 
 def polar_numbers(v):
+    """Whether an hsl() or hwb() writes bare numbers where a percentage
+    could go.
+
+    NOTHING DEFERS ON THIS ANY MORE.  Color 4 widened both functions to
+    take `<percentage> | <number>` in the space-separated syntax, and
+    nome does too, so the six rows this used to hold back are scored.
+    It is kept because it is the only place the rule is written down as
+    a test rather than as prose, and because a future widening -- `rgb()`
+    mixing numbers and percentages is the other half -- will want it.
+    """
     m = re.search(r"\b(?:hsla?|hwb)\(", v)
     if not m:
         return False
@@ -238,7 +248,12 @@ def main():
     seen = set()
 
     def defer(why):
-        deferred[why] = deferred.get(why, 0) + 1
+        # THE ROWS AND NOT A COUNT. A deferral that records only how many
+        # rows it swallowed cannot be audited: the roadmap claimed for a
+        # long time that nothing in the corpus reached Color 4's wider
+        # `hsl()`, while this file was quietly counting six rows that did,
+        # and there was no way to see them without editing this script.
+        deferred.setdefault(why, []).append({"in": got, "want": want})
 
     for name in sorted(os.listdir(WPT)):
         if not name.endswith(".html"):
@@ -251,9 +266,6 @@ def main():
             joined = got + " " + " ".join(want)
             if CONTAINER.search(got):
                 defer("a container unit, which needs P2.19")
-            elif polar_numbers(got):
-                defer("a bare number where an hsl or hwb component goes, "
-                      "which is a Color 4 relaxation")
             elif got.lower().lstrip("/*").strip().startswith("currentcolor"):
                 defer("`currentcolor`, whose answer is the inherited colour")
             elif "var(" in got:
@@ -267,7 +279,8 @@ def main():
 
     json.dump({"rows": rows, "deferred": deferred}, sys.stdout, indent=0)
     sys.stdout.write("\n")
-    print("  %d rows, %d deferred" % (len(rows), sum(deferred.values())),
+    print("  %d rows, %d deferred" % (len(rows),
+                                      sum(len(v) for v in deferred.values())),
           file=sys.stderr)
 
 

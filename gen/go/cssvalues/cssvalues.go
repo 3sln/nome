@@ -3254,13 +3254,63 @@ func hueChannel(m1 int32, m2 int32, h int32) int32 {
 	return m1
 }
 
+func polarKind(kind int32, sep int32) int32 {
+	// Whether a saturation or lightness is written acceptably, given
+	// which syntax the separators say this is. A percentage always
+	// is; a NUMBER is only in the space-separated form, where Color
+	// 4's grammar reads `<percentage> | <number> | none`, and never
+	// in the legacy comma form, which keeps Color 3's.
+	//
+	// ONE if it is acceptable, so a caller compares against one and
+	// reads like the tests either side of it.
+	//
+	// `chan-kind` ANSWERS A CLOSED SET -- 0, 1 or -1 -- and this
+	// leans on that once and not twice. A guard refusing a negative
+	// before asking about the separator was deleted: a refusal
+	// falls past the comma test and then fails the number test, so
+	// it was answering nothing the last line did not.
+	//
+	// AND THE LAST TEST STAYS THOUGH A MUTATION SURVIVES IT.
+	// Returning one for everything that reaches it is the same
+	// answer TODAY, because the only kind left is a number -- but
+	// it would be the same answer only while `chan-kind`'s set
+	// stays closed, and that is a fact about another function. A
+	// test that names what it accepts costs one comparison and
+	// does not have to be revisited when something else grows a
+	// third kind.
+	if kind == 1 {
+		return 1
+	}
+	if sep >= 0 {
+		return 0
+	}
+	if kind == 0 {
+		return 1
+	}
+	return 0
+}
+
 func HslFunction(out *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *port.Cells, b []byte, toks *port.Cells, i int32, n int32) int32 {
 	// `hsl(…)` and `hsla(…)`, in both syntaxes.
 	//
-	// SATURATION AND LIGHTNESS MUST BE PERCENTAGES. Color 4 also
-	// accepts bare numbers for them; Color 3 does not, and `hsl(0, 0,
-	// 0)` being invalid is what the corpus here checks. Widening this
-	// is a Color 4 change and belongs with the rest of Color 4.
+	// SATURATION AND LIGHTNESS ARE PERCENTAGES IN THE COMMA SYNTAX
+	// AND EITHER IN THE SPACE ONE. Color 4 gives the two forms
+	// different grammars on purpose: the legacy
+	// `hsl(H, S%, L%, A?)` keeps Color 3's, where `hsl(0, 0, 0)` is
+	// INVALID, and the modern `hsl(H S L / A)` takes
+	// `<percentage> | <number> | none` for each, so `hsl(60 100
+	// 37.5)` is a saturation of one and a lightness of three
+	// eighths.
+	//
+	// THE SAME CORPUS PROVES BOTH HALVES, which is why the
+	// relaxation is on the SEPARATOR and not on the channel: it
+	// holds rows where a comma with bare numbers is refused and
+	// rows where a space with bare numbers is accepted, and a
+	// widening that ignored the separator would fail the first set
+	// to pass the second.
+	//
+	// A BARE NUMBER IS READ AT THE PERCENTAGE'S SCALE, as it is in
+	// `hwb-amount`: `100` is `100%` and not a hundredfold.
 	var a1 int32 = noSpace(toks, i, n)
 	if a1 >= n {
 		return CkNone()
@@ -3275,7 +3325,7 @@ func HslFunction(out *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *p
 	if a2 < 0 {
 		return CkNone()
 	}
-	if chanKind(mprog, mops, mstack, mctx, b, toks, a2, n) != 1 {
+	if polarKind(chanKind(mprog, mops, mstack, mctx, b, toks, a2, n), sep1) != 1 {
 		return CkNone()
 	}
 	var sat int32 = clampOne(lu.RoundDiv(chanValue(mprog, mops, mstack, mctx, b, toks, a2, n), 100))
@@ -3285,7 +3335,7 @@ func HslFunction(out *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *p
 	if a3 < 0 {
 		return CkNone()
 	}
-	if chanKind(mprog, mops, mstack, mctx, b, toks, a3, n) != 1 {
+	if polarKind(chanKind(mprog, mops, mstack, mctx, b, toks, a3, n), sep1) != 1 {
 		return CkNone()
 	}
 	if bothOrNeither(sep1, sep2) != 1 {

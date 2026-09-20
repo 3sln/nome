@@ -22441,6 +22441,18 @@
 ]
 },
 {
+"in": "hsl(calc(50 + (sign(1em - 10px) * 10)) 100 37.5 / 0.5)",
+"want": [
+"rgba(191, 191, 0, 0.5)"
+]
+},
+{
+"in": "hsla(calc(50 + (sign(1em - 10px) * 10)) 100 37.5 / 0.5)",
+"want": [
+"rgba(191, 191, 0, 0.5)"
+]
+},
+{
 "in": "hsl(60deg 100% 37.5% / calc(50% + (sign(1em - 10px) * 10%)))",
 "want": [
 "rgba(191, 191, 0, 0.6)"
@@ -22450,6 +22462,18 @@
 "in": "hsla(60deg 100% 37.5% / calc(50% + (sign(1em - 10px) * 10%)))",
 "want": [
 "rgba(191, 191, 0, 0.6)"
+]
+},
+{
+"in": "hsl(60 100 37.5 / calc(0.75 + (sign(1em - 10px) * 0.1)))",
+"want": [
+"rgba(191, 191, 0, 0.85)"
+]
+},
+{
+"in": "hsla(60 100 37.5 / calc(0.75 + (sign(1em - 10px) * 0.1)))",
+"want": [
+"rgba(191, 191, 0, 0.85)"
 ]
 },
 {
@@ -22801,9 +22825,21 @@
 ]
 },
 {
+"in": "hwb(calc(110 + (sign(1em - 10px) * 10)) 30 50 / 0.5)",
+"want": [
+"rgba(77, 128, 77, 0.5)"
+]
+},
+{
 "in": "hwb(120deg 30% 50% / calc(50% + (sign(1em - 10px) * 10%)))",
 "want": [
 "rgba(77, 128, 77, 0.6)"
+]
+},
+{
+"in": "hwb(120 30 50 / calc(0.75 + (sign(1em - 10px) * 0.1)))",
+"want": [
+"rgba(77, 128, 77, 0.85)"
 ]
 },
 {
@@ -25149,10 +25185,271 @@
 }
 ],
 "deferred": {
-"`none`, the missing component -- its own stage": 32,
-"a bare number where an hsl or hwb component goes, which is a Color 4 relaxation": 6,
-"a container unit, which needs P2.19": 6,
-"`currentcolor`, whose answer is the inherited colour": 3,
-"`var()`, which needs P2.18": 2
+"`none`, the missing component -- its own stage": [
+{
+"in": "hsl(none none none)",
+"want": [
+"hsl(none none none)"
+]
+},
+{
+"in": "hsl(none none none / none)",
+"want": [
+"hsl(none none none / none)"
+]
+},
+{
+"in": "hsla(none none none)",
+"want": [
+"hsl(none none none)"
+]
+},
+{
+"in": "hsla(none none none / none)",
+"want": [
+"hsl(none none none / none)"
+]
+},
+{
+"in": "hsl(120 none none)",
+"want": [
+"hsl(120 none none)"
+]
+},
+{
+"in": "hsl(120 80% none)",
+"want": [
+"hsl(120 80% none)"
+]
+},
+{
+"in": "hsl(120 none 50%)",
+"want": [
+"hsl(120 none 50%)"
+]
+},
+{
+"in": "hsl(120 100% 50% / none)",
+"want": [
+"hsl(120 100% 50% / none)"
+]
+},
+{
+"in": "hsl(none 100% 50%)",
+"want": [
+"hsl(none 100% 50%)"
+]
+},
+{
+"in": "hwb(none none none)",
+"want": [
+"hwb(none none none)"
+]
+},
+{
+"in": "hwb(none none none / none)",
+"want": [
+"hwb(none none none / none)"
+]
+},
+{
+"in": "hwb(120 none none)",
+"want": [
+"hwb(120 none none)"
+]
+},
+{
+"in": "hwb(120 80% none)",
+"want": [
+"hwb(120 80% none)"
+]
+},
+{
+"in": "hwb(120 none 50%)",
+"want": [
+"hwb(120 none 50%)"
+]
+},
+{
+"in": "hwb(120 30% 50% / none)",
+"want": [
+"hwb(120 30% 50% / none)"
+]
+},
+{
+"in": "hwb(none 100% 50% / none)",
+"want": [
+"hwb(none 100% 50% / none)"
+]
+},
+{
+"in": "rgb(none none none)",
+"want": [
+"color(srgb none none none)"
+]
+},
+{
+"in": "rgb(none none none / none)",
+"want": [
+"color(srgb none none none / none)"
+]
+},
+{
+"in": "rgb(128 none none)",
+"want": [
+"color(srgb 0.50196078 none none)"
+]
+},
+{
+"in": "rgb(128 none none / none)",
+"want": [
+"color(srgb 0.50196078 none none / none)"
+]
+},
+{
+"in": "rgb(none none none / .5)",
+"want": [
+"color(srgb none none none / 0.5)"
+]
+},
+{
+"in": "rgb(20% none none)",
+"want": [
+"color(srgb 0.2 none none)"
+]
+},
+{
+"in": "rgb(20% none none / none)",
+"want": [
+"color(srgb 0.2 none none / none)"
+]
+},
+{
+"in": "rgb(none none none / 50%)",
+"want": [
+"color(srgb none none none / 0.5)"
+]
+},
+{
+"in": "rgba(none none none)",
+"want": [
+"color(srgb none none none)"
+]
+},
+{
+"in": "rgba(none none none / none)",
+"want": [
+"color(srgb none none none / none)"
+]
+},
+{
+"in": "rgba(128 none none)",
+"want": [
+"color(srgb 0.50196078 none none)"
+]
+},
+{
+"in": "rgba(128 none none / none)",
+"want": [
+"color(srgb 0.50196078 none none / none)"
+]
+},
+{
+"in": "rgba(none none none / .5)",
+"want": [
+"color(srgb none none none / 0.5)"
+]
+},
+{
+"in": "rgba(20% none none)",
+"want": [
+"color(srgb 0.2 none none)"
+]
+},
+{
+"in": "rgba(20% none none / none)",
+"want": [
+"color(srgb 0.2 none none / none)"
+]
+},
+{
+"in": "rgba(none none none / 50%)",
+"want": [
+"color(srgb none none none / 0.5)"
+]
+}
+],
+"a container unit, which needs P2.19": [
+{
+"in": "hsla(calc(50deg + (sign(2cqw - 10px) * 10deg)), 100%, 37.5%, 51%)",
+"want": [
+"rgba(191, 191, 0, 0.51)"
+]
+},
+{
+"in": "hsla(calc(50deg + (sign(2cqw - 10px) * 10deg)), 100%, 37.5%, 52%)",
+"want": [
+"rgba(191, 128, 0, 0.52)"
+]
+},
+{
+"in": "hwb(calc(110deg + (sign(2cqw - 10px) * 10deg)) 30 50 / 51%)",
+"want": [
+"rgba(77, 128, 77, 0.51)"
+]
+},
+{
+"in": "hwb(calc(110deg + (sign(2cqw - 10px) * 10deg)) 30 50 / 52%)",
+"want": [
+"rgba(94, 128, 77, 0.52)"
+]
+},
+{
+"in": "rgba(calc(50% + (sign(2cqw - 10px) * 10%)), 0%, 0%, 51%)",
+"want": [
+"rgba(153, 0, 0, 0.51)"
+]
+},
+{
+"in": "rgba(calc(50% + (sign(2cqw - 10px) * 10%)), 0%, 0%, 52%)",
+"want": [
+"rgba(102, 0, 0, 0.52)"
+]
+}
+],
+"`currentcolor`, whose answer is the inherited colour": [
+{
+"in": "currentColor",
+"want": [
+"rgb(255, 0, 0)"
+]
+},
+{
+"in": "CURRENTcolor",
+"want": [
+"rgb(255, 0, 0)"
+]
+},
+{
+"in": "currentcolor",
+"want": [
+"rgb(255, 0, 0)"
+]
+}
+],
+"`var()`, which needs P2.18": [
+{
+"in": "rgb(var(--high), 0, 0)",
+"want": [
+"rgb(255, 0, 0)"
+]
+},
+{
+"in": "rgb(var(--negative), 64, 128)",
+"want": [
+"rgb(0, 64, 128)"
+]
+}
+]
 }
 }
