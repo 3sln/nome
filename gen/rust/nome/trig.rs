@@ -62,6 +62,77 @@ pub fn tg_cos(angle: i32) -> i32 {
     // a second one could disagree with it.
     return tg_sin(angle + tg_quarter());
 }
+pub(crate) fn tg_cross(angle: i32, dx: i32, dy: i32) -> i64 {
+    // How far the direction at `angle` is from the vector (dx,
+    // dy), as a cross product: positive where the vector lies
+    // CLOCKWISE of the angle, which in a coordinate system whose
+    // y runs down the page is the direction the angles go.
+    // 
+    // IN SIXTY-FOUR BITS, because a sine is 65536 and a page is
+    // tens of thousands of layout units across: the product is
+    // past an i32 before either number is unusual.
+    return ((tg_sin(angle) as i64) * (dy as i64)) + ((tg_cos(angle) as i64) * (dx as i64));
+}
+pub(crate) fn tg_miss(angle: i32, dx: i32, dy: i32) -> i64 {
+    let v: i64 = tg_cross(angle, dx, dy);
+    if v < (0 as i64) {
+        return (0 as i64) - v;
+    }
+    return v;
+}
+pub fn tg_atan2(dx: i32, dy: i32) -> i32 {
+    // The angle of the direction (dx, dy), in degrees at `one`,
+    // measured the way CSS measures one: ZERO POINTS UP and
+    // positive angles turn CLOCKWISE, with y running down the
+    // page. A conic gradient is this function and a colour table.
+    // 
+    // BY BISECTION AGAINST THE SINE TABLE, and not by a table of
+    // its own. The cross product of the answer's direction with
+    // the vector is zero, and it falls through zero exactly once
+    // in any half turn -- so the quadrant is read off the two
+    // signs and thirteen halvings settle the rest to a single
+    // unit. A second table would be a second thing to get wrong,
+    // and would have to agree with the first at every quarter.
+    // 
+    // THE CENTRE ITSELF HAS NO ANGLE. A ray needs a direction and
+    // the centre is where they all start, so nought is the answer
+    // and it is a choice -- the alternative is to leave a pixel of
+    // a gradient undefined.
+    if dx == 0 {
+        if dy == 0 {
+            return 0;
+        }
+    }
+    let mut lo: i32 = 0;
+    let mut hi: i32 = tg_quarter();
+    if dx >= 0 {
+        if dy > 0 {
+            lo = tg_quarter();
+            hi = 2 * tg_quarter();
+        }
+    } else if dy >= 0 {
+        lo = 2 * tg_quarter();
+        hi = 3 * tg_quarter();
+    } else {
+        lo = 3 * tg_quarter();
+        hi = tg_turn();
+    }
+    while (hi - lo) > 1 {
+        let mid: i32 = (lo + hi) / 2;
+        if tg_cross(mid, dx, dy) > (0 as i64) {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    if tg_miss(lo, dx, dy) < tg_miss(hi, dx, dy) {
+        return lo;
+    }
+    if hi >= tg_turn() {
+        return 0;
+    }
+    return hi;
+}
 pub fn probe() -> i32 {
     // Through the identity gate: a whole turn either way at a step
     // that is not a divisor of the table's, so that the
@@ -72,6 +143,22 @@ pub fn probe() -> i32 {
         acc = (acc * 31) + (tg_sin(a) + 1);
         acc = (acc * 31) + (tg_cos(a) + 1);
         a += 37;
+    }
+    // And the angle of a direction, over a ring of them at a
+    // radius where a single unit of the answer is visible.
+    let mut t: i32 = 0;
+    while t < 23040 {
+        acc = (acc * 31) + (tg_atan2(tg_sin(t), 0 - tg_cos(t)) + 1);
+        t += 173;
+    }
+    let mut gx: i32 = -2000;
+    while gx <= 2000 {
+        let mut gy: i32 = -2000;
+        while gy <= 2000 {
+            acc = (acc * 31) + (tg_atan2(gx, gy) + 1);
+            gy += 617;
+        }
+        gx += 617;
     }
     acc = (acc * 31) + (tg_one() + 1);
     acc = (acc * 31) + (tg_degree() + 1);

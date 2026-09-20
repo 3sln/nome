@@ -460,6 +460,176 @@ func main() {
 			" times", phase))
 	}
 
+	// ------------------------------- css-images-4 §3.3's cone, drawn
+	//
+	// A conic gradient does not print as geometry either -- PDF has no
+	// conic shading -- so this corpus is DRAWN, with hard-edged sectors,
+	// and what it records is the last pixel of one colour and the first
+	// of the next round a circle. The boundary lies BETWEEN them, and
+	// that is what the module has to agree with.
+	{
+		path := filepath.Join(repo, "test", "gradient", "cones.txt")
+		fh, err := os.Open(path)
+		if err != nil {
+			fmt.Printf("  FAIL %v\n", err)
+			os.Exit(1)
+		}
+		defer fh.Close()
+		cones, bounds := 0, 0
+		sc := bufio.NewScanner(fh)
+		for n := 1; sc.Scan(); n++ {
+			line := strings.TrimSpace(sc.Text())
+			if line == "" || strings.HasPrefix(line, "#") {
+				continue
+			}
+			f := strings.Fields(line)
+			iv := func(at int) int32 {
+				v, err := strconv.Atoi(f[at])
+				if err != nil {
+					fmt.Printf("  FAIL %s:%d: %q is not a number\n", path,
+						n, f[at])
+					os.Exit(1)
+				}
+				return int32(v)
+			}
+			name, from := f[1], iv(3)
+			stops := [2]int32{iv(8), iv(9)}
+			var got []int32
+			for i := 12; i < len(f); i++ {
+				got = append(got, iv(i))
+			}
+			cones++
+			bad := ""
+			for i, stop := range stops {
+				if 2*i+1 >= len(got) {
+					break
+				}
+				// A point far out along each of the two rays the
+				// screenshot bracketed the boundary with.
+				at := func(angle int32) int32 {
+					dx := int32(int64(trig.TgSin(angle)) * 64000 /
+						int64(trig.TgOne()))
+					dy := -int32(int64(trig.TgCos(angle)) * 64000 /
+						int64(trig.TgOne()))
+					return gradient.GdConicAt(dx, dy, from)
+				}
+				before := at(got[2*i])
+				after := at(got[2*i+1])
+				bounds++
+				if before >= stop && bad == "" {
+					bad = fmt.Sprintf("%s: the ray at %d is already past"+
+						" the stop at %d", name, got[2*i], stop)
+				}
+				if after < stop && bad == "" {
+					bad = fmt.Sprintf("%s: the ray at %d has not reached"+
+						" the stop at %d", name, got[2*i+1], stop)
+				}
+			}
+			ok(bad == "", bad)
+		}
+		fmt.Printf("  %d cones and %d sector boundaries against Chrome\n",
+			cones, bounds)
+	}
+
+	// AND THE ARCTANGENT IS THE SINE TABLE READ BACKWARDS, which is what
+	// makes one table enough: the angle of the direction at an angle is
+	// that angle again.
+	{
+		round, axes, scaled := 0, 0, 0
+		for a := int32(0); a < trig.TgTurn(); a += 37 {
+			dx := trig.TgSin(a)
+			dy := -trig.TgCos(a)
+			got := trig.TgAtan2(dx, dy)
+			d := got - a
+			if d > trig.TgTurn()/2 {
+				d -= trig.TgTurn()
+			}
+			if d < -trig.TgTurn()/2 {
+				d += trig.TgTurn()
+			}
+			if d < 0 {
+				d = -d
+			}
+			// A unit of angle, which is what the bisection stops at.
+			if d > 1 {
+				round++
+			}
+			// AND A RAY IS A DIRECTION AND NOT A LENGTH: scaling the
+			// vector cannot move the angle. MULTIPLIED AND NOT
+			// DIVIDED, because dividing two integers is not scaling a
+			// direction -- it truncates both and points somewhere
+			// else, which is a fact about the vector and not about
+			// this function.
+			for _, k := range []int32{2, 7, 100} {
+				if trig.TgAtan2(dx*k, dy*k) != got {
+					scaled++
+				}
+			}
+		}
+		// The four quarters, exactly: up, right, down, left.
+		if trig.TgAtan2(0, -1000) != 0 {
+			axes++
+		}
+		if trig.TgAtan2(1000, 0) != trig.TgQuarter() {
+			axes++
+		}
+		if trig.TgAtan2(0, 1000) != 2*trig.TgQuarter() {
+			axes++
+		}
+		if trig.TgAtan2(-1000, 0) != 3*trig.TgQuarter() {
+			axes++
+		}
+		ok(round == 0, fmt.Sprintf("the angle of a direction was not its"+
+			" own angle %d times", round))
+		ok(axes == 0, fmt.Sprintf("a quarter turn was not where it should"+
+			" be, %d of four", axes))
+		ok(scaled == 0, fmt.Sprintf("scaling a ray moved its angle %d"+
+			" times", scaled))
+		// AND THE CENTRE HAS NO ANGLE, which is a choice: a ray needs a
+		// direction and every one of them starts there.
+		ok(trig.TgAtan2(0, 0) == 0, "the centre was given an angle")
+
+		// AND AN ANGLE IS IN ITS TURN. A ray a hair west of north is at
+		// 359-and-something degrees, and the bisection's upper end
+		// there is the whole turn itself -- which is the same
+		// direction as nothing and has to come back as nothing, or a
+		// stop list would be asked about a position past its end.
+		outside := 0
+		for _, v := range [][2]int32{{-1, -1000000}, {-1, -1}, {-1, -64000},
+			{0, -1}, {1, -1000000}} {
+			a := trig.TgAtan2(v[0], v[1])
+			if a < 0 || a >= trig.TgTurn() {
+				outside++
+			}
+		}
+		for dx := int32(-2000); dx <= 2000; dx += 137 {
+			for dy := int32(-2000); dy <= 2000; dy += 149 {
+				a := trig.TgAtan2(dx, dy)
+				if a < 0 || a >= trig.TgTurn() {
+					outside++
+				}
+			}
+		}
+		ok(outside == 0, fmt.Sprintf("an angle left its own turn %d times",
+			outside))
+		// AND `from` TURNS THE WHOLE GRADIENT, which is all it does.
+		turned := 0
+		for a := int32(0); a < trig.TgTurn(); a += 149 {
+			dx := trig.TgSin(a)
+			dy := -trig.TgCos(a)
+			for _, from := range []int32{0, 2240, -3200, 25600} {
+				want := gradient.GdConicAt(dx, dy, 0) - from
+				want = ((want % trig.TgTurn()) + trig.TgTurn()) %
+					trig.TgTurn()
+				if gradient.GdConicAt(dx, dy, from) != want {
+					turned++
+				}
+			}
+		}
+		ok(turned == 0, fmt.Sprintf("`from` did not simply turn the"+
+			" gradient %d times", turned))
+	}
+
 	// §3.2's four keywords, as the relations between them rather than as
 	// the arithmetic again.
 	{

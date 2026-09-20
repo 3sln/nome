@@ -73,6 +73,80 @@ func TgCos(angle int32) int32 {
 	return TgSin(angle + TgQuarter())
 }
 
+func tgCross(angle int32, dx int32, dy int32) int64 {
+	// How far the direction at `angle` is from the vector (dx,
+	// dy), as a cross product: positive where the vector lies
+	// CLOCKWISE of the angle, which in a coordinate system whose
+	// y runs down the page is the direction the angles go.
+	//
+	// IN SIXTY-FOUR BITS, because a sine is 65536 and a page is
+	// tens of thousands of layout units across: the product is
+	// past an i32 before either number is unusual.
+	return (int64(TgSin(angle)) * int64(dy)) + (int64(TgCos(angle)) * int64(dx))
+}
+
+func tgMiss(angle int32, dx int32, dy int32) int64 {
+	var v int64 = tgCross(angle, dx, dy)
+	if v < int64(0) {
+		return int64(0) - v
+	}
+	return v
+}
+
+func TgAtan2(dx int32, dy int32) int32 {
+	// The angle of the direction (dx, dy), in degrees at `one`,
+	// measured the way CSS measures one: ZERO POINTS UP and
+	// positive angles turn CLOCKWISE, with y running down the
+	// page. A conic gradient is this function and a colour table.
+	//
+	// BY BISECTION AGAINST THE SINE TABLE, and not by a table of
+	// its own. The cross product of the answer's direction with
+	// the vector is zero, and it falls through zero exactly once
+	// in any half turn -- so the quadrant is read off the two
+	// signs and thirteen halvings settle the rest to a single
+	// unit. A second table would be a second thing to get wrong,
+	// and would have to agree with the first at every quarter.
+	//
+	// THE CENTRE ITSELF HAS NO ANGLE. A ray needs a direction and
+	// the centre is where they all start, so nought is the answer
+	// and it is a choice -- the alternative is to leave a pixel of
+	// a gradient undefined.
+	if dx == 0 {
+		if dy == 0 {
+			return 0
+		}
+	}
+	var lo int32 = 0
+	var hi int32 = TgQuarter()
+	if dx >= 0 {
+		if dy > 0 {
+			lo = TgQuarter()
+			hi = 2 * TgQuarter()
+		}
+	} else if dy >= 0 {
+		lo = 2 * TgQuarter()
+		hi = 3 * TgQuarter()
+	} else {
+		lo = 3 * TgQuarter()
+		hi = TgTurn()
+	}
+	for (hi - lo) > 1 {
+		var mid int32 = (lo + hi) / 2
+		if tgCross(mid, dx, dy) > int64(0) {
+			lo = mid
+		} else {
+			hi = mid
+		}
+	}
+	if tgMiss(lo, dx, dy) < tgMiss(hi, dx, dy) {
+		return lo
+	}
+	if hi >= TgTurn() {
+		return 0
+	}
+	return hi
+}
+
 func Probe() int32 {
 	// Through the identity gate: a whole turn either way at a step
 	// that is not a divisor of the table's, so that the
@@ -83,6 +157,22 @@ func Probe() int32 {
 		acc = (acc * 31) + (TgSin(a) + 1)
 		acc = (acc * 31) + (TgCos(a) + 1)
 		a += 37
+	}
+	// And the angle of a direction, over a ring of them at a
+	// radius where a single unit of the answer is visible.
+	var t int32 = 0
+	for t < 23040 {
+		acc = (acc * 31) + (TgAtan2(TgSin(t), 0-TgCos(t)) + 1)
+		t += 173
+	}
+	var gx int32 = -2000
+	for gx <= 2000 {
+		var gy int32 = -2000
+		for gy <= 2000 {
+			acc = (acc * 31) + (TgAtan2(gx, gy) + 1)
+			gy += 617
+		}
+		gx += 617
 	}
 	acc = (acc * 31) + (TgOne() + 1)
 	acc = (acc * 31) + (TgDegree() + 1)

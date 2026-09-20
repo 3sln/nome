@@ -355,6 +355,26 @@ public static class Gradient {
         nome.Port.CellsPush(@out, (int) (((al * ((long) 2)) + total) / (total * ((long) 2))));
         return 0;
     }
+    public static int GdConicAt(int dx, int dy, int from) {
+        // Where a point falls on a conic gradient's line: the angle
+        // of the ray through it, measured from the gradient's own
+        // starting angle, in degrees at `one` and wrapped into one
+        // turn.
+        // 
+        // css-images-4 §3.3: `rays are then drawn emerging from the
+        // center and pointing in all directions, with the color of
+        // each ray equal to the color of the gradient-line where they
+        // intersect it` -- so a conic gradient is an arctangent and
+        // then the same stop list every other gradient has, with a
+        // turn where a line's length would be.
+        // 
+        // AND THE CENTRE'S POSITION DOES NOT CHANGE THE PICTURE, only
+        // where it is: the specification says as much -- `since color
+        // stop positions always resolve to angles, the only effect of
+        // the AT is a 2D TRANSLATION of the gradient`. Which is why
+        // this takes an offset and not a centre.
+        return GdWrap(Lu.LuSub(Trig.TgAtan2(dx, dy), from), 0, Trig.TgTurn());
+    }
     public static int Probe(nome.Port.Cells @out, nome.Port.Cells @in) {
         // Through the identity gate: a turn of gradient lines on boxes
         // of three shapes, and a fixup whose stops are given, missing,
@@ -394,6 +414,19 @@ public static class Gradient {
                 sz += 1;
             }
             sh += 1;
+        }
+        // And a cone: the angle of a ray, at every octant and past
+        // the ends of the turn.
+        int cx = -2400;
+        while (cx <= 2400) {
+            int cy = -2400;
+            while (cy <= 2400) {
+                acc = (acc * 31) + (GdConicAt(cx, cy, 0) + 1);
+                acc = (acc * 31) + (GdConicAt(cx, cy, 3840) + 1);
+                acc = (acc * 31) + (GdConicAt(cx, cy, -5760) + 1);
+                cy += 811;
+            }
+            cx += 811;
         }
         // And §3.3's repetition: a wrap either side of the first
         // stop, and an average over stops that coincide and that do

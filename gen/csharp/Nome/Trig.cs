@@ -63,6 +63,77 @@ public static class Trig {
         // a second one could disagree with it.
         return TgSin(angle + TgQuarter());
     }
+    internal static long TgCross(int angle, int dx, int dy) {
+        // How far the direction at `angle` is from the vector (dx,
+        // dy), as a cross product: positive where the vector lies
+        // CLOCKWISE of the angle, which in a coordinate system whose
+        // y runs down the page is the direction the angles go.
+        // 
+        // IN SIXTY-FOUR BITS, because a sine is 65536 and a page is
+        // tens of thousands of layout units across: the product is
+        // past an i32 before either number is unusual.
+        return (((long) TgSin(angle)) * ((long) dy)) + (((long) TgCos(angle)) * ((long) dx));
+    }
+    internal static long TgMiss(int angle, int dx, int dy) {
+        long v = TgCross(angle, dx, dy);
+        if (v < ((long) 0)) {
+            return ((long) 0) - v;
+        }
+        return v;
+    }
+    public static int TgAtan2(int dx, int dy) {
+        // The angle of the direction (dx, dy), in degrees at `one`,
+        // measured the way CSS measures one: ZERO POINTS UP and
+        // positive angles turn CLOCKWISE, with y running down the
+        // page. A conic gradient is this function and a colour table.
+        // 
+        // BY BISECTION AGAINST THE SINE TABLE, and not by a table of
+        // its own. The cross product of the answer's direction with
+        // the vector is zero, and it falls through zero exactly once
+        // in any half turn -- so the quadrant is read off the two
+        // signs and thirteen halvings settle the rest to a single
+        // unit. A second table would be a second thing to get wrong,
+        // and would have to agree with the first at every quarter.
+        // 
+        // THE CENTRE ITSELF HAS NO ANGLE. A ray needs a direction and
+        // the centre is where they all start, so nought is the answer
+        // and it is a choice -- the alternative is to leave a pixel of
+        // a gradient undefined.
+        if (dx == 0) {
+            if (dy == 0) {
+                return 0;
+            }
+        }
+        int lo = 0;
+        int hi = TgQuarter();
+        if (dx >= 0) {
+            if (dy > 0) {
+                lo = TgQuarter();
+                hi = 2 * TgQuarter();
+            }
+        } else if (dy >= 0) {
+            lo = 2 * TgQuarter();
+            hi = 3 * TgQuarter();
+        } else {
+            lo = 3 * TgQuarter();
+            hi = TgTurn();
+        }
+        while ((hi - lo) > 1) {
+            int mid = (lo + hi) / 2;
+            if (TgCross(mid, dx, dy) > ((long) 0)) {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        if (TgMiss(lo, dx, dy) < TgMiss(hi, dx, dy)) {
+            return lo;
+        }
+        if (hi >= TgTurn()) {
+            return 0;
+        }
+        return hi;
+    }
     public static int Probe() {
         // Through the identity gate: a whole turn either way at a step
         // that is not a divisor of the table's, so that the
@@ -73,6 +144,22 @@ public static class Trig {
             acc = (acc * 31) + (TgSin(a) + 1);
             acc = (acc * 31) + (TgCos(a) + 1);
             a += 37;
+        }
+        // And the angle of a direction, over a ring of them at a
+        // radius where a single unit of the answer is visible.
+        int t = 0;
+        while (t < 23040) {
+            acc = (acc * 31) + (TgAtan2(TgSin(t), 0 - TgCos(t)) + 1);
+            t += 173;
+        }
+        int gx = -2000;
+        while (gx <= 2000) {
+            int gy = -2000;
+            while (gy <= 2000) {
+                acc = (acc * 31) + (TgAtan2(gx, gy) + 1);
+                gy += 617;
+            }
+            gx += 617;
         }
         acc = (acc * 31) + (TgOne() + 1);
         acc = (acc * 31) + (TgDegree() + 1);

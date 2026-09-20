@@ -354,6 +354,26 @@ pub fn gd_average(mut out: &mut crate::port::Cells, r#in: &mut crate::port::Cell
     crate::port::cells_push(out, (((al * (2 as i64)) + total) / (total * (2 as i64))) as i32);
     return 0;
 }
+pub fn gd_conic_at(dx: i32, dy: i32, from: i32) -> i32 {
+    // Where a point falls on a conic gradient's line: the angle
+    // of the ray through it, measured from the gradient's own
+    // starting angle, in degrees at `one` and wrapped into one
+    // turn.
+    // 
+    // css-images-4 §3.3: `rays are then drawn emerging from the
+    // center and pointing in all directions, with the color of
+    // each ray equal to the color of the gradient-line where they
+    // intersect it` -- so a conic gradient is an arctangent and
+    // then the same stop list every other gradient has, with a
+    // turn where a line's length would be.
+    // 
+    // AND THE CENTRE'S POSITION DOES NOT CHANGE THE PICTURE, only
+    // where it is: the specification says as much -- `since color
+    // stop positions always resolve to angles, the only effect of
+    // the AT is a 2D TRANSLATION of the gradient`. Which is why
+    // this takes an offset and not a centre.
+    return gd_wrap(lu_sub(tg_atan2(dx, dy), from), 0, tg_turn());
+}
 pub fn probe(mut out: &mut crate::port::Cells, mut r#in: &mut crate::port::Cells) -> i32 {
     // Through the identity gate: a turn of gradient lines on boxes
     // of three shapes, and a fixup whose stops are given, missing,
@@ -393,6 +413,19 @@ pub fn probe(mut out: &mut crate::port::Cells, mut r#in: &mut crate::port::Cells
             sz += 1;
         }
         sh += 1;
+    }
+    // And a cone: the angle of a ray, at every octant and past
+    // the ends of the turn.
+    let mut cx: i32 = -2400;
+    while cx <= 2400 {
+        let mut cy: i32 = -2400;
+        while cy <= 2400 {
+            acc = (acc * 31) + (gd_conic_at(cx, cy, 0) + 1);
+            acc = (acc * 31) + (gd_conic_at(cx, cy, 3840) + 1);
+            acc = (acc * 31) + (gd_conic_at(cx, cy, -5760) + 1);
+            cy += 811;
+        }
+        cx += 811;
     }
     // And §3.3's repetition: a wrap either side of the first
     // stop, and an average over stops that coincide and that do

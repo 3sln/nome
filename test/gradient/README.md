@@ -1,8 +1,8 @@
 # A linear gradient's line, and the stops on it
 
 css-images-3 §3.1 and §3.4.3, vendored at `../background/css-images-3.html`.
-`bb gradient` — 22 gradient lines, 15 ending shapes and 7 repetitions
-against Chrome, **67 of 67**, thirty-nine mutations and none surviving.
+`bb gradient` — 22 gradient lines, 15 ending shapes, 7 repetitions and 8 cones
+against Chrome, **81 of 81**, forty-nine mutations and none surviving.
 
 A gradient is *"specified by defining the starting point and ending point of a
 **gradient line**"*, and everything else — the colours, the interpolation, the
@@ -176,10 +176,55 @@ is not a division by nothing — *"the remaining color-stops equally spaced
 between them"* makes every gap the same, so the arbitrary distance cancels and
 the weights are one over the number of gaps.
 
-## What is not here
+## css-images-4 §3.3's cone, and the arctangent it needs
 
-* **Conic gradients** (css-images-4), which have an angle where these have a
-  line.
+> Rays are then drawn emerging from the center and pointing in all directions,
+> with the color of each ray equal to the color of the gradient-line where they
+> intersect it.
+
+So a conic gradient is an **arctangent** and then the same stop list every
+other gradient has, with a turn where a line's length would be. And the centre
+does not change the picture, only where it is — the specification says as much:
+*"since color stop positions always resolve to angles, the only effect of the
+`at` is a 2D translation of the gradient"* — which is why `gd-conic-at` takes
+an offset and not a centre.
+
+**The arctangent is the sine table read backwards**, not a table of its own.
+The cross product of the answer's direction with the vector is zero and falls
+through zero exactly once in any half turn, so the quadrant is read off the two
+signs and thirteen halvings settle the rest to a single unit. A second table
+would be a second thing to get wrong, and would have to agree with the first at
+every quarter. It is done in sixty-four bits, because a sine is 65536 and a
+page is tens of thousands of layout units across.
+
+**And an angle is in its turn.** A ray a hair west of north is at
+359-and-something degrees, and the bisection's upper end there is the whole
+turn itself — the same direction as nothing, which has to come back as nothing
+or a stop list would be asked about a position past its end.
+
+**And the centre has no angle.** A ray needs a direction and the centre is
+where they all start, so nought is the answer — a choice, and the alternative
+is to leave a pixel of a gradient undefined.
+
+### Two half-pixels that were most of the measurement
+
+A conic gradient does not print as geometry either — PDF has no conic shading —
+so the corpus is **drawn**, with hard-edged sectors, and read round a circle of
+sixty pixels. Two corrections were needed before the numbers meant anything,
+and each was worth about half a degree where the whole measurement resolves
+about one:
+
+* **The angle recorded is the sampled pixel's own**, computed back from its
+  integer coordinates, not the angle that was aimed for. A point on a circle of
+  sixty pixels lands half a pixel from where it was aimed.
+* **A pixel's centre is half a pixel past its index.** The gradient's centre is
+  a *point* on the grid, so the offset is measured from the pixel's centre to
+  it.
+
+With both, all sixteen sector boundaries across eight gradients bracket the
+angle the module puts them at.
+
+## What is not here
 * **Repeating gradients** (§3.5), which are the same line with the stop list
   tiled along it.
 * **Transition hints** (§3.4.2's `<percentage>` between two stops), which bend
@@ -187,4 +232,4 @@ the weights are one over the number of gaps.
 * **The colours themselves**, which are `nome.cspace`'s, and the painting,
   which is the display list's.
 
-(D403, D404, D405.)
+(D403, D404, D405, D410.)

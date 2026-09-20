@@ -378,6 +378,27 @@ func GdAverage(out *port.Cells, in *port.Cells) int32 {
 	return 0
 }
 
+func GdConicAt(dx int32, dy int32, from int32) int32 {
+	// Where a point falls on a conic gradient's line: the angle
+	// of the ray through it, measured from the gradient's own
+	// starting angle, in degrees at `one` and wrapped into one
+	// turn.
+	//
+	// css-images-4 §3.3: `rays are then drawn emerging from the
+	// center and pointing in all directions, with the color of
+	// each ray equal to the color of the gradient-line where they
+	// intersect it` -- so a conic gradient is an arctangent and
+	// then the same stop list every other gradient has, with a
+	// turn where a line's length would be.
+	//
+	// AND THE CENTRE'S POSITION DOES NOT CHANGE THE PICTURE, only
+	// where it is: the specification says as much -- `since color
+	// stop positions always resolve to angles, the only effect of
+	// the AT is a 2D TRANSLATION of the gradient`. Which is why
+	// this takes an offset and not a centre.
+	return GdWrap(lu.LuSub(trig.TgAtan2(dx, dy), from), 0, trig.TgTurn())
+}
+
 func Probe(out *port.Cells, in *port.Cells) int32 {
 	// Through the identity gate: a turn of gradient lines on boxes
 	// of three shapes, and a fixup whose stops are given, missing,
@@ -417,6 +438,19 @@ func Probe(out *port.Cells, in *port.Cells) int32 {
 			sz += 1
 		}
 		sh += 1
+	}
+	// And a cone: the angle of a ray, at every octant and past
+	// the ends of the turn.
+	var cx int32 = -2400
+	for cx <= 2400 {
+		var cy int32 = -2400
+		for cy <= 2400 {
+			acc = (acc * 31) + (GdConicAt(cx, cy, 0) + 1)
+			acc = (acc * 31) + (GdConicAt(cx, cy, 3840) + 1)
+			acc = (acc * 31) + (GdConicAt(cx, cy, -5760) + 1)
+			cy += 811
+		}
+		cx += 811
 	}
 	// And §3.3's repetition: a wrap either side of the first
 	// stop, and an average over stops that coincide and that do

@@ -1,0 +1,16 @@
+# Where a conic gradient's rays fall, per Chrome, drawn.
+# Written by kin/scripts/gradientconic.py; see
+# test/gradient/README.md. ANGLES ARE DEGREES AT `one`, the
+# same 64th a length is measured in.
+#
+# cone <name> from <a> centre <x> <y> stops <a> <b>
+#   -> edge <last of the old> <first of the new> ...
+
+cone plain from 0 centre 8960 6400 stops 5760 13440 -> edge 5730 5790 13397 13450
+cone from-35 from 2240 centre 8960 6400 stops 5760 13440 -> edge 7992 8041 15675 15731
+cone from-negative from -3200 centre 8960 6400 stops 7680 16000 -> edge 4427 4484 12796 12853
+cone from-over from 25600 centre 8960 6400 stops 2880 19200 -> edge 5428 5488 21743 21801
+cone off-centre from 0 centre 5760 4480 stops 5760 13440 -> edge 5730 5790 13397 13450
+cone off-centre-from from 1600 centre 12800 8320 stops 3840 11520 -> edge 5428 5488 13069 13125
+cone narrow from 0 centre 8960 6400 stops 640 1920 -> edge 590 651 1908 1961
+cone wide from 0 centre 8960 6400 stops 320 22400 -> edge 277 338 22389 22450

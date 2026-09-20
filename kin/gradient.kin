@@ -31,7 +31,7 @@
                                cells-set]]
             [nome.lu :refer [lu-scale lu-add lu-sub lu-hypot lu-min
                              lu-max lu-abs]]
-            [nome.trig :refer [tg-sin tg-cos tg-one]]
+            [nome.trig :refer [tg-sin tg-cos tg-one tg-atan2 tg-turn]]
             [kin.lang :refer [defn return let set while if comment do
                               + - * < > <= >= == != quot rem]]))
 
@@ -353,6 +353,28 @@
                                  (* total (i64 2)))))))
   (return 0))
 
+;; ----------------------------------------- css-images-4 §3.3's cone
+
+(defn ^:pub ^I32 gd-conic-at [^I32 dx ^I32 dy ^I32 from]
+  (comment "Where a point falls on a conic gradient's line: the angle")
+  (comment "of the ray through it, measured from the gradient's own")
+  (comment "starting angle, in degrees at `one` and wrapped into one")
+  (comment "turn.")
+  (comment "")
+  (comment "css-images-4 §3.3: `rays are then drawn emerging from the")
+  (comment "center and pointing in all directions, with the color of")
+  (comment "each ray equal to the color of the gradient-line where they")
+  (comment "intersect it` -- so a conic gradient is an arctangent and")
+  (comment "then the same stop list every other gradient has, with a")
+  (comment "turn where a line's length would be.")
+  (comment "")
+  (comment "AND THE CENTRE'S POSITION DOES NOT CHANGE THE PICTURE, only")
+  (comment "where it is: the specification says as much -- `since color")
+  (comment "stop positions always resolve to angles, the only effect of")
+  (comment "the AT is a 2D TRANSLATION of the gradient`. Which is why")
+  (comment "this takes an offset and not a centre.")
+  (return (gd-wrap (lu-sub (tg-atan2 dx dy) from) 0 (tg-turn))))
+
 (defn ^:pub ^I32 probe [^:mut ^Cells out ^:mut ^Cells in]
   (comment "Through the identity gate: a turn of gradient lines on boxes")
   (comment "of three shapes, and a fixup whose stops are given, missing,")
@@ -390,6 +412,19 @@
                             (set p (+ p 1)))))
                     (set sz (+ sz 1)))))
             (set sh (+ sh 1)))))
+    (comment "And a cone: the angle of a ray, at every octant and past")
+    (comment "the ends of the turn.")
+    (let [^:mut ^I32 cx -2400]
+      (while (<= cx 2400)
+        (do (let [^:mut ^I32 cy -2400]
+              (while (<= cy 2400)
+                (do (set acc (+ (* acc 31) (+ (gd-conic-at cx cy 0) 1)))
+                    (set acc (+ (* acc 31)
+                                (+ (gd-conic-at cx cy 3840) 1)))
+                    (set acc (+ (* acc 31)
+                                (+ (gd-conic-at cx cy -5760) 1)))
+                    (set cy (+ cy 811)))))
+            (set cx (+ cx 811)))))
     (comment "And §3.3's repetition: a wrap either side of the first")
     (comment "stop, and an average over stops that coincide and that do")
     (comment "not.")

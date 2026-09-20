@@ -19,7 +19,7 @@
 ;; written out is smaller than a table of four quadrants AND says why the
 ;; other three are what they are.
 (ns nome.trig
-  (:require [nome.lang :refer [I32]]
+  (:require [nome.lang :refer [I32 I64 i64]]
             [nome.trigtable :refer [tt-sine-at]]
             [nome.lu :refer [round-div]]
             [kin.lang :refer [defn return let set while if comment do
@@ -75,6 +75,67 @@
   (comment "a second one could disagree with it.")
   (return (tg-sin (+ angle (tg-quarter)))))
 
+(defn ^I64 tg-cross [^I32 angle ^I32 dx ^I32 dy]
+  (comment "How far the direction at `angle` is from the vector (dx,")
+  (comment "dy), as a cross product: positive where the vector lies")
+  (comment "CLOCKWISE of the angle, which in a coordinate system whose")
+  (comment "y runs down the page is the direction the angles go.")
+  (comment "")
+  (comment "IN SIXTY-FOUR BITS, because a sine is 65536 and a page is")
+  (comment "tens of thousands of layout units across: the product is")
+  (comment "past an i32 before either number is unusual.")
+  (return (+ (* (i64 (tg-sin angle)) (i64 dy))
+             (* (i64 (tg-cos angle)) (i64 dx)))))
+
+(defn ^I64 tg-miss [^I32 angle ^I32 dx ^I32 dy]
+  (let [^I64 v (tg-cross angle dx dy)]
+    (if (< v (i64 0))
+      (return (- (i64 0) v)))
+    (return v)))
+
+(defn ^:pub ^I32 tg-atan2 [^I32 dx ^I32 dy]
+  (comment "The angle of the direction (dx, dy), in degrees at `one`,")
+  (comment "measured the way CSS measures one: ZERO POINTS UP and")
+  (comment "positive angles turn CLOCKWISE, with y running down the")
+  (comment "page. A conic gradient is this function and a colour table.")
+  (comment "")
+  (comment "BY BISECTION AGAINST THE SINE TABLE, and not by a table of")
+  (comment "its own. The cross product of the answer's direction with")
+  (comment "the vector is zero, and it falls through zero exactly once")
+  (comment "in any half turn -- so the quadrant is read off the two")
+  (comment "signs and thirteen halvings settle the rest to a single")
+  (comment "unit. A second table would be a second thing to get wrong,")
+  (comment "and would have to agree with the first at every quarter.")
+  (comment "")
+  (comment "THE CENTRE ITSELF HAS NO ANGLE. A ray needs a direction and")
+  (comment "the centre is where they all start, so nought is the answer")
+  (comment "and it is a choice -- the alternative is to leave a pixel of")
+  (comment "a gradient undefined.")
+  (if (== dx 0)
+    (if (== dy 0)
+      (return 0)))
+  (let [^:mut ^I32 lo 0
+        ^:mut ^I32 hi (tg-quarter)]
+    (if (>= dx 0)
+      (if (> dy 0)
+        (do (set lo (tg-quarter))
+            (set hi (* 2 (tg-quarter)))))
+      (if (>= dy 0)
+        (do (set lo (* 2 (tg-quarter)))
+            (set hi (* 3 (tg-quarter))))
+        (do (set lo (* 3 (tg-quarter)))
+            (set hi (tg-turn)))))
+    (while (> (- hi lo) 1)
+      (do (let [^I32 mid (quot (+ lo hi) 2)]
+            (if (> (tg-cross mid dx dy) (i64 0))
+              (set lo mid)
+              (set hi mid)))))
+    (if (< (tg-miss lo dx dy) (tg-miss hi dx dy))
+      (return lo))
+    (if (>= hi (tg-turn))
+      (return 0))
+    (return hi)))
+
 (defn ^:pub ^I32 probe []
   (comment "Through the identity gate: a whole turn either way at a step")
   (comment "that is not a divisor of the table's, so that the")
@@ -85,6 +146,20 @@
       (do (set acc (+ (* acc 31) (+ (tg-sin a) 1)))
           (set acc (+ (* acc 31) (+ (tg-cos a) 1)))
           (set a (+ a 37))))
+    (comment "And the angle of a direction, over a ring of them at a")
+    (comment "radius where a single unit of the answer is visible.")
+    (let [^:mut ^I32 t 0]
+      (while (< t 23040)
+        (do (set acc (+ (* acc 31)
+                        (+ (tg-atan2 (tg-sin t) (- 0 (tg-cos t))) 1)))
+            (set t (+ t 173)))))
+    (let [^:mut ^I32 gx -2000]
+      (while (<= gx 2000)
+        (do (let [^:mut ^I32 gy -2000]
+              (while (<= gy 2000)
+                (do (set acc (+ (* acc 31) (+ (tg-atan2 gx gy) 1)))
+                    (set gy (+ gy 617)))))
+            (set gx (+ gx 617)))))
     (set acc (+ (* acc 31) (+ (tg-one) 1)))
     (set acc (+ (* acc 31) (+ (tg-degree) 1)))
     (return acc)))
