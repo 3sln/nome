@@ -95,12 +95,147 @@ public final class Pdfimage {
         Pdfwrite.pwClose(out);
         return n;
     }
-    public static int probe(nome.Port.Cells body, nome.Port.Cells out, nome.Port.Cells xref) {
+    public static int piNone() {
+        return 1;
+    }
+    public static int piPngPredictor() {
+        // §7.4.4.4's Table 10: `15 -- PNG prediction (on encoding, PNG
+        // optimum)`, which is the value that says `the filter type is
+        // in the first byte of every row` and is therefore the only one
+        // a PNG's own data can use.
+        return 15;
+    }
+    public static int piParms(nome.Port.Cells out, int predictor, int components, int depth, int w) {
+        // §7.4.4.4's parameters, and they are NOT decoration: the
+        // predictor needs the row's shape to undo it -- how many
+        // components a pixel has, how many bits a component, and how
+        // many pixels a row. Their defaults are 1, 8 and 1, and a
+        // stream that left them out would be read as a one-pixel-wide
+        // greyscale image.
+        if (predictor == piNone()) {
+            return 0;
+        }
+        Pdfwords.fwKey(out, Pdfwords.fwDecodeParms());
+        Pdfwrite.pwDictOpen(out);
+        Pdfwrite.pwSpace(out);
+        Pdfwords.fwKey(out, Pdfwords.fwPredictor());
+        Pdfwrite.pwInt(out, predictor);
+        Pdfwrite.pwSpace(out);
+        Pdfwords.fwKey(out, Pdfwords.fwColors());
+        Pdfwrite.pwInt(out, components);
+        Pdfwrite.pwSpace(out);
+        Pdfwords.fwKey(out, Pdfwords.fwBitsPerComponent());
+        Pdfwrite.pwInt(out, depth);
+        Pdfwrite.pwSpace(out);
+        Pdfwords.fwKey(out, Pdfwords.fwColumns());
+        Pdfwrite.pwInt(out, w);
+        Pdfwrite.pwSpace(out);
+        Pdfwrite.pwDictClose(out);
+        Pdfwrite.pwSpace(out);
+        return 0;
+    }
+    public static int piSamples(nome.Port.Cells body, int w, int h, int components, int depth, int predictor, int smask, nome.Port.Cells palette, nome.Port.Cells out, nome.Port.Cells xref) {
+        // An image whose bytes are samples, compressed. `body` is the
+        // zlib stream -- a PNG's IDAT, or whatever `nome.deflate` made
+        // of a plane -- and `predictor` says which of the two it is.
+        // 
+        // A PALETTE IS A COLOUR SPACE AND NOT A CHANNEL. §8.6.6.3:
+        // `[/Indexed base hival lookup]`, where the base is the space
+        // the entries are in, `hival` is the largest index and NOT the
+        // count, and the lookup is the entries end to end. One
+        // component, whatever the base has.
+        // 
+        // AND `/SMask` IS AN OBJECT AND NOT A FLAG: §11.6.5.3's
+        // `subsidiary image` is a whole XObject of its own, greyscale,
+        // the same size, which the caller has already written.
+        int n = nome.Port.cellsLen(palette);
+        if (components <= 0) {
+            return -1;
+        }
+        if (components > 4) {
+            return -1;
+        }
+        if (n == 0) {
+            if (components > 3) {
+                return -1;
+            }
+        }
+        int obj = Pdfwrite.pwOpen(out, xref);
+        Pdfwrite.pwDictOpen(out);
+        Pdfwrite.pwSpace(out);
+        Pdfwords.fwKey(out, Pdfwords.fwType());
+        Pdfwords.fwName(out, Pdfwords.fwXobject());
+        Pdfwrite.pwSpace(out);
+        Pdfwords.fwKey(out, Pdfwords.fwSubtype());
+        Pdfwords.fwName(out, Pdfwords.fwImage());
+        Pdfwrite.pwSpace(out);
+        Pdfwords.fwKey(out, Pdfwords.fwWidth());
+        Pdfwrite.pwInt(out, w);
+        Pdfwrite.pwSpace(out);
+        Pdfwords.fwKey(out, Pdfwords.fwHeight());
+        Pdfwrite.pwInt(out, h);
+        Pdfwrite.pwSpace(out);
+        Pdfwords.fwKey(out, Pdfwords.fwColorSpace());
+        if (n > 0) {
+            Pdfwrite.pwArrayOpen(out);
+            Pdfwrite.pwSpace(out);
+            Pdfwords.fwName(out, Pdfwords.fwIndexed());
+            Pdfwrite.pwSpace(out);
+            Pdfwords.fwName(out, Pdfwords.fwDeviceRgb());
+            Pdfwrite.pwSpace(out);
+            Pdfwrite.pwInt(out, (n / 3) - 1);
+            Pdfwrite.pwSpace(out);
+            Pdfwrite.pwHexString(out, palette);
+            Pdfwrite.pwSpace(out);
+            Pdfwrite.pwArrayClose(out);
+        } else {
+            if (components == 1) {
+                Pdfwords.fwName(out, Pdfwords.fwDeviceGray());
+            }
+            if (components == 3) {
+                Pdfwords.fwName(out, Pdfwords.fwDeviceRgb());
+            }
+            if (components == 4) {
+                Pdfwords.fwName(out, Pdfwords.fwDeviceCmyk());
+            }
+        }
+        Pdfwrite.pwSpace(out);
+        Pdfwords.fwKey(out, Pdfwords.fwBitsPerComponent());
+        Pdfwrite.pwInt(out, depth);
+        Pdfwrite.pwSpace(out);
+        if (smask >= 0) {
+            Pdfwords.fwKey(out, Pdfwords.fwSmask());
+            Pdfwrite.pwRef(out, smask);
+            Pdfwrite.pwSpace(out);
+        }
+        Pdfwords.fwKey(out, Pdfwords.fwFilter());
+        Pdfwords.fwName(out, Pdfwords.fwFlateDecode());
+        Pdfwrite.pwSpace(out);
+        piParms(out, predictor, components, depth, w);
+        Pdfwords.fwKey(out, Pdfwords.fwLength());
+        Pdfwrite.pwInt(out, nome.Port.cellsLen(body));
+        Pdfwrite.pwSpace(out);
+        Pdfwrite.pwDictClose(out);
+        Pdfwrite.pwLine(out);
+        Pdfwrite.pwStream(out, body);
+        Pdfwrite.pwClose(out);
+        return obj;
+    }
+    public static int probe(nome.Port.Cells body, nome.Port.Cells out, nome.Port.Cells xref, nome.Port.Cells empty, nome.Port.Cells pal) {
         // Through the identity gate: an XObject per colour space, and
         // one of them with its components upside down -- which is the
         // only entry here whose presence depends on anything.
         int acc = 6151;
         nome.Port.cellsDrop(body, 0);
+        nome.Port.cellsDrop(empty, 0);
+        nome.Port.cellsDrop(pal, 0);
+        // Four palette entries, three bytes each, which is what a
+        // lookup table is.
+        int c = 0;
+        while (c < 12) {
+            nome.Port.cellsPush(pal, c * 17);
+            c += 1;
+        }
         int i = 0;
         while (i < 40) {
             nome.Port.cellsPush(body, ((i + 3) * 29) % 256);
@@ -111,6 +246,13 @@ public final class Pdfimage {
         acc = (acc * 31) + (piJpeg(body, 17, 5, 3, 0, out, xref) + 2);
         acc = (acc * 31) + (piJpeg(body, 1, 1, 4, 1, out, xref) + 2);
         acc = (acc * 31) + (piJpeg(body, 8, 8, 2, 0, out, xref) + 2);
+        // And the other kind of image: samples, with and without
+        // PNG's own filtering left in them, with and without a
+        // palette, with and without a mask.
+        acc = (acc * 31) + (piSamples(body, 16, 12, 3, 8, piPngPredictor(), -1, empty, out, xref) + 2);
+        acc = (acc * 31) + (piSamples(body, 5, 3, 1, 16, piNone(), 2, empty, out, xref) + 2);
+        acc = (acc * 31) + (piSamples(body, 4, 4, 1, 4, piPngPredictor(), -1, pal, out, xref) + 2);
+        acc = (acc * 31) + (piSamples(body, 4, 4, 0, 8, piNone(), -1, empty, out, xref) + 2);
         int n = nome.Port.cellsLen(out);
         int k = 0;
         acc = (acc * 31) + n;

@@ -815,7 +815,14 @@ are additions rather than rewrites.
 * **Fonts**: embedding and subsetting, `CIDFontType2` / `CIDFontType0`, `ToUnicode`
   for extractable text.
 * **Images**: JPEG and JPEG 2000 pass through as `DCTDecode` / `JPXDecode`
-  **without re-encoding**; everything else is decoded and re-encoded as
+  **without re-encoding**. **So does a PNG that has no alpha channel**:
+  §7.4.4.4's `/Predictor 15` *is* PNG's filtering, so a non-interlaced PNG's
+  `IDAT` is already a `FlateDecode` stream a reader reconstructs byte for
+  byte — there is nothing to decode and nothing to re-encode. A PNG whose
+  alpha is a *channel* is taken apart, because PDF keeps the alpha in a
+  separate `/SMask` image and PNG interleaves it with the colour; a PNG
+  whose transparency is a `tRNS` chunk still passes through, with the mask
+  written beside it. Everything else is decoded and re-encoded as
   `FlateDecode`. A re-encoded JPEG is both slower and worse-looking, and a
   document engine that does it will be noticed.
 * **Colour**: device and ICC-based spaces, transparency groups, blend modes,

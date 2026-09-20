@@ -47,7 +47,10 @@ public static class Pdfwords {
         101, 114, 67, 111, 109, 112, 111, 110, 101, 110, 116, 68, 101, 118, 105, 99,
         101, 71, 114, 97, 121, 68, 101, 118, 105, 99, 101, 82, 71, 66, 68, 101,
         118, 105, 99, 101, 67, 77, 89, 75, 68, 67, 84, 68, 101, 99, 111, 100,
-        101, 68, 101, 99, 111, 100, 101
+        101, 68, 101, 99, 111, 100, 101, 68, 101, 99, 111, 100, 101, 80, 97, 114,
+        109, 115, 80, 114, 101, 100, 105, 99, 116, 111, 114, 67, 111, 108, 111, 114,
+        115, 67, 111, 108, 117, 109, 110, 115, 73, 110, 100, 101, 120, 101, 100, 83,
+        77, 97, 115, 107
     };
     public static readonly int[] FwIndex = new int[] {
         0, 4,
@@ -98,7 +101,13 @@ public static class Pdfwords {
         645, 9,
         654, 10,
         664, 9,
-        673, 6
+        673, 6,
+        679, 11,
+        690, 9,
+        699, 6,
+        705, 7,
+        712, 7,
+        719, 5
     };
     public static int FwWrite(nome.Port.Cells @out, int w) {
         int from = FwIndex[w * 2 + 0];
@@ -321,5 +330,29 @@ public static class Pdfwords {
     public static int FwDecode() {
         // Decode
         return 48;
+    }
+    public static int FwDecodeParms() {
+        // DecodeParms
+        return 49;
+    }
+    public static int FwPredictor() {
+        // Predictor
+        return 50;
+    }
+    public static int FwColors() {
+        // Colors
+        return 51;
+    }
+    public static int FwColumns() {
+        // Columns
+        return 52;
+    }
+    public static int FwIndexed() {
+        // Indexed
+        return 53;
+    }
+    public static int FwSmask() {
+        // SMask
+        return 54;
     }
 }

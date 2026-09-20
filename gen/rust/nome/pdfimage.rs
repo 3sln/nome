@@ -94,12 +94,147 @@ pub fn pi_jpeg(body: &mut crate::port::Cells, w: i32, h: i32, components: i32, i
     pw_close(out);
     return n;
 }
-pub fn probe(mut body: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells) -> i32 {
+pub fn pi_none() -> i32 {
+    return 1;
+}
+pub fn pi_png_predictor() -> i32 {
+    // §7.4.4.4's Table 10: `15 -- PNG prediction (on encoding, PNG
+    // optimum)`, which is the value that says `the filter type is
+    // in the first byte of every row` and is therefore the only one
+    // a PNG's own data can use.
+    return 15;
+}
+pub(crate) fn pi_parms(mut out: &mut crate::port::Cells, predictor: i32, components: i32, depth: i32, w: i32) -> i32 {
+    // §7.4.4.4's parameters, and they are NOT decoration: the
+    // predictor needs the row's shape to undo it -- how many
+    // components a pixel has, how many bits a component, and how
+    // many pixels a row. Their defaults are 1, 8 and 1, and a
+    // stream that left them out would be read as a one-pixel-wide
+    // greyscale image.
+    if predictor == pi_none() {
+        return 0;
+    }
+    fw_key(out, fw_decode_parms());
+    pw_dict_open(out);
+    pw_space(out);
+    fw_key(out, fw_predictor());
+    pw_int(out, predictor);
+    pw_space(out);
+    fw_key(out, fw_colors());
+    pw_int(out, components);
+    pw_space(out);
+    fw_key(out, fw_bits_per_component());
+    pw_int(out, depth);
+    pw_space(out);
+    fw_key(out, fw_columns());
+    pw_int(out, w);
+    pw_space(out);
+    pw_dict_close(out);
+    pw_space(out);
+    return 0;
+}
+pub fn pi_samples(body: &mut crate::port::Cells, w: i32, h: i32, components: i32, depth: i32, predictor: i32, smask: i32, palette: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells) -> i32 {
+    // An image whose bytes are samples, compressed. `body` is the
+    // zlib stream -- a PNG's IDAT, or whatever `nome.deflate` made
+    // of a plane -- and `predictor` says which of the two it is.
+    // 
+    // A PALETTE IS A COLOUR SPACE AND NOT A CHANNEL. §8.6.6.3:
+    // `[/Indexed base hival lookup]`, where the base is the space
+    // the entries are in, `hival` is the largest index and NOT the
+    // count, and the lookup is the entries end to end. One
+    // component, whatever the base has.
+    // 
+    // AND `/SMask` IS AN OBJECT AND NOT A FLAG: §11.6.5.3's
+    // `subsidiary image` is a whole XObject of its own, greyscale,
+    // the same size, which the caller has already written.
+    let n: i32 = crate::port::cells_len(palette);
+    if components <= 0 {
+        return -1;
+    }
+    if components > 4 {
+        return -1;
+    }
+    if n == 0 {
+        if components > 3 {
+            return -1;
+        }
+    }
+    let obj: i32 = pw_open(out, xref);
+    pw_dict_open(out);
+    pw_space(out);
+    fw_key(out, fw_type());
+    fw_name(out, fw_xobject());
+    pw_space(out);
+    fw_key(out, fw_subtype());
+    fw_name(out, fw_image());
+    pw_space(out);
+    fw_key(out, fw_width());
+    pw_int(out, w);
+    pw_space(out);
+    fw_key(out, fw_height());
+    pw_int(out, h);
+    pw_space(out);
+    fw_key(out, fw_color_space());
+    if n > 0 {
+        pw_array_open(out);
+        pw_space(out);
+        fw_name(out, fw_indexed());
+        pw_space(out);
+        fw_name(out, fw_device_rgb());
+        pw_space(out);
+        pw_int(out, (n / 3) - 1);
+        pw_space(out);
+        pw_hex_string(out, palette);
+        pw_space(out);
+        pw_array_close(out);
+    } else {
+        if components == 1 {
+            fw_name(out, fw_device_gray());
+        }
+        if components == 3 {
+            fw_name(out, fw_device_rgb());
+        }
+        if components == 4 {
+            fw_name(out, fw_device_cmyk());
+        }
+    }
+    pw_space(out);
+    fw_key(out, fw_bits_per_component());
+    pw_int(out, depth);
+    pw_space(out);
+    if smask >= 0 {
+        fw_key(out, fw_smask());
+        pw_ref(out, smask);
+        pw_space(out);
+    }
+    fw_key(out, fw_filter());
+    fw_name(out, fw_flate_decode());
+    pw_space(out);
+    pi_parms(out, predictor, components, depth, w);
+    fw_key(out, fw_length());
+    pw_int(out, crate::port::cells_len(body));
+    pw_space(out);
+    pw_dict_close(out);
+    pw_line(out);
+    pw_stream(out, body);
+    pw_close(out);
+    return obj;
+}
+pub fn probe(mut body: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells, mut empty: &mut crate::port::Cells, mut pal: &mut crate::port::Cells) -> i32 {
     // Through the identity gate: an XObject per colour space, and
     // one of them with its components upside down -- which is the
     // only entry here whose presence depends on anything.
     let mut acc: i32 = 6151;
     crate::port::cells_drop(body, 0);
+    crate::port::cells_drop(empty, 0);
+    crate::port::cells_drop(pal, 0);
+    // Four palette entries, three bytes each, which is what a
+    // lookup table is.
+    let mut c: i32 = 0;
+    while c < 12 {
+        crate::port::cells_push(pal, c * 17);
+        c += 1;
+    }
     let mut i: i32 = 0;
     while i < 40 {
         crate::port::cells_push(body, ((i + 3) * 29) % 256);
@@ -110,6 +245,13 @@ pub fn probe(mut body: &mut crate::port::Cells, mut out: &mut crate::port::Cells
     acc = (acc * 31) + (pi_jpeg(body, 17, 5, 3, 0, out, xref) + 2);
     acc = (acc * 31) + (pi_jpeg(body, 1, 1, 4, 1, out, xref) + 2);
     acc = (acc * 31) + (pi_jpeg(body, 8, 8, 2, 0, out, xref) + 2);
+    // And the other kind of image: samples, with and without
+    // PNG's own filtering left in them, with and without a
+    // palette, with and without a mask.
+    acc = (acc * 31) + (pi_samples(body, 16, 12, 3, 8, pi_png_predictor(), -1, empty, out, xref) + 2);
+    acc = (acc * 31) + (pi_samples(body, 5, 3, 1, 16, pi_none(), 2, empty, out, xref) + 2);
+    acc = (acc * 31) + (pi_samples(body, 4, 4, 1, 4, pi_png_predictor(), -1, pal, out, xref) + 2);
+    acc = (acc * 31) + (pi_samples(body, 4, 4, 0, 8, pi_none(), -1, empty, out, xref) + 2);
     let n: i32 = crate::port::cells_len(out);
     let mut k: i32 = 0;
     acc = (acc * 31) + n;

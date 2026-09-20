@@ -329,11 +329,16 @@
       (return (pr-not-png))))
   (return (pr-ok)))
 
-(defn ^I32 pr-idat [^Blob img ^:mut ^Cells z]
+(defn ^:pub ^I32 pr-idat [^Blob img ^:mut ^Cells z]
   (comment "§10.2: `the concatenation of the contents of all the IDAT")
   (comment "chunks is a zlib datastream`. All of them, in order -- a")
   (comment "reader that took the first would work on nearly every file")
   (comment "in the world, because nearly every encoder writes one.")
+  (comment "")
+  (comment "PUBLIC BECAUSE THE STREAM IS WORTH HAVING WHOLE. A PDF takes")
+  (comment "these bytes unchanged -- `/Predictor 15` is PNG's own")
+  (comment "filtering -- so the caller that embeds a picture wants the")
+  (comment "zlib stream and not the pixels.")
   (cells-drop z 0)
   (let [^:mut ^I32 at (pr-head)
         ^:mut ^I32 seen 0]
@@ -633,3 +638,115 @@
                     (set x (+ x 1)))))
             (set y (+ y 1)))))
     (return acc)))
+
+;; ----------------------------------------------------------- the planes
+;;
+;; A PDF image is one array of samples and an OPTIONAL second one for the
+;; alpha -- §11.6.5's `SMask`, `a subsidiary image ... used as a source of
+;; mask shape or mask opacity values`. PNG puts the two together: an alpha
+;; channel is interleaved with the colour, and `tRNS` is a rule rather than
+;; a channel at all. These take them apart.
+
+(defn ^:pub ^I32 pr-has-alpha [^Blob img]
+  (comment "Whether anything in this file is see-through, by any of the")
+  (comment "three routes: a channel (colour types 4 and 6), a table")
+  (comment "(`tRNS` on a palette), or a colour (`tRNS` on grey or RGB).")
+  (let [^I32 colour (pr-colour img)]
+    (if (== colour 4)
+      (return 1))
+    (if (== colour 6)
+      (return 1))
+    (if (>= (pr-find img (pr-tag-trns)) 0)
+      (return 1))
+    (return 0)))
+
+(defn ^:pub ^I32 pr-opaque-type [^Blob img]
+  (comment "Whether the COLOUR samples are already what a PDF wants --")
+  (comment "which is true of every colour type that has no alpha channel,")
+  (comment "whatever `tRNS` says. Types 4 and 6 interleave the alpha with")
+  (comment "the colour and have to be taken apart; 0, 2 and 3 do not.")
+  (let [^I32 colour (pr-colour img)]
+    (if (== colour 0)
+      (return 1))
+    (if (== colour 2)
+      (return 1))
+    (if (== colour 3)
+      (return 1))
+    (return 0)))
+
+(defn ^:pub ^I32 pr-alpha-depth [^Blob img]
+  (comment "How many bits an alpha sample takes when it is lifted out.")
+  (comment "")
+  (comment "THE CHANNEL'S OWN DEPTH, AND EIGHT FOR A CHUNK. A sixteen-bit")
+  (comment "alpha channel reduced to eight is a picture that composites")
+  (comment "very slightly differently from the one in the file -- which")
+  (comment "is a difference nothing here would ever notice and every")
+  (comment "renderer would. `tRNS` is a yes or a no, so eight bits holds")
+  (comment "all of it whatever the image's depth.")
+  (if (< (pr-channels (pr-colour img)) 2)
+    (return 8))
+  (if (== (pr-colour img) 3)
+    (return 8))
+  (return (pr-depth img)))
+
+(defn ^:pub ^I32 pr-alpha-plane [^Blob img ^Cells raw ^:mut ^Cells alpha]
+  (comment "The alpha, pixel by pixel and row by row, at whatever depth")
+  (comment "`pr-alpha-depth` says -- which is the one place the three")
+  (comment "ways a PNG says `see-through` become one thing.")
+  (cells-drop alpha 0)
+  (let [^I32 w (pr-width img)
+        ^I32 h (pr-height img)
+        ^I32 wide (pr-alpha-depth img)
+        ^I32 last (- (pr-channels (pr-colour img)) 1)
+        ^:mut ^I32 y 0]
+    (while (< y h)
+      (do (let [^:mut ^I32 x 0]
+            (while (< x w)
+              (do (if (== wide 16)
+                    (do (let [^I32 v (pr-raw-sample img raw x y last)]
+                          (cells-push alpha (quot v 256))
+                          (cells-push alpha (rem v 256))))
+                    (cells-push alpha (pr-alpha img raw x y)))
+                  (set x (+ x 1)))))
+          (set y (+ y 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 pr-colour-plane [^Blob img ^Cells raw ^:mut ^Cells out]
+  (comment "The colour samples with the alpha taken out, packed the way")
+  (comment "the file packs them -- which for colour types 4 and 6 is")
+  (comment "every sample but the last of each pixel, and for the others")
+  (comment "is the scanlines unchanged.")
+  (comment "")
+  (comment "THE BIT DEPTH IS THE FILE'S. A sixteen-bit picture stays")
+  (comment "sixteen bits: PDF takes `BitsPerComponent` of 16 and throwing")
+  (comment "half of it away would be a decision this layer has no reason")
+  (comment "to make.")
+  (cells-drop out 0)
+  (let [^I32 colour (pr-colour img)
+        ^I32 depth (pr-depth img)
+        ^I32 w (pr-width img)
+        ^I32 h (pr-height img)]
+    (if (== (pr-opaque-type img) 1)
+      (do (let [^I32 n (cells-len raw)
+                ^:mut ^I32 i 0]
+            (while (< i n)
+              (do (cells-push out (cells-at raw i))
+                  (set i (+ i 1)))))
+          (return (pr-ok))))
+    (let [^I32 keep (- (pr-channels colour) 1)
+          ^I32 wide (quot depth 8)
+          ^:mut ^I32 y 0]
+      (while (< y h)
+        (do (let [^:mut ^I32 x 0]
+              (while (< x w)
+                (do (let [^:mut ^I32 ch 0]
+                      (while (< ch keep)
+                        (do (let [^I32 v (pr-raw-sample img raw x y ch)]
+                              (if (== wide 2)
+                                (do (cells-push out (quot v 256))
+                                    (cells-push out (rem v 256)))
+                                (cells-push out v)))
+                            (set ch (+ ch 1)))))
+                    (set x (+ x 1)))))
+            (set y (+ y 1))))))
+  (return (pr-ok)))

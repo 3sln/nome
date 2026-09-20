@@ -59,7 +59,10 @@
          101 114 67 111 109 112 111 110 101 110 116 68 101 118 105 99
          101 71 114 97 121 68 101 118 105 99 101 82 71 66 68 101
          118 105 99 101 67 77 89 75 68 67 84 68 101 99 111 100
-         101 68 101 99 111 100 101]
+         101 68 101 99 111 100 101 68 101 99 111 100 101 80 97 114
+         109 115 80 114 101 100 105 99 116 111 114 67 111 108 111 114
+         115 67 111 108 117 109 110 115 73 110 100 101 120 101 100 83
+         77 97 115 107]
   :accessors {^I32 fw-text-len [^I32 ignored]
               ^I32 fw-byte [^I32 ignored ^I32 i]})
 
@@ -72,7 +75,7 @@
          195 7 202 9 211 5 216 9 225 6 231 7 238 6 244 11
          255 5 260 3 263 238 501 62 563 13 576 10 586 7 593 5
          598 5 603 6 609 10 619 16 635 10 645 9 654 10 664 9
-         673 6]
+         673 6 679 11 690 9 699 6 705 7 712 7 719 5]
   :accessors {^I32 fw-words [^I32 ignored]
               ^I32 fw-at [^I32 ignored ^I32 word ^I32 f]})
 
@@ -253,3 +256,21 @@
 (defn ^:pub ^I32 fw-decode []
   (comment "Decode")
   (return 48))
+(defn ^:pub ^I32 fw-decode-parms []
+  (comment "DecodeParms")
+  (return 49))
+(defn ^:pub ^I32 fw-predictor []
+  (comment "Predictor")
+  (return 50))
+(defn ^:pub ^I32 fw-colors []
+  (comment "Colors")
+  (return 51))
+(defn ^:pub ^I32 fw-columns []
+  (comment "Columns")
+  (return 52))
+(defn ^:pub ^I32 fw-indexed []
+  (comment "Indexed")
+  (return 53))
+(defn ^:pub ^I32 fw-smask []
+  (comment "SMask")
+  (return 54))

@@ -94,6 +94,15 @@ WORDS = [
     ("device-cmyk", "DeviceCMYK"),
     ("dct-decode", "DCTDecode"),
     ("decode", "Decode"),
+    # And what a stream that keeps PNG's own filtering has to say about
+    # itself: §7.4.4.4's predictor parameters, plus the two entries an
+    # image with transparency needs.
+    ("decode-parms", "DecodeParms"),
+    ("predictor", "Predictor"),
+    ("colors", "Colors"),
+    ("columns", "Columns"),
+    ("indexed", "Indexed"),
+    ("smask", "SMask"),
 ]
 
 HERE = os.path.dirname(os.path.abspath(__file__))

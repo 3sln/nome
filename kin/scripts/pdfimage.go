@@ -22,8 +22,10 @@ package main
 
 import (
 	"bytes"
+	"compress/zlib"
 	"encoding/binary"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -31,8 +33,10 @@ import (
 	"strconv"
 	"strings"
 
+	nomedeflate "nome/deflate"
 	"nome/jpeg"
 	"nome/pdfimage"
+	"nome/pngread"
 	"nome/pdfwrite"
 	"nome/port"
 )
@@ -52,12 +56,6 @@ func bytesOf(c *port.Cells) []byte {
 		out[i] = byte(port.CellsAt(c, i))
 	}
 	return out
-}
-
-func raw(out *port.Cells, s string) {
-	for _, v := range []byte(s) {
-		port.CellsPush(out, int32(v))
-	}
 }
 
 type object struct {
@@ -111,7 +109,15 @@ func entry(body, key string) string {
 			return rest[:end+1]
 		}
 	}
+	if strings.HasPrefix(rest, "<<") {
+		if end := strings.Index(rest, ">>"); end >= 0 {
+			return rest[:end+2]
+		}
+	}
 	f := strings.Fields(rest)
+	if len(f) >= 3 && f[2] == "R" {
+		return strings.Join(f[:3], " ")
+	}
 	if len(f) == 0 {
 		return ""
 	}
@@ -128,26 +134,205 @@ func page(img []byte, invert int32) []byte {
 	xo := pdfimage.PiJpeg(body, w, h, jpeg.JgComponents(img), invert, out,
 		xref)
 	content := port.NewCells()
-	raw(content, fmt.Sprintf("q %d 0 0 %d 0 0 cm /Im1 Do Q\n", w, h))
+	rawStr(content, fmt.Sprintf("q %d 0 0 %d 0 0 cm /Im1 Do Q\n", w, h))
 	cs := pdfwrite.PwOpen(out, xref)
-	raw(out, fmt.Sprintf("<< /Length %d >>\n", port.CellsLen(content)))
+	rawStr(out, fmt.Sprintf("<< /Length %d >>\n", port.CellsLen(content)))
 	pdfwrite.PwStream(out, content)
 	pdfwrite.PwClose(out)
 	at := pdfwrite.PwObjects(xref) + 1
 	pages := pdfwrite.PwOpen(out, xref)
-	raw(out, fmt.Sprintf("<< /Type /Pages /Kids [ %d 0 R ] /Count 1 >>", at))
+	rawStr(out, fmt.Sprintf("<< /Type /Pages /Kids [ %d 0 R ] /Count 1 >>", at))
 	pdfwrite.PwClose(out)
 	pdfwrite.PwOpen(out, xref)
-	raw(out, fmt.Sprintf("<< /Type /Page /Parent %d 0 R /MediaBox"+
+	rawStr(out, fmt.Sprintf("<< /Type /Page /Parent %d 0 R /MediaBox"+
 		" [ 0 0 %d %d ] /Resources << /XObject << /Im1 %d 0 R >> >>"+
 		" /Contents %d 0 R >>", pages, w, h, xo, cs))
 	pdfwrite.PwClose(out)
 	cat := pdfwrite.PwOpen(out, xref)
-	raw(out, fmt.Sprintf("<< /Type /Catalog /Pages %d 0 R >>", pages))
+	rawStr(out, fmt.Sprintf("<< /Type /Catalog /Pages %d 0 R >>", pages))
 	pdfwrite.PwClose(out)
 	end := pdfwrite.PwXref(out, xref)
 	pdfwrite.PwTrailer(out, xref, cat, end)
 	return bytesOf(out)
+}
+
+// A PNG into a page, by whichever of the three routes the file needs:
+// straight through, straight through with a mask beside it, or taken apart
+// into two planes.
+func pngPage(img []byte) ([]byte, string) {
+	raw, z := port.NewCells(), port.NewCells()
+	st := port.NewCells()
+	sa, sb, sc, sd, se := port.NewCells(), port.NewCells(), port.NewCells(),
+		port.NewCells(), port.NewCells()
+	if pngread.PrRead(img, raw, z, st, sa, sb, sc, sd, se) !=
+		pngread.PrOk() {
+		return nil, "unreadable"
+	}
+	w, h := pngread.PrWidth(img), pngread.PrHeight(img)
+	depth := pngread.PrDepth(img)
+	colour := pngread.PrColour(img)
+	out, xref := port.NewCells(), port.NewCells()
+	pdfwrite.PwBegin(out, xref)
+
+	deflate := func(src *port.Cells) *port.Cells {
+		o := port.NewCells()
+		nomedeflate.DzZlib(src, o, port.NewCells(), port.NewCells(),
+			port.NewCells(), port.NewCells(), port.NewCells(),
+			port.NewCells())
+		return o
+	}
+
+	// The alpha, if there is any, is always its own eight-bit image.
+	mask := int32(-1)
+	if pngread.PrHasAlpha(img) == 1 {
+		alpha := port.NewCells()
+		pngread.PrAlphaPlane(img, raw, alpha)
+		mask = pdfimage.PiSamples(deflate(alpha), w, h, 1,
+			pngread.PrAlphaDepth(img), pdfimage.PiNone(), -1,
+			port.NewCells(), out, xref)
+	}
+
+	palette := port.NewCells()
+	if colour == 3 {
+		at := chunkAt(img, "PLTE")
+		n := int(binary.BigEndian.Uint32(img[at:]))
+		for _, v := range img[at+8 : at+8+n] {
+			port.CellsPush(palette, int32(v))
+		}
+	}
+	components := pngread.PrChannels(colour)
+	if colour == 3 {
+		components = 1
+	}
+
+	route := ""
+	var xo int32
+	if pngread.PrOpaqueType(img) == 1 {
+		// THE BYTES AS THEY ARE. /Predictor 15 is PNG's filtering, so
+		// the IDAT is already the stream a reader reconstructs.
+		idat := port.NewCells()
+		pngread.PrIdat(img, idat)
+		route = "through"
+		xo = pdfimage.PiSamples(idat, w, h, components, depth,
+			pdfimage.PiPngPredictor(), mask, palette, out, xref)
+	} else {
+		// An alpha CHANNEL has to come out of the middle of the
+		// pixels, and what is left is re-encoded.
+		plane := port.NewCells()
+		pngread.PrColourPlane(img, raw, plane)
+		route = "split"
+		xo = pdfimage.PiSamples(deflate(plane), w, h, components-1, depth,
+			pdfimage.PiNone(), mask, palette, out, xref)
+	}
+	if mask >= 0 {
+		route += "+mask"
+	}
+	if xo < 0 {
+		return nil, route + " (refused)"
+	}
+
+	content := port.NewCells()
+	raw2 := fmt.Sprintf("q %d 0 0 %d 0 0 cm /Im1 Do Q\n", w, h)
+	for _, v := range []byte(raw2) {
+		port.CellsPush(content, int32(v))
+	}
+	cs := pdfwrite.PwOpen(out, xref)
+	rawStr(out, fmt.Sprintf("<< /Length %d >>\n", port.CellsLen(content)))
+	pdfwrite.PwStream(out, content)
+	pdfwrite.PwClose(out)
+	at := pdfwrite.PwObjects(xref) + 1
+	pages := pdfwrite.PwOpen(out, xref)
+	rawStr(out, fmt.Sprintf("<< /Type /Pages /Kids [ %d 0 R ] /Count 1 >>",
+		at))
+	pdfwrite.PwClose(out)
+	pdfwrite.PwOpen(out, xref)
+	rawStr(out, fmt.Sprintf("<< /Type /Page /Parent %d 0 R /MediaBox"+
+		" [ 0 0 %d %d ] /Resources << /XObject << /Im1 %d 0 R >> >>"+
+		" /Contents %d 0 R >>", pages, w, h, xo, cs))
+	pdfwrite.PwClose(out)
+	cat := pdfwrite.PwOpen(out, xref)
+	rawStr(out, fmt.Sprintf("<< /Type /Catalog /Pages %d 0 R >>", pages))
+	pdfwrite.PwClose(out)
+	end := pdfwrite.PwXref(out, xref)
+	pdfwrite.PwTrailer(out, xref, cat, end)
+	return bytesOf(out), route
+}
+
+func rawStr(out *port.Cells, s string) {
+	for _, v := range []byte(s) {
+		port.CellsPush(out, int32(v))
+	}
+}
+
+func inflate(b []byte) ([]byte, error) {
+	zr, err := zlib.NewReader(bytes.NewReader(b))
+	if err != nil {
+		return nil, err
+	}
+	return io.ReadAll(zr)
+}
+
+func refOf(v string) int {
+	f := strings.Fields(v)
+	if len(f) != 3 || f[2] != "R" {
+		return -1
+	}
+	n, _ := strconv.Atoi(f[0])
+	return n
+}
+
+// ImageMagick's reading of a file, as the plane a PDF would hold: the
+// colour channels packed at the picture's own depth, or the alpha alone.
+// Nothing of nome's is involved in producing it.
+func planeOf(magick, path string, img []byte, alphaOnly bool) []byte {
+	depth := int(pngread.PrDepth(img))
+	if alphaOnly {
+		depth = int(pngread.PrAlphaDepth(img))
+	}
+	// `-endian MSB`, because ImageMagick writes a raw sixteen-bit dump
+	// least significant byte first and PNG and PDF both write it the
+	// other way. The bytes are the comparison, so the order is part of
+	// it.
+	out, err := exec.Command(magick, path, "-depth", fmt.Sprint(depth),
+		"-endian", "MSB", "RGBA:-").Output()
+	if err != nil {
+		return nil
+	}
+	wide := 1
+	if depth == 16 {
+		wide = 2
+	}
+	// RGBA: is four channels whatever the file had; which of them are
+	// the picture's is what the colour type says.
+	keep := int(pngread.PrChannels(pngread.PrColour(img)))
+	grey := pngread.PrColour(img) == 4
+	var plane []byte
+	n := int(pngread.PrWidth(img)) * int(pngread.PrHeight(img))
+	for i := 0; i < n; i++ {
+		px := out[i*4*wide : (i+1)*4*wide]
+		if alphaOnly {
+			plane = append(plane, px[3*wide:4*wide]...)
+			continue
+		}
+		if grey || keep == 2 {
+			plane = append(plane, px[0:wide]...)
+		} else {
+			plane = append(plane, px[0:3*wide]...)
+		}
+	}
+	return plane
+}
+
+func chunkAt(d []byte, tag string) int {
+	i := 8
+	for i+12 <= len(d) {
+		n := int(binary.BigEndian.Uint32(d[i:]))
+		if string(d[i+4:i+8]) == tag {
+			return i
+		}
+		i += 12 + n
+	}
+	return -1
 }
 
 func main() {
@@ -355,6 +540,183 @@ func main() {
 			ok(!strings.HasPrefix(sb.String(), "0 (0"),
 				"a CMYK image without /Decode came out right anyway")
 		}
+	}
+
+	// ------------------------------------------- and the other format
+	//
+	// A PNG, by whichever of the three routes it needs. The comparison
+	// is the same one the JPEGs get -- Ghostscript draws nome's page,
+	// ImageMagick decodes the original -- and for a picture with an
+	// alpha channel both are flattened onto white first, because a PDF
+	// page has a colour behind it and a PNG does not.
+	if gs != "" && magick != "" {
+		work, err := os.MkdirTemp("", "nome-pdfpng")
+		if err != nil {
+			fmt.Printf("  FAIL %v\n", err)
+			os.Exit(1)
+		}
+		defer os.RemoveAll(work)
+		dir := filepath.Join(repo, "test", "pngread")
+		ents, err := os.ReadDir(dir)
+		if err != nil {
+			fmt.Printf("  FAIL %v\n", err)
+			os.Exit(1)
+		}
+		routes := map[string]int{}
+		for _, e := range ents {
+			name := e.Name()
+			if !strings.HasSuffix(name, ".png") {
+				continue
+			}
+			img, err := os.ReadFile(filepath.Join(dir, name))
+			if err != nil {
+				continue
+			}
+			if pngread.PrInterlace(img) != 0 {
+				continue
+			}
+			file, route := pngPage(img)
+			if file == nil {
+				note(fmt.Sprintf("%s: %s", name, route))
+				continue
+			}
+			pass++
+			routes[route]++
+			pdf := filepath.Join(work, name+".pdf")
+			os.WriteFile(pdf, file, 0644)
+			drawn := filepath.Join(work, name+".drawn.png")
+			if err := exec.Command(gs, "-q", "-dNOPAUSE", "-dBATCH",
+				"-sDEVICE=png16m", "-r72", "-sOutputFile="+drawn,
+				pdf).Run(); err != nil {
+				note(fmt.Sprintf("%s: gs will not render it: %v", name,
+					err))
+				continue
+			}
+			pass++
+			want := filepath.Join(work, name+".want.png")
+			if err := exec.Command(magick, filepath.Join(dir, name),
+				"-background", "white", "-alpha", "remove", "-alpha",
+				"off", "-depth", "8", "-colorspace", "sRGB",
+				want).Run(); err != nil {
+				note(fmt.Sprintf("%s: magick will not decode it: %v",
+					name, err))
+				continue
+			}
+			pass++
+			cmp := exec.Command(magick, "compare", "-metric", "RMSE",
+				drawn, want, "null:")
+			var sb bytes.Buffer
+			cmp.Stderr = &sb
+			cmp.Run()
+			// EXACT, EXCEPT WHERE THE ALPHA IS SIXTEEN BITS. Flattening
+			// a picture onto white is arithmetic the renderer does, and
+			// Ghostscript's sixteen-bit mask compositing is not
+			// ImageMagick's to within a third of an eight-bit level.
+			// What the two agree on exactly is every opaque picture and
+			// every eight-bit mask; what settles the rest is the stream
+			// comparison below, which no renderer is involved in.
+			sixteen := pngread.PrAlphaDepth(img) == 16 &&
+				pngread.PrHasAlpha(img) == 1
+			if sixteen {
+				var got float64
+				fmt.Sscanf(sb.String(), "%g", &got)
+				ok(got < 256,
+					fmt.Sprintf("%s (%s): the page differs by %s", name,
+						route, sb.String()))
+			} else {
+				ok(strings.HasPrefix(sb.String(), "0 (0"),
+					fmt.Sprintf("%s (%s): the page differs from the"+
+						" picture: %s", name, route, sb.String()))
+			}
+
+			// AND THE DICTIONARY SAYS WHICH ROUTE IT TOOK. Two streams
+			// can decode to the same samples and be different files:
+			// §7.4.4.4's parameters belong to a stream that HAS a
+			// predictor and to no other, and the value is 15 -- the
+			// one that means `the filter type is in the row`, which is
+			// the only thing a PNG's own data can be read as.
+			objs, err := objects(file)
+			if err != nil {
+				note(fmt.Sprintf("%s: %v", name, err))
+				continue
+			}
+			pass++
+			// The picture is the image object written LAST: its mask,
+			// if it has one, had to exist before it could be named.
+			var xo object
+			for _, o := range objs {
+				if entry(o.body, "Subtype") == "/Image" && o.num > xo.num {
+					xo = o
+				}
+			}
+			parms := entry(xo.body, "DecodeParms")
+			if strings.HasPrefix(route, "through") {
+				ok(strings.Contains(parms, "/Predictor 15"),
+					fmt.Sprintf("%s passed through with parms %q", name,
+						parms))
+				ok(strings.Contains(parms, fmt.Sprintf("/Columns %d",
+					pngread.PrWidth(img))),
+					fmt.Sprintf("%s says %q", name, parms))
+			} else {
+				ok(parms == "",
+					fmt.Sprintf("%s was re-encoded and still says %q",
+						name, parms))
+			}
+			ok(entry(xo.body, "Filter") == "/FlateDecode",
+				fmt.Sprintf("%s: Filter is %q", name,
+					entry(xo.body, "Filter")))
+			ok((entry(xo.body, "SMask") != "") ==
+				(pngread.PrHasAlpha(img) == 1),
+				fmt.Sprintf("%s: SMask is %q and alpha is %d", name,
+					entry(xo.body, "SMask"), pngread.PrHasAlpha(img)))
+
+			// AND THE BYTES THEMSELVES, which is the claim a renderer
+			// cannot quite make. A picture that passed through has the
+			// file's own IDAT in it, byte for byte. One that was taken
+			// apart has its samples inflated and compared against
+			// ImageMagick's reading of the same file -- the colour
+			// channels of it, and then the alpha.
+			if strings.HasPrefix(route, "through") {
+				idat := port.NewCells()
+				pngread.PrIdat(img, idat)
+				ok(bytes.Equal(xo.data, bytesOf(idat)),
+					fmt.Sprintf("%s: the stream is %d bytes and the IDAT"+
+						" is %d", name, len(xo.data),
+						port.CellsLen(idat)))
+			} else {
+				flat, err := inflate(xo.data)
+				if err != nil {
+					note(fmt.Sprintf("%s: the stream is not zlib: %v",
+						name, err))
+					continue
+				}
+				pass++
+				ok(bytes.Equal(flat, planeOf(magick, filepath.Join(dir,
+					name), img, false)),
+					fmt.Sprintf("%s: the colour samples are not the"+
+						" picture's", name))
+			}
+			if pngread.PrHasAlpha(img) == 1 {
+				mask := objs[refOf(entry(xo.body, "SMask"))]
+				flat, err := inflate(mask.data)
+				if err != nil {
+					note(fmt.Sprintf("%s: the mask is not zlib: %v", name,
+						err))
+					continue
+				}
+				pass++
+				ok(bytes.Equal(flat, planeOf(magick, filepath.Join(dir,
+					name), img, true)),
+					fmt.Sprintf("%s: the mask is not the picture's alpha",
+						name))
+			}
+		}
+		// ALL THREE ROUTES ARE TAKEN. A corpus that only ever went one
+		// way would leave the other two saying whatever they liked.
+		ok(routes["through"] > 0 && routes["through+mask"] > 0 &&
+			routes["split+mask"] > 0,
+			fmt.Sprintf("the routes taken were %v", routes))
+		fmt.Printf("  %d PNGs: %v\n", len(routes), routes)
 	}
 
 	// The four-byte header nothing else reads: a page that says nothing

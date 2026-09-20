@@ -391,6 +391,11 @@ public final class Pngread {
         // chunks is a zlib datastream`. All of them, in order -- a
         // reader that took the first would work on nearly every file
         // in the world, because nearly every encoder writes one.
+        // 
+        // PUBLIC BECAUSE THE STREAM IS WORTH HAVING WHOLE. A PDF takes
+        // these bytes unchanged -- `/Predictor 15` is PNG's own
+        // filtering -- so the caller that embeds a picture wants the
+        // zlib stream and not the pixels.
         nome.Port.cellsDrop(z, 0);
         int at = prHead();
         int seen = 0;
@@ -724,5 +729,128 @@ public final class Pngread {
             y += 1;
         }
         return acc;
+    }
+    public static int prHasAlpha(byte[] img) {
+        // Whether anything in this file is see-through, by any of the
+        // three routes: a channel (colour types 4 and 6), a table
+        // (`tRNS` on a palette), or a colour (`tRNS` on grey or RGB).
+        int colour = prColour(img);
+        if (colour == 4) {
+            return 1;
+        }
+        if (colour == 6) {
+            return 1;
+        }
+        if (prFind(img, prTagTrns()) >= 0) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int prOpaqueType(byte[] img) {
+        // Whether the COLOUR samples are already what a PDF wants --
+        // which is true of every colour type that has no alpha channel,
+        // whatever `tRNS` says. Types 4 and 6 interleave the alpha with
+        // the colour and have to be taken apart; 0, 2 and 3 do not.
+        int colour = prColour(img);
+        if (colour == 0) {
+            return 1;
+        }
+        if (colour == 2) {
+            return 1;
+        }
+        if (colour == 3) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int prAlphaDepth(byte[] img) {
+        // How many bits an alpha sample takes when it is lifted out.
+        // 
+        // THE CHANNEL'S OWN DEPTH, AND EIGHT FOR A CHUNK. A sixteen-bit
+        // alpha channel reduced to eight is a picture that composites
+        // very slightly differently from the one in the file -- which
+        // is a difference nothing here would ever notice and every
+        // renderer would. `tRNS` is a yes or a no, so eight bits holds
+        // all of it whatever the image's depth.
+        if (prChannels(prColour(img)) < 2) {
+            return 8;
+        }
+        if (prColour(img) == 3) {
+            return 8;
+        }
+        return prDepth(img);
+    }
+    public static int prAlphaPlane(byte[] img, nome.Port.Cells raw, nome.Port.Cells alpha) {
+        // The alpha, pixel by pixel and row by row, at whatever depth
+        // `pr-alpha-depth` says -- which is the one place the three
+        // ways a PNG says `see-through` become one thing.
+        nome.Port.cellsDrop(alpha, 0);
+        int w = prWidth(img);
+        int h = prHeight(img);
+        int wide = prAlphaDepth(img);
+        int last = prChannels(prColour(img)) - 1;
+        int y = 0;
+        while (y < h) {
+            int x = 0;
+            while (x < w) {
+                if (wide == 16) {
+                    int v = prRawSample(img, raw, x, y, last);
+                    nome.Port.cellsPush(alpha, v / 256);
+                    nome.Port.cellsPush(alpha, v % 256);
+                } else {
+                    nome.Port.cellsPush(alpha, prAlpha(img, raw, x, y));
+                }
+                x += 1;
+            }
+            y += 1;
+        }
+        return 0;
+    }
+    public static int prColourPlane(byte[] img, nome.Port.Cells raw, nome.Port.Cells out) {
+        // The colour samples with the alpha taken out, packed the way
+        // the file packs them -- which for colour types 4 and 6 is
+        // every sample but the last of each pixel, and for the others
+        // is the scanlines unchanged.
+        // 
+        // THE BIT DEPTH IS THE FILE'S. A sixteen-bit picture stays
+        // sixteen bits: PDF takes `BitsPerComponent` of 16 and throwing
+        // half of it away would be a decision this layer has no reason
+        // to make.
+        nome.Port.cellsDrop(out, 0);
+        int colour = prColour(img);
+        int depth = prDepth(img);
+        int w = prWidth(img);
+        int h = prHeight(img);
+        if (prOpaqueType(img) == 1) {
+            int n = nome.Port.cellsLen(raw);
+            int i = 0;
+            while (i < n) {
+                nome.Port.cellsPush(out, nome.Port.cellsAt(raw, i));
+                i += 1;
+            }
+            return prOk();
+        }
+        int keep = prChannels(colour) - 1;
+        int wide = depth / 8;
+        int y = 0;
+        while (y < h) {
+            int x = 0;
+            while (x < w) {
+                int ch = 0;
+                while (ch < keep) {
+                    int v = prRawSample(img, raw, x, y, ch);
+                    if (wide == 2) {
+                        nome.Port.cellsPush(out, v / 256);
+                        nome.Port.cellsPush(out, v % 256);
+                    } else {
+                        nome.Port.cellsPush(out, v);
+                    }
+                    ch += 1;
+                }
+                x += 1;
+            }
+            y += 1;
+        }
+        return prOk();
     }
 }

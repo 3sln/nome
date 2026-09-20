@@ -263,6 +263,47 @@ def main():
         f.write(trailing + b"and a note from the archiver")
     made.append("trailing.png")
 
+    # AN ALPHA THAT VARIES, AND SIXTEEN BITS THAT ARE NOT TWO COPIES OF
+    # EIGHT. ImageMagick's own output has neither: a gradient it wrote
+    # is opaque everywhere, so a reader that ignored the alpha channel
+    # would agree with one that read it; and a sixteen-bit sample it
+    # made from an eight-bit source is `v * 257`, whose halves are
+    # equal, so a reader that swapped them would agree too. Both are
+    # written here sample by sample, and ImageMagick is then asked what
+    # they hold.
+    def raw_png(name, w, h, depth, colour, pixels):
+        chans = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}[colour]
+        rows = b""
+        for y in range(h):
+            row = b""
+            for x in range(w):
+                for c in range(chans):
+                    v = pixels(x, y, c)
+                    row += (struct.pack(">H", v) if depth == 16
+                            else bytes([v]))
+            rows += b"\x00" + row
+        out = bytearray(b"\x89PNG\r\n\x1a\n")
+
+        def chunk(tag, body):
+            out.extend(struct.pack(">I", len(body)))
+            out.extend(tag)
+            out.extend(body)
+            out.extend(struct.pack(">I", zlib.crc32(tag + body)))
+
+        chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, depth, colour, 0, 0, 0))
+        chunk(b"IDAT", zlib.compress(rows, 9))
+        chunk(b"IEND", b"")
+        open(os.path.join(OUT, name), "wb").write(bytes(out))
+        made.append(name)
+
+    raw_png("alphagrad.png", 16, 12, 8, 6,
+            lambda x, y, c: [x * 17, y * 21, 200 - x * 8,
+                             x * 16 + y][c] % 256)
+    raw_png("alphagrad16.png", 16, 12, 16, 6,
+            lambda x, y, c: (x * 4099 + y * 17 + c * 1021) % 65536)
+    raw_png("graya16.raw.png", 8, 6, 16, 4,
+            lambda x, y, c: (x * 8191 + y * 31 + c * 513) % 65536)
+
     # TWO IDATs, WHICH IS ONE ZLIB STREAM. §12.8: `the encoder may divide
     # the compressed datastream into IDAT chunks however it wishes`, so a
     # reader that inflated the first one alone would work on almost every

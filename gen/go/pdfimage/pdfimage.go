@@ -102,12 +102,151 @@ func PiJpeg(body *port.Cells, w int32, h int32, components int32, inverted int32
 	return n
 }
 
-func Probe(body *port.Cells, out *port.Cells, xref *port.Cells) int32 {
+func PiNone() int32 {
+	return 1
+}
+
+func PiPngPredictor() int32 {
+	// §7.4.4.4's Table 10: `15 -- PNG prediction (on encoding, PNG
+	// optimum)`, which is the value that says `the filter type is
+	// in the first byte of every row` and is therefore the only one
+	// a PNG's own data can use.
+	return 15
+}
+
+func piParms(out *port.Cells, predictor int32, components int32, depth int32, w int32) int32 {
+	// §7.4.4.4's parameters, and they are NOT decoration: the
+	// predictor needs the row's shape to undo it -- how many
+	// components a pixel has, how many bits a component, and how
+	// many pixels a row. Their defaults are 1, 8 and 1, and a
+	// stream that left them out would be read as a one-pixel-wide
+	// greyscale image.
+	if predictor == PiNone() {
+		return 0
+	}
+	pdfwords.FwKey(out, pdfwords.FwDecodeParms())
+	pdfwrite.PwDictOpen(out)
+	pdfwrite.PwSpace(out)
+	pdfwords.FwKey(out, pdfwords.FwPredictor())
+	pdfwrite.PwInt(out, predictor)
+	pdfwrite.PwSpace(out)
+	pdfwords.FwKey(out, pdfwords.FwColors())
+	pdfwrite.PwInt(out, components)
+	pdfwrite.PwSpace(out)
+	pdfwords.FwKey(out, pdfwords.FwBitsPerComponent())
+	pdfwrite.PwInt(out, depth)
+	pdfwrite.PwSpace(out)
+	pdfwords.FwKey(out, pdfwords.FwColumns())
+	pdfwrite.PwInt(out, w)
+	pdfwrite.PwSpace(out)
+	pdfwrite.PwDictClose(out)
+	pdfwrite.PwSpace(out)
+	return 0
+}
+
+func PiSamples(body *port.Cells, w int32, h int32, components int32, depth int32, predictor int32, smask int32, palette *port.Cells, out *port.Cells, xref *port.Cells) int32 {
+	// An image whose bytes are samples, compressed. `body` is the
+	// zlib stream -- a PNG's IDAT, or whatever `nome.deflate` made
+	// of a plane -- and `predictor` says which of the two it is.
+	//
+	// A PALETTE IS A COLOUR SPACE AND NOT A CHANNEL. §8.6.6.3:
+	// `[/Indexed base hival lookup]`, where the base is the space
+	// the entries are in, `hival` is the largest index and NOT the
+	// count, and the lookup is the entries end to end. One
+	// component, whatever the base has.
+	//
+	// AND `/SMask` IS AN OBJECT AND NOT A FLAG: §11.6.5.3's
+	// `subsidiary image` is a whole XObject of its own, greyscale,
+	// the same size, which the caller has already written.
+	var n int32 = port.CellsLen(palette)
+	if components <= 0 {
+		return -1
+	}
+	if components > 4 {
+		return -1
+	}
+	if n == 0 {
+		if components > 3 {
+			return -1
+		}
+	}
+	var obj int32 = pdfwrite.PwOpen(out, xref)
+	pdfwrite.PwDictOpen(out)
+	pdfwrite.PwSpace(out)
+	pdfwords.FwKey(out, pdfwords.FwType())
+	pdfwords.FwName(out, pdfwords.FwXobject())
+	pdfwrite.PwSpace(out)
+	pdfwords.FwKey(out, pdfwords.FwSubtype())
+	pdfwords.FwName(out, pdfwords.FwImage())
+	pdfwrite.PwSpace(out)
+	pdfwords.FwKey(out, pdfwords.FwWidth())
+	pdfwrite.PwInt(out, w)
+	pdfwrite.PwSpace(out)
+	pdfwords.FwKey(out, pdfwords.FwHeight())
+	pdfwrite.PwInt(out, h)
+	pdfwrite.PwSpace(out)
+	pdfwords.FwKey(out, pdfwords.FwColorSpace())
+	if n > 0 {
+		pdfwrite.PwArrayOpen(out)
+		pdfwrite.PwSpace(out)
+		pdfwords.FwName(out, pdfwords.FwIndexed())
+		pdfwrite.PwSpace(out)
+		pdfwords.FwName(out, pdfwords.FwDeviceRgb())
+		pdfwrite.PwSpace(out)
+		pdfwrite.PwInt(out, (n/3)-1)
+		pdfwrite.PwSpace(out)
+		pdfwrite.PwHexString(out, palette)
+		pdfwrite.PwSpace(out)
+		pdfwrite.PwArrayClose(out)
+	} else {
+		if components == 1 {
+			pdfwords.FwName(out, pdfwords.FwDeviceGray())
+		}
+		if components == 3 {
+			pdfwords.FwName(out, pdfwords.FwDeviceRgb())
+		}
+		if components == 4 {
+			pdfwords.FwName(out, pdfwords.FwDeviceCmyk())
+		}
+	}
+	pdfwrite.PwSpace(out)
+	pdfwords.FwKey(out, pdfwords.FwBitsPerComponent())
+	pdfwrite.PwInt(out, depth)
+	pdfwrite.PwSpace(out)
+	if smask >= 0 {
+		pdfwords.FwKey(out, pdfwords.FwSmask())
+		pdfwrite.PwRef(out, smask)
+		pdfwrite.PwSpace(out)
+	}
+	pdfwords.FwKey(out, pdfwords.FwFilter())
+	pdfwords.FwName(out, pdfwords.FwFlateDecode())
+	pdfwrite.PwSpace(out)
+	piParms(out, predictor, components, depth, w)
+	pdfwords.FwKey(out, pdfwords.FwLength())
+	pdfwrite.PwInt(out, port.CellsLen(body))
+	pdfwrite.PwSpace(out)
+	pdfwrite.PwDictClose(out)
+	pdfwrite.PwLine(out)
+	pdfwrite.PwStream(out, body)
+	pdfwrite.PwClose(out)
+	return obj
+}
+
+func Probe(body *port.Cells, out *port.Cells, xref *port.Cells, empty *port.Cells, pal *port.Cells) int32 {
 	// Through the identity gate: an XObject per colour space, and
 	// one of them with its components upside down -- which is the
 	// only entry here whose presence depends on anything.
 	var acc int32 = 6151
 	port.CellsDrop(body, 0)
+	port.CellsDrop(empty, 0)
+	port.CellsDrop(pal, 0)
+	// Four palette entries, three bytes each, which is what a
+	// lookup table is.
+	var c int32 = 0
+	for c < 12 {
+		port.CellsPush(pal, c*17)
+		c += 1
+	}
 	var i int32 = 0
 	for i < 40 {
 		port.CellsPush(body, ((i+3)*29)%256)
@@ -118,6 +257,13 @@ func Probe(body *port.Cells, out *port.Cells, xref *port.Cells) int32 {
 	acc = (acc * 31) + (PiJpeg(body, 17, 5, 3, 0, out, xref) + 2)
 	acc = (acc * 31) + (PiJpeg(body, 1, 1, 4, 1, out, xref) + 2)
 	acc = (acc * 31) + (PiJpeg(body, 8, 8, 2, 0, out, xref) + 2)
+	// And the other kind of image: samples, with and without
+	// PNG's own filtering left in them, with and without a
+	// palette, with and without a mask.
+	acc = (acc * 31) + (PiSamples(body, 16, 12, 3, 8, PiPngPredictor(), -1, empty, out, xref) + 2)
+	acc = (acc * 31) + (PiSamples(body, 5, 3, 1, 16, PiNone(), 2, empty, out, xref) + 2)
+	acc = (acc * 31) + (PiSamples(body, 4, 4, 1, 4, PiPngPredictor(), -1, pal, out, xref) + 2)
+	acc = (acc * 31) + (PiSamples(body, 4, 4, 0, 8, PiNone(), -1, empty, out, xref) + 2)
 	var n int32 = port.CellsLen(out)
 	var k int32 = 0
 	acc = (acc * 31) + n

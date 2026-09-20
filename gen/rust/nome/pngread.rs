@@ -386,11 +386,16 @@ pub fn pr_status(img: &[u8]) -> i32 {
     }
     return pr_ok();
 }
-pub(crate) fn pr_idat(img: &[u8], mut z: &mut crate::port::Cells) -> i32 {
+pub fn pr_idat(img: &[u8], mut z: &mut crate::port::Cells) -> i32 {
     // §10.2: `the concatenation of the contents of all the IDAT
     // chunks is a zlib datastream`. All of them, in order -- a
     // reader that took the first would work on nearly every file
     // in the world, because nearly every encoder writes one.
+    // 
+    // PUBLIC BECAUSE THE STREAM IS WORTH HAVING WHOLE. A PDF takes
+    // these bytes unchanged -- `/Predictor 15` is PNG's own
+    // filtering -- so the caller that embeds a picture wants the
+    // zlib stream and not the pixels.
     crate::port::cells_drop(z, 0);
     let mut at: i32 = pr_head();
     let mut seen: i32 = 0;
@@ -724,4 +729,127 @@ pub fn probe(img: &[u8], mut raw: &mut crate::port::Cells, mut z: &mut crate::po
         y += 1;
     }
     return acc;
+}
+pub fn pr_has_alpha(img: &[u8]) -> i32 {
+    // Whether anything in this file is see-through, by any of the
+    // three routes: a channel (colour types 4 and 6), a table
+    // (`tRNS` on a palette), or a colour (`tRNS` on grey or RGB).
+    let colour: i32 = pr_colour(img);
+    if colour == 4 {
+        return 1;
+    }
+    if colour == 6 {
+        return 1;
+    }
+    if pr_find(img, pr_tag_trns()) >= 0 {
+        return 1;
+    }
+    return 0;
+}
+pub fn pr_opaque_type(img: &[u8]) -> i32 {
+    // Whether the COLOUR samples are already what a PDF wants --
+    // which is true of every colour type that has no alpha channel,
+    // whatever `tRNS` says. Types 4 and 6 interleave the alpha with
+    // the colour and have to be taken apart; 0, 2 and 3 do not.
+    let colour: i32 = pr_colour(img);
+    if colour == 0 {
+        return 1;
+    }
+    if colour == 2 {
+        return 1;
+    }
+    if colour == 3 {
+        return 1;
+    }
+    return 0;
+}
+pub fn pr_alpha_depth(img: &[u8]) -> i32 {
+    // How many bits an alpha sample takes when it is lifted out.
+    // 
+    // THE CHANNEL'S OWN DEPTH, AND EIGHT FOR A CHUNK. A sixteen-bit
+    // alpha channel reduced to eight is a picture that composites
+    // very slightly differently from the one in the file -- which
+    // is a difference nothing here would ever notice and every
+    // renderer would. `tRNS` is a yes or a no, so eight bits holds
+    // all of it whatever the image's depth.
+    if pr_channels(pr_colour(img)) < 2 {
+        return 8;
+    }
+    if pr_colour(img) == 3 {
+        return 8;
+    }
+    return pr_depth(img);
+}
+pub fn pr_alpha_plane(img: &[u8], raw: &mut crate::port::Cells, mut alpha: &mut crate::port::Cells) -> i32 {
+    // The alpha, pixel by pixel and row by row, at whatever depth
+    // `pr-alpha-depth` says -- which is the one place the three
+    // ways a PNG says `see-through` become one thing.
+    crate::port::cells_drop(alpha, 0);
+    let w: i32 = pr_width(img);
+    let h: i32 = pr_height(img);
+    let wide: i32 = pr_alpha_depth(img);
+    let last: i32 = pr_channels(pr_colour(img)) - 1;
+    let mut y: i32 = 0;
+    while y < h {
+        let mut x: i32 = 0;
+        while x < w {
+            if wide == 16 {
+                let v: i32 = pr_raw_sample(img, raw, x, y, last);
+                crate::port::cells_push(alpha, v / 256);
+                crate::port::cells_push(alpha, v % 256);
+            } else {
+                crate::port::cells_push(alpha, pr_alpha(img, raw, x, y));
+            }
+            x += 1;
+        }
+        y += 1;
+    }
+    return 0;
+}
+pub fn pr_colour_plane(img: &[u8], raw: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    // The colour samples with the alpha taken out, packed the way
+    // the file packs them -- which for colour types 4 and 6 is
+    // every sample but the last of each pixel, and for the others
+    // is the scanlines unchanged.
+    // 
+    // THE BIT DEPTH IS THE FILE'S. A sixteen-bit picture stays
+    // sixteen bits: PDF takes `BitsPerComponent` of 16 and throwing
+    // half of it away would be a decision this layer has no reason
+    // to make.
+    crate::port::cells_drop(out, 0);
+    let colour: i32 = pr_colour(img);
+    let depth: i32 = pr_depth(img);
+    let w: i32 = pr_width(img);
+    let h: i32 = pr_height(img);
+    if pr_opaque_type(img) == 1 {
+        let n: i32 = crate::port::cells_len(raw);
+        let mut i: i32 = 0;
+        while i < n {
+            crate::port::cells_push(out, crate::port::cells_at(raw, i));
+            i += 1;
+        }
+        return pr_ok();
+    }
+    let keep: i32 = pr_channels(colour) - 1;
+    let wide: i32 = depth / 8;
+    let mut y: i32 = 0;
+    while y < h {
+        let mut x: i32 = 0;
+        while x < w {
+            let mut ch: i32 = 0;
+            while ch < keep {
+                let v: i32 = pr_raw_sample(img, raw, x, y, ch);
+                if wide == 2 {
+                    crate::port::cells_push(out, v / 256);
+                    crate::port::cells_push(out, v % 256);
+                } else {
+                    crate::port::cells_push(out, v);
+                }
+                ch += 1;
+            }
+            x += 1;
+        }
+        y += 1;
+    }
+    return pr_ok();
 }

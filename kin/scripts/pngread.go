@@ -25,6 +25,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"hash/crc32"
+	"image"
 	imgpng "image/png"
 	"os"
 	"path/filepath"
@@ -215,9 +216,40 @@ func main() {
 			continue
 		}
 		pass++
+		// GO ANSWERS PREMULTIPLIED, EXCEPT WHERE IT DOES NOT. An image
+		// with an alpha channel decodes to an NRGBA, whose bytes are
+		// the file's own; everything else comes back through
+		// `At().RGBA()`, which premultiplies -- and for a partly
+		// transparent pixel that is a lossy trip there and back, so
+		// the unpremultiplied form is read directly where it exists.
+		nrgba, isNRGBA := decoded.(*image.NRGBA)
+		nrgba64, isNRGBA64 := decoded.(*image.NRGBA64)
 		off := 0
 		for y := 0; y < s.h && off == 0; y++ {
 			for x := 0; x < s.w; x++ {
+				if isNRGBA || isNRGBA64 {
+					var theirs [4]uint32
+					if isNRGBA {
+						o := nrgba.PixOffset(x, y)
+						for ch := 0; ch < 4; ch++ {
+							theirs[ch] = uint32(nrgba.Pix[o+ch])
+						}
+					} else {
+						o := nrgba64.PixOffset(x, y)
+						for ch := 0; ch < 4; ch++ {
+							v := uint32(nrgba64.Pix[o+2*ch])<<8 |
+								uint32(nrgba64.Pix[o+2*ch+1])
+							theirs[ch] = (v*255*2 + 65535) / (65535 * 2)
+						}
+					}
+					for ch := 0; ch < 4; ch++ {
+						if uint32(pngread.PrSample(img, r.raw, int32(x),
+							int32(y), int32(ch))) != theirs[ch] {
+							off++
+						}
+					}
+					continue
+				}
 				gr, gg, gb, ga := decoded.At(x, y).RGBA()
 				mine := [4]uint32{
 					uint32(pngread.PrSample(img, r.raw, int32(x), int32(y), 0)),

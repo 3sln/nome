@@ -15,7 +15,7 @@
 set -e
 cd "$(dirname "$0")/../.."
 
-expected="6 21 6 88 2 99577 749 181914120 497719067 2067684852 -911012704 -2056127912 1344043981 -98693395 -1811524877 -2058992064 1389029214 1209697884 -1867003084 1237076860 1447654505 678219422 2027595992 2296 -152 5 1700000000 586868382 315 952767 328805632 147169987 1356364675 -707775976 366908691 1430472573 126833859 56408833 -1441332407 1692839837 2055899160 -1244435155 430385788 -1137427753 -261291881 -1102518436 1057520467 1903891276 -772167077 -1074336037 -1707633006 1951952030 -1994302052 939977654 1431268432 -22627756 -1559307973 -1045474369 1315304251 1978439130 1806895858 -445248065 1534715330 -1247393682 -1390637147 1448494699 -1768444114 2048284761 1356108733 -316047004 317612823 -2134032540 1416346584 -2049063578 -1703920969 -1980966942 -129366721 1520684008 -941618094 204739326 -1854957361 1922336116 1045418829 -1854438600 2002578316 -1171882252 -114094404 411140527 1624994248 705157657 2172128 3422823 1018947 2880 67276608 -287844332 120108 -1960967737 333301 33 -215244400 -1635964844 1781385445 1909969964 901848528 -1248031100 -1801694630 -544673820 713 -588552269 -1896003696 -1365107933 265110570 425140819 -1120952211 1 1 37629 2320"
+expected="6 21 6 88 2 99577 749 181914120 497719067 2067684852 -911012704 -2056127912 1344043981 -98693395 -1811524877 91397331 1389029214 1209697884 -1867003084 1237076860 1447654505 678219422 2027595992 2296 -152 5 1700000000 586868382 315 952767 328805632 147169987 1356364675 -707775976 366908691 1430472573 126833859 56408833 -1441332407 1692839837 2055899160 -1244435155 430385788 -1137427753 -261291881 -1102518436 1057520467 1903891276 -772167077 -1074336037 -1707633006 1951952030 -1994302052 939977654 1431268432 -22627756 -1559307973 -1045474369 1315304251 1978439130 1806895858 -445248065 1534715330 -1247393682 -1390637147 1448494699 -1768444114 2048284761 1356108733 -316047004 317612823 -2134032540 1416346584 -2049063578 -1703920969 -1980966942 -129366721 1520684008 -941618094 204739326 -1854957361 1922336116 1045418829 -1854438600 2002578316 -1171882252 -114094404 411140527 1624994248 705157657 2172128 3422823 1018947 2880 67276608 -287844332 120108 -1960967737 333301 33 -215244400 -1635964844 1781385445 1909969964 901848528 -1248031100 -1801694630 -544673820 713 -588552269 -1896003696 -1365107933 265110570 425140819 -1120952211 1 1 37629 2320"
 work=$(mktemp -d "${TMPDIR:-/tmp}/nome-check.XXXXXX")
 # THE FONT IS AN ARGUMENT, not a path each language guesses at. Every target
 # runs from its own directory under $work, so a relative path would mean four
@@ -344,6 +344,8 @@ fn main() {
                             &mut port::Cells::new(),
                             &mut port::Cells::new()),
              pdfimage::probe(&mut port::Cells::new(),
+                             &mut port::Cells::new(),
+                             &mut port::Cells::new(),
                              &mut port::Cells::new(),
                              &mut port::Cells::new()),
              pdffont::probe(&font, &mut port::Cells::new(),
@@ -1314,7 +1316,8 @@ func main() {
 		pngread.Probe(pic, port.NewCells(), port.NewCells(),
 			port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(),
 			port.NewCells(), port.NewCells()),
-		pdfimage.Probe(port.NewCells(), port.NewCells(), port.NewCells()),
+		pdfimage.Probe(port.NewCells(), port.NewCells(), port.NewCells(),
+			port.NewCells(), port.NewCells()),
 		pdffont.Probe(font, port.NewCells(), port.NewCells(),
 			port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(),
 			port.NewCells(), port.NewCells()),
@@ -1801,7 +1804,7 @@ public class Main {
                            + " " + nome.Surface.probe(nome.Port.newCells(), nome.Port.newCells())
                            + " " + nome.Jpeg.probe(jpg)
                            + " " + nome.Pngread.probe(pic, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells())
-                           + " " + nome.Pdfimage.probe(nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells())
+                           + " " + nome.Pdfimage.probe(nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells())
                            + " " + nome.Pdffont.probe(font, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells())
                            + " " + nome.Fontsubset.probe(font, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells())
                            + " " + nome.Png.probe(nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells())
@@ -2027,7 +2030,7 @@ System.Console.WriteLine(nome.Hello.Gcd(12, 18) + " " + nome.Hello.Gcd(42, 63)
                          + " " + nome.Surface.Probe(nome.Port.NewCells(), nome.Port.NewCells())
                          + " " + nome.Jpeg.Probe(jpg)
                          + " " + nome.Pngread.Probe(pic, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells())
-                         + " " + nome.Pdfimage.Probe(nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells())
+                         + " " + nome.Pdfimage.Probe(nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells())
                          + " " + nome.Pdffont.Probe(font, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells())
                          + " " + nome.Fontsubset.Probe(font, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells())
                          + " " + nome.Png.Probe(nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells())

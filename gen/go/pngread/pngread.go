@@ -422,11 +422,16 @@ func PrStatus(img []byte) int32 {
 	return PrOk()
 }
 
-func prIdat(img []byte, z *port.Cells) int32 {
+func PrIdat(img []byte, z *port.Cells) int32 {
 	// §10.2: `the concatenation of the contents of all the IDAT
 	// chunks is a zlib datastream`. All of them, in order -- a
 	// reader that took the first would work on nearly every file
 	// in the world, because nearly every encoder writes one.
+	//
+	// PUBLIC BECAUSE THE STREAM IS WORTH HAVING WHOLE. A PDF takes
+	// these bytes unchanged -- `/Predictor 15` is PNG's own
+	// filtering -- so the caller that embeds a picture wants the
+	// zlib stream and not the pixels.
 	port.CellsDrop(z, 0)
 	var at int32 = PrHead()
 	var seen int32 = 0
@@ -486,7 +491,7 @@ func PrRead(img []byte, raw *port.Cells, z *port.Cells, st *port.Cells, a *port.
 	if bad != PrOk() {
 		return bad
 	}
-	prIdat(img, z)
+	PrIdat(img, z)
 	if inflate.IzZlib(z, raw, st, a, b, c, d, e) != 0 {
 		port.CellsDrop(raw, 0)
 		return PrBadData()
@@ -771,4 +776,132 @@ func Probe(img []byte, raw *port.Cells, z *port.Cells, st *port.Cells, a *port.C
 		y += 1
 	}
 	return acc
+}
+
+func PrHasAlpha(img []byte) int32 {
+	// Whether anything in this file is see-through, by any of the
+	// three routes: a channel (colour types 4 and 6), a table
+	// (`tRNS` on a palette), or a colour (`tRNS` on grey or RGB).
+	var colour int32 = PrColour(img)
+	if colour == 4 {
+		return 1
+	}
+	if colour == 6 {
+		return 1
+	}
+	if PrFind(img, PrTagTrns()) >= 0 {
+		return 1
+	}
+	return 0
+}
+
+func PrOpaqueType(img []byte) int32 {
+	// Whether the COLOUR samples are already what a PDF wants --
+	// which is true of every colour type that has no alpha channel,
+	// whatever `tRNS` says. Types 4 and 6 interleave the alpha with
+	// the colour and have to be taken apart; 0, 2 and 3 do not.
+	var colour int32 = PrColour(img)
+	if colour == 0 {
+		return 1
+	}
+	if colour == 2 {
+		return 1
+	}
+	if colour == 3 {
+		return 1
+	}
+	return 0
+}
+
+func PrAlphaDepth(img []byte) int32 {
+	// How many bits an alpha sample takes when it is lifted out.
+	//
+	// THE CHANNEL'S OWN DEPTH, AND EIGHT FOR A CHUNK. A sixteen-bit
+	// alpha channel reduced to eight is a picture that composites
+	// very slightly differently from the one in the file -- which
+	// is a difference nothing here would ever notice and every
+	// renderer would. `tRNS` is a yes or a no, so eight bits holds
+	// all of it whatever the image's depth.
+	if PrChannels(PrColour(img)) < 2 {
+		return 8
+	}
+	if PrColour(img) == 3 {
+		return 8
+	}
+	return PrDepth(img)
+}
+
+func PrAlphaPlane(img []byte, raw *port.Cells, alpha *port.Cells) int32 {
+	// The alpha, pixel by pixel and row by row, at whatever depth
+	// `pr-alpha-depth` says -- which is the one place the three
+	// ways a PNG says `see-through` become one thing.
+	port.CellsDrop(alpha, 0)
+	var w int32 = PrWidth(img)
+	var h int32 = PrHeight(img)
+	var wide int32 = PrAlphaDepth(img)
+	var last int32 = PrChannels(PrColour(img)) - 1
+	var y int32 = 0
+	for y < h {
+		var x int32 = 0
+		for x < w {
+			if wide == 16 {
+				var v int32 = PrRawSample(img, raw, x, y, last)
+				port.CellsPush(alpha, v/256)
+				port.CellsPush(alpha, v%256)
+			} else {
+				port.CellsPush(alpha, PrAlpha(img, raw, x, y))
+			}
+			x += 1
+		}
+		y += 1
+	}
+	return 0
+}
+
+func PrColourPlane(img []byte, raw *port.Cells, out *port.Cells) int32 {
+	// The colour samples with the alpha taken out, packed the way
+	// the file packs them -- which for colour types 4 and 6 is
+	// every sample but the last of each pixel, and for the others
+	// is the scanlines unchanged.
+	//
+	// THE BIT DEPTH IS THE FILE'S. A sixteen-bit picture stays
+	// sixteen bits: PDF takes `BitsPerComponent` of 16 and throwing
+	// half of it away would be a decision this layer has no reason
+	// to make.
+	port.CellsDrop(out, 0)
+	var colour int32 = PrColour(img)
+	var depth int32 = PrDepth(img)
+	var w int32 = PrWidth(img)
+	var h int32 = PrHeight(img)
+	if PrOpaqueType(img) == 1 {
+		var n int32 = port.CellsLen(raw)
+		var i int32 = 0
+		for i < n {
+			port.CellsPush(out, port.CellsAt(raw, i))
+			i += 1
+		}
+		return PrOk()
+	}
+	var keep int32 = PrChannels(colour) - 1
+	var wide int32 = depth / 8
+	var y int32 = 0
+	for y < h {
+		var x int32 = 0
+		for x < w {
+			var ch int32 = 0
+			for ch < keep {
+				var v int32 = PrRawSample(img, raw, x, y, ch)
+				if wide == 2 {
+					port.CellsPush(out, v/256)
+					port.CellsPush(out, v%256)
+				} else {
+					port.CellsPush(out, v)
+				}
+				ch += 1
+			}
+			x += 1
+		}
+		y += 1
+	}
+	return PrOk()
 }

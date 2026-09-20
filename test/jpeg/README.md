@@ -76,3 +76,70 @@ replaced it is a test of what `jg-next` *promises*: an offset where a marker
 really is, or −1. A contract, rather than a second guard.
 
 (D389.)
+
+
+---
+
+# And a PNG, which goes in whole too
+
+`bb pdfimage` again — 27 PNGs through three routes, **462 of 462** with the
+JPEGs, twenty-one mutations across `nome.pdfimage` and `nome.pngread` and
+none surviving.
+
+**SPEC §2.3 was amended for this.** It said JPEG and JPEG 2000 pass through
+and everything else is decoded and re-encoded. But ISO 32000-1 §7.4.4.4's
+`/Predictor 15` **is** PNG's filtering — *if the value of Predictor is
+greater than or equal to 10, the PNG predictors are assumed* — so a
+non-interlaced PNG's `IDAT` is already a `FlateDecode` stream a reader
+reconstructs byte for byte. There is nothing to decode and nothing to
+re-encode.
+
+Three routes, and the gate requires all three to be taken:
+
+| route | when | what goes in |
+|---|---|---|
+| **through** | no transparency | the `IDAT`, byte for byte |
+| **through + mask** | `tRNS` | the `IDAT`, and the alpha as a second image |
+| **split + mask** | an alpha *channel* | colour and alpha re-encoded apart |
+
+An alpha channel is the one case that cannot pass through, because PNG
+interleaves it with the colour and PDF keeps it in a separate `/SMask`
+image. A `tRNS` chunk is not a channel, so the colour data is untouched and
+only the mask is built.
+
+## Two claims, checked two ways
+
+**Ghostscript draws the page and ImageMagick decodes the file**, and for
+every picture with an opaque or eight-bit alpha the difference is exactly
+zero. Where the alpha is sixteen bits the two renderers disagree by about a
+third of an eight-bit level — flattening onto white is arithmetic the
+renderer does, and that part is not nome's to settle.
+
+So the second check is the one no renderer is involved in: **the stream
+itself**. A picture that passed through has the file's own `IDAT` in it,
+byte for byte. One that was taken apart has its samples inflated and
+compared against ImageMagick's reading of the same file — the colour
+channels, and then the alpha. That is what says a sixteen-bit mask carries
+sixteen bits.
+
+## And the dictionary says which route it took
+
+Two streams can decode to the same samples and be different files.
+`/DecodeParms` belongs to a stream that *has* a predictor and to no other,
+and the value is **15** — the one that means *the filter type is in the
+row*, which is the only thing a PNG's own data can be read as. Both are
+checked, because a mutation that wrote the parameters on every stream, and
+one that wrote `10` instead of `15`, both decode correctly and neither is
+the file nome means to write.
+
+## What the corpus did not have
+
+Four mutations survived until the pictures existed to catch them. **No PNG
+had a varying alpha** — ImageMagick's gradients are opaque everywhere, so a
+reader that ignored the alpha channel agreed with one that read it. And **no
+sixteen-bit sample had two different halves**: a 16-bit PNG made from an
+8-bit source holds `v × 257`, whose bytes are equal, so swapping them
+changes nothing. Both are now written sample by sample, and ImageMagick is
+asked what they hold.
+
+(D391.)
