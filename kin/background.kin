@@ -1,0 +1,306 @@
+;; P5.8: where a background image's tiles go.
+;;
+;; css-backgrounds-3 §2.4, §2.6 and §2.9 and css-images-3 §4.3, vendored at
+;; `test/background/css-backgrounds-3.html` and `css-images-3.html`. This
+;; answers one question -- given a positioning area and an image, what
+;; rectangle does each tile occupy -- and answers it in layout units, because
+;; the display list carries layout units and a background that was rounded
+;; here would be rounded twice.
+;;
+;; THE ANSWER IS THREE NUMBERS AN AXIS AND NOT A LIST OF RECTANGLES: a tile
+;; size, a step, and where the first tile starts. A background is a lattice,
+;; the two axes are independent, and a list of rectangles would be the same
+;; three numbers written out as many times as the area is wide. What consumes
+;; this is a PDF tiling pattern, an SVG `<pattern>` or a blitting loop, and
+;; every one of them wants the lattice.
+;;
+;; §2.9's SIZING HAS THREE STEPS AND THE THIRD IS EASY TO MISS:
+;;
+;;   If background-repeat is round for one (or both) dimensions, there is a
+;;   SECOND step. The UA must scale the image in that dimension (or both
+;;   dimensions) so that it fits a whole number of times ... X' = W /
+;;   round(W / X) ... If background-repeat is round for ONE dimension ONLY
+;;   and if background-size is AUTO for the other dimension, then there is a
+;;   THIRD step: that other dimension is scaled so that the original aspect
+;;   ratio is restored.
+;;
+;; So `round` is not a tiling rule that happens after sizing -- it is part of
+;; the sizing, and it reaches back into the axis it was not asked about.
+;;
+;; AND §2.4's `space` IS THE ONE VALUE THAT MOVES THE TILES APART:
+;;
+;;   The image is repeated as often as will fit within the background
+;;   positioning area WITHOUT BEING CLIPPED, and then the images are spaced
+;;   out to fill the area. The first and last images touch the edges of the
+;;   area. The value of background-position for this direction is IGNORED
+;;   unless there is not enough space for two copies of the image in this
+;;   axis, in which case only one image is placed, and background-position
+;;   determines its position in this axis.
+;;
+;; which is the only place in this module where the step is not the tile.
+;;
+;; WHAT IS NOT HERE: an image with no natural size, which §4.3.1's later
+;; branches are about. Every image this engine can decode -- PNG, JPEG --
+;; has one; an SVG need not, and the branches that answer for it are left
+;; out rather than written untested. See the roadmap.
+(ns nome.background
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.port :refer [cells-push cells-drop cells-at]]
+            [nome.lu :refer [lu-scale lu-sub lu-add round-div]]
+            [kin.lang :refer [defn return let set while if comment do
+                              + - * < > <= >= == != quot]]))
+
+;; ------------------------------------------- what a caller says it wants
+
+(defn ^:pub ^I32 bg-auto [] (return 0))
+(defn ^:pub ^I32 bg-length [] (return 1))
+(defn ^:pub ^I32 bg-percent []
+  (comment "A percentage in hundredths, so 33.5% is 3350. §2.9's")
+  (comment "percentages are of the positioning area and §2.6's are of the")
+  (comment "area LESS THE IMAGE, which is why the two are not one function.")
+  (return 2))
+(defn ^:pub ^I32 bg-cover [] (return 3))
+(defn ^:pub ^I32 bg-contain [] (return 4))
+(defn ^:pub ^I32 bg-whole [] (return 10000))
+
+(defn ^:pub ^I32 bg-repeat [] (return 0))
+(defn ^:pub ^I32 bg-space [] (return 1))
+(defn ^:pub ^I32 bg-round [] (return 2))
+(defn ^:pub ^I32 bg-no-repeat [] (return 3))
+
+;; ------------------------------------------------- §4.3.2's two constraints
+
+(defn ^:pub ^I32 bg-fit [^I32 nw ^I32 nh ^I32 pw ^I32 ph ^I32 axis
+                         ^I32 cover]
+  (comment "§4.3.2: a `contain` constraint is `the LARGEST rectangle that")
+  (comment "has the object's natural aspect ratio and additionally has")
+  (comment "neither width nor height larger than the constraint")
+  (comment "rectangle's`, and a `cover` constraint the SMALLEST that has")
+  (comment "neither smaller.")
+  (comment "")
+  (comment "ONE FUNCTION AND NOT TWO, because the two differ by which way")
+  (comment "the comparison goes: the ratio that fits is the smaller of the")
+  (comment "two, the ratio that covers is the larger, and everything else")
+  (comment "about them is the same sentence. `axis` is 0 for the width.")
+  (comment "")
+  (comment "AND THE SCALING IS DONE FROM THE NATURAL SIZE ONCE, not from a")
+  (comment "width that was already scaled: `nw * ph / nh` and `nh * pw /")
+  (comment "nw` each have one rounding, and a height taken from a rounded")
+  (comment "width would carry that rounding into the ratio.")
+  (let [^I32 byw (lu-scale nh pw nw)
+        ^I32 byh (lu-scale nw ph nh)]
+    (if (== cover 0)
+      (do (comment "The smaller of the two scalings is the one that fits.")
+          (if (<= byw ph)
+            (if (== axis 0) (return pw) (return byw)))
+          (if (== axis 0) (return byh) (return ph))))
+    (if (>= byw ph)
+      (if (== axis 0) (return pw) (return byw)))
+    (if (== axis 0) (return byh) (return ph))))
+
+;; --------------------------------------------------------- §2.9's step one
+
+(defn ^I32 bg-given [^I32 kind ^I32 value ^I32 area]
+  (comment "One axis of `background-size` as a length, or -1 for `auto`.")
+  (if (== kind (bg-percent))
+    (return (lu-scale area value (bg-whole))))
+  (if (== kind (bg-length))
+    (return value))
+  (return -1))
+
+(defn ^:pub ^I32 bg-size [^I32 nw ^I32 nh ^I32 pw ^I32 ph
+                          ^I32 kx ^I32 vx ^I32 ky ^I32 vy ^I32 axis]
+  (comment "§2.9's first step: the concrete size before any rounding.")
+  (comment "")
+  (comment "`An AUTO value for one dimension is resolved by using the")
+  (comment "image's natural aspect ratio and the size of the other")
+  (comment "dimension, or failing that, using the image's natural size` --")
+  (comment "and with both auto the natural size is used, which is")
+  (comment "§4.3.1's `if the object has a natural height or width, its size")
+  (comment "is resolved as if its natural dimensions were given as the")
+  (comment "specified size`.")
+  (if (== kx (bg-contain))
+    (return (bg-fit nw nh pw ph axis 0)))
+  (if (== kx (bg-cover))
+    (return (bg-fit nw nh pw ph axis 1)))
+  (let [^I32 gx (bg-given kx vx pw)
+        ^I32 gy (bg-given ky vy ph)]
+    (if (< gx 0)
+      (do (if (< gy 0)
+            (if (== axis 0) (return nw) (return nh)))
+          (comment "A height was given and the width follows the ratio.")
+          (if (== axis 0) (return (lu-scale nw gy nh)) (return gy))))
+    (if (< gy 0)
+      (do (if (== axis 0) (return gx))
+          (return (lu-scale nh gx nw))))
+    (if (== axis 0) (return gx))
+    (return gy)))
+
+;; --------------------------------------------------------- §2.9's step two
+
+(defn ^:pub ^I32 bg-rounded [^I32 tile ^I32 area]
+  (comment "`If X != 0 is the width of the image after step one and W is")
+  (comment "the width of the background positioning area, then the rounded")
+  (comment "width X' = W / round(W / X) where round() is a function that")
+  (comment "returns the NEAREST NATURAL NUMBER (integer greater than")
+  (comment "zero).`")
+  (comment "")
+  (comment "`GREATER THAN ZERO` IS THE WHOLE OF THE EDGE CASE: a tile wider")
+  (comment "than twice the area rounds to nought copies, and a division by")
+  (comment "nought is not a size. One copy is what the sentence says to do")
+  (comment "instead, and the tile is then the area.")
+  (if (<= tile 0)
+    (return tile))
+  (let [^:mut ^I32 n (round-div area tile)]
+    (if (< n 1)
+      (set n 1))
+    (return (round-div area n))))
+
+;; -------------------------------------------------------- §2.6's offsets
+
+(defn ^:pub ^I32 bg-offset [^I32 area ^I32 tile ^I32 far ^I32 length
+                            ^I32 percent]
+  (comment "Where the first tile's near edge sits, measured from the")
+  (comment "positioning area's near edge.")
+  (comment "")
+  (comment "`A percentage for the horizontal offset is relative to (WIDTH")
+  (comment "OF BACKGROUND POSITIONING AREA - WIDTH OF BACKGROUND IMAGE)`,")
+  (comment "which is what makes 50% centre the tile and 100% put its far")
+  (comment "edge on the far edge. THE DIFFERENCE MAY BE NEGATIVE -- a tile")
+  (comment "wider than the area -- and the formula is the same one: a")
+  (comment "percentage of a negative number, which slides the tile the")
+  (comment "other way and is exactly what centring an oversized image")
+  (comment "means.")
+  (comment "")
+  (comment "AND AN OFFSET FROM THE FAR EDGE IS NOT A NEGATIVE OFFSET FROM")
+  (comment "THE NEAR ONE. `background-position: right 10px` is ten pixels")
+  (comment "in from the right, so it moves when the area is resized and a")
+  (comment "near-edge offset does not. `Positive values represent an offset")
+  (comment "INWARD from the edge of the background positioning area.`")
+  (let [^I32 room (lu-sub area tile)
+        ^I32 from (lu-add length (lu-scale room percent (bg-whole)))]
+    (if (== far 0)
+      (return from))
+    (return (lu-sub room from))))
+
+;; ---------------------------------------------------------- §2.4's tiling
+
+(defn ^:pub ^I32 bg-fits [^I32 area ^I32 tile]
+  (comment "How many whole copies fit, which `space` needs and nothing")
+  (comment "else does. A tile of nothing fits no copies rather than")
+  (comment "infinitely many.")
+  (if (<= tile 0)
+    (return 0))
+  (return (quot area tile)))
+
+(defn ^:pub ^I32 bg-step [^I32 area ^I32 tile ^I32 repeat]
+  (comment "The distance from one tile to the next, or 0 where the axis")
+  (comment "does not repeat.")
+  (comment "")
+  (comment "FOR `space` THE STEP IS NOT THE TILE: `the images are SPACED")
+  (comment "OUT to fill the area. The first and last images touch the")
+  (comment "edges` -- so with n copies there are n-1 gaps sharing what is")
+  (comment "left over, and the step is a tile plus one gap. With fewer than")
+  (comment "two copies there is no gap to share and `only one image is")
+  (comment "placed`.")
+  (if (== repeat (bg-no-repeat))
+    (return 0))
+  (if (<= tile 0)
+    (return 0))
+  (if (== repeat (bg-space))
+    (do (let [^I32 n (bg-fits area tile)]
+          (if (< n 2)
+            (return 0))
+          (return (+ tile (quot (lu-sub area (* tile n)) (- n 1)))))))
+  (return tile))
+
+;; ------------------------------------------------------------ the layer
+
+(defn ^:pub ^I32 bg-layer [^:mut ^Cells out ^I32 pw ^I32 ph ^I32 nw ^I32 nh
+                           ^I32 kx ^I32 vx ^I32 ky ^I32 vy
+                           ^I32 rx ^I32 ry
+                           ^I32 fx ^I32 lx ^I32 px
+                           ^I32 fy ^I32 ly ^I32 py]
+  (comment "One background layer's lattice: tile width and height, step in")
+  (comment "each axis, and the first tile's top left corner relative to the")
+  (comment "positioning area. Six numbers, pushed in that order.")
+  (comment "")
+  (comment "THE THIRD STEP IS WHY THIS IS ONE FUNCTION AND NOT TWO AXES")
+  (comment "CALLED TWICE. §2.9: `if background-repeat is round for one")
+  (comment "dimension only and if background-size is auto for the other")
+  (comment "dimension, then there is a third step: that other dimension is")
+  (comment "scaled so that the ORIGINAL ASPECT RATIO IS RESTORED` -- so the")
+  (comment "height depends on whether the WIDTH was rounded, and an axis")
+  (comment "cannot answer for itself.")
+  (cells-drop out 0)
+  (let [^:mut ^I32 tw (bg-size nw nh pw ph kx vx ky vy 0)
+        ^:mut ^I32 th (bg-size nw nh pw ph kx vx ky vy 1)]
+    (if (== rx (bg-round))
+      (set tw (bg-rounded tw pw)))
+    (if (== ry (bg-round))
+      (set th (bg-rounded th ph)))
+    (if (== rx (bg-round))
+      (if (!= ry (bg-round))
+        (if (== ky (bg-auto))
+          (set th (lu-scale nh tw nw)))))
+    (if (== ry (bg-round))
+      (if (!= rx (bg-round))
+        (if (== kx (bg-auto))
+          (set tw (lu-scale nw th nh)))))
+    (let [^I32 sx (bg-step pw tw rx)
+          ^I32 sy (bg-step ph th ry)
+          ^:mut ^I32 ox (bg-offset pw tw fx lx px)
+          ^:mut ^I32 oy (bg-offset ph th fy ly py)]
+      (comment "`The value of background-position for this direction is")
+      (comment "IGNORED` where `space` actually spaced anything.")
+      (if (== rx (bg-space))
+        (if (> sx 0)
+          (set ox 0)))
+      (if (== ry (bg-space))
+        (if (> sy 0)
+          (set oy 0)))
+      (cells-push out tw)
+      (cells-push out th)
+      (cells-push out sx)
+      (cells-push out sy)
+      (cells-push out ox)
+      (cells-push out oy)))
+  (return 0))
+
+(defn ^:pub ^I32 probe [^:mut ^Cells out]
+  (comment "Through the identity gate: every sizing kind against every")
+  (comment "repetition, over an area and an image whose numbers are not")
+  (comment "multiples of each other, so that every division has a")
+  (comment "remainder to round.")
+  (let [^:mut ^I32 acc 7351
+        ^:mut ^I32 kind 0]
+    (while (< kind 5)
+      (do (let [^:mut ^I32 rx 0]
+            (while (< rx 4)
+              (do (let [^:mut ^I32 ry 0]
+                    (while (< ry 4)
+                      (do (bg-layer out 19264 12992 512 256 kind 3300
+                                    (quot (+ kind 1) 2) 1472 rx ry
+                                    0 704 2500 1 448 7500)
+                          (let [^:mut ^I32 i 0]
+                            (while (< i 6)
+                              (do (set acc (+ (* acc 31)
+                                              (+ (cells-at out i) 1)))
+                                  (set i (+ i 1)))))
+                          (set ry (+ ry 1)))))
+                  (set rx (+ rx 1)))))
+          (set kind (+ kind 1))))
+    (comment "And the pieces on their own, over a sweep that crosses every")
+    (comment "boundary the sentences have: a tile bigger than the area, a")
+    (comment "tile of nothing, and an offset from either edge.")
+    (let [^:mut ^I32 t 0]
+      (while (<= t 24000)
+        (do (set acc (+ (* acc 31) (+ (bg-rounded t 19264) 1)))
+            (set acc (+ (* acc 31) (+ (bg-step 19264 t (bg-space)) 1)))
+            (set acc (+ (* acc 31) (+ (bg-fits 19264 t) 1)))
+            (set acc (+ (* acc 31) (+ (bg-offset 19264 t 0 704 3300) 1)))
+            (set acc (+ (* acc 31) (+ (bg-offset 19264 t 1 704 3300) 1)))
+            (set acc (+ (* acc 31) (+ (bg-fit 832 448 19264 t 0 0) 1)))
+            (set acc (+ (* acc 31) (+ (bg-fit 832 448 19264 t 1 1) 1)))
+            (set t (+ t 137)))))
+    (return acc)))

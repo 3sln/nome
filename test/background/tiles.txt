@@ -1,0 +1,57 @@
+# Where a background image's tiles go, per Chrome, printed.
+# Written by kin/scripts/backgroundcorpus.py; see
+# test/background/README.md. LENGTHS ARE LAYOUT UNITS, a 64th of a
+# CSS pixel, which is what Blink measures in as well.
+#
+# case <name> area <w> <h> image <w> <h> (CSS px)
+#   size <kind> <value> <kind> <value>   0 auto, 1 length, 2 percent
+#                                        (hundredths), 3 cover,
+#                                        4 contain
+#   repeat <x> <y>                       0 repeat, 1 space, 2 round,
+#                                        3 no-repeat
+#   position <far> <len> <pct> x2        far: 0 from the left or top,
+#                                        1 from the right or bottom
+#   -> tile <w> <h> step <x> <y> origin <x> <y>
+#
+# A step of 0 is an axis that does not repeat, and -1 an axis where
+# only one tile fits and Chrome's own step is padding; the origin is
+# tile's own offset; a repeating axis has no first tile, so the origin
+# is taken modulo the step. Both are measured from the positioning
+# area's top left corner.
+
+case natural area 19264 12992 image 8 4 size 0 0 0 0 repeat 0 0 position 0 0 0 0 0 0 -> tile 512 256 step 512 256 origin 0 0
+case natural-odd area 19264 12992 image 13 7 size 0 0 0 0 repeat 0 0 position 0 0 0 0 0 0 -> tile 832 448 step 832 448 origin 0 0
+case width-only area 19264 12992 image 8 4 size 1 2368 0 0 repeat 0 0 position 0 0 0 0 0 0 -> tile 2368 1184 step 2368 1184 origin 0 0
+case height-only area 19264 12992 image 8 4 size 0 0 1 1472 repeat 0 0 position 0 0 0 0 0 0 -> tile 2944 1472 step 2944 1472 origin 0 0
+case width-pct area 19264 12992 image 8 4 size 2 3000 0 0 repeat 0 0 position 0 0 0 0 0 0 -> tile 5779 2889 step 5779 2889 origin 0 0
+case height-pct area 19264 12992 image 8 4 size 0 0 2 4000 repeat 0 0 position 0 0 0 0 0 0 -> tile 10392 5196 step -1 5196 origin 0 0
+case both area 19264 12992 image 8 4 size 1 2368 1 1472 repeat 0 0 position 0 0 0 0 0 0 -> tile 2368 1472 step 2368 1472 origin 0 0
+case both-pct area 19264 12992 image 8 4 size 2 3000 2 4000 repeat 0 0 position 0 0 0 0 0 0 -> tile 5779 5196 step 5779 5196 origin 0 0
+case both-mixed area 19264 12992 image 13 7 size 2 4500 1 1216 repeat 0 0 position 0 0 0 0 0 0 -> tile 8668 1216 step 8668 1216 origin 0 0
+case contain-square area 19264 12992 image 6 6 size 4 0 4 0 repeat 0 0 position 0 0 0 0 0 0 -> tile 12992 12992 step -1 -1 origin 0 0
+case round-both area 19264 12992 image 8 4 size 1 2368 1 1472 repeat 2 2 position 0 0 0 0 0 0 -> tile 2408 1443 step 2408 1443 origin 0 0
+case round-x area 19264 12992 image 8 4 size 1 2368 1 1472 repeat 2 0 position 0 0 0 0 0 0 -> tile 2408 1472 step 2408 1472 origin 0 0
+case round-y area 19264 12992 image 8 4 size 1 2368 1 1472 repeat 0 2 position 0 0 0 0 0 0 -> tile 2368 1443 step 2368 1443 origin 0 0
+case round-big area 19264 12992 image 8 4 size 1 12800 1 9600 repeat 2 2 position 0 0 0 0 0 0 -> tile 9632 12992 step 9632 -1 origin 0 0
+case round-spec area 19200 12800 image 8 4 size 2 2000 2 3000 repeat 3 2 position 0 0 0 0 0 0 -> tile 3840 4266 step 0 4266 origin 0 0
+case round-auto-y area 19264 12992 image 8 4 size 1 2368 0 0 repeat 2 0 position 0 0 0 0 0 0 -> tile 2408 1204 step 2408 1204 origin 0 0
+case round-auto-x area 19264 12992 image 8 4 size 0 0 1 1472 repeat 0 2 position 0 0 0 0 0 0 -> tile 2886 1443 step 2886 1443 origin 0 0
+case round-auto-both-x area 19264 12992 image 8 4 size 1 2368 0 0 repeat 2 2 position 0 0 0 0 0 0 -> tile 2408 1181 step 2408 1181 origin 0 0
+case round-auto-both-y area 19264 12992 image 8 4 size 0 0 1 1472 repeat 2 2 position 0 0 0 0 0 0 -> tile 2752 1443 step 2752 1443 origin 0 0
+case pos-px area 19264 12992 image 8 4 size 0 0 0 0 repeat 0 0 position 0 704 0 0 448 0 -> tile 512 256 step 512 256 origin 192 192
+case pos-neg area 19264 12992 image 8 4 size 0 0 0 0 repeat 0 0 position 0 -832 0 0 -448 0 -> tile 512 256 step 512 256 origin 192 64
+case pos-pct area 19264 12992 image 8 4 size 1 2368 1 1472 repeat 0 0 position 0 0 2500 0 0 7500 -> tile 2368 1472 step 2368 1472 origin 1856 1280
+case pos-pct-odd area 19264 12992 image 13 7 size 0 0 0 0 repeat 0 0 position 0 0 3300 0 0 6600 -> tile 832 448 step 832 448 origin 258 215
+case pos-centre area 19264 12992 image 8 4 size 1 2368 1 1472 repeat 0 0 position 0 0 5000 0 0 5000 -> tile 2368 1472 step 2368 1472 origin 1344 1344
+case pos-edge area 19264 12992 image 8 4 size 0 0 0 0 repeat 0 0 position 1 640 0 1 384 0 -> tile 512 256 step 512 256 origin 192 64
+case pos-edge-neg area 19264 12992 image 8 4 size 0 0 0 0 repeat 0 0 position 1 -256 0 0 192 0 -> tile 512 256 step 512 256 origin 64 192
+case pos-keyword area 19264 12992 image 8 4 size 1 2368 1 1472 repeat 0 0 position 0 0 10000 0 0 10000 -> tile 2368 1472 step 2368 1472 origin 320 1216
+case repeat-x area 19264 12992 image 8 4 size 1 2368 1 1472 repeat 0 3 position 0 704 0 0 448 0 -> tile 2368 1472 step 2368 0 origin 704 448
+case repeat-y area 19264 12992 image 8 4 size 1 2368 1 1472 repeat 3 0 position 0 704 0 0 448 0 -> tile 2368 1472 step 0 1472 origin 704 448
+case over-wide area 19264 12992 image 8 4 size 1 25600 1 1472 repeat 0 0 position 0 0 5000 0 0 5000 -> tile 25600 1472 step -1 1472 origin -3168 1344
+case over-tall area 19264 12992 image 8 4 size 1 2368 1 19200 repeat 0 0 position 0 0 5000 0 0 5000 -> tile 2368 19200 step 2368 -1 origin 1344 -3104
+case origin-padding area 20416 13632 image 8 4 size 1 2368 1 1472 repeat 0 0 position 0 0 5000 0 0 5000 -> tile 2368 1472 step 2368 1472 origin 1920 192
+
+# Chrome's print path left no geometry for these, so they are not here:
+#   contain-wide: Chrome rounds a contain or cover result to whole CSS px
+#   contain-tall: Chrome rounds a contain or cover result to whole CSS px
