@@ -283,6 +283,99 @@ pub fn jg_inverted(b: &[u8]) -> i32 {
     }
     return 1;
 }
+pub fn jg_app2() -> i32 {
+    return 226;
+}
+pub(crate) fn jg_is_icc(b: &[u8], at: i32) -> i32 {
+    // An APP2 whose payload begins `ICC_PROFILE` and a null.
+    // APP2 is a shared marker -- anybody may use it -- so the
+    // twelve bytes are the only thing that says this one is a
+    // colour profile and not somebody else's metadata.
+    if jg_fits(b, at, 18) == 0 {
+        return 0;
+    }
+    if crate::port::blob_u8(b, at + 4) != 73 {
+        return 0;
+    }
+    if crate::port::blob_u8(b, at + 5) != 67 {
+        return 0;
+    }
+    if crate::port::blob_u8(b, at + 6) != 67 {
+        return 0;
+    }
+    if crate::port::blob_u8(b, at + 7) != 95 {
+        return 0;
+    }
+    if crate::port::blob_u8(b, at + 8) != 80 {
+        return 0;
+    }
+    if crate::port::blob_u8(b, at + 9) != 82 {
+        return 0;
+    }
+    if crate::port::blob_u8(b, at + 10) != 79 {
+        return 0;
+    }
+    if crate::port::blob_u8(b, at + 11) != 70 {
+        return 0;
+    }
+    if crate::port::blob_u8(b, at + 12) != 73 {
+        return 0;
+    }
+    if crate::port::blob_u8(b, at + 13) != 76 {
+        return 0;
+    }
+    if crate::port::blob_u8(b, at + 14) != 69 {
+        return 0;
+    }
+    if crate::port::blob_u8(b, at + 15) != 0 {
+        return 0;
+    }
+    return 1;
+}
+pub fn jg_icc(b: &[u8], mut out: &mut crate::port::Cells) -> i32 {
+    // The colour profile, put back together. A JPEG segment holds
+    // 65533 bytes at most and a profile can be larger, so ICC's
+    // own embedding note splits it: after `ICC_PROFILE` and a null
+    // come a CHUNK NUMBER and a COUNT, both counting from one, and
+    // the pieces are concatenated in order.
+    // 
+    // TAKEN IN THE ORDER THE SEGMENTS APPEAR, not the order they
+    // number themselves. Every encoder writes them in order, the
+    // numbering says which of several profiles a piece belongs to
+    // rather than where it goes, and a reader that sorted would be
+    // inventing a rule to fix a file nobody writes -- what it
+    // would catch is a file whose pieces are out of order, and
+    // that file is broken in a way this cannot mend.
+    // 
+    // Answers how many segments were found, or 0 for a picture
+    // with no profile at all.
+    crate::port::cells_drop(out, 0);
+    let mut at: i32 = jg_start(b);
+    let mut seen: i32 = 0;
+    let mut found: i32 = 0;
+    while at >= 0 {
+        seen += 1;
+        if seen > crate::port::blob_len(b) {
+            return found;
+        }
+        let m: i32 = crate::port::blob_u8(b, at + 1);
+        if m == jg_app2() {
+            if jg_is_icc(b, at) == 1 {
+                found += 1;
+                let n: i32 = jg_u16(b, at + 2);
+                let from: i32 = at + 18;
+                let span: i32 = n - 16;
+                let mut i: i32 = 0;
+                while i < span {
+                    crate::port::cells_push(out, crate::port::blob_u8(b, from + i));
+                    i += 1;
+                }
+            }
+        }
+        at = jg_next(b, at);
+    }
+    return found;
+}
 pub fn jg_status(b: &[u8]) -> i32 {
     // Whether this file can go into a PDF as it stands.
     let at: i32 = jg_frame(b);

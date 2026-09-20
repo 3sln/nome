@@ -144,7 +144,59 @@ func piParms(out *port.Cells, predictor int32, components int32, depth int32, w 
 	return 0
 }
 
-func PiSamples(body *port.Cells, w int32, h int32, components int32, depth int32, predictor int32, smask int32, palette *port.Cells, out *port.Cells, xref *port.Cells) int32 {
+func piIccStream(profile *port.Cells, components int32, flate int32, out *port.Cells, xref *port.Cells) int32 {
+	var n int32 = pdfwrite.PwOpen(out, xref)
+	pdfwrite.PwDictOpen(out)
+	pdfwrite.PwSpace(out)
+	pdfwords.FwKey(out, pdfwords.FwN())
+	pdfwrite.PwInt(out, components)
+	pdfwrite.PwSpace(out)
+	if flate == 1 {
+		pdfwords.FwKey(out, pdfwords.FwFilter())
+		pdfwords.FwName(out, pdfwords.FwFlateDecode())
+		pdfwrite.PwSpace(out)
+	}
+	pdfwords.FwKey(out, pdfwords.FwLength())
+	pdfwrite.PwInt(out, port.CellsLen(profile))
+	pdfwrite.PwSpace(out)
+	pdfwrite.PwDictClose(out)
+	pdfwrite.PwLine(out)
+	pdfwrite.PwStream(out, profile)
+	pdfwrite.PwClose(out)
+	return n
+}
+
+func PiIcc(profile *port.Cells, components int32, flate int32, out *port.Cells, xref *port.Cells) int32 {
+	// §8.6.5.5's ICC-based colour space, as its stream. `/N` is
+	// REQUIRED and `shall match the number of components in the
+	// ICC profile` -- which `nome.icc` reads out of the profile
+	// rather than being told, because a caller that passed the
+	// wrong one would write a file whose two halves disagree.
+	//
+	// AND NO `/Alternate`. §8.6.5.5 makes it optional and says a
+	// reader uses it `if the ICC profile is not supported`; the
+	// default is the device space with the same number of
+	// components, which is the one this would write. A key whose
+	// value is the default is a key that says nothing.
+	//
+	// AND ONE, THREE OR FOUR AND NOTHING ELSE. §8.6.5.5 gives `/N`
+	// as `the number of colour components ... shall be 1, 3 or 4`,
+	// which is a list and not a range -- a two-component profile
+	// is a profile PDF has no image colour space for, whatever it
+	// describes.
+	if components == 1 {
+		return piIccStream(profile, components, flate, out, xref)
+	}
+	if components == 3 {
+		return piIccStream(profile, components, flate, out, xref)
+	}
+	if components == 4 {
+		return piIccStream(profile, components, flate, out, xref)
+	}
+	return -1
+}
+
+func PiSamples(body *port.Cells, w int32, h int32, components int32, depth int32, predictor int32, smask int32, icc int32, palette *port.Cells, out *port.Cells, xref *port.Cells) int32 {
 	// An image whose bytes are samples, compressed. `body` is the
 	// zlib stream -- a PNG's IDAT, or whatever `nome.deflate` made
 	// of a plane -- and `predictor` says which of the two it is.
@@ -186,7 +238,19 @@ func PiSamples(body *port.Cells, w int32, h int32, components int32, depth int32
 	pdfwrite.PwInt(out, h)
 	pdfwrite.PwSpace(out)
 	pdfwords.FwKey(out, pdfwords.FwColorSpace())
-	if n > 0 {
+	// A PROFILE BEATS A DEVICE SPACE AND A PALETTE BEATS
+	// BOTH: an indexed image's samples are indices, and what
+	// the entries are in is the BASE space, which is where a
+	// profile would go if a palette ever carried one.
+	if (icc >= 0) && (n == 0) {
+		pdfwrite.PwArrayOpen(out)
+		pdfwrite.PwSpace(out)
+		pdfwords.FwName(out, pdfwords.FwIccBased())
+		pdfwrite.PwSpace(out)
+		pdfwrite.PwRef(out, icc)
+		pdfwrite.PwSpace(out)
+		pdfwrite.PwArrayClose(out)
+	} else if n > 0 {
 		pdfwrite.PwArrayOpen(out)
 		pdfwrite.PwSpace(out)
 		pdfwords.FwName(out, pdfwords.FwIndexed())
@@ -260,10 +324,10 @@ func Probe(body *port.Cells, out *port.Cells, xref *port.Cells, empty *port.Cell
 	// And the other kind of image: samples, with and without
 	// PNG's own filtering left in them, with and without a
 	// palette, with and without a mask.
-	acc = (acc * 31) + (PiSamples(body, 16, 12, 3, 8, PiPngPredictor(), -1, empty, out, xref) + 2)
-	acc = (acc * 31) + (PiSamples(body, 5, 3, 1, 16, PiNone(), 2, empty, out, xref) + 2)
-	acc = (acc * 31) + (PiSamples(body, 4, 4, 1, 4, PiPngPredictor(), -1, pal, out, xref) + 2)
-	acc = (acc * 31) + (PiSamples(body, 4, 4, 0, 8, PiNone(), -1, empty, out, xref) + 2)
+	acc = (acc * 31) + (PiSamples(body, 16, 12, 3, 8, PiPngPredictor(), -1, -1, empty, out, xref) + 2)
+	acc = (acc * 31) + (PiSamples(body, 5, 3, 1, 16, PiNone(), 2, -1, empty, out, xref) + 2)
+	acc = (acc * 31) + (PiSamples(body, 4, 4, 1, 4, PiPngPredictor(), -1, -1, pal, out, xref) + 2)
+	acc = (acc * 31) + (PiSamples(body, 4, 4, 0, 8, PiNone(), -1, -1, empty, out, xref) + 2)
 	var n int32 = port.CellsLen(out)
 	var k int32 = 0
 	acc = (acc * 31) + n

@@ -36,8 +36,9 @@
 ;; SOF1 and SOF2 at eight bits with one, three or four components, and
 ;; everything else is re-encoded by somebody else.
 (ns nome.jpeg
-  (:require [nome.lang :refer [I32 Blob]]
-            [nome.port :refer [blob-len blob-u8]]
+  (:require [nome.lang :refer [I32 Blob Cells]]
+            [nome.port :refer [blob-len blob-u8 cells-len cells-push
+                               cells-drop]]
             [kin.lang :refer [defn return let set while if comment do and
                               or + - * < > <= >= == != quot]]))
 
@@ -263,6 +264,80 @@
   (if (< (jg-transform b) 0)
     (return 0))
   (return 1))
+
+(defn ^:pub ^I32 jg-app2 [] (return 226))
+
+(defn ^I32 jg-is-icc [^Blob b ^I32 at]
+  (comment "An APP2 whose payload begins `ICC_PROFILE` and a null.")
+  (comment "APP2 is a shared marker -- anybody may use it -- so the")
+  (comment "twelve bytes are the only thing that says this one is a")
+  (comment "colour profile and not somebody else's metadata.")
+  (if (== (jg-fits b at 18) 0)
+    (return 0))
+  (if (!= (blob-u8 b (+ at 4)) 73)
+    (return 0))
+  (if (!= (blob-u8 b (+ at 5)) 67)
+    (return 0))
+  (if (!= (blob-u8 b (+ at 6)) 67)
+    (return 0))
+  (if (!= (blob-u8 b (+ at 7)) 95)
+    (return 0))
+  (if (!= (blob-u8 b (+ at 8)) 80)
+    (return 0))
+  (if (!= (blob-u8 b (+ at 9)) 82)
+    (return 0))
+  (if (!= (blob-u8 b (+ at 10)) 79)
+    (return 0))
+  (if (!= (blob-u8 b (+ at 11)) 70)
+    (return 0))
+  (if (!= (blob-u8 b (+ at 12)) 73)
+    (return 0))
+  (if (!= (blob-u8 b (+ at 13)) 76)
+    (return 0))
+  (if (!= (blob-u8 b (+ at 14)) 69)
+    (return 0))
+  (if (!= (blob-u8 b (+ at 15)) 0)
+    (return 0))
+  (return 1))
+
+(defn ^:pub ^I32 jg-icc [^Blob b ^:mut ^Cells out]
+  (comment "The colour profile, put back together. A JPEG segment holds")
+  (comment "65533 bytes at most and a profile can be larger, so ICC's")
+  (comment "own embedding note splits it: after `ICC_PROFILE` and a null")
+  (comment "come a CHUNK NUMBER and a COUNT, both counting from one, and")
+  (comment "the pieces are concatenated in order.")
+  (comment "")
+  (comment "TAKEN IN THE ORDER THE SEGMENTS APPEAR, not the order they")
+  (comment "number themselves. Every encoder writes them in order, the")
+  (comment "numbering says which of several profiles a piece belongs to")
+  (comment "rather than where it goes, and a reader that sorted would be")
+  (comment "inventing a rule to fix a file nobody writes -- what it")
+  (comment "would catch is a file whose pieces are out of order, and")
+  (comment "that file is broken in a way this cannot mend.")
+  (comment "")
+  (comment "Answers how many segments were found, or 0 for a picture")
+  (comment "with no profile at all.")
+  (cells-drop out 0)
+  (let [^:mut ^I32 at (jg-start b)
+        ^:mut ^I32 seen 0
+        ^:mut ^I32 found 0]
+    (while (>= at 0)
+      (do (set seen (+ seen 1))
+          (if (> seen (blob-len b))
+            (return found))
+          (let [^I32 m (blob-u8 b (+ at 1))]
+            (if (== m (jg-app2))
+              (if (== (jg-is-icc b at) 1)
+                (do (set found (+ found 1))
+                    (let [^I32 n (jg-u16 b (+ at 2))
+                          ^I32 from (+ at 18)
+                          ^I32 span (- n 16)
+                          ^:mut ^I32 i 0]
+                      (while (< i span)
+                        (do (cells-push out (blob-u8 b (+ from i)))
+                            (set i (+ i 1)))))))))
+          (set at (jg-next b at))))
+    (return found)))
 
 (defn ^:pub ^I32 jg-status [^Blob b]
   (comment "Whether this file can go into a PDF as it stands.")

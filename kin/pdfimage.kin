@@ -32,9 +32,10 @@
                                    fw-device-rgb fw-device-cmyk
                                    fw-dct-decode fw-decode fw-flate-decode
                                    fw-decode-parms fw-predictor fw-colors
-                                   fw-columns fw-indexed fw-smask]]
+                                   fw-columns fw-indexed fw-smask
+                                   fw-icc-based fw-n]]
             [kin.lang :refer [defn return let set while if comment do
-                              + - * < > <= >= == != rem quot]]))
+                              + - * < > <= >= == != rem quot and]]))
 
 (defn ^:pub ^I32 pi-depth []
   (comment "`BitsPerComponent`: eight, and eight only. A JPEG this can")
@@ -177,9 +178,57 @@
   (pw-space out)
   (return 0))
 
+(defn ^I32 pi-icc-stream [^Cells profile ^I32 components ^I32 flate
+                          ^:mut ^Cells out ^:mut ^Cells xref]
+  (let [^I32 n (pw-open out xref)]
+    (pw-dict-open out)
+    (pw-space out)
+    (fw-key out (fw-n))
+    (pw-int out components)
+    (pw-space out)
+    (if (== flate 1)
+      (do (fw-key out (fw-filter))
+          (fw-name out (fw-flate-decode))
+          (pw-space out)))
+    (fw-key out (fw-length))
+    (pw-int out (cells-len profile))
+    (pw-space out)
+    (pw-dict-close out)
+    (pw-line out)
+    (pw-stream out profile)
+    (pw-close out)
+    (return n)))
+
+(defn ^:pub ^I32 pi-icc [^Cells profile ^I32 components ^I32 flate
+                         ^:mut ^Cells out ^:mut ^Cells xref]
+  (comment "§8.6.5.5's ICC-based colour space, as its stream. `/N` is")
+  (comment "REQUIRED and `shall match the number of components in the")
+  (comment "ICC profile` -- which `nome.icc` reads out of the profile")
+  (comment "rather than being told, because a caller that passed the")
+  (comment "wrong one would write a file whose two halves disagree.")
+  (comment "")
+  (comment "AND NO `/Alternate`. §8.6.5.5 makes it optional and says a")
+  (comment "reader uses it `if the ICC profile is not supported`; the")
+  (comment "default is the device space with the same number of")
+  (comment "components, which is the one this would write. A key whose")
+  (comment "value is the default is a key that says nothing.")
+  (comment "")
+  (comment "AND ONE, THREE OR FOUR AND NOTHING ELSE. §8.6.5.5 gives `/N`")
+  (comment "as `the number of colour components ... shall be 1, 3 or 4`,")
+  (comment "which is a list and not a range -- a two-component profile")
+  (comment "is a profile PDF has no image colour space for, whatever it")
+  (comment "describes.")
+  (if (== components 1)
+    (return (pi-icc-stream profile components flate out xref)))
+  (if (== components 3)
+    (return (pi-icc-stream profile components flate out xref)))
+  (if (== components 4)
+    (return (pi-icc-stream profile components flate out xref)))
+  (return -1))
+
 (defn ^:pub ^I32 pi-samples [^Cells body ^I32 w ^I32 h ^I32 components
                              ^I32 depth ^I32 predictor ^I32 smask
-                             ^Cells palette ^:mut ^Cells out
+                             ^I32 icc ^Cells palette ^:mut ^Cells out
                              ^:mut ^Cells xref]
   (comment "An image whose bytes are samples, compressed. `body` is the")
   (comment "zlib stream -- a PNG's IDAT, or whatever `nome.deflate` made")
@@ -218,7 +267,19 @@
       (pw-int out h)
       (pw-space out)
       (fw-key out (fw-color-space))
-      (if (> n 0)
+      (comment "A PROFILE BEATS A DEVICE SPACE AND A PALETTE BEATS")
+      (comment "BOTH: an indexed image's samples are indices, and what")
+      (comment "the entries are in is the BASE space, which is where a")
+      (comment "profile would go if a palette ever carried one.")
+      (if (and (>= icc 0) (== n 0))
+        (do (pw-array-open out)
+            (pw-space out)
+            (fw-name out (fw-icc-based))
+            (pw-space out)
+            (pw-ref out icc)
+            (pw-space out)
+            (pw-array-close out))
+        (if (> n 0)
         (do (pw-array-open out)
             (pw-space out)
             (fw-name out (fw-indexed))
@@ -230,12 +291,12 @@
             (pw-hex-string out palette)
             (pw-space out)
             (pw-array-close out))
-        (do (if (== components 1)
-              (fw-name out (fw-device-gray)))
-            (if (== components 3)
-              (fw-name out (fw-device-rgb)))
-            (if (== components 4)
-              (fw-name out (fw-device-cmyk)))))
+          (do (if (== components 1)
+                (fw-name out (fw-device-gray)))
+              (if (== components 3)
+                (fw-name out (fw-device-rgb)))
+              (if (== components 4)
+                (fw-name out (fw-device-cmyk))))))
       (pw-space out)
       (fw-key out (fw-bits-per-component))
       (pw-int out depth)
@@ -288,16 +349,16 @@
     (comment "PNG's own filtering left in them, with and without a")
     (comment "palette, with and without a mask.")
     (set acc (+ (* acc 31)
-                (+ (pi-samples body 16 12 3 8 (pi-png-predictor) -1 empty
+                (+ (pi-samples body 16 12 3 8 (pi-png-predictor) -1 -1 empty
                                out xref) 2)))
     (set acc (+ (* acc 31)
-                (+ (pi-samples body 5 3 1 16 (pi-none) 2 empty out xref)
+                (+ (pi-samples body 5 3 1 16 (pi-none) 2 -1 empty out xref)
                    2)))
     (set acc (+ (* acc 31)
-                (+ (pi-samples body 4 4 1 4 (pi-png-predictor) -1 pal out
+                (+ (pi-samples body 4 4 1 4 (pi-png-predictor) -1 -1 pal out
                                xref) 2)))
     (set acc (+ (* acc 31)
-                (+ (pi-samples body 4 4 0 8 (pi-none) -1 empty out xref)
+                (+ (pi-samples body 4 4 0 8 (pi-none) -1 -1 empty out xref)
                    2)))
     (let [^I32 n (cells-len out)
           ^:mut ^I32 k 0]

@@ -314,6 +314,102 @@ func JgInverted(b []byte) int32 {
 	return 1
 }
 
+func JgApp2() int32 {
+	return 226
+}
+
+func jgIsIcc(b []byte, at int32) int32 {
+	// An APP2 whose payload begins `ICC_PROFILE` and a null.
+	// APP2 is a shared marker -- anybody may use it -- so the
+	// twelve bytes are the only thing that says this one is a
+	// colour profile and not somebody else's metadata.
+	if jgFits(b, at, 18) == 0 {
+		return 0
+	}
+	if port.BlobU8(b, at+4) != 73 {
+		return 0
+	}
+	if port.BlobU8(b, at+5) != 67 {
+		return 0
+	}
+	if port.BlobU8(b, at+6) != 67 {
+		return 0
+	}
+	if port.BlobU8(b, at+7) != 95 {
+		return 0
+	}
+	if port.BlobU8(b, at+8) != 80 {
+		return 0
+	}
+	if port.BlobU8(b, at+9) != 82 {
+		return 0
+	}
+	if port.BlobU8(b, at+10) != 79 {
+		return 0
+	}
+	if port.BlobU8(b, at+11) != 70 {
+		return 0
+	}
+	if port.BlobU8(b, at+12) != 73 {
+		return 0
+	}
+	if port.BlobU8(b, at+13) != 76 {
+		return 0
+	}
+	if port.BlobU8(b, at+14) != 69 {
+		return 0
+	}
+	if port.BlobU8(b, at+15) != 0 {
+		return 0
+	}
+	return 1
+}
+
+func JgIcc(b []byte, out *port.Cells) int32 {
+	// The colour profile, put back together. A JPEG segment holds
+	// 65533 bytes at most and a profile can be larger, so ICC's
+	// own embedding note splits it: after `ICC_PROFILE` and a null
+	// come a CHUNK NUMBER and a COUNT, both counting from one, and
+	// the pieces are concatenated in order.
+	//
+	// TAKEN IN THE ORDER THE SEGMENTS APPEAR, not the order they
+	// number themselves. Every encoder writes them in order, the
+	// numbering says which of several profiles a piece belongs to
+	// rather than where it goes, and a reader that sorted would be
+	// inventing a rule to fix a file nobody writes -- what it
+	// would catch is a file whose pieces are out of order, and
+	// that file is broken in a way this cannot mend.
+	//
+	// Answers how many segments were found, or 0 for a picture
+	// with no profile at all.
+	port.CellsDrop(out, 0)
+	var at int32 = JgStart(b)
+	var seen int32 = 0
+	var found int32 = 0
+	for at >= 0 {
+		seen += 1
+		if seen > port.BlobLen(b) {
+			return found
+		}
+		var m int32 = port.BlobU8(b, at+1)
+		if m == JgApp2() {
+			if jgIsIcc(b, at) == 1 {
+				found += 1
+				var n int32 = jgU16(b, at+2)
+				var from int32 = at + 18
+				var span int32 = n - 16
+				var i int32 = 0
+				for i < span {
+					port.CellsPush(out, port.BlobU8(b, from+i))
+					i += 1
+				}
+			}
+		}
+		at = JgNext(b, at)
+	}
+	return found
+}
+
 func JgStatus(b []byte) int32 {
 	// Whether this file can go into a PDF as it stands.
 	var at int32 = JgFrame(b)

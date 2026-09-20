@@ -400,6 +400,36 @@ def main():
         i += 12 + n
     open(os.path.join(OUT, "adam7-long.bin"), "wb").write(bytes(out))
 
+    # A COLOUR PROFILE, in the chunk §11.3.2.3 puts it in. ImageMagick
+    # will not attach one without transforming the picture through it,
+    # and the transform is not what is being tested -- so the chunk is
+    # written here and ImageMagick is asked to read it back, which is
+    # the same division of labour as tRNS.
+    #
+    # RIGHT AFTER IHDR, because §5.6's ordering puts iCCP before PLTE
+    # and before the image data, and libpng says `iCCP: out of place`
+    # about anything else.
+    def iccp(name, out_name, profile):
+        d = open(os.path.join(OUT, name), "rb").read()
+        payload = b"nome\0\0" + zlib.compress(profile, 9)
+        n0 = struct.unpack(">I", d[8:12])[0]
+        at = 8 + 12 + n0
+        out = bytearray(d[:at])
+        out += struct.pack(">I", len(payload)) + b"iCCP" + payload
+        out += struct.pack(">I", zlib.crc32(b"iCCP" + payload))
+        out += d[at:]
+        open(os.path.join(OUT, out_name), "wb").write(bytes(out))
+        made.append(out_name)
+
+    icc = os.path.join("test", "icc")
+    if os.path.exists(os.path.join(icc, "rgb.icc")):
+        iccp("rgb8.png", "icc-rgb.png",
+             open(os.path.join(icc, "rgb.icc"), "rb").read())
+        iccp("gray8.png", "icc-gray.png",
+             open(os.path.join(icc, "gray.icc"), "rb").read())
+        iccp("rgba8.png", "icc-rgba.png",
+             open(os.path.join(icc, "rgb.icc"), "rb").read())
+
     # TWO IDATs, WHICH IS ONE ZLIB STREAM. §12.8: `the encoder may divide
     # the compressed datastream into IDAT chunks however it wishes`, so a
     # reader that inflated the first one alone would work on almost every

@@ -91,9 +91,9 @@ func page(mode string, back, src []rgb) []byte {
 	out, xref := port.NewCells(), port.NewCells()
 	pdfwrite.PwBegin(out, xref)
 	one := pdfimage.PiSamples(deflate(backBytes), int32(w), int32(h), 3, 8,
-		pdfimage.PiNone(), -1, port.NewCells(), out, xref)
+		pdfimage.PiNone(), -1, -1, port.NewCells(), out, xref)
 	two := pdfimage.PiSamples(deflate(srcBytes), int32(w), int32(h), 3, 8,
-		pdfimage.PiNone(), -1, port.NewCells(), out, xref)
+		pdfimage.PiNone(), -1, -1, port.NewCells(), out, xref)
 	gs := pdfwrite.PwOpen(out, xref)
 	raw(out, fmt.Sprintf("<< /Type /ExtGState /BM /%s /CA 1 /ca 1 >>", mode))
 	pdfwrite.PwClose(out)

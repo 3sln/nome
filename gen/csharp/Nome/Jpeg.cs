@@ -286,6 +286,99 @@ public static class Jpeg {
         }
         return 1;
     }
+    public static int JgApp2() {
+        return 226;
+    }
+    internal static int JgIsIcc(byte[] b, int at) {
+        // An APP2 whose payload begins `ICC_PROFILE` and a null.
+        // APP2 is a shared marker -- anybody may use it -- so the
+        // twelve bytes are the only thing that says this one is a
+        // colour profile and not somebody else's metadata.
+        if (JgFits(b, at, 18) == 0) {
+            return 0;
+        }
+        if (nome.Port.BlobU8(b, at + 4) != 73) {
+            return 0;
+        }
+        if (nome.Port.BlobU8(b, at + 5) != 67) {
+            return 0;
+        }
+        if (nome.Port.BlobU8(b, at + 6) != 67) {
+            return 0;
+        }
+        if (nome.Port.BlobU8(b, at + 7) != 95) {
+            return 0;
+        }
+        if (nome.Port.BlobU8(b, at + 8) != 80) {
+            return 0;
+        }
+        if (nome.Port.BlobU8(b, at + 9) != 82) {
+            return 0;
+        }
+        if (nome.Port.BlobU8(b, at + 10) != 79) {
+            return 0;
+        }
+        if (nome.Port.BlobU8(b, at + 11) != 70) {
+            return 0;
+        }
+        if (nome.Port.BlobU8(b, at + 12) != 73) {
+            return 0;
+        }
+        if (nome.Port.BlobU8(b, at + 13) != 76) {
+            return 0;
+        }
+        if (nome.Port.BlobU8(b, at + 14) != 69) {
+            return 0;
+        }
+        if (nome.Port.BlobU8(b, at + 15) != 0) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int JgIcc(byte[] b, nome.Port.Cells @out) {
+        // The colour profile, put back together. A JPEG segment holds
+        // 65533 bytes at most and a profile can be larger, so ICC's
+        // own embedding note splits it: after `ICC_PROFILE` and a null
+        // come a CHUNK NUMBER and a COUNT, both counting from one, and
+        // the pieces are concatenated in order.
+        // 
+        // TAKEN IN THE ORDER THE SEGMENTS APPEAR, not the order they
+        // number themselves. Every encoder writes them in order, the
+        // numbering says which of several profiles a piece belongs to
+        // rather than where it goes, and a reader that sorted would be
+        // inventing a rule to fix a file nobody writes -- what it
+        // would catch is a file whose pieces are out of order, and
+        // that file is broken in a way this cannot mend.
+        // 
+        // Answers how many segments were found, or 0 for a picture
+        // with no profile at all.
+        nome.Port.CellsDrop(@out, 0);
+        int at = JgStart(b);
+        int seen = 0;
+        int found = 0;
+        while (at >= 0) {
+            seen += 1;
+            if (seen > nome.Port.BlobLen(b)) {
+                return found;
+            }
+            int m = nome.Port.BlobU8(b, at + 1);
+            if (m == JgApp2()) {
+                if (JgIsIcc(b, at) == 1) {
+                    found += 1;
+                    int n = JgU16(b, at + 2);
+                    int from = at + 18;
+                    int span = n - 16;
+                    int i = 0;
+                    while (i < span) {
+                        nome.Port.CellsPush(@out, nome.Port.BlobU8(b, from + i));
+                        i += 1;
+                    }
+                }
+            }
+            at = JgNext(b, at);
+        }
+        return found;
+    }
     public static int JgStatus(byte[] b) {
         // Whether this file can go into a PDF as it stands.
         int at = JgFrame(b);

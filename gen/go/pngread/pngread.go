@@ -1138,6 +1138,72 @@ func PrColourChannels(img []byte) int32 {
 	return PrChannels(colour)
 }
 
+func PrTagIccp() int32 {
+	return 1766015824
+}
+
+func PrIccp(img []byte, out *port.Cells, z *port.Cells, st *port.Cells, a *port.Cells, b *port.Cells, c *port.Cells, d *port.Cells, e *port.Cells) int32 {
+	// §11.3.2.3's `iCCP`: a profile name, a null, a compression
+	// method, and the profile itself DEFLATED -- `the only value
+	// defined ... is 0 (zlib datastream with deflate
+	// compression)`, which is the same stream `IDAT` carries and
+	// the same reader answers it.
+	//
+	// THE NAME IS SKIPPED AND NOT KEPT. §11.3.2.3 lets it be
+	// anything from one to seventy-nine characters and nothing
+	// downstream reads it: a PDF's `/ICCBased` stream has no room
+	// for one, and a profile is identified by what it says about
+	// itself rather than by what the file called it.
+	port.CellsDrop(out, 0)
+	var at int32 = PrFind(img, PrTagIccp())
+	if at < 0 {
+		return 0
+	}
+	var n int32 = PrChunkLen(img, at)
+	if n < 3 {
+		return 0
+	}
+	var i int32 = 0
+	var name int32 = -1
+	// The name runs to the first zero, which has to be
+	// inside the chunk: a name with no terminator is a
+	// chunk whose compression byte is somebody else's data.
+	//
+	// NOT FOUND IS -1 AND NOT 0, because 0 is where a zero
+	// byte would be if the name were EMPTY -- and §11.3.2.3
+	// says the name is `1-79 bytes`, so both are refusals
+	// and they have to be told apart from each other before
+	// they can be treated the same.
+	for (i < n) && (name < 0) {
+		if port.BlobU8(img, (at+8)+i) == 0 {
+			name = i
+		}
+		i += 1
+	}
+	if name < 1 {
+		return 0
+	}
+	if (name + 2) >= n {
+		return 0
+	}
+	if port.BlobU8(img, (at+8)+(name+1)) != 0 {
+		return 0
+	}
+	port.CellsDrop(z, 0)
+	var from int32 = (at + 8) + (name + 2)
+	var span int32 = n - (name + 2)
+	var k int32 = 0
+	for k < span {
+		port.CellsPush(z, port.BlobU8(img, from+k))
+		k += 1
+	}
+	if inflate.IzZlib(z, out, st, a, b, c, d, e) != 0 {
+		port.CellsDrop(out, 0)
+		return 0
+	}
+	return port.CellsLen(out)
+}
+
 func PrPassable(img []byte) int32 {
 	// Whether the IDAT can go into a PDF AS IT STANDS -- which is
 	// what `/Predictor 15` buys and is not the same question as

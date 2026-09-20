@@ -1,0 +1,151 @@
+;; P5.7: what an ICC profile says about itself.
+;;
+;; A profile is a colour space written down -- what the numbers in an image
+;; MEAN, as against what device happens to show them. SPEC §2.3 asks for
+;; `device and ICC-based spaces`, and the difference between the two is
+;; exactly this file: a device space is a name and an ICC-based one is a
+;; stream of bytes that came with the picture.
+;;
+;; NOME DOES NOT INTERPRET A PROFILE AND WILL NOT. Colour management is
+;; transforms, tables, interpolation and rendering intents, and a document
+;; engine that did it would be doing it a second time -- the reader that
+;; opens the PDF has a colour engine and is the one displaying the page. So
+;; what is needed here is the little that decides whether the bytes can be
+;; carried and what to say about them:
+;;
+;;   * IS IT A PROFILE. ICC.1:2010 §7.2: the header is 128 bytes and its
+;;     37th to 40th are `acsp`, a signature that shall be present. Anything
+;;     else is dropped rather than embedded, because a PDF whose
+;;     `/ICCBased` stream is not a profile is a PDF some readers refuse and
+;;     others ignore.
+;;   * HOW MANY COMPONENTS. ISO 32000-1 §8.6.5.5 makes `/N` required and
+;;     says it `shall match the number of components in the ICC profile`,
+;;     so the one number PDF insists on is the one the data colour space
+;;     signature gives.
+;;   * AND HOW LONG IT CLAIMS TO BE, which is the first field and is not
+;;     the same as how long the bytes are -- a profile cut short says so.
+(ns nome.icc
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.port :refer [cells-len cells-at]]
+            [kin.lang :refer [defn return let set comment if == != < >
+                              <= >= + - *]]))
+
+(defn ^:pub ^I32 ic-ok [] (return 0))
+(defn ^:pub ^I32 ic-not-icc []
+  (comment "No `acsp`, or fewer than the 128 bytes a header takes.")
+  (return 1))
+(defn ^:pub ^I32 ic-truncated []
+  (comment "The profile says it is longer than the bytes that arrived.")
+  (return 2))
+(defn ^:pub ^I32 ic-unsupported []
+  (comment "A data colour space PDF has no `/N` for. §8.6.5.5 allows 1, 3")
+  (comment "and 4 and nothing else -- a profile for six-channel ink is a")
+  (comment "real profile and not one an image XObject can name.")
+  (return 3))
+
+(defn ^:pub ^I32 ic-header []
+  (comment "§7.2: `the profile header is 128 bytes in length and contains")
+  (comment "24 fields`.")
+  (return 128))
+
+(defn ^:pub ^I32 ic-acsp [] (return 1633907568))
+(defn ^:pub ^I32 ic-gray [] (return 1196573017))
+(defn ^:pub ^I32 ic-rgb [] (return 1380401696))
+(defn ^:pub ^I32 ic-cmyk [] (return 1129142603))
+(defn ^:pub ^I32 ic-lab [] (return 1281450528))
+(defn ^:pub ^I32 ic-xyz [] (return 1482250784))
+
+(defn ^:pub ^I32 ic-u32 [^Cells p ^I32 at]
+  (comment "§7.1: `all numeric values are big-endian`. A signature is four")
+  (comment "bytes read the same way, which is why `RGB ` and 1380401696")
+  (comment "are the same thing said twice.")
+  (if (< at 0)
+    (return 0))
+  (if (> (+ at 4) (cells-len p))
+    (return 0))
+  (return (+ (* (cells-at p at) 16777216)
+             (+ (* (cells-at p (+ at 1)) 65536)
+                (+ (* (cells-at p (+ at 2)) 256)
+                   (cells-at p (+ at 3)))))))
+
+(defn ^:pub ^I32 ic-size [^Cells p]
+  (comment "§7.2.2: the first field, `the total size of the profile in")
+  (comment "bytes`.")
+  (return (ic-u32 p 0)))
+
+(defn ^:pub ^I32 ic-class [^Cells p]
+  (comment "§7.2.5: `mntr` for a monitor, `prtr` for a printer, `scnr`")
+  (comment "for a scanner. Nothing here acts on it -- a PDF carries the")
+  (comment "profile whatever it describes -- and it is read because a")
+  (comment "reader of this file will want to know it is there.")
+  (return (ic-u32 p 12)))
+
+(defn ^:pub ^I32 ic-space [^Cells p]
+  (comment "§7.2.6, the data colour space: what the image's numbers are.")
+  (return (ic-u32 p 16)))
+
+(defn ^:pub ^I32 ic-pcs [^Cells p]
+  (comment "§7.2.7, the profile connection space: what they are")
+  (comment "translated THROUGH, which is XYZ or Lab and is the colour")
+  (comment "engine's business rather than this one's.")
+  (return (ic-u32 p 20)))
+
+(defn ^:pub ^I32 ic-version [^Cells p]
+  (comment "§7.2.4, as the two bytes that matter: major times 256 plus")
+  (comment "minor, so version 4.3 is 1027 and sorts after 2.4.")
+  (if (< (cells-len p) (ic-header))
+    (return 0))
+  (return (+ (* (cells-at p 8) 256) (cells-at p 9))))
+
+(defn ^:pub ^I32 ic-components [^Cells p]
+  (comment "How many numbers a pixel has in this profile's space, which")
+  (comment "is `/N` in ISO 32000-1 §8.6.5.5 and 0 for a space PDF cannot")
+  (comment "name. Grey is one; RGB, Lab and XYZ are three; CMYK is four.")
+  (let [^I32 s (ic-space p)]
+    (if (== s (ic-gray))
+      (return 1))
+    (if (== s (ic-rgb))
+      (return 3))
+    (if (== s (ic-lab))
+      (return 3))
+    (if (== s (ic-xyz))
+      (return 3))
+    (if (== s (ic-cmyk))
+      (return 4))
+    (return 0)))
+
+(defn ^:pub ^I32 ic-status [^Cells p]
+  (comment "Whether these bytes can be embedded as an `/ICCBased` stream.")
+  (if (< (cells-len p) (ic-header))
+    (return (ic-not-icc)))
+  (if (!= (ic-u32 p 36) (ic-acsp))
+    (return (ic-not-icc)))
+  (comment "A SIZE OF ZERO IS NOT A SHORT PROFILE, it is a header that")
+  (comment "was never filled in -- and a size LARGER than the bytes is a")
+  (comment "download that stopped. Both are the same answer to a caller")
+  (comment "and a different sentence to a reader.")
+  (if (< (ic-size p) (ic-header))
+    (return (ic-truncated)))
+  (if (> (ic-size p) (cells-len p))
+    (return (ic-truncated)))
+  (if (== (ic-components p) 0)
+    (return (ic-unsupported)))
+  (return (ic-ok)))
+
+;; ------------------------------------------------------------- the probe
+
+(defn ^:pub ^I32 probe [^Cells p]
+  (comment "Through the identity gate: every field this file answers,")
+  (comment "over whatever profile the gate was handed. The numbers are")
+  (comment "big-endian and a language that read them the other way would")
+  (comment "say a profile was 1.4 gigabytes of `YARG`.")
+  (let [^:mut ^I32 acc 4441]
+    (set acc (+ (* acc 31) (+ (ic-status p) 1)))
+    (set acc (+ (* acc 31) (ic-size p)))
+    (set acc (+ (* acc 31) (ic-class p)))
+    (set acc (+ (* acc 31) (ic-space p)))
+    (set acc (+ (* acc 31) (ic-pcs p)))
+    (set acc (+ (* acc 31) (ic-version p)))
+    (set acc (+ (* acc 31) (ic-components p)))
+    (set acc (+ (* acc 31) (cells-len p)))
+    (return acc)))

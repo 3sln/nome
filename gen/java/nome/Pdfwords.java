@@ -50,7 +50,7 @@ public final class Pdfwords {
         101, 68, 101, 99, 111, 100, 101, 68, 101, 99, 111, 100, 101, 80, 97, 114,
         109, 115, 80, 114, 101, 100, 105, 99, 116, 111, 114, 67, 111, 108, 111, 114,
         115, 67, 111, 108, 117, 109, 110, 115, 73, 110, 100, 101, 120, 101, 100, 83,
-        77, 97, 115, 107
+        77, 97, 115, 107, 73, 67, 67, 66, 97, 115, 101, 100, 78
     };
     public static final int[] FW_INDEX = {
         0, 4,
@@ -107,7 +107,9 @@ public final class Pdfwords {
         699, 6,
         705, 7,
         712, 7,
-        719, 5
+        719, 5,
+        724, 8,
+        732, 1
     };
     public static int fwWrite(nome.Port.Cells out, int w) {
         int from = FW_INDEX[w * 2 + 0];
@@ -354,5 +356,13 @@ public final class Pdfwords {
     public static int fwSmask() {
         // SMask
         return 54;
+    }
+    public static int fwIccBased() {
+        // ICCBased
+        return 55;
+    }
+    public static int fwN() {
+        // N
+        return 56;
     }
 }

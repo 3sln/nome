@@ -103,6 +103,9 @@ WORDS = [
     ("columns", "Columns"),
     ("indexed", "Indexed"),
     ("smask", "SMask"),
+    # And the colour space an image brings with it, §8.6.5.5.
+    ("icc-based", "ICCBased"),
+    ("n", "N"),
 ]
 
 HERE = os.path.dirname(os.path.abspath(__file__))

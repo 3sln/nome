@@ -98,6 +98,35 @@ def main():
         f.write(plain[:2] + app1 + plain[2:])
     made.append("exif.jpg")
 
+    # A COLOUR PROFILE, in the segment ICC's embedding note puts it in:
+    # an APP2 whose payload begins `ICC_PROFILE`, a null, a chunk number
+    # and a count. ImageMagick will not attach one without transforming
+    # the picture, so the segment is written here and ImageMagick is
+    # asked to read it back.
+    def app2(name, out_name, profile, pieces):
+        d = open(os.path.join(OUT, name), "rb").read()
+        segs = b""
+        step = (len(profile) + pieces - 1) // pieces
+        for k in range(pieces):
+            part = profile[k * step:(k + 1) * step]
+            body = b"ICC_PROFILE\0" + bytes([k + 1, pieces]) + part
+            segs += b"\xFF\xE2" + struct.pack(">H", len(body) + 2) + body
+        with open(os.path.join(OUT, out_name), "wb") as f:
+            f.write(d[:2] + segs + d[2:])
+        made.append(out_name)
+
+    icc = os.path.join("test", "icc")
+    if os.path.exists(os.path.join(icc, "rgb.icc")):
+        app2("rgb-420.jpg", "icc-rgb.jpg",
+             open(os.path.join(icc, "rgb.icc"), "rb").read(), 1)
+        # THE SAME PROFILE IN TWO PIECES, which is the case a real one
+        # only reaches above 64 kilobytes.
+        app2("rgb-420.jpg", "icc-split.jpg",
+             open(os.path.join(icc, "rgb.icc"), "rb").read(), 2)
+        # And one that really is too big for a segment.
+        app2("gray.jpg", "icc-big.jpg",
+             open(os.path.join(icc, "big.icc"), "rb").read(), 2)
+
     for name in (src, wide, big):
         os.remove(name)
 

@@ -34,10 +34,11 @@ import (
 	"strings"
 
 	nomedeflate "nome/deflate"
+	"nome/icc"
 	"nome/jpeg"
 	"nome/pdfimage"
-	"nome/pngread"
 	"nome/pdfwrite"
+	"nome/pngread"
 	"nome/port"
 )
 
@@ -159,7 +160,7 @@ func page(img []byte, invert int32) []byte {
 // A PNG into a page, by whichever of the three routes the file needs:
 // straight through, straight through with a mask beside it, or taken apart
 // into two planes.
-func pngPage(img []byte) ([]byte, string) {
+func pngPage(img []byte, withProfile bool) ([]byte, string) {
 	raw, z := port.NewCells(), port.NewCells()
 	st := port.NewCells()
 	sa, sb, sc, sd, se := port.NewCells(), port.NewCells(), port.NewCells(),
@@ -182,13 +183,29 @@ func pngPage(img []byte) ([]byte, string) {
 		return o
 	}
 
+	// A PROFILE IF THE FILE BROUGHT ONE, written before anything can
+	// name it. §8.6.5.5's /N comes from the profile rather than from
+	// the caller, because a file whose two halves disagree about how
+	// many components a colour has is a file no reader can rescue.
+	profile := int32(-1)
+	{
+		p, z := port.NewCells(), port.NewCells()
+		m := func() *port.Cells { return port.NewCells() }
+		if withProfile &&
+			pngread.PrIccp(img, p, z, m(), m(), m(), m(), m(), m()) > 0 &&
+			icc.IcStatus(p) == icc.IcOk() {
+			profile = pdfimage.PiIcc(deflate(p), icc.IcComponents(p), 1,
+				out, xref)
+		}
+	}
+
 	// The alpha, if there is any, is always its own eight-bit image.
 	mask := int32(-1)
 	if pngread.PrHasAlpha(img) == 1 {
 		alpha := port.NewCells()
 		pngread.PrAlphaPlane(img, raw, alpha)
 		mask = pdfimage.PiSamples(deflate(alpha), w, h, 1,
-			pngread.PrAlphaDepth(img), pdfimage.PiNone(), -1,
+			pngread.PrAlphaDepth(img), pdfimage.PiNone(), -1, -1,
 			port.NewCells(), out, xref)
 	}
 
@@ -211,7 +228,7 @@ func pngPage(img []byte) ([]byte, string) {
 		pngread.PrIdat(img, idat)
 		route = "through"
 		xo = pdfimage.PiSamples(idat, w, h, components, depth,
-			pdfimage.PiPngPredictor(), mask, palette, out, xref)
+			pdfimage.PiPngPredictor(), mask, profile, palette, out, xref)
 	} else {
 		// Either an alpha CHANNEL has to come out of the middle of the
 		// pixels, or the picture arrived in seven pieces -- and what
@@ -220,7 +237,7 @@ func pngPage(img []byte) ([]byte, string) {
 		pngread.PrColourPlane(img, raw, plane)
 		route = "split"
 		xo = pdfimage.PiSamples(deflate(plane), w, h, components, depth,
-			pdfimage.PiNone(), mask, palette, out, xref)
+			pdfimage.PiNone(), mask, profile, palette, out, xref)
 	}
 	if mask >= 0 {
 		route += "+mask"
@@ -314,6 +331,13 @@ func planeOf(magick, path string, img []byte, alphaOnly bool) []byte {
 		plane = append(plane, px[0:keep*wide]...)
 	}
 	return plane
+}
+
+// Whether a PNG brought a colour profile with it.
+func profiled(img []byte) bool {
+	p := port.NewCells()
+	m := func() *port.Cells { return port.NewCells() }
+	return pngread.PrIccp(img, p, m(), m(), m(), m(), m(), m(), m()) > 0
 }
 
 func chunkAt(d []byte, tag string) int {
@@ -451,6 +475,23 @@ func main() {
 			"a refused image wrote bytes into the file")
 		ok(pdfimage.PiSpace(3) >= 0 && pdfimage.PiSpace(2) == -1,
 			"pi-space disagrees with itself")
+
+		// §8.6.5.5's /N `shall be 1, 3 or 4`, which is a list and not a
+		// range: a two-component profile is a profile PDF has no image
+		// colour space for. `pi-icc` is public and this is the only way
+		// to ask it, because no profile nome can read answers two.
+		for _, n := range []int32{-1, 0, 2, 5, 100} {
+			before := port.CellsLen(out)
+			ok(pdfimage.PiIcc(body, n, 0, out, xref) == -1,
+				fmt.Sprintf("a profile of %d components was embedded", n))
+			ok(port.CellsLen(out) == before,
+				fmt.Sprintf("a refused profile of %d components wrote"+
+					" bytes", n))
+		}
+		for _, n := range []int32{1, 3, 4} {
+			ok(pdfimage.PiIcc(body, n, 0, out, xref) >= 0,
+				fmt.Sprintf("a profile of %d components was refused", n))
+		}
 	}
 
 	// ---------------------------------------------------- and rendered
@@ -565,7 +606,7 @@ func main() {
 			if err != nil {
 				continue
 			}
-			file, route := pngPage(img)
+			file, route := pngPage(img, true)
 			if file == nil {
 				note(fmt.Sprintf("%s: %s", name, route))
 				continue
@@ -613,6 +654,39 @@ func main() {
 				ok(got < 256,
 					fmt.Sprintf("%s (%s): the page differs by %s", name,
 						route, sb.String()))
+			} else if profiled(img) {
+				// A PROFILE CHANGES WHAT THE NUMBERS MEAN, which is
+				// the whole point of one: Ghostscript colour-manages
+				// through it and ImageMagick's raw decode does not, so
+				// the two legitimately differ. What can be said
+				// exactly is said twice instead -- the same page
+				// written WITHOUT the profile matches, and the
+				// profiled one does not, which together say the
+				// profile arrived and is doing something.
+				bare, _ := pngPage(img, false)
+				plainPdf := filepath.Join(work, name+".plain.pdf")
+				os.WriteFile(plainPdf, bare, 0644)
+				barePng := filepath.Join(work, name+".bare.png")
+				if err := exec.Command(gs, "-q", "-dNOPAUSE", "-dBATCH",
+					"-sDEVICE=png16m", "-r72", "-sOutputFile="+barePng,
+					plainPdf).Run(); err != nil {
+					note(fmt.Sprintf("%s: gs will not render it without"+
+						" the profile: %v", name, err))
+				} else {
+					pass++
+					var same bytes.Buffer
+					c2 := exec.Command(magick, "compare", "-metric",
+						"RMSE", barePng, want, "null:")
+					c2.Stderr = &same
+					c2.Run()
+					ok(strings.HasPrefix(same.String(), "0 (0"),
+						fmt.Sprintf("%s without its profile still"+
+							" differs: %s", name, same.String()))
+					ok(!strings.HasPrefix(sb.String(), "0 (0"),
+						fmt.Sprintf("%s renders the same with and"+
+							" without a profile, so the profile is"+
+							" doing nothing", name))
+				}
 			} else {
 				ok(strings.HasPrefix(sb.String(), "0 (0"),
 					fmt.Sprintf("%s (%s): the page differs from the"+
@@ -659,6 +733,42 @@ func main() {
 				(pngread.PrHasAlpha(img) == 1),
 				fmt.Sprintf("%s: SMask is %q and alpha is %d", name,
 					entry(xo.body, "SMask"), pngread.PrHasAlpha(img)))
+
+			// §8.6.5.5: a picture that brought a profile names it as
+			// its colour space, and the stream holds the profile. An
+			// indexed image does not -- its samples are indices and a
+			// profile would belong to the BASE space.
+			space := entry(xo.body, "ColorSpace")
+			if profiled(img) && pngread.PrColour(img) != 3 {
+				ok(strings.HasPrefix(space, "[ /ICCBased"),
+					fmt.Sprintf("%s: a profiled image is in %q", name,
+						space))
+				p := port.NewCells()
+				m := func() *port.Cells { return port.NewCells() }
+				pngread.PrIccp(img, p, m(), m(), m(), m(), m(), m(), m())
+				prof := objs[refOf(strings.TrimSuffix(strings.TrimPrefix(
+					space, "[ /ICCBased "), " ]"))]
+				flat, err := inflate(prof.data)
+				if err != nil {
+					note(fmt.Sprintf("%s: the profile is not zlib: %v",
+						name, err))
+				} else {
+					pass++
+					ok(bytes.Equal(flat, bytesOf(p)),
+						fmt.Sprintf("%s: the embedded profile is %d bytes"+
+							" and the file's is %d", name, len(flat),
+							port.CellsLen(p)))
+					ok(entry(prof.body, "N") ==
+						fmt.Sprint(icc.IcComponents(p)),
+						fmt.Sprintf("%s: /N is %q and the profile has %d"+
+							" components", name, entry(prof.body, "N"),
+							icc.IcComponents(p)))
+				}
+			} else {
+				ok(!strings.HasPrefix(space, "[ /ICCBased"),
+					fmt.Sprintf("%s: an unprofiled image is in %q", name,
+						space))
+			}
 
 			// AND THE BYTES THEMSELVES, which is the claim a renderer
 			// cannot quite make. A picture that passed through has the

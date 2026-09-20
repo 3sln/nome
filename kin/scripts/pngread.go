@@ -28,6 +28,7 @@ import (
 	"image"
 	imgpng "image/png"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -279,6 +280,145 @@ func main() {
 		ok(off == 0,
 			fmt.Sprintf("%s: %d channels differ from Go's image/png",
 				s.name, off))
+	}
+
+	// ------------------------------------------- the profile it carries
+	//
+	// §11.3.2.3's iCCP: a name, a null, a compression method and the
+	// profile deflated. What comes out has to be the bytes that went
+	// in -- test/icc holds them -- and ImageMagick, which reassembles
+	// the same chunk by its own route, is asked for them too.
+	{
+		n := func() *port.Cells { return port.NewCells() }
+		magick, _ := exec.LookPath("magick")
+		for _, pair := range [][2]string{{"icc-rgb.png", "rgb.icc"},
+			{"icc-gray.png", "gray.icc"}, {"icc-rgba.png", "rgb.icc"}} {
+			img, err := os.ReadFile(filepath.Join(repo, "test", "pngread",
+				pair[0]))
+			if err != nil {
+				note(fmt.Sprintf("%v", err))
+				continue
+			}
+			want, err := os.ReadFile(filepath.Join(repo, "test", "icc",
+				pair[1]))
+			if err != nil {
+				note(fmt.Sprintf("%v", err))
+				continue
+			}
+			p := port.NewCells()
+			got := pngread.PrIccp(img, p, n(), n(), n(), n(), n(), n(),
+				n())
+			ok(int(got) == len(want),
+				fmt.Sprintf("%s: the profile is %d bytes and should be %d",
+					pair[0], got, len(want)))
+			mine := make([]byte, port.CellsLen(p))
+			for i := range mine {
+				mine[i] = byte(port.CellsAt(p, int32(i)))
+			}
+			ok(bytes.Equal(mine, want),
+				fmt.Sprintf("%s: the profile is not the one embedded",
+					pair[0]))
+			// And the picture still reads, which is what says a chunk
+			// in front of the image data did not move the image data.
+			ok(r.read(img) == pngread.PrOk(),
+				fmt.Sprintf("%s does not decode", pair[0]))
+			if magick != "" {
+				tmp := filepath.Join(os.TempDir(), "nome-icc-out.icc")
+				if exec.Command(magick, filepath.Join(repo, "test",
+					"pngread", pair[0]), "icc:"+tmp).Run() == nil {
+					theirs, _ := os.ReadFile(tmp)
+					ok(bytes.Equal(mine, theirs),
+						fmt.Sprintf("%s: ImageMagick reads a different"+
+							" profile", pair[0]))
+					os.Remove(tmp)
+				}
+			}
+		}
+		// AND A CHUNK THAT IS NOT ONE. §11.3.2.3's name `shall be` one
+		// to seventy-nine characters and a null; a chunk with no null
+		// in it has no compression byte either, and a chunk whose name
+		// is empty is not a name. Both are reached by damaging the one
+		// that works.
+		{
+			good, err := os.ReadFile(filepath.Join(repo, "test",
+				"pngread", "icc-rgb.png"))
+			if err == nil {
+				at := chunkAt(good, "iCCP")
+				for _, c := range []struct {
+					what string
+					f    func(d []byte) []byte
+				}{
+					{"a name with no terminator", func(d []byte) []byte {
+						n := int(binary.BigEndian.Uint32(d[at:]))
+						for i := 0; i < n; i++ {
+							if d[at+8+i] == 0 {
+								d[at+8+i] = 'x'
+							}
+						}
+						return fixCrcAt(d, at)
+					}},
+					{"a name that is empty", func(d []byte) []byte {
+						d[at+8] = 0
+						return fixCrcAt(d, at)
+					}},
+					{"a name that is empty and a method that is not",
+						func(d []byte) []byte {
+							// THE ONE SHAPE THAT TELLS THE CHECK FROM
+							// EVERYTHING AFTER IT: an empty name
+							// followed by a valid compression method
+							// and a stream that really does inflate.
+							// Every other damaged chunk is refused
+							// further down for another reason.
+							n := 0
+							for d[at+8+n] != 0 {
+								n++
+							}
+							body := append([]byte{0, 0},
+								d[at+8+n+2:at+8+int(binary.BigEndian.
+									Uint32(d[at:]))]...)
+							out := append([]byte(nil), d[:at]...)
+							head := make([]byte, 4)
+							binary.BigEndian.PutUint32(head,
+								uint32(len(body)))
+							out = append(out, head...)
+							out = append(out, []byte("iCCP")...)
+							out = append(out, body...)
+							sum := make([]byte, 4)
+							binary.BigEndian.PutUint32(sum,
+								crc32.ChecksumIEEE(append(
+									[]byte("iCCP"), body...)))
+							out = append(out, sum...)
+							return append(out, d[at+12+int(binary.
+								BigEndian.Uint32(d[at:])):]...)
+						}},
+					{"a compression method nobody defined",
+						func(d []byte) []byte {
+							n := 0
+							for d[at+8+n] != 0 {
+								n++
+							}
+							d[at+8+n+1] = 7
+							return fixCrcAt(d, at)
+						}},
+				} {
+					d := c.f(append([]byte(nil), good...))
+					p := port.NewCells()
+					ok(pngread.PrIccp(d, p, n(), n(), n(), n(), n(), n(),
+						n()) == 0,
+						fmt.Sprintf("%s was read as a profile", c.what))
+					ok(port.CellsLen(p) == 0,
+						fmt.Sprintf("%s filled the arena", c.what))
+				}
+			}
+		}
+
+		// AND A FILE WITH NO PROFILE ANSWERS NOTHING, rather than
+		// answering something empty that a caller would embed.
+		plain := files["rgb8.png"]
+		p := port.NewCells()
+		ok(pngread.PrIccp(plain, p, n(), n(), n(), n(), n(), n(), n()) == 0,
+			"a file with no iCCP answered a profile")
+		ok(port.CellsLen(p) == 0, "a file with no iCCP filled the arena")
 	}
 
 	// ------------------------------------------------- the CRC is ours

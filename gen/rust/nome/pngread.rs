@@ -1074,6 +1074,70 @@ pub fn pr_colour_channels(img: &[u8]) -> i32 {
     }
     return pr_channels(colour);
 }
+pub fn pr_tag_iccp() -> i32 {
+    return 1766015824;
+}
+pub fn pr_iccp(img: &[u8], mut out: &mut crate::port::Cells, mut z: &mut crate::port::Cells, mut st: &mut crate::port::Cells, mut a: &mut crate::port::Cells, mut b: &mut crate::port::Cells, mut c: &mut crate::port::Cells, mut d: &mut crate::port::Cells, mut e: &mut crate::port::Cells) -> i32 {
+    // §11.3.2.3's `iCCP`: a profile name, a null, a compression
+    // method, and the profile itself DEFLATED -- `the only value
+    // defined ... is 0 (zlib datastream with deflate
+    // compression)`, which is the same stream `IDAT` carries and
+    // the same reader answers it.
+    // 
+    // THE NAME IS SKIPPED AND NOT KEPT. §11.3.2.3 lets it be
+    // anything from one to seventy-nine characters and nothing
+    // downstream reads it: a PDF's `/ICCBased` stream has no room
+    // for one, and a profile is identified by what it says about
+    // itself rather than by what the file called it.
+    crate::port::cells_drop(out, 0);
+    let at: i32 = pr_find(img, pr_tag_iccp());
+    if at < 0 {
+        return 0;
+    }
+    let n: i32 = pr_chunk_len(img, at);
+    if n < 3 {
+        return 0;
+    }
+    let mut i: i32 = 0;
+    let mut name: i32 = -1;
+    // The name runs to the first zero, which has to be
+    // inside the chunk: a name with no terminator is a
+    // chunk whose compression byte is somebody else's data.
+    // 
+    // NOT FOUND IS -1 AND NOT 0, because 0 is where a zero
+    // byte would be if the name were EMPTY -- and §11.3.2.3
+    // says the name is `1-79 bytes`, so both are refusals
+    // and they have to be told apart from each other before
+    // they can be treated the same.
+    while (i < n) && (name < 0) {
+        if crate::port::blob_u8(img, (at + 8) + i) == 0 {
+            name = i;
+        }
+        i += 1;
+    }
+    if name < 1 {
+        return 0;
+    }
+    if (name + 2) >= n {
+        return 0;
+    }
+    if crate::port::blob_u8(img, (at + 8) + (name + 1)) != 0 {
+        return 0;
+    }
+    crate::port::cells_drop(z, 0);
+    let from: i32 = (at + 8) + (name + 2);
+    let span: i32 = n - (name + 2);
+    let mut k: i32 = 0;
+    while k < span {
+        crate::port::cells_push(z, crate::port::blob_u8(img, from + k));
+        k += 1;
+    }
+    if iz_zlib(z, out, st, a, b, c, d, e) != 0 {
+        crate::port::cells_drop(out, 0);
+        return 0;
+    }
+    return crate::port::cells_len(out);
+}
 pub fn pr_passable(img: &[u8]) -> i32 {
     // Whether the IDAT can go into a PDF AS IT STANDS -- which is
     // what `/Predictor 15` buys and is not the same question as

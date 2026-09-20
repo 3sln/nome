@@ -26,11 +26,13 @@ import (
 	"fmt"
 	imgjpeg "image/jpeg"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
 
 	"nome/jpeg"
+	"nome/port"
 )
 
 // A second walker: markers, by the book, with no reference to nome's.
@@ -258,6 +260,82 @@ func main() {
 				jpeg.JgWidth(filled), jpeg.JgHeight(filled)))
 		ok(jpeg.JgStatus(filled) == jpeg.JgOk(),
 			"fill bytes made the file unreadable")
+	}
+
+	// ------------------------------------------- the profile it carries
+	//
+	// ICC's embedding note splits a profile across APP2 segments: the
+	// marker, `ICC_PROFILE`, a null, a chunk number and a count. What
+	// comes out has to be the bytes that went in, in one piece or in
+	// two, and ImageMagick reassembles the same segments by its own
+	// route.
+	{
+		magick, _ := exec.LookPath("magick")
+		for _, c := range []struct {
+			file, want string
+			pieces     int32
+		}{{"icc-rgb.jpg", "rgb.icc", 1}, {"icc-split.jpg", "rgb.icc", 2},
+			{"icc-big.jpg", "big.icc", 2}} {
+			img, err := os.ReadFile(filepath.Join(repo, "test", "jpeg",
+				c.file))
+			if err != nil {
+				note(fmt.Sprintf("%v", err))
+				continue
+			}
+			want, err := os.ReadFile(filepath.Join(repo, "test", "icc",
+				c.want))
+			if err != nil {
+				note(fmt.Sprintf("%v", err))
+				continue
+			}
+			out := port.NewCells()
+			got := jpeg.JgIcc(img, out)
+			ok(got == c.pieces,
+				fmt.Sprintf("%s: %d segments and should be %d", c.file,
+					got, c.pieces))
+			mine := make([]byte, port.CellsLen(out))
+			for i := range mine {
+				mine[i] = byte(port.CellsAt(out, int32(i)))
+			}
+			ok(bytes.Equal(mine, want),
+				fmt.Sprintf("%s: the profile is %d bytes and should be %d",
+					c.file, len(mine), len(want)))
+			// And the picture is still a picture behind it.
+			ok(jpeg.JgStatus(img) == jpeg.JgOk() &&
+				jpeg.JgWidth(img) > 0,
+				fmt.Sprintf("%s does not read as a JPEG", c.file))
+			if magick != "" {
+				tmp := filepath.Join(os.TempDir(), "nome-jpeg-icc.icc")
+				if exec.Command(magick, filepath.Join(repo, "test",
+					"jpeg", c.file), "icc:"+tmp).Run() == nil {
+					theirs, _ := os.ReadFile(tmp)
+					ok(bytes.Equal(mine, theirs),
+						fmt.Sprintf("%s: ImageMagick reads a different"+
+							" profile", c.file))
+					os.Remove(tmp)
+				}
+			}
+		}
+		// A FILE WITH NO PROFILE, and one whose APP2 is somebody
+		// else's: the marker is shared, and the twelve bytes are what
+		// say this one is a profile.
+		out := port.NewCells()
+		ok(jpeg.JgIcc(files["rgb-420.jpg"], out) == 0,
+			"a file with no APP2 answered a profile")
+		ok(port.CellsLen(out) == 0, "a file with no APP2 filled the arena")
+		{
+			good := files["rgb-420.jpg"]
+			body := append([]byte("Nome_Notes"),
+				append([]byte{0, 1, 1}, []byte("not a profile")...)...)
+			seg := append([]byte{0xFF, 0xE2, 0, byte(len(body) + 2)},
+				body...)
+			d := append(append(append([]byte{}, good[:2]...), seg...),
+				good[2:]...)
+			ok(jpeg.JgIcc(d, out) == 0,
+				"somebody else's APP2 was read as a profile")
+			ok(jpeg.JgWidth(d) == 32,
+				"an APP2 in front of the frame moved the frame")
+		}
 	}
 
 	// ---------------------------------------------- damaged on purpose

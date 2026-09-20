@@ -927,6 +927,62 @@
       (return 3))
     (return (pr-channels colour))))
 
+(defn ^:pub ^I32 pr-tag-iccp [] (return 1766015824))
+
+(defn ^:pub ^I32 pr-iccp [^Blob img ^:mut ^Cells out ^:mut ^Cells z
+                          ^:mut ^Cells st ^:mut ^Cells a ^:mut ^Cells b
+                          ^:mut ^Cells c ^:mut ^Cells d ^:mut ^Cells e]
+  (comment "§11.3.2.3's `iCCP`: a profile name, a null, a compression")
+  (comment "method, and the profile itself DEFLATED -- `the only value")
+  (comment "defined ... is 0 (zlib datastream with deflate")
+  (comment "compression)`, which is the same stream `IDAT` carries and")
+  (comment "the same reader answers it.")
+  (comment "")
+  (comment "THE NAME IS SKIPPED AND NOT KEPT. §11.3.2.3 lets it be")
+  (comment "anything from one to seventy-nine characters and nothing")
+  (comment "downstream reads it: a PDF's `/ICCBased` stream has no room")
+  (comment "for one, and a profile is identified by what it says about")
+  (comment "itself rather than by what the file called it.")
+  (cells-drop out 0)
+  (let [^I32 at (pr-find img (pr-tag-iccp))]
+    (if (< at 0)
+      (return 0))
+    (let [^I32 n (pr-chunk-len img at)]
+      (if (< n 3)
+        (return 0))
+      (let [^:mut ^I32 i 0
+            ^:mut ^I32 name -1]
+        (comment "The name runs to the first zero, which has to be")
+        (comment "inside the chunk: a name with no terminator is a")
+        (comment "chunk whose compression byte is somebody else's data.")
+        (comment "")
+        (comment "NOT FOUND IS -1 AND NOT 0, because 0 is where a zero")
+        (comment "byte would be if the name were EMPTY -- and §11.3.2.3")
+        (comment "says the name is `1-79 bytes`, so both are refusals")
+        (comment "and they have to be told apart from each other before")
+        (comment "they can be treated the same.")
+        (while (and (< i n) (< name 0))
+          (do (if (== (blob-u8 img (+ (+ at 8) i)) 0)
+                (set name i))
+              (set i (+ i 1))))
+        (if (< name 1)
+          (return 0))
+        (if (>= (+ name 2) n)
+          (return 0))
+        (if (!= (blob-u8 img (+ (+ at 8) (+ name 1))) 0)
+          (return 0))
+        (cells-drop z 0)
+        (let [^I32 from (+ (+ at 8) (+ name 2))
+              ^I32 span (- n (+ name 2))
+              ^:mut ^I32 k 0]
+          (while (< k span)
+            (do (cells-push z (blob-u8 img (+ from k)))
+                (set k (+ k 1))))))))
+  (if (!= (iz-zlib z out st a b c d e) 0)
+    (do (cells-drop out 0)
+        (return 0)))
+  (return (cells-len out)))
+
 (defn ^:pub ^I32 pr-passable [^Blob img]
   (comment "Whether the IDAT can go into a PDF AS IT STANDS -- which is")
   (comment "what `/Predictor 15` buys and is not the same question as")

@@ -133,7 +133,57 @@ pub(crate) fn pi_parms(mut out: &mut crate::port::Cells, predictor: i32, compone
     pw_space(out);
     return 0;
 }
-pub fn pi_samples(body: &mut crate::port::Cells, w: i32, h: i32, components: i32, depth: i32, predictor: i32, smask: i32, palette: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells) -> i32 {
+pub(crate) fn pi_icc_stream(profile: &mut crate::port::Cells, components: i32, flate: i32, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells) -> i32 {
+    let n: i32 = pw_open(out, xref);
+    pw_dict_open(out);
+    pw_space(out);
+    fw_key(out, fw_n());
+    pw_int(out, components);
+    pw_space(out);
+    if flate == 1 {
+        fw_key(out, fw_filter());
+        fw_name(out, fw_flate_decode());
+        pw_space(out);
+    }
+    fw_key(out, fw_length());
+    pw_int(out, crate::port::cells_len(profile));
+    pw_space(out);
+    pw_dict_close(out);
+    pw_line(out);
+    pw_stream(out, profile);
+    pw_close(out);
+    return n;
+}
+pub fn pi_icc(profile: &mut crate::port::Cells, components: i32, flate: i32, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells) -> i32 {
+    // §8.6.5.5's ICC-based colour space, as its stream. `/N` is
+    // REQUIRED and `shall match the number of components in the
+    // ICC profile` -- which `nome.icc` reads out of the profile
+    // rather than being told, because a caller that passed the
+    // wrong one would write a file whose two halves disagree.
+    // 
+    // AND NO `/Alternate`. §8.6.5.5 makes it optional and says a
+    // reader uses it `if the ICC profile is not supported`; the
+    // default is the device space with the same number of
+    // components, which is the one this would write. A key whose
+    // value is the default is a key that says nothing.
+    // 
+    // AND ONE, THREE OR FOUR AND NOTHING ELSE. §8.6.5.5 gives `/N`
+    // as `the number of colour components ... shall be 1, 3 or 4`,
+    // which is a list and not a range -- a two-component profile
+    // is a profile PDF has no image colour space for, whatever it
+    // describes.
+    if components == 1 {
+        return pi_icc_stream(profile, components, flate, out, xref);
+    }
+    if components == 3 {
+        return pi_icc_stream(profile, components, flate, out, xref);
+    }
+    if components == 4 {
+        return pi_icc_stream(profile, components, flate, out, xref);
+    }
+    return -1;
+}
+pub fn pi_samples(body: &mut crate::port::Cells, w: i32, h: i32, components: i32, depth: i32, predictor: i32, smask: i32, icc: i32, palette: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells) -> i32 {
     // An image whose bytes are samples, compressed. `body` is the
     // zlib stream -- a PNG's IDAT, or whatever `nome.deflate` made
     // of a plane -- and `predictor` says which of the two it is.
@@ -175,7 +225,19 @@ pub fn pi_samples(body: &mut crate::port::Cells, w: i32, h: i32, components: i32
     pw_int(out, h);
     pw_space(out);
     fw_key(out, fw_color_space());
-    if n > 0 {
+    // A PROFILE BEATS A DEVICE SPACE AND A PALETTE BEATS
+    // BOTH: an indexed image's samples are indices, and what
+    // the entries are in is the BASE space, which is where a
+    // profile would go if a palette ever carried one.
+    if (icc >= 0) && (n == 0) {
+        pw_array_open(out);
+        pw_space(out);
+        fw_name(out, fw_icc_based());
+        pw_space(out);
+        pw_ref(out, icc);
+        pw_space(out);
+        pw_array_close(out);
+    } else if n > 0 {
         pw_array_open(out);
         pw_space(out);
         fw_name(out, fw_indexed());
@@ -248,10 +310,10 @@ pub fn probe(mut body: &mut crate::port::Cells, mut out: &mut crate::port::Cells
     // And the other kind of image: samples, with and without
     // PNG's own filtering left in them, with and without a
     // palette, with and without a mask.
-    acc = (acc * 31) + (pi_samples(body, 16, 12, 3, 8, pi_png_predictor(), -1, empty, out, xref) + 2);
-    acc = (acc * 31) + (pi_samples(body, 5, 3, 1, 16, pi_none(), 2, empty, out, xref) + 2);
-    acc = (acc * 31) + (pi_samples(body, 4, 4, 1, 4, pi_png_predictor(), -1, pal, out, xref) + 2);
-    acc = (acc * 31) + (pi_samples(body, 4, 4, 0, 8, pi_none(), -1, empty, out, xref) + 2);
+    acc = (acc * 31) + (pi_samples(body, 16, 12, 3, 8, pi_png_predictor(), -1, -1, empty, out, xref) + 2);
+    acc = (acc * 31) + (pi_samples(body, 5, 3, 1, 16, pi_none(), 2, -1, empty, out, xref) + 2);
+    acc = (acc * 31) + (pi_samples(body, 4, 4, 1, 4, pi_png_predictor(), -1, -1, pal, out, xref) + 2);
+    acc = (acc * 31) + (pi_samples(body, 4, 4, 0, 8, pi_none(), -1, -1, empty, out, xref) + 2);
     let n: i32 = crate::port::cells_len(out);
     let mut k: i32 = 0;
     acc = (acc * 31) + n;

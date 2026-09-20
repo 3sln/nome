@@ -134,7 +134,57 @@ public final class Pdfimage {
         Pdfwrite.pwSpace(out);
         return 0;
     }
-    public static int piSamples(nome.Port.Cells body, int w, int h, int components, int depth, int predictor, int smask, nome.Port.Cells palette, nome.Port.Cells out, nome.Port.Cells xref) {
+    public static int piIccStream(nome.Port.Cells profile, int components, int flate, nome.Port.Cells out, nome.Port.Cells xref) {
+        int n = Pdfwrite.pwOpen(out, xref);
+        Pdfwrite.pwDictOpen(out);
+        Pdfwrite.pwSpace(out);
+        Pdfwords.fwKey(out, Pdfwords.fwN());
+        Pdfwrite.pwInt(out, components);
+        Pdfwrite.pwSpace(out);
+        if (flate == 1) {
+            Pdfwords.fwKey(out, Pdfwords.fwFilter());
+            Pdfwords.fwName(out, Pdfwords.fwFlateDecode());
+            Pdfwrite.pwSpace(out);
+        }
+        Pdfwords.fwKey(out, Pdfwords.fwLength());
+        Pdfwrite.pwInt(out, nome.Port.cellsLen(profile));
+        Pdfwrite.pwSpace(out);
+        Pdfwrite.pwDictClose(out);
+        Pdfwrite.pwLine(out);
+        Pdfwrite.pwStream(out, profile);
+        Pdfwrite.pwClose(out);
+        return n;
+    }
+    public static int piIcc(nome.Port.Cells profile, int components, int flate, nome.Port.Cells out, nome.Port.Cells xref) {
+        // §8.6.5.5's ICC-based colour space, as its stream. `/N` is
+        // REQUIRED and `shall match the number of components in the
+        // ICC profile` -- which `nome.icc` reads out of the profile
+        // rather than being told, because a caller that passed the
+        // wrong one would write a file whose two halves disagree.
+        // 
+        // AND NO `/Alternate`. §8.6.5.5 makes it optional and says a
+        // reader uses it `if the ICC profile is not supported`; the
+        // default is the device space with the same number of
+        // components, which is the one this would write. A key whose
+        // value is the default is a key that says nothing.
+        // 
+        // AND ONE, THREE OR FOUR AND NOTHING ELSE. §8.6.5.5 gives `/N`
+        // as `the number of colour components ... shall be 1, 3 or 4`,
+        // which is a list and not a range -- a two-component profile
+        // is a profile PDF has no image colour space for, whatever it
+        // describes.
+        if (components == 1) {
+            return piIccStream(profile, components, flate, out, xref);
+        }
+        if (components == 3) {
+            return piIccStream(profile, components, flate, out, xref);
+        }
+        if (components == 4) {
+            return piIccStream(profile, components, flate, out, xref);
+        }
+        return -1;
+    }
+    public static int piSamples(nome.Port.Cells body, int w, int h, int components, int depth, int predictor, int smask, int icc, nome.Port.Cells palette, nome.Port.Cells out, nome.Port.Cells xref) {
         // An image whose bytes are samples, compressed. `body` is the
         // zlib stream -- a PNG's IDAT, or whatever `nome.deflate` made
         // of a plane -- and `predictor` says which of the two it is.
@@ -176,7 +226,19 @@ public final class Pdfimage {
         Pdfwrite.pwInt(out, h);
         Pdfwrite.pwSpace(out);
         Pdfwords.fwKey(out, Pdfwords.fwColorSpace());
-        if (n > 0) {
+        // A PROFILE BEATS A DEVICE SPACE AND A PALETTE BEATS
+        // BOTH: an indexed image's samples are indices, and what
+        // the entries are in is the BASE space, which is where a
+        // profile would go if a palette ever carried one.
+        if ((icc >= 0) && (n == 0)) {
+            Pdfwrite.pwArrayOpen(out);
+            Pdfwrite.pwSpace(out);
+            Pdfwords.fwName(out, Pdfwords.fwIccBased());
+            Pdfwrite.pwSpace(out);
+            Pdfwrite.pwRef(out, icc);
+            Pdfwrite.pwSpace(out);
+            Pdfwrite.pwArrayClose(out);
+        } else if (n > 0) {
             Pdfwrite.pwArrayOpen(out);
             Pdfwrite.pwSpace(out);
             Pdfwords.fwName(out, Pdfwords.fwIndexed());
@@ -249,10 +311,10 @@ public final class Pdfimage {
         // And the other kind of image: samples, with and without
         // PNG's own filtering left in them, with and without a
         // palette, with and without a mask.
-        acc = (acc * 31) + (piSamples(body, 16, 12, 3, 8, piPngPredictor(), -1, empty, out, xref) + 2);
-        acc = (acc * 31) + (piSamples(body, 5, 3, 1, 16, piNone(), 2, empty, out, xref) + 2);
-        acc = (acc * 31) + (piSamples(body, 4, 4, 1, 4, piPngPredictor(), -1, pal, out, xref) + 2);
-        acc = (acc * 31) + (piSamples(body, 4, 4, 0, 8, piNone(), -1, empty, out, xref) + 2);
+        acc = (acc * 31) + (piSamples(body, 16, 12, 3, 8, piPngPredictor(), -1, -1, empty, out, xref) + 2);
+        acc = (acc * 31) + (piSamples(body, 5, 3, 1, 16, piNone(), 2, -1, empty, out, xref) + 2);
+        acc = (acc * 31) + (piSamples(body, 4, 4, 1, 4, piPngPredictor(), -1, -1, pal, out, xref) + 2);
+        acc = (acc * 31) + (piSamples(body, 4, 4, 0, 8, piNone(), -1, -1, empty, out, xref) + 2);
         int n = nome.Port.cellsLen(out);
         int k = 0;
         acc = (acc * 31) + n;
