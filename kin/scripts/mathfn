@@ -1,0 +1,33 @@
+#!/bin/sh
+# Do CSS's math functions answer what they should?
+#
+#     kin/scripts/mathfn          everything
+#     kin/scripts/mathfn "" -v    and the first failures in detail
+#
+# A gate: it exits non-zero on any failure. The specification is CSS Values
+# 4 §10.4 and §10.5, vendored at test/mathfn/css-values-4.html.
+#
+# NO CORPUS AND NO BROWSER. What these compute is arithmetic, and the
+# reference is `math` in this harness -- which SPEC §7.1 allows precisely
+# because the harness is not the engine. Each bound is stated and measured
+# rather than assumed.
+
+set -e
+cd "$(dirname "$0")/../.."
+repo=$(pwd)
+
+command -v go > /dev/null || { echo "  SKIP go not on PATH"; exit 0; }
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/nome-mathfn.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+
+./kin/scripts/emit > /dev/null
+for m in mathfn pow trig trigtable lu cells limits; do
+  mkdir -p "$work/$m"
+  cp "gen/go/$m/$m.go" "$work/$m/"
+done
+mkdir -p "$work/port"
+cp host/go/port/port.go "$work/port/"
+printf 'module nome\n\ngo 1.21\n' > "$work/go.mod"
+cp kin/scripts/mathfn.go "$work/main.go"
+cd "$work" && go run . "$repo" "$1" "$2"
