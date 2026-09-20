@@ -26,6 +26,10 @@ with the implementation. The categories:
     to `hsl(none none none)` and `rgb(128 none none)` to
     `color(srgb 0.50196078 none none)` -- so scoring one needs a missing mask
     on nome's answer AND a serialiser for the non-legacy spaces.
+  * the Lab and OKLab families, `lab()`, `lch()`, `oklab()` and `oklch()`.
+    These compute to THEMSELVES -- every row in `color-computed-lab.html` has
+    its expectation in the same space as its input -- so they need no
+    conversion at all, only a colour carried in a space that is not sRGB.
   * an expectation in another colour space -- every `color()` keyword but
     `srgb`, and the Lab/OKLab family, and `color-mix()` -- which needs the
     conversions. `color(srgb ...)` is NOT one of them: it is how an sRGB
@@ -211,6 +215,16 @@ CONTAINER = re.compile(r"\b\d*\.?\d+cq[whibm]\b")
 # Deferring it deferred sixteen rows that nome answers exactly, sRGB being the
 # space it already has. Every OTHER `color()` keyword is a conversion and is
 # deferred; so are the Lab and OKLab families and `color-mix()`.
+# THE LAB AND OKLAB FAMILIES COMPUTE TO THEMSELVES. Every one of
+# `color-computed-lab.html`'s 128 rows has its expectation in the SAME space
+# as its input -- `lab(50 -20 0)` computes to `lab(50 -20 0)` -- so none of
+# them needs a conversion, a cube root or the sRGB transfer function. What
+# they need is for a colour to be carried in a space that is not sRGB, which
+# is the `none` work's nine-cell answer with four more space tags. Deferred
+# until it has them, and named for what it is rather than lumped in with the
+# conversions.
+LAB_FAMILY = re.compile(r"\b(?:lab|lch|oklab|oklch)\(")
+
 OTHER_SPACE = re.compile(
     r"\bcolor\(\s*(?!srgb[\s)])|\b(?:lab|lch|oklab|oklch|color-mix)\(")
 
@@ -279,6 +293,9 @@ def main():
                 defer("`currentcolor`, whose answer is the inherited colour")
             elif "var(" in got:
                 defer("`var()`, which needs P2.18")
+            elif LAB_FAMILY.search(joined):
+                defer("the Lab and OKLab families, which need a colour "
+                      "carried in a space that is not sRGB")
             elif OTHER_SPACE.search(joined):
                 defer("another colour space, which needs the conversions")
             else:

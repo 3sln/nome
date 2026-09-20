@@ -1904,10 +1904,35 @@ live with it.
       0.01 of Lab's `L` is a part in ten thousand, and 0.01 of a hue in
       degrees is a part in thirty-six thousand. One epsilon, three
       accuracies.
-      - [ ] Vendor the four space files and teach `extract.py`
-        `fuzzy_test_computed_color`, carrying the epsilon per row rather
-        than dropping it.
-      - [ ] The conversions themselves, on `nome.pow`'s roots.
+      - [~] **Vendor them.** `color-computed-lab.html` is in, 128 rows,
+        deferred by name — and reading it removed the last of this item's
+        blockers. **The Lab and OKLab families compute to THEMSELVES.**
+        Every one of the 128 has its expectation in the same space as its
+        input: `lab(50 -20 0)` computes to `lab(50 -20 0)`, `oklch(0.1 0.2
+        1.28rad)` to `oklch(0.1 0.2 73.3386)`. Not one needs a conversion,
+        a cube root or the transfer function. What they need is a colour
+        CARRIED in a space that is not sRGB — which is exactly the
+        nine-cell answer the `none` work built, with four more space tags.
+        The rules the corpus states, all of them arithmetic nome has:
+        - `L` is a number or a percentage and **clamps to [0, 100]**
+          (lab/lch) or **[0, 1]** (oklab/oklch); `100%` is the top of that
+          range.
+        - `a` and `b` are numbers or percentages against **125** (lab) and
+          **0.4** (oklab), and are **not clamped** — `lab(50 -200 200)`
+          stays.
+        - `C` is against **150** (lch) and **0.4** (oklch), clamps at
+          **zero below only** — `lch(20 -20 0)` is `lch(20 0 0)`,
+          `oklch(1 2.3 0)` keeps its 2.3.
+        - `H` is an angle or a number, **normalised into [0, 360)** —
+          380, -340, 740 and -700 all serialise as 20.
+        - Alpha clamps to [0, 1] and is **omitted when it is one**.
+        - The percentage references differ per space and per component,
+          which is five numbers to get right and the likeliest place to be
+          wrong.
+      - [ ] The remaining six files, which are the fuzzy ones.
+      - [ ] The conversions themselves, on `nome.pow`'s roots — needed for
+        `color-mix()`, relative colour syntax and painting, and **not** for
+        any of the 128.
     - [x] Color 4's wider `hsl()`, and `rgb()`'s with it.
       - [x] **Bare numbers for saturation and lightness in the space
         syntax.** `bb color` — **5223 of 5223**, six rows that had been

@@ -1,6 +1,6 @@
 # Color 4 computed values
 
-Six files from [web-platform-tests](https://github.com/web-platform-tests/wpt),
+Seven files from [web-platform-tests](https://github.com/web-platform-tests/wpt),
 `css/css-color/parsing/color-computed*.html`, vendored verbatim. Each states
 an input and what it computes to:
 
@@ -13,6 +13,28 @@ test_computed_value("color", "#234", "rgb(34, 51, 68)")
 `test/css-parse/color3.json` uses, so `bb color` scores both halves with one
 serialiser and one comparison.
 
+## What is here, and what is not
+
+`color-computed-lab.html` is the newest of the seven and the reason is worth
+stating: the Lab and OKLab families **compute to themselves**. All 128 of its
+rows have their expectation in the same space as their input — `lab(50 -20 0)`
+computes to `lab(50 -20 0)` — so not one of them needs a conversion, a cube
+root, or the sRGB transfer function. What they need is a colour carried in a
+space that is not sRGB. They are deferred by that name until there is one.
+
+WPT has six more files under the same prefix and none of them is here yet:
+`color-computed-color-function.html`, `-color-mix-function.html`,
+`-relative-color.html`, `-none.html`, `-powerless.html` and
+`-contrast-color-function.html`. Those state their rows with
+`fuzzy_test_computed_color`, which compares the numbers with an epsilon
+defaulting to **0.01** because — in WPT's own words — `color-mix` and relative
+colour syntax "perform float arithmetic on color channels". nome has no float
+and answers exactly, so that corpus can bound its error but cannot settle its
+last digits, and a gate built on it has to say which of the two it is doing.
+`color-computed-none.html` is named for the missing component and tests none
+of its parsing: all 678 of its rows are relative colour syntax or
+`color-mix()`.
+
 ## Why the computed tests and not the parsing ones
 
 The parsing tests — `color-valid.html` and friends — ask whether a declaration
@@ -22,7 +44,7 @@ is valid, and nome already answers those through P2.11's grammar matcher: the
 colour. These files ask the question that is still open, which is what the
 channels come out as.
 
-## A gate: 5185 of 5185
+## A gate: 5268 of 5268
 
 `bb color` exits non-zero on any failure across both corpora. It gated the
 Color 3 half alone while this one was not green, which is the discipline
@@ -102,7 +124,8 @@ The files are verbatim. To take a newer WPT:
 
 ```sh
 for f in color-computed color-computed-hex-color color-computed-named-color \
-         color-computed-rgb color-computed-hsl color-computed-hwb; do
+         color-computed-rgb color-computed-hsl color-computed-hwb \
+         color-computed-lab; do
   curl -sLo test/color4/wpt/$f.html \
     https://raw.githubusercontent.com/web-platform-tests/wpt/master/css/css-color/parsing/$f.html
 done
