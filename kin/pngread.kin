@@ -295,7 +295,12 @@
     (return (pr-not-png)))
   (if (== (pr-legal (pr-colour img) (pr-depth img)) 0)
     (return (pr-unsupported)))
-  (if (!= (pr-interlace img) 0)
+  (comment "§8.1: `two interlace methods are defined in this")
+  (comment "International Standard, methods 0 and 1. Other values of")
+  (comment "interlace method are reserved`.")
+  (if (> (pr-interlace img) 1)
+    (return (pr-unsupported)))
+  (if (< (pr-interlace img) 0)
     (return (pr-unsupported)))
   (if (< (pr-find img (pr-tag-idat)) 0)
     (return (pr-not-png)))
@@ -360,6 +365,78 @@
           (set at (pr-next img at))))
     (return 0)))
 
+(defn ^:pub ^I32 pr-passes []
+  (comment "§8.1: `interlace method 1, known as Adam7, defines seven")
+  (comment "distinct passes over the image`.")
+  (return 7))
+
+(defn ^:pub ^I32 pr-pass-x0 [^I32 pass]
+  (comment "Figure 4.8's pattern, read as four numbers a pass: where the")
+  (comment "first pixel of the pass is and how far apart its pixels are.")
+  (comment "The table is written out rather than computed, because the")
+  (comment "arithmetic that would produce it is a shorter way of being")
+  (comment "wrong.")
+  (if (== pass 0) (return 0))
+  (if (== pass 1) (return 4))
+  (if (== pass 2) (return 0))
+  (if (== pass 3) (return 2))
+  (if (== pass 4) (return 0))
+  (if (== pass 5) (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 pr-pass-y0 [^I32 pass]
+  (if (== pass 0) (return 0))
+  (if (== pass 1) (return 0))
+  (if (== pass 2) (return 4))
+  (if (== pass 3) (return 0))
+  (if (== pass 4) (return 2))
+  (if (== pass 5) (return 0))
+  (return 1))
+
+(defn ^:pub ^I32 pr-pass-dx [^I32 pass]
+  (if (== pass 0) (return 8))
+  (if (== pass 1) (return 8))
+  (if (== pass 2) (return 4))
+  (if (== pass 3) (return 4))
+  (if (== pass 4) (return 2))
+  (if (== pass 5) (return 2))
+  (return 1))
+
+(defn ^:pub ^I32 pr-pass-dy [^I32 pass]
+  (if (== pass 0) (return 8))
+  (if (== pass 1) (return 8))
+  (if (== pass 2) (return 8))
+  (if (== pass 3) (return 4))
+  (if (== pass 4) (return 4))
+  (if (== pass 5) (return 2))
+  (return 2))
+
+(defn ^:pub ^I32 pr-pass-width [^Blob img ^I32 pass]
+  (comment "How many pixels of a row this pass carries. A picture")
+  (comment "narrower than the pattern leaves passes with NONE -- and §8.1")
+  (comment "says `no filter type bytes are present in an empty pass`, so")
+  (comment "a pass with no columns takes no bytes at all rather than a")
+  (comment "filter byte and an empty row.")
+  (let [^I32 w (pr-width img)
+        ^I32 x0 (pr-pass-x0 pass)
+        ^I32 dx (pr-pass-dx pass)]
+    (if (<= w x0)
+      (return 0))
+    (return (quot (+ (- w x0) (- dx 1)) dx))))
+
+(defn ^:pub ^I32 pr-pass-height [^Blob img ^I32 pass]
+  (let [^I32 h (pr-height img)
+        ^I32 y0 (pr-pass-y0 pass)
+        ^I32 dy (pr-pass-dy pass)]
+    (if (<= h y0)
+      (return 0))
+    (return (quot (+ (- h y0) (- dy 1)) dy))))
+
+(defn ^:pub ^I32 pr-pass-rowbytes [^Blob img ^I32 pass]
+  (let [^I32 bits (* (pr-pass-width img pass)
+                     (* (pr-channels (pr-colour img)) (pr-depth img)))]
+    (return (quot (+ bits 7) 8))))
+
 (defn ^I32 pr-at [^Cells raw ^I32 i]
   (comment "§9.2: `the bytes to the left of the first pixel in a")
   (comment "scanline shall be treated as being zero`, and so shall the")
@@ -369,6 +446,238 @@
   (if (>= i (cells-len raw))
     (return 0))
   (return (cells-at raw i)))
+
+(defn ^:pub ^I32 pr-max [^I32 depth]
+  (comment "The largest sample a depth can hold, which is what a sample")
+  (comment "is a fraction OF.")
+  (let [^:mut ^I32 v 1
+        ^:mut ^I32 i 0]
+    (while (< i depth)
+      (do (set v (* v 2))
+          (set i (+ i 1))))
+    (return (- v 1))))
+
+(defn ^:pub ^I32 pr-scale [^I32 v ^I32 depth]
+  (comment "§13.12's sample depth rescaling: `output = floor((input *")
+  (comment "MAXOUTSAMPLE / MAXINSAMPLE) + 0.5)`. A one-bit 1 becomes 255")
+  (comment "and not 1, because the sample is a FRACTION of its own")
+  (comment "maximum and not a small number.")
+  (let [^I32 top (pr-max depth)]
+    (if (<= top 0)
+      (return 0))
+    (if (== depth 8)
+      (return v))
+    (return (round-div (* v 255) top))))
+
+(defn ^:pub ^I32 pr-sample-at [^Cells raw ^I32 from ^I32 stride ^I32 depth
+                               ^I32 chans ^I32 x ^I32 y ^I32 ch]
+  (comment "One sample out of a buffer of scanlines, given the shape of")
+  (comment "the buffer rather than the shape of the file -- which is the")
+  (comment "same question asked of the image and of each of an interlaced")
+  (comment "file's seven reduced images, and is therefore one function")
+  (comment "rather than two that would drift apart.")
+  (comment "")
+  (comment "§7.2: `the leftmost pixel is in the high-order bits`, which")
+  (comment "is the opposite of how a byte is usually taken apart and is")
+  (comment "the reason a one-bit image read the other way comes out")
+  (comment "mirrored within every eight pixels.")
+  (comment "")
+  (comment "`byte` cannot be a local in Go and `at` is taken by a sibling")
+  (comment "scope in this file, so the offset is `spot`.")
+  (let [^I32 bit (* (+ (* x chans) ch) depth)
+        ^I32 spot (+ from (+ (* y stride) (quot bit 8)))]
+    (if (< x 0)
+      (return 0))
+    (if (< y 0)
+      (return 0))
+    (if (>= ch chans)
+      (return 0))
+    (if (>= spot (cells-len raw))
+      (return 0))
+    (if (== depth 16)
+      (do (if (>= (+ spot 1) (cells-len raw))
+            (return 0))
+          (return (+ (* (cells-at raw spot) 256)
+                     (cells-at raw (+ spot 1))))))
+    (if (== depth 8)
+      (return (cells-at raw spot)))
+    (let [^I32 within (rem bit 8)
+          ^I32 shift (- (- 8 depth) within)
+          ^:mut ^I32 v (cells-at raw spot)
+          ^:mut ^I32 i 0]
+      (while (< i shift)
+        (do (set v (quot v 2))
+            (set i (+ i 1))))
+      (return (bit-and v (pr-max depth))))))
+
+(defn ^:pub ^I32 pr-put-sample [^:mut ^Cells raw ^I32 from ^I32 stride
+                                ^I32 depth ^I32 chans ^I32 x ^I32 y
+                                ^I32 ch ^I32 v]
+  (comment "The same sample, written. THE OTHER BITS OF THE BYTE BELONG")
+  (comment "TO OTHER PIXELS: at a depth below eight this reads what is")
+  (comment "there, clears the field and puts the value in it, because a")
+  (comment "byte holds up to eight pixels and seven of them are somebody")
+  (comment "else's.")
+  (let [^I32 bit (* (+ (* x chans) ch) depth)
+        ^I32 spot (+ from (+ (* y stride) (quot bit 8)))]
+    (if (< x 0)
+      (return 0))
+    (if (< y 0)
+      (return 0))
+    (if (>= ch chans)
+      (return 0))
+    (if (>= spot (cells-len raw))
+      (return 0))
+    (if (== depth 16)
+      (do (if (>= (+ spot 1) (cells-len raw))
+            (return 0))
+          (cells-set raw spot (quot v 256))
+          (cells-set raw (+ spot 1) (rem v 256))
+          (return 0)))
+    (if (== depth 8)
+      (do (cells-set raw spot v)
+          (return 0)))
+    (let [^I32 within (rem bit 8)
+          ^I32 shift (- (- 8 depth) within)
+          ^I32 top (pr-max depth)
+          ^:mut ^I32 step 1
+          ^:mut ^I32 i 0]
+      (while (< i shift)
+        (do (set step (* step 2))
+            (set i (+ i 1))))
+      (let [^I32 was (cells-at raw spot)
+            ^I32 kept (- was (* (bit-and (quot was step) top) step))]
+        (cells-set raw spot (+ kept (* (bit-and v top) step)))))
+    (return 0)))
+
+(defn ^I32 pr-unfilter [^:mut ^Cells raw ^I32 from ^I32 w ^I32 h
+                        ^I32 bpp]
+  (comment "Undo the filtering of `h` rows of `w` bytes each, starting at")
+  (comment "`from`, where every row is a filter byte and then its bytes.")
+  (comment "")
+  (comment "IN PLACE, which is possible because every byte a")
+  (comment "reconstruction reads has already been reconstructed: the one")
+  (comment "to its left and the one above.")
+  (comment "")
+  (comment "AND THE ROW ABOVE IS THE ROW ABOVE IN THIS BLOCK. An")
+  (comment "interlaced file's passes are seven separate images that")
+  (comment "happen to be next to each other, so the first row of a pass")
+  (comment "has no row above it even though there are bytes there.")
+  (let [^I32 stride (+ w 1)
+        ^:mut ^I32 y 0]
+    (while (< y h)
+      (do (let [^I32 row (+ from (* y stride))
+                ^I32 t (cells-at raw row)
+                ^:mut ^I32 i 0]
+            (while (< i w)
+              (do (let [^I32 at (+ (+ row 1) i)
+                        ^I32 left (pr-at raw (- at bpp))
+                        ^I32 up (pr-at raw (- at stride))
+                        ^I32 upleft (pr-at raw (- (- at stride) bpp))]
+                    (if (== y 0)
+                      (if (< i bpp)
+                        (cells-set raw at
+                                   (rem (+ (cells-at raw at)
+                                           (pn-pred t 0 0 0)) 256))
+                        (cells-set raw at
+                                   (rem (+ (cells-at raw at)
+                                           (pn-pred t left 0 0)) 256)))
+                      (if (< i bpp)
+                        (cells-set raw at
+                                   (rem (+ (cells-at raw at)
+                                           (pn-pred t 0 up 0)) 256))
+                        (cells-set raw at
+                                   (rem (+ (cells-at raw at)
+                                           (pn-pred t left up upleft))
+                                        256)))))
+                  (set i (+ i 1)))))
+          (set y (+ y 1)))))
+  (return 0))
+
+(defn ^I32 pr-scatter [^Blob img ^Cells passes ^I32 from ^I32 pass
+                       ^:mut ^Cells out]
+  (comment "One of §8.1's seven reduced images, put back where Figure")
+  (comment "4.8 says its pixels belong. `from` is where the pass's first")
+  (comment "row BEGINS -- after its filter byte -- because the caller is")
+  (comment "the one walking the stream and it already knows.")
+  (let [^I32 depth (pr-depth img)
+        ^I32 chans (pr-channels (pr-colour img))
+        ^I32 stride (pr-rowbytes img)
+        ^I32 pw (pr-pass-width img pass)
+        ^I32 ph (pr-pass-height img pass)
+        ^I32 rb (pr-pass-rowbytes img pass)
+        ^I32 x0 (pr-pass-x0 pass)
+        ^I32 y0 (pr-pass-y0 pass)
+        ^I32 dx (pr-pass-dx pass)
+        ^I32 dy (pr-pass-dy pass)
+        ^:mut ^I32 j 0]
+    (while (< j ph)
+      (do (let [^:mut ^I32 i 0]
+            (while (< i pw)
+              (do (let [^:mut ^I32 ch 0]
+                    (while (< ch chans)
+                      (do (pr-put-sample out 0 stride depth chans
+                                         (+ x0 (* i dx)) (+ y0 (* j dy))
+                                         ch
+                                         (pr-sample-at passes from
+                                                       (+ rb 1) depth
+                                                       chans i j ch))
+                          (set ch (+ ch 1)))))
+                  (set i (+ i 1)))))
+          (set j (+ j 1)))))
+  (return 0))
+
+(defn ^I32 pr-read-interlaced [^Blob img ^:mut ^Cells raw
+                               ^:mut ^Cells scratch]
+  (comment "The passes are unfiltered where they are, scattered into a")
+  (comment "picture, and the picture is put back into `raw` -- which is")
+  (comment "a copy the caller does not see and the reason `scratch` is")
+  (comment "here: the arena the IDAT arrived in is free by now, and")
+  (comment "asking the caller for another one would be asking every")
+  (comment "caller of every layout for it.")
+  (let [^I32 stride (pr-rowbytes img)
+        ^I32 h (pr-height img)
+        ^I32 bpp (pr-bpp img)
+        ^:mut ^I32 at 0
+        ^:mut ^I32 pass 0]
+    (while (< pass (pr-passes))
+      (do (let [^I32 pw (pr-pass-width img pass)
+                ^I32 ph (pr-pass-height img pass)
+                ^I32 rb (pr-pass-rowbytes img pass)]
+            (if (> (* pw ph) 0)
+              (do (if (> (+ at (* (+ rb 1) ph)) (cells-len raw))
+                    (do (cells-drop raw 0)
+                        (return (pr-bad-data))))
+                  (pr-unfilter raw at rb ph bpp)
+                  (set at (+ at (* (+ rb 1) ph))))))
+          (set pass (+ pass 1))))
+    (if (!= at (cells-len raw))
+      (do (cells-drop raw 0)
+          (return (pr-bad-data))))
+    (cells-drop scratch 0)
+    (let [^:mut ^I32 i 0]
+      (while (< i (* stride h))
+        (do (cells-push scratch 0)
+            (set i (+ i 1)))))
+    (comment "And walked a second time to scatter, now that there is")
+    (comment "somewhere to scatter into.")
+    (set at 0)
+    (set pass 0)
+    (while (< pass (pr-passes))
+      (do (let [^I32 pw (pr-pass-width img pass)
+                ^I32 ph (pr-pass-height img pass)
+                ^I32 rb (pr-pass-rowbytes img pass)]
+            (if (> (* pw ph) 0)
+              (do (pr-scatter img raw (+ at 1) pass scratch)
+                  (set at (+ at (* (+ rb 1) ph))))))
+          (set pass (+ pass 1))))
+    (cells-drop raw 0)
+    (let [^I32 n (cells-len scratch)
+          ^:mut ^I32 k 0]
+      (while (< k n)
+        (do (cells-push raw (cells-at scratch k))
+            (set k (+ k 1))))))
+  (return (pr-ok)))
 
 (defn ^:pub ^I32 pr-read [^Blob img ^:mut ^Cells raw ^:mut ^Cells z
                           ^:mut ^Cells st ^:mut ^Cells a ^:mut ^Cells b
@@ -393,6 +702,15 @@
   (if (!= (iz-zlib z raw st a b c d e) 0)
     (do (cells-drop raw 0)
         (return (pr-bad-data))))
+  (comment "AN INTERLACED FILE IS SEVEN FILES. Each pass has its own")
+  (comment "width, its own row bytes and its own filtering, and the")
+  (comment "picture is what you get when their pixels are put back where")
+  (comment "they came from. The inflated stream holds them end to end and")
+  (comment "nothing in it says where one stops -- the sizes are computed")
+  (comment "from the image's, which is why they are computed the same way")
+  (comment "twice here: once to walk the stream and once to unfilter it.")
+  (if (== (pr-interlace img) 1)
+    (return (pr-read-interlaced img raw z)))
   (let [^I32 w (pr-rowbytes img)
         ^I32 h (pr-height img)
         ^I32 bpp (pr-bpp img)
@@ -400,29 +718,7 @@
     (if (!= (cells-len raw) (* stride h))
       (do (cells-drop raw 0)
           (return (pr-bad-data))))
-    (comment "Unfiltered in place, which is possible because every byte")
-    (comment "a reconstruction reads has already been reconstructed: the")
-    (comment "one to its left and the one above.")
-    (let [^:mut ^I32 y 0]
-      (while (< y h)
-        (do (let [^I32 row (* y stride)
-                  ^I32 t (cells-at raw row)
-                  ^:mut ^I32 i 0]
-              (while (< i w)
-                (do (let [^I32 at (+ (+ row 1) i)
-                          ^I32 left (pr-at raw (- at bpp))
-                          ^I32 up (pr-at raw (- at stride))
-                          ^I32 upleft (pr-at raw (- (- at stride) bpp))]
-                      (if (< i bpp)
-                        (cells-set raw at
-                                   (rem (+ (cells-at raw at)
-                                           (pn-pred t 0 up 0)) 256))
-                        (cells-set raw at
-                                   (rem (+ (cells-at raw at)
-                                           (pn-pred t left up upleft))
-                                        256))))
-                    (set i (+ i 1)))))
-            (set y (+ y 1)))))
+    (pr-unfilter raw 0 w h bpp)
     (comment "And the filter bytes squeezed out, which moves every row")
     (comment "back by one more than the row before it.")
     (let [^:mut ^I32 k 0]
@@ -443,71 +739,16 @@
 ;; look an index up in, and `tRNS` to find the one colour that is not
 ;; there.
 
-(defn ^:pub ^I32 pr-max [^I32 depth]
-  (comment "The largest sample a depth can hold, which is what a sample")
-  (comment "is a fraction OF.")
-  (let [^:mut ^I32 v 1
-        ^:mut ^I32 i 0]
-    (while (< i depth)
-      (do (set v (* v 2))
-          (set i (+ i 1))))
-    (return (- v 1))))
-
-(defn ^:pub ^I32 pr-scale [^I32 v ^I32 depth]
-  (comment "§13.12's sample depth rescaling: `output = floor((input *")
-  (comment "MAXOUTSAMPLE / MAXINSAMPLE) + 0.5)`. A one-bit 1 becomes 255")
-  (comment "and not 1, because the sample is a FRACTION of its own")
-  (comment "maximum and not a small number.")
-  (let [^I32 top (pr-max depth)]
-    (if (<= top 0)
-      (return 0))
-    (if (== depth 8)
-      (return v))
-    (return (round-div (* v 255) top))))
-
 (defn ^:pub ^I32 pr-raw-sample [^Blob img ^Cells raw ^I32 x ^I32 y
                                 ^I32 ch]
   (comment "One sample as the file holds it -- unscaled, and for a")
   (comment "palette image an INDEX rather than a colour.")
-  (comment "")
-  (comment "§7.2: `the leftmost pixel is in the high-order bits`, which")
-  (comment "is the opposite of how a byte is usually taken apart and is")
-  (comment "the reason a one-bit image read the other way comes out")
-  (comment "mirrored within every eight pixels.")
-  (let [^I32 depth (pr-depth img)
-        ^I32 chans (pr-channels (pr-colour img))
-        ^I32 stride (pr-rowbytes img)]
-    (if (< x 0)
-      (return 0))
-    (if (>= x (pr-width img))
-      (return 0))
-    (if (< y 0)
-      (return 0))
-    (if (>= y (pr-height img))
-      (return 0))
-    (if (>= ch chans)
-      (return 0))
-    (comment "`byte` cannot be a local in Go and `at` is taken by a")
-    (comment "sibling scope in this file, so the offset is `spot`.")
-    (let [^I32 bit (* (+ (* x chans) ch) depth)
-          ^I32 spot (+ (* y stride) (quot bit 8))]
-      (if (>= spot (cells-len raw))
-        (return 0))
-      (if (== depth 16)
-        (do (if (>= (+ spot 1) (cells-len raw))
-              (return 0))
-            (return (+ (* (cells-at raw spot) 256)
-                       (cells-at raw (+ spot 1))))))
-      (if (== depth 8)
-        (return (cells-at raw spot)))
-      (let [^I32 within (rem bit 8)
-            ^I32 shift (- (- 8 depth) within)
-            ^:mut ^I32 v (cells-at raw spot)
-            ^:mut ^I32 i 0]
-        (while (< i shift)
-          (do (set v (quot v 2))
-              (set i (+ i 1))))
-        (return (bit-and v (pr-max depth)))))))
+  (if (>= x (pr-width img))
+    (return 0))
+  (if (>= y (pr-height img))
+    (return 0))
+  (return (pr-sample-at raw 0 (pr-rowbytes img) (pr-depth img)
+                        (pr-channels (pr-colour img)) x y ch)))
 
 (defn ^:pub ^I32 pr-palette [^Blob img ^I32 index ^I32 ch]
   (comment "§11.2.2: `a series of three-byte entries`, red, green, blue.")
@@ -673,6 +914,32 @@
     (if (== colour 3)
       (return 1))
     (return 0)))
+
+(defn ^:pub ^I32 pr-colour-channels [^Blob img]
+  (comment "How many samples a pixel has once the alpha is out of it --")
+  (comment "which is what a PDF image's colour space has to agree with.")
+  (comment "An INDEX is one sample whatever the palette holds, and a")
+  (comment "greyscale-with-alpha pixel is one sample and not two.")
+  (let [^I32 colour (pr-colour img)]
+    (if (== colour 4)
+      (return 1))
+    (if (== colour 6)
+      (return 3))
+    (return (pr-channels colour))))
+
+(defn ^:pub ^I32 pr-passable [^Blob img]
+  (comment "Whether the IDAT can go into a PDF AS IT STANDS -- which is")
+  (comment "what `/Predictor 15` buys and is not the same question as")
+  (comment "whether the colour samples are interleaved with an alpha.")
+  (comment "")
+  (comment "AN INTERLACED FILE CANNOT, whatever its colour type: its")
+  (comment "stream is seven reduced images end to end and `/Predictor")
+  (comment "15` describes ONE picture of a stated width. The bytes would")
+  (comment "decode, and what came out would be seven pictures' worth of")
+  (comment "rows read as one.")
+  (if (!= (pr-interlace img) 0)
+    (return 0))
+  (return (pr-opaque-type img)))
 
 (defn ^:pub ^I32 pr-alpha-depth [^Blob img]
   (comment "How many bits an alpha sample takes when it is lifted out.")

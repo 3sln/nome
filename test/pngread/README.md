@@ -37,10 +37,31 @@ Unfiltering happens **in place**, which is possible because every byte a
 reconstruction reads has already been reconstructed: the one to its left and
 the one above.
 
-And **interlacing is refused by name**. Adam7 is not another filter but
-another *layout* — seven reduced images, each with its own scanlines and row
-widths — and a reader that guessed would produce a picture that is wrong in a
-way that still decompresses.
+## And an interlaced file is seven files
+
+Adam7 is not another filter but another **layout**: §8.1's seven passes are
+seven reduced images, each with its own width, its own row bytes and its own
+filtering, laid end to end in one stream. Nothing in the stream says where one
+stops — the sizes are worked out from the picture's, which is why the only
+thing that can catch a stream disagreeing with its picture is that **the
+passes have to add up to it**.
+
+Three sentences do most of the work:
+
+* *No filter type bytes are present in an empty pass.* A picture narrower
+  than the pattern leaves passes with no columns at all, and a three-row
+  picture leaves passes with no rows — those take **no bytes**, not a filter
+  byte and an empty row. `adam7-odd.png` is 5×3 and `adam7-one.png` is a
+  single pixel, where only the first pass exists.
+* **A pass's first row has no row above it**, even though there are bytes
+  there: the previous pass's last row is sitting right before it, already
+  reconstructed. An encoder picks None for most of these little rows and the
+  mistake never shows, so `adam7-paeth.png` filters every row of every pass
+  against the one above.
+* And **an interlaced file cannot pass through into a PDF** whatever its
+  colour type, because `/Predictor 15` describes one picture of a stated
+  width. The bytes would decode; what came out would be seven pictures'
+  worth of rows read as one.
 
 ## Eight mutations survived the first pass, and seven were the corpus
 
@@ -70,6 +91,15 @@ Every one of them was a branch no file reached:
   ImageMagick does not find it either.
 * And two depths and a colour type that Table 12 does not pair were only
   ever refused because *another* branch refused them.
+
+The same thing happened again when Adam7 arrived: a pass's first row only
+differs from an ordinary row when it is filtered against the one above, and
+a stream longer than its passes need is the only shape that reaches the
+length check — `adam7-paeth.png` and `adam7-long.bin` exist for exactly
+those two lines. Two more mutations belonged to a different gate entirely:
+whether an interlaced file may pass through, and how many colour samples a
+greyscale-with-alpha pixel has, are decisions `bb pdfimage` makes and
+`bb pngread` cannot see.
 
 ## The one that is equivalent
 

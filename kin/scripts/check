@@ -53,11 +53,18 @@ tracks_want=$(cat test/ir/tracks-600.ir)
 tokens_want=$(cat test/ir/tokens.ir)
 sheet_want=$(cat test/ir/sheet.ir)
 report() {                      # report <target> <output>
-  answer=$(printf '%s\n' "$2" | sed -n 1p)
-  ir=$(printf '%s\n' "$2" | sed -n 2p | sed 's/ *$//')
-  tr=$(printf '%s\n' "$2" | sed -n 3p | sed 's/ *$//')
-  tk=$(printf '%s\n' "$2" | sed -n 4p | sed 's/ *$//')
-  sh=$(printf '%s\n' "$2" | sed -n 5p | sed 's/ *$//')
+  # THE LAST FIVE LINES AND NOT THE FIRST FIVE. A compiler that has
+  # something to say says it on stdout, in front of the program's own
+  # output: one `warning CS1717` from dotnet shifted every line here and
+  # the gate reported four differences in modules nothing had touched.
+  # The program prints five lines and they are the last five; anything
+  # before them belongs to whoever built it.
+  five=$(printf '%s\n' "$2" | tail -5)
+  answer=$(printf '%s\n' "$five" | sed -n 1p)
+  ir=$(printf '%s\n' "$five" | sed -n 2p | sed 's/ *$//')
+  tr=$(printf '%s\n' "$five" | sed -n 3p | sed 's/ *$//')
+  tk=$(printf '%s\n' "$five" | sed -n 4p | sed 's/ *$//')
+  sh=$(printf '%s\n' "$five" | sed -n 5p | sed 's/ *$//')
   echo "  $1 $answer"
   [ "$answer" = "$expected" ] || { echo "    FAIL expected \`$expected\`"; fails=$((fails+1)); }
   if [ "$ir" != "$ir_want" ]; then

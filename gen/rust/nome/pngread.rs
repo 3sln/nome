@@ -341,7 +341,13 @@ pub fn pr_status(img: &[u8]) -> i32 {
     if pr_legal(pr_colour(img), pr_depth(img)) == 0 {
         return pr_unsupported();
     }
-    if pr_interlace(img) != 0 {
+    // §8.1: `two interlace methods are defined in this
+    // International Standard, methods 0 and 1. Other values of
+    // interlace method are reserved`.
+    if pr_interlace(img) > 1 {
+        return pr_unsupported();
+    }
+    if pr_interlace(img) < 0 {
         return pr_unsupported();
     }
     if pr_find(img, pr_tag_idat()) < 0 {
@@ -423,6 +429,127 @@ pub fn pr_idat(img: &[u8], mut z: &mut crate::port::Cells) -> i32 {
     }
     return 0;
 }
+pub fn pr_passes() -> i32 {
+    // §8.1: `interlace method 1, known as Adam7, defines seven
+    // distinct passes over the image`.
+    return 7;
+}
+pub fn pr_pass_x0(pass: i32) -> i32 {
+    // Figure 4.8's pattern, read as four numbers a pass: where the
+    // first pixel of the pass is and how far apart its pixels are.
+    // The table is written out rather than computed, because the
+    // arithmetic that would produce it is a shorter way of being
+    // wrong.
+    if pass == 0 {
+        return 0;
+    }
+    if pass == 1 {
+        return 4;
+    }
+    if pass == 2 {
+        return 0;
+    }
+    if pass == 3 {
+        return 2;
+    }
+    if pass == 4 {
+        return 0;
+    }
+    if pass == 5 {
+        return 1;
+    }
+    return 0;
+}
+pub fn pr_pass_y0(pass: i32) -> i32 {
+    if pass == 0 {
+        return 0;
+    }
+    if pass == 1 {
+        return 0;
+    }
+    if pass == 2 {
+        return 4;
+    }
+    if pass == 3 {
+        return 0;
+    }
+    if pass == 4 {
+        return 2;
+    }
+    if pass == 5 {
+        return 0;
+    }
+    return 1;
+}
+pub fn pr_pass_dx(pass: i32) -> i32 {
+    if pass == 0 {
+        return 8;
+    }
+    if pass == 1 {
+        return 8;
+    }
+    if pass == 2 {
+        return 4;
+    }
+    if pass == 3 {
+        return 4;
+    }
+    if pass == 4 {
+        return 2;
+    }
+    if pass == 5 {
+        return 2;
+    }
+    return 1;
+}
+pub fn pr_pass_dy(pass: i32) -> i32 {
+    if pass == 0 {
+        return 8;
+    }
+    if pass == 1 {
+        return 8;
+    }
+    if pass == 2 {
+        return 8;
+    }
+    if pass == 3 {
+        return 4;
+    }
+    if pass == 4 {
+        return 4;
+    }
+    if pass == 5 {
+        return 2;
+    }
+    return 2;
+}
+pub fn pr_pass_width(img: &[u8], pass: i32) -> i32 {
+    // How many pixels of a row this pass carries. A picture
+    // narrower than the pattern leaves passes with NONE -- and §8.1
+    // says `no filter type bytes are present in an empty pass`, so
+    // a pass with no columns takes no bytes at all rather than a
+    // filter byte and an empty row.
+    let w: i32 = pr_width(img);
+    let x0: i32 = pr_pass_x0(pass);
+    let dx: i32 = pr_pass_dx(pass);
+    if w <= x0 {
+        return 0;
+    }
+    return ((w - x0) + (dx - 1)) / dx;
+}
+pub fn pr_pass_height(img: &[u8], pass: i32) -> i32 {
+    let h: i32 = pr_height(img);
+    let y0: i32 = pr_pass_y0(pass);
+    let dy: i32 = pr_pass_dy(pass);
+    if h <= y0 {
+        return 0;
+    }
+    return ((h - y0) + (dy - 1)) / dy;
+}
+pub fn pr_pass_rowbytes(img: &[u8], pass: i32) -> i32 {
+    let bits: i32 = pr_pass_width(img, pass) * (pr_channels(pr_colour(img)) * pr_depth(img));
+    return (bits + 7) / 8;
+}
 pub(crate) fn pr_at(raw: &mut crate::port::Cells, i: i32) -> i32 {
     // §9.2: `the bytes to the left of the first pixel in a
     // scanline shall be treated as being zero`, and so shall the
@@ -434,72 +561,6 @@ pub(crate) fn pr_at(raw: &mut crate::port::Cells, i: i32) -> i32 {
         return 0;
     }
     return crate::port::cells_at(raw, i);
-}
-pub fn pr_read(img: &[u8], mut raw: &mut crate::port::Cells, mut z: &mut crate::port::Cells, mut st: &mut crate::port::Cells, mut a: &mut crate::port::Cells, mut b: &mut crate::port::Cells, mut c: &mut crate::port::Cells, mut d: &mut crate::port::Cells, mut e: &mut crate::port::Cells) -> i32 {
-    // The picture, as §7.2's scanlines with the filtering undone.
-    // 
-    // THE FILTER BYTES ARE REMOVED. Each row arrives with one in
-    // front of it and what comes out is the rows end to end, so
-    // that a caller can address a byte by row and offset without
-    // knowing that filtering ever happened.
-    // 
-    // AND THE RECONSTRUCTION IS `nome.png`'s PREDICTOR. Table 11
-    // gives the filter and the reconstruction as one function
-    // applied two ways -- `exactly the same PaethPredictor function
-    // is used by both encoder and decoder` -- so the one that runs
-    // backwards here is the one that runs forwards there.
-    crate::port::cells_drop(raw, 0);
-    let bad: i32 = pr_status(img);
-    if bad != pr_ok() {
-        return bad;
-    }
-    pr_idat(img, z);
-    if iz_zlib(z, raw, st, a, b, c, d, e) != 0 {
-        crate::port::cells_drop(raw, 0);
-        return pr_bad_data();
-    }
-    let w: i32 = pr_rowbytes(img);
-    let h: i32 = pr_height(img);
-    let bpp: i32 = pr_bpp(img);
-    let stride: i32 = w + 1;
-    if crate::port::cells_len(raw) != (stride * h) {
-        crate::port::cells_drop(raw, 0);
-        return pr_bad_data();
-    }
-    // Unfiltered in place, which is possible because every byte
-    // a reconstruction reads has already been reconstructed: the
-    // one to its left and the one above.
-    let mut y: i32 = 0;
-    while y < h {
-        let row: i32 = y * stride;
-        let t: i32 = crate::port::cells_at(raw, row);
-        let mut i: i32 = 0;
-        while i < w {
-            let at: i32 = (row + 1) + i;
-            let left: i32 = pr_at(raw, at - bpp);
-            let up: i32 = pr_at(raw, at - stride);
-            let upleft: i32 = pr_at(raw, (at - stride) - bpp);
-            if i < bpp {
-                crate::port::cells_set(raw, at, (crate::port::cells_at(raw, at) + pn_pred(t, 0, up, 0)) % 256);
-            } else {
-                crate::port::cells_set(raw, at, (crate::port::cells_at(raw, at) + pn_pred(t, left, up, upleft)) % 256);
-            }
-            i += 1;
-        }
-        y += 1;
-    }
-    // And the filter bytes squeezed out, which moves every row
-    // back by one more than the row before it.
-    let mut k: i32 = 0;
-    while k < (w * h) {
-        let from: i32 = (((k / w) * stride) + 1) + (k % w);
-        crate::port::cells_set(raw, k, crate::port::cells_at(raw, from));
-        k += 1;
-    }
-    // `cells-drop` truncates TO a length, so this is the
-    // picture's size and not the padding's.
-    crate::port::cells_drop(raw, w * h);
-    return pr_ok();
 }
 pub fn pr_max(depth: i32) -> i32 {
     // The largest sample a depth can hold, which is what a sample
@@ -526,36 +587,31 @@ pub fn pr_scale(v: i32, depth: i32) -> i32 {
     }
     return round_div(v * 255, top);
 }
-pub fn pr_raw_sample(img: &[u8], raw: &mut crate::port::Cells, x: i32, y: i32, ch: i32) -> i32 {
-    // One sample as the file holds it -- unscaled, and for a
-    // palette image an INDEX rather than a colour.
+pub fn pr_sample_at(raw: &mut crate::port::Cells, from: i32, stride: i32, depth: i32, chans: i32, x: i32, y: i32, ch: i32) -> i32 {
+    // One sample out of a buffer of scanlines, given the shape of
+    // the buffer rather than the shape of the file -- which is the
+    // same question asked of the image and of each of an interlaced
+    // file's seven reduced images, and is therefore one function
+    // rather than two that would drift apart.
     // 
     // §7.2: `the leftmost pixel is in the high-order bits`, which
     // is the opposite of how a byte is usually taken apart and is
     // the reason a one-bit image read the other way comes out
     // mirrored within every eight pixels.
-    let depth: i32 = pr_depth(img);
-    let chans: i32 = pr_channels(pr_colour(img));
-    let stride: i32 = pr_rowbytes(img);
+    // 
+    // `byte` cannot be a local in Go and `at` is taken by a sibling
+    // scope in this file, so the offset is `spot`.
+    let bit: i32 = ((x * chans) + ch) * depth;
+    let spot: i32 = from + ((y * stride) + (bit / 8));
     if x < 0 {
-        return 0;
-    }
-    if x >= pr_width(img) {
         return 0;
     }
     if y < 0 {
         return 0;
     }
-    if y >= pr_height(img) {
-        return 0;
-    }
     if ch >= chans {
         return 0;
     }
-    // `byte` cannot be a local in Go and `at` is taken by a
-    // sibling scope in this file, so the offset is `spot`.
-    let bit: i32 = ((x * chans) + ch) * depth;
-    let spot: i32 = (y * stride) + (bit / 8);
     if spot >= crate::port::cells_len(raw) {
         return 0;
     }
@@ -577,6 +633,247 @@ pub fn pr_raw_sample(img: &[u8], raw: &mut crate::port::Cells, x: i32, y: i32, c
         i += 1;
     }
     return v & pr_max(depth);
+}
+pub fn pr_put_sample(mut raw: &mut crate::port::Cells, from: i32, stride: i32, depth: i32, chans: i32, x: i32, y: i32, ch: i32, v: i32) -> i32 {
+    // The same sample, written. THE OTHER BITS OF THE BYTE BELONG
+    // TO OTHER PIXELS: at a depth below eight this reads what is
+    // there, clears the field and puts the value in it, because a
+    // byte holds up to eight pixels and seven of them are somebody
+    // else's.
+    let bit: i32 = ((x * chans) + ch) * depth;
+    let spot: i32 = from + ((y * stride) + (bit / 8));
+    if x < 0 {
+        return 0;
+    }
+    if y < 0 {
+        return 0;
+    }
+    if ch >= chans {
+        return 0;
+    }
+    if spot >= crate::port::cells_len(raw) {
+        return 0;
+    }
+    if depth == 16 {
+        if (spot + 1) >= crate::port::cells_len(raw) {
+            return 0;
+        }
+        crate::port::cells_set(raw, spot, v / 256);
+        crate::port::cells_set(raw, spot + 1, v % 256);
+        return 0;
+    }
+    if depth == 8 {
+        crate::port::cells_set(raw, spot, v);
+        return 0;
+    }
+    let within: i32 = bit % 8;
+    let shift: i32 = (8 - depth) - within;
+    let top: i32 = pr_max(depth);
+    let mut step: i32 = 1;
+    let mut i: i32 = 0;
+    while i < shift {
+        step *= 2;
+        i += 1;
+    }
+    let was: i32 = crate::port::cells_at(raw, spot);
+    let kept: i32 = was - (((was / step) & top) * step);
+    crate::port::cells_set(raw, spot, kept + ((v & top) * step));
+    return 0;
+}
+pub(crate) fn pr_unfilter(mut raw: &mut crate::port::Cells, from: i32, w: i32, h: i32, bpp: i32) -> i32 {
+    // Undo the filtering of `h` rows of `w` bytes each, starting at
+    // `from`, where every row is a filter byte and then its bytes.
+    // 
+    // IN PLACE, which is possible because every byte a
+    // reconstruction reads has already been reconstructed: the one
+    // to its left and the one above.
+    // 
+    // AND THE ROW ABOVE IS THE ROW ABOVE IN THIS BLOCK. An
+    // interlaced file's passes are seven separate images that
+    // happen to be next to each other, so the first row of a pass
+    // has no row above it even though there are bytes there.
+    let stride: i32 = w + 1;
+    let mut y: i32 = 0;
+    while y < h {
+        let row: i32 = from + (y * stride);
+        let t: i32 = crate::port::cells_at(raw, row);
+        let mut i: i32 = 0;
+        while i < w {
+            let at: i32 = (row + 1) + i;
+            let left: i32 = pr_at(raw, at - bpp);
+            let up: i32 = pr_at(raw, at - stride);
+            let upleft: i32 = pr_at(raw, (at - stride) - bpp);
+            if y == 0 {
+                if i < bpp {
+                    crate::port::cells_set(raw, at, (crate::port::cells_at(raw, at) + pn_pred(t, 0, 0, 0)) % 256);
+                } else {
+                    crate::port::cells_set(raw, at, (crate::port::cells_at(raw, at) + pn_pred(t, left, 0, 0)) % 256);
+                }
+            } else if i < bpp {
+                crate::port::cells_set(raw, at, (crate::port::cells_at(raw, at) + pn_pred(t, 0, up, 0)) % 256);
+            } else {
+                crate::port::cells_set(raw, at, (crate::port::cells_at(raw, at) + pn_pred(t, left, up, upleft)) % 256);
+            }
+            i += 1;
+        }
+        y += 1;
+    }
+    return 0;
+}
+pub(crate) fn pr_scatter(img: &[u8], passes: &mut crate::port::Cells, from: i32, pass: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // One of §8.1's seven reduced images, put back where Figure
+    // 4.8 says its pixels belong. `from` is where the pass's first
+    // row BEGINS -- after its filter byte -- because the caller is
+    // the one walking the stream and it already knows.
+    let depth: i32 = pr_depth(img);
+    let chans: i32 = pr_channels(pr_colour(img));
+    let stride: i32 = pr_rowbytes(img);
+    let pw: i32 = pr_pass_width(img, pass);
+    let ph: i32 = pr_pass_height(img, pass);
+    let rb: i32 = pr_pass_rowbytes(img, pass);
+    let x0: i32 = pr_pass_x0(pass);
+    let y0: i32 = pr_pass_y0(pass);
+    let dx: i32 = pr_pass_dx(pass);
+    let dy: i32 = pr_pass_dy(pass);
+    let mut j: i32 = 0;
+    while j < ph {
+        let mut i: i32 = 0;
+        while i < pw {
+            let mut ch: i32 = 0;
+            while ch < chans {
+                pr_put_sample(out, 0, stride, depth, chans, x0 + (i * dx), y0 + (j * dy), ch, pr_sample_at(passes, from, rb + 1, depth, chans, i, j, ch));
+                ch += 1;
+            }
+            i += 1;
+        }
+        j += 1;
+    }
+    return 0;
+}
+pub(crate) fn pr_read_interlaced(img: &[u8], mut raw: &mut crate::port::Cells, mut scratch: &mut crate::port::Cells) -> i32 {
+    // The passes are unfiltered where they are, scattered into a
+    // picture, and the picture is put back into `raw` -- which is
+    // a copy the caller does not see and the reason `scratch` is
+    // here: the arena the IDAT arrived in is free by now, and
+    // asking the caller for another one would be asking every
+    // caller of every layout for it.
+    let stride: i32 = pr_rowbytes(img);
+    let h: i32 = pr_height(img);
+    let bpp: i32 = pr_bpp(img);
+    let mut at: i32 = 0;
+    let mut pass: i32 = 0;
+    while pass < pr_passes() {
+        let pw: i32 = pr_pass_width(img, pass);
+        let ph: i32 = pr_pass_height(img, pass);
+        let rb: i32 = pr_pass_rowbytes(img, pass);
+        if (pw * ph) > 0 {
+            if (at + ((rb + 1) * ph)) > crate::port::cells_len(raw) {
+                crate::port::cells_drop(raw, 0);
+                return pr_bad_data();
+            }
+            pr_unfilter(raw, at, rb, ph, bpp);
+            at += (rb + 1) * ph;
+        }
+        pass += 1;
+    }
+    if at != crate::port::cells_len(raw) {
+        crate::port::cells_drop(raw, 0);
+        return pr_bad_data();
+    }
+    crate::port::cells_drop(scratch, 0);
+    let mut i: i32 = 0;
+    while i < (stride * h) {
+        crate::port::cells_push(scratch, 0);
+        i += 1;
+    }
+    // And walked a second time to scatter, now that there is
+    // somewhere to scatter into.
+    at = 0;
+    pass = 0;
+    while pass < pr_passes() {
+        let pw: i32 = pr_pass_width(img, pass);
+        let ph: i32 = pr_pass_height(img, pass);
+        let rb: i32 = pr_pass_rowbytes(img, pass);
+        if (pw * ph) > 0 {
+            pr_scatter(img, raw, at + 1, pass, scratch);
+            at += (rb + 1) * ph;
+        }
+        pass += 1;
+    }
+    crate::port::cells_drop(raw, 0);
+    let n: i32 = crate::port::cells_len(scratch);
+    let mut k: i32 = 0;
+    while k < n {
+        crate::port::cells_push(raw, crate::port::cells_at(scratch, k));
+        k += 1;
+    }
+    return pr_ok();
+}
+pub fn pr_read(img: &[u8], mut raw: &mut crate::port::Cells, mut z: &mut crate::port::Cells, mut st: &mut crate::port::Cells, mut a: &mut crate::port::Cells, mut b: &mut crate::port::Cells, mut c: &mut crate::port::Cells, mut d: &mut crate::port::Cells, mut e: &mut crate::port::Cells) -> i32 {
+    // The picture, as §7.2's scanlines with the filtering undone.
+    // 
+    // THE FILTER BYTES ARE REMOVED. Each row arrives with one in
+    // front of it and what comes out is the rows end to end, so
+    // that a caller can address a byte by row and offset without
+    // knowing that filtering ever happened.
+    // 
+    // AND THE RECONSTRUCTION IS `nome.png`'s PREDICTOR. Table 11
+    // gives the filter and the reconstruction as one function
+    // applied two ways -- `exactly the same PaethPredictor function
+    // is used by both encoder and decoder` -- so the one that runs
+    // backwards here is the one that runs forwards there.
+    crate::port::cells_drop(raw, 0);
+    let bad: i32 = pr_status(img);
+    if bad != pr_ok() {
+        return bad;
+    }
+    pr_idat(img, z);
+    if iz_zlib(z, raw, st, a, b, c, d, e) != 0 {
+        crate::port::cells_drop(raw, 0);
+        return pr_bad_data();
+    }
+    // AN INTERLACED FILE IS SEVEN FILES. Each pass has its own
+    // width, its own row bytes and its own filtering, and the
+    // picture is what you get when their pixels are put back where
+    // they came from. The inflated stream holds them end to end and
+    // nothing in it says where one stops -- the sizes are computed
+    // from the image's, which is why they are computed the same way
+    // twice here: once to walk the stream and once to unfilter it.
+    if pr_interlace(img) == 1 {
+        return pr_read_interlaced(img, raw, z);
+    }
+    let w: i32 = pr_rowbytes(img);
+    let h: i32 = pr_height(img);
+    let bpp: i32 = pr_bpp(img);
+    let stride: i32 = w + 1;
+    if crate::port::cells_len(raw) != (stride * h) {
+        crate::port::cells_drop(raw, 0);
+        return pr_bad_data();
+    }
+    pr_unfilter(raw, 0, w, h, bpp);
+    // And the filter bytes squeezed out, which moves every row
+    // back by one more than the row before it.
+    let mut k: i32 = 0;
+    while k < (w * h) {
+        let from: i32 = (((k / w) * stride) + 1) + (k % w);
+        crate::port::cells_set(raw, k, crate::port::cells_at(raw, from));
+        k += 1;
+    }
+    // `cells-drop` truncates TO a length, so this is the
+    // picture's size and not the padding's.
+    crate::port::cells_drop(raw, w * h);
+    return pr_ok();
+}
+pub fn pr_raw_sample(img: &[u8], raw: &mut crate::port::Cells, x: i32, y: i32, ch: i32) -> i32 {
+    // One sample as the file holds it -- unscaled, and for a
+    // palette image an INDEX rather than a colour.
+    if x >= pr_width(img) {
+        return 0;
+    }
+    if y >= pr_height(img) {
+        return 0;
+    }
+    return pr_sample_at(raw, 0, pr_rowbytes(img), pr_depth(img), pr_channels(pr_colour(img)), x, y, ch);
 }
 pub fn pr_palette(img: &[u8], index: i32, ch: i32) -> i32 {
     // §11.2.2: `a series of three-byte entries`, red, green, blue.
@@ -762,6 +1059,35 @@ pub fn pr_opaque_type(img: &[u8]) -> i32 {
         return 1;
     }
     return 0;
+}
+pub fn pr_colour_channels(img: &[u8]) -> i32 {
+    // How many samples a pixel has once the alpha is out of it --
+    // which is what a PDF image's colour space has to agree with.
+    // An INDEX is one sample whatever the palette holds, and a
+    // greyscale-with-alpha pixel is one sample and not two.
+    let colour: i32 = pr_colour(img);
+    if colour == 4 {
+        return 1;
+    }
+    if colour == 6 {
+        return 3;
+    }
+    return pr_channels(colour);
+}
+pub fn pr_passable(img: &[u8]) -> i32 {
+    // Whether the IDAT can go into a PDF AS IT STANDS -- which is
+    // what `/Predictor 15` buys and is not the same question as
+    // whether the colour samples are interleaved with an alpha.
+    // 
+    // AN INTERLACED FILE CANNOT, whatever its colour type: its
+    // stream is seven reduced images end to end and `/Predictor
+    // 15` describes ONE picture of a stated width. The bytes would
+    // decode, and what came out would be seven pictures' worth of
+    // rows read as one.
+    if pr_interlace(img) != 0 {
+        return 0;
+    }
+    return pr_opaque_type(img);
 }
 pub fn pr_alpha_depth(img: &[u8]) -> i32 {
     // How many bits an alpha sample takes when it is lifted out.

@@ -341,7 +341,13 @@ public static class Pngread {
         if (PrLegal(PrColour(img), PrDepth(img)) == 0) {
             return PrUnsupported();
         }
-        if (PrInterlace(img) != 0) {
+        // §8.1: `two interlace methods are defined in this
+        // International Standard, methods 0 and 1. Other values of
+        // interlace method are reserved`.
+        if (PrInterlace(img) > 1) {
+            return PrUnsupported();
+        }
+        if (PrInterlace(img) < 0) {
             return PrUnsupported();
         }
         if (PrFind(img, PrTagIdat()) < 0) {
@@ -423,6 +429,127 @@ public static class Pngread {
         }
         return 0;
     }
+    public static int PrPasses() {
+        // §8.1: `interlace method 1, known as Adam7, defines seven
+        // distinct passes over the image`.
+        return 7;
+    }
+    public static int PrPassX0(int pass) {
+        // Figure 4.8's pattern, read as four numbers a pass: where the
+        // first pixel of the pass is and how far apart its pixels are.
+        // The table is written out rather than computed, because the
+        // arithmetic that would produce it is a shorter way of being
+        // wrong.
+        if (pass == 0) {
+            return 0;
+        }
+        if (pass == 1) {
+            return 4;
+        }
+        if (pass == 2) {
+            return 0;
+        }
+        if (pass == 3) {
+            return 2;
+        }
+        if (pass == 4) {
+            return 0;
+        }
+        if (pass == 5) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int PrPassY0(int pass) {
+        if (pass == 0) {
+            return 0;
+        }
+        if (pass == 1) {
+            return 0;
+        }
+        if (pass == 2) {
+            return 4;
+        }
+        if (pass == 3) {
+            return 0;
+        }
+        if (pass == 4) {
+            return 2;
+        }
+        if (pass == 5) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int PrPassDx(int pass) {
+        if (pass == 0) {
+            return 8;
+        }
+        if (pass == 1) {
+            return 8;
+        }
+        if (pass == 2) {
+            return 4;
+        }
+        if (pass == 3) {
+            return 4;
+        }
+        if (pass == 4) {
+            return 2;
+        }
+        if (pass == 5) {
+            return 2;
+        }
+        return 1;
+    }
+    public static int PrPassDy(int pass) {
+        if (pass == 0) {
+            return 8;
+        }
+        if (pass == 1) {
+            return 8;
+        }
+        if (pass == 2) {
+            return 8;
+        }
+        if (pass == 3) {
+            return 4;
+        }
+        if (pass == 4) {
+            return 4;
+        }
+        if (pass == 5) {
+            return 2;
+        }
+        return 2;
+    }
+    public static int PrPassWidth(byte[] img, int pass) {
+        // How many pixels of a row this pass carries. A picture
+        // narrower than the pattern leaves passes with NONE -- and §8.1
+        // says `no filter type bytes are present in an empty pass`, so
+        // a pass with no columns takes no bytes at all rather than a
+        // filter byte and an empty row.
+        int w = PrWidth(img);
+        int x0 = PrPassX0(pass);
+        int dx = PrPassDx(pass);
+        if (w <= x0) {
+            return 0;
+        }
+        return ((w - x0) + (dx - 1)) / dx;
+    }
+    public static int PrPassHeight(byte[] img, int pass) {
+        int h = PrHeight(img);
+        int y0 = PrPassY0(pass);
+        int dy = PrPassDy(pass);
+        if (h <= y0) {
+            return 0;
+        }
+        return ((h - y0) + (dy - 1)) / dy;
+    }
+    public static int PrPassRowbytes(byte[] img, int pass) {
+        int bits = PrPassWidth(img, pass) * (PrChannels(PrColour(img)) * PrDepth(img));
+        return (bits + 7) / 8;
+    }
     internal static int PrAt(nome.Port.Cells raw, int i) {
         // §9.2: `the bytes to the left of the first pixel in a
         // scanline shall be treated as being zero`, and so shall the
@@ -434,72 +561,6 @@ public static class Pngread {
             return 0;
         }
         return nome.Port.CellsAt(raw, i);
-    }
-    public static int PrRead(byte[] img, nome.Port.Cells raw, nome.Port.Cells z, nome.Port.Cells st, nome.Port.Cells a, nome.Port.Cells b, nome.Port.Cells c, nome.Port.Cells d, nome.Port.Cells e) {
-        // The picture, as §7.2's scanlines with the filtering undone.
-        // 
-        // THE FILTER BYTES ARE REMOVED. Each row arrives with one in
-        // front of it and what comes out is the rows end to end, so
-        // that a caller can address a byte by row and offset without
-        // knowing that filtering ever happened.
-        // 
-        // AND THE RECONSTRUCTION IS `nome.png`'s PREDICTOR. Table 11
-        // gives the filter and the reconstruction as one function
-        // applied two ways -- `exactly the same PaethPredictor function
-        // is used by both encoder and decoder` -- so the one that runs
-        // backwards here is the one that runs forwards there.
-        nome.Port.CellsDrop(raw, 0);
-        int bad = PrStatus(img);
-        if (bad != PrOk()) {
-            return bad;
-        }
-        PrIdat(img, z);
-        if (Inflate.IzZlib(z, raw, st, a, b, c, d, e) != 0) {
-            nome.Port.CellsDrop(raw, 0);
-            return PrBadData();
-        }
-        int w = PrRowbytes(img);
-        int h = PrHeight(img);
-        int bpp = PrBpp(img);
-        int stride = w + 1;
-        if (nome.Port.CellsLen(raw) != (stride * h)) {
-            nome.Port.CellsDrop(raw, 0);
-            return PrBadData();
-        }
-        // Unfiltered in place, which is possible because every byte
-        // a reconstruction reads has already been reconstructed: the
-        // one to its left and the one above.
-        int y = 0;
-        while (y < h) {
-            int row = y * stride;
-            int t = nome.Port.CellsAt(raw, row);
-            int i = 0;
-            while (i < w) {
-                int at = (row + 1) + i;
-                int left = PrAt(raw, at - bpp);
-                int up = PrAt(raw, at - stride);
-                int upleft = PrAt(raw, (at - stride) - bpp);
-                if (i < bpp) {
-                    nome.Port.CellsSet(raw, at, (nome.Port.CellsAt(raw, at) + Png.PnPred(t, 0, up, 0)) % 256);
-                } else {
-                    nome.Port.CellsSet(raw, at, (nome.Port.CellsAt(raw, at) + Png.PnPred(t, left, up, upleft)) % 256);
-                }
-                i += 1;
-            }
-            y += 1;
-        }
-        // And the filter bytes squeezed out, which moves every row
-        // back by one more than the row before it.
-        int k = 0;
-        while (k < (w * h)) {
-            int from = (((k / w) * stride) + 1) + (k % w);
-            nome.Port.CellsSet(raw, k, nome.Port.CellsAt(raw, from));
-            k += 1;
-        }
-        // `cells-drop` truncates TO a length, so this is the
-        // picture's size and not the padding's.
-        nome.Port.CellsDrop(raw, w * h);
-        return PrOk();
     }
     public static int PrMax(int depth) {
         // The largest sample a depth can hold, which is what a sample
@@ -526,36 +587,31 @@ public static class Pngread {
         }
         return Lu.RoundDiv(v * 255, top);
     }
-    public static int PrRawSample(byte[] img, nome.Port.Cells raw, int x, int y, int ch) {
-        // One sample as the file holds it -- unscaled, and for a
-        // palette image an INDEX rather than a colour.
+    public static int PrSampleAt(nome.Port.Cells raw, int from, int stride, int depth, int chans, int x, int y, int ch) {
+        // One sample out of a buffer of scanlines, given the shape of
+        // the buffer rather than the shape of the file -- which is the
+        // same question asked of the image and of each of an interlaced
+        // file's seven reduced images, and is therefore one function
+        // rather than two that would drift apart.
         // 
         // §7.2: `the leftmost pixel is in the high-order bits`, which
         // is the opposite of how a byte is usually taken apart and is
         // the reason a one-bit image read the other way comes out
         // mirrored within every eight pixels.
-        int depth = PrDepth(img);
-        int chans = PrChannels(PrColour(img));
-        int stride = PrRowbytes(img);
+        // 
+        // `byte` cannot be a local in Go and `at` is taken by a sibling
+        // scope in this file, so the offset is `spot`.
+        int bit = ((x * chans) + ch) * depth;
+        int spot = from + ((y * stride) + (bit / 8));
         if (x < 0) {
-            return 0;
-        }
-        if (x >= PrWidth(img)) {
             return 0;
         }
         if (y < 0) {
             return 0;
         }
-        if (y >= PrHeight(img)) {
-            return 0;
-        }
         if (ch >= chans) {
             return 0;
         }
-        // `byte` cannot be a local in Go and `at` is taken by a
-        // sibling scope in this file, so the offset is `spot`.
-        int bit = ((x * chans) + ch) * depth;
-        int spot = (y * stride) + (bit / 8);
         if (spot >= nome.Port.CellsLen(raw)) {
             return 0;
         }
@@ -577,6 +633,247 @@ public static class Pngread {
             i += 1;
         }
         return v & PrMax(depth);
+    }
+    public static int PrPutSample(nome.Port.Cells raw, int from, int stride, int depth, int chans, int x, int y, int ch, int v) {
+        // The same sample, written. THE OTHER BITS OF THE BYTE BELONG
+        // TO OTHER PIXELS: at a depth below eight this reads what is
+        // there, clears the field and puts the value in it, because a
+        // byte holds up to eight pixels and seven of them are somebody
+        // else's.
+        int bit = ((x * chans) + ch) * depth;
+        int spot = from + ((y * stride) + (bit / 8));
+        if (x < 0) {
+            return 0;
+        }
+        if (y < 0) {
+            return 0;
+        }
+        if (ch >= chans) {
+            return 0;
+        }
+        if (spot >= nome.Port.CellsLen(raw)) {
+            return 0;
+        }
+        if (depth == 16) {
+            if ((spot + 1) >= nome.Port.CellsLen(raw)) {
+                return 0;
+            }
+            nome.Port.CellsSet(raw, spot, v / 256);
+            nome.Port.CellsSet(raw, spot + 1, v % 256);
+            return 0;
+        }
+        if (depth == 8) {
+            nome.Port.CellsSet(raw, spot, v);
+            return 0;
+        }
+        int within = bit % 8;
+        int shift = (8 - depth) - within;
+        int top = PrMax(depth);
+        int step = 1;
+        int i = 0;
+        while (i < shift) {
+            step *= 2;
+            i += 1;
+        }
+        int was = nome.Port.CellsAt(raw, spot);
+        int kept = was - (((was / step) & top) * step);
+        nome.Port.CellsSet(raw, spot, kept + ((v & top) * step));
+        return 0;
+    }
+    internal static int PrUnfilter(nome.Port.Cells raw, int from, int w, int h, int bpp) {
+        // Undo the filtering of `h` rows of `w` bytes each, starting at
+        // `from`, where every row is a filter byte and then its bytes.
+        // 
+        // IN PLACE, which is possible because every byte a
+        // reconstruction reads has already been reconstructed: the one
+        // to its left and the one above.
+        // 
+        // AND THE ROW ABOVE IS THE ROW ABOVE IN THIS BLOCK. An
+        // interlaced file's passes are seven separate images that
+        // happen to be next to each other, so the first row of a pass
+        // has no row above it even though there are bytes there.
+        int stride = w + 1;
+        int y = 0;
+        while (y < h) {
+            int row = from + (y * stride);
+            int t = nome.Port.CellsAt(raw, row);
+            int i = 0;
+            while (i < w) {
+                int at = (row + 1) + i;
+                int left = PrAt(raw, at - bpp);
+                int up = PrAt(raw, at - stride);
+                int upleft = PrAt(raw, (at - stride) - bpp);
+                if (y == 0) {
+                    if (i < bpp) {
+                        nome.Port.CellsSet(raw, at, (nome.Port.CellsAt(raw, at) + Png.PnPred(t, 0, 0, 0)) % 256);
+                    } else {
+                        nome.Port.CellsSet(raw, at, (nome.Port.CellsAt(raw, at) + Png.PnPred(t, left, 0, 0)) % 256);
+                    }
+                } else if (i < bpp) {
+                    nome.Port.CellsSet(raw, at, (nome.Port.CellsAt(raw, at) + Png.PnPred(t, 0, up, 0)) % 256);
+                } else {
+                    nome.Port.CellsSet(raw, at, (nome.Port.CellsAt(raw, at) + Png.PnPred(t, left, up, upleft)) % 256);
+                }
+                i += 1;
+            }
+            y += 1;
+        }
+        return 0;
+    }
+    internal static int PrScatter(byte[] img, nome.Port.Cells passes, int from, int pass, nome.Port.Cells @out) {
+        // One of §8.1's seven reduced images, put back where Figure
+        // 4.8 says its pixels belong. `from` is where the pass's first
+        // row BEGINS -- after its filter byte -- because the caller is
+        // the one walking the stream and it already knows.
+        int depth = PrDepth(img);
+        int chans = PrChannels(PrColour(img));
+        int stride = PrRowbytes(img);
+        int pw = PrPassWidth(img, pass);
+        int ph = PrPassHeight(img, pass);
+        int rb = PrPassRowbytes(img, pass);
+        int x0 = PrPassX0(pass);
+        int y0 = PrPassY0(pass);
+        int dx = PrPassDx(pass);
+        int dy = PrPassDy(pass);
+        int j = 0;
+        while (j < ph) {
+            int i = 0;
+            while (i < pw) {
+                int ch = 0;
+                while (ch < chans) {
+                    PrPutSample(@out, 0, stride, depth, chans, x0 + (i * dx), y0 + (j * dy), ch, PrSampleAt(passes, from, rb + 1, depth, chans, i, j, ch));
+                    ch += 1;
+                }
+                i += 1;
+            }
+            j += 1;
+        }
+        return 0;
+    }
+    internal static int PrReadInterlaced(byte[] img, nome.Port.Cells raw, nome.Port.Cells scratch) {
+        // The passes are unfiltered where they are, scattered into a
+        // picture, and the picture is put back into `raw` -- which is
+        // a copy the caller does not see and the reason `scratch` is
+        // here: the arena the IDAT arrived in is free by now, and
+        // asking the caller for another one would be asking every
+        // caller of every layout for it.
+        int stride = PrRowbytes(img);
+        int h = PrHeight(img);
+        int bpp = PrBpp(img);
+        int at = 0;
+        int pass = 0;
+        while (pass < PrPasses()) {
+            int pw = PrPassWidth(img, pass);
+            int ph = PrPassHeight(img, pass);
+            int rb = PrPassRowbytes(img, pass);
+            if ((pw * ph) > 0) {
+                if ((at + ((rb + 1) * ph)) > nome.Port.CellsLen(raw)) {
+                    nome.Port.CellsDrop(raw, 0);
+                    return PrBadData();
+                }
+                PrUnfilter(raw, at, rb, ph, bpp);
+                at += (rb + 1) * ph;
+            }
+            pass += 1;
+        }
+        if (at != nome.Port.CellsLen(raw)) {
+            nome.Port.CellsDrop(raw, 0);
+            return PrBadData();
+        }
+        nome.Port.CellsDrop(scratch, 0);
+        int i = 0;
+        while (i < (stride * h)) {
+            nome.Port.CellsPush(scratch, 0);
+            i += 1;
+        }
+        // And walked a second time to scatter, now that there is
+        // somewhere to scatter into.
+        at = 0;
+        pass = 0;
+        while (pass < PrPasses()) {
+            int pw = PrPassWidth(img, pass);
+            int ph = PrPassHeight(img, pass);
+            int rb = PrPassRowbytes(img, pass);
+            if ((pw * ph) > 0) {
+                PrScatter(img, raw, at + 1, pass, scratch);
+                at += (rb + 1) * ph;
+            }
+            pass += 1;
+        }
+        nome.Port.CellsDrop(raw, 0);
+        int n = nome.Port.CellsLen(scratch);
+        int k = 0;
+        while (k < n) {
+            nome.Port.CellsPush(raw, nome.Port.CellsAt(scratch, k));
+            k += 1;
+        }
+        return PrOk();
+    }
+    public static int PrRead(byte[] img, nome.Port.Cells raw, nome.Port.Cells z, nome.Port.Cells st, nome.Port.Cells a, nome.Port.Cells b, nome.Port.Cells c, nome.Port.Cells d, nome.Port.Cells e) {
+        // The picture, as §7.2's scanlines with the filtering undone.
+        // 
+        // THE FILTER BYTES ARE REMOVED. Each row arrives with one in
+        // front of it and what comes out is the rows end to end, so
+        // that a caller can address a byte by row and offset without
+        // knowing that filtering ever happened.
+        // 
+        // AND THE RECONSTRUCTION IS `nome.png`'s PREDICTOR. Table 11
+        // gives the filter and the reconstruction as one function
+        // applied two ways -- `exactly the same PaethPredictor function
+        // is used by both encoder and decoder` -- so the one that runs
+        // backwards here is the one that runs forwards there.
+        nome.Port.CellsDrop(raw, 0);
+        int bad = PrStatus(img);
+        if (bad != PrOk()) {
+            return bad;
+        }
+        PrIdat(img, z);
+        if (Inflate.IzZlib(z, raw, st, a, b, c, d, e) != 0) {
+            nome.Port.CellsDrop(raw, 0);
+            return PrBadData();
+        }
+        // AN INTERLACED FILE IS SEVEN FILES. Each pass has its own
+        // width, its own row bytes and its own filtering, and the
+        // picture is what you get when their pixels are put back where
+        // they came from. The inflated stream holds them end to end and
+        // nothing in it says where one stops -- the sizes are computed
+        // from the image's, which is why they are computed the same way
+        // twice here: once to walk the stream and once to unfilter it.
+        if (PrInterlace(img) == 1) {
+            return PrReadInterlaced(img, raw, z);
+        }
+        int w = PrRowbytes(img);
+        int h = PrHeight(img);
+        int bpp = PrBpp(img);
+        int stride = w + 1;
+        if (nome.Port.CellsLen(raw) != (stride * h)) {
+            nome.Port.CellsDrop(raw, 0);
+            return PrBadData();
+        }
+        PrUnfilter(raw, 0, w, h, bpp);
+        // And the filter bytes squeezed out, which moves every row
+        // back by one more than the row before it.
+        int k = 0;
+        while (k < (w * h)) {
+            int from = (((k / w) * stride) + 1) + (k % w);
+            nome.Port.CellsSet(raw, k, nome.Port.CellsAt(raw, from));
+            k += 1;
+        }
+        // `cells-drop` truncates TO a length, so this is the
+        // picture's size and not the padding's.
+        nome.Port.CellsDrop(raw, w * h);
+        return PrOk();
+    }
+    public static int PrRawSample(byte[] img, nome.Port.Cells raw, int x, int y, int ch) {
+        // One sample as the file holds it -- unscaled, and for a
+        // palette image an INDEX rather than a colour.
+        if (x >= PrWidth(img)) {
+            return 0;
+        }
+        if (y >= PrHeight(img)) {
+            return 0;
+        }
+        return PrSampleAt(raw, 0, PrRowbytes(img), PrDepth(img), PrChannels(PrColour(img)), x, y, ch);
     }
     public static int PrPalette(byte[] img, int index, int ch) {
         // §11.2.2: `a series of three-byte entries`, red, green, blue.
@@ -762,6 +1059,35 @@ public static class Pngread {
             return 1;
         }
         return 0;
+    }
+    public static int PrColourChannels(byte[] img) {
+        // How many samples a pixel has once the alpha is out of it --
+        // which is what a PDF image's colour space has to agree with.
+        // An INDEX is one sample whatever the palette holds, and a
+        // greyscale-with-alpha pixel is one sample and not two.
+        int colour = PrColour(img);
+        if (colour == 4) {
+            return 1;
+        }
+        if (colour == 6) {
+            return 3;
+        }
+        return PrChannels(colour);
+    }
+    public static int PrPassable(byte[] img) {
+        // Whether the IDAT can go into a PDF AS IT STANDS -- which is
+        // what `/Predictor 15` buys and is not the same question as
+        // whether the colour samples are interleaved with an alpha.
+        // 
+        // AN INTERLACED FILE CANNOT, whatever its colour type: its
+        // stream is seven reduced images end to end and `/Predictor
+        // 15` describes ONE picture of a stated width. The bytes would
+        // decode, and what came out would be seven pictures' worth of
+        // rows read as one.
+        if (PrInterlace(img) != 0) {
+            return 0;
+        }
+        return PrOpaqueType(img);
     }
     public static int PrAlphaDepth(byte[] img) {
         // How many bits an alpha sample takes when it is lifted out.

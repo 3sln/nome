@@ -376,7 +376,13 @@ func PrStatus(img []byte) int32 {
 	if PrLegal(PrColour(img), PrDepth(img)) == 0 {
 		return PrUnsupported()
 	}
-	if PrInterlace(img) != 0 {
+	// §8.1: `two interlace methods are defined in this
+	// International Standard, methods 0 and 1. Other values of
+	// interlace method are reserved`.
+	if PrInterlace(img) > 1 {
+		return PrUnsupported()
+	}
+	if PrInterlace(img) < 0 {
 		return PrUnsupported()
 	}
 	if PrFind(img, PrTagIdat()) < 0 {
@@ -460,6 +466,135 @@ func PrIdat(img []byte, z *port.Cells) int32 {
 	return 0
 }
 
+func PrPasses() int32 {
+	// §8.1: `interlace method 1, known as Adam7, defines seven
+	// distinct passes over the image`.
+	return 7
+}
+
+func PrPassX0(pass int32) int32 {
+	// Figure 4.8's pattern, read as four numbers a pass: where the
+	// first pixel of the pass is and how far apart its pixels are.
+	// The table is written out rather than computed, because the
+	// arithmetic that would produce it is a shorter way of being
+	// wrong.
+	if pass == 0 {
+		return 0
+	}
+	if pass == 1 {
+		return 4
+	}
+	if pass == 2 {
+		return 0
+	}
+	if pass == 3 {
+		return 2
+	}
+	if pass == 4 {
+		return 0
+	}
+	if pass == 5 {
+		return 1
+	}
+	return 0
+}
+
+func PrPassY0(pass int32) int32 {
+	if pass == 0 {
+		return 0
+	}
+	if pass == 1 {
+		return 0
+	}
+	if pass == 2 {
+		return 4
+	}
+	if pass == 3 {
+		return 0
+	}
+	if pass == 4 {
+		return 2
+	}
+	if pass == 5 {
+		return 0
+	}
+	return 1
+}
+
+func PrPassDx(pass int32) int32 {
+	if pass == 0 {
+		return 8
+	}
+	if pass == 1 {
+		return 8
+	}
+	if pass == 2 {
+		return 4
+	}
+	if pass == 3 {
+		return 4
+	}
+	if pass == 4 {
+		return 2
+	}
+	if pass == 5 {
+		return 2
+	}
+	return 1
+}
+
+func PrPassDy(pass int32) int32 {
+	if pass == 0 {
+		return 8
+	}
+	if pass == 1 {
+		return 8
+	}
+	if pass == 2 {
+		return 8
+	}
+	if pass == 3 {
+		return 4
+	}
+	if pass == 4 {
+		return 4
+	}
+	if pass == 5 {
+		return 2
+	}
+	return 2
+}
+
+func PrPassWidth(img []byte, pass int32) int32 {
+	// How many pixels of a row this pass carries. A picture
+	// narrower than the pattern leaves passes with NONE -- and §8.1
+	// says `no filter type bytes are present in an empty pass`, so
+	// a pass with no columns takes no bytes at all rather than a
+	// filter byte and an empty row.
+	var w int32 = PrWidth(img)
+	var x0 int32 = PrPassX0(pass)
+	var dx int32 = PrPassDx(pass)
+	if w <= x0 {
+		return 0
+	}
+	return ((w - x0) + (dx - 1)) / dx
+}
+
+func PrPassHeight(img []byte, pass int32) int32 {
+	var h int32 = PrHeight(img)
+	var y0 int32 = PrPassY0(pass)
+	var dy int32 = PrPassDy(pass)
+	if h <= y0 {
+		return 0
+	}
+	return ((h - y0) + (dy - 1)) / dy
+}
+
+func PrPassRowbytes(img []byte, pass int32) int32 {
+	var bits int32 = PrPassWidth(img, pass) * (PrChannels(PrColour(img)) * PrDepth(img))
+	return (bits + 7) / 8
+}
+
 func prAt(raw *port.Cells, i int32) int32 {
 	// §9.2: `the bytes to the left of the first pixel in a
 	// scanline shall be treated as being zero`, and so shall the
@@ -471,73 +606,6 @@ func prAt(raw *port.Cells, i int32) int32 {
 		return 0
 	}
 	return port.CellsAt(raw, i)
-}
-
-func PrRead(img []byte, raw *port.Cells, z *port.Cells, st *port.Cells, a *port.Cells, b *port.Cells, c *port.Cells, d *port.Cells, e *port.Cells) int32 {
-	// The picture, as §7.2's scanlines with the filtering undone.
-	//
-	// THE FILTER BYTES ARE REMOVED. Each row arrives with one in
-	// front of it and what comes out is the rows end to end, so
-	// that a caller can address a byte by row and offset without
-	// knowing that filtering ever happened.
-	//
-	// AND THE RECONSTRUCTION IS `nome.png`'s PREDICTOR. Table 11
-	// gives the filter and the reconstruction as one function
-	// applied two ways -- `exactly the same PaethPredictor function
-	// is used by both encoder and decoder` -- so the one that runs
-	// backwards here is the one that runs forwards there.
-	port.CellsDrop(raw, 0)
-	var bad int32 = PrStatus(img)
-	if bad != PrOk() {
-		return bad
-	}
-	PrIdat(img, z)
-	if inflate.IzZlib(z, raw, st, a, b, c, d, e) != 0 {
-		port.CellsDrop(raw, 0)
-		return PrBadData()
-	}
-	var w int32 = PrRowbytes(img)
-	var h int32 = PrHeight(img)
-	var bpp int32 = PrBpp(img)
-	var stride int32 = w + 1
-	if port.CellsLen(raw) != (stride * h) {
-		port.CellsDrop(raw, 0)
-		return PrBadData()
-	}
-	// Unfiltered in place, which is possible because every byte
-	// a reconstruction reads has already been reconstructed: the
-	// one to its left and the one above.
-	var y int32 = 0
-	for y < h {
-		var row int32 = y * stride
-		var t int32 = port.CellsAt(raw, row)
-		var i int32 = 0
-		for i < w {
-			var at int32 = (row + 1) + i
-			var left int32 = prAt(raw, at-bpp)
-			var up int32 = prAt(raw, at-stride)
-			var upleft int32 = prAt(raw, (at-stride)-bpp)
-			if i < bpp {
-				port.CellsSet(raw, at, (port.CellsAt(raw, at)+png.PnPred(t, 0, up, 0))%256)
-			} else {
-				port.CellsSet(raw, at, (port.CellsAt(raw, at)+png.PnPred(t, left, up, upleft))%256)
-			}
-			i += 1
-		}
-		y += 1
-	}
-	// And the filter bytes squeezed out, which moves every row
-	// back by one more than the row before it.
-	var k int32 = 0
-	for k < (w * h) {
-		var from int32 = (((k / w) * stride) + 1) + (k % w)
-		port.CellsSet(raw, k, port.CellsAt(raw, from))
-		k += 1
-	}
-	// `cells-drop` truncates TO a length, so this is the
-	// picture's size and not the padding's.
-	port.CellsDrop(raw, w*h)
-	return PrOk()
 }
 
 func PrMax(depth int32) int32 {
@@ -567,36 +635,31 @@ func PrScale(v int32, depth int32) int32 {
 	return lu.RoundDiv(v*255, top)
 }
 
-func PrRawSample(img []byte, raw *port.Cells, x int32, y int32, ch int32) int32 {
-	// One sample as the file holds it -- unscaled, and for a
-	// palette image an INDEX rather than a colour.
+func PrSampleAt(raw *port.Cells, from int32, stride int32, depth int32, chans int32, x int32, y int32, ch int32) int32 {
+	// One sample out of a buffer of scanlines, given the shape of
+	// the buffer rather than the shape of the file -- which is the
+	// same question asked of the image and of each of an interlaced
+	// file's seven reduced images, and is therefore one function
+	// rather than two that would drift apart.
 	//
 	// §7.2: `the leftmost pixel is in the high-order bits`, which
 	// is the opposite of how a byte is usually taken apart and is
 	// the reason a one-bit image read the other way comes out
 	// mirrored within every eight pixels.
-	var depth int32 = PrDepth(img)
-	var chans int32 = PrChannels(PrColour(img))
-	var stride int32 = PrRowbytes(img)
+	//
+	// `byte` cannot be a local in Go and `at` is taken by a sibling
+	// scope in this file, so the offset is `spot`.
+	var bit int32 = ((x * chans) + ch) * depth
+	var spot int32 = from + ((y * stride) + (bit / 8))
 	if x < 0 {
-		return 0
-	}
-	if x >= PrWidth(img) {
 		return 0
 	}
 	if y < 0 {
 		return 0
 	}
-	if y >= PrHeight(img) {
-		return 0
-	}
 	if ch >= chans {
 		return 0
 	}
-	// `byte` cannot be a local in Go and `at` is taken by a
-	// sibling scope in this file, so the offset is `spot`.
-	var bit int32 = ((x * chans) + ch) * depth
-	var spot int32 = (y * stride) + (bit / 8)
 	if spot >= port.CellsLen(raw) {
 		return 0
 	}
@@ -618,6 +681,253 @@ func PrRawSample(img []byte, raw *port.Cells, x int32, y int32, ch int32) int32 
 		i += 1
 	}
 	return v & PrMax(depth)
+}
+
+func PrPutSample(raw *port.Cells, from int32, stride int32, depth int32, chans int32, x int32, y int32, ch int32, v int32) int32 {
+	// The same sample, written. THE OTHER BITS OF THE BYTE BELONG
+	// TO OTHER PIXELS: at a depth below eight this reads what is
+	// there, clears the field and puts the value in it, because a
+	// byte holds up to eight pixels and seven of them are somebody
+	// else's.
+	var bit int32 = ((x * chans) + ch) * depth
+	var spot int32 = from + ((y * stride) + (bit / 8))
+	if x < 0 {
+		return 0
+	}
+	if y < 0 {
+		return 0
+	}
+	if ch >= chans {
+		return 0
+	}
+	if spot >= port.CellsLen(raw) {
+		return 0
+	}
+	if depth == 16 {
+		if (spot + 1) >= port.CellsLen(raw) {
+			return 0
+		}
+		port.CellsSet(raw, spot, v/256)
+		port.CellsSet(raw, spot+1, v%256)
+		return 0
+	}
+	if depth == 8 {
+		port.CellsSet(raw, spot, v)
+		return 0
+	}
+	var within int32 = bit % 8
+	var shift int32 = (8 - depth) - within
+	var top int32 = PrMax(depth)
+	var step int32 = 1
+	var i int32 = 0
+	for i < shift {
+		step *= 2
+		i += 1
+	}
+	var was int32 = port.CellsAt(raw, spot)
+	var kept int32 = was - (((was / step) & top) * step)
+	port.CellsSet(raw, spot, kept+((v&top)*step))
+	return 0
+}
+
+func prUnfilter(raw *port.Cells, from int32, w int32, h int32, bpp int32) int32 {
+	// Undo the filtering of `h` rows of `w` bytes each, starting at
+	// `from`, where every row is a filter byte and then its bytes.
+	//
+	// IN PLACE, which is possible because every byte a
+	// reconstruction reads has already been reconstructed: the one
+	// to its left and the one above.
+	//
+	// AND THE ROW ABOVE IS THE ROW ABOVE IN THIS BLOCK. An
+	// interlaced file's passes are seven separate images that
+	// happen to be next to each other, so the first row of a pass
+	// has no row above it even though there are bytes there.
+	var stride int32 = w + 1
+	var y int32 = 0
+	for y < h {
+		var row int32 = from + (y * stride)
+		var t int32 = port.CellsAt(raw, row)
+		var i int32 = 0
+		for i < w {
+			var at int32 = (row + 1) + i
+			var left int32 = prAt(raw, at-bpp)
+			var up int32 = prAt(raw, at-stride)
+			var upleft int32 = prAt(raw, (at-stride)-bpp)
+			if y == 0 {
+				if i < bpp {
+					port.CellsSet(raw, at, (port.CellsAt(raw, at)+png.PnPred(t, 0, 0, 0))%256)
+				} else {
+					port.CellsSet(raw, at, (port.CellsAt(raw, at)+png.PnPred(t, left, 0, 0))%256)
+				}
+			} else if i < bpp {
+				port.CellsSet(raw, at, (port.CellsAt(raw, at)+png.PnPred(t, 0, up, 0))%256)
+			} else {
+				port.CellsSet(raw, at, (port.CellsAt(raw, at)+png.PnPred(t, left, up, upleft))%256)
+			}
+			i += 1
+		}
+		y += 1
+	}
+	return 0
+}
+
+func prScatter(img []byte, passes *port.Cells, from int32, pass int32, out *port.Cells) int32 {
+	// One of §8.1's seven reduced images, put back where Figure
+	// 4.8 says its pixels belong. `from` is where the pass's first
+	// row BEGINS -- after its filter byte -- because the caller is
+	// the one walking the stream and it already knows.
+	var depth int32 = PrDepth(img)
+	var chans int32 = PrChannels(PrColour(img))
+	var stride int32 = PrRowbytes(img)
+	var pw int32 = PrPassWidth(img, pass)
+	var ph int32 = PrPassHeight(img, pass)
+	var rb int32 = PrPassRowbytes(img, pass)
+	var x0 int32 = PrPassX0(pass)
+	var y0 int32 = PrPassY0(pass)
+	var dx int32 = PrPassDx(pass)
+	var dy int32 = PrPassDy(pass)
+	var j int32 = 0
+	for j < ph {
+		var i int32 = 0
+		for i < pw {
+			var ch int32 = 0
+			for ch < chans {
+				PrPutSample(out, 0, stride, depth, chans, x0+(i*dx), y0+(j*dy), ch, PrSampleAt(passes, from, rb+1, depth, chans, i, j, ch))
+				ch += 1
+			}
+			i += 1
+		}
+		j += 1
+	}
+	return 0
+}
+
+func prReadInterlaced(img []byte, raw *port.Cells, scratch *port.Cells) int32 {
+	// The passes are unfiltered where they are, scattered into a
+	// picture, and the picture is put back into `raw` -- which is
+	// a copy the caller does not see and the reason `scratch` is
+	// here: the arena the IDAT arrived in is free by now, and
+	// asking the caller for another one would be asking every
+	// caller of every layout for it.
+	var stride int32 = PrRowbytes(img)
+	var h int32 = PrHeight(img)
+	var bpp int32 = PrBpp(img)
+	var at int32 = 0
+	var pass int32 = 0
+	for pass < PrPasses() {
+		var pw int32 = PrPassWidth(img, pass)
+		var ph int32 = PrPassHeight(img, pass)
+		var rb int32 = PrPassRowbytes(img, pass)
+		if (pw * ph) > 0 {
+			if (at + ((rb + 1) * ph)) > port.CellsLen(raw) {
+				port.CellsDrop(raw, 0)
+				return PrBadData()
+			}
+			prUnfilter(raw, at, rb, ph, bpp)
+			at += (rb + 1) * ph
+		}
+		pass += 1
+	}
+	if at != port.CellsLen(raw) {
+		port.CellsDrop(raw, 0)
+		return PrBadData()
+	}
+	port.CellsDrop(scratch, 0)
+	var i int32 = 0
+	for i < (stride * h) {
+		port.CellsPush(scratch, 0)
+		i += 1
+	}
+	// And walked a second time to scatter, now that there is
+	// somewhere to scatter into.
+	at = 0
+	pass = 0
+	for pass < PrPasses() {
+		var pw int32 = PrPassWidth(img, pass)
+		var ph int32 = PrPassHeight(img, pass)
+		var rb int32 = PrPassRowbytes(img, pass)
+		if (pw * ph) > 0 {
+			prScatter(img, raw, at+1, pass, scratch)
+			at += (rb + 1) * ph
+		}
+		pass += 1
+	}
+	port.CellsDrop(raw, 0)
+	var n int32 = port.CellsLen(scratch)
+	var k int32 = 0
+	for k < n {
+		port.CellsPush(raw, port.CellsAt(scratch, k))
+		k += 1
+	}
+	return PrOk()
+}
+
+func PrRead(img []byte, raw *port.Cells, z *port.Cells, st *port.Cells, a *port.Cells, b *port.Cells, c *port.Cells, d *port.Cells, e *port.Cells) int32 {
+	// The picture, as §7.2's scanlines with the filtering undone.
+	//
+	// THE FILTER BYTES ARE REMOVED. Each row arrives with one in
+	// front of it and what comes out is the rows end to end, so
+	// that a caller can address a byte by row and offset without
+	// knowing that filtering ever happened.
+	//
+	// AND THE RECONSTRUCTION IS `nome.png`'s PREDICTOR. Table 11
+	// gives the filter and the reconstruction as one function
+	// applied two ways -- `exactly the same PaethPredictor function
+	// is used by both encoder and decoder` -- so the one that runs
+	// backwards here is the one that runs forwards there.
+	port.CellsDrop(raw, 0)
+	var bad int32 = PrStatus(img)
+	if bad != PrOk() {
+		return bad
+	}
+	PrIdat(img, z)
+	if inflate.IzZlib(z, raw, st, a, b, c, d, e) != 0 {
+		port.CellsDrop(raw, 0)
+		return PrBadData()
+	}
+	// AN INTERLACED FILE IS SEVEN FILES. Each pass has its own
+	// width, its own row bytes and its own filtering, and the
+	// picture is what you get when their pixels are put back where
+	// they came from. The inflated stream holds them end to end and
+	// nothing in it says where one stops -- the sizes are computed
+	// from the image's, which is why they are computed the same way
+	// twice here: once to walk the stream and once to unfilter it.
+	if PrInterlace(img) == 1 {
+		return prReadInterlaced(img, raw, z)
+	}
+	var w int32 = PrRowbytes(img)
+	var h int32 = PrHeight(img)
+	var bpp int32 = PrBpp(img)
+	var stride int32 = w + 1
+	if port.CellsLen(raw) != (stride * h) {
+		port.CellsDrop(raw, 0)
+		return PrBadData()
+	}
+	prUnfilter(raw, 0, w, h, bpp)
+	// And the filter bytes squeezed out, which moves every row
+	// back by one more than the row before it.
+	var k int32 = 0
+	for k < (w * h) {
+		var from int32 = (((k / w) * stride) + 1) + (k % w)
+		port.CellsSet(raw, k, port.CellsAt(raw, from))
+		k += 1
+	}
+	// `cells-drop` truncates TO a length, so this is the
+	// picture's size and not the padding's.
+	port.CellsDrop(raw, w*h)
+	return PrOk()
+}
+
+func PrRawSample(img []byte, raw *port.Cells, x int32, y int32, ch int32) int32 {
+	// One sample as the file holds it -- unscaled, and for a
+	// palette image an INDEX rather than a colour.
+	if x >= PrWidth(img) {
+		return 0
+	}
+	if y >= PrHeight(img) {
+		return 0
+	}
+	return PrSampleAt(raw, 0, PrRowbytes(img), PrDepth(img), PrChannels(PrColour(img)), x, y, ch)
 }
 
 func PrPalette(img []byte, index int32, ch int32) int32 {
@@ -811,6 +1121,37 @@ func PrOpaqueType(img []byte) int32 {
 		return 1
 	}
 	return 0
+}
+
+func PrColourChannels(img []byte) int32 {
+	// How many samples a pixel has once the alpha is out of it --
+	// which is what a PDF image's colour space has to agree with.
+	// An INDEX is one sample whatever the palette holds, and a
+	// greyscale-with-alpha pixel is one sample and not two.
+	var colour int32 = PrColour(img)
+	if colour == 4 {
+		return 1
+	}
+	if colour == 6 {
+		return 3
+	}
+	return PrChannels(colour)
+}
+
+func PrPassable(img []byte) int32 {
+	// Whether the IDAT can go into a PDF AS IT STANDS -- which is
+	// what `/Predictor 15` buys and is not the same question as
+	// whether the colour samples are interleaved with an alpha.
+	//
+	// AN INTERLACED FILE CANNOT, whatever its colour type: its
+	// stream is seven reduced images end to end and `/Predictor
+	// 15` describes ONE picture of a stated width. The bytes would
+	// decode, and what came out would be seven pictures' worth of
+	// rows read as one.
+	if PrInterlace(img) != 0 {
+		return 0
+	}
+	return PrOpaqueType(img)
 }
 
 func PrAlphaDepth(img []byte) int32 {

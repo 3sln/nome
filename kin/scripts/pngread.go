@@ -168,12 +168,6 @@ func main() {
 				pngread.PrInterlace(img)))
 
 		status := r.read(img)
-		if s.interlace != 0 {
-			ok(status == pngread.PrUnsupported(),
-				fmt.Sprintf("%s is interlaced and gave status %d", s.name,
-					status))
-			continue
-		}
 		if status != pngread.PrOk() {
 			note(fmt.Sprintf("%s gave status %d", s.name, status))
 			continue
@@ -329,10 +323,37 @@ func main() {
 				d[at+8+n] ^= 0x01
 				return d
 			}, pngread.PrBadCrc())
-		damage("an interlaced file", func(d []byte) []byte {
-			d[8+8+12] = 1
+		// §8.1: `two interlace methods are defined ... other values
+		// are reserved`. A file that claims a third one is refused,
+		// and a file that claims the SECOND is read -- the corpus has
+		// six of those.
+		damage("a third interlace method", func(d []byte) []byte {
+			d[8+8+12] = 2
 			return fixCrc(d, "IHDR")
 		}, pngread.PrUnsupported())
+		// A STREAM LONGER THAN ITS PASSES NEED, which is the one
+		// disagreement between the picture and the stream that nothing
+		// else can see: the pass sizes are worked out from the image's
+		// and the stream says nothing about them.
+		{
+			long, err := os.ReadFile(filepath.Join(repo, "test",
+				"pngread", "adam7-long.bin"))
+			if err != nil {
+				note(fmt.Sprintf("%v", err))
+			} else {
+				st := r.read(long)
+				ok(st == pngread.PrBadData(),
+					fmt.Sprintf("a stream with nine bytes too many gave"+
+						" status %d", st))
+			}
+		}
+		damage("an interlaced file that is not", func(d []byte) []byte {
+			// The flag set on a file whose data is NOT interlaced:
+			// the passes then do not add up to the stream's length,
+			// which is the only thing that can say so.
+			d[8+8+12] = 1
+			return fixCrc(d, "IHDR")
+		}, pngread.PrBadData())
 		damage("sixteen-bit palette entries", func(d []byte) []byte {
 			d[8+8+9] = 3
 			d[8+8+8] = 16

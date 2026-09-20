@@ -113,10 +113,28 @@ def main():
     # first would make a stripe of the picture disappear.
     write("trns-near.png", src, "-depth", "8", *(ct(2) + bd(8)))
     # And interlaced, which this reader refuses.
-    # AND INTERLACED, which this reader refuses. The colour type is
-    # not forced here, because ImageMagick drops the interlacing when it
-    # is.
+    # AND INTERLACED -- seven reduced images inside one stream. The
+    # colour type is not forced here, because ImageMagick drops the
+    # interlacing when it is.
     write("adam7.png", src, "-interlace", "PNG", "-depth", "8")
+    write("adam7-rgb.png", src, "-interlace", "PNG", "-depth", "8",
+          *ct(2))
+    write("adam7-rgba.png", src, "-interlace", "PNG", "-depth", "8",
+          "-alpha", "set", "-channel", "A", "-evaluate", "multiply",
+          "0.6", "+channel", *ct(6))
+    write("adam7-gray.png", src, "-interlace", "PNG", "-colorspace",
+          "Gray", "-depth", "2")
+    # A PICTURE NARROWER THAN THE PATTERN. Adam7 steps eight pixels at a
+    # time, so a five-pixel row leaves passes with no columns at all and
+    # a three-row picture leaves passes with no rows -- and §8.1 says
+    # `no filter type bytes are present in an empty pass`, which is the
+    # one thing a reader that walked seven passes regardless would get
+    # wrong.
+    write("adam7-odd.png", odd, "-interlace", "PNG", "-depth", "8")
+    run("magick", "-size", "1x1", "xc:red", "-depth", "8", "-interlace",
+        "PNG", "-define", "png:exclude-chunks=" + QUIET,
+        os.path.join(OUT, "adam7-one.png"))
+    made.append("adam7-one.png")
     os.remove(src)
     os.remove(odd)
 
@@ -166,9 +184,12 @@ def main():
     # reconstruction in a smooth image can come out under 256 and leave
     # the modulo doing nothing. Noise does not.
     noise = os.path.join(OUT, "noise.png")
-    run("magick", "-size", "16x12", "xc:", "+noise", "Random",
-        "-depth", "8", "-define", "png:exclude-chunks=" + QUIET,
-        *(ct(2) + bd(8)), noise)
+    # SEEDED, or the corpus is a different corpus every time it is
+    # rebuilt -- `+noise Random` is random, which is the point of it and
+    # the one thing a committed fixture cannot be.
+    run("magick", "-size", "16x12", "xc:", "-seed", "20260919",
+        "+noise", "Random", "-depth", "8", "-define",
+        "png:exclude-chunks=" + QUIET, *(ct(2) + bd(8)), noise)
     made.append("noise.png")
 
     # AND ONE FILTERED THE HARD WAY AT FOUR BITS. A sub-byte image is
@@ -303,6 +324,81 @@ def main():
             lambda x, y, c: (x * 4099 + y * 17 + c * 1021) % 65536)
     raw_png("graya16.raw.png", 8, 6, 16, 4,
             lambda x, y, c: (x * 8191 + y * 31 + c * 513) % 65536)
+
+    # AN INTERLACED PICTURE WHOSE EVERY ROW IS FILTERED AGAINST THE ONE
+    # ABOVE. A pass is its own picture, so its FIRST row has no row
+    # above it even though there are bytes there -- the previous pass's
+    # last row, already reconstructed and sitting right before it. An
+    # encoder picks None for most of these little rows and the mistake
+    # never shows; here every row is Paeth, which reads the row above
+    # or the zeros that stand in for it.
+    def adam7_png(name, w, h, depth, colour, pixels, kind):
+        chans = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}[colour]
+        bpp = max(1, chans * depth // 8)
+        table = [(0, 0, 8, 8), (4, 0, 8, 8), (0, 4, 4, 8), (2, 0, 4, 4),
+                 (0, 2, 2, 4), (1, 0, 2, 2), (0, 1, 1, 2)]
+        stream = b""
+        for x0, y0, dx, dy in table:
+            pw = 0 if w <= x0 else (w - x0 + dx - 1) // dx
+            ph = 0 if h <= y0 else (h - y0 + dy - 1) // dy
+            if pw == 0 or ph == 0:
+                continue
+            rowbytes = (pw * chans * depth + 7) // 8
+            prev = bytes(rowbytes)
+            for j in range(ph):
+                row = bytearray(rowbytes)
+                for i in range(pw):
+                    for c in range(chans):
+                        v = pixels(x0 + i * dx, y0 + j * dy, c)
+                        if depth == 16:
+                            struct.pack_into(">H", row,
+                                             (i * chans + c) * 2, v)
+                        else:
+                            row[i * chans + c] = v
+                out = bytearray()
+                for k in range(rowbytes):
+                    a = row[k - bpp] if k >= bpp else 0
+                    b = prev[k]
+                    c2 = prev[k - bpp] if k >= bpp else 0
+                    out.append((row[k] - paeth(a, b, c2)) % 256)
+                stream += bytes([kind]) + bytes(out)
+                prev = bytes(row)
+        body = zlib.compress(stream, 9)
+        out = bytearray(b"\x89PNG\r\n\x1a\n")
+
+        def chunk(tag, data):
+            out.extend(struct.pack(">I", len(data)))
+            out.extend(tag)
+            out.extend(data)
+            out.extend(struct.pack(">I", zlib.crc32(tag + data)))
+
+        chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, depth, colour, 0, 0, 1))
+        chunk(b"IDAT", body)
+        chunk(b"IEND", b"")
+        open(os.path.join(OUT, name), "wb").write(bytes(out))
+        made.append(name)
+
+    adam7_png("adam7-paeth.png", 16, 12, 8, 2,
+              lambda x, y, c: (x * 37 + y * 53 + c * 91) % 256, 4)
+
+    # AND ONE WHOSE STREAM IS LONGER THAN ITS PASSES NEED. The sizes are
+    # not in the file -- they are worked out from the picture's -- so a
+    # stream that does not add up is the only thing that says the two
+    # disagree.
+    long_one = open(os.path.join(OUT, "adam7-paeth.png"), "rb").read()
+    i, out = 8, bytearray(long_one[:8])
+    while i < len(long_one):
+        n = struct.unpack(">I", long_one[i:i + 4])[0]
+        tag = long_one[i + 4:i + 8]
+        if tag == b"IDAT":
+            body = zlib.compress(
+                zlib.decompress(long_one[i + 8:i + 8 + n]) + bytes(9), 9)
+            out += struct.pack(">I", len(body)) + tag + body
+            out += struct.pack(">I", zlib.crc32(tag + body))
+        else:
+            out += long_one[i:i + 12 + n]
+        i += 12 + n
+    open(os.path.join(OUT, "adam7-long.bin"), "wb").write(bytes(out))
 
     # TWO IDATs, WHICH IS ONE ZLIB STREAM. §12.8: `the encoder may divide
     # the compressed datastream into IDAT chunks however it wishes`, so a

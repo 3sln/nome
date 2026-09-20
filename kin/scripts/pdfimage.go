@@ -200,14 +200,11 @@ func pngPage(img []byte) ([]byte, string) {
 			port.CellsPush(palette, int32(v))
 		}
 	}
-	components := pngread.PrChannels(colour)
-	if colour == 3 {
-		components = 1
-	}
+	components := pngread.PrColourChannels(img)
 
 	route := ""
 	var xo int32
-	if pngread.PrOpaqueType(img) == 1 {
+	if pngread.PrPassable(img) == 1 {
 		// THE BYTES AS THEY ARE. /Predictor 15 is PNG's filtering, so
 		// the IDAT is already the stream a reader reconstructs.
 		idat := port.NewCells()
@@ -216,12 +213,13 @@ func pngPage(img []byte) ([]byte, string) {
 		xo = pdfimage.PiSamples(idat, w, h, components, depth,
 			pdfimage.PiPngPredictor(), mask, palette, out, xref)
 	} else {
-		// An alpha CHANNEL has to come out of the middle of the
-		// pixels, and what is left is re-encoded.
+		// Either an alpha CHANNEL has to come out of the middle of the
+		// pixels, or the picture arrived in seven pieces -- and what
+		// is left in both cases is re-encoded.
 		plane := port.NewCells()
 		pngread.PrColourPlane(img, raw, plane)
 		route = "split"
-		xo = pdfimage.PiSamples(deflate(plane), w, h, components-1, depth,
+		xo = pdfimage.PiSamples(deflate(plane), w, h, components, depth,
 			pdfimage.PiNone(), mask, palette, out, xref)
 	}
 	if mask >= 0 {
@@ -304,8 +302,7 @@ func planeOf(magick, path string, img []byte, alphaOnly bool) []byte {
 	}
 	// RGBA: is four channels whatever the file had; which of them are
 	// the picture's is what the colour type says.
-	keep := int(pngread.PrChannels(pngread.PrColour(img)))
-	grey := pngread.PrColour(img) == 4
+	keep := int(pngread.PrColourChannels(img))
 	var plane []byte
 	n := int(pngread.PrWidth(img)) * int(pngread.PrHeight(img))
 	for i := 0; i < n; i++ {
@@ -314,11 +311,7 @@ func planeOf(magick, path string, img []byte, alphaOnly bool) []byte {
 			plane = append(plane, px[3*wide:4*wide]...)
 			continue
 		}
-		if grey || keep == 2 {
-			plane = append(plane, px[0:wide]...)
-		} else {
-			plane = append(plane, px[0:3*wide]...)
-		}
+		plane = append(plane, px[0:keep*wide]...)
 	}
 	return plane
 }
@@ -572,9 +565,6 @@ func main() {
 			if err != nil {
 				continue
 			}
-			if pngread.PrInterlace(img) != 0 {
-				continue
-			}
 			file, route := pngPage(img)
 			if file == nil {
 				note(fmt.Sprintf("%s: %s", name, route))
@@ -683,7 +673,7 @@ func main() {
 					fmt.Sprintf("%s: the stream is %d bytes and the IDAT"+
 						" is %d", name, len(xo.data),
 						port.CellsLen(idat)))
-			} else {
+			} else if pngread.PrDepth(img) >= 8 {
 				flat, err := inflate(xo.data)
 				if err != nil {
 					note(fmt.Sprintf("%s: the stream is not zlib: %v",
@@ -696,6 +686,13 @@ func main() {
 					fmt.Sprintf("%s: the colour samples are not the"+
 						" picture's", name))
 			}
+			// BELOW EIGHT BITS THE SAMPLES ARE PACKED and ImageMagick's
+			// dump is one byte each, so there is nothing to compare
+			// byte for byte -- and for a palette image its dump is the
+			// COLOUR where the stream holds an index, which is not a
+			// mapping that inverts. Those are the pictures the render
+			// above compares, exactly, which is the same claim reached
+			// the other way round.
 			if pngread.PrHasAlpha(img) == 1 {
 				mask := objs[refOf(entry(xo.body, "SMask"))]
 				flat, err := inflate(mask.data)
@@ -714,7 +711,7 @@ func main() {
 		// ALL THREE ROUTES ARE TAKEN. A corpus that only ever went one
 		// way would leave the other two saying whatever they liked.
 		ok(routes["through"] > 0 && routes["through+mask"] > 0 &&
-			routes["split+mask"] > 0,
+			routes["split"] > 0 && routes["split+mask"] > 0,
 			fmt.Sprintf("the routes taken were %v", routes))
 		fmt.Printf("  %d PNGs: %v\n", len(routes), routes)
 	}
