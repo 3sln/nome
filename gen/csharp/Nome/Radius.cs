@@ -140,6 +140,47 @@ public static class Radius {
         }
         return v;
     }
+    public static int RdGrow(int radius, int amount) {
+        // A radius grown by an amount, with the specification's own
+        // sharpening. It appears twice in css-backgrounds-3 in the
+        // same words -- §4.2 for the margin box and §6.1.1 for a
+        // shadow's spread -- so it is written once:
+        // 
+        //   in order to create a sharper corner when the border radius
+        //   is small (and thus ensure continuity between round and
+        //   sharp corners), when the border radius is LESS THAN the
+        //   spread distance, the spread distance is first multiplied by
+        //   the proportion 1 + (r-1)^3, where r is the ratio of the
+        //   border radius to the spread distance ... if the border
+        //   radius is 10px and the spread distance is 20px (r = .5),
+        //   the corner radius of the shadow shape will be 10px + 20px x
+        //   (1 + (.5 - 1)^3) = 27.5px
+        // 
+        // A SQUARE CORNER STAYS SQUARE, which is what the rule is for:
+        // at a radius of nothing the proportion is 1 + (-1)^3 = 0, so
+        // the amount contributes nothing and a box with no rounding
+        // does not acquire any. At a radius equal to the amount the
+        // proportion is 1 and the two branches meet, which is the
+        // `continuity` the sentence claims.
+        // 
+        // AND THE CUBE IS TAKEN A THIRD AT A TIME. `d^3 / amount^2`
+        // overflows an i32 at any realistic size if it is multiplied
+        // out first; `d/amount` twice, each through `lu-scale`, never
+        // leaves the range the operands were already in.
+        // 
+        // AND THE AMOUNT IS NEVER NEGATIVE. A shape that moves the
+        // other way is a subtraction floored at nothing, which is
+        // `rd-inner`, and the caller picks between them by the sign
+        // before it gets here. At an amount of NOTHING the first
+        // branch already answers -- a radius is at least as big -- so
+        // the guard that was here could not be reached either.
+        if (radius >= amount) {
+            return radius + amount;
+        }
+        int d = amount - radius;
+        int once = Lu.LuScale(d, d, amount);
+        return radius + (amount - Lu.LuScale(once, d, amount));
+    }
     internal static int RdPair(nome.Port.Cells @out, int across, int down, int side, int ends) {
         // One corner stepped inwards. EITHER RADIUS AT NOTHING SQUARES
         // THE WHOLE CORNER, which is a reading of §4.2 and not an

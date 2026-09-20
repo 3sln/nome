@@ -1,80 +1,115 @@
-# Declarative shadow roots — transcribed, not vendored
+# Where a box-shadow falls
 
-These fixtures are **weaker evidence than `test/wpt-html`**, and the difference
-is worth being explicit about.
+css-backgrounds-3 §6.1.1, vendored at `../background/css-backgrounds-3.html`.
+`bb shadow` — 19 shadows against Chrome, **27 of 27**, eleven mutations of
+which one found dead code.
 
-The WPT declarative shadow DOM tests are browser-driven `.html` files that
-assert against `host.shadowRoot` and `tmpl.content` through the DOM API. There
-is no `.dat` corpus for them, so nothing can be vendored verbatim. What is here
-is **transcribed**: each case's expected behaviour comes from a WPT test or from
-the spec text, cited below, and the *notation* is ours.
+`nome.shadow` says what rectangle a shadow covers and with what corners.
+§6.1.2's blur is a Gaussian over those pixels and §6.1.3's ordering is the
+display list's; this is the shape underneath both.
 
-That still beats fixtures written from the implementation — the behaviour comes
-from outside — but it is a transcription, and a transcription can be wrong in a
-way a vendored file cannot. Treat a failure here as "check the citation" before
-"fix the parser".
+## Two shadows, and they are not mirrors of each other
 
-## Two files
+> An **outer** box-shadow casts a shadow as if the **border-box** … were
+> opaque … it is clipped **inside** the border-box. An **inner** box-shadow
+> casts a shadow as if everything outside the **padding edge** were opaque …
+> it is clipped **outside** the padding box.
 
-`declarative.dat` is about PARSING a `<template shadowrootmode>`.
-`slots.dat` is about what happens next: which of the host's children each
-`<slot>` takes, which is the DOM standard's *find a slot* and *assign
-slottables*.
+So the two start from different boxes, and each is clipped by the box it came
+from — which is why a shadow never shows through the element it belongs to.
+The corpus proves the difference: `inset-border` puts a 13px border on the box
+and the inner shadow moves in by it, corners and all.
 
-## Sources
+## The spread moves the edges, and the corners follow by a cubic
 
-* [`shadow-dom/declarative/declarative-shadow-dom-opt-in.html`](https://github.com/web-platform-tests/wpt/blob/master/shadow-dom/declarative/declarative-shadow-dom-opt-in.html)
-  — "Non-fragment parsing needs no opt-in", and that a fragment parse leaves the
-  template *as a template* with `shadowrootmode` still on it and the content in
-  `.content`. That is the last two cases here.
-* The `in head` rule for a `<template>` start tag in
-  [whatwg/html `source`](https://github.com/whatwg/html/blob/main/source) —
-  the refusals (topmost element, host already a shadow host), the attribute
-  names, and that the template element is created *only onto the stack of open
-  elements* and so leaves nothing in the document.
+> the shadow perimeter … is expanded outward … by **outsetting** the shadow's
+> **straight edges** by the spread distance (and flooring the resulting
+> width/height at zero) … To preserve the box's shape when spread is applied,
+> the corner radii … are also increased … **However**, in order to create a
+> sharper corner when the border radius is small … when the border radius is
+> less than the spread distance … the spread distance is first multiplied by
+> the proportion 1 + (r−1)³ …
+>
+> For example, if the border radius is 10px and the spread distance is 20px
+> (r = .5), the corner radius of the shadow shape will be 10px + 20px ×
+> (1 + (.5 − 1)³) = **27.5px**
 
-## Notation
+That example is in the corpus as `cubic`, and Chrome draws **27.5px**.
 
-html5lib's `.dat` format has none for a shadow root, so:
+**A square corner stays square** — at a radius of nothing the proportion is
+1 + (−1)³ = 0, so a box with no rounding acquires none however far the shadow
+spreads. **And the two branches meet**: at a radius equal to the spread the
+proportion is 1, which is the *continuity* the sentence claims and what
+`just-meets` checks against Chrome.
 
-    | shadow open        a shadow root, and its mode
-    | content            a template's contents, as html5lib spells it
+The rule lives in `nome.radius`, not here, because css-backgrounds-3 states it
+**twice in the same words** — §4.2 for a margin box's corners and §6.1.1 for a
+shadow's spread. Writing it once is the only way the two cannot drift apart.
 
-A shadow root prints under its **host**, because that is where it hangs — the
-host's children and the shadow root's children are different trees, which is
-the whole of Shadow DOM.
+And the cube is taken a third at a time: `d³ / amount²` overflows an i32 at any
+realistic size if it is multiplied out, while `d/amount` twice through
+`lu-scale` never leaves the range its operands were already in.
 
-## Sources for `slots.dat`
+## Four cases that are two
 
-* [DOM, *find a slot*](https://dom.spec.whatwg.org/#find-a-slot) — the first
-  slot in the shadow tree **in tree order** whose name matches, so two slots
-  with one name leave the second empty.
-* [DOM, *assign slottables*](https://dom.spec.whatwg.org/#assign-slotables) —
-  the assigned nodes are the host's children in tree order, and a **slottable
-  is an element or a text node**: a comment between two slotted elements is
-  not one.
-* [DOM, *slot name*](https://dom.spec.whatwg.org/#slot-name) — a slot's name
-  is its `name` attribute or the empty string, and matching it is **exact**:
-  `<slot name=A>` does not take `slot="a"`. That is not how anything else in
-  HTML behaves, which is why there is a case for it.
+The cubic is stated for a positive spread on an outer shadow, and again in a
+parenthesis for *"the absolute value of a **negative** spread distance"* on an
+inner one. Those are the two cases where the shape **grows**; the other two
+shrink, and shrinking is a plain subtraction floored at nothing. So the sign of
+the movement is the whole of the difference, and `sh-radius` takes one number:
+how far the shape moved outward at that corner.
 
-## The `assigned` notation
+## Chrome does not follow the parenthesis
 
-html5lib has none for an assignment, so nome's serializer prints the assigned
-nodes **by reference**, under an `assigned` line beneath the slot. They are
-still the host's children and are still printed there too — an assignment is
-not tree structure, and printing it as though it were would be claiming
-something the arena does not say.
+An inner shadow with a spread of **−20px** on an 8px corner should come out at
+8 + 20 × (1 + (0.4 − 1)³) = **23.68px**. Chrome squares the corner instead.
 
-## The `#flat` section
+`shapes.txt` records that case with what Chrome drew and the reason it is not
+an expectation, per TESTING.md §4; the gate holds the sentence in place by
+requiring that growing a corner is the same function whichever side asked for
+it, which the outer cases pin against Chrome directly.
 
-A case may add a `#flat` section after its `#document`, and it is an **extra
-assertion on the same parse**, not a different one: the case says what the
-tree is, and then says what the *flattened* tree is — what layout walks, where
-a host is replaced by its shadow tree and a slot by what was assigned to it,
-or by its own children when nothing was.
+## Reading a shadow off a printed page
 
-Sources: [DOM, *flattened tree*](https://dom.spec.whatwg.org/#flatten) and
-[HTML, *slot fallback*](https://html.spec.whatwg.org/multipage/scripting.html#the-slot-element)
-— a slot with no assigned nodes shows its children, and those children are
-not in the flattened tree when it does have some.
+Every shadow in the corpus has a **blur of zero**, which is what makes it a
+shape: a blurred shadow prints as a bitmap with no geometry left in it, an
+unblurred one as a path.
+
+* **The shadow is the path filled in the shadow's colour.** A page with a
+  shadow on it fills at least two — the shadow, and the element's own
+  background over the top — and the fill colour in force is what tells them
+  apart.
+* **An inner shadow is two subpaths, filled even-odd**: a rectangle covering
+  everything the shadow touches, and the hole the light still reaches. The
+  *hole* is the shape, and it is the smaller of the two because it is inside
+  the other.
+* Radii are read off the ends of the straight edges, exactly as
+  `test/radius/README.md` describes, with `-1` where two arcs met.
+
+Worst difference over nineteen shadows: **one layout unit**.
+
+## What a browser cannot be asked
+
+* **The width is floored and the position is not.** A spread that eats more
+  than the box leaves a rectangle of nothing — §6.1.1's own *"flooring the
+  resulting width/height at zero"* — but the corner it is anchored at is still
+  where the insetting put it, because a caller clipping against an empty
+  rectangle needs to know where it is.
+* **A grown radius is bigger than it was and never bigger than adding the
+  whole amount**, over every radius and every spread.
+
+## One mutation found dead code
+
+A guard against a negative amount in `rd-grow`. It cannot be reached: a shape
+that moves the other way is sent to the subtraction instead, and at an amount
+of *nothing* the first branch already answers, because a radius is at least as
+big as nothing. Deleted rather than defended.
+
+## What is not here
+
+* **§6.1.2's blur** — a Gaussian with a standard deviation of half the blur
+  radius, which is a filter over the shape rather than a shape.
+* **§6.1.3's layering** — *"shadows are painted in reverse order"*, and the
+  knockout that keeps a shadow out of its own box. Both are the display list's.
+
+(D402.)

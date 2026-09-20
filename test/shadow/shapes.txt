@@ -1,0 +1,34 @@
+# Where a box-shadow falls, per Chrome, printed with no blur.
+# Written by kin/scripts/shadowcorpus.py; see
+# test/shadow/README.md. LENGTHS ARE LAYOUT UNITS, a 64th of a CSS
+# pixel, read off the painted path.
+#
+# case <name> box <x> <y> <w> <h>       the border box, on the page
+#   border <top> <right> <bottom> <left>
+#   radius <r> x8                       border-box radii, kin's
+#                                       clockwise order
+#   shadow <dx> <dy> <spread> <inset 0 or 1>
+#   -> shape <x> <y> <w> <h> radius <r> x8   -1 where two arcs met
+
+case plain box 3840 3840 12864 7872 border 0 0 0 0 radius 0 0 0 0 0 0 0 0 shadow 1280 640 0 0 -> shape 5120 4480 12864 7872 radius 0 0 0 0 0 0 0 0
+case back box 3840 3840 12864 7872 border 0 0 0 0 radius 0 0 0 0 0 0 0 0 shadow -1600 -896 0 0 -> shape 2240 2944 12864 7872 radius 0 0 0 0 0 0 0 0
+case spread box 3840 3840 12864 7872 border 0 0 0 0 radius 0 0 0 0 0 0 0 0 shadow 1280 640 960 0 -> shape 4160 3520 14784 9792 radius 0 0 0 0 0 0 0 0
+case shrink box 3840 3840 12864 7872 border 0 0 0 0 radius 0 0 0 0 0 0 0 0 shadow 1280 640 -768 0 -> shape 5888 5248 11328 6336 radius 0 0 0 0 0 0 0 0
+case round box 3840 3840 12864 7872 border 0 0 0 0 radius 1280 1280 1280 1280 1280 1280 1280 1280 shadow 1280 640 0 0 -> shape 5120 4480 12864 7872 radius 1280 1280 1280 1280 1280 1280 1280 1280
+case round-spread box 3840 3840 12864 7872 border 0 0 0 0 radius 1280 1280 1280 1280 1280 1280 1280 1280 shadow 1280 640 960 0 -> shape 4160 3520 14784 9792 radius 2240 2240 2240 2240 2240 2240 2240 2240
+case cubic box 3840 3840 12864 7872 border 0 0 0 0 radius 640 640 640 640 640 640 640 640 shadow 0 0 1280 0 -> shape 2560 2560 15424 10432 radius 1760 1760 1760 1760 1760 1760 1760 1760
+case cubic-far box 3840 3840 12864 7872 border 0 0 0 0 radius 256 256 256 256 256 256 256 256 shadow 0 0 1920 0 -> shape 1920 1920 16704 11712 radius 926 926 926 926 926 926 926 926
+case square-stays box 3840 3840 12864 7872 border 0 0 0 0 radius 0 0 0 0 0 0 0 0 shadow 0 0 1600 0 -> shape 2240 2240 16064 11072 radius 0 0 0 0 0 0 0 0
+case just-meets box 3840 3840 12864 7872 border 0 0 0 0 radius 1280 1280 1280 1280 1280 1280 1280 1280 shadow 0 0 1280 0 -> shape 2560 2560 15424 10432 radius 2560 2560 2560 2560 2560 2560 2560 2560
+case corners box 3840 3840 12864 7872 border 0 0 0 0 radius 1920 1920 512 512 3200 3200 128 128 shadow 768 -448 896 0 -> shape 3712 2496 14656 9664 radius 2816 2816 1338 1338 4096 4096 460 460
+case shrink-round box 3840 3840 12864 7872 border 0 0 0 0 radius 2560 2560 2560 2560 2560 2560 2560 2560 shadow 0 0 -1152 0 -> shape 4992 4992 10560 5568 radius 1408 1408 1408 1408 1408 1408 1408 1408
+case shrink-past box 3840 3840 12864 7872 border 0 0 0 0 radius 640 640 640 640 640 640 640 640 shadow 0 0 -1152 0 -> shape 4992 4992 10560 5568 radius 0 0 0 0 0 0 0 0
+case inset box 3840 3840 12864 7872 border 0 0 0 0 radius 0 0 0 0 0 0 0 0 shadow 1280 640 0 1 -> shape 5120 4480 12864 7872 radius 0 0 0 0 0 0 0 0
+case inset-spread box 3840 3840 12864 7872 border 0 0 0 0 radius 0 0 0 0 0 0 0 0 shadow 768 384 896 1 -> shape 5504 5120 11072 6080 radius 0 0 0 0 0 0 0 0
+case inset-round box 3840 3840 12864 7872 border 0 0 0 0 radius 1536 1536 1536 1536 1536 1536 1536 1536 shadow 640 320 0 1 -> shape 4480 4160 12864 7872 radius 1536 1536 1536 1536 1536 1536 1536 1536
+case inset-round-spread box 3840 3840 12864 7872 border 0 0 0 0 radius 2560 2560 2560 2560 2560 2560 2560 2560 shadow 0 0 1152 1 -> shape 4992 4992 10560 5568 radius 1408 1408 1408 1408 1408 1408 1408 1408
+case inset-border box 3840 3840 12864 7872 border 832 832 832 832 radius 1536 1536 1536 1536 1536 1536 1536 1536 shadow 640 320 0 1 -> shape 5312 4992 11200 6208 radius 704 704 704 704 704 704 704 704
+case inset-border-spread box 3840 3840 12864 7872 border 576 576 576 576 radius 2560 2560 2560 2560 2560 2560 2560 2560 shadow 0 0 1024 1 -> shape 5440 5440 9664 4672 radius 960 960 960 960 960 960 960 960
+
+# Not here:
+#   inset-grow: §6.1.1 applies the cubic to an inner shadow with a negative spread -- `or in the case of an inner shadow, less than the absolute value of a negative spread distance` -- so an 8px radius grown by 20px is 23.68px. Chrome squares the corner instead (it drew 40, 40, 241 by 163, corners 0 0 0 0 0 0 0 0)

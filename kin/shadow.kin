@@ -1,0 +1,128 @@
+;; P5.8: where a `box-shadow` falls.
+;;
+;; css-backgrounds-3 §6.1.1, vendored at
+;; `test/background/css-backgrounds-3.html`. This says what rectangle a
+;; shadow covers and with what corners; §6.1.2's blur is a filter over those
+;; pixels and §6.1.3's order is the display list's.
+;;
+;; TWO SHADOWS AND THEY ARE NOT MIRRORS OF EACH OTHER:
+;;
+;;   An OUTER box-shadow casts a shadow as if the BORDER-BOX of the element
+;;   were opaque ... The shadow is drawn outside the border edge only: it is
+;;   CLIPPED INSIDE the border-box of the element. An INNER box-shadow casts
+;;   a shadow as if everything outside the PADDING EDGE were opaque ... The
+;;   shadow is drawn inside the padding edge only: it is CLIPPED OUTSIDE the
+;;   padding box.
+;;
+;; So the two start from different boxes -- border for one, padding for the
+;; other -- and each is clipped by the box it came from, which is why a
+;; shadow never shows through the element it belongs to.
+;;
+;; AND THE SPREAD MOVES THE EDGES, NOT THE SHAPE: `the shadow perimeter ...
+;; is expanded outward (for outer box-shadows) or contracted inward (for
+;; inner box-shadows) by OUTSETTING (insetting, for inner shadows) the
+;; shadow's STRAIGHT EDGES by the spread distance (and flooring the
+;; resulting width/height at zero)`. The corners then follow, by §6.1.1's
+;; cubic, which `nome.radius` holds because §4.2 states the same rule for a
+;; margin box.
+(ns nome.shadow
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.port :refer [cells-push cells-drop cells-at cells-len]]
+            [nome.lu :refer [lu-add lu-sub]]
+            [nome.radius :refer [rd-grow rd-inner]]
+            [kin.lang :refer [defn return let set while if comment do
+                              + - * < > <= >= == != quot rem]]))
+
+(defn ^:pub ^I32 sh-outer [] (return 0))
+(defn ^:pub ^I32 sh-inset [] (return 1))
+
+(defn ^:pub ^I32 sh-radius [^I32 corner ^I32 delta]
+  (comment "A shadow's corner radius, where `delta` is how far the shape")
+  (comment "moved OUTWARD at that corner -- the spread for an outer")
+  (comment "shadow and its negative for an inner one.")
+  (comment "")
+  (comment "ONE FUNCTION FOR FOUR CASES. §6.1.1 states the cubic for a")
+  (comment "positive spread on an outer shadow and then says it again in")
+  (comment "a parenthesis for `the absolute value of a NEGATIVE spread")
+  (comment "distance` on an inner one -- which are the two cases where")
+  (comment "the shape GROWS. The two where it shrinks are the plain")
+  (comment "subtraction, floored at nothing. So the sign of the movement")
+  (comment "is the whole of the difference, and the four cases are two.")
+  (comment "")
+  (comment "AND THE PARAMETER IS NOT CALLED `radius`, because the module")
+  (comment "that holds the rule is, and Go puts a local of that name over")
+  (comment "the package of that name without a word about it.")
+  (if (>= delta 0)
+    (return (rd-grow corner delta)))
+  (return (rd-inner corner (- 0 delta))))
+
+(defn ^:pub ^I32 sh-shape [^:mut ^Cells out ^Cells in ^I32 x ^I32 y
+                           ^I32 w ^I32 h ^I32 dx ^I32 dy ^I32 spread
+                           ^I32 kind]
+  (comment "A shadow's rectangle and its eight radii: x, y, width,")
+  (comment "height, then the corners in `border-radius`'s clockwise")
+  (comment "order. `in` is the eight radii of the box the shadow is cast")
+  (comment "from -- the border box for an outer shadow, the padding box")
+  (comment "for an inner one -- which the caller has already stepped")
+  (comment "inwards with `rd-step` if it needed to.")
+  (comment "")
+  (comment "THE WIDTH IS FLOORED AND THE POSITION IS NOT. A spread that")
+  (comment "eats more than the box leaves a rectangle of nothing where")
+  (comment "the two edges crossed, and `flooring the resulting")
+  (comment "width/height at zero` is the specification's own sentence --")
+  (comment "but the corner it is anchored at is still where the")
+  (comment "insetting put it, because a caller that clips against this")
+  (comment "needs to know where the empty rectangle IS.")
+  (cells-drop out 0)
+  (if (< (cells-len in) 8)
+    (return 0))
+  (let [^:mut ^I32 delta spread]
+    (if (== kind (sh-inset))
+      (set delta (- 0 spread)))
+    (let [^I32 nx (lu-sub (lu-add x dx) delta)
+          ^I32 ny (lu-sub (lu-add y dy) delta)
+          ^:mut ^I32 nw (lu-add w (* 2 delta))
+          ^:mut ^I32 nh (lu-add h (* 2 delta))]
+      (if (< nw 0)
+        (set nw 0))
+      (if (< nh 0)
+        (set nh 0))
+      (cells-push out nx)
+      (cells-push out ny)
+      (cells-push out nw)
+      (cells-push out nh)
+      (let [^:mut ^I32 i 0]
+        (while (< i 8)
+          (do (cells-push out (sh-radius (cells-at in i) delta))
+              (set i (+ i 1)))))))
+  (return 0))
+
+(defn ^:pub ^I32 probe [^:mut ^Cells out ^:mut ^Cells in]
+  (comment "Through the identity gate: both kinds, spreads either way,")
+  (comment "and a box whose corners are all different -- including two")
+  (comment "that a spread eats and one it cannot.")
+  (let [^:mut ^I32 acc 8971
+        ^:mut ^I32 k 0]
+    (while (< k 24)
+      (do (cells-drop in 0)
+          (let [^:mut ^I32 i 0]
+            (while (< i 8)
+              (do (cells-push in (* 97 (+ (* i 3) (rem k 5))))
+                  (set i (+ i 1)))))
+          (sh-shape out in 1536 1024 19264 12992
+                    (- (* 128 (rem k 7)) 384)
+                    (- (* 64 (rem k 11)) 256)
+                    (- (* 149 k) 1024)
+                    (rem k 2))
+          (let [^:mut ^I32 j 0]
+            (while (< j 12)
+              (do (set acc (+ (* acc 31) (+ (cells-at out j) 1)))
+                  (set j (+ j 1)))))
+          (set k (+ k 1))))
+    (let [^:mut ^I32 r 0]
+      (while (<= r 12000)
+        (do (set acc (+ (* acc 31) (+ (sh-radius r 1920) 1)))
+            (set acc (+ (* acc 31) (+ (sh-radius r (- 0 1920)) 1)))
+            (set acc (+ (* acc 31) (+ (sh-radius 2560 (- r 6000)) 1)))
+            (set r (+ r 173)))))
+    (return acc)))
