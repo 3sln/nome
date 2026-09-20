@@ -176,6 +176,9 @@
   background {:doc "Where a background image's tiles go, css-backgrounds-3 2.4/2.6/2.9"
               :task (apply shell "kin/scripts/background" (concat *command-line-args* ["" ""]))}
 
+  objectfit {:doc "A replaced element's content in its box, css-images-3 4.5/4.6"
+             :task (apply shell "kin/scripts/objectfit" (concat *command-line-args* ["" ""]))}
+
   blend {:doc "The sixteen blend modes, CSS Compositing 1 10"
          :task (apply shell "kin/scripts/blend" (concat *command-line-args* ["" ""]))}
 

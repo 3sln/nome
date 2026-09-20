@@ -1,0 +1,135 @@
+;; P5.8: how a replaced element's content is fitted to its box.
+;;
+;; css-images-3 §4.5 and §4.6, vendored at
+;; `test/background/css-images-3.html`. An `<img>` is laid out as a box and
+;; then something has to be drawn inside it -- which is the same question
+;; §2.9 asks about a background, against the content box instead of the
+;; positioning area, and answered by the same §4.3.
+;;
+;; SO THIS MODULE IS FIVE LINES OF ARITHMETIC AND A TABLE OF NAMES. Every one
+;; of `object-fit`'s values is defined by pointing at something that already
+;; exists:
+;;
+;;   fill -- `the object's concrete object size is the element's used width
+;;   and height`. contain and cover -- `resolved as a contain constraint` and
+;;   `as a cover constraint` against those. none -- `the default sizing
+;;   algorithm with NO SPECIFIED SIZE, and a default object size equal to the
+;;   replaced element's used width and height`. scale-down -- `as if none or
+;;   contain were specified, WHICHEVER WOULD RESULT IN A SMALLER concrete
+;;   object size`.
+;;
+;; and `nome.background` already holds all four, because a background asks
+;; for them too. Writing them again here would be writing §4.3 twice.
+;;
+;; AND §4.6's POSITION IS §2.6's, said again: `the <position> value type
+;; (WHICH IS ALSO USED FOR background-position) ... is resolved using the
+;; concrete object size as the object area and the CONTENT BOX as the
+;; positioning area.` One sentence, one function, no second implementation.
+(ns nome.objectfit
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.port :refer [cells-push cells-drop cells-at]]
+            [nome.background :refer [bg-fit bg-size bg-offset bg-auto]]
+            [kin.lang :refer [defn return let set while if comment do
+                              + - * < > <= >= == != quot rem]]))
+
+(defn ^:pub ^I32 of-fill [] (return 0))
+(defn ^:pub ^I32 of-contain [] (return 1))
+(defn ^:pub ^I32 of-cover [] (return 2))
+(defn ^:pub ^I32 of-none [] (return 3))
+(defn ^:pub ^I32 of-scale-down [] (return 4))
+(defn ^:pub ^I32 of-fits [] (return 5))
+
+(defn ^:pub ^I32 of-size [^I32 fit ^I32 nw ^I32 nh ^I32 rw ^I32 rh
+                          ^I32 bw ^I32 bh ^I32 axis]
+  (comment "§4.5's five values, one axis at a time. `axis` is 0 for the")
+  (comment "width; `nw` and `nh` are -1 where the content has no natural")
+  (comment "dimension there, and `rw`/`rh` are 0 where it has no ratio.")
+  (comment "")
+  (comment "`SCALE-DOWN` IS NOT A SIXTH RULE, it is a comparison between")
+  (comment "two of the others -- and the specification says why the")
+  (comment "comparison is meaningful: `both none and contain respect the")
+  (comment "content's natural aspect ratio, so THE CONCEPT OF SMALLER IS")
+  (comment "WELL-DEFINED`. Where there is no ratio to respect that")
+  (comment "argument lapses, so this asks the question that survives it:")
+  (comment "the smaller size is the one that is not larger in EITHER")
+  (comment "axis, and where neither is, `contain` wins by being the one")
+  (comment "that fits.")
+  (if (== fit (of-fill))
+    (do (if (== axis 0) (return bw))
+        (return bh)))
+  (if (== fit (of-contain))
+    (return (bg-fit rw rh bw bh axis 0)))
+  (if (== fit (of-cover))
+    (return (bg-fit rw rh bw bh axis 1)))
+  (if (== fit (of-none))
+    (return (bg-size nw nh rw rh bw bh (bg-auto) 0 (bg-auto) 0 axis)))
+  (let [^I32 ow (bg-size nw nh rw rh bw bh (bg-auto) 0 (bg-auto) 0 0)
+        ^I32 oh (bg-size nw nh rw rh bw bh (bg-auto) 0 (bg-auto) 0 1)
+        ^I32 fw (bg-fit rw rh bw bh 0 0)
+        ^I32 fh (bg-fit rw rh bw bh 1 0)]
+    (if (> ow fw)
+      (do (if (== axis 0) (return fw))
+          (return fh)))
+    (if (> oh fh)
+      (do (if (== axis 0) (return fw))
+          (return fh)))
+    (if (== axis 0) (return ow))
+    (return oh)))
+
+(defn ^:pub ^I32 of-place [^:mut ^Cells out ^I32 fit ^I32 nw ^I32 nh
+                           ^I32 rw ^I32 rh ^I32 bw ^I32 bh
+                           ^I32 fx ^I32 lx ^I32 px
+                           ^I32 fy ^I32 ly ^I32 py]
+  (comment "The content's rectangle inside the content box: width,")
+  (comment "height, and its top left corner relative to the box. Four")
+  (comment "numbers, pushed in that order.")
+  (comment "")
+  (comment "THE RECTANGLE MAY LEAVE THE BOX and that is not an error:")
+  (comment "`cover` is defined to reach every edge, so unless the box has")
+  (comment "the content's own shape it hangs over two of them. §4.5 says")
+  (comment "what happens then -- `replaced elements always clip their")
+  (comment "contents to the content box, THE CONTENT WILL NEVER OVERFLOW`")
+  (comment "-- and a clip is the caller's, not a size.")
+  (cells-drop out 0)
+  (let [^I32 w (of-size fit nw nh rw rh bw bh 0)
+        ^I32 h (of-size fit nw nh rw rh bw bh 1)]
+    (cells-push out w)
+    (cells-push out h)
+    (cells-push out (bg-offset bw w fx lx px))
+    (cells-push out (bg-offset bh h fy ly py)))
+  (return 0))
+
+(defn ^:pub ^I32 probe [^:mut ^Cells out]
+  (comment "Through the identity gate: every fit against a content that")
+  (comment "has both natural dimensions, one, or neither, in a box whose")
+  (comment "shape is not the content's.")
+  (let [^:mut ^I32 acc 5417
+        ^:mut ^I32 fit 0]
+    (while (< fit (of-fits))
+      (do (let [^:mut ^I32 k 0]
+            (while (< k 4)
+              (do (of-place out fit
+                            (- (* (rem k 2) 833) 1)
+                            (- (* (quot k 2) 449) 1)
+                            (* 13 (rem k 2)) (* 7 (rem k 2))
+                            19264 12992
+                            0 704 2500 1 448 7500)
+                  (let [^:mut ^I32 i 0]
+                    (while (< i 4)
+                      (do (set acc (+ (* acc 31) (+ (cells-at out i) 1)))
+                          (set i (+ i 1)))))
+                  (set k (+ k 1)))))
+          (comment "And a content with a ratio, over a sweep of boxes, so")
+          (comment "that every one of the five crosses the point where the")
+          (comment "box changes shape around it.")
+          (let [^:mut ^I32 bw 64]
+            (while (<= bw 25600)
+              (do (of-place out fit 832 448 13 7 bw 12992
+                            0 0 5000 0 0 5000)
+                  (let [^:mut ^I32 i 0]
+                    (while (< i 4)
+                      (do (set acc (+ (* acc 31) (+ (cells-at out i) 1)))
+                          (set i (+ i 1)))))
+                  (set bw (+ bw 373)))))
+          (set fit (+ fit 1))))
+    (return acc)))
