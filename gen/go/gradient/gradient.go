@@ -6,6 +6,7 @@ package gradient
 import (
 	"nome/lu"
 	"nome/port"
+	"nome/pow"
 	"nome/trig"
 )
 
@@ -399,6 +400,54 @@ func GdConicAt(dx int32, dy int32, from int32) int32 {
 	return GdWrap(lu.LuSub(trig.TgAtan2(dx, dy), from), 0, trig.TgTurn())
 }
 
+func GdHint(at int32, hint int32) int32 {
+	// §3.4.2's colour weighting between two stops, where `at` is
+	// how far along the pair the point is and `hint` is where the
+	// halfway colour was asked for -- both as fractions of one at
+	// `pw-one`, which is the scale a power is taken at.
+	//
+	//   Let C, the color weighting at that point, be equal to
+	//   P^(log_H(.5)).
+	//
+	//   The color at that point is then a linear blend between the
+	//   colors of the two color stops, blending (1 - C) of the
+	//   first stop and C of the second stop.
+	//
+	// A HINT IN THE MIDDLE IS NO HINT AT ALL: at a half the
+	// exponent is one and the curve is the straight line every
+	// other pair of stops gets, which the specification points out
+	// and which this arithmetic gives without a case for it.
+	//
+	// AND A HINT AT EITHER END IS A STEP. At nothing the second
+	// colour begins immediately and at one the first colour holds
+	// to the end -- the limits of the same curve, and the two
+	// places where the logarithm has no value to take.
+	//
+	// THE STOPS THEMSELVES COME FIRST, before either of those. A
+	// stop's own position has a stop's own colour whatever a hint
+	// between them asked for, and a hint at an end is exactly
+	// where the two rules would disagree.
+	if at <= 0 {
+		return 0
+	}
+	if at >= pow.PwOne() {
+		return pow.PwOne()
+	}
+	if hint <= 0 {
+		return pow.PwOne()
+	}
+	if hint >= pow.PwOne() {
+		return 0
+	}
+	// AND THOSE TWO ARE WHAT KEEPS THE DIVISOR AWAY FROM NOTHING:
+	// a hint left between them is under one and over nothing, so
+	// its logarithm is negative and never zero -- which is worth
+	// saying here because it is the only reason the division
+	// below needs no guard of its own.
+	var below int32 = pow.PwLog2(hint)
+	return pow.PwPow(at, int32((int64(-65536)*int64(65536))/int64(below)))
+}
+
 func Probe(out *port.Cells, in *port.Cells) int32 {
 	// Through the identity gate: a turn of gradient lines on boxes
 	// of three shapes, and a fixup whose stops are given, missing,
@@ -438,6 +487,17 @@ func Probe(out *port.Cells, in *port.Cells) int32 {
 			sz += 1
 		}
 		sh += 1
+	}
+	// And §3.4.2's hint, over every tenth of a pair and hints
+	// either side of the middle.
+	var hh int32 = 1024
+	for hh < 65536 {
+		var pp int32 = 0
+		for pp <= 65536 {
+			acc = (acc * 31) + (GdHint(pp, hh) + 1)
+			pp += 3277
+		}
+		hh += 4096
 	}
 	// And a cone: the angle of a ray, at every octant and past
 	// the ends of the turn.

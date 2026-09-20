@@ -175,16 +175,37 @@ func fracScale(r int32, num int32, den int32) int32 {
 	return ((x / den) * 1000) + RoundDiv(((x%den)*1000)+(rl*num), den)
 }
 
+func LuRoot(n int64) int32 {
+	// The largest integer whose square does not exceed `n`.
+	//
+	// BY BISECTION AND NOT BY A LIBRARY, for the reason SPEC §7
+	// gives: `sqrt` is a floating-point function and four
+	// languages round it four ways at the last bit. A floor is one
+	// answer everywhere, and thirty-two halvings settle any value
+	// an i64 can hold that an i32 can answer for.
+	if n <= int64(0) {
+		return 0
+	}
+	var lo int64 = int64(0)
+	var hi int64 = int64(2147483647)
+	if n < hi {
+		hi = n
+	}
+	for lo < hi {
+		var mid int64 = ((lo + hi) + int64(1)) / int64(2)
+		if (mid * mid) > n {
+			hi = mid - int64(1)
+		} else {
+			lo = mid
+		}
+	}
+	return int32(lo)
+}
+
 func LuHypot(a int32, b int32) int32 {
 	// `sqrt(a*a + b*b)`, floored -- the length of the diagonal of a
 	// rectangle, which a radial gradient through a corner needs and
 	// a transform will.
-	//
-	// BY BISECTION AND NOT BY A LIBRARY, for the reason SPEC §7
-	// gives: `sqrt` is a floating-point function and four languages
-	// round it four ways at the last bit. The floor is one answer
-	// everywhere, and thirty-two halvings settle any pair of
-	// lengths an i32 can hold.
 	//
 	// AND THE SQUARES ARE TAKEN IN SIXTY-FOUR BITS. Two lengths at
 	// the limit square to 1.4 x 10^18, which an i32 cannot hold and
@@ -193,19 +214,7 @@ func LuHypot(a int32, b int32) int32 {
 	// the square root instead of after it.
 	var x int64 = int64(LuAbs(a))
 	var y int64 = int64(LuAbs(b))
-	var sum int64 = (x * x) + (y * y)
-	var lo int64 = int64(0)
-	var hi int64 = x + y
-	// The diagonal is never longer than the two sides.
-	for lo < hi {
-		var mid int64 = ((lo + hi) + int64(1)) / int64(2)
-		if (mid * mid) > sum {
-			hi = mid - int64(1)
-		} else {
-			lo = mid
-		}
-	}
-	return LuClamp(int32(lo))
+	return LuClamp(LuRoot((x * x) + (y * y)))
 }
 
 func LuFromPx(px int32) int32 {

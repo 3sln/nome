@@ -158,16 +158,36 @@ pub(crate) fn frac_scale(r: i32, num: i32, den: i32) -> i32 {
     let x: i32 = rh * num;
     return ((x / den) * 1000) + round_div(((x % den) * 1000) + (rl * num), den);
 }
+pub fn lu_root(n: i64) -> i32 {
+    // The largest integer whose square does not exceed `n`.
+    // 
+    // BY BISECTION AND NOT BY A LIBRARY, for the reason SPEC §7
+    // gives: `sqrt` is a floating-point function and four
+    // languages round it four ways at the last bit. A floor is one
+    // answer everywhere, and thirty-two halvings settle any value
+    // an i64 can hold that an i32 can answer for.
+    if n <= (0 as i64) {
+        return 0;
+    }
+    let mut lo: i64 = 0 as i64;
+    let mut hi: i64 = 2147483647 as i64;
+    if n < hi {
+        hi = n;
+    }
+    while lo < hi {
+        let mid: i64 = ((lo + hi) + (1 as i64)) / (2 as i64);
+        if (mid * mid) > n {
+            hi = mid - (1 as i64);
+        } else {
+            lo = mid;
+        }
+    }
+    return lo as i32;
+}
 pub fn lu_hypot(a: i32, b: i32) -> i32 {
     // `sqrt(a*a + b*b)`, floored -- the length of the diagonal of a
     // rectangle, which a radial gradient through a corner needs and
     // a transform will.
-    // 
-    // BY BISECTION AND NOT BY A LIBRARY, for the reason SPEC §7
-    // gives: `sqrt` is a floating-point function and four languages
-    // round it four ways at the last bit. The floor is one answer
-    // everywhere, and thirty-two halvings settle any pair of
-    // lengths an i32 can hold.
     // 
     // AND THE SQUARES ARE TAKEN IN SIXTY-FOUR BITS. Two lengths at
     // the limit square to 1.4 x 10^18, which an i32 cannot hold and
@@ -176,19 +196,7 @@ pub fn lu_hypot(a: i32, b: i32) -> i32 {
     // the square root instead of after it.
     let x: i64 = lu_abs(a) as i64;
     let y: i64 = lu_abs(b) as i64;
-    let sum: i64 = (x * x) + (y * y);
-    let mut lo: i64 = 0 as i64;
-    let mut hi: i64 = x + y;
-    // The diagonal is never longer than the two sides.
-    while lo < hi {
-        let mid: i64 = ((lo + hi) + (1 as i64)) / (2 as i64);
-        if (mid * mid) > sum {
-            hi = mid - (1 as i64);
-        } else {
-            lo = mid;
-        }
-    }
-    return lu_clamp(lo as i32);
+    return lu_clamp(lu_root((x * x) + (y * y)));
 }
 pub fn lu_from_px(px: i32) -> i32 {
     // Whole CSS pixels as a length, saturating.

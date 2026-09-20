@@ -1,0 +1,32 @@
+#!/bin/sh
+# Do a logarithm and a power made of integers hold their own laws?
+#
+#     kin/scripts/pow          everything
+#     kin/scripts/pow "" -v    and the first failures in detail
+#
+# A gate: it exits non-zero on any failure. `nome.pow` exists for
+# css-images-3 §3.4.2's transition hint, and the hint itself is checked
+# against Chrome by `kin/scripts/gradient`. THIS CHECKS THE ARITHMETIC
+# UNDER IT, against the laws a logarithm and an exponential obey and
+# against floating point -- which no browser is needed for and no corpus
+# can hold, because the answer wanted is every answer.
+
+set -e
+cd "$(dirname "$0")/../.."
+repo=$(pwd)
+
+command -v go > /dev/null || { echo "  SKIP go not on PATH"; exit 0; }
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/nome-pow.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+
+./kin/scripts/emit > /dev/null
+for m in pow lu cells limits; do
+  mkdir -p "$work/$m"
+  cp "gen/go/$m/$m.go" "$work/$m/"
+done
+mkdir -p "$work/port"
+cp host/go/port/port.go "$work/port/"
+printf 'module nome\n\ngo 1.21\n' > "$work/go.mod"
+cp kin/scripts/pow.go "$work/main.go"
+cd "$work" && go run . "$repo" "$1" "$2"

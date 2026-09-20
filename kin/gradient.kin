@@ -32,6 +32,7 @@
             [nome.lu :refer [lu-scale lu-add lu-sub lu-hypot lu-min
                              lu-max lu-abs]]
             [nome.trig :refer [tg-sin tg-cos tg-one tg-atan2 tg-turn]]
+            [nome.pow :refer [pw-one pw-log2 pw-pow]]
             [kin.lang :refer [defn return let set while if comment do
                               + - * < > <= >= == != quot rem]]))
 
@@ -375,6 +376,52 @@
   (comment "this takes an offset and not a centre.")
   (return (gd-wrap (lu-sub (tg-atan2 dx dy) from) 0 (tg-turn))))
 
+;; -------------------------------------------- §3.4.2's transition hint
+
+(defn ^:pub ^I32 gd-hint [^I32 at ^I32 hint]
+  (comment "§3.4.2's colour weighting between two stops, where `at` is")
+  (comment "how far along the pair the point is and `hint` is where the")
+  (comment "halfway colour was asked for -- both as fractions of one at")
+  (comment "`pw-one`, which is the scale a power is taken at.")
+  (comment "")
+  (comment "  Let C, the color weighting at that point, be equal to")
+  (comment "  P^(log_H(.5)).")
+  (comment "")
+  (comment "  The color at that point is then a linear blend between the")
+  (comment "  colors of the two color stops, blending (1 - C) of the")
+  (comment "  first stop and C of the second stop.")
+  (comment "")
+  (comment "A HINT IN THE MIDDLE IS NO HINT AT ALL: at a half the")
+  (comment "exponent is one and the curve is the straight line every")
+  (comment "other pair of stops gets, which the specification points out")
+  (comment "and which this arithmetic gives without a case for it.")
+  (comment "")
+  (comment "AND A HINT AT EITHER END IS A STEP. At nothing the second")
+  (comment "colour begins immediately and at one the first colour holds")
+  (comment "to the end -- the limits of the same curve, and the two")
+  (comment "places where the logarithm has no value to take.")
+  (comment "")
+  (comment "THE STOPS THEMSELVES COME FIRST, before either of those. A")
+  (comment "stop's own position has a stop's own colour whatever a hint")
+  (comment "between them asked for, and a hint at an end is exactly")
+  (comment "where the two rules would disagree.")
+  (if (<= at 0)
+    (return 0))
+  (if (>= at (pw-one))
+    (return (pw-one)))
+  (if (<= hint 0)
+    (return (pw-one)))
+  (if (>= hint (pw-one))
+    (return 0))
+  (comment "AND THOSE TWO ARE WHAT KEEPS THE DIVISOR AWAY FROM NOTHING:")
+  (comment "a hint left between them is under one and over nothing, so")
+  (comment "its logarithm is negative and never zero -- which is worth")
+  (comment "saying here because it is the only reason the division")
+  (comment "below needs no guard of its own.")
+  (let [^I32 below (pw-log2 hint)]
+    (return (pw-pow at (i32 (quot (* (i64 -65536) (i64 65536))
+                                  (i64 below)))))))
+
 (defn ^:pub ^I32 probe [^:mut ^Cells out ^:mut ^Cells in]
   (comment "Through the identity gate: a turn of gradient lines on boxes")
   (comment "of three shapes, and a fixup whose stops are given, missing,")
@@ -412,6 +459,15 @@
                             (set p (+ p 1)))))
                     (set sz (+ sz 1)))))
             (set sh (+ sh 1)))))
+    (comment "And §3.4.2's hint, over every tenth of a pair and hints")
+    (comment "either side of the middle.")
+    (let [^:mut ^I32 hh 1024]
+      (while (< hh 65536)
+        (do (let [^:mut ^I32 pp 0]
+              (while (<= pp 65536)
+                (do (set acc (+ (* acc 31) (+ (gd-hint pp hh) 1)))
+                    (set pp (+ pp 3277)))))
+            (set hh (+ hh 4096)))))
     (comment "And a cone: the angle of a ray, at every octant and past")
     (comment "the ends of the turn.")
     (let [^:mut ^I32 cx -2400]

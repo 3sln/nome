@@ -1,0 +1,18 @@
+# What curve a transition hint bends a gradient into, per Chrome,
+# printed. Written by kin/scripts/gradienthint.py; see
+# test/gradient/README.md. POSITIONS AND WEIGHTINGS ARE
+# FRACTIONS OF 65536, which is the scale a power is taken at.
+#
+# hint <at> -> point <position> <weighting> ...
+
+hint 3277 -> point 1092 25415 point 2185 29832 point 3277 32768 point 8066 40364 point 12855 44958 point 17644 48372 point 22433 51138 point 27223 53484 point 32012 55522
+hint 9830 -> point 3277 21935 point 6554 28259 point 9830 32768 point 14115 37401 point 18400 41202 point 22686 44479 point 26971 47383 point 31256 50004 point 35541 52409
+hint 19661 -> point 6554 17406 point 13107 25946 point 19661 32768 point 23190 36038 point 26719 39099 point 30247 41989 point 33776 44748 point 37305 47383 point 40834 49912
+hint 29491 -> point 9830 12629 point 19661 23049 point 29491 32768 point 32264 35429 point 35037 38057 point 37809 40659 point 40582 43234 point 43355 45783 point 46127 48313
+hint 36045 -> point 19409 15984 point 22181 18665 point 24954 21391 point 27727 24176 point 30499 27001 point 33272 29865 point 36045 32768 point 45875 43339 point 55706 54283
+hint 45875 -> point 24702 9837 point 28231 12753 point 31760 16037 point 35289 19680 point 38817 23685 point 42346 28049 point 45875 32768 point 52429 42474 point 58982 53399
+hint 55706 -> point 29995 2340 point 34280 4129 point 38565 6829 point 42850 10702 point 47136 16069 point 51421 23291 point 55706 32768 point 58982 41812 point 62259 52658
+hint 62259 -> point 33524 7 point 38313 46 point 43103 229 point 47892 944 point 52681 3428 point 57470 11108 point 62259 32768 point 63351 41452 point 64444 52219
+
+# Not here:
+#   hint-50: Chrome writes one straight piece, which is what §3.4.2's own note says a hint in the middle comes to: `when the hint is exactly halfway between the two surrounding color stops, the above interpolation algorithm happens to produce the ordinary linear interpolation`

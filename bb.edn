@@ -190,6 +190,8 @@
 
   blur {:doc "A shadow's blur against a Gaussian, css-backgrounds-3 6.1.2"
         :task (apply shell "kin/scripts/blur" (concat *command-line-args* ["" ""]))}
+  pow {:doc "A logarithm and a power made of integers, for css-images-3 3.4.2"
+       :task (apply shell "kin/scripts/pow" (concat *command-line-args* ["" ""]))}
 
   border {:doc "A border's four bands, css-backgrounds-3 3 and 4.4"
           :task (apply shell "kin/scripts/border" (concat *command-line-args* ["" ""]))}

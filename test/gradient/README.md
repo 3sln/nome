@@ -224,12 +224,88 @@ about one:
 With both, all sixteen sector boundaries across eight gradients bracket the
 angle the module puts them at.
 
+## §3.4.2's transition hint, and the exponent under it
+
+A `<percentage>` on its own between two stops is not a stop. It says **where
+the halfway colour goes**, and §3.4.2 turns that one number into a curve for
+everything between the two stops it sits in:
+
+> Let `H` be the location of the color hint, `P` the percentage distance from
+> the first stop to the point, and `C` the color weighting at that point. Then
+> `C = P^(log_H(.5))`.
+
+`test/gradient/hints.txt` is eight of those curves, per Chrome. **The hint is
+recorded in the colour, not in the geometry.** A hinted gradient prints as a
+type-3 *stitching* function: the pieces are straight, the `/Bounds` say where
+each begins, and with pure red at one stop and pure blue at the other, the blue
+component of a piece's endpoint **is** the weighting `C` at that position. So
+nine points of each curve are read straight off the PDF with nothing rendered
+and nothing sampled.
+
+**The one value every row confirms is the hint's own.** In each of the eight,
+the weighting at the hint's position is `32768` — exactly half — which is the
+whole of what §3.4.2 says a hint means, and the only value the arithmetic has
+to reach exactly whatever it did on the way.
+
+**A hint at the midpoint is dropped, and its being droppable is the point.**
+Chrome writes that gradient as a single exponential rather than a stitched
+curve, because there is nothing to bend: §3.4.2's own note says that a hint
+exactly halfway `happens to produce the ordinary linear interpolation`. The
+gate checks that case against the straight line instead of against a corpus.
+
+### A power, from a logarithm and roots of two
+
+`log_H(.5)` and `P^e` are the first things in the engine that are not a ratio
+or a polynomial, so `nome.pow` is a new module — at 65536, the scale
+`nome.trig` already writes fractions at, so that a caller mixing them needs no
+conversion. Neither half uses a table:
+
+* **The logarithm comes out a bit at a time.** For a value in `[1, 2)`, square
+  it: if the square reached two, the next bit of the answer is one and the
+  square is halved. Sixteen squarings, sixteen bits, and the only operations
+  are a multiply and a comparison.
+* **The exponential is a product of roots of two.** `2^-f` is `2^(-1/2)`,
+  `2^(-1/4)`, `2^(-1/8)` … over the bits of `f`, and each root is the square
+  root of the one before — so the constants are *made* on the way rather than
+  stored, and there is no table to disagree with the logarithm's.
+
+Two orderings had to be got right. The chain starts at `sqrt(1/2)` and is
+rooted **after** each multiply, not before; and the whole halvings are applied
+**last**, after the fractional product, because a value shifted down first has
+lost the bits the multiplications would have used. The first arrangement was
+wrong by a quarter at its worst; `kin/scripts/pow` now measures the module
+against `math` over its whole range and finds the logarithm within 0.000024 of
+one, the exponential within 0.000238, and the power within 0.000301 — against
+which the hint curve agrees with Chrome's to within **14 units in 65536**, a
+five-thousandth of the way between two colours.
+
+### What the mutations found
+
+Twenty-four, and the three that lived are recorded rather than engineered
+away. Two are guards the arithmetic below already satisfies — an exponential
+of a positive argument comes out at one anyway, and a base of one comes out at
+one anyway — and they stay because they state the domain, and because removing
+them would rest on four languages agreeing about the remainder of a negative
+number. The third is the **rounding of the final halving**, worth at most one
+unit in 65536 where the root chain's own error is fifteen times that; a bias
+law was added to look for it, on the grounds that a division which truncates
+loses half a unit *every* time rather than half the time, and it could not
+separate the two.
+
+Two mutations found holes in the gate and one found dead code:
+
+* the sweep for a very small exponential **stopped one halving short** of
+  where `2^n` leaves an i32, and `pw-exp2` is public;
+* no case put a hint **and** a position at the same end — which is the one
+  place `gd-hint`'s rules disagree, because a stop's own position keeps the
+  stop's own colour whatever a hint sitting on it asked for;
+* and a second guard on the logarithm's sign was unreachable, because the
+  hint guards above it already hold the hint between nothing and one. It is
+  deleted, and the comment there now says which guard keeps the divisor away
+  from zero.
+
 ## What is not here
-* **Repeating gradients** (§3.5), which are the same line with the stop list
-  tiled along it.
-* **Transition hints** (§3.4.2's `<percentage>` between two stops), which bend
-  the interpolation rather than moving a stop.
 * **The colours themselves**, which are `nome.cspace`'s, and the painting,
   which is the display list's.
 
-(D403, D404, D405, D410.)
+(D403, D404, D405, D410, D411.)

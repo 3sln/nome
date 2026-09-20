@@ -23,6 +23,7 @@ import (
 	"nome/gradient"
 	"nome/lu"
 	"nome/port"
+	"nome/pow"
 	"nome/trig"
 )
 
@@ -458,6 +459,132 @@ func main() {
 			" times", off))
 		ok(phase == 0, fmt.Sprintf("two copies wrapped differently %d"+
 			" times", phase))
+	}
+
+	// --------------------------------------- §3.4.2's transition hint
+	//
+	// A hinted gradient prints as the curve sampled into straight
+	// pieces, and with red at one end and blue at the other the BLUE
+	// COMPONENT IS THE COLOUR WEIGHTING ITSELF -- read off at nine
+	// positions with no rendering in between.
+	{
+		path := filepath.Join(repo, "test", "gradient", "hints.txt")
+		fh, err := os.Open(path)
+		if err != nil {
+			fmt.Printf("  FAIL %v\n", err)
+			os.Exit(1)
+		}
+		defer fh.Close()
+		hints, points, worst := 0, 0, int32(0)
+		sc := bufio.NewScanner(fh)
+		for n := 1; sc.Scan(); n++ {
+			line := strings.TrimSpace(sc.Text())
+			if line == "" || strings.HasPrefix(line, "#") {
+				continue
+			}
+			f := strings.Fields(line)
+			iv := func(at int) int32 {
+				v, err := strconv.Atoi(f[at])
+				if err != nil {
+					fmt.Printf("  FAIL %s:%d: %q is not a number\n", path,
+						n, f[at])
+					os.Exit(1)
+				}
+				return int32(v)
+			}
+			hint := iv(1)
+			hints++
+			bad := ""
+			for at := 4; at+1 < len(f) && f[at-1] == "point"; at += 3 {
+				p := iv(at)
+				want := iv(at + 1)
+				got := gradient.GdHint(p, hint)
+				d := got - want
+				if d < 0 {
+					d = -d
+				}
+				if d > worst {
+					worst = d
+				}
+				points++
+				// A THOUSANDTH OF THE WAY BETWEEN TWO COLOURS. Chrome
+				// writes its curve to four decimal places, which is
+				// already seven of these units, and the power is taken
+				// through a logarithm and an exponential that each cost
+				// a few more.
+				if d > 64 && bad == "" {
+					bad = fmt.Sprintf("a hint at %d puts %d at %d and"+
+						" Chrome puts it at %d", hint, p, got, want)
+				}
+			}
+			ok(bad == "", bad)
+		}
+		fmt.Printf("  %d hints and %d points against Chrome, worst %d in"+
+			" 65536\n", hints, points, worst)
+	}
+
+	// AND THE HINT IS WHERE THE HALFWAY COLOUR IS, which is the whole of
+	// what §3.4.2 says it means -- and the one value the curve has to
+	// hit exactly whatever the arithmetic did on the way.
+	{
+		halves, ends, rising, straight := 0, 0, 0, 0
+		one := pow.PwOne()
+		for h := int32(256); h < one; h += 419 {
+			got := gradient.GdHint(h, h)
+			d := got - one/2
+			if d < 0 {
+				d = -d
+			}
+			if d > 64 {
+				halves++
+			}
+			// The two ends are exact.
+			if gradient.GdHint(0, h) != 0 ||
+				gradient.GdHint(one, h) != one {
+				ends++
+			}
+			// And the curve only rises.
+			last := int32(-1)
+			for p := int32(0); p <= one; p += 1021 {
+				v := gradient.GdHint(p, h)
+				if v < last {
+					rising++
+				}
+				last = v
+			}
+		}
+		// A HINT IN THE MIDDLE IS NO HINT AT ALL, which the
+		// specification points out and the arithmetic gives without a
+		// case for it.
+		for p := int32(0); p <= one; p += 337 {
+			d := gradient.GdHint(p, one/2) - p
+			if d < 0 {
+				d = -d
+			}
+			if d > 64 {
+				straight++
+			}
+		}
+		// AND A STOP'S OWN POSITION IS THE STOP'S OWN COLOUR, even where
+		// the hint is at that same end and says the opposite. This is the
+		// one place the rules meet: a hint at nothing makes the second
+		// colour begin immediately, and the first stop is still the first
+		// stop.
+		ok(gradient.GdHint(0, 0) == 0 && gradient.GdHint(one, one) == one &&
+			gradient.GdHint(0, one) == 0 && gradient.GdHint(one, 0) == one,
+			"a stop's own position did not have the stop's own colour"+
+				" where a hint sat on it")
+		ok(halves == 0, fmt.Sprintf("the halfway colour was not at the"+
+			" hint %d times", halves))
+		ok(ends == 0, fmt.Sprintf("a hinted curve did not start or end"+
+			" where the stops are, %d times", ends))
+		ok(rising == 0, fmt.Sprintf("a hinted curve went backwards %d"+
+			" times", rising))
+		ok(straight == 0, fmt.Sprintf("a hint in the middle was not a"+
+			" straight line %d times", straight))
+		// AND A HINT AT EITHER END IS A STEP.
+		ok(gradient.GdHint(1, 0) == one && gradient.GdHint(one-1, one) == 0,
+			"a hint at an end was not a step")
 	}
 
 	// ------------------------------- css-images-4 §3.3's cone, drawn
