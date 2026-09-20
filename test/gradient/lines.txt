@@ -1,0 +1,35 @@
+# Where a linear gradient's line and stops are, per Chrome,
+# printed. Written by kin/scripts/gradientcorpus.py; see
+# test/gradient/README.md. LENGTHS ARE LAYOUT UNITS and an ANGLE
+# IS DEGREES AT `one`, the same 64th, which is what
+# nome.cssvalues reads one at.
+#
+# case <name> box <w> <h> angle <a>
+#   stops <given> <position> x n        -1 -1 ends the list
+#   -> line <x0> <y0> <x1> <y1> at <position> x n
+
+case to-top box 19264 12992 angle 0 stops 0 0 0 0 -1 -1 -> line 0 12992 0 0 at 0 12992
+case to-right box 19264 12992 angle 5760 stops 0 0 0 0 -1 -1 -> line 0 0 19264 0 at 0 19264
+case to-bottom box 19264 12992 angle 11520 stops 0 0 0 0 -1 -1 -> line 0 0 0 12992 at 0 12992
+case to-left box 19264 12992 angle 17280 stops 0 0 0 0 -1 -1 -> line 19264 0 0 0 at 0 19264
+case default box 19264 12992 angle 11520 stops 0 0 0 0 -1 -1 -> line 0 0 0 12992 at 0 12992
+case deg-35 box 19264 12992 angle 2240 stops 0 0 0 0 -1 -1 -> line 3411 15380 15853 -2388 at 0 21692
+case deg-125 box 19264 12992 angle 8000 stops 0 0 0 0 -1 -1 -> line 117 -167 19147 13159 at 0 23232
+case deg-215 box 19264 12992 angle 13760 stops 0 0 0 0 -1 -1 -> line 15853 -2388 3411 15380 at 0 21692
+case deg-305 box 19264 12992 angle 19520 stops 0 0 0 0 -1 -1 -> line 19147 13159 117 -167 at 0 23232
+case deg-negative box 19264 12992 angle -2560 stops 0 0 0 0 -1 -1 -> line 16810 15051 2454 -2059 at 0 22335
+case deg-over box 19264 12992 angle 25600 stops 0 0 0 0 -1 -1 -> line 2454 15051 16810 -2059 at 0 22335
+case deg-fraction box 19264 12992 angle 800 stops 0 0 0 0 -1 -1 -> line 7808 14723 11456 -1731 at 0 16854
+case deg-tall box 7872 18624 angle 2240 stops 0 0 0 0 -1 -1 -> line -1734 17410 9606 1214 at 0 19771
+case deg-square box 12800 12800 angle 2240 stops 0 0 0 0 -1 -1 -> line 1287 13701 11513 -901 at 0 17827
+case deg-45-square box 12800 12800 angle 2880 stops 0 0 0 0 -1 -1 -> line 0 12800 12800 0 at 0 18102
+case stops-plain box 19264 12992 angle 5760 stops 0 0 1 5779 0 0 -1 -1 -> line 0 0 19264 0 at 0 5779 19264
+case stops-run box 19264 12992 angle 5760 stops 0 0 0 0 0 0 0 0 0 0 -1 -1 -> line 0 0 19264 0 at 0 4816 9632 14448 19264
+case stops-backwards box 19264 12992 angle 5760 stops 0 0 1 11558 1 5779 0 0 -1 -1 -> line 0 0 19264 0 at 0 11558 11559 19264
+case stops-px box 19264 12992 angle 5760 stops 0 0 1 9600 0 0 -1 -1 -> line 0 0 19264 0 at 0 9600 19264
+case stops-mixed-run box 19264 12992 angle 5760 stops 0 0 0 0 1 13485 0 0 0 0 -1 -1 -> line 0 0 19264 0 at 0 6742 13485 16374 19264
+case stops-tail box 19264 12992 angle 5760 stops 0 0 1 4816 0 0 0 0 0 0 -1 -1 -> line 0 0 19264 0 at 0 4816 9632 14448 19264
+case stops-angled box 19264 12992 angle 2240 stops 0 0 1 6508 0 0 -1 -1 -> line 3411 15380 15853 -2388 at 0 6508 21692
+
+# Not here:
+#   stops-both: Chrome's 4 stops are not the 5 declared -- it merges stops that land on the same point

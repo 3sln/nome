@@ -1,0 +1,197 @@
+;; P5.8: where a linear gradient's line is, and where its stops sit on it.
+;;
+;; css-images-3 §3.1 and §3.4.3, vendored at
+;; `test/background/css-images-3.html`. A gradient is `specified by defining
+;; the starting point and ending point of a GRADIENT LINE`, and everything
+;; else -- the colours, the interpolation, the painting -- happens along it.
+;; This says where the line is and where on it each stop lands.
+;;
+;; §3.1's ENDPOINTS ARE NOT THE BOX'S CORNERS:
+;;
+;;   Starting from the center of the gradient box, extend a line at the
+;;   specified angle in both directions. The ENDING POINT is the point on
+;;   the gradient line where a line drawn PERPENDICULAR to the gradient line
+;;   would intersect the CORNER of the gradient box in the specified
+;;   direction. The starting point is determined identically, but in the
+;;   opposite direction.
+;;
+;; which is what makes a gradient `pure white exactly at the corner, and
+;; pure black exactly at the opposite corner` however the box is shaped. The
+;; arithmetic that falls out is one line: the gradient line's length is
+;; |W sin A| + |H cos A|, centred on the box.
+;;
+;; §3.4.3's FIXUP IS THREE STEPS IN ORDER and the order is the rule. A
+;; position that runs backwards is dragged forward to the largest before it,
+;; and only THEN are the stops with no position of their own spread evenly
+;; through what is left -- so a backwards stop changes where its neighbours
+;; land, and a reader who spread first would put them somewhere else.
+(ns nome.gradient
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.port :refer [cells-push cells-drop cells-at cells-len
+                               cells-set]]
+            [nome.lu :refer [lu-scale lu-add lu-sub]]
+            [nome.trig :refer [tg-sin tg-cos tg-one]]
+            [kin.lang :refer [defn return let set while if comment do
+                              + - * < > <= >= == != quot rem]]))
+
+(defn ^I32 gd-abs [^I32 v]
+  (if (< v 0)
+    (return (- 0 v)))
+  (return v))
+
+(defn ^:pub ^I32 gd-length [^I32 w ^I32 h ^I32 angle]
+  (comment "The gradient line's length: `|W sin A| + |H cos A|`.")
+  (comment "")
+  (comment "THE ABSOLUTE VALUES ARE THE WHOLE OF THE FOUR QUADRANTS. A")
+  (comment "line at 200 degrees is as long as one at 20, because the")
+  (comment "corner it reaches is the opposite one and the box is a")
+  (comment "rectangle; without them the length would go negative in two")
+  (comment "quadrants out of four and the gradient would run backwards.")
+  (return (lu-add (gd-abs (lu-scale w (tg-sin angle) (tg-one)))
+                  (gd-abs (lu-scale h (tg-cos angle) (tg-one))))))
+
+(defn ^:pub ^I32 gd-line [^:mut ^Cells out ^I32 w ^I32 h ^I32 angle]
+  (comment "The gradient line for a box of `w` by `h`: the start's x and")
+  (comment "y, then the end's, relative to the box's top left corner.")
+  (comment "")
+  (comment "ZERO DEGREES POINTS UP AND POSITIVE ANGLES TURN CLOCKWISE --")
+  (comment "§3.1.1 says so for this argument in particular -- so the")
+  (comment "direction is (sin, -cos) in a coordinate system whose y runs")
+  (comment "DOWN the page. The minus is the whole of the difference")
+  (comment "between CSS's angle and a mathematician's.")
+  (cells-drop out 0)
+  (let [^I32 span (gd-length w h angle)
+        ^I32 half-w (lu-scale w 1 2)
+        ^I32 half-h (lu-scale h 1 2)]
+    (let [^I32 half (lu-scale span 1 2)
+          ^I32 dx (lu-scale half (tg-sin angle) (tg-one))
+          ^I32 dy (lu-scale half (tg-cos angle) (tg-one))]
+      (cells-push out (lu-sub half-w dx))
+      (cells-push out (lu-add half-h dy))
+      (cells-push out (lu-add half-w dx))
+      (cells-push out (lu-sub half-h dy))))
+  (return 0))
+
+(defn ^I32 gd-given [^Cells in ^I32 i ^I32 n]
+  (comment "Whether the stop at `i` has a position -- counting the two")
+  (comment "ends, which step one has already answered for.")
+  (if (== i 0)
+    (return 1))
+  (if (== i (- n 1))
+    (return 1))
+  (return (cells-at in (* i 2))))
+
+(defn ^I32 gd-next [^Cells in ^I32 n ^I32 from]
+  (comment "The first stop at or after `from` that has a position. The")
+  (comment "last one always does, so the search cannot run off the end.")
+  (let [^:mut ^I32 i from]
+    (while (< i n)
+      (do (if (== (gd-given in i n) 1)
+            (return i))
+          (set i (+ i 1)))))
+  (return (- n 1)))
+
+(defn ^:pub ^I32 gd-stops [^:mut ^Cells out ^Cells in ^I32 span]
+  (comment "§3.4.3's fixup. `in` holds a pair a stop -- whether it was")
+  (comment "given a position, and the position, already resolved into")
+  (comment "layout units ALONG THE LINE by the caller, since a length and")
+  (comment "a percentage are both lengths by the time they get here.")
+  (comment "`span` is the line's own length, which is what the last stop")
+  (comment "falls back to.")
+  (comment "")
+  (comment "THE THREE STEPS RUN IN ORDER AND THE ORDER IS THE RULE: the")
+  (comment "ends are filled in first, then a backwards position is")
+  (comment "dragged forward to the largest before it, and only THEN are")
+  (comment "the stops with no position spread evenly through what is")
+  (comment "left. A reader who spread first would spread through the")
+  (comment "wrong gaps -- the backwards stop moves, and the run beside it")
+  (comment "lands somewhere else.")
+  (cells-drop out 0)
+  (let [^I32 n (quot (cells-len in) 2)]
+    (if (< n 1)
+      (return 0))
+    (let [^:mut ^I32 i 0]
+      (while (< i n)
+        (do (cells-push out (cells-at in (+ (* i 2) 1)))
+            (set i (+ i 1)))))
+    (comment "One: `if the FIRST color stop does not have a position, set")
+    (comment "its position to 0%. If the LAST color stop does not have a")
+    (comment "position, set its position to 100%.`")
+    (if (== (cells-at in 0) 0)
+      (cells-set out 0 0))
+    (if (== (cells-at in (- (* n 2) 2)) 0)
+      (cells-set out (- n 1) span))
+    (comment "Two: `if a color stop ... has a position that is LESS THAN")
+    (comment "the specified position of any ... before it, set its")
+    (comment "position to be equal to the LARGEST specified position of")
+    (comment "any ... before it` -- a running maximum, in one pass.")
+    (let [^:mut ^I32 j 0
+          ^:mut ^I32 seen 0
+          ^:mut ^I32 any 0]
+      (while (< j n)
+        (do (if (== (gd-given in j n) 1)
+              (do (if (== any 1)
+                    (if (< (cells-at out j) seen)
+                      (cells-set out j seen)))
+                  (set seen (cells-at out j))
+                  (set any 1)))
+            (set j (+ j 1)))))
+    (comment "Three: `for each run of adjacent color stops without")
+    (comment "positions, set their positions so that they are EVENLY")
+    (comment "SPACED between the preceding and following color stops with")
+    (comment "positions.` The first stop has one by now, so a run always")
+    (comment "has something before it.")
+    (let [^:mut ^I32 at 1]
+      (while (< at n)
+        (do (if (== (gd-given in at n) 0)
+              (do (let [^I32 after (gd-next in n at)
+                        ^I32 before (- at 1)]
+                    (let [^I32 lo (cells-at out before)
+                          ^I32 hi (cells-at out after)
+                          ^I32 gaps (- after before)
+                          ^:mut ^I32 k at]
+                      (while (< k after)
+                        (do (cells-set out k
+                                       (lu-add lo (lu-scale (lu-sub hi lo)
+                                                            (- k before)
+                                                            gaps)))
+                            (set k (+ k 1))))
+                      (set at after))))
+              (set at (+ at 1)))))))
+  (return 0))
+
+(defn ^:pub ^I32 probe [^:mut ^Cells out ^:mut ^Cells in]
+  (comment "Through the identity gate: a turn of gradient lines on boxes")
+  (comment "of three shapes, and a fixup whose stops are given, missing,")
+  (comment "and backwards.")
+  (let [^:mut ^I32 acc 3719
+        ^:mut ^I32 a -23040]
+    (while (<= a 46080)
+      (do (gd-line out 19264 12992 a)
+          (let [^:mut ^I32 i 0]
+            (while (< i 4)
+              (do (set acc (+ (* acc 31) (+ (cells-at out i) 1)))
+                  (set i (+ i 1)))))
+          (gd-line out 12992 19264 a)
+          (let [^:mut ^I32 j 0]
+            (while (< j 4)
+              (do (set acc (+ (* acc 31) (+ (cells-at out j) 1)))
+                  (set j (+ j 1)))))
+          (set acc (+ (* acc 31) (+ (gd-length 6400 6400 a) 1)))
+          (set a (+ a 271))))
+    (let [^:mut ^I32 k 0]
+      (while (< k 32)
+        (do (cells-drop in 0)
+            (let [^:mut ^I32 i 0]
+              (while (< i 6)
+                (do (cells-push in (rem (+ k i) 2))
+                    (cells-push in (- (* 1600 (rem (* (+ i 1) (+ k 1)) 7))
+                                      1600))
+                    (set i (+ i 1)))))
+            (gd-stops out in 19264)
+            (let [^:mut ^I32 m 0]
+              (while (< m 6)
+                (do (set acc (+ (* acc 31) (+ (cells-at out m) 1)))
+                    (set m (+ m 1)))))
+            (set k (+ k 1)))))
+    (return acc)))

@@ -1,0 +1,90 @@
+;; Sine and cosine, for an engine with no floating point.
+;;
+;; `nome.cssvalues` already says what an angle is -- DEGREES AT `one`, a
+;; 64th of a degree -- because that is the scale a hue is read at and a
+;; `calc()` computes in. This turns one into a ratio, at the scale
+;; `nome.trigtable` holds: 65536 for a whole turn of the unit circle's
+;; radius.
+;;
+;; A TABLE AND AN INTERPOLATION, and the reason is arithmetic rather than
+;; taste. CORDIC would need a table too and twenty iterations besides; a
+;; polynomial needs a cube and a fifth power of a fraction, which in fixed
+;; point is where the precision goes. Sampling sine every quarter degree
+;; costs 361 numbers and is wrong by two parts in a million, which over a
+;; gradient line the length of a page is a fifth of a layout unit.
+;;
+;; AND A QUARTER TURN IS THE WHOLE TABLE. The other three are the same
+;; numbers read backwards or negated -- sin(180-x) = sin(x), sin(180+x) =
+;; -sin(x) -- so a table of the first quadrant with the three reflections
+;; written out is smaller than a table of four quadrants AND says why the
+;; other three are what they are.
+(ns nome.trig
+  (:require [nome.lang :refer [I32]]
+            [nome.trigtable :refer [tt-sine-at]]
+            [nome.lu :refer [round-div]]
+            [kin.lang :refer [defn return let set while if comment do
+                              + - * < > <= >= == != quot rem]]))
+
+(defn ^:pub ^I32 tg-one []
+  (comment "What a sine of 1 comes back as.")
+  (return 65536))
+
+(defn ^:pub ^I32 tg-degree []
+  (comment "A degree, in the units an angle is carried in: SPEC §7's")
+  (comment "`one`, the same 64th that a length is measured in, because")
+  (comment "`nome.cssvalues` reads an angle at that scale and a second")
+  (comment "scale here would be a second thing to get wrong.")
+  (return 64))
+
+(defn ^:pub ^I32 tg-turn [] (return 23040))
+(defn ^:pub ^I32 tg-quarter [] (return 5760))
+
+(defn ^I32 tg-quadrant [^I32 units]
+  (comment "Sine of an angle in 0..90 degrees, from the table, with the")
+  (comment "quarter degree between two entries interpolated.")
+  (let [^I32 i (quot units 16)
+        ^I32 f (rem units 16)
+        ^I32 lo (tt-sine-at 0 i 0)]
+    (if (== f 0)
+      (return lo))
+    (let [^I32 hi (tt-sine-at 0 (+ i 1) 0)]
+      (return (+ lo (round-div (* (- hi lo) f) 16))))))
+
+(defn ^:pub ^I32 tg-sin [^I32 angle]
+  (comment "Sine of an angle in degrees at `one`, scaled by `tg-one`.")
+  (comment "")
+  (comment "THE ANGLE WRAPS HERE AND NOWHERE ELSE. `angle-of` deliberately")
+  (comment "does not -- `calc(2turn + 50deg)` is 770 degrees, and an")
+  (comment "addition that wrapped would be a wrong answer rather than a")
+  (comment "large one -- so the wrap belongs to the consumer that needs a")
+  (comment "direction, which is this one.")
+  (let [^:mut ^I32 a (rem angle (tg-turn))]
+    (if (< a 0)
+      (set a (+ a (tg-turn))))
+    (if (< a (tg-quarter))
+      (return (tg-quadrant a)))
+    (if (< a (* 2 (tg-quarter)))
+      (return (tg-quadrant (- (* 2 (tg-quarter)) a))))
+    (if (< a (* 3 (tg-quarter)))
+      (return (- 0 (tg-quadrant (- a (* 2 (tg-quarter)))))))
+    (return (- 0 (tg-quadrant (- (tg-turn) a))))))
+
+(defn ^:pub ^I32 tg-cos [^I32 angle]
+  (comment "Cosine is sine a quarter turn ahead, which is the definition")
+  (comment "and not a shortcut -- and it keeps one table honest, because")
+  (comment "a second one could disagree with it.")
+  (return (tg-sin (+ angle (tg-quarter)))))
+
+(defn ^:pub ^I32 probe []
+  (comment "Through the identity gate: a whole turn either way at a step")
+  (comment "that is not a divisor of the table's, so that the")
+  (comment "interpolation runs at every remainder.")
+  (let [^:mut ^I32 acc 4231
+        ^:mut ^I32 a -23040]
+    (while (<= a 46080)
+      (do (set acc (+ (* acc 31) (+ (tg-sin a) 1)))
+          (set acc (+ (* acc 31) (+ (tg-cos a) 1)))
+          (set a (+ a 37))))
+    (set acc (+ (* acc 31) (+ (tg-one) 1)))
+    (set acc (+ (* acc 31) (+ (tg-degree) 1)))
+    (return acc)))

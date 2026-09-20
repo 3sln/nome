@@ -1,0 +1,117 @@
+# A linear gradient's line, and the stops on it
+
+css-images-3 §3.1 and §3.4.3, vendored at `../background/css-images-3.html`.
+`bb gradient` — 22 gradients against Chrome, **31 of 31**, sixteen mutations
+and none surviving.
+
+A gradient is *"specified by defining the starting point and ending point of a
+**gradient line**"*, and everything else — the colours, the interpolation, the
+painting — happens along it. `nome.gradient` says where the line is and where
+on it each stop lands.
+
+## The best oracle in this repository
+
+A gradient prints as a PDF **axial shading**. `/Coords` is the gradient line's
+two endpoints as exact numbers, and the stitching function's `/Bounds` are the
+stops' positions along it as fractions of one. Nothing is rasterised, nothing
+is rounded to a pixel: §3.1's `|W sin A| + |H cos A|` comes back to seven
+digits, and the two layout units of slack the gate allows are the sine table's,
+not Chrome's.
+
+## Two gradient lines are the same gradient when they differ perpendicularly
+
+§3.1's line runs through the **centre** of the box, and Chrome writes that one
+out for an angle. For a gradient along a side it puts the line on the **edge**
+instead — `to right` on a 301×203 box comes back as `(0,0)→(301,0)`, not
+`(0,101.5)→(301,101.5)`. That paints the same picture, because every point of a
+perpendicular has the same colour.
+
+So the gate compares the line's **vector**, which carries its direction and its
+length, and then checks that the two lines lie on top of each other: the offset
+between their midpoints has no component along the direction. Centring is a law
+instead — `x₀ + x₁ = W` for every angle and box.
+
+## The endpoints are not the corners
+
+> Starting from the center of the gradient box, extend a line at the specified
+> angle in both directions. The **ending point** is the point on the gradient
+> line where a line drawn **perpendicular** to the gradient line would
+> intersect the **corner** of the gradient box in the specified direction.
+
+That is what makes a gradient *"pure white exactly at the corner, and pure
+black exactly at the opposite corner"* whatever the box's shape, and the
+arithmetic that falls out is one line: `|W sin A| + |H cos A|`. The gate checks
+the *sentence* as well as the formula — the corner in the line's direction,
+projected onto the direction, is half the line's length — so a formula that
+happened to be right for square boxes would still fail.
+
+And the absolute values are the whole of the four quadrants: a line at 200° is
+as long as one at 20°, because the corner it reaches is the opposite one.
+Without them the length goes negative in two quadrants out of four.
+
+## Sine, without floating point
+
+kin has no trigonometry, so `nome.trigtable` holds a quarter turn of sine
+sampled **every quarter degree** and scaled by **65536**, and `nome.trig`
+interpolates between two samples.
+
+* **A quarter degree** because linear interpolation between two samples of sine
+  is wrong by at most `h²/8` in radians — two parts in a million here — and a
+  gradient line the length of a page is twenty thousand layout units, so the
+  error cannot reach one of them. Measured against Chrome: **two**.
+* **65536** because a length times a sine is then one multiply and one rounded
+  division by a power of two.
+* **A quarter turn is the whole table.** The other three quadrants are the same
+  numbers read backwards or negated, and writing the three reflections out is
+  both smaller than four tables and an explanation of why they are what they
+  are.
+* **The angle wraps here and nowhere else.** `nome.cssvalues`' `angle-of`
+  deliberately does not — `calc(2turn + 50deg)` is 770 degrees, and an addition
+  that wrapped would be a wrong answer rather than a large one — so the wrap
+  belongs to the consumer that needs a *direction*.
+
+## §3.4.3's three steps, in order
+
+> If the **first** color stop does not have a position, set its position to 0%.
+> If the **last** … 100%. … If a color stop … has a position that is **less
+> than** the specified position of any … before it, set its position to be
+> equal to the **largest** … before it. … If any color stop **still** does not
+> have a position, then, for each run of adjacent color stops without
+> positions, set their positions so that they are **evenly spaced** between the
+> preceding and following color stops with positions.
+
+The order is the rule. A backwards stop is dragged forward *before* the runs
+are spread, so it changes where its neighbours land — a reader who spread first
+would spread through the wrong gaps. `stops-both` is the case: `red, lime 40%,
+aqua, yellow 20%, blue` puts yellow at 40% and then aqua at 40% too.
+
+**A percentage is of the gradient line, not of the box.** Invisible while the
+line runs along a side, and 30% of 339px rather than of 301px the moment it
+does not — `stops-angled` is what says so.
+
+## What Chrome does that the specification does not
+
+* **It nudges two coincident stops apart by one layout unit**, so the hard
+  transition between them stays hard. `stops-backwards` comes back as
+  `0, 11558, 11559, 19264` where the fixup gives `0, 11558, 11558, 19264`; the
+  gate's two units of slack covers it.
+* **It merges stops that land on the same point.** `red, lime 40%, aqua,
+  yellow 20%, blue` is four stops in the file where five were declared, so that
+  case is recorded in the corpus as one it could not read rather than as an
+  expectation.
+* **A first stop that is not at the start makes it insert a flat segment**, and
+  the bounds stop being the stops. Every fixup case here therefore leaves both
+  ends without positions of their own — which exercises step one anyway.
+
+## What is not here
+
+* **Radial and conic gradients** (§3.2, and css-images-4), which have their own
+  gradient line and their own sizing keywords.
+* **Repeating gradients** (§3.5), which are the same line with the stop list
+  tiled along it.
+* **Transition hints** (§3.4.2's `<percentage>` between two stops), which bend
+  the interpolation rather than moving a stop.
+* **The colours themselves**, which are `nome.cspace`'s, and the painting,
+  which is the display list's.
+
+(D403.)
