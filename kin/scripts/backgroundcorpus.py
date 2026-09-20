@@ -371,7 +371,11 @@ def main(argv):
         "# test/background/README.md. LENGTHS ARE LAYOUT UNITS, a 64th of a",
         "# CSS pixel, which is what Blink measures in as well.",
         "#",
-        "# case <name> area <w> <h> image <w> <h> (CSS px)",
+        "# case <name> area <w> <h> image <w> <h> <rw> <rh> (CSS px; a",
+        "#                                        natural dimension is -1",
+        "#                                        where the image has none,",
+        "#                                        and the ratio 0 0 where it",
+        "#                                        has none)",
         "#   size <kind> <value> <kind> <value>   0 auto, 1 length, 2 percent",
         "#                                        (hundredths), 3 cover,",
         "#                                        4 contain",
@@ -432,9 +436,10 @@ def main(argv):
             ox = ox % sx
         if sy > 0:
             oy = oy % sy
-        lines.append("case %s area %d %d image %d %d size %s repeat %d %d"
-                     " position %s -> tile %d %d step %d %d origin %d %d"
-                     % (name, lu(pw), lu(ph), iw, ih,
+        lines.append("case %s area %d %d image %d %d %d %d size %s"
+                     " repeat %d %d position %s -> tile %d %d step %d %d"
+                     " origin %d %d"
+                     % (name, lu(pw), lu(ph), iw, ih, iw, ih,
                         " ".join(str(v) for v in size_of(size)), rx, ry,
                         " ".join(str(v) for v in position_of(pos)),
                         tw, th, sx, sy, ox, oy))

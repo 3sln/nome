@@ -27,13 +27,13 @@ import (
 )
 
 type shot struct {
-	name                   string
-	pw, ph, nw, nh         int32
-	kx, vx, ky, vy         int32
-	rx, ry                 int32
-	fx, lx, px, fy, ly, py int32
-	tw, th, sx, sy, ox, oy int32
-	line                   int
+	name                     string
+	pw, ph, nw, nh, rw, rh   int32
+	kx, vx, ky, vy           int32
+	rex, rey                 int32
+	fx, lx, pcx, fy, ly, pcy int32
+	tw, th, sx, sy, ox, oy   int32
+	line, slack              int
 }
 
 func main() {
@@ -55,58 +55,93 @@ func main() {
 		note(what)
 	}
 
-	path := filepath.Join(repo, "test", "background", "tiles.txt")
-	fh, err := os.Open(path)
-	if err != nil {
-		fmt.Printf("  FAIL %v\n", err)
-		os.Exit(1)
-	}
-	var shots []shot
-	sc := bufio.NewScanner(fh)
-	for n := 1; sc.Scan(); n++ {
-		s := strings.TrimSpace(sc.Text())
-		if s == "" || strings.HasPrefix(s, "#") {
-			continue
-		}
-		f := strings.Fields(s)
-		// case <name> area w h image w h size kx vx ky vy repeat rx ry
-		// position fx lx px fy ly py -> tile w h step x y origin x y
-		if len(f) != 33 || f[0] != "case" || f[23] != "->" {
-			fmt.Printf("  FAIL %s:%d: %d fields, not 33\n", path, n, len(f))
+	// TWO CORPORA AND TWO TOLERANCES. `tiles.txt` is read out of Chrome's
+	// printed PDF, which keeps Blink's own 64ths, so two units is the whole
+	// of the slack. `svg.txt` is read off a SCREENSHOT, because Chrome's
+	// print path rasterises an SVG background and leaves no geometry in the
+	// file at all.
+	//
+	// A PIXEL AND A HALF for those. A painted edge is snapped, and where
+	// only ONE tile fits an axis its size is read as twice the painted
+	// block -- which doubles the half-pixel that edge is good to -- and
+	// Chrome's own rounding of `contain` adds another half on top. What
+	// these cases are about is WHICH RULE APPLIES, and the rules differ by
+	// tens of pixels: the wrong branch of §4.3.1 gives 203 where the right
+	// one gives 150.5.
+	load := func(name string, slack int) []shot {
+		path := filepath.Join(repo, "test", "background", name)
+		fh, err := os.Open(path)
+		if err != nil {
+			fmt.Printf("  FAIL %v\n", err)
 			os.Exit(1)
 		}
-		iv := func(at int) int32 {
-			v, err := strconv.Atoi(f[at])
-			if err != nil {
-				fmt.Printf("  FAIL %s:%d: %q is not a number\n", path, n,
-					f[at])
+		defer fh.Close()
+		var shots []shot
+		sc := bufio.NewScanner(fh)
+		for n := 1; sc.Scan(); n++ {
+			s := strings.TrimSpace(sc.Text())
+			if s == "" || strings.HasPrefix(s, "#") {
+				continue
+			}
+			f := strings.Fields(s)
+			// case <name> area w h image w h rw rh size kx vx ky vy
+			// repeat rx ry position fx lx px fy ly py
+			//   -> tile w h step x y origin x y
+			if len(f) != 35 || f[0] != "case" || f[25] != "->" {
+				fmt.Printf("  FAIL %s:%d: %d fields, not 35\n", path, n,
+					len(f))
 				os.Exit(1)
 			}
-			return int32(v)
+			iv := func(at int) int32 {
+				v, err := strconv.Atoi(f[at])
+				if err != nil {
+					fmt.Printf("  FAIL %s:%d: %q is not a number\n", path,
+						n, f[at])
+					os.Exit(1)
+				}
+				return int32(v)
+			}
+			// A natural dimension of -1 is an image that has none, and it
+			// stays -1 rather than becoming -64.
+			px := func(at int) int32 {
+				v := iv(at)
+				if v < 0 {
+					return -1
+				}
+				return v * 64
+			}
+			shots = append(shots, shot{name: f[1], line: n, slack: slack,
+				pw: iv(3), ph: iv(4), nw: px(6), nh: px(7),
+				rw: iv(8), rh: iv(9),
+				kx: iv(11), vx: iv(12), ky: iv(13), vy: iv(14),
+				rex: iv(16), rey: iv(17),
+				fx: iv(19), lx: iv(20), pcx: iv(21),
+				fy: iv(22), ly: iv(23), pcy: iv(24),
+				tw: iv(27), th: iv(28), sx: iv(30), sy: iv(31),
+				ox: iv(33), oy: iv(34)})
 		}
-		// The image's natural size is in whole CSS px; everything else is
-		// already in layout units.
-		shots = append(shots, shot{name: f[1], line: n,
-			pw: iv(3), ph: iv(4), nw: iv(6) * 64, nh: iv(7) * 64,
-			kx: iv(9), vx: iv(10), ky: iv(11), vy: iv(12),
-			rx: iv(14), ry: iv(15),
-			fx: iv(17), lx: iv(18), px: iv(19),
-			fy: iv(20), ly: iv(21), py: iv(22),
-			tw: iv(25), th: iv(26), sx: iv(28), sy: iv(29),
-			ox: iv(31), oy: iv(32)})
+		return shots
 	}
+	shots := load("tiles.txt", 2)
+	drawn := load("svg.txt", 96)
+	shots = append(shots, drawn...)
 
 	out := port.NewCells()
-	near := func(a, b int32) bool {
-		d := a - b
-		if d < 0 {
-			d = -d
-		}
-		return d <= 2
-	}
+	worst := map[int]int{}
 	for _, s := range shots {
-		background.BgLayer(out, s.pw, s.ph, s.nw, s.nh, s.kx, s.vx, s.ky,
-			s.vy, s.rx, s.ry, s.fx, s.lx, s.px, s.fy, s.ly, s.py)
+		near := func(a, b int32) bool {
+			d := a - b
+			if d < 0 {
+				d = -d
+			}
+			if int(d) > worst[s.slack] {
+				worst[s.slack] = int(d)
+			}
+			return int(d) <= s.slack
+		}
+		background.BgLayer(out, s.pw, s.ph, s.nw, s.nh, s.rw, s.rh, s.kx,
+			s.vx, s.ky, s.vy, s.rex, s.rey, s.fx, s.lx, s.pcx, s.fy, s.ly,
+			s.pcy)
 		tw, th := port.CellsAt(out, 0), port.CellsAt(out, 1)
 		sx, sy := port.CellsAt(out, 2), port.CellsAt(out, 3)
 		ox, oy := port.CellsAt(out, 4), port.CellsAt(out, 5)
@@ -148,7 +183,9 @@ func main() {
 		}
 		ok(bad == "", bad)
 	}
-	fmt.Printf("  %d layers against Chrome\n", len(shots))
+	fmt.Printf("  %d layers printed against Chrome, worst difference %d"+
+		" units; %d drawn, worst %d\n", len(shots)-len(drawn), worst[2],
+		len(drawn), worst[96])
 
 	// ------------------------------- and what a browser cannot be asked
 	//
@@ -218,6 +255,24 @@ func main() {
 			" cases", cratio))
 		ok(order == 0, fmt.Sprintf("a contained size beat a covering one"+
 			" in %d cases", order))
+		// AND WITH NO RATIO THERE IS NOTHING TO PRESERVE: §4.3.2's last
+		// sentence, `if the object doesn't have a natural aspect ratio,
+		// the concrete object size is the specified constraint
+		// rectangle`, which makes contain and cover the same answer.
+		shapeless := 0
+		for pw := int32(64); pw <= 400*64; pw += 907 {
+			for ph := int32(64); ph <= 300*64; ph += 1303 {
+				for _, c := range []int32{0, 1} {
+					if background.BgFit(0, 0, pw, ph, 0, c) != pw ||
+						background.BgFit(0, 0, pw, ph, 1, c) != ph {
+						shapeless++
+					}
+				}
+			}
+		}
+		ok(shapeless == 0, fmt.Sprintf("an image with no ratio was not"+
+			" stretched to the area in %d cases", shapeless))
+
 		// AND THE DIVERGENCE ITSELF, stated as a number rather than as a
 		// remark: the 2:1 image in Chrome's own 301x203 area.
 		ok(background.BgFit(8*64, 4*64, 301*64, 203*64, 0, 0) == 301*64 &&
@@ -323,7 +378,7 @@ func main() {
 				} else if step != 0 {
 					held++
 				}
-				background.BgLayer(out, area, area, 512, 256,
+				background.BgLayer(out, area, area, 512, 256, 8, 4,
 					background.BgLength(), tile, background.BgLength(),
 					tile, background.BgSpace(), background.BgSpace(),
 					0, 704, 0, 0, 704, 0)
@@ -351,8 +406,8 @@ func main() {
 		wrong := 0
 		for kx := int32(0); kx < 5; kx++ {
 			for rx := int32(0); rx < 4; rx++ {
-				background.BgLayer(out, 19264, 12992, 512, 256, kx, 3300,
-					kx, 1472, rx, rx, 0, 704, 2500, 1, 448, 7500)
+				background.BgLayer(out, 19264, 12992, 512, 256, 8, 4, kx,
+					3300, kx, 1472, rx, rx, 0, 704, 2500, 1, 448, 7500)
 				if port.CellsLen(out) != 6 {
 					wrong++
 				}

@@ -51,7 +51,7 @@ func BgNoRepeat() int32 {
 	return 3
 }
 
-func BgFit(nw int32, nh int32, pw int32, ph int32, axis int32, cover int32) int32 {
+func BgFit(rw int32, rh int32, pw int32, ph int32, axis int32, cover int32) int32 {
 	// §4.3.2: a `contain` constraint is `the LARGEST rectangle that
 	// has the object's natural aspect ratio and additionally has
 	// neither width nor height larger than the constraint
@@ -63,36 +63,58 @@ func BgFit(nw int32, nh int32, pw int32, ph int32, axis int32, cover int32) int3
 	// two, the ratio that covers is the larger, and everything else
 	// about them is the same sentence. `axis` is 0 for the width.
 	//
-	// AND THE SCALING IS DONE FROM THE NATURAL SIZE ONCE, not from a
-	// width that was already scaled: `nw * ph / nh` and `nh * pw /
-	// nw` each have one rounding, and a height taken from a rounded
+	// AND WITH NO RATIO THERE IS NOTHING TO PRESERVE: `in both
+	// cases, if the object doesn't have a natural aspect ratio, the
+	// concrete object size is THE SPECIFIED CONSTRAINT RECTANGLE` --
+	// so contain and cover are both the area, and an image with no
+	// shape of its own is stretched to whatever it was given.
+	//
+	// A RATIO IS A PAIR and `rw` alone is asked. Both numbers are
+	// positive or there is no ratio; half a ratio is not something
+	// a caller can have, and a second test for `rh` would be a
+	// test no input reaches -- which the mutation pass showed,
+	// the two guards masking each other.
+	//
+	// AND THE SCALING IS DONE FROM THE RATIO ONCE, not from a width
+	// that was already scaled: `rh * pw / rw` and `rw * ph / rh`
+	// each have one rounding, and a height taken from a rounded
 	// width would carry that rounding into the ratio.
-	var byw int32 = lu.LuScale(nh, pw, nw)
-	var byh int32 = lu.LuScale(nw, ph, nh)
-	if cover == 0 {
-		// The smaller of the two scalings is the one that fits.
-		if byw <= ph {
-			if axis == 0 {
-				return pw
-			} else {
-				return byw
-			}
-		}
+	if rw < 1 {
 		if axis == 0 {
-			return byh
+			return pw
 		} else {
 			return ph
 		}
 	}
-	if byw >= ph {
+	var tall int32 = lu.LuScale(pw, rh, rw)
+	var wide int32 = lu.LuScale(ph, rw, rh)
+	// `tall` is the height a full-width copy would have and
+	// `wide` the width a full-height one would. One of the two
+	// is the answer and which is which is the whole difference
+	// between the two constraints.
+	if cover == 0 {
+		if tall <= ph {
+			if axis == 0 {
+				return pw
+			} else {
+				return tall
+			}
+		}
+		if axis == 0 {
+			return wide
+		} else {
+			return ph
+		}
+	}
+	if tall >= ph {
 		if axis == 0 {
 			return pw
 		} else {
-			return byw
+			return tall
 		}
 	}
 	if axis == 0 {
-		return byh
+		return wide
 	} else {
 		return ph
 	}
@@ -109,44 +131,80 @@ func bgGiven(kind int32, value int32, area int32) int32 {
 	return -1
 }
 
-func BgSize(nw int32, nh int32, pw int32, ph int32, kx int32, vx int32, ky int32, vy int32, axis int32) int32 {
+func bgAcross(own int32, rw int32, rh int32, have int32, fallback int32, axis int32) int32 {
+	// §4.3.1's three answers for a dimension that was not given,
+	// in the order the specification puts them: `if the object has
+	// a NATURAL ASPECT RATIO, the missing dimension ... is
+	// calculated using that aspect ratio and the present dimension.
+	// OTHERWISE, if the missing dimension is present in the object's
+	// NATURAL DIMENSIONS, the missing dimension is taken from` them.
+	// `OTHERWISE, the missing dimension ... is taken from the
+	// DEFAULT OBJECT SIZE` -- which for a background is the
+	// positioning area.
+	//
+	// THE ORDER IS THE RULE. A ratio and a natural size that
+	// disagree can only come from an SVG that states both, and the
+	// ratio wins; an engine that reached for the natural dimension
+	// first would be right about every raster image and wrong
+	// about that one.
+	if rw > 0 {
+		if axis == 0 {
+			return lu.LuScale(have, rw, rh)
+		}
+		return lu.LuScale(have, rh, rw)
+	}
+	if own >= 0 {
+		return own
+	}
+	return fallback
+}
+
+func BgSize(nw int32, nh int32, rw int32, rh int32, pw int32, ph int32, kx int32, vx int32, ky int32, vy int32, axis int32) int32 {
 	// §2.9's first step: the concrete size before any rounding.
 	//
-	// `An AUTO value for one dimension is resolved by using the
-	// image's natural aspect ratio and the size of the other
-	// dimension, or failing that, using the image's natural size` --
-	// and with both auto the natural size is used, which is
-	// §4.3.1's `if the object has a natural height or width, its size
-	// is resolved as if its natural dimensions were given as the
-	// specified size`.
+	// A NATURAL DIMENSION MAY BE MISSING AND IS THEN -1. A raster
+	// image has both and an SVG need not have either, which is what
+	// the later branches of §4.3.1 are for: `if the specified size
+	// has no constraints: if the object has a natural height or
+	// width, its size is resolved AS IF ITS NATURAL DIMENSIONS WERE
+	// GIVEN AS THE SPECIFIED SIZE. Otherwise, its size is resolved
+	// as a CONTAIN CONSTRAINT against the default object size.`
+	//
+	// So `auto` with one natural dimension is not a third rule -- it
+	// is the `only a width or height` rule with the natural one
+	// standing in for what was specified, which is why this hands
+	// both cases to `bg-across`.
 	if kx == BgContain() {
-		return BgFit(nw, nh, pw, ph, axis, 0)
+		return BgFit(rw, rh, pw, ph, axis, 0)
 	}
 	if kx == BgCover() {
-		return BgFit(nw, nh, pw, ph, axis, 1)
+		return BgFit(rw, rh, pw, ph, axis, 1)
 	}
 	var gx int32 = bgGiven(kx, vx, pw)
 	var gy int32 = bgGiven(ky, vy, ph)
 	if gx < 0 {
 		if gy < 0 {
-			if axis == 0 {
-				return nw
-			} else {
-				return nh
+			// No constraint: the natural dimensions stand in.
+			gx = nw
+			gy = nh
+			if gx < 0 {
+				if gy < 0 {
+					return BgFit(rw, rh, pw, ph, axis, 0)
+				}
 			}
 		}
-		// A height was given and the width follows the ratio.
+	}
+	if gx < 0 {
 		if axis == 0 {
-			return lu.LuScale(nw, gy, nh)
-		} else {
-			return gy
+			return bgAcross(nw, rw, rh, gy, pw, 0)
 		}
+		return gy
 	}
 	if gy < 0 {
 		if axis == 0 {
 			return gx
 		}
-		return lu.LuScale(nh, gx, nw)
+		return bgAcross(nh, rw, rh, gx, ph, 1)
 	}
 	if axis == 0 {
 		return gx
@@ -237,7 +295,7 @@ func BgStep(area int32, tile int32, repeat int32) int32 {
 	return tile
 }
 
-func BgLayer(out *port.Cells, pw int32, ph int32, nw int32, nh int32, kx int32, vx int32, ky int32, vy int32, rx int32, ry int32, fx int32, lx int32, px int32, fy int32, ly int32, py int32) int32 {
+func BgLayer(out *port.Cells, pw int32, ph int32, nw int32, nh int32, rw int32, rh int32, kx int32, vx int32, ky int32, vy int32, rx int32, ry int32, fx int32, lx int32, px int32, fy int32, ly int32, py int32) int32 {
 	// One background layer's lattice: tile width and height, step in
 	// each axis, and the first tile's top left corner relative to the
 	// positioning area. Six numbers, pushed in that order.
@@ -250,25 +308,30 @@ func BgLayer(out *port.Cells, pw int32, ph int32, nw int32, nh int32, kx int32, 
 	// height depends on whether the WIDTH was rounded, and an axis
 	// cannot answer for itself.
 	port.CellsDrop(out, 0)
-	var tw int32 = BgSize(nw, nh, pw, ph, kx, vx, ky, vy, 0)
-	var th int32 = BgSize(nw, nh, pw, ph, kx, vx, ky, vy, 1)
+	var tw int32 = BgSize(nw, nh, rw, rh, pw, ph, kx, vx, ky, vy, 0)
+	var th int32 = BgSize(nw, nh, rw, rh, pw, ph, kx, vx, ky, vy, 1)
 	if rx == BgRound() {
 		tw = BgRounded(tw, pw)
 	}
 	if ry == BgRound() {
 		th = BgRounded(th, ph)
 	}
-	if rx == BgRound() {
-		if ry != BgRound() {
-			if ky == BgAuto() {
-				th = lu.LuScale(nh, tw, nw)
+	// `That other dimension is scaled so that the ORIGINAL
+	// ASPECT RATIO is restored` -- the image's own ratio, which
+	// an image that has none cannot restore.
+	if rw > 0 {
+		if rx == BgRound() {
+			if ry != BgRound() {
+				if ky == BgAuto() {
+					th = lu.LuScale(tw, rh, rw)
+				}
 			}
 		}
-	}
-	if ry == BgRound() {
-		if rx != BgRound() {
-			if kx == BgAuto() {
-				tw = lu.LuScale(nw, th, nh)
+		if ry == BgRound() {
+			if rx != BgRound() {
+				if kx == BgAuto() {
+					tw = lu.LuScale(th, rw, rh)
+				}
 			}
 		}
 	}
@@ -309,7 +372,7 @@ func Probe(out *port.Cells) int32 {
 		for rx < 4 {
 			var ry int32 = 0
 			for ry < 4 {
-				BgLayer(out, 19264, 12992, 512, 256, kind, 3300, (kind+1)/2, 1472, rx, ry, 0, 704, 2500, 1, 448, 7500)
+				BgLayer(out, 19264, 12992, 512, 256, 8, 4, kind, 3300, (kind+1)/2, 1472, rx, ry, 0, 704, 2500, 1, 448, 7500)
 				var i int32 = 0
 				for i < 6 {
 					acc = (acc * 31) + (port.CellsAt(out, i) + 1)
@@ -321,6 +384,22 @@ func Probe(out *port.Cells) int32 {
 		}
 		kind += 1
 	}
+	// And an image with no natural size, with a ratio and
+	// without one, which is where §4.3.1's later branches live.
+	var k int32 = 0
+	for k < 4 {
+		var kx int32 = 0
+		for kx < 5 {
+			BgLayer(out, 19264, 12992, ((k%2)*513)-1, ((k/2)*257)-1, 8*(k%2), 4*(k%2), kx, 3300, BgAuto(), 0, BgRepeat(), BgRound(), 0, 704, 2500, 1, 448, 7500)
+			var j int32 = 0
+			for j < 6 {
+				acc = (acc * 31) + (port.CellsAt(out, j) + 1)
+				j += 1
+			}
+			kx += 1
+		}
+		k += 1
+	}
 	// And the pieces on their own, over a sweep that crosses every
 	// boundary the sentences have: a tile bigger than the area, a
 	// tile of nothing, and an offset from either edge.
@@ -331,8 +410,9 @@ func Probe(out *port.Cells) int32 {
 		acc = (acc * 31) + (BgFits(19264, t) + 1)
 		acc = (acc * 31) + (BgOffset(19264, t, 0, 704, 3300) + 1)
 		acc = (acc * 31) + (BgOffset(19264, t, 1, 704, 3300) + 1)
-		acc = (acc * 31) + (BgFit(832, 448, 19264, t, 0, 0) + 1)
-		acc = (acc * 31) + (BgFit(832, 448, 19264, t, 1, 1) + 1)
+		acc = (acc * 31) + (BgFit(13, 7, 19264, t, 0, 0) + 1)
+		acc = (acc * 31) + (BgFit(13, 7, 19264, t, 1, 1) + 1)
+		acc = (acc * 31) + (BgFit(0, 0, 19264, t, 0, 0) + 1)
 		t += 137
 	}
 	return acc

@@ -48,7 +48,7 @@
             [nome.port :refer [cells-push cells-drop cells-at]]
             [nome.lu :refer [lu-scale lu-sub lu-add round-div]]
             [kin.lang :refer [defn return let set while if comment do
-                              + - * < > <= >= == != quot]]))
+                              + - * < > <= >= == != quot rem]]))
 
 ;; ------------------------------------------- what a caller says it wants
 
@@ -70,7 +70,7 @@
 
 ;; ------------------------------------------------- §4.3.2's two constraints
 
-(defn ^:pub ^I32 bg-fit [^I32 nw ^I32 nh ^I32 pw ^I32 ph ^I32 axis
+(defn ^:pub ^I32 bg-fit [^I32 rw ^I32 rh ^I32 pw ^I32 ph ^I32 axis
                          ^I32 cover]
   (comment "§4.3.2: a `contain` constraint is `the LARGEST rectangle that")
   (comment "has the object's natural aspect ratio and additionally has")
@@ -83,20 +83,37 @@
   (comment "two, the ratio that covers is the larger, and everything else")
   (comment "about them is the same sentence. `axis` is 0 for the width.")
   (comment "")
-  (comment "AND THE SCALING IS DONE FROM THE NATURAL SIZE ONCE, not from a")
-  (comment "width that was already scaled: `nw * ph / nh` and `nh * pw /")
-  (comment "nw` each have one rounding, and a height taken from a rounded")
+  (comment "AND WITH NO RATIO THERE IS NOTHING TO PRESERVE: `in both")
+  (comment "cases, if the object doesn't have a natural aspect ratio, the")
+  (comment "concrete object size is THE SPECIFIED CONSTRAINT RECTANGLE` --")
+  (comment "so contain and cover are both the area, and an image with no")
+  (comment "shape of its own is stretched to whatever it was given.")
+  (comment "")
+  (comment "A RATIO IS A PAIR and `rw` alone is asked. Both numbers are")
+  (comment "positive or there is no ratio; half a ratio is not something")
+  (comment "a caller can have, and a second test for `rh` would be a")
+  (comment "test no input reaches -- which the mutation pass showed,")
+  (comment "the two guards masking each other.")
+  (comment "")
+  (comment "AND THE SCALING IS DONE FROM THE RATIO ONCE, not from a width")
+  (comment "that was already scaled: `rh * pw / rw` and `rw * ph / rh`")
+  (comment "each have one rounding, and a height taken from a rounded")
   (comment "width would carry that rounding into the ratio.")
-  (let [^I32 byw (lu-scale nh pw nw)
-        ^I32 byh (lu-scale nw ph nh)]
+  (if (< rw 1)
+    (if (== axis 0) (return pw) (return ph)))
+  (let [^I32 tall (lu-scale pw rh rw)
+        ^I32 wide (lu-scale ph rw rh)]
+    (comment "`tall` is the height a full-width copy would have and")
+    (comment "`wide` the width a full-height one would. One of the two")
+    (comment "is the answer and which is which is the whole difference")
+    (comment "between the two constraints.")
     (if (== cover 0)
-      (do (comment "The smaller of the two scalings is the one that fits.")
-          (if (<= byw ph)
-            (if (== axis 0) (return pw) (return byw)))
-          (if (== axis 0) (return byh) (return ph))))
-    (if (>= byw ph)
-      (if (== axis 0) (return pw) (return byw)))
-    (if (== axis 0) (return byh) (return ph))))
+      (do (if (<= tall ph)
+            (if (== axis 0) (return pw) (return tall)))
+          (if (== axis 0) (return wide) (return ph))))
+    (if (>= tall ph)
+      (if (== axis 0) (return pw) (return tall)))
+    (if (== axis 0) (return wide) (return ph))))
 
 ;; --------------------------------------------------------- §2.9's step one
 
@@ -108,31 +125,66 @@
     (return value))
   (return -1))
 
-(defn ^:pub ^I32 bg-size [^I32 nw ^I32 nh ^I32 pw ^I32 ph
+(defn ^I32 bg-across [^I32 own ^I32 rw ^I32 rh ^I32 have ^I32 fallback
+                      ^I32 axis]
+  (comment "§4.3.1's three answers for a dimension that was not given,")
+  (comment "in the order the specification puts them: `if the object has")
+  (comment "a NATURAL ASPECT RATIO, the missing dimension ... is")
+  (comment "calculated using that aspect ratio and the present dimension.")
+  (comment "OTHERWISE, if the missing dimension is present in the object's")
+  (comment "NATURAL DIMENSIONS, the missing dimension is taken from` them.")
+  (comment "`OTHERWISE, the missing dimension ... is taken from the")
+  (comment "DEFAULT OBJECT SIZE` -- which for a background is the")
+  (comment "positioning area.")
+  (comment "")
+  (comment "THE ORDER IS THE RULE. A ratio and a natural size that")
+  (comment "disagree can only come from an SVG that states both, and the")
+  (comment "ratio wins; an engine that reached for the natural dimension")
+  (comment "first would be right about every raster image and wrong")
+  (comment "about that one.")
+  (if (> rw 0)
+    (do (if (== axis 0) (return (lu-scale have rw rh)))
+        (return (lu-scale have rh rw))))
+  (if (>= own 0)
+    (return own))
+  (return fallback))
+
+(defn ^:pub ^I32 bg-size [^I32 nw ^I32 nh ^I32 rw ^I32 rh ^I32 pw ^I32 ph
                           ^I32 kx ^I32 vx ^I32 ky ^I32 vy ^I32 axis]
   (comment "§2.9's first step: the concrete size before any rounding.")
   (comment "")
-  (comment "`An AUTO value for one dimension is resolved by using the")
-  (comment "image's natural aspect ratio and the size of the other")
-  (comment "dimension, or failing that, using the image's natural size` --")
-  (comment "and with both auto the natural size is used, which is")
-  (comment "§4.3.1's `if the object has a natural height or width, its size")
-  (comment "is resolved as if its natural dimensions were given as the")
-  (comment "specified size`.")
+  (comment "A NATURAL DIMENSION MAY BE MISSING AND IS THEN -1. A raster")
+  (comment "image has both and an SVG need not have either, which is what")
+  (comment "the later branches of §4.3.1 are for: `if the specified size")
+  (comment "has no constraints: if the object has a natural height or")
+  (comment "width, its size is resolved AS IF ITS NATURAL DIMENSIONS WERE")
+  (comment "GIVEN AS THE SPECIFIED SIZE. Otherwise, its size is resolved")
+  (comment "as a CONTAIN CONSTRAINT against the default object size.`")
+  (comment "")
+  (comment "So `auto` with one natural dimension is not a third rule -- it")
+  (comment "is the `only a width or height` rule with the natural one")
+  (comment "standing in for what was specified, which is why this hands")
+  (comment "both cases to `bg-across`.")
   (if (== kx (bg-contain))
-    (return (bg-fit nw nh pw ph axis 0)))
+    (return (bg-fit rw rh pw ph axis 0)))
   (if (== kx (bg-cover))
-    (return (bg-fit nw nh pw ph axis 1)))
-  (let [^I32 gx (bg-given kx vx pw)
-        ^I32 gy (bg-given ky vy ph)]
+    (return (bg-fit rw rh pw ph axis 1)))
+  (let [^:mut ^I32 gx (bg-given kx vx pw)
+        ^:mut ^I32 gy (bg-given ky vy ph)]
     (if (< gx 0)
-      (do (if (< gy 0)
-            (if (== axis 0) (return nw) (return nh)))
-          (comment "A height was given and the width follows the ratio.")
-          (if (== axis 0) (return (lu-scale nw gy nh)) (return gy))))
+      (if (< gy 0)
+        (do (comment "No constraint: the natural dimensions stand in.")
+            (set gx nw)
+            (set gy nh)
+            (if (< gx 0)
+              (if (< gy 0)
+                (return (bg-fit rw rh pw ph axis 0)))))))
+    (if (< gx 0)
+      (do (if (== axis 0) (return (bg-across nw rw rh gy pw 0)))
+          (return gy)))
     (if (< gy 0)
       (do (if (== axis 0) (return gx))
-          (return (lu-scale nh gx nw))))
+          (return (bg-across nh rw rh gx ph 1))))
     (if (== axis 0) (return gx))
     (return gy)))
 
@@ -217,7 +269,7 @@
 ;; ------------------------------------------------------------ the layer
 
 (defn ^:pub ^I32 bg-layer [^:mut ^Cells out ^I32 pw ^I32 ph ^I32 nw ^I32 nh
-                           ^I32 kx ^I32 vx ^I32 ky ^I32 vy
+                           ^I32 rw ^I32 rh ^I32 kx ^I32 vx ^I32 ky ^I32 vy
                            ^I32 rx ^I32 ry
                            ^I32 fx ^I32 lx ^I32 px
                            ^I32 fy ^I32 ly ^I32 py]
@@ -233,20 +285,24 @@
   (comment "height depends on whether the WIDTH was rounded, and an axis")
   (comment "cannot answer for itself.")
   (cells-drop out 0)
-  (let [^:mut ^I32 tw (bg-size nw nh pw ph kx vx ky vy 0)
-        ^:mut ^I32 th (bg-size nw nh pw ph kx vx ky vy 1)]
+  (let [^:mut ^I32 tw (bg-size nw nh rw rh pw ph kx vx ky vy 0)
+        ^:mut ^I32 th (bg-size nw nh rw rh pw ph kx vx ky vy 1)]
     (if (== rx (bg-round))
       (set tw (bg-rounded tw pw)))
     (if (== ry (bg-round))
       (set th (bg-rounded th ph)))
-    (if (== rx (bg-round))
-      (if (!= ry (bg-round))
-        (if (== ky (bg-auto))
-          (set th (lu-scale nh tw nw)))))
-    (if (== ry (bg-round))
-      (if (!= rx (bg-round))
-        (if (== kx (bg-auto))
-          (set tw (lu-scale nw th nh)))))
+    (comment "`That other dimension is scaled so that the ORIGINAL")
+    (comment "ASPECT RATIO is restored` -- the image's own ratio, which")
+    (comment "an image that has none cannot restore.")
+    (if (> rw 0)
+      (do (do (if (== rx (bg-round))
+              (if (!= ry (bg-round))
+                (if (== ky (bg-auto))
+                  (set th (lu-scale tw rh rw)))))
+            (if (== ry (bg-round))
+              (if (!= rx (bg-round))
+                (if (== kx (bg-auto))
+                  (set tw (lu-scale th rw rh))))))))
     (let [^I32 sx (bg-step pw tw rx)
           ^I32 sy (bg-step ph th ry)
           ^:mut ^I32 ox (bg-offset pw tw fx lx px)
@@ -279,7 +335,7 @@
             (while (< rx 4)
               (do (let [^:mut ^I32 ry 0]
                     (while (< ry 4)
-                      (do (bg-layer out 19264 12992 512 256 kind 3300
+                      (do (bg-layer out 19264 12992 512 256 8 4 kind 3300
                                     (quot (+ kind 1) 2) 1472 rx ry
                                     0 704 2500 1 448 7500)
                           (let [^:mut ^I32 i 0]
@@ -290,6 +346,24 @@
                           (set ry (+ ry 1)))))
                   (set rx (+ rx 1)))))
           (set kind (+ kind 1))))
+    (comment "And an image with no natural size, with a ratio and")
+    (comment "without one, which is where §4.3.1's later branches live.")
+    (let [^:mut ^I32 k 0]
+      (while (< k 4)
+        (do (let [^:mut ^I32 kx 0]
+              (while (< kx 5)
+                (do (bg-layer out 19264 12992
+                              (- (* (rem k 2) 513) 1)
+                              (- (* (quot k 2) 257) 1)
+                              (* 8 (rem k 2)) (* 4 (rem k 2))
+                              kx 3300 (bg-auto) 0 (bg-repeat) (bg-round)
+                              0 704 2500 1 448 7500)
+                    (let [^:mut ^I32 j 0]
+                      (while (< j 6)
+                        (do (set acc (+ (* acc 31) (+ (cells-at out j) 1)))
+                            (set j (+ j 1)))))
+                    (set kx (+ kx 1)))))
+            (set k (+ k 1)))))
     (comment "And the pieces on their own, over a sweep that crosses every")
     (comment "boundary the sentences have: a tile bigger than the area, a")
     (comment "tile of nothing, and an offset from either edge.")
@@ -300,7 +374,8 @@
             (set acc (+ (* acc 31) (+ (bg-fits 19264 t) 1)))
             (set acc (+ (* acc 31) (+ (bg-offset 19264 t 0 704 3300) 1)))
             (set acc (+ (* acc 31) (+ (bg-offset 19264 t 1 704 3300) 1)))
-            (set acc (+ (* acc 31) (+ (bg-fit 832 448 19264 t 0 0) 1)))
-            (set acc (+ (* acc 31) (+ (bg-fit 832 448 19264 t 1 1) 1)))
+            (set acc (+ (* acc 31) (+ (bg-fit 13 7 19264 t 0 0) 1)))
+            (set acc (+ (* acc 31) (+ (bg-fit 13 7 19264 t 1 1) 1)))
+            (set acc (+ (* acc 31) (+ (bg-fit 0 0 19264 t 0 0) 1)))
             (set t (+ t 137)))))
     (return acc)))

@@ -1,0 +1,28 @@
+# Where the tiles go when the image has no size of its own, per
+# Chrome, SCREENSHOT. Written by kin/scripts/backgroundsvg.py; see
+# test/background/README.md. Same format as tiles.txt, and lengths
+# are layout units -- but these are measured off painted pixels
+# rather than read out of a printed pattern, so they are good to
+# about a pixel and the gate allows one.
+
+case ratio-auto area 19264 12992 image -1 -1 8 4 size 0 0 0 0 repeat 0 0 position 0 0 0 0 0 0 -> tile 19200 9664 step -1 9664 origin 0 0
+case tall-auto area 19264 12992 image -1 -1 3 7 size 0 0 0 0 repeat 0 0 position 0 0 0 0 0 0 -> tile 5568 12928 step 5568 -1 origin 0 0
+case none-auto area 19264 12992 image -1 -1 0 0 size 0 0 0 0 repeat 0 0 position 0 0 0 0 0 0 -> tile 19200 12928 step -1 -1 origin 0 0
+case ratio-width area 19264 12992 image -1 -1 8 4 size 1 2368 0 0 repeat 0 0 position 0 0 0 0 0 0 -> tile 2368 1184 step 2368 1184 origin 0 0
+case ratio-height area 19264 12992 image -1 -1 8 4 size 0 0 1 1472 repeat 0 0 position 0 0 0 0 0 0 -> tile 2944 1472 step 2944 1472 origin 0 0
+case none-width area 19264 12992 image -1 -1 0 0 size 1 2368 0 0 repeat 0 0 position 0 0 0 0 0 0 -> tile 2368 12928 step 2368 -1 origin 0 0
+case none-height area 19264 12992 image -1 -1 0 0 size 0 0 1 1472 repeat 0 0 position 0 0 0 0 0 0 -> tile 19200 1472 step -1 1472 origin 0 0
+case width-auto area 19264 12992 image 37 -1 0 0 size 0 0 0 0 repeat 0 0 position 0 0 0 0 0 0 -> tile 2368 12928 step 2368 -1 origin 0 0
+case height-auto area 19264 12992 image -1 23 0 0 size 0 0 0 0 repeat 0 0 position 0 0 0 0 0 0 -> tile 19200 1472 step -1 1472 origin 0 0
+case width-given area 19264 12992 image 37 -1 0 0 size 0 0 1 1472 repeat 0 0 position 0 0 0 0 0 0 -> tile 2368 1472 step 2368 1472 origin 0 0
+case height-given area 19264 12992 image -1 23 0 0 size 1 2880 0 0 repeat 0 0 position 0 0 0 0 0 0 -> tile 2880 1472 step 2880 1472 origin 0 0
+case ratio-contain area 19264 12992 image -1 -1 8 4 size 4 0 4 0 repeat 0 0 position 0 0 0 0 0 0 -> tile 19200 9664 step -1 9664 origin 0 0
+case tall-contain area 19264 12992 image -1 -1 3 7 size 4 0 4 0 repeat 0 0 position 0 0 0 0 0 0 -> tile 5568 12928 step 5568 -1 origin 0 0
+case ratio-cover area 19264 12992 image -1 -1 8 4 size 3 0 3 0 repeat 0 0 position 0 0 0 0 0 0 -> tile 25984 12928 step -1 -1 origin 0 0
+case none-contain area 19264 12992 image -1 -1 0 0 size 4 0 4 0 repeat 0 0 position 0 0 0 0 0 0 -> tile 19200 12928 step -1 -1 origin 0 0
+case ratio-round area 19264 12992 image -1 -1 8 4 size 1 2368 0 0 repeat 2 2 position 0 0 0 0 0 0 -> tile 2414 1184 step 2414 1184 origin 0 0
+case ratio-round-x area 19264 12992 image -1 -1 8 4 size 1 2368 0 0 repeat 2 0 position 0 0 0 0 0 0 -> tile 2405 1203 step 2405 1203 origin 0 0
+case ratio-round-y area 19264 12992 image -1 -1 8 4 size 0 0 1 1472 repeat 0 2 position 0 0 0 0 0 0 -> tile 2891 1440 step 2891 1440 origin 0 0
+case ratio-round-far area 19264 12992 image -1 -1 8 4 size 1 7680 0 0 repeat 2 0 position 0 0 0 0 0 0 -> tile 6432 3216 step 6432 3216 origin 0 0
+case ratio-round-far-y area 19264 12992 image -1 -1 8 4 size 0 0 1 4480 repeat 0 2 position 0 0 0 0 0 0 -> tile 8672 4320 step 8672 4320 origin 0 0
+case ratio-pos area 19264 12992 image -1 -1 8 4 size 1 2368 0 0 repeat 0 0 position 0 704 0 0 448 0 -> tile 2368 1184 step 2368 1184 origin 704 448

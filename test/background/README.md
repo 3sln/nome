@@ -2,7 +2,8 @@
 
 css-backgrounds-3 §2.4, §2.6 and §2.9 and css-images-3 §4.3, vendored at
 `css-backgrounds-3.html` and `css-images-3.html`. `bb background` — 32 layers
-against Chrome, **50 of 50**, twenty mutations and none surviving.
+printed and 21 drawn against Chrome, **72 of 72**, twenty-eight mutations and
+none surviving.
 
 `nome.background` answers one question: given a positioning area and an image,
 what rectangle does each tile occupy. The answer is **three numbers an axis** —
@@ -96,17 +97,60 @@ the height is the **rounded** 203/11, not the ratio's 18.8125.
   number of times comes back unchanged, and rounding a rounded tile moves it no
   further.
 
-## What is not here
+## An image with no size of its own
 
-* **An image with no natural size** — css-images-3 §4.3.1's later branches, and
-  §2.9's *"if the image has neither natural size, its size is determined as for
-  contain"*. Every image this engine decodes has one; an SVG need not. The
-  branches are left out rather than written untested, and a corpus for them
-  wants SVG data URIs with and without a `viewBox`.
+§4.3.1's later branches are about an object with **no natural width, no natural
+height, or neither** — and every image nome can decode has both. An SVG need
+not, which makes it the only way to ask a browser what those branches mean, and
+`svg.txt` is 21 cases built out of SVG data URIs: a `viewBox` alone (a ratio and
+no size), a `width` alone (one natural dimension and no ratio), and a bare
+`<svg>` (nothing at all).
+
+**The printed page cannot answer this one.** With an SVG background Chrome
+rasterises the whole page into a single bitmap, and there is no pattern left to
+read. So these are measured off a **screenshot** by `kin/scripts/backgroundsvg.py`,
+which costs precision — and the gate allows them **a pixel and a half**, because
+where only one tile fits an axis its size is read as twice the painted block,
+which doubles the half-pixel an antialiased edge is good to, and Chrome's
+rounding of `contain` adds another half. What the cases are about is *which rule
+applies*, and the rules differ by tens of pixels: the wrong branch gives 203
+where the right one gives 150.5.
+
+Three things the fixtures had to get right:
+
+* **The image paints a quarter of itself, top left.** A solid tile repeated
+  over an area is a solid area with no lattice in it.
+* **The step is read from the first and last block**, not from one gap, so a
+  tile of 18.5px comes back as 18.5 and not as an alternation of 18 and 19.
+* **A ratio image is never given both axes.** A `viewBox` is letterboxed inside
+  a viewport of a different shape, so a tile of 37×23 from an 8×4 viewBox paints
+  its corner 2.25px down — a measurement of SVG's centring rather than of where
+  the tile is. `preserveAspectRatio="none"` would stop that and cannot be used:
+  it is also what tells a browser the image **has** no ratio, which is the thing
+  these cases are asking about.
+
+And the order of §4.3.1's three answers for a missing dimension is a rule, not a
+preference: **the ratio first**, then the natural dimension, then the default
+object size. A ratio and a natural size that disagree can only come from an SVG
+that states both, and an engine that reached for the natural dimension first
+would be right about every raster image and wrong about that one.
+
+**A ratio is a pair.** Both numbers are positive or there is no ratio, and only
+`rw` is tested. The mutation pass is what settled that: two guards, one per
+number, each survived the other's removal — a masking pair, and the answer is
+one test on the path everything takes.
+
+**And a rounding has to move the tile far enough to see.** `background-size:
+37px` rounds to 37.625 and the restored height lands 0.3px from where it
+started, which a screenshot cannot tell from no third step at all. 120px rounds
+*down* to 100.33 and the restored height moves ten pixels; that is the case that
+kills the mutation.
+
+## What is not here
 * **`background-clip`** — the painting area, as against the positioning area.
   The positioning area is pinned here (the `origin-padding` case gives the box
   a border and padding and the tiles move by both), but what *clips* the tiles
   is the display list's business.
 * **Layering** — §2.1's comma-separated lists. One layer is one call.
 
-(D398.)
+(D398, D399.)

@@ -36,7 +36,7 @@ pub fn bg_round() -> i32 {
 pub fn bg_no_repeat() -> i32 {
     return 3;
 }
-pub fn bg_fit(nw: i32, nh: i32, pw: i32, ph: i32, axis: i32, cover: i32) -> i32 {
+pub fn bg_fit(rw: i32, rh: i32, pw: i32, ph: i32, axis: i32, cover: i32) -> i32 {
     // §4.3.2: a `contain` constraint is `the LARGEST rectangle that
     // has the object's natural aspect ratio and additionally has
     // neither width nor height larger than the constraint
@@ -48,36 +48,58 @@ pub fn bg_fit(nw: i32, nh: i32, pw: i32, ph: i32, axis: i32, cover: i32) -> i32 
     // two, the ratio that covers is the larger, and everything else
     // about them is the same sentence. `axis` is 0 for the width.
     // 
-    // AND THE SCALING IS DONE FROM THE NATURAL SIZE ONCE, not from a
-    // width that was already scaled: `nw * ph / nh` and `nh * pw /
-    // nw` each have one rounding, and a height taken from a rounded
+    // AND WITH NO RATIO THERE IS NOTHING TO PRESERVE: `in both
+    // cases, if the object doesn't have a natural aspect ratio, the
+    // concrete object size is THE SPECIFIED CONSTRAINT RECTANGLE` --
+    // so contain and cover are both the area, and an image with no
+    // shape of its own is stretched to whatever it was given.
+    // 
+    // A RATIO IS A PAIR and `rw` alone is asked. Both numbers are
+    // positive or there is no ratio; half a ratio is not something
+    // a caller can have, and a second test for `rh` would be a
+    // test no input reaches -- which the mutation pass showed,
+    // the two guards masking each other.
+    // 
+    // AND THE SCALING IS DONE FROM THE RATIO ONCE, not from a width
+    // that was already scaled: `rh * pw / rw` and `rw * ph / rh`
+    // each have one rounding, and a height taken from a rounded
     // width would carry that rounding into the ratio.
-    let byw: i32 = lu_scale(nh, pw, nw);
-    let byh: i32 = lu_scale(nw, ph, nh);
-    if cover == 0 {
-        // The smaller of the two scalings is the one that fits.
-        if byw <= ph {
-            if axis == 0 {
-                return pw;
-            } else {
-                return byw;
-            }
-        }
+    if rw < 1 {
         if axis == 0 {
-            return byh;
+            return pw;
         } else {
             return ph;
         }
     }
-    if byw >= ph {
+    let tall: i32 = lu_scale(pw, rh, rw);
+    let wide: i32 = lu_scale(ph, rw, rh);
+    // `tall` is the height a full-width copy would have and
+    // `wide` the width a full-height one would. One of the two
+    // is the answer and which is which is the whole difference
+    // between the two constraints.
+    if cover == 0 {
+        if tall <= ph {
+            if axis == 0 {
+                return pw;
+            } else {
+                return tall;
+            }
+        }
+        if axis == 0 {
+            return wide;
+        } else {
+            return ph;
+        }
+    }
+    if tall >= ph {
         if axis == 0 {
             return pw;
         } else {
-            return byw;
+            return tall;
         }
     }
     if axis == 0 {
-        return byh;
+        return wide;
     } else {
         return ph;
     }
@@ -92,44 +114,79 @@ pub(crate) fn bg_given(kind: i32, value: i32, area: i32) -> i32 {
     }
     return -1;
 }
-pub fn bg_size(nw: i32, nh: i32, pw: i32, ph: i32, kx: i32, vx: i32, ky: i32, vy: i32, axis: i32) -> i32 {
+pub(crate) fn bg_across(own: i32, rw: i32, rh: i32, have: i32, fallback: i32, axis: i32) -> i32 {
+    // §4.3.1's three answers for a dimension that was not given,
+    // in the order the specification puts them: `if the object has
+    // a NATURAL ASPECT RATIO, the missing dimension ... is
+    // calculated using that aspect ratio and the present dimension.
+    // OTHERWISE, if the missing dimension is present in the object's
+    // NATURAL DIMENSIONS, the missing dimension is taken from` them.
+    // `OTHERWISE, the missing dimension ... is taken from the
+    // DEFAULT OBJECT SIZE` -- which for a background is the
+    // positioning area.
+    // 
+    // THE ORDER IS THE RULE. A ratio and a natural size that
+    // disagree can only come from an SVG that states both, and the
+    // ratio wins; an engine that reached for the natural dimension
+    // first would be right about every raster image and wrong
+    // about that one.
+    if rw > 0 {
+        if axis == 0 {
+            return lu_scale(have, rw, rh);
+        }
+        return lu_scale(have, rh, rw);
+    }
+    if own >= 0 {
+        return own;
+    }
+    return fallback;
+}
+pub fn bg_size(nw: i32, nh: i32, rw: i32, rh: i32, pw: i32, ph: i32, kx: i32, vx: i32, ky: i32, vy: i32, axis: i32) -> i32 {
     // §2.9's first step: the concrete size before any rounding.
     // 
-    // `An AUTO value for one dimension is resolved by using the
-    // image's natural aspect ratio and the size of the other
-    // dimension, or failing that, using the image's natural size` --
-    // and with both auto the natural size is used, which is
-    // §4.3.1's `if the object has a natural height or width, its size
-    // is resolved as if its natural dimensions were given as the
-    // specified size`.
+    // A NATURAL DIMENSION MAY BE MISSING AND IS THEN -1. A raster
+    // image has both and an SVG need not have either, which is what
+    // the later branches of §4.3.1 are for: `if the specified size
+    // has no constraints: if the object has a natural height or
+    // width, its size is resolved AS IF ITS NATURAL DIMENSIONS WERE
+    // GIVEN AS THE SPECIFIED SIZE. Otherwise, its size is resolved
+    // as a CONTAIN CONSTRAINT against the default object size.`
+    // 
+    // So `auto` with one natural dimension is not a third rule -- it
+    // is the `only a width or height` rule with the natural one
+    // standing in for what was specified, which is why this hands
+    // both cases to `bg-across`.
     if kx == bg_contain() {
-        return bg_fit(nw, nh, pw, ph, axis, 0);
+        return bg_fit(rw, rh, pw, ph, axis, 0);
     }
     if kx == bg_cover() {
-        return bg_fit(nw, nh, pw, ph, axis, 1);
+        return bg_fit(rw, rh, pw, ph, axis, 1);
     }
-    let gx: i32 = bg_given(kx, vx, pw);
-    let gy: i32 = bg_given(ky, vy, ph);
+    let mut gx: i32 = bg_given(kx, vx, pw);
+    let mut gy: i32 = bg_given(ky, vy, ph);
     if gx < 0 {
         if gy < 0 {
-            if axis == 0 {
-                return nw;
-            } else {
-                return nh;
+            // No constraint: the natural dimensions stand in.
+            gx = nw;
+            gy = nh;
+            if gx < 0 {
+                if gy < 0 {
+                    return bg_fit(rw, rh, pw, ph, axis, 0);
+                }
             }
         }
-        // A height was given and the width follows the ratio.
+    }
+    if gx < 0 {
         if axis == 0 {
-            return lu_scale(nw, gy, nh);
-        } else {
-            return gy;
+            return bg_across(nw, rw, rh, gy, pw, 0);
         }
+        return gy;
     }
     if gy < 0 {
         if axis == 0 {
             return gx;
         }
-        return lu_scale(nh, gx, nw);
+        return bg_across(nh, rw, rh, gx, ph, 1);
     }
     if axis == 0 {
         return gx;
@@ -215,7 +272,7 @@ pub fn bg_step(area: i32, tile: i32, repeat: i32) -> i32 {
     }
     return tile;
 }
-pub fn bg_layer(mut out: &mut crate::port::Cells, pw: i32, ph: i32, nw: i32, nh: i32, kx: i32, vx: i32, ky: i32, vy: i32, rx: i32, ry: i32, fx: i32, lx: i32, px: i32, fy: i32, ly: i32, py: i32) -> i32 {
+pub fn bg_layer(mut out: &mut crate::port::Cells, pw: i32, ph: i32, nw: i32, nh: i32, rw: i32, rh: i32, kx: i32, vx: i32, ky: i32, vy: i32, rx: i32, ry: i32, fx: i32, lx: i32, px: i32, fy: i32, ly: i32, py: i32) -> i32 {
     // One background layer's lattice: tile width and height, step in
     // each axis, and the first tile's top left corner relative to the
     // positioning area. Six numbers, pushed in that order.
@@ -228,25 +285,30 @@ pub fn bg_layer(mut out: &mut crate::port::Cells, pw: i32, ph: i32, nw: i32, nh:
     // height depends on whether the WIDTH was rounded, and an axis
     // cannot answer for itself.
     crate::port::cells_drop(out, 0);
-    let mut tw: i32 = bg_size(nw, nh, pw, ph, kx, vx, ky, vy, 0);
-    let mut th: i32 = bg_size(nw, nh, pw, ph, kx, vx, ky, vy, 1);
+    let mut tw: i32 = bg_size(nw, nh, rw, rh, pw, ph, kx, vx, ky, vy, 0);
+    let mut th: i32 = bg_size(nw, nh, rw, rh, pw, ph, kx, vx, ky, vy, 1);
     if rx == bg_round() {
         tw = bg_rounded(tw, pw);
     }
     if ry == bg_round() {
         th = bg_rounded(th, ph);
     }
-    if rx == bg_round() {
-        if ry != bg_round() {
-            if ky == bg_auto() {
-                th = lu_scale(nh, tw, nw);
+    // `That other dimension is scaled so that the ORIGINAL
+    // ASPECT RATIO is restored` -- the image's own ratio, which
+    // an image that has none cannot restore.
+    if rw > 0 {
+        if rx == bg_round() {
+            if ry != bg_round() {
+                if ky == bg_auto() {
+                    th = lu_scale(tw, rh, rw);
+                }
             }
         }
-    }
-    if ry == bg_round() {
-        if rx != bg_round() {
-            if kx == bg_auto() {
-                tw = lu_scale(nw, th, nh);
+        if ry == bg_round() {
+            if rx != bg_round() {
+                if kx == bg_auto() {
+                    tw = lu_scale(th, rw, rh);
+                }
             }
         }
     }
@@ -286,7 +348,7 @@ pub fn probe(mut out: &mut crate::port::Cells) -> i32 {
         while rx < 4 {
             let mut ry: i32 = 0;
             while ry < 4 {
-                bg_layer(out, 19264, 12992, 512, 256, kind, 3300, (kind + 1) / 2, 1472, rx, ry, 0, 704, 2500, 1, 448, 7500);
+                bg_layer(out, 19264, 12992, 512, 256, 8, 4, kind, 3300, (kind + 1) / 2, 1472, rx, ry, 0, 704, 2500, 1, 448, 7500);
                 let mut i: i32 = 0;
                 while i < 6 {
                     acc = (acc * 31) + (crate::port::cells_at(out, i) + 1);
@@ -298,6 +360,22 @@ pub fn probe(mut out: &mut crate::port::Cells) -> i32 {
         }
         kind += 1;
     }
+    // And an image with no natural size, with a ratio and
+    // without one, which is where §4.3.1's later branches live.
+    let mut k: i32 = 0;
+    while k < 4 {
+        let mut kx: i32 = 0;
+        while kx < 5 {
+            bg_layer(out, 19264, 12992, ((k % 2) * 513) - 1, ((k / 2) * 257) - 1, 8 * (k % 2), 4 * (k % 2), kx, 3300, bg_auto(), 0, bg_repeat(), bg_round(), 0, 704, 2500, 1, 448, 7500);
+            let mut j: i32 = 0;
+            while j < 6 {
+                acc = (acc * 31) + (crate::port::cells_at(out, j) + 1);
+                j += 1;
+            }
+            kx += 1;
+        }
+        k += 1;
+    }
     // And the pieces on their own, over a sweep that crosses every
     // boundary the sentences have: a tile bigger than the area, a
     // tile of nothing, and an offset from either edge.
@@ -308,8 +386,9 @@ pub fn probe(mut out: &mut crate::port::Cells) -> i32 {
         acc = (acc * 31) + (bg_fits(19264, t) + 1);
         acc = (acc * 31) + (bg_offset(19264, t, 0, 704, 3300) + 1);
         acc = (acc * 31) + (bg_offset(19264, t, 1, 704, 3300) + 1);
-        acc = (acc * 31) + (bg_fit(832, 448, 19264, t, 0, 0) + 1);
-        acc = (acc * 31) + (bg_fit(832, 448, 19264, t, 1, 1) + 1);
+        acc = (acc * 31) + (bg_fit(13, 7, 19264, t, 0, 0) + 1);
+        acc = (acc * 31) + (bg_fit(13, 7, 19264, t, 1, 1) + 1);
+        acc = (acc * 31) + (bg_fit(0, 0, 19264, t, 0, 0) + 1);
         t += 137;
     }
     return acc;

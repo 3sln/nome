@@ -38,7 +38,7 @@ public static class Background {
     public static int BgNoRepeat() {
         return 3;
     }
-    public static int BgFit(int nw, int nh, int pw, int ph, int axis, int cover) {
+    public static int BgFit(int rw, int rh, int pw, int ph, int axis, int cover) {
         // §4.3.2: a `contain` constraint is `the LARGEST rectangle that
         // has the object's natural aspect ratio and additionally has
         // neither width nor height larger than the constraint
@@ -50,36 +50,58 @@ public static class Background {
         // two, the ratio that covers is the larger, and everything else
         // about them is the same sentence. `axis` is 0 for the width.
         // 
-        // AND THE SCALING IS DONE FROM THE NATURAL SIZE ONCE, not from a
-        // width that was already scaled: `nw * ph / nh` and `nh * pw /
-        // nw` each have one rounding, and a height taken from a rounded
+        // AND WITH NO RATIO THERE IS NOTHING TO PRESERVE: `in both
+        // cases, if the object doesn't have a natural aspect ratio, the
+        // concrete object size is THE SPECIFIED CONSTRAINT RECTANGLE` --
+        // so contain and cover are both the area, and an image with no
+        // shape of its own is stretched to whatever it was given.
+        // 
+        // A RATIO IS A PAIR and `rw` alone is asked. Both numbers are
+        // positive or there is no ratio; half a ratio is not something
+        // a caller can have, and a second test for `rh` would be a
+        // test no input reaches -- which the mutation pass showed,
+        // the two guards masking each other.
+        // 
+        // AND THE SCALING IS DONE FROM THE RATIO ONCE, not from a width
+        // that was already scaled: `rh * pw / rw` and `rw * ph / rh`
+        // each have one rounding, and a height taken from a rounded
         // width would carry that rounding into the ratio.
-        int byw = Lu.LuScale(nh, pw, nw);
-        int byh = Lu.LuScale(nw, ph, nh);
-        if (cover == 0) {
-            // The smaller of the two scalings is the one that fits.
-            if (byw <= ph) {
-                if (axis == 0) {
-                    return pw;
-                } else {
-                    return byw;
-                }
-            }
+        if (rw < 1) {
             if (axis == 0) {
-                return byh;
+                return pw;
             } else {
                 return ph;
             }
         }
-        if (byw >= ph) {
+        int tall = Lu.LuScale(pw, rh, rw);
+        int wide = Lu.LuScale(ph, rw, rh);
+        // `tall` is the height a full-width copy would have and
+        // `wide` the width a full-height one would. One of the two
+        // is the answer and which is which is the whole difference
+        // between the two constraints.
+        if (cover == 0) {
+            if (tall <= ph) {
+                if (axis == 0) {
+                    return pw;
+                } else {
+                    return tall;
+                }
+            }
+            if (axis == 0) {
+                return wide;
+            } else {
+                return ph;
+            }
+        }
+        if (tall >= ph) {
             if (axis == 0) {
                 return pw;
             } else {
-                return byw;
+                return tall;
             }
         }
         if (axis == 0) {
-            return byh;
+            return wide;
         } else {
             return ph;
         }
@@ -94,44 +116,79 @@ public static class Background {
         }
         return -1;
     }
-    public static int BgSize(int nw, int nh, int pw, int ph, int kx, int vx, int ky, int vy, int axis) {
+    internal static int BgAcross(int own, int rw, int rh, int have, int fallback, int axis) {
+        // §4.3.1's three answers for a dimension that was not given,
+        // in the order the specification puts them: `if the object has
+        // a NATURAL ASPECT RATIO, the missing dimension ... is
+        // calculated using that aspect ratio and the present dimension.
+        // OTHERWISE, if the missing dimension is present in the object's
+        // NATURAL DIMENSIONS, the missing dimension is taken from` them.
+        // `OTHERWISE, the missing dimension ... is taken from the
+        // DEFAULT OBJECT SIZE` -- which for a background is the
+        // positioning area.
+        // 
+        // THE ORDER IS THE RULE. A ratio and a natural size that
+        // disagree can only come from an SVG that states both, and the
+        // ratio wins; an engine that reached for the natural dimension
+        // first would be right about every raster image and wrong
+        // about that one.
+        if (rw > 0) {
+            if (axis == 0) {
+                return Lu.LuScale(have, rw, rh);
+            }
+            return Lu.LuScale(have, rh, rw);
+        }
+        if (own >= 0) {
+            return own;
+        }
+        return fallback;
+    }
+    public static int BgSize(int nw, int nh, int rw, int rh, int pw, int ph, int kx, int vx, int ky, int vy, int axis) {
         // §2.9's first step: the concrete size before any rounding.
         // 
-        // `An AUTO value for one dimension is resolved by using the
-        // image's natural aspect ratio and the size of the other
-        // dimension, or failing that, using the image's natural size` --
-        // and with both auto the natural size is used, which is
-        // §4.3.1's `if the object has a natural height or width, its size
-        // is resolved as if its natural dimensions were given as the
-        // specified size`.
+        // A NATURAL DIMENSION MAY BE MISSING AND IS THEN -1. A raster
+        // image has both and an SVG need not have either, which is what
+        // the later branches of §4.3.1 are for: `if the specified size
+        // has no constraints: if the object has a natural height or
+        // width, its size is resolved AS IF ITS NATURAL DIMENSIONS WERE
+        // GIVEN AS THE SPECIFIED SIZE. Otherwise, its size is resolved
+        // as a CONTAIN CONSTRAINT against the default object size.`
+        // 
+        // So `auto` with one natural dimension is not a third rule -- it
+        // is the `only a width or height` rule with the natural one
+        // standing in for what was specified, which is why this hands
+        // both cases to `bg-across`.
         if (kx == BgContain()) {
-            return BgFit(nw, nh, pw, ph, axis, 0);
+            return BgFit(rw, rh, pw, ph, axis, 0);
         }
         if (kx == BgCover()) {
-            return BgFit(nw, nh, pw, ph, axis, 1);
+            return BgFit(rw, rh, pw, ph, axis, 1);
         }
         int gx = BgGiven(kx, vx, pw);
         int gy = BgGiven(ky, vy, ph);
         if (gx < 0) {
             if (gy < 0) {
-                if (axis == 0) {
-                    return nw;
-                } else {
-                    return nh;
+                // No constraint: the natural dimensions stand in.
+                gx = nw;
+                gy = nh;
+                if (gx < 0) {
+                    if (gy < 0) {
+                        return BgFit(rw, rh, pw, ph, axis, 0);
+                    }
                 }
             }
-            // A height was given and the width follows the ratio.
+        }
+        if (gx < 0) {
             if (axis == 0) {
-                return Lu.LuScale(nw, gy, nh);
-            } else {
-                return gy;
+                return BgAcross(nw, rw, rh, gy, pw, 0);
             }
+            return gy;
         }
         if (gy < 0) {
             if (axis == 0) {
                 return gx;
             }
-            return Lu.LuScale(nh, gx, nw);
+            return BgAcross(nh, rw, rh, gx, ph, 1);
         }
         if (axis == 0) {
             return gx;
@@ -217,7 +274,7 @@ public static class Background {
         }
         return tile;
     }
-    public static int BgLayer(nome.Port.Cells @out, int pw, int ph, int nw, int nh, int kx, int vx, int ky, int vy, int rx, int ry, int fx, int lx, int px, int fy, int ly, int py) {
+    public static int BgLayer(nome.Port.Cells @out, int pw, int ph, int nw, int nh, int rw, int rh, int kx, int vx, int ky, int vy, int rx, int ry, int fx, int lx, int px, int fy, int ly, int py) {
         // One background layer's lattice: tile width and height, step in
         // each axis, and the first tile's top left corner relative to the
         // positioning area. Six numbers, pushed in that order.
@@ -230,25 +287,30 @@ public static class Background {
         // height depends on whether the WIDTH was rounded, and an axis
         // cannot answer for itself.
         nome.Port.CellsDrop(@out, 0);
-        int tw = BgSize(nw, nh, pw, ph, kx, vx, ky, vy, 0);
-        int th = BgSize(nw, nh, pw, ph, kx, vx, ky, vy, 1);
+        int tw = BgSize(nw, nh, rw, rh, pw, ph, kx, vx, ky, vy, 0);
+        int th = BgSize(nw, nh, rw, rh, pw, ph, kx, vx, ky, vy, 1);
         if (rx == BgRound()) {
             tw = BgRounded(tw, pw);
         }
         if (ry == BgRound()) {
             th = BgRounded(th, ph);
         }
-        if (rx == BgRound()) {
-            if (ry != BgRound()) {
-                if (ky == BgAuto()) {
-                    th = Lu.LuScale(nh, tw, nw);
+        // `That other dimension is scaled so that the ORIGINAL
+        // ASPECT RATIO is restored` -- the image's own ratio, which
+        // an image that has none cannot restore.
+        if (rw > 0) {
+            if (rx == BgRound()) {
+                if (ry != BgRound()) {
+                    if (ky == BgAuto()) {
+                        th = Lu.LuScale(tw, rh, rw);
+                    }
                 }
             }
-        }
-        if (ry == BgRound()) {
-            if (rx != BgRound()) {
-                if (kx == BgAuto()) {
-                    tw = Lu.LuScale(nw, th, nh);
+            if (ry == BgRound()) {
+                if (rx != BgRound()) {
+                    if (kx == BgAuto()) {
+                        tw = Lu.LuScale(th, rw, rh);
+                    }
                 }
             }
         }
@@ -288,7 +350,7 @@ public static class Background {
             while (rx < 4) {
                 int ry = 0;
                 while (ry < 4) {
-                    BgLayer(@out, 19264, 12992, 512, 256, kind, 3300, (kind + 1) / 2, 1472, rx, ry, 0, 704, 2500, 1, 448, 7500);
+                    BgLayer(@out, 19264, 12992, 512, 256, 8, 4, kind, 3300, (kind + 1) / 2, 1472, rx, ry, 0, 704, 2500, 1, 448, 7500);
                     int i = 0;
                     while (i < 6) {
                         acc = (acc * 31) + (nome.Port.CellsAt(@out, i) + 1);
@@ -300,6 +362,22 @@ public static class Background {
             }
             kind += 1;
         }
+        // And an image with no natural size, with a ratio and
+        // without one, which is where §4.3.1's later branches live.
+        int k = 0;
+        while (k < 4) {
+            int kx = 0;
+            while (kx < 5) {
+                BgLayer(@out, 19264, 12992, ((k % 2) * 513) - 1, ((k / 2) * 257) - 1, 8 * (k % 2), 4 * (k % 2), kx, 3300, BgAuto(), 0, BgRepeat(), BgRound(), 0, 704, 2500, 1, 448, 7500);
+                int j = 0;
+                while (j < 6) {
+                    acc = (acc * 31) + (nome.Port.CellsAt(@out, j) + 1);
+                    j += 1;
+                }
+                kx += 1;
+            }
+            k += 1;
+        }
         // And the pieces on their own, over a sweep that crosses every
         // boundary the sentences have: a tile bigger than the area, a
         // tile of nothing, and an offset from either edge.
@@ -310,8 +388,9 @@ public static class Background {
             acc = (acc * 31) + (BgFits(19264, t) + 1);
             acc = (acc * 31) + (BgOffset(19264, t, 0, 704, 3300) + 1);
             acc = (acc * 31) + (BgOffset(19264, t, 1, 704, 3300) + 1);
-            acc = (acc * 31) + (BgFit(832, 448, 19264, t, 0, 0) + 1);
-            acc = (acc * 31) + (BgFit(832, 448, 19264, t, 1, 1) + 1);
+            acc = (acc * 31) + (BgFit(13, 7, 19264, t, 0, 0) + 1);
+            acc = (acc * 31) + (BgFit(13, 7, 19264, t, 1, 1) + 1);
+            acc = (acc * 31) + (BgFit(0, 0, 19264, t, 0, 0) + 1);
             t += 137;
         }
         return acc;
