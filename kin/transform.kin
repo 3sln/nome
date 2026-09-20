@@ -34,7 +34,7 @@
 (ns nome.transform
   (:require [nome.lang :refer [I32 I64 i32 i64 Cells]]
             [nome.port :refer [cells-push cells-drop cells-at cells-len]]
-            [nome.lu :refer [lu-add lu-sub]]
+            [nome.lu :refer [lu-add lu-sub lu-root]]
             [nome.trig :refer [tg-sin tg-cos tg-tan tg-one]]
             [kin.lang :refer [defn return let set while if comment do
                               + - * < > <= >= == != quot rem]]))
@@ -72,6 +72,29 @@
     (return (i32 (- (i64 0) (quot (+ (- (i64 0) v) (i64 32768))
                                   (i64 65536))))))
   (return (i32 (quot (+ v (i64 32768)) (i64 65536)))))
+
+(defn ^I32 tf-divide [^I64 v ^I64 d]
+  (comment "`v / d` in sixty-four bits, rounded half away from zero like")
+  (comment "everything else here. Both signs are folded out first,")
+  (comment "because a divisor can be negative -- a w below nothing is a")
+  (comment "point behind the viewer -- and rounding that leaned on the")
+  (comment "sign of either would not be the same arithmetic on the two")
+  (comment "sides of the page.")
+  (if (== d (i64 0))
+    (return 0))
+  (let [^:mut ^I64 n v
+        ^:mut ^I64 m d
+        ^:mut ^I32 sign 1]
+    (if (< n (i64 0))
+      (do (set n (- (i64 0) n))
+          (set sign (- 0 sign))))
+    (if (< m (i64 0))
+      (do (set m (- (i64 0) m))
+          (set sign (- 0 sign))))
+    (let [^I64 q (quot (+ n (quot m (i64 2))) m)]
+      (if (< sign 0)
+        (return (i32 (- (i64 0) q))))
+      (return (i32 q)))))
 
 (defn ^:pub ^I32 tf-identity [^:mut ^Cells out]
   (comment "`Start with the identity matrix.`")
@@ -229,7 +252,379 @@
                       (lu-add (lu-add (tf-round dy) (cells-at m 5))
                               oy))))))
 
-(defn ^:pub ^I32 probe [^:mut ^Cells out ^:mut ^Cells a ^:mut ^Cells b]
+
+;; ------------------------------------------ css-transforms-2, and the way
+;; ------------------------------------------ back down to six numbers
+
+;; A 4x4 IS SIXTEEN CELLS IN `matrix3d()`'s OWN ORDER, so the tape and the
+;; CSS function are the same sixteen numbers read the same way:
+;;
+;;   0  1  2  3      m11 m12 m13 m14
+;;   4  5  6  7      m21 m22 m23 m24
+;;   8  9 10 11      m31 m32 m33 m34
+;;  12 13 14 15      m41 m42 m43 m44
+;;
+;; and a point goes through it as
+;;
+;;   x' = m11 x + m21 y + m31 z + m41      w = m14 x + m24 y + m34 z + m44
+;;
+;; -- which is the 2D tape's own rule with a z and a w added, and the six
+;; cells a 2D matrix uses sit at 0, 1, 4, 5, 12 and 13.
+;;
+;; THREE SCALES, AND THEY COMPOSE UNIFORMLY. The 3x3 block is ratios at
+;; 65536; the translation row is distances in layout units; the fourth
+;; column is RECIPROCAL lengths, at 65536 squared, because a perspective of
+;; 500px is 1/32000 per layout unit and a reciprocal that small rounds to
+;; nothing at 65536 -- two per cent wrong before anything else happens.
+;; Every one of those is `65536 times the number in its own unit`, and the
+;; consequence is that EVERY cell of a product comes back down by 65536 and
+;; no cell needs to know which kind it is.
+(defn ^:pub ^I32 tf-cells3 [] (return 16))
+
+(defn ^:pub ^I64 tf-far []
+  (comment "What the fourth column is written at: 65536 SQUARED, which")
+  (comment "is past what an i32 holds -- the scale itself has to be")
+  (comment "carried in sixty-four bits even though every cell written at")
+  (comment "it fits in thirty-two, because the cells are reciprocals of")
+  (comment "page-sized lengths and so are far below the scale.")
+  (return (i64 4294967296)))
+
+(defn ^I32 tf-push16 [^:mut ^Cells out
+                      ^I32 a ^I32 b ^I32 c ^I32 d
+                      ^I32 e ^I32 f ^I32 g ^I32 h
+                      ^I32 i ^I32 j ^I32 k ^I32 l
+                      ^I32 m ^I32 n ^I32 o ^I32 p]
+  (cells-drop out 0)
+  (cells-push out a) (cells-push out b) (cells-push out c) (cells-push out d)
+  (cells-push out e) (cells-push out f) (cells-push out g) (cells-push out h)
+  (cells-push out i) (cells-push out j) (cells-push out k) (cells-push out l)
+  (cells-push out m) (cells-push out n) (cells-push out o) (cells-push out p)
+  (return 0))
+
+(defn ^:pub ^I32 tf-identity3 [^:mut ^Cells out]
+  (return (tf-push16 out 65536 0 0 0
+                     0 65536 0 0
+                     0 0 65536 0
+                     0 0 0 65536)))
+
+(defn ^:pub ^I32 tf-translate3 [^:mut ^Cells out ^I32 tx ^I32 ty ^I32 tz]
+  (comment "§11's `translate3d`, the three as distances -- and §11 says")
+  (comment "`translateZ` is this with the first two at nothing.")
+  (return (tf-push16 out 65536 0 0 0
+                     0 65536 0 0
+                     0 0 65536 0
+                     tx ty tz 65536)))
+
+(defn ^:pub ^I32 tf-scale3 [^:mut ^Cells out ^I32 sx ^I32 sy ^I32 sz]
+  (comment "§11's `scale3d`, the three as ratios.")
+  (return (tf-push16 out sx 0 0 0
+                     0 sy 0 0
+                     0 0 sz 0
+                     0 0 0 65536)))
+
+(defn ^:pub ^I32 tf-perspective [^:mut ^Cells out ^I32 d]
+  (comment "§11's `perspective`: `the parameter represents the distance")
+  (comment "of the z=0 plane from the viewer`, and the matrix is the")
+  (comment "identity with -1/d in the cell that feeds w. A point at")
+  (comment "z=0 is untouched, one nearer the viewer divides by less than")
+  (comment "one and comes out larger.")
+  (comment "")
+  (comment "AT 65536 SQUARED, which is what the fourth column is for: a")
+  (comment "reciprocal of a page-sized length is far below one, and")
+  (comment "writing it at 65536 would round five hundred pixels and a")
+  (comment "thousand to the same nothing.")
+  (comment "")
+  (comment "A DISTANCE OF NOTHING OR LESS HAS NO PERSPECTIVE and the")
+  (comment "answer is the identity: the viewer is in the drawing plane,")
+  (comment "which is not a scene anyone can be shown.")
+  (comment "")
+  (comment "AND THE RECIPROCAL IS ROUNDED, WHICH BUYS AN EXACT ZERO. A")
+  (comment "point pushed down the z axis by exactly `d` sits in the")
+  (comment "viewer's own plane and has no place on the page -- the")
+  (comment "projection's w should come out as nothing, and it only does")
+  (comment "if `d` times the stored reciprocal comes back to the scale")
+  (comment "it was taken from. Truncating leaves up to `d` behind and")
+  (comment "the w lands a unit off nothing, which is not `no point` but")
+  (comment "a point very far away. Rounding leaves at most half of `d`,")
+  (comment "which vanishes in the same division -- for any perspective")
+  (comment "up to 1024 pixels, which is past where anyone puts one.")
+  (if (<= d 0)
+    (return (tf-identity3 out)))
+  (return (tf-push16 out 65536 0 0 0
+                     0 65536 0 0
+                     0 0 65536 (- 0 (tf-divide (tf-far) (i64 d)))
+                     0 0 0 65536)))
+
+(defn ^I32 tf-unit [^I32 v ^I32 mag]
+  (comment "One component of an axis, as a ratio of the axis's length.")
+  (comment "`mag` and not `len`, which Go has spoken for.")
+  (return (i32 (quot (* (i64 v) (i64 65536)) (i64 mag)))))
+
+(defn ^:pub ^I32 tf-rotate3 [^:mut ^Cells out ^I32 ax ^I32 ay ^I32 az
+                             ^I32 angle]
+  (comment "§11's `rotate3d(x, y, z, angle)`. The vector is a DIRECTION")
+  (comment "and its length means nothing, so it is normalised first --")
+  (comment "§11 says `if the vector does not have a length, the")
+  (comment "transform is not applied`, which is the guard below.")
+  (comment "")
+  (comment "RODRIGUES, TRANSPOSED. The usual rotation matrix is written")
+  (comment "for a column vector on the right; this tape reads a row")
+  (comment "vector on the left, so every entry is the usual one's")
+  (comment "opposite across the diagonal. `rotateX`, `rotateY` and")
+  (comment "`rotateZ` are this with a unit axis, which is why §11 calls")
+  (comment "them derived and they are not written again.")
+  (comment "")
+  (comment "AND THE 2D ROTATION IS THIS ABOUT Z, exactly: `a 2D rotation")
+  (comment "with the parameter alpha is equivalent to a 3D rotation with")
+  (comment "vector [0,0,1] and parameter alpha`, which `bb transform`")
+  (comment "requires rather than assumes.")
+  (comment "AND THE LENGTH IS ASKED ABOUT ONCE. A sum of squares that is")
+  (comment "nothing has a root of nothing, so the guard below covers an")
+  (comment "axis of all zeroes as well as one too short to divide by --")
+  (comment "a second test on the sum before its root was two statements")
+  (comment "of one fact, and the mutation that deleted it changed no")
+  (comment "answer.")
+  (let [^I64 sq (+ (+ (* (i64 ax) (i64 ax)) (* (i64 ay) (i64 ay)))
+                   (* (i64 az) (i64 az)))]
+    (let [^I32 mag (lu-root sq)]
+      (if (<= mag 0)
+        (return (tf-identity3 out)))
+      (let [^I32 x (tf-unit ax mag)
+            ^I32 y (tf-unit ay mag)
+            ^I32 z (tf-unit az mag)
+            ^I32 s (tg-sin angle)
+            ^I32 c (tg-cos angle)]
+        (let [^I32 t (- 65536 c)]
+          (return (tf-push16 out
+                             (+ c (tf-round (* (i64 t)
+                                               (i64 (tf-round
+                                                     (* (i64 x) (i64 x)))))))
+                             (+ (tf-round (* (i64 z) (i64 s)))
+                                (tf-round (* (i64 t)
+                                             (i64 (tf-round
+                                                   (* (i64 x) (i64 y)))))))
+                             (- (tf-round (* (i64 t)
+                                             (i64 (tf-round
+                                                   (* (i64 z) (i64 x))))))
+                                (tf-round (* (i64 y) (i64 s))))
+                             0
+                             (- (tf-round (* (i64 t)
+                                             (i64 (tf-round
+                                                   (* (i64 x) (i64 y))))))
+                                (tf-round (* (i64 z) (i64 s))))
+                             (+ c (tf-round (* (i64 t)
+                                               (i64 (tf-round
+                                                     (* (i64 y) (i64 y)))))))
+                             (+ (tf-round (* (i64 t)
+                                             (i64 (tf-round
+                                                   (* (i64 z) (i64 y))))))
+                                (tf-round (* (i64 x) (i64 s))))
+                             0
+                             (+ (tf-round (* (i64 t)
+                                             (i64 (tf-round
+                                                   (* (i64 x) (i64 z))))))
+                                (tf-round (* (i64 y) (i64 s))))
+                             (- (tf-round (* (i64 t)
+                                             (i64 (tf-round
+                                                   (* (i64 y) (i64 z))))))
+                                (tf-round (* (i64 x) (i64 s))))
+                             (+ c (tf-round (* (i64 t)
+                                               (i64 (tf-round
+                                                     (* (i64 z) (i64 z)))))))
+                             0
+                             0 0 0 65536)))))))
+
+(defn ^:pub ^I32 tf-then3 [^:mut ^Cells out ^Cells m ^Cells n]
+  (comment "The 4x4 that does `m` and then `n`, sixteen dot products of")
+  (comment "four terms each.")
+  (comment "")
+  (comment "EVERY CELL COMES BACK DOWN BY 65536 AND NONE OF THEM KNOWS")
+  (comment "WHICH KIND IT IS. That is what the three scales were chosen")
+  (comment "for: a ratio times a ratio, a distance times a ratio, a")
+  (comment "reciprocal times a ratio and a distance times a reciprocal")
+  (comment "are all `65536 times the answer in the answer's own unit`,")
+  (comment "so the loop has one line in it and not four cases.")
+  (comment "")
+  (comment "`work` IS WHERE THE ANSWER IS BUILT, because a cell of the")
+  (comment "product reads four cells of each input and writing into")
+  (comment "either as it goes would read what it had already written.")
+  (comment "THE ANSWER MAY NOT BE WRITTEN OVER EITHER INPUT, and that")
+  (comment "is a rule about the LANGUAGES and not about this arithmetic.")
+  (comment "A first version took a scratch tape so that a caller could")
+  (comment "pass the same tape as a source and a destination -- and Rust")
+  (comment "refused the generated code outright, because handing one")
+  (comment "object out as `&mut` and `&` at once is what its borrow")
+  (comment "checker exists to stop. The identity gate is where that")
+  (comment "turned up: Go, Java and C# had all accepted it. So the")
+  (comment "signature says three tapes and `tf-around3` keeps them")
+  (comment "apart.")
+  (cells-drop out 0)
+  (if (< (cells-len m) 16)
+    (return 0))
+  (if (< (cells-len n) 16)
+    (return 0))
+  (let [^:mut ^I32 i 0]
+    (while (< i 4)
+      (do (let [^:mut ^I32 j 0]
+            (while (< j 4)
+              (do (let [^:mut ^I64 sum (i64 0)
+                        ^:mut ^I32 k 0]
+                    (while (< k 4)
+                      (do (set sum (+ sum (* (i64 (cells-at m (+ (* i 4) k)))
+                                             (i64 (cells-at n (+ (* k 4)
+                                                                 j))))))
+                          (set k (+ k 1))))
+                    (cells-push out (tf-round sum)))
+                  (set j (+ j 1)))))
+          (set i (+ i 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 tf-affine [^Cells m]
+  (comment "Whether a 4x4 maps the z=0 plane by an AFFINE map, which is")
+  (comment "the only kind six numbers can hold and the only kind a PDF")
+  (comment "`cm` can carry.")
+  (comment "")
+  (comment "THE TEST IS TWO CELLS. A point on the content plane has")
+  (comment "z=0, so its w is `m14 x + m24 y + m44` -- and unless the")
+  (comment "first two of those are nothing, w DEPENDS ON WHERE THE POINT")
+  (comment "IS and the division that follows is not linear. That is")
+  (comment "exactly when a rectangle stops being a parallelogram: a")
+  (comment "perspective turns it into a general quadrilateral, which is")
+  (comment "what Chrome prints as a four-sided path rather than as a")
+  (comment "matrix, because the matrix does not exist.")
+  (comment "")
+  (comment "AND A 3D TRANSFORM WITHOUT PERSPECTIVE IS ALWAYS AFFINE --")
+  (comment "the z column never feeds w -- which is why `rotateY(50deg)`")
+  (comment "prints as an ordinary `cm` whose x scale is the cosine.")
+  (if (< (cells-len m) 16)
+    (return 0))
+  (if (!= (cells-at m 3) 0)
+    (return 0))
+  (if (!= (cells-at m 7) 0)
+    (return 0))
+  (if (== (cells-at m 15) 0)
+    (return 0))
+  (return 1))
+
+(defn ^:pub ^I32 tf-flatten [^:mut ^Cells out ^Cells m]
+  (comment "The six numbers a 4x4 comes down to, when it comes down at")
+  (comment "all -- §4.1's `flattened representation`, for a backend whose")
+  (comment "page has two dimensions.")
+  (comment "")
+  (comment "THE Z ROW AND THE Z COLUMN SIMPLY GO. Content sits on the")
+  (comment "z=0 plane, so the z row is never read; and with no")
+  (comment "perspective the z column feeds nothing that is read back. A")
+  (comment "rotation about Y keeps its cosine in `a` and loses only the")
+  (comment "part of itself that pointed out of the page.")
+  (comment "")
+  (comment "AND w IS DIVIDED OUT RATHER THAN IGNORED. A matrix can have")
+  (comment "a constant w that is not one -- `matrix3d` allows it -- and")
+  (comment "that is a uniform scale, which six numbers hold perfectly")
+  (comment "well. It is only a w that VARIES that cannot be held, and")
+  (comment "`tf-affine` is what asks.")
+  (cells-drop out 0)
+  (if (== (tf-affine m) 0)
+    (return 0))
+  (let [^I32 w (cells-at m 15)]
+    (cells-push out (i32 (quot (* (i64 (cells-at m 0)) (i64 65536))
+                               (i64 w))))
+    (cells-push out (i32 (quot (* (i64 (cells-at m 1)) (i64 65536))
+                               (i64 w))))
+    (cells-push out (i32 (quot (* (i64 (cells-at m 4)) (i64 65536))
+                               (i64 w))))
+    (cells-push out (i32 (quot (* (i64 (cells-at m 5)) (i64 65536))
+                               (i64 w))))
+    (cells-push out (i32 (quot (* (i64 (cells-at m 12)) (i64 65536))
+                               (i64 w))))
+    (cells-push out (i32 (quot (* (i64 (cells-at m 13)) (i64 65536))
+                               (i64 w)))))
+  (return 0))
+
+(defn ^:pub ^I32 tf-project [^:mut ^Cells out ^Cells m ^I32 x ^I32 y]
+  (comment "Where a point of the content plane lands on the page,")
+  (comment "through the whole 4x4 INCLUDING the division by w -- which")
+  (comment "is the only thing that can be done when the map is not")
+  (comment "affine, and agrees with `tf-point` on the flattening when it")
+  (comment "is.")
+  (comment "")
+  (comment "THE DIVISION IS WHY A BACKEND STILL HAS WORK TO DO. Four")
+  (comment "corners through here give the quadrilateral a browser")
+  (comment "prints, and that is exact for a shape; anything INSIDE the")
+  (comment "shape is not a linear image of itself and needs either")
+  (comment "subdividing or rasterising. Neither belongs in this module,")
+  (comment "and the display list is where the choice is made.")
+  (comment "")
+  (comment "A w OF NOTHING IS BEHIND THE VIEWER and there is no point on")
+  (comment "the page to name; the answer is empty rather than a")
+  (comment "division.")
+  (cells-drop out 0)
+  (if (< (cells-len m) 16)
+    (return 0))
+  (let [^I64 px (+ (+ (* (i64 (cells-at m 0)) (i64 x))
+                      (* (i64 (cells-at m 4)) (i64 y)))
+                   (* (i64 (cells-at m 12)) (i64 65536)))
+        ^I64 py (+ (+ (* (i64 (cells-at m 1)) (i64 x))
+                      (* (i64 (cells-at m 5)) (i64 y)))
+                   (* (i64 (cells-at m 13)) (i64 65536)))
+        ^I64 pw (+ (+ (* (i64 (cells-at m 3)) (i64 x))
+                      (* (i64 (cells-at m 7)) (i64 y)))
+                   (* (i64 (cells-at m 15)) (i64 65536)))]
+    (comment "`px` is 65536 times a distance and `pw` is 65536 squared")
+    (comment "times a pure number, so the quotient is short of a")
+    (comment "distance by 65536 -- which goes back on the numerator")
+    (comment "before the division rather than after it, where it would")
+    (comment "have been rounded away.")
+    (if (== pw (i64 0))
+      (return 0))
+    (cells-push out (tf-divide (* px (i64 65536)) pw))
+    (cells-push out (tf-divide (* py (i64 65536)) pw)))
+  (return 0))
+
+(defn ^:pub ^I32 tf-lift [^:mut ^Cells out ^Cells m]
+  (comment "A 2D matrix as a 4x4. §14 says every 2D function IS a 3D")
+  (comment "one -- `a 2D translation with the parameters tx and ty is")
+  (comment "equivalent to a 3D translation where tz has zero as a")
+  (comment "value`, `a 2D scaling ... where sz has one`, `a 2D rotation")
+  (comment "... equivalent to a 3D rotation with vector [0,0,1]` -- so")
+  (comment "this is the sentence rather than a convenience, and")
+  (comment "`bb transform` requires the two to agree rather than")
+  (comment "assuming it.")
+  (cells-drop out 0)
+  (if (< (cells-len m) 6)
+    (return 0))
+  (return (tf-push16 out
+                     (cells-at m 0) (cells-at m 1) 0 0
+                     (cells-at m 2) (cells-at m 3) 0 0
+                     0 0 65536 0
+                     (cells-at m 4) (cells-at m 5) 0 65536)))
+
+(defn ^:pub ^I32 tf-around3 [^:mut ^Cells out ^:mut ^Cells work
+                             ^:mut ^Cells spare ^Cells m ^I32 ox ^I32 oy]
+  (comment "§3's origin sandwich for a 4x4. UNLIKE THE 2D ONE THIS")
+  (comment "CANNOT BE SHORTENED: with a perspective in the matrix the")
+  (comment "two translations reach the fourth column as well, so where")
+  (comment "the origin sits DOES change what the map does to a")
+  (comment "direction -- which is why a perspective rotation about the")
+  (comment "middle of a box looks different from one about its edge")
+  (comment "rather than merely moved. The three matrices are composed")
+  (comment "for real.")
+  (comment "")
+  (comment "WHICH IS WHY IT ASKS FOR TWO SPARE TAPES, and why the four")
+  (comment "lines below are in the order they are: `tf-then3` may not")
+  (comment "write over either of its sources, so each step is aimed at")
+  (comment "the one tape the next step is free to overwrite. A module")
+  (comment "with no allocator names the space it needs.")
+  (cells-drop out 0)
+  (if (< (cells-len m) 16)
+    (return 0))
+  (tf-translate3 work (- 0 ox) (- 0 oy) 0)
+  (tf-then3 spare work m)
+  (tf-translate3 work ox oy 0)
+  (tf-then3 out spare work)
+  (return 0))
+
+(defn ^:pub ^I32 probe [^:mut ^Cells out ^:mut ^Cells a ^:mut ^Cells b
+                        ^:mut ^Cells c2]
   (comment "Through the identity gate: every function, composed both")
   (comment "ways round, about origins on and off the box, and applied")
   (comment "to points that are not multiples of anything.")
@@ -272,4 +667,48 @@
             (set q (+ q 1)))))
     (set acc (+ (* acc 31) (+ (tf-one) 1)))
     (set acc (+ (* acc 31) (+ (tf-cells) 1)))
+    (comment "And css-transforms-2: every function, composed, put round")
+    (comment "an origin, asked whether it flattens, and projected --")
+    (comment "over perspectives near enough to bite and far enough not")
+    (comment "to.")
+    (let [^:mut ^I32 t -12000]
+      (while (<= t 12000)
+        (do (tf-rotate3 out (+ t 1) (- 0 t) (+ (quot t 3) 2) t)
+            (tf-perspective a (+ 6400 (* (+ t 12001) 3)))
+            (tf-then3 b out a)
+            (tf-around3 out a c2 b 4096 2048)
+            (set acc (+ (* acc 31) (+ (tf-affine out) 1)))
+            (let [^:mut ^I32 i 0]
+              (while (< i 16)
+                (do (set acc (+ (* acc 31) (+ (cells-at out i) 1)))
+                    (set i (+ i 1)))))
+            (tf-project a out (* t 3) (- 0 (* t 2)))
+            (if (>= (cells-len a) 2)
+              (do (set acc (+ (* acc 31) (+ (cells-at a 0) 1)))
+                  (set acc (+ (* acc 31) (+ (cells-at a 1) 1)))))
+            (tf-flatten a out)
+            (if (>= (cells-len a) 6)
+              (let [^:mut ^I32 j 0]
+                (while (< j 6)
+                  (do (set acc (+ (* acc 31) (+ (cells-at a j) 1)))
+                      (set j (+ j 1))))))
+            (set t (+ t 373)))))
+    (comment "`vz` and not a second `v`: two loops side by side in one")
+    (comment "function are one scope in Go, and the second would be a")
+    (comment "redeclaration.")
+    (let [^:mut ^I32 vz -60000]
+      (while (<= vz 60000)
+        (do (tf-translate3 out vz (quot vz 3) (- 0 (quot vz 5)))
+            (tf-scale3 a (+ vz 65536) (- 65536 vz) (+ (quot vz 2) 3))
+            (tf-then3 b out a)
+            (tf-rotate out vz)
+            (tf-lift a out)
+            (tf-then3 out b a)
+            (let [^:mut ^I32 n 0]
+              (while (< n 16)
+                (do (set acc (+ (* acc 31) (+ (cells-at out n) 1)))
+                    (set n (+ n 1)))))
+            (set vz (+ vz 3137)))))
+    (set acc (+ (* acc 31) (+ (tf-cells3) 1)))
+    (set acc (+ (* acc 31) (i32 (quot (tf-far) (i64 65536)))))
     (return acc)))

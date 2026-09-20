@@ -47,6 +47,34 @@ func tfRound(v int64) int32 {
 	return int32((v + int64(32768)) / int64(65536))
 }
 
+func tfDivide(v int64, d int64) int32 {
+	// `v / d` in sixty-four bits, rounded half away from zero like
+	// everything else here. Both signs are folded out first,
+	// because a divisor can be negative -- a w below nothing is a
+	// point behind the viewer -- and rounding that leaned on the
+	// sign of either would not be the same arithmetic on the two
+	// sides of the page.
+	if d == int64(0) {
+		return 0
+	}
+	var n int64 = v
+	var m int64 = d
+	var sign int32 = 1
+	if n < int64(0) {
+		n = int64(0) - n
+		sign = 0 - sign
+	}
+	if m < int64(0) {
+		m = int64(0) - m
+		sign = 0 - sign
+	}
+	var q int64 = (n + (m / int64(2))) / m
+	if sign < 0 {
+		return int32(int64(0) - q)
+	}
+	return int32(q)
+}
+
 func TfIdentity(out *port.Cells) int32 {
 	// `Start with the identity matrix.`
 	return tfSix(out, 65536, 0, 0, 65536, 0, 0)
@@ -201,7 +229,321 @@ func TfAround(out *port.Cells, m *port.Cells, ox int32, oy int32) int32 {
 	return tfSix(out, a, b, c, d, lu.LuAdd(lu.LuAdd(tfRound(dx), port.CellsAt(m, 4)), ox), lu.LuAdd(lu.LuAdd(tfRound(dy), port.CellsAt(m, 5)), oy))
 }
 
-func Probe(out *port.Cells, a *port.Cells, b *port.Cells) int32 {
+func TfCells3() int32 {
+	return 16
+}
+
+func TfFar() int64 {
+	// What the fourth column is written at: 65536 SQUARED, which
+	// is past what an i32 holds -- the scale itself has to be
+	// carried in sixty-four bits even though every cell written at
+	// it fits in thirty-two, because the cells are reciprocals of
+	// page-sized lengths and so are far below the scale.
+	return int64(4294967296)
+}
+
+func tfPush16(out *port.Cells, a int32, b int32, c int32, d int32, e int32, f int32, g int32, h int32, i int32, j int32, k int32, l int32, m int32, n int32, o int32, p int32) int32 {
+	port.CellsDrop(out, 0)
+	port.CellsPush(out, a)
+	port.CellsPush(out, b)
+	port.CellsPush(out, c)
+	port.CellsPush(out, d)
+	port.CellsPush(out, e)
+	port.CellsPush(out, f)
+	port.CellsPush(out, g)
+	port.CellsPush(out, h)
+	port.CellsPush(out, i)
+	port.CellsPush(out, j)
+	port.CellsPush(out, k)
+	port.CellsPush(out, l)
+	port.CellsPush(out, m)
+	port.CellsPush(out, n)
+	port.CellsPush(out, o)
+	port.CellsPush(out, p)
+	return 0
+}
+
+func TfIdentity3(out *port.Cells) int32 {
+	return tfPush16(out, 65536, 0, 0, 0, 0, 65536, 0, 0, 0, 0, 65536, 0, 0, 0, 0, 65536)
+}
+
+func TfTranslate3(out *port.Cells, tx int32, ty int32, tz int32) int32 {
+	// §11's `translate3d`, the three as distances -- and §11 says
+	// `translateZ` is this with the first two at nothing.
+	return tfPush16(out, 65536, 0, 0, 0, 0, 65536, 0, 0, 0, 0, 65536, 0, tx, ty, tz, 65536)
+}
+
+func TfScale3(out *port.Cells, sx int32, sy int32, sz int32) int32 {
+	// §11's `scale3d`, the three as ratios.
+	return tfPush16(out, sx, 0, 0, 0, 0, sy, 0, 0, 0, 0, sz, 0, 0, 0, 0, 65536)
+}
+
+func TfPerspective(out *port.Cells, d int32) int32 {
+	// §11's `perspective`: `the parameter represents the distance
+	// of the z=0 plane from the viewer`, and the matrix is the
+	// identity with -1/d in the cell that feeds w. A point at
+	// z=0 is untouched, one nearer the viewer divides by less than
+	// one and comes out larger.
+	//
+	// AT 65536 SQUARED, which is what the fourth column is for: a
+	// reciprocal of a page-sized length is far below one, and
+	// writing it at 65536 would round five hundred pixels and a
+	// thousand to the same nothing.
+	//
+	// A DISTANCE OF NOTHING OR LESS HAS NO PERSPECTIVE and the
+	// answer is the identity: the viewer is in the drawing plane,
+	// which is not a scene anyone can be shown.
+	//
+	// AND THE RECIPROCAL IS ROUNDED, WHICH BUYS AN EXACT ZERO. A
+	// point pushed down the z axis by exactly `d` sits in the
+	// viewer's own plane and has no place on the page -- the
+	// projection's w should come out as nothing, and it only does
+	// if `d` times the stored reciprocal comes back to the scale
+	// it was taken from. Truncating leaves up to `d` behind and
+	// the w lands a unit off nothing, which is not `no point` but
+	// a point very far away. Rounding leaves at most half of `d`,
+	// which vanishes in the same division -- for any perspective
+	// up to 1024 pixels, which is past where anyone puts one.
+	if d <= 0 {
+		return TfIdentity3(out)
+	}
+	return tfPush16(out, 65536, 0, 0, 0, 0, 65536, 0, 0, 0, 0, 65536, 0-tfDivide(TfFar(), int64(d)), 0, 0, 0, 65536)
+}
+
+func tfUnit(v int32, mag int32) int32 {
+	// One component of an axis, as a ratio of the axis's length.
+	// `mag` and not `len`, which Go has spoken for.
+	return int32((int64(v) * int64(65536)) / int64(mag))
+}
+
+func TfRotate3(out *port.Cells, ax int32, ay int32, az int32, angle int32) int32 {
+	// §11's `rotate3d(x, y, z, angle)`. The vector is a DIRECTION
+	// and its length means nothing, so it is normalised first --
+	// §11 says `if the vector does not have a length, the
+	// transform is not applied`, which is the guard below.
+	//
+	// RODRIGUES, TRANSPOSED. The usual rotation matrix is written
+	// for a column vector on the right; this tape reads a row
+	// vector on the left, so every entry is the usual one's
+	// opposite across the diagonal. `rotateX`, `rotateY` and
+	// `rotateZ` are this with a unit axis, which is why §11 calls
+	// them derived and they are not written again.
+	//
+	// AND THE 2D ROTATION IS THIS ABOUT Z, exactly: `a 2D rotation
+	// with the parameter alpha is equivalent to a 3D rotation with
+	// vector [0,0,1] and parameter alpha`, which `bb transform`
+	// requires rather than assumes.
+	// AND THE LENGTH IS ASKED ABOUT ONCE. A sum of squares that is
+	// nothing has a root of nothing, so the guard below covers an
+	// axis of all zeroes as well as one too short to divide by --
+	// a second test on the sum before its root was two statements
+	// of one fact, and the mutation that deleted it changed no
+	// answer.
+	var sq int64 = ((int64(ax) * int64(ax)) + (int64(ay) * int64(ay))) + (int64(az) * int64(az))
+	var mag int32 = lu.LuRoot(sq)
+	if mag <= 0 {
+		return TfIdentity3(out)
+	}
+	var x int32 = tfUnit(ax, mag)
+	var y int32 = tfUnit(ay, mag)
+	var z int32 = tfUnit(az, mag)
+	var s int32 = trig.TgSin(angle)
+	var c int32 = trig.TgCos(angle)
+	var t int32 = 65536 - c
+	return tfPush16(out, c+tfRound(int64(t)*int64(tfRound(int64(x)*int64(x)))), tfRound(int64(z)*int64(s))+tfRound(int64(t)*int64(tfRound(int64(x)*int64(y)))), tfRound(int64(t)*int64(tfRound(int64(z)*int64(x))))-tfRound(int64(y)*int64(s)), 0, tfRound(int64(t)*int64(tfRound(int64(x)*int64(y))))-tfRound(int64(z)*int64(s)), c+tfRound(int64(t)*int64(tfRound(int64(y)*int64(y)))), tfRound(int64(t)*int64(tfRound(int64(z)*int64(y))))+tfRound(int64(x)*int64(s)), 0, tfRound(int64(t)*int64(tfRound(int64(x)*int64(z))))+tfRound(int64(y)*int64(s)), tfRound(int64(t)*int64(tfRound(int64(y)*int64(z))))-tfRound(int64(x)*int64(s)), c+tfRound(int64(t)*int64(tfRound(int64(z)*int64(z)))), 0, 0, 0, 0, 65536)
+}
+
+func TfThen3(out *port.Cells, m *port.Cells, n *port.Cells) int32 {
+	// The 4x4 that does `m` and then `n`, sixteen dot products of
+	// four terms each.
+	//
+	// EVERY CELL COMES BACK DOWN BY 65536 AND NONE OF THEM KNOWS
+	// WHICH KIND IT IS. That is what the three scales were chosen
+	// for: a ratio times a ratio, a distance times a ratio, a
+	// reciprocal times a ratio and a distance times a reciprocal
+	// are all `65536 times the answer in the answer's own unit`,
+	// so the loop has one line in it and not four cases.
+	//
+	// `work` IS WHERE THE ANSWER IS BUILT, because a cell of the
+	// product reads four cells of each input and writing into
+	// either as it goes would read what it had already written.
+	// THE ANSWER MAY NOT BE WRITTEN OVER EITHER INPUT, and that
+	// is a rule about the LANGUAGES and not about this arithmetic.
+	// A first version took a scratch tape so that a caller could
+	// pass the same tape as a source and a destination -- and Rust
+	// refused the generated code outright, because handing one
+	// object out as `&mut` and `&` at once is what its borrow
+	// checker exists to stop. The identity gate is where that
+	// turned up: Go, Java and C# had all accepted it. So the
+	// signature says three tapes and `tf-around3` keeps them
+	// apart.
+	port.CellsDrop(out, 0)
+	if port.CellsLen(m) < 16 {
+		return 0
+	}
+	if port.CellsLen(n) < 16 {
+		return 0
+	}
+	var i int32 = 0
+	for i < 4 {
+		var j int32 = 0
+		for j < 4 {
+			var sum int64 = int64(0)
+			var k int32 = 0
+			for k < 4 {
+				sum += int64(port.CellsAt(m, (i*4)+k)) * int64(port.CellsAt(n, (k*4)+j))
+				k += 1
+			}
+			port.CellsPush(out, tfRound(sum))
+			j += 1
+		}
+		i += 1
+	}
+	return 0
+}
+
+func TfAffine(m *port.Cells) int32 {
+	// Whether a 4x4 maps the z=0 plane by an AFFINE map, which is
+	// the only kind six numbers can hold and the only kind a PDF
+	// `cm` can carry.
+	//
+	// THE TEST IS TWO CELLS. A point on the content plane has
+	// z=0, so its w is `m14 x + m24 y + m44` -- and unless the
+	// first two of those are nothing, w DEPENDS ON WHERE THE POINT
+	// IS and the division that follows is not linear. That is
+	// exactly when a rectangle stops being a parallelogram: a
+	// perspective turns it into a general quadrilateral, which is
+	// what Chrome prints as a four-sided path rather than as a
+	// matrix, because the matrix does not exist.
+	//
+	// AND A 3D TRANSFORM WITHOUT PERSPECTIVE IS ALWAYS AFFINE --
+	// the z column never feeds w -- which is why `rotateY(50deg)`
+	// prints as an ordinary `cm` whose x scale is the cosine.
+	if port.CellsLen(m) < 16 {
+		return 0
+	}
+	if port.CellsAt(m, 3) != 0 {
+		return 0
+	}
+	if port.CellsAt(m, 7) != 0 {
+		return 0
+	}
+	if port.CellsAt(m, 15) == 0 {
+		return 0
+	}
+	return 1
+}
+
+func TfFlatten(out *port.Cells, m *port.Cells) int32 {
+	// The six numbers a 4x4 comes down to, when it comes down at
+	// all -- §4.1's `flattened representation`, for a backend whose
+	// page has two dimensions.
+	//
+	// THE Z ROW AND THE Z COLUMN SIMPLY GO. Content sits on the
+	// z=0 plane, so the z row is never read; and with no
+	// perspective the z column feeds nothing that is read back. A
+	// rotation about Y keeps its cosine in `a` and loses only the
+	// part of itself that pointed out of the page.
+	//
+	// AND w IS DIVIDED OUT RATHER THAN IGNORED. A matrix can have
+	// a constant w that is not one -- `matrix3d` allows it -- and
+	// that is a uniform scale, which six numbers hold perfectly
+	// well. It is only a w that VARIES that cannot be held, and
+	// `tf-affine` is what asks.
+	port.CellsDrop(out, 0)
+	if TfAffine(m) == 0 {
+		return 0
+	}
+	var w int32 = port.CellsAt(m, 15)
+	port.CellsPush(out, int32((int64(port.CellsAt(m, 0))*int64(65536))/int64(w)))
+	port.CellsPush(out, int32((int64(port.CellsAt(m, 1))*int64(65536))/int64(w)))
+	port.CellsPush(out, int32((int64(port.CellsAt(m, 4))*int64(65536))/int64(w)))
+	port.CellsPush(out, int32((int64(port.CellsAt(m, 5))*int64(65536))/int64(w)))
+	port.CellsPush(out, int32((int64(port.CellsAt(m, 12))*int64(65536))/int64(w)))
+	port.CellsPush(out, int32((int64(port.CellsAt(m, 13))*int64(65536))/int64(w)))
+	return 0
+}
+
+func TfProject(out *port.Cells, m *port.Cells, x int32, y int32) int32 {
+	// Where a point of the content plane lands on the page,
+	// through the whole 4x4 INCLUDING the division by w -- which
+	// is the only thing that can be done when the map is not
+	// affine, and agrees with `tf-point` on the flattening when it
+	// is.
+	//
+	// THE DIVISION IS WHY A BACKEND STILL HAS WORK TO DO. Four
+	// corners through here give the quadrilateral a browser
+	// prints, and that is exact for a shape; anything INSIDE the
+	// shape is not a linear image of itself and needs either
+	// subdividing or rasterising. Neither belongs in this module,
+	// and the display list is where the choice is made.
+	//
+	// A w OF NOTHING IS BEHIND THE VIEWER and there is no point on
+	// the page to name; the answer is empty rather than a
+	// division.
+	port.CellsDrop(out, 0)
+	if port.CellsLen(m) < 16 {
+		return 0
+	}
+	var px int64 = ((int64(port.CellsAt(m, 0)) * int64(x)) + (int64(port.CellsAt(m, 4)) * int64(y))) + (int64(port.CellsAt(m, 12)) * int64(65536))
+	var py int64 = ((int64(port.CellsAt(m, 1)) * int64(x)) + (int64(port.CellsAt(m, 5)) * int64(y))) + (int64(port.CellsAt(m, 13)) * int64(65536))
+	var pw int64 = ((int64(port.CellsAt(m, 3)) * int64(x)) + (int64(port.CellsAt(m, 7)) * int64(y))) + (int64(port.CellsAt(m, 15)) * int64(65536))
+	// `px` is 65536 times a distance and `pw` is 65536 squared
+	// times a pure number, so the quotient is short of a
+	// distance by 65536 -- which goes back on the numerator
+	// before the division rather than after it, where it would
+	// have been rounded away.
+	if pw == int64(0) {
+		return 0
+	}
+	port.CellsPush(out, tfDivide(px*int64(65536), pw))
+	port.CellsPush(out, tfDivide(py*int64(65536), pw))
+	return 0
+}
+
+func TfLift(out *port.Cells, m *port.Cells) int32 {
+	// A 2D matrix as a 4x4. §14 says every 2D function IS a 3D
+	// one -- `a 2D translation with the parameters tx and ty is
+	// equivalent to a 3D translation where tz has zero as a
+	// value`, `a 2D scaling ... where sz has one`, `a 2D rotation
+	// ... equivalent to a 3D rotation with vector [0,0,1]` -- so
+	// this is the sentence rather than a convenience, and
+	// `bb transform` requires the two to agree rather than
+	// assuming it.
+	port.CellsDrop(out, 0)
+	if port.CellsLen(m) < 6 {
+		return 0
+	}
+	return tfPush16(out, port.CellsAt(m, 0), port.CellsAt(m, 1), 0, 0, port.CellsAt(m, 2), port.CellsAt(m, 3), 0, 0, 0, 0, 65536, 0, port.CellsAt(m, 4), port.CellsAt(m, 5), 0, 65536)
+}
+
+func TfAround3(out *port.Cells, work *port.Cells, spare *port.Cells, m *port.Cells, ox int32, oy int32) int32 {
+	// §3's origin sandwich for a 4x4. UNLIKE THE 2D ONE THIS
+	// CANNOT BE SHORTENED: with a perspective in the matrix the
+	// two translations reach the fourth column as well, so where
+	// the origin sits DOES change what the map does to a
+	// direction -- which is why a perspective rotation about the
+	// middle of a box looks different from one about its edge
+	// rather than merely moved. The three matrices are composed
+	// for real.
+	//
+	// WHICH IS WHY IT ASKS FOR TWO SPARE TAPES, and why the four
+	// lines below are in the order they are: `tf-then3` may not
+	// write over either of its sources, so each step is aimed at
+	// the one tape the next step is free to overwrite. A module
+	// with no allocator names the space it needs.
+	port.CellsDrop(out, 0)
+	if port.CellsLen(m) < 16 {
+		return 0
+	}
+	TfTranslate3(work, 0-ox, 0-oy, 0)
+	TfThen3(spare, work, m)
+	TfTranslate3(work, ox, oy, 0)
+	TfThen3(out, spare, work)
+	return 0
+}
+
+func Probe(out *port.Cells, a *port.Cells, b *port.Cells, c2 *port.Cells) int32 {
 	// Through the identity gate: every function, composed both
 	// ways round, about origins on and off the box, and applied
 	// to points that are not multiples of anything.
@@ -250,5 +592,56 @@ func Probe(out *port.Cells, a *port.Cells, b *port.Cells) int32 {
 	}
 	acc = (acc * 31) + (TfOne() + 1)
 	acc = (acc * 31) + (TfCells() + 1)
+	// And css-transforms-2: every function, composed, put round
+	// an origin, asked whether it flattens, and projected --
+	// over perspectives near enough to bite and far enough not
+	// to.
+	var t int32 = -12000
+	for t <= 12000 {
+		TfRotate3(out, t+1, 0-t, (t/3)+2, t)
+		TfPerspective(a, 6400+((t+12001)*3))
+		TfThen3(b, out, a)
+		TfAround3(out, a, c2, b, 4096, 2048)
+		acc = (acc * 31) + (TfAffine(out) + 1)
+		var i int32 = 0
+		for i < 16 {
+			acc = (acc * 31) + (port.CellsAt(out, i) + 1)
+			i += 1
+		}
+		TfProject(a, out, t*3, 0-(t*2))
+		if port.CellsLen(a) >= 2 {
+			acc = (acc * 31) + (port.CellsAt(a, 0) + 1)
+			acc = (acc * 31) + (port.CellsAt(a, 1) + 1)
+		}
+		TfFlatten(a, out)
+		if port.CellsLen(a) >= 6 {
+			var j int32 = 0
+			for j < 6 {
+				acc = (acc * 31) + (port.CellsAt(a, j) + 1)
+				j += 1
+			}
+		}
+		t += 373
+	}
+	// `vz` and not a second `v`: two loops side by side in one
+	// function are one scope in Go, and the second would be a
+	// redeclaration.
+	var vz int32 = -60000
+	for vz <= 60000 {
+		TfTranslate3(out, vz, vz/3, 0-(vz/5))
+		TfScale3(a, vz+65536, 65536-vz, (vz/2)+3)
+		TfThen3(b, out, a)
+		TfRotate(out, vz)
+		TfLift(a, out)
+		TfThen3(out, b, a)
+		var n int32 = 0
+		for n < 16 {
+			acc = (acc * 31) + (port.CellsAt(out, n) + 1)
+			n += 1
+		}
+		vz += 3137
+	}
+	acc = (acc * 31) + (TfCells3() + 1)
+	acc = (acc * 31) + int32(TfFar()/int64(65536))
 	return acc
 }

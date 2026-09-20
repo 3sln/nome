@@ -113,14 +113,120 @@ is the top of the type signed the way the approach was — a skew of ninety
 degrees flattens a box to a line, which is a real thing to ask for and a real
 thing to draw nothing for.
 
+## css-transforms-2, and the way back down to six numbers
+
+A 4x4 is sixteen cells in `matrix3d()`'s own order, so the tape and the CSS
+function are the same sixteen numbers read the same way, and the six cells a
+2D matrix uses sit at 0, 1, 4, 5, 12 and 13.
+
+**Three scales, and they compose uniformly.** The 3x3 block is ratios at
+65536; the translation row is distances in layout units; the fourth column is
+*reciprocal* lengths, at 65536 **squared** — because a perspective of 500px is
+1/32000 per layout unit, and a reciprocal that small rounds to nothing at
+65536, which would make five hundred pixels and a thousand the same scene.
+Each of the three is "65536 times the number in its own unit", and the
+consequence is that **every cell of a product comes back down by 65536** and
+no cell needs to know which kind it is. The compose is one line, not four
+cases.
+
+### Whether a matrix flattens is a two-cell test
+
+Content sits on the z=0 plane, so a point's `w` is `m14 x + m24 y + m44`.
+Unless the first two are nothing, **w depends on where the point is**, and the
+division that follows is not linear. That is exactly when a rectangle stops
+being a parallelogram — and exactly when Chrome prints a four-sided path
+instead of a `cm`, because the matrix that would hold it does not exist.
+
+Everything without a perspective flattens, because the z column never reaches
+w. `rotateY(50deg)` prints as an ordinary `cm` whose x scale is the cosine;
+`translateZ(60px)` prints as the identity, because depth alone does nothing
+with no perspective to see it. Both are in the corpus.
+
+**And a perspective only bites in one order.** CSS's `perspective(500px)
+rotateY(40deg)` means the rotation reaches the point *first*, so the
+perspective sees content that has been lifted off the plane — that is the
+composition that cannot be flattened. Composed the other way round every point
+still has `w` of one and the map stays a parallelogram: *"points on the z=0
+plane are unchanged"*. The first version of that law had the order backwards
+and the module was right.
+
+### The origin sandwich cannot be shortened in 3D
+
+In two dimensions, moving the origin only moves the translation, because where
+the origin sits cannot change what a matrix does to a direction. **With a
+perspective in the matrix that stops being true** — the two translations reach
+the fourth column as well — which is why a perspective rotation about the
+middle of a box looks different from one about its edge rather than merely
+moved. So `tf-around3` composes three matrices for real, and asks for two
+spare tapes to do it: a module with no allocator names the space it needs.
+
+Writing that produced two bugs in the compose, and the second one deleted the
+first.
+
+`tf-then3` first cleared its output *before* reading its inputs, so the moment
+the sandwich composed a matrix with itself on the left it read the sixteen
+cells it had just erased. The fix was to build in a scratch tape and copy out
+at the end, which made it safe to write over an input — and **Rust refused the
+generated code**. Handing one object out as `&mut` and `&` at the same call is
+exactly what the borrow checker exists to stop; Go, Java and C# had all
+accepted it, and the identity gate is where it turned up.
+
+So `tf-then3` takes three tapes and may not write over either source. That is
+a rule about the *languages* and not about the arithmetic, and it removes the
+class of bug the first version had: there is no longer an aliasing case to get
+wrong. `tf-around3`'s four lines are ordered so that each step aims at the one
+tape the next step is free to overwrite.
+
+### The reciprocal is rounded, and that buys an exact zero
+
+A point pushed down the z axis by exactly the perspective distance sits in the
+viewer's own plane and has no place on the page at all. Its `w` should come
+out as nothing — and it only does if `d` times the stored reciprocal comes
+back to the scale it was taken from. **Truncating leaves up to `d` behind**,
+and the `w` lands a unit off nothing, which is not "no point" but a point very
+far away. Rounding leaves at most half of `d`, which vanishes in the division
+that follows.
+
+That is exact for any perspective **up to 1024 pixels**, which is past where
+anyone puts one; beyond it a point in the viewer's plane comes out very far
+away rather than nowhere. The bound is stated here rather than hidden, and the
+gate's law is scoped to it.
+
+A mutation found this: the law that a `w` of nothing means no point was
+failing for most distances, and the cause was the truncation rather than the
+law.
+
+### A matrix and its negation are the same map
+
+A projective matrix is defined up to scale — negate all sixteen cells and the
+numerator and denominator both change sign, so the quotient does not. That is
+only true if the division **folds both signs**, and an arithmetic that rounded
+on the numerator alone would put the two versions of one matrix a unit apart.
+It is the same "no preferred side" argument as the 2D rounding, one dimension
+up, and it is what a negative `w` — a point behind the viewer — actually
+exercises.
+
+### What a backend still has to do
+
+Four corners through the projection give the quadrilateral a browser prints,
+and that is **exact for a shape**. Anything *inside* the shape is not a linear
+image of itself and needs either subdividing or rasterising. Neither belongs
+in this module; the display list is where that choice is made.
+
 ## What is not here
 
-* **3D and flattened 3D** (css-transforms-2), which is the next step: a 4x4
-  matrix, `perspective`, and the flattening a print backend has to do.
+* **`transform-style: preserve-3d`** and 3D rendering contexts (§4.1.3), where
+  descendants share one space and can intersect. Everything here assumes the
+  flattening that §4.1.3 calls the default.
+* **`backface-visibility`** (§4.1.5), which is a question about whether to
+  paint at all rather than about where.
+* **`perspective` and `perspective-origin` as properties** (§5), which give
+  *children* a shared perspective — the accumulated matrix of §4.1.4, which
+  needs the box tree and not just a matrix.
 * **`transform-box`**, which chooses the reference box a percentage origin
   resolves against — a question about used values, like the percentages
   themselves.
 * **Where a transform puts a box for layout purposes** (it does not; §3 is
   about rendering), and the painting, which is the display list's.
 
-(D413.)
+(D413, D414.)

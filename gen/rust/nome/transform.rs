@@ -38,6 +38,33 @@ pub(crate) fn tf_round(v: i64) -> i32 {
     }
     return ((v + (32768 as i64)) / (65536 as i64)) as i32;
 }
+pub(crate) fn tf_divide(v: i64, d: i64) -> i32 {
+    // `v / d` in sixty-four bits, rounded half away from zero like
+    // everything else here. Both signs are folded out first,
+    // because a divisor can be negative -- a w below nothing is a
+    // point behind the viewer -- and rounding that leaned on the
+    // sign of either would not be the same arithmetic on the two
+    // sides of the page.
+    if d == (0 as i64) {
+        return 0;
+    }
+    let mut n: i64 = v;
+    let mut m: i64 = d;
+    let mut sign: i32 = 1;
+    if n < (0 as i64) {
+        n = (0 as i64) - n;
+        sign = 0 - sign;
+    }
+    if m < (0 as i64) {
+        m = (0 as i64) - m;
+        sign = 0 - sign;
+    }
+    let q: i64 = (n + (m / (2 as i64))) / m;
+    if sign < 0 {
+        return ((0 as i64) - q) as i32;
+    }
+    return q as i32;
+}
 pub fn tf_identity(mut out: &mut crate::port::Cells) -> i32 {
     // `Start with the identity matrix.`
     return tf_six(out, 65536, 0, 0, 65536, 0, 0);
@@ -183,7 +210,306 @@ pub fn tf_around(mut out: &mut crate::port::Cells, m: &mut crate::port::Cells, o
     let dy: i64 = (((0 - ox) as i64) * (b as i64)) + (((0 - oy) as i64) * (d as i64));
     return tf_six(out, a, b, c, d, lu_add(lu_add(tf_round(dx), crate::port::cells_at(m, 4)), ox), lu_add(lu_add(tf_round(dy), crate::port::cells_at(m, 5)), oy));
 }
-pub fn probe(mut out: &mut crate::port::Cells, mut a: &mut crate::port::Cells, mut b: &mut crate::port::Cells) -> i32 {
+pub fn tf_cells3() -> i32 {
+    return 16;
+}
+pub fn tf_far() -> i64 {
+    // What the fourth column is written at: 65536 SQUARED, which
+    // is past what an i32 holds -- the scale itself has to be
+    // carried in sixty-four bits even though every cell written at
+    // it fits in thirty-two, because the cells are reciprocals of
+    // page-sized lengths and so are far below the scale.
+    return 4294967296 as i64;
+}
+pub(crate) fn tf_push16(mut out: &mut crate::port::Cells, a: i32, b: i32, c: i32, d: i32, e: i32, f: i32, g: i32, h: i32, i: i32, j: i32, k: i32, l: i32, m: i32, n: i32, o: i32, p: i32) -> i32 {
+    crate::port::cells_drop(out, 0);
+    crate::port::cells_push(out, a);
+    crate::port::cells_push(out, b);
+    crate::port::cells_push(out, c);
+    crate::port::cells_push(out, d);
+    crate::port::cells_push(out, e);
+    crate::port::cells_push(out, f);
+    crate::port::cells_push(out, g);
+    crate::port::cells_push(out, h);
+    crate::port::cells_push(out, i);
+    crate::port::cells_push(out, j);
+    crate::port::cells_push(out, k);
+    crate::port::cells_push(out, l);
+    crate::port::cells_push(out, m);
+    crate::port::cells_push(out, n);
+    crate::port::cells_push(out, o);
+    crate::port::cells_push(out, p);
+    return 0;
+}
+pub fn tf_identity3(mut out: &mut crate::port::Cells) -> i32 {
+    return tf_push16(out, 65536, 0, 0, 0, 0, 65536, 0, 0, 0, 0, 65536, 0, 0, 0, 0, 65536);
+}
+pub fn tf_translate3(mut out: &mut crate::port::Cells, tx: i32, ty: i32, tz: i32) -> i32 {
+    // §11's `translate3d`, the three as distances -- and §11 says
+    // `translateZ` is this with the first two at nothing.
+    return tf_push16(out, 65536, 0, 0, 0, 0, 65536, 0, 0, 0, 0, 65536, 0, tx, ty, tz, 65536);
+}
+pub fn tf_scale3(mut out: &mut crate::port::Cells, sx: i32, sy: i32, sz: i32) -> i32 {
+    // §11's `scale3d`, the three as ratios.
+    return tf_push16(out, sx, 0, 0, 0, 0, sy, 0, 0, 0, 0, sz, 0, 0, 0, 0, 65536);
+}
+pub fn tf_perspective(mut out: &mut crate::port::Cells, d: i32) -> i32 {
+    // §11's `perspective`: `the parameter represents the distance
+    // of the z=0 plane from the viewer`, and the matrix is the
+    // identity with -1/d in the cell that feeds w. A point at
+    // z=0 is untouched, one nearer the viewer divides by less than
+    // one and comes out larger.
+    // 
+    // AT 65536 SQUARED, which is what the fourth column is for: a
+    // reciprocal of a page-sized length is far below one, and
+    // writing it at 65536 would round five hundred pixels and a
+    // thousand to the same nothing.
+    // 
+    // A DISTANCE OF NOTHING OR LESS HAS NO PERSPECTIVE and the
+    // answer is the identity: the viewer is in the drawing plane,
+    // which is not a scene anyone can be shown.
+    // 
+    // AND THE RECIPROCAL IS ROUNDED, WHICH BUYS AN EXACT ZERO. A
+    // point pushed down the z axis by exactly `d` sits in the
+    // viewer's own plane and has no place on the page -- the
+    // projection's w should come out as nothing, and it only does
+    // if `d` times the stored reciprocal comes back to the scale
+    // it was taken from. Truncating leaves up to `d` behind and
+    // the w lands a unit off nothing, which is not `no point` but
+    // a point very far away. Rounding leaves at most half of `d`,
+    // which vanishes in the same division -- for any perspective
+    // up to 1024 pixels, which is past where anyone puts one.
+    if d <= 0 {
+        return tf_identity3(out);
+    }
+    return tf_push16(out, 65536, 0, 0, 0, 0, 65536, 0, 0, 0, 0, 65536, 0 - tf_divide(tf_far(), d as i64), 0, 0, 0, 65536);
+}
+pub(crate) fn tf_unit(v: i32, mag: i32) -> i32 {
+    // One component of an axis, as a ratio of the axis's length.
+    // `mag` and not `len`, which Go has spoken for.
+    return (((v as i64) * (65536 as i64)) / (mag as i64)) as i32;
+}
+pub fn tf_rotate3(mut out: &mut crate::port::Cells, ax: i32, ay: i32, az: i32, angle: i32) -> i32 {
+    // §11's `rotate3d(x, y, z, angle)`. The vector is a DIRECTION
+    // and its length means nothing, so it is normalised first --
+    // §11 says `if the vector does not have a length, the
+    // transform is not applied`, which is the guard below.
+    // 
+    // RODRIGUES, TRANSPOSED. The usual rotation matrix is written
+    // for a column vector on the right; this tape reads a row
+    // vector on the left, so every entry is the usual one's
+    // opposite across the diagonal. `rotateX`, `rotateY` and
+    // `rotateZ` are this with a unit axis, which is why §11 calls
+    // them derived and they are not written again.
+    // 
+    // AND THE 2D ROTATION IS THIS ABOUT Z, exactly: `a 2D rotation
+    // with the parameter alpha is equivalent to a 3D rotation with
+    // vector [0,0,1] and parameter alpha`, which `bb transform`
+    // requires rather than assumes.
+    // AND THE LENGTH IS ASKED ABOUT ONCE. A sum of squares that is
+    // nothing has a root of nothing, so the guard below covers an
+    // axis of all zeroes as well as one too short to divide by --
+    // a second test on the sum before its root was two statements
+    // of one fact, and the mutation that deleted it changed no
+    // answer.
+    let sq: i64 = (((ax as i64) * (ax as i64)) + ((ay as i64) * (ay as i64))) + ((az as i64) * (az as i64));
+    let mag: i32 = lu_root(sq);
+    if mag <= 0 {
+        return tf_identity3(out);
+    }
+    let x: i32 = tf_unit(ax, mag);
+    let y: i32 = tf_unit(ay, mag);
+    let z: i32 = tf_unit(az, mag);
+    let s: i32 = tg_sin(angle);
+    let c: i32 = tg_cos(angle);
+    let t: i32 = 65536 - c;
+    return tf_push16(out, c + tf_round((t as i64) * (tf_round((x as i64) * (x as i64)) as i64)), tf_round((z as i64) * (s as i64)) + tf_round((t as i64) * (tf_round((x as i64) * (y as i64)) as i64)), tf_round((t as i64) * (tf_round((z as i64) * (x as i64)) as i64)) - tf_round((y as i64) * (s as i64)), 0, tf_round((t as i64) * (tf_round((x as i64) * (y as i64)) as i64)) - tf_round((z as i64) * (s as i64)), c + tf_round((t as i64) * (tf_round((y as i64) * (y as i64)) as i64)), tf_round((t as i64) * (tf_round((z as i64) * (y as i64)) as i64)) + tf_round((x as i64) * (s as i64)), 0, tf_round((t as i64) * (tf_round((x as i64) * (z as i64)) as i64)) + tf_round((y as i64) * (s as i64)), tf_round((t as i64) * (tf_round((y as i64) * (z as i64)) as i64)) - tf_round((x as i64) * (s as i64)), c + tf_round((t as i64) * (tf_round((z as i64) * (z as i64)) as i64)), 0, 0, 0, 0, 65536);
+}
+pub fn tf_then3(mut out: &mut crate::port::Cells, m: &mut crate::port::Cells, n: &mut crate::port::Cells) -> i32 {
+    // The 4x4 that does `m` and then `n`, sixteen dot products of
+    // four terms each.
+    // 
+    // EVERY CELL COMES BACK DOWN BY 65536 AND NONE OF THEM KNOWS
+    // WHICH KIND IT IS. That is what the three scales were chosen
+    // for: a ratio times a ratio, a distance times a ratio, a
+    // reciprocal times a ratio and a distance times a reciprocal
+    // are all `65536 times the answer in the answer's own unit`,
+    // so the loop has one line in it and not four cases.
+    // 
+    // `work` IS WHERE THE ANSWER IS BUILT, because a cell of the
+    // product reads four cells of each input and writing into
+    // either as it goes would read what it had already written.
+    // THE ANSWER MAY NOT BE WRITTEN OVER EITHER INPUT, and that
+    // is a rule about the LANGUAGES and not about this arithmetic.
+    // A first version took a scratch tape so that a caller could
+    // pass the same tape as a source and a destination -- and Rust
+    // refused the generated code outright, because handing one
+    // object out as `&mut` and `&` at once is what its borrow
+    // checker exists to stop. The identity gate is where that
+    // turned up: Go, Java and C# had all accepted it. So the
+    // signature says three tapes and `tf-around3` keeps them
+    // apart.
+    crate::port::cells_drop(out, 0);
+    if crate::port::cells_len(m) < 16 {
+        return 0;
+    }
+    if crate::port::cells_len(n) < 16 {
+        return 0;
+    }
+    let mut i: i32 = 0;
+    while i < 4 {
+        let mut j: i32 = 0;
+        while j < 4 {
+            let mut sum: i64 = 0 as i64;
+            let mut k: i32 = 0;
+            while k < 4 {
+                sum += (crate::port::cells_at(m, (i * 4) + k) as i64) * (crate::port::cells_at(n, (k * 4) + j) as i64);
+                k += 1;
+            }
+            crate::port::cells_push(out, tf_round(sum));
+            j += 1;
+        }
+        i += 1;
+    }
+    return 0;
+}
+pub fn tf_affine(m: &mut crate::port::Cells) -> i32 {
+    // Whether a 4x4 maps the z=0 plane by an AFFINE map, which is
+    // the only kind six numbers can hold and the only kind a PDF
+    // `cm` can carry.
+    // 
+    // THE TEST IS TWO CELLS. A point on the content plane has
+    // z=0, so its w is `m14 x + m24 y + m44` -- and unless the
+    // first two of those are nothing, w DEPENDS ON WHERE THE POINT
+    // IS and the division that follows is not linear. That is
+    // exactly when a rectangle stops being a parallelogram: a
+    // perspective turns it into a general quadrilateral, which is
+    // what Chrome prints as a four-sided path rather than as a
+    // matrix, because the matrix does not exist.
+    // 
+    // AND A 3D TRANSFORM WITHOUT PERSPECTIVE IS ALWAYS AFFINE --
+    // the z column never feeds w -- which is why `rotateY(50deg)`
+    // prints as an ordinary `cm` whose x scale is the cosine.
+    if crate::port::cells_len(m) < 16 {
+        return 0;
+    }
+    if crate::port::cells_at(m, 3) != 0 {
+        return 0;
+    }
+    if crate::port::cells_at(m, 7) != 0 {
+        return 0;
+    }
+    if crate::port::cells_at(m, 15) == 0 {
+        return 0;
+    }
+    return 1;
+}
+pub fn tf_flatten(mut out: &mut crate::port::Cells, m: &mut crate::port::Cells) -> i32 {
+    // The six numbers a 4x4 comes down to, when it comes down at
+    // all -- §4.1's `flattened representation`, for a backend whose
+    // page has two dimensions.
+    // 
+    // THE Z ROW AND THE Z COLUMN SIMPLY GO. Content sits on the
+    // z=0 plane, so the z row is never read; and with no
+    // perspective the z column feeds nothing that is read back. A
+    // rotation about Y keeps its cosine in `a` and loses only the
+    // part of itself that pointed out of the page.
+    // 
+    // AND w IS DIVIDED OUT RATHER THAN IGNORED. A matrix can have
+    // a constant w that is not one -- `matrix3d` allows it -- and
+    // that is a uniform scale, which six numbers hold perfectly
+    // well. It is only a w that VARIES that cannot be held, and
+    // `tf-affine` is what asks.
+    crate::port::cells_drop(out, 0);
+    if tf_affine(m) == 0 {
+        return 0;
+    }
+    let w: i32 = crate::port::cells_at(m, 15);
+    crate::port::cells_push(out, (((crate::port::cells_at(m, 0) as i64) * (65536 as i64)) / (w as i64)) as i32);
+    crate::port::cells_push(out, (((crate::port::cells_at(m, 1) as i64) * (65536 as i64)) / (w as i64)) as i32);
+    crate::port::cells_push(out, (((crate::port::cells_at(m, 4) as i64) * (65536 as i64)) / (w as i64)) as i32);
+    crate::port::cells_push(out, (((crate::port::cells_at(m, 5) as i64) * (65536 as i64)) / (w as i64)) as i32);
+    crate::port::cells_push(out, (((crate::port::cells_at(m, 12) as i64) * (65536 as i64)) / (w as i64)) as i32);
+    crate::port::cells_push(out, (((crate::port::cells_at(m, 13) as i64) * (65536 as i64)) / (w as i64)) as i32);
+    return 0;
+}
+pub fn tf_project(mut out: &mut crate::port::Cells, m: &mut crate::port::Cells, x: i32, y: i32) -> i32 {
+    // Where a point of the content plane lands on the page,
+    // through the whole 4x4 INCLUDING the division by w -- which
+    // is the only thing that can be done when the map is not
+    // affine, and agrees with `tf-point` on the flattening when it
+    // is.
+    // 
+    // THE DIVISION IS WHY A BACKEND STILL HAS WORK TO DO. Four
+    // corners through here give the quadrilateral a browser
+    // prints, and that is exact for a shape; anything INSIDE the
+    // shape is not a linear image of itself and needs either
+    // subdividing or rasterising. Neither belongs in this module,
+    // and the display list is where the choice is made.
+    // 
+    // A w OF NOTHING IS BEHIND THE VIEWER and there is no point on
+    // the page to name; the answer is empty rather than a
+    // division.
+    crate::port::cells_drop(out, 0);
+    if crate::port::cells_len(m) < 16 {
+        return 0;
+    }
+    let px: i64 = (((crate::port::cells_at(m, 0) as i64) * (x as i64)) + ((crate::port::cells_at(m, 4) as i64) * (y as i64))) + ((crate::port::cells_at(m, 12) as i64) * (65536 as i64));
+    let py: i64 = (((crate::port::cells_at(m, 1) as i64) * (x as i64)) + ((crate::port::cells_at(m, 5) as i64) * (y as i64))) + ((crate::port::cells_at(m, 13) as i64) * (65536 as i64));
+    let pw: i64 = (((crate::port::cells_at(m, 3) as i64) * (x as i64)) + ((crate::port::cells_at(m, 7) as i64) * (y as i64))) + ((crate::port::cells_at(m, 15) as i64) * (65536 as i64));
+    // `px` is 65536 times a distance and `pw` is 65536 squared
+    // times a pure number, so the quotient is short of a
+    // distance by 65536 -- which goes back on the numerator
+    // before the division rather than after it, where it would
+    // have been rounded away.
+    if pw == (0 as i64) {
+        return 0;
+    }
+    crate::port::cells_push(out, tf_divide(px * (65536 as i64), pw));
+    crate::port::cells_push(out, tf_divide(py * (65536 as i64), pw));
+    return 0;
+}
+pub fn tf_lift(mut out: &mut crate::port::Cells, m: &mut crate::port::Cells) -> i32 {
+    // A 2D matrix as a 4x4. §14 says every 2D function IS a 3D
+    // one -- `a 2D translation with the parameters tx and ty is
+    // equivalent to a 3D translation where tz has zero as a
+    // value`, `a 2D scaling ... where sz has one`, `a 2D rotation
+    // ... equivalent to a 3D rotation with vector [0,0,1]` -- so
+    // this is the sentence rather than a convenience, and
+    // `bb transform` requires the two to agree rather than
+    // assuming it.
+    crate::port::cells_drop(out, 0);
+    if crate::port::cells_len(m) < 6 {
+        return 0;
+    }
+    return tf_push16(out, crate::port::cells_at(m, 0), crate::port::cells_at(m, 1), 0, 0, crate::port::cells_at(m, 2), crate::port::cells_at(m, 3), 0, 0, 0, 0, 65536, 0, crate::port::cells_at(m, 4), crate::port::cells_at(m, 5), 0, 65536);
+}
+pub fn tf_around3(mut out: &mut crate::port::Cells, mut work: &mut crate::port::Cells, mut spare: &mut crate::port::Cells, m: &mut crate::port::Cells, ox: i32, oy: i32) -> i32 {
+    // §3's origin sandwich for a 4x4. UNLIKE THE 2D ONE THIS
+    // CANNOT BE SHORTENED: with a perspective in the matrix the
+    // two translations reach the fourth column as well, so where
+    // the origin sits DOES change what the map does to a
+    // direction -- which is why a perspective rotation about the
+    // middle of a box looks different from one about its edge
+    // rather than merely moved. The three matrices are composed
+    // for real.
+    // 
+    // WHICH IS WHY IT ASKS FOR TWO SPARE TAPES, and why the four
+    // lines below are in the order they are: `tf-then3` may not
+    // write over either of its sources, so each step is aimed at
+    // the one tape the next step is free to overwrite. A module
+    // with no allocator names the space it needs.
+    crate::port::cells_drop(out, 0);
+    if crate::port::cells_len(m) < 16 {
+        return 0;
+    }
+    tf_translate3(work, 0 - ox, 0 - oy, 0);
+    tf_then3(spare, work, m);
+    tf_translate3(work, ox, oy, 0);
+    tf_then3(out, spare, work);
+    return 0;
+}
+pub fn probe(mut out: &mut crate::port::Cells, mut a: &mut crate::port::Cells, mut b: &mut crate::port::Cells, mut c2: &mut crate::port::Cells) -> i32 {
     // Through the identity gate: every function, composed both
     // ways round, about origins on and off the box, and applied
     // to points that are not multiples of anything.
@@ -232,5 +558,56 @@ pub fn probe(mut out: &mut crate::port::Cells, mut a: &mut crate::port::Cells, m
     }
     acc = (acc * 31) + (tf_one() + 1);
     acc = (acc * 31) + (tf_cells() + 1);
+    // And css-transforms-2: every function, composed, put round
+    // an origin, asked whether it flattens, and projected --
+    // over perspectives near enough to bite and far enough not
+    // to.
+    let mut t: i32 = -12000;
+    while t <= 12000 {
+        tf_rotate3(out, t + 1, 0 - t, (t / 3) + 2, t);
+        tf_perspective(a, 6400 + ((t + 12001) * 3));
+        tf_then3(b, out, a);
+        tf_around3(out, a, c2, b, 4096, 2048);
+        acc = (acc * 31) + (tf_affine(out) + 1);
+        let mut i: i32 = 0;
+        while i < 16 {
+            acc = (acc * 31) + (crate::port::cells_at(out, i) + 1);
+            i += 1;
+        }
+        tf_project(a, out, t * 3, 0 - (t * 2));
+        if crate::port::cells_len(a) >= 2 {
+            acc = (acc * 31) + (crate::port::cells_at(a, 0) + 1);
+            acc = (acc * 31) + (crate::port::cells_at(a, 1) + 1);
+        }
+        tf_flatten(a, out);
+        if crate::port::cells_len(a) >= 6 {
+            let mut j: i32 = 0;
+            while j < 6 {
+                acc = (acc * 31) + (crate::port::cells_at(a, j) + 1);
+                j += 1;
+            }
+        }
+        t += 373;
+    }
+    // `vz` and not a second `v`: two loops side by side in one
+    // function are one scope in Go, and the second would be a
+    // redeclaration.
+    let mut vz: i32 = -60000;
+    while vz <= 60000 {
+        tf_translate3(out, vz, vz / 3, 0 - (vz / 5));
+        tf_scale3(a, vz + 65536, 65536 - vz, (vz / 2) + 3);
+        tf_then3(b, out, a);
+        tf_rotate(out, vz);
+        tf_lift(a, out);
+        tf_then3(out, b, a);
+        let mut n: i32 = 0;
+        while n < 16 {
+            acc = (acc * 31) + (crate::port::cells_at(out, n) + 1);
+            n += 1;
+        }
+        vz += 3137;
+    }
+    acc = (acc * 31) + (tf_cells3() + 1);
+    acc = (acc * 31) + ((tf_far() / (65536 as i64)) as i32);
     return acc;
 }

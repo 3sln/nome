@@ -100,6 +100,38 @@ CASES = [
                      ("scale", ratio(2), ratio(2)), ("rotate", deg(45))],
      (px(80), px(48)), None),
     ("origin-skew", [("skew", deg(12), deg(-6))], (px(160), 0), None),
+
+    # css-transforms-2.  A 3D transform with no perspective FLATTENS TO AN
+    # AFFINE MAP and Chrome prints it as an ordinary `cm`; one WITH
+    # perspective does not, and Chrome prints a four-sided path instead,
+    # because the matrix that would hold it does not exist.
+    ("rotate-y", [("rotate3", 0, ONE, 0, deg(50))], (0, 0), None),
+    ("rotate-x", [("rotate3", ONE, 0, 0, deg(40))], (0, 0), None),
+    ("rotate-z", [("rotate3", 0, 0, ONE, deg(25))], (0, 0), None),
+    ("rotate-axis", [("rotate3", ONE, ONE, 0, deg(35))], (0, 0), None),
+    ("rotate-axis-long", [("rotate3", ratio(2), -ONE, ratio(3), deg(70))],
+     (0, 0), None),
+    ("translate-z", [("translate3", 0, 0, px(60))], (0, 0), None),
+    ("translate-3d", [("translate3", px(20), px(-15), px(60))], (0, 0),
+     None),
+    ("scale-z", [("scale3", ONE, ONE, ratio(3))], (0, 0), None),
+    ("scale-3d", [("scale3", ratio(1.25), ratio(0.75), ratio(2))], (0, 0),
+     None),
+    ("rotate-y-origin", [("rotate3", 0, ONE, 0, deg(50))],
+     (px(80), px(48)), None),
+    ("persp-rotate-y", [("perspective", px(500)),
+                        ("rotate3", 0, ONE, 0, deg(40))], (0, 0), None),
+    ("persp-rotate-x", [("perspective", px(300)),
+                        ("rotate3", ONE, 0, 0, deg(35))], (0, 0), None),
+    ("persp-axis", [("perspective", px(800)),
+                    ("rotate3", ONE, ONE, 0, deg(45))], (0, 0), None),
+    ("persp-translate-z", [("perspective", px(400)),
+                           ("translate3", 0, 0, px(120))], (0, 0), None),
+    ("persp-origin-middle", [("perspective", px(500)),
+                             ("rotate3", 0, ONE, 0, deg(40))],
+     (px(80), px(48)), None),
+    ("persp-near", [("perspective", px(200)),
+                    ("rotate3", 0, ONE, 0, deg(55))], (0, 0), None),
 ]
 
 
@@ -115,6 +147,17 @@ def css_of(ops):
             out.append("rotate(%gdeg)" % (op[1] / DEG))
         elif op[0] == "skew":
             out.append("skew(%gdeg, %gdeg)" % (op[1] / DEG, op[2] / DEG))
+        elif op[0] == "translate3":
+            out.append("translate3d(%gpx, %gpx, %gpx)" % (
+                op[1] / LU, op[2] / LU, op[3] / LU))
+        elif op[0] == "scale3":
+            out.append("scale3d(%g, %g, %g)" % (
+                op[1] / ONE, op[2] / ONE, op[3] / ONE))
+        elif op[0] == "rotate3":
+            out.append("rotate3d(%g, %g, %g, %gdeg)" % (
+                op[1] / ONE, op[2] / ONE, op[3] / ONE, op[4] / DEG))
+        elif op[0] == "perspective":
+            out.append("perspective(%gpx)" % (op[1] / LU))
         elif op[0] == "matrix":
             out.append("matrix(%g, %g, %g, %g, %g, %g)" % (
                 op[1] / ONE, op[2] / ONE, op[3] / ONE, op[4] / ONE,
@@ -226,6 +269,11 @@ def read(pdf_path):
     if len(got) != 1:
         return None, "the box is filled %d times and not once" % len(got)
     pts = got[0]
+    # A CLOSED PATH NAMES ITS FIRST POINT TWICE.  Chrome writes the
+    # perspective cases as `m l l l l h`, where the last `l` returns to the
+    # start; the affine ones come from a `re` and do not.
+    if len(pts) == 5 and pts[0] == pts[4]:
+        pts = pts[:4]
     if len(pts) != 4:
         return None, "the box came back as %d points and not four" % len(pts)
     return pts, None

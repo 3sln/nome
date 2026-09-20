@@ -39,6 +39,33 @@ public static class Transform {
         }
         return (int) ((v + ((long) 32768)) / ((long) 65536));
     }
+    internal static int TfDivide(long v, long d) {
+        // `v / d` in sixty-four bits, rounded half away from zero like
+        // everything else here. Both signs are folded out first,
+        // because a divisor can be negative -- a w below nothing is a
+        // point behind the viewer -- and rounding that leaned on the
+        // sign of either would not be the same arithmetic on the two
+        // sides of the page.
+        if (d == ((long) 0)) {
+            return 0;
+        }
+        long n = v;
+        long m = d;
+        int sign = 1;
+        if (n < ((long) 0)) {
+            n = ((long) 0) - n;
+            sign = 0 - sign;
+        }
+        if (m < ((long) 0)) {
+            m = ((long) 0) - m;
+            sign = 0 - sign;
+        }
+        long q = (n + (m / ((long) 2))) / m;
+        if (sign < 0) {
+            return (int) (((long) 0) - q);
+        }
+        return (int) q;
+    }
     public static int TfIdentity(nome.Port.Cells @out) {
         // `Start with the identity matrix.`
         return TfSix(@out, 65536, 0, 0, 65536, 0, 0);
@@ -184,7 +211,306 @@ public static class Transform {
         long dy = (((long) (0 - ox)) * ((long) b)) + (((long) (0 - oy)) * ((long) d));
         return TfSix(@out, a, b, c, d, Lu.LuAdd(Lu.LuAdd(TfRound(dx), nome.Port.CellsAt(m, 4)), ox), Lu.LuAdd(Lu.LuAdd(TfRound(dy), nome.Port.CellsAt(m, 5)), oy));
     }
-    public static int Probe(nome.Port.Cells @out, nome.Port.Cells a, nome.Port.Cells b) {
+    public static int TfCells3() {
+        return 16;
+    }
+    public static long TfFar() {
+        // What the fourth column is written at: 65536 SQUARED, which
+        // is past what an i32 holds -- the scale itself has to be
+        // carried in sixty-four bits even though every cell written at
+        // it fits in thirty-two, because the cells are reciprocals of
+        // page-sized lengths and so are far below the scale.
+        return (long) 4294967296;
+    }
+    internal static int TfPush16(nome.Port.Cells @out, int a, int b, int c, int d, int e, int f, int g, int h, int i, int j, int k, int l, int m, int n, int o, int p) {
+        nome.Port.CellsDrop(@out, 0);
+        nome.Port.CellsPush(@out, a);
+        nome.Port.CellsPush(@out, b);
+        nome.Port.CellsPush(@out, c);
+        nome.Port.CellsPush(@out, d);
+        nome.Port.CellsPush(@out, e);
+        nome.Port.CellsPush(@out, f);
+        nome.Port.CellsPush(@out, g);
+        nome.Port.CellsPush(@out, h);
+        nome.Port.CellsPush(@out, i);
+        nome.Port.CellsPush(@out, j);
+        nome.Port.CellsPush(@out, k);
+        nome.Port.CellsPush(@out, l);
+        nome.Port.CellsPush(@out, m);
+        nome.Port.CellsPush(@out, n);
+        nome.Port.CellsPush(@out, o);
+        nome.Port.CellsPush(@out, p);
+        return 0;
+    }
+    public static int TfIdentity3(nome.Port.Cells @out) {
+        return TfPush16(@out, 65536, 0, 0, 0, 0, 65536, 0, 0, 0, 0, 65536, 0, 0, 0, 0, 65536);
+    }
+    public static int TfTranslate3(nome.Port.Cells @out, int tx, int ty, int tz) {
+        // §11's `translate3d`, the three as distances -- and §11 says
+        // `translateZ` is this with the first two at nothing.
+        return TfPush16(@out, 65536, 0, 0, 0, 0, 65536, 0, 0, 0, 0, 65536, 0, tx, ty, tz, 65536);
+    }
+    public static int TfScale3(nome.Port.Cells @out, int sx, int sy, int sz) {
+        // §11's `scale3d`, the three as ratios.
+        return TfPush16(@out, sx, 0, 0, 0, 0, sy, 0, 0, 0, 0, sz, 0, 0, 0, 0, 65536);
+    }
+    public static int TfPerspective(nome.Port.Cells @out, int d) {
+        // §11's `perspective`: `the parameter represents the distance
+        // of the z=0 plane from the viewer`, and the matrix is the
+        // identity with -1/d in the cell that feeds w. A point at
+        // z=0 is untouched, one nearer the viewer divides by less than
+        // one and comes out larger.
+        // 
+        // AT 65536 SQUARED, which is what the fourth column is for: a
+        // reciprocal of a page-sized length is far below one, and
+        // writing it at 65536 would round five hundred pixels and a
+        // thousand to the same nothing.
+        // 
+        // A DISTANCE OF NOTHING OR LESS HAS NO PERSPECTIVE and the
+        // answer is the identity: the viewer is in the drawing plane,
+        // which is not a scene anyone can be shown.
+        // 
+        // AND THE RECIPROCAL IS ROUNDED, WHICH BUYS AN EXACT ZERO. A
+        // point pushed down the z axis by exactly `d` sits in the
+        // viewer's own plane and has no place on the page -- the
+        // projection's w should come out as nothing, and it only does
+        // if `d` times the stored reciprocal comes back to the scale
+        // it was taken from. Truncating leaves up to `d` behind and
+        // the w lands a unit off nothing, which is not `no point` but
+        // a point very far away. Rounding leaves at most half of `d`,
+        // which vanishes in the same division -- for any perspective
+        // up to 1024 pixels, which is past where anyone puts one.
+        if (d <= 0) {
+            return TfIdentity3(@out);
+        }
+        return TfPush16(@out, 65536, 0, 0, 0, 0, 65536, 0, 0, 0, 0, 65536, 0 - TfDivide(TfFar(), (long) d), 0, 0, 0, 65536);
+    }
+    internal static int TfUnit(int v, int mag) {
+        // One component of an axis, as a ratio of the axis's length.
+        // `mag` and not `len`, which Go has spoken for.
+        return (int) ((((long) v) * ((long) 65536)) / ((long) mag));
+    }
+    public static int TfRotate3(nome.Port.Cells @out, int ax, int ay, int az, int angle) {
+        // §11's `rotate3d(x, y, z, angle)`. The vector is a DIRECTION
+        // and its length means nothing, so it is normalised first --
+        // §11 says `if the vector does not have a length, the
+        // transform is not applied`, which is the guard below.
+        // 
+        // RODRIGUES, TRANSPOSED. The usual rotation matrix is written
+        // for a column vector on the right; this tape reads a row
+        // vector on the left, so every entry is the usual one's
+        // opposite across the diagonal. `rotateX`, `rotateY` and
+        // `rotateZ` are this with a unit axis, which is why §11 calls
+        // them derived and they are not written again.
+        // 
+        // AND THE 2D ROTATION IS THIS ABOUT Z, exactly: `a 2D rotation
+        // with the parameter alpha is equivalent to a 3D rotation with
+        // vector [0,0,1] and parameter alpha`, which `bb transform`
+        // requires rather than assumes.
+        // AND THE LENGTH IS ASKED ABOUT ONCE. A sum of squares that is
+        // nothing has a root of nothing, so the guard below covers an
+        // axis of all zeroes as well as one too short to divide by --
+        // a second test on the sum before its root was two statements
+        // of one fact, and the mutation that deleted it changed no
+        // answer.
+        long sq = ((((long) ax) * ((long) ax)) + (((long) ay) * ((long) ay))) + (((long) az) * ((long) az));
+        int mag = Lu.LuRoot(sq);
+        if (mag <= 0) {
+            return TfIdentity3(@out);
+        }
+        int x = TfUnit(ax, mag);
+        int y = TfUnit(ay, mag);
+        int z = TfUnit(az, mag);
+        int s = Trig.TgSin(angle);
+        int c = Trig.TgCos(angle);
+        int t = 65536 - c;
+        return TfPush16(@out, c + TfRound(((long) t) * ((long) TfRound(((long) x) * ((long) x)))), TfRound(((long) z) * ((long) s)) + TfRound(((long) t) * ((long) TfRound(((long) x) * ((long) y)))), TfRound(((long) t) * ((long) TfRound(((long) z) * ((long) x)))) - TfRound(((long) y) * ((long) s)), 0, TfRound(((long) t) * ((long) TfRound(((long) x) * ((long) y)))) - TfRound(((long) z) * ((long) s)), c + TfRound(((long) t) * ((long) TfRound(((long) y) * ((long) y)))), TfRound(((long) t) * ((long) TfRound(((long) z) * ((long) y)))) + TfRound(((long) x) * ((long) s)), 0, TfRound(((long) t) * ((long) TfRound(((long) x) * ((long) z)))) + TfRound(((long) y) * ((long) s)), TfRound(((long) t) * ((long) TfRound(((long) y) * ((long) z)))) - TfRound(((long) x) * ((long) s)), c + TfRound(((long) t) * ((long) TfRound(((long) z) * ((long) z)))), 0, 0, 0, 0, 65536);
+    }
+    public static int TfThen3(nome.Port.Cells @out, nome.Port.Cells m, nome.Port.Cells n) {
+        // The 4x4 that does `m` and then `n`, sixteen dot products of
+        // four terms each.
+        // 
+        // EVERY CELL COMES BACK DOWN BY 65536 AND NONE OF THEM KNOWS
+        // WHICH KIND IT IS. That is what the three scales were chosen
+        // for: a ratio times a ratio, a distance times a ratio, a
+        // reciprocal times a ratio and a distance times a reciprocal
+        // are all `65536 times the answer in the answer's own unit`,
+        // so the loop has one line in it and not four cases.
+        // 
+        // `work` IS WHERE THE ANSWER IS BUILT, because a cell of the
+        // product reads four cells of each input and writing into
+        // either as it goes would read what it had already written.
+        // THE ANSWER MAY NOT BE WRITTEN OVER EITHER INPUT, and that
+        // is a rule about the LANGUAGES and not about this arithmetic.
+        // A first version took a scratch tape so that a caller could
+        // pass the same tape as a source and a destination -- and Rust
+        // refused the generated code outright, because handing one
+        // object out as `&mut` and `&` at once is what its borrow
+        // checker exists to stop. The identity gate is where that
+        // turned up: Go, Java and C# had all accepted it. So the
+        // signature says three tapes and `tf-around3` keeps them
+        // apart.
+        nome.Port.CellsDrop(@out, 0);
+        if (nome.Port.CellsLen(m) < 16) {
+            return 0;
+        }
+        if (nome.Port.CellsLen(n) < 16) {
+            return 0;
+        }
+        int i = 0;
+        while (i < 4) {
+            int j = 0;
+            while (j < 4) {
+                long sum = (long) 0;
+                int k = 0;
+                while (k < 4) {
+                    sum += ((long) nome.Port.CellsAt(m, (i * 4) + k)) * ((long) nome.Port.CellsAt(n, (k * 4) + j));
+                    k += 1;
+                }
+                nome.Port.CellsPush(@out, TfRound(sum));
+                j += 1;
+            }
+            i += 1;
+        }
+        return 0;
+    }
+    public static int TfAffine(nome.Port.Cells m) {
+        // Whether a 4x4 maps the z=0 plane by an AFFINE map, which is
+        // the only kind six numbers can hold and the only kind a PDF
+        // `cm` can carry.
+        // 
+        // THE TEST IS TWO CELLS. A point on the content plane has
+        // z=0, so its w is `m14 x + m24 y + m44` -- and unless the
+        // first two of those are nothing, w DEPENDS ON WHERE THE POINT
+        // IS and the division that follows is not linear. That is
+        // exactly when a rectangle stops being a parallelogram: a
+        // perspective turns it into a general quadrilateral, which is
+        // what Chrome prints as a four-sided path rather than as a
+        // matrix, because the matrix does not exist.
+        // 
+        // AND A 3D TRANSFORM WITHOUT PERSPECTIVE IS ALWAYS AFFINE --
+        // the z column never feeds w -- which is why `rotateY(50deg)`
+        // prints as an ordinary `cm` whose x scale is the cosine.
+        if (nome.Port.CellsLen(m) < 16) {
+            return 0;
+        }
+        if (nome.Port.CellsAt(m, 3) != 0) {
+            return 0;
+        }
+        if (nome.Port.CellsAt(m, 7) != 0) {
+            return 0;
+        }
+        if (nome.Port.CellsAt(m, 15) == 0) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int TfFlatten(nome.Port.Cells @out, nome.Port.Cells m) {
+        // The six numbers a 4x4 comes down to, when it comes down at
+        // all -- §4.1's `flattened representation`, for a backend whose
+        // page has two dimensions.
+        // 
+        // THE Z ROW AND THE Z COLUMN SIMPLY GO. Content sits on the
+        // z=0 plane, so the z row is never read; and with no
+        // perspective the z column feeds nothing that is read back. A
+        // rotation about Y keeps its cosine in `a` and loses only the
+        // part of itself that pointed out of the page.
+        // 
+        // AND w IS DIVIDED OUT RATHER THAN IGNORED. A matrix can have
+        // a constant w that is not one -- `matrix3d` allows it -- and
+        // that is a uniform scale, which six numbers hold perfectly
+        // well. It is only a w that VARIES that cannot be held, and
+        // `tf-affine` is what asks.
+        nome.Port.CellsDrop(@out, 0);
+        if (TfAffine(m) == 0) {
+            return 0;
+        }
+        int w = nome.Port.CellsAt(m, 15);
+        nome.Port.CellsPush(@out, (int) ((((long) nome.Port.CellsAt(m, 0)) * ((long) 65536)) / ((long) w)));
+        nome.Port.CellsPush(@out, (int) ((((long) nome.Port.CellsAt(m, 1)) * ((long) 65536)) / ((long) w)));
+        nome.Port.CellsPush(@out, (int) ((((long) nome.Port.CellsAt(m, 4)) * ((long) 65536)) / ((long) w)));
+        nome.Port.CellsPush(@out, (int) ((((long) nome.Port.CellsAt(m, 5)) * ((long) 65536)) / ((long) w)));
+        nome.Port.CellsPush(@out, (int) ((((long) nome.Port.CellsAt(m, 12)) * ((long) 65536)) / ((long) w)));
+        nome.Port.CellsPush(@out, (int) ((((long) nome.Port.CellsAt(m, 13)) * ((long) 65536)) / ((long) w)));
+        return 0;
+    }
+    public static int TfProject(nome.Port.Cells @out, nome.Port.Cells m, int x, int y) {
+        // Where a point of the content plane lands on the page,
+        // through the whole 4x4 INCLUDING the division by w -- which
+        // is the only thing that can be done when the map is not
+        // affine, and agrees with `tf-point` on the flattening when it
+        // is.
+        // 
+        // THE DIVISION IS WHY A BACKEND STILL HAS WORK TO DO. Four
+        // corners through here give the quadrilateral a browser
+        // prints, and that is exact for a shape; anything INSIDE the
+        // shape is not a linear image of itself and needs either
+        // subdividing or rasterising. Neither belongs in this module,
+        // and the display list is where the choice is made.
+        // 
+        // A w OF NOTHING IS BEHIND THE VIEWER and there is no point on
+        // the page to name; the answer is empty rather than a
+        // division.
+        nome.Port.CellsDrop(@out, 0);
+        if (nome.Port.CellsLen(m) < 16) {
+            return 0;
+        }
+        long px = ((((long) nome.Port.CellsAt(m, 0)) * ((long) x)) + (((long) nome.Port.CellsAt(m, 4)) * ((long) y))) + (((long) nome.Port.CellsAt(m, 12)) * ((long) 65536));
+        long py = ((((long) nome.Port.CellsAt(m, 1)) * ((long) x)) + (((long) nome.Port.CellsAt(m, 5)) * ((long) y))) + (((long) nome.Port.CellsAt(m, 13)) * ((long) 65536));
+        long pw = ((((long) nome.Port.CellsAt(m, 3)) * ((long) x)) + (((long) nome.Port.CellsAt(m, 7)) * ((long) y))) + (((long) nome.Port.CellsAt(m, 15)) * ((long) 65536));
+        // `px` is 65536 times a distance and `pw` is 65536 squared
+        // times a pure number, so the quotient is short of a
+        // distance by 65536 -- which goes back on the numerator
+        // before the division rather than after it, where it would
+        // have been rounded away.
+        if (pw == ((long) 0)) {
+            return 0;
+        }
+        nome.Port.CellsPush(@out, TfDivide(px * ((long) 65536), pw));
+        nome.Port.CellsPush(@out, TfDivide(py * ((long) 65536), pw));
+        return 0;
+    }
+    public static int TfLift(nome.Port.Cells @out, nome.Port.Cells m) {
+        // A 2D matrix as a 4x4. §14 says every 2D function IS a 3D
+        // one -- `a 2D translation with the parameters tx and ty is
+        // equivalent to a 3D translation where tz has zero as a
+        // value`, `a 2D scaling ... where sz has one`, `a 2D rotation
+        // ... equivalent to a 3D rotation with vector [0,0,1]` -- so
+        // this is the sentence rather than a convenience, and
+        // `bb transform` requires the two to agree rather than
+        // assuming it.
+        nome.Port.CellsDrop(@out, 0);
+        if (nome.Port.CellsLen(m) < 6) {
+            return 0;
+        }
+        return TfPush16(@out, nome.Port.CellsAt(m, 0), nome.Port.CellsAt(m, 1), 0, 0, nome.Port.CellsAt(m, 2), nome.Port.CellsAt(m, 3), 0, 0, 0, 0, 65536, 0, nome.Port.CellsAt(m, 4), nome.Port.CellsAt(m, 5), 0, 65536);
+    }
+    public static int TfAround3(nome.Port.Cells @out, nome.Port.Cells work, nome.Port.Cells spare, nome.Port.Cells m, int ox, int oy) {
+        // §3's origin sandwich for a 4x4. UNLIKE THE 2D ONE THIS
+        // CANNOT BE SHORTENED: with a perspective in the matrix the
+        // two translations reach the fourth column as well, so where
+        // the origin sits DOES change what the map does to a
+        // direction -- which is why a perspective rotation about the
+        // middle of a box looks different from one about its edge
+        // rather than merely moved. The three matrices are composed
+        // for real.
+        // 
+        // WHICH IS WHY IT ASKS FOR TWO SPARE TAPES, and why the four
+        // lines below are in the order they are: `tf-then3` may not
+        // write over either of its sources, so each step is aimed at
+        // the one tape the next step is free to overwrite. A module
+        // with no allocator names the space it needs.
+        nome.Port.CellsDrop(@out, 0);
+        if (nome.Port.CellsLen(m) < 16) {
+            return 0;
+        }
+        TfTranslate3(work, 0 - ox, 0 - oy, 0);
+        TfThen3(spare, work, m);
+        TfTranslate3(work, ox, oy, 0);
+        TfThen3(@out, spare, work);
+        return 0;
+    }
+    public static int Probe(nome.Port.Cells @out, nome.Port.Cells a, nome.Port.Cells b, nome.Port.Cells c2) {
         // Through the identity gate: every function, composed both
         // ways round, about origins on and off the box, and applied
         // to points that are not multiples of anything.
@@ -233,6 +559,57 @@ public static class Transform {
         }
         acc = (acc * 31) + (TfOne() + 1);
         acc = (acc * 31) + (TfCells() + 1);
+        // And css-transforms-2: every function, composed, put round
+        // an origin, asked whether it flattens, and projected --
+        // over perspectives near enough to bite and far enough not
+        // to.
+        int t = -12000;
+        while (t <= 12000) {
+            TfRotate3(@out, t + 1, 0 - t, (t / 3) + 2, t);
+            TfPerspective(a, 6400 + ((t + 12001) * 3));
+            TfThen3(b, @out, a);
+            TfAround3(@out, a, c2, b, 4096, 2048);
+            acc = (acc * 31) + (TfAffine(@out) + 1);
+            int i = 0;
+            while (i < 16) {
+                acc = (acc * 31) + (nome.Port.CellsAt(@out, i) + 1);
+                i += 1;
+            }
+            TfProject(a, @out, t * 3, 0 - (t * 2));
+            if (nome.Port.CellsLen(a) >= 2) {
+                acc = (acc * 31) + (nome.Port.CellsAt(a, 0) + 1);
+                acc = (acc * 31) + (nome.Port.CellsAt(a, 1) + 1);
+            }
+            TfFlatten(a, @out);
+            if (nome.Port.CellsLen(a) >= 6) {
+                int j = 0;
+                while (j < 6) {
+                    acc = (acc * 31) + (nome.Port.CellsAt(a, j) + 1);
+                    j += 1;
+                }
+            }
+            t += 373;
+        }
+        // `vz` and not a second `v`: two loops side by side in one
+        // function are one scope in Go, and the second would be a
+        // redeclaration.
+        int vz = -60000;
+        while (vz <= 60000) {
+            TfTranslate3(@out, vz, vz / 3, 0 - (vz / 5));
+            TfScale3(a, vz + 65536, 65536 - vz, (vz / 2) + 3);
+            TfThen3(b, @out, a);
+            TfRotate(@out, vz);
+            TfLift(a, @out);
+            TfThen3(@out, b, a);
+            int n = 0;
+            while (n < 16) {
+                acc = (acc * 31) + (nome.Port.CellsAt(@out, n) + 1);
+                n += 1;
+            }
+            vz += 3137;
+        }
+        acc = (acc * 31) + (TfCells3() + 1);
+        acc = (acc * 31) + ((int) (TfFar() / ((long) 65536)));
         return acc;
     }
 }

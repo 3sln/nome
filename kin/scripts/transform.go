@@ -50,12 +50,29 @@ const (
 	opRotate
 	opSkew
 	opMatrix
+	opTranslate3
+	opScale3
+	opRotate3
+	opPerspective
 )
 
 var arity = map[string]int{"translate": 2, "scale": 2, "rotate": 1,
-	"skew": 2, "matrix": 6}
+	"skew": 2, "matrix": 6, "translate3": 3, "scale3": 3, "rotate3": 4,
+	"perspective": 1}
 var kinds = map[string]int32{"translate": opTranslate, "scale": opScale,
-	"rotate": opRotate, "skew": opSkew, "matrix": opMatrix}
+	"rotate": opRotate, "skew": opSkew, "matrix": opMatrix,
+	"translate3": opTranslate3, "scale3": opScale3, "rotate3": opRotate3,
+	"perspective": opPerspective}
+
+// A case is three-dimensional if any of its operations is.
+func spatial(s shot) bool {
+	for _, op := range s.ops {
+		if op[0] >= opTranslate3 {
+			return true
+		}
+	}
+	return false
+}
 
 func main() {
 	repo := os.Args[1]
@@ -168,14 +185,71 @@ func main() {
 		transform.TfAround(into, acc, boxX+s.ox, boxY+s.oy)
 	}
 
+	// And the same in four dimensions, for the cases that need it.
+	// EVERY 2D FUNCTION IS A 3D ONE -- §14 says so for each of them -- so
+	// a mixed list lifts the flat ones rather than keeping two paths.
+	m3, acc3, tmp3, spare3 := port.NewCells(), port.NewCells(),
+		port.NewCells(), port.NewCells()
+	build3 := func(s shot, into *port.Cells) {
+		transform.TfIdentity3(acc3)
+		for i := len(s.ops) - 1; i >= 0; i-- {
+			op := s.ops[i]
+			switch op[0] {
+			case opTranslate3:
+				transform.TfTranslate3(m3, op[1], op[2], op[3])
+			case opScale3:
+				transform.TfScale3(m3, op[1], op[2], op[3])
+			case opRotate3:
+				transform.TfRotate3(m3, op[1], op[2], op[3], op[4])
+			case opPerspective:
+				transform.TfPerspective(m3, op[1])
+			default:
+				switch op[0] {
+				case opTranslate:
+					transform.TfTranslate(m, op[1], op[2])
+				case opScale:
+					transform.TfScale(m, op[1], op[2])
+				case opRotate:
+					transform.TfRotate(m, op[1])
+				case opSkew:
+					transform.TfSkew(m, op[1], op[2])
+				case opMatrix:
+					transform.TfMatrix(m, op[1], op[2], op[3], op[4], op[5],
+						op[6])
+				}
+				transform.TfLift(m3, m)
+			}
+			transform.TfThen3(tmp3, acc3, m3)
+			transform.TfIdentity3(acc3)
+			for j := int32(0); j < 16; j++ {
+				port.CellsSet(acc3, j, port.CellsAt(tmp3, j))
+			}
+		}
+		transform.TfAround3(into, tmp3, spare3, acc3, boxX+s.ox, boxY+s.oy)
+	}
+
 	corners := [4][2]int32{{boxX, boxY}, {boxX + boxW, boxY},
 		{boxX + boxW, boxY + boxH}, {boxX, boxY + boxH}}
-	worst := 0
+	worst, flat, deep := 0, 0, 0
 	for _, s := range shots {
-		build(s, tmp)
+		if spatial(s) {
+			build3(s, m3)
+			deep++
+		} else {
+			build(s, tmp)
+			flat++
+		}
 		bad := ""
 		for i, c := range corners {
-			transform.TfPoint(pt, tmp, c[0], c[1])
+			if spatial(s) {
+				transform.TfProject(pt, m3, c[0], c[1])
+				if port.CellsLen(pt) != 2 {
+					bad = s.name + ": the corner has no place on the page"
+					break
+				}
+			} else {
+				transform.TfPoint(pt, tmp, c[0], c[1])
+			}
 			for k := 0; k < 2; k++ {
 				got := port.CellsAt(pt, int32(k))
 				want := s.want[i*2+k]
@@ -198,8 +272,9 @@ func main() {
 		}
 		ok(bad == "", bad)
 	}
-	fmt.Printf("  %d transformed boxes against Chrome, worst difference %d"+
-		" units\n", len(shots), worst)
+	fmt.Printf("  %d transformed boxes against Chrome (%d flat, %d in three"+
+		" dimensions), worst difference %d units\n", len(shots), flat, deep,
+		worst)
 
 	// ------------------------------ and what a browser cannot be asked
 	//
@@ -462,6 +537,425 @@ func main() {
 		transform.TfAround(tmp, short, 10, 20)
 		ok(empty && port.CellsLen(tmp) == 0,
 			"a tape too short to be a matrix was treated as one")
+	}
+
+	// ------------------------------------- css-transforms-2, and flattening
+	//
+	// §14: `A 2D rotation with the parameter alpha is equivalent to a 3D
+	// rotation with vector [0,0,1] and parameter alpha`, and the same for
+	// the translation and the scale. THE TWO PATHS ARE REQUIRED TO AGREE
+	// rather than assumed to: a 2D matrix lifted into four dimensions is
+	// the 3D function with the neutral third argument.
+	{
+		apart := 0
+		for k := int32(-23040); k <= 23040; k += 317 {
+			transform.TfRotate(m, k)
+			transform.TfLift(m3, m)
+			transform.TfRotate3(acc3, 0, 0, 65536, k)
+			for j := int32(0); j < 16; j++ {
+				d := port.CellsAt(m3, j) - port.CellsAt(acc3, j)
+				if d < 0 {
+					d = -d
+				}
+				// A UNIT IN 65536. The 3D one normalises its axis and
+				// multiplies by a `1 - cos` that the 2D one never forms.
+				if d > 1 {
+					apart++
+				}
+			}
+		}
+		for v := int32(-100000); v <= 100000; v += 8191 {
+			transform.TfTranslate(m, v, v/3)
+			transform.TfLift(m3, m)
+			transform.TfTranslate3(acc3, v, v/3, 0)
+			transform.TfScale(m, v, 65536-v)
+			transform.TfLift(tmp3, m)
+			transform.TfScale3(spare3, v, 65536-v, 65536)
+			for j := int32(0); j < 16; j++ {
+				if port.CellsAt(m3, j) != port.CellsAt(acc3, j) {
+					apart++
+				}
+				if port.CellsAt(tmp3, j) != port.CellsAt(spare3, j) {
+					apart++
+				}
+			}
+		}
+		ok(apart == 0, fmt.Sprintf("a 2D function was not its own 3D one"+
+			" %d times", apart))
+	}
+
+	// AND LIFTING IS UNDONE BY FLATTENING. Six numbers up to sixteen and
+	// back are the same six -- which is what makes `tf-lift` a promotion
+	// rather than a conversion.
+	{
+		lost := 0
+		for k := int32(0); k < 40; k++ {
+			transform.TfRotate(m, k*1013-9000)
+			transform.TfSkew(acc, k*211-3000, 2000-k*173)
+			transform.TfThen(tmp, m, acc)
+			transform.TfLift(m3, tmp)
+			transform.TfFlatten(m, m3)
+			if port.CellsLen(m) != 6 {
+				lost++
+				continue
+			}
+			for j := int32(0); j < 6; j++ {
+				if port.CellsAt(m, j) != port.CellsAt(tmp, j) {
+					lost++
+				}
+			}
+		}
+		ok(lost == 0, fmt.Sprintf("a matrix did not survive being lifted"+
+			" and flattened %d times", lost))
+	}
+
+	// WHAT FLATTENS AND WHAT DOES NOT. Everything without a perspective is
+	// affine -- the z column never reaches w -- and a perspective is
+	// exactly what makes a rectangle stop being a parallelogram.
+	{
+		wrong := 0
+		for k := int32(0); k < 30; k++ {
+			transform.TfRotate3(m3, 65536, 32768, k*2000-20000, k*613-9000)
+			transform.TfScale3(acc3, 40000+k*3001, 90000-k*2003,
+				20000+k*4001)
+			transform.TfThen3(tmp3, m3, acc3)
+			if transform.TfAffine(tmp3) != 1 {
+				wrong++
+			}
+			transform.TfTranslate3(m3, k*311, -k*417, k*1013)
+			transform.TfThen3(spare3, tmp3, m3)
+			if transform.TfAffine(spare3) != 1 {
+				wrong++
+			}
+			// And with one, it is not -- BUT ONLY IN ONE ORDER. CSS's
+			// `perspective(500px) rotateY(40deg)` means the rotation
+			// reaches the point FIRST and the perspective sees content
+			// that has been lifted off the z=0 plane. That is the
+			// composition that cannot be flattened.
+			transform.TfPerspective(m3, 6400+k*1600)
+			transform.TfRotate3(acc3, 0, 65536, 0, 2000+k*97)
+			transform.TfThen3(tmp3, acc3, m3)
+			if transform.TfAffine(tmp3) != 0 {
+				wrong++
+			}
+			transform.TfFlatten(m, tmp3)
+			if port.CellsLen(m) != 0 {
+				wrong++
+			}
+			// AND THE OTHER ORDER IS AFFINE AFTER ALL, which is not a
+			// quirk: a perspective applied before anything has lifted the
+			// content off the z=0 plane has nothing to see. Every point
+			// still has w of one, so the map stays a parallelogram --
+			// `points on the z=0 plane are unchanged`.
+			transform.TfThen3(spare3, m3, acc3)
+			if transform.TfAffine(spare3) != 1 {
+				wrong++
+			}
+			// AND THE TWO CELLS THAT DECIDE IT ARE TWO. A rotation about
+			// Y puts a value in the first and leaves the second at
+			// nothing; only a rotation about X fills the other one. A
+			// test that asked about one of them would pass every case
+			// above and let half the perspectives through.
+			transform.TfRotate3(acc3, 65536, 0, 0, 2000+k*97)
+			transform.TfThen3(tmp3, acc3, m3)
+			if transform.TfAffine(tmp3) != 0 {
+				wrong++
+			}
+			transform.TfRotate3(acc3, 32768, 65536, -20000, 2000+k*97)
+			transform.TfThen3(tmp3, acc3, m3)
+			if transform.TfAffine(tmp3) != 0 {
+				wrong++
+			}
+		}
+		ok(wrong == 0, fmt.Sprintf("a matrix was called flattenable when"+
+			" it was not, or the other way round, %d times", wrong))
+	}
+
+	// A CONSTANT w THAT IS NOT ONE IS A UNIFORM SCALE, and six numbers
+	// hold it perfectly well -- so the flattening DIVIDES IT OUT rather
+	// than assuming it away. A depth translation followed by a perspective
+	// is exactly that case: every point of the content is at the same z,
+	// so w is the same everywhere and the box comes out bigger. It is in
+	// the corpus too, as `persp-translate-z`.
+	{
+		wrong := 0
+		p2 := port.NewCells()
+		for z := int32(1280); z <= 12000; z += 937 {
+			transform.TfTranslate3(m3, 0, 0, z)
+			transform.TfPerspective(acc3, 32000)
+			transform.TfThen3(tmp3, m3, acc3)
+			if transform.TfAffine(tmp3) != 1 {
+				wrong++
+				continue
+			}
+			// The w it carries is not one, or there would be nothing to
+			// divide out and this law would be checking nothing.
+			if port.CellsAt(tmp3, 15) == 65536 {
+				wrong++
+			}
+			transform.TfFlatten(m, tmp3)
+			if port.CellsLen(m) != 6 {
+				wrong++
+				continue
+			}
+			// AND THE SCALE IS BIGGER THAN ONE, because the content moved
+			// towards the viewer.
+			if port.CellsAt(m, 0) <= 65536 || port.CellsAt(m, 3) <= 65536 {
+				wrong++
+			}
+			for x := int32(-9000); x <= 9000; x += 2311 {
+				transform.TfProject(pt, tmp3, x, x/2)
+				transform.TfPoint(p2, m, x, x/2)
+				for i := int32(0); i < 2; i++ {
+					d := port.CellsAt(pt, i) - port.CellsAt(p2, i)
+					if d < 0 {
+						d = -d
+					}
+					if d > 2 {
+						wrong++
+					}
+				}
+			}
+		}
+		ok(wrong == 0, fmt.Sprintf("a constant w that is not one was not"+
+			" divided out %d times", wrong))
+	}
+
+	// AND WHERE IT IS AFFINE, THE TWO WAYS AGREE. A point through the whole
+	// 4x4 with its division lands where the flattened six numbers put it --
+	// which is what makes the flattening a shortcut rather than a second
+	// answer.
+	{
+		apart, worstApart := 0, 0
+		p2 := port.NewCells()
+		for k := int32(0); k < 24; k++ {
+			transform.TfRotate3(m3, k*997-12000, 65536, 32768-k*2711,
+				k*811-9000)
+			transform.TfTranslate3(acc3, k*1301-16000, 9000-k*733, k*1511)
+			transform.TfThen3(tmp3, m3, acc3)
+			transform.TfFlatten(m, tmp3)
+			if port.CellsLen(m) != 6 {
+				apart++
+				continue
+			}
+			for x := int32(-20000); x <= 20000; x += 6151 {
+				for y := int32(-20000); y <= 20000; y += 5417 {
+					transform.TfProject(pt, tmp3, x, y)
+					transform.TfPoint(p2, m, x, y)
+					for i := int32(0); i < 2; i++ {
+						d := int(port.CellsAt(pt, i) - port.CellsAt(p2, i))
+						if d < 0 {
+							d = -d
+						}
+						if d > worstApart {
+							worstApart = d
+						}
+						if d > 2 {
+							apart++
+						}
+					}
+				}
+			}
+		}
+		ok(apart == 0, fmt.Sprintf("projecting and flattening disagreed %d"+
+			" times, worst %d units", apart, worstApart))
+	}
+
+	// §11's own sentences about the axis.
+	{
+		wrong := 0
+		for k := int32(0); k < 20; k++ {
+			ang := k*1151 - 11000
+			// `if the vector does not have a length, the transform is not
+			// applied`.
+			transform.TfRotate3(m3, 0, 0, 0, ang)
+			transform.TfIdentity3(acc3)
+			for j := int32(0); j < 16; j++ {
+				if port.CellsAt(m3, j) != port.CellsAt(acc3, j) {
+					wrong++
+				}
+			}
+			// AND THE VECTOR IS A DIRECTION: its length means nothing, so
+			// the same axis stated larger is the same rotation.
+			transform.TfRotate3(m3, 65536, 131072, -32768, ang)
+			transform.TfRotate3(acc3, 65536*7, 131072*7, -32768*7, ang)
+			for j := int32(0); j < 16; j++ {
+				d := port.CellsAt(m3, j) - port.CellsAt(acc3, j)
+				if d < 0 {
+					d = -d
+				}
+				if d > 2 {
+					wrong++
+				}
+			}
+		}
+		ok(wrong == 0, fmt.Sprintf("the axis of a rotation was read wrong"+
+			" %d times", wrong))
+	}
+
+	// Z ALONE DOES NOTHING WITHOUT A PERSPECTIVE, which is §4.1's `a
+	// transform with a positive Z translation may make an element look
+	// larger` read the other way: only under a perspective does it.
+	{
+		still, moved := 0, 0
+		for z := int32(-20000); z <= 20000; z += 1373 {
+			transform.TfTranslate3(m3, 0, 0, z)
+			transform.TfProject(pt, m3, 5000, 7000)
+			if port.CellsAt(pt, 0) != 5000 || port.CellsAt(pt, 1) != 7000 {
+				still++
+			}
+			transform.TfScale3(m3, 65536, 65536, 65536+z)
+			transform.TfProject(pt, m3, 5000, 7000)
+			if port.CellsAt(pt, 0) != 5000 || port.CellsAt(pt, 1) != 7000 {
+				still++
+			}
+			// AND WITH ONE IT DOES. `the scaling is proportional to
+			// d/(d - Z)`, so a positive Z is nearer the viewer and larger.
+			if z <= 0 {
+				continue
+			}
+			transform.TfPerspective(acc3, 32000)
+			transform.TfTranslate3(m3, 0, 0, z)
+			transform.TfThen3(tmp3, m3, acc3)
+			transform.TfProject(pt, tmp3, 5000, 7000)
+			if port.CellsAt(pt, 0) <= 5000 || port.CellsAt(pt, 1) <= 7000 {
+				moved++
+			}
+		}
+		ok(still == 0, fmt.Sprintf("a depth moved a point with no"+
+			" perspective to see it, %d times", still))
+		ok(moved == 0, fmt.Sprintf("a point nearer the viewer did not grow"+
+			" %d times", moved))
+	}
+
+	// `Points on the z=0 plane are unchanged` by a perspective on its own.
+	{
+		moved := 0
+		for d := int32(6400); d <= 200000; d += 6113 {
+			transform.TfPerspective(m3, d)
+			for x := int32(-30000); x <= 30000; x += 7919 {
+				transform.TfProject(pt, m3, x, x/2)
+				if port.CellsAt(pt, 0) != x || port.CellsAt(pt, 1) != x/2 {
+					moved++
+				}
+			}
+			if transform.TfAffine(m3) != 1 {
+				moved++
+			}
+		}
+		// A PERSPECTIVE ALONE IS STILL FLATTENABLE, because nothing has
+		// put the content off the z=0 plane yet -- which is why the test
+		// above composes it with a rotation before asking.
+		ok(moved == 0, fmt.Sprintf("a perspective moved the plane it is"+
+			" measured from %d times", moved))
+		// AND A DISTANCE OF NOTHING IS NOT A SCENE.
+		transform.TfPerspective(m3, 0)
+		transform.TfIdentity3(acc3)
+		same := true
+		for j := int32(0); j < 16; j++ {
+			if port.CellsAt(m3, j) != port.CellsAt(acc3, j) {
+				same = false
+			}
+		}
+		ok(same, "a perspective of nothing was not the identity")
+		ok(transform.TfFar() == 65536*65536,
+			"the fourth column's scale was not 65536 squared")
+		ok(transform.TfCells3() == 16 && port.CellsLen(m3) == 16,
+			"a 4x4 was not sixteen numbers")
+	}
+
+	// A PROJECTIVE MATRIX IS THE SAME MAP SCALED. Every cell negated is
+	// the same transform -- the numerator and the denominator both change
+	// sign and the quotient does not -- SO THE DIVISION HAS TO FOLD BOTH
+	// SIGNS. An arithmetic that rounded on the sign of the numerator alone
+	// would put the two versions of one matrix a unit apart.
+	{
+		apart := 0
+		p2 := port.NewCells()
+		flip := port.NewCells()
+		for k := int32(0); k < 16; k++ {
+			transform.TfPerspective(m3, 12800+k*2311)
+			transform.TfRotate3(acc3, 32768, 65536, -20000, k*971-7000)
+			transform.TfThen3(tmp3, acc3, m3)
+			port.CellsDrop(flip, 0)
+			for j := int32(0); j < 16; j++ {
+				port.CellsPush(flip, -port.CellsAt(tmp3, j))
+			}
+			for x := int32(-9000); x <= 9000; x += 2311 {
+				for y := int32(-9000); y <= 9000; y += 3119 {
+					transform.TfProject(pt, tmp3, x, y)
+					transform.TfProject(p2, flip, x, y)
+					if port.CellsLen(pt) != port.CellsLen(p2) {
+						apart++
+						continue
+					}
+					for i := int32(0); i < port.CellsLen(pt); i++ {
+						if port.CellsAt(pt, i) != port.CellsAt(p2, i) {
+							apart++
+						}
+					}
+				}
+			}
+		}
+		ok(apart == 0, fmt.Sprintf("a matrix and its negation were not the"+
+			" same map %d times", apart))
+	}
+
+	// AND A POINT WHOSE w IS NOTHING HAS NO PLACE ON THE PAGE. It sits in
+	// the viewer's own plane, where the projection has no answer -- so the
+	// answer is NO POINT rather than the origin, which is a place and a
+	// wrong one. Moving content down the z axis by exactly the perspective
+	// distance is how to arrive there.
+	{
+		wrong := 0
+		// UP TO 1024 PIXELS, which is where the exactness runs out: the
+		// stored reciprocal is rounded, so `d` times it is back within
+		// half of `d` of the scale it came from, and half of 65536 layout
+		// units is the last one that vanishes in the division that
+		// follows. Past there a point in the viewer's plane comes out very
+		// far away rather than nowhere, which is recorded in the README
+		// and is past where anyone puts a perspective.
+		for d := int32(6400); d <= 65536; d += 3137 {
+			transform.TfTranslate3(m3, 0, 0, d)
+			transform.TfPerspective(acc3, d)
+			transform.TfThen3(tmp3, m3, acc3)
+			if port.CellsAt(tmp3, 15) != 0 {
+				wrong++
+			}
+			// It is not flattenable either: six numbers scaled by nothing
+			// are not a map.
+			if transform.TfAffine(tmp3) != 0 {
+				wrong++
+			}
+			for x := int32(-8000); x <= 8000; x += 3371 {
+				transform.TfProject(pt, tmp3, x, x/3)
+				if port.CellsLen(pt) != 0 {
+					wrong++
+				}
+			}
+		}
+		ok(wrong == 0, fmt.Sprintf("a point in the viewer's own plane was"+
+			" given a place %d times", wrong))
+	}
+
+	// AND A SHORT TAPE IS NOT A 4x4 EITHER.
+	{
+		short := port.NewCells()
+		port.CellsPush(short, 65536)
+		transform.TfProject(pt, short, 100, 200)
+		empty := port.CellsLen(pt) == 0
+		transform.TfIdentity3(acc3)
+		transform.TfThen3(tmp3, short, acc3)
+		empty = empty && port.CellsLen(tmp3) == 0
+		transform.TfThen3(tmp3, acc3, short)
+		empty = empty && port.CellsLen(tmp3) == 0
+		transform.TfAround3(tmp3, m3, spare3, short, 10, 20)
+		empty = empty && port.CellsLen(tmp3) == 0
+		transform.TfFlatten(m, short)
+		empty = empty && port.CellsLen(m) == 0
+		transform.TfLift(m3, short)
+		ok(empty && port.CellsLen(m3) == 0 && transform.TfAffine(short) == 0,
+			"a tape too short to be a 4x4 was treated as one")
 	}
 
 	for _, sh := range shown {
