@@ -5001,3 +5001,950 @@ n a mouse cursor is held over it.
 modified by the user. This flag does not restrict deletion of the 
 annotation or changes to other annotation properties, such as position 
 and size. 
+======================================================================
+14.8.4 Standard structure types  (pages 589-606 of the PDF)
+======================================================================
+
+--- page 589 ---
+PDF 32000-1:2008
+582 © Adobe Systems Incorporated 2008 – All rights reserved
+• Illustration elements  (see 14.8.4.5, “Illustration Elements” ) are compact sequences of content, in page 
+content order, that are considered to  be unit ary objects with respect to  page layout. An illustration can be 
+treated as either a BLSE or an ILSE. 
+The meaning of the terms blo ck-progression direction and inline-progression direction depends on the writing 
+system in use, as specified by the standard attribute WritingMode (see 14.8.5.4.2, “General Layout 
+Attributes”). In Western writing systems, the blo ck direction is from top to bottom and the inline direction is from 
+left to right. Other writing syst ems use different directions for laying out content. 
+Because the progression directions c an vary  depending on the writing system , edges of areas and directions 
+on the page are identified by terms that are neutral with respect to the progression order rather than by familiar 
+terms such as up , down, left, and right . Block layout proceeds from before to after , inline from start to end. 
+Thus, for example, in Western writing systems, the before  and after edges of a reference area are at the top 
+and bottom, respectively, and the start and end edges are at the left and right. Another term, shift direction (the 
+direction of shift for a superscript), refers to the direction opposite that for block progression—that is, from after 
+to before (in Western writing systems, from bottom to top). 
+BLSEs shall be s tacked within a reference area in block-progression order. In general, the first BLSE shall be
+placed against the before edge of the reference area . Subsequent BLSEs shall be stacked against preceding 
+ones, progressing toward the after edge, until no more BLSEs fit in the reference area. If the overflowing BLSE 
+allows itself to be split—such as a paragraph that can be split between lines of text—a portion of it may be 
+included in the current reference area and the remainde r carried over to a subsequent reference area (either 
+elsewhere on the same page or on another page of the do cument). Once the amount of  content that fits in a 
+reference area is determined, the placements of the i ndividual BLSEs may be adjusted to bias the placement 
+toward the before edge, the middle, or the after edge of the reference area, or the spacing within or between 
+BLSEs may be adjusted to fill the full extent of the reference area. 
+BLSEs may be nested, with child BLSEs stacked within a parent BLSE in the same manner as BLSEs within a 
+r
+eference area. Except in a few instances noted (the BlockAlign and InlineAlign elements), such nesting of 
+BLSEs does not result in the nesting of reference areas; a single reference area prevails for all levels of nested 
+BLSEs. 
+Within a BLSE, child ILSEs shall be pa cked into lines. Direct content items—those that are immediate children 
+of a BLSE rather than contained within a child ILSE—shall be implicitly treated as ILSEs for packing purposes. 
+Each line shall be treated as a synthesized BLSE and shall be stacked within the parent BLSE. Lines may be 
+intermingled with other BLSEs within the parent area. This line-building process is analogous to the stacking of 
+BLSEs within a reference area, except that it procee ds in the inline-progression rather than the block-
+progression direction: a line shall be packed with ILSEs beginning at the start edge of the containing BLSE and 
+continuing until the end edge shall be reached and the line is full. The overflowing ILSE may allow itself to be 
+broken at linguistically determined or explicitly marked break points (such as hyphenation points within a word), 
+and the remaining fragment shall be carried over to the next line. 
+Certain values of an element’s Pla cement attribute remove the element from the normal stacking or packing 
+process and allow it instead to float to a specified ed ge of the enclosing reference area or parent BLSE; see 
+“General Layout Attributes” in 14.8.5.4, “Layout Attributes,” for further discussion. 
+Two enclosing rectangles shall be associated with each BLSE and  ILSE (including direct content items that are
+treated implicitly as ILSEs): 
+•T h e  co ntent rectangle shall be derived from the shape of the enclosed content and defines the bounds 
+used for the layout of any included child elements. 
+•T h e  allo cation rectangle includes any additional borders or spacing surrounding the element, affecting how 
+it shall be positioned with respect to adjacent element s and the enclosing content rectangle or reference 
+area. 
+The definitions of these rectangles shall be determin ed b y layout attributes as sociated with the structure 
+element; see 14.8.5.4.5, “Content and Allocation Rectangles” for further discussion.
+
+--- page 590 ---
+© Adobe Systems Incorporated 2008 – All rights reserved 583
+PDF 32000-1:2008
+14.8.4 Standard Structure Types
+14.8.4.1 General
+Tagged PDF’s st andard structure types characterize the role of a content element within the document and, in 
+conjunction with the standard structure attributes (described in 14.8.5, “Standard Structure Attributes”), how 
+that content is laid out on the page. As discussed in 14.7.3, “Structure Types,”  the structure type of a logical 
+structure element shall be specified by the S en try in its structure element dictionary. To be considered a 
+standard structure type, this value shall be either:
+• One of the standard structure type names described in 14.8.4.2, “Grouping Elements.” 
+• An arbitrary name that shall be mapped to one of the standard names by the document’s role map (see 
+14.7.3, “Structure Types”), possibly through multiple lev els of mapping.
+NOTE 1 Beginning with PDF 1.5, an elem ent name is always mapped to its corresponding name in the role map, if 
+there is one, even if the original name is one of the standard types. This is done to allow the element, for 
+example, to represent a tag with the same name as a standard role, even though its use differs from the 
+standard role.
+Ordinarily, structure elements having standard structure types shall be processed the same way whether the 
+type is expressed directly or is dete rmined indirectly from the role map. However, some conforming readers
+may ascribe additional semantics to nonstandard structur e types, even though the role map associates them 
+with standard ones. 
+NOTE 2 For instance, the actual values of the S entries may be used when exporting to a tagged representation such 
+as XML, and the corresponding role-mapped values shall be used when converting to presentation formats 
+such as HTML or RTF, or for purposes such as reflow or accessibility to users with disabilities. 
+NOTE 3 Most of the standard element types  are desi gned primarily for laying out text; the terminology reflects this 
+usage. However, a layout may in fact include any type of content, such as path or image objects. 
+The content items associated with a structure element sha ll be laid out on the page as if they were blocks of 
+text (for a BLSE) or characters within a line of text (for an ILSE). 
+14.8.4.2 Grouping Elements
+Grouping elements s hall be used solely to group other structure elements; they are not directly associated with 
+content items. Table 333 describes the standard structure types for elements in this category. H.8, “Structured 
+Elements That Describe Hierarchical Lists” provides an example of nested table of content items.
+In a tagged PDF document, the structure tree shall contain a single top-level element; that is, the structure tree 
+r
+oot (identified by the StructTreeRoot entry in the document catalogue) shall have only one child in its K (kids) 
+array. If the PDF file contains a complete document, the structure type Document should be used for this top-
+level element in the logical structure hierarchy. If the file contains a well-formed document fragment, one of the 
+structure types Part, Art, Sect, or Div may be used instead. 
+Table 333 –  Standard structure types for grouping elements  
+Structure type Description
+Document (Document) A complete docum ent. T his is the root elem ent of any structure tree 
+containing multiple parts or multiple articles. 
+Part (Part) A large-scale division of a document. T his type of element is appropriate for 
+grouping articles or sections. 
+Art (Article) A relatively self-contained body of text constituting a single narrative or 
+exposi
+tion. Articles should be disjoint; that is, they should not contain other articles as 
+constituent elements. 
+
+--- page 591 ---
+PDF 32000-1:2008
+584 © Adobe Systems Incorporated 2008 – All rights reserved
+14.8.4.3 Block-Level Structure Elements
+14.8.4.3.1 General
+A blo ck-level structure element (BLSE)  is any region of text or other c ontent that is laid out in the block-
+progression direction, such as a paragraph, heading, list item, or footnote. A structure element is a BLSE if its 
+structure type (after role mapping, if any) is one of those listed in Table 334. All other standard structure types 
+shall be treated as ILSEs, with the following exceptions: 
+Sect (Section) A container for grouping related content elements. 
+NOTE 1 For example, a section might con tain a heading, several introductory 
+paragraphs, and two or more other sections nested within it as 
+subsections. 
+Div (Division) A generic block-level element or group of elements. 
+BlockQuote (Block quotation) A portion of text consisting of one or more paragraphs attributed to 
+someone
+ other than the author of the surrounding text. 
+Caption (Caption) A brief portion of text describing a table or figure. 
+TOC (Table of contents) A list made up of tabl e o f contents item entries (structure type 
+TOCI) and/or other nested table of contents entries (TOC). 
+A TOC entry that includes only TOCI entries represents a flat hierarchy. A TOC entry 
+th
+at includes other nested TOC entries (a nd possibly TOCI entries) represents a 
+more complex hierarchy. Ideally, the hierarchy of a top level TOC entry reflects the 
+structure of the main body of the document. 
+NOTE 2 Lists of figures and tables, as well  as bibliographies, can be treated as 
+tables of contents for purposes of the standard structure types. 
+TOCI (Table of contents item) An individual member of a table of contents. This entry’s 
+child
+ren may be any of the following structure types:
+Lbl A label (see “List Elements”  in 14.8.4.3, “Block-Level Structure 
+Elements”)
+Reference A reference to the title and the page number (see “Inline-Level 
+Structure Elements” in 14.8.4.4, “Inline-Level Structure Elements”)
+NonStruct Non-structure elements for wrapping a leader artifact (see “Grouping 
+Elements” in 14.8.4.2, “Grouping Elements”).
+P Descriptive text (see “Paragraphlike Elements” 14.8.4.3, “Block-Level 
+Structure Elements”)
+TOC Table of content elements for hi erarch ical tables of content, as 
+described for the TOC entry
+Index (Index) A sequence of entries containing identifying text accompanied by reference 
+eleme
+nts (structure type Reference; see 14.8.4.4, “Inline-Level Structure Elements”) 
+that point out occurrences of th e specified text in the main body of a document. 
+NonStruct (Nonstructural element) A grouping elem ent havi ng no inherent structural 
+significance; it serves solely for grouping purposes. This type of element differs from 
+a division (structure type Div) in that it shall not be interpreted or exported to other 
+document formats; however, its descendants shall be processed normally. 
+Private (Private element) A grouping element cont ai ning private content belonging to the 
+application producing it. The structural si gnificance of this type of element is 
+unspecified and shall be determined entirely  by the conforming writer. Neither the 
+Private element nor any of its descendants shall be interpreted or exported to other 
+document formats. 
+Table 333 –  Standard structure types for grouping elements  (continued)
+Structure type Description
+
+--- page 592 ---
+© Adobe Systems Incorporated 2008 – All rights reserved 585
+PDF 32000-1:2008
+• TR (Table row), TH (Table header), TD (Table data), THead (Table head), TBody (Table body), and TFoot 
+(Table footer), which shall be used to group elements within a table and shall be considered neither BLSEs 
+nor ILSEs
+• Elements with a Plac ement attribute (see “General Layout Attributes” in 14.8.5.4, “Layout Attributes”) 
+other than the default value of Inline 
+In many cases, a BLSE may appear as one compact, cont igu ous piece of page content; in other cases, it may 
+be discontiguous. 
+NOTE Examples of the latter include a BLSE that extends across a page boundary or is interrupted in the page 
+content order by another, nested BLSE or a directly  included footnote. When necessary, Tagged conforming 
+readers can recognize such fragmented BLSEs from th e logical structure and use this information to 
+reassemble them and properly lay them out. 
+14.8.4.3.2 Paragraphlike Elements
+Table 335 describes structure types for p aragraphlike elements that consist of running text and other content 
+laid out in the form of conventional paragraphs (as opposed to more specialized layouts such as lists and 
+t
+ables). 
+14.8.4.3.3 List Elements
+Table 336 describes structure types for organizing the content of lists. H.8, “Structured Elements That Describe 
+Hierarchical Lists” provides an example of nested list entries.
+Table 334 –  Block-level structure elements  
+Category Structure types
+Paragraphlike elements PH 1 H 4 
+HH 2 H 5 
+H3 H6
+List elements L Lbl 
+LI LBody
+Table element Table
+Table 335 –  Standard structure types for paragraphlike elements  
+Structure Type Description
+H (Heading) A label for a subdivision of a document’s content. It should be the first 
+chi
+ld of the division that it heads. 
+H1–H6 Headings with specific levels, for use in conformin g writers that cannot 
+hierarchically nest their sections and thus cannot determine the level of a heading 
+from its level of nesting. 
+P (Paragraph) A low-level division of text. 
+Table 336 –  Standard structure types for list elements  
+Structure Type Description
+L (List) A sequence of items of like meani ng a nd importance. Its immediate children 
+should be an optional caption (s tructure type Caption; see 14.8.4.2, “Grouping 
+Elements”) followed by one or more list items (structure type LI). 
+LI (List item) An individual member of a list.  It s children may be one or more labels, 
+list bodies, or both (structure types Lbl or LBody). 
+
+--- page 593 ---
+PDF 32000-1:2008
+586 © Adobe Systems Incorporated 2008 – All rights reserved
+14.8.4.3.4 Table Elements
+The structure types described in Table 337 shall be used for organizing the content of tables. 
+NOTE 1 Strictly speaking, the Table element is a BLSE; the others in this table are neither BLSEs or ILSEs.
+NOTE 2 The association of headers with rows and columns of dat a is typically determined heuristically by applications. 
+Such heuristics may fail for complex tables; the standard attributes for tables shown in Table 348 can be used 
+to make the association explicit. 
+14.8.4.3.5 Usage Guidelines for Block-Level Structure
+Because different conforming readers use PD F’s logical structure facilities in different ways, Tagged PDF does 
+not enforce any strict rules regarding the order and nes ting of elements using the standard structure types. 
+Furthermore, each export format has its own conventions for logical structure. However, adhering to certain 
+general guidelines helps to achieve the most consistent and predictable interpretation among different Tagged 
+PDF consumers. 
+Lbl (Label) A name or number that distinguishes a  given item from others in the same 
+list or other group of like items. 
+NOTE In a dictionary list, for example, it  cont ains the term being defined; in a 
+bulleted or numbered list, it co ntains the bullet character or the 
+number of the list item and associated punctuation. 
+LBody (List body) The descriptive content of a list item. In a dictionary list, for example, it 
+con
+tains the definition of the term. It may either contain the content directly or have 
+other BLSEs, perhaps including nested lists, as children. 
+Table 337 –  Standard structure types for table elements  
+Structure Type Description
+Table (Table) A two-dimensional layout of rectangular data cells, possibly having a 
+comp
+lex substructure. It contains either one or more table rows (structure type TR) 
+as children; or an optional table head (str ucture type THead) followed by one or 
+more table body elements (structure type TBody) and an optional table footer 
+(structure type TFoot). In addition, a ta ble may have a caption (structure type 
+Caption; see 14.8.4.2, “Grouping Elements”) as its first or last child. 
+TR (Table row) A row of headings or data in a table. It may contain table header cells 
+a
+nd table data cells (structure types TH and TD). 
+TH (Table header cell) A table cell containing header text describing one or more rows 
+or
+ columns of the table. 
+TD (Table data cell) A table cell containing data th at is part of the table’s content. 
+THead (Table header row group; PDF 1.5) A gro up of rows that constitute the header of a 
+table. If the table is split across multip le pages, these rows may be redrawn at the 
+top of each table fragment (although there is only one THead element).
+TBody (Table body row group; PDF 1.5) A grou p of rows that constitute the main body 
+portion of a table. If the table is split ac ross multiple pages, the body area may be 
+broken apart on a row boundary. A table may have multiple TBody elements to 
+allow for the drawing of a border or background for a set of rows.
+TFoot (Table footer row group; PDF 1.5) A group of rows that c onstitute the footer of a 
+table. If the table is split across multip le pages, these rows may be redrawn at the 
+bottom of each table fragment (although there is only one TFoot element.)
+Table 336 –  Standard structure types for list elements  (continued)
+Structure Type Description
+
+--- page 594 ---
+© Adobe Systems Incorporated 2008 – All rights reserved 587
+PDF 32000-1:2008
+As described under 14.8.4.2, “Grouping Elements,” a Tagged PDF document may have one or more levels of 
+grouping elements, such as Document, Part, Art (Article), Se ct (Section), and Div (Division). The descendants 
+of these should be BLSEs, such as H (Heading), P (Paragraph), and L (List), that hold the actual content. Their 
+descendants, in turn, should be either content items or ILSEs that further describe the content. 
+NOTE 1 As noted earlier, elements with structure types that would ordinarily be treated as ILSEs may have a 
+Placement attribute (see “General Layout Attributes” in 14.8.5.4, “Layout Attributes”) that causes them to be 
+treated as BLSEs instead. Such elements may be incl u ded as BLSEs in the same manner as headings and 
+paragraphs. 
+The block-level structure may follow one of two principal paradigms: 
+• S trongly structured . The grouping elements nest to as many levels as necessary to reflect the organization 
+of the material into articles, sections, subsections, and so on. At each level, the children of the grouping 
+element should consist of a heading (H), one or more paragraphs (P) for content at that level, and perhaps 
+one or more additional grouping elements for nested subsections. 
+• W eakly structured . The document is relatively flat, having perhaps only one or two levels of grouping 
+elements, with all the headings, paragraphs, and other BLSEs as their immediate children. In this case, the 
+organization of the material is not reflected in the logical structure; however, it may be expressed by the 
+use of headings with specific levels (H1–H6). 
+NOTE 2 The strongly structured paradigm  is used by some rich document  models based on XML. The weakly 
+structured paradigm is typical of documents represented in HTML.
+Lists and tables should be organized using th e specific structure types described under “List Elements”  in 
+14.8.4.3, “Block-Level S tructure Elements,” and “Table Elements” in 14.8.4.3, “Block-Level Structure Elements”. 
+Likewise, tables of contents and indexes should be stru ctu red as described for the TOC and Index structure 
+types under “Grouping Elements” in 14.8.4.2, “Grouping Elements.” 
+14.8.4.4 Inline-Level  S tructure Elements
+14.8.4.4.1 General
+An in line-level structure element (ILSE)  contains a portion of text or ot her content having specific styling 
+characteristics or playing a specific  role in the document. Within a paragraph or other block defined by a 
+containing BLSE, consecutive ILSEs—p ossibly intermixed with other content items that are direct children of 
+the parent BLSE—are laid out consecutively in the inline-progression direction (left to right in Western writing 
+systems). The resulting content may be broken into multiple lines, which in turn shall be  stacked in the block-
+progression direction. An ILSE may in turn contain a BLSE, which shall be treated as a unitary item of layout in 
+the inline direction. Table 338 lists the standard structure types for ILSEs.
+
+--- page 595 ---
+PDF 32000-1:2008
+588 © Adobe Systems Incorporated 2008 – All rights reserved
+Table 338 –  Standard structure types for inline-level structure elements  
+Structure Type Description
+Span (Span) A generic inline portion of text having  no particular inherent characteristics. 
+It can be used, for example, to delimit a range of text with a given set of styling 
+attributes. 
+NOTE 1 Not all inline style changes need to  be identified as a span. Text colour 
+and font changes (including modifier s such as bold, italic, and small 
+caps) need not be so marked, since these can be derived from the 
+PDF content (see “Font Characteristics” in 14.8.2.4, “Extraction of 
+Character Properties”). However, it is necessary to use a span to 
+apply explicit layout attri butes such as LineHeight, BaselineShift, or 
+TextDecorationType (see “Layout Attributes for ILSEs” in 14.8.5.4, 
+“Layout Attributes”).
+NOTE 2 Marked-content s equ ences having the tag Span are also used to 
+carry certain accessi bility properties (Alt , ActualText, Lang, and E; 
+see 14.9, “Accessibility Support”). Such sequences lack an MCID
+property and are not associated wit h an y structure element. This use 
+of the Span marked-content tag is di stinct from its use as a structure 
+type. 
+Quote (Quotation) An inline portion of text attr ib uted to someone other than the author of 
+the surrounding text. 
+The quoted text should be contained inli ne within  a single paragraph. This differs 
+from the block-level element BlockQuote (see 14.8.4.2, “Grouping Elements”), 
+which consists of one or more complete p aragraphs (or other elements presented 
+as if they were complete paragraphs). 
+Note (Note) An item of explanat ory text, su ch as a footnote  or an endnote, that is 
+referred to from within the body of the document. It may have a label (structure type 
+Lbl; see “List Elements” in 14.8.4.3, “Block-Level Structure Elements”) as a child. 
+The note may be included as a child of the structure elemen t in the body text that 
+refers to it, or it may be included elsew here (such as in an endnotes section) and 
+accessed by means of a reference (structure type Reference). 
+Tagged PDF does not prescribe the placement of footnotes in the page content 
+ord
+er. They may be either inline or at th e end of the page, at the discretion of the
+conforming writer. 
+Reference (Reference) A citation to content elsew here in the document. 
+BibEntry (Bibliography entry) A reference identifyi ng the externa l source of some cited 
+content. It may contain a label (structure type Lbl; see “List Elements” in 14.8.4.3, 
+“Block-Level Structure Elements”) as a child. 
+Although a bibliography entry is likely to include component parts identifying the 
+cited 
+content’s author, work, publisher, and so forth, no standard structure types 
+are defined at this level of detail. 
+Code (Code) A fragment of comp uter program text. 
+Link (Link) An association between a portion of the ILSE’ s content and a corresponding 
+link annotation or annotations (see 12.5.6.5, “Link Annot ations”). Its children should 
+be one or more content items or child IL SEs a nd one or more object references 
+(see 14.7.4.3, “PDF Objects as Content Items” ) identifying the associated link 
+annotations. See “Link Elements” in 14.8.4.3, “Block-Level Structure Elements,” for 
+further discussion. 
+Annot (Annotation; PDF 1.5) An association between a portion of the ILSE’s content and 
+a corresp
+onding PDF annotation (see 12.5, “Annotations”). Annot shall be used for 
+all PDF annotations except link annotations (see the Link element) and widget 
+an
+notations (see the Form element in Table 340). See “Annotation Elements”
+14.8.4.4, “Inline-Level Structure Elements,” for further discussion.
+
+--- page 596 ---
+© Adobe Systems Incorporated 2008 – All rights reserved 589
+PDF 32000-1:2008
+14.8.4.4.2 Link Elements
+NOTE 1 Link annotations (like all PDF annotations) are associ ated with a geometric region of the page rather than with 
+a particular object in its content stream. Any connection  between the link and the content is based solely on 
+visual appearance rather than on an explicitly specified association. For this reason, link annotations alone are 
+not useful to users with visual impairments or to applications needing to determine which content can be 
+activated to invoke a hypertext link. 
+Tagged PDF link elements (structure type Link) use PDF’s logical structure facilities to establish the association 
+between content items and link annotations, providing fu nctionality comparable to HTML hypertext links. The 
+following items may be children of a link element: 
+• One or more content items or other ILSEs (except other links) 
+• Object references (see 14.7.4.3, “PDF Objects as Content Items” ) to one or more link annotations 
+associated with the content 
+When a Link structure element describes a span of text to be associated with a link annotation and that span 
+wraps from the end of one line to the beginning of another, the Link structure element shall include a single 
+object reference that associates the span with the associ ated link annotation. Further, the link annotation shall
+use the QuadPoint entry to denote the active areas on the page. 
+EXAMPLE 1 The Link structure element references a link annotation that includes a QuadPoint entry that boxes the 
+strings “with a” and “link”. That is, the QuadPoint entry contains 16 numbers: the first 8 numbers describe 
+a quadrilateral for “with a”, and the next 8 describe a quadrilateral for “link.” 
+NOTE 2 Beginning with PDF 1.7, use of the Lin k structure element to enclose multiple link annotations is deprecated. 
+EXAMPLE 2 Consider the following fragment of HTML code, which produces a line of text containing a hypertext link:  
+ 
+< html > 
+< body > 
+< p > 
+Here is some text < a href = http : / / www . adobe . com >with a link< /a > inside . 
+< /body > 
+< /html > 
+ 
+This code sample shows an equivalent fragment of PD F  using a link element, whose text it displays in 
+blue and underlined.  
+ 
+/P << /MCID 0 >> % Marked-content sequence 0 (paragraph) 
+BDC % Begin marked-content sequence 
+Ruby (Ruby; PDF 1.5) A side-note (annotation) written in a smaller text size and placed 
+ad
+jacent to the base text to which it refers. A Ruby element may also contain the 
+RB, RT, and RP elements. See “Ruby and Warichu Elements” in14.8.4.4, “Inline-
+Level Structure Elements,” for more details.
+Warichu (Warichu; PDF 1.5) A comment or annotation  in a sma ller text size and formatted 
+onto two smaller lines within the height of  the containing text line and placed 
+following (inline) the base text to which it refers. A Warichu element may also 
+contain the WT and WP elements. See “Ruby and Warichu Elements” in14.8.4.4, 
+“Inline-Level Structure Elements,” for more details.
+Table 338 –  Standard structure types for inline-level structure elements  (continued)
+Structure Type Description
+Here is some text with a 
+link  in si de.
+
+--- page 597 ---
+PDF 32000-1:2008
+590 © Adobe Systems Incorporated 2008 – All rights reserved
+BT % Begin text object 
+/T1_0 1 Tf % Set text font and size 
+14 0 0 14 10.000 753.976 Tm % Set text matrix  
+0.0 0.0 0.0 rg % Set nonstroking colour to black 
+( Here is some text  ) Tj % Show text preceding link 
+ET % End text object 
+EMC % End marked-content sequence 
+ 
+/Link << /MCID 1 >> % Marked-content sequence 1 (link) 
+BDC % Begin marked-content sequence 
+0.7 w % Set line width 
+[ ] 0 d % Solid dash pattern 
+ 
+111.094 751.8587 m % Move to beginning of underline 
+174.486 751.8587 l % Draw underline 
+0.0 0.0 1.0 RG % Set stroking colour to blue 
+S % Stroke underline 
+ 
+BT % Begin text object 
+14 0 0 14 111.094 753.976 Tm % Set text matrix  
+0.0 0.0 1.0 rg % Set nonstroking colour to blue 
+( with a link ) Tj % Show text of link 
+ET % End text object 
+EMC % End marked-content sequence 
+ 
+/P << /MCID 2 >> % Marked-content sequence 2 (paragraph) 
+BDC % Begin marked-content sequence 
+BT % Begin text object 
+14 0 0 14 174.486 753.976 Tm % Set text matrix  
+0.0 0.0 0.0 rg % Set nonstroking colour to black 
+(  inside . ) Tj % Show text following link 
+ET % End text object 
+EMC % End marked-content sequence
+EXAMPLE 3 This example shows an excerpt from t he associated logical structure hierarchy. 
+ 
+501 0 obj % Structure element for paragraph 
+<< /Type /StructElem 
+ /S  /P 
+ . . .  
+ /K  [ 0 % Three children: marke d-content sequence 0 
+   502 0 R %     Link 
+   2 %     Marked-content sequence 2 
+ ] 
+>> 
+endobj 
+ 
+502 0 obj % Structure element for link 
+<< /Type /StructElem 
+ /S  /Link 
+ . . .  
+ /K  [ 1 % Two children: marked-content sequence 1 
+   503 0 R %     Object reference to link annotation 
+ ] 
+>> 
+endobj 
+ 
+503 0 obj % Object reference to link annotation 
+<< /Type /OBJR 
+ /Obj  600 0 R % Link annotation (not shown) 
+>> 
+endobj
+
+--- page 598 ---
+© Adobe Systems Incorporated 2008 – All rights reserved 591
+PDF 32000-1:2008
+14.8.4.4.3 Annotation Elements
+Tagged PDF annotation elements (structure type Annot; PDF 1.5) use PDF’ s logical structure facilities to 
+establish the association between content items and PD F annotations. Annotation elements shall be used for 
+all types of annotations other than links (see “Link Elements” in 14.8.4.3, “Block-Level Structure Elements”) and 
+forms (see Table 340).
+The following items may be children of an annotation element: 
+• Object references (see 14.7.4.3, “PDF Objects as Content Items”) to one or more annotation dictionaries
+• Optionally, one or more content items (such as ma r ked-content sequences) or other ILSEs (except other 
+annotations) associated with the annotations
+If an Annot element has no children other than object re ferences, its rendering shall be defined by the 
+appearance of the referenced annotations, and its text content shall be treated as if it were a Span element. It 
+may have an optional BBox attribute; if supplied, this attribute overrides the rectangle specified by the 
+annotation dictionary’s Rect entry.
+If the Annot element has children that are content item s, th ose children represent the displayed form of the 
+annotation, and the appearance of the associated anno tation may also be applied (for example, with a 
+Highlight annotation).
+There may be multiple children that are object references to different annotations, subject to the constraint that 
+the
+ annotations shall be the same except for their Rect entry. This is much the same as is done for the Link 
+element; it allows an annotation to be associated wit h discontiguous pieces of content, such as line-wrapped 
+text.
+14.8.4.4.4 Ruby and Warichu Elements
+Ruby text is a side note, written in a sma ller text size and placed adjacent to the base text to which it refers. It is 
+used in Japanese and Chinese to describe the pronunci ation of unusual words or to describe such items as 
+abbreviations and logos.
+Warichu text is a comment or annotation, written in a smal ler text size and formatted onto two smaller lines 
+within the height of the containing text line and placed following (inline) the base text to which it refers. It is used 
+in Japanese for descriptive comments and for ruby annotation text that is too long to be aesthetically formatted 
+as a ruby.
+Table 339 –  Standard structure types for Ruby and Warichu elements (PDF 1.5)  
+Structure Type Description
+Ruby (Ruby) The wrapper around the entire r uby assembly . It shall contain one RB 
+element followed by either an RT element or a three-element group consisting of 
+RP, RT, and RP. Ruby elements and their content elements shall not break across 
+multiple lines.
+RB (Ruby base text) The full-size text to which the ruby annotation is applied. RB may 
+contain text, other inline elements, or a mixture of both. It may have the RubyAlign
+attribute.
+RT (Ruby annotation text) The smaller-size text that shall be placed adjacent to the 
+rub
+y base text. It may contain text, other inline elements, or a mixture of both. It 
+may have the RubyAlign and RubyPosition attributes.
+
+--- page 599 ---
+PDF 32000-1:2008
+592 © Adobe Systems Incorporated 2008 – All rights reserved
+14.8.4.5 Illustration Elements
+Tagged PDF defines an illustration element a s any structure element whose structure type (after role mapping, 
+if any) is one of those listed in Table 340. The illustration’s cont ent shall  consist of one  or more complete 
+graphics objects. It shall not ap pear between the BT and ET operators delimiting a text object (see 9.4, “Text 
+Objects”). It may include clipping only in the form of a  contained marked clipping sequence, as defined in 
+14.6.3, “Marked Content and Clipping.” In Tagged PDF, all such marked clipping sequences shall carry the 
+marked-content t ag Clip. 
+An illustration may have logical substr ucture, including other illu strations. For purposes of reflow , however, it 
+shall be moved (and perhaps resized) as a unit, without examining its internal contents. To be useful for reflow, 
+it shall have a BBox attribute. It may also have Placement, Width, Height, and BaselineShift attributes (see 
+14.8.5.4, “Layout Attributes”). 
+RP (Ruby punctuation) Punctuation surrounding the  ruby annotation text. It is used 
+only when a ruby annotation cannot be pr operly formatted in a ruby style and 
+instead is formatted as a normal comment, or when it is formatted as a warichu. It 
+contains text (usually a single LE FT or RIGHT PARENTHESIS or similar 
+bracketing character).
+Warichu (Warichu) The wrapper around the entire warichu assembly. It may contain a three-
+e
+lement group consisting of WP, WT, and WP. Warichu elements (and their content 
+elements) may wrap across multiple lines, according to the warichu breaking rules 
+described in the Japanese Industrial Standard (JIS) X 4051-1995.
+WT (Warichu text) The smaller-size text of a wa richu comment that is formatted into 
+two lines and placed between surrounding WP elements. 
+WP (Warichu punctuation) The punctuatio n that surrounds the WT text. It contains text 
+(usually a single LEFT or RIGHT PARENTHESIS or similar bracketing character). 
+According to JIS X 4051-1995, the parentheses surrounding a warichu may be 
+converted to a SPACE (nominally 1/4 EM  in width) at the discretion of the 
+formatter.
+Table 340 –  Standard structure types for illustration elements  
+Structure Type Description
+Figure (Figure) An item of graphical content. It s placement may be specified with the 
+Placement layout attribute (see “General Layout Attributes” in 14.8.5.4, “Layout 
+Attributes”). 
+Formula (Formula) A mathematical formula. 
+This structure type is useful only for iden tifying an entire content element as a 
+formula. No standard structure types are defined for identifying individual 
+components within the formula. From a formatting standpoint, the formula shall be 
+treated similarly to a figure (structure type Figure). 
+Form (Form) A widget annotation representi ng an  interactive form field (see 12.7, 
+“Interactive Forms”). If the element contains a Role attribute, it may contain content 
+items that represent the value of the (non -interactive) form field. If the element 
+omits a Role attribute (see Table 348), it shall have only one child: an object 
+reference (see 14.7.4.3, “PDF Objects as Content Items”) identifying the widget 
+annotation. The annotations’ appearance stream (see 12.5.5, “Appearance 
+Streams”) shall describe the appearance of the form element. 
+Table 339 –  Standard structure types for Ruby and Warichu elements (PDF 1.5)  (continued)
+Structure Type Description
+
+--- page 600 ---
+© Adobe Systems Incorporated 2008 – All rights reserved 593
+PDF 32000-1:2008
+Often an illustration is logically part of, or at least attached to, a paragraph or other element of a document. Any 
+such containment or attachment shall be represented thro ugh the use of the Figure structure type. The Figure 
+element indicates the point of attachment, and its Placement attribute describes the nature of the attachment. 
+An illustration element without a Placement attribute shall be treated as an ILSE and laid out inline.
+For accessibility to users with disab ilities  and other text ex traction purposes, an illu stration element should 
+have an Alt entry or an ActualText entry (or both) in its structure element dictionary (see 14.9.3, “Alternate 
+Descriptions,” and 14.9.4, “Replacement Text”). Alt is a description of the illustration, whereas ActualText
+gives the exact text equivalent of a graphical illustration that has the appearance of text. 
+14.8.5 Standard Structure Attributes
+14.8.5.1 General
+In addition to the standard structure types, Tagged PDF d efines standard layout and styling attributes for 
+structure elements of those types. These attributes  enable predictable formatting to be applied during 
+operations such as reflow and export of PDF content to other document formats. 
+As discussed in 14.7.5, “Structure Attributes,” attributes shall be defined in a ttribute objects , which are 
+dictionaries or streams attached to a structure element in either of two ways: 
+•T h e  A e ntry in the structure element dictionary identifies an attribute object or an array of such objects. 
+•T h e  C entry in the structure element dictionary gives the name of an attribute class or an array of such 
+names. The class name is in turn looked up in the class map, a dictionary identified by the ClassMap entry 
+in the structure tree root, yielding an attribute object or array of objects corresponding to the class. 
+In addition to the standard structure attributes described in 14.8.5.2, “Standard Attribute Owners,” there are 
+several other optional entries— La ng, Alt, ActualText, and E —that are described in 14.9, “Accessibility 
+Support,” but are useful to other PDF cons um ers as well. They appear in the following places in a PDF file 
+(rather than in attribute dictionaries):
+• As entries in the structure element dictionary (see Table 323)
+• As entries in property lists attached to marked-content sequences with a Span tag (see 14.6, “Marked 
+Content”)
+The Example in 14.7.6, “Example of Logical Structure,” illustrates the use of standard structure attributes.
+14.8.5.2 Standard Attribute Owners
+Each attribute object has an owne r, specified by the object’s O entry, which determines the interpretation of the 
+attributes defined in the object’s dictionary. Multiple  owners may define like-named attributes with different 
+value types or interpretations. Tagged PDF defines a set of standard attribute owners, shown in Table 341.
+Table 341 –  Standard attribute owners  
+Owner Description
+Layout Attributes governing the layou t of content 
+List Attributes governing the numbering of lists 
+PrintField (PDF 1.7)  Attrib utes governing Form structure elements for 
+non-interactive form fields
+Table Attributes governing the organization  of cells in tables 
+
+--- page 601 ---
+PDF 32000-1:2008
+594 © Adobe Systems Incorporated 2008 – All rights reserved
+An attribute object owned by a specific export format, such as XML-1.00, shall be applied only when exporting 
+PDF content to that format. Such format-specific attrib utes shall override any corr esponding attributes owned 
+by Layout, List, PrintField, or Table. There may also be additional format-specific attributes; the set of 
+possible attributes is open-ended and is not explicitly specified or limited by Tagged PDF. 
+14.8.5.3 Attribute Values and Inheritance
+Some attributes are defined as inherit able. Inheritable attributes propagate do wn the structure tree; that is, an 
+attribute that is specified for an element shall apply to all the descendants of the element in the structure tree 
+unless a descendent element specifies an explicit value for the attribute.
+NOTE 1 The description of each of the standard attributes in this sub-claus e specifies whether their values are 
+inheritable.
+An inheritable attribute may be specified for an element for the purpose of propagating its value to child 
+elements, even if the attribute is not meaningful for the parent element. Non-inheritable attributes may be 
+specified only for elements on which they would be meaningful.
+The following list shows the priority for determining attribute values. A conforming reader determines an 
+attrib
+ute’s value to be the first item in the following list that applies:
+a) The value of the attribute specified in the element’s A e ntry, owned by one of the export formats (such as 
+XML, HTML-3.20, HTML-4.01, OEB-1.0, CSS-1.00, CSS-2.0, and RTF), if present, and if outputting to that 
+format
+b) The value of the attribute specified in the element’s A entry , owned by Layout, PrintField, Table or List, if 
+present
+c) The value of the attribute specified in a class map associated with the element’s C en try, if there is one
+d) The resolved value of the parent structur e ele ment, if the attribute is inheritable
+e) The default value for the attribute, if there is one
+NOTE 2 The attributes Lang, Alt, ActualText, and E do not appear in attribute dictionaries. The rules governing their 
+application are discussed in 14.9, “Accessibility Support.”
+XML-1.00 Additional attributes governing t ranslation to XML, version 
+1.00 
+HTML-3.20 Additional attributes governing translation to HTML, version 
+3.20
+ 
+HTML-4.01 Additional attributes governing translation to HTML, version 
+4.01
+ 
+OEB-1.00 Additional attributes governing tran slation to OEB, version 
+1.0 
+RTF-1.05 Additional attributes governing tran slation to Microsoft Rich 
+Text Format, version 1.05 
+CSS-1.00 Additional attributes governing translation to a format using 
+CSS, versi
+on 1.00 
+CSS-2.00 Additional attributes governing translation to a format using 
+CSS, versi
+on 2.00 
+Table 341 –  Standard attribute owners  (continued)
+Owner Description
+
+--- page 602 ---
+© Adobe Systems Incorporated 2008 – All rights reserved 595
+PDF 32000-1:2008
+There is no semantic distinction betw een attributes that are specified exp licitly and ones that are inherited. 
+Logically, the structure tree has attributes fully bound to each element, even though some may be inherited 
+from an ancestor element. This is consistent with the behaviour of properties (such as font characteristics) that 
+are not specified by structure attributes but shall be derived from the content. 
+14.8.5.4 Layout Attributes
+14.8.5.4.1 General
+Layout attributes spe cify parameters of the layout process used to produce the appearance described by a 
+document’s PDF content. Attributes in this category shall be defined in attribute objects whose O (owner) entry 
+has the value Layout (or is one of the format-specific owner names listed in Table 341).
+NOTE The intent is that these parameters can be used to reflow the content or export it to some other document 
+format with at least basic styling preserved.
+Table 342 summarizes the standard layout attributes and the  structure elements to which they apply. The 
+following sub-clauses describe the meanin g and usage of these attributes.
+As described in 14.8.5.3, “Attribute Values and Inheritance,” an inheritable attribute may be specified for any 
+element to propagate it to descendants, regardless of whether it is meaningful for that element.
+Table 342 –  Standard layout attributes  
+Structure Elements Attributes Inheritable
+Any structure element Placement
+WritingMode
+BackgroundColor
+BorderColor
+BorderStyle
+BorderThickness
+Color
+Padding
+No
+Yes
+No
+Yes
+No
+Yes
+Yes
+No
+Any BLSE
+ILSEs with Place ment other 
+than Inline
+SpaceBefore
+SpaceAfter
+StartIndent
+EndIndent
+No
+No
+Yes
+Yes
+BLSEs containing text TextIndent
+TextAlign
+Yes
+Yes
+Illustration elements (Figure, 
+Formula, Form
+)
+Table
+BBox
+Width
+Height
+No
+No
+No
+TH (Table header)
+TD (Table data)
+Width
+Height
+BlockAlign
+InlineAlign
+TBorderStyle
+TPadding
+No
+No
+Yes
+Yes
+Yes
+Yes
+
+--- page 603 ---
+PDF 32000-1:2008
+596 © Adobe Systems Incorporated 2008 – All rights reserved
+14.8.5.4.2 General Layout Attributes
+The layout attributes described in Table 343 may apply to structure elements of an y of the standard types at the 
+block level (BLSEs) or the inline lev el (ILSEs). 
+Any ILSE
+BLSEs containing ILSEs or 
+co
+ntaining direct or nested 
+content items
+LineHeight
+BaselineShift
+TextDecorationType
+TextDecorationColor
+TextDecorationThickness
+Yes
+No
+No
+Yes
+Yes
+Grouping elements Art, Sect, 
+a
+nd Div
+ColumnCount
+ColumnWidths
+ColumnGap
+No
+No
+No
+Vertical text GlyphOrientationVertical Yes
+Ruby text RubyAlign
+RubyPosition
+Yes
+Yes
+Table 342 –  Standard layout attributes  (continued)
+Structure Elements Attributes Inheritable
+
+--- page 604 ---
+© Adobe Systems Incorporated 2008 – All rights reserved 597
+PDF 32000-1:2008
+Table 343 –  Standard layout attributes common to all standard structure types  
+Key Type Value
+Placement name (Optional; not inheritable) Th e positioning of the element with respect 
+to the enclosing reference area and other content: 
+Block Stacked in the block-progression direction within an 
+encl
+osing reference area or parent BLSE. 
+Inline Packed in the inline-progression direction within an enclosing 
+BLSE. 
+Before Placed so that the before edge of the element’s allocation 
+rect
+angle (see “Content and Allocation Rectangles”  in 
+14.8.5.4, “Layout Attributes” ) coincides with that of the 
+nearest enclosing reference area. T he element may float, if 
+necessary, to achieve the specified placement. The element 
+shall be treated as a block occupying the full extent of the 
+enclosing reference area in the inline direction. Other content 
+shall be stacked so as to begin at the after edge of the 
+element’s allocation rectangle. 
+Start Placed so that the start edg e of the element’s allocation 
+rectangle (see “Content and Allocation Rectangles”  in 
+14.8.5.4, “Layout Attributes” ) coincides with that of the 
+nearest enclosing reference area. T he element may float, if 
+necessary, to achieve the specified placement. Other content 
+that would intrude into the element’s allocation rectangle shall 
+be laid out as a runaround. 
+End Placed so that the end edge of the element’s allocation 
+rect
+angle (see “Content and Allocation Rectangles”  in 
+14.8.5.4, “Layout Attributes” ) coincides with that of the 
+nearest enclosing reference area. T he element may float, if 
+necessary, to achieve the specified placement. Other content 
+that would intrude into the element’s allocation rectangle shall 
+be laid out as a runaround. 
+When applied to an ILSE, any value except Inline shall cause the 
+elemen
+t to be treated as a BLSE instead. Default value: Inline. 
+Elements with Pla cement values of Before, Start, or End shall be 
+removed from the normal stacking or packing process and allowed to 
+float to the specified edge of the en closing reference area or parent 
+BLSE. Multiple such floating elements may be positioned adjacent to 
+one another against the specified edge of the reference area or placed 
+serially against the edge, in t he order encountered. Complex cases 
+such as floating elements that interfere with each other or do not fit on 
+the same page may be handled differently by different conforming 
+readers. Tagged PDF merely identifies the elements as floating and 
+indicates their desired placement. 
+
+--- page 605 ---
+PDF 32000-1:2008
+598 © Adobe Systems Incorporated 2008 – All rights reserved
+WritingMode name (Optional; inheritable) T he directions of layout progression for packing 
+of ILSEs (inline progression) and stacking of BLSEs (block 
+progression): 
+LrTb Inline progression from left to right; block progression from top 
+to bottom. Th
+is is the typical writing mode for Western writing 
+systems. 
+RlTb Inline progression from right to left; block progression from top 
+to bo
+ttom. This is the typical writing mode for Arabic and 
+Hebrew writing systems. 
+TbRl Inline progression from top to bottom; block progression from 
+rig
+ht to left. This is the typical writing mode for Chinese and 
+Japanese writing systems. 
+The specified layout directions shall apply to the given structure 
+elemen
+t and all of its descendants to any level of nesting. Default 
+value: LrTb. 
+For elements that produce multiple co lumns, the writing mode defines 
+the direction of column progression within the reference area: the 
+inline direction determines the stacking direction for columns and the 
+default flow order of text from column to column. For tables, the writing 
+mode controls the layout of rows and columns: table rows (structure 
+type TR) shall be stacked in the block direction, cells within a row 
+(structure type TD) in the inline direction. 
+The inline-progression direction s pecifie d by the writing mode is 
+subject to local override within the text being laid out, as described in 
+Unicode Standard Annex #9, The Bidirectional Algorithm, available 
+from the Unicode Consortium (see the Bibliography). 
+BackgroundColor array (Optional; not inheritable; PDF 1.5) Th e colour to be used to fill the 
+background of a table cell or any element’s content rectangle (possibly 
+adjusted by the Padding attribute). The value shall be an array of 
+three numbers in the range 0.0 to 1.0, representing the red, green, and 
+blue values, respectively, of an RGB colour space. If this attribute is 
+not specified, the element shall be treated as if it were transparent.
+BorderColor array (Optional; inheritable; PDF 1.5) The colour of the border drawn on the 
+edges of a table cell or any element’s content rectangle (possibly 
+adjusted by the Padding attribute). The value of each edge shall be an 
+array of three numbers in the range 0.0 to 1.0, representing the red, 
+green, and blue values, respectively, of an RGB colour space. There 
+are two forms:
+A single array of three numbers repre senting the RGB values to apply 
+to all four edges.
+An array of four arrays, each spec ifyin g the RGB values for one edge 
+of the border, in the order of the bef ore, after, start, and end edges. A 
+value of null for any of the edges means that it shall not be drawn.
+If this attribute is not speci fied, the border colour for this element shall 
+be the current text fill colour in ef fect at the start of its associated 
+content.
+Table 343 –  Standard layout attributes common to all standard structure types  (continued)
+Key Type Value
+
+--- page 606 ---
+© Adobe Systems Incorporated 2008 – All rights reserved 599
+PDF 32000-1:2008
+BorderStyle array or 
+na
+me
+(Optional; not inhe rit able; PDF 1.5) The style of an element’s border. 
+Specifies the stroke pattern of each edge of a table cell or any 
+element’s content rectangle (possibly adjusted by the Padding
+attribute). There are two forms:
+• A name from the list below repr esen ting the border style to apply 
+to all four edges.
+• An array of four entries, each entry specifying  the style for one 
+edge of the border in the order of the before, after, start, and end 
+edges. A value of null for any of the edges means that it shall not 
+be drawn.
+None No border. Forces the co mputed value of BorderThickness
+to be 0.
+Hidden Same as None, except in terms  of border conflict resolution 
+for table elements.
+Dotted The border is a series of dots.
+Dashed The border is a series of short line segments.
+Solid The border is a single line segment.
+Double The border is two solid lines. The sum of the two lines and 
+the sp
+ace between them equals the value of 
+BorderThickness.
+Groove The border looks as though it  were carved into the canva s.
+Ridge The border looks as though it were  coming out of the canvas 
+(the opposite of Groove).
+Inset The border makes the entire box look as though it were 
+embed
+ded in the canvas.
+Outset The border makes the entire box look as though it were 
+coming
+ out of the canvas (the opposite of Inset).
+Default value: None
+All borders shall be drawn on top of the box’s background. The colour 
+of b
+orders drawn for values of Groo ve, Ridge, Inset, and Outset shall 
+depend on the structure element’s BorderColor attribute and the 
+colour of the background over which the border is being drawn.
+NOTE Conforming HTML applications may interpret Dotted, 
+Dash
+ed, Double, Groove, Ridge, Inset, and Outset to be 
+Solid.
+BorderThickness number or 
+array 
+(Optional; inheritable; PDF 1.5) Th e thickness of the border drawn on 
+the edges of a table cell or any element’s content rectangle (possibly 
+adjusted by the Padding attribute). The value of each edge shall be a 
+positive number in default user sp ace units representing the border’s 
+thickness (a value of 0 indicates that the border shall not be drawn). 
+There are two forms:
+A number representing the border thickne ss for all four edges.
+An array of four entries, each entry  specifying  the thickness for one 
+edge of the border, in the order of the before, after, start, and end 
+edges. A value of null for any of the edges means that it shall not be 
+drawn.
+Table 343 –  Standard layout attributes common to all standard structure types  (continued)
+Key Type Value

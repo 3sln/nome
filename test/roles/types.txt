@@ -1,0 +1,77 @@
+# What structure type each element gets, per Chrome, printed.
+# Written by kin/scripts/rolescorpus.py; see
+# test/roles/README.md.
+#
+# CHROME TAGS ITS PDFs BY DEFAULT, so this is read straight
+# out of the catalogue's /StructTreeRoot rather than taken
+# from a convention someone wrote down.
+#
+# THE WHOLE PATH IS RECORDED and not just the leaf, so an
+# element that contributes NO structure element of its own is
+# visible as a gap rather than inferred from one.
+#
+# /NonStruct is left off: it is what Chrome wraps a run of
+# text in, and it says nothing about the element above it.
+#
+# case <element> -> <type> ...
+
+case h1 -> Document H1
+case h2 -> Document H2
+case h3 -> Document H3
+case h4 -> Document H4
+case h5 -> Document H5
+case h6 -> Document H6
+case p -> Document P
+case div -> Document
+case span -> Document P
+case ul -> Document L LI Lbl
+case ol -> Document L LI Lbl
+case li -> Document L LI Lbl
+case dl -> Document
+case dt -> Document
+case dd -> Document
+case table -> Document
+case thead -> Document Table TR TH
+case tbody -> Document
+case tfoot -> Document Table TR TD
+case tr -> Document
+case th -> Document
+case td -> Document
+case caption -> Document Table Caption TR TD
+case blockquote -> Document BlockQuote
+case figure -> Document Figure
+case figcaption -> Document Figure Caption
+case img -> Document Figure
+case a -> Document P Link
+case strong -> Document P Strong
+case em -> Document P Em
+case b -> Document P
+case i -> Document P
+case code -> Document P Code
+case pre -> Document
+case sub -> Document P
+case sup -> Document P
+case article -> Document Art
+case section -> Document
+case nav -> Document
+case aside -> Document Aside
+case header -> Document
+case footer -> Document
+case main -> Document
+case q -> Document P
+case cite -> Document P
+case abbr -> Document P
+case del -> Document P
+case ins -> Document P
+case small -> Document P
+case mark -> Document P
+case label -> Document P
+case button -> Document Form
+case textarea -> Document Form
+case input -> Document Form
+case ruby -> Document P Ruby RT
+case rt -> Document P Ruby RT
+
+# Not here:
+#   hr: the file has no structure tree
+#   select: the file has no structure tree

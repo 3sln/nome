@@ -1,0 +1,315 @@
+;; P5.13: which structure type an element carries in a tagged PDF.
+;;
+;; ISO 32000-1 §14.8.4, extracted into `test/pdf/iso32000-extract.txt`,
+;; defines the STANDARD STRUCTURE TYPES -- `Document`, `P`, `H1`, `L`,
+;; `Table` and the rest -- and says what a conforming file may use:
+;;
+;;   To be considered a standard structure type, this value shall be
+;;   either: One of the standard structure type names ... An arbitrary
+;;   name that shall be mapped to one of the standard names by the
+;;   document's role map.
+;;
+;; THE VOCABULARY IS NORMATIVE AND THE MAPPING IS NOT. Nothing in ISO
+;; 32000-1 says what an `<article>` becomes, because ISO 32000-1 has never
+;; heard of HTML. So this module holds two different kinds of thing, and
+;; says which is which: an enumeration transcribed from §14.8.4, and a
+;; mapping that is nome's own decision, argued from what HTML says each
+;; element MEANS.
+;;
+;; AND CHROME'S ANSWER IS NOT EVIDENCE FOR THE MAPPING. Its structure tree
+;; is built from its ACCESSIBILITY tree, which applies heuristics no
+;; specification states: a two-by-two table with no `th` in it gets NO
+;; `Table` element at all, because Chrome has decided it is a layout table
+;; -- add one `th`, or `role=table`, and the whole tree appears. That is a
+;; judgement about what an author meant. D375 is the rule here: a corpus
+;; whose authority is another implementation cannot settle what that
+;; implementation is guessing at. `test/roles/types.txt` is kept as
+;; CORROBORATION where the two agree and as a record of divergence where
+;; they do not.
+(ns nome.roles
+  (:require [nome.lang :refer [I32]]
+            [nome.tags :refer [tag-article tag-aside tag-blockquote
+                               tag-body tag-caption tag-code tag-dd
+                                           tag-div tag-dl tag-dt tag-em
+                               tag-figcaption tag-figure tag-footer
+                               tag-form tag-h1 tag-h2 tag-h3 tag-h4
+                               tag-h5 tag-h6 tag-header tag-hr tag-html
+                               tag-img tag-input tag-li tag-main tag-nav
+                               tag-ol tag-p tag-pre tag-rb tag-rp
+                               tag-rt tag-ruby tag-section tag-select
+                               tag-span tag-strong tag-sub tag-sup
+                               tag-table tag-tbody tag-td tag-textarea
+                               tag-tfoot tag-th tag-thead tag-tr tag-ul]]
+            [kin.lang :refer [defn return let set while if comment do
+                              + - * < > <= >= == != quot rem]]))
+
+;; ------------------------------------- §14.8.4's standard structure types
+;;
+;; Transcribed, in the order the specification's own tables introduce them:
+;; grouping elements (Table 333), then the block-level ones, then the
+;; inline-level ones, then the illustrations. THE NUMBERS ARE NOME'S AND
+;; THE NAMES ARE THE FILE'S -- a writer turns each of these into the name
+;; beside it, and nothing outside this module should care what the integer
+;; is.
+(defn ^:pub ^I32 ro-none [] (return -1))
+(defn ^:pub ^I32 ro-document [] (return 0))
+(defn ^:pub ^I32 ro-part [] (return 1))
+(defn ^:pub ^I32 ro-art [] (return 2))
+(defn ^:pub ^I32 ro-sect [] (return 3))
+(defn ^:pub ^I32 ro-div [] (return 4))
+(defn ^:pub ^I32 ro-blockquote [] (return 5))
+(defn ^:pub ^I32 ro-caption [] (return 6))
+(defn ^:pub ^I32 ro-toc [] (return 7))
+(defn ^:pub ^I32 ro-toci [] (return 8))
+(defn ^:pub ^I32 ro-index [] (return 9))
+(defn ^:pub ^I32 ro-nonstruct [] (return 10))
+(defn ^:pub ^I32 ro-private [] (return 11))
+(defn ^:pub ^I32 ro-p [] (return 12))
+(defn ^:pub ^I32 ro-h [] (return 13))
+(defn ^:pub ^I32 ro-h1 [] (return 14))
+(defn ^:pub ^I32 ro-h2 [] (return 15))
+(defn ^:pub ^I32 ro-h3 [] (return 16))
+(defn ^:pub ^I32 ro-h4 [] (return 17))
+(defn ^:pub ^I32 ro-h5 [] (return 18))
+(defn ^:pub ^I32 ro-h6 [] (return 19))
+(defn ^:pub ^I32 ro-l [] (return 20))
+(defn ^:pub ^I32 ro-li [] (return 21))
+(defn ^:pub ^I32 ro-lbl [] (return 22))
+(defn ^:pub ^I32 ro-lbody [] (return 23))
+(defn ^:pub ^I32 ro-table [] (return 24))
+(defn ^:pub ^I32 ro-tr [] (return 25))
+(defn ^:pub ^I32 ro-th [] (return 26))
+(defn ^:pub ^I32 ro-td [] (return 27))
+(defn ^:pub ^I32 ro-thead [] (return 28))
+(defn ^:pub ^I32 ro-tbody [] (return 29))
+(defn ^:pub ^I32 ro-tfoot [] (return 30))
+(defn ^:pub ^I32 ro-span [] (return 31))
+(defn ^:pub ^I32 ro-quote [] (return 32))
+(defn ^:pub ^I32 ro-note [] (return 33))
+(defn ^:pub ^I32 ro-reference [] (return 34))
+(defn ^:pub ^I32 ro-bibentry [] (return 35))
+(defn ^:pub ^I32 ro-code [] (return 36))
+(defn ^:pub ^I32 ro-link [] (return 37))
+(defn ^:pub ^I32 ro-annot [] (return 38))
+(defn ^:pub ^I32 ro-ruby [] (return 39))
+(defn ^:pub ^I32 ro-rb [] (return 40))
+(defn ^:pub ^I32 ro-rt [] (return 41))
+(defn ^:pub ^I32 ro-rp [] (return 42))
+(defn ^:pub ^I32 ro-warichu [] (return 43))
+(defn ^:pub ^I32 ro-wt [] (return 44))
+(defn ^:pub ^I32 ro-wp [] (return 45))
+(defn ^:pub ^I32 ro-figure [] (return 46))
+(defn ^:pub ^I32 ro-formula [] (return 47))
+(defn ^:pub ^I32 ro-form [] (return 48))
+(defn ^:pub ^I32 ro-types [] (return 49))
+
+(defn ^:pub ^I32 ro-standard [^I32 kind]
+  (comment "Whether a type is one of §14.8.4's own, which is what decides")
+  (comment "whether a writer needs a `/RoleMap` entry for it. Everything")
+  (comment "this module answers is standard by construction; the question")
+  (comment "exists for a caller that has been handed a type from")
+  (comment "somewhere else.")
+  (comment "`kind` and not `type`, which Go has spoken for.")
+  (if (< kind 0)
+    (return 0))
+  (if (>= kind (ro-types))
+    (return 0))
+  (return 1))
+
+;; --------------------------------------------- and the mapping, which is
+;; --------------------------------------------- nome's own decision
+
+(defn ^:pub ^I32 ro-of [^I32 tag]
+  (comment "The structure type an element carries, or `ro-none` for one")
+  (comment "that produces no structure element of its own.")
+  (comment "")
+  (comment "ARGUED FROM WHAT HTML SAYS THE ELEMENT MEANS, because ISO")
+  (comment "32000-1 has never heard of HTML and cannot settle it. The")
+  (comment "headings are the easy half: `h1` through `h6` ARE `H1`")
+  (comment "through `H6`, which §14.8.4 describes as `headings with")
+  (comment "specific levels`.")
+  (comment "")
+  (comment "A TABLE IS A TABLE. HTML says `<table>` represents `data with")
+  (comment "more than one dimension`, so it becomes `Table` and its rows")
+  (comment "and cells become `TR`, `TH` and `TD` -- always, and with no")
+  (comment "heuristic about whether the author `really meant` a layout")
+  (comment "table. Chrome drops a two-by-two table that has no `th` in it")
+  (comment "and that is a guess about intent; an engine that guesses")
+  (comment "wrong drops a real table out of the structure tree entirely,")
+  (comment "and the reader who needed it has no way to know it was there.")
+  (comment "")
+  (comment "AND `thead`, `tbody` AND `tfoot` ARE REAL. §14.8.4 has")
+  (comment "`THead`, `TBody` and `TFoot` and describes them as the row")
+  (comment "groups of a table; Chrome emits none of them and hangs every")
+  (comment "`TR` directly off the `Table`. Keeping them costs one element")
+  (comment "each and is what the specification's own vocabulary is for.")
+  (if (== tag (tag-html))
+    (return (ro-document)))
+  (if (== tag (tag-body))
+    (return (ro-none)))
+  (if (== tag (tag-h1))
+    (return (ro-h1)))
+  (if (== tag (tag-h2))
+    (return (ro-h2)))
+  (if (== tag (tag-h3))
+    (return (ro-h3)))
+  (if (== tag (tag-h4))
+    (return (ro-h4)))
+  (if (== tag (tag-h5))
+    (return (ro-h5)))
+  (if (== tag (tag-h6))
+    (return (ro-h6)))
+  (if (== tag (tag-p))
+    (return (ro-p)))
+  (comment "`article` is §14.8.4's `Art`, which it calls `a relatively")
+  (comment "self-contained body of text constituting a single narrative`")
+  (comment "-- HTML's own words for `<article>` are `a complete, or")
+  (comment "self-contained, composition`.")
+  (if (== tag (tag-article))
+    (return (ro-art)))
+  (comment "`section` and `nav` and the rest are §14.8.4's `Sect`, `a")
+  (comment "container for grouping related content elements`. Chrome")
+  (comment "gives `section` nothing at all, which loses the grouping a")
+  (comment "reader would navigate by.")
+  (if (== tag (tag-section))
+    (return (ro-sect)))
+  (if (== tag (tag-nav))
+    (return (ro-sect)))
+  (if (== tag (tag-aside))
+    (return (ro-sect)))
+  (if (== tag (tag-header))
+    (return (ro-sect)))
+  (if (== tag (tag-footer))
+    (return (ro-sect)))
+  (if (== tag (tag-main))
+    (return (ro-sect)))
+  (if (== tag (tag-form))
+    (return (ro-sect)))
+  (comment "A `div` is `Div`, which §14.8.4 calls `a generic block-level")
+  (comment "element or group of elements` -- the same thing HTML says.")
+  (if (== tag (tag-div))
+    (return (ro-div)))
+  (if (== tag (tag-blockquote))
+    (return (ro-blockquote)))
+  (comment "A LIST IS A LIST WHICHEVER MARKER IT HAS. §14.8.4's `L` says")
+  (comment "nothing about ordering, so `ol` and `ul` are the same type")
+  (comment "and the numbering is a layout attribute rather than a")
+  (comment "structure one. `dl` is a list too: its items are pairs, which")
+  (comment "is what `Lbl` and `LBody` are FOR.")
+  (if (== tag (tag-ul))
+    (return (ro-l)))
+  (if (== tag (tag-ol))
+    (return (ro-l)))
+  (if (== tag (tag-dl))
+    (return (ro-l)))
+  (if (== tag (tag-li))
+    (return (ro-li)))
+  (if (== tag (tag-dt))
+    (return (ro-lbl)))
+  (if (== tag (tag-dd))
+    (return (ro-lbody)))
+  (if (== tag (tag-table))
+    (return (ro-table)))
+  (if (== tag (tag-thead))
+    (return (ro-thead)))
+  (if (== tag (tag-tbody))
+    (return (ro-tbody)))
+  (if (== tag (tag-tfoot))
+    (return (ro-tfoot)))
+  (if (== tag (tag-tr))
+    (return (ro-tr)))
+  (if (== tag (tag-th))
+    (return (ro-th)))
+  (if (== tag (tag-td))
+    (return (ro-td)))
+  (if (== tag (tag-caption))
+    (return (ro-caption)))
+  (if (== tag (tag-figure))
+    (return (ro-figure)))
+  (if (== tag (tag-figcaption))
+    (return (ro-caption)))
+  (comment "AN IMAGE IS A `Figure` AND ITS ALT TEXT IS NOT THIS MODULE'S")
+  (comment "BUSINESS, but §14.8.4 is clear that the type is the same")
+  (comment "whether or not one was given: `an item of graphical content`.")
+  (if (== tag (tag-img))
+    (return (ro-figure)))
+  (if (== tag (tag-code))
+    (return (ro-code)))
+  (if (== tag (tag-pre))
+    (return (ro-code)))
+  (comment "`Ruby` and its parts are the one place HTML and §14.8.4 use")
+  (comment "the SAME NAMES, because both took them from the same")
+  (comment "typography.")
+  (if (== tag (tag-ruby))
+    (return (ro-ruby)))
+  (if (== tag (tag-rb))
+    (return (ro-rb)))
+  (if (== tag (tag-rt))
+    (return (ro-rt)))
+  (if (== tag (tag-rp))
+    (return (ro-rp)))
+  (comment "A FORM CONTROL IS `Form`, which §14.8.4 pairs with a widget")
+  (comment "annotation -- the control itself, not the thing around it.")
+  (if (== tag (tag-input))
+    (return (ro-form)))
+  (if (== tag (tag-select))
+    (return (ro-form)))
+  (if (== tag (tag-textarea))
+    (return (ro-form)))
+  (comment "AND EVERYTHING ELSE IS `Span` OR NOTHING. §14.8.4's `Span` is")
+  (comment "`a generic inline portion of text having no particular")
+  (comment "inherent characteristics`, which is what `<span>`, `<em>` and")
+  (comment "`<strong>` are once their styling is resolved -- PDF 2.0 has")
+  (comment "`Em` and `Strong` and ISO 32000-1 does not, and inventing")
+  (comment "them here would need a `/RoleMap` entry for a distinction a")
+  (comment "reader of this file cannot act on.")
+  (if (== tag (tag-span))
+    (return (ro-span)))
+  (if (== tag (tag-em))
+    (return (ro-span)))
+  (if (== tag (tag-strong))
+    (return (ro-span)))
+  (if (== tag (tag-sub))
+    (return (ro-span)))
+  (if (== tag (tag-sup))
+    (return (ro-span)))
+  (comment "AND SOME ELEMENTS CANNOT BE ASKED ABOUT AT ALL. This keys on")
+  (comment "`nome.tags`, which interns the names TREE CONSTRUCTION needs")
+  (comment "-- the ones the parser's own lists mention -- and `<q>`,")
+  (comment "`<dfn>`, `<cite>` and `<abbr>` are not among them, because")
+  (comment "the parser treats them like any other element. They arrive")
+  (comment "here as -1, the custom-element id, and are indistinguishable")
+  (comment "from `<my-widget>`. So §14.8.4's `Quote` has no element to")
+  (comment "map from yet, and `ro-quote` is in the enumeration and")
+  (comment "unreachable from `ro-of`. Widening the intern table is a")
+  (comment "change to `nome.tags`, whose meaning is `what the parser")
+  (comment "cares about`, and is recorded in the roadmap rather than")
+  (comment "done quietly here.")
+  (comment "")
+  (comment "AND A RULE IS AN ARTIFACT AND NOT A STRUCTURE ELEMENT: an")
+  (comment "`<hr>` is presentational, carries no content a reader would")
+  (comment "read out, and §14.8.2 puts exactly that kind of mark outside")
+  (comment "the structure tree. Chrome agrees -- a page holding only an")
+  (comment "`<hr>` comes back with no structure tree at all.")
+  (if (== tag (tag-hr))
+    (return (ro-none)))
+  (return (ro-none)))
+
+(defn ^:pub ^I32 probe []
+  (comment "Through the identity gate: every tag id the parser can")
+  (comment "produce, including the ones with no structure type and the")
+  (comment "custom-element id, so the whole table is walked rather than")
+  (comment "the part with answers in it.")
+  (let [^:mut ^I32 acc 2237
+        ^:mut ^I32 tag -3]
+    (while (<= tag 200)
+      (do (set acc (+ (* acc 31) (+ (ro-of tag) 2)))
+          (set acc (+ (* acc 31) (+ (ro-standard (ro-of tag)) 1)))
+          (set tag (+ tag 1))))
+    (let [^:mut ^I32 kind -2]
+      (while (<= kind 52)
+        (do (set acc (+ (* acc 31) (+ (ro-standard kind) 1)))
+            (set kind (+ kind 1)))))
+    (set acc (+ (* acc 31) (+ (ro-types) 1)))
+    (set acc (+ (* acc 31) (+ (ro-none) 2)))
+    (return acc)))

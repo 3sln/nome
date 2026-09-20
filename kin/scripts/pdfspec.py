@@ -26,7 +26,8 @@ RANGES = [(17, 33, "7.2 Lexical conventions and 7.3 Objects"),
                      "descriptors, 9.9 Embedded font programs, 9.10 "
                      "Extraction of text content"),
           (372, 378, "12.3.2 Destinations and 12.3.3 Document outline"),
-          (385, 392, "12.5 Annotations")]
+          (385, 392, "12.5 Annotations"),
+          (589, 606, "14.8.4 Standard structure types")]
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, "..", "..", "test", "pdf", "iso32000-extract.txt")
 
