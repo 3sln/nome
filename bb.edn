@@ -179,6 +179,9 @@
   png {:doc "The pixel buffer as a file, PNG 3rd edition"
        :task (apply shell "kin/scripts/png" (concat *command-line-args* ["" ""]))}
 
+  fontsubset {:doc "The font with only the glyphs the document used"
+              :task (apply shell "kin/scripts/fontsubset" (concat *command-line-args* ["" ""]))}
+
   automin {:doc "A flex item's automatic minimum size, 4.5"
            :task (apply shell "kin/scripts/automin" (concat *command-line-args* ["" ""]))}
 

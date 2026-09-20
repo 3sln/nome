@@ -1,0 +1,40 @@
+# Which glyphs a subset still draws, answered by
+# hb-subset --retain-gids --no-layout-closure
+# --notdef-outline.  Written by
+# kin/scripts/fontsubsetclosure.py.
+#
+# closure <font> <asked,...> <drawn,...>
+closure test/outline/Composites.ttf 121 2,117,118,119,120,121
+closure test/outline/Composites.ttf 116,97 2,70,96,97,113,114,115,116
+closure test/outline/Composites.ttf 97 70,96,97
+closure test/outline/Composites.ttf 110 110,113
+closure test/outline/Composites.ttf 114 2,113,114
+closure test/outline/Composites.ttf 3,4,5 3,4,5
+closure test/outline/Composites.ttf 121,120,119 2,117,118,119,120,121
+closure test/outline/Composites.ttf 2 2
+closure test/outline/Composites.ttf 1 -
+closure test/outline/Composites.ttf 0 -
+closure test/outline/Composites.ttf 130 2,113,130
+closure test/outline/Composites.ttf 70,96 70,96
+closure test/outline/Composites.ttf 1,8,15,22,29,36,43,50,57,64,71,78,85,92,99,106,113,120,127 2,8,15,22,29,36,43,50,57,64,71,78,85,92,99,106,113,117,118,119,120,121,122,123,124,125,126,127
+closure test/fonts/SubsetLatin.ttf 97 70,96,97
+closure test/fonts/SubsetLatin.ttf 102 98,102
+closure test/fonts/SubsetLatin.ttf 109 99,109
+closure test/fonts/SubsetLatin.ttf 110 110,113
+closure test/fonts/SubsetLatin.ttf 36,37,38 36,37,38
+closure test/fonts/SubsetLatin.ttf 113 113
+closure test/fonts/SubsetLatin.ttf 1,12,23,34,45,56,67,78,89,100,111 12,23,34,45,56,67,78,89,100,111
+closure test/fonts/LiberationSansBold.ttf 36 0,36
+closure test/fonts/LiberationSansBold.ttf 68,69,70 0,68,69,70
+closure test/fonts/LiberationSansBold.ttf 1,38,75,112,149,186,223,260,297,334,371 0,38,50,74,75,112,149,186,223,260,297,334,371,648,2307
+closure test/fontsubset/Scaled.ttf 102 98,102
+closure test/fontsubset/Scaled.ttf 109 99,109
+closure test/fontsubset/Scaled.ttf 116 2,113,114,115,116
+closure test/fontsubset/Scaled.ttf 97 70,96,97
+closure test/fontsubset/Scaled.ttf 114 2,113,114
+closure test/fontsubset/Scaled.ttf 115 2,113,114,115
+closure test/fontsubset/Scaled.ttf 97,102,109,114,115,116 2,70,96,97,98,99,102,109,113,114,115,116
+closure test/fontsubset/Scaled.ttf 121 2,117,118,119,120,121
+closure test/fontsubset/Unhinted.ttf 36 36
+closure test/fontsubset/Unhinted.ttf 97 70,96,97
+closure test/fontsubset/Unhinted.ttf 1,14,27,40,53,66,79,92,105 14,27,40,53,66,79,92,105

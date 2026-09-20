@@ -1,0 +1,599 @@
+;; P5.5: the font, with only the glyphs the document used.
+;;
+;; A page that sets six words in Liberation Sans does not need Liberation
+;; Sans. It needs six words' worth of outlines, and the difference is most
+;; of a megabyte per face per document -- which is why ISO 32000-1 §9.9.1
+;; describes an embedded font program as a SUBSET and says which tables one
+;; has to keep.
+;;
+;; GLYPH IDS ARE NOT RENUMBERED. A subsetter may compact them, and most do;
+;; this does not, because a PDF `CIDFontType2` with `/CIDToGIDMap /Identity`
+;; addresses glyphs by their number in the font program, and the numbers the
+;; rest of nome has been carrying since `cmap` are the original font's. A
+;; renumbering would be a second mapping to hold, to serialize into the IR,
+;; and to be wrong about; what it buys is a smaller `loca`, which is two
+;; bytes a glyph.
+;;
+;; So a dropped glyph is not removed -- it is EMPTIED. Its `loca` entry
+;; equals its successor's, which §`loca` already gives a meaning to: `a glyph
+;; with no outline, such as the space character, has a length of zero`.
+;;
+;; A COMPOSITE DRAGS ITS COMPONENTS IN WITH IT, transitively, and that is the
+;; only thing here that is an algorithm rather than a copy. `agrave` is `a`
+;; and `grave`; keeping `agrave` and not the two would embed a glyph that
+;; refers to an empty one and draws nothing. The walk is a fixpoint rather
+;; than a recursion because a font may name any glyph as a component,
+;; including one that names it back, and a loop that adds to a set it is
+;; scanning terminates when nothing was added.
+;;
+;; WHAT IS KEPT, and it is not this module's taste: ISO 32000-1 §9.9.1's
+;; Table 126 lists what an embedded TrueType subset shall contain -- `glyf`,
+;; `head`, `hhea`, `hmtx`, `loca`, `maxp`, and `cvt `, `fpgm` and `prep`
+;; when the font has them. Nine tables. `cmap` is on that list only `if the
+;; font is not symbolic` and used as a SIMPLE font; a CIDFontType2 addresses
+;; glyphs directly and does not need one, so it is dropped with `name`,
+;; `post`, `OS/2` and the layout tables.
+;;
+;; AND THE THREE THINGS THAT ARE REWRITTEN: `loca`, because the offsets
+;; moved; `glyf`, because it is what moved; and two fields of `head` --
+;; `indexToLocFormat`, because this always writes the long form, and
+;; `checkSumAdjustment`, which is a checksum of the whole file and cannot be
+;; known until the file exists. Everything else is copied byte for byte,
+;; which is not laziness: a table this does not understand is a table it
+;; cannot damage.
+(ns nome.fontsubset
+  (:require [nome.lang :refer [I32 I64 Blob Cells i64 i32]]
+            [nome.port :refer [blob-len blob-u8 blob-u16 cells-len cells-at
+                               cells-push cells-drop cells-set]]
+            [nome.cmap :refer [table-offset]]
+            [nome.metrics :refer [glyph-count]]
+            [nome.outline :refer [og-glyph-start og-glyph-end og-empty
+                                  og-contour-count]]
+            [kin.lang :refer [defn return let set while if comment do and
+                              + - * < > <= >= == != quot rem bit-and]]))
+
+(defn ^:pub ^I32 sb-ok [] (return 0))
+(defn ^:pub ^I32 sb-not-truetype []
+  (comment "No `glyf`, no `loca`, or a header too short to read: there is")
+  (comment "no subset of a font this cannot take apart, and half a file")
+  (comment "would be worse than none.")
+  (return 1))
+
+(defn ^:pub ^I32 sb-tag-cvt [] (return 1668707360))
+(defn ^:pub ^I32 sb-tag-fpgm [] (return 1718642541))
+(defn ^:pub ^I32 sb-tag-glyf [] (return 1735162214))
+(defn ^:pub ^I32 sb-tag-head [] (return 1751474532))
+(defn ^:pub ^I32 sb-tag-hhea [] (return 1751672161))
+(defn ^:pub ^I32 sb-tag-hmtx [] (return 1752003704))
+(defn ^:pub ^I32 sb-tag-loca [] (return 1819239265))
+(defn ^:pub ^I32 sb-tag-maxp [] (return 1835104368))
+(defn ^:pub ^I32 sb-tag-prep [] (return 1886545264))
+
+(defn ^:pub ^I32 sb-tables [] (return 9))
+
+(defn ^:pub ^I32 sb-tag-at [^I32 i]
+  (comment "The nine tables, IN TAG ORDER, because the directory has to be")
+  (comment "sorted: `the table records shall be sorted in ascending order")
+  (comment "by tag`. They are all lowercase ASCII, so ascending by tag is")
+  (comment "alphabetical and the list below can be read as one.")
+  (if (== i 0)
+    (return (sb-tag-cvt)))
+  (if (== i 1)
+    (return (sb-tag-fpgm)))
+  (if (== i 2)
+    (return (sb-tag-glyf)))
+  (if (== i 3)
+    (return (sb-tag-head)))
+  (if (== i 4)
+    (return (sb-tag-hhea)))
+  (if (== i 5)
+    (return (sb-tag-hmtx)))
+  (if (== i 6)
+    (return (sb-tag-loca)))
+  (if (== i 7)
+    (return (sb-tag-maxp)))
+  (return (sb-tag-prep)))
+
+;; ------------------------------------------------ reading the source font
+
+(defn ^I32 sb-u32 [^Blob b ^I32 i]
+  (return (+ (* (blob-u16 b i) 65536) (blob-u16 b (+ i 2)))))
+
+(defn ^:pub ^I32 sb-table-len [^Blob b ^I32 tag]
+  (comment "A table's length from the directory, or -1 when the table is")
+  (comment "absent or does not fit inside the file. `table-offset` answers")
+  (comment "where a table CLAIMS to be; this is the claim measured.")
+  (if (< (blob-len b) 12)
+    (return -1))
+  (let [^I32 n (blob-u16 b 4)
+        ^:mut ^I32 i 0]
+    (if (> (+ 12 (* n 16)) (blob-len b))
+      (return -1))
+    (while (< i n)
+      (do (let [^I32 rec (+ 12 (* i 16))]
+            (if (== (sb-u32 b rec) tag)
+              (do (comment "`span` and not `len`, which is Go's own and")
+                  (comment "cannot be shadowed.")
+                  (let [^I32 off (sb-u32 b (+ rec 8))
+                        ^I32 span (sb-u32 b (+ rec 12))]
+                    (if (< off 0)
+                      (return -1))
+                    (if (< span 0)
+                      (return -1))
+                    (if (> (+ off span) (blob-len b))
+                      (return -1))
+                    (return span)))))
+          (set i (+ i 1))))
+    (return -1)))
+
+(defn ^:pub ^I32 sb-has [^Blob b ^I32 tag]
+  (comment "THE LENGTH IS ASKED FOR FIRST, and the order is not a style.")
+  (comment "`table-offset` is the fast path under `cmap` and validates")
+  (comment "nothing: it reads the record count at offset 4 and walks that")
+  (comment "many records, off the end of anything shorter. Asking")
+  (comment "`sb-table-len` first -- which measures the directory before")
+  (comment "it reads one -- is what makes a ten-byte file an answer")
+  (comment "instead of a crash.")
+  (if (< (sb-table-len b tag) 0)
+    (return 0))
+  (if (< (table-offset b tag) 0)
+    (return 0))
+  (return 1))
+
+(defn ^:pub ^I32 sb-ready [^Blob b]
+  (comment "The six tables §9.9.1 requires unconditionally, each present")
+  (comment "and each long enough for the fields this reads out of it.")
+  (if (== (sb-has b (sb-tag-glyf)) 0)
+    (return 0))
+  (if (== (sb-has b (sb-tag-loca)) 0)
+    (return 0))
+  (if (== (sb-has b (sb-tag-hhea)) 0)
+    (return 0))
+  (if (== (sb-has b (sb-tag-hmtx)) 0)
+    (return 0))
+  (if (< (sb-table-len b (sb-tag-head)) 54)
+    (return 0))
+  (if (< (sb-table-len b (sb-tag-maxp)) 6)
+    (return 0))
+  (return 1))
+
+(defn ^:pub ^I32 sb-glyph-len [^Blob b ^I32 g]
+  (comment "How many bytes glyph g's description occupies, which is the")
+  (comment "only thing a copy needs to know about it.")
+  (comment "")
+  (comment "AND A GLYPH THAT ENDS PAST `glyf` IS NOT A GLYPH. `loca` is")
+  (comment "an index into a table and nothing checks it against that")
+  (comment "table's length -- a font whose index is wrong, by damage or")
+  (comment "by design, would otherwise have bytes copied into the subset")
+  (comment "from whatever follows `glyf` in the file, or from past the")
+  (comment "end of the file altogether. A glyph nobody can read is")
+  (comment "dropped, which is what `loca` already says about a glyph")
+  (comment "whose range is empty.")
+  (if (== (og-empty b g) 1)
+    (return 0))
+  (let [^I32 from (og-glyph-start b g)
+        ^I32 to (og-glyph-end b g)
+        ^I32 span (sb-table-len b (sb-tag-glyf))]
+    (if (< from 0)
+      (return 0))
+    (if (< to from)
+      (return 0))
+    (if (> to span)
+      (return 0))
+    (return (- to from))))
+
+;; --------------------------------------------------------- the glyph set
+
+(defn ^:pub ^I32 sb-keep-none [^Blob b ^:mut ^Cells keep]
+  (comment "One flag per glyph, all clear. The arena is the SET, and it is")
+  (comment "as long as the font has glyphs rather than as long as the")
+  (comment "document used -- a flag for a glyph that is not there would be")
+  (comment "a request nothing could answer.")
+  (comment "")
+  (comment "AND A FONT THIS CANNOT SUBSET GETS AN EMPTY SET rather than a")
+  (comment "guess: `glyph-count` reads `maxp` through `table-offset`,")
+  (comment "which validates nothing -- it reads the record count at")
+  (comment "offset 4 and walks that many records, off the end of anything")
+  (comment "shorter -- so something that is not a font at all has to be")
+  (comment "turned away before it is measured.")
+  (cells-drop keep 0)
+  (if (== (sb-ready b) 0)
+    (return 0))
+  (let [^I32 n (glyph-count b)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (cells-push keep 0)
+          (set i (+ i 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 sb-kept [^Cells keep ^I32 g]
+  (if (< g 0)
+    (return 0))
+  (if (>= g (cells-len keep))
+    (return 0))
+  (if (== (cells-at keep g) 0)
+    (return 0))
+  (return 1))
+
+(defn ^:pub ^I32 sb-ask [^:mut ^Cells keep ^I32 g]
+  (comment "Keep this glyph. Out of range is IGNORED rather than refused:")
+  (comment "a caller asking for a glyph the font does not have is a")
+  (comment "caller whose font changed, and there is nothing to embed for")
+  (comment "it either way.")
+  (if (< g 0)
+    (return 0))
+  (if (>= g (cells-len keep))
+    (return 0))
+  (cells-set keep g 1)
+  (return 0))
+
+(defn ^:pub ^I32 sb-count [^Cells keep]
+  (comment "How many glyphs the set holds, which is what a fixpoint")
+  (comment "compares from one pass to the next.")
+  (let [^I32 n (cells-len keep)
+        ^:mut ^I32 c 0
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (if (!= (cells-at keep i) 0)
+            (set c (+ c 1)))
+          (set i (+ i 1))))
+    (return c)))
+
+(defn ^I32 sb-arg-words [] (return 1))
+(defn ^I32 sb-scale [] (return 8))
+(defn ^I32 sb-more [] (return 32))
+(defn ^I32 sb-xy-scale [] (return 64))
+(defn ^I32 sb-two-by-two [] (return 128))
+
+(defn ^I32 sb-components [^Blob b ^I32 g ^:mut ^Cells keep]
+  (comment "Mark every glyph that g names as a component, one level deep.")
+  (comment "")
+  (comment "THE TRANSFORM IS SKIPPED, NOT READ, and the three flags that")
+  (comment "say how long it is are MUTUALLY EXCLUSIVE: a scale is two")
+  (comment "bytes, an x-and-y scale is four, a two-by-two is eight. This")
+  (comment "is the one place the subsetter has to understand a composite")
+  (comment "more deeply than `nome.outline` does -- that reader refuses a")
+  (comment "scaled component because it cannot DRAW one, and a subsetter")
+  (comment "that refused it would leave a hole in a font it is only")
+  (comment "copying.")
+  (if (>= (og-contour-count b g) 0)
+    (return (sb-ok)))
+  (let [^I32 glyf (table-offset b (sb-tag-glyf))
+        ^I32 from (og-glyph-start b g)
+        ^I32 to (og-glyph-end b g)]
+    (if (< glyf 0)
+      (return (sb-ok)))
+    (if (< from 0)
+      (return (sb-ok)))
+    (let [^I32 stop (+ glyf to)
+          ^:mut ^I32 p (+ (+ glyf from) 10)
+          ^:mut ^I32 going 1]
+      (while (== going 1)
+        (do (if (> (+ p 4) stop)
+              (return (sb-ok)))
+            (let [^I32 fl (blob-u16 b p)
+                  ^I32 which (blob-u16 b (+ p 2))]
+              (sb-ask keep which)
+              (set p (+ p 4))
+              (if (!= (bit-and fl (sb-arg-words)) 0)
+                (set p (+ p 4))
+                (set p (+ p 2)))
+              (if (!= (bit-and fl (sb-scale)) 0)
+                (set p (+ p 2))
+                (if (!= (bit-and fl (sb-xy-scale)) 0)
+                  (set p (+ p 4))
+                  (if (!= (bit-and fl (sb-two-by-two)) 0)
+                    (set p (+ p 8)))))
+              (if (== (bit-and fl (sb-more)) 0)
+                (set going 0)))))))
+  (return (sb-ok)))
+
+(defn ^:pub ^I32 sb-close [^:mut ^Cells keep ^Blob b]
+  (comment "Every component of every kept composite, and every component")
+  (comment "of those, until a pass adds nothing. A pass can only ever ADD,")
+  (comment "and there are as many glyphs as there are, so the number of")
+  (comment "passes is bounded by the font -- but the bound below is the")
+  (comment "TERMINATION and not the answer: the fixpoint is what makes it")
+  (comment "right, and a font whose components form a cycle reaches it on")
+  (comment "the pass after the last new glyph like any other.")
+  (comment "")
+  (comment "AND GLYPH 0 IS ALWAYS KEPT. `.notdef` is glyph zero and every")
+  (comment "font has one; a subset without it is a font whose missing")
+  (comment "character has gone missing.")
+  (sb-ask keep 0)
+  (let [^I32 n (cells-len keep)
+        ^:mut ^I32 pass 0
+        ^:mut ^I32 going 1]
+    (while (and (== going 1) (<= pass n))
+      (do (let [^I32 before (sb-count keep)
+                ^:mut ^I32 g 0]
+            (while (< g n)
+              (do (if (== (sb-kept keep g) 1)
+                    (sb-components b g keep))
+                  (set g (+ g 1))))
+            (if (== (sb-count keep) before)
+              (set going 0)))
+          (set pass (+ pass 1)))))
+  (return 0))
+
+;; ----------------------------------------------------------- writing bytes
+
+(defn ^:pub ^I64 sb-wrap [] (return (* (i64 65536) (i64 65536))))
+
+(defn ^I64 sb-mod32 [^I64 v]
+  (comment "A font's checksums are 32-bit unsigned and every language here")
+  (comment "signs its integers, so the arithmetic is done in 64 bits and")
+  (comment "brought back to range in one place.")
+  (return (rem (+ (rem v (sb-wrap)) (sb-wrap)) (sb-wrap))))
+
+(defn ^I32 sb-put8 [^:mut ^Cells out ^I32 v]
+  (cells-push out (bit-and v 255))
+  (return 0))
+
+(defn ^I32 sb-put16 [^:mut ^Cells out ^I32 v]
+  (sb-put8 out (quot (bit-and v 65535) 256))
+  (sb-put8 out v)
+  (return 0))
+
+(defn ^I32 sb-put32 [^:mut ^Cells out ^I64 v]
+  (let [^I64 w (sb-mod32 v)]
+    (sb-put8 out (i32 (rem (quot w (i64 16777216)) (i64 256))))
+    (sb-put8 out (i32 (rem (quot w (i64 65536)) (i64 256))))
+    (sb-put8 out (i32 (rem (quot w (i64 256)) (i64 256))))
+    (sb-put8 out (i32 (rem w (i64 256)))))
+  (return 0))
+
+(defn ^I32 sb-set32 [^:mut ^Cells out ^I32 at ^I64 v]
+  (comment "The same four bytes, written where they already are: a")
+  (comment "directory entry is filled in after the table it describes has")
+  (comment "been written, because its offset is not known before.")
+  (let [^I64 w (sb-mod32 v)]
+    (cells-set out at (i32 (rem (quot w (i64 16777216)) (i64 256))))
+    (cells-set out (+ at 1) (i32 (rem (quot w (i64 65536)) (i64 256))))
+    (cells-set out (+ at 2) (i32 (rem (quot w (i64 256)) (i64 256))))
+    (cells-set out (+ at 3) (i32 (rem w (i64 256)))))
+  (return 0))
+
+(defn ^I32 sb-pad [^:mut ^Cells out]
+  (while (!= (rem (cells-len out) 4) 0)
+    (cells-push out 0))
+  (return 0))
+
+(defn ^I32 sb-place [^I32 i]
+  (comment "What a byte is worth inside its four-byte word, which is a")
+  (comment "shift written as a multiplication -- there is no shift here,")
+  (comment "and a shift on a signed integer is not one operation in four")
+  (comment "languages anyway.")
+  (if (== i 0)
+    (return 16777216))
+  (if (== i 1)
+    (return 65536))
+  (if (== i 2)
+    (return 256))
+  (return 1))
+
+(defn ^:pub ^I64 sb-sum [^Cells c ^I32 at ^I32 n]
+  (comment "A table checksum: `the checksum is the unsigned sum of the")
+  (comment "longs in a table`, over the table padded to a four-byte")
+  (comment "boundary with zeros.")
+  (comment "")
+  (comment "AND THE PADDING IS NOT SUMMED, because summing it cannot")
+  (comment "change the answer: a byte is added multiplied by its place in")
+  (comment "its word, and the bytes the specification pads with are zero.")
+  (comment "A rounding of `n` up to a multiple of four used to sit here")
+  (comment "and two mutations proved it could say anything -- which is")
+  (comment "what an unkillable line is, and the answer is to delete it")
+  (comment "rather than to find a test that cannot exist.")
+  (let [^:mut ^I64 acc (i64 0)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (if (< (+ at i) (cells-len c))
+            (set acc (+ acc (* (i64 (cells-at c (+ at i)))
+                               (i64 (sb-place (rem i 4)))))))
+          (set i (+ i 1))))
+    (return (sb-mod32 acc))))
+
+;; ------------------------------------------------------------ the subset
+
+(defn ^I32 sb-copy [^Blob b ^I32 at ^I32 n ^:mut ^Cells out]
+  (let [^:mut ^I32 i 0]
+    (while (< i n)
+      (do (let [^I32 v (blob-u8 b (+ at i))]
+            (sb-put8 out v))
+          (set i (+ i 1)))))
+  (return 0))
+
+(defn ^I32 sb-write-glyf [^Blob b ^Cells keep ^:mut ^Cells out]
+  (comment "The kept glyphs' descriptions, in glyph order and end to end.")
+  (comment "A dropped glyph contributes NOTHING -- not a zero, not a")
+  (comment "placeholder -- and what says it is missing is `loca`.")
+  (comment "")
+  (comment "EXCEPT THAT AN EMPTY `glyf` IS ONE BYTE AND NOT NO BYTES.")
+  (comment "Every glyph a document kept can be an empty one -- a page of")
+  (comment "spaces, a subset asked for `.notdef` alone -- and the table")
+  (comment "that results has nothing in it. HarfBuzz refuses such a font")
+  (comment "outright (`Operation failed`), and one byte is enough to make")
+  (comment "it open: a zero-length table is a thing readers disagree")
+  (comment "about, and this is the smallest thing that is not nothing.")
+  (comment "`loca` still ends at zero, because the byte belongs to no")
+  (comment "glyph -- which is the same thing hb-subset writes.")
+  (let [^I32 glyf (table-offset b (sb-tag-glyf))
+        ^I32 was (cells-len out)
+        ^I32 n (cells-len keep)
+        ^:mut ^I32 g 0]
+    (while (< g n)
+      (do (if (== (sb-kept keep g) 1)
+            (sb-copy b (+ glyf (og-glyph-start b g)) (sb-glyph-len b g) out))
+          (set g (+ g 1))))
+    (if (== (cells-len out) was)
+      (cells-push out 0)))
+  (return 0))
+
+(defn ^I32 sb-write-loca [^Cells lo ^:mut ^Cells out]
+  (comment "`loca` in the LONG form always, which is a written decision")
+  (comment "(SPEC §13.3). The short form stores an offset divided by two")
+  (comment "and so cannot reach past 128K of outlines, which means a")
+  (comment "subsetter that chose it would have to know in advance whether")
+  (comment "what it is about to write fits -- and would write a different")
+  (comment "`head` for a document that grew. One form, always, costs two")
+  (comment "bytes a glyph and removes a case.")
+  (let [^I32 n (cells-len lo)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (let [^I32 v (cells-at lo i)]
+            (sb-put32 out (i64 v)))
+          (set i (+ i 1)))))
+  (return 0))
+
+(defn ^I32 sb-write-table [^Blob b ^Cells keep ^Cells lo ^I32 tag
+                           ^:mut ^Cells out]
+  (if (== tag (sb-tag-glyf))
+    (return (sb-write-glyf b keep out)))
+  (if (== tag (sb-tag-loca))
+    (return (sb-write-loca lo out)))
+  (sb-copy b (table-offset b tag) (sb-table-len b tag) out)
+  (return 0))
+
+(defn ^I32 sb-present [^Blob b]
+  (let [^:mut ^I32 c 0
+        ^:mut ^I32 i 0]
+    (while (< i (sb-tables))
+      (do (if (== (sb-has b (sb-tag-at i)) 1)
+            (set c (+ c 1)))
+          (set i (+ i 1))))
+    (return c)))
+
+(defn ^I32 sb-search-range [^I32 n]
+  (comment "`(maximum power of 2 <= numTables) x 16`, which a reader that")
+  (comment "binary-searches the directory needs and no reader here does --")
+  (comment "but it is in the file format and a font whose header lies is a")
+  (comment "font somebody else's reader may refuse.")
+  (let [^:mut ^I32 p 1]
+    (while (<= (* p 2) n)
+      (set p (* p 2)))
+    (return (* p 16))))
+
+(defn ^I32 sb-entry-selector [^I32 n]
+  (comment "`log2(maximum power of 2 <= numTables)`, counted rather than")
+  (comment "computed, because there is no logarithm in this language and a")
+  (comment "table of nine answers would be nine things to get wrong.")
+  (let [^:mut ^I32 p 1
+        ^:mut ^I32 e 0]
+    (while (<= (* p 2) n)
+      (do (set p (* p 2))
+          (set e (+ e 1))))
+    (return e)))
+
+(defn ^:pub ^I64 sb-magic []
+  (comment "0xB1B0AFBA, which is `0xB1B0AFBA - (sum of the entire font as")
+  (comment "ULONGs)`'s first half and does not fit in a signed 32-bit")
+  (comment "integer, so it is assembled from its bytes.")
+  (return (+ (* (i64 177) (i64 16777216))
+             (+ (* (i64 176) (i64 65536))
+                (+ (* (i64 175) (i64 256)) (i64 186))))))
+
+(defn ^:pub ^I32 sb-subset [^Blob b ^Cells keep ^:mut ^Cells out
+                            ^:mut ^Cells lo ^:mut ^Cells dir]
+  (comment "The whole file: a directory of nine tables at most, then their")
+  (comment "data, then the two numbers that could not be known until the")
+  (comment "rest of it existed.")
+  (cells-drop out 0)
+  (cells-drop lo 0)
+  (cells-drop dir 0)
+  (if (== (sb-ready b) 0)
+    (return (sb-not-truetype)))
+  (comment "1. Where each kept glyph lands, which is `loca` outright.")
+  (let [^I32 ng (glyph-count b)
+        ^:mut ^I32 at 0
+        ^:mut ^I32 g 0]
+    (cells-push lo 0)
+    (while (< g ng)
+      (do (if (== (sb-kept keep g) 1)
+            (set at (+ at (sb-glyph-len b g))))
+          (cells-push lo at)
+          (set g (+ g 1)))))
+  (comment "2. The header, and a directory of zeros to come back to.")
+  (let [^I32 nt (sb-present b)]
+    (sb-put32 out (i64 65536))
+    (sb-put16 out nt)
+    (sb-put16 out (sb-search-range nt))
+    (sb-put16 out (sb-entry-selector nt))
+    (sb-put16 out (- (* nt 16) (sb-search-range nt)))
+    (let [^:mut ^I32 z 0]
+      (while (< z (* nt 16))
+        (do (cells-push out 0)
+            (set z (+ z 1))))))
+  (comment "3. Every table that is there, in tag order, each padded to a")
+  (comment "four-byte boundary and each remembered.")
+  (let [^:mut ^I32 i 0
+        ^:mut ^I32 headat -1]
+    (while (< i (sb-tables))
+      (do (let [^I32 tag (sb-tag-at i)]
+            (if (== (sb-has b tag) 1)
+              (do (let [^I32 off (cells-len out)]
+                    (sb-write-table b keep lo tag out)
+                    (if (== tag (sb-tag-head))
+                      (do (comment "`checkSumAdjustment` is zero while the")
+                          (comment "file is being summed -- the")
+                          (comment "specification says to sum it that way")
+                          (comment "-- and is filled in at the end.")
+                          (set headat off)
+                          (sb-set32 out (+ off 8) (i64 0))
+                          (comment "`indexToLocFormat`: 1, the long form.")
+                          (cells-set out (+ off 50) 0)
+                          (cells-set out (+ off 51) 1)))
+                    (cells-push dir tag)
+                    (cells-push dir off)
+                    (cells-push dir (- (cells-len out) off))
+                    (sb-pad out)))))
+          (set i (+ i 1))))
+    (comment "4. The directory, now that every offset is known.")
+    (comment "`recs` and not `nt` again: two sibling scopes may not name")
+    (comment "the same local, in Go and in C#.")
+    (let [^I32 recs (quot (cells-len dir) 3)
+          ^:mut ^I32 k 0]
+      (while (< k recs)
+        (do (let [^I32 tag (cells-at dir (* k 3))
+                  ^I32 off (cells-at dir (+ (* k 3) 1))
+                  ^I32 n (cells-at dir (+ (* k 3) 2))
+                  ^I32 rec (+ 12 (* k 16))]
+              (let [^I64 cs (sb-sum out off n)]
+                (sb-set32 out rec (i64 tag))
+                (sb-set32 out (+ rec 4) cs)
+                (sb-set32 out (+ rec 8) (i64 off))
+                (sb-set32 out (+ rec 12) (i64 n))))
+            (set k (+ k 1)))))
+    (comment "5. And `checkSumAdjustment`, which is the one number in a")
+    (comment "font that describes the font: `0xB1B0AFBA - (sum of the")
+    (comment "entire font as ULONGs)`, the sum taken with this field")
+    (comment "itself set to zero.")
+    (if (>= headat 0)
+      (do (let [^I64 total (sb-sum out 0 (cells-len out))]
+            (sb-set32 out (+ headat 8) (- (sb-magic) total))))))
+  (return (sb-ok)))
+
+;; ------------------------------------------------------------- the probe
+
+(defn ^:pub ^I32 probe [^Blob b ^:mut ^Cells keep ^:mut ^Cells out
+                        ^:mut ^Cells lo ^:mut ^Cells dir]
+  (comment "Through the identity gate: a subset of the gate's own font,")
+  (comment "asked for a spread of glyphs including a composite, and every")
+  (comment "byte of the result in the accumulator. A checksum, an offset")
+  (comment "or a padding byte that one language computed differently is a")
+  (comment "different file.")
+  (let [^:mut ^I32 acc 7919]
+    (sb-keep-none b keep)
+    (let [^:mut ^I32 g 3]
+      (while (< g 120)
+        (do (sb-ask keep g)
+            (set g (+ g 17)))))
+    (sb-close keep b)
+    (set acc (+ (* acc 31) (sb-count keep)))
+    (set acc (+ (* acc 31) (+ (sb-subset b keep out lo dir) 1)))
+    (let [^I32 n (cells-len out)
+          ^:mut ^I32 i 0]
+      (set acc (+ (* acc 31) n))
+      (while (< i n)
+        (do (set acc (+ (* acc 33) (+ (cells-at out i) 1)))
+            (set i (+ i 1)))))
+    (return acc)))
