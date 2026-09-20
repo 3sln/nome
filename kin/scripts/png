@@ -1,0 +1,31 @@
+#!/bin/sh
+# Is the file nome writes a PNG?
+#
+#     kin/scripts/png          everything
+#     kin/scripts/png "" -v    and the first failures in detail
+#
+# A gate: it exits non-zero on any failure. The corpora are
+# test/png/crcs.txt and test/png/filters.txt, written by
+# kin/scripts/pngtables.py, and the specification is vendored at
+# test/png/png-3.html.
+
+set -e
+cd "$(dirname "$0")/../.."
+repo=$(pwd)
+
+command -v go > /dev/null || { echo "  SKIP go not on PATH"; exit 0; }
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/nome-png.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+
+./kin/scripts/emit > /dev/null
+for m in png deflate surface raster glyphpath outline cff metrics cmap lu \
+         cells limits; do
+  mkdir -p "$work/$m"
+  cp "gen/go/$m/$m.go" "$work/$m/"
+done
+mkdir -p "$work/port"
+cp host/go/port/port.go "$work/port/"
+printf 'module nome\n\ngo 1.21\n' > "$work/go.mod"
+cp kin/scripts/png.go "$work/main.go"
+cd "$work" && go run . "$repo" "$1" "$2"

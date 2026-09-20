@@ -1,0 +1,403 @@
+;; P5.2: the pixel buffer as a file.
+;;
+;; `nome.surface` holds an image in memory and nothing outside this process
+;; can see it. This is the layer that writes it down -- and it is what P5.2
+;; exists for, because WPT's comparison model is rendered output and the
+;; Chromium parity harness compares PNGs.
+;;
+;; THE FORMAT IS A SPECIFICATION AND ALMOST NONE OF IT IS A CHOICE. PNG
+;; (Third Edition), vendored at `test/png/png-3.html`: eight signature
+;; bytes, then chunks of a length, a type, a body and a CRC, then the pixels
+;; as filtered scanlines through one zlib stream. Every one of those numbers
+;; is fixed by the document.
+;;
+;; WHAT IS FIXED HERE, from the small space §12 leaves an encoder:
+;;
+;;   * COLOUR TYPE 6 AT EIGHT BITS -- `each pixel is an R,G,B triple
+;;     followed by an alpha sample` -- and never an indexed or greyscale
+;;     image, however few colours a page happens to use. A PNG whose colour
+;;     type depended on its content would be a comparison that changed shape
+;;     with the page, and §12.7's own advice for indexed images is a
+;;     different filter rule again.
+;;   * ONE IDAT. §12.8 says `the encoder may divide the compressed
+;;     datastream into IDAT chunks however it wishes`, which is exactly the
+;;     freedom SPEC §7 cannot have: two targets that split differently would
+;;     write different files for one image.
+;;   * AND THE FILTER PER SCANLINE IS §12.7's HEURISTIC, which is
+;;     informative and therefore a decision: `compute the output scanline
+;;     using all five filters, and select the filter that gives the smallest
+;;     sum of absolute values of outputs`. A TIE GOES TO THE LOWER-NUMBERED
+;;     TYPE, which the specification does not say because it is offering
+;;     advice rather than a rule -- so this file says it instead, and a
+;;     reader comparing two files byte for byte gets the same answer twice.
+;;
+;; AND THE PIXELS ARE UN-PREMULTIPLIED ON THE WAY OUT. §6.2: `the color
+;; values in a pixel are not premultiplied by the alpha value assigned to
+;; the pixel`. `nome.surface` holds them premultiplied because compositing
+;; wants them that way; the two representations are not the same numbers and
+;; the conversion is lossy, which is a fact about eight-bit alpha and not
+;; about either module.
+(ns nome.png
+  (:require [nome.lang :refer [I32 I64 Cells i64 i32]]
+            [nome.port :refer [cells-len cells-at cells-push cells-drop]]
+            [nome.surface :refer [su-width su-height su-get su-unpremul su-new
+                                  su-set]]
+            [nome.deflate :refer [dz-zlib]]
+            [kin.lang :refer [defn return let set while if comment do and
+                              + - * < > <= >= == != quot rem bit-and
+                              bit-xor]]))
+
+;; ------------------------------------------------------- numbers and bytes
+
+(defn ^:pub ^I32 pn-bpp []
+  (comment "Bytes per pixel at colour type 6 and a depth of 8. This is the")
+  (comment "distance from a byte to the one `corresponding to x in the")
+  (comment "pixel immediately before` it, which is all §9.2's filters use")
+  (comment "it for -- `filters are applied to bytes, not to pixels`.")
+  (return 4))
+
+(defn ^:pub ^I64 pn-crc-mask []
+  (comment "2^32 - 1, which does not fit in the signed 32-bit integer the")
+  (comment "four languages share -- so it is BUILT rather than written, and")
+  (comment "every CRC in this file is carried in 64 bits.")
+  (return (- (* (i64 65536) (i64 65536)) (i64 1))))
+
+(defn ^:pub ^I64 pn-crc-poly []
+  (comment "0xEDB88320, Annex D's `0xedb88320L`, assembled from its four")
+  (comment "bytes for the same reason.")
+  (return (+ (* (i64 237) (i64 16777216))
+             (+ (* (i64 184) (i64 65536))
+                (+ (* (i64 131) (i64 256)) (i64 32))))))
+
+(defn ^I64 pn-crc-byte [^I64 crc ^I32 b]
+  (comment "Annex D's `update_crc` for one byte, WITHOUT the table. The")
+  (comment "sample code builds a 256-entry table because it says `for a")
+  (comment "fast CRC`; the eight steps below are what that table holds, and")
+  (comment "a table would be 256 numbers this file could get wrong.")
+  (let [^:mut ^I64 c (bit-xor crc (i64 (bit-and b 255)))
+        ^:mut ^I32 k 0]
+    (while (< k 8)
+      (do (if (== (bit-and c (i64 1)) (i64 1))
+            (set c (bit-xor (pn-crc-poly) (quot c (i64 2))))
+            (set c (quot c (i64 2))))
+          (set k (+ k 1))))
+    (return c)))
+
+(defn ^:pub ^I64 pn-crc [^Cells buf ^I32 from ^I32 to]
+  (comment "§5.5: a CRC-32 `initialized to all 1's` whose `transmitted")
+  (comment "value is the 1's complement of the final running CRC`.")
+  (let [^:mut ^I64 c (pn-crc-mask)
+        ^:mut ^I32 i from]
+    (while (< i to)
+      (do (set c (pn-crc-byte c (cells-at buf i)))
+          (set i (+ i 1))))
+    (return (bit-xor c (pn-crc-mask)))))
+
+(defn ^I32 pn-be32 [^:mut ^Cells out ^I64 v]
+  (comment "§7.1: a four-byte unsigned integer, `stored with the most")
+  (comment "significant byte first`.")
+  (cells-push out (i32 (rem (quot v (i64 16777216)) (i64 256))))
+  (cells-push out (i32 (rem (quot v (i64 65536)) (i64 256))))
+  (cells-push out (i32 (rem (quot v (i64 256)) (i64 256))))
+  (cells-push out (i32 (rem v (i64 256))))
+  (return 0))
+
+(defn ^I32 pn-chunk [^:mut ^Cells out ^I32 t0 ^I32 t1 ^I32 t2 ^I32 t3
+                     ^Cells body]
+  (comment "§5.3: a length that `counts only the data field, not itself,")
+  (comment "the chunk type, or the CRC`; four type bytes; the data; and a")
+  (comment "CRC `calculated on the preceding bytes in the chunk, including")
+  (comment "the chunk type field and chunk data fields, but not including")
+  (comment "the length field`.")
+  (comment "")
+  (comment "THE TYPE ARRIVES AS FOUR NUMBERS, not as text: §5.3 says")
+  (comment "`encoders and decoders shall treat the chunk types as fixed")
+  (comment "binary values, not character strings`.")
+  (let [^I32 n (cells-len body)]
+    (pn-be32 out (i64 n))
+    (let [^I32 at (cells-len out)]
+      (cells-push out t0)
+      (cells-push out t1)
+      (cells-push out t2)
+      (cells-push out t3)
+      (let [^:mut ^I32 i 0]
+        (while (< i n)
+          (do (let [^I32 v (cells-at body i)]
+                (cells-push out v))
+              (set i (+ i 1)))))
+      (let [^I64 c (pn-crc out at (cells-len out))]
+        (pn-be32 out c))))
+  (return 0))
+
+;; ------------------------------------------------------------- filtering
+
+(defn ^I32 pn-abs [^I32 v]
+  (if (< v 0)
+    (return (- 0 v)))
+  (return v))
+
+(defn ^:pub ^I32 pn-paeth [^I32 a ^I32 b ^I32 c]
+  (comment "Figure 20, unchanged: `the calculations within the")
+  (comment "PaethPredictor function shall be performed exactly, without")
+  (comment "overflow. The order in which the comparisons are performed is")
+  (comment "critical and shall not be altered.`")
+  (let [^I32 p (- (+ a b) c)
+        ^I32 pa (pn-abs (- p a))
+        ^I32 pb (pn-abs (- p b))
+        ^I32 pc (pn-abs (- p c))]
+    (if (and (<= pa pb) (<= pa pc))
+      (return a))
+    (if (<= pb pc)
+      (return b))
+    (return c)))
+
+(defn ^:pub ^I32 pn-pred [^I32 t ^I32 a ^I32 b ^I32 c]
+  (comment "What Table 11 subtracts, for each of the five filter types:")
+  (comment "Sub takes `a`, Up takes `b`, Average takes")
+  (comment "`floor((Orig(a) + Orig(b)) / 2)` and Paeth takes the predictor.")
+  (comment "")
+  (comment "AND NONE PREDICTS ZERO. Table 11 writes it as `Filt(x) =")
+  (comment "Orig(x)` rather than as a subtraction, but a predictor of")
+  (comment "nothing is the same function and it is one function fewer.")
+  (if (== t 1)
+    (return a))
+  (if (== t 2)
+    (return b))
+  (if (== t 3)
+    (return (quot (+ a b) 2)))
+  (if (== t 4)
+    (return (pn-paeth a b c)))
+  (return 0))
+
+(defn ^:pub ^I32 pn-filt [^I32 t ^I32 x ^I32 a ^I32 b ^I32 c]
+  (comment "§9.2's filter functions. `Unsigned arithmetic modulo 256 is")
+  (comment "used, so that both the inputs and outputs fit into bytes`: the")
+  (comment "difference is between -255 and 255 and the 256 below is what")
+  (comment "brings it back into range before the modulo.")
+  (return (rem (+ (- x (pn-pred t a b c)) 256) 256)))
+
+(defn ^:pub ^I32 pn-signed [^I32 v]
+  (comment "§12.7: `consider the output bytes as signed differences for")
+  (comment "this test`. A byte above 127 is a small negative number, and")
+  (comment "this is its size -- which is the only sense in which one filter")
+  (comment "output is smaller than another.")
+  (if (< v 128)
+    (return v))
+  (return (- 256 v)))
+
+(defn ^I32 pn-at [^Cells row ^I32 i]
+  (comment "§9.2: `the bytes to the left of the first pixel in a scanline")
+  (comment "shall be treated as being zero`, and so shall `the entire prior")
+  (comment "scanline` for the first row -- which is why an empty arena")
+  (comment "answers here rather than being a case the caller handles.")
+  (if (< i 0)
+    (return 0))
+  (if (>= i (cells-len row))
+    (return 0))
+  (return (cells-at row i)))
+
+(defn ^:pub ^I32 pn-cost [^Cells cur ^Cells prev ^I32 t]
+  (comment "What §12.7 compares: `the sum of absolute values of outputs`")
+  (comment "for one filter type over one scanline.")
+  (let [^I32 n (cells-len cur)
+        ^:mut ^I32 sum 0
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (let [^I32 v (pn-filt t (pn-at cur i)
+                                (pn-at cur (- i (pn-bpp)))
+                                (pn-at prev i)
+                                (pn-at prev (- i (pn-bpp))))]
+            (set sum (+ sum (pn-signed v))))
+          (set i (+ i 1))))
+    (return sum)))
+
+(defn ^:pub ^I32 pn-choose [^Cells cur ^Cells prev]
+  (comment "§12.7's heuristic, and the tie broken toward the")
+  (comment "lower-numbered type. The comparison below is `<` and not `<=`")
+  (comment "for exactly that reason: the first type to reach the smallest")
+  (comment "sum keeps it.")
+  (let [^:mut ^I32 best 0
+        ^:mut ^I32 low (pn-cost cur prev 0)
+        ^:mut ^I32 t 1]
+    (while (<= t 4)
+      (do (let [^I32 c (pn-cost cur prev t)]
+            (if (< c low)
+              (do (set low c)
+                  (set best t))))
+          (set t (+ t 1))))
+    (return best)))
+
+;; --------------------------------------------------------- the scanlines
+
+(defn ^:pub ^I32 pn-scanline [^Cells buf ^I32 y ^:mut ^Cells cur]
+  (comment "§7.2: one scanline, `left to right`, each pixel `an R,G,B")
+  (comment "triple followed by an alpha sample` and UN-premultiplied --")
+  (comment "§6.2's `the color values in a pixel are not premultiplied by")
+  (comment "the alpha value assigned to the pixel`.")
+  (cells-drop cur 0)
+  (let [^I32 w (su-width buf)
+        ^:mut ^I32 x 0]
+    (while (< x w)
+      (do (let [^I32 a (su-get buf x y 3)]
+            (let [^I32 r (su-unpremul (su-get buf x y 0) a)
+                  ^I32 g (su-unpremul (su-get buf x y 1) a)
+                  ^I32 b (su-unpremul (su-get buf x y 2) a)]
+              (cells-push cur r)
+              (cells-push cur g)
+              (cells-push cur b)
+              (cells-push cur a)))
+          (set x (+ x 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 pn-row [^Cells cur ^Cells prev ^:mut ^Cells raw]
+  (comment "§7.3: the scanline `transformed into an equal length sequence")
+  (comment "of bytes preceded by a filter type byte`.")
+  (let [^I32 t (pn-choose cur prev)
+        ^I32 n (cells-len cur)
+        ^:mut ^I32 i 0]
+    (cells-push raw t)
+    (while (< i n)
+      (do (let [^I32 v (pn-filt t (pn-at cur i)
+                                (pn-at cur (- i (pn-bpp)))
+                                (pn-at prev i)
+                                (pn-at prev (- i (pn-bpp))))]
+            (cells-push raw v))
+          (set i (+ i 1)))))
+  (return 0))
+
+(defn ^I32 pn-copy [^Cells src ^:mut ^Cells dst]
+  (cells-drop dst 0)
+  (let [^I32 n (cells-len src)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (let [^I32 v (cells-at src i)]
+            (cells-push dst v))
+          (set i (+ i 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 pn-raw [^Cells buf ^:mut ^Cells raw ^:mut ^Cells cur
+                         ^:mut ^Cells prev]
+  (comment "Every scanline, filtered, one after another -- which is what")
+  (comment "§10.2 hands to the compressor: `the concatenation of the")
+  (comment "contents of all the IDAT chunks ... is a zlib datastream`, and")
+  (comment "what that datastream holds is this.")
+  (comment "")
+  (comment "THE PREVIOUS ROW IS KEPT AS THE ROW WENT OUT, not as it was")
+  (comment "written down. §9.2's `b` is `the byte corresponding to x in the")
+  (comment "previous scanline` -- the ORIGINAL byte, which the decoder gets")
+  (comment "back by reconstructing that row first.")
+  (cells-drop raw 0)
+  (cells-drop prev 0)
+  (let [^I32 h (su-height buf)
+        ^:mut ^I32 y 0]
+    (while (< y h)
+      (do (pn-scanline buf y cur)
+          (pn-row cur prev raw)
+          (pn-copy cur prev)
+          (set y (+ y 1)))))
+  (return 0))
+
+;; ------------------------------------------------------------- the file
+
+(defn ^I32 pn-signature [^:mut ^Cells out]
+  (comment "§5.2: `the first eight bytes of a PNG datastream always contain")
+  (comment "the following hexadecimal values: 89 50 4E 47 0D 0A 1A 0A`.")
+  (cells-push out 137)
+  (cells-push out 80)
+  (cells-push out 78)
+  (cells-push out 71)
+  (cells-push out 13)
+  (cells-push out 10)
+  (cells-push out 26)
+  (cells-push out 10)
+  (return 0))
+
+(defn ^I32 pn-ihdr [^:mut ^Cells body ^I32 w ^I32 h]
+  (comment "§11.2.1's thirteen bytes: width, height, bit depth, colour")
+  (comment "type, compression method, filter method, interlace method.")
+  (cells-drop body 0)
+  (pn-be32 body (i64 w))
+  (pn-be32 body (i64 h))
+  (cells-push body 8)
+  (comment "Colour type 6, `truecolor with alpha`.")
+  (cells-push body 6)
+  (comment "`Only PNG compression method 0 is defined`, and it is deflate.")
+  (cells-push body 0)
+  (comment "Filter method 0, the only one there is, which is the five")
+  (comment "filter types above.")
+  (cells-push body 0)
+  (comment "Interlace method 0, `the null method`: pixels `sequentially")
+  (comment "from left to right, and scanlines sequentially from top to")
+  (comment "bottom`. Adam7 would buy a progressive display, and a page")
+  (comment "being compared to another page is never displayed at all.")
+  (cells-push body 0)
+  (return 0))
+
+(defn ^:pub ^I32 pn-encode [^Cells buf ^:mut ^Cells out ^:mut ^Cells raw
+                            ^:mut ^Cells cur ^:mut ^Cells prev
+                            ^:mut ^Cells body ^:mut ^Cells zout
+                            ^:mut ^Cells ztmp ^:mut ^Cells zst
+                            ^:mut ^Cells zhead ^:mut ^Cells zprev
+                            ^:mut ^Cells zbest ^:mut ^Cells ztoks]
+  (comment "§5.1: `a PNG datastream shall begin with a PNG signature,")
+  (comment "immediately followed by an IHDR chunk, then one or more IDAT")
+  (comment "chunks, and shall end with an IEND chunk`.")
+  (comment "")
+  (comment "AN EMPTY IMAGE IS REFUSED RATHER THAN WRITTEN. §11.2.1 says of")
+  (comment "the width and the height that `zero is an invalid value`, so")
+  (comment "there is no such file to write -- and a caller that rastered")
+  (comment "nothing wants to know that, not to be handed a PNG no decoder")
+  (comment "will open.")
+  (cells-drop out 0)
+  (if (<= (su-width buf) 0)
+    (return 1))
+  (if (<= (su-height buf) 0)
+    (return 1))
+  (pn-signature out)
+  (pn-ihdr body (su-width buf) (su-height buf))
+  (pn-chunk out 73 72 68 82 body)
+  (pn-raw buf raw cur prev)
+  (dz-zlib raw zout ztmp zst zhead zprev zbest ztoks)
+  (comment "ONE IDAT, whatever the image weighs.")
+  (pn-chunk out 73 68 65 84 zout)
+  (comment "And IEND, whose `data field is empty`.")
+  (cells-drop body 0)
+  (pn-chunk out 73 69 78 68 body)
+  (return 0))
+
+;; ------------------------------------------------------------- the probe
+
+(defn ^:pub ^I32 probe [^:mut ^Cells buf ^:mut ^Cells out ^:mut ^Cells raw
+                        ^:mut ^Cells cur ^:mut ^Cells prev
+                        ^:mut ^Cells body ^:mut ^Cells zout
+                        ^:mut ^Cells ztmp ^:mut ^Cells zst
+                        ^:mut ^Cells zhead ^:mut ^Cells zprev
+                        ^:mut ^Cells zbest ^:mut ^Cells ztoks]
+  (comment "Through the identity gate: a small image with a gradient in")
+  (comment "every channel -- which is a different filter choice on")
+  (comment "different rows -- encoded whole, and every byte of the file in")
+  (comment "the accumulator. A CRC, a filter or a rounding that one")
+  (comment "language did differently moves a byte here.")
+  (let [^:mut ^I32 acc 5381]
+    (su-new buf 9 7)
+    (let [^:mut ^I32 py 0]
+      (while (< py 7)
+        (do (let [^:mut ^I32 px 0]
+              (while (< px 9)
+                (do (su-set buf px py (* px 20) (* py 30)
+                            (rem (* (+ px py) 37) 200)
+                            (+ 200 (rem (* px py) 56)))
+                    (set px (+ px 1)))))
+            (set py (+ py 1)))))
+    (pn-encode buf out raw cur prev body zout ztmp zst zhead zprev zbest
+               ztoks)
+    (let [^I32 n (cells-len out)
+          ^:mut ^I32 i 0]
+      (while (< i n)
+        (do (set acc (+ (* acc 33) (+ (cells-at out i) 1)))
+            (set i (+ i 1)))))
+    (comment "And the CRC of the whole file, which is a number nothing")
+    (comment "above reads back.")
+    (let [^I64 c (pn-crc out 0 (cells-len out))]
+      (set acc (+ (* acc 33) (i32 (rem c (i64 65536))))))
+    (return acc)))
