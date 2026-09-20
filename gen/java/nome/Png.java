@@ -28,6 +28,12 @@ public final class Png {
         // sample code builds a 256-entry table because it says `for a
         // fast CRC`; the eight steps below are what that table holds, and
         // a table would be 256 numbers this file could get wrong.
+        // 
+        // PUBLIC BECAUSE A CRC IS OVER BYTES AND BYTES COME FROM TWO
+        // PLACES. This file writes its chunks into an arena and
+        // `nome.pngread` reads them out of a blob; the loop over a
+        // container belongs to whoever has the container, and the
+        // eight steps belong here, once.
         long c = crc ^ ((long) (b & 255));
         int k = 0;
         while (k < 8) {

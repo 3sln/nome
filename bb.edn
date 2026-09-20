@@ -191,6 +191,9 @@
   pdfimage {:doc "An image as a PDF holds one: an XObject and its bytes"
             :task (apply shell "kin/scripts/pdfimage" (concat *command-line-args* ["" ""]))}
 
+  pngread {:doc "Reading a PNG: five colour types at five bit depths"
+           :task (apply shell "kin/scripts/pngread" (concat *command-line-args* ["" ""]))}
+
   automin {:doc "A flex item's automatic minimum size, 4.5"
            :task (apply shell "kin/scripts/automin" (concat *command-line-args* ["" ""]))}
 

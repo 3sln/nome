@@ -69,11 +69,17 @@
              (+ (* (i64 184) (i64 65536))
                 (+ (* (i64 131) (i64 256)) (i64 32))))))
 
-(defn ^I64 pn-crc-byte [^I64 crc ^I32 b]
+(defn ^:pub ^I64 pn-crc-byte [^I64 crc ^I32 b]
   (comment "Annex D's `update_crc` for one byte, WITHOUT the table. The")
   (comment "sample code builds a 256-entry table because it says `for a")
   (comment "fast CRC`; the eight steps below are what that table holds, and")
   (comment "a table would be 256 numbers this file could get wrong.")
+  (comment "")
+  (comment "PUBLIC BECAUSE A CRC IS OVER BYTES AND BYTES COME FROM TWO")
+  (comment "PLACES. This file writes its chunks into an arena and")
+  (comment "`nome.pngread` reads them out of a blob; the loop over a")
+  (comment "container belongs to whoever has the container, and the")
+  (comment "eight steps belong here, once.")
   (let [^:mut ^I64 c (bit-xor crc (i64 (bit-and b 255)))
         ^:mut ^I32 k 0]
     (while (< k 8)

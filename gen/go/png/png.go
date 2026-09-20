@@ -30,11 +30,17 @@ func PnCrcPoly() int64 {
 	return (int64(237) * int64(16777216)) + ((int64(184) * int64(65536)) + ((int64(131) * int64(256)) + int64(32)))
 }
 
-func pnCrcByte(crc int64, b int32) int64 {
+func PnCrcByte(crc int64, b int32) int64 {
 	// Annex D's `update_crc` for one byte, WITHOUT the table. The
 	// sample code builds a 256-entry table because it says `for a
 	// fast CRC`; the eight steps below are what that table holds, and
 	// a table would be 256 numbers this file could get wrong.
+	//
+	// PUBLIC BECAUSE A CRC IS OVER BYTES AND BYTES COME FROM TWO
+	// PLACES. This file writes its chunks into an arena and
+	// `nome.pngread` reads them out of a blob; the loop over a
+	// container belongs to whoever has the container, and the
+	// eight steps belong here, once.
 	var c int64 = crc ^ int64(b&255)
 	var k int32 = 0
 	for k < 8 {
@@ -54,7 +60,7 @@ func PnCrc(buf *port.Cells, from int32, to int32) int64 {
 	var c int64 = PnCrcMask()
 	var i int32 = from
 	for i < to {
-		c = pnCrcByte(c, port.CellsAt(buf, i))
+		c = PnCrcByte(c, port.CellsAt(buf, i))
 		i += 1
 	}
 	return c ^ PnCrcMask()

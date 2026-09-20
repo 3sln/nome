@@ -1,0 +1,635 @@
+;; P5.6: reading a PNG.
+;;
+;; `nome.png` writes one and this reads one, and they are not each other's
+;; mirror: writing is a choice among filters, reading is whatever the file
+;; chose. What they share is the PREDICTOR -- §9.2's Table 11 gives the
+;; filter and the reconstruction as one function applied two ways -- and
+;; the CRC, which this asks `nome.png` for a step at a time.
+;;
+;; PNG IS FIVE COLOUR TYPES AT FIVE BIT DEPTHS, which is the fact that
+;; makes a reader more than an inflate call. A greyscale pixel can be one
+;; bit; a palette index can be two; a truecolour sample can be sixteen; and
+;; the alpha is either a channel, a chunk, or absent. §11.2.1's Table 12
+;; gives the legal combinations and there are fifteen of them.
+;;
+;; WHAT COMES OUT IS THE SCANLINES, RECONSTRUCTED AND NOTHING MORE. Not
+;; pixels, not RGBA, not premultiplied -- the bytes §7.2 describes, with
+;; the filtering undone and the filter-type bytes removed. Everything after
+;; that is a question about what the bytes MEAN, and the two callers that
+;; will ask have different answers: a PDF writer wants them packed as they
+;; are, and a rasteriser wants them as colours. So the meaning is a second
+;; function over the same buffer rather than a shape the reader imposes.
+;;
+;; AND INTERLACING IS REFUSED, by name. Adam7 is not another filter but
+;; another LAYOUT -- seven reduced images, each with its own scanlines and
+;; its own row widths -- and a reader that guessed would produce a picture
+;; that is wrong in a way that still decompresses.
+(ns nome.pngread
+  (:require [nome.lang :refer [I32 I64 Blob Cells i64]]
+            [nome.port :refer [blob-len blob-u8 cells-len cells-at
+                               cells-push cells-drop cells-set]]
+            [nome.lu :refer [round-div]]
+            [nome.png :refer [pn-pred pn-crc-byte pn-crc-mask]]
+            [nome.inflate :refer [iz-zlib]]
+            [kin.lang :refer [defn return let set while if comment do and
+                              + - * < > <= >= == != quot rem bit-and
+                              bit-xor]]))
+
+(defn ^:pub ^I32 pr-ok [] (return 0))
+(defn ^:pub ^I32 pr-not-png []
+  (comment "No signature, no IHDR, or a chunk that runs off the end.")
+  (return 1))
+(defn ^:pub ^I32 pr-bad-crc []
+  (comment "§5.5's check, failed. A PNG whose CRC is wrong is a file that")
+  (comment "was damaged after it was written, and reading it anyway would")
+  (comment "be reading whatever the damage says.")
+  (return 2))
+(defn ^:pub ^I32 pr-unsupported []
+  (comment "Interlaced, or a colour type and bit depth Table 12 does not")
+  (comment "pair.")
+  (return 3))
+(defn ^:pub ^I32 pr-bad-data []
+  (comment "The zlib stream will not inflate, or inflates to the wrong")
+  (comment "number of bytes -- which is the same fault seen from the")
+  (comment "other end, because the size is not in the stream.")
+  (return 4))
+
+(defn ^:pub ^I32 pr-head [] (return 8))
+(defn ^:pub ^I32 pr-tag-ihdr [] (return 1229472850))
+(defn ^:pub ^I32 pr-tag-plte [] (return 1347179589))
+(defn ^:pub ^I32 pr-tag-idat [] (return 1229209940))
+(defn ^:pub ^I32 pr-tag-trns [] (return 1951551059))
+(defn ^:pub ^I32 pr-tag-iend [] (return 1229278788))
+
+(defn ^I32 pr-fits [^Blob img ^I32 at ^I32 n]
+  (if (< at 0)
+    (return 0))
+  (if (< n 0)
+    (return 0))
+  (if (> (+ at n) (blob-len img))
+    (return 0))
+  (return 1))
+
+(defn ^I32 pr-u32 [^Blob img ^I32 at]
+  (comment "§7.1's four-byte unsigned integer, most significant byte")
+  (comment "first -- and it is READ AS A SIGNED ONE, because a PNG that")
+  (comment "claimed two thousand million bytes in a chunk is a PNG whose")
+  (comment "length is a lie either way. §5.3: `although encoders and")
+  (comment "decoders should treat the length as unsigned, its value")
+  (comment "shall not exceed 2^31-1 bytes`.")
+  (return (+ (* (blob-u8 img at) 16777216)
+             (+ (* (blob-u8 img (+ at 1)) 65536)
+                (+ (* (blob-u8 img (+ at 2)) 256)
+                   (blob-u8 img (+ at 3)))))))
+
+(defn ^:pub ^I32 pr-signature [^Blob img]
+  (comment "§5.2's eight bytes: `89 50 4E 47 0D 0A 1A 0A`.")
+  (if (== (pr-fits img 0 8) 0)
+    (return 0))
+  (if (!= (blob-u8 img 0) 137)
+    (return 0))
+  (if (!= (blob-u8 img 1) 80)
+    (return 0))
+  (if (!= (blob-u8 img 2) 78)
+    (return 0))
+  (if (!= (blob-u8 img 3) 71)
+    (return 0))
+  (if (!= (blob-u8 img 4) 13)
+    (return 0))
+  (if (!= (blob-u8 img 5) 10)
+    (return 0))
+  (if (!= (blob-u8 img 6) 26)
+    (return 0))
+  (if (!= (blob-u8 img 7) 10)
+    (return 0))
+  (return 1))
+
+(defn ^:pub ^I32 pr-chunk-len [^Blob img ^I32 at]
+  (if (== (pr-fits img at 8) 0)
+    (return -1))
+  (let [^I32 n (pr-u32 img at)]
+    (if (< n 0)
+      (return -1))
+    (if (== (pr-fits img at (+ n 12)) 0)
+      (return -1))
+    (return n)))
+
+(defn ^:pub ^I32 pr-chunk-tag [^Blob img ^I32 at]
+  (if (== (pr-fits img at 8) 0)
+    (return -1))
+  (return (pr-u32 img (+ at 4))))
+
+(defn ^:pub ^I32 pr-next [^Blob img ^I32 at]
+  (comment "The chunk after this one, or -1. Twelve bytes of framing plus")
+  (comment "the data: a length, a type, the data, and a CRC.")
+  (let [^I32 n (pr-chunk-len img at)]
+    (if (< n 0)
+      (return -1))
+    (return (+ at (+ n 12)))))
+
+(defn ^:pub ^I32 pr-find [^Blob img ^I32 tag]
+  (comment "The first chunk of a kind, or -1.")
+  (if (== (pr-signature img) 0)
+    (return -1))
+  (let [^:mut ^I32 at (pr-head)
+        ^:mut ^I32 seen 0]
+    (while (>= at 0)
+      (do (set seen (+ seen 1))
+          (if (> seen (blob-len img))
+            (return -1))
+          (let [^I32 t (pr-chunk-tag img at)]
+            (if (< t 0)
+              (return -1))
+            (if (== t tag)
+              (return at))
+            (if (== t (pr-tag-iend))
+              (return -1)))
+          (set at (pr-next img at))))
+    (return -1)))
+
+;; ------------------------------------------------------------ the header
+
+(defn ^I32 pr-ihdr [^Blob img ^I32 off]
+  (comment "A byte of IHDR's thirteen, counted from the chunk's start:")
+  (comment "the width at 8, the height at 12, then the depth, the colour")
+  (comment "type, the compression method, the filter method and the")
+  (comment "interlace method.")
+  (let [^I32 at (pr-find img (pr-tag-ihdr))]
+    (if (< at 0)
+      (return -1))
+    (if (< (pr-chunk-len img at) 13)
+      (return -1))
+    (if (== (pr-fits img (+ at off) 1) 0)
+      (return -1))
+    (return (blob-u8 img (+ at off)))))
+
+(defn ^:pub ^I32 pr-width [^Blob img]
+  (let [^I32 at (pr-find img (pr-tag-ihdr))]
+    (if (< at 0)
+      (return 0))
+    (if (< (pr-chunk-len img at) 13)
+      (return 0))
+    (return (pr-u32 img (+ at 8)))))
+
+(defn ^:pub ^I32 pr-height [^Blob img]
+  (let [^I32 at (pr-find img (pr-tag-ihdr))]
+    (if (< at 0)
+      (return 0))
+    (if (< (pr-chunk-len img at) 13)
+      (return 0))
+    (return (pr-u32 img (+ at 12)))))
+
+(defn ^:pub ^I32 pr-depth [^Blob img] (return (pr-ihdr img 16)))
+(defn ^:pub ^I32 pr-colour [^Blob img] (return (pr-ihdr img 17)))
+(defn ^:pub ^I32 pr-interlace [^Blob img] (return (pr-ihdr img 20)))
+
+(defn ^:pub ^I32 pr-channels [^I32 colour]
+  (comment "§6.1's Table 12, as a count: greyscale is one sample,")
+  (comment "truecolour three, an INDEX is one, greyscale with alpha two,")
+  (comment "truecolour with alpha four. The palette's three bytes are not")
+  (comment "channels of the image -- they are a lookup the image points")
+  (comment "into, and a reader that counted them would read three bytes")
+  (comment "where the file has one.")
+  (if (== colour 0)
+    (return 1))
+  (if (== colour 2)
+    (return 3))
+  (if (== colour 3)
+    (return 1))
+  (if (== colour 4)
+    (return 2))
+  (if (== colour 6)
+    (return 4))
+  (return 0))
+
+(defn ^:pub ^I32 pr-legal [^I32 colour ^I32 depth]
+  (comment "Table 12's fifteen pairs and no others: greyscale takes any")
+  (comment "of the five depths, truecolour and its alpha forms take eight")
+  (comment "or sixteen, and an index takes one, two, four or eight --")
+  (comment "never sixteen, because a palette has at most 256 entries.")
+  (if (== (pr-channels colour) 0)
+    (return 0))
+  (if (== colour 0)
+    (do (if (== depth 1) (return 1))
+        (if (== depth 2) (return 1))
+        (if (== depth 4) (return 1))
+        (if (== depth 8) (return 1))
+        (if (== depth 16) (return 1))
+        (return 0)))
+  (if (== colour 3)
+    (do (if (== depth 1) (return 1))
+        (if (== depth 2) (return 1))
+        (if (== depth 4) (return 1))
+        (if (== depth 8) (return 1))
+        (return 0)))
+  (if (== depth 8)
+    (return 1))
+  (if (== depth 16)
+    (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 pr-bpp [^Blob img]
+  (comment "The distance §9.2's `a` looks back: `the byte corresponding")
+  (comment "to x in the pixel immediately before`, rounded UP to a whole")
+  (comment "byte and never less than one -- `when the bit depth is less")
+  (comment "than 8, the byte immediately before`.")
+  (let [^I32 bits (* (pr-channels (pr-colour img)) (pr-depth img))
+        ^I32 whole (quot bits 8)]
+    (if (< whole 1)
+      (return 1))
+    (return whole)))
+
+(defn ^:pub ^I32 pr-rowbytes [^Blob img]
+  (comment "§7.2: `the number of bytes per scanline is the number of")
+  (comment "bits per scanline rounded up to the next multiple of eight`,")
+  (comment "and the bits left over at the end of a row are padding that")
+  (comment "is not a pixel.")
+  (let [^I32 bits (* (pr-width img)
+                     (* (pr-channels (pr-colour img)) (pr-depth img)))]
+    (return (quot (+ bits 7) 8))))
+
+;; --------------------------------------------------------------- the CRC
+
+(defn ^:pub ^I64 pr-crc [^Blob img ^I32 from ^I32 to]
+  (comment "§5.5, over the chunk's type and data: the same eight steps")
+  (comment "`nome.png` walks when it writes one, asked for here a byte at")
+  (comment "a time because the bytes are in a blob and not an arena.")
+  (let [^:mut ^I64 c (pn-crc-mask)
+        ^:mut ^I32 i from]
+    (while (< i to)
+      (do (set c (pn-crc-byte c (blob-u8 img i)))
+          (set i (+ i 1))))
+    (return (bit-xor c (pn-crc-mask)))))
+
+(defn ^:pub ^I32 pr-crc-ok [^Blob img ^I32 at]
+  (let [^I32 n (pr-chunk-len img at)]
+    (if (< n 0)
+      (return 0))
+    (let [^I64 want (pr-crc img (+ at 4) (+ (+ at 8) n))
+          ^I64 said (+ (* (i64 (blob-u8 img (+ (+ at 8) n))) (i64 16777216))
+                       (+ (* (i64 (blob-u8 img (+ (+ at 9) n))) (i64 65536))
+                          (+ (* (i64 (blob-u8 img (+ (+ at 10) n))) (i64 256))
+                             (i64 (blob-u8 img (+ (+ at 11) n))))))]
+      (if (== want said)
+        (return 1))
+      (return 0))))
+
+;; -------------------------------------------------------------- the read
+
+(defn ^:pub ^I32 pr-status [^Blob img]
+  (comment "Whether this file can be read at all, and every CRC in it.")
+  (if (== (pr-signature img) 0)
+    (return (pr-not-png)))
+  (comment "IHDR is not merely present, it is FIRST: §11.2.1 says `the")
+  (comment "IHDR chunk shall be the first chunk in the PNG datastream`,")
+  (comment "and a file whose header is somewhere else has had something")
+  (comment "put in front of it.")
+  (let [^I32 head (pr-find img (pr-tag-ihdr))]
+    (if (!= head (pr-head))
+      (return (pr-not-png)))
+    (if (< (pr-chunk-len img head) 13)
+      (return (pr-not-png))))
+  (if (<= (pr-width img) 0)
+    (return (pr-not-png)))
+  (if (<= (pr-height img) 0)
+    (return (pr-not-png)))
+  (if (== (pr-legal (pr-colour img) (pr-depth img)) 0)
+    (return (pr-unsupported)))
+  (if (!= (pr-interlace img) 0)
+    (return (pr-unsupported)))
+  (if (< (pr-find img (pr-tag-idat)) 0)
+    (return (pr-not-png)))
+  (if (== (pr-colour img) 3)
+    (if (< (pr-find img (pr-tag-plte)) 0)
+      (return (pr-not-png))))
+  (comment "AND EVERY CHUNK'S CRC, walked to the end. A reader that")
+  (comment "checked only the ones it used would accept a file whose")
+  (comment "damage happened to land in a chunk it skipped -- which is")
+  (comment "the same file, and still damaged.")
+  (let [^:mut ^I32 at (pr-head)
+        ^:mut ^I32 seen 0
+        ^:mut ^I32 ended 0]
+    (while (and (>= at 0) (== ended 0))
+      (do (set seen (+ seen 1))
+          (if (> seen (blob-len img))
+            (return (pr-not-png)))
+          (comment "A chunk that does not FIT is a file that was cut")
+          (comment "short, which is a different fault from one whose")
+          (comment "bytes were changed -- and it has to be told apart")
+          (comment "first, because a CRC over bytes that are not there")
+          (comment "fails for the wrong reason.")
+          (if (< (pr-chunk-len img at) 0)
+            (return (pr-not-png)))
+          (if (== (pr-crc-ok img at) 0)
+            (return (pr-bad-crc)))
+          (if (== (pr-chunk-tag img at) (pr-tag-iend))
+            (set ended 1)
+            (set at (pr-next img at)))))
+    (if (== ended 0)
+      (return (pr-not-png))))
+  (return (pr-ok)))
+
+(defn ^I32 pr-idat [^Blob img ^:mut ^Cells z]
+  (comment "§10.2: `the concatenation of the contents of all the IDAT")
+  (comment "chunks is a zlib datastream`. All of them, in order -- a")
+  (comment "reader that took the first would work on nearly every file")
+  (comment "in the world, because nearly every encoder writes one.")
+  (cells-drop z 0)
+  (let [^:mut ^I32 at (pr-head)
+        ^:mut ^I32 seen 0]
+    (while (>= at 0)
+      (do (set seen (+ seen 1))
+          (if (> seen (blob-len img))
+            (return 0))
+          (let [^I32 t (pr-chunk-tag img at)
+                ^I32 n (pr-chunk-len img at)]
+            (if (< n 0)
+              (return 0))
+            (if (== t (pr-tag-iend))
+              (return 0))
+            (if (== t (pr-tag-idat))
+              (do (let [^:mut ^I32 i 0]
+                    (while (< i n)
+                      (do (cells-push z (blob-u8 img (+ (+ at 8) i)))
+                          (set i (+ i 1))))))))
+          (set at (pr-next img at))))
+    (return 0)))
+
+(defn ^I32 pr-at [^Cells raw ^I32 i]
+  (comment "§9.2: `the bytes to the left of the first pixel in a")
+  (comment "scanline shall be treated as being zero`, and so shall the")
+  (comment "whole of a prior scanline that does not exist.")
+  (if (< i 0)
+    (return 0))
+  (if (>= i (cells-len raw))
+    (return 0))
+  (return (cells-at raw i)))
+
+(defn ^:pub ^I32 pr-read [^Blob img ^:mut ^Cells raw ^:mut ^Cells z
+                          ^:mut ^Cells st ^:mut ^Cells a ^:mut ^Cells b
+                          ^:mut ^Cells c ^:mut ^Cells d ^:mut ^Cells e]
+  (comment "The picture, as §7.2's scanlines with the filtering undone.")
+  (comment "")
+  (comment "THE FILTER BYTES ARE REMOVED. Each row arrives with one in")
+  (comment "front of it and what comes out is the rows end to end, so")
+  (comment "that a caller can address a byte by row and offset without")
+  (comment "knowing that filtering ever happened.")
+  (comment "")
+  (comment "AND THE RECONSTRUCTION IS `nome.png`'s PREDICTOR. Table 11")
+  (comment "gives the filter and the reconstruction as one function")
+  (comment "applied two ways -- `exactly the same PaethPredictor function")
+  (comment "is used by both encoder and decoder` -- so the one that runs")
+  (comment "backwards here is the one that runs forwards there.")
+  (cells-drop raw 0)
+  (let [^I32 bad (pr-status img)]
+    (if (!= bad (pr-ok))
+      (return bad)))
+  (pr-idat img z)
+  (if (!= (iz-zlib z raw st a b c d e) 0)
+    (do (cells-drop raw 0)
+        (return (pr-bad-data))))
+  (let [^I32 w (pr-rowbytes img)
+        ^I32 h (pr-height img)
+        ^I32 bpp (pr-bpp img)
+        ^I32 stride (+ w 1)]
+    (if (!= (cells-len raw) (* stride h))
+      (do (cells-drop raw 0)
+          (return (pr-bad-data))))
+    (comment "Unfiltered in place, which is possible because every byte")
+    (comment "a reconstruction reads has already been reconstructed: the")
+    (comment "one to its left and the one above.")
+    (let [^:mut ^I32 y 0]
+      (while (< y h)
+        (do (let [^I32 row (* y stride)
+                  ^I32 t (cells-at raw row)
+                  ^:mut ^I32 i 0]
+              (while (< i w)
+                (do (let [^I32 at (+ (+ row 1) i)
+                          ^I32 left (pr-at raw (- at bpp))
+                          ^I32 up (pr-at raw (- at stride))
+                          ^I32 upleft (pr-at raw (- (- at stride) bpp))]
+                      (if (< i bpp)
+                        (cells-set raw at
+                                   (rem (+ (cells-at raw at)
+                                           (pn-pred t 0 up 0)) 256))
+                        (cells-set raw at
+                                   (rem (+ (cells-at raw at)
+                                           (pn-pred t left up upleft))
+                                        256))))
+                    (set i (+ i 1)))))
+            (set y (+ y 1)))))
+    (comment "And the filter bytes squeezed out, which moves every row")
+    (comment "back by one more than the row before it.")
+    (let [^:mut ^I32 k 0]
+      (while (< k (* w h))
+        (do (let [^I32 from (+ (+ (* (quot k w) stride) 1) (rem k w))]
+              (cells-set raw k (cells-at raw from)))
+            (set k (+ k 1)))))
+    (comment "`cells-drop` truncates TO a length, so this is the")
+    (comment "picture's size and not the padding's.")
+    (cells-drop raw (* w h)))
+  (return (pr-ok)))
+
+;; ------------------------------------------------------- what they mean
+;;
+;; The scanlines above are bytes. Everything below is the second question:
+;; what colour is the pixel at x, y -- which needs the bit depth to take a
+;; sample out, the colour type to say which channel it is, the palette to
+;; look an index up in, and `tRNS` to find the one colour that is not
+;; there.
+
+(defn ^:pub ^I32 pr-max [^I32 depth]
+  (comment "The largest sample a depth can hold, which is what a sample")
+  (comment "is a fraction OF.")
+  (let [^:mut ^I32 v 1
+        ^:mut ^I32 i 0]
+    (while (< i depth)
+      (do (set v (* v 2))
+          (set i (+ i 1))))
+    (return (- v 1))))
+
+(defn ^:pub ^I32 pr-scale [^I32 v ^I32 depth]
+  (comment "§13.12's sample depth rescaling: `output = floor((input *")
+  (comment "MAXOUTSAMPLE / MAXINSAMPLE) + 0.5)`. A one-bit 1 becomes 255")
+  (comment "and not 1, because the sample is a FRACTION of its own")
+  (comment "maximum and not a small number.")
+  (let [^I32 top (pr-max depth)]
+    (if (<= top 0)
+      (return 0))
+    (if (== depth 8)
+      (return v))
+    (return (round-div (* v 255) top))))
+
+(defn ^:pub ^I32 pr-raw-sample [^Blob img ^Cells raw ^I32 x ^I32 y
+                                ^I32 ch]
+  (comment "One sample as the file holds it -- unscaled, and for a")
+  (comment "palette image an INDEX rather than a colour.")
+  (comment "")
+  (comment "§7.2: `the leftmost pixel is in the high-order bits`, which")
+  (comment "is the opposite of how a byte is usually taken apart and is")
+  (comment "the reason a one-bit image read the other way comes out")
+  (comment "mirrored within every eight pixels.")
+  (let [^I32 depth (pr-depth img)
+        ^I32 chans (pr-channels (pr-colour img))
+        ^I32 stride (pr-rowbytes img)]
+    (if (< x 0)
+      (return 0))
+    (if (>= x (pr-width img))
+      (return 0))
+    (if (< y 0)
+      (return 0))
+    (if (>= y (pr-height img))
+      (return 0))
+    (if (>= ch chans)
+      (return 0))
+    (comment "`byte` cannot be a local in Go and `at` is taken by a")
+    (comment "sibling scope in this file, so the offset is `spot`.")
+    (let [^I32 bit (* (+ (* x chans) ch) depth)
+          ^I32 spot (+ (* y stride) (quot bit 8))]
+      (if (>= spot (cells-len raw))
+        (return 0))
+      (if (== depth 16)
+        (do (if (>= (+ spot 1) (cells-len raw))
+              (return 0))
+            (return (+ (* (cells-at raw spot) 256)
+                       (cells-at raw (+ spot 1))))))
+      (if (== depth 8)
+        (return (cells-at raw spot)))
+      (let [^I32 within (rem bit 8)
+            ^I32 shift (- (- 8 depth) within)
+            ^:mut ^I32 v (cells-at raw spot)
+            ^:mut ^I32 i 0]
+        (while (< i shift)
+          (do (set v (quot v 2))
+              (set i (+ i 1))))
+        (return (bit-and v (pr-max depth)))))))
+
+(defn ^:pub ^I32 pr-palette [^Blob img ^I32 index ^I32 ch]
+  (comment "§11.2.2: `a series of three-byte entries`, red, green, blue.")
+  (comment "An index past the end is black rather than an error, which")
+  (comment "is what §13.9 asks for: a decoder `may` treat it as an error")
+  (comment "and a document engine that refused a page over one pixel")
+  (comment "would be the wrong kind of strict.")
+  (let [^I32 at (pr-find img (pr-tag-plte))]
+    (if (< at 0)
+      (return 0))
+    (let [^I32 n (pr-chunk-len img at)
+          ^I32 off (+ (+ at 8) (+ (* index 3) ch))]
+      (if (< index 0)
+        (return 0))
+      (if (>= (+ (* index 3) ch) n)
+        (return 0))
+      (return (blob-u8 img off)))))
+
+(defn ^:pub ^I32 pr-trns [^Blob img ^I32 i]
+  (comment "A byte of `tRNS`, or -1 when there is none or it is shorter")
+  (comment "than that. §11.3.1.1 lets the array be short: `the remaining")
+  (comment "entries are assumed to be fully opaque`.")
+  (let [^I32 at (pr-find img (pr-tag-trns))]
+    (if (< at 0)
+      (return -1))
+    (let [^I32 n (pr-chunk-len img at)]
+      (if (< i 0)
+        (return -1))
+      (if (>= i n)
+        (return -1))
+      (return (blob-u8 img (+ (+ at 8) i))))))
+
+(defn ^I32 pr-trns-16 [^Blob img ^I32 which]
+  (comment "One of `tRNS`'s two-byte samples, for the colour types that")
+  (comment "give a colour rather than a table -- and it is two bytes")
+  (comment "whatever the bit depth is.")
+  (let [^I32 hi (pr-trns img (* which 2))
+        ^I32 lo (pr-trns img (+ (* which 2) 1))]
+    (if (< hi 0)
+      (return -1))
+    (if (< lo 0)
+      (return -1))
+    (return (+ (* hi 256) lo))))
+
+(defn ^:pub ^I32 pr-alpha [^Blob img ^Cells raw ^I32 x ^I32 y]
+  (comment "How opaque the pixel is, 0 to 255, whichever of the three")
+  (comment "ways the file says it.")
+  (let [^I32 colour (pr-colour img)]
+    (if (== colour 4)
+      (return (pr-scale (pr-raw-sample img raw x y 1) (pr-depth img))))
+    (if (== colour 6)
+      (return (pr-scale (pr-raw-sample img raw x y 3) (pr-depth img))))
+    (if (== colour 3)
+      (do (let [^I32 v (pr-trns img (pr-raw-sample img raw x y 0))]
+            (if (< v 0)
+              (return 255))
+            (return v))))
+    (if (== colour 0)
+      (do (let [^I32 t (pr-trns-16 img 0)]
+            (if (< t 0)
+              (return 255))
+            (if (== t (pr-raw-sample img raw x y 0))
+              (return 0))
+            (return 255))))
+    (comment "Truecolour: ALL THREE samples have to match, because the")
+    (comment "chunk names a colour and not a channel.")
+    (let [^I32 r (pr-trns-16 img 0)
+          ^I32 g (pr-trns-16 img 1)
+          ^I32 b (pr-trns-16 img 2)]
+      (if (< r 0)
+        (return 255))
+      (if (!= r (pr-raw-sample img raw x y 0))
+        (return 255))
+      (if (!= g (pr-raw-sample img raw x y 1))
+        (return 255))
+      (if (!= b (pr-raw-sample img raw x y 2))
+        (return 255))
+      (return 0))))
+
+(defn ^:pub ^I32 pr-sample [^Blob img ^Cells raw ^I32 x ^I32 y ^I32 ch]
+  (comment "The pixel as eight-bit RGBA, which is the one form every")
+  (comment "colour type can be compared in. Channel 3 is the alpha.")
+  (let [^I32 colour (pr-colour img)
+        ^I32 depth (pr-depth img)]
+    (if (== ch 3)
+      (return (pr-alpha img raw x y)))
+    (if (== colour 3)
+      (return (pr-palette img (pr-raw-sample img raw x y 0) ch)))
+    (if (== colour 0)
+      (return (pr-scale (pr-raw-sample img raw x y 0) depth)))
+    (if (== colour 4)
+      (return (pr-scale (pr-raw-sample img raw x y 0) depth)))
+    (return (pr-scale (pr-raw-sample img raw x y ch) depth))))
+
+;; ------------------------------------------------------------- the probe
+
+(defn ^:pub ^I32 probe [^Blob img ^:mut ^Cells raw ^:mut ^Cells z
+                        ^:mut ^Cells st ^:mut ^Cells a ^:mut ^Cells b
+                        ^:mut ^Cells c ^:mut ^Cells d ^:mut ^Cells e]
+  (comment "Through the identity gate: the header, the status, every")
+  (comment "reconstructed byte, and then every pixel as RGBA -- which is")
+  (comment "where a bit shifted the wrong way or a rescaling rounded the")
+  (comment "other way shows up in one language and not the others.")
+  (let [^:mut ^I32 acc 1543]
+    (set acc (+ (* acc 31) (+ (pr-status img) 1)))
+    (set acc (+ (* acc 31) (pr-width img)))
+    (set acc (+ (* acc 31) (pr-height img)))
+    (set acc (+ (* acc 31) (pr-depth img)))
+    (set acc (+ (* acc 31) (pr-colour img)))
+    (set acc (+ (* acc 31) (+ (pr-read img raw z st a b c d e) 1)))
+    (let [^I32 n (cells-len raw)
+          ^:mut ^I32 i 0]
+      (set acc (+ (* acc 31) n))
+      (while (< i n)
+        (do (set acc (+ (* acc 33) (+ (cells-at raw i) 1)))
+            (set i (+ i 1)))))
+    (let [^I32 w (pr-width img)
+          ^I32 h (pr-height img)
+          ^:mut ^I32 y 0]
+      (while (< y h)
+        (do (let [^:mut ^I32 x 0]
+              (while (< x w)
+                (do (let [^:mut ^I32 ch 0]
+                      (while (< ch 4)
+                        (do (set acc (+ (* acc 33)
+                                        (+ (pr-sample img raw x y ch) 1)))
+                            (set ch (+ ch 1)))))
+                    (set x (+ x 1)))))
+            (set y (+ y 1)))))
+    (return acc)))
