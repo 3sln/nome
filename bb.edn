@@ -179,6 +179,9 @@
   objectfit {:doc "A replaced element's content in its box, css-images-3 4.5/4.6"
              :task (apply shell "kin/scripts/objectfit" (concat *command-line-args* ["" ""]))}
 
+  radius {:doc "A rounded box's corners, css-backgrounds-3 4.1/4.2/4.5"
+          :task (apply shell "kin/scripts/radius" (concat *command-line-args* ["" ""]))}
+
   blend {:doc "The sixteen blend modes, CSS Compositing 1 10"
          :task (apply shell "kin/scripts/blend" (concat *command-line-args* ["" ""]))}
 

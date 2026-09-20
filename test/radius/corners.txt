@@ -1,0 +1,36 @@
+# What a rounded box's corners actually are, per Chrome, printed.
+# Written by kin/scripts/radiuscorpus.py; see
+# test/radius/README.md. LENGTHS ARE LAYOUT UNITS, a 64th of a CSS
+# pixel, read off the painted path's own extremes.
+#
+# case <name> box <w> <h> edge <0 border, 1 padding>
+#   border <top> <right> <bottom> <left>
+#   radius <kind> <value> x8   0 length, 1 percent (hundredths),
+#                              in the order tl-across, tl-down,
+#                              tr-across, tr-down, br, bl
+#   -> used <r> x8             the same order, on the painted edge;
+#                              -1 where two arcs met and the path
+#                              cannot say how the side was split
+
+case even box 19264 12992 edge 0 border 0 0 0 0 radius 0 2560 0 2560 0 2560 0 2560 0 2560 0 2560 0 2560 0 2560 -> used 2560 2560 2560 2560 2560 2560 2560 2560
+case four box 19264 12992 edge 0 border 0 0 0 0 radius 0 1280 0 1280 0 3200 0 3200 0 5120 0 5120 0 640 0 640 -> used 1280 1280 3200 3200 5120 5120 640 640
+case split box 19264 12992 edge 0 border 0 0 0 0 radius 0 12800 0 9600 0 1920 0 1280 0 5760 0 3840 0 320 0 2880 -> used 12800 9600 1920 1280 5760 3840 320 2880
+case zero box 19264 12992 edge 0 border 0 0 0 0 radius 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -> used 0 0 0 0 0 0 0 0
+case one-corner box 19264 12992 edge 0 border 0 0 0 0 radius 0 0 0 0 0 5760 0 5760 0 0 0 0 0 0 0 0 -> used 0 0 5760 5760 0 0 0 0
+case pct box 19264 12992 edge 0 border 0 0 0 0 radius 1 3000 1 3000 1 3000 1 3000 1 3000 1 3000 1 3000 1 3000 -> used 5779 3898 5779 3898 5779 3898 5779 3898
+case pct-mixed box 19264 12992 edge 0 border 0 0 0 0 radius 1 1000 1 1000 1 4000 1 4000 1 2500 1 2500 1 500 1 500 -> used 1926 1299 7706 5197 4816 3248 963 650
+case pct-split box 19264 12992 edge 0 border 0 0 0 0 radius 1 4000 1 2000 1 4000 1 2000 1 4000 1 2000 1 4000 1 2000 -> used 7706 2598 7706 2598 7706 2598 7706 2598
+case over-width box 19264 12992 edge 0 border 0 0 0 0 radius 0 12800 0 12800 0 12800 0 12800 0 12800 0 12800 0 12800 0 12800 -> used 6496 -1 6496 -1 6496 -1 6496 -1
+case over-height box 19264 12992 edge 0 border 0 0 0 0 radius 0 12800 0 9600 0 12800 0 9600 0 12800 0 9600 0 12800 0 9600 -> used 8661 -1 8661 -1 8661 -1 8661 -1
+case over-both box 19264 12992 edge 0 border 0 0 0 0 radius 0 16640 0 16640 0 16640 0 16640 0 16640 0 16640 0 16640 0 16640 -> used 6496 -1 6496 -1 6496 -1 6496 -1
+case over-one-side box 19264 12992 edge 0 border 0 0 0 0 radius 0 16000 0 16000 0 16000 0 16000 0 640 0 640 0 640 0 640 -> used -1 9632 -1 9632 385 385 385 385
+case over-pct box 19264 12992 edge 0 border 0 0 0 0 radius 1 7000 1 7000 1 7000 1 7000 1 7000 1 7000 1 7000 1 7000 -> used 9632 -1 9632 -1 9632 -1 9632 -1
+case over-spare box 19264 12992 edge 0 border 0 0 0 0 radius 0 18560 0 1920 0 18560 0 1920 0 768 0 768 0 768 0 768 -> used -1 996 -1 996 399 399 399 399
+case inner-even box 19264 12992 edge 1 border 1088 1088 1088 1088 radius 0 2560 0 2560 0 2560 0 2560 0 2560 0 2560 0 2560 0 2560 -> used 1472 1472 1472 1472 1472 1472 1472 1472
+case inner-sides box 19264 12992 edge 1 border 320 1984 832 1472 radius 0 2560 0 2560 0 2560 0 2560 0 2560 0 2560 0 2560 0 2560 -> used 1088 2240 576 2240 576 1728 1088 1728
+case inner-small box 19264 12992 edge 1 border 1088 1088 1088 1088 radius 0 640 0 640 0 640 0 640 0 640 0 640 0 640 0 640 -> used 0 0 0 0 0 0 0 0
+case inner-mixed box 19264 12992 edge 1 border 704 1856 448 1216 radius 0 3840 0 3840 0 1280 0 1280 0 5760 0 5760 0 512 0 512 -> used 2624 3136 0 0 3904 5312 0 0
+case inner-pct box 19264 12992 edge 1 border 832 448 1344 1856 radius 1 3000 1 3000 1 3000 1 3000 1 3000 1 3000 1 3000 1 3000 -> used 3923 3066 5331 3066 5331 2554 3923 2554
+case inner-over box 19264 12992 edge 1 border 1088 1088 1088 1088 radius 0 16640 0 16640 0 16640 0 16640 0 16640 0 16640 0 16640 0 16640 -> used 5408 -1 5408 -1 5408 -1 5408 -1
+case inner-zero box 19264 12992 edge 1 border 1088 1088 1088 1088 radius 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -> used 0 0 0 0 0 0 0 0
+case inner-flat box 19264 12992 edge 1 border 1216 320 320 320 radius 0 3840 0 512 0 3840 0 512 0 3840 0 512 0 3840 0 512 -> used 0 0 0 0 3520 192 3520 192

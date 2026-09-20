@@ -1,0 +1,238 @@
+;; P5.8: `border-radius`, and the curve every other edge inherits from it.
+;;
+;; css-backgrounds-3 §4.1, §4.2 and §4.5, vendored at
+;; `test/background/css-backgrounds-3.html`. This answers what the eight
+;; radii actually are -- after percentages, after the rule that keeps two
+;; corners from overlapping, and after stepping inwards to the padding and
+;; content edges -- and stops there. The curve itself is an ellipse quarter
+;; and belongs to whatever draws paths.
+;;
+;; EIGHT RADII AND NOT FOUR. Every corner has a horizontal and a vertical
+;; radius, `border-radius: 200px / 150px` sets them separately, and a module
+;; that carried one number a corner would be right about circles and wrong
+;; about everything else.
+;;
+;; §4.5's REDUCTION IS ONE FACTOR OVER ALL EIGHT:
+;;
+;;   Let f = min(Li/Si), where i is in {top, right, bottom, left}, Si is the
+;;   sum of the two corresponding radii of the corners on side i, and Ltop =
+;;   Lbottom = the width of the box, and Lleft = Lright = the height of the
+;;   box. If f < 1, then ALL corner radii are reduced by multiplying them by
+;;   f.
+;;
+;; ALL of them, including the ones that had room. The specification says so
+;; twice -- the note adds `it may reduce corners that were ALREADY SMALL
+;; ENOUGH` -- because the alternative, reducing only the corners that
+;; overlap, would turn a quarter circle into something else. A reader who
+;; fixed each side on its own would produce a shape no browser draws.
+;;
+;; AND §4.2 STEPS INWARDS BY SUBTRACTION, NOT BY SCALING: `the padding edge
+;; (inner border) radius is the outer border radius MINUS the corresponding
+;; border thickness. In the case where this results in a negative value, the
+;; inner radius is ZERO.` So a 10px radius inside a 17px border is a square
+;; corner, and the note says what that means -- `the center of the border's
+;; inner curve might not coincide with that of its outer curve`.
+(ns nome.radius
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.port :refer [cells-push cells-drop cells-at cells-len]]
+            [nome.lu :refer [lu-scale lu-sub]]
+            [kin.lang :refer [defn return let set while if comment do
+                              + - * < > <= >= == != quot rem]]))
+
+(defn ^:pub ^I32 rd-length [] (return 0))
+(defn ^:pub ^I32 rd-percent []
+  (comment "A percentage in hundredths, as everywhere else in the paint")
+  (comment "layer. §4.1: `percentages refer to the corresponding")
+  (comment "dimension of the border box` -- so a horizontal radius is a")
+  (comment "percentage of the WIDTH and a vertical one of the HEIGHT,")
+  (comment "and `border-radius: 30%` on an oblong is not a circle.")
+  (return 1))
+(defn ^:pub ^I32 rd-whole [] (return 10000))
+(defn ^:pub ^I32 rd-corners [] (return 4))
+
+(defn ^:pub ^I32 rd-one [^I32 kind ^I32 value ^I32 side]
+  (comment "One radius against the border box dimension it refers to.")
+  (comment "")
+  (comment "AND NO FLOOR AT NOTHING. §4.1: `negative values are invalid`,")
+  (comment "so the cascade has already refused them and a border box has")
+  (comment "no negative dimension for a percentage to be taken of. The")
+  (comment "floor that was here could not be reached by any input, and")
+  (comment "the mutation pass is what said so -- deleting it changed")
+  (comment "nothing anywhere.")
+  (if (== kind (rd-percent))
+    (return (lu-scale side value (rd-whole))))
+  (return value))
+
+(defn ^I32 rd-tighter [^I32 la ^I32 sa ^I32 lb ^I32 sb]
+  (comment "Which of two sides is the tighter -- the smaller L/S -- with")
+  (comment "1 for the first. THE FIRST SIDE ALWAYS HAS RADII ON IT,")
+  (comment "because it is only asked about when its two radii overran it;")
+  (comment "the second may be the nothing this starts from, which is what")
+  (comment "the one guard is for.")
+  (comment "")
+  (comment "COMPARED AS A FRACTION OF TEN THOUSAND rather than by cross")
+  (comment "multiplication, because two lengths multiplied together do")
+  (comment "not fit in the i32 that holds them. What that costs is a")
+  (comment "wrong answer between two sides whose ratios differ by less")
+  (comment "than a ten-thousandth -- at which point the two reductions")
+  (comment "differ by less than a layout unit either way.")
+  (if (<= sb 0)
+    (return 1))
+  (if (< (lu-scale la (rd-whole) sa) (lu-scale lb (rd-whole) sb))
+    (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 rd-used [^:mut ^Cells out ^Cells in ^I32 w ^I32 h]
+  (comment "The eight used radii, pushed in the order they are given:")
+  (comment "top-left across and down, then top-right, bottom-right,")
+  (comment "bottom-left -- which is `border-radius`'s own clockwise order")
+  (comment "and the order the four corners of a box are usually named in.")
+  (comment "")
+  (comment "`in` holds sixteen numbers, a kind and a value for each of")
+  (comment "the eight. A caller with lengths for all of them passes")
+  (comment "`rd-length` eight times; a shorthand that gave one value for")
+  (comment "several corners has already been expanded by the cascade.")
+  (cells-drop out 0)
+  (if (< (cells-len in) 16)
+    (return 0))
+  (let [^I32 tlh (rd-one (cells-at in 0) (cells-at in 1) w)
+        ^I32 tlv (rd-one (cells-at in 2) (cells-at in 3) h)
+        ^I32 trh (rd-one (cells-at in 4) (cells-at in 5) w)
+        ^I32 trv (rd-one (cells-at in 6) (cells-at in 7) h)
+        ^I32 brh (rd-one (cells-at in 8) (cells-at in 9) w)
+        ^I32 brv (rd-one (cells-at in 10) (cells-at in 11) h)
+        ^I32 blh (rd-one (cells-at in 12) (cells-at in 13) w)
+        ^I32 blv (rd-one (cells-at in 14) (cells-at in 15) h)]
+    (let [^:mut ^I32 lim 0
+          ^:mut ^I32 sum 0]
+      (comment "The tightest of the four sides, and only if it binds:")
+      (comment "`if f < 1`, so a box with room to spare is left alone")
+      (comment "rather than scaled by a factor that rounds to itself.")
+      (if (> (+ tlh trh) w)
+        (do (set lim w)
+            (set sum (+ tlh trh))))
+      (if (> (+ blh brh) w)
+        (if (== (rd-tighter w (+ blh brh) lim sum) 1)
+          (do (set lim w)
+              (set sum (+ blh brh)))))
+      (if (> (+ tlv blv) h)
+        (if (== (rd-tighter h (+ tlv blv) lim sum) 1)
+          (do (set lim h)
+              (set sum (+ tlv blv)))))
+      (if (> (+ trv brv) h)
+        (if (== (rd-tighter h (+ trv brv) lim sum) 1)
+          (do (set lim h)
+              (set sum (+ trv brv)))))
+      (if (> sum 0)
+        (do (cells-push out (lu-scale tlh lim sum))
+            (cells-push out (lu-scale tlv lim sum))
+            (cells-push out (lu-scale trh lim sum))
+            (cells-push out (lu-scale trv lim sum))
+            (cells-push out (lu-scale brh lim sum))
+            (cells-push out (lu-scale brv lim sum))
+            (cells-push out (lu-scale blh lim sum))
+            (cells-push out (lu-scale blv lim sum))
+            (return 0)))
+      (cells-push out tlh)
+      (cells-push out tlv)
+      (cells-push out trh)
+      (cells-push out trv)
+      (cells-push out brh)
+      (cells-push out brv)
+      (cells-push out blh)
+      (cells-push out blv)))
+  (return 0))
+
+(defn ^:pub ^I32 rd-inner [^I32 radius ^I32 thickness]
+  (comment "§4.2: `the padding edge (inner border) radius is the outer")
+  (comment "border radius MINUS the corresponding border thickness. In")
+  (comment "the case where this results in a negative value, the inner")
+  (comment "radius is zero.` The content edge is the same step again")
+  (comment "with the padding, which is why this takes a thickness rather")
+  (comment "than naming an edge.")
+  (let [^I32 v (lu-sub radius thickness)]
+    (if (< v 0)
+      (return 0))
+    (return v)))
+
+(defn ^I32 rd-pair [^:mut ^Cells out ^I32 across ^I32 down ^I32 side
+                    ^I32 ends]
+  (comment "One corner stepped inwards. EITHER RADIUS AT NOTHING SQUARES")
+  (comment "THE WHOLE CORNER, which is a reading of §4.2 and not an")
+  (comment "addition to it: the sentence says `in the case where this")
+  (comment "results in a negative value, the inner radius is zero`, and")
+  (comment "a pair with one zero in it is not an ellipse quarter -- it")
+  (comment "is a line. A corner 9px across and 0 down has no curve to")
+  (comment "draw, and Chrome draws the square corner. Keeping the other")
+  (comment "number would put a radius in the display list that nothing")
+  (comment "could paint.")
+  (let [^I32 a (rd-inner across side)
+        ^I32 d (rd-inner down ends)]
+    (if (< a 1)
+      (do (cells-push out 0)
+          (cells-push out 0)
+          (return 0)))
+    (if (< d 1)
+      (do (cells-push out 0)
+          (cells-push out 0)
+          (return 0)))
+    (cells-push out a)
+    (cells-push out d))
+  (return 0))
+
+(defn ^:pub ^I32 rd-step [^:mut ^Cells out ^Cells in ^I32 top ^I32 right
+                          ^I32 bottom ^I32 left]
+  (comment "Eight radii stepped inwards by one frame of thicknesses --")
+  (comment "a border, or a padding. EACH RADIUS LOSES THE THICKNESS OF")
+  (comment "ITS OWN SIDE: a top-left horizontal radius runs along the")
+  (comment "top, so it loses the LEFT border, and the vertical one loses")
+  (comment "the top. Getting that pair the wrong way round is invisible")
+  (comment "on a box whose borders are all the same width, which is most")
+  (comment "boxes.")
+  (cells-drop out 0)
+  (if (< (cells-len in) 8)
+    (return 0))
+  (rd-pair out (cells-at in 0) (cells-at in 1) left top)
+  (rd-pair out (cells-at in 2) (cells-at in 3) right top)
+  (rd-pair out (cells-at in 4) (cells-at in 5) right bottom)
+  (rd-pair out (cells-at in 6) (cells-at in 7) left bottom)
+  (return 0))
+
+(defn ^:pub ^I32 probe [^:mut ^Cells out ^:mut ^Cells in]
+  (comment "Through the identity gate: percentages and lengths against")
+  (comment "boxes that are and are not big enough, so the reduction runs")
+  (comment "in every axis, and then two steps inwards.")
+  (let [^:mut ^I32 acc 6113
+        ^:mut ^I32 k 0]
+    (while (< k 24)
+      (do (cells-drop in 0)
+          (let [^:mut ^I32 i 0]
+            (while (< i 8)
+              (do (cells-push in (rem (+ k i) 2))
+                  (cells-push in (+ (* 137 (+ i 1)) (* 61 k)))
+                  (set i (+ i 1)))))
+          (rd-used out in (+ 3200 (* 811 k)) (+ 1600 (* 277 k)))
+          (let [^:mut ^I32 ja 0]
+            (while (< ja 8)
+              (do (set acc (+ (* acc 31) (+ (cells-at out ja) 1)))
+                  (set ja (+ ja 1)))))
+          (comment "And inwards by a frame whose four sides differ.")
+          (cells-drop in 0)
+          (let [^:mut ^I32 jb 0]
+            (while (< jb 8)
+              (do (cells-push in (cells-at out jb))
+                  (set jb (+ jb 1)))))
+          (rd-step out in (* 64 (rem k 5)) (* 64 (rem k 7))
+                   (* 64 (rem k 3)) (* 64 (rem k 11)))
+          (let [^:mut ^I32 jc 0]
+            (while (< jc 8)
+              (do (set acc (+ (* acc 31) (+ (cells-at out jc) 1)))
+                  (set jc (+ jc 1)))))
+          (set k (+ k 1))))
+    (let [^:mut ^I32 r 0]
+      (while (<= r 20000)
+        (do (set acc (+ (* acc 31) (+ (rd-inner r 1088) 1)))
+            (set acc (+ (* acc 31) (+ (rd-one (rd-percent) r 19264) 1)))
+            (set acc (+ (* acc 31) (+ (rd-one (rd-length) r 19264) 1)))
+            (set r (+ r 373)))))
+    (return acc)))

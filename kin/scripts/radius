@@ -1,0 +1,30 @@
+#!/bin/sh
+# Are a rounded box's corners the ones a browser draws?
+#
+#     kin/scripts/radius          everything
+#     kin/scripts/radius "" -v    and the first failures in detail
+#
+# A gate: it exits non-zero on any failure. The specification is
+# css-backgrounds-3 §4.1, §4.2 and §4.5, vendored at
+# test/background/css-backgrounds-3.html, and the corpus is Chrome's own
+# printed paths, written offline by kin/scripts/radiuscorpus.py and committed.
+
+set -e
+cd "$(dirname "$0")/../.."
+repo=$(pwd)
+
+command -v go > /dev/null || { echo "  SKIP go not on PATH"; exit 0; }
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/nome-radius.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+
+./kin/scripts/emit > /dev/null
+for m in radius lu cells limits; do
+  mkdir -p "$work/$m"
+  cp "gen/go/$m/$m.go" "$work/$m/"
+done
+mkdir -p "$work/port"
+cp host/go/port/port.go "$work/port/"
+printf 'module nome\n\ngo 1.21\n' > "$work/go.mod"
+cp kin/scripts/radius.go "$work/main.go"
+cd "$work" && go run . "$repo" "$1" "$2"
