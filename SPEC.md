@@ -1198,10 +1198,58 @@ What it costs:
   in 1/64 of a CSS pixel as a 32-bit integer, as Chromium's `LayoutUnit` does.
   Four languages agree exactly on integer arithmetic; they do **not** agree on
   floating point, because libm differs, FMA contraction differs, and rounding
-  of transcendentals is not specified anywhere the four agree. Where floats are
-  unavoidable — transforms, gradient interpolation, colour conversion — the
-  evaluation order and rounding are specified explicitly and tested across
-  targets.
+  of transcendentals is not specified anywhere the four agree.
+
+  **An earlier draft of this section said floats were unavoidable for
+  transforms, gradient interpolation and colour conversion. That turned out to
+  be false, and the correction is the rule below.** Transforms
+  (`nome.transform`), gradient interpolation (`nome.gradient`), the
+  trigonometry under both (`nome.trig`), the logarithms and powers under
+  css-images-3's transition hint (`nome.pow`) and the colour filters
+  (`nome.filter`) are all integer arithmetic, and `bb check` proves the four
+  languages give one answer. **There is no float anywhere in the engine.**
+
+##### 7.1 Transcendentals, since they are not avoidable and floats are
+
+A function that is not a ratio of polynomials — a sine, a logarithm, a power,
+a square root — still has to be computed, and the rule is:
+
+1. **Fixed point, at a scale the module states.** Fractions and ratios are
+   written at 65536; angles are degrees at 1/64, the same unit as a layout
+   unit; lengths are layout units. A module that mixes scales says so at the
+   top and says why, as `nome.transform` does for its three.
+2. **Integer operations only** — `+`, `-`, `*`, `/`, `%` and comparison. Every
+   intermediate that can exceed an `i32` is taken in an `i64`, and the module
+   says where. No float appears even transiently.
+3. **A table is generated and committed, or there is no table.** `nome.trig`'s
+   sine table is written by `kin/scripts/trigtable.py` and checked in;
+   `nome.pow` has none at all, deriving its roots of two on the way, precisely
+   so there is no second constant to disagree with the first.
+4. **Rounding is half away from zero**, everywhere, so that the arithmetic
+   leans one way rather than two. **This is not cosmetic**: rounding that
+   truncates on one side of zero and rounds on the other makes a linear map
+   treat the two sides of the origin differently, which shows up as a rotated
+   box a unit wider on one side than the other. `nome.transform`'s gate holds
+   it as a law — a matrix with no translation takes `-p` where it takes `p`.
+5. **Accuracy is measured, not asserted.** Each such module's gate states its
+   own worst error against a reference computed in floating point *in the
+   harness*, which is allowed precisely because the harness is not the engine:
+   `nome.pow` is within 0.000024 of one on a logarithm, 0.000238 on an
+   exponential and 0.000301 on a power; `nome.trig`'s tangent is within
+   0.00067 of itself. A bound that is stated and tested is a contract; one
+   that is assumed is a bug waiting for a different machine.
+
+**What this buys is the identity gate.** A float anywhere in the chain would
+make the four arms' agreement a matter of luck on each platform's libm, and
+the gate would have to be loosened to a tolerance — at which point it stops
+proving the thing it exists to prove.
+
+* **Where a browser's answer is a guess, it is recorded and not copied.** A
+  corpus whose authority is another implementation cannot settle behaviour
+  that implementation is itself choosing (D375). Chrome's structure tree comes
+  from its accessibility tree, its clip and gradient degeneracies differ from
+  the specifications', and those divergences are counted by the gates that
+  meet them rather than adopted.
 * **There is no infinity and no NaN.** CSS Values 4 gives both a meaning
   inside a math function — `calc(1/0)`, `calc(infinity)`, `min()` of nothing.
   A 32-bit integer has neither, so nome diverges, and the divergence is this:
