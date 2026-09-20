@@ -213,6 +213,178 @@ func SuBlend(buf *port.Cells, x int32, y int32, r int32, g int32, b int32, a int
 	return 0
 }
 
+func SuClear() int32 {
+	return 0
+}
+
+func SuCopy() int32 {
+	return 1
+}
+
+func SuDestination() int32 {
+	return 2
+}
+
+func SuSourceOver() int32 {
+	return 3
+}
+
+func SuDestinationOver() int32 {
+	return 4
+}
+
+func SuSourceIn() int32 {
+	return 5
+}
+
+func SuDestinationIn() int32 {
+	return 6
+}
+
+func SuSourceOut() int32 {
+	return 7
+}
+
+func SuDestinationOut() int32 {
+	return 8
+}
+
+func SuSourceAtop() int32 {
+	return 9
+}
+
+func SuDestinationAtop() int32 {
+	return 10
+}
+
+func SuXor() int32 {
+	return 11
+}
+
+func SuLighter() int32 {
+	return 12
+}
+
+func SuOperators() int32 {
+	return 13
+}
+
+func SuFa(op int32, as int32, ab int32) int32 {
+	// §9.1's `Fa`, `the fraction of the source that may contribute
+	// to the final pixel`: one where the source is whole, `1 - ab`
+	// where only the part outside the backdrop counts, `ab` where
+	// only the part inside it does, and zero where the source is
+	// not there at all.
+	if op == SuClear() {
+		return 0
+	}
+	if op == SuDestination() {
+		return 0
+	}
+	if op == SuDestinationIn() {
+		return 0
+	}
+	if op == SuDestinationOut() {
+		return 0
+	}
+	if op == SuSourceIn() {
+		return ab
+	}
+	if op == SuSourceAtop() {
+		return ab
+	}
+	if op == SuDestinationOver() {
+		return SuOpaque() - ab
+	}
+	if op == SuSourceOut() {
+		return SuOpaque() - ab
+	}
+	if op == SuDestinationAtop() {
+		return SuOpaque() - ab
+	}
+	if op == SuXor() {
+		return SuOpaque() - ab
+	}
+	return SuOpaque()
+}
+
+func SuFb(op int32, as int32, ab int32) int32 {
+	// And `Fb`, the same question asked of the backdrop -- which is
+	// §9.1's table read down its other column.
+	if op == SuClear() {
+		return 0
+	}
+	if op == SuCopy() {
+		return 0
+	}
+	if op == SuSourceIn() {
+		return 0
+	}
+	if op == SuSourceOut() {
+		return 0
+	}
+	if op == SuDestinationIn() {
+		return as
+	}
+	if op == SuDestinationAtop() {
+		return as
+	}
+	if op == SuSourceOver() {
+		return SuOpaque() - as
+	}
+	if op == SuDestinationOut() {
+		return SuOpaque() - as
+	}
+	if op == SuSourceAtop() {
+		return SuOpaque() - as
+	}
+	if op == SuXor() {
+		return SuOpaque() - as
+	}
+	return SuOpaque()
+}
+
+func SuComposite(buf *port.Cells, x int32, y int32, r int32, g int32, b int32, a int32, mode int32, op int32) int32 {
+	// §6's general formula in full: a blend and then an operator.
+	// `su-over` is this with source-over and normal, and stays a
+	// function of its own because it is the one every page uses and
+	// it is exact -- no clamp, no table lookup, no two fractions
+	// that are always one and `1 - as`.
+	//
+	// LIGHTER IS THE ONE THAT OVERFLOWS. §9.1.13 adds the two
+	// pictures outright, so a sum above the range is not a rounding
+	// but the point of the operator, and clamping it is the only
+	// thing a byte can do. Every other operator's fractions sum to
+	// at most one and cannot.
+	if suInside(buf, x, y) == 0 {
+		return 0
+	}
+	var at int32 = suIndex(buf, x, y)
+	var br int32 = port.CellsAt(buf, at)
+	var bg int32 = port.CellsAt(buf, at+1)
+	var bb int32 = port.CellsAt(buf, at+2)
+	var ba int32 = port.CellsAt(buf, at+3)
+	var cr int32 = SuUnpremul(br, ba)
+	var cg int32 = SuUnpremul(bg, ba)
+	var cb int32 = SuUnpremul(bb, ba)
+	var sr int32 = suClamp(r, SuOpaque())
+	var sg int32 = suClamp(g, SuOpaque())
+	var sb int32 = suClamp(b, SuOpaque())
+	var as int32 = suClamp(a, SuOpaque())
+	var inv int32 = SuOpaque() - ba
+	var fa int32 = SuMul(as, SuFa(op, as, ba))
+	var fb int32 = SuFb(op, as, ba)
+	// The blend first, in place, exactly as §6 orders it.
+	var mr int32 = SuMul(sr, inv) + SuMul(blend.BlBlend(mode, cr, cg, cb, sr, sg, sb, 0), ba)
+	var mg int32 = SuMul(sg, inv) + SuMul(blend.BlBlend(mode, cr, cg, cb, sr, sg, sb, 1), ba)
+	var mb int32 = SuMul(sb, inv) + SuMul(blend.BlBlend(mode, cr, cg, cb, sr, sg, sb, 2), ba)
+	port.CellsSet(buf, at, suClamp(SuMul(fa, mr)+SuMul(fb, br), SuOpaque()))
+	port.CellsSet(buf, at+1, suClamp(SuMul(fa, mg)+SuMul(fb, bg), SuOpaque()))
+	port.CellsSet(buf, at+2, suClamp(SuMul(fa, mb)+SuMul(fb, bb), SuOpaque()))
+	port.CellsSet(buf, at+3, suClamp(fa+SuMul(fb, ba), SuOpaque()))
+	return 0
+}
+
 func SuRow(buf *port.Cells, py int32, left int32, cov *port.Cells, r int32, g int32, b int32, a int32) int32 {
 	// A solid colour through one row of `nome.raster`'s coverage.
 	// That coverage is already 0..255, so it multiplies the source
@@ -281,6 +453,23 @@ func Probe(buf *port.Cells, cov *port.Cells) int32 {
 			c += 1
 		}
 		mode += 1
+	}
+	// And §9.1's thirteen operators, over a backdrop and a
+	// source that are both partly there -- which is the only
+	// way most of them differ from each other at all.
+	var op int32 = 0
+	for op < SuOperators() {
+		SuNew(buf, 1, 1)
+		SuSet(buf, 0, 0, SuMul(200, 96), SuMul(40, 96), SuMul(130, 96), 96)
+		SuComposite(buf, 0, 0, 60, 210, 90, 160, 3, op)
+		var c int32 = 0
+		for c < 4 {
+			acc = (acc * 31) + (SuGet(buf, 0, 0, c) + 1)
+			c += 1
+		}
+		acc = (acc * 31) + (SuFa(op, 160, 96) + 1)
+		acc = (acc * 31) + (SuFb(op, 160, 96) + 1)
+		op += 1
 	}
 	// And a row of coverage through a colour, which is the shape
 	// the rasteriser hands over.

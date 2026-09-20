@@ -194,6 +194,161 @@ public static class Surface {
         SuOver(buf, x, y, SuMul(sr, inv) + SuMul(Blend.BlBlend(mode, cr, cg, cb, sr, sg, sb, 0), ba), SuMul(sg, inv) + SuMul(Blend.BlBlend(mode, cr, cg, cb, sr, sg, sb, 1), ba), SuMul(sb, inv) + SuMul(Blend.BlBlend(mode, cr, cg, cb, sr, sg, sb, 2), ba), a);
         return 0;
     }
+    public static int SuClear() {
+        return 0;
+    }
+    public static int SuCopy() {
+        return 1;
+    }
+    public static int SuDestination() {
+        return 2;
+    }
+    public static int SuSourceOver() {
+        return 3;
+    }
+    public static int SuDestinationOver() {
+        return 4;
+    }
+    public static int SuSourceIn() {
+        return 5;
+    }
+    public static int SuDestinationIn() {
+        return 6;
+    }
+    public static int SuSourceOut() {
+        return 7;
+    }
+    public static int SuDestinationOut() {
+        return 8;
+    }
+    public static int SuSourceAtop() {
+        return 9;
+    }
+    public static int SuDestinationAtop() {
+        return 10;
+    }
+    public static int SuXor() {
+        return 11;
+    }
+    public static int SuLighter() {
+        return 12;
+    }
+    public static int SuOperators() {
+        return 13;
+    }
+    public static int SuFa(int op, int @as, int ab) {
+        // §9.1's `Fa`, `the fraction of the source that may contribute
+        // to the final pixel`: one where the source is whole, `1 - ab`
+        // where only the part outside the backdrop counts, `ab` where
+        // only the part inside it does, and zero where the source is
+        // not there at all.
+        if (op == SuClear()) {
+            return 0;
+        }
+        if (op == SuDestination()) {
+            return 0;
+        }
+        if (op == SuDestinationIn()) {
+            return 0;
+        }
+        if (op == SuDestinationOut()) {
+            return 0;
+        }
+        if (op == SuSourceIn()) {
+            return ab;
+        }
+        if (op == SuSourceAtop()) {
+            return ab;
+        }
+        if (op == SuDestinationOver()) {
+            return SuOpaque() - ab;
+        }
+        if (op == SuSourceOut()) {
+            return SuOpaque() - ab;
+        }
+        if (op == SuDestinationAtop()) {
+            return SuOpaque() - ab;
+        }
+        if (op == SuXor()) {
+            return SuOpaque() - ab;
+        }
+        return SuOpaque();
+    }
+    public static int SuFb(int op, int @as, int ab) {
+        // And `Fb`, the same question asked of the backdrop -- which is
+        // §9.1's table read down its other column.
+        if (op == SuClear()) {
+            return 0;
+        }
+        if (op == SuCopy()) {
+            return 0;
+        }
+        if (op == SuSourceIn()) {
+            return 0;
+        }
+        if (op == SuSourceOut()) {
+            return 0;
+        }
+        if (op == SuDestinationIn()) {
+            return @as;
+        }
+        if (op == SuDestinationAtop()) {
+            return @as;
+        }
+        if (op == SuSourceOver()) {
+            return SuOpaque() - @as;
+        }
+        if (op == SuDestinationOut()) {
+            return SuOpaque() - @as;
+        }
+        if (op == SuSourceAtop()) {
+            return SuOpaque() - @as;
+        }
+        if (op == SuXor()) {
+            return SuOpaque() - @as;
+        }
+        return SuOpaque();
+    }
+    public static int SuComposite(nome.Port.Cells buf, int x, int y, int r, int g, int b, int a, int mode, int op) {
+        // §6's general formula in full: a blend and then an operator.
+        // `su-over` is this with source-over and normal, and stays a
+        // function of its own because it is the one every page uses and
+        // it is exact -- no clamp, no table lookup, no two fractions
+        // that are always one and `1 - as`.
+        // 
+        // LIGHTER IS THE ONE THAT OVERFLOWS. §9.1.13 adds the two
+        // pictures outright, so a sum above the range is not a rounding
+        // but the point of the operator, and clamping it is the only
+        // thing a byte can do. Every other operator's fractions sum to
+        // at most one and cannot.
+        if (SuInside(buf, x, y) == 0) {
+            return 0;
+        }
+        int at = SuIndex(buf, x, y);
+        int br = nome.Port.CellsAt(buf, at);
+        int bg = nome.Port.CellsAt(buf, at + 1);
+        int bb = nome.Port.CellsAt(buf, at + 2);
+        int ba = nome.Port.CellsAt(buf, at + 3);
+        int cr = SuUnpremul(br, ba);
+        int cg = SuUnpremul(bg, ba);
+        int cb = SuUnpremul(bb, ba);
+        int sr = SuClamp(r, SuOpaque());
+        int sg = SuClamp(g, SuOpaque());
+        int sb = SuClamp(b, SuOpaque());
+        int @as = SuClamp(a, SuOpaque());
+        int inv = SuOpaque() - ba;
+        int fa = SuMul(@as, SuFa(op, @as, ba));
+        int fb = SuFb(op, @as, ba);
+        // The blend first, in place, exactly as §6 orders it.
+        int mr = SuMul(sr, inv) + SuMul(Blend.BlBlend(mode, cr, cg, cb, sr, sg, sb, 0), ba);
+        int mg = SuMul(sg, inv) + SuMul(Blend.BlBlend(mode, cr, cg, cb, sr, sg, sb, 1), ba);
+        int mb = SuMul(sb, inv) + SuMul(Blend.BlBlend(mode, cr, cg, cb, sr, sg, sb, 2), ba);
+        nome.Port.CellsSet(buf, at, SuClamp(SuMul(fa, mr) + SuMul(fb, br), SuOpaque()));
+        nome.Port.CellsSet(buf, at + 1, SuClamp(SuMul(fa, mg) + SuMul(fb, bg), SuOpaque()));
+        nome.Port.CellsSet(buf, at + 2, SuClamp(SuMul(fa, mb) + SuMul(fb, bb), SuOpaque()));
+        nome.Port.CellsSet(buf, at + 3, SuClamp(fa + SuMul(fb, ba), SuOpaque()));
+        return 0;
+    }
     public static int SuRow(nome.Port.Cells buf, int py, int left, nome.Port.Cells cov, int r, int g, int b, int a) {
         // A solid colour through one row of `nome.raster`'s coverage.
         // That coverage is already 0..255, so it multiplies the source
@@ -260,6 +415,23 @@ public static class Surface {
                 c += 1;
             }
             mode += 1;
+        }
+        // And §9.1's thirteen operators, over a backdrop and a
+        // source that are both partly there -- which is the only
+        // way most of them differ from each other at all.
+        int op = 0;
+        while (op < SuOperators()) {
+            SuNew(buf, 1, 1);
+            SuSet(buf, 0, 0, SuMul(200, 96), SuMul(40, 96), SuMul(130, 96), 96);
+            SuComposite(buf, 0, 0, 60, 210, 90, 160, 3, op);
+            int c = 0;
+            while (c < 4) {
+                acc = (acc * 31) + (SuGet(buf, 0, 0, c) + 1);
+                c += 1;
+            }
+            acc = (acc * 31) + (SuFa(op, 160, 96) + 1);
+            acc = (acc * 31) + (SuFb(op, 160, 96) + 1);
+            op += 1;
         }
         // And a row of coverage through a colour, which is the shape
         // the rasteriser hands over.

@@ -73,3 +73,78 @@ row the rasteriser produced is the row the blitter consumed — and black text
 leaves every colour channel at zero, however much of a pixel it covers.
 
 (D384.)
+
+
+---
+
+# And the other twelve operators
+
+CSS Compositing and Blending 1 §9.1. `bb surface` — 1,280 cells against
+cairo, **76 of 76**, eighteen further mutations and none surviving.
+
+Source-over is one of thirteen. Each of the others is the *same equation*
+with two fractions filled in:
+
+```
+co = αs × Fa × Cs + αb × Fb × Cb
+αo = αs × Fa + αb × Fb
+```
+
+So the operators are **a table and not thirteen functions**. Every line of
+§9.1 that looks like arithmetic (`co = αs × Cs × αb`) is that equation with
+`Fa` and `Fb` substituted, and writing each one out separately would be
+writing the equation thirteen times for thirteen chances to get it wrong.
+
+And because the buffer is premultiplied, the backdrop's half gets *simpler*:
+`αb × Fb × Cb` is `Fb × cb`, because `cb` **is** `αb × Cb`.
+
+## ImageMagick was tried first and is not an oracle here
+
+Its `Over`, `DstOver`, `Atop` and `DstOut` come back un-premultiplied; its
+`Src`, `In`, `DstAtop` and `Xor` come back **premultiplied** — the same
+command answering in two conventions depending on the operator. A second
+implementation that disagrees with itself cannot settle anything.
+
+**Inkscape can.** Five of the twelve are SVG's `feComposite` operators
+(`over`, `in`, `out`, `atop`, `xor`), and Inkscape composites through cairo,
+which is the reference implementation of the Porter-Duff algebra. One SVG
+per operator, sixty-four cells apiece, each cell a filtered 1×1 rect with two
+`feFlood`s — and the comparison is **premultiplied**, because a renderer
+writes a PNG and dividing a small contribution by a small alpha turns a
+rounding into twenty levels. At an output alpha of 4, one step of the
+premultiplied value is sixty-four steps of the colour. Both sides go back
+into contributions, which is what the arithmetic actually produced. Worst
+difference: **one level**.
+
+## The eight nobody will render
+
+`feComposite`'s `arithmetic` cannot express the rest — its constants
+multiply whole channels and Porter-Duff's fractions are the *alphas*. So the
+other operators are reached by what they **are**, and none of these checks is
+the table restated:
+
+* **Every `destination-X` is `source-X` with the two pixels swapped.** That
+  is the definition of the pair, and it ties four unrendered operators to
+  four rendered ones.
+* **Clear leaves nothing**, whatever it was handed.
+* **Copy does not look at the backdrop** — §9.1.2's *only the source will be
+  present* means the answer does not change when the backdrop does.
+* **Destination leaves it alone.**
+* **XOR is source-out plus destination-out**, source-atop is source-in plus
+  destination-out, destination-atop is destination-in plus source-out, and
+  lighter is copy plus destination. The fractions add because the operators
+  are *regions* and the regions do not overlap.
+* And **source-over is `su-over`**, which §5.1's corpus already checked
+  against the specification's own worked examples — so the anchor of the
+  whole table is the one operator that was verified first.
+
+## The blend happens first
+
+§6 orders the two steps — apply the blend in place, then composite — and with
+the `normal` mode the first step is the identity. A table of operators tested
+with `normal` cannot see whether the blend happened at all, and one mutation
+proved it: dropping the blend entirely changed nothing. `su-composite` with
+source-over is now required to equal `su-blend` for every one of the sixteen
+modes.
+
+(D395.)

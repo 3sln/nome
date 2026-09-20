@@ -193,6 +193,161 @@ pub fn su_blend(mut buf: &mut crate::port::Cells, x: i32, y: i32, r: i32, g: i32
     su_over(buf, x, y, su_mul(sr, inv) + su_mul(bl_blend(mode, cr, cg, cb, sr, sg, sb, 0), ba), su_mul(sg, inv) + su_mul(bl_blend(mode, cr, cg, cb, sr, sg, sb, 1), ba), su_mul(sb, inv) + su_mul(bl_blend(mode, cr, cg, cb, sr, sg, sb, 2), ba), a);
     return 0;
 }
+pub fn su_clear() -> i32 {
+    return 0;
+}
+pub fn su_copy() -> i32 {
+    return 1;
+}
+pub fn su_destination() -> i32 {
+    return 2;
+}
+pub fn su_source_over() -> i32 {
+    return 3;
+}
+pub fn su_destination_over() -> i32 {
+    return 4;
+}
+pub fn su_source_in() -> i32 {
+    return 5;
+}
+pub fn su_destination_in() -> i32 {
+    return 6;
+}
+pub fn su_source_out() -> i32 {
+    return 7;
+}
+pub fn su_destination_out() -> i32 {
+    return 8;
+}
+pub fn su_source_atop() -> i32 {
+    return 9;
+}
+pub fn su_destination_atop() -> i32 {
+    return 10;
+}
+pub fn su_xor() -> i32 {
+    return 11;
+}
+pub fn su_lighter() -> i32 {
+    return 12;
+}
+pub fn su_operators() -> i32 {
+    return 13;
+}
+pub fn su_fa(op: i32, r#as: i32, ab: i32) -> i32 {
+    // §9.1's `Fa`, `the fraction of the source that may contribute
+    // to the final pixel`: one where the source is whole, `1 - ab`
+    // where only the part outside the backdrop counts, `ab` where
+    // only the part inside it does, and zero where the source is
+    // not there at all.
+    if op == su_clear() {
+        return 0;
+    }
+    if op == su_destination() {
+        return 0;
+    }
+    if op == su_destination_in() {
+        return 0;
+    }
+    if op == su_destination_out() {
+        return 0;
+    }
+    if op == su_source_in() {
+        return ab;
+    }
+    if op == su_source_atop() {
+        return ab;
+    }
+    if op == su_destination_over() {
+        return su_opaque() - ab;
+    }
+    if op == su_source_out() {
+        return su_opaque() - ab;
+    }
+    if op == su_destination_atop() {
+        return su_opaque() - ab;
+    }
+    if op == su_xor() {
+        return su_opaque() - ab;
+    }
+    return su_opaque();
+}
+pub fn su_fb(op: i32, r#as: i32, ab: i32) -> i32 {
+    // And `Fb`, the same question asked of the backdrop -- which is
+    // §9.1's table read down its other column.
+    if op == su_clear() {
+        return 0;
+    }
+    if op == su_copy() {
+        return 0;
+    }
+    if op == su_source_in() {
+        return 0;
+    }
+    if op == su_source_out() {
+        return 0;
+    }
+    if op == su_destination_in() {
+        return r#as;
+    }
+    if op == su_destination_atop() {
+        return r#as;
+    }
+    if op == su_source_over() {
+        return su_opaque() - r#as;
+    }
+    if op == su_destination_out() {
+        return su_opaque() - r#as;
+    }
+    if op == su_source_atop() {
+        return su_opaque() - r#as;
+    }
+    if op == su_xor() {
+        return su_opaque() - r#as;
+    }
+    return su_opaque();
+}
+pub fn su_composite(mut buf: &mut crate::port::Cells, x: i32, y: i32, r: i32, g: i32, b: i32, a: i32, mode: i32, op: i32) -> i32 {
+    // §6's general formula in full: a blend and then an operator.
+    // `su-over` is this with source-over and normal, and stays a
+    // function of its own because it is the one every page uses and
+    // it is exact -- no clamp, no table lookup, no two fractions
+    // that are always one and `1 - as`.
+    // 
+    // LIGHTER IS THE ONE THAT OVERFLOWS. §9.1.13 adds the two
+    // pictures outright, so a sum above the range is not a rounding
+    // but the point of the operator, and clamping it is the only
+    // thing a byte can do. Every other operator's fractions sum to
+    // at most one and cannot.
+    if su_inside(buf, x, y) == 0 {
+        return 0;
+    }
+    let at: i32 = su_index(buf, x, y);
+    let br: i32 = crate::port::cells_at(buf, at);
+    let bg: i32 = crate::port::cells_at(buf, at + 1);
+    let bb: i32 = crate::port::cells_at(buf, at + 2);
+    let ba: i32 = crate::port::cells_at(buf, at + 3);
+    let cr: i32 = su_unpremul(br, ba);
+    let cg: i32 = su_unpremul(bg, ba);
+    let cb: i32 = su_unpremul(bb, ba);
+    let sr: i32 = su_clamp(r, su_opaque());
+    let sg: i32 = su_clamp(g, su_opaque());
+    let sb: i32 = su_clamp(b, su_opaque());
+    let r#as: i32 = su_clamp(a, su_opaque());
+    let inv: i32 = su_opaque() - ba;
+    let fa: i32 = su_mul(r#as, su_fa(op, r#as, ba));
+    let fb: i32 = su_fb(op, r#as, ba);
+    // The blend first, in place, exactly as §6 orders it.
+    let mr: i32 = su_mul(sr, inv) + su_mul(bl_blend(mode, cr, cg, cb, sr, sg, sb, 0), ba);
+    let mg: i32 = su_mul(sg, inv) + su_mul(bl_blend(mode, cr, cg, cb, sr, sg, sb, 1), ba);
+    let mb: i32 = su_mul(sb, inv) + su_mul(bl_blend(mode, cr, cg, cb, sr, sg, sb, 2), ba);
+    crate::port::cells_set(buf, at, su_clamp(su_mul(fa, mr) + su_mul(fb, br), su_opaque()));
+    crate::port::cells_set(buf, at + 1, su_clamp(su_mul(fa, mg) + su_mul(fb, bg), su_opaque()));
+    crate::port::cells_set(buf, at + 2, su_clamp(su_mul(fa, mb) + su_mul(fb, bb), su_opaque()));
+    crate::port::cells_set(buf, at + 3, su_clamp(fa + su_mul(fb, ba), su_opaque()));
+    return 0;
+}
 pub fn su_row(mut buf: &mut crate::port::Cells, py: i32, left: i32, cov: &mut crate::port::Cells, r: i32, g: i32, b: i32, a: i32) -> i32 {
     // A solid colour through one row of `nome.raster`'s coverage.
     // That coverage is already 0..255, so it multiplies the source
@@ -259,6 +414,23 @@ pub fn probe(mut buf: &mut crate::port::Cells, mut cov: &mut crate::port::Cells)
             c += 1;
         }
         mode += 1;
+    }
+    // And §9.1's thirteen operators, over a backdrop and a
+    // source that are both partly there -- which is the only
+    // way most of them differ from each other at all.
+    let mut op: i32 = 0;
+    while op < su_operators() {
+        su_new(buf, 1, 1);
+        su_set(buf, 0, 0, su_mul(200, 96), su_mul(40, 96), su_mul(130, 96), 96);
+        su_composite(buf, 0, 0, 60, 210, 90, 160, 3, op);
+        let mut c: i32 = 0;
+        while c < 4 {
+            acc = (acc * 31) + (su_get(buf, 0, 0, c) + 1);
+            c += 1;
+        }
+        acc = (acc * 31) + (su_fa(op, 160, 96) + 1);
+        acc = (acc * 31) + (su_fb(op, 160, 96) + 1);
+        op += 1;
     }
     // And a row of coverage through a colour, which is the shape
     // the rasteriser hands over.

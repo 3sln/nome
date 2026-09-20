@@ -231,6 +231,144 @@
                  a))))
   (return 0))
 
+;; ------------------------------------------ §9.1's twelve operators
+;;
+;; Source-over is one of thirteen. §9.1: `these operators control the
+;; results of mixing the four sub-pixel regions formed by the overlapping
+;; of graphical objects that have an alpha` -- and each of them is two
+;; fractions, `Fa` and `Fb`, dropped into one equation:
+;;
+;;   co = as x Fa x Cs + ab x Fb x Cb
+;;   ao = as x Fa + ab x Fb
+;;
+;; SO THE OPERATORS ARE A TABLE AND NOT THIRTEEN FUNCTIONS. Every line of
+;; §9.1 that looks like arithmetic (`co = as x Cs x ab`) is the same
+;; equation with `Fa` and `Fb` filled in, and writing each out separately
+;; would be writing the equation thirteen times for thirteen chances to get
+;; it wrong.
+;;
+;; AND THE BUFFER IS PREMULTIPLIED, which makes the backdrop's half of it
+;; simpler rather than harder: `ab x Fb x Cb` is `Fb x cb`, because `cb` IS
+;; `ab x Cb`. The source arrives un-premultiplied and pays the multiply.
+
+(defn ^:pub ^I32 su-clear [] (return 0))
+(defn ^:pub ^I32 su-copy [] (return 1))
+(defn ^:pub ^I32 su-destination [] (return 2))
+(defn ^:pub ^I32 su-source-over [] (return 3))
+(defn ^:pub ^I32 su-destination-over [] (return 4))
+(defn ^:pub ^I32 su-source-in [] (return 5))
+(defn ^:pub ^I32 su-destination-in [] (return 6))
+(defn ^:pub ^I32 su-source-out [] (return 7))
+(defn ^:pub ^I32 su-destination-out [] (return 8))
+(defn ^:pub ^I32 su-source-atop [] (return 9))
+(defn ^:pub ^I32 su-destination-atop [] (return 10))
+(defn ^:pub ^I32 su-xor [] (return 11))
+(defn ^:pub ^I32 su-lighter [] (return 12))
+(defn ^:pub ^I32 su-operators [] (return 13))
+
+(defn ^:pub ^I32 su-fa [^I32 op ^I32 as ^I32 ab]
+  (comment "§9.1's `Fa`, `the fraction of the source that may contribute")
+  (comment "to the final pixel`: one where the source is whole, `1 - ab`")
+  (comment "where only the part outside the backdrop counts, `ab` where")
+  (comment "only the part inside it does, and zero where the source is")
+  (comment "not there at all.")
+  (if (== op (su-clear))
+    (return 0))
+  (if (== op (su-destination))
+    (return 0))
+  (if (== op (su-destination-in))
+    (return 0))
+  (if (== op (su-destination-out))
+    (return 0))
+  (if (== op (su-source-in))
+    (return ab))
+  (if (== op (su-source-atop))
+    (return ab))
+  (if (== op (su-destination-over))
+    (return (- (su-opaque) ab)))
+  (if (== op (su-source-out))
+    (return (- (su-opaque) ab)))
+  (if (== op (su-destination-atop))
+    (return (- (su-opaque) ab)))
+  (if (== op (su-xor))
+    (return (- (su-opaque) ab)))
+  (return (su-opaque)))
+
+(defn ^:pub ^I32 su-fb [^I32 op ^I32 as ^I32 ab]
+  (comment "And `Fb`, the same question asked of the backdrop -- which is")
+  (comment "§9.1's table read down its other column.")
+  (if (== op (su-clear))
+    (return 0))
+  (if (== op (su-copy))
+    (return 0))
+  (if (== op (su-source-in))
+    (return 0))
+  (if (== op (su-source-out))
+    (return 0))
+  (if (== op (su-destination-in))
+    (return as))
+  (if (== op (su-destination-atop))
+    (return as))
+  (if (== op (su-source-over))
+    (return (- (su-opaque) as)))
+  (if (== op (su-destination-out))
+    (return (- (su-opaque) as)))
+  (if (== op (su-source-atop))
+    (return (- (su-opaque) as)))
+  (if (== op (su-xor))
+    (return (- (su-opaque) as)))
+  (return (su-opaque)))
+
+(defn ^:pub ^I32 su-composite [^:mut ^Cells buf ^I32 x ^I32 y ^I32 r
+                               ^I32 g ^I32 b ^I32 a ^I32 mode ^I32 op]
+  (comment "§6's general formula in full: a blend and then an operator.")
+  (comment "`su-over` is this with source-over and normal, and stays a")
+  (comment "function of its own because it is the one every page uses and")
+  (comment "it is exact -- no clamp, no table lookup, no two fractions")
+  (comment "that are always one and `1 - as`.")
+  (comment "")
+  (comment "LIGHTER IS THE ONE THAT OVERFLOWS. §9.1.13 adds the two")
+  (comment "pictures outright, so a sum above the range is not a rounding")
+  (comment "but the point of the operator, and clamping it is the only")
+  (comment "thing a byte can do. Every other operator's fractions sum to")
+  (comment "at most one and cannot.")
+  (if (== (su-inside buf x y) 0)
+    (return 0))
+  (let [^I32 at (su-index buf x y)]
+    (let [^I32 br (cells-at buf at)
+          ^I32 bg (cells-at buf (+ at 1))
+          ^I32 bb (cells-at buf (+ at 2))
+          ^I32 ba (cells-at buf (+ at 3))]
+      (let [^I32 cr (su-unpremul br ba)
+            ^I32 cg (su-unpremul bg ba)
+            ^I32 cb (su-unpremul bb ba)
+            ^I32 sr (su-clamp r (su-opaque))
+            ^I32 sg (su-clamp g (su-opaque))
+            ^I32 sb (su-clamp b (su-opaque))
+            ^I32 as (su-clamp a (su-opaque))]
+        (let [^I32 inv (- (su-opaque) ba)
+              ^I32 fa (su-mul as (su-fa op as ba))
+              ^I32 fb (su-fb op as ba)]
+          (comment "The blend first, in place, exactly as §6 orders it.")
+          (let [^I32 mr (+ (su-mul sr inv)
+                           (su-mul (bl-blend mode cr cg cb sr sg sb 0) ba))
+                ^I32 mg (+ (su-mul sg inv)
+                           (su-mul (bl-blend mode cr cg cb sr sg sb 1) ba))
+                ^I32 mb (+ (su-mul sb inv)
+                           (su-mul (bl-blend mode cr cg cb sr sg sb 2) ba))]
+            (cells-set buf at
+                       (su-clamp (+ (su-mul fa mr) (su-mul fb br))
+                                 (su-opaque)))
+            (cells-set buf (+ at 1)
+                       (su-clamp (+ (su-mul fa mg) (su-mul fb bg))
+                                 (su-opaque)))
+            (cells-set buf (+ at 2)
+                       (su-clamp (+ (su-mul fa mb) (su-mul fb bb))
+                                 (su-opaque)))
+            (cells-set buf (+ at 3)
+                       (su-clamp (+ fa (su-mul fb ba)) (su-opaque))))))))
+  (return 0))
+
 (defn ^:pub ^I32 su-row [^:mut ^Cells buf ^I32 py ^I32 left ^Cells cov
                          ^I32 r ^I32 g ^I32 b ^I32 a]
   (comment "A solid colour through one row of `nome.raster`'s coverage.")
@@ -298,6 +436,22 @@
                 (do (set acc (+ (* acc 31) (+ (su-get buf 0 0 c) 1)))
                     (set c (+ c 1)))))
             (set mode (+ mode 1)))))
+    (comment "And §9.1's thirteen operators, over a backdrop and a")
+    (comment "source that are both partly there -- which is the only")
+    (comment "way most of them differ from each other at all.")
+    (let [^:mut ^I32 op 0]
+      (while (< op (su-operators))
+        (do (su-new buf 1 1)
+            (su-set buf 0 0 (su-mul 200 96) (su-mul 40 96)
+                    (su-mul 130 96) 96)
+            (su-composite buf 0 0 60 210 90 160 3 op)
+            (let [^:mut ^I32 c 0]
+              (while (< c 4)
+                (do (set acc (+ (* acc 31) (+ (su-get buf 0 0 c) 1)))
+                    (set c (+ c 1)))))
+            (set acc (+ (* acc 31) (+ (su-fa op 160 96) 1)))
+            (set acc (+ (* acc 31) (+ (su-fb op 160 96) 1)))
+            (set op (+ op 1)))))
     (comment "And a row of coverage through a colour, which is the shape")
     (comment "the rasteriser hands over.")
     (cells-drop cov 0)

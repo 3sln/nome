@@ -23,6 +23,7 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -650,6 +651,355 @@ func main() {
 		ok(wild == 0, fmt.Sprintf("a source outside the range blended"+
 			" differently in %d channels", wild))
 		port.CellsDrop(pair, 0)
+	}
+
+	// ------------------------------------- §9.1's twelve operators
+	//
+	// Source-over is one of thirteen, and the other twelve are the same
+	// equation with two fractions filled in. Five of them are SVG's
+	// `feComposite` operators, so a renderer can be asked -- and this
+	// one is Inkscape, which composites through cairo.
+	//
+	// IMAGEMAGICK WAS TRIED FIRST AND IS NOT AN ORACLE HERE. Its `Over`,
+	// `DstOver`, `Atop` and `DstOut` come back un-premultiplied and its
+	// `Src`, `In`, `DstAtop` and `Xor` come back premultiplied -- the
+	// same command answering in two conventions depending on the
+	// operator. A second implementation that disagrees with itself
+	// cannot settle anything.
+	//
+	// THE COMPARISON IS PREMULTIPLIED. A renderer writes a PNG, which is
+	// un-premultiplied, and dividing a small contribution by a small
+	// alpha turns a rounding into twenty levels: at an output alpha of
+	// 4, one step of the premultiplied value is sixty-four steps of the
+	// colour. So both sides are put back into contributions, which is
+	// what the arithmetic actually produced.
+	type px struct{ r, g, b, a int32 }
+	back := []px{{255, 0, 0, 255}, {0, 200, 90, 128}, {40, 40, 200, 64},
+		{255, 255, 255, 0}, {120, 60, 200, 255}, {8, 250, 130, 200},
+		{90, 90, 90, 32}, {200, 180, 40, 96}}
+	src := []px{{0, 0, 255, 255}, {250, 120, 10, 128}, {0, 255, 0, 64},
+		{30, 30, 30, 0}, {255, 255, 0, 255}, {70, 10, 190, 200},
+		{170, 170, 170, 32}, {20, 220, 120, 96}}
+
+	// One pixel of nome's, composited and handed back premultiplied.
+	nomePixel := func(b, sp px, op int32) [4]int32 {
+		buf := port.NewCells()
+		surface.SuNew(buf, 1, 1)
+		surface.SuSet(buf, 0, 0, surface.SuMul(b.r, b.a),
+			surface.SuMul(b.g, b.a), surface.SuMul(b.b, b.a), b.a)
+		surface.SuComposite(buf, 0, 0, sp.r, sp.g, sp.b, sp.a,
+			blend.BlNormal(), op)
+		var out [4]int32
+		for ch := int32(0); ch < 4; ch++ {
+			out[ch] = surface.SuGet(buf, 0, 0, ch)
+		}
+		return out
+	}
+
+	inkscape, _ := exec.LookPath("inkscape")
+	magick, _ := exec.LookPath("magick")
+	if inkscape == "" || magick == "" {
+		fmt.Println("  SKIP inkscape or magick is not on PATH, so the" +
+			" Porter Duff operators were not rendered")
+	} else {
+		work, err := os.MkdirTemp("", "nome-porter")
+		if err != nil {
+			fmt.Printf("  FAIL %v\n", err)
+			os.Exit(1)
+		}
+		defer os.RemoveAll(work)
+		type pair struct {
+			op   int32
+			name string
+		}
+		// SVG 1.1's feComposite has these five and `arithmetic`, which
+		// cannot express the rest: its constants multiply whole
+		// channels and Porter Duff's fractions are the ALPHAS.
+		svg := []pair{{surface.SuSourceOver(), "over"},
+			{surface.SuSourceIn(), "in"}, {surface.SuSourceOut(), "out"},
+			{surface.SuSourceAtop(), "atop"}, {surface.SuXor(), "xor"}}
+		cells, worst := 0, 0
+		for _, o := range svg {
+			var body strings.Builder
+			n := 0
+			for _, b := range back {
+				for _, sp := range src {
+					fmt.Fprintf(&body, `  <filter id="f%d" `+
+						`filterUnits="userSpaceOnUse" x="%d" y="0" `+
+						`width="1" height="1" `+
+						`color-interpolation-filters="sRGB">`+"\n"+
+						`    <feFlood flood-color="rgb(%d,%d,%d)" `+
+						`flood-opacity="%.9f" result="b"/>`+"\n"+
+						`    <feFlood flood-color="rgb(%d,%d,%d)" `+
+						`flood-opacity="%.9f" result="s"/>`+"\n"+
+						`    <feComposite in="s" in2="b" operator="%s"/>`+
+						"\n  </filter>\n"+
+						`  <rect x="%d" y="0" width="1" height="1" `+
+						`filter="url(#f%d)"/>`+"\n",
+						n, n, b.r, b.g, b.b, float64(b.a)/255,
+						sp.r, sp.g, sp.b, float64(sp.a)/255, o.name, n, n)
+					n++
+				}
+			}
+			doc := fmt.Sprintf(`<svg xmlns="http://www.w3.org/2000/svg" `+
+				`width="%d" height="1">`+"\n%s</svg>\n", n, body.String())
+			svgPath := filepath.Join(work, o.name+".svg")
+			os.WriteFile(svgPath, []byte(doc), 0644)
+			pngPath := filepath.Join(work, o.name+".png")
+			if err := exec.Command(inkscape, "--export-type=png",
+				"--export-filename="+pngPath,
+				fmt.Sprintf("--export-width=%d", n), "--export-height=1",
+				svgPath).Run(); err != nil {
+				note(fmt.Sprintf("%s: inkscape will not render it: %v",
+					o.name, err))
+				continue
+			}
+			pass++
+			dump := filepath.Join(work, o.name+".rgba")
+			if err := exec.Command(magick, pngPath, "-depth", "8",
+				"RGBA:"+dump).Run(); err != nil {
+				note(fmt.Sprintf("%s: magick will not dump it: %v",
+					o.name, err))
+				continue
+			}
+			theirs, err := os.ReadFile(dump)
+			if err != nil || len(theirs) != n*4 {
+				note(fmt.Sprintf("%s: %d bytes for %d cells", o.name,
+					len(theirs), n))
+				continue
+			}
+			pass++
+			bad, k := "", 0
+			for _, b := range back {
+				for _, sp := range src {
+					mine := nomePixel(b, sp, o.op)
+					ta := int32(theirs[k*4+3])
+					for ch := 0; ch < 4; ch++ {
+						v := int32(theirs[k*4+ch])
+						if ch < 3 {
+							// Back into a contribution, which is what
+							// both sides computed before either of
+							// them wrote a file.
+							v = (v*ta*2 + 255) / (255 * 2)
+						}
+						d := int(mine[ch] - v)
+						if d < 0 {
+							d = -d
+						}
+						cells++
+						if d > worst {
+							worst = d
+						}
+						// ONE LEVEL, AND MEASURED. cairo composites
+						// premultiplied in eight bits and so does
+						// this; what differs is the order two
+						// roundings happen in.
+						if d > 1 && bad == "" {
+							bad = fmt.Sprintf("backdrop %v source %v"+
+								" channel %d: nome says %d and cairo"+
+								" says %d", b, sp, ch, mine[ch], v)
+						}
+					}
+					k++
+				}
+			}
+			ok(bad == "", fmt.Sprintf("%s: %s", o.name, bad))
+		}
+		fmt.Printf("  %d operator cells against cairo, worst difference"+
+			" %d\n", cells, worst)
+	}
+
+	// ------------------------------- and the eight nobody will render
+	//
+	// The other operators are reached by what they ARE rather than by
+	// what a renderer says, and none of these is §9.1's table restated:
+	// each is a consequence a wrong table would break.
+	{
+		// EVERY `destination-X` IS `source-X` WITH THE TWO PIXELS
+		// SWAPPED, which is the definition of the pair and not a
+		// property of either.
+		for _, m := range []struct{ a, b int32 }{
+			{surface.SuSourceOver(), surface.SuDestinationOver()},
+			{surface.SuSourceIn(), surface.SuDestinationIn()},
+			{surface.SuSourceOut(), surface.SuDestinationOut()},
+			{surface.SuSourceAtop(), surface.SuDestinationAtop()},
+			{surface.SuCopy(), surface.SuDestination()},
+		} {
+			off := 0
+			for _, b := range back {
+				for _, sp := range src {
+					one := nomePixel(b, sp, m.b)
+					two := nomePixel(sp, b, m.a)
+					for ch := 0; ch < 4; ch++ {
+						d := int(one[ch] - two[ch])
+						if d < 0 {
+							d = -d
+						}
+						if d > 1 {
+							off++
+						}
+					}
+				}
+			}
+			ok(off == 0, fmt.Sprintf("swapping the pixels of operator %d"+
+				" does not give operator %d in %d channels", m.b, m.a,
+				off))
+		}
+
+		// CLEAR LEAVES NOTHING, whatever it was handed.
+		empty := 0
+		for _, b := range back {
+			for _, sp := range src {
+				p := nomePixel(b, sp, surface.SuClear())
+				for ch := 0; ch < 4; ch++ {
+					if p[ch] != 0 {
+						empty++
+					}
+				}
+			}
+		}
+		ok(empty == 0, fmt.Sprintf("clear left %d channels behind", empty))
+
+		// COPY IS THE SOURCE AND NOTHING OF THE BACKDROP: §9.1.2's `only
+		// the source will be present`, which means the answer does not
+		// depend on what was there.
+		moved := 0
+		for _, sp := range src {
+			first := nomePixel(back[0], sp, surface.SuCopy())
+			for _, b := range back {
+				p := nomePixel(b, sp, surface.SuCopy())
+				for ch := 0; ch < 4; ch++ {
+					if p[ch] != first[ch] {
+						moved++
+					}
+				}
+				if p[3] != sp.a {
+					moved++
+				}
+			}
+		}
+		ok(moved == 0, fmt.Sprintf("copy looked at the backdrop %d times",
+			moved))
+
+		// AND DESTINATION LEAVES IT ALONE.
+		touched := 0
+		for _, b := range back {
+			for _, sp := range src {
+				p := nomePixel(b, sp, surface.SuDestination())
+				want := [4]int32{surface.SuMul(b.r, b.a),
+					surface.SuMul(b.g, b.a), surface.SuMul(b.b, b.a), b.a}
+				for ch := 0; ch < 4; ch++ {
+					if p[ch] != want[ch] {
+						touched++
+					}
+				}
+			}
+		}
+		ok(touched == 0, fmt.Sprintf("destination changed %d channels",
+			touched))
+
+		// XOR IS SOURCE-OUT PLUS DESTINATION-OUT, and SOURCE-ATOP is
+		// source-in plus destination-out: §9.1's fractions add, because
+		// the operators are regions and the regions do not overlap.
+		for _, law := range []struct {
+			whole, one, two int32
+			name            string
+		}{
+			{surface.SuXor(), surface.SuSourceOut(),
+				surface.SuDestinationOut(), "xor"},
+			{surface.SuSourceAtop(), surface.SuSourceIn(),
+				surface.SuDestinationOut(), "source-atop"},
+			{surface.SuDestinationAtop(), surface.SuDestinationIn(),
+				surface.SuSourceOut(), "destination-atop"},
+			{surface.SuLighter(), surface.SuCopy(),
+				surface.SuDestination(), "lighter"},
+		} {
+			off := 0
+			for _, b := range back {
+				for _, sp := range src {
+					whole := nomePixel(b, sp, law.whole)
+					a := nomePixel(b, sp, law.one)
+					c := nomePixel(b, sp, law.two)
+					for ch := 0; ch < 4; ch++ {
+						sum := a[ch] + c[ch]
+						if sum > 255 {
+							sum = 255
+						}
+						d := int(whole[ch] - sum)
+						if d < 0 {
+							d = -d
+						}
+						if d > 1 {
+							off++
+						}
+					}
+				}
+			}
+			ok(off == 0, fmt.Sprintf("%s is not its two regions added,"+
+				" in %d channels", law.name, off))
+		}
+
+		// AND SOURCE-OVER IS `su-over`, the one operator with a function
+		// of its own -- which §5.1's corpus has already checked against
+		// the specification's own worked examples, and which is
+		// therefore what anchors the rest of the table.
+		differs := 0
+		for _, b := range back {
+			for _, sp := range src {
+				buf := port.NewCells()
+				surface.SuNew(buf, 1, 1)
+				surface.SuSet(buf, 0, 0, surface.SuMul(b.r, b.a),
+					surface.SuMul(b.g, b.a), surface.SuMul(b.b, b.a), b.a)
+				surface.SuOver(buf, 0, 0, sp.r, sp.g, sp.b, sp.a)
+				two := nomePixel(b, sp, surface.SuSourceOver())
+				for ch := int32(0); ch < 4; ch++ {
+					if surface.SuGet(buf, 0, 0, ch) != two[ch] {
+						differs++
+					}
+				}
+			}
+		}
+		ok(differs == 0, fmt.Sprintf("source-over and su-over differ in"+
+			" %d channels", differs))
+
+		// AND THE BLEND HAPPENS FIRST, over every mode. §6 orders the
+		// two steps -- apply the blend in place, then composite -- and
+		// with the normal mode the first step is the identity, so a
+		// table of operators tested with `normal` cannot see whether
+		// it happened at all. `su-blend` is source-over with a mode
+		// and has its own three laws; this says the general function
+		// agrees with it.
+		modes := 0
+		for mode := int32(0); mode < blend.BlModes(); mode++ {
+			for _, b := range back {
+				for _, sp := range src {
+					one := port.NewCells()
+					surface.SuNew(one, 1, 1)
+					surface.SuSet(one, 0, 0, surface.SuMul(b.r, b.a),
+						surface.SuMul(b.g, b.a), surface.SuMul(b.b, b.a),
+						b.a)
+					surface.SuBlend(one, 0, 0, sp.r, sp.g, sp.b, sp.a,
+						mode)
+					two := nomePixel(b, sp, surface.SuSourceOver())
+					_ = two
+					three := port.NewCells()
+					surface.SuNew(three, 1, 1)
+					surface.SuSet(three, 0, 0, surface.SuMul(b.r, b.a),
+						surface.SuMul(b.g, b.a), surface.SuMul(b.b, b.a),
+						b.a)
+					surface.SuComposite(three, 0, 0, sp.r, sp.g, sp.b,
+						sp.a, mode, surface.SuSourceOver())
+					for ch := int32(0); ch < 4; ch++ {
+						if surface.SuGet(one, 0, 0, ch) !=
+							surface.SuGet(three, 0, 0, ch) {
+							modes++
+						}
+					}
+				}
+			}
+		}
+		ok(modes == 0, fmt.Sprintf("su-blend and su-composite disagree"+
+			" in %d channels", modes))
 	}
 
 	fmt.Printf("  %d composites from §5.1\n", len(rows))
